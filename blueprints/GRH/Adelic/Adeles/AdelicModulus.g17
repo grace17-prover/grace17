@@ -1,0 +1,258 @@
+-- The module of an idele and the Haar modulus: |x| = ∏_σ |x_σ|² · |x_f|
+-- for an idele x of 𝔸 = ℂ^Φ × 𝔸_f, multiplicative, positive, 1 on E^×
+-- (the product formula), invariant under conjugation and 1 on unitary
+-- ideles; the normalised absolute value of E_w; multiplication by a unit
+-- of E_w, by a finite idele, by a ∈ GL_n(𝔸_f) or GL_n(𝔸) scales Haar
+-- measure by the module of a (of det a); the norm of an extension
+-- preserves the module of finite ideles and of local units.
+-- Source: grh-compact/src/Lib/Adelic/Adeles/AdelicAbs.lean (ideleAbs,
+-- ideleAbs_nonneg_and_ne_zero, ideleAbs_pos,
+-- ideleAbs_eq_prod_of_v_eq_one, ideleAbs_toAdele, ideleAbs_star,
+-- ideleAbs_eq_one_of_mem_unitary), Adeles/AdelicModulus.lean
+-- (norm_locField_eq_q_zpow, eq_norm_inv_of_uniformizer,
+-- finIdeleAbs_locIdele, genIndex_eq_inv_finIdeleAbs,
+-- genIndex_eq_inv_norm, map_mulVec_haar_finAdele,
+-- volume_map_mulVec_adele, det_star, volume_map_mul_mul_adele),
+-- Adeles/NormAbsValue.lean (finIdeleAbs_adeleNorm, norm_localNorm,
+-- v_localNorm). finIdeleAbs and finIdeleAbs_principalIdele are stated in
+-- GRH.ClassField.Ideles.
+-- Not stated: continuous_ideleAbs (the units topology of (𝔸 E)ˣ is in
+-- GRH.ClassField.HeckeCharacter, outside this layer's imports),
+-- isValuationPair_Ohat (Lib/General/Groups/ValuationPair, not yet
+-- stated); v_uniformizer_inv_mul_le_one_iff is skipped (proof-internal),
+-- the IsStarStable instance of Ô is finStar.ring_hom of GRH.Adelic.Adeles.
+-- Encoding. The generalised index genIndex a (Lib/General/Algebra/
+-- GeneralisedIndex) of a unit a is the inverse of the Haar modulus of
+-- x ↦ a x; the statements are written with the modulus
+-- automorphismModulus of GRH.Measure.Haar, so genIndex a = |a|⁻¹ reads
+-- mod(x ↦ a x) = |a|. The source's push-forward μ.map (a ·) = |det a|⁻¹ μ
+-- is likewise mod(x ↦ a x) = |det a|.
+-- Part of the GRH blueprint (layer 4, Lib/Adelic, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Adelic.Adeles.AdelicModulus
+import GRH.Adelic.Adeles.RationalPoints
+
+section AdelicModulus
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- AdelicAbs.lean, ideleAbs: |x| = (∏_{σ∈Φ} |x_σ|²) · |x_f|.
+def phiAbsSqTerms (Φ u : Set) : Set :=
+  { (σ, R[complexAbs(u(σ)) * complexAbs(u(σ))]) | σ ∈ Φ }
+
+def phiAbsSqProduct (Φ u : Set) : Set :=
+  finiteRingProduct(Φ, ℝ, realAdd, realZero, realNeg, realMul, realOne, phiAbsSqTerms(Φ, u))
+
+def ideleAbs (E Φ x : Set) : Set := R[phiAbsSqProduct(Φ, fst(x)) * finIdeleAbs(E, snd(x))]
+
+-- The normalised absolute value ‖x‖_w = q_w^{−ord_w x} on E_w, ‖0‖ = 0
+-- (Mathlib's FinitePlace norm on the completion).
+def locAbs (E w x : Set) : Set :=
+  ⋃({ r ∈ ℝ | (x = Ring.zero(adicCompletionField(E, w)) ∧ r = realZero) ∨
+    (x ≠ Ring.zero(adicCompletionField(E, w)) ∧
+      r = realRpow(realNat(placeNorm(E, w)), R[-(realInt(completionOrder(E, w, x)))])) })
+
+-- Multiplication by a on E_w, on 𝔸f(E), on 𝔸f(E)ⁿ and on 𝔸ⁿ (helpers),
+-- and the coordinate groups and spaces 𝔸f(E)ⁿ, 𝔸ⁿ.
+def csGEMulMap (A a : Set) : Set :=
+  { (x, call2(Ring.mul(A), a, x)) | x ∈ Ring.carrier(A) }
+
+def csGEVecGroup (A n : Set) : Set := Module.additive(coordinateModule(A, n))
+
+def csGEVecSpace (X n : Set) : Set := piSpace(n, { (i, X) | i ∈ n })
+
+def csGEMulVecMap (A n a : Set) : Set :=
+  { (v, mulVec(A, n, n, a, v)) | v ∈ functionSpace(n, Ring.carrier(A)) }
+
+-- v ↦ (a v) b for b a scalar (x ↦ a x b on n × 1 matrices).
+def csGEMulVecScaleMap (A n a b : Set) : Set :=
+  { (v, { (i, call2(Ring.mul(A), mulVec(A, n, n, a, v)(i), b)) | i ∈ n }) |
+    v ∈ functionSpace(n, Ring.carrier(A)) }
+
+end AdelicModulus
+
+-- Section: The module of an idele
+section IdeleAbs
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+variable (E Φ : Set)
+hypothesis cmType : CMType(E, Φ)
+
+-- AdelicAbs.lean, ideleAbs is a homomorphism (𝔸 E)ˣ → ℝ;
+-- ideleAbs_nonneg_and_ne_zero, ideleAbs_pos.
+theorem ideleAbs.mul_pos (x y : Set)
+  requires first : x ∈ ringUnits(cmAdeleRing(E, Φ))
+  requires second : y ∈ ringUnits(cmAdeleRing(E, Φ))
+  shows ideleAbs(E, Φ, call2(Ring.mul(cmAdeleRing(E, Φ)), x, y)) =
+      R[ideleAbs(E, Φ, x) * ideleAbs(E, Φ, y)] ∧
+    ideleAbs(E, Φ, Ring.one(cmAdeleRing(E, Φ))) = realOne ∧
+    realZero < ideleAbs(E, Φ, x)
+proof
+  sorry
+
+-- AdelicAbs.lean, ideleAbs_eq_prod_of_v_eq_one: an idele that is a unit
+-- at every finite place has module ∏_σ |x_σ|².
+theorem ideleAbs.of_unit_everywhere (x : Set)
+  requires unit : x ∈ ringUnits(cmAdeleRing(E, Φ))
+  requires local : ∀ w ∈ finPlaces(E), snd(x)(w) ∈ completionUnitsIn(E, w)
+  shows ideleAbs(E, Φ, x) = phiAbsSqProduct(Φ, fst(x))
+proof
+  sorry
+
+-- AdelicAbs.lean, ideleAbs_toAdele (the product formula): |x| = 1 for
+-- x ∈ E^×.
+theorem ideleAbs.of_field (a : Set)
+  requires unit : a ∈ fieldUnits(E)
+  shows ideleAbs(E, Φ, toCMAdele(E, Φ, a)) = realOne
+proof
+  sorry
+
+-- AdelicAbs.lean, ideleAbs_star and ideleAbs_eq_one_of_mem_unitary.
+theorem ideleAbs.star (x : Set)
+  requires unit : x ∈ ringUnits(cmAdeleRing(E, Φ))
+  shows ideleAbs(E, Φ, cmAdeleStar(E, Φ)(x)) = ideleAbs(E, Φ, x) ∧
+    (call2(Ring.mul(cmAdeleRing(E, Φ)), x, cmAdeleStar(E, Φ)(x)) =
+      Ring.one(cmAdeleRing(E, Φ)) → ideleAbs(E, Φ, x) = realOne)
+proof
+  sorry
+
+end IdeleAbs
+
+-- Section: Local absolute values and Haar moduli
+section HaarModuli
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+variable (E : Set)
+hypothesis numberField : NumberField(E)
+
+-- AdelicModulus.lean, norm_locField_eq_q_zpow and
+-- finIdeleAbs_locIdele: the module of the local idele of x at w is ‖x‖_w.
+theorem locAbs.locIdele (w x : Set)
+  requires place : w ∈ finPlaces(E)
+  requires unit : x ∈ locUnits(E, w)
+  shows finIdeleAbs(E, locIdele(E, w, x)) = locAbs(E, w, x)
+proof
+  sorry
+
+-- AdelicModulus.lean, eq_norm_inv_of_uniformizer: a homomorphism
+-- χ : E_wˣ → ℝ^× with χ(x) = q_w whenever ord_w x = 1 is ‖·‖_w⁻¹.
+theorem locAbs.eq_of_uniformizer (w χ : Set)
+  requires place : w ∈ finPlaces(E)
+  requires values : FunctionBetween(χ, locUnits(E, w), ℝ)
+  requires hom : ∀ x ∈ locUnits(E, w), ∀ y ∈ locUnits(E, w),
+    χ(call2(Ring.mul(adicCompletionField(E, w)), x, y)) = R[χ(x) * χ(y)]
+  requires uniformizer : ∀ x ∈ locUnits(E, w),
+    completionOrder(E, w, x) = integerOne → χ(x) = realNat(placeNorm(E, w))
+  shows ∀ x ∈ locUnits(E, w), χ(x) = realInv(locAbs(E, w, x))
+proof
+  sorry
+
+-- AdelicModulus.lean, genIndex_eq_inv_norm: multiplication by a unit x
+-- of E_w scales Haar measure by ‖x‖_w.
+theorem locAbs.haar_modulus (w x : Set)
+  requires place : w ∈ finPlaces(E)
+  requires unit : x ∈ locUnits(E, w)
+  shows automorphismModulus(Ring.additive(adicCompletionField(E, w)),
+    adicCompletionSpace(E, w), csGEMulMap(adicCompletionField(E, w), x)) = locAbs(E, w, x)
+proof
+  sorry
+
+-- AdelicModulus.lean, genIndex_eq_inv_finIdeleAbs: multiplication by a
+-- finite idele a scales Haar measure on 𝔸f(E) by |a|.
+theorem finIdeleAbs.haar_modulus (a : Set)
+  requires unit : a ∈ finIdeleUnits(E)
+  shows automorphismModulus(Ring.additive(finiteAdeleRing(E)), finiteAdeleSpace(E),
+    csGEMulMap(finiteAdeleRing(E), a)) = finIdeleAbs(E, a)
+proof
+  sorry
+
+-- AdelicModulus.lean, map_mulVec_haar_finAdele: v ↦ a v on 𝔸f(E)ⁿ, a ∈
+-- GLₙ(𝔸f), scales Haar measure by |det a|.
+theorem finIdeleAbs.haar_modulus_mulVec (n a : Set)
+  requires finite : Finite(n)
+  requires invertible : a ∈ invertibleMatrices(finiteAdeleRing(E), n)
+  shows automorphismModulus(csGEVecGroup(finiteAdeleRing(E), n),
+      csGEVecSpace(finiteAdeleSpace(E), n), csGEMulVecMap(finiteAdeleRing(E), n, a)) =
+    finIdeleAbs(E, matDet(finiteAdeleRing(E), n, a))
+proof
+  sorry
+
+end HaarModuli
+
+section AdelicHaarModuli
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+variable (E Φ : Set)
+hypothesis cmType : CMType(E, Φ)
+
+-- AdelicModulus.lean, volume_map_mulVec_adele: v ↦ a v on 𝔸ⁿ, a ∈
+-- GLₙ(𝔸), scales Haar measure by |det a|.
+theorem ideleAbs.haar_modulus_mulVec (n a : Set)
+  requires finite : Finite(n)
+  requires invertible : a ∈ invertibleMatrices(cmAdeleRing(E, Φ), n)
+  shows automorphismModulus(csGEVecGroup(cmAdeleRing(E, Φ), n),
+      csGEVecSpace(cmAdeleSpace(E, Φ), n), csGEMulVecMap(cmAdeleRing(E, Φ), n, a)) =
+    ideleAbs(E, Φ, matDet(cmAdeleRing(E, Φ), n, a))
+proof
+  sorry
+
+-- AdelicModulus.lean, volume_map_mul_mul_adele: x ↦ a x b on n × 1
+-- adelic matrices, a ∈ GLₙ(𝔸), b ∈ 𝔸ˣ, scales Haar measure by
+-- |bⁿ det a|.
+theorem ideleAbs.haar_modulus_mul_mul (n a b : Set)
+  requires finite : Finite(n)
+  requires invertible : a ∈ invertibleMatrices(cmAdeleRing(E, Φ), n)
+  requires unit : b ∈ ringUnits(cmAdeleRing(E, Φ))
+  shows automorphismModulus(csGEVecGroup(cmAdeleRing(E, Φ), n),
+      csGEVecSpace(cmAdeleSpace(E, Φ), n), csGEMulVecScaleMap(cmAdeleRing(E, Φ), n, a, b)) =
+    ideleAbs(E, Φ, call2(Ring.mul(cmAdeleRing(E, Φ)),
+      Ring.pow(cmAdeleRing(E, Φ), b, cardinality(n)), matDet(cmAdeleRing(E, Φ), n, a)))
+proof
+  sorry
+
+-- AdelicModulus.lean, det_star: det(aᴴ) = conj(det a).
+theorem matDet.star (n a : Set)
+  requires finite : Finite(n)
+  requires matrix : a ∈ matrixSpace(cmAdeleRing(E, Φ), n, n)
+  shows matDet(cmAdeleRing(E, Φ), n, conjTranspose(cmAdeleRing(E, Φ), cmAdeleStar(E, Φ), n, n, a)) =
+    cmAdeleStar(E, Φ)(matDet(cmAdeleRing(E, Φ), n, a))
+proof
+  sorry
+
+end AdelicHaarModuli
+
+-- Section: Norms preserve the module
+section NormModule
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+variable (K L f : Set)
+hypothesis numberK : NumberField(K)
+hypothesis numberL : NumberField(L)
+hypothesis hom : RingHom(f, K, L)
+
+-- NormAbsValue.lean, finIdeleAbs_adeleNorm: |N_{L/K}(y)| = |y|.
+theorem finIdeleAbs.adeleNorm (y : Set)
+  requires unit : y ∈ finIdeleUnits(L)
+  shows finIdeleAbs(K, adeleNorm(K, L, f, y)) = finIdeleAbs(L, y)
+proof
+  sorry
+
+-- NormAbsValue.lean, norm_localNorm and v_localNorm: ‖N_w(y)‖ = ‖y‖, and
+-- if q_v^d = q_w for v below w, ord_v N_w(y) = d · ord_w y.
+theorem locAbs.localNorm (w y : Set)
+  requires place : w ∈ finPlaces(L)
+  requires unit : y ∈ locUnits(L, w)
+  shows locAbs(K, placeBelow(K, L, f, w), localNorm(K, L, f, w, y)) = locAbs(L, w, y)
+proof
+  sorry
+
+theorem localNorm.order (w y : Set) (d : Nat)
+  requires place : w ∈ finPlaces(L)
+  requires unit : y ∈ locUnits(L, w)
+  requires degree : placeNorm(L, w) = placeNorm(K, placeBelow(K, L, f, w)) ^ d
+  shows completionOrder(K, placeBelow(K, L, f, w), localNorm(K, L, f, w, y)) =
+    integerOfNat(d) * completionOrder(L, w, y)
+proof
+  sorry
+
+end NormModule

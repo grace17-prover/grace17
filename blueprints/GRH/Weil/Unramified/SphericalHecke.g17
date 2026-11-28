@@ -1,0 +1,468 @@
+-- Spherical Hecke operators of the finite adelic unitary group G_f of a
+-- CM field at split places w: the vectors spherical at w (fixed by the
+-- part of K₀ above w, w̄), the operators T_{w,j} through GLₙ(E_w) ≅ the
+-- part of G_f at w, w̄; their equivariance, the relation of T_{w̄,j} to
+-- the inverse double coset, duality, adjointness, preservation of level
+-- and commutation; the Hecke polynomial Σ (−X)^i q^{C(i,2)} T_{w,i} as an
+-- operator, spherical eigenvectors and their laws; and, from
+-- HeckeTransfer.lean, the maximum principle, q = (√q)², the expansion of
+-- the Hecke polynomial over subspaces and its value ∏_{l<n} (1 − q^l X)
+-- on G_f-fixed vectors.
+-- Source: grh-compact/src/Lib/Weil/Unramified/SphericalHecke.lean
+-- (maxCompactAt, heckeSplit, sphericalAt, FinPlace.IsSplit.star,
+-- Gf.supportedOn_star, levelSpace_le_sphericalAt, mem_sphericalAt_iff,
+-- map_heckeSplit, heckeSplit_comm_of_trivialOn, heckeSplit_star,
+-- heckeSplit_dual, heckeSplit_comm_of_atPlace_mem, heckeSplit_adjoint,
+-- heckeSplit_mem_levelSpace, heckeSplit_comm, IsSphericalOff,
+-- heckePolyEval, heckePolyOp, IsSphericalWith,
+-- isSphericalWith_of_heckeSplit, IsSphericalWith.smul, map_heckePolyOp,
+-- heckePolyOp_adjoint, heckeSplit_mem_of_heckePolyOp,
+-- exists_heckeSplit_eq_smul) and HeckeTransfer.lean (maximum_principle,
+-- FinPlace.q_eq_sqrt_sq, heckePolyOp_eq_sum,
+-- isSphericalWith_trivialHecke). Weight, heckePoly, HasHeckePolyAt,
+-- IsEigenform and jumps are stated in GRH.GaloisRep.Spherical. Part of:
+-- "Commutativity of the spherical Hecke algebra of GL_n; Eichler
+-- commutation relation (known result; see
+-- Lib.General.LinearAlgebra.ColumnLattices)."
+-- Encoding. G_f of rank N (a natural) is gfGroup(E, N) of
+-- GRH.Adelic.QuotientMeasure; its elements are matrices over 𝔸_f, read at
+-- the place u as g(q)(u). The source's atSplit hw : GLₙ(E_w) → G_f
+-- (Lib/Adelic/Unitary/SpaceDefs, stated concurrently) is a STAND-IN
+-- datum: a local field (F, ord) as in GRH.LocalGL.PadicGL and a group
+-- embedding ι of GL_N(F) onto the elements supported at w, w̄, sending
+-- GL_N(𝒪) onto maxCompactAt (csGEAtSplit). The datum at w̄ is ι ∘ (g ↦
+-- (g⁻¹)ᵀ) (csGEAtSplitStar), the identification E_w̄ ≅ E_w by complex
+-- conjugation being built into it. Representations are complex
+-- (the source allows a commutative ring A and σ-semilinear maps; the
+-- port takes A = ℂ and σ the identity or complex conjugation as
+-- stated). IsUnitary.le_span_hecke_eigenvectors, HasLabel,
+-- levelSpace_levelOf_apply, liftResidue, liftResidue_mem_supportedOn,
+-- apply_liftResidue_eq, levelRep and sum_coeff_invOfUnit_smul_eq are not
+-- stated (families of local data over sets of places, and the residue
+-- lifts of Lib/Adelic, are not yet available).
+-- Part of the GRH blueprint (layer 4, Lib/Weil, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Weil.Unramified.SphericalHecke
+import GRH.Weil.Unramified.HeckeGL
+import GRH.Adelic.CuspForms
+
+section SphericalHecke
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Places and subgroups of G_f
+-- The place w is split: w̄ ≠ w (FinPlace.IsSplit).
+predicate IsSplitPlace (E w : Set) := conjugatePlace(E, w) ≠ w
+
+-- The identity of G_f, read at a place.
+def gfOne (E N : Set) : Set := matOne(finiteAdeleRing(E), N)
+
+-- STAND-IN for Lib/Adelic/Unitary/SpaceDefs.lean, Gf.supportedOn n S:
+-- the elements of G_f whose components away from S and S̄ are 1.
+def gfSupportedOn (E N S : Set) : Set :=
+  { g ∈ gfMatrices(E, N) | ∀ u ∈ finPlaces(E), u ∉ S → conjugatePlace(E, u) ∉ S →
+    (∀ q ∈ N × N, g(q)(u) = gfOne(E, N)(q)(u)) }
+
+-- STAND-IN for SpaceDefs.lean, Gf.trivialOn n S: the elements of G_f
+-- whose components at the places of S are 1.
+def gfTrivialOn (E N S : Set) : Set :=
+  { g ∈ gfMatrices(E, N) | ∀ u ∈ S, ∀ q ∈ N × N, g(q)(u) = gfOne(E, N)(q)(u) }
+
+-- SphericalHecke.lean, maxCompactAt n w = Kf ⊓ supportedOn n {w}.
+def maxCompactAt (E N w : Set) : Set := kfMatrices(E, N) ∩ gfSupportedOn(E, N, {w})
+
+-- SphericalHecke.lean, sphericalAt π w: the vectors fixed by maxCompactAt.
+def sphericalAt (E N W π w : Set) : Set :=
+  fixedSpace(gfGroup(E, N), maxCompactAt(E, N, w), W, π)
+
+-- g is integral at w: g and g⁻¹ have entries in 𝒪_w at w (the source's
+-- g.atPlace w ∈ Kw).
+predicate IntegralAt (E N w g : Set) :=
+  ∀ q ∈ N × N, g(q)(w) ∈ adicCompletionIntegersIn(E, w) ∧
+    matInverse(finiteAdeleRing(E), N, g)(q)(w) ∈ adicCompletionIntegersIn(E, w)
+
+-- STAND-IN for SpaceDefs.lean, atSplit hw: for w split, an injective
+-- homomorphism ι : GL_N(F) → G_f, F = E_w, onto the elements supported at
+-- w, w̄, with ι(GL_N(𝒪)) = maxCompactAt w, and g ∈ G_f integral at w
+-- exactly when its component ι⁻¹ lies in GL_N(𝒪); |𝒪/𝔭| = q_w.
+predicate csGEAtSplit (E N w F ord ι : Set) :=
+  w ∈ finPlaces(E) ∧ IsSplitPlace(E, w) ∧ Nat(N) ∧ csLGLocalField(F, ord) ∧
+  csLGResidueOrder(F, ord) = placeNorm(E, w) ∧
+  FunctionBetween(ι, invertibleMatrices(F, N), gfMatrices(E, N)) ∧
+  (∀ g ∈ invertibleMatrices(F, N), ∀ h ∈ invertibleMatrices(F, N),
+    ι(matMul(F, N, N, N, g, h)) = matMul(finiteAdeleRing(E), N, N, N, ι(g), ι(h))) ∧
+  (∀ g ∈ invertibleMatrices(F, N), ∀ h ∈ invertibleMatrices(F, N), ι(g) = ι(h) → g = h) ∧
+  (∀ x ∈ gfSupportedOn(E, N, {w}), ∃ g ∈ invertibleMatrices(F, N), ι(g) = x) ∧
+  (∀ g ∈ invertibleMatrices(F, N), ι(g) ∈ gfSupportedOn(E, N, {w})) ∧
+  (∀ g ∈ invertibleMatrices(F, N), ι(g) ∈ kfMatrices(E, N) ↔ g ∈ csLGIntGL(F, ord, N)) ∧
+  (∀ g ∈ invertibleMatrices(F, N), IntegralAt(E, N, w, ι(g)) ↔ g ∈ csLGIntGL(F, ord, N))
+
+-- The datum at w̄: g ↦ ι((g⁻¹)ᵀ) (atSplit hw.star).
+def csGEAtSplitStar (F N ι : Set) : Set :=
+  { (g, ι(matTranspose(F, N, N, csLGInv(F, N, g)))) | g ∈ invertibleMatrices(F, N) }
+
+-- The representation g ↦ π(ι(g)) of GL_N(F) (π.comp (atSplit hw)).
+def repAlong (F N π ι : Set) : Set := { (g, π(ι(g))) | g ∈ invertibleMatrices(F, N) }
+
+-- A complex representation of G_f.
+predicate GfRep (E N W π : Set) := GroupRep(gfGroup(E, N), complexRing, W, π)
+
+-- SphericalHecke.lean, heckeSplit π hw j: T_{w,j} = heckeGL (π ∘ atSplit) j.
+def heckeSplit (F ord N W π ι j v : Set) : Set :=
+  csLGHeckeGL(F, ord, N, W, repAlong(F, N, π, ι), j, v)
+
+-- SphericalHecke.lean, FinPlace.IsSplit.star.
+theorem IsSplitPlace.star (E w : Set)
+  requires field : NumberField(E)
+  requires hw : w ∈ finPlaces(E)
+  requires split : IsSplitPlace(E, w)
+  shows IsSplitPlace(E, conjugatePlace(E, w))
+proof
+  sorry
+
+-- SphericalHecke.lean, Gf.supportedOn_star.
+theorem gfSupportedOn.star (E N w : Set)
+  requires field : NumberField(E)
+  requires hw : w ∈ finPlaces(E)
+  shows gfSupportedOn(E, N, {conjugatePlace(E, w)}) = gfSupportedOn(E, N, {w})
+proof
+  sorry
+
+-- SphericalHecke.lean, levelSpace_le_sphericalAt: for S finite with
+-- w, w̄ ∉ S, vectors fixed by K₀ ∩ trivialOn S are spherical at w.
+theorem sphericalAt.of_trivialOn (E N W π w S : Set)
+  requires rep : GfRep(E, N, W, π)
+  requires hw : w ∈ finPlaces(E)
+  requires finite : Finite(S) ∧ S ⊆ finPlaces(E)
+  requires notW : w ∉ S
+  requires notStar : conjugatePlace(E, w) ∉ S
+  shows fixedSpace(gfGroup(E, N), kfMatrices(E, N) ∩ gfTrivialOn(E, N, S), W, π) ⊆
+    sphericalAt(E, N, W, π, w)
+proof
+  sorry
+
+-- SphericalHecke.lean, mem_sphericalAt_iff: spherical at w means fixed by
+-- GL_N(𝒪) through ι.
+theorem sphericalAt.mem_iff (E N W π w F ord ι v : Set)
+  requires rep : GfRep(E, N, W, π)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  shows v ∈ sphericalAt(E, N, W, π, w) ↔
+    v ∈ fixedSpace(csLGGL(F, N), csLGIntGL(F, ord, N), W, repAlong(F, N, π, ι))
+proof
+  sorry
+
+-- SphericalHecke.lean, map_heckeSplit (σ = id): a linear map intertwining
+-- π and π′ on the part supported at w intertwines T_{w,j}.
+theorem heckeSplit.map (E N W W2 π π2 w F ord ι j v L : Set)
+  requires rep : GfRep(E, N, W, π)
+  requires rep2 : GfRep(E, N, W2, π2)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires hv : v ∈ Module.carrier(W)
+  requires linear : LinearMap(L, W, complexRing, W2)
+  requires intertwines : ∀ g ∈ gfSupportedOn(E, N, {w}), L(π(g)(v)) = π2(g)(L(v))
+  shows L(heckeSplit(F, ord, N, W, π, ι, j, v)) = heckeSplit(F, ord, N, W2, π2, ι, j, L(v))
+proof
+  sorry
+
+-- SphericalHecke.lean, heckeSplit_comm_of_trivialOn: elements trivial at
+-- w commute with T_{w,j}.
+theorem heckeSplit.comm_of_trivialOn (E N W π w F ord ι j v g : Set)
+  requires rep : GfRep(E, N, W, π)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires hv : v ∈ Module.carrier(W)
+  requires hg : g ∈ gfTrivialOn(E, N, {w})
+  shows π(g)(heckeSplit(F, ord, N, W, π, ι, j, v)) = heckeSplit(F, ord, N, W, π, ι, j, π(g)(v))
+proof
+  sorry
+
+-- SphericalHecke.lean, heckeSplit_star: on v spherical at w, T_{w̄,j} v is
+-- the operator, through GL_N(E_w) at w, of g ↦ 1_{D_j}(g⁻¹).
+theorem heckeSplit.star (E N W π w F ord ι j v : Set)
+  requires rep : GfRep(E, N, W, π)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires hv : v ∈ sphericalAt(E, N, W, π, w)
+  shows heckeSplit(F, ord, N, W, π, csGEAtSplitStar(F, N, ι), j, v) =
+    heckeFun(csLGGL(F, N), csLGIntGL(F, ord, N), complexRing, W, repAlong(F, N, π, ι),
+      csGEInvIndicator(F, N, csLGBasicDoubleCoset(F, ord, N, j)), v)
+proof
+  sorry
+
+-- SphericalHecke.lean, heckeSplit_dual: for ϖ a uniformiser and N = i + j,
+-- π(ι(ϖ)) T_{w̄,i} v = T_{w,j} v.
+theorem heckeSplit.dual (E W π w F ord ι ϖ v : Set, N i j : Nat)
+  requires rep : GfRep(E, N, W, π)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires hv : v ∈ sphericalAt(E, N, W, π, w)
+  requires unif : csLGUniformiser(F, ord, ϖ)
+  requires sum : N = add(i, j)
+  shows π(ι(matScalar(F, N, ϖ)))(heckeSplit(F, ord, N, W, π, csGEAtSplitStar(F, N, ι), i, v)) =
+    heckeSplit(F, ord, N, W, π, ι, j, v)
+proof
+  sorry
+
+-- SphericalHecke.lean, heckeSplit_comm_of_atPlace_mem: for g integral at
+-- w, T_{w,j}(π(g)v) = π(g)(T_{w,j} v) on v spherical at w.
+theorem heckeSplit.comm_of_integralAt (E N W π w F ord ι j v g : Set)
+  requires rep : GfRep(E, N, W, π)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires hv : v ∈ sphericalAt(E, N, W, π, w)
+  requires hg : g ∈ gfMatrices(E, N)
+  requires integral : IntegralAt(E, N, w, g)
+  shows heckeSplit(F, ord, N, W, π, ι, j, π(g)(v)) = π(g)(heckeSplit(F, ord, N, W, π, ι, j, v))
+proof
+  sorry
+
+-- A G_f-invariant pairing B(x)(y) of π and π′, conjugate-linear in x
+-- (σ = complex conjugation) or linear in x (σ = id), with values in ℂ.
+predicate InvariantPairing (E N W W2 π π2 σ B : Set) :=
+  (∀ x ∈ Module.carrier(W), LinearMap(B(x), W2, complexRing, complexSelfModule)) ∧
+  (∀ x ∈ Module.carrier(W), ∀ x2 ∈ Module.carrier(W), ∀ y ∈ Module.carrier(W2),
+    B(call2(Module.add(W), x, x2))(y) = ℂ[B(x)(y) + B(x2)(y)]) ∧
+  (∀ a ∈ complexCarrier, ∀ x ∈ Module.carrier(W), ∀ y ∈ Module.carrier(W2),
+    B(Module.smul(W)(a, x))(y) = ℂ[σ(a) * B(x)(y)]) ∧
+  (∀ g ∈ gfMatrices(E, N), ∀ x ∈ Module.carrier(W), ∀ y ∈ Module.carrier(W2),
+    B(π(g)(x))(π2(g)(y)) = B(x)(y))
+
+-- SphericalHecke.lean, heckeSplit_adjoint: B(T_{w,j}v, v′) = B(v, T_{w̄,j}v′).
+theorem heckeSplit.adjoint (E N W W2 π π2 σ B w F ord ι j v v2 : Set)
+  requires rep : GfRep(E, N, W, π)
+  requires rep2 : GfRep(E, N, W2, π2)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires automorphism : RingHom(σ, complexRing, complexRing)
+  requires pairing : InvariantPairing(E, N, W, W2, π, π2, σ, B)
+  requires hv : v ∈ sphericalAt(E, N, W, π, w)
+  requires hv2 : v2 ∈ sphericalAt(E, N, W2, π2, w)
+  shows B(heckeSplit(F, ord, N, W, π, ι, j, v))(v2) =
+    B(v)(heckeSplit(F, ord, N, W2, π2, csGEAtSplitStar(F, N, ι), j, v2))
+proof
+  sorry
+
+-- SphericalHecke.lean, heckeSplit_mem_levelSpace: for K ⊆ K₀ and a
+-- character χ of K, T_{w,j} preserves the vectors of level (K, χ).
+theorem heckeSplit.mem_levelSpace (E N W π w F ord ι j v K χ : Set)
+  requires rep : GfRep(E, N, W, π)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires hv : v ∈ sphericalAt(E, N, W, π, w)
+  requires hK : K ⊆ kfMatrices(E, N)
+  requires level : v ∈ levelSpace(gfGroup(E, N), K, W, π, χ)
+  shows heckeSplit(F, ord, N, W, π, ι, j, v) ∈ levelSpace(gfGroup(E, N), K, W, π, χ)
+proof
+  sorry
+
+-- SphericalHecke.lean, heckeSplit_comm: at split places w, u, on v
+-- spherical at both, T_{w,i} T_{u,j} v = T_{u,j} T_{w,i} v.
+theorem heckeSplit.comm (E N W π w u F ord ι F2 ord2 ι2 i j v : Set)
+  requires rep : GfRep(E, N, W, π)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires datum2 : csGEAtSplit(E, N, u, F2, ord2, ι2)
+  requires hv : v ∈ sphericalAt(E, N, W, π, w)
+  requires hv2 : v ∈ sphericalAt(E, N, W, π, u)
+  shows heckeSplit(F, ord, N, W, π, ι, i, heckeSplit(F2, ord2, N, W, π, ι2, j, v)) =
+    heckeSplit(F2, ord2, N, W, π, ι2, j, heckeSplit(F, ord, N, W, π, ι, i, v))
+proof
+  sorry
+
+-- Section: Hecke polynomials as operators
+-- SphericalHecke.lean, heckePolyEval n w t X = Σ_{i=0}^{N} (−X)^i
+-- q^{C(i,2)} t_i in a complex vector space.
+def heckePolyEvalTerms (W q t X : Set, N : Nat) : Set :=
+  { (i, Module.smul(W)(ℂ[Ring.pow(complexRing, ℂ[-X], i) *
+      complexOfReal(realNat(pow(q, choose(i, 2))))], t(i))) | i ∈ succ(N) }
+
+def heckePolyEval (W q t X : Set, N : Nat) : Set :=
+  groupFiniteSum(Module.additive(W), succ(N), heckePolyEvalTerms(W, q, t, X, N))
+
+-- SphericalHecke.lean, heckePolyOp π hw X: v ↦ Σ (−X)^i q^{C(i,2)} T_{w,i} v
+-- with q = q_w.
+def heckeSplitFamily (F ord N W π ι v : Set) : Set :=
+  { (i, heckeSplit(F, ord, N, W, π, ι, i, v)) | i ∈ ℕ }
+
+def heckePolyOp (E w F ord W π ι X v : Set, N : Nat) : Set :=
+  heckePolyEval(W, placeNorm(E, w), heckeSplitFamily(F, ord, N, W, π, ι, v), X, N)
+
+-- SphericalHecke.lean, IsSphericalWith π hw p y: y is spherical at w and
+-- the Hecke polynomial at X acts on y by p(X).
+predicate IsSphericalWith (E w F ord W π ι p y : Set, N : Nat) :=
+  y ∈ sphericalAt(E, N, W, π, w) ∧
+  ∀ X ∈ complexCarrier, heckePolyOp(E, w, F, ord, W, π, ι, X, y, N) = Module.smul(W)(p(X), y)
+
+-- SphericalHecke.lean, IsSphericalOff S f P: f ≠ 0 is fixed by K₀ ∩
+-- trivialOn S, and at every split w with w, w̄ ∉ S (and any datum there)
+-- the Hecke polynomial of f at w is P(w).
+predicate IsSphericalOff (E W π S f P : Set, N : Nat) :=
+  f ≠ Module.zero(W) ∧
+  f ∈ fixedSpace(gfGroup(E, N), kfMatrices(E, N) ∩ gfTrivialOn(E, N, S), W, π) ∧
+  (∀ w, ∀ F, ∀ ord, ∀ ι, csGEAtSplit(E, N, w, F, ord, ι) → w ∉ S →
+    conjugatePlace(E, w) ∉ S → IsSphericalWith(E, w, F, ord, W, π, ι, P(w), f, N))
+
+-- The function X ↦ heckePolyEval at scalars: Σ (−X)^i q^{C(i,2)} t_i.
+def scalarHeckePoly (q t : Set, N : Nat) : Set :=
+  { (X, heckePolyEval(complexSelfModule, q, t, X, N)) | X ∈ complexCarrier }
+
+-- SphericalHecke.lean, isSphericalWith_of_heckeSplit: if T_{w,i} y = t_i y
+-- for all i, then y is spherical with eigenvalue Σ (−X)^i q^{C(i,2)} t_i.
+theorem IsSphericalWith.of_heckeSplit (E w F ord W π ι y t : Set, N : Nat)
+  requires rep : GfRep(E, N, W, π)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires hy : y ∈ sphericalAt(E, N, W, π, w)
+  requires ht : FunctionBetween(t, ℕ, complexCarrier)
+  requires eigen : ∀ i ∈ ℕ, heckeSplit(F, ord, N, W, π, ι, i, y) = Module.smul(W)(t(i), y)
+  shows IsSphericalWith(E, w, F, ord, W, π, ι, scalarHeckePoly(placeNorm(E, w), t, N), y, N)
+proof
+  sorry
+
+-- SphericalHecke.lean, IsSphericalWith.smul.
+theorem IsSphericalWith.smul (E w F ord W π ι p y a : Set, N : Nat)
+  requires rep : GfRep(E, N, W, π)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires spherical : IsSphericalWith(E, w, F, ord, W, π, ι, p, y, N)
+  requires ha : a ∈ complexCarrier
+  shows IsSphericalWith(E, w, F, ord, W, π, ι, p, Module.smul(W)(a, y), N)
+proof
+  sorry
+
+-- SphericalHecke.lean, map_heckePolyOp (σ = id).
+theorem heckePolyOp.map (E w F ord W W2 π π2 ι y L X : Set, N : Nat)
+  requires rep : GfRep(E, N, W, π)
+  requires rep2 : GfRep(E, N, W2, π2)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires hy : y ∈ Module.carrier(W)
+  requires hX : X ∈ complexCarrier
+  requires linear : LinearMap(L, W, complexRing, W2)
+  requires intertwines : ∀ g ∈ gfSupportedOn(E, N, {w}), L(π(g)(y)) = π2(g)(L(y))
+  shows L(heckePolyOp(E, w, F, ord, W, π, ι, X, y, N)) =
+    heckePolyOp(E, w, F, ord, W2, π2, ι, X, L(y), N)
+proof
+  sorry
+
+-- SphericalHecke.lean, heckePolyOp_adjoint: on spherical vectors
+-- B(H_w(X) y, z) = B(y, H_w̄(σX) z).
+theorem heckePolyOp.adjoint (E w F ord W W2 π π2 ι σ B y z X : Set, N : Nat)
+  requires rep : GfRep(E, N, W, π)
+  requires rep2 : GfRep(E, N, W2, π2)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires automorphism : RingHom(σ, complexRing, complexRing)
+  requires pairing : InvariantPairing(E, N, W, W2, π, π2, σ, B)
+  requires hy : y ∈ sphericalAt(E, N, W, π, w)
+  requires hz : z ∈ sphericalAt(E, N, W2, π2, w)
+  requires hX : X ∈ complexCarrier
+  shows B(heckePolyOp(E, w, F, ord, W, π, ι, X, y, N))(z) =
+    B(y)(heckePolyOp(E, conjugatePlace(E, w), F, ord, W2, π2, csGEAtSplitStar(F, N, ι),
+      σ(X), z, N))
+proof
+  sorry
+
+-- SphericalHecke.lean, heckeSplit_mem_of_heckePolyOp: a subspace M of
+-- the operators on W containing every H_w(X) contains every T_{w,i}
+-- (operators read as functions on the carrier of W).
+def heckePolyOpMap (E w F ord W π ι X : Set, N : Nat) : Set :=
+  { (v, heckePolyOp(E, w, F, ord, W, π, ι, X, v, N)) | v ∈ Module.carrier(W) }
+
+def heckeSplitMap (F ord N W π ι i : Set) : Set :=
+  { (v, heckeSplit(F, ord, N, W, π, ι, i, v)) | v ∈ Module.carrier(W) }
+
+theorem heckeSplit.mem_of_heckePolyOp (E w F ord W π ι M i : Set, N : Nat)
+  requires rep : GfRep(E, N, W, π)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires subspace : SubmoduleOf(M, coordinateModule(complexRing, Module.carrier(W)), complexRing)
+  requires hM : M ⊆ functionSpace(Module.carrier(W), Module.carrier(W))
+  requires ops : ∀ X ∈ complexCarrier, heckePolyOpMap(E, w, F, ord, W, π, ι, X, N) ∈ M
+  requires hi : i ∈ ℕ
+  shows heckeSplitMap(F, ord, N, W, π, ι, i) ∈ M
+proof
+  sorry
+
+-- SphericalHecke.lean, exists_heckeSplit_eq_smul: for every p there are
+-- t_i with T_{w,i} y = t_i y for every y with Hecke eigensystem p at w.
+theorem heckeSplit.exists_eq_smul (E w F ord W π ι p : Set, N : Nat)
+  requires rep : GfRep(E, N, W, π)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  shows ∃ t ∈ functionSpace(ℕ, complexCarrier), ∀ y,
+    IsSphericalWith(E, w, F, ord, W, π, ι, p, y, N) →
+    (∀ i ∈ ℕ, heckeSplit(F, ord, N, W, π, ι, i, y) = Module.smul(W)(t(i), y))
+proof
+  sorry
+
+-- Section: From HeckeTransfer.lean
+-- HeckeTransfer.lean, maximum_principle: if v : G → ℝ is bounded above,
+-- Σ|aᵢ| < l and l v(g) ≤ Σ |aᵢ| v(r(g, i)) for all g, then v ≤ 0.
+def weightedValues (ι a v r g : Set) : Set :=
+  { (i, R[complexAbs(a(i)) * v(r(g, i))]) | i ∈ ι }
+
+def absValues (ι a : Set) : Set := { (i, complexAbs(a(i))) | i ∈ ι }
+
+theorem maximum_principle (G ι v a r l g : Set)
+  requires finite : Finite(ι)
+  requires hv : FunctionBetween(v, G, ℝ)
+  requires bounded : ∃ c ∈ ℝ, ∀ x ∈ G, v(x) ≤ (c:R)
+  requires ha : FunctionBetween(a, ι, complexCarrier)
+  requires hr : ∀ x ∈ G, ∀ i ∈ ι, r(x, i) ∈ G
+  requires hl : l ∈ ℝ
+  requires small : groupFiniteSum(realAdditiveGroup, ι, absValues(ι, a)) < (l:R)
+  requires mean : ∀ x ∈ G, R[l * v(x)] ≤ groupFiniteSum(realAdditiveGroup, ι, weightedValues(ι, a, v, r, x))
+  requires hg : g ∈ G
+  shows v(g) ≤ (0:R)
+proof
+  sorry
+
+-- HeckeTransfer.lean, FinPlace.q_eq_sqrt_sq: q_w = (√q_w)².
+theorem placeNorm.eq_sqrt_sq (E w : Set)
+  requires field : NumberField(E)
+  requires hw : w ∈ finPlaces(E)
+  shows realNat(placeNorm(E, w)) = R[realSqrt(realNat(placeNorm(E, w))) * realSqrt(realNat(placeNorm(E, w)))]
+proof
+  sorry
+
+-- The coefficient (−X)^i q^{C(i,2)} at the subspace U, i = dim U.
+def subspaceHeckeCoeff (q k N X U : Set) : Set :=
+  ℂ[Ring.pow(complexRing, ℂ[-X], subspaceDim(k, N, U)) *
+    complexOfReal(realNat(pow(q, choose(subspaceDim(k, N, U), 2))))]
+
+def heckeTransposeTerms (E w F ord N W π ι γ X v : Set) : Set :=
+  { (U, Module.smul(W)(subspaceHeckeCoeff(placeNorm(E, w), csGEResField(F, ord), N, X, U),
+      π(ι(matTranspose(F, N, N, γ(U))))(v))) | U ∈ subspacesOf(csGEResField(F, ord), N) }
+
+def heckeInverseTerms (E w F ord N W π ι γ X v : Set) : Set :=
+  { (U, Module.smul(W)(subspaceHeckeCoeff(placeNorm(E, w), csGEResField(F, ord), N, X, U),
+      π(ι(csLGInv(F, N, γ(U))))(v))) | U ∈ subspacesOf(csGEResField(F, ord), N) }
+
+-- HeckeTransfer.lean, heckePolyOp_eq_sum: on v spherical at w,
+-- H_w(X) v = Σ_U c_U(X) π(γ_Uᵀ) v and H_w̄(X) v = Σ_U c_U(X) π(γ_U⁻¹) v.
+theorem heckePolyOp.eq_sum (E w F ord W π ι γ X v : Set, N : Nat)
+  requires rep : GfRep(E, N, W, π)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires reps : CosetRepFamily(F, ord, N, γ)
+  requires hv : v ∈ sphericalAt(E, N, W, π, w)
+  requires hX : X ∈ complexCarrier
+  shows heckePolyOp(E, w, F, ord, W, π, ι, X, v, N) =
+      groupFiniteSum(Module.additive(W), subspacesOf(csGEResField(F, ord), N),
+        heckeTransposeTerms(E, w, F, ord, N, W, π, ι, γ, X, v)) ∧
+    heckePolyOp(E, conjugatePlace(E, w), F, ord, W, π, csGEAtSplitStar(F, N, ι), X, v, N) =
+      groupFiniteSum(Module.additive(W), subspacesOf(csGEResField(F, ord), N),
+        heckeInverseTerms(E, w, F, ord, N, W, π, ι, γ, X, v))
+proof
+  sorry
+
+-- Adeles/IdeleHilbert90.lean, trivialHecke q m X = ∏_{l<m} (1 − q^l X).
+def trivialHeckeFactor (q X : Set) : Set :=
+  { (l, ℂ[complexOne - complexOfReal(realNat(pow(q, l))) * X]) | l ∈ ℕ }
+
+def trivialHecke (q m : Set) : Set :=
+  { (X, csLGProduct(m, trivialHeckeFactor(q, X))) | X ∈ complexCarrier }
+
+-- HeckeTransfer.lean, isSphericalWith_trivialHecke: a G_f-fixed vector is
+-- spherical with Hecke polynomial ∏_{l<N} (1 − q^l X).
+theorem IsSphericalWith.trivialHecke (E w F ord W π ι v : Set, N : Nat)
+  requires rep : GfRep(E, N, W, π)
+  requires datum : csGEAtSplit(E, N, w, F, ord, ι)
+  requires hv : v ∈ Module.carrier(W)
+  requires fixed : ∀ g ∈ gfMatrices(E, N), π(g)(v) = v
+  shows IsSphericalWith(E, w, F, ord, W, π, ι, trivialHecke(placeNorm(E, w), N), v, N)
+proof
+  sorry
+
+end SphericalHecke

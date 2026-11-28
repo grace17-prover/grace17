@@ -1,0 +1,355 @@
+-- Cosets of the minuscule Hecke operators of GLₙ over a non-archimedean
+-- local field F: the congruence subgroups 1 + 𝔭^(m+1) Mₙ(𝒪), the
+-- reduction x ↦ x̄ to the residue field (0 off 𝒪) and the kernel of a
+-- reduced matrix; the double coset D_j of diag(ϖ 1_j, 1) and the
+-- description of D_j / GLₙ(𝒪) by the j-dimensional subspaces U of k_wⁿ;
+-- and T_j v = Σ_U π(γ_Uᵀ) v for v fixed by GLₙ(𝒪), the duality
+-- π(ϖ) T_i^∨ = T_j for i + j = n, and T_0 = 1.
+-- Source: grh-compact/src/Lib/Weil/Unramified/HeckeGL.lean
+-- (localCongruence, mem_localCongruence_zero,
+-- pow_pow_mem_localCongruence, residueOrZero, residueKer,
+-- residueOrZero_coe, residueOrZero_eq_zero, map_residueOrZero_mul,
+-- card_sub_rank, index_stabilizer_line, diagGL_mem_basicDoubleCoset,
+-- mul_mul_mem_basicDoubleCoset, v_mul_inv_le_one_iff,
+-- mul_inv_mem_Kw_iff, exists_residueKer_mul_eq, basicCosetRep,
+-- basicCosetRep_spec, finrank_residueKer, basicDoubleCoset_eq,
+-- le_card_of_mem_basicDoubleCoset, transposeGL_mem_basicDoubleCoset,
+-- heckeFun_basicDoubleCoset_inv, heckeGL_eq_sum, heckeGL_dual,
+-- heckeGL_zero). Not stated: isOpen_localCongruence and
+-- eventually_localCongruence_subset (the topology of GLₙ(F) is read
+-- through the congruence subgroups themselves, as in GRH.LocalGL.PadicGL,
+-- so both hold by definition there); isBiInvariant_basicDoubleCoset is
+-- mul_mul_mem_basicDoubleCoset. Part of: "Commutativity of the spherical
+-- Hecke algebra of GL_n; Eichler commutation relation (known result; see
+-- Lib.General.LinearAlgebra.ColumnLattices)."
+-- Encoding. As in GRH.LocalGL.PadicGL: the local field E_w = LocField w
+-- is a field F with a normalised discrete valuation ord (csLGLocalField),
+-- GLₙ(F) is invertibleMatrices(F, N) for a natural N, Kw = GLₙ(𝒪) is
+-- csLGIntGL, basicDoubleCoset is csLGBasicDoubleCoset and heckeGL is
+-- csLGHeckeGL (stand-ins of that module for Lib/Adelic/Unitary/SpaceDefs).
+-- The residue field is the residue field of the local ring 𝒪
+-- (GRH.Algebra.LocalRings). The source's basicCosetRep is a chosen
+-- element (Classical.choose); here a family γ with γ_U ∈ D_{dim U} and
+-- kernel of γ̄_U equal to U is a parameter (CosetRepFamily), its
+-- existence is basicCosetRep_spec, and the sums hold for every family.
+-- Part of the GRH blueprint (layer 4, Lib/Weil, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Weil.Unramified.HeckeGL
+import GRH.LocalGL.PadicGL
+import GRH.Algebra.LocalRings
+import GRH.Matrix.Spectral
+
+section HeckeGL
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+
+-- Section: Congruence subgroups
+-- HeckeGL.lean, localCongruence m: the matrices of GLₙ(𝒪) congruent to 1
+-- modulo 𝔭^(m+1).
+def localCongruence (F ord N m : Set) : Set := csLGCongruenceGL(F, ord, N, succ(m))
+
+-- The ring 𝒪 of integers and its residue field k_w (ResField w).
+def csGEIntRing (F ord : Set) : Set := subringRing(F, csLGInt(F, ord))
+def csGEResField (F ord : Set) : Set := residueField(csGEIntRing(F, ord))
+
+-- HeckeGL.lean, residueOrZero: x ↦ x̄ for x ∈ 𝒪, and 0 otherwise.
+def residueOrZero (F ord x : Set) : Set :=
+  ⋃({ c ∈ Ring.carrier(csGEResField(F, ord)) |
+    (x ∈ csLGInt(F, ord) ∧ c = residueMap(csGEIntRing(F, ord))(x)) ∨
+    (x ∉ csLGInt(F, ord) ∧ c = Ring.zero(csGEResField(F, ord))) })
+
+-- The entrywise reduction of an m × n matrix.
+def residueMatrix (F ord m n z : Set) : Set :=
+  { (q, residueOrZero(F, ord, z(q))) | q ∈ m × n }
+
+-- The kernel of an m × n matrix over a field k, in kⁿ.
+def matKernel (k m n z : Set) : Set :=
+  { v ∈ functionSpace(n, Ring.carrier(k)) |
+    mulVec(k, m, n, z, v) = m × {Ring.zero(k)} }
+
+-- The image of an m × n matrix over k, in kᵐ.
+def matImage (k m n z : Set) : Set :=
+  { u ∈ functionSpace(m, Ring.carrier(k)) |
+    ∃ v ∈ functionSpace(n, Ring.carrier(k)), u = mulVec(k, m, n, z, v) }
+
+-- HeckeGL.lean, residueKer z: the kernel of the reduction of z, a
+-- subspace of k_wⁿ.
+def residueKer (F ord m n z : Set) : Set :=
+  matKernel(csGEResField(F, ord), m, n, residueMatrix(F, ord, m, n, z))
+
+-- The dimension of a subspace U of kⁿ.
+def subspaceDim (k n U : Set) : Set :=
+  finrank(submoduleModule(coordinateModule(k, n), k, U), k)
+
+-- HeckeGL.lean, mem_localCongruence_zero: g lies in the first congruence
+-- subgroup iff g ∈ GLₙ(𝒪) reduces to 1.
+theorem localCongruence.mem_zero (F ord N g : Set)
+  requires field : csLGLocalField(F, ord)
+  requires hg : g ∈ invertibleMatrices(F, N)
+  shows g ∈ localCongruence(F, ord, N, ∅) ↔
+    (g ∈ csLGIntGL(F, ord, N) ∧
+      residueMatrix(F, ord, N, N, g) = matOne(csGEResField(F, ord), N))
+proof
+  sorry
+
+-- HeckeGL.lean, pow_pow_mem_localCongruence: if q ∈ 𝔭 and g ≡ 1 mod 𝔭,
+-- then g^(q^k) ≡ 1 mod 𝔭^(k+1).
+theorem localCongruence.pow_pow (F ord N g : Set, q k : Nat)
+  requires field : csLGLocalField(F, ord)
+  requires hq : natCast(F, q) ∈ csLGMaximal(F, ord)
+  requires hg : g ∈ localCongruence(F, ord, N, ∅)
+  shows matPow(F, N, g, pow(q, k)) ∈ localCongruence(F, ord, N, k)
+proof
+  sorry
+
+-- Section: Reduction modulo 𝔭
+-- HeckeGL.lean, residueOrZero_coe: on 𝒪 it is the residue map.
+theorem residueOrZero.coe (F ord y : Set)
+  requires field : csLGLocalField(F, ord)
+  requires hy : y ∈ csLGInt(F, ord)
+  shows residueOrZero(F, ord, y) = residueMap(csGEIntRing(F, ord))(y)
+proof
+  sorry
+
+-- HeckeGL.lean, residueOrZero_eq_zero: x̄ = 0 iff x is not a unit of 𝒪.
+theorem residueOrZero.eq_zero (F ord x : Set)
+  requires field : csLGLocalField(F, ord)
+  requires hx : x ∈ Ring.carrier(F)
+  shows residueOrZero(F, ord, x) = Ring.zero(csGEResField(F, ord)) ↔
+    ¬(x ∈ csLGNonzero(F) ∧ ord(x) = integerOfNat((0:N)))
+proof
+  sorry
+
+-- HeckeGL.lean, map_residueOrZero_mul: reduction is multiplicative on
+-- integral matrices.
+theorem residueMatrix.mul (F ord m N z y : Set)
+  requires field : csLGLocalField(F, ord)
+  requires hz : z ∈ matrixSpace(F, m, N)
+  requires hy : y ∈ matrixSpace(F, N, N)
+  requires intZ : ∀ i ∈ m, ∀ j ∈ N, z(i, j) ∈ csLGInt(F, ord)
+  requires intY : ∀ i ∈ N, ∀ j ∈ N, y(i, j) ∈ csLGInt(F, ord)
+  shows residueMatrix(F, ord, m, N, matMul(F, m, N, N, z, y)) =
+    matMul(csGEResField(F, ord), m, N, N, residueMatrix(F, ord, m, N, z),
+      residueMatrix(F, ord, N, N, y))
+proof
+  sorry
+
+-- HeckeGL.lean, card_sub_rank: |n| − rank x = dim ker x (rank–nullity).
+theorem matKernel.card_sub_rank (k m n x : Set, c : Nat)
+  requires field : Field(k)
+  requires finiteM : Finite(m)
+  requires card : HasCardinality(n, c)
+  requires hx : x ∈ matrixSpace(k, m, n)
+  shows sub(c, subspaceDim(k, m, matImage(k, m, n, x))) = subspaceDim(k, n, matKernel(k, m, n, x))
+proof
+  sorry
+
+-- The stabiliser of the line through the i-th basis vector: matrices
+-- whose i-th column vanishes off the diagonal.
+def lineStabilizer (F N i : Set) : Set :=
+  { g ∈ invertibleMatrices(F, N) | ∀ j ∈ N, j ≠ i → g(j, i) = Ring.zero(F) }
+
+-- Σ_{j < N} q^j.
+def geomNatSum (q N : Nat) → Nat
+  | q, zero => 0
+  | q, succ(j) => add(geomNatSum(q, j), pow(q, j))
+
+-- HeckeGL.lean, index_stabilizer_line: over a field with q elements
+-- [GLₙ : H] = Σ_{j < n} q^j.
+theorem lineStabilizer.index (F i : Set, N q : Nat)
+  requires field : Field(F)
+  requires card : HasCardinality(Ring.carrier(F), q)
+  requires hi : i ∈ N
+  shows HasCardinality(leftCosets(generalLinearGroup(F, N), lineStabilizer(F, N, i)),
+    geomNatSum(q, N))
+proof
+  sorry
+
+-- Section: The double cosets D_j
+-- diag(ϖ on s, 1 off s).
+def uniformiserOn (F ϖ s i : Set) : Set :=
+  ⋃({ c ∈ Ring.carrier(F) | (i ∈ s ∧ c = ϖ) ∨ (i ∉ s ∧ c = Ring.one(F)) })
+
+def uniformiserDiag (F N ϖ s : Set) : Set :=
+  csLGDiagGL(F, N, { (i, uniformiserOn(F, ϖ, s, i)) | i ∈ N })
+
+-- HeckeGL.lean, diagGL_mem_basicDoubleCoset: diag(ϖ on s, 1) ∈ D_{|s|},
+-- and the kernel of its reduction has dimension |s|.
+theorem uniformiserDiag.mem (F ord ϖ s : Set, N j : Nat)
+  requires field : csLGLocalField(F, ord)
+  requires unif : csLGUniformiser(F, ord, ϖ)
+  requires hs : s ⊆ N
+  requires card : HasCardinality(s, j)
+  shows uniformiserDiag(F, N, ϖ, s) ∈ csLGBasicDoubleCoset(F, ord, N, j) ∧
+    subspaceDim(csGEResField(F, ord), N, residueKer(F, ord, N, N, uniformiserDiag(F, N, ϖ, s))) = j
+proof
+  sorry
+
+-- HeckeGL.lean, mul_mul_mem_basicDoubleCoset: D_j is bi-invariant under
+-- GLₙ(𝒪) (isBiInvariant_basicDoubleCoset).
+theorem csLGBasicDoubleCoset.mul_mul (F ord N j g k k2 : Set)
+  requires field : csLGLocalField(F, ord)
+  requires hg : g ∈ csLGBasicDoubleCoset(F, ord, N, j)
+  requires hk : k ∈ csLGIntGL(F, ord, N)
+  requires hk2 : k2 ∈ csLGIntGL(F, ord, N)
+  shows matMul(F, N, N, N, matMul(F, N, N, N, k, g), k2) ∈ csLGBasicDoubleCoset(F, ord, N, j)
+proof
+  sorry
+
+-- HeckeGL.lean, v_mul_inv_le_one_iff: for g ∈ D_j, z g⁻¹ is integral iff
+-- z is integral and ker ḡ ⊆ ker z̄.
+theorem csLGBasicDoubleCoset.mul_inv_integral_iff (F ord m N j g z : Set)
+  requires field : csLGLocalField(F, ord)
+  requires hg : g ∈ csLGBasicDoubleCoset(F, ord, N, j)
+  requires hz : z ∈ matrixSpace(F, m, N)
+  shows (∀ a ∈ m, ∀ b ∈ N, matMul(F, m, N, N, z, csLGInv(F, N, g))(a, b) ∈ csLGInt(F, ord)) ↔
+    ((∀ a ∈ m, ∀ b ∈ N, z(a, b) ∈ csLGInt(F, ord)) ∧
+      residueKer(F, ord, N, N, g) ⊆ residueKer(F, ord, m, N, z))
+proof
+  sorry
+
+-- HeckeGL.lean, mul_inv_mem_Kw_iff: for g ∈ D_j and g′ ∈ D_i,
+-- g g′⁻¹ ∈ GLₙ(𝒪) iff ker ḡ = ker ḡ′.
+theorem csLGBasicDoubleCoset.mul_inv_mem_iff (F ord N i j g g2 : Set)
+  requires field : csLGLocalField(F, ord)
+  requires hg : g ∈ csLGBasicDoubleCoset(F, ord, N, j)
+  requires hg2 : g2 ∈ csLGBasicDoubleCoset(F, ord, N, i)
+  shows matMul(F, N, N, N, g, csLGInv(F, N, g2)) ∈ csLGIntGL(F, ord, N) ↔
+    residueKer(F, ord, N, N, g) = residueKer(F, ord, N, N, g2)
+proof
+  sorry
+
+-- The subspaces of kⁿ.
+def subspacesOf (k n : Set) : Set :=
+  { U ∈ 𝒫(functionSpace(n, Ring.carrier(k))) | SubmoduleOf(U, coordinateModule(k, n), k) }
+
+-- HeckeGL.lean, exists_residueKer_mul_eq: for g ∈ D_j and a subspace U
+-- of the dimension of ker ḡ, some k ∈ D_j has ker k̄ = U and k⁻¹g ∈ GLₙ(𝒪).
+theorem csLGBasicDoubleCoset.exists_residueKer_eq (F ord N j g U : Set)
+  requires field : csLGLocalField(F, ord)
+  requires hg : g ∈ csLGBasicDoubleCoset(F, ord, N, j)
+  requires hU : U ∈ subspacesOf(csGEResField(F, ord), N)
+  requires dim : subspaceDim(csGEResField(F, ord), N, residueKer(F, ord, N, N, g)) =
+    subspaceDim(csGEResField(F, ord), N, U)
+  shows ∃ k ∈ csLGBasicDoubleCoset(F, ord, N, j), residueKer(F, ord, N, N, k) = U ∧
+    matMul(F, N, N, N, csLGInv(F, N, k), g) ∈ csLGIntGL(F, ord, N)
+proof
+  sorry
+
+-- HeckeGL.lean, basicCosetRep and basicCosetRep_spec: every subspace U
+-- is ker γ̄ for some γ ∈ D_{dim U}.
+theorem basicCosetRep.spec (F ord N U : Set)
+  requires field : csLGLocalField(F, ord)
+  requires hU : U ∈ subspacesOf(csGEResField(F, ord), N)
+  shows ∃ γ ∈ csLGBasicDoubleCoset(F, ord, N, subspaceDim(csGEResField(F, ord), N, U)),
+    residueKer(F, ord, N, N, γ) = U
+proof
+  sorry
+
+-- A choice of representatives γ_U (the source's basicCosetRep).
+predicate CosetRepFamily (F ord N γ : Set) :=
+  ∀ U ∈ subspacesOf(csGEResField(F, ord), N),
+    γ(U) ∈ csLGBasicDoubleCoset(F, ord, N, subspaceDim(csGEResField(F, ord), N, U)) ∧
+    residueKer(F, ord, N, N, γ(U)) = U
+
+-- HeckeGL.lean, finrank_residueKer: for g ∈ D_j, dim ker ḡ = j.
+theorem csLGBasicDoubleCoset.finrank_residueKer (F ord N j g : Set)
+  requires field : csLGLocalField(F, ord)
+  requires hj : j ∈ ℕ
+  requires hg : g ∈ csLGBasicDoubleCoset(F, ord, N, j)
+  shows subspaceDim(csGEResField(F, ord), N, residueKer(F, ord, N, N, g)) = j
+proof
+  sorry
+
+-- HeckeGL.lean, basicDoubleCoset_eq: D_j = GLₙ(𝒪) g GLₙ(𝒪) for g ∈ D_j.
+theorem csLGBasicDoubleCoset.eq_doubleCoset (F ord N j g : Set)
+  requires field : csLGLocalField(F, ord)
+  requires hg : g ∈ csLGBasicDoubleCoset(F, ord, N, j)
+  shows csLGBasicDoubleCoset(F, ord, N, j) = csLGDoubleCoset(F, N, csLGIntGL(F, ord, N), g)
+proof
+  sorry
+
+-- HeckeGL.lean, le_card_of_mem_basicDoubleCoset: D_j ≠ ∅ only for j ≤ n.
+theorem csLGBasicDoubleCoset.le_card (F ord g : Set, N j : Nat)
+  requires field : csLGLocalField(F, ord)
+  requires hg : g ∈ csLGBasicDoubleCoset(F, ord, N, j)
+  shows (j:N) ≤ (N:N)
+proof
+  sorry
+
+-- HeckeGL.lean, transposeGL_mem_basicDoubleCoset.
+theorem csLGBasicDoubleCoset.transpose (F ord N j g : Set)
+  requires field : csLGLocalField(F, ord)
+  requires hg : g ∈ invertibleMatrices(F, N)
+  shows matTranspose(F, N, N, g) ∈ csLGBasicDoubleCoset(F, ord, N, j) ↔
+    g ∈ csLGBasicDoubleCoset(F, ord, N, j)
+proof
+  sorry
+
+-- Section: The Hecke operators T_j on spherical vectors
+-- g ↦ 1_S(g⁻¹).
+def csGEInvIndicator (F N S : Set) : Set :=
+  { (g, csLGIndicatorValue(S, csLGInv(F, N, g))) | g ∈ invertibleMatrices(F, N) }
+
+-- The j-dimensional subspaces of kⁿ.
+def subspacesOfDim (k n j : Set) : Set :=
+  { U ∈ subspacesOf(k, n) | subspaceDim(k, n, U) = j }
+
+-- Σ_U π(γ_U⁻¹) v and Σ_U π(γ_Uᵀ) v over the j-dimensional U.
+def cosetInvSum (F ord N W π γ j v : Set) : Set :=
+  groupFiniteSum(Module.additive(W), subspacesOfDim(csGEResField(F, ord), N, j),
+    { (U, π(csLGInv(F, N, γ(U)))(v)) | U ∈ subspacesOfDim(csGEResField(F, ord), N, j) })
+
+def cosetTransposeSum (F ord N W π γ j v : Set) : Set :=
+  groupFiniteSum(Module.additive(W), subspacesOfDim(csGEResField(F, ord), N, j),
+    { (U, π(matTranspose(F, N, N, γ(U)))(v)) | U ∈ subspacesOfDim(csGEResField(F, ord), N, j) })
+
+-- A representation of GLₙ(F) and a vector fixed by GLₙ(𝒪).
+predicate SphericalVector (F ord N W π v : Set) :=
+  csLGLocalField(F, ord) ∧ GroupRep(csLGGL(F, N), complexRing, W, π) ∧
+  v ∈ fixedSpace(csLGGL(F, N), csLGIntGL(F, ord, N), W, π)
+
+-- HeckeGL.lean, heckeFun_basicDoubleCoset_inv: the Hecke operator of
+-- g ↦ 1_{D_j}(g⁻¹) sends v to Σ_U π(γ_U⁻¹) v.
+theorem heckeFun.basicDoubleCoset_inv (F ord N W π γ j v : Set)
+  requires spherical : SphericalVector(F, ord, N, W, π, v)
+  requires reps : CosetRepFamily(F, ord, N, γ)
+  requires hj : j ∈ ℕ
+  shows heckeFun(csLGGL(F, N), csLGIntGL(F, ord, N), complexRing, W, π,
+      csGEInvIndicator(F, N, csLGBasicDoubleCoset(F, ord, N, j)), v) =
+    cosetInvSum(F, ord, N, W, π, γ, j, v)
+proof
+  sorry
+
+-- HeckeGL.lean, heckeGL_eq_sum: T_j v = Σ_U π(γ_Uᵀ) v.
+theorem csLGHeckeGL.eq_sum (F ord N W π γ j v : Set)
+  requires spherical : SphericalVector(F, ord, N, W, π, v)
+  requires reps : CosetRepFamily(F, ord, N, γ)
+  requires hj : j ∈ ℕ
+  shows csLGHeckeGL(F, ord, N, W, π, j, v) = cosetTransposeSum(F, ord, N, W, π, γ, j, v)
+proof
+  sorry
+
+-- HeckeGL.lean, heckeGL_dual: for ϖ a uniformiser and n = i + j,
+-- π(ϖ 1) applied to the operator of g ↦ 1_{D_i}(g⁻¹) is T_j.
+theorem csLGHeckeGL.dual (F ord W π ϖ v : Set, N i j : Nat)
+  requires spherical : SphericalVector(F, ord, N, W, π, v)
+  requires unif : csLGUniformiser(F, ord, ϖ)
+  requires sum : N = add(i, j)
+  shows π(matScalar(F, N, ϖ))(heckeFun(csLGGL(F, N), csLGIntGL(F, ord, N), complexRing, W, π,
+      csGEInvIndicator(F, N, csLGBasicDoubleCoset(F, ord, N, i)), v)) =
+    csLGHeckeGL(F, ord, N, W, π, j, v)
+proof
+  sorry
+
+-- HeckeGL.lean, heckeGL_zero: T_0 v = v.
+theorem csLGHeckeGL.zero (F ord N W π v : Set)
+  requires spherical : SphericalVector(F, ord, N, W, π, v)
+  shows csLGHeckeGL(F, ord, N, W, π, ∅, v) = v
+proof
+  sorry
+
+end HeckeGL

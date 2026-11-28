@@ -1,0 +1,273 @@
+-- General lemmas of real and complex analysis and algebra: the lower bound
+-- n ≤ φ(n)(2 log n + 1) for Euler's totient; Schur polynomials in the
+-- coefficients of the generic monic polynomial and the bialternant formula
+-- with the Vandermonde determinant; the tube lemma for a jointly
+-- continuous map over a compact set; congruence modulo a principal ideal;
+-- the strong integral of a family of bounded operators; the derivative of
+-- L ∘ f for a bounded linear L; the ℓ² operator norm of a complex matrix
+-- against its entries; and the Ostrowski–Taussky determinant inequality.
+-- Source: grh-compact/src/Lib/General/Analysis/OstrowskiTaussky.lean
+-- (le_totient_mul_log, genericSchur, rootCoeffEval, rootCoeffEval_map,
+-- rootCoeffEval_genericSchur_mul_det, IsCompact.eventually_forall_mem,
+-- Ideal.mk_span_eq_iff_dvd_sub, strongIntegral, HasDerivAt.map_clm,
+-- strongIntegral_apply, l2_opNorm_single, l2_opNorm_le_of_apply,
+-- norm_apply_le_l2_opNorm, ostrowski_taussky).
+-- Skipped: Subgroup.IsOpen (an abbreviation: U is an open set) and
+-- rep_apply_apply (the composition law ρ(g)ρ(h) = ρ(gh) of a monoid
+-- homomorphism into operators, a definitional unfolding).
+-- Encoding. ℤ[T₀, …, T_{a−1}] is polynomialRing(integerRing, a) and the
+-- generic monic polynomial X^a + Σ_{i<a} T_i X^i (Mathlib's freeMonic ℤ a)
+-- is csGEFreeMonic(a), a polynomial over it. The source's multiset s of
+-- rootCoeffEval is a family r : a → R (rootCoeffEval(R, a, r), the
+-- evaluation T_i ↦ coefficient of X^i in ∏_j (X − r_j)); rootCoeffEval_map
+-- is stated for families. The tube lemma's f : X → Y → Z is a function on
+-- the pairs, continuous on the product space, and "W ∈ 𝓝(f(x₀, y))" is
+-- "W contains an open set around f(x₀, y)". The source's strongIntegral
+-- (by invFun, a chosen operator when x ↦ ∫ F(y)x is not bounded) is here
+-- the map x ↦ ∫ F(y)x itself (no choice); strongIntegral_apply says it is
+-- a bounded operator applying as the integral. HasDerivAt.map_clm is
+-- stated for real normed spaces and a continuous ℝ-linear L (the source
+-- restricts ℂ-linear maps to ℝ). The ℓ² operator norm of an m × n complex
+-- matrix is sup_{|v| = 1} |Av| (csGEL2OpNorm).
+-- Part of the GRH blueprint (layer 4, Lib/General/Analysis, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Analysis.OstrowskiTaussky
+import GRH.Polynomial.Multivariate
+import GRH.Calculus.Frechet
+import GRH.Measure.Bochner
+
+section OstrowskiTaussky
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Euler's totient
+-- OstrowskiTaussky.lean, le_totient_mul_log: n ≤ φ(n)(2 log n + 1) for
+-- n > 0.
+theorem totient.lower_bound_log (n : Nat)
+  requires positive : 0 < n
+  shows realNat(n) ≤ R[realNat(totient(n)) * (2 * realLog(realNat(n)) + 1)]
+proof
+  sorry
+
+-- Section: Schur polynomials and the bialternant formula
+-- ℤ[T₀, …, T_{a−1}], and the univariate polynomials over it.
+def csGEGenericBase (a : Nat) : Set := polynomialRing(integerRing, a)
+def csGEGenericPoly (a : Nat) : Set := polynomialRing(csGEGenericBase(a), {0})
+
+-- The terms T_i X^i, i < a, and the generic monic polynomial
+-- X^a + Σ_{i<a} T_i X^i (Mathlib's Polynomial.freeMonic ℤ a).
+def csGEFreeMonicTerms (a : Nat) : Set :=
+  { (i, call2(Ring.mul(csGEGenericPoly(a)),
+      polyC(csGEGenericBase(a), X(integerRing, a, i)),
+      Ring.pow(csGEGenericPoly(a), polyX(csGEGenericBase(a)), i))) | i ∈ a }
+
+def csGEFreeMonic (a : Nat) : Set :=
+  call2(Ring.add(csGEGenericPoly(a)),
+    Ring.pow(csGEGenericPoly(a), polyX(csGEGenericBase(a)), a),
+    groupFiniteSum(Ring.additive(csGEGenericPoly(a)), a, csGEFreeMonicTerms(a)))
+
+-- The coefficient of X^k in X^{l(j)} mod the generic monic polynomial.
+def csGESchurEntries (a : Nat, l : Set) : Set :=
+  { (q, polyCoeff(polyModByMonic(csGEGenericBase(a),
+      Ring.pow(csGEGenericPoly(a), polyX(csGEGenericBase(a)), l(snd(q))),
+      csGEFreeMonic(a)), fst(q))) | q ∈ a × a }
+
+-- OstrowskiTaussky.lean, genericSchur l: for l ∈ ℕ^a, the determinant of
+-- the coefficients of X^{l(j)} modulo the generic monic polynomial of
+-- degree a, an integer polynomial in the generic coefficients.
+def genericSchur (a : Nat, l : Set) : Set :=
+  matDet(csGEGenericBase(a), a, csGESchurEntries(a, l))
+
+-- The coefficients of ∏_{j<a} (X − r_j).
+def csGERootCoeffs (R : Set, a : Nat, r : Set) : Set :=
+  { (i, polyCoeff(polyLinearProduct(R, r, a), i)) | i ∈ a }
+
+-- OstrowskiTaussky.lean, rootCoeffEval: the ring homomorphism
+-- ℤ[T₀, …, T_{a−1}] → R sending T_i to the coefficient of X^i in
+-- ∏_j (X − r_j).
+def rootCoeffEval (R : Set, a : Nat, r : Set) : Set :=
+  evaluationHom(integerRing, R, a, intCastMap(R), csGERootCoeffs(R, a, r))
+
+-- The family f ∘ r.
+def csGEMapFamily (f r : Set, a : Nat) : Set := { (i, f(r(i))) | i ∈ a }
+
+-- OstrowskiTaussky.lean, rootCoeffEval_map: rootCoeffEval commutes with
+-- ring homomorphisms f : R → S.
+theorem rootCoeffEval.map (R S f r q : Set) (a : Nat)
+  requires ringR : CommRing(R)
+  requires ringS : CommRing(S)
+  requires hom : RingHom(f, R, S)
+  requires family : r : a → Ring.carrier(R)
+  requires hq : q ∈ Ring.carrier(csGEGenericBase(a))
+  shows rootCoeffEval(S, a, csGEMapFamily(f, r, a))(q) =
+    f(rootCoeffEval(R, a, r)(q))
+proof
+  sorry
+
+-- The Vandermonde matrix (r_i^j) and the alternant (r_i^{l(j)}).
+def csGEVandermonde (R : Set, a : Nat, r : Set) : Set :=
+  { (q, Ring.pow(R, r(fst(q)), snd(q))) | q ∈ a × a }
+
+def csGEAlternant (R : Set, a : Nat, r l : Set) : Set :=
+  { (q, Ring.pow(R, r(fst(q)), l(snd(q)))) | q ∈ a × a }
+
+-- OstrowskiTaussky.lean, rootCoeffEval_genericSchur_mul_det: over a
+-- domain, s_l(r) · det(r_i^j) = det(r_i^{l(j)}) (the bialternant formula).
+theorem rootCoeffEval.genericSchur_mul_det (R r l : Set) (a : Nat)
+  requires ring : CommRing(R)
+  requires domain : IntegralDomain(R)
+  requires family : r : a → Ring.carrier(R)
+  requires exponents : l : a → ℕ
+  shows call2(Ring.mul(R), rootCoeffEval(R, a, r)(genericSchur(a, l)),
+      matDet(R, a, csGEVandermonde(R, a, r))) =
+    matDet(R, a, csGEAlternant(R, a, r, l))
+proof
+  sorry
+
+-- Section: The tube lemma and principal ideals
+-- OstrowskiTaussky.lean, IsCompact.eventually_forall_mem: if f is jointly
+-- continuous and W is a neighbourhood of f(x₀, y) for each y in a compact
+-- set K, then f(x, y) ∈ W for all y ∈ K and all x near x₀.
+theorem IsCompact.eventually_forall_mem (X Y Z K f W x0 : Set)
+  requires spaceX : TopologicalSpace(X)
+  requires spaceY : TopologicalSpace(Y)
+  requires spaceZ : TopologicalSpace(Z)
+  requires compact : IsCompact(TopologicalSpace.carrier(Y), TopologicalSpace.opens(Y), K)
+  requires continuous : f : productSpace(X, Y) ⇒ Z
+  requires hx0 : x0 ∈ TopologicalSpace.carrier(X)
+  requires near : ∀ y ∈ K, ∃ V ∈ TopologicalSpace.opens(Z), f((x0, y)) ∈ V ∧ V ⊆ W
+  shows ∃ U ∈ TopologicalSpace.opens(X), x0 ∈ U ∧ ∀ x ∈ U, ∀ y ∈ K, f((x, y)) ∈ W
+proof
+  sorry
+
+-- OstrowskiTaussky.lean, Ideal.mk_span_eq_iff_dvd_sub: x ≡ y modulo (a)
+-- exactly when a ∣ x − y.
+theorem quotientMk.span_eq_iff (R a x y : Set)
+  requires ring : CommRing(R)
+  requires ha : a ∈ Ring.carrier(R)
+  requires hx : x ∈ Ring.carrier(R)
+  requires hy : y ∈ Ring.carrier(R)
+  shows quotientMk(R, ringMultiples(R, a))(x) = quotientMk(R, ringMultiples(R, a))(y) ↔
+    RingDvd(R, a, Ring.sub(R, x, y))
+proof
+  sorry
+
+-- Section: Strong integrals and derivatives
+-- y ↦ F(y)x, a map into Z.
+def csGEApplyFamily (Y F x : Set) : Set := { (y, F(y)(x)) | y ∈ MeasurableSpace.carrier(Y) }
+
+-- OstrowskiTaussky.lean, strongIntegral: the operator x ↦ ∫ F(y)x dμ(y).
+def strongIntegral (Y μ X Z norm F : Set) : Set :=
+  { (x, banachIntegral(Y, μ, Z, complexOfReal, norm, csGEApplyFamily(Y, F, x))) |
+    x ∈ Module.carrier(X) }
+
+-- OstrowskiTaussky.lean, strongIntegral_apply: for complex Banach spaces
+-- X, Z and bounded operators F(y) with y ↦ F(y)x integrable for every x,
+-- the strong integral is a bounded operator sending x to ∫ F(y)x dμ.
+theorem strongIntegral.apply (Y μ X normX Z normZ F : Set)
+  requires measure : Measure(Y, μ)
+  requires banachX : BanachSpace(X, complexRing, complexAbs, normX)
+  requires banachZ : BanachSpace(Z, complexRing, complexAbs, normZ)
+  requires operators : ∀ y ∈ MeasurableSpace.carrier(Y),
+    ContinuousLinearMap(F(y), X, normX, Z, normZ, complexRing)
+  requires integrable : ∀ x ∈ Module.carrier(X),
+    BanachIntegrable(Y, μ, Z, normZ, csGEApplyFamily(Y, F, x))
+  shows ContinuousLinearMap(strongIntegral(Y, μ, X, Z, normZ, F), X, normX, Z, normZ,
+      complexRing) ∧
+    ∀ x ∈ Module.carrier(X), strongIntegral(Y, μ, X, Z, normZ, F)(x) =
+      banachIntegral(Y, μ, Z, complexOfReal, normZ, csGEApplyFamily(Y, F, x))
+proof
+  sorry
+
+-- The composite t ↦ L(f(t)).
+def csGEComposeReal (L f : Set) : Set := { (t, L(f(t))) | t ∈ ℝ }
+
+-- OstrowskiTaussky.lean, HasDerivAt.map_clm: if f has derivative f′ at t
+-- then t ↦ L(f(t)) has derivative L(f′).
+theorem HasDerivAt.map_clm (f D t X normX Z normZ L : Set)
+  requires normedX : NormedSpace(X, realRing, realAbs, normX)
+  requires normedZ : NormedSpace(Z, realRing, realAbs, normZ)
+  requires linear : ContinuousLinearMap(L, X, normX, Z, normZ, realRing)
+  requires values : f : ℝ → Module.carrier(X)
+  requires derivative : HasDerivAt(f, realRing, realAbs, X, normX, D, t)
+  shows HasDerivAt(csGEComposeReal(L, f), realRing, realAbs, Z, normZ, L(D), t)
+proof
+  sorry
+
+-- Section: The ℓ² operator norm of a complex matrix
+-- The hermitian product Σ conj(v_i) w_i on ℂ^n.
+def csGEDotTerms (n v w : Set) : Set := { (i, ℂ[complexConj(v(i)) * w(i)]) | i ∈ n }
+def csGEDot (n v w : Set) : Set := groupFiniteSum(complexAdditiveGroup, n, csGEDotTerms(n, v, w))
+
+-- |Av|² over the unit vectors v of ℂ^n, and ‖A‖ = (sup |Av|²)^{1/2} for
+-- an m × n complex matrix A (Mathlib's Matrix.l2_opNorm).
+def csGEL2OpNormSqValues (m n A : Set) : Set :=
+  { r ∈ ℝ | ∃ v ∈ functionSpace(n, complexCarrier), csGEDot(n, v, v) = complexOne ∧
+    r = complexRe(csGEDot(m, mulVec(complexRing, m, n, A, v), mulVec(complexRing, m, n, A, v))) }
+
+def csGEL2OpNorm (m n A : Set) : Set := realSqrt(realSup(csGEL2OpNormSqValues(m, n, A)))
+
+-- OstrowskiTaussky.lean, l2_opNorm_single: the matrix with the single
+-- entry c has norm |c|.
+theorem csGEL2OpNorm.single (m n i j c : Set)
+  requires finiteM : Finite(m)
+  requires finiteN : Finite(n)
+  requires hi : i ∈ m
+  requires hj : j ∈ n
+  requires hc : c ∈ complexCarrier
+  shows csGEL2OpNorm(m, n, matSingle(complexRing, m, n, i, j, c)) = complexAbs(c)
+proof
+  sorry
+
+-- OstrowskiTaussky.lean, l2_opNorm_le_of_apply: if every entry has
+-- modulus at most M then ‖A‖ ≤ |m| |n| M.
+theorem csGEL2OpNorm.le_of_entries (m n A : Set) (M : Real)
+  requires finiteM : Finite(m)
+  requires finiteN : Finite(n)
+  requires matrix : A ∈ matrixSpace(complexRing, m, n)
+  requires bound : ∀ i ∈ m, ∀ j ∈ n, complexAbs(A((i, j))) ≤ M
+  shows csGEL2OpNorm(m, n, A) ≤
+    R[realNat(cardinality(m)) * realNat(cardinality(n)) * M]
+proof
+  sorry
+
+-- OstrowskiTaussky.lean, norm_apply_le_l2_opNorm: |A_{ij}| ≤ ‖A‖.
+theorem csGEL2OpNorm.entry_le (m n A i j : Set)
+  requires finiteM : Finite(m)
+  requires finiteN : Finite(n)
+  requires matrix : A ∈ matrixSpace(complexRing, m, n)
+  requires hi : i ∈ m
+  requires hj : j ∈ n
+  shows complexAbs(A((i, j))) ≤ csGEL2OpNorm(m, n, A)
+proof
+  sorry
+
+-- Section: The Ostrowski–Taussky inequality
+-- H is positive semidefinite: hermitian with v* H v real and ≥ 0
+-- (Mathlib's Matrix.PosSemidef over ℂ).
+predicate csGEPosSemidef (n H : Set) :=
+  H ∈ matrixSpace(complexRing, n, n) ∧
+  IsHermitianMatrix(complexRing, complexConj, n, H) ∧
+  ∀ v ∈ functionSpace(n, complexCarrier),
+    complexIm(csGEDot(n, v, mulVec(complexRing, n, n, H, v))) = realZero ∧
+    realZero ≤ complexRe(csGEDot(n, v, mulVec(complexRing, n, n, H, v)))
+
+-- OstrowskiTaussky.lean, ostrowski_taussky: if H is positive semidefinite
+-- and Θ + Θ* − H is positive semidefinite, then |det H| ≤ 2^n |det Θ|.
+theorem matDet.ostrowski_taussky (n Θ H : Set)
+  requires finite : Finite(n)
+  requires matrix : Θ ∈ matrixSpace(complexRing, n, n)
+  requires positive : csGEPosSemidef(n, H)
+  requires dominated : csGEPosSemidef(n, matAdd(complexRing, n, n,
+    matAdd(complexRing, n, n, Θ, conjTranspose(complexRing, complexConj, n, n, Θ)),
+    matNeg(complexRing, n, n, H)))
+  shows complexAbs(matDet(complexRing, n, H)) ≤
+    R[realNat(pow(2, cardinality(n))) * complexAbs(matDet(complexRing, n, Θ))]
+proof
+  sorry
+
+end OstrowskiTaussky

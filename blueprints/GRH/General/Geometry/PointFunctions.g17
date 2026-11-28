@@ -1,0 +1,426 @@
+-- Regular functions through the functor of points: points landing in
+-- opens, of local rings, of open immersions and affine charts; morphisms
+-- and opens determined by and glued along the cover of a line bundle;
+-- evaluation of sections at points, basic opens as the loci where a
+-- section is a unit, and fpqc descent of functions on points; regular
+-- functions come from sections, pull back, restrict and multiply, and are
+-- determined along a scheme-theoretically dominant morphism.
+-- Source: grh-compact/src/Lib/General/Geometry/PointFunctions.lean
+-- (LandsIn.mono, landsIn_iff_mem, LineBundle.exists_landsIn,
+-- landsIn_fromSpec, landsIn_opensRange, landsIn_comp_incl, landsIn_iInf,
+-- hom_ext_of_cover, exists_hom_of_cover, le_of_cover, the instance
+-- IsSchemeTheoreticallyDominant of an effective epimorphism,
+-- PointFn.ofSection_eq, ofSection_appLE, isRegularOn_ofSection,
+-- ofSection_map, landsIn_fromSpecStalk, map_evalSection_fromSpec,
+-- point_eq_of_ofSection_eq, ofSection_map_fromSpec,
+-- ofSection_fromSpecStalk, landsIn_basicOpen, ofSection_appTop,
+-- exists_ofSection_glue, IsRegularOn.exists_ofSection, IsRegularOn.pull,
+-- IsRegularOn.mono, IsRegularOn.mul, IsRegularOn.ext_of_dominant).
+-- Encoding. Lean's schemes are `Scheme.{0}`, whose rings are rings of
+-- `Type 0`; the statements that recover sections or morphisms from their
+-- values at points over the test rings take the hypothesis
+-- csGESmallScheme(X): the rings of sections over affine opens are
+-- isomorphic to test rings (as Lean's are). Mathlib's
+-- `IsAffineOpen.fromSpec` and `Scheme.fromSpecStalk` are characterized by
+-- predicates (csGEFromSpec, csGEFromSpecStalk) whose existence and
+-- uniqueness are admitted theorems; `X.basicOpen s` is
+-- GRH.Scheme.Basic's sectionBasicOpen; `IsSchemeTheoreticallyDominant`
+-- (injectivity of O_X → p_*O_Y) and `EffectiveEpi` in schemes are
+-- written out (csGESchemeDominant, csGEEffectiveEpi). The infimum of a
+-- finite family of opens is the intersection of a nonempty family (the
+-- empty infimum is X). PointFn.ofSection_eq is ofSection.of_lands of
+-- GRH.General.Geometry.ReducedClosure.
+-- Part of the GRH blueprint (layer 4, Lib/General/Geometry, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Geometry.PointFunctions
+import GRH.General.Geometry.ReducedClosure
+
+-- Section: Helpers
+-- The rings of sections over affine opens are isomorphic to test rings
+-- (the port's reading of Lean's `Scheme.{0}`).
+predicate csGESmallScheme (X : Set) :=
+  Scheme(X) ∧ (∀ U ∈ affineOpens(X), EssentiallyIn(testRings, RingedSpace.sections(X)(U)))
+
+-- IsAffineOpen.fromSpec: the open immersion c : Spec O(U) → X onto the
+-- affine open U whose map on sections over U is the inverse of
+-- O(U) ≅ Γ(Spec O(U)).
+predicate csGEFromSpec (X U c : Set) :=
+  IsAffineOpen(X, U) ∧ SchemeHom(c, Spec(RingedSpace.sections(X)(U)), X) ∧
+  IsOpenImmersion(c) ∧ homImage(c) = U ∧
+  (∀ s ∈ sectionsOf(X, U),
+    appLE(c, U, RingedSpace.points(Spec(RingedSpace.sections(X)(U))))(s) =
+      specGlobalMap(RingedSpace.sections(X)(U))(s))
+
+-- Scheme.fromSpecStalk: the morphism c : Spec O_{X,x} → X sending the
+-- closed point to x and evaluating every section at x to its germ.
+predicate csGEFromSpecStalk (X x c : Set) :=
+  SchemeHom(c, Spec(stalk(X, x)), X) ∧
+  homPoints(c)(closedPointOf(stalk(X, x))) = x ∧
+  (∀ U ∈ RingedSpace.opens(X), x ∈ U → LandsIn(c, U) ∧
+    (∀ s ∈ sectionsOf(X, U),
+      appLE(c, U, RingedSpace.points(Spec(stalk(X, x))))(s) =
+        specGlobalMap(stalk(X, x))(germMap(X, U, x)(s))))
+
+-- IsSchemeTheoreticallyDominant: O_X → p_*O_Y is injective on every open.
+predicate csGESchemeDominant (p : Set) :=
+  ∀ U ∈ RingedSpace.opens(homTarget(p)),
+    InjectiveBetween(homSheaf(p)(U), sectionsOf(homTarget(p), U),
+      sectionsOf(homSource(p), openPreimage(homSource(p), homPoints(p), U)))
+
+-- EffectiveEpi in schemes: p : Y → X is the coequalizer of the two
+-- projections of Y ×_X Y.
+predicate csGEEffectiveEpi (p : Set) :=
+  ∀ P, ∀ p1, ∀ p2, IsSchemePullback(P, p1, p2, p, p) →
+    (∀ T, ∀ g, SchemeHom(g, homSource(p), T) → compositeHom(g, p1) = compositeHom(g, p2) →
+      (∃ h, SchemeHom(h, homTarget(p), T) ∧ compositeHom(h, p) = g ∧
+        (∀ k, SchemeHom(k, homTarget(p), T) → compositeHom(k, p) = g → k = h)))
+
+-- The triples (i, (A, t)) of an index of a line bundle M on Y and an
+-- A-point of Y landing in M_i.
+def coverTriples (Y M : Set) : Set :=
+  { q ∈ lbIndex(M) × pointPairs(Y) | LandsIn(snd(snd(q)), lbOpen(M, fst(q))) }
+
+-- The intersection of a family of opens.
+def familyMeet (κ V : Set) : Set := ⋂({ V(a) | a ∈ κ })
+
+-- Section: Points landing in opens
+-- PointFunctions.lean, LandsIn.mono.
+theorem LandsIn.mono (t U V : Set)
+  requires lands : LandsIn(t, U)
+  requires sub : U ⊆ V
+  shows LandsIn(t, V)
+proof
+  sorry
+
+-- PointFunctions.lean, landsIn_iff_mem: a point of a local ring lands in
+-- U exactly when its closed point does.
+theorem landsIn_iff_mem (X U B z : Set)
+  requires scheme : Scheme(X)
+  requires local : LocalRing(B)
+  requires hom : SchemeHom(z, Spec(B), X)
+  requires open : U ∈ RingedSpace.opens(X)
+  shows LandsIn(z, U) ↔ homPoints(z)(closedPointOf(B)) ∈ U
+proof
+  sorry
+
+-- PointFunctions.lean, LineBundle.exists_landsIn: a point of a local ring
+-- lands in some U_i of the cover of a line bundle.
+theorem LineBundle.exists_landsIn (Y M B t : Set)
+  requires bundle : LineBundle(Y, M)
+  requires local : LocalRing(B)
+  requires hom : SchemeHom(t, Spec(B), Y)
+  shows ∃ i ∈ lbIndex(M), LandsIn(t, lbOpen(M, i))
+proof
+  sorry
+
+-- PointFunctions.lean, landsIn_fromSpec.
+theorem landsIn_fromSpec (X U c t Y : Set)
+  requires chart : csGEFromSpec(X, U, c)
+  requires hom : SchemeHom(t, Y, Spec(RingedSpace.sections(X)(U)))
+  shows LandsIn(compositeHom(c, t), U)
+proof
+  sorry
+
+-- PointFunctions.lean, landsIn_opensRange: t : Spec A → X lands in the
+-- image of an open immersion c : Spec R → X exactly when it factors as
+-- c ∘ Spec φ.
+theorem landsIn_opensRange (X R c A t : Set)
+  requires ring : CommRing(R)
+  requires test : A ∈ testRings
+  requires immersion : SchemeHom(c, Spec(R), X) ∧ IsOpenImmersion(c)
+  requires point : t ∈ schemePoints(X, A)
+  shows LandsIn(t, homImage(c)) ↔
+    (∃ φ, RingHom(φ, R, A) ∧ compositeHom(c, specMap(φ, R, A)) = t)
+proof
+  sorry
+
+-- PointFunctions.lean, landsIn_comp_incl.
+theorem landsIn_comp_incl (X U t Y : Set)
+  requires scheme : Scheme(X)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires hom : SchemeHom(t, Y, restrictSpace(X, U))
+  shows LandsIn(compositeHom(openInclusion(X, U), t), U)
+proof
+  sorry
+
+-- PointFunctions.lean, landsIn_iInf: for a finite nonempty family of
+-- opens.
+theorem landsIn_iInf (p κ V : Set)
+  requires finite : Finite(κ)
+  requires nonempty : κ ≠ ∅
+  shows LandsIn(p, familyMeet(κ, V)) ↔ (∀ a ∈ κ, LandsIn(p, V(a)))
+proof
+  sorry
+
+-- Section: Morphisms and opens along a cover
+-- PointFunctions.lean, hom_ext_of_cover: morphisms Y → X agreeing on the
+-- points landing in each U_i of a line bundle on Y are equal.
+theorem hom_ext_of_cover (M f g X Y : Set)
+  requires small : csGESmallScheme(Y)
+  requires bundle : LineBundle(Y, M)
+  requires first : SchemeHom(f, Y, X)
+  requires second : SchemeHom(g, Y, X)
+  requires agree : ∀ q ∈ coverTriples(Y, M),
+    compositeHom(f, snd(snd(q))) = compositeHom(g, snd(snd(q)))
+  shows f = g
+proof
+  sorry
+
+-- PointFunctions.lean, exists_hom_of_cover: gluing. Points F_i(t) of X
+-- given for the points t of Y landing in U_i, compatibly with ring maps
+-- and change of i, come from one morphism f : Y → X.
+theorem exists_hom_of_cover (M F X Y : Set)
+  requires small : csGESmallScheme(Y)
+  requires scheme : Scheme(X)
+  requires bundle : LineBundle(Y, M)
+  requires values : ∀ q ∈ coverTriples(Y, M), F(q) ∈ schemePoints(X, fst(snd(q)))
+  requires compatible : ∀ i ∈ lbIndex(M), ∀ j ∈ lbIndex(M), ∀ A ∈ testRings,
+    ∀ B ∈ testRings, ∀ φ, RingHom(φ, A, B) → ∀ t ∈ schemePoints(Y, A),
+      LandsIn(t, lbOpen(M, i)) → LandsIn(compositeHom(t, specMap(φ, A, B)), lbOpen(M, j)) →
+      F((j, (B, compositeHom(t, specMap(φ, A, B))))) =
+        compositeHom(F((i, (A, t))), specMap(φ, A, B))
+  shows ∃ f, SchemeHom(f, Y, X) ∧
+    (∀ q ∈ coverTriples(Y, M), compositeHom(f, snd(snd(q))) = F(q))
+proof
+  sorry
+
+-- PointFunctions.lean, le_of_cover: U ⊆ W when every point landing in
+-- some U_i and in U lands in W.
+theorem le_of_cover (M U W Y : Set)
+  requires small : csGESmallScheme(Y)
+  requires bundle : LineBundle(Y, M)
+  requires opens : U ∈ RingedSpace.opens(Y) ∧ W ∈ RingedSpace.opens(Y)
+  requires lands : ∀ q ∈ coverTriples(Y, M), LandsIn(snd(snd(q)), U) →
+    LandsIn(snd(snd(q)), W)
+  shows U ⊆ W
+proof
+  sorry
+
+-- PointFunctions.lean, the instance [EffectiveEpi p] [QuasiCompact p] :
+-- IsSchemeTheoreticallyDominant p.
+theorem csGEEffectiveEpi.scheme_dominant (p X Y : Set)
+  requires hom : SchemeHom(p, Y, X)
+  requires epi : csGEEffectiveEpi(p)
+  requires compact : QuasiCompactHom(p)
+  shows csGESchemeDominant(p)
+proof
+  sorry
+
+-- The characterizing predicates are satisfied, uniquely.
+theorem csGEFromSpec.exists_unique (X U : Set)
+  requires affine : IsAffineOpen(X, U)
+  requires scheme : Scheme(X)
+  shows ∃ c, csGEFromSpec(X, U, c) ∧ (∀ d, csGEFromSpec(X, U, d) → d = c)
+proof
+  sorry
+
+theorem csGEFromSpecStalk.exists_unique (X x : Set)
+  requires scheme : Scheme(X)
+  requires point : x ∈ RingedSpace.points(X)
+  shows ∃ c, csGEFromSpecStalk(X, x, c) ∧ (∀ d, csGEFromSpecStalk(X, x, d) → d = c)
+proof
+  sorry
+
+-- Section: Sections evaluated at points
+-- PointFunctions.lean, PointFn.ofSection_appLE: for p : Y → X and
+-- W ⊆ p⁻¹U, the function of p*s at x is that of s at p ∘ x.
+theorem ofSection_appLE (p U W s A x X Y : Set)
+  requires hom : SchemeHom(p, Y, X)
+  requires opens : U ∈ RingedSpace.opens(X) ∧ W ∈ RingedSpace.opens(Y)
+  requires sub : W ⊆ openPreimage(Y, homPoints(p), U)
+  requires section : s ∈ sectionsOf(X, U)
+  requires test : A ∈ testRings
+  requires point : x ∈ schemePoints(Y, A)
+  requires lands : LandsIn(x, W)
+  shows ofSection(Y, W, appLE(p, U, W)(s))((A, x)) =
+    ofSection(X, U, s)((A, compositeHom(p, x)))
+proof
+  sorry
+
+-- PointFunctions.lean, PointFn.isRegularOn_ofSection.
+theorem isRegularOn_ofSection (X U s : Set)
+  requires scheme : Scheme(X)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires section : s ∈ sectionsOf(X, U)
+  shows IsRegularOn(X, ofSection(X, U, s), U)
+proof
+  sorry
+
+-- PointFunctions.lean, PointFn.ofSection_map: restricting s to V ⊆ U
+-- does not change its values at points landing in V.
+theorem ofSection_map (X U V s A t : Set)
+  requires scheme : Scheme(X)
+  requires opens : U ∈ RingedSpace.opens(X) ∧ V ∈ RingedSpace.opens(X)
+  requires sub : V ⊆ U
+  requires section : s ∈ sectionsOf(X, U)
+  requires test : A ∈ testRings
+  requires point : t ∈ schemePoints(X, A)
+  requires lands : LandsIn(t, V)
+  shows ofSection(X, V, restrictSection(X, U, V, s))((A, t)) = ofSection(X, U, s)((A, t))
+proof
+  sorry
+
+-- PointFunctions.lean, PointFn.landsIn_fromSpecStalk.
+theorem landsIn_fromSpecStalk (X U x c : Set)
+  requires stalkMap : csGEFromSpecStalk(X, x, c)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires point : x ∈ U
+  shows LandsIn(c, U)
+proof
+  sorry
+
+-- PointFunctions.lean, PointFn.map_evalSection_fromSpec: t is the chart
+-- composed with Spec of its evaluation map.
+theorem map_evalSection_fromSpec (X U c A t : Set)
+  requires chart : csGEFromSpec(X, U, c)
+  requires test : A ∈ testRings
+  requires point : t ∈ schemePoints(X, A)
+  requires lands : LandsIn(t, U)
+  shows compositeHom(c, specMap(evalSection(X, U, A, t), RingedSpace.sections(X)(U), A)) = t
+proof
+  sorry
+
+-- PointFunctions.lean, PointFn.point_eq_of_ofSection_eq: two points
+-- landing in an affine open U are equal when all sections over U take
+-- the same values at them.
+theorem point_eq_of_ofSection_eq (X U A t x : Set)
+  requires affine : IsAffineOpen(X, U)
+  requires scheme : Scheme(X)
+  requires test : A ∈ testRings
+  requires points : t ∈ schemePoints(X, A) ∧ x ∈ schemePoints(X, A)
+  requires lands : LandsIn(t, U) ∧ LandsIn(x, U)
+  requires agree : ∀ s ∈ sectionsOf(X, U), ofSection(X, U, s)((A, t)) = ofSection(X, U, s)((A, x))
+  shows t = x
+proof
+  sorry
+
+-- PointFunctions.lean, PointFn.ofSection_map_fromSpec: at the point
+-- Spec φ followed by the chart, s takes the value φ(s).
+theorem ofSection_map_fromSpec (X U c A φ s : Set)
+  requires chart : csGEFromSpec(X, U, c)
+  requires test : A ∈ testRings
+  requires hom : RingHom(φ, RingedSpace.sections(X)(U), A)
+  requires section : s ∈ sectionsOf(X, U)
+  shows ofSection(X, U, s)((A, compositeHom(c, specMap(φ, RingedSpace.sections(X)(U), A)))) =
+    φ(s)
+proof
+  sorry
+
+-- PointFunctions.lean, PointFn.ofSection_fromSpecStalk: at Spec O_{X,x}
+-- → X, s takes the value of its germ (for a stalk that is a test ring).
+theorem ofSection_fromSpecStalk (X U x c s : Set)
+  requires stalkMap : csGEFromSpecStalk(X, x, c)
+  requires test : stalk(X, x) ∈ testRings
+  requires open : U ∈ RingedSpace.opens(X)
+  requires point : x ∈ U
+  requires section : s ∈ sectionsOf(X, U)
+  shows ofSection(X, U, s)((stalk(X, x), c)) = germMap(X, U, x)(s)
+proof
+  sorry
+
+-- PointFunctions.lean, PointFn.landsIn_basicOpen: a point landing in U
+-- lands in the basic open of s exactly when s takes a unit value there.
+theorem landsIn_basicOpen (X U s A t : Set)
+  requires scheme : Scheme(X)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires section : s ∈ sectionsOf(X, U)
+  requires test : A ∈ testRings
+  requires point : t ∈ schemePoints(X, A)
+  requires lands : LandsIn(t, U)
+  shows LandsIn(t, sectionBasicOpen(X, U, s)) ↔ RingUnit(A, ofSection(X, U, s)((A, t)))
+proof
+  sorry
+
+-- PointFunctions.lean, PointFn.ofSection_appTop.
+theorem ofSection_appTop (p c A t X Y : Set)
+  requires hom : SchemeHom(p, Y, X)
+  requires section : c ∈ sectionsOf(X, RingedSpace.points(X))
+  requires test : A ∈ testRings
+  requires point : t ∈ schemePoints(Y, A)
+  shows ofSection(Y, RingedSpace.points(Y), globalMap(p)(c))((A, t)) =
+    ofSection(X, RingedSpace.points(X), c)((A, compositeHom(p, t)))
+proof
+  sorry
+
+-- Section: Descent and regular functions
+-- PointFunctions.lean, PointFn.exists_ofSection_glue: for p : Y → X flat,
+-- surjective and quasi-compact and M a line bundle on Y, functions f_a
+-- regular on p⁻¹U ∩ V_a that agree at points with the same image in X
+-- are the pull-backs of one section over U.
+theorem exists_ofSection_glue (p M U f X Y : Set)
+  requires small : csGESmallScheme(X) ∧ csGESmallScheme(Y)
+  requires hom : SchemeHom(p, Y, X)
+  requires fpqc : FlatHom(p) ∧ SurjectiveHom(p) ∧ QuasiCompactHom(p)
+  requires bundle : LineBundle(Y, M)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires family : FunctionBetween(f, lbIndex(M), pointFns(Y))
+  requires regular : ∀ a ∈ lbIndex(M),
+    IsRegularOn(Y, f(a), openPreimage(Y, homPoints(p), U) ∩ lbOpen(M, a))
+  requires agree : ∀ a ∈ lbIndex(M), ∀ b ∈ lbIndex(M), ∀ A ∈ testRings,
+    ∀ t ∈ schemePoints(Y, A), ∀ s ∈ schemePoints(Y, A),
+      compositeHom(p, t) = compositeHom(p, s) → LandsIn(compositeHom(p, t), U) →
+      LandsIn(t, lbOpen(M, a)) → LandsIn(s, lbOpen(M, b)) → f(a)((A, t)) = f(b)((A, s))
+  shows ∃ s ∈ sectionsOf(X, U), ∀ a ∈ lbIndex(M), ∀ A ∈ testRings, ∀ t ∈ schemePoints(Y, A),
+    LandsIn(compositeHom(p, t), U) → LandsIn(t, lbOpen(M, a)) →
+    ofSection(X, U, s)((A, compositeHom(p, t))) = f(a)((A, t))
+proof
+  sorry
+
+-- PointFunctions.lean, IsRegularOn.exists_ofSection: a function regular
+-- on U is the function of a section over U.
+theorem IsRegularOn.exists_ofSection (X U f : Set)
+  requires small : csGESmallScheme(X)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires fn : f ∈ pointFns(X)
+  requires regular : IsRegularOn(X, f, U)
+  shows ∃ s ∈ sectionsOf(X, U), ∀ A ∈ testRings, ∀ t ∈ schemePoints(X, A),
+    LandsIn(t, U) → ofSection(X, U, s)((A, t)) = f((A, t))
+proof
+  sorry
+
+-- PointFunctions.lean, IsRegularOn.pull, IsRegularOn.mono, IsRegularOn.mul.
+theorem IsRegularOn.pull (p X Y f U : Set)
+  requires hom : SchemeHom(p, Y, X)
+  requires fn : f ∈ pointFns(X)
+  requires regular : IsRegularOn(X, f, U)
+  shows IsRegularOn(Y, pointFnPull(p, f), openPreimage(Y, homPoints(p), U))
+proof
+  sorry
+
+theorem IsRegularOn.mono (X f U V : Set)
+  requires regular : IsRegularOn(X, f, U)
+  requires sub : V ⊆ U
+  shows IsRegularOn(X, f, V)
+proof
+  sorry
+
+theorem IsRegularOn.mul (X f g U V : Set)
+  requires fns : f ∈ pointFns(X) ∧ g ∈ pointFns(X)
+  requires first : IsRegularOn(X, f, U)
+  requires second : IsRegularOn(X, g, V)
+  shows IsRegularOn(X, pointFnMul(X, f, g), U ∩ V)
+proof
+  sorry
+
+-- PointFunctions.lean, IsRegularOn.ext_of_dominant: for p : Y → X
+-- quasi-compact and scheme-theoretically dominant and M a line bundle on
+-- Y, functions regular on U agree on U when their pull-backs agree on each
+-- p⁻¹U ∩ V_a.
+theorem IsRegularOn.ext_of_dominant (p M U f g X Y : Set)
+  requires small : csGESmallScheme(X) ∧ csGESmallScheme(Y)
+  requires hom : SchemeHom(p, Y, X)
+  requires dominant : csGESchemeDominant(p) ∧ QuasiCompactHom(p)
+  requires bundle : LineBundle(Y, M)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires fns : f ∈ pointFns(X) ∧ g ∈ pointFns(X)
+  requires regular : IsRegularOn(X, f, U) ∧ IsRegularOn(X, g, U)
+  requires agree : ∀ q ∈ coverTriples(Y, M),
+    LandsIn(compositeHom(p, snd(snd(q))), U) →
+    f((fst(snd(q)), compositeHom(p, snd(snd(q))))) =
+      g((fst(snd(q)), compositeHom(p, snd(snd(q)))))
+  shows ∀ A ∈ testRings, ∀ t ∈ schemePoints(X, A), LandsIn(t, U) → f((A, t)) = g((A, t))
+proof
+  sorry

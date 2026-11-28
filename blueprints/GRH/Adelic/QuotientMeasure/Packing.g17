@@ -1,0 +1,361 @@
+-- The quotient integral through cutoff weights: for a group H acting
+-- measurably on X, a cutoff β (a weight of integral one over every orbit)
+-- turns μ into βμ, which integrates H-invariant functions over H\X; its
+-- law on invariant functions does not depend on β (Weil's unfolding),
+-- (x, h) ↦ hx carries βμ × ν to μ, and an a.e. invariant property holds
+-- densely. With two packing bounds: separated points in a ball of a
+-- finite-dimensional real normed space, and the sums Σ u_i^(−A) over them.
+-- Source: grh-compact/src/Lib/Adelic/QuotientMeasure/Packing.lean
+-- (identDistrib_orbitMeasure_of_unfold, measurePreserving_smul_prod,
+-- IsCutoff.measurePreserving, identDistrib_orbitMeasure,
+-- IsCutoff.ae_lt_top, IsCutoff.integral_orbitMeasure,
+-- measurePreserving_orbitMeasure, dense_of_ae_orbitMeasure,
+-- lintegral_orbitMeasure_lintegral, integral_rpow_neg_le_of_layers,
+-- encard_le_of_separated, tsum_le_of_separated,
+-- tsum_inv_pow_le_of_separated); with stand-ins for
+-- Lib/General/Measure/SubgroupIntegral.lean (Subgroup.Cocpt,
+-- Subgroup.FixesLeft, IsCutoff, orbitMeasure, HasCutoff, Subgroup.qms).
+-- Encoding. An action of the group H on the measurable space X is a
+-- function act on H × X (csGEMeasurableAction). The source's orbitMeasure
+-- weights μ by a cutoff chosen with Classical.epsilon; here the cutoff β
+-- is a parameter (csGEOrbitMeasure X μ β = βμ), and
+-- identDistrib_orbitMeasure states that the law of an invariant function
+-- does not depend on it. IdentDistrib F G μ ν is equality of the
+-- push-forward measures (csGESameLaw). The Mathlib instance arguments
+-- (s-finite, inversion invariant) are hypotheses. The source's to_additive
+-- twins are not restated. The normed space of the packing bounds is a
+-- real normed space (V, norm) of finite rank d.
+-- Part of the GRH blueprint (layer 4, Lib/Adelic, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Adelic.QuotientMeasure.Packing
+import GRH.Adelic.QuotientMeasure
+import GRH.Linear.Dimension
+
+section Packing
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Stand-ins for SubgroupIntegral.lean
+-- STAND-IN for Lib/General/Measure/SubgroupIntegral.lean, Subgroup.Cocpt:
+-- a compact C meets every orbit Ng.
+predicate csGECocompact (G X N : Set) :=
+  ∃ C ⊆ G.carrier, Compact(subspace(X, C)) ∧
+    ∀ g ∈ G.carrier, ∃ γ ∈ N, G.mul(γ, g) ∈ C
+
+-- STAND-IN for SubgroupIntegral.lean, Subgroup.FixesLeft: F(γg) = F(g).
+predicate csGEFixesLeft (G N F : Set) :=
+  ∀ γ ∈ N, ∀ g ∈ G.carrier, F(G.mul(γ, g)) = F(g)
+
+-- A measurable action of the group H (measurable space MH on H) on the
+-- measurable space MX: act((h, x)) = h·x, with 1·x = x, g·(h·x) = (gh)·x.
+predicate csGEMeasurableAction (H MH MX act : Set) :=
+  Group(H) ∧ MeasurableSpace(MH) ∧ MeasurableSpace(MX) ∧
+  MeasurableSpace.carrier(MH) = H.carrier ∧
+  FunctionBetween(act, H.carrier × MeasurableSpace.carrier(MX), MeasurableSpace.carrier(MX)) ∧
+  (∀ x ∈ MeasurableSpace.carrier(MX), act((H.one, x)) = x) ∧
+  (∀ g ∈ H.carrier, ∀ h ∈ H.carrier, ∀ x ∈ MeasurableSpace.carrier(MX),
+    act((g, act((h, x)))) = act((H.mul(g, h), x))) ∧
+  Measurable(act, productMeasurableSpace(MH, MX), MX)
+
+-- x ↦ h·x, and the map (x, h) ↦ h·x on X × H.
+def csGEActBy (MX act h : Set) : Set := { (x, act((h, x))) | x ∈ MeasurableSpace.carrier(MX) }
+
+def csGEActMap (H MX act : Set) : Set :=
+  { (p, act((snd(p), fst(p)))) | p ∈ MeasurableSpace.carrier(MX) × H.carrier }
+
+-- μ is invariant under the action; ν is inversion invariant.
+predicate csGEInvariantMeasure (H MX μ act : Set) :=
+  Measure(MX, μ) ∧ ∀ h ∈ H.carrier, mapMeasure(csGEActBy(MX, act, h), MX, μ, MX) = μ
+
+def csGEInverseOn (H : Set) : Set := { (h, H.inv(h)) | h ∈ H.carrier }
+
+predicate csGEInvInvariant (H MH ν : Set) :=
+  Measure(MH, ν) ∧ mapMeasure(csGEInverseOn(H), MH, ν, MH) = ν
+
+-- h ↦ β(h·x) and h ↦ β(h⁻¹·x).
+def csGEOrbitIntegrand (H act β x : Set) : Set := { (h, β(act((h, x)))) | h ∈ H.carrier }
+def csGEInvOrbitIntegrand (H act β x : Set) : Set :=
+  { (h, β(act((H.inv(h), x)))) | h ∈ H.carrier }
+
+-- STAND-IN for SubgroupIntegral.lean, IsCutoff ν β: β : X → [0, ∞] is
+-- measurable and ∫_H β(h·x) dν(h) = 1 for every x.
+predicate csGEIsCutoff (H MH ν MX act β : Set) :=
+  Measurable(β, MX, ennMeasurableSpace) ∧
+  ∀ x ∈ MeasurableSpace.carrier(MX), lintegral(MH, ν, csGEOrbitIntegrand(H, act, β, x)) = realOne
+
+-- STAND-IN for SubgroupIntegral.lean, HasCutoff: some cutoff exists.
+predicate csGEHasCutoff (H MH ν MX act : Set) := ∃ β, csGEIsCutoff(H, MH, ν, MX, act, β)
+
+-- STAND-IN for SubgroupIntegral.lean, orbitMeasure ν μ: μ weighted by the
+-- cutoff β (a parameter here, chosen by Classical.epsilon in the source).
+def csGEOrbitMeasure (MX μ β : Set) : Set := withDensity(MX, μ, β)
+
+-- The subgroup N acting on G by left multiplication, with N discrete and
+-- counting measure (the setting of Subgroup.qms).
+def csGEDiscreteSpace (N : Set) : Set := MeasurableSpace.mk(N, 𝒫(N))
+
+def csGELeftMul (G N : Set) : Set :=
+  { (p, G.mul(fst(p), snd(p))) | p ∈ N × G.carrier }
+
+-- STAND-IN for SubgroupIntegral.lean, Subgroup.qms N μ: the quotient
+-- measure on N\G, μ weighted by a cutoff β of the counting measure of N.
+predicate csGESubgroupCutoff (G X N β : Set) :=
+  csGEIsCutoff(subgroupGroup(G, N), csGEDiscreteSpace(N), countMeasure(csGEDiscreteSpace(N)),
+    borelSpace(X), csGELeftMul(G, N), β)
+
+def csGEQuotMeasure (X μ β : Set) : Set := csGEOrbitMeasure(borelSpace(X), μ, β)
+
+-- F ∘ μ⁻¹ = G ∘ ν⁻¹ on Y (Mathlib's IdentDistrib, both measurable).
+predicate csGESameLaw (F MX μ G2 MZ ν MY : Set) :=
+  Measurable(F, MX, MY) ∧ Measurable(G2, MZ, MY) ∧
+  mapMeasure(F, MX, μ, MY) = mapMeasure(G2, MZ, ν, MY)
+
+-- F is invariant under the action.
+predicate csGEInvariantFn (H MX act F : Set) :=
+  ∀ h ∈ H.carrier, ∀ x ∈ MeasurableSpace.carrier(MX), F(act((h, x))) = F(x)
+
+-- Section: Unfolding
+-- (z, l) ↦ σ(l)·T(z), and F ∘ T.
+def csGEUnfoldMap (MZ ML act σ T : Set) : Set :=
+  { (p, act((σ(snd(p)), T(fst(p))))) |
+    p ∈ MeasurableSpace.carrier(MZ) × MeasurableSpace.carrier(ML) }
+
+def csGECompose (A F T : Set) : Set := { (z, F(T(z))) | z ∈ A }
+
+-- Packing.lean, identDistrib_orbitMeasure_of_unfold: if σ carries ρ to ν
+-- and (z, l) ↦ σ(l)·T(z) carries m × ρ to μ, then an invariant measurable
+-- F under βμ and F ∘ T under m have the same law.
+theorem csGEOrbitMeasure.same_law_of_unfold (H MH ν MX μ act β ML ρ σ MZ m T F MY : Set)
+  requires action : csGEMeasurableAction(H, MH, MX, act)
+  requires cutoff : csGEIsCutoff(H, MH, ν, MX, act, β)
+  requires finiteρ : SFinite(ML, ρ)
+  requires finitem : SFinite(MZ, m)
+  requires hσ : MeasurePreserving(σ, ML, ρ, MH, ν)
+  requires unfold : MeasurePreserving(csGEUnfoldMap(MZ, ML, act, σ, T),
+    productMeasurableSpace(MZ, ML), productMeasure(MZ, m, ML, ρ), MX, μ)
+  requires measurableF : Measurable(F, MX, MY)
+  requires measurableT : Measurable(T, MZ, MX)
+  requires invariant : csGEInvariantFn(H, MX, act, F)
+  shows csGESameLaw(F, MX, csGEOrbitMeasure(MX, μ, β),
+    csGECompose(MeasurableSpace.carrier(MZ), F, T), MZ, m, MY)
+proof
+  sorry
+
+-- x ↦ ∫_H β(h⁻¹·x) dν(h).
+def csGEOrbitDensity (H MH ν MX act β : Set) : Set :=
+  { (x, lintegral(MH, ν, csGEInvOrbitIntegrand(H, act, β, x))) |
+    x ∈ MeasurableSpace.carrier(MX) }
+
+-- Packing.lean, measurePreserving_smul_prod: (x, h) ↦ h·x carries
+-- (βμ) × ν to μ with density x ↦ ∫ β(h⁻¹x) dν(h).
+theorem csGEActMap.measure_preserving_density (H MH ν MX μ act β : Set)
+  requires action : csGEMeasurableAction(H, MH, MX, act)
+  requires finiteν : SFinite(MH, ν)
+  requires finiteμ : SFinite(MX, μ)
+  requires invariant : csGEInvariantMeasure(H, MX, μ, act)
+  requires measurable : Measurable(β, MX, ennMeasurableSpace)
+  shows MeasurePreserving(csGEActMap(H, MX, act), productMeasurableSpace(MX, MH),
+    productMeasure(MX, withDensity(MX, μ, β), MH, ν), MX,
+    withDensity(MX, μ, csGEOrbitDensity(H, MH, ν, MX, act, β)))
+proof
+  sorry
+
+-- Packing.lean, IsCutoff.measurePreserving and
+-- measurePreserving_orbitMeasure (unfolding): for ν inversion invariant
+-- and β a cutoff, (x, h) ↦ h·x carries (βμ) × ν to μ.
+theorem csGEIsCutoff.measure_preserving (H MH ν MX μ act β : Set)
+  requires action : csGEMeasurableAction(H, MH, MX, act)
+  requires finiteν : SFinite(MH, ν)
+  requires finiteμ : SFinite(MX, μ)
+  requires invariant : csGEInvariantMeasure(H, MX, μ, act)
+  requires inversion : csGEInvInvariant(H, MH, ν)
+  requires cutoff : csGEIsCutoff(H, MH, ν, MX, act, β)
+  shows MeasurePreserving(csGEActMap(H, MX, act), productMeasurableSpace(MX, MH),
+    productMeasure(MX, csGEOrbitMeasure(MX, μ, β), MH, ν), MX, μ)
+proof
+  sorry
+
+-- Packing.lean, identDistrib_orbitMeasure (independence of the cutoff):
+-- an invariant measurable F has the same law under βμ and β′μ.
+theorem csGEOrbitMeasure.same_law (H MH ν MX μ act β β2 F MY : Set)
+  requires action : csGEMeasurableAction(H, MH, MX, act)
+  requires finiteν : SFinite(MH, ν)
+  requires finiteμ : SFinite(MX, μ)
+  requires invariant : csGEInvariantMeasure(H, MX, μ, act)
+  requires inversion : csGEInvInvariant(H, MH, ν)
+  requires cutoff : csGEIsCutoff(H, MH, ν, MX, act, β)
+  requires cutoff2 : csGEIsCutoff(H, MH, ν, MX, act, β2)
+  requires measurableF : Measurable(F, MX, MY)
+  requires invariantF : csGEInvariantFn(H, MX, act, F)
+  shows csGESameLaw(F, MX, csGEOrbitMeasure(MX, μ, β), F, MX, csGEOrbitMeasure(MX, μ, β2), MY)
+proof
+  sorry
+
+def csGETopSet (MX β : Set) : Set := { x ∈ MeasurableSpace.carrier(MX) | β(x) ≠ ennTop }
+
+-- Packing.lean, IsCutoff.ae_lt_top: a cutoff is finite μ-almost everywhere.
+theorem csGEIsCutoff.ae_finite (H MH ν MX μ act β : Set)
+  requires action : csGEMeasurableAction(H, MH, MX, act)
+  requires finiteν : SFinite(MH, ν)
+  requires finiteμ : SFinite(MX, μ)
+  requires invariant : csGEInvariantMeasure(H, MX, μ, act)
+  requires inversion : csGEInvInvariant(H, MH, ν)
+  requires cutoff : csGEIsCutoff(H, MH, ν, MX, act, β)
+  shows AlmostEverywhere(MX, μ, csGETopSet(MX, β))
+proof
+  sorry
+
+-- y ↦ β(y)·f(y), β read as a real.
+def csGEWeighted (MX β f : Set) : Set :=
+  { (y, ℂ[complexOfReal(ennToReal(β(y))) * f(y)]) | y ∈ MeasurableSpace.carrier(MX) }
+
+-- Packing.lean, IsCutoff.integral_orbitMeasure: ∫ f d(βμ) = ∫ β f dμ for
+-- invariant measurable f.
+theorem csGEIsCutoff.integral (H MH ν MX μ act β f : Set)
+  requires action : csGEMeasurableAction(H, MH, MX, act)
+  requires finiteν : SFinite(MH, ν)
+  requires finiteμ : SFinite(MX, μ)
+  requires invariant : csGEInvariantMeasure(H, MX, μ, act)
+  requires inversion : csGEInvInvariant(H, MH, ν)
+  requires cutoff : csGEIsCutoff(H, MH, ν, MX, act, β)
+  requires measurable : Measurable(f, MX, complexMeasurableSpace)
+  requires invariantF : csGEInvariantFn(H, MX, act, f)
+  shows complexMeasureIntegral(MX, csGEOrbitMeasure(MX, μ, β), f) =
+    complexMeasureIntegral(MX, μ, csGEWeighted(MX, β, f))
+proof
+  sorry
+
+-- Packing.lean, dense_of_ae_orbitMeasure: for μ positive on open sets, an
+-- H-stable property holding βμ-almost everywhere holds on a dense set.
+theorem csGEOrbitMeasure.dense_of_ae (H MH ν T μ act β P : Set)
+  requires action : csGEMeasurableAction(H, MH, borelSpace(T), act)
+  requires finiteν : SFinite(MH, ν)
+  requires finiteμ : SFinite(borelSpace(T), μ)
+  requires invariant : csGEInvariantMeasure(H, borelSpace(T), μ, act)
+  requires inversion : csGEInvInvariant(H, MH, ν)
+  requires cutoff : csGEIsCutoff(H, MH, ν, borelSpace(T), act, β)
+  requires positive : OpenPositive(T, μ)
+  requires stable : ∀ h ∈ H.carrier, ∀ x ∈ P, act((h, x)) ∈ P
+  requires sub : P ⊆ TopologicalSpace.carrier(T)
+  requires ae : AlmostEverywhere(borelSpace(T), csGEOrbitMeasure(borelSpace(T), μ, β), P)
+  shows Dense(T, P)
+proof
+  sorry
+
+-- x ↦ ∫_H f(h·x) dν(h).
+def csGEOrbitLIntegral (H MH ν MX act f : Set) : Set :=
+  { (x, lintegral(MH, ν, csGEOrbitIntegrand(H, act, f, x))) | x ∈ MeasurableSpace.carrier(MX) }
+
+-- Packing.lean, lintegral_orbitMeasure_lintegral (unfolding): integrating
+-- x ↦ ∫_H f(hx) dν over H\X gives ∫_X f dμ.
+theorem csGEOrbitMeasure.lintegral_unfold (H MH ν MX μ act β f : Set)
+  requires action : csGEMeasurableAction(H, MH, MX, act)
+  requires finiteν : SFinite(MH, ν)
+  requires finiteμ : SFinite(MX, μ)
+  requires invariant : csGEInvariantMeasure(H, MX, μ, act)
+  requires inversion : csGEInvInvariant(H, MH, ν)
+  requires cutoff : csGEIsCutoff(H, MH, ν, MX, act, β)
+  requires measurable : Measurable(f, MX, ennMeasurableSpace)
+  shows lintegral(MX, csGEOrbitMeasure(MX, μ, β), csGEOrbitLIntegral(H, MH, ν, MX, act, f)) =
+    lintegral(MX, μ, f)
+proof
+  sorry
+
+-- Section: Layer bounds and packing
+-- {s | u(s) ≤ R} and s ↦ u(s)^(−A).
+def csGESublevel (MS u R : Set) : Set :=
+  { s ∈ MeasurableSpace.carrier(MS) | RealLe(u(s), R) }
+
+def csGENegPower (MS u A : Set) : Set :=
+  { (s, realRpow(u(s), R[-A])) | s ∈ MeasurableSpace.carrier(MS) }
+
+-- Packing.lean, integral_rpow_neg_le_of_layers: if u ≥ 1 is measurable,
+-- ν{u ≤ R} ≤ (K R^e)^d V for R ≥ 1, ed < A ≤ c(A − ed), V finite and
+-- K ≥ 0, then u^(−A) is integrable with ∫ u^(−A) dν ≤ K^d c V.
+theorem csGENegPower.integral_le (MS ν u K A c V : Set) (e d : Nat)
+  requires measure : Measure(MS, ν)
+  requires measurable : Measurable(u, MS, realMeasurableSpace)
+  requires one_le : ∀ s ∈ MeasurableSpace.carrier(MS), RealLe(realOne, u(s))
+  requires hK : K ∈ ℝ
+  requires hA : A ∈ ℝ
+  requires hc : c ∈ ℝ
+  requires hV : V ∈ ennreal
+  requires finiteV : V ≠ ennTop
+  requires layers : ∀ R ∈ ℝ, RealLe(realOne, R) →
+    EnnLe(ν(csGESublevel(MS, u, R)), ennMul(ennOfReal(R[(K * R ^ e) ^ d]), V))
+  requires nonnegK : RealLe(realZero, K)
+  requires exponent : R[realNat(e) * realNat(d)] < (A:R)
+  requires slack : RealLe(A, R[c * (A - realNat(e) * realNat(d))])
+  shows RealIntegrable(MS, ν, csGENegPower(MS, u, A)) ∧
+    RealLe(realMeasureIntegral(MS, ν, csGENegPower(MS, u, A)), R[K ^ d * c * ennToReal(V)])
+proof
+  sorry
+
+-- The points f(i) are m-separated: ‖f(i) − f(j)‖ ≥ m for i ≠ j in S.
+predicate csGESeparated (V norm f S m : Set) :=
+  ∀ i ∈ S, ∀ j ∈ S, i ≠ j →
+    RealLe(m, norm(call2(Module.add(V), f(i), apply(Module.neg(V), f(j)))))
+
+-- A real normed space of finite rank.
+predicate csGEFiniteNormed (V norm : Set) :=
+  NormedSpace(V, realRing, realAbs, norm) ∧ FiniteDimensional(V, realRing)
+
+-- Packing.lean, encard_le_of_separated: m-separated points of norm at
+-- most R number at most (1 + 2R/m)^dim V.
+theorem csGESeparated.card_le (V norm f S m R : Set)
+  requires normed : csGEFiniteNormed(V, norm)
+  requires hm : realZero < (m:R)
+  requires hR : RealLe(realZero, R)
+  requires points : ∀ i ∈ S, f(i) ∈ Module.carrier(V)
+  requires separated : csGESeparated(V, norm, f, S, m)
+  requires bounded : ∀ i ∈ S, RealLe(norm(f(i)), R)
+  shows EnnLe(ennCard(S), ennOfReal(realRpow(R[1 + 2 * R / m], realNat(finrank(V, realRing)))))
+proof
+  sorry
+
+-- i ↦ u(i)^(−A).
+def csGENegPowers (I u A : Set) : Set := { (i, realRpow(u(i), R[-A])) | i ∈ I }
+
+-- Packing.lean, tsum_le_of_separated: for m-separated f with
+-- ‖f(i)‖ ≤ R u(i), u ≥ 1, dim V < A ≤ c(A − dim V), Σ u(i)^(−A) converges
+-- and is at most (1 + 2R/m)^dim V · c.
+theorem csGESeparated.tsum_le (V norm f I m R u A c : Set)
+  requires normed : csGEFiniteNormed(V, norm)
+  requires hm : realZero < (m:R)
+  requires hR : RealLe(realZero, R)
+  requires points : ∀ i ∈ I, f(i) ∈ Module.carrier(V)
+  requires separated : csGESeparated(V, norm, f, I, m)
+  requires one_le : ∀ i ∈ I, RealLe(realOne, u(i))
+  requires bounded : ∀ i ∈ I, RealLe(norm(f(i)), R[R * u(i)])
+  requires hA : realNat(finrank(V, realRing)) < (A:R)
+  requires hc : c ∈ ℝ
+  requires slack : RealLe(A, R[c * (A - realNat(finrank(V, realRing)))])
+  shows ComplexSummableFamily(complexOfRealOn(csGENegPowers(I, u, A), I), I) ∧
+    RealLe(complexRe(complexTsum(complexOfRealOn(csGENegPowers(I, u, A), I), I)),
+      R[realRpow(R[1 + 2 * R / m], realNat(finrank(V, realRing))) * c])
+proof
+  sorry
+
+-- i ↦ ‖f(i)‖^(−n).
+def csGEInvNormPowers (I norm f : Set, n : Nat) : Set :=
+  { (i, complexOfReal(R[realInv(norm(f(i))) ^ n])) | i ∈ I }
+
+-- Packing.lean, tsum_inv_pow_le_of_separated: m-separated points of norm
+-- at least m, n ≥ dim V + 2: Σ ‖f(i)‖^(−n) ≤ (5/m)^n.
+theorem csGESeparated.tsum_inv_pow_le (V norm f I m : Set) (n : Nat)
+  requires normed : csGEFiniteNormed(V, norm)
+  requires hm : realZero < (m:R)
+  requires points : ∀ i ∈ I, f(i) ∈ Module.carrier(V)
+  requires separated : csGESeparated(V, norm, f, I, m)
+  requires large : ∀ i ∈ I, RealLe(m, norm(f(i)))
+  requires hn : finrank(V, realRing) + 2 ≤ (n:N)
+  shows ComplexSummableFamily(csGEInvNormPowers(I, norm, f, n), I) ∧
+    RealLe(complexRe(complexTsum(csGEInvNormPowers(I, norm, f, n), I)), R[(5 / m) ^ n])
+proof
+  sorry
+
+end Packing
