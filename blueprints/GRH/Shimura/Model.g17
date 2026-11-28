@@ -1,0 +1,335 @@
+-- Integral models of unitary Shimura varieties with level covers: the
+-- Model hypothesis bundle (a tower of projective schemes over R with Hecke
+-- legs, deck groups, multiplications, uniformised complex points, tangent
+-- polynomials at fixed points and the congruence relation at safe
+-- places); marked pairs and reflections from eigenvalues; definite forms
+-- and the definite side of the trace formula; the agreement of marked and
+-- definite orbit sums; and the Hecke operators τ_{w,j} at safe split
+-- places.
+-- Source: grh-compact/src/Lib/Shimura/Uniformisation/RiemannFormAdelic.lean
+-- (Model), Transfer/MarkedPairs.lean (ratConj_eigenReflection,
+-- isSignedFrame_mul_iff, isReflection_eigenReflection,
+-- heckeAlgebra.heckeCosetFn_conj, heckeAlgebra.mem_GUPlus_of_ne_zero),
+-- TraceFormula/DefiniteTrace.lean (definiteForms, trace_definiteForms),
+-- TraceFormula/MarkedEqDefinite.lean (finsum_orbits_eq_zero_of_blocks,
+-- sum_countTerm_marked_eq_definite), HeckeTower/WildType.lean
+-- (conjAtSplit_mem_GU, mem_levelGU_of_local, conjAtSplit_dualComponent,
+-- centralScalar_mem_GU, heckeIsogeny_mem_GUPlus, tauHecke,
+-- exists_isCuspidalType).
+-- Encoding. The index set of the tower is the set of finite sets of pairs
+-- (𝔪, g) with 𝔪 ∈ 𝓞_E ∖ 0 and g ∈ GU⁺; the set s_i of GL_n(𝔸_f), the
+-- legs W_i → Z indexed by cosets GL_n(𝔸_f)/K(𝔑), the deck groups Δ_i
+-- acting on W_i, the multiplications m_α (α a function ν → 𝓞_E), the
+-- points of W_i over ℂ attached to moduli points, and the relative
+-- dimension d are fields of a record. The source's Galois coverings,
+-- tangent polynomials and congruence relations (Lib/General/Geometry/
+-- LocalTerms.lean, stated on functors on test algebras in the cohomology
+-- region) are read from a STAND-IN record csSHLocalTerms whose fields are
+-- the sets of data satisfying them. Hecke algebras, eigenreflections and
+-- count terms are those of GRH.Shimura.NeatLevel; a representation of
+-- GL_n(E) is a group representation of invertibleMatrices(E, n).
+-- Not stated: WildType's remaining lemmas on conjAtSplit and the Hecke
+-- tower (entryConj, evalAt_conjAtSplit, commute_conjAtSplit,
+-- conjAtSplit_mem_intGL_iff, isOpen_comap_conjAtSplit, mem_heckeAlgebra,
+-- tau_mem_spanOn, asAlgebraHom_tau, asAlgebraHom_tauHecke_comm,
+-- Model.exists_commuting_tau_ops, exists_levelGU_conj_le) and
+-- MarkedPairs' finsum_countTerm_eq_sum and countTerm_mk (unfolding
+-- lemmas).
+-- Part of the GRH blueprint (layer 4, Lib/Shimura, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Shimura.Model
+import GRH.Shimura.GoodReduction
+import GRH.Shimura.NeatLevel
+
+-- Section: The model of a unitary Shimura variety
+-- STAND-IN for Lib/General/Geometry/LocalTerms.lean (IsGaloisCovering,
+-- IsTangentPoly, CongruenceRelation): (f, (Δ, deck)) ∈ galoisCoverings(H)
+-- when f is a Galois covering with group Δ acting by deck;
+-- (d, (c, (u, (y, P)))) ∈ tangentPolys(H) when P is the tangent polynomial
+-- of the correspondence (c, u) of relative dimension d at the fixed point
+-- y; (sgn, (𝔭, (p, (a, u)))) ∈ congruenceRelations(H) when the family of
+-- correspondences u satisfies the Eichler–Shimura congruence relation
+-- modulo 𝔭 with signs sgn and Frobenius exponents a.
+structure csSHLocalTerms
+  | galoisCoverings tangentPolys congruenceRelations : Set
+
+-- The index set of the tower.
+def towerIndex (E n : Set) : Set :=
+  { i ∈ 𝒫((ringOfIntegers(E) ∖ {Ring.zero(E)}) × unitarySimilitudesPlus(E, n)) | Finite(i) }
+
+-- The cosets GL_n(𝔸_f)/K(𝔑).
+def levelCosets (E n N : Set) : Set := leftCosets(finGLGroup(E, n), levelGU(E, n, N))
+
+def levelCoset (E n N g : Set) : Set := leftCoset(finGLGroup(E, n), g, levelGU(E, n, N))
+
+structure ModelData
+  | base towers sets legs decks deckActs mults points dim : Set
+
+def mdZ (M : Set) : Set := ModelData.base(M)
+def mdW (M i : Set) : Set := ModelData.towers(M)(i)
+def mdS (M i : Set) : Set := ModelData.sets(M)(i)
+def mdLeg (M i q : Set) : Set := ModelData.legs(M)(i)(q)
+def mdDeck (M i : Set) : Set := ModelData.decks(M)(i)
+def mdDeckAct (M i δ : Set) : Set := ModelData.deckActs(M)(i)(δ)
+def mdMult (M α : Set) : Set := ModelData.mults(M)(α)
+def mdPoint (M i a : Set) : Set := ModelData.points(M)(i)(a)
+def mdDim (M : Set) : Set := ModelData.dim(M)
+
+-- The structure morphism Spec ℂ → Spec R of R ⊆ E through σ₀ (specOver R ℂ).
+def complexOver (σ0 Rr : Set) : Set := specMap(restrict(σ0, Ring.carrier(Rr)), Rr, complexRing)
+
+-- The polynomial map P ↦ σ(P) on coefficients.
+def polyMap (σ P : Set) : Set := { (k, σ(P(k))) | k ∈ domain(P) }
+
+-- Model n d₀ 𝔑 ν R: Z and W_i projective over Spec R (W_i reduced, Z
+-- smooth of relative dimension d and proper), legs W_i → Z for cosets of
+-- K(𝔑) with 1 ∈ s_i, translates g ∈ GU⁺ eventually in s_i with
+-- compatible maps, deck groups Δ_i acting compatibly with the legs, the
+-- multiplications m_α of Z, surjective points W_i(ℂ) attached to moduli
+-- points with equality up to level isomorphism, the Hecke relation
+-- point(a)·leg(g)·m_α = point(a·(g, α))·leg(1), the leg at 1 a Galois
+-- covering, tangent polynomials at fixed points given by localTerm, and the
+-- congruence relation at safe places.
+predicate Model (H E Φ σ0 K d c ι0 ϖ ρ n N ν Rr M : Set) :=
+  HasQuadSubfield(K, d, c, E, ι0) ∧ CMBase(E, Φ, σ0) ∧ Finite(n) ∧
+  Subring(E, Ring.carrier(Rr)) ∧ Rr = subringRing(E, Ring.carrier(Rr)) ∧ ringOfIntegers(E) ⊆ Ring.carrier(Rr) ∧ ModelData.Data(M) ∧
+  SchemeHom(mdZ(M), homSource(mdZ(M)), Spec(Rr)) ∧ mdDim(M) ∈ ℕ ∧
+  SmoothOfRelativeDimension(mdZ(M), mdDim(M)) ∧ IsProper(mdZ(M)) ∧
+  (∀ i ∈ towerIndex(E, n),
+    SchemeHom(mdW(M, i), homSource(mdW(M, i)), Spec(Rr)) ∧
+    ReducedScheme(homSource(mdW(M, i))) ∧
+    (∃ λ, ∃ L, ∃ s, csSHIsProjEmbedding(homSource(mdW(M, i)), λ, L, mdW(M, i))) ∧
+    mdS(M, i) ⊆ finGL(E, n) ∧ matOne(finiteAdeleRing(E), n) ∈ mdS(M, i) ∧
+    (∀ q ∈ levelCosets(E, n, N), mdLeg(M, i, q) ∈ overPoints(mdZ(M), mdW(M, i))) ∧
+    Group(mdDeck(M, i)) ∧ Finite(Group.carrier(mdDeck(M, i))) ∧
+    (∀ δ ∈ Group.carrier(mdDeck(M, i)), mdDeckAct(M, i, δ) ∈ overPoints(mdW(M, i), mdW(M, i)) ∧
+      (∃ κ ∈ levelGU(E, n, N), ∀ g ∈ mdS(M, i),
+        compositeHom(mdLeg(M, i, levelCoset(E, n, N, g)), mdDeckAct(M, i, δ)) =
+          mdLeg(M, i, levelCoset(E, n, N, finMatProd(E, n, κ, g))))) ∧
+    (∀ a, ModuliPoint(E, Φ, σ0, n, ν, a) →
+      mdPoint(M, i, a) ∈ overPoints(mdW(M, i), complexOver(σ0, Rr))) ∧
+    (∀ t ∈ overPoints(mdW(M, i), complexOver(σ0, Rr)), ∃ a,
+      ModuliPoint(E, Φ, σ0, n, ν, a) ∧ mdPoint(M, i, a) = t) ∧
+    (∀ a, ∀ b, ModuliPoint(E, Φ, σ0, n, ν, a) → ModuliPoint(E, Φ, σ0, n, ν, b) →
+      (compositeHom(mdLeg(M, i, levelGU(E, n, N)), mdPoint(M, i, a)) =
+        compositeHom(mdLeg(M, i, levelGU(E, n, N)), mdPoint(M, i, b)) ↔
+        (∃ z, IsLevelIso(E, Φ, σ0, n, levelGU(E, n, N), z, a, b)))) ∧
+    (∀ g ∈ mdS(M, i), ∀ α ∈ functionSpace(ν, ringOfIntegers(E)), ∀ a,
+      g ∈ unitarySimilitudesPlus(E, n) → ModuliPoint(E, Φ, σ0, n, ν, a) →
+      compositeHom(mdMult(M, α), compositeHom(mdLeg(M, i, levelCoset(E, n, N, g)),
+        mdPoint(M, i, a))) =
+      compositeHom(mdLeg(M, i, levelGU(E, n, N)), mdPoint(M, i, moduliAct(E, Φ, n, a, g, α)))) ∧
+    (mdLeg(M, i, levelGU(E, n, N)), (mdDeck(M, i), ModelData.deckActs(M)(i))) ∈
+      csSHLocalTerms.galoisCoverings(H) ∧
+    (∀ g ∈ mdS(M, i), ∀ α ∈ functionSpace(ν, ringOfIntegers(E)), ∀ a, ∀ z ∈ invertibleMatrices(E, n),
+      ∀ μ ∈ n, ∀ r, ModuliPoint(E, Φ, σ0, n, ν, a) →
+      PolySeparable(E, matCharpoly(E, n, z)) → IsNumberedRoots(n, polyMap(σ0, matCharpoly(E, n, z)), r) →
+      mpReflection(a) = eigenReflection(E, σ0, n, r, 1, z, μ) →
+      IsLevelIso(E, Φ, σ0, n, levelGU(E, n, N), z, moduliAct(E, Φ, n, a, g, α), a) →
+      (mdDim(M), ((mdLeg(M, i, levelGU(E, n, N)),
+        compositeHom(mdMult(M, α), mdLeg(M, i, levelCoset(E, n, N, g)))),
+        (mdPoint(M, i, a), localTerm(E, Φ, σ0, n, ν, α, matCharpoly(E, n, z), r, μ)))) ∈
+        csSHLocalTerms.tangentPolys(H))) ∧
+  (∀ α ∈ functionSpace(ν, ringOfIntegers(E)), mdMult(M, α) ∈ overPoints(mdZ(M), mdZ(M))) ∧
+  (∀ g ∈ unitarySimilitudesPlus(E, n), ∀ j ∈ towerIndex(E, n), ∃ i0 ∈ towerIndex(E, n),
+    ∀ i ∈ towerIndex(E, n), i0 ⊆ i → g ∈ mdS(M, i) ∧
+      (∃ f, SchemeHom(f, homSource(mdW(M, i)), homSource(mdW(M, j))) ∧
+        ∀ q ∈ mdS(M, j), compositeHom(mdLeg(M, j, levelCoset(E, n, N, q)), f) =
+          mdLeg(M, i, levelCoset(E, n, N, finMatProd(E, n, g, q))))) ∧
+  (∀ w ∈ finPlaces(E), IsSafe(K, c, E, ι0, N, w) → ∀ i ∈ towerIndex(E, n), ∀ P,
+    (∀ a ∈ w ∩ ringOfIntegers(E), a ∈ P) →
+    (∀ U ∈ residueSubspaces(E, n, w), heckeIsogeny(K, E, ι0, ϖ, n, w, ρ, U) ∈ mdS(M, i)) →
+    (sub(n, 0), (P, (placeNorm(E, w), (ModelData.legs(M)(i), w)))) ∈
+      csSHLocalTerms.congruenceRelations(H))
+
+-- Section: Marked pairs
+section MarkedPairs
+variable (E Φ σ0 n : Set)
+hypothesis base : CMBase(E, Φ, σ0)
+hypothesis finite : Finite(n)
+
+-- isSignedFrame_mul_iff: for g ∈ GU, (xg, ℓ) is signed exactly when
+-- (zx, zℓz⁻¹) is.
+theorem IsSignedFrame.mul_iff (x g ℓ z : Set)
+  requires frame : x ∈ finGL(E, n)
+  requires similitude : g ∈ unitarySimilitudes(E, n)
+  requires matrix : z ∈ invertibleMatrices(E, n)
+  shows IsSignedFrame(E, Φ, σ0, n, finMatProd(E, n, x, g), ℓ) ↔
+    IsSignedFrame(E, Φ, σ0, n, finMatProd(E, n, finMatOf(E, n, z), x), ratConj(E, σ0, n, z, ℓ))
+proof
+  sorry
+
+-- isReflection_eigenReflection: for y with separable characteristic
+-- polynomial P and roots r of σ₀(P), the J_ν are reflections, and every
+-- reflection J commuting with σ₀(y) is J_ν for exactly one root ν with
+-- σ₀(y)(J + 1) = r_ν (J + 1).
+theorem eigenReflection.reflections (y r : Set)
+  requires matrix : y ∈ invertibleMatrices(E, n)
+  requires separable : PolySeparable(E, matCharpoly(E, n, y))
+  requires roots : IsNumberedRoots(n, polyMap(σ0, matCharpoly(E, n, y)), r)
+  shows (∀ i ∈ n, IsReflection(n, eigenReflection(E, σ0, n, r, 1, y, i))) ∧
+    (∀ J, IsReflection(n, J) → ratConj(E, σ0, n, y, J) = J →
+      (∃ i ∈ n, matMul(complexRing, n, n, n, matMap(complexRing, n, n, σ0, y),
+          matAdd(complexRing, n, n, J, matOne(complexRing, n))) =
+        matSmul(complexRing, n, n, r(i), matAdd(complexRing, n, n, J, matOne(complexRing, n))) ∧
+        (∀ j ∈ n, J = eigenReflection(E, σ0, n, r, 1, y, j) ↔ i = j)))
+proof
+  sorry
+
+-- ratConj_eigenReflection: σ₀(z) J_μ(y) σ₀(z)⁻¹ = J_μ(zyz⁻¹).
+theorem eigenReflection.conj (y z r e μ : Set)
+  requires matrices : y ∈ invertibleMatrices(E, n) ∧ z ∈ invertibleMatrices(E, n)
+  shows ratConj(E, σ0, n, z, eigenReflection(E, σ0, n, r, e, y, μ)) =
+    eigenReflection(E, σ0, n, r, e, matMul(E, n, n, n, matMul(E, n, n, n, z, y),
+      matInverse(E, n, z)), μ)
+proof
+  sorry
+
+-- heckeAlgebra.heckeCosetFn_conj and mem_GUPlus_of_ne_zero.
+theorem heckeAlgebra.coset_laws (N f x g : Set)
+  requires hecke : f ∈ heckeAlgebra(E, n, complexRing, N)
+  requires level : x ∈ levelGU(E, n, N)
+  requires frame : g ∈ finGL(E, n)
+  shows heckeCosetAt(E, n, N, f, finMatProd(E, n, finMatProd(E, n,
+      matInverse(finiteAdeleRing(E), n, x), g), x)) = heckeCosetAt(E, n, N, f, g) ∧
+    (heckeCosetAt(E, n, N, f, g) ≠ complexZero → g ∈ unitarySimilitudesPlus(E, n))
+proof
+  sorry
+
+end MarkedPairs
+
+-- Section: Definite forms and the trace formula
+-- definiteForms 𝔑 ξ: the W-valued φ on GL_n(𝔸_f) with φ(yx) = ξ(y)φ(x) for
+-- y ∈ GL_n(E), right K(𝔑)-invariant, zero at x without IsSignedFrame x 1.
+def definiteForms (E Φ σ0 n N W ξ : Set) : Set :=
+  { φ ∈ functionSpace(finGL(E, n), Module.carrier(W)) |
+    (∀ y ∈ invertibleMatrices(E, n), ∀ x ∈ finGL(E, n),
+      φ(finMatProd(E, n, finMatOf(E, n, y), x)) = ξ(y)(φ(x))) ∧
+    (∀ x ∈ finGL(E, n), ∀ k ∈ levelGU(E, n, N), φ(finMatProd(E, n, x, k)) = φ(x)) ∧
+    (∀ x ∈ finGL(E, n), ¬IsSignedFrame(E, Φ, σ0, n, x, matOne(complexRing, n)) →
+      φ(x) = Module.zero(W)) }
+
+def heckeFormTerms (E n W a φ x : Set) : Set :=
+  { (g, call2(Module.smul(W), a(g), φ(finMatProd(E, n, x, g)))) |
+    g ∈ groupRingSupport(complexRing, finGLGroup(E, n), a) }
+
+-- The Hecke action (definiteForms.rep): (a φ)(x) = Σ_g a(g) φ(xg).
+def heckeOnForms (E n W a φ : Set) : Set :=
+  { (x, groupFiniteSum(Module.additive(W), groupRingSupport(complexRing, finGLGroup(E, n), a),
+      heckeFormTerms(E, n, W, a, φ, x))) | x ∈ finGL(E, n) }
+
+-- The module of definite forms and the Hecke action restricted to it.
+def definiteModule (E Φ σ0 n N W ξ : Set) : Set :=
+  submoduleModule(groupFunctionModule(complexRing, finGLGroup(E, n), W), complexRing,
+    definiteForms(E, Φ, σ0, n, N, W, ξ))
+
+def heckeOnFormsMap (E Φ σ0 n N W ξ a : Set) : Set :=
+  { (φ, heckeOnForms(E, n, W, a, φ)) | φ ∈ definiteForms(E, Φ, σ0, n, N, W, ξ) }
+
+-- The orbits with nonzero count term, and the count terms.
+def countSupport (E Φ σ0 n N R e a ω : Set) : Set :=
+  { O ∈ markedOrbits(E, n, levelGU(E, n, N), invertibleMatrices(E, n)) |
+    countTerm(E, Φ, σ0, n, N, R, e, a, ω, O) ≠ complexZero }
+
+def countValues (E Φ σ0 n N R e a ω : Set) : Set :=
+  { (O, countTerm(E, Φ, σ0, n, N, R, e, a, ω, O)) | O ∈ countSupport(E, Φ, σ0, n, N, R, e, a, ω) }
+
+def weightValues (ω P n : Set) : Set := { (i, ω(P)(i)) | i ∈ n }
+
+-- trace_definiteForms (simple trace formula, definite side): for E⁺ ≠ ℚ,
+-- 𝔑 neat and W finite-dimensional, the definite forms are
+-- finite-dimensional and the definite count terms have finite support;
+-- for a regular, if tr ξ(y⁻¹) = Σ_μ ω(P, μ) for separable P = charpoly y,
+-- the trace of a on the definite forms is the orbit sum of countTerm.
+theorem trace_definiteForms (E Φ σ0 n N W ξ a ω R : Set)
+  requires neat : IsNeat(E, Φ, σ0, n, N) ∧ CMBase(E, Φ, σ0)
+  requires real : realSubfieldDegree(E) ≠ 1
+  requires rep : GroupRep(generalLinearGroup(E, n), complexRing, W, ξ) ∧ FiniteDimensional(W, complexRing)
+  requires hecke : a ∈ heckeAlgebra(E, n, complexRing, N)
+  requires numbering : ∀ P, IsNumberedRoots(n, P, R(P))
+  shows FiniteDimensional(definiteModule(E, Φ, σ0, n, N, W, ξ), complexRing) ∧
+    Finite(countSupport(E, Φ, σ0, n, N, R, 0, a, ω)) ∧
+    (IsRegularHecke(E, n, N, a) →
+      (∀ y ∈ invertibleMatrices(E, n), PolySeparable(E, matCharpoly(E, n, y)) →
+        linearTrace(W, complexRing, ξ(matInverse(E, n, y))) =
+          groupFiniteSum(complexAdditiveGroup, n, weightValues(ω, matCharpoly(E, n, y), n))) →
+      linearTrace(definiteModule(E, Φ, σ0, n, N, W, ξ), complexRing,
+        heckeOnFormsMap(E, Φ, σ0, n, N, W, ξ, a)) =
+        groupFiniteSum(complexAdditiveGroup, countSupport(E, Φ, σ0, n, N, R, 0, a, ω),
+          countValues(E, Φ, σ0, n, N, R, 0, a, ω)))
+proof
+  sorry
+
+def conjAtSplitMap (E n w : Set) : Set :=
+  { (g, conjAtSplit(E, n, w, g)) | g ∈ invertibleMatrices(adicCompletionField(E, w), n) }
+
+-- sum_countTerm_marked_eq_definite: for E⁺ ≠ ℚ, n odd, 𝔑 neat, f regular,
+-- χ-eigen under J at w₀ with χ cuspidal, and finite unweighted counts,
+-- the marked (ε = 1) and definite (ε = 0) orbit sums agree for every
+-- weight ω.
+theorem sum_countTerm_marked_eq_definite (E Φ σ0 n N f w0 J χ ω R : Set)
+  requires neat : IsNeat(E, Φ, σ0, n, N) ∧ CMBase(E, Φ, σ0)
+  requires odd : Odd(cardinality(n))
+  requires regular : f ∈ heckeAlgebra(E, n, complexRing, N) ∧ IsRegularHecke(E, n, N, f)
+  requires cuspidal : IsCuspidalType(adicCompletionField(E, w0), n, J, χ)
+  requires eigen : f ∈ fixedToEigen(complexRing, finGLGroup(E, n), levelGU(E, n, N),
+    generalLinearGroup(adicCompletionField(E, w0), n), conjAtSplitMap(E, n, w0), J, χ)
+  requires numbering : ∀ P, IsNumberedRoots(n, P, R(P))
+  requires finite : Finite(countSupport(E, Φ, σ0, n, N, R, 1, f, ω)) ∧
+    Finite(countSupport(E, Φ, σ0, n, N, R, 0, f, ω))
+  shows groupFiniteSum(complexAdditiveGroup, countSupport(E, Φ, σ0, n, N, R, 1, f, ω),
+      countValues(E, Φ, σ0, n, N, R, 1, f, ω)) =
+    groupFiniteSum(complexAdditiveGroup, countSupport(E, Φ, σ0, n, N, R, 0, f, ω),
+      countValues(E, Φ, σ0, n, N, R, 0, f, ω))
+proof
+  sorry
+
+-- Section: Hecke operators at split places
+-- conjAtSplit_mem_GU, centralScalar_mem_GU and heckeIsogeny_mem_GUPlus:
+-- the elements of the Hecke tower at a safe split place are similitudes,
+-- with integral inverse.
+theorem heckeIsogeny.plus (K d c E ι0 ϖ n w ρ U N : Set)
+  requires quad : HasQuadSubfield(K, d, c, E, ι0) ∧ Finite(n)
+  requires safe : IsSafe(K, c, E, ι0, N, w) ∧ w ∈ splitFinPlaces(E)
+  requires reps : csSHBasicCosetReps(E, n, w, ρ)
+  requires space : U ∈ residueSubspaces(E, n, w)
+  shows heckeIsogeny(K, E, ι0, ϖ, n, w, ρ, U) ∈ unitarySimilitudesPlus(E, n)
+proof
+  sorry
+
+-- tauHecke: Σ_{dim U = j} 1_{g_U K(𝔑)} lies in the Hecke algebra of level
+-- K(𝔑) over k.
+theorem heckeSplitSum.hecke (K d c E ι0 ϖ n w ρ N k : Set) (j : Nat)
+  requires quad : HasQuadSubfield(K, d, c, E, ι0) ∧ Finite(n) ∧ CommRing(k)
+  requires safe : IsSafe(K, c, E, ι0, N, w) ∧ w ∈ splitFinPlaces(E)
+  requires reps : csSHBasicCosetReps(E, n, w, ρ)
+  shows heckeSplitSum(K, E, ι0, ϖ, n, w, ρ, k, j) ∈ heckeAlgebra(E, n, k, N)
+proof
+  sorry
+
+predicate completionOrderAtLeast (E w z : Set, e : Nat) :=
+  z = Ring.zero(adicCompletionField(E, w)) ∨ (∃ k ∈ ℤ, completionOrder(E, w, z) = k ∧
+    integerOfNat(e) ≤ (k:Z))
+
+-- 1 + ϖ^e M_N(𝓞_w) inside GL_N(E_w): the integral matrices congruent to 1
+-- modulo the e-th power of the maximal ideal.
+def localCongruence (E w : Set, N e : Nat) : Set :=
+  { g ∈ invertibleMatrices(adicCompletionField(E, w), N) | ∀ q ∈ N × N,
+    g(q) ∈ adicCompletionIntegersIn(E, w) ∧
+    (∀ x, (q = (x, x) → completionOrderAtLeast(E, w, Ring.sub(adicCompletionField(E, w), g(q),
+        Ring.one(adicCompletionField(E, w))), e)) ∧
+      (fst(q) ≠ snd(q) → completionOrderAtLeast(E, w, g(q), e))) }
+
+-- exists_isCuspidalType: for N ≥ 1 and a finite place w, a character of
+-- 1 + ϖM_N(𝓞_w) trivial on 1 + ϖ²M_N(𝓞_w) is nontrivial on every
+-- unipotent radical.
+theorem exists_cuspidal_type (E w : Set) (N : Nat)
+  requires number : NumberField(E) ∧ w ∈ finPlaces(E)
+  requires positive : N ≠ (0:N)
+  shows ∃ J, ∃ χ, J = localCongruence(E, w, N, 1) ∧ IsCuspidalType(adicCompletionField(E, w), N, J, χ) ∧
+    (∀ j ∈ localCongruence(E, w, N, 2), χ(j) = complexOne)
+proof
+  sorry

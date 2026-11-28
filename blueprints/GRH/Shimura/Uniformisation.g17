@@ -1,0 +1,704 @@
+-- Complex uniformisation of abelian schemes and theta structures:
+-- valuation rings of ℂ (valuative arcs), complex points and holomorphic
+-- families of them, first-order jets and holomorphic immersions,
+-- uniformisations ℂ^ι/L ≅ A(O) and theta coordinates; lifts of morphisms to
+-- sections of line bundles, translation lifts and theta structures with
+-- their rigidity; integrality of abelian varieties over an algebraically
+-- closed field, torsion sections over a local ring, the classical topology,
+-- holomorphic charts, compactness and existence of a uniformisation;
+-- factorisation through isogenies, the torsion count m^{2d}, and theta
+-- families of PEL data with their objects, level points and full
+-- structures.
+-- Source: grh-compact/src/Lib/Shimura/Uniformisation/HolomorphicFamily.lean
+-- (ValuativeArc, ComplexPoint, bijective_restrict_genericPt, atGeneric,
+-- HasGermAt, HolomorphicAt, IsJet, IsFirstOrderConst, IsHolImmersionAt,
+-- Uniformisation, HasThetaCoords, HasGermAt.of_isHomogCoords,
+-- HolomorphicAt.isFirstOrderConst_of_nsmul,
+-- Uniformisation.hasSignature_iff), ThetaGroup/SectionLifts.lean
+-- (locallyQuasiFinite_of_pull_picClass, pairing_nsmul_left, pairing_comm,
+-- pull_nsmul_eq_sq_smul, IsPullbackVia, IsSectionLift,
+-- IsTranslationLift, coordSection, IsSectionLift.picClass_eq,
+-- exists_isSectionLift, IsSectionLift.comp, IsSectionLift.exists_eq_smul,
+-- IsSectionLift.injective), ThetaGroup/ThetaStructure.lean
+-- (IsTranslationLift.mul, exists_isTranslationLift_iff, IsThetaStructure,
+-- IsThetaStructure.pull_eq_of_picClass_eq,
+-- IsThetaStructure.card_nsmul_eq_zero_of_lift),
+-- Uniformisation/UniformisationExists.lean (isIntegral of abelian
+-- varieties, section_eq_zero_of_torsion, eq_pull_zero_section,
+-- pairing_eq_of_fpqc_cover, exists_holomorphic_chart,
+-- IsProjEmbedding.compactSpace_complexPoint,
+-- IsProjEmbedding.nonempty_uniformisation), AbelianScheme/ThetaFamily.lean
+-- (exists_factor_through_isogeny, finite_flat_of_quasiFinite,
+-- relIndex_comap_lattice, Uniformisation.card_torsion, ThetaFamily,
+-- ThetaObject, groupScheme, toFamily, lineBundle, levelPoints,
+-- IsPullbackAlong, baseHom, FullStructure, exists_tangent_log,
+-- FullStructure.exists_isTranslationLift, FullStructure.exists_pullback).
+-- Encoding. A valuative arc is a ring O with an injective homomorphism
+-- ι : O → ℂ whose image is a valuation ring with fraction field ℂ; its
+-- generic point is Spec(ι). A family of complex points over a parameter
+-- space ℂ^κ is a function into schemePoints(X, ℂ). Holomorphy at w₀ asks
+-- that functions regular near φ(w₀) pull back to functions complex
+-- differentiable near w₀ (analytic, in finite dimension). The source's
+-- jets IsJet with values in ℂ ⊕ M are used only through
+-- IsFirstOrderConst, stated here by its characterisation
+-- isFirstOrderConst_iff (the derivative of every regular function in the
+-- direction v vanishes). A uniformisation is the record of e : ℂ^ι →
+-- sections of A over O and the lattice L. A family of sections indexed by
+-- a set H is a function on H; an O-linear endomorphism of H⁰(L) is a
+-- function on csSHH0. Pic-class equations are isomorphisms of line
+-- bundles (GRH.Shimura.GroupSchemes). A theta family over (S, τ : S → Spec
+-- 𝓞_E) is the record of its group scheme with 𝓞_E-action, line bundle,
+-- index set and level points; its objects over T are morphisms T → S, and
+-- the chosen pull-back of the source is replaced by "a pull-back": every
+-- statement about an object is made for every base change square.
+-- Part of the GRH blueprint (layer 4, Lib/Shimura, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Shimura.Uniformisation
+import GRH.Shimura.ThetaFunctions
+
+-- Section: Valuative arcs and complex points
+-- ValuativeArc O: ι : O → ℂ injective, its image a valuation ring of ℂ with
+-- fraction field ℂ; genericPt = Spec(ι) : Spec ℂ → Spec O.
+predicate ValuativeArc (O ι : Set) :=
+  CommRing(O) ∧ RingHom(ι, O, complexRing) ∧
+  InjectiveBetween(ι, Ring.carrier(O), complexCarrier) ∧
+  (∀ z ∈ complexCarrier, z ≠ complexZero → z ∈ range(ι) ∨ complexInv(z) ∈ range(ι)) ∧
+  (∀ z ∈ complexCarrier, ∃ a ∈ range(ι), ∃ b ∈ range(ι), b ≠ complexZero ∧ z = complexDiv(a, b))
+
+def genericPt (O ι : Set) : Set := specMap(ι, O, complexRing)
+
+-- atGeneric s z: the complex point s(z) ∘ genericPt of a section s(z) over O.
+def atGeneric (O ι s z : Set) : Set := compositeHom(s(z), genericPt(O, ι))
+
+def atGenericFamily (O ι s Z : Set) : Set := { (z, atGeneric(O, ι, s, z)) | z ∈ Z }
+
+-- Section: Holomorphic families of complex points
+-- HolomorphicAt φ w₀ (HasGermAt with Q = analytic at w₀): for every open U
+-- containing φ(w₀) and f regular on U, φ(w) lands in U for w near w₀ and
+-- w ↦ f(φ(w)) is complex differentiable near w₀.
+def pointFnAlong (f φ W : Set) : Set := { (w, f((complexRing, φ(w)))) | w ∈ W }
+
+predicate HolomorphicAt (X κ φ w0 : Set) :=
+  (φ : cvecs(κ) → schemePoints(X, complexRing)) ∧ w0 ∈ cvecs(κ) ∧
+  (∀ U ∈ RingedSpace.opens(X), ∀ f, csSHPointFn(X, f) → csSHRegularOn(X, f, U) →
+    csSHLandsIn(φ(w0), U) →
+    (∃ r ∈ ℝ, realZero < r ∧ ∀ w ∈ cvecs(κ), cvecNorm(κ)(cvecSub(κ, w, w0)) < r →
+      csSHLandsIn(φ(w), U) ∧
+      FDifferentiableAt(pointFnAlong(f, φ, cvecs(κ)), coordinateModule(complexRing, κ),
+        cvecNorm(κ), complexSelfModule, complexAbs, complexRing, w)))
+
+-- IsFirstOrderConst φ w₀ v (by isFirstOrderConst_iff): the derivative at w₀
+-- in the direction v of s ∘ φ vanishes for every section s over an open U
+-- containing φ(w₀).
+predicate IsFirstOrderConst (X κ φ w0 v : Set) :=
+  ∀ U ∈ RingedSpace.opens(X), ∀ s ∈ sectionsOf(X, U), csSHLandsIn(φ(w0), U) →
+    (∃ D, HasFDerivAt(pointFnAlong(csSHOfSection(X, U, s), φ, cvecs(κ)),
+      coordinateModule(complexRing, κ), cvecNorm(κ), complexSelfModule, complexAbs,
+      complexRing, D, w0) ∧ D(v) = complexZero)
+
+-- IsHolImmersionAt: holomorphic, and constant to first order only in the
+-- direction 0.
+predicate IsHolImmersionAt (X κ φ w0 : Set) :=
+  HolomorphicAt(X, κ, φ, w0) ∧
+  (∀ v ∈ cvecs(κ), IsFirstOrderConst(X, κ, φ, w0, v) → v = cvecZero(κ))
+
+-- A homomorphism from ℂ^λ to the sections of G over its base.
+predicate GroupHomToSections (G λ γ : Set) :=
+  (γ : cvecs(λ) → gsPoints(G, identityHom(gsBase(G)))) ∧
+  (∀ u ∈ cvecs(λ), ∀ v ∈ cvecs(λ),
+    γ(cvecAdd(λ, u, v)) = gsAdd(G, identityHom(gsBase(G)), γ(u), γ(v)))
+
+-- Uniformisation A V: a surjective homomorphism e from ℂ^ι onto the
+-- sections of A over O with kernel the full-rank lattice L, a holomorphic
+-- immersion on complex points, through which homomorphisms from complex
+-- spaces holomorphic at 0 factor ℂ-linearly.
+predicate Uniformisation (G O ι κ e L : Set) :=
+  ValuativeArc(O, ι) ∧ CommGroupScheme(G) ∧ gsBase(G) = Spec(O) ∧ Finite(κ) ∧
+  GroupHomToSections(G, κ, e) ∧ FullRankLattice(κ, L) ∧
+  SurjectiveBetween(e, cvecs(κ), gsPoints(G, identityHom(Spec(O)))) ∧
+  (∀ z ∈ cvecs(κ), z ∈ L ↔ e(z) = gsZero(G)) ∧
+  (∀ z ∈ cvecs(κ), IsHolImmersionAt(gsSpace(G), κ, atGenericFamily(O, ι, e, cvecs(κ)), z)) ∧
+  (∀ λ, ∀ γ, Finite(λ) → GroupHomToSections(G, λ, γ) →
+    HolomorphicAt(gsSpace(G), λ, atGenericFamily(O, ι, γ, cvecs(λ)), cvecZero(λ)) →
+    (∃ F ∈ matrixSpace(complexRing, κ, λ), ∀ z ∈ cvecs(λ), e(cvecApply(κ, λ, F, z)) = γ(z)))
+
+section Uniformisation
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- ComplexPoint A: the sections of A over Spec ℂ.
+def complexPoints (π : Set) : Set := overPoints(π, identityHom(Spec(complexRing)))
+
+def restrictToGeneric (O ι π : Set) : Set :=
+  { (s, compositeHom(s, genericPt(O, ι))) | s ∈ overPoints(π, identityHom(Spec(O))) }
+
+-- bijective_restrict_genericPt (valuative criterion): for A proper over O,
+-- restriction to the generic point is a bijection from sections over O to
+-- complex points above genericPt.
+theorem ValuativeArc.restrict_bijective (O ι π : Set)
+  requires arc : ValuativeArc(O, ι)
+  requires proper : IsProper(π) ∧ homTarget(π) = Spec(O)
+  shows BijectiveBetween(restrictToGeneric(O, ι, π), overPoints(π, identityHom(Spec(O))),
+    overPoints(π, genericPt(O, ι)))
+proof
+  sorry
+
+-- LineBundle.IsHomogCoords t v: t lands in U_j exactly when v_j is a unit,
+-- and then g_jk(t) = v_k v_j⁻¹.
+predicate csSHIsHomogCoords (X ι L A t v : Set) :=
+  ∀ j ∈ ι, (csSHLandsIn(t, csSHOpens(L)(j)) ↔ RingUnit(A, v(j))) ∧
+    (∀ k ∈ ι, RingUnit(A, v(j)) →
+      csSHTrans(L, j, k)((A, t)) = call2(Ring.mul(A), v(k), ringInverse(A, v(j))))
+
+def thetaCoordinate (κ θ i : Set) : Set := { (z, θ(z)(i)) | z ∈ cvecs(κ) }
+
+-- HasThetaCoords L e N B χ θ: N a linear system, (B, χ) Appell–Humbert on
+-- L, the θ_i theta functions of type (B, χ), and θ(z) homogeneous
+-- coordinates of the complex point e(z).
+predicate HasThetaCoords (X ι κ L e N B χ θ : Set) :=
+  csSHIsLinearSystem(X, ι, N) ∧ IsAppellHumbert(κ, L, B, χ) ∧
+  (θ : cvecs(κ) → functionSpace(ι, complexCarrier)) ∧
+  (∀ i ∈ ι, thetaCoordinate(κ, θ, i) ∈ thetaSpace(κ, L, B, χ)) ∧
+  (∀ z ∈ cvecs(κ), csSHIsHomogCoords(X, ι, N, complexRing, e(z), θ(z)))
+
+-- HasGermAt.of_isHomogCoords (for Q = holomorphy): a family with
+-- holomorphic homogeneous coordinates under a projective embedding over a
+-- fixed point of the base is holomorphic.
+theorem HolomorphicAt.of_homog_coords (X ι N s κ φ p w0 b : Set)
+  requires embedding : csSHIsProjEmbedding(X, ι, N, s)
+  requires coordinates : ∀ i ∈ ι, ∀ w ∈ cvecs(κ),
+    FDifferentiableAt(thetaCoordinate(κ, p, i), coordinateModule(complexRing, κ),
+      cvecNorm(κ), complexSelfModule, complexAbs, complexRing, w)
+  requires homog : ∀ w ∈ cvecs(κ), csSHIsHomogCoords(X, ι, N, complexRing, φ(w), p(w))
+  requires base : ∀ w ∈ cvecs(κ), compositeHom(s, φ(w)) = b
+  requires family : φ : cvecs(κ) → schemePoints(X, complexRing)
+  requires point : w0 ∈ cvecs(κ)
+  shows HolomorphicAt(X, κ, φ, w0)
+proof
+  sorry
+
+-- HolomorphicAt.isFirstOrderConst_of_nsmul: for a group scheme smooth of
+-- relative dimension d, if nφ is constant to first order in the direction
+-- v (n ≠ 0), so is φ.
+theorem HolomorphicAt.first_order_of_nsmul (G κ φ w0 v : Set) (d n : Nat)
+  requires group : CommGroupScheme(G)
+  requires smooth : SmoothOfRelativeDimension(gsProj(G), d)
+  requires holomorphic : HolomorphicAt(gsSpace(G), κ, φ, w0)
+  requires nonzero : n ≠ (0:N)
+  requires constant : IsFirstOrderConst(gsSpace(G), κ,
+    postcomposeMap(gsMulBy(G, n), φ), w0, v)
+  shows IsFirstOrderConst(gsSpace(G), κ, φ, w0, v)
+proof
+  sorry
+
+-- Section: Lifts of morphisms to sections of line bundles
+-- IsPullbackVia u: u is a frame of L′ ⊗ (f*L)⁻¹ (an isomorphism f*L ≅ L′)
+-- and Φ is pull-back along f followed by u on global sections:
+-- Φ(s)_i(t) = u_{(i,a)}(t) s_a(f ∘ t).
+predicate IsPullbackVia (X ι Xb κ Lb L f Φ u : Set) :=
+  csSHIsFrame(Xb, κ × ι, csSHMul(Xb, κ, ι, Lb, csSHInv(ι, csSHPull(ι, L, f))), u) ∧
+  (∀ s ∈ csSHH0(X, ι, L), ∀ i ∈ κ, ∀ a ∈ ι, ∀ q ∈ csSHTestPoints(Xb),
+    csSHLandsIn(snd(q), csSHOpens(Lb)(i)) →
+    csSHLandsIn(compositeHom(f, snd(q)), csSHOpens(L)(a)) →
+    Φ(s)(i)(q) = call2(Ring.mul(fst(q)), u((i, a))(q), s(a)((fst(q), compositeHom(f, snd(q))))))
+
+-- IsSectionLift: Φ : H⁰(L) → H⁰(L′) is pull-back along f followed by an
+-- isomorphism f*L ≅ L′.
+predicate IsSectionLift (X ι Xb κ Lb L f Φ : Set) :=
+  (Φ : csSHH0(X, ι, L) → csSHH0(Xb, κ, Lb)) ∧ (∃ u, IsPullbackVia(X, ι, Xb, κ, Lb, L, f, Φ, u))
+
+-- IsTranslationLift z Φ: Φ lifts the translation by the section z.
+predicate IsTranslationLift (G ι L z Φ : Set) :=
+  IsSectionLift(gsSpace(G), ι, gsSpace(G), ι, L, L, gsTranslation(G, z), Φ)
+
+section SectionLifts
+variable (G ι L : Set)
+hypothesis group : CommGroupScheme(G)
+hypothesis bundle : csSHLineBundle(gsSpace(G), ι, L)
+
+-- Pic.ParallelogramLaw.pairing_nsmul_left and pairing_comm: under the
+-- parallelogram law ⟨mx, y⟩ ≅ ⟨x, y⟩^m, and ⟨x, y⟩ ≅ ⟨y, x⟩.
+theorem ParallelogramLaw.pairing_nsmul (t x y : Set) (m : Nat)
+  requires law : ParallelogramLaw(G, ι, L)
+  requires base : OverScheme(t, gsBase(G))
+  requires first : x ∈ gsPoints(G, t)
+  requires second : y ∈ gsPoints(G, t)
+  shows csSHIsIsomorphic(homSource(t), pairingIndex(ι), functionSpace(m, pairingIndex(ι)),
+      gsPairing(G, ι, L, t, gsNsmul(G, t, x, m), y),
+      csSHPow(homSource(t), pairingIndex(ι), gsPairing(G, ι, L, t, x, y), m)) ∧
+    csSHIsIsomorphic(homSource(t), pairingIndex(ι), pairingIndex(ι),
+      gsPairing(G, ι, L, t, x, y), gsPairing(G, ι, L, t, y, x))
+proof
+  sorry
+
+-- pull_nsmul_eq_sq_smul: over a local ring, for L symmetric with the
+-- parallelogram law, [m]*L ≅ L^{m²}.
+theorem ParallelogramLaw.pull_mul_by (Rr : Set) (m : Nat)
+  requires law : ParallelogramLaw(G, ι, L)
+  requires local : LocalRing(Rr) ∧ gsBase(G) = Spec(Rr)
+  shows csSHIsIsomorphic(gsSpace(G), ι, functionSpace(mul(m, m), ι),
+    csSHPull(ι, L, gsMulBy(G, m)), csSHPow(gsSpace(G), ι, L, mul(m, m)))
+proof
+  sorry
+
+-- exists_isTranslationLift_iff: over a local ring, the translation by z
+-- lifts to L exactly when ⟨z, ·⟩ is trivial on A.
+theorem IsTranslationLift.exists_iff (Rr z : Set)
+  requires local : LocalRing(Rr) ∧ gsBase(G) = Spec(Rr)
+  requires section : z ∈ gsPoints(G, identityHom(gsBase(G)))
+  shows (∃ Φ, IsTranslationLift(G, ι, L, z, Φ)) ↔
+    csSHIsIsomorphic(gsSpace(G), pairingIndex(ι), {∅},
+      gsPairing(G, ι, L, gsProj(G), compositeHom(z, gsProj(G)), identityHom(gsSpace(G))),
+      csSHOne(gsSpace(G)))
+proof
+  sorry
+
+-- IsTranslationLift.mul: lifts of translations by z and w compose to a
+-- lift of the translation by z + w.
+theorem IsTranslationLift.mul (z w Φ Ψ : Set)
+  requires first : IsTranslationLift(G, ι, L, z, Φ)
+  requires second : IsTranslationLift(G, ι, L, w, Ψ)
+  shows IsTranslationLift(G, ι, L, gsAdd(G, identityHom(gsBase(G)), z, w),
+    compose(Φ, Ψ, csSHH0(gsSpace(G), ι, L), csSHH0(gsSpace(G), ι, L),
+      csSHH0(gsSpace(G), ι, L)))
+proof
+  sorry
+
+end SectionLifts
+
+-- locallyQuasiFinite_of_pull_picClass: let N separate points of A (a
+-- projective embedding over S) and B be separated over S. An S-morphism
+-- f : A → B with f*c ≅ N^m for a line bundle c on B and m ≠ 0 is locally
+-- quasi-finite (finite fibres).
+theorem quasi_finite_of_pull (A B ι κ N c f s : Set) (m : Nat)
+  requires embedding : csSHIsProjEmbedding(A, ι, N, s)
+  requires separated : IsSeparated(compositeHom(s, identityHom(A))) ∧ SchemeHom(f, A, B)
+  requires nonzero : m ≠ (0:N)
+  requires pull : csSHIsIsomorphic(A, κ, functionSpace(m, ι), csSHPull(κ, c, f),
+    csSHPow(A, ι, N, m))
+  shows ∀ y ∈ RingedSpace.points(B), Finite(functionPreimage(homPoints(f),
+    RingedSpace.points(A), {y}))
+proof
+  sorry
+
+-- IsSectionLift.picClass_eq, exists_isSectionLift: a lift exists exactly
+-- when L′ ≅ f*L.
+theorem IsSectionLift.exists_iff (X ι Xb κ Lb L f : Set)
+  requires first : csSHLineBundle(X, ι, L)
+  requires second : csSHLineBundle(Xb, κ, Lb)
+  requires map : SchemeHom(f, Xb, X)
+  shows (∃ Φ, IsSectionLift(X, ι, Xb, κ, Lb, L, f, Φ)) ↔
+    csSHIsIsomorphic(Xb, κ, ι, Lb, csSHPull(ι, L, f))
+proof
+  sorry
+
+-- IsSectionLift.comp: lifts compose along composites of morphisms.
+theorem IsSectionLift.comp (X ι Xb κ Xc μ L Lb Lc f g Φ Θ : Set)
+  requires first : IsSectionLift(X, ι, Xb, κ, Lb, L, f, Φ)
+  requires second : IsSectionLift(Xb, κ, Xc, μ, Lc, Lb, g, Θ)
+  shows IsSectionLift(X, ι, Xc, μ, Lc, L, compositeHom(f, g),
+    compose(Θ, Φ, csSHH0(X, ι, L), csSHH0(Xb, κ, Lb), csSHH0(Xc, μ, Lc)))
+proof
+  sorry
+
+-- a • r on H⁰ over R, for X over Spec R by s: (a • r)_i(t) = (s ∘ t)^♯(a)
+-- r_i(t) (H0_smul), (s ∘ t)^♯(a) the element of A whose global function on
+-- Spec A is the pull-back of a.
+def ringValueAlong (s R c A t : Set) : Set :=
+  ⋃({ a ∈ Ring.carrier(A) |
+    specGlobalMap(A)(a) = specPointsMap(R, A)(compositeHom(s, t))(c) })
+
+def h0ScaleAt (s R c ri : Set) : Set :=
+  { (q, call2(Ring.mul(fst(q)), ringValueAlong(s, R, c, fst(q), snd(q)), ri(q))) |
+    q ∈ domain(ri) }
+
+def h0Scale (κ s R c r : Set) : Set := { (i, h0ScaleAt(s, R, c, r(i))) | i ∈ κ }
+
+-- IsSectionLift.exists_eq_smul: when global functions on X′ are constant
+-- over the base ring R′, two lifts along f differ by a constant.
+theorem IsSectionLift.unique_up_to_scalar (X ι Xb κ Lb L f Φ Ψ Rb s : Set)
+  requires first : IsSectionLift(X, ι, Xb, κ, Lb, L, f, Φ)
+  requires second : IsSectionLift(X, ι, Xb, κ, Lb, L, f, Ψ)
+  requires base : SchemeHom(s, Xb, Spec(Rb))
+  requires constants : csSHHasConstFunctions(s)
+  shows ∃ c ∈ Ring.carrier(Rb), ∀ r ∈ csSHH0(X, ι, L),
+    Φ(r) = h0Scale(κ, s, Rb, c, Ψ(r))
+proof
+  sorry
+
+-- Section: Theta structures
+-- coordSection j as an element of H⁰, and c • r for c in the base ring R of
+-- G (gsBase(G) = Spec R).
+def coordH0 (G R ι N j : Set) : Set := csSHCoordSection(ι, N, j)
+
+def h0ScaleOver (G R ι c r : Set) : Set := h0Scale(ι, gsProj(G), R, c, r)
+
+-- The multiplication-by-m map for m = ±1 (m ∈ ℤˣ).
+def unitMulMap (G m : Set) : Set :=
+  ⋃({ f ∈ {identityHom(gsSpace(G)), gsNegMap(G)} |
+    (m = integerOfNat(1) → f = identityHom(gsSpace(G))) ∧ (m ≠ integerOfNat(1) → f = gsNegMap(G)) })
+
+def characterSquares (R c s Lg : Set) : Set :=
+  { (l, call2(Ring.mul(R), c(s)(l), c(s)(l))) | l ∈ Lg }
+
+-- x^m for m = ±1 in a group.
+def groupIntPower (H x m : Set) : Set :=
+  ⋃({ y ∈ Group.carrier(H) | (m = integerOfNat(1) → y = x) ∧ (m ≠ integerOfNat(1) → y = Group.inv(H)(x)) })
+
+-- IsThetaStructure Lg η N c, for a finite abelian group H (written
+-- multiplicatively as a Group record, its law the source's +), a subgroup
+-- Lg, a homomorphism η from H to sections of A and characters c(s) of H
+-- with values in R: c(s, −t) = c(t, s); x ↦ ±x + η(s) lifts to X_t ↦
+-- c(s, t) X_{±(s + t)}; X_s = X_0 on Lg; |H| is a unit of R; and
+-- Σ_{l ∈ Lg} c(s, l)² = 0 for s ∉ Lg.
+predicate IsThetaStructure (G R H Lg η N c : Set) :=
+  CommGroupScheme(G) ∧ gsBase(G) = Spec(R) ∧ Group(H) ∧ Finite(Group.carrier(H)) ∧
+  Subgroup(Lg, H) ∧ csSHIsLinearSystem(gsSpace(G), Group.carrier(H), N) ∧
+  (η : Group.carrier(H) → gsPoints(G, identityHom(gsBase(G)))) ∧
+  (∀ s ∈ Group.carrier(H), ∀ t ∈ Group.carrier(H),
+    η(Group.mul(H)(s, t)) = gsAdd(G, identityHom(gsBase(G)), η(s), η(t)) ∧
+    c(s)(Group.inv(H)(t)) = c(t)(s)) ∧
+  (∀ m ∈ {integerOfNat(1), integerNegValue(integerOfNat(1))}, ∀ s ∈ Group.carrier(H), ∃ Φ,
+    IsSectionLift(gsSpace(G), Group.carrier(H), gsSpace(G), Group.carrier(H), N, N,
+      compositeHom(gsTranslation(G, η(s)), unitMulMap(G, m)), Φ) ∧
+    (∀ t ∈ Group.carrier(H), Φ(coordH0(G, R, Group.carrier(H), N, t)) =
+      h0ScaleOver(G, R, Group.carrier(H), c(s)(t), coordH0(G, R, Group.carrier(H), N,
+        groupIntPower(H, Group.mul(H)(s, t), m))))) ∧
+  (∀ s ∈ Lg, coordH0(G, R, Group.carrier(H), N, s) =
+    coordH0(G, R, Group.carrier(H), N, Group.one(H))) ∧
+  RingUnit(R, natCast(R, cardinality(Group.carrier(H)))) ∧
+  (∀ s ∈ Group.carrier(H), s ∉ Lg →
+    groupFiniteSum(Ring.additive(R), Lg, characterSquares(R, c, s, Lg)) = Ring.zero(R))
+
+def h0SumAt (a b i : Set) : Set :=
+  { (q, call2(Ring.add(fst(q)), a(i)(q), b(i)(q))) | q ∈ domain(a(i)) }
+
+def h0Sum (ι a b : Set) : Set := { (i, h0SumAt(a, b, i)) | i ∈ ι }
+
+-- The R-span of the coordinates in H⁰(N).
+def h0Span (G R ι N : Set) : Set :=
+  { r ∈ csSHH0(gsSpace(G), ι, N) | ∀ M ⊆ csSHH0(gsSpace(G), ι, N),
+    (∀ j ∈ ι, coordH0(G, R, ι, N, j) ∈ M) →
+    (∀ a ∈ M, ∀ b ∈ M, ∀ x ∈ Ring.carrier(R), h0Sum(ι, a, b) ∈ M ∧
+      h0ScaleOver(G, R, ι, x, a) ∈ M) → r ∈ M }
+
+-- IsThetaStructure.pull_eq_of_picClass_eq (rigidity): for theta
+-- structures N, N′ on A, A′ for the same Lg with |H| odd, functions on A
+-- constant and H⁰(N) spanned by the coordinates, a homomorphism f carrying
+-- η to η′ with N ≅ f*N′ has f*N′ = N.
+theorem IsThetaStructure.rigid (G Gb Rr H Lg η ηb N Nb c cb f : Set)
+  requires first : IsThetaStructure(G, Rr, H, Lg, η, N, c)
+  requires second : IsThetaStructure(Gb, Rr, H, Lg, ηb, Nb, cb)
+  requires odd : Odd(cardinality(Group.carrier(H)))
+  requires constants : csSHHasConstFunctions(gsProj(G))
+  requires spanned : csSHH0(gsSpace(G), Group.carrier(H), N) = h0Span(G, Rr, Group.carrier(H), N)
+  requires hom : GroupSchemeHom(f, G, Gb)
+  requires levels : ∀ s ∈ Group.carrier(H), compositeHom(f, η(s)) = ηb(s)
+  requires classes : csSHIsIsomorphic(gsSpace(G), Group.carrier(H), Group.carrier(H), N,
+    csSHPull(Group.carrier(H), Nb, f))
+  shows csSHPull(Group.carrier(H), Nb, f) = N
+proof
+  sorry
+
+-- IsThetaStructure.card_nsmul_eq_zero_of_lift: with constant functions and
+-- H⁰(N) spanned by coordinates, |H| kills every section y whose
+-- translation lifts to N.
+theorem IsThetaStructure.card_kills_lifts (G Rr H Lg η N c s y Ψ : Set)
+  requires theta : IsThetaStructure(G, Rr, H, Lg, η, N, c)
+  requires embedding : csSHIsProjEmbedding(gsSpace(G), Group.carrier(H), N, gsProj(G))
+  requires constants : csSHHasConstFunctions(gsProj(G))
+  requires lift : IsTranslationLift(G, Group.carrier(H), N, y, Ψ)
+  requires section : y ∈ gsPoints(G, identityHom(gsBase(G)))
+  shows gsNsmul(G, identityHom(gsBase(G)), y, cardinality(Group.carrier(H))) =
+    gsZero(G)
+proof
+  sorry
+
+-- Section: Abelian varieties and uniformisation
+-- An abelian scheme over an algebraically closed field is integral.
+theorem AbelianScheme.integral_over_closed_field (G k : Set)
+  requires abelian : AbelianScheme(G)
+  requires closed : AlgebraicallyClosed(k) ∧ gsBase(G) = Spec(k)
+  shows IntegralScheme(gsSpace(G))
+proof
+  sorry
+
+-- section_eq_zero_of_torsion: over a local ring R, a section x of an
+-- abelian scheme with m x = 0, m a unit, that vanishes at one field-valued
+-- point of Spec R is zero.
+theorem AbelianScheme.torsion_section_zero (G Rr K s x : Set) (g m : Nat)
+  requires abelian : AbelianScheme(G)
+  requires local : LocalRing(Rr) ∧ gsBase(G) = Spec(Rr)
+  requires smooth : SmoothOfRelativeDimension(gsProj(G), g)
+  requires unit : RingUnit(Rr, natCast(Rr, m))
+  requires section : x ∈ gsPoints(G, identityHom(gsBase(G)))
+  requires torsion : gsNsmul(G, identityHom(gsBase(G)), x, m) = gsZero(G)
+  requires field : CommRing(K) ∧ Ring.zero(K) ≠ Ring.one(K) ∧ SchemeHom(s, Spec(K), Spec(Rr))
+  requires vanishes : compositeHom(x, s) = gsZeroAt(G, s)
+  shows x = gsZero(G)
+proof
+  sorry
+
+-- exists_holomorphic_chart: a smooth ℂ-scheme of dimension d has at each
+-- complex point x a holomorphic family ψ : ℂ^d → complex points with
+-- ψ(0) = x, a holomorphic immersion at 0, through which holomorphic
+-- families near x factor analytically.
+theorem SmoothOfRelativeDimension.holomorphic_chart (π x : Set) (d : Nat)
+  requires smooth : SmoothOfRelativeDimension(π, d) ∧ homTarget(π) = Spec(complexRing)
+  requires point : x ∈ complexPoints(π)
+  shows ∃ ψ, ψ(cvecZero(d)) = x ∧
+    IsHolImmersionAt(homSource(π), d, ψ, cvecZero(d)) ∧
+    (∀ w ∈ cvecs(d), ψ(w) ∈ complexPoints(π))
+proof
+  sorry
+
+-- IsProjEmbedding.nonempty_uniformisation (uniformisation): an abelian
+-- variety over ℂ of dimension d embedded in projective space admits a
+-- uniformisation ℂ^d/L ≅ A(ℂ).
+theorem AbelianScheme.exists_uniformisation (G ι N : Set) (d : Nat)
+  requires abelian : AbelianScheme(G) ∧ gsBase(G) = Spec(complexRing)
+  requires embedding : csSHIsProjEmbedding(gsSpace(G), ι, N, gsProj(G))
+  requires smooth : SmoothOfRelativeDimension(gsProj(G), d)
+  shows ∃ e, ∃ L, Uniformisation(G, complexRing, identity(complexCarrier), d, e, L)
+proof
+  sorry
+
+-- Section: Isogenies and torsion
+-- exists_factor_through_isogeny: over an Artinian ring k, a homomorphism
+-- g : A → C killing the points of ker f in finite local k-algebras factors
+-- through the isogeny f : A → B, B, C abelian.
+theorem IsIsogeny.factor (G Gb Gc f g k : Set)
+  requires artinian : ArtinianRing(k) ∧ gsBase(G) = Spec(k)
+  requires abelian : AbelianScheme(Gb) ∧ AbelianScheme(Gc)
+  requires isogeny : IsIsogeny(f, G, Gb)
+  requires hom : GroupSchemeHom(g, G, Gc)
+  requires kills : ∀ S, Algebra(S) ∧ Algebra.base(S) = k ∧ LocalRing(Algebra.ring(S)) ∧
+    FiniteAlgebra(S) ∧ NoetherianRing(Algebra.ring(S)) →
+    (∀ y ∈ gsPoints(G, specOver(S)), compositeHom(f, y) = gsZeroAt(Gb, specOver(S)) →
+      compositeHom(g, y) = gsZeroAt(Gc, specOver(S)))
+  shows ∃ j, GroupSchemeHom(j, Gb, Gc) ∧ compositeHom(j, f) = g
+proof
+  sorry
+
+-- finite_flat_of_quasiFinite: over a local ring, a surjective locally
+-- quasi-finite homomorphism of abelian schemes is an isogeny.
+theorem AbelianScheme.isogeny_of_quasi_finite (G Gb f Rr : Set)
+  requires abelian : AbelianScheme(G) ∧ AbelianScheme(Gb)
+  requires local : LocalRing(Rr) ∧ gsBase(G) = Spec(Rr)
+  requires hom : GroupSchemeHom(f, G, Gb)
+  requires quasiFinite : ∀ y ∈ RingedSpace.points(gsSpace(Gb)),
+    Finite(functionPreimage(homPoints(f), RingedSpace.points(gsSpace(G)), {y}))
+  requires surjective : SurjectiveHom(f)
+  shows IsIsogeny(f, G, Gb)
+proof
+  sorry
+
+def torsionSections (G O : Set, m : Nat) : Set :=
+  { y ∈ gsPoints(G, identityHom(Spec(O))) | gsNsmul(G, identityHom(Spec(O)), y, m) = gsZero(G) }
+
+-- Uniformisation.card_torsion: exactly m^{2d} sections of A over O are
+-- killed by m ≠ 0, d = dim V.
+theorem Uniformisation.card_torsion (G O ι κ e L : Set) (m : Nat)
+  requires uniform : Uniformisation(G, O, ι, κ, e, L)
+  requires nonzero : m ≠ (0:N)
+  shows cardinality(torsionSections(G, O, m)) = pow(m, mul(cardinality(κ), 2))
+proof
+  sorry
+
+-- Section: Theta families
+-- The ring homomorphism R → B of a point a : Spec B → Spec R (preimage),
+-- read in B.
+def pointRingValue (R B a c : Set) : Set :=
+  ⋃({ x ∈ Ring.carrier(B) | specGlobalMap(B)(x) = specPointsMap(R, B)(a)(c) })
+
+def pointRingHom (R B a : Set) : Set := { (c, pointRingValue(R, B, a, c)) | c ∈ Ring.carrier(R) }
+
+-- The group record of a subgroup T of (𝔸_f/Ô)ⁿ (written multiplicatively).
+def torsionGroupOf (E n T : Set) : Set := subgroupGroup(Module.additive(adelicTorsion(E, n)), T)
+
+-- ThetaFamily D S τ: the record F = (G, act, ι, N, η) over (S, τ : S → Spec
+-- 𝓞_E): an abelian scheme G over S with 𝓞_E-action, of relative dimension
+-- n[E⁺ : ℚ], embedded by the linear system N, level points η : (𝔸_f/Ô)ⁿ[𝔑]
+-- → sections (𝓞_E-linear); a theta structure for (Lagrangian ∩ T, η|_T) on
+-- every base change to a local ring; the class laws; the signature
+-- condition at every point over a local ring; and points of S determined
+-- by their image in Spec 𝓞_E and the pulled-back level bundles.
+structure ThetaFamilyData
+  | group action index bundle levels : Set
+
+def tfGroup (F : Set) : Set := ThetaFamilyData.group(F)
+def tfAction (F : Set) : Set := ThetaFamilyData.action(F)
+def tfIndex (F : Set) : Set := ThetaFamilyData.index(F)
+def tfBundle (F : Set) : Set := ThetaFamilyData.bundle(F)
+def tfLevels (F : Set) : Set := ThetaFamilyData.levels(F)
+
+-- The level points restricted to T, as a homomorphism on the group T.
+def levelsOnT (D η : Set) : Set := restrict(η, pelT(D))
+
+-- l ↦ pullSection of η(l) along a base change.
+def pulledLevels (t Gt G q η : Set) : Set :=
+  { (l, pullSection(t, Gt, G, q, η(l))) | l ∈ domain(η) }
+
+predicate ThetaFamily (E Φ σ0 D τ F : Set) :=
+  PEL(E, Φ, σ0, D) ∧ ThetaFamilyData.Data(F) ∧
+  homTarget(τ) = Spec(ringOfIntegersRing(E)) ∧ gsBase(tfGroup(F)) = homSource(τ) ∧
+  AbelianScheme(tfGroup(F)) ∧
+  GroupSchemeModule(tfGroup(F), ringOfIntegersRing(E), tfAction(F)) ∧
+  csSHIsProjEmbedding(gsSpace(tfGroup(F)), tfIndex(F), tfBundle(F), gsProj(tfGroup(F))) ∧
+  (tfLevels(F) : levelTorsion(E, D) → gsPoints(tfGroup(F), identityHom(homSource(τ)))) ∧
+  (∀ a ∈ ringOfIntegers(E), ∀ l ∈ levelTorsion(E, D), ∀ l2 ∈ levelTorsion(E, D),
+    tfLevels(F)(torsionAdd(E, pelRank(D), l, l2)) =
+      gsAdd(tfGroup(F), identityHom(homSource(τ)), tfLevels(F)(l), tfLevels(F)(l2)) ∧
+    tfLevels(F)(torsionSmul(E, pelRank(D), a, l)) = gsSmul(tfAction(F), a, tfLevels(F)(l))) ∧
+  (∀ B ∈ testRings, ∀ t, LocalRing(B) → SchemeHom(t, Spec(B), homSource(τ)) →
+    ∀ Gt, ∀ actt, ∀ q,
+      IsGroupBaseChange(t, Gt, tfGroup(F), ringOfIntegersRing(E), actt, tfAction(F), q) →
+      (∃ c, IsThetaStructure(Gt, B, torsionGroupOf(E, pelRank(D), pelT(D)),
+        pelLagrangian(D) ∩ pelT(D),
+        pulledLevels(t, Gt, tfGroup(F), q, levelsOnT(D, tfLevels(F))),
+        csSHPull(tfIndex(F), tfBundle(F), q), c))) ∧
+  HasClassLaws(E, D, tfGroup(F), tfAction(F), tfIndex(F), tfBundle(F)) ∧
+  (∀ b ∈ ℤ, ∀ B ∈ testRings, ∀ t, LocalRing(B) → SchemeHom(t, Spec(B), homSource(τ)) →
+    (∃ V, ∃ z, ∃ m, domain(z) = abelianDim(E, pelRank(D)) ∧
+      IsLieChart(tfGroup(F), tfAction(F), t, B, V, z, m) ∧
+      HasSignature(B, abelianDim(E, pelRank(D)),
+        pointRingHom(ringOfIntegersRing(E), B, compositeHom(τ, t)), ringOfIntegersRing(E),
+        pelBetaBarShift(E, D, b), pelBetaShift(E, D, b), m))) ∧
+  SmoothOfRelativeDimension(gsProj(tfGroup(F)), abelianDim(E, pelRank(D))) ∧
+  (∀ B ∈ testRings, ∀ t ∈ schemePoints(homSource(τ), B), ∀ tb ∈ schemePoints(homSource(τ), B),
+    compositeHom(τ, t) = compositeHom(τ, tb) →
+    (∀ l ∈ levelTorsion(E, D),
+      csSHPull(tfIndex(F), tfBundle(F), compositeHom(tfLevels(F)(l), t)) =
+        csSHPull(tfIndex(F), tfBundle(F), compositeHom(tfLevels(F)(l), tb))) →
+    t = tb)
+
+-- Section: Objects of a theta family
+-- ThetaObject X T: a morphism x : T → S. Its group scheme, projection to
+-- the family, line bundle and level points are those of a base change
+-- (Gx, actx, p) of G along x (groupScheme, toFamily, lineBundle =
+-- p*N, levelPoints = pullSection ∘ η).
+def objectLevels (F x Gx p : Set) : Set := pulledLevels(x, Gx, tfGroup(F), p, tfLevels(F))
+
+-- ThetaObject.baseHom: 𝓞_E → R for an object over Spec R.
+def objectBaseHom (E τ R y : Set) : Set :=
+  pointRingHom(ringOfIntegersRing(E), R, compositeHom(τ, y))
+
+-- FullStructure y: an 𝓞_E-linear injection of (𝔸_f/Ô)ⁿ into sections of
+-- A_y extending the level points; for each ι : R → ℂ and some ε ∈ Ẑ×, lifts
+-- of the translations by torsion points of order m to N^m commute on
+-- coordinates up to c with ι(c) = ψ_f(ε m ⟨x, z⟩_ξ).
+predicate FullStructure (E Φ σ0 D τ F R y Gy acty p e : Set) :=
+  ThetaFamily(E, Φ, σ0, D, τ, F) ∧ SchemeHom(y, Spec(R), homSource(τ)) ∧
+  IsGroupBaseChange(y, Gy, tfGroup(F), ringOfIntegersRing(E), acty, tfAction(F), p) ∧
+  (e : torsionCarrier(E, pelRank(D)) → gsPoints(Gy, identityHom(Spec(R)))) ∧
+  InjectiveBetween(e, torsionCarrier(E, pelRank(D)), gsPoints(Gy, identityHom(Spec(R)))) ∧
+  (∀ a ∈ ringOfIntegers(E), ∀ s ∈ torsionCarrier(E, pelRank(D)),
+    ∀ u ∈ torsionCarrier(E, pelRank(D)),
+    e(torsionAdd(E, pelRank(D), s, u)) = gsAdd(Gy, identityHom(Spec(R)), e(s), e(u)) ∧
+    e(torsionSmul(E, pelRank(D), a, s)) = gsSmul(acty, a, e(s))) ∧
+  (∀ l ∈ levelTorsion(E, D), objectLevels(F, y, Gy, p)(l) = e(l)) ∧
+  (∀ ι, RingHom(ι, R, complexRing) → ∃ ε ∈ zhatUnits, ∀ m ∈ ℕ,
+    ∀ x ∈ finVectors(E, pelRank(D)), ∀ z ∈ finVectors(E, pelRank(D)),
+      torsionNsmul(E, pelRank(D), torsionClass(E, pelRank(D), x), m) =
+        torsionZero(E, pelRank(D)) →
+      torsionNsmul(E, pelRank(D), torsionClass(E, pelRank(D), z), m) =
+        torsionZero(E, pelRank(D)) →
+      (∃ c ∈ Ring.carrier(R),
+        ι(c) = finChar(E, finMul(E, ratToFin(E)(ε),
+          finMul(E, finOf(E, natCast(E, m)), xiForm(E, pelRank(D), pelXi(D), x, z)))) ∧
+        (∀ Φl, ∀ Ψ,
+          IsTranslationLift(Gy, functionSpace(m, tfIndex(F)),
+            csSHPow(gsSpace(Gy), tfIndex(F), csSHPull(tfIndex(F), tfBundle(F), p), m),
+            e(torsionClass(E, pelRank(D), x)), Φl) →
+          IsTranslationLift(Gy, functionSpace(m, tfIndex(F)),
+            csSHPow(gsSpace(Gy), tfIndex(F), csSHPull(tfIndex(F), tfBundle(F), p), m),
+            e(torsionClass(E, pelRank(D), z)), Ψ) →
+          (∀ i ∈ functionSpace(m, tfIndex(F)),
+            Φl(Ψ(coordH0(Gy, R, functionSpace(m, tfIndex(F)),
+              csSHPow(gsSpace(Gy), tfIndex(F), csSHPull(tfIndex(F), tfBundle(F), p), m), i))) =
+            h0ScaleOver(Gy, R, functionSpace(m, tfIndex(F)), c,
+              Ψ(Φl(coordH0(Gy, R, functionSpace(m, tfIndex(F)),
+                csSHPow(gsSpace(Gy), tfIndex(F), csSHPull(tfIndex(F), tfBundle(F), p), m),
+                i))))))))
+
+section ThetaObjects
+variable (E Φ σ0 D τ F : Set)
+hypothesis family : ThetaFamily(E, Φ, σ0, D, τ, F)
+
+-- ThetaObject.isProjEmbedding, hasClassLaws and smoothOfRelativeDimension:
+-- the base change of the family along x is an abelian scheme of relative
+-- dimension n[E⁺ : ℚ], embedded by p*N, with the class laws.
+theorem ThetaObject.properties (x Gx actx p : Set)
+  requires change : IsGroupBaseChange(x, Gx, tfGroup(F), ringOfIntegersRing(E), actx,
+    tfAction(F), p)
+  shows AbelianScheme(Gx) ∧
+    SmoothOfRelativeDimension(gsProj(Gx), abelianDim(E, pelRank(D))) ∧
+    csSHIsProjEmbedding(gsSpace(Gx), tfIndex(F), csSHPull(tfIndex(F), tfBundle(F), p),
+      gsProj(Gx)) ∧
+    HasClassLaws(E, D, Gx, actx, tfIndex(F), csSHPull(tfIndex(F), tfBundle(F), p))
+proof
+  sorry
+
+-- ThetaObject.finite_flat_surjective_smul: over a local ring, a ≠ 0 in
+-- 𝓞_E acts by an isogeny.
+theorem ThetaObject.smul_isogeny (Rr x Gx actx p a : Set)
+  requires local : LocalRing(Rr) ∧ SchemeHom(x, Spec(Rr), homSource(τ))
+  requires change : IsGroupBaseChange(x, Gx, tfGroup(F), ringOfIntegersRing(E), actx,
+    tfAction(F), p)
+  requires nonzero : a ∈ ringOfIntegers(E) ∧ a ≠ Ring.zero(E)
+  shows IsIsogeny(actx(a), Gx, Gx)
+proof
+  sorry
+
+-- FullStructure.exists_isTranslationLift: translations by torsion points
+-- of a full structure lift to N^m.
+theorem FullStructure.translation_lifts (Rr y Gy acty p e l : Set) (m : Nat)
+  requires full : FullStructure(E, Φ, σ0, D, τ, F, Rr, y, Gy, acty, p, e)
+  requires torsion : l ∈ torsionCarrier(E, pelRank(D)) ∧
+    torsionNsmul(E, pelRank(D), l, m) = torsionZero(E, pelRank(D))
+  shows ∃ Ψ, IsTranslationLift(Gy, functionSpace(m, tfIndex(F)),
+    csSHPow(gsSpace(Gy), tfIndex(F), csSHPull(tfIndex(F), tfBundle(F), p), m), e(l), Ψ)
+proof
+  sorry
+
+-- FullStructure.exists_pullback: along a local homomorphism φ : R → ℂ,
+-- pulling back sections of a full structure gives a full structure.
+theorem FullStructure.pullback (Rr y Gy acty p e φ yb Gb actb pb q : Set)
+  requires full : FullStructure(E, Φ, σ0, D, τ, F, Rr, y, Gy, acty, p, e)
+  requires local : LocalRing(Rr) ∧ LocalRingHom(φ, Rr, complexRing)
+  requires point : yb = compositeHom(y, specMap(φ, Rr, complexRing))
+  requires change : IsGroupBaseChange(yb, Gb, tfGroup(F), ringOfIntegersRing(E), actb,
+    tfAction(F), pb)
+  requires relative : IsGroupBaseChange(specMap(φ, Rr, complexRing), Gb, Gy,
+    ringOfIntegersRing(E), actb, acty, q) ∧ compositeHom(p, q) = pb
+  shows FullStructure(E, Φ, σ0, D, τ, F, complexRing, yb, Gb, actb, pb,
+    pulledLevels(specMap(φ, Rr, complexRing), Gb, Gy, q, e))
+proof
+  sorry
+
+-- ThetaObject.exists_apply_eq_of_torsion: over ℂ, an injective 𝓞_E-linear
+-- map (𝔸_f/Ô)ⁿ → A(ℂ) hits every torsion point.
+theorem ThetaObject.torsion_in_image (x Gx actx p f y : Set) (m : Nat)
+  requires point : SchemeHom(x, Spec(complexRing), homSource(τ))
+  requires change : IsGroupBaseChange(x, Gx, tfGroup(F), ringOfIntegersRing(E), actx,
+    tfAction(F), p)
+  requires map : f : torsionCarrier(E, pelRank(D)) → gsPoints(Gx, identityHom(Spec(complexRing)))
+  requires injective : InjectiveBetween(f, torsionCarrier(E, pelRank(D)),
+    gsPoints(Gx, identityHom(Spec(complexRing))))
+  requires linear : ∀ a ∈ ringOfIntegers(E), ∀ s ∈ torsionCarrier(E, pelRank(D)),
+    ∀ u ∈ torsionCarrier(E, pelRank(D)),
+    f(torsionAdd(E, pelRank(D), s, u)) = gsAdd(Gx, identityHom(Spec(complexRing)), f(s), f(u)) ∧
+    f(torsionSmul(E, pelRank(D), a, s)) = gsSmul(actx, a, f(s))
+  requires torsion : y ∈ gsPoints(Gx, identityHom(Spec(complexRing))) ∧ m ≠ (0:N) ∧
+    gsNsmul(Gx, identityHom(Spec(complexRing)), y, m) = gsZero(Gx)
+  shows ∃ l ∈ torsionCarrier(E, pelRank(D)), f(l) = y
+proof
+  sorry
+
+end ThetaObjects
+
+end Uniformisation
