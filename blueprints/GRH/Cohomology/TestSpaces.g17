@@ -1,0 +1,383 @@
+-- The site of test rings and cohomology of spaces as Ext: absolutely
+-- integrally closed and comparable rings, test rings (reduced, AIC,
+-- comparable) and the full subcategory they span in 𝒰; spaces restricted
+-- to the test site; the free abelian presheaf on a map of spaces;
+-- Hⁿ(Y, F) = Extⁿ(ℤ[Y], F) with its pull-back along maps of spaces;
+-- cohomological equivalences and dense subfunctors; the coefficient
+-- presheaf of locally constant functions Spec A → Λ; and the structure
+-- facts the source proves about test rings (valuation rings of
+-- algebraically closed fields, products, localizations).
+-- Source: grh-compact/src/Lib/Cohomology/Etale/Defs.lean (AbFunctor, H,
+-- freeAb, H.map, H.push, IsCohomEquiv, IsCohomDense, IsComparableRing,
+-- IsLocallyEverything, HasZariskiDescent, IsPointwiseSurjective),
+-- Etale/TestCohomology.lean (IsAICLocal, IsTest, TestRing, testIncl,
+-- PointFunctor, locConstSpec, locConstCoeff, mapOnTests, HV.map,
+-- Components, HasCohomDenseImage, zeroPoints, unitPoints), Etale/
+-- TestRings.lean (isTest_of_preValuationRing, isTest_pi,
+-- isTest_localization) and Etale/Functoriality.lean (H.map_id,
+-- H.map_comp, IsCohomEquiv.of_isIso, IsCohomEquiv.comp_iff).
+-- Encoding (README, Universes). The source's `CommRingCat.{0}` is the
+-- category testCategory of the rings in 𝒰 ⊆ V(ω·2), its `Type 1` the
+-- stage V(θ) (valueSets), and `AbFunctor C := C ⥤ AddCommGrpCat.{1}` the
+-- coefficient category functorCategory(C, coefficientGroups)
+-- (GRH.Category.Basic); `Ext` is GRH.Category.Ext's ext by the
+-- canonical projective resolution. A morphism of abelian presheaves is a
+-- triple ((G, F), η); a map of spaces u : Y ⟹ Z has components u(a) that
+-- are arrows of valueSets, whose functions are setsMap(valueStage, u(a)).
+-- Part of the GRH blueprint (layer 4, Lib/Cohomology, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Cohomology.TestSpaces
+import GRH.Category.Ext
+import GRH.Scheme.Points
+
+-- Section: Test rings
+-- a divides b in the ring R.
+predicate RingDivides (R a b : Set) :=
+  a ∈ Ring.carrier(R) ∧ (∃ c ∈ Ring.carrier(R), b = call2(Ring.mul(R), a, c))
+
+-- Mathlib's IsAIC A: every monic polynomial of positive degree over A has
+-- a root in A (a monic polynomial has degree 0 exactly when it is 1).
+predicate IsAIC (A : Set) :=
+  CommRing(A) ∧
+  (∀ q ∈ Ring.carrier(polynomialRing(A, {(0:N)})), PolyMonic(A, q) →
+    q ≠ polyC(A, Ring.one(A)) →
+    (∃ x ∈ Ring.carrier(A), polyEval(A, q, x) = Ring.zero(A)))
+
+-- Defs.lean, IsComparableRing (for f = id): any a, b admit an idempotent
+-- e with a ∣ eb and b ∣ (1 − e)a.
+predicate IsComparableRing (A : Set) :=
+  ∀ a ∈ Ring.carrier(A), ∀ b ∈ Ring.carrier(A), ∃ e ∈ Ring.carrier(A),
+    call2(Ring.mul(A), e, e) = e ∧
+    RingDivides(A, a, call2(Ring.mul(A), e, b)) ∧
+    RingDivides(A, b, call2(Ring.mul(A), Ring.sub(A, Ring.one(A), e), a))
+
+-- TestCohomology.lean, IsAICLocal: an absolutely integrally closed local
+-- domain.
+predicate IsAICLocal (A : Set) := IntegralDomain(A) ∧ LocalRing(A) ∧ IsAIC(A)
+
+-- TestCohomology.lean, IsTest: reduced, absolutely integrally closed and
+-- comparable.
+predicate IsTestRing (A : Set) := IsAIC(A) ∧ IsComparableRing(A) ∧ ReducedRing(A)
+
+-- Section: The test site
+-- TestCohomology.lean, TestRing and testIncl: the full subcategory of 𝒰
+-- on the test rings, and its inclusion.
+def testSiteRings : Set := { A ∈ testRings | IsTestRing(A) }
+
+def testSite : Set := fullSubcategory(testCategory, testSiteRings)
+
+def testIncl : Set := fullInclusion(testCategory, testSiteRings)
+
+-- TestCohomology.lean, mapOnTests: a space on 𝒰 and a map of spaces,
+-- restricted to the test site.
+def onTests (Y : Set) : Set := composeFunctor(testIncl, Y)
+
+def mapOnTests (u : Set) : Set := whiskerComponents(testIncl, u)
+
+-- Section: Cohomology as Ext
+-- Defs.lean, freeAb on morphisms: for u : Y ⟹ Z, the transformation
+-- ℤ[Y] ⟶ ℤ[Z] that is the free map of u(a) at each a, as a morphism of
+-- the coefficient category.
+def freeComponents (Y Z u C : Set) : Set :=
+  { (a, ((freeAbelianGroup(Functor.obj(Y)(a)), freeAbelianGroup(Functor.obj(Z)(a))),
+      freeMap(Functor.obj(Y)(a), Functor.obj(Z)(a), setsMap(valueStage, u(a))))) |
+    a ∈ Category.obj(C) }
+
+def freeTransformation (Y Z u C : Set) : Set :=
+  ((freePresheaf(Y, C), freePresheaf(Z, C)), freeComponents(Y, Z, u, C))
+
+-- Defs.lean, H: Hⁿ(Y, F) = Extⁿ(ℤ[Y], F) for a space Y on the site C.
+def cohomology (C Y F : Set, n : Nat) : Set := ext(C, freePresheaf(Y, C), F, n)
+
+-- Defs.lean, H.map and H.push: pull-back Extⁿ(N, F) → Extⁿ(N', F) along
+-- α : N' ⟶ N (α a morphism of the coefficient category), and push-out
+-- along β : F ⟶ F'.
+def cohomMap (C F α : Set, n : Nat) : Set :=
+  extPrecomp(C, fst(fst(α)), snd(fst(α)), F, α, n)
+
+def cohomPush (C N β : Set, n : Nat) : Set :=
+  extPostcomp(C, N, fst(fst(β)), snd(fst(β)), β, n)
+
+-- The pull-back Hⁿ(Z, F) → Hⁿ(Y, F) along a map of spaces u : Y ⟹ Z.
+def spaceCohomMap (C F Y Z u : Set, n : Nat) : Set :=
+  cohomMap(C, F, freeTransformation(Y, Z, u, C), n)
+
+-- Defs.lean, IsCohomEquiv F α: the pull-back along α : N' ⟶ N is
+-- bijective in every degree.
+predicate IsCohomEquiv (C F α : Set) :=
+  ∀ n ∈ ℕ, BijectiveBetween(cohomMap(C, F, α, n),
+    Group.carrier(ext(C, snd(fst(α)), F, n)), Group.carrier(ext(C, fst(fst(α)), F, n)))
+
+-- Defs.lean, pointMap: the map h_A ⟹ Y of a point y ∈ Y(A) (Yoneda),
+-- f : A → B going to Y(f)(y).
+def pointMapAt (C Y A y b : Set) : Set :=
+  { (f, setsMap(valueStage, Functor.map(Y)(f))(y)) | f ∈ hom(C, A, b) }
+
+def pointMapComponents (C Y A y : Set) : Set :=
+  { (b, setArrow(valueStage, Functor.obj(Y)(b), pointMapAt(C, Y, A, y, b))) |
+    b ∈ Category.obj(C) }
+
+-- Defs.lean, IsCohomDense F U: the subfunctor U of the space Y is dense
+-- for F: for every point y ∈ Y(A), the inclusion of the preimage of U in
+-- h_A is a cohomological equivalence for F.
+predicate IsCohomDense (C F Y U : Set) :=
+  Subfunctor(U, Y, C) ∧
+  (∀ A ∈ Category.obj(C), ∀ y ∈ Functor.obj(Y)(A),
+    IsCohomEquiv(C, F, freeTransformation(
+      subfunctor(preimageSubfunctor(pointMapComponents(C, Y, A, y), U,
+        representableOn(C, A), C), representableOn(C, A), C),
+      representableOn(C, A),
+      subfunctorInclusion(preimageSubfunctor(pointMapComponents(C, Y, A, y), U,
+        representableOn(C, A), C), topSubfunctor(representableOn(C, A), C), C), C)))
+
+-- Defs.lean, IsPointwiseSurjective p: every component of p : E ⟹ Y is
+-- onto.
+predicate IsPointwiseSurjective (C E Y p : Set) :=
+  ∀ a ∈ Category.obj(C), SurjectiveBetween(setsMap(valueStage, p(a)),
+    Functor.obj(E)(a), Functor.obj(Y)(a))
+
+-- Section: Locally constant coefficients
+-- The locally constant functions Spec A → Λ for the Zariski topology,
+-- with values in the carrier of an abelian group Λ.
+predicate LocallyConstantOn (A Λ f : Set) :=
+  (f : primeSpectrum(A) → Group.carrier(Λ)) ∧
+  (∀ P ∈ primeSpectrum(A), ∃ U ∈ zariskiTopology(A), P ∈ U ∧
+    (∀ Q ∈ U, f(Q) = f(P)))
+
+def locConstCarrier (A Λ : Set) : Set :=
+  { f ∈ functionSpace(primeSpectrum(A), Group.carrier(Λ)) | LocallyConstantOn(A, Λ, f) }
+
+-- Pointwise sum, zero and negation.
+def locConstSum (A Λ f g : Set) : Set :=
+  { (P, call2(Group.mul(Λ), f(P), g(P))) | P ∈ primeSpectrum(A) }
+
+def locConstAddition (A Λ : Set) : Set :=
+  { (q, locConstSum(A, Λ, fst(q), snd(q))) | q ∈ locConstCarrier(A, Λ) × locConstCarrier(A, Λ) }
+
+def locConstZero (A Λ : Set) : Set := { (P, Group.one(Λ)) | P ∈ primeSpectrum(A) }
+
+def locConstNeg (A Λ f : Set) : Set :=
+  { (P, Group.inv(Λ)(f(P))) | P ∈ primeSpectrum(A) }
+
+def locConstNegation (A Λ : Set) : Set :=
+  { (f, locConstNeg(A, Λ, f)) | f ∈ locConstCarrier(A, Λ) }
+
+-- TestCohomology.lean, locConstSpec Λ (A): the group of locally constant
+-- functions Spec A → Λ.
+def locConstGroup (A Λ : Set) : Set :=
+  Group.mk(locConstCarrier(A, Λ), locConstAddition(A, Λ), locConstZero(A, Λ),
+    locConstNegation(A, Λ))
+
+-- A ring map u : A → B acts by f ↦ f ∘ Spec(u).
+def locConstPull (A B u Λ : Set) : Set :=
+  { (f, compose(specComap(u, A, B), f, primeSpectrum(B), primeSpectrum(A),
+      Group.carrier(Λ))) | f ∈ locConstCarrier(A, Λ) }
+
+-- TestCohomology.lean, locConstSpec Λ and locConstCoeff Λ: the functor on
+-- 𝒰, and its restriction to the test site, A ↦ locally constant functions
+-- Spec A → Λ.
+def locConstObjects (C Λ : Set) : Set :=
+  { (A, locConstGroup(A, Λ)) | A ∈ Category.obj(C) }
+
+def locConstMorphisms (C Λ : Set) : Set :=
+  { (m, ((locConstGroup(fst(fst(m)), Λ), locConstGroup(snd(fst(m)), Λ)),
+      locConstPull(fst(fst(m)), snd(fst(m)), snd(m), Λ))) | m ∈ mor(C) }
+
+def locConstSpec (Λ : Set) : Set :=
+  Functor.mk(locConstObjects(testCategory, Λ), locConstMorphisms(testCategory, Λ),
+    testCategory, coefficientGroups)
+
+def locConstCoeff (Λ : Set) : Set :=
+  Functor.mk(locConstObjects(testSite, Λ), locConstMorphisms(testSite, Λ),
+    testSite, coefficientGroups)
+
+-- TestCohomology.lean, HV.map and Components: the pull-back
+-- Hⁱ(Y, Λ) → Hⁱ(X, Λ) along u : X ⟹ Y computed on the test site, and the
+-- property that it is bijective in every degree.
+def testCohomMap (Λ X Y u : Set, n : Nat) : Set :=
+  spaceCohomMap(testSite, locConstCoeff(Λ), onTests(X), onTests(Y), mapOnTests(u), n)
+
+predicate Components (Λ X Y u : Set) :=
+  IsCohomEquiv(testSite, locConstCoeff(Λ),
+    freeTransformation(onTests(X), onTests(Y), mapOnTests(u), testSite))
+
+-- TestCohomology.lean, HasCohomDenseImage Λ u: the image of u : X ⟹ Y,
+-- restricted to test rings, is dense for Λ.
+predicate HasCohomDenseImage (Λ X Y u : Set) :=
+  IsCohomDense(testSite, locConstCoeff(Λ), onTests(Y),
+    rangeSubfunctor(mapOnTests(u), onTests(X), onTests(Y), testSite))
+
+-- Section: Zariski descent
+-- Defs.lean, IsLocallyEverything ι U: for every point y ∈ Y(A) and maximal
+-- ideal m of A, some a ∉ m has y mapping into U along every A → B making a
+-- invertible (for sites of rings: ι the identity on objects).
+predicate IsLocallyEverything (C Y U : Set) :=
+  ∀ A ∈ Category.obj(C), ∀ y ∈ Functor.obj(Y)(A), ∀ m, MaximalIdeal(A, m) →
+    (∃ a ∈ Ring.carrier(A), a ∉ m ∧ (∀ B ∈ Category.obj(C), ∀ f ∈ hom(C, A, B),
+      RingUnit(B, snd(f)(a)) → setsMap(valueStage, Functor.map(Y)(f))(y) ∈ U(B)))
+
+-- Defs.lean, HasZariskiDescent F: every subfunctor that is locally
+-- everything is dense for F.
+predicate HasZariskiDescent (C F : Set) :=
+  ∀ Y, ∀ U, Y : C ⥤ valueSets → Subfunctor(U, Y, C) → IsLocallyEverything(C, Y, U) →
+    IsCohomDense(C, F, Y, U)
+
+-- Section: Facts about test rings
+-- TestRings.lean, isTest_of_preValuationRing: a valuation ring whose
+-- fraction field is algebraically closed (an absolutely integrally closed
+-- valuation domain) is a test ring.
+theorem IsTestRing.of_valuation_ring (A : Set)
+  requires valuation : ValuationRing(A)
+  requires aic : IsAIC(A)
+  shows IsTestRing(A)
+proof
+  sorry
+
+-- TestRings.lean, isTest_pi: a product of test rings (over a set index)
+-- is a test ring.
+theorem IsTestRing.pi (I F : Set)
+  requires family : ∀ i ∈ I, IsTestRing(F(i))
+  shows IsTestRing(piRing(I, F))
+proof
+  sorry
+
+-- TestRings.lean, isTest_localization: a localization of a test ring is
+-- a test ring.
+theorem IsTestRing.localization (A S : Set)
+  requires test : IsTestRing(A)
+  requires multiplicative : MultiplicativeSubset(A, S)
+  shows IsTestRing(localizationRing(A, S))
+proof
+  sorry
+
+-- TestRings.lean, quotients by idempotents: A/(e) is a test ring for an
+-- idempotent e of a test ring A.
+theorem IsTestRing.quotient_idempotent (A e : Set)
+  requires test : IsTestRing(A)
+  requires member : e ∈ Ring.carrier(A)
+  requires idempotent : call2(Ring.mul(A), e, e) = e
+  shows IsTestRing(quotientRing(A, ringMultiples(A, e)))
+proof
+  sorry
+
+-- TestRings.lean: the local rings of a test ring at primes are
+-- absolutely integrally closed local domains, and these are valuation
+-- rings.
+theorem IsTestRing.local_valuation (A P : Set)
+  requires test : IsTestRing(A)
+  requires prime : P ∈ primeSpectrum(A)
+  shows IsAICLocal(localizationAtPrime(A, P)) ∧ ValuationRing(localizationAtPrime(A, P))
+proof
+  sorry
+
+-- Every ring of 𝒰 has a faithfully flat map to a test ring of 𝒰 (the
+-- product of the absolute integral closures of its local rings at the
+-- maximal ideals, through valuation rings); the test site is a small
+-- site.
+theorem testSite.small
+  shows SmallSite(testSite)
+proof
+  sorry
+
+theorem testIncl.functor
+  shows testIncl : testSite ⥤ testCategory
+proof
+  sorry
+
+-- Section: Facts about cohomology
+-- Functoriality.lean, H.map_id and H.map_comp.
+theorem cohomMap.function (C F α : Set, n : Nat)
+  requires site : SmallSite(C)
+  requires morphism : α ∈ mor(coefficientCategory(C))
+  requires coefficient : F ∈ Category.obj(coefficientCategory(C))
+  shows FunctionBetween(cohomMap(C, F, α, n), Group.carrier(ext(C, snd(fst(α)), F, n)),
+      Group.carrier(ext(C, fst(fst(α)), F, n))) ∧
+    AdditiveHom(cohomMap(C, F, α, n), ext(C, snd(fst(α)), F, n), ext(C, fst(fst(α)), F, n))
+proof
+  sorry
+
+theorem cohomMap.id (C F N : Set, n : Nat)
+  requires site : SmallSite(C)
+  requires object : N ∈ Category.obj(coefficientCategory(C))
+  requires coefficient : F ∈ Category.obj(coefficientCategory(C))
+  shows cohomMap(C, F, Category.id(coefficientCategory(C))(N), n) =
+    identity(Group.carrier(ext(C, N, F, n)))
+proof
+  sorry
+
+theorem cohomMap.comp (C F α β : Set, n : Nat)
+  requires site : SmallSite(C)
+  requires first : α ∈ mor(coefficientCategory(C))
+  requires second : β ∈ mor(coefficientCategory(C))
+  requires composable : snd(fst(α)) = fst(fst(β))
+  requires coefficient : F ∈ Category.obj(coefficientCategory(C))
+  shows ∀ x ∈ Group.carrier(ext(C, snd(fst(β)), F, n)),
+    cohomMap(C, F, call2(Category.comp(coefficientCategory(C)), β, α), n)(x) =
+      cohomMap(C, F, α, n)(cohomMap(C, F, β, n)(x))
+proof
+  sorry
+
+-- Functoriality.lean, IsCohomEquiv.of_isIso: an isomorphism is a
+-- cohomological equivalence.
+theorem IsCohomEquiv.of_iso (C F α : Set)
+  requires site : SmallSite(C)
+  requires iso : Isomorphism(coefficientCategory(C), α)
+  requires coefficient : F ∈ Category.obj(coefficientCategory(C))
+  shows IsCohomEquiv(C, F, α)
+proof
+  sorry
+
+-- Functoriality.lean, IsCohomEquiv.comp_iff: if α' is an equivalence,
+-- then α ∘ α' is one exactly when α is.
+theorem IsCohomEquiv.comp_iff (C F α β : Set)
+  requires site : SmallSite(C)
+  requires first : α ∈ mor(coefficientCategory(C))
+  requires second : β ∈ mor(coefficientCategory(C))
+  requires composable : snd(fst(α)) = fst(fst(β))
+  requires coefficient : F ∈ Category.obj(coefficientCategory(C))
+  requires equivalence : IsCohomEquiv(C, F, α)
+  shows IsCohomEquiv(C, F, call2(Category.comp(coefficientCategory(C)), β, α)) ↔
+    IsCohomEquiv(C, F, β)
+proof
+  sorry
+
+-- The free transformation of a map of spaces is a morphism of abelian
+-- presheaves, and ℤ[−] is a functor.
+theorem freeTransformation.morphism (C Y Z u : Set)
+  requires site : SmallSite(C)
+  requires source : Y : C ⥤ valueSets
+  requires target : Z : C ⥤ valueSets
+  requires natural : u : Y ⟹ Z
+  shows freeTransformation(Y, Z, u, C) ∈
+    hom(coefficientCategory(C), freePresheaf(Y, C), freePresheaf(Z, C))
+proof
+  sorry
+
+-- The locally constant functions form a coefficient presheaf on 𝒰 and on
+-- the test site.
+theorem locConstSpec.functor (Λ : Set)
+  requires group : Λ ∈ abelianGroupsIn(testStage)
+  shows locConstSpec(Λ) : testCategory ⥤ coefficientGroups ∧
+    locConstCoeff(Λ) : testSite ⥤ coefficientGroups
+proof
+  sorry
+
+-- Zariski descent holds for locally constant coefficients on the test
+-- site (Partitions.lean, hasZariskiDescent_locConstCoeff).
+theorem locConstCoeff.zariski_descent (Λ : Set)
+  requires group : Λ ∈ abelianGroupsIn(testStage)
+  shows HasZariskiDescent(testSite, locConstCoeff(Λ))
+proof
+  sorry
+
+-- H⁰(Y, Λ) is the group of transformations ℤ[Y] ⟶ Λ: Ext⁰ = Hom.
+theorem cohomology.zero (C Y F : Set)
+  requires site : SmallSite(C)
+  requires space : Y : C ⥤ valueSets
+  requires coefficient : F ∈ Category.obj(coefficientCategory(C))
+  shows GroupIsomorphic(cohomology(C, Y, F, 0), homGroup(C, freePresheaf(Y, C), F))
+proof
+  sorry
