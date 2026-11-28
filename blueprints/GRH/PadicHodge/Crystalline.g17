@@ -1,0 +1,352 @@
+-- p-adic representations and their Hodge theory: groups over G_p, the
+-- action of φᵐ j(g) ⊗ ρ(g) on B ⊗_{ℤ_p} T, crystalline and potentially
+-- crystalline representations, D_pcris, crystalline cocycles, Weil pairs,
+-- the cyclotomic character, Hodge–Tate weights of vectors of ℂ_p ⊗ T, the
+-- spaces of Hodge–Tate maps and the multiplicities of Hodge–Tate jumps,
+-- the linear Frobenius on D_pcris and the polynomials killing it,
+-- representations on Rⁿ by matrices and finite-dimensional
+-- representations over ℚ̄_p; with the main theorems of Lib/PadicHodge the
+-- rest of the proof uses: jumps of potentially crystalline
+-- representations, characters with finite image on inertia, the
+-- Bloch–Kato rank formula, Tate's vanishing for ℂ_p(i), and limits of
+-- crystalline representations.
+-- Source: grh-compact/src/Lib/PadicHodge/Crystalline/Defs.lean (OverGp,
+-- tensorAction, fixedPeriods, IsAdmissible, IsCrystalline, crysCocycles,
+-- IsWeilPair, χ, nearOne, Dpcris, IsPotCrys, HasHodgeTateWeight,
+-- hodgeTateMaps, jump, HasJumps, linearFrob, coefEnd, IsKilledBy,
+-- matrixRep), Limit/LimitDefs.lean (IsCrystallineUpTo, PadicRep),
+-- Crystalline/HodgeTateFrame.lean (IsPotCrys.exists_hasJumps),
+-- Characters/UnramifiedPeriods.lean (isPotCrys_of_unramified_char),
+-- BlochKato/BlochKato.lean (crysCocycles.finrank_eq), TateSen/
+-- NearOne.lean (tate_eq_zero_of_chi_twist), Crystalline/
+-- RegularityFrobenius.lean (IsAdmissible.of_pairing) and Comparison/
+-- CrystallineLimit.lean (isCrystalline_of_trace_limit).
+-- Encoding. ℚ̄_p is Q, the period rings those of GRH.PadicHodge.PeriodRings
+-- for a p-th root e of ε. A representation over G_p is a tuple
+-- V = ((Γ, j), ((Rz, T), ρ)): a group Γ, a homomorphism j : Γ → G_p with
+-- open image (OverGp), a ℤ_p-algebra Rz (Algebra.base(Rz) = ℤ_p), an
+-- Algebra.ring(Rz)-module T and ρ assigning to each g ∈ Γ a linear
+-- endomorphism of T, multiplicatively (Representation R Γ T). Tensor
+-- products over ℤ_p are tensorProduct of the ℤ_p-modules B and T
+-- (T restricted to ℤ_p). These are the real definitions behind the
+-- record csGRHodgeTheory that GRH.GaloisRep.Attached takes as a STAND-IN:
+-- its fields are the sets of (D, j, ρ) that are crystalline, potentially
+-- crystalline, the jump multiplicities and the killing polynomials below,
+-- for ρ a matrix representation (matrixRep).
+-- Part of the GRH blueprint (layer 4, Lib/PadicHodge, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.PadicHodge.Crystalline
+import GRH.PadicHodge.PeriodRings
+import GRH.GaloisRep.Attached
+
+-- Section: Representations over G_p
+-- The components of V = ((Γ, j), ((Rz, T), ρ)).
+def repGroup (V : Set) : Set := fst(fst(V))
+def repToGp (V : Set) : Set := snd(fst(V))
+def repScalars (V : Set) : Set := fst(fst(snd(V)))
+def repModule (V : Set) : Set := snd(fst(snd(V)))
+def repAction (V : Set) : Set := snd(snd(V))
+
+-- T as a ℤ_p-module.
+def repModuleZp (V : Set) : Set := restrictedModule(repScalars(V), repModule(V))
+
+-- Defs.lean, OverGp Γ p: j : Γ → G_p is a homomorphism with open image.
+predicate OverGp (Q Γ j : Set) :=
+  Group(Γ) ∧ GroupHom(j, Γ, galoisGroup(Q)) ∧
+  functionImage(j, Group.carrier(Γ), algebraAutomorphisms(Q)) ∈ krullOpens(Q)
+
+-- V is a representation over G_p (OverGp, Representation R Γ T with
+-- [Algebra ℤ_[p] R] [IsScalarTower ℤ_[p] R T]).
+predicate PadicRepresentation (p : Nat, Q V : Set) :=
+  PadicAlgebraicClosure(p, Q) ∧ OverGp(Q, repGroup(V), repToGp(V)) ∧
+  Algebra(repScalars(V)) ∧ Algebra.base(repScalars(V)) = padicIntRing(p) ∧
+  CommRing(Algebra.ring(repScalars(V))) ∧
+  Module(repModule(V), Algebra.ring(repScalars(V))) ∧
+  (repAction(V) : Group.carrier(repGroup(V)) →
+    linearMaps(repModule(V), Algebra.ring(repScalars(V)), repModule(V))) ∧
+  repAction(V)(Group.one(repGroup(V))) = identity(Module.carrier(repModule(V))) ∧
+  (∀ g h ∈ Group.carrier(repGroup(V)),
+    repAction(V)(call2(Group.mul(repGroup(V)), g, h)) =
+      compose(repAction(V)(g), repAction(V)(h), Module.carrier(repModule(V)),
+        Module.carrier(repModule(V)), Module.carrier(repModule(V))))
+
+-- Section: Periods
+-- B_cris and ℂ_p as ℤ_p-algebras.
+def bcrisOverZp (p : Nat, Q e : Set) : Set :=
+  Algebra.mk(padicIntRing(p), bcris(p, Q, e),
+    compose(ainfToBcris(p, Q, e), zpToAinf(p, Q), padicIntCarrier(p), Ring.carrier(ainf(p, Q)),
+      Ring.carrier(bcris(p, Q, e))))
+
+def cpOverZp (p : Nat, Q : Set) : Set :=
+  Algebra.mk(padicIntRing(p), cpField(p, Q), restrict(cpOfPadic(p, Q), padicIntCarrier(p)))
+
+-- B ⊗_{ℤ_p} T for a ℤ_p-algebra B, as a B-module (the base change).
+def periodTensor (B V : Set) : Set := baseChange(B, repModuleZp(V))
+
+-- Defs.lean, tensorAction B m f: b ⊗ x ↦ m(b) ⊗ f(x), over ℤ_p.
+def tensorAction (p : Nat, B V m f : Set) : Set :=
+  tensorMap(m, f, algebraModule(B), repModuleZp(V), algebraModule(B), padicIntRing(p),
+    repModuleZp(V))
+
+-- The action of (m, g) on B_cris ⊗ T: φᵐ j(g) ⊗ ρ(g).
+def crisAction (p : Nat, Q e V g : Set, m : Nat) : Set :=
+  tensorAction(p, bcrisOverZp(p, Q, e), V, periodAction(p, Q, e, repToGp(V)(g), m),
+    repAction(V)(g))
+
+-- Defs.lean, fixedPeriods ρ B ⊤ and fixedPeriods ρ B (nearOne Γ): the
+-- elements of B_cris ⊗ T fixed by j(g) ⊗ ρ(g) for all g, and for all g
+-- with j(g) in some neighbourhood of 1 in G_p.
+def fixedPeriodsAll (p : Nat, Q e V : Set) : Set :=
+  { x ∈ Module.carrier(periodTensor(bcrisOverZp(p, Q, e), V)) |
+    ∀ g ∈ Group.carrier(repGroup(V)), crisAction(p, Q, e, V, g, 0)(x) = x }
+
+def fixedPeriodsNear (p : Nat, Q e V : Set) : Set :=
+  { x ∈ Module.carrier(periodTensor(bcrisOverZp(p, Q, e), V)) |
+    ∃ U ∈ krullOpens(Q), identity(algebraCarrier(Q)) ∈ U ∧
+      (∀ g ∈ Group.carrier(repGroup(V)), repToGp(V)(g) ∈ U → crisAction(p, Q, e, V, g, 0)(x) = x) }
+
+-- Defs.lean, IsCrystalline and IsPotCrys (IsAdmissible ρ F): the fixed
+-- elements span B_cris ⊗ T over B_cris.
+predicate IsCrystalline (p : Nat, Q e V : Set) :=
+  moduleSpan(periodTensor(bcrisOverZp(p, Q, e), V), bcris(p, Q, e), fixedPeriodsAll(p, Q, e, V)) =
+    Module.carrier(periodTensor(bcrisOverZp(p, Q, e), V))
+
+predicate IsPotCrys (p : Nat, Q e V : Set) :=
+  moduleSpan(periodTensor(bcrisOverZp(p, Q, e), V), bcris(p, Q, e), fixedPeriodsNear(p, Q, e, V)) =
+    Module.carrier(periodTensor(bcrisOverZp(p, Q, e), V))
+
+-- Defs.lean, Dpcris: the potentially crystalline periods.
+def dpcris (p : Nat, Q e V : Set) : Set := fixedPeriodsNear(p, Q, e, V)
+
+-- Defs.lean, crysCocycles ρ: the maps c : Γ → T such that some
+-- y ∈ B_cris ⊗ T has 1 ⊗ c(g) = g y − y for every g.
+def crysCocycles (p : Nat, Q e V : Set) : Set :=
+  { c ∈ functionSpace(Group.carrier(repGroup(V)), Module.carrier(repModule(V))) |
+    ∃ y ∈ Module.carrier(periodTensor(bcrisOverZp(p, Q, e), V)),
+      ∀ g ∈ Group.carrier(repGroup(V)),
+        tmul(algebraModule(bcrisOverZp(p, Q, e)), padicIntRing(p), repModuleZp(V),
+          Ring.one(bcris(p, Q, e)), c(g)) =
+        call2(Module.add(periodTensor(bcrisOverZp(p, Q, e), V)), crisAction(p, Q, e, V, g, 0)(y),
+          Module.neg(periodTensor(bcrisOverZp(p, Q, e), V))(y)) }
+
+-- Section: Hodge–Tate weights and jumps
+-- a^k for a unit a of R and an integer k.
+def csCOIntPow (R a k : Set) : Set :=
+  ⋃({ c ∈ Ring.carrier(R) | ∃ m ∈ ℕ,
+    (k = integerOfNat(m) ∧ c = Ring.pow(R, a, m)) ∨
+    (k = integerNegValue(integerOfNat(m)) ∧ call2(Ring.mul(R), c, Ring.pow(R, a, m)) = Ring.one(R)) })
+
+-- Defs.lean, χ: the cyclotomic character of Γ, χ(g) = χ_cyc(j(g)) ∈ ℤ_p^×,
+-- read in ℂ_p.
+def repCyclotomic (p : Nat, Q V g : Set) : Set :=
+  cpOfPadic(p, Q)(csGRCycChar(Algebra.ring(Q), p, repToGp(V)(g)))
+
+-- Defs.lean, HasHodgeTateWeight ρ u y: y ∈ ℂ_p ⊗ T has
+-- (j(g) ⊗ ρ(g)) y = χ(g)^(−u) y for every g.
+predicate HasHodgeTateWeight (p : Nat, Q V u y : Set) :=
+  y ∈ Module.carrier(periodTensor(cpOverZp(p, Q), V)) ∧
+  (∀ g ∈ Group.carrier(repGroup(V)),
+    tensorAction(p, cpOverZp(p, Q), V, cpGaloisAction(p, Q, repToGp(V)(g)), repAction(V)(g))(y) =
+      call2(Module.smul(periodTensor(cpOverZp(p, Q), V)),
+        csCOIntPow(cpField(p, Q), repCyclotomic(p, Q, V, g), integerNegValue(u)), y))
+
+-- ℂ_p as a ℚ̄_p-vector space, and the ℚ̄_p-space of functions T → ℂ_p.
+def cpOverAlgClAction (p : Nat, Q : Set) : Set :=
+  { q ∈ (algebraCarrier(Q) × Ring.carrier(cpField(p, Q))) × Ring.carrier(cpField(p, Q)) |
+    ∃ a ∈ algebraCarrier(Q), ∃ x ∈ Ring.carrier(cpField(p, Q)),
+      q = ((a, x), call2(Ring.mul(cpField(p, Q)), cpOfAlgCl(p, Q)(a), x)) }
+
+def cpOverAlgCl (p : Nat, Q : Set) : Set :=
+  Module.mk(Ring.carrier(cpField(p, Q)), Ring.add(cpField(p, Q)), Ring.zero(cpField(p, Q)),
+    Ring.neg(cpField(p, Q)), cpOverAlgClAction(p, Q))
+
+def cpValuedFunctions (p : Nat, Q V : Set) : Set :=
+  functionModule(Algebra.ring(Q), Module.carrier(repModule(V)), cpOverAlgCl(p, Q))
+
+-- Defs.lean, hodgeTateMaps ρ γ u: for γ : R → ℂ_p over ℤ_p, the
+-- γ-semilinear f : T → ℂ_p with f(ρ(g) x) = χ(g)^(−u) j(g)(f(x)) for g
+-- near 1 (for each x, on some neighbourhood of 1 in G_p).
+def hodgeTateMaps (p : Nat, Q V γ u : Set) : Set :=
+  { f ∈ functionSpace(Module.carrier(repModule(V)), Ring.carrier(cpField(p, Q))) |
+    (∀ x y ∈ Module.carrier(repModule(V)),
+      f(call2(Module.add(repModule(V)), x, y)) = call2(Ring.add(cpField(p, Q)), f(x), f(y))) ∧
+    (∀ r ∈ algebraCarrier(repScalars(V)), ∀ x ∈ Module.carrier(repModule(V)),
+      f(call2(Module.smul(repModule(V)), r, x)) = call2(Ring.mul(cpField(p, Q)), γ(r), f(x))) ∧
+    (∀ x ∈ Module.carrier(repModule(V)), ∃ U ∈ krullOpens(Q), identity(algebraCarrier(Q)) ∈ U ∧
+      (∀ g ∈ Group.carrier(repGroup(V)), repToGp(V)(g) ∈ U →
+        f(repAction(V)(g)(x)) = call2(Ring.mul(cpField(p, Q)),
+          csCOIntPow(cpField(p, Q), repCyclotomic(p, Q, V, g), integerNegValue(u)),
+          cpGaloisAction(p, Q, repToGp(V)(g))(f(x))))) }
+
+def hodgeTateModule (p : Nat, Q V γ u : Set) : Set :=
+  submoduleModule(cpValuedFunctions(p, Q, V), Algebra.ring(Q), hodgeTateMaps(p, Q, V, γ, u))
+
+-- Defs.lean, jump ρ γ u: the ℚ̄_p-dimension of hodgeTateMaps (zero if it
+-- is infinite, as Module.finrank).
+def jump (p : Nat, Q V γ u : Set) : Set :=
+  ⋃({ n ∈ ℕ | HasRank(hodgeTateModule(p, Q, V, γ, u), Algebra.ring(Q), n) })
+
+-- Defs.lean, HasJumps ρ γ J: the multiplicity of every integer u as a
+-- jump is its count J(u) (a multiset of integers as its count function).
+predicate HasJumps (p : Nat, Q V γ J : Set) := ∀ u ∈ ℤ, jump(p, Q, V, γ, u) = J(u)
+
+-- Section: The linear Frobenius
+-- Defs.lean, coefEnd: r ∈ R acting on B_cris ⊗ T through T.
+def csCOScalarMap (V r : Set) : Set :=
+  { (x, call2(Module.smul(repModule(V)), r, x)) | x ∈ Module.carrier(repModule(V)) }
+
+def coefEnd (p : Nat, Q e V : Set) : Set :=
+  { (r, leftTensor(algebraModule(bcrisOverZp(p, Q, e)), padicIntRing(p), repModuleZp(V),
+      repModuleZp(V), csCOScalarMap(V, r))) | r ∈ algebraCarrier(repScalars(V)) }
+
+-- Defs.lean, linearFrob ρ s m (made by Classical.epsilon) is any B_cris-
+-- linear β agreeing with φᵐ j(s) ⊗ ρ(s) on D_pcris; it is unique when ρ is
+-- potentially crystalline (linearFrob.unique below). IsKilledBy ρ s m P:
+-- ρ is potentially crystalline and P(β) = 0, the coefficients of P ∈ R[X]
+-- acting through T.
+predicate IsLinearFrob (p : Nat, Q e V s β : Set, m : Nat) :=
+  LinearMap(β, periodTensor(bcrisOverZp(p, Q, e), V), bcris(p, Q, e),
+    periodTensor(bcrisOverZp(p, Q, e), V)) ∧
+  (∀ d ∈ dpcris(p, Q, e, V), β(d) = crisAction(p, Q, e, V, s, m)(d))
+
+predicate IsKilledBy (p : Nat, Q e V s P : Set, m : Nat) :=
+  IsPotCrys(p, Q, e, V) ∧
+  (∀ β, IsLinearFrob(p, Q, e, V, s, β, m) →
+    polyEval2(Algebra.ring(repScalars(V)),
+      endomorphismRing(periodTensor(bcrisOverZp(p, Q, e), V), bcris(p, Q, e)),
+      coefEnd(p, Q, e, V), β, P) =
+    constantFunction(Module.carrier(periodTensor(bcrisOverZp(p, Q, e), V)),
+      Module.carrier(periodTensor(bcrisOverZp(p, Q, e), V)),
+      Module.zero(periodTensor(bcrisOverZp(p, Q, e), V))))
+
+-- Section: Matrix representations
+-- Defs.lean, matrixRep r: for r : Γ → GL_n(R), the representation on Rⁿ
+-- by g ↦ (v ↦ r(g) v).
+def matrixRepAction (Rz n r : Set) : Set :=
+  { (g, mulVecMap(Algebra.ring(Rz), n, n, r(g))) | g ∈ Relation.domain(r) }
+
+def matrixRep (Γ j Rz n r : Set) : Set :=
+  ((Γ, j), ((Rz, coordinateModule(Algebra.ring(Rz), n)), matrixRepAction(Rz, n, r)))
+
+-- LimitDefs.lean, IsCrystallineUpTo h ρ: crystalline with every jump at
+-- every γ in [0, h].
+predicate IsCrystallineUpTo (p : Nat, Q e V : Set, h : Nat) :=
+  IsCrystalline(p, Q, e, V) ∧
+  (∀ γ, ∀ k ∈ ℤ, jump(p, Q, V, γ, k) ≠ 0 →
+    (∃ m ∈ ℕ, k = integerOfNat(m) ∧ m ≤ h))
+
+-- LimitDefs.lean, PadicRep Γ p: a finite index set m and a homomorphism
+-- Γ → GL_m(ℚ̄_p), no continuity required; the pair (m, r).
+predicate PadicRep (Q Γ ρ : Set) :=
+  Finite(fst(ρ)) ∧ GroupHom(snd(ρ), Γ, generalLinearGroup(Algebra.ring(Q), fst(ρ)))
+
+-- The negative integers in the support of a multiset J : ℤ → ℕ.
+def csCONegativeSupport (J : Set) : Set :=
+  { u ∈ functionSupport(J, ℤ, 0) | ∃ m ∈ ℕ, m ≠ 0 ∧ u = integerNegValue(integerOfNat(m)) }
+
+-- ℚ̄_p as a ℤ_p-algebra (for matrixRep over ℚ̄_p).
+def algClOverZp (p : Nat, Q : Set) : Set :=
+  Algebra.mk(padicIntRing(p), Algebra.ring(Q),
+    restrict(Algebra.map(Q), padicIntCarrier(p)))
+
+-- Section: Facts
+section CrystallineFacts
+variable (p : Nat, Q e : Set)
+hypothesis closure : PadicAlgebraicClosure(p, Q)
+hypothesis root : IsEpsilonRoot(p, Q, e)
+
+-- Crystalline implies potentially crystalline, and D_pcris spans; the
+-- linear Frobenius exists and is unique for potentially crystalline ρ
+-- (the property Classical.epsilon in linearFrob selects).
+theorem IsCrystalline.pot_crys (V : Set)
+  requires rep : PadicRepresentation(p, Q, V)
+  requires crystalline : IsCrystalline(p, Q, e, V)
+  shows IsPotCrys(p, Q, e, V)
+proof
+  sorry
+
+theorem linearFrob.unique (V s : Set, m : Nat)
+  requires rep : PadicRepresentation(p, Q, V)
+  requires potCrys : IsPotCrys(p, Q, e, V)
+  requires member : s ∈ Group.carrier(repGroup(V))
+  shows ∃ β, IsLinearFrob(p, Q, e, V, s, β, m) ∧
+    (∀ β2, IsLinearFrob(p, Q, e, V, s, β2, m) → β2 = β)
+proof
+  sorry
+
+-- HodgeTateFrame.lean, IsPotCrys.exists_hasJumps: a potentially
+-- crystalline representation on a finite free R-module has, along every
+-- γ, jumps J with |J| = rank T.
+theorem IsPotCrys.exists_jumps (V γ : Set, n : Nat)
+  requires rep : PadicRepresentation(p, Q, V)
+  requires potCrys : IsPotCrys(p, Q, e, V)
+  requires free : HasRank(repModule(V), Algebra.ring(repScalars(V)), n)
+  requires embedding : AlgebraHom(γ, repScalars(V), cpOverZp(p, Q))
+  shows ∃ J, (J : ℤ → ℕ) ∧ HasJumps(p, Q, V, γ, J) ∧
+    Finite(functionSupport(J, ℤ, 0)) ∧ natSum(functionSupport(J, ℤ, 0), J) = n
+proof
+  sorry
+
+-- UnramifiedPeriods.lean, isPotCrys_of_unramified_char: if j is an open
+-- embedding and ρ acts on a ℚ̄_p-vector space (Rz = ℚ̄_p) by scalars
+-- through a continuous character ν trivial on inertia near 1, then ρ is
+-- potentially crystalline, and X − ν(s) kills every Weil pair (s, k).
+theorem IsPotCrys.unramified_character (V ν : Set)
+  requires rep : PadicRepresentation(p, Q, V)
+  requires overAlgCl : repScalars(V) = algClOverZp(p, Q)
+  requires embedding : InjectiveBetween(repToGp(V), Group.carrier(repGroup(V)), algebraAutomorphisms(Q))
+  requires character : GroupHom(ν, repGroup(V), unitGroup(Algebra.ring(Q)))
+  requires continuous : ∀ g ∈ Group.carrier(repGroup(V)), ∀ ε ∈ ℝ, (0:R) < ε →
+    (∃ U ∈ krullOpens(Q), repToGp(V)(g) ∈ U ∧ (∀ h ∈ Group.carrier(repGroup(V)), repToGp(V)(h) ∈ U →
+      padicAlgClNorm(p, Q)(Ring.sub(Algebra.ring(Q), ν(h), ν(g))) < ε))
+  requires inertia : ∃ U ∈ krullOpens(Q), identity(algebraCarrier(Q)) ∈ U ∧
+    (∀ g ∈ Group.carrier(repGroup(V)), repToGp(V)(g) ∈ U → csGRIsWeilPair(p, Q, repToGp(V)(g), 0) →
+      ν(g) = Ring.one(Algebra.ring(Q)))
+  requires scalars : ∀ g ∈ Group.carrier(repGroup(V)), ∀ x ∈ Module.carrier(repModule(V)),
+    repAction(V)(g)(x) = call2(Module.smul(repModule(V)), ν(g), x)
+  shows IsPotCrys(p, Q, e, V) ∧
+    (∀ s ∈ Group.carrier(repGroup(V)), ∀ k ∈ ℕ, csGRIsWeilPair(p, Q, repToGp(V)(s), k) →
+      IsKilledBy(p, Q, e, V, s, Ring.sub(polynomialRing(Algebra.ring(Q), {(0:N)}),
+        polyX(Algebra.ring(Q)), polyC(Algebra.ring(Q), ν(s))), k))
+proof
+  sorry
+
+-- NearOne.lean, tate_eq_zero_of_chi_twist (Ax–Sen–Tate, Tate's vanishing
+-- of the invariants of ℂ_p(i)): if u ≠ v and χ(g)^u g(x) = χ(g)^v x for
+-- all g near 1 in G_p, then x = 0.
+theorem tate.eq_zero_of_chi_twist (x u v : Set)
+  requires member : x ∈ Ring.carrier(cpField(p, Q))
+  requires integers : u ∈ ℤ ∧ v ∈ ℤ
+  requires distinct : u ≠ v
+  requires twist : ∃ U ∈ krullOpens(Q), identity(algebraCarrier(Q)) ∈ U ∧
+    (∀ g ∈ U, call2(Ring.mul(cpField(p, Q)),
+      csCOIntPow(cpField(p, Q), cpOfPadic(p, Q)(csGRCycChar(Algebra.ring(Q), p, g)), u),
+      cpGaloisAction(p, Q, g)(x)) = call2(Ring.mul(cpField(p, Q)),
+      csCOIntPow(cpField(p, Q), cpOfPadic(p, Q)(csGRCycChar(Algebra.ring(Q), p, g)), v), x))
+  shows x = Ring.zero(cpField(p, Q))
+proof
+  sorry
+
+-- BlochKato.lean, crysCocycles.finrank_eq (Bloch–Kato finite local
+-- condition): for T free of finite rank over ℤ_p (Rz = ℤ_p), potentially
+-- crystalline with jumps J along the identity of ℤ_p, the crystalline
+-- cocycles form a finitely generated ℤ_p-module of rank
+-- rank T + [G_p : j(Γ)] · #{negative jumps}.
+theorem crysCocycles.rank (V J : Set, n i : Nat)
+  requires rep : PadicRepresentation(p, Q, V)
+  requires overZp : repScalars(V) = Algebra.mk(padicIntRing(p), padicIntRing(p),
+    identity(padicIntCarrier(p)))
+  requires potCrys : IsPotCrys(p, Q, e, V)
+  requires free : HasRank(repModule(V), padicIntRing(p), n)
+  requires jumps : HasJumps(p, Q, V, restrict(cpOfPadic(p, Q), padicIntCarrier(p)), J)
+  requires index : HasCardinality(leftCosets(galoisGroup(Q),
+    functionImage(repToGp(V), Group.carrier(repGroup(V)), algebraAutomorphisms(Q))), i)
+  shows ∃ M, Module(M, padicIntRing(p)) ∧ Module.carrier(M) = crysCocycles(p, Q, e, V) ∧
+    HasRank(M, padicIntRing(p), n + i * (natSum(csCONegativeSupport(J), J):N))
+proof
+  sorry
+
+end CrystallineFacts
