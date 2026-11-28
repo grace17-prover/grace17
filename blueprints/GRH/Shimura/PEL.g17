@@ -1,0 +1,763 @@
+-- PEL data for unitary Shimura varieties over a CM field E: a CM type with
+-- a base embedding, the torsion module (𝔸_f/Ô)ⁿ, adelic frames of
+-- hermitian forms, unitary similitudes GU and GU⁺, reflections and signed
+-- frames; monomial ideals cut out in each degree, and flatness of the
+-- ideal they cut out; the PEL record (β, 𝔑, ξ, r, T, the Lagrangian), the
+-- places where it is good, and the class laws of a polarisation; base
+-- change of points and of sections; square-zero thickenings, infinitesimal
+-- points, étale and Lie charts, tangent coordinates and the signature
+-- condition.
+-- Source: grh-compact/src/Lib/Shimura/Uniformisation/Frames.lean (CMBase,
+-- AdelicTorsion, IsFrameFor, IsScalarFrame, IsFrameFor.mul_iff,
+-- abelianDim, GU, GUPlus, torsionClass, toFinGL, IsReflection,
+-- IsSignedFrameFor, IsSignedFrame, ratConj, IsReflection.conj,
+-- IsFrameFor.conj_iff, IsSignedFrame.mul), ThetaModuli/CutOutIdeals.lean
+-- (IsCutDegree, thetaRanks, eventually_isCutDegree, imageMod, IsCutOut,
+-- map_eq_and_flat_of_isCutOut), IntegralModel/GroupBaseChange.lean
+-- (xiForm, HasPadding, PEL, PEL.levelTorsion, PEL.T_le_levelTorsion,
+-- PEL.IsGoodAt, PEL.HasClassLaws, IsGroupBaseChange.pointEquiv,
+-- IsGroupBaseChange.pullSection, pullSection_comp,
+-- IsGroupBaseChange.smul_id_comp, translation_comp,
+-- exists_hom_baseChange), AbelianScheme/TangentCoords.lean
+-- (exists_isAffineOpen_landsIn, IsSqZeroExt, IsInfinitesimal,
+-- tangentCoords, IsEtaleChart, IsLieChart, HasSignature,
+-- exists_isEtaleChart, HasSignature.of_points,
+-- IsEtaleChart.existsUnique_tangentCoords_eq,
+-- IsEtaleChart.tangentCoords_comp, IsEtaleChart.eq_zero_of_tangentCoords,
+-- exists_isLieChart, IsInfinitesimal.nsmul_injective_and_eq_zero).
+-- Encoding. A CM base is (E, Φ, σ₀): a CM type Φ (GRH.Adelic.Adeles), one
+-- complex embedding per infinite place, and the embedding σ₀ ∈ Φ at the
+-- base place v₀. Index types Fin n are naturals n. Vectors of finite adeles
+-- are functions n → 𝔸_f(E), matrices those of GRH.Matrix over
+-- finiteAdeleRing(E), and the conjugate transpose is taken with the
+-- conjugation finStar(E) of 𝔸_f(E). (𝔸_f/Ô)ⁿ is the quotient O_E-module of
+-- the adelic vectors by Ôⁿ. Ẑ× is the set of units of Ô(ℚ), embedded in
+-- 𝔸_f(E) by adeleMap. Points and sections of group schemes are those of
+-- GRH.Shimura.GroupSchemes; the source's Pic-class equations are
+-- isomorphisms of line bundles. A polynomial ring is polynomialRing(R, J);
+-- the source's AddSemigroupIdeal of monomials is an upward closed set of
+-- monomials.
+-- Part of the GRH blueprint (layer 4, Lib/Shimura, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Shimura.PEL
+import GRH.Shimura.GroupSchemes
+import GRH.Adelic.Adeles
+import GRH.Polynomial.Multivariate
+
+-- Section: CM bases and adelic vectors
+-- Frames.lean, CMBase E: a CM type with a chosen base place v₀ (here its
+-- embedding σ₀), E having at least two infinite places.
+predicate CMBase (E Φ σ0 : Set) :=
+  CMType(E, Φ) ∧ σ0 ∈ Φ ∧ (∃ τ ∈ Φ, τ ≠ σ0)
+
+-- n-tuples of finite adeles, with the O_E-module structure c • x = c x.
+def finVectors (E n : Set) : Set := functionSpace(n, finAdeles(E))
+
+def finVecAdd (E n x y : Set) : Set := { (i, finAdd(E, x(i), y(i))) | i ∈ n }
+
+def finVecNeg (E n x : Set) : Set := { (i, finNeg(E, x(i))) | i ∈ n }
+
+def finVecScale (E n a x : Set) : Set := { (i, finMul(E, a, x(i))) | i ∈ n }
+
+def finVecZero (E n : Set) : Set := constantFunction(n, finAdeles(E), finZero(E))
+
+def finVecAddMap (E n : Set) : Set :=
+  { (p, finVecAdd(E, n, fst(p), snd(p))) | p ∈ finVectors(E, n) × finVectors(E, n) }
+
+def finVecNegMap (E n : Set) : Set := { (x, finVecNeg(E, n, x)) | x ∈ finVectors(E, n) }
+
+def finVecIntSmul (E n : Set) : Set :=
+  { (p, finVecScale(E, n, finOf(E, fst(p)), snd(p))) |
+    p ∈ ringOfIntegers(E) × finVectors(E, n) }
+
+def finVecModule (E n : Set) : Set :=
+  Module.mk(finVectors(E, n), finVecAddMap(E, n), finVecZero(E, n), finVecNegMap(E, n),
+    finVecIntSmul(E, n))
+
+-- Ôⁿ, the integral vectors.
+def finIntVectors (E n : Set) : Set := functionSpace(n, finInt(E))
+
+-- Frames.lean, AdelicTorsion E n: (𝔸_f/Ô)ⁿ as an O_E-module, and
+-- torsionClass, the class of a vector.
+def adelicTorsion (E n : Set) : Set :=
+  quotientModule(finVecModule(E, n), ringOfIntegersRing(E), finIntVectors(E, n))
+
+def torsionCarrier (E n : Set) : Set := Module.carrier(adelicTorsion(E, n))
+
+def torsionClass (E n x : Set) : Set :=
+  ⟦x⟧[finVectors(E, n), submoduleRelation(finVecModule(E, n), finIntVectors(E, n))]
+
+def torsionZero (E n : Set) : Set := Module.zero(adelicTorsion(E, n))
+
+def torsionAdd (E n s u : Set) : Set := call2(Module.add(adelicTorsion(E, n)), s, u)
+
+def torsionSmul (E n c s : Set) : Set := call2(Module.smul(adelicTorsion(E, n)), c, s)
+
+-- k • s for a natural k (the image of k in O_E acting).
+def torsionNsmul (E n s : Set, k : Nat) : Set :=
+  torsionSmul(E, n, natCast(ringOfIntegersRing(E), k), s)
+
+-- An additive subgroup of (𝔸_f/Ô)ⁿ.
+predicate TorsionSubgroup (E n T : Set) :=
+  T ⊆ torsionCarrier(E, n) ∧ torsionZero(E, n) ∈ T ∧
+  (∀ s ∈ T, ∀ u ∈ T, torsionAdd(E, n, s, u) ∈ T) ∧
+  (∀ s ∈ T, Module.neg(adelicTorsion(E, n))(s) ∈ T)
+
+-- Section: Frames and unitary similitudes
+-- Matrices over 𝔸_f(E), the diagonal image of a matrix over E (toFinGL),
+-- the conjugate transpose, and Ẑ× inside 𝔸_f(E) (finiteAdeleIncl ℚ E).
+def finMatOf (E n β : Set) : Set :=
+  matMap(finiteAdeleRing(E), n, n, finiteAdeleEmbedding(E), β)
+
+def finConjT (E n x : Set) : Set :=
+  conjTranspose(finiteAdeleRing(E), finStar(E), n, n, x)
+
+def finMatProd (E n x y : Set) : Set := matMul(finiteAdeleRing(E), n, n, n, x, y)
+
+def zhatUnits : Set :=
+  { ε ∈ finInt(rationalRing) |
+    ∃ δ ∈ finInt(rationalRing), finMul(rationalRing, ε, δ) = finOne(rationalRing) }
+
+def ratToFin (E : Set) : Set := adeleMap(rationalRing, E, ratCastMap(E))
+
+-- IsFrameFor β x: xᴴβx = ε·1 for a unit ε of Ẑ.
+predicate IsFrameFor (E n β x : Set) :=
+  ∃ ε ∈ zhatUnits,
+    finMatProd(E, n, finMatProd(E, n, finConjT(E, n, x), finMatOf(E, n, β)), x) =
+      matScalar(finiteAdeleRing(E), n, ratToFin(E)(ε))
+
+-- IsScalarFrame c: c > 0 rational and x is a frame for c·1.
+predicate IsScalarFrame (E n x c : Set) :=
+  c ∈ ℚ ∧ realZero < ratCastMap(realRing)(c) ∧
+  IsFrameFor(E, n, matScalar(E, n, ratCastMap(E)(c)), x)
+
+-- abelianDim E n = |n| · #(infinite places of E).
+def abelianDim (E n : Set) : Set := cardinality(n × infinitePlaces(E))
+
+-- GU E n: the g with gᴴg a scalar finite idele of ℚ; GUPlus: those whose
+-- inverse has integral entries.
+def finGL (E n : Set) : Set := invertibleMatrices(finiteAdeleRing(E), n)
+
+def unitarySimilitudes (E n : Set) : Set :=
+  { g ∈ finGL(E, n) | ∃ c ∈ ℚ, IsScalarFrame(E, n, g, c) }
+
+def unitarySimilitudesPlus (E n : Set) : Set :=
+  { g ∈ unitarySimilitudes(E, n) |
+    ∀ i ∈ n, ∀ j ∈ n, matInverse(finiteAdeleRing(E), n, g)((i, j)) ∈ finInt(E) }
+
+-- IsReflection J: J = u wᵀ − 1 with w·u = 2.
+predicate IsReflection (n J : Set) :=
+  ∃ u ∈ functionSpace(n, complexCarrier), ∃ w ∈ functionSpace(n, complexCarrier),
+    vecDot(complexRing, n, w, u) = complexAdd(complexOne, complexOne) ∧
+    J = matAdd(complexRing, n, n, vecMulVec(complexRing, n, n, u, w),
+      matNeg(complexRing, n, n, matOne(complexRing, n)))
+
+-- A positive definite hermitian complex matrix (Matrix.PosDef).
+predicate PosDefComplex (n z : Set) :=
+  z ∈ matrixSpace(complexRing, n, n) ∧ IsHermitianMatrix(complexRing, complexConj, n, z) ∧
+  (∀ v ∈ functionSpace(n, complexCarrier), v ≠ constantFunction(n, complexCarrier, complexZero) →
+    realZero < complexRe(vecDot(complexRing, n, vecConj(complexRing, complexConj, n, v),
+      mulVec(complexRing, n, n, z, v))))
+
+-- IsSignedFrameFor β: x is a frame for β, σ(β) is positive definite for
+-- σ ∈ Φ off the base, and σ₀(β)·J is positive definite.
+predicate IsSignedFrameFor (E Φ σ0 n x J β : Set) :=
+  IsFrameFor(E, n, β, x) ∧
+  (∀ σ ∈ Φ, σ ≠ σ0 → PosDefComplex(n, matMap(complexRing, n, n, σ, β))) ∧
+  PosDefComplex(n, matMul(complexRing, n, n, n, matMap(complexRing, n, n, σ0, β), J))
+
+predicate IsSignedFrame (E Φ σ0 n x J : Set) :=
+  ∃ β ∈ matrixSpace(E, n, n), IsSignedFrameFor(E, Φ, σ0, n, x, J, β)
+
+-- ratConj z J = σ₀(z) J σ₀(z)⁻¹.
+def ratConj (E σ0 n z J : Set) : Set :=
+  matMul(complexRing, n, n, n,
+    matMul(complexRing, n, n, n, matMap(complexRing, n, n, σ0, z), J),
+    matInverse(complexRing, n, matMap(complexRing, n, n, σ0, z)))
+
+-- Section: Laws of frames
+section Frames
+variable (E Φ σ0 n : Set)
+hypothesis base : CMBase(E, Φ, σ0)
+hypothesis finite : Finite(n)
+
+-- IsFrameFor.mul_iff: if x is a frame for β then xg is a frame for cβ
+-- exactly when g is a frame for c·1.
+theorem IsFrameFor.mul_iff (β x c g : Set)
+  requires frame : IsFrameFor(E, n, β, x)
+  requires scalar : c ∈ Ring.carrier(E)
+  requires gl : g ∈ finGL(E, n)
+  shows IsFrameFor(E, n, matSmul(E, n, n, c, β), finMatProd(E, n, x, g)) ↔
+    IsFrameFor(E, n, matScalar(E, n, c), g)
+proof
+  sorry
+
+-- GU is a subgroup of GL_n(𝔸_f(E)) and GU⁺ a submonoid.
+theorem unitarySimilitudes.subgroup
+  shows Subgroup(unitarySimilitudes(E, n), generalLinearGroup(finiteAdeleRing(E), n))
+proof
+  sorry
+
+theorem unitarySimilitudesPlus.mul (g h : Set)
+  requires first : g ∈ unitarySimilitudesPlus(E, n)
+  requires second : h ∈ unitarySimilitudesPlus(E, n)
+  shows finMatProd(E, n, g, h) ∈ unitarySimilitudesPlus(E, n)
+proof
+  sorry
+
+-- IsReflection.conj: reflections are stable under conjugation.
+theorem IsReflection.conj (J z : Set)
+  requires reflection : IsReflection(n, J)
+  requires gl : z ∈ invertibleMatrices(complexRing, n)
+  shows IsReflection(n, matMul(complexRing, n, n, n, matMul(complexRing, n, n, n, z, J),
+    matInverse(complexRing, n, z)))
+proof
+  sorry
+
+-- IsFrameFor.conj_iff: x is a frame for zᴴβz exactly when zx is a frame
+-- for β.
+theorem IsFrameFor.conj_iff (β x z : Set)
+  requires gl : z ∈ invertibleMatrices(E, n)
+  requires matrix : β ∈ matrixSpace(E, n, n)
+  shows IsFrameFor(E, n, matMul(E, n, n, n, matMul(E, n, n, n,
+      conjTranspose(E, cmConjugation(E), n, n, z), β), z), x) ↔
+    IsFrameFor(E, n, β, finMatProd(E, n, finMatOf(E, n, z), x))
+proof
+  sorry
+
+-- IsSignedFrame.mul: (x, J) signed gives (zxg, σ₀(z) J σ₀(z)⁻¹) signed
+-- for z ∈ GL_n(E) and g ∈ GU.
+theorem IsSignedFrame.mul (x J z g : Set)
+  requires signed : IsSignedFrame(E, Φ, σ0, n, x, J)
+  requires gl : z ∈ invertibleMatrices(E, n)
+  requires similitude : g ∈ unitarySimilitudes(E, n)
+  shows IsSignedFrame(E, Φ, σ0, n,
+    finMatProd(E, n, finMatProd(E, n, finMatOf(E, n, z), x), g), ratConj(E, σ0, n, z, J))
+proof
+  sorry
+
+end Frames
+
+-- Section: Ideals cut out in each degree
+-- The monomials in the variables J of total degree k.
+def monomialsOfDegree (J : Set, k : Nat) : Set :=
+  { m ∈ monomials(J) | monomialDegree(J, m) = k }
+
+def monomialAdd (J m e : Set) : Set := { (j, add(m(j), e(j))) | j ∈ J }
+
+-- A monomial ideal: an upward closed set of monomials (AddSemigroupIdeal).
+predicate MonomialIdeal (J M : Set) :=
+  M ⊆ monomials(J) ∧ (∀ m ∈ M, ∀ e ∈ monomials(J), monomialAdd(J, m, e) ∈ M)
+
+-- IsCutDegree J d r σ: every monomial ideal omitting at most σ(i)
+-- monomials of degree r^i for every i ≤ d does so for every i.
+predicate IsCutDegree (J d r σ : Set) :=
+  ∀ M, MonomialIdeal(J, M) →
+    (∀ i ∈ succ(d), cardinality(monomialsOfDegree(J, pow(r, i)) ∖ M) ≤ σ(i)) →
+    (∀ i ∈ ℕ, cardinality(monomialsOfDegree(J, pow(r, i)) ∖ M) ≤ σ(i))
+
+-- thetaRanks T r j: the integer square root of #{y | r^j y ∈ T} in
+-- (𝔸_f/Ô)ⁿ (0 when the set is infinite).
+def thetaRankSet (E n T r j : Set) : Set :=
+  { y ∈ torsionCarrier(E, n) | torsionNsmul(E, n, y, pow(r, j)) ∈ T }
+
+defunique thetaRanks (E n T r j : Set) (s ∈ ℕ) :=
+  (Finite(thetaRankSet(E, n, T, r, j)) →
+    mul(s, s) ≤ cardinality(thetaRankSet(E, n, T, r, j)) ∧
+    cardinality(thetaRankSet(E, n, T, r, j)) < mul(succ(s), succ(s))) ∧
+  (¬Finite(thetaRankSet(E, n, T, r, j)) → s = (0:N))
+requires rNat : r ∈ ℕ
+requires jNat : j ∈ ℕ
+proof
+  sorry
+uniqueness
+  sorry
+
+def thetaRankMap (E n T r : Set) : Set := { (j, thetaRanks(E, n, T, r, j)) | j ∈ ℕ }
+
+-- eventually_isCutDegree: for finitely many variables, IsCutDegree holds
+-- for all large d.
+theorem IsCutDegree.eventually (J r σ : Set)
+  requires finite : Finite(J)
+  requires rNat : r ∈ ℕ
+  requires sigma : σ : ℕ → ℕ
+  shows ∃ d0 ∈ ℕ, ∀ d ∈ ℕ, d0 ≤ d → IsCutDegree(J, d, r, σ)
+proof
+  sorry
+
+-- The forms of degree d in k[X_J] and their image modulo an ideal I
+-- (imageMod).
+def homogeneousModule (k J : Set, d : Nat) : Set :=
+  submoduleModule(mvModule(k, J), k, homogeneousPolynomials(k, J, d))
+
+def quotientByIdeal (k J I : Set) : Set := quotientModule(mvModule(k, J), k, I)
+
+def imageClasses (k J I W : Set) : Set :=
+  { ⟦f⟧[Module.carrier(mvModule(k, J)), submoduleRelation(mvModule(k, J), I)] | f ∈ W }
+
+def imageMod (k J I W : Set) : Set :=
+  submoduleModule(quotientByIdeal(k, J, I), k, imageClasses(k, J, I, W))
+
+-- The variable X_c, the monomial with exponent 1 at c, and evaluation of a
+-- polynomial at a point v ∈ k^J.
+def monomialSingleValue (j c : Set) : Set := ⋃({ n ∈ 2 | (n = 1 ↔ j = c) })
+
+def monomialSingle (J c : Set) : Set := { (j, monomialSingleValue(j, c)) | j ∈ J }
+
+def mvVariable (k J c : Set) : Set := mvMonomial(k, J, monomialSingle(J, c), Ring.one(k))
+
+def mvEvalAt (k J v : Set) : Set :=
+  polynomialAt(J, Ring.carrier(k), Ring.add(k), Ring.zero(k), Ring.neg(k), Ring.mul(k),
+    Ring.one(k), v)
+
+-- IsCutOut r i σ c p I: X_c − 1 ∈ I; modulo I the forms of degree r^j span
+-- dimension σ(j); for j ≤ i a form of degree r^j lies in I exactly when it
+-- vanishes at every point p(a).
+predicate IsCutOut (k J r i σ c ι p I : Set) :=
+  Field(k) ∧ Ideal(polynomialRing(k, J), I) ∧ c ∈ J ∧
+  Ring.sub(polynomialRing(k, J), mvVariable(k, J, c), Ring.one(polynomialRing(k, J))) ∈ I ∧
+  (∀ j ∈ ℕ, finrank(imageMod(k, J, I, homogeneousPolynomials(k, J, pow(r, j))), k) =
+    σ(j)) ∧
+  (∀ j ∈ succ(i), ∀ f ∈ homogeneousPolynomials(k, J, pow(r, j)),
+    f ∈ I ↔ (∀ a ∈ ι, mvEvalAt(k, J, p(a))(f) = Ring.zero(k)))
+
+-- The points a ↦ φ ∘ P(a) of k^J.
+def mappedPoint (J φ v : Set) : Set := { (j, φ(v(j))) | j ∈ J }
+
+def pointFamilyMap (J φ P ι : Set) : Set := { (a, mappedPoint(J, φ, P(a))) | a ∈ ι }
+
+-- map_eq_and_flat_of_isCutOut: let φ : A → k be local and ψ_n : A → K
+-- jointly injective, r > 1, IsCutDegree J i r σ, I₀ cut out at φ(P) and I_n
+-- at ψ_n(P). If T is the ideal of the f with ψ_n(f) ∈ I_n for all n, then T
+-- extends along φ to I₀ and A[X_J]/T is flat over A.
+theorem IsCutOut.map_eq_and_flat (A k K J φ ψ κ r i σ c ι P I0 I T : Set)
+  requires ring : CommRing(A)
+  requires local : LocalRingHom(φ, A, k) ∧ Field(k)
+  requires field : Field(K)
+  requires finite : Finite(J)
+  requires homs : ∀ n ∈ κ, RingHom(ψ(n), A, K)
+  requires injective : ∀ a ∈ Ring.carrier(A), (∀ n ∈ κ, ψ(n)(a) = Ring.zero(K)) →
+    a = Ring.zero(A)
+  requires large : 1 < r
+  requires degree : IsCutDegree(J, i, r, σ)
+  requires special : IsCutOut(k, J, r, i, σ, c, ι, pointFamilyMap(J, φ, P, ι), I0)
+  requires generic : ∀ n ∈ κ, IsCutOut(K, J, r, i, σ, c, ι, pointFamilyMap(J, ψ(n), P, ι), I(n))
+  requires ideal : Ideal(polynomialRing(A, J), T)
+  requires members : ∀ f ∈ Ring.carrier(polynomialRing(A, J)),
+    f ∈ T ↔ (∀ n ∈ κ, mvMap(A, K, J, ψ(n))(f) ∈ I(n))
+  shows I0 = generatedIdeal(polynomialRing(k, J), idealMap(mvMap(A, k, J, φ),
+      Ring.carrier(polynomialRing(k, J)), T)) ∧
+    FlatModule(quotientByIdeal(A, J, T), A)
+proof
+  sorry
+
+-- Section: PEL data
+def xiTerms (E n x y : Set) : Set := { (i, finMul(E, finStar(E)(y(i)), x(i))) | i ∈ n }
+
+-- GroupBaseChange.lean, xiForm ξ x y = ξ Σ ȳ_i x_i in 𝔸_f(E).
+def xiForm (E n ξ x y : Set) : Set :=
+  finMul(E, finOf(E, ξ), groupFiniteSum(Ring.additive(finiteAdeleRing(E)), n,
+    xiTerms(E, n, x, y)))
+
+def paddingTerms (E a : Set) : Set :=
+  { (l, call2(Ring.mul(E), cmConjugation(E)(a(l)), a(l))) | l ∈ domain(a) }
+
+predicate AdditiveSubgroupOf (E N : Set) :=
+  N ⊆ Ring.carrier(E) ∧ Ring.zero(E) ∈ N ∧
+  (∀ a ∈ N, ∀ b ∈ N, call2(Ring.add(E), a, b) ∈ N ∧ Ring.neg(E)(a) ∈ N)
+
+-- The ℤ-span of a subset of E.
+def integerSpan (E S : Set) : Set :=
+  { x ∈ Ring.carrier(E) | ∀ N, AdditiveSubgroupOf(E, N) → S ⊆ N → x ∈ N }
+
+-- HasPadding E r c: integers a_1, …, a_{r−3} spanning O_E over ℤ with
+-- c c̄ + 3 + Σ a_l ā_l = r.
+predicate HasPadding (E : Set, r : Nat, c : Set) :=
+  ∃ a ∈ functionSpace(sub(r, 3), ringOfIntegers(E)),
+    integerSpan(E, range(a)) = ringOfIntegers(E) ∧
+    call2(Ring.add(E), call2(Ring.add(E),
+      call2(Ring.mul(E), cmConjugation(E)(c), c), natCast(E, 3)),
+      groupFiniteSum(Ring.additive(E), sub(r, 3), paddingTerms(E, a))) =
+      natCast(E, r)
+
+-- GroupBaseChange.lean, PEL E: β with β̄ = 1 − β, a level 𝔑 ≠ 0, ξ ∈ E,
+-- the rank, r ≥ 3, a degree bound i, the subgroup T of odd order dual to
+-- the integral vectors under ψ_f(ξ yᴴx), a self-annihilating Lagrangian
+-- containing the r-torsion, paddings of 1 and β to r, ξ totally imaginary
+-- with positive imaginary parts, and Φ_v(β) = Φ_{v₀}(β̄) ≠ Φ_{v₀}(β) for
+-- v ≠ v₀.
+structure PELDatum
+  | beta level xi rank r i T lagrangian : Set
+
+def pelBeta (D : Set) : Set := PELDatum.beta(D)
+def pelLevel (D : Set) : Set := PELDatum.level(D)
+def pelXi (D : Set) : Set := PELDatum.xi(D)
+def pelRank (D : Set) : Set := PELDatum.rank(D)
+def pelR (D : Set) : Set := PELDatum.r(D)
+def pelDegree (D : Set) : Set := PELDatum.i(D)
+def pelT (D : Set) : Set := PELDatum.T(D)
+def pelLagrangian (D : Set) : Set := PELDatum.lagrangian(D)
+
+predicate PEL (E Φ σ0 D : Set) :=
+  CMBase(E, Φ, σ0) ∧ PELDatum.Data(D) ∧
+  pelBeta(D) ∈ ringOfIntegers(E) ∧ pelLevel(D) ∈ ringOfIntegers(E) ∧
+  pelXi(D) ∈ Ring.carrier(E) ∧ pelRank(D) ∈ ℕ ∧ pelR(D) ∈ ℕ ∧ pelDegree(D) ∈ ℕ ∧
+  TorsionSubgroup(E, pelRank(D), pelT(D)) ∧
+  TorsionSubgroup(E, pelRank(D), pelLagrangian(D)) ∧
+  cmConjugation(E)(pelBeta(D)) = Ring.sub(E, Ring.one(E), pelBeta(D)) ∧
+  3 ≤ pelR(D) ∧ pelLevel(D) ≠ Ring.zero(E) ∧
+  IsCutDegree(pelT(D), pelDegree(D), pelR(D),
+    thetaRankMap(E, pelRank(D), pelT(D), pelR(D))) ∧
+  (∀ j ∈ succ(pelDegree(D)), ∀ y ∈ torsionCarrier(E, pelRank(D)),
+    torsionNsmul(E, pelRank(D), y, pow(pelR(D), j)) ∈ pelT(D) →
+    torsionSmul(E, pelRank(D), pelLevel(D), y) = torsionZero(E, pelRank(D))) ∧
+  Finite(pelT(D)) ∧ Odd(cardinality(pelT(D))) ∧
+  (∀ y ∈ finVectors(E, pelRank(D)),
+    torsionClass(E, pelRank(D), y) ∈ pelT(D) ↔
+      (∀ z ∈ finVectors(E, pelRank(D)),
+        torsionClass(E, pelRank(D), z) = torsionZero(E, pelRank(D)) →
+        finChar(E, xiForm(E, pelRank(D), pelXi(D), y, z)) = complexOne)) ∧
+  (∀ y ∈ finVectors(E, pelRank(D)),
+    torsionClass(E, pelRank(D), y) ∈ pelLagrangian(D) ↔
+      (∀ z ∈ finVectors(E, pelRank(D)),
+        torsionClass(E, pelRank(D), z) ∈ pelLagrangian(D) →
+        finChar(E, xiForm(E, pelRank(D), pelXi(D), y, z)) = complexOne)) ∧
+  (∀ s ∈ torsionCarrier(E, pelRank(D)),
+    torsionNsmul(E, pelRank(D), s, pelR(D)) = torsionZero(E, pelRank(D)) →
+    s ∈ pelLagrangian(D)) ∧
+  HasPadding(E, pelR(D), Ring.one(E)) ∧ HasPadding(E, pelR(D), pelBeta(D)) ∧
+  0 < pelRank(D) ∧
+  (∀ σ ∈ Φ, realZero < complexIm(σ(pelXi(D))) ∧ complexRe(σ(pelXi(D))) = realZero) ∧
+  (∀ σ ∈ Φ, σ ≠ σ0 → σ(pelBeta(D)) = σ0(cmConjugation(E)(pelBeta(D)))) ∧
+  σ0(cmConjugation(E)(pelBeta(D))) ≠ σ0(pelBeta(D))
+
+-- PEL.levelTorsion: the elements of (𝔸_f/Ô)ⁿ killed by 𝔑.
+def levelTorsion (E D : Set) : Set :=
+  torsionBy(adelicTorsion(E, pelRank(D)), ringOfIntegersRing(E), pelLevel(D))
+
+-- PEL.T_le_levelTorsion.
+theorem PEL.T_le_levelTorsion (E Φ σ0 D : Set)
+  requires pel : PEL(E, Φ, σ0, D)
+  shows pelT(D) ⊆ levelTorsion(E, D)
+proof
+  sorry
+
+def intToRing (R b : Set) : Set := intCastMap(R)(b)
+
+def pelBetaShift (E D b : Set) : Set :=
+  Ring.sub(ringOfIntegersRing(E), pelBeta(D), intToRing(ringOfIntegersRing(E), b))
+
+def pelBetaBarShift (E D b : Set) : Set :=
+  Ring.sub(ringOfIntegersRing(E), cmConjugation(E)(pelBeta(D)),
+    intToRing(ringOfIntegersRing(E), b))
+
+-- Two elements generate the unit ideal; the ideal (a, b).
+predicate ElementsCoprime (R a b : Set) :=
+  idealSum(R, ringMultiples(R, a), ringMultiples(R, b)) = Ring.carrier(R)
+
+def idealPair (R a b : Set) : Set := generatedIdeal(R, {a, b})
+
+-- PEL.IsGoodAt w: w contains neither r nor |T|, and for a prime p and an
+-- integer b, w and another nonzero prime v contain p and β − b, β − b is
+-- coprime to β̄ − b, and 𝔑 to w·(p, β̄ − b).
+predicate PELGoodAt (E D w : Set) :=
+  w ∈ finPlaces(E) ∧ natCast(ringOfIntegersRing(E), pelR(D)) ∉ w ∧
+  natCast(ringOfIntegersRing(E), cardinality(pelT(D))) ∉ w ∧
+  (∃ p ∈ ℕ, ∃ b ∈ ℤ, Prime(p) ∧ natCast(ringOfIntegersRing(E), p) ∈ w ∧
+    pelBetaShift(E, D, b) ∈ w ∧
+    ElementsCoprime(ringOfIntegersRing(E), pelBetaShift(E, D, b), pelBetaBarShift(E, D, b)) ∧
+    idealSum(ringOfIntegersRing(E), ringMultiples(ringOfIntegersRing(E), pelLevel(D)),
+      idealProduct(ringOfIntegersRing(E), w, idealPair(ringOfIntegersRing(E),
+        natCast(ringOfIntegersRing(E), p), pelBetaBarShift(E, D, b)))) =
+      ringOfIntegers(E) ∧
+    (∃ v ∈ finPlaces(E), v ≠ w ∧ natCast(ringOfIntegersRing(E), p) ∈ v ∧
+      pelBetaShift(E, D, b) ∈ v))
+
+-- The index set of a pairing bundle.
+def pairingIndex (ι : Set) : Set := ((ι × ι) × ι) × ι
+
+-- PEL.HasClassLaws c: the parallelogram law for L and, for all T-points
+-- x, y, ⟨βx, y⟩ ≅ ⟨x, (1 − β)y⟩ and y*L ≅ ⟨βy, y⟩ ⊗ 0*L.
+predicate HasClassLaws (E D G act ι L : Set) :=
+  ParallelogramLaw(G, ι, L) ∧
+  (∀ t, OverScheme(t, gsBase(G)) → ∀ x ∈ gsPoints(G, t), ∀ y ∈ gsPoints(G, t),
+    csSHIsIsomorphic(homSource(t), pairingIndex(ι), pairingIndex(ι),
+      gsPairing(G, ι, L, t, gsSmul(act, pelBeta(D), x), y),
+      gsPairing(G, ι, L, t, x,
+        gsSmul(act, Ring.sub(ringOfIntegersRing(E), Ring.one(ringOfIntegersRing(E)),
+          pelBeta(D)), y))) ∧
+    csSHIsIsomorphic(homSource(t), ι, pairingIndex(ι) × ι, csSHPull(ι, L, y),
+      csSHMul(homSource(t), pairingIndex(ι), ι,
+        gsPairing(G, ι, L, t, gsSmul(act, pelBeta(D), y), y),
+        csSHPull(ι, L, gsZeroAt(G, t)))))
+
+-- Section: Base change of points and sections
+-- x ↦ p ∘ x on a set of morphisms.
+def postcomposeMap (p P : Set) : Set := { (x, compositeHom(p, x)) | x ∈ P }
+
+-- IsGroupBaseChange.pullSection: the section of G' pulled back from a
+-- section z of G, the unique section w of G' with p ∘ w = z ∘ b
+-- (pullSection_comp).
+defunique pullSection (b Gb G p z : Set)
+    (w ∈ gsPoints(Gb, identityHom(gsBase(Gb)))) :=
+  compositeHom(p, w) = compositeHom(z, b)
+requires change : ∃ O, ∃ actb, ∃ act, IsGroupBaseChange(b, Gb, G, O, actb, act, p)
+requires section : z ∈ gsPoints(G, identityHom(gsBase(G)))
+proof
+  sorry
+uniqueness
+  sorry
+
+section BaseChange
+variable (b Gb G O actb act p : Set)
+hypothesis change : IsGroupBaseChange(b, Gb, G, O, actb, act, p)
+
+-- IsGroupBaseChange.pointEquiv: for an S'-scheme t, x ↦ p ∘ x is an
+-- O-linear bijection from the points of G' over t to those of G over b ∘ t.
+theorem IsGroupBaseChange.point_bijective (t : Set)
+  requires base : OverScheme(t, gsBase(Gb))
+  shows BijectiveBetween(postcomposeMap(p, gsPoints(Gb, t)),
+    gsPoints(Gb, t), gsPoints(G, compositeHom(b, t)))
+proof
+  sorry
+
+-- pullSection is O-linear.
+theorem pullSection.linear (z w c : Set)
+  requires first : z ∈ gsPoints(G, identityHom(gsBase(G)))
+  requires second : w ∈ gsPoints(G, identityHom(gsBase(G)))
+  requires scalar : c ∈ Ring.carrier(O)
+  shows pullSection(b, Gb, G, p, gsAdd(G, identityHom(gsBase(G)), z, w)) =
+      gsAdd(Gb, identityHom(gsBase(Gb)), pullSection(b, Gb, G, p, z),
+        pullSection(b, Gb, G, p, w)) ∧
+    pullSection(b, Gb, G, p, gsSmul(act, c, z)) =
+      gsSmul(actb, c, pullSection(b, Gb, G, p, z))
+proof
+  sorry
+
+-- IsGroupBaseChange.smul_id_comp, nsmul_id_comp and translation_comp: p
+-- intertwines the actions, multiplication by m, and translations by a
+-- section and its pull-back.
+theorem IsGroupBaseChange.smul_comp (c : Set)
+  requires scalar : c ∈ Ring.carrier(O)
+  shows compositeHom(p, actb(c)) = compositeHom(act(c), p)
+proof
+  sorry
+
+theorem IsGroupBaseChange.mul_by_comp (m : Nat)
+  shows compositeHom(p, gsMulBy(Gb, m)) = compositeHom(gsMulBy(G, m), p)
+proof
+  sorry
+
+theorem IsGroupBaseChange.translation_comp (z : Set)
+  requires section : z ∈ gsPoints(G, identityHom(gsBase(G)))
+  shows compositeHom(p, gsTranslation(Gb, pullSection(b, Gb, G, p, z))) =
+    compositeHom(gsTranslation(G, z), p)
+proof
+  sorry
+
+-- atPoint_picClass_pull: for a line bundle N on G and a point x of G',
+-- x*(p*N) = (p ∘ x)*N (equal as line bundles).
+theorem IsGroupBaseChange.pull_pull (ι N x : Set)
+  shows csSHPull(ι, csSHPull(ι, N, p), x) = csSHPull(ι, N, compositeHom(p, x))
+proof
+  sorry
+
+end BaseChange
+
+-- exists_hom_baseChange: let G', H' be base changes of G, H along b, c
+-- with c = b ∘ e for e : S'' → S'. An O-linear homomorphism χ : G → H
+-- induces an O-linear ψ : G'' → H' over e with q ∘ ψ = χ ∘ p ∘ (G'' → G')
+-- on points, compatible with pulled-back sections.
+theorem IsGroupBaseChange.exists_hom (b c e Gb G Hc H O actb act acth actc p q χ : Set)
+  requires first : IsGroupBaseChange(b, Gb, G, O, actb, act, p)
+  requires second : IsGroupBaseChange(c, Hc, H, O, actc, acth, q)
+  requires linear : GroupSchemeLinear(χ, G, H, O, act, acth)
+  requires factor : SchemeHom(e, gsBase(Hc), gsBase(Gb)) ∧ c = compositeHom(b, e)
+  shows ∃ ψ, ∃ pe, IsSchemePullback(gsSpace(Hc), pe, gsProj(Hc), gsProj(Gb), e) ∧
+    ψ ∈ overPoints(gsProj(Hc), gsProj(Hc)) ∧
+    compositeHom(q, ψ) = compositeHom(χ, compositeHom(p, pe)) ∧
+    GroupSchemeLinear(ψ, Hc, Hc, O, actc, actc)
+proof
+  sorry
+
+-- Section: Square-zero thickenings and tangent coordinates
+-- TangentCoords.lean, IsSqZeroExt ψ: ψ : C → C' surjective with kernel of
+-- square zero.
+predicate IsSqZeroExt (ψ C D : Set) :=
+  RingHom(ψ, C, D) ∧
+  SurjectiveBetween(ψ, Ring.carrier(C), Ring.carrier(D)) ∧
+  (∀ a ∈ Ring.carrier(C), ∀ c ∈ Ring.carrier(C), ψ(a) = Ring.zero(D) →
+    ψ(c) = Ring.zero(D) → call2(Ring.mul(C), a, c) = Ring.zero(C))
+
+-- IsInfinitesimal ψ y: the C-point y of G over t becomes 0 in G(C').
+predicate IsInfinitesimal (G ψ C D t y : Set) :=
+  y ∈ gsPoints(G, t) ∧
+  compositeHom(y, specMap(ψ, C, D)) = gsZeroAt(G, compositeHom(t, specMap(ψ, C, D)))
+
+-- tangentCoords z y: the differences z_i(y) − z_i(0) in C of the values
+-- of the functions z_i ∈ Γ(V) at y and at the zero point.
+def tangentCoords (G V z C t y : Set) : Set :=
+  { (i, Ring.sub(C, csSHOfSection(gsSpace(G), V, z(i))((C, y)),
+      csSHOfSection(gsSpace(G), V, z(i))((C, gsZeroAt(G, t))))) | i ∈ domain(z) }
+
+-- IsEtaleChart f V z: the z_i are étale coordinates for f on V: along
+-- square-zero ψ : C → C', every point x of V over C' with f ∘ x = t ∘
+-- Spec ψ and every lift l of the values z_i(x) give a unique point y over t
+-- with y ∘ Spec ψ = x and z_i(y) = l_i.
+predicate IsEtaleChart (f V z : Set) :=
+  V ∈ RingedSpace.opens(homSource(f)) ∧ (∀ i ∈ domain(z), z(i) ∈ sectionsOf(homSource(f), V)) ∧
+  (∀ C ∈ testRings, ∀ D ∈ testRings, ∀ ψ, IsSqZeroExt(ψ, C, D) →
+    ∀ t, SchemeHom(t, Spec(C), homTarget(f)) →
+    ∀ x ∈ schemePoints(homSource(f), D), ∀ l ∈ functionSpace(domain(z), Ring.carrier(C)),
+      csSHLandsIn(x, V) → compositeHom(f, x) = compositeHom(t, specMap(ψ, C, D)) →
+      (∀ i ∈ domain(z), ψ(l(i)) = csSHOfSection(homSource(f), V, z(i))((D, x))) →
+      (∃ y ∈ overPoints(f, t), compositeHom(y, specMap(ψ, C, D)) = x ∧
+        (∀ i ∈ domain(z), csSHOfSection(homSource(f), V, z(i))((C, y)) = l(i)) ∧
+        (∀ y2 ∈ overPoints(f, t), compositeHom(y2, specMap(ψ, C, D)) = x →
+          (∀ i ∈ domain(z), csSHOfSection(homSource(f), V, z(i))((C, y2)) = l(i)) →
+          y2 = y)))
+
+-- IsLieChart s V z m: étale coordinates z at the zero section over every
+-- C-point t of S factoring through s : Spec B → S (t = s ∘ Spec φ), in
+-- which O acts on tangent coordinates of infinitesimal points by the
+-- matrices φ(m(a)) and addition of infinitesimal points is additive.
+predicate IsLieChart (G act s B V z m : Set) :=
+  IsEtaleChart(gsProj(G), V, z) ∧
+  (∀ C ∈ testRings, ∀ φ, RingHom(φ, B, C) →
+    csSHLandsIn(gsZeroAt(G, compositeHom(s, specMap(φ, B, C))), V) ∧
+    (∀ D ∈ testRings, ∀ ψ, IsSqZeroExt(ψ, C, D) →
+      ∀ y, IsInfinitesimal(G, ψ, C, D, compositeHom(s, specMap(φ, B, C)), y) →
+      (∀ a ∈ domain(m), tangentCoords(G, V, z, C, compositeHom(s, specMap(φ, B, C)),
+          gsSmul(act, a, y)) =
+        mulVec(C, domain(z), domain(z), matMap(C, domain(z), domain(z), φ, m(a)),
+          tangentCoords(G, V, z, C, compositeHom(s, specMap(φ, B, C)), y))) ∧
+      (∀ x, IsInfinitesimal(G, ψ, C, D, compositeHom(s, specMap(φ, B, C)), x) →
+        tangentCoords(G, V, z, C, compositeHom(s, specMap(φ, B, C)),
+          gsAdd(G, compositeHom(s, specMap(φ, B, C)), y, x)) =
+        vecAdd(C, domain(z), tangentCoords(G, V, z, C, compositeHom(s, specMap(φ, B, C)), y),
+          tangentCoords(G, V, z, C, compositeHom(s, specMap(φ, B, C)), x)))))
+
+-- HasSignature ρ b b' m: some vector X with a unit coordinate has m(a)X =
+-- ρ(a)X for every a, and m(b) − ρ(b')·1 = X ξᵀ for some ξ.
+predicate HasSignature (R ι ρ O b bb m : Set) :=
+  ∃ X ∈ functionSpace(ι, Ring.carrier(R)), ∃ ξ ∈ functionSpace(ι, Ring.carrier(R)),
+    (∃ k ∈ ι, RingUnit(R, X(k))) ∧
+    (∀ a ∈ Ring.carrier(O), mulVec(R, ι, ι, m(a), X) = vecSmul(R, ι, ρ(a), X)) ∧
+    matAdd(R, ι, ι, m(b), matNeg(R, ι, ι, matScalar(R, ι, ρ(bb)))) =
+      vecMulVec(R, ι, ι, X, ξ)
+
+-- Section: Laws of charts
+-- exists_isAffineOpen_landsIn: a point of X over a local ring lands in an
+-- affine open.
+theorem LocalRing.lands_in_affine (X B t : Set)
+  requires local : LocalRing(B) ∧ B ∈ testRings
+  requires point : t ∈ schemePoints(X, B)
+  shows ∃ V ∈ affineOpens(X), csSHLandsIn(t, V)
+proof
+  sorry
+
+-- exists_isEtaleChart: a morphism smooth of relative dimension d has
+-- étale coordinates z_1, …, z_d on a neighbourhood of every point.
+theorem SmoothOfRelativeDimension.exists_etale_chart (f x : Set) (d : Nat)
+  requires smooth : SmoothOfRelativeDimension(f, d)
+  requires point : x ∈ RingedSpace.points(homSource(f))
+  shows ∃ V, ∃ z, domain(z) = d ∧ x ∈ V ∧ IsEtaleChart(f, V, z)
+proof
+  sorry
+
+def matrixFamilyMap (R ι φ m : Set) : Set := { (a, matMap(R, ι, ι, φ, m(a))) | a ∈ domain(m) }
+
+-- HasSignature.of_points: if the signature condition holds after jointly
+-- injective σ_n : B → D, it holds after every φ : B → C, C local, with
+-- φ(ρ(b) − ρ(b')) a unit.
+theorem HasSignature.of_points (B D C ι ρ O b bb m N σ φ : Set)
+  requires ring : CommRing(B) ∧ CommRing(D) ∧ LocalRing(C)
+  requires finite : Finite(ι)
+  requires homs : ∀ n ∈ N, RingHom(σ(n), B, D)
+  requires injective : ∀ a ∈ Ring.carrier(B), (∀ n ∈ N, σ(n)(a) = Ring.zero(D)) →
+    a = Ring.zero(B)
+  requires rho : RingHom(ρ, O, B)
+  requires signature : ∀ n ∈ N, HasSignature(D, ι, compose(σ(n), ρ, Ring.carrier(O),
+    Ring.carrier(B), Ring.carrier(D)), O, b, bb, matrixFamilyMap(D, ι, σ(n), m))
+  requires point : RingHom(φ, B, C)
+  requires unit : RingUnit(C, φ(Ring.sub(B, ρ(b), ρ(bb))))
+  shows HasSignature(C, ι, compose(φ, ρ, Ring.carrier(O), Ring.carrier(B), Ring.carrier(C)),
+    O, b, bb, matrixFamilyMap(C, ι, φ, m))
+proof
+  sorry
+
+section Charts
+variable (G V z C D ψ t : Set)
+hypothesis group : CommGroupScheme(G)
+hypothesis chart : IsEtaleChart(gsProj(G), V, z)
+hypothesis square : IsSqZeroExt(ψ, C, D)
+hypothesis base : SchemeHom(t, Spec(C), gsBase(G))
+hypothesis lands : csSHLandsIn(gsZeroAt(G, t), V)
+
+-- IsEtaleChart.existsUnique_tangentCoords_eq: for l with ψ(l_k) = 0 there
+-- is exactly one infinitesimal point y with tangent coordinates l.
+theorem IsEtaleChart.unique_tangent (l : Set)
+  requires vector : l ∈ functionSpace(domain(z), Ring.carrier(C))
+  requires small : ∀ k ∈ domain(z), ψ(l(k)) = Ring.zero(D)
+  shows ∃ y, IsInfinitesimal(G, ψ, C, D, t, y) ∧ tangentCoords(G, V, z, C, t, y) = l ∧
+    (∀ y2, IsInfinitesimal(G, ψ, C, D, t, y2) → tangentCoords(G, V, z, C, t, y2) = l →
+      y2 = y)
+proof
+  sorry
+
+-- IsEtaleChart.map_tangentCoords_eq_zero and eq_zero_of_tangentCoords:
+-- tangent coordinates of an infinitesimal point lie in the kernel of ψ,
+-- and vanish only at the zero point.
+theorem IsEtaleChart.tangent_kernel (y : Set)
+  requires small : IsInfinitesimal(G, ψ, C, D, t, y)
+  shows (∀ k ∈ domain(z), ψ(tangentCoords(G, V, z, C, t, y)(k)) = Ring.zero(D)) ∧
+    (tangentCoords(G, V, z, C, t, y) =
+      constantFunction(domain(z), Ring.carrier(C), Ring.zero(C)) → y = gsZeroAt(G, t))
+proof
+  sorry
+
+-- IsEtaleChart.tangentCoords_comp: for a morphism a = Spec χ of points
+-- over t' → t, the tangent coordinates of y ∘ a are χ applied to those of y.
+theorem IsEtaleChart.tangent_comp (y Cb χ : Set)
+  requires small : IsInfinitesimal(G, ψ, C, D, t, y)
+  requires map : RingHom(χ, C, Cb) ∧ Cb ∈ testRings
+  shows tangentCoords(G, V, z, Cb, compositeHom(t, specMap(χ, C, Cb)),
+      compositeHom(y, specMap(χ, C, Cb))) =
+    compose(χ, tangentCoords(G, V, z, C, t, y), domain(z), Ring.carrier(C), Ring.carrier(Cb))
+proof
+  sorry
+
+end Charts
+
+-- exists_isLieChart: for A smooth of relative dimension g over S and a
+-- point s : Spec B → S, B local, there are Lie coordinates at 0 over s.
+theorem SmoothOfRelativeDimension.exists_lie_chart (G O act B s : Set) (g : Nat)
+  requires module : GroupSchemeModule(G, O, act)
+  requires smooth : SmoothOfRelativeDimension(gsProj(G), g)
+  requires local : LocalRing(B) ∧ B ∈ testRings
+  requires point : SchemeHom(s, Spec(B), gsBase(G))
+  shows ∃ V, ∃ z, ∃ m, domain(z) = g ∧ (m : Ring.carrier(O) → matrixSpace(B, g, g)) ∧
+    IsLieChart(G, act, s, B, V, z, m)
+proof
+  sorry
+
+-- IsInfinitesimal.nsmul_injective_and_eq_zero: let A be smooth of constant
+-- relative dimension, t factor through a local ring, y infinitesimal for a
+-- square-zero ψ. If m is a unit in C, m y = 0 forces y = 0; if m = 0 in C,
+-- m y = 0.
+theorem IsInfinitesimal.nsmul (G B s C D ψ t y : Set) (g m : Nat)
+  requires group : CommGroupScheme(G)
+  requires smooth : SmoothOfRelativeDimension(gsProj(G), g)
+  requires local : LocalRing(B) ∧ B ∈ testRings
+  requires point : SchemeHom(s, Spec(B), gsBase(G))
+  requires factor : ∃ φ, RingHom(φ, B, C) ∧ t = compositeHom(s, specMap(φ, B, C))
+  requires square : IsSqZeroExt(ψ, C, D)
+  requires small : IsInfinitesimal(G, ψ, C, D, t, y)
+  shows (RingUnit(C, natCast(C, m)) → gsNsmul(G, t, y, m) = gsZeroAt(G, t) →
+      y = gsZeroAt(G, t)) ∧
+    (natCast(C, m) = Ring.zero(C) → gsNsmul(G, t, y, m) = gsZeroAt(G, t))
+proof
+  sorry
