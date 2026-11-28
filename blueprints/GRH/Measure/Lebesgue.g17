@@ -17,6 +17,7 @@
 module GRH.Measure.Lebesgue
 import GRH.Measure.Spaces
 import Grace.Cumulus.Algebra.Ring.FiniteProduct
+import Grace.Cumulus.Cardinal.Algebra
 
 section Measures
 notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
@@ -3437,6 +3438,737 @@ proof
   sorry
 
 -- Section: Carathéodory's theorem
+-- Helpers: finite subadditivity, the algebra of Carathéodory sets, and
+-- additivity on disjoint sequences.
+theorem tkOOuter.member (A m S : Set)
+  requires outer : OuterMeasure(A, m)
+  requires inside : S ⊆ A
+  shows m(S) ∈ ennreal
+proof
+  obtain ⟨fn, _, _, _⟩ := outer
+  have sP := (powerset.membership_iff at S, A).backward with inside
+  exact FunctionBetween.apply_closed with fn, sP
+
+theorem tkOOuter.mono (A m S T : Set)
+  requires outer : OuterMeasure(A, m)
+  requires insideT : T ⊆ A
+  requires sub : S ⊆ T
+  shows EnnLe(m(S), m(T))
+proof
+  have o := outer
+  obtain ⟨_, _, mono, _⟩ := o
+  have insideS : S ⊆ A
+    intros x xS
+    exact insideT with x, (sub with x, xS)
+  have sP := (powerset.membership_iff at S, A).backward with insideS
+  have tP := (powerset.membership_iff at T, A).backward with insideT
+  exact mono with S, sP, T, tP, sub
+
+theorem tkOOuter.union_le (A m S T : Set)
+  requires outer : OuterMeasure(A, m)
+  requires insideS : S ⊆ A
+  requires insideT : T ⊆ A
+  shows EnnLe(m(S ∪ T), ennAdd(m(S), m(T)))
+proof
+  have o := outer
+  obtain ⟨fn, emp, _, sub⟩ := o
+  have es : ∅ ⊆ A
+    intros x hx
+    simp at hx
+  have eP := (powerset.membership_iff at ∅, A).backward with es
+  have zN : (0:N) ∈ ℕ by typecheck
+  have oN : (1:N) ∈ ℕ by typecheck
+  have sets : ∀ n ∈ ℕ, pairSequence(S, T)(n) ∈ 𝒫(A)
+    intros n hn
+    by_cases n0 : n = (0:N)
+    . rw n0
+      rw pairSequence.zero
+      exact (powerset.membership_iff at S, A).backward with insideS
+    . by_cases n1 : n = (1:N)
+      . rw n1
+        rw pairSequence.one
+        exact (powerset.membership_iff at T, A).backward with insideT
+      . rw pairSequence.other at S, T, n with hn, n0, n1
+        exact eP
+  have add := sub with pairSequence(S, T), sets
+  rw pairSequence.union at add
+  have values : ∀ n ∈ ℕ, measureSequence(m, pairSequence(S, T))(n) ∈ ennreal
+    intros n hn
+    rw measureSequence.apply with hn
+    have s := sets with n, hn
+    exact FunctionBetween.apply_closed with fn, s
+  have fin := Finite.pair_set at (0:N), (1:N)
+  have inside : {(0:N), (1:N)} ⊆ ℕ
+    intros n hn
+    simp at hn
+    cases hn with a | b
+    . rw a
+      exact zN
+    . rw b
+      exact oN
+  have zero : ∀ n ∈ ℕ, n ∉ {(0:N), (1:N)} → measureSequence(m, pairSequence(S, T))(n) = realZero
+    intros n hn out
+    have n0 : n ≠ (0:N)
+      intro e
+      apply out
+      simp
+    have n1 : n ≠ (1:N)
+      intro e
+      apply out
+      simp
+    rw measureSequence.apply with hn
+    rw pairSequence.other at S, T, n with hn, n0, n1
+    exact emp
+  rw ennTsum.support with values, fin, inside, zero at add
+  have d01 : (0:N) ≠ (1:N) by arith
+  have va := values with (0:N), zN
+  have vb := values with (1:N), oN
+  rw ennFiniteSum.pair with va, vb, d01 at add
+  rw measureSequence.apply at m, pairSequence(S, T), (0:N) with zN at add
+  rw measureSequence.apply at m, pairSequence(S, T), (1:N) with oN at add
+  rw pairSequence.zero at add
+  rw pairSequence.one at add
+  exact add
+
+-- m(T) ≤ m(T ∩ S) + m(T ∖ S) for every outer measure.
+theorem tkOOuter.split_le (A m S T : Set)
+  requires outer : OuterMeasure(A, m)
+  requires insideT : T ⊆ A
+  shows EnnLe(m(T), ennAdd(m(T ∩ S), m(T ∖ S)))
+proof
+  have i1 : T ∩ S ⊆ A
+    intros x hx
+    obtain ⟨xT, _⟩ := hx
+    exact insideT with x, xT
+  have i2 : T ∖ S ⊆ A
+    intros x hx
+    obtain ⟨xT, _⟩ := difference.membership.forward with hx
+    exact insideT with x, xT
+  have u := tkOOuter.union_le with outer, i1, i2
+  have e : (T ∩ S) ∪ (T ∖ S) = T
+    ext x
+    constructor
+    . intro h
+      have split := union2.membership.forward with h
+      cases split with a | b
+      . obtain ⟨xT, _⟩ := a
+        exact xT
+      . obtain ⟨xT, _⟩ := difference.membership.forward with b
+        exact xT
+    . intro h
+      by_cases xS : x ∈ S
+      . simp
+      . simp
+  rw e at u
+  exact u
+
+theorem tkOCar.of_le (A m S : Set)
+  requires outer : OuterMeasure(A, m)
+  requires insideS : S ⊆ A
+  requires le : ∀ T ∈ 𝒫(A), EnnLe(ennAdd(m(T ∩ S), m(T ∖ S)), m(T))
+  shows S ∈ caratheodorySets(A, m)
+proof
+  apply caratheodorySets.membership.backward
+  refine ⟨((powerset.membership_iff at S, A).backward with insideS), ?_⟩
+  intros T hT
+  have tA := (powerset.membership_iff at T, A).forward with hT
+  have l1 := tkOOuter.split_le at A, m, S, T with outer, tA
+  have l2 := le with T, hT
+  exact EnnLe.antisymmetric with l1, l2
+
+theorem tkOCar.split (A m S T : Set)
+  requires member : S ∈ caratheodorySets(A, m)
+  requires insideT : T ⊆ A
+  shows m(T) = ennAdd(m(T ∩ S), m(T ∖ S))
+proof
+  obtain ⟨_, split⟩ := caratheodorySets.membership.forward with member
+  have tP := (powerset.membership_iff at T, A).backward with insideT
+  exact split with T, tP
+
+theorem tkOCar.inside (A m S : Set)
+  requires member : S ∈ caratheodorySets(A, m)
+  shows S ⊆ A
+proof
+  obtain ⟨sP, _⟩ := caratheodorySets.membership.forward with member
+  exact (powerset.membership_iff at S, A).forward with sP
+
+theorem tkOCar.compl (A m S : Set)
+  requires outer : OuterMeasure(A, m)
+  requires member : S ∈ caratheodorySets(A, m)
+  shows A ∖ S ∈ caratheodorySets(A, m)
+proof
+  have inside : A ∖ S ⊆ A
+    intros x hx
+    obtain ⟨xA, _⟩ := difference.membership.forward with hx
+    exact xA
+  apply caratheodorySets.membership.backward
+  refine ⟨((powerset.membership_iff at A ∖ S, A).backward with inside), ?_⟩
+  intros T hT
+  have tA := (powerset.membership_iff at T, A).forward with hT
+  have sp := tkOCar.split with member, tA
+  have e1 : T ∩ (A ∖ S) = T ∖ S
+    ext x
+    constructor
+    . intro h
+      obtain ⟨xT, xd⟩ := h
+      obtain ⟨_, xnS⟩ := difference.membership.forward with xd
+      exact difference.membership.backward with ⟨xT, xnS⟩
+    . intro h
+      obtain ⟨xT, xnS⟩ := difference.membership.forward with h
+      have xA := tA with x, xT
+      have xd := difference.membership.backward at A, S, x with ⟨xA, xnS⟩
+      exact ⟨xT, xd⟩
+  have e2 : T ∖ (A ∖ S) = T ∩ S
+    ext x
+    constructor
+    . intro h
+      obtain ⟨xT, xnd⟩ := difference.membership.forward with h
+      have xA := tA with x, xT
+      by_cases xS : x ∈ S
+      . exact ⟨xT, xS⟩
+      . exfalso
+        apply xnd
+        exact difference.membership.backward with ⟨xA, xS⟩
+    . intro h
+      obtain ⟨xT, xS⟩ := h
+      have nd : x ∉ A ∖ S
+        intro both
+        obtain ⟨_, xnS⟩ := difference.membership.forward with both
+        exact xnS with xS
+      exact difference.membership.backward with ⟨xT, nd⟩
+  rw [e1, e2]
+  have i1 : T ∩ S ⊆ A
+    intros x hx
+    obtain ⟨xT, _⟩ := hx
+    exact tA with x, xT
+  have i2 : T ∖ S ⊆ A
+    intros x hx
+    obtain ⟨xT, _⟩ := difference.membership.forward with hx
+    exact tA with x, xT
+  have m1 := tkOOuter.member with outer, i1
+  have m2 := tkOOuter.member with outer, i2
+  rw ennAdd.comm with m2, m1
+  exact sp
+
+theorem tkOCar.carrier (A m : Set)
+  requires outer : OuterMeasure(A, m)
+  shows A ∈ caratheodorySets(A, m)
+proof
+  have o := outer
+  obtain ⟨_, emp, _, _⟩ := o
+  have self : A ⊆ A
+    intros x hx
+    exact hx
+  apply tkOCar.of_le with outer, self
+  intros T hT
+  have tA := (powerset.membership_iff at T, A).forward with hT
+  have e1 : T ∩ A = T
+    ext x
+    constructor
+    . intro h
+      obtain ⟨xT, _⟩ := h
+      exact xT
+    . intro h
+      exact ⟨h, (tA with x, h)⟩
+  have e2 : T ∖ A = ∅
+    ext x
+    constructor
+    . intro h
+      obtain ⟨xT, xnA⟩ := difference.membership.forward with h
+      exfalso
+      exact xnA with (tA with x, xT)
+    . intro h
+      simp at h
+  rw [e1, e2, emp]
+  have mT := tkOOuter.member with outer, tA
+  rw ennAdd.zero with mT
+  exact EnnLe.reflexive with mT
+
+theorem tkOCar.union2 (A m S U : Set)
+  requires outer : OuterMeasure(A, m)
+  requires memberS : S ∈ caratheodorySets(A, m)
+  requires memberU : U ∈ caratheodorySets(A, m)
+  shows S ∪ U ∈ caratheodorySets(A, m)
+proof
+  have sA := tkOCar.inside with memberS
+  have uA := tkOCar.inside with memberU
+  have inside : S ∪ U ⊆ A
+    intros x hx
+    have c := union2.membership.forward with hx
+    cases c with a | b
+    . exact sA with x, a
+    . exact uA with x, b
+  apply caratheodorySets.membership.backward
+  refine ⟨((powerset.membership_iff at S ∪ U, A).backward with inside), ?_⟩
+  intros T hT
+  have tA := (powerset.membership_iff at T, A).forward with hT
+  have i1 : T ∖ S ⊆ A
+    intros x hx
+    obtain ⟨xT, _⟩ := difference.membership.forward with hx
+    exact tA with x, xT
+  have i2 : T ∩ (S ∪ U) ⊆ A
+    intros x hx
+    obtain ⟨xT, _⟩ := hx
+    exact tA with x, xT
+  have i3 : T ∩ S ⊆ A
+    intros x hx
+    obtain ⟨xT, _⟩ := hx
+    exact tA with x, xT
+  have i4 : (T ∖ S) ∩ U ⊆ A
+    intros x hx
+    obtain ⟨xd, _⟩ := hx
+    exact i1 with x, xd
+  have i5 : (T ∖ S) ∖ U ⊆ A
+    intros x hx
+    obtain ⟨xd, _⟩ := difference.membership.forward with hx
+    exact i1 with x, xd
+  have h1 := tkOCar.split with memberS, tA
+  have h2 := tkOCar.split with memberU, i1
+  have h3 := tkOCar.split with memberS, i2
+  have e1 : (T ∩ (S ∪ U)) ∩ S = T ∩ S
+    ext x
+    constructor
+    . intro h
+      obtain ⟨a, xS⟩ := h
+      obtain ⟨xT, _⟩ := a
+      exact ⟨xT, xS⟩
+    . intro h
+      obtain ⟨xT, xS⟩ := h
+      have xSU : x ∈ S ∪ U by simp [xS]
+      exact ⟨⟨xT, xSU⟩, xS⟩
+  have e2 : (T ∩ (S ∪ U)) ∖ S = (T ∖ S) ∩ U
+    ext x
+    constructor
+    . intro h
+      obtain ⟨a, xnS⟩ := difference.membership.forward with h
+      obtain ⟨xT, xSU⟩ := a
+      have c := union2.membership.forward with xSU
+      cases c with xS | xU
+      . exfalso
+        exact xnS with xS
+      . exact ⟨(difference.membership.backward with ⟨xT, xnS⟩), xU⟩
+    . intro h
+      obtain ⟨xd, xU⟩ := h
+      obtain ⟨xT, xnS⟩ := difference.membership.forward with xd
+      have xSU : x ∈ S ∪ U by simp [xU]
+      exact difference.membership.backward with ⟨⟨xT, xSU⟩, xnS⟩
+  have e3 : T ∖ (S ∪ U) = (T ∖ S) ∖ U
+    ext x
+    constructor
+    . intro h
+      obtain ⟨xT, xnSU⟩ := difference.membership.forward with h
+      have xnS : x ∉ S
+        intro xS
+        apply xnSU
+        simp [xS]
+      have xnU : x ∉ U
+        intro xU
+        apply xnSU
+        simp [xU]
+      exact difference.membership.backward with ⟨(difference.membership.backward with ⟨xT, xnS⟩), xnU⟩
+    . intro h
+      obtain ⟨xd, xnU⟩ := difference.membership.forward with h
+      obtain ⟨xT, xnS⟩ := difference.membership.forward with xd
+      have xnSU : x ∉ S ∪ U
+        intro xSU
+        have c := union2.membership.forward with xSU
+        cases c with xS | xU
+        . exact xnS with xS
+        . exact xnU with xU
+      exact difference.membership.backward with ⟨xT, xnSU⟩
+  rw [e1, e2] at h3
+  rw [h3, e3]
+  have a := tkOOuter.member with outer, i3
+  have b := tkOOuter.member with outer, i4
+  have c := tkOOuter.member with outer, i5
+  rw ennAdd.assoc with a, b, c
+  rw ← h2
+  exact h1
+
+theorem tkOCar.inter (A m S U : Set)
+  requires outer : OuterMeasure(A, m)
+  requires memberS : S ∈ caratheodorySets(A, m)
+  requires memberU : U ∈ caratheodorySets(A, m)
+  shows S ∩ U ∈ caratheodorySets(A, m)
+proof
+  have sA := tkOCar.inside with memberS
+  have cS := tkOCar.compl with outer, memberS
+  have cU := tkOCar.compl with outer, memberU
+  have un := tkOCar.union2 with outer, cS, cU
+  have c := tkOCar.compl with outer, un
+  have e : A ∖ ((A ∖ S) ∪ (A ∖ U)) = S ∩ U
+    ext x
+    constructor
+    . intro h
+      obtain ⟨xA, xn⟩ := difference.membership.forward with h
+      have xS : x ∈ S
+        by_contra no
+        apply xn
+        have d := difference.membership.backward at A, S, x with ⟨xA, no⟩
+        simp [d]
+      have xU : x ∈ U
+        by_contra no
+        apply xn
+        have d := difference.membership.backward at A, U, x with ⟨xA, no⟩
+        simp [d]
+      exact ⟨xS, xU⟩
+    . intro h
+      obtain ⟨xS, xU⟩ := h
+      have xA := sA with x, xS
+      have xn : x ∉ (A ∖ S) ∪ (A ∖ U)
+        intro hu
+        have c2 := union2.membership.forward with hu
+        cases c2 with d1 | d2
+        . obtain ⟨_, n1⟩ := difference.membership.forward with d1
+          exact n1 with xS
+        . obtain ⟨_, n2⟩ := difference.membership.forward with d2
+          exact n2 with xU
+      exact difference.membership.backward with ⟨xA, xn⟩
+  rw e at c
+  exact c
+
+theorem tkOCar.prefix (A m f : Set, n : Nat)
+  requires outer : OuterMeasure(A, m)
+  requires sets : ∀ k ∈ ℕ, f(k) ∈ caratheodorySets(A, m)
+  shows ⋃(valuesOn(f, n)) ∈ caratheodorySets(A, m)
+proof
+  induction n
+  | zero =>
+    have ca := tkOCar.carrier with outer
+    have c := tkOCar.compl with outer, ca
+    have e : A ∖ A = ⋃(valuesOn(f, zero))
+      unfold zero
+      rw valuesOn.union_empty
+      ext x
+      constructor
+      . intro h
+        obtain ⟨xA, xnA⟩ := difference.membership.forward with h
+        exfalso
+        exact xnA with xA
+      . intro h
+        simp at h
+    rw e at c
+    exact c
+  | succ(k) using ih =>
+    have kN : k ∈ ℕ by typecheck
+    have shapeK : succ(k) = k ∪ {k}
+      ext x
+      simp
+    rw shapeK
+    rw valuesOn.union_insert
+    exact tkOCar.union2 with outer, ih, (sets with k, kN)
+
+theorem tkOCar.term_member (A m f T i : Set)
+  requires outer : OuterMeasure(A, m)
+  requires insideT : T ⊆ A
+  requires member : i ∈ ℕ
+  shows measureSequence(m, interSequence(f, T))(i) ∈ ennreal
+proof
+  rw measureSequence.apply with member
+  rw interSequence.apply with member
+  have sub : f(i) ∩ T ⊆ A
+    intros x hx
+    obtain ⟨_, xT⟩ := hx
+    exact insideT with x, xT
+  exact tkOOuter.member with outer, sub
+
+-- On a disjoint sequence of Carathéodory sets, m(T ∩ ⋃_{k<n} f(k)) is the
+-- sum of the m(f(k) ∩ T) for k < n.
+theorem tkOCar.prefix_sum (A m f T : Set, n : Nat)
+  requires outer : OuterMeasure(A, m)
+  requires sets : ∀ k ∈ ℕ, f(k) ∈ caratheodorySets(A, m)
+  requires disjoint : PairwiseDisjointSequence(f)
+  requires insideT : T ⊆ A
+  shows m(T ∩ ⋃(valuesOn(f, n))) =
+    ennFiniteSum(measureSequence(m, interSequence(f, T)), n)
+proof
+  induction n
+  | zero =>
+    unfold zero
+    rw valuesOn.union_empty
+    rw ennFiniteSum.empty
+    have e : T ∩ ∅ = ∅
+      ext x
+      simp
+    rw e
+    obtain ⟨_, emp, _, _⟩ := outer
+    exact emp
+  | succ(k) using ih =>
+    have kN : k ∈ ℕ by typecheck
+    have shapeK : succ(k) = k ∪ {k}
+      ext x
+      simp
+    have finK := Finite.natural at k
+    have fresh : k ∉ k
+      intro bad
+      exact membership.irreflexive with bad
+    have vU : ∀ j ∈ k ∪ {k}, measureSequence(m, interSequence(f, T))(j) ∈ ennreal
+      intros j hj
+      have c := union2.membership.forward with hj
+      cases c with a | b
+      . exact tkOCar.term_member with outer, insideT, (natural.member at k, j with a)
+      . simp at b
+        rw b
+        exact tkOCar.term_member with outer, insideT, kN
+    rw shapeK
+    rw ennFiniteSum.insert with finK, vU, fresh
+    rw ← ih
+    rw measureSequence.apply with kN
+    rw interSequence.apply with kN
+    rw valuesOn.union_insert
+    have i2 : T ∩ (⋃(valuesOn(f, k)) ∪ f(k)) ⊆ A
+      intros x hx
+      obtain ⟨xT, _⟩ := hx
+      exact insideT with x, xT
+    have sp := tkOCar.split with (sets with k, kN), i2
+    have e1 : (T ∩ (⋃(valuesOn(f, k)) ∪ f(k))) ∩ f(k) = f(k) ∩ T
+      ext x
+      constructor
+      . intro h
+        obtain ⟨a, xf⟩ := h
+        obtain ⟨xT, _⟩ := a
+        exact ⟨xf, xT⟩
+      . intro h
+        obtain ⟨xf, xT⟩ := h
+        have xu : x ∈ ⋃(valuesOn(f, k)) ∪ f(k) by simp [xf]
+        exact ⟨⟨xT, xu⟩, xf⟩
+    have e2 : (T ∩ (⋃(valuesOn(f, k)) ∪ f(k))) ∖ f(k) = T ∩ ⋃(valuesOn(f, k))
+      ext x
+      constructor
+      . intro h
+        obtain ⟨a, xnf⟩ := difference.membership.forward with h
+        obtain ⟨xT, xu⟩ := a
+        have c := union2.membership.forward with xu
+        cases c with xP | xf
+        . exact ⟨xT, xP⟩
+        . exfalso
+          exact xnf with xf
+      . intro h
+        obtain ⟨xT, xP⟩ := h
+        have xnf : x ∉ f(k)
+          intro xf
+          obtain ⟨E, EIn, xE⟩ := union.membership.forward with xP
+          obtain ⟨j, hj, e⟩ := valuesOn.membership.forward with EIn
+          rw ← e at xE
+          have jN : j ∈ ℕ := natural.member at k, j with hj
+          have ne : j ≠ k
+            intro eq
+            rw eq at hj
+            exact membership.irreflexive with hj
+          have d := disjoint with j, jN, k, kN, ne
+          unfold Disjoint at d
+          have both : x ∈ f(j) ∩ f(k) := ⟨xE, xf⟩
+          rw d at both
+          simp at both
+        have xu : x ∈ ⋃(valuesOn(f, k)) ∪ f(k) by simp [xP]
+        exact difference.membership.backward with ⟨⟨xT, xu⟩, xnf⟩
+    rw [e1, e2] at sp
+    have i3 : T ∩ ⋃(valuesOn(f, k)) ⊆ A
+      intros x hx
+      obtain ⟨xT, _⟩ := hx
+      exact insideT with x, xT
+    have i4 : f(k) ∩ T ⊆ A
+      intros x hx
+      obtain ⟨_, xT⟩ := hx
+      exact insideT with x, xT
+    have m3 := tkOOuter.member with outer, i3
+    have m4 := tkOOuter.member with outer, i4
+    rw ennAdd.comm with m3, m4
+    exact sp
+
+theorem tkOCar.union_inside (A m f : Set)
+  requires sets : ∀ k ∈ ℕ, f(k) ∈ caratheodorySets(A, m)
+  shows sequenceUnion(f) ⊆ A
+proof
+  intros x hx
+  unfold sequenceUnion at hx
+  obtain ⟨E, EIn, xE⟩ := union.membership.forward with hx
+  obtain ⟨j, hj, e⟩ := valuesOn.membership.forward with EIn
+  rw ← e at xE
+  have sub := tkOCar.inside with (sets with j, hj)
+  exact sub with x, xE
+
+-- Σₖ m(f(k) ∩ T) + m(T ∖ ⋃ₖ f(k)) ≤ m(T) for a disjoint sequence of
+-- Carathéodory sets.
+theorem tkOCar.sequence_le (A m f T : Set)
+  requires outer : OuterMeasure(A, m)
+  requires sets : ∀ k ∈ ℕ, f(k) ∈ caratheodorySets(A, m)
+  requires disjoint : PairwiseDisjointSequence(f)
+  requires insideT : T ⊆ A
+  shows EnnLe(ennAdd(ennTsum(measureSequence(m, interSequence(f, T)), ℕ),
+    m(T ∖ sequenceUnion(f))), m(T))
+proof
+  have vals : ∀ i ∈ ℕ, measureSequence(m, interSequence(f, T))(i) ∈ ennreal
+    intros i hi
+    exact tkOCar.term_member with outer, insideT, hi
+  rw ennTsum.nat_eq_sup with vals
+  unfold ennSupOn
+  have iD : T ∖ sequenceUnion(f) ⊆ A
+    intros x hx
+    obtain ⟨xT, _⟩ := difference.membership.forward with hx
+    exact insideT with x, xT
+  have cM := tkOOuter.member with outer, iD
+  have tM := tkOOuter.member with outer, insideT
+  have pre : ∀ n ∈ ℕ, ennPartialSums(measureSequence(m, interSequence(f, T)))(n) = m(T ∩ ⋃(valuesOn(f, n)))
+    intros n hn
+    have nNat : Nat(n) by exact hn
+    rw ennPartialSums.apply with hn
+    have ps := tkOCar.prefix_sum at A, m, f, T, n with outer, sets, disjoint, insideT
+    symm
+    exact ps
+  have iP : ∀ n ∈ ℕ, T ∩ ⋃(valuesOn(f, n)) ⊆ A
+    intros n hn x hx
+    obtain ⟨xT, _⟩ := hx
+    exact insideT with x, xT
+  have inside : valuesOn(ennPartialSums(measureSequence(m, interSequence(f, T))), ℕ) ⊆ ennreal
+    intros s hs
+    obtain ⟨n, hn, e⟩ := valuesOn.membership.forward with hs
+    rw ← e
+    rw pre with n, hn
+    exact tkOOuter.member with outer, (iP with n, hn)
+  have zN : (0:N) ∈ ℕ by typecheck
+  have nonempty : ∃ s, s ∈ valuesOn(ennPartialSums(measureSequence(m, interSequence(f, T))), ℕ)
+    have v0 : ennPartialSums(measureSequence(m, interSequence(f, T)))((0:N)) ∈ valuesOn(ennPartialSums(measureSequence(m, interSequence(f, T))), ℕ) := valuesOn.membership.backward with ⟨(0:N), zN, rfl⟩
+    exact ⟨ennPartialSums(measureSequence(m, interSequence(f, T)))((0:N)), v0⟩
+  apply tkOEnn.sup_add_le with inside, cM, tM, nonempty
+  intros s hs
+  obtain ⟨n, hn, e⟩ := valuesOn.membership.forward with hs
+  rw ← e
+  rw pre with n, hn
+  have nNat : Nat(n) by exact hn
+  have pC := tkOCar.prefix at A, m, f, n with outer, sets
+  have sp := tkOCar.split with pC, insideT
+  have iQ : T ∖ ⋃(valuesOn(f, n)) ⊆ A
+    intros x hx
+    obtain ⟨xT, _⟩ := difference.membership.forward with hx
+    exact insideT with x, xT
+  have sub : T ∖ sequenceUnion(f) ⊆ T ∖ ⋃(valuesOn(f, n))
+    intros x hx
+    obtain ⟨xT, xnF⟩ := difference.membership.forward with hx
+    have xnP : x ∉ ⋃(valuesOn(f, n))
+      intro xP
+      apply xnF
+      obtain ⟨E, EIn, xE⟩ := union.membership.forward with xP
+      obtain ⟨j, hj, e2⟩ := valuesOn.membership.forward with EIn
+      have jN : j ∈ ℕ := natural.member at n, j with hj
+      have inV : f(j) ∈ valuesOn(f, ℕ) := valuesOn.membership.backward with ⟨j, jN, rfl⟩
+      rw ← e2 at xE
+      unfold sequenceUnion
+      exact union.membership.backward with ⟨f(j), inV, xE⟩
+    exact difference.membership.backward with ⟨xT, xnP⟩
+  have l := tkOOuter.mono with outer, iQ, sub
+  have pM := tkOOuter.member with outer, (iP with n, hn)
+  have a := ennAdd.mono with (EnnLe.reflexive with pM), l
+  rw ← sp at a
+  exact a
+
+theorem tkOCar.inter_union (f T : Set)
+  shows sequenceUnion(interSequence(f, T)) = T ∩ sequenceUnion(f)
+proof
+  unfold sequenceUnion
+  ext x
+  constructor
+  . intro h
+    obtain ⟨E, EIn, xE⟩ := union.membership.forward with h
+    obtain ⟨j, hj, e⟩ := valuesOn.membership.forward with EIn
+    rw ← e at xE
+    rw interSequence.apply with hj at xE
+    obtain ⟨xf, xT⟩ := xE
+    have inV : f(j) ∈ valuesOn(f, ℕ) := valuesOn.membership.backward with ⟨j, hj, rfl⟩
+    exact ⟨xT, (union.membership.backward with ⟨f(j), inV, xf⟩)⟩
+  . intro h
+    obtain ⟨xT, xU⟩ := h
+    obtain ⟨E, EIn, xE⟩ := union.membership.forward with xU
+    obtain ⟨j, hj, e⟩ := valuesOn.membership.forward with EIn
+    rw ← e at xE
+    have inV : interSequence(f, T)(j) ∈ valuesOn(interSequence(f, T), ℕ) := valuesOn.membership.backward with ⟨j, hj, rfl⟩
+    have xI : x ∈ interSequence(f, T)(j)
+      rw interSequence.apply with hj
+      exact ⟨xE, xT⟩
+    exact union.membership.backward with ⟨interSequence(f, T)(j), inV, xI⟩
+
+theorem tkOCar.sequence_union (A m f : Set)
+  requires outer : OuterMeasure(A, m)
+  requires sets : ∀ k ∈ ℕ, f(k) ∈ caratheodorySets(A, m)
+  requires disjoint : PairwiseDisjointSequence(f)
+  shows sequenceUnion(f) ∈ caratheodorySets(A, m)
+proof
+  have fA := tkOCar.union_inside with sets
+  apply tkOCar.of_le with outer, fA
+  intros T hT
+  have tA := (powerset.membership_iff at T, A).forward with hT
+  have o := outer
+  obtain ⟨_, _, _, sub⟩ := o
+  have parts : ∀ n ∈ ℕ, interSequence(f, T)(n) ∈ 𝒫(A)
+    intros n hn
+    rw interSequence.apply with hn
+    have s : f(n) ∩ T ⊆ A
+      intros x hx
+      obtain ⟨_, xT⟩ := hx
+      exact tA with x, xT
+    exact (powerset.membership_iff at f(n) ∩ T, A).backward with s
+  have l1 := sub with interSequence(f, T), parts
+  rw tkOCar.inter_union at l1
+  have iD : T ∖ sequenceUnion(f) ⊆ A
+    intros x hx
+    obtain ⟨xT, _⟩ := difference.membership.forward with hx
+    exact tA with x, xT
+  have cM := tkOOuter.member with outer, iD
+  have l2 := ennAdd.mono with l1, (EnnLe.reflexive with cM)
+  have l3 := tkOCar.sequence_le with outer, sets, disjoint, tA
+  exact EnnLe.transitive with l2, l3
+
+theorem tkOCar.additive (A m f : Set)
+  requires outer : OuterMeasure(A, m)
+  requires sets : ∀ k ∈ ℕ, f(k) ∈ caratheodorySets(A, m)
+  requires disjoint : PairwiseDisjointSequence(f)
+  shows m(sequenceUnion(f)) = ennTsum(measureSequence(m, f), ℕ)
+proof
+  have fA := tkOCar.union_inside with sets
+  have o := outer
+  obtain ⟨_, emp, _, sub⟩ := o
+  have parts : ∀ n ∈ ℕ, f(n) ∈ 𝒫(A)
+    intros n hn
+    obtain ⟨p, _⟩ := caratheodorySets.membership.forward with (sets with n, hn)
+    exact p
+  have l1 := sub with f, parts
+  have l2 := tkOCar.sequence_le with outer, sets, disjoint, fA
+  have e : sequenceUnion(f) ∖ sequenceUnion(f) = ∅
+    ext x
+    constructor
+    . intro h
+      obtain ⟨a, b⟩ := difference.membership.forward with h
+      exfalso
+      exact b with a
+    . intro h
+      simp at h
+  rw [e, emp] at l2
+  have vals : ∀ i ∈ ℕ, measureSequence(m, interSequence(f, sequenceUnion(f)))(i) ∈ ennreal
+    intros i hi
+    exact tkOCar.term_member with outer, fA, hi
+  have tM := ennTsum.member with vals
+  rw ennAdd.zero with tM at l2
+  have same : ∀ i ∈ ℕ, measureSequence(m, interSequence(f, sequenceUnion(f)))(i) = measureSequence(m, f)(i)
+    intros i hi
+    rw measureSequence.apply at m, interSequence(f, sequenceUnion(f)), i with hi
+    rw measureSequence.apply at m, f, i with hi
+    rw interSequence.apply with hi
+    have ee : f(i) ∩ sequenceUnion(f) = f(i)
+      ext x
+      constructor
+      . intro h
+        obtain ⟨a, _⟩ := h
+        exact a
+      . intro h
+        have inV : f(i) ∈ valuesOn(f, ℕ) := valuesOn.membership.backward with ⟨i, hi, rfl⟩
+        have xU : x ∈ sequenceUnion(f)
+          unfold sequenceUnion
+          exact union.membership.backward with ⟨f(i), inV, h⟩
+        exact ⟨h, xU⟩
+    rw ee
+  rw ennTsum.congr with same at l2
+  exact EnnLe.antisymmetric with l1, l2
+
 -- The Carathéodory-measurable sets of an outer measure form a σ-algebra,
 -- and the outer measure is a measure on them (Mathlib's
 -- OuterMeasure.caratheodory and OuterMeasure.toMeasure).
@@ -3444,20 +4176,957 @@ theorem caratheodorySets.sigma (A m : Set)
   requires outer : OuterMeasure(A, m)
   shows SigmaAlgebra(A, caratheodorySets(A, m))
 proof
-  sorry
-
-theorem caratheodorySets.measure (A m : Set)
-  requires outer : OuterMeasure(A, m)
-  shows Measure(MeasurableSpace.mk(A, caratheodorySets(A, m)),
-    restrictTo(m, caratheodorySets(A, m)))
-proof
-  sorry
+  have sub : caratheodorySets(A, m) ⊆ 𝒫(A)
+    intros S hS
+    obtain ⟨p, _⟩ := caratheodorySets.membership.forward with hS
+    exact p
+  have dk : DynkinSystem(A, caratheodorySets(A, m))
+    unfold DynkinSystem
+    refine ⟨sub, (tkOCar.carrier with outer), ?_, ?_⟩
+    . intros S hS
+      exact tkOCar.compl with outer, hS
+    . intros f sets disjoint
+      exact tkOCar.sequence_union with outer, sets, disjoint
+  have pi : PiSystem(caratheodorySets(A, m))
+    unfold PiSystem
+    intros S hS U hU
+    exact tkOCar.inter with outer, hS, hU
+  exact tkGDynkin.sigma with dk, pi
 
 -- Section: Lebesgue measure on ℝ
+
+-- Helpers: cutting interval covers at a point.
+def tkOLeIdx (b B : Set) : Set := { k ∈ ℕ | (b(k):R) ≤ (B:R) }
+
+theorem tkOSeq.piecewise (S f g : Set)
+  requires valuesF : ∀ k ∈ ℕ, f(k) ∈ ℝ
+  requires valuesG : ∀ k ∈ ℕ, g(k) ∈ ℝ
+  shows piecewiseOn(ℕ, S, f, g) ∈ realSequences
+proof
+  have fn : FunctionBetween(piecewiseOn(ℕ, S, f, g), ℕ, ℝ)
+    apply FunctionBetween.of_graph
+    . intros p hp
+      obtain ⟨pIn, alt⟩ := piecewiseOn.membership.forward with hp
+      obtain ⟨bound, a, ha, b, hb, pEq⟩ := product.membership.forward with pIn
+      have bR : b ∈ ℝ
+        have c := union2.membership.forward with hb
+        cases c with vf | vg
+        . obtain ⟨i, hi, e⟩ := valuesOn.membership.forward with vf
+          rw ← e
+          exact valuesF with i, hi
+        . obtain ⟨i, hi, e⟩ := valuesOn.membership.forward with vg
+          rw ← e
+          exact valuesG with i, hi
+      exact ⟨a, ha, b, bR, pEq⟩
+    . exact piecewiseOn.functional at ℕ, S, f, g
+    . intros x hx
+      by_cases inS : x ∈ S
+      . have fv : f(x) ∈ valuesOn(f, ℕ) ∪ valuesOn(g, ℕ)
+          have v : f(x) ∈ valuesOn(f, ℕ) := valuesOn.membership.backward with ⟨x, hx, rfl⟩
+          simp
+        have pr := product.pair with hx, fv
+        have edge : (x, f(x)) ∈ piecewiseOn(ℕ, S, f, g)
+          apply piecewiseOn.membership.backward
+          refine ⟨pr, ?_⟩
+          left
+          simp [fst.pair, snd.pair]
+        exact ⟨f(x), (valuesF with x, hx), edge⟩
+      . have gv : g(x) ∈ valuesOn(f, ℕ) ∪ valuesOn(g, ℕ)
+          have v : g(x) ∈ valuesOn(g, ℕ) := valuesOn.membership.backward with ⟨x, hx, rfl⟩
+          simp
+        have pr := product.pair with hx, gv
+        have edge : (x, g(x)) ∈ piecewiseOn(ℕ, S, f, g)
+          apply piecewiseOn.membership.backward
+          refine ⟨pr, ?_⟩
+          right
+          simp [fst.pair, snd.pair]
+        exact ⟨g(x), (valuesG with x, hx), edge⟩
+  unfold realSequences
+  exact (functionSpace.mem_iff at piecewiseOn(ℕ, S, f, g), ℕ, ℝ).backward with fn
+
+theorem tkOEnn.of_real_nonpos (X : Real)
+  requires nonpos : X ≤ (0:R)
+  shows ennOfReal(X) = realZero
+proof
+  have xR : X ∈ ℝ by typecheck
+  have t := realLess.trichotomy at X, (0:R)
+  cases t with neg | rest
+  . exact ennOfReal.value_neg with xR, neg
+  . cases rest with z | pos
+    . have nn : realZero ≤ X by linarith
+      rw ennOfReal.value_nonneg with xR, nn
+      exact z
+    . exfalso
+      linarith
+
+-- (b − a)⁺ = (min(b, c) − a)⁺ + (b − max(a, c))⁺.
+theorem tkOLen.split (a b c u v : Real)
+  requires low : ((b:R) ≤ (c:R) ∧ u = b) ∨ ((c:R) < (b:R) ∧ u = c)
+  requires high : ((a:R) ≤ (c:R) ∧ v = c) ∨ ((c:R) < (a:R) ∧ v = a)
+  shows ennOfReal(R[b - a]) = ennAdd(ennOfReal(R[u - a]), ennOfReal(R[b - v]))
+proof
+  have zm := ennreal.zero_member
+  cases low with l1 | l2
+  . obtain ⟨bc, ue⟩ := l1
+    rw ue
+    cases high with h1 | h2
+    . obtain ⟨ac, ve⟩ := h1
+      rw ve
+      have np : R[b - c] ≤ (0:R) by linarith
+      rw tkOEnn.of_real_nonpos with np
+      have m := ennOfReal.member at R[b - a]
+      obtain ⟨mm, _⟩ := m
+      rw ennAdd.zero with mm
+    . obtain ⟨ca, ve⟩ := h2
+      rw ve
+      have np : R[b - a] ≤ (0:R) by linarith
+      rw tkOEnn.of_real_nonpos with np
+      rw ennAdd.zero with zm
+  . obtain ⟨cb, ue⟩ := l2
+    rw ue
+    cases high with h1 | h2
+    . obtain ⟨ac, ve⟩ := h1
+      rw ve
+      have p1 : realZero ≤ R[c - a] by linarith
+      have p2 : realZero ≤ R[b - c] by linarith
+      have p3 : realZero ≤ R[b - a] by linarith
+      rw ennOfReal.of_nonneg with p1
+      rw ennOfReal.of_nonneg with p2
+      rw ennOfReal.of_nonneg with p3
+      have r1 : R[c - a] ∈ ℝ by typecheck
+      have r2 : R[b - c] ∈ ℝ by typecheck
+      rw ennAdd.finite with r1, r2, p1, p2
+      ring
+    . obtain ⟨ca, ve⟩ := h2
+      rw ve
+      have np : R[c - a] ≤ (0:R) by linarith
+      rw tkOEnn.of_real_nonpos with np
+      have m := ennOfReal.member at R[b - a]
+      obtain ⟨mm, _⟩ := m
+      rw ennAdd.comm with zm, mm
+      rw ennAdd.zero with mm
+
+theorem tkOOuter.real_value (T : Set)
+  requires inside : T ⊆ ℝ
+  shows realOuterMeasure(T) = realOuter(T)
+proof
+  have tP := (powerset.membership_iff at T, ℝ).backward with inside
+  have edge : (T, realOuter(T)) ∈ realOuterMeasure
+    apply realOuterMeasure.membership.backward
+    exact ⟨T, tP, rfl⟩
+  have pairs : ∀ p ∈ realOuterMeasure, ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨S, hS, pEq⟩ := realOuterMeasure.membership.forward with hp
+    rw ← pEq
+    exact ⟨S, realOuter(S), rfl⟩
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ realOuterMeasure → (a, c) ∈ realOuterMeasure → b = c
+    intros a b c hb hc
+    obtain ⟨k, hk, bEq⟩ := realOuterMeasure.membership.forward with hb
+    obtain ⟨m, hm, cEq⟩ := realOuterMeasure.membership.forward with hc
+    obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ma, cc⟩ := orderedPair.injective with cEq
+    rw [← bb, ← cc, ka, ← ma]
+  exact pairGraph.apply with pairs, functional, edge
+
+theorem intervalLengths.apply (a b k : Set)
+  requires member : k ∈ ℕ
+  shows intervalLengths(a, b)(k) = ennOfReal(R[b(k) - a(k)])
+proof
+  have edge : (k, ennOfReal(R[b(k) - a(k)])) ∈ intervalLengths(a, b)
+    apply intervalLengths.membership.backward
+    exact ⟨k, member, rfl⟩
+  have pairs : ∀ p ∈ intervalLengths(a, b), ∃ x, ∃ y, p = (x, y)
+    intros p hp
+    obtain ⟨j, hj, pEq⟩ := intervalLengths.membership.forward with hp
+    rw ← pEq
+    exact ⟨j, ennOfReal(R[b(j) - a(j)]), rfl⟩
+  have functional : ∀ x, ∀ y, ∀ z, (x, y) ∈ intervalLengths(a, b) → (x, z) ∈ intervalLengths(a, b) → y = z
+    intros x y z hy hz
+    obtain ⟨j, hj, yEq⟩ := intervalLengths.membership.forward with hy
+    obtain ⟨m, hm, zEq⟩ := intervalLengths.membership.forward with hz
+    obtain ⟨ja, yy⟩ := orderedPair.injective with yEq
+    obtain ⟨ma, zz⟩ := orderedPair.injective with zEq
+    rw [← yy, ← zz, ja, ← ma]
+  exact pairGraph.apply with pairs, functional, edge
+
+theorem tkOOuter.real_member (T : Set)
+  shows realOuter(T) ∈ ennreal
+proof
+  have inside : intervalCoverSums(T) ⊆ ennreal
+    intros s hs
+    obtain ⟨sE, _⟩ := intervalCoverSums.membership.forward with hs
+    exact sE
+  obtain ⟨lb, _⟩ := ennInf.greatest_lower with inside
+  obtain ⟨m, _⟩ := lb
+  unfold realOuter
+  exact m
+
+theorem tkOOuter.real_le_cover (T s : Set)
+  requires member : s ∈ intervalCoverSums(T)
+  shows EnnLe(realOuter(T), s)
+proof
+  have inside : intervalCoverSums(T) ⊆ ennreal
+    intros t ht
+    obtain ⟨tE, _⟩ := intervalCoverSums.membership.forward with ht
+    exact tE
+  obtain ⟨lb, _⟩ := ennInf.greatest_lower with inside
+  obtain ⟨_, low⟩ := lb
+  unfold realOuter
+  exact low with s, member
+
+theorem tkOSeq.value (a k : Set)
+  requires sequence : a ∈ realSequences
+  requires member : k ∈ ℕ
+  shows a(k) ∈ ℝ
+proof
+  unfold realSequences at sequence
+  have fn := (functionSpace.mem_iff at a, ℕ, ℝ).forward with sequence
+  exact FunctionBetween.apply_closed with fn, member
+
+theorem tkOOuter.length_member (a b k : Set)
+  requires seqA : a ∈ realSequences
+  requires seqB : b ∈ realSequences
+  requires member : k ∈ ℕ
+  shows intervalLengths(a, b)(k) ∈ ennreal
+proof
+  rw intervalLengths.apply with member
+  have aR := tkOSeq.value with seqA, member
+  have bR := tkOSeq.value with seqB, member
+  have m := ennOfReal.member at R[b(k) - a(k)]
+  obtain ⟨mm, _⟩ := m
+  exact mm
+
+theorem tkOOuter.lengths_member (a b : Set)
+  requires seqA : a ∈ realSequences
+  requires seqB : b ∈ realSequences
+  shows ennTsum(intervalLengths(a, b), ℕ) ∈ ennreal
+proof
+  have vals : ∀ k ∈ ℕ, intervalLengths(a, b)(k) ∈ ennreal
+    intros k hk
+    exact tkOOuter.length_member with seqA, seqB, hk
+  exact ennTsum.member with vals
+
+theorem tkOSeq.cap_low (b k : Set, B : Real)
+  requires sequence : b ∈ realSequences
+  requires member : k ∈ ℕ
+  shows ((b(k):R) ≤ (B:R) ∧ piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B})(k) = b(k)) ∨
+    ((B:R) < (b(k):R) ∧ piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B})(k) = B)
+proof
+  have bR := tkOSeq.value with sequence, member
+  by_cases inS : k ∈ tkOLeIdx(b, B)
+  . obtain ⟨_, le⟩ := tkOLeIdx.membership.forward with inS
+    left
+    exact ⟨le, (piecewiseOn.apply_in with member, inS)⟩
+  . right
+    have lt : (B:R) < (b(k):R)
+      by_contra no
+      apply inS
+      have le : (b(k):R) ≤ (B:R) by linarith
+      exact tkOLeIdx.membership.backward with ⟨member, le⟩
+    rw piecewiseOn.apply_out with member, inS
+    rw constGraph.apply with member
+    exact ⟨lt, rfl⟩
+
+theorem tkOSeq.cap_high (a k : Set, B : Real)
+  requires sequence : a ∈ realSequences
+  requires member : k ∈ ℕ
+  shows ((a(k):R) ≤ (B:R) ∧ piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a)(k) = B) ∨
+    ((B:R) < (a(k):R) ∧ piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a)(k) = a(k))
+proof
+  have aR := tkOSeq.value with sequence, member
+  by_cases inS : k ∈ tkOLeIdx(a, B)
+  . obtain ⟨_, le⟩ := tkOLeIdx.membership.forward with inS
+    left
+    rw piecewiseOn.apply_in with member, inS
+    rw constGraph.apply with member
+    exact ⟨le, rfl⟩
+  . right
+    have lt : (B:R) < (a(k):R)
+      by_contra no
+      apply inS
+      have le : (a(k):R) ≤ (B:R) by linarith
+      exact tkOLeIdx.membership.backward with ⟨member, le⟩
+    exact ⟨lt, (piecewiseOn.apply_out with member, inS)⟩
+
+-- The ray (−∞, B) splits every set additively for the Lebesgue outer
+-- measure: each cover by intervals is cut at B.
+theorem tkOOuter.ray_caratheodory (B : Real)
+  requires outer : OuterMeasure(ℝ, realOuterMeasure)
+  shows realIio(B) ∈ caratheodorySets(ℝ, realOuterMeasure)
+proof
+  have iA : realIio(B) ⊆ ℝ
+    intros x hx
+    obtain ⟨xR, _⟩ := realIio.membership.forward with hx
+    exact xR
+  apply tkOCar.of_le with outer, iA
+  intros T hT
+  have tA := (powerset.membership_iff at T, ℝ).forward with hT
+  have i1 : T ∩ realIio(B) ⊆ ℝ
+    intros x hx
+    obtain ⟨xT, _⟩ := hx
+    exact tA with x, xT
+  have i2 : T ∖ realIio(B) ⊆ ℝ
+    intros x hx
+    obtain ⟨xT, _⟩ := difference.membership.forward with hx
+    exact tA with x, xT
+  rw tkOOuter.real_value with tA
+  rw tkOOuter.real_value with i1
+  rw tkOOuter.real_value with i2
+  have cM := ennAdd.member with (tkOOuter.real_member at T ∩ realIio(B)), (tkOOuter.real_member at T ∖ realIio(B))
+  have inside : intervalCoverSums(T) ⊆ ennreal
+    intros t ht
+    obtain ⟨tE, _⟩ := intervalCoverSums.membership.forward with ht
+    exact tE
+  obtain ⟨_, great⟩ := ennInf.greatest_lower with inside
+  have bR : B ∈ ℝ by typecheck
+  have cV : ∀ k ∈ ℕ, (ℕ × {B})(k) ∈ ℝ
+    intros k hk
+    rw constGraph.apply with hk
+    exact bR
+  have lower : EnnLowerBound(intervalCoverSums(T), ennAdd(realOuter(T ∩ realIio(B)), realOuter(T ∖ realIio(B))))
+    unfold EnnLowerBound
+    refine ⟨cM, ?_⟩
+    intros s hs
+    obtain ⟨sE, a, aS, b, bS, cover, sEq⟩ := intervalCoverSums.membership.forward with hs
+    have aV : ∀ k ∈ ℕ, a(k) ∈ ℝ
+      intros k hk
+      exact tkOSeq.value with aS, hk
+    have bV : ∀ k ∈ ℕ, b(k) ∈ ℝ
+      intros k hk
+      exact tkOSeq.value with bS, hk
+    have b1S := tkOSeq.piecewise at tkOLeIdx(b, B), b, ℕ × {B} with bV, cV
+    have a2S := tkOSeq.piecewise at tkOLeIdx(a, B), ℕ × {B}, a with cV, aV
+    have cover1 : T ∩ realIio(B) ⊆ ⋃(coverIntervals(a, piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B})))
+      intros x hx
+      obtain ⟨xT, xI⟩ := hx
+      obtain ⟨xR, xB⟩ := realIio.membership.forward with xI
+      have xU := cover with x, xT
+      obtain ⟨E, EIn, xE⟩ := union.membership.forward with xU
+      obtain ⟨k, hk, e⟩ := coverIntervals.membership.forward with EIn
+      rw ← e at xE
+      obtain ⟨_, lo, hi⟩ := realIcc.membership.forward with xE
+      have akR := aV with k, hk
+      have bkR := bV with k, hk
+      have c := tkOSeq.cap_low at b, k, B with bS, hk
+      have hi2 : (x:R) ≤ (piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B})(k):R)
+        cases c with c1 | c2
+        . obtain ⟨_, ce⟩ := c1
+          rw ce
+          exact hi
+        . obtain ⟨_, ce⟩ := c2
+          rw ce
+          linarith
+      have xE2 := realIcc.membership.backward at a(k), piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B})(k), x with ⟨xR, lo, hi2⟩
+      have EIn2 : realIcc(a(k), piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B})(k)) ∈ coverIntervals(a, piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B})) := coverIntervals.membership.backward with ⟨k, hk, rfl⟩
+      exact union.membership.backward with ⟨realIcc(a(k), piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B})(k)), EIn2, xE2⟩
+    have cover2 : T ∖ realIio(B) ⊆ ⋃(coverIntervals(piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a), b))
+      intros x hx
+      obtain ⟨xT, xnI⟩ := difference.membership.forward with hx
+      have xR := tA with x, xT
+      have xB : (B:R) ≤ (x:R)
+        by_contra no
+        apply xnI
+        have lt : (x:R) < (B:R) by linarith
+        exact realIio.membership.backward with ⟨xR, lt⟩
+      have xU := cover with x, xT
+      obtain ⟨E, EIn, xE⟩ := union.membership.forward with xU
+      obtain ⟨k, hk, e⟩ := coverIntervals.membership.forward with EIn
+      rw ← e at xE
+      obtain ⟨_, lo, hi⟩ := realIcc.membership.forward with xE
+      have akR := aV with k, hk
+      have bkR := bV with k, hk
+      have c := tkOSeq.cap_high at a, k, B with aS, hk
+      have lo2 : (piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a)(k):R) ≤ (x:R)
+        cases c with c1 | c2
+        . obtain ⟨_, ce⟩ := c1
+          rw ce
+          exact xB
+        . obtain ⟨_, ce⟩ := c2
+          rw ce
+          exact lo
+      have xE2 := realIcc.membership.backward at piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a)(k), b(k), x with ⟨xR, lo2, hi⟩
+      have EIn2 : realIcc(piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a)(k), b(k)) ∈ coverIntervals(piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a), b) := coverIntervals.membership.backward with ⟨k, hk, rfl⟩
+      exact union.membership.backward with ⟨realIcc(piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a)(k), b(k)), EIn2, xE2⟩
+    have s1M := tkOOuter.lengths_member with aS, b1S
+    have s2M := tkOOuter.lengths_member with a2S, bS
+    have s1In := intervalCoverSums.membership.backward at T ∩ realIio(B), ennTsum(intervalLengths(a, piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B})), ℕ) with ⟨s1M, a, aS, piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B}), b1S, cover1, rfl⟩
+    have s2In := intervalCoverSums.membership.backward at T ∖ realIio(B), ennTsum(intervalLengths(piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a), b), ℕ) with ⟨s2M, piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a), a2S, b, bS, cover2, rfl⟩
+    have l1 := tkOOuter.real_le_cover with s1In
+    have l2 := tkOOuter.real_le_cover with s2In
+    have vals1 : ∀ k ∈ ℕ, intervalLengths(a, piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B}))(k) ∈ ennreal
+      intros k hk
+      exact tkOOuter.length_member with aS, b1S, hk
+    have vals2 : ∀ k ∈ ℕ, intervalLengths(piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a), b)(k) ∈ ennreal
+      intros k hk
+      exact tkOOuter.length_member with a2S, bS, hk
+    have pointwise : ∀ k ∈ ℕ, intervalLengths(a, b)(k) = ennAdd(intervalLengths(a, piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B}))(k), intervalLengths(piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a), b)(k))
+      intros k hk
+      rw intervalLengths.apply at a, b, k with hk
+      rw intervalLengths.apply at a, piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B}), k with hk
+      rw intervalLengths.apply at piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a), b, k with hk
+      have akR : Real(a(k)) by exact (aV with k, hk)
+      have bkR : Real(b(k)) by exact (bV with k, hk)
+      have uR : Real(piecewiseOn(ℕ, tkOLeIdx(b, B), b, ℕ × {B})(k)) by exact (tkOSeq.value with b1S, hk)
+      have vR : Real(piecewiseOn(ℕ, tkOLeIdx(a, B), ℕ × {B}, a)(k)) by exact (tkOSeq.value with a2S, hk)
+      have low := tkOSeq.cap_low at b, k, B with bS, hk
+      have high := tkOSeq.cap_high at a, k, B with aS, hk
+      exact tkOLen.split with low, high
+    have sum := ennTsum.add with vals1, vals2, pointwise
+    rw [sEq, sum]
+    exact ennAdd.mono with l1, l2
+  have g := great with ennAdd(realOuter(T ∩ realIio(B)), realOuter(T ∖ realIio(B))), lower
+  have same : realOuter(T) = ennInf(intervalCoverSums(T))
+    unfold realOuter
+    rfl
+  rw same
+  exact g
+
+-- Helpers: countable subadditivity, by covers within ε/2ⁿ⁺¹ of the
+-- outer measure merged along a bijection ℕ → ℕ × ℕ.
+theorem tkOEnn.inf_approx (S x d : Set)
+  requires inside : S ⊆ ennreal
+  requires value : ennInf(S) = x
+  requires real : x ∈ ℝ
+  requires realD : d ∈ ℝ
+  requires positive : (0:R) < (d:R)
+  shows ∃ s ∈ S, EnnLe(s, R[x + d])
+proof
+  have xReal : Real(x) by exact real
+  have dReal : Real(d) by exact realD
+  obtain ⟨lb, great⟩ := ennInf.greatest_lower with inside
+  obtain ⟨xM, _⟩ := lb
+  rw value at xM
+  obtain ⟨_, x0⟩ := ennreal.finite with xM, (ennreal.not_top_of_real with real)
+  have yR : R[x + d] ∈ ℝ by typecheck
+  have y0 : realZero ≤ R[x + d] by linarith
+  have yM := ennreal.of_real with yR, y0
+  by_contra none
+  have lower : EnnLowerBound(S, R[x + d])
+    unfold EnnLowerBound
+    refine ⟨yM, ?_⟩
+    intros s hs
+    have sM := inside with s, hs
+    have t := EnnLe.total with sM, yM
+    cases t with le | ge
+    . exfalso
+      apply none
+      exact ⟨s, hs, le⟩
+    . exact ge
+  have g := great with R[x + d], lower
+  rw value at g
+  obtain ⟨_, _, _, le, _⟩ := tkOEnn.to_real with g, (ennreal.not_top_of_real with real)
+  linarith
+
+theorem tkOEnn.le_of_eps (x S : Set)
+  requires member : x ∈ ennreal
+  requires real : S ∈ ℝ
+  requires nonneg : realZero ≤ S
+  requires bound : ∀ e ∈ ℝ, (0:R) < (e:R) → EnnLe(x, R[S + e])
+  shows EnnLe(x, S)
+proof
+  have sReal : Real(S) by exact real
+  have oneR : (1:R) ∈ ℝ by typecheck
+  have b1 := bound with (1:R), oneR, realZero.lt_one
+  have s1R : R[S + 1] ∈ ℝ by typecheck
+  obtain ⟨_, xR, _, x1, x0⟩ := tkOEnn.to_real with b1, (ennreal.not_top_of_real with s1R)
+  have xReal : Real(x) by exact xR
+  apply tkOEnn.of_real with xR, real, x0
+  by_contra no
+  have gap : (0:R) < R[x - S] by linarith
+  have eR : half(R[x - S]) ∈ ℝ by typecheck
+  have hp := half.positive with gap
+  have hs := half.add_self at R[x - S]
+  have b := bound with half(R[x - S]), eR, hp
+  have seR : R[S + half(R[x - S])] ∈ ℝ by typecheck
+  obtain ⟨_, _, _, le, _⟩ := tkOEnn.to_real with b, (ennreal.not_top_of_real with seR)
+  linarith
+
+-- The budget e/2^(n+1): positive terms summing to e in [0, ∞].
+theorem tkOBudget.facts (e : Real)
+  requires positive : (0:R) < e
+  shows (∀ n ∈ ℕ, mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n) ∈ ℝ ∧
+      (0:R) < mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n)) ∧
+    ennTsum(mulSequence(constantSequence(half(e)), geometricTerms(half((1:R)))), ℕ) = e
+proof
+  have hR := half.real at e
+  have h1R := half.real at (1:R)
+  have hp := half.positive with positive
+  have h1p := half.positive with realZero.lt_one
+  have cs := constantSequence.sequence at half(e)
+  have gs := geometricTerms.sequence at half((1:R))
+  have vals : ∀ n ∈ ℕ, mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n) ∈ ℝ ∧
+      (0:R) < mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n)
+    intros n hn
+    have nNat : Nat(n) by exact hn
+    have cv := constantSequence.value at half(e), n
+    have gv := geometricTerms.value at half((1:R)), n with *
+    have pR := realPow.real at half((1:R)), n with *
+    have pp := realPow.positive at half((1:R)), n with h1p
+    have cReal : Real(constantSequence(half(e))(n)) by
+      rw cv
+      exact hR
+    have gReal : Real(geometricTerms(half((1:R)))(n)) by
+      rw gv
+      exact pR
+    have mv := mulSequence.value at constantSequence(half(e)), geometricTerms(half((1:R))), n with cs, gs, cReal, gReal
+    rw [mv, cv, gv]
+    have prodR : R[half(e) * realPow(half((1:R)), n)] ∈ ℝ by typecheck
+    refine ⟨prodR, ?_⟩
+    exact realMulValue.positive with hp, pp
+  refine ⟨vals, ?_⟩
+  have sums := SumsTo.scale at geometricTerms(half((1:R))), (2:R), half(e) with geometricSeries.half_sums_to_two
+  have two : half(e) * (2:R) = e
+    have a := half.add_self at e
+    linarith
+  rw two at sums
+  have seq := mulSequence.sequence at constantSequence(half(e)), geometricTerms(half((1:R))) with cs, gs
+  have nonneg : ∀ n ∈ ℕ, realZero ≤ mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n)
+    intros n hn
+    obtain ⟨_, p⟩ := vals with n, hn
+    linarith
+  have hs := RealHasSum.of_nonneg_sums_to with seq, nonneg, sums
+  have values : ∀ n ∈ ℕ, mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n) ∈ ℝ
+    intros n hn
+    obtain ⟨r, _⟩ := vals with n, hn
+    exact r
+  exact ennTsum.of_hasSum with values, nonneg, hs
+
+-- Covers of A by intervals with total length at most t; for a sequence
+-- of sets f(n) and bounds t(n), the chosen covers c(…), merged along a
+-- bijection σ : ℕ → ℕ × ℕ.
+def tkOGoodCovers (A t : Set) : Set :=
+  { q ∈ realSequences × realSequences |
+    A ⊆ ⋃(coverIntervals(fst(q), snd(q))) ∧
+    EnnLe(ennTsum(intervalLengths(fst(q), snd(q)), ℕ), t) }
+def tkOGoodFamily (f t : Set) : Set := { tkOGoodCovers(f(n), t(n)) | n ∈ ℕ }
+def tkOCoverOf (c f t n : Set) : Set := c(tkOGoodCovers(f(n), t(n)))
+def tkOMergeLow (c f t s : Set) : Set :=
+  { (k, fst(tkOCoverOf(c, f, t, fst(s(k))))(snd(s(k)))) | k ∈ ℕ }
+def tkOMergeHigh (c f t s : Set) : Set :=
+  { (k, snd(tkOCoverOf(c, f, t, fst(s(k))))(snd(s(k)))) | k ∈ ℕ }
+def tkOLenGrid (c f t : Set) : Set :=
+  { (p, intervalLengths(fst(tkOCoverOf(c, f, t, fst(p))), snd(tkOCoverOf(c, f, t, fst(p))))(snd(p))) | p ∈ ℕ × ℕ }
+def tkOBudgetSeq (g d : Set) : Set := { (n, R[g(n) + d(n)]) | n ∈ ℕ }
+
+theorem tkOMergeLow.apply (c f t s k : Set)
+  requires member : k ∈ ℕ
+  shows tkOMergeLow(c, f, t, s)(k) = fst(tkOCoverOf(c, f, t, fst(s(k))))(snd(s(k)))
+proof
+  have edge : (k, fst(tkOCoverOf(c, f, t, fst(s(k))))(snd(s(k)))) ∈ tkOMergeLow(c, f, t, s)
+    apply tkOMergeLow.membership.backward
+    exact ⟨k, member, rfl⟩
+  have pairs : ∀ q ∈ tkOMergeLow(c, f, t, s), ∃ u, ∃ v, q = (u, v)
+    intros q hq
+    obtain ⟨w, hw, pEq⟩ := tkOMergeLow.membership.forward with hq
+    rw ← pEq
+    exact ⟨w, fst(tkOCoverOf(c, f, t, fst(s(w))))(snd(s(w))), rfl⟩
+  have functional : ∀ u, ∀ v, ∀ z, (u, v) ∈ tkOMergeLow(c, f, t, s) → (u, z) ∈ tkOMergeLow(c, f, t, s) → v = z
+    intros u v z hv hz
+    obtain ⟨w1, hw1, vEq⟩ := tkOMergeLow.membership.forward with hv
+    obtain ⟨w2, hw2, zEq⟩ := tkOMergeLow.membership.forward with hz
+    obtain ⟨wa, vv⟩ := orderedPair.injective with vEq
+    obtain ⟨wb, zz⟩ := orderedPair.injective with zEq
+    rw [← vv, ← zz, wa, ← wb]
+  exact pairGraph.apply with pairs, functional, edge
+
+theorem tkOMergeHigh.apply (c f t s k : Set)
+  requires member : k ∈ ℕ
+  shows tkOMergeHigh(c, f, t, s)(k) = snd(tkOCoverOf(c, f, t, fst(s(k))))(snd(s(k)))
+proof
+  have edge : (k, snd(tkOCoverOf(c, f, t, fst(s(k))))(snd(s(k)))) ∈ tkOMergeHigh(c, f, t, s)
+    apply tkOMergeHigh.membership.backward
+    exact ⟨k, member, rfl⟩
+  have pairs : ∀ q ∈ tkOMergeHigh(c, f, t, s), ∃ u, ∃ v, q = (u, v)
+    intros q hq
+    obtain ⟨w, hw, pEq⟩ := tkOMergeHigh.membership.forward with hq
+    rw ← pEq
+    exact ⟨w, snd(tkOCoverOf(c, f, t, fst(s(w))))(snd(s(w))), rfl⟩
+  have functional : ∀ u, ∀ v, ∀ z, (u, v) ∈ tkOMergeHigh(c, f, t, s) → (u, z) ∈ tkOMergeHigh(c, f, t, s) → v = z
+    intros u v z hv hz
+    obtain ⟨w1, hw1, vEq⟩ := tkOMergeHigh.membership.forward with hv
+    obtain ⟨w2, hw2, zEq⟩ := tkOMergeHigh.membership.forward with hz
+    obtain ⟨wa, vv⟩ := orderedPair.injective with vEq
+    obtain ⟨wb, zz⟩ := orderedPair.injective with zEq
+    rw [← vv, ← zz, wa, ← wb]
+  exact pairGraph.apply with pairs, functional, edge
+
+theorem tkOLenGrid.apply (c f t p : Set)
+  requires member : p ∈ ℕ × ℕ
+  shows tkOLenGrid(c, f, t)(p) = intervalLengths(fst(tkOCoverOf(c, f, t, fst(p))), snd(tkOCoverOf(c, f, t, fst(p))))(snd(p))
+proof
+  have edge : (p, intervalLengths(fst(tkOCoverOf(c, f, t, fst(p))), snd(tkOCoverOf(c, f, t, fst(p))))(snd(p))) ∈ tkOLenGrid(c, f, t)
+    apply tkOLenGrid.membership.backward
+    exact ⟨p, member, rfl⟩
+  have pairs : ∀ q ∈ tkOLenGrid(c, f, t), ∃ u, ∃ v, q = (u, v)
+    intros q hq
+    obtain ⟨w, hw, pEq⟩ := tkOLenGrid.membership.forward with hq
+    rw ← pEq
+    exact ⟨w, intervalLengths(fst(tkOCoverOf(c, f, t, fst(w))), snd(tkOCoverOf(c, f, t, fst(w))))(snd(w)), rfl⟩
+  have functional : ∀ u, ∀ v, ∀ z, (u, v) ∈ tkOLenGrid(c, f, t) → (u, z) ∈ tkOLenGrid(c, f, t) → v = z
+    intros u v z hv hz
+    obtain ⟨w1, hw1, vEq⟩ := tkOLenGrid.membership.forward with hv
+    obtain ⟨w2, hw2, zEq⟩ := tkOLenGrid.membership.forward with hz
+    obtain ⟨wa, vv⟩ := orderedPair.injective with vEq
+    obtain ⟨wb, zz⟩ := orderedPair.injective with zEq
+    rw [← vv, ← zz, wa, ← wb]
+  exact pairGraph.apply with pairs, functional, edge
+
+theorem tkOBudgetSeq.apply (g d n : Set)
+  requires member : n ∈ ℕ
+  shows tkOBudgetSeq(g, d)(n) = R[g(n) + d(n)]
+proof
+  have edge : (n, R[g(n) + d(n)]) ∈ tkOBudgetSeq(g, d)
+    apply tkOBudgetSeq.membership.backward
+    exact ⟨n, member, rfl⟩
+  have pairs : ∀ q ∈ tkOBudgetSeq(g, d), ∃ u, ∃ v, q = (u, v)
+    intros q hq
+    obtain ⟨w, hw, pEq⟩ := tkOBudgetSeq.membership.forward with hq
+    rw ← pEq
+    exact ⟨w, R[g(w) + d(w)], rfl⟩
+  have functional : ∀ u, ∀ v, ∀ z, (u, v) ∈ tkOBudgetSeq(g, d) → (u, z) ∈ tkOBudgetSeq(g, d) → v = z
+    intros u v z hv hz
+    obtain ⟨w1, hw1, vEq⟩ := tkOBudgetSeq.membership.forward with hv
+    obtain ⟨w2, hw2, zEq⟩ := tkOBudgetSeq.membership.forward with hz
+    obtain ⟨wa, vv⟩ := orderedPair.injective with vEq
+    obtain ⟨wb, zz⟩ := orderedPair.injective with zEq
+    rw [← vv, ← zz, wa, ← wb]
+  exact pairGraph.apply with pairs, functional, edge
+
+
+theorem tkOPair.parts (p A B : Set)
+  requires member : p ∈ A × B
+  shows fst(p) ∈ A ∧ snd(p) ∈ B ∧ p = (fst(p), snd(p))
+proof
+  obtain ⟨_, x, hx, y, hy, pEq⟩ := product.membership.forward with member
+  rw pEq
+  rw [fst.pair, snd.pair]
+  exact ⟨hx, hy, rfl⟩
+
+theorem tkOSeq.of_graph (r : Set)
+  requires shape : ∀ q ∈ r, ∃ k ∈ ℕ, ∃ y ∈ ℝ, q = (k, y)
+  requires functional : ∀ a, ∀ b, ∀ d, (a, b) ∈ r → (a, d) ∈ r → b = d
+  requires total : ∀ k ∈ ℕ, ∃ y ∈ ℝ, (k, y) ∈ r
+  shows r ∈ realSequences
+proof
+  have fn := FunctionBetween.of_graph with shape, functional, total
+  unfold realSequences
+  exact (functionSpace.mem_iff at r, ℕ, ℝ).backward with fn
+
+theorem tkOOuter.subadditive_eps (f e : Set)
+  requires parts : ∀ n ∈ ℕ, f(n) ∈ 𝒫(ℝ)
+  requires finite : ennTsum(measureSequence(realOuterMeasure, f), ℕ) ≠ ennTop
+  requires realE : e ∈ ℝ
+  requires positive : (0:R) < (e:R)
+  shows EnnLe(realOuter(sequenceUnion(f)), R[ennTsum(measureSequence(realOuterMeasure, f), ℕ) + e])
+proof
+  have eReal : Real(e) by exact realE
+  have gv : ∀ n ∈ ℕ, measureSequence(realOuterMeasure, f)(n) = realOuter(f(n))
+    intros n hn
+    rw measureSequence.apply with hn
+    exact tkOOuter.real_value with ((powerset.membership_iff at f(n), ℝ).forward with (parts with n, hn))
+  have gM : ∀ n ∈ ℕ, measureSequence(realOuterMeasure, f)(n) ∈ ennreal
+    intros n hn
+    rw gv with n, hn
+    exact tkOOuter.real_member at f(n)
+  obtain ⟨gFin, _⟩ := ennTsum.finite_parts with gM, finite
+  have sM := ennTsum.member with gM
+  obtain ⟨sR, s0⟩ := ennreal.finite with sM, finite
+  obtain ⟨dFacts, dSum⟩ := tkOBudget.facts with positive
+  have inhabited : ∀ W ∈ tkOGoodFamily(f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R)))))), ∃ y, y ∈ W
+    intros W hW
+    obtain ⟨n, hn, eW⟩ := tkOGoodFamily.membership.forward with hW
+    rw ← eW
+    obtain ⟨gR, _⟩ := gFin with n, hn
+    obtain ⟨dR, dP⟩ := dFacts with n, hn
+    have inside : intervalCoverSums(f(n)) ⊆ ennreal
+      intros t ht
+      obtain ⟨tE, _⟩ := intervalCoverSums.membership.forward with ht
+      exact tE
+    have value : ennInf(intervalCoverSums(f(n))) = measureSequence(realOuterMeasure, f)(n)
+      rw gv with n, hn
+      unfold realOuter
+      rfl
+    obtain ⟨s, sIn, sLe⟩ := tkOEnn.inf_approx with inside, value, gR, dR, dP
+    obtain ⟨_, a, aS, b, bS, cover, sEq⟩ := intervalCoverSums.membership.forward with sIn
+    have qIn : (a, b) ∈ tkOGoodCovers(f(n), tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R)))))(n))
+      apply tkOGoodCovers.membership.backward
+      refine ⟨(product.pair with aS, bS), ?_, ?_⟩
+      . rw [fst.pair, snd.pair]
+        exact cover
+      . rw [fst.pair, snd.pair]
+        rw tkOBudgetSeq.apply with hn
+        rw ← sEq
+        exact sLe
+    exact ⟨(a, b), qIn⟩
+  obtain ⟨c, _, sel⟩ := set.choice with inhabited
+  have Qfacts : ∀ n ∈ ℕ, fst(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), n)) ∈ realSequences ∧ snd(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), n)) ∈ realSequences ∧
+      f(n) ⊆ ⋃(coverIntervals(fst(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), n)), snd(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), n)))) ∧
+      EnnLe(ennTsum(intervalLengths(fst(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), n)), snd(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), n))), ℕ), R[measureSequence(realOuterMeasure, f)(n) + mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n)])
+    intros n hn
+    have m : tkOGoodCovers(f(n), tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R)))))(n)) ∈ tkOGoodFamily(f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R)))))) := tkOGoodFamily.membership.backward with ⟨n, hn, rfl⟩
+    have qIn : tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), n) ∈ tkOGoodCovers(f(n), tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R)))))(n))
+      unfold tkOCoverOf
+      exact sel with tkOGoodCovers(f(n), tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R)))))(n)), m
+    obtain ⟨qP, cov, le⟩ := tkOGoodCovers.membership.forward with qIn
+    obtain ⟨q1, q2, _⟩ := tkOPair.parts with qP
+    rw tkOBudgetSeq.apply with hn at le
+    exact ⟨q1, q2, cov, le⟩
+  have sq := omega.square
+  have sym := Equipotent.symmetric with sq
+  obtain ⟨σ, bij⟩ := sym
+  have bij2 := bij
+  obtain ⟨inj, surj⟩ := bij2
+  obtain ⟨fnσ, _⟩ := inj
+  obtain ⟨_, onto⟩ := surj
+  have σk : ∀ k ∈ ℕ, fst(σ(k)) ∈ ℕ ∧ snd(σ(k)) ∈ ℕ ∧ σ(k) = (fst(σ(k)), snd(σ(k)))
+    intros k hk
+    exact tkOPair.parts with (FunctionBetween.apply_closed with fnσ, hk)
+  have lowVal : ∀ k ∈ ℕ, tkOMergeLow(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ)(k) ∈ ℝ
+    intros k hk
+    obtain ⟨n1, j1, _⟩ := σk with k, hk
+    rw tkOMergeLow.apply with hk
+    obtain ⟨a1, _, _, _⟩ := Qfacts with fst(σ(k)), n1
+    exact tkOSeq.value with a1, j1
+  have highVal : ∀ k ∈ ℕ, tkOMergeHigh(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ)(k) ∈ ℝ
+    intros k hk
+    obtain ⟨n1, j1, _⟩ := σk with k, hk
+    rw tkOMergeHigh.apply with hk
+    obtain ⟨_, b1, _, _⟩ := Qfacts with fst(σ(k)), n1
+    exact tkOSeq.value with b1, j1
+  have αS : tkOMergeLow(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ) ∈ realSequences
+    apply tkOSeq.of_graph
+    . intros q hq
+      obtain ⟨k, hk, qEq⟩ := tkOMergeLow.membership.forward with hq
+      have v := lowVal with k, hk
+      rw tkOMergeLow.apply with hk at v
+      symm at qEq
+      exact ⟨k, hk, fst(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), fst(σ(k))))(snd(σ(k))), v, qEq⟩
+    . intros u v z hv hz
+      obtain ⟨w1, hw1, vEq⟩ := tkOMergeLow.membership.forward with hv
+      obtain ⟨w2, hw2, zEq⟩ := tkOMergeLow.membership.forward with hz
+      obtain ⟨wa, vv⟩ := orderedPair.injective with vEq
+      obtain ⟨wb, zz⟩ := orderedPair.injective with zEq
+      rw [← vv, ← zz, wa, ← wb]
+    . intros k hk
+      have v := lowVal with k, hk
+      rw tkOMergeLow.apply with hk at v
+      have m : (k, fst(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), fst(σ(k))))(snd(σ(k)))) ∈ tkOMergeLow(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ) := tkOMergeLow.membership.backward with ⟨k, hk, rfl⟩
+      exact ⟨fst(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), fst(σ(k))))(snd(σ(k))), v, m⟩
+  have βS : tkOMergeHigh(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ) ∈ realSequences
+    apply tkOSeq.of_graph
+    . intros q hq
+      obtain ⟨k, hk, qEq⟩ := tkOMergeHigh.membership.forward with hq
+      have v := highVal with k, hk
+      rw tkOMergeHigh.apply with hk at v
+      symm at qEq
+      exact ⟨k, hk, snd(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), fst(σ(k))))(snd(σ(k))), v, qEq⟩
+    . intros u v z hv hz
+      obtain ⟨w1, hw1, vEq⟩ := tkOMergeHigh.membership.forward with hv
+      obtain ⟨w2, hw2, zEq⟩ := tkOMergeHigh.membership.forward with hz
+      obtain ⟨wa, vv⟩ := orderedPair.injective with vEq
+      obtain ⟨wb, zz⟩ := orderedPair.injective with zEq
+      rw [← vv, ← zz, wa, ← wb]
+    . intros k hk
+      have v := highVal with k, hk
+      rw tkOMergeHigh.apply with hk at v
+      have m : (k, snd(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), fst(σ(k))))(snd(σ(k)))) ∈ tkOMergeHigh(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ) := tkOMergeHigh.membership.backward with ⟨k, hk, rfl⟩
+      exact ⟨snd(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), fst(σ(k))))(snd(σ(k))), v, m⟩
+  have cover : sequenceUnion(f) ⊆ ⋃(coverIntervals(tkOMergeLow(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ), tkOMergeHigh(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ)))
+    intros x hx
+    unfold sequenceUnion at hx
+    obtain ⟨E, EIn, xE⟩ := union.membership.forward with hx
+    obtain ⟨n, hn, e1⟩ := valuesOn.membership.forward with EIn
+    rw ← e1 at xE
+    obtain ⟨_, _, cov, _⟩ := Qfacts with n, hn
+    have xU := cov with x, xE
+    obtain ⟨E2, E2In, xE2⟩ := union.membership.forward with xU
+    obtain ⟨j, hj, e2⟩ := coverIntervals.membership.forward with E2In
+    rw ← e2 at xE2
+    have nj := product.pair with hn, hj
+    obtain ⟨k, hk, rel⟩ := onto with (n, j), nj
+    have sk := FunctionBetween.apply_value with fnσ, hk, rel
+    have lowK : tkOMergeLow(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ)(k) = fst(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), n))(j)
+      rw tkOMergeLow.apply with hk
+      rw sk
+      rw [fst.pair, snd.pair]
+    have highK : tkOMergeHigh(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ)(k) = snd(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), n))(j)
+      rw tkOMergeHigh.apply with hk
+      rw sk
+      rw [fst.pair, snd.pair]
+    have xI : x ∈ realIcc(tkOMergeLow(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ)(k), tkOMergeHigh(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ)(k))
+      rw [lowK, highK]
+      exact xE2
+    have m : realIcc(tkOMergeLow(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ)(k), tkOMergeHigh(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ)(k)) ∈ coverIntervals(tkOMergeLow(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ), tkOMergeHigh(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ)) := coverIntervals.membership.backward with ⟨k, hk, rfl⟩
+    exact union.membership.backward with ⟨realIcc(tkOMergeLow(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ)(k), tkOMergeHigh(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ)(k)), m, xI⟩
+  have lM := tkOOuter.lengths_member with αS, βS
+  have sumIn := intervalCoverSums.membership.backward at sequenceUnion(f), ennTsum(intervalLengths(tkOMergeLow(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ), tkOMergeHigh(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ)), ℕ) with ⟨lM, tkOMergeLow(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ), αS, tkOMergeHigh(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ), βS, cover, rfl⟩
+  have l0 := tkOOuter.real_le_cover with sumIn
+  have Lvals : ∀ p ∈ ℕ × ℕ, tkOLenGrid(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))))(p) ∈ ennreal
+    intros p hp
+    obtain ⟨p1, p2, _⟩ := tkOPair.parts with hp
+    rw tkOLenGrid.apply with hp
+    obtain ⟨a1, b1, _, _⟩ := Qfacts with fst(p), p1
+    exact tkOOuter.length_member with a1, b1, p2
+  have composite : ∀ k ∈ ℕ, intervalLengths(tkOMergeLow(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ), tkOMergeHigh(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ))(k) = tkOLenGrid(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))))(σ(k))
+    intros k hk
+    obtain ⟨n1, j1, _⟩ := σk with k, hk
+    have sIn : σ(k) ∈ ℕ × ℕ := FunctionBetween.apply_closed with fnσ, hk
+    rw intervalLengths.apply at tkOMergeLow(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ), tkOMergeHigh(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), σ), k with hk
+    rw tkOLenGrid.apply with sIn
+    rw intervalLengths.apply at fst(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), fst(σ(k)))), snd(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), fst(σ(k)))), snd(σ(k)) with j1
+    rw tkOMergeLow.apply with hk
+    rw tkOMergeHigh.apply with hk
+  have ri := ennTsum.reindex with Lvals, bij, composite
+  have pr := ennTsum.prod with Lvals
+  have rowVals : ∀ n ∈ ℕ, ennRowSums(tkOLenGrid(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R)))))), ℕ, ℕ)(n) ∈ ennreal
+    intros n hn
+    rw tkOEnnRowSums.apply with hn
+    apply ennTsum.member
+    intros j hj
+    rw tkORowOf.apply with hj
+    exact Lvals with (n, j), (product.pair with hn, hj)
+  have tVals : ∀ n ∈ ℕ, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R)))))(n) ∈ ennreal
+    intros n hn
+    rw tkOBudgetSeq.apply with hn
+    obtain ⟨gR, g0⟩ := gFin with n, hn
+    obtain ⟨dR, dP⟩ := dFacts with n, hn
+    have gReal : Real(measureSequence(realOuterMeasure, f)(n)) by exact gR
+    have dReal : Real(mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n)) by exact dR
+    have r : R[measureSequence(realOuterMeasure, f)(n) + mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n)] ∈ ℝ by typecheck
+    have nn : realZero ≤ R[measureSequence(realOuterMeasure, f)(n) + mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n)] by linarith
+    exact ennreal.of_real with r, nn
+  have rowsLe : ∀ n ∈ ℕ, EnnLe(ennRowSums(tkOLenGrid(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R)))))), ℕ, ℕ)(n), tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R)))))(n))
+    intros n hn
+    rw tkOEnnRowSums.apply with hn
+    rw tkOBudgetSeq.apply with hn
+    obtain ⟨_, _, _, le⟩ := Qfacts with n, hn
+    have same : ennTsum(rowOf(tkOLenGrid(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R)))))), n, ℕ), ℕ) = ennTsum(intervalLengths(fst(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), n)), snd(tkOCoverOf(c, f, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))), n))), ℕ)
+      apply ennTsum.congr
+      intros j hj
+      rw tkORowOf.apply with hj
+      rw tkOLenGrid.apply with (product.pair with hn, hj)
+      rw [fst.pair, snd.pair]
+    rw same
+    exact le
+  have mono := ennTsum.mono with rowVals, tVals, rowsLe
+  have dM : ∀ n ∈ ℕ, mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n) ∈ ennreal
+    intros n hn
+    obtain ⟨dR, dP⟩ := dFacts with n, hn
+    have d0 : realZero ≤ mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n) by linarith
+    exact ennreal.of_real with dR, d0
+  have tSum : ∀ n ∈ ℕ, tkOBudgetSeq(measureSequence(realOuterMeasure, f), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R)))))(n) = ennAdd(measureSequence(realOuterMeasure, f)(n), mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n))
+    intros n hn
+    rw tkOBudgetSeq.apply with hn
+    obtain ⟨gR, g0⟩ := gFin with n, hn
+    obtain ⟨dR, dP⟩ := dFacts with n, hn
+    have d0 : realZero ≤ mulSequence(constantSequence(half(e)), geometricTerms(half((1:R))))(n) by linarith
+    rw ennAdd.finite with gR, dR, g0, d0
+  have add := ennTsum.add with gM, dM, tSum
+  rw dSum at add
+  have e0 : realZero ≤ e by linarith
+  rw ennAdd.finite with sR, realE, s0, e0 at add
+  rw [ri, pr] at l0
+  rw add at mono
+  exact EnnLe.transitive with l0, mono
+
 theorem realOuterMeasure.outer
   shows OuterMeasure(ℝ, realOuterMeasure)
 proof
-  sorry
+  have fn : FunctionBetween(realOuterMeasure, 𝒫(ℝ), ennreal)
+    apply FunctionBetween.of_graph
+    . intros q hq
+      obtain ⟨A, hA, qEq⟩ := realOuterMeasure.membership.forward with hq
+      symm at qEq
+      exact ⟨A, hA, realOuter(A), (tkOOuter.real_member at A), qEq⟩
+    . intros a b d hb hd
+      obtain ⟨k, hk, bEq⟩ := realOuterMeasure.membership.forward with hb
+      obtain ⟨m, hm, dEq⟩ := realOuterMeasure.membership.forward with hd
+      obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+      obtain ⟨ma, dd⟩ := orderedPair.injective with dEq
+      rw [← bb, ← dd, ka, ← ma]
+    . intros A hA
+      have m : (A, realOuter(A)) ∈ realOuterMeasure := realOuterMeasure.membership.backward with ⟨A, hA, rfl⟩
+      exact ⟨realOuter(A), (tkOOuter.real_member at A), m⟩
+  have es : ∅ ⊆ ℝ
+    intros x hx
+    simp at hx
+  have empty : realOuterMeasure(∅) = realZero
+    rw tkOOuter.real_value with es
+    have zR : (0:R) ∈ ℝ by typecheck
+    have zV : ∀ k ∈ ℕ, (ℕ × {(0:R)})(k) ∈ ℝ
+      intros k hk
+      rw constGraph.apply with hk
+      exact zR
+    have zS := tkOSeq.piecewise at ∅, ℕ × {(0:R)}, ℕ × {(0:R)} with zV, zV
+    have cov : ∅ ⊆ ⋃(coverIntervals(piecewiseOn(ℕ, ∅, ℕ × {(0:R)}, ℕ × {(0:R)}), piecewiseOn(ℕ, ∅, ℕ × {(0:R)}, ℕ × {(0:R)})))
+      intros x hx
+      simp at hx
+    have zero : ∀ k ∈ ℕ, intervalLengths(piecewiseOn(ℕ, ∅, ℕ × {(0:R)}, ℕ × {(0:R)}), piecewiseOn(ℕ, ∅, ℕ × {(0:R)}, ℕ × {(0:R)}))(k) = realZero
+      intros k hk
+      rw intervalLengths.apply with hk
+      have kR := tkOSeq.value with zS, hk
+      have kReal : Real(piecewiseOn(ℕ, ∅, ℕ × {(0:R)}, ℕ × {(0:R)})(k)) by exact kR
+      have np : R[piecewiseOn(ℕ, ∅, ℕ × {(0:R)}, ℕ × {(0:R)})(k) - piecewiseOn(ℕ, ∅, ℕ × {(0:R)}, ℕ × {(0:R)})(k)] ≤ (0:R) by linarith
+      exact tkOEnn.of_real_nonpos with np
+    have tz := ennTsum.zero with zero
+    have lM := tkOOuter.lengths_member with zS, zS
+    have sIn := intervalCoverSums.membership.backward at ∅, ennTsum(intervalLengths(piecewiseOn(ℕ, ∅, ℕ × {(0:R)}, ℕ × {(0:R)}), piecewiseOn(ℕ, ∅, ℕ × {(0:R)}, ℕ × {(0:R)})), ℕ) with ⟨lM, piecewiseOn(ℕ, ∅, ℕ × {(0:R)}, ℕ × {(0:R)}), zS, piecewiseOn(ℕ, ∅, ℕ × {(0:R)}, ℕ × {(0:R)}), zS, cov, rfl⟩
+    have le := tkOOuter.real_le_cover with sIn
+    rw tz at le
+    have ge := EnnLe.zero with (tkOOuter.real_member at ∅)
+    exact EnnLe.antisymmetric with le, ge
+  have mono : ∀ S ∈ 𝒫(ℝ), ∀ T ∈ 𝒫(ℝ), S ⊆ T → EnnLe(realOuterMeasure(S), realOuterMeasure(T))
+    intros S hS T hT sub
+    have sA := (powerset.membership_iff at S, ℝ).forward with hS
+    have tA := (powerset.membership_iff at T, ℝ).forward with hT
+    rw tkOOuter.real_value with sA
+    rw tkOOuter.real_value with tA
+    have inside : intervalCoverSums(T) ⊆ ennreal
+      intros t ht
+      obtain ⟨tE, _⟩ := intervalCoverSums.membership.forward with ht
+      exact tE
+    obtain ⟨_, great⟩ := ennInf.greatest_lower with inside
+    have lower : EnnLowerBound(intervalCoverSums(T), realOuter(S))
+      unfold EnnLowerBound
+      refine ⟨(tkOOuter.real_member at S), ?_⟩
+      intros s hs
+      obtain ⟨sE, a, aS, b, bS, cover, sEq⟩ := intervalCoverSums.membership.forward with hs
+      have cS : S ⊆ ⋃(coverIntervals(a, b))
+        intros x hx
+        exact cover with x, (sub with x, hx)
+      have sIn := intervalCoverSums.membership.backward at S, s with ⟨sE, a, aS, b, bS, cS, sEq⟩
+      exact tkOOuter.real_le_cover with sIn
+    have g := great with realOuter(S), lower
+    have same : realOuter(T) = ennInf(intervalCoverSums(T))
+      unfold realOuter
+      rfl
+    rw same
+    exact g
+  have sub : ∀ f, (∀ n ∈ ℕ, f(n) ∈ 𝒫(ℝ)) → EnnLe(realOuterMeasure(sequenceUnion(f)), ennTsum(measureSequence(realOuterMeasure, f), ℕ))
+    intros f parts
+    have uA : sequenceUnion(f) ⊆ ℝ
+      intros x hx
+      unfold sequenceUnion at hx
+      obtain ⟨E, EIn, xE⟩ := union.membership.forward with hx
+      obtain ⟨n, hn, e1⟩ := valuesOn.membership.forward with EIn
+      rw ← e1 at xE
+      have fA := (powerset.membership_iff at f(n), ℝ).forward with (parts with n, hn)
+      exact fA with x, xE
+    rw tkOOuter.real_value with uA
+    have gM : ∀ n ∈ ℕ, measureSequence(realOuterMeasure, f)(n) ∈ ennreal
+      intros n hn
+      rw measureSequence.apply with hn
+      exact FunctionBetween.apply_closed with fn, (parts with n, hn)
+    have sM := ennTsum.member with gM
+    by_cases top : ennTsum(measureSequence(realOuterMeasure, f), ℕ) = ennTop
+    . rw top
+      exact EnnLe.top with (tkOOuter.real_member at sequenceUnion(f))
+    . obtain ⟨sR, s0⟩ := ennreal.finite with sM, top
+      apply tkOEnn.le_of_eps with (tkOOuter.real_member at sequenceUnion(f)), sR, s0
+      intros e eR eP
+      exact tkOOuter.subadditive_eps with parts, top, eR, eP
+  unfold OuterMeasure
+  exact ⟨fn, empty, mono, sub⟩
 
 -- The Borel sets are Carathéodory measurable for the Lebesgue outer
 -- measure, so Lebesgue measure is a measure.
@@ -3465,7 +5134,19 @@ theorem realOuterMeasure.borel_caratheodory
   shows MeasurableSpace.sets(realMeasurableSpace) ⊆
     caratheodorySets(ℝ, realOuterMeasure)
 proof
-  sorry
+  have outer := realOuterMeasure.outer
+  have sig := caratheodorySets.sigma with outer
+  rw tkG.real_eq_ray_space
+  unfold tkGRaySpace
+  unfold generatedSpace
+  rw MeasurableSpace.mk.sets
+  apply generatedSigma.least with sig
+  intros S hS
+  obtain ⟨SG, _⟩ := hS
+  obtain ⟨_, B, hB, eq⟩ := realLowerRays.membership.forward with SG
+  rw eq
+  have bReal : Real(B) by exact hB
+  exact tkOOuter.ray_caratheodory at B with outer
 
 theorem tkGRestrict.function (μ D E B : Set)
   requires function : FunctionBetween(μ, D, E)
@@ -3520,6 +5201,49 @@ proof
     rw fst.pair
     exact member
   exact FunctionBetween.apply_value with rf, member, r2
+
+theorem caratheodorySets.measure (A m : Set)
+  requires outer : OuterMeasure(A, m)
+  shows Measure(MeasurableSpace.mk(A, caratheodorySets(A, m)),
+    restrictTo(m, caratheodorySets(A, m)))
+proof
+  have sig := caratheodorySets.sigma with outer
+  have space := MeasurableSpace.of_sigma with sig
+  have o := outer
+  obtain ⟨fn, emp, _, _⟩ := o
+  have sub : caratheodorySets(A, m) ⊆ 𝒫(A)
+    intros S hS
+    obtain ⟨p, _⟩ := caratheodorySets.membership.forward with hS
+    exact p
+  have rf := tkGRestrict.function with fn, sub
+  have ca := tkOCar.carrier with outer
+  have eC := tkOCar.compl with outer, ca
+  have ee : A ∖ A = ∅
+    ext x
+    constructor
+    . intro h
+      obtain ⟨a, b⟩ := difference.membership.forward with h
+      exfalso
+      exact b with a
+    . intro h
+      simp at h
+  rw ee at eC
+  unfold Measure
+  rw MeasurableSpace.mk.sets
+  refine ⟨space, rf, ?_, ?_⟩
+  . rw tkGRestrict.value with fn, sub, eC
+    exact emp
+  . intros f sets disjoint
+    rw MeasurableSpace.mk.sets at sets
+    have uC := tkOCar.sequence_union with outer, sets, disjoint
+    rw tkGRestrict.value with fn, sub, uC
+    have same : ∀ i ∈ ℕ, measureSequence(restrictTo(m, caratheodorySets(A, m)), f)(i) = measureSequence(m, f)(i)
+      intros i hi
+      rw measureSequence.apply at restrictTo(m, caratheodorySets(A, m)), f, i with hi
+      rw measureSequence.apply at m, f, i with hi
+      exact tkGRestrict.value with fn, sub, (sets with i, hi)
+    rw ennTsum.congr with same
+    exact tkOCar.additive with outer, sets, disjoint
 
 theorem tkGMeasure.restrict_sub (Y μ X : Set)
   requires measure : Measure(Y, μ)
