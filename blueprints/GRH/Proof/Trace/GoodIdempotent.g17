@@ -1,0 +1,259 @@
+-- The good idempotent e₀ of ℂ[𝖦] and the rows: the good tuples of labels
+-- over the chosen places, e₀ as the sum of their tuple idempotents, the
+-- hermitian spaces Y_j with their frames, the forms on Y₀ of principal
+-- level at the chosen places (principalForms) with the action of 𝖦, the
+-- rows (the image of e₀) and the translates y ↦ |𝖦| e₀(s y).
+-- Source: grh-compact/src/New/Trace/GoodIdempotent.lean ("Spaces Y_j, W_j,
+-- ideles, levels, rows, auxiliary pairs on the proof's data"; exists_spaceY,
+-- Data.spaceY, Data.principalForms, Data.principalRep, Data.goodForms,
+-- Data.rows, Data.isCentralProj_e₀), New/Trace/BadShare.lean
+-- (IsPrimitiveLabel, goodTuples), New/Seesaw/IndexTypes.lean
+-- (Data.goodTupleFamilies, Data.e₀), New/Seesaw/BesselGeneric.lean
+-- (Data.goodProjTranslate).
+-- Encoding. The source's tupleIdem reads the labels through faithfulChar
+-- k_w, a character of an algebraic closure chosen with Classical.epsilon;
+-- here a family (E_x, T_x) of closures of the residue fields at the chosen
+-- places with faithful characters is a parameter of e0Of, and dataE0 is
+-- "the" sum, the one element every such family gives
+-- (dataE0.eq_e0Of states that it is well defined). IsPrimitiveLabel reads
+-- the root ξ in the closure E_x of the family. A family of spaces Y is a
+-- function j ↦ Y_j on ℕ of ThetaSpace records; the source's choice
+-- Data.spaceY is the field spaceY of the record of choices
+-- (GRH.Proof.Seesaw.IndexTypes, AutoChoices). The level of principalForms
+-- is chosenLevel (the k ∈ K₀ ≡ 1 at the chosen places), and 𝖦 acts through
+-- any k ∈ K₀ reducing to s ("the" image, well defined because the level
+-- fixes the forms). The forms of a type and their right translation are
+-- the stand-ins of GRH.Proof.Trace.LiftStandIns.
+-- Each csNW definition named after a FORWARD declaration is the real
+-- definition that replaces it: csNWSpacesYOf for SpacesYOf,
+-- csNWPrincipalForms for principalForms, csNWDataRows for dataRows,
+-- csNWGoodProjTranslate for goodProjTranslate
+-- (GRH.Proof.Forward.Automorphic).
+-- Part of the GRH blueprint (layer 5, the argument).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Proof.Trace.GoodIdempotent
+import GRH.Proof.Trace.LiftStandIns
+import GRH.Linear.Dimension
+
+section GoodIdempotent
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+
+-- Section: Good tuples of labels
+-- Irreducibility of a polynomial over K (Mathlib's Irreducible in K[X]).
+predicate csNWPolyIrreducible (K c : Set) :=
+  c ∈ uniPolys(K) ∧ ¬RingUnit(polynomialRing(K, {0}), c) ∧
+  (∀ a ∈ uniPolys(K), ∀ b ∈ uniPolys(K),
+    c = call2(Ring.mul(polynomialRing(K, {0})), a, b) →
+      RingUnit(polynomialRing(K, {0}), a) ∨ RingUnit(polynomialRing(K, {0}), b))
+
+-- BadShare.lean, IsPrimitiveLabel r c: c is an irreducible label of degree
+-- r with a root ξ of multiplicative order q^r − 1 in the closure E of
+-- k = Algebra.base(E), q = |k|.
+predicate IsPrimitiveLabel (E r c : Set) :=
+  IsLabel(Algebra.base(E), r, c) ∧ csNWPolyIrreducible(Algebra.base(E), c) ∧
+  ∃ ξ ∈ algebraCarrier(E),
+    polyEval(Algebra.ring(E), polyToExtension(E, c), ξ) = Ring.zero(Algebra.ring(E)) ∧
+    IsPrimitiveRoot(Algebra.ring(E), ξ,
+      sub(pow(cardinality(Ring.carrier(Algebra.base(E))), r), 1))
+
+-- The elements of 𝖦 = ∏ GL_r(k_x) (IndexTypes.lean, Data.G; the
+-- dataGroup of GRH.Proof.Forward.Automorphic).
+def chosenGroup (P D : Set) : Set := familyCarrier(chosenIndex(P, D), rowGLFamily(P, D))
+
+-- The residue field k_x at the chosen place x.
+def chosenResField (P D x : Set) : Set := resField(dataE(P, D), chosenPlace(x))
+
+-- BadShare.lean, goodTuples M r with IndexTypes.lean,
+-- Data.goodTupleFamilies: the tuples (c_x) over the chosen places x of
+-- labels of degree r over k_x with no root a with a^M = 1, at least one of
+-- them primitive (M = M_ω, r = |RowIndex|).
+predicate GoodTuple (P D Ef c : Set) :=
+  c ∈ polyTuples(chosenIndex(P, D), Ef) ∧
+  (∀ x ∈ chosenIndex(P, D),
+    IsLabel(chosenResField(P, D, x), D.r, c(x)) ∧
+    ∀ a ∈ Ring.carrier(chosenResField(P, D, x)),
+      Ring.pow(chosenResField(P, D, x), a, levelMomega(P, D.s)) =
+        Ring.one(chosenResField(P, D, x)) →
+      polyEval(chosenResField(P, D, x), c(x), a) ≠ Ring.zero(chosenResField(P, D, x))) ∧
+  ∃ x ∈ chosenIndex(P, D), IsPrimitiveLabel(Ef(x), D.r, c(x))
+
+def goodTupleFamilies (P D Ef : Set) : Set :=
+  { c ∈ polyTuples(chosenIndex(P, D), Ef) | GoodTuple(P, D, Ef, c) }
+
+-- Section: The good idempotent
+-- A family (E_x, T_x) over the chosen places: E_x an algebraic closure of
+-- k_x with a faithful character T_x (the source's faithfulChar k_x).
+predicate ChosenFaithfulFamily (P D Ef Tf : Set) :=
+  FaithfulFamily(chosenIndex(P, D), Ef, Tf) ∧
+  ∀ x ∈ chosenIndex(P, D), Algebra.base(Ef(x)) = chosenResField(P, D, x)
+
+-- IndexTypes.lean, Data.e₀ for the family (E, T): Σ_c tupleIdem c over the
+-- good tuples c, an element of ℂ[𝖦].
+def e0Of (P D Ef Tf : Set) : Set :=
+  groupAlgSum(dataGroupStructure(P, D), goodTupleFamilies(P, D, Ef),
+    tupleIdems(chosenIndex(P, D), Ef, Tf, D.r))
+
+-- IndexTypes.lean, Data.e₀: the element e0Of(E, T) of ℂ[𝖦], the same for
+-- every faithful family (E, T).
+def dataE0 (P D : Set) : Set :=
+  ⋃({ e ∈ 𝒫(chosenGroup(P, D) × complexCarrier) |
+    ∀ Ef, ∀ Tf, ChosenFaithfulFamily(P, D, Ef, Tf) → e = e0Of(P, D, Ef, Tf) })
+
+-- Section: The spaces Y_j
+-- GoodIdempotent.lean, Data.exists_spaceY: Y is a family of framed spaces
+-- with theta functionals over the Weil data of E, Y_j on the r + j t
+-- indices with the signs signsY j; standard for j ≥ m; for j < m of Gram
+-- matrix gradedGram and frame gradedLatticeBasis · k, k ≡ 1 at the chosen
+-- places (csNWGradedFrame). Replaces SpacesYOf.
+predicate csNWSpacesYOf (P D N Y : Set) :=
+  N ∈ ℕ ∧
+  ∀ j ∈ ℕ, IsThetaSpace(Y(j)) ∧ ThetaSpace.weil(Y(j)) = weilDataE(P, D.s) ∧
+    ThetaSpace.rank(Y(j)) = yRank(D, j) ∧ ThetaSpace.signs(Y(j)) = csNWSignsY(P, D, j) ∧
+    ((D.m:N) ≤ (j:N) → IsStdSpace(Y(j))) ∧
+    ((j:N) < (D.m:N) →
+      csNWGradedFrame(P, D, N, j, ThetaSpace.gram(Y(j)), ThetaSpace.frame(Y(j))))
+
+-- The properties of the record X of the remaining choices for the level
+-- prime N, with the real csNWSpacesYOf (the AutomorphicChoices of
+-- GRH.Proof.Forward.Automorphic once SpacesYOf is replaced).
+predicate csNWAutoChoicesOf (P D N X : Set) :=
+  AutoChoices.Data(X) ∧ LevelPi(P, D, N, X.pi) ∧ ResidueOmega(P, D, X.omega) ∧
+  MuFlatChar(P, D, X.muFlat) ∧ ChiChar(P, D, X.omega, X.chi) ∧
+  csNWSpacesYOf(P, D, N, X.spaceY) ∧ CentralGens(P, D, N, X.pi, X.centralGen)
+
+-- GoodIdempotent.lean, Data.spaceY j: the space Y_j of the record of
+-- choices.
+def spaceYOf (P D L j : Set) : Set := AutoChoices.spaceY(LiftChoices.choices(L))(j)
+
+-- Section: Forms of principal level on Y₀
+-- The type kernel typeKernel paramW s of the forms on Y₀, s the signs of
+-- Y₀.
+def rowTypeKernel (P D : Set) : Set :=
+  csNWTypeKernel(weilDataE(P, D.s), yRank(D, (0:N)), csNWParamW(P, D), csNWSignsY(P, D, (0:N)))
+
+-- The forms of that type on Y₀, and their right translation by G_f.
+def rowFormModule (P D L : Set) : Set := csNWForms(spaceYOf(P, D, L, (0:N)), rowTypeKernel(P, D))
+
+def rowFormRep (P D L : Set) : Set := csNWFormRep(spaceYOf(P, D, L, (0:N)), rowTypeKernel(P, D))
+
+-- GoodIdempotent.lean, Data.principalForms (Data.spaceY 0): the forms on Y₀
+-- of type paramW fixed by every k ∈ K₀ ≡ 1 at the chosen places (as a
+-- set, and as a ℂ-module, which replaces principalForms).
+def principalFormSet (P D L : Set) : Set :=
+  { F ∈ Module.carrier(rowFormModule(P, D, L)) |
+    ∀ k ∈ chosenLevel(P, D, yRank(D, (0:N))), rowFormRep(P, D, L)(k)(F) = F }
+
+def csNWPrincipalForms (P D L : Set) : Set :=
+  submoduleModule(rowFormModule(P, D, L), complexRing, principalFormSet(P, D, L))
+
+-- GoodIdempotent.lean, Data.principalRep s: the action of s ∈ 𝖦 on the
+-- principal forms, through any k ∈ K₀ whose reductions at the chosen places
+-- are s.
+def principalAct (P D L s F : Set) : Set :=
+  ⋃({ G ∈ principalFormSet(P, D, L) |
+    ∀ k ∈ kfMatrices(dataE(P, D), yRank(D, (0:N))),
+      reduceFamily(chosenLevelSetting(P, D, yRank(D, (0:N))), k) = s →
+        rowFormRep(P, D, L)(k)(F) = G })
+
+def principalRep (P D L s : Set) : Set :=
+  { (F, principalAct(P, D, L, s, F)) | F ∈ principalFormSet(P, D, L) }
+
+-- The action of e ∈ ℂ[𝖦]: F ↦ Σ_s e(s) (s F) (Representation.asAlgebraHom).
+def groupElemTerms (P D L e F : Set) : Set :=
+  { (s, Module.smul(csNWPrincipalForms(P, D, L))(e(s), principalAct(P, D, L, s, F))) |
+    s ∈ chosenGroup(P, D) }
+
+def groupElemAct (P D L e F : Set) : Set :=
+  groupFiniteSum(Module.additive(csNWPrincipalForms(P, D, L)), chosenGroup(P, D),
+    groupElemTerms(P, D, L, e, F))
+
+-- Section: The rows
+-- GoodIdempotent.lean, Data.goodForms (Data.spaceY 0) = Data.rows: the
+-- image of e₀ acting on the principal forms (as a set, and as a ℂ-module,
+-- which replaces dataRows).
+def goodRowSet (P D L : Set) : Set :=
+  { G ∈ principalFormSet(P, D, L) |
+    ∃ F ∈ principalFormSet(P, D, L), G = groupElemAct(P, D, L, dataE0(P, D), F) }
+
+def csNWDataRows (P D L : Set) : Set :=
+  submoduleModule(csNWPrincipalForms(P, D, L), complexRing, goodRowSet(P, D, L))
+
+-- BesselGeneric.lean, Data.goodProjTranslate s: y ↦ |𝖦| e₀(s y), from the
+-- principal forms to the rows (as a function). Replaces goodProjTranslate.
+def csNWGoodProjTranslate (P D L s : Set) : Set :=
+  { (F, Module.smul(csNWPrincipalForms(P, D, L))(natComplex(cardinality(chosenGroup(P, D))),
+      groupElemAct(P, D, L, dataE0(P, D), principalAct(P, D, L, s, F)))) |
+    F ∈ principalFormSet(P, D, L) }
+
+-- Section: Facts
+-- The faithful families exist (an algebraic closure of each residue field
+-- and an injective character of its multiplicative group into ℂ).
+theorem ChosenFaithfulFamily.exists (P D : Set)
+  requires data : Data(P, D)
+  shows ∃ Ef, ∃ Tf, ChosenFaithfulFamily(P, D, Ef, Tf)
+proof
+  sorry
+
+-- Well-definedness of dataE0: the sum of the tuple idempotents over the
+-- good tuples does not depend on the faithful family.
+theorem dataE0.eq_e0Of (P D Ef Tf : Set)
+  requires data : Data(P, D)
+  requires family : ChosenFaithfulFamily(P, D, Ef, Tf)
+  shows dataE0(P, D) = e0Of(P, D, Ef, Tf)
+proof
+  sorry
+
+-- GoodIdempotent.lean, Data.isCentralProj_e₀: e₀ is a central idempotent
+-- of ℂ[𝖦].
+theorem dataE0.isCentralProj (P D : Set)
+  requires data : Data(P, D)
+  shows IsCentralProj(dataGroupStructure(P, D), dataE0(P, D))
+proof
+  sorry
+
+-- GoodIdempotent.lean, Data.exists_spaceY: the spaces Y_j exist for the
+-- level prime N.
+theorem csNWSpacesYOf.exists (P D N : Set)
+  requires data : Data(P, D)
+  requires level : LevelPrime(P, D, N)
+  shows ∃ Y, csNWSpacesYOf(P, D, N, Y)
+proof
+  sorry
+
+-- GoodIdempotent.lean, Data.principalRep: the action of 𝖦 is well
+-- defined: for k ∈ K₀ reducing to s at the chosen places, s acts on the
+-- principal forms as the right translation by k.
+theorem principalAct.eq_formRep (P D L s F k : Set)
+  requires data : Data(P, D)
+  requires choices : csNWAutoChoicesOf(P, D, L.N, L.choices)
+  requires form : F ∈ principalFormSet(P, D, L)
+  requires hk : k ∈ kfMatrices(dataE(P, D), yRank(D, (0:N)))
+  requires hs : reduceFamily(chosenLevelSetting(P, D, yRank(D, (0:N))), k) = s
+  shows principalAct(P, D, L, s, F) = rowFormRep(P, D, L)(k)(F)
+proof
+  sorry
+
+-- GoodIdempotent.lean, instance Module.Finite ℂ (principalForms V): the
+-- principal forms are finite dimensional (isCuspKernel_paramW).
+theorem csNWPrincipalForms.finite (P D L : Set)
+  requires data : Data(P, D)
+  requires choices : csNWAutoChoicesOf(P, D, L.N, L.choices)
+  shows FiniteDimensional(csNWPrincipalForms(P, D, L), complexRing)
+proof
+  sorry
+
+-- BesselGeneric.lean, Data.goodProjTranslate: its values are rows.
+theorem csNWGoodProjTranslate.mem_rows (P D L s F : Set)
+  requires data : Data(P, D)
+  requires choices : csNWAutoChoicesOf(P, D, L.N, L.choices)
+  requires hs : s ∈ chosenGroup(P, D)
+  requires form : F ∈ principalFormSet(P, D, L)
+  shows csNWGoodProjTranslate(P, D, L, s)(F) ∈ goodRowSet(P, D, L)
+proof
+  sorry
+
+end GoodIdempotent
