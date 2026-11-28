@@ -1,0 +1,469 @@
+-- Characters and virtual characters of finite groups, central idempotents
+-- of the complex group algebra and their action in representations:
+-- products, pullbacks and conjugates of characters, integrality of the
+-- mean and of the values (sums of roots of unity), integrality of the
+-- inner product with a virtual character; class functions are central,
+-- the action of tensor products of elements over a product of groups,
+-- complements and conjugates of central idempotents; self-adjointness of
+-- a central idempotent for an invariant form and the contraction of
+-- convolution; recognition of irreducible and virtual characters by
+-- inner products and the vanishing of a character's projector; the index
+-- of a product of subgroups.
+-- Source: grh-compact/src/Lib/General/Groups/VirtualCharacters.lean
+-- (IsChar.mul, isChar_monoidHom, IsChar.comp,
+-- IsChar.exists_finMean_eq_natCast, IsChar.exists_sum_addChar_zpowers,
+-- IsChar.apply_inv, IsChar.isIntegral, IsChar.star,
+-- IsChar.exists_classInner_eq, comp_mem_virtualChars,
+-- isClassFunction_of_mem_virtualChars),
+-- Lib/General/Groups/CentralProjections.lean (IsClassFunction.commute,
+-- asAlgebraHom_eq_sum, asAlgebraHom_piTensorElem_mulSingle,
+-- piTensorElem_apply_eq_zero, piTensorElem_mul_eq_zero,
+-- IsCentralProj.one_sub, IsCentralProj.map),
+-- Lib/General/Groups/CentralConvolution.lean (IsCentralProj.self_adjoint,
+-- IsCentralProj.sum_norm_conv_le),
+-- Lib/General/Groups/IrreducibleCharacters.lean
+-- (irreducible_criteria_of_isClassFunction, IsChar.groupAlgElem_eq_zero,
+-- IsChar.groupAlgElem_eq_zero_iff),
+-- Lib/General/Groups/IndexOfProduct.lean (index_pi_univ).
+-- Already stated in GRH.LocalGL.GroupChars: virtualChars,
+-- isChar_of_mem_virtualChars (virtualChars.nat_isChar),
+-- IsChar.mem_virtualChars (IsChar.virtual), IsChar.isClassFunction
+-- (IsChar.class_function), IsCentralProj, piTensorElem and
+-- IsCentralProj.piTensorElem (piTensorElem.central).
+-- Encoding. As in GRH.LocalGL.GroupChars: an element of ℂ[G] is its
+-- coefficient function, a character is the trace of a homomorphism
+-- ρ : G → GLₙ(ℂ), and a finite-dimensional complex representation is
+-- such a ρ on ℂⁿ (every one is isomorphic to one of these). The action
+-- ρ(e) = Σ_s e(s) ρ(s) of e ∈ ℂ[G] (asAlgebraHom, with
+-- asAlgebraHom_eq_sum as its definition) is the n × n matrix
+-- groupAlgAction. In CentralConvolution the inner-product space V is ℂᵐ
+-- with the standard inner product, and an invariant form is a function
+-- B(x)(y) of vectors. The coefficient semiring S is its image Z ⊆ ℂ
+-- (natComplexes or intComplexes).
+-- Part of the GRH blueprint (layer 4, Lib/General, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Groups.VirtualCharacters
+import GRH.LocalGL.GroupChars
+
+section VirtualCharacters
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Definitions
+-- The pullback χ ∘ p of a function on G along p : H → G.
+def csGECharPullback (H χ p : Set) : Set := { (h, χ(p(h))) | h ∈ Group.carrier(H) }
+
+-- The conjugate g ↦ conj χ(g), and g ↦ σ(e(g)) for a map σ : ℂ → ℂ.
+def groupFunctionConj (G χ : Set) : Set := { (g, complexConj(χ(g))) | g ∈ Group.carrier(G) }
+
+def groupFunctionMap (G σ e : Set) : Set := { (g, σ(e(g))) | g ∈ Group.carrier(G) }
+
+-- CentralProjections.lean, asAlgebraHom_eq_sum: the action
+-- ρ(e) = Σ_s e(s) ρ(s) of e ∈ ℂ[G] through ρ : G → GLₙ(ℂ), entrywise.
+def groupAlgActionTerms (G ρ e q : Set) : Set :=
+  { (s, ℂ[e(s) * ρ(s)(q)]) | s ∈ Group.carrier(G) }
+
+def groupAlgAction (G n ρ e : Set) : Set :=
+  { (q, csLGSum(Group.carrier(G), groupAlgActionTerms(G, ρ, e, q))) | q ∈ n × n }
+
+-- A homomorphism into GLₙ(ℂ): a finite-dimensional complex
+-- representation of G on ℂⁿ, and its character g ↦ tr ρ(g).
+predicate ComplexRep (G n ρ : Set) :=
+  n ∈ ℕ ∧ GroupHom(ρ, G, generalLinearGroup(complexRing, n))
+
+def repCharacter (G n ρ : Set) : Set :=
+  { (g, matTrace(complexRing, n, ρ(g))) | g ∈ Group.carrier(G) }
+
+-- The matrix-vector product A x on ℂⁿ (mulVec of GRH.Matrix.Basic) and the
+-- vector y + c z.
+def csGEMatVec (n A x : Set) : Set := mulVec(complexRing, n, n, A, x)
+
+def csGEVecLin (n y c z : Set) : Set := { (i, ℂ[y(i) + c * z(i)]) | i ∈ n }
+
+-- The squared norm Σᵢ |vᵢ|² of a vector of ℂᵐ.
+def csGESqNormTerms (m v : Set) : Set :=
+  { (i, complexOfReal(R[complexAbs(v(i)) * complexAbs(v(i))])) | i ∈ m }
+
+def csGESqNorm (m v : Set) : Set := complexRe(csLGSum(m, csGESqNormTerms(m, v)))
+
+-- The right translate t ↦ I(ty) of a function on G.
+def csGERightTranslate (G I y : Set) : Set :=
+  { (t, I(Group.mul(G)(t, y))) | t ∈ Group.carrier(G) }
+
+-- The embedding G_i → ∏_w G_w (Pi.mulSingle), the family with x at i and
+-- the unit of ℂ[G_w] elsewhere, and the restriction of ρ to the factor
+-- G_i.
+def csGEPiSingleValue (G i g w : Set) : Set :=
+  ⋃({ y ∈ Group.carrier(G(w)) | (w = i ∧ y = g) ∨ (w ≠ i ∧ y = Group.one(G(w))) })
+
+def csGEPiSingle (I G i g : Set) : Set := { (w, csGEPiSingleValue(G, i, g, w)) | w ∈ I }
+
+def csGEAlgSingleValue (G i x w : Set) : Set :=
+  ⋃({ y ∈ groupFunctions(G(w)) | (w = i ∧ y = x) ∨ (w ≠ i ∧ y = groupAlgOne(G(w))) })
+
+def csGEAlgSingle (I G i x : Set) : Set := { (w, csGEAlgSingleValue(G, i, x, w)) | w ∈ I }
+
+def csGEFactorRep (I G ρ i : Set) : Set :=
+  { (g, ρ(csGEPiSingle(I, G, i, g))) | g ∈ Group.carrier(G(i)) }
+
+-- The product subgroup ∏_w H_w of ∏_w G_w.
+def piSubgroupCarrier (I G H : Set) : Set :=
+  { s ∈ piGroupCarrier(I, G) | ∀ w ∈ I, s(w) ∈ H(w) }
+
+-- Section: Characters
+-- VirtualCharacters.lean, IsChar.mul: the product of two characters is a
+-- character.
+theorem IsChar.mul (G f h : Set)
+  requires group : Group(G)
+  requires hf : IsChar(G, f)
+  requires hh : IsChar(G, h)
+  shows IsChar(G, groupFunctionMul(G, f, h))
+proof
+  sorry
+
+-- VirtualCharacters.lean, isChar_monoidHom: a homomorphism G → ℂ is a
+-- character (of degree one).
+theorem IsChar.of_hom (G l : Set)
+  requires group : Group(G)
+  requires function : l ∈ groupFunctions(G)
+  requires one : l(Group.one(G)) = complexOne
+  requires mul : ∀ g ∈ Group.carrier(G), ∀ h ∈ Group.carrier(G),
+    l(Group.mul(G)(g, h)) = ℂ[l(g) * l(h)]
+  shows IsChar(G, l)
+proof
+  sorry
+
+-- VirtualCharacters.lean, IsChar.comp: the pullback of a character along
+-- a homomorphism is a character.
+theorem IsChar.pullback (G H χ p : Set)
+  requires groupH : Group(H)
+  requires hom : GroupHom(p, H, G)
+  requires character : IsChar(G, χ)
+  shows IsChar(H, csGECharPullback(H, χ, p))
+proof
+  sorry
+
+-- VirtualCharacters.lean, IsChar.exists_finMean_eq_natCast: the mean of
+-- a character is a natural number (the dimension of the invariants).
+theorem IsChar.mean_natural (G χ : Set)
+  requires finite : FiniteGroup(G)
+  requires character : IsChar(G, χ)
+  shows ∃ m ∈ ℕ, finMean(Group.carrier(G), χ) = csLGNat(m)
+proof
+  sorry
+
+-- VirtualCharacters.lean, IsChar.exists_sum_addChar_zpowers: on the
+-- powers of g a character is a sum of characters of ⟨g⟩, that is, there
+-- are |G|-th roots of unity ζ₁, …, ζₘ (the source's characters of the
+-- cyclic group ⟨g⟩, l(gᵏ) = ζᵏ) with
+-- χ(gᵏ) = Σᵢ ζᵢᵏ.
+def csGEPowerSumTerms (m ζ k : Set) : Set := { (i, ℂ[ζ(i) ^ k]) | i ∈ m }
+
+theorem IsChar.power_sum (G χ g : Set)
+  requires finite : FiniteGroup(G)
+  requires character : IsChar(G, χ)
+  requires member : g ∈ Group.carrier(G)
+  shows ∃ m ∈ ℕ, ∃ ζ ∈ functionSpace(m, complexCarrier),
+    (∀ i ∈ m, ℂ[ζ(i) ^ cardinality(Group.carrier(G))] = complexOne) ∧
+    ∀ k ∈ ℕ, χ(groupPow(G, g, k)) = csLGSum(m, csGEPowerSumTerms(m, ζ, k))
+proof
+  sorry
+
+-- VirtualCharacters.lean, IsChar.apply_inv: χ(g⁻¹) = conj χ(g).
+theorem IsChar.apply_inv (G χ g : Set)
+  requires finite : FiniteGroup(G)
+  requires character : IsChar(G, χ)
+  requires member : g ∈ Group.carrier(G)
+  shows χ(Group.inv(G)(g)) = complexConj(χ(g))
+proof
+  sorry
+
+-- VirtualCharacters.lean, IsChar.isIntegral: every value of a character
+-- is an algebraic integer, a root of a monic polynomial with integer
+-- coefficients.
+def csGEIntPolyTerms (d a z : Set) : Set :=
+  { (k, ℂ[complexOfReal(realInt(a(k))) * z ^ k]) | k ∈ d }
+
+theorem IsChar.integral (G χ g : Set)
+  requires finite : FiniteGroup(G)
+  requires character : IsChar(G, χ)
+  requires member : g ∈ Group.carrier(G)
+  shows ∃ d ∈ ℕ, ∃ a ∈ functionSpace(d, ℤ),
+    ℂ[χ(g) ^ d + csLGSum(d, csGEIntPolyTerms(d, a, χ(g)))] = complexZero
+proof
+  sorry
+
+-- VirtualCharacters.lean, IsChar.star: the conjugate of a character is a
+-- character (of the dual representation).
+theorem IsChar.conj (G χ : Set)
+  requires finite : FiniteGroup(G)
+  requires character : IsChar(G, χ)
+  shows IsChar(G, groupFunctionConj(G, χ))
+proof
+  sorry
+
+-- VirtualCharacters.lean, IsChar.exists_classInner_eq: the inner product
+-- of a character with a virtual character over Z lies in Z.
+theorem IsChar.classInner_mem (Z G χ f : Set)
+  requires finite : FiniteGroup(G)
+  requires semiring : Z = natComplexes ∨ Z = intComplexes
+  requires character : IsChar(G, χ)
+  requires virtual : f ∈ virtualChars(Z, G)
+  shows classInner(G, χ, f) ∈ Z
+proof
+  sorry
+
+-- VirtualCharacters.lean, comp_mem_virtualChars: the pullback of a
+-- virtual character along a homomorphism is a virtual character.
+theorem virtualChars.pullback (Z G H f p : Set)
+  requires groupH : Group(H)
+  requires finiteH : Finite(Group.carrier(H))
+  requires hom : GroupHom(p, H, G)
+  requires virtual : f ∈ virtualChars(Z, G)
+  shows csGECharPullback(H, f, p) ∈ virtualChars(Z, H)
+proof
+  sorry
+
+-- VirtualCharacters.lean, isClassFunction_of_mem_virtualChars.
+theorem virtualChars.class_function (Z G f : Set)
+  requires group : Group(G)
+  requires virtual : f ∈ virtualChars(Z, G)
+  shows IsClassFunction(G, f)
+proof
+  sorry
+
+-- Section: Central idempotents
+-- CentralProjections.lean, IsClassFunction.commute: an element of ℂ[G]
+-- whose coefficients form a class function is central.
+theorem IsClassFunction.central (G e x : Set)
+  requires finite : FiniteGroup(G)
+  requires classFunction : IsClassFunction(G, e)
+  requires member : x ∈ groupFunctions(G)
+  shows groupAlgMul(G, x, e) = groupAlgMul(G, e, x)
+proof
+  sorry
+
+-- CentralProjections.lean, asAlgebraHom_piTensorElem_mulSingle: for ρ a
+-- representation of a finite product ∏ G_w and x ∈ ℂ[G_i], the tensor
+-- with x at i and 1 elsewhere acts as x acts through the restriction of
+-- ρ to the factor G_i.
+theorem groupAlgAction.piTensor_single (I G n ρ i x : Set)
+  requires finiteI : Finite(I)
+  requires finite : ∀ w ∈ I, FiniteGroup(G(w))
+  requires rep : ComplexRep(piFamilyGroup(I, G), n, ρ)
+  requires index : i ∈ I
+  requires member : x ∈ groupFunctions(G(i))
+  shows groupAlgAction(piFamilyGroup(I, G), n, ρ, piTensorElem(I, G, csGEAlgSingle(I, G, i, x))) =
+    groupAlgAction(G(i), n, csGEFactorRep(I, G, ρ, i), x)
+proof
+  sorry
+
+-- CentralProjections.lean, piTensorElem_apply_eq_zero: if x_i acts as 0
+-- on (the columns of) M through the factor G_i, then ⊗_w x_w acts as 0
+-- on M.
+theorem groupAlgAction.piTensor_eq_zero (I G n ρ x i M : Set)
+  requires finiteI : Finite(I)
+  requires finite : ∀ w ∈ I, FiniteGroup(G(w))
+  requires rep : ComplexRep(piFamilyGroup(I, G), n, ρ)
+  requires members : ∀ w ∈ I, x(w) ∈ groupFunctions(G(w))
+  requires index : i ∈ I
+  requires matrix : M ∈ matrixSpace(complexRing, n, n)
+  requires zero : matMul(complexRing, n, n, n,
+      groupAlgAction(G(i), n, csGEFactorRep(I, G, ρ, i), x(i)), M) = matZero(complexRing, n, n)
+  shows matMul(complexRing, n, n, n,
+      groupAlgAction(piFamilyGroup(I, G), n, ρ, piTensorElem(I, G, x)), M) =
+    matZero(complexRing, n, n)
+proof
+  sorry
+
+-- CentralProjections.lean, piTensorElem_mul_eq_zero: if x_i y_i = 0 for
+-- one i, then (⊗ x_w)(⊗ y_w) = 0.
+theorem piTensorElem.mul_eq_zero (I G x y i : Set)
+  requires finiteI : Finite(I)
+  requires finite : ∀ w ∈ I, FiniteGroup(G(w))
+  requires membersX : ∀ w ∈ I, x(w) ∈ groupFunctions(G(w))
+  requires membersY : ∀ w ∈ I, y(w) ∈ groupFunctions(G(w))
+  requires index : i ∈ I
+  requires zero : groupAlgMul(G(i), x(i), y(i)) = groupAlgZero(G(i))
+  shows groupAlgMul(piFamilyGroup(I, G), piTensorElem(I, G, x), piTensorElem(I, G, y)) =
+    groupAlgZero(piFamilyGroup(I, G))
+proof
+  sorry
+
+-- CentralProjections.lean, IsCentralProj.one_sub and IsCentralProj.map:
+-- 1 − e is a central idempotent, and so is σ ∘ e for a ring
+-- endomorphism σ of ℂ.
+theorem IsCentralProj.one_sub (G e : Set)
+  requires finite : FiniteGroup(G)
+  requires central : IsCentralProj(G, e)
+  shows IsCentralProj(G, groupFunctionSub(G, groupAlgOne(G), e))
+proof
+  sorry
+
+theorem IsCentralProj.map (G e σ : Set)
+  requires finite : FiniteGroup(G)
+  requires central : IsCentralProj(G, e)
+  requires hom : RingHom(σ, complexRing, complexRing)
+  shows IsCentralProj(G, groupFunctionMap(G, σ, e))
+proof
+  sorry
+
+-- Section: Central idempotents and invariant forms
+-- CentralConvolution.lean, IsCentralProj.self_adjoint: a central
+-- idempotent e acts self-adjointly, B(ρ(e)x, y) = B(x, ρ(e)y), for every
+-- ρ-invariant form B on ℂⁿ linear in y and semilinear in x for
+-- σ⁻¹ ∘ conj ∘ σ, σ a field automorphism of ℂ.
+theorem IsCentralProj.self_adjoint (G n ρ e σ τ B : Set)
+  requires finite : FiniteGroup(G)
+  requires rep : ComplexRep(G, n, ρ)
+  requires central : IsCentralProj(G, e)
+  requires auto : RingHom(σ, complexRing, complexRing) ∧ RingHom(τ, complexRing, complexRing)
+  requires inverse : ∀ z ∈ complexCarrier, τ(σ(z)) = z ∧ σ(τ(z)) = z
+  requires values : ∀ x ∈ functionSpace(n, complexCarrier), ∀ y ∈ functionSpace(n, complexCarrier),
+    B(x)(y) ∈ complexCarrier
+  requires linear : ∀ x ∈ functionSpace(n, complexCarrier),
+    ∀ y ∈ functionSpace(n, complexCarrier), ∀ z ∈ functionSpace(n, complexCarrier),
+      ∀ c ∈ complexCarrier,
+        B(x)(csGEVecLin(n, y, c, z)) =
+          ℂ[B(x)(y) + c * B(x)(z)]
+  requires semilinear : ∀ x ∈ functionSpace(n, complexCarrier),
+    ∀ y ∈ functionSpace(n, complexCarrier), ∀ z ∈ functionSpace(n, complexCarrier),
+      ∀ c ∈ complexCarrier,
+        B(csGEVecLin(n, x, c, z))(y) =
+          ℂ[B(x)(y) + τ(complexConj(σ(c))) * B(z)(y)]
+  requires invariant : ∀ s ∈ Group.carrier(G), ∀ x ∈ functionSpace(n, complexCarrier),
+    ∀ y ∈ functionSpace(n, complexCarrier),
+      B(csGEMatVec(n, ρ(s), x))(csGEMatVec(n, ρ(s), y)) = B(x)(y)
+  shows ∀ x ∈ functionSpace(n, complexCarrier), ∀ y ∈ functionSpace(n, complexCarrier),
+    B(csGEMatVec(n, groupAlgAction(G, n, ρ, e), x))(y) =
+      B(x)(csGEMatVec(n, groupAlgAction(G, n, ρ, e), y))
+proof
+  sorry
+
+-- CentralConvolution.lean, IsCentralProj.sum_norm_conv_le: convolution
+-- with a central idempotent e of ℂ[G] that is self-adjoint
+-- (e(t⁻¹) = conj e(t)), along a homomorphism φ : G → H of finite groups,
+-- contracts ℓ²(H, ℂᵐ): Σ_s ‖Σ_t e(t) f(φ(t)⁻¹ s)‖² ≤ Σ_s ‖f(s)‖².
+def csGEConvTerms (G H m e φ f s i : Set) : Set :=
+  { (t, ℂ[e(t) * f(Group.mul(H)(Group.inv(H)(φ(t)), s))(i)]) | t ∈ Group.carrier(G) }
+
+def csGEConvValue (G H m e φ f s : Set) : Set :=
+  { (i, csLGSum(Group.carrier(G), csGEConvTerms(G, H, m, e, φ, f, s, i))) | i ∈ m }
+
+def csGEConvNormTerms (G H m e φ f : Set) : Set :=
+  { (s, complexOfReal(csGESqNorm(m, csGEConvValue(G, H, m, e, φ, f, s)))) | s ∈ Group.carrier(H) }
+
+def csGENormTerms (H m f : Set) : Set :=
+  { (s, complexOfReal(csGESqNorm(m, f(s)))) | s ∈ Group.carrier(H) }
+
+theorem IsCentralProj.conv_contracts (G H m e φ f : Set)
+  requires finiteG : FiniteGroup(G)
+  requires finiteH : FiniteGroup(H)
+  requires dimension : m ∈ ℕ
+  requires central : IsCentralProj(G, e)
+  requires hom : GroupHom(φ, G, H)
+  requires vectors : f ∈ functionSpace(Group.carrier(H), functionSpace(m, complexCarrier))
+  shows (complexRe(csLGSum(Group.carrier(H), csGEConvNormTerms(G, H, m, e, φ, f))):R) ≤
+    (complexRe(csLGSum(Group.carrier(H), csGENormTerms(H, m, f))):R)
+proof
+  sorry
+
+-- Section: Recognising characters
+-- IrreducibleCharacters.lean, irreducible_criteria_of_isClassFunction,
+-- part 1: a class function f with ⟨f, f⟩ = 1 and Re f(1) ≥ 0 is an
+-- irreducible character if some class function I has ⟨I, f⟩ ≠ 0 and
+-- ⟨χ, f⟩ ∈ ℤ for every character χ with ⟨χ, I⟩ ≠ 0 and
+-- χ(1)⟨χ, I(·y)⟩ = ⟨χ, I⟩χ(y) for all y.
+theorem IsClassFunction.irreducible_criterion (G f I : Set)
+  requires finite : FiniteGroup(G)
+  requires classF : IsClassFunction(G, f)
+  requires classI : IsClassFunction(G, I)
+  requires pairing : classInner(G, I, f) ≠ complexZero
+  requires norm : classInner(G, f, f) = complexOne
+  requires positive : (0:R) ≤ complexRe(f(Group.one(G)))
+  requires integral : ∀ χ, IsChar(G, χ) → classInner(G, χ, I) ≠ complexZero →
+    (∀ y ∈ Group.carrier(G), ℂ[χ(Group.one(G)) * classInner(G, χ, csGERightTranslate(G, I, y))] =
+      ℂ[classInner(G, χ, I) * χ(y)]) →
+    classInner(G, χ, f) ∈ intComplexes
+  shows IsIrrChar(G, f)
+proof
+  sorry
+
+-- Part 2: a class function whose inner products with all characters lie
+-- in Z is a virtual character over Z.
+theorem IsClassFunction.virtual_criterion (Z G f : Set)
+  requires finite : FiniteGroup(G)
+  requires semiring : Z = natComplexes ∨ Z = intComplexes
+  requires classF : IsClassFunction(G, f)
+  requires integral : ∀ χ, IsChar(G, χ) → classInner(G, χ, f) ∈ Z
+  shows f ∈ virtualChars(Z, G)
+proof
+  sorry
+
+-- Part 3: if a ∈ ℂ[G] acts as zero in every representation in which
+-- Σ f(g) g does, then a ∈ ℂ[G] (Σ f(g) g) a.
+theorem IsClassFunction.mem_ideal (G f a : Set)
+  requires finite : FiniteGroup(G)
+  requires classF : IsClassFunction(G, f)
+  requires member : a ∈ groupFunctions(G)
+  requires kills : ∀ n, ∀ ρ, ComplexRep(G, n, ρ) →
+    groupAlgAction(G, n, ρ, f) = matZero(complexRing, n, n) →
+      groupAlgAction(G, n, ρ, a) = matZero(complexRing, n, n)
+  shows ∃ u ∈ groupFunctions(G), a = groupAlgMul(G, groupAlgMul(G, u, f), a)
+proof
+  sorry
+
+-- IrreducibleCharacters.lean, IsChar.groupAlgElem_eq_zero: for
+-- i : G → H, χ a character of H, s ∈ H and ρ a representation of G, if
+-- the mean of χ(i(g)) tr ρ(g) vanishes then Σ_g χ(i(g)s) ρ(g) = 0.
+def csGECharTwist (G H χ i s : Set) : Set :=
+  { (g, χ(Group.mul(H)(i(g), s))) | g ∈ Group.carrier(G) }
+
+def csGECharProductTerms (G n ρ χ i : Set) : Set :=
+  { (g, ℂ[χ(i(g)) * matTrace(complexRing, n, ρ(g))]) | g ∈ Group.carrier(G) }
+
+theorem IsChar.groupAlgAction_eq_zero (G H n ρ χ i s : Set)
+  requires finite : FiniteGroup(G)
+  requires groupH : Group(H)
+  requires character : IsChar(H, χ)
+  requires hom : GroupHom(i, G, H)
+  requires member : s ∈ Group.carrier(H)
+  requires rep : ComplexRep(G, n, ρ)
+  requires mean : finMean(Group.carrier(G), csGECharProductTerms(G, n, ρ, χ, i)) = complexZero
+  shows groupAlgAction(G, n, ρ, csGECharTwist(G, H, χ, i, s)) = matZero(complexRing, n, n)
+proof
+  sorry
+
+-- IrreducibleCharacters.lean, IsChar.groupAlgElem_eq_zero_iff: Σ conj χ(g)
+-- ρ(g) = 0 iff ⟨χ, tr ρ⟩ = 0.
+theorem IsChar.groupAlgAction_eq_zero_iff (G n ρ χ : Set)
+  requires finite : FiniteGroup(G)
+  requires character : IsChar(G, χ)
+  requires rep : ComplexRep(G, n, ρ)
+  shows groupAlgAction(G, n, ρ, groupFunctionConj(G, χ)) = matZero(complexRing, n, n) ↔
+    classInner(G, χ, repCharacter(G, n, ρ)) = complexZero
+proof
+  sorry
+
+-- Section: Products of subgroups
+-- IndexOfProduct.lean, index_pi_univ: the index of ∏_w H_w in ∏_w G_w is
+-- the product of the indices (each finite here).
+def csGEIndexTerms (I G H : Set) : Set :=
+  { (w, csLGNat(cardinality(leftCosets(G(w), H(w))))) | w ∈ I }
+
+theorem piSubgroup.index (I G H : Set)
+  requires finiteI : Finite(I)
+  requires groups : ∀ w ∈ I, Group(G(w))
+  requires subgroups : ∀ w ∈ I, Subgroup(H(w), G(w))
+  requires finiteIndex : ∀ w ∈ I, Finite(leftCosets(G(w), H(w)))
+  shows Subgroup(piSubgroupCarrier(I, G, H), piFamilyGroup(I, G)) ∧
+    csLGNat(cardinality(leftCosets(piFamilyGroup(I, G), piSubgroupCarrier(I, G, H)))) =
+      csLGProduct(I, csGEIndexTerms(I, G, H))
+proof
+  sorry
+
+end VirtualCharacters
