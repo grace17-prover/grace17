@@ -3185,6 +3185,297 @@ theorem LSeriesSummable.of_summatory_bound_nonneg (a s : Set) (X : Real)
 proof
   sorry
 
+-- Section: Summation by parts, measurability
+-- ⌊X⌋ = 0 for X < 0 (the empty selection).
+theorem tkMrealFloor.negative (X : Real)
+  requires negative : X < (0:R)
+  shows realFloor(X) = (0:N)
+proof
+  have empty : realFloor.candidates(X) = ∅
+    ext n
+    constructor
+    . intro member
+      obtain ⟨nMember, lower, upper⟩ := member
+      have nonneg := realNat.zero_le at n with *
+      exfalso
+      linarith
+    . intro member
+      exfalso
+      exact set.empty with member
+  unfold realFloor
+  rw [empty, union.empty, ← nat.zero]
+
+-- min(⌊X⌋, N).
+def tkMtruncSet (N : Nat, X : Real) : Set :=
+  { m ∈ ℕ | (realFloor(X) ≤ N ∧ m = realFloor(X)) ∨
+    (N < realFloor(X) ∧ m = N) }
+def tkMtruncIndex (N : Nat, X : Real) : Set := ⋃(tkMtruncSet(N, X))
+
+theorem tkMtruncIndex.below (N : Nat, X : Real)
+  requires le : realFloor(X) ≤ N
+  shows tkMtruncIndex(N, X) = realFloor(X)
+proof
+  have floorNat := realFloor.natural_total at X
+  have same : tkMtruncSet(N, X) = {realFloor(X)}
+    ext m
+    constructor
+    . intro member
+      obtain ⟨_, cases⟩ := tkMtruncSet.membership.forward with member
+      rcases cases with left | right
+      . obtain ⟨_, eq⟩ := left
+        rw eq
+        exact singleton.self
+      . obtain ⟨lt, _⟩ := right
+        exfalso
+        arith
+    . intro member
+      have eq := (singleton.membership at m, realFloor(X)).forward with member
+      have floorIn : realFloor(X) ∈ ℕ by typecheck
+      rw eq
+      apply tkMtruncSet.membership.backward
+      refine ⟨floorIn, ?_⟩
+      left
+      exact ⟨le, rfl⟩
+  unfold tkMtruncIndex
+  rw [same, union.singleton]
+
+theorem tkMtruncIndex.above (N : Nat, X : Real)
+  requires lt : N < realFloor(X)
+  shows tkMtruncIndex(N, X) = N
+proof
+  have floorNat := realFloor.natural_total at X
+  have same : tkMtruncSet(N, X) = {N}
+    ext m
+    constructor
+    . intro member
+      obtain ⟨_, cases⟩ := tkMtruncSet.membership.forward with member
+      rcases cases with left | right
+      . obtain ⟨le, _⟩ := left
+        exfalso
+        arith
+      . obtain ⟨_, eq⟩ := right
+        rw eq
+        exact singleton.self
+    . intro member
+      have eq := (singleton.membership at m, N).forward with member
+      have nIn : N ∈ ℕ by typecheck
+      rw eq
+      apply tkMtruncSet.membership.backward
+      refine ⟨nIn, ?_⟩
+      right
+      exact ⟨lt, rfl⟩
+  unfold tkMtruncIndex
+  rw [same, union.singleton]
+
+theorem tkMtruncIndex.natural (N : Nat, X : Real)
+  shows Nat(tkMtruncIndex(N, X))
+proof
+  have floorNat := realFloor.natural_total at X
+  by_cases le : realFloor(X) ≤ N
+  . rw (tkMtruncIndex.below with le)
+    exact floorNat
+  . have lt : N < realFloor(X) by arith
+    rw (tkMtruncIndex.above with lt)
+    typecheck
+
+-- X ↦ A(min(⌊X⌋, N)) and X ↦ A(⌊X⌋) on ℝ.
+defgraph tkMtrunc (f : Set, N : Nat) (X ∈ ℝ) : complexCarrier :=
+    summatory(f, tkMtruncIndex(N, X))
+requires values : FunctionBetween(f, ℕ, complexCarrier)
+proof
+  have xReal : Real(X) by exact member
+  have indexNat := tkMtruncIndex.natural at N, X
+  have shifted := shiftedCoefficients.function with values
+  have sequence : ComplexSequence(shiftedCoefficients(f)) by exact shifted
+  unfold summatory
+  exact complexPartialSum.closed at shiftedCoefficients(f),
+    tkMtruncIndex(N, X) with sequence
+
+defgraph tkMfloorSum (f : Set) (X ∈ ℝ) : complexCarrier :=
+    summatory(f, realFloor(X))
+requires values : FunctionBetween(f, ℕ, complexCarrier)
+proof
+  have xReal : Real(X) by exact member
+  have floorNat := realFloor.natural_total at X
+  have shifted := shiftedCoefficients.function with values
+  have sequence : ComplexSequence(shiftedCoefficients(f)) by exact shifted
+  unfold summatory
+  exact complexPartialSum.closed at shiftedCoefficients(f), realFloor(X)
+    with sequence
+
+def tkMtruncs (f : Set) : Set := { (N, tkMtrunc(f, N)) | N ∈ ℕ }
+
+theorem tkMtruncs.apply (f n : Set)
+  requires hn : n ∈ ℕ
+  shows tkMtruncs(f)(n) = tkMtrunc(f, n)
+proof
+  have shape : ∀ p ∈ tkMtruncs(f), ∃ a ∈ ℕ, ∃ b, p = (a, b) by
+    intros p hp
+    simp [tkMtruncs] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m, mIn, tkMtrunc(f, m), rfl⟩
+  have total : ∀ a ∈ ℕ, ∃ b, (a, b) ∈ tkMtruncs(f) by
+    intros a aIn
+    refine ⟨tkMtrunc(f, a), ?_⟩
+    simp [tkMtruncs]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ tkMtruncs(f) →
+      (a, c) ∈ tkMtruncs(f) → b = c by
+    intros a b c ab ac
+    simp [tkMtruncs] at ab
+    simp [tkMtruncs] at ac
+    obtain ⟨m, _, abEq⟩ := ab
+    obtain ⟨j, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ja, jc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (n, tkMtrunc(f, n)) ∈ tkMtruncs(f) by
+    simp [tkMtruncs]
+  exact coefficientGraph.apply with shape, total, functional, hn, mapped
+
+theorem tkMtrunc.measurable (f : Set) (N : Nat)
+  requires values : FunctionBetween(f, ℕ, complexCarrier)
+  shows Measurable(tkMtrunc(f, N), realMeasurableSpace,
+    complexMeasurableSpace)
+proof
+  have spaceR := realMeasurableSpace.space
+  have spaceC := complexMeasurableSpace.space
+  have shifted := shiftedCoefficients.function with values
+  have sequence : ComplexSequence(shiftedCoefficients(f)) by exact shifted
+  induction N
+  | zero =>
+    have zeroMember : complexZero ∈ MeasurableSpace.carrier(
+        complexMeasurableSpace)
+      rw complexMeasurableSpace.carrier
+      exact complexZero.member
+    have constant : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+        tkMtrunc(f, (0:N))(x) = complexZero
+      intros x hx
+      rw realMeasurableSpace.carrier at hx
+      have xReal : Real(x) by exact hx
+      have floorNat := realFloor.natural_total at x
+      have indexZero : tkMtruncIndex((0:N), x) = (0:N)
+        by_cases le : realFloor(x) ≤ (0:N)
+        . rw (tkMtruncIndex.below with le)
+          arith
+        . have lt : (0:N) < realFloor(x) by arith
+          rw (tkMtruncIndex.above with lt)
+      rw [(tkMtrunc.value with values, hx), indexZero]
+      unfold summatory
+      rw complexPartialSum.zero
+    exact Measurable.constant with spaceR, spaceC, zeroMember, constant
+  | succ(j) using ih =>
+    have nextNat : Nat(succ(j)) by typecheck
+    have cMember := complexPartialSum.closed at shiftedCoefficients(f),
+      succ(j) with sequence
+    have cCarrier : summatory(f, succ(j)) ∈ MeasurableSpace.carrier(
+        complexMeasurableSpace)
+      rw complexMeasurableSpace.carrier
+      unfold summatory
+      exact cMember
+    have constant : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+        (ℝ × {summatory(f, succ(j))})(x) = summatory(f, succ(j))
+      intros x hx
+      rw realMeasurableSpace.carrier at hx
+      exact constGraph.apply with hx
+    have measurableC := Measurable.constant with spaceR, spaceC, cCarrier,
+      constant
+    obtain ⟨_, ici, _⟩ := MeasurableSet.real_intervals at
+      realNat(succ(j)), realNat(succ(j))
+    have piecewise := Measurable.piecewise with ici, measurableC, ih
+    apply Measurable.congr with piecewise
+    intros x hx
+    have xR := hx
+    rw realMeasurableSpace.carrier at xR
+    have xReal : Real(x) by exact xR
+    have floorNat := realFloor.natural_total at x
+    by_cases high : x ∈ realIci(realNat(succ(j)))
+    . rw (piecewiseOn.apply_in with hx, high)
+      rw constGraph.apply with xR
+      obtain ⟨_, bound⟩ := realIci.membership.forward with high
+      have nonneg0 := realNat.zero_le at succ(j) with *
+      have nonneg : (0:R) ≤ x by linarith
+      have floorAbove := realFloor.natural_le with nonneg, bound
+      have indexSame : tkMtruncIndex(succ(j), x) = succ(j)
+        by_cases le : realFloor(x) ≤ succ(j)
+        . rw (tkMtruncIndex.below with le)
+          arith
+        . have lt : succ(j) < realFloor(x) by arith
+          rw (tkMtruncIndex.above with lt)
+      rw [(tkMtrunc.value with values, xR), indexSame]
+    . rw (piecewiseOn.apply_out with hx, high)
+      have floorBelow : realFloor(x) ≤ j
+        by_cases nonneg : (0:R) ≤ x
+        . have below : x < realNat(succ(j))
+            by_contra notBelow
+            have ge : realNat(succ(j)) ≤ x by linarith
+            have inside : x ∈ realIci(realNat(succ(j)))
+              exact realIci.membership.backward with ⟨xR, ge⟩
+            exact high with inside
+          have lt := realFloor.lt_natural with nonneg, below
+          arith
+        . have negative : x < (0:R) by linarith
+          rw (tkMrealFloor.negative with negative)
+          arith
+      have le1 : realFloor(x) ≤ succ(j) by arith
+      rw [(tkMtrunc.value with values, xR),
+        (tkMtruncIndex.below with floorBelow),
+        (tkMtruncIndex.below with le1)]
+
+theorem tkMfloorSum.measurable (f : Set)
+  requires values : FunctionBetween(f, ℕ, complexCarrier)
+  shows Measurable(tkMfloorSum(f), realMeasurableSpace,
+    complexMeasurableSpace)
+proof
+  have function := tkMfloorSum.function with values
+  have measurable : ∀ n ∈ ℕ, Measurable(tkMtruncs(f)(n), realMeasurableSpace,
+      complexMeasurableSpace)
+    intros n hn
+    have nNat := nat.omega.backward with hn
+    rw (tkMtruncs.apply with hn)
+    exact tkMtrunc.measurable with values
+  have maps : MapsInto(tkMfloorSum(f),
+      MeasurableSpace.carrier(realMeasurableSpace), complexCarrier)
+    unfold MapsInto
+    intros x hx
+    rw realMeasurableSpace.carrier at hx
+    exact FunctionBetween.apply_closed with function, hx
+  have space := normTopology.space at complexAdditiveGroup, complexAbs with
+    complexAdditiveGroup.normed
+  have spaceC : TopologicalSpace(complexSpace)
+    unfold complexSpace
+    exact space
+  obtain ⟨filter, _⟩ := natAtTop.is_filter
+  have limit : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+      Tendsto(familyAt(tkMtruncs(f), ℕ, x), ℕ, natAtTop,
+        nhds(complexSpace, tkMfloorSum(f)(x)))
+    intros x hx
+    have xR := hx
+    rw realMeasurableSpace.carrier at xR
+    have xReal : Real(x) by exact xR
+    have floorNat := realFloor.natural_total at x
+    have point : tkMfloorSum(f)(x) ∈ TopologicalSpace.carrier(complexSpace)
+      rw complexSpace.carrier
+      exact FunctionBetween.apply_closed with function, xR
+    have constant := Tendsto.const with spaceC, filter, point
+    obtain ⟨A, hA, large⟩ := natAtTop.eventually_ge at realFloor(x)
+    have inA : ∀ n ∈ A, n ∈ ℕ
+      intros n hn
+      obtain ⟨sub, _⟩ := natAtTop.membership.forward with hA
+      exact (powerset.membership.forward with sub) with n, hn
+    have agree : ∃ B ∈ natAtTop, ∀ n ∈ B,
+        (ℕ × {tkMfloorSum(f)(x)})(n) = familyAt(tkMtruncs(f), ℕ, x)(n)
+      refine ⟨A, hA, ?_⟩
+      intros n hn
+      have nIn := inA with n, hn
+      have nNat := nat.omega.backward with nIn
+      have le := large with n, hn
+      rw [(constGraph.apply with nIn), (familyAt.apply with nIn),
+        (tkMtruncs.apply with nIn), (tkMtrunc.value with values, xR),
+        (tkMfloorSum.value with values, xR), (tkMtruncIndex.below with le)]
+    exact Tendsto.congr with filter, agree, constant
+  exact Measurable.complex_limit with measurable, maps, limit
+
 -- Summation by parts: if |A(n)| = O(n^r) with A(n) = Σ_{k=1}^{n} f(k),
 -- 0 ≤ r < re s, and the series converges absolutely, then
 -- L(f, s) = s ∫_{(1,∞)} A(⌊t⌋) t^(−(s+1)) dt (Mathlib's
