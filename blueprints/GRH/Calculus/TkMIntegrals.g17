@@ -1,0 +1,343 @@
+-- The fundamental theorem of calculus for complex-valued maps of a real
+-- variable on intervals and rays, when the integrand is the restriction
+-- of an entire function with an entire antiderivative; the decay of
+-- tᵏ e^(−c t); and ∫₀^∞ tᵏ e^(−s t) dt = k!/s^(k+1) for re s > 0, as an
+-- improper Riemann integral.
+-- Part of the GRH blueprint (helpers for Lib/Analytic and the L-series
+-- bridge).
+-- Source: Mathlib's intervalIntegral.integral_eq_sub_of_hasDerivAt,
+-- MeasureTheory.integral_Ioi_of_hasDerivAt_of_tendsto, and
+-- Real.Gamma_nat_eq_factorial in the Laplace form used by the source's
+-- grh-compact/src/Lib/Analytic/Landau/PolarLandau.lean, laplace_pow.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Calculus.TkMIntegrals
+import GRH.FunctionalEquation
+
+section TkMIntegrals
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Along the real line
+-- An entire map differentiable at the real point X, read along the real
+-- line X ↦ X + 0i, has the same derivative as a path.
+theorem tkMreal.path_derivative (G D : Set) (X : Real)
+  requires derivative : HasComplexDerivativeAt(G, complexCarrier, D,
+    complexOfReal(X))
+  shows HasPathDerivative(complexFunctionComp(G, horizontalPath(R[0]), ℝ),
+    D, X)
+proof
+  have copy := derivative
+  obtain ⟨_, _, hD, values, _⟩ := copy
+  have pathFunction := horizontalPath.function at R[0]
+  have onPath : ∀ Y ∈ ℝ, horizontalPath(R[0])(Y) = complexOfReal(Y)
+    intros Y hY
+    rw [(horizontalPath.value at R[0], Y with hY),
+      (complexOfReal.value with hY)]
+  have inside : ∀ Y ∈ ℝ, horizontalPath(R[0])(Y) ∈ ℂ
+    intros Y hY
+    exact FunctionBetween.apply_closed with pathFunction, hY
+  have pathValues : ∀ Y ∈ ℝ, G(horizontalPath(R[0])(Y)) ∈ ℂ
+    intros Y hY
+    exact values with (inside with Y, hY)
+  have formula : ∀ Y ∈ ℝ, complexFunctionComp(G, horizontalPath(R[0]), ℝ)(Y)
+      = G(horizontalPath(R[0])(Y))
+    intros Y hY
+    exact complexFunctionComp.value with pathValues, hY
+  have xReal : X ∈ ℝ by typecheck
+  rw ← (onPath with X, xReal) at derivative
+  have path := horizontalPath.derivative at R[0], X
+  have composed := HasPathDerivative.comp with derivative, path, inside,
+    formula
+  have same : ℂ[D * 1] = D by ring
+  rwa same at composed
+
+-- The value of the path X ↦ G(X + 0i).
+theorem tkMreal.path_value (G : Set) (X : Real)
+  requires values : ComplexValuedOn(G, complexCarrier)
+  shows complexFunctionComp(G, horizontalPath(R[0]), ℝ)(X) =
+    G(complexOfReal(X))
+proof
+  have pathFunction := horizontalPath.function at R[0]
+  have pathValues : ∀ Y ∈ ℝ, G(horizontalPath(R[0])(Y)) ∈ ℂ
+    intros Y hY
+    exact values with (FunctionBetween.apply_closed with pathFunction, hY)
+  have xReal : X ∈ ℝ by typecheck
+  rw [(complexFunctionComp.value with pathValues, xReal),
+    (horizontalPath.value at R[0], X with xReal),
+    (complexOfReal.value with xReal)]
+
+-- Section: The fundamental theorem on intervals
+-- If G′ = h on ℂ, h is entire and g(X) = h(X) on ℝ, then g is Riemann
+-- integrable on [A, B] and ∫_A^B g = G(B) − G(A).
+theorem tkMcomplexIntegral.fundamental (G h g : Set) (A B : Real)
+  requires derivative : ∀ z ∈ complexCarrier,
+    HasComplexDerivativeAt(G, complexCarrier, h(z), z)
+  requires entire : HolomorphicOn(h, complexCarrier)
+  requires restrict : ∀ X ∈ ℝ, g(X) = h(complexOfReal(X))
+  requires ordered : A ≤ B
+  shows ComplexRiemannIntegrable(g, A, B) ∧
+    complexIntegral(g, A, B) =
+      ℂ[G(complexOfReal(B)) - G(complexOfReal(A))]
+proof
+  have copyH := entire
+  obtain ⟨_, valuesH, _⟩ := copyH
+  have zeroMember : ℂ[0] ∈ ℂ by typecheck
+  have copyG := derivative with ℂ[0], zeroMember
+  obtain ⟨_, _, _, valuesG, _⟩ := copyG
+  have valuesg : ComplexValuedOn(g, ℝ)
+    intros X hX
+    have typedX : Real(X) by exact hX
+    have point : complexOfReal(X) ∈ ℂ by typecheck
+    rw (restrict with X, hX)
+    exact valuesH with point
+  have φValues : ComplexValuedOn(
+      complexFunctionComp(G, horizontalPath(R[0]), ℝ), ℝ)
+    intros X hX
+    have typedX : Real(X) by exact hX
+    have point : complexOfReal(X) ∈ ℂ by typecheck
+    rw (tkMreal.path_value with valuesG)
+    exact valuesG with point
+  have ψValues : ComplexValuedOn(
+      complexFunctionComp(h, horizontalPath(R[0]), ℝ), ℝ)
+    intros X hX
+    have typedX : Real(X) by exact hX
+    have point : complexOfReal(X) ∈ ℂ by typecheck
+    rw (tkMreal.path_value with valuesH)
+    exact valuesH with point
+  have φDerivative : ∀ X ∈ ℝ, HasPathDerivative(
+      complexFunctionComp(G, horizontalPath(R[0]), ℝ), g(X), X)
+    intros X hX
+    have typedX : Real(X) by exact hX
+    have point : complexOfReal(X) ∈ ℂ by typecheck
+    have d := derivative with complexOfReal(X), point
+    rw ← (restrict with X, hX) at d
+    exact tkMreal.path_derivative with d
+  have valuesD : ComplexValuedOn(complexDeriv(h, complexCarrier),
+      complexCarrier)
+    intros z hz
+    obtain ⟨_, _, hD, _⟩ := complexDeriv.has_derivative with entire, hz
+    exact hD
+  have ψDerivative : ∀ X ∈ ℝ, HasPathDerivative(
+      complexFunctionComp(h, horizontalPath(R[0]), ℝ),
+      complexFunctionComp(complexDeriv(h, complexCarrier), horizontalPath(R[0]),
+        ℝ)(X), X)
+    intros X hX
+    have typedX : Real(X) by exact hX
+    have point : complexOfReal(X) ∈ ℂ by typecheck
+    have d := complexDeriv.has_derivative with entire, point
+    rw (tkMreal.path_value with valuesD)
+    exact tkMreal.path_derivative with d
+  have φDerivativeOn : ∀ X ∈ closedInterval(A, B), HasPathDerivative(
+      complexFunctionComp(G, horizontalPath(R[0]), ℝ), g(X), X)
+    intros X hX
+    have xReal : X ∈ ℝ := closedInterval.subset_reals at A, B with X, hX
+    exact φDerivative with X, xReal
+  have ψDerivativeOn : ∀ X ∈ closedInterval(A, B), HasPathDerivative(
+      complexFunctionComp(h, horizontalPath(R[0]), ℝ),
+      complexFunctionComp(complexDeriv(h, complexCarrier), horizontalPath(R[0]),
+        ℝ)(X), X)
+    intros X hX
+    have xReal : X ∈ ℝ := closedInterval.subset_reals at A, B with X, hX
+    exact ψDerivative with X, xReal
+  have φContinuous := HasPathDerivative.continuous_on with φValues,
+    φDerivativeOn
+  have ψContinuous := HasPathDerivative.continuous_on with ψValues,
+    ψDerivativeOn
+  have sameψ : ∀ Y ∈ ℝ,
+      complexFunctionComp(h, horizontalPath(R[0]), ℝ)(Y) = g(Y)
+    intros Y hY
+    have typedY : Real(Y) by exact hY
+    rw [(tkMreal.path_value with valuesH), (restrict with Y, hY)]
+  have gContinuous : PathContinuousOn(g, A, B)
+    obtain ⟨_, close⟩ := ψContinuous
+    refine ⟨valuesg, ?_⟩
+    intros X hX e he positive
+    obtain ⟨d, hd, dPositive, near⟩ := close with X, hX, e, he, positive
+    refine ⟨d, hd, dPositive, ?_⟩
+    intros Y hY small
+    have bound := near with Y, hY, small
+    have xReal : X ∈ ℝ := closedInterval.subset_reals at A, B with X, hX
+    have yReal : Y ∈ ℝ := closedInterval.subset_reals at A, B with Y, hY
+    rwa [(sameψ with Y, yReal), (sameψ with X, xReal)] at bound
+  have interior : ∀ X ∈ ℝ, A < X → X < B → HasPathDerivative(
+      complexFunctionComp(G, horizontalPath(R[0]), ℝ), g(X), X)
+    intros X hX left right
+    exact φDerivative with X, hX
+  have integral := HasPathIntegral.of_derivative with ordered, φContinuous,
+    gContinuous, interior
+  have value := HasPathIntegral.eq with integral
+  obtain ⟨integrable, same⟩ := pathIntegral.complex with ordered, gContinuous
+  refine ⟨integrable, ?_⟩
+  rw [← same, value, (tkMreal.path_value with valuesG)]
+
+-- Section: The fundamental theorem on rays
+-- If moreover G(T) → L as T → ∞ along ℝ, then ∫_A^∞ g = L − G(A).
+theorem tkMcomplexImproper.fundamental (G h g : Set) (A : Real) (L : Set)
+  requires derivative : ∀ z ∈ complexCarrier,
+    HasComplexDerivativeAt(G, complexCarrier, h(z), z)
+  requires entire : HolomorphicOn(h, complexCarrier)
+  requires restrict : ∀ X ∈ ℝ, g(X) = h(complexOfReal(X))
+  requires hL : L ∈ ℂ
+  requires limit : ∀ e ∈ ℝ, R[0] < e → ∃ T₀ ∈ ℝ, ∀ T ∈ ℝ, T₀ ≤ T →
+    complexAbs(ℂ[G(complexOfReal(T)) - L]) < e
+  shows HasComplexImproperIntegral(g, A, ℂ[L - G(complexOfReal(A))])
+proof
+  have copyH := entire
+  obtain ⟨_, valuesH, _⟩ := copyH
+  have zeroMember : ℂ[0] ∈ ℂ by typecheck
+  have copyG := derivative with ℂ[0], zeroMember
+  obtain ⟨_, _, _, valuesG, _⟩ := copyG
+  have valuesg : ComplexValuedOn(g, ℝ)
+    intros X hX
+    have typedX : Real(X) by exact hX
+    have point : complexOfReal(X) ∈ ℂ by typecheck
+    rw (restrict with X, hX)
+    exact valuesH with point
+  have aPoint : complexOfReal(A) ∈ ℂ by typecheck
+  have gA := valuesG with complexOfReal(A), aPoint
+  have member : ℂ[L - G(complexOfReal(A))] ∈ ℂ by typecheck
+  have local : ∀ T ∈ ℝ, A ≤ T → ComplexRiemannIntegrable(g, A, T)
+    intros T hT ordered
+    have typedT : Real(T) by exact hT
+    obtain ⟨integrable, _⟩ := tkMcomplexIntegral.fundamental at G, h, g, A, T
+      with derivative, entire, restrict, ordered
+    exact integrable
+  refine ⟨valuesg, member, local, ?_⟩
+  intros e he positive
+  obtain ⟨T₀, hT₀, close⟩ := limit with e, he, positive
+  refine ⟨T₀, hT₀, ?_⟩
+  intros T hT later ordered
+  have typedT : Real(T) by exact hT
+  obtain ⟨_, value⟩ := tkMcomplexIntegral.fundamental at G, h, g, A, T
+    with derivative, entire, restrict, ordered
+  have tPoint : complexOfReal(T) ∈ ℂ by typecheck
+  have gT := valuesG with complexOfReal(T), tPoint
+  have same : ℂ[(G(complexOfReal(T)) - G(complexOfReal(A))) -
+      (L - G(complexOfReal(A)))] = ℂ[G(complexOfReal(T)) - L] by ring
+  rw [value, same]
+  exact close with T, hT, later
+
+-- Section: Decay
+-- e^(−c T) · e^(c T) = 1.
+theorem tkMexp.neg_mul_self (X : Real)
+  shows R[realExp(R[-X]) * realExp(X)] = R[1]
+proof
+  have sum := realExp.add at R[-X], X
+  have zero : R[-X + X] = R[0] by ring
+  rw [zero, realExp.zero] at sum
+  rw ← sum
+
+-- e^(−c T) (1 + c T) ≤ 1; in particular c T e^(−c T) < 1.
+theorem tkMexp.linear_bound (c T : Real)
+  shows R[realExp(R[-(c * T)]) + c * T * realExp(R[-(c * T)])] ≤ R[1]
+proof
+  have lower := realExp.one_add_le at R[c * T]
+  have inverse := tkMexp.neg_mul_self at R[c * T]
+  have uPositive := realExp.positive at R[-(c * T)]
+  have uReal := realExp.real at R[-(c * T)]
+  have vReal := realExp.real at R[c * T]
+  have scaled := realLe.mul_left_of_nonnegative at R[1 + c * T],
+    realExp(R[c * T]), realExp(R[-(c * T)]) with lower,
+    (realLess.implies_le with uPositive)
+  have expand : R[realExp(R[-(c * T)]) * (1 + c * T)] =
+      R[realExp(R[-(c * T)]) + c * T * realExp(R[-(c * T)])] by ring
+  rw [expand, inverse] at scaled
+  exact scaled
+
+-- Tᵏ e^(−c T) → 0 as T → ∞, for c > 0.
+theorem tkMexp.pow_decay (k : Nat) (c : Real)
+  requires positive : R[0] < c
+  shows ∀ e ∈ ℝ, R[0] < e → ∃ T₀ ∈ ℝ, ∀ T ∈ ℝ, T₀ ≤ T → R[0] ≤ T →
+    R[T ^ k * realExp(R[-(c * T)])] < e
+proof
+  induction k generalizing c
+  | zero =>
+    intros c cReal positive e he ePositive
+    have product : R[0] < R[c * e] by
+      exact realMulValue.positive with positive, ePositive
+    have nonzero : R[c * e] ≠ R[0] by linarith
+    have cancel := realInvValue.mul_right with nonzero
+    have inverseReal : Real(realInvValue(R[c * e])) by typecheck
+    have inverseMember : realInvValue(R[c * e]) ∈ ℝ by typecheck
+    refine ⟨realInvValue(R[c * e]), inverseMember, ?_⟩
+    intros T hT later nonneg
+    have typedT : Real(T) by exact hT
+    have bound := tkMexp.linear_bound at c, T
+    have uPositive := realExp.positive at R[-(c * T)]
+    have uReal := realExp.real at R[-(c * T)]
+    have one : R[T ^ 0 * realExp(R[-(c * T)])] = realExp(R[-(c * T)]) by ring
+    rw one
+    have later2 := realLe.mul_left_of_nonnegative at realInvValue(R[c * e]), T,
+      R[c * e] with later, (realLess.implies_le with product)
+    rw cancel at later2
+    have p1 := realLe.mul_left_of_nonnegative at R[1], R[c * e * T],
+      realExp(R[-(c * T)]) with later2, (realLess.implies_le with uPositive)
+    have p2 := realLe.mul_left_of_nonnegative at
+      R[realExp(R[-(c * T)]) + c * T * realExp(R[-(c * T)])], R[1], e with
+      bound, (realLess.implies_le with ePositive)
+    have p3 := realMulValue.positive at e, realExp(R[-(c * T)]) with
+      ePositive, uPositive
+    have r1 : R[e * (realExp(R[-(c * T)]) + c * T * realExp(R[-(c * T)]))] =
+        R[e * realExp(R[-(c * T)]) + c * e * T * realExp(R[-(c * T)])] by ring
+    have r2 : R[realExp(R[-(c * T)]) * (c * e * T)] =
+        R[c * e * T * realExp(R[-(c * T)])] by ring
+    have r3 : R[realExp(R[-(c * T)]) * 1] = realExp(R[-(c * T)]) by ring
+    have r4 : R[e * 1] = e by ring
+    rw [r2, r3] at p1
+    rw [r1, r4] at p2
+    linarith
+  | succ(j) using ih =>
+    intros c cReal positive e he ePositive
+    have halfPositive := half.positive with positive
+    have halfReal := half.real at c
+    have twice := half.add_self at c
+    have small : R[0] < R[e * half(c)] by
+      exact realMulValue.positive with ePositive, halfPositive
+    have smallReal : R[e * half(c)] ∈ ℝ by typecheck
+    have ihHalf := ih with half(c), halfReal, halfPositive
+    obtain ⟨T₀, hT₀, close⟩ := ihHalf with R[e * half(c)], smallReal, small
+    refine ⟨T₀, hT₀, ?_⟩
+    intros T hT later nonneg
+    have typedT : Real(T) by exact hT
+    have tail := close with T, hT, later, nonneg
+    have linear := tkMexp.linear_bound at half(c), T
+    have split := realExp.add at R[-(half(c) * T)], R[-(half(c) * T)]
+    have m : R[(half(c) + half(c)) * T] = R[c * T] by rw twice
+    have sumSame : R[-(half(c) * T) + -(half(c) * T)] = R[-(c * T)]
+      have expand : R[-(half(c) * T) + -(half(c) * T)] =
+          R[-((half(c) + half(c)) * T)] by ring
+      rw [expand, m]
+    rw sumSame at split
+    have uPositive := realExp.positive at R[-(half(c) * T)]
+    have uReal := realExp.real at R[-(half(c) * T)]
+    have powReal : Real(R[T ^ j]) by typecheck
+    have factor : R[0] ≤ R[T * realExp(R[-(half(c) * T)])] by
+      exact realMulValue.nonnegative with nonneg,
+        (realLess.implies_le with uPositive)
+    have rearranged : R[T ^ succ(j) * realExp(R[-(c * T)])] =
+        R[(T * realExp(R[-(half(c) * T)])) *
+          (T ^ j * realExp(R[-(half(c) * T)]))]
+      rw [split, monoidPow.succ]
+      ring
+    rw rearranged
+    have step := realLe.mul_left_of_nonnegative at
+      R[T ^ j * realExp(R[-(half(c) * T)])], R[e * half(c)],
+      R[T * realExp(R[-(half(c) * T)])] with
+      (realLess.implies_le with tail), factor
+    have regroup : R[T * realExp(R[-(half(c) * T)]) * (e * half(c))] =
+        R[e * (half(c) * T * realExp(R[-(half(c) * T)]))] by ring
+    have strict : R[half(c) * T * realExp(R[-(half(c) * T)])] < R[1] by
+      linarith
+    have final := realLess.mul_left_of_positive at
+      R[half(c) * T * realExp(R[-(half(c) * T)])], R[1], e with strict,
+      ePositive
+    have e1 : R[e * 1] = e by ring
+    rw e1 at final
+    rw regroup at step
+    linarith
+
+end TkMIntegrals
