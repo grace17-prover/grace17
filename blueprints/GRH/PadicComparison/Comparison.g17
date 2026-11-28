@@ -1,0 +1,231 @@
+-- The p-adic comparison theorems the proof uses, for the geometric p-adic
+-- cohomology Vⁿ(Y) of GRH.Cohomology.Etale: the representation of the
+-- decomposition group of a place A of Ω above p on Vⁿ(Y), through an
+-- embedding of Ω into ℚ̄_p inducing A; crystallinity of Vⁿ(Y) at places of
+-- good reduction together with the congruence relation for the
+-- crystalline Frobenius; the Hodge–Tate vectors attached to Hodge classes
+-- and, combined with the holomorphic Lefschetz formula, the vanishing of
+-- local terms of correspondences that kill the vectors of Hodge–Tate
+-- weight h; and the Hodge theory of matrix representations of
+-- decomposition groups that GRH.GaloisRep.Attached takes as a record.
+-- Source: grh-compact/src/Lib/PadicComparison/CrystallineFrobenius/
+-- CrystallineCohomology.lean (ellAdicCohom.isCrystalline_and_linearFrob_rel),
+-- PadicComparison/HodgeTate/HodgeTateVectors.lean
+-- (exists_hasHodgeTateWeight), Cohomology/PointClass/GaloisRep.lean
+-- (ellAdicCohom.woods_hole), GaloisRep/Main/LocalEmbedding.lean
+-- (PadicPlaceEmbedding) and PadicHodge/Crystalline/Defs.lean.
+-- Encoding. Ω/E is the closure X of GRH.GaloisRep.Places and Om the
+-- R-algebra Ω with R mapping into E (BaseInClosure); a place A of Ω above
+-- p with an embedding e : Ω → ℚ̄_p inducing it and j : D_A → G_p is
+-- csGRInducesPlace(X, A, p, Q, e, j) (the source's PadicPlaceEmbedding).
+-- The source's Hodge–Tate map λ_h : Hdgᵠ(Y) → PairH, on the site of
+-- Hodge–Tate pairs over p-adic tests (PadicComparison/HodgeTate/
+-- HodgeTatePairs.lean), enters the proof of Model.exists_galois_rep only
+-- through woods_hole and exists_hasHodgeTateWeight, applied together: the
+-- composite statement woodsHole.hodge_tate below is stated in place of
+-- the pair, in terms of Hodge–Tate vectors of Vⁿ(Y) alone. Hodge
+-- cohomology, the Hodge–Tate pairs and λ_h are not stated in this module.
+-- Part of the GRH blueprint (layer 4, Lib/PadicComparison, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.PadicComparison.Comparison
+import GRH.Cohomology.Etale
+import GRH.PadicHodge.Crystalline
+
+-- Section: The representation of a decomposition group on Vⁿ(Y)
+-- ℚ_p as a ℤ_p-algebra, the scalars of Vⁿ.
+def qpOverZp (p : Nat) : Set := qlOverZl(p)
+
+-- The action g ↦ g^* of the decomposition group of A on Vⁿ(Y)
+-- (ellAdicCohom.galoisAction R Ω (decompGroup Gal(Ω/E) A) Y n).
+def decompAction (p : Nat, Om X A s : Set, n : Nat) : Set :=
+  { (g, galoisAction(p, Om, s, g, n)) | g ∈ csGRDecompGroup(X, A) }
+
+-- The p-adic representation of D_A over G_p on Vⁿ(Y) through j.
+def cohomologyRep (p : Nat, Om X A j s : Set, n : Nat) : Set :=
+  ((csGRDecompGroupGroup(X, A), j), ((qpOverZp(p), ellAdicCohom(p, Om, s, n)),
+    decompAction(p, Om, X, A, s, n)))
+
+-- id ⊗ u^* : B ⊗ Vⁿ(Y) → B ⊗ Vⁿ(W) for a ℤ_p-algebra B.
+def periodPull (p : Nat, B Om s t u : Set, n : Nat) : Set :=
+  leftTensor(algebraModule(B), padicIntRing(p),
+    restrictedModule(qpOverZp(p), ellAdicCohom(p, Om, t, n)),
+    restrictedModule(qpOverZp(p), ellAdicCohom(p, Om, s, n)),
+    ellAdicCohomMap(p, Om, s, t, u, n))
+
+-- The primes of R of positive valuation at A (the 𝔭 of the congruence
+-- relation in isCrystalline_and_linearFrob_rel).
+def basePositive (Om X A : Set) : Set :=
+  { r ∈ Ring.carrier(Algebra.base(Om)) | Algebra.map(Om)(r) ∈ csGRMaxIdeal(X, A) }
+
+-- B ⊗_{ℤ_p} Vⁿ(Y), the module periodTensor(B, cohomologyRep(…)).
+def cohomologyTensor (p : Nat, B Om s : Set, n : Nat) : Set :=
+  baseChange(B, restrictedModule(qpOverZp(p), ellAdicCohom(p, Om, s, n)))
+
+-- The terms Σᵢ mᵢ (id ⊗ uᵢ^*) βᵢ(y).
+def frobeniusRelationSum (p : Nat, Q e Om s t u m β y : Set, n : Nat) : Set :=
+  { (i, call2(Module.smul(cohomologyTensor(p, bcrisOverZp(p, Q, e), Om, s, n)),
+      intCastMap(bcris(p, Q, e))(m(i)),
+      periodPull(p, bcrisOverZp(p, Q, e), Om, s, t, u(i), n)(β(i)(y)))) |
+    i ∈ Relation.domain(u) }
+
+-- Section: Crystalline comparison
+section Comparison
+variable (p : Nat, Om X Q e : Set)
+hypothesis prime : Prime(p)
+hypothesis algebra : Algebra(Om)
+hypothesis closure : BaseInClosure(Om, X)
+hypothesis test : Algebra.ring(Om) ∈ testRings
+hypothesis closureQ : PadicAlgebraicClosure(p, Q)
+hypothesis root : IsEpsilonRoot(p, Q, e)
+
+-- The action of D_A on Vⁿ(Y) is a p-adic representation over G_p.
+theorem cohomologyRep.representation (A emb j s : Set, n : Nat)
+  requires place : csGRInducesPlace(X, A, p, Q, emb, j)
+  requires over : OverScheme(Algebra.base(Om), s)
+  shows PadicRepresentation(p, Q, cohomologyRep(p, Om, X, A, j, s, n))
+proof
+  sorry
+
+-- CrystallineCohomology.lean, ellAdicCohom.isCrystalline_and_linearFrob_rel:
+-- let R be noetherian and map into the place A above p, with an embedding
+-- of Ω into ℚ̄_p inducing A; let W, Y be proper over R with atlases (Y also
+-- over R-algebras), uᵢ : W → Y over R, (γᵢ, aᵢ) Weil pairs at A, and
+-- suppose Σ mᵢ [Frob^(aᵢ) uᵢ(x)] = 0 at the field points x of W above A.
+-- Then Vⁿ(Y) is crystalline and Σ mᵢ uᵢ^* β_{γᵢ, aᵢ} = 0 for the linear
+-- Frobenii β.
+theorem ellAdicCohom.crystalline_frobenius_relation
+    (A emb j s t d u a γ m : Set, n : Nat)
+  requires place : csGRInducesPlace(X, A, p, Q, emb, j)
+  requires integral : ∀ r ∈ Ring.carrier(Algebra.base(Om)), Algebra.map(Om)(r) ∈ A
+  requires noetherian : NoetherianRing(Algebra.base(Om))
+  requires overS : OverScheme(Algebra.base(Om), s)
+  requires overT : OverScheme(Algebra.base(Om), t)
+  requires properS : IsProper(s)
+  requires properT : IsProper(t)
+  requires atlasS : HasAtlas(Algebra.ring(Om), algPoints(Om, s), d)
+  requires atlasT : HasAtlas(Algebra.ring(Om), algPoints(Om, t), d)
+  requires smoothT : SmoothOfRelativeDimension(t, d)
+  requires finite : Finite(Relation.domain(u))
+  requires maps : ∀ i ∈ Relation.domain(u), OverHom(u(i), s, t)
+  requires exponents : a : Relation.domain(u) → ℕ
+  requires frobenii : γ : Relation.domain(u) → csGRDecompGroup(X, A)
+  requires weil : ∀ i ∈ Relation.domain(u), csGRIsWeilPair(p, Q, j(γ(i)), a(i))
+  requires relation : CongruenceRelation(Algebra.base(Om), s, t, Relation.domain(u), m,
+    basePositive(Om, X, A), p, a, u)
+  shows IsCrystalline(p, Q, e, cohomologyRep(p, Om, X, A, j, t, n)) ∧
+    (∀ β, (∀ i ∈ Relation.domain(u),
+        IsLinearFrob(p, Q, e, cohomologyRep(p, Om, X, A, j, t, n), γ(i), β(i), a(i))) →
+      (∀ y ∈ Module.carrier(periodTensor(bcrisOverZp(p, Q, e), cohomologyRep(p, Om, X, A, j, t, n))),
+        moduleSum(periodTensor(bcrisOverZp(p, Q, e), cohomologyRep(p, Om, X, A, j, s, n)),
+          Relation.domain(u), frobeniusRelationSum(p, Q, e, Om, s, t, u, m, β, y, n)) =
+        Module.zero(periodTensor(bcrisOverZp(p, Q, e), cohomologyRep(p, Om, X, A, j, s, n)))))
+proof
+  sorry
+
+end Comparison
+
+-- Section: Hodge–Tate vectors and local terms
+-- The terms Σᵢ ε(bᵢ) (id ⊗ uᵢ^*) v in ℂ_p ⊗ V(W), for b : I → k and a
+-- ring map ε : k → ℚ̄_p.
+def hodgeTateRelationTerms (p : Nat, Q Om X A j s t u b ε v : Set, n : Nat) : Set :=
+  { (i, call2(Module.smul(periodTensor(cpOverZp(p, Q), cohomologyRep(p, Om, X, A, j, s, n))),
+      cpOfAlgCl(p, Q)(ε(b(i))), periodPull(p, cpOverZp(p, Q), Om, s, t, u(i), n)(v))) |
+    i ∈ Relation.domain(u) }
+
+-- The vectors of ℂ_p ⊗ Vⁿ(Y) of Hodge–Tate weight h for D_A.
+def hodgeTateVectors (p : Nat, Q Om X A j t : Set, n h : Nat) : Set :=
+  { v ∈ Module.carrier(periodTensor(cpOverZp(p, Q), cohomologyRep(p, Om, X, A, j, t, n))) |
+    HasHodgeTateWeight(p, Q, cohomologyRep(p, Om, X, A, j, t, n), integerOfNat(h), v) }
+
+-- k over R through E (R → E → k) and compatible with Ω → ℚ̄_p through a
+-- ring map ε : k → ℚ̄_p (the source's he and hk).
+predicate CompatibleField (Om X K Q emb ε : Set) :=
+  Algebra(K) ∧ Algebra.base(K) = Algebra.base(Om) ∧ AlgebraicallyClosed(Algebra.ring(K)) ∧
+  Algebra.ring(K) ∈ testRings ∧ RingHom(ε, Algebra.ring(K), Algebra.ring(Q)) ∧
+  (∃ ι, RingHom(ι, Algebra.base(X), Algebra.ring(K)) ∧
+    (∀ r ∈ Ring.carrier(Algebra.base(Om)), ∀ z ∈ Ring.carrier(Algebra.base(X)),
+      Algebra.map(Om)(r) = Algebra.map(X)(z) → Algebra.map(K)(r) = ι(z)) ∧
+    (∀ z ∈ Ring.carrier(Algebra.base(X)), ε(ι(z)) = emb(Algebra.map(X)(z))))
+
+-- GaloisRep.lean, ellAdicCohom.woods_hole, applied to the Hodge–Tate
+-- vectors of HodgeTateVectors.lean, exists_hasHodgeTateWeight: let Y be
+-- proper and smooth of relative dimension d over R with an atlas, W
+-- proper with an atlas of dimension d over k and a projective embedding,
+-- A a place of Ω above p over R with an embedding into ℚ̄_p inducing it,
+-- and k an algebraically closed field over R compatible with ℚ̄_p through
+-- ε. If h > d, or Σᵢ ε(bᵢ) uᵢ^* v = 0 for every q ≤ d and every v ∈
+-- ℂ_p ⊗ V^(q+h)(Y) of Hodge–Tate weight h for D_A, then Σ bᵢ [uᵢ] is
+-- h-null (IsNullFamily).
+theorem woodsHole.hodge_tate (p : Nat, Om X Q A emb j K ε s t u b : Set, d h : Nat)
+  requires prime : Prime(p)
+  requires algebra : Algebra(Om)
+  requires closure : BaseInClosure(Om, X)
+  requires test : Algebra.ring(Om) ∈ testRings
+  requires place : csGRInducesPlace(X, A, p, Q, emb, j)
+  requires integral : ∀ r ∈ Ring.carrier(Algebra.base(Om)), Algebra.map(Om)(r) ∈ A
+  requires field : CompatibleField(Om, X, K, Q, emb, ε)
+  requires overS : OverScheme(Algebra.base(Om), s)
+  requires overT : OverScheme(Algebra.base(Om), t)
+  requires properT : IsProper(t)
+  requires smoothT : SmoothOfRelativeDimension(t, d)
+  requires atlasT : HasAtlas(Algebra.ring(Om), algPoints(Om, t), d)
+  requires atlasS : HasAtlas(Algebra.ring(K), algPoints(K, s), d)
+  requires projective : csCOHasProjEmbedding(s)
+  requires maps : ∀ i ∈ Relation.domain(u), OverHom(u(i), s, t)
+  requires coefficients : b : Relation.domain(u) → Ring.carrier(Algebra.ring(K))
+  requires finite : Finite(functionSupport(b, Relation.domain(u), Ring.zero(Algebra.ring(K))))
+  requires killed : h ≤ d → (∀ q ∈ succ(d), ∀ v ∈ hodgeTateVectors(p, Q, Om, X, A, j, t, (q:N) + h, h),
+    moduleSum(periodTensor(cpOverZp(p, Q), cohomologyRep(p, Om, X, A, j, s, (q:N) + h)),
+      Relation.domain(u), hodgeTateRelationTerms(p, Q, Om, X, A, j, s, t, u, b, ε, v, (q:N) + h)) =
+    Module.zero(periodTensor(cpOverZp(p, Q), cohomologyRep(p, Om, X, A, j, s, (q:N) + h))))
+  shows IsNullFamily(K, s, t, u, b, d, h)
+proof
+  sorry
+
+-- Section: The Hodge theory of matrix representations of decomposition groups
+-- For the record csGRHodgeTheory of GRH.GaloisRep.Attached (a STAND-IN
+-- there): the decomposition groups of Ω/E, the maps from them to G_ℓ and
+-- the maps to GL_m(ℚ̄_ℓ), as sets.
+def decompGroups (X : Set) : Set :=
+  { csGRDecompGroupGroup(X, A) | A ∈ 𝒫(algebraCarrier(X)) }
+
+def decompMaps (X Y : Set) : Set := 𝒫(algebraAutomorphisms(X) × Y)
+
+def matrixRepOf (l : Nat, Q D j m ρ : Set) : Set :=
+  matrixRep(D, j, algClOverZp(l, Q), m, ρ)
+
+def hodgeCrystalline (X : Set, l : Nat, Q e m : Set) : Set :=
+  { q ∈ decompGroups(X) × (decompMaps(X, algebraAutomorphisms(Q)) ×
+      decompMaps(X, matrixSpace(Algebra.ring(Q), m, m))) |
+    IsCrystalline(l, Q, e, matrixRepOf(l, Q, fst(q), fst(snd(q)), m, snd(snd(q)))) }
+
+def hodgePotCrys (X : Set, l : Nat, Q e m : Set) : Set :=
+  { q ∈ decompGroups(X) × (decompMaps(X, algebraAutomorphisms(Q)) ×
+      decompMaps(X, matrixSpace(Algebra.ring(Q), m, m))) |
+    IsPotCrys(l, Q, e, matrixRepOf(l, Q, fst(q), fst(snd(q)), m, snd(snd(q)))) }
+
+-- The jump along g ∈ G_ℓ is the jump along γ = (ℚ̄_ℓ → ℂ_ℓ) ∘ g.
+def hodgeJump (X : Set, l : Nat, Q e m : Set) : Set :=
+  { (q, jump(l, Q, matrixRepOf(l, Q, fst(q), fst(snd(q)), m, fst(snd(snd(q)))),
+      compose(cpOfAlgCl(l, Q), fst(snd(snd(snd(q)))), algebraCarrier(Q), algebraCarrier(Q),
+        Ring.carrier(cpField(l, Q))), snd(snd(snd(snd(q)))))) |
+    q ∈ decompGroups(X) × (decompMaps(X, algebraAutomorphisms(Q)) ×
+      (decompMaps(X, matrixSpace(Algebra.ring(Q), m, m)) × (algebraAutomorphisms(Q) × ℤ))) }
+
+def hodgeKilledBy (X : Set, l : Nat, Q e m : Set) : Set :=
+  { q ∈ decompGroups(X) × (decompMaps(X, algebraAutomorphisms(Q)) ×
+      (decompMaps(X, matrixSpace(Algebra.ring(Q), m, m)) × (algebraCarrier(X) ×
+        (ℕ × Ring.carrier(polynomialRing(Algebra.ring(Q), {(0:N)})))))) |
+    ∃ k ∈ ℕ, k = fst(snd(snd(snd(snd(q))))) ∧
+      IsKilledBy(l, Q, e, matrixRepOf(l, Q, fst(q), fst(snd(q)), m, fst(snd(snd(q)))),
+        fst(snd(snd(snd(q)))), snd(snd(snd(snd(snd(q))))), k) }
+
+-- The Hodge theory of Lib/PadicHodge/Crystalline/Defs.lean for rank-m
+-- matrix representations of the decomposition groups of Ω/E over ℚ̄_ℓ,
+-- as the record csGRHodgeTheory of GRH.GaloisRep.Attached.
+def padicHodgeTheory (X : Set, l : Nat, Q e m : Set) : Set :=
+  csGRHodgeTheory.mk(hodgeCrystalline(X, l, Q, e, m), hodgePotCrys(X, l, Q, e, m),
+    hodgeJump(X, l, Q, e, m), hodgeKilledBy(X, l, Q, e, m))
