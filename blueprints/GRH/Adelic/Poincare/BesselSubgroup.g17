@@ -1,0 +1,239 @@
+-- The Bessel subgroup S = U·H of the unitary group of a space with ϱ
+-- hyperbolic planes around a middle space V_ϱ = X₀ ⊕ ⟨z⟩: the subgroup H
+-- fixing e_a, e*_a and z, the subgroup S unitriangular on the frame
+-- (e_1, …, e_ϱ, z), the unipotent group U, normality of U in S, the
+-- additive simple-root character σ(s) on S, and the block embedding of
+-- U(X₀) onto H with the factorisation S = U·H.
+-- Source: grh-compact/src/Lib/Adelic/Poincare/BesselSubgroup.lean
+-- (Shape.Form.besselH, Shape.Form.besselS,
+-- besselS_le_normalizer_besselU, simpleRootSum, simpleRootSum_mul,
+-- simpleRootSum_eq_zero_of_mem_besselH, besselH_apply_eq_or) and
+-- Poincare/MiddleGroupEmbedding.lean (toBesselH, toBesselH_mem,
+-- exists_toBesselH_eq, exists_besselU_mul_toBesselH); with stand-ins for
+-- Lib/General/LinearAlgebra/ExtendColumns.lean (Shape, BesselIndex,
+-- FI.level, besselFrame, splitGram, middleGram, agreeWithOneOn,
+-- Shape.Form.G, besselU) and Lib/DiscreteSeries/Bruhat/FloorGroups.lean
+-- (floorOf, Shape.Form.GT, unitriGroup). Not yet stated: the IsHermUnit
+-- instance of splitGram, frameImage_mul_of_mem_agreeWithOneOn,
+-- frameMatrix_mul_besselH, besselU0_sup_besselH_le_besselS (besselU0),
+-- inv_mul_simpleRootSum_mem and mem_unitaryLevel_of_besselU_mul
+-- (unitaryLevel).
+-- Encoding. A shape is (ϱ, κ) with ϱ a natural number and κ a finite set
+-- (the distinguished k₀ is not used here). The basis indices are the
+-- pairs (0, a) for e_{a+1} (a < ϱ), (1, (0, j)) for the basis vector j of
+-- X₀, (1, (1, 0)) for z, and (2, a) for e*_{a+1}. A commutative ring with
+-- involution is (A, σ) with σ an involutive ring endomorphism. A form T on
+-- V_ϱ is a matrix on the middle indices.
+-- Part of the GRH blueprint (layer 4, Lib/Adelic, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Adelic.Poincare.BesselSubgroup
+import GRH.Matrix.Groups
+
+section BesselSubgroup
+
+-- Section: Stand-ins for the shape
+-- A commutative ring with an involution σ.
+predicate csGEInvolution (A σ : Set) :=
+  CommRing(A) ∧ RingHom(σ, A, A) ∧ ∀ a ∈ Ring.carrier(A), σ(σ(a)) = a
+
+-- STAND-IN for ExtendColumns.lean, Shape.MiddleIndex and BesselIndex.
+def csGEMiddleIndex (κ : Set) : Set := ({0} × κ) ∪ {(1, 0)}
+
+def csGEBesselIndex (ϱ κ : Set) : Set :=
+  ({0} × ϱ) ∪ ({1} × csGEMiddleIndex(κ)) ∪ ({2} × ϱ)
+
+def csGEZIndex : Set := (1, (1, 0))
+
+-- STAND-IN for ExtendColumns.lean, FI.level: a on the first block, ϱ on
+-- the middle block, 2ϱ − a on the last; and FloorGroups.lean, floorOf: a
+-- for e_a and e*_a, ϱ for z, ϱ + 1 for X₀.
+def csGELevel (ϱ i : Set) : Set :=
+  ⋃({ m ∈ ℕ | (fst(i) = 0 ∧ m = snd(i)) ∨ (fst(i) = 1 ∧ m = ϱ) ∨
+    (fst(i) = 2 ∧ m = sub(mul(2, ϱ), snd(i))) })
+
+def csGEFloor (ϱ i : Set) : Set :=
+  ⋃({ m ∈ ℕ | (fst(i) ≠ 1 ∧ m = snd(i)) ∨ (i = csGEZIndex ∧ m = ϱ) ∨
+    (fst(i) = 1 ∧ i ≠ csGEZIndex ∧ m = succ(ϱ)) })
+
+-- STAND-IN for ExtendColumns.lean, besselFrame: a ↦ e_{a+1} for a < ϱ and
+-- ϱ ↦ z.
+def csGEBesselFrame (ϱ a : Set) : Set :=
+  ⋃({ i ∈ csGEBesselIndex(ϱ, ∅) ∪ {csGEZIndex} | (a ∈ ϱ ∧ i = (0, a)) ∨ (a = ϱ ∧ i = csGEZIndex) })
+
+-- STAND-IN for ExtendColumns.lean, Shape.Form.splitGram T: e_a paired with
+-- e*_a by identity blocks, T on the middle block.
+def csGESplitGramEntry (A T p : Set) : Set :=
+  ⋃({ c ∈ Ring.carrier(A) |
+    (fst(fst(p)) = 1 ∧ fst(snd(p)) = 1 ∧ c = T((snd(fst(p)), snd(snd(p))))) ∨
+    (((fst(fst(p)) = 0 ∧ fst(snd(p)) = 2) ∨ (fst(fst(p)) = 2 ∧ fst(snd(p)) = 0)) ∧
+      snd(fst(p)) = snd(snd(p)) ∧ c = Ring.one(A)) ∨
+    (¬(fst(fst(p)) = 1 ∧ fst(snd(p)) = 1) ∧
+      ¬(((fst(fst(p)) = 0 ∧ fst(snd(p)) = 2) ∨ (fst(fst(p)) = 2 ∧ fst(snd(p)) = 0)) ∧
+        snd(fst(p)) = snd(snd(p))) ∧ c = Ring.zero(A)) })
+
+def csGESplitGram (A ϱ κ T : Set) : Set :=
+  { (p, csGESplitGramEntry(A, T, p)) | p ∈ csGEBesselIndex(ϱ, κ) × csGEBesselIndex(ϱ, κ) }
+
+-- STAND-IN for ExtendColumns.lean, Shape.Form.G: the unitary group of the
+-- split Gram matrix.
+def csGEBesselG (A σ ϱ κ T : Set) : Set :=
+  formUnitaryMatrices(A, σ, csGEBesselIndex(ϱ, κ), csGESplitGram(A, ϱ, κ, T))
+
+def csGEBesselGroup (A σ ϱ κ T : Set) : Set :=
+  formUnitaryGroup(A, σ, csGEBesselIndex(ϱ, κ), csGESplitGram(A, ϱ, κ, T))
+
+-- STAND-IN for ExtendColumns.lean, agreeWithOneOn: u_ij = δ_ij when r i j.
+def csGEAgreeWithOne (A I G r : Set) : Set :=
+  { u ∈ G | ∀ i ∈ I, ∀ j ∈ I, (i, j) ∈ r → u((i, j)) = matOne(A, I)((i, j)) }
+
+-- Section: The subgroups
+-- BesselSubgroup.lean, Shape.Form.besselH = GT n (FloorGroups.lean): the
+-- elements fixing e_a, e*_a and z (the columns of floor < ϱ + 1).
+def besselH (A σ ϱ κ T : Set) : Set :=
+  csGEAgreeWithOne(A, csGEBesselIndex(ϱ, κ), csGEBesselG(A, σ, ϱ, κ, T),
+    { p ∈ csGEBesselIndex(ϱ, κ) × csGEBesselIndex(ϱ, κ) | csGEFloor(ϱ, snd(p)) ∈ succ(ϱ) })
+
+-- BesselSubgroup.lean, Shape.Form.besselS = unitriGroup n: the elements
+-- unitriangular on the frame (e_1, …, e_ϱ, z).
+def besselS (A σ ϱ κ T : Set) : Set :=
+  csGEAgreeWithOne(A, csGEBesselIndex(ϱ, κ), csGEBesselG(A, σ, ϱ, κ, T),
+    { p ∈ csGEBesselIndex(ϱ, κ) × csGEBesselIndex(ϱ, κ) |
+      csGELevel(ϱ, snd(p)) ≤ (csGELevel(ϱ, fst(p)):N) ∧
+      csGEFloor(ϱ, snd(p)) ∈ succ(ϱ) ∧ csGELevel(ϱ, snd(p)) ∈ succ(ϱ) })
+
+-- STAND-IN for ExtendColumns.lean, Shape.Form.besselU: the unipotent
+-- elements, block upper triangular for the level with identity blocks.
+def csGEBesselU (A σ ϱ κ T : Set) : Set :=
+  csGEAgreeWithOne(A, csGEBesselIndex(ϱ, κ), csGEBesselG(A, σ, ϱ, κ, T),
+    { p ∈ csGEBesselIndex(ϱ, κ) × csGEBesselIndex(ϱ, κ) |
+      csGELevel(ϱ, snd(p)) ≤ (csGELevel(ϱ, fst(p)):N) })
+
+-- The setting: ϱ ∈ ℕ, κ finite, (A, σ) a ring with involution, T a form
+-- on V_ϱ.
+predicate BesselSetting (A σ ϱ κ T : Set) :=
+  csGEInvolution(A, σ) ∧ ϱ ∈ ℕ ∧ Finite(κ) ∧
+  T ∈ matrixSpace(A, csGEMiddleIndex(κ), csGEMiddleIndex(κ))
+
+-- Products in the unitary group.
+def besselMul (A ϱ κ g h : Set) : Set :=
+  matMul(A, csGEBesselIndex(ϱ, κ), csGEBesselIndex(ϱ, κ), csGEBesselIndex(ϱ, κ), g, h)
+
+-- The subgroups are subgroups (agreeWithOneOn is a subgroup).
+theorem besselS.subgroups (A σ ϱ κ T : Set)
+  requires setting : BesselSetting(A, σ, ϱ, κ, T)
+  shows Subgroup(besselH(A, σ, ϱ, κ, T), csGEBesselGroup(A, σ, ϱ, κ, T)) ∧
+    Subgroup(besselS(A, σ, ϱ, κ, T), csGEBesselGroup(A, σ, ϱ, κ, T)) ∧
+    Subgroup(csGEBesselU(A, σ, ϱ, κ, T), csGEBesselGroup(A, σ, ϱ, κ, T)) ∧
+    besselH(A, σ, ϱ, κ, T) ⊆ besselS(A, σ, ϱ, κ, T) ∧
+    csGEBesselU(A, σ, ϱ, κ, T) ⊆ besselS(A, σ, ϱ, κ, T)
+proof
+  sorry
+
+-- BesselSubgroup.lean, besselS_le_normalizer_besselU: S normalises U.
+theorem besselS.normalizes (A σ ϱ κ T s u : Set)
+  requires setting : BesselSetting(A, σ, ϱ, κ, T)
+  requires hs : s ∈ besselS(A, σ, ϱ, κ, T)
+  requires hu : u ∈ csGEBesselU(A, σ, ϱ, κ, T)
+  shows besselMul(A, ϱ, κ, besselMul(A, ϱ, κ, s, u),
+    matInverse(A, csGEBesselIndex(ϱ, κ), s)) ∈ csGEBesselU(A, σ, ϱ, κ, T)
+proof
+  sorry
+
+-- BesselSubgroup.lean, simpleRootSum s: Σ_a s(f_a, f_{a+1}) over the
+-- frame f = (e_1, …, e_ϱ, z).
+def simpleRootSum (A ϱ s : Set) : Set :=
+  groupFiniteSum(Ring.additive(A), ϱ,
+    { (a, s((csGEBesselFrame(ϱ, a), csGEBesselFrame(ϱ, succ(a))))) | a ∈ ϱ })
+
+-- BesselSubgroup.lean, simpleRootSum_mul and
+-- simpleRootSum_eq_zero_of_mem_besselH: σ is additive on S and vanishes
+-- on H.
+theorem simpleRootSum.mul (A σ ϱ κ T h u : Set)
+  requires setting : BesselSetting(A, σ, ϱ, κ, T)
+  requires hh : h ∈ besselS(A, σ, ϱ, κ, T)
+  requires hu : u ∈ besselS(A, σ, ϱ, κ, T)
+  shows simpleRootSum(A, ϱ, besselMul(A, ϱ, κ, h, u)) =
+    call2(Ring.add(A), simpleRootSum(A, ϱ, h), simpleRootSum(A, ϱ, u))
+proof
+  sorry
+
+theorem simpleRootSum.zero_of_besselH (A σ ϱ κ T h : Set)
+  requires setting : BesselSetting(A, σ, ϱ, κ, T)
+  requires hh : h ∈ besselH(A, σ, ϱ, κ, T)
+  shows simpleRootSum(A, ϱ, h) = Ring.zero(A)
+proof
+  sorry
+
+-- BesselSubgroup.lean, besselH_apply_eq_or: for u ∈ U and h ∈ H every
+-- entry of h is the entry of uh or of the identity.
+theorem besselH.apply_eq_or (A σ ϱ κ T u h : Set)
+  requires setting : BesselSetting(A, σ, ϱ, κ, T)
+  requires hu : u ∈ csGEBesselU(A, σ, ϱ, κ, T)
+  requires hh : h ∈ besselH(A, σ, ϱ, κ, T)
+  shows ∀ i ∈ csGEBesselIndex(ϱ, κ), ∀ j ∈ csGEBesselIndex(ϱ, κ),
+    h((i, j)) = besselMul(A, ϱ, κ, u, h)((i, j)) ∨
+    h((i, j)) = matOne(A, csGEBesselIndex(ϱ, κ))((i, j))
+proof
+  sorry
+
+-- Section: The middle group
+-- STAND-IN for ExtendColumns.lean, Shape.middleGram N: 1 on X₀ and −N at z.
+def csGEMiddleGram (A κ N : Set) : Set :=
+  { (p, ⋃({ c ∈ Ring.carrier(A) |
+      (fst(p) = snd(p) ∧ fst(p) ≠ (1, 0) ∧ c = Ring.one(A)) ∨
+      (fst(p) = (1, 0) ∧ snd(p) = (1, 0) ∧ c = apply(Ring.neg(A), N)) ∨
+      (fst(p) ≠ snd(p) ∧ c = Ring.zero(A)) })) |
+    p ∈ csGEMiddleIndex(κ) × csGEMiddleIndex(κ) }
+
+-- MiddleGroupEmbedding.lean, toBesselH 𝔰 N: u ∈ U(1_{X₀}) acts on X₀ and
+-- fixes the other basis vectors.
+def toBesselHEntry (A u p : Set) : Set :=
+  ⋃({ c ∈ Ring.carrier(A) |
+    (fst(fst(p)) = 1 ∧ fst(snd(fst(p))) = 0 ∧ fst(snd(p)) = 1 ∧ fst(snd(snd(p))) = 0 ∧
+      c = u((snd(snd(fst(p))), snd(snd(snd(p)))))) ∨
+    (¬(fst(fst(p)) = 1 ∧ fst(snd(fst(p))) = 0 ∧ fst(snd(p)) = 1 ∧ fst(snd(snd(p))) = 0) ∧
+      ((fst(p) = snd(p) ∧ c = Ring.one(A)) ∨ (fst(p) ≠ snd(p) ∧ c = Ring.zero(A)))) })
+
+def toBesselH (A ϱ κ u : Set) : Set :=
+  { (p, toBesselHEntry(A, u, p)) | p ∈ csGEBesselIndex(ϱ, κ) × csGEBesselIndex(ϱ, κ) }
+
+-- MiddleGroupEmbedding.lean, toBesselH (a homomorphism into the unitary
+-- group of middleGram N) and toBesselH_mem: its image lies in H.
+theorem toBesselH.mem (A σ ϱ κ N u v : Set)
+  requires setting : BesselSetting(A, σ, ϱ, κ, csGEMiddleGram(A, κ, N))
+  requires hN : N ∈ Ring.carrier(A)
+  requires hu : u ∈ formUnitaryMatrices(A, σ, κ, matOne(A, κ))
+  requires hv : v ∈ formUnitaryMatrices(A, σ, κ, matOne(A, κ))
+  shows toBesselH(A, ϱ, κ, u) ∈ besselH(A, σ, ϱ, κ, csGEMiddleGram(A, κ, N)) ∧
+    toBesselH(A, ϱ, κ, matMul(A, κ, κ, κ, u, v)) =
+      besselMul(A, ϱ, κ, toBesselH(A, ϱ, κ, u), toBesselH(A, ϱ, κ, v))
+proof
+  sorry
+
+-- MiddleGroupEmbedding.lean, exists_toBesselH_eq: for N a unit, every
+-- h ∈ H is toBesselH(u) for some u ∈ U(1_{X₀}).
+theorem toBesselH.surjective (A σ ϱ κ N h : Set)
+  requires setting : BesselSetting(A, σ, ϱ, κ, csGEMiddleGram(A, κ, N))
+  requires unit : N ∈ Ring.carrier(A) ∧ ∃ M ∈ Ring.carrier(A), call2(Ring.mul(A), N, M) = Ring.one(A)
+  requires hh : h ∈ besselH(A, σ, ϱ, κ, csGEMiddleGram(A, κ, N))
+  shows ∃ u ∈ formUnitaryMatrices(A, σ, κ, matOne(A, κ)), h = toBesselH(A, ϱ, κ, u)
+proof
+  sorry
+
+-- MiddleGroupEmbedding.lean, exists_besselU_mul_toBesselH: if some t has
+-- t + σ(t) = 1 and N is a unit, every s ∈ S is u · toBesselH(g) with
+-- u ∈ U.
+theorem besselS.factor (A σ ϱ κ N s : Set)
+  requires setting : BesselSetting(A, σ, ϱ, κ, csGEMiddleGram(A, κ, N))
+  requires traceOne : ∃ t ∈ Ring.carrier(A), call2(Ring.add(A), t, σ(t)) = Ring.one(A)
+  requires unit : N ∈ Ring.carrier(A) ∧ ∃ M ∈ Ring.carrier(A), call2(Ring.mul(A), N, M) = Ring.one(A)
+  requires hs : s ∈ besselS(A, σ, ϱ, κ, csGEMiddleGram(A, κ, N))
+  shows ∃ u ∈ csGEBesselU(A, σ, ϱ, κ, csGEMiddleGram(A, κ, N)),
+    ∃ g ∈ formUnitaryMatrices(A, σ, κ, matOne(A, κ)), s = besselMul(A, ϱ, κ, u, toBesselH(A, ϱ, κ, g))
+proof
+  sorry
+
+end BesselSubgroup

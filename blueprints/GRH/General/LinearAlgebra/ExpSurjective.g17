@@ -1,0 +1,535 @@
+-- Matrices of U(p, q) = U(diag ε): laws of the products of principal
+-- minors m_w (transpose, conjugate, inverse, the triangular product
+-- formula, analyticity, shifts, diagonal factors); Borel matrices;
+-- Fischer's and Hadamard's inequalities; the block diagonal algebra and
+-- part, the maximal compact K; polar decomposition, accretive matrices,
+-- surjectivity of the exponential onto K and g = exp X · exp Y; the bound
+-- |det of the block diagonal part| ≥ (‖g‖/2)²; frames p with pᴴJp = diag ε,
+-- the transport U(J) ≅ U(diag ε), its Haar measure and the transported
+-- discrete series kernel; the shift identity of Flensted-Jensen's function.
+-- Source: grh-compact/src/Lib/General/LinearAlgebra/ExpSurjective.lean
+-- (weightMinors_transpose, conj_weightMinors, weightMinors_neg,
+-- weightMinors_eq_det_zpow_mul_prod, analyticAt_weightMinors,
+-- weightMinors_const, weightMinors_add_ite, weightMinors_ite_eq_zpow,
+-- weightMinors_diagonal_mul, weightMinors_one, weightMinors_diagonal,
+-- det_eq_prod_diag_of_blockTriangular, IsBorelMatrix.mul,
+-- IsBorelMatrix.inv, IsBorelMatrix.diag_ne_zero,
+-- IsBorelMatrix.mul_apply_diag, IsBorelMatrix.inv_apply_diag,
+-- fischer_det_inequality, fischer_inequality, hadamard_det_inequality,
+-- mem_blockDiagAlg_iff_commute, diagonal_mem_blockDiagAlg,
+-- blockDiagPart_eq, mem_blockDiagAlg, mem_blockDiagAlg_one,
+-- blockDiagPart_mem, U.inv_mat, maxCompactU.coe_inv, mem_maxCompactU,
+-- diagTorusK, blockDiagPart_of_mem, blockDiagPart_mul,
+-- blockDiagAlg.inv_mem, exists_polar, Matrix.IsAccretive.setOf_mem_nhds,
+-- Matrix.IsAccretive.weightMinors_ne_zero,
+-- Matrix.IsAccretive.conjTranspose_mul_mul,
+-- Matrix.IsAccretive.det_ne_zero_and_inv_mul,
+-- isAccretive_blockDiagPart_inv_mul, exists_expU_eq_maxCompactU,
+-- exists_eq_expU_mul_expU), Lib/General/LinearAlgebra/BlockDiagonalDet.lean
+-- (norm_det_blockDiagPart, U.principalMinor_sign_ne_zero,
+-- sq_le_norm_det_blockDiagPart) and
+-- Lib/General/LinearAlgebra/FramedCoefficient.lean
+-- (flenstedJensen_shift_eq_conj, SignFrame, frameEquiv,
+-- HCParam.psiInFrame, measurePreserving_frameEquiv,
+-- integral_comp_frameEquiv, isIdempotentKernel_psiInFrame).
+-- Encoding. As in GRH.DiscreteSeries.Representation: signs ε are the
+-- complex numbers ±1, U(diag ε) is signUnitaryMatrices, integer vectors
+-- are functions into ℤ, and an index set p is a subset of ι. Analyticity
+-- of m_w at x is CHolomorphicAt on the entries; openness of the
+-- accretive matrices is stated with the operator norm. A frame
+-- (SignFrame J ε) is a parameter p with pᴴJp = diag ε, and the transport
+-- frameEquiv is the conjugation g ↦ p⁻¹gp; integrals over U(J) are for
+-- haarU(ι, J). ExpSurjective.lean, fderiv_eq_on_blockDiagAlg (Fréchet
+-- derivatives along K) and continuous_diagTorus, and
+-- FramedCoefficient.lean, continuous_psiInFrame, are not stated.
+-- Part of the GRH blueprint (layer 4, Lib/General/LinearAlgebra, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.LinearAlgebra.ExpSurjective
+import GRH.General.LinearAlgebra.HaarUnique
+
+section ExpSurjective
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Definitions
+-- The constant integer vector c, the vector w + c·[p], and c·[p].
+def constIntVec (ι c : Set) : Set := ι × {c}
+
+def shiftOnValue (w p c i : Set) : Set :=
+  ⋃({ z ∈ ℤ | (i ∈ p ∧ z = integerAddValue(w(i), c)) ∨ (i ∉ p ∧ z = w(i)) })
+
+def shiftOn (ι w p c : Set) : Set := { (i, shiftOnValue(w, p, c, i)) | i ∈ ι }
+
+-- Π_{a<t≤b} Δ_t(x), Δ_t the minor on {i : t ≤ wᵢ}.
+def minorRangeProduct (ι w x a b : Set) : Set :=
+  complexFiniteProduct({ t ∈ ℤ | integerLess(a, t) ∧ integerLe(t, b) },
+    { (t, principalMinor(x, superLevel(ι, w, t))) | t ∈ ℤ })
+
+-- Π_i d_i^{w_i}.
+def diagPowerProduct (ι d w : Set) : Set :=
+  complexFiniteProduct(ι, { (i, complexZpow(d(i), w(i))) | i ∈ ι })
+
+-- The diagonal blocks of a matrix on m ⊎ n.
+def topLeftBlock (m n z : Set) : Set :=
+  submatrix(complexRing, m, m, z, leftInclusion(m, n), leftInclusion(m, n))
+
+def bottomRightBlock (m n z : Set) : Set :=
+  submatrix(complexRing, n, n, z, rightInclusion(m, n), rightInclusion(m, n))
+
+-- FramedCoefficient.lean, SignFrame J ε: p invertible with pᴴJp = diag ε.
+predicate SignFrame (ι J ε p : Set) :=
+  p ∈ invertibleMatrices(complexRing, ι) ∧
+  gramMatrix(complexRing, complexConj, ι, ι, ι, J, p, p) = signMatrix(complexRing, ι, ε)
+
+-- FramedCoefficient.lean, frameEquiv: U(J) → U(diag ε), g ↦ p⁻¹gp.
+def frameEquiv (ι p : Set) : Set :=
+  { (g, cMul(ι, matInverse(complexRing, ι, p), cMul(ι, g, p))) | g ∈ cMatrices(ι) }
+
+-- FramedCoefficient.lean, HCParam.psiInFrame l: g ↦ ψ_λ(p⁻¹gp) on U(J).
+def psiInFrame (ι ε l J p : Set) : Set :=
+  { (g, dsCoeff(ι, ε, l, frameEquiv(ι, p)(g))) | g ∈ unitaryOf(ι, J) }
+
+-- The kernel g ↦ deg_λ ψ_λ(p⁻¹gp).
+def framedKernel (ι ε l J p : Set) : Set :=
+  { (g, ℂ[complexOfReal(formalDegree(ι, ε, l)) * psiInFrame(ι, ε, l, J, p)(g)]) |
+    g ∈ unitaryOf(ι, J) }
+
+-- f ∘ frameEquiv on U(J).
+def framePullback (ι J p f : Set) : Set :=
+  { (g, f(frameEquiv(ι, p)(g))) | g ∈ unitaryOf(ι, J) }
+
+-- Section: Products of principal minors
+-- ExpSurjective.lean, weightMinors_transpose, conj_weightMinors.
+theorem weightMinors.transpose (ι w x : Set)
+  requires finite : Finite(ι)
+  requires weights : (w : ι → ℤ)
+  requires matrix : x ∈ cMatrices(ι)
+  shows weightMinors(ι, w, matTranspose(complexRing, ι, ι, x)) = weightMinors(ι, w, x) ∧
+    complexConj(weightMinors(ι, w, x)) = weightMinors(ι, w, cStar(ι, x))
+proof
+  sorry
+
+-- ExpSurjective.lean, weightMinors_neg: m_{−w}(x) = m_w(x⁻¹).
+theorem weightMinors.neg (ι w x : Set)
+  requires finite : Finite(ι)
+  requires weights : (w : ι → ℤ)
+  requires matrix : x ∈ cMatrices(ι)
+  requires invertible : matDet(complexRing, ι, x) ≠ complexZero
+  shows weightMinors(ι, intVecNeg(ι, w), x) = weightMinors(ι, w, matInverse(complexRing, ι, x))
+proof
+  sorry
+
+-- ExpSurjective.lean, weightMinors_eq_det_zpow_mul_prod: for a ≤ wᵢ ≤ b,
+-- m_w(x) = (det x)^a Π_{a<t≤b} Δ_t(x).
+theorem weightMinors.eq_det_zpow_mul_prod (ι w x a b : Set)
+  requires finite : Finite(ι)
+  requires weights : (w : ι → ℤ)
+  requires matrix : x ∈ cMatrices(ι)
+  requires invertible : matDet(complexRing, ι, x) ≠ complexZero
+  requires intA : a ∈ ℤ
+  requires intB : b ∈ ℤ
+  requires bounds : ∀ i ∈ ι, integerLe(a, w(i)) ∧ integerLe(w(i), b)
+  shows weightMinors(ι, w, x) =
+    ℂ[complexZpow(matDet(complexRing, ι, x), a) * minorRangeProduct(ι, w, x, a, b)]
+proof
+  sorry
+
+-- ExpSurjective.lean, analyticAt_weightMinors: m_w is analytic at every
+-- invertible x.
+theorem weightMinors.analytic (ι w x : Set)
+  requires finite : Finite(ι)
+  requires weights : (w : ι → ℤ)
+  requires matrix : x ∈ cMatrices(ι)
+  requires invertible : matDet(complexRing, ι, x) ≠ complexZero
+  shows CHolomorphicAt(ι × ι, { (y, weightMinors(ι, w, y)) | y ∈ cMatrices(ι) }, x)
+proof
+  sorry
+
+-- ExpSurjective.lean, weightMinors_const, weightMinors_one,
+-- weightMinors_diagonal: m_c = det^c, m_w(1) = 1, m_w(diag d) = Π d_i^{w_i}.
+theorem weightMinors.const (ι c x : Set)
+  requires finite : Finite(ι)
+  requires integer : c ∈ ℤ
+  requires matrix : x ∈ cMatrices(ι)
+  requires invertible : matDet(complexRing, ι, x) ≠ complexZero
+  shows weightMinors(ι, constIntVec(ι, c), x) = complexZpow(matDet(complexRing, ι, x), c)
+proof
+  sorry
+
+theorem weightMinors.diagonal (ι w d : Set)
+  requires finite : Finite(ι)
+  requires weights : (w : ι → ℤ)
+  requires entries : d ∈ cVectors(ι)
+  requires nonzero : ∀ i ∈ ι, d(i) ≠ complexZero
+  shows weightMinors(ι, w, matOne(complexRing, ι)) = complexOne ∧
+    weightMinors(ι, w, matDiagonal(complexRing, ι, d)) = diagPowerProduct(ι, d, w)
+proof
+  sorry
+
+-- ExpSurjective.lean, weightMinors_diagonal_mul: m_w(diag(d) x) =
+-- (Π d_i^{w_i}) m_w(x).
+theorem weightMinors.diagonal_mul (ι w d x : Set)
+  requires finite : Finite(ι)
+  requires weights : (w : ι → ℤ)
+  requires entries : d ∈ cVectors(ι)
+  requires nonzero : ∀ i ∈ ι, d(i) ≠ complexZero
+  requires matrix : x ∈ cMatrices(ι)
+  requires invertible : matDet(complexRing, ι, x) ≠ complexZero
+  shows weightMinors(ι, w, cMul(ι, matDiagonal(complexRing, ι, d), x)) =
+    ℂ[diagPowerProduct(ι, d, w) * weightMinors(ι, w, x)]
+proof
+  sorry
+
+-- ExpSurjective.lean, weightMinors_add_ite: for c ≥ 0 and w_j ≤ w_i when
+-- i ∈ p, j ∉ p, m_{w + c[p]}(x) = m_w(x) Δ_p(x)^c; weightMinors_ite_eq_zpow:
+-- m_{c[p]}(x) = Δ_p(x)^c.
+theorem weightMinors.add_ite (ι w p c x : Set)
+  requires finite : Finite(ι)
+  requires weights : (w : ι → ℤ)
+  requires subset : p ⊆ ι
+  requires integer : c ∈ ℤ
+  requires nonneg : integerLe(integerZero, c)
+  requires order : ∀ i ∈ p, ∀ j ∈ ι ∖ p, integerLe(w(j), w(i))
+  requires matrix : x ∈ cMatrices(ι)
+  requires invertible : matDet(complexRing, ι, x) ≠ complexZero
+  shows weightMinors(ι, shiftOn(ι, w, p, c), x) =
+      ℂ[weightMinors(ι, w, x) * complexZpow(principalMinor(x, p), c)] ∧
+    weightMinors(ι, shiftOn(ι, constIntVec(ι, integerZero), p, c), x) =
+      complexZpow(principalMinor(x, p), c)
+proof
+  sorry
+
+-- Section: Borel matrices
+-- ExpSurjective.lean, det_eq_prod_diag_of_blockTriangular: for o
+-- injective and b triangular for o, det b = Π b_ii.
+theorem matDet.prod_diag_of_triangular (ι o b : Set)
+  requires finite : Finite(ι)
+  requires injective : InjectiveBetween(o, ι, ℤ)
+  requires matrix : b ∈ cMatrices(ι)
+  requires triangular : ∀ i ∈ ι, ∀ j ∈ ι, integerLess(o(j), o(i)) → b[i, j] = complexZero
+  shows matDet(complexRing, ι, b) = matDiagProduct(complexRing, ι, b)
+proof
+  sorry
+
+-- ExpSurjective.lean, IsBorelMatrix.mul, IsBorelMatrix.inv.
+theorem IsBorelMatrix.mul_inv (ι o b b2 : Set)
+  requires finite : Finite(ι)
+  requires borel : IsBorelMatrix(ι, o, b)
+  requires borel2 : IsBorelMatrix(ι, o, b2)
+  shows IsBorelMatrix(ι, o, cMul(ι, b, b2)) ∧
+    IsBorelMatrix(ι, o, matInverse(complexRing, ι, b))
+proof
+  sorry
+
+-- ExpSurjective.lean, IsBorelMatrix.diag_ne_zero, mul_apply_diag,
+-- inv_apply_diag: for o injective, b_ii ≠ 0, (bb')_ii = b_ii b'_ii and
+-- (b⁻¹)_ii = b_ii⁻¹.
+theorem IsBorelMatrix.diag (ι o b b2 i : Set)
+  requires finite : Finite(ι)
+  requires injective : InjectiveBetween(o, ι, ℤ)
+  requires borel : IsBorelMatrix(ι, o, b)
+  requires borel2 : IsBorelMatrix(ι, o, b2)
+  requires index : i ∈ ι
+  shows b[i, i] ≠ complexZero ∧ cMul(ι, b, b2)[i, i] = ℂ[b[i, i] * b2[i, i]] ∧
+    matInverse(complexRing, ι, b)[i, i] = complexDiv(complexOne, b[i, i])
+proof
+  sorry
+
+-- Section: Fischer and Hadamard
+-- ExpSurjective.lean, fischer_det_inequality: for z ≥ 0 on m ⊎ n,
+-- |det z| ≤ |det z₁₁| |det z₂₂|.
+theorem fischer_det_inequality (m n z : Set)
+  requires finiteM : Finite(m)
+  requires finiteN : Finite(n)
+  requires posSemidef : IsPosSemidefMatrix(m ⊎ n, z)
+  shows complexAbs(matDet(complexRing, m ⊎ n, z)) ≤
+    R[complexAbs(matDet(complexRing, m, topLeftBlock(m, n, z))) *
+      complexAbs(matDet(complexRing, n, bottomRightBlock(m, n, z)))]
+proof
+  sorry
+
+-- ExpSurjective.lean, fischer_inequality: for z ≥ 0 and disjoint p, q
+-- with union r, |Δ_r(z)| ≤ |Δ_p(z)| |Δ_q(z)|.
+theorem fischer_inequality (ι z p q : Set)
+  requires finite : Finite(ι)
+  requires posSemidef : IsPosSemidefMatrix(ι, z)
+  requires subsetP : p ⊆ ι
+  requires subsetQ : q ⊆ ι
+  requires disjoint : p ∩ q = ∅
+  shows complexAbs(principalMinor(z, p ∪ q)) ≤
+    R[complexAbs(principalMinor(z, p)) * complexAbs(principalMinor(z, q))]
+proof
+  sorry
+
+-- ExpSurjective.lean, hadamard_det_inequality: for z ≥ 0,
+-- |det z| ≤ Π |z_ii|.
+theorem hadamard_det_inequality (ι z : Set)
+  requires finite : Finite(ι)
+  requires posSemidef : IsPosSemidefMatrix(ι, z)
+  shows complexAbs(matDet(complexRing, ι, z)) ≤
+    realProduct(ι, { (i, complexAbs(z[i, i])) | i ∈ ι })
+proof
+  sorry
+
+-- Section: The block diagonal algebra and the maximal compact subgroup
+-- ExpSurjective.lean, mem_blockDiagAlg (mem_blockDiagAlg_iff_commute is
+-- the definition): x commutes with diag ε iff x_ij = 0 when εᵢ ≠ εⱼ;
+-- mem_blockDiagAlg_one, diagonal_mem_blockDiagAlg.
+theorem blockDiagAlg.mem_iff (ι ε x : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires matrix : x ∈ cMatrices(ι)
+  shows x ∈ blockDiagAlg(ι, ε) ↔ (∀ i ∈ ι, ∀ j ∈ ι, ε(i) ≠ ε(j) → x[i, j] = complexZero)
+proof
+  sorry
+
+theorem blockDiagAlg.basic (ι ε x d : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires matrix : x ∈ cMatrices(ι)
+  requires entries : d ∈ cVectors(ι)
+  shows x ∈ blockDiagAlg(ι, ι × {complexOne}) ∧
+    matDiagonal(complexRing, ι, d) ∈ blockDiagAlg(ι, ε) ∧
+    blockDiagPart(ι, ε, x) ∈ blockDiagAlg(ι, ε)
+proof
+  sorry
+
+-- ExpSurjective.lean, blockDiagPart_eq: the block diagonal part is
+-- ½(x + diag(ε) x diag(ε)).
+theorem blockDiagPart.eq (ι ε x : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires matrix : x ∈ cMatrices(ι)
+  shows blockDiagPart(ι, ε, x) = matSmul(complexRing, ι, ι, complexDiv(complexOne, ℂ[2]),
+    matAdd(complexRing, ι, ι, x, cMul(ι, cMul(ι, signMatrix(complexRing, ι, ε), x),
+      signMatrix(complexRing, ι, ε))))
+proof
+  sorry
+
+-- ExpSurjective.lean, blockDiagPart_of_mem, blockDiagPart_mul,
+-- blockDiagAlg.inv_mem: for x in the algebra, x is its own part, the part
+-- is a bimodule map over the algebra, and x⁻¹ is in the algebra.
+theorem blockDiagPart.of_mem (ι ε x y : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires member : x ∈ blockDiagAlg(ι, ε)
+  requires matrix : y ∈ cMatrices(ι)
+  shows blockDiagPart(ι, ε, x) = x ∧
+    blockDiagPart(ι, ε, cMul(ι, x, y)) = cMul(ι, x, blockDiagPart(ι, ε, y)) ∧
+    blockDiagPart(ι, ε, cMul(ι, y, x)) = cMul(ι, blockDiagPart(ι, ε, y), x) ∧
+    matInverse(complexRing, ι, x) ∈ blockDiagAlg(ι, ε)
+proof
+  sorry
+
+-- ExpSurjective.lean, U.inv_mat: g⁻¹ = diag(ε) gᴴ diag(ε) on U(diag ε);
+-- maxCompactU.coe_inv: k⁻¹ = kᴴ on K.
+theorem signUnitary.inv (ι ε g k : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires member : g ∈ signUnitaryMatrices(ι, ε)
+  requires compact : k ∈ maxCompactU(ι, ε)
+  shows matInverse(complexRing, ι, g) =
+      cMul(ι, cMul(ι, signMatrix(complexRing, ι, ε), cStar(ι, g)), signMatrix(complexRing, ι, ε)) ∧
+    matInverse(complexRing, ι, k) = cStar(ι, k)
+proof
+  sorry
+
+-- ExpSurjective.lean, mem_maxCompactU: g ∈ U(diag ε) lies in K iff it is
+-- in the block diagonal algebra.
+theorem maxCompactU.mem_iff (ι ε g : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires member : g ∈ signUnitaryMatrices(ι, ε)
+  shows g ∈ maxCompactU(ι, ε) ↔ g ∈ blockDiagAlg(ι, ε)
+proof
+  sorry
+
+-- ExpSurjective.lean, diagTorusK: diag(t) ∈ K for |tᵢ| = 1.
+theorem diagTorus.mem_maxCompact (ι ε t : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires circle : (t : ι → complexCarrier)
+  requires unit : ∀ i ∈ ι, complexAbs(t(i)) = realOne
+  shows diagTorus(ι, t) ∈ maxCompactU(ι, ε)
+proof
+  sorry
+
+-- Section: Polar decomposition and accretive matrices
+-- ExpSurjective.lean, exists_polar: every g ∈ U(diag ε) is kz with k ∈ K
+-- and z ∈ U(diag ε) positive definite, the exponential of an element of
+-- the Lie algebra.
+theorem signUnitary.polar (ι ε g : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires member : g ∈ signUnitaryMatrices(ι, ε)
+  shows ∃ k ∈ maxCompactU(ι, ε), ∃ z ∈ signUnitaryMatrices(ι, ε), IsPosDefMatrix(ι, z) ∧
+    g = cMul(ι, k, z) ∧ ∃ X ∈ unitaryLie(ι, signMatrix(complexRing, ι, ε)), z = matExp(ι, X)
+proof
+  sorry
+
+-- ExpSurjective.lean, Matrix.IsAccretive.setOf_mem_nhds: the accretive
+-- matrices form a neighbourhood of each of them.
+theorem IsAccretive.nhds (ι z : Set)
+  requires finite : Finite(ι)
+  requires accretive : IsAccretive(ι, z)
+  shows ∃ δ ∈ ℝ, realZero < δ ∧ ∀ y ∈ cMatrices(ι), matOpNorm(ι, matSub(ι, y, z)) < δ →
+    IsAccretive(ι, y)
+proof
+  sorry
+
+-- ExpSurjective.lean, Matrix.IsAccretive.weightMinors_ne_zero.
+theorem IsAccretive.weightMinors_ne_zero (ι z w : Set)
+  requires finite : Finite(ι)
+  requires accretive : IsAccretive(ι, z)
+  requires weights : (w : ι → ℤ)
+  shows weightMinors(ι, w, z) ≠ complexZero
+proof
+  sorry
+
+-- ExpSurjective.lean, Matrix.IsAccretive.conjTranspose_mul_mul: z
+-- accretive and det k ≠ 0 give kᴴzk accretive.
+theorem IsAccretive.congr (ι z k : Set)
+  requires finite : Finite(ι)
+  requires accretive : IsAccretive(ι, z)
+  requires matrix : k ∈ cMatrices(ι)
+  requires invertible : matDet(complexRing, ι, k) ≠ complexZero
+  shows IsAccretive(ι, cMul(ι, cMul(ι, cStar(ι, k), z), k))
+proof
+  sorry
+
+-- ExpSurjective.lean, Matrix.IsAccretive.det_ne_zero_and_inv_mul: k⁻¹z
+-- accretive gives det z ≠ 0 and z⁻¹k accretive.
+theorem IsAccretive.inv_mul (ι z k : Set)
+  requires finite : Finite(ι)
+  requires matrixZ : z ∈ cMatrices(ι)
+  requires matrixK : k ∈ cMatrices(ι)
+  requires accretive : IsAccretive(ι, cMul(ι, matInverse(complexRing, ι, k), z))
+  shows matDet(complexRing, ι, z) ≠ complexZero ∧
+    IsAccretive(ι, cMul(ι, matInverse(complexRing, ι, z), k))
+proof
+  sorry
+
+-- ExpSurjective.lean, isAccretive_blockDiagPart_inv_mul: for g ∈ U(diag ε)
+-- with block diagonal part a, det a ≠ 0 and a⁻¹g is accretive.
+theorem blockDiagPart.inv_mul_accretive (ι ε g : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires member : g ∈ signUnitaryMatrices(ι, ε)
+  shows matDet(complexRing, ι, blockDiagPart(ι, ε, g)) ≠ complexZero ∧
+    IsAccretive(ι, cMul(ι, matInverse(complexRing, ι, blockDiagPart(ι, ε, g)), g))
+proof
+  sorry
+
+-- ExpSurjective.lean, exists_expU_eq_maxCompactU: every k ∈ K is exp X
+-- with X in the Lie algebra and in the block diagonal algebra.
+theorem maxCompactU.exp_surjective (ι ε k : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires member : k ∈ maxCompactU(ι, ε)
+  shows ∃ X ∈ unitaryLie(ι, signMatrix(complexRing, ι, ε)), matExp(ι, X) = k ∧
+    X ∈ blockDiagAlg(ι, ε)
+proof
+  sorry
+
+-- ExpSurjective.lean, exists_eq_expU_mul_expU: every g ∈ U(diag ε) is
+-- exp X exp Y with X, Y in the Lie algebra.
+theorem signUnitary.exp_mul_exp (ι ε g : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires member : g ∈ signUnitaryMatrices(ι, ε)
+  shows ∃ X ∈ unitaryLie(ι, signMatrix(complexRing, ι, ε)),
+    ∃ Y ∈ unitaryLie(ι, signMatrix(complexRing, ι, ε)), g = cMul(ι, matExp(ι, X), matExp(ι, Y))
+proof
+  sorry
+
+-- Section: The block diagonal part
+-- BlockDiagonalDet.lean, norm_det_blockDiagPart: |det blockDiagPart(g)| =
+-- |Δ_{ε=σ}(g)|², and U.principalMinor_sign_ne_zero: Δ_{ε=σ}(g) ≠ 0.
+theorem blockDiagPart.norm_det (ι ε σ g : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires member : g ∈ signUnitaryMatrices(ι, ε)
+  shows complexAbs(matDet(complexRing, ι, blockDiagPart(ι, ε, g))) =
+      R[complexAbs(principalMinor(g, { i ∈ ι | ε(i) = σ })) ^ 2] ∧
+    principalMinor(g, { i ∈ ι | ε(i) = σ }) ≠ complexZero
+proof
+  sorry
+
+-- BlockDiagonalDet.lean, sq_le_norm_det_blockDiagPart: for ι nonempty,
+-- (‖g‖/2)² ≤ |det blockDiagPart(g)|.
+theorem blockDiagPart.sq_le_norm_det (ι ε g : Set)
+  requires finite : Finite(ι)
+  requires nonempty : ι ≠ ∅
+  requires signs : SignsOn(ι, ε)
+  requires member : g ∈ signUnitaryMatrices(ι, ε)
+  shows R[(matOpNorm(ι, g) / 2) ^ 2] ≤ complexAbs(matDet(complexRing, ι, blockDiagPart(ι, ε, g)))
+proof
+  sorry
+
+-- Section: Frames and the transported coefficient
+-- FramedCoefficient.lean, flenstedJensen_shift_eq_conj: for l with gap h,
+-- u supported on the pairs with l_i < l_j and ε_i = ε_j, X and (1 − u)X
+-- accretive: Ξ(1, ((1 − u)X)ᴴ) = conj Ξ(1, X).
+theorem flenstedJensen.shift_eq_conj (ι ε l h u X : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires gap : HasGap(ι, ε, l, h)
+  requires matrixU : u ∈ cMatrices(ι)
+  requires support : ∀ i ∈ ι, ∀ j ∈ ι, ¬(integerLess(l(i), l(j)) ∧ ε(i) = ε(j)) →
+    u[i, j] = complexZero
+  requires accretive : IsAccretive(ι, X)
+  requires accretiveShift : IsAccretive(ι, cMul(ι, matSub(ι, matOne(complexRing, ι), u), X))
+  shows flenstedJensen(ι, ε, l, matOne(complexRing, ι),
+      cStar(ι, cMul(ι, matSub(ι, matOne(complexRing, ι), u), X))) =
+    complexConj(flenstedJensen(ι, ε, l, matOne(complexRing, ι), X))
+proof
+  sorry
+
+-- FramedCoefficient.lean, frameEquiv: g ↦ p⁻¹gp is an isomorphism of
+-- topological groups U(J) → U(diag ε), and measurePreserving_frameEquiv:
+-- it carries the Haar measure of U(J) to that of U(diag ε).
+theorem frameEquiv.iso (ι J ε p : Set)
+  requires finite : Finite(ι)
+  requires involution : IsHermInvolution(ι, J)
+  requires frame : SignFrame(ι, J, ε, p)
+  shows GroupHom(restrict(frameEquiv(ι, p), unitaryOf(ι, J)), unitaryOfGroup(ι, J),
+      signUnitaryGroup(ι, ε)) ∧
+    BijectiveBetween(restrict(frameEquiv(ι, p), unitaryOf(ι, J)), unitaryOf(ι, J),
+      signUnitaryMatrices(ι, ε)) ∧
+    MeasurePreserving(restrict(frameEquiv(ι, p), unitaryOf(ι, J)), unitaryBorel(ι, J),
+      haarU(ι, J), signBorel(ι, ε), signHaar(ι, ε))
+proof
+  sorry
+
+-- FramedCoefficient.lean, integral_comp_frameEquiv: ∫ f(p⁻¹gp) dg over
+-- U(J) is ∫ f over U(diag ε).
+theorem frameEquiv.integral_comp (ι J ε p f : Set)
+  requires finite : Finite(ι)
+  requires involution : IsHermInvolution(ι, J)
+  requires frame : SignFrame(ι, J, ε, p)
+  requires function : FunctionBetween(f, signUnitaryMatrices(ι, ε), complexCarrier)
+  shows complexMeasureIntegral(unitaryBorel(ι, J), haarU(ι, J), framePullback(ι, J, p, f)) =
+    complexMeasureIntegral(signBorel(ι, ε), signHaar(ι, ε), f)
+proof
+  sorry
+
+-- FramedCoefficient.lean, isIdempotentKernel_psiInFrame: for l with gap
+-- 500n³ + A, ι nonempty, J a hermitian involution and a frame p,
+-- g ↦ deg_λ ψ_λ(p⁻¹gp) is an idempotent kernel on U(J).
+theorem psiInFrame.idempotent_kernel (ι ε l J p : Set) (A : Nat)
+  requires finite : Finite(ι)
+  requires nonempty : ι ≠ ∅
+  requires signs : SignsOn(ι, ε)
+  requires gap : HasLargeGap(ι, ε, l, A)
+  requires involution : IsHermInvolution(ι, J)
+  requires frame : SignFrame(ι, J, ε, p)
+  shows IsIdempotentKernel(unitaryOfGroup(ι, J), unitaryOfSpace(ι, J), haarU(ι, J),
+    framedKernel(ι, ε, l, J, p))
+proof
+  sorry
+
+end ExpSurjective
