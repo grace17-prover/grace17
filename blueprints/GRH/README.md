@@ -360,13 +360,15 @@ graph TD
 | GRH.Analytic.Legendre | 17 | 17 | 0 |
 | GRH.Analytic.PolyaVinogradov | 2 | 0 | 2 |
 | GRH.Analytic.Primes | 3 | 0 | 3 |
-| GRH.Analytic.QuadraticTwist | 15 | 11 | 4 |
+| GRH.Analytic.QuadraticTwist | 15 | 12 | 3 |
 | GRH.Analytic.QuadraticTwist.Counting | 4 | 4 | 0 |
 | GRH.Analytic.QuadraticTwist.Jacobi | 12 | 12 | 0 |
 | GRH.Analytic.QuadraticTwist.PrimeCount | 11 | 11 | 0 |
 | GRH.Analytic.QuadraticTwist.TkJ2Reciprocity | 12 | 12 | 0 |
+| GRH.Analytic.QuadraticTwist.TkJ3TailSum | 19 | 19 | 0 |
 | GRH.Analytic.QuadraticTwist.Twist | 12 | 12 | 0 |
-| GRH.Analytic.Theta | 24 | 11 | 13 |
+| GRH.Analytic.Theta | 24 | 12 | 12 |
+| GRH.Analytic.TkJ3GaussMellin | 57 | 57 | 0 |
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Bernoulli | 176 | 176 | 0 |
 | GRH.Calculus.Analytic | 94 | 89 | 5 |
@@ -651,5 +653,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13637** | **9752** | **3885** |
+| **total** | **13713** | **9830** | **3883** |
 <!-- /blueprint-status -->
