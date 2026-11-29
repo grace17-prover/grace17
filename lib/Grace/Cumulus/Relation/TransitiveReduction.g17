@@ -1,0 +1,347 @@
+-- The transitive reduction of a relation: the pairs with no point between
+-- them. It lies inside every relation with the same transitive closure,
+-- and it has that closure when the relation is acyclic and finitely many
+-- points lie between any two (ZF). A relation with a cycle loses every
+-- pair with an end on the cycle, so its reduction can have a smaller
+-- closure
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: András Salamon
+
+module Grace.Cumulus.Relation.TransitiveReduction
+import TransitiveClosure
+import Cardinal.Counting
+
+-- No point reaches itself: the closure is irreflexive.
+predicate AcyclicRelation (r : Set) :=
+  ∀ x, ¬relates(transitiveClosure(r), x, x)
+
+-- The points y between x and z: the closure of r relates x to y and y to
+-- z. In an acyclic relation they differ from x and z; a point on a cycle
+-- lies between itself and every point it reaches.
+def pointsBetween (r x z : Set) : Set :=
+  { y ∈ range(r) | relates(transitiveClosure(r), x, y) ∧
+    relates(transitiveClosure(r), y, z) }
+
+-- Finitely many points lie between any two.
+predicate FinitelyBetween (r : Set) :=
+  ∀ x, ∀ z, Finite(pointsBetween(r, x, z))
+
+-- The pairs of r with no point between their ends. A pair with an end on
+-- a cycle of r has that end between its ends, so it is left out.
+def transitiveReduction (r : Set) : Set :=
+  { p ∈ r | ∃ x, ∃ z, p = (x, z) ∧ pointsBetween(r, x, z) = ∅ }
+
+-- An acyclic relation relates no point to itself.
+theorem AcyclicRelation.irreflexive (r x : Set)
+  requires acyclic : AcyclicRelation(r)
+  shows ¬relates(r, x, x)
+proof
+  intro hxx
+  exact acyclic with x, (transitiveClosure.of_relates with hxx)
+
+theorem pointsBetween.of_relates (r x y z : Set)
+  requires hxy : relates(transitiveClosure(r), x, y)
+  requires hyz : relates(transitiveClosure(r), y, z)
+  shows y ∈ pointsBetween(r, x, z)
+proof
+  have bounds := RelationBetween.bounds
+    with (transitiveClosure.relation at r), hxy
+  apply pointsBetween.membership.backward
+  exact ⟨bounds.right, hxy, hyz⟩
+
+-- The points between x and a point y between x and z lie between x and z,
+-- and so do the points between y and z.
+theorem pointsBetween.subset_left (r x y z : Set)
+  requires hy : y ∈ pointsBetween(r, x, z)
+  shows pointsBetween(r, x, y) ⊆ pointsBetween(r, x, z)
+proof
+  intros w hw
+  obtain ⟨_, hxy, hyz⟩ := pointsBetween.membership.forward with hy
+  obtain ⟨_, hxw, hwy⟩ := pointsBetween.membership.forward with hw
+  have hwz := transitiveClosure.transitive with hwy, hyz
+  exact pointsBetween.of_relates with hxw, hwz
+
+theorem pointsBetween.subset_right (r x y z : Set)
+  requires hy : y ∈ pointsBetween(r, x, z)
+  shows pointsBetween(r, y, z) ⊆ pointsBetween(r, x, z)
+proof
+  intros w hw
+  obtain ⟨_, hxy, hyz⟩ := pointsBetween.membership.forward with hy
+  obtain ⟨_, hyw, hwz⟩ := pointsBetween.membership.forward with hw
+  have hxw := transitiveClosure.transitive with hxy, hyw
+  exact pointsBetween.of_relates with hxw, hwz
+
+-- In an acyclic relation no point lies between itself and another.
+theorem pointsBetween.not_left (r x z : Set)
+  requires acyclic : AcyclicRelation(r)
+  shows x ∉ pointsBetween(r, x, z)
+proof
+  intro hx
+  obtain ⟨_, hxx, hxz⟩ := pointsBetween.membership.forward with hx
+  exact acyclic with x, hxx
+
+theorem pointsBetween.not_right (r x z : Set)
+  requires acyclic : AcyclicRelation(r)
+  shows z ∉ pointsBetween(r, x, z)
+proof
+  intro hz
+  obtain ⟨_, hxz, hzz⟩ := pointsBetween.membership.forward with hz
+  exact acyclic with z, hzz
+
+theorem transitiveReduction.relates_iff (r x z : Set)
+  shows relates(transitiveReduction(r), x, z) ↔
+    (relates(r, x, z) ∧ pointsBetween(r, x, z) = ∅)
+proof
+  constructor
+  . intro member
+    obtain ⟨inR, a, c, shape, none⟩ :=
+      transitiveReduction.membership.forward with member
+    obtain ⟨rfl, rfl⟩ := orderedPair.injective with shape
+    exact ⟨inR, none⟩
+  . intro parts
+    apply transitiveReduction.membership.backward
+    exact ⟨parts.left, x, z, rfl, parts.right⟩
+
+theorem transitiveReduction.subset (r : Set)
+  shows transitiveReduction(r) ⊆ r
+proof
+  intros p hp
+  have parts := transitiveReduction.membership.forward with hp
+  exact parts.left
+
+-- A pair of the closure with no point between its ends is a pair of r,
+-- so it is in the reduction.
+theorem transitiveReduction.of_closure (r x z : Set)
+  requires hxz : relates(transitiveClosure(r), x, z)
+  requires none : pointsBetween(r, x, z) = ∅
+  shows relates(transitiveReduction(r), x, z)
+proof
+  apply transitiveReduction.relates_iff.backward
+  refine ⟨?_, none⟩
+  cases (transitiveClosure.split with hxz) with direct | through
+  . exact direct
+  . exfalso
+    obtain ⟨y, hxy, hyz⟩ := through
+    have member := pointsBetween.of_relates with hxy, hyz
+    rw none at member
+    exact set.empty with member
+
+-- The reduction is the covering relation of the closure.
+theorem transitiveReduction.relates_iff_closure (r x z : Set)
+  shows relates(transitiveReduction(r), x, z) ↔
+    (relates(transitiveClosure(r), x, z) ∧ pointsBetween(r, x, z) = ∅)
+proof
+  constructor
+  . intro member
+    have parts := transitiveReduction.relates_iff.forward with member
+    exact ⟨(transitiveClosure.of_relates with parts.left), parts.right⟩
+  . intro parts
+    exact transitiveReduction.of_closure with parts.left, parts.right
+
+-- The closure of the reduction is inside the closure of the relation.
+theorem transitiveReduction.closure_subset (r : Set)
+  shows transitiveClosure(transitiveReduction(r)) ⊆ transitiveClosure(r)
+proof
+  exact transitiveClosure.monotone_subset
+    with (transitiveReduction.subset at r)
+
+-- The reduction is inside every relation with the same closure: a pair of
+-- the reduction is in the closure of s, and it cannot pass through a point
+-- there, so s relates it. Whether the reduction itself has that closure is
+-- transitiveReduction.closure.
+theorem transitiveReduction.least (r s x z : Set)
+  requires same : transitiveClosure(s) = transitiveClosure(r)
+  requires hxz : relates(transitiveReduction(r), x, z)
+  shows relates(s, x, z)
+proof
+  have parts := transitiveReduction.relates_iff.forward with hxz
+  have closed := transitiveClosure.of_relates with parts.left
+  rw ← same at closed
+  cases (transitiveClosure.split with closed) with direct | through
+  . exact direct
+  . exfalso
+    obtain ⟨y, hxy, hyz⟩ := through
+    rw same at hxy
+    rw same at hyz
+    have member := pointsBetween.of_relates with hxy, hyz
+    rw parts.right at member
+    exact set.empty with member
+
+theorem transitiveReduction.least_subset (r s : Set)
+  requires same : transitiveClosure(s) = transitiveClosure(r)
+  shows transitiveReduction(r) ⊆ s
+proof
+  intros p hp
+  obtain ⟨inR, x, z, shape, none⟩ :=
+    transitiveReduction.membership.forward with hp
+  rw shape at hp
+  rw shape
+  exact transitiveReduction.least with same, hp
+
+-- No pair of the reduction follows from the others: no point lies between
+-- its ends in the closure of the reduction. So the reduction is its own
+-- reduction.
+theorem transitiveReduction.irredundant (r x z : Set)
+  requires hxz : relates(transitiveReduction(r), x, z)
+  shows pointsBetween(transitiveReduction(r), x, z) = ∅
+proof
+  have included := transitiveReduction.closure_subset at r
+  have parts := transitiveReduction.relates_iff.forward with hxz
+  apply Subset.antisymmetric
+  . intros y hy
+    obtain ⟨_, hxy, hyz⟩ := pointsBetween.membership.forward with hy
+    have member := pointsBetween.of_relates
+      with (included with (x, y), hxy), (included with (y, z), hyz)
+    rwa parts.right at member
+  . exact empty.subset
+
+theorem transitiveReduction.idempotent (r : Set)
+  shows transitiveReduction(transitiveReduction(r)) =
+    transitiveReduction(r)
+proof
+  apply Subset.antisymmetric
+  . exact transitiveReduction.subset at transitiveReduction(r)
+  . intros p hp
+    obtain ⟨inR, x, z, shape, none⟩ :=
+      transitiveReduction.membership.forward with hp
+    rw shape at hp
+    rw shape
+    apply transitiveReduction.membership.backward
+    exact ⟨hp, x, z, rfl, (transitiveReduction.irredundant with hp)⟩
+
+-- The sets F of points such that the closure of the reduction relates
+-- every pair of the closure of r whose points between lie in F. This
+-- family serves the induction in transitiveReduction.reaches alone.
+def reducedWithin (r E : Set) : Set :=
+  { F ∈ 𝒫(E) | ∀ u, ∀ w, relates(transitiveClosure(r), u, w) →
+    pointsBetween(r, u, w) ⊆ F →
+    relates(transitiveClosure(transitiveReduction(r)), u, w) }
+
+theorem reducedWithin.empty (r E : Set)
+  shows ∅ ∈ reducedWithin(r, E)
+proof
+  apply reducedWithin.membership.backward
+  refine ⟨(powerset.membership_iff.backward with (empty.subset at E)), ?_⟩
+  intros u w huw inside
+  have none : pointsBetween(r, u, w) = ∅ :=
+    Subset.antisymmetric
+      with inside, (empty.subset at pointsBetween(r, u, w))
+  exact transitiveClosure.of_relates
+    with (transitiveReduction.of_closure with huw, none)
+
+-- Adjoining a point a: a pair with a between its ends splits at a into two
+-- pairs whose points between avoid a, since the relation is acyclic.
+theorem reducedWithin.adjoin (r E F a : Set)
+  requires acyclic : AcyclicRelation(r)
+  requires bound : F ⊆ E
+  requires ha : a ∈ E
+  requires member : F ∈ reducedWithin(r, E)
+  shows F ∪ {a} ∈ reducedWithin(r, E)
+proof
+  obtain ⟨_, reduced⟩ := reducedWithin.membership.forward with member
+  have larger : F ∪ {a} ⊆ E
+    intros y hy
+    cases (union2.membership.forward with hy) with inF | isA
+    . exact bound with y, inF
+    . rwa (singleton.membership.forward with isA)
+  apply reducedWithin.membership.backward
+  refine ⟨(powerset.membership_iff.backward with larger), ?_⟩
+  intros u w huw inside
+  by_cases between : a ∈ pointsBetween(r, u, w)
+  . obtain ⟨_, hua, haw⟩ := pointsBetween.membership.forward with between
+    have left : pointsBetween(r, u, a) ⊆ F
+      intros y hy
+      have inLarger := inside
+        with y, ((pointsBetween.subset_left with between) with y, hy)
+      cases (union2.membership.forward with inLarger) with inF | isA
+      . exact inF
+      . exfalso
+        rw (singleton.membership.forward with isA) at hy
+        exact (pointsBetween.not_right at r, u, a with acyclic) with hy
+    have right : pointsBetween(r, a, w) ⊆ F
+      intros y hy
+      have inLarger := inside
+        with y, ((pointsBetween.subset_right with between) with y, hy)
+      cases (union2.membership.forward with inLarger) with inF | isA
+      . exact inF
+      . exfalso
+        rw (singleton.membership.forward with isA) at hy
+        exact (pointsBetween.not_left at r, a, w with acyclic) with hy
+    have first := reduced with u, a, hua, left
+    have second := reduced with a, w, haw, right
+    exact transitiveClosure.transitive with first, second
+  . have smaller : pointsBetween(r, u, w) ⊆ F
+      intros y hy
+      cases (union2.membership.forward with (inside with y, hy))
+        with inF | isA
+      . exact inF
+      . exfalso
+        rw (singleton.membership.forward with isA) at hy
+        exact between with hy
+    exact reduced with u, w, huw, smaller
+
+-- In an acyclic relation, a pair of the closure with finitely many points
+-- between its ends is in the closure of the reduction, by induction over
+-- the finite sets of those points.
+theorem transitiveReduction.reaches (r x z : Set)
+  requires acyclic : AcyclicRelation(r)
+  requires hxz : relates(transitiveClosure(r), x, z)
+  requires finite : Finite(pointsBetween(r, x, z))
+  shows relates(transitiveClosure(transitiveReduction(r)), x, z)
+proof
+  have base := reducedWithin.empty at r, pointsBetween(r, x, z)
+  have step : ∀ F ⊆ pointsBetween(r, x, z), Finite(F) →
+      ∀ a ∈ pointsBetween(r, x, z), a ∉ F →
+      F ∈ reducedWithin(r, pointsBetween(r, x, z)) →
+      F ∪ {a} ∈ reducedWithin(r, pointsBetween(r, x, z))
+    intros F bound finiteF a ha fresh member
+    exact reducedWithin.adjoin with acyclic, bound, ha, member
+  have all := Finite.induction with base, step
+  have whole := all with pointsBetween(r, x, z),
+    (Subset.reflexive at pointsBetween(r, x, z)), finite
+  obtain ⟨_, reduced⟩ := reducedWithin.membership.forward with whole
+  exact reduced with x, z, hxz,
+    (Subset.reflexive at pointsBetween(r, x, z))
+
+-- The reduction of an acyclic relation with finitely many points between
+-- any two has the closure of the relation, so it is the least relation
+-- with that closure.
+theorem transitiveReduction.closure (r : Set)
+  requires acyclic : AcyclicRelation(r)
+  requires finite : FinitelyBetween(r)
+  shows transitiveClosure(transitiveReduction(r)) = transitiveClosure(r)
+proof
+  apply Subset.antisymmetric
+  . exact transitiveReduction.closure_subset at r
+  . intros p hp
+    have bound : transitiveClosure(r) ⊆ domain(r) × range(r) :=
+      transitiveClosure.relation
+    have inProduct := bound with p, hp
+    obtain ⟨_, x, hx, z, hz, shape⟩ :=
+      product.membership.forward with inProduct
+    rw shape at hp
+    rw shape
+    exact transitiveReduction.reaches
+      with acyclic, hp, (finite with x, z)
+
+-- A relation with a finite range has finitely many points between any two.
+theorem FinitelyBetween.of_finite_range (r : Set)
+  requires finite : Finite(range(r))
+  shows FinitelyBetween(r)
+proof
+  intros x z
+  have inside : pointsBetween(r, x, z) ⊆ range(r)
+    intros y hy
+    obtain ⟨inRange, _, _⟩ := pointsBetween.membership.forward with hy
+    exact inRange
+  exact Finite.subset with finite, inside
+
+theorem transitiveReduction.closure_of_finite_range (r : Set)
+  requires acyclic : AcyclicRelation(r)
+  requires finite : Finite(range(r))
+  shows transitiveClosure(transitiveReduction(r)) = transitiveClosure(r)
+proof
+  exact transitiveReduction.closure
+    with acyclic, (FinitelyBetween.of_finite_range with finite)
