@@ -362,10 +362,11 @@ graph TD
 | GRH.Analytic.Primes | 3 | 0 | 3 |
 | GRH.Analytic.QuadraticTwist | 15 | 11 | 4 |
 | GRH.Analytic.QuadraticTwist.Counting | 4 | 4 | 0 |
-| GRH.Analytic.QuadraticTwist.Jacobi | 12 | 10 | 2 |
+| GRH.Analytic.QuadraticTwist.Jacobi | 12 | 12 | 0 |
 | GRH.Analytic.QuadraticTwist.PrimeCount | 11 | 11 | 0 |
-| GRH.Analytic.QuadraticTwist.Twist | 7 | 6 | 1 |
-| GRH.Analytic.Theta | 14 | 0 | 14 |
+| GRH.Analytic.QuadraticTwist.TkJ2Reciprocity | 12 | 12 | 0 |
+| GRH.Analytic.QuadraticTwist.Twist | 12 | 12 | 0 |
+| GRH.Analytic.Theta | 24 | 11 | 13 |
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Bernoulli | 176 | 176 | 0 |
 | GRH.Calculus.Analytic | 94 | 89 | 5 |
@@ -649,5 +650,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13429** | **9529** | **3900** |
+| **total** | **13456** | **9560** | **3896** |
 <!-- /blueprint-status -->
