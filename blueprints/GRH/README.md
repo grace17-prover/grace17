@@ -589,6 +589,7 @@ graph TD
 | GRH.Proof.Endgame.tkAShortTools | 35 | 28 | 7 |
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 0 | 1 |
+| GRH.Proof.Exchange.GridParameters | 0 | 0 | 0 |
 | GRH.Proof.Filling.FillingTheorem | 10 | 6 | 4 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 0 | 0 | 0 |
@@ -609,6 +610,7 @@ graph TD
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 1 | 0 |
 | GRH.Proof.Trace.GoodIdempotent | 7 | 0 | 7 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
+| GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
 | GRH.Proof.Trace.tkVHecke | 2 | 0 | 2 |
 | GRH.Proof.Trace.tkVLiftBase | 0 | 0 | 0 |
 | GRH.Scheme.Basic | 63 | 12 | 51 |
