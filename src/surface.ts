@@ -18684,6 +18684,7 @@ function parseFormula(
       const [left, right] = naturalizeRingNumerals(kernel, scope,
         operand(source.slice(0, index)), operand(source.slice(index + token.length)));
       rejectUnplacedRingComparison(kernel, scope, left, right, token, line);
+      rejectAnnotationAgainstOperand(kernel, scope, line, left, right, token);
       // A predicate supplied by a hypothesis in scope, `a ≤ b` under an
       // order, when an operand lies in its carrier; otherwise the typed
       // declarations of the token decide as they do with no hypothesis.
@@ -18844,12 +18845,10 @@ function parseFormula(
   }
   const equality = findTopLevel(source, "=");
   if (equality >= 0) {
-    let operands = harmonizeTypedNumerals(
-      kernel, scope, line,
-      ...naturalizeRingNumerals(kernel, scope,
-        parseTerm(source.slice(0, equality), kernel, variables, line, scope),
-        parseTerm(source.slice(equality + 1), kernel, variables, line, scope)),
-    );
+    const left = parseTerm(source.slice(0, equality), kernel, variables, line, scope);
+    const right = parseTerm(source.slice(equality + 1), kernel, variables, line, scope);
+    rejectAnnotationAgainstOperand(kernel, scope, line, left, right, "=");
+    let operands = harmonizeTypedNumerals(kernel, scope, line, ...naturalizeRingNumerals(kernel, scope, left, right));
     operands = [
       harmonizeProductPairNumerals(kernel, scope, line, operands[0], operands[1]),
       harmonizeProductPairNumerals(kernel, scope, line, operands[1], operands[0]),
@@ -18859,12 +18858,10 @@ function parseFormula(
   }
   const inequality = findTopLevel(source, "≠");
   if (inequality >= 0) {
-    const operands = harmonizeTypedNumerals(
-      kernel, scope, line,
-      ...naturalizeRingNumerals(kernel, scope,
-        parseTerm(source.slice(0, inequality), kernel, variables, line, scope),
-        parseTerm(source.slice(inequality + 1), kernel, variables, line, scope)),
-    );
+    const left = parseTerm(source.slice(0, inequality), kernel, variables, line, scope);
+    const right = parseTerm(source.slice(inequality + 1), kernel, variables, line, scope);
+    rejectAnnotationAgainstOperand(kernel, scope, line, left, right, "≠");
+    const operands = harmonizeTypedNumerals(kernel, scope, line, ...naturalizeRingNumerals(kernel, scope, left, right));
     return not(eq(operands[0], operands[1]));
   }
   // Mathematical prose often leaves a space before an application, as in
@@ -19179,13 +19176,13 @@ function notationTypesForTerm(kernel: Kernel, term: Term, scope: SurfaceScope): 
   }).map(item => item.fixity === "coercion" ? item.resultType! : item.operandType!);
 }
 
-function termTypeNames(kernel: Kernel, term: Term, scope: SurfaceScope): ReadonlySet<string> {
+function termTypeNames(kernel: Kernel, term: Term, scope: SurfaceScope, annotations = true): ReadonlySet<string> {
   const result = new Set<string>();
   const descriptor = termTypeDescriptor(kernel, term, scope);
   if (descriptor) result.add(descriptor.type);
   const notationType = notationResultTypes.get(term);
   if (notationType) result.add(notationType);
-  const annotated = kernelAnnotations.get(kernel)?.get(termCanonical(term));
+  const annotated = annotations ? kernelAnnotations.get(kernel)?.get(termCanonical(term)) : undefined;
   if (annotated) result.add(annotated);
   for (const type of notationTypesForTerm(kernel, term, scope)) result.add(type);
   // The value f(x) of a function `f : A → B` in scope has the sort of B, so
@@ -19289,7 +19286,7 @@ function harmonizeCoercedEquation(
  * is placed in no sort, and an annotated one in the sort of its annotation.
  */
 function placementSorts(
-  kernel: Kernel, scope: SurfaceScope, term: Term, sorts: readonly string[], throughEquations = true,
+  kernel: Kernel, scope: SurfaceScope, term: Term, sorts: readonly string[], throughEquations = true, annotations = true,
 ): string[] {
   if (bareRingNumerals.has(term)) return [];
   if (naturalValue(term) !== undefined) {
@@ -19297,7 +19294,7 @@ function placementSorts(
     if (annotated !== undefined) return sorts.includes(annotated) ? [annotated] : [];
   }
   const found = new Set<string>();
-  const types = termTypeNames(kernel, term, scope);
+  const types = termTypeNames(kernel, term, scope, annotations);
   for (const sort of sorts) if (types.has(sort)) found.add(sort);
   if (found.size) return [...found];
   const facts = scope.localFormulas?.() ?? [];
@@ -19309,10 +19306,37 @@ function placementSorts(
       if (sort && sorts.includes(sort)) found.add(sort);
     } else if (throughEquations && fact.tag === "eq") {
       const other = termEquals(fact.left, term) ? fact.right : termEquals(fact.right, term) ? fact.left : undefined;
-      if (other) for (const sort of placementSorts(kernel, scope, other, sorts, false)) found.add(sort);
+      if (other) for (const sort of placementSorts(kernel, scope, other, sorts, false, annotations)) found.add(sort);
     }
   }
   return [...found];
+}
+
+/**
+ * An annotation checks the sort of the term it is written on, so beside it
+ * in an equation, a comparison, or an operation, another operand that its
+ * own context places in a different number sort is an error: the
+ * annotation does not coerce that operand or read it in the annotated
+ * sort. A numeral takes the sort of its position, and an annotated term
+ * that its own context already places in the annotated sort leaves the
+ * reading to that context.
+ */
+function rejectAnnotationAgainstOperand(
+  kernel: Kernel, scope: SurfaceScope, line: number, left: Term, right: Term, token: string,
+): void {
+  const annotations = kernelAnnotations.get(kernel);
+  if (!annotations?.size) return;
+  for (const [annotated, other] of [[left, right], [right, left]] as const) {
+    const sort = annotations.get(termCanonical(annotated));
+    if (sort === undefined || naturalValue(other) !== undefined || bareRingNumerals.has(other)) continue;
+    const sorts = annotationSorts(kernel, scope);
+    if (placementSorts(kernel, scope, annotated, sorts, true, false).includes(sort)) continue;
+    const placed = placementSorts(kernel, scope, other, sorts);
+    if (placed.length && !placed.includes(sort)) throw new SurfaceError(line,
+      `expression ${formatTerm(annotated)} annotated ${annotationLabel(sort)} (${shortName(sort)}) meets ` +
+      `${formatTerm(other)} of type ${placed.map(shortName).join(" or ")} in ${formatTerm(left)} ${token} ${formatTerm(right)}; ` +
+      "an annotation checks a sort and does not coerce the other operand");
+  }
 }
 
 /**
@@ -20425,6 +20449,14 @@ const ANNOTATION_TYPE_NAMES: Readonly<Record<string, string>> = Object.freeze({
 /** The sorts an annotation can name, by short name. */
 const ANNOTATION_SORTS: ReadonlySet<string> = new Set(Object.values(ANNOTATION_TYPE_NAMES));
 
+/** The number sorts an annotation can name that are declared in scope, by full name. */
+function annotationSorts(kernel: Kernel, scope: SurfaceScope): string[] {
+  return [...ANNOTATION_SORTS].flatMap(name => {
+    const resolved = resolveOptional(name, scope, candidate => kernel.predicates.get(candidate) === 1);
+    return resolved ? [resolved] : [];
+  });
+}
+
 /** The one-letter annotation label of a sort, Z for Integer, or its short name when it has none. */
 function annotationLabel(type: string): string {
   const short = type.split(".").at(-1)!;
@@ -20764,6 +20796,16 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
           !(naturalValue(first) !== undefined && item === "Nat"));
         if (known.length && !known.includes(type) && known.some(item => ANNOTATION_SORTS.has(shortName(item)))) throw new SurfaceError(line,
           `expression annotated ${label} already has type ${known.map(item => item.split(".").at(-1)).join(" or ")}`);
+        // An annotation checks a sort and never changes one: a term its
+        // context already places in another number sort, by a membership
+        // fact, a local equation, or a typing rule or declared result sort,
+        // is an error rather than a term read in the annotated sort.
+        if (naturalValue(first) === undefined) {
+          const placed = placementSorts(kernel, scope, first, annotationSorts(kernel, scope));
+          if (placed.length && !placed.includes(type)) throw new SurfaceError(line,
+            `expression ${formatTerm(first)} annotated ${label} (${shortName(type)}) already has type ` +
+            `${placed.map(shortName).join(" or ")} from its context; an annotation checks a sort and does not change it`);
+        }
         const numeral = numeralFor(first, type);
         if (naturalValue(first) !== undefined && typeName !== "Nat" && !numeral) throw new SurfaceError(line,
           missingNumeralAdvice(kernel, typeName, type, naturalValue(first)!));
@@ -21157,6 +21199,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
       const leftNatural = naturalSort !== undefined && placementSorts(kernel, scope, left, [naturalSort]).length > 0;
       let right = expression(shape.associativity === "left" ? shape.precedence + 1 : shape.precedence,
         leftNatural ? naturalSort : leftSorts.length === 1 ? leftSorts[0] : expected);
+      rejectAnnotationAgainstOperand(kernel, scope, line, left, right, shape.token);
       if (shape.target === "$ring") {
         // Operands placed in ℕ keep natural arithmetic inside a selected
         // ring, as exponents do: n + 1 is the next natural number, a bare

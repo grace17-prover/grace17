@@ -157,9 +157,18 @@ assumes no membership; operations still need carrier evidence in the proofs
 that use them. An annotation on a term lasts for the theorem whose
 statement or proof writes it, and one outside any theorem lasts for the rest
 of its module; it never changes how an importing module reads the same
-term. An unavailable typed numeral or a known conflicting number sort,
-`(n:R)` under `n : Nat`, is rejected, while a refinement such as
-`IntReal(x)` in a requirement leaves `(x:R)` allowed. The message for a
+term. An annotation checks a sort and never changes what a term means.
+A term whose context already places it in another number sort is an
+error naming both sorts: `(n:R)` under `n : Nat`, `(c:R)` beneath a
+binder `c ∈ ℕ` or under a fact `c ∈ ℕ` in scope, and `(f(a):R)` when a
+typing rule or declared result sort makes `f(a)` natural. So is an
+annotation beside an operand of another sort in an equation, a
+comparison, or an operation, `(x:R) = n` or `(x:R) ≤ n` with `n`
+natural: the annotation does not coerce `n`. An annotation that agrees
+with the context is accepted and changes nothing, and one on a term the
+context places nowhere selects the reading, as above. A refinement such
+as `IntReal(x)` in a requirement leaves `(x:R)` allowed. An unavailable
+typed numeral is rejected; the message for a
 missing numeral names the module that declares it when that module is
 loaded, and says that no imported module declares one otherwise.
 
