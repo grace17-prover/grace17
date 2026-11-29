@@ -394,8 +394,9 @@ graph TD
 | GRH.CM.Reciprocity | 2 | 0 | 2 |
 | GRH.CM.Sigma | 7 | 0 | 7 |
 | GRH.Cohomology.AlgSpaces | 7 | 0 | 7 |
+| GRH.Cohomology.EigenQuotient | 4 | 0 | 4 |
 | GRH.Cohomology.Etale | 17 | 1 | 16 |
-| GRH.Cohomology.PointClass | 18 | 17 | 1 |
+| GRH.Cohomology.PointClass | 32 | 28 | 4 |
 | GRH.Cohomology.TestSpaces | 16 | 0 | 16 |
 | GRH.Cyclotomic.Stickelberger | 5 | 0 | 5 |
 | GRH.Cyclotomic.Voronoi | 4 | 0 | 4 |
@@ -638,5 +639,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13238** | **9348** | **3890** |
+| **total** | **13256** | **9359** | **3897** |
 <!-- /blueprint-status -->
