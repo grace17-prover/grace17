@@ -1,0 +1,680 @@
+-- Complex matrices and integrals over ℂ^ι: accretive and positive
+-- semidefinite matrices, the image of the normalised Lebesgue measure
+-- under a linear map, determinant inequalities (monotonicity, the
+-- Cauchy–Schwarz inequality for blocks, Bessel's inequality), uniqueness
+-- of a Haar measure by one integral; Gaussian-normalised volumes and the
+-- beta-type integral ∫(c + q)^{−s}; principal minors (norm bound, the
+-- trivial cases, transpose and conjugate, multiplicativity, reindexing,
+-- unitary groups U(diag ε)) and Hua's integral bound; the Frobenius norm,
+-- the integrated Jacobi formula det(1 + X) = exp tr lg(1 + X), coordinate
+-- projections, accretivity near 1, Lagrange weights; diagonalisation with
+-- simple roots, Sylvester's law of inertia; Steinitz's extension of
+-- embeddings into ℂ; hermitian forms representing 1; the character
+-- wave(c) = exp(c − c̄).
+-- Source: grh-compact/src/Lib/General/LinearAlgebra/HaarUnique.lean
+-- (Matrix.PosDef.isAccretive, Matrix.IsAccretive.det_ne_zero,
+-- map_mulVec_haar, norm_sq_le_re_star_dot,
+-- norm_det_le_norm_det_of_posSemidef, norm_det_sq_le_of_posSemidef,
+-- posSemidef_bessel, addHaar_eq_of_integral_eq_one),
+-- Lib/General/LinearAlgebra/HuaIntegral.lean (HasGaussianIntegral,
+-- lintegral_inv_add_rpow, pow_le_exp_log_factorial_add,
+-- norm_principalMinor_le_pow, principalMinor_of_forall,
+-- principalMinor_of_forall_not, principalMinor_one,
+-- principalMinor_transpose, principalMinor_conjTranspose,
+-- principalMinor_mul, principalMinor_submatrix, U.principalMinor_coe_inv,
+-- U.principalMinor_compl, norm_det_le_norm_pow, lintegral_norm_add_rpow,
+-- hua_integral_le), Lib/General/LinearAlgebra/FramedCoefficient.lean
+-- (intDiagonal, frobenius_norm_sq_eq_sum, norm_trace_mul_le,
+-- trace_star_mul_self_eq_norm_sq, frobenius_norm_mul_of_unitary,
+-- inv_one_add_bounds, logOneAdd, det_one_add_eq_exp_trace_logOneAdd,
+-- norm_logOneAdd_le, norm_proj_mul_le, coordProj,
+-- isStarProjection_coordProj, norm_entryMask_le,
+-- isAccretive_of_norm_sub_one_lt, exists_lagrange_weights),
+-- Lib/General/LinearAlgebra/ValuedMatrix.lean
+-- (isConj_diagonal_of_isRoot_charpoly, sylvester_law_of_inertia),
+-- Lib/General/LinearAlgebra/CommonEigenvectors.lean
+-- (exists_ringEquiv_extend, exists_ringHom_complex_extend),
+-- Lib/General/LinearAlgebra/PartialDerivComm.lean (herm_represents_one)
+-- Lib/General/LinearAlgebra/SmoothMatrices.lean (IsSampleTotal,
+-- IsSampleTotal.mul_eq_of_double_count, mem_rename_range_mul) and
+-- Lib/General/LinearAlgebra/ExtendColumns.lean (wave, norm_wave).
+-- The definitions realMeasure, IsAccretive, principalMinor and the
+-- statements integral_gauss, lintegral_eq_det_mul, star_dot_self_eq_sum,
+-- principalMinor_eq_det, principalMinor_fromBlocks,
+-- jacobi_complementary_minor are in GRH.DiscreteSeries.Basic.
+-- Encoding. ℂ^ι is cVectors(ι) and complex matrices are cMatrices(ι)
+-- with conjugation complexConj; the source's operator norm ‖·‖ is
+-- matOpNorm (GRH.DiscreteSeries.Unitary) and its Frobenius norm is
+-- frobeniusNorm; the sup norm of a vector is any bound of its entries. A
+-- set of indices S ⊆ ι replaces the predicate p of principalMinor. A
+-- positive semidefinite matrix is IsPosSemidefMatrix (hermitian, v*zv ≥
+-- 0). Measures on ℂ^ι are on the Borel sets of cVectorSpace(ι); Hua's
+-- integral over the rows xᵢ ∈ ℂ^κ, i ∈ s (an iterated lmarginal in the
+-- source, its integrand depending on those rows only) is the integral
+-- over ℂ^{s×κ} for realMeasure(s × κ), which absorbs the factor
+-- π^{|κ||s|} of the source's bound. HasGaussianIntegral is stated for a
+-- measure μ on a measurable space X. Lagrange weights c_k are real
+-- functions on the natural M; integers are elements of ℤ with their real
+-- images intReal. A ring map ℂ → L that is bijective is a ring
+-- isomorphism. The source's isConj_diagonal (IsConj in the monoid of
+-- matrices) is: P⁻¹ g P = diag(x) for an invertible P. The sets M(x, y) of
+-- IsSampleTotal are counted by cardinality, weights finitely supported.
+-- Not stated here (analysis with no counterpart yet in the blueprint's
+-- vocabulary, reported): HaarUnique.lean measurePreserving_sigma,
+-- measurePreserving_curry, measurePreserving_flip and the instances of
+-- HasGaussianIntegral; CommonEigenvectors.lean exists_auerbach;
+-- SubmersionZero.lean eq_zero_of_submersion; PartialDerivComm.lean
+-- hasDerivAt_det; SmoothMatrices.lean exists_pow_mul_norm_fourier_le,
+-- exists_contDiff_eventuallyEq and the contDiff lemmas.
+-- Part of the GRH blueprint (layer 4, Lib/General/LinearAlgebra, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.LinearAlgebra.HaarUnique
+import GRH.DiscreteSeries.CuspKernel
+import GRH.General.LinearAlgebra.CommonEigenvectors
+import GRH.Gamma
+
+section HaarUnique
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Definitions
+-- ExtendColumns.lean, wave c = exp(c − c̄).
+def wave (c : Set) : Set := complexExp(ℂ[c - complexConj(c)])
+
+-- Conjugate transpose and the product of complex matrices.
+def cStar (ι A : Set) : Set := conjTranspose(complexRing, complexConj, ι, ι, A)
+
+def cMul (ι A B : Set) : Set := matMul(complexRing, ι, ι, ι, A, B)
+
+-- A positive semidefinite complex matrix: hermitian with v*zv ≥ 0.
+predicate IsPosSemidefMatrix (ι z : Set) :=
+  z ∈ cMatrices(ι) ∧ IsHermitianMatrix(complexRing, complexConj, ι, z) ∧
+  ∀ v ∈ cVectors(ι), realZero ≤ complexRe(cDot(ι, v, mulVec(complexRing, ι, ι, z, v)))
+
+-- FramedCoefficient.lean, intDiagonal w: diag(w) for w : ι → ℤ.
+def intDiagonalEntries (ι w : Set) : Set := { (i, intToComplex(w(i))) | i ∈ ι }
+
+def intDiagonal (ι w : Set) : Set := matDiagonal(complexRing, ι, intDiagonalEntries(ι, w))
+
+-- The Frobenius (Hilbert–Schmidt) norm (Σ |X_ij|²)^{1/2}.
+def frobeniusTerms (ι X : Set) : Set := { (q, R[complexAbs(X(q)) ^ 2]) | q ∈ ι × ι }
+
+def frobeniusNorm (ι X : Set) : Set := realSqrt(realFiniteSum(frobeniusTerms(ι, X), ι × ι))
+
+-- FramedCoefficient.lean, logOneAdd X = ∫₀¹ (1 + sX)⁻¹X ds, entrywise.
+def logOneAddIntegrand (ι X q : Set) : Set :=
+  { (s, cMul(ι, matInverse(complexRing, ι, matAdd(complexRing, ι, ι, matOne(complexRing, ι),
+      realSmulMat(ι, s, X))), X)(q)) | s ∈ ℝ }
+
+def logOneAdd (ι X : Set) : Set :=
+  { (q, complexIntegral(logOneAddIntegrand(ι, X, q), realZero, realOne)) | q ∈ ι × ι }
+
+-- FramedCoefficient.lean, coordProj p: the diagonal matrix with entry 1
+-- on S and 0 elsewhere (indicatorDiagonal of GRH.DiscreteSeries.Basic).
+def coordProj (ι S : Set) : Set := indicatorDiagonal(ι, S)
+
+-- HuaIntegral.lean, HasGaussianIntegral a q: ∫ exp(−t q(x)) dμ = (π/t)^a
+-- for every t > 0.
+def gaussianOf (q A t : Set) : Set := { (x, realExp(R[-(t * q(x))])) | x ∈ A }
+
+predicate HasGaussianIntegral (X μ a q : Set) :=
+  ∀ t ∈ ℝ, realZero < t →
+    realMeasureIntegral(X, μ, gaussianOf(q, MeasurableSpace.carrier(X), t)) =
+      realRpow(R[realPi / t], a)
+
+-- The integrand x ↦ (c + q(x))^{−s}.
+def invAddRpow (q A c s : Set) : Set :=
+  { (x, ennOfReal(realRpow(realInvValue(R[c + q(x)]), s))) | x ∈ A }
+
+-- The rows y_i = x_i S + a_i and the integrand of Hua's integral,
+-- x ↦ c |det(M + Σ_{i∈s} y_iᴴ y_i)|^{−(|s| + r)} on ℂ^{s×κ}.
+def huaRowVector (κ x i : Set) : Set := { (j, x((i, j))) | j ∈ κ }
+
+def huaRow (κ S a x i : Set) : Set :=
+  vecAdd(complexRing, κ, vecMul(complexRing, κ, κ, huaRowVector(κ, x, i), S), a(i))
+
+def huaRankOneTerms (κ s S a x : Set) : Set :=
+  { (i, vecMulVec(complexRing, κ, κ, vecConj(complexRing, complexConj, κ, huaRow(κ, S, a, x, i)),
+    huaRow(κ, S, a, x, i))) | i ∈ s }
+
+def huaMatrix (κ s M S a x : Set) : Set :=
+  matAdd(complexRing, κ, κ, M, csGELARingSum(s, squareMatrixRing(complexRing, κ),
+    huaRankOneTerms(κ, s, S, a, x)))
+
+def huaIntegrand (κ s M S a c : Set, e : Nat) : Set :=
+  { (x, ennOfReal(R[c * realPow(realInvValue(complexAbs(matDet(complexRing, κ,
+      huaMatrix(κ, s, M, S, a, x)))), e)])) | x ∈ cVectors(s × κ) }
+
+-- The integrand t ↦ |z + t|^{−2s} on ℝ.
+def betaIntegrand (z s : Set) : Set :=
+  { (t, ennOfReal(realRpow(complexAbs(ℂ[z + complexOfReal(t)]), R[-(2 * s)]))) | t ∈ ℝ }
+
+-- The weights x ↦ (−1)^k Π_{j≠k} (x_k − x_j).
+def lagrangeFactors (M x k : Set) : Set := { (j, R[intReal(x(k)) - intReal(x(j))]) | j ∈ M ∖ {k} }
+
+def lagrangeProduct (M x k : Set) : Set := realProduct(M ∖ {k}, lagrangeFactors(M, x, k))
+
+-- SmoothMatrices.lean, IsSampleTotal M F c a: a = Σ w(p)F(p) for a
+-- finitely supported weight w, and Σ w(x)#M(x, y) = c for every y such
+-- that F(x) ≠ 0 whenever M(x, y) is nonempty.
+def sampleSupport (P w : Set) : Set := { p ∈ P | w(p) ≠ complexZero }
+
+def sampleTerms (P w F : Set) : Set := { (p, complexMul(w(p), F(p))) | p ∈ P }
+
+def sampleCountTerms (P w M y : Set) : Set :=
+  { (x, complexMul(w(x), complexOfReal(realNat(cardinality(M(x)(y)))))) | x ∈ P }
+
+def sampleSum (P w F : Set) : Set :=
+  csGELARingSum(sampleSupport(P, w), complexRing, sampleTerms(P, w, F))
+
+def sampleCountSum (P w M y : Set) : Set :=
+  csGELARingSum(sampleSupport(P, w), complexRing, sampleCountTerms(P, w, M, y))
+
+predicate IsSampleTotal (P M F c a : Set) :=
+  ∃ w ∈ functionSpace(P, complexCarrier),
+    Finite(sampleSupport(P, w)) ∧ a = sampleSum(P, w, F) ∧
+    ∀ y ∈ P, (∀ x ∈ P, M(x)(y) ≠ ∅ → F(x) ≠ complexZero) →
+      sampleCountSum(P, w, M, y) = c
+
+-- (−1)^k for a natural k, and the terms (−1)^k P(x_k)/c_k².
+def parSign (k : Set) : Set :=
+  ⋃({ c ∈ ℝ | ((∃ h ∈ ℕ, k = cardinality(h ⊎ h)) ∧ c = realOne) ∨
+    (¬(∃ h ∈ ℕ, k = cardinality(h ⊎ h)) ∧ c = R[-1]) })
+
+def lagrangeSumTerms (M x c P : Set) : Set :=
+  { (k, R[parSign(k) * (polyEval(realRing, P, intReal(x(k))) / c(k) ^ 2)]) | k ∈ M }
+
+-- The moves N(y)(m(x)) when x ∈ S (none otherwise).
+def selectedMoves (N S m x y : Set) : Set := { g ∈ N(y)(m(x)) | x ∈ S }
+
+-- The terms rename_p(f(e)) · rename_q(g(e)).
+def renameProductTerms (ι κ κ2 p q f g D : Set) : Set :=
+  { (e, call2(Ring.mul(polynomialRing(complexRing, ι)),
+    polynomialRename(complexRing, κ, ι, p)(f(e)),
+    polynomialRename(complexRing, κ2, ι, q)(g(e)))) | e ∈ D }
+
+-- Section: Accretive and positive semidefinite matrices
+-- HaarUnique.lean, Matrix.PosDef.isAccretive.
+theorem IsPosDefMatrix.accretive (ι A : Set)
+  requires finite : Finite(ι)
+  requires posDef : IsPosDefMatrix(ι, A)
+  shows IsAccretive(ι, A)
+proof
+  sorry
+
+-- HaarUnique.lean, Matrix.IsAccretive.det_ne_zero.
+theorem IsAccretive.det_ne_zero (ι A : Set)
+  requires finite : Finite(ι)
+  requires accretive : IsAccretive(ι, A)
+  shows matDet(complexRing, ι, A) ≠ complexZero
+proof
+  sorry
+
+-- HaarUnique.lean, map_mulVec_haar: the image of an additive Haar measure
+-- μ on ℂ^ι under v ↦ uv, det u ≠ 0, is |det u|^{−2} μ.
+theorem haar.map_mulVec (ι μ u : Set)
+  requires finite : Finite(ι)
+  requires haar : RegularHaarMeasure(cVectorGroup(ι), cVectorSpace(ι), μ)
+  requires matrix : u ∈ cMatrices(ι)
+  requires invertible : matDet(complexRing, ι, u) ≠ complexZero
+  shows mapMeasure(mulVecMap(complexRing, ι, ι, u), borelSpace(cVectorSpace(ι)), μ,
+      borelSpace(cVectorSpace(ι))) =
+    smulMeasure(ennOfReal(realInvValue(R[complexAbs(matDet(complexRing, ι, u)) ^ 2])),
+      borelSpace(cVectorSpace(ι)), μ)
+proof
+  sorry
+
+-- HaarUnique.lean, norm_sq_le_re_star_dot: ‖x‖²_sup ≤ Re(x*x).
+theorem cDot.sup_le (ι x i : Set)
+  requires finite : Finite(ι)
+  requires vector : x ∈ cVectors(ι)
+  requires index : i ∈ ι
+  shows (R[complexAbs(x(i)) ^ 2]:R) ≤ (complexRe(cDot(ι, x, x)):R)
+proof
+  sorry
+
+-- HaarUnique.lean, norm_det_le_norm_det_of_posSemidef: 0 ≤ P ≤ Q gives
+-- |det P| ≤ |det Q|.
+theorem IsPosSemidefMatrix.det_mono (ι P Q : Set)
+  requires finite : Finite(ι)
+  requires lower : IsPosSemidefMatrix(ι, P)
+  requires matrixQ : Q ∈ cMatrices(ι)
+  requires order : IsPosSemidefMatrix(ι, matSub(ι, Q, P))
+  shows complexAbs(matDet(complexRing, ι, P)) ≤ complexAbs(matDet(complexRing, ι, Q))
+proof
+  sorry
+
+-- HaarUnique.lean, norm_det_sq_le_of_posSemidef: for [P A; B Q] ≥ 0 with
+-- square blocks, |det A|² ≤ |det P| |det Q|.
+theorem IsPosSemidefMatrix.det_block_le (ι P A B Q : Set)
+  requires finite : Finite(ι)
+  requires matrixP : P ∈ cMatrices(ι)
+  requires matrixA : A ∈ cMatrices(ι)
+  requires matrixB : B ∈ cMatrices(ι)
+  requires matrixQ : Q ∈ cMatrices(ι)
+  requires block : IsPosSemidefMatrix(ι ⊎ ι, fromBlocks(complexRing, ι, ι, ι, ι, P, A, B, Q))
+  shows R[complexAbs(matDet(complexRing, ι, A)) ^ 2] ≤
+    R[complexAbs(matDet(complexRing, ι, P)) * complexAbs(matDet(complexRing, ι, Q))]
+proof
+  sorry
+
+-- HaarUnique.lean, posSemidef_bessel: ‖E‖ ≤ 1 gives X(1 − EEᴴ)Xᴴ ≥ 0.
+theorem IsPosSemidefMatrix.bessel (ι m E X : Set)
+  requires finite : Finite(ι)
+  requires finiteM : Finite(m)
+  requires matrixE : E ∈ cMatrices(ι)
+  requires contraction : matOpNorm(ι, E) ≤ realOne
+  requires matrixX : X ∈ matrixSpace(complexRing, m, ι)
+  shows IsPosSemidefMatrix(m, matMul(complexRing, m, ι, m,
+    matMul(complexRing, m, ι, ι, X, matSub(ι, matOne(complexRing, ι), cMul(ι, E, cStar(ι, E)))),
+    conjTranspose(complexRing, complexConj, m, ι, X)))
+proof
+  sorry
+
+-- HaarUnique.lean, addHaar_eq_of_integral_eq_one: two regular Haar
+-- measures on a second countable locally compact group giving one real
+-- function integral 1 are equal.
+theorem haar.eq_of_integral_eq_one (G X μ ν f : Set)
+  requires haarμ : RegularHaarMeasure(G, X, μ)
+  requires haarν : RegularHaarMeasure(G, X, ν)
+  requires secondCountable : SecondCountable(X)
+  requires locallyCompact : LocallyCompact(X)
+  requires integralν : realMeasureIntegral(borelSpace(X), ν, f) = realOne
+  requires integralμ : realMeasureIntegral(borelSpace(X), μ, f) = realOne
+  shows μ = ν
+proof
+  sorry
+
+-- Section: Gaussian volumes and beta integrals
+-- HuaIntegral.lean, lintegral_inv_add_rpow: for a Gaussian-normalised
+-- σ-finite μ, q ≥ 0 measurable, c > 0, s > 0, s > a:
+-- ∫ (c + q)^{−s} = π^a c^{a−s} Γ(s − a)/Γ(s).
+theorem HasGaussianIntegral.lintegral_inv_add_rpow (X μ a q c s : Set)
+  requires gaussian : HasGaussianIntegral(X, μ, a, q)
+  requires sigma : SigmaFinite(X, μ)
+  requires realA : a ∈ ℝ
+  requires measurable : Measurable(q, X, realMeasurableSpace)
+  requires nonneg : ∀ x ∈ MeasurableSpace.carrier(X), realZero ≤ q(x)
+  requires realC : c ∈ ℝ
+  requires realS : s ∈ ℝ
+  requires positiveC : realZero < c
+  requires above : a < s
+  requires positiveS : realZero < s
+  shows lintegral(X, μ, invAddRpow(q, MeasurableSpace.carrier(X), c, s)) =
+    ennOfReal(R[realRpow(realPi, a) / complexRe(Gamma(complexOfReal(s))) *
+      (realRpow(realInvValue(c), R[s - a]) * complexRe(Gamma(complexOfReal(R[s - a]))))])
+proof
+  sorry
+
+-- HuaIntegral.lean, pow_le_exp_log_factorial_add: x^l ≤
+-- exp(log l! + lv + x e^{−v}) for x ≥ 0.
+theorem pow_le_exp_log_factorial_add (x v : Set) (l : Nat)
+  requires realX : x ∈ ℝ
+  requires realV : v ∈ ℝ
+  requires nonneg : realZero ≤ x
+  shows realPow(x, l) ≤ realExp(R[realLog(realNat(factorial(l))) + realNat(l) * v +
+    x / realExp(v)])
+proof
+  sorry
+
+-- HuaIntegral.lean, lintegral_norm_add_rpow (Euler's beta integral): for
+-- Im z > 0 and s > 1/2, ∫ |z + t|^{−2s} dt = √π Γ(s − ½)/Γ(s) (Im z)^{1−2s}.
+theorem lintegral_norm_add_rpow (z s : Set)
+  requires complex : z ∈ complexCarrier
+  requires realS : s ∈ ℝ
+  requires upper : realZero < complexIm(z)
+  requires half : R[1 / 2] < s
+  shows lintegral(realMeasurableSpace, realVolume, betaIntegrand(z, s)) =
+    ennOfReal(R[realSqrt(realPi) * complexRe(Gamma(complexOfReal(R[s - 1 / 2]))) /
+      complexRe(Gamma(complexOfReal(s))) * realRpow(complexIm(z), R[-(2 * s - 1)])])
+proof
+  sorry
+
+-- Section: Principal minors
+-- HuaIntegral.lean, norm_principalMinor_le_pow: |Δ_S(x)| ≤ ‖x‖^{|S|}.
+theorem principalMinor.norm_le_pow (ι x S : Set) (k : Nat)
+  requires finite : Finite(ι)
+  requires matrix : x ∈ cMatrices(ι)
+  requires subset : S ⊆ ι
+  requires size : cardinality(S) = k
+  shows complexAbs(principalMinor(x, S)) ≤ realPow(matOpNorm(ι, x), k)
+proof
+  sorry
+
+-- HuaIntegral.lean, norm_det_le_norm_pow: |det x| ≤ ‖x‖^{|ι|}.
+theorem matDet.norm_le_pow (ι x : Set) (k : Nat)
+  requires finite : Finite(ι)
+  requires matrix : x ∈ cMatrices(ι)
+  requires size : cardinality(ι) = k
+  shows complexAbs(matDet(complexRing, ι, x)) ≤ realPow(matOpNorm(ι, x), k)
+proof
+  sorry
+
+-- HuaIntegral.lean, principalMinor_of_forall, principalMinor_of_forall_not,
+-- principalMinor_one: Δ_ι = det, Δ_∅ = 1, Δ_S(1) = 1.
+theorem principalMinor.trivial (ι x S : Set)
+  requires finite : Finite(ι)
+  requires matrix : x ∈ cMatrices(ι)
+  requires subset : S ⊆ ι
+  shows principalMinor(x, ι) = matDet(complexRing, ι, x) ∧ principalMinor(x, ∅) = complexOne ∧
+    principalMinor(matOne(complexRing, ι), S) = complexOne
+proof
+  sorry
+
+-- HuaIntegral.lean, principalMinor_transpose, principalMinor_conjTranspose.
+theorem principalMinor.transpose (ι x S : Set)
+  requires finite : Finite(ι)
+  requires matrix : x ∈ cMatrices(ι)
+  requires subset : S ⊆ ι
+  shows principalMinor(matTranspose(complexRing, ι, ι, x), S) = principalMinor(x, S) ∧
+    principalMinor(cStar(ι, x), S) = complexConj(principalMinor(x, S))
+proof
+  sorry
+
+-- HuaIntegral.lean, principalMinor_mul: if x_ij = 0 or b_jk = 0 whenever
+-- i, k ∈ S and j ∉ S, then Δ_S(xb) = Δ_S(x)Δ_S(b).
+theorem principalMinor.mul (ι x b S : Set)
+  requires finite : Finite(ι)
+  requires matrixX : x ∈ cMatrices(ι)
+  requires matrixB : b ∈ cMatrices(ι)
+  requires subset : S ⊆ ι
+  requires vanish : ∀ i ∈ S, ∀ j ∈ ι ∖ S, ∀ k ∈ S, x[i, j] = complexZero ∨ b[j, k] = complexZero
+  shows principalMinor(cMul(ι, x, b), S) = ℂ[principalMinor(x, S) * principalMinor(b, S)]
+proof
+  sorry
+
+-- HuaIntegral.lean, principalMinor_submatrix: reindexing by e : m ≅ ι.
+theorem principalMinor.submatrix (ι m x e S : Set)
+  requires finite : Finite(ι)
+  requires matrix : x ∈ cMatrices(ι)
+  requires bijection : BijectiveBetween(e, m, ι)
+  requires subset : S ⊆ ι
+  shows principalMinor(submatrix(complexRing, m, m, x, e, e), functionPreimage(e, m, S)) =
+    principalMinor(x, S)
+proof
+  sorry
+
+-- HuaIntegral.lean, U.principalMinor_coe_inv, U.principalMinor_compl:
+-- for g ∈ U(diag ε), Δ_S(g⁻¹) = conj Δ_S(g) and
+-- Δ_{ι∖S}(g) = det g · conj Δ_S(g).
+theorem principalMinor.sign_unitary (ι ε g S : Set)
+  requires finite : Finite(ι)
+  requires signs : SignsOn(ι, ε)
+  requires member : g ∈ signUnitaryMatrices(ι, ε)
+  requires subset : S ⊆ ι
+  shows principalMinor(matInverse(complexRing, ι, g), S) = complexConj(principalMinor(g, S)) ∧
+    principalMinor(g, ι ∖ S) = ℂ[matDet(complexRing, ι, g) * complexConj(principalMinor(g, S))]
+proof
+  sorry
+
+-- HuaIntegral.lean, hua_integral_le (Hua's integral bound): for M
+-- positive definite and S invertible of size k, c ≥ 0, r ≥ k,
+-- y_i = x_i S + a_i: ∫ c|det(M + Σ_{i∈s} y_iᴴy_i)|^{−(|s|+r)} over
+-- ℂ^{s×κ} for realMeasure is at most c (1/(k!|det S|²))^{|s|} |det M|^{−r}.
+theorem hua_integral_le (κ s M S a c : Set) (k m r : Nat)
+  requires finiteK : Finite(κ)
+  requires finiteS : Finite(s)
+  requires matrixS : S ∈ cMatrices(κ)
+  requires invertible : matDet(complexRing, κ, S) ≠ complexZero
+  requires rows : a ∈ functionSpace(s, cVectors(κ))
+  requires posDef : IsPosDefMatrix(κ, M)
+  requires realC : c ∈ ℝ
+  requires nonneg : realZero ≤ c
+  requires sizeK : cardinality(κ) = k
+  requires sizeS : cardinality(s) = m
+  requires large : k ≤ r
+  shows EnnLe(lintegral(borelSpace(cVectorSpace(s × κ)), realMeasure(s × κ),
+      huaIntegrand(κ, s, M, S, a, c, m + r)),
+    ennOfReal(R[c * (realPow(realInvValue(R[realNat(factorial(k)) *
+      complexAbs(matDet(complexRing, κ, S)) ^ 2]), m) *
+      realPow(realInvValue(complexAbs(matDet(complexRing, κ, M))), r))]))
+proof
+  sorry
+
+-- Section: The Frobenius norm and the integrated Jacobi formula
+-- FramedCoefficient.lean, trace_star_mul_self_eq_norm_sq: tr(XᴴX) = ‖X‖²_F;
+-- frobenius_norm_sq_eq_sum.
+theorem frobeniusNorm.trace (ι X : Set)
+  requires finite : Finite(ι)
+  requires matrix : X ∈ cMatrices(ι)
+  shows matTrace(complexRing, ι, cMul(ι, cStar(ι, X), X)) =
+      complexOfReal(R[frobeniusNorm(ι, X) ^ 2]) ∧
+    R[frobeniusNorm(ι, X) ^ 2] = realFiniteSum(frobeniusTerms(ι, X), ι × ι)
+proof
+  sorry
+
+-- FramedCoefficient.lean, norm_trace_mul_le: |tr(XY)| ≤ ‖X‖_F ‖Y‖_F.
+theorem frobeniusNorm.trace_mul_le (ι X Y : Set)
+  requires finite : Finite(ι)
+  requires matrixX : X ∈ cMatrices(ι)
+  requires matrixY : Y ∈ cMatrices(ι)
+  shows complexAbs(matTrace(complexRing, ι, cMul(ι, X, Y))) ≤
+    R[frobeniusNorm(ι, X) * frobeniusNorm(ι, Y)]
+proof
+  sorry
+
+-- FramedCoefficient.lean, frobenius_norm_mul_of_unitary: XᴴX = 1 gives
+-- ‖XY‖_F = ‖Y‖_F.
+theorem frobeniusNorm.mul_unitary (ι X Y : Set)
+  requires finite : Finite(ι)
+  requires matrixX : X ∈ cMatrices(ι)
+  requires matrixY : Y ∈ cMatrices(ι)
+  requires unitary : cMul(ι, cStar(ι, X), X) = matOne(complexRing, ι)
+  shows frobeniusNorm(ι, cMul(ι, X, Y)) = frobeniusNorm(ι, Y)
+proof
+  sorry
+
+-- FramedCoefficient.lean, inv_one_add_bounds: ‖X‖_F ≤ σ ≤ ½ gives 1 + X
+-- invertible with ‖(1 + X)⁻¹ − 1‖_F ≤ 2σ.
+theorem frobeniusNorm.inv_one_add (ι X σ : Set)
+  requires finite : Finite(ι)
+  requires matrix : X ∈ cMatrices(ι)
+  requires realσ : σ ∈ ℝ
+  requires bound : frobeniusNorm(ι, X) ≤ σ
+  requires small : σ ≤ R[1 / 2]
+  shows matAdd(complexRing, ι, ι, matOne(complexRing, ι), X) ∈ invertibleMatrices(complexRing, ι) ∧
+    frobeniusNorm(ι, matSub(ι, matInverse(complexRing, ι,
+      matAdd(complexRing, ι, ι, matOne(complexRing, ι), X)), matOne(complexRing, ι))) ≤ R[2 * σ]
+proof
+  sorry
+
+-- FramedCoefficient.lean, det_one_add_eq_exp_trace_logOneAdd: for
+-- ‖X‖_F ≤ ½, det(1 + X) = exp tr lg(X).
+theorem logOneAdd.det_eq_exp_trace (ι X : Set)
+  requires finite : Finite(ι)
+  requires matrix : X ∈ cMatrices(ι)
+  requires small : frobeniusNorm(ι, X) ≤ R[1 / 2]
+  shows matDet(complexRing, ι, matAdd(complexRing, ι, ι, matOne(complexRing, ι), X)) =
+    complexExp(matTrace(complexRing, ι, logOneAdd(ι, X)))
+proof
+  sorry
+
+-- FramedCoefficient.lean, norm_logOneAdd_le: ‖lg X‖_F ≤ 2‖X‖_F.
+theorem logOneAdd.norm_le (ι X : Set)
+  requires finite : Finite(ι)
+  requires matrix : X ∈ cMatrices(ι)
+  requires small : frobeniusNorm(ι, X) ≤ R[1 / 2]
+  shows frobeniusNorm(ι, logOneAdd(ι, X)) ≤ R[2 * frobeniusNorm(ι, X)]
+proof
+  sorry
+
+-- FramedCoefficient.lean, isStarProjection_coordProj and norm_proj_mul_le:
+-- P = coordProj S is a self-adjoint idempotent and ‖PX‖_F ≤ ‖X‖_F (for any
+-- self-adjoint idempotent P).
+theorem coordProj.projection (ι S : Set)
+  requires finite : Finite(ι)
+  requires subset : S ⊆ ι
+  shows cMul(ι, coordProj(ι, S), coordProj(ι, S)) = coordProj(ι, S) ∧
+    cStar(ι, coordProj(ι, S)) = coordProj(ι, S)
+proof
+  sorry
+
+theorem frobeniusNorm.proj_mul_le (ι P X ρ : Set)
+  requires finite : Finite(ι)
+  requires matrixP : P ∈ cMatrices(ι)
+  requires idempotent : cMul(ι, P, P) = P
+  requires selfAdjoint : cStar(ι, P) = P
+  requires matrixX : X ∈ cMatrices(ι)
+  requires realρ : ρ ∈ ℝ
+  requires bound : frobeniusNorm(ι, X) ≤ ρ
+  shows frobeniusNorm(ι, cMul(ι, P, X)) ≤ ρ
+proof
+  sorry
+
+-- FramedCoefficient.lean, norm_entryMask_le: masking entries does not
+-- increase ‖·‖_F.
+theorem frobeniusNorm.entryMask_le (ι r X : Set)
+  requires finite : Finite(ι)
+  requires matrix : X ∈ cMatrices(ι)
+  requires relation : r ⊆ ι × ι
+  shows (frobeniusNorm(ι, entryMask(ι, r, X)):R) ≤ (frobeniusNorm(ι, X):R)
+proof
+  sorry
+
+-- FramedCoefficient.lean, isAccretive_of_norm_sub_one_lt: ‖X − 1‖ < 1
+-- (operator norm) gives X accretive.
+theorem IsAccretive.of_norm_sub_one_lt (ι X : Set)
+  requires finite : Finite(ι)
+  requires matrix : X ∈ cMatrices(ι)
+  requires near : matOpNorm(ι, matSub(ι, X, matOne(complexRing, ι))) < realOne
+  shows IsAccretive(ι, X)
+proof
+  sorry
+
+-- FramedCoefficient.lean, exists_lagrange_weights: for integers
+-- x_0 > ⋯ > x_{M−1} there are reals c_k ≥ 1 with
+-- c_k² = (−1)^k Π_{j≠k}(x_k − x_j) such that every real polynomial P of
+-- degree < M has X^{M−1}-coefficient Σ_k (−1)^k P(x_k)/c_k².
+theorem exists_lagrange_weights (x : Set) (M : Nat)
+  requires integers : x ∈ functionSpace(M, ℤ)
+  requires decreasing : ∀ i ∈ M, ∀ j ∈ M, i ∈ j → integerLess(x(j), x(i))
+  shows ∃ c ∈ functionSpace(M, ℝ),
+    (∀ k ∈ M, realOne ≤ (c(k):R) ∧
+      R[c(k) ^ 2] = R[parSign(k) * lagrangeProduct(M, x, k)]) ∧
+    ∀ P ∈ Ring.carrier(polynomialRing(realRing, {0})),
+      (∀ d ∈ polyDegrees(realRing, P), d ∈ M) →
+      P({(0, M - 1)}) = realFiniteSum(lagrangeSumTerms(M, x, c, P), M)
+proof
+  sorry
+
+-- Section: Diagonalisation and inertia
+-- ValuedMatrix.lean, isConj_diagonal_of_isRoot_charpoly: if charpoly(g)
+-- vanishes at pairwise distinct x_i, one for each index, then g is
+-- conjugate to diag(x).
+theorem matCharpoly.conj_diagonal (ι g x : Set)
+  requires finite : Finite(ι)
+  requires matrix : g ∈ cMatrices(ι)
+  requires distinct : InjectiveBetween(x, ι, complexCarrier)
+  requires roots : ∀ i ∈ ι, polyEval(complexRing, matCharpoly(complexRing, ι, g), x(i)) = complexZero
+  shows ∃ P ∈ invertibleMatrices(complexRing, ι),
+    cMul(ι, matInverse(complexRing, ι, P), cMul(ι, g, P)) = matDiagonal(complexRing, ι, x)
+proof
+  sorry
+
+-- ValuedMatrix.lean, sylvester_law_of_inertia: hᴴ diag(s) h = diag(t) for
+-- signs s, t gives a permutation τ with s(τ j) = t(j).
+theorem sylvester_law_of_inertia (ι h s t : Set)
+  requires finite : Finite(ι)
+  requires matrix : h ∈ cMatrices(ι)
+  requires signsS : SignsOn(ι, s)
+  requires signsT : SignsOn(ι, t)
+  requires congruent : cMul(ι, cMul(ι, cStar(ι, h), signMatrix(complexRing, ι, s)), h) =
+    signMatrix(complexRing, ι, t)
+  shows ∃ τ ∈ permutations(ι), ∀ j ∈ ι, s(τ(j)) = t(j)
+proof
+  sorry
+
+-- Section: Embeddings into ℂ and hermitian forms
+-- CommonEigenvectors.lean, exists_ringEquiv_extend (Steinitz): for
+-- injective ring maps f : K → ℂ, g : K → L from a nonzero countable
+-- commutative ring, L algebraically closed of the cardinality of ℂ,
+-- g = σ ∘ f for a ring isomorphism σ : ℂ → L.
+theorem exists_ringEquiv_extend (K L f g : Set)
+  requires field : Field(L)
+  requires closed : AlgebraicallyClosed(L)
+  requires ring : CommRing(K)
+  requires countable : Countable(Ring.carrier(K))
+  requires size : Equipotent(complexCarrier, Ring.carrier(L))
+  requires homF : RingHom(f, K, complexRing)
+  requires homG : RingHom(g, K, L)
+  requires injF : InjectiveBetween(f, Ring.carrier(K), complexCarrier)
+  requires injG : InjectiveBetween(g, Ring.carrier(K), Ring.carrier(L))
+  shows ∃ σ, RingHom(σ, complexRing, L) ∧ BijectiveBetween(σ, complexCarrier, Ring.carrier(L)) ∧
+    ∀ a ∈ Ring.carrier(K), σ(f(a)) = g(a)
+proof
+  sorry
+
+-- CommonEigenvectors.lean, exists_ringHom_complex_extend: for injective
+-- f : D → K and φ : D → ℂ, D countable and #K ≤ #ℂ, some ψ : K → ℂ has
+-- ψ ∘ f = φ.
+theorem exists_ringHom_complex_extend (D K f φ : Set)
+  requires ring : CommRing(D)
+  requires countable : Countable(Ring.carrier(D))
+  requires field : Field(K)
+  requires homF : RingHom(f, D, K)
+  requires homφ : RingHom(φ, D, complexRing)
+  requires injF : InjectiveBetween(f, Ring.carrier(D), Ring.carrier(K))
+  requires injφ : InjectiveBetween(φ, Ring.carrier(D), complexCarrier)
+  requires size : ∃ h, InjectiveBetween(h, Ring.carrier(K), complexCarrier)
+  shows ∃ ψ, RingHom(ψ, K, complexRing) ∧ ∀ a ∈ Ring.carrier(D), ψ(f(a)) = φ(a)
+proof
+  sorry
+
+-- PartialDerivComm.lean, herm_represents_one: a hermitian β not negative
+-- semidefinite on a subspace S represents 1 on S.
+theorem herm_represents_one (m β S : Set)
+  requires finite : Finite(m)
+  requires matrix : β ∈ cMatrices(m)
+  requires hermitian : IsHermitianMatrix(complexRing, complexConj, m, β)
+  requires subspace : SubmoduleOf(S, cVectorModule(m), complexRing)
+  requires notNeg : ¬(∀ v ∈ S, complexRe(cDot(m, v, mulVec(complexRing, m, m, β, v))) ≤ realZero)
+  shows ∃ v ∈ S, cDot(m, v, mulVec(complexRing, m, m, β, v)) = complexOne
+proof
+  sorry
+
+-- ExtendColumns.lean, norm_wave: |wave c| = 1.
+theorem wave.norm (c : Set)
+  requires complex : c ∈ complexCarrier
+  shows complexAbs(wave(c)) = realOne
+proof
+  sorry
+
+-- Section: Double counting and two families of variables
+-- SmoothMatrices.lean, IsSampleTotal.mul_eq_of_double_count: for sample
+-- totals a (of M, F, c) and b (of N, F', d), F vanishing off S, F' = F(x)
+-- on the moves to m(x), x ∈ S, and moves from y to the m(x) in bijection
+-- with those from the x to some z whenever F'(y) ≠ 0: bc = da.
+theorem IsSampleTotal.mul_eq_of_double_count (P Q M N F F2 c d a b m S : Set)
+  requires first : IsSampleTotal(P, M, F, c, a)
+  requires second : IsSampleTotal(Q, N, F2, d, b)
+  requires map : m : P → Q
+  requires subset : S ⊆ P
+  requires support : ∀ x ∈ P, F(x) ≠ complexZero → x ∈ S
+  requires values : ∀ x ∈ S, ∀ y ∈ Q, N(y)(m(x)) ≠ ∅ → F2(y) = F(x)
+  requires moves : ∀ y ∈ Q, F2(y) ≠ complexZero → ∃ z ∈ P, ∃ J, ∀ x ∈ P,
+    BijectiveBetween(restrict(J, M(x)(z)), M(x)(z),
+      selectedMoves(N, S, m, x, y))
+  shows complexMul(b, c) = complexMul(d, a)
+proof
+  sorry
+
+-- SmoothMatrices.lean, mem_rename_range_mul: if p(κ) ∪ q(κ') = ι, every
+-- polynomial in ι is a sum of products of a polynomial in the variables
+-- p(κ) with one in q(κ').
+theorem mem_rename_range_mul (ι κ κ2 p q P : Set)
+  requires mapP : p : κ → ι
+  requires mapQ : q : κ2 → ι
+  requires cover : ∀ i ∈ ι, i ∈ functionImage(p, κ, ι) ∨ i ∈ functionImage(q, κ2, ι)
+  requires poly : P ∈ Ring.carrier(polynomialRing(complexRing, ι))
+  shows ∃ D, Finite(D) ∧
+    ∃ f ∈ functionSpace(D, Ring.carrier(polynomialRing(complexRing, κ))),
+    ∃ g ∈ functionSpace(D, Ring.carrier(polynomialRing(complexRing, κ2))),
+      P = csGELARingSum(D, polynomialRing(complexRing, ι), renameProductTerms(ι, κ, κ2, p, q, f, g, D))
+proof
+  sorry
+
+end HaarUnique
