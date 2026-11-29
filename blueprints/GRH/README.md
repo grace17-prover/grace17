@@ -325,8 +325,11 @@ graph TD
 | GRH.Analytic.Legendre | 17 | 17 | 0 |
 | GRH.Analytic.PolyaVinogradov | 2 | 0 | 2 |
 | GRH.Analytic.Primes | 3 | 0 | 3 |
-| GRH.Analytic.QuadraticTwist | 12 | 7 | 5 |
+| GRH.Analytic.QuadraticTwist | 15 | 11 | 4 |
+| GRH.Analytic.QuadraticTwist.Counting | 4 | 4 | 0 |
+| GRH.Analytic.QuadraticTwist.Jacobi | 12 | 10 | 2 |
 | GRH.Analytic.QuadraticTwist.PrimeCount | 11 | 11 | 0 |
+| GRH.Analytic.QuadraticTwist.Twist | 7 | 6 | 1 |
 | GRH.Analytic.Theta | 14 | 0 | 14 |
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Bernoulli | 176 | 176 | 0 |
@@ -541,5 +544,5 @@ graph TD
 | GRH.Weil.RealData | 13 | 0 | 13 |
 | GRH.Weil.Unramified | 14 | 7 | 7 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **11936** | **9306** | **2630** |
+| **total** | **11962** | **9330** | **2632** |
 <!-- /blueprint-status -->
