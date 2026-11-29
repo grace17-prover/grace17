@@ -203,9 +203,11 @@ independent checker should use strict replay.
 
 `grace17.surface-index` version 4 is canonical JSON containing module scopes,
 declared namespace provenance, exported opens, soft classes, signatures, notation, tactic macros, datatype
-presentation metadata, and each module's expression carrier annotations. It is bound to both a version-3 module digest and the
-exact reconstructed kernel environment. It may be installed only after that
-module receipt and environment match.
+presentation metadata, and an `annotations` field that is always empty, since
+an expression carrier annotation stays in the module that writes it. It is
+bound to both a version-3 module digest and the exact reconstructed kernel
+environment. It may be installed only after that module receipt and
+environment match.
 
 The sidecar is untrusted. It can influence parsing, name resolution, hover
 information, and elaboration, but every term, formula, definition, and proof it
@@ -234,7 +236,7 @@ format of the distributed whole-library artifact.
 writes `<Module.Name>.g17a` into the artifact store, by default the user's
 cache directory and otherwise the `--artifacts` directory, a JSON record holding the compiled module,
 the surface delta the module adds for the elaborator (notation, signatures,
-instances, tactics, and carrier annotations), the module's report data, and
+instances, and tactics), the module's report data, and
 the digests of its source and of each closure artifact. An artifact is current
 when its source digest and every closure digest match, so an edit rebuilds the
 edited module and its dependents only. `g17 check --artifacts build/modules`

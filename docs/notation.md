@@ -154,10 +154,14 @@ their full names and `ℝ`, `ℕ`, `ℤ`, `ℚ` work too. On a non-numeral, such
 `(p[i]:R)`, the annotation selects overloaded notation: `(p[i]:R) <
 (p[succ(i)]:R)` uses real order. The annotation is an elaboration hint and
 assumes no membership; operations still need carrier evidence in the proofs
-that use them. An unavailable typed numeral or a known conflicting type is
-rejected; the message for a missing numeral names the module that declares
-it when that module is loaded, and says that no imported module declares
-one otherwise.
+that use them. An annotation on a term lasts for the theorem whose
+statement or proof writes it, and one outside any theorem lasts for the rest
+of its module; it never changes how an importing module reads the same
+term. An unavailable typed numeral or a known conflicting number sort,
+`(n:R)` under `n : Nat`, is rejected, while a refinement such as
+`IntReal(x)` in a requirement leaves `(x:R)` allowed. The message for a
+missing numeral names the module that declares it when that module is
+loaded, and says that no imported module declares one otherwise.
 
 The annotation also reaches a prefix or infix notation inside the
 parentheses: `(-1:Z)` is the integer negation of the integer one, and
