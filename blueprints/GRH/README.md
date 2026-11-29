@@ -541,9 +541,10 @@ graph TD
 | GRH.NumberField.Dedekind | 103 | 54 | 49 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 69 | 38 | 31 |
-| GRH.Padic.Cp | 37 | 16 | 21 |
-| GRH.Padic.Numbers | 86 | 41 | 45 |
+| GRH.Padic.Cp | 40 | 21 | 19 |
+| GRH.Padic.Numbers | 109 | 67 | 42 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
+| GRH.Padic.tkL3Roots | 4 | 4 | 0 |
 | GRH.Padic.Valuation | 148 | 135 | 13 |
 | GRH.Padic.Witt | 48 | 15 | 33 |
 | GRH.PadicComparison.Comparison | 3 | 0 | 3 |
@@ -664,5 +665,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13957** | **10092** | **3865** |
+| **total** | **13987** | **10127** | **3860** |
 <!-- /blueprint-status -->
