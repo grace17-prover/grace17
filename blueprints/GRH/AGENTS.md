@@ -66,11 +66,10 @@ report both lists.
   Frozen and final statements stay selector-free. No large cardinals.
 - **Elaborator.** `≤`/`<` between operands placed in no ordered sort (even
   two bare variables) is an error: annotate `(x:R)`/`(x:N)` or place by a
-  fact. Until the elaborator fix lands on main, never annotate a bare
-  variable inside a proof (`(x:R) ≤ x`, `J ≤ (J:N)`): the annotation leaks
-  into every importing module and breaks unrelated proofs there; use
-  `realLe.reflexive at x`, `LessEqual.reflexive at J`, or a membership
-  fact. Natural literals `(0:N)` where real notation is in scope. No inline
+  fact. An annotation lasts only for the theorem that writes it, so a
+  formula elsewhere that needs a sort must place it itself; where a set
+  or bound variable is placed by membership alone, write the relation it
+  denotes (`relates(realLe, a, b)`). Natural literals `(0:N)` where real notation is in scope. No inline
   set-builders in theorem statements (name them). Subscripts in names parse
   as applications. Cumulus `determinant`/`characteristicPolynomial`/
   `permutationSign` only at natural index sets (use `matDet`/`matCharpoly`
