@@ -373,6 +373,7 @@ graph TD
 | GRH.Calculus.Frechet | 71 | 55 | 16 |
 | GRH.Calculus.TkMIntegrals | 33 | 33 | 0 |
 | GRH.Calculus.TkMSeries | 2 | 2 | 0 |
+| GRH.Calculus.TkO2RayIntegrals | 39 | 39 | 0 |
 | GRH.Category.Abelian | 46 | 11 | 35 |
 | GRH.Category.Basic | 179 | 121 | 58 |
 | GRH.Category.Ext | 39 | 1 | 38 |
@@ -519,13 +520,14 @@ graph TD
 | GRH.Matrix.Determinant | 168 | 165 | 3 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
-| GRH.Measure.Bochner | 181 | 146 | 35 |
+| GRH.Measure.Bochner | 186 | 154 | 32 |
 | GRH.Measure.ChangeOfVariables | 33 | 4 | 29 |
 | GRH.Measure.Haar | 56 | 3 | 53 |
 | GRH.Measure.Lebesgue | 179 | 146 | 33 |
 | GRH.Measure.LIntegral | 199 | 187 | 12 |
 | GRH.Measure.Product | 43 | 5 | 38 |
 | GRH.Measure.Spaces | 371 | 364 | 7 |
+| GRH.Measure.TkO2Rays | 11 | 11 | 0 |
 | GRH.Normed.Groups | 130 | 111 | 19 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
@@ -652,5 +654,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13728** | **9843** | **3885** |
+| **total** | **13783** | **9901** | **3882** |
 <!-- /blueprint-status -->
