@@ -593,19 +593,19 @@ graph TD
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 0 | 1 |
 | GRH.Proof.Exchange.GridParameters | 0 | 0 | 0 |
-| GRH.Proof.Filling.FillingTheorem | 13 | 10 | 3 |
+| GRH.Proof.Filling.FillingTheorem | 22 | 18 | 4 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 0 | 0 | 0 |
 | GRH.Proof.Forward.Characters | 0 | 0 | 0 |
 | GRH.Proof.Forward.Jets | 0 | 0 | 0 |
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
 | GRH.Proof.Forward.Theta | 0 | 0 | 0 |
-| GRH.Proof.Heights.Heights | 32 | 27 | 5 |
+| GRH.Proof.Heights.Heights | 35 | 29 | 6 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
-| GRH.Proof.Rows.RowVolume | 12 | 10 | 2 |
+| GRH.Proof.Rows.RowVolume | 13 | 12 | 1 |
 | GRH.Proof.Seesaw.BesselGeneric | 3 | 0 | 3 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 54 | 46 | 8 |
@@ -664,5 +664,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13957** | **10092** | **3865** |
+| **total** | **13970** | **10104** | **3866** |
 <!-- /blueprint-status -->
