@@ -377,7 +377,7 @@ graph TD
 | GRH.Category.Abelian | 46 | 11 | 35 |
 | GRH.Category.Basic | 179 | 121 | 58 |
 | GRH.Category.Ext | 39 | 1 | 38 |
-| GRH.Characters.Mul | 36 | 0 | 36 |
+| GRH.Characters.Mul | 47 | 14 | 33 |
 | GRH.ClassField.AlgebraicHecke | 2 | 0 | 2 |
 | GRH.ClassField.Chebotarev | 19 | 0 | 19 |
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
@@ -528,7 +528,7 @@ graph TD
 | GRH.Measure.Product | 43 | 5 | 38 |
 | GRH.Measure.Spaces | 371 | 364 | 7 |
 | GRH.Measure.TkO2Rays | 11 | 11 | 0 |
-| GRH.Normed.Groups | 130 | 111 | 19 |
+| GRH.Normed.Groups | 159 | 147 | 12 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 37 | 13 | 24 |
@@ -537,8 +537,8 @@ graph TD
 | GRH.NumberField.Dedekind | 103 | 54 | 49 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 69 | 38 | 31 |
-| GRH.Padic.Cp | 35 | 13 | 22 |
-| GRH.Padic.Numbers | 85 | 36 | 49 |
+| GRH.Padic.Cp | 37 | 16 | 21 |
+| GRH.Padic.Numbers | 86 | 41 | 45 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
 | GRH.Padic.Valuation | 148 | 135 | 13 |
 | GRH.Padic.Witt | 48 | 15 | 33 |
@@ -654,5 +654,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13783** | **9901** | **3882** |
+| **total** | **13826** | **9959** | **3867** |
 <!-- /blueprint-status -->
