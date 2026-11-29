@@ -546,7 +546,7 @@ graph TD
 | GRH.Polynomial.Multivariate | 114 | 114 | 0 |
 | GRH.Polynomial.PowerSeries | 181 | 179 | 2 |
 | GRH.Polynomial.Univariate | 154 | 154 | 0 |
-| GRH.Proof.Columns.ChainValuation | 7 | 0 | 7 |
+| GRH.Proof.Columns.ChainValuation | 9 | 2 | 7 |
 | GRH.Proof.Columns.ColumnDefs | 1 | 0 | 1 |
 | GRH.Proof.Columns.JetExponentBound | 7 | 0 | 7 |
 | GRH.Proof.Columns.LocalStatement | 5 | 0 | 5 |
@@ -566,7 +566,7 @@ graph TD
 | GRH.Proof.Curve.ThetaKernel | 0 | 0 | 0 |
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
-| GRH.Proof.Data.AdmissibleData | 30 | 21 | 9 |
+| GRH.Proof.Data.AdmissibleData | 31 | 31 | 0 |
 | GRH.Proof.Data.DataExist | 2 | 1 | 1 |
 | GRH.Proof.Data.Different | 16 | 12 | 4 |
 | GRH.Proof.Data.Magnitudes | 63 | 57 | 6 |
@@ -598,7 +598,7 @@ graph TD
 | GRH.Proof.Rows.RowVolume | 4 | 2 | 2 |
 | GRH.Proof.Seesaw.BesselGeneric | 3 | 0 | 3 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
-| GRH.Proof.Seesaw.IndexTypes | 29 | 21 | 8 |
+| GRH.Proof.Seesaw.IndexTypes | 54 | 44 | 10 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
@@ -651,5 +651,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13609** | **9717** | **3892** |
+| **total** | **13637** | **9752** | **3885** |
 <!-- /blueprint-status -->
