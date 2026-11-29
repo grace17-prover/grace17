@@ -38,7 +38,7 @@
 -- Authors: Grant Passmore
 
 module GRH.Cohomology.PointClass
-import GRH.PadicComparison.Comparison
+import GRH.Cohomology.EigenQuotient
 import GRH.GaloisRep.Spherical
 
 -- Section: The integral model (stand-in)
@@ -60,10 +60,14 @@ import GRH.GaloisRep.Spherical
 --   elements b (heckeCosetFn); alphas: the index set of the m_α;
 --   congruence: w ↦ (S_w, (ρ_w, L_w)), the subspaces S_w of k_wⁿ with
 --   their dimensions ρ_w and the Hecke legs L_w(i)(A) = leg_i(heckeIsogeny
---   w A) of the congruence relation.
+--   w A) of the congruence relation; cosets: i ↦ the cosets
+--   GL_n(𝔸_f)/K(𝔑) indexing the legs at level i; base: i ↦ leg_i(⟦1⟧) :
+--   W_i → Z; deck: i ↦ (Δ_i, deck_i), the deck group of W_i → Z
+--   (Model.Δ, Model.deck); legs: i ↦ (q ↦ leg_i(q) : W_i → Z) (Model.leg);
+--   mults: α ↦ m_α : Z → Z (Model.m).
 structure csCOModel
   | field embedding baseMap rank dim scheme safe neat heckeRing tau nullHecke levels alphas
-    congruence : Set
+    congruence cosets base deck legs mults : Set
 
 -- The base ring R of the model (Algebra.base(Om)).
 def csCOModelLevelCover (M i : Set) : Set := fst(csCOModel.levels(M)(i))
@@ -100,6 +104,94 @@ def csCOPrimesOver (Om M w : Set) : Set :=
 -- The localization O_E[S⁻¹] inside E.
 def csCOLocalizedIntegers (E S : Set) : Set :=
   { x ∈ Ring.carrier(E) | ∃ a ∈ ringOfIntegers(E), ∃ s ∈ S, call2(Ring.mul(E), x, s) = a }
+
+-- Section: Occurrence in a weight
+-- A word in the Hecke operators: a finite sequence L : n → safe × ℕ; the
+-- product θ^L = Π θ_{L(k)} in ℂ and τ^L = Π τ_{L(k)} in the Hecke algebra.
+def csCOThetaFlat (θ : Set) : Set := { (q, θ(fst(q))(snd(q))) | q ∈ Relation.domain(θ) × ℕ }
+
+def csCOWordValue (θ L : Set, n : Nat) : Set :=
+  indexedRingProduct(csCOThetaFlat(θ), L, Ring.mul(complexRing), Ring.one(complexRing), n)
+
+def csCOWordOperator (M L : Set, n : Nat) : Set :=
+  indexedRingProduct(csCOModel.tau(M), L, Ring.mul(Algebra.ring(csCOModel.heckeRing(M))),
+    Ring.one(Algebra.ring(csCOModel.heckeRing(M))), n)
+
+-- The words, as pairs (n, L).
+def csCOWords (M : Set) : Set :=
+  { W ∈ ℕ × 𝒫(ℕ × (csCOModel.safe(M) × ℕ)) | (snd(W) : fst(W) → csCOModel.safe(M) × ℕ) }
+
+-- Section: Hecke operators on the cohomology of the model
+-- Vⁿ(Z) and Vⁿ(W_i), and the pull-back along f : W_i → Z.
+def tkUBaseCohom (l : Nat, Om M : Set, n : Nat) : Set :=
+  ellAdicCohom(l, Om, csCOModel.scheme(M), n)
+
+def tkULevelCohom (l : Nat, Om M i : Set, n : Nat) : Set :=
+  ellAdicCohom(l, Om, csCOModelLevelCover(M, i), n)
+
+def tkULevelPull (l : Nat, Om M i f : Set, n : Nat) : Set :=
+  ellAdicCohomMap(l, Om, csCOModelLevelCover(M, i), csCOModel.scheme(M), f, n)
+
+-- The subspaces A of dimension j at w, and the terms u_{g_A}^* x of
+-- heckeSum (WildType.lean, Model.exists_commuting_tau_ops).
+def tkUDimSlice (M w j : Set) : Set :=
+  { A ∈ fst(csCOModel.congruence(M)(w)) | fst(snd(csCOModel.congruence(M)(w)))(A) = j }
+
+defgraph tkUHeckeSumTerms (l : Nat, Om M w i j x : Set, n : Nat) (A ∈ tkUDimSlice(M, w, j)) :
+    Module.carrier(tkULevelCohom(l, Om, M, i, n)) :=
+  tkULevelPull(l, Om, M, i, snd(snd(csCOModel.congruence(M)(w)))(i)(A), n)(x)
+requires values : ∀ B ∈ tkUDimSlice(M, w, j),
+  tkULevelPull(l, Om, M, i, snd(snd(csCOModel.congruence(M)(w)))(i)(B), n)(x) ∈
+    Module.carrier(tkULevelCohom(l, Om, M, i, n))
+proof
+  exact values with member
+
+-- The word t^L = Π t(L(k)) of operators on Vⁿ(Z).
+def tkUOpWord (l : Nat, Om M T W : Set, n : Nat) : Set :=
+  indexedRingProduct(T, snd(W), Ring.mul(endomorphismRing(tkUBaseCohom(l, Om, M, n), padicField(l))),
+    Ring.one(endomorphismRing(tkUBaseCohom(l, Om, M, n), padicField(l))), fst(W))
+
+-- The coset sum Σ_q a(q) Ψ(leg_i(q)^* x) over the support of a
+-- (cosetSum of WildType.lean).
+def tkUCosetTerms (l : Nat, Om M i a P Ψ x : Set, n : Nat) : Set :=
+  { (q, call2(Module.smul(P), a(q),
+      Ψ(tkULevelPull(l, Om, M, i, csCOModel.legs(M)(i)(q), n)(x)))) |
+    q ∈ functionSupport(a, csCOModel.cosets(M)(i), complexZero) }
+
+def tkUCosetSum (l : Nat, Om M i a P Ψ x : Set, n : Nat) : Set :=
+  moduleSum(P, functionSupport(a, csCOModel.cosets(M)(i), complexZero),
+    tkUCosetTerms(l, Om, M, i, a, P, Ψ, x, n))
+
+-- Ψ is an additive map from Vⁿ(W_i) to the ℂ-module P.
+predicate tkUAdditiveFrom (l : Nat, Om M i : Set, n : Nat, P Ψ : Set) :=
+  Module(P, complexRing) ∧
+  (Ψ : Module.carrier(tkULevelCohom(l, Om, M, i, n)) → Module.carrier(P)) ∧
+  (∀ v y ∈ Module.carrier(tkULevelCohom(l, Om, M, i, n)),
+    Ψ(call2(Module.add(tkULevelCohom(l, Om, M, i, n)), v, y)) = call2(Module.add(P), Ψ(v), Ψ(y)))
+
+-- WildType.lean, Model.exists_commuting_tau_ops, for the functor Vⁿ: the
+-- operators t(w, j) on Vⁿ(Z) are ℚ_ℓ-linear and commute; at each safe w
+-- some level i has leg_i(⟦1⟧)^* t(w, j) = Σ_{dim A = j} u_{g_A}^*
+-- (heckeSum); and for each word L and b in the Hecke algebra, at all deep
+-- levels i, Σ_q (b τ^L)_q Ψ(u_q^*) = Σ_q b_q Ψ(u_q^* t^L) for the legs
+-- u_q = leg_i(q) and every additive Ψ into a ℂ-module.
+predicate tkUHeckeOps (l : Nat, Om M : Set, n : Nat, T : Set) :=
+  (T : csCOModel.safe(M) × ℕ →
+    linearMaps(tkUBaseCohom(l, Om, M, n), padicField(l), tkUBaseCohom(l, Om, M, n))) ∧
+  (∀ s t ∈ csCOModel.safe(M) × ℕ, ∀ x ∈ Module.carrier(tkUBaseCohom(l, Om, M, n)),
+    T(s)(T(t)(x)) = T(t)(T(s)(x))) ∧
+  (∀ w ∈ csCOModel.safe(M), ∃ i ∈ ℕ, ∀ j ∈ ℕ, ∀ x ∈ Module.carrier(tkUBaseCohom(l, Om, M, n)),
+    tkULevelPull(l, Om, M, i, csCOModel.base(M)(i), n)(T((w, j))(x)) =
+      moduleSum(tkULevelCohom(l, Om, M, i, n), tkUDimSlice(M, w, j),
+        tkUHeckeSumTerms(l, Om, M, w, i, j, x, n))) ∧
+  (∀ W ∈ csCOWords(M), ∀ b ∈ algebraCarrier(csCOModel.heckeRing(M)), ∃ i0 ∈ ℕ, ∀ i ∈ ℕ,
+    i0 ⊆ i → (∀ P, ∀ Ψ, tkUAdditiveFrom(l, Om, M, i, n, P, Ψ) →
+      (∀ x ∈ Module.carrier(tkUBaseCohom(l, Om, M, n)),
+        tkUCosetSum(l, Om, M, i, csCOModelCosetFn(M, i,
+          call2(Ring.mul(Algebra.ring(csCOModel.heckeRing(M))), b,
+            csCOWordOperator(M, snd(W), fst(W)))), P, Ψ, x, n) =
+        tkUCosetSum(l, Om, M, i, csCOModelCosetFn(M, i, b), P, Ψ,
+          tkUOpWord(l, Om, M, T, W, n)(x), n))))
 
 -- The predicate collecting the properties of a model the proof uses
 -- (Model's fields smooth, proper, projective, covering, congruence, and
@@ -148,26 +240,44 @@ predicate csCOIsModel (M Om X : Set) :=
     (∃ i0 ∈ ℕ, ∀ i ∈ ℕ, i0 ⊆ i → (∀ α ∈ csCOModel.alphas(M),
       IsNullFamily(csCOComplexOverBase(Om, M), csCOModelLevelCover(M, i), csCOModel.scheme(M),
         csCOModelCorrespondences(M, i, α), csCOModelCosetFn(M, i, b), csCOModel.dim(M), h))) →
-    (h, b) ∈ csCOModel.nullHecke(M)))
+    (h, b) ∈ csCOModel.nullHecke(M))) ∧
+  -- Model.covering: leg_i(⟦1⟧) : W_i → Z is a Galois covering with group
+  -- Δ_i acting by deck_i.
+  (∀ i ∈ ℕ, IsGaloisCovering(csCOModelLevelCover(M, i), csCOModel.scheme(M),
+    csCOModel.base(M)(i), fst(csCOModel.deck(M)(i)), snd(csCOModel.deck(M)(i)))) ∧
+  -- The subspaces S_w are finitely many and the legs L_w(i)(A) : W_i → Z
+  -- are morphisms over R (Model.leg).
+  (∀ w ∈ csCOModel.safe(M), Finite(fst(csCOModel.congruence(M)(w))) ∧
+    (∀ i ∈ ℕ, ∀ A ∈ fst(csCOModel.congruence(M)(w)),
+      csCOOverHom(snd(snd(csCOModel.congruence(M)(w)))(i)(A), csCOModelLevelCover(M, i),
+        csCOModel.scheme(M)))) ∧
+  -- The legs at level i are indexed by the cosets, and the coset function
+  -- F_i(b) of b in the Hecke algebra (a finitely supported function on the
+  -- cosets, heckeCosetFn) is ℂ-linear in b.
+  -- U_i(α)(q) = leg_i(q) ≫ m_α, with legs and m_α morphisms over R.
+  (∀ i ∈ ℕ, (∀ α ∈ csCOModel.alphas(M),
+      Relation.domain(csCOModelCorrespondences(M, i, α)) = csCOModel.cosets(M)(i) ∧
+      csCOOverHom(csCOModel.mults(M)(α), csCOModel.scheme(M), csCOModel.scheme(M)) ∧
+      (∀ q ∈ csCOModel.cosets(M)(i), csCOModelCorrespondences(M, i, α)(q) =
+        compositeHom(csCOModel.mults(M)(α), csCOModel.legs(M)(i)(q)))) ∧
+    (∀ q ∈ csCOModel.cosets(M)(i),
+      csCOOverHom(csCOModel.legs(M)(i)(q), csCOModelLevelCover(M, i), csCOModel.scheme(M))) ∧
+    (∀ b ∈ algebraCarrier(csCOModel.heckeRing(M)),
+      (csCOModelCosetFn(M, i, b) : csCOModel.cosets(M)(i) → complexCarrier) ∧
+      Finite(functionSupport(csCOModelCosetFn(M, i, b), csCOModel.cosets(M)(i), complexZero))) ∧
+    (∀ b c ∈ algebraCarrier(csCOModel.heckeRing(M)), ∀ q ∈ csCOModel.cosets(M)(i),
+      csCOModelCosetFn(M, i, call2(Ring.add(Algebra.ring(csCOModel.heckeRing(M))), b, c))(q) =
+        call2(complexAdd, csCOModelCosetFn(M, i, b)(q), csCOModelCosetFn(M, i, c)(q))) ∧
+    (∀ z ∈ complexCarrier, ∀ b ∈ algebraCarrier(csCOModel.heckeRing(M)),
+      ∀ q ∈ csCOModel.cosets(M)(i),
+      csCOModelCosetFn(M, i, call2(Ring.mul(Algebra.ring(csCOModel.heckeRing(M))),
+        Algebra.map(csCOModel.heckeRing(M))(z), b))(q) =
+        call2(complexMul, z, csCOModelCosetFn(M, i, b)(q)))) ∧
+  -- Model.exists_commuting_tau_ops for ℓ-adic cohomology Vⁿ (WildType.lean).
+  (∀ l ∈ ℕ, Prime(l) → ∀ n ∈ ℕ, ∃ T, tkUHeckeOps(l, Om, M, n, T))
 
 -- NeatLevel.lean, IsNeat (stand-in field).
 predicate csCOIsNeat (M : Set) := csCOModel.neat(M) ≠ ∅
-
--- Section: Occurrence in a weight
--- A word in the Hecke operators: a finite sequence L : n → safe × ℕ; the
--- product θ^L = Π θ_{L(k)} in ℂ and τ^L = Π τ_{L(k)} in the Hecke algebra.
-def csCOThetaFlat (θ : Set) : Set := { (q, θ(fst(q))(snd(q))) | q ∈ Relation.domain(θ) × ℕ }
-
-def csCOWordValue (θ L : Set, n : Nat) : Set :=
-  indexedRingProduct(csCOThetaFlat(θ), L, Ring.mul(complexRing), Ring.one(complexRing), n)
-
-def csCOWordOperator (M L : Set, n : Nat) : Set :=
-  indexedRingProduct(csCOModel.tau(M), L, Ring.mul(Algebra.ring(csCOModel.heckeRing(M))),
-    Ring.one(Algebra.ring(csCOModel.heckeRing(M))), n)
-
--- The words, as pairs (n, L).
-def csCOWords (M : Set) : Set :=
-  { W ∈ ℕ × 𝒫(ℕ × (csCOModel.safe(M) × ℕ)) | (snd(W) : fst(W) → csCOModel.safe(M) × ℕ) }
 
 def csCOWordSumTerms (θ s c : Set) : Set :=
   { (W, call2(Ring.mul(complexRing), c(W), csCOWordValue(θ, snd(W), fst(W)))) | W ∈ s }
@@ -205,6 +315,233 @@ def csCOJumpAt (M J τ : Set) : Set :=
 def csCOJumpFamily (M J : Set) : Set :=
   { (τ, csCOJumpAt(M, J, τ)) | τ ∈ ringHomsBetween(csCOModel.field(M), complexRing) }
 
+-- GaloisRep.lean, in Model.exists_galois_rep (hT): the operators t(w, j)
+-- commute with the Galois action. By heckeSum, leg_i(⟦1⟧)^* t(w, j) is a
+-- sum of pull-backs, which commute with g^* (ellAdicCohomMap.galois), and
+-- leg_i(⟦1⟧)^* is injective (ellAdicCohom.transfer).
+theorem tkU.ops_commute_galois (l : Nat, Om X M T w j g x : Set, n : Nat)
+  requires prime : Prime(l)
+  requires algebra : Algebra(Om)
+  requires closed : AlgebraicallyClosed(Algebra.ring(Om))
+  requires test : Algebra.ring(Om) ∈ testRings
+  requires model : csCOIsModel(M, Om, X)
+  requires ops : tkUHeckeOps(l, Om, M, n, T)
+  requires safe : w ∈ csCOModel.safe(M)
+  requires natural : j ∈ ℕ
+  requires automorphism : g ∈ csCOBaseAutomorphisms(Om)
+  requires member : x ∈ Module.carrier(tkUBaseCohom(l, Om, M, n))
+  shows T((w, j))(galoisAction(l, Om, csCOModel.scheme(M), g, n)(x)) =
+    galoisAction(l, Om, csCOModel.scheme(M), g, n)(T((w, j))(x))
+proof
+  unfold csCOIsModel at model
+  obtain ⟨closure, _, _, _, _, _, _, _, _, _, _, overZ, properZ, _, _, _, _, _, _, levels, _, _,
+    coverings, legs, _, _⟩ := model
+  unfold tkUHeckeOps at ops
+  obtain ⟨opsF, commuting, heckeSum, words⟩ := ops
+  obtain ⟨i, levelI, relation⟩ := heckeSum at w with safe
+  obtain ⟨overW, projW, _⟩ := levels at i with levelI
+  unfold csCOHasProjEmbedding at projW
+  have covering := coverings at i with levelI
+  have transfer := ellAdicCohom.transfer at l, Om, csCOModelLevelCover(M, i), csCOModel.scheme(M),
+    csCOModel.base(M)(i), fst(csCOModel.deck(M)(i)), snd(csCOModel.deck(M)(i)), n with *
+  obtain ⟨injective, _⟩ := transfer
+  unfold tkUBaseCohom at member, opsF, relation
+  unfold tkULevelPull at relation
+  unfold tkULevelCohom at relation
+  have qp := tkH.qp.normed at l with prime
+  obtain ⟨normedQ, _⟩ := qp
+  obtain ⟨_, commQ, _⟩ := normedQ
+  obtain ⟨ringQ, _⟩ := commQ
+  have repZ := galoisAction.representation at l, Om, csCOModel.scheme(M), n with *
+  obtain ⟨equivZ, _⟩ := repZ
+  obtain ⟨linZ, _⟩ := equivZ at g with automorphism
+  have repW := galoisAction.representation at l, Om, csCOModelLevelCover(M, i), n with *
+  obtain ⟨equivW, _⟩ := repW
+  obtain ⟨linW, _⟩ := equivW at g with automorphism
+  have gx := LinearMap.value_mem with linZ, member
+  have pair := product.pair at w, j, csCOModel.safe(M), ℕ with safe, natural
+  have opIn := FunctionBetween.apply_closed with opsF, pair
+  have linT : LinearMap(T((w, j)), ellAdicCohom(l, Om, csCOModel.scheme(M), n), padicField(l),
+      ellAdicCohom(l, Om, csCOModel.scheme(M), n)) by
+    unfold linearMaps at opIn
+    exact opIn.right
+  have tx := LinearMap.value_mem with linT, member
+  have tgx := LinearMap.value_mem with linT, gx
+  have gtx := LinearMap.value_mem with linZ, tx
+  have relationJ := relation with natural
+  have left := relationJ with gx
+  have right := relationJ with member
+  obtain ⟨finiteS, legsW⟩ := legs at w with safe
+  have legsI := legsW at i with levelI
+  have sliceSub : tkUDimSlice(M, w, j) ⊆ fst(csCOModel.congruence(M)(w)) by
+    intros A hA
+    unfold tkUDimSlice at hA
+    exact hA.left
+  have finiteSlice := Finite.subset with finiteS, sliceSub
+  unfold IsGaloisCovering at covering
+  obtain ⟨baseHom, _⟩ := covering
+  have naturalB := ellAdicCohomMap.galois at l, Om, csCOModelLevelCover(M, i), csCOModel.scheme(M),
+    csCOModel.base(M)(i), g, n with *
+  have pulled : ∀ A ∈ tkUDimSlice(M, w, j), ∀ y ∈ Module.carrier(ellAdicCohom(l, Om, csCOModel.scheme(M), n)),
+      ellAdicCohomMap(l, Om, csCOModelLevelCover(M, i), csCOModel.scheme(M),
+        snd(snd(csCOModel.congruence(M)(w)))(i)(A), n)(y) ∈
+        Module.carrier(ellAdicCohom(l, Om, csCOModelLevelCover(M, i), n)) ∧
+      ellAdicCohomMap(l, Om, csCOModelLevelCover(M, i), csCOModel.scheme(M),
+        snd(snd(csCOModel.congruence(M)(w)))(i)(A), n)(galoisAction(l, Om, csCOModel.scheme(M), g, n)(y)) =
+        galoisAction(l, Om, csCOModelLevelCover(M, i), g, n)(ellAdicCohomMap(l, Om,
+          csCOModelLevelCover(M, i), csCOModel.scheme(M), snd(snd(csCOModel.congruence(M)(w)))(i)(A), n)(y))
+    intros A hA y hy
+    have inS := sliceSub with hA
+    have legHom := legsI at A with inS
+    have linLeg := ellAdicCohomMap.linear at l, Om, csCOModelLevelCover(M, i), csCOModel.scheme(M),
+      snd(snd(csCOModel.congruence(M)(w)))(i)(A), n with *
+    have valueIn := LinearMap.value_mem with linLeg, hy
+    have naturalA := ellAdicCohomMap.galois at l, Om, csCOModelLevelCover(M, i), csCOModel.scheme(M),
+      snd(snd(csCOModel.congruence(M)(w)))(i)(A), g, n with *
+    have commute := naturalA with hy
+    exact ⟨valueIn, commute⟩
+  have valuesX : ∀ B ∈ tkUDimSlice(M, w, j),
+      tkULevelPull(l, Om, M, i, snd(snd(csCOModel.congruence(M)(w)))(i)(B), n)(x) ∈ Module.carrier(tkULevelCohom(l, Om, M, i, n))
+    intros B hB
+    unfold tkULevelPull
+    unfold tkULevelCohom
+    obtain ⟨valueIn, _⟩ := pulled at B with hB, member
+    exact valueIn
+  have valuesGX : ∀ B ∈ tkUDimSlice(M, w, j),
+      tkULevelPull(l, Om, M, i, snd(snd(csCOModel.congruence(M)(w)))(i)(B), n)(galoisAction(l, Om, csCOModel.scheme(M), g, n)(x)) ∈ Module.carrier(tkULevelCohom(l, Om, M, i, n))
+    intros B hB
+    unfold tkULevelPull
+    unfold tkULevelCohom
+    obtain ⟨valueIn, _⟩ := pulled at B with hB, gx
+    exact valueIn
+  have termsX := tkUHeckeSumTerms.function at l, Om, M, w, i, j, x, n with valuesX
+  have termsGX := tkUHeckeSumTerms.function at l, Om, M, w, i, j, galoisAction(l, Om, csCOModel.scheme(M), g, n)(x), n with valuesGX
+  unfold tkULevelCohom at termsX, termsGX
+  have linWfun := LinearMap.function_of with linW
+  have composite := compose.function at galoisAction(l, Om, csCOModelLevelCover(M, i), g, n), tkUHeckeSumTerms(l, Om, M, w, i, j, x, n), tkUDimSlice(M, w, j), Module.carrier(ellAdicCohom(l, Om, csCOModelLevelCover(M, i), n)), Module.carrier(ellAdicCohom(l, Om, csCOModelLevelCover(M, i), n)) with termsX, linWfun
+  have agree : ∀ A ∈ tkUDimSlice(M, w, j), compose(galoisAction(l, Om, csCOModelLevelCover(M, i), g, n), tkUHeckeSumTerms(l, Om, M, w, i, j, x, n), tkUDimSlice(M, w, j), Module.carrier(ellAdicCohom(l, Om, csCOModelLevelCover(M, i), n)), Module.carrier(ellAdicCohom(l, Om, csCOModelLevelCover(M, i), n)))(A) = tkUHeckeSumTerms(l, Om, M, w, i, j, galoisAction(l, Om, csCOModel.scheme(M), g, n)(x), n)(A)
+    intros A hA
+    have e1 := compose.apply at galoisAction(l, Om, csCOModelLevelCover(M, i), g, n), tkUHeckeSumTerms(l, Om, M, w, i, j, x, n), tkUDimSlice(M, w, j), Module.carrier(ellAdicCohom(l, Om, csCOModelLevelCover(M, i), n)), Module.carrier(ellAdicCohom(l, Om, csCOModelLevelCover(M, i), n)), A with termsX, linWfun, hA
+    have e2 := tkUHeckeSumTerms.value at l, Om, M, w, i, j, x, n, A with valuesX, hA
+    have e3 := tkUHeckeSumTerms.value at l, Om, M, w, i, j, galoisAction(l, Om, csCOModel.scheme(M), g, n)(x), n, A with valuesGX, hA
+    unfold tkULevelPull at e2, e3
+    obtain ⟨_, comm⟩ := pulled at A with hA, member
+    rw [e1, e2, e3, comm]
+  have moduleW := linW.left
+  have sumCongr := moduleSum.congr at padicField(l), ellAdicCohom(l, Om, csCOModelLevelCover(M, i), n), tkUDimSlice(M, w, j), compose(galoisAction(l, Om, csCOModelLevelCover(M, i), g, n), tkUHeckeSumTerms(l, Om, M, w, i, j, x, n), tkUDimSlice(M, w, j), Module.carrier(ellAdicCohom(l, Om, csCOModelLevelCover(M, i), n)), Module.carrier(ellAdicCohom(l, Om, csCOModelLevelCover(M, i), n))), tkUHeckeSumTerms(l, Om, M, w, i, j, galoisAction(l, Om, csCOModel.scheme(M), g, n)(x), n) with ringQ, moduleW, finiteSlice, composite, termsGX, agree
+  have sumMap := LinearMap.map_sum at padicField(l), ellAdicCohom(l, Om, csCOModelLevelCover(M, i), n), ellAdicCohom(l, Om, csCOModelLevelCover(M, i), n), galoisAction(l, Om, csCOModelLevelCover(M, i), g, n), tkUDimSlice(M, w, j), tkUHeckeSumTerms(l, Om, M, w, i, j, x, n) with ringQ, moduleW, moduleW, linW, finiteSlice, termsX
+  have nb := naturalB with tx
+  have chain : ellAdicCohomMap(l, Om, csCOModelLevelCover(M, i), csCOModel.scheme(M), csCOModel.base(M)(i), n)(T((w, j))(galoisAction(l, Om, csCOModel.scheme(M), g, n)(x))) = ellAdicCohomMap(l, Om, csCOModelLevelCover(M, i), csCOModel.scheme(M), csCOModel.base(M)(i), n)(galoisAction(l, Om, csCOModel.scheme(M), g, n)(T((w, j))(x)))
+    rw [left, nb, right, sumMap, sumCongr]
+  have linB := ellAdicCohomMap.linear at l, Om, csCOModelLevelCover(M, i), csCOModel.scheme(M), csCOModel.base(M)(i), n with *
+  have bFun := LinearMap.function_of with linB
+  have zIn := LinearMap.value_mem with linB, gtx
+  have rel1 := FunctionBetween.relates_apply with bFun, tgx
+  have rel2 := FunctionBetween.relates_apply with bFun, gtx
+  rw [chain] at rel1
+  exact Injective.cancel with injective, tgx, gtx, zIn, rel1, rel2
+
+-- Section: The steps of the proof
+-- The degrees n ≤ 2d of the cohomology of Z, and over them the family
+-- Vⁿ(Z), the Galois action g ↦ g^* of Gal(Ω/E), and θ read in ℚ̄_ℓ
+-- through ι, as functions of s = (w, j).
+def tkUDegrees (M : Set) : Set := succ((csCOModel.dim(M):N) + (csCOModel.dim(M):N))
+
+def tkUCohomFamily (l : Nat, Om M : Set) : Set :=
+  { (n, tkUBaseCohom(l, Om, M, n)) | n ∈ tkUDegrees(M) }
+
+def tkUGaloisAt (l : Nat, Om X M : Set, n : Nat) : Set :=
+  { (g, galoisAction(l, Om, csCOModel.scheme(M), g, n)) | g ∈ algebraAutomorphisms(X) }
+
+def tkUGaloisFamily (l : Nat, Om X M : Set) : Set :=
+  { (n, tkUGaloisAt(l, Om, X, M, n)) | n ∈ tkUDegrees(M) }
+
+def tkUIotaTheta (ι M θ : Set) : Set :=
+  { (s, ι(θ(fst(s))(snd(s)))) | s ∈ csCOModel.safe(M) × ℕ }
+
+-- GaloisRep.lean, in Model.exists_galois_rep: operators T(n) from
+-- Model.exists_commuting_tau_ops on each Vⁿ(Z), n ≤ 2d, and (N, r, F) the
+-- largest ιθ-quotient of the Vⁿ(Z) (exists_isEigenQuotient).
+predicate tkUCutsOut (l : Nat, Om X Q ι M θ T N r F : Set) :=
+  (∀ n ∈ tkUDegrees(M), tkUHeckeOps(l, Om, M, n, T(n))) ∧
+  tkUIsEigenQuotient(l, Q, galoisGroup(X), tkUDegrees(M), tkUCohomFamily(l, Om, M),
+    tkUGaloisFamily(l, Om, X, M), csCOModel.safe(M) × ℕ, T, tkUIotaTheta(ι, M, θ), N, r, F)
+
+section GaloisRepSteps
+variable (l : Nat, Om X Q ι e M θ : Set)
+hypothesis prime : Prime(l)
+hypothesis padic : csGRPadicIso(l, Q, ι)
+hypothesis root : csCOIsEpsilonRoot(l, Q, e)
+hypothesis algebra : Algebra(Om)
+hypothesis test : Algebra.ring(Om) ∈ testRings
+hypothesis model : csCOIsModel(M, Om, X)
+hypothesis eigensystem : θ : csCOModel.safe(M) → functionSpace(ℕ, complexCarrier)
+
+-- GaloisRep.lean, Model.exists_galois_rep, first steps: the operators of
+-- Model.exists_commuting_tau_ops on the Vⁿ(Z), which commute with
+-- Gal(Ω/E) by ellAdicCohom.transfer, and the continuous largest
+-- ιθ-quotient r of exists_isEigenQuotient.
+theorem tkU.exists_cuts_out
+  shows ∃ T, ∃ N ∈ ℕ, ∃ r, ∃ F,
+    GroupHom(r, galoisGroup(X), generalLinearGroup(Algebra.ring(Q), N)) ∧
+    ContinuousRep(l, Q, galoisGroup(X), krullTopology(X), N, r) ∧
+    tkUCutsOut(l, Om, X, Q, ι, M, θ, T, N, r, F)
+proof
+  sorry
+
+-- The good-reduction clause at a safe place: r is unramified at A
+-- (galoisAction_eq_one_of_inertia) and crystalline along every embedding
+-- inducing A (isCrystalline_and_linearFrob_rel and
+-- IsEigenQuotient.isCrystalline).
+theorem tkU.good_at (T N r F w A : Set)
+  requires natural : N ∈ ℕ
+  requires hom : GroupHom(r, galoisGroup(X), generalLinearGroup(Algebra.ring(Q), N))
+  requires cuts : tkUCutsOut(l, Om, X, Q, ι, M, θ, T, N, r, F)
+  requires safe : w ∈ csCOModel.safe(M)
+  requires over : csGRIsPlaceOver(X, A, w)
+  shows IsGoodAt(csCOPadicHodgeTheory(X, l, Q, e, N), X, l, Q, N, r, A)
+proof
+  sorry
+
+-- The jump clause at a safe place: if J(u) ≠ 0 at the fixed embedding, u
+-- is a jump of r (IsEigenQuotient.exists_word_kill_of_jump_eq_zero,
+-- exists_hasHodgeTateWeight, ellAdicCohom.woods_hole,
+-- Model.isNullHecke_of_isNullFamily and OccursInWeight).
+theorem tkU.jumps_at (J T N r F w A : Set)
+  requires neat : csCOIsNeat(M)
+  requires natural : N ∈ ℕ
+  requires hom : GroupHom(r, galoisGroup(X), generalLinearGroup(Algebra.ring(Q), N))
+  requires cuts : tkUCutsOut(l, Om, X, Q, ι, M, θ, T, N, r, F)
+  requires multiset : J : ℤ → ℕ
+  requires weights : ∀ u ∈ ℤ, J(u) ≠ 0 →
+    (∃ h ∈ ℕ, u = integerOfNat(h) ∧ OccursInWeight(M, θ, h))
+  requires safe : w ∈ csCOModel.safe(M)
+  requires over : csGRIsPlaceOver(X, A, w)
+  shows JumpsRelAt(csCOPadicHodgeTheory(X, l, Q, e, N), X, l, Q, ι, r, A, occursInRel,
+    csCOJumpFamily(M, J))
+proof
+  sorry
+
+-- The Frobenius clause at a safe place: the Hecke polynomial of ιθ_w
+-- kills r(s) for a geometric Frobenius s (ellAdicCohom.congruence_relation,
+-- heckeSum and ellAdicCohom.transfer) and the linear Frobenius of every
+-- Weil pair (isCrystalline_and_linearFrob_rel and
+-- IsEigenQuotient.isKilledBy).
+theorem tkU.frobenius_at (T N r F w A s : Set)
+  requires natural : N ∈ ℕ
+  requires hom : GroupHom(r, galoisGroup(X), generalLinearGroup(Algebra.ring(Q), N))
+  requires cuts : tkUCutsOut(l, Om, X, Q, ι, M, θ, T, N, r, F)
+  requires safe : w ∈ csCOModel.safe(M)
+  requires over : csGRIsPlaceOver(X, A, w)
+  requires automorphism : s ∈ algebraAutomorphisms(X)
+  requires frobenius : csGRIsFrob(X, A, placeNorm(Algebra.base(X), w),
+    Group.inv(galoisGroup(X))(s))
+  shows PolyKillsAt(csCOPadicHodgeTheory(X, l, Q, e, N), X, l, Q, N, r, A, s, csCOHeckePolyAt(Q, ι, M, θ, w))
+proof
+  sorry
+
+end GaloisRepSteps
+
 -- GaloisRep.lean, Model.exists_galois_rep: for a model of neat level over
 -- a localization of O_E in which the safe places survive, ι : ℂ ≅ ℚ̄_ℓ, a
 -- system θ of Hecke eigenvalues at the safe places and a multiset J of
@@ -229,4 +566,19 @@ theorem Model.exists_galois_rep (l : Nat, Om X Q ι e M θ J : Set)
     (∀ w ∈ csCOModel.safe(M), SphericalClause(csCOPadicHodgeTheory(X, l, Q, e, N), X, l, Q, ι, N, r,
       occursInRel, csCOJumpFamily(M, J), w, csCOHeckePolyAt(Q, ι, M, θ, w)))
 proof
-  sorry
+  obtain ⟨T, N, natural, r, F, hom, continuous, cuts⟩ := tkU.exists_cuts_out at l, Om, X, Q, ι, e, M, θ with *
+  witness N
+  witness r
+  have finiteN : Finite(N) := Finite.natural with *
+  have padicRep : PadicRep(Q, galoisGroup(X), (N, r)) by
+    unfold PadicRep
+    rw [fst.pair, snd.pair]
+    exact ⟨finiteN, hom⟩
+  refine ⟨padicRep, continuous, _⟩
+  intros w safe A placeOver
+  have good := tkU.good_at at l, Om, X, Q, ι, e, M, θ, T, N, r, F, w, A with *
+  have jumps := tkU.jumps_at at l, Om, X, Q, ι, e, M, θ, J, T, N, r, F, w, A with *
+  refine ⟨good, jumps, _⟩
+  intros s automorphism q natural2 norm frobenius
+  rw [norm] at frobenius
+  exact tkU.frobenius_at at l, Om, X, Q, ι, e, M, θ, T, N, r, F, w, A, s with *
