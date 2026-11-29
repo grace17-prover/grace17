@@ -445,6 +445,7 @@ graph TD
 | GRH.General.Algebra.FittingDuality | 30 | 0 | 30 |
 | GRH.General.Algebra.GeneralisedIndex | 13 | 0 | 13 |
 | GRH.General.Algebra.InertResidue | 5 | 0 | 5 |
+| GRH.General.Algebra.IntValued | 1 | 0 | 1 |
 | GRH.General.Algebra.RingActions | 16 | 0 | 16 |
 | GRH.General.Algebra.TangentNakayama | 2 | 0 | 2 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 0 | 28 |
@@ -475,6 +476,7 @@ graph TD
 | GRH.General.LinearAlgebra.HaarUnique | 38 | 0 | 38 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
+| GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
 | GRH.General.NumberTheory.Embeddings | 5 | 0 | 5 |
@@ -656,7 +658,7 @@ graph TD
 | GRH.Weil.RealData | 13 | 0 | 13 |
 | GRH.Weil.Unramified | 14 | 7 | 7 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
-| GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
+| GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13934** | **10069** | **3865** |
+| **total** | **13937** | **10069** | **3868** |
 <!-- /blueprint-status -->
