@@ -604,6 +604,8 @@ graph TD
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 7 | 0 | 7 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
+| GRH.Proof.Trace.tkVHecke | 2 | 0 | 2 |
+| GRH.Proof.Trace.tkVLiftBase | 0 | 0 | 0 |
 | GRH.Scheme.Basic | 63 | 12 | 51 |
 | GRH.Scheme.Morphisms | 56 | 0 | 56 |
 | GRH.Scheme.Points | 27 | 0 | 27 |
@@ -651,5 +653,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13637** | **9752** | **3885** |
+| **total** | **13639** | **9752** | **3887** |
 <!-- /blueprint-status -->
