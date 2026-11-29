@@ -543,6 +543,7 @@ graph TD
 | GRH.NumberField.Dedekind | 103 | 54 | 49 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 69 | 38 | 31 |
+| GRH.NumberField.QuadCyclotomicSplitting | 3 | 0 | 3 |
 | GRH.Padic.Cp | 40 | 21 | 19 |
 | GRH.Padic.Numbers | 109 | 67 | 42 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
@@ -555,12 +556,12 @@ graph TD
 | GRH.Polynomial.Multivariate | 114 | 114 | 0 |
 | GRH.Polynomial.PowerSeries | 181 | 179 | 2 |
 | GRH.Polynomial.Univariate | 154 | 154 | 0 |
-| GRH.Proof.Columns.ChainValuation | 9 | 2 | 7 |
-| GRH.Proof.Columns.ColumnDefs | 1 | 0 | 1 |
+| GRH.Proof.Columns.ChainValuation | 9 | 3 | 6 |
+| GRH.Proof.Columns.ColumnDefs | 3 | 3 | 0 |
 | GRH.Proof.Columns.JetExponentBound | 7 | 0 | 7 |
 | GRH.Proof.Columns.LocalStatement | 5 | 0 | 5 |
 | GRH.Proof.Columns.MarkedPrimeType | 1 | 0 | 1 |
-| GRH.Proof.Columns.SizeEstimates | 3 | 0 | 3 |
+| GRH.Proof.Columns.SizeEstimates | 29 | 26 | 3 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
 | GRH.Proof.Curve.ConjugateGenerator | 3 | 0 | 3 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
@@ -577,7 +578,7 @@ graph TD
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
 | GRH.Proof.Data.AdmissibleData | 31 | 31 | 0 |
 | GRH.Proof.Data.DataExist | 2 | 1 | 1 |
-| GRH.Proof.Data.Different | 16 | 12 | 4 |
+| GRH.Proof.Data.Different | 17 | 16 | 1 |
 | GRH.Proof.Data.Magnitudes | 63 | 57 | 6 |
 | GRH.Proof.Data.TkD2Roots | 27 | 27 | 0 |
 | GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
@@ -664,10 +665,11 @@ graph TD
 | GRH.Weil.Periods.DegreeAndUnipotent | 12 | 8 | 4 |
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
 | GRH.Weil.Projections | 7 | 0 | 7 |
+| GRH.Weil.QuadCycloWeil | 1 | 0 | 1 |
 | GRH.Weil.RealData | 13 | 0 | 13 |
 | GRH.Weil.Unramified | 14 | 7 | 7 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14061** | **10211** | **3850** |
+| **total** | **14094** | **10245** | **3849** |
 <!-- /blueprint-status -->
