@@ -1,0 +1,484 @@
+-- Abstract Hecke operators and level spaces, continued: the right regular
+-- representation, Hecke operators of double cosets, level spaces under
+-- commuting operators, representatives of e(Δ)\G/K; local constancy,
+-- finiteness of compact images in G/H, indices and measures of compact
+-- and open subgroups; Gelfand's trick: adjoints and commutativity of the
+-- spherical Hecke operators of GL_n over a valuation subring; partner
+-- functions on the column blocks of GL_n(O) and their invariance; the
+-- element of the adelic unitary group given by an isometric matrix.
+-- Source: grh-compact/src/Lib/General/LinearAlgebra/PartialDerivComm.lean
+-- (rightRegular, heckeCoset, map_mem_levelSpace_of_commute,
+-- exists_eq_map_mul_rep_mul, eq_and_eq_one_of_doubleCoset_rep,
+-- isLocallyConstant_of_eventually_mul, finite_quotient_image_of_isCompact,
+-- IsCompact.relIndex_ne_zero, relIndex_mul_measure_inf,
+-- measure_inter_eq_inv_relIndex), ColumnLattices.lean
+-- (IsBiInvariant.heckeFun_adjoint, IsBiInvariant.heckeFun_comm),
+-- Lib/General/LinearAlgebra/PartnerAlgebra.lean (invLastRows, firstCols,
+-- IsPartner, invFirstRows, invFirstRows_mul_firstCols,
+-- hasLeftInv_invLastRows_transpose, IsPrimitiveMatrix.mul_iff,
+-- isPrimitiveMatrix_iff_mem_intGL, isPrimitiveMatrix_firstCols,
+-- exists_invLastRows_iff_transpose, det_fromRows_invLastRows,
+-- invLastRows_mul_firstCols, firstCols_mul_invFirstRows,
+-- exists_firstCols_eq_mul, IsValuationPair.exists_firstCols_iff,
+-- IsPartner.lift_of_reduction, IsPartner.left_mul, IsPartner.right_mul)
+-- and Lib/General/LinearAlgebra/ElementOfMatrix.lean (G.ofMat,
+-- G.mat_ofMat). levelSpace, heckeFun, IsBiInvariant are in
+-- GRH.Adelic.Adeles; classAut, DoubleCosets, classSum in
+-- GRH.Adelic.QuotientMeasure; levelSpace's companion mem_levelSpace and
+-- mem_classAut are their definitions.
+-- Encoding. Groups are Cumulus group records, subgroups subsets with
+-- Subgroup, representations GroupRep (GRH.Adelic.Adeles); a homomorphism
+-- e : Δ → G is a GroupHom and a system of representatives of e(Δ)\G/K a
+-- function r on the double cosets with r(c) ∈ c. Topological groups are
+-- TopologicalGroup(G, X); "compact" is Compact of the subspace. The
+-- index [K : H ∩ K] is the number of cosets of H ∩ K in K. The
+-- valuation subring O of a field F is a subring meeting x or x⁻¹ for each
+-- x ≠ 0, and GL_n(O) is csGELAIntGL (GRH.General.LinearAlgebra.AdelicRingDefs).
+-- A pairing B, σ-semilinear in the first variable, is a function B(x)(y).
+-- The splitting e : b ⊔ a ≅ n is a bijection from b ⊎ a, the source's
+-- MulChar R ℂ is a function χ : R → ℂ with the multiplicative laws stated
+-- where used, and the source's IsPrimitiveMatrix (Lib/Adelic/Witt, being
+-- stated elsewhere) is stood in by csGELAIsPrimitiveMatrix. The adelic
+-- unitary group G E s of the signs s is the unitary group of stdForm
+-- (GRH.Adelic.QuotientMeasure) over 𝔸 = ℂ^Φ × 𝔸_f; its elements are the
+-- matrices, so G.ofMat m is m and G.mat_ofMat is the membership.
+-- Part of the GRH blueprint (layer 4, Lib/General/LinearAlgebra, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.LinearAlgebra.PartialDerivComm
+import GRH.Adelic.QuotientMeasure
+import GRH.General.LinearAlgebra.AdelicRingDefs
+
+-- Section: Definitions
+-- PartialDerivComm.lean, rightRegular: (g·F)(x) = F(xg) on functions
+-- G → W.
+def rightRegularValue (G F g : Set) : Set :=
+  { (x, F(Group.mul(G)(x, g))) | x ∈ Group.carrier(G) }
+
+def rightRegularAt (G W g : Set) : Set :=
+  { (F, rightRegularValue(G, F, g)) | F ∈ functionSpace(Group.carrier(G), Module.carrier(W)) }
+
+def rightRegularRep (G W : Set) : Set := { (g, rightRegularAt(G, W, g)) | g ∈ Group.carrier(G) }
+
+-- The indicator of the double coset KgK.
+def kDoubleCoset (G K g : Set) : Set :=
+  { y ∈ Group.carrier(G) | ∃ k ∈ K, ∃ k2 ∈ K, y = Group.mul(G)(Group.mul(G)(k, g), k2) }
+
+def doubleCosetIndicatorValue (G K A g y : Set) : Set :=
+  ⋃({ c ∈ Ring.carrier(A) | (y ∈ kDoubleCoset(G, K, g) ∧ c = Ring.one(A)) ∨
+    (y ∉ kDoubleCoset(G, K, g) ∧ c = Ring.zero(A)) })
+
+def doubleCosetIndicator (G K A g : Set) : Set :=
+  { (y, doubleCosetIndicatorValue(G, K, A, g, y)) | y ∈ Group.carrier(G) }
+
+-- PartialDerivComm.lean, heckeCoset g: the Hecke operator of KgK.
+def heckeCoset (G K A W π g v : Set) : Set :=
+  heckeFun(G, K, A, W, π, doubleCosetIndicator(G, K, A, g), v)
+
+-- The cosets of H ∩ K in K, and of H in G met by C.
+def relCosetsIn (G H K : Set) : Set := leftCosets(subgroupGroup(G, K), H ∩ K)
+
+def cosetImage (G H C : Set) : Set := { leftCoset(G, c, H) | c ∈ C }
+
+-- f ↦ σ(f(g⁻¹)), the adjoint function.
+def adjointFunction (G σ f : Set) : Set :=
+  { (g, σ(f(Group.inv(G)(g)))) | g ∈ Group.carrier(G) }
+
+-- The positions e(inl(i)) of the first block and e(inr(i)) of the last.
+def firstIndexMap (b e : Set) : Set := { (i, e(inl(i))) | i ∈ b }
+
+def lastIndexMap (a e : Set) : Set := { (i, e(inr(i))) | i ∈ a }
+
+-- PartnerAlgebra.lean, invLastRows e k: the rows of k⁻¹ indexed by a;
+-- invFirstRows: those indexed by b; firstCols e k: the columns of k
+-- indexed by b, for the splitting e : b ⊎ a ≅ n.
+def invLastRows (R a n e k : Set) : Set :=
+  submatrix(R, a, n, matInverse(R, n, k), lastIndexMap(a, e), identity(n))
+
+def invFirstRows (R b n e k : Set) : Set :=
+  submatrix(R, b, n, matInverse(R, n, k), firstIndexMap(b, e), identity(n))
+
+def firstCols (R b n e k : Set) : Set :=
+  submatrix(R, n, b, k, identity(n), firstIndexMap(b, e))
+
+-- The inverse n → b ⊎ a of the splitting e.
+def splittingInverse (b a e : Set) : Set := { (e(x), x) | x ∈ b ⊎ a }
+
+-- STAND-IN for Lib/Adelic/Witt/FrameAction.lean, IsPrimitiveMatrix O X:
+-- X integral with an integral left inverse.
+predicate csGELAIsPrimitiveMatrix (R O n k X : Set) :=
+  IsIntMatrix(O, n, k, X) ∧ ∃ L ∈ matrixSpace(R, k, n), IsIntMatrix(O, k, n, L) ∧
+    matMul(R, k, n, k, L, X) = matOne(R, k)
+
+-- PartnerAlgebra.lean, IsPartner O e χ Φ Ψ: Φ vanishes off the matrices
+-- invLastRows e k, Ψ off the firstCols e k (k ∈ GL_n(O)), and
+-- Φ(invLastRows e k) = χ(det k) Ψ(firstCols e k).
+predicate IsPartner (R O a b n e χ Φ Ψ : Set) :=
+  (∀ x ∈ matrixSpace(R, a, n), Φ(x) ≠ complexZero →
+    ∃ k ∈ csGELAIntGL(R, n, O), x = invLastRows(R, a, n, e, k)) ∧
+  (∀ y ∈ matrixSpace(R, n, b), Ψ(y) ≠ complexZero →
+    ∃ k ∈ csGELAIntGL(R, n, O), y = firstCols(R, b, n, e, k)) ∧
+  (∀ k ∈ csGELAIntGL(R, n, O),
+    Φ(invLastRows(R, a, n, e, k)) = complexMul(χ(matDet(R, n, k)), Ψ(firstCols(R, b, n, e, k))))
+
+section HeckeOperators
+variable (G : Set)
+hypothesis group : Group(G)
+
+-- Section: Hecke operators and level spaces
+-- PartialDerivComm.lean, rightRegular: a representation of G on the
+-- functions G → W.
+theorem rightRegularRep.rep (A W : Set)
+  requires ring : CommRing(A)
+  requires module : Module(W, A)
+  shows GroupRep(G, A, coordinateModule(A, Group.carrier(G)), rightRegularRep(G, selfModule(A)))
+proof
+  sorry
+
+-- PartialDerivComm.lean, map_mem_levelSpace_of_commute: an operator
+-- commuting with π(K) keeps the χ-level space.
+theorem levelSpace.map_of_commute (K A W π χ T v : Set)
+  requires ring : CommRing(A)
+  requires rep : GroupRep(G, A, W, π)
+  requires linear : LinearMap(T, W, A, W)
+  requires member : v ∈ levelSpace(G, K, W, π, χ)
+  requires commute : ∀ k ∈ K, ∀ x ∈ Module.carrier(W), π(k)(T(x)) = T(π(k)(x))
+  shows T(v) ∈ levelSpace(G, K, W, π, χ)
+proof
+  sorry
+
+-- PartialDerivComm.lean, exists_eq_map_mul_rep_mul: for e : Δ → G and
+-- representatives r of e(Δ)\G/K, every g is e(γ) r(c) k.
+theorem exists_eq_map_mul_rep_mul (Δ e K r g : Set)
+  requires hom : GroupHom(e, Δ, G)
+  requires subgroup : Subgroup(K, G)
+  requires reps : ∀ c ∈ doubleCosets(G, functionImage(e, Group.carrier(Δ), Group.carrier(G)), K),
+    r(c) ∈ c
+  requires element : g ∈ Group.carrier(G)
+  shows ∃ c ∈ doubleCosets(G, functionImage(e, Group.carrier(Δ), Group.carrier(G)), K),
+    ∃ γ ∈ Group.carrier(Δ), ∃ k ∈ K, g = Group.mul(G)(Group.mul(G)(e(γ), r(c)), k)
+proof
+  sorry
+
+-- PartialDerivComm.lean, eq_and_eq_one_of_doubleCoset_rep: if Δ acts
+-- freely at r(d)K, then r(c)⁻¹ e(γ) r(d) ∈ K only for c = d and γ = 1.
+theorem eq_and_eq_one_of_doubleCoset_rep (Δ e K r c d γ : Set)
+  requires hom : GroupHom(e, Δ, G)
+  requires subgroup : Subgroup(K, G)
+  requires reps : ∀ c2 ∈ doubleCosets(G, functionImage(e, Group.carrier(Δ), Group.carrier(G)), K),
+    r(c2) ∈ c2
+  requires classC : c ∈ doubleCosets(G, functionImage(e, Group.carrier(Δ), Group.carrier(G)), K)
+  requires classD : d ∈ doubleCosets(G, functionImage(e, Group.carrier(Δ), Group.carrier(G)), K)
+  requires free : ∀ δ ∈ Group.carrier(Δ),
+    Group.mul(G)(Group.mul(G)(Group.inv(G)(r(d)), e(δ)), r(d)) ∈ K → δ = Group.one(Δ)
+  requires element : γ ∈ Group.carrier(Δ)
+  requires meets : Group.mul(G)(Group.mul(G)(Group.inv(G)(r(c)), e(γ)), r(d)) ∈ K
+  shows c = d ∧ γ = Group.one(Δ)
+proof
+  sorry
+
+-- Section: Compact and open subgroups
+-- PartialDerivComm.lean, isLocallyConstant_of_eventually_mul: f invariant
+-- under right translation by a neighbourhood of 1 is locally constant.
+theorem locallyConstant_of_eventually_mul (X f U : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires open : U ∈ TopologicalSpace.opens(X)
+  requires one : Group.one(G) ∈ U
+  requires invariant : ∀ k ∈ U, ∀ x ∈ Group.carrier(G), f(Group.mul(G)(x, k)) = f(x)
+  shows ∀ x ∈ Group.carrier(G), ∃ V ∈ TopologicalSpace.opens(X), x ∈ V ∧ ∀ y ∈ V, f(y) = f(x)
+proof
+  sorry
+
+-- PartialDerivComm.lean, finite_quotient_image_of_isCompact: a compact C
+-- meets finitely many cosets of an open subgroup H.
+theorem finite_quotient_image_of_compact (X H C : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires subgroup : Subgroup(H, G)
+  requires open : H ∈ TopologicalSpace.opens(X)
+  requires subset : C ⊆ Group.carrier(G)
+  requires compact : Compact(subspace(X, C))
+  shows Finite(cosetImage(G, H, C))
+proof
+  sorry
+
+-- PartialDerivComm.lean, IsCompact.relIndex_ne_zero: [K : H ∩ K] is finite
+-- for K compact and H open.
+theorem compact.relIndex_finite (X H K : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires subgroupH : Subgroup(H, G)
+  requires subgroupK : Subgroup(K, G)
+  requires open : H ∈ TopologicalSpace.opens(X)
+  requires compact : Compact(subspace(X, K))
+  shows Finite(relCosetsIn(G, H, K))
+proof
+  sorry
+
+-- PartialDerivComm.lean, relIndex_mul_measure_inf: for μ left invariant
+-- on a Hausdorff group, K compact and H open, [K : H ∩ K] μ(H ∩ K) = μ(K);
+-- measure_inter_eq_inv_relIndex: if μ(K) = 1, μ(H ∩ K) = [K : H ∩ K]⁻¹.
+theorem relIndex_mul_measure_inf (X μ H K : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires hausdorff : Hausdorff(X)
+  requires measure : Measure(borelSpace(X), μ)
+  requires invariant : LeftInvariant(G, X, μ)
+  requires subgroupH : Subgroup(H, G)
+  requires subgroupK : Subgroup(K, G)
+  requires open : H ∈ TopologicalSpace.opens(X)
+  requires compact : Compact(subspace(X, K))
+  shows ennMul(ennOfReal(realNat(cardinality(relCosetsIn(G, H, K)))), μ(H ∩ K)) = μ(K) ∧
+    (μ(K) = ennOfReal(realOne) →
+      μ(H ∩ K) = ennOfReal(realInvValue(realNat(cardinality(relCosetsIn(G, H, K))))))
+proof
+  sorry
+
+end HeckeOperators
+
+-- Section: Gelfand's trick
+-- ColumnLattices.lean, IsBiInvariant.heckeFun_adjoint: for O a valuation
+-- subring of F, K = GL_n(O), f K-bi-invariant on finitely many cosets, B
+-- a GL_n(F)-invariant pairing σ-semilinear in the first variable, and
+-- K-fixed v, v′: f*(g) = σ(f(g⁻¹)) is bi-invariant and
+-- B(f v, v′) = B(v, f* v′).
+theorem IsBiInvariant.heckeFun_adjoint (F O n A W W2 Z π π2 σ B f v v2 : Set)
+  requires field : Field(F)
+  requires subring : Subring(F, O)
+  requires valuation : ∀ x ∈ Ring.carrier(F), x ∈ O ∨ ∃ y ∈ O, call2(Ring.mul(F), x, y) = Ring.one(F)
+  requires finite : Finite(n)
+  requires ring : CommRing(A)
+  requires rep : GroupRep(generalLinearGroup(F, n), A, W, π)
+  requires rep2 : GroupRep(generalLinearGroup(F, n), A, W2, π2)
+  requires moduleZ : Module(Z, A)
+  requires semilinear : RingHom(σ, A, A)
+  requires pairing : ∀ x ∈ Module.carrier(W), LinearMap(B(x), W2, A, Z)
+  requires additive : ∀ x ∈ Module.carrier(W), ∀ x2 ∈ Module.carrier(W), ∀ y ∈ Module.carrier(W2),
+    B(Module.add(W)(x, x2))(y) = Module.add(Z)(B(x)(y), B(x2)(y))
+  requires semi : ∀ a ∈ Ring.carrier(A), ∀ x ∈ Module.carrier(W), ∀ y ∈ Module.carrier(W2),
+    B(Module.smul(W)(a, x))(y) = Module.smul(Z)(σ(a), B(x)(y))
+  requires invariant : ∀ g ∈ invertibleMatrices(F, n), ∀ x ∈ Module.carrier(W),
+    ∀ y ∈ Module.carrier(W2), B(π(g)(x))(π2(g)(y)) = B(x)(y)
+  requires values : FunctionBetween(f, invertibleMatrices(F, n), Ring.carrier(A))
+  requires bi : IsBiInvariant(generalLinearGroup(F, n), csGELAIntGL(F, n, O), A, f)
+  requires fixed : v ∈ fixedSpace(generalLinearGroup(F, n), csGELAIntGL(F, n, O), W, π)
+  requires fixed2 : v2 ∈ fixedSpace(generalLinearGroup(F, n), csGELAIntGL(F, n, O), W2, π2)
+  shows IsBiInvariant(generalLinearGroup(F, n), csGELAIntGL(F, n, O), A,
+      adjointFunction(generalLinearGroup(F, n), σ, f)) ∧
+    B(heckeFun(generalLinearGroup(F, n), csGELAIntGL(F, n, O), A, W, π, f, v))(v2) =
+      B(v)(heckeFun(generalLinearGroup(F, n), csGELAIntGL(F, n, O), A, W2, π2,
+        adjointFunction(generalLinearGroup(F, n), σ, f), v2))
+proof
+  sorry
+
+-- ColumnLattices.lean, IsBiInvariant.heckeFun_comm (Gelfand's trick;
+-- commutativity of the spherical Hecke algebra of GL_n): K-bi-invariant
+-- f, f′ on finitely many cosets commute on K-fixed vectors.
+theorem IsBiInvariant.heckeFun_comm (F O n A W π f f2 v : Set)
+  requires field : Field(F)
+  requires subring : Subring(F, O)
+  requires valuation : ∀ x ∈ Ring.carrier(F), x ∈ O ∨ ∃ y ∈ O, call2(Ring.mul(F), x, y) = Ring.one(F)
+  requires finite : Finite(n)
+  requires ring : CommRing(A)
+  requires rep : GroupRep(generalLinearGroup(F, n), A, W, π)
+  requires values : FunctionBetween(f, invertibleMatrices(F, n), Ring.carrier(A))
+  requires values2 : FunctionBetween(f2, invertibleMatrices(F, n), Ring.carrier(A))
+  requires bi : IsBiInvariant(generalLinearGroup(F, n), csGELAIntGL(F, n, O), A, f)
+  requires bi2 : IsBiInvariant(generalLinearGroup(F, n), csGELAIntGL(F, n, O), A, f2)
+  requires fixed : v ∈ fixedSpace(generalLinearGroup(F, n), csGELAIntGL(F, n, O), W, π)
+  shows heckeFun(generalLinearGroup(F, n), csGELAIntGL(F, n, O), A, W, π, f,
+      heckeFun(generalLinearGroup(F, n), csGELAIntGL(F, n, O), A, W, π, f2, v)) =
+    heckeFun(generalLinearGroup(F, n), csGELAIntGL(F, n, O), A, W, π, f2,
+      heckeFun(generalLinearGroup(F, n), csGELAIntGL(F, n, O), A, W, π, f, v))
+proof
+  sorry
+
+section Partners
+variable (R O : Set)
+hypothesis ring : CommRing(R)
+hypothesis subring : Subring(R, O)
+
+-- Section: Column blocks of GL_n(O)
+-- PartnerAlgebra.lean, invFirstRows_mul_firstCols, invLastRows_mul_firstCols:
+-- (rows b of k⁻¹)(columns b of k) = 1 and (rows a of k⁻¹)(columns b of k) = 0.
+theorem firstCols.products (a b n e k : Set)
+  requires finiteN : Finite(n)
+  requires splitting : BijectiveBetween(e, b ⊎ a, n)
+  requires member : k ∈ invertibleMatrices(R, n)
+  shows matMul(R, b, n, b, invFirstRows(R, b, n, e, k), firstCols(R, b, n, e, k)) = matOne(R, b) ∧
+    matMul(R, a, n, b, invLastRows(R, a, n, e, k), firstCols(R, b, n, e, k)) =
+      matZero(R, a, b)
+proof
+  sorry
+
+-- PartnerAlgebra.lean, hasLeftInv_invLastRows_transpose: (invLastRows e k)ᵀ
+-- has a left inverse.
+theorem invLastRows.transpose_left_inverse (a b n e k : Set)
+  requires finiteN : Finite(n)
+  requires splitting : BijectiveBetween(e, b ⊎ a, n)
+  requires member : k ∈ invertibleMatrices(R, n)
+  shows ∃ L ∈ matrixSpace(R, a, n),
+    matMul(R, a, n, a, L, matTranspose(R, a, n, invLastRows(R, a, n, e, k))) = matOne(R, a)
+proof
+  sorry
+
+-- PartnerAlgebra.lean, IsPrimitiveMatrix.mul_iff: for y primitive, yx is
+-- primitive iff x is.
+theorem csGELAIsPrimitiveMatrix.mul_iff (n b a y x : Set)
+  requires finiteN : Finite(n)
+  requires finiteB : Finite(b)
+  requires matrixY : y ∈ matrixSpace(R, n, b)
+  requires matrixX : x ∈ matrixSpace(R, b, a)
+  requires primitive : csGELAIsPrimitiveMatrix(R, O, n, b, y)
+  shows csGELAIsPrimitiveMatrix(R, O, n, a, matMul(R, n, b, a, y, x)) ↔
+    csGELAIsPrimitiveMatrix(R, O, b, a, x)
+proof
+  sorry
+
+-- PartnerAlgebra.lean, isPrimitiveMatrix_iff_mem_intGL,
+-- isPrimitiveMatrix_firstCols: k ∈ GL_n(R) is primitive iff k ∈ GL_n(O),
+-- and then its first columns are primitive.
+theorem csGELAIsPrimitiveMatrix.intGL (a b n e k : Set)
+  requires finiteN : Finite(n)
+  requires splitting : BijectiveBetween(e, b ⊎ a, n)
+  requires member : k ∈ invertibleMatrices(R, n)
+  shows (csGELAIsPrimitiveMatrix(R, O, n, n, k) ↔ k ∈ csGELAIntGL(R, n, O)) ∧
+    (k ∈ csGELAIntGL(R, n, O) → csGELAIsPrimitiveMatrix(R, O, n, b, firstCols(R, b, n, e, k)))
+proof
+  sorry
+
+-- PartnerAlgebra.lean, exists_invLastRows_iff_transpose: x = invLastRows e k
+-- for some k ∈ GL_n(O) iff xᵀ = firstCols (e ∘ swap) k′ for some
+-- k′ ∈ GL_n(O).
+theorem invLastRows.exists_iff_transpose (a b n e x : Set)
+  requires finiteN : Finite(n)
+  requires splitting : BijectiveBetween(e, b ⊎ a, n)
+  requires matrix : x ∈ matrixSpace(R, a, n)
+  shows (∃ k ∈ csGELAIntGL(R, n, O), x = invLastRows(R, a, n, e, k)) ↔
+    (∃ k ∈ csGELAIntGL(R, n, O), matTranspose(R, a, n, x) =
+      firstCols(R, a, n, compose(e, sumSwap(a, b), a ⊎ b, b ⊎ a, n), k))
+proof
+  sorry
+
+-- PartnerAlgebra.lean, det_fromRows_invLastRows:
+-- det([s; invLastRows e k] reindexed by e⁻¹) · det k = det(s · firstCols e k).
+theorem invLastRows.det_fromRows (a b n e k s : Set)
+  requires finiteN : Finite(n)
+  requires finiteA : Finite(a)
+  requires finiteB : Finite(b)
+  requires splitting : BijectiveBetween(e, b ⊎ a, n)
+  requires member : k ∈ invertibleMatrices(R, n)
+  requires matrix : s ∈ matrixSpace(R, b, n)
+  shows matDet(R, n, submatrix(R, n, n, fromRows(R, b, a, n, s, invLastRows(R, a, n, e, k)),
+      splittingInverse(b, a, e), identity(n))) * matDet(R, n, k) =
+    matDet(R, b, matMul(R, b, n, b, s, firstCols(R, b, n, e, k)))
+proof
+  sorry
+
+-- PartnerAlgebra.lean, firstCols_mul_invFirstRows: if (invLastRows e k) y
+-- = 0 then (firstCols e k)(invFirstRows e k) y = y.
+theorem firstCols.mul_invFirstRows (a b n e k m y : Set)
+  requires finiteN : Finite(n)
+  requires finiteA : Finite(a)
+  requires finiteB : Finite(b)
+  requires splitting : BijectiveBetween(e, b ⊎ a, n)
+  requires member : k ∈ invertibleMatrices(R, n)
+  requires matrix : y ∈ matrixSpace(R, n, m)
+  requires kernel : matMul(R, a, n, m, invLastRows(R, a, n, e, k), y) = matZero(R, a, m)
+  shows matMul(R, n, b, m, firstCols(R, b, n, e, k),
+    matMul(R, b, n, m, invFirstRows(R, b, n, e, k), y)) = y
+proof
+  sorry
+
+-- PartnerAlgebra.lean, exists_firstCols_eq_mul: for g ∈ GL_b(O),
+-- f ∈ GL_a(O), k ∈ GL_n(O) some j ∈ GL_n(O) has firstCols e j =
+-- (firstCols e k) g, invLastRows e j = f (invLastRows e k) and
+-- det j det f = det k det g.
+theorem firstCols.exists_eq_mul (a b n e k g f : Set)
+  requires finiteN : Finite(n)
+  requires finiteA : Finite(a)
+  requires finiteB : Finite(b)
+  requires splitting : BijectiveBetween(e, b ⊎ a, n)
+  requires memberG : g ∈ csGELAIntGL(R, b, O)
+  requires memberF : f ∈ csGELAIntGL(R, a, O)
+  requires memberK : k ∈ csGELAIntGL(R, n, O)
+  shows ∃ j ∈ csGELAIntGL(R, n, O),
+    firstCols(R, b, n, e, j) = matMul(R, n, b, b, firstCols(R, b, n, e, k), g) ∧
+    invLastRows(R, a, n, e, j) = matMul(R, a, a, n, f, invLastRows(R, a, n, e, k)) ∧
+    matDet(R, n, j) * matDet(R, a, f) = matDet(R, n, k) * matDet(R, b, g)
+proof
+  sorry
+
+-- PartnerAlgebra.lean, IsValuationPair.exists_firstCols_iff: over a
+-- valuation pair, y is the b-columns of some k ∈ GL_n(O) iff y is
+-- primitive.
+theorem csGELAIsValuationPair.exists_firstCols_iff (a b n e y : Set)
+  requires finiteN : Finite(n)
+  requires finiteA : Finite(a)
+  requires finiteB : Finite(b)
+  requires splitting : BijectiveBetween(e, b ⊎ a, n)
+  requires pair : csGELAIsValuationPair(R, O)
+  requires matrix : y ∈ matrixSpace(R, n, b)
+  shows (∃ k ∈ csGELAIntGL(R, n, O), y = firstCols(R, b, n, e, k)) ↔
+    csGELAIsPrimitiveMatrix(R, O, n, b, y)
+proof
+  sorry
+
+-- Section: Partners
+-- PartnerAlgebra.lean, IsPartner.left_mul: χ(det g)Φ(gx) = Φ(x) for
+-- g ∈ GL_a(O); IsPartner.right_mul: Ψ(yg)χ(det g) = Ψ(y) for g ∈ GL_b(O).
+theorem IsPartner.invariance (a b n e χ Φ Ψ g x h y : Set)
+  requires finiteN : Finite(n)
+  requires finiteA : Finite(a)
+  requires finiteB : Finite(b)
+  requires splitting : BijectiveBetween(e, b ⊎ a, n)
+  requires character : FunctionBetween(χ, R.carrier, complexCarrier)
+  requires one : χ(R.one) = complexOne
+  requires multiplicative : ∀ u ∈ R.carrier, ∀ w ∈ R.carrier, χ(u * w) = complexMul(χ(u), χ(w))
+  requires partner : IsPartner(R, O, a, b, n, e, χ, Φ, Ψ)
+  requires memberG : g ∈ csGELAIntGL(R, a, O)
+  requires matrixX : x ∈ matrixSpace(R, a, n)
+  requires memberH : h ∈ csGELAIntGL(R, b, O)
+  requires matrixY : y ∈ matrixSpace(R, n, b)
+  shows complexMul(χ(matDet(R, a, g)), Φ(matMul(R, a, a, n, g, x))) = Φ(x) ∧
+    complexMul(Ψ(matMul(R, n, b, b, y, h)), χ(matDet(R, b, h))) = Ψ(y)
+proof
+  sorry
+
+end Partners
+
+-- PartnerAlgebra.lean, IsPartner.lift_of_reduction: for a surjective local
+-- ring map π : O → R from a subring O of F and χ′(u) = χ(π u) on units,
+-- partners for O = R lift to partners for O ⊆ F (liftIntegralFn).
+theorem IsPartner.lift_of_reduction (F O R a b n e π χ χ2 Φ Ψ : Set)
+  requires ringF : CommRing(F)
+  requires subring : Subring(F, O)
+  requires ringR : CommRing(R)
+  requires finiteN : Finite(n)
+  requires finiteA : Finite(a)
+  requires finiteB : Finite(b)
+  requires splitting : BijectiveBetween(e, b ⊎ a, n)
+  requires hom : RingHom(π, subringRing(F, O), R)
+  requires local : ∀ u ∈ O, RingUnit(R, π(u)) → RingUnit(subringRing(F, O), u)
+  requires surjective : SurjectiveBetween(π, O, Ring.carrier(R))
+  requires units : ∀ u ∈ O, RingUnit(subringRing(F, O), u) → χ2(u) = χ(π(u))
+  requires partner : IsPartner(R, Ring.carrier(R), a, b, n, e, χ, Φ, Ψ)
+  shows IsPartner(F, O, a, b, n, e, χ2,
+    liftIntegralFn(F, R, O, a, n, π, complexCarrier, complexZero, Φ),
+    liftIntegralFn(F, R, O, n, b, π, complexCarrier, complexZero, Ψ))
+proof
+  sorry
+
+-- Section: The adelic unitary group
+-- ElementOfMatrix.lean, G.ofMat, G.mat_ofMat: an adelic matrix m with
+-- mᴴ ε m = ε, ε = stdForm(s), is an element of the adelic unitary group of
+-- the signs s.
+theorem stdForm.unitary_of_gram (E Φ n s m : Set)
+  requires cm : CMType(E, Φ)
+  requires finite : Finite(n)
+  requires signs : SignsOn(n, s)
+  requires matrix : m ∈ matrixSpace(cmAdeleRing(E, Φ), n, n)
+  requires gram : gramMatrix(cmAdeleRing(E, Φ), cmAdeleStar(E, Φ), n, n, n, stdForm(E, Φ, n, s),
+    m, m) = stdForm(E, Φ, n, s)
+  shows m ∈ formUnitaryMatrices(cmAdeleRing(E, Φ), cmAdeleStar(E, Φ), n, stdForm(E, Φ, n, s))
+proof
+  sorry

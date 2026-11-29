@@ -1,0 +1,528 @@
+-- The rest of ZerosCostDegree and its companions: linear substitution of
+-- variables X_b ↦ Σ_t z_{tb} X_t with its laws (identity, products,
+-- coefficient maps, homogeneity), symmetric powers of a matrix in the
+-- monomial basis, the Fock pairing on monomials and its adjunction with
+-- linear substitution, the combinatorial Nullstellensatz with
+-- multiplicity (vanishing to order d at enough points forces a monomial
+-- of weighted degree at least d); the jet chain rule for a linear
+-- substitution and invariance of jets under renaming; and the depth
+-- bounds for series over ℂ_p (large splits, carried series, lowest terms,
+-- coefficients of g(Σ c_x z_x)).
+-- Source: grh-compact/src/Lib/General/Algebra/ZerosCostDegree.lean
+-- (genericMatrixAt_map_evalMat, jet_monomial, jet_mul_X,
+-- fockPairing_monomial, fockPairing_C, fockPairing_mul_X, linSubst,
+-- fockPairing_linSubst, linSubst_one, linSubst_mul, map_linSubst,
+-- Monomials, Monomials.isHomogeneous_linSubst,
+-- sum_monomials_eq_of_isHomogeneous, symPowMatrix, symPowMatrix_map,
+-- exponentOf, polyOfCoeffs, exists_le_cost_of_vanishing),
+-- Lib/General/Algebra/JetChainRule.lean (mem_range_seriesToCp, map_pderiv,
+-- isUnit_integer_iff_norm_eq_one, constantCoeff_linearSeries,
+-- jet_subst_linearSeries), Lib/General/Algebra/JetRename.lean (jet_rename),
+-- Lib/General/Algebra/DepthBounds.lean (HasLargeSplit.mono,
+-- HasLargeSplit.mul, IsCarriedBy, IsCarriedBy.mul, IsLowestTerm,
+-- IsLowestTerm.mul, coeff_subst_linearSeries, rescale_subst_linearSeries).
+-- Stated elsewhere: the definitions of ZerosCostDegree.lean (borelMul,
+-- diagramWeight, MatrixPoly, Tableau, jet, fockPairing, minor, nabla,
+-- tableauPoly, IsStdTableauSet, StdTableau, rankAt, WeylIndexFam,
+-- WeylIndex, nablaFam, nablaBasis, highestPoly, detPow, genericMatrixAt,
+-- hookNumber, schurDetExp, FitsRanks, rowSubst, permArray, schur,
+-- tableauWeight, weylKernel, weylGram, toPoly, weylEval, weylGramOver) in
+-- GRH.GLn.Tableaux; PolyRep.alternant in GRH.DiscreteSeries.Character;
+-- linearSeries and the substitution g(Σ c_x z_x) (linearSubst) in
+-- GRH.CM.CurveTheta. jet_eq_sum is the definition of fockJet, linSubst_eq_bind₁
+-- that of linSubstRing, Monomials.degree_eq that of degreeMonomials.
+-- Not stated: pderiv_subst and exists_monomial_max_norm_coeff (they need
+-- substitution of series into multivariate series, MvPowerSeries.subst,
+-- which the blueprint does not define); the abbreviations rowPos,
+-- nablaCombination and evalMat.
+-- Encoding. The source's linSubst z is linSubstRing(R, m, σ, z), the map
+-- R[σ] → R[m]; GRH.Weil.Fock's linSubst is its square complex case. A
+-- series F(M z) for a matrix M is written coefficientwise
+-- (mvSeriesLinSubst): its coefficient at e is Σ_{|d| = |e|} F_d times the
+-- coefficient at e of the substituted monomial. HasLargeSplit (of
+-- Lib/General/LinearAlgebra/PartialDerivComm.lean) is a local stand-in.
+-- The weight of α for the costs 1/κ_u is the real Σ_u α_u/κ_u.
+-- Part of the GRH blueprint (layer 4, Lib/General/Algebra, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Algebra.ZerosCostDegree
+import GRH.GLn.Tableaux
+import GRH.CM.CurveTheta
+
+section ZerosCostDegree
+
+-- Section: Linear substitution of variables
+-- ZerosCostDegree.lean, linSubst z: X_b ↦ Σ_{t ∈ m} z_{tb} X_t, from
+-- R[σ] to R[m], for an m × σ matrix z.
+def linSubstRingTerms (R m z b : Set) : Set :=
+  { (t, call2(Ring.mul(polynomialRing(R, m)), polynomialConstant(R, m)(z[t, b]),
+      X(R, m, t))) | t ∈ m }
+
+def linSubstRingImages (R m σ z : Set) : Set :=
+  { (b, groupFiniteSum(Ring.additive(polynomialRing(R, m)), m,
+      linSubstRingTerms(R, m, z, b))) | b ∈ σ }
+
+def linSubstRing (R m σ z : Set) : Set := mvBind(R, σ, m, linSubstRingImages(R, m, σ, z))
+
+-- ZerosCostDegree.lean, Monomials σ a: the exponents of total degree a.
+def degreeMonomials (σ : Set, a : Nat) : Set :=
+  { d ∈ monomials(σ) | monomialDegree(σ, d) = a }
+
+-- ZerosCostDegree.lean, sum_monomials_eq_of_isHomogeneous: a form of
+-- degree a is Σ_{|β| = a} f_β X^β.
+def formTerms (K σ f : Set, a : Nat) : Set :=
+  { (β, mvMonomial(K, σ, β, f(β))) | β ∈ degreeMonomials(σ, a) }
+
+-- ZerosCostDegree.lean, symPowMatrix a: A ↦ the matrix of linSubst A on
+-- the forms of degree a in the monomial basis, entry (β, α) the
+-- coefficient of X^β in linSubst A (X^α).
+def symPowMatrix (K σ : Set, a : Nat, A : Set) : Set :=
+  { (q, linSubstRing(K, σ, σ, A)(mvMonomial(K, σ, snd(q), Ring.one(K)))(fst(q))) |
+    q ∈ degreeMonomials(σ, a) × degreeMonomials(σ, a) }
+
+section LinSubst
+variable (K σ : Set)
+hypothesis comm : CommRing(K)
+hypothesis finite : Finite(σ)
+
+-- ZerosCostDegree.lean, linSubst_one.
+theorem linSubst_one (f : Set)
+  requires poly : f ∈ Ring.carrier(polynomialRing(K, σ))
+  shows linSubstRing(K, σ, σ, matOne(K, σ))(f) = f
+proof
+  sorry
+
+-- ZerosCostDegree.lean, linSubst_mul: linSubst (A B) = linSubst A ∘
+-- linSubst B.
+theorem linSubst_mul (A B f : Set)
+  requires matA : A ∈ matrixSpace(K, σ, σ)
+  requires matB : B ∈ matrixSpace(K, σ, σ)
+  requires poly : f ∈ Ring.carrier(polynomialRing(K, σ))
+  shows linSubstRing(K, σ, σ, matMul(K, σ, σ, σ, A, B))(f) =
+    linSubstRing(K, σ, σ, A)(linSubstRing(K, σ, σ, B)(f))
+proof
+  sorry
+
+-- ZerosCostDegree.lean, map_linSubst: coefficient maps commute with
+-- linear substitution.
+theorem map_linSubst (S ψ A f : Set)
+  requires commS : CommRing(S)
+  requires hom : RingHom(ψ, K, S)
+  requires matA : A ∈ matrixSpace(K, σ, σ)
+  requires poly : f ∈ Ring.carrier(polynomialRing(K, σ))
+  shows mvMap(K, S, σ, ψ)(linSubstRing(K, σ, σ, A)(f)) =
+    linSubstRing(S, σ, σ, matMap(S, σ, σ, ψ, A))(mvMap(K, S, σ, ψ)(f))
+proof
+  sorry
+
+
+-- ZerosCostDegree.lean, Monomials.isHomogeneous_linSubst: linSubst A sends
+-- a monomial of degree a to a form of degree a.
+theorem Monomials.isHomogeneous_linSubst (A α : Set, a : Nat)
+  requires matA : A ∈ matrixSpace(K, σ, σ)
+  requires degree : α ∈ degreeMonomials(σ, a)
+  shows MvHomogeneous(K, σ, linSubstRing(K, σ, σ, A)(mvMonomial(K, σ, α, Ring.one(K))), a)
+proof
+  sorry
+
+
+theorem sum_monomials_eq_of_isHomogeneous (f : Set, a : Nat)
+  requires homogeneous : MvHomogeneous(K, σ, f, a)
+  shows groupFiniteSum(Ring.additive(polynomialRing(K, σ)), degreeMonomials(σ, a),
+    formTerms(K, σ, f, a)) = f
+proof
+  sorry
+
+
+-- symPowMatrix is a homomorphism of monoids.
+theorem symPowMatrix.monoid_hom (A B : Set, a : Nat)
+  requires matA : A ∈ matrixSpace(K, σ, σ)
+  requires matB : B ∈ matrixSpace(K, σ, σ)
+  shows symPowMatrix(K, σ, a, matOne(K, σ)) = matOne(K, degreeMonomials(σ, a)) ∧
+    symPowMatrix(K, σ, a, matMul(K, σ, σ, σ, A, B)) =
+      matMul(K, degreeMonomials(σ, a), degreeMonomials(σ, a), degreeMonomials(σ, a),
+        symPowMatrix(K, σ, a, A), symPowMatrix(K, σ, a, B))
+proof
+  sorry
+
+-- ZerosCostDegree.lean, symPowMatrix_map.
+theorem symPowMatrix_map (S ψ A : Set, a : Nat)
+  requires commS : CommRing(S)
+  requires hom : RingHom(ψ, K, S)
+  requires matA : A ∈ matrixSpace(K, σ, σ)
+  shows symPowMatrix(S, σ, a, matMap(S, σ, σ, ψ, A)) =
+    matMap(S, degreeMonomials(σ, a), degreeMonomials(σ, a), ψ, symPowMatrix(K, σ, a, A))
+proof
+  sorry
+
+end LinSubst
+
+-- ZerosCostDegree.lean, exponentOf: a family β of exponents indexed by S
+-- read as one exponent on the variables (b, s), and its injectivity.
+def exponentOf (σ S β : Set) : Set := { (v, β(snd(v))(fst(v))) | v ∈ σ × S }
+
+theorem exponentOf.injective (σ S β γ : Set, a : Nat)
+  requires familyβ : β ∈ functionSpace(S, degreeMonomials(σ, a))
+  requires familyγ : γ ∈ functionSpace(S, degreeMonomials(σ, a))
+  requires same : exponentOf(σ, S, β) = exponentOf(σ, S, γ)
+  shows β = γ
+proof
+  sorry
+
+-- ZerosCostDegree.lean, polyOfCoeffs F = Σ_β F(β) x^β over the families β
+-- of degree-a exponents.
+def polyOfCoeffsTerms (R σ S F : Set, a : Nat) : Set :=
+  { (β, mvMonomial(R, σ × S, exponentOf(σ, S, β), F(β))) |
+    β ∈ functionSpace(S, degreeMonomials(σ, a)) }
+
+def polyOfCoeffs (R σ S F : Set, a : Nat) : Set :=
+  groupFiniteSum(Ring.additive(polynomialRing(R, σ × S)),
+    functionSpace(S, degreeMonomials(σ, a)), polyOfCoeffsTerms(R, σ, S, F, a))
+
+-- The assignment z_{τ,b,c} ↦ z(τ)(b, c) of the matrix variables.
+def matrixAssignment (Φ n n2 z : Set) : Set :=
+  { (v, z(fst(v))[fst(snd(v)), snd(snd(v))]) | v ∈ matrixVars(Φ, n, n2) }
+
+-- ZerosCostDegree.lean, genericMatrixAt_map_evalMat: evaluating the
+-- generic matrix at z gives z_τ.
+theorem genericMatrix.map_eval (R Φ n n2 z τ : Set)
+  requires comm : CommRing(R)
+  requires place : τ ∈ Φ
+  requires values : ∀ υ ∈ Φ, z(υ) ∈ matrixSpace(R, n2, n)
+  shows matMap(R, n2, n, evaluationAt(R, matrixVars(Φ, n, n2), matrixAssignment(Φ, n, n2, z)),
+    genericMatrix(R, Φ, n, n2, τ)) = z(τ)
+proof
+  sorry
+
+-- Section: The Fock pairing on monomials
+section Fock
+variable (K I : Set)
+hypothesis comm : CommRing(K)
+
+-- ZerosCostDegree.lean, jet_monomial: jet (a X^α) F = a α! F_α.
+theorem jet_monomial (α a F : Set)
+  requires monomial : α ∈ monomials(I)
+  requires aIn : a ∈ Ring.carrier(K)
+  requires series : F ∈ mvSeriesCarrier(K, I)
+  shows fockJet(K, I, mvMonomial(K, I, α, a), F) =
+    call2(Ring.mul(K), call2(Ring.mul(K), a, schurMonomialFactorial(K, I, α)), F(α))
+proof
+  sorry
+
+-- ZerosCostDegree.lean, jet_mul_X: jet (f Xᵢ) F = jet f (∂ᵢF).
+theorem jet_mul_X (f F i : Set)
+  requires poly : f ∈ Ring.carrier(polynomialRing(K, I))
+  requires series : F ∈ mvSeriesCarrier(K, I)
+  requires variable : i ∈ I
+  shows fockJet(K, I, call2(Ring.mul(polynomialRing(K, I)), f, X(K, I, i)), F) =
+    fockJet(K, I, f, mvSeriesPartial(K, I, i, F))
+proof
+  sorry
+
+-- ZerosCostDegree.lean, fockPairing_monomial: ⟨a y^α, g⟩ = α! a g_α.
+theorem fockPairing_monomial (α a g : Set)
+  requires monomial : α ∈ monomials(I)
+  requires aIn : a ∈ Ring.carrier(K)
+  requires poly : g ∈ Ring.carrier(polynomialRing(K, I))
+  shows fockPairing(K, I, mvMonomial(K, I, α, a), g) =
+    call2(Ring.mul(K), schurMonomialFactorial(K, I, α), call2(Ring.mul(K), a, g(α)))
+proof
+  sorry
+
+-- ZerosCostDegree.lean, fockPairing_C: ⟨a, g⟩ = a g(0).
+theorem fockPairing_C (a g : Set)
+  requires aIn : a ∈ Ring.carrier(K)
+  requires poly : g ∈ Ring.carrier(polynomialRing(K, I))
+  shows fockPairing(K, I, mvC(K, I, a), g) = call2(Ring.mul(K), a, mvConstantCoeff(K, I, g))
+proof
+  sorry
+
+-- ZerosCostDegree.lean, fockPairing_mul_X: ⟨f Xᵢ, g⟩ = ⟨f, ∂ᵢ g⟩.
+theorem fockPairing_mul_X (f g i : Set)
+  requires polyF : f ∈ Ring.carrier(polynomialRing(K, I))
+  requires polyG : g ∈ Ring.carrier(polynomialRing(K, I))
+  requires variable : i ∈ I
+  shows fockPairing(K, I, call2(Ring.mul(polynomialRing(K, I)), f, X(K, I, i)), g) =
+    fockPairing(K, I, f, partialDerivative(K, I, i)(g))
+proof
+  sorry
+
+end Fock
+
+-- ZerosCostDegree.lean, fockPairing_linSubst: ⟨f, linSubst z g⟩ =
+-- ⟨linSubst zᵀ f, g⟩.
+theorem fockPairing_linSubst (R m σ z f g : Set)
+  requires comm : CommRing(R)
+  requires finiteM : Finite(m)
+  requires finiteσ : Finite(σ)
+  requires matrix : z ∈ matrixSpace(R, m, σ)
+  requires polyF : f ∈ Ring.carrier(polynomialRing(R, m))
+  requires polyG : g ∈ Ring.carrier(polynomialRing(R, σ))
+  shows fockPairing(R, m, f, linSubstRing(R, m, σ, z)(g)) =
+    fockPairing(R, σ, linSubstRing(R, σ, m, matTranspose(R, m, σ, z))(f), g)
+proof
+  sorry
+
+-- Section: The combinatorial Nullstellensatz with multiplicity
+-- The weight Σ_u α_u / κ_u of an exponent α for the costs 1/κ_u.
+def costWeightTerms (ι κ α : Set) : Set :=
+  { (u, call2(realMul, realNat(α(u)), realInv(realNat(κ(u))))) | u ∈ ι }
+
+def costWeight (ι κ α : Set) : Set := realFiniteSum(costWeightTerms(ι, κ, α), ι)
+
+-- The boxes {e | e_u < κ_u}, of cardinality ∏ κ_u.
+def costBoxes (ι κ : Set) : Set := { e ∈ functionSpace(ι, ℕ) | ∀ u ∈ ι, e(u) ∈ κ(u) }
+
+-- The ideal of the polynomials vanishing at the point w ∈ K^ι.
+def pointVanishingIdeal (K ι w : Set) : Set :=
+  { f ∈ Ring.carrier(polynomialRing(K, ι)) | evaluationAt(K, ι, w)(f) = Ring.zero(K) }
+
+-- ZerosCostDegree.lean, exists_le_cost_of_vanishing: give u the cost
+-- 1/κ_u; take at least ∏ κ_u distinct points z_t at each of which every
+-- u^{κ_u} agrees with a polynomial g_u of cost below 1. Then every f ≠ 0
+-- vanishing to order d at all z_t has a monomial of cost at least d.
+theorem exists_le_cost_of_vanishing (K ι S κ z f : Set, d : Nat)
+  requires field : Field(K)
+  requires finiteι : Finite(ι)
+  requires finiteS : Finite(S)
+  requires costs : κ : ι → ℕ
+  requires positive : ∀ u ∈ ι, κ(u) ≠ 0
+  requires points : z : S → functionSpace(ι, Ring.carrier(K))
+  requires injective : InjectiveBetween(z, S, functionSpace(ι, Ring.carrier(K)))
+  requires enough : (cardinality(costBoxes(ι, κ)):N) ≤ (cardinality(S):N)
+  requires reduction : ∀ u ∈ ι, ∃ g ∈ Ring.carrier(polynomialRing(K, ι)),
+    (∀ α ∈ mvSupport(K, ι, g), RealLe(costWeight(ι, κ, α), realOne) ∧
+      costWeight(ι, κ, α) ≠ realOne) ∧
+    (∀ t ∈ S, evaluationAt(K, ι, z(t))(g) = Ring.pow(K, z(t)(u), κ(u)))
+  requires poly : f ∈ Ring.carrier(polynomialRing(K, ι))
+  requires nonzero : f ≠ Ring.zero(polynomialRing(K, ι))
+  requires vanishing : ∀ t ∈ S,
+    f ∈ idealPow(polynomialRing(K, ι), pointVanishingIdeal(K, ι, z(t)), d)
+  shows ∃ α ∈ mvSupport(K, ι, f), RealLe(realNat(d), costWeight(ι, κ, α))
+proof
+  sorry
+
+-- Section: Jets and linear substitution
+-- The series F(M z), z_i ↦ Σ_k M_ik z_k, for F in the variables ι and an
+-- ι × κ matrix M, coefficient by coefficient.
+def sameDegreeMonomials (ι κ e : Set) : Set :=
+  { d ∈ monomials(ι) | monomialDegree(ι, d) = monomialDegree(κ, e) }
+
+def mvSeriesLinSubstTerms (R ι κ M F e : Set) : Set :=
+  { (d, call2(Ring.mul(R), F(d), linSubstRing(R, κ, ι, matTranspose(R, ι, κ, M))(
+      mvMonomial(R, ι, d, Ring.one(R)))(e))) |
+    d ∈ sameDegreeMonomials(ι, κ, e) }
+
+def mvSeriesLinSubst (R ι κ M F : Set) : Set :=
+  { (e, groupFiniteSum(Ring.additive(R), sameDegreeMonomials(ι, κ, e),
+      mvSeriesLinSubstTerms(R, ι, κ, M, F, e))) | e ∈ monomials(κ) }
+
+-- JetChainRule.lean, jet_subst_linearSeries: jet_P (F(M z)) =
+-- jet_{linSubst M P} F.
+theorem jet_subst_linearSeries (R ι κ M P F : Set)
+  requires comm : CommRing(R)
+  requires finiteι : Finite(ι)
+  requires finiteκ : Finite(κ)
+  requires matrix : M ∈ matrixSpace(R, ι, κ)
+  requires poly : P ∈ Ring.carrier(polynomialRing(R, κ))
+  requires series : F ∈ mvSeriesCarrier(R, ι)
+  shows fockJet(R, κ, P, mvSeriesLinSubst(R, ι, κ, M, F)) =
+    fockJet(R, ι, linSubstRing(R, ι, κ, M)(P), F)
+proof
+  sorry
+
+-- JetRename.lean, jet_rename: renaming P and F along an injective
+-- e : σ → τ leaves the jet unchanged.
+theorem jet_rename (R σ τ e P F : Set)
+  requires comm : CommRing(R)
+  requires injective : InjectiveBetween(e, σ, τ)
+  requires poly : P ∈ Ring.carrier(polynomialRing(R, σ))
+  requires series : F ∈ mvSeriesCarrier(R, σ)
+  shows fockJet(R, τ, polynomialRename(R, σ, τ, e)(P), mvSeriesRename(R, σ, τ, e, F)) =
+    fockJet(R, σ, P, F)
+proof
+  sorry
+
+-- JetChainRule.lean, map_pderiv: coefficient maps commute with ∂ᵢ.
+theorem map_pderiv (R S Ψ I i f : Set)
+  requires commR : CommRing(R)
+  requires commS : CommRing(S)
+  requires hom : RingHom(Ψ, R, S)
+  requires variable : i ∈ I
+  requires series : f ∈ mvSeriesCarrier(R, I)
+  shows mvSeriesMap(R, S, I, Ψ)(mvSeriesPartial(R, I, i, f)) =
+    mvSeriesPartial(S, I, i, mvSeriesMap(R, S, I, Ψ)(f))
+proof
+  sorry
+
+-- JetChainRule.lean, constantCoeff_linearSeries: Σ c_x X_x has constant
+-- coefficient 0.
+theorem constantCoeff_linearSeries (R I c : Set)
+  requires comm : CommRing(R)
+  requires finite : Finite(I)
+  requires coefficients : c : I → Ring.carrier(R)
+  shows mvSeriesConstantCoeff(I, linearSeries(R, I, c)) = Ring.zero(R)
+proof
+  sorry
+
+-- The series F(a z), all variables rescaled by a (rescale (fun _ ↦ a)).
+def mvRescaleUniform (R I a F : Set) : Set :=
+  { (m, call2(Ring.mul(R), Ring.pow(R, a, monomialDegree(I, m)), F(m))) | m ∈ monomials(I) }
+
+-- Section: Large splits and carried series
+-- STAND-IN for Lib/General/LinearAlgebra/PartialDerivComm.lean,
+-- HasLargeSplit N k D r: D is a sum of k exponents α_b with
+-- r ≤ ∏_b N(α_b), N a nonnegative real function on exponents.
+def csGEZcdSplitColumn (k α x : Set) : Set := { (b, α(b)(x)) | b ∈ k }
+
+def csGEZcdSplitSum (X k α : Set) : Set :=
+  { (x, natSum(k, csGEZcdSplitColumn(k, α, x))) | x ∈ X }
+
+def csGEZcdSplitValues (k Nf α : Set) : Set := { (b, Nf(α(b))) | b ∈ k }
+
+def csGEZcdSplitProduct (k Nf α : Set) : Set :=
+  finiteRingProduct(k, ℝ, realAdd, realZero, realNeg, realMul, realOne,
+    csGEZcdSplitValues(k, Nf, α))
+
+predicate csGEZcdHasLargeSplit (X Nf : Set, k : Nat, D r : Set) :=
+  ∃ α ∈ functionSpace(k, monomials(X)), csGEZcdSplitSum(X, k, α) = D ∧
+    RealLe(r, csGEZcdSplitProduct(k, Nf, α))
+
+-- Section: Series over ℂ_p
+section CpSeries
+variable (p : Nat, E : Set)
+hypothesis closure : PadicAlgebraicClosure(p, E)
+
+-- JetChainRule.lean, mem_range_seriesToCp: a series over ℂ_p comes from
+-- O_C iff all its coefficients have norm ≤ 1.
+theorem mem_range_seriesToCp (f : Set)
+  requires series : f ∈ powerSeriesCarrier(cpField(p, E))
+  shows f ∈ functionImage(seriesMap(cpIntegerRing(p, E), cpField(p, E),
+      identity(cpIntegers(p, E))), powerSeriesCarrier(cpIntegerRing(p, E)),
+      powerSeriesCarrier(cpField(p, E))) ↔
+    (∀ n ∈ ℕ, RealLe(cpNorm(p, E)(f(n)), realOne))
+proof
+  sorry
+
+-- JetChainRule.lean, isUnit_integer_iff_norm_eq_one: c ∈ O_C is a unit iff
+-- ‖c‖ = 1.
+theorem isUnit_integer_iff_norm_eq_one (c : Set)
+  requires member : c ∈ cpIntegers(p, E)
+  shows RingUnit(cpIntegerRing(p, E), c) ↔ cpNorm(p, E)(c) = realOne
+proof
+  sorry
+
+-- DepthBounds.lean, coeff_subst_linearSeries: the coefficient of z^D in
+-- g(Σ c_x z_x) is (∏ c_x^{D_x}) |D|! g_{|D|} / ∏ D_x!.
+def cpMonomialPowers (X c D : Set) : Set :=
+  { (x, Ring.pow(cpField(p, E), c(x), D(x))) | x ∈ X }
+
+def cpMonomialFactorials (X D : Set) : Set :=
+  { (x, natCast(cpField(p, E), D(x) !)) | x ∈ X }
+
+theorem coeff_subst_linearSeries (X c g D : Set)
+  requires finite : Finite(X)
+  requires coefficients : c : X → Ring.carrier(cpField(p, E))
+  requires series : g ∈ powerSeriesCarrier(cpField(p, E))
+  requires monomial : D ∈ monomials(X)
+  shows linearSubst(cpField(p, E), X, g, c)(D) =
+    call2(Ring.mul(cpField(p, E)),
+      call2(Ring.mul(cpField(p, E)),
+        finiteRingProduct(X, Ring.carrier(cpField(p, E)), Ring.add(cpField(p, E)),
+          Ring.zero(cpField(p, E)), Ring.neg(cpField(p, E)), Ring.mul(cpField(p, E)),
+          Ring.one(cpField(p, E)), cpMonomialPowers(p, E, X, c, D)),
+        call2(Ring.mul(cpField(p, E)), natCast(cpField(p, E), monomialDegree(X, D) !),
+          g(monomialDegree(X, D)))),
+      ringInverse(cpField(p, E),
+        finiteRingProduct(X, Ring.carrier(cpField(p, E)), Ring.add(cpField(p, E)),
+          Ring.zero(cpField(p, E)), Ring.neg(cpField(p, E)), Ring.mul(cpField(p, E)),
+          Ring.one(cpField(p, E)), cpMonomialFactorials(p, E, X, D))))
+proof
+  sorry
+
+-- DepthBounds.lean, rescale_subst_linearSeries: rescaling all variables by
+-- a commutes with the substitution: (g(Σ c_x z_x))(a z) = g_a(Σ c_x z_x),
+-- g_a(t) = g(a t).
+theorem rescale_subst_linearSeries (X c g a : Set)
+  requires finite : Finite(X)
+  requires coefficients : c : X → Ring.carrier(cpField(p, E))
+  requires series : g ∈ powerSeriesCarrier(cpField(p, E))
+  requires scalar : a ∈ Ring.carrier(cpField(p, E))
+  shows mvRescaleUniform(cpField(p, E), X, a, linearSubst(cpField(p, E), X, g, c)) =
+    linearSubst(cpField(p, E), X, seriesRescale(cpField(p, E), a, g), c)
+proof
+  sorry
+
+
+
+
+
+
+-- DepthBounds.lean, HasLargeSplit.mono.
+theorem HasLargeSplit.mono (X Nf D r r2 : Set, k : Nat)
+  requires split : csGEZcdHasLargeSplit(X, Nf, k, D, r)
+  requires smaller : RealLe(r2, r)
+  shows csGEZcdHasLargeSplit(X, Nf, k, D, r2)
+proof
+  sorry
+
+-- DepthBounds.lean, HasLargeSplit.mul: splits of D and D′ into k and k′
+-- parts give a split of D + D′ into k + k′ parts with the product bound.
+theorem HasLargeSplit.mul (X Nf D D2 r r2 : Set, k k2 : Nat)
+  requires nonnegative : Nf : monomials(X) → ℝ
+  requires values : ∀ m ∈ monomials(X), RealLe(realZero, Nf(m))
+  requires first : csGEZcdHasLargeSplit(X, Nf, k, D, r)
+  requires second : csGEZcdHasLargeSplit(X, Nf, k2, D2, r2)
+  requires nonnegativeR2 : RealLe(realZero, r2)
+  shows csGEZcdHasLargeSplit(X, Nf, k + k2, monomialMul(X)((D, D2)), call2(realMul, r, r2))
+proof
+  sorry
+
+-- DepthBounds.lean, IsCarriedBy N k H: every exponent α splits into k
+-- exponents on which the product of N is at least ‖H_α‖.
+predicate IsCarriedBy (X Nf : Set, k : Nat, H : Set) :=
+  ∀ α ∈ monomials(X), csGEZcdHasLargeSplit(X, Nf, k, α, cpNorm(p, E)(H(α)))
+
+-- DepthBounds.lean, IsCarriedBy.mul.
+theorem IsCarriedBy.mul (X Nf H H2 : Set, k k2 : Nat)
+  requires nonnegative : Nf : monomials(X) → ℝ
+  requires values : ∀ m ∈ monomials(X), RealLe(realZero, Nf(m))
+  requires seriesH : H ∈ mvSeriesCarrier(cpField(p, E), X)
+  requires seriesH2 : H2 ∈ mvSeriesCarrier(cpField(p, E), X)
+  requires first : IsCarriedBy(p, E, X, Nf, k, H)
+  requires second : IsCarriedBy(p, E, X, Nf, k2, H2)
+  shows IsCarriedBy(p, E, X, Nf, k + k2, mvCauchyProduct(cpField(p, E), X, H, H2))
+proof
+  sorry
+
+end CpSeries
+
+-- DepthBounds.lean, IsLowestTerm w f m c: f agrees with c z^m at every
+-- exponent of w-weight at most that of m.
+def lowestWeightTerms (X w d : Set) : Set := { (x, mul(d(x), w(x))) | x ∈ X }
+
+def weightOf (X w d : Set) : Set := natSum(X, lowestWeightTerms(X, w, d))
+
+predicate IsLowestTerm (R X w f m c : Set) :=
+  ∀ d ∈ monomials(X), (weightOf(X, w, d):N) ≤ (weightOf(X, w, m):N) →
+    f(d) = mvMonomial(R, X, m, c)(d)
+
+-- DepthBounds.lean, IsLowestTerm.mul: lowest terms multiply.
+theorem IsLowestTerm.mul (R X w f g D D2 c c2 : Set)
+  requires comm : CommRing(R)
+  requires finite : Finite(X)
+  requires weights : w : X → ℕ
+  requires seriesF : f ∈ mvSeriesCarrier(R, X)
+  requires seriesG : g ∈ mvSeriesCarrier(R, X)
+  requires monomialD : D ∈ monomials(X)
+  requires monomialD2 : D2 ∈ monomials(X)
+  requires first : IsLowestTerm(R, X, w, f, D, c)
+  requires second : IsLowestTerm(R, X, w, g, D2, c2)
+  shows IsLowestTerm(R, X, w, mvCauchyProduct(R, X, f, g), monomialMul(X)((D, D2)),
+    call2(Ring.mul(R), c, c2))
+proof
+  sorry
+
+end ZerosCostDegree

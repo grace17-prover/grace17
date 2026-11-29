@@ -1,0 +1,262 @@
+-- Smooth and unitary representations of a topological group, the mean
+-- over a compact subgroup and the cyclic span of a vector: the mean is
+-- well defined, fixed by the subgroup, invariant under translating its
+-- argument, the identity on fixed vectors and self-adjoint for an
+-- invariant scalar product; linear maps constant on an orbit take that
+-- value at the mean; cyclic spans are stable under the group and the
+-- mean; the subrepresentation of smooth vectors.
+-- Source: grh-compact/src/Lib/General/Groups/CompactMean.lean
+-- (IsSmoothRep, IsUnitary, compactMean, the HasFiniteType instance,
+-- apply_compactMean, compactMean_apply, map_compactMean_of_const,
+-- map_compactMean_of_factor, compactMean_mem_levelSpace,
+-- compactMean_eq_self, IsUnitary.adjoint_eq_inv,
+-- IsUnitary.compactMean_adjoint), Lib/General/Groups/CyclicSubrep.lean
+-- (cyclicSpan, self_mem_cyclicSpan, apply_mem_cyclicSpan,
+-- compactMean_mem_cyclicSpan, smoothVectorRep and its IsSmoothRep
+-- instance). Skipped (proof-internal): orbit_mem_smoothInvariants and the
+-- Unique instance of the trivial double coset space. GRH.LocalGL.PadicGL
+-- states GLₙ-specific stand-ins (csLGSmoothRep, csLGCompactMean,
+-- csLGIsUnitary, csLGCyclicSpan) of these.
+-- Encoding. A representation is a GroupRep(G, complexRing, W, π) of
+-- GRH.Adelic.Adeles on a complex module W, and (G, X) a topological
+-- group. A vector x is smooth when some open set around 1 fixes it. The
+-- mean over a compact subgroup H, the source's classIntegral over H × H,
+-- is the average of π(h)x over H/K for any subgroup K ⊆ H, open in H,
+-- that fixes x (such K exist for smooth x, H being compact): the value
+-- common to all such K (compactMean.spec). The source's levelSpace ρ H 1
+-- is fixedSpace. A sesquilinear form is a function B(x)(y), conjugate
+-- linear in x; a σ-semilinear map is additive with φ(a v) = σ(a) φ(v).
+-- Part of the GRH blueprint (layer 4, Lib/General, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Groups.CompactMean
+import GRH.Adelic.QuotientMeasure
+
+section CompactMean
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Definitions
+-- The vectors fixed by every element of some open set around 1.
+def smoothVectors (G X W π : Set) : Set :=
+  { x ∈ Module.carrier(W) | ∃ U ∈ TopologicalSpace.opens(X), Group.one(G) ∈ U ∧
+    (∀ g ∈ U, π(g)(x) = x) }
+
+-- CompactMean.lean, IsSmoothRep ρ: every vector is fixed by all g in some
+-- neighbourhood of 1.
+predicate IsSmoothRep (G X W π : Set) :=
+  TopologicalGroup(G, X) ∧ GroupRep(G, complexRing, W, π) ∧
+  smoothVectors(G, X, W, π) = Module.carrier(W)
+
+-- CompactMean.lean, IsUnitary ρ B: B is sesquilinear, positive definite
+-- and invariant under ρ.
+predicate IsUnitary (G W π B : Set) :=
+  (∀ x ∈ Module.carrier(W), LinearMap(B(x), W, complexRing, selfModule(complexRing))) ∧
+  (∀ x ∈ Module.carrier(W), ∀ y ∈ Module.carrier(W), ∀ z ∈ Module.carrier(W),
+    B(call2(Module.add(W), x, y))(z) = ℂ[B(x)(z) + B(y)(z)]) ∧
+  (∀ a ∈ complexCarrier, ∀ x ∈ Module.carrier(W), ∀ z ∈ Module.carrier(W),
+    B(Module.smul(W)(a, x))(z) = ℂ[complexConj(a) * B(x)(z)]) ∧
+  (∀ x ∈ Module.carrier(W), x ≠ Module.zero(W) →
+    complexIm(B(x)(x)) = realZero ∧ (0:R) < complexRe(B(x)(x))) ∧
+  (∀ g ∈ Group.carrier(G), ∀ x ∈ Module.carrier(W), ∀ y ∈ Module.carrier(W),
+    B(π(g)(x))(π(g)(y)) = B(x)(y))
+
+-- The subgroups K ⊆ H, open in H, fixing x: the levels at which the mean
+-- of x over H is a finite average.
+predicate MeanLevel (G X W π H K x : Set) :=
+  Subgroup(K, G) ∧ K ⊆ H ∧ K ∈ TopologicalSpace.opens(subspace(X, H)) ∧
+  x ∈ fixedSpace(G, K, W, π)
+
+-- A natural number read in ℂ.
+def csGENatC (n : Set) : Set := complexOfReal(realNat(n))
+
+-- The value π(h)x common to the h in a coset c = hK, K fixing x.
+def cosetTranslate (W π x c : Set) : Set :=
+  ⋃({ y ∈ Module.carrier(W) | ∃ h ∈ c, y = π(h)(x) })
+
+def cosetTranslateTerms (G W π H K x : Set) : Set :=
+  { (c, cosetTranslate(W, π, x, c)) | c ∈ leftCosets(subgroupGroup(G, H), K) }
+
+-- The average [H : K]⁻¹ Σ_{hK ∈ H/K} π(h)x.
+def meanAtLevel (G W π H K x : Set) : Set :=
+  Module.smul(W)(complexInv(csGENatC(cardinality(leftCosets(subgroupGroup(G, H), K)))),
+    moduleSum(W, leftCosets(subgroupGroup(G, H), K), cosetTranslateTerms(G, W, π, H, K, x)))
+
+-- CompactMean.lean, compactMean ρ H x: the mean of π(h)x over the compact
+-- subgroup H, the value of meanAtLevel common to every level K.
+def compactMean (G X W π H x : Set) : Set :=
+  ⋃({ y ∈ Module.carrier(W) | ∀ K, MeanLevel(G, X, W, π, H, K, x) →
+    y = meanAtLevel(G, W, π, H, K, x) })
+
+-- CyclicSubrep.lean, cyclicSpan ρ y: the span of the translates π(g)y.
+def groupTranslates (G π y : Set) : Set := { π(g)(y) | g ∈ Group.carrier(G) }
+
+def cyclicSpan (G W π y : Set) : Set := moduleSpan(W, complexRing, groupTranslates(G, π, y))
+
+-- CyclicSubrep.lean, smoothVectorRep ρ: ρ restricted to the submodule of
+-- smooth vectors.
+def smoothVectorModule (G X W π : Set) : Set :=
+  submoduleModule(W, complexRing, smoothVectors(G, X, W, π))
+
+def smoothVectorRep (G X W π : Set) : Set :=
+  { (g, restrict(π(g), smoothVectors(G, X, W, π))) | g ∈ Group.carrier(G) }
+
+-- Section: The mean over a compact subgroup
+section Mean
+variable (G X W π H : Set)
+hypothesis smooth : IsSmoothRep(G, X, W, π)
+hypothesis subgroup : Subgroup(H, G)
+hypothesis compact : Compact(subspace(X, H))
+
+-- compactMean is well defined: x has a level, every level gives the same
+-- average, and the mean is a vector of W.
+theorem compactMean.spec (x : Set)
+  requires member : x ∈ Module.carrier(W)
+  shows (∃ K, MeanLevel(G, X, W, π, H, K, x)) ∧
+    (∀ K, MeanLevel(G, X, W, π, H, K, x) → compactMean(G, X, W, π, H, x) = meanAtLevel(G, W, π, H, K, x)) ∧
+    compactMean(G, X, W, π, H, x) ∈ Module.carrier(W)
+proof
+  sorry
+
+-- CompactMean.lean, apply_compactMean: the mean is fixed by H.
+theorem compactMean.apply (h x : Set)
+  requires inH : h ∈ H
+  requires member : x ∈ Module.carrier(W)
+  shows π(h)(compactMean(G, X, W, π, H, x)) = compactMean(G, X, W, π, H, x)
+proof
+  sorry
+
+-- CompactMean.lean, compactMean_apply: the mean of π(h)x is the mean of
+-- x.
+theorem compactMean.of_apply (h x : Set)
+  requires inH : h ∈ H
+  requires member : x ∈ Module.carrier(W)
+  shows compactMean(G, X, W, π, H, π(h)(x)) = compactMean(G, X, W, π, H, x)
+proof
+  sorry
+
+-- CompactMean.lean, map_compactMean_of_const: a σ-semilinear map φ with
+-- φ(π(h)x) = c for all h ∈ H takes the value c at the mean of x.
+theorem compactMean.map_of_const (W2 σ φ c x : Set)
+  requires module2 : Module(W2, complexRing)
+  requires ringHom : RingHom(σ, complexRing, complexRing)
+  requires function : FunctionBetween(φ, Module.carrier(W), Module.carrier(W2))
+  requires additive : ∀ v ∈ Module.carrier(W), ∀ w ∈ Module.carrier(W),
+    φ(call2(Module.add(W), v, w)) = call2(Module.add(W2), φ(v), φ(w))
+  requires semilinear : ∀ a ∈ complexCarrier, ∀ v ∈ Module.carrier(W),
+    φ(Module.smul(W)(a, v)) = Module.smul(W2)(σ(a), φ(v))
+  requires member : x ∈ Module.carrier(W)
+  requires constant : ∀ h ∈ H, φ(π(h)(x)) = c
+  shows φ(compactMean(G, X, W, π, H, x)) = c
+proof
+  sorry
+
+-- CompactMean.lean, map_compactMean_of_factor: let φ be linear and
+-- invariant under a subgroup K. If each k ∈ H has some u with
+-- gug⁻¹ ∈ K and π(u⁻¹k)x = x, then φ(π(g) x̄) = φ(π(g)x) for x̄ the mean
+-- of x over H.
+theorem compactMean.map_of_factor (W2 φ K g x : Set)
+  requires linear : LinearMap(φ, W, complexRing, W2)
+  requires invariant : ∀ k ∈ K, ∀ z ∈ Module.carrier(W), φ(π(k)(z)) = φ(z)
+  requires memberG : g ∈ Group.carrier(G)
+  requires member : x ∈ Module.carrier(W)
+  requires factor : ∀ k ∈ H, ∃ u ∈ Group.carrier(G),
+    Group.mul(G)(Group.mul(G)(g, u), Group.inv(G)(g)) ∈ K ∧
+    π(Group.mul(G)(Group.inv(G)(u), k))(x) = x
+  shows φ(π(g)(compactMean(G, X, W, π, H, x))) = φ(π(g)(x))
+proof
+  sorry
+
+-- CompactMean.lean, compactMean_mem_levelSpace and compactMean_eq_self:
+-- the mean lies in the H-fixed vectors, and is the identity on them.
+theorem compactMean.mem_fixedSpace (x : Set)
+  requires member : x ∈ Module.carrier(W)
+  shows compactMean(G, X, W, π, H, x) ∈ fixedSpace(G, H, W, π)
+proof
+  sorry
+
+theorem compactMean.eq_self (x : Set)
+  requires fixed : x ∈ fixedSpace(G, H, W, π)
+  shows compactMean(G, X, W, π, H, x) = x
+proof
+  sorry
+
+-- CompactMean.lean, IsUnitary.compactMean_adjoint: for an invariant
+-- scalar product B the mean is self-adjoint.
+theorem IsUnitary.compactMean_adjoint (B x y : Set)
+  requires unitary : IsUnitary(G, W, π, B)
+  requires memberX : x ∈ Module.carrier(W)
+  requires memberY : y ∈ Module.carrier(W)
+  shows B(compactMean(G, X, W, π, H, x))(y) = B(x)(compactMean(G, X, W, π, H, y))
+proof
+  sorry
+
+-- CyclicSubrep.lean, compactMean_mem_cyclicSpan: the mean of a translate
+-- of a vector of the cyclic span of y stays in it.
+theorem compactMean.mem_cyclicSpan (y g x : Set)
+  requires memberY : y ∈ Module.carrier(W)
+  requires memberG : g ∈ Group.carrier(G)
+  requires inSpan : x ∈ cyclicSpan(G, W, π, y)
+  shows compactMean(G, X, W, π, H, π(g)(x)) ∈ cyclicSpan(G, W, π, y)
+proof
+  sorry
+
+end Mean
+
+-- CompactMean.lean, the HasFiniteType instance: a compact group has
+-- finitely many classes {1}\G/G.
+theorem HasFiniteType.of_compact (G X : Set)
+  requires top : TopologicalGroup(G, X)
+  requires compact : Compact(X)
+  shows HasFiniteType(G, X, {Group.one(G)}, Group.carrier(G))
+proof
+  sorry
+
+-- CompactMean.lean, IsUnitary.adjoint_eq_inv: for an invariant scalar
+-- product, B(π(g)x, y) = B(x, π(g⁻¹)y).
+theorem IsUnitary.adjoint_eq_inv (G W π B g x y : Set)
+  requires rep : GroupRep(G, complexRing, W, π)
+  requires unitary : IsUnitary(G, W, π, B)
+  requires memberG : g ∈ Group.carrier(G)
+  requires memberX : x ∈ Module.carrier(W)
+  requires memberY : y ∈ Module.carrier(W)
+  shows B(π(g)(x))(y) = B(x)(π(Group.inv(G)(g))(y))
+proof
+  sorry
+
+-- Section: Cyclic spans and smooth vectors
+-- CyclicSubrep.lean, self_mem_cyclicSpan and apply_mem_cyclicSpan: y lies
+-- in its cyclic span, which is stable under every π(g).
+theorem cyclicSpan.self_mem (G W π y : Set)
+  requires rep : GroupRep(G, complexRing, W, π)
+  requires member : y ∈ Module.carrier(W)
+  shows y ∈ cyclicSpan(G, W, π, y)
+proof
+  sorry
+
+theorem cyclicSpan.apply_mem (G W π y g x : Set)
+  requires rep : GroupRep(G, complexRing, W, π)
+  requires member : y ∈ Module.carrier(W)
+  requires memberG : g ∈ Group.carrier(G)
+  requires inSpan : x ∈ cyclicSpan(G, W, π, y)
+  shows π(g)(x) ∈ cyclicSpan(G, W, π, y)
+proof
+  sorry
+
+-- CyclicSubrep.lean, smoothVectorRep and its IsSmoothRep instance: the
+-- smooth vectors form a submodule stable under π, and π restricted to it
+-- is a smooth representation.
+theorem smoothVectorRep.smooth (G X W π : Set)
+  requires top : TopologicalGroup(G, X)
+  requires rep : GroupRep(G, complexRing, W, π)
+  shows SubmoduleOf(smoothVectors(G, X, W, π), W, complexRing) ∧
+    (∀ g ∈ Group.carrier(G), ∀ x ∈ smoothVectors(G, X, W, π),
+      π(g)(x) ∈ smoothVectors(G, X, W, π)) ∧
+    IsSmoothRep(G, X, smoothVectorModule(G, X, W, π), smoothVectorRep(G, X, W, π))
+proof
+  sorry
+
+end CompactMean
