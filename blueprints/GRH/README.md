@@ -563,9 +563,9 @@ graph TD
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
 | GRH.Proof.Data.AdmissibleData | 30 | 21 | 9 |
 | GRH.Proof.Data.DataExist | 2 | 0 | 2 |
-| GRH.Proof.Data.Different | 14 | 7 | 7 |
-| GRH.Proof.Data.Magnitudes | 11 | 0 | 11 |
-| GRH.Proof.Data.tkLScales | 15 | 11 | 4 |
+| GRH.Proof.Data.Different | 16 | 12 | 4 |
+| GRH.Proof.Data.Magnitudes | 63 | 57 | 6 |
+| GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
 | GRH.Proof.Endgame.CriterionTools | 17 | 17 | 0 |
 | GRH.Proof.Endgame.LongForms | 2 | 0 | 2 |
 | GRH.Proof.Endgame.OneSidedCriterion | 1 | 1 | 0 |
@@ -575,8 +575,8 @@ graph TD
 | GRH.Proof.Endgame.PolarReal | 30 | 30 | 0 |
 | GRH.Proof.Endgame.PolarTools | 74 | 74 | 0 |
 | GRH.Proof.Endgame.PrimeError | 11 | 9 | 2 |
-| GRH.Proof.Endgame.ShortAndEnough | 5 | 0 | 5 |
-| GRH.Proof.Endgame.tkLStar | 4 | 2 | 2 |
+| GRH.Proof.Endgame.ShortAndEnough | 30 | 24 | 6 |
+| GRH.Proof.Endgame.tkLStar | 4 | 3 | 1 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 0 | 1 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 0 | 0 | 0 |
@@ -638,5 +638,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13238** | **9348** | **3890** |
+| **total** | **13337** | **9459** | **3878** |
 <!-- /blueprint-status -->
