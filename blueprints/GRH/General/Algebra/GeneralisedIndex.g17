@@ -1,0 +1,275 @@
+-- The generalised index of an adelic pair R ⊂ A: integral matrices have
+-- integral determinant and adjugate; the index of a unit of R is at least
+-- 1; the index is invariant under the involution; the lattice spanned by
+-- the columns of M ∈ GLₙ(A) has index the index of det M; the integral
+-- finite adeles of a stably unramified CM field form an adelic pair, and
+-- the index of a field element is its absolute norm; relative indices
+-- along maps; the index of det(Jᴴ H J); and the column lattice of the
+-- preimage lattice of a left invertible matrix.
+-- Source: grh-compact/src/Lib/General/Algebra/GeneralisedIndex.lean
+-- (IsIntMatrix.det_mem, IsIntMatrix.adjugate, one_le_genIndex,
+-- genIndex_star, submoduleIndex_colLattice_div,
+-- submoduleIndex_colLattice_intVectors) and
+-- Lib/General/Algebra/LatticeComplement.lean (isAdelic_Ô,
+-- genIndex_algebraMap, genIndex_natCast, Filling.submoduleIndex_dvd_of_le,
+-- ne_zero_and_le_of_dvd, genIndex_det_conj,
+-- exists_preimageLattice_eq_colLattice).
+-- Not stated: genIndex_det_conj_of_isIntMatrix,
+-- exists_isPrimitiveMatrix_mul_fromBlocks and
+-- Filling.jacobi_perp_discriminant of LatticeComplement.lean.
+-- Encoding. genIndex, IsAdelic, IsIntMatrix, intVectors, colLattice,
+-- preimageLattice, submoduleIndex and IsPrimitiveMatrix belong to
+-- Lib/General/Measure/HaarModulus.lean and
+-- Lib/General/LinearAlgebra/AdelicRingDefs.lean (and
+-- Lib/Adelic/Witt/FrameAction.lean), stated concurrently elsewhere; they
+-- are local stand-ins here. The stand-in index of a unit a is
+-- [R : R ∩ aR] / [aR : R ∩ aR], which is the source's inverse Haar
+-- modulus for a compact open R (genIndex_eq_card,
+-- inv_distribHaarChar_eq_relIndex_div); non-units have index 0. The
+-- stand-in adelic pair replaces "R compact open in a locally compact
+-- Polish ring" by the finiteness of those relative indices; the
+-- involution (StarRing A) is a ring automorphism σ with σ ∘ σ = id.
+-- relIndex H K is the number of cosets of H ∩ K in K (0 in Lean when
+-- infinite; the statements here carry the finiteness they need). The
+-- integral finite adeles Ô ⊂ 𝔸_f are integralFiniteAdeles(E) in
+-- finiteAdeleRing(E), with conjugation finStar(E).
+-- Part of the GRH blueprint (layer 4, Lib/General/Algebra, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Algebra.GeneralisedIndex
+import GRH.ClassField.SplittingChar
+
+section GeneralisedIndex
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Stand-ins for the adelic-ring definitions
+-- The relative index [K : H ∩ K] of additive subgroups of a ring A:
+-- the number of classes of K modulo H ∩ K (AddSubgroup.relIndex H K).
+def csGEIdxCoset (A H K x : Set) : Set := { y ∈ K | Ring.sub(A, y, x) ∈ H }
+
+def csGEIdxCosets (A H K : Set) : Set := { csGEIdxCoset(A, H, K, x) | x ∈ K }
+
+def csGEIdxRelIndex (A H K : Set) : Set := cardinality(csGEIdxCosets(A, H, K))
+
+-- The multiples a R.
+def csGEIdxMultiples (A Rc a : Set) : Set := { y ∈ Ring.carrier(A) | ∃ r ∈ Rc, y = call2(Ring.mul(A), a, r) }
+
+-- STAND-IN for Lib/General/Measure/HaarModulus.lean, genIndex: for a unit a
+-- of A, [R : R ∩ aR] / [aR : R ∩ aR]; 0 for a non-unit.
+def csGEIdxGenIndexValue (A Rc a : Set) : Set :=
+  R[realNat(csGEIdxRelIndex(A, csGEIdxMultiples(A, Rc, a), Rc)) *
+    realInv(realNat(csGEIdxRelIndex(A, Rc, csGEIdxMultiples(A, Rc, a))))]
+
+def csGEIdxGenIndex (A Rc a : Set) : Set :=
+  ⋃({ t ∈ ℝ | (RingUnit(A, a) ∧ t = csGEIdxGenIndexValue(A, Rc, a)) ∨
+    (¬RingUnit(A, a) ∧ t = realZero) })
+
+-- STAND-IN for Lib/General/Groups/ValuationPair.lean, IsValuationPair R:
+-- for all a, b ∈ A some idempotent e ∈ R has Ra + Rb ⊆ R(a − e(a − b)).
+predicate csGEIdxValuationPair (A Rc : Set) :=
+  ∀ a ∈ Ring.carrier(A), ∀ b ∈ Ring.carrier(A), ∃ e ∈ Rc,
+    call2(Ring.mul(A), e, e) = e ∧
+    (∀ r ∈ Rc, ∀ s ∈ Rc, ∃ t ∈ Rc,
+      call2(Ring.add(A), call2(Ring.mul(A), r, a), call2(Ring.mul(A), s, b)) =
+        call2(Ring.mul(A), t,
+          Ring.sub(A, a, call2(Ring.mul(A), e, Ring.sub(A, a, b)))))
+
+-- STAND-IN for Lib/General/LinearAlgebra/AdelicRingDefs.lean, IsAdelic R:
+-- R a subring of the commutative ring A with involution σ, stable under
+-- σ, a valuation pair, containing i, τ with −i² = 1, σ(i) = −i,
+-- τ + σ(τ) = 1 and c with σ(c) c = −1; the compact open condition is
+-- read as finiteness of the relative indices of R and its multiples aR.
+predicate csGEIdxIsAdelic (A σ Rc : Set) :=
+  CommRing(A) ∧ RingHom(σ, A, A) ∧
+  (∀ x ∈ Ring.carrier(A), σ(σ(x)) = x) ∧
+  Subring(A, Rc) ∧ (∀ x ∈ Rc, σ(x) ∈ Rc) ∧ csGEIdxValuationPair(A, Rc) ∧
+  (∀ a ∈ Ring.carrier(A), RingUnit(A, a) →
+    Finite(csGEIdxCosets(A, csGEIdxMultiples(A, Rc, a), Rc)) ∧
+    Finite(csGEIdxCosets(A, Rc, csGEIdxMultiples(A, Rc, a)))) ∧
+  (∃ i ∈ Rc, ∃ τ ∈ Rc,
+    apply(Ring.neg(A), call2(Ring.mul(A), i, i)) = Ring.one(A) ∧
+    σ(i) = apply(Ring.neg(A), i) ∧ call2(Ring.add(A), τ, σ(τ)) = Ring.one(A)) ∧
+  (∃ c ∈ Rc, call2(Ring.mul(A), σ(c), c) = apply(Ring.neg(A), Ring.one(A)))
+
+-- STAND-IN for AdelicRingDefs.lean, IsIntMatrix R M: all entries in R.
+predicate csGEIdxIsIntMatrix (Rc m n M : Set) := ∀ i ∈ m, ∀ j ∈ n, M[i, j] ∈ Rc
+
+-- STAND-INs for AdelicRingDefs.lean, intVectors, colLattice M = M Rⁿ,
+-- preimageLattice M = {y | M y ∈ Rᵐ}.
+def csGEIdxIntVectors (Rc n : Set) : Set := functionSpace(n, Rc)
+
+def csGEIdxColLattice (A Rc m n M : Set) : Set :=
+  { mulVec(A, m, n, M, v) | v ∈ csGEIdxIntVectors(Rc, n) }
+
+def csGEIdxPreimageLattice (A Rc m n M : Set) : Set :=
+  { y ∈ functionSpace(n, Ring.carrier(A)) | mulVec(A, m, n, M, y) ∈ csGEIdxIntVectors(Rc, m) }
+
+-- STAND-IN for AdelicRingDefs.lean, submoduleIndex M M′: the index of
+-- M ∩ M′ in M′, for subgroups of Aⁿ.
+def csGEIdxVectorCoset (A n H K x : Set) : Set :=
+  { y ∈ K | vecAdd(A, n, y, vecSmul(A, n, apply(Ring.neg(A), Ring.one(A)), x)) ∈ H }
+
+def csGEIdxVectorCosets (A n H K : Set) : Set := { csGEIdxVectorCoset(A, n, H, K, x) | x ∈ K }
+
+def csGEIdxSubmoduleIndex (A n H K : Set) : Set := cardinality(csGEIdxVectorCosets(A, n, H, K))
+
+-- Section: Integral matrices
+-- GeneralisedIndex.lean, IsIntMatrix.det_mem.
+theorem IsIntMatrix.det_mem (A Rc n M : Set)
+  requires comm : CommRing(A)
+  requires subring : Subring(A, Rc)
+  requires finite : Finite(n)
+  requires matrix : M ∈ matrixSpace(A, n, n)
+  requires integral : csGEIdxIsIntMatrix(Rc, n, n, M)
+  shows matDet(A, n, M) ∈ Rc
+proof
+  sorry
+
+-- GeneralisedIndex.lean, IsIntMatrix.adjugate.
+theorem IsIntMatrix.adjugate (A Rc n M : Set)
+  requires comm : CommRing(A)
+  requires subring : Subring(A, Rc)
+  requires finite : Finite(n)
+  requires matrix : M ∈ matrixSpace(A, n, n)
+  requires integral : csGEIdxIsIntMatrix(Rc, n, n, M)
+  shows csGEIdxIsIntMatrix(Rc, n, n, matAdjugate(A, n, M))
+proof
+  sorry
+
+-- Section: The generalised index
+section Adelic
+variable (A σ Rc : Set)
+hypothesis adelic : csGEIdxIsAdelic(A, σ, Rc)
+
+-- GeneralisedIndex.lean, one_le_genIndex: a unit u of A lying in R has
+-- index at least 1.
+theorem one_le_genIndex (u : Set)
+  requires member : u ∈ Rc
+  requires unit : RingUnit(A, u)
+  shows RealLe(realOne, csGEIdxGenIndex(A, Rc, u))
+proof
+  sorry
+
+-- GeneralisedIndex.lean, genIndex_star: genIndex(σ a) = genIndex(a).
+theorem genIndex_star (a : Set)
+  requires element : a ∈ Ring.carrier(A)
+  shows csGEIdxGenIndex(A, Rc, σ(a)) = csGEIdxGenIndex(A, Rc, a)
+proof
+  sorry
+
+-- GeneralisedIndex.lean, submoduleIndex_colLattice_div: for M ∈ GLₙ(A),
+-- [Rⁿ : Rⁿ ∩ MRⁿ] / [MRⁿ : Rⁿ ∩ MRⁿ] = genIndex(det M).
+theorem submoduleIndex_colLattice_div (n M : Set)
+  requires finite : Finite(n)
+  requires invertible : InvertibleMatrix(A, n, M)
+  shows R[realNat(csGEIdxSubmoduleIndex(A, n, csGEIdxColLattice(A, Rc, n, n, M),
+        csGEIdxIntVectors(Rc, n))) *
+      realInv(realNat(csGEIdxSubmoduleIndex(A, n, csGEIdxIntVectors(Rc, n),
+        csGEIdxColLattice(A, Rc, n, n, M))))] =
+    csGEIdxGenIndex(A, Rc, matDet(A, n, M))
+proof
+  sorry
+
+-- GeneralisedIndex.lean, submoduleIndex_colLattice_intVectors: for M
+-- integral, [Rⁿ : MRⁿ] = genIndex(det M).
+theorem submoduleIndex_colLattice_intVectors (n M : Set)
+  requires finite : Finite(n)
+  requires invertible : InvertibleMatrix(A, n, M)
+  requires integral : csGEIdxIsIntMatrix(Rc, n, n, M)
+  shows realNat(csGEIdxSubmoduleIndex(A, n, csGEIdxColLattice(A, Rc, n, n, M),
+      csGEIdxIntVectors(Rc, n))) = csGEIdxGenIndex(A, Rc, matDet(A, n, M))
+proof
+  sorry
+
+-- LatticeComplement.lean, genIndex_det_conj: [det(Jᴴ H J)] =
+-- [det H] [det J]².
+theorem genIndex_det_conj (n H J : Set)
+  requires finite : Finite(n)
+  requires matH : H ∈ matrixSpace(A, n, n)
+  requires matJ : J ∈ matrixSpace(A, n, n)
+  shows csGEIdxGenIndex(A, Rc, matDet(A, n, matMul(A, n, n, n,
+      matMul(A, n, n, n, conjTranspose(A, σ, n, n, J), H), J))) =
+    R[csGEIdxGenIndex(A, Rc, matDet(A, n, H)) *
+      (csGEIdxGenIndex(A, Rc, matDet(A, n, J)) * csGEIdxGenIndex(A, Rc, matDet(A, n, J)))]
+proof
+  sorry
+
+-- LatticeComplement.lean, exists_preimageLattice_eq_colLattice: for a left
+-- invertible m × σ′ matrix F there is an invertible a whose columns span
+-- {y | F y integral}, with F a primitive (integral with an integral left
+-- inverse).
+theorem exists_preimageLattice_eq_colLattice (m s F : Set)
+  requires finiteM : Finite(m)
+  requires finiteS : Finite(s)
+  requires matrix : F ∈ matrixSpace(A, m, s)
+  requires leftInverse : ∃ G ∈ matrixSpace(A, s, m), matMul(A, s, m, s, G, F) = matOne(A, s)
+  shows ∃ a, InvertibleMatrix(A, s, a) ∧
+    csGEIdxPreimageLattice(A, Rc, m, s, F) = csGEIdxColLattice(A, Rc, s, s, a) ∧
+    csGEIdxIsIntMatrix(Rc, m, s, matMul(A, m, s, s, F, a)) ∧
+    (∃ L ∈ matrixSpace(A, s, m), csGEIdxIsIntMatrix(Rc, s, m, L) ∧
+      matMul(A, s, m, s, L, matMul(A, m, s, s, F, a)) = matOne(A, s))
+proof
+  sorry
+
+end Adelic
+
+-- LatticeComplement.lean, Filling.submoduleIndex_dvd_of_le: for an
+-- R-linear P : Aᵗ → Aˢ with D ⊆ P⁻¹(K) and K′ ⊆ P(M) + K,
+-- [K′ : K ∩ K′] divides [M : D ∩ M].
+theorem Filling.submoduleIndex_dvd_of_le (A Rc s t P D M K K2 : Set)
+  requires comm : CommRing(A)
+  requires map : P : functionSpace(t, Ring.carrier(A)) → functionSpace(s, Ring.carrier(A))
+  requires additive : ∀ u v ∈ functionSpace(t, Ring.carrier(A)),
+    P(vecAdd(A, t, u, v)) = vecAdd(A, s, P(u), P(v))
+  requires lower : ∀ v ∈ D, P(v) ∈ K
+  requires upper : ∀ w ∈ K2, ∃ v ∈ M, ∃ k ∈ K, w = vecAdd(A, s, P(v), k)
+  requires subgroups : D ⊆ functionSpace(t, Ring.carrier(A)) ∧ M ⊆ functionSpace(t, Ring.carrier(A))
+  shows csGEIdxSubmoduleIndex(A, s, K, K2) = 0 ∨
+    Divides(csGEIdxSubmoduleIndex(A, s, K, K2), csGEIdxSubmoduleIndex(A, t, D, M))
+proof
+  sorry
+
+-- LatticeComplement.lean, ne_zero_and_le_of_dvd: a divisor of b ≠ 0 is
+-- nonzero and at most b.
+theorem ne_zero_and_le_of_dvd (a b : Nat)
+  requires nonzero : b ≠ 0
+  requires divides : Divides(a, b)
+  shows a ≠ 0 ∧ (a:N) ≤ (b:N)
+proof
+  sorry
+
+-- Section: The integral finite adeles
+-- LatticeComplement.lean, isAdelic_Ô: Ô ⊂ 𝔸_f of a stably unramified CM
+-- field is an adelic pair.
+theorem isAdelic_Ô (E : Set)
+  requires numberField : NumberField(E)
+  requires cm : CMField(E)
+  requires stably : StablyUnram(E)
+  shows csGEIdxIsAdelic(finiteAdeleRing(E), finStar(E), integralFiniteAdeles(E))
+proof
+  sorry
+
+-- LatticeComplement.lean, genIndex_algebraMap: the index of x ∈ E in 𝔸_f
+-- is |N_{E/ℚ}(x)|.
+theorem genIndex_algebraMap (E x : Set)
+  requires numberField : NumberField(E)
+  requires element : x ∈ Ring.carrier(E)
+  shows csGEIdxGenIndex(finiteAdeleRing(E), integralFiniteAdeles(E), finOf(E, x)) =
+    realAbs(ratCastMap(realRing)(fieldNorm(E, x)))
+proof
+  sorry
+
+-- LatticeComplement.lean, genIndex_natCast: for CM E, the index of k is
+-- (k^{#infinite places})².
+theorem genIndex_natCast (E : Set, k : Nat)
+  requires numberField : NumberField(E)
+  requires cm : CMField(E)
+  shows csGEIdxGenIndex(finiteAdeleRing(E), integralFiniteAdeles(E),
+      natCast(finiteAdeleRing(E), k)) =
+    realNat(pow(pow(k, cardinality(infinitePlaces(E))), 2))
+proof
+  sorry
+
+end GeneralisedIndex
