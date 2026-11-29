@@ -395,7 +395,7 @@ export interface SurfaceEnvironmentIndex {
     readonly resultGuard?: ResultGuard;
     readonly valueSort?: string;
   }[];
-  /** Each module's expression carrier annotations after its elaboration, inherited and own. */
+  /** Retained for format compatibility and empty: annotations are not exported. */
   readonly annotations: readonly (readonly [module: string, entries: readonly (readonly [string, string])[]])[];
   readonly digest: string;
 }
@@ -422,7 +422,7 @@ export interface SurfaceEnvironmentDelta {
   readonly instances: readonly SurfaceInstanceRecord[];
   readonly datatypes: readonly SurfaceDatatypeRecord[];
   readonly signatures: SurfaceEnvironmentIndex["signatures"];
-  /** Expression carrier annotations the module recorded, by canonical term. */
+  /** Retained for format compatibility and empty: annotations are not exported. */
   readonly annotations: readonly (readonly [term: string, carrier: string])[];
   readonly digest: string;
 }
@@ -439,7 +439,6 @@ export interface SurfaceBaseline {
   readonly instances: number;
   readonly datatypes: ReadonlySet<string>;
   readonly signatures: ReadonlySet<string>;
-  readonly annotations: ReadonlySet<string>;
 }
 
 type SurfaceClassExpression =
@@ -589,26 +588,11 @@ const bareRingNumerals = new WeakMap<object, bigint>();
  * Expression annotations such as (x:R) on a non-numeral term, recorded per
  * kernel. AST nodes are interned process-wide, so an annotation must never be
  * stored on the node itself: that would leak the carrier into every other
- * module and kernel that shares the interned node. Keying by kernel keeps the
- * old cross-formula propagation within one elaboration while isolating kernels.
+ * module and kernel that shares the interned node. An annotation in a
+ * theorem's statement or proof lasts for that theorem, one elsewhere in a
+ * module for the rest of the module; none reaches an importing module.
  */
 const kernelAnnotations = new WeakMap<Kernel, Map<string, string>>();
-/**
- * Each module's annotations after its elaboration, inherited and own, so a
- * module sees the annotations of its import closure and nothing else.
- */
-const moduleAnnotations = new WeakMap<Kernel, Map<string, ReadonlyMap<string, string>>>();
-function moduleAnnotationsFor(kernel: Kernel): Map<string, ReadonlyMap<string, string>> {
-  let store = moduleAnnotations.get(kernel);
-  if (!store) { store = new Map(); moduleAnnotations.set(kernel, store); }
-  return store;
-}
-function inheritAnnotations(kernel: Kernel, imported: string): void {
-  const stored = moduleAnnotationsFor(kernel).get(imported);
-  if (!stored || stored.size === 0) return;
-  const annotations = annotationsFor(kernel);
-  for (const [term, carrier] of stored) if (!annotations.has(term)) annotations.set(term, carrier);
-}
 function annotationsFor(kernel: Kernel): Map<string, string> {
   let annotations = kernelAnnotations.get(kernel);
   if (!annotations) { annotations = new Map(); kernelAnnotations.set(kernel, annotations); }
@@ -674,13 +658,6 @@ export function forkSurfaceEnvironment(source: Kernel, target: Kernel): void {
   surfaceSorries.set(target, [...(surfaceSorries.get(source) ?? [])]);
   const lineage = surfaceLineages.get(source);
   if (lineage) surfaceLineages.set(target, lineage);
-  // Expression carrier annotations follow the environment they were made in,
-  // so a module checked in a fork sees the annotations of its imports exactly
-  // as a single-kernel check does. Unrelated kernels still share nothing.
-  const annotations = kernelAnnotations.get(source);
-  if (annotations) kernelAnnotations.set(target, new Map(annotations));
-  const perModule = moduleAnnotations.get(source);
-  if (perModule) moduleAnnotations.set(target, new Map(perModule));
   // Prepared rule tables are derived from library theorems the fork shares,
   // and a single kernel keeps them across modules in the same way.
   for (const cache of [ringPrograms, linearArithmeticPresentations, arithmeticCancellation] as const) {
@@ -696,7 +673,7 @@ export function forkSurfaceEnvironment(source: Kernel, target: Kernel): void {
  */
 export function moveSurfaceEnvironment(source: Kernel, target: Kernel): void {
   for (const cache of [
-    surfaceEnvironments, surfaceSorries, surfaceLineages, kernelAnnotations, moduleAnnotations,
+    surfaceEnvironments, surfaceSorries, surfaceLineages, kernelAnnotations,
     ringPrograms, linearArithmeticPresentations, arithmeticCancellation,
   ] as readonly WeakMap<Kernel, unknown>[]) {
     const value = cache.get(source);
@@ -812,11 +789,8 @@ export function exportSurfaceEnvironmentIndex(
     datatypes: [...environment.datatypes.values()].sort((a, b) => a.name.localeCompare(b.name)),
     signatures: [...environment.signatures].map(([name, signature]) => ({ name, ...signature }))
       .sort((a, b) => a.name.localeCompare(b.name)),
-    // A module elaborated over the installed index inherits the annotations
-    // of its imports from here, as it would after a fork of the same kernel.
-    annotations: [...(moduleAnnotations.get(kernel) ?? [])]
-      .map(([name, entries]) => [name, [...entries].sort(([left], [right]) => left.localeCompare(right))] as const)
-      .sort(([left], [right]) => left.localeCompare(right)),
+    // Annotations stay in the module that writes them, so none is exported.
+    annotations: [],
   };
   return surfaceIndexFreeze({ ...body, digest: canonicalDigest(body) });
 }
@@ -862,7 +836,6 @@ export function installSurfaceEnvironmentIndex(kernel: Kernel, index: SurfaceEnv
     captureTacticTraces: false,
   });
   for (const item of index.datatypes) registerStructureNotation(item);
-  moduleAnnotations.set(kernel, new Map(index.annotations.map(([name, entries]) => [name, new Map(entries)])));
 }
 
 function emptySurfaceEnvironment(): SurfaceEnvironment {
@@ -885,7 +858,6 @@ export function captureSurfaceBaseline(kernel: Kernel): SurfaceBaseline {
     instances: environment.instances.length,
     datatypes: new Set(environment.datatypes.keys()),
     signatures: new Set(environment.signatures.keys()),
-    annotations: new Set(kernelAnnotations.get(kernel)?.keys() ?? []),
   };
 }
 
@@ -913,8 +885,7 @@ export function exportSurfaceEnvironmentDelta(
     datatypes: [...environment.datatypes.values()].filter(item => !baseline.datatypes.has(item.name)).sort(byName),
     signatures: [...environment.signatures].filter(([name]) => !baseline.signatures.has(name))
       .map(([name, signature]) => ({ name, ...signature })).sort(byName),
-    annotations: [...(moduleAnnotations.get(kernel)?.get(module) ?? kernelAnnotations.get(kernel) ?? [])]
-      .sort(([left], [right]) => left.localeCompare(right)),
+    annotations: [],
   };
   return surfaceIndexFreeze({ ...body, digest: canonicalDigest(body) });
 }
@@ -976,7 +947,6 @@ export function mergeSurfaceEnvironmentDelta(kernel: Kernel, delta: SurfaceEnvir
     for (const tactic of delta.tactics) names.register(tactic.name, tactic.module);
     for (const { name } of delta.signatures) names.register(name);
   }
-  moduleAnnotationsFor(kernel).set(delta.module, new Map(delta.annotations));
 }
 
 function validateSurfaceEnvironmentDelta(value: unknown): asserts value is SurfaceEnvironmentDelta {
@@ -1155,12 +1125,9 @@ export interface TheoremFailure {
 }
 
 export function elaborateModule(kernel: Kernel, source: string, options: ElaborateModuleOptions = {}): ElaboratedModule {
-  // Carrier annotations such as (0:R) are a module's own reading of its
+  // Carrier annotations such as (x:R) are a module's own reading of its
   // terms. Starting each module with none keeps elaboration independent of
-  // which other modules happen to be loaded in the same kernel.
-  // Carrier annotations such as (0:R) are inherited from the import closure
-  // only, so elaboration does not depend on which other modules happen to
-  // be loaded in the same kernel.
+  // its imports and of which other modules are loaded in the same kernel.
   kernelAnnotations.set(kernel, new Map());
   const lineage = surfaceLineages.get(kernel) ?? {};
   if (!surfaceLineages.has(kernel)) surfaceLineages.set(kernel, lineage);
@@ -1261,7 +1228,10 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
     }
   };
 
+  // The module's annotations while a theorem elaborates against a copy.
+  let moduleLevelAnnotations: Map<string, string> | undefined;
   for (let cursor = 0; cursor < lines.length;) {
+    if (moduleLevelAnnotations) { kernelAnnotations.set(kernel, moduleLevelAnnotations); moduleLevelAnnotations = undefined; }
     // A section clause, `hypothesis name : …` or `variable (…`, continues
     // on the more indented lines beneath it.
     let clauseSpan = 1;
@@ -1337,7 +1307,6 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
         throw new SurfaceError(line.number, `unknown imported module ${importMatch[1]}`);
       }
       if (!imports.includes(imported)) imports.push(imported);
-      inheritAnnotations(kernel, imported);
       // Public opens compose through entrypoint modules. Ordinary `open`
       // directives remain local and therefore never leak accidentally.
       for (const opened of environment.modules.get(imported)!.exportedOpens) {
@@ -1613,6 +1582,11 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
     else if (line.text.startsWith("predicate ")) definitions.push(elaboratePredicateDefinition(kernel, block, scope()));
     else if (line.text.startsWith("class ")) definitions.push(elaborateClassDefinition(kernel, block, scope(), environment));
     else if (line.text.startsWith("theorem ") || line.text.startsWith("lemma ") || line.text.startsWith("instance ")) {
+      // An annotation written in a theorem's statement or proof belongs to
+      // that theorem: it elaborates against a copy of the module's
+      // annotations, which the next declaration sees unchanged.
+      moduleLevelAnnotations = annotationsFor(kernel);
+      kernelAnnotations.set(kernel, new Map(moduleLevelAnnotations));
       // This key is only an elaborator cache hint: a reused proof is always
       // checked again by Kernel.addTheorem.  Computing the cryptographic
       // digest of a large environment here made the first theorem in every
@@ -1781,6 +1755,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
     for (let i = theoremStart; i < theorems.length; i++) names.register(theorems[i]!, moduleName);
     cursor = end;
   }
+  if (moduleLevelAnnotations) kernelAnnotations.set(kernel, moduleLevelAnnotations);
   // Foundational definitions may need a closure lemma proved later in the
   // same module. Their annotations never supply evidence while pending.
   for (const item of pendingDefinitionTypes) {
@@ -1808,7 +1783,6 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
   if (namespaces.length) throw new SurfaceError(lines.at(-1)?.number ?? 1, `namespace ${namespaces.at(-1)} is not closed`);
   if (moduleName) {
     environment.modules.set(moduleName, { name: moduleName, imports, exportedOpens, definitions, theorems, namespaces: [...declaredNamespaces] });
-    moduleAnnotationsFor(kernel).set(moduleName, new Map(kernelAnnotations.get(kernel) ?? []));
   }
   return { definitions, theorems, theoremLocations, evaluations, sorries: (surfaceSorries.get(kernel) ?? []).slice(sorryStart), warnings };
 }
@@ -20448,6 +20422,9 @@ const ANNOTATION_TYPE_NAMES: Readonly<Record<string, string>> = Object.freeze({
   Q: "Rational", Rational: "Rational", "ℚ": "Rational",
 });
 
+/** The sorts an annotation can name, by short name. */
+const ANNOTATION_SORTS: ReadonlySet<string> = new Set(Object.values(ANNOTATION_TYPE_NAMES));
+
 /** The one-letter annotation label of a sort, Z for Integer, or its short name when it has none. */
 function annotationLabel(type: string): string {
   const short = type.split(".").at(-1)!;
@@ -20781,9 +20758,11 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         const type = resolveExisting(typeName, scope,
           candidate => kernel.predicates.get(candidate) === 1, line, "unary soft type for annotation");
         take(")");
+        // Only another number sort contradicts the annotation: a refinement
+        // such as IntReal(x) or NonnegativeReal(x) leaves (x:R) meaningful.
         const known = [...termTypeNames(kernel, first, scope)].filter(item => item !== "Set" &&
           !(naturalValue(first) !== undefined && item === "Nat"));
-        if (known.length && !known.includes(type)) throw new SurfaceError(line,
+        if (known.length && !known.includes(type) && known.some(item => ANNOTATION_SORTS.has(shortName(item)))) throw new SurfaceError(line,
           `expression annotated ${label} already has type ${known.map(item => item.split(".").at(-1)).join(" or ")}`);
         const numeral = numeralFor(first, type);
         if (naturalValue(first) !== undefined && typeName !== "Nat" && !numeral) throw new SurfaceError(line,
