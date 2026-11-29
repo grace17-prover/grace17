@@ -19291,6 +19291,7 @@ function harmonizeCoercedEquation(
  */
 function placementSorts(
   kernel: Kernel, scope: SurfaceScope, term: Term, sorts: readonly string[], throughEquations = true, annotations = true,
+  rules = true,
 ): string[] {
   if (bareRingNumerals.has(term)) return [];
   if (naturalValue(term) !== undefined) {
@@ -19302,7 +19303,7 @@ function placementSorts(
   for (const sort of sorts) if (types.has(sort)) found.add(sort);
   if (found.size) return [...found];
   const facts = scope.localFormulas?.() ?? [];
-  for (const sort of functionValueSorts(kernel, term, sorts, scopeVisibility(kernel, scope), facts)) found.add(sort);
+  if (rules) for (const sort of functionValueSorts(kernel, term, sorts, scopeVisibility(kernel, scope), facts)) found.add(sort);
   if (found.size) return [...found];
   for (const fact of facts) {
     if (fact.tag === "pred" && fact.pred === "in" && fact.args.length === 2 && termEquals(fact.args[0]!, term)) {
@@ -19310,7 +19311,7 @@ function placementSorts(
       if (sort && sorts.includes(sort)) found.add(sort);
     } else if (throughEquations && fact.tag === "eq") {
       const other = termEquals(fact.left, term) ? fact.right : termEquals(fact.right, term) ? fact.left : undefined;
-      if (other) for (const sort of placementSorts(kernel, scope, other, sorts, false, annotations)) found.add(sort);
+      if (other) for (const sort of placementSorts(kernel, scope, other, sorts, false, annotations, rules)) found.add(sort);
     }
   }
   return [...found];
@@ -19335,7 +19336,7 @@ function rejectAnnotationAgainstOperand(
     if (sort === undefined || naturalValue(other) !== undefined || bareRingNumerals.has(other)) continue;
     const sorts = annotationSorts(kernel, scope);
     if (placementSorts(kernel, scope, annotated, sorts, true, false).includes(sort)) continue;
-    const placed = placementSorts(kernel, scope, other, sorts);
+    const placed = placementSorts(kernel, scope, other, sorts, true, true, false);
     if (placed.length && !placed.includes(sort)) throw new SurfaceError(line,
       `expression ${formatTerm(annotated)} annotated ${annotationLabel(sort)} (${shortName(sort)}) meets ` +
       `${formatTerm(other)} of type ${placed.map(shortName).join(" or ")} in ${formatTerm(left)} ${token} ${formatTerm(right)}; ` +
@@ -20801,11 +20802,12 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         if (known.length && !known.includes(type) && known.some(item => ANNOTATION_SORTS.has(shortName(item)))) throw new SurfaceError(line,
           `expression annotated ${label} already has type ${known.map(item => item.split(".").at(-1)).join(" or ")}`);
         // An annotation checks a sort and never changes one: a term its
-        // context already places in another number sort, by a membership
-        // fact, a local equation, or a typing rule or declared result sort,
-        // is an error rather than a term read in the annotated sort.
+        // context already places in another number sort, by its binder or
+        // declared result sort, a membership fact, or a local equation, is
+        // an error rather than a term read in the annotated sort. A typing
+        // rule, whose premises are not checked here, places nothing.
         if (naturalValue(first) === undefined) {
-          const placed = placementSorts(kernel, scope, first, annotationSorts(kernel, scope));
+          const placed = placementSorts(kernel, scope, first, annotationSorts(kernel, scope), true, true, false);
           if (placed.length && !placed.includes(type)) throw new SurfaceError(line,
             `expression ${formatTerm(first)} annotated ${label} (${shortName(type)}) already has type ` +
             `${placed.map(shortName).join(" or ")} from its context; an annotation checks a sort and does not change it`);

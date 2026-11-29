@@ -161,8 +161,9 @@ of its module; it never changes how an importing module reads the same
 term. An annotation checks a sort and never changes what a term means.
 A term whose context already places it in another number sort is an
 error naming both sorts: `(n:R)` under `n : Nat`, `(c:R)` beneath a
-binder `c ∈ ℕ` or under a fact `c ∈ ℕ` in scope, and `(f(a):R)` when a
-typing rule or declared result sort makes `f(a)` natural. So is an
+binder `c ∈ ℕ` or under a fact `c ∈ ℕ` in scope, and `(f(a):R)` when
+`f` is declared with result sort `Nat`. A typing rule, whose premises
+may not hold at the term, does not count against an annotation. So is an
 annotation beside an operand of another sort in an equation, a
 comparison, or an operation, `(x:R) = n` or `(x:R) ≤ n` with `n`
 natural: the annotation does not coerce `n`. An annotation that agrees
