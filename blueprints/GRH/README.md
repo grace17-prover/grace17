@@ -485,7 +485,7 @@ graph TD
 | GRH.Proof.Data.Magnitudes | 11 | 0 | 11 |
 | GRH.Proof.Data.tkLScales | 15 | 11 | 4 |
 | GRH.Proof.Endgame.CriterionTools | 17 | 17 | 0 |
-| GRH.Proof.Endgame.LongForms | 2 | 0 | 2 |
+| GRH.Proof.Endgame.LongForms | 16 | 12 | 4 |
 | GRH.Proof.Endgame.OneSidedCriterion | 1 | 1 | 0 |
 | GRH.Proof.Endgame.PolarLaplace | 44 | 44 | 0 |
 | GRH.Proof.Endgame.PolarLocal | 22 | 22 | 0 |
@@ -502,11 +502,15 @@ graph TD
 | GRH.Proof.Forward.Jets | 0 | 0 | 0 |
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
 | GRH.Proof.Forward.Theta | 0 | 0 | 0 |
+| GRH.Proof.Heights.Heights | 18 | 12 | 6 |
 | GRH.Proof.Main | 13 | 13 | 0 |
+| GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
+| GRH.Proof.Rows.RowVolume | 4 | 2 | 2 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 29 | 21 | 8 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
+| GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 7 | 0 | 7 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Scheme.Basic | 63 | 12 | 51 |
@@ -541,5 +545,5 @@ graph TD
 | GRH.Weil.RealData | 13 | 0 | 13 |
 | GRH.Weil.Unramified | 14 | 7 | 7 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **11936** | **9306** | **2630** |
+| **total** | **11974** | **9332** | **2642** |
 <!-- /blueprint-status -->
