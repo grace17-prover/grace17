@@ -90,6 +90,13 @@ report both lists.
   every module you touched and its dependents (0 failed), stop any `serve`,
   run `node --disable-warning=ExperimentalWarning scripts/blueprint-status.ts --write blueprints/GRH`
   (it checks one directory at a time; allow 15–30 minutes), commit, push.
+- The final status table must show no failed module. A change to a shared
+  module can break modules that import it even when they look unrelated
+  (an operand of `≤` read differently, a `linarith` that no longer
+  closes). If a module you did not touch fails after your change, find the
+  change that causes it and revert or restate it; if you cannot, revert
+  that module's change before pushing and report the failure with the
+  module, line and message.
 
 ## Report
 
