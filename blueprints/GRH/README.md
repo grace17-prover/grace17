@@ -360,13 +360,15 @@ graph TD
 | GRH.Analytic.Legendre | 17 | 17 | 0 |
 | GRH.Analytic.PolyaVinogradov | 2 | 0 | 2 |
 | GRH.Analytic.Primes | 3 | 0 | 3 |
-| GRH.Analytic.QuadraticTwist | 15 | 11 | 4 |
+| GRH.Analytic.QuadraticTwist | 15 | 12 | 3 |
 | GRH.Analytic.QuadraticTwist.Counting | 4 | 4 | 0 |
 | GRH.Analytic.QuadraticTwist.Jacobi | 12 | 12 | 0 |
 | GRH.Analytic.QuadraticTwist.PrimeCount | 11 | 11 | 0 |
 | GRH.Analytic.QuadraticTwist.TkJ2Reciprocity | 12 | 12 | 0 |
+| GRH.Analytic.QuadraticTwist.TkJ3TailSum | 19 | 19 | 0 |
 | GRH.Analytic.QuadraticTwist.Twist | 12 | 12 | 0 |
-| GRH.Analytic.Theta | 24 | 11 | 13 |
+| GRH.Analytic.Theta | 24 | 12 | 12 |
+| GRH.Analytic.TkJ3GaussMellin | 57 | 57 | 0 |
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Bernoulli | 176 | 176 | 0 |
 | GRH.Calculus.Analytic | 94 | 89 | 5 |
@@ -607,6 +609,8 @@ graph TD
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 1 | 0 |
 | GRH.Proof.Trace.GoodIdempotent | 7 | 0 | 7 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
+| GRH.Proof.Trace.tkVHecke | 2 | 0 | 2 |
+| GRH.Proof.Trace.tkVLiftBase | 0 | 0 | 0 |
 | GRH.Scheme.Basic | 63 | 12 | 51 |
 | GRH.Scheme.Morphisms | 56 | 0 | 56 |
 | GRH.Scheme.Points | 27 | 0 | 27 |
@@ -654,5 +658,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13783** | **9901** | **3882** |
+| **total** | **13861** | **9979** | **3882** |
 <!-- /blueprint-status -->
