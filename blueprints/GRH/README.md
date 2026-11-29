@@ -571,8 +571,8 @@ graph TD
 | GRH.Proof.Data.Magnitudes | 63 | 57 | 6 |
 | GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
 | GRH.Proof.Endgame.CriterionTools | 17 | 17 | 0 |
-| GRH.Proof.Endgame.FamilyTools | 11 | 8 | 3 |
-| GRH.Proof.Endgame.LongForms | 16 | 13 | 3 |
+| GRH.Proof.Endgame.FamilyTools | 8 | 8 | 0 |
+| GRH.Proof.Endgame.LongForms | 16 | 14 | 2 |
 | GRH.Proof.Endgame.OneSidedCriterion | 1 | 1 | 0 |
 | GRH.Proof.Endgame.PolarLaplace | 44 | 44 | 0 |
 | GRH.Proof.Endgame.PolarLocal | 22 | 22 | 0 |
@@ -580,8 +580,9 @@ graph TD
 | GRH.Proof.Endgame.PolarReal | 30 | 30 | 0 |
 | GRH.Proof.Endgame.PolarTools | 74 | 74 | 0 |
 | GRH.Proof.Endgame.PrimeError | 11 | 9 | 2 |
-| GRH.Proof.Endgame.ShortAndEnough | 30 | 25 | 5 |
-| GRH.Proof.Endgame.tkLStar | 4 | 3 | 1 |
+| GRH.Proof.Endgame.ShortAndEnough | 68 | 63 | 5 |
+| GRH.Proof.Endgame.tkAShortTools | 35 | 28 | 7 |
+| GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 0 | 1 |
 | GRH.Proof.Filling.FillingTheorem | 10 | 6 | 4 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
@@ -650,5 +651,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13447** | **9540** | **3907** |
+| **total** | **13516** | **9607** | **3909** |
 <!-- /blueprint-status -->
