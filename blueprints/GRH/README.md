@@ -575,6 +575,7 @@ graph TD
 | GRH.Proof.Curve.ThetaKernel | 0 | 0 | 0 |
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
+| GRH.Proof.Curve.tkS3KernelBase | 0 | 0 | 0 |
 | GRH.Proof.Data.AdmissibleData | 31 | 31 | 0 |
 | GRH.Proof.Data.DataExist | 2 | 1 | 1 |
 | GRH.Proof.Data.Different | 16 | 12 | 4 |
@@ -597,7 +598,10 @@ graph TD
 | GRH.Proof.Endgame.tkAShortTools | 38 | 33 | 5 |
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 0 | 1 |
+| GRH.Proof.Exchange.DefiniteChain | 11 | 8 | 3 |
 | GRH.Proof.Exchange.GridParameters | 0 | 0 | 0 |
+| GRH.Proof.Exchange.tkS3ChainAlgebra | 0 | 0 | 0 |
+| GRH.Proof.Exchange.tkS3ChainBase | 0 | 0 | 0 |
 | GRH.Proof.Filling.FillingTheorem | 13 | 10 | 3 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 0 | 0 | 0 |
@@ -617,6 +621,7 @@ graph TD
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 1 | 0 |
+| GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 7 | 0 | 7 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
@@ -669,5 +674,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14048** | **10199** | **3849** |
+| **total** | **14061** | **10208** | **3853** |
 <!-- /blueprint-status -->
