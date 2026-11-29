@@ -315,7 +315,7 @@ graph TD
 | GRH.Adelic.Adeles.OneSidedPoisson | 5 | 0 | 5 |
 | GRH.Adelic.Adeles.RationalPoints | 20 | 0 | 20 |
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
-| GRH.Adelic.CuspForms | 24 | 17 | 7 |
+| GRH.Adelic.CuspForms | 31 | 24 | 7 |
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
 | GRH.Adelic.CuspForms.ClassReps | 13 | 0 | 13 |
 | GRH.Adelic.CuspForms.Definite | 22 | 12 | 10 |
@@ -669,5 +669,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14061** | **10211** | **3850** |
+| **total** | **14068** | **10218** | **3850** |
 <!-- /blueprint-status -->
