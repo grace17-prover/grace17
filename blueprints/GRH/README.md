@@ -589,17 +589,17 @@ graph TD
 | GRH.Proof.Forward.Jets | 0 | 0 | 0 |
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
 | GRH.Proof.Forward.Theta | 0 | 0 | 0 |
-| GRH.Proof.Heights.Heights | 18 | 12 | 6 |
+| GRH.Proof.Heights.Heights | 32 | 27 | 5 |
 | GRH.Proof.Heights.OneDeterminant | 4 | 3 | 1 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
-| GRH.Proof.Rows.RowVolume | 4 | 2 | 2 |
+| GRH.Proof.Rows.RowVolume | 12 | 10 | 2 |
 | GRH.Proof.Seesaw.BesselGeneric | 3 | 0 | 3 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 29 | 21 | 8 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
-| GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
+| GRH.Proof.Selmer.FitTwistsExist | 1 | 1 | 0 |
 | GRH.Proof.Trace.GoodIdempotent | 7 | 0 | 7 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Scheme.Basic | 63 | 12 | 51 |
@@ -649,5 +649,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13429** | **9529** | **3900** |
+| **total** | **13451** | **9553** | **3898** |
 <!-- /blueprint-status -->
