@@ -678,8 +678,8 @@ end PrefixExtra
 });
 
 test("a library module checks as a workspace file over forked imports", () => {
-  // Carrier annotations made while elaborating imports must reach a module
-  // checked in a forked kernel, as the Workbench does for every opened file.
+  // A module checked in a forked kernel, as the Workbench checks every
+  // opened file, reads its terms exactly as a single-kernel check does.
   const name = "lib/Grace/Cumulus/Real/Analysis/Integration/FTCFirst.g17";
   const result = checkNative([{ name, source: readFileSync(name, "utf8") }], "ZFG", [name], { includeKernelDetails: false });
   assert.equal(result.ok, true, result.message);
