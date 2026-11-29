@@ -362,10 +362,11 @@ graph TD
 | GRH.Analytic.Primes | 3 | 0 | 3 |
 | GRH.Analytic.QuadraticTwist | 15 | 11 | 4 |
 | GRH.Analytic.QuadraticTwist.Counting | 4 | 4 | 0 |
-| GRH.Analytic.QuadraticTwist.Jacobi | 12 | 10 | 2 |
+| GRH.Analytic.QuadraticTwist.Jacobi | 12 | 12 | 0 |
 | GRH.Analytic.QuadraticTwist.PrimeCount | 11 | 11 | 0 |
-| GRH.Analytic.QuadraticTwist.Twist | 7 | 6 | 1 |
-| GRH.Analytic.Theta | 14 | 0 | 14 |
+| GRH.Analytic.QuadraticTwist.TkJ2Reciprocity | 12 | 12 | 0 |
+| GRH.Analytic.QuadraticTwist.Twist | 12 | 12 | 0 |
+| GRH.Analytic.Theta | 24 | 11 | 13 |
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Bernoulli | 176 | 176 | 0 |
 | GRH.Calculus.Analytic | 94 | 89 | 5 |
@@ -510,21 +511,21 @@ graph TD
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
 | GRH.Log | 108 | 108 | 0 |
 | GRH.LSeries.Completed | 77 | 45 | 32 |
-| GRH.LSeries.Dirichlet | 203 | 197 | 6 |
+| GRH.LSeries.Dirichlet | 251 | 248 | 3 |
 | GRH.LSeries.NonVanishing | 81 | 80 | 1 |
 | GRH.LSeries.Values | 33 | 19 | 14 |
-| GRH.LSeries.VonMangoldt | 67 | 58 | 9 |
+| GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
 | GRH.Matrix.Basic | 239 | 239 | 0 |
 | GRH.Matrix.Determinant | 168 | 165 | 3 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
 | GRH.Measure.Bochner | 181 | 146 | 35 |
-| GRH.Measure.ChangeOfVariables | 30 | 0 | 30 |
+| GRH.Measure.ChangeOfVariables | 33 | 4 | 29 |
 | GRH.Measure.Haar | 56 | 3 | 53 |
 | GRH.Measure.Lebesgue | 179 | 146 | 33 |
 | GRH.Measure.LIntegral | 199 | 187 | 12 |
 | GRH.Measure.Product | 43 | 5 | 38 |
-| GRH.Measure.Spaces | 369 | 361 | 8 |
+| GRH.Measure.Spaces | 371 | 364 | 7 |
 | GRH.Normed.Groups | 130 | 111 | 19 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
@@ -545,7 +546,7 @@ graph TD
 | GRH.Polynomial.Multivariate | 114 | 114 | 0 |
 | GRH.Polynomial.PowerSeries | 181 | 179 | 2 |
 | GRH.Polynomial.Univariate | 154 | 154 | 0 |
-| GRH.Proof.Columns.ChainValuation | 7 | 0 | 7 |
+| GRH.Proof.Columns.ChainValuation | 9 | 2 | 7 |
 | GRH.Proof.Columns.ColumnDefs | 1 | 0 | 1 |
 | GRH.Proof.Columns.JetExponentBound | 7 | 0 | 7 |
 | GRH.Proof.Columns.LocalStatement | 5 | 0 | 5 |
@@ -565,7 +566,7 @@ graph TD
 | GRH.Proof.Curve.ThetaKernel | 0 | 0 | 0 |
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
-| GRH.Proof.Data.AdmissibleData | 30 | 21 | 9 |
+| GRH.Proof.Data.AdmissibleData | 31 | 31 | 0 |
 | GRH.Proof.Data.DataExist | 2 | 1 | 1 |
 | GRH.Proof.Data.Different | 16 | 12 | 4 |
 | GRH.Proof.Data.Magnitudes | 63 | 57 | 6 |
@@ -597,7 +598,7 @@ graph TD
 | GRH.Proof.Rows.RowVolume | 4 | 2 | 2 |
 | GRH.Proof.Seesaw.BesselGeneric | 3 | 0 | 3 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
-| GRH.Proof.Seesaw.IndexTypes | 29 | 21 | 8 |
+| GRH.Proof.Seesaw.IndexTypes | 54 | 44 | 10 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
@@ -650,5 +651,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13447** | **9540** | **3907** |
+| **total** | **13637** | **9752** | **3885** |
 <!-- /blueprint-status -->
