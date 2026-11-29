@@ -589,7 +589,7 @@ graph TD
 | GRH.Proof.Endgame.tkAShortTools | 35 | 28 | 7 |
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 0 | 1 |
-| GRH.Proof.Filling.FillingTheorem | 10 | 6 | 4 |
+| GRH.Proof.Filling.FillingTheorem | 13 | 10 | 3 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 0 | 0 | 0 |
 | GRH.Proof.Forward.Characters | 0 | 0 | 0 |
@@ -597,7 +597,8 @@ graph TD
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
 | GRH.Proof.Forward.Theta | 0 | 0 | 0 |
 | GRH.Proof.Heights.Heights | 32 | 27 | 5 |
-| GRH.Proof.Heights.OneDeterminant | 4 | 3 | 1 |
+| GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
+| GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.RowVolume | 12 | 10 | 2 |
@@ -658,5 +659,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13934** | **10069** | **3865** |
+| **total** | **13947** | **10084** | **3863** |
 <!-- /blueprint-status -->
