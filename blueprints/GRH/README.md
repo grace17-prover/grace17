@@ -483,6 +483,7 @@ graph TD
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
+| GRH.General.NumberTheory.QuadCyclotomicGalois | 2 | 0 | 2 |
 | GRH.General.NumberTheory.QuadField | 18 | 0 | 18 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
 | GRH.General.NumberTheory.StableLattice | 9 | 0 | 9 |
@@ -576,7 +577,7 @@ graph TD
 | GRH.Proof.Data.DataExist | 2 | 1 | 1 |
 | GRH.Proof.Data.Different | 16 | 12 | 4 |
 | GRH.Proof.Data.Magnitudes | 63 | 57 | 6 |
-| GRH.Proof.Data.TkD2Roots | 7 | 6 | 1 |
+| GRH.Proof.Data.TkD2Roots | 27 | 27 | 0 |
 | GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
 | GRH.Proof.Endgame.CriterionTools | 17 | 17 | 0 |
 | GRH.Proof.Endgame.FamilyTools | 8 | 8 | 0 |
@@ -608,7 +609,7 @@ graph TD
 | GRH.Proof.Rows.RowVolume | 12 | 10 | 2 |
 | GRH.Proof.Seesaw.BesselGeneric | 3 | 0 | 3 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
-| GRH.Proof.Seesaw.IndexTypes | 54 | 46 | 8 |
+| GRH.Proof.Seesaw.IndexTypes | 60 | 55 | 5 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 1 | 0 |
@@ -664,5 +665,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13957** | **10092** | **3865** |
+| **total** | **13985** | **10122** | **3863** |
 <!-- /blueprint-status -->
