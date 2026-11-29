@@ -483,6 +483,7 @@ graph TD
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
+| GRH.General.NumberTheory.QuadCyclotomicGalois | 2 | 0 | 2 |
 | GRH.General.NumberTheory.QuadField | 18 | 0 | 18 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
 | GRH.General.NumberTheory.StableLattice | 9 | 0 | 9 |
@@ -518,16 +519,17 @@ graph TD
 | GRH.LSeries.Completed | 77 | 45 | 32 |
 | GRH.LSeries.Dirichlet | 251 | 248 | 3 |
 | GRH.LSeries.NonVanishing | 81 | 80 | 1 |
+| GRH.LSeries.TkL4Mellin | 1 | 1 | 0 |
 | GRH.LSeries.Values | 33 | 19 | 14 |
 | GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
 | GRH.Matrix.Basic | 239 | 239 | 0 |
 | GRH.Matrix.Determinant | 168 | 165 | 3 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
-| GRH.Measure.Bochner | 202 | 172 | 30 |
+| GRH.Measure.Bochner | 207 | 179 | 28 |
 | GRH.Measure.ChangeOfVariables | 33 | 4 | 29 |
 | GRH.Measure.Haar | 56 | 3 | 53 |
-| GRH.Measure.Lebesgue | 179 | 146 | 33 |
+| GRH.Measure.Lebesgue | 191 | 161 | 30 |
 | GRH.Measure.LIntegral | 199 | 187 | 12 |
 | GRH.Measure.Product | 43 | 5 | 38 |
 | GRH.Measure.Spaces | 371 | 364 | 7 |
@@ -541,9 +543,10 @@ graph TD
 | GRH.NumberField.Dedekind | 103 | 54 | 49 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 69 | 38 | 31 |
-| GRH.Padic.Cp | 37 | 16 | 21 |
-| GRH.Padic.Numbers | 86 | 41 | 45 |
+| GRH.Padic.Cp | 40 | 21 | 19 |
+| GRH.Padic.Numbers | 109 | 67 | 42 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
+| GRH.Padic.tkL3Roots | 4 | 4 | 0 |
 | GRH.Padic.Valuation | 148 | 135 | 13 |
 | GRH.Padic.Witt | 48 | 15 | 33 |
 | GRH.PadicComparison.Comparison | 3 | 0 | 3 |
@@ -576,7 +579,7 @@ graph TD
 | GRH.Proof.Data.DataExist | 2 | 1 | 1 |
 | GRH.Proof.Data.Different | 16 | 12 | 4 |
 | GRH.Proof.Data.Magnitudes | 63 | 57 | 6 |
-| GRH.Proof.Data.TkD2Roots | 7 | 6 | 1 |
+| GRH.Proof.Data.TkD2Roots | 27 | 27 | 0 |
 | GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
 | GRH.Proof.Endgame.CriterionTools | 17 | 17 | 0 |
 | GRH.Proof.Endgame.FamilyTools | 8 | 8 | 0 |
@@ -588,8 +591,10 @@ graph TD
 | GRH.Proof.Endgame.PolarReal | 30 | 30 | 0 |
 | GRH.Proof.Endgame.PolarTools | 74 | 74 | 0 |
 | GRH.Proof.Endgame.PrimeError | 11 | 9 | 2 |
-| GRH.Proof.Endgame.ShortAndEnough | 68 | 63 | 5 |
-| GRH.Proof.Endgame.tkAShortTools | 35 | 28 | 7 |
+| GRH.Proof.Endgame.ShortAndEnough | 67 | 64 | 3 |
+| GRH.Proof.Endgame.tkA2Padic | 8 | 8 | 0 |
+| GRH.Proof.Endgame.tkA2Totient | 5 | 5 | 0 |
+| GRH.Proof.Endgame.tkAShortTools | 38 | 33 | 5 |
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 0 | 1 |
 | GRH.Proof.Exchange.GridParameters | 0 | 0 | 0 |
@@ -608,7 +613,7 @@ graph TD
 | GRH.Proof.Rows.RowVolume | 12 | 10 | 2 |
 | GRH.Proof.Seesaw.BesselGeneric | 3 | 0 | 3 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
-| GRH.Proof.Seesaw.IndexTypes | 54 | 46 | 8 |
+| GRH.Proof.Seesaw.IndexTypes | 60 | 55 | 5 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 1 | 0 |
@@ -664,5 +669,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13957** | **10092** | **3865** |
+| **total** | **14048** | **10199** | **3849** |
 <!-- /blueprint-status -->
