@@ -155,7 +155,8 @@ their full names and `ℝ`, `ℕ`, `ℤ`, `ℚ` work too. On a non-numeral, such
 (p[succ(i)]:R)` uses real order. The annotation is an elaboration hint and
 assumes no membership; operations still need carrier evidence in the proofs
 that use them. An annotation on a term lasts for the theorem whose
-statement or proof writes it, and one outside any theorem lasts for the rest
+statement or proof writes it, or for the `defunique` or `defchoose` whose
+generated theorems it is part of, and one outside these lasts for the rest
 of its module; it never changes how an importing module reads the same
 term. An annotation checks a sort and never changes what a term means.
 A term whose context already places it in another number sort is an

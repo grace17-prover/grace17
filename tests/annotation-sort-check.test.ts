@@ -123,3 +123,23 @@ proof
   assert.match(formatFormula(kernel.theorems.get("Agreeing.redundant")!), /realNat\(n\)/);
   assert.match(formatFormula(kernel.theorems.get("Agreeing.member")!, { raw: true }), /relates\(realLe, x, y\)/);
 });
+
+test("an annotation in a defunique does not reach the generated theorems of a later one", () => {
+  // Both uniqueness theorems name their second value uniqueOther; the real
+  // annotation the first writes on it belongs to the first declaration.
+  const kernel = load("Chosen", `defunique bigger (x : Set) (r ∈ ℝ) :=
+  (x:R) ≤ (r:R)
+proof
+  sorry
+uniqueness
+  sorry
+
+defunique whole (m : Set) (n ∈ ℤ) :=
+  n = integerOfNat(m)
+proof
+  sorry
+uniqueness
+  sorry
+`, "import Grace.Cumulus.Real.Natural\nimport Grace.Cumulus.Int.Core");
+  assert.match(formatFormula(kernel.theorems.get("Chosen.whole.unique")!), /uniqueOther = integerOfNat\(m\)/);
+});

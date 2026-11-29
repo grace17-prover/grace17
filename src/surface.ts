@@ -1548,6 +1548,10 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       }
     }
     else if (line.text.startsWith("defchoose ") || line.text.startsWith("defunique ")) {
+      // The existence and uniqueness theorems it generates are theorems,
+      // so an annotation in the declaration lasts for the declaration only.
+      moduleLevelAnnotations = annotationsFor(kernel);
+      kernelAnnotations.set(kernel, new Map(moduleLevelAnnotations));
       const chosen = elaborateChosenDefinition(kernel, block, scope());
       definitions.push(...chosen.definitions);
       theorems.push(...chosen.theorems);
