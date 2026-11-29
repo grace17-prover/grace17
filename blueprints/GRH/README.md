@@ -360,7 +360,7 @@ graph TD
 | GRH.Analytic.Legendre | 17 | 17 | 0 |
 | GRH.Analytic.PolyaVinogradov | 2 | 0 | 2 |
 | GRH.Analytic.Primes | 3 | 0 | 3 |
-| GRH.Analytic.QuadraticTwist | 15 | 12 | 3 |
+| GRH.Analytic.QuadraticTwist | 29 | 26 | 3 |
 | GRH.Analytic.QuadraticTwist.Counting | 4 | 4 | 0 |
 | GRH.Analytic.QuadraticTwist.Jacobi | 12 | 12 | 0 |
 | GRH.Analytic.QuadraticTwist.PrimeCount | 11 | 11 | 0 |
@@ -379,7 +379,7 @@ graph TD
 | GRH.Category.Abelian | 46 | 11 | 35 |
 | GRH.Category.Basic | 179 | 121 | 58 |
 | GRH.Category.Ext | 39 | 1 | 38 |
-| GRH.Characters.Mul | 36 | 0 | 36 |
+| GRH.Characters.Mul | 47 | 14 | 33 |
 | GRH.ClassField.AlgebraicHecke | 2 | 0 | 2 |
 | GRH.ClassField.Chebotarev | 19 | 0 | 19 |
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
@@ -445,6 +445,7 @@ graph TD
 | GRH.General.Algebra.FittingDuality | 30 | 0 | 30 |
 | GRH.General.Algebra.GeneralisedIndex | 13 | 0 | 13 |
 | GRH.General.Algebra.InertResidue | 5 | 0 | 5 |
+| GRH.General.Algebra.IntValued | 1 | 0 | 1 |
 | GRH.General.Algebra.RingActions | 16 | 0 | 16 |
 | GRH.General.Algebra.TangentNakayama | 2 | 0 | 2 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 0 | 28 |
@@ -475,6 +476,7 @@ graph TD
 | GRH.General.LinearAlgebra.HaarUnique | 38 | 0 | 38 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
+| GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
 | GRH.General.NumberTheory.Embeddings | 5 | 0 | 5 |
@@ -522,7 +524,7 @@ graph TD
 | GRH.Matrix.Determinant | 168 | 165 | 3 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
-| GRH.Measure.Bochner | 186 | 154 | 32 |
+| GRH.Measure.Bochner | 202 | 172 | 30 |
 | GRH.Measure.ChangeOfVariables | 33 | 4 | 29 |
 | GRH.Measure.Haar | 56 | 3 | 53 |
 | GRH.Measure.Lebesgue | 179 | 146 | 33 |
@@ -530,7 +532,7 @@ graph TD
 | GRH.Measure.Product | 43 | 5 | 38 |
 | GRH.Measure.Spaces | 371 | 364 | 7 |
 | GRH.Measure.TkO2Rays | 11 | 11 | 0 |
-| GRH.Normed.Groups | 130 | 111 | 19 |
+| GRH.Normed.Groups | 159 | 147 | 12 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 37 | 13 | 24 |
@@ -539,8 +541,8 @@ graph TD
 | GRH.NumberField.Dedekind | 103 | 54 | 49 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 69 | 38 | 31 |
-| GRH.Padic.Cp | 35 | 13 | 22 |
-| GRH.Padic.Numbers | 85 | 36 | 49 |
+| GRH.Padic.Cp | 37 | 16 | 21 |
+| GRH.Padic.Numbers | 86 | 41 | 45 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
 | GRH.Padic.Valuation | 148 | 135 | 13 |
 | GRH.Padic.Witt | 48 | 15 | 33 |
@@ -574,6 +576,7 @@ graph TD
 | GRH.Proof.Data.DataExist | 2 | 1 | 1 |
 | GRH.Proof.Data.Different | 16 | 12 | 4 |
 | GRH.Proof.Data.Magnitudes | 63 | 57 | 6 |
+| GRH.Proof.Data.TkD2Roots | 7 | 6 | 1 |
 | GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
 | GRH.Proof.Endgame.CriterionTools | 17 | 17 | 0 |
 | GRH.Proof.Endgame.FamilyTools | 8 | 8 | 0 |
@@ -589,7 +592,8 @@ graph TD
 | GRH.Proof.Endgame.tkAShortTools | 35 | 28 | 7 |
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 0 | 1 |
-| GRH.Proof.Filling.FillingTheorem | 10 | 6 | 4 |
+| GRH.Proof.Exchange.GridParameters | 0 | 0 | 0 |
+| GRH.Proof.Filling.FillingTheorem | 13 | 10 | 3 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 0 | 0 | 0 |
 | GRH.Proof.Forward.Characters | 0 | 0 | 0 |
@@ -597,18 +601,20 @@ graph TD
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
 | GRH.Proof.Forward.Theta | 0 | 0 | 0 |
 | GRH.Proof.Heights.Heights | 32 | 27 | 5 |
-| GRH.Proof.Heights.OneDeterminant | 4 | 3 | 1 |
+| GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
+| GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.RowVolume | 12 | 10 | 2 |
 | GRH.Proof.Seesaw.BesselGeneric | 3 | 0 | 3 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
-| GRH.Proof.Seesaw.IndexTypes | 54 | 44 | 10 |
+| GRH.Proof.Seesaw.IndexTypes | 54 | 46 | 8 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 1 | 0 |
 | GRH.Proof.Trace.GoodIdempotent | 7 | 0 | 7 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
+| GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
 | GRH.Proof.Trace.tkVHecke | 2 | 0 | 2 |
 | GRH.Proof.Trace.tkVLiftBase | 0 | 0 | 0 |
 | GRH.Scheme.Basic | 63 | 12 | 51 |
@@ -656,7 +662,7 @@ graph TD
 | GRH.Weil.RealData | 13 | 0 | 13 |
 | GRH.Weil.Unramified | 14 | 7 | 7 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
-| GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
+| GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13861** | **9979** | **3882** |
+| **total** | **13957** | **10092** | **3865** |
 <!-- /blueprint-status -->
