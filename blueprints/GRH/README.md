@@ -360,7 +360,7 @@ graph TD
 | GRH.Analytic.Legendre | 17 | 17 | 0 |
 | GRH.Analytic.PolyaVinogradov | 2 | 0 | 2 |
 | GRH.Analytic.Primes | 3 | 0 | 3 |
-| GRH.Analytic.QuadraticTwist | 15 | 11 | 4 |
+| GRH.Analytic.QuadraticTwist | 29 | 26 | 3 |
 | GRH.Analytic.QuadraticTwist.Counting | 4 | 4 | 0 |
 | GRH.Analytic.QuadraticTwist.Jacobi | 12 | 12 | 0 |
 | GRH.Analytic.QuadraticTwist.PrimeCount | 11 | 11 | 0 |
@@ -520,7 +520,7 @@ graph TD
 | GRH.Matrix.Determinant | 168 | 165 | 3 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
-| GRH.Measure.Bochner | 186 | 154 | 32 |
+| GRH.Measure.Bochner | 202 | 172 | 30 |
 | GRH.Measure.ChangeOfVariables | 33 | 4 | 29 |
 | GRH.Measure.Haar | 56 | 3 | 53 |
 | GRH.Measure.Lebesgue | 179 | 146 | 33 |
@@ -654,5 +654,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13783** | **9901** | **3882** |
+| **total** | **13813** | **9934** | **3879** |
 <!-- /blueprint-status -->
