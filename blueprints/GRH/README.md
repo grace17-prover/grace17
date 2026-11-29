@@ -588,8 +588,10 @@ graph TD
 | GRH.Proof.Endgame.PolarReal | 30 | 30 | 0 |
 | GRH.Proof.Endgame.PolarTools | 74 | 74 | 0 |
 | GRH.Proof.Endgame.PrimeError | 11 | 9 | 2 |
-| GRH.Proof.Endgame.ShortAndEnough | 68 | 63 | 5 |
-| GRH.Proof.Endgame.tkAShortTools | 35 | 28 | 7 |
+| GRH.Proof.Endgame.ShortAndEnough | 67 | 64 | 3 |
+| GRH.Proof.Endgame.tkA2Padic | 8 | 8 | 0 |
+| GRH.Proof.Endgame.tkA2Totient | 5 | 5 | 0 |
+| GRH.Proof.Endgame.tkAShortTools | 38 | 33 | 5 |
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 0 | 1 |
 | GRH.Proof.Exchange.GridParameters | 0 | 0 | 0 |
@@ -664,5 +666,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13957** | **10092** | **3865** |
+| **total** | **13972** | **10111** | **3861** |
 <!-- /blueprint-status -->
