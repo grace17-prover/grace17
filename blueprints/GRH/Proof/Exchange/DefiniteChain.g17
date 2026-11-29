@@ -1,0 +1,456 @@
+-- The definite chain of theta lifts along X₀, …, X_m and the restriction
+-- to Y_m: the characters μ_j⁰ and μ_j⁰ϑ^j of the lifts, the theta kernel
+-- of the definite pair (X_j, X_{j+1}) (the finite Weil action on the
+-- finite data of Hom(X_j, X_{j+1}) and the matrix of Schur jets), the
+-- theta lift of algebraic forms with a datum (a class integral over
+-- U(X_j)(E)\G_f), the data translateDatum x j (the integrally scaled vacuum
+-- of Hom(X_j, X_{j+1}) translated by the finite Heisenberg operator of x_j),
+-- the restriction of algebraic forms from X_m to Y_m through a branching
+-- matrix, the joint invariance of a combination of translation tuples
+-- and the paired chains chain₂ of the good data.
+-- Source: grh-compact/src/New/Seesaw/IndexTypes.lean (Data.μ₀,
+-- Data.liftChar), New/Exchange/LValueRatio.lean (Data.chainChar),
+-- Lib/Weil/Construction/PairDefs.lean (rankTwist),
+-- Lib/Weil/CompactLift/BranchingPeriod.lean (pairWeilFinite, Kernel,
+-- Kernel.lift, thetaKernel), New/Exchange/CrudeModularData.lean
+-- (Data.homX, Data.liftKernel, Data.translateDatum),
+-- New/Curve/IntegralVacuum.lean (Parameters.vacuumScale,
+-- Parameters.intVacuum), New/Columns/ColumnDefs.lean
+-- (Data.lastIndexEquiv, Data.branching, Data.branchExp, Data.borderU,
+-- Data.restrictToY), Lib/GLn/Branching/Branching.lean
+-- (exists_branching_matrix), New/Seesaw/NamesAtSplitLevel.lean
+-- (IsJointlyInvariant, residueOverN, translateSum, Space.projOnFinPart,
+-- chain₂), Lib/Weil/GaussSum/LocalHomUnit.lean (compUpTo),
+-- New/Columns/ChainValuation.lean (pairTranslates).
+-- Encoding. The source makes four choices that neither the data D nor the
+-- record L of GRH.Proof.Seesaw.IndexTypes carries: the theta functionals
+-- of the standard spaces I_{n_j} (stdSpace E (X j)) and of the spaces
+-- Hom(X_j, X_{j+1}) (Space.hom), the scale κ₀ (Parameters.vacuumScale,
+-- from exists_isJetConjugate_generator) and the branching matrix
+-- (Data.branching, from exists_branching_matrix). They are the fields of a
+-- record C (ChainChoices) bound by ChainChoicesOf, the properties they are
+-- chosen with; the record also holds the spaces Hom(Y_j, Y_{j+1}) of the
+-- indefinite chain. X_j is the natural n_j = dataRank(D, j) and Y_m the
+-- natural n_m − 1 = yRank(D, m); the source's bijection lastIndexEquiv
+-- between Y_m and the first n_m − 1 indices of X_m (equivOfCardEq) is the
+-- identity, and diag(h, 1) puts h in the first n_m − 1 rows and columns.
+-- A theta lift of algebraic forms is a function on the forms of stage j
+-- whose values are functions on G_f × WeylIndex (the stage j + 1 forms),
+-- computed coordinatewise as class integrals (vol K = 1 for the level K =
+-- columnLevel j).
+-- Part of the GRH blueprint (layer 5, the argument).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Proof.Exchange.DefiniteChain
+import GRH.Proof.Trace.GoodIdempotent
+import GRH.Proof.Exchange.tkS3ChainBase
+import GRH.Proof.Exchange.tkS3ChainAlgebra
+
+section DefiniteChain
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+
+-- Section: The choices of the chains
+-- The theta functionals of I_{n_j} (stdX), of Hom(X_j, X_{j+1}) (homX)
+-- and of Hom(Y_j, Y_{j+1}) (homY), the scale κ₀ and the branching matrix.
+structure ChainChoices
+  | stdX homX homY vacuumScale branching : Set
+
+-- The Weil data of E and the splitting character υ (the field period of
+-- the data, WeilDataOfE.lean, instWeilDataE).
+def chainWeil (P D : Set) : Set := weilDataE(P, D.s)
+
+def chainUpsilon (P D : Set) : Set := PeriodChoice.upsilon(D.period)(D.s)
+
+-- κ − γ for the kept columns γ(h) = keptColumns h (the κ′ of
+-- exists_branching_matrix in Data.branching).
+def reducedCounts (P D : Set) : Set :=
+  { (x, sub(columnCountsOnPhi(P, D)(x), keptColumns(D, snd(x)))) | x ∈ dataPhi(P, D) × ℕ }
+
+def keptCounts (P D : Set) : Set :=
+  { (x, keptColumns(D, snd(x))) | x ∈ dataPhi(P, D) × ℕ }
+
+-- Branching.lean, exists_branching_matrix: br ρ_{κ,e}(diag(g, s)) =
+-- ∏_τ s_τ^{λ_γ(τ,0)+e_τ} ρ_{κ₀,e₀}(g) br over fields of characteristic 0,
+-- ‖br ξ‖² ≤ (L^{3L})² ‖ξ‖² whenever Σ_τ Σ_{q≤h<n} h κ₀(τ, h) ≤ L, and br
+-- spans the branching maps (the conclusion of branchingMatrix.exists).
+predicate BranchingMatrixFor (Φ n q κ κ0 γ e e0 br : Set) :=
+  br ∈ matrixSpace(integerRing, weylIndexSet(Φ, n, κ0), weylIndexSet(Φ, succ(n), κ)) ∧
+  (∀ R, CharZeroField(R) → ∀ g ∈ invertibleFamilies(R, Φ, n),
+    ∀ s ∈ functionSpace(Φ, ringUnits(R)),
+      matMul(R, weylIndexSet(Φ, n, κ0), weylIndexSet(Φ, succ(n), κ),
+        weylIndexSet(Φ, succ(n), κ),
+        intMatrixIn(R, weylIndexSet(Φ, n, κ0), weylIndexSet(Φ, succ(n), κ), br),
+        weylRep(R, Φ, succ(n), κ, e, blockScalar(R, Φ, n, g, s))) =
+      matSmul(R, weylIndexSet(Φ, n, κ0), weylIndexSet(Φ, succ(n), κ),
+        ringProductOver(R, Φ, branchingScalarFactors(R, Φ, n, γ, e, s)),
+        matMul(R, weylIndexSet(Φ, n, κ0), weylIndexSet(Φ, n, κ0),
+          weylIndexSet(Φ, succ(n), κ), weylRep(R, Φ, n, κ0, e0, g),
+          intMatrixIn(R, weylIndexSet(Φ, n, κ0), weylIndexSet(Φ, succ(n), κ), br)))) ∧
+  (∀ L ∈ ℕ, branchingSize(Φ, n, q, κ0) ⊆ L →
+    ∀ ξ ∈ functionSpace(weylIndexSet(Φ, succ(n), κ), complexCarrier),
+      RealLe(schurNormSq(Φ, n, κ0, mulVec(complexRing, weylIndexSet(Φ, n, κ0),
+          weylIndexSet(Φ, succ(n), κ),
+          intMatrixIn(complexRing, weylIndexSet(Φ, n, κ0), weylIndexSet(Φ, succ(n), κ), br), ξ)),
+        realMul(realNat(pow(pow(L, mul(3, L)), 2)), schurNormSq(Φ, succ(n), κ, ξ)))) ∧
+  SpansBranchingMaps(Φ, n, κ, κ0, e, e0,
+    intMatrixIn(complexRing, weylIndexSet(Φ, n, κ0), weylIndexSet(Φ, succ(n), κ), br))
+
+-- The properties the choices are made with: stdSpace E (X j) is a standard
+-- space of rank n_j, Data.homX j = Hom(I_{n_j}, I_{n_{j+1}}) and Hom(Y_j,
+-- Y_{j+1}) are hom spaces (Space.hom), κ₀ is the vacuum scale
+-- (VacuumScaleOf, for the constant of the data), and the branching matrix
+-- is that of exists_branching_matrix for κ₀ = columnsY, q = k,
+-- γ = keptColumns, κ′ = κ − γ and e = e₀ = lastEntry m.
+predicate ChainChoicesOf (P D L C : Set) :=
+  ChainChoices.Data(C) ∧
+  VacuumScaleOf(P, D.jetConst, D.s, C.vacuumScale) ∧
+  (∀ j ∈ ℕ, C.stdX(j) ∈ stdSpacesOfRank(chainWeil(P, D), dataRank(D, j)) ∧
+    IsHomSpace(C.homX(j), C.stdX(j), C.stdX(succ(j))) ∧
+    IsHomSpace(C.homY(j), spaceYOf(P, D, L, j), spaceYOf(P, D, L, succ(j)))) ∧
+  BranchingMatrixFor(dataPhi(P, D), yRank(D, D.m), dataK(D), columnCountsOnPhi(P, D),
+    columnsYOnPhi(P, D), keptCounts(P, D), lastEntryOnPhi(P, D, D.m),
+    lastEntryOnPhi(P, D, D.m), C.branching)
+
+-- Section: The characters of the lifts
+-- IndexTypes.lean, Data.μ₀ j = μ♭(υ^{−h}χ)^j, υ the splitting character
+-- restricted to U(1)(𝔸) (WeilData.upsilonU1) and h the gap.
+def muZero (P D L j : Set) : Set :=
+  { (u, ℂ[AutoChoices.muFlat(LiftChoices.choices(L))(u) *
+      complexIntPow(ℂ[complexIntPow(chainUpsilon(P, D)(u),
+          integerNegValue(integerOfNat(dataH(D)))) *
+        AutoChoices.chi(LiftChoices.choices(L))(u)], integerOfNat(j))]) |
+    u ∈ unitaryAdeles(dataE(P, D), dataPhi(P, D)) }
+
+-- LValueRatio.lean, Data.chainChar ϑ j = Data.liftChar (ϑ^j) j = μ_j⁰ϑ^j.
+def chainChar (P D L ϑ j : Set) : Set :=
+  { (u, ℂ[muZero(P, D, L, j)(u) * complexIntPow(ϑ.aut(u), integerOfNat(j))]) |
+    u ∈ unitaryAdeles(dataE(P, D), dataPhi(P, D)) }
+
+-- PairDefs.lean, rankTwist (chainChar ϑ (j + 1)) (X i) = μυ^{⌊n_i/2⌋}, the
+-- characters of lift j + 1 on X_j (i = j) and X_{j+1} (i = j + 1).
+def liftRankChar (P D L ϑ j i : Set) : Set :=
+  rankTwist(dataE(P, D), dataPhi(P, D), chainUpsilon(P, D), chainChar(P, D, L, ϑ, succ(j)),
+    dataRank(D, i))
+
+-- Section: The theta kernel of the definite pair (X_j, X_{j+1})
+-- BranchingPeriod.lean, pairWeilFinite (stdSpace E (X j)) (stdSpace E
+-- (X (j+1))) a b (g, h) = pairWeil a b ((1, g), (1, h)) on the finite part
+-- of the data of Hom(X_j, X_{j+1}), a = rankTwist(μ, X_j),
+-- b = rankTwist(μ, X_{j+1}), μ = chainChar ϑ (j + 1).
+def definiteOmega (P D L C ϑ j g h Φ : Set) : Set :=
+  csGEPairWeil(C.homX(j), C.stdX(j), C.stdX(succ(j)), chainUpsilon(P, D),
+    liftRankChar(P, D, L, ϑ, j, j), liftRankChar(P, D, L, ϑ, j, succ(j)),
+    finPoint(C.stdX(j), g), finPoint(C.stdX(succ(j)), h), Φ)
+
+-- CrudeModularData.lean, Data.liftKernel: the scale conj(π_G)·per of the
+-- Taylor series (per = Parameters.jetScale).
+def definiteScale (P D : Set) : Set := ℂ[piGBar(P, D) * jetScale(P, D.period, D.s)]
+
+-- BranchingPeriod.lean, thetaKernel.jetMatrix Φ ξ = S_κ-jet(T_c Φ) ξ.
+def definiteJet (P D C j Φ ξ : Set) : Set :=
+  kernelJetMatrix(C.homX(j), dataRank(D, j), dataRank(D, succ(j)), columnCountsOnPhi(P, D),
+    definiteScale(P, D), Φ, ξ)
+
+-- Section: The theta lift of algebraic forms
+-- BranchingPeriod.lean, Kernel.lift Φ φ h = ∫_{Γ\G_f} jetMatrix(ω(g, h)Φ)
+-- (φ(g)) dg (classIntegral, vol K = 1), for Data.liftKernel ϑ j at the
+-- level K = columnLevel j: the integrand at the coordinate i′.
+def definiteIntegrand (P D L C ϑ j Φ φ h i2 : Set) : Set :=
+  { (g, definiteJet(P, D, C, j, definiteOmega(P, D, L, C, ϑ, j, g, h, Φ),
+      formAt(stageWeight(P, D, j), φ, g))(i2)) | g ∈ gfMatrices(dataE(P, D), dataRank(D, j)) }
+
+def definiteLiftForm (P D L C ϑ j Φ φ : Set) : Set :=
+  { (z, classIntegral(gfGroup(dataE(P, D), dataRank(D, j)),
+      stdRatPoints(dataE(P, D), dataPhi(P, D), dataRank(D, j)), columnLevel(P, D, L, j),
+      definiteIntegrand(P, D, L, C, ϑ, j, Φ, φ, fst(z), snd(z)))) |
+    z ∈ gfMatrices(dataE(P, D), dataRank(D, succ(j))) ×
+      WeightDatum.index(stageWeight(P, D, succ(j))) }
+
+-- Replaces the STAND-IN csNWDefiniteLift of GRH.Proof.Trace.LiftStandIns:
+-- (Data.liftKernel ϑ j).lift Φ, on the forms of stage j.
+def csNWDefiniteLift (P D L C ϑ j Φ : Set) : Set :=
+  { (φ, definiteLiftForm(P, D, L, C, ϑ, j, Φ, φ)) |
+    φ ∈ Module.carrier(formFunctions(dataE(P, D), dataRank(D, j), stageWeight(P, D, j))) }
+
+-- Section: The translated vacua
+-- CrudeModularData.lean, Data.translateDatum x j: the finite Heisenberg
+-- operator of x_j (Space.heisFinPart) applied to the integrally scaled
+-- vacuum θ° = κ₀^{n_j n_{j+1}} vac of Hom(X_j, X_{j+1})
+-- (Parameters.intVacuum). Replaces the STAND-IN csNWTranslateDatum of
+-- GRH.Proof.Trace.LiftStandIns.
+def csNWTranslateDatum (P D C x j : Set) : Set :=
+  finHeisOp(ThetaSpace.weil(C.homX(j)), ThetaSpace.rank(C.homX(j)),
+    ThetaSpace.signs(C.homX(j)), x(j), intVacuum(C.homX(j), C.vacuumScale))
+
+-- Section: The restriction to Y_m
+-- ColumnDefs.lean, Data.borderU h = diag(h, 1): the matrix of X_m with h
+-- in its first n_m − 1 rows and columns and 1 in the last entry.
+def borderEntry (E n h q : Set) : Set :=
+  ⋃({ a ∈ finAdeles(E) |
+    (fst(q) ∈ n ∧ snd(q) ∈ n ∧ a = h(q)) ∨
+    (fst(q) = n ∧ snd(q) = n ∧ a = Ring.one(finiteAdeleRing(E))) ∨
+    (¬(fst(q) ∈ n ∧ snd(q) ∈ n) ∧ ¬(fst(q) = n ∧ snd(q) = n) ∧
+      a = Ring.zero(finiteAdeleRing(E))) })
+
+def borderMatrix (E n h : Set) : Set := { (q, borderEntry(E, n, h, q)) | q ∈ succ(n) × succ(n) }
+
+-- ColumnDefs.lean, Data.branchExp τ = λ_{κ−γ}(τ, 0) + lastEntry m τ (the
+-- diagram weight in rank n_m).
+def branchExp (P D τ : Set) : Set :=
+  integerAddValue(integerOfNat(diagramWeight(dataPhi(P, D), dataRank(D, D.m),
+      reducedCounts(P, D))((τ, (0:N)))),
+    lastEntryOnPhi(P, D, D.m)(τ))
+
+-- ∏_τ τ(π̄)^{−n_τ}.
+def restrictFactors (P D L : Set) : Set :=
+  { (τ, complexIntPow(τ(cmConjugation(dataE(P, D))(AutoChoices.pi(LiftChoices.choices(L)))),
+      integerNegValue(branchExp(P, D, τ)))) | τ ∈ dataPhi(P, D) }
+
+def restrictScale (P D L : Set) : Set := complexFiniteProduct(dataPhi(P, D), restrictFactors(P, D, L))
+
+-- br ψ(diag(h, 1)) at the Weyl index i of Y_m.
+def restrictVector (P D C ψ h : Set) : Set :=
+  mulVec(complexRing, weylIndexSet(dataPhi(P, D), yRank(D, D.m), columnsYOnPhi(P, D)),
+    weylIndexSet(dataPhi(P, D), dataRank(D, D.m), columnCountsOnPhi(P, D)),
+    intMatrixIn(complexRing, weylIndexSet(dataPhi(P, D), yRank(D, D.m), columnsYOnPhi(P, D)),
+      weylIndexSet(dataPhi(P, D), dataRank(D, D.m), columnCountsOnPhi(P, D)), C.branching),
+    formAt(stageWeight(P, D, D.m), ψ, borderMatrix(dataE(P, D), yRank(D, D.m), h)))
+
+-- ColumnDefs.lean, Data.restrictToY ψ = ∏_τ τ(π̄)^{−n_τ} · (h ↦ br ψ(diag(h,
+-- 1))), from forms of stage m to forms on Y_m of weight (columnsY,
+-- lastEntry m). Replaces the STAND-IN csNWRestrictToY of
+-- GRH.Proof.Trace.LiftStandIns.
+def restrictForm (P D L C ψ : Set) : Set :=
+  { (z, ℂ[restrictScale(P, D, L) * restrictVector(P, D, C, ψ, fst(z))(snd(z))]) |
+    z ∈ gfMatrices(dataE(P, D), yRank(D, D.m)) ×
+      weylIndexSet(dataPhi(P, D), yRank(D, D.m), columnsYOnPhi(P, D)) }
+
+def csNWRestrictToY (P D L C : Set) : Set :=
+  { (ψ, restrictForm(P, D, L, C, ψ)) |
+    ψ ∈ Module.carrier(formFunctions(dataE(P, D), dataRank(D, D.m), stageWeight(P, D, D.m))) }
+
+-- Section: Translation tuples
+-- CrudeModularData.lean, Data.Translations: tuples (x_j) of finite adelic
+-- matrices with rows X_{j+1} and columns X_j.
+def translationEntries (P D j : Set) : Set :=
+  functionSpace(dataRank(D, succ(j)) × dataRank(D, j), finAdeles(dataE(P, D)))
+
+def translationCarriers (P D : Set) : Set := { translationEntries(P, D, j) | j ∈ ℕ }
+
+def chainTranslations (P D : Set) : Set :=
+  { x ∈ functionSpace(ℕ, ⋃(translationCarriers(P, D))) |
+    ∀ j ∈ ℕ, x(j) ∈ translationEntries(P, D, j) }
+
+-- Section: Joint invariance
+-- The m-tuples (v_0, …, v_{m−1}) of finite data of Hom(X_j, X_{j+1}), the
+-- tuple v with its j-th entry replaced by u, and the data of the
+-- translation tuple x and their translates by ω(a_j, a_{j+1}).
+def dataCarriers (C m : Set) : Set := { finitePart(C.homX(j)) | j ∈ m }
+
+def dataTuples (C m : Set) : Set :=
+  { v ∈ functionSpace(m, ⋃(dataCarriers(C, m))) | ∀ j ∈ m, v(j) ∈ finitePart(C.homX(j)) }
+
+def tupleEntry (v j u i : Set) : Set :=
+  ⋃({ z ∈ {u, v(i)} | (i = j ∧ z = u) ∨ (i ≠ j ∧ z = v(i)) })
+
+def tupleUpdate (m v j u : Set) : Set := { (i, tupleEntry(v, j, u, i)) | i ∈ m }
+
+def translateTuple (P D C x : Set) : Set := { (j, csNWTranslateDatum(P, D, C, x, j)) | j ∈ D.m }
+
+def actedTuple (P D L C ϑ a x : Set) : Set :=
+  { (j, definiteOmega(P, D, L, C, ϑ, j, a(j), a(succ(j)), csNWTranslateDatum(P, D, C, x, j))) |
+    j ∈ D.m }
+
+-- The vectors on the Weyl indices of X_m (the values of algebraic forms of
+-- stage m), a ℂ-module.
+def stageVectors (P D : Set) : Set :=
+  weylModule(dataPhi(P, D), dataRank(D, D.m), columnCountsOnPhi(P, D))
+
+-- A linear map β from TensorChain S m = S_{m−1} ⊗ ⋯ ⊗ S_0 to the vectors of
+-- stage m, read on pure tensors: a function on the m-tuples of data,
+-- linear in each entry (the universal property of the tensor product).
+predicate ChainMultilinear (P D C B : Set) :=
+  FunctionBetween(B, dataTuples(C, D.m), Module.carrier(stageVectors(P, D))) ∧
+  ∀ v ∈ dataTuples(C, D.m), ∀ j ∈ D.m, ∀ u ∈ finitePart(C.homX(j)),
+    ∀ w ∈ finitePart(C.homX(j)), ∀ c ∈ complexCarrier,
+      B(tupleUpdate(D.m, v, j, call2(Module.add(spaceModule(C.homX(j))),
+          Module.smul(spaceModule(C.homX(j)))(c, u), w))) =
+        call2(Module.add(stageVectors(P, D)),
+          Module.smul(stageVectors(P, D))(c, B(tupleUpdate(D.m, v, j, u))),
+          B(tupleUpdate(D.m, v, j, w)))
+
+-- Σ_{x ∈ supp Ψ} Ψ(x) β(v_x) for a family of tuples v_x.
+def jointTerms (P D Ψ B T : Set) : Set :=
+  { (x, Module.smul(stageVectors(P, D))(Ψ(x), B(T(x)))) |
+    x ∈ complexSupport(chainTranslations(P, D), Ψ) }
+
+def jointSum (P D Ψ B T : Set) : Set :=
+  groupFiniteSum(Module.additive(stageVectors(P, D)), complexSupport(chainTranslations(P, D), Ψ),
+    jointTerms(P, D, Ψ, B, T))
+
+def translateTuples (P D C Ψ : Set) : Set :=
+  { (x, translateTuple(P, D, C, x)) | x ∈ complexSupport(chainTranslations(P, D), Ψ) }
+
+def actedTuples (P D L C ϑ a Ψ : Set) : Set :=
+  { (x, actedTuple(P, D, L, C, ϑ, a, x)) | x ∈ complexSupport(chainTranslations(P, D), Ψ) }
+
+-- The tuples a with a_j in the level columnLevel j of stage j.
+def levelCarriers (P D L : Set) : Set := { columnLevel(P, D, L, j) | j ∈ ℕ }
+
+def levelTuples (P D L : Set) : Set :=
+  { a ∈ functionSpace(ℕ, ⋃(levelCarriers(P, D, L))) | ∀ j ∈ ℕ, a(j) ∈ columnLevel(P, D, L, j) }
+
+-- NamesAtSplitLevel.lean, IsJointlyInvariant (D.liftKernel ϑ) m Ψ.support
+-- (Ψ · • id) translateDatum: for every tuple a with a_j ∈ K_j and a_j = 1
+-- for j ≥ m, and every linear β on the tensor chain, Σ_x Ψ(x)
+-- β(⊗_j ω(a_j, a_{j+1}) translateDatum x j) = Σ_x Ψ(x) β(⊗_j translateDatum
+-- x j). Replaces the STAND-IN csNWJointlyInvariant of
+-- GRH.Proof.Trace.LiftStandIns.
+predicate csNWJointlyInvariant (P D L C ϑ Ψ : Set) :=
+  ∀ a ∈ levelTuples(P, D, L),
+    (∀ j ∈ ℕ, (D.m:N) ≤ (j:N) → a(j) = matOne(finiteAdeleRing(dataE(P, D)), dataRank(D, j))) →
+    ∀ B, ChainMultilinear(P, D, C, B) →
+      jointSum(P, D, Ψ, B, actedTuples(P, D, L, C, ϑ, a, Ψ)) =
+        jointSum(P, D, Ψ, B, translateTuples(P, D, C, Ψ))
+
+-- Section: The paired chains
+-- NamesAtSplitLevel.lean, residueOverN y: for residues y_w ∈ {0, …, N − 1}
+-- (the representatives of y ∈ (ℤ/N)^P), the finite adele with component
+-- y_w/N at w ∈ P and 0 at the other places (adeleOfLocal).
+def residueQuotient (E w N a : Set) : Set :=
+  ⋃({ z ∈ Ring.carrier(adicCompletionField(E, w)) |
+    call2(Ring.mul(adicCompletionField(E, w)), natCast(adicCompletionField(E, w), N), z) =
+      natCast(adicCompletionField(E, w), a) })
+
+def residueComponents (E Pl N y : Set) : Set := { (w, residueQuotient(E, w, N, y(w))) | w ∈ Pl }
+
+def residueOverN (E Pl N y : Set) : Set := adeleOfLocalAt(E, Pl, residueComponents(E, Pl, N, y))
+
+-- The residue tuples y : X_{2i+1} → (ℤ/N)^P of translateSum, P the places
+-- dividing π, with their representatives.
+def residueVectors (P D L : Set) : Set := functionSpace(piPlaces(P, D, L), L.N)
+
+def residueTuples (P D L k : Set) : Set := functionSpace(dataRank(D, k), residueVectors(P, D, L))
+
+-- NamesAtSplitLevel.lean, translateSum: the translation −y/N in the last
+-- column (an n_{k+1} × n_k matrix, k = 2i) and −conj(y/N) in the last row
+-- (an n_{k+2} × n_{k+1} matrix).
+def lastColumnEntry (P D L k y q : Set) : Set :=
+  ⋃({ a ∈ finAdeles(dataE(P, D)) |
+    (snd(q) = sub(dataRank(D, k), 1) ∧
+      a = finNeg(dataE(P, D), residueOverN(dataE(P, D), piPlaces(P, D, L), L.N, y(fst(q))))) ∨
+    (snd(q) ≠ sub(dataRank(D, k), 1) ∧ a = finZero(dataE(P, D))) })
+
+def lastColumnShift (P D L k y : Set) : Set :=
+  { (q, lastColumnEntry(P, D, L, k, y, q)) | q ∈ dataRank(D, succ(k)) × dataRank(D, k) }
+
+def lastRowEntry (P D L k y q : Set) : Set :=
+  ⋃({ a ∈ finAdeles(dataE(P, D)) |
+    (fst(q) = sub(dataRank(D, succ(succ(k))), 1) ∧
+      a = finNeg(dataE(P, D), finStar(dataE(P, D))(
+        residueOverN(dataE(P, D), piPlaces(P, D, L), L.N, y(snd(q)))))) ∨
+    (fst(q) ≠ sub(dataRank(D, succ(succ(k))), 1) ∧ a = finZero(dataE(P, D))) })
+
+def lastRowShift (P D L k y : Set) : Set :=
+  { (q, lastRowEntry(P, D, L, k, y, q)) | q ∈ dataRank(D, succ(succ(k))) × dataRank(D, succ(k)) }
+
+-- The finite Heisenberg operator of a translation on the data of
+-- Hom(X_k, X_{k+1}) (Space.heisFinPart).
+def heisFinPart (C k t f : Set) : Set :=
+  finHeisOp(ThetaSpace.weil(C.homX(k)), ThetaSpace.rank(C.homX(k)),
+    ThetaSpace.signs(C.homX(k)), t, f)
+
+-- Space.projOnFinPart: the projection P^S on the vectors that are vacua
+-- above the places S dividing π, on the data of Hom(X_k, X_{k+1}); the
+-- projected translated vacua v_k of the tuple x.
+def projectedDatum (P D L C x k : Set) : Set :=
+  csGEProjOn(C.homX(k), piPlaces(P, D, L), csNWTranslateDatum(P, D, C, x, k))
+
+-- TensorChain.liftInPairs with ChainValuation.lean, pairTranslates: the
+-- step i of chain₂ on the pure tensors of translateSum, k = 2i:
+-- Σ_y lift_{k+1}(B_y v_{k+1}) (lift_k(A_y v_k) ψ), A_y, B_y the
+-- translations by −y/N in the last column and −conj(y/N) in the last row.
+def pairStepTerms (P D L C ϑ x k ψ : Set) : Set :=
+  { (y, csNWDefiniteLift(P, D, L, C, ϑ, succ(k),
+        heisFinPart(C, succ(k), lastRowShift(P, D, L, k, y),
+          projectedDatum(P, D, L, C, x, succ(k))))(
+      csNWDefiniteLift(P, D, L, C, ϑ, k,
+        heisFinPart(C, k, lastColumnShift(P, D, L, k, y), projectedDatum(P, D, L, C, x, k)))(ψ))) |
+    y ∈ residueTuples(P, D, L, succ(k)) }
+
+def pairStep (P D L C ϑ x k ψ : Set) : Set :=
+  groupFiniteSum(Module.additive(formFunctions(dataE(P, D), dataRank(D, succ(succ(k))),
+      stageWeight(P, D, succ(succ(k))))),
+    residueTuples(P, D, L, succ(k)), pairStepTerms(P, D, L, C, ϑ, x, k, ψ))
+
+-- NamesAtSplitLevel.lean, chain₂ = compUpTo (liftInPairs …): the sequences
+-- c on {0, …, p} with c(0) = φ and c(i + 1) = step_i(c(i)).
+def pairCarriers (P D p : Set) : Set :=
+  { Module.carrier(formFunctions(dataE(P, D), dataRank(D, mul(2, i)),
+      stageWeight(P, D, mul(2, i)))) | i ∈ succ(p) }
+
+def pairedSequences (P D L C ϑ x p φ : Set) : Set :=
+  { c ∈ functionSpace(succ(p), ⋃(pairCarriers(P, D, p))) |
+    c((0:N)) = φ ∧ ∀ i ∈ p, c(succ(i)) = pairStep(P, D, L, C, ϑ, x, mul(2, i), c(i)) }
+
+def pairedChainValues (P D L C ϑ x p φ : Set) : Set :=
+  { c(p) | c ∈ pairedSequences(P, D, L, C, ϑ, x, p, φ) }
+
+-- The number ϱ + 1 of pairs, ϱ = ⌊m/2⌋ − 1 (IndexTypes.lean, Data.ϱ).
+def pairCount (D : Set) : Set := succ(sub(quotientNat(D.m, 2), 1))
+
+-- ChainValuation.lean, IsGoodDatum.chain_at_N: chain₂ (D.liftKernel ϑ)
+-- (D.pairTranslates (projOnFinPart _ D.piPlaces (D.translateDatum x ·)))
+-- (ϱ + 1) φ, "the" value of the unique sequence. Replaces the STAND-IN
+-- csNWPairedChain of GRH.Proof.Trace.LiftStandIns.
+def csNWPairedChain (P D L C ϑ x φ : Set) : Set :=
+  ⋃(pairedChainValues(P, D, L, C, ϑ, x, pairCount(D), φ))
+
+-- Section: Facts
+-- The choices exist: IsStdSpace.exists and IsHomSpace.exists (a theta
+-- functional for every framed space), exists_isJetConjugate_generator
+-- through VacuumScaleOf.exists, and exists_branching_matrix (its
+-- hypotheses hold for the data: ColumnDefs.lean, Data.branching).
+theorem ChainChoicesOf.exists (P D L : Set)
+  requires data : Data(P, D)
+  requires record : LiftChoices.Data(L)
+  requires level : LevelPrime(P, D, L.N)
+  requires auto : csNWAutoChoicesOf(P, D, L.N, L.choices)
+  shows ∃ C, ChainChoicesOf(P, D, L, C)
+proof
+  sorry
+
+-- BranchingPeriod.lean, Kernel.lift with the levels of Data.liftKernel:
+-- the lift with a finite datum Φ of Hom(X_j, X_{j+1}) takes algebraic
+-- forms of stage j to algebraic forms of stage j + 1, linearly.
+theorem csNWDefiniteLift.mem (P D L C ϑ j Φ φ : Set)
+  requires data : Data(P, D)
+  requires choices : ChainChoicesOf(P, D, L, C)
+  requires natural : j ∈ ℕ
+  requires twist : ϑ ∈ tameCharSpace(P, D)
+  requires datum : Φ ∈ finitePart(C.homX(j))
+  requires form : φ ∈ algForms(dataE(P, D), dataPhi(P, D), dataRank(D, j), stageWeight(P, D, j))
+  shows csNWDefiniteLift(P, D, L, C, ϑ, j, Φ)(φ) ∈
+    algForms(dataE(P, D), dataPhi(P, D), dataRank(D, succ(j)), stageWeight(P, D, succ(j)))
+proof
+  sorry
+
+-- ColumnDefs.lean, Data.restrictToY: the restriction takes algebraic
+-- forms of stage m to algebraic forms on Y_m of weight (columnsY,
+-- lastEntry m).
+theorem csNWRestrictToY.mem (P D L C ψ : Set)
+  requires data : Data(P, D)
+  requires choices : ChainChoicesOf(P, D, L, C)
+  requires form : ψ ∈ algForms(dataE(P, D), dataPhi(P, D), dataRank(D, D.m),
+    stageWeight(P, D, D.m))
+  shows csNWRestrictToY(P, D, L, C)(ψ) ∈
+    algForms(dataE(P, D), dataPhi(P, D), yRank(D, D.m),
+      schurWeightDatum(dataE(P, D), dataPhi(P, D), yRank(D, D.m), columnsYOnPhi(P, D),
+        lastEntryOnPhi(P, D, D.m)))
+proof
+  sorry
+
+end DefiniteChain
