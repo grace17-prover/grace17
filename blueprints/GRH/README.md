@@ -506,10 +506,10 @@ graph TD
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
 | GRH.Log | 108 | 108 | 0 |
 | GRH.LSeries.Completed | 77 | 45 | 32 |
-| GRH.LSeries.Dirichlet | 203 | 197 | 6 |
+| GRH.LSeries.Dirichlet | 251 | 248 | 3 |
 | GRH.LSeries.NonVanishing | 81 | 80 | 1 |
 | GRH.LSeries.Values | 33 | 19 | 14 |
-| GRH.LSeries.VonMangoldt | 67 | 58 | 9 |
+| GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
 | GRH.Matrix.Basic | 239 | 239 | 0 |
 | GRH.Matrix.Determinant | 168 | 165 | 3 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
@@ -520,7 +520,7 @@ graph TD
 | GRH.Measure.Lebesgue | 179 | 146 | 33 |
 | GRH.Measure.LIntegral | 199 | 187 | 12 |
 | GRH.Measure.Product | 43 | 5 | 38 |
-| GRH.Measure.Spaces | 369 | 361 | 8 |
+| GRH.Measure.Spaces | 371 | 364 | 7 |
 | GRH.Normed.Groups | 130 | 111 | 19 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
@@ -594,18 +594,7 @@ graph TD
 | GRH.Scheme.Basic | 63 | 12 | 51 |
 | GRH.Scheme.Morphisms | 56 | 0 | 56 |
 | GRH.Scheme.Points | 27 | 0 | 27 |
-| GRH.Shimura.GoodReduction | 7 | 0 | 7 |
 | GRH.Shimura.GroupSchemes | 35 | 13 | 22 |
-| GRH.Shimura.IntegralModel | 19 | 10 | 9 |
-| GRH.Shimura.Model | 27 | 18 | 9 |
-| GRH.Shimura.NeatLevel | 18 | 0 | 18 |
-| GRH.Shimura.NormalGeneration | 12 | 0 | 12 |
-| GRH.Shimura.PEL | 41 | 13 | 28 |
-| GRH.Shimura.ThetaCoords | 22 | 2 | 20 |
-| GRH.Shimura.ThetaFunctions | 45 | 10 | 35 |
-| GRH.Shimura.ThetaTorus | 23 | 6 | 17 |
-| GRH.Shimura.TorusModels | 27 | 14 | 13 |
-| GRH.Shimura.Uniformisation | 33 | 8 | 25 |
 | GRH.SiegelWeil.MassRatio | 1 | 0 | 1 |
 | GRH.SpecialFunctions.More | 124 | 119 | 5 |
 | GRH.Statements | 7 | 6 | 1 |
@@ -638,5 +627,6 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 22 | 0 | 22 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13238** | **9348** | **3890** |
+| **total** | **13096** | **9409** | **3687** |
+| GRH/Shimura/PEL.g17 | failed | | line 287: cannot resolve notation ≤ for operand types Nat|Real, Nat|Real; candidates are N |
 <!-- /blueprint-status -->
