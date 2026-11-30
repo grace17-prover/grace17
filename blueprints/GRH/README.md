@@ -587,7 +587,7 @@ graph TD
 | GRH.Proof.Data.AdmissibleData | 31 | 31 | 0 |
 | GRH.Proof.Data.DataExist | 2 | 1 | 1 |
 | GRH.Proof.Data.Different | 17 | 16 | 1 |
-| GRH.Proof.Data.Magnitudes | 63 | 57 | 6 |
+| GRH.Proof.Data.Magnitudes | 63 | 58 | 5 |
 | GRH.Proof.Data.TkD2Roots | 27 | 27 | 0 |
 | GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
 | GRH.Proof.Endgame.CriterionTools | 17 | 17 | 0 |
@@ -628,20 +628,20 @@ graph TD
 | GRH.Proof.Rows.RowVolume | 15 | 9 | 6 |
 | GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 10 | 8 | 2 |
-| GRH.Proof.Seesaw.BesselGeneric | 3 | 0 | 3 |
+| GRH.Proof.Seesaw.BesselGeneric | 3 | 2 | 1 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
-| GRH.Proof.Seesaw.IndexTypes | 63 | 58 | 5 |
+| GRH.Proof.Seesaw.IndexTypes | 75 | 70 | 5 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
-| GRH.Proof.Seesaw.tkE2LevelExcess | 1 | 0 | 1 |
+| GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 7 | 1 |
 | GRH.Proof.Seesaw.tkE2LiftTyping | 1 | 0 | 1 |
 | GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
 | GRH.Proof.Selmer.FitFamily | 10 | 7 | 3 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
 | GRH.Proof.Selmer.GoodLift | 15 | 12 | 3 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 8 | 0 | 8 |
+| GRH.Proof.Trace.GoodIdempotent | 15 | 5 | 10 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 1 | 0 | 1 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
@@ -695,5 +695,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14346** | **10482** | **3864** |
+| **total** | **14372** | **10509** | **3863** |
 <!-- /blueprint-status -->
