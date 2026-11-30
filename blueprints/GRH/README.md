@@ -633,20 +633,20 @@ graph TD
 | GRH.Proof.Rows.tkE2VolumeHeights | 10 | 8 | 2 |
 | GRH.Proof.Seesaw.BesselGeneric | 3 | 2 | 1 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
-| GRH.Proof.Seesaw.IndexTypes | 75 | 70 | 5 |
+| GRH.Proof.Seesaw.IndexTypes | 75 | 71 | 4 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
-| GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 7 | 1 |
+| GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LiftTyping | 1 | 0 | 1 |
 | GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
 | GRH.Proof.Selmer.FitFamily | 10 | 7 | 3 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
 | GRH.Proof.Selmer.GoodLift | 15 | 12 | 3 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 15 | 5 | 10 |
+| GRH.Proof.Trace.GoodIdempotent | 24 | 15 | 9 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
-| GRH.Proof.Trace.RowHarmonics | 1 | 0 | 1 |
+| GRH.Proof.Trace.RowHarmonics | 10 | 8 | 2 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
 | GRH.Proof.Trace.tkVHecke | 2 | 0 | 2 |
 | GRH.Proof.Trace.tkVLiftBase | 0 | 0 | 0 |
@@ -701,5 +701,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14720** | **10896** | **3824** |
+| **total** | **14738** | **10916** | **3822** |
 <!-- /blueprint-status -->
