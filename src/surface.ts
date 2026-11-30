@@ -23,7 +23,7 @@ import { InstanceResolutionError, InstanceResolutionLimitError, instancePredicat
 import { closedNumeralEquation, matchFormula } from "./tactics.ts";
 import { createSimpSession, prepareRewrites, rewriteFact, rewriteGoal, RewriteMismatch, settle, simplifyEqualityFact, simplifyEqualityGoal, simplifyFormulaFact, simplifyFormulaGoal, boundedComputation, unfoldedSize, withinComputeBudget, DEFAULT_COMPUTE_BUDGET, type BackchainOptions, type GoalRewrite, type PreparedRewrites, type SettleStats } from "./tactics.ts";
 import { excludedMiddle, proveCongruence, proveTautology } from "./decision-procedures.ts";
-import { proveRealLinearArithmetic } from "./real-linarith.ts";
+import { proveRealLinearArithmetic, unplacedRealAtoms, type RealLinearArithmeticContext } from "./real-linarith.ts";
 import { proveRationalLinearArithmetic } from "./rational-linarith.ts";
 import { decideFiniteSet, FiniteDecideError, type FiniteNames } from "./finite-decide.ts";
 import type { ProofNarrativeEntry, TacticScopeEntry, TacticStateSnapshot, TacticSuggestion, TacticTrace, TacticTraceStep } from "./tactic-trace.ts";
@@ -9503,6 +9503,8 @@ function elaborateTacticTheorem(
         ...orderTypingFacts(kernel, current.locals, current.assumptions, visibility, scope),
       ];
       const refinements = prepareRefinementProver(kernel, current.assumptions, refinementFacts, visibility);
+      // The atoms a failed real call could not place in ℝ, which its error names.
+      let unplacedReal: (() => Term[]) | undefined;
       // Real linear arithmetic: Fourier-Motzkin elimination over the local
       // comparisons, emitted as a certificate of checked order laws and one
       // ring identity. Falls through to the other presentations when the
@@ -9622,7 +9624,7 @@ function elaborateTacticTheorem(
               } catch (error) { return trace(error instanceof Error ? error.message : String(error)); }
             },
           } : undefined;
-          const realProof = proveRealLinearArithmetic({
+          const realContext: RealLinearArithmeticContext = {
             goal: current.goal,
             facts: [...current.locals.values()].map(item => ({ formula: item.formula, proof: item.proof })),
             symbols: { add: symbol("realAddValue"), sub: symbol("realSubValue"), neg: symbol("realNegValue"),
@@ -9658,8 +9660,11 @@ function elaborateTacticTheorem(
             quotient,
             check: proof => kernel.checkProof(proof, activeAssumptions()),
             extraAssumptions,
-          });
+          };
+          const realProof = proveRealLinearArithmetic(realContext);
           if (realProof) { close(line, realProof); continue; }
+          unplacedReal = () => unplacedRealAtoms(realContext, realComparisonSides(current.goal,
+            [...current.locals.values()].map(item => item.formula), { less: app(lessName), le: app(leName) }));
         }
       }
       // Rational linear arithmetic: the same elimination over the strict
@@ -10677,7 +10682,8 @@ function elaborateTacticTheorem(
             }
           }
           if (realProof) { close(line, realProof); continue; }
-          throw new SurfaceError(line.number, "linarith found no checked real-order derivation");
+          throw new SurfaceError(line.number, "linarith found no checked real-order derivation" +
+            unplacedAtomsClause(unplacedReal?.() ?? [], "real", "ℝ", "Real"));
         }
       }
       const presentation = naturalLinearArithmeticPresentation(kernel, line.number, scope);
@@ -11021,7 +11027,14 @@ function elaborateTacticTheorem(
           const theoremProof = typed(presentation.lessEqualOfNotLess, [goalLeft, goalRight]);
           if (theoremProof) opposite = comparison(goalRight, goalLeft, impElim(theoremProof, negatedGoal));
         }
-        if (!opposite) throw new SurfaceError(line.number, "arith could not construct the negated comparison");
+        if (!opposite) {
+          atomTerms.clear();
+          linearize(goalLeft);
+          linearize(goalRight);
+          const unplaced = [...atomTerms.values()].filter(atom => !refinements.prove(atom, "Nat"));
+          throw new SurfaceError(line.number, "arith could not construct the negated comparison" +
+            unplacedAtomsClause(unplaced, "a natural number", "ℕ", "Nat"));
+        }
         originals.push(opposite);
 
         const addComparisons = (left: LinearComparison, right: LinearComparison): LinearComparison | undefined => {
@@ -16938,6 +16951,41 @@ function closedNaturalOrder(kernel: Kernel, goal: Formula, line: number, scope: 
   const [small, large] = leftSmaller ? [a, b] : [b, a];
   return { relation, less, left, right, leftSmaller,
     gap: relation === "lessEqual" ? b - a : large - small - 1n };
+}
+
+/**
+ * The term sides of the real comparisons a failed `linarith` reasoned
+ * about: the goal's, read through a negation, or every local comparison's
+ * when the goal is ⊥.
+ */
+function realComparisonSides(
+  goal: Formula, facts: readonly Formula[], graphs: { readonly less: Term; readonly le: Term },
+): Term[] {
+  const sides = (formula: Formula): Term[] => {
+    if (formula.tag === "eq") return [formula.left, formula.right];
+    if (formula.tag === "pred" && formula.pred === "relates" && formula.args.length === 3 &&
+        (termEquals(formula.args[0]!, graphs.less) || termEquals(formula.args[0]!, graphs.le))) {
+      return [formula.args[1]!, formula.args[2]!];
+    }
+    if (formula.tag === "imp" && formula.right.tag === "bottom") return sides(formula.left);
+    return [];
+  };
+  return goal.tag === "bottom" ? facts.flatMap(fact => fact.tag === "eq" ? [] : sides(fact)) : sides(goal);
+}
+
+/**
+ * The clause an arithmetic failure appends for the atoms whose sort no local
+ * fact, binder, or typing rule establishes, empty when there are none.
+ */
+function unplacedAtomsClause(atoms: readonly Term[], noun: string, set: string, sort: string): string {
+  if (atoms.length === 0) return "";
+  const shown = atoms.slice(0, 3).map(atom => formatTerm(atom));
+  const names = shown.length === 1 ? shown[0]! : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)!}`;
+  const more = atoms.length > shown.length ? ` (and ${atoms.length - shown.length} more)` : "";
+  const example = shown[0]!;
+  const binder = atoms[0]!.tag === "var" ? ` a binder (${example} : ${sort}),` : "";
+  return `: ${names}${more} ${atoms.length === 1 ? "is" : "are"} not known to be ${noun}; ` +
+    `add a fact such as ${example} ∈ ${set},${binder} or a typing rule that places ${atoms.length === 1 ? "it" : "them"}`;
 }
 
 function naturalLinearArithmeticPresentation(
