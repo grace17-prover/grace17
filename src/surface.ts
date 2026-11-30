@@ -18407,6 +18407,15 @@ function boundedCarrierType(
       (bound.fn === "omega" || bound.fn.endsWith(".omega"))) return "Nat";
   const environment = surfaceEnvironments.get(kernel);
   if (!environment) return undefined;
+  // The answer depends only on the classes declared so far, so it is kept
+  // per carrier until a class is added.
+  let cache = boundedCarrierTypes.get(environment.classes);
+  if (!cache || cache.classes !== environment.classes.size || cache.definitions !== environment.classDefinitions.size) {
+    cache = { classes: environment.classes.size, definitions: environment.classDefinitions.size, types: new WeakMap() };
+    boundedCarrierTypes.set(environment.classes, cache);
+  }
+  const cached = cache.types.get(bound);
+  if (cached !== undefined) return cached ?? undefined;
   const matches: string[] = [];
   for (const [name, record] of environment.classes) {
     if (record.parameters.length !== 0) continue;
@@ -18416,8 +18425,14 @@ function boundedCarrierType(
     if (!termEquals(definition.body.args[0]!, v(record.element))) continue;
     if (termEquals(definition.body.args[1]!, bound)) matches.push(name);
   }
-  return matches.length === 1 ? matches[0] : undefined;
+  const type = matches.length === 1 ? matches[0]! : undefined;
+  cache.types.set(bound, type ?? null);
+  return type;
 }
+
+const boundedCarrierTypes = new WeakMap<object, {
+  readonly classes: number; readonly definitions: number; readonly types: WeakMap<Term, string | null>;
+}>();
 
 
 /** ASCII spellings accepted for Unicode literal tokens inside a mixfix pattern. */
@@ -18698,6 +18713,8 @@ function parseFormula(
         operand(source.slice(0, index)), operand(source.slice(index + token.length)));
       rejectUnplacedRingComparison(kernel, scope, left, right, token, line);
       rejectAnnotationAgainstOperand(kernel, scope, line, left, right, token);
+      rejectConflictingMembership(kernel, scope, line, left);
+      rejectConflictingMembership(kernel, scope, line, right);
       // A predicate supplied by a hypothesis in scope, `a ≤ b` under an
       // order, when an operand lies in its carrier; otherwise the typed
       // declarations of the token decide as they do with no hypothesis.
@@ -19216,6 +19233,13 @@ function termTypeNames(kernel: Kernel, term: Term, scope: SurfaceScope, annotati
     if (formula.tag === "pred" && formula.args.length === 1 && termEquals(formula.args[0]!, term)) {
       result.add(formula.pred);
     }
+    // Membership places a variable as its binder does: under x ∈ ℝ the
+    // variable x is a Real, as it is under ∀ x ∈ ℝ.
+    if (term.tag === "var" && formula.tag === "pred" && formula.pred === "in" && formula.args.length === 2 &&
+        termEquals(formula.args[0]!, term)) {
+      const sort = carrierSortName(kernel, scope, formula.args[1]!);
+      if (sort) result.add(sort);
+    }
     if (application && formula.tag === "pred" && formula.args.length === 3 && shortName(formula.pred) === "FunctionBetween" &&
         termEquals(formula.args[0]!, application)) {
       const codomain = carrierSortName(kernel, scope, formula.args[2]!);
@@ -19223,6 +19247,60 @@ function termTypeNames(kernel: Kernel, term: Term, scope: SurfaceScope, annotati
     }
   }
   return result;
+}
+
+/**
+ * A variable that a membership fact in scope places in one number sort,
+ * x ∈ ℝ, while its binder, an annotation, a sort fact, or another membership
+ * fact places it in a different one is an error naming both sources: the
+ * notation around it never silently chooses between them.
+ */
+function rejectConflictingMembership(kernel: Kernel, scope: SurfaceScope, line: number, term: Term): void {
+  if (term.tag !== "var") return;
+  const facts = scope.localFormulas?.() ?? [];
+  const memberships = membershipPlacements(kernel, scope, term, facts);
+  const placed = memberships[0];
+  if (!placed) return;
+  const disagreeing = memberships.find(item => item.sort !== placed.sort);
+  if (disagreeing) throw membershipConflict(line, term, placed, disagreeing);
+  const binder = scope.binderTypes?.get(term.name)?.type;
+  const annotated = kernelAnnotations.get(kernel)?.get(termCanonical(term));
+  const others: { readonly sort: string | undefined; readonly source: string }[] = [
+    { sort: numberSortName(binder), source: `its binder (${term.name} : ${binder && shortName(binder)})` },
+    { sort: numberSortName(annotated), source: `the annotation (${term.name}:${annotated && annotationLabel(annotated)})` },
+    ...facts.flatMap(fact => fact.tag === "pred" && fact.args.length === 1 && termEquals(fact.args[0]!, term)
+      ? [{ sort: numberSortName(fact.pred), source: `the fact ${formatFormula(fact)}` }] : []),
+  ];
+  const other = others.find(item => item.sort !== undefined && item.sort !== placed.sort);
+  if (other) throw membershipConflict(line, term, placed, { sort: other.sort!, source: other.source });
+}
+
+type Placement = { readonly sort: string; readonly source: string };
+
+/** The short name of a number sort an annotation can name, Real for Grace.Cumulus.Real.Real. */
+function numberSortName(sort: string | undefined): string | undefined {
+  const short = sort === undefined ? undefined : shortName(sort);
+  return short !== undefined && ANNOTATION_SORTS.has(short) ? short : undefined;
+}
+
+/** The number sorts the membership facts in scope place a variable in, each with its fact. */
+function membershipPlacements(
+  kernel: Kernel, scope: SurfaceScope, term: Term, facts: readonly Formula[] = scope.localFormulas?.() ?? [],
+): Placement[] {
+  const result: Placement[] = [];
+  if (term.tag !== "var") return result;
+  for (const fact of facts) {
+    if (fact.tag !== "pred" || fact.pred !== "in" || fact.args.length !== 2 || !termEquals(fact.args[0]!, term)) continue;
+    const sort = numberSortName(carrierSortName(kernel, scope, fact.args[1]!));
+    if (sort !== undefined) result.push({ sort, source: `the fact ${formatFormula(fact)}` });
+  }
+  return result;
+}
+
+function membershipConflict(line: number, term: Term, first: Placement, second: Placement): SurfaceError {
+  return new SurfaceError(line,
+    `${formatTerm(term)} is placed in ${first.sort} by ${first.source} and in ${second.sort} by ${second.source}; ` +
+    "a variable is placed in one number sort");
 }
 
 /** The unary sort of a carrier set, `Real` for ℝ and `Nat` for ℕ, as the predicate the notation declarations name. */
@@ -20915,6 +20993,12 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         const type = resolveExisting(typeName, scope,
           candidate => kernel.predicates.get(candidate) === 1, line, "unary soft type for annotation");
         take(")");
+        // A membership fact x ∈ ℝ in scope places x as a binder does, so
+        // (x:N) beside it is an error naming the fact.
+        const membership = membershipPlacements(kernel, scope, first).find(item => item.sort !== shortName(type));
+        if (membership) throw new SurfaceError(line,
+          `expression ${formatTerm(first)} annotated ${label} (${shortName(type)}) already has type ${membership.sort} ` +
+          `from its context, by ${membership.source}; an annotation checks a sort and does not change it`);
         // Only another number sort contradicts the annotation: a refinement
         // such as IntReal(x) or NonnegativeReal(x) leaves (x:R) meaningful.
         const known = [...termTypeNames(kernel, first, scope)].filter(item => item !== "Set" &&
@@ -21340,6 +21424,8 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
       let right = expression(shape.associativity === "left" ? shape.precedence + 1 : shape.precedence,
         leftNatural ? naturalSort : leftSorts.length === 1 ? leftSorts[0] : expected);
       rejectAnnotationAgainstOperand(kernel, scope, line, left, right, shape.token);
+      rejectConflictingMembership(kernel, scope, line, left);
+      rejectConflictingMembership(kernel, scope, line, right);
       if (shape.target === "$ring") {
         // Operands placed in ℕ keep natural arithmetic inside a selected
         // ring, as exponents do: n + 1 is the next natural number, a bare

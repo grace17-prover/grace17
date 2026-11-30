@@ -244,10 +244,28 @@ one typed declaration in scope, an operand that no fact, rule, instance,
 or declared sort places, `cardinality(S) + T` with `T` a plain set, is an
 error naming the operand sorts rather than a natural reading. An order
 between operands no syntax places is read as the natural order when an
-operand is a numeral or placed in ℕ, or when both are variables; when an
-operand is an application placed nowhere, `f(a) ≤ f(b)` with `f` a plain
-definition, it is an error naming the annotations `(f(a):N)` and
-`(f(a):R)` that select each order.
+operand is a numeral or placed in ℕ; when no operand is placed, `f(a) ≤
+f(b)` with `f` a plain definition or `x < y` between two plain sets, it is
+an error naming the annotations `(f(a):N)` and `(f(a):R)` that select each
+order.
+
+A membership fact places a variable as a binder does. Under a requirement,
+a section hypothesis, or a local fact `x ∈ ℝ`, order and arithmetic
+notation read `x` in `Real` wherever the fact is in scope, as under `(x :
+Real)`: with `requires realX : X ∈ ℝ` and `requires realH : H ∈ ℝ`, `X <
+H` is the real order and `X + 1` the real sum. `x ∈ ℕ`, `x ∈ ℤ`, and `x ∈
+ℚ` place it in `Nat`, `Integer`, and `Rational`; in general, membership in
+`A` places a variable in the class declared `class C (x : Set) := x ∈ A`,
+as `class Real (x : Set) := x ∈ ℝ` declares `Real`. The binder of a
+bounded quantifier, `∀ x ∈ ℝ` or `∃ x ∈ ℝ`, and of a set-builder, `{ x ∈
+ℝ | A < x }`, is placed the same way in its body. Outside ℕ, membership
+places a variable only; an application such as `f(a)` under `f(a) ∈ ℝ` is
+placed by its result sort, a typing rule, or an annotation. Placement by
+membership agrees with every other placement of the variable or is an
+error naming both sources, and neither sort is chosen: a binder `(n :
+Nat)` under `n ∈ ℝ` is rejected with `n is placed in Real by the fact n ∈
+ℝ and in Nat by its binder (n : Nat)`, and so are a second fact `x ∈ ℕ`,
+a sort fact `Nat(x)`, and an annotation `(x:N)` beside `x ∈ ℝ`.
 
 ## Seeing the elaboration
 
