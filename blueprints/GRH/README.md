@@ -388,7 +388,7 @@ graph TD
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
-| GRH.ClassField.HeckeCharacter | 44 | 17 | 27 |
+| GRH.ClassField.HeckeCharacter | 76 | 51 | 25 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
 | GRH.ClassField.Ideles | 40 | 0 | 40 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
@@ -540,7 +540,7 @@ graph TD
 | GRH.Normed.Groups | 210 | 200 | 10 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
-| GRH.NumberField.Adeles | 41 | 17 | 24 |
+| GRH.NumberField.Adeles | 54 | 34 | 20 |
 | GRH.NumberField.Basic | 89 | 66 | 23 |
 | GRH.NumberField.CM | 26 | 13 | 13 |
 | GRH.NumberField.Dedekind | 105 | 62 | 43 |
@@ -659,6 +659,7 @@ graph TD
 | GRH.Topology.Compactness | 100 | 91 | 9 |
 | GRH.Topology.Filters | 116 | 116 | 0 |
 | GRH.Topology.Groups | 62 | 39 | 23 |
+| GRH.Topology.ProductMaps | 2 | 2 | 0 |
 | GRH.Topology.Sums | 138 | 137 | 1 |
 | GRH.Trig | 128 | 128 | 0 |
 | GRH.Weil.Construction | 58 | 0 | 58 |
@@ -686,5 +687,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14258** | **10414** | **3844** |
+| **total** | **14305** | **10467** | **3838** |
 <!-- /blueprint-status -->
