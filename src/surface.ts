@@ -5,7 +5,7 @@
 
 import { NameResolutionIndex, AmbiguousNameError } from "./name-resolution.ts";
 import { resolveImportName } from "./module-names.ts";
-import { and, app, bottom, canonical, canonicalDigest, containsFunction, eq, exists, forall, foralls, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "./ast.ts";
+import { and, app, bottom, canonical, canonicalDigest, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "./ast.ts";
 import { sha256Hex } from "./hash.ts";
 import { bind, ctor, Kernel, KernelError, type ConstructorSpec, type DatatypeRecord, type DefinitionRecord, type EvaluationStats, type KernelAdmissionEvent, type Pattern, type RecursiveEquation } from "./kernel.ts";
 import { compute,
@@ -6612,7 +6612,11 @@ function elaborateTacticTheorem(
     if (!formulaEquals(actual, current.goal)) {
       const bridged = bridgeDefinition(kernel, scope, line.number, proof, actual, current.goal, current.assumptions, current.locals);
       if (!bridged) {
-        throw new SurfaceError(line.number, `proof establishes ${formatFormula(actual)}, but the goal is ${formatFormula(current.goal)}`);
+        const difference = firstDifference(actual, current.goal);
+        const shown = (item: Term | Formula): string => item.tag === "var" || item.tag === "app" || item.tag === "nat"
+          ? formatTerm(item as Term) : formatFormula(item as Formula);
+        const where = difference ? `; they first differ at ${shown(difference.left)}, where the goal has ${shown(difference.right)}` : "";
+        throw new SurfaceError(line.number, `proof establishes ${formatFormula(actual)}, but the goal is ${formatFormula(current.goal)}${where}`);
       }
       proof = bridged;
     }
