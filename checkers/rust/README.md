@@ -56,8 +56,8 @@ profile it constructs from the bare axioms, as it replays a module. Each
 module of the root's dependency list, in its listed order, and then the
 root is read from the directory as `<Module>.g17c` or as the store's
 `<Module>.g17a`, whose `compiled` field is the G17C module and whose other
-fields no checker reads. Its content digest must be the one the root lists.
-The module is replayed exactly over the foundation plus its own closure:
+fields no checker reads, and its content digest must be the one the root
+lists. Each module is replayed exactly over the foundation plus its own closure:
 the checker assembles that base from the declarations each closure module's
 replay added, under the freshness conditions the replay itself checks, then
 requires the module's `baseEnvironment`, replays every event, and requires
