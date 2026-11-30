@@ -452,7 +452,10 @@ function runMachineCommand(
         moduleRoots: settings.moduleRoots,
         ...(option("--from") ? { from: option("--from") } : {}),
       }
-      : command === "audit" ? { ...workspace(positional), ...(options("--theorem").length > 1 ? { theorems: options("--theorem") } : { theorem: option("--theorem") ?? "" }) }
+      : command === "audit" ? {
+        ...workspace(positional), ...(options("--theorem").length > 1 ? { theorems: options("--theorem") } : { theorem: option("--theorem") ?? "" }),
+        artifacts: settings.artifacts ?? settings.storeDefault,
+      }
       : command === "goal" ? { ...workspace(positional), ...(positional.length === 1 ? { file: positional[0] } : {}), ...position() }
       : { ...workspace(positional), ...(positional.length === 1 ? { file: positional[0] } : {}), ...position(), tactic: option("--tactic") ?? "" };
     if ((command === "goal" || command === "suggest" || command === "audit") && positional.length === 0) throw new MachineError("invalid_params", `${command} takes the workspace files to check`);
@@ -525,7 +528,7 @@ function usage(print: (line: string) => void): void {
   print("  g17 declaration <Name> [--module Module.Name] [--file file.g17 ...]");
   print("  g17 signature <Name> [--module Module.Name] [--file file.g17 ...] [--elaborate]");
   print("  g17 elaborate <text> [--module Module.Name | --file file.g17 [--line N]] [--kind formula|term] [--variables '(x : Set)']");
-  print("  g17 audit [--foundation F] [--module-root dir ...] [--active file] <file.g17> [...] --theorem <qualified-name> [--theorem ...]");
+  print("  g17 audit [--foundation F] [--module-root dir ...] [--artifacts dir] [--active file] <file.g17> [...] --theorem <qualified-name> [--theorem ...]");
   print("  g17 library [--area Area] [--module Module.Name] [--declarations]");
   print("  g17 notations [--module Module.Name] [file.g17 ...]");
   print("  g17 closure [--text] [--module-root dir ...] <Module.Name|file.g17> [--from Module.Name]");

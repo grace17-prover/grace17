@@ -1625,26 +1625,10 @@ fn replay_admission(env: &mut Environment, event: &Value) -> Result<()> {
     }
 }
 
-/// Replay one validated module over the environment: dependency receipts,
-/// the base digest, every event, and the result digest.
-pub fn replay_module(env: &mut Environment, document: &Value, foundation_digest: &str) -> Result<()> {
-    validate_module(document)?;
-    let foundation = document.get("foundation");
-    let profile_ok = foundation.and_then(|item| item.get("profile")).and_then(Value::as_str) == env.profile();
-    let digest_ok = foundation.and_then(|item| item.get("environment")).and_then(Value::as_str) == Some(foundation_digest);
-    if !profile_ok || !digest_ok {
-        return fail("G17C foundation mismatch");
-    }
-    for dependency in document["dependencies"].as_array().expect("validated") {
-        let module = dependency["module"].as_str().expect("validated");
-        if env.receipts.get(module).map(String::as_str) != dependency["digest"].as_str() {
-            return fail(format!("missing or stale G17C dependency {module}"));
-        }
-    }
-    if env.digest != document["baseEnvironment"].as_str().expect("validated") {
-        return fail("G17C exact dependency-prefix mismatch");
-    }
-    for item in document["events"].as_array().expect("validated") {
+/// Replay compiled events in order: each admission through its checked
+/// operation, and each theorem batch through the G17M machine.
+fn replay_events(env: &mut Environment, events: &[Value]) -> Result<()> {
+    for item in events {
         match item.get("kind").and_then(Value::as_str) {
             Some("admission") => replay_admission(env, get(item, "event")?)?,
             Some("theoremBatch") => {
@@ -1682,6 +1666,57 @@ pub fn replay_module(env: &mut Environment, document: &Value, foundation_digest:
             _ => return fail("unknown G17C event"),
         }
     }
+    Ok(())
+}
+
+/// Replay a foundation image, the bootstrap prelude compiled over the bare
+/// axioms, onto exactly that bare environment. The result digest is the
+/// foundation every module compiled over the prelude names.
+pub fn replay_foundation_image(env: &mut Environment, image: &Value) -> Result<()> {
+    let base = image.get("baseEnvironment").and_then(Value::as_str);
+    let result = image.get("resultEnvironment").and_then(Value::as_str);
+    let events = match image.get("events") {
+        Some(Value::Array(events)) => events,
+        _ => return fail("malformed foundation image"),
+    };
+    if image.get("format") != Some(&Value::String("grace17.foundation-image".into()))
+        || image.get("version") != Some(&Value::Number(1.into()))
+        || !base.map(is_digest).unwrap_or(false)
+        || !result.map(is_digest).unwrap_or(false)
+    {
+        return fail("malformed foundation image");
+    }
+    if image.get("profile").and_then(Value::as_str) != env.profile() || Some(env.digest.as_str()) != base {
+        return fail("foundation image belongs to a different axiomatic environment");
+    }
+    replay_events(env, events)?;
+    env.refresh_digest()?;
+    if Some(env.digest.as_str()) != result {
+        return fail("foundation image replay produced the wrong environment");
+    }
+    Ok(())
+}
+
+/// Replay one validated module over the environment: dependency receipts,
+/// the base digest, every event, and the result digest.
+pub fn replay_module(env: &mut Environment, document: &Value, foundation_digest: &str) -> Result<()> {
+    validate_module(document)?;
+    let foundation = document.get("foundation");
+    let profile_ok = foundation.and_then(|item| item.get("profile")).and_then(Value::as_str) == env.profile();
+    let digest_ok = foundation.and_then(|item| item.get("environment")).and_then(Value::as_str) == Some(foundation_digest);
+    if !profile_ok || !digest_ok {
+        return fail("G17C foundation mismatch");
+    }
+    for dependency in document["dependencies"].as_array().expect("validated") {
+        let module = dependency["module"].as_str().expect("validated");
+        if env.receipts.get(module).map(String::as_str) != dependency["digest"].as_str() {
+            return fail(format!("missing or stale G17C dependency {module}"));
+        }
+    }
+    if env.digest != document["baseEnvironment"].as_str().expect("validated") {
+        return fail("G17C exact dependency-prefix mismatch");
+    }
+    replay_events(env, document["events"].as_array().expect("validated"))?;
     env.refresh_digest()?;
     if env.digest != document["resultEnvironment"].as_str().expect("validated") {
         return fail("G17C result-environment mismatch");

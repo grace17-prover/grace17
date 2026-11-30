@@ -154,10 +154,41 @@ their full names and `ℝ`, `ℕ`, `ℤ`, `ℚ` work too. On a non-numeral, such
 `(p[i]:R)`, the annotation selects overloaded notation: `(p[i]:R) <
 (p[succ(i)]:R)` uses real order. The annotation is an elaboration hint and
 assumes no membership; operations still need carrier evidence in the proofs
-that use them. An unavailable typed numeral or a known conflicting type is
-rejected; the message for a missing numeral names the module that declares
-it when that module is loaded, and says that no imported module declares
-one otherwise.
+that use them. An annotation on a term lasts for the theorem whose
+statement or proof writes it, or for the `defunique` or `defchoose` whose
+generated theorems it is part of, and one outside these lasts for the rest
+of its module; it never changes how an importing module reads the same
+term. An annotation checks a sort and never changes what a term means.
+A term whose context already places it in another number sort is an
+error naming both sorts: `(n:R)` under `n : Nat`, `(c:R)` beneath a
+binder `c ∈ ℕ` or under a fact `c ∈ ℕ` in scope, and `(f(a):R)` when
+`f` is declared with result sort `Nat`. A typing rule, whose premises
+may not hold at the term, does not count against an annotation. So is an
+annotation beside an operand of another sort in an equation, a
+comparison, or an operation, `(x:R) = n` or `(x:R) ≤ n` with `n`
+natural: the annotation does not coerce `n`. A declaration's signature
+places its arguments too: under `def wrap (n : Nat) : Set`, the argument
+of `wrap((x:R))` is placed in `Nat` by the parameter `n`, and the
+annotation is an error naming that parameter. Only an annotation written
+on the argument itself counts here, not one on the same variable
+elsewhere in the module, which may belong to another binder of that
+name. Every declaration with
+typed binders places its arguments this way, `(n : Nat)` and
+`(x : Real)` by their soft types and `(r ∈ ℝ)` by the sort whose carrier
+bounds it, and a graph places its index by its domain; a `Set`
+parameter, a refinement such as `NonnegativeReal`, and a bound that is
+the carrier of no number sort place nothing. An application inserts no
+coercion, so `(n:N)` as the argument of a `Real` parameter is an error
+as well; coercions such as `realNat` are inserted only beside operands
+in equations, comparisons, and operations. An annotated numeral, `(1:N)`
+as the argument of a `Real` parameter, selects the numeral written and
+stays natural, as a goal prints it. An annotation that agrees
+with the context is accepted and changes nothing, and one on a term the
+context places nowhere selects the reading, as above. A refinement such
+as `IntReal(x)` in a requirement leaves `(x:R)` allowed. An unavailable
+typed numeral is rejected; the message for a
+missing numeral names the module that declares it when that module is
+loaded, and says that no imported module declares one otherwise.
 
 The annotation also reaches a prefix or infix notation inside the
 parentheses: `(-1:Z)` is the integer negation of the integer one, and
@@ -213,10 +244,28 @@ one typed declaration in scope, an operand that no fact, rule, instance,
 or declared sort places, `cardinality(S) + T` with `T` a plain set, is an
 error naming the operand sorts rather than a natural reading. An order
 between operands no syntax places is read as the natural order when an
-operand is a numeral or placed in ℕ, or when both are variables; when an
-operand is an application placed nowhere, `f(a) ≤ f(b)` with `f` a plain
-definition, it is an error naming the annotations `(f(a):N)` and
-`(f(a):R)` that select each order.
+operand is a numeral or placed in ℕ; when no operand is placed, `f(a) ≤
+f(b)` with `f` a plain definition or `x < y` between two plain sets, it is
+an error naming the annotations `(f(a):N)` and `(f(a):R)` that select each
+order.
+
+A membership fact places a variable as a binder does. Under a requirement,
+a section hypothesis, or a local fact `x ∈ ℝ`, order and arithmetic
+notation read `x` in `Real` wherever the fact is in scope, as under `(x :
+Real)`: with `requires realX : X ∈ ℝ` and `requires realH : H ∈ ℝ`, `X <
+H` is the real order and `X + 1` the real sum. `x ∈ ℕ`, `x ∈ ℤ`, and `x ∈
+ℚ` place it in `Nat`, `Integer`, and `Rational`; in general, membership in
+`A` places a variable in the class declared `class C (x : Set) := x ∈ A`,
+as `class Real (x : Set) := x ∈ ℝ` declares `Real`. The binder of a
+bounded quantifier, `∀ x ∈ ℝ` or `∃ x ∈ ℝ`, and of a set-builder, `{ x ∈
+ℝ | A < x }`, is placed the same way in its body. Outside ℕ, membership
+places a variable only; an application such as `f(a)` under `f(a) ∈ ℝ` is
+placed by its result sort, a typing rule, or an annotation. Placement by
+membership agrees with every other placement of the variable or is an
+error naming both sources, and neither sort is chosen: a binder `(n :
+Nat)` under `n ∈ ℝ` is rejected with `n is placed in Real by the fact n ∈
+ℝ and in Nat by its binder (n : Nat)`, and so are a second fact `x ∈ ℕ`,
+a sort fact `Nat(x)`, and an annotation `(x:N)` beside `x ∈ ℝ`.
 
 ## Seeing the elaboration
 

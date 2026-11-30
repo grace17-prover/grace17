@@ -5,10 +5,11 @@
 
 // The independent Rust checkers: built from source when a Rust toolchain is
 // present, then run over the conformance corpus, freshly compiled proof
-// tapes, and a compiled module replayed from the bare ZFG axioms.
+// tapes, a compiled module replayed from the bare ZFG axioms, and every
+// module of a module store replayed over its own closure.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -16,7 +17,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   compileSeparateKernelModule, compileSetTheoryBootstrap, createZfgFoundationKernel, describeFoundation,
-  forkSurfaceEnvironment, loadModuleGraph, setSurfaceTraceCapture,
+  forkSurfaceEnvironment, loadModuleGraph,
 } from "../src/index.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -100,42 +101,65 @@ test("the Rust module checker constructs ZFG and replays a compiled module with 
   assert.notEqual(wrongProfile.status, 0);
 });
 
-// The whole library in one kernel, compiled and written as an artifact. The
-// kernels are locals here so that nothing keeps them once the files are
-// written: the checker then runs beside a process that holds only the
-// result environment, not a second copy of the library.
-function writeCompleteCumulus(directory: string): { bootstrap: string; artifact: string; environment: string } {
-  const foundationKernel = createZfgFoundationKernel();
-  const { compiled: compiledBootstrap, base } = compileSetTheoryBootstrap(foundationKernel);
-  const completed = base.fork();
-  forkSurfaceEnvironment(base, completed);
-  // The export needs the proofs, not the tactic traces, and over the
-  // whole library the traces are a large share of the memory.
-  setSurfaceTraceCapture(completed, false);
-  const checkpoint = completed.admissionCheckpoint();
-  loadModuleGraph(completed, [join(root, "lib/Grace/Cumulus.g17")], [library]);
-  const compiled = compileSeparateKernelModule(foundationKernel, base, completed, checkpoint, {
-    module: "Grace.Cumulus",
-    dependencies: [{ module: compiledBootstrap.module, digest: compiledBootstrap.digest }],
-  });
-  const bootstrap = join(directory, "Bootstrap.g17c");
-  const artifact = join(directory, "Cumulus.g17c");
-  writeFileSync(bootstrap, JSON.stringify(compiledBootstrap));
-  writeFileSync(artifact, JSON.stringify(compiled));
-  return { bootstrap, artifact, environment: compiled.resultEnvironment };
+// A module store brought up to date by `g17 build`: one artifact per module,
+// each compiled over its own import closure, and the foundation image the
+// prelude compiles to. The build runs in its own process and checks the
+// library module by module, so no process holds the whole library's proofs
+// at once, and it reuses every artifact that is already current.
+function buildStore(entry: string, store = mkdtempSync(join(tmpdir(), "g17-rust-store-"))): { store: string; modules: string[] } {
+  const build = spawnSync(process.execPath, ["bin/g17.ts", "build", entry, "--artifacts", store, "--json"],
+    { cwd: root, encoding: "utf8", timeout: 1_800_000, maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(build.status, 0, build.stderr || build.stdout);
+  const report = JSON.parse(build.stdout) as { built: string[]; reused: string[] };
+  return { store, modules: [...report.built, ...report.reused] };
 }
 
+function checkClosure(store: string, module: string, foundation = join(store, "foundation.ZFG.g17f")) {
+  return spawnSync(modules, [join(store, `${module}.g17a`), "--foundation", foundation, "--closure", store, "--json"],
+    { cwd: root, encoding: "utf8", timeout: 1_800_000, maxBuffer: 64 * 1024 * 1024 });
+}
+
+test("the Rust module checker replays a module store closure from the ZFG axioms and rejects gaps", { skip: !available && "cargo is not installed" }, () => {
+  ensureBuilt();
+  const module = "Grace.Cumulus.Relation.QuotientMap";
+  const { store, modules: built } = buildStore("lib/Grace/Cumulus/Relation/QuotientMap.g17");
+  const run = checkClosure(store, module);
+  assert.equal(run.status, 0, run.stderr);
+  const result = JSON.parse(run.stdout);
+  assert.equal(result.ok, true);
+  assert.equal(result.module, module);
+  assert.deepEqual(result.modules.map((item: { module: string }) => item.module).sort(), [...built].sort());
+  // The store's modules name the foundation with its prelude, which the
+  // bare axioms alone do not reach.
+  const bare = checkClosure(store, module, "ZFG");
+  assert.equal(bare.status, 1);
+  assert.match(bare.stderr, /G17C foundation mismatch/);
+  const missing = built.find(name => name !== module)!;
+  rmSync(join(store, `${missing}.g17a`));
+  const gap = checkClosure(store, module);
+  assert.equal(gap.status, 1);
+  assert.match(gap.stderr, new RegExp(`missing dependency artifact ${missing.replaceAll(".", "\\.")}`));
+});
+
+// Every Cumulus module, as `g17 build` compiles it into the library's store
+// (`npm run build:modules`), is replayed by the Rust checker over its own
+// closure from the bare ZFG axioms and the prelude's foundation image, and
+// reaches the result environment its artifact names. The store is a cache of
+// untrusted output: the checker replays every artifact in it.
 test("the Rust module checker replays the complete Cumulus from the ZFG axioms", { skip: !available && "cargo is not installed" }, () => {
   ensureBuilt();
-  const { bootstrap, artifact, environment } = writeCompleteCumulus(mkdtempSync(join(tmpdir(), "g17-rust-cumulus-")));
-  // Under --expose-gc (the test runner sets it) the library's kernels are
-  // collected now rather than when the checker's memory forces it.
-  (globalThis as { gc?: () => void }).gc?.();
-  const run = spawnSync(modules, [artifact, "--foundation", "ZFG", "--dependency", bootstrap, "--json"],
-    { cwd: root, encoding: "utf8", timeout: 900_000, maxBuffer: 64 * 1024 * 1024 });
+  const { store, modules: built } = buildStore("lib/Grace/Cumulus.g17", join(root, "build/modules"));
+  const run = checkClosure(store, "Grace.Cumulus");
   assert.equal(run.status, 0, run.stderr);
   const result = JSON.parse(run.stdout);
   assert.equal(result.ok, true);
   assert.equal(result.module, "Grace.Cumulus");
-  assert.equal(result.environment, environment);
+  const replayed = result.modules as { module: string; digest: string; environment: string }[];
+  assert.deepEqual(replayed.map(item => item.module).sort(), [...built].sort());
+  for (const item of replayed) {
+    const artifact = JSON.parse(readFileSync(join(store, `${item.module}.g17a`), "utf8"));
+    assert.equal(item.digest, artifact.compiled.digest, item.module);
+    assert.equal(item.environment, artifact.compiled.resultEnvironment, item.module);
+  }
+  assert.equal(result.environment, replayed.at(-1)!.environment);
 });

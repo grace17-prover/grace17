@@ -203,9 +203,11 @@ independent checker should use strict replay.
 
 `grace17.surface-index` version 4 is canonical JSON containing module scopes,
 declared namespace provenance, exported opens, soft classes, signatures, notation, tactic macros, datatype
-presentation metadata, and each module's expression carrier annotations. It is bound to both a version-3 module digest and the
-exact reconstructed kernel environment. It may be installed only after that
-module receipt and environment match.
+presentation metadata, and an `annotations` field that is always empty, since
+an expression carrier annotation stays in the module that writes it. It is
+bound to both a version-3 module digest and the exact reconstructed kernel
+environment. It may be installed only after that module receipt and
+environment match.
 
 The sidecar is untrusted. It can influence parsing, name resolution, hover
 information, and elaboration, but every term, formula, definition, and proof it
@@ -230,11 +232,18 @@ and checks `resultEnvironment`. The reference functions are
 `replaySeparateKernelModuleExact`. The chain form of section 7 remains the
 format of the distributed whole-library artifact.
 
+The Rust checker replays a whole store this way in one process
+(`g17c_check --closure`, see `checkers/rust/README.md`): it replays the
+foundation image on the bare axioms, then each module of the root's
+closure in its listed order, each over a base assembled from the
+declarations its closure's replays added, and checks every module's base
+and result digests.
+
 `src/module-store.ts` is the build driver. `g17 build lib/Grace/Cumulus.g17`
 writes `<Module.Name>.g17a` into the artifact store, by default the user's
 cache directory and otherwise the `--artifacts` directory, a JSON record holding the compiled module,
 the surface delta the module adds for the elaborator (notation, signatures,
-instances, tactics, and carrier annotations), the module's report data, and
+instances, and tactics), the module's report data, and
 the digests of its source and of each closure artifact. An artifact is current
 when its source digest and every closure digest match, so an edit rebuilds the
 edited module and its dependents only. `g17 check --artifacts build/modules`
@@ -260,6 +269,44 @@ its surface delta and the digest of the prelude's sources. A store kernel
 replays it instead of elaborating the prelude, and the replay must reach the
 foundation digest that every compiled module names; when the sources have
 changed, the prelude is elaborated and the build writes a new artifact.
+
+### Audit records
+
+The store also keeps an audit record, `<Module.Name>.g17r`, for each module
+an axiom audit has needed (see `src/audit-records.ts`). It is canonical JSON
+with its digest first, as an artifact is, and has no logical authority: it
+holds, for each theorem and each named definition admission of the module,
+what an [axiom audit](axiom-audit.md) reads off that declaration's own proof
+or certificate. Those facts are the declarations it refers to, in the order
+the audit's traversal meets them, the named axioms it cites, whether it uses
+classical double negation, its definition mechanism, and what is unavailable
+at it. For each theorem the record also holds how its statement classifies
+each predicate it uses were that predicate registered as a large cardinal
+hypothesis. The module's own axioms, with their statements, its large
+cardinal registrations, and the names it declares, for resolving short
+names, complete the record. Names are indices into one name table.
+
+A record names its module key: the SHA-256 of the profile, the digest of
+the foundation sources, the module's name and source digest, and the keys
+of its imports. A record whose key differs from the module's current key
+is stale, so an edit makes stale the records of the edited module and of
+every module over it. The foundation of each profile has its record,
+`foundation.<profile>.g17r`, bound to the foundation sources' digest.
+
+An audit over the store brings the records of the theorem's closure up to
+date and combines them along the import graph, breadth first from the
+theorem, as the audit of a loaded environment walks proofs, so the two
+agree in every field for the same proofs. Each module's proofs are those it
+elaborates to over its own imports; a load of several modules into one
+environment can let a tactic in one module use a declaration of another it
+does not import, and the audit of that load then follows that proof. A module whose record is stale is checked again: a
+module that can have an artifact is built into the store, which writes its
+record with the artifact; a module that admits a theorem with `sorry`, or
+imports one that does, cannot have an artifact, and is elaborated from
+source over the artifacts of the modules it needs. Where the order in
+which a closure loads would decide the answer (two modules admitting a
+definition of one name, one hypothesis registered twice, or a module
+registering the natural numbers), the audit loads the closure instead.
 
 `bin/g17.ts` is a launcher: the command line lives in `src/cli.ts`, and a run
 loads a plain JavaScript copy of the sources under `build/cli`, rebuilt by

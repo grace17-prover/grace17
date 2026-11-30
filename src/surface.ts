@@ -23,7 +23,7 @@ import { InstanceResolutionError, InstanceResolutionLimitError, instancePredicat
 import { closedNumeralEquation, matchFormula } from "./tactics.ts";
 import { createSimpSession, prepareRewrites, rewriteFact, rewriteGoal, RewriteMismatch, settle, simplifyEqualityFact, simplifyEqualityGoal, simplifyFormulaFact, simplifyFormulaGoal, boundedComputation, unfoldedSize, withinComputeBudget, DEFAULT_COMPUTE_BUDGET, type BackchainOptions, type GoalRewrite, type PreparedRewrites, type SettleStats } from "./tactics.ts";
 import { excludedMiddle, proveCongruence, proveTautology } from "./decision-procedures.ts";
-import { proveRealLinearArithmetic } from "./real-linarith.ts";
+import { proveRealLinearArithmetic, unplacedRealAtoms, type RealLinearArithmeticContext } from "./real-linarith.ts";
 import { proveRationalLinearArithmetic } from "./rational-linarith.ts";
 import { decideFiniteSet, FiniteDecideError, type FiniteNames } from "./finite-decide.ts";
 import type { ProofNarrativeEntry, TacticScopeEntry, TacticStateSnapshot, TacticSuggestion, TacticTrace, TacticTraceStep } from "./tactic-trace.ts";
@@ -346,6 +346,8 @@ interface SurfaceSignature {
   readonly resultGuard?: ResultGuard;
   /** The sort of a graph's values, `f(x)` under `defgraph f (x ∈ ℕ) : ℝ`. */
   readonly valueSort?: string;
+  /** The sort a graph places its index in, `x` in `f(x)` under `defgraph f (x ∈ ℕ) : ℝ`. */
+  readonly indexSort?: string;
 }
 
 interface ResultGuard {
@@ -395,7 +397,7 @@ export interface SurfaceEnvironmentIndex {
     readonly resultGuard?: ResultGuard;
     readonly valueSort?: string;
   }[];
-  /** Each module's expression carrier annotations after its elaboration, inherited and own. */
+  /** Retained for format compatibility and empty: annotations are not exported. */
   readonly annotations: readonly (readonly [module: string, entries: readonly (readonly [string, string])[]])[];
   readonly digest: string;
 }
@@ -422,7 +424,7 @@ export interface SurfaceEnvironmentDelta {
   readonly instances: readonly SurfaceInstanceRecord[];
   readonly datatypes: readonly SurfaceDatatypeRecord[];
   readonly signatures: SurfaceEnvironmentIndex["signatures"];
-  /** Expression carrier annotations the module recorded, by canonical term. */
+  /** Retained for format compatibility and empty: annotations are not exported. */
   readonly annotations: readonly (readonly [term: string, carrier: string])[];
   readonly digest: string;
 }
@@ -439,7 +441,6 @@ export interface SurfaceBaseline {
   readonly instances: number;
   readonly datatypes: ReadonlySet<string>;
   readonly signatures: ReadonlySet<string>;
-  readonly annotations: ReadonlySet<string>;
 }
 
 type SurfaceClassExpression =
@@ -589,26 +590,11 @@ const bareRingNumerals = new WeakMap<object, bigint>();
  * Expression annotations such as (x:R) on a non-numeral term, recorded per
  * kernel. AST nodes are interned process-wide, so an annotation must never be
  * stored on the node itself: that would leak the carrier into every other
- * module and kernel that shares the interned node. Keying by kernel keeps the
- * old cross-formula propagation within one elaboration while isolating kernels.
+ * module and kernel that shares the interned node. An annotation in a
+ * theorem's statement or proof lasts for that theorem, one elsewhere in a
+ * module for the rest of the module; none reaches an importing module.
  */
 const kernelAnnotations = new WeakMap<Kernel, Map<string, string>>();
-/**
- * Each module's annotations after its elaboration, inherited and own, so a
- * module sees the annotations of its import closure and nothing else.
- */
-const moduleAnnotations = new WeakMap<Kernel, Map<string, ReadonlyMap<string, string>>>();
-function moduleAnnotationsFor(kernel: Kernel): Map<string, ReadonlyMap<string, string>> {
-  let store = moduleAnnotations.get(kernel);
-  if (!store) { store = new Map(); moduleAnnotations.set(kernel, store); }
-  return store;
-}
-function inheritAnnotations(kernel: Kernel, imported: string): void {
-  const stored = moduleAnnotationsFor(kernel).get(imported);
-  if (!stored || stored.size === 0) return;
-  const annotations = annotationsFor(kernel);
-  for (const [term, carrier] of stored) if (!annotations.has(term)) annotations.set(term, carrier);
-}
 function annotationsFor(kernel: Kernel): Map<string, string> {
   let annotations = kernelAnnotations.get(kernel);
   if (!annotations) { annotations = new Map(); kernelAnnotations.set(kernel, annotations); }
@@ -674,13 +660,6 @@ export function forkSurfaceEnvironment(source: Kernel, target: Kernel): void {
   surfaceSorries.set(target, [...(surfaceSorries.get(source) ?? [])]);
   const lineage = surfaceLineages.get(source);
   if (lineage) surfaceLineages.set(target, lineage);
-  // Expression carrier annotations follow the environment they were made in,
-  // so a module checked in a fork sees the annotations of its imports exactly
-  // as a single-kernel check does. Unrelated kernels still share nothing.
-  const annotations = kernelAnnotations.get(source);
-  if (annotations) kernelAnnotations.set(target, new Map(annotations));
-  const perModule = moduleAnnotations.get(source);
-  if (perModule) moduleAnnotations.set(target, new Map(perModule));
   // Prepared rule tables are derived from library theorems the fork shares,
   // and a single kernel keeps them across modules in the same way.
   for (const cache of [ringPrograms, linearArithmeticPresentations, arithmeticCancellation] as const) {
@@ -696,7 +675,7 @@ export function forkSurfaceEnvironment(source: Kernel, target: Kernel): void {
  */
 export function moveSurfaceEnvironment(source: Kernel, target: Kernel): void {
   for (const cache of [
-    surfaceEnvironments, surfaceSorries, surfaceLineages, kernelAnnotations, moduleAnnotations,
+    surfaceEnvironments, surfaceSorries, surfaceLineages, kernelAnnotations,
     ringPrograms, linearArithmeticPresentations, arithmeticCancellation,
   ] as readonly WeakMap<Kernel, unknown>[]) {
     const value = cache.get(source);
@@ -812,11 +791,8 @@ export function exportSurfaceEnvironmentIndex(
     datatypes: [...environment.datatypes.values()].sort((a, b) => a.name.localeCompare(b.name)),
     signatures: [...environment.signatures].map(([name, signature]) => ({ name, ...signature }))
       .sort((a, b) => a.name.localeCompare(b.name)),
-    // A module elaborated over the installed index inherits the annotations
-    // of its imports from here, as it would after a fork of the same kernel.
-    annotations: [...(moduleAnnotations.get(kernel) ?? [])]
-      .map(([name, entries]) => [name, [...entries].sort(([left], [right]) => left.localeCompare(right))] as const)
-      .sort(([left], [right]) => left.localeCompare(right)),
+    // Annotations stay in the module that writes them, so none is exported.
+    annotations: [],
   };
   return surfaceIndexFreeze({ ...body, digest: canonicalDigest(body) });
 }
@@ -862,7 +838,6 @@ export function installSurfaceEnvironmentIndex(kernel: Kernel, index: SurfaceEnv
     captureTacticTraces: false,
   });
   for (const item of index.datatypes) registerStructureNotation(item);
-  moduleAnnotations.set(kernel, new Map(index.annotations.map(([name, entries]) => [name, new Map(entries)])));
 }
 
 function emptySurfaceEnvironment(): SurfaceEnvironment {
@@ -885,7 +860,6 @@ export function captureSurfaceBaseline(kernel: Kernel): SurfaceBaseline {
     instances: environment.instances.length,
     datatypes: new Set(environment.datatypes.keys()),
     signatures: new Set(environment.signatures.keys()),
-    annotations: new Set(kernelAnnotations.get(kernel)?.keys() ?? []),
   };
 }
 
@@ -913,8 +887,7 @@ export function exportSurfaceEnvironmentDelta(
     datatypes: [...environment.datatypes.values()].filter(item => !baseline.datatypes.has(item.name)).sort(byName),
     signatures: [...environment.signatures].filter(([name]) => !baseline.signatures.has(name))
       .map(([name, signature]) => ({ name, ...signature })).sort(byName),
-    annotations: [...(moduleAnnotations.get(kernel)?.get(module) ?? kernelAnnotations.get(kernel) ?? [])]
-      .sort(([left], [right]) => left.localeCompare(right)),
+    annotations: [],
   };
   return surfaceIndexFreeze({ ...body, digest: canonicalDigest(body) });
 }
@@ -976,7 +949,6 @@ export function mergeSurfaceEnvironmentDelta(kernel: Kernel, delta: SurfaceEnvir
     for (const tactic of delta.tactics) names.register(tactic.name, tactic.module);
     for (const { name } of delta.signatures) names.register(name);
   }
-  moduleAnnotationsFor(kernel).set(delta.module, new Map(delta.annotations));
 }
 
 function validateSurfaceEnvironmentDelta(value: unknown): asserts value is SurfaceEnvironmentDelta {
@@ -1155,12 +1127,9 @@ export interface TheoremFailure {
 }
 
 export function elaborateModule(kernel: Kernel, source: string, options: ElaborateModuleOptions = {}): ElaboratedModule {
-  // Carrier annotations such as (0:R) are a module's own reading of its
+  // Carrier annotations such as (x:R) are a module's own reading of its
   // terms. Starting each module with none keeps elaboration independent of
-  // which other modules happen to be loaded in the same kernel.
-  // Carrier annotations such as (0:R) are inherited from the import closure
-  // only, so elaboration does not depend on which other modules happen to
-  // be loaded in the same kernel.
+  // its imports and of which other modules are loaded in the same kernel.
   kernelAnnotations.set(kernel, new Map());
   const lineage = surfaceLineages.get(kernel) ?? {};
   if (!surfaceLineages.has(kernel)) surfaceLineages.set(kernel, lineage);
@@ -1261,7 +1230,10 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
     }
   };
 
+  // The module's annotations while a theorem elaborates against a copy.
+  let moduleLevelAnnotations: Map<string, string> | undefined;
   for (let cursor = 0; cursor < lines.length;) {
+    if (moduleLevelAnnotations) { kernelAnnotations.set(kernel, moduleLevelAnnotations); moduleLevelAnnotations = undefined; }
     // A section clause, `hypothesis name : …` or `variable (…`, continues
     // on the more indented lines beneath it.
     let clauseSpan = 1;
@@ -1337,7 +1309,6 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
         throw new SurfaceError(line.number, `unknown imported module ${importMatch[1]}`);
       }
       if (!imports.includes(imported)) imports.push(imported);
-      inheritAnnotations(kernel, imported);
       // Public opens compose through entrypoint modules. Ordinary `open`
       // directives remain local and therefore never leak accidentally.
       for (const opened of environment.modules.get(imported)!.exportedOpens) {
@@ -1579,6 +1550,10 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       }
     }
     else if (line.text.startsWith("defchoose ") || line.text.startsWith("defunique ")) {
+      // The existence and uniqueness theorems it generates are theorems,
+      // so an annotation in the declaration lasts for the declaration only.
+      moduleLevelAnnotations = annotationsFor(kernel);
+      kernelAnnotations.set(kernel, new Map(moduleLevelAnnotations));
       const chosen = elaborateChosenDefinition(kernel, block, scope());
       definitions.push(...chosen.definitions);
       theorems.push(...chosen.theorems);
@@ -1613,6 +1588,11 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
     else if (line.text.startsWith("predicate ")) definitions.push(elaboratePredicateDefinition(kernel, block, scope()));
     else if (line.text.startsWith("class ")) definitions.push(elaborateClassDefinition(kernel, block, scope(), environment));
     else if (line.text.startsWith("theorem ") || line.text.startsWith("lemma ") || line.text.startsWith("instance ")) {
+      // An annotation written in a theorem's statement or proof belongs to
+      // that theorem: it elaborates against a copy of the module's
+      // annotations, which the next declaration sees unchanged.
+      moduleLevelAnnotations = annotationsFor(kernel);
+      kernelAnnotations.set(kernel, new Map(moduleLevelAnnotations));
       // This key is only an elaborator cache hint: a reused proof is always
       // checked again by Kernel.addTheorem.  Computing the cryptographic
       // digest of a large environment here made the first theorem in every
@@ -1781,6 +1761,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
     for (let i = theoremStart; i < theorems.length; i++) names.register(theorems[i]!, moduleName);
     cursor = end;
   }
+  if (moduleLevelAnnotations) kernelAnnotations.set(kernel, moduleLevelAnnotations);
   // Foundational definitions may need a closure lemma proved later in the
   // same module. Their annotations never supply evidence while pending.
   for (const item of pendingDefinitionTypes) {
@@ -1808,7 +1789,6 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
   if (namespaces.length) throw new SurfaceError(lines.at(-1)?.number ?? 1, `namespace ${namespaces.at(-1)} is not closed`);
   if (moduleName) {
     environment.modules.set(moduleName, { name: moduleName, imports, exportedOpens, definitions, theorems, namespaces: [...declaredNamespaces] });
-    moduleAnnotationsFor(kernel).set(moduleName, new Map(kernelAnnotations.get(kernel) ?? []));
   }
   return { definitions, theorems, theoremLocations, evaluations, sorries: (surfaceSorries.get(kernel) ?? []).slice(sorryStart), warnings };
 }
@@ -4769,7 +4749,10 @@ function elaborateGraphDefinition(
     asLines(`def ${name} : Set := { (${index} ↦ ${value}) | ${index} ∈ ${carrier} }`), scope);
   const graphEnvironment = surfaceEnvironments.get(kernel)!;
   const valueSort = boundSortName(kernel, scope, [], codomain, header.number);
-  if (valueSort) graphEnvironment.signatures.set(graph, { ...graphEnvironment.signatures.get(graph)!, valueSort });
+  const indexSort = boundSortName(kernel, scope, [], carrier, header.number);
+  if (valueSort || indexSort) graphEnvironment.signatures.set(graph, {
+    ...graphEnvironment.signatures.get(graph)!, ...(valueSort ? { valueSort } : {}), ...(indexSort ? { indexSort } : {}),
+  });
   // These proofs have generated tactic lines, not source lines. Keep their
   // kernel certificates while suppressing misleading editor step locations.
   const environment = surfaceEnvironments.get(kernel)!;
@@ -4935,9 +4918,13 @@ function elaborateBoundedGraphDefinition(
     asLines(`def ${name} ${paramDecl} : Set := { (${index} ↦ (${value})) | ${index} ∈ ${domain} }`), valueScope);
   const environment = surfaceEnvironments.get(kernel)!;
   // The codomain, `: ℝ`, places the graph's values `f(x)` in its sort for
-  // the notation around them, as a declared result sort does.
+  // the notation around them, as a declared result sort does, and the
+  // domain, `(x ∈ ℕ)`, places the index x, as a parameter's sort does.
   const valueSort = boundSortName(kernel, scope, parameters.binders, codomain!, header.number);
-  if (valueSort) environment.signatures.set(definition, { ...environment.signatures.get(definition)!, valueSort });
+  const indexSort = boundSortName(kernel, scope, parameters.binders, domain!, header.number);
+  if (valueSort || indexSort) environment.signatures.set(definition, {
+    ...environment.signatures.get(definition)!, ...(valueSort ? { valueSort } : {}), ...(indexSort ? { indexSort } : {}),
+  });
   const previousTraces = environment.captureTacticTraces;
   environment.captureTacticTraces = false;
   try {
@@ -9516,6 +9503,8 @@ function elaborateTacticTheorem(
         ...orderTypingFacts(kernel, current.locals, current.assumptions, visibility, scope),
       ];
       const refinements = prepareRefinementProver(kernel, current.assumptions, refinementFacts, visibility);
+      // The atoms a failed real call could not place in ℝ, which its error names.
+      let unplacedReal: (() => Term[]) | undefined;
       // Real linear arithmetic: Fourier-Motzkin elimination over the local
       // comparisons, emitted as a certificate of checked order laws and one
       // ring identity. Falls through to the other presentations when the
@@ -9635,7 +9624,7 @@ function elaborateTacticTheorem(
               } catch (error) { return trace(error instanceof Error ? error.message : String(error)); }
             },
           } : undefined;
-          const realProof = proveRealLinearArithmetic({
+          const realContext: RealLinearArithmeticContext = {
             goal: current.goal,
             facts: [...current.locals.values()].map(item => ({ formula: item.formula, proof: item.proof })),
             symbols: { add: symbol("realAddValue"), sub: symbol("realSubValue"), neg: symbol("realNegValue"),
@@ -9671,8 +9660,11 @@ function elaborateTacticTheorem(
             quotient,
             check: proof => kernel.checkProof(proof, activeAssumptions()),
             extraAssumptions,
-          });
+          };
+          const realProof = proveRealLinearArithmetic(realContext);
           if (realProof) { close(line, realProof); continue; }
+          unplacedReal = () => unplacedRealAtoms(realContext, realComparisonSides(current.goal,
+            [...current.locals.values()].map(item => item.formula), { less: app(lessName), le: app(leName) }));
         }
       }
       // Rational linear arithmetic: the same elimination over the strict
@@ -10690,7 +10682,8 @@ function elaborateTacticTheorem(
             }
           }
           if (realProof) { close(line, realProof); continue; }
-          throw new SurfaceError(line.number, "linarith found no checked real-order derivation");
+          throw new SurfaceError(line.number, "linarith found no checked real-order derivation" +
+            unplacedAtomsClause(unplacedReal?.() ?? [], "real", "ℝ", "Real"));
         }
       }
       const presentation = naturalLinearArithmeticPresentation(kernel, line.number, scope);
@@ -11034,7 +11027,14 @@ function elaborateTacticTheorem(
           const theoremProof = typed(presentation.lessEqualOfNotLess, [goalLeft, goalRight]);
           if (theoremProof) opposite = comparison(goalRight, goalLeft, impElim(theoremProof, negatedGoal));
         }
-        if (!opposite) throw new SurfaceError(line.number, "arith could not construct the negated comparison");
+        if (!opposite) {
+          atomTerms.clear();
+          linearize(goalLeft);
+          linearize(goalRight);
+          const unplaced = [...atomTerms.values()].filter(atom => !refinements.prove(atom, "Nat"));
+          throw new SurfaceError(line.number, "arith could not construct the negated comparison" +
+            unplacedAtomsClause(unplaced, "a natural number", "ℕ", "Nat"));
+        }
         originals.push(opposite);
 
         const addComparisons = (left: LinearComparison, right: LinearComparison): LinearComparison | undefined => {
@@ -16953,6 +16953,41 @@ function closedNaturalOrder(kernel: Kernel, goal: Formula, line: number, scope: 
     gap: relation === "lessEqual" ? b - a : large - small - 1n };
 }
 
+/**
+ * The term sides of the real comparisons a failed `linarith` reasoned
+ * about: the goal's, read through a negation, or every local comparison's
+ * when the goal is ⊥.
+ */
+function realComparisonSides(
+  goal: Formula, facts: readonly Formula[], graphs: { readonly less: Term; readonly le: Term },
+): Term[] {
+  const sides = (formula: Formula): Term[] => {
+    if (formula.tag === "eq") return [formula.left, formula.right];
+    if (formula.tag === "pred" && formula.pred === "relates" && formula.args.length === 3 &&
+        (termEquals(formula.args[0]!, graphs.less) || termEquals(formula.args[0]!, graphs.le))) {
+      return [formula.args[1]!, formula.args[2]!];
+    }
+    if (formula.tag === "imp" && formula.right.tag === "bottom") return sides(formula.left);
+    return [];
+  };
+  return goal.tag === "bottom" ? facts.flatMap(fact => fact.tag === "eq" ? [] : sides(fact)) : sides(goal);
+}
+
+/**
+ * The clause an arithmetic failure appends for the atoms whose sort no local
+ * fact, binder, or typing rule establishes, empty when there are none.
+ */
+function unplacedAtomsClause(atoms: readonly Term[], noun: string, set: string, sort: string): string {
+  if (atoms.length === 0) return "";
+  const shown = atoms.slice(0, 3).map(atom => formatTerm(atom));
+  const names = shown.length === 1 ? shown[0]! : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)!}`;
+  const more = atoms.length > shown.length ? ` (and ${atoms.length - shown.length} more)` : "";
+  const example = shown[0]!;
+  const binder = atoms[0]!.tag === "var" ? ` a binder (${example} : ${sort}),` : "";
+  return `: ${names}${more} ${atoms.length === 1 ? "is" : "are"} not known to be ${noun}; ` +
+    `add a fact such as ${example} ∈ ${set},${binder} or a typing rule that places ${atoms.length === 1 ? "it" : "them"}`;
+}
+
 function naturalLinearArithmeticPresentation(
   kernel: Kernel, line: number, scope: SurfaceScope,
 ): LinearArithmeticPresentation {
@@ -18420,6 +18455,15 @@ function boundedCarrierType(
       (bound.fn === "omega" || bound.fn.endsWith(".omega"))) return "Nat";
   const environment = surfaceEnvironments.get(kernel);
   if (!environment) return undefined;
+  // The answer depends only on the classes declared so far, so it is kept
+  // per carrier until a class is added.
+  let cache = boundedCarrierTypes.get(environment.classes);
+  if (!cache || cache.classes !== environment.classes.size || cache.definitions !== environment.classDefinitions.size) {
+    cache = { classes: environment.classes.size, definitions: environment.classDefinitions.size, types: new WeakMap() };
+    boundedCarrierTypes.set(environment.classes, cache);
+  }
+  const cached = cache.types.get(bound);
+  if (cached !== undefined) return cached ?? undefined;
   const matches: string[] = [];
   for (const [name, record] of environment.classes) {
     if (record.parameters.length !== 0) continue;
@@ -18429,8 +18473,14 @@ function boundedCarrierType(
     if (!termEquals(definition.body.args[0]!, v(record.element))) continue;
     if (termEquals(definition.body.args[1]!, bound)) matches.push(name);
   }
-  return matches.length === 1 ? matches[0] : undefined;
+  const type = matches.length === 1 ? matches[0]! : undefined;
+  cache.types.set(bound, type ?? null);
+  return type;
 }
+
+const boundedCarrierTypes = new WeakMap<object, {
+  readonly classes: number; readonly definitions: number; readonly types: WeakMap<Term, string | null>;
+}>();
 
 
 /** ASCII spellings accepted for Unicode literal tokens inside a mixfix pattern. */
@@ -18710,6 +18760,9 @@ function parseFormula(
       const [left, right] = naturalizeRingNumerals(kernel, scope,
         operand(source.slice(0, index)), operand(source.slice(index + token.length)));
       rejectUnplacedRingComparison(kernel, scope, left, right, token, line);
+      rejectAnnotationAgainstOperand(kernel, scope, line, left, right, token);
+      rejectConflictingMembership(kernel, scope, line, left);
+      rejectConflictingMembership(kernel, scope, line, right);
       // A predicate supplied by a hypothesis in scope, `a ≤ b` under an
       // order, when an operand lies in its carrier; otherwise the typed
       // declarations of the token decide as they do with no hypothesis.
@@ -18870,12 +18923,10 @@ function parseFormula(
   }
   const equality = findTopLevel(source, "=");
   if (equality >= 0) {
-    let operands = harmonizeTypedNumerals(
-      kernel, scope, line,
-      ...naturalizeRingNumerals(kernel, scope,
-        parseTerm(source.slice(0, equality), kernel, variables, line, scope),
-        parseTerm(source.slice(equality + 1), kernel, variables, line, scope)),
-    );
+    const left = parseTerm(source.slice(0, equality), kernel, variables, line, scope);
+    const right = parseTerm(source.slice(equality + 1), kernel, variables, line, scope);
+    rejectAnnotationAgainstOperand(kernel, scope, line, left, right, "=");
+    let operands = harmonizeTypedNumerals(kernel, scope, line, ...naturalizeRingNumerals(kernel, scope, left, right));
     operands = [
       harmonizeProductPairNumerals(kernel, scope, line, operands[0], operands[1]),
       harmonizeProductPairNumerals(kernel, scope, line, operands[1], operands[0]),
@@ -18885,12 +18936,10 @@ function parseFormula(
   }
   const inequality = findTopLevel(source, "≠");
   if (inequality >= 0) {
-    const operands = harmonizeTypedNumerals(
-      kernel, scope, line,
-      ...naturalizeRingNumerals(kernel, scope,
-        parseTerm(source.slice(0, inequality), kernel, variables, line, scope),
-        parseTerm(source.slice(inequality + 1), kernel, variables, line, scope)),
-    );
+    const left = parseTerm(source.slice(0, inequality), kernel, variables, line, scope);
+    const right = parseTerm(source.slice(inequality + 1), kernel, variables, line, scope);
+    rejectAnnotationAgainstOperand(kernel, scope, line, left, right, "≠");
+    const operands = harmonizeTypedNumerals(kernel, scope, line, ...naturalizeRingNumerals(kernel, scope, left, right));
     return not(eq(operands[0], operands[1]));
   }
   // Mathematical prose often leaves a space before an application, as in
@@ -18940,8 +18989,12 @@ function parseFormula(
         if (carrierOf) throw new SurfaceError(line, `${predicate[1]} argument ${i + 1} requires a scoped ring name; ${name} is not an active ring notation`);
       });
     }
-    const args = predicate[3]!.trim() === "" ? [] : splitTopLevel(predicate[3]!, ",")
-      .map(item => parseTerm(item, kernel, variables, line, scope));
+    const argumentAnnotations: (string | undefined)[] = [];
+    const args = predicate[3]!.trim() === "" ? [] : splitTopLevel(predicate[3]!, ",").map(item => {
+      const argument = parseTerm(item, kernel, variables, line, scope);
+      argumentAnnotations.push(wholeTermAnnotation);
+      return argument;
+    });
     const overrides: ImplicitOverride[] = predicate[2]?.trim()
       ? splitTopLevel(predicate[2]!, ",").map(item => {
           const assignment = findTopLevel(item, ":=");
@@ -18950,7 +19003,9 @@ function parseFormula(
           if (!SIMPLE_IDENTIFIER.test(name)) throw new SurfaceError(line, `malformed implicit argument name ${name}`);
           return { name, value: parseTerm(item.slice(assignment + 2), kernel, variables, line, scope) };
         }) : [];
-    return pred(predicateName, ...elaborateApplicationArguments(kernel, predicateName, args, overrides, variables, scope, line));
+    const elaborated = elaborateApplicationArguments(kernel, predicateName, args, overrides, variables, scope, line);
+    if (elaborated.length === args.length) rejectAnnotatedArguments(kernel, scope, line, predicateName, elaborated, argumentAnnotations);
+    return pred(predicateName, ...elaborated);
   }
   if (predicate && QUALIFIED_IDENTIFIER.test(predicate[1]!)) {
     throw new SurfaceError(line,
@@ -19205,13 +19260,13 @@ function notationTypesForTerm(kernel: Kernel, term: Term, scope: SurfaceScope): 
   }).map(item => item.fixity === "coercion" ? item.resultType! : item.operandType!);
 }
 
-function termTypeNames(kernel: Kernel, term: Term, scope: SurfaceScope): ReadonlySet<string> {
+function termTypeNames(kernel: Kernel, term: Term, scope: SurfaceScope, annotations = true): ReadonlySet<string> {
   const result = new Set<string>();
   const descriptor = termTypeDescriptor(kernel, term, scope);
   if (descriptor) result.add(descriptor.type);
   const notationType = notationResultTypes.get(term);
   if (notationType) result.add(notationType);
-  const annotated = kernelAnnotations.get(kernel)?.get(termCanonical(term));
+  const annotated = annotations ? kernelAnnotations.get(kernel)?.get(termCanonical(term)) : undefined;
   if (annotated) result.add(annotated);
   for (const type of notationTypesForTerm(kernel, term, scope)) result.add(type);
   // The value f(x) of a function `f : A → B` in scope has the sort of B, so
@@ -19226,6 +19281,13 @@ function termTypeNames(kernel: Kernel, term: Term, scope: SurfaceScope): Readonl
     if (formula.tag === "pred" && formula.args.length === 1 && termEquals(formula.args[0]!, term)) {
       result.add(formula.pred);
     }
+    // Membership places a variable as its binder does: under x ∈ ℝ the
+    // variable x is a Real, as it is under ∀ x ∈ ℝ.
+    if (term.tag === "var" && formula.tag === "pred" && formula.pred === "in" && formula.args.length === 2 &&
+        termEquals(formula.args[0]!, term)) {
+      const sort = carrierSortName(kernel, scope, formula.args[1]!);
+      if (sort) result.add(sort);
+    }
     if (application && formula.tag === "pred" && formula.args.length === 3 && shortName(formula.pred) === "FunctionBetween" &&
         termEquals(formula.args[0]!, application)) {
       const codomain = carrierSortName(kernel, scope, formula.args[2]!);
@@ -19233,6 +19295,60 @@ function termTypeNames(kernel: Kernel, term: Term, scope: SurfaceScope): Readonl
     }
   }
   return result;
+}
+
+/**
+ * A variable that a membership fact in scope places in one number sort,
+ * x ∈ ℝ, while its binder, an annotation, a sort fact, or another membership
+ * fact places it in a different one is an error naming both sources: the
+ * notation around it never silently chooses between them.
+ */
+function rejectConflictingMembership(kernel: Kernel, scope: SurfaceScope, line: number, term: Term): void {
+  if (term.tag !== "var") return;
+  const facts = scope.localFormulas?.() ?? [];
+  const memberships = membershipPlacements(kernel, scope, term, facts);
+  const placed = memberships[0];
+  if (!placed) return;
+  const disagreeing = memberships.find(item => item.sort !== placed.sort);
+  if (disagreeing) throw membershipConflict(line, term, placed, disagreeing);
+  const binder = scope.binderTypes?.get(term.name)?.type;
+  const annotated = kernelAnnotations.get(kernel)?.get(termCanonical(term));
+  const others: { readonly sort: string | undefined; readonly source: string }[] = [
+    { sort: numberSortName(binder), source: `its binder (${term.name} : ${binder && shortName(binder)})` },
+    { sort: numberSortName(annotated), source: `the annotation (${term.name}:${annotated && annotationLabel(annotated)})` },
+    ...facts.flatMap(fact => fact.tag === "pred" && fact.args.length === 1 && termEquals(fact.args[0]!, term)
+      ? [{ sort: numberSortName(fact.pred), source: `the fact ${formatFormula(fact)}` }] : []),
+  ];
+  const other = others.find(item => item.sort !== undefined && item.sort !== placed.sort);
+  if (other) throw membershipConflict(line, term, placed, { sort: other.sort!, source: other.source });
+}
+
+type Placement = { readonly sort: string; readonly source: string };
+
+/** The short name of a number sort an annotation can name, Real for Grace.Cumulus.Real.Real. */
+function numberSortName(sort: string | undefined): string | undefined {
+  const short = sort === undefined ? undefined : shortName(sort);
+  return short !== undefined && ANNOTATION_SORTS.has(short) ? short : undefined;
+}
+
+/** The number sorts the membership facts in scope place a variable in, each with its fact. */
+function membershipPlacements(
+  kernel: Kernel, scope: SurfaceScope, term: Term, facts: readonly Formula[] = scope.localFormulas?.() ?? [],
+): Placement[] {
+  const result: Placement[] = [];
+  if (term.tag !== "var") return result;
+  for (const fact of facts) {
+    if (fact.tag !== "pred" || fact.pred !== "in" || fact.args.length !== 2 || !termEquals(fact.args[0]!, term)) continue;
+    const sort = numberSortName(carrierSortName(kernel, scope, fact.args[1]!));
+    if (sort !== undefined) result.push({ sort, source: `the fact ${formatFormula(fact)}` });
+  }
+  return result;
+}
+
+function membershipConflict(line: number, term: Term, first: Placement, second: Placement): SurfaceError {
+  return new SurfaceError(line,
+    `${formatTerm(term)} is placed in ${first.sort} by ${first.source} and in ${second.sort} by ${second.source}; ` +
+    "a variable is placed in one number sort");
 }
 
 /** The unary sort of a carrier set, `Real` for ℝ and `Nat` for ℕ, as the predicate the notation declarations name. */
@@ -19315,7 +19431,8 @@ function harmonizeCoercedEquation(
  * is placed in no sort, and an annotated one in the sort of its annotation.
  */
 function placementSorts(
-  kernel: Kernel, scope: SurfaceScope, term: Term, sorts: readonly string[], throughEquations = true,
+  kernel: Kernel, scope: SurfaceScope, term: Term, sorts: readonly string[], throughEquations = true, annotations = true,
+  rules = true,
 ): string[] {
   if (bareRingNumerals.has(term)) return [];
   if (naturalValue(term) !== undefined) {
@@ -19323,11 +19440,11 @@ function placementSorts(
     if (annotated !== undefined) return sorts.includes(annotated) ? [annotated] : [];
   }
   const found = new Set<string>();
-  const types = termTypeNames(kernel, term, scope);
+  const types = termTypeNames(kernel, term, scope, annotations);
   for (const sort of sorts) if (types.has(sort)) found.add(sort);
   if (found.size) return [...found];
   const facts = scope.localFormulas?.() ?? [];
-  for (const sort of functionValueSorts(kernel, term, sorts, scopeVisibility(kernel, scope), facts)) found.add(sort);
+  if (rules) for (const sort of functionValueSorts(kernel, term, sorts, scopeVisibility(kernel, scope), facts)) found.add(sort);
   if (found.size) return [...found];
   for (const fact of facts) {
     if (fact.tag === "pred" && fact.pred === "in" && fact.args.length === 2 && termEquals(fact.args[0]!, term)) {
@@ -19335,10 +19452,129 @@ function placementSorts(
       if (sort && sorts.includes(sort)) found.add(sort);
     } else if (throughEquations && fact.tag === "eq") {
       const other = termEquals(fact.left, term) ? fact.right : termEquals(fact.right, term) ? fact.left : undefined;
-      if (other) for (const sort of placementSorts(kernel, scope, other, sorts, false)) found.add(sort);
+      if (other) for (const sort of placementSorts(kernel, scope, other, sorts, false, annotations, rules)) found.add(sort);
     }
   }
   return [...found];
+}
+
+/**
+ * An annotation checks the sort of the term it is written on, so beside it
+ * in an equation, a comparison, or an operation, another operand that its
+ * own context places in a different number sort is an error: the
+ * annotation does not coerce that operand or read it in the annotated
+ * sort. A numeral takes the sort of its position, and an annotated term
+ * that its own context already places in the annotated sort leaves the
+ * reading to that context.
+ */
+function rejectAnnotationAgainstOperand(
+  kernel: Kernel, scope: SurfaceScope, line: number, left: Term, right: Term, token: string,
+): void {
+  const annotations = kernelAnnotations.get(kernel);
+  if (!annotations?.size) return;
+  for (const [annotated, other] of [[left, right], [right, left]] as const) {
+    const sort = annotations.get(termCanonical(annotated));
+    if (sort === undefined || naturalValue(other) !== undefined || bareRingNumerals.has(other)) continue;
+    const sorts = annotationSorts(kernel, scope);
+    if (placementSorts(kernel, scope, annotated, sorts, true, false).includes(sort)) continue;
+    const placed = placementSorts(kernel, scope, other, sorts, true, true, false);
+    if (placed.length && !placed.includes(sort)) throw new SurfaceError(line,
+      `expression ${formatTerm(annotated)} annotated ${annotationLabel(sort)} (${shortName(sort)}) meets ` +
+      `${formatTerm(other)} of type ${placed.map(shortName).join(" or ")} in ${formatTerm(left)} ${token} ${formatTerm(right)}; ` +
+      "an annotation checks a sort and does not coerce the other operand");
+  }
+}
+
+/**
+ * The number sort each parameter of a declaration places its argument in,
+ * by position: the soft type of `(n : Nat)` or `(x : Real)`, or the sort
+ * whose carrier bounds `(r ∈ ℝ)` or `(z ∈ complexCarrier)`. A `Set`
+ * parameter, a refinement such as NonnegativeReal, and a bound that is no
+ * carrier of a number sort place nothing. Read once per signature.
+ */
+const signatureParameterSorts = new WeakMap<SurfaceSignature, readonly (string | undefined)[]>();
+function parameterSortsOf(kernel: Kernel, scope: SurfaceScope, signature: SurfaceSignature): readonly (string | undefined)[] {
+  let sorts = signatureParameterSorts.get(signature);
+  if (sorts) return sorts;
+  sorts = signature.parameters.map(parameter => {
+    const guard = parameter.guard;
+    const sort = guard ? (guard.tag === "pred" && guard.pred === "in" && guard.args.length === 2 &&
+        guard.args[0]!.tag === "var" && guard.args[0]!.name === parameter.name ? carrierSortName(kernel, scope, guard.args[1]!) : undefined)
+      : parameter.type;
+    return sort !== undefined && ANNOTATION_SORTS.has(shortName(sort)) ? sort : undefined;
+  });
+  signatureParameterSorts.set(signature, sorts);
+  return sorts;
+}
+
+/**
+ * A declaration's signature places its arguments: at an application
+ * `f(t)` of a function or predicate declared with `(n : Nat)`, the
+ * argument t is a natural, and at `g(t)` for a graph declared over
+ * `(x ∈ ℕ)` the index t is. An argument written with an annotation of
+ * another number sort, `f((t:R))`, is an error naming the parameter,
+ * since an annotation checks a sort and an application inserts no
+ * coercion. `annotated` holds, by position, the sort of the annotation
+ * written on each argument itself, which the parser knows from the
+ * argument's span; an annotation written on the same variable elsewhere
+ * in the module does not count, since it may annotate another binder of
+ * that name. An annotated numeral selects which numeral is written and is
+ * not checked here: a natural (1:N) stays natural in a real position, as
+ * a goal prints it. The work is one signature lookup per application and
+ * one comparison per annotated argument.
+ */
+function rejectAnnotatedArguments(
+  kernel: Kernel, scope: SurfaceScope, line: number, fn: string, args: readonly Term[],
+  annotated: readonly (string | undefined)[],
+): void {
+  if (!annotated.some(sort => sort !== undefined)) return;
+  const signatures = surfaceEnvironments.get(kernel)?.signatures;
+  if (!signatures) return;
+  const check = (index: number, sort: string, place: string): void => {
+    const written = annotated[index];
+    if (written === undefined || written === sort || annotatedNumeral(kernel, scope, line, args[index]!)) return;
+    throw new SurfaceError(line,
+      `expression ${formatTerm(args[index]!)} annotated ${annotationLabel(written)} (${shortName(written)}) is placed in ` +
+      `${shortName(sort)} by ${place}; an annotation checks a sort and does not change it`);
+  };
+  const graph = args.length === 2 && args[0]!.tag === "app" && shortName(fn) === "apply" ? args[0]!.fn : undefined;
+  if (graph !== undefined) {
+    const sort = signatures.get(graph)?.indexSort;
+    if (sort) check(1, sort, `the domain of ${shortName(graph)}`);
+    return;
+  }
+  const signature = signatures.get(fn);
+  if (!signature || signature.kind === "theorem" || signature.parameters.length !== args.length) return;
+  const sorts = parameterSortsOf(kernel, scope, signature);
+  sorts.forEach((sort, index) => {
+    if (sort !== undefined) check(index, sort, `the parameter ${signature.parameters[index]!.name} of ${shortName(fn)}`);
+  });
+}
+
+/** Whether a term is a typed numeral, the realOne of (1:R). */
+function annotatedNumeral(kernel: Kernel, scope: SurfaceScope, line: number, term: Term): boolean {
+  if (naturalValue(term) !== undefined) return true;
+  if (term.tag !== "app") return false;
+  for (const records of visibleInfixNotationGroups(kernel, scope, line, "function", "numeral").values()) {
+    if (records.some(item => item.target === term.fn && (item.leadingArguments ?? []).length === term.args.length &&
+        (item.leadingArguments ?? []).every((argument, index) => termEquals(argument, term.args[index]!)))) return true;
+  }
+  return false;
+}
+
+/**
+ * Where the sort `sort` of a term comes from, for a message: its binder,
+ * the result sort of the function it applies, or the codomain of the
+ * graph whose value it is.
+ */
+function sortOrigin(kernel: Kernel, scope: SurfaceScope, term: Term, sort: string): string {
+  if (term.tag === "var" && scope.binderTypes?.get(term.name)?.type === sort) return `from the binder of ${term.name}`;
+  if (term.tag !== "app") return "from its context";
+  const signatures = surfaceEnvironments.get(kernel)?.signatures;
+  if (signatures?.get(term.fn)?.resultType === sort) return `from the result sort of ${shortName(term.fn)}`;
+  const graph = term.args.length === 2 && term.args[0]!.tag === "app" && shortName(term.fn) === "apply" ? term.args[0]!.fn : undefined;
+  if (graph && signatures?.get(graph)?.valueSort === sort) return `from the codomain of ${shortName(graph)}`;
+  return "from its context";
 }
 
 /**
@@ -20448,11 +20684,29 @@ const ANNOTATION_TYPE_NAMES: Readonly<Record<string, string>> = Object.freeze({
   Q: "Rational", Rational: "Rational", "ℚ": "Rational",
 });
 
+/** The sorts an annotation can name, by short name. */
+const ANNOTATION_SORTS: ReadonlySet<string> = new Set(Object.values(ANNOTATION_TYPE_NAMES));
+
+/** The number sorts an annotation can name that are declared in scope, by full name. */
+function annotationSorts(kernel: Kernel, scope: SurfaceScope): string[] {
+  return [...ANNOTATION_SORTS].flatMap(name => {
+    const resolved = resolveOptional(name, scope, candidate => kernel.predicates.get(candidate) === 1);
+    return resolved ? [resolved] : [];
+  });
+}
+
 /** The one-letter annotation label of a sort, Z for Integer, or its short name when it has none. */
 function annotationLabel(type: string): string {
   const short = type.split(".").at(-1)!;
   return Object.entries(ANNOTATION_TYPE_NAMES).find(([label, name]) => name === short && label.length === 1)?.[0] ?? short;
 }
+
+/**
+ * The sort of the annotation that spans the whole text of the term the
+ * last call of parseTerm read, `Real` for `(x:R)`, or undefined; read by
+ * the caller right after the call returns.
+ */
+let wholeTermAnnotation: string | undefined;
 
 function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>, line: number, scope: SurfaceScope): Term {
   // The index of a big operator is a natural number in its body: its sort
@@ -20508,6 +20762,11 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
     if (declared) tokens.splice(index, 4, { text: original, offset: tokens[index]!.offset });
   }
   let cursor = 0;
+  // The annotations written in this term by their token spans, so that an
+  // application knows which of its arguments is itself annotated.
+  const annotationSpans = new Map<string, string>();
+  const spanAnnotation = (start: number): string | undefined =>
+    annotationSpans.size ? annotationSpans.get(`${start} ${cursor}`) : undefined;
   const peek = () => tokens[cursor]?.text;
   const take = (expected?: string): Token => {
     const token = tokens[cursor];
@@ -20748,6 +21007,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
       return finiteSet(elements);
     }
     if (peek() === "(") {
+      const open = cursor;
       take("(");
       // An explicit numeral type takes precedence over the lexical ring scope.
       // Delay its interpretation until the annotation below is resolved.
@@ -20781,10 +21041,31 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         const type = resolveExisting(typeName, scope,
           candidate => kernel.predicates.get(candidate) === 1, line, "unary soft type for annotation");
         take(")");
+        // A membership fact x ∈ ℝ in scope places x as a binder does, so
+        // (x:N) beside it is an error naming the fact.
+        const membership = membershipPlacements(kernel, scope, first).find(item => item.sort !== shortName(type));
+        if (membership) throw new SurfaceError(line,
+          `expression ${formatTerm(first)} annotated ${label} (${shortName(type)}) already has type ${membership.sort} ` +
+          `from its context, by ${membership.source}; an annotation checks a sort and does not change it`);
+        // Only another number sort contradicts the annotation: a refinement
+        // such as IntReal(x) or NonnegativeReal(x) leaves (x:R) meaningful.
         const known = [...termTypeNames(kernel, first, scope)].filter(item => item !== "Set" &&
           !(naturalValue(first) !== undefined && item === "Nat"));
-        if (known.length && !known.includes(type)) throw new SurfaceError(line,
-          `expression annotated ${label} already has type ${known.map(item => item.split(".").at(-1)).join(" or ")}`);
+        if (known.length && !known.includes(type) && known.some(item => ANNOTATION_SORTS.has(shortName(item)))) throw new SurfaceError(line,
+          `expression ${formatTerm(first)} annotated ${label} (${shortName(type)}) already has type ` +
+          `${known.map(shortName).join(" or ")} ${sortOrigin(kernel, scope, first, known[0]!)}; ` +
+          "an annotation checks a sort and does not change it");
+        // An annotation checks a sort and never changes one: a term its
+        // context already places in another number sort, by its binder or
+        // declared result sort, a membership fact, or a local equation, is
+        // an error rather than a term read in the annotated sort. A typing
+        // rule, whose premises are not checked here, places nothing.
+        if (naturalValue(first) === undefined) {
+          const placed = placementSorts(kernel, scope, first, annotationSorts(kernel, scope), true, true, false);
+          if (placed.length && !placed.includes(type)) throw new SurfaceError(line,
+            `expression ${formatTerm(first)} annotated ${label} (${shortName(type)}) already has type ` +
+            `${placed.map(shortName).join(" or ")} from its context; an annotation checks a sort and does not change it`);
+        }
         const numeral = numeralFor(first, type);
         if (naturalValue(first) !== undefined && typeName !== "Nat" && !numeral) throw new SurfaceError(line,
           missingNumeralAdvice(kernel, typeName, type, naturalValue(first)!));
@@ -20799,6 +21080,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
           return annotated;
         }
         annotationsFor(kernel).set(termCanonical(result), type);
+        annotationSpans.set(`${open} ${cursor}`, type);
         return result;
       }
       take(")");
@@ -20886,6 +21168,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
       take("(");
       const args: Term[] = [];
       const argumentSources: string[] = [];
+      const argumentAnnotations: (string | undefined)[] = [];
       // The sort of the parameter each argument fills, from the signature
       // of the declared function the name reaches, by position among all
       // the parameters or among the explicit ones; the two must agree.
@@ -20911,7 +21194,9 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
       if (peek() !== ")") {
         for (;;) {
           const start = tokens[cursor]!.offset;
+          const first = cursor;
           args.push(expression(0, parameterSort(args.length)));
+          argumentAnnotations.push(spanAnnotation(first));
           argumentSources.push(text.slice(start, tokens[cursor]?.offset ?? text.length).trim());
           if (peek() !== ",") break;
           take(",");
@@ -20992,6 +21277,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         } else if (graph) {
           const applySymbol = resolveExisting("apply", scope,
             candidate => kernel.functions.get(candidate) === 2, line, "function application");
+          rejectAnnotatedArguments(kernel, scope, line, applySymbol, [graph, args[0]!], [undefined, argumentAnnotations[0]]);
           return app(applySymbol, graph, args[0]!);
         }
       }
@@ -21020,6 +21306,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
             : numeralFor(argument, parameterType) ?? argument;
         })
         : elaborated;
+      if (typedArguments.length === args.length) rejectAnnotatedArguments(kernel, scope, line, symbol, typedArguments, argumentAnnotations);
       return app(symbol, ...typedArguments);
     }
     if (overrides.length) throw new SurfaceError(line, `implicit arguments for ${token.text} must be followed by an explicit argument list`);
@@ -21062,7 +21349,9 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
     while (peek() === "[" || peek() === "(") {
       if (peek() === "(") {
         take("(");
+        const first = cursor;
         const argument = expression(0);
+        const annotated = spanAnnotation(first);
         if (peek() === ",") {
           // A binary operation graph applied to two arguments: (expr)(a, b) = call2(expr, a, b).
           take(",");
@@ -21076,11 +21365,14 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         take(")");
         const symbol = resolveExisting("apply", scope,
           candidate => kernel.functions.get(candidate) === 2, line, "function application");
+        rejectAnnotatedArguments(kernel, scope, line, symbol, [result, argument], [undefined, annotated]);
         result = registeredApplication(kernel, scope, result, argument, line) ?? app(symbol, result, argument);
         continue;
       }
       take("[");
+      const first = cursor;
       const index = expression(0);
+      const annotated = spanAnnotation(first);
       let argument = index;
       if (peek() === ",") {
         take(",");
@@ -21092,6 +21384,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
       take("]");
       const symbol = resolveExisting("apply", scope,
         candidate => kernel.functions.get(candidate) === 2, line, "function application");
+      if (argument === index) rejectAnnotatedArguments(kernel, scope, line, symbol, [result, argument], [undefined, annotated]);
       result = app(symbol, result, argument);
     }
     return result;
@@ -21178,6 +21471,9 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
       const leftNatural = naturalSort !== undefined && placementSorts(kernel, scope, left, [naturalSort]).length > 0;
       let right = expression(shape.associativity === "left" ? shape.precedence + 1 : shape.precedence,
         leftNatural ? naturalSort : leftSorts.length === 1 ? leftSorts[0] : expected);
+      rejectAnnotationAgainstOperand(kernel, scope, line, left, right, shape.token);
+      rejectConflictingMembership(kernel, scope, line, left);
+      rejectConflictingMembership(kernel, scope, line, right);
       if (shape.target === "$ring") {
         // Operands placed in ℕ keep natural arithmetic inside a selected
         // ring, as exponents do: n + 1 is the next natural number, a bare
@@ -21312,6 +21608,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
   };
   const result = expression(0);
   if (cursor !== tokens.length) throw new SurfaceError(line, `unexpected token ${tokens[cursor]!.text}`);
+  wholeTermAnnotation = annotationSpans.get(`0 ${tokens.length}`);
   return result;
 }
 

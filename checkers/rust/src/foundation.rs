@@ -251,12 +251,29 @@ pub fn construct_foundation(profile: &str) -> Result<Environment> {
 }
 
 /// A profile name constructs the foundation; a tiny `.g17f` receipt names
-/// the profile and the digest the construction must reach.
+/// the profile and the digest the construction must reach. A foundation
+/// image, alone or inside a module store's foundation artifact, is the
+/// bootstrap prelude as compiled events: the named profile is constructed
+/// and every event replayed and checked on it.
 pub fn load_foundation(value: &str) -> Result<Environment> {
     if matches!(value, "ZF" | "ZFC" | "ZFG") {
         return construct_foundation(value);
     }
     let document = parse_json(&read_text(value)?)?;
+    let image = match document.get("format").and_then(Value::as_str) {
+        Some("grace17.foundation-image") => Some(&document),
+        Some("grace17.foundation-artifact") => document.get("image"),
+        _ => None,
+    };
+    if let Some(image) = image {
+        let profile = match image.get("profile").and_then(Value::as_str) {
+            Some(profile @ ("ZF" | "ZFC" | "ZFG")) => profile,
+            _ => return fail("malformed foundation image"),
+        };
+        let mut env = construct_foundation(profile)?;
+        admissions::replay_foundation_image(&mut env, image)?;
+        return Ok(env);
+    }
     if document.get("format") == Some(&Value::String("grace17.foundation".into())) {
         let keys: std::collections::BTreeSet<&str> = match &document {
             Value::Object(map) => map.keys().map(String::as_str).collect(),
