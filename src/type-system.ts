@@ -1287,11 +1287,14 @@ export function inferSoftTypes(
  * lookup costs the rules of that one function, not of the sort. A rule
  * with a side condition, `leading ≠ 0` before `Nat(sturmLength(leading,
  * cs))`, counts only where the condition at the term's arguments is among
- * `facts`, the facts in scope.
+ * `facts`, the facts in scope. With `carrierSort`, a rule concluding
+ * membership in a carrier, `z ∈ ℂ → complexRe(z) ∈ ℝ`, gives the sort
+ * that `carrierSort` names for its carrier, found by the head index of
+ * membership the same way.
  */
 export function functionValueSorts(
   kernel: Kernel, term: Term, predicates: readonly string[], visibility?: ScopeVisibility,
-  facts: readonly Formula[] = [],
+  facts: readonly Formula[] = [], carrierSort?: (carrier: Term) => string | undefined,
 ): string[] {
   if (term.tag !== "app" || term.args.length === 0) return [];
   const index = typeIndex(kernel);
@@ -1300,9 +1303,9 @@ export function functionValueSorts(
     argument.tag === "var" ? !variables.includes(argument.name)
       : argument.tag !== "app" || argument.args.every(item => closed(item, variables));
   let stated: Set<string> | undefined;
-  const typesValue = (rule: TypeRule): boolean => {
+  const typesValue = (rule: TypeRule, arity = 1): boolean => {
     const [head] = rule.arguments;
-    if (!ruleVisible(rule, visibility) || rule.arguments.length !== 1 || head?.tag !== "app" ||
+    if (!ruleVisible(rule, visibility) || rule.arguments.length !== arity || head?.tag !== "app" ||
         head.fn !== fn || head.args.length === 0) return false;
     const seen = new Set<string>();
     for (const argument of head.args) {
@@ -1329,8 +1332,20 @@ export function functionValueSorts(
     if (positions === null || positions.length !== 1) return index.byPredicate.get(predicate) ?? [];
     return positions[0]!.byHead.get(token) ?? [];
   };
-  return predicates.filter(predicate => [...candidates(predicate)].some(typesValue) ||
-    (index.sided.get(`${predicate}|${fn}`) ?? []).some(typesValue));
+  const found = predicates.filter(predicate => [...candidates(predicate)].some(rule => typesValue(rule)) ||
+    (index.sided.get(`${predicate}|${fn}`) ?? []).some(rule => typesValue(rule)));
+  if (!carrierSort || found.length === predicates.length) return found;
+  const membership = index.heads.get("in");
+  const rules = membership && membership.length === 2 ? membership[0]!.byHead.get(token) : undefined;
+  if (!rules) return found;
+  for (const rule of rules) {
+    const carrier = rule.arguments[1];
+    if (rule.predicate !== "in" || !carrier || !closed(carrier, rule.variables)) continue;
+    const sort = carrierSort(carrier);
+    if (sort === undefined || !predicates.includes(sort) || found.includes(sort) || !typesValue(rule, 2)) continue;
+    found.push(sort);
+  }
+  return found;
 }
 
 export function softTypeReport(kernel: Kernel): readonly SoftTypeRuleReport[] {
