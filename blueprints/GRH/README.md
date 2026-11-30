@@ -521,9 +521,10 @@ graph TD
 | GRH.LocalGL.Shintani | 22 | 0 | 22 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
 | GRH.Log | 108 | 108 | 0 |
-| GRH.LSeries.Completed | 77 | 45 | 32 |
+| GRH.LSeries.Completed | 78 | 47 | 31 |
 | GRH.LSeries.Dirichlet | 251 | 248 | 3 |
 | GRH.LSeries.NonVanishing | 81 | 80 | 1 |
+| GRH.LSeries.TkL2cEuler | 22 | 22 | 0 |
 | GRH.LSeries.TkL4Mellin | 1 | 1 | 0 |
 | GRH.LSeries.Values | 33 | 19 | 14 |
 | GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
@@ -531,14 +532,14 @@ graph TD
 | GRH.Matrix.Determinant | 168 | 165 | 3 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
-| GRH.Measure.Bochner | 207 | 179 | 28 |
+| GRH.Measure.Bochner | 213 | 186 | 27 |
 | GRH.Measure.ChangeOfVariables | 31 | 4 | 27 |
 | GRH.Measure.Haar | 56 | 3 | 53 |
 | GRH.Measure.Lebesgue | 191 | 161 | 30 |
 | GRH.Measure.LIntegral | 199 | 187 | 12 |
 | GRH.Measure.Product | 43 | 5 | 38 |
 | GRH.Measure.Spaces | 371 | 364 | 7 |
-| GRH.Measure.TkL2bSubstitution | 3 | 0 | 3 |
+| GRH.Measure.TkL2bSubstitution | 38 | 37 | 1 |
 | GRH.Measure.TkO2Rays | 11 | 11 | 0 |
 | GRH.Normed.Groups | 210 | 200 | 10 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
@@ -695,5 +696,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14346** | **10482** | **3864** |
+| **total** | **14410** | **10550** | **3860** |
 <!-- /blueprint-status -->
