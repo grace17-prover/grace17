@@ -1,0 +1,340 @@
+-- The transitive closure of a relation: the least transitive relation
+-- containing its ordered pairs, with its first-step and last-step
+-- decompositions
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: András Salamon
+
+module Grace.Cumulus.Relation.TransitiveClosure
+import Algebra
+import Core
+
+-- Transitivity with no carrier: a set s relates x to z whenever it relates
+-- x to y and y to z. Members of s that are not ordered pairs play no part.
+predicate TransitiveRelation (s : Set) :=
+  ∀ x, ∀ y, ∀ z, relates(s, x, y) → relates(s, y, z) → relates(s, x, z)
+
+-- s relates every pair that r relates.
+predicate ExtendsRelation (s r : Set) :=
+  ∀ x, ∀ y, relates(r, x, y) → relates(s, x, y)
+
+-- The pairs that every transitive extension of r relates. Such a pair
+-- starts in the domain of r and ends in its range, which bounds the set.
+def transitiveClosure (r : Set) : Set :=
+  { p ∈ domain(r) × range(r) |
+    ∀ s, ExtendsRelation(s, r) → TransitiveRelation(s) → p ∈ s }
+
+theorem ExtendsRelation.of_subset (s r : Set)
+  requires included : r ⊆ s
+  shows ExtendsRelation(s, r)
+proof
+  intros x y hxy
+  exact included with (x, y), hxy
+
+theorem transitiveClosure.relation (r : Set)
+  shows RelationBetween(transitiveClosure(r), domain(r), range(r))
+proof
+  intros p hp
+  have parts := transitiveClosure.membership.forward with hp
+  exact parts.left
+
+theorem transitiveClosure.of_relates (r x y : Set)
+  requires hxy : relates(r, x, y)
+  shows relates(transitiveClosure(r), x, y)
+proof
+  have member : (x, y) ∈ r := hxy
+  apply transitiveClosure.membership.backward
+  constructor
+  . exact product.pair with (domain.contains with hxy),
+      (range.contains with member)
+  . intros s extends transitive
+    exact extends with x, y, hxy
+
+theorem transitiveClosure.extends (r : Set)
+  shows ExtendsRelation(transitiveClosure(r), r)
+proof
+  intros x y hxy
+  exact transitiveClosure.of_relates with hxy
+
+theorem transitiveClosure.transitive (r x y z : Set)
+  requires hxy : relates(transitiveClosure(r), x, y)
+  requires hyz : relates(transitiveClosure(r), y, z)
+  shows relates(transitiveClosure(r), x, z)
+proof
+  have relation := transitiveClosure.relation at r
+  have boundsXY := RelationBetween.bounds with relation, hxy
+  have boundsYZ := RelationBetween.bounds with relation, hyz
+  have partsXY := transitiveClosure.membership.forward with hxy
+  have partsYZ := transitiveClosure.membership.forward with hyz
+  apply transitiveClosure.membership.backward
+  constructor
+  . exact product.pair with boundsXY.left, boundsYZ.right
+  . intros s extends transitive
+    have inXY := partsXY.right with s, extends, transitive
+    have inYZ := partsYZ.right with s, extends, transitive
+    exact transitive with x, y, z, inXY, inYZ
+
+theorem transitiveClosure.transitive_relation (r : Set)
+  shows TransitiveRelation(transitiveClosure(r))
+proof
+  intros x y z hxy hyz
+  exact transitiveClosure.transitive with hxy, hyz
+
+theorem transitiveClosure.transitive_on (r A : Set)
+  shows TransitiveOn(A, transitiveClosure(r))
+proof
+  intros x hx y hy z hz hxy hyz
+  exact transitiveClosure.transitive with hxy, hyz
+
+-- The closure is the least transitive extension.
+theorem transitiveClosure.least (r s x y : Set)
+  requires extends : ExtendsRelation(s, r)
+  requires transitive : TransitiveRelation(s)
+  requires hxy : relates(transitiveClosure(r), x, y)
+  shows relates(s, x, y)
+proof
+  have parts := transitiveClosure.membership.forward with hxy
+  exact parts.right with s, extends, transitive
+
+theorem transitiveClosure.least_subset (r s : Set)
+  requires included : r ⊆ s
+  requires transitive : TransitiveRelation(s)
+  shows transitiveClosure(r) ⊆ s
+proof
+  intros p hp
+  have extends := ExtendsRelation.of_subset with included
+  have parts := transitiveClosure.membership.forward with hp
+  exact parts.right with s, extends, transitive
+
+theorem transitiveClosure.monotone (r s x y : Set)
+  requires extends : ExtendsRelation(s, r)
+  requires hxy : relates(transitiveClosure(r), x, y)
+  shows relates(transitiveClosure(s), x, y)
+proof
+  have larger : ExtendsRelation(transitiveClosure(s), r)
+    intros a b hab
+    exact transitiveClosure.of_relates with (extends with a, b, hab)
+  exact transitiveClosure.least
+    with larger, (transitiveClosure.transitive_relation at s), hxy
+
+theorem transitiveClosure.monotone_subset (r s : Set)
+  requires included : r ⊆ s
+  shows transitiveClosure(r) ⊆ transitiveClosure(s)
+proof
+  intros p hp
+  have bound : transitiveClosure(r) ⊆ domain(r) × range(r) :=
+    transitiveClosure.relation
+  have inProduct := bound with p, hp
+  obtain ⟨bounded, x, hx, y, hy, shape⟩ :=
+    product.membership.forward with inProduct
+  rw shape at hp
+  rw shape
+  have extends := ExtendsRelation.of_subset with included
+  exact transitiveClosure.monotone with extends, hp
+
+-- A set of ordered pairs is contained in its closure. The hypothesis says
+-- that r has no other members; RelationBetween.domain_range gives it for a
+-- relation between any two sets.
+theorem transitiveClosure.contains (r : Set)
+  requires pairs : r ⊆ domain(r) × range(r)
+  shows r ⊆ transitiveClosure(r)
+proof
+  intros p hp
+  have inProduct := pairs with p, hp
+  obtain ⟨bounded, x, hx, y, hy, shape⟩ :=
+    product.membership.forward with inProduct
+  rw shape at hp
+  rw shape
+  exact transitiveClosure.of_relates with hp
+
+-- The closure of a relation between A and B is a relation between A and B.
+theorem transitiveClosure.relation_between (r A B : Set)
+  requires relation : RelationBetween(r, A, B)
+  shows RelationBetween(transitiveClosure(r), A, B)
+proof
+  have domainIn := domain.subset with relation
+  have rangeIn := range.subset with relation
+  have included := product.monotone with domainIn, rangeIn
+  exact Subset.transitive with (transitiveClosure.relation at r), included
+
+theorem transitiveClosure.relation_on (r A : Set)
+  requires relation : RelationOn(r, A)
+  shows RelationOn(transitiveClosure(r), A)
+proof
+  exact transitiveClosure.relation_between with relation
+
+-- A transitive relation is its own closure: the closure relates no new
+-- pair, and the two are equal when r is a set of ordered pairs.
+theorem transitiveClosure.of_transitive (r x y : Set)
+  requires transitive : TransitiveRelation(r)
+  requires hxy : relates(transitiveClosure(r), x, y)
+  shows relates(r, x, y)
+proof
+  have extends : ExtendsRelation(r, r)
+    intros a b hab
+    exact hab
+  exact transitiveClosure.least with extends, transitive, hxy
+
+theorem transitiveClosure.eq_of_transitive (r : Set)
+  requires pairs : r ⊆ domain(r) × range(r)
+  requires transitive : TransitiveRelation(r)
+  shows transitiveClosure(r) = r
+proof
+  apply Subset.antisymmetric
+  . exact transitiveClosure.least_subset
+      with (Subset.reflexive at r), transitive
+  . exact transitiveClosure.contains with pairs
+
+theorem transitiveClosure.idempotent (r : Set)
+  shows transitiveClosure(transitiveClosure(r)) = transitiveClosure(r)
+proof
+  have pairs := RelationBetween.domain_range
+    with (transitiveClosure.relation at r)
+  exact transitiveClosure.eq_of_transitive
+    with pairs, (transitiveClosure.transitive_relation at r)
+
+-- The first step. The pairs of the closure that r relates, or that start
+-- with a step of r followed by a pair of the closure, form a transitive
+-- extension of r, so they are the whole closure. The set firstStepPairs
+-- serves the proof of first_step alone.
+def firstStepPairs (r : Set) : Set :=
+  { p ∈ transitiveClosure(r) | ∃ x, ∃ z, p = (x, z) ∧ (relates(r, x, z) ∨
+    (∃ y, relates(r, x, y) ∧ relates(transitiveClosure(r), y, z))) }
+
+theorem firstStepPairs.relates_iff (r x z : Set)
+  shows relates(firstStepPairs(r), x, z) ↔
+    (relates(transitiveClosure(r), x, z) ∧ (relates(r, x, z) ∨
+      (∃ y, relates(r, x, y) ∧ relates(transitiveClosure(r), y, z))))
+proof
+  constructor
+  . intro member
+    obtain ⟨inClosure, a, c, shape, step⟩ :=
+      firstStepPairs.membership.forward with member
+    obtain ⟨rfl, rfl⟩ := orderedPair.injective with shape
+    exact ⟨inClosure, step⟩
+  . intro parts
+    apply firstStepPairs.membership.backward
+    exact ⟨parts.left, x, z, rfl, parts.right⟩
+
+theorem transitiveClosure.first_step (r x z : Set)
+  requires hxz : relates(transitiveClosure(r), x, z)
+  shows relates(r, x, z) ∨
+    (∃ y, relates(r, x, y) ∧ relates(transitiveClosure(r), y, z))
+proof
+  have extends : ExtendsRelation(firstStepPairs(r), r)
+    intros a b hab
+    apply firstStepPairs.relates_iff.backward
+    refine ⟨(transitiveClosure.of_relates with hab), ?_⟩
+    left
+    exact hab
+  have transitive : TransitiveRelation(firstStepPairs(r))
+    intros a b c hab hbc
+    have partsAB := firstStepPairs.relates_iff.forward with hab
+    have partsBC := firstStepPairs.relates_iff.forward with hbc
+    have closedAC := transitiveClosure.transitive
+      with partsAB.left, partsBC.left
+    apply firstStepPairs.relates_iff.backward
+    refine ⟨closedAC, ?_⟩
+    right
+    cases partsAB.right with direct | later
+    . exact ⟨b, direct, partsBC.left⟩
+    . obtain ⟨w, first, rest⟩ := later
+      have joined := transitiveClosure.transitive with rest, partsBC.left
+      exact ⟨w, first, joined⟩
+  have member := transitiveClosure.least with extends, transitive, hxz
+  have parts := firstStepPairs.relates_iff.forward with member
+  exact parts.right
+
+-- The last step, in the same way; lastStepPairs serves its proof alone.
+def lastStepPairs (r : Set) : Set :=
+  { p ∈ transitiveClosure(r) | ∃ x, ∃ z, p = (x, z) ∧ (relates(r, x, z) ∨
+    (∃ y, relates(transitiveClosure(r), x, y) ∧ relates(r, y, z))) }
+
+theorem lastStepPairs.relates_iff (r x z : Set)
+  shows relates(lastStepPairs(r), x, z) ↔
+    (relates(transitiveClosure(r), x, z) ∧ (relates(r, x, z) ∨
+      (∃ y, relates(transitiveClosure(r), x, y) ∧ relates(r, y, z))))
+proof
+  constructor
+  . intro member
+    obtain ⟨inClosure, a, c, shape, step⟩ :=
+      lastStepPairs.membership.forward with member
+    obtain ⟨rfl, rfl⟩ := orderedPair.injective with shape
+    exact ⟨inClosure, step⟩
+  . intro parts
+    apply lastStepPairs.membership.backward
+    exact ⟨parts.left, x, z, rfl, parts.right⟩
+
+theorem transitiveClosure.last_step (r x z : Set)
+  requires hxz : relates(transitiveClosure(r), x, z)
+  shows relates(r, x, z) ∨
+    (∃ y, relates(transitiveClosure(r), x, y) ∧ relates(r, y, z))
+proof
+  have extends : ExtendsRelation(lastStepPairs(r), r)
+    intros a b hab
+    apply lastStepPairs.relates_iff.backward
+    refine ⟨(transitiveClosure.of_relates with hab), ?_⟩
+    left
+    exact hab
+  have transitive : TransitiveRelation(lastStepPairs(r))
+    intros a b c hab hbc
+    have partsAB := lastStepPairs.relates_iff.forward with hab
+    have partsBC := lastStepPairs.relates_iff.forward with hbc
+    have closedAC := transitiveClosure.transitive
+      with partsAB.left, partsBC.left
+    apply lastStepPairs.relates_iff.backward
+    refine ⟨closedAC, ?_⟩
+    right
+    cases partsBC.right with direct | earlier
+    . exact ⟨b, partsAB.left, direct⟩
+    . obtain ⟨w, rest, last⟩ := earlier
+      have joined := transitiveClosure.transitive with partsAB.left, rest
+      exact ⟨w, joined, last⟩
+  have member := transitiveClosure.least with extends, transitive, hxz
+  have parts := lastStepPairs.relates_iff.forward with member
+  exact parts.right
+
+-- A pair of the closure that r does not relate passes through a point.
+theorem transitiveClosure.split (r x z : Set)
+  requires hxz : relates(transitiveClosure(r), x, z)
+  shows relates(r, x, z) ∨ (∃ y, relates(transitiveClosure(r), x, y) ∧
+    relates(transitiveClosure(r), y, z))
+proof
+  cases (transitiveClosure.first_step with hxz) with direct | later
+  . left
+    exact direct
+  . right
+    obtain ⟨y, first, rest⟩ := later
+    exact ⟨y, (transitiveClosure.of_relates with first), rest⟩
+
+-- The closure has the domain and the range of the relation.
+theorem transitiveClosure.domain (r : Set)
+  shows domain(transitiveClosure(r)) = domain(r)
+proof
+  ext x
+  constructor
+  . intro hx
+    obtain ⟨z, hxz⟩ := domain.membership_iff.forward with hx
+    have bounds := RelationBetween.bounds
+      with (transitiveClosure.relation at r), hxz
+    exact bounds.left
+  . intro hx
+    obtain ⟨y, hxy⟩ := domain.membership_iff.forward with hx
+    exact domain.contains with (transitiveClosure.of_relates with hxy)
+
+theorem transitiveClosure.range (r : Set)
+  shows range(transitiveClosure(r)) = range(r)
+proof
+  ext y
+  constructor
+  . intro hy
+    obtain ⟨x, hxy⟩ := range.membership_iff.forward with hy
+    have bounds := RelationBetween.bounds
+      with (transitiveClosure.relation at r), hxy
+    exact bounds.right
+  . intro hy
+    obtain ⟨x, hxy⟩ := range.membership_iff.forward with hy
+    have closed := transitiveClosure.of_relates with hxy
+    have member : (x, y) ∈ transitiveClosure(r) := closed
+    exact range.contains with member
