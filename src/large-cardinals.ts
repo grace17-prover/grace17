@@ -70,13 +70,30 @@ function freeVariables(formula: Formula, bound: ReadonlySet<string> = new Set(),
 export function largeCardinalOccurrences(kernel: Kernel, statement: Formula): LargeCardinalStatement {
   const registered = new Map(largeCardinalRegistrations(kernel).map(item => [item.predicate, item]));
   if (registered.size === 0) return EMPTY;
+  const classes = classifyPredicates(statement, name => registered.has(name));
+  const ordered = (names: Iterable<string>) => [...names].sort().map(name => registered.get(name)!);
+  return { reliesOn: ordered(classes.relies), about: ordered(classes.about), mentions: ordered(classes.mentions) };
+}
+
+/**
+ * How `statement` would classify each predicate it uses were that predicate
+ * registered. A predicate's class depends on the statement and on no other
+ * registration, so the classification under any set of registrations is
+ * this one restricted to the registered predicates.
+ */
+export function largeCardinalClasses(statement: Formula): { readonly relies: readonly string[]; readonly about: readonly string[]; readonly mentions: readonly string[] } {
+  const classes = classifyPredicates(statement, () => true);
+  return { relies: [...classes.relies].sort(), about: [...classes.about].sort(), mentions: [...classes.mentions].sort() };
+}
+
+function classifyPredicates(statement: Formula, registered: (name: string) => boolean): { relies: Set<string>; about: Set<string>; mentions: Set<string> } {
   const relies = new Set<string>();
   const about = new Set<string>();
   const positive = new Set<string>();
   const visit = (formula: Formula, polarity: boolean): void => {
     switch (formula.tag) {
       case "pred":
-        if (registered.has(formula.pred)) (polarity ? positive : relies).add(formula.pred);
+        if (registered(formula.pred)) (polarity ? positive : relies).add(formula.pred);
         return;
       case "imp": visit(formula.left, !polarity); visit(formula.right, polarity); return;
       // An equivalence rests on neither side; a proof that uses one of its
@@ -97,18 +114,17 @@ export function largeCardinalOccurrences(kernel: Kernel, statement: Formula): La
   }
   const concluded = freeVariables(conclusion);
   for (const premise of premises) {
-    if (premise.tag === "pred" && registered.has(premise.pred)) {
+    if (premise.tag === "pred" && registered(premise.pred)) {
       const mentioned = new Set<string>();
       for (const argument of premise.args) termVariables(argument, mentioned);
       (mentioned.size > 0 && [...mentioned].every(name => concluded.has(name)) ? about : relies).add(premise.pred);
     } else visit(premise, false);
   }
   visit(conclusion, true);
-  const ordered = (names: Iterable<string>) => [...names].sort().map(name => registered.get(name)!);
   return {
-    reliesOn: ordered(relies),
-    about: ordered([...about].filter(name => !relies.has(name))),
-    mentions: ordered([...positive].filter(name => !relies.has(name) && !about.has(name))),
+    relies,
+    about: new Set([...about].filter(name => !relies.has(name))),
+    mentions: new Set([...positive].filter(name => !relies.has(name) && !about.has(name))),
   };
 }
 
@@ -125,21 +141,26 @@ export function throughDefinitions(kernel: Kernel, names: Iterable<string>): Set
     const name = pending.pop()!;
     if (result.has(name)) continue;
     result.add(name);
-    const record = kernel.definitions.get(name);
-    if (!record) continue;
-    const found = new Set<string>();
-    const collect = (formula: Formula): void => {
-      switch (formula.tag) {
-        case "pred": if (registered.has(formula.pred)) found.add(formula.pred); return;
-        case "forall": case "exists": collect(formula.body); return;
-        case "imp": case "and": case "or": case "iff": collect(formula.left); collect(formula.right); return;
-        default: return;
-      }
-    };
-    for (const property of record.properties.values()) collect(property);
-    for (const item of found) if (!result.has(item)) pending.push(item);
+    for (const item of definitionPredicates(kernel, name, item => registered.has(item))) if (!result.has(item)) pending.push(item);
   }
   return result;
+}
+
+/** The predicates, among those `include` accepts, that the properties of the definition `name` use; none when it is no definition. */
+export function definitionPredicates(kernel: Kernel, name: string, include: (predicate: string) => boolean = () => true): Set<string> {
+  const found = new Set<string>();
+  const record = kernel.definitions.get(name);
+  if (!record) return found;
+  const collect = (formula: Formula): void => {
+    switch (formula.tag) {
+      case "pred": if (include(formula.pred)) found.add(formula.pred); return;
+      case "forall": case "exists": collect(formula.body); return;
+      case "imp": case "and": case "or": case "iff": collect(formula.left); collect(formula.right); return;
+      default: return;
+    }
+  };
+  for (const property of record.properties.values()) collect(property);
+  return found;
 }
 
 /** The registered large cardinal hypotheses of a theorem's statement. */

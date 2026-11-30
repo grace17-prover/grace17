@@ -25,6 +25,26 @@ changing any workspace source invalidates that cache. Obsolete hover requests
 are discarded. Precompiled dependencies are audited from their verified
 proof-machine certificates, without rebuilding source proof trees.
 
+## Over a large closure
+
+`g17 audit` reports the same audit as JSON through the
+[machine interface](machine-interface.md#audit), and is compositional over
+an artifact store:
+
+```sh
+node --disable-warning=ExperimentalWarning bin/g17.ts audit \
+  lib/Grace/Cumulus/Set/Zorn.g17 --theorem Grace.Cumulus.Set.Zorn.chains.zorn
+```
+
+Each module the audit reaches keeps an
+[audit record](compiled-module-format.md#audit-records) in the store: what
+each of its theorems and definitions contributes, read off its own proof
+when the module is checked. The audit combines the records along the import
+graph and never holds the whole closure in memory to walk it. Records are
+bound to the module's source and to its imports' records, so after an edit
+only the edited module and the modules over it are checked again, and an
+audit over an unchanged closure reads records only.
+
 ## Meaning of the report
 
 - **Direct**: named axiom nodes in the theorem's own proof certificate.

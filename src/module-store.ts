@@ -7,6 +7,10 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join, resolve } from "node:path";
 import { canonical } from "./ast.ts";
 import {
+  auditRecordPath, auditSnapshot, moduleAuditRecord, moduleKey, readAuditRecord, recordAudits, storeFoundationAuditRecord, writeAuditRecord,
+  type AuditRecord, type RecordAuditor,
+} from "./audit-records.ts";
+import {
   compileSeparateKernelModuleOverClosure, acceptVerifiedSeparateModule, compileFoundationImage, replayFoundationImage, replaySeparateKernelModule, replaySeparateKernelModuleInPlace, type FoundationImage, replaySeparateKernelModuleExact,
   type SeparateCompiledKernelModule,
 } from "./compiled-module.ts";
@@ -58,6 +62,12 @@ export interface ModuleStoreOptions {
   readonly profile?: SetTheoryProfile;
   /** Replay each new artifact exactly on its base before writing it. */
   readonly verify?: boolean;
+  /**
+   * Keep an audit record beside each artifact (see audit-records.ts): a
+   * module whose record is missing or stale is checked again, and every
+   * module checked writes its record.
+   */
+  readonly auditRecords?: boolean;
   readonly log?: (line: string) => void;
 }
 
@@ -89,6 +99,7 @@ export function buildModuleStore(modules: readonly string[], options: ModuleStor
   if (!foundationArtifact || foundationArtifact.sourceDigest !== bootstrapSourceDigest()) writeFoundationArtifact(options.store, profile);
   const sources = scanSources(modules, options.roots);
   const order = topologicalOrder(sources);
+  const keys = options.auditRecords ? moduleKeys(order, sources, profile) : undefined;
   const closures = new Map<string, readonly string[]>();
   const closureOf = (name: string): readonly string[] => {
     const known = closures.get(name);
@@ -124,7 +135,8 @@ export function buildModuleStore(modules: readonly string[], options: ModuleStor
     const current = readArtifact(artifactPath(options.store, name));
     if (current && current.profile === profile && current.sourceDigest === source.digest &&
         current.closure.length === closureEntries.length &&
-        current.closure.every((item, index) => item.module === closureEntries[index]!.module && item.digest === closureEntries[index]!.digest)) {
+        current.closure.every((item, index) => item.module === closureEntries[index]!.module && item.digest === closureEntries[index]!.digest) &&
+        (!keys || readAuditRecord(auditRecordPath(options.store, name), keys.get(name)!, profile))) {
       artifacts.set(name, current);
       reused.push(name);
       continue;
@@ -184,6 +196,10 @@ export function buildModuleStore(modules: readonly string[], options: ModuleStor
     // The digest comes first and covers the canonical text that follows, so a
     // reader hashes the bytes it was given instead of re-serializing them.
     writeAtomically(artifactPath(options.store, name), `{"digest":"${artifact.digest}",${text.slice(1)}\n`);
+    if (keys) {
+      writeAuditRecord(auditRecordPath(options.store, name),
+        moduleAuditRecord(auditSnapshot(base), completed, completed.admissionEventsSince(checkpoint), { module: name, profile, key: keys.get(name)! }));
+    }
     artifacts.set(name, artifact);
     built.push(name);
     bases.push({ receipts: new Set([...closure, name]), kernel: completed });
@@ -192,6 +208,90 @@ export function buildModuleStore(modules: readonly string[], options: ModuleStor
     log(`built ${name} (${elaborated.definitions.length} definitions, ${elaborated.theorems.length} theorems, ${elapsed}s)`);
   }
   return { built, reused, artifacts };
+}
+
+/**
+ * Audits of the theorems of `modules` and their closures from the store's
+ * audit records, bringing the records up to date first. The closure is never
+ * loaded to audit it: the audit combines the records. Only modules whose
+ * records are missing or stale are checked, with what their closures need:
+ * a module that can have an artifact is checked into the store, as
+ * `buildModuleStore` does, over its closure replayed from artifacts; a module
+ * that admits a theorem with `sorry`, or imports one that does, has no
+ * artifact, and is elaborated from source over the artifacts of the modules
+ * it needs that have them. Undefined when the records cannot reproduce the
+ * audit of the loaded closure (see `recordAudits`).
+ */
+export function storeAuditor(modules: readonly string[], options: ModuleStoreOptions): RecordAuditor | undefined {
+  const profile = options.profile ?? "ZFG";
+  const sources = scanSources(modules, options.roots);
+  const order = topologicalOrder(sources);
+  const keys = moduleKeys(order, sources, profile);
+  const read = (name: string): AuditRecord | undefined => readAuditRecord(auditRecordPath(options.store, name), keys.get(name)!, profile);
+  const stale = new Set(order.filter(name => !read(name)));
+  if (stale.size) {
+    const elaborated = new Set<string>();
+    for (const name of order) {
+      const source = sources.get(name)!;
+      if (admitsSorry(source.source) || source.imports.some(item => elaborated.has(item))) elaborated.add(name);
+    }
+    const needed = new Set<string>();
+    const need = (name: string): void => {
+      if (needed.has(name)) return;
+      needed.add(name);
+      sources.get(name)!.imports.forEach(need);
+    };
+    stale.forEach(need);
+    const compiled = order.filter(name => needed.has(name) && !elaborated.has(name));
+    if (compiled.length) buildModuleStore(compiled, { ...options, profile, auditRecords: true });
+    const fromSource = order.filter(name => needed.has(name) && elaborated.has(name));
+    if (fromSource.some(name => stale.has(name))) {
+      mkdirSync(options.store, { recursive: true });
+      let kernel = createStoreKernel(options.store, profile);
+      const imported = compiled.filter(name => fromSource.some(item => sources.get(item)!.imports.includes(name)));
+      if (imported.length) kernel = loadModuleStore(kernel, imported, options.store).kernel;
+      setSurfaceTraceCapture(kernel, false);
+      let events = kernel.admissionEventsSince({ eventCount: 0, environment: "" }).length;
+      for (const name of fromSource) {
+        const source = sources.get(name)!;
+        const started = globalThis.performance?.now() ?? 0;
+        const before = auditSnapshot(kernel);
+        try { elaborateModule(kernel, source.source, { moduleName: name }); }
+        catch (error) {
+          if (error instanceof SurfaceError) error.file ??= source.file;
+          throw error;
+        }
+        const admitted = kernel.admissionEventsSince({ eventCount: events, environment: "" });
+        events += admitted.length;
+        if (stale.has(name)) {
+          writeAuditRecord(auditRecordPath(options.store, name), moduleAuditRecord(before, kernel, admitted, { module: name, profile, key: keys.get(name)! }));
+        }
+        const elapsed = globalThis.performance ? ((globalThis.performance.now() - started) / 1000).toFixed(1) : "?";
+        options.log?.(`elaborated ${name} from source${stale.has(name) ? "" : " for its dependents"} (${elapsed}s)`);
+      }
+    }
+  }
+  const records: AuditRecord[] = [];
+  for (const name of order) {
+    const record = read(name);
+    if (!record) return undefined;
+    records.push(record);
+  }
+  return recordAudits(storeFoundationAuditRecord(options.store, profile), records);
+}
+
+/** Whether a source admits a theorem with `sorry`, outside comments: such a module cannot have an artifact. */
+function admitsSorry(source: string): boolean {
+  return /\bsorry\b/.test(source.replace(/--.*$/gm, ""));
+}
+
+function moduleKeys(order: readonly string[], sources: ReadonlyMap<string, ScannedSource>, profile: SetTheoryProfile): Map<string, string> {
+  const keys = new Map<string, string>();
+  for (const name of order) {
+    const source = sources.get(name)!;
+    keys.set(name, moduleKey(profile, name, source.digest, source.imports.map(item => keys.get(item)!)));
+  }
+  return keys;
 }
 
 /**
