@@ -350,6 +350,10 @@ The checker's message is quoted for each so it can be matched.
   establishes ¬..., but the goal is ⊥".
 - **A contradiction branch starts with `exfalso`.** "proof establishes ⊥,
   but the goal is ∃ ..." means the goal was never changed to `⊥`.
+- **A near miss names where it misses.** When the established formula and
+  the goal agree except inside, the message ends "they first differ at
+  X, where the goal has Y", the outermost subterms that differ: rewrite
+  that subterm, or restate the fact, instead of comparing the two by eye.
 - **Numerals in set comprehensions default to `Nat`.** Write
   `{ T ∈ ℝ | (0:R) ≤ (T:R) ∧ (T:R) * (T:R) ≤ X }`; the message is "cannot
   resolve notation ≤ for operand types Nat, ?". In a real statement, `-1` has

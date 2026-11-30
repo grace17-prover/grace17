@@ -467,18 +467,33 @@ function validateTrace(exported: ExportedProof): void {
 
 const proofDependencyCache = new WeakMap<Proof, ProofDependencies>();
 
+/**
+ * The axioms, theorems, and definitions a proof rests on, transitively.
+ * A proof is a DAG: tactics share subproofs, and a ring or linear
+ * arithmetic certificate cites the same lemmas at many places. The walk
+ * visits each node once and merges each cited theorem's dependencies once,
+ * so its cost is linear in the size of the DAG rather than in the size of
+ * the tree it unfolds to. Terms and formulas hold no proofs and are not
+ * entered.
+ */
 function proofDependencies(kernel: Kernel, root: Proof, rootName: string): ProofDependencies {
   const known = proofDependencyCache.get(root);
   if (known) return known;
   const axioms = new Set<string>();
   const theorems = new Set<string>();
   const definitions = new Set<string>();
+  const merged = new Set<string>();
   const merge = (dependencies: ProofDependencies): void => {
     dependencies.axioms.forEach(name => axioms.add(name));
     dependencies.theorems.forEach(name => theorems.add(name));
     dependencies.definitions.forEach(name => definitions.add(name));
   };
-  const visit = (value: unknown): void => {
+  const seen = new Set<object>();
+  const pending: unknown[] = [root];
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (value === null || typeof value !== "object" || seen.has(value)) continue;
+    seen.add(value);
     if (isProof(value)) {
       if (value.rule === "axiom") axioms.add(value.name);
       if (value.rule === "definition") definitions.add(`${value.name}.${value.property ?? "equation"}`);
@@ -488,19 +503,19 @@ function proofDependencies(kernel: Kernel, root: Proof, rootName: string): Proof
         definitions.add("Grace.Core.Nat.Rec.add.equation");
         definitions.add("Grace.Core.Nat.Rec.mul.equation");
       }
-      if (value.rule === "theorem") {
+      if (value.rule === "theorem" && !merged.has(value.name)) {
+        merged.add(value.name);
         if (value.name !== rootName) theorems.add(value.name);
         const dependency = kernel.theoremProofs.get(value.name);
-        if (dependency) merge(proofDependencies(kernel, dependency, value.name));
+        if (dependency && dependency !== root) merge(proofDependencies(kernel, dependency, value.name));
       }
-      Object.entries(value).forEach(([key, child]) => { if (key !== "rule") visit(child); });
+      for (const key in value) if (key !== "rule") pending.push((value as Record<string, unknown>)[key]);
     } else if (Array.isArray(value)) {
-      value.forEach(visit);
-    } else if (value !== null && typeof value === "object") {
-      Object.values(value).forEach(visit);
+      for (const item of value) pending.push(item);
+    } else if (!isTermOrFormula(value)) {
+      for (const item of Object.values(value)) pending.push(item);
     }
-  };
-  visit(root);
+  }
   const result = Object.freeze({
     axioms: Object.freeze([...axioms].sort()),
     theorems: Object.freeze([...theorems].sort()),
@@ -519,6 +534,11 @@ export function theoremDependencies(kernel: Kernel, name: string): ProofDependen
 
 function isProof(value: unknown): value is Proof {
   return value !== null && typeof value === "object" && typeof (value as { rule?: unknown }).rule === "string";
+}
+
+/** A term or formula node: tagged, and never a proof. */
+function isTermOrFormula(value: object): boolean {
+  return typeof (value as { tag?: unknown }).tag === "string";
 }
 
 /** Version 5 digests the file form; version 4 digested the export itself. */
