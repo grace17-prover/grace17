@@ -305,7 +305,7 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 26 | 2 | 24 |
+| GRH.Adelic.Adeles | 27 | 3 | 24 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
 | GRH.Adelic.Adeles.CoprimeValuation | 49 | 4 | 45 |
@@ -539,14 +539,14 @@ graph TD
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 37 | 13 | 24 |
-| GRH.NumberField.Basic | 81 | 54 | 27 |
+| GRH.NumberField.Basic | 83 | 56 | 27 |
 | GRH.NumberField.CM | 26 | 13 | 13 |
-| GRH.NumberField.Dedekind | 103 | 54 | 49 |
+| GRH.NumberField.Dedekind | 105 | 60 | 45 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 69 | 38 | 31 |
 | GRH.NumberField.QuadCyclotomicSplitting | 3 | 0 | 3 |
 | GRH.Padic.Cp | 40 | 21 | 19 |
-| GRH.Padic.Numbers | 111 | 73 | 38 |
+| GRH.Padic.Numbers | 111 | 74 | 37 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
 | GRH.Padic.tkL3Roots | 4 | 4 | 0 |
 | GRH.Padic.Valuation | 148 | 135 | 13 |
@@ -684,5 +684,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14144** | **10298** | **3846** |
+| **total** | **14149** | **10308** | **3841** |
 <!-- /blueprint-status -->
