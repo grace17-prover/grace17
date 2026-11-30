@@ -189,6 +189,18 @@ fn pairs<'a>(snapshot: &'a Value, key: &str) -> Result<Vec<(&'a str, &'a Value)>
     }
 }
 
+/// The entries of `result` absent from `base`, after checking that every
+/// entry of `base` is unchanged in `result`.
+fn added<T: Clone>(result: &BTreeMap<String, T>, base: &BTreeMap<String, T>, same: impl Fn(&T, &T) -> bool, what: &str) -> Result<BTreeMap<String, T>> {
+    for (name, item) in base {
+        match result.get(name) {
+            Some(replayed) if same(replayed, item) => {}
+            _ => return fail(format!("replay changed the earlier {what} {name}")),
+        }
+    }
+    Ok(result.iter().filter(|(name, _)| !base.contains_key(*name)).map(|(name, item)| (name.clone(), item.clone())).collect())
+}
+
 impl Environment {
     /// An environment whose digest is computed from the given snapshot JSON,
     /// which must match the document's digest.
@@ -382,6 +394,69 @@ impl Environment {
         Ok(self.digest.clone())
     }
 
+    /// The declarations this environment adds to `base`, as an environment
+    /// holding only those: what one module's replay over `base` admitted.
+    /// Replay only adds declarations, so a changed or missing declaration of
+    /// `base` is rejected.
+    pub fn extension_of(&self, base: &Environment) -> Result<Environment> {
+        if self.capabilities != base.capabilities {
+            return fail("replay changed the environment capabilities");
+        }
+        let same_definition = |left: &Definition, right: &Definition| {
+            left.kind == right.kind && left.parameters == right.parameters && left.properties == right.properties
+        };
+        Ok(Environment {
+            capabilities: self.capabilities.clone(),
+            digest: String::new(),
+            functions: added(&self.functions, &base.functions, |a, b| a == b, "function")?,
+            predicates: added(&self.predicates, &base.predicates, |a, b| a == b, "predicate")?,
+            axioms: added(&self.axioms, &base.axioms, |a, b| a == b, "axiom")?,
+            theorems: added(&self.theorems, &base.theorems, |a, b| a == b, "theorem")?,
+            definitions: added(&self.definitions, &base.definitions, same_definition, "definition")?,
+            datatypes: added(&self.datatypes, &base.datatypes, |a, b| a.raw == b.raw, "datatype")?,
+            recursive: added(&self.recursive, &base.recursive, |a, b| a.raw == b.raw, "recursive function")?,
+            bodies: added(&self.bodies, &base.bodies, |a, b| a.parameters == b.parameters && a.body == b.body, "function body")?,
+            receipts: BTreeMap::new(),
+        })
+    }
+
+    /// Add an extension computed by `extension_of` under the freshness
+    /// conditions its replay met: every logical symbol, axiom, theorem,
+    /// datatype, recursive function, and body it adds must be new here.
+    /// Extensions checked over smaller environments then combine to exactly
+    /// the environment that replaying their modules in sequence produces.
+    /// The digest is left stale; the caller refreshes it.
+    pub fn merge_extension(&mut self, extension: &Environment) -> Result<()> {
+        if extension.capabilities != self.capabilities {
+            return fail("extension belongs to a different foundation");
+        }
+        for name in extension.functions.keys().chain(extension.predicates.keys()).chain(extension.definitions.keys()) {
+            self.fresh_name(name)?;
+        }
+        for name in extension.axioms.keys().chain(extension.theorems.keys()) {
+            if self.axioms.contains_key(name) || self.theorems.contains_key(name) {
+                return fail(format!("duplicate theorem or axiom: {name}"));
+            }
+        }
+        let clashes = [
+            ("datatype", extension.datatypes.keys().find(|name| self.datatypes.contains_key(*name))),
+            ("recursive function", extension.recursive.keys().find(|name| self.recursive.contains_key(*name))),
+            ("function body", extension.bodies.keys().find(|name| self.bodies.contains_key(*name))),
+        ];
+        if let Some((what, Some(name))) = clashes.into_iter().find(|(_, name)| name.is_some()) {
+            return fail(format!("duplicate {what}: {name}"));
+        }
+        self.functions.extend(extension.functions.iter().map(|(k, v)| (k.clone(), *v)));
+        self.predicates.extend(extension.predicates.iter().map(|(k, v)| (k.clone(), *v)));
+        self.axioms.extend(extension.axioms.iter().map(|(k, v)| (k.clone(), v.clone())));
+        self.theorems.extend(extension.theorems.iter().map(|(k, v)| (k.clone(), v.clone())));
+        self.definitions.extend(extension.definitions.iter().map(|(k, v)| (k.clone(), v.clone())));
+        self.datatypes.extend(extension.datatypes.iter().map(|(k, v)| (k.clone(), v.clone())));
+        self.recursive.extend(extension.recursive.iter().map(|(k, v)| (k.clone(), v.clone())));
+        self.bodies.extend(extension.bodies.iter().map(|(k, v)| (k.clone(), v.clone())));
+        Ok(())
+    }
+
     pub fn property(&self, name: &str, property: &str) -> Option<&Formula> {
         self.definitions
             .get(name)
@@ -487,5 +562,52 @@ impl Environment {
         }
         self.axioms.insert(name.to_string(), formula);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::{pred, v};
+
+    fn foundation() -> Environment {
+        let mut env = Environment::empty_foundation("ZFG").unwrap();
+        env.predicates.insert("in".into(), 2);
+        env
+    }
+
+    #[test]
+    fn extensions_merge_to_the_sequential_environment() {
+        let base = foundation();
+        let mut left = base.clone();
+        left.functions.insert("f".into(), 1);
+        let mut right = base.clone();
+        right.theorems.insert("t".into(), pred("in", vec![v("x"), v("x")]));
+        let mut merged = base.clone();
+        merged.merge_extension(&left.extension_of(&base).unwrap()).unwrap();
+        merged.merge_extension(&right.extension_of(&base).unwrap()).unwrap();
+        let mut sequential = left.clone();
+        sequential.theorems.insert("t".into(), pred("in", vec![v("x"), v("x")]));
+        assert_eq!(merged.refresh_digest().unwrap(), sequential.refresh_digest().unwrap());
+    }
+
+    #[test]
+    fn merge_rejects_a_name_two_extensions_add() {
+        let base = foundation();
+        let mut left = base.clone();
+        left.functions.insert("f".into(), 1);
+        let mut right = base.clone();
+        right.predicates.insert("f".into(), 1);
+        let mut merged = base.clone();
+        merged.merge_extension(&left.extension_of(&base).unwrap()).unwrap();
+        assert!(merged.merge_extension(&right.extension_of(&base).unwrap()).is_err());
+    }
+
+    #[test]
+    fn extension_rejects_a_changed_declaration() {
+        let base = foundation();
+        let mut changed = base.clone();
+        changed.predicates.insert("in".into(), 3);
+        assert!(changed.extension_of(&base).is_err());
     }
 }
