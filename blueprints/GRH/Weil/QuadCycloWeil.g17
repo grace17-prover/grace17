@@ -25,6 +25,78 @@ module GRH.Weil.QuadCycloWeil
 import GRH.NumberField.QuadCyclotomicSplitting
 import GRH.Weil.Unramified
 
+-- Parameters (WeilDataOfE.lean): d is prime to N (d ∤ N₀ as N₀ ∣ 2(d + 1)
+-- and d > 3, and d ≠ 2, 3).
+theorem tkQW.coprime (N0 d N a b : Nat)
+  requires prime : Prime(d)
+  requires dvd18480 : 18480 ∣ N0
+  requires dvdTwice : N0 ∣ mul(2, add(d, 1))
+  requires notDvd : ¬(N0 ∣ add(d, 1))
+  requires shape : N = mul(N0, mul(pow(3, add(a, 5)), pow(2, b)))
+  shows gcd(N, d) = (1:N)
+proof
+  have p2 := Prime.two
+  have p3 := Prime.three
+  have notDiv : ¬(d ∣ N)
+    intro dvd
+    rw shape at dvd
+    have small : d = (2:N) ∨ d = (3:N)
+      have split := Prime.divides_mul at d, N0, mul(pow(3, add(a, 5)), pow(2, b))
+        with prime, dvd
+      obtain inN0 | inRest := split
+      . have twice := divides.transitive at d, N0, mul(2, add(d, 1)) with inN0, dvdTwice
+        have expand : mul(2, add(d, 1)) = add(mul(2, d), (2:N)) by ring
+        rw expand at twice
+        have selfDvd := divides.mul_right_self at d, (2:N)
+        have two := divides.add_cancel_left at d, mul(2, d), (2:N) with selfDvd, twice
+        have eq := Prime.divides_prime at d, (2:N) with prime, p2, two
+        left
+        exact eq
+      . have split2 := Prime.divides_mul at d, pow(3, add(a, 5)), pow(2, b) with prime, inRest
+        obtain three | two := split2
+        . have t := Prime.divides_pow at d, (3:N), add(a, 5) with prime, three
+          have eq := Prime.divides_prime at d, (3:N) with prime, p3, t
+          right
+          exact eq
+        . have t := Prime.divides_pow at d, (2:N), b with prime, two
+          have eq := Prime.divides_prime at d, (2:N) with prime, p2, t
+          left
+          exact eq
+    have big := divides.transitive at (18480:N), N0, mul(2, add(d, 1)) with dvd18480, dvdTwice
+    have nz : mul(2, add(d, 1)) ≠ (0:N) by arith
+    have le := divides.le at (18480:N), mul(2, add(d, 1)) with big, nz
+    obtain two | three := small
+    . rw two at le
+      arith
+    . rw three at le
+      arith
+  have cop := Prime.coprime_of_not_divides at d, N with prime, notDiv
+  have sym := IsGCD.symmetric with cop
+  exact gcd.unique with sym
+
+section QuadCycloReal
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- The last step of im_pos: −1 = a·0 − x·r with r > 0 forces x > 0.
+theorem tkQW.pos_of_neg_one (a x r : Real)
+  requires rPos : R[0] < r
+  requires eq : realNeg(realOne) = R[a * 0 - x * r]
+  shows R[0] < x
+proof
+  have prod : R[x * r] = R[1] by
+    linear_combination eq
+  by_contra notPos
+  have le := realLe.of_not_less at x, R[0] with notPos
+  have rNonneg : R[0] ≤ r by linarith
+  have bound := realLe.mul_right_of_nonnegative at x, R[0], r with le, rNonneg
+  have zero : R[R[0] * r] = R[0] by ring
+  rw [prod, zero] at bound
+  have pos : R[0] < R[1] by linarith
+  have notPos2 := realLe.not_less at R[1], R[0] with bound
+  exact notPos2 with pos
+
+end QuadCycloReal
+
 section QuadCycloWeil
 notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
   complexMul, complexOne)
@@ -64,6 +136,220 @@ def quadCycloWeil (d N : Nat) : Set :=
   WeilDatum.mk(quadCycloField(d, N), quadCycloCMType(d, N), quadCycloJ(d),
     quadCycloAlpha(d, N))
 
+-- Section: ȷ and √−d
+-- ℂ is a field extension of ℚ (as in GRH.Proof.Data.TkD2Roots).
+theorem tkQW.complex_extension
+  shows FieldExtension(rationalAlgebra(complexRing)) ∧
+    Algebra.ring(rationalAlgebra(complexRing)) = complexRing
+proof
+  have cField := complexRing.field
+  have cZero := tkF.complexRing.char_zero
+  have alg := rationalAlgebra.algebra at complexRing with cField, cZero
+  have qf := rationalRing.field
+  obtain ⟨qField, _⟩ := qf
+  have baseEq : Algebra.base(rationalAlgebra(complexRing)) = rationalRing
+    unfold rationalAlgebra
+    rw Algebra.mk.base
+  have ringEq : Algebra.ring(rationalAlgebra(complexRing)) = complexRing
+    unfold rationalAlgebra
+    rw Algebra.mk.ring
+  refine ⟨?_, ringEq⟩
+  unfold FieldExtension
+  rw [baseEq, ringEq]
+  exact ⟨alg, qField, cField⟩
+
+-- QuadField.lean, sqrtNegD = i√d: Re √−d = 0 and Im √−d = √d > 0 for
+-- d ≠ 0; in particular √−d ≠ 0.
+theorem tkQW.sqrtNegD.parts (d : Nat)
+  requires nonzero : d ≠ 0
+  shows sqrtNegD(d) ∈ ℂ ∧ complexRe(sqrtNegD(d)) = realZero ∧
+    complexIm(sqrtNegD(d)) = realSqrt(realNat(d)) ∧
+    realZero < realSqrt(realNat(d)) ∧ sqrtNegD(d) ≠ ℂ[0]
+proof
+  have nonneg := realNat.nonnegative at d
+  have dPos := realNat.positive at d with nonzero
+  have rR := realSqrt.real at realNat(d) with nonneg
+  have rPos := realSqrt.positive at realNat(d) with dPos
+  have rC := complexOfReal.mem at realSqrt(realNat(d))
+  have iMember := complexImaginaryUnit.member
+  have sC : sqrtNegD(d) ∈ ℂ
+    unfold sqrtNegD
+    typecheck
+  have iRe : complexRe(complexImaginaryUnit) = realZero
+    unfold complexRe
+    unfold complexImaginaryUnit
+    simp [fst.pair]
+  have iIm : complexIm(complexImaginaryUnit) = realOne
+    unfold complexIm
+    unfold complexImaginaryUnit
+    simp [snd.pair]
+  have im := complexIm.mul at complexImaginaryUnit, complexOfReal(realSqrt(realNat(d)))
+    with iMember, rC
+  have re := complexRe.mul at complexImaginaryUnit, complexOfReal(realSqrt(realNat(d)))
+    with iMember, rC
+  rw [complexOfReal.re, complexOfReal.im, iRe, iIm] at im
+  rw [complexOfReal.re, complexOfReal.im, iRe, iIm] at re
+  have imEq : complexIm(sqrtNegD(d)) = realSqrt(realNat(d))
+    unfold sqrtNegD
+    rw im
+    ring
+  have reEq : complexRe(sqrtNegD(d)) = realZero
+    unfold sqrtNegD
+    rw re
+    ring
+  refine ⟨sC, reEq, imEq, ?_, ?_⟩
+  . exact rPos
+  . intro zero
+    rw zero at imEq
+    have zeroIm := complexOfReal.im at realZero
+    rw complexOfReal.zero at zeroIm
+    rw zeroIm at imEq
+    linarith
+
+-- ℚ(√−d, ζ_N) is a subring of ℂ containing √−d in which every nonzero
+-- element has an inverse (IntermediateField of ℂ over ℚ).
+theorem tkQW.quadCycloCarrier.subring (d N : Nat)
+  shows Subring(complexRing, quadCycloCarrier(d, N)) ∧
+    sqrtNegD(d) ∈ quadCycloCarrier(d, N) ∧
+    (∀ x ∈ quadCycloCarrier(d, N), x ≠ ℂ[0] →
+      (∃ y ∈ quadCycloCarrier(d, N), ℂ[x * y] = ℂ[1]))
+proof
+  obtain ⟨ext, ringEq⟩ := tkQW.complex_extension
+  have nonneg := realNat.nonnegative at d
+  have rR := realSqrt.real at realNat(d) with nonneg
+  have rC := complexOfReal.mem at realSqrt(realNat(d))
+  have iMember := complexImaginaryUnit.member
+  have sC : sqrtNegD(d) ∈ ℂ
+    unfold sqrtNegD
+    typecheck
+  have zC : quadCycloRoot(N, 1) ∈ ℂ
+    unfold quadCycloRoot
+    typecheck
+  have subset : {sqrtNegD(d), quadCycloRoot(N, 1)} ⊆
+      algebraCarrier(rationalAlgebra(complexRing))
+    unfold algebraCarrier
+    rw ringEq
+    rw complexRing.carrierOf
+    intros x hx
+    have cases := (pair.membership at sqrtNegD(d), quadCycloRoot(N, 1), x).forward with hx
+    obtain first | second := cases
+    . rw first
+      exact sC
+    . rw second
+      exact zC
+  have intermediate := fieldAdjoin.intermediate at rationalAlgebra(complexRing),
+    {sqrtNegD(d), quadCycloRoot(N, 1)} with ext, subset
+  have inside := fieldAdjoin.subset_adjoin at rationalAlgebra(complexRing),
+    {sqrtNegD(d), quadCycloRoot(N, 1)} with ext, subset
+  have sGen : sqrtNegD(d) ∈ {sqrtNegD(d), quadCycloRoot(N, 1)}
+    simp [pair.membership]
+  have sIn := inside with sGen
+  obtain ⟨_, subalgebra, inverses⟩ := intermediate
+  obtain ⟨_, sub⟩ := subalgebra
+  obtain ⟨isSub, _⟩ := sub
+  unfold algebraCarrier at isSub
+  rw ringEq at isSub
+  rw ringEq at inverses
+  rw [complexRing.zeroOf, complexRing.mulOf, complexRing.oneOf] at inverses
+  have commC := complexRing.comm_ring
+  have ringC := CommRing.to_ring with commC
+  have eta := Ring.eta_of_ring at complexRing with ringC
+  have subring := Subring.of_parts at Ring.carrier(complexRing), Ring.add(complexRing),
+    Ring.zero(complexRing), Ring.neg(complexRing), Ring.mul(complexRing),
+    Ring.one(complexRing), fieldAdjoin(rationalAlgebra(complexRing),
+      {sqrtNegD(d), quadCycloRoot(N, 1)}) with isSub
+  rw ← eta at subring
+  unfold quadCycloCarrier
+  exact ⟨subring, sIn, inverses⟩
+
+-- WeilDataOfE.lean, instWeilDataE (ȷ = −(√−d)⁻¹): ȷ √−d = −1.
+theorem tkQW.quadCycloJ.mul_sqrt (d : Nat)
+  requires nonzero : d ≠ 0
+  shows quadCycloJ(d) ∈ ℂ ∧ ℂ[quadCycloJ(d) * sqrtNegD(d)] = ℂ[-1]
+proof
+  obtain ⟨sC, _, _, _, sNonzero⟩ := tkQW.sqrtNegD.parts at d with nonzero
+  have cancel := complexInv.mul_cancel with sC, sNonzero
+  have invC := complexInv.member with sC
+  have oneC := complexOne.member
+  have negFn := complexNeg.function
+  have mulFn := complexMul.function
+  have minusOne := FunctionBetween.apply_closed with negFn, oneC
+  have pairIn := product.pair with minusOne, invC
+  have product := FunctionBetween.apply_closed with mulFn, pairIn
+  unfold quadCycloJ
+  unfold complexDiv
+  constructor
+  . unfold call2
+    exact product
+  . linear_combination -1 * cancel
+
+-- WeilDataOfE.lean, instWeilDataE (ȷ = −(√−d)⁻¹ ∈ E): ȷ ∈ ℚ(√−d, ζ_N).
+theorem quadCycloJ.mem (d N : Nat)
+  requires prime : Prime(d)
+  shows quadCycloJ(d) ∈ Ring.carrier(quadCycloField(d, N))
+proof
+  have dNonzero := Prime.nonzero at d with prime
+  obtain ⟨sC, _, _, _, sNonzero⟩ := tkQW.sqrtNegD.parts at d with dNonzero
+  obtain ⟨subring, sIn, inverses⟩ := tkQW.quadCycloCarrier.subring at d, N
+  have invStep := inverses with sIn
+  obtain ⟨y, yIn, hy⟩ := invStep with sNonzero
+  obtain ⟨inC, _, oneIn, negClosed, _, mulClosed⟩ := subring
+  rw complexRing.carrierOf at inC
+  rw complexRing.oneOf at oneIn
+  have yC := inC with y, yIn
+  have cancel := complexInv.mul_cancel with sC, sNonzero
+  have invC := complexInv.member with sC
+  have same : y = complexInv(sqrtNegD(d)) by
+    linear_combination complexInv(sqrtNegD(d)) * hy - y * cancel
+  have minus := negClosed with complexOne, oneIn
+  have product := mulClosed with apply(Ring.neg(complexRing), complexOne), minus, y, yIn
+  rw [complexRing.negOf, complexRing.mulOf] at product
+  have carrier := subringRing.carrierOf at complexRing, quadCycloCarrier(d, N)
+  unfold quadCycloField
+  rw carrier
+  unfold quadCycloJ
+  unfold complexDiv
+  rw ← same
+  exact product
+
+-- The ring operations of ℚ(√−d, ζ_N) are those of ℂ.
+theorem tkQW.quadCycloField.ops (d N : Nat, x y : Set)
+  requires hx : x ∈ Ring.carrier(quadCycloField(d, N))
+  requires hy : y ∈ Ring.carrier(quadCycloField(d, N))
+  shows call2(Ring.mul(quadCycloField(d, N)), x, y) = ℂ[x * y] ∧
+    apply(Ring.neg(quadCycloField(d, N)), x) = ℂ[-x] ∧
+    Ring.one(quadCycloField(d, N)) = complexOne
+proof
+  obtain ⟨subring, _, _⟩ := tkQW.quadCycloCarrier.subring at d, N
+  obtain ⟨inC, _, _, negClosed, _, mulClosed⟩ := subring
+  rw complexRing.carrierOf at inC
+  have carrier := subringRing.carrierOf at complexRing, quadCycloCarrier(d, N)
+  unfold quadCycloField at hx
+  unfold quadCycloField at hy
+  rw carrier at hx
+  rw carrier at hy
+  have mulFn := complexMul.function
+  have negFn := complexNeg.function
+  have pairSub : quadCycloCarrier(d, N) × quadCycloCarrier(d, N) ⊆ ℂ × ℂ
+    exact product.monotone with inC, inC
+  have mulValues : ∀ p ∈ quadCycloCarrier(d, N) × quadCycloCarrier(d, N), complexMul(p) ∈ ℂ
+    intros p hp
+    have pC := pairSub with p, hp
+    exact FunctionBetween.apply_closed with mulFn, pC
+  have negValues : ∀ z ∈ quadCycloCarrier(d, N), complexNeg(z) ∈ ℂ
+    intros z hz
+    have zC := inC with z, hz
+    exact FunctionBetween.apply_closed with negFn, zC
+  have pairIn := product.pair with hx, hy
+  have mulEq := restrict.apply with mulFn, pairSub, mulValues, pairIn
+  have negEq := restrict.apply with negFn, inC, negValues, hx
+  unfold quadCycloField
+  unfold subringRing
+  rw [Ring.mk.mul, Ring.mk.neg, Ring.mk.one]
+  rw [complexRing.mulOf, complexRing.negOf, complexRing.oneOf]
+  unfold call2
+  refine ⟨mulEq, negEq, rfl⟩
+
 -- Different.lean, instance CMType (P.E s): ℚ(√−d, ζ_N) is a CM field and
 -- the embeddings fixing √−d form a CM type.
 theorem quadCycloCMType.cm_type (N0 d N a b : Nat)
@@ -89,6 +375,125 @@ theorem quadCycloField.stably_unram (N0 d N a b : Nat)
 proof
   sorry
 
+-- WeilDataOfE.lean, instWeilDataE (star_j): ȷ̄ = −ȷ in E.
+theorem quadCycloJ.star (N0 d N a b : Nat)
+  requires prime : Prime(d)
+  requires dvd18480 : 18480 ∣ N0
+  requires dvdTwice : N0 ∣ mul(2, add(d, 1))
+  requires notDvd : ¬(N0 ∣ add(d, 1))
+  requires shape : N = mul(N0, mul(pow(3, add(a, 5)), pow(2, b)))
+  shows cmConjugation(quadCycloField(d, N))(quadCycloJ(d)) =
+    apply(Ring.neg(quadCycloField(d, N)), quadCycloJ(d))
+proof
+  sorry
+
+-- WeilDataOfE.lean, instWeilDataE (im_pos): Im σ(ȷ) > 0 for σ ∈ Φ.
+theorem quadCycloJ.im_pos (N0 d N a b : Nat)
+  requires prime : Prime(d)
+  requires dvd18480 : 18480 ∣ N0
+  requires dvdTwice : N0 ∣ mul(2, add(d, 1))
+  requires notDvd : ¬(N0 ∣ add(d, 1))
+  requires shape : N = mul(N0, mul(pow(3, add(a, 5)), pow(2, b)))
+  shows ∀ σ ∈ quadCycloCMType(d, N), realZero < complexIm(σ(quadCycloJ(d)))
+proof
+  have coprime := tkQW.coprime at N0, d, N, a, b
+    with prime, dvd18480, dvdTwice, notDvd, shape
+  have dNonzero := Prime.nonzero at d with prime
+  obtain ⟨sC, sRe, sIm, rPos, sNonzero⟩ := tkQW.sqrtNegD.parts at d with dNonzero
+  obtain ⟨jC, jsEq⟩ := tkQW.quadCycloJ.mul_sqrt at d with dNonzero
+  obtain ⟨_, sCarrier, _⟩ := tkQW.quadCycloCarrier.subring at d, N
+  have carrier := subringRing.carrierOf at complexRing, quadCycloCarrier(d, N)
+  have sIn : sqrtNegD(d) ∈ Ring.carrier(quadCycloField(d, N))
+    unfold quadCycloField
+    rw carrier
+    exact sCarrier
+  have jIn := quadCycloJ.mem at d, N with prime
+  obtain ⟨mulEq, _, oneEq⟩ := tkQW.quadCycloField.ops at d, N, quadCycloJ(d), sqrtNegD(d)
+    with jIn, sIn
+  intros σ hσ
+  unfold quadCycloCMType at hσ
+  simp at hσ
+  obtain ⟨k, kIn, σEq⟩ := hσ
+  unfold quadCycloUnits at kIn
+  simp at kIn
+  obtain ⟨_, kLess, kGcd⟩ := kIn
+  obtain ⟨σ0, single⟩ := quadCycloEmbeddings.unique at d, N, k
+    with prime, coprime, ⟨kLess, kGcd⟩
+  have member : σ0 ∈ quadCycloEmbeddings(d, N, k)
+    rw single
+    simp
+  have same : σ = σ0
+    rw ← σEq
+    unfold quadCycloEmbedding
+    rw single
+    exact union.singleton at σ0
+  rw same
+  unfold quadCycloEmbeddings at member
+  simp at member
+  obtain ⟨embedding, fixS, _⟩ := member
+  unfold complexEmbeddings at embedding
+  simp at embedding
+  obtain ⟨_, hom⟩ := embedding
+  obtain ⟨_, _, _, _, one, neg, _, mul⟩ := hom
+  have m1 := mul with jIn
+  have m := m1 with sIn
+  rw mulEq at m
+  rw jsEq at m
+  rw fixS at m
+  obtain ⟨subringE, _, _⟩ := tkQW.quadCycloCarrier.subring at d, N
+  obtain ⟨_, _, oneC, _, _, _⟩ := subringE
+  rw complexRing.oneOf at oneC
+  have oneIn : complexOne ∈ Ring.carrier(quadCycloField(d, N))
+    unfold quadCycloField
+    rw carrier
+    exact oneC
+  obtain ⟨_, negEq, _⟩ := tkQW.quadCycloField.ops at d, N, complexOne, complexOne
+    with oneIn, oneIn
+  have oneEIn : Ring.one(quadCycloField(d, N)) ∈ Ring.carrier(quadCycloField(d, N))
+    rw oneEq
+    exact oneIn
+  have negOne := neg with oneEIn
+  rw oneEq at negOne
+  rw negEq at negOne
+  rw negOne at m
+  rw oneEq at one
+  rw one at m
+  rw [complexRing.negOf, complexRing.oneOf, complexRing.mulOf] at m
+  obtain ⟨fnSpace, _⟩ := embedding
+  have fn := functionSpace.mem_iff.forward with fnSpace
+  have jImage := FunctionBetween.apply_closed with fn, jIn
+  have re := complexRe.mul at σ0(quadCycloJ(d)), sqrtNegD(d) with jImage, sC
+  rw ← m at re
+  rw [sRe, sIm] at re
+  have reMinus : complexRe(ℂ[-1]) = realNeg(realOne)
+    unfold complexRe
+    unfold complexOne
+    have r1 : realOne ∈ ℝ by typecheck
+    have r0 : realZero ∈ ℝ by typecheck
+    rw (complexNeg.pair at realOne, realZero)
+    simp [fst.pair]
+  rw reMinus at re
+  have reJ := complexRe.real with jImage
+  have imJ := complexIm.real with jImage
+  have rR : realSqrt(realNat(d)) ∈ ℝ
+    have nonneg := realNat.nonnegative at d
+    exact realSqrt.real at realNat(d) with nonneg
+  have imPos := tkQW.pos_of_neg_one at complexRe(σ0(quadCycloJ(d))),
+    complexIm(σ0(quadCycloJ(d))), realSqrt(realNat(d)) with rPos, re
+  exact imPos
+
+-- WeilDataOfE.lean, instWeilDataE (isIntegral_traceOne): c₀ = (1 − ȷ⁻¹)/2
+-- = (1 + √−d)/2 is an algebraic integer of E.
+theorem quadCycloWeil.traceOne_integral (N0 d N a b : Nat)
+  requires prime : Prime(d)
+  requires dvd18480 : 18480 ∣ N0
+  requires dvdTwice : N0 ∣ mul(2, add(d, 1))
+  requires notDvd : ¬(N0 ∣ add(d, 1))
+  requires shape : N = mul(N0, mul(pow(3, add(a, 5)), pow(2, b)))
+  shows traceOne(quadCycloWeil(d, N)) ∈ ringOfIntegers(quadCycloField(d, N))
+proof
+  sorry
+
 -- WeilDataOfE.lean, instWeilDataE with ȷ = −(√−d)⁻¹ (star_j, im_pos,
 -- isIntegral_traceOne): ȷ ∈ E, ȷ̄ = −ȷ, Im σ(ȷ) > 0 for σ ∈ Φ, and
 -- c₀ = (1 − ȷ⁻¹)/2 = (1 + √−d)/2 is an algebraic integer.
@@ -104,7 +509,14 @@ theorem quadCycloJ.weil_facts (N0 d N a b : Nat)
     (∀ σ ∈ quadCycloCMType(d, N), realZero < complexIm(σ(quadCycloJ(d)))) ∧
     traceOne(quadCycloWeil(d, N)) ∈ ringOfIntegers(quadCycloField(d, N))
 proof
-  sorry
+  have mem := quadCycloJ.mem at d, N with prime
+  have star := quadCycloJ.star at N0, d, N, a, b
+    with prime, dvd18480, dvdTwice, notDvd, shape
+  have im := quadCycloJ.im_pos at N0, d, N, a, b
+    with prime, dvd18480, dvdTwice, notDvd, shape
+  have trace := quadCycloWeil.traceOne_integral at N0, d, N, a, b
+    with prime, dvd18480, dvdTwice, notDvd, shape
+  exact ⟨mem, star, im, trace⟩
 
 -- WeilDataOfE.lean, Parameters.α: α is a finite idele (1/Φ_N′(ζ) is a
 -- unit at the places w ∌ c₀ it is placed at, by inv_α_mem and
