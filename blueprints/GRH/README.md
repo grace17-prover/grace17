@@ -386,7 +386,7 @@ graph TD
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
-| GRH.ClassField.HeckeCharacter | 26 | 0 | 26 |
+| GRH.ClassField.HeckeCharacter | 44 | 17 | 27 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
 | GRH.ClassField.Ideles | 40 | 0 | 40 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
@@ -497,7 +497,7 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.SchurModule | 21 | 0 | 21 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
-| GRH.GLn.WeightRep | 6 | 0 | 6 |
+| GRH.GLn.WeightRep | 11 | 3 | 8 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
 | GRH.Integral | 153 | 153 | 0 |
@@ -538,7 +538,7 @@ graph TD
 | GRH.Normed.Groups | 210 | 200 | 10 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
-| GRH.NumberField.Adeles | 37 | 13 | 24 |
+| GRH.NumberField.Adeles | 41 | 17 | 24 |
 | GRH.NumberField.Basic | 83 | 56 | 27 |
 | GRH.NumberField.CM | 26 | 13 | 13 |
 | GRH.NumberField.Dedekind | 105 | 60 | 45 |
@@ -678,11 +678,11 @@ graph TD
 | GRH.Weil.Periods.DegreeAndUnipotent | 12 | 8 | 4 |
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
 | GRH.Weil.Projections | 7 | 0 | 7 |
-| GRH.Weil.QuadCycloWeil | 1 | 0 | 1 |
+| GRH.Weil.QuadCycloWeil | 6 | 1 | 5 |
 | GRH.Weil.RealData | 13 | 0 | 13 |
 | GRH.Weil.Unramified | 14 | 7 | 7 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14213** | **10371** | **3842** |
+| **total** | **14245** | **10396** | **3849** |
 <!-- /blueprint-status -->
