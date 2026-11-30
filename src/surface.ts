@@ -20837,10 +20837,11 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
           candidate => kernel.predicates.get(candidate) === 1, line, "unary soft type for annotation");
         take(")");
         // A membership fact x ∈ ℝ in scope places x as a binder does, so
-        // (x:N) beside it names both sources.
+        // (x:N) beside it is an error naming the fact.
         const membership = membershipPlacements(kernel, scope, first).find(item => item.sort !== shortName(type));
-        if (membership) throw membershipConflict(line, first, membership,
-          { sort: shortName(type), source: `the annotation (${formatTerm(first)}:${label})` });
+        if (membership) throw new SurfaceError(line,
+          `expression ${formatTerm(first)} annotated ${label} (${shortName(type)}) already has type ${membership.sort} ` +
+          `from its context, by ${membership.source}; an annotation checks a sort and does not change it`);
         // Only another number sort contradicts the annotation: a refinement
         // such as IntReal(x) or NonnegativeReal(x) leaves (x:R) meaningful.
         const known = [...termTypeNames(kernel, first, scope)].filter(item => item !== "Set" &&

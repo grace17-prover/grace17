@@ -140,6 +140,14 @@ theorem annotation (x : Set)
   shows (x:N) < x
 proof
   sorry
+`), /expression x annotated N \(Nat\) already has type Real from its context, by the fact x ∈ ℝ/);
+  assert.match(failure(`
+theorem annotationFirst (x : Set)
+  requires order : (x:N) ≤ 1
+  requires real : x ∈ ℝ
+  shows x < x
+proof
+  sorry
 `), /x is placed in Real by the fact x ∈ ℝ and in Nat by the annotation \(x:N\)/);
   assert.match(failure(`
 theorem sortFact (x : Set)

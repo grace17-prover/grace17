@@ -235,10 +235,10 @@ bounded quantifier, `∀ x ∈ ℝ` or `∃ x ∈ ℝ`, and of a set-builder, `{
 places a variable only; an application such as `f(a)` under `f(a) ∈ ℝ` is
 placed by its result sort, a typing rule, or an annotation. Placement by
 membership agrees with every other placement of the variable or is an
-error naming both sources: a binder `(n : Nat)` under `n ∈ ℝ`, a second fact `x ∈ ℕ`, a sort
-fact `Nat(x)`, or an annotation `(x:N)` beside `x ∈ ℝ` is rejected with
-`x is placed in Real by the fact x ∈ ℝ and in Nat by …`, and neither sort
-is chosen.
+error naming both sources, and neither sort is chosen: a binder `(n :
+Nat)` under `n ∈ ℝ` is rejected with `n is placed in Real by the fact n ∈
+ℝ and in Nat by its binder (n : Nat)`, and so are a second fact `x ∈ ℕ`,
+a sort fact `Nat(x)`, and an annotation `(x:N)` beside `x ∈ ℝ`.
 
 ## Seeing the elaboration
 
