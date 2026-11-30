@@ -166,7 +166,23 @@ binder `c ∈ ℕ` or under a fact `c ∈ ℕ` in scope, and `(f(a):R)` when
 may not hold at the term, does not count against an annotation. So is an
 annotation beside an operand of another sort in an equation, a
 comparison, or an operation, `(x:R) = n` or `(x:R) ≤ n` with `n`
-natural: the annotation does not coerce `n`. An annotation that agrees
+natural: the annotation does not coerce `n`. A declaration's signature
+places its arguments too: under `def wrap (n : Nat) : Set`, the argument
+of `wrap((x:R))` is placed in `Nat` by the parameter `n`, and the
+annotation is an error naming that parameter. Only an annotation written
+on the argument itself counts here, not one on the same variable
+elsewhere in the module, which may belong to another binder of that
+name. Every declaration with
+typed binders places its arguments this way, `(n : Nat)` and
+`(x : Real)` by their soft types and `(r ∈ ℝ)` by the sort whose carrier
+bounds it, and a graph places its index by its domain; a `Set`
+parameter, a refinement such as `NonnegativeReal`, and a bound that is
+the carrier of no number sort place nothing. An application inserts no
+coercion, so `(n:N)` as the argument of a `Real` parameter is an error
+as well; coercions such as `realNat` are inserted only beside operands
+in equations, comparisons, and operations. An annotated numeral, `(1:N)`
+as the argument of a `Real` parameter, selects the numeral written and
+stays natural, as a goal prints it. An annotation that agrees
 with the context is accepted and changes nothing, and one on a term the
 context places nowhere selects the reading, as above. A refinement such
 as `IntReal(x)` in a requirement leaves `(x:R)` allowed. An unavailable
