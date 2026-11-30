@@ -377,6 +377,16 @@ theorem DedekindDomain.localization (S A : Set)
 proof
   sorry
 
+-- Helper: I is invertible: I L = (c) for an ideal L and some c ≠ 0.
+predicate tkL1dInvertibleIdeal (R I : Set) :=
+  ∃ L, Ideal(R, L) ∧ (∃ c ∈ Ring.carrier(R), c ≠ Ring.zero(R) ∧
+    idealProduct(R, I, L) = ringMultiples(R, c))
+
+-- Helper: the nonzero ideals that are not invertible.
+def tkL1dNonInvertible (R : Set) : Set :=
+  { I ∈ 𝒫(Ring.carrier(R)) | Ideal(R, I) ∧ I ≠ {Ring.zero(R)} ∧
+    ¬tkL1dInvertibleIdeal(R, I) }
+
 section Dedekind
 variable (R : Set)
 hypothesis dedekind : DedekindDomain(R)
@@ -505,13 +515,394 @@ proof
 
 
 -- Section: Divisibility and factorisation of ideals
+-- Helper: a nonzero ideal has a nonzero element.
+theorem tkL1c.ideal.exists_ne_zero (I : Set)
+  requires ideal : Ideal(R, I)
+  requires nonzero : I ≠ {Ring.zero(R)}
+  shows ∃ x ∈ I, x ≠ Ring.zero(R)
+proof
+  by_contra none
+  apply nonzero
+  ext y
+  constructor
+  . intro hy
+    have yz : y = Ring.zero(R)
+      by_contra ne
+      apply none
+      exact ⟨y, hy, ne⟩
+    rw yz
+    exact singleton.self at Ring.zero(R)
+  . intro hy
+    have yz := (singleton.membership at y, Ring.zero(R)).forward with hy
+    rw yz
+    exact Ideal.zero_mem at R, I with ideal
+
+-- Helper: (c) Y = {y c | y ∈ Y}.
+theorem tkL1d.idealProduct.principal (c Y : Set)
+  requires member : c ∈ Ring.carrier(R)
+  requires idealY : Ideal(R, Y)
+  shows idealProduct(R, ringMultiples(R, c), Y) = tkL1cIdealTimes(R, Y, c)
+proof
+  have dd := dedekind
+  obtain ⟨dom, _⟩ := dd
+  obtain ⟨comm, _⟩ := dom
+  have cid := ringMultiples.ideal at R, c with comm, member
+  have Tid := tkL1c.idealTimes.ideal at R, Y, c with comm, idealY, member
+  have toT := (idealProduct.least at R, ringMultiples(R, c), Y, tkL1cIdealTimes(R, Y, c) with comm, cid, idealY, Tid).backward
+  apply Subset.antisymmetric
+  . apply toT
+    intros x hx y hy
+    obtain ⟨xR, t, tR, xt⟩ := ringMultiples.membership.forward with hx
+    have yR := Ideal.mem_carrier at R, Y, y with idealY, hy
+    have ty := Ideal.mul_left_mem at R, Y, t, y with idealY, tR, hy
+    have pR : call2(Ring.mul(R), x, y) ∈ Ring.carrier(R) by typecheck
+    apply tkL1cIdealTimes.membership.backward at R, Y, c, call2(Ring.mul(R), x, y)
+    refine ⟨pR, call2(Ring.mul(R), t, y), ty, ?_⟩
+    rw xt
+    ring
+  . intros z hz
+    obtain ⟨zR, s, sY, zs⟩ := tkL1cIdealTimes.membership.forward with hz
+    have sR := Ideal.mem_carrier at R, Y, s with idealY, sY
+    have cself := ringMultiples.self_mem at R, c with comm, member
+    have m := idealProduct.mul_mem at R, ringMultiples(R, c), Y, c, s with comm, cid, idealY, cself, sY
+    rw zs
+    have sw : R[s * c] = R[c * s] by ring
+    rw sw
+    exact m
+
+-- Helper: a nonzero principal ideal cancels from an inclusion.
+theorem tkL1d.idealProduct.principal_cancel (c X Y : Set)
+  requires member : c ∈ Ring.carrier(R)
+  requires nonzero : c ≠ Ring.zero(R)
+  requires idealX : Ideal(R, X)
+  requires idealY : Ideal(R, Y)
+  requires subset : idealProduct(R, ringMultiples(R, c), X) ⊆ idealProduct(R, ringMultiples(R, c), Y)
+  shows X ⊆ Y
+proof
+  have dd := dedekind
+  obtain ⟨dom, _⟩ := dd
+  have dom2 := dom
+  obtain ⟨comm, _, noZero⟩ := dom2
+  have ex := tkL1d.idealProduct.principal at R, c, X with dedekind, member, idealX
+  have ey := tkL1d.idealProduct.principal at R, c, Y with dedekind, member, idealY
+  rw [ex, ey] at subset
+  intros x hx
+  have xR := Ideal.mem_carrier at R, X, x with idealX, hx
+  have xc : R[x * c] ∈ Ring.carrier(R) by typecheck
+  have inT : R[x * c] ∈ tkL1cIdealTimes(R, X, c)
+    apply tkL1cIdealTimes.membership.backward at R, X, c, R[x * c]
+    exact ⟨xc, x, hx, rfl⟩
+  have inY := subset with R[x * c], inT
+  obtain ⟨_, y, yY, e⟩ := tkL1cIdealTimes.membership.forward with inY
+  have yR := Ideal.mem_carrier at R, Y, y with idealY, yY
+  have dR : Ring.sub(R, x, y) ∈ Ring.carrier(R) by typecheck
+  have z : call2(Ring.mul(R), c, Ring.sub(R, x, y)) = Ring.zero(R)
+    linear_combination e
+  cases (noZero with c, member, Ring.sub(R, x, y), dR, z) with cz | dz
+  . exfalso
+    exact nonzero with cz
+  . have xy : x = y
+      linear_combination dz
+    rw xy
+    exact yY
+
+-- Helper: an ideal inside (c) is (c) C for the colon C = (Z : (c)).
+theorem tkL1d.idealProduct.factor_principal (c Z : Set)
+  requires member : c ∈ Ring.carrier(R)
+  requires idealZ : Ideal(R, Z)
+  requires below : Z ⊆ ringMultiples(R, c)
+  shows Ideal(R, idealColon(R, Z, ringMultiples(R, c))) ∧
+    Z = idealProduct(R, ringMultiples(R, c), idealColon(R, Z, ringMultiples(R, c)))
+proof
+  have dd := dedekind
+  obtain ⟨dom, _⟩ := dd
+  obtain ⟨comm, _⟩ := dom
+  have cid := ringMultiples.ideal at R, c with comm, member
+  have cs := Ideal.subset at R, ringMultiples(R, c) with cid
+  have Cid := idealColon.ideal at R, Z, ringMultiples(R, c) with comm, idealZ, cs
+  rw (tkL1d.idealProduct.principal at R, c, idealColon(R, Z, ringMultiples(R, c)) with dedekind, member, Cid)
+  refine ⟨Cid, ?_⟩
+  apply Subset.antisymmetric
+  . intros z hz
+    have zc := below with z, hz
+    obtain ⟨zR, r, rR, zr⟩ := ringMultiples.membership.forward with zc
+    have rC : r ∈ idealColon(R, Z, ringMultiples(R, c))
+      apply idealColon.membership.backward
+      refine ⟨rR, ?_⟩
+      intros y hy
+      obtain ⟨yR, t, tR, yt⟩ := ringMultiples.membership.forward with hy
+      rw yt
+      have e : R[r * (t * c)] = R[t * z]
+        rw zr
+        ring
+      rw e
+      exact Ideal.mul_left_mem at R, Z, t, z with idealZ, tR, hz
+    apply tkL1cIdealTimes.membership.backward
+    exact ⟨zR, r, rC, zr⟩
+  . intros z hz
+    obtain ⟨_, s, sC, zs⟩ := tkL1cIdealTimes.membership.forward with hz
+    obtain ⟨_, all⟩ := idealColon.membership.forward with sC
+    rw zs
+    exact all with c, (ringMultiples.self_mem at R, c with comm, member)
+
+-- Helper: a product of invertible ideals is invertible.
+theorem tkL1d.invertible.mul (I J : Set)
+  requires idealI : Ideal(R, I)
+  requires idealJ : Ideal(R, J)
+  requires invI : tkL1dInvertibleIdeal(R, I)
+  requires invJ : tkL1dInvertibleIdeal(R, J)
+  shows tkL1dInvertibleIdeal(R, idealProduct(R, I, J))
+proof
+  have dd := dedekind
+  obtain ⟨dom, _⟩ := dd
+  have dom2 := dom
+  obtain ⟨comm, _, noZero⟩ := dom2
+  obtain ⟨L, Lid, c, cR, cnz, IL⟩ := invI
+  obtain ⟨M, Mid, d, dR, dnz, JM⟩ := invJ
+  have LM := idealProduct.ideal at R, L, M with comm
+  have JM2 := idealProduct.ideal at R, J, M with comm
+  have LJM := idealProduct.ideal at R, L, idealProduct(R, J, M) with comm
+  have cd : R[c * d] ∈ Ring.carrier(R) by typecheck
+  have cdnz : R[c * d] ≠ Ring.zero(R)
+    intro e
+    cases (noZero with c, cR, d, dR, e) with cz | dz
+    . exact cnz with cz
+    . exact dnz with dz
+  refine ⟨idealProduct(R, L, M), LM, R[c * d], cd, cdnz, ?_⟩
+  have e1 := idealProduct.assoc at R, I, J, idealProduct(R, L, M) with comm, idealI, idealJ, LM
+  have e2 := idealProduct.assoc at R, J, L, M with comm, idealJ, Lid, Mid
+  have e3 := idealProduct.comm at R, J, L with comm, idealJ, Lid
+  have e4 := idealProduct.assoc at R, L, J, M with comm, Lid, idealJ, Mid
+  have e5 := idealProduct.assoc at R, I, L, idealProduct(R, J, M) with comm, idealI, Lid, JM2
+  rw [e1, ← e2, e3, e4, ← e5, IL, JM]
+  exact idealProduct.multiples at R, c, d with comm, cR, dR
+
+-- FractionalIdeal.exists_not_mem_one_of_ne_bot, in ideal form: for a
+-- nonzero proper ideal I and a nonzero a ∈ I, some b ∉ (a) has b I ⊆ (a)
+-- (so b/a ∈ I⁻¹ is not in R).
+theorem DedekindDomain.exists_not_mem_one_of_ne_bot (I a : Set)
+  requires ideal : Ideal(R, I)
+  requires proper : I ≠ Ring.carrier(R)
+  requires member : a ∈ I
+  requires nonzero : a ≠ Ring.zero(R)
+  shows ∃ b ∈ Ring.carrier(R), b ∉ ringMultiples(R, a) ∧
+    (∀ x ∈ I, call2(Ring.mul(R), b, x) ∈ ringMultiples(R, a))
+proof
+  sorry
+
+-- Helper (FractionalIdeal.mul_inv_cancel, in ideal form): every nonzero
+-- ideal of a Dedekind domain is invertible.
+theorem tkL1d.ideal.invertible (I : Set)
+  requires ideal : Ideal(R, I)
+  requires nonzero : I ≠ {Ring.zero(R)}
+  shows tkL1dInvertibleIdeal(R, I)
+proof
+  have dd := dedekind
+  obtain ⟨dom, noeth, closed, _⟩ := dd
+  have dom2 := dom
+  obtain ⟨comm, _, noZero⟩ := dom2
+  have ringR := CommRing.to_ring with comm
+  by_contra notInv
+  have inF : I ∈ tkL1dNonInvertible(R)
+    have sub := Ideal.subset at R, I with ideal
+    have pw := (powerset.membership_iff at I, Ring.carrier(R)).backward with sub
+    apply tkL1dNonInvertible.membership.backward
+    exact ⟨pw, ideal, nonzero, notInv⟩
+  have Fne : tkL1dNonInvertible(R) ≠ ∅
+    intro e
+    rw e at inF
+    exact empty.membership at I with inF
+  have ideals : ∀ C ∈ tkL1dNonInvertible(R), Ideal(R, C)
+    intros C hC
+    obtain ⟨_, Cid, _⟩ := tkL1dNonInvertible.membership.forward with hC
+    exact Cid
+  obtain ⟨I0, hI0, maxI⟩ := tkL1c.NoetherianRing.maximal at R, tkL1dNonInvertible(R) with comm, noeth, Fne, ideals
+  obtain ⟨_, I0id, I0nz, I0not⟩ := tkL1dNonInvertible.membership.forward with hI0
+  have oneR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  have whole := Ideal.whole at R with ringR
+  have wholeInv : tkL1dInvertibleIdeal(R, Ring.carrier(R))
+    have kp := dom.right.left
+    have onz : Ring.one(R) ≠ Ring.zero(R)
+      intro e
+      apply kp
+      rw e
+    have ww := idealProduct.whole at R, Ring.carrier(R) with comm, whole
+    have m1 : ringMultiples(R, Ring.one(R)) = Ring.carrier(R)
+      apply Subset.antisymmetric
+      . intros x hx
+        obtain ⟨xR, _⟩ := ringMultiples.membership.forward with hx
+        exact xR
+      . intros x hx
+        apply ringMultiples.membership.backward
+        refine ⟨hx, x, hx, ?_⟩
+        ring
+    refine ⟨Ring.carrier(R), whole, Ring.one(R), oneR, onz, ?_⟩
+    rw [ww, m1]
+  have proper : I0 ≠ Ring.carrier(R)
+    intro e
+    rw e at I0not
+    exact I0not with wholeInv
+  obtain ⟨a, aI, anz⟩ := tkL1c.ideal.exists_ne_zero at R, I0 with dedekind, I0id, I0nz
+  have aR := Ideal.mem_carrier at R, I0, a with I0id, aI
+  obtain ⟨b, bR, bout, bI⟩ := DedekindDomain.exists_not_mem_one_of_ne_bot at R, I0, a with dedekind, I0id, proper, aI, anz
+  have aid := ringMultiples.ideal at R, a with comm, aR
+  have bid := ringMultiples.ideal at R, b with comm, bR
+  have Lid := idealSum.ideal at R, ringMultiples(R, a), ringMultiples(R, b) with comm, aid, bid
+  have ILid := idealProduct.ideal at R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b)) with comm
+  have aSelf := ringMultiples.self_mem at R, a with comm, aR
+  have bSelf := ringMultiples.self_mem at R, b with comm, bR
+  have sums := idealSum.left_subset at R, ringMultiples(R, a), ringMultiples(R, b) with comm, aid, bid
+  obtain ⟨aL, bL⟩ := sums
+  -- I0 L ⊆ (a)
+  have ILa : idealProduct(R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b))) ⊆ ringMultiples(R, a)
+    have c1 := idealProduct.comm at R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b)) with comm, I0id, Lid
+    rw c1
+    rw (idealProduct.sum_left at R, ringMultiples(R, a), ringMultiples(R, b), I0 with comm, aid, bid, I0id)
+    have p1 := idealProduct.ideal at R, ringMultiples(R, a), I0 with comm
+    have p2 := idealProduct.ideal at R, ringMultiples(R, b), I0 with comm
+    apply (idealSum.least at R, idealProduct(R, ringMultiples(R, a), I0), idealProduct(R, ringMultiples(R, b), I0), ringMultiples(R, a) with comm, p1, p2, aid).backward
+    refine ⟨?_, ?_⟩
+    . apply (idealProduct.least at R, ringMultiples(R, a), I0, ringMultiples(R, a) with comm, aid, I0id, aid).backward
+      intros x hx y hy
+      have yR := Ideal.mem_carrier at R, I0, y with I0id, hy
+      exact Ideal.mul_right_mem at R, ringMultiples(R, a), y, x with aid, yR, hx
+    . apply (idealProduct.least at R, ringMultiples(R, b), I0, ringMultiples(R, a) with comm, bid, I0id, aid).backward
+      intros x hx y hy
+      obtain ⟨_, t, tR, xt⟩ := ringMultiples.membership.forward with hx
+      have yR := Ideal.mem_carrier at R, I0, y with I0id, hy
+      have by1 := bI with y, hy
+      rw xt
+      have e : R[(t * b) * y] = R[t * (b * y)] by ring
+      rw e
+      exact Ideal.mul_left_mem at R, ringMultiples(R, a), t, R[b * y] with aid, tR, by1
+  obtain ⟨Jid, ILeq⟩ := tkL1d.idealProduct.factor_principal at R, a, idealProduct(R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b))) with dedekind, aR, ILid, ILa
+  have I0J : I0 ⊆ idealColon(R, idealProduct(R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b))), ringMultiples(R, a))
+    intros x hx
+    have xR := Ideal.mem_carrier at R, I0, x with I0id, hx
+    apply idealColon.membership.backward
+    refine ⟨xR, ?_⟩
+    intros y hy
+    have yL := aL with y, hy
+    exact idealProduct.mul_mem at R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b)), x, y with comm, I0id, Lid, hx, yL
+  have Jne : idealColon(R, idealProduct(R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b))), ringMultiples(R, a)) ≠ I0
+    intro e
+    have fg := noeth.right with I0, I0id
+    have sub : tkL1cIdealTimes(R, I0, b) ⊆ tkL1cIdealTimes(R, I0, a)
+      intros z hz
+      obtain ⟨zR, s, sI, zs⟩ := tkL1cIdealTimes.membership.forward with hz
+      have inIL := idealProduct.mul_mem at R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b)), s, b with comm, I0id, Lid, sI, (bL with b, bSelf)
+      rw ILeq at inIL
+      rw e at inIL
+      rw (tkL1d.idealProduct.principal at R, a, I0 with dedekind, aR, I0id) at inIL
+      rw zs
+      exact inIL
+    have bd := tkL1d.IntegrallyClosed.dvd_of_mul_subset at R, I0, a, b with closed, I0id, fg, I0nz, aR, anz, bR, sub
+    exact bout with bd
+  have Jnz : idealColon(R, idealProduct(R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b))), ringMultiples(R, a)) ≠ {Ring.zero(R)}
+    intro e
+    have aJ := I0J with a, aI
+    rw e at aJ
+    have az := (singleton.membership at a, Ring.zero(R)).forward with aJ
+    exact anz with az
+  have Jinv : tkL1dInvertibleIdeal(R, idealColon(R, idealProduct(R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b))), ringMultiples(R, a)))
+    by_contra notJ
+    have Jsub := Ideal.subset at R, idealColon(R, idealProduct(R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b))), ringMultiples(R, a)) with Jid
+    have pw := (powerset.membership_iff at idealColon(R, idealProduct(R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b))), ringMultiples(R, a)), Ring.carrier(R)).backward with Jsub
+    have JF : idealColon(R, idealProduct(R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b))), ringMultiples(R, a)) ∈ tkL1dNonInvertible(R)
+      apply tkL1dNonInvertible.membership.backward
+      exact ⟨pw, Jid, Jnz, notJ⟩
+    have m1 := maxI with idealColon(R, idealProduct(R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b))), ringMultiples(R, a)), JF
+    exact Jne with (m1 with I0J)
+  obtain ⟨J2, J2id, c, cR, cnz, JJ2⟩ := Jinv
+  apply I0not
+  have ac : R[a * c] ∈ Ring.carrier(R) by typecheck
+  have acnz : R[a * c] ≠ Ring.zero(R)
+    intro e
+    cases (noZero with a, aR, c, cR, e) with az | cz
+    . exact anz with az
+    . exact cnz with cz
+  have LJ2 := idealProduct.ideal at R, idealSum(R, ringMultiples(R, a), ringMultiples(R, b)), J2 with comm
+  refine ⟨idealProduct(R, idealSum(R, ringMultiples(R, a), ringMultiples(R, b)), J2), LJ2, R[a * c], ac, acnz, ?_⟩
+  have e1 := idealProduct.assoc at R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b)), J2 with comm, I0id, Lid, J2id
+  have e2 := idealProduct.assoc at R, ringMultiples(R, a), idealColon(R, idealProduct(R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b))), ringMultiples(R, a)), J2 with comm, aid, Jid, J2id
+  have step : idealProduct(R, idealProduct(R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b))), J2) = idealProduct(R, idealProduct(R, ringMultiples(R, a), idealColon(R, idealProduct(R, I0, idealSum(R, ringMultiples(R, a), ringMultiples(R, b))), ringMultiples(R, a))), J2)
+    rw ← ILeq
+  rw ← e1
+  rw step
+  rw e2
+  rw JJ2
+  have cid := ringMultiples.ideal at R, c with comm, cR
+  exact idealProduct.multiples at R, a, c with comm, aR, cR
+
 -- Ideal.dvd_iff_le: to divide is to contain.
 theorem IdealDvd.iff_subset (I J : Set)
   requires first : Ideal(R, I)
   requires second : Ideal(R, J)
   shows IdealDvd(R, I, J) ↔ J ⊆ I
 proof
-  sorry
+  have dd := dedekind
+  obtain ⟨dom, _⟩ := dd
+  have dom2 := dom
+  obtain ⟨comm, _, noZero⟩ := dom2
+  have ringR := CommRing.to_ring with comm
+  constructor
+  . intro h
+    obtain ⟨_, _, C, Cid, JIC⟩ := h
+    rw JIC
+    apply (idealProduct.least at R, I, C, I with comm, first, Cid, first).backward
+    intros x hx y hy
+    have yR := Ideal.mem_carrier at R, C, y with Cid, hy
+    exact Ideal.mul_right_mem at R, I, y, x with first, yR, hx
+  . intro sub
+    unfold IdealDvd
+    refine ⟨first, second, ?_⟩
+    by_cases iz : I = {Ring.zero(R)}
+    . have whole := Ideal.whole at R with ringR
+      refine ⟨Ring.carrier(R), whole, ?_⟩
+      rw iz
+      rw iz at first
+      rw (idealProduct.whole at R, {Ring.zero(R)} with comm, first)
+      rw iz at sub
+      apply Subset.antisymmetric
+      . exact sub
+      . intros z hz
+        have e := (singleton.membership at z, Ring.zero(R)).forward with hz
+        rw e
+        exact Ideal.zero_mem at R, J with second
+    . obtain ⟨L, Lid, c, cR, cnz, IL⟩ := tkL1d.ideal.invertible at R, I with dedekind, first, iz
+      have JLid := idealProduct.ideal at R, J, L with comm
+      have reflL : L ⊆ L
+        intros z hz
+        exact hz
+      have JLc : idealProduct(R, J, L) ⊆ ringMultiples(R, c)
+        rw ← IL
+        exact idealProduct.mono at R, J, L, I, L with comm, sub, reflL
+      obtain ⟨Cid, JLeq⟩ := tkL1d.idealProduct.factor_principal at R, c, idealProduct(R, J, L) with dedekind, cR, JLid, JLc
+      refine ⟨idealColon(R, idealProduct(R, J, L), ringMultiples(R, c)), Cid, ?_⟩
+      have cid := ringMultiples.ideal at R, c with comm, cR
+      have IC := idealProduct.ideal at R, I, idealColon(R, idealProduct(R, J, L), ringMultiples(R, c)) with comm
+      have h1 : idealProduct(R, ringMultiples(R, c), J) = idealProduct(R, idealProduct(R, I, L), J)
+        rw IL
+      have h2 := idealProduct.assoc at R, I, L, J with comm, first, Lid, second
+      have h3 := idealProduct.comm at R, L, J with comm, Lid, second
+      have h4 : idealProduct(R, I, idealProduct(R, J, L)) = idealProduct(R, I, idealProduct(R, ringMultiples(R, c), idealColon(R, idealProduct(R, J, L), ringMultiples(R, c))))
+        rw ← JLeq
+      have h5 := idealProduct.assoc at R, I, ringMultiples(R, c), idealColon(R, idealProduct(R, J, L), ringMultiples(R, c)) with comm, first, cid, Cid
+      have h6 := idealProduct.comm at R, I, ringMultiples(R, c) with comm, first, cid
+      have h7 := idealProduct.assoc at R, ringMultiples(R, c), I, idealColon(R, idealProduct(R, J, L), ringMultiples(R, c)) with comm, cid, first, Cid
+      have eq : idealProduct(R, ringMultiples(R, c), J) = idealProduct(R, ringMultiples(R, c), idealProduct(R, I, idealColon(R, idealProduct(R, J, L), ringMultiples(R, c))))
+        rw [h1, h2, h3, h4, ← h5, h6, h7]
+      have s1 : idealProduct(R, ringMultiples(R, c), J) ⊆ idealProduct(R, ringMultiples(R, c), idealProduct(R, I, idealColon(R, idealProduct(R, J, L), ringMultiples(R, c))))
+        rw eq
+        intros z hz
+        exact hz
+      have s2 : idealProduct(R, ringMultiples(R, c), idealProduct(R, I, idealColon(R, idealProduct(R, J, L), ringMultiples(R, c)))) ⊆ idealProduct(R, ringMultiples(R, c), J)
+        rw eq
+        intros z hz
+        exact hz
+      have a1 := tkL1d.idealProduct.principal_cancel at R, c, J, idealProduct(R, I, idealColon(R, idealProduct(R, J, L), ringMultiples(R, c))) with dedekind, cR, cnz, second, IC, s1
+      have a2 := tkL1d.idealProduct.principal_cancel at R, c, idealProduct(R, I, idealColon(R, idealProduct(R, J, L), ringMultiples(R, c))), J with dedekind, cR, cnz, IC, second, s2
+      exact Subset.antisymmetric with a1, a2
 
 -- Ideal.dvd_span_singleton
 theorem IdealDvd.span_singleton (I r : Set)
@@ -808,28 +1199,6 @@ proof
       linear_combination dz
     rw xy
     exact yY
-
--- Helper: a nonzero ideal has a nonzero element.
-theorem tkL1c.ideal.exists_ne_zero (I : Set)
-  requires ideal : Ideal(R, I)
-  requires nonzero : I ≠ {Ring.zero(R)}
-  shows ∃ x ∈ I, x ≠ Ring.zero(R)
-proof
-  by_contra none
-  apply nonzero
-  ext y
-  constructor
-  . intro hy
-    have yz : y = Ring.zero(R)
-      by_contra ne
-      apply none
-      exact ⟨y, hy, ne⟩
-    rw yz
-    exact singleton.self at Ring.zero(R)
-  . intro hy
-    have yz := (singleton.membership at y, Ring.zero(R)).forward with hy
-    rw yz
-    exact Ideal.zero_mem at R, I with ideal
 
 -- Helper: a product of nonzero ideals of a domain is nonzero.
 theorem tkL1c.idealProduct.ne_zero (I J : Set)
