@@ -20693,8 +20693,11 @@ function placedRing(kernel: Kernel, scope: SurfaceScope, operands: readonly Term
     placed.every(term => termTypeNames(kernel, term, scope).has(sorts[index]!)));
   if (sorted.length === 1) return sorted[0]!;
   if (sorted.length) return undefined;
+  // A graph's value is placed by its codomain or a fact, never by a rule
+  // about apply(f, x), whose premise on the graph is not checked here.
+  const graphValue = (term: Term): boolean => term.tag === "app" && term.args.length === 2 && shortName(term.fn) === "apply";
   const ruled = rings.filter((_, index) => sorts[index] !== undefined &&
-    placed.every(term => placementSorts(kernel, scope, term, [sorts[index]!]).length > 0));
+    placed.every(term => placementSorts(kernel, scope, term, [sorts[index]!], true, true, !graphValue(term)).length > 0));
   return ruled.length === 1 ? ruled[0] : undefined;
 }
 
