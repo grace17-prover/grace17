@@ -532,11 +532,11 @@ graph TD
 | GRH.Matrix.Determinant | 168 | 165 | 3 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
-| GRH.Measure.Bochner | 213 | 186 | 27 |
+| GRH.Measure.Bochner | 217 | 191 | 26 |
 | GRH.Measure.ChangeOfVariables | 31 | 4 | 27 |
 | GRH.Measure.Haar | 56 | 3 | 53 |
 | GRH.Measure.Lebesgue | 192 | 163 | 29 |
-| GRH.Measure.LIntegral | 199 | 187 | 12 |
+| GRH.Measure.LIntegral | 226 | 216 | 10 |
 | GRH.Measure.Product | 43 | 5 | 38 |
 | GRH.Measure.Spaces | 371 | 364 | 7 |
 | GRH.Measure.TkL2bSubstitution | 53 | 53 | 0 |
@@ -697,5 +697,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14562** | **10716** | **3846** |
+| **total** | **14593** | **10750** | **3843** |
 <!-- /blueprint-status -->
