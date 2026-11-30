@@ -596,6 +596,7 @@ graph TD
 | GRH.Proof.Endgame.PrimeError | 11 | 9 | 2 |
 | GRH.Proof.Endgame.tkA2Totient | 5 | 5 | 0 |
 | GRH.Proof.Endgame.tkE2Glue | 0 | 0 | 0 |
+| GRH.Proof.Endgame.tkE2ShortGlue | 0 | 0 | 0 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 1 | 0 |
 | GRH.Proof.Exchange.DefiniteChain | 11 | 8 | 3 |
 | GRH.Proof.Exchange.GridParameters | 0 | 0 | 0 |
@@ -612,6 +613,10 @@ graph TD
 | GRH.Proof.Heights.Heights | 40 | 35 | 5 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
+| GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
+| GRH.Proof.Rows.RowVolume | 15 | 9 | 6 |
+| GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
+| GRH.Proof.Rows.tkE2VolumeHeights | 10 | 8 | 2 |
 | GRH.Proof.Seesaw.BesselGeneric | 3 | 0 | 3 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 63 | 58 | 5 |
@@ -620,6 +625,10 @@ graph TD
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 1 | 0 | 1 |
 | GRH.Proof.Seesaw.tkE2LiftTyping | 1 | 0 | 1 |
+| GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
+| GRH.Proof.Selmer.FitFamily | 10 | 7 | 3 |
+| GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
+| GRH.Proof.Selmer.GoodLift | 15 | 12 | 3 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 8 | 0 | 8 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
@@ -675,6 +684,6 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **13991** | **10148** | **3843** |
-| GRH/Proof/Selmer/AuxPairs.g17 | failed | | line 347: unknown function vacuumDatum |
+| **total** | **14067** | **10203** | **3864** |
+| GRH/Proof/Endgame/tkAShortTools.g17 | failed | | line 1108: ramifiedColumnSet.span_short: named premise gens (CentralGens(P, D, L.N, L.choic |
 <!-- /blueprint-status -->
