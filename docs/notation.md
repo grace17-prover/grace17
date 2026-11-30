@@ -155,11 +155,38 @@ their full names and `ℝ`, `ℕ`, `ℤ`, `ℚ` work too. On a non-numeral, such
 (p[succ(i)]:R)` uses real order. The annotation is an elaboration hint and
 assumes no membership; operations still need carrier evidence in the proofs
 that use them. An annotation on a term lasts for the theorem whose
-statement or proof writes it, and one outside any theorem lasts for the rest
+statement or proof writes it, or for the `defunique` or `defchoose` whose
+generated theorems it is part of, and one outside these lasts for the rest
 of its module; it never changes how an importing module reads the same
-term. An unavailable typed numeral or a known conflicting number sort,
-`(n:R)` under `n : Nat`, is rejected, while a refinement such as
-`IntReal(x)` in a requirement leaves `(x:R)` allowed. The message for a
+term. An annotation checks a sort and never changes what a term means.
+A term whose context already places it in another number sort is an
+error naming both sorts: `(n:R)` under `n : Nat`, `(c:R)` beneath a
+binder `c ∈ ℕ` or under a fact `c ∈ ℕ` in scope, and `(f(a):R)` when
+`f` is declared with result sort `Nat`. A typing rule, whose premises
+may not hold at the term, does not count against an annotation. So is an
+annotation beside an operand of another sort in an equation, a
+comparison, or an operation, `(x:R) = n` or `(x:R) ≤ n` with `n`
+natural: the annotation does not coerce `n`. A declaration's signature
+places its arguments too: under `def wrap (n : Nat) : Set`, the argument
+of `wrap((x:R))` is placed in `Nat` by the parameter `n`, and the
+annotation is an error naming that parameter. Only an annotation written
+on the argument itself counts here, not one on the same variable
+elsewhere in the module, which may belong to another binder of that
+name. Every declaration with
+typed binders places its arguments this way, `(n : Nat)` and
+`(x : Real)` by their soft types and `(r ∈ ℝ)` by the sort whose carrier
+bounds it, and a graph places its index by its domain; a `Set`
+parameter, a refinement such as `NonnegativeReal`, and a bound that is
+the carrier of no number sort place nothing. An application inserts no
+coercion, so `(n:N)` as the argument of a `Real` parameter is an error
+as well; coercions such as `realNat` are inserted only beside operands
+in equations, comparisons, and operations. An annotated numeral, `(1:N)`
+as the argument of a `Real` parameter, selects the numeral written and
+stays natural, as a goal prints it. An annotation that agrees
+with the context is accepted and changes nothing, and one on a term the
+context places nowhere selects the reading, as above. A refinement such
+as `IntReal(x)` in a requirement leaves `(x:R)` allowed. An unavailable
+typed numeral is rejected; the message for a
 missing numeral names the module that declares it when that module is
 loaded, and says that no imported module declares one otherwise.
 
