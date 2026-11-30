@@ -20,6 +20,8 @@ import { runInNewContext } from "node:vm";
 import type { Formula, Term } from "./ast.ts";
 import { KernelError, type Kernel } from "./kernel.ts";
 import { auditTheoremAxioms } from "./axiom-audit.ts";
+import type { RecordAuditor } from "./audit-records.ts";
+import { storeAuditor } from "./module-store.ts";
 import { checkContinuing } from "./continued-check.ts";
 import {
   LibrarySearchWorkspace, moduleDocument, moduleNameOf, parseDeclarationHeader, parseHeaderBinders, scanSearchDeclarations,
@@ -1557,7 +1559,11 @@ function elaborate(params: Params) {
   });
 }
 
-function audit(workspace: Workspace, theorem: string) {
+function audit(workspace: Workspace, theorem: string, auditor?: RecordAuditor) {
+  if (auditor) {
+    const answered = recordAudit(auditor, theorem);
+    if (answered) return answered;
+  }
   const run = (name: string) => {
     const { ok: _ok, ...report } = auditWorkbenchTheorem(workspace.files, name, workspace.profile, workspace.entry, { moduleRoots: workspace.moduleRoots });
     return report;
@@ -1574,6 +1580,51 @@ function audit(workspace: Workspace, theorem: string) {
     try { return run(full); }
     catch (again) { throw auditError(again, full); }
   }
+}
+
+/**
+ * The audit of a theorem from the store's audit records, answering as the
+ * audit of the loaded workspace does, short names and unknown names
+ * included; undefined when the records cannot decide which theorem a short
+ * name denotes.
+ */
+function recordAudit(auditor: RecordAuditor, theorem: string) {
+  const report = auditor.audit(theorem);
+  if (report) return report;
+  const full = auditor.resolve(theorem);
+  if (full === undefined) return undefined;
+  if (full === null || full === theorem) throw new MachineError("unknown_theorem", `Unknown theorem: ${theorem}`, { theorem });
+  const resolved = auditor.audit(full);
+  if (resolved) return resolved;
+  throw new MachineError("unknown_theorem", `Unknown theorem: ${full}`, { theorem: full });
+}
+
+/**
+ * The auditor over an artifact store for a workspace whose every file is
+ * the module its path names under a root, as it stands on disk; undefined
+ * for any other workspace, or when the store cannot reproduce the audit of
+ * the loaded workspace, which then answers instead (a module that fails to
+ * check is reported from there too).
+ */
+function workspaceStoreAuditor(workspace: Workspace, store: string): RecordAuditor | undefined {
+  // An active file among several loads only its own closure.
+  if (workspace.entry && workspace.entry.length !== workspace.files.length) return undefined;
+  const roots = [...new Set([...(workspace.moduleRoots ?? []).map(root => resolve(root)), join(projectRoot, "lib")])];
+  const modules = new Map<string, string>();
+  for (const file of workspace.files) {
+    const path = resolve(file.name);
+    const module = scanModule(file.source ?? "", path, item => moduleNameFromPath(item, roots)).name;
+    if (!module) return undefined;
+    const relativePath = `${module.split(".").join("/")}.g17`;
+    const located = roots.map(root => resolve(root, relativePath)).find(candidate => existsSync(candidate));
+    if (located !== path) return undefined;
+    try { if (readFileSync(path, "utf8") !== file.source) return undefined; }
+    catch { return undefined; }
+    modules.set(file.name, module);
+  }
+  const entries = (workspace.entry ?? workspace.files.map(file => file.name)).map(name => modules.get(name)!);
+  try { return storeAuditor(entries, { roots, store, profile: workspace.profile }); }
+  catch { return undefined; }
 }
 
 /** The full name a short theorem name denotes in a workspace's environment, as `declaration` resolves it; undefined when none does. */
@@ -1595,12 +1646,14 @@ function auditError(error: unknown, theorem: string): unknown {
 
 function auditMethod(params: Params) {
   const workspace = workspaceParam(params);
+  const store = stringParam(params, "artifacts");
+  const auditor = store === undefined ? undefined : workspaceStoreAuditor(workspace, resolve(store));
   const names = stringsParam(params, "theorems");
   if (names) {
     // One environment, one entry per name in order; a name the environment
     // does not hold is an error entry, not a failure of the whole call.
     const audits = names.map(theorem => {
-      try { return audit(workspace, theorem); }
+      try { return audit(workspace, theorem, auditor); }
       catch (error) {
         if (error instanceof MachineError && error.code === "unknown_theorem") return { theorem, error: { code: error.code, message: error.message } };
         throw error;
@@ -1609,7 +1662,7 @@ function auditMethod(params: Params) {
     return { foundation: workspace.profile, audits };
   }
   const theorem = requiredString(params, "theorem");
-  return { foundation: workspace.profile, ...audit(workspace, theorem) };
+  return { foundation: workspace.profile, ...audit(workspace, theorem, auditor) };
 }
 
 function areaOf(key: string): string {
