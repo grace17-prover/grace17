@@ -9,7 +9,7 @@ status table in README.md (Cumulus has no admitted theorems).
 |---|---|---:|---:|---:|---:|---:|---:|
 | 1. The argument | Proof/*, Statements (src/New) | 71 | 24,608 | 846 | 757 | 89 | 680 |
 | 2. GRH-specific library | layer-4 groups (src/Lib) | 94 | 26,908 | 1,548 | 437 | 1,111 | 2,111 |
-| 3. General background | layers 2 and 3, bound for Cumulus | 79 | 249,506 | 9,859 | 8,988 | 871 | 2,323 |
+| 3. General background | layers 2 and 3, bound for Cumulus | 81 | 250,444 | 9,872 | 9,006 | 866 | 2,324 |
 | 4. Cumulus as it was | lib/ modules the proof uses | 546 | 134,757 | 8,142 | 8,142 | 0 | 1,320 |
 
 The GRH proof modulo background (tiers 1 and 2): 51,516 code lines, 2,394 theorems (1,194 proved).
