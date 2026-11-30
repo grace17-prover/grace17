@@ -199,6 +199,51 @@ export function termEquals(left: Term, right: Term): boolean {
   return left.args.every((item, index) => termEquals(item, right.args[index]!));
 }
 
+/**
+ * The outermost pair of corresponding subterms or subformulas at which two
+ * formulas differ, for a message; undefined when they are equal. A binder
+ * whose variable differs is reported whole.
+ */
+export function firstDifference(
+  left: Formula, right: Formula,
+): { readonly left: Term | Formula; readonly right: Term | Formula } | undefined {
+  if (formulaEquals(left, right)) return undefined;
+  const inTerms = (a: Term, b: Term): { left: Term; right: Term } => {
+    for (;;) {
+      if (a.tag !== "app" || b.tag !== "app" || a.fn !== b.fn || a.args.length !== b.args.length) return { left: a, right: b };
+      const index = a.args.findIndex((item, position) => !termEquals(item, b.args[position]!));
+      if (index < 0) return { left: a, right: b };
+      a = a.args[index]!;
+      b = b.args[index]!;
+    }
+  };
+  const inFormulas = (a: Formula, b: Formula): { left: Term | Formula; right: Term | Formula } => {
+    if (a.tag !== b.tag) return { left: a, right: b };
+    switch (a.tag) {
+      case "bottom": return { left: a, right: b };
+      case "eq": {
+        const other = b as typeof a;
+        return termEquals(a.left, other.left) ? inTerms(a.right, other.right) : inTerms(a.left, other.left);
+      }
+      case "pred": {
+        const other = b as typeof a;
+        if (a.pred !== other.pred || a.args.length !== other.args.length) return { left: a, right: b };
+        const index = a.args.findIndex((item, position) => !termEquals(item, other.args[position]!));
+        return index < 0 ? { left: a, right: b } : inTerms(a.args[index]!, other.args[index]!);
+      }
+      case "forall": case "exists": {
+        const other = b as typeof a;
+        return a.variable === other.variable ? inFormulas(a.body, other.body) : { left: a, right: b };
+      }
+      default: {
+        const other = b as typeof a;
+        return formulaEquals(a.left, other.left) ? inFormulas(a.right, other.right) : inFormulas(a.left, other.left);
+      }
+    }
+  };
+  return inFormulas(left, right);
+}
+
 function boundIndex(name: string, binders: readonly string[]): number {
   for (let index = binders.length - 1; index >= 0; index -= 1) {
     if (binders[index] === name) return binders.length - index - 1;

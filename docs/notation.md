@@ -220,8 +220,9 @@ typing rules and instances of the functions they apply give the reading
 and leave their premises as proof obligations: `cardinality(S) + twice(n)`
 is the natural sum by `cardinality.nat`, which types `cardinality(S)`
 under `Finite(S)`, whether or not the finiteness of `S` is in scope. A
-rule counts when its conclusion types the function at distinct variables
-and each premise is about those variables alone, `instance count.natural
+rule counts when its conclusion types the function at distinct variables,
+`Nat(cardinality(A))`, or places it in the carrier of a sort,
+`complexRe(z) ∈ ℝ`, and each premise is about those variables alone, `instance count.natural
 (xs : List(ℝ))` as much as `cardinality.nat`, and the rules of a function
 are found by its head, so the reading costs nothing until the proofs have
 failed. A rule with a premise that is no predicate, a section theorem
@@ -1331,7 +1332,8 @@ annotated literal, `(2:N)`, which is the natural two and fixes the
 operation it is an operand of as the natural one, so `(2:N) * j` is the
 natural product with `j` then expected natural; and a literal beside an
 operand placed in ℕ. An operand is placed in ℕ by its syntax (a binder
-`(j : Nat)`, a definition's declared result sort, as `length{A}(cs)`, the
+`(j : Nat)`, a datatype constructor, as `succ(k)`, a definition's declared
+result sort, as `length{A}(cs)`, the
 bound of a `defunique` or `defchoose`, as `(m ∈ ℕ)` places
 `rootMultiplicity(cs, r)`, or the value of a natural operation already
 read), by a fact in scope, `Nat(n)` or `n ∈ ℕ`, by a typing rule or
@@ -1351,3 +1353,28 @@ error, since `2 ≤ f(x)` with `f(x)` placed nowhere would compare the
 ring's two with a set under the natural order; the message names the two
 readings, `(2:N) ≤ f(x)` for the natural order and `R[2] ≤ f(x)` for the
 ring's numeral, and `x < 1` on an element `x ∈ A` keeps the ring's one.
+
+With several rings in scope a bare literal is not tied to any of them, and
+the operands beside it decide. An operand placed in ℕ makes the literal
+natural, so `succ(k) + 1` is the natural sum, `1 ≤ succ(k)` the natural
+order, and `length{A}(cs) + 1 = 2` a natural equation, with the rings ℂ
+and ℝ both in scope. Operands placed in the sort of exactly one ring's
+carrier select that ring's notation: `x + 1` under `(x : Real)` is the real
+sum, and with a typing rule `complexRe.real` concluding `complexRe(z) ∈
+ℝ` from `z ∈ ℂ`, `1 ≤ complexRe(z)` is the real order and `complexRe(z) +
+1` the real sum. The operands' placement takes precedence over the
+lexical ring scope, in a section with one ring as with several; the scope
+decides only for a literal beside nothing placed. Numerals alone, `1 + 1 =
+2`, an operand placed nowhere, `s + 1` with `s` a plain set, and operands
+placed in two rings' sorts are an error naming the spellings `ℂ[…]` and
+`R[…]` that select a ring. Placement is the compositional reading of the
+operands: the syntax first (a binder, an annotation, a declared result
+sort or codomain, a constructor, the value of an operation already read),
+then a fact in scope, then a typing rule found by the head of the function
+the operand applies, whose conclusion `S(f(x…))` or `f(x…) ∈ C`, with `C`
+the carrier of the sort `S`, gives the sort without its premises being
+checked or another rule being chained. The value `u(n)` of a graph is
+placed by the graph's codomain or a fact, never by a rule about every
+graph value, whose premise on the graph is not checked here. An annotation still only checks:
+`(1:R) ≤ complexRe(z)` reads as `1 ≤ complexRe(z)` does, and
+`(succ(k):R)` is an error naming the sort `Nat` the constructor gives.
