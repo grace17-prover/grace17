@@ -305,7 +305,7 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 32 | 12 | 20 |
+| GRH.Adelic.Adeles | 38 | 21 | 17 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
 | GRH.Adelic.Adeles.CoprimeValuation | 49 | 4 | 45 |
@@ -315,7 +315,7 @@ graph TD
 | GRH.Adelic.Adeles.OneSidedPoisson | 5 | 0 | 5 |
 | GRH.Adelic.Adeles.RationalPoints | 20 | 0 | 20 |
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
-| GRH.Adelic.CuspForms | 36 | 27 | 9 |
+| GRH.Adelic.CuspForms | 41 | 34 | 7 |
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
 | GRH.Adelic.CuspForms.ClassReps | 13 | 0 | 13 |
 | GRH.Adelic.CuspForms.Definite | 22 | 12 | 10 |
@@ -391,7 +391,7 @@ graph TD
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
-| GRH.ClassField.HeckeCharacter | 93 | 72 | 21 |
+| GRH.ClassField.HeckeCharacter | 93 | 73 | 20 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
 | GRH.ClassField.Ideles | 40 | 0 | 40 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
@@ -534,11 +534,11 @@ graph TD
 | GRH.Matrix.Determinant | 168 | 165 | 3 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
-| GRH.Measure.Bochner | 213 | 186 | 27 |
+| GRH.Measure.Bochner | 217 | 191 | 26 |
 | GRH.Measure.ChangeOfVariables | 31 | 4 | 27 |
 | GRH.Measure.Haar | 56 | 3 | 53 |
 | GRH.Measure.Lebesgue | 192 | 163 | 29 |
-| GRH.Measure.LIntegral | 199 | 187 | 12 |
+| GRH.Measure.LIntegral | 226 | 216 | 10 |
 | GRH.Measure.Product | 43 | 5 | 38 |
 | GRH.Measure.Spaces | 371 | 364 | 7 |
 | GRH.Measure.TkL2bSubstitution | 53 | 53 | 0 |
@@ -546,7 +546,7 @@ graph TD
 | GRH.Normed.Groups | 210 | 200 | 10 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
-| GRH.NumberField.Adeles | 80 | 66 | 14 |
+| GRH.NumberField.Adeles | 85 | 73 | 12 |
 | GRH.NumberField.Basic | 144 | 129 | 15 |
 | GRH.NumberField.CM | 41 | 30 | 11 |
 | GRH.NumberField.Dedekind | 122 | 81 | 41 |
@@ -570,7 +570,8 @@ graph TD
 | GRH.Proof.Columns.JetExponentBound | 7 | 0 | 7 |
 | GRH.Proof.Columns.LocalStatement | 5 | 0 | 5 |
 | GRH.Proof.Columns.MarkedPrimeType | 1 | 0 | 1 |
-| GRH.Proof.Columns.SizeEstimates | 29 | 26 | 3 |
+| GRH.Proof.Columns.SizeEstimates | 41 | 38 | 3 |
+| GRH.Proof.Columns.tkC2BudgetArith | 18 | 18 | 0 |
 | GRH.Proof.Columns.tkE2ModuleIndex | 1 | 0 | 1 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
 | GRH.Proof.Curve.ConjugateGenerator | 3 | 0 | 3 |
@@ -606,7 +607,7 @@ graph TD
 | GRH.Proof.Endgame.ShortAndEnough | 69 | 67 | 2 |
 | GRH.Proof.Endgame.tkA2Padic | 8 | 8 | 0 |
 | GRH.Proof.Endgame.tkA2Totient | 5 | 5 | 0 |
-| GRH.Proof.Endgame.tkAShortTools | 38 | 37 | 1 |
+| GRH.Proof.Endgame.tkAShortTools | 38 | 38 | 0 |
 | GRH.Proof.Endgame.tkE2Glue | 0 | 0 | 0 |
 | GRH.Proof.Endgame.tkE2ShortGlue | 0 | 0 | 0 |
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
@@ -618,17 +619,18 @@ graph TD
 | GRH.Proof.Filling.FillingTheorem | 23 | 20 | 3 |
 | GRH.Proof.Filling.PoincareSeries | 15 | 13 | 2 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
-| GRH.Proof.Forward.Automorphic | 1 | 0 | 1 |
+| GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
 | GRH.Proof.Forward.Characters | 0 | 0 | 0 |
 | GRH.Proof.Forward.Jets | 0 | 0 | 0 |
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
 | GRH.Proof.Forward.Theta | 0 | 0 | 0 |
+| GRH.Proof.Forward.tkS4SeesawCongr | 77 | 77 | 0 |
 | GRH.Proof.Heights.Heights | 40 | 35 | 5 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
-| GRH.Proof.Rows.RowVolume | 15 | 9 | 6 |
+| GRH.Proof.Rows.RowVolume | 15 | 10 | 5 |
 | GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 10 | 8 | 2 |
 | GRH.Proof.Seesaw.BesselGeneric | 3 | 2 | 1 |
@@ -669,6 +671,7 @@ graph TD
 | GRH.SpecialFunctions.More | 124 | 119 | 5 |
 | GRH.Statements | 7 | 6 | 1 |
 | GRH.Topology.Compactness | 100 | 91 | 9 |
+| GRH.Topology.Density | 6 | 6 | 0 |
 | GRH.Topology.Filters | 117 | 117 | 0 |
 | GRH.Topology.Groups | 62 | 39 | 23 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
@@ -695,11 +698,11 @@ graph TD
 | GRH.Weil.Periods.DegreeAndUnipotent | 12 | 8 | 4 |
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
 | GRH.Weil.Projections | 7 | 0 | 7 |
-| GRH.Weil.QuadCycloWeil | 17 | 11 | 6 |
+| GRH.Weil.QuadCycloWeil | 31 | 28 | 3 |
 | GRH.Weil.RealData | 13 | 0 | 13 |
 | GRH.Weil.Unramified | 14 | 7 | 7 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14738** | **10916** | **3822** |
+| **total** | **14912** | **11107** | **3805** |
 <!-- /blueprint-status -->
