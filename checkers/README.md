@@ -35,7 +35,10 @@ Each checker has two entry points:
   strict end-to-end check. It constructs the named foundation itself, replays
   every dependency artifact and every admission event of the module, checks
   every embedded theorem batch, and requires the final environment digest.
-  A trusted `.g17env` snapshot is never accepted as a foundation.
+  A trusted `.g17env` snapshot is never accepted as a foundation. The Rust
+  checker also takes `--closure DIRECTORY`, which checks every module of a
+  module store's closure over its own imports, and a store's foundation
+  image as `--foundation` (see [its README](rust/README.md)).
 
 Exit status 0 means accepted; status 1 means rejected or unable to complete,
 including a resource limit. There is no partial acceptance and no fallback

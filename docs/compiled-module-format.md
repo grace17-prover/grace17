@@ -232,6 +232,13 @@ and checks `resultEnvironment`. The reference functions are
 `replaySeparateKernelModuleExact`. The chain form of section 7 remains the
 format of the distributed whole-library artifact.
 
+The Rust checker replays a whole store this way in one process
+(`g17c_check --closure`, see `checkers/rust/README.md`): it replays the
+foundation image on the bare axioms, then each module of the root's
+closure in its listed order, each over a base assembled from the
+declarations its closure's replays added, and checks every module's base
+and result digests.
+
 `src/module-store.ts` is the build driver. `g17 build lib/Grace/Cumulus.g17`
 writes `<Module.Name>.g17a` into the artifact store, by default the user's
 cache directory and otherwise the `--artifacts` directory, a JSON record holding the compiled module,

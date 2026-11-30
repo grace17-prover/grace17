@@ -3,7 +3,8 @@
 The Rust implementation covers **all 30 G17M v4 opcodes** and **all admission
 operations of the current G17C v3 format**. It independently constructs the
 ZF, ZFC, or ZFG foundation, checks declaration proof obligations, and replays
-the complete Cumulus library. It implements the transition system of
+the complete Cumulus library, as one artifact or module by module from a
+module store. It implements the transition system of
 [checker semantics](../../docs/checker-semantics.md) and shares no code with
 the TypeScript kernel or with the Python and OCaml checkers.
 
@@ -38,6 +39,33 @@ result of foundation construction; a `.g17env` snapshot is never accepted in
 its place. Repeat `--dependency` for every artifact in the dependency
 closure; they are replayed in the root module's declared order.
 
+A module store holds one artifact per module, each compiled over its own
+import closure rather than over a global prefix (see
+[closure artifacts](../../docs/compiled-module-format.md#closure-artifacts)).
+`--closure DIRECTORY` checks every module of such a closure in one process:
+
+```sh
+node bin/g17.ts build lib/Grace/Cumulus.g17 --artifacts build/modules
+build/rust/g17c_check build/modules/Grace.Cumulus.g17a \
+  --foundation build/modules/foundation.ZFG.g17f --closure build/modules --json
+```
+
+The foundation file there is the store's foundation image: the bootstrap
+prelude as compiled events, which the checker replays and checks on the
+profile it constructs from the bare axioms, as it replays a module. Each
+module of the root's dependency list, in its listed order, and then the
+root is read from the directory as `<Module>.g17c` or as the store's
+`<Module>.g17a`, whose `compiled` field is the G17C module and whose other
+fields no checker reads. Its content digest must be the one the root lists.
+The module is replayed exactly over the foundation plus its own closure:
+the checker assembles that base from the declarations each closure module's
+replay added, under the freshness conditions the replay itself checks, then
+requires the module's `baseEnvironment`, replays every event, and requires
+its `resultEnvironment`. Only those added declarations stay in memory, not
+the artifacts or their proofs, so memory grows with the library's
+statements rather than with its proofs. With `--json` the result lists each
+module with its content digest and result environment.
+
 Exit status 0 means accepted. Status 1 means the input was rejected or
 checking could not complete, including a resource limit. There is no
 "unsupported" acceptance path and no fallback to another checker. With
@@ -50,7 +78,8 @@ counts it checked, or `{"ok":false,"checker":"grace17-rust","message":...}`.
 the proof to that environment, and the environment's axioms and earlier
 theorems are logical input. `g17c_check` is the stronger end-to-end result:
 foundation construction, every declaration event, every theorem batch,
-every dependency receipt, and the final environment digest are all checked.
+every dependency receipt, and the final environment digest are all checked;
+with `--closure`, so are the base and result digests of every module.
 
 The implementation checks empty contexts at exported roots, bound-variable
 scope, ordered branch contexts, substitutions, eigenvariable conditions, and
