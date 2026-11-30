@@ -115,6 +115,10 @@ algebra, classes as predicates with a distinguished element variable,
 relations and equivalence relations with their quotients, set-theoretic
 function graphs with identity, composition, and bijections, and the
 consequences of Foundation, from membership induction to the rank function.
+`Relation.TransitiveClosure` builds the least transitive relation containing
+a relation, and `Relation.TransitiveReduction` the pairs with no point
+between them, the least relation with the same closure when the relation is
+acyclic and finitely many points lie between any two.
 Von Neumann ordinals are a defined class, and the cumulative hierarchy `V` is
 built by transfinite recursion, with the theorem that every set belongs to
 the stage indexed by its rank. See [ordinals](ordinals.md) for the ordinal
