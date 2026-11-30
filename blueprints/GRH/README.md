@@ -305,7 +305,7 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 32 | 12 | 20 |
+| GRH.Adelic.Adeles | 38 | 21 | 17 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
 | GRH.Adelic.Adeles.CoprimeValuation | 49 | 4 | 45 |
@@ -390,7 +390,7 @@ graph TD
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
-| GRH.ClassField.HeckeCharacter | 93 | 72 | 21 |
+| GRH.ClassField.HeckeCharacter | 93 | 73 | 20 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
 | GRH.ClassField.Ideles | 40 | 0 | 40 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
@@ -545,7 +545,7 @@ graph TD
 | GRH.Normed.Groups | 210 | 200 | 10 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
-| GRH.NumberField.Adeles | 80 | 66 | 14 |
+| GRH.NumberField.Adeles | 85 | 73 | 12 |
 | GRH.NumberField.Basic | 89 | 66 | 23 |
 | GRH.NumberField.CM | 41 | 30 | 11 |
 | GRH.NumberField.Dedekind | 122 | 81 | 41 |
@@ -668,6 +668,7 @@ graph TD
 | GRH.SpecialFunctions.More | 124 | 119 | 5 |
 | GRH.Statements | 7 | 6 | 1 |
 | GRH.Topology.Compactness | 100 | 91 | 9 |
+| GRH.Topology.Density | 6 | 6 | 0 |
 | GRH.Topology.Filters | 117 | 117 | 0 |
 | GRH.Topology.Groups | 62 | 39 | 23 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
@@ -700,5 +701,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14653** | **10821** | **3832** |
+| **total** | **14670** | **10844** | **3826** |
 <!-- /blueprint-status -->
