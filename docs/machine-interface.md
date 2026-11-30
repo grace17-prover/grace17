@@ -773,9 +773,24 @@ mechanisms used; `classicalLogic` whether double-negation elimination
 occurs; `unavailable` any missing provenance, which makes `complete` false.
 A `sorry` is an axiom and appears here. The checked environment is kept
 between calls on the same workspace, so a run of audits after a check costs
-milliseconds each in `serve`; a one-shot `g17 audit` process loads the
-environment every time, which is why many audits belong in one
-`check --json --audit` or one `audit` with `theorems`.
+milliseconds each in `serve`.
+
+With `artifacts`, an artifact store directory, the audit is compositional:
+when every workspace file is the module its path names under a module root,
+as it stands on disk, the audit combines the per-module
+[audit records](compiled-module-format.md#audit-records) of the store along
+the import graph instead of loading the closure, and checks only the
+modules whose records are missing or stale. Each record is read off its
+module checked over its own imports, as the store checks it, so the result
+is the audit of the loaded workspace, short names and unknown names
+included, except where a tactic in that load used a declaration of a module
+that the importing module does not import but the load brought in earlier;
+a workspace of other files, a module that fails to check, or a short name
+the records cannot resolve on their own is audited by loading the
+workspace. `g17 audit` passes the store its settings name (`--artifacts`,
+`--store`, the environment, or the configuration), and otherwise the
+default store that `g17 build` writes, so a second audit over an unchanged
+closure reads records only.
 
 ```json
 {"foundation": "ZFG", "theorem": "Probe.image_in", "complete": true,
