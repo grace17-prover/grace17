@@ -18861,7 +18861,8 @@ function parseFormula(
         notationOperandTypes(item).filter((type): type is string => type !== undefined)))];
       const valueSorts = (term: Term): ReadonlySet<string> =>
         sortsUnknown && exactTyped.length === 0 && term.tag === "app" && term.args.length > 0 && !numeral(term)
-          ? new Set(functionValueSorts(kernel, term, typedSorts, scopeVisibility(kernel, scope), scope.localFormulas?.() ?? []))
+          ? new Set(functionValueSorts(kernel, term, typedSorts, scopeVisibility(kernel, scope), scope.localFormulas?.() ?? [],
+            carrierSorter(kernel, scope)))
           : new Set();
       const leftValueSorts = valueSorts(left);
       const rightValueSorts = valueSorts(right);
@@ -19424,6 +19425,43 @@ function harmonizeCoercedEquation(
 }
 
 /**
+ * The sort a datatype's constructor places its values in, `Nat` for
+ * `succ(n)` and `zero`, by the datatype record; a constructor of a
+ * datatype with parameters places nothing here. Read once per kernel and
+ * datatype count.
+ */
+const constructorSorts = new WeakMap<Kernel, { readonly count: number; readonly sorts: ReadonlyMap<string, string> }>();
+function constructorSort(kernel: Kernel, fn: string): string | undefined {
+  let cached = constructorSorts.get(kernel);
+  if (cached?.count !== kernel.datatypes.size) {
+    const sorts = new Map<string, string>();
+    for (const record of kernel.datatypes.values()) {
+      if (record.parameters?.length || kernel.predicates.get(record.predicate) !== 1) continue;
+      for (const constructor of record.constructors) sorts.set(constructor.name, record.predicate);
+    }
+    cached = { count: kernel.datatypes.size, sorts };
+    constructorSorts.set(kernel, cached);
+  }
+  return cached.sorts.get(fn);
+}
+
+/** The sort of a carrier, for a typing rule that concludes membership in it, cached per scope. */
+const carrierSorters = new WeakMap<SurfaceScope, (carrier: Term) => string | undefined>();
+function carrierSorter(kernel: Kernel, scope: SurfaceScope): (carrier: Term) => string | undefined {
+  let sorter = carrierSorters.get(scope);
+  if (!sorter) {
+    const known = new Map<string, string | undefined>();
+    sorter = carrier => {
+      const key = termCanonical(carrier);
+      if (!known.has(key)) known.set(key, carrierSortName(kernel, scope, carrier));
+      return known.get(key);
+    };
+    carrierSorters.set(scope, sorter);
+  }
+  return sorter;
+}
+
+/**
  * The sorts among `sorts` that place `term` with no proof search: its
  * syntactic sorts, a typing rule or instance for the function it applies,
  * a membership fact in a bounded carrier, or a local equation to a term so
@@ -19443,8 +19481,14 @@ function placementSorts(
   const types = termTypeNames(kernel, term, scope, annotations);
   for (const sort of sorts) if (types.has(sort)) found.add(sort);
   if (found.size) return [...found];
+  const constructed = term.tag === "app" ? constructorSort(kernel, term.fn) : undefined;
+  if (constructed !== undefined && sorts.includes(constructed)) return [constructed];
   const facts = scope.localFormulas?.() ?? [];
-  if (rules) for (const sort of functionValueSorts(kernel, term, sorts, scopeVisibility(kernel, scope), facts)) found.add(sort);
+  if (rules) {
+    for (const sort of functionValueSorts(kernel, term, sorts, scopeVisibility(kernel, scope), facts, carrierSorter(kernel, scope))) {
+      found.add(sort);
+    }
+  }
   if (found.size) return [...found];
   for (const fact of facts) {
     if (fact.tag === "pred" && fact.pred === "in" && fact.args.length === 2 && termEquals(fact.args[0]!, term)) {
@@ -19637,7 +19681,18 @@ function harmonizeTypedNumerals(
   // parsing. In particular, (0 : Nat) must not become an ambient ring's zero.
   const untypedNumeral = (term: Term): boolean =>
     naturalValue(term) !== undefined && !notationResultTypes.has(term);
-  if (scope.rings?.length && (untypedNumeral(left) || untypedNumeral(right))) {
+  // A numeral beside an operand that no ring in scope places but its
+  // sort does, `length(cs) + 1 = 2` among the rings ℂ and ℝ, takes the
+  // operand's sort below rather than a ring's. An operand built from
+  // numerals alone, `1 + 1`, places nothing.
+  const literal = (term: Term): boolean => naturalValue(term) !== undefined ||
+    (term.tag === "app" && notationResultTypes.has(term) && term.args.every(literal));
+  const outsideRings = (): boolean => {
+    const other = untypedNumeral(left) ? right : left;
+    return !literal(other) && !placedRing(kernel, scope, [left, right]) &&
+      placementSorts(kernel, scope, other, ["Nat"]).length > 0;
+  };
+  if (scope.rings?.length && (untypedNumeral(left) || untypedNumeral(right)) && !outsideRings()) {
     const ring = selectRing(kernel, scope, [left, right], line,
       () => formatTerm(untypedNumeral(left) ? left : right, { reparse: true }));
     return [untypedNumeral(left) ? ringNumeral(kernel, scope, left, ring, line) : left,
@@ -20605,6 +20660,35 @@ function rejectUnplacedRingComparison(
 }
 
 /**
+ * The ring among several in scope whose carrier the operands are placed
+ * in, as selectRing reads it, or undefined when none or several are. A
+ * fact or a ring numeral decides first, then the operands' sorts by their
+ * syntax, and only then their placement by a datatype constructor, a
+ * typing rule found by the head of the function they apply, a membership
+ * fact, or a local equation, so that `complexRe(z) + 1` is the real sum
+ * by `complexRe(z) ∈ ℝ` under `z ∈ ℂ`.
+ */
+function placedRing(kernel: Kernel, scope: SurfaceScope, operands: readonly Term[]): RingNotation | undefined {
+  const rings = scope.rings ?? [];
+  if (rings.length === 1) return rings[0]!;
+  const facts = scope.localFormulas?.() ?? [];
+  const inRing = (term: Term, ring: RingNotation): boolean => ringMember(term, ring, facts);
+  const candidates = rings.filter(ring => operands.every(term => naturalValue(term) !== undefined || inRing(term, ring)));
+  if (candidates.length === 1) return candidates[0]!;
+  if (candidates.length) return undefined;
+  const placed = operands.filter(term => naturalValue(term) === undefined);
+  if (!placed.length) return undefined;
+  const sorts = rings.map(ring => carrierSortName(kernel, scope, ring.carrier));
+  const sorted = rings.filter((_, index) => sorts[index] !== undefined &&
+    placed.every(term => termTypeNames(kernel, term, scope).has(sorts[index]!)));
+  if (sorted.length === 1) return sorted[0]!;
+  if (sorted.length) return undefined;
+  const ruled = rings.filter((_, index) => sorts[index] !== undefined &&
+    placed.every(term => placementSorts(kernel, scope, term, [sorts[index]!]).length > 0));
+  return ruled.length === 1 ? ruled[0] : undefined;
+}
+
+/**
  * The ring notation an operation reads under: the one in scope, or among
  * several the one whose carrier the operands are placed in by a fact or
  * a numeral, else by their sorts, `-b` under `(b : Real)` being the
@@ -20614,20 +20698,9 @@ function rejectUnplacedRingComparison(
 function selectRing(
   kernel: Kernel, scope: SurfaceScope, operands: readonly Term[], line: number, written: () => string,
 ): RingNotation {
+  const ring = placedRing(kernel, scope, operands);
+  if (ring) return ring;
   const rings = scope.rings ?? [];
-  if (rings.length === 1) return rings[0]!;
-  const facts = scope.localFormulas?.() ?? [];
-  const inRing = (term: Term, ring: RingNotation): boolean => ringMember(term, ring, facts);
-  const candidates = rings.filter(ring => operands.every(term => naturalValue(term) !== undefined || inRing(term, ring)));
-  if (candidates.length === 1) return candidates[0]!;
-  if (candidates.length === 0) {
-    const sorted = rings.filter(ring => {
-      const sort = carrierSortName(kernel, scope, ring.carrier);
-      return sort !== undefined && operands.some(term => naturalValue(term) === undefined) &&
-        operands.every(term => naturalValue(term) !== undefined || termTypeNames(kernel, term, scope).has(sort));
-    });
-    if (sorted.length === 1) return sorted[0]!;
-  }
   const text = written();
   throw new SurfaceError(line,
     `ambiguous ring notation in ${text}: the rings ${rings.map(r => r.name).join(" and ")} are in scope and ` +
