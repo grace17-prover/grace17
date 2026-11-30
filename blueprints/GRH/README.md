@@ -478,9 +478,10 @@ graph TD
 | GRH.General.Groups.VirtualCharacters | 25 | 0 | 25 |
 | GRH.General.LinearAlgebra.AdelicRingDefs | 34 | 0 | 34 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
-| GRH.General.LinearAlgebra.ExpSurjective | 35 | 0 | 35 |
+| GRH.General.LinearAlgebra.ExpSurjective | 35 | 1 | 34 |
 | GRH.General.LinearAlgebra.ExtendColumns | 25 | 0 | 25 |
 | GRH.General.LinearAlgebra.HaarUnique | 38 | 0 | 38 |
+| GRH.General.LinearAlgebra.Hadamard | 16 | 16 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
@@ -503,7 +504,7 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.SchurModule | 21 | 0 | 21 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
-| GRH.GLn.WeightRep | 11 | 3 | 8 |
+| GRH.GLn.WeightRep | 20 | 13 | 7 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
 | GRH.Integral | 153 | 153 | 0 |
@@ -553,7 +554,8 @@ graph TD
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 69 | 39 | 30 |
 | GRH.NumberField.QuadCyclotomicSplitting | 3 | 0 | 3 |
-| GRH.Padic.Cp | 40 | 21 | 19 |
+| GRH.Padic.Cp | 51 | 31 | 20 |
+| GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Numbers | 111 | 74 | 37 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
 | GRH.Padic.tkL3Roots | 4 | 4 | 0 |
@@ -704,5 +706,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14912** | **11107** | **3805** |
+| **total** | **14958** | **11154** | **3804** |
 <!-- /blueprint-status -->
