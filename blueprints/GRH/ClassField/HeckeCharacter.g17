@@ -2640,6 +2640,266 @@ proof
   unfold call2
   exact closed
 
+-- Section: Helpers for the absolute value of characters (tkL3c)
+section AbsHelpers
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- pow_eq_one_iff_of_nonneg (Mathlib) for ℝ: a ≥ 0 and a^(n+1) = 1 give
+-- a = 1.
+theorem tkL3c.real.eq_one_of_pow (a : Real, n : Nat)
+  requires nonneg : realZero ≤ a
+  requires power : R[a ^ succ(n)] = realOne
+  shows a = realOne
+proof
+  have trichotomy := realLess.trichotomy at a, realOne
+  rcases trichotomy with less | same | greater
+  . have small := realPowers.lt_one at a, n with nonneg, less
+    rw power at small
+    exfalso
+    linarith
+  . exact same
+  . have large := realPowers.gt_one at a, n with greater
+    rw power at large
+    exfalso
+    linarith
+
+-- |z| = 1 when z z̄ = 1 (Complex.normSq_eq_one).
+theorem tkL3c.complexAbs.of_mul_conj (z : Set)
+  requires hz : z ∈ complexCarrier
+  requires unit : ℂ[z * complexConj(z)] = complexOne
+  shows complexAbs(z) = realOne
+proof
+  have product := complexConj.mul_self with hz
+  rw unit at product
+  have one := complexOfReal.one
+  have normReal : Real(complexNormSquared(z)) by typecheck
+  have same : complexOfReal(R[1]) = complexOfReal(complexNormSquared(z))
+    rw one
+    exact product
+  have normOne := complexOfReal.injective with same
+  have nonnegative : R[0] ≤ R[1] by exact realLess.implies_le with realZero.lt_one
+  have square : R[1 * 1] = complexNormSquared(z)
+    rw ← normOne
+    ring
+  exact complexAbs.unique with hz, nonnegative, square
+
+-- |z^e| = 1 for |z| = 1 and an integer e (norm_zpow).
+theorem tkL3c.complexIntPow.abs_one (z e : Set)
+  requires hz : z ∈ complexCarrier
+  requires he : e ∈ ℤ
+  requires unit : complexAbs(z) = realOne
+  shows complexAbs(complexIntPow(z, e)) = realOne
+proof
+  have eInt : Integer(e) by exact he
+  obtain ⟨n, nNat, sign⟩ := Integer.signed_natural at e with eInt
+  cases sign with positive | negative
+  . rw [positive, (tkL3b.complexIntPow.of_nat at z, n with hz),
+      (complexAbs.pow at z, n with hz), unit]
+    exact monoidPow.unit with realMul.monoid
+  . have invIn := complexInv.member with hz
+    have invConj := complexAbs.inv_eq_conj with hz, unit
+    have conjAbs := complexAbs.conj with hz
+    rw [negative, (tkL3b.complexIntPow.of_neg at z, n with hz),
+      (complexAbs.pow at complexInv(z), n with invIn), invConj, conjAbs, unit]
+    exact monoidPow.unit with realMul.monoid
+
+-- A product of finitely many complex numbers of absolute value 1 has
+-- absolute value 1 (norm_prod).
+theorem tkL3c.indexedProduct.abs_one (w f : Set, k : Nat)
+  shows (∀ i ∈ k, w(f(i)) ∈ complexCarrier ∧ complexAbs(w(f(i))) = realOne) →
+    indexedRingProduct(w, f, complexMul, complexOne, k) ∈ complexCarrier ∧
+    complexAbs(indexedRingProduct(w, f, complexMul, complexOne, k)) = realOne
+proof
+  induction k
+  | zero =>
+    intro values
+    rw indexedRingProduct
+    exact ⟨complexOne.member, complexAbs.one⟩
+  | succ(j) using ih =>
+    intro values
+    have prefix : ∀ i ∈ j, w(f(i)) ∈ complexCarrier ∧ complexAbs(w(f(i))) = realOne
+      intros i before
+      have included := membership.into_successor at i, j with *
+      exact values with i, included
+    obtain ⟨pIn, pAbs⟩ := ih with prefix
+    have lastIndex := membership.self_successor at j with *
+    obtain ⟨lIn, lAbs⟩ := values with j, lastIndex
+    have product := complexAbs.mul with pIn, lIn
+    rw indexedRingProduct
+    refine ⟨?_, ?_⟩
+    . typecheck
+    . rw [product, pAbs, lAbs]
+      ring
+
+theorem tkL3c.charProduct.abs_one (D w : Set)
+  requires finite : Finite(D)
+  requires weights : FunctionBetween(w, D, complexCarrier)
+  requires unit : ∀ x ∈ D, complexAbs(w(x)) = realOne
+  shows complexAbs(charProduct(D, w)) = realOne
+proof
+  have parts := tkL3.complex.comm_parts
+  have selected := finiteRingProduct.selected at D, complexCarrier, complexAdd, complexZero,
+    complexNeg, complexMul, complexOne, w with parts, finite, weights
+  obtain ⟨n, natural, f, enumeration, equation⟩ := selected.right
+  have injective := Bijective.injective with enumeration
+  have function := Injective.function with injective
+  have values : ∀ i ∈ n, w(f(i)) ∈ complexCarrier ∧ complexAbs(w(f(i))) = realOne
+    intros i hi
+    have member := FunctionBetween.apply_closed with function, hi
+    have value := FunctionBetween.apply_closed with weights, member
+    exact ⟨value, (unit with f(i), member)⟩
+  obtain ⟨_, absOne⟩ := tkL3c.indexedProduct.abs_one at w, f, n with values
+  unfold charProduct
+  rw equation
+  exact absOne
+
+end AbsHelpers
+
+-- The cosets of the powers of g.
+def tkL3cPowerCosets (G H g : Set) : Set :=
+  { (n, leftCoset(G, groupPow(G, g, n), H)) | n ∈ ℕ }
+
+-- With finitely many cosets of H ∋ 1, some positive power of g lies in H
+-- (the pigeonhole step of isOfFinOrder_of_finite for G ⧸ H).
+theorem tkL3c.leftCosets.exists_pow_mem (G H g : Set)
+  requires group : Group(G)
+  requires unit : Group.one(G) ∈ H
+  requires inside : H ⊆ Group.carrier(G)
+  requires finite : Finite(leftCosets(G, H))
+  requires hg : g ∈ Group.carrier(G)
+  shows ∃ k, Nat(k) ∧ (0:N) < k ∧ groupPow(G, g, k) ∈ H
+proof
+  have values : ∀ n ∈ ℕ, leftCoset(G, groupPow(G, g, n), H) ∈ leftCosets(G, H)
+    intros n hn
+    have nNat := nat.omega.backward with hn
+    have gn : groupPow(G, g, n) ∈ Group.carrier(G) := Group.pow_mem with group, hg
+    exact leftCosets.coset_member with gn
+  have shape : ∀ p ∈ tkL3cPowerCosets(G, H, g), ∃ a ∈ ℕ, ∃ b ∈ leftCosets(G, H), p = (a, b)
+    intros p hp
+    simp [tkL3cPowerCosets] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m, mIn, leftCoset(G, groupPow(G, g, m), H), (values with m, mIn), rfl⟩
+  have total : ∀ a ∈ ℕ, ∃ b ∈ leftCosets(G, H), (a, b) ∈ tkL3cPowerCosets(G, H, g)
+    intros a aIn
+    refine ⟨leftCoset(G, groupPow(G, g, a), H), (values with a, aIn), ?_⟩
+    simp [tkL3cPowerCosets]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ tkL3cPowerCosets(G, H, g) →
+      (a, c) ∈ tkL3cPowerCosets(G, H, g) → b = c
+    intros a b c ab ac
+    simp [tkL3cPowerCosets] at ab
+    simp [tkL3cPowerCosets] at ac
+    obtain ⟨m, _, abEq⟩ := ab
+    obtain ⟨k, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have fn := tkF.graph.function with shape, total, functional
+  have apply : ∀ n ∈ ℕ, tkL3cPowerCosets(G, H, g)(n) = leftCoset(G, groupPow(G, g, n), H)
+    intros n hn
+    have mapped : (n, leftCoset(G, groupPow(G, g, n), H)) ∈ tkL3cPowerCosets(G, H, g)
+      simp [tkL3cPowerCosets]
+    exact FunctionBetween.apply_value with fn, hn, mapped
+  -- Equal cosets of g^m and g^n with m < n give g^(n − m) ∈ H.
+  have step : ∀ m ∈ ℕ, ∀ n ∈ ℕ, (m:N) < (n:N) →
+      leftCoset(G, groupPow(G, g, m), H) = leftCoset(G, groupPow(G, g, n), H) →
+      ∃ k, Nat(k) ∧ (0:N) < k ∧ groupPow(G, g, k) ∈ H
+    intros m hm n hn below same
+    have mNat := nat.omega.backward with hm
+    have nNat := nat.omega.backward with hn
+    obtain ⟨j, jNat, nShape⟩ := Less.exists_add_one with below
+    have gm : groupPow(G, g, m) ∈ Group.carrier(G) := Group.pow_mem with group, hg
+    have gn : groupPow(G, g, n) ∈ Group.carrier(G) := Group.pow_mem with group, hg
+    have gk : groupPow(G, g, j + 1) ∈ Group.carrier(G) := Group.pow_mem with group, hg
+    have own : groupPow(G, g, n) ∈ leftCoset(G, groupPow(G, g, n), H)
+      apply leftCoset.membership.backward
+      refine ⟨gn, Group.one(G), unit, ?_⟩
+      symm
+      exact mul_one with group, gn
+    rw ← same at own
+    obtain ⟨_, h, hH, hEq⟩ := leftCoset.membership.forward with own
+    have assoc : n = m + (j + 1) by arith
+    have split := pow_add at G, g, m, j + 1 with group, hg
+    rw ← assoc at split
+    rw split at hEq
+    have hInG := inside with h, hH
+    have cancelled := mul_left_cancel with group, gm, gk, hInG, hEq
+    have positive : (0:N) < j + 1 by arith
+    rw ← cancelled at hH
+    have kNat : Nat(j + 1) by typecheck
+    exact ⟨j + 1, kNat, positive, hH⟩
+  by_contra none
+  have injective : InjectiveBetween(tkL3cPowerCosets(G, H, g), ℕ, leftCosets(G, H))
+    refine ⟨fn, ?_⟩
+    intros x hx y hy z hz xz yz
+    have vx := FunctionBetween.apply_value with fn, hx, xz
+    have vy := FunctionBetween.apply_value with fn, hy, yz
+    rw (apply with x, hx) at vx
+    rw (apply with y, hy) at vy
+    have xNat := nat.omega.backward with hx
+    have yNat := nat.omega.backward with hy
+    have comparison := Less.trichotomy at x, y with xNat, yNat
+    rcases comparison with less | equal | greater
+    . exfalso
+      have sameCoset : leftCoset(G, groupPow(G, g, x), H) = leftCoset(G, groupPow(G, g, y), H)
+        by cc
+      exact none with (step with x, hx, y, hy, less, sameCoset)
+    . exact equal
+    . exfalso
+      have sameCoset : leftCoset(G, groupPow(G, g, y), H) = leftCoset(G, groupPow(G, g, x), H)
+        by cc
+      exact none with (step with y, hy, x, hx, greater, sameCoset)
+  have dominated := Dominated.of_injective with injective
+  have finiteNaturals := Finite.of_dominated with finite, dominated
+  exact omega.infinite with finiteNaturals
+
+section AbsMain
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- |u_τ| = 1 for u ∈ U(1)(𝔸) (u_τ ū_τ = 1).
+theorem tkL3c.unitaryAdeles.abs_fst (E Φ u τ : Set)
+  requires cmType : CMType(E, Φ)
+  requires unitary : u ∈ unitaryAdeles(E, Φ)
+  requires index : τ ∈ Φ
+  shows complexAbs(fst(u)(τ)) = realOne
+proof
+  have unitaryCopy := unitary
+  simp [unitaryAdeles] at unitaryCopy
+  obtain ⟨uA, product⟩ := unitaryCopy
+  obtain ⟨_, _, _, comps⟩ := tkL3b.cmAdeles.parts with uA
+  obtain ⟨sA, sValues, _⟩ := tkL3b.cmAdeleStar.member with cmType, uA
+  obtain ⟨mulValues, _⟩ := tkL3b.cmAdeleMul.parts with cmType, uA, sA
+  obtain ⟨oneValues, _⟩ := tkL3b.cmAdeleRing.one_parts at E, Φ
+  have atTau := mulValues with τ, index
+  unfold cmAdeleMul at atTau
+  rw [product, (oneValues with τ, index), (sValues with τ, index)] at atTau
+  have c := comps with τ, index
+  symm at atTau
+  exact tkL3c.complexAbs.of_mul_conj with c, atTau
+
+-- χ(g^n) = χ(g)^n for a multiplicative χ : G → ℂ with χ(1) = 1 (map_pow).
+theorem tkL3c.groupChar.pow (G χ u : Set, n : Nat)
+  requires group : Group(G)
+  requires hom : ∀ x ∈ Group.carrier(G), ∀ y ∈ Group.carrier(G),
+    χ(call2(Group.mul(G), x, y)) = ℂ[χ(x) * χ(y)]
+  requires one : χ(Group.one(G)) = complexOne
+  requires hu : u ∈ Group.carrier(G)
+  shows χ(groupPow(G, u, n)) = monoidPow(complexMul, complexOne, χ(u), n)
+proof
+  induction n
+  | zero =>
+    rw [(pow_zero at G, u with group, hu), one, monoidPow.zero]
+  | succ(k) using ih =>
+    have gk : groupPow(G, u, k) ∈ Group.carrier(G) := Group.pow_mem with group, hu
+    have step := pow_succ_left at G, u, k with group, hu
+    rw [monoidPow.succ, ← add.right_one, step, (hom with u, hu, groupPow(G, u, k), gk), ih]
+
+end AbsMain
+
 -- Section: Weights and tame parts
 section Weights
 notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
@@ -3257,7 +3517,174 @@ theorem tkL3b.formulaChar.abs_one (χ e ψ S : Set)
       charProduct(ramifiedPlaces(E, ψ), tameFactors(E, ψ, u))]
   shows ∀ u ∈ unitaryAdeles(E, Φ), complexAbs(χ(u)) = realOne
 proof
-  sorry
+  have cm := cmType
+  obtain ⟨numberField, _, phiSub, _⟩ := cm
+  have numberCopy := numberField
+  obtain ⟨field, _⟩ := numberCopy
+  have card := complexEmbeddings.card at E with field, numberField
+  have fe : Finite(complexEmbeddings(E)) := ⟨numberFieldDegree(E), card⟩
+  have finPhi := Finite.subset at Φ, complexEmbeddings(E) with fe, phiSub
+  have parts := tkL3.complex.comm_parts
+  -- The level S' = S ∩ finPlaces(E) contains the ramified places.
+  have places : S ∩ finPlaces(E) ⊆ finPlaces(E)
+    intros w hw
+    exact (intersection.membership.forward with hw).right
+  have below : S ∩ finPlaces(E) ⊆ S
+    intros w hw
+    exact (intersection.membership.forward with hw).left
+  have finiteLevel := Finite.subset with finite, below
+  have ramSub : ramifiedPlaces(E, ψ) ⊆ S ∩ finPlaces(E)
+    intros w hw
+    simp [ramifiedPlaces] at hw
+    obtain ⟨place, differ⟩ := hw
+    have inS : w ∈ S
+      by_contra outside
+      have trivialAt := tame with w, place, outside
+      contradiction
+    exact intersection.membership.backward with inS, place
+  have finiteRam := Finite.subset with finiteLevel, ramSub
+  obtain ⟨abelian, _⟩ := unitaryAdeleGroup.group at E, Φ with cmType
+  have group := AbelianGroup.to_group with abelian
+  obtain ⟨carrierEq, mulEq⟩ := tkL3b.unitaryAdeleGroup.mul at E, Φ with cmType
+  have ratSub := rationalU1.subgroup at E, Φ with cmType
+  obtain ⟨intSub, _⟩ := integralU1.open_subgroup at E, Φ, S ∩ finPlaces(E)
+    with cmType, places, finiteLevel
+  have oneRat := Subgroup.one_mem with ratSub
+  have oneInt := Subgroup.one_mem with intSub
+  have chiOne := rational with Group.one(unitaryAdeleGroup(E, Φ)), oneRat
+  -- |χ| = 1 on integralU1 S': the tame factors are ψ_w(1) = 1 and the
+  -- weight factors u_τ^{e(τ)} have |u_τ| = 1.
+  have onIntegral : ∀ i ∈ integralU1(E, Φ, S ∩ finPlaces(E)), complexAbs(χ(i)) = realOne
+    intros i hi
+    have hiCopy := hi
+    simp [integralU1] at hiCopy
+    obtain ⟨iU, iInt, iRed⟩ := hiCopy
+    have iZero : i ∈ integralU1(E, Φ, ∅)
+      apply integralU1.membership.backward
+      refine ⟨iU, iInt, ?_⟩
+      intros w hw
+      simp at hw
+    obtain ⟨_, _, _, comps, _, units⟩ := tkL3b.integralU1.facts at E, Φ, i with cmType, iZero
+    obtain ⟨wFn, wValue⟩ := tkL3b.weightFactors.function at Φ, e, i with weight, comps
+    have reduce : ∀ w ∈ ramifiedPlaces(E, ψ),
+        reduceAt(E, w, snd(i)) ∈ Ring.carrier(resField(E, w))
+      intros w hw
+      have hwCopy := hw
+      simp [ramifiedPlaces] at hwCopy
+      obtain ⟨place, _⟩ := hwCopy
+      have unit := units with w, place
+      simp [ringUnits] at unit
+      obtain ⟨member, _⟩ := unit
+      exact member
+    obtain ⟨tFn, tValue⟩ := tkL3b.tameFactors.function at E, ψ, i with family, reduce
+    have wAbs : ∀ τ ∈ Φ, complexAbs(weightFactors(Φ, e, i)(τ)) = realOne
+      intros τ hτ
+      rw (wValue with τ, hτ)
+      have c := comps with τ, hτ
+      have eIn := FunctionBetween.apply_closed with weight, hτ
+      have unitC := tkL3c.unitaryAdeles.abs_fst at E, Φ, i, τ with cmType, iU, hτ
+      exact tkL3c.complexIntPow.abs_one with c, eIn, unitC
+    have tAbs : ∀ w ∈ ramifiedPlaces(E, ψ), complexAbs(tameFactors(E, ψ, i)(w)) = realOne
+      intros w hw
+      rw (tValue with w, hw)
+      have wS := ramSub with w, hw
+      rw (iRed with w, wS)
+      have place := places with w, wS
+      obtain ⟨mc, _⟩ := tkL3b.residueFamily.char at E, ψ, w with family, place
+      obtain ⟨_, _, _, oneLaw, _⟩ := mc
+      rw [oneLaw, complexRing.oneOf]
+      exact complexAbs.one
+    have W := tkL3c.charProduct.abs_one with finPhi, wFn, wAbs
+    have T := tkL3c.charProduct.abs_one with finiteRam, tFn, tAbs
+    have WIn : charProduct(Φ, weightFactors(Φ, e, i)) ∈ complexCarrier
+      unfold charProduct
+      exact finiteRingProduct.closed with parts, finPhi, wFn
+    have TIn : charProduct(ramifiedPlaces(E, ψ), tameFactors(E, ψ, i)) ∈ complexCarrier
+      unfold charProduct
+      exact finiteRingProduct.closed with parts, finiteRam, tFn
+    rw [(formula with i, iU, iInt), (complexAbs.mul with WIn, TIn), W, T]
+    ring
+  -- |χ| = 1 on u1LevelSubgroup S' = rationalU1 · integralU1 S'.
+  have levelParts : ∀ h ∈ u1LevelSubgroup(E, Φ, S ∩ finPlaces(E)),
+      ∃ r ∈ rationalU1(E, Φ), ∃ i ∈ integralU1(E, Φ, S ∩ finPlaces(E)),
+        h = cmAdeleMul(E, Φ, r, i)
+    intros h hh
+    simp [u1LevelSubgroup] at hh
+    obtain ⟨p, hp, hEq⟩ := hh
+    obtain ⟨_, r, hr, i, hi, pEq⟩ := product.membership.forward with hp
+    rw [pEq, fst.pair, snd.pair] at hEq
+    symm at hEq
+    exact ⟨r, hr, i, hi, hEq⟩
+  have ratInside : ∀ r ∈ rationalU1(E, Φ), r ∈ unitaryAdeles(E, Φ)
+    intros r hr
+    simp [rationalU1] at hr
+    obtain ⟨rU, _⟩ := hr
+    exact rU
+  have intInside : ∀ i ∈ integralU1(E, Φ, S ∩ finPlaces(E)), i ∈ unitaryAdeles(E, Φ)
+    intros i hi
+    simp [integralU1] at hi
+    obtain ⟨iU, _⟩ := hi
+    exact iU
+  have onLevel : ∀ h ∈ u1LevelSubgroup(E, Φ, S ∩ finPlaces(E)), complexAbs(χ(h)) = realOne
+    intros h hh
+    obtain ⟨r, hr, i, hi, hEq⟩ := levelParts with h, hh
+    have rU := ratInside with r, hr
+    have iU := intInside with i, hi
+    have χi := FunctionBetween.apply_closed with function, iU
+    have times : ℂ[1 * χ(i)] = χ(i) by ring
+    rw [hEq, (hom with r, rU, i, iU), (rational with r, hr), times]
+    exact onIntegral with i, hi
+  have levelInside : u1LevelSubgroup(E, Φ, S ∩ finPlaces(E)) ⊆
+      Group.carrier(unitaryAdeleGroup(E, Φ))
+    intros h hh
+    obtain ⟨r, hr, i, hi, hEq⟩ := levelParts with h, hh
+    have rU := ratInside with r, hr
+    have iU := intInside with i, hi
+    rw [carrierEq, hEq]
+    unfold cmAdeleMul
+    exact tkL3.unitaryAdeles.mul_mem at E, Φ, r, i with cmType, rU, iU
+  have oneG := Group.one_mem with group
+  have oneU := oneG
+  rw carrierEq at oneU
+  have oneH : Group.one(unitaryAdeleGroup(E, Φ)) ∈ u1LevelSubgroup(E, Φ, S ∩ finPlaces(E))
+    have unitProduct := one_mul with group, oneG
+    rw (mulEq with Group.one(unitaryAdeleGroup(E, Φ)), oneU,
+      Group.one(unitaryAdeleGroup(E, Φ)), oneU) at unitProduct
+    have pair := product.pair with oneRat, oneInt
+    simp [u1LevelSubgroup]
+    refine ⟨(Group.one(unitaryAdeleGroup(E, Φ)), Group.one(unitaryAdeleGroup(E, Φ))), pair, ?_⟩
+    rw [fst.pair, snd.pair, unitProduct]
+  have finiteCosets := u1ClassGroup.finite at E, Φ, S ∩ finPlaces(E)
+    with cmType, places, finiteLevel
+  unfold u1ClassGroup at finiteCosets
+  have homG : ∀ x ∈ Group.carrier(unitaryAdeleGroup(E, Φ)),
+      ∀ y ∈ Group.carrier(unitaryAdeleGroup(E, Φ)),
+      χ(call2(Group.mul(unitaryAdeleGroup(E, Φ)), x, y)) = ℂ[χ(x) * χ(y)]
+    intros x hx y hy
+    rw carrierEq at hx
+    rw carrierEq at hy
+    rw (mulEq with x, hx, y, hy)
+    exact hom with x, hx, y, hy
+  -- Some power u^k, k ≥ 1, lies in the level subgroup, so |χ(u)|^k = 1.
+  intros u hu
+  have uG := hu
+  rw ← carrierEq at uG
+  obtain ⟨k, kNat, kPositive, ukH⟩ := tkL3c.leftCosets.exists_pow_mem
+    with group, oneH, levelInside, finiteCosets, uG
+  have powEq := tkL3c.groupChar.pow at unitaryAdeleGroup(E, Φ), χ, u, k
+    with group, homG, chiOne, uG
+  have absPow := onLevel with groupPow(unitaryAdeleGroup(E, Φ), u, k), ukH
+  rw powEq at absPow
+  have χu := FunctionBetween.apply_closed with function, hu
+  rw (complexAbs.pow at χ(u), k with χu) at absPow
+  obtain ⟨j, jNat, kShape⟩ := Less.exists_add_one with kPositive
+  have kSucc : k = succ(j)
+    rw [kShape, add.right_one]
+    arith
+  rw kSucc at absPow
+  have nonnegative := complexAbs.nonnegative with χu
+  have absReal : Real(complexAbs(χ(u))) by exact FunctionBetween.apply_closed with complexAbs.function, χu
+  exact tkL3c.real.eq_one_of_pow at complexAbs(χ(u)), j with nonnegative, absPow
 
 -- exists_hasWeight (continuous_of_continuousAt_one): such a character is
 -- continuous, as it agrees with the continuous formula on the open
