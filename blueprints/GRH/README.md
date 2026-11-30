@@ -355,6 +355,7 @@ graph TD
 | GRH.Algebra.Localization | 88 | 88 | 0 |
 | GRH.Algebra.LocalRings | 53 | 53 | 0 |
 | GRH.Algebra.NoetherianTower | 11 | 11 | 0 |
+| GRH.Algebra.PidSubmodules | 12 | 12 | 0 |
 | GRH.Analytic.Background | 8 | 4 | 4 |
 | GRH.Analytic.Landau | 28 | 27 | 1 |
 | GRH.Analytic.Landau.tkE2Window | 1 | 0 | 1 |
@@ -546,7 +547,7 @@ graph TD
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 80 | 66 | 14 |
-| GRH.NumberField.Basic | 89 | 66 | 23 |
+| GRH.NumberField.Basic | 144 | 129 | 15 |
 | GRH.NumberField.CM | 41 | 30 | 11 |
 | GRH.NumberField.Dedekind | 122 | 81 | 41 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
@@ -700,5 +701,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14653** | **10821** | **3832** |
+| **total** | **14720** | **10896** | **3824** |
 <!-- /blueprint-status -->
