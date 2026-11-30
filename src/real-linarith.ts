@@ -204,55 +204,7 @@ export function proveRealLinearArithmetic(context: RealLinearArithmeticContext):
   // Linearize over atoms. Zero is the additive identity; one is an atom with
   // the library fact 0 < 1 attached whenever it occurs.
   const atoms = new Map<string, Term>();
-  const linearize = (term: Term): LinearForm => {
-    const result: LinearForm = new Map();
-    const accumulate = (current: Term, sign: bigint): void => {
-      const value = context.numeral?.(current);
-      if (value !== undefined && context.symbols.one) {
-        if (value !== 0n) accumulate(app(context.symbols.one), sign * value);
-        return;
-      }
-      if (current.tag === "app") {
-        const { symbols } = context;
-        if (current.args.length === 0 && symbols.zero && current.fn === symbols.zero) return;
-        if (current.args.length === 2 && symbols.add && current.fn === symbols.add) {
-          accumulate(current.args[0]!, sign); accumulate(current.args[1]!, sign); return;
-        }
-        if (current.args.length === 2 && symbols.sub && current.fn === symbols.sub) {
-          accumulate(current.args[0]!, sign); accumulate(current.args[1]!, -sign); return;
-        }
-        if (current.args.length === 1 && symbols.neg && current.fn === symbols.neg) {
-          accumulate(current.args[0]!, -sign); return;
-        }
-        if (current.args.length === 3 && current.fn.endsWith(".Algebra.call2") && symbols.addGraph &&
-            termEquals(current.args[0]!, symbols.addGraph)) {
-          accumulate(current.args[1]!, sign); accumulate(current.args[2]!, sign); return;
-        }
-        if (current.args.length === 2 && current.fn === "apply" && symbols.negGraph &&
-            termEquals(current.args[0]!, symbols.negGraph)) {
-          accumulate(current.args[1]!, -sign); return;
-        }
-        // A product with a numeral factor is a scalar multiple, so k * t and
-        // t * k linearize to k times the form of t.
-        const factors = current.args.length === 2 && symbols.mul && current.fn === symbols.mul ? [current.args[0]!, current.args[1]!]
-          : current.args.length === 3 && current.fn.endsWith(".Algebra.call2") && symbols.mulGraph &&
-            termEquals(current.args[0]!, symbols.mulGraph) ? [current.args[1]!, current.args[2]!] : undefined;
-        if (factors && context.numeral) {
-          const [left, right] = factors;
-          const leftValue = context.numeral(left);
-          if (leftValue !== undefined) { if (leftValue !== 0n) accumulate(right, sign * leftValue); return; }
-          const rightValue = context.numeral(right);
-          if (rightValue !== undefined) { if (rightValue !== 0n) accumulate(left, sign * rightValue); return; }
-        }
-      }
-      const key = termCanonical(current);
-      atoms.set(key, current);
-      const next = (result.get(key) ?? 0n) + sign;
-      if (next === 0n) result.delete(key); else result.set(key, next);
-    };
-    accumulate(term, 1n);
-    return result;
-  };
+  const linearize = (term: Term): LinearForm => linearForm(context, term, atoms);
   const difference = (left: LinearForm, right: LinearForm): LinearForm => {
     const result = new Map(left);
     for (const [key, value] of right) {
@@ -344,6 +296,74 @@ export function proveRealLinearArithmetic(context: RealLinearArithmeticContext):
   if (!absurdity) { debug("irreflexivity failed"); return undefined; }
   const result = finish(absurdity);
   return formulaEquals(context.check(result), goal) ? result : undefined;
+}
+
+/**
+ * The linear form of a term over its atoms: sums, differences, negations,
+ * and numeral multiples are interpreted, a numeral is that many ones, and
+ * every other term is an atom, recorded in `atoms` by its canonical key.
+ */
+function linearForm(context: Pick<RealLinearArithmeticContext, "symbols" | "numeral">, term: Term, atoms: Map<string, Term>): LinearForm {
+  const result: LinearForm = new Map();
+  const accumulate = (current: Term, sign: bigint): void => {
+    const value = context.numeral?.(current);
+    if (value !== undefined && context.symbols.one) {
+      if (value !== 0n) accumulate(app(context.symbols.one), sign * value);
+      return;
+    }
+    if (current.tag === "app") {
+      const { symbols } = context;
+      if (current.args.length === 0 && symbols.zero && current.fn === symbols.zero) return;
+      if (current.args.length === 2 && symbols.add && current.fn === symbols.add) {
+        accumulate(current.args[0]!, sign); accumulate(current.args[1]!, sign); return;
+      }
+      if (current.args.length === 2 && symbols.sub && current.fn === symbols.sub) {
+        accumulate(current.args[0]!, sign); accumulate(current.args[1]!, -sign); return;
+      }
+      if (current.args.length === 1 && symbols.neg && current.fn === symbols.neg) {
+        accumulate(current.args[0]!, -sign); return;
+      }
+      if (current.args.length === 3 && current.fn.endsWith(".Algebra.call2") && symbols.addGraph &&
+          termEquals(current.args[0]!, symbols.addGraph)) {
+        accumulate(current.args[1]!, sign); accumulate(current.args[2]!, sign); return;
+      }
+      if (current.args.length === 2 && current.fn === "apply" && symbols.negGraph &&
+          termEquals(current.args[0]!, symbols.negGraph)) {
+        accumulate(current.args[1]!, -sign); return;
+      }
+      // A product with a numeral factor is a scalar multiple, so k * t and
+      // t * k linearize to k times the form of t.
+      const factors = current.args.length === 2 && symbols.mul && current.fn === symbols.mul ? [current.args[0]!, current.args[1]!]
+        : current.args.length === 3 && current.fn.endsWith(".Algebra.call2") && symbols.mulGraph &&
+          termEquals(current.args[0]!, symbols.mulGraph) ? [current.args[1]!, current.args[2]!] : undefined;
+      if (factors && context.numeral) {
+        const [left, right] = factors;
+        const leftValue = context.numeral(left);
+        if (leftValue !== undefined) { if (leftValue !== 0n) accumulate(right, sign * leftValue); return; }
+        const rightValue = context.numeral(right);
+        if (rightValue !== undefined) { if (rightValue !== 0n) accumulate(left, sign * rightValue); return; }
+      }
+    }
+    const key = termCanonical(current);
+    atoms.set(key, current);
+    const next = (result.get(key) ?? 0n) + sign;
+    if (next === 0n) result.delete(key); else result.set(key, next);
+  };
+  accumulate(term, 1n);
+  return result;
+}
+
+/**
+ * The atoms of the given terms, in the linear reading of
+ * proveRealLinearArithmetic, that `isReal` does not place in ℝ. A failed
+ * call names them, since no certificate can treat an unplaced atom as real.
+ */
+export function unplacedRealAtoms(
+  context: Pick<RealLinearArithmeticContext, "symbols" | "numeral" | "isReal">, terms: readonly Term[],
+): Term[] {
+  const atoms = new Map<string, Term>();
+  for (const term of terms) linearForm(context, term, atoms);
+  return [...atoms.values()].filter(atom => !context.isReal(atom));
 }
 
 function freshVariable(terms: readonly Term[]): string {
