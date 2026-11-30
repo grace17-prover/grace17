@@ -609,7 +609,7 @@ graph TD
 | GRH.Proof.Exchange.tkS3ChainBase | 0 | 0 | 0 |
 | GRH.Proof.Filling.FillingTheorem | 23 | 20 | 3 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
-| GRH.Proof.Forward.Automorphic | 0 | 0 | 0 |
+| GRH.Proof.Forward.Automorphic | 1 | 0 | 1 |
 | GRH.Proof.Forward.Characters | 0 | 0 | 0 |
 | GRH.Proof.Forward.Jets | 0 | 0 | 0 |
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
@@ -624,7 +624,7 @@ graph TD
 | GRH.Proof.Rows.tkE2VolumeHeights | 10 | 8 | 2 |
 | GRH.Proof.Seesaw.BesselGeneric | 3 | 0 | 3 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
-| GRH.Proof.Seesaw.IndexTypes | 60 | 55 | 5 |
+| GRH.Proof.Seesaw.IndexTypes | 61 | 56 | 5 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 1 | 0 | 1 |
@@ -684,5 +684,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14142** | **10297** | **3845** |
+| **total** | **14144** | **10298** | **3846** |
 <!-- /blueprint-status -->
