@@ -617,11 +617,12 @@ graph TD
 | GRH.Proof.Filling.FillingTheorem | 23 | 20 | 3 |
 | GRH.Proof.Filling.PoincareSeries | 15 | 13 | 2 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
-| GRH.Proof.Forward.Automorphic | 1 | 0 | 1 |
+| GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
 | GRH.Proof.Forward.Characters | 0 | 0 | 0 |
 | GRH.Proof.Forward.Jets | 0 | 0 | 0 |
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
 | GRH.Proof.Forward.Theta | 0 | 0 | 0 |
+| GRH.Proof.Forward.tkS4SeesawCongr | 77 | 77 | 0 |
 | GRH.Proof.Heights.Heights | 40 | 35 | 5 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
@@ -700,5 +701,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14671** | **10841** | **3830** |
+| **total** | **14748** | **10919** | **3829** |
 <!-- /blueprint-status -->
