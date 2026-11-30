@@ -305,7 +305,7 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 27 | 3 | 24 |
+| GRH.Adelic.Adeles | 32 | 12 | 20 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
 | GRH.Adelic.Adeles.CoprimeValuation | 49 | 4 | 45 |
@@ -343,6 +343,7 @@ graph TD
 | GRH.Adelic.Unitary.SpaceDefs | 16 | 0 | 16 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
 | GRH.Adelic.Witt.SpaceOperations | 13 | 0 | 13 |
+| GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
 | GRH.Algebra.Completion | 46 | 19 | 27 |
 | GRH.Algebra.Divisibility | 108 | 108 | 0 |
 | GRH.Algebra.DVR | 51 | 42 | 9 |
@@ -389,7 +390,7 @@ graph TD
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
-| GRH.ClassField.HeckeCharacter | 76 | 51 | 25 |
+| GRH.ClassField.HeckeCharacter | 93 | 72 | 21 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
 | GRH.ClassField.Ideles | 40 | 0 | 40 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
@@ -544,7 +545,7 @@ graph TD
 | GRH.Normed.Groups | 210 | 200 | 10 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
-| GRH.NumberField.Adeles | 54 | 34 | 20 |
+| GRH.NumberField.Adeles | 80 | 66 | 14 |
 | GRH.NumberField.Basic | 89 | 66 | 23 |
 | GRH.NumberField.CM | 26 | 13 | 13 |
 | GRH.NumberField.Dedekind | 109 | 67 | 42 |
@@ -667,10 +668,12 @@ graph TD
 | GRH.SpecialFunctions.More | 124 | 119 | 5 |
 | GRH.Statements | 7 | 6 | 1 |
 | GRH.Topology.Compactness | 100 | 91 | 9 |
-| GRH.Topology.Filters | 116 | 116 | 0 |
+| GRH.Topology.Filters | 117 | 117 | 0 |
 | GRH.Topology.Groups | 62 | 39 | 23 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
+| GRH.Topology.Subspaces | 7 | 7 | 0 |
 | GRH.Topology.Sums | 138 | 137 | 1 |
+| GRH.Topology.Tychonoff | 12 | 12 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
 | GRH.Weil.Construction | 58 | 0 | 58 |
 | GRH.Weil.Construction.FiniteHeisenberg | 11 | 0 | 11 |
@@ -697,5 +700,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14499** | **10651** | **3848** |
+| **total** | **14590** | **10756** | **3834** |
 <!-- /blueprint-status -->
