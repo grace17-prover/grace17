@@ -18394,6 +18394,15 @@ function boundedCarrierType(
       (bound.fn === "omega" || bound.fn.endsWith(".omega"))) return "Nat";
   const environment = surfaceEnvironments.get(kernel);
   if (!environment) return undefined;
+  // The answer depends only on the classes declared so far, so it is kept
+  // per carrier until a class is added.
+  let cache = boundedCarrierTypes.get(environment.classes);
+  if (!cache || cache.classes !== environment.classes.size || cache.definitions !== environment.classDefinitions.size) {
+    cache = { classes: environment.classes.size, definitions: environment.classDefinitions.size, types: new WeakMap() };
+    boundedCarrierTypes.set(environment.classes, cache);
+  }
+  const cached = cache.types.get(bound);
+  if (cached !== undefined) return cached ?? undefined;
   const matches: string[] = [];
   for (const [name, record] of environment.classes) {
     if (record.parameters.length !== 0) continue;
@@ -18403,8 +18412,14 @@ function boundedCarrierType(
     if (!termEquals(definition.body.args[0]!, v(record.element))) continue;
     if (termEquals(definition.body.args[1]!, bound)) matches.push(name);
   }
-  return matches.length === 1 ? matches[0] : undefined;
+  const type = matches.length === 1 ? matches[0]! : undefined;
+  cache.types.set(bound, type ?? null);
+  return type;
 }
+
+const boundedCarrierTypes = new WeakMap<object, {
+  readonly classes: number; readonly definitions: number; readonly types: WeakMap<Term, string | null>;
+}>();
 
 
 /** ASCII spellings accepted for Unicode literal tokens inside a mixfix pattern. */
