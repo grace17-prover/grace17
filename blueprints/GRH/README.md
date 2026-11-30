@@ -369,7 +369,7 @@ graph TD
 | GRH.Analytic.QuadraticTwist.TkJ3TailSum | 19 | 19 | 0 |
 | GRH.Analytic.QuadraticTwist.Twist | 12 | 12 | 0 |
 | GRH.Analytic.Theta | 24 | 12 | 12 |
-| GRH.Analytic.TkJ3GaussMellin | 57 | 57 | 0 |
+| GRH.Analytic.TkJ3GaussMellin | 69 | 67 | 2 |
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Bernoulli | 176 | 176 | 0 |
 | GRH.Calculus.Analytic | 94 | 89 | 5 |
@@ -528,14 +528,14 @@ graph TD
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
 | GRH.Measure.Bochner | 207 | 179 | 28 |
-| GRH.Measure.ChangeOfVariables | 33 | 4 | 29 |
+| GRH.Measure.ChangeOfVariables | 34 | 4 | 30 |
 | GRH.Measure.Haar | 56 | 3 | 53 |
 | GRH.Measure.Lebesgue | 191 | 161 | 30 |
 | GRH.Measure.LIntegral | 199 | 187 | 12 |
 | GRH.Measure.Product | 43 | 5 | 38 |
 | GRH.Measure.Spaces | 371 | 364 | 7 |
 | GRH.Measure.TkO2Rays | 11 | 11 | 0 |
-| GRH.Normed.Groups | 159 | 147 | 12 |
+| GRH.Normed.Groups | 210 | 200 | 10 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 37 | 13 | 24 |
@@ -684,5 +684,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14144** | **10298** | **3846** |
+| **total** | **14208** | **10361** | **3847** |
 <!-- /blueprint-status -->
