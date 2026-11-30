@@ -1,0 +1,299 @@
+-- The auxiliary pairs of the data and the good lifts: the spaces W_j (rank
+-- r, signs signsW j), the j-th auxiliary pair of a twist ϑ (W = W_j,
+-- V = I_{r+t}, character μ⁰_j ϑ, weights read off from ς and w_j), the
+-- forms on W_j of principal level at the chosen places, their good part
+-- (the image of e₀) and Petersson product, the adjoint θ_j^* of the theta
+-- descent θ_j (auxLift) and its restriction to the good forms (goodLift).
+-- Source: grh-compact/src/New/Trace/GoodIdempotent.lean (Data.spaceW,
+-- Data.principalForms, Data.principalRep, Data.goodForms, Data.auxPair),
+-- New/Seesaw/IndexTypes.lean (Data.LiftIndex, Data.basisNumber,
+-- Data.paramW, Data.signsW, Data.liftChar, Data.hasWeight_liftChar),
+-- New/Selmer/FitTwists.lean (Data.exists_theta_to_principalForms,
+-- Data.auxLift, Data.goodLift), with Lib's TameChar.pow, Mathlib's
+-- LinearMap.adjoint and Reduction/Defs.lean (Space.petersson).
+-- Encoding. The source makes, beyond the record L of
+-- GRH.Proof.Seesaw.IndexTypes, these choices: the idele normNegOneIdele E
+-- in the point of each signed space W_j, the theta functionals of the
+-- standard spaces I_{r+t}, I_1, I_n and of the hom spaces Hom(W_j, I_{r+t})
+-- and Hom(I_1, I_n) (Space.hom), the mixed Cartan embeddings (mixedCartan),
+-- and the index chosenIndexEmb of the rank-one lifts. They are the fields
+-- of a record C (SelmerChoices) bound by SelmerChoicesOf. RowIndex is the
+-- natural r and basisNumber the identity (as in
+-- GRH.Proof.Exchange.GridParameters), RowIndex ⊕ Fin t is r + t with inl
+-- the identity on r, and a place-indexed function is read on the CM type
+-- through placeEmbeddingE. The source's auxLift is the adjoint of a linear
+-- map chosen by exists_theta_to_principalForms (Classical.choose), which
+-- for 1 ≤ j ≤ m is θ_j; here auxLift is "the" map u from the principal
+-- forms on W_j to the forms on V_j with ⟨u y, Ξ⟩ = ⟨y, θ_j Ξ⟩ (Petersson)
+-- for all y and Ξ, the adjoint of θ_j, unique and existing for 1 ≤ j ≤ m
+-- (auxLift.adjoint); it is used only there. A linear map is a function
+-- on the carrier of its domain; the inner products are functions on pairs.
+-- twistPow and liftIndices are moved here from GRH.Proof.Rows.RowVolume.
+-- Part of the GRH blueprint (layer 5, the argument).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Proof.Selmer.GoodLift
+import GRH.Proof.Selmer.AuxPairs
+
+section GoodLift
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Twist powers and lift indices
+-- TameChar.pow ϑ j: the twist (μ^j, Q, ψ^j).
+def twistPow (P D ϑ : Set, j : Nat) : Set :=
+  TameCharRecord.mk(autCharPow(dataE(P, D), dataPhi(P, D), ϑ.aut, j), ϑ.Q,
+    residueFamilyPow(dataE(P, D), ϑ.psi, j))
+
+-- The lift indices 1 ≤ j ≤ m (Data.LiftIndex, Finset.Icc 1 D.m).
+def liftIndices (D : Set) : Set := { j ∈ ℕ | (1:N) ≤ j ∧ j ≤ D.m }
+
+-- Section: Integer helpers
+-- max and min of two integers, and Int.toNat (0 on negative integers).
+def selmerIntMax (a b : Set) : Set :=
+  ⋃({ c ∈ ℤ | (integerLe(a, b) ∧ c = b) ∨ (¬integerLe(a, b) ∧ c = a) })
+
+def selmerIntMin (a b : Set) : Set :=
+  ⋃({ c ∈ ℤ | (integerLe(a, b) ∧ c = a) ∨ (¬integerLe(a, b) ∧ c = b) })
+
+def selmerToNat (a : Set) : Set :=
+  ⋃({ k ∈ ℕ | a = integerOfNat(k) ∨ (k = (0:N) ∧ ∀ m ∈ ℕ, a ≠ integerOfNat(m)) })
+
+-- Section: The record of choices
+-- The choices of the source outside L: the idele ε with εε̄ = −1
+-- (normNegOneIdele), the framed spaces W_j with a theta functional
+-- (spaceW, j ↦ W_j), the standard space I_{r+t} (stdV) and Hom(W_j, I_{r+t})
+-- (homW, j ↦ Hom), the mixed Cartan embeddings (cartan, (n, k⁺, k⁻) ↦
+-- (M, M′)), and for the rank-one lifts the standard spaces I_1 (lineW) and
+-- I_n (lineV, z ↦ I_n with |n| = |RankOneIndex z|), Hom(I_1, I_n) (homLine)
+-- and the chosen index of I_1 in n (lineIndex, chosenIndexEmb).
+structure SelmerChoices
+  | scEps scSpaceW scStdV scHomW scCartan scLineW scLineV scHomLine scLineIndex : Set
+
+-- GoodIdempotent.lean, Data.signsW j: −1 on the indices i ≥ k + j − 1
+-- (posRank j) and 1 below.
+def signsWAt (D j i : Set) : Set :=
+  ⋃({ e ∈ signValues |
+    (i ∈ posRank(D, j) ∧ e = complexOne) ∨ (i ∉ posRank(D, j) ∧ e = ℂ[-1]) })
+
+def signsW (D j : Set) : Set := { (i, signsWAt(D, j, i)) | i ∈ D.r }
+
+-- The Weil data of E and the size of RankOneIndex z, (12 + 4 + 4) +
+-- (2z − 20).
+def selmerWeil (P D : Set) : Set := weilDataE(P, D.s)
+
+def rankOneSize (z : Set) : Set := add(20, sub(mul(2, z), 20))
+
+-- The properties the choices are made with: ε is a norm −1 unit,
+-- W_j is the signed space of the signs signsW j with point diag(1, ε),
+-- stdV a standard space of rank r + t, homW j = Hom(W_j, I_{r+t}), the
+-- Cartan embeddings satisfy IsMixedCartanEmbedding, lineW is standard of
+-- rank 1, lineV z standard of rank |RankOneIndex z|, homLine z =
+-- Hom(I_1, lineV z), and lineIndex z ∈ |RankOneIndex z|.
+predicate SelmerChoicesOf (P D C : Set) :=
+  SelmerChoices.Data(C) ∧ IsNormNegOne(dataE(P, D), C.scEps) ∧
+  C.scStdV ∈ stdSpacesOfRank(selmerWeil(P, D), add(D.r, dataT(D))) ∧
+  (∀ j ∈ ℕ,
+    IsThetaSpace(C.scSpaceW(j)) ∧ ThetaSpace.weil(C.scSpaceW(j)) = selmerWeil(P, D) ∧
+    ThetaSpace.rank(C.scSpaceW(j)) = D.r ∧ ThetaSpace.signs(C.scSpaceW(j)) = signsW(D, j) ∧
+    ThetaSpace.gram(C.scSpaceW(j)) = signedSpaceGram(dataE(P, D), D.r, signsW(D, j)) ∧
+    ThetaSpace.frame(C.scSpaceW(j)) =
+      signedSpacePoint(dataE(P, D), dataPhi(P, D), D.r, signsW(D, j), C.scEps) ∧
+    IsHomSpace(C.scHomW(j), C.scSpaceW(j), C.scStdV)) ∧
+  (∀ n ∈ ℕ, ∀ kp ∈ functionSpace(dataPhi(P, D) × ℕ, ℕ),
+    ∀ km ∈ functionSpace(dataPhi(P, D) × ℕ, ℕ),
+      IsMixedCartanEmbedding(dataPhi(P, D), n, kp, km, mixedWeight(n, kp, km),
+        fst(C.scCartan((n, (kp, km)))), snd(C.scCartan((n, (kp, km)))))) ∧
+  C.scLineW ∈ stdSpacesOfRank(selmerWeil(P, D), 1) ∧
+  (∀ z ∈ ℕ,
+    C.scLineV(z) ∈ stdSpacesOfRank(selmerWeil(P, D), rankOneSize(z)) ∧
+    IsHomSpace(C.scHomLine(z), C.scLineW, C.scLineV(z)) ∧ C.scLineIndex(z) ∈ rankOneSize(z))
+
+-- Section: The j-th auxiliary pair of a twist
+-- IndexTypes.lean, Data.liftChar ϑ j = μ⁰_j ϑ, with weight −w_j and tame
+-- part ω^j ψ (Data.hasWeight_liftChar, Data.liftTamePart).
+def dataLiftChar (P D L ϑ j : Set) : Set :=
+  { (u, ℂ[muZero(P, D, L, j)(u) * ϑ.aut(u)]) | u ∈ unitaryAdeles(dataE(P, D), dataPhi(P, D)) }
+
+def liftWeightPlaces (P D j : Set) : Set :=
+  { (a, integerNegValue(integerOfNat(weight(P, D, j, a)))) | a ∈ dataPlaces(P, D) }
+
+def dataLiftWeight (P D j : Set) : Set := weightOnPhi(P, D, liftWeightPlaces(P, D, j))
+
+def dataLiftTame (P D L ϑ j : Set) : Set :=
+  residueFamilyMul(dataE(P, D),
+    residueFamilyPow(dataE(P, D), AutoChoices.omega(LiftChoices.choices(L)), j), ϑ.psi)
+
+-- GoodIdempotent.lean, Data.auxPair: ord c = num c if signsW c = 1 and
+-- r − 1 − num c otherwise.
+def ordWAt (D j c : Set) : Set :=
+  ⋃({ h ∈ ℕ | (signsW(D, j)(c) = complexOne ∧ h = c) ∨
+    (signsW(D, j)(c) ≠ complexOne ∧ h = sub(sub(D.r, 1), c)) })
+
+def ordW (D j : Set) : Set := { (c, ordWAt(D, j, c)) | c ∈ D.r }
+
+-- GoodIdempotent.lean, Data.auxPair, k⁺(τ, h) = (ς(τ, h − 1) − max(ς(τ, h),
+-- t/2 − w_j(τ)) − 1).toNat and k⁻(τ, h) = (min(ς(τ, r − h − 1), −w_j(τ) − t/2)
+-- − ς(τ, r − h) − 1).toNat, at the infinite place v (τ its embedding).
+def colsPlusAt (P D j v h : Set) : Set :=
+  selmerToNat(integerSubValue(integerSubValue(rowParameter(P, D, v, sub(h, 1)),
+    selmerIntMax(rowParameter(P, D, v, h),
+      integerClass(quotientNat(dataT(D), 2), weight(P, D, j, v)))), integerOne))
+
+def colsMinusAt (P D j v h : Set) : Set :=
+  selmerToNat(integerSubValue(integerSubValue(
+    selmerIntMin(rowParameter(P, D, v, sub(sub(D.r, h), 1)),
+      integerNegValue(integerOfNat(add(weight(P, D, j, v), quotientNat(dataT(D), 2))))),
+    rowParameter(P, D, v, sub(D.r, h))), integerOne))
+
+def colsPlusW (P D j : Set) : Set :=
+  { ((placeEmbeddingE(P, D.s, fst(q)), snd(q)), colsPlusAt(P, D, j, fst(q), snd(q))) |
+    q ∈ dataPlaces(P, D) × ℕ }
+
+def colsMinusW (P D j : Set) : Set :=
+  { ((placeEmbeddingE(P, D.s, fst(q)), snd(q)), colsMinusAt(P, D, j, fst(q), snd(q))) |
+    q ∈ dataPlaces(P, D) × ℕ }
+
+-- The places of M (the chosen places above g) and of Q, and inl : r → r + t.
+def twistPlaceFamily (ϑ : Set) : Set := { (w, w) | w ∈ ϑ.Q }
+
+def inlW (D : Set) : Set := { (i, i) | i ∈ D.r }
+
+-- GoodIdempotent.lean, Data.auxPair ϑ j: places levelPlaces ϑ, W = W_j,
+-- V = I_{r+t}, incl = inl, ord, k⁺, k⁻ as above, μ = liftChar ϑ j with
+-- weight −w_j and tame part ω^j ψ, and the Cartan embedding of
+-- (r + t, k⁺, k⁻).
+def dataAuxPair (P D L C ϑ j : Set) : Set :=
+  AuxPairRecord.mk(selmerWeil(P, D), chainUpsilon(P, D), chosenPlaceFamily(P, D),
+    twistPlaceFamily(ϑ), signsW(D, j), C.scSpaceW(j), C.scStdV, C.scHomW(j), inlW(D), ordW(D, j),
+    colsPlusW(P, D, j), colsMinusW(P, D, j), dataLiftChar(P, D, L, ϑ, j),
+    dataLiftWeight(P, D, j), dataLiftTame(P, D, L, ϑ, j),
+    C.scCartan((add(D.r, dataT(D)), (colsPlusW(P, D, j), colsMinusW(P, D, j)))))
+
+-- Section: Forms on W_j of principal level
+-- The type kernel typeKernel paramW (signsW j) of the forms on W_j, the
+-- forms of that type and their right translation by G_f.
+def wTypeKernel (P D j : Set) : Set :=
+  csNWTypeKernel(selmerWeil(P, D), D.r, csNWParamW(P, D), signsW(D, j))
+
+def wFormModule (P D C j : Set) : Set := csNWForms(C.scSpaceW(j), wTypeKernel(P, D, j))
+
+def wFormRep (P D C j : Set) : Set := csNWFormRep(C.scSpaceW(j), wTypeKernel(P, D, j))
+
+-- GoodIdempotent.lean, Data.principalForms (spaceW j): the forms fixed by
+-- every k ∈ K₀ ≡ 1 at the chosen places (as a set and as a ℂ-module).
+def wPrincipalFormSet (P D C j : Set) : Set :=
+  { F ∈ Module.carrier(wFormModule(P, D, C, j)) |
+    ∀ k ∈ chosenLevel(P, D, D.r), wFormRep(P, D, C, j)(k)(F) = F }
+
+def wPrincipalForms (P D C j : Set) : Set :=
+  submoduleModule(wFormModule(P, D, C, j), complexRing, wPrincipalFormSet(P, D, C, j))
+
+-- GoodIdempotent.lean, Data.principalRep (spaceW j) s: the right
+-- translation by any k ∈ K₀ reducing to s at the chosen places.
+def wPrincipalAct (P D C j s F : Set) : Set :=
+  ⋃({ G ∈ wPrincipalFormSet(P, D, C, j) |
+    ∀ k ∈ kfMatrices(dataE(P, D), D.r),
+      reduceFamily(chosenLevelSetting(P, D, D.r), k) = s → wFormRep(P, D, C, j)(k)(F) = G })
+
+-- The action F ↦ Σ_s e(s) (s F) of e ∈ ℂ[𝖦] (Representation.asAlgebraHom).
+def wGroupElemTerms (P D C j e F : Set) : Set :=
+  { (s, Module.smul(wPrincipalForms(P, D, C, j))(e(s), wPrincipalAct(P, D, C, j, s, F))) |
+    s ∈ chosenGroup(P, D) }
+
+def wGroupElemAct (P D C j e F : Set) : Set :=
+  groupFiniteSum(Module.additive(wPrincipalForms(P, D, C, j)), chosenGroup(P, D),
+    wGroupElemTerms(P, D, C, j, e, F))
+
+-- GoodIdempotent.lean, Data.goodForms (spaceW j): the image of e₀ (as a
+-- set and as a ℂ-module).
+def wGoodFormSet (P D C j : Set) : Set :=
+  { G ∈ wPrincipalFormSet(P, D, C, j) |
+    ∃ F ∈ wPrincipalFormSet(P, D, C, j), G = wGroupElemAct(P, D, C, j, dataE0(P, D), F) }
+
+def wGoodForms (P D C j : Set) : Set :=
+  submoduleModule(wPrincipalForms(P, D, C, j), complexRing, wGoodFormSet(P, D, C, j))
+
+-- Reduction/Defs.lean, Space.petersson: ⟨F, F′⟩ = ∫_{[W_j]} conj(F) F′, the
+-- inner product of the forms on W_j, as a function on pairs of principal
+-- forms and of good forms.
+def peterssonIntegrand (F F2 : Set) : Set := { (g, ℂ[complexConj(F(g)) * F2(g)]) | g ∈ domain(F) }
+
+def wPetersson (P D C j F F2 : Set) : Set :=
+  spaceQuotIntegral(C.scSpaceW(j), peterssonIntegrand(F, F2))
+
+def wGoodInner (P D C j : Set) : Set :=
+  { (p, wPetersson(P, D, C, j, fst(p), snd(p))) |
+    p ∈ wGoodFormSet(P, D, C, j) × wGoodFormSet(P, D, C, j) }
+
+-- Section: The good lift
+-- FitTwists.lean, Data.auxLift ϑ j: the adjoint θ_j^* of the theta descent
+-- θ_j of the j-th auxiliary pair, from the principal forms on W_j to the
+-- forms on V_j: "the" u with ⟨u y, Ξ⟩ = ⟨y, θ_j Ξ⟩ for all y and Ξ.
+predicate IsAuxLiftOf (P D L C ϑ j u : Set) :=
+  FunctionBetween(u, wPrincipalFormSet(P, D, C, j), auxForms(dataAuxPair(P, D, L, C, ϑ, j))) ∧
+  ∀ y ∈ wPrincipalFormSet(P, D, C, j), ∀ Ξ ∈ auxForms(dataAuxPair(P, D, L, C, ϑ, j)),
+    levelInner(auxFormSetting(dataAuxPair(P, D, L, C, ϑ, j)), u(y), Ξ) =
+      wPetersson(P, D, C, j, y, auxTheta(dataAuxPair(P, D, L, C, ϑ, j), Ξ))
+
+def auxLiftValues (P D L C ϑ j : Set) : Set :=
+  { u ∈ 𝒫(wPrincipalFormSet(P, D, C, j) × auxForms(dataAuxPair(P, D, L, C, ϑ, j))) |
+    IsAuxLiftOf(P, D, L, C, ϑ, j, u) }
+
+def auxLift (P D L C ϑ j : Set) : Set := ⋃(auxLiftValues(P, D, L, C, ϑ, j))
+
+-- FitTwists.lean, Data.goodLift ϑ j = auxLift ϑ j ∘ (goodForms (spaceW j)).subtype:
+-- the restriction of θ_j^* to the good forms on W_j, and its range 𝒵_j.
+def goodLift (P D L C ϑ j : Set) : Set :=
+  { (y, auxLift(P, D, L, C, ϑ, j)(y)) | y ∈ wGoodFormSet(P, D, C, j) }
+
+def goodLiftRange (P D L C ϑ j : Set) : Set :=
+  { goodLift(P, D, L, C, ϑ, j)(y) | y ∈ wGoodFormSet(P, D, C, j) }
+
+-- The inner product of the codomain (the forms on V_j).
+def goodLiftCodInner (P D L C ϑ j : Set) : Set := auxInner(dataAuxPair(P, D, L, C, ϑ, j))
+
+-- Section: Facts
+-- The choices exist: IsNormNegOne.exists, signedSpace with
+-- Space.exists_isThetaFunctional, IsStdSpace.exists, IsHomSpace.exists,
+-- mixedCartan.exists, and an index of the nonempty n.
+theorem SelmerChoicesOf.exists (P D : Set)
+  requires data : Data(P, D)
+  shows ∃ C, SelmerChoicesOf(P, D, C)
+proof
+  sorry
+
+-- GoodIdempotent.lean, Data.auxPair (its fields' conditions): for a twist
+-- ϑ of the level prime of L and 1 ≤ j ≤ m, the j-th auxiliary pair is an
+-- auxiliary pair (hasWeight_liftChar, tame part trivial off the level
+-- places, r < r + t as t is odd).
+theorem dataAuxPair.isAuxPair (P D L C ϑ j : Set)
+  requires lifts : LiftSystemOf(P, D, L)
+  requires choices : SelmerChoicesOf(P, D, C)
+  requires twist : IsTameChar(P, D, L.N, ϑ)
+  requires hj : j ∈ liftIndices(D)
+  shows IsAuxPair(dataAuxPair(P, D, L, C, ϑ, j))
+proof
+  sorry
+
+-- FitTwists.lean, Data.exists_theta_to_principalForms with
+-- LinearMap.adjoint: for 1 ≤ j ≤ m, θ_j maps the forms on V_j into the
+-- principal forms on W_j (theta_mul_eq_theta_formAction), linearly, so its
+-- adjoint for the Petersson product and the inner product of the level
+-- forms exists and is unique: auxLift is that adjoint, linear.
+theorem auxLift.adjoint (P D L C ϑ j : Set)
+  requires lifts : LiftSystemOf(P, D, L)
+  requires choices : SelmerChoicesOf(P, D, C)
+  requires twist : IsTameChar(P, D, L.N, ϑ)
+  requires hj : j ∈ liftIndices(D)
+  shows (∀ Ξ ∈ auxForms(dataAuxPair(P, D, L, C, ϑ, j)),
+      auxTheta(dataAuxPair(P, D, L, C, ϑ, j), Ξ) ∈ wPrincipalFormSet(P, D, C, j)) ∧
+    IsAuxLiftOf(P, D, L, C, ϑ, j, auxLift(P, D, L, C, ϑ, j)) ∧
+    (∀ u, IsAuxLiftOf(P, D, L, C, ϑ, j, u) → u = auxLift(P, D, L, C, ϑ, j))
+proof
+  sorry
+
+end GoodLift
