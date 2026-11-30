@@ -18862,7 +18862,7 @@ function parseFormula(
       const valueSorts = (term: Term): ReadonlySet<string> =>
         sortsUnknown && exactTyped.length === 0 && term.tag === "app" && term.args.length > 0 && !numeral(term)
           ? new Set(functionValueSorts(kernel, term, typedSorts, scopeVisibility(kernel, scope), scope.localFormulas?.() ?? [],
-            carrierSorter(kernel, scope)))
+            membershipRuleSorter(kernel, scope, term)))
           : new Set();
       const leftValueSorts = valueSorts(left);
       const rightValueSorts = valueSorts(right);
@@ -19445,6 +19445,16 @@ function constructorSort(kernel: Kernel, fn: string): string | undefined {
   return cached.sorts.get(fn);
 }
 
+/**
+ * The carrier sorts for the membership rules of the function `term`
+ * applies, or none for the value `f(x)` of a graph: a rule about
+ * `apply(f, x)` constrains the graph `f` by a premise the placement does
+ * not check, and a graph's values are placed by its codomain instead.
+ */
+function membershipRuleSorter(kernel: Kernel, scope: SurfaceScope, term: Term): ((carrier: Term) => string | undefined) | undefined {
+  return term.tag === "app" && term.args.length === 2 && shortName(term.fn) === "apply" ? undefined : carrierSorter(kernel, scope);
+}
+
 /** The sort of a carrier, for a typing rule that concludes membership in it, cached per scope. */
 const carrierSorters = new WeakMap<SurfaceScope, (carrier: Term) => string | undefined>();
 function carrierSorter(kernel: Kernel, scope: SurfaceScope): (carrier: Term) => string | undefined {
@@ -19485,7 +19495,7 @@ function placementSorts(
   if (constructed !== undefined && sorts.includes(constructed)) return [constructed];
   const facts = scope.localFormulas?.() ?? [];
   if (rules) {
-    for (const sort of functionValueSorts(kernel, term, sorts, scopeVisibility(kernel, scope), facts, carrierSorter(kernel, scope))) {
+    for (const sort of functionValueSorts(kernel, term, sorts, scopeVisibility(kernel, scope), facts, membershipRuleSorter(kernel, scope, term))) {
       found.add(sort);
     }
   }
