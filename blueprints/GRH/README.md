@@ -353,7 +353,7 @@ graph TD
 | GRH.Algebra.IntegrallyClosed | 3 | 3 | 0 |
 | GRH.Algebra.Localization | 88 | 88 | 0 |
 | GRH.Algebra.LocalRings | 53 | 53 | 0 |
-| GRH.Algebra.NoetherianTower | 8 | 8 | 0 |
+| GRH.Algebra.NoetherianTower | 11 | 11 | 0 |
 | GRH.Analytic.Background | 8 | 4 | 4 |
 | GRH.Analytic.Landau | 28 | 27 | 1 |
 | GRH.Analytic.Landau.tkE2Window | 1 | 0 | 1 |
@@ -546,8 +546,8 @@ graph TD
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 54 | 34 | 20 |
 | GRH.NumberField.Basic | 89 | 66 | 23 |
-| GRH.NumberField.CM | 26 | 13 | 13 |
-| GRH.NumberField.Dedekind | 109 | 67 | 42 |
+| GRH.NumberField.CM | 41 | 30 | 11 |
+| GRH.NumberField.Dedekind | 122 | 81 | 41 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 69 | 39 | 30 |
 | GRH.NumberField.QuadCyclotomicSplitting | 3 | 0 | 3 |
@@ -697,5 +697,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14515** | **10664** | **3851** |
+| **total** | **14546** | **10698** | **3848** |
 <!-- /blueprint-status -->
