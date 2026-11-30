@@ -315,7 +315,7 @@ graph TD
 | GRH.Adelic.Adeles.OneSidedPoisson | 5 | 0 | 5 |
 | GRH.Adelic.Adeles.RationalPoints | 20 | 0 | 20 |
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
-| GRH.Adelic.CuspForms | 36 | 27 | 9 |
+| GRH.Adelic.CuspForms | 41 | 34 | 7 |
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
 | GRH.Adelic.CuspForms.ClassReps | 13 | 0 | 13 |
 | GRH.Adelic.CuspForms.Definite | 22 | 12 | 10 |
@@ -691,11 +691,11 @@ graph TD
 | GRH.Weil.Periods.DegreeAndUnipotent | 12 | 8 | 4 |
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
 | GRH.Weil.Projections | 7 | 0 | 7 |
-| GRH.Weil.QuadCycloWeil | 17 | 11 | 6 |
+| GRH.Weil.QuadCycloWeil | 31 | 28 | 3 |
 | GRH.Weil.RealData | 13 | 0 | 13 |
 | GRH.Weil.Unramified | 14 | 7 | 7 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14562** | **10716** | **3846** |
+| **total** | **14581** | **10740** | **3841** |
 <!-- /blueprint-status -->
