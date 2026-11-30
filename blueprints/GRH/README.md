@@ -354,6 +354,7 @@ graph TD
 | GRH.Algebra.LocalRings | 53 | 53 | 0 |
 | GRH.Analytic.Background | 8 | 4 | 4 |
 | GRH.Analytic.Landau | 28 | 27 | 1 |
+| GRH.Analytic.Landau.tkE2Window | 1 | 0 | 1 |
 | GRH.Analytic.LandauCore | 11 | 11 | 0 |
 | GRH.Analytic.LandauMoments | 89 | 89 | 0 |
 | GRH.Analytic.LandauTools | 12 | 12 | 0 |
@@ -562,6 +563,7 @@ graph TD
 | GRH.Proof.Columns.LocalStatement | 5 | 0 | 5 |
 | GRH.Proof.Columns.MarkedPrimeType | 1 | 0 | 1 |
 | GRH.Proof.Columns.SizeEstimates | 29 | 26 | 3 |
+| GRH.Proof.Columns.tkE2ModuleIndex | 1 | 0 | 1 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
 | GRH.Proof.Curve.ConjugateGenerator | 3 | 0 | 3 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
@@ -585,7 +587,7 @@ graph TD
 | GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
 | GRH.Proof.Endgame.CriterionTools | 17 | 17 | 0 |
 | GRH.Proof.Endgame.FamilyTools | 8 | 8 | 0 |
-| GRH.Proof.Endgame.LongForms | 16 | 14 | 2 |
+| GRH.Proof.Endgame.LongForms | 8 | 8 | 0 |
 | GRH.Proof.Endgame.OneSidedCriterion | 1 | 1 | 0 |
 | GRH.Proof.Endgame.PolarLaplace | 44 | 44 | 0 |
 | GRH.Proof.Endgame.PolarLocal | 22 | 22 | 0 |
@@ -593,12 +595,14 @@ graph TD
 | GRH.Proof.Endgame.PolarReal | 30 | 30 | 0 |
 | GRH.Proof.Endgame.PolarTools | 74 | 74 | 0 |
 | GRH.Proof.Endgame.PrimeError | 11 | 9 | 2 |
-| GRH.Proof.Endgame.ShortAndEnough | 67 | 64 | 3 |
+| GRH.Proof.Endgame.ShortAndEnough | 69 | 67 | 2 |
 | GRH.Proof.Endgame.tkA2Padic | 8 | 8 | 0 |
 | GRH.Proof.Endgame.tkA2Totient | 5 | 5 | 0 |
-| GRH.Proof.Endgame.tkAShortTools | 38 | 33 | 5 |
+| GRH.Proof.Endgame.tkAShortTools | 38 | 37 | 1 |
+| GRH.Proof.Endgame.tkE2Glue | 0 | 0 | 0 |
+| GRH.Proof.Endgame.tkE2ShortGlue | 0 | 0 | 0 |
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
-| GRH.Proof.Endgame.tkLWindow | 1 | 0 | 1 |
+| GRH.Proof.Endgame.tkLWindow | 1 | 1 | 0 |
 | GRH.Proof.Exchange.DefiniteChain | 11 | 8 | 3 |
 | GRH.Proof.Exchange.GridParameters | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkS3ChainAlgebra | 0 | 0 | 0 |
@@ -616,11 +620,15 @@ graph TD
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.RowVolume | 13 | 12 | 1 |
+| GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
+| GRH.Proof.Rows.tkE2VolumeHeights | 10 | 8 | 2 |
 | GRH.Proof.Seesaw.BesselGeneric | 3 | 0 | 3 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 60 | 55 | 5 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
+| GRH.Proof.Seesaw.tkE2LevelExcess | 1 | 0 | 1 |
+| GRH.Proof.Seesaw.tkE2LiftTyping | 1 | 0 | 1 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 1 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 7 | 0 | 7 |
@@ -676,5 +684,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14132** | **10287** | **3845** |
+| **total** | **14142** | **10297** | **3845** |
 <!-- /blueprint-status -->
