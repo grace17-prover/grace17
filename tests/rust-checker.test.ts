@@ -101,12 +101,12 @@ test("the Rust module checker constructs ZFG and replays a compiled module with 
   assert.notEqual(wrongProfile.status, 0);
 });
 
-// A module store built by `g17 build`: one artifact per module, each compiled
-// over its own import closure, and the foundation image the prelude compiles
-// to. The build runs in its own process and checks the library module by
-// module, so no process ever holds the whole library's proofs at once.
-function buildStore(entry: string): { store: string; modules: string[] } {
-  const store = mkdtempSync(join(tmpdir(), "g17-rust-store-"));
+// A module store brought up to date by `g17 build`: one artifact per module,
+// each compiled over its own import closure, and the foundation image the
+// prelude compiles to. The build runs in its own process and checks the
+// library module by module, so no process holds the whole library's proofs
+// at once, and it reuses every artifact that is already current.
+function buildStore(entry: string, store = mkdtempSync(join(tmpdir(), "g17-rust-store-"))): { store: string; modules: string[] } {
   const build = spawnSync(process.execPath, ["bin/g17.ts", "build", entry, "--artifacts", store, "--json"],
     { cwd: root, encoding: "utf8", timeout: 1_800_000, maxBuffer: 64 * 1024 * 1024 });
   assert.equal(build.status, 0, build.stderr || build.stdout);
@@ -141,13 +141,14 @@ test("the Rust module checker replays a module store closure from the ZFG axioms
   assert.match(gap.stderr, new RegExp(`missing dependency artifact ${missing.replaceAll(".", "\\.")}`));
 });
 
-// Every Cumulus module, as `g17 build` compiles it into a fresh store, is
-// replayed by the Rust checker over its own closure from the bare ZFG
-// axioms and the prelude's foundation image, and reaches the result
-// environment its artifact names.
+// Every Cumulus module, as `g17 build` compiles it into the library's store
+// (`npm run build:modules`), is replayed by the Rust checker over its own
+// closure from the bare ZFG axioms and the prelude's foundation image, and
+// reaches the result environment its artifact names. The store is a cache of
+// untrusted output: the checker replays every artifact in it.
 test("the Rust module checker replays the complete Cumulus from the ZFG axioms", { skip: !available && "cargo is not installed" }, () => {
   ensureBuilt();
-  const { store, modules: built } = buildStore("lib/Grace/Cumulus.g17");
+  const { store, modules: built } = buildStore("lib/Grace/Cumulus.g17", join(root, "build/modules"));
   const run = checkClosure(store, "Grace.Cumulus");
   assert.equal(run.status, 0, run.stderr);
   const result = JSON.parse(run.stdout);
