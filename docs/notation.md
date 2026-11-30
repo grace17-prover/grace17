@@ -1373,6 +1373,8 @@ sort or codomain, a constructor, the value of an operation already read),
 then a fact in scope, then a typing rule found by the head of the function
 the operand applies, whose conclusion `S(f(x…))` or `f(x…) ∈ C`, with `C`
 the carrier of the sort `S`, gives the sort without its premises being
-checked or another rule being chained. An annotation still only checks:
+checked or another rule being chained. The value `u(n)` of a graph is
+placed by the graph's codomain or a fact, never by a rule about every
+graph value, whose premise on the graph is not checked here. An annotation still only checks:
 `(1:R) ≤ complexRe(z)` reads as `1 ≤ complexRe(z)` does, and
 `(succ(k):R)` is an error naming the sort `Nat` the constructor gives.
