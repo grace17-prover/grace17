@@ -634,7 +634,7 @@ graph TD
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
 | GRH.Proof.Forward.Theta | 0 | 0 | 0 |
 | GRH.Proof.Forward.tkS4SeesawCongr | 77 | 77 | 0 |
-| GRH.Proof.Heights.Heights | 40 | 35 | 5 |
+| GRH.Proof.Heights.Heights | 43 | 41 | 2 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
 | GRH.Proof.Main | 13 | 13 | 0 |
@@ -714,5 +714,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15322** | **11546** | **3776** |
+| **total** | **15325** | **11552** | **3773** |
 <!-- /blueprint-status -->
