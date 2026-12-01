@@ -315,7 +315,7 @@ graph TD
 | GRH.Adelic.Adeles.OneSidedPoisson | 5 | 0 | 5 |
 | GRH.Adelic.Adeles.RationalPoints | 20 | 0 | 20 |
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
-| GRH.Adelic.CuspForms | 41 | 34 | 7 |
+| GRH.Adelic.CuspForms | 68 | 61 | 7 |
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
 | GRH.Adelic.CuspForms.ClassReps | 13 | 0 | 13 |
 | GRH.Adelic.CuspForms.Definite | 22 | 12 | 10 |
@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 13 | 0 | 13 |
+| GRH.Adelic.QuotientMeasure | 32 | 20 | 12 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -634,7 +634,7 @@ graph TD
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
 | GRH.Proof.Forward.Theta | 0 | 0 | 0 |
 | GRH.Proof.Forward.tkS4SeesawCongr | 77 | 77 | 0 |
-| GRH.Proof.Heights.Heights | 40 | 35 | 5 |
+| GRH.Proof.Heights.Heights | 43 | 41 | 2 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
 | GRH.Proof.Main | 13 | 13 | 0 |
@@ -714,5 +714,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15276** | **11499** | **3777** |
+| **total** | **15325** | **11552** | **3773** |
 <!-- /blueprint-status -->
