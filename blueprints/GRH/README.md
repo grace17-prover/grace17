@@ -554,7 +554,7 @@ graph TD
 | GRH.NumberField.CM | 41 | 30 | 11 |
 | GRH.NumberField.Dedekind | 125 | 86 | 39 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
-| GRH.NumberField.Places | 74 | 48 | 26 |
+| GRH.NumberField.Places | 120 | 95 | 25 |
 | GRH.NumberField.QuadCyclotomicSplitting | 3 | 0 | 3 |
 | GRH.Padic.Cp | 54 | 36 | 18 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
@@ -714,5 +714,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15276** | **11499** | **3777** |
+| **total** | **15322** | **11546** | **3776** |
 <!-- /blueprint-status -->
