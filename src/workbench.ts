@@ -109,7 +109,8 @@ export interface WorkbenchTheorem {
   readonly initial?: WorkbenchState;
   /** The names bound outside the proof that its lines can refer to, with their binding lines. */
   readonly scope?: readonly TacticScopeEntry[];
-  readonly steps: readonly WorkbenchStep[];
+  /** The tactic steps with their states; absent when the check left out proof states. */
+  readonly steps?: readonly WorkbenchStep[];
   /**
    * The large cardinal hypotheses (`register largecardinal`) the statement
    * relies on; absent when it relies on none. The axiom audit follows the
@@ -923,6 +924,12 @@ export interface WorkbenchCheckOptions extends WorkbenchWorkspaceOptions {
   readonly includeReports?: boolean;
   /** Add each theorem's `uses`: the declarations its proof and statement name directly. */
   readonly includeDirectDependencies?: boolean;
+  /**
+   * Each theorem's proof states, `initial` and the `steps` of its tactic
+   * trace (the default); without them a theorem record is a fraction of the
+   * size, for a reader of statuses over a large workspace.
+   */
+  readonly includeProofStates?: boolean;
 }
 
 export interface WorkbenchDirectUses {
@@ -1075,23 +1082,10 @@ function renderWorkbenchCheck(
   const reportedNames = entryFiles ? new Set(entryFiles) : workspaceNames;
   const workspaceModules = loaded.filter(item => reportedNames.has(item.file));
   const sourceByName = new Map(files.map(file => [file.name, file.source]));
-  const locations = new Map<string, { file: string; lineStart: number; lineEnd: number }>();
-  for (const item of workspaceModules) {
-    const ranges = theoremRanges(sourceByName.get(item.file) ?? "");
-    const exact = new Map(item.theoremLocations?.map(location => [location.name, location]));
-    item.theorems.forEach((name, index) => locations.set(name, {
-      file: item.file,
-      lineStart: exact.get(name)?.lineStart ?? ranges[index]?.lineStart ?? 1,
-      lineEnd: exact.get(name)?.lineEnd ?? ranges[index]?.lineEnd ?? (sourceByName.get(item.file)?.split(/\r?\n/).length ?? 1),
-    }));
-  }
-  const theoremNames = workspaceModules.flatMap(item => item.theorems);
+  const renderer = moduleTheoremRenderer(kernel, loaded, sourceByName, shortNames, notations, display, options);
   const evaluations = workspaceModules.flatMap(item => item.evaluations.map(evaluation => ({ file: item.file, ...evaluation })));
-  const sorries: WorkbenchSorry[] = loaded.flatMap(item => item.sorries.map(sorry => ({
-    file: item.file, theorem: sorry.theorem, axiom: sorry.axiom, line: sorry.line, goal: display(sorry.goal),
-  })));
-  const theorems: WorkbenchTheorem[] = theoremNames.map(name =>
-    renderTheorem(kernel, name, locations.get(name)!, shortNames, notations, sorries, options));
+  const sorries = renderer.sorries;
+  const theorems: WorkbenchTheorem[] = workspaceModules.flatMap(item => renderer.theorems(item));
   markProfile("render theorem states");
   const symbols = symbolReport(kernel, loaded, sourceByName, shortNames, display, roots);
   markProfile("build symbol report");
@@ -1117,16 +1111,7 @@ function renderWorkbenchCheck(
   const reports = options.includeReports ? {
     foundationReport: kernel.foundationReport(),
     moduleReport: moduleRecords,
-    loaded: loaded.map(item => ({
-      file: item.file,
-      ...(item.module ? { module: item.module } : {}),
-      definitions: item.definitions,
-      theorems: item.theorems,
-      theoremLocations: item.theoremLocations ?? [],
-      evaluations: item.evaluations,
-      sorries: item.sorries.map(sorry => ({ theorem: sorry.theorem, axiom: sorry.axiom, line: sorry.line, goal: display(sorry.goal) })),
-      warnings: item.warnings,
-    })),
+    loaded: loaded.map(item => loadedModuleRecord(item, display)),
   } : {};
   return {
     ok: true as const,
@@ -1148,15 +1133,91 @@ function renderWorkbenchCheck(
     })),
     symbols,
     documents,
-    files: files.map(file => ({ name: file.name, definitions: workspaceModules.find(item => item.file === file.name)?.definitions.length ?? 0,
-      theorems: workspaceModules.find(item => item.file === file.name)?.theorems.length ?? 0,
-      evaluations: workspaceModules.find(item => item.file === file.name)?.evaluations.length ?? 0,
-      sorries: workspaceModules.find(item => item.file === file.name)?.sorries.length ?? 0,
-      admittedSorries: new Set(theorems.filter(theorem => theorem.file === file.name)
-        .flatMap(theorem => theorem.sorries.map(sorry => sorry.axiom))).size })),
+    files: files.map(file => workbenchFileSummary(file.name, workspaceModules.find(item => item.file === file.name), theorems)),
     theorems,
     shadowed: shadowedProperties(kernel, workspaceModules),
     ...reports,
+  };
+}
+
+/** A file's counts in a check result: its declarations, evaluations, and admissions. */
+export function workbenchFileSummary(name: string, item: LoadedModule | undefined, theorems: readonly WorkbenchTheorem[]) {
+  return {
+    name, definitions: item?.definitions.length ?? 0,
+    theorems: item?.theorems.length ?? 0,
+    evaluations: item?.evaluations.length ?? 0,
+    sorries: item?.sorries.length ?? 0,
+    admittedSorries: new Set(theorems.filter(theorem => theorem.file === name)
+      .flatMap(theorem => theorem.sorries.map(sorry => sorry.axiom))).size,
+  };
+}
+
+/**
+ * The theorem records of one checked module at a time, over names and
+ * notations computed once for the environment: a caller that writes each
+ * module's records as it renders them holds one module's at a time.
+ * `sorries` are those of every loaded module, which a theorem's record
+ * cites when it rests on one.
+ */
+function moduleTheoremRenderer(
+  kernel: ReturnType<typeof createSetTheoryKernel>,
+  loaded: readonly LoadedModule[],
+  sourceByName: ReadonlyMap<string, string>,
+  shortNames: ReadonlyMap<string, string>,
+  notations: ReturnType<typeof notationReport>,
+  display: ReturnType<typeof formulaDisplay>,
+  options: WorkbenchCheckOptions,
+) {
+  const sorries: WorkbenchSorry[] = loaded.flatMap(item => item.sorries.map(sorry => ({
+    file: item.file, theorem: sorry.theorem, axiom: sorry.axiom, line: sorry.line, goal: display(sorry.goal),
+  })));
+  const theorems = (item: LoadedModule): WorkbenchTheorem[] => {
+    const source = sourceByName.get(item.file);
+    const ranges = theoremRanges(source ?? "");
+    const exact = new Map(item.theoremLocations?.map(location => [location.name, location]));
+    return item.theorems.map((name, index) => renderTheorem(kernel, name, {
+      file: item.file,
+      lineStart: exact.get(name)?.lineStart ?? ranges[index]?.lineStart ?? 1,
+      lineEnd: exact.get(name)?.lineEnd ?? ranges[index]?.lineEnd ?? (source?.split(/\r?\n/).length ?? 1),
+    }, shortNames, notations, sorries, options));
+  };
+  return { sorries, theorems };
+}
+
+/**
+ * The renderer of `renderCheckedWorkspace` one module at a time: each
+ * module's theorem records as the Workbench presents them, with the same
+ * names and printed forms, without the workspace-wide symbol table and
+ * documents.
+ */
+export function checkedModuleRenderer(
+  kernel: ReturnType<typeof createSetTheoryKernel>,
+  loaded: readonly LoadedModule[],
+  files: readonly WorkbenchFile[],
+  options: WorkbenchCheckOptions = {},
+) {
+  const symbolNames = [...new Set([...kernel.functions.keys(), ...kernel.predicates.keys()])];
+  const shortNames = shortestUniqueNames(symbolNames, symbolSignature(kernel));
+  const notations = notationReport(kernel);
+  const display = formulaDisplay(kernel, shortNames, notations);
+  const renderer = moduleTheoremRenderer(kernel, loaded, new Map(files.map(file => [file.name, file.source])), shortNames, notations, display, options);
+  return {
+    ...renderer,
+    /** A loaded module's summary, as `loaded` of a check result with reports carries it. */
+    loadedRecord: (item: LoadedModule) => loadedModuleRecord(item, display),
+  };
+}
+
+function loadedModuleRecord(item: LoadedModule, display: ReturnType<typeof formulaDisplay>) {
+  return {
+    file: item.file,
+    ...(item.module ? { module: item.module } : {}),
+    definitions: item.definitions,
+    theorems: item.theorems,
+    theoremLocations: item.theoremLocations ?? [],
+    evaluations: item.evaluations,
+    sorries: item.sorries.map(sorry => ({ theorem: sorry.theorem, axiom: sorry.axiom, line: sorry.line, goal: display(sorry.goal) })),
+    warnings: item.warnings,
   };
 }
 
@@ -1182,7 +1243,10 @@ function renderTheorem(
   const assumed = largeCardinalOccurrences(kernel, statement).reliesOn;
   const largeCardinals = assumed.length ? { largeCardinals: assumed.map(item => ({ predicate: item.predicate, label: item.label })) } : {};
   const uses = options.includeDirectDependencies ? { uses: directTheoremUses(kernel, name) } : {};
-  const steps: WorkbenchStep[] = tactics?.steps.map(step => ({
+  // Without proof states a record has neither `initial` nor `steps`, as
+  // `withoutProofStates` leaves it.
+  const states = options.includeProofStates !== false;
+  const steps: WorkbenchStep[] = !states ? [] : tactics?.steps.map(step => ({
     line: step.line,
     columnStart: step.columnStart,
     columnEnd: step.columnEnd,
@@ -1201,9 +1265,9 @@ function renderTheorem(
     dependencies,
     ...uses,
     proofMap: tactics?.narrative ?? [],
-    ...(tactics ? { initial: displayState(tactics.initial, display) } : {}),
+    ...(tactics && states ? { initial: displayState(tactics.initial, display) } : {}),
     ...(tactics?.scope ? { scope: tactics.scope } : {}),
-    steps,
+    ...(states ? { steps } : {}),
     ...largeCardinals,
     kernel: [],
   };
@@ -1218,9 +1282,9 @@ function renderTheorem(
     dependencies: exported.dependencies,
     ...uses,
     proofMap: tactics?.narrative ?? [],
-    ...(tactics ? { initial: displayState(tactics.initial, display) } : {}),
+    ...(tactics && states ? { initial: displayState(tactics.initial, display) } : {}),
     ...(tactics?.scope ? { scope: tactics.scope } : {}),
-    steps,
+    ...(states ? { steps } : {}),
     ...largeCardinals,
     kernel: exported.trace.nodes.map((node, id) => {
       const payload = exported.proof.nodes[node.proofNode]!.payload as Record<string, unknown>;
