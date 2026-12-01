@@ -598,7 +598,7 @@ graph TD
 | GRH.Proof.Data.AdmissibleData | 31 | 31 | 0 |
 | GRH.Proof.Data.DataExist | 2 | 1 | 1 |
 | GRH.Proof.Data.Different | 17 | 16 | 1 |
-| GRH.Proof.Data.Magnitudes | 63 | 58 | 5 |
+| GRH.Proof.Data.Magnitudes | 71 | 69 | 2 |
 | GRH.Proof.Data.TkD2Roots | 27 | 27 | 0 |
 | GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
 | GRH.Proof.Endgame.CriterionTools | 17 | 17 | 0 |
@@ -619,8 +619,9 @@ graph TD
 | GRH.Proof.Endgame.tkE2ShortGlue | 0 | 0 | 0 |
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 1 | 0 |
-| GRH.Proof.Exchange.DefiniteChain | 18 | 15 | 3 |
+| GRH.Proof.Exchange.DefiniteChain | 22 | 20 | 2 |
 | GRH.Proof.Exchange.GridParameters | 0 | 0 | 0 |
+| GRH.Proof.Exchange.tkP1fBranchArith | 30 | 30 | 0 |
 | GRH.Proof.Exchange.tkS3ChainAlgebra | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkS3ChainBase | 0 | 0 | 0 |
 | GRH.Proof.Filling.FillingTheorem | 23 | 20 | 3 |
@@ -640,7 +641,7 @@ graph TD
 | GRH.Proof.Rows.RowVolume | 15 | 10 | 5 |
 | GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 10 | 8 | 2 |
-| GRH.Proof.Seesaw.BesselGeneric | 7 | 4 | 3 |
+| GRH.Proof.Seesaw.BesselGeneric | 11 | 9 | 2 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 75 | 71 | 4 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
@@ -712,5 +713,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15079** | **11275** | **3804** |
+| **total** | **15125** | **11326** | **3799** |
 <!-- /blueprint-status -->
