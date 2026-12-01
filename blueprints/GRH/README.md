@@ -714,5 +714,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15322** | **11546** | **3776** |
+| **total** | **15368** | **11593** | **3775** |
 <!-- /blueprint-status -->
