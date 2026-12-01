@@ -548,11 +548,11 @@ graph TD
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 85 | 73 | 12 |
-| GRH.NumberField.Basic | 144 | 129 | 15 |
+| GRH.NumberField.Basic | 146 | 132 | 14 |
 | GRH.NumberField.CM | 41 | 30 | 11 |
-| GRH.NumberField.Dedekind | 122 | 81 | 41 |
+| GRH.NumberField.Dedekind | 122 | 83 | 39 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
-| GRH.NumberField.Places | 69 | 39 | 30 |
+| GRH.NumberField.Places | 72 | 45 | 27 |
 | GRH.NumberField.QuadCyclotomicSplitting | 3 | 0 | 3 |
 | GRH.Padic.Cp | 51 | 31 | 20 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
@@ -706,5 +706,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14958** | **11154** | **3804** |
+| **total** | **14963** | **11165** | **3798** |
 <!-- /blueprint-status -->
