@@ -614,7 +614,7 @@ graph TD
 | GRH.Proof.Endgame.tkE2ShortGlue | 0 | 0 | 0 |
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 1 | 0 |
-| GRH.Proof.Exchange.DefiniteChain | 11 | 8 | 3 |
+| GRH.Proof.Exchange.DefiniteChain | 16 | 13 | 3 |
 | GRH.Proof.Exchange.GridParameters | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkS3ChainAlgebra | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkS3ChainBase | 0 | 0 | 0 |
@@ -635,7 +635,7 @@ graph TD
 | GRH.Proof.Rows.RowVolume | 15 | 10 | 5 |
 | GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 10 | 8 | 2 |
-| GRH.Proof.Seesaw.BesselGeneric | 3 | 2 | 1 |
+| GRH.Proof.Seesaw.BesselGeneric | 5 | 3 | 2 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 75 | 71 | 4 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
@@ -648,10 +648,11 @@ graph TD
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
 | GRH.Proof.Selmer.GoodLift | 15 | 12 | 3 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 24 | 15 | 9 |
+| GRH.Proof.Trace.GoodIdempotent | 28 | 19 | 9 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
-| GRH.Proof.Trace.RowHarmonics | 10 | 8 | 2 |
+| GRH.Proof.Trace.RowHarmonics | 14 | 12 | 2 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
+| GRH.Proof.Trace.tkP1dPick | 5 | 5 | 0 |
 | GRH.Proof.Trace.tkVHecke | 2 | 0 | 2 |
 | GRH.Proof.Trace.tkVLiftBase | 0 | 0 | 0 |
 | GRH.Scheme.Basic | 63 | 12 | 51 |
@@ -706,5 +707,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14958** | **11154** | **3804** |
+| **total** | **14978** | **11173** | **3805** |
 <!-- /blueprint-status -->
