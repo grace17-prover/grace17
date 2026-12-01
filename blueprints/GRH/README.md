@@ -315,7 +315,7 @@ graph TD
 | GRH.Adelic.Adeles.OneSidedPoisson | 5 | 0 | 5 |
 | GRH.Adelic.Adeles.RationalPoints | 20 | 0 | 20 |
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
-| GRH.Adelic.CuspForms | 41 | 34 | 7 |
+| GRH.Adelic.CuspForms | 68 | 61 | 7 |
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
 | GRH.Adelic.CuspForms.ClassReps | 13 | 0 | 13 |
 | GRH.Adelic.CuspForms.Definite | 22 | 12 | 10 |
@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 13 | 0 | 13 |
+| GRH.Adelic.QuotientMeasure | 32 | 20 | 12 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
