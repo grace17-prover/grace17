@@ -305,10 +305,10 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 44 | 28 | 16 |
+| GRH.Adelic.Adeles | 48 | 31 | 17 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
-| GRH.Adelic.Adeles.CoprimeValuation | 47 | 4 | 43 |
+| GRH.Adelic.Adeles.CoprimeValuation | 45 | 4 | 41 |
 | GRH.Adelic.Adeles.FinitePlaceDensity | 11 | 0 | 11 |
 | GRH.Adelic.Adeles.IdeleHilbert90 | 12 | 0 | 12 |
 | GRH.Adelic.Adeles.LocalComponents | 18 | 0 | 18 |
@@ -359,7 +359,7 @@ graph TD
 | GRH.Analytic.Background | 8 | 4 | 4 |
 | GRH.Analytic.Landau | 28 | 27 | 1 |
 | GRH.Analytic.Landau.tkE2Window | 10 | 10 | 0 |
-| GRH.Analytic.Landau.TkL2gMoments | 9 | 8 | 1 |
+| GRH.Analytic.Landau.TkL2gMoments | 12 | 11 | 1 |
 | GRH.Analytic.LandauCore | 11 | 11 | 0 |
 | GRH.Analytic.LandauMoments | 89 | 89 | 0 |
 | GRH.Analytic.LandauTools | 12 | 12 | 0 |
@@ -392,7 +392,7 @@ graph TD
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
-| GRH.ClassField.HeckeCharacter | 95 | 74 | 21 |
+| GRH.ClassField.HeckeCharacter | 102 | 77 | 25 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
 | GRH.ClassField.Ideles | 40 | 0 | 40 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
@@ -423,7 +423,7 @@ graph TD
 | GRH.DiscreteSeries.CuspKernel | 19 | 0 | 19 |
 | GRH.DiscreteSeries.FlenstedJensen | 17 | 0 | 17 |
 | GRH.DiscreteSeries.Holomorphic | 17 | 0 | 17 |
-| GRH.DiscreteSeries.JointHarmonic | 14 | 0 | 14 |
+| GRH.DiscreteSeries.JointHarmonic | 20 | 2 | 18 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
 | GRH.DiscreteSeries.RegularRep | 5 | 0 | 5 |
 | GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
@@ -505,7 +505,7 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.SchurModule | 21 | 0 | 21 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
-| GRH.GLn.WeightRep | 20 | 13 | 7 |
+| GRH.GLn.WeightRep | 33 | 27 | 6 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
 | GRH.Integral | 153 | 153 | 0 |
@@ -556,9 +556,11 @@ graph TD
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 72 | 45 | 27 |
 | GRH.NumberField.QuadCyclotomicSplitting | 3 | 0 | 3 |
-| GRH.Padic.Cp | 53 | 33 | 20 |
+| GRH.Padic.Cp | 54 | 36 | 18 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
+| GRH.Padic.Cp.TkL2hNorm | 5 | 4 | 1 |
+| GRH.Padic.Cp.TkL2hShift | 11 | 11 | 0 |
 | GRH.Padic.Numbers | 111 | 74 | 37 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
 | GRH.Padic.tkL3Roots | 4 | 4 | 0 |
@@ -676,10 +678,10 @@ graph TD
 | GRH.SiegelWeil.MassRatio | 1 | 0 | 1 |
 | GRH.SpecialFunctions.More | 124 | 119 | 5 |
 | GRH.Statements | 7 | 6 | 1 |
-| GRH.Topology.Compactness | 100 | 91 | 9 |
+| GRH.Topology.Compactness | 101 | 92 | 9 |
 | GRH.Topology.Density | 6 | 6 | 0 |
 | GRH.Topology.Filters | 117 | 117 | 0 |
-| GRH.Topology.Groups | 62 | 39 | 23 |
+| GRH.Topology.Groups | 63 | 39 | 24 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
 | GRH.Topology.Subspaces | 8 | 8 | 0 |
 | GRH.Topology.Sums | 138 | 137 | 1 |
@@ -704,11 +706,11 @@ graph TD
 | GRH.Weil.Periods.DegreeAndUnipotent | 12 | 8 | 4 |
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
 | GRH.Weil.Projections | 7 | 0 | 7 |
-| GRH.Weil.QuadCycloWeil | 31 | 28 | 3 |
+| GRH.Weil.QuadCycloWeil | 35 | 31 | 4 |
 | GRH.Weil.RealData | 13 | 0 | 13 |
 | GRH.Weil.Unramified | 14 | 7 | 7 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15022** | **11225** | **3797** |
+| **total** | **15076** | **11272** | **3804** |
 <!-- /blueprint-status -->
