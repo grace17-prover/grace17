@@ -505,7 +505,7 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.SchurModule | 21 | 0 | 21 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
-| GRH.GLn.WeightRep | 33 | 27 | 6 |
+| GRH.GLn.WeightRep | 78 | 75 | 3 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
 | GRH.Integral | 153 | 153 | 0 |
@@ -691,11 +691,11 @@ graph TD
 | GRH.Weil.Construction.FiniteHeisenberg | 11 | 0 | 11 |
 | GRH.Weil.Construction.Local | 18 | 1 | 17 |
 | GRH.Weil.Construction.ModelLaws | 2 | 0 | 2 |
-| GRH.Weil.Construction2 | 23 | 9 | 14 |
+| GRH.Weil.Construction2 | 23 | 11 | 12 |
 | GRH.Weil.DualPair.Flip | 4 | 0 | 4 |
 | GRH.Weil.DualPair.FourierCoefficient | 4 | 0 | 4 |
 | GRH.Weil.DualPair.Lift | 15 | 7 | 8 |
-| GRH.Weil.DualPair.PairSplitting | 14 | 0 | 14 |
+| GRH.Weil.DualPair.PairSplitting | 15 | 1 | 14 |
 | GRH.Weil.DualPair.PairSumNegation | 11 | 0 | 11 |
 | GRH.Weil.Fock | 33 | 7 | 26 |
 | GRH.Weil.GaussSum.ShearInvariance | 16 | 0 | 16 |
@@ -712,5 +712,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15076** | **11272** | **3804** |
+| **total** | **15122** | **11323** | **3799** |
 <!-- /blueprint-status -->
