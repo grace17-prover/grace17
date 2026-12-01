@@ -305,10 +305,10 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 38 | 21 | 17 |
+| GRH.Adelic.Adeles | 44 | 28 | 16 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
-| GRH.Adelic.Adeles.CoprimeValuation | 49 | 4 | 45 |
+| GRH.Adelic.Adeles.CoprimeValuation | 47 | 4 | 43 |
 | GRH.Adelic.Adeles.FinitePlaceDensity | 11 | 0 | 11 |
 | GRH.Adelic.Adeles.IdeleHilbert90 | 12 | 0 | 12 |
 | GRH.Adelic.Adeles.LocalComponents | 18 | 0 | 18 |
@@ -392,7 +392,7 @@ graph TD
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
-| GRH.ClassField.HeckeCharacter | 93 | 73 | 20 |
+| GRH.ClassField.HeckeCharacter | 95 | 74 | 21 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
 | GRH.ClassField.Ideles | 40 | 0 | 40 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
@@ -680,7 +680,7 @@ graph TD
 | GRH.Topology.Filters | 117 | 117 | 0 |
 | GRH.Topology.Groups | 62 | 39 | 23 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
-| GRH.Topology.Subspaces | 7 | 7 | 0 |
+| GRH.Topology.Subspaces | 8 | 8 | 0 |
 | GRH.Topology.Sums | 138 | 137 | 1 |
 | GRH.Topology.Tychonoff | 12 | 12 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
@@ -709,5 +709,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14990** | **11186** | **3804** |
+| **total** | **14997** | **11195** | **3802** |
 <!-- /blueprint-status -->
