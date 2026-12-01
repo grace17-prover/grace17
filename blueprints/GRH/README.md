@@ -346,7 +346,7 @@ graph TD
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
 | GRH.Algebra.Completion | 75 | 50 | 25 |
 | GRH.Algebra.Divisibility | 108 | 108 | 0 |
-| GRH.Algebra.DVR | 52 | 43 | 9 |
+| GRH.Algebra.DVR | 54 | 46 | 8 |
 | GRH.Algebra.Finiteness | 108 | 77 | 31 |
 | GRH.Algebra.Flat | 31 | 1 | 30 |
 | GRH.Algebra.Ideals | 220 | 218 | 2 |
@@ -493,7 +493,7 @@ graph TD
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
-| GRH.General.NumberTheory.QuadCyclotomicGalois | 2 | 0 | 2 |
+| GRH.General.NumberTheory.QuadCyclotomicGalois | 5 | 3 | 2 |
 | GRH.General.NumberTheory.QuadField | 18 | 0 | 18 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
 | GRH.General.NumberTheory.StableLattice | 9 | 0 | 9 |
@@ -553,9 +553,10 @@ graph TD
 | GRH.NumberField.Adeles | 90 | 78 | 12 |
 | GRH.NumberField.Basic | 146 | 132 | 14 |
 | GRH.NumberField.CM | 41 | 30 | 11 |
+| GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
 | GRH.NumberField.Dedekind | 125 | 86 | 39 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
-| GRH.NumberField.Places | 120 | 95 | 25 |
+| GRH.NumberField.Places | 120 | 97 | 23 |
 | GRH.NumberField.QuadCyclotomicSplitting | 3 | 0 | 3 |
 | GRH.Padic.Cp | 54 | 36 | 18 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
@@ -715,5 +716,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15446** | **11683** | **3763** |
+| **total** | **15484** | **11724** | **3760** |
 <!-- /blueprint-status -->
