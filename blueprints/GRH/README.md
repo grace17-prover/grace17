@@ -344,9 +344,9 @@ graph TD
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
 | GRH.Adelic.Witt.SpaceOperations | 13 | 0 | 13 |
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
-| GRH.Algebra.Completion | 46 | 19 | 27 |
+| GRH.Algebra.Completion | 75 | 50 | 25 |
 | GRH.Algebra.Divisibility | 108 | 108 | 0 |
-| GRH.Algebra.DVR | 51 | 42 | 9 |
+| GRH.Algebra.DVR | 52 | 43 | 9 |
 | GRH.Algebra.Finiteness | 108 | 77 | 31 |
 | GRH.Algebra.Flat | 31 | 1 | 30 |
 | GRH.Algebra.Ideals | 220 | 218 | 2 |
@@ -552,9 +552,9 @@ graph TD
 | GRH.NumberField.Adeles | 85 | 73 | 12 |
 | GRH.NumberField.Basic | 146 | 132 | 14 |
 | GRH.NumberField.CM | 41 | 30 | 11 |
-| GRH.NumberField.Dedekind | 122 | 83 | 39 |
+| GRH.NumberField.Dedekind | 125 | 86 | 39 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
-| GRH.NumberField.Places | 72 | 45 | 27 |
+| GRH.NumberField.Places | 74 | 48 | 26 |
 | GRH.NumberField.QuadCyclotomicSplitting | 3 | 0 | 3 |
 | GRH.Padic.Cp | 54 | 36 | 18 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
@@ -712,5 +712,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15079** | **11275** | **3804** |
+| **total** | **15114** | **11313** | **3801** |
 <!-- /blueprint-status -->
