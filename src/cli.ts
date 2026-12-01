@@ -22,6 +22,7 @@ import {
 } from "./machine-interface.ts";
 import { shadowedProperties } from "./workbench.ts";
 import { setSurfaceTraceCapture } from "./surface.ts";
+import { checkFailureRecords, checkStreamRecords, checkSummaryObject, writeJsonLines } from "./check-stream.ts";
 import { theoremDependencies } from "./export.ts";
 import { buildModuleStore, createStoreKernel, declaredModule, loadModuleStore } from "./module-store.ts";
 import { scanModule } from "./module-source-loader.ts";
@@ -39,7 +40,9 @@ export function runCli(args: readonly string[]): void {
     process.exitCode = command ? 0 : 2;
     return;
   }
-  const json = args.includes("--json");
+  // --json-lines is the JSON output as one line per module (src/check-stream.ts).
+  const jsonLines = args.includes("--json-lines");
+  const json = args.includes("--json") || jsonLines;
   // The settings every command starts from; a wrong configuration is the
   // first thing reported.
   let settings: ReturnType<typeof loadCliSettings>;
@@ -70,7 +73,7 @@ export function runCli(args: readonly string[]): void {
   };
   const optionNames = new Set(["--theorem", "--out", "--machine", "--environment", "--foundation", "--module-root", "--function", "--args", "--artifacts",
     "--line", "--column", "--tactic", "--active", "--limit", "--module", "--area", "--file", "--kind", "--variables", "--heap", "--port"]);
-  const flagNames = new Set(["--json", "--text", "--verify", "--audit", "--declarations", "--continue", "--all", "--elaborate", "--pin", "--imports", "--quiet", "--store", "--no-states"]);
+  const flagNames = new Set(["--json", "--text", "--verify", "--audit", "--declarations", "--continue", "--all", "--elaborate", "--pin", "--imports", "--quiet", "--store", "--no-states", "--json-lines", "--summary"]);
   const optionNames2 = ["--from"];
   optionNames2.forEach(name => optionNames.add(name));
   const modules: string[] = [];
@@ -94,6 +97,18 @@ export function runCli(args: readonly string[]): void {
     // the summary alone are printed, each failure once.
     const quiet = args.includes("--quiet");
     const importAudit = command === "check" && args.includes("--imports");
+    // --summary: module, file, theorem names, admitted theorems, and failures alone.
+    const summary = command === "check" && args.includes("--summary");
+    const states = !args.includes("--no-states");
+    const misuse = summary && !json ? "check --summary is a content of the JSON output; it takes --json or --json-lines"
+      : command === "check" && (jsonLines || summary) && importAudit ? "check --imports reports through the single-object --json output, without --json-lines or --summary"
+      : jsonLines && command !== "check" ? `--json-lines is an output of check, not of ${command}` : undefined;
+    if (misuse) {
+      if (json) console.log(JSON.stringify({ ok: false, operation: command, message: misuse }));
+      else console.error(`error: ${misuse}`);
+      process.exitCode = 2;
+      return;
+    }
     let continued: ContinuedCheck | undefined;
     const started = performance.now();
     try {
@@ -200,14 +215,26 @@ export function runCli(args: readonly string[]): void {
       } else if (command === "check") {
         const failures = continued?.failures ?? [];
         const skipped = continued?.skipped ?? [];
-        if (json) {
+        if (jsonLines || summary) {
+          // One module at a time, each written as it is rendered: see
+          // src/check-stream.ts and docs/machine-interface.md.
+          const entries = modules.filter(entry => entry.endsWith(".g17")).map(entry => resolve(entry));
+          const checkedKernel = kernel;
+          const records = checkStreamRecords({
+            kernel, checked, entries, roots, continued, summary, states, started,
+            sources: entries.map(name => ({ name, source: readFileSync(name, "utf8") })),
+            ...(args.includes("--audit") ? { audit: (name: string) => auditTheoremAxioms(checkedKernel, name) } : {}),
+          });
+          if (jsonLines) writeStream(records);
+          else console.log(JSON.stringify(checkSummaryObject(records)));
+        } else if (json) {
           // The protocol's `check` result, rendered by the Workbench renderer
           // over the modules this loader checked; see docs/machine-interface.md.
           const entries = modules.filter(entry => entry.endsWith(".g17")).map(entry => resolve(entry));
           const sources: WorkbenchFile[] = entries.map(name => ({ name, source: readFileSync(name, "utf8") }));
           const rendered = renderCheckedWorkspace(kernel, checked, sources, profile, entries.filter(name => checked.some(item => item.file === name)), {
             includeKernelDetails: false, includeDependencies: true, includeEnvironmentDigest: true, includeReports: true, moduleRoots: roots,
-            includeDirectDependencies: importAudit,
+            includeDirectDependencies: importAudit, includeProofStates: states,
           });
           const checkedKernel = kernel;
           const presented = presentCheckedWorkspace(rendered, {
@@ -217,13 +244,14 @@ export function runCli(args: readonly string[]): void {
           // Under --continue every failure is a diagnostic, each with the
           // partial trace of its theorem, and the dependents it blocked are listed.
           const failed = failures.map(item => machineCheckFailure(item.error, [{ name: item.file, source: item.source }], roots));
-          // --no-states leaves out the proof states of the theorems that did not fail.
+          // --no-states leaves out the proof states of the theorems that did
+          // not fail: the checked theorems are rendered without them.
           const theorems = [...presented.theorems, ...failed.flatMap(item => item.theorems)];
           const result = {
             ok: failures.length === 0, version: MACHINE_PROTOCOL_VERSION, operation: command, ...presented,
             ...(failures.length ? { status: "failed" as const } : {}),
             diagnostics: [...failed.flatMap(item => item.diagnostics), ...presented.diagnostics],
-            theorems: args.includes("--no-states") ? withoutProofStates(theorems) : theorems,
+            theorems: states ? theorems : withoutProofStates(theorems),
             admitted: [...presented.admitted, ...failed.flatMap(item => item.admitted)],
             ...(continued ? {
               failures: failures.map((item, index) => ({ module: item.module, file: item.file, ...failed[index]!.diagnostics[0]! })),
@@ -356,8 +384,14 @@ export function runCli(args: readonly string[]): void {
           try { return [{ name: resolve(entry), source: readFileSync(resolve(entry), "utf8") }]; } catch { return []; }
         });
         const failed = machineCheckFailure(error, sources, settings.moduleRoots);
-        const theorems = args.includes("--no-states") ? withoutProofStates(failed.theorems) : failed.theorems;
-        console.log(JSON.stringify({ ...failure, ...failed, theorems, milliseconds: Number((performance.now() - started).toFixed(3)) }));
+        if (jsonLines || summary) {
+          const records = checkFailureRecords(failure, failed, { summary, states, started });
+          if (jsonLines) writeStream(records);
+          else console.log(JSON.stringify(checkSummaryObject(records)));
+        } else {
+          const theorems = states ? failed.theorems : withoutProofStates(failed.theorems);
+          console.log(JSON.stringify({ ...failure, ...failed, theorems, milliseconds: Number((performance.now() - started).toFixed(3)) }));
+        }
       } else if (json) console.error(JSON.stringify(trace ? { ...failure, trace } : failure));
       else {
         console.error(`${failure.kind} error${failure.file ? ` in ${failure.file}` : ""}: ${failure.message}`);
@@ -374,6 +408,21 @@ export function runCli(args: readonly string[]): void {
       process.exitCode = 1;
     }
   }
+}
+
+/**
+ * Write the records of a check as lines to standard output, minding its
+ * backpressure. A failure while rendering ends the stream with a summary
+ * record of `ok: false` and exit status 1, so the stream always ends in a
+ * summary unless the process itself dies.
+ */
+function writeStream(records: Iterable<Record<string, unknown>>): void {
+  writeJsonLines(process.stdout, records).catch((error: unknown) => {
+    process.exitCode = 1;
+    if ((error as { code?: string }).code === "EPIPE") return;
+    const message = error instanceof Error ? error.message : String(error);
+    process.stdout.write(`${JSON.stringify({ type: "summary", ok: false, version: MACHINE_PROTOCOL_VERSION, operation: "check", status: "failed", kind: "io", message })}\n`);
+  });
 }
 
 const machineCommands = new Set(["serve", "goal", "suggest", "search", "declaration", "signature", "elaborate", "audit", "library", "notations", "closure"]);
@@ -512,7 +561,7 @@ function safeName(name: string): string {
 function usage(print: (line: string) => void): void {
   print("usage:");
   print("  g17 axiom-audit [--json] [--foundation ZF|ZFC|ZFG] [--module-root dir ...] <module.g17> --theorem <qualified-name>");
-  print("  g17 check [--json [--no-states]] [--audit] [--imports] [--continue [--quiet]] [--foundation ZF|ZFC|ZFG] [--module-root dir ...] [--artifacts dir] <module.g17> [...]");
+  print("  g17 check [--json | --json-lines] [--summary] [--no-states] [--audit] [--imports] [--continue [--quiet]] [--foundation ZF|ZFC|ZFG] [--module-root dir ...] [--artifacts dir] <module.g17> [...]");
   print("  g17 build [--json] [--foundation ZF|ZFC|ZFG] [--module-root dir ...] [--artifacts dir] [--verify] <Module.Name|module.g17> [...]");
   print("  g17 run [--json] [--module-root dir ...] <module.g17> --function <name> --args <naturals>");
   print("  g17 export [--json] <module.g17> [...] --theorem <name> [--out proof.g17proof.json]");

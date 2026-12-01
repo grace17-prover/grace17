@@ -39,6 +39,7 @@ Node.js 24 or later. Run `npm ci` once.
 | Check under ZF only | add `--foundation ZF` |
 | Check all of Cumulus | `npm run check:cumulus` (about two and a half minutes) |
 | Check all of Cumulus, continuing past failures | `npm run check:cumulus -- --continue --quiet` (every failed theorem of a module is reported) |
+| Statuses of a large workspace as JSON, one line per module | `node bin/g17.ts check --json-lines --summary --continue files...` (see [docs/machine-interface.md](docs/machine-interface.md)) |
 | Replay library imports from the shared artifact store | add `--store` (or `"artifacts": true` in `g17.json`); the first run compiles, later runs replay |
 | What a run resolves: roots, store, foundation, heap | `node bin/g17.ts settings` |
 | Axiom audit for a theorem | `node bin/g17.ts axiom-audit File.g17 --theorem Full.Name` |

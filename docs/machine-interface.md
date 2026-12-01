@@ -337,6 +337,50 @@ printed, each failure once, without the per-module `checked` and `eval`
 lines. The flag takes no `--artifacts`: it elaborates from source.
 `npm run check:cumulus -- --continue` is the whole library in one run.
 
+`--no-states` is applied as the theorems are rendered: the proof states of
+a theorem that did not fail are never built, so leaving them out saves the
+time and memory they take, not only the output.
+
+`g17 check --json-lines file...` is the JSON output as a stream of lines,
+one JSON object per line, for a workspace whose single object would be too
+large to build or to read whole. The check runs as with `--json`; then
+each module is rendered and written in turn, waiting for the reader to take
+what was written, so the memory the output needs is that of one module's
+records whatever the size of the workspace. Each line has a `type`:
+
+- `module`, one per loaded module, dependencies before dependents, with
+  `file`, `module`, and `status`: `checked` for an entry file, `context`
+  for a dependency. A context module carries its `checked` summary; an
+  entry carries its share of the single-object arrays under the same
+  names (`files`, `checked`, `theorems`, `admitted`, `sorries`,
+  `evaluations`, and its sorry and shadowed-property `diagnostics`), so
+  joining the arrays of every line gives those of the single object.
+- `failure`, one per failure: the entry of `failures` (a diagnostic with
+  `module` and `file`), with that failure's partial-trace `theorems`, its
+  `admitted`, and its `diagnostics`.
+- `skippedAfterFailure` and `skipped`, one per entry of those lists.
+- `summary`, last: `ok`, `version`, `operation: "check"`, `status`,
+  `foundation`, `digest`, the counts of loaded, failed, and skipped modules
+  (`modules`, `failedModules`, `skippedModules`), the entries' `theorems`
+  and `admittedTheorems` counts, and `milliseconds`.
+
+A run that stops at a failure without `--continue` prints its `failure`
+line and a `summary` with `ok: false`, `kind`, and `message`. The
+environment-wide `modules`, `notations`, and `registrations` are not
+streamed; the single object and `serve` report them. A stream that ends
+without a `summary` line was cut short: the process died. `--imports` takes
+the single-object form.
+
+`--summary` reduces the content to what a status report reads, with
+`--json-lines` or `--json`, and renders no theorem: a `module` line has
+`file`, `module`, `status`, the names of its `theorems`, and the names of
+those `admitted` with a `sorry` of their own; a `failure` line is the
+diagnostic alone; the `summary` line has no `digest`. With `--json` the
+same records form one object: the summary's fields, with the module
+records in `checked` and the others in `failures`, `skippedAfterFailure`,
+and `skipped`. `scripts/blueprint-status.ts` reads a blueprint's check
+this way, line by line.
+
 The `check` method with `continue: true` is the same run over a
 workspace: every workspace file is elaborated in its own fork of the
 environment, dependencies before dependents, and the result carries
