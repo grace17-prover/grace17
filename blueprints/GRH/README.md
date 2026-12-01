@@ -358,7 +358,8 @@ graph TD
 | GRH.Algebra.PidSubmodules | 12 | 12 | 0 |
 | GRH.Analytic.Background | 8 | 4 | 4 |
 | GRH.Analytic.Landau | 28 | 27 | 1 |
-| GRH.Analytic.Landau.tkE2Window | 1 | 0 | 1 |
+| GRH.Analytic.Landau.tkE2Window | 10 | 10 | 0 |
+| GRH.Analytic.Landau.TkL2gMoments | 9 | 8 | 1 |
 | GRH.Analytic.LandauCore | 11 | 11 | 0 |
 | GRH.Analytic.LandauMoments | 89 | 89 | 0 |
 | GRH.Analytic.LandauTools | 12 | 12 | 0 |
@@ -543,6 +544,7 @@ graph TD
 | GRH.Measure.Product | 43 | 5 | 38 |
 | GRH.Measure.Spaces | 371 | 364 | 7 |
 | GRH.Measure.TkL2bSubstitution | 53 | 53 | 0 |
+| GRH.Measure.TkL2gExpSubstitution | 7 | 7 | 0 |
 | GRH.Measure.TkO2Rays | 11 | 11 | 0 |
 | GRH.Normed.Groups | 210 | 200 | 10 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
@@ -554,8 +556,9 @@ graph TD
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 69 | 39 | 30 |
 | GRH.NumberField.QuadCyclotomicSplitting | 3 | 0 | 3 |
-| GRH.Padic.Cp | 51 | 31 | 20 |
+| GRH.Padic.Cp | 53 | 33 | 20 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
+| GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Numbers | 111 | 74 | 37 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
 | GRH.Padic.tkL3Roots | 4 | 4 | 0 |
@@ -706,5 +709,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **14958** | **11154** | **3804** |
+| **total** | **14990** | **11186** | **3804** |
 <!-- /blueprint-status -->
