@@ -356,8 +356,8 @@ graph TD
 | GRH.Algebra.LocalRings | 53 | 53 | 0 |
 | GRH.Algebra.NoetherianTower | 11 | 11 | 0 |
 | GRH.Algebra.PidSubmodules | 12 | 12 | 0 |
-| GRH.Analytic.Background | 8 | 5 | 3 |
-| GRH.Analytic.Landau | 32 | 32 | 0 |
+| GRH.Analytic.Background | 8 | 4 | 4 |
+| GRH.Analytic.Landau | 28 | 27 | 1 |
 | GRH.Analytic.Landau.tkE2Window | 10 | 10 | 0 |
 | GRH.Analytic.Landau.TkL2gMoments | 12 | 11 | 1 |
 | GRH.Analytic.LandauCore | 11 | 11 | 0 |
@@ -505,7 +505,7 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.SchurModule | 21 | 0 | 21 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
-| GRH.GLn.WeightRep | 33 | 27 | 6 |
+| GRH.GLn.WeightRep | 78 | 75 | 3 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
 | GRH.Integral | 153 | 153 | 0 |
@@ -691,11 +691,11 @@ graph TD
 | GRH.Weil.Construction.FiniteHeisenberg | 11 | 0 | 11 |
 | GRH.Weil.Construction.Local | 18 | 1 | 17 |
 | GRH.Weil.Construction.ModelLaws | 2 | 0 | 2 |
-| GRH.Weil.Construction2 | 23 | 9 | 14 |
+| GRH.Weil.Construction2 | 23 | 11 | 12 |
 | GRH.Weil.DualPair.Flip | 4 | 0 | 4 |
 | GRH.Weil.DualPair.FourierCoefficient | 4 | 0 | 4 |
 | GRH.Weil.DualPair.Lift | 15 | 7 | 8 |
-| GRH.Weil.DualPair.PairSplitting | 14 | 0 | 14 |
+| GRH.Weil.DualPair.PairSplitting | 15 | 1 | 14 |
 | GRH.Weil.DualPair.PairSumNegation | 11 | 0 | 11 |
 | GRH.Weil.Fock | 33 | 7 | 26 |
 | GRH.Weil.GaussSum.ShearInvariance | 16 | 0 | 16 |
@@ -712,5 +712,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15083** | **11281** | **3802** |
+| **total** | **15125** | **11326** | **3799** |
 <!-- /blueprint-status -->
