@@ -7,10 +7,10 @@ status table in README.md (Cumulus has no admitted theorems).
 
 | tier | what | modules | code lines | theorems | proved | admitted | definitions |
 |---|---|---:|---:|---:|---:|---:|---:|
-| 1. The argument | Proof/*, Statements (src/New) | 78 | 28,756 | 978 | 853 | 107 | 970 |
-| 2. GRH-specific library | layer-4 groups (src/Lib) | 104 | 34,205 | 1,789 | 533 | 1,256 | 2,317 |
-| 3. General background | layers 2 and 3, bound for Cumulus | 88 | 268,011 | 10,150 | 9,316 | 834 | 2,399 |
+| 1. The argument | Proof/*, Statements (src/New) | 80 | 30,177 | 1,087 | 982 | 105 | 982 |
+| 2. GRH-specific library | layer-4 groups (src/Lib) | 106 | 38,294 | 1,863 | 620 | 1,243 | 2,328 |
+| 3. General background | layers 2 and 3, bound for Cumulus | 91 | 271,525 | 10,226 | 9,402 | 824 | 2,404 |
 | 4. Cumulus as it was | lib/ modules the proof uses | 553 | 136,395 | 8,289 | 8,289 | 0 | 1,334 |
 
-The GRH proof modulo background (tiers 1 and 2): 62,961 code lines, 2,767 theorems (1,386 proved).
+The GRH proof modulo background (tiers 1 and 2): 68,471 code lines, 2,950 theorems (1,602 proved).
 For comparison, the Lean source measures about 25,000 lines in src/New and 51,000 in src/Lib (README, Size).
