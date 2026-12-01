@@ -356,8 +356,8 @@ graph TD
 | GRH.Algebra.LocalRings | 53 | 53 | 0 |
 | GRH.Algebra.NoetherianTower | 11 | 11 | 0 |
 | GRH.Algebra.PidSubmodules | 12 | 12 | 0 |
-| GRH.Analytic.Background | 8 | 4 | 4 |
-| GRH.Analytic.Landau | 28 | 27 | 1 |
+| GRH.Analytic.Background | 8 | 5 | 3 |
+| GRH.Analytic.Landau | 32 | 32 | 0 |
 | GRH.Analytic.Landau.tkE2Window | 10 | 10 | 0 |
 | GRH.Analytic.Landau.TkL2gMoments | 12 | 11 | 1 |
 | GRH.Analytic.LandauCore | 11 | 11 | 0 |
@@ -712,5 +712,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15076** | **11272** | **3804** |
+| **total** | **15080** | **11278** | **3802** |
 <!-- /blueprint-status -->
