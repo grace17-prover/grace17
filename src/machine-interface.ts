@@ -456,7 +456,7 @@ export function theoremStatus(theorem: { readonly name: string; readonly sorries
  * file, the line it starts at, and the lines of its own `sorry` steps. What
  * a proving agent still owes in a workspace, without reading every trace.
  */
-function admittedTheorems(theorems: readonly {
+export function admittedTheorems(theorems: readonly {
   readonly name?: string; readonly file: string; readonly lineStart: number; readonly status: MachineTheoremStatus;
   readonly sorries: readonly { readonly theorem: string; readonly line: number }[];
 }[]) {
@@ -493,7 +493,7 @@ function failureDiagnostic(failure: ReturnType<typeof workbenchFailure>, file: s
   };
 }
 
-function sorryDiagnostic(sorry: WorkbenchCheckResult["sorries"][number]): MachineDiagnostic {
+export function sorryDiagnostic(sorry: WorkbenchCheckResult["sorries"][number]): MachineDiagnostic {
   return {
     severity: "warning", kind: "sorry", file: sorry.file, line: sorry.line, column: 1, endColumn: 1,
     message: `sorry admits ${sorry.goal}`, theorem: sorry.theorem,
@@ -561,12 +561,7 @@ function presentCheck(workspace: Workspace, raw: RawCheck, options: CheckOptions
 export function presentCheckedWorkspace(result: WorkbenchCheckResult, options: {
   readonly kernel?: boolean | readonly string[]; readonly symbols?: boolean; readonly imports?: boolean; readonly audit?: (theorem: string) => unknown;
 } = {}) {
-  const theorems = result.theorems.map(theorem => ({
-    ...stripKernel(theorem, Array.isArray(options.kernel) ? options.kernel.includes(theorem.name) : options.kernel ?? false),
-    status: theoremStatus(theorem),
-    ...(options.audit ? { audit: options.audit(theorem.name) } : {}),
-  }));
-  const countStatus = (file: string, status: MachineTheoremStatus): number => theorems.filter(theorem => theorem.file === file && theorem.status === status).length;
+  const theorems = result.theorems.map(theorem => presentTheorem(theorem, options));
   const reported = new Set(result.checkedFiles);
   // The admissions of the reported files are the workspace's own
   // obligations and its warnings; those of a dependency reach a theorem
@@ -584,13 +579,7 @@ export function presentCheckedWorkspace(result: WorkbenchCheckResult, options: {
     context: result.context,
     milliseconds: result.milliseconds,
     ...(result.digest ? { digest: result.digest } : {}),
-    files: result.files.map(file => ({
-      ...file,
-      admittedTheorems: countStatus(file.name, "admitted"),
-      dependentTheorems: countStatus(file.name, "dependent"),
-      ...(result.loaded?.find(item => item.file === file.name)?.module ? { module: result.loaded.find(item => item.file === file.name)!.module } : {}),
-      status: reported.has(file.name) ? "checked" as const : "context" as const,
-    })),
+    files: result.files.map(file => presentFile(file, theorems, result.loaded?.find(item => item.file === file.name)?.module, reported.has(file.name))),
     checked: result.loaded ?? [],
     modules: result.moduleReport ?? [],
     notations: result.notations,
@@ -601,6 +590,29 @@ export function presentCheckedWorkspace(result: WorkbenchCheckResult, options: {
     sorries,
     evaluations: result.evaluations,
     ...(options.symbols ? { symbols: result.symbols } : {}),
+  };
+}
+
+/** A rendered theorem as the protocol presents it: its status, without its kernel derivation unless asked, with its audit when one is supplied. */
+export function presentTheorem(theorem: WorkbenchTheorem, options: { readonly kernel?: boolean | readonly string[]; readonly audit?: (theorem: string) => unknown } = {}) {
+  return {
+    ...stripKernel(theorem, Array.isArray(options.kernel) ? options.kernel.includes(theorem.name) : options.kernel ?? false),
+    status: theoremStatus(theorem),
+    ...(options.audit ? { audit: options.audit(theorem.name) } : {}),
+  };
+}
+
+/** A file's entry of the protocol's `files`, from the renderer's counts and its presented theorems. */
+export function presentFile<File extends { readonly name: string }>(
+  file: File, theorems: readonly { readonly file: string; readonly status: MachineTheoremStatus }[], module: string | undefined, reported: boolean,
+) {
+  const countStatus = (status: MachineTheoremStatus): number => theorems.filter(theorem => theorem.file === file.name && theorem.status === status).length;
+  return {
+    ...file,
+    admittedTheorems: countStatus("admitted"),
+    dependentTheorems: countStatus("dependent"),
+    ...(module ? { module } : {}),
+    status: reported ? "checked" as const : "context" as const,
   };
 }
 
