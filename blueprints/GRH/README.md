@@ -359,7 +359,7 @@ graph TD
 | GRH.Analytic.Background | 8 | 4 | 4 |
 | GRH.Analytic.Landau | 28 | 27 | 1 |
 | GRH.Analytic.Landau.tkE2Window | 10 | 10 | 0 |
-| GRH.Analytic.Landau.TkL2gMoments | 9 | 8 | 1 |
+| GRH.Analytic.Landau.TkL2gMoments | 12 | 11 | 1 |
 | GRH.Analytic.LandauCore | 11 | 11 | 0 |
 | GRH.Analytic.LandauMoments | 89 | 89 | 0 |
 | GRH.Analytic.LandauTools | 12 | 12 | 0 |
@@ -556,9 +556,11 @@ graph TD
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 69 | 39 | 30 |
 | GRH.NumberField.QuadCyclotomicSplitting | 3 | 0 | 3 |
-| GRH.Padic.Cp | 53 | 33 | 20 |
+| GRH.Padic.Cp | 54 | 36 | 18 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
+| GRH.Padic.Cp.TkL2hNorm | 5 | 4 | 1 |
+| GRH.Padic.Cp.TkL2hShift | 11 | 11 | 0 |
 | GRH.Padic.Numbers | 111 | 74 | 37 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
 | GRH.Padic.tkL3Roots | 4 | 4 | 0 |
@@ -710,5 +712,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15017** | **11214** | **3803** |
+| **total** | **15037** | **11235** | **3802** |
 <!-- /blueprint-status -->
