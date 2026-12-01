@@ -689,13 +689,13 @@ graph TD
 | GRH.Trig | 128 | 128 | 0 |
 | GRH.Weil.Construction | 58 | 0 | 58 |
 | GRH.Weil.Construction.FiniteHeisenberg | 11 | 0 | 11 |
-| GRH.Weil.Construction.Local | 18 | 1 | 17 |
+| GRH.Weil.Construction.Local | 28 | 13 | 15 |
 | GRH.Weil.Construction.ModelLaws | 2 | 0 | 2 |
 | GRH.Weil.Construction2 | 23 | 11 | 12 |
 | GRH.Weil.DualPair.Flip | 4 | 0 | 4 |
 | GRH.Weil.DualPair.FourierCoefficient | 4 | 0 | 4 |
 | GRH.Weil.DualPair.Lift | 15 | 7 | 8 |
-| GRH.Weil.DualPair.PairSplitting | 15 | 1 | 14 |
+| GRH.Weil.DualPair.PairSplitting | 24 | 11 | 13 |
 | GRH.Weil.DualPair.PairSumNegation | 11 | 0 | 11 |
 | GRH.Weil.Fock | 33 | 7 | 26 |
 | GRH.Weil.GaussSum.ShearInvariance | 16 | 0 | 16 |
@@ -706,11 +706,11 @@ graph TD
 | GRH.Weil.Periods.DegreeAndUnipotent | 12 | 8 | 4 |
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
 | GRH.Weil.Projections | 7 | 0 | 7 |
-| GRH.Weil.QuadCycloWeil | 35 | 31 | 4 |
+| GRH.Weil.QuadCycloWeil | 43 | 40 | 3 |
 | GRH.Weil.RealData | 13 | 0 | 13 |
 | GRH.Weil.Unramified | 14 | 7 | 7 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15156** | **11366** | **3790** |
+| **total** | **15183** | **11397** | **3786** |
 <!-- /blueprint-status -->
