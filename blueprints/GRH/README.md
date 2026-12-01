@@ -305,10 +305,10 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 48 | 31 | 17 |
+| GRH.Adelic.Adeles | 62 | 45 | 17 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
-| GRH.Adelic.Adeles.CoprimeValuation | 45 | 4 | 41 |
+| GRH.Adelic.Adeles.CoprimeValuation | 39 | 3 | 36 |
 | GRH.Adelic.Adeles.FinitePlaceDensity | 11 | 0 | 11 |
 | GRH.Adelic.Adeles.IdeleHilbert90 | 12 | 0 | 12 |
 | GRH.Adelic.Adeles.LocalComponents | 18 | 0 | 18 |
@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 32 | 20 | 12 |
+| GRH.Adelic.QuotientMeasure | 46 | 35 | 11 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -393,7 +393,7 @@ graph TD
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
-| GRH.ClassField.HeckeCharacter | 117 | 97 | 20 |
+| GRH.ClassField.HeckeCharacter | 125 | 106 | 19 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
 | GRH.ClassField.Ideles | 40 | 0 | 40 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
@@ -550,12 +550,12 @@ graph TD
 | GRH.Normed.Groups | 210 | 200 | 10 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
-| GRH.NumberField.Adeles | 85 | 73 | 12 |
+| GRH.NumberField.Adeles | 90 | 78 | 12 |
 | GRH.NumberField.Basic | 146 | 132 | 14 |
 | GRH.NumberField.CM | 41 | 30 | 11 |
 | GRH.NumberField.Dedekind | 125 | 86 | 39 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
-| GRH.NumberField.Places | 74 | 48 | 26 |
+| GRH.NumberField.Places | 120 | 95 | 25 |
 | GRH.NumberField.QuadCyclotomicSplitting | 3 | 0 | 3 |
 | GRH.Padic.Cp | 54 | 36 | 18 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
@@ -686,7 +686,7 @@ graph TD
 | GRH.Topology.Filters | 117 | 117 | 0 |
 | GRH.Topology.Groups | 70 | 47 | 23 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
-| GRH.Topology.Subspaces | 8 | 8 | 0 |
+| GRH.Topology.Subspaces | 10 | 10 | 0 |
 | GRH.Topology.Sums | 138 | 137 | 1 |
 | GRH.Topology.Tychonoff | 12 | 12 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
@@ -715,5 +715,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15363** | **11592** | **3771** |
+| **total** | **15446** | **11683** | **3763** |
 <!-- /blueprint-status -->
