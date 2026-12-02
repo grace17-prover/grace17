@@ -88,6 +88,19 @@ report both lists.
   "Co-Authored-By" or "Generated with Claude" trailer.
 - Push after each batch that checks: `git push -u origin <branch>`; push
   only to that branch; open no pull request (`gh` may be unauthenticated).
+- Checkpoint so a session that ends without warning (a usage limit, a
+  container restart) loses at most half an hour. Work in the target
+  module, not in an untracked probe file; a probe you keep is committed
+  under `blueprints/GRH/Scratch/`. Commit and push at least every 30
+  minutes, and before every check, status run or audit that takes more
+  than a few minutes, even when the module does not check yet: write
+  `sorry` for the step that fails and say so in the message
+  ("blueprints: checkpoint …, <theorem> unfinished"). A later round starts
+  from your branch.
+- If your branch `grant/grh-cloud-audit-<name>` already exists on origin
+  when you start, a previous session was cut off: check it out instead of
+  creating it from `origin/grant/grh-blueprint`, merge
+  `origin/grant/grh-blueprint` into it, read its log, and continue.
 - At the end: `git fetch origin && git merge origin/grant/grh-blueprint`
   (for a conflict in `blueprints/GRH/README.md` take either side), check
   every module you touched and its dependents (0 failed), stop any `serve`,
