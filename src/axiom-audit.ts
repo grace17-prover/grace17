@@ -6,6 +6,7 @@
 import { MachineOp, type ProofMachineModuleProgram } from "./machine.ts";
 import { KernelError, type Kernel, type KernelAdmissionEvent } from "./kernel.ts";
 import { formatFormula } from "./pretty.ts";
+import { releasedTheorems } from "./released-proofs.ts";
 import type { Proof } from "./proof.ts";
 import { largeCardinalOccurrences, throughDefinitions, type LargeCardinalHypothesis, type LargeCardinalStatement } from "./large-cardinals.ts";
 
@@ -213,14 +214,15 @@ export function theoremFacts(kernel: Kernel, name: string): DeclarationFacts {
 
 /**
  * Read-only proof dependency audit. No proof checking authority or global
- * cache. `released` holds the facts of theorems whose proofs the kernel
- * released, taken by `theoremFacts` before the release, so an audit through
- * them is the audit through their proofs.
+ * cache. A theorem whose proof was released contributes the facts its proof
+ * gave before the release (src/released-proofs.ts), so an audit through it
+ * is the audit through its proof.
  */
-export function auditTheoremAxioms(kernel: Kernel, theorem: string, released?: ReadonlyMap<string, DeclarationFacts>): AxiomAudit {
+export function auditTheoremAxioms(kernel: Kernel, theorem: string): AxiomAudit {
   if (!kernel.theorems.has(theorem)) throw new KernelError(`Unknown theorem: ${theorem}`);
   const admissions = auditAdmissions(kernel.admissionEventsSince({ eventCount: 0, environment: "" }));
-  return combineAudit(theorem, ref => (ref.kind === "theorem" ? released?.get(ref.name) : undefined) ?? declarationFacts(kernel, ref, admissions),
+  const released = releasedTheorems(kernel);
+  return combineAudit(theorem, ref => (ref.kind === "theorem" ? released?.get(ref.name)?.audit : undefined) ?? declarationFacts(kernel, ref, admissions),
     name => kernel.axioms.has(name) ? formatFormula(kernel.axioms.get(name)!, { symbol: n => n }) : undefined, {
       occurrences: name => {
         const formula = kernel.theorems.get(name);

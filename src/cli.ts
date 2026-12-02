@@ -139,10 +139,11 @@ export function runCli(args: readonly string[]): void {
       // A streamed check releases each module's proofs once it is checked,
       // unless its theorems are rendered (src/check-stream.ts).
       const streamedEntries = new Set(modules.filter(entry => entry.endsWith(".g17")).map(entry => resolve(entry)));
-      let release: CheckedProofRelease | undefined;
       const releasing = (from: Kernel): Pick<ModuleGraphOptions, "afterModule"> => {
         if (command !== "check" || !(jsonLines || summary)) return {};
-        release = new CheckedProofRelease(from, item => !summary && streamedEntries.has(item.file), !summary && args.includes("--audit"));
+        const release = new CheckedProofRelease(from, {
+          keep: item => !summary && streamedEntries.has(item.file), record: !summary, audit: !summary && args.includes("--audit"),
+        });
         return { afterModule: release.afterModule };
       };
       if (store) {
@@ -233,7 +234,7 @@ export function runCli(args: readonly string[]): void {
           const records = checkStreamRecords({
             kernel, checked, entries, roots, continued, summary, states, started,
             sources: entries.map(name => ({ name, source: readFileSync(name, "utf8") })),
-            ...(args.includes("--audit") ? { audit: (name: string) => auditTheoremAxioms(checkedKernel, name, release?.facts) } : {}),
+            ...(args.includes("--audit") ? { audit: (name: string) => auditTheoremAxioms(checkedKernel, name) } : {}),
           });
           if (jsonLines) writeStream(records);
           else console.log(JSON.stringify(checkSummaryObject(records)));
