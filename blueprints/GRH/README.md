@@ -451,7 +451,7 @@ graph TD
 | GRH.GaloisRep.Spherical | 7 | 1 | 6 |
 | GRH.Gamma | 229 | 229 | 0 |
 | GRH.General.Algebra.AdicRingHomExt | 25 | 0 | 25 |
-| GRH.General.Algebra.EmbeddingCount | 8 | 7 | 1 |
+| GRH.General.Algebra.EmbeddingCount | 9 | 9 | 0 |
 | GRH.General.Algebra.FittingDuality | 30 | 0 | 30 |
 | GRH.General.Algebra.GeneralisedIndex | 13 | 0 | 13 |
 | GRH.General.Algebra.InertResidue | 5 | 0 | 5 |
@@ -464,7 +464,8 @@ graph TD
 | GRH.General.Analysis.OstrowskiTaussky | 10 | 0 | 10 |
 | GRH.General.Analysis.ZpowSum | 9 | 0 | 9 |
 | GRH.General.Combinatorics.Average | 7 | 0 | 7 |
-| GRH.General.Combinatorics.Behrend | 1 | 0 | 1 |
+| GRH.General.Combinatorics.Behrend | 1 | 1 | 0 |
+| GRH.General.Combinatorics.BehrendSphere | 36 | 36 | 0 |
 | GRH.General.Geometry.ConstantFunctions | 3 | 0 | 3 |
 | GRH.General.Geometry.Lefschetz | 7 | 0 | 7 |
 | GRH.General.Geometry.LocalTerms | 6 | 0 | 6 |
@@ -722,5 +723,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15613** | **11862** | **3751** |
+| **total** | **15650** | **11901** | **3749** |
 <!-- /blueprint-status -->
