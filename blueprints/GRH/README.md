@@ -668,7 +668,8 @@ graph TD
 | GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
 | GRH.Proof.Selmer.FitFamily | 10 | 7 | 3 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
-| GRH.Proof.Selmer.GoodLift | 24 | 21 | 3 |
+| GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
+| GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 28 | 19 | 9 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
@@ -731,5 +732,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16059** | **12340** | **3719** |
+| **total** | **16082** | **12364** | **3718** |
 <!-- /blueprint-status -->
