@@ -556,7 +556,7 @@ graph TD
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 90 | 78 | 12 |
 | GRH.NumberField.Basic | 146 | 132 | 14 |
-| GRH.NumberField.CM | 41 | 30 | 11 |
+| GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
 | GRH.NumberField.Dedekind | 125 | 86 | 39 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
@@ -726,5 +726,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15796** | **12056** | **3740** |
+| **total** | **15804** | **12067** | **3737** |
 <!-- /blueprint-status -->
