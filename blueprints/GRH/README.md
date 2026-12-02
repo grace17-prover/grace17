@@ -305,7 +305,7 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 62 | 45 | 17 |
+| GRH.Adelic.Adeles | 69 | 55 | 14 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
 | GRH.Adelic.Adeles.CoprimeValuation | 39 | 3 | 36 |
@@ -393,9 +393,9 @@ graph TD
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
-| GRH.ClassField.HeckeCharacter | 125 | 106 | 19 |
+| GRH.ClassField.HeckeCharacter | 143 | 126 | 17 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
-| GRH.ClassField.Ideles | 40 | 0 | 40 |
+| GRH.ClassField.Ideles | 51 | 11 | 40 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
 | GRH.ClassField.LocalDuality | 16 | 0 | 16 |
 | GRH.ClassField.Places | 25 | 0 | 25 |
@@ -509,7 +509,7 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.SchurModule | 21 | 0 | 21 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
-| GRH.GLn.WeightRep | 78 | 75 | 3 |
+| GRH.GLn.WeightRep | 96 | 91 | 5 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
 | GRH.Integral | 153 | 153 | 0 |
@@ -591,7 +591,7 @@ graph TD
 | GRH.Proof.Curve.DepthPairs | 3 | 0 | 3 |
 | GRH.Proof.Curve.FormalParameter | 3 | 1 | 2 |
 | GRH.Proof.Curve.FrameSections | 3 | 0 | 3 |
-| GRH.Proof.Curve.IntegralVacuum | 4 | 0 | 4 |
+| GRH.Proof.Curve.IntegralVacuum | 4 | 1 | 3 |
 | GRH.Proof.Curve.JetDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.KatzDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.LiveSum | 1 | 0 | 1 |
@@ -608,7 +608,7 @@ graph TD
 | GRH.Proof.Data.Magnitudes | 71 | 69 | 2 |
 | GRH.Proof.Data.TkD2Roots | 27 | 27 | 0 |
 | GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
-| GRH.Proof.Data.TwoAdic | 1 | 0 | 1 |
+| GRH.Proof.Data.TwoAdic | 7 | 7 | 0 |
 | GRH.Proof.Endgame.CriterionTools | 17 | 17 | 0 |
 | GRH.Proof.Endgame.FamilyTools | 8 | 8 | 0 |
 | GRH.Proof.Endgame.LongForms | 8 | 8 | 0 |
@@ -649,10 +649,11 @@ graph TD
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.RowVolume | 15 | 10 | 5 |
 | GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
-| GRH.Proof.Rows.tkE2VolumeHeights | 10 | 8 | 2 |
+| GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
+| GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
 | GRH.Proof.Seesaw.BesselGeneric | 11 | 9 | 2 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
-| GRH.Proof.Seesaw.IndexTypes | 82 | 79 | 3 |
+| GRH.Proof.Seesaw.IndexTypes | 85 | 83 | 2 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
@@ -692,6 +693,7 @@ graph TD
 | GRH.Topology.Density | 6 | 6 | 0 |
 | GRH.Topology.Filters | 117 | 117 | 0 |
 | GRH.Topology.Groups | 70 | 47 | 23 |
+| GRH.Topology.Induced | 6 | 6 | 0 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
 | GRH.Topology.Subspaces | 10 | 10 | 0 |
 | GRH.Topology.Sums | 138 | 137 | 1 |
@@ -716,11 +718,11 @@ graph TD
 | GRH.Weil.Periods.DegreeAndUnipotent | 12 | 8 | 4 |
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
 | GRH.Weil.Projections | 7 | 0 | 7 |
-| GRH.Weil.QuadCycloWeil | 43 | 40 | 3 |
+| GRH.Weil.QuadCycloWeil | 46 | 42 | 4 |
 | GRH.Weil.RealData | 13 | 0 | 13 |
 | GRH.Weil.Unramified | 14 | 7 | 7 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15613** | **11862** | **3751** |
+| **total** | **15715** | **11970** | **3745** |
 <!-- /blueprint-status -->
