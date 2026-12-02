@@ -1,0 +1,1134 @@
+-- Sums over ℤ for the Poisson summation of character theta series: ℤ as
+-- the positive integers, the negative integers and 0; residue classes
+-- modulo q and the decomposition of a complex sum over ℤ along them;
+-- finite sums and scalar multiples of complex sums; the inverse discrete
+-- Fourier transform Ψ(x) = q⁻¹ Σ_{a<q} e(a x/q) χ(a) of a Dirichlet
+-- character read on ℤ, with Ψ(0) = 0 for χ non-principal and
+-- Ψ(−x) = χ(−1) Ψ(x). Helpers of the GRH port (task l2n) for
+-- MellinTheta.lean, gaussianTheta_poisson_summation; Mathlib's
+-- HasSum.sigma, hasSum_sum, HasSum.mul_left, ZMod.invDFT, dft_comp_neg.
+-- Part of the GRH blueprint (layer 4, Lib/Analytic).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Analytic.TkL2nPoissonSums
+import GRH.Analytic.PolyaVinogradov
+import GRH.Analytic.TkJ3GaussMellin
+
+section TkL2nResidues
+-- Section: Residue classes modulo q
+-- The integers ≡ a and the integers with residue below k modulo q.
+def tkL2nResidueClass (q a : Nat) : Set := { z ∈ ℤ | integerMod(z, q) = a }
+
+def tkL2nResidueBelow (q k : Nat) : Set := { z ∈ ℤ | integerMod(z, q) < k }
+
+-- m ↦ q m + a, from ℤ onto the residue class of a.
+defgraph tkL2nResidueMap (q a : Nat) (m ∈ ℤ) : tkL2nResidueClass(q, a) :=
+    integerAddValue(integerMulValue(integerOfNat(q), m), integerOfNat(a))
+requires positive : 0 < q
+requires below : a < q
+proof
+  have zIn : integerOfNat(q) * m + integerOfNat(a) ∈ ℤ by typecheck
+  have congruent : IntegerCongruent(integerOfNat(q),
+      integerOfNat(q) * m + integerOfNat(a), integerOfNat(a))
+    unfold IntegerCongruent
+    unfold IntegerDivides
+    refine ⟨m, ?_, ?_⟩
+    . typecheck
+    . ring
+  have modEq := integerMod.eq_of_below at integerOfNat(q) * m +
+    integerOfNat(a), q, a with positive, below, congruent
+  apply tkL2nResidueClass.membership.backward
+  exact ⟨zIn, modEq⟩
+
+-- The terms m ↦ f(q m + a) over ℤ.
+def tkL2nResidueTerms (f : Set, q a : Nat) : Set :=
+  { (m, f(integerAddValue(integerMulValue(integerOfNat(q), m),
+      integerOfNat(a)))) | m ∈ ℤ }
+
+theorem tkL2nResidueMap.bijective (q a : Nat)
+  requires positive : 0 < q
+  requires below : a < q
+  shows BijectiveBetween(tkL2nResidueMap(q, a), ℤ, tkL2nResidueClass(q, a))
+proof
+  have function := tkL2nResidueMap.function at q, a with positive, below
+  have injective : InjectiveBetween(tkL2nResidueMap(q, a), ℤ,
+      tkL2nResidueClass(q, a))
+    refine ⟨function, ?_⟩
+    intros x hx y hy z hz rx ry
+    have vx := FunctionBetween.apply_value with function, hx, rx
+    have vy := FunctionBetween.apply_value with function, hy, ry
+    rw (tkL2nResidueMap.value at q, a, x with positive, below, hx) at vx
+    rw (tkL2nResidueMap.value at q, a, y with positive, below, hy) at vy
+    rw ← vy at vx
+    have realEq : realInt(integerOfNat(q) * x + integerOfNat(a)) =
+        realInt(integerOfNat(q) * y + integerOfNat(a))
+      rw vx
+    rw [realInt.add, realInt.add, realInt.mul, realInt.mul, realInt.nat,
+      realInt.nat] at realEq
+    have qNonzero : q ≠ (0:N) by arith
+    have qReal := realNat.ne_zero with qNonzero
+    have diff : (realNat(q):R) * ((realInt(x):R) - (realInt(y):R)) = (0:R)
+      by linear_combination realEq
+    have inv := realInvValue.mul_right with qReal
+    have same : realInt(x) = realInt(y) by
+      linear_combination realInvValue(realNat(q)) * diff -
+        ((realInt(x):R) - (realInt(y):R)) * inv
+    exact realInt.injective with same
+  have surjective : SurjectiveBetween(tkL2nResidueMap(q, a), ℤ,
+      tkL2nResidueClass(q, a))
+    refine ⟨function, ?_⟩
+    intros z hz
+    obtain ⟨zIn, modEq⟩ := tkL2nResidueClass.membership.forward with hz
+    have congruent := integerMod.congruent at z, q with positive
+    rw modEq at congruent
+    unfold IntegerCongruent at congruent
+    unfold IntegerDivides at congruent
+    obtain ⟨m, mInt, mEq⟩ := congruent
+    have mIn : m ∈ ℤ by exact mInt
+    refine ⟨m, mIn, ?_⟩
+    have r := FunctionBetween.relates_apply with function, mIn
+    rw (tkL2nResidueMap.value at q, a, m with positive, below, mIn) at r
+    have shape : integerOfNat(q) * m + integerOfNat(a) = z
+      rw mEq
+      ring
+    rw shape at r
+    exact r
+  exact ⟨injective, surjective⟩
+
+-- The residue classes below k + 1 are those below k and the class of k.
+theorem tkL2nResidueBelow.succ (q k : Nat)
+  requires positive : 0 < q
+  shows tkL2nResidueBelow(q, succ(k)) =
+      tkL2nResidueBelow(q, k) ∪ tkL2nResidueClass(q, k) ∧
+    Disjoint(tkL2nResidueBelow(q, k), tkL2nResidueClass(q, k))
+proof
+  have split : tkL2nResidueBelow(q, succ(k)) =
+      tkL2nResidueBelow(q, k) ∪ tkL2nResidueClass(q, k)
+    ext z
+    constructor
+    . intro hz
+      obtain ⟨zIn, lt⟩ := tkL2nResidueBelow.membership.forward with hz
+      have rNat := integerMod.natural at z, q with positive
+      by_cases eq : integerMod(z, q) = k
+      . have c : z ∈ tkL2nResidueClass(q, k)
+          apply tkL2nResidueClass.membership.backward
+          exact ⟨zIn, eq⟩
+        simp [c]
+      . have lt2 : integerMod(z, q) < k by arith
+        have b : z ∈ tkL2nResidueBelow(q, k)
+          apply tkL2nResidueBelow.membership.backward
+          exact ⟨zIn, lt2⟩
+        simp [b]
+    . intro hz
+      rcases (union2.membership.forward with hz) with b | c
+      . obtain ⟨zIn, lt⟩ := tkL2nResidueBelow.membership.forward with b
+        have rNat := integerMod.natural at z, q with positive
+        have lt2 : integerMod(z, q) < succ(k) by arith
+        apply tkL2nResidueBelow.membership.backward
+        exact ⟨zIn, lt2⟩
+      . obtain ⟨zIn, eq⟩ := tkL2nResidueClass.membership.forward with c
+        have rNat := integerMod.natural at z, q with positive
+        have lt2 : integerMod(z, q) < succ(k) by arith
+        apply tkL2nResidueBelow.membership.backward
+        exact ⟨zIn, lt2⟩
+  have disjoint : Disjoint(tkL2nResidueBelow(q, k), tkL2nResidueClass(q, k))
+    apply (Disjoint.iff at tkL2nResidueBelow(q, k),
+      tkL2nResidueClass(q, k)).backward
+    intros z hz c
+    obtain ⟨zIn, lt⟩ := tkL2nResidueBelow.membership.forward with hz
+    obtain ⟨_, eq⟩ := tkL2nResidueClass.membership.forward with c
+    have rNat := integerMod.natural at z, q with positive
+    arith
+  exact ⟨split, disjoint⟩
+
+theorem tkL2nResidueBelow.zero (q : Nat)
+  requires positive : 0 < q
+  shows tkL2nResidueBelow(q, 0) = ∅
+proof
+  ext z
+  constructor
+  . intro hz
+    obtain ⟨zIn, lt⟩ := tkL2nResidueBelow.membership.forward with hz
+    have rNat := integerMod.natural at z, q with positive
+    exfalso
+    arith
+  . intro hz
+    simp at hz
+
+theorem tkL2nResidueBelow.all (q : Nat)
+  requires positive : 0 < q
+  shows tkL2nResidueBelow(q, q) = ℤ
+proof
+  ext z
+  constructor
+  . intro hz
+    obtain ⟨zIn, _⟩ := tkL2nResidueBelow.membership.forward with hz
+    exact zIn
+  . intro hz
+    have zInt : Integer(z) by exact hz
+    have lt := integerMod.below at z, q with positive
+    apply tkL2nResidueBelow.membership.backward
+    exact ⟨hz, lt⟩
+
+-- χ(q m + a) = χ(a) for a character modulo q.
+theorem tkL2nCharacter.residue (q a : Nat, χ m : Set)
+  requires character : DirichletCharacter(q, χ)
+  requires integer : m ∈ ℤ
+  shows χ(integerAddValue(integerMulValue(integerOfNat(q), m),
+    integerOfNat(a))) = χ(integerOfNat(a))
+proof
+  have aIn : integerOfNat(a) ∈ ℤ by typecheck
+  have shift := DirichletCharacter.shift at q, χ, integerOfNat(a), m with
+    character, aIn, integer
+  have e : integerAddValue(integerMulValue(integerOfNat(q), m),
+      integerOfNat(a)) = integerOfNat(a) + integerOfNat(q) * m by ring
+  rw e
+  exact shift
+
+-- The real value of q m + a.
+theorem tkL2nResidue.real (q a : Nat, m : Set)
+  requires integer : m ∈ ℤ
+  shows realInt(integerAddValue(integerMulValue(integerOfNat(q), m),
+    integerOfNat(a))) = (realNat(q):R) * (realInt(m):R) + (realNat(a):R)
+proof
+  rw [realInt.add, realInt.mul, realInt.nat, realInt.nat]
+
+-- gcd(m, m + 1) = 1.
+theorem tkL2nGcd.succ (m : Nat)
+  shows gcd(m, succ(m)) = 1
+proof
+  have identity : -integerOne * integerOfNat(m) +
+      integerOne * integerOfNat(succ(m)) = integerOne
+    rw [← add.right_one, integerOfNat.add_one]
+    ring
+  have integerCoprime := IntegerCoprime.of_bezout with identity
+  unfold IntegerCoprime at integerCoprime
+  rw ← integerGCD.ofNat
+  exact integerCoprime
+
+-- −x = (−1) x on ℤ.
+theorem tkL2nInteger.neg_eq_mul (x : Set)
+  requires integer : x ∈ ℤ
+  shows integerNegValue(x) = integerMulValue(integerNegValue(integerOne), x)
+proof
+  have e : -x = (-integerOne) * x by ring
+  exact e
+
+end TkL2nResidues
+
+section TkL2nPoissonSums
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- The positive and the negative integers, and n ↦ ±(n + 1) from ℕ.
+def tkL2nPositives : Set := { z ∈ ℤ | ∃ n ∈ ℕ, z = integerOfNat(succ(n)) }
+
+def tkL2nNegatives : Set :=
+  { z ∈ ℤ | ∃ n ∈ ℕ, z = integerNegativeOfNat(succ(n)) }
+
+defgraph tkL2nPosEmbed (n ∈ ℕ) : tkL2nPositives := integerOfNat(succ(n))
+proof
+  have nNat := natural.member at n with member
+  have zIn : integerOfNat(succ(n)) ∈ ℤ by typecheck
+  apply tkL2nPositives.membership.backward
+  exact ⟨zIn, n, member, rfl⟩
+
+defgraph tkL2nNegEmbed (n ∈ ℕ) : tkL2nNegatives :=
+    integerNegativeOfNat(succ(n))
+proof
+  have nNat := natural.member at n with member
+  have zIn : integerNegativeOfNat(succ(n)) ∈ ℤ by typecheck
+  apply tkL2nNegatives.membership.backward
+  exact ⟨zIn, n, member, rfl⟩
+
+theorem tkL2nPosEmbed.bijective
+  shows BijectiveBetween(tkL2nPosEmbed, ℕ, tkL2nPositives)
+proof
+  have function := tkL2nPosEmbed.function
+  have injective : InjectiveBetween(tkL2nPosEmbed, ℕ, tkL2nPositives)
+    refine ⟨function, ?_⟩
+    intros x hx y hy z hz rx ry
+    have vx := FunctionBetween.apply_value with function, hx, rx
+    have vy := FunctionBetween.apply_value with function, hy, ry
+    rw (tkL2nPosEmbed.value with hx) at vx
+    rw (tkL2nPosEmbed.value with hy) at vy
+    have xNat := natural.member at x with hx
+    have yNat := natural.member at y with hy
+    rw ← vy at vx
+    have same := integerOfNat.injective at succ(x), succ(y) with vx
+    exact Naturals.injective.succ with same
+  have surjective : SurjectiveBetween(tkL2nPosEmbed, ℕ, tkL2nPositives)
+    refine ⟨function, ?_⟩
+    intros z hz
+    obtain ⟨_, n, hn, zEq⟩ := tkL2nPositives.membership.forward with hz
+    refine ⟨n, hn, ?_⟩
+    have r := FunctionBetween.relates_apply with function, hn
+    rw (tkL2nPosEmbed.value with hn) at r
+    rw zEq
+    exact r
+  exact ⟨injective, surjective⟩
+
+theorem tkL2nNegEmbed.bijective
+  shows BijectiveBetween(tkL2nNegEmbed, ℕ, tkL2nNegatives)
+proof
+  have function := tkL2nNegEmbed.function
+  have injective : InjectiveBetween(tkL2nNegEmbed, ℕ, tkL2nNegatives)
+    refine ⟨function, ?_⟩
+    intros x hx y hy z hz rx ry
+    have vx := FunctionBetween.apply_value with function, hx, rx
+    have vy := FunctionBetween.apply_value with function, hy, ry
+    rw (tkL2nNegEmbed.value with hx) at vx
+    rw (tkL2nNegEmbed.value with hy) at vy
+    have xNat := natural.member at x with hx
+    have yNat := natural.member at y with hy
+    rw ← vy at vx
+    have same := integerNegativeOfNat.injective at succ(x), succ(y) with vx
+    exact Naturals.injective.succ with same
+  have surjective : SurjectiveBetween(tkL2nNegEmbed, ℕ, tkL2nNegatives)
+    refine ⟨function, ?_⟩
+    intros z hz
+    obtain ⟨_, n, hn, zEq⟩ := tkL2nNegatives.membership.forward with hz
+    refine ⟨n, hn, ?_⟩
+    have r := FunctionBetween.relates_apply with function, hn
+    rw (tkL2nNegEmbed.value with hn) at r
+    rw zEq
+    exact r
+  exact ⟨injective, surjective⟩
+
+-- A complex family summable on I is summable on every J ⊆ I (Mathlib's
+-- Summable.subtype, here through absolute summability in ℂ).
+theorem tkL2nComplexSummable.subset (f I J : Set)
+  requires inside : J ⊆ I
+  requires values : ∀ i ∈ I, f(i) ∈ complexCarrier
+  requires summable : ComplexSummableFamily(f, I)
+  shows ComplexSummableFamily(f, J)
+proof
+  have modI : ∀ i ∈ I, complexAbsOn(f, I)(i) = complexAbs(f(i))
+    intros i hi
+    exact complexAbsOn.boch_apply with hi
+  have modJ : ∀ i ∈ J, complexAbsOn(f, I)(i) = complexAbs(f(i))
+    intros i hi
+    have iI := inside with hi
+    exact complexAbsOn.boch_apply with iI
+  have valuesJ : ∀ i ∈ J, f(i) ∈ complexCarrier
+    intros i hi
+    have iI := inside with hi
+    exact values with i, iI
+  have absI := (ComplexSummableFamily.iff_abs at f, complexAbsOn(f, I), I
+    with values, modI).forward with summable
+  have realI : ∀ i ∈ I, complexAbsOn(f, I)(i) ∈ ℝ
+    intros i hi
+    rw (modI with i, hi)
+    have v := values with i, hi
+    typecheck
+  have nonnegI : ∀ i ∈ I, realZero ≤ complexAbsOn(f, I)(i)
+    intros i hi
+    rw (modI with i, hi)
+    have v := values with i, hi
+    exact complexAbs.nonnegative with v
+  have realJ : ∀ i ∈ J, complexAbsOn(f, I)(i) ∈ ℝ
+    intros i hi
+    exact realI with i, (inside with hi)
+  have nonnegJ : ∀ i ∈ J, realZero ≤ complexAbsOn(f, I)(i)
+    intros i hi
+    exact nonnegI with i, (inside with hi)
+  obtain ⟨B, hB, bound⟩ := (RealSummable.nonneg_iff at complexAbsOn(f, I), I
+    with realI, nonnegI).forward with absI
+  have absJ : RealSummable(complexAbsOn(f, I), J)
+    apply (RealSummable.nonneg_iff at complexAbsOn(f, I), J
+      with realJ, nonnegJ).backward
+    refine ⟨B, hB, ?_⟩
+    intros F hF
+    obtain ⟨sub, finite⟩ := finiteSubsets.membership.forward with hF
+    have subJ := powerset.membership.forward with sub
+    have subI : F ⊆ I
+      intros x hx
+      exact inside with (subJ with hx)
+    have fI : F ∈ finiteSubsets(I)
+      apply finiteSubsets.membership.backward
+      refine ⟨?_, finite⟩
+      exact powerset.membership.backward with subI
+    exact bound with F, fI
+  exact (ComplexSummableFamily.iff_abs at f, complexAbsOn(f, I), J
+    with valuesJ, modJ).backward with absJ
+
+-- ℤ is the union of the positive integers, the negative integers and 0,
+-- and the three parts are disjoint.
+theorem tkL2nIntegers.partition
+  shows ℤ = tkL2nPositives ∪ (tkL2nNegatives ∪ {integerZero}) ∧
+    Disjoint(tkL2nPositives, tkL2nNegatives ∪ {integerZero}) ∧
+    Disjoint(tkL2nNegatives, {integerZero})
+proof
+  have zeroEq := integerOfNat.zero
+  have negZero : integerNegativeOfNat(0) = integerOfNat(0)
+    simp [integerNegativeOfNat, integerOfNat]
+  have cover : ℤ = tkL2nPositives ∪ (tkL2nNegatives ∪ {integerZero})
+    ext z
+    constructor
+    . intro hz
+      have zInt : Integer(z) by exact hz
+      have cases := integerNatAbs.cases at z
+      have mNat : Nat(integerNatAbs(z)) by typecheck
+      cases (natural.zero_or_successor at integerNatAbs(z)) with isZero | isSucc
+      . have zz : z = integerZero
+          rcases cases with pos | neg
+          . rw [pos, isZero, zeroEq]
+          . rw [neg, isZero, negZero, zeroEq]
+        simp [zz]
+      . obtain ⟨n, nNat, nEq⟩ := isSucc
+        have nIn : n ∈ ℕ by typecheck
+        rcases cases with pos | neg
+        . have p : z ∈ tkL2nPositives
+            apply tkL2nPositives.membership.backward
+            refine ⟨hz, n, nIn, ?_⟩
+            rw [pos, nEq]
+          simp [p]
+        . have q : z ∈ tkL2nNegatives
+            apply tkL2nNegatives.membership.backward
+            refine ⟨hz, n, nIn, ?_⟩
+            rw [neg, nEq]
+          simp [q]
+    . intro hz
+      rcases (union2.membership.forward with hz) with p | rest
+      . obtain ⟨zIn, _⟩ := tkL2nPositives.membership.forward with p
+        exact zIn
+      . rcases (union2.membership.forward with rest) with q | zero
+        . obtain ⟨zIn, _⟩ := tkL2nNegatives.membership.forward with q
+          exact zIn
+        . have zz := singleton.membership.forward with zero
+          rw zz
+          typecheck
+  have posNotZero : ∀ z ∈ tkL2nPositives, z ≠ integerZero
+    intros z hz same
+    obtain ⟨_, n, nIn, zEq⟩ := tkL2nPositives.membership.forward with hz
+    have nNat := natural.member at n with nIn
+    rw [zEq, ← zeroEq] at same
+    have e := integerOfNat.injective at succ(n), 0 with same
+    arith
+  have negNotZero : ∀ z ∈ tkL2nNegatives, z ≠ integerZero
+    intros z hz same
+    obtain ⟨_, n, nIn, zEq⟩ := tkL2nNegatives.membership.forward with hz
+    have nNat := natural.member at n with nIn
+    rw [zEq, ← zeroEq, ← negZero] at same
+    have e := integerNegativeOfNat.injective at succ(n), 0 with same
+    arith
+  have first : Disjoint(tkL2nPositives, tkL2nNegatives ∪ {integerZero})
+    apply (Disjoint.iff at tkL2nPositives, tkL2nNegatives ∪ {integerZero}).backward
+    intros z hz both
+    rcases (union2.membership.forward with both) with q | zero
+    . obtain ⟨_, n, nIn, zEq⟩ := tkL2nPositives.membership.forward with hz
+      obtain ⟨_, k, kIn, zEq2⟩ := tkL2nNegatives.membership.forward with q
+      have nNat := natural.member at n with nIn
+      have kNat := natural.member at k with kIn
+      rw zEq at zEq2
+      have e := integerOfNat.eq_negative at succ(n), succ(k) with zEq2
+      have e1 := e.left
+      arith
+    . have zz := singleton.membership.forward with zero
+      exact posNotZero with z, hz, zz
+  have second : Disjoint(tkL2nNegatives, {integerZero})
+    apply (Disjoint.iff at tkL2nNegatives, {integerZero}).backward
+    intros z hz zero
+    have zz := singleton.membership.forward with zero
+    exact negNotZero with z, hz, zz
+  exact ⟨cover, first, second⟩
+
+-- The additive group of ℂ with the modulus topology: a Hausdorff abelian
+-- topological group with carrier ℂ, addition and zero.
+theorem tkL2nComplexGroup.facts
+  shows TopologicalGroup(complexAdditiveGroup, complexSpace) ∧
+    AbelianGroup(complexAdditiveGroup) ∧ Hausdorff(complexSpace) ∧
+    Group.carrier(complexAdditiveGroup) = complexCarrier ∧
+    Group.mul(complexAdditiveGroup) = complexAdd ∧
+    Group.one(complexAdditiveGroup) = complexZero
+proof
+  have normed := complexAdditiveGroup.normed
+  obtain ⟨carrier, mul⟩ := complexAdditiveGroup.parts
+  have abelian := normed.left
+  have topological := normTopology.topological_group at complexAdditiveGroup,
+    complexAbs with normed
+  have topologicalSpace : TopologicalGroup(complexAdditiveGroup, complexSpace)
+    unfold complexSpace
+    exact topological
+  have hausdorff := complexSpace.hausdorff
+  have one : Group.one(complexAdditiveGroup) = complexZero
+    unfold complexAdditiveGroup
+    group_projections
+  exact ⟨topologicalSpace, abelian, hausdorff, carrier, mul, one⟩
+
+-- ((−1)^j z) ((−1)^j y) = z y for j ≤ 1.
+theorem tkL2nSign.cancel (j : Nat, z : Set, Y : Real)
+  requires small : j ≤ (1:N)
+  requires member : z ∈ complexCarrier
+  shows ℂ[((-1) ^ j * z) * complexOfReal(R[(-1) ^ j * Y])] =
+    ℂ[z * complexOfReal(Y)]
+proof
+  by_cases zero : j = (0:N)
+  . rw zero
+    have e : R[(-1) ^ (0:N) * Y] = Y by ring
+    rw e
+    ring
+  . have one : j = (1:N) by arith
+    rw one
+    have e : R[(-1) ^ (1:N) * Y] = R[-Y] by ring
+    rw [e, complexOfReal.neg]
+    ring
+
+-- Scaling a complex sum: Σ c f(i) = c Σ f(i) (Mathlib's HasSum.mul_left).
+theorem tkL2nComplexHasSum.mul_left (c f h I s : Set)
+  requires member : c ∈ complexCarrier
+  requires values : ∀ i ∈ I, f(i) ∈ complexCarrier
+  requires product : ∀ i ∈ I, h(i) = ℂ[c * f(i)]
+  requires sum : ComplexHasSum(f, I, s)
+  shows ComplexHasSum(h, I, ℂ[c * s])
+proof
+  have nf := NormedField.complex
+  obtain ⟨normedField, _⟩ := nf
+  obtain ⟨_, comm, normedRing, _⟩ := normedField
+  have top := NormedRing.topological at complexRing, complexAbs with normedRing
+  have addG := complexAdditiveGroup.ring_additive
+  have carrierEq := complexRing.carrierOf
+  have mulEq := complexRing.mulOf
+  have topS : TopologicalRing(complexRing, complexSpace)
+    unfold complexSpace
+    rw addG
+    exact top
+  have cIn : c ∈ Ring.carrier(complexRing)
+    rw carrierEq
+    exact member
+  have valuesK : ∀ i ∈ I, f(i) ∈ Ring.carrier(complexRing)
+    intros i hi
+    rw carrierEq
+    exact values with i, hi
+  have productK : ∀ i ∈ I, h(i) = Ring.mul(complexRing)(c, f(i))
+    intros i hi
+    rw [mulEq, (product with i, hi)]
+  have sumK : HasSum(Ring.additive(complexRing), complexSpace, f, I, s)
+    rw ← addG
+    exact sum
+  have scaled := HasSum.mul_left with topS, comm, cIn, valuesK, productK, sumK
+  rw [← addG, mulEq] at scaled
+  exact scaled
+
+-- Section: Sums over residue classes
+theorem tkL2nResidueTerms.apply (f : Set, q a : Nat, m : Set)
+  requires index : m ∈ ℤ
+  shows tkL2nResidueTerms(f, q, a)(m) =
+    f(integerAddValue(integerMulValue(integerOfNat(q), m), integerOfNat(a)))
+proof
+  have shape : ∀ p ∈ tkL2nResidueTerms(f, q, a), ∃ c ∈ ℤ, ∃ b, p = (c, b) by
+    intros p hp
+    simp [tkL2nResidueTerms] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, f(integerAddValue(integerMulValue(integerOfNat(q), k),
+      integerOfNat(a))), rfl⟩
+  have total : ∀ c ∈ ℤ, ∃ b, (c, b) ∈ tkL2nResidueTerms(f, q, a) by
+    intros c cIn
+    refine ⟨f(integerAddValue(integerMulValue(integerOfNat(q), c),
+      integerOfNat(a))), ?_⟩
+    simp [tkL2nResidueTerms]
+  have functional : ∀ c, ∀ b, ∀ e, (c, b) ∈ tkL2nResidueTerms(f, q, a) →
+      (c, e) ∈ tkL2nResidueTerms(f, q, a) → b = e by
+    intros c b e cb ce
+    simp [tkL2nResidueTerms] at cb
+    simp [tkL2nResidueTerms] at ce
+    obtain ⟨k1, _, cbEq⟩ := cb
+    obtain ⟨k2, _, ceEq⟩ := ce
+    obtain ⟨ka, kb⟩ := orderedPair.injective with cbEq
+    obtain ⟨la, lb⟩ := orderedPair.injective with ceEq
+    cc
+  have mapped : (m, f(integerAddValue(integerMulValue(integerOfNat(q), m),
+      integerOfNat(a)))) ∈ tkL2nResidueTerms(f, q, a) by
+    simp [tkL2nResidueTerms]
+  exact coefficientGraph.apply with shape, total, functional, index, mapped
+
+-- A sum over ℤ assembled from the sums over the residue classes modulo q
+-- (Mathlib's HasSum.sigma for ℤ ≃ ℤ × ZMod q, here by induction).
+theorem tkL2nResidue.hasSum_below (f S : Set, q k : Nat)
+  requires positive : 0 < q
+  requires values : ∀ z ∈ ℤ, f(z) ∈ complexCarrier
+  requires classes : ∀ a ∈ ℕ, a < q →
+    ComplexHasSum(tkL2nResidueTerms(f, q, a), ℤ, S(a))
+  shows k ≤ q → ComplexHasSum(f, tkL2nResidueBelow(q, k),
+    complexPartialSum(S, k))
+proof
+  obtain ⟨top, abelian, hausdorff, carrier, mul, one⟩ := tkL2nComplexGroup.facts
+  induction k
+  | zero =>
+    intro _
+    rw [(tkL2nResidueBelow.zero at q with positive), complexPartialSum.zero]
+    have empty := HasSum.empty at complexAdditiveGroup, complexSpace, f
+      with top, abelian
+    rw one at empty
+    exact empty
+  | succ(m) using ih =>
+    intro le
+    have lt : m < q by arith
+    have le2 : m ≤ q by arith
+    have below := ih with le2
+    have mIn : m ∈ ℕ by typecheck
+    have classSum := classes with m, mIn, lt
+    have bij := tkL2nResidueMap.bijective at q, m with positive, lt
+    have composite : ∀ i ∈ ℤ, tkL2nResidueTerms(f, q, m)(i) =
+        f(tkL2nResidueMap(q, m)(i))
+      intros i hi
+      rw [(tkL2nResidueTerms.apply at f, q, m, i with hi),
+        (tkL2nResidueMap.value at q, m, i with positive, lt, hi)]
+    have classG : HasSum(complexAdditiveGroup, complexSpace,
+        tkL2nResidueTerms(f, q, m), ℤ, S(m))
+      exact classSum
+    have onClass := (HasSum.reindex at complexAdditiveGroup, complexSpace,
+      tkL2nResidueMap(q, m), f, tkL2nResidueTerms(f, q, m), ℤ,
+      tkL2nResidueClass(q, m), S(m) with top, abelian, bij,
+      composite).forward with classG
+    obtain ⟨split, disjoint⟩ := tkL2nResidueBelow.succ at q, m with positive
+    have valuesU : ∀ i ∈ tkL2nResidueBelow(q, m) ∪ tkL2nResidueClass(q, m),
+        f(i) ∈ Group.carrier(complexAdditiveGroup)
+      intros i hi
+      rw carrier
+      rcases (union2.membership.forward with hi) with b | c
+      . obtain ⟨iIn, _⟩ := tkL2nResidueBelow.membership.forward with b
+        exact values with i, iIn
+      . obtain ⟨iIn, _⟩ := tkL2nResidueClass.membership.forward with c
+        exact values with i, iIn
+    have belowG : HasSum(complexAdditiveGroup, complexSpace, f,
+        tkL2nResidueBelow(q, m), complexPartialSum(S, m))
+      exact below
+    have union := HasSum.union with top, abelian, disjoint, valuesU, belowG,
+      onClass
+    rw [← split, mul] at union
+    rw complexPartialSum.succ
+    exact union
+
+theorem tkL2nResidue.hasSum (f S : Set, q : Nat)
+  requires positive : 0 < q
+  requires values : ∀ z ∈ ℤ, f(z) ∈ complexCarrier
+  requires classes : ∀ a ∈ ℕ, a < q →
+    ComplexHasSum(tkL2nResidueTerms(f, q, a), ℤ, S(a))
+  shows ComplexHasSum(f, ℤ, complexPartialSum(S, q))
+proof
+  have le : q ≤ q by arith
+  have below := tkL2nResidue.hasSum_below at f, S, q, q with positive,
+    values, classes
+  have sum := below with le
+  rw (tkL2nResidueBelow.all at q with positive) at sum
+  exact sum
+
+-- Section: Finite sums of sums
+-- a ↦ F(a)(i), and i ↦ Σ_{a<k} F(a)(i) on I.
+def tkL2nColumn (F i : Set) : Set := { (a, F(a)(i)) | a ∈ ℕ }
+
+def tkL2nSumFamily (F I : Set, k : Nat) : Set :=
+  { (i, complexPartialSum(tkL2nColumn(F, i), k)) | i ∈ I }
+
+theorem tkL2nColumn.apply (F i : Set, a : Nat)
+  shows tkL2nColumn(F, i)(a) = F(a)(i)
+proof
+  have index : a ∈ ℕ by typecheck
+  have shape : ∀ p ∈ tkL2nColumn(F, i), ∃ c ∈ ℕ, ∃ b, p = (c, b) by
+    intros p hp
+    simp [tkL2nColumn] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, F(k)(i), rfl⟩
+  have total : ∀ c ∈ ℕ, ∃ b, (c, b) ∈ tkL2nColumn(F, i) by
+    intros c cIn
+    refine ⟨F(c)(i), ?_⟩
+    simp [tkL2nColumn]
+  have functional : ∀ c, ∀ b, ∀ e, (c, b) ∈ tkL2nColumn(F, i) →
+      (c, e) ∈ tkL2nColumn(F, i) → b = e by
+    intros c b e cb ce
+    simp [tkL2nColumn] at cb
+    simp [tkL2nColumn] at ce
+    obtain ⟨k1, _, cbEq⟩ := cb
+    obtain ⟨k2, _, ceEq⟩ := ce
+    obtain ⟨ka, kb⟩ := orderedPair.injective with cbEq
+    obtain ⟨la, lb⟩ := orderedPair.injective with ceEq
+    cc
+  have mapped : (a, F(a)(i)) ∈ tkL2nColumn(F, i) by
+    simp [tkL2nColumn]
+  exact coefficientGraph.apply with shape, total, functional, index, mapped
+
+theorem tkL2nSumFamily.apply (F I i : Set, k : Nat)
+  requires index : i ∈ I
+  shows tkL2nSumFamily(F, I, k)(i) = complexPartialSum(tkL2nColumn(F, i), k)
+proof
+  have shape : ∀ p ∈ tkL2nSumFamily(F, I, k), ∃ c ∈ I, ∃ b, p = (c, b) by
+    intros p hp
+    simp [tkL2nSumFamily] at hp
+    obtain ⟨x, xIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨x, xIn, complexPartialSum(tkL2nColumn(F, x), k), rfl⟩
+  have total : ∀ c ∈ I, ∃ b, (c, b) ∈ tkL2nSumFamily(F, I, k) by
+    intros c cIn
+    refine ⟨complexPartialSum(tkL2nColumn(F, c), k), ?_⟩
+    simp [tkL2nSumFamily]
+  have functional : ∀ c, ∀ b, ∀ e, (c, b) ∈ tkL2nSumFamily(F, I, k) →
+      (c, e) ∈ tkL2nSumFamily(F, I, k) → b = e by
+    intros c b e cb ce
+    simp [tkL2nSumFamily] at cb
+    simp [tkL2nSumFamily] at ce
+    obtain ⟨k1, _, cbEq⟩ := cb
+    obtain ⟨k2, _, ceEq⟩ := ce
+    obtain ⟨ka, kb⟩ := orderedPair.injective with cbEq
+    obtain ⟨la, lb⟩ := orderedPair.injective with ceEq
+    cc
+  have mapped : (i, complexPartialSum(tkL2nColumn(F, i), k)) ∈
+      tkL2nSumFamily(F, I, k) by
+    simp [tkL2nSumFamily]
+  exact coefficientGraph.apply with shape, total, functional, index, mapped
+
+theorem tkL2nColumn.sequence (F i : Set)
+  requires values : ∀ a ∈ ℕ, F(a)(i) ∈ complexCarrier
+  shows ComplexSequence(tkL2nColumn(F, i))
+proof
+  have shape : ∀ p ∈ tkL2nColumn(F, i), ∃ a ∈ ℕ,
+      ∃ b ∈ complexCarrier, p = (a, b) by
+    intros p hp
+    simp [tkL2nColumn] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    have v := values with m, mIn
+    exact ⟨m, mIn, F(m)(i), v, rfl⟩
+  have total : ∀ a ∈ ℕ, ∃ b ∈ complexCarrier, (a, b) ∈ tkL2nColumn(F, i) by
+    intros a aIn
+    have v := values with a, aIn
+    refine ⟨F(a)(i), v, ?_⟩
+    simp [tkL2nColumn]
+  have functional : ∀ a, ∀ b, ∀ e, (a, b) ∈ tkL2nColumn(F, i) →
+      (a, e) ∈ tkL2nColumn(F, i) → b = e by
+    intros a b e ab ae
+    simp [tkL2nColumn] at ab
+    simp [tkL2nColumn] at ae
+    obtain ⟨m, _, abEq⟩ := ab
+    obtain ⟨k, _, aeEq⟩ := ae
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, ke⟩ := orderedPair.injective with aeEq
+    cc
+  unfold ComplexSequence
+  exact coefficientGraph.function with shape, total, functional
+
+-- Σ_{a<k} of complex sums over I (Mathlib's hasSum_sum).
+theorem tkL2nComplexHasSum.finite_sum (F S I : Set, k : Nat)
+  requires values : ∀ a ∈ ℕ, ∀ i ∈ I, F(a)(i) ∈ complexCarrier
+  shows (∀ a ∈ ℕ, a < k → ComplexHasSum(F(a), I, S(a))) →
+    ComplexHasSum(tkL2nSumFamily(F, I, k), I, complexPartialSum(S, k))
+proof
+  obtain ⟨top, abelian, hausdorff, carrier, mul, one⟩ := tkL2nComplexGroup.facts
+  induction k
+  | zero =>
+    intro _
+    have zeroFamily : ∀ i ∈ I, tkL2nSumFamily(F, I, 0)(i) =
+        Group.one(complexAdditiveGroup)
+      intros i hi
+      rw [one, (tkL2nSumFamily.apply at F, I, i, 0 with hi),
+        complexPartialSum.zero]
+    have zeroSum := HasSum.zero with top, abelian, zeroFamily
+    rw [one] at zeroSum
+    rw complexPartialSum.zero
+    exact zeroSum
+  | succ(m) using ih =>
+    intro sums
+    have earlier : ∀ a ∈ ℕ, a < m → ComplexHasSum(F(a), I, S(a))
+      intros a aIn lt
+      have aNat := natural.member at a with aIn
+      have lt2 : a < succ(m) by arith
+      exact sums with a, aIn, lt2
+    have previous := ih with earlier
+    have mIn : m ∈ ℕ by typecheck
+    have lt : m < succ(m) by arith
+    have last := sums with m, mIn, lt
+    have valuesP : ∀ i ∈ I, tkL2nSumFamily(F, I, m)(i) ∈
+        Group.carrier(complexAdditiveGroup)
+      intros i hi
+      rw [carrier, (tkL2nSumFamily.apply at F, I, i, m with hi)]
+      have column : ∀ a ∈ ℕ, F(a)(i) ∈ complexCarrier
+        intros a aIn
+        exact values with a, aIn, i, hi
+      have sequence := tkL2nColumn.sequence with column
+      exact complexPartialSum.closed at tkL2nColumn(F, i), m with sequence
+    have valuesL : ∀ i ∈ I, F(m)(i) ∈ Group.carrier(complexAdditiveGroup)
+      intros i hi
+      rw carrier
+      exact values with m, mIn, i, hi
+    have step : ∀ i ∈ I, tkL2nSumFamily(F, I, succ(m))(i) =
+        Group.mul(complexAdditiveGroup)(tkL2nSumFamily(F, I, m)(i), F(m)(i))
+      intros i hi
+      rw [mul, (tkL2nSumFamily.apply at F, I, i, succ(m) with hi),
+        (tkL2nSumFamily.apply at F, I, i, m with hi), complexPartialSum.succ,
+        tkL2nColumn.apply]
+    have previousG : HasSum(complexAdditiveGroup, complexSpace,
+        tkL2nSumFamily(F, I, m), I, complexPartialSum(S, m))
+      exact previous
+    have lastG : HasSum(complexAdditiveGroup, complexSpace, F(m), I, S(m))
+      exact last
+    have total := HasSum.add with top, abelian, valuesP, valuesL, step,
+      previousG, lastG
+    rw mul at total
+    rw complexPartialSum.succ
+    exact total
+
+-- Section: The inverse transform on ℤ
+-- Ψ(x) = q⁻¹ Σ_{a<q} e(a x/q) χ(a) on ℤ (Mathlib's ZMod.invDFT of χ with
+-- stdAddChar, read on ℤ).
+def tkL2nInvTerms (q : Nat, χ x : Set) : Set :=
+  { (a, ℂ[expTwoPiI(R[realNat(a) * realInt(x) / realNat(q)]) *
+      χ(integerOfNat(a))]) | a ∈ ℕ }
+
+def tkL2nInvDFT (q : Nat, χ : Set) : Set :=
+  { (x, ℂ[complexInv(complexOfReal(realNat(q))) *
+      complexPartialSum(tkL2nInvTerms(q, χ, x), q)]) | x ∈ ℤ }
+
+theorem tkL2nInvTerms.apply (q : Nat, χ x : Set, a : Nat)
+  shows tkL2nInvTerms(q, χ, x)(a) = ℂ[expTwoPiI(R[realNat(a) * realInt(x) / realNat(q)]) *
+      χ(integerOfNat(a))]
+proof
+  have index : a ∈ ℕ by typecheck
+  have shape : ∀ p ∈ tkL2nInvTerms(q, χ, x), ∃ c ∈ ℕ, ∃ b, p = (c, b) by
+    intros p hp
+    simp [tkL2nInvTerms] at hp
+    obtain ⟨k0, k0In, eq⟩ := hp
+    rw ← eq
+    exact ⟨k0, k0In, ℂ[expTwoPiI(R[realNat(k0) * realInt(x) / realNat(q)]) *
+      χ(integerOfNat(k0))], rfl⟩
+  have total : ∀ c ∈ ℕ, ∃ b, (c, b) ∈ tkL2nInvTerms(q, χ, x) by
+    intros c cIn
+    refine ⟨ℂ[expTwoPiI(R[realNat(c) * realInt(x) / realNat(q)]) *
+      χ(integerOfNat(c))], ?_⟩
+    simp [tkL2nInvTerms]
+  have functional : ∀ c, ∀ b, ∀ e, (c, b) ∈ tkL2nInvTerms(q, χ, x) →
+      (c, e) ∈ tkL2nInvTerms(q, χ, x) → b = e by
+    intros c b e cb ce
+    simp [tkL2nInvTerms] at cb
+    simp [tkL2nInvTerms] at ce
+    obtain ⟨k1, _, cbEq⟩ := cb
+    obtain ⟨k2, _, ceEq⟩ := ce
+    obtain ⟨ka, kb⟩ := orderedPair.injective with cbEq
+    obtain ⟨la, lb⟩ := orderedPair.injective with ceEq
+    cc
+  have mapped : (a, ℂ[expTwoPiI(R[realNat(a) * realInt(x) / realNat(q)]) *
+      χ(integerOfNat(a))]) ∈ tkL2nInvTerms(q, χ, x) by
+    simp [tkL2nInvTerms]
+  exact coefficientGraph.apply with shape, total, functional, index, mapped
+
+theorem tkL2nInvDFT.apply (q : Nat, χ x : Set)
+  requires index : x ∈ ℤ
+  shows tkL2nInvDFT(q, χ)(x) = ℂ[complexInv(complexOfReal(realNat(q))) *
+      complexPartialSum(tkL2nInvTerms(q, χ, x), q)]
+proof
+  have shape : ∀ p ∈ tkL2nInvDFT(q, χ), ∃ c ∈ ℤ, ∃ b, p = (c, b) by
+    intros p hp
+    simp [tkL2nInvDFT] at hp
+    obtain ⟨k0, k0In, eq⟩ := hp
+    rw ← eq
+    exact ⟨k0, k0In, ℂ[complexInv(complexOfReal(realNat(q))) *
+      complexPartialSum(tkL2nInvTerms(q, χ, k0), q)], rfl⟩
+  have total : ∀ c ∈ ℤ, ∃ b, (c, b) ∈ tkL2nInvDFT(q, χ) by
+    intros c cIn
+    refine ⟨ℂ[complexInv(complexOfReal(realNat(q))) *
+      complexPartialSum(tkL2nInvTerms(q, χ, c), q)], ?_⟩
+    simp [tkL2nInvDFT]
+  have functional : ∀ c, ∀ b, ∀ e, (c, b) ∈ tkL2nInvDFT(q, χ) →
+      (c, e) ∈ tkL2nInvDFT(q, χ) → b = e by
+    intros c b e cb ce
+    simp [tkL2nInvDFT] at cb
+    simp [tkL2nInvDFT] at ce
+    obtain ⟨k1, _, cbEq⟩ := cb
+    obtain ⟨k2, _, ceEq⟩ := ce
+    obtain ⟨ka, kb⟩ := orderedPair.injective with cbEq
+    obtain ⟨la, lb⟩ := orderedPair.injective with ceEq
+    cc
+  have mapped : (x, ℂ[complexInv(complexOfReal(realNat(q))) *
+      complexPartialSum(tkL2nInvTerms(q, χ, x), q)]) ∈ tkL2nInvDFT(q, χ) by
+    simp [tkL2nInvDFT]
+  exact coefficientGraph.apply with shape, total, functional, index, mapped
+
+theorem tkL2nInvTerms.sequence (q : Nat, χ x : Set)
+  requires function : FunctionBetween(χ, ℤ, complexCarrier)
+  requires integer : x ∈ ℤ
+  shows ComplexSequence(tkL2nInvTerms(q, χ, x))
+proof
+  have shape : ∀ p ∈ tkL2nInvTerms(q, χ, x), ∃ a ∈ ℕ,
+      ∃ b ∈ complexCarrier, p = (a, b) by
+    intros p hp
+    simp [tkL2nInvTerms] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    have mNat := natural.member at m with mIn
+    have mZ : integerOfNat(m) ∈ ℤ by typecheck
+    have c := FunctionBetween.apply_closed with function, mZ
+    have e := expTwoPiI.member at R[realNat(m) * realInt(x) / realNat(q)]
+    refine ⟨m, mIn, ℂ[expTwoPiI(R[realNat(m) * realInt(x) / realNat(q)]) *
+      χ(integerOfNat(m))], ?_, rfl⟩
+    typecheck
+  have total : ∀ a ∈ ℕ, ∃ b ∈ complexCarrier,
+      (a, b) ∈ tkL2nInvTerms(q, χ, x) by
+    intros a aIn
+    have aNat := natural.member at a with aIn
+    have aZ : integerOfNat(a) ∈ ℤ by typecheck
+    have c := FunctionBetween.apply_closed with function, aZ
+    have e := expTwoPiI.member at R[realNat(a) * realInt(x) / realNat(q)]
+    refine ⟨ℂ[expTwoPiI(R[realNat(a) * realInt(x) / realNat(q)]) *
+      χ(integerOfNat(a))], ?_, ?_⟩
+    . typecheck
+    simp [tkL2nInvTerms]
+  have functional : ∀ a, ∀ b, ∀ e, (a, b) ∈ tkL2nInvTerms(q, χ, x) →
+      (a, e) ∈ tkL2nInvTerms(q, χ, x) → b = e by
+    intros a b e ab ae
+    simp [tkL2nInvTerms] at ab
+    simp [tkL2nInvTerms] at ae
+    obtain ⟨m, _, abEq⟩ := ab
+    obtain ⟨k, _, aeEq⟩ := ae
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, ke⟩ := orderedPair.injective with aeEq
+    cc
+  unfold ComplexSequence
+  exact coefficientGraph.function with shape, total, functional
+
+theorem tkL2nInvDFT.function (q : Nat, χ : Set)
+  requires function : FunctionBetween(χ, ℤ, complexCarrier)
+  shows FunctionBetween(tkL2nInvDFT(q, χ), ℤ, complexCarrier)
+proof
+  have shape : ∀ p ∈ tkL2nInvDFT(q, χ), ∃ a ∈ ℤ,
+      ∃ b ∈ complexCarrier, p = (a, b) by
+    intros p hp
+    simp [tkL2nInvDFT] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    have sequence := tkL2nInvTerms.sequence at q, χ, m with function, mIn
+    have ps := complexPartialSum.closed at tkL2nInvTerms(q, χ, m), q with
+      sequence
+    refine ⟨m, mIn, ℂ[complexInv(complexOfReal(realNat(q))) *
+      complexPartialSum(tkL2nInvTerms(q, χ, m), q)], ?_, rfl⟩
+    typecheck
+  have total : ∀ a ∈ ℤ, ∃ b ∈ complexCarrier, (a, b) ∈ tkL2nInvDFT(q, χ) by
+    intros a aIn
+    have sequence := tkL2nInvTerms.sequence at q, χ, a with function, aIn
+    have ps := complexPartialSum.closed at tkL2nInvTerms(q, χ, a), q with
+      sequence
+    refine ⟨ℂ[complexInv(complexOfReal(realNat(q))) *
+      complexPartialSum(tkL2nInvTerms(q, χ, a), q)], ?_, ?_⟩
+    . typecheck
+    simp [tkL2nInvDFT]
+  have functional : ∀ a, ∀ b, ∀ e, (a, b) ∈ tkL2nInvDFT(q, χ) →
+      (a, e) ∈ tkL2nInvDFT(q, χ) → b = e by
+    intros a b e ab ae
+    simp [tkL2nInvDFT] at ab
+    simp [tkL2nInvDFT] at ae
+    obtain ⟨m, _, abEq⟩ := ab
+    obtain ⟨k, _, aeEq⟩ := ae
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, ke⟩ := orderedPair.injective with aeEq
+    cc
+  exact coefficientGraph.function with shape, total, functional
+
+-- Σ_{a<k} of the terms at x = 0 is the character sum.
+theorem tkL2nInvTerms.zero_sum (q : Nat, χ : Set, k : Nat)
+  requires character : DirichletCharacter(q, χ)
+  shows complexPartialSum(tkL2nInvTerms(q, χ, integerZero), k) =
+    characterSum(χ, k)
+proof
+  have function := DirichletCharacter.function with character
+  induction k
+  | zero =>
+    rw [complexPartialSum.zero, characterSum.zero]
+  | succ(m) using ih =>
+    have arg : R[realNat(m) * realInt(integerZero) / realNat(q)] = R[0]
+      rw [realInt.zero, realDiv.eq_mul_inv]
+      ring
+    rw [complexPartialSum.succ, characterSum.succ, ih,
+      (tkL2nInvTerms.apply at q, χ, integerZero, m), arg, expTwoPiI.zero,
+      complexAdd.pair_eq]
+    have mZ : integerOfNat(m) ∈ ℤ by typecheck
+    have c := FunctionBetween.apply_closed with function, mZ
+    have cs := characterSum.closed at q, χ, m with character
+    ring
+
+-- Ψ(0) = q⁻¹ Σ_{a<q} χ(a) = 0 for χ non-principal.
+theorem tkL2nInvDFT.zero (q : Nat, χ : Set)
+  requires positive : (1:N) ≤ q
+  requires character : DirichletCharacter(q, χ)
+  requires nonPrincipal : χ ≠ principalCharacter(q)
+  shows tkL2nInvDFT(q, χ)(integerZero) = ℂ[0]
+proof
+  have function := DirichletCharacter.function with character
+  have zeroIn : integerZero ∈ ℤ by typecheck
+  have partial := tkL2nInvTerms.zero_sum at q, χ, q with character
+  have qIn : q ∈ ℕ by typecheck
+  have qPositive : 0 < q by arith
+  have vanish := characterSum.non_principal with character, qPositive,
+    nonPrincipal
+  rw [(tkL2nInvDFT.apply at q, χ, integerZero with zeroIn),
+    partial, vanish]
+  ring
+
+-- The terms at x = k are the Gauss twists e(a k/q) χ(a).
+theorem tkL2nInvTerms.gauss_nat (q : Nat, χ : Set, k a : Nat)
+  requires function : FunctionBetween(χ, ℤ, complexCarrier)
+  shows tkL2nInvTerms(q, χ, integerOfNat(k))(a) = gaussTwist(q, χ, k)(a)
+proof
+  have aIn : a ∈ ℕ by typecheck
+  have aZ : integerOfNat(a) ∈ ℤ by typecheck
+  have c := FunctionBetween.apply_closed with function, aZ
+  rw [(tkL2nInvTerms.apply at q, χ, integerOfNat(k), a),
+    (gaussTwist.value at q, χ, k, a with function, aIn), realInt.nat,
+    realNat.mul, realDiv.eq_mul_inv]
+  have e := expTwoPiI.member at R[realNat(a) * realNat(k) *
+    realInvValue(realNat(q))]
+  ring
+
+-- The terms at x = −k are the Gauss twists at (q − 1) k.
+theorem tkL2nInvTerms.gauss_neg (q M : Nat, χ : Set, k a : Nat)
+  requires function : FunctionBetween(χ, ℤ, complexCarrier)
+  requires level : M + 1 = q
+  shows tkL2nInvTerms(q, χ, integerNegValue(integerOfNat(k)))(a) =
+    gaussTwist(q, χ, M * k)(a)
+proof
+  have aIn : a ∈ ℕ by typecheck
+  have aZ : integerOfNat(a) ∈ ℤ by typecheck
+  have c := FunctionBetween.apply_closed with function, aZ
+  have qNonzero : q ≠ (0:N) by arith
+  have qReal := realNat.ne_zero with qNonzero
+  have inv := realInvValue.mul_right with qReal
+  have levelReal : realNat(q) = R[realNat(M) + 1]
+    rw [← level, realNat.add, realNat.one]
+  have shape : R[realNat(a * (M * k)) * realInvValue(realNat(q))] =
+      R[realNat(a) * -realNat(k) / realNat(q) + realNat(a * k)]
+    rw [realNat.mul, realNat.mul, realNat.mul, realDiv.eq_mul_inv]
+    linear_combination (realNat(a) * realNat(k)) * inv -
+      (realNat(a) * realNat(k) * realInvValue(realNat(q))) * levelReal
+  rw [(tkL2nInvTerms.apply at q, χ, integerNegValue(integerOfNat(k)), a),
+    (gaussTwist.value at q, χ, M * k, a with function, aIn), realInt.neg,
+    realInt.nat, shape, expTwoPiI.add, expTwoPiI.nat]
+  have e := expTwoPiI.member at R[realNat(a) * -realNat(k) / realNat(q)]
+  ring
+
+-- Ψ(−k) = χ(−1) Ψ(k).
+theorem tkL2nInvDFT.neg_nat (q : Nat, χ : Set, k : Nat)
+  requires positive : (1:N) ≤ q
+  requires character : DirichletCharacter(q, χ)
+  shows tkL2nInvDFT(q, χ)(integerNegValue(integerOfNat(k))) =
+    ℂ[χ(integerNegValue(integerOne)) * tkL2nInvDFT(q, χ)(integerOfNat(k))]
+proof
+  have function := DirichletCharacter.function with character
+  obtain ⟨M, MNat, split⟩ := positive
+  have level : M + 1 = q by arith
+  have qPositive : 0 < q by arith
+  have coprime0 := tkL2nGcd.succ at M
+  have succEq : succ(M) = q by arith
+  rw succEq at coprime0
+  have scale := gaussTwist.scale at q, M, χ, k with character, qPositive,
+    coprime0
+  rw (DirichletCharacter.pred_modulus at q, M, χ with character, level)
+    at scale
+  have square := DirichletCharacter.neg_one_square at q, χ with character
+  have negIn : integerNegValue(integerOfNat(k)) ∈ ℤ by typecheck
+  have kIn : integerOfNat(k) ∈ ℤ by typecheck
+  have termsNeg : ∀ a ∈ ℕ, a < q →
+      tkL2nInvTerms(q, χ, integerNegValue(integerOfNat(k)))(a) =
+        gaussTwist(q, χ, M * k)(a)
+    intros a aIn lt
+    have aNat := natural.member at a with aIn
+    exact tkL2nInvTerms.gauss_neg at q, M, χ, k, a with function, level
+  have termsPos : ∀ a ∈ ℕ, a < q →
+      tkL2nInvTerms(q, χ, integerOfNat(k))(a) = gaussTwist(q, χ, k)(a)
+    intros a aIn lt
+    have aNat := natural.member at a with aIn
+    exact tkL2nInvTerms.gauss_nat at q, χ, k, a with function
+  have sumNeg := (complexPartialSum.congr at tkL2nInvTerms(q, χ,
+    integerNegValue(integerOfNat(k))), gaussTwist(q, χ, M * k), q) with
+    termsNeg
+  have sumPos := (complexPartialSum.congr at tkL2nInvTerms(q, χ,
+    integerOfNat(k)), gaussTwist(q, χ, k), q) with termsPos
+  rw [(tkL2nInvDFT.apply at q, χ, integerNegValue(integerOfNat(k)) with
+      negIn), (tkL2nInvDFT.apply at q, χ, integerOfNat(k) with kIn), sumNeg,
+    sumPos, ← scale]
+  have oneZ : integerNegValue(integerOne) ∈ ℤ by typecheck
+  have sv := FunctionBetween.apply_closed with function, oneZ
+  have gs := gaussTwist.function at q, χ, M * k with function
+  have gsSeq : ComplexSequence(gaussTwist(q, χ, M * k)) by exact gs
+  have ps := complexPartialSum.closed at gaussTwist(q, χ, M * k), q with gsSeq
+  linear_combination (-(complexInv(complexOfReal(realNat(q))) *
+    complexPartialSum(gaussTwist(q, χ, M * k), q))) * square
+
+-- χ(−1) = (−1)^j for χ of parity j.
+theorem tkL2nParity.sign (χ : Set, j : Nat)
+  requires parity : HasParity(χ, j)
+  shows χ(integerNegValue(integerOne)) = ℂ[(-1) ^ j]
+proof
+  rcases parity with ⟨zero, value⟩ | ⟨one, value⟩
+  . rw [value, zero]
+    ring
+  . rw [value, one]
+    ring
+
+-- Ψ(−x) = (−1)^j Ψ(x) on ℤ for χ of parity j.
+theorem tkL2nInvDFT.parity (j q : Nat, χ : Set)
+  requires positive : (1:N) ≤ q
+  requires character : DirichletCharacter(q, χ)
+  requires parity : HasParity(χ, j)
+  shows ∀ x ∈ ℤ, tkL2nInvDFT(q, χ)(integerNegValue(x)) =
+    ℂ[(-1) ^ j * tkL2nInvDFT(q, χ)(x)]
+proof
+  have function := DirichletCharacter.function with character
+  have psiFunction := tkL2nInvDFT.function at q, χ with function
+  have sign := tkL2nParity.sign with parity
+  have square := DirichletCharacter.neg_one_square at q, χ with character
+  intros x hx
+  have xInt : Integer(x) by exact hx
+  have cases := integerNatAbs.cases at x
+  have nNat : Nat(integerNatAbs(x)) by typecheck
+  rcases cases with pos | neg
+  . have core := tkL2nInvDFT.neg_nat at q, χ, integerNatAbs(x) with positive,
+      character
+    rw [pos, core, sign]
+  . have kIn : integerOfNat(integerNatAbs(x)) ∈ ℤ by typecheck
+    have core := tkL2nInvDFT.neg_nat at q, χ, integerNatAbs(x) with positive,
+      character
+    have negEq := integerNegativeOfNat.eq_neg at integerNatAbs(x)
+    have back := integerNegativeOfNat.neg at integerNatAbs(x)
+    rw [neg, back, negEq, core]
+    have v := FunctionBetween.apply_closed with psiFunction, kIn
+    rw ← sign
+    linear_combination (-tkL2nInvDFT(q, χ)(integerOfNat(integerNatAbs(x)))) *
+      square
+
+-- χ(0) = 0 for χ non-principal.
+theorem tkL2nCharacter.zero (q : Nat, χ : Set)
+  requires positive : (1:N) ≤ q
+  requires character : DirichletCharacter(q, χ)
+  requires nonPrincipal : χ ≠ principalCharacter(q)
+  shows χ(integerZero) = ℂ[0]
+proof
+  by_cases one : q = (1:N)
+  . exfalso
+    rw one at character
+    rw one at nonPrincipal
+    have principal := DirichletCharacter.level_one with character
+    contradiction
+  . have zeroIn : integerZero ∈ ℤ by typecheck
+    have notCoprime : ¬IntegerCoprime(integerZero, integerOfNat(q))
+      intro coprime
+      unfold IntegerCoprime at coprime
+      rw [integerGCD.zero_left, integerNatAbs.ofNat] at coprime
+      contradiction
+    rw (DirichletCharacter.not_coprime with character, zeroIn, notCoprime)
+
+-- χ(−x) = (−1)^j χ(x) for χ of parity j.
+theorem tkL2nCharacter.parity (j q : Nat, χ : Set)
+  requires character : DirichletCharacter(q, χ)
+  requires parity : HasParity(χ, j)
+  shows ∀ x ∈ ℤ, χ(integerNegValue(x)) = ℂ[(-1) ^ j * χ(x)]
+proof
+  have sign := tkL2nParity.sign with parity
+  intros x hx
+  have oneIn : integerNegValue(integerOne) ∈ ℤ by typecheck
+  rw [(tkL2nInteger.neg_eq_mul at x with hx),
+    (DirichletCharacter.mul at q, χ, integerNegValue(integerOne), x with
+      character, oneIn, hx), sign]
+
+end TkL2nPoissonSums
