@@ -8,6 +8,12 @@
 -- literal 1 of IntegerCongruent(…, integerPow(q, o), 1) elaborates as the
 -- natural numeral, not integerOne, so the statement cannot be applied;
 -- this module states the case of a natural q that exists_data uses.
+-- The proof replaces the source's multiplicity computation
+-- (two_pow_sub_pow') by an elementary one: for g = 2h + 1 and o odd,
+-- g^o = 1 + 2h q with q odd; for o = 2u, u odd, the same at g² gives
+-- 2^(s+1) ∣ 4h(h + 1); for o = 2u, u even, g^u = 1 + 4K(K + 1) and
+-- 2^(s+1) t = 4H(H + 1) with H = 2K(K + 1) even reduce s and o by one
+-- step of 2 (strong induction on o).
 -- Part of the GRH blueprint (layer 5, the argument).
 -- Copyright (c) 2026 Grant Passmore.
 -- Released under the Apache License 2.0. See LICENSE in the repository root.
@@ -15,6 +21,299 @@
 
 module GRH.Proof.Data.TwoAdic
 import Grace.Cumulus.Nat.PowLemmas
+import Grace.Cumulus.Nat.ParityLemmas
+import Grace.Cumulus.NumberTheory.DivisibilityMore
+
+-- Helper (p1h): an odd factor does not change divisibility by 2^k.
+theorem p1h.two_pow_dvd_of_odd (k b : Nat)
+  requires odd : Odd(b)
+  shows ∀ a ∈ ℕ, pow(2, k) ∣ mul(a, b) → pow(2, k) ∣ a
+proof
+  induction k
+  | zero =>
+    intros a aIn dvd
+    have aNat : Nat(a) by typecheck
+    rw pow.zero
+    exact one.divides at a
+  | succ(j) using ih =>
+    intros a aIn dvd
+    have aNat : Nat(a) by typecheck
+    rw (pow.succ at 2, j) at dvd
+    have twoDvd := divides.mul_left_self at 2, pow(2, j)
+    have twoAB := divides.transitive at 2, mul(2, pow(2, j)), mul(a, b) with twoDvd, dvd
+    have evenAB : Even(mul(a, b)) by
+      obtain ⟨c, cNat, cEq⟩ := twoAB
+      have shape := Even.two_mul at c
+      rw cEq at shape
+      exact shape
+    have cases := Even.of_mul at a, b with evenAB
+    have notEvenB := Odd.not_even at b with odd
+    have evenA : Even(a) by
+      rcases cases with ea | eb
+      . exact ea
+      . exfalso
+        exact notEvenB with eb
+    have evenIff := Even.iff_two_mul at a
+    obtain ⟨c, cNat, aEq⟩ := evenIff.forward with evenA
+    have cIn : c ∈ ℕ by typecheck
+    have right : mul(a, b) = mul(2, mul(c, b)) by
+      rw aEq
+      ring
+    rw right at dvd
+    have twoNonzero : (2:N) ≠ (0:N) by arith
+    have cancelIff := divides.mul_cancel_left at 2, pow(2, j), mul(c, b) with twoNonzero
+    have cancelled := cancelIff.forward with dvd
+    have atC := ih with c, cIn, cancelled
+    have twoSelf := divides.reflexive at 2
+    have both := divides.mul_mono at 2, 2, pow(2, j), c with twoSelf, atC
+    rw (pow.succ at 2, j)
+    rw aEq
+    exact both
+
+-- Helper (p1h): 2k + 1 is odd.
+theorem p1h.odd_two_mul_add_one (k : Nat)
+  shows Odd(add(mul(2, k), 1))
+proof
+  have iff := Odd.iff_two_mul_add_one at add(mul(2, k), 1)
+  have kNat : Nat(k) by typecheck
+  exact iff.backward with ⟨k, kNat, rfl⟩
+
+-- Helper (p1h): for g = 2h + 1 and o = 2j + 1 odd, g^o = 1 + 2h q, q odd.
+theorem p1h.odd_power (h j : Nat)
+  shows ∃ q ∈ ℕ, Odd(q) ∧
+    pow(add(mul(2, h), 1), add(mul(2, j), 1)) = add(1, mul(mul(2, h), q))
+proof
+  induction j
+  | zero =>
+    refine ⟨1, ?_, Odd.one, ?_⟩
+    . typecheck
+    . have exponent : add(mul(2, 0), 1) = 1 by arith
+      rw exponent
+      rw pow.one_right
+      ring
+  | succ(i) using ih =>
+    obtain ⟨q, qIn, qOdd, qEq⟩ := ih
+    have qNat : Nat(q) by typecheck
+    have exponent : add(mul(2, succ(i)), 1) = add(add(mul(2, i), 1), 2) by arith
+    rw exponent
+    have split := pow.add at add(mul(2, h), 1), 2, add(mul(2, i), 1)
+    rw split
+    rw qEq
+    rw pow.two
+    have gOdd := p1h.odd_two_mul_add_one at h
+    have gSquareOdd := Odd.mul at add(mul(2, h), 1), add(mul(2, h), 1) with gOdd, gOdd
+    have prodOdd := Odd.mul at q, mul(add(mul(2, h), 1), add(mul(2, h), 1)) with qOdd, gSquareOdd
+    have evenPart : Even(add(mul(2, h), 2)) by
+      have shape : add(mul(2, h), 2) = mul(2, add(h, 1)) by ring
+      rw shape
+      exact Even.two_mul at add(h, 1)
+    have sumOdd := Odd.even_add at add(mul(2, h), 2),
+      mul(q, mul(add(mul(2, h), 1), add(mul(2, h), 1))) with evenPart, prodOdd
+    refine ⟨add(add(mul(2, h), 2), mul(q, mul(add(mul(2, h), 1), add(mul(2, h), 1)))), ?_,
+      sumOdd, ?_⟩
+    . typecheck
+    . ring
+
+-- Helper (p1h): o odd.
+theorem p1h.case_odd (h o s t : Nat)
+  requires positive : 1 ≤ h
+  requires odd : Odd(o)
+  requires equation : pow(add(mul(2, h), 1), o) = add(1, mul(pow(2, add(s, 1)), t))
+  shows pow(2, s) ≤ mul(add(mul(2, h), 2), o)
+proof
+  have iff := Odd.iff_two_mul_add_one at o
+  obtain ⟨j, jNat, oEq⟩ := iff.forward with odd
+  obtain ⟨q, qIn, qOdd, qEq⟩ := p1h.odd_power at h, j
+  have qNat : Nat(q) by typecheck
+  rw ← oEq at qEq
+  rw qEq at equation
+  have same : mul(pow(2, add(s, 1)), t) = mul(mul(2, h), q) by arith
+  have dvd : pow(2, add(s, 1)) ∣ mul(mul(2, h), q) by
+    witness t
+    exact same
+  have hIn : mul(2, h) ∈ ℕ by typecheck
+  have toH := p1h.two_pow_dvd_of_odd at add(s, 1), q with qOdd
+  have dvdH := toH with mul(2, h), hIn, dvd
+  have hNonzero : mul(2, h) ≠ (0:N) by arith
+  have le := divides.le with dvdH, hNonzero
+  have split := pow.succ_right at 2, s
+  rw split at le
+  have oOne : 1 ≤ o by arith
+  have grow := LessEqual.mul_left at 1, o, add(mul(2, h), 2) with oOne
+  have unit : mul(add(mul(2, h), 2), 1) = add(mul(2, h), 2) by ring
+  rw unit at grow
+  arith
+
+-- Helper (p1h): o = 2u with u odd.
+theorem p1h.case_two_odd (h u s t : Nat)
+  requires positive : 1 ≤ h
+  requires odd : Odd(u)
+  requires equation : pow(add(mul(2, h), 1), mul(2, u)) = add(1, mul(pow(2, add(s, 1)), t))
+  shows pow(2, s) ≤ mul(add(mul(2, h), 2), mul(2, u))
+proof
+  have iff := Odd.iff_two_mul_add_one at u
+  obtain ⟨j, jNat, uEq⟩ := iff.forward with odd
+  obtain ⟨q, qIn, qOdd, qEq⟩ := p1h.odd_power at mul(2, mul(h, add(h, 1))), j
+  have qNat : Nat(q) by typecheck
+  rw ← uEq at qEq
+  have square : add(mul(2, mul(2, mul(h, add(h, 1)))), 1) =
+      pow(add(mul(2, h), 1), 2) by
+    rw pow.two
+    ring
+  rw square at qEq
+  rw (pow.mul_exponent at add(mul(2, h), 1), 2, u) at qEq
+  rw qEq at equation
+  have same : mul(pow(2, add(s, 1)), t) =
+      mul(mul(mul(4, add(h, 1)), h), q) by
+    have shape : mul(mul(2, mul(2, mul(h, add(h, 1)))), q) =
+        mul(mul(mul(4, add(h, 1)), h), q) by ring
+    rw ← shape
+    arith
+  have dvd : pow(2, add(s, 1)) ∣ mul(mul(mul(4, add(h, 1)), h), q) by
+    witness t
+    exact same
+  have pIn : mul(mul(4, add(h, 1)), h) ∈ ℕ by typecheck
+  have toP := p1h.two_pow_dvd_of_odd at add(s, 1), q with qOdd
+  have dvdP := toP with mul(mul(4, add(h, 1)), h), pIn, dvd
+  have split := pow.succ_right at 2, s
+  have uOne : 1 ≤ u by arith
+  have twoLe : 2 ≤ mul(2, u) by arith
+  have grow := LessEqual.mul_left at 2, mul(2, u), add(mul(2, h), 2) with twoLe
+  have unit : mul(add(mul(2, h), 2), 2) = add(mul(4, h), 4) by ring
+  rw unit at grow
+  have hParity := parity.exhaustive at h
+  rcases hParity with hEven | hOdd
+  . -- h even: h + 1 odd, 2^(s+1) ∣ 4h
+    have h1Odd := Odd.succ_of_even at h with hEven
+    have h1Shape : succ(h) = add(h, 1) by arith
+    rw h1Shape at h1Odd
+    have reshape : mul(mul(4, add(h, 1)), h) = mul(mul(4, h), add(h, 1)) by ring
+    rw reshape at dvdP
+    have fourH : mul(4, h) ∈ ℕ by typecheck
+    have toF := p1h.two_pow_dvd_of_odd at add(s, 1), add(h, 1) with h1Odd
+    have dvdF := toF with mul(4, h), fourH, dvdP
+    have nonzero : mul(4, h) ≠ (0:N) by arith
+    have le := divides.le with dvdF, nonzero
+    rw split at le
+    arith
+  . -- h odd: 2^(s+1) ∣ 4(h + 1)
+    have fourH1 : mul(4, add(h, 1)) ∈ ℕ by typecheck
+    have toF := p1h.two_pow_dvd_of_odd at add(s, 1), h with hOdd
+    have dvdF := toF with mul(4, add(h, 1)), fourH1, dvdP
+    have nonzero : mul(4, add(h, 1)) ≠ (0:N) by arith
+    have le := divides.le with dvdF, nonzero
+    rw split at le
+    arith
+
+-- Helper (p1h): strong induction on o, bounded by n.
+theorem p1h.two_pow_le_bounded (h n : Nat)
+  requires positive : 1 ≤ h
+  shows ∀ o ∈ ℕ, o ≤ n → 0 < o → ∀ s ∈ ℕ, ∀ t ∈ ℕ,
+    pow(add(mul(2, h), 1), o) = add(1, mul(pow(2, add(s, 1)), t)) →
+    pow(2, s) ≤ mul(add(mul(2, h), 2), o)
+proof
+  induction n
+  | zero =>
+    intros o oIn small oPositive s sIn t tIn equation
+    have oNat : Nat(o) by typecheck
+    exfalso
+    arith
+  | succ(m) using ih =>
+    intros o oIn small oPositive s sIn t tIn equation
+    have oNat : Nat(o) by typecheck
+    have sNat : Nat(s) by typecheck
+    have tNat : Nat(t) by typecheck
+    have oParity := parity.exhaustive at o
+    rcases oParity with oEven | oOdd
+    . have evenIff := Even.iff_two_mul at o
+      obtain ⟨u, uNat, oEq⟩ := evenIff.forward with oEven
+      have uIn : u ∈ ℕ by typecheck
+      rw oEq at equation
+      rw oEq
+      have uParity := parity.exhaustive at u
+      rcases uParity with uEven | uOdd
+      . -- u even: reduce to u
+        by_cases sZero : s = 0
+        . rw sZero
+          rw pow.zero
+          have hBig : 1 ≤ mul(add(mul(2, h), 2), mul(2, u)) by
+            have uOne : 1 ≤ u by arith
+            have oneLe : 1 ≤ mul(2, u) by arith
+            have grow := LessEqual.mul_left at 1, mul(2, u), add(mul(2, h), 2) with oneLe
+            arith
+          exact hBig
+        . have sOne : 1 ≤ s by arith
+          obtain ⟨w, wNat, uEqW⟩ := (Even.iff_two_mul at u).forward with uEven
+          have gOdd := p1h.odd_two_mul_add_one at h
+          have halfOdd := Odd.pow at add(mul(2, h), 1), w with gOdd
+          obtain ⟨K, KNat, KEq⟩ := (Odd.iff_two_mul_add_one at pow(add(mul(2, h), 1), w)).forward with halfOdd
+          have gU : pow(add(mul(2, h), 1), u) =
+              add(1, mul(2, mul(2, mul(K, add(K, 1))))) by
+            rw uEqW
+            have comm : mul(2, w) = mul(w, 2) by ring
+            rw comm
+            rw ← (pow.mul_exponent at add(mul(2, h), 1), w, 2)
+            rw KEq
+            rw pow.two
+            ring
+          have gO : pow(add(mul(2, h), 1), mul(2, u)) =
+              pow(pow(add(mul(2, h), 1), u), 2) by
+            have comm : mul(2, u) = mul(u, 2) by ring
+            rw comm
+            rw pow.mul_exponent
+          rw gO at equation
+          rw gU at equation
+          rw pow.two at equation
+          have exR : ∃ r, Nat(r) ∧ s = add(r, 1) by
+            have back := sub.add_cancel at s, 1 with sOne
+            refine ⟨sub(s, 1), ?_, ?_⟩
+            . typecheck
+            . rw back
+          obtain ⟨r, rNat, sEq⟩ := exR
+          have hOddPart := p1h.odd_two_mul_add_one at mul(K, add(K, 1))
+          have pow2 : pow(2, add(add(r, 1), 1)) = mul(4, pow(2, r)) by
+            have e1 := pow.succ_right at 2, add(r, 1)
+            have e2 := pow.succ_right at 2, r
+            rw [e1, e2]
+            ring
+          rw sEq at equation
+          rw pow2 at equation
+          have reduced : mul(4, mul(pow(2, r), t)) =
+              mul(4, mul(mul(2, mul(K, add(K, 1))), add(mul(2, mul(K, add(K, 1))), 1))) by
+            have lhs : mul(mul(4, pow(2, r)), t) = mul(4, mul(pow(2, r), t)) by ring
+            have rhsEq : mul(add(1, mul(2, mul(2, mul(K, add(K, 1))))),
+                add(1, mul(2, mul(2, mul(K, add(K, 1)))))) =
+                add(1, mul(4, mul(mul(2, mul(K, add(K, 1))),
+                  add(mul(2, mul(K, add(K, 1))), 1)))) by ring
+            rw [lhs, rhsEq] at equation
+            arith
+          have fourNonzero : (4:N) ≠ (0:N) by arith
+          have cancelled := mul.left_cancel_positive with fourNonzero, reduced
+          have dvd : pow(2, r) ∣ mul(mul(2, mul(K, add(K, 1))), add(mul(2, mul(K, add(K, 1))), 1)) by
+            witness t
+            exact cancelled
+          have hIn : mul(2, mul(K, add(K, 1))) ∈ ℕ by typecheck
+          have toH := p1h.two_pow_dvd_of_odd at r, add(mul(2, mul(K, add(K, 1))), 1) with hOddPart
+          have dvdH := toH with mul(2, mul(K, add(K, 1))), hIn, dvd
+          obtain ⟨t2, t2Nat, t2Eq⟩ := dvdH
+          have t2In : t2 ∈ ℕ by typecheck
+          have rIn : r ∈ ℕ by typecheck
+          have gUShape : pow(add(mul(2, h), 1), u) = add(1, mul(pow(2, add(r, 1)), t2)) by
+            rw gU
+            rw ← t2Eq
+            rw pow.succ_right
+            ring
+          have uSmall : u ≤ m by arith
+          have uPositive : 0 < u by arith
+          have atU := ih with u, uIn, uSmall, uPositive, r, rIn, t2, t2In, gUShape
+          rw sEq
+          rw pow.succ_right
+          have doubled := LessEqual.mul_right at pow(2, r), mul(add(mul(2, h), 2), u), 2 with atU
+          have shape : mul(mul(add(mul(2, h), 2), u), 2) = mul(add(mul(2, h), 2), mul(2, u)) by ring
+          rw shape at doubled
+          exact doubled
+      . exact p1h.case_two_odd at h, u, s, t with positive, uOdd, equation
+    . exact p1h.case_odd at h, o, s, t with positive, oOdd, equation
 
 -- QuadFieldSplitting.lean, two_pow_le_of_pow_eq_one at a natural q = g:
 -- g^o = 1 + 2^(s+1) t with 1 < g and 0 < o gives 2^s ≤ (g + 1) o.
@@ -24,4 +323,39 @@ theorem p1g.two_pow_le_nat (g o s t : Nat)
   requires equation : pow(g, o) = 1 + pow(2, s + 1) * t
   shows pow(2, s) ≤ (g + 1) * o
 proof
-  sorry
+  have gParity := parity.exhaustive at g
+  rcases gParity with gEven | gOdd
+  . exfalso
+    have exP : ∃ p, Nat(p) ∧ o = add(p, 1) by
+      have oOne : 1 ≤ o by arith
+      have back := sub.add_cancel at o, 1 with oOne
+      refine ⟨sub(o, 1), ?_, ?_⟩
+      . typecheck
+      . rw back
+    obtain ⟨p, pNat, oEq⟩ := exP
+    have powEven := Even.pow at g, p with gEven
+    rw ← oEq at powEven
+    rw equation at powEven
+    have rhsOdd : Odd(1 + pow(2, s + 1) * t) by
+      have shape : 1 + pow(2, s + 1) * t = add(mul(2, mul(pow(2, s), t)), 1) by
+        rw pow.succ_right
+        ring
+      rw shape
+      exact p1h.odd_two_mul_add_one at mul(pow(2, s), t)
+    have notEven := Odd.not_even with rhsOdd
+    exact notEven with powEven
+  . obtain ⟨h, hNat, gEq⟩ := (Odd.iff_two_mul_add_one at g).forward with gOdd
+    have hOne : 1 ≤ h by arith
+    have oIn : o ∈ ℕ by typecheck
+    have sIn : s ∈ ℕ by typecheck
+    have tIn : t ∈ ℕ by typecheck
+    have bounded := p1h.two_pow_le_bounded at h, o with hOne
+    have oLe : o ≤ o by arith
+    rw gEq at equation
+    have eqShape : pow(add(mul(2, h), 1), o) = add(1, mul(pow(2, add(s, 1)), t)) by
+      exact equation
+    have result := bounded with o, oIn, oLe, positive, s, sIn, t, tIn, eqShape
+    rw gEq
+    have shape : (2 * h + 1 + 1) * o = mul(add(mul(2, h), 2), o) by ring
+    rw shape
+    exact result
