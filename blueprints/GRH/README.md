@@ -626,7 +626,7 @@ graph TD
 | GRH.Proof.Endgame.ShortAndEnough | 76 | 75 | 1 |
 | GRH.Proof.Endgame.tkA2Padic | 8 | 8 | 0 |
 | GRH.Proof.Endgame.tkA2Totient | 5 | 5 | 0 |
-| GRH.Proof.Endgame.tkAShortTools | 32 | 32 | 0 |
+| GRH.Proof.Endgame.tkAShortTools | 34 | 33 | 1 |
 | GRH.Proof.Endgame.tkE2Glue | 0 | 0 | 0 |
 | GRH.Proof.Endgame.tkE2ShortGlue | 0 | 0 | 0 |
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
@@ -667,7 +667,7 @@ graph TD
 | GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
 | GRH.Proof.Selmer.FitFamily | 10 | 7 | 3 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
-| GRH.Proof.Selmer.GoodLift | 15 | 12 | 3 |
+| GRH.Proof.Selmer.GoodLift | 24 | 21 | 3 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 28 | 19 | 9 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
@@ -729,5 +729,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15961** | **12236** | **3725** |
+| **total** | **15972** | **12246** | **3726** |
 <!-- /blueprint-status -->
