@@ -14,7 +14,7 @@ import type { Kernel } from "./kernel.ts";
 import { KernelError } from "./kernel.ts";
 import { loadModuleSourceGraph, moduleNameFromRoots } from "./module-loader.ts";
 import { resolveImportName } from "./module-names.ts";
-import { scanModule, type LoadedModule } from "./module-source-loader.ts";
+import { scanModule, type LoadedModule, type ModuleGraphOptions } from "./module-source-loader.ts";
 import {
   forkSurfaceEnvironment, moduleReport, SurfaceError,
 } from "./surface.ts";
@@ -93,6 +93,7 @@ interface Source {
 export function checkContinuing(
   initial: Kernel, entries: readonly ContinuedCheckEntry[],
   roots: readonly string[], log?: (line: string) => void,
+  options: Pick<ModuleGraphOptions, "afterModule"> = {},
 ): ContinuedCheck {
   const resolvedRoots = roots.map(root => resolve(root));
   const derive = (file: string): string | undefined =>
@@ -184,6 +185,8 @@ export function checkContinuing(
       } else {
         loaded.push(...modules);
         kernel = attempt;
+        // Kept modules only: a failed attempt is discarded whole.
+        for (const module of modules) options.afterModule?.(kernel, module);
       }
     } catch (error) {
       if (!(error instanceof SurfaceError) && !(error instanceof KernelError)) {
