@@ -657,7 +657,8 @@ graph TD
 | GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
-| GRH.Proof.Seesaw.BesselGeneric | 11 | 9 | 2 |
+| GRH.Proof.Seesaw.BesselGeneric | 11 | 10 | 1 |
+| GRH.Proof.Seesaw.ColumnLevel | 17 | 17 | 0 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 85 | 83 | 2 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
@@ -731,5 +732,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16059** | **12340** | **3719** |
+| **total** | **16076** | **12358** | **3718** |
 <!-- /blueprint-status -->
