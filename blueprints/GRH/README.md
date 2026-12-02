@@ -364,7 +364,7 @@ graph TD
 | GRH.Analytic.LandauMoments | 89 | 89 | 0 |
 | GRH.Analytic.LandauTools | 12 | 12 | 0 |
 | GRH.Analytic.Legendre | 17 | 17 | 0 |
-| GRH.Analytic.PolyaVinogradov | 2 | 0 | 2 |
+| GRH.Analytic.PolyaVinogradov | 2 | 1 | 1 |
 | GRH.Analytic.Primes | 3 | 0 | 3 |
 | GRH.Analytic.QuadraticTwist | 29 | 27 | 2 |
 | GRH.Analytic.QuadraticTwist.Counting | 4 | 4 | 0 |
@@ -374,7 +374,7 @@ graph TD
 | GRH.Analytic.QuadraticTwist.TkJ3TailSum | 19 | 19 | 0 |
 | GRH.Analytic.QuadraticTwist.TkL2jThreeLines | 33 | 33 | 0 |
 | GRH.Analytic.QuadraticTwist.Twist | 12 | 12 | 0 |
-| GRH.Analytic.Theta | 70 | 64 | 6 |
+| GRH.Analytic.Theta | 90 | 85 | 5 |
 | GRH.Analytic.TkJ3GaussMellin | 78 | 77 | 1 |
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Analytic.TkL2bRpowMellin | 9 | 9 | 0 |
@@ -564,8 +564,9 @@ graph TD
 | GRH.Padic.Cp | 54 | 36 | 18 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
-| GRH.Padic.Cp.TkL2hNorm | 5 | 4 | 1 |
+| GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hShift | 11 | 11 | 0 |
+| GRH.Padic.Cp.TkL2mCharpoly | 24 | 24 | 0 |
 | GRH.Padic.Numbers | 111 | 74 | 37 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
 | GRH.Padic.tkL3Roots | 4 | 4 | 0 |
@@ -722,5 +723,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15613** | **11862** | **3751** |
+| **total** | **15657** | **11909** | **3748** |
 <!-- /blueprint-status -->
