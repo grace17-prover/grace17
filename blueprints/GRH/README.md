@@ -374,7 +374,7 @@ graph TD
 | GRH.Analytic.QuadraticTwist.TkJ3TailSum | 19 | 19 | 0 |
 | GRH.Analytic.QuadraticTwist.TkL2jThreeLines | 33 | 33 | 0 |
 | GRH.Analytic.QuadraticTwist.Twist | 12 | 12 | 0 |
-| GRH.Analytic.Theta | 104 | 101 | 3 |
+| GRH.Analytic.Theta | 110 | 109 | 1 |
 | GRH.Analytic.TkJ3GaussMellin | 78 | 77 | 1 |
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Analytic.TkL2bRpowMellin | 9 | 9 | 0 |
@@ -511,7 +511,7 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.SchurModule | 21 | 0 | 21 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
-| GRH.GLn.WeightRep | 106 | 102 | 4 |
+| GRH.GLn.WeightRep | 112 | 107 | 5 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
 | GRH.Integral | 153 | 153 | 0 |
@@ -551,6 +551,7 @@ graph TD
 | GRH.Measure.Spaces | 371 | 364 | 7 |
 | GRH.Measure.TkL2bSubstitution | 53 | 53 | 0 |
 | GRH.Measure.TkL2gExpSubstitution | 7 | 7 | 0 |
+| GRH.Measure.TkL2oInversion | 2 | 2 | 0 |
 | GRH.Measure.TkO2Rays | 11 | 11 | 0 |
 | GRH.Normed.Groups | 210 | 200 | 10 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
@@ -562,7 +563,7 @@ graph TD
 | GRH.NumberField.Dedekind | 125 | 86 | 39 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
-| GRH.NumberField.QuadCyclotomicSplitting | 3 | 0 | 3 |
+| GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
 | GRH.Padic.Cp | 54 | 36 | 18 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
@@ -626,7 +627,7 @@ graph TD
 | GRH.Proof.Endgame.ShortAndEnough | 76 | 75 | 1 |
 | GRH.Proof.Endgame.tkA2Padic | 8 | 8 | 0 |
 | GRH.Proof.Endgame.tkA2Totient | 5 | 5 | 0 |
-| GRH.Proof.Endgame.tkAShortTools | 32 | 32 | 0 |
+| GRH.Proof.Endgame.tkAShortTools | 34 | 33 | 1 |
 | GRH.Proof.Endgame.tkE2Glue | 0 | 0 | 0 |
 | GRH.Proof.Endgame.tkE2ShortGlue | 0 | 0 | 0 |
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
@@ -667,7 +668,7 @@ graph TD
 | GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
 | GRH.Proof.Selmer.FitFamily | 10 | 7 | 3 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
-| GRH.Proof.Selmer.GoodLift | 15 | 12 | 3 |
+| GRH.Proof.Selmer.GoodLift | 24 | 21 | 3 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 28 | 19 | 9 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
@@ -704,6 +705,7 @@ graph TD
 | GRH.Topology.Sums | 138 | 137 | 1 |
 | GRH.Topology.Tychonoff | 12 | 12 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
+| GRH.Weil.AdelePatch | 5 | 5 | 0 |
 | GRH.Weil.Construction | 58 | 0 | 58 |
 | GRH.Weil.Construction.FiniteHeisenberg | 11 | 0 | 11 |
 | GRH.Weil.Construction.Local | 28 | 13 | 15 |
@@ -723,11 +725,11 @@ graph TD
 | GRH.Weil.Periods.DegreeAndUnipotent | 12 | 8 | 4 |
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
 | GRH.Weil.Projections | 7 | 0 | 7 |
-| GRH.Weil.QuadCycloWeil | 55 | 53 | 2 |
+| GRH.Weil.QuadCycloWeil | 59 | 58 | 1 |
 | GRH.Weil.RealData | 13 | 0 | 13 |
 | GRH.Weil.Unramified | 14 | 7 | 7 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16019** | **12298** | **3721** |
+| **total** | **16059** | **12340** | **3719** |
 <!-- /blueprint-status -->
