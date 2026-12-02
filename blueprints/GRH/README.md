@@ -511,7 +511,7 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.SchurModule | 21 | 0 | 21 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
-| GRH.GLn.WeightRep | 112 | 107 | 5 |
+| GRH.GLn.WeightRep | 127 | 124 | 3 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
 | GRH.Integral | 153 | 153 | 0 |
@@ -731,5 +731,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16059** | **12340** | **3719** |
+| **total** | **16074** | **12357** | **3717** |
 <!-- /blueprint-status -->
