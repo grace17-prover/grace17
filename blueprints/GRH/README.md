@@ -374,7 +374,7 @@ graph TD
 | GRH.Analytic.QuadraticTwist.TkJ3TailSum | 19 | 19 | 0 |
 | GRH.Analytic.QuadraticTwist.TkL2jThreeLines | 33 | 33 | 0 |
 | GRH.Analytic.QuadraticTwist.Twist | 12 | 12 | 0 |
-| GRH.Analytic.Theta | 61 | 53 | 8 |
+| GRH.Analytic.Theta | 70 | 64 | 6 |
 | GRH.Analytic.TkJ3GaussMellin | 78 | 77 | 1 |
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Analytic.TkL2bRpowMellin | 9 | 9 | 0 |
@@ -721,5 +721,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15596** | **11843** | **3753** |
+| **total** | **15605** | **11854** | **3751** |
 <!-- /blueprint-status -->
