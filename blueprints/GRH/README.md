@@ -609,7 +609,7 @@ graph TD
 | GRH.Proof.Data.DataExist | 2 | 2 | 0 |
 | GRH.Proof.Data.DataInputs | 0 | 0 | 0 |
 | GRH.Proof.Data.Different | 17 | 17 | 0 |
-| GRH.Proof.Data.Magnitudes | 71 | 69 | 2 |
+| GRH.Proof.Data.Magnitudes | 93 | 93 | 0 |
 | GRH.Proof.Data.TkD2Roots | 27 | 27 | 0 |
 | GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
 | GRH.Proof.Data.TwoAdic | 7 | 7 | 0 |
@@ -660,7 +660,7 @@ graph TD
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 85 | 83 | 2 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
-| GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
+| GRH.Proof.Seesaw.LiftChains | 8 | 6 | 2 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LiftTyping | 1 | 0 | 1 |
@@ -729,5 +729,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15961** | **12236** | **3725** |
+| **total** | **15987** | **12266** | **3721** |
 <!-- /blueprint-status -->
