@@ -508,7 +508,7 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.SchurModule | 21 | 0 | 21 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
-| GRH.GLn.WeightRep | 78 | 75 | 3 |
+| GRH.GLn.WeightRep | 96 | 91 | 5 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
 | GRH.Integral | 153 | 153 | 0 |
@@ -715,11 +715,11 @@ graph TD
 | GRH.Weil.Periods.DegreeAndUnipotent | 12 | 8 | 4 |
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
 | GRH.Weil.Projections | 7 | 0 | 7 |
-| GRH.Weil.QuadCycloWeil | 43 | 40 | 3 |
+| GRH.Weil.QuadCycloWeil | 46 | 42 | 4 |
 | GRH.Weil.RealData | 13 | 0 | 13 |
 | GRH.Weil.Unramified | 14 | 7 | 7 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15596** | **11843** | **3753** |
+| **total** | **15617** | **11861** | **3756** |
 <!-- /blueprint-status -->
