@@ -590,7 +590,7 @@ graph TD
 | GRH.Proof.Curve.DepthPairs | 3 | 0 | 3 |
 | GRH.Proof.Curve.FormalParameter | 3 | 1 | 2 |
 | GRH.Proof.Curve.FrameSections | 3 | 0 | 3 |
-| GRH.Proof.Curve.IntegralVacuum | 4 | 0 | 4 |
+| GRH.Proof.Curve.IntegralVacuum | 4 | 1 | 3 |
 | GRH.Proof.Curve.JetDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.KatzDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.LiveSum | 1 | 0 | 1 |
@@ -607,7 +607,7 @@ graph TD
 | GRH.Proof.Data.Magnitudes | 71 | 69 | 2 |
 | GRH.Proof.Data.TkD2Roots | 27 | 27 | 0 |
 | GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
-| GRH.Proof.Data.TwoAdic | 1 | 0 | 1 |
+| GRH.Proof.Data.TwoAdic | 7 | 7 | 0 |
 | GRH.Proof.Endgame.CriterionTools | 17 | 17 | 0 |
 | GRH.Proof.Endgame.FamilyTools | 8 | 8 | 0 |
 | GRH.Proof.Endgame.LongForms | 8 | 8 | 0 |
@@ -651,7 +651,7 @@ graph TD
 | GRH.Proof.Rows.tkE2VolumeHeights | 10 | 8 | 2 |
 | GRH.Proof.Seesaw.BesselGeneric | 11 | 9 | 2 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
-| GRH.Proof.Seesaw.IndexTypes | 82 | 79 | 3 |
+| GRH.Proof.Seesaw.IndexTypes | 85 | 83 | 2 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 4 | 0 | 4 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
@@ -721,5 +721,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15596** | **11843** | **3753** |
+| **total** | **15605** | **11855** | **3750** |
 <!-- /blueprint-status -->
