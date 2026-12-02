@@ -648,7 +648,8 @@ graph TD
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.RowVolume | 15 | 10 | 5 |
 | GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
-| GRH.Proof.Rows.tkE2VolumeHeights | 10 | 8 | 2 |
+| GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
+| GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
 | GRH.Proof.Seesaw.BesselGeneric | 11 | 9 | 2 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 82 | 79 | 3 |
@@ -721,5 +722,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15596** | **11843** | **3753** |
+| **total** | **15626** | **11874** | **3752** |
 <!-- /blueprint-status -->
