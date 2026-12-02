@@ -18,6 +18,8 @@ import {
   shadowedPropertyWarnings, sorryDiagnostic, withoutProofStates,
 } from "./machine-interface.ts";
 import { checkedModuleRenderer, shadowedProperties, workbenchFileSummary, type WorkbenchFile } from "./workbench.ts";
+import { theoremFacts, type DeclarationFacts } from "./axiom-audit.ts";
+import { releaseCheckedTheorems } from "./surface.ts";
 
 /**
  * Write each record as one line of JSON, waiting for the stream to drain
@@ -28,6 +30,47 @@ export async function writeJsonLines(stream: NodeJS.WritableStream, records: Ite
   for (const record of records) {
     if (!stream.write(`${JSON.stringify(record)}\n`)) await once(stream, "drain");
   }
+}
+
+/**
+ * What a streamed check keeps of each module once it is checked. Its
+ * records are rendered after the whole closure is checked, and they read a
+ * module's proofs and tactic traces only to render that module's theorems:
+ * with `--summary` no module's, and otherwise only the entries'. The proofs
+ * and traces of every other module are released as soon as it is checked
+ * (Kernel.releaseTheoremProofs), so the memory of a check is that of the
+ * module being checked, the statements its imports export, and what is
+ * rendered, rather than every proof of the closure. An audit of an entry's
+ * theorem reads, for a released theorem, the facts its proof gave before
+ * the release, so it is the audit the proofs would give.
+ */
+export class CheckedProofRelease {
+  /** The audit facts of the released theorems, kept when audits are asked for. */
+  readonly facts = new Map<string, DeclarationFacts>();
+  /** How many of the kernel's theorems were admitted before the module being checked. */
+  private position: number;
+  constructor(kernel: Kernel, private readonly keep: (module: LoadedModule) => boolean, private readonly audit: boolean) {
+    this.position = kernel.theorems.size;
+  }
+
+  /**
+   * After a module is checked into `kernel`: release the theorems admitted
+   * since the previous module, unless the module is kept. A continued check
+   * calls it for the modules it keeps only, each in the fork of the kernel
+   * that holds the previous one, so the theorems since the position are
+   * the module's own.
+   */
+  readonly afterModule = (kernel: Kernel, module: LoadedModule): void => {
+    const names: string[] = [];
+    let index = 0;
+    for (const name of kernel.theorems.keys()) if (index++ >= this.position) names.push(name);
+    this.position = kernel.theorems.size;
+    if (this.keep(module)) return;
+    if (this.audit) {
+      for (const name of names) if (kernel.theoremProofs.has(name)) this.facts.set(name, theoremFacts(kernel, name));
+    }
+    releaseCheckedTheorems(kernel, names);
+  };
 }
 
 export interface CheckStreamInput {

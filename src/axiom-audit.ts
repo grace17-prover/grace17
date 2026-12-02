@@ -202,11 +202,25 @@ export interface LargeCardinalSource {
   throughDefinitions(names: readonly string[]): Set<string>;
 }
 
-/** Read-only proof dependency audit. No proof checking authority or global cache. */
-export function auditTheoremAxioms(kernel: Kernel, theorem: string): AxiomAudit {
+/**
+ * The facts of an admitted theorem's proof, which need no admission events:
+ * what an audit reads of a theorem whose proof is to be released
+ * (Kernel.releaseTheoremProofs).
+ */
+export function theoremFacts(kernel: Kernel, name: string): DeclarationFacts {
+  return declarationFacts(kernel, { kind: "theorem", name }, { events: new Map(), naturalRegistration: false });
+}
+
+/**
+ * Read-only proof dependency audit. No proof checking authority or global
+ * cache. `released` holds the facts of theorems whose proofs the kernel
+ * released, taken by `theoremFacts` before the release, so an audit through
+ * them is the audit through their proofs.
+ */
+export function auditTheoremAxioms(kernel: Kernel, theorem: string, released?: ReadonlyMap<string, DeclarationFacts>): AxiomAudit {
   if (!kernel.theorems.has(theorem)) throw new KernelError(`Unknown theorem: ${theorem}`);
   const admissions = auditAdmissions(kernel.admissionEventsSince({ eventCount: 0, environment: "" }));
-  return combineAudit(theorem, ref => declarationFacts(kernel, ref, admissions),
+  return combineAudit(theorem, ref => (ref.kind === "theorem" ? released?.get(ref.name) : undefined) ?? declarationFacts(kernel, ref, admissions),
     name => kernel.axioms.has(name) ? formatFormula(kernel.axioms.get(name)!, { symbol: n => n }) : undefined, {
       occurrences: name => {
         const formula = kernel.theorems.get(name);
