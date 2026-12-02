@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 46 | 35 | 11 |
+| GRH.Adelic.QuotientMeasure | 56 | 44 | 12 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -394,13 +394,13 @@ graph TD
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
-| GRH.ClassField.HeckeCharacter | 143 | 126 | 17 |
+| GRH.ClassField.HeckeCharacter | 150 | 134 | 16 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
-| GRH.ClassField.Ideles | 51 | 11 | 40 |
+| GRH.ClassField.Ideles | 53 | 12 | 41 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
 | GRH.ClassField.LocalDuality | 16 | 0 | 16 |
 | GRH.ClassField.Places | 25 | 0 | 25 |
-| GRH.ClassField.SplittingChar | 22 | 0 | 22 |
+| GRH.ClassField.SplittingChar | 23 | 1 | 22 |
 | GRH.ClassField.TameCharacters | 6 | 0 | 6 |
 | GRH.CM.CurveTheta | 15 | 0 | 15 |
 | GRH.CM.FormalGroup | 6 | 0 | 6 |
@@ -697,7 +697,7 @@ graph TD
 | GRH.Topology.Compactness | 101 | 92 | 9 |
 | GRH.Topology.Density | 6 | 6 | 0 |
 | GRH.Topology.Filters | 117 | 117 | 0 |
-| GRH.Topology.Groups | 70 | 47 | 23 |
+| GRH.Topology.Groups | 82 | 60 | 22 |
 | GRH.Topology.Induced | 6 | 6 | 0 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
 | GRH.Topology.Subspaces | 10 | 10 | 0 |
@@ -729,5 +729,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **15987** | **12266** | **3721** |
+| **total** | **16019** | **12298** | **3721** |
 <!-- /blueprint-status -->
