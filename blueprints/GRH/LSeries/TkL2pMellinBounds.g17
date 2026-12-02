@@ -1,7 +1,8 @@
 -- Absolute convergence of the Mellin transform from local integrability,
 -- a power bound at 0 and exponential decay at ∞ (Mathlib's
 -- mellinConvergent_of_isBigO_rpow_exp), by splitting (0, ∞) into (0, c],
--- [c, d] and (d, ∞) and dominating the integrand on each piece.
+-- [c, d] and (d, ∞) and dominating the integrand on each piece; and its
+-- holomorphy on re s > b, from that of dominated parametric integrals.
 -- Part of the GRH blueprint.
 -- Copyright (c) 2026 Grant Passmore.
 -- Released under the Apache License 2.0. See LICENSE in the repository root.
@@ -10,6 +11,7 @@
 module GRH.LSeries.TkL2pMellinBounds
 import GRH.Analytic.TkJ3GaussMellin
 import GRH.Measure.TkL2oInversion
+import GRH.Measure.TkL2pParametric
 
 section TkL2pMellinBounds
 notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
@@ -671,5 +673,277 @@ proof
         simp [m]
   unfold MellinConvergent
   exact ComplexIntegrableOn.mono_set with union123, set0, inside
+
+-- Section: Holomorphy
+-- s ↦ the Mellin integrand of f at s, on ℂ.
+def tkL2pMellinFamily (f : Set) : Set :=
+  { (s, mellinIntegrand(f, s)) | s ∈ complexCarrier }
+
+theorem tkL2pMellinFamily.apply (f s : Set)
+  requires member : s ∈ complexCarrier
+  shows tkL2pMellinFamily(f)(s) = mellinIntegrand(f, s)
+proof
+  have edge : (s, mellinIntegrand(f, s)) ∈ tkL2pMellinFamily(f)
+    apply tkL2pMellinFamily.membership.backward
+    exact ⟨s, member, rfl⟩
+  have pairs : ∀ q ∈ tkL2pMellinFamily(f), ∃ u, ∃ v, q = (u, v)
+    intros q hq
+    obtain ⟨z, hz, qEq⟩ := tkL2pMellinFamily.membership.forward with hq
+    rw ← qEq
+    exact ⟨z, mellinIntegrand(f, z), rfl⟩
+  have functional : ∀ u, ∀ v, ∀ t, (u, v) ∈ tkL2pMellinFamily(f) →
+      (u, t) ∈ tkL2pMellinFamily(f) → v = t
+    intros u v t hv ht
+    obtain ⟨z1, _, vEq⟩ := tkL2pMellinFamily.membership.forward with hv
+    obtain ⟨z2, _, tEq⟩ := tkL2pMellinFamily.membership.forward with ht
+    obtain ⟨za, vv⟩ := orderedPair.injective with vEq
+    obtain ⟨zb, tt⟩ := orderedPair.injective with tEq
+    rw [← vv, ← tt, za, ← zb]
+  exact pairGraph.apply with pairs, functional, edge
+
+-- x ↦ |x^(P−1) f(x)| + |x^(Q−1) f(x)| on ℝ.
+defgraph tkL2pMellinAbsSum (f P Q : Set) (X ∈ ℝ) : ℝ :=
+    R[complexAbs(mellinIntegrand(f, P)(X)) +
+      complexAbs(mellinIntegrand(f, Q)(X))]
+requires measurable : Measurable(f, realMeasurableSpace, complexMeasurableSpace)
+requires hP : P ∈ complexCarrier
+requires hQ : Q ∈ complexCarrier
+proof
+  have xC : X ∈ MeasurableSpace.carrier(realMeasurableSpace)
+    rw realMeasurableSpace.carrier
+    exact member
+  have mP := tkJ3mellinIntegrand.measurable with hP, measurable
+  have mQ := tkJ3mellinIntegrand.measurable with hQ, measurable
+  have vP := Measurable.boch_cvalue with mP, xC
+  have vQ := Measurable.boch_cvalue with mQ, xC
+  typecheck
+
+-- Completed.lean's mellinMap.holomorphic_of_bounds (Mathlib's
+-- mellin_differentiableAt_of_isBigO_rpow_exp): under the same bounds the
+-- transform is holomorphic on re s > b; near s with re s = σ the
+-- integrand is dominated by the integrands at σ ± r, which converge.
+theorem tkL2p.mellinMap.holomorphic_of_bounds (f : Set) (A B : Real)
+  requires decayRate : R[0] < A
+  requires local : LocallyIntegrablePositive(f)
+  requires atTop : ExpDecayAtTop(f, A)
+  requires atZero : PowerBoundAtZero(f, B)
+  shows HolomorphicOn(mellinMap(f), rightHalfPlane(B))
+proof
+  have carrier := realMeasurableSpace.carrier
+  have isOpen := rightHalfPlane.open at B
+  have inside : rightHalfPlane(B) ⊆ complexCarrier
+    intros z hz
+    simp [rightHalfPlane] at hz
+    exact hz.left
+  obtain ⟨ioiSet, _⟩ := MeasurableSet.real_intervals at realZero, realZero
+  have loc := local
+  unfold LocallyIntegrablePositive at loc
+  have oneReal : R[1] ∈ ℝ by typecheck
+  have oneLe : R[1] ≤ R[1] by linarith
+  have onePos : R[0] < R[1] by linarith
+  have unitInt := loc with R[1], oneReal, R[1], oneReal, onePos, oneLe
+  unfold ComplexIntegrableOn at unitInt
+  obtain ⟨_, measurableF, _⟩ := unitInt
+  have measurable : ∀ s ∈ rightHalfPlane(B), Measurable(
+      tkL2pMellinFamily(f)(s), realMeasurableSpace, complexMeasurableSpace)
+    intros s hs
+    have sC := inside with s, hs
+    rw (tkL2pMellinFamily.apply with sC)
+    exact tkJ3mellinIntegrand.measurable with sC, measurableF
+  have slices : ∀ X ∈ ℝ, HolomorphicOn(tkL2pSlice(tkL2pMellinFamily(f),
+      rightHalfPlane(B), X), rightHalfPlane(B))
+    intros X hX
+    have xC : X ∈ MeasurableSpace.carrier(realMeasurableSpace)
+      rw carrier
+      exact hX
+    have fx := Measurable.boch_cvalue with measurableF, xC
+    have logIn : complexOfReal(realLog(X)) ∈ ℂ by typecheck
+    have negLog : ℂ[-complexOfReal(realLog(X))] ∈ ℂ by typecheck
+    have expNeg := complexExp.member with negLog
+    have aIn : ℂ[complexExp(ℂ[-complexOfReal(realLog(X))]) * f(X)] ∈ ℂ
+      by typecheck
+    have formula : ∀ s ∈ complexCarrier, tkL2pMellinFamily(f)(s)(X) =
+        ℂ[ℂ[complexExp(ℂ[-complexOfReal(realLog(X))]) * f(X)] *
+          complexExp(ℂ[complexOfReal(realLog(X)) * s])]
+      intros s hs
+      rw (tkL2pMellinFamily.apply with hs)
+      rw (tkJ3mellinIntegrand.apply with hX)
+      unfold realCpow
+      have product : ℂ[complexOfReal(realLog(X)) * s] ∈ ℂ by typecheck
+      have split := complexExp.add at ℂ[complexOfReal(realLog(X)) * s],
+        ℂ[-complexOfReal(realLog(X))] with product, negLog
+      have same : ℂ[(s - 1) * complexOfReal(realLog(X))] =
+          ℂ[complexOfReal(realLog(X)) * s + -complexOfReal(realLog(X))]
+        by ring
+      rw [same, split]
+      have expProduct := complexExp.member with product
+      ring
+    obtain ⟨holomorphic, _⟩ := tkL2p.slice.exp at tkL2pMellinFamily(f),
+      rightHalfPlane(B), X,
+      ℂ[complexExp(ℂ[-complexOfReal(realLog(X))]) * f(X)],
+      complexOfReal(realLog(X)) with isOpen, inside, aIn, logIn, formula
+    exact holomorphic
+  have dominated : ∀ s ∈ rightHalfPlane(B), ∃ r ∈ ℝ, (0:R) < r ∧
+      complexDisk(s, r) ⊆ rightHalfPlane(B) ∧ (∃ g,
+        RealIntegrableOn(realMeasurableSpace, realVolume, g,
+          realIoi(realZero)) ∧
+        (∀ z ∈ complexDisk(s, r), ∀ X ∈ realIoi(realZero),
+          complexAbs(tkL2pMellinFamily(f)(z)(X)) ≤ g(X)))
+    intros s hs
+    have sC := inside with s, hs
+    have hs2 := hs
+    simp [rightHalfPlane] at hs2
+    obtain ⟨_, sAbove⟩ := hs2
+    have reS : complexRe(s) ∈ ℝ by typecheck
+    have rReal : R[(complexRe(s) - B) / 2] ∈ ℝ by typecheck
+    have rPos : (0:R) < R[(complexRe(s) - B) / 2] by linarith
+    -- every z of the disk has σ − r < re z < σ + r
+    have strip : ∀ z ∈ complexDisk(s, R[(complexRe(s) - B) / 2]),
+        z ∈ complexCarrier ∧
+        R[complexRe(s) - (complexRe(s) - B) / 2] < complexRe(z) ∧
+        complexRe(z) < R[complexRe(s) + (complexRe(s) - B) / 2]
+      intros z hz
+      obtain ⟨zC, near⟩ := complexDisk.membership.forward with hz
+      have up := complexRe.sub_bound with zC, sC
+      have down := complexRe.sub_bound with sC, zC
+      have zs : ℂ[z - s] ∈ ℂ by typecheck
+      have flip := complexAbs.neg with zs
+      have same : ℂ[-(z - s)] = ℂ[s - z] by ring
+      rw same at flip
+      have reZ : complexRe(z) ∈ ℝ by typecheck
+      refine ⟨zC, ?_, ?_⟩
+      . linarith
+      . linarith
+    have inDisk : complexDisk(s, R[(complexRe(s) - B) / 2]) ⊆ rightHalfPlane(B)
+      intros z hz
+      obtain ⟨zC, lower, _⟩ := strip with z, hz
+      have above : B < complexRe(z) by linarith
+      simp [rightHalfPlane]
+    have pReal : R[complexRe(s) - (complexRe(s) - B) / 2] ∈ ℝ by typecheck
+    have qReal : R[complexRe(s) + (complexRe(s) - B) / 2] ∈ ℝ by typecheck
+    have hP : complexOfReal(R[complexRe(s) - (complexRe(s) - B) / 2]) ∈ ℂ
+      by typecheck
+    have hQ : complexOfReal(R[complexRe(s) + (complexRe(s) - B) / 2]) ∈ ℂ
+      by typecheck
+    have reP := complexOfReal.re at R[complexRe(s) - (complexRe(s) - B) / 2]
+    have reQ := complexOfReal.re at R[complexRe(s) + (complexRe(s) - B) / 2]
+    have halfP : B < complexRe(complexOfReal(
+        R[complexRe(s) - (complexRe(s) - B) / 2]))
+      rw reP
+      linarith
+    have halfQ : B < complexRe(complexOfReal(
+        R[complexRe(s) + (complexRe(s) - B) / 2]))
+      rw reQ
+      linarith
+    have convP := tkL2p.mellin.convergent_of_bounds at f,
+      complexOfReal(R[complexRe(s) - (complexRe(s) - B) / 2]), A, B with
+      decayRate, local, atTop, atZero, hP, halfP
+    have convQ := tkL2p.mellin.convergent_of_bounds at f,
+      complexOfReal(R[complexRe(s) + (complexRe(s) - B) / 2]), A, B with
+      decayRate, local, atTop, atZero, hQ, halfQ
+    unfold MellinConvergent at convP
+    unfold ComplexIntegrableOn at convP
+    unfold MellinConvergent at convQ
+    unfold ComplexIntegrableOn at convQ
+    have absP := ComplexIntegrable.boch_abs_real with convP
+    have absQ := ComplexIntegrable.boch_abs_real with convQ
+    have sum : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+        tkL2pMellinAbsSum(f,
+          complexOfReal(R[complexRe(s) - (complexRe(s) - B) / 2]),
+          complexOfReal(R[complexRe(s) + (complexRe(s) - B) / 2]))(x) =
+        R[complexAbsOn(mellinIntegrand(f,
+            complexOfReal(R[complexRe(s) - (complexRe(s) - B) / 2])),
+            MeasurableSpace.carrier(realMeasurableSpace))(x) +
+          complexAbsOn(mellinIntegrand(f,
+            complexOfReal(R[complexRe(s) + (complexRe(s) - B) / 2])),
+            MeasurableSpace.carrier(realMeasurableSpace))(x)]
+      intros x hx
+      have xR : x ∈ ℝ
+        rw carrier at hx
+        exact hx
+      rw (tkL2pMellinAbsSum.value with xR, measurableF, hP, hQ)
+      rw (complexAbsOn.boch_apply at mellinIntegrand(f,
+        complexOfReal(R[complexRe(s) - (complexRe(s) - B) / 2])),
+        MeasurableSpace.carrier(realMeasurableSpace), x with hx)
+      rw (complexAbsOn.boch_apply at mellinIntegrand(f,
+        complexOfReal(R[complexRe(s) + (complexRe(s) - B) / 2])),
+        MeasurableSpace.carrier(realMeasurableSpace), x with hx)
+    have gInt := RealIntegrable.boch_add with absP, absQ, sum
+    have gIntOn : RealIntegrableOn(realMeasurableSpace, realVolume,
+        tkL2pMellinAbsSum(f,
+          complexOfReal(R[complexRe(s) - (complexRe(s) - B) / 2]),
+          complexOfReal(R[complexRe(s) + (complexRe(s) - B) / 2])),
+        realIoi(realZero))
+      unfold RealIntegrableOn
+      exact gInt
+    have bound : ∀ z ∈ complexDisk(s, R[(complexRe(s) - B) / 2]),
+        ∀ X ∈ realIoi(realZero), complexAbs(tkL2pMellinFamily(f)(z)(X)) ≤
+          tkL2pMellinAbsSum(f,
+            complexOfReal(R[complexRe(s) - (complexRe(s) - B) / 2]),
+            complexOfReal(R[complexRe(s) + (complexRe(s) - B) / 2]))(X)
+      intros z hz X hX
+      obtain ⟨zC, lower, upper⟩ := strip with z, hz
+      simp [realIoi] at hX
+      obtain ⟨xR, xPos⟩ := hX
+      have typed : Real(X) by exact xR
+      have xC : X ∈ MeasurableSpace.carrier(realMeasurableSpace)
+        rw carrier
+        exact xR
+      have fx := Measurable.boch_cvalue with measurableF, xC
+      have absF := complexAbs.nonnegative with fx
+      rw (tkL2pMellinFamily.apply with zC)
+      rw (tkL2p.mellinIntegrand.abs with zC, fx, xR, xPos)
+      rw (tkL2pMellinAbsSum.value with xR, measurableF, hP, hQ)
+      rw (tkL2p.mellinIntegrand.abs with hP, fx, xR, xPos)
+      rw (tkL2p.mellinIntegrand.abs with hQ, fx, xR, xPos)
+      rw [reP, reQ]
+      have reZ : complexRe(z) ∈ ℝ by typecheck
+      have pLe : R[1 - (complexRe(s) + (complexRe(s) - B) / 2)] ≤
+          R[1 - complexRe(z)] by linarith
+      have qLe : R[1 - complexRe(z)] ≤
+          R[1 - (complexRe(s) - (complexRe(s) - B) / 2)] by linarith
+      have two := realRpow.two_sided at X,
+        R[1 - (complexRe(s) + (complexRe(s) - B) / 2)], R[1 - complexRe(z)],
+        R[1 - (complexRe(s) - (complexRe(s) - B) / 2)] with pLe, qLe
+      have e1 : R[-R[1 - complexRe(z)]] = R[complexRe(z) - 1] by ring
+      have e2 : R[-R[1 - (complexRe(s) + (complexRe(s) - B) / 2)]] =
+          R[complexRe(s) + (complexRe(s) - B) / 2 - 1] by ring
+      have e3 : R[-R[1 - (complexRe(s) - (complexRe(s) - B) / 2)]] =
+          R[complexRe(s) - (complexRe(s) - B) / 2 - 1] by ring
+      rw [e1, e2, e3] at two
+      have m := realLe.mul_left_of_nonnegative at
+        realRpow(X, R[complexRe(z) - 1]),
+        R[realRpow(X, R[complexRe(s) + (complexRe(s) - B) / 2 - 1]) +
+          realRpow(X, R[complexRe(s) - (complexRe(s) - B) / 2 - 1])],
+        complexAbs(f(X)) with two, absF
+      have r1 : R[complexAbs(f(X)) * realRpow(X, R[complexRe(z) - 1])] =
+          R[realRpow(X, R[complexRe(z) - 1]) * complexAbs(f(X))] by ring
+      have r2 : R[complexAbs(f(X)) *
+          R[realRpow(X, R[complexRe(s) + (complexRe(s) - B) / 2 - 1]) +
+            realRpow(X, R[complexRe(s) - (complexRe(s) - B) / 2 - 1])]] =
+          R[realRpow(X, R[complexRe(s) - (complexRe(s) - B) / 2 - 1]) *
+            complexAbs(f(X)) +
+            realRpow(X, R[complexRe(s) + (complexRe(s) - B) / 2 - 1]) *
+            complexAbs(f(X))] by ring
+      rw [r1, r2] at m
+      exact m
+    exact ⟨R[(complexRe(s) - B) / 2], rReal, rPos, inDisk,
+      tkL2pMellinAbsSum(f,
+        complexOfReal(R[complexRe(s) - (complexRe(s) - B) / 2]),
+        complexOfReal(R[complexRe(s) + (complexRe(s) - B) / 2])),
+      gIntOn, bound⟩
+  have integral : ∀ s ∈ rightHalfPlane(B), mellinMap(f)(s) =
+      complexSetIntegral(realMeasurableSpace, realVolume,
+        tkL2pMellinFamily(f)(s), realIoi(realZero))
+    intros s hs
+    have sC := inside with s, hs
+    rw (mellinMap.value with sC)
+    rw (tkL2pMellinFamily.apply with sC)
+    unfold mellin
+    rfl
+  obtain ⟨holomorphic, _⟩ := tkL2p.setIntegral.holomorphic at
+    tkL2pMellinFamily(f), mellinMap(f), rightHalfPlane(B), realIoi(realZero)
+    with isOpen, ioiSet, measurable, slices, dominated, integral
+  exact holomorphic
 
 end TkL2pMellinBounds
