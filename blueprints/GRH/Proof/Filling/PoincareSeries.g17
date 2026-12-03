@@ -61,9 +61,10 @@
 -- written out: it is x_f⁻¹ T(η c⁻¹) x_f, T the block embedding of U(X₀) on
 -- the indices of Y₀ (the lattice basis cancels), η = (latticeScale 0)⁻¹.
 -- G_∞ is indexed by the CM type Φ (the source's infinite places v, read
--- through Φ v). The Bessel system is still partly a stand-in
--- (csPSBesselSystem: the cut pair, Schur bounds, band limits and the
--- degree are not stated).
+-- through Φ v). The Bessel systems are the source's (FillingBesselSystem,
+-- FillingIsBessel); the record keeps I_τ and the full W_τ, and the cut
+-- function, degree, representation and band limits of each system are
+-- bound existentially (FillingBesselAt).
 -- Part of the GRH blueprint (layer 5, the argument).
 -- Copyright (c) 2026 Grant Passmore.
 -- Released under the Apache License 2.0. See LICENSE in the repository root.
@@ -566,43 +567,566 @@ predicate FillingFrameOf (D V p : Set) :=
     matMul(complexRing, fillingIndex(D), fillingIndex(D), fillingRank(D), fillingJ1(D), p)) =
     signMatrix(complexRing, fillingRank(D), ThetaSpace.signs(V))
 
--- STAND-IN for New/Filling/BesselSystem.lean, BesselSystem (with
--- Lib/DiscreteSeries/CuspKernel/BesselSchurBound.lean, IsBesselFunction):
--- W is a bounded function on G₁ with values in ℂ^I. Not yet stated: the
--- cut side and IsCutPair, measurability and the transformation laws of
--- IsBesselFunction under 𝖴 and U(X₀), irreducibility of rep, the Schur
--- bounds, 8·rank ≤ b, the band limits, and IsBessel.deg_eq.
-predicate csPSBesselSystem (D I W : Set) :=
-  FunctionBetween(W, fillingG1(D), cVectors(I)) ∧
-  ∃ C ∈ ℝ, ∀ y ∈ fillingG1(D), ∀ i ∈ I, complexAbs(W(y)(i)) ≤ (C:R)
+-- Section: The Bessel system
+-- The source's Bessel system (New/Filling/BesselSystem.lean, BesselSystem,
+-- with IsCutPair, HasSchurBound, SchurLe, HasBandLimits and
+-- Lib/DiscreteSeries/CuspKernel/BesselSchurBound.lean, IsBesselFunction)
+-- on G₁ = fillingG1(D), for b = Data.b and f = Data.f. Encoding. A
+-- function G₁ → ℂ^I is a function into cVectors(I); its Euclidean norm
+-- is read through its coordinates. G₁ carries the Haar measure haarU of
+-- J₁ (CompactDualMeasure.lean, measureSpaceU). A measure on a subgroup S
+-- of G₁ (𝖴, 𝖴⁰) is a measure on the Borel sets of G₁ concentrated on S.
+-- The source's besselQuotMeasure is Haar measure weighted by a cutoff
+-- chosen by Classical.epsilon; here the statements quantify over every
+-- cutoff β of the left action of (𝖴, besselHaar) (the integrals involved
+-- are of 𝖴-invariant functions, hence independent of β). A word of
+-- HasSchurBound (a list of index pairs) is a function from a natural
+-- number to B × B; derivatives of curves are taken entrywise. A sequence
+-- p : ℕ → ℂˣ is a function from ℕ to ℂ ∖ {0} (the topology of ℂˣ is the
+-- subspace topology), and a form J of the band limits is a function of
+-- (i, (p, q)).
+def fillingG1Borel (D : Set) : Set := borelSpace(unitaryOfSpace(fillingIndex(D), fillingJ1(D)))
 
--- BesselExistence.lean, Filling.IsBessel.kernel_fix at τ:
--- ∫_{U(ε)} e_{l_τ}(x) W(y · p x p⁻¹)_i dx = W(y)_i, l = paramW, ε the signs
--- of V (frameEquiv.symm x = p x p⁻¹).
-def fillingKernelIntegrand (P D V F τ y i : Set) : Set :=
+def fillingG1Haar (D : Set) : Set := haarU(fillingIndex(D), fillingJ1(D))
+
+-- Lebesgue measure on ℂ^ι (volume on ι → ℂ): the regular Haar measure
+-- with ∫ exp(−π|x|²) = 1.
+def fillingCSquares (ι x : Set) : Set := { (i, R[complexAbs(x(i)) * complexAbs(x(i))]) | i ∈ ι }
+
+def fillingCGaussian (ι : Set) : Set :=
+  { (x, ennOfReal(realExp(R[-(realPi * realFiniteSum(fillingCSquares(ι, x), ι))]))) |
+    x ∈ cVectors(ι) }
+
+def fillingCLebesgue (ι : Set) : Set :=
+  ⋃({ μ ∈ 𝒫(borelSigma(cVectorSpace(ι)) × ennreal) |
+    RegularHaarMeasure(cVectorGroup(ι), cVectorSpace(ι), μ) ∧
+    lintegral(borelSpace(cVectorSpace(ι)), μ, fillingCGaussian(ι)) = realOne })
+
+-- Lebesgue measure on ℂ (volume): the regular Haar measure with
+-- ∫ exp(−π|z|²) = 1.
+def fillingZGaussian : Set :=
+  { (z, ennOfReal(realExp(R[-(realPi * (complexAbs(z) * complexAbs(z)))]))) | z ∈ complexCarrier }
+
+def fillingZLebesgue : Set :=
+  ⋃({ μ ∈ 𝒫(borelSigma(complexSpace) × ennreal) |
+    RegularHaarMeasure(complexAdditiveGroup, complexSpace, μ) ∧
+    lintegral(complexMeasurableSpace, μ, fillingZGaussian) = realOne })
+
+-- UnitaryNorm.lean, skewOfReal y: ((1 + i) y_ab − (1 − i) y_ba)/c, c = 2
+-- on the diagonal and √2 off it.
+def fillingSkewOfReal (ϱ y : Set) : Set :=
+  { (q, ⋃({ z ∈ complexCarrier |
+      (fst(q) = snd(q) ∧ z = ℂ[(((1 + complexI) * complexOfReal(y(q))) -
+        ((1 - complexI) * complexOfReal(y((snd(q), fst(q)))))) / 2]) ∨
+      (fst(q) ≠ snd(q) ∧ z = ℂ[(((1 + complexI) * complexOfReal(y(q))) -
+        ((1 - complexI) * complexOfReal(y((snd(q), fst(q)))))) /
+        complexOfReal(realSqrt(R[2]))]) })) | q ∈ ϱ × ϱ }
+
+-- Σ_l a_(i,l) conj(a_(j,l)), the entries of a aᴴ.
+def fillingOuterTerms (D a i j : Set) : Set :=
+  { (l, ℂ[a((i, l)) * complexConj(a((j, l)))]) | l ∈ fillingX0(D) }
+
+def fillingOuter (D a i j : Set) : Set :=
+  groupFiniteSum(complexAdditiveGroup, fillingX0(D), fillingOuterTerms(D, a, i, j))
+
+-- UnipotentCoords.lean, unipotentOf (a, y): the isometry
+-- 1 + X a Wᴴ − W aᴴ Dᴴ + X (sk y − ½ a aᴴ) Dᴴ, X, W, D the columns e_i, x_l,
+-- e*_i, entrywise.
+def fillingUnipotentEntry (D a y i j : Set) : Set :=
+  ⋃({ z ∈ complexCarrier |
+    (∃ c ∈ fillingRho(D), ∃ l ∈ fillingX0(D), i = inl(c) ∧ j = indexX0(l) ∧ z = a((c, l))) ∨
+    (∃ l ∈ fillingX0(D), ∃ c ∈ fillingRho(D), i = indexX0(l) ∧ j = eStar(c) ∧
+      z = ℂ[-complexConj(a((c, l)))]) ∨
+    (∃ c ∈ fillingRho(D), ∃ e ∈ fillingRho(D), i = inl(c) ∧ j = eStar(e) ∧
+      z = ℂ[fillingSkewOfReal(fillingRho(D), y)((c, e)) -
+        complexOfReal(R[1 / 2]) * fillingOuter(D, a, c, e)]) ∨
+    (¬(∃ c ∈ fillingRho(D), ∃ l ∈ fillingX0(D), i = inl(c) ∧ j = indexX0(l)) ∧
+      ¬(∃ l ∈ fillingX0(D), ∃ c ∈ fillingRho(D), i = indexX0(l) ∧ j = eStar(c)) ∧
+      ¬(∃ c ∈ fillingRho(D), ∃ e ∈ fillingRho(D), i = inl(c) ∧ j = eStar(e)) ∧
+      ((i = j ∧ z = complexOne) ∨ (i ≠ j ∧ z = complexZero)))) })
+
+def fillingUnipotentOf (D q : Set) : Set :=
+  { (p, fillingUnipotentEntry(D, fst(q), snd(q), fst(p), snd(p))) |
+    p ∈ fillingIndex(D) × fillingIndex(D) }
+
+-- The parameters (a, y) ∈ ℂ^(ϱ×κ) × ℝ^(ϱ×ϱ) with Lebesgue measure, and
+-- UnipotentCoords.lean, Shape.besselHaar₀: their image under unipotentOf.
+def fillingUnipParamSpace (D : Set) : Set :=
+  productMeasurableSpace(borelSpace(cVectorSpace(fillingRho(D) × fillingX0(D))),
+    rMatrixBorel(fillingRho(D)))
+
+def fillingUnipParamMeasure (D : Set) : Set :=
+  productMeasure(borelSpace(cVectorSpace(fillingRho(D) × fillingX0(D))),
+    fillingCLebesgue(fillingRho(D) × fillingX0(D)), rMatrixBorel(fillingRho(D)),
+    rMatrixMeasure(fillingRho(D)))
+
+def fillingUnipotentMap (D : Set) : Set :=
+  { (q, fillingUnipotentOf(D, q)) | q ∈ MeasurableSpace.carrier(fillingUnipParamSpace(D)) }
+
+def fillingBesselHaar0 (D : Set) : Set :=
+  mapMeasure(fillingUnipotentMap(D), fillingUnipParamSpace(D), fillingUnipParamMeasure(D),
+    fillingG1Borel(D))
+
+-- UnipotentCoords.lean, unitriMatrix x and liftUnitri x: for entries x
+-- above the diagonal of a matrix on ϱ + 1, with A the block on ϱ and v
+-- its last column above the diagonal, the isometry
+-- W Wᴴ + z zᴴ + X (A Xᴴ + v zᴴ) + (D + z vᴴ + ½ X v vᴴ) adj(A)ᴴ Dᴴ
+-- (adj(A) = A⁻¹, det A = 1), entrywise.
+def fillingUpperPairs (D : Set) : Set :=
+  { p ∈ succ(fillingRho(D)) × succ(fillingRho(D)) | fst(p) ∈ snd(p) }
+
+def fillingUnitriEntry (x a e : Set) : Set :=
+  ⋃({ z ∈ complexCarrier | (a ∈ e ∧ z = x((a, e))) ∨ (a = e ∧ z = complexOne) ∨
+    (e ∈ a ∧ z = complexZero) })
+
+def fillingUnitriBlock (D x : Set) : Set :=
+  { (p, fillingUnitriEntry(x, fst(p), snd(p))) | p ∈ fillingRho(D) × fillingRho(D) }
+
+def fillingUnitriAdjH (D x : Set) : Set :=
+  conjTranspose(complexRing, complexConj, fillingRho(D), fillingRho(D),
+    matInverse(complexRing, fillingRho(D), fillingUnitriBlock(D, x)))
+
+def fillingLiftVTerms (D x e : Set) : Set :=
+  { (c, ℂ[complexConj(x((c, fillingRho(D)))) * fillingUnitriAdjH(D, x)((c, e))]) |
+    c ∈ fillingRho(D) }
+
+def fillingLiftV (D x e : Set) : Set :=
+  groupFiniteSum(complexAdditiveGroup, fillingRho(D), fillingLiftVTerms(D, x, e))
+
+def fillingLiftEntry (D x i j : Set) : Set :=
+  ⋃({ z ∈ complexCarrier |
+    (∃ l ∈ fillingX0(D), i = indexX0(l) ∧ j = indexX0(l) ∧ z = complexOne) ∨
+    (i = besselZ ∧ j = besselZ ∧ z = complexOne) ∨
+    (∃ c ∈ fillingRho(D), ∃ e ∈ fillingRho(D), i = inl(c) ∧ j = inl(e) ∧
+      z = fillingUnitriBlock(D, x)((c, e))) ∨
+    (∃ c ∈ fillingRho(D), i = inl(c) ∧ j = besselZ ∧ z = x((c, fillingRho(D)))) ∨
+    (∃ c ∈ fillingRho(D), ∃ e ∈ fillingRho(D), i = eStar(c) ∧ j = eStar(e) ∧
+      z = fillingUnitriAdjH(D, x)((c, e))) ∨
+    (∃ e ∈ fillingRho(D), i = besselZ ∧ j = eStar(e) ∧ z = fillingLiftV(D, x, e)) ∨
+    (∃ c ∈ fillingRho(D), ∃ e ∈ fillingRho(D), i = inl(c) ∧ j = eStar(e) ∧
+      z = ℂ[complexOfReal(R[1 / 2]) * (x((c, fillingRho(D))) * fillingLiftV(D, x, e))]) ∨
+    (¬(∃ l ∈ fillingX0(D), i = indexX0(l) ∧ j = indexX0(l)) ∧
+      ¬(i = besselZ ∧ j = besselZ) ∧
+      ¬(∃ c ∈ fillingRho(D), ∃ e ∈ fillingRho(D), i = inl(c) ∧ j = inl(e)) ∧
+      ¬(∃ c ∈ fillingRho(D), i = inl(c) ∧ j = besselZ) ∧
+      ¬(∃ c ∈ fillingRho(D), ∃ e ∈ fillingRho(D), i = eStar(c) ∧ j = eStar(e)) ∧
+      ¬(∃ e ∈ fillingRho(D), i = besselZ ∧ j = eStar(e)) ∧
+      ¬(∃ c ∈ fillingRho(D), ∃ e ∈ fillingRho(D), i = inl(c) ∧ j = eStar(e)) ∧
+      z = complexZero) })
+
+def fillingLiftUnitri (D x : Set) : Set :=
+  { (p, fillingLiftEntry(D, x, fst(p), snd(p))) | p ∈ fillingIndex(D) × fillingIndex(D) }
+
+-- UnipotentCoords.lean, Shape.besselHaar: the image of dx du under
+-- (x, u) ↦ u·x̃, dx Lebesgue measure on the entries above the diagonal
+-- and du = besselHaar₀.
+def fillingG1Mul (D g h : Set) : Set :=
+  matMul(complexRing, fillingIndex(D), fillingIndex(D), fillingIndex(D), g, h)
+
+def fillingHaarSpace (D : Set) : Set :=
+  productMeasurableSpace(borelSpace(cVectorSpace(fillingUpperPairs(D))), fillingG1Borel(D))
+
+def fillingHaarMap (D : Set) : Set :=
+  { (q, fillingG1Mul(D, snd(q), fillingLiftUnitri(D, fst(q)))) |
+    q ∈ MeasurableSpace.carrier(fillingHaarSpace(D)) }
+
+def fillingBesselHaar (D : Set) : Set :=
+  mapMeasure(fillingHaarMap(D), fillingHaarSpace(D),
+    productMeasure(borelSpace(cVectorSpace(fillingUpperPairs(D))),
+      fillingCLebesgue(fillingUpperPairs(D)), fillingG1Borel(D), fillingBesselHaar0(D)),
+    fillingG1Borel(D))
+
+-- 𝖴 = besselU of middleGram 1 over ℂ, acting on G₁ by left translation;
+-- SubgroupIntegral.lean, IsCutoff besselHaar β, and besselQuotMeasure =
+-- orbitMeasure besselHaar volume (for the cutoff β).
+def fillingBesselU (D : Set) : Set :=
+  besselU(complexRing, complexConj, fillingRho(D), fillingX0(D),
+    middleGram(complexRing, fillingX0(D), complexOne))
+
+def fillingLeftAction (D : Set) : Set :=
+  { (p, fillingG1Mul(D, fst(p), snd(p))) | p ∈ fillingG1(D) × fillingG1(D) }
+
+predicate FillingBesselCutoff (D β : Set) :=
+  IsCutoff(fillingG1Borel(D), fillingBesselHaar(D), fillingG1Borel(D), fillingLeftAction(D), β)
+
+def fillingQuotMeasure (D β : Set) : Set := orbitMeasure(fillingG1Borel(D), fillingG1Haar(D), β)
+
+-- Coordinates, norms and squared norms of functions G₁ → ℂ^I.
+def fillingCoordFn (D F i : Set) : Set := { (y, F(y)(i)) | y ∈ fillingG1(D) }
+
+def fillingVecSq (I v : Set) : Set :=
+  realFiniteSum({ (i, R[complexAbs(v(i)) * complexAbs(v(i))]) | i ∈ I }, I)
+
+def fillingSqNormFn (D I F : Set) : Set := { (y, ennOfReal(fillingVecSq(I, F(y)))) | y ∈ fillingG1(D) }
+
+def fillingDiffFn (D I F F2 : Set) : Set :=
+  { (y, { (i, ℂ[F(y)(i) - F2(y)(i)]) | i ∈ I }) | y ∈ fillingG1(D) }
+
+-- BesselSubgroup.lean, simpleRootSum g = Σ_a g(f_a, f_(a+1)) over the
+-- frame f = (e_1, …, e_ϱ, z).
+def fillingSimpleRootTerms (D g : Set) : Set :=
+  { (a, g((besselFrame(fillingRho(D))(a), besselFrame(fillingRho(D))(succ(a))))) |
+    a ∈ fillingRho(D) }
+
+def fillingSimpleRootSum (D g : Set) : Set :=
+  groupFiniteSum(complexAdditiveGroup, fillingRho(D), fillingSimpleRootTerms(D, g))
+
+-- The unitary group U(κ) of X₀ and the unitary matrices on I.
+def fillingUX0 (D : Set) : Set := unitaryOf(fillingX0(D), matOne(complexRing, fillingX0(D)))
+
+-- A unitary representation rep : U(κ) → U(I) (a homomorphism).
+predicate FillingRep (D I rep : Set) :=
+  FunctionBetween(rep, fillingUX0(D), unitaryOf(I, matOne(complexRing, I))) ∧
+  ∀ h ∈ fillingUX0(D), ∀ h2 ∈ fillingUX0(D),
+    rep(matMul(complexRing, fillingX0(D), fillingX0(D), fillingX0(D), h, h2)) =
+      matMul(complexRing, I, I, I, rep(h), rep(h2))
+
+-- BesselSchurBound.lean, IsBesselFunction rep F: F : G₁ → ℂ^I bounded
+-- measurable, F(n y) = wave(σ(n)) F(y) for n ∈ 𝖴, σ = simpleRootSum, and
+-- F(embedH(h) y) = rep(h) F(y) for h ∈ U(κ).
+predicate FillingIsBesselFunction (D I rep F : Set) :=
+  FunctionBetween(F, fillingG1(D), cVectors(I)) ∧
+  (∀ i ∈ I, IsBoundedMeasurable(fillingG1Borel(D), fillingCoordFn(D, F, i))) ∧
+  (∀ n ∈ fillingBesselU(D), ∀ y ∈ fillingG1(D), ∀ i ∈ I,
+    F(fillingG1Mul(D, n, y))(i) = ℂ[wave(fillingSimpleRootSum(D, n)) * F(y)(i)]) ∧
+  ∀ h ∈ fillingUX0(D), ∀ y ∈ fillingG1(D),
+    F(fillingG1Mul(D, fillingToBesselH(complexRing, fillingRho(D), fillingX0(D), h), y)) =
+      mulVec(complexRing, I, I, rep(h), F(y))
+
+-- F : G₁ → ℂ^I continuous (C(G₁, ℂ^I)), coordinatewise.
+predicate FillingContinuousVec (D I F : Set) :=
+  FunctionBetween(F, fillingG1(D), cVectors(I)) ∧
+  ∀ i ∈ I, Continuous(fillingCoordFn(D, F, i), unitaryOfSpace(fillingIndex(D), fillingJ1(D)),
+    complexSpace)
+
+-- The ranks r of the whole space and k of X₀, and n = ϱ + 1.
+def fillingR (D : Set) : Set := cardinality(fillingIndex(D))
+
+def fillingK (D : Set) : Set := cardinality(fillingX0(D))
+
+-- The factor 1 where W_full(y) = W_cut(y), b^(3r³f) elsewhere, of the
+-- majorant of IsCutPair.
+def fillingMajorantFactor (P D W Wc y : Set) : Set :=
+  ⋃({ e ∈ ennreal | (W(y) = Wc(y) ∧ e = realOne) ∨
+    (W(y) ≠ Wc(y) ∧ e = ennOfReal(realPow(dataB(D),
+      mul(mul(3, pow(fillingR(D), 3)), dataF(P, D))))) })
+
+def fillingInCutSet (D y : Set) : Set := { g ∈ fillingG1(D) | FillingInCut(D, fillingG1Mul(D, y, g)) }
+
+-- BesselSystem.lean, IsCutPair b f rep W (W full, Wc cut): both Bessel
+-- functions; W integrable on 𝖴\G₁; ∫‖W‖² = |I|, ∫‖Wc‖² ≤ |I|; Wc vanishes
+-- off InCut; ∫‖Wc − W‖² ≤ (b⁻¹)^(10r²)|I|; and a 𝖴-invariant majorant A of
+-- both, weighted b^(3r³f) where they differ, with A(y) ≤ m{g | InCut(yg)},
+-- m finite and m(G₁)·∫A ≤ b^(2r³)|I|.
+predicate FillingIsCutPair (P D I rep W Wc β : Set) :=
+  FillingIsBesselFunction(D, I, rep, W) ∧ FillingIsBesselFunction(D, I, rep, Wc) ∧
+  (∀ i ∈ I, ComplexIntegrable(fillingG1Borel(D), fillingQuotMeasure(D, β),
+    fillingCoordFn(D, W, i))) ∧
+  lintegral(fillingG1Borel(D), fillingQuotMeasure(D, β), fillingSqNormFn(D, I, W)) =
+    realNat(cardinality(I)) ∧
+  EnnLe(lintegral(fillingG1Borel(D), fillingQuotMeasure(D, β), fillingSqNormFn(D, I, Wc)),
+    realNat(cardinality(I))) ∧
+  (∀ y ∈ fillingG1(D), Wc(y) ≠ { (i, complexZero) | i ∈ I } → FillingInCut(D, y)) ∧
+  EnnLe(lintegral(fillingG1Borel(D), fillingQuotMeasure(D, β),
+      fillingSqNormFn(D, I, fillingDiffFn(D, I, Wc, W))),
+    ennMul(ennMul(ennOfReal(realPow(realInvValue(dataB(D)), mul(5, pow(fillingR(D), 2)))),
+      ennOfReal(realPow(realInvValue(dataB(D)), mul(5, pow(fillingR(D), 2))))),
+      realNat(cardinality(I)))) ∧
+  ∃ A, ∃ m, Measurable(A, fillingG1Borel(D), ennMeasurableSpace) ∧
+    FunctionBetween(A, fillingG1(D), ennreal) ∧
+    FixesLeft(fillingG1Group(D), fillingBesselU(D), A) ∧
+    (∀ y ∈ fillingG1(D),
+      EnnLe(ennMul(fillingMajorantFactor(P, D, W, Wc, y),
+        ennOfReal(realSqrt(fillingVecSq(I, W(y))))), A(y)) ∧
+      EnnLe(ennMul(fillingMajorantFactor(P, D, W, Wc, y),
+        ennOfReal(realSqrt(fillingVecSq(I, Wc(y))))), A(y))) ∧
+    (∀ y ∈ fillingG1(D), EnnLe(A(y), measureOf(fillingG1Borel(D), m, fillingInCutSet(D, y)))) ∧
+    FiniteMeasure(fillingG1Borel(D), m) ∧
+    EnnLe(ennMul(m(fillingG1(D)), lintegral(fillingG1Borel(D), fillingQuotMeasure(D, β), A)),
+      ennMul(ennOfReal(realPow(dataB(D), mul(2, pow(fillingR(D), 3)))),
+        realNat(cardinality(I))))
+
+-- BesselSystem.lean, SchurLe W c: for every integrable φ on G₁,
+-- ∫_{𝖴\G₁} ‖∫ φ(y) W(γy) dy‖² dγ ≤ c ∫ |φ|².
+def fillingSchurIntegrand (D W φ γ i : Set) : Set :=
+  { (y, ℂ[φ(y) * W(fillingG1Mul(D, γ, y))(i)]) | y ∈ fillingG1(D) }
+
+def fillingSchurVector (D I W φ γ : Set) : Set :=
+  { (i, complexMeasureIntegral(fillingG1Borel(D), fillingG1Haar(D),
+      fillingSchurIntegrand(D, W, φ, γ, i))) | i ∈ I }
+
+def fillingSchurNormFn (D I W φ : Set) : Set :=
+  { (γ, ennOfReal(fillingVecSq(I, fillingSchurVector(D, I, W, φ, γ)))) | γ ∈ fillingG1(D) }
+
+def fillingAbsSqFn (D φ : Set) : Set :=
+  { (y, ennOfReal(R[complexAbs(φ(y)) * complexAbs(φ(y))])) | y ∈ fillingG1(D) }
+
+predicate FillingSchurLe (D I W c β : Set) :=
+  ∀ φ ∈ functionSpace(fillingG1(D), complexCarrier),
+    ComplexIntegrable(fillingG1Borel(D), fillingG1Haar(D), φ) →
+    EnnLe(lintegral(fillingG1Borel(D), fillingQuotMeasure(D, β), fillingSchurNormFn(D, I, W, φ)),
+      ennMul(c, lintegral(fillingG1Borel(D), fillingG1Haar(D), fillingAbsSqFn(D, φ))))
+
+-- Derivatives of curves ℝ → ℂ: c(t + s) = c(t) + s·d + o(s).
+predicate FillingCurveDeriv (c d t : Set) :=
+  t ∈ ℝ ∧ ∀ e ∈ ℝ, realZero < e → ∃ δ ∈ ℝ, realZero < δ ∧ ∀ s ∈ ℝ,
+    realZero < realAbs(s) → realAbs(s) < δ →
+      complexAbs(ℂ[c(R[t + s]) - c(t) - complexOfReal(s) * d]) ≤ R[e * realAbs(s)]
+
+-- Words: lists of index pairs, as functions from a natural number; the
+-- word (a, b) :: w.
+def fillingWords (D : Set) : Set :=
+  ⋃({ functionSpace(m, fillingIndex(D) × fillingIndex(D)) | m ∈ ℕ })
+
+def fillingWordCons (x w : Set) : Set := {(0, x)} ∪ { (succ(i), w(i)) | i ∈ cardinality(w) }
+
+-- The entry curve s ↦ γ(s)_(i,j), the coordinate curve s ↦ F(γ(s))_i,
+-- (γ(t) X)_(i,j), and Σ_(a,b) X_(a,b) V((a, b) :: w)(γ(t))_i.
+def fillingEntryCurve (γ i j : Set) : Set := { (s, γ(s)((i, j))) | s ∈ ℝ }
+
+def fillingCoordCurve (F γ i : Set) : Set := { (s, F(γ(s))(i)) | s ∈ ℝ }
+
+def fillingWordDerivTerms (D V w X y i : Set) : Set :=
+  { (p, ℂ[X(p) * V(fillingWordCons(p, w))(y)(i)]) | p ∈ fillingIndex(D) × fillingIndex(D) }
+
+def fillingWordDeriv (D V w X y i : Set) : Set :=
+  groupFiniteSum(complexAdditiveGroup, fillingIndex(D) × fillingIndex(D),
+    fillingWordDerivTerms(D, V, w, X, y, i))
+
+-- BesselSystem.lean, HasSchurBound rep B c (of W): Bessel functions V_w
+-- for the words w, W = V_[], V_((a,b)::w) the right derivative of V_w
+-- along E_ab (along every differentiable curve γ in G₁), and SchurLe V_w
+-- (B^(2|w|) c) for |w| ≤ 2(ϱ + 1)².
+predicate FillingHasSchurBound (D I rep B c W β : Set) :=
+  ∃ V, FunctionBetween(V, fillingWords(D), functionSpace(fillingG1(D), cVectors(I))) ∧
+    W = V(∅) ∧
+    ∀ w ∈ fillingWords(D),
+      FillingContinuousVec(D, I, V(w)) ∧ FillingIsBesselFunction(D, I, rep, V(w)) ∧
+      (∀ γ ∈ functionSpace(ℝ, fillingG1(D)),
+        ∀ X ∈ functionSpace(fillingIndex(D) × fillingIndex(D), complexCarrier), ∀ t ∈ ℝ,
+          (∀ i ∈ fillingIndex(D), ∀ j ∈ fillingIndex(D),
+            FillingCurveDeriv(fillingEntryCurve(γ, i, j), fillingG1Mul(D, γ(t), X)((i, j)), t)) →
+          ∀ i ∈ I, FillingCurveDeriv(fillingCoordCurve(V(w), γ, i),
+            fillingWordDeriv(D, V, w, X, γ(t), i), t)) ∧
+      (cardinality(w) ≤ (mul(2, pow(succ(fillingRho(D)), 2)):N) →
+        FillingSchurLe(D, I, V(w), ennMul(ennOfReal(realPow(B, mul(2, cardinality(w)))), c), β))
+
+-- Section: Band limits
+-- EichlerFlag.lean, dampedPower k r = r^k min(1, r)⁶ and headWeight K i p
+-- = Π_{l<i} dampedPower K |p₀⋯p_l|⁻¹.
+def fillingDampedPower (k r : Set) : Set :=
+  ⋃({ x ∈ ℝ | (r ≤ (1:R) ∧ x = R[realPow(r, k) * realPow(r, 6)]) ∨
+    ((1:R) < r ∧ x = realPow(r, k)) })
+
+def fillingPartialProduct (p l : Set) : Set :=
+  finiteRingProduct(succ(l), complexCarrier, complexAdd, complexZero, complexNeg, complexMul,
+    complexOne, p)
+
+def fillingHeadWeight (K i p : Set) : Set :=
+  realProduct(i, { (l, fillingDampedPower(K,
+    realInvValue(complexAbs(fillingPartialProduct(p, l))))) | l ∈ i })
+
+-- Sequences ℕ → ℂˣ with the product of the subspace topologies; unitOrOne
+-- c (c if c ≠ 0, else 1); update p i c.
+def fillingUnitSeqs : Set := functionSpace(ℕ, complexCarrier ∖ {complexZero})
+
+def fillingUnitSeqSpace : Set :=
+  piSpace(ℕ, constantSpaces(ℕ, subspace(complexSpace, complexCarrier ∖ {complexZero})))
+
+def fillingUnitOrOne (c : Set) : Set :=
+  ⋃({ u ∈ complexCarrier | (c ≠ complexZero ∧ u = c) ∨ (c = complexZero ∧ u = complexOne) })
+
+def fillingUpdate (p i c : Set) : Set :=
+  { (j, ⋃({ z ∈ complexCarrier | (j = i ∧ z = c) ∨ (j ≠ i ∧ z = p(j)) })) | j ∈ ℕ }
+
+-- c ↦ ψ(ξc) J_(i+1)(update p i (u c), update q i (u c)), ψ = wave.
+def fillingSieveIntegrand (J i p q ξ : Set) : Set :=
+  { (c, ℂ[wave(ℂ[ξ * c]) * J((succ(i), (fillingUpdate(p, i, fillingUnitOrOne(c)),
+      fillingUpdate(q, i, fillingUnitOrOne(c)))))]) | c ∈ complexCarrier }
+
+def fillingSieveMatrix (J n a κ : Set) : Set :=
+  { (p, J((succ(n), (a(fst(p)), a(snd(p)))))) | p ∈ κ × κ }
+
+def fillingSieveTop (J n : Set) : Set :=
+  { (p, J((succ(n), p))) | p ∈ fillingUnitSeqs × fillingUnitSeqs }
+
+-- EichlerFlag.lean, SieveSystem unitOrOne (·⁻¹) n J wave En Λ β over ℂ
+-- with Lebesgue measure.
+predicate FillingSieveSystem (n J En Λ β : Set) :=
+  wave(complexZero) = complexOne ∧
+  (∀ i ∈ ℕ, ∀ p ∈ fillingUnitSeqs, ∀ q ∈ fillingUnitSeqs, ∀ ξ ∈ complexCarrier, i ≤ (n:N) →
+    ComplexIntegrable(complexMeasurableSpace, fillingZLebesgue, fillingSieveIntegrand(J, i, p, q, ξ)) ∧
+    (ξ = complexZero → complexMeasureIntegral(complexMeasurableSpace, fillingZLebesgue,
+      fillingSieveIntegrand(J, i, p, q, ξ)) = J((i, (p, q)))) ∧
+    (ξ ≠ complexZero → complexAbs(complexMeasureIntegral(complexMeasurableSpace, fillingZLebesgue,
+      fillingSieveIntegrand(J, i, p, q, ξ))) ≤ R[β(ξ) * (Λ((i, p)) * Λ((i, q)))])) ∧
+  (∀ κ, Finite(κ) → ∀ a ∈ functionSpace(κ, fillingUnitSeqs),
+    ∀ t ∈ complexCarrier ∖ {complexZero}, (∀ i ∈ κ, a(i)(n) = t) →
+      IsPosSemidefMatrix(κ, fillingSieveMatrix(J, n, a, κ))) ∧
+  Continuous(fillingSieveTop(J, n), productSpace(fillingUnitSeqSpace, fillingUnitSeqSpace),
+    complexSpace) ∧
+  (∀ p ∈ fillingUnitSeqs, ∀ q ∈ fillingUnitSeqs, complexAbs(J((0, (p, q)))) ≤ (En:R)) ∧
+  ∀ i ∈ ℕ, ∀ p ∈ fillingUnitSeqs, ∀ q ∈ fillingUnitSeqs, i < (n:N) →
+    ℂ[complexInv(p(i)) - complexInv(q(i))] ≠ complexZero →
+    complexAbs(J((succ(i), (p, q)))) ≤
+      R[β(ℂ[complexInv(p(i)) - complexInv(q(i))]) *
+        (Λ((succ(i), p)) * Λ((succ(i), q)))]
+
+-- BesselSystem.lean, Shape.openCellConst = vol U(k)/vol U(r)·2π^k/(k−1)!
+-- and Shape.bandConst = vol U(k)/vol U(r)·π^((2ϱ+1)k).
+def fillingOpenCellConst (D : Set) : Set :=
+  R[volU(fillingK(D)) / volU(fillingR(D)) * sphereDensity(fillingK(D), realOne)]
+
+def fillingBandConst (D : Set) : Set :=
+  R[volU(fillingK(D)) / volU(fillingR(D)) *
+    realPow(realPi, mul(succ(mul(2, fillingRho(D))), fillingK(D)))]
+
+-- The weights Λ = headWeight (n⁶), the bound β(ξ) = Θ b^(2000n⁹)
+-- dampedPower (k − n⁷) |ξ|⁻¹ and En = (1 + (b⁻¹)¹⁰)/deg of the band limits.
+def fillingBandLambda (D : Set) : Set :=
+  { (q, fillingHeadWeight(pow(succ(fillingRho(D)), 6), fst(q), snd(q))) | q ∈ ℕ × fillingUnitSeqs }
+
+def fillingBandBeta (D : Set) : Set :=
+  { (ξ, R[fillingBandConst(D) * realPow(dataB(D), mul(2000, pow(succ(fillingRho(D)), 9))) *
+      fillingDampedPower(sub(fillingK(D), pow(succ(fillingRho(D)), 7)),
+        realInvValue(complexAbs(ξ)))]) | ξ ∈ complexCarrier }
+
+-- FloorGroups.lean, weylElem p (length ϱ): e_a ↦ p_a e*_a and
+-- e*_a ↦ e_a/p̄_a for a < ϱ, fixing the other basis vectors.
+def fillingWeylEntry (D p i j : Set) : Set :=
+  ⋃({ z ∈ complexCarrier |
+    (∃ a ∈ fillingRho(D), j = inl(a) ∧ ((i = eStar(a) ∧ z = p(a)) ∨ (i ≠ eStar(a) ∧ z = complexZero))) ∨
+    (∃ a ∈ fillingRho(D), j = eStar(a) ∧
+      ((i = inl(a) ∧ z = complexInv(complexConj(p(a)))) ∨ (i ≠ inl(a) ∧ z = complexZero))) ∨
+    (¬(∃ a ∈ fillingRho(D), j = inl(a) ∨ j = eStar(a)) ∧
+      ((i = j ∧ z = complexOne) ∨ (i ≠ j ∧ z = complexZero))) })
+
+def fillingWeylElem (D p : Set) : Set :=
+  { (q, fillingWeylEntry(D, p, fst(q), snd(q))) | q ∈ fillingIndex(D) × fillingIndex(D) }
+
+-- BesselSystem.lean, besselCorrelation W γ: the tensor
+-- ∫ W_i(y) conj(W_j(γ⁻¹y)) dy on I × I, and normCorrelation y W p: it at
+-- γ = w_p y, times √c_G √(|p_ϱ|² − 1)^(k−1)/|I| Π_{a<ϱ} |p_a|^(k+1+2(ϱ−a−1)).
+def fillingCorrIntegrand (D W γ q : Set) : Set :=
+  { (y, ℂ[W(y)(fst(q)) * complexConj(W(fillingG1Mul(D,
+      matInverse(complexRing, fillingIndex(D), γ), y))(snd(q)))]) | y ∈ fillingG1(D) }
+
+def fillingCorrelation (D I W γ : Set) : Set :=
+  { (q, complexMeasureIntegral(fillingG1Borel(D), fillingG1Haar(D),
+      fillingCorrIntegrand(D, W, γ, q))) | q ∈ I × I }
+
+def fillingCorrWeight (D I p : Set) : Set :=
+  R[realSqrt(fillingOpenCellConst(D)) *
+    realPow(realSqrt(R[complexAbs(p(fillingRho(D))) * complexAbs(p(fillingRho(D))) - 1]),
+      sub(fillingK(D), 1)) / realNat(cardinality(I)) *
+    realProduct(fillingRho(D), { (a, realPow(complexAbs(p(a)),
+      add(succ(fillingK(D)), mul(2, sub(fillingRho(D), succ(a)))))) | a ∈ fillingRho(D) })]
+
+def fillingNormCorrelation (D I W y p : Set) : Set :=
+  { (q, ℂ[complexOfReal(fillingCorrWeight(D, I, p)) *
+      fillingCorrelation(D, I, W, fillingG1Mul(D, fillingWeylElem(D, p), y))(q)]) | q ∈ I × I }
+
+-- FloorGroups.lean, GT ϱ: the elements of G₁ fixing e_a and e*_a (floor
+-- < ϱ), i.e. U(X₀ ⊕ ℂz).
+def fillingGTRho (D : Set) : Set :=
+  agreeWithOneOn(complexRing, fillingIndex(D),
+    { p ∈ fillingIndex(D) × fillingIndex(D) | fillingFloor(fillingRho(D), snd(p)) ∈ fillingRho(D) }) ∩
+  fillingG1(D)
+
+-- BesselSystem.lean, HasBandLimits b Wc deg J: the forms J are a sieve
+-- system with bottom bound (1 + (b⁻¹)¹⁰)/deg, and J_(ϱ+1)(p, q) =
+-- ⟨normCorrelation σ Wc p, normCorrelation σ Wc q⟩ whenever σ ∈ GT ϱ and
+-- p_ϱ = q_ϱ = h(z, σz) (realFrameGram σ at (top, top)).
+predicate FillingHasBandLimits (D I Wc deg J : Set) :=
+  FillingSieveSystem(fillingRho(D), J,
+    R[(1 + realPow(realInvValue(dataB(D)), 10)) / deg], fillingBandLambda(D), fillingBandBeta(D)) ∧
+  ∀ σ ∈ fillingGTRho(D), ∀ p ∈ fillingUnitSeqs, ∀ q ∈ fillingUnitSeqs,
+    frameGram(complexRing, fillingRho(D), fillingX0(D),
+      middleGram(complexRing, fillingX0(D), complexOne), σ)((fillingRho(D), fillingRho(D))) =
+      p(fillingRho(D)) →
+    q(fillingRho(D)) = p(fillingRho(D)) →
+    J((succ(fillingRho(D)), (p, q))) =
+      cDot(I × I, fillingNormCorrelation(D, I, Wc, σ, p), fillingNormCorrelation(D, I, Wc, σ, q))
+
+-- BesselSystem.lean, BesselSystem (Shape of D, b = Data.b, f = Data.f):
+-- I finite and nonempty, continuous full and cut Bessel functions W, Wc,
+-- deg > 0, a unitary representation rep of U(κ), IsCutPair, rep
+-- irreducible (its commutant is the scalars), HasSchurBound (W full) rep
+-- P (|I|/deg) for every P ≥ b⁵, 8r ≤ b, and band limits J of Wc. The
+-- cutoff β of besselQuotMeasure ranges over every cutoff.
+predicate FillingBesselSystem (P D I W Wc deg rep J : Set) :=
+  Finite(I) ∧ I ≠ ∅ ∧ FillingContinuousVec(D, I, W) ∧ FillingContinuousVec(D, I, Wc) ∧
+  deg ∈ ℝ ∧ realZero < deg ∧ FillingRep(D, I, rep) ∧
+  (∀ M ∈ functionSpace(I × I, complexCarrier),
+    (∀ h ∈ fillingUX0(D), matMul(complexRing, I, I, I, M, rep(h)) =
+      matMul(complexRing, I, I, I, rep(h), M)) →
+    ∃ c ∈ complexCarrier, M = matSmul(complexRing, I, I, c, matOne(complexRing, I))) ∧
+  R[8 * realNat(fillingR(D))] ≤ dataB(D) ∧
+  FillingHasBandLimits(D, I, Wc, deg, J) ∧
+  ∀ β, FillingBesselCutoff(D, β) →
+    FillingIsCutPair(P, D, I, rep, W, Wc, β) ∧
+    ∀ B ∈ ℝ, realPow(dataB(D), 5) ≤ B →
+      FillingHasSchurBound(D, I, rep, B,
+        ennMul(ennOfReal(realInvValue(deg)), realNat(cardinality(I))), W, β)
+
+-- BesselExistence.lean, Filling.IsBessel.kernel_fix at τ for the frame p
+-- and the full Bessel function W: ∫_{U(ε)} e_{l_τ}(x) W(y · p x p⁻¹)_i dx
+-- = W(y)_i, l = paramW, ε the signs of V (frameEquiv.symm x = p x p⁻¹).
+def fillingKernelIntegrand (P D V p W τ y i : Set) : Set :=
   { (x, ℂ[dsKernel(fillingRank(D), ThetaSpace.signs(V),
         tkVCurryAt(fillingRank(D), csNWParamW(P, D), τ), x) *
-      FillingChoices.besselW(F)(τ)(matMul(complexRing, fillingIndex(D), fillingIndex(D),
-        fillingIndex(D), y,
-        matMul(complexRing, fillingIndex(D), fillingRank(D), fillingIndex(D),
-          FillingChoices.frame(F),
+      W(matMul(complexRing, fillingIndex(D), fillingIndex(D), fillingIndex(D), y,
+        matMul(complexRing, fillingIndex(D), fillingRank(D), fillingIndex(D), p,
           matMul(complexRing, fillingRank(D), fillingRank(D), fillingIndex(D), x,
-            conjTranspose(complexRing, complexConj, fillingIndex(D), fillingRank(D),
-              FillingChoices.frame(F))))))(i)]) |
+            conjTranspose(complexRing, complexConj, fillingIndex(D), fillingRank(D), p)))))(i)]) |
     x ∈ signUnitaryMatrices(fillingRank(D), ThetaSpace.signs(V)) }
 
--- FillingData.lean, Data.exists_besselSystem (the property of the chosen
--- systems): at every τ, I_τ is finite and nonempty, W_τ is a Bessel system
--- (csPSBesselSystem) fixed by the discrete series kernel of paramW.
+-- The Weyl index of the U(X₀)-type at τ alone (column numbers κ_τ), and
+-- the Schur matrix S_κτ(gᵀ) on it.
+def fillingWeylIndexAt (P D τ : Set) : Set :=
+  weylIndexSet({τ}, fillingX0(D), columnCountsOnPhi(P, D))
+
+def fillingSchurAtPlace (P D τ g : Set) : Set :=
+  schurMatrix(complexRing, {τ}, fillingX0(D), fillingX0(D), columnCountsOnPhi(P, D),
+    {(τ, matTranspose(complexRing, fillingX0(D), fillingX0(D), g))})
+
+-- BesselExistence.lean, Filling.IsBessel B l kw at τ (l = paramW at τ,
+-- kw = the column numbers at τ): deg = weylDimensionPoly l (deg_eq); an
+-- invertible A from I to the Weyl index with
+-- A W(embedH(g) y) = S_kw(gᵀ)ᵀ A W(y) (equiv_schur); and kernel_fix.
+predicate FillingIsBessel (P D V p τ I W deg : Set) :=
+  deg = weylDimensionPoly(fillingRank(D), tkVCurryAt(fillingRank(D), csNWParamW(P, D), τ)) ∧
+  (∃ A ∈ functionSpace(fillingWeylIndexAt(P, D, τ) × I, complexCarrier),
+    ∃ A2 ∈ functionSpace(I × fillingWeylIndexAt(P, D, τ), complexCarrier),
+      matMul(complexRing, fillingWeylIndexAt(P, D, τ), I, fillingWeylIndexAt(P, D, τ), A, A2) =
+        matOne(complexRing, fillingWeylIndexAt(P, D, τ)) ∧
+      matMul(complexRing, I, fillingWeylIndexAt(P, D, τ), I, A2, A) = matOne(complexRing, I) ∧
+      ∀ g ∈ fillingUX0(D), ∀ y ∈ fillingG1(D),
+        mulVec(complexRing, fillingWeylIndexAt(P, D, τ), I, A,
+          W(fillingG1Mul(D, fillingToBesselH(complexRing, fillingRho(D), fillingX0(D), g), y))) =
+        mulVec(complexRing, fillingWeylIndexAt(P, D, τ), fillingWeylIndexAt(P, D, τ),
+          matTranspose(complexRing, fillingWeylIndexAt(P, D, τ), fillingWeylIndexAt(P, D, τ),
+            fillingSchurAtPlace(P, D, τ, g)),
+          mulVec(complexRing, fillingWeylIndexAt(P, D, τ), I, A, W(y)))) ∧
+  ∀ y ∈ fillingG1(D), ∀ i ∈ I,
+    complexMeasureIntegral(signBorel(fillingRank(D), ThetaSpace.signs(V)),
+      signHaar(fillingRank(D), ThetaSpace.signs(V)),
+      fillingKernelIntegrand(P, D, V, p, W, τ, y, i)) = W(y)(i)
+
+-- FillingData.lean, Data.exists_besselSystem at τ (for the frame p): a
+-- Bessel system (I, W full) with some cut function, degree,
+-- representation and band limits, of type (paramW at τ, κ_τ).
+predicate FillingBesselAt (P D V p τ I W : Set) :=
+  Finite(I) ∧ I ≠ ∅ ∧
+  ∃ Wc, ∃ deg, ∃ rep, ∃ J, FillingBesselSystem(P, D, I, W, Wc, deg, rep, J) ∧
+    FillingIsBessel(P, D, V, p, τ, I, W, deg)
+
+-- The Bessel systems of the record: at every τ ∈ Φ, (I_τ, W_τ) as
+-- Data.exists_besselSystem chooses them, for the frame of the record.
 predicate FillingBesselOf (P D V F : Set) :=
   ∀ τ ∈ dataPhi(P, D),
-    Finite(FillingChoices.besselI(F)(τ)) ∧ FillingChoices.besselI(F)(τ) ≠ ∅ ∧
-    csPSBesselSystem(D, FillingChoices.besselI(F)(τ), FillingChoices.besselW(F)(τ)) ∧
-    ∀ y ∈ fillingG1(D), ∀ i ∈ FillingChoices.besselI(F)(τ),
-      complexMeasureIntegral(signBorel(fillingRank(D), ThetaSpace.signs(V)),
-        signHaar(fillingRank(D), ThetaSpace.signs(V)),
-        fillingKernelIntegrand(P, D, V, F, τ, y, i)) =
-        FillingChoices.besselW(F)(τ)(y)(i)
+    FillingBesselAt(P, D, V, FillingChoices.frame(F), τ, FillingChoices.besselI(F)(τ),
+      FillingChoices.besselW(F)(τ))
 
 -- The pairing Σ_i (v M)_i besselFn(y)(i) of Weyl vectors v with the Bessel
 -- function (A v ⬝ᵥ besselFn y of Fits.weylBesselEquiv).
@@ -1237,14 +1761,43 @@ theorem p2h.fillingVarpiUnit.exists (P D : Set)
 proof
   sorry
 
--- BesselExistence.lean, Data.unitarySignFrameY, FillingData.lean,
--- Data.exists_besselSystem, and BesselGeneric.lean, Data.filling_fits
--- (Fits.weylBesselEquiv from IsBessel.equiv_schur), together: Y₀ has a
--- unitary frame p with pᴴ J₁ p = diag(signs of Y₀), Bessel systems
--- (I_τ, W_τ) for p fixed by the discrete series kernel of paramW, and an
--- invertible matrix M from the Weyl index to the Bessel coordinates
--- intertwining the Schur matrices. FillingBesselOf and
--- FillingWeylBesselOf read a record through these four fields alone.
+-- FillingData.lean, Data.unitarySignFrameY (from exists_frame_gradedGram):
+-- Y₀ has a unitary frame p with pᴴ J₁ p = diag(signs of Y₀).
+theorem p2i.fillingFrame.exists (P D N π V : Set)
+  requires data : Data(P, D)
+  requires space : FillingSpaceY0(P, D, N, π, V)
+  shows ∃ p, FillingFrameOf(D, V, p)
+proof
+  sorry
+
+-- FillingData.lean, Data.exists_besselSystem at every infinite place τ
+-- (with the choice of Data.filling, D.exists_besselSystem · |>.choose):
+-- for the frame p, Bessel systems (I_τ, W_τ) of type (paramW at τ, κ_τ).
+theorem p2i.fillingBesselSystems.exists (P D N π V p : Set)
+  requires data : Data(P, D)
+  requires space : FillingSpaceY0(P, D, N, π, V)
+  requires frame : FillingFrameOf(D, V, p)
+  shows ∃ I, ∃ W, ∀ τ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, τ, I(τ), W(τ))
+proof
+  sorry
+
+-- BesselGeneric.lean, Data.filling_fits (ColumnCoords.lean,
+-- Fits.weylBesselEquiv from the per-place IsBessel.equiv_schur): the
+-- Bessel systems give an invertible matrix M from the Weyl index to the
+-- Bessel coordinates intertwining the Schur matrices.
+theorem p2i.fillingFits.exists (P D N π V p I W : Set)
+  requires data : Data(P, D)
+  requires space : FillingSpaceY0(P, D, N, π, V)
+  requires bessel : ∀ τ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, τ, I(τ), W(τ))
+  shows ∃ M, ∀ F, FillingChoices.besselI(F) = I → FillingChoices.besselW(F) = W →
+    FillingChoices.weylBessel(F) = M → FillingWeylBesselOf(P, D, F)
+proof
+  sorry
+
+-- The frame, Bessel systems and Weyl–Bessel matrix of the record
+-- (Data.unitarySignFrameY, Data.exists_besselSystem, Data.filling_fits):
+-- FillingBesselOf and FillingWeylBesselOf read a record through these
+-- four fields alone.
 theorem p2h.fillingBessel.exists (P D N π V : Set)
   requires data : Data(P, D)
   requires space : FillingSpaceY0(P, D, N, π, V)
@@ -1253,7 +1806,18 @@ theorem p2h.fillingBessel.exists (P D N π V : Set)
       FillingChoices.besselW(F) = W → FillingChoices.weylBessel(F) = M →
       FillingBesselOf(P, D, V, F) ∧ FillingWeylBesselOf(P, D, F)
 proof
-  sorry
+  obtain ⟨p, frame⟩ := p2i.fillingFrame.exists with data, space
+  obtain ⟨I, W, systems⟩ := p2i.fillingBesselSystems.exists with data, space, frame
+  obtain ⟨M, fits⟩ := p2i.fillingFits.exists with data, space, systems
+  refine ⟨p, I, W, M, frame, ?_⟩
+  intros F fFrame fI fW fM
+  have weyl := fits with F, fI, fW, fM
+  have besselOf : FillingBesselOf(P, D, V, F) by
+    unfold FillingBesselOf
+    intros τ hτ
+    rw [fFrame, fI, fW]
+    exact systems with τ, hτ
+  exact ⟨besselOf, weyl⟩
 
 -- Helpers (p2h, after p1k.chosenPlaceFamily.facts and p1k.chosenLevel.mem_iff
 -- of GRH.Proof.Seesaw.ColumnLevel, which imports this module): the chosen
