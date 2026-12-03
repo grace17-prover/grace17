@@ -6,8 +6,9 @@
 // The memory a multi-module check keeps. Checks a file's import closure as
 // `g17 check --summary` does, sampling the live heap after a full collection
 // every N modules, and then reports what the kernel still holds by kind:
-// tactic traces, proofs held by admission events, the declaration cache, and
-// the rest (statements, surface environment, prepared tables).
+// tactic traces, proofs held by admission events, the declaration cache with
+// the instance answers and interned syntax nodes, and the rest (statements,
+// surface environment, prepared tables).
 //
 //   node --expose-gc --max-old-space-size=12288 scripts/benchmark-check-memory.ts \
 //     [--keep] [--every N] [--module-root dir]... File.g17
@@ -70,7 +71,7 @@ const measure = (label: string, drop: () => void): void => {
 measure("tacticTraces", () => kernel.theoremTacticTraces.clear());
 measure("theoremProofs", () => kernel.theoremProofs.clear());
 measure("admissionEventProofs", () => kernel.releaseTheoremProofs([...kernel.theorems.keys()]));
-measure("declarationCache", () => releaseCheckedTheorems(kernel, []));
+measure("declarationCacheAndInternedNodes", () => releaseCheckedTheorems(kernel, []));
 retained.rest = megabytes(live());
 
 console.log(JSON.stringify({
