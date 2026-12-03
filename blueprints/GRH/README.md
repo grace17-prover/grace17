@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 56 | 45 | 11 |
+| GRH.Adelic.QuotientMeasure | 75 | 63 | 12 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -338,7 +338,7 @@ graph TD
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
 | GRH.Adelic.Reduction.MinkowskiSecond | 18 | 0 | 18 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
-| GRH.Adelic.Unitary.CongruenceLevel | 27 | 6 | 21 |
+| GRH.Adelic.Unitary.CongruenceLevel | 37 | 18 | 19 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
 | GRH.Adelic.Unitary.SpaceDefs | 19 | 6 | 13 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
@@ -356,7 +356,7 @@ graph TD
 | GRH.Algebra.LocalRings | 53 | 53 | 0 |
 | GRH.Algebra.NoetherianTower | 11 | 11 | 0 |
 | GRH.Algebra.PidSubmodules | 12 | 12 | 0 |
-| GRH.Analytic.Background | 18 | 16 | 2 |
+| GRH.Analytic.Background | 18 | 15 | 3 |
 | GRH.Analytic.Landau | 32 | 32 | 0 |
 | GRH.Analytic.Landau.tkE2Window | 10 | 10 | 0 |
 | GRH.Analytic.Landau.TkL2gMoments | 13 | 13 | 0 |
@@ -380,7 +380,6 @@ graph TD
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Analytic.TkL2bRpowMellin | 9 | 9 | 0 |
 | GRH.Analytic.TkL2nPoissonSums | 47 | 47 | 0 |
-| GRH.Analytic.TkL2sMaxModulus | 34 | 34 | 0 |
 | GRH.Bernoulli | 176 | 176 | 0 |
 | GRH.Calculus.Analytic | 94 | 89 | 5 |
 | GRH.Calculus.Frechet | 71 | 55 | 16 |
@@ -427,7 +426,7 @@ graph TD
 | GRH.DiscreteSeries.CuspKernel | 19 | 0 | 19 |
 | GRH.DiscreteSeries.FlenstedJensen | 17 | 0 | 17 |
 | GRH.DiscreteSeries.Holomorphic | 17 | 0 | 17 |
-| GRH.DiscreteSeries.JointHarmonic | 37 | 22 | 15 |
+| GRH.DiscreteSeries.JointHarmonic | 45 | 31 | 14 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
 | GRH.DiscreteSeries.RegularRep | 5 | 0 | 5 |
 | GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
@@ -574,7 +573,7 @@ graph TD
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
 | GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
-| GRH.Padic.Cp | 54 | 37 | 17 |
+| GRH.Padic.Cp | 54 | 36 | 18 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
@@ -744,5 +743,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16529** | **12843** | **3686** |
+| **total** | **16532** | **12846** | **3686** |
 <!-- /blueprint-status -->
