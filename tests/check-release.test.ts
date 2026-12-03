@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { app, clearInternedNodes, termCanonical, termEquals, v } from "../src/ast.ts";
 import { auditTheoremAxioms } from "../src/axiom-audit.ts";
 import { CheckedProofRelease, checkStreamRecords } from "../src/check-stream.ts";
 import { checkContinuing } from "../src/continued-check.ts";
@@ -140,4 +141,15 @@ test("a released theorem's admission event no longer carries its proof", () => {
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("clearing the interned nodes keeps built nodes valid and builds equal ones afresh", () => {
+  const before = app("f", v("x"));
+  assert.equal(app("f", v("x")), before);
+  clearInternedNodes();
+  const after = app("f", v("x"));
+  assert.notEqual(after, before);
+  assert.ok(termEquals(after, before));
+  assert.equal(termCanonical(after), termCanonical(before));
+  assert.equal(app("f", v("x")), after);
 });
