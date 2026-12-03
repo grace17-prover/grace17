@@ -493,7 +493,7 @@ graph TD
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
-| GRH.General.NumberTheory.ClassPigeonhole | 1 | 0 | 1 |
+| GRH.General.NumberTheory.ClassPigeonhole | 7 | 7 | 0 |
 | GRH.General.NumberTheory.Embeddings | 5 | 0 | 5 |
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
@@ -501,6 +501,7 @@ graph TD
 | GRH.General.NumberTheory.QuadCyclotomicGalois | 5 | 3 | 2 |
 | GRH.General.NumberTheory.QuadField | 18 | 0 | 18 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
+| GRH.General.NumberTheory.ReducedForms | 5 | 5 | 0 |
 | GRH.General.NumberTheory.StableLattice | 9 | 0 | 9 |
 | GRH.General.NumberTheory.UpsilonValues | 5 | 0 | 5 |
 | GRH.General.NumberTheory.Valuation | 12 | 0 | 12 |
@@ -511,7 +512,7 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.SchurModule | 21 | 0 | 21 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
-| GRH.GLn.WeightRep | 112 | 107 | 5 |
+| GRH.GLn.WeightRep | 127 | 124 | 3 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
 | GRH.Integral | 153 | 153 | 0 |
@@ -669,7 +670,8 @@ graph TD
 | GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
 | GRH.Proof.Selmer.FitFamily | 10 | 7 | 3 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
-| GRH.Proof.Selmer.GoodLift | 24 | 21 | 3 |
+| GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
+| GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 28 | 19 | 9 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
@@ -733,5 +735,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16126** | **12413** | **3713** |
+| **total** | **16175** | **12466** | **3709** |
 <!-- /blueprint-status -->
