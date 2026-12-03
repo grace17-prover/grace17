@@ -346,7 +346,17 @@ one JSON object per line, for a workspace whose single object would be too
 large to build or to read whole. The check runs as with `--json`; then
 each module is rendered and written in turn, waiting for the reader to take
 what was written, so the memory the output needs is that of one module's
-records whatever the size of the workspace. Each line has a `type`:
+records whatever the size of the workspace. The check itself keeps, of
+each module it has checked, only what the output renders: the proofs and
+tactic traces of a module whose theorems are not rendered, a dependency or
+every module under `--summary`, are released as soon as it is checked,
+with the caches that would keep its terms (cached declarations, instance
+answers, interned syntax nodes), keeping its statements for the modules
+that import it and, when theorems
+are rendered, what each released proof cites and its audit facts, so the
+dependencies and audits of the rendered theorems are unchanged. Its memory
+is then that of the largest module and what the modules before it export,
+rather than every proof of the closure. Each line has a `type`:
 
 - `module`, one per loaded module, dependencies before dependents, with
   `file`, `module`, and `status`: `checked` for an entry file, `context`
