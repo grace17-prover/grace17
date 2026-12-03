@@ -647,7 +647,7 @@ graph TD
 | GRH.Proof.Exchange.tkS3ChainAlgebra | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkS3ChainBase | 0 | 0 | 0 |
 | GRH.Proof.Filling.FillingTheorem | 29 | 28 | 1 |
-| GRH.Proof.Filling.PoincareSeries | 37 | 33 | 4 |
+| GRH.Proof.Filling.PoincareSeries | 49 | 44 | 5 |
 | GRH.Proof.Filling.tkH4ColumnForms | 35 | 35 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -680,7 +680,7 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 59 | 52 | 7 |
+| GRH.Proof.Trace.GoodIdempotent | 62 | 55 | 7 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 13 | 12 | 1 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
@@ -742,5 +742,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16442** | **12754** | **3688** |
+| **total** | **16457** | **12768** | **3689** |
 <!-- /blueprint-status -->
