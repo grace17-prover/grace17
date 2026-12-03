@@ -510,9 +510,10 @@ graph TD
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
 | GRH.GLn.Branching | 7 | 0 | 7 |
 | GRH.GLn.Dual | 3 | 0 | 3 |
+| GRH.GLn.InducedPlace | 5 | 5 | 0 |
 | GRH.GLn.SchurModule | 21 | 0 | 21 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
-| GRH.GLn.WeightRep | 127 | 124 | 3 |
+| GRH.GLn.WeightRep | 129 | 126 | 3 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
 | GRH.Integral | 153 | 153 | 0 |
@@ -735,5 +736,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16175** | **12466** | **3709** |
+| **total** | **16182** | **12473** | **3709** |
 <!-- /blueprint-status -->
