@@ -396,7 +396,7 @@ graph TD
 | GRH.ClassField.Global | 31 | 0 | 31 |
 | GRH.ClassField.HeckeCharacter | 150 | 134 | 16 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
-| GRH.ClassField.Ideles | 53 | 12 | 41 |
+| GRH.ClassField.Ideles | 68 | 32 | 36 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
 | GRH.ClassField.LocalDuality | 16 | 0 | 16 |
 | GRH.ClassField.Places | 25 | 0 | 25 |
@@ -705,6 +705,7 @@ graph TD
 | GRH.Topology.Subspaces | 10 | 10 | 0 |
 | GRH.Topology.Sums | 138 | 137 | 1 |
 | GRH.Topology.Tychonoff | 12 | 12 | 0 |
+| GRH.Topology.Units | 35 | 35 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
 | GRH.Weil.AdelePatch | 5 | 5 | 0 |
 | GRH.Weil.Construction | 58 | 0 | 58 |
@@ -732,5 +733,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16076** | **12358** | **3718** |
+| **total** | **16126** | **12413** | **3713** |
 <!-- /blueprint-status -->
