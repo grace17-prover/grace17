@@ -359,7 +359,8 @@ graph TD
 | GRH.Analytic.Background | 8 | 5 | 3 |
 | GRH.Analytic.Landau | 32 | 32 | 0 |
 | GRH.Analytic.Landau.tkE2Window | 10 | 10 | 0 |
-| GRH.Analytic.Landau.TkL2gMoments | 12 | 11 | 1 |
+| GRH.Analytic.Landau.TkL2gMoments | 13 | 13 | 0 |
+| GRH.Analytic.Landau.TkL2pLaplace | 15 | 15 | 0 |
 | GRH.Analytic.LandauCore | 11 | 11 | 0 |
 | GRH.Analytic.LandauMoments | 89 | 89 | 0 |
 | GRH.Analytic.LandauTools | 12 | 12 | 0 |
@@ -510,10 +511,9 @@ graph TD
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
 | GRH.GLn.Branching | 7 | 0 | 7 |
 | GRH.GLn.Dual | 3 | 0 | 3 |
-| GRH.GLn.InducedPlace | 5 | 5 | 0 |
 | GRH.GLn.SchurModule | 21 | 0 | 21 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
-| GRH.GLn.WeightRep | 129 | 126 | 3 |
+| GRH.GLn.WeightRep | 127 | 124 | 3 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
 | GRH.Integral | 153 | 153 | 0 |
@@ -537,6 +537,7 @@ graph TD
 | GRH.LSeries.Dirichlet | 251 | 248 | 3 |
 | GRH.LSeries.NonVanishing | 81 | 80 | 1 |
 | GRH.LSeries.TkL2cEuler | 22 | 22 | 0 |
+| GRH.LSeries.TkL2pMellinBounds | 22 | 22 | 0 |
 | GRH.LSeries.TkL4Mellin | 1 | 1 | 0 |
 | GRH.LSeries.Values | 33 | 19 | 14 |
 | GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
@@ -554,6 +555,7 @@ graph TD
 | GRH.Measure.TkL2bSubstitution | 53 | 53 | 0 |
 | GRH.Measure.TkL2gExpSubstitution | 7 | 7 | 0 |
 | GRH.Measure.TkL2oInversion | 2 | 2 | 0 |
+| GRH.Measure.TkL2pParametric | 17 | 17 | 0 |
 | GRH.Measure.TkO2Rays | 11 | 11 | 0 |
 | GRH.Normed.Groups | 210 | 200 | 10 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
@@ -736,5 +738,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16182** | **12473** | **3709** |
+| **total** | **16230** | **12522** | **3708** |
 <!-- /blueprint-status -->
