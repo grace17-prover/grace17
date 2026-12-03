@@ -350,7 +350,9 @@ records whatever the size of the workspace. The check itself keeps, of
 each module it has checked, only what the output renders: the proofs and
 tactic traces of a module whose theorems are not rendered, a dependency or
 every module under `--summary`, are released as soon as it is checked,
-keeping its statements for the modules that import it and, when theorems
+with the caches that would keep its terms (cached declarations, instance
+answers, interned syntax nodes), keeping its statements for the modules
+that import it and, when theorems
 are rendered, what each released proof cites and its audit facts, so the
 dependencies and audits of the rendered theorems are unchanged. Its memory
 is then that of the largest module and what the modules before it export,
