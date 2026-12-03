@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 56 | 44 | 12 |
+| GRH.Adelic.QuotientMeasure | 56 | 45 | 11 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -396,7 +396,7 @@ graph TD
 | GRH.ClassField.Global | 31 | 0 | 31 |
 | GRH.ClassField.HeckeCharacter | 150 | 134 | 16 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
-| GRH.ClassField.Ideles | 68 | 32 | 36 |
+| GRH.ClassField.Ideles | 115 | 84 | 31 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
 | GRH.ClassField.LocalDuality | 16 | 0 | 16 |
 | GRH.ClassField.Places | 25 | 0 | 25 |
@@ -735,5 +735,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16175** | **12466** | **3709** |
+| **total** | **16222** | **12519** | **3703** |
 <!-- /blueprint-status -->
