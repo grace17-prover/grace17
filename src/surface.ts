@@ -575,14 +575,17 @@ const declarationCacheScopes = new WeakMap<Kernel, DeclarationCacheScope>();
 
 /**
  * Release the proofs of theorems a batch check is done with
- * (Kernel.releaseTheoremProofs), and the cached declarations of the
- * kernel's lineage, which hold proofs and traces for an editor that
- * elaborates the same text again and serve a batch check nothing.
+ * (Kernel.releaseTheoremProofs), the cached declarations of the kernel's
+ * lineage, which hold proofs and traces for an editor that elaborates the
+ * same text again and serve a batch check nothing, and the instance
+ * structure answers, which are keyed by the module that asked and serve no
+ * later module.
  */
 export function releaseCheckedTheorems(kernel: Kernel, names: Iterable<string>): void {
   kernel.releaseTheoremProofs(names);
   const lineage = surfaceLineages.get(kernel);
   if (lineage) theoremDeclarationCaches.get(lineage)?.clear();
+  instanceStructureCache.delete(kernel);
 }
 
 /** Elaborate in `kernel` against `scope` rather than the cache of its lineage. */
