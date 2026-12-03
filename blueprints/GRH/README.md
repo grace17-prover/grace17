@@ -338,7 +338,7 @@ graph TD
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
 | GRH.Adelic.Reduction.MinkowskiSecond | 18 | 0 | 18 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
-| GRH.Adelic.Unitary.CongruenceLevel | 21 | 0 | 21 |
+| GRH.Adelic.Unitary.CongruenceLevel | 27 | 6 | 21 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
 | GRH.Adelic.Unitary.SpaceDefs | 19 | 6 | 13 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
@@ -376,7 +376,7 @@ graph TD
 | GRH.Analytic.QuadraticTwist.TkL2jThreeLines | 33 | 33 | 0 |
 | GRH.Analytic.QuadraticTwist.Twist | 12 | 12 | 0 |
 | GRH.Analytic.Theta | 110 | 109 | 1 |
-| GRH.Analytic.TkJ3GaussMellin | 78 | 77 | 1 |
+| GRH.Analytic.TkJ3GaussMellin | 91 | 91 | 0 |
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Analytic.TkL2bRpowMellin | 9 | 9 | 0 |
 | GRH.Analytic.TkL2nPoissonSums | 47 | 47 | 0 |
@@ -426,7 +426,7 @@ graph TD
 | GRH.DiscreteSeries.CuspKernel | 19 | 0 | 19 |
 | GRH.DiscreteSeries.FlenstedJensen | 17 | 0 | 17 |
 | GRH.DiscreteSeries.Holomorphic | 17 | 0 | 17 |
-| GRH.DiscreteSeries.JointHarmonic | 29 | 14 | 15 |
+| GRH.DiscreteSeries.JointHarmonic | 37 | 22 | 15 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
 | GRH.DiscreteSeries.RegularRep | 5 | 0 | 5 |
 | GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
@@ -495,6 +495,7 @@ graph TD
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
 | GRH.General.NumberTheory.ClassPigeonhole | 7 | 7 | 0 |
+| GRH.General.NumberTheory.CoefficientBox | 1 | 1 | 0 |
 | GRH.General.NumberTheory.Embeddings | 5 | 0 | 5 |
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
@@ -547,7 +548,7 @@ graph TD
 | GRH.Matrix.Determinant | 168 | 165 | 3 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
-| GRH.Measure.Bochner | 217 | 191 | 26 |
+| GRH.Measure.Bochner | 239 | 214 | 25 |
 | GRH.Measure.ChangeOfVariables | 31 | 4 | 27 |
 | GRH.Measure.Haar | 56 | 3 | 53 |
 | GRH.Measure.Lebesgue | 192 | 163 | 29 |
@@ -558,6 +559,7 @@ graph TD
 | GRH.Measure.TkL2gExpSubstitution | 7 | 7 | 0 |
 | GRH.Measure.TkL2oInversion | 2 | 2 | 0 |
 | GRH.Measure.TkL2pParametric | 17 | 17 | 0 |
+| GRH.Measure.TkL2qSeries | 3 | 3 | 0 |
 | GRH.Measure.TkO2Rays | 11 | 11 | 0 |
 | GRH.Normed.Groups | 210 | 200 | 10 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
@@ -566,7 +568,7 @@ graph TD
 | GRH.NumberField.Basic | 146 | 132 | 14 |
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
-| GRH.NumberField.Dedekind | 143 | 107 | 36 |
+| GRH.NumberField.Dedekind | 157 | 130 | 27 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
 | GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
@@ -740,5 +742,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16375** | **12676** | **3699** |
+| **total** | **16442** | **12754** | **3688** |
 <!-- /blueprint-status -->
