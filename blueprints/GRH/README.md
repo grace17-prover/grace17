@@ -519,8 +519,9 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
+| GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 32 | 12 | 20 |
+| GRH.GLn.SchurModule | 47 | 28 | 19 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -615,7 +616,7 @@ graph TD
 | GRH.Proof.Curve.LiveSum | 1 | 0 | 1 |
 | GRH.Proof.Curve.PeriodChoice | 5 | 4 | 1 |
 | GRH.Proof.Curve.PeriodDefs | 8 | 7 | 1 |
-| GRH.Proof.Curve.RootsSplit | 12 | 10 | 2 |
+| GRH.Proof.Curve.RootsSplit | 35 | 33 | 2 |
 | GRH.Proof.Curve.ThetaKernel | 0 | 0 | 0 |
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
@@ -750,5 +751,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16817** | **13142** | **3675** |
+| **total** | **16865** | **13191** | **3674** |
 <!-- /blueprint-status -->
