@@ -305,7 +305,7 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 85 | 74 | 11 |
+| GRH.Adelic.Adeles | 98 | 88 | 10 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
 | GRH.Adelic.Adeles.CoprimeValuation | 39 | 6 | 33 |
@@ -501,16 +501,18 @@ graph TD
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
+| GRH.General.NumberTheory.ArithFrobenius | 8 | 7 | 1 |
 | GRH.General.NumberTheory.ClassPigeonhole | 7 | 7 | 0 |
 | GRH.General.NumberTheory.CoefficientBox | 1 | 1 | 0 |
 | GRH.General.NumberTheory.Embeddings | 5 | 0 | 5 |
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
-| GRH.General.NumberTheory.QuadCyclotomicGalois | 18 | 16 | 2 |
+| GRH.General.NumberTheory.QuadCyclotomicGalois | 35 | 34 | 1 |
 | GRH.General.NumberTheory.QuadField | 18 | 0 | 18 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ReducedForms | 5 | 5 | 0 |
+| GRH.General.NumberTheory.SplitArith | 1 | 1 | 0 |
 | GRH.General.NumberTheory.StableLattice | 9 | 0 | 9 |
 | GRH.General.NumberTheory.UpsilonValues | 5 | 0 | 5 |
 | GRH.General.NumberTheory.Valuation | 12 | 0 | 12 |
@@ -553,7 +555,7 @@ graph TD
 | GRH.LSeries.TkL2cEuler | 22 | 22 | 0 |
 | GRH.LSeries.TkL2pMellinBounds | 22 | 22 | 0 |
 | GRH.LSeries.TkL2uIntSums | 30 | 30 | 0 |
-| GRH.LSeries.TkL2vPoisson | 43 | 40 | 3 |
+| GRH.LSeries.TkL2vPoisson | 108 | 107 | 1 |
 | GRH.LSeries.TkL4Mellin | 1 | 1 | 0 |
 | GRH.LSeries.Values | 33 | 19 | 14 |
 | GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
@@ -562,7 +564,8 @@ graph TD
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
 | GRH.Measure.Bochner | 239 | 214 | 25 |
-| GRH.Measure.ChangeOfVariables | 31 | 4 | 27 |
+| GRH.Measure.ChangeOfVariables | 30 | 4 | 26 |
+| GRH.Measure.Gaussian | 1 | 0 | 1 |
 | GRH.Measure.Haar | 56 | 3 | 53 |
 | GRH.Measure.Lebesgue | 192 | 163 | 29 |
 | GRH.Measure.LIntegral | 226 | 216 | 10 |
@@ -656,12 +659,14 @@ graph TD
 | GRH.Proof.Endgame.tkLWindow | 1 | 1 | 0 |
 | GRH.Proof.Endgame.tkMHBounds | 24 | 24 | 0 |
 | GRH.Proof.Exchange.DefiniteChain | 22 | 20 | 2 |
+| GRH.Proof.Exchange.GridMatch | 34 | 34 | 0 |
 | GRH.Proof.Exchange.GridParameters | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkP1fBranchArith | 30 | 30 | 0 |
 | GRH.Proof.Exchange.tkS3ChainAlgebra | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkS3ChainBase | 0 | 0 | 0 |
 | GRH.Proof.Filling.FillingTheorem | 33 | 32 | 1 |
-| GRH.Proof.Filling.p2oRamifyingInsert | 13 | 12 | 1 |
+| GRH.Proof.Filling.p2oRamifyingInsert | 17 | 17 | 0 |
+| GRH.Proof.Filling.p2pGramTools | 21 | 21 | 0 |
 | GRH.Proof.Filling.PoincareSeries | 49 | 44 | 5 |
 | GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
@@ -699,7 +704,7 @@ graph TD
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 69 | 63 | 6 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
-| GRH.Proof.Trace.RowHarmonics | 13 | 12 | 1 |
+| GRH.Proof.Trace.RowHarmonics | 32 | 32 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
 | GRH.Proof.Trace.tkP1dPick | 5 | 5 | 0 |
 | GRH.Proof.Trace.tkVHecke | 2 | 0 | 2 |
@@ -760,5 +765,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17319** | **13676** | **3643** |
+| **total** | **17501** | **13863** | **3638** |
 <!-- /blueprint-status -->
