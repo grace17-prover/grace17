@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 77 | 65 | 12 |
+| GRH.Adelic.QuotientMeasure | 77 | 67 | 10 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -494,6 +494,7 @@ graph TD
 | GRH.General.LinearAlgebra.Hadamard | 16 | 16 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
+| GRH.General.LinearAlgebra.RestrictScalars | 4 | 2 | 2 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
@@ -570,7 +571,7 @@ graph TD
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 90 | 78 | 12 |
-| GRH.NumberField.Basic | 146 | 132 | 14 |
+| GRH.NumberField.Basic | 146 | 133 | 13 |
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
 | GRH.NumberField.Dedekind | 164 | 141 | 23 |
@@ -594,7 +595,7 @@ graph TD
 | GRH.Polynomial.Multivariate | 114 | 114 | 0 |
 | GRH.Polynomial.PowerSeries | 181 | 179 | 2 |
 | GRH.Polynomial.Univariate | 154 | 154 | 0 |
-| GRH.Proof.Columns.ChainValuation | 9 | 3 | 6 |
+| GRH.Proof.Columns.ChainValuation | 18 | 13 | 5 |
 | GRH.Proof.Columns.ColumnDefs | 3 | 3 | 0 |
 | GRH.Proof.Columns.JetExponentBound | 7 | 0 | 7 |
 | GRH.Proof.Columns.LocalStatement | 5 | 0 | 5 |
@@ -635,10 +636,10 @@ graph TD
 | GRH.Proof.Endgame.PolarLaplace | 44 | 44 | 0 |
 | GRH.Proof.Endgame.PolarLocal | 22 | 22 | 0 |
 | GRH.Proof.Endgame.PolarMeasure | 41 | 41 | 0 |
-| GRH.Proof.Endgame.PolarReal | 30 | 30 | 0 |
+| GRH.Proof.Endgame.PolarReal | 33 | 33 | 0 |
 | GRH.Proof.Endgame.PolarTools | 74 | 74 | 0 |
-| GRH.Proof.Endgame.PrimeError | 18 | 17 | 1 |
-| GRH.Proof.Endgame.ShortAndEnough | 83 | 82 | 1 |
+| GRH.Proof.Endgame.PrimeError | 17 | 17 | 0 |
+| GRH.Proof.Endgame.ShortAndEnough | 92 | 92 | 0 |
 | GRH.Proof.Endgame.tkA2Padic | 8 | 8 | 0 |
 | GRH.Proof.Endgame.tkA2Totient | 5 | 5 | 0 |
 | GRH.Proof.Endgame.tkAShortTools | 34 | 33 | 1 |
@@ -716,6 +717,7 @@ graph TD
 | GRH.Topology.Filters | 117 | 117 | 0 |
 | GRH.Topology.Groups | 83 | 61 | 22 |
 | GRH.Topology.Induced | 6 | 6 | 0 |
+| GRH.Topology.MatrixMaps | 37 | 37 | 0 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
 | GRH.Topology.Subspaces | 10 | 10 | 0 |
 | GRH.Topology.Sums | 138 | 137 | 1 |
@@ -748,5 +750,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16765** | **13087** | **3678** |
+| **total** | **16826** | **13152** | **3674** |
 <!-- /blueprint-status -->
