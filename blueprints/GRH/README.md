@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 75 | 63 | 12 |
+| GRH.Adelic.QuotientMeasure | 77 | 65 | 12 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -356,6 +356,7 @@ graph TD
 | GRH.Algebra.LocalRings | 53 | 53 | 0 |
 | GRH.Algebra.NoetherianTower | 11 | 11 | 0 |
 | GRH.Algebra.PidSubmodules | 12 | 12 | 0 |
+| GRH.Algebra.QuotientCount | 11 | 11 | 0 |
 | GRH.Analytic.Background | 18 | 16 | 2 |
 | GRH.Analytic.Landau | 32 | 32 | 0 |
 | GRH.Analytic.Landau.tkE2Window | 10 | 10 | 0 |
@@ -429,7 +430,7 @@ graph TD
 | GRH.DiscreteSeries.Holomorphic | 17 | 0 | 17 |
 | GRH.DiscreteSeries.JointHarmonic | 45 | 31 | 14 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
-| GRH.DiscreteSeries.RegularRep | 5 | 0 | 5 |
+| GRH.DiscreteSeries.RegularRep | 7 | 0 | 7 |
 | GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
 | GRH.DiscreteSeries.RightDerivatives | 8 | 0 | 8 |
 | GRH.DiscreteSeries.Rigidity | 23 | 0 | 23 |
@@ -491,6 +492,7 @@ graph TD
 | GRH.General.LinearAlgebra.ExtendColumns | 25 | 0 | 25 |
 | GRH.General.LinearAlgebra.HaarUnique | 38 | 0 | 38 |
 | GRH.General.LinearAlgebra.Hadamard | 16 | 16 | 0 |
+| GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
@@ -502,7 +504,7 @@ graph TD
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
-| GRH.General.NumberTheory.QuadCyclotomicGalois | 18 | 15 | 3 |
+| GRH.General.NumberTheory.QuadCyclotomicGalois | 18 | 16 | 2 |
 | GRH.General.NumberTheory.QuadField | 18 | 0 | 18 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ReducedForms | 5 | 5 | 0 |
@@ -571,7 +573,7 @@ graph TD
 | GRH.NumberField.Basic | 146 | 132 | 14 |
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
-| GRH.NumberField.Dedekind | 161 | 135 | 26 |
+| GRH.NumberField.Dedekind | 164 | 141 | 23 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
 | GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
@@ -610,8 +612,9 @@ graph TD
 | GRH.Proof.Curve.JetDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.KatzDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.LiveSum | 1 | 0 | 1 |
-| GRH.Proof.Curve.PeriodChoice | 5 | 3 | 2 |
+| GRH.Proof.Curve.PeriodChoice | 5 | 4 | 1 |
 | GRH.Proof.Curve.PeriodDefs | 8 | 7 | 1 |
+| GRH.Proof.Curve.RootsSplit | 12 | 10 | 2 |
 | GRH.Proof.Curve.ThetaKernel | 0 | 0 | 0 |
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
@@ -632,10 +635,10 @@ graph TD
 | GRH.Proof.Endgame.PolarLaplace | 44 | 44 | 0 |
 | GRH.Proof.Endgame.PolarLocal | 22 | 22 | 0 |
 | GRH.Proof.Endgame.PolarMeasure | 41 | 41 | 0 |
-| GRH.Proof.Endgame.PolarReal | 30 | 30 | 0 |
+| GRH.Proof.Endgame.PolarReal | 33 | 33 | 0 |
 | GRH.Proof.Endgame.PolarTools | 74 | 74 | 0 |
-| GRH.Proof.Endgame.PrimeError | 11 | 9 | 2 |
-| GRH.Proof.Endgame.ShortAndEnough | 76 | 75 | 1 |
+| GRH.Proof.Endgame.PrimeError | 17 | 17 | 0 |
+| GRH.Proof.Endgame.ShortAndEnough | 92 | 92 | 0 |
 | GRH.Proof.Endgame.tkA2Padic | 8 | 8 | 0 |
 | GRH.Proof.Endgame.tkA2Totient | 5 | 5 | 0 |
 | GRH.Proof.Endgame.tkAShortTools | 34 | 33 | 1 |
@@ -708,10 +711,10 @@ graph TD
 | GRH.SiegelWeil.MassRatio | 1 | 0 | 1 |
 | GRH.SpecialFunctions.More | 124 | 119 | 5 |
 | GRH.Statements | 7 | 6 | 1 |
-| GRH.Topology.Compactness | 101 | 92 | 9 |
+| GRH.Topology.Compactness | 101 | 93 | 8 |
 | GRH.Topology.Density | 6 | 6 | 0 |
 | GRH.Topology.Filters | 117 | 117 | 0 |
-| GRH.Topology.Groups | 82 | 60 | 22 |
+| GRH.Topology.Groups | 83 | 61 | 22 |
 | GRH.Topology.Induced | 6 | 6 | 0 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
 | GRH.Topology.Subspaces | 10 | 10 | 0 |
@@ -745,5 +748,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16656** | **12975** | **3681** |
+| **total** | **16775** | **13099** | **3676** |
 <!-- /blueprint-status -->
