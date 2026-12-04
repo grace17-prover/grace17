@@ -632,8 +632,8 @@ graph TD
 | GRH.Proof.Endgame.PolarMeasure | 41 | 41 | 0 |
 | GRH.Proof.Endgame.PolarReal | 30 | 30 | 0 |
 | GRH.Proof.Endgame.PolarTools | 74 | 74 | 0 |
-| GRH.Proof.Endgame.PrimeError | 11 | 9 | 2 |
-| GRH.Proof.Endgame.ShortAndEnough | 76 | 75 | 1 |
+| GRH.Proof.Endgame.PrimeError | 18 | 17 | 1 |
+| GRH.Proof.Endgame.ShortAndEnough | 83 | 82 | 1 |
 | GRH.Proof.Endgame.tkA2Padic | 8 | 8 | 0 |
 | GRH.Proof.Endgame.tkA2Totient | 5 | 5 | 0 |
 | GRH.Proof.Endgame.tkAShortTools | 34 | 33 | 1 |
@@ -648,7 +648,7 @@ graph TD
 | GRH.Proof.Exchange.tkS3ChainAlgebra | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkS3ChainBase | 0 | 0 | 0 |
 | GRH.Proof.Filling.FillingTheorem | 29 | 28 | 1 |
-| GRH.Proof.Filling.PoincareSeries | 40 | 34 | 6 |
+| GRH.Proof.Filling.PoincareSeries | 49 | 44 | 5 |
 | GRH.Proof.Filling.tkH4ColumnForms | 35 | 35 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -743,5 +743,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16532** | **12846** | **3686** |
+| **total** | **16555** | **12871** | **3684** |
 <!-- /blueprint-status -->
