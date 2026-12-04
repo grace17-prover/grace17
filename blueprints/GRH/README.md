@@ -555,7 +555,7 @@ graph TD
 | GRH.LSeries.TkL2cEuler | 22 | 22 | 0 |
 | GRH.LSeries.TkL2pMellinBounds | 22 | 22 | 0 |
 | GRH.LSeries.TkL2uIntSums | 30 | 30 | 0 |
-| GRH.LSeries.TkL2vPoisson | 108 | 107 | 1 |
+| GRH.LSeries.TkL2vPoisson | 107 | 106 | 1 |
 | GRH.LSeries.TkL4Mellin | 1 | 1 | 0 |
 | GRH.LSeries.Values | 33 | 19 | 14 |
 | GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
@@ -565,7 +565,7 @@ graph TD
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
 | GRH.Measure.Bochner | 239 | 214 | 25 |
 | GRH.Measure.ChangeOfVariables | 30 | 4 | 26 |
-| GRH.Measure.Gaussian | 1 | 0 | 1 |
+| GRH.Measure.Gaussian | 23 | 23 | 0 |
 | GRH.Measure.Haar | 56 | 3 | 53 |
 | GRH.Measure.Lebesgue | 192 | 163 | 29 |
 | GRH.Measure.LIntegral | 226 | 216 | 10 |
@@ -765,5 +765,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17501** | **13863** | **3638** |
+| **total** | **17522** | **13885** | **3637** |
 <!-- /blueprint-status -->
