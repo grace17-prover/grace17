@@ -608,8 +608,9 @@ graph TD
 | GRH.Proof.Curve.JetDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.KatzDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.LiveSum | 1 | 0 | 1 |
-| GRH.Proof.Curve.PeriodChoice | 5 | 3 | 2 |
+| GRH.Proof.Curve.PeriodChoice | 5 | 4 | 1 |
 | GRH.Proof.Curve.PeriodDefs | 8 | 7 | 1 |
+| GRH.Proof.Curve.RootsSplit | 12 | 10 | 2 |
 | GRH.Proof.Curve.ThetaKernel | 0 | 0 | 0 |
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
@@ -681,7 +682,7 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 62 | 55 | 7 |
+| GRH.Proof.Trace.GoodIdempotent | 69 | 63 | 6 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 13 | 12 | 1 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
@@ -743,5 +744,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16541** | **12856** | **3685** |
+| **total** | **16560** | **12875** | **3685** |
 <!-- /blueprint-status -->
