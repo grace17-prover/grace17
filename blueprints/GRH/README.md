@@ -356,7 +356,7 @@ graph TD
 | GRH.Algebra.LocalRings | 53 | 53 | 0 |
 | GRH.Algebra.NoetherianTower | 11 | 11 | 0 |
 | GRH.Algebra.PidSubmodules | 12 | 12 | 0 |
-| GRH.Analytic.Background | 18 | 15 | 3 |
+| GRH.Analytic.Background | 18 | 16 | 2 |
 | GRH.Analytic.Landau | 32 | 32 | 0 |
 | GRH.Analytic.Landau.tkE2Window | 10 | 10 | 0 |
 | GRH.Analytic.Landau.TkL2gMoments | 13 | 13 | 0 |
@@ -380,6 +380,7 @@ graph TD
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Analytic.TkL2bRpowMellin | 9 | 9 | 0 |
 | GRH.Analytic.TkL2nPoissonSums | 47 | 47 | 0 |
+| GRH.Analytic.TkL2sMaxModulus | 34 | 34 | 0 |
 | GRH.Bernoulli | 176 | 176 | 0 |
 | GRH.Calculus.Analytic | 94 | 89 | 5 |
 | GRH.Calculus.Frechet | 71 | 55 | 16 |
@@ -515,7 +516,8 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
-| GRH.GLn.SchurModule | 21 | 0 | 21 |
+| GRH.GLn.SchurMap | 63 | 63 | 0 |
+| GRH.GLn.SchurModule | 32 | 12 | 20 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -573,7 +575,7 @@ graph TD
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
 | GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
-| GRH.Padic.Cp | 54 | 36 | 18 |
+| GRH.Padic.Cp | 54 | 37 | 17 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
@@ -681,7 +683,7 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 62 | 55 | 7 |
+| GRH.Proof.Trace.GoodIdempotent | 69 | 63 | 6 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 13 | 12 | 1 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
@@ -743,5 +745,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16541** | **12856** | **3685** |
+| **total** | **16656** | **12975** | **3681** |
 <!-- /blueprint-status -->
