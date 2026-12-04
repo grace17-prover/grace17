@@ -618,7 +618,7 @@ graph TD
 | GRH.Proof.Curve.LiveSum | 1 | 0 | 1 |
 | GRH.Proof.Curve.PeriodChoice | 5 | 4 | 1 |
 | GRH.Proof.Curve.PeriodDefs | 8 | 7 | 1 |
-| GRH.Proof.Curve.RootsSplit | 36 | 35 | 1 |
+| GRH.Proof.Curve.RootsSplit | 42 | 42 | 0 |
 | GRH.Proof.Curve.ThetaKernel | 0 | 0 | 0 |
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
@@ -755,5 +755,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17022** | **13359** | **3663** |
+| **total** | **17028** | **13366** | **3662** |
 <!-- /blueprint-status -->
