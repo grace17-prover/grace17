@@ -598,7 +598,7 @@ graph TD
 | GRH.Polynomial.Multivariate | 114 | 114 | 0 |
 | GRH.Polynomial.PowerSeries | 181 | 179 | 2 |
 | GRH.Polynomial.Univariate | 154 | 154 | 0 |
-| GRH.Proof.Columns.ChainValuation | 18 | 13 | 5 |
+| GRH.Proof.Columns.ChainValuation | 21 | 15 | 6 |
 | GRH.Proof.Columns.ColumnDefs | 3 | 3 | 0 |
 | GRH.Proof.Columns.JetExponentBound | 7 | 0 | 7 |
 | GRH.Proof.Columns.LocalStatement | 5 | 0 | 5 |
@@ -755,5 +755,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17022** | **13359** | **3663** |
+| **total** | **17025** | **13361** | **3664** |
 <!-- /blueprint-status -->
