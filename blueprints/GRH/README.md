@@ -487,6 +487,7 @@ graph TD
 | GRH.General.Groups.ValuationPair | 22 | 0 | 22 |
 | GRH.General.Groups.VirtualCharacters | 25 | 0 | 25 |
 | GRH.General.LinearAlgebra.AdelicRingDefs | 34 | 0 | 34 |
+| GRH.General.LinearAlgebra.BlockDeterminant | 33 | 31 | 2 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
 | GRH.General.LinearAlgebra.DetBound | 8 | 8 | 0 |
 | GRH.General.LinearAlgebra.ExpSurjective | 35 | 1 | 34 |
@@ -495,7 +496,7 @@ graph TD
 | GRH.General.LinearAlgebra.Hadamard | 16 | 16 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
-| GRH.General.LinearAlgebra.RestrictScalars | 43 | 42 | 1 |
+| GRH.General.LinearAlgebra.RestrictScalars | 58 | 58 | 0 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
@@ -755,5 +756,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17022** | **13359** | **3663** |
+| **total** | **17070** | **13406** | **3664** |
 <!-- /blueprint-status -->
