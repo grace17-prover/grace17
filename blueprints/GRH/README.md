@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 75 | 63 | 12 |
+| GRH.Adelic.QuotientMeasure | 77 | 65 | 12 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -356,7 +356,8 @@ graph TD
 | GRH.Algebra.LocalRings | 53 | 53 | 0 |
 | GRH.Algebra.NoetherianTower | 11 | 11 | 0 |
 | GRH.Algebra.PidSubmodules | 12 | 12 | 0 |
-| GRH.Analytic.Background | 18 | 15 | 3 |
+| GRH.Algebra.QuotientCount | 11 | 11 | 0 |
+| GRH.Analytic.Background | 18 | 16 | 2 |
 | GRH.Analytic.Landau | 32 | 32 | 0 |
 | GRH.Analytic.Landau.tkE2Window | 10 | 10 | 0 |
 | GRH.Analytic.Landau.TkL2gMoments | 13 | 13 | 0 |
@@ -380,6 +381,7 @@ graph TD
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Analytic.TkL2bRpowMellin | 9 | 9 | 0 |
 | GRH.Analytic.TkL2nPoissonSums | 47 | 47 | 0 |
+| GRH.Analytic.TkL2sMaxModulus | 34 | 34 | 0 |
 | GRH.Bernoulli | 176 | 176 | 0 |
 | GRH.Calculus.Analytic | 94 | 89 | 5 |
 | GRH.Calculus.Frechet | 71 | 55 | 16 |
@@ -428,7 +430,7 @@ graph TD
 | GRH.DiscreteSeries.Holomorphic | 17 | 0 | 17 |
 | GRH.DiscreteSeries.JointHarmonic | 45 | 31 | 14 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
-| GRH.DiscreteSeries.RegularRep | 5 | 0 | 5 |
+| GRH.DiscreteSeries.RegularRep | 7 | 0 | 7 |
 | GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
 | GRH.DiscreteSeries.RightDerivatives | 8 | 0 | 8 |
 | GRH.DiscreteSeries.Rigidity | 23 | 0 | 23 |
@@ -490,7 +492,9 @@ graph TD
 | GRH.General.LinearAlgebra.ExtendColumns | 25 | 0 | 25 |
 | GRH.General.LinearAlgebra.HaarUnique | 38 | 0 | 38 |
 | GRH.General.LinearAlgebra.Hadamard | 16 | 16 | 0 |
+| GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
+| GRH.General.LinearAlgebra.RestrictScalars | 4 | 2 | 2 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
@@ -501,7 +505,7 @@ graph TD
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
-| GRH.General.NumberTheory.QuadCyclotomicGalois | 18 | 15 | 3 |
+| GRH.General.NumberTheory.QuadCyclotomicGalois | 18 | 16 | 2 |
 | GRH.General.NumberTheory.QuadField | 18 | 0 | 18 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ReducedForms | 5 | 5 | 0 |
@@ -515,7 +519,8 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
-| GRH.GLn.SchurModule | 21 | 0 | 21 |
+| GRH.GLn.SchurMap | 63 | 63 | 0 |
+| GRH.GLn.SchurModule | 32 | 12 | 20 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -566,14 +571,14 @@ graph TD
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 90 | 78 | 12 |
-| GRH.NumberField.Basic | 146 | 132 | 14 |
+| GRH.NumberField.Basic | 146 | 133 | 13 |
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
-| GRH.NumberField.Dedekind | 161 | 135 | 26 |
+| GRH.NumberField.Dedekind | 164 | 141 | 23 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
 | GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
-| GRH.Padic.Cp | 54 | 36 | 18 |
+| GRH.Padic.Cp | 54 | 37 | 17 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
@@ -681,7 +686,7 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 62 | 55 | 7 |
+| GRH.Proof.Trace.GoodIdempotent | 69 | 63 | 6 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 13 | 12 | 1 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
@@ -706,10 +711,10 @@ graph TD
 | GRH.SiegelWeil.MassRatio | 1 | 0 | 1 |
 | GRH.SpecialFunctions.More | 124 | 119 | 5 |
 | GRH.Statements | 7 | 6 | 1 |
-| GRH.Topology.Compactness | 101 | 92 | 9 |
+| GRH.Topology.Compactness | 101 | 93 | 8 |
 | GRH.Topology.Density | 6 | 6 | 0 |
 | GRH.Topology.Filters | 117 | 117 | 0 |
-| GRH.Topology.Groups | 82 | 60 | 22 |
+| GRH.Topology.Groups | 83 | 61 | 22 |
 | GRH.Topology.Induced | 6 | 6 | 0 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
 | GRH.Topology.Subspaces | 10 | 10 | 0 |
@@ -743,5 +748,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16541** | **12856** | **3685** |
+| **total** | **16742** | **13063** | **3679** |
 <!-- /blueprint-status -->
