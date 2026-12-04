@@ -356,7 +356,7 @@ graph TD
 | GRH.Algebra.LocalRings | 53 | 53 | 0 |
 | GRH.Algebra.NoetherianTower | 11 | 11 | 0 |
 | GRH.Algebra.PidSubmodules | 12 | 12 | 0 |
-| GRH.Analytic.Background | 8 | 5 | 3 |
+| GRH.Analytic.Background | 18 | 15 | 3 |
 | GRH.Analytic.Landau | 32 | 32 | 0 |
 | GRH.Analytic.Landau.tkE2Window | 10 | 10 | 0 |
 | GRH.Analytic.Landau.TkL2gMoments | 13 | 13 | 0 |
@@ -485,6 +485,7 @@ graph TD
 | GRH.General.Groups.VirtualCharacters | 25 | 0 | 25 |
 | GRH.General.LinearAlgebra.AdelicRingDefs | 34 | 0 | 34 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
+| GRH.General.LinearAlgebra.DetBound | 8 | 8 | 0 |
 | GRH.General.LinearAlgebra.ExpSurjective | 35 | 1 | 34 |
 | GRH.General.LinearAlgebra.ExtendColumns | 25 | 0 | 25 |
 | GRH.General.LinearAlgebra.HaarUnique | 38 | 0 | 38 |
@@ -512,9 +513,10 @@ graph TD
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
 | GRH.GLn.Branching | 7 | 0 | 7 |
 | GRH.GLn.Dual | 3 | 0 | 3 |
-| GRH.GLn.InducedExtension | 7 | 6 | 1 |
+| GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
-| GRH.GLn.SchurModule | 21 | 0 | 21 |
+| GRH.GLn.SchurMap | 63 | 63 | 0 |
+| GRH.GLn.SchurModule | 32 | 12 | 20 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -568,7 +570,7 @@ graph TD
 | GRH.NumberField.Basic | 146 | 132 | 14 |
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
-| GRH.NumberField.Dedekind | 157 | 130 | 27 |
+| GRH.NumberField.Dedekind | 161 | 135 | 26 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
 | GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
@@ -647,7 +649,7 @@ graph TD
 | GRH.Proof.Exchange.tkS3ChainAlgebra | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkS3ChainBase | 0 | 0 | 0 |
 | GRH.Proof.Filling.FillingTheorem | 29 | 28 | 1 |
-| GRH.Proof.Filling.PoincareSeries | 37 | 33 | 4 |
+| GRH.Proof.Filling.PoincareSeries | 40 | 34 | 6 |
 | GRH.Proof.Filling.tkH4ColumnForms | 35 | 35 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -742,5 +744,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16445** | **12757** | **3688** |
+| **total** | **16569** | **12882** | **3687** |
 <!-- /blueprint-status -->
