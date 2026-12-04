@@ -601,7 +601,7 @@ graph TD
 | GRH.Polynomial.Multivariate | 114 | 114 | 0 |
 | GRH.Polynomial.PowerSeries | 181 | 179 | 2 |
 | GRH.Polynomial.Univariate | 154 | 154 | 0 |
-| GRH.Proof.Columns.ChainValuation | 21 | 15 | 6 |
+| GRH.Proof.Columns.ChainValuation | 17 | 13 | 4 |
 | GRH.Proof.Columns.ColumnDefs | 3 | 3 | 0 |
 | GRH.Proof.Columns.JetExponentBound | 7 | 0 | 7 |
 | GRH.Proof.Columns.LocalStatement | 5 | 0 | 5 |
@@ -659,9 +659,11 @@ graph TD
 | GRH.Proof.Exchange.tkP1fBranchArith | 30 | 30 | 0 |
 | GRH.Proof.Exchange.tkS3ChainAlgebra | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkS3ChainBase | 0 | 0 | 0 |
-| GRH.Proof.Filling.FillingTheorem | 29 | 28 | 1 |
+| GRH.Proof.Filling.FillingTheorem | 33 | 32 | 1 |
+| GRH.Proof.Filling.p2oRamifyingInsert | 17 | 17 | 0 |
+| GRH.Proof.Filling.p2pGramTools | 21 | 21 | 0 |
 | GRH.Proof.Filling.PoincareSeries | 49 | 44 | 5 |
-| GRH.Proof.Filling.tkH4ColumnForms | 35 | 35 | 0 |
+| GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
 | GRH.Proof.Forward.Characters | 0 | 0 | 0 |
@@ -758,5 +760,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17244** | **13590** | **3654** |
+| **total** | **17283** | **13631** | **3652** |
 <!-- /blueprint-status -->
