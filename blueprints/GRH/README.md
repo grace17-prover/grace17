@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 75 | 63 | 12 |
+| GRH.Adelic.QuotientMeasure | 56 | 45 | 11 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -338,7 +338,7 @@ graph TD
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
 | GRH.Adelic.Reduction.MinkowskiSecond | 18 | 0 | 18 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
-| GRH.Adelic.Unitary.CongruenceLevel | 37 | 18 | 19 |
+| GRH.Adelic.Unitary.CongruenceLevel | 27 | 6 | 21 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
 | GRH.Adelic.Unitary.SpaceDefs | 19 | 6 | 13 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
@@ -426,7 +426,7 @@ graph TD
 | GRH.DiscreteSeries.CuspKernel | 19 | 0 | 19 |
 | GRH.DiscreteSeries.FlenstedJensen | 17 | 0 | 17 |
 | GRH.DiscreteSeries.Holomorphic | 17 | 0 | 17 |
-| GRH.DiscreteSeries.JointHarmonic | 45 | 31 | 14 |
+| GRH.DiscreteSeries.JointHarmonic | 37 | 22 | 15 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
 | GRH.DiscreteSeries.RegularRep | 5 | 0 | 5 |
 | GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
@@ -515,7 +515,8 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
-| GRH.GLn.SchurModule | 21 | 0 | 21 |
+| GRH.GLn.SchurMap | 63 | 63 | 0 |
+| GRH.GLn.SchurModule | 32 | 12 | 20 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -743,5 +744,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16532** | **12846** | **3686** |
+| **total** | **16569** | **12882** | **3687** |
 <!-- /blueprint-status -->
