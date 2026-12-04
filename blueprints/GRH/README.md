@@ -317,7 +317,7 @@ graph TD
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
 | GRH.Adelic.CuspForms | 92 | 86 | 6 |
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
-| GRH.Adelic.CuspForms.ClassReps | 13 | 0 | 13 |
+| GRH.Adelic.CuspForms.ClassReps | 15 | 3 | 12 |
 | GRH.Adelic.CuspForms.Definite | 22 | 12 | 10 |
 | GRH.Adelic.CuspForms.DeltaForms | 9 | 0 | 9 |
 | GRH.Adelic.CuspForms.LevelForms | 7 | 0 | 7 |
@@ -440,7 +440,7 @@ graph TD
 | GRH.DiscreteSeries.WeylTrace | 1 | 0 | 1 |
 | GRH.EulerMaclaurin | 51 | 51 | 0 |
 | GRH.Exp | 217 | 217 | 0 |
-| GRH.Field.Finite | 157 | 151 | 6 |
+| GRH.Field.Finite | 157 | 152 | 5 |
 | GRH.Field.Galois | 222 | 210 | 12 |
 | GRH.Field.InfiniteGalois | 29 | 21 | 8 |
 | GRH.Fourier.Euclidean | 26 | 0 | 26 |
@@ -456,7 +456,7 @@ graph TD
 | GRH.GaloisRep.Spherical | 7 | 1 | 6 |
 | GRH.Gamma | 229 | 229 | 0 |
 | GRH.General.Algebra.AdicRingHomExt | 25 | 0 | 25 |
-| GRH.General.Algebra.EmbeddingCount | 9 | 9 | 0 |
+| GRH.General.Algebra.EmbeddingCount | 10 | 10 | 0 |
 | GRH.General.Algebra.FittingDuality | 30 | 0 | 30 |
 | GRH.General.Algebra.GeneralisedIndex | 13 | 0 | 13 |
 | GRH.General.Algebra.InertResidue | 5 | 0 | 5 |
@@ -483,6 +483,7 @@ graph TD
 | GRH.General.Geometry.TensorPowers | 13 | 0 | 13 |
 | GRH.General.Groups.ArtinDefs | 18 | 0 | 18 |
 | GRH.General.Groups.CompactMean | 14 | 0 | 14 |
+| GRH.General.Groups.ExponentElement | 9 | 9 | 0 |
 | GRH.General.Groups.ResidualIrreducibility | 1 | 0 | 1 |
 | GRH.General.Groups.ValuationPair | 22 | 0 | 22 |
 | GRH.General.Groups.VirtualCharacters | 25 | 0 | 25 |
@@ -492,8 +493,8 @@ graph TD
 | GRH.General.LinearAlgebra.DetBound | 8 | 8 | 0 |
 | GRH.General.LinearAlgebra.ExpSurjective | 35 | 1 | 34 |
 | GRH.General.LinearAlgebra.ExtendColumns | 25 | 0 | 25 |
-| GRH.General.LinearAlgebra.HaarUnique | 38 | 0 | 38 |
-| GRH.General.LinearAlgebra.Hadamard | 16 | 16 | 0 |
+| GRH.General.LinearAlgebra.HaarUnique | 45 | 8 | 37 |
+| GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.LinearAlgebra.RestrictScalars | 58 | 58 | 0 |
@@ -501,7 +502,7 @@ graph TD
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
-| GRH.General.NumberTheory.ArithFrobenius | 8 | 7 | 1 |
+| GRH.General.NumberTheory.ArithFrobenius | 38 | 38 | 0 |
 | GRH.General.NumberTheory.ClassPigeonhole | 7 | 7 | 0 |
 | GRH.General.NumberTheory.CoefficientBox | 1 | 1 | 0 |
 | GRH.General.NumberTheory.Embeddings | 5 | 0 | 5 |
@@ -585,16 +586,16 @@ graph TD
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
 | GRH.NumberField.Dedekind | 164 | 141 | 23 |
-| GRH.NumberField.Discriminant | 29 | 13 | 16 |
+| GRH.NumberField.Discriminant | 29 | 14 | 15 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
 | GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
-| GRH.Padic.Cp | 55 | 38 | 17 |
+| GRH.Padic.Cp | 59 | 41 | 18 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hShift | 11 | 11 | 0 |
 | GRH.Padic.Cp.TkL2mCharpoly | 24 | 24 | 0 |
-| GRH.Padic.Numbers | 111 | 74 | 37 |
+| GRH.Padic.Numbers | 113 | 78 | 35 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
 | GRH.Padic.tkL3Roots | 4 | 4 | 0 |
 | GRH.Padic.Valuation | 148 | 135 | 13 |
@@ -614,7 +615,7 @@ graph TD
 | GRH.Proof.Columns.tkC2BudgetArith | 18 | 18 | 0 |
 | GRH.Proof.Columns.tkE2ModuleIndex | 1 | 0 | 1 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
-| GRH.Proof.Curve.ConjugateGenerator | 3 | 0 | 3 |
+| GRH.Proof.Curve.ConjugateGenerator | 4 | 2 | 2 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
 | GRH.Proof.Curve.DepthPairs | 3 | 0 | 3 |
 | GRH.Proof.Curve.FormalParameter | 3 | 1 | 2 |
@@ -667,7 +668,8 @@ graph TD
 | GRH.Proof.Filling.FillingTheorem | 33 | 32 | 1 |
 | GRH.Proof.Filling.p2oRamifyingInsert | 17 | 17 | 0 |
 | GRH.Proof.Filling.p2pGramTools | 21 | 21 | 0 |
-| GRH.Proof.Filling.PoincareSeries | 49 | 44 | 5 |
+| GRH.Proof.Filling.p2qBesselFrame | 34 | 34 | 0 |
+| GRH.Proof.Filling.PoincareSeries | 49 | 45 | 4 |
 | GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -693,7 +695,7 @@ graph TD
 | GRH.Proof.Seesaw.LiftChains | 8 | 6 | 2 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
-| GRH.Proof.Seesaw.tkE2LiftTyping | 1 | 0 | 1 |
+| GRH.Proof.Seesaw.tkE2LiftTyping | 3 | 2 | 1 |
 | GRH.Proof.Seesaw.UnitaryTame | 7 | 7 | 0 |
 | GRH.Proof.Seesaw.UnitaryWeights | 5 | 5 | 0 |
 | GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
@@ -702,7 +704,7 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 69 | 63 | 6 |
+| GRH.Proof.Trace.GoodIdempotent | 70 | 63 | 7 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 32 | 32 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
@@ -765,5 +767,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17522** | **13885** | **3637** |
+| **total** | **17608** | **13978** | **3630** |
 <!-- /blueprint-status -->
