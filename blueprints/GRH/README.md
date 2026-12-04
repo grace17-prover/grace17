@@ -356,7 +356,7 @@ graph TD
 | GRH.Algebra.LocalRings | 53 | 53 | 0 |
 | GRH.Algebra.NoetherianTower | 11 | 11 | 0 |
 | GRH.Algebra.PidSubmodules | 12 | 12 | 0 |
-| GRH.Analytic.Background | 18 | 15 | 3 |
+| GRH.Analytic.Background | 18 | 16 | 2 |
 | GRH.Analytic.Landau | 32 | 32 | 0 |
 | GRH.Analytic.Landau.tkE2Window | 10 | 10 | 0 |
 | GRH.Analytic.Landau.TkL2gMoments | 13 | 13 | 0 |
@@ -380,6 +380,7 @@ graph TD
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Analytic.TkL2bRpowMellin | 9 | 9 | 0 |
 | GRH.Analytic.TkL2nPoissonSums | 47 | 47 | 0 |
+| GRH.Analytic.TkL2sMaxModulus | 34 | 34 | 0 |
 | GRH.Bernoulli | 176 | 176 | 0 |
 | GRH.Calculus.Analytic | 94 | 89 | 5 |
 | GRH.Calculus.Frechet | 71 | 55 | 16 |
@@ -515,7 +516,8 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
-| GRH.GLn.SchurModule | 21 | 0 | 21 |
+| GRH.GLn.SchurMap | 63 | 63 | 0 |
+| GRH.GLn.SchurModule | 32 | 12 | 20 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -573,7 +575,7 @@ graph TD
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
 | GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
-| GRH.Padic.Cp | 54 | 36 | 18 |
+| GRH.Padic.Cp | 54 | 37 | 17 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
@@ -608,9 +610,8 @@ graph TD
 | GRH.Proof.Curve.JetDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.KatzDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.LiveSum | 1 | 0 | 1 |
-| GRH.Proof.Curve.PeriodChoice | 5 | 4 | 1 |
+| GRH.Proof.Curve.PeriodChoice | 5 | 3 | 2 |
 | GRH.Proof.Curve.PeriodDefs | 8 | 7 | 1 |
-| GRH.Proof.Curve.RootsSplit | 12 | 10 | 2 |
 | GRH.Proof.Curve.ThetaKernel | 0 | 0 | 0 |
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
@@ -744,5 +745,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16560** | **12875** | **3685** |
+| **total** | **16656** | **12975** | **3681** |
 <!-- /blueprint-status -->
