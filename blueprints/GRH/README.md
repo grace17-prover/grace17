@@ -305,13 +305,13 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 85 | 74 | 11 |
+| GRH.Adelic.Adeles | 84 | 72 | 12 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
-| GRH.Adelic.Adeles.CoprimeValuation | 39 | 6 | 33 |
+| GRH.Adelic.Adeles.CoprimeValuation | 39 | 4 | 35 |
 | GRH.Adelic.Adeles.FinitePlaceDensity | 11 | 0 | 11 |
 | GRH.Adelic.Adeles.IdeleHilbert90 | 12 | 0 | 12 |
-| GRH.Adelic.Adeles.LocalComponents | 32 | 15 | 17 |
+| GRH.Adelic.Adeles.LocalComponents | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.OneSidedPoisson | 5 | 0 | 5 |
 | GRH.Adelic.Adeles.RationalPoints | 20 | 0 | 20 |
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
@@ -338,9 +338,9 @@ graph TD
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
 | GRH.Adelic.Reduction.MinkowskiSecond | 18 | 0 | 18 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
-| GRH.Adelic.Unitary.CongruenceLevel | 52 | 37 | 15 |
+| GRH.Adelic.Unitary.CongruenceLevel | 46 | 28 | 18 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
-| GRH.Adelic.Unitary.SpaceDefs | 36 | 26 | 10 |
+| GRH.Adelic.Unitary.SpaceDefs | 19 | 6 | 13 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
 | GRH.Adelic.Witt.SpaceOperations | 13 | 1 | 12 |
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
@@ -487,7 +487,7 @@ graph TD
 | GRH.General.Groups.ValuationPair | 22 | 0 | 22 |
 | GRH.General.Groups.VirtualCharacters | 25 | 0 | 25 |
 | GRH.General.LinearAlgebra.AdelicRingDefs | 34 | 0 | 34 |
-| GRH.General.LinearAlgebra.BlockDeterminant | 33 | 31 | 2 |
+| GRH.General.LinearAlgebra.BlockDeterminant | 96 | 96 | 0 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
 | GRH.General.LinearAlgebra.DetBound | 8 | 8 | 0 |
 | GRH.General.LinearAlgebra.ExpSurjective | 35 | 1 | 34 |
@@ -552,7 +552,7 @@ graph TD
 | GRH.LSeries.TkL2cEuler | 22 | 22 | 0 |
 | GRH.LSeries.TkL2pMellinBounds | 22 | 22 | 0 |
 | GRH.LSeries.TkL2uIntSums | 30 | 30 | 0 |
-| GRH.LSeries.TkL2vPoisson | 33 | 30 | 3 |
+| GRH.LSeries.TkL2vPoisson | 43 | 40 | 3 |
 | GRH.LSeries.TkL4Mellin | 1 | 1 | 0 |
 | GRH.LSeries.Values | 33 | 19 | 14 |
 | GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
@@ -758,5 +758,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17209** | **13563** | **3646** |
+| **total** | **17244** | **13590** | **3654** |
 <!-- /blueprint-status -->
