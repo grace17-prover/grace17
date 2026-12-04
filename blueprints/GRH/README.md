@@ -305,13 +305,13 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 84 | 72 | 12 |
+| GRH.Adelic.Adeles | 98 | 88 | 10 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
-| GRH.Adelic.Adeles.CoprimeValuation | 39 | 4 | 35 |
+| GRH.Adelic.Adeles.CoprimeValuation | 39 | 6 | 33 |
 | GRH.Adelic.Adeles.FinitePlaceDensity | 11 | 0 | 11 |
 | GRH.Adelic.Adeles.IdeleHilbert90 | 12 | 0 | 12 |
-| GRH.Adelic.Adeles.LocalComponents | 18 | 0 | 18 |
+| GRH.Adelic.Adeles.LocalComponents | 32 | 15 | 17 |
 | GRH.Adelic.Adeles.OneSidedPoisson | 5 | 0 | 5 |
 | GRH.Adelic.Adeles.RationalPoints | 20 | 0 | 20 |
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
@@ -338,9 +338,9 @@ graph TD
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
 | GRH.Adelic.Reduction.MinkowskiSecond | 18 | 0 | 18 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
-| GRH.Adelic.Unitary.CongruenceLevel | 46 | 28 | 18 |
+| GRH.Adelic.Unitary.CongruenceLevel | 52 | 37 | 15 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
-| GRH.Adelic.Unitary.SpaceDefs | 19 | 6 | 13 |
+| GRH.Adelic.Unitary.SpaceDefs | 36 | 26 | 10 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
 | GRH.Adelic.Witt.SpaceOperations | 13 | 1 | 12 |
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
@@ -518,13 +518,14 @@ graph TD
 | GRH.General.PadicPlace | 4 | 1 | 3 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
 | GRH.GLn.Branching | 7 | 0 | 7 |
+| GRH.GLn.DetRegular | 22 | 22 | 0 |
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
 | GRH.GLn.MinorWeight | 9 | 9 | 0 |
 | GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 87 | 69 | 18 |
+| GRH.GLn.SchurModule | 88 | 70 | 18 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -601,7 +602,7 @@ graph TD
 | GRH.Polynomial.Multivariate | 114 | 114 | 0 |
 | GRH.Polynomial.PowerSeries | 181 | 179 | 2 |
 | GRH.Polynomial.Univariate | 154 | 154 | 0 |
-| GRH.Proof.Columns.ChainValuation | 21 | 15 | 6 |
+| GRH.Proof.Columns.ChainValuation | 17 | 13 | 4 |
 | GRH.Proof.Columns.ColumnDefs | 3 | 3 | 0 |
 | GRH.Proof.Columns.JetExponentBound | 7 | 0 | 7 |
 | GRH.Proof.Columns.LocalStatement | 5 | 0 | 5 |
@@ -659,9 +660,10 @@ graph TD
 | GRH.Proof.Exchange.tkP1fBranchArith | 30 | 30 | 0 |
 | GRH.Proof.Exchange.tkS3ChainAlgebra | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkS3ChainBase | 0 | 0 | 0 |
-| GRH.Proof.Filling.FillingTheorem | 29 | 28 | 1 |
+| GRH.Proof.Filling.FillingTheorem | 33 | 32 | 1 |
+| GRH.Proof.Filling.p2oRamifyingInsert | 13 | 12 | 1 |
 | GRH.Proof.Filling.PoincareSeries | 49 | 44 | 5 |
-| GRH.Proof.Filling.tkH4ColumnForms | 35 | 35 | 0 |
+| GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
 | GRH.Proof.Forward.Characters | 0 | 0 | 0 |
@@ -758,5 +760,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17244** | **13590** | **3654** |
+| **total** | **17332** | **13690** | **3642** |
 <!-- /blueprint-status -->
