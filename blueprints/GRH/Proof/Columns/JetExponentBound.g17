@@ -170,16 +170,227 @@ theorem IsCollision.ne_odd_dvd (P D p ev τ e : Set)
 proof
   sorry
 
--- JetExponentBound.lean, Data.collisionSum_le: if every collision (τ, e)
--- outside S has e ≥ o, the collision sum is at most 2 f a/p^o.
-theorem collisionSum.le (P D p S : Set, o : Nat)
-  requires data : Data(P, D)
-  requires prime : p ∈ ℕ ∧ Prime(p)
-  requires late : ∀ τ ∈ dataPlaces(P, D), ∀ e ∈ ℕ, IsCollision(P, D, p, S, τ, e) → o ≤ e
-  shows (collisionSum(P, D, p, S):R) ≤
-    R[2 * realNat(dataF(P, D)) * realNat(dataA(P, D)) / realNat(pow(p, o))]
+-- Section: The geometric tail e ↦ [o ≤ e] A r^e
+-- The naturals e ≥ o and the shift k ↦ k + o onto them.
+def p2rAbove (o : Nat) : Set := { e ∈ ℕ | o ≤ e }
+
+defgraph p2rShift (o : Nat) (n ∈ ℕ) : p2rAbove(o) := n + o
 proof
-  sorry
+  have nNat := natural.member at n with member
+  have sumNat : n + o ∈ ℕ by typecheck
+  have le : o ≤ n + o by arith
+  apply p2rAbove.membership.backward
+  exact ⟨sumNat, le⟩
+
+theorem p2rShift.bijective (o : Nat)
+  shows BijectiveBetween(p2rShift(o), ℕ, p2rAbove(o))
+proof
+  have function := p2rShift.function at o
+  have injective : InjectiveBetween(p2rShift(o), ℕ, p2rAbove(o))
+    refine ⟨function, ?_⟩
+    intros x hx y hy z hz rx ry
+    have vx := FunctionBetween.apply_value with function, hx, rx
+    have vy := FunctionBetween.apply_value with function, hy, ry
+    rw (p2rShift.value at o, x with hx) at vx
+    rw (p2rShift.value at o, y with hy) at vy
+    have xNat := natural.member at x with hx
+    have yNat := natural.member at y with hy
+    rw ← vy at vx
+    arith
+  have surjective : SurjectiveBetween(p2rShift(o), ℕ, p2rAbove(o))
+    refine ⟨function, ?_⟩
+    intros z hz
+    obtain ⟨zIn, le⟩ := p2rAbove.membership.forward with hz
+    have zNat := natural.member at z with zIn
+    have dNat : z - o ∈ ℕ by typecheck
+    refine ⟨z - o, dNat, ?_⟩
+    have r := FunctionBetween.relates_apply with function, dNat
+    rw (p2rShift.value at o, z - o with dNat) at r
+    have back : z - o + o = z := sub.add_cancel with le
+    rw back at r
+    exact r
+  exact ⟨injective, surjective⟩
+
+-- [o ≤ e] A r^e.
+def p2rTailValue (A r : Real, o e : Nat) : Set :=
+  ⋃({ v ∈ ℝ | (o ≤ e ∧ v = R[A * r ^ e]) ∨ (¬(o ≤ e) ∧ v = realZero) })
+
+theorem p2rTailValue.above (A r : Real, o e : Nat)
+  requires le : o ≤ e
+  shows p2rTailValue(A, r, o, e) = R[A * r ^ e]
+proof
+  have vReal : R[A * r ^ e] ∈ ℝ by typecheck
+  unfold p2rTailValue
+  apply union.of_unique
+  . refine ⟨vReal, ?_⟩
+    left
+    exact ⟨le, rfl⟩
+  . intros v hv
+    obtain ⟨_, alternatives⟩ := hv
+    rcases alternatives with ⟨_, vValue⟩ | ⟨notLe, _⟩
+    . exact vValue
+    . exfalso
+      exact notLe with le
+
+theorem p2rTailValue.below (A r : Real, o e : Nat)
+  requires notLe : ¬(o ≤ e)
+  shows p2rTailValue(A, r, o, e) = realZero
+proof
+  have zeroReal : realZero ∈ ℝ by typecheck
+  unfold p2rTailValue
+  apply union.of_unique
+  . refine ⟨zeroReal, ?_⟩
+    right
+    exact ⟨notLe, rfl⟩
+  . intros v hv
+    obtain ⟨_, alternatives⟩ := hv
+    rcases alternatives with ⟨le, _⟩ | ⟨_, vValue⟩
+    . exfalso
+      exact notLe with le
+    . exact vValue
+
+defgraph p2rTail (A r : Real, o : Nat) (e ∈ ℕ) : ℝ := p2rTailValue(A, r, o, e)
+proof
+  have eNat := natural.member at e with member
+  by_cases le : o ≤ e
+  . rw p2rTailValue.above with le
+    typecheck
+  . rw p2rTailValue.below with le
+    typecheck
+
+defgraph p2rGeom (r : Real) (k ∈ ℕ) : ℝ := R[r ^ k]
+proof
+  have kNat := natural.member at k with member
+  typecheck
+
+defgraph p2rGeomScaled (A r : Real, o : Nat) (k ∈ ℕ) : ℝ := R[A * r ^ o * r ^ k]
+proof
+  have kNat := natural.member at k with member
+  typecheck
+
+-- Σ_e [o ≤ e] A r^e = A r^o/(1 − r) for 0 ≤ r < 1 (the geometric series
+-- pushed along k ↦ k + o and extended by zero).
+theorem p2r.tail_hasSum (A r : Real, o : Nat)
+  requires nonneg : realZero ≤ r
+  requires small : r < realOne
+  shows RealHasSum(p2rTail(A, r, o), ℕ, R[A * r ^ o * (1 / (1 - r))])
+proof
+  have terms : ∀ n ∈ ℕ, p2rGeom(r)(n) = R[r ^ n]
+    intros n hn
+    exact p2rGeom.value at r, n with hn
+  have geo := RealHasSum.geometric at p2rGeom(r), r with nonneg, small, terms
+  have values : ∀ i ∈ ℕ, p2rGeom(r)(i) ∈ ℝ
+    intros i hi
+    have iNat := natural.member at i with hi
+    rw p2rGeom.value at r, i with hi
+    typecheck
+  have product : ∀ i ∈ ℕ, p2rGeomScaled(A, r, o)(i) = R[(A * r ^ o) * p2rGeom(r)(i)]
+    intros i hi
+    rw p2rGeomScaled.value at A, r, o, i with hi
+    rw p2rGeom.value at r, i with hi
+  have scaled := RealHasSum.mul_left at p2rGeom(r), p2rGeomScaled(A, r, o), ℕ, R[A * r ^ o],
+    R[1 / (1 - r)] with values, product, geo
+  have composite : ∀ i ∈ ℕ, p2rGeomScaled(A, r, o)(i) = p2rTail(A, r, o)(p2rShift(o)(i))
+    intros i hi
+    have iNat := natural.member at i with hi
+    rw p2rGeomScaled.value at A, r, o, i with hi
+    rw p2rShift.value at o, i with hi
+    have sumIn : i + o ∈ ℕ by typecheck
+    rw p2rTail.value at A, r, o, i + o with sumIn
+    have le : o ≤ i + o by arith
+    rw p2rTailValue.above with le
+    have monoid := realMul.monoid
+    have rIn : r ∈ ℝ by typecheck
+    have sum := monoidPow.add at ℝ, realMul, realOne, r, i, o with monoid, rIn
+    rw sum
+    ring
+  unfold RealHasSum at scaled
+  have pushed := HasSum.reindex_push with (p2rShift.bijective at o), composite, scaled
+  obtain ⟨ab, carrier, _, one⟩ := realAdditiveGroup.parts
+  have top := realAdditiveGroup.topological
+  have inside : p2rAbove(o) ⊆ ℕ
+    intros i hi
+    obtain ⟨iIn, _⟩ := p2rAbove.membership.forward with hi
+    exact iIn
+  have onJ : ∀ i ∈ p2rAbove(o), p2rTail(A, r, o)(i) = p2rTail(A, r, o)(i)
+    intros i hi
+    rfl
+  have offJ : ∀ i ∈ ℕ, i ∉ p2rAbove(o) → p2rTail(A, r, o)(i) = Group.one(realAdditiveGroup)
+    intros i hi out
+    have iNat := natural.member at i with hi
+    rw one
+    rw p2rTail.value at A, r, o, i with hi
+    have notLe : ¬(o ≤ i)
+      intro le
+      apply out
+      apply p2rAbove.membership.backward
+      exact ⟨hi, le⟩
+    exact p2rTailValue.below with notLe
+  have values2 : ∀ i ∈ p2rAbove(o), p2rTail(A, r, o)(i) ∈ Group.carrier(realAdditiveGroup)
+    intros i hi
+    rw carrier
+    have iIn := inside with i, hi
+    have function := p2rTail.function at A, r, o
+    exact FunctionBetween.apply_closed with function, iIn
+  have iff := HasSum.subset_iff at realAdditiveGroup, realLine, p2rTail(A, r, o),
+    p2rTail(A, r, o), ℕ, p2rAbove(o), R[A * r ^ o * (1 / (1 - r))] with top, ab, inside, onJ,
+    offJ, values2
+  unfold RealHasSum
+  exact iff.forward with pushed
+
+-- x y = 1 gives xⁿ yⁿ = 1.
+theorem p2r.pow_mul_pow (x y : Real, n : Nat)
+  requires xy : R[x * y] = (1:R)
+  shows R[x ^ n * y ^ n] = (1:R)
+proof
+  have monoid := realMul.monoid
+  have xIn : x ∈ ℝ by typecheck
+  have yIn : y ∈ ℝ by typecheck
+  induction n
+  | zero =>
+    rw (monoidPow.zero at realMul, realOne, x)
+    rw (monoidPow.zero at realMul, realOne, y)
+    ring
+  | k + 1 using ih =>
+    rw (monoidPow.succ_right at ℝ, realMul, realOne, x, k with monoid, xIn)
+    rw (monoidPow.succ_right at ℝ, realMul, realOne, y, k with monoid, yIn)
+    have xk : R[x ^ k] ∈ ℝ by typecheck
+    have yk : R[y ^ k] ∈ ℝ by typecheck
+    have reorder : R[(x ^ k * x) * (y ^ k * y)] = R[(x ^ k * y ^ k) * (x * y)] by ring
+    rw reorder
+    rw ih
+    rw xy
+    ring
+
+-- A/p^e = A (1/p)^e for p > 0.
+theorem p2r.div_pow_eq (A : Real, p e : Nat)
+  requires pPos : (0:R) < realNat(p)
+  shows R[A / realNat(pow(p, e))] = R[A * (1 / realNat(p)) ^ e]
+proof
+  have pNonzero : realNat(p) ≠ (0:R) by linarith
+  have pOne : (1:N) ≤ p by
+    by_contra small
+    have zero : p = (0:N) by arith
+    rw zero at pPos
+    rw realNat.zero at pPos
+    linarith
+  have powOne := pow.ge_one at p, e with pOne
+  have powNat := pow.closed at p, e
+  have powR := realNat.le_of_natural_le with powOne
+  rw realNat.one at powR
+  have powNonzero : realNat(pow(p, e)) ≠ (0:R) by linarith
+  have unit := realDiv.mul_right at (1:R), realNat(p) with pNonzero
+  have prod := p2r.pow_mul_pow at R[1 / realNat(p)], realNat(p), e with unit
+  have powEq := tkP.realNat_pow at p, e
+  have cross : R[(A * (1 / realNat(p)) ^ e) * realNat(pow(p, e))] = A by
+    rw powEq
+    have reorder : R[(A * (1 / realNat(p)) ^ e) * realNat(p) ^ e] =
+        R[A * ((1 / realNat(p)) ^ e * realNat(p) ^ e)] by ring
+    rw reorder
+    rw prod
+    ring
+  have eq := realDiv.of_mul_right with powNonzero, cross
+  rw eq
 
 -- Section: Helpers for the collision bound
 -- The graphs of the collision values and terms, applied.
@@ -237,6 +448,77 @@ proof
     cc
   have mapped : (τ, realTsum(collisionValues(P, D, p, ev, τ), ℕ)) ∈ collisionTerms(P, D, p, ev)
     by simp [collisionTerms]
+  exact coefficientGraph.apply with shape, total, functional, hτ, mapped
+
+-- The two values of a collision value.
+theorem p2r.collisionValue.of_collision (P D p ev τ e : Set)
+  requires pNat : p ∈ ℕ
+  requires eNat : e ∈ ℕ
+  requires aNat : dataA(P, D) ∈ ℕ
+  requires coll : IsCollision(P, D, p, ev, τ, e)
+  shows collisionValue(P, D, p, ev, τ, e) = R[realNat(dataA(P, D)) / realNat(pow(p, e))]
+proof
+  have pN : Nat(p) by typecheck
+  have eN : Nat(e) by typecheck
+  have aN : Nat(dataA(P, D)) by typecheck
+  have qReal : R[realNat(dataA(P, D)) / realNat(pow(p, e))] ∈ ℝ by typecheck
+  unfold collisionValue
+  apply union.of_unique
+  . refine ⟨qReal, ?_⟩
+    left
+    exact ⟨coll, rfl⟩
+  . intros v hv
+    obtain ⟨_, alternatives⟩ := hv
+    rcases alternatives with ⟨_, vValue⟩ | ⟨notColl, _⟩
+    . exact vValue
+    . exfalso
+      exact notColl with coll
+
+theorem p2r.collisionValue.of_not (P D p ev τ e : Set)
+  requires coll : ¬IsCollision(P, D, p, ev, τ, e)
+  shows collisionValue(P, D, p, ev, τ, e) = realZero
+proof
+  have zeroReal : realZero ∈ ℝ by typecheck
+  unfold collisionValue
+  apply union.of_unique
+  . refine ⟨zeroReal, ?_⟩
+    right
+    exact ⟨coll, rfl⟩
+  . intros v hv
+    obtain ⟨_, alternatives⟩ := hv
+    rcases alternatives with ⟨isColl, _⟩ | ⟨_, vValue⟩
+    . exfalso
+      exact coll with isColl
+    . exact vValue
+
+-- The constant family τ ↦ c on F.
+def p2rConst (F c : Set) : Set := { (τ, c) | τ ∈ F }
+
+theorem p2rConst.apply (F c τ : Set)
+  requires hτ : τ ∈ F
+  shows p2rConst(F, c)(τ) = c
+proof
+  have shape : ∀ q ∈ p2rConst(F, c), ∃ a ∈ F, ∃ b, q = (a, b) by
+    intros q hq
+    simp [p2rConst] at hq
+    obtain ⟨k, kIn, eq⟩ := hq
+    rw ← eq
+    exact ⟨k, kIn, c, rfl⟩
+  have total : ∀ a ∈ F, ∃ b, (a, b) ∈ p2rConst(F, c) by
+    intros a aIn
+    refine ⟨c, ?_⟩
+    simp [p2rConst]
+  have functional : ∀ a, ∀ b, ∀ d, (a, b) ∈ p2rConst(F, c) → (a, d) ∈ p2rConst(F, c) → b = d by
+    intros a b d ab ad
+    simp [p2rConst] at ab
+    simp [p2rConst] at ad
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨l, _, adEq⟩ := ad
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨la, ld⟩ := orderedPair.injective with adEq
+    cc
+  have mapped : (τ, c) ∈ p2rConst(F, c) by
+    simp [p2rConst]
   exact coefficientGraph.apply with shape, total, functional, hτ, mapped
 
 -- A collision value is a/p^e or 0, a real at least 0 (p ≥ 1).
@@ -416,6 +698,186 @@ theorem p2r.loss_arith (MC B2 G : Real)
 proof
   have scaled := realLe.mul_right_of_nonnegative at R[2], B2, G with b2, g
   linarith
+
+-- JetExponentBound.lean, Data.collisionSum_le: if every collision (τ, e)
+-- outside S has e ≥ o, the collision sum is at most 2 f a/p^o.
+theorem collisionSum.le (P D p S : Set, o : Nat)
+  requires data : Data(P, D)
+  requires prime : p ∈ ℕ ∧ Prime(p)
+  requires late : ∀ τ ∈ dataPlaces(P, D), ∀ e ∈ ℕ, IsCollision(P, D, p, S, τ, e) → o ≤ e
+  shows (collisionSum(P, D, p, S):R) ≤
+    R[2 * realNat(dataF(P, D)) * realNat(dataA(P, D)) / realNat(pow(p, o))]
+proof
+  have dataCopy := data
+  obtain ⟨params, record, _⟩ := dataCopy
+  have primeCopy := prime
+  obtain ⟨pNat, pPrime⟩ := primeCopy
+  have pN : Nat(p) by typecheck
+  have aT : Nat(dataA(P, D)) by typecheck
+  have aNat : dataA(P, D) ∈ ℕ by typecheck
+  have fT : Nat(dataF(P, D)) by typecheck
+  have two := Prime.two_le with pPrime
+  have pOne : (1:N) ≤ p by arith
+  have pR := realNat.le_of_natural_le at (2:N), p with two
+  have twoR := realNumeral.nat at (2:N)
+  rw ← twoR at pR
+  have pPos : (0:R) < realNat(p) by linarith
+  have pNonzero : realNat(p) ≠ (0:R) by linarith
+  -- r = 1/p: 0 ≤ r ≤ 1/2
+  have oneNonneg : (0:R) ≤ (1:R) by linarith
+  have rNonneg : (0:R) ≤ R[1 / realNat(p)] by
+    have divLe := realLe.divide_positive with oneNonneg, pPos
+    rw realDiv.zero_left at divLe
+    exact divLe
+  have unit := realDiv.mul_right at (1:R), realNat(p) with pNonzero
+  have twoScaled := realLe.mul_left_of_nonnegative at R[2], realNat(p), R[1 / realNat(p)] with
+    pR, rNonneg
+  have rReal : R[1 / realNat(p)] ∈ ℝ by typecheck
+  have rpEq : R[1 / realNat(p) * realNat(p)] = R[realNat(p) * (1 / realNat(p))] by ring
+  rw ← rpEq at twoScaled
+  rw unit at twoScaled
+  have rHalf : R[2 * (1 / realNat(p))] ≤ (1:R) by
+    have c : R[1 / realNat(p) * 2] = R[2 * (1 / realNat(p))] by ring
+    rw ← c
+    exact twoScaled
+  have rSmall : R[1 / realNat(p)] < realOne by linarith
+  have rNonneg0 : realZero ≤ R[1 / realNat(p)] by linarith
+  have sum := p2r.tail_hasSum at realNat(dataA(P, D)), R[1 / realNat(p)], o with rNonneg0,
+    rSmall
+  -- 1/(1 − r) ≤ 2
+  have tPos : (0:R) < R[1 - 1 / realNat(p)] by linarith
+  have tNonzero : R[1 - 1 / realNat(p)] ≠ (0:R) by linarith
+  have tUnit := realDiv.mul_left at (1:R), R[1 - 1 / realNat(p)] with tNonzero
+  have tInvNonneg : (0:R) ≤ R[1 / (1 - 1 / realNat(p))] by
+    have divLe := realLe.divide_positive with oneNonneg, tPos
+    rw realDiv.zero_left at divLe
+    exact divLe
+  have tHalf : R[1 / 2] ≤ R[1 - 1 / realNat(p)] by linarith
+  have tScaled := realLe.mul_right_of_nonnegative at R[1 / 2], R[1 - 1 / realNat(p)],
+    R[1 / (1 - 1 / realNat(p))] with tHalf, tInvNonneg
+  rw tUnit at tScaled
+  have invTwo : R[1 / (1 - 1 / realNat(p))] ≤ R[2] by
+    have half : R[1 / 2 * (1 / (1 - 1 / realNat(p)))] =
+        R[(1 / (1 - 1 / realNat(p))) * (1 / 2)] by ring
+    rw half at tScaled
+    have twoNonzero : R[2] ≠ (0:R) by linarith
+    have halfVal := realDiv.mul_right at (1:R), R[2] with twoNonzero
+    have scaled2 := realLe.mul_right_of_nonnegative at
+      R[(1 / (1 - 1 / realNat(p))) * (1 / 2)], (1:R), R[2] with tScaled, (by linarith)
+    have back : R[(1 / (1 - 1 / realNat(p))) * (1 / 2) * 2] = R[(1 / (1 - 1 / realNat(p))) *
+        ((1 / 2) * 2)] by ring
+    rw back at scaled2
+    rw halfVal at scaled2
+    linarith
+  have aNonneg := realNat.nonnegative at dataA(P, D)
+  have powNonneg := realPow.nonnegative at R[1 / realNat(p)], o with rNonneg
+  have arNonneg := realMulValue.nonnegative at realNat(dataA(P, D)), R[(1 / realNat(p)) ^ o]
+    with aNonneg, powNonneg
+  have sBound := realLe.mul_left_of_nonnegative at R[1 / (1 - 1 / realNat(p))], R[2],
+    R[realNat(dataA(P, D)) * (1 / realNat(p)) ^ o] with invTwo, arNonneg
+  -- each place contributes at most 2 a r^o
+  have termBound : ∀ τ ∈ dataPlaces(P, D),
+      collisionTerms(P, D, p, S)(τ) ≤ R[realNat(dataA(P, D)) * (1 / realNat(p)) ^ o * 2]
+    intros τ hτ
+    rw p2r.collisionTerms_apply with hτ
+    have values : ∀ e ∈ ℕ, collisionValues(P, D, p, S, τ)(e) ∈ ℝ
+      intros e he
+      rw p2r.collisionValues_apply with he
+      obtain ⟨vReal, _⟩ := p2r.collisionValue_nonneg at P, D, p, S, τ, e with pNat, he, pOne,
+        aNat
+      exact vReal
+    have nonnegs : ∀ e ∈ ℕ, realZero ≤ collisionValues(P, D, p, S, τ)(e)
+      intros e he
+      rw p2r.collisionValues_apply with he
+      obtain ⟨_, vNonneg⟩ := p2r.collisionValue_nonneg at P, D, p, S, τ, e with pNat, he, pOne,
+        aNat
+      exact vNonneg
+    have bound : ∀ e ∈ ℕ, abs(collisionValues(P, D, p, S, τ)(e)) ≤
+        p2rTail(realNat(dataA(P, D)), R[1 / realNat(p)], o)(e)
+      intros e he
+      have eNat := natural.member at e with he
+      rw p2r.collisionValues_apply with he
+      obtain ⟨vReal, vNonneg⟩ := p2r.collisionValue_nonneg at P, D, p, S, τ, e with pNat, he,
+        pOne, aNat
+      have vNonneg0 : (0:R) ≤ collisionValue(P, D, p, S, τ, e) by linarith
+      rw abs.of_nonnegative with vNonneg0
+      rw p2rTail.value at realNat(dataA(P, D)), R[1 / realNat(p)], o, e with he
+      by_cases coll : IsCollision(P, D, p, S, τ, e)
+      . have le := late with τ, hτ, e, he, coll
+        rw p2rTailValue.above with le
+        rw p2r.collisionValue.of_collision with pNat, he, aNat, coll
+        rw p2r.div_pow_eq with pPos
+        linarith
+      . rw p2r.collisionValue.of_not with coll
+        have tailNonneg : (0:R) ≤ p2rTailValue(realNat(dataA(P, D)), R[1 / realNat(p)], o, e) by
+          by_cases le : o ≤ e
+          . rw p2rTailValue.above with le
+            have pe := realPow.nonnegative at R[1 / realNat(p)], e with rNonneg
+            exact realMulValue.nonnegative with aNonneg, pe
+          . rw p2rTailValue.below with le
+            linarith
+        linarith
+    have sIn := RealHasSum.real with sum
+    have summable : RealSummable(p2rTail(realNat(dataA(P, D)), R[1 / realNat(p)], o), ℕ)
+      have sumCopy := sum
+      unfold RealHasSum at sumCopy
+      unfold RealSummable
+      obtain ⟨_, carrier, _, _⟩ := realAdditiveGroup.parts
+      have sInC : R[realNat(dataA(P, D)) * (1 / realNat(p)) ^ o *
+          (1 / (1 - 1 / realNat(p)))] ∈ Group.carrier(realAdditiveGroup) by
+        rw carrier
+        exact sIn
+      exact ⟨R[realNat(dataA(P, D)) * (1 / realNat(p)) ^ o * (1 / (1 - 1 / realNat(p)))], sInC,
+        sumCopy⟩
+    obtain ⟨_, absLe⟩ := RealSummable.of_abs_le with values, bound, summable
+    rw RealHasSum.tsum_eq with sum at absLe
+    have tNonneg := realTsum.nonneg with values, nonnegs
+    have tNonneg0 : (0:R) ≤ realTsum(collisionValues(P, D, p, S, τ), ℕ) by linarith
+    rw abs.of_nonnegative with tNonneg0 at absLe
+    have reorder : R[realNat(dataA(P, D)) * (1 / realNat(p)) ^ o * (1 / (1 - 1 / realNat(p)))]
+        = R[(1 / (1 - 1 / realNat(p))) * (realNat(dataA(P, D)) * (1 / realNat(p)) ^ o)] by ring
+    rw reorder at absLe
+    have reorder2 : R[2 * (realNat(dataA(P, D)) * (1 / realNat(p)) ^ o)] =
+        R[realNat(dataA(P, D)) * (1 / realNat(p)) ^ o * 2] by ring
+    rw reorder2 at sBound
+    exact realLe.transitive with absLe, sBound
+  -- sum over the places
+  have recordCopy := record
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, sNat, _⟩ := recordCopy
+  have sT : Nat(D.s) by typecheck
+  have nNat := tkP.levelN1_natural at P, D.s with params
+  have finite := tkP.unitResidues_finite at levelN1(P, D.s)
+  have placesFinite : Finite(dataPlaces(P, D)) by
+    unfold dataPlaces
+    unfold places
+    exact finite
+  have cReal : R[realNat(dataA(P, D)) * (1 / realNat(p)) ^ o * 2] ∈ ℝ by typecheck
+  have constTerms : ∀ τ ∈ dataPlaces(P, D),
+      p2rConst(dataPlaces(P, D), R[realNat(dataA(P, D)) * (1 / realNat(p)) ^ o * 2])(τ) =
+        R[realNat(dataA(P, D)) * (1 / realNat(p)) ^ o * 2]
+    intros τ hτ
+    exact p2rConst.apply with hτ
+  have le : ∀ τ ∈ dataPlaces(P, D), collisionTerms(P, D, p, S)(τ) ≤
+      p2rConst(dataPlaces(P, D), R[realNat(dataA(P, D)) * (1 / realNat(p)) ^ o * 2])(τ)
+    intros τ hτ
+    rw p2rConst.apply with hτ
+    exact termBound with τ, hτ
+  have mono := realFiniteSum.mono_fun with placesFinite, le
+  rw tkS4.realFiniteSum_const with placesFinite, cReal, constTerms at mono
+  have fEq : realNat(cardinality(dataPlaces(P, D))) = realNat(dataF(P, D)) by
+    unfold dataF
+    rfl
+  rw fEq at mono
+  have target := realDiv.mul_numerator_left at R[2 * realNat(dataF(P, D))], realNat(dataA(P, D)),
+    realNat(pow(p, o))
+  rw target
+  rw p2r.div_pow_eq with pPos
+  unfold collisionSum
+  have same : R[realNat(dataF(P, D)) * (realNat(dataA(P, D)) * (1 / realNat(p)) ^ o * 2)] =
+      R[2 * realNat(dataF(P, D)) * (realNat(dataA(P, D)) * (1 / realNat(p)) ^ o)] by ring
+  rw same at mono
+  exact mono
 
 -- JetExponentBound.lean, Data.mul_collisionSum_le_loss: for p < x₁
 -- non-split and not served, m · collisionSum(p, ∅) ≤ loss(p).
