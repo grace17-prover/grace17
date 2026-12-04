@@ -621,7 +621,7 @@ graph TD
 | GRH.Proof.Curve.LiveSum | 1 | 0 | 1 |
 | GRH.Proof.Curve.PeriodChoice | 5 | 4 | 1 |
 | GRH.Proof.Curve.PeriodDefs | 8 | 7 | 1 |
-| GRH.Proof.Curve.RootsSplit | 36 | 35 | 1 |
+| GRH.Proof.Curve.RootsSplit | 42 | 42 | 0 |
 | GRH.Proof.Curve.ThetaKernel | 0 | 0 | 0 |
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
@@ -655,6 +655,7 @@ graph TD
 | GRH.Proof.Endgame.tkLWindow | 1 | 1 | 0 |
 | GRH.Proof.Endgame.tkMHBounds | 24 | 24 | 0 |
 | GRH.Proof.Exchange.DefiniteChain | 22 | 20 | 2 |
+| GRH.Proof.Exchange.GridMatch | 34 | 34 | 0 |
 | GRH.Proof.Exchange.GridParameters | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkP1fBranchArith | 30 | 30 | 0 |
 | GRH.Proof.Exchange.tkS3ChainAlgebra | 0 | 0 | 0 |
@@ -697,7 +698,7 @@ graph TD
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 69 | 63 | 6 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
-| GRH.Proof.Trace.RowHarmonics | 13 | 12 | 1 |
+| GRH.Proof.Trace.RowHarmonics | 32 | 32 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
 | GRH.Proof.Trace.tkP1dPick | 5 | 5 | 0 |
 | GRH.Proof.Trace.tkVHecke | 2 | 0 | 2 |
@@ -758,5 +759,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17133** | **13476** | **3657** |
+| **total** | **17192** | **13537** | **3655** |
 <!-- /blueprint-status -->
