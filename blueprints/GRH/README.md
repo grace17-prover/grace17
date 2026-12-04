@@ -305,7 +305,7 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 85 | 74 | 11 |
+| GRH.Adelic.Adeles | 98 | 88 | 10 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
 | GRH.Adelic.Adeles.CoprimeValuation | 39 | 6 | 33 |
@@ -527,7 +527,7 @@ graph TD
 | GRH.GLn.MinorWeight | 9 | 9 | 0 |
 | GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 88 | 70 | 18 |
+| GRH.GLn.SchurModule | 99 | 82 | 17 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -555,7 +555,7 @@ graph TD
 | GRH.LSeries.TkL2cEuler | 22 | 22 | 0 |
 | GRH.LSeries.TkL2pMellinBounds | 22 | 22 | 0 |
 | GRH.LSeries.TkL2uIntSums | 30 | 30 | 0 |
-| GRH.LSeries.TkL2vPoisson | 108 | 107 | 1 |
+| GRH.LSeries.TkL2vPoisson | 107 | 106 | 1 |
 | GRH.LSeries.TkL4Mellin | 1 | 1 | 0 |
 | GRH.LSeries.Values | 33 | 19 | 14 |
 | GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
@@ -565,7 +565,7 @@ graph TD
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
 | GRH.Measure.Bochner | 239 | 214 | 25 |
 | GRH.Measure.ChangeOfVariables | 30 | 4 | 26 |
-| GRH.Measure.Gaussian | 1 | 0 | 1 |
+| GRH.Measure.Gaussian | 23 | 23 | 0 |
 | GRH.Measure.Haar | 56 | 3 | 53 |
 | GRH.Measure.Lebesgue | 192 | 163 | 29 |
 | GRH.Measure.LIntegral | 226 | 216 | 10 |
@@ -659,12 +659,14 @@ graph TD
 | GRH.Proof.Endgame.tkLWindow | 1 | 1 | 0 |
 | GRH.Proof.Endgame.tkMHBounds | 24 | 24 | 0 |
 | GRH.Proof.Exchange.DefiniteChain | 22 | 20 | 2 |
+| GRH.Proof.Exchange.GridMatch | 34 | 34 | 0 |
 | GRH.Proof.Exchange.GridParameters | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkP1fBranchArith | 30 | 30 | 0 |
 | GRH.Proof.Exchange.tkS3ChainAlgebra | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkS3ChainBase | 0 | 0 | 0 |
 | GRH.Proof.Filling.FillingTheorem | 33 | 32 | 1 |
-| GRH.Proof.Filling.p2oRamifyingInsert | 13 | 12 | 1 |
+| GRH.Proof.Filling.p2oRamifyingInsert | 17 | 17 | 0 |
+| GRH.Proof.Filling.p2pGramTools | 21 | 21 | 0 |
 | GRH.Proof.Filling.PoincareSeries | 49 | 44 | 5 |
 | GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
@@ -702,7 +704,7 @@ graph TD
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 69 | 63 | 6 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
-| GRH.Proof.Trace.RowHarmonics | 13 | 12 | 1 |
+| GRH.Proof.Trace.RowHarmonics | 32 | 32 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
 | GRH.Proof.Trace.tkP1dPick | 5 | 5 | 0 |
 | GRH.Proof.Trace.tkVHecke | 2 | 0 | 2 |
@@ -763,5 +765,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17419** | **13778** | **3641** |
+| **total** | **17542** | **13906** | **3636** |
 <!-- /blueprint-status -->
