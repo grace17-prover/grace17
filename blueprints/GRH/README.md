@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 75 | 63 | 12 |
+| GRH.Adelic.QuotientMeasure | 77 | 65 | 12 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -428,7 +428,7 @@ graph TD
 | GRH.DiscreteSeries.Holomorphic | 17 | 0 | 17 |
 | GRH.DiscreteSeries.JointHarmonic | 45 | 31 | 14 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
-| GRH.DiscreteSeries.RegularRep | 5 | 0 | 5 |
+| GRH.DiscreteSeries.RegularRep | 7 | 0 | 7 |
 | GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
 | GRH.DiscreteSeries.RightDerivatives | 8 | 0 | 8 |
 | GRH.DiscreteSeries.Rigidity | 23 | 0 | 23 |
@@ -706,10 +706,10 @@ graph TD
 | GRH.SiegelWeil.MassRatio | 1 | 0 | 1 |
 | GRH.SpecialFunctions.More | 124 | 119 | 5 |
 | GRH.Statements | 7 | 6 | 1 |
-| GRH.Topology.Compactness | 101 | 92 | 9 |
+| GRH.Topology.Compactness | 101 | 93 | 8 |
 | GRH.Topology.Density | 6 | 6 | 0 |
 | GRH.Topology.Filters | 117 | 117 | 0 |
-| GRH.Topology.Groups | 82 | 60 | 22 |
+| GRH.Topology.Groups | 83 | 61 | 22 |
 | GRH.Topology.Induced | 6 | 6 | 0 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
 | GRH.Topology.Subspaces | 10 | 10 | 0 |
@@ -743,5 +743,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16532** | **12846** | **3686** |
+| **total** | **16537** | **12850** | **3687** |
 <!-- /blueprint-status -->
