@@ -520,9 +520,10 @@ graph TD
 | GRH.GLn.Dual | 3 | 0 | 3 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
+| GRH.GLn.MinorWeight | 9 | 9 | 0 |
 | GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 47 | 28 | 19 |
+| GRH.GLn.SchurModule | 87 | 69 | 18 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -730,7 +731,7 @@ graph TD
 | GRH.Topology.Units | 35 | 35 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
 | GRH.Weil.AdelePatch | 5 | 5 | 0 |
-| GRH.Weil.Construction | 58 | 0 | 58 |
+| GRH.Weil.Construction | 59 | 8 | 51 |
 | GRH.Weil.Construction.FiniteHeisenberg | 11 | 0 | 11 |
 | GRH.Weil.Construction.Local | 28 | 13 | 15 |
 | GRH.Weil.Construction.ModelLaws | 2 | 0 | 2 |
@@ -755,5 +756,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17022** | **13359** | **3663** |
+| **total** | **17072** | **13417** | **3655** |
 <!-- /blueprint-status -->
