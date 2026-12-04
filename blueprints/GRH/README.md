@@ -667,7 +667,8 @@ graph TD
 | GRH.Proof.Filling.FillingTheorem | 33 | 32 | 1 |
 | GRH.Proof.Filling.p2oRamifyingInsert | 17 | 17 | 0 |
 | GRH.Proof.Filling.p2pGramTools | 21 | 21 | 0 |
-| GRH.Proof.Filling.PoincareSeries | 49 | 44 | 5 |
+| GRH.Proof.Filling.p2qBesselFrame | 34 | 34 | 0 |
+| GRH.Proof.Filling.PoincareSeries | 49 | 45 | 4 |
 | GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -765,5 +766,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17501** | **13863** | **3638** |
+| **total** | **17535** | **13898** | **3637** |
 <!-- /blueprint-status -->
