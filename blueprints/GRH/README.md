@@ -552,7 +552,7 @@ graph TD
 | GRH.LSeries.TkL2cEuler | 22 | 22 | 0 |
 | GRH.LSeries.TkL2pMellinBounds | 22 | 22 | 0 |
 | GRH.LSeries.TkL2uIntSums | 30 | 30 | 0 |
-| GRH.LSeries.TkL2vPoisson | 33 | 30 | 3 |
+| GRH.LSeries.TkL2vPoisson | 43 | 40 | 3 |
 | GRH.LSeries.TkL4Mellin | 1 | 1 | 0 |
 | GRH.LSeries.Values | 33 | 19 | 14 |
 | GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
@@ -758,5 +758,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17133** | **13476** | **3657** |
+| **total** | **17143** | **13486** | **3657** |
 <!-- /blueprint-status -->
