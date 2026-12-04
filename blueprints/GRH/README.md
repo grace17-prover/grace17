@@ -615,7 +615,7 @@ graph TD
 | GRH.Proof.Curve.LiveSum | 1 | 0 | 1 |
 | GRH.Proof.Curve.PeriodChoice | 5 | 4 | 1 |
 | GRH.Proof.Curve.PeriodDefs | 8 | 7 | 1 |
-| GRH.Proof.Curve.RootsSplit | 12 | 10 | 2 |
+| GRH.Proof.Curve.RootsSplit | 36 | 35 | 1 |
 | GRH.Proof.Curve.ThetaKernel | 0 | 0 | 0 |
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
@@ -675,12 +675,14 @@ graph TD
 | GRH.Proof.Seesaw.BesselGeneric | 11 | 10 | 1 |
 | GRH.Proof.Seesaw.ColumnLevel | 17 | 17 | 0 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
-| GRH.Proof.Seesaw.IndexTypes | 85 | 83 | 2 |
+| GRH.Proof.Seesaw.IndexTypes | 85 | 85 | 0 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 8 | 6 | 2 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LiftTyping | 1 | 0 | 1 |
+| GRH.Proof.Seesaw.UnitaryTame | 7 | 7 | 0 |
+| GRH.Proof.Seesaw.UnitaryWeights | 5 | 5 | 0 |
 | GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
 | GRH.Proof.Selmer.FitFamily | 10 | 7 | 3 |
 | GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
@@ -750,5 +752,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16817** | **13142** | **3675** |
+| **total** | **16853** | **13181** | **3672** |
 <!-- /blueprint-status -->
