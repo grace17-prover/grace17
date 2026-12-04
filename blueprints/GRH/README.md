@@ -338,11 +338,11 @@ graph TD
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
 | GRH.Adelic.Reduction.MinkowskiSecond | 18 | 0 | 18 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
-| GRH.Adelic.Unitary.CongruenceLevel | 37 | 18 | 19 |
+| GRH.Adelic.Unitary.CongruenceLevel | 46 | 28 | 18 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
 | GRH.Adelic.Unitary.SpaceDefs | 19 | 6 | 13 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
-| GRH.Adelic.Witt.SpaceOperations | 13 | 0 | 13 |
+| GRH.Adelic.Witt.SpaceOperations | 13 | 1 | 12 |
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
 | GRH.Algebra.Completion | 75 | 50 | 25 |
 | GRH.Algebra.Divisibility | 108 | 108 | 0 |
@@ -376,12 +376,13 @@ graph TD
 | GRH.Analytic.QuadraticTwist.TkJ3TailSum | 19 | 19 | 0 |
 | GRH.Analytic.QuadraticTwist.TkL2jThreeLines | 33 | 33 | 0 |
 | GRH.Analytic.QuadraticTwist.Twist | 12 | 12 | 0 |
-| GRH.Analytic.Theta | 110 | 109 | 1 |
+| GRH.Analytic.Theta | 123 | 123 | 0 |
 | GRH.Analytic.TkJ3GaussMellin | 91 | 91 | 0 |
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Analytic.TkL2bRpowMellin | 9 | 9 | 0 |
 | GRH.Analytic.TkL2nPoissonSums | 47 | 47 | 0 |
 | GRH.Analytic.TkL2sMaxModulus | 34 | 34 | 0 |
+| GRH.Analytic.TkL2uKernels | 34 | 34 | 0 |
 | GRH.Bernoulli | 176 | 176 | 0 |
 | GRH.Calculus.Analytic | 94 | 89 | 5 |
 | GRH.Calculus.Frechet | 71 | 55 | 16 |
@@ -494,7 +495,7 @@ graph TD
 | GRH.General.LinearAlgebra.Hadamard | 16 | 16 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
-| GRH.General.LinearAlgebra.RestrictScalars | 4 | 2 | 2 |
+| GRH.General.LinearAlgebra.RestrictScalars | 43 | 42 | 1 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
@@ -543,11 +544,12 @@ graph TD
 | GRH.LocalGL.Shintani | 22 | 0 | 22 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
 | GRH.Log | 108 | 108 | 0 |
-| GRH.LSeries.Completed | 78 | 47 | 31 |
+| GRH.LSeries.Completed | 98 | 71 | 27 |
 | GRH.LSeries.Dirichlet | 251 | 248 | 3 |
 | GRH.LSeries.NonVanishing | 81 | 80 | 1 |
 | GRH.LSeries.TkL2cEuler | 22 | 22 | 0 |
 | GRH.LSeries.TkL2pMellinBounds | 22 | 22 | 0 |
+| GRH.LSeries.TkL2uIntSums | 30 | 30 | 0 |
 | GRH.LSeries.TkL4Mellin | 1 | 1 | 0 |
 | GRH.LSeries.Values | 33 | 19 | 14 |
 | GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
@@ -572,7 +574,7 @@ graph TD
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 90 | 78 | 12 |
-| GRH.NumberField.Basic | 146 | 133 | 13 |
+| GRH.NumberField.Basic | 145 | 132 | 13 |
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
 | GRH.NumberField.Dedekind | 164 | 141 | 23 |
@@ -751,5 +753,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16865** | **13191** | **3674** |
+| **total** | **17009** | **13343** | **3666** |
 <!-- /blueprint-status -->
