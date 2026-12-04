@@ -1,0 +1,327 @@
+-- The determinant powers D_e = ∏_τ det(y_{(τ,a),b})^{e_τ} are non-zero-divisors
+-- of the row polynomial ring over every commutative ring: shifting the
+-- variables y ↦ y + 1 on the diagonal is an automorphism after which D_e has
+-- constant coefficient 1, hence is a unit of the power series ring.
+-- Source: grh-compact/src/Lib/GLn/SchurModule/SchurMatrix.lean
+-- (isRegular_detPow).
+-- Part of the GRH blueprint (layer 4, Lib/GLn, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.GLn.DetRegular
+import GRH.GLn.SchurMap
+
+section DetRegular
+
+-- Section: The constant coefficient
+-- p ↦ p(1), the constant coefficient of a polynomial, through the series ring.
+def l4rConstHom (R I : Set) : Set :=
+  compose(evaluationMap(monomials(I), selfModule(R), monomialOne(I)), mvPolynomialToSeries(R, I),
+    Ring.carrier(polynomialRing(R, I)), Ring.carrier(mvPowerSeriesRing(R, I)), Ring.carrier(R))
+
+theorem l4r.constHom.hom (R I : Set)
+  requires ring : CommRing(R)
+  shows RingHom(l4rConstHom(R, I), polynomialRing(R, I), R)
+proof
+  have pc := polynomialRing.comm_ring at R, I with ring
+  have ih := mvPolynomialToSeries.hom at R, I with ring
+  have eh := mvSeriesConstantCoeff.hom at R, I with ring
+  unfold l4rConstHom
+  exact RingHom.comp at mvPolynomialToSeries(R, I),
+    evaluationMap(monomials(I), selfModule(R), monomialOne(I)), polynomialRing(R, I),
+    mvPowerSeriesRing(R, I), R with pc, ih, eh
+
+theorem l4r.constHom.apply (R I p : Set)
+  requires ring : CommRing(R)
+  requires hp : p ∈ Ring.carrier(polynomialRing(R, I))
+  shows l4rConstHom(R, I)(p) = p(monomialOne(I))
+proof
+  have ih := mvPolynomialToSeries.hom at R, I with ring
+  have eh := mvSeriesConstantCoeff.hom at R, I with ring
+  obtain ⟨_, _, ifn, _⟩ := ih
+  obtain ⟨_, _, efn, _⟩ := eh
+  have iv : mvPolynomialToSeries(R, I)(p) = p
+    unfold mvPolynomialToSeries
+    exact identity.apply with hp
+  have one := monomialOne.member at I
+  have mc : Module.carrier(selfModule(R)) = Ring.carrier(R)
+    unfold selfModule
+    simp [Module.mk.carrier]
+  have values : ∀ u ∈ functionSpace(monomials(I), Module.carrier(selfModule(R))),
+      u(monomialOne(I)) ∈ Module.carrier(selfModule(R))
+    intros u hu
+    have uF := functionSpace.mem_iff.forward with hu
+    exact FunctionBetween.apply_closed with uF, one
+  have sub := mvPolynomialToSeries.subset at R, I with ring
+  have ps := sub with p, hp
+  have hu2 : p ∈ functionSpace(monomials(I), Module.carrier(selfModule(R)))
+    rw mc
+    unfold mvSeriesCarrier at ps
+    exact ps
+  unfold l4rConstHom
+  rw (compose.apply at evaluationMap(monomials(I), selfModule(R), monomialOne(I)),
+    mvPolynomialToSeries(R, I), Ring.carrier(polynomialRing(R, I)),
+    Ring.carrier(mvPowerSeriesRing(R, I)), Ring.carrier(R), p with ifn, efn, hp)
+  rw iv
+  exact evaluationMap.graph_apply at monomials(I), selfModule(R), monomialOne(I), p
+    with values, hu2
+
+-- X_v(1) = 0 and C(a)(1) = a.
+theorem l4r.constHom.X (R I v : Set)
+  requires ring : CommRing(R)
+  requires hv : v ∈ I
+  shows l4rConstHom(R, I)(X(R, I, v)) = Ring.zero(R)
+proof
+  have xIn := X.mem at R, I, v with ring
+  rw (l4r.constHom.apply at R, I, X(R, I, v) with ring, xIn)
+  rw (mvPolynomialToSeries.X at R, I, v with ring, hv)
+  have one := monomialOne.member at I
+  obtain ⟨_, other⟩ := mvSeries.coeff_X at R, I, v, monomialOne(I) with ring, hv, one
+  have ne : monomialOne(I) ≠ monomialVariable(I, v)
+    intro same
+    have a := monomialOne.value at I, v with hv
+    have b := monomialVariable.same at I, v with hv
+    rw same at a
+    rw a at b
+    have z : (0:N) ≠ (1:N) by arith
+    exact z with b
+  exact other with ne
+
+theorem l4r.constHom.C (R I a : Set)
+  requires ring : CommRing(R)
+  requires ha : a ∈ Ring.carrier(R)
+  shows l4rConstHom(R, I)(mvC(R, I, a)) = a
+proof
+  have pc := polynomialConstant.hom at R, I with ring
+  have cIn := RingHom.map_mem at polynomialConstant(R, I), R, polynomialRing(R, I), a with pc, ha
+  have cIn2 : mvC(R, I, a) ∈ Ring.carrier(polynomialRing(R, I))
+    unfold mvC
+    exact cIn
+  rw (l4r.constHom.apply at R, I, mvC(R, I, a) with ring, cIn2)
+  unfold mvC
+  rw ← (tkJ.mv_constant_poly at R, I, a with ring, ha)
+  have one := monomialOne.member at I
+  obtain ⟨same, _⟩ := mvSeries.coeff_C at R, I, a, monomialOne(I) with ring, ha, one
+  exact same with rfl
+
+-- Section: Shifting the variables
+-- X_v ↦ X_v + C(d_v).
+def l4rShiftImages (R I d : Set) : Set :=
+  { (v, call2(Ring.add(polynomialRing(R, I)), X(R, I, v), mvC(R, I, d(v)))) | v ∈ I }
+
+def l4rNegFamily (R I d : Set) : Set := { (v, Ring.neg(R)(d(v))) | v ∈ I }
+
+theorem l4r.shiftImages.apply (R I d v : Set)
+  requires hv : v ∈ I
+  shows l4rShiftImages(R, I, d)(v) =
+    call2(Ring.add(polynomialRing(R, I)), X(R, I, v), mvC(R, I, d(v)))
+proof
+  have shape : ∀ p0 ∈ l4rShiftImages(R, I, d), ∃ a0 ∈ I, ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [l4rShiftImages] at hp
+    obtain ⟨q, qIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨q, qIn, call2(Ring.add(polynomialRing(R, I)), X(R, I, q), mvC(R, I, d(q))), rfl⟩
+  have total : ∀ a0 ∈ I, ∃ b0, (a0, b0) ∈ l4rShiftImages(R, I, d)
+    intros a0 aIn
+    refine ⟨call2(Ring.add(polynomialRing(R, I)), X(R, I, a0), mvC(R, I, d(a0))), ?_⟩
+    simp [l4rShiftImages]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4rShiftImages(R, I, d) →
+      (a0, c0) ∈ l4rShiftImages(R, I, d) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4rShiftImages] at ab
+    simp [l4rShiftImages] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (v, call2(Ring.add(polynomialRing(R, I)), X(R, I, v), mvC(R, I, d(v)))) ∈
+      l4rShiftImages(R, I, d)
+    simp [l4rShiftImages]
+  exact tkF.graph.apply with shape, total, functional, hv, mapped
+
+theorem l4r.shiftImages.function (R I d : Set)
+  requires ring : CommRing(R)
+  requires hd : (d : I → Ring.carrier(R))
+  shows (l4rShiftImages(R, I, d) : I → Ring.carrier(polynomialRing(R, I)))
+proof
+  have pc := polynomialRing.comm_ring at R, I with ring
+  have ch := polynomialConstant.hom at R, I with ring
+  have member : ∀ v ∈ I,
+      call2(Ring.add(polynomialRing(R, I)), X(R, I, v), mvC(R, I, d(v))) ∈
+        Ring.carrier(polynomialRing(R, I))
+    intros v hv
+    have dv := FunctionBetween.apply_closed with hd, hv
+    have xIn := X.mem at R, I, v with ring
+    have cIn := RingHom.map_mem at polynomialConstant(R, I), R, polynomialRing(R, I), d(v)
+      with ch, dv
+    unfold mvC
+    typecheck
+  have shape : ∀ p0 ∈ l4rShiftImages(R, I, d), ∃ a0 ∈ I,
+      ∃ b0 ∈ Ring.carrier(polynomialRing(R, I)), p0 = (a0, b0)
+    intros p0 hp
+    simp [l4rShiftImages] at hp
+    obtain ⟨q, qIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨q, qIn, call2(Ring.add(polynomialRing(R, I)), X(R, I, q), mvC(R, I, d(q))),
+      (member with q, qIn), rfl⟩
+  have total : ∀ a0 ∈ I, ∃ b0 ∈ Ring.carrier(polynomialRing(R, I)),
+      (a0, b0) ∈ l4rShiftImages(R, I, d)
+    intros a0 aIn
+    refine ⟨call2(Ring.add(polynomialRing(R, I)), X(R, I, a0), mvC(R, I, d(a0))),
+      (member with a0, aIn), ?_⟩
+    simp [l4rShiftImages]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4rShiftImages(R, I, d) →
+      (a0, c0) ∈ l4rShiftImages(R, I, d) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4rShiftImages] at ab
+    simp [l4rShiftImages] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  exact tkF.graph.function with shape, total, functional
+
+theorem l4r.negFamily.apply (R I d v : Set)
+  requires hv : v ∈ I
+  shows l4rNegFamily(R, I, d)(v) = Ring.neg(R)(d(v))
+proof
+  have shape : ∀ p0 ∈ l4rNegFamily(R, I, d), ∃ a0 ∈ I, ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [l4rNegFamily] at hp
+    obtain ⟨q, qIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨q, qIn, Ring.neg(R)(d(q)), rfl⟩
+  have total : ∀ a0 ∈ I, ∃ b0, (a0, b0) ∈ l4rNegFamily(R, I, d)
+    intros a0 aIn
+    refine ⟨Ring.neg(R)(d(a0)), ?_⟩
+    simp [l4rNegFamily]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4rNegFamily(R, I, d) →
+      (a0, c0) ∈ l4rNegFamily(R, I, d) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4rNegFamily] at ab
+    simp [l4rNegFamily] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (v, Ring.neg(R)(d(v))) ∈ l4rNegFamily(R, I, d)
+    simp [l4rNegFamily]
+  exact tkF.graph.apply with shape, total, functional, hv, mapped
+
+theorem l4r.negFamily.function (R I d : Set)
+  requires ring : CommRing(R)
+  requires hd : (d : I → Ring.carrier(R))
+  shows (l4rNegFamily(R, I, d) : I → Ring.carrier(R))
+proof
+  have ringR := CommRing.to_ring with ring
+  have member : ∀ v ∈ I, Ring.neg(R)(d(v)) ∈ Ring.carrier(R)
+    intros v hv
+    have dv := FunctionBetween.apply_closed with hd, hv
+    typecheck
+  have shape : ∀ p0 ∈ l4rNegFamily(R, I, d), ∃ a0 ∈ I, ∃ b0 ∈ Ring.carrier(R), p0 = (a0, b0)
+    intros p0 hp
+    simp [l4rNegFamily] at hp
+    obtain ⟨q, qIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨q, qIn, Ring.neg(R)(d(q)), (member with q, qIn), rfl⟩
+  have total : ∀ a0 ∈ I, ∃ b0 ∈ Ring.carrier(R), (a0, b0) ∈ l4rNegFamily(R, I, d)
+    intros a0 aIn
+    refine ⟨Ring.neg(R)(d(a0)), (member with a0, aIn), ?_⟩
+    simp [l4rNegFamily]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4rNegFamily(R, I, d) →
+      (a0, c0) ∈ l4rNegFamily(R, I, d) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4rNegFamily] at ab
+    simp [l4rNegFamily] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  exact tkF.graph.function with shape, total, functional
+
+-- The shift by −d undoes the shift by d (bind₁_bind₁ and bind₁_X_left).
+theorem l4r.shift.cancel (R I d p : Set)
+  requires ring : CommRing(R)
+  requires hd : (d : I → Ring.carrier(R))
+  requires hp : p ∈ Ring.carrier(polynomialRing(R, I))
+  shows mvBind(R, I, I, l4rShiftImages(R, I, l4rNegFamily(R, I, d)))(
+    mvBind(R, I, I, l4rShiftImages(R, I, d))(p)) = p
+proof
+  have pc := polynomialRing.comm_ring at R, I with ring
+  have parts := CommRing.parts with pc
+  have ch := polynomialConstant.hom at R, I with ring
+  have ringR := CommRing.to_ring with ring
+  have hn := l4r.negFamily.function at R, I, d with ring, hd
+  have gf := l4r.shiftImages.function at R, I, d with ring, hd
+  have hf := l4r.shiftImages.function at R, I, l4rNegFamily(R, I, d) with ring, hn
+  have bh := mvBind.hom at R, I, I, l4rShiftImages(R, I, l4rNegFamily(R, I, d)) with ring, hf
+  rw (mvBind.bind at R, I, I, I, l4rShiftImages(R, I, d),
+    l4rShiftImages(R, I, l4rNegFamily(R, I, d)), p with ring, gf, hf, hp)
+  have bv : ∀ i ∈ I, mvBind(R, I, I, l4rShiftImages(R, I, l4rNegFamily(R, I, d)))(
+      l4rShiftImages(R, I, d)(i)) ∈ Ring.carrier(polynomialRing(R, I))
+    intros i hi
+    have gi := FunctionBetween.apply_closed with gf, hi
+    exact RingHom.map_mem at mvBind(R, I, I, l4rShiftImages(R, I, l4rNegFamily(R, I, d))),
+      polynomialRing(R, I), polynomialRing(R, I), l4rShiftImages(R, I, d)(i) with bh, gi
+  obtain ⟨bcf, bcv⟩ := mv.bind_compose_function at R, I, I, I, l4rShiftImages(R, I, d),
+    l4rShiftImages(R, I, l4rNegFamily(R, I, d)) with bv
+  have xs : ∀ i ∈ I, X(R, I, i) ∈ Ring.carrier(polynomialRing(R, I))
+    intros i hi
+    exact X.mem at R, I, i with ring
+  obtain ⟨vf, vv⟩ := mv.variables_function at R, I with xs
+  have same : bindCompose(R, I, I, I, l4rShiftImages(R, I, d),
+      l4rShiftImages(R, I, l4rNegFamily(R, I, d))) = mvVariables(R, I)
+    apply FunctionBetween.ext with bcf, vf
+    intros i hi
+    rw [(bcv with i, hi), (vv with i, hi)]
+    rw (l4r.shiftImages.apply at R, I, d, i with hi)
+    have di := FunctionBetween.apply_closed with hd, hi
+    have ndi : Ring.neg(R)(d(i)) ∈ Ring.carrier(R) by typecheck
+    have xIn := X.mem at R, I, i with ring
+    have cIn := RingHom.map_mem at polynomialConstant(R, I), R, polynomialRing(R, I), d(i)
+      with ch, di
+    have cIn2 : mvC(R, I, d(i)) ∈ Ring.carrier(polynomialRing(R, I))
+      unfold mvC
+      exact cIn
+    rw (RingHom.map_add at mvBind(R, I, I, l4rShiftImages(R, I, l4rNegFamily(R, I, d))),
+      polynomialRing(R, I), polynomialRing(R, I), X(R, I, i), mvC(R, I, d(i))
+      with bh, xIn, cIn2)
+    rw (mvBind.X at R, I, I, l4rShiftImages(R, I, l4rNegFamily(R, I, d)), i with ring, hf, hi)
+    rw (l4r.shiftImages.apply at R, I, l4rNegFamily(R, I, d), i with hi)
+    rw (l4r.negFamily.apply at R, I, d, i with hi)
+    have keepC : mvBind(R, I, I, l4rShiftImages(R, I, l4rNegFamily(R, I, d)))(mvC(R, I, d(i))) =
+        mvC(R, I, d(i))
+      unfold mvBind
+      unfold mvC
+      exact evaluationHom.map_constant at R, polynomialRing(R, I), I, polynomialConstant(R, I),
+        l4rShiftImages(R, I, l4rNegFamily(R, I, d)), d(i) with ring, pc, ch, hf, di
+    rw keepC
+    have nIn := RingHom.map_mem at polynomialConstant(R, I), R, polynomialRing(R, I),
+      Ring.neg(R)(d(i)) with ch, ndi
+    have nIn2 : mvC(R, I, Ring.neg(R)(d(i))) ∈ Ring.carrier(polynomialRing(R, I))
+      unfold mvC
+      exact nIn
+    have assoc := IsCommRing.add_assoc with parts, xIn, nIn2, cIn2
+    rw assoc
+    have sumC : call2(Ring.add(polynomialRing(R, I)), mvC(R, I, Ring.neg(R)(d(i))),
+        mvC(R, I, d(i))) = Ring.zero(polynomialRing(R, I))
+      unfold mvC
+      rw ← (RingHom.map_add at polynomialConstant(R, I), R, polynomialRing(R, I),
+        Ring.neg(R)(d(i)), d(i) with ch, ndi, di)
+      have partsR := CommRing.parts with ring
+      have ringParts := IsCommRing.ring with partsR
+      rw (IsRing.add_inverse_left with ringParts, di)
+      exact RingHom.map_zero at polynomialConstant(R, I), R, polynomialRing(R, I) with ch
+    rw sumC
+    have ringP := IsCommRing.ring with parts
+    exact IsRing.add_right_identity with ringP, xIn
+  rw same
+  exact mvBind.variables at R, I, p with ring, hp
+
+end DetRegular
