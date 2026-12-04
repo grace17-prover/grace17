@@ -356,7 +356,8 @@ graph TD
 | GRH.Algebra.LocalRings | 53 | 53 | 0 |
 | GRH.Algebra.NoetherianTower | 11 | 11 | 0 |
 | GRH.Algebra.PidSubmodules | 12 | 12 | 0 |
-| GRH.Analytic.Background | 8 | 5 | 3 |
+| GRH.Algebra.QuotientCount | 11 | 11 | 0 |
+| GRH.Analytic.Background | 18 | 15 | 3 |
 | GRH.Analytic.Landau | 32 | 32 | 0 |
 | GRH.Analytic.Landau.tkE2Window | 10 | 10 | 0 |
 | GRH.Analytic.Landau.TkL2gMoments | 13 | 13 | 0 |
@@ -485,10 +486,12 @@ graph TD
 | GRH.General.Groups.VirtualCharacters | 25 | 0 | 25 |
 | GRH.General.LinearAlgebra.AdelicRingDefs | 34 | 0 | 34 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
+| GRH.General.LinearAlgebra.DetBound | 8 | 8 | 0 |
 | GRH.General.LinearAlgebra.ExpSurjective | 35 | 1 | 34 |
 | GRH.General.LinearAlgebra.ExtendColumns | 25 | 0 | 25 |
 | GRH.General.LinearAlgebra.HaarUnique | 38 | 0 | 38 |
 | GRH.General.LinearAlgebra.Hadamard | 16 | 16 | 0 |
+| GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
@@ -500,7 +503,7 @@ graph TD
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
-| GRH.General.NumberTheory.QuadCyclotomicGalois | 18 | 15 | 3 |
+| GRH.General.NumberTheory.QuadCyclotomicGalois | 18 | 16 | 2 |
 | GRH.General.NumberTheory.QuadField | 18 | 0 | 18 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ReducedForms | 5 | 5 | 0 |
@@ -512,7 +515,7 @@ graph TD
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
 | GRH.GLn.Branching | 7 | 0 | 7 |
 | GRH.GLn.Dual | 3 | 0 | 3 |
-| GRH.GLn.InducedExtension | 7 | 6 | 1 |
+| GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
 | GRH.GLn.SchurModule | 21 | 0 | 21 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
@@ -568,7 +571,7 @@ graph TD
 | GRH.NumberField.Basic | 146 | 132 | 14 |
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
-| GRH.NumberField.Dedekind | 157 | 130 | 27 |
+| GRH.NumberField.Dedekind | 164 | 141 | 23 |
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
 | GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
@@ -647,7 +650,7 @@ graph TD
 | GRH.Proof.Exchange.tkS3ChainAlgebra | 0 | 0 | 0 |
 | GRH.Proof.Exchange.tkS3ChainBase | 0 | 0 | 0 |
 | GRH.Proof.Filling.FillingTheorem | 29 | 28 | 1 |
-| GRH.Proof.Filling.PoincareSeries | 37 | 33 | 4 |
+| GRH.Proof.Filling.PoincareSeries | 40 | 34 | 6 |
 | GRH.Proof.Filling.tkH4ColumnForms | 35 | 35 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -742,5 +745,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **16445** | **12757** | **3688** |
+| **total** | **16572** | **12888** | **3684** |
 <!-- /blueprint-status -->
