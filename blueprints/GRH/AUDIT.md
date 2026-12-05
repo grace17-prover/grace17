@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 58 entries.
+Generated from the New.grh audit of the blueprint status commit; 57 entries.
 
 ## GRH.Adelic
 
@@ -20,9 +20,9 @@ Generated from the New.grh audit of the blueprint status commit; 58 entries.
 
 ## GRH.ClassField
 
-- sorry.GRH.ClassField.HeckeCharacter.unitaryAdeles.hilbert_ninety.269.1
-- sorry.GRH.ClassField.SplittingChar.CMSplittingChar.exists.175.1
-- sorry.GRH.ClassField.SplittingChar.tkL3l.integralFiniteAdeles.units_unit_off.187.1
+- sorry.GRH.ClassField.HeckeCharacter.unitaryAdeles.hilbert_ninety.264.1
+- sorry.GRH.ClassField.SplittingChar.tkL3l.integralFiniteAdeles.units_unit_off.1978.1
+- sorry.GRH.ClassField.SplittingChar.tkL3x.phaseChar.norm_principal.1181.1
 
 ## GRH.Cyclotomy
 
@@ -44,15 +44,14 @@ Generated from the New.grh audit of the blueprint status commit; 58 entries.
 
 - sorry.GRH.GLn.Branching.branchingMatrix.exists.281.1
 - sorry.GRH.GLn.Dual.mixedCartan.exists.96.1
-- sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2857.1
-- sorry.GRH.GLn.SchurModule.l4r.nablaBasis.independent_one.2987.1
-- sorry.GRH.GLn.SchurModule.weylGram.facts.4943.1
-- sorry.GRH.GLn.SchurModule.weylGram.mul_schur.4993.1
-- sorry.GRH.GLn.SchurModule.weylGram.pos_def.4972.1
+- sorry.GRH.GLn.SchurModule.fockPairing.rowSubst.4190.1
+- sorry.GRH.GLn.SchurModule.fockPairing.toPoly_nablaBasis.5505.1
+- sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2891.1
+- sorry.GRH.GLn.SchurModule.l4r.nablaBasis.independent_one.3021.1
+- sorry.GRH.GLn.SchurModule.weylGram.unique_expansion.5453.1
 
 ## GRH.General
 
-- sorry.GRH.General.NumberTheory.ArithFrobenius.tkL1z.complexEmbeddings.fixed_integer.1454.1
 - sorry.GRH.General.NumberTheory.QuadCyclotomicGalois.cyclotomic.irreducible_quad.470.1
 
 ## GRH.LSeries
