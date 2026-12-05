@@ -367,7 +367,7 @@ graph TD
 | GRH.Analytic.LandauTools | 12 | 12 | 0 |
 | GRH.Analytic.Legendre | 17 | 17 | 0 |
 | GRH.Analytic.PolyaVinogradov | 2 | 1 | 1 |
-| GRH.Analytic.Primes | 3 | 0 | 3 |
+| GRH.Analytic.Primes | 4 | 4 | 0 |
 | GRH.Analytic.QuadraticTwist | 28 | 28 | 0 |
 | GRH.Analytic.QuadraticTwist.Counting | 4 | 4 | 0 |
 | GRH.Analytic.QuadraticTwist.Jacobi | 13 | 13 | 0 |
@@ -386,6 +386,9 @@ graph TD
 | GRH.Analytic.TkJ3GaussMellin | 91 | 91 | 0 |
 | GRH.Analytic.TkKQuadraticResidues | 4 | 4 | 0 |
 | GRH.Analytic.TkL2acPolyaTools | 33 | 33 | 0 |
+| GRH.Analytic.TkL2adNearOne | 23 | 23 | 0 |
+| GRH.Analytic.TkL2adPrimeWindow | 123 | 123 | 0 |
+| GRH.Analytic.TkL2aeDeriv | 22 | 22 | 0 |
 | GRH.Analytic.TkL2bRpowMellin | 9 | 9 | 0 |
 | GRH.Analytic.TkL2nPoissonSums | 47 | 47 | 0 |
 | GRH.Analytic.TkL2sMaxModulus | 34 | 34 | 0 |
@@ -437,13 +440,14 @@ graph TD
 | GRH.DiscreteSeries.CuspKernel | 19 | 0 | 19 |
 | GRH.DiscreteSeries.FlenstedJensen | 17 | 0 | 17 |
 | GRH.DiscreteSeries.Holomorphic | 17 | 0 | 17 |
-| GRH.DiscreteSeries.JointHarmonic | 52 | 38 | 14 |
+| GRH.DiscreteSeries.JointHarmonic | 97 | 85 | 12 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
 | GRH.DiscreteSeries.RegularRep | 7 | 0 | 7 |
 | GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
 | GRH.DiscreteSeries.RightDerivatives | 8 | 0 | 8 |
 | GRH.DiscreteSeries.Rigidity | 25 | 5 | 20 |
 | GRH.DiscreteSeries.Theta | 5 | 0 | 5 |
+| GRH.DiscreteSeries.tkL3aaDetDerivation | 32 | 32 | 0 |
 | GRH.DiscreteSeries.Unitary | 14 | 0 | 14 |
 | GRH.DiscreteSeries.WeylTrace | 1 | 0 | 1 |
 | GRH.EulerMaclaurin | 51 | 51 | 0 |
@@ -539,7 +543,7 @@ graph TD
 | GRH.GLn.MinorWeight | 9 | 9 | 0 |
 | GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 174 | 161 | 13 |
+| GRH.GLn.SchurModule | 214 | 202 | 12 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -689,7 +693,8 @@ graph TD
 | GRH.Proof.Filling.p2sProductSums | 12 | 12 | 0 |
 | GRH.Proof.Filling.p2sWeylPlaces | 24 | 24 | 0 |
 | GRH.Proof.Filling.p2tBesselUnitary | 8 | 8 | 0 |
-| GRH.Proof.Filling.PoincareSeries | 193 | 190 | 3 |
+| GRH.Proof.Filling.p2uCountableCutoff | 14 | 14 | 0 |
+| GRH.Proof.Filling.PoincareSeries | 200 | 197 | 3 |
 | GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -698,12 +703,13 @@ graph TD
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
 | GRH.Proof.Forward.Theta | 0 | 0 | 0 |
 | GRH.Proof.Forward.tkS4SeesawCongr | 77 | 77 | 0 |
-| GRH.Proof.Heights.Heights | 43 | 41 | 2 |
+| GRH.Proof.Heights.Heights | 43 | 43 | 0 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
+| GRH.Proof.Heights.TkL2aeAlgebraic | 6 | 2 | 4 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
-| GRH.Proof.Rows.RowVolume | 15 | 11 | 4 |
+| GRH.Proof.Rows.RowVolume | 16 | 12 | 4 |
 | GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
@@ -790,5 +796,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **18758** | **15197** | **3561** |
+| **total** | **19072** | **15515** | **3557** |
 <!-- /blueprint-status -->
