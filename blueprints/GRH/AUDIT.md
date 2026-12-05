@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 50 entries.
+Generated from the New.grh audit of the blueprint status commit; 51 entries.
 
 ## GRH.Adelic
 
@@ -24,27 +24,27 @@ Generated from the New.grh audit of the blueprint status commit; 50 entries.
 - sorry.GRH.ClassField.SplittingChar.principalIdele.mul_norm_one.prod_pos.1877.1
 - sorry.GRH.ClassField.SplittingChar.tkL3l.integralFiniteAdeles.units_unit_off.3060.1
 
+## GRH.Cyclotomy
+
+- sorry.GRH.Cyclotomy.Fields.IsPrimitiveRoot.minpoly_eq_pow.306.1
+
 ## GRH.DiscreteSeries
 
 - sorry.GRH.DiscreteSeries.JointHarmonic.IsLayering.highest_harmonic.615.1
 - sorry.GRH.DiscreteSeries.JointHarmonic.IsMatch.exists_layering.1385.1
 
-## GRH.Field
-
-- sorry.GRH.Field.Finite.Field.primitive_element_inf_aux.4535.1
-
 ## GRH.GLn
 
 - sorry.GRH.GLn.Branching.branchingMatrix.exists.281.1
 - sorry.GRH.GLn.Dual.mixedCartan.exists.96.1
-- sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2897.1
-- sorry.GRH.GLn.SchurModule.l4r.nablaBasis.independent_one.3027.1
-- sorry.GRH.GLn.SchurModule.l4w.fockPairing.toPoly_weylEval.5807.1
-- sorry.GRH.GLn.SchurModule.l4w.weylGram.kernel_expansion.4922.1
+- sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2909.1
+- sorry.GRH.GLn.SchurModule.l4r.nablaBasis.independent_one.3039.1
+- sorry.GRH.GLn.SchurModule.l4w.fockPairing.toPoly_weylEval.7593.1
+- sorry.GRH.GLn.SchurModule.schurMatrix.entry_prod.4140.1
 
 ## GRH.General
 
-- sorry.GRH.General.NumberTheory.QuadCyclotomicGalois.cyclotomic.irreducible_quad.470.1
+- sorry.GRH.General.NumberTheory.QuadCyclotomicGalois.tkL1ac.sqrtNegD.not_mem_cyclotomic.1171.1
 
 ## GRH.NumberField
 
@@ -69,9 +69,8 @@ Generated from the New.grh audit of the blueprint status commit; 50 entries.
 ## GRH.Proof.Filling
 
 - sorry.GRH.Proof.Filling.FillingTheorem.Data.poincare_fills_rows.1288.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2h.fillingUnipCutoff.exists.2602.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2i.fillingBesselSystems.exists.2279.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2i.fillingFits.exists.2292.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2h.fillingUnipCutoff.exists.5829.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2i.fillingBesselSystems.exists.5505.1
 
 ## GRH.Proof.Heights
 
@@ -99,10 +98,12 @@ Generated from the New.grh audit of the blueprint status commit; 50 entries.
 
 ## GRH.Proof.Trace
 
-- sorry.GRH.Proof.Trace.GoodIdempotent.csNWPrincipalForms.finite.429.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1l.formSet.closed.465.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.csNWPrincipalForms.finite.240.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1l.formSet.closed.276.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1u.dataE0.function.231.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1w.spaceY.graded_frame.264.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1x.chosenIdele.exists.3386.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1x.latticeBasis.finite_frame.3770.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1x.yGradedGram.complex_frame.3736.1
 
 ## GRH.Weil
 
