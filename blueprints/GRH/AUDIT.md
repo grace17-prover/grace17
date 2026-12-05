@@ -1,11 +1,11 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 45 entries.
+Generated from the New.grh audit of the blueprint status commit; 49 entries.
 
 ## GRH.Adelic
 
-- sorry.GRH.Adelic.QuotientMeasure.tkL3l.ratPointsFin.cocompact.3784.1
-- sorry.GRH.Adelic.QuotientMeasure.tkL3l.ratPointsFin.finite_aut.3795.1
+- sorry.GRH.Adelic.QuotientMeasure.ratPointsFin.discrete.4074.1
+- sorry.GRH.Adelic.QuotientMeasure.tkL3l.ratPointsFin.cocompact.4064.1
 
 ## GRH.Analytic
 
@@ -17,9 +17,9 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 
 ## GRH.ClassField
 
-- sorry.GRH.ClassField.SplittingChar.integralUnitIdeles.exists_norm_eq.582.1
-- sorry.GRH.ClassField.SplittingChar.principalIdele.mul_norm_one.prod_pos.1877.1
-- sorry.GRH.ClassField.SplittingChar.tkL3l.integralFiniteAdeles.units_unit_off.3060.1
+- sorry.GRH.ClassField.SplittingChar.principalIdele.mul_norm_one.prod_pos.1928.1
+- sorry.GRH.ClassField.SplittingChar.tkL3l.integralFiniteAdeles.units_unit_off.3111.1
+- sorry.GRH.ClassField.tkL3acLocalNorm.tkL3ac.residue.trace_norm.518.1
 
 ## GRH.DiscreteSeries
 
@@ -34,12 +34,17 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 
 ## GRH.General
 
-- sorry.GRH.General.PadicPlace.padicPlaces.nonempty.94.1
+- sorry.GRH.General.PadicPlace.cpField.exists_ringHom_complex.97.1
+- sorry.GRH.General.PadicPlace.padicPlaces.of_closure.85.1
 
 ## GRH.NumberField
 
-- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.element_places.547.1
-- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.exists_zeta_pow_eq.409.1
+- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.card_placesAbove.1227.1
+- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.natCast_not_mem_sq.1212.1
+
+## GRH.Padic
+
+- sorry.GRH.Padic.Cp.PadicAlgebraicClosure.exists.261.1
 
 ## GRH.Proof.Columns
 
@@ -48,8 +53,10 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 
 ## GRH.Proof.Curve
 
-- sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.exists.528.1
-- sorry.GRH.Proof.Curve.PeriodChoice.p1i.unitIdeal.exists_cm.38.1
+- sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.generator.543.1
+- sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.vacuum.532.1
+- sorry.GRH.Proof.Curve.UnitLattice.tkL1ag.weierstrass.disc_ne_zero.1004.1
+- sorry.GRH.Proof.Curve.UnitLattice.tkL1ag.weierstrassDeriv.sq.994.1
 
 ## GRH.Proof.Endgame
 
@@ -80,7 +87,7 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 
 ## GRH.Proof.Seesaw
 
-- sorry.GRH.Proof.Seesaw.BesselGeneric.p1z.columnCoords.reps_equiv.661.1
+- sorry.GRH.Proof.Seesaw.CentralTranslate.p1aa.classValues.surjective.2105.1
 - sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
 - sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1y.iotaMap.linear.445.1
 
