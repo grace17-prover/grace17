@@ -1,17 +1,16 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 51 entries.
+Generated from the New.grh audit of the blueprint status commit; 47 entries.
 
 ## GRH.Adelic
 
-- sorry.GRH.Adelic.CuspForms.ClassReps.weylGauge.mul_integral.897.1
-- sorry.GRH.Adelic.QuotientMeasure.tkL3l.ratPointsFin.cocompact.3514.1
-- sorry.GRH.Adelic.QuotientMeasure.tkL3l.ratPointsFin.finite_aut.3525.1
+- sorry.GRH.Adelic.QuotientMeasure.tkL3l.ratPointsFin.cocompact.3784.1
+- sorry.GRH.Adelic.QuotientMeasure.tkL3l.ratPointsFin.finite_aut.3795.1
 
 ## GRH.Analytic
 
+- sorry.GRH.Analytic.PolyaVinogradov.characterSum.polya_vinogradov.58.1
 - sorry.GRH.Analytic.Primes.prime.exists_modEq_one_log_mem.68.1
-- sorry.GRH.Analytic.QuadraticTwist.jacobiTheta.sum_sq_le.199.1
 
 ## GRH.CM
 
@@ -19,7 +18,6 @@ Generated from the New.grh audit of the blueprint status commit; 51 entries.
 
 ## GRH.ClassField
 
-- sorry.GRH.ClassField.HeckeCharacter.unitaryAdeles.hilbert_ninety.264.1
 - sorry.GRH.ClassField.SplittingChar.integralUnitIdeles.exists_norm_eq.582.1
 - sorry.GRH.ClassField.SplittingChar.principalIdele.mul_norm_one.prod_pos.1877.1
 - sorry.GRH.ClassField.SplittingChar.tkL3l.integralFiniteAdeles.units_unit_off.3060.1
@@ -30,8 +28,8 @@ Generated from the New.grh audit of the blueprint status commit; 51 entries.
 
 ## GRH.DiscreteSeries
 
-- sorry.GRH.DiscreteSeries.JointHarmonic.IsLayering.highest_harmonic.615.1
-- sorry.GRH.DiscreteSeries.JointHarmonic.IsMatch.exists_layering.1385.1
+- sorry.GRH.DiscreteSeries.JointHarmonic.IsLayering.highest_harmonic.736.1
+- sorry.GRH.DiscreteSeries.JointHarmonic.IsMatch.exists_layering.1506.1
 
 ## GRH.GLn
 
@@ -48,9 +46,8 @@ Generated from the New.grh audit of the blueprint status commit; 51 entries.
 
 ## GRH.NumberField
 
-- sorry.GRH.NumberField.Places.complexEmbeddings.pow_eq_one_of_abs_eq_one.1192.1
-- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.element_places.74.1
-- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.unitary_pow_eq_one.54.1
+- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.element_places.547.1
+- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.exists_zeta_pow_eq.409.1
 
 ## GRH.Proof.Columns
 
@@ -90,7 +87,7 @@ Generated from the New.grh audit of the blueprint status commit; 51 entries.
 
 - sorry.GRH.Proof.Seesaw.BesselGeneric.tkP1d.columnCoords.equiv.50.1
 - sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
-- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1u.iotaAtLevel.setting_linear.34.1
+- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1y.iotaMap.linear.34.1
 
 ## GRH.Proof.Selmer
 
@@ -101,7 +98,6 @@ Generated from the New.grh audit of the blueprint status commit; 51 entries.
 - sorry.GRH.Proof.Trace.GoodIdempotent.csNWPrincipalForms.finite.240.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1l.formSet.closed.276.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1u.dataE0.function.231.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1x.chosenIdele.exists.3386.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1x.latticeBasis.finite_frame.3770.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1x.yGradedGram.complex_frame.3736.1
 
