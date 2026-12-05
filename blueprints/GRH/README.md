@@ -317,7 +317,7 @@ graph TD
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
 | GRH.Adelic.CuspForms | 92 | 86 | 6 |
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
-| GRH.Adelic.CuspForms.ClassReps | 15 | 3 | 12 |
+| GRH.Adelic.CuspForms.ClassReps | 20 | 9 | 11 |
 | GRH.Adelic.CuspForms.Definite | 22 | 12 | 10 |
 | GRH.Adelic.CuspForms.DeltaForms | 9 | 0 | 9 |
 | GRH.Adelic.CuspForms.LevelForms | 7 | 0 | 7 |
@@ -342,7 +342,7 @@ graph TD
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
 | GRH.Adelic.Unitary.SpaceDefs | 36 | 26 | 10 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
-| GRH.Adelic.Witt.SpaceOperations | 13 | 1 | 12 |
+| GRH.Adelic.Witt.SpaceOperations | 14 | 3 | 11 |
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
 | GRH.Algebra.Completion | 75 | 50 | 25 |
 | GRH.Algebra.Divisibility | 108 | 108 | 0 |
@@ -404,7 +404,7 @@ graph TD
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
 | GRH.ClassField.LocalDuality | 16 | 0 | 16 |
 | GRH.ClassField.Places | 25 | 0 | 25 |
-| GRH.ClassField.SplittingChar | 39 | 17 | 22 |
+| GRH.ClassField.SplittingChar | 65 | 42 | 23 |
 | GRH.ClassField.TameCharacters | 6 | 0 | 6 |
 | GRH.CM.CurveTheta | 15 | 0 | 15 |
 | GRH.CM.FormalGroup | 6 | 0 | 6 |
@@ -420,8 +420,8 @@ graph TD
 | GRH.Cohomology.TestSpaces | 16 | 0 | 16 |
 | GRH.Cyclotomic.Stickelberger | 5 | 0 | 5 |
 | GRH.Cyclotomic.Voronoi | 4 | 0 | 4 |
-| GRH.Cyclotomy.Fields | 31 | 23 | 8 |
-| GRH.Cyclotomy.RootsOfUnity | 76 | 65 | 11 |
+| GRH.Cyclotomy.Fields | 34 | 29 | 5 |
+| GRH.Cyclotomy.RootsOfUnity | 110 | 109 | 1 |
 | GRH.DirichletCharacter | 188 | 188 | 0 |
 | GRH.DiscreteSeries.Basic | 10 | 0 | 10 |
 | GRH.DiscreteSeries.CayleyMeasure | 11 | 0 | 11 |
@@ -440,9 +440,10 @@ graph TD
 | GRH.DiscreteSeries.WeylTrace | 1 | 0 | 1 |
 | GRH.EulerMaclaurin | 51 | 51 | 0 |
 | GRH.Exp | 217 | 217 | 0 |
-| GRH.Field.Finite | 157 | 152 | 5 |
-| GRH.Field.Galois | 222 | 210 | 12 |
+| GRH.Field.Finite | 165 | 161 | 4 |
+| GRH.Field.Galois | 220 | 210 | 10 |
 | GRH.Field.InfiniteGalois | 29 | 21 | 8 |
+| GRH.Field.PrimitiveElement | 13 | 13 | 0 |
 | GRH.Fourier.Euclidean | 26 | 0 | 26 |
 | GRH.Fourier.FiniteAbelian | 30 | 6 | 24 |
 | GRH.Fourier.Torus | 21 | 0 | 21 |
@@ -502,15 +503,15 @@ graph TD
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
-| GRH.General.NumberTheory.ArithFrobenius | 38 | 38 | 0 |
+| GRH.General.NumberTheory.ArithFrobenius | 36 | 36 | 0 |
 | GRH.General.NumberTheory.ClassPigeonhole | 7 | 7 | 0 |
 | GRH.General.NumberTheory.CoefficientBox | 1 | 1 | 0 |
 | GRH.General.NumberTheory.Embeddings | 5 | 0 | 5 |
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
-| GRH.General.NumberTheory.QuadCyclotomicGalois | 35 | 34 | 1 |
-| GRH.General.NumberTheory.QuadField | 18 | 0 | 18 |
+| GRH.General.NumberTheory.QuadCyclotomicGalois | 41 | 40 | 1 |
+| GRH.General.NumberTheory.QuadField | 18 | 1 | 17 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ReducedForms | 5 | 5 | 0 |
 | GRH.General.NumberTheory.SplitArith | 1 | 1 | 0 |
@@ -589,7 +590,9 @@ graph TD
 | GRH.NumberField.Discriminant | 29 | 14 | 15 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
 | GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
-| GRH.Padic.Cp | 59 | 41 | 18 |
+| GRH.Padic.Cp | 60 | 43 | 17 |
+| GRH.Padic.Cp.TkL2aaIntegral | 56 | 56 | 0 |
+| GRH.Padic.Cp.TkL2aaLimits | 4 | 4 | 0 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
@@ -615,7 +618,7 @@ graph TD
 | GRH.Proof.Columns.tkC2BudgetArith | 18 | 18 | 0 |
 | GRH.Proof.Columns.tkE2ModuleIndex | 1 | 0 | 1 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
-| GRH.Proof.Curve.ConjugateGenerator | 6 | 4 | 2 |
+| GRH.Proof.Curve.ConjugateGenerator | 7 | 6 | 1 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
 | GRH.Proof.Curve.DepthPairs | 8 | 7 | 1 |
 | GRH.Proof.Curve.FormalParameter | 3 | 1 | 2 |
@@ -624,6 +627,7 @@ graph TD
 | GRH.Proof.Curve.JetDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.KatzDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.LiveSum | 13 | 13 | 0 |
+| GRH.Proof.Curve.p1wIdeleIndex | 3 | 3 | 0 |
 | GRH.Proof.Curve.PeriodChoice | 5 | 4 | 1 |
 | GRH.Proof.Curve.PeriodDefs | 8 | 7 | 1 |
 | GRH.Proof.Curve.RootsSplit | 42 | 42 | 0 |
@@ -704,7 +708,7 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 70 | 63 | 7 |
+| GRH.Proof.Trace.GoodIdempotent | 71 | 64 | 7 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 32 | 32 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
@@ -767,5 +771,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17752** | **14139** | **3613** |
+| **total** | **17910** | **14317** | **3593** |
 <!-- /blueprint-status -->
