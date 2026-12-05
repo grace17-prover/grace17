@@ -1,0 +1,578 @@
+-- Block and frame matrices over a commutative ring: Kronecker products of
+-- families of matrices; the shape (ϱ, κ, k₀) of a hermitian space with ϱ
+-- hyperbolic planes, its index sets, levels and frame, the Gram matrices
+-- hyperbolicGram, middleGram and splitGram, the frame Gram matrix; the
+-- parabolic subgroup of a level function, its diagonal blocks, the groups
+-- agreeing with 1 on a relation, the unitriangular, Bessel, Levi and
+-- parahoric subgroups; leading principal minors; inclusion matrices of an
+-- embedding of index sets, the block embedding g ↦ diag(g, 1) of GL_r,
+-- the inverse transpose and the parabolic of the range of an embedding;
+-- extension of independent columns to an invertible matrix.
+-- Source: grh-compact/src/Lib/General/LinearAlgebra/ExtendColumns.lean
+-- (Shape, kroneckerPi, kroneckerPi_mul, kroneckerPi_one, kroneckerPi_map,
+-- SplitIndex, Shape.MiddleIndex, Shape.BesselIndex,
+-- Shape.n, Shape.indexX₀, Shape.z, Shape.top, Shape.Form, Shape.k,
+-- Shape.r, FI.level, eStar, hyperbolicGram, Shape.besselFrame,
+-- Shape.middleGram, Shape.Form.splitGram, parabolic, blockHom,
+-- agreeWithOneOn, unitriangular, mem_agreeWithOneOn,
+-- conj_mem_unitriangular, det_eq_one_of_unitriangular, leadingMinor,
+-- Filling.scaleAt, frameImage, Shape.Form.frameGram, Shape.Form.G,
+-- frameMatrix, Shape.Form.besselU, Shape.Form.besselU0, levi, parahoric,
+-- inclMatrix_mulVecLin_injective, exists_GL_mul_inclMatrix) and
+-- Lib/General/LinearAlgebra/BlockMatrices.lean (map_inclMatrix,
+-- inclMatrix_transpose_mul, inclMatrix_transpose_mul_self, extendGL,
+-- extendGL_mul_inclMatrix, extendGL_spec, mem_stabilizer_col_iff,
+-- eq_inclMatrix_mul_iff, rangeParabolic, mem_rangeParabolic_iff,
+-- submatrix_mul_of_mem_rangeParabolic, index_rangeParabolic); with
+-- ColumnLattices.lean (invTransposeGL, invTransposeGL_mem_intGL).
+-- Encoding. Index sets are finite sets and GL_n(R) is
+-- invertibleMatrices(R, n) (GRH.Matrix.Groups); a subgroup of GL_n(R) is
+-- its set of matrices. A shape is the triple (ϱ, κ, k₀) with ϱ ∈ ℕ, κ
+-- finite and k₀ ∈ κ (IsShape); Fin ϱ is the natural ϱ, Unit is {∅}, and
+-- SplitIndex ϱ μ = Fin ϱ ⊕ μ ⊕ Fin ϱ is ϱ ⊎ (μ ⊎ ϱ). A level function
+-- lev : n → α into a linear order is a block map b : n → T with a strict
+-- linear order lt on T (BlockTriangular of GRH.Matrix.Basic); the source's
+-- uses (FI.level, OrderDual ∘ τ, the order on Prop) are instances. A
+-- relation on indices is a subset of n × n. The parahoric subgroup asks
+-- for entries in the maximal ideal of the local ring W, which is the set
+-- of nonunits. The inclusion matrix of u : m → n is the source's
+-- inclMatrix of Lib/General/Groups/ValuationPair.lean, stated here. wave and norm_wave are stated in
+-- GRH.General.LinearAlgebra.HaarUnique. BlockMatrices.lean, residueDatum (adelic matrices
+-- reduced at places) is stated with the adelic matrix groups, not here.
+-- Part of the GRH blueprint (layer 4, Lib/General/LinearAlgebra, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.LinearAlgebra.ExtendColumns
+import GRH.Matrix.Groups
+import Grace.Cumulus.Algebra.Ring.FiniteProduct
+
+-- Section: Finite sums and products in a bundled ring
+-- Σ_{v∈V} w(v) and Π_{v∈V} w(v) in the ring R (Cumulus's finiteRingSum and
+-- finiteRingProduct on the parts of R).
+def csGELARingSum (V R w : Set) : Set :=
+  finiteRingSum(V, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+    Ring.mul(R), Ring.one(R), w)
+
+def csGELARingProduct (V R w : Set) : Set :=
+  finiteRingProduct(V, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+    Ring.mul(R), Ring.one(R), w)
+
+-- Section: Inclusion matrices and the inverse transpose
+-- ValuationPair.lean, inclMatrix R u: for u : m → n, the n × m matrix
+-- whose j-th column is the basis vector e_{u(j)}. (Moved here from
+-- GRH.General.Groups.ValuationPair, which imports this module.)
+def inclMatrix (R m n u : Set) : Set :=
+  { (q, matOne(R, n)((fst(q), u(snd(q))))) | q ∈ n × m }
+
+-- ColumnLattices.lean, invTransposeGL: the automorphism g ↦ (gᵀ)⁻¹ of
+-- GL_n(R), as its graph.
+def invTransposeGL (R n : Set) : Set :=
+  { p ∈ invertibleMatrices(R, n) × invertibleMatrices(R, n) |
+    ∃ g ∈ invertibleMatrices(R, n),
+      p = (g, matTranspose(R, n, n, matInverse(R, n, g))) }
+
+-- Section: Kronecker products of families
+-- The index set Π_{s∈S} a(s) of families β with β(s) ∈ a(s).
+def csGELAFamilyValues (S a : Set) : Set := { a(s) | s ∈ S }
+
+def csGELAPiIndex (S a : Set) : Set :=
+  { β ∈ functionSpace(S, ⋃(csGELAFamilyValues(S, a))) | ∀ s ∈ S, β(s) ∈ a(s) }
+
+-- ExtendColumns.lean, kroneckerPi A: for a finite family of matrices
+-- A(s) ∈ R^{a(s) × b(s)}, the matrix on Π a × Π b with entry
+-- Π_s A(s)[β(s), α(s)] at (β, α).
+def kroneckerPiTerms (R S A β α : Set) : Set :=
+  { (s, A(s)[β(s), α(s)]) | s ∈ S }
+
+def kroneckerPi (R S a b A : Set) : Set :=
+  { q ∈ (csGELAPiIndex(S, a) × csGELAPiIndex(S, b)) × Ring.carrier(R) |
+    ∃ β ∈ csGELAPiIndex(S, a), ∃ α ∈ csGELAPiIndex(S, b),
+      q = ((β, α), csGELARingProduct(S, R, kroneckerPiTerms(R, S, A, β, α))) }
+
+-- The family s ↦ A(s)B(s), the family of identities, and the family of
+-- entrywise images f(A(s)).
+def kroneckerFamilyMul (R S a b c A B : Set) : Set :=
+  { (s, matMul(R, a(s), b(s), c(s), A(s), B(s))) | s ∈ S }
+
+def kroneckerFamilyOne (R S a : Set) : Set := { (s, matOne(R, a(s))) | s ∈ S }
+
+def kroneckerFamilyMap (R2 S a b f A : Set) : Set :=
+  { (s, matMap(R2, a(s), b(s), f, A(s))) | s ∈ S }
+
+-- Section: Shapes, index sets and Gram matrices
+-- ExtendColumns.lean, Shape: ϱ hyperbolic planes, a finite index set κ of
+-- the summand X₀ and an index k₀ ∈ κ.
+predicate IsShape (ϱ κ k₀ : Set) := ϱ ∈ ℕ ∧ Finite(κ) ∧ k₀ ∈ κ
+
+-- ExtendColumns.lean, SplitIndex ϱ μ = Fin ϱ ⊕ μ ⊕ Fin ϱ.
+def splitIndex (ϱ μ : Set) : Set := ϱ ⊎ (μ ⊎ ϱ)
+
+-- Shape.MiddleIndex = κ ⊕ Unit (the basis of V_ϱ = X₀ ⊕ ⟨z⟩) and
+-- Shape.BesselIndex, the basis of the whole space.
+def middleIndex (κ : Set) : Set := κ ⊎ {∅}
+
+def besselIndex (ϱ κ : Set) : Set := splitIndex(ϱ, middleIndex(κ))
+
+-- Shape.indexX₀ j, Shape.z, eStar a: the positions of the basis vector j
+-- of X₀, of z, and of e*_a in the basis of the whole space.
+def indexX0 (j : Set) : Set := inr(inl(inl(j)))
+
+def besselZ : Set := inr(inl(inr(∅)))
+
+def eStar (a : Set) : Set := inr(inr(a))
+
+-- Shape.n = ϱ + 1, Shape.top = ϱ (the last position of the frame),
+-- Shape.k = #κ, Shape.r = # of the whole basis.
+def shapeN (ϱ : Set) : Set := succ(ϱ)
+
+def shapeTop (ϱ : Set) : Set := ϱ
+
+def shapeK (κ : Set) : Set := cardinality(κ)
+
+def shapeR (ϱ κ : Set) : Set := cardinality(besselIndex(ϱ, κ))
+
+-- Shape.Form R: the Gram matrices on V_ϱ.
+def shapeForms (R κ : Set) : Set := matrixSpace(R, middleIndex(κ), middleIndex(κ))
+
+-- FI.level: i on the first block, ϱ on the middle block, 2ϱ − i on the
+-- last block (2ϱ − i written as the size of ϱ ⊎ (ϱ ∖ i)).
+def fiLevelValue (ϱ x : Set) : Set :=
+  ⋃({ l ∈ ℕ | (∃ i ∈ ϱ, x = inl(i) ∧ l = i) ∨
+    (∃ y, x = inr(inl(y)) ∧ l = ϱ) ∨
+    (∃ i ∈ ϱ, x = inr(inr(i)) ∧ l = cardinality(ϱ ⊎ (ϱ ∖ i))) })
+
+def fiLevel (ϱ μ : Set) : Set :=
+  { (x, fiLevelValue(ϱ, x)) | x ∈ splitIndex(ϱ, μ) }
+
+-- The strict order < of the naturals, as a set of pairs.
+def natLess : Set := { p ∈ ℕ × ℕ | fst(p) ∈ snd(p) }
+
+-- ExtendColumns.lean, Shape.besselFrame: the frame (e₁, …, e_ϱ, z),
+-- i ↦ inl(i) for i < ϱ and ϱ ↦ z.
+def besselFrameValue (ϱ i : Set) : Set :=
+  ⋃({ x ∈ (ϱ ⊎ ((∅ ⊎ {∅}) ⊎ ∅)) ∪ {besselZ} |
+    (i ∈ ϱ ∧ x = inl(i)) ∨ (i = ϱ ∧ x = besselZ) })
+
+def besselFrame (ϱ : Set) : Set := { (i, besselFrameValue(ϱ, i)) | i ∈ succ(ϱ) }
+
+-- ExtendColumns.lean, hyperbolicGram σ T: on σ ⊎ (μ ⊎ σ), identity blocks
+-- pair the two copies of σ and T is the middle block.
+def hyperbolicGram (R σ μ T : Set) : Set :=
+  fromBlocks(R, σ, μ ⊎ σ, σ, μ ⊎ σ, matZero(R, σ, σ),
+    fromCols(R, σ, μ, σ, matZero(R, σ, μ), matOne(R, σ)),
+    fromRows(R, μ, σ, σ, matZero(R, μ, σ), matOne(R, σ)),
+    fromBlocks(R, μ, σ, μ, σ, T, matZero(R, μ, σ), matZero(R, σ, μ),
+      matZero(R, σ, σ)))
+
+-- Shape.middleGram N: the identity on X₀ and −N at z.
+def middleGram (R κ N : Set) : Set :=
+  fromBlocks(R, κ, {∅}, κ, {∅}, matOne(R, κ), matZero(R, κ, {∅}),
+    matZero(R, {∅}, κ), constantFunction({∅} × {∅}, Ring.carrier(R),
+      apply(Ring.neg(R), N)))
+
+-- Shape.Form.splitGram T: ϱ hyperbolic planes together with T on V_ϱ.
+def splitGram (R ϱ κ T : Set) : Set := hyperbolicGram(R, ϱ, middleIndex(κ), T)
+
+-- frameImage γ: the columns of γ at the frame, γf.
+def frameImage (R ϱ κ γ : Set) : Set :=
+  submatrix(R, besselIndex(ϱ, κ), succ(ϱ), γ, identity(besselIndex(ϱ, κ)),
+    besselFrame(ϱ))
+
+-- Shape.Form.frameGram T γ = (h(f_j, γ f_l)), the frame block of Jγ.
+def frameGram (R ϱ κ T γ : Set) : Set :=
+  submatrix(R, succ(ϱ), succ(ϱ),
+    matMul(R, besselIndex(ϱ, κ), besselIndex(ϱ, κ), besselIndex(ϱ, κ),
+      splitGram(R, ϱ, κ, T), γ), besselFrame(ϱ), besselFrame(ϱ))
+
+-- frameMatrix γ: the square submatrix of γ on the frame.
+def frameMatrix (R ϱ γ : Set) : Set :=
+  submatrix(R, succ(ϱ), succ(ϱ), γ, besselFrame(ϱ), besselFrame(ϱ))
+
+-- Filling.scaleAt p k₀: diag with p at k₀ and 1 elsewhere.
+def fillingScaleAtValue (R p k₀ i : Set) : Set :=
+  ⋃({ c ∈ Ring.carrier(R) | (i = k₀ ∧ c = p) ∨ (i ≠ k₀ ∧ c = Ring.one(R)) })
+
+def fillingScaleAtEntries (R μ p k₀ : Set) : Set :=
+  { (i, fillingScaleAtValue(R, p, k₀, i)) | i ∈ μ }
+
+def fillingScaleAt (R μ p k₀ : Set) : Set := matDiagonal(R, μ, fillingScaleAtEntries(R, μ, p, k₀))
+
+-- Section: Parabolic, unitriangular, Levi and parahoric subgroups
+-- ExtendColumns.lean, parabolic lev: the block upper triangular elements
+-- of GL_n(R) for the block map b and the strict order lt.
+def parabolic (R n b lt : Set) : Set :=
+  { g ∈ invertibleMatrices(R, n) | BlockTriangular(R, n, g, b, lt) }
+
+-- ExtendColumns.lean, blockHom a: g ↦ its diagonal block on {i : b(i) = a}.
+def levelBlock (n b a : Set) : Set := { i ∈ n | b(i) = a }
+
+def blockHom (R n b a : Set) : Set :=
+  { p ∈ invertibleMatrices(R, n) × invertibleMatrices(R, levelBlock(n, b, a)) |
+    ∃ g ∈ invertibleMatrices(R, n), p = (g, submatrix(R, levelBlock(n, b, a),
+      levelBlock(n, b, a), g, identity(levelBlock(n, b, a)),
+      identity(levelBlock(n, b, a)))) }
+
+-- ExtendColumns.lean, agreeWithOneOn r R: the u ∈ GL_n(R) with
+-- u[i, j] = δ_ij whenever (i, j) ∈ r.
+def agreeWithOneOn (R n r : Set) : Set :=
+  { u ∈ invertibleMatrices(R, n) | ∀ i ∈ n, ∀ j ∈ n, (i, j) ∈ r →
+    u[i, j] = matOne(R, n)[i, j] }
+
+-- The relation lev(i) ≥ lev(j), and unitriangular lev R: block upper
+-- triangular matrices with identity diagonal blocks.
+def levelGe (n b lt : Set) : Set := { p ∈ n × n | (b(fst(p)), b(snd(p))) ∉ lt }
+
+def unitriangular (R n b lt : Set) : Set := agreeWithOneOn(R, n, levelGe(n, b, lt))
+
+-- ExtendColumns.lean, leadingMinor Z l: the determinant of the upper-left
+-- l × l block of a matrix on the natural i.
+def leadingMinor (R Z l : Set) : Set :=
+  matDet(R, l, submatrix(R, l, l, Z, identity(l), identity(l)))
+
+-- Shape.Form.G T = U(splitGram T), for an involution σ.
+def besselG (R σ ϱ κ T : Set) : Set :=
+  formUnitaryMatrices(R, σ, besselIndex(ϱ, κ), splitGram(R, ϱ, κ, T))
+
+-- Shape.Form.besselU: elements of U(splitGram T) that are unitriangular
+-- for FI.level; besselU0: those also fixing every frame vector.
+def besselU (R σ ϱ κ T : Set) : Set :=
+  unitriangular(R, besselIndex(ϱ, κ), fiLevel(ϱ, middleIndex(κ)), natLess) ∩
+    besselG(R, σ, ϱ, κ, T)
+
+def frameColumns (ϱ κ : Set) : Set :=
+  { p ∈ besselIndex(ϱ, κ) × besselIndex(ϱ, κ) |
+    snd(p) ∈ functionImage(besselFrame(ϱ), succ(ϱ), besselIndex(ϱ, κ)) }
+
+def besselU0 (R σ ϱ κ T : Set) : Set :=
+  besselU(R, σ, ϱ, κ, T) ∩ agreeWithOneOn(R, besselIndex(ϱ, κ), frameColumns(ϱ, κ))
+
+-- ExtendColumns.lean, levi τ: g ∈ GL_k(W) with g[i, j] = 0 when
+-- τ(i) ≠ τ(j).
+def leviSubgroup (W k τ : Set) : Set :=
+  { g ∈ invertibleMatrices(W, k) | ∀ i ∈ k, ∀ j ∈ k, τ(i) ≠ τ(j) →
+    g[i, j] = Ring.zero(W) }
+
+-- ExtendColumns.lean, parahoric τ: g ∈ GL_k(W), W local, with g[i, j] in
+-- the maximal ideal (the nonunits) when τ(i) < τ(j).
+def parahoric (W k τ : Set) : Set :=
+  { g ∈ invertibleMatrices(W, k) | ∀ i ∈ k, ∀ j ∈ k, τ(i) ∈ τ(j) →
+    g[i, j] ∉ ringUnits(W) }
+
+-- Section: The block embedding and the parabolic of a range
+-- BlockMatrices.lean, extendGL u g = 1 + ι(g − 1)ιᵀ, ι the inclusion
+-- matrix of u : r → n: g acting on the indices in the image of u.
+def extendGLMatrix (R r n u g : Set) : Set :=
+  matAdd(R, n, n, matOne(R, n),
+    matMul(R, n, r, n, matMul(R, n, r, r, inclMatrix(R, r, n, u),
+      matAdd(R, r, r, g, matNeg(R, r, r, matOne(R, r)))),
+      matTranspose(R, n, r, inclMatrix(R, r, n, u))))
+
+def extendGL (R r n u : Set) : Set :=
+  { p ∈ invertibleMatrices(R, r) × invertibleMatrices(R, n) |
+    ∃ g ∈ invertibleMatrices(R, r), p = (g, extendGLMatrix(R, r, n, u, g)) }
+
+-- BlockMatrices.lean, rangeParabolic u (mem_rangeParabolic_iff): the
+-- x ∈ GL_n(R) whose rows in the image of u vanish off the image of u.
+def rangeParabolic (R r n u : Set) : Set :=
+  { x ∈ invertibleMatrices(R, n) | ∀ i ∈ r, ∀ j ∈ n,
+    j ∉ functionImage(u, r, n) → x[u(i), j] = Ring.zero(R) }
+
+-- The block map i ↦ [i ∉ image u] ∈ {0, 1} (the source's (· ∉ range u)
+-- into Prop, False < True).
+def outsideRangeValue (r n u i : Set) : Set :=
+  ⋃({ c ∈ 2 | (i ∈ functionImage(u, r, n) ∧ c = 0) ∨
+    (i ∉ functionImage(u, r, n) ∧ c = 1) })
+
+def outsideRange (r n u : Set) : Set := { (i, outsideRangeValue(r, n, u, i)) | i ∈ n }
+
+section ExtendColumns
+variable (R : Set)
+hypothesis ring : CommRing(R)
+
+-- Section: Kronecker products
+-- ExtendColumns.lean, kroneckerPi_mul: ⊗(A(s)B(s)) = (⊗A)(⊗B).
+theorem kroneckerPi.mul (S a b c A B : Set)
+  requires finite : Finite(S)
+  requires finiteA : ∀ s ∈ S, Finite(a(s))
+  requires finiteB : ∀ s ∈ S, Finite(b(s))
+  requires finiteC : ∀ s ∈ S, Finite(c(s))
+  requires matA : ∀ s ∈ S, A(s) ∈ matrixSpace(R, a(s), b(s))
+  requires matB : ∀ s ∈ S, B(s) ∈ matrixSpace(R, b(s), c(s))
+  shows kroneckerPi(R, S, a, c, kroneckerFamilyMul(R, S, a, b, c, A, B)) =
+    matMul(R, csGELAPiIndex(S, a), csGELAPiIndex(S, b), csGELAPiIndex(S, c),
+      kroneckerPi(R, S, a, b, A), kroneckerPi(R, S, b, c, B))
+proof
+  sorry
+
+-- ExtendColumns.lean, kroneckerPi_one: ⊗1 = 1.
+theorem kroneckerPi.one (S a : Set)
+  requires finite : Finite(S)
+  requires finiteA : ∀ s ∈ S, Finite(a(s))
+  shows kroneckerPi(R, S, a, a, kroneckerFamilyOne(R, S, a)) =
+    matOne(R, csGELAPiIndex(S, a))
+proof
+  sorry
+
+-- ExtendColumns.lean, kroneckerPi_map: ⊗f(A(s)) = f(⊗A(s)) for a ring
+-- map f.
+theorem kroneckerPi.map (R2 f S a b A : Set)
+  requires target : CommRing(R2)
+  requires hom : RingHom(f, R, R2)
+  requires finite : Finite(S)
+  requires matA : ∀ s ∈ S, A(s) ∈ matrixSpace(R, a(s), b(s))
+  shows kroneckerPi(R2, S, a, b, kroneckerFamilyMap(R2, S, a, b, f, A)) =
+    matMap(R2, csGELAPiIndex(S, a), csGELAPiIndex(S, b), f, kroneckerPi(R, S, a, b, A))
+proof
+  sorry
+
+-- Section: Parabolic and unitriangular groups
+-- ExtendColumns.lean, parabolic: a subgroup of GL_n(R).
+theorem parabolic.subgroup (n b T lt : Set)
+  requires finite : Finite(n)
+  requires block : b : n → T
+  requires order : StrictLinearOrder(T, lt)
+  shows Subgroup(parabolic(R, n, b, lt), generalLinearGroup(R, n))
+proof
+  sorry
+
+-- ExtendColumns.lean, blockHom a: the diagonal block of level a is a
+-- homomorphism from the parabolic to GL of that block.
+theorem blockHom.hom (n b T lt a : Set)
+  requires finite : Finite(n)
+  requires block : b : n → T
+  requires order : StrictLinearOrder(T, lt)
+  shows ∀ g ∈ parabolic(R, n, b, lt), ∀ h ∈ parabolic(R, n, b, lt),
+    blockHom(R, n, b, a)(matMul(R, n, n, n, g, h)) =
+      matMul(R, levelBlock(n, b, a), levelBlock(n, b, a), levelBlock(n, b, a),
+        blockHom(R, n, b, a)(g), blockHom(R, n, b, a)(h))
+proof
+  sorry
+
+-- ExtendColumns.lean, agreeWithOneOn: for r with r(i, j) ⇒ r(i, k) or
+-- r(k, j), a subgroup of GL_n(R).
+theorem agreeWithOneOn.subgroup (n r : Set)
+  requires finite : Finite(n)
+  requires relation : r ⊆ n × n
+  requires split : ∀ i ∈ n, ∀ k ∈ n, ∀ j ∈ n, (i, j) ∈ r → (i, k) ∈ r ∨ (k, j) ∈ r
+  shows Subgroup(agreeWithOneOn(R, n, r), generalLinearGroup(R, n))
+proof
+  sorry
+
+-- ExtendColumns.lean, unitriangular: a subgroup of GL_n(R).
+theorem unitriangular.subgroup (n b T lt : Set)
+  requires finite : Finite(n)
+  requires block : b : n → T
+  requires order : StrictLinearOrder(T, lt)
+  shows Subgroup(unitriangular(R, n, b, lt), generalLinearGroup(R, n))
+proof
+  sorry
+
+-- ExtendColumns.lean, conj_mem_unitriangular: for d block upper
+-- triangular and u unitriangular, d⁻¹ud is unitriangular.
+theorem unitriangular.conj_mem (n b T lt d u : Set)
+  requires finite : Finite(n)
+  requires block : b : n → T
+  requires order : StrictLinearOrder(T, lt)
+  requires invertible : d ∈ invertibleMatrices(R, n)
+  requires triangular : BlockTriangular(R, n, d, b, lt)
+  requires member : u ∈ unitriangular(R, n, b, lt)
+  shows matMul(R, n, n, n, matMul(R, n, n, n, matInverse(R, n, d), u), d) ∈
+    unitriangular(R, n, b, lt)
+proof
+  sorry
+
+-- ExtendColumns.lean, det_eq_one_of_unitriangular: Z[a, b] = δ_ab
+-- whenever lev(b) ≤ lev(a) gives det Z = 1.
+theorem unitriangular.det_eq_one (n b T lt Z : Set)
+  requires finite : Finite(n)
+  requires block : b : n → T
+  requires order : StrictLinearOrder(T, lt)
+  requires matrix : Z ∈ matrixSpace(R, n, n)
+  requires agree : ∀ i ∈ n, ∀ j ∈ n, (b(i), b(j)) ∉ lt → Z[i, j] = matOne(R, n)[i, j]
+  shows matDet(R, n, Z) = Ring.one(R)
+proof
+  sorry
+
+-- Levi and parahoric subgroups are subgroups (for W a local ring in the
+-- second case).
+theorem leviSubgroup.subgroup (k τ : Set)
+  requires finite : Finite(k)
+  shows Subgroup(leviSubgroup(R, k, τ), generalLinearGroup(R, k))
+proof
+  sorry
+
+theorem parahoric.subgroup (k τ : Set)
+  requires finite : Finite(k)
+  requires naturals : ∀ i ∈ k, τ(i) ∈ ℕ
+  requires local : ∀ x ∈ R.carrier, ∀ y ∈ R.carrier, x ∉ ringUnits(R) →
+    y ∉ ringUnits(R) → x + y ∉ ringUnits(R)
+  shows Subgroup(parahoric(R, k, τ), generalLinearGroup(R, k))
+proof
+  sorry
+
+-- Section: Inclusion matrices and the block embedding
+-- BlockMatrices.lean, map_inclMatrix: f(ι_u) = ι_u for a ring map f.
+theorem inclMatrix.map (R2 f r n u : Set)
+  requires target : CommRing(R2)
+  requires hom : RingHom(f, R, R2)
+  requires embedding : u : r → n
+  shows matMap(R2, n, r, f, inclMatrix(R, r, n, u)) = inclMatrix(R2, r, n, u)
+proof
+  sorry
+
+-- BlockMatrices.lean, inclMatrix_transpose_mul: ι_uᵀ T is the submatrix
+-- of T on the rows u.
+theorem inclMatrix.transpose_mul (r n n2 u T : Set)
+  requires finite : Finite(n)
+  requires embedding : u : r → n
+  requires matrix : T ∈ matrixSpace(R, n, n2)
+  shows matMul(R, r, n, n2, matTranspose(R, n, r, inclMatrix(R, r, n, u)), T) =
+    submatrix(R, r, n2, T, u, identity(n2))
+proof
+  sorry
+
+-- BlockMatrices.lean, inclMatrix_transpose_mul_self: ι_uᵀ ι_u = 1 for u
+-- injective.
+theorem inclMatrix.transpose_mul_self (r n u : Set)
+  requires finite : Finite(n)
+  requires embedding : InjectiveBetween(u, r, n)
+  shows matMul(R, r, n, r, matTranspose(R, n, r, inclMatrix(R, r, n, u)),
+    inclMatrix(R, r, n, u)) = matOne(R, r)
+proof
+  sorry
+
+-- BlockMatrices.lean, extendGL: a homomorphism GL_r(R) → GL_n(R) for an
+-- embedding u : r → n.
+theorem extendGL.hom (r n u : Set)
+  requires finiteR : Finite(r)
+  requires finiteN : Finite(n)
+  requires embedding : InjectiveBetween(u, r, n)
+  shows GroupHom(extendGL(R, r, n, u), generalLinearGroup(R, r), generalLinearGroup(R, n))
+proof
+  sorry
+
+-- BlockMatrices.lean, extendGL_mul_inclMatrix: extendGL(g) ι_u = ι_u g.
+theorem extendGL.mul_incl (r n u g : Set)
+  requires finiteR : Finite(r)
+  requires finiteN : Finite(n)
+  requires embedding : InjectiveBetween(u, r, n)
+  requires member : g ∈ invertibleMatrices(R, r)
+  shows matMul(R, n, n, r, extendGLMatrix(R, r, n, u, g), inclMatrix(R, r, n, u)) =
+    matMul(R, n, r, r, inclMatrix(R, r, n, u), g)
+proof
+  sorry
+
+-- BlockMatrices.lean, extendGL_spec: extendGL(g) is g on the image of u
+-- and the identity in the rows off it.
+theorem extendGL.spec (r n u g : Set)
+  requires finiteR : Finite(r)
+  requires finiteN : Finite(n)
+  requires embedding : InjectiveBetween(u, r, n)
+  requires member : g ∈ invertibleMatrices(R, r)
+  shows submatrix(R, r, r, extendGLMatrix(R, r, n, u, g), u, u) = g ∧
+    (∀ i ∈ n, i ∉ functionImage(u, r, n) → ∀ j ∈ n,
+      extendGLMatrix(R, r, n, u, g)[i, j] = matOne(R, n)[i, j])
+proof
+  sorry
+
+-- BlockMatrices.lean, eq_inclMatrix_mul_iff: T = ι_u (T on the rows u)
+-- iff the rows of T off the image of u vanish.
+theorem inclMatrix.eq_mul_iff (r n n2 u T : Set)
+  requires finiteR : Finite(r)
+  requires embedding : InjectiveBetween(u, r, n)
+  requires matrix : T ∈ matrixSpace(R, n, n2)
+  shows T = matMul(R, n, r, n2, inclMatrix(R, r, n, u),
+      submatrix(R, r, n2, T, u, identity(n2))) ↔
+    (∀ i ∈ n, i ∉ functionImage(u, r, n) → ∀ j ∈ n2, T[i, j] = Ring.zero(R))
+proof
+  sorry
+
+-- BlockMatrices.lean, rangeParabolic u := the image of parabolic
+-- (· ∉ range u) under g ↦ (gᵀ)⁻¹ (mem_rangeParabolic_iff).
+theorem rangeParabolic.eq_image (r n u : Set)
+  requires finite : Finite(n)
+  requires embedding : InjectiveBetween(u, r, n)
+  shows rangeParabolic(R, r, n, u) =
+    functionImage(invTransposeGL(R, n), parabolic(R, n, outsideRange(r, n, u), natLess),
+      invertibleMatrices(R, n))
+proof
+  sorry
+
+-- BlockMatrices.lean, submatrix_mul_of_mem_rangeParabolic: for x in the
+-- range parabolic, (xT)[u, f] = x[u, u] T[u, f].
+theorem rangeParabolic.submatrix_mul (r n n2 ι u f x T : Set)
+  requires finite : Finite(n)
+  requires embedding : InjectiveBetween(u, r, n)
+  requires member : x ∈ rangeParabolic(R, r, n, u)
+  requires matrix : T ∈ matrixSpace(R, n, n2)
+  requires columns : f : ι → n2
+  shows submatrix(R, r, ι, matMul(R, n, n, n2, x, T), u, f) =
+    matMul(R, r, r, ι, submatrix(R, r, r, x, u, u), submatrix(R, r, ι, T, u, f))
+proof
+  sorry
+
+-- BlockMatrices.lean, index_rangeParabolic: the range parabolic has the
+-- index of parabolic (· ∉ range u) in GL_n(R).
+theorem rangeParabolic.index (r n u : Set)
+  requires finite : Finite(n)
+  requires embedding : InjectiveBetween(u, r, n)
+  shows cardinality(leftCosets(generalLinearGroup(R, n), rangeParabolic(R, r, n, u))) =
+    cardinality(leftCosets(generalLinearGroup(R, n),
+      parabolic(R, n, outsideRange(r, n, u), natLess)))
+proof
+  sorry
+
+-- BlockMatrices.lean, mem_stabilizer_col_iff: x fixes the family of
+-- columns of T iff xT = T (stated directly).
+theorem stabilizer_col.iff (n n2 x T : Set)
+  requires finite : Finite(n)
+  requires member : x ∈ invertibleMatrices(R, n)
+  requires matrix : T ∈ matrixSpace(R, n, n2)
+  shows (∀ j ∈ n2, mulVec(R, n, n, x, matCol(R, n, T, j)) = matCol(R, n, T, j)) ↔
+    matMul(R, n, n, n2, x, T) = T
+proof
+  sorry
+
+-- ColumnLattices.lean, invTransposeGL: an automorphism of GL_n(R).
+theorem invTransposeGL.hom (n : Set)
+  requires finite : Finite(n)
+  shows GroupHom(invTransposeGL(R, n), generalLinearGroup(R, n), generalLinearGroup(R, n)) ∧
+    BijectiveBetween(invTransposeGL(R, n), invertibleMatrices(R, n), invertibleMatrices(R, n))
+proof
+  sorry
+
+end ExtendColumns
+
+section ExtendColumnsField
+variable (K : Set)
+hypothesis field : Field(K)
+
+-- ExtendColumns.lean, inclMatrix_mulVecLin_injective: v ↦ ι_u v is
+-- injective for u injective.
+theorem inclMatrix.mulVec_injective (r n u : Set)
+  requires finiteR : Finite(r)
+  requires finiteN : Finite(n)
+  requires embedding : InjectiveBetween(u, r, n)
+  shows InjectiveBetween(mulVecMap(K, n, r, inclMatrix(K, r, n, u)),
+    functionSpace(r, Ring.carrier(K)), functionSpace(n, Ring.carrier(K)))
+proof
+  sorry
+
+-- ExtendColumns.lean, exists_GL_mul_inclMatrix: a matrix b over a field
+-- with independent columns extends to an invertible u with u ι = b
+-- (column ι(j) of u is column j of b).
+theorem exists_GL_mul_inclMatrix (r n ι b : Set)
+  requires finiteR : Finite(r)
+  requires finiteN : Finite(n)
+  requires embedding : InjectiveBetween(ι, r, n)
+  requires matrix : b ∈ matrixSpace(K, n, r)
+  requires independent : InjectiveBetween(mulVecMap(K, n, r, b),
+    functionSpace(r, Ring.carrier(K)), functionSpace(n, Ring.carrier(K)))
+  shows ∃ u ∈ invertibleMatrices(K, n),
+    matMul(K, n, n, r, u, inclMatrix(K, r, n, ι)) = b
+proof
+  sorry
+
+end ExtendColumnsField

@@ -1,0 +1,279 @@
+-- The indices of the norm of a finite idele: for a unit u of the finite
+-- adeles, uÔ ∩ Ô is an open subgroup of 𝔸f and Ô is compact, so Ô meets
+-- finitely many cosets of uÔ ∩ Ô and the index [Ô : uÔ ∩ Ô] is finite.
+-- Source: grh-compact/src/Lib/Weil/Unramified/FiniteMultiplier.lean
+-- (chiFin: |x|_f as the index ratio [Ô : xÔ ∩ Ô]/[Ô : x⁻¹Ô ∩ Ô]) and
+-- New/Data/WeilDataOfE.lean (instWeilDataE), with Mathlib's
+-- IsCompact.elim_finite_subcover for the cover of Ô by the cosets
+-- (TopologicalGroup.compact_coset_reps of GRH.Topology.Groups).
+-- Part of the GRH blueprint (layer 5, the argument).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Proof.Curve.p1wIdeleIndex
+import GRH.Adelic.Unitary.CongruenceLevel
+import GRH.Weil.Operators
+import GRH.ClassField.HeckeCharacter
+
+section p1wIdeleIndex
+
+-- The lattice uÔ of the finite adeles.
+def p1wUnitLattice (E u : Set) : Set := { finMul(E, u, o) | o ∈ finInt(E) }
+
+-- The cosets f + H of H for f ∈ F.
+def p1wCosetsOf (G F H : Set) : Set := { addCoset(G, f, H) | f ∈ F }
+
+-- Helper (p1w): finitely many representatives give finitely many cosets.
+theorem p1w.cosetsOf.finite (G F H : Set)
+  requires finite : Finite(F)
+  shows Finite(p1wCosetsOf(G, F, H))
+proof
+  induction finite with S0 a
+  | empty =>
+    have empty := Finite.empty
+    have subset : p1wCosetsOf(G, ∅, H) ⊆ ∅ by
+      intros S hS
+      obtain ⟨i, hi, _⟩ := p1wCosetsOf.membership.forward with hS
+      exfalso
+      exact empty.membership with i, hi
+    exact Finite.subset with empty, subset
+  | insert using ih =>
+    have single := Finite.singleton at addCoset(G, a, H)
+    have union := Finite.union with ih, single
+    have subset : p1wCosetsOf(G, S0 ∪ {a}, H) ⊆ p1wCosetsOf(G, S0, H) ∪ {addCoset(G, a, H)} by
+      intros S hS
+      obtain ⟨i, hi, sEq⟩ := p1wCosetsOf.membership.forward with hS
+      simp [union2.membership] at hi
+      rcases hi with inS | isA
+      . have old : S ∈ p1wCosetsOf(G, S0, H) :=
+          p1wCosetsOf.membership.backward with ⟨i, inS, sEq⟩
+        exact union2.left at S, p1wCosetsOf(G, S0, H), {addCoset(G, a, H)} with old
+      . have new : S ∈ {addCoset(G, a, H)} by
+          rw [← sEq, isA]
+          exact singleton.self
+        exact union2.right at S, p1wCosetsOf(G, S0, H), {addCoset(G, a, H)} with new
+    exact Finite.subset with union, subset
+
+-- Helper (p1w): for x in the group, x + H (addCoset) is the left coset x • H.
+theorem p1w.addCoset.eq_leftCoset (G x H : Set)
+  requires group : Group(G)
+  requires subgroup : Subgroup(H, G)
+  requires member : x ∈ Group.carrier(G)
+  shows addCoset(G, x, H) = leftCoset(G, x, H)
+proof
+  have subCopy := subgroup
+  obtain ⟨_, inside, _⟩ := subCopy
+  ext z
+  constructor
+  . intro hz
+    obtain ⟨h, hh, zEq⟩ := addCoset.membership.forward with hz
+    have hG := inside with h, hh
+    have zG : Group.mul(G)(x, h) ∈ Group.carrier(G) by typecheck
+    unfold hAdd at zEq
+    have zG2 : z ∈ Group.carrier(G)
+      rw ← zEq
+      exact zG
+    apply leftCoset.membership.backward
+    refine ⟨zG2, h, hh, ?_⟩
+    rw ← zEq
+    unfold call2
+    rfl
+  . intro hz
+    obtain ⟨_, h, hh, zEq⟩ := leftCoset.membership.forward with hz
+    apply addCoset.membership.backward
+    refine ⟨h, hh, ?_⟩
+    unfold hAdd
+    rw zEq
+    unfold call2
+    rfl
+
+-- For a unit u of 𝔸f (with inverse b), Ô meets finitely many cosets of
+-- the open subgroup uÔ ∩ Ô.
+theorem p1w.unitLattice.cosets_finite (E u b : Set)
+  requires field : Field(E)
+  requires numberField : NumberField(E)
+  requires uA : u ∈ Ring.carrier(finiteAdeleRing(E))
+  requires bA : b ∈ Ring.carrier(finiteAdeleRing(E))
+  requires ub : call2(Ring.mul(finiteAdeleRing(E)), u, b) = Ring.one(finiteAdeleRing(E))
+  requires bu : call2(Ring.mul(finiteAdeleRing(E)), b, u) = Ring.one(finiteAdeleRing(E))
+  shows Finite(relCosets(Ring.additive(finiteAdeleRing(E)), finInt(E),
+    p1wUnitLattice(E, u) ∩ finInt(E)))
+proof
+  obtain ⟨commA, topA, _⟩ := finiteAdeleRing.topological_ring at E with field, numberField
+  have topCopy := topA
+  obtain ⟨ringA, additive, _⟩ := topCopy
+  have additiveCopy := additive
+  obtain ⟨group, spaceA, carrierAdd, _⟩ := additiveCopy
+  rw Ring.additive.carrier at carrierAdd
+  obtain ⟨subring0, intOpen, intCompact⟩ := integralFiniteAdeles.open_compact at E with field,
+    numberField
+  have subCopy := subring0
+  obtain ⟨intSub, zeroInt, _, negInt, addInt, _⟩ := subCopy
+  -- uÔ is the preimage of Ô under y ↦ b y.
+  have fn := tkL3p.mulLeft.function at finiteAdeleRing(E), b with ringA, bA
+  rw ← carrierAdd at fn
+  have vals : ∀ x ∈ TopologicalSpace.carrier(finiteAdeleSpace(E)),
+      tkL3pMulLeft(finiteAdeleRing(E), b)(x) = call2(Ring.mul(finiteAdeleRing(E)), b, x)
+    intros x hx
+    rw carrierAdd at hx
+    exact tkL3p.mulLeft.apply at finiteAdeleRing(E), b, x with hx
+  have cont := TopologicalRing.continuous_const_mul at finiteAdeleRing(E), finiteAdeleSpace(E), b,
+    tkL3pMulLeft(finiteAdeleRing(E), b) with topA, bA, fn, vals
+  have intO := Open.of_mem at finiteAdeleSpace(E), integralFiniteAdeles(E) with spaceA, intOpen
+  have pre := Open.mem with (Continuous.preimage_open at tkL3pMulLeft(finiteAdeleRing(E), b),
+    finiteAdeleSpace(E), finiteAdeleSpace(E), integralFiniteAdeles(E) with cont, intO)
+  have same : p1wUnitLattice(E, u) = functionPreimage(tkL3pMulLeft(finiteAdeleRing(E), b),
+      TopologicalSpace.carrier(finiteAdeleSpace(E)), integralFiniteAdeles(E))
+    ext y
+    constructor
+    . intro hy
+      obtain ⟨o, ho, yEq⟩ := p1wUnitLattice.membership.forward with hy
+      have oInt : o ∈ integralFiniteAdeles(E)
+        have ho2 := ho
+        unfold finInt at ho2
+        exact ho2
+      have oA := intSub with o, oInt
+      have yA : y ∈ Ring.carrier(finiteAdeleRing(E))
+        rw ← yEq
+        unfold finMul
+        typecheck
+      have yX : y ∈ TopologicalSpace.carrier(finiteAdeleSpace(E))
+        rw carrierAdd
+        exact yA
+      apply functionPreimage.of_apply with yX
+      rw (vals with y, yX)
+      rw ← yEq
+      unfold finMul
+      have e : call2(Ring.mul(finiteAdeleRing(E)), b, call2(Ring.mul(finiteAdeleRing(E)), u, o)) =
+          call2(Ring.mul(finiteAdeleRing(E)), call2(Ring.mul(finiteAdeleRing(E)), b, u), o) by ring
+      rw [e, bu]
+      have e2 : call2(Ring.mul(finiteAdeleRing(E)), Ring.one(finiteAdeleRing(E)), o) = o by ring
+      rw e2
+      exact oInt
+    . intro hy
+      obtain ⟨yX, inInt⟩ := functionPreimage.membership.forward with hy
+      have yA : y ∈ Ring.carrier(finiteAdeleRing(E))
+        rw ← carrierAdd
+        exact yX
+      rw (vals with y, yX) at inInt
+      apply p1wUnitLattice.membership.backward
+      have inFin : call2(Ring.mul(finiteAdeleRing(E)), b, y) ∈ finInt(E)
+        unfold finInt
+        exact inInt
+      refine ⟨call2(Ring.mul(finiteAdeleRing(E)), b, y), inFin, ?_⟩
+      unfold finMul
+      have e : call2(Ring.mul(finiteAdeleRing(E)), u, call2(Ring.mul(finiteAdeleRing(E)), b, y)) =
+          call2(Ring.mul(finiteAdeleRing(E)), call2(Ring.mul(finiteAdeleRing(E)), u, b), y) by ring
+      rw [e, ub]
+      ring
+  have latticeOpen : p1wUnitLattice(E, u) ∈ TopologicalSpace.opens(finiteAdeleSpace(E))
+    rw same
+    exact pre
+  -- uÔ and Ô are subgroups of the additive group.
+  have latticeSub : Subgroup(p1wUnitLattice(E, u), Ring.additive(finiteAdeleRing(E)))
+    unfold Subgroup
+    ring_additive
+    refine ⟨group, ?_, ?_, ?_, ?_⟩
+    . intros y hy
+      obtain ⟨o, ho, yEq⟩ := p1wUnitLattice.membership.forward with hy
+      have oInt : o ∈ integralFiniteAdeles(E)
+        unfold finInt at ho
+        exact ho
+      have oA := intSub with o, oInt
+      rw ← yEq
+      unfold finMul
+      typecheck
+    . apply p1wUnitLattice.membership.backward
+      have zInt : Ring.zero(finiteAdeleRing(E)) ∈ finInt(E)
+        unfold finInt
+        exact zeroInt
+      refine ⟨Ring.zero(finiteAdeleRing(E)), zInt, ?_⟩
+      unfold finMul
+      ring
+    . intros y hy z hz
+      obtain ⟨o, ho, yEq⟩ := p1wUnitLattice.membership.forward with hy
+      obtain ⟨p, hp, zEq⟩ := p1wUnitLattice.membership.forward with hz
+      have oInt : o ∈ integralFiniteAdeles(E)
+        unfold finInt at ho
+        exact ho
+      have pInt : p ∈ integralFiniteAdeles(E)
+        unfold finInt at hp
+        exact hp
+      have oA := intSub with o, oInt
+      have pA := intSub with p, pInt
+      have sumInt := addInt with o, oInt, p, pInt
+      have sumFin : call2(Ring.add(finiteAdeleRing(E)), o, p) ∈ finInt(E)
+        unfold finInt
+        exact sumInt
+      apply p1wUnitLattice.membership.backward
+      refine ⟨call2(Ring.add(finiteAdeleRing(E)), o, p), sumFin, ?_⟩
+      rw [← yEq, ← zEq]
+      unfold finMul
+      ring
+    . intros y hy
+      obtain ⟨o, ho, yEq⟩ := p1wUnitLattice.membership.forward with hy
+      have oInt : o ∈ integralFiniteAdeles(E)
+        unfold finInt at ho
+        exact ho
+      have oA := intSub with o, oInt
+      have negO := negInt with o, oInt
+      have negFin : apply(Ring.neg(finiteAdeleRing(E)), o) ∈ finInt(E)
+        unfold finInt
+        exact negO
+      apply p1wUnitLattice.membership.backward
+      refine ⟨apply(Ring.neg(finiteAdeleRing(E)), o), negFin, ?_⟩
+      rw ← yEq
+      unfold finMul
+      ring
+  have intSubgroup : Subgroup(finInt(E), Ring.additive(finiteAdeleRing(E)))
+    unfold Subgroup
+    unfold finInt
+    ring_additive
+  have openL : OpenSubgroup(p1wUnitLattice(E, u), Ring.additive(finiteAdeleRing(E)),
+      finiteAdeleSpace(E))
+    unfold OpenSubgroup
+    exact ⟨latticeSub, latticeOpen⟩
+  have openI : OpenSubgroup(finInt(E), Ring.additive(finiteAdeleRing(E)), finiteAdeleSpace(E))
+    unfold OpenSubgroup
+    unfold finInt
+    unfold finInt at intSubgroup
+    exact ⟨intSubgroup, intOpen⟩
+  have inter := OpenSubgroup.inter with additive, openL, openI
+  obtain ⟨interSub, interOpen⟩ := inter
+  have compactO : Compact(finiteAdeleSpace(E), finInt(E))
+    unfold finInt
+    exact intCompact
+  obtain ⟨F, FSub, FFin, reps⟩ := TopologicalGroup.compact_coset_reps with additive, interSub,
+    interOpen, compactO
+  have finImage := p1w.cosetsOf.finite at Ring.additive(finiteAdeleRing(E)), F,
+    p1wUnitLattice(E, u) ∩ finInt(E) with FFin
+  have subset : relCosets(Ring.additive(finiteAdeleRing(E)), finInt(E),
+      p1wUnitLattice(E, u) ∩ finInt(E)) ⊆
+      p1wCosetsOf(Ring.additive(finiteAdeleRing(E)), F, p1wUnitLattice(E, u) ∩ finInt(E))
+    intros S hS
+    obtain ⟨c, hc, sEq⟩ := relCosets.membership.forward with hS
+    obtain ⟨f, hf, cIn⟩ := reps with c, hc
+    have fInt := FSub with f, hf
+    have cInt : c ∈ integralFiniteAdeles(E)
+      unfold finInt at hc
+      exact hc
+    have fInt2 : f ∈ integralFiniteAdeles(E)
+      unfold finInt at fInt
+      exact fInt
+    have cA : c ∈ Group.carrier(Ring.additive(finiteAdeleRing(E)))
+      rw Ring.additive.carrier
+      exact intSub with c, cInt
+    have fA : f ∈ Group.carrier(Ring.additive(finiteAdeleRing(E)))
+      rw Ring.additive.carrier
+      exact intSub with f, fInt2
+    have cEq := p1w.addCoset.eq_leftCoset with group, interSub, cA
+    have fEq := p1w.addCoset.eq_leftCoset with group, interSub, fA
+    have cosetEq := leftCoset.of_member at Ring.additive(finiteAdeleRing(E)),
+      p1wUnitLattice(E, u) ∩ finInt(E), f, c with group, interSub, fA, cIn
+    apply p1wCosetsOf.membership.backward
+    refine ⟨f, hf, ?_⟩
+    rw [fEq, ← cosetEq, ← cEq, sEq]
+  exact Finite.subset with finImage, subset
+
+end p1wIdeleIndex

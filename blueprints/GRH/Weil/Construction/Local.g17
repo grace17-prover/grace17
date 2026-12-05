@@ -1,0 +1,876 @@
+-- The finite pieces of the first Weil group: the Kronecker product of
+-- invertible matrices and the homomorphism U(S) × U(T) → U(T ⊗ Kᵀ),
+-- (g, h) ↦ h ⊗ (g⁻¹)ᵀ, through which a pair of unitary groups acts on
+-- Hom(S, T); and Gauss sums over matrix rings: primitive residue
+-- characters, the finite Fourier transform on matrices and its
+-- inversion, Gauss sums of primitive determinant characters, the action
+-- of GLₙ on unimodular vectors, iterated composites and tensor chains,
+-- and local homomorphisms reflecting invertible matrices.
+-- Source: grh-compact/src/Lib/Weil/DualPair/Kronecker.lean (kroneckerGL,
+-- U.kron, map_kronecker; part of "Theta kernels of unitary dual pairs:
+-- functoriality, seesaw, growth, rapid decay (known result; see
+-- Lib.Weil.DualPair.KernelDecay)") and Lib/Weil/GaussSum/LocalHomUnit.lean
+-- (part of "Gauss sums of a character of the determinant over matrix
+-- rings (known result; see Lib.Weil.GaussSum.ShearInvariance)").
+-- The third file of the group GRH.Weil.Construction,
+-- Lib/Weil/Fock/FockVacuum.lean, is stated in GRH.Weil.Fock, on
+-- GRH.DiscreteSeries.Basic (realHeis, realVac, holCoord, posProj,
+-- principalMinor, realMeasure).
+-- Encoding. Finite index sets are sets, matrices over a ring record R are
+-- functions on m × n (GRH.Matrix.Basic); additive characters of a finite
+-- ring R are those of its additive group (GRH.Fourier.FiniteAbelian),
+-- multiplicative characters are GRH.Characters.Mul's MulChar. The source's
+-- families of types S j, M j indexed by ℕ are families of module records.
+-- Part of the GRH blueprint (layer 4, Lib/Weil, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Weil.Construction.Local
+import GRH.Characters.Mul
+import GRH.Fourier.FiniteAbelian
+import GRH.Linear.Tensor
+
+section Local
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+
+-- Section: Kronecker products
+-- The Kronecker product (A ⊗ B)[(i, k), (j, l)] = A[i, j] B[k, l] of an
+-- m × n and a p × q matrix (Mathlib's kroneckerMap (· * ·)).
+def matKron (R m n p q A B : Set) : Set :=
+  { r ∈ ((m × p) × (n × q)) × Ring.carrier(R) | ∃ i ∈ m, ∃ k ∈ p, ∃ j ∈ n, ∃ l ∈ q,
+    r = (((i, k), (j, l)), call2(Ring.mul(R), A[i, j], B[k, l])) }
+
+-- The graph of A ⊗ B relates ((i, k), (j, l)) to A[i, j] B[k, l].
+theorem l4f.matKron.relates (R m n p q A B i k j l : Set)
+  requires hi : i ∈ m
+  requires hk : k ∈ p
+  requires hj : j ∈ n
+  requires hl : l ∈ q
+  requires valueIn : call2(Ring.mul(R), A[i, j], B[k, l]) ∈ Ring.carrier(R)
+  shows relates(matKron(R, m, n, p, q, A, B), ((i, k), (j, l)),
+    call2(Ring.mul(R), A[i, j], B[k, l]))
+proof
+  have rowIn := product.pair at i, k, m, p with hi, hk
+  have colIn := product.pair at j, l, n, q with hj, hl
+  have keyIn := product.pair at (i, k), (j, l), m × p, n × q with rowIn, colIn
+  have outer := product.pair at ((i, k), (j, l)), call2(Ring.mul(R), A[i, j], B[k, l]),
+    (m × p) × (n × q), Ring.carrier(R) with keyIn, valueIn
+  unfold relates
+  apply matKron.membership.backward
+  exact ⟨outer, i, hi, k, hk, j, hj, l, hl, rfl⟩
+
+-- A ⊗ B is an (m × p) × (n × q) matrix over a ring.
+theorem l4f.matKron.mem (R m n p q A B : Set)
+  requires ring : Ring(R)
+  requires hA : A ∈ matrixSpace(R, m, n)
+  requires hB : B ∈ matrixSpace(R, p, q)
+  shows matKron(R, m, n, p, q, A, B) ∈ matrixSpace(R, m × p, n × q)
+proof
+  have function : matKron(R, m, n, p, q, A, B) : (m × p) × (n × q) → Ring.carrier(R)
+    constructor
+      intros r0 member
+      obtain ⟨bounded, _⟩ := matKron.membership.forward with member
+      exact bounded
+    . constructor
+        intros z0 first xFirst second xSecond
+        unfold relates at xFirst
+        obtain ⟨_, i1, _, k1, _, j1, _, l1, _, firstShape⟩ :=
+          matKron.membership.forward with xFirst
+        unfold relates at xSecond
+        obtain ⟨_, i2, _, k2, _, j2, _, l2, _, secondShape⟩ :=
+          matKron.membership.forward with xSecond
+        obtain ⟨xi, firstEqual⟩ := orderedPair.injective with firstShape
+        obtain ⟨xj, secondEqual⟩ := orderedPair.injective with secondShape
+        rw xi at xj
+        obtain ⟨rows, cols⟩ := orderedPair.injective with xj
+        obtain ⟨ii, kk⟩ := orderedPair.injective with rows
+        obtain ⟨jj, ll⟩ := orderedPair.injective with cols
+        rw [firstEqual, secondEqual]
+        cc
+      . intros r0 rIn
+        obtain ⟨_, row, rowIn, col, colIn, shape⟩ := product.membership.forward with rIn
+        obtain ⟨_, i, hi, k, hk, rowShape⟩ := product.membership.forward with rowIn
+        obtain ⟨_, j, hj, l, hl, colShape⟩ := product.membership.forward with colIn
+        have a := matrixSpace.entry_mem at R, m, n, A, i, j with hA, hi, hj
+        have b := matrixSpace.entry_mem at R, p, q, B, k, l with hB, hk, hl
+        have valueIn := Ring.mul_mem at R, A[i, j], B[k, l] with *
+        have mapped := l4f.matKron.relates at R, m, n, p, q, A, B, i, k, j, l
+          with hi, hk, hj, hl, valueIn
+        rw [shape, rowShape, colShape]
+        exact ⟨call2(Ring.mul(R), A[i, j], B[k, l]), valueIn, mapped⟩
+  exact matrixSpace.of_function with function
+
+-- (A ⊗ B)[(i, k), (j, l)] = A[i, j] B[k, l].
+theorem l4f.matKron.entry (R m n p q A B i k j l : Set)
+  requires ring : Ring(R)
+  requires hA : A ∈ matrixSpace(R, m, n)
+  requires hB : B ∈ matrixSpace(R, p, q)
+  requires hi : i ∈ m
+  requires hk : k ∈ p
+  requires hj : j ∈ n
+  requires hl : l ∈ q
+  shows matKron(R, m, n, p, q, A, B)[(i, k), (j, l)] = call2(Ring.mul(R), A[i, j], B[k, l])
+proof
+  have member := l4f.matKron.mem at R, m, n, p, q, A, B with ring, hA, hB
+  have function := matrixSpace.function with member
+  have a := matrixSpace.entry_mem at R, m, n, A, i, j with hA, hi, hj
+  have b := matrixSpace.entry_mem at R, p, q, B, k, l with hB, hk, hl
+  have valueIn := Ring.mul_mem at R, A[i, j], B[k, l] with *
+  have mapped := l4f.matKron.relates at R, m, n, p, q, A, B, i, k, j, l
+    with hi, hk, hj, hl, valueIn
+  have rowIn := product.pair at i, k, m, p with hi, hk
+  have colIn := product.pair at j, l, n, q with hj, hl
+  have keyIn := product.pair at (i, k), (j, l), m × p, n × q with rowIn, colIn
+  exact FunctionBetween.apply_value with function, keyIn, mapped
+
+-- Kronecker.lean (Matrix.mul_kronecker_mul): (A ⊗ B)(C ⊗ D) = AC ⊗ BD.
+theorem l4f.matKron.mul (R m n p q r s A B C D : Set)
+  requires ring : CommRing(R)
+  requires finiteN : Finite(n)
+  requires finiteQ : Finite(q)
+  requires hA : A ∈ matrixSpace(R, m, n)
+  requires hB : B ∈ matrixSpace(R, p, q)
+  requires hC : C ∈ matrixSpace(R, n, r)
+  requires hD : D ∈ matrixSpace(R, q, s)
+  shows matMul(R, m × p, n × q, r × s, matKron(R, m, n, p, q, A, B),
+      matKron(R, n, r, q, s, C, D)) =
+    matKron(R, m, r, p, s, matMul(R, m, n, r, A, C), matMul(R, p, q, s, B, D))
+proof
+  have parts := CommRing.parts with ring
+  have ringR := CommRing.to_ring with ring
+  have finiteNQ := Finite.product at n, q with finiteN, finiteQ
+  have k1 := l4f.matKron.mem at R, m, n, p, q, A, B with ringR, hA, hB
+  have k2 := l4f.matKron.mem at R, n, r, q, s, C, D with ringR, hC, hD
+  have ac := matMul.mem_of at R, m, n, r, A, C with ring, finiteN, hA, hC
+  have bd := matMul.mem_of at R, p, q, s, B, D with ring, finiteQ, hB, hD
+  have left := matMul.mem_of at R, m × p, n × q, r × s, matKron(R, m, n, p, q, A, B),
+    matKron(R, n, r, q, s, C, D) with ring, finiteNQ, k1, k2
+  have right := l4f.matKron.mem at R, m, r, p, s, matMul(R, m, n, r, A, C),
+    matMul(R, p, q, s, B, D) with ringR, ac, bd
+  apply (matrixSpace.ext at R, m × p, r × s, matMul(R, m × p, n × q, r × s,
+    matKron(R, m, n, p, q, A, B), matKron(R, n, r, q, s, C, D)),
+    matKron(R, m, r, p, s, matMul(R, m, n, r, A, C), matMul(R, p, q, s, B, D))
+    with ring, left, right).backward
+  intros x hx y hy
+  obtain ⟨_, i, hi, k, hk, xShape⟩ := product.membership.forward with hx
+  obtain ⟨_, j0, hj0, l0, hl0, yShape⟩ := product.membership.forward with hy
+  rw [xShape, yShape]
+  have ik := product.pair at i, k, m, p with hi, hk
+  have jl0 := product.pair at j0, l0, r, s with hj0, hl0
+  have rowK := matRow.space at R, m × p, n × q, matKron(R, m, n, p, q, A, B), (i, k)
+    with ring, k1, ik
+  have colK := matCol.space at R, n × q, r × s, matKron(R, n, r, q, s, C, D), (j0, l0)
+    with ring, k2, jl0
+  have rowA := matRow.space at R, m, n, A, i with ring, hA, hi
+  have colC := matCol.space at R, n, r, C, j0 with ring, hC, hj0
+  have rowB := matRow.space at R, p, q, B, k with ring, hB, hk
+  have colD := matCol.space at R, q, s, D, l0 with ring, hD, hl0
+  have α := vecDot.mem_of at R, n, matRow(R, n, A, i), matCol(R, n, C, j0)
+    with ring, finiteN, rowA, colC
+  have β := vecDot.mem_of at R, q, matRow(R, q, B, k), matCol(R, q, D, l0)
+    with ring, finiteQ, rowB, colD
+  have e1 := matMul.entry at R, m × p, n × q, r × s, matKron(R, m, n, p, q, A, B),
+    matKron(R, n, r, q, s, C, D), (i, k), (j0, l0) with ring, finiteNQ, k1, k2, ik, jl0
+  have e2 := l4f.matKron.entry at R, m, r, p, s, matMul(R, m, n, r, A, C),
+    matMul(R, p, q, s, B, D), i, k, j0, l0 with ringR, ac, bd, hi, hk, hj0, hl0
+  have e3 := matMul.entry at R, m, n, r, A, C, i, j0 with ring, finiteN, hA, hC, hi, hj0
+  have e4 := matMul.entry at R, p, q, s, B, D, k, l0 with ring, finiteQ, hB, hD, hk, hl0
+  rw [e3, e4] at e2
+  rw [e1, e2]
+  have terms := vecDotTerms.function_of at R, n × q,
+    matRow(R, n × q, matKron(R, m, n, p, q, A, B), (i, k)),
+    matCol(R, n × q, matKron(R, n, r, q, s, C, D), (j0, l0)) with ring, rowK, colK
+  have product := finiteRingSum.product_set at n, q, Ring.carrier(R), Ring.add(R),
+    Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R),
+    vecDotTerms(R, n × q, matRow(R, n × q, matKron(R, m, n, p, q, A, B), (i, k)),
+      matCol(R, n × q, matKron(R, n, r, q, s, C, D), (j0, l0)))
+    with parts, finiteN, finiteQ, terms
+  have termsMatrix := matrixSpace.of_function with terms
+  have values : ∀ j ∈ n, ∀ l ∈ q,
+      vecDotTerms(R, n × q, matRow(R, n × q, matKron(R, m, n, p, q, A, B), (i, k)),
+        matCol(R, n × q, matKron(R, n, r, q, s, C, D), (j0, l0)))((j, l)) =
+      call2(Ring.mul(R), call2(Ring.mul(R), A[i, j], C[j, j0]),
+        call2(Ring.mul(R), B[k, l], D[l, l0]))
+    intros j hj l hl
+    have jl := product.pair at j, l, n, q with hj, hl
+    have t := vecDotTerms.at at R, n × q,
+      matRow(R, n × q, matKron(R, m, n, p, q, A, B), (i, k)),
+      matCol(R, n × q, matKron(R, n, r, q, s, C, D), (j0, l0)), (j, l) with ring, rowK, colK, jl
+    have r1 := matRow.at at R, m × p, n × q, matKron(R, m, n, p, q, A, B), (i, k), (j, l)
+      with ring, k1, ik, jl
+    have c1 := matCol.at at R, n × q, r × s, matKron(R, n, r, q, s, C, D), (j, l), (j0, l0)
+      with ring, k2, jl, jl0
+    have r2 := l4f.matKron.entry at R, m, n, p, q, A, B, i, k, j, l with ringR, hA, hB, hi, hk, hj, hl
+    have c2 := l4f.matKron.entry at R, n, r, q, s, C, D, j, l, j0, l0
+      with ringR, hC, hD, hj, hl, hj0, hl0
+    have aij := matrixSpace.entry_mem at R, m, n, A, i, j with hA, hi, hj
+    have bkl := matrixSpace.entry_mem at R, p, q, B, k, l with hB, hk, hl
+    have cjj := matrixSpace.entry_mem at R, n, r, C, j, j0 with hC, hj, hj0
+    have dll := matrixSpace.entry_mem at R, q, s, D, l, l0 with hD, hl, hl0
+    rw [t, r1, c1, r2, c2]
+    ring
+  have smulC := vecSmul.space at R, n,
+    vecDot(R, q, matRow(R, q, B, k), matCol(R, q, D, l0)), matCol(R, n, C, j0) with ring, β, colC
+  have rows : ∀ j ∈ n, finiteRingSum(q, Ring.carrier(R), Ring.add(R), Ring.zero(R),
+      Ring.neg(R), Ring.mul(R), Ring.one(R), finiteRowWeights(n, q, Ring.carrier(R),
+        vecDotTerms(R, n × q, matRow(R, n × q, matKron(R, m, n, p, q, A, B), (i, k)),
+          matCol(R, n × q, matKron(R, n, r, q, s, C, D), (j0, l0))), j)) =
+      call2(Ring.mul(R), matRow(R, n, A, i)(j),
+        vecSmul(R, n, vecDot(R, q, matRow(R, q, B, k), matCol(R, q, D, l0)),
+          matCol(R, n, C, j0))(j))
+    intros j hj
+    have aij := matrixSpace.entry_mem at R, m, n, A, i, j with hA, hi, hj
+    have cjj := matrixSpace.entry_mem at R, n, r, C, j, j0 with hC, hj, hj0
+    have scalar := Ring.mul_mem at R, A[i, j], C[j, j0] with *
+    have entries : ∀ l ∈ q,
+        vecDotTerms(R, n × q, matRow(R, n × q, matKron(R, m, n, p, q, A, B), (i, k)),
+          matCol(R, n × q, matKron(R, n, r, q, s, C, D), (j0, l0)))((j, l)) =
+        call2(Ring.mul(R), call2(Ring.mul(R), A[i, j], C[j, j0]),
+          call2(Ring.mul(R), matRow(R, q, B, k)(l), matCol(R, q, D, l0)(l)))
+      intros l hl
+      have v := values with j, hj, l, hl
+      have rb := matRow.at at R, p, q, B, k, l with ring, hB, hk, hl
+      have cd := matCol.at at R, q, s, D, l, l0 with ring, hD, hl, hl0
+      rw [rb, cd]
+      exact v
+    have sc := rowWeights.scale at R, n, q,
+      vecDotTerms(R, n × q, matRow(R, n × q, matKron(R, m, n, p, q, A, B), (i, k)),
+        matCol(R, n × q, matKron(R, n, r, q, s, C, D), (j0, l0))), j,
+      call2(Ring.mul(R), A[i, j], C[j, j0]), matRow(R, q, B, k), matCol(R, q, D, l0)
+      with ring, finiteQ, termsMatrix, hj, scalar, rowB, colD, entries
+    have ra := matRow.at at R, m, n, A, i, j with ring, hA, hi, hj
+    have cc0 := matCol.at at R, n, r, C, j, j0 with ring, hC, hj, hj0
+    have sv := vecSmul.at at R, n, vecDot(R, q, matRow(R, q, B, k), matCol(R, q, D, l0)),
+      matCol(R, n, C, j0), j with ring, β, colC, hj
+    rw [sc, sv, ra, cc0]
+    ring
+  have double := doubleSum.of_rows at R, n, q,
+    vecDotTerms(R, n × q, matRow(R, n × q, matKron(R, m, n, p, q, A, B), (i, k)),
+      matCol(R, n × q, matKron(R, n, r, q, s, C, D), (j0, l0))),
+    matRow(R, n, A, i), vecSmul(R, n, vecDot(R, q, matRow(R, q, B, k), matCol(R, q, D, l0)),
+      matCol(R, n, C, j0)) with ring, finiteN, finiteQ, termsMatrix, rowA, smulC, rows
+  have asSum : vecDot(R, n × q, matRow(R, n × q, matKron(R, m, n, p, q, A, B), (i, k)),
+      matCol(R, n × q, matKron(R, n, r, q, s, C, D), (j0, l0))) =
+    finiteRingSum(n × q, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+      Ring.mul(R), Ring.one(R),
+      vecDotTerms(R, n × q, matRow(R, n × q, matKron(R, m, n, p, q, A, B), (i, k)),
+        matCol(R, n × q, matKron(R, n, r, q, s, C, D), (j0, l0))))
+    unfold vecDot
+    rfl
+  have c1 := vecDot.comm at R, n, matRow(R, n, A, i),
+    vecSmul(R, n, vecDot(R, q, matRow(R, q, B, k), matCol(R, q, D, l0)), matCol(R, n, C, j0))
+    with ring, finiteN, rowA, smulC
+  have c2 := vecDot.smul_left at R, n, vecDot(R, q, matRow(R, q, B, k), matCol(R, q, D, l0)),
+    matCol(R, n, C, j0), matRow(R, n, A, i) with ring, finiteN, β, colC, rowA
+  have c3 := vecDot.comm at R, n, matCol(R, n, C, j0), matRow(R, n, A, i)
+    with ring, finiteN, colC, rowA
+  rw [asSum, product, double, c1, c2, c3]
+  ring
+
+-- diag(d) ⊗ diag(e) = diag(f) for f(i, k) = d(i) e(k).
+theorem l4f.matKron.diagonal (R m p d e f : Set)
+  requires ring : CommRing(R)
+  requires hd : d ∈ functionSpace(m, Ring.carrier(R))
+  requires he : e ∈ functionSpace(p, Ring.carrier(R))
+  requires hf : f ∈ functionSpace(m × p, Ring.carrier(R))
+  requires values : ∀ i ∈ m, ∀ k ∈ p, f((i, k)) = call2(Ring.mul(R), d(i), e(k))
+  shows matKron(R, m, m, p, p, matDiagonal(R, m, d), matDiagonal(R, p, e)) =
+    matDiagonal(R, m × p, f)
+proof
+  have ringR := CommRing.to_ring with ring
+  have dd := matDiagonal.mem_of at R, m, d with ring, hd
+  have de := matDiagonal.mem_of at R, p, e with ring, he
+  have left := l4f.matKron.mem at R, m, m, p, p, matDiagonal(R, m, d), matDiagonal(R, p, e)
+    with ringR, dd, de
+  have right := matDiagonal.mem_of at R, m × p, f with ring, hf
+  apply (matrixSpace.ext at R, m × p, m × p,
+    matKron(R, m, m, p, p, matDiagonal(R, m, d), matDiagonal(R, p, e)),
+    matDiagonal(R, m × p, f) with ring, left, right).backward
+  intros x hx y hy
+  obtain ⟨_, i, hi, k, hk, xShape⟩ := product.membership.forward with hx
+  obtain ⟨_, j, hj, l, hl, yShape⟩ := product.membership.forward with hy
+  rw [xShape, yShape]
+  have ik := product.pair at i, k, m, p with hi, hk
+  have jl := product.pair at j, l, m, p with hj, hl
+  have entry := l4f.matKron.entry at R, m, m, p, p, matDiagonal(R, m, d), matDiagonal(R, p, e),
+    i, k, j, l with ringR, dd, de, hi, hk, hj, hl
+  obtain ⟨dSame, dOther⟩ := matDiagonal.entry at R, m, d, i, j with ring, hd, hi, hj
+  obtain ⟨eSame, eOther⟩ := matDiagonal.entry at R, p, e, k, l with ring, he, hk, hl
+  obtain ⟨fSame, fOther⟩ := matDiagonal.entry at R, m × p, f, (i, k), (j, l) with ring, hf, ik, jl
+  have dij := matrixSpace.entry_mem at R, m, m, matDiagonal(R, m, d), i, j with dd, hi, hj
+  have ekl := matrixSpace.entry_mem at R, p, p, matDiagonal(R, p, e), k, l with de, hk, hl
+  rw entry
+  by_cases same : i = j ∧ k = l
+  . obtain ⟨ij, kl⟩ := same
+    have pairEq : (i, k) = (j, l) by rw [ij, kl]
+    have d1 := dSame with ij
+    have e1 := eSame with kl
+    have f1 := fSame with pairEq
+    have v := values with i, hi, k, hk
+    rw [d1, e1, f1, v]
+  . have pairNe : (i, k) ≠ (j, l)
+      intro eq
+      obtain ⟨a, b⟩ := orderedPair.injective with eq
+      apply same
+      exact ⟨a, b⟩
+    have f0 := fOther with pairNe
+    rw f0
+    by_cases ij : i = j
+    . have kl : k ≠ l
+        intro kl
+        apply same
+        exact ⟨ij, kl⟩
+      have e0 := eOther with kl
+      rw e0
+      ring
+    . have d0 := dOther with ij
+      rw d0
+      ring
+
+-- 1 ⊗ 1 = 1.
+theorem l4f.matKron.one (R m p : Set)
+  requires ring : CommRing(R)
+  shows matKron(R, m, m, p, p, matOne(R, m), matOne(R, p)) = matOne(R, m × p)
+proof
+  have ringR := CommRing.to_ring with ring
+  have oneIn := Ring.one_mem at R with ringR
+  have cm := functionSpace.mem_iff.backward with
+    (constantFunction.function at m, Ring.carrier(R), Ring.one(R) with oneIn)
+  have cp := functionSpace.mem_iff.backward with
+    (constantFunction.function at p, Ring.carrier(R), Ring.one(R) with oneIn)
+  have cmp := functionSpace.mem_iff.backward with
+    (constantFunction.function at m × p, Ring.carrier(R), Ring.one(R) with oneIn)
+  have values : ∀ i ∈ m, ∀ k ∈ p,
+      constantFunction(m × p, Ring.carrier(R), Ring.one(R))((i, k)) =
+      call2(Ring.mul(R), constantFunction(m, Ring.carrier(R), Ring.one(R))(i),
+        constantFunction(p, Ring.carrier(R), Ring.one(R))(k))
+    intros i hi k hk
+    have ik := product.pair at i, k, m, p with hi, hk
+    have a1 := constantFunction.apply at m × p, Ring.carrier(R), (i, k), Ring.one(R) with ik, oneIn
+    have a2 := constantFunction.apply at m, Ring.carrier(R), i, Ring.one(R) with hi, oneIn
+    have a3 := constantFunction.apply at p, Ring.carrier(R), k, Ring.one(R) with hk, oneIn
+    rw [a1, a2, a3]
+    ring
+  unfold matOne
+  exact l4f.matKron.diagonal at R, m, p, constantFunction(m, Ring.carrier(R), Ring.one(R)),
+    constantFunction(p, Ring.carrier(R), Ring.one(R)),
+    constantFunction(m × p, Ring.carrier(R), Ring.one(R)) with ring, cm, cp, cmp, values
+
+-- (A ⊗ B)ᴴ = Aᴴ ⊗ Bᴴ.
+theorem l4f.matKron.conjTranspose (R σ m n p q A B : Set)
+  requires involution : RingInvolution(σ, R)
+  requires hA : A ∈ matrixSpace(R, m, n)
+  requires hB : B ∈ matrixSpace(R, p, q)
+  shows conjTranspose(R, σ, m × p, n × q, matKron(R, m, n, p, q, A, B)) =
+    matKron(R, n, m, q, p, conjTranspose(R, σ, m, n, A), conjTranspose(R, σ, p, q, B))
+proof
+  have inv0 := involution
+  obtain ⟨ring, hom, _⟩ := inv0
+  have ringR := CommRing.to_ring with ring
+  have k := l4f.matKron.mem at R, m, n, p, q, A, B with ringR, hA, hB
+  have cA := conjTranspose.mem_of at R, σ, m, n, A with involution, hA
+  have cB := conjTranspose.mem_of at R, σ, p, q, B with involution, hB
+  have left := conjTranspose.mem_of at R, σ, m × p, n × q, matKron(R, m, n, p, q, A, B)
+    with involution, k
+  have right := l4f.matKron.mem at R, n, m, q, p, conjTranspose(R, σ, m, n, A),
+    conjTranspose(R, σ, p, q, B) with ringR, cA, cB
+  apply (matrixSpace.ext at R, n × q, m × p,
+    conjTranspose(R, σ, m × p, n × q, matKron(R, m, n, p, q, A, B)),
+    matKron(R, n, m, q, p, conjTranspose(R, σ, m, n, A), conjTranspose(R, σ, p, q, B))
+    with ring, left, right).backward
+  intros x hx y hy
+  obtain ⟨_, j, hj, l, hl, xShape⟩ := product.membership.forward with hx
+  obtain ⟨_, i, hi, k0, hk, yShape⟩ := product.membership.forward with hy
+  rw [xShape, yShape]
+  have ik := product.pair at i, k0, m, p with hi, hk
+  have jl := product.pair at j, l, n, q with hj, hl
+  have e1 := conjTranspose.entry at R, σ, m × p, n × q, matKron(R, m, n, p, q, A, B), (i, k0), (j, l)
+    with involution, k, ik, jl
+  have e2 := l4f.matKron.entry at R, m, n, p, q, A, B, i, k0, j, l with ringR, hA, hB, hi, hk, hj, hl
+  have e3 := l4f.matKron.entry at R, n, m, q, p, conjTranspose(R, σ, m, n, A),
+    conjTranspose(R, σ, p, q, B), j, l, i, k0 with ringR, cA, cB, hj, hl, hi, hk
+  have e4 := conjTranspose.entry at R, σ, m, n, A, i, j with involution, hA, hi, hj
+  have e5 := conjTranspose.entry at R, σ, p, q, B, k0, l with involution, hB, hk, hl
+  have aij := matrixSpace.entry_mem at R, m, n, A, i, j with hA, hi, hj
+  have bkl := matrixSpace.entry_mem at R, p, q, B, k0, l with hB, hk, hl
+  have mulHom := RingHom.map_mul at σ, R, R, A[i, j], B[k0, l] with hom
+  rw [e1, e2, e3, e4, e5, mulHom]
+
+-- Kronecker.lean, kroneckerGL: x ⊗ y is invertible with inverse
+-- x⁻¹ ⊗ y⁻¹.
+theorem matKron.invertible (R m n x y : Set)
+  requires ring : CommRing(R)
+  requires finiteM : Finite(m)
+  requires finiteN : Finite(n)
+  requires hx : x ∈ invertibleMatrices(R, m)
+  requires hy : y ∈ invertibleMatrices(R, n)
+  shows matKron(R, m, m, n, n, x, y) ∈ invertibleMatrices(R, m × n) ∧
+    matInverse(R, m × n, matKron(R, m, m, n, n, x, y)) =
+      matKron(R, m, m, n, n, matInverse(R, m, x), matInverse(R, n, y))
+proof
+  have ringR := CommRing.to_ring with ring
+  have finiteMN := Finite.product at m, n with finiteM, finiteN
+  obtain ⟨mx, ux⟩ := invertibleMatrices.unit at R, m, x with ring, finiteM, hx
+  obtain ⟨my, uy⟩ := invertibleMatrices.unit at R, n, y with ring, finiteN, hy
+  have ix := matInverse.mem at R, m, x with ring, finiteM, mx, ux
+  have iy := matInverse.mem at R, n, y with ring, finiteN, my, uy
+  have product := l4f.matKron.mul at R, m, m, n, n, m, n, x, y, matInverse(R, m, x),
+    matInverse(R, n, y) with ring, finiteM, finiteN, mx, my, ix, iy
+  have rx := matInverse.mul_right at R, m, x with ring, finiteM, mx, ux
+  have ry := matInverse.mul_right at R, n, y with ring, finiteN, my, uy
+  have one := l4f.matKron.one at R, m, n with ring
+  rw [rx, ry, one] at product
+  have kxy := l4f.matKron.mem at R, m, m, n, n, x, y with ringR, mx, my
+  have kinv := l4f.matKron.mem at R, m, m, n, n, matInverse(R, m, x), matInverse(R, n, y)
+    with ringR, ix, iy
+  obtain ⟨unit, same⟩ := matInverse.eq_right_inverse at R, m × n, matKron(R, m, m, n, n, x, y),
+    matKron(R, m, m, n, n, matInverse(R, m, x), matInverse(R, n, y))
+    with ring, finiteMN, kxy, kinv, product
+  have member := invertibleMatrices.of_unit at R, m × n, matKron(R, m, m, n, n, x, y)
+    with ring, finiteMN, kxy, unit
+  refine ⟨member, ?_⟩
+  symm
+  exact same
+
+-- Section: Transposes
+-- (A.map f)ᵀ = (Aᵀ).map f for a ring homomorphism f.
+theorem l4f.matMap.transpose (R S m n f A : Set)
+  requires ringR : CommRing(R)
+  requires ringS : CommRing(S)
+  requires hom : RingHom(f, R, S)
+  requires hA : A ∈ matrixSpace(R, m, n)
+  shows matMap(S, n, m, f, matTranspose(R, m, n, A)) =
+    matTranspose(S, m, n, matMap(S, m, n, f, A))
+proof
+  have tA := matTranspose.mem_of at R, m, n, A with ringR, hA
+  have mA := matMap.mem_of_hom at R, S, m, n, f, A with ringR, hom, hA
+  have left := matMap.mem_of_hom at R, S, n, m, f, matTranspose(R, m, n, A) with ringR, hom, tA
+  have right := matTranspose.mem_of at S, m, n, matMap(S, m, n, f, A) with ringS, mA
+  apply (matrixSpace.ext at S, n, m, matMap(S, n, m, f, matTranspose(R, m, n, A)),
+    matTranspose(S, m, n, matMap(S, m, n, f, A)) with ringS, left, right).backward
+  intros j hj i hi
+  have e1 := matMap.entry at R, S, n, m, f, matTranspose(R, m, n, A), j, i with ringR, hom, tA, hj, hi
+  have e2 := matTranspose.entry at R, m, n, A, i, j with ringR, hA, hi, hj
+  have e3 := matTranspose.entry at S, m, n, matMap(S, m, n, f, A), i, j with ringS, mA, hi, hj
+  have e4 := matMap.entry at R, S, m, n, f, A, i, j with ringR, hom, hA, hi, hj
+  rw [e1, e2, e3, e4]
+
+-- (Pᵀ)ᴴ = (Pᴴ)ᵀ.
+theorem l4f.conjTranspose.transpose (R σ m n P : Set)
+  requires involution : RingInvolution(σ, R)
+  requires hP : P ∈ matrixSpace(R, m, n)
+  shows conjTranspose(R, σ, n, m, matTranspose(R, m, n, P)) =
+    matTranspose(R, n, m, conjTranspose(R, σ, m, n, P))
+proof
+  have inv0 := involution
+  obtain ⟨ring, _, _⟩ := inv0
+  have tP := matTranspose.mem_of at R, m, n, P with ring, hP
+  have cP := conjTranspose.mem_of at R, σ, m, n, P with involution, hP
+  have left := conjTranspose.mem_of at R, σ, n, m, matTranspose(R, m, n, P) with involution, tP
+  have right := matTranspose.mem_of at R, n, m, conjTranspose(R, σ, m, n, P) with ring, cP
+  apply (matrixSpace.ext at R, m, n, conjTranspose(R, σ, n, m, matTranspose(R, m, n, P)),
+    matTranspose(R, n, m, conjTranspose(R, σ, m, n, P)) with ring, left, right).backward
+  intros i hi j hj
+  have e1 := conjTranspose.entry at R, σ, n, m, matTranspose(R, m, n, P), j, i
+    with involution, tP, hj, hi
+  have e2 := matTranspose.entry at R, m, n, P, i, j with ring, hP, hi, hj
+  have e3 := matTranspose.entry at R, n, m, conjTranspose(R, σ, m, n, P), j, i with ring, cP, hj, hi
+  have e4 := conjTranspose.entry at R, σ, m, n, P, i, j with involution, hP, hi, hj
+  rw [e1, e2, e3, e4]
+
+-- diag(d)ᵀ = diag(d).
+theorem l4f.matDiagonal.transpose (R n d : Set)
+  requires ring : CommRing(R)
+  requires hd : d ∈ functionSpace(n, Ring.carrier(R))
+  shows matTranspose(R, n, n, matDiagonal(R, n, d)) = matDiagonal(R, n, d)
+proof
+  have dd := matDiagonal.mem_of at R, n, d with ring, hd
+  have left := matTranspose.mem_of at R, n, n, matDiagonal(R, n, d) with ring, dd
+  apply (matrixSpace.ext at R, n, n, matTranspose(R, n, n, matDiagonal(R, n, d)),
+    matDiagonal(R, n, d) with ring, left, dd).backward
+  intros i hi j hj
+  have e1 := matTranspose.entry at R, n, n, matDiagonal(R, n, d), j, i with ring, dd, hj, hi
+  rw e1
+  obtain ⟨sameJI, otherJI⟩ := matDiagonal.entry at R, n, d, j, i with ring, hd, hj, hi
+  obtain ⟨sameIJ, otherIJ⟩ := matDiagonal.entry at R, n, d, i, j with ring, hd, hi, hj
+  by_cases ij : i = j
+  . have ji : j = i
+      symm
+      exact ij
+    have a := sameJI with ji
+    have b := sameIJ with ij
+    rw [a, b, ji]
+  . have ji : j ≠ i
+      intro eq
+      apply ij
+      symm
+      exact eq
+    have a := otherJI with ji
+    have b := otherIJ with ij
+    rw [a, b]
+
+-- Kronecker.lean, U.kron: for S K = 1 and J = T ⊗ Kᵀ, the map
+-- (g, h) ↦ h ⊗ (g⁻¹)ᵀ, the action x ↦ h x g⁻¹ on n′ × n matrices.
+def kronAction (R m n g h : Set) : Set :=
+  matKron(R, m, m, n, n, h, matTranspose(R, n, n, matInverse(R, n, g)))
+
+theorem kronAction.unitary (R σ m n S K T g h : Set)
+  requires ring : CommRing(R)
+  requires involution : RingInvolution(σ, R)
+  requires finiteM : Finite(m)
+  requires finiteN : Finite(n)
+  requires hS : S ∈ matrixSpace(R, n, n)
+  requires hK : K ∈ matrixSpace(R, n, n)
+  requires hT : T ∈ matrixSpace(R, m, m)
+  requires inverse : matMul(R, n, n, n, S, K) = matOne(R, n)
+  requires hg : g ∈ formUnitaryMatrices(R, σ, n, S)
+  requires hh : h ∈ formUnitaryMatrices(R, σ, m, T)
+  shows kronAction(R, m, n, g, h) ∈
+    formUnitaryMatrices(R, σ, m × n, matKron(R, m, m, n, n, T, matTranspose(R, n, n, K)))
+proof
+  sorry
+
+theorem kronAction.mul (R σ m n S K T g g2 h h2 : Set)
+  requires ring : CommRing(R)
+  requires involution : RingInvolution(σ, R)
+  requires finiteM : Finite(m)
+  requires finiteN : Finite(n)
+  requires inverse : matMul(R, n, n, n, S, K) = matOne(R, n)
+  requires hg : g ∈ formUnitaryMatrices(R, σ, n, S)
+  requires hg2 : g2 ∈ formUnitaryMatrices(R, σ, n, S)
+  requires hh : h ∈ formUnitaryMatrices(R, σ, m, T)
+  requires hh2 : h2 ∈ formUnitaryMatrices(R, σ, m, T)
+  shows kronAction(R, m, n, matMul(R, n, n, n, g, g2), matMul(R, m, m, m, h, h2)) =
+    matMul(R, m × n, m × n, m × n, kronAction(R, m, n, g, h), kronAction(R, m, n, g2, h2))
+proof
+  sorry
+
+-- Kronecker.lean, map_kronecker: (A ⊗ B).map f = A.map f ⊗ B.map f.
+theorem matKron.map (R S m n p q f A B : Set)
+  requires ringR : Ring(R)
+  requires ringS : Ring(S)
+  requires hom : RingHom(f, R, S)
+  requires hA : A ∈ matrixSpace(R, m, n)
+  requires hB : B ∈ matrixSpace(R, p, q)
+  shows matMap(S, m × p, n × q, f, matKron(R, m, n, p, q, A, B)) =
+    matKron(S, m, n, p, q, matMap(S, m, n, f, A), matMap(S, p, q, f, B))
+proof
+  have hom0 := hom
+  obtain ⟨_, _, fF, _⟩ := hom0
+  have k := l4f.matKron.mem at R, m, n, p, q, A, B with ringR, hA, hB
+  have valuesK : ∀ x ∈ m × p, ∀ y ∈ n × q,
+      f(matKron(R, m, n, p, q, A, B)((x, y))) ∈ Ring.carrier(S)
+    intros x hx y hy
+    exact FunctionBetween.apply_closed with fF,
+      (matrixSpace.entry_mem at R, m × p, n × q, matKron(R, m, n, p, q, A, B), x, y with k, hx, hy)
+  have valuesA : ∀ i ∈ m, ∀ j ∈ n, f(A((i, j))) ∈ Ring.carrier(S)
+    intros i hi j hj
+    exact FunctionBetween.apply_closed with fF,
+      (matrixSpace.entry_mem at R, m, n, A, i, j with hA, hi, hj)
+  have valuesB : ∀ i ∈ p, ∀ j ∈ q, f(B((i, j))) ∈ Ring.carrier(S)
+    intros i hi j hj
+    exact FunctionBetween.apply_closed with fF,
+      (matrixSpace.entry_mem at R, p, q, B, i, j with hB, hi, hj)
+  have fnL := matMap.graph_function at S, m × p, n × q, f, matKron(R, m, n, p, q, A, B)
+    with valuesK
+  have mA := matrixSpace.of_function with
+    (matMap.graph_function at S, m, n, f, A with valuesA)
+  have mB := matrixSpace.of_function with
+    (matMap.graph_function at S, p, q, f, B with valuesB)
+  have right := l4f.matKron.mem at S, m, n, p, q, matMap(S, m, n, f, A), matMap(S, p, q, f, B)
+    with ringS, mA, mB
+  have fnR := matrixSpace.function with right
+  apply FunctionBetween.ext at matMap(S, m × p, n × q, f, matKron(R, m, n, p, q, A, B)),
+    matKron(S, m, n, p, q, matMap(S, m, n, f, A), matMap(S, p, q, f, B)),
+    (m × p) × (n × q), Ring.carrier(S) with fnL, fnR
+  intros z hz
+  obtain ⟨_, x, hx, y, hy, zShape⟩ := product.membership.forward with hz
+  obtain ⟨_, i, hi, k0, hk, xShape⟩ := product.membership.forward with hx
+  obtain ⟨_, j, hj, l, hl, yShape⟩ := product.membership.forward with hy
+  rw [zShape, xShape, yShape]
+  have ik := product.pair at i, k0, m, p with hi, hk
+  have jl := product.pair at j, l, n, q with hj, hl
+  have e1 := matMap.graph_entry at S, m × p, n × q, f, matKron(R, m, n, p, q, A, B), (i, k0), (j, l)
+    with valuesK, ik, jl
+  have e2 := l4f.matKron.entry at R, m, n, p, q, A, B, i, k0, j, l with ringR, hA, hB, hi, hk, hj, hl
+  have e3 := l4f.matKron.entry at S, m, n, p, q, matMap(S, m, n, f, A), matMap(S, p, q, f, B),
+    i, k0, j, l with ringS, mA, mB, hi, hk, hj, hl
+  have e4 := matMap.graph_entry at S, m, n, f, A, i, j with valuesA, hi, hj
+  have e5 := matMap.graph_entry at S, p, q, f, B, k0, l with valuesB, hk, hl
+  have aij := matrixSpace.entry_mem at R, m, n, A, i, j with hA, hi, hj
+  have bkl := matrixSpace.entry_mem at R, p, q, B, k0, l with hB, hk, hl
+  have mulHom := RingHom.map_mul at f, R, S, A[i, j], B[k0, l] with hom
+  rw [e1, e2, e3, e4, e5, mulHom]
+
+-- Section: Additive characters of finite rings
+-- An additive character of the ring R (Mathlib's AddChar R ℂ), and a
+-- primitive one: for every a ≠ 0 the character x ↦ ψ(ax) is not trivial
+-- (AddChar.IsPrimitive).
+predicate RingAddChar (R ψ : Set) := AddCharacter(Ring.additive(R), ψ)
+
+predicate PrimitiveAddChar (R ψ : Set) :=
+  RingAddChar(R, ψ) ∧
+  ∀ a ∈ Ring.carrier(R), a ≠ Ring.zero(R) →
+    (∃ x ∈ Ring.carrier(R), ψ(call2(Ring.mul(R), a, x)) ≠ complexOne)
+
+-- LocalHomUnit.lean, exists_primitive_residue_addChar: for a subring O of
+-- F, a surjection π : O → R with π(x) = 0 ⟺ g x ∈ O, and ψ with
+-- ψ(tO) = 1 exactly for t ∈ O, the character π(x) ↦ ψ(gx) of R is
+-- primitive.
+theorem PrimitiveAddChar.of_residue (R F O π g ψ : Set)
+  requires ringR : CommRing(R)
+  requires ringF : CommRing(F)
+  requires subring : IsSubring(Ring.carrier(F), Ring.add(F), Ring.zero(F), Ring.neg(F),
+    Ring.mul(F), Ring.one(F), O)
+  requires hom : RingHom(π, subringRing(F, O), R)
+  requires surjective : ∀ r ∈ Ring.carrier(R), ∃ x ∈ O, π(x) = r
+  requires kernel : ∀ x ∈ O, π(x) = Ring.zero(R) ↔ call2(Ring.mul(F), g, x) ∈ O
+  requires hg : g ∈ Ring.carrier(F)
+  requires character : RingAddChar(F, ψ)
+  requires dual : ∀ t ∈ Ring.carrier(F),
+    (∀ s ∈ O, ψ(call2(Ring.mul(F), t, s)) = complexOne) ↔ t ∈ O
+  shows ∃ φ, PrimitiveAddChar(R, φ) ∧
+    ∀ x ∈ O, φ(π(x)) = ψ(call2(Ring.mul(F), g, x))
+proof
+  sorry
+
+-- Section: Fourier transform on matrices
+-- Sums over a finite set in ℂ.
+def cSum (F w : Set) : Set := groupFiniteSum(complexAdditiveGroup, F, w)
+
+-- LocalHomUnit.lean, matrixFourier ψ f: for f on N × a matrices,
+-- ρ ↦ Σ_v f(v) ψ(tr(ρ v)) on a × N matrices.
+def matrixFourierTerms (R a N ψ f ρ : Set) : Set :=
+  { (v, ℂ[f(v) * ψ(matTrace(R, a, matMul(R, a, N, a, ρ, v)))]) | v ∈ matrixSpace(R, N, a) }
+
+def matrixFourier (R a N ψ f : Set) : Set :=
+  { (ρ, cSum(matrixSpace(R, N, a), matrixFourierTerms(R, a, N, ψ, f, ρ))) |
+    ρ ∈ matrixSpace(R, a, N) }
+
+-- LocalHomUnit.lean, IsPrimitiveMulChar χ: for every a ≠ 0 some 1 + ca has
+-- χ(1 + ca) ∉ {0, 1}.
+predicate PrimitiveMulChar (R χ : Set) :=
+  MulChar(R, complexRing, χ) ∧
+  ∀ a ∈ Ring.carrier(R), a ≠ Ring.zero(R) → (∃ c ∈ Ring.carrier(R),
+    χ(call2(Ring.add(R), Ring.one(R), call2(Ring.mul(R), c, a))) ≠ complexZero ∧
+    χ(call2(Ring.add(R), Ring.one(R), call2(Ring.mul(R), c, a))) ≠ complexOne)
+
+-- The zero vector of Rᵃ.
+def zeroVectorOf (R a : Set) : Set := a × {Ring.zero(R)}
+
+-- x ↦ ψ(z · x) on Rᵃ.
+def dotCharTerms (R a ψ z : Set) : Set :=
+  { (x, ψ(vecDot(R, a, z, x))) | x ∈ functionSpace(a, Ring.carrier(R)) }
+
+-- LocalHomUnit.lean, sum_addChar_dotProduct: Σ_x ψ(z · x) is |Rᵃ| if
+-- z = 0 and 0 otherwise.
+theorem dotCharTerms.sum (R a ψ z : Set)
+  requires ring : CommRing(R)
+  requires finiteR : Finite(Ring.carrier(R))
+  requires finiteA : Finite(a)
+  requires primitive : PrimitiveAddChar(R, ψ)
+  requires hz : z ∈ functionSpace(a, Ring.carrier(R))
+  shows (z = zeroVectorOf(R, a) →
+      cSum(functionSpace(a, Ring.carrier(R)), dotCharTerms(R, a, ψ, z)) =
+        complexOfReal(realNat(cardinality(functionSpace(a, Ring.carrier(R)))))) ∧
+    (z ≠ zeroVectorOf(R, a) →
+      cSum(functionSpace(a, Ring.carrier(R)), dotCharTerms(R, a, ψ, z)) = complexZero)
+proof
+  sorry
+
+-- v ↦ ψ(tr(ρ v)).
+def traceCharTerms (R a N ψ ρ : Set) : Set :=
+  { (v, ψ(matTrace(R, a, matMul(R, a, N, a, ρ, v)))) | v ∈ matrixSpace(R, N, a) }
+
+-- LocalHomUnit.lean, sum_addChar_trace_mul.
+theorem traceCharTerms.sum (R a N ψ ρ : Set)
+  requires ring : CommRing(R)
+  requires finiteR : Finite(Ring.carrier(R))
+  requires finiteA : Finite(a)
+  requires finiteN : Finite(N)
+  requires primitive : PrimitiveAddChar(R, ψ)
+  requires hρ : ρ ∈ matrixSpace(R, a, N)
+  shows (ρ = matZero(R, a, N) →
+      cSum(matrixSpace(R, N, a), traceCharTerms(R, a, N, ψ, ρ)) =
+        complexOfReal(realNat(cardinality(matrixSpace(R, N, a))))) ∧
+    (ρ ≠ matZero(R, a, N) →
+      cSum(matrixSpace(R, N, a), traceCharTerms(R, a, N, ψ, ρ)) = complexZero)
+proof
+  sorry
+
+-- LocalHomUnit.lean, matrixFourier_matrixFourier: transforming twice gives
+-- y ↦ f(−y) times the number of matrices.
+theorem matrixFourier.inversion (R a N ψ f y : Set)
+  requires ring : CommRing(R)
+  requires finiteR : Finite(Ring.carrier(R))
+  requires finiteA : Finite(a)
+  requires finiteN : Finite(N)
+  requires primitive : PrimitiveAddChar(R, ψ)
+  requires hf : FunctionBetween(f, matrixSpace(R, N, a), complexCarrier)
+  requires hy : y ∈ matrixSpace(R, N, a)
+  shows matrixFourier(R, N, a, ψ, matrixFourier(R, a, N, ψ, f))(y) =
+    ℂ[f(matNeg(R, N, a, y)) * complexOfReal(realNat(cardinality(matrixSpace(R, a, N))))]
+proof
+  sorry
+
+-- y ↦ ψ(tr(y u)) and the combination Σ_u c(u) ψ(tr(· u)).
+def traceCharacter (R a N ψ u : Set) : Set :=
+  { (y, ψ(matTrace(R, N, matMul(R, N, a, N, y, u)))) | y ∈ matrixSpace(R, N, a) }
+
+def traceCharCombination (R a N ψ c y : Set) : Set :=
+  { (u, ℂ[c(u) * traceCharacter(R, a, N, ψ, u)(y)]) | u ∈ matrixSpace(R, a, N) }
+
+-- LocalHomUnit.lean, exists_sum_smul_addChar_trace_eq: every f on N × a
+-- matrices is a combination of the characters y ↦ ψ(tr(y u)).
+theorem traceCharacter.span (R a N ψ f : Set)
+  requires ring : CommRing(R)
+  requires finiteR : Finite(Ring.carrier(R))
+  requires finiteA : Finite(a)
+  requires finiteN : Finite(N)
+  requires primitive : PrimitiveAddChar(R, ψ)
+  requires hf : FunctionBetween(f, matrixSpace(R, N, a), complexCarrier)
+  shows ∃ c, FunctionBetween(c, matrixSpace(R, a, N), complexCarrier) ∧
+    ∀ y ∈ matrixSpace(R, N, a),
+      cSum(matrixSpace(R, a, N), traceCharCombination(R, a, N, ψ, c, y)) = f(y)
+proof
+  sorry
+
+-- d ↦ χ(det d) on a × a matrices.
+def detCharacter (R a χ : Set) : Set :=
+  { (d, χ(matDet(R, a, d))) | d ∈ matrixSpace(R, a, a) }
+
+-- LocalHomUnit.lean, matrix_gauss_sum (known result): for ψ, χ primitive
+-- and S(g d) = χ(det g) S(d), Ŝ(y) = χ⁻¹(det y) Ŝ(1), and
+-- conj(Σ_v χ(det v) ψ(tr v)) Ŝ(1) = S(1) · #matrices.
+theorem matrixFourier.gauss_sum (R a ψ χ S : Set)
+  requires ring : CommRing(R)
+  requires finiteR : Finite(Ring.carrier(R))
+  requires finiteA : Finite(a)
+  requires primitive : PrimitiveAddChar(R, ψ)
+  requires primitiveChi : PrimitiveMulChar(R, χ)
+  requires hS : FunctionBetween(S, matrixSpace(R, a, a), complexCarrier)
+  requires equivariant : ∀ g ∈ invertibleMatrices(R, a), ∀ d ∈ matrixSpace(R, a, a),
+    S(matMul(R, a, a, a, g, d)) = ℂ[χ(matDet(R, a, g)) * S(d)]
+  shows (∀ y ∈ matrixSpace(R, a, a), matrixFourier(R, a, a, ψ, S)(y) =
+      ℂ[mulCharInverse(R, complexRing, χ)(matDet(R, a, y)) *
+        matrixFourier(R, a, a, ψ, S)(matOne(R, a))]) ∧
+    ℂ[complexConj(matrixFourier(R, a, a, ψ, detCharacter(R, a, χ))(matOne(R, a))) *
+        matrixFourier(R, a, a, ψ, S)(matOne(R, a))] =
+      ℂ[S(matOne(R, a)) * complexOfReal(realNat(cardinality(matrixSpace(R, a, a))))]
+proof
+  sorry
+
+-- Section: Unimodular vectors
+-- The i-th column of a matrix.
+def matColumn (R n g i : Set) : Set := { (k, g[k, i]) | k ∈ n }
+
+-- LocalHomUnit.lean, exists_GL_smul_single: a vector with a unit entry is
+-- the i-th column of an invertible matrix, for any i.
+theorem invertibleMatrices.column (R n v i : Set)
+  requires ring : CommRing(R)
+  requires finite : Finite(n)
+  requires hv : v ∈ functionSpace(n, Ring.carrier(R))
+  requires unit : ∃ j ∈ n, RingUnit(R, v(j))
+  requires hi : i ∈ n
+  shows ∃ g ∈ invertibleMatrices(R, n), matColumn(R, n, g, i) = v
+proof
+  sorry
+
+-- The stabilizer of u in GLₙ(F).
+def vectorStabilizer (F n u : Set) : Set :=
+  { g ∈ invertibleMatrices(F, n) | mulVec(F, n, n, g, u) = u }
+
+-- LocalHomUnit.lean, index_stabilizer_GL_vector: for u ≠ 0 over a finite
+-- field F, the stabilizer of u has index |F|ⁿ − 1.
+theorem vectorStabilizer.index (F n u : Set)
+  requires field : Field(F)
+  requires finiteF : Finite(Ring.carrier(F))
+  requires finiteN : Finite(n)
+  requires hu : u ∈ functionSpace(n, Ring.carrier(F))
+  requires nonzero : u ≠ zeroVectorOf(F, n)
+  shows index(generalLinearGroup(F, n), vectorStabilizer(F, n, u)) =
+    cardinality(Ring.carrier(F)) ^ cardinality(n) - 1
+proof
+  sorry
+
+-- Section: Iterated composites and tensor chains
+-- LocalHomUnit.lean, compUpTo L j: L_{j−1} ∘ ⋯ ∘ L_0 : M_0 → M_j, the
+-- identity for j = 0 (L j a function M j → M (j + 1)).
+def compUpTo (M L : Set, j : Nat) → Set
+  | M, L, zero => identity(Module.carrier(M(0)))
+  | M, L, succ(k) => compose(L(k), compUpTo(M, L, k), Module.carrier(M(0)),
+      Module.carrier(M(k)), Module.carrier(M(succ(k))))
+
+theorem compUpTo.linear (R M L : Set, j : Nat)
+  requires ring : CommRing(R)
+  requires modules : ∀ k ∈ ℕ, Module(M(k), R)
+  requires maps : ∀ k ∈ ℕ, LinearMap(L(k), M(k), R, M(succ(k)))
+  shows LinearMap(compUpTo(M, L, j), M(0), R, M(j))
+proof
+  sorry
+
+-- LocalHomUnit.lean, TensorChain S j: S_{j−1} ⊗ ⋯ ⊗ S_0 over ℂ, equal to
+-- ℂ for j = 0.
+def tensorChain (S : Set, j : Nat) → Set
+  | S, zero => selfModule(complexRing)
+  | S, succ(k) => tensorProduct(S(k), complexRing, tensorChain(S, k))
+
+-- LocalHomUnit.lean, TensorChain.pure f j: f_{j−1} ⊗ ⋯ ⊗ f_0, 1 for j = 0.
+def tensorPure (S f : Set, j : Nat) → Set
+  | S, f, zero => complexOne
+  | S, f, succ(k) => tmul(S(k), complexRing, tensorChain(S, k), f(k), tensorPure(S, f, k))
+
+-- LocalHomUnit.lean, TensorChain.lift x j: for bilinear b_i : S_i × M_i →
+-- M_{i+1} (b i s a linear map M_i → M_{i+1}) and x ∈ M_0, the linear map
+-- S_{j−1} ⊗ ⋯ ⊗ S_0 → M_j with f_{j−1} ⊗ ⋯ ⊗ f_0 ↦ b_{j−1}(f_{j−1})(⋯
+-- b_0(f_0)(x)) (TensorChain.lift_pure); it is unique.
+def bApplied (b f : Set) : Set := { (k, b(k)(f(k))) | k ∈ ℕ }
+
+defunique tensorChainLift (S M b x : Set, j : Nat)
+    (Lj ∈ linearMaps(tensorChain(S, j), complexRing, M(j))) :=
+  ∀ f, (∀ k ∈ ℕ, f(k) ∈ Module.carrier(S(k))) →
+    Lj(tensorPure(S, f, j)) = compUpTo(M, bApplied(b, f), j)(x)
+requires modulesS : ∀ k ∈ ℕ, Module(S(k), complexRing)
+requires modulesM : ∀ k ∈ ℕ, Module(M(k), complexRing)
+requires bilinear : ∀ k ∈ ℕ, LinearMap(b(k), S(k), complexRing,
+  homModule(M(k), complexRing, M(succ(k))))
+requires hx : x ∈ Module.carrier(M(0))
+proof
+  sorry
+uniqueness
+  sorry
+
+-- LocalHomUnit.lean, TensorChain.pure_smul: if g_j = c_j f_j for j < m,
+-- the pure tensor of g is Π_{j<m} c_j times that of f.
+def coefficientProduct (c : Set, m : Nat) : Set :=
+  finiteRingProduct(m, complexCarrier, complexAdd, complexZero, complexNeg, complexMul,
+    complexOne, c)
+
+theorem tensorPure.smul (S f g c : Set, m : Nat)
+  requires modules : ∀ k ∈ ℕ, Module(S(k), complexRing)
+  requires hf : ∀ k ∈ ℕ, f(k) ∈ Module.carrier(S(k))
+  requires hc : ∀ k ∈ ℕ, c(k) ∈ complexCarrier
+  requires scaled : ∀ k ∈ m, g(k) = Module.smul(S(k))(c(k), f(k))
+  shows tensorPure(S, g, m) =
+    Module.smul(tensorChain(S, m))(coefficientProduct(c, m), tensorPure(S, f, m))
+proof
+  sorry
+
+-- Section: Local homomorphisms
+-- LocalHomUnit.lean, isUnit_of_mapMatrix: a local homomorphism f : R → S
+-- reflects invertibility of matrices.
+theorem invertibleMatrices.of_local_map (R S n f M : Set)
+  requires ringR : CommRing(R)
+  requires ringS : CommRing(S)
+  requires finite : Finite(n)
+  requires hom : RingHom(f, R, S)
+  requires local : ∀ a ∈ Ring.carrier(R), RingUnit(S, f(a)) → RingUnit(R, a)
+  requires hM : M ∈ matrixSpace(R, n, n)
+  requires unit : matMap(S, n, n, f, M) ∈ invertibleMatrices(S, n)
+  shows M ∈ invertibleMatrices(R, n)
+proof
+  sorry
+
+end Local

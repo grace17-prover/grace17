@@ -1,0 +1,221 @@
+-- Termwise integration of a series over a measurable set A: if
+-- Σ ∫_A |u(n)| converges and Σ u(n)(x) = f(x) on A, then f is integrable
+-- on A and Σ ∫_A u(n) = ∫_A f (Mathlib's integral_tsum and
+-- hasSum_integral_of_dominated_convergence, restricted to A).
+-- Part of the GRH blueprint.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Measure.TkL2qSeries
+import GRH.Measure.Bochner
+
+section TkL2qSeries
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- n ↦ 1_A u(n) on the carrier of X.
+def tkL2qIndicators (X A u : Set) : Set :=
+  { (n, complexIndicatorOn(MeasurableSpace.carrier(X), A, u(n))) | n ∈ ℕ }
+
+theorem tkL2qIndicators.apply (X A u n : Set)
+  requires member : n ∈ ℕ
+  shows tkL2qIndicators(X, A, u)(n) =
+    complexIndicatorOn(MeasurableSpace.carrier(X), A, u(n))
+proof
+  have edge : (n, complexIndicatorOn(MeasurableSpace.carrier(X), A, u(n))) ∈
+      tkL2qIndicators(X, A, u)
+    apply tkL2qIndicators.membership.backward
+    exact ⟨n, member, rfl⟩
+  have pairs : ∀ p ∈ tkL2qIndicators(X, A, u), ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨k, hk, pEq⟩ := tkL2qIndicators.membership.forward with hp
+    rw ← pEq
+    exact ⟨k, complexIndicatorOn(MeasurableSpace.carrier(X), A, u(k)), rfl⟩
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ tkL2qIndicators(X, A, u) →
+      (a, c) ∈ tkL2qIndicators(X, A, u) → b = c
+    intros a b c hb hc
+    obtain ⟨k, hk, bEq⟩ := tkL2qIndicators.membership.forward with hb
+    obtain ⟨m, hm, cEq⟩ := tkL2qIndicators.membership.forward with hc
+    obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ma, cc⟩ := orderedPair.injective with cEq
+    rw [← bb, ← cc, ka, ← ma]
+  exact pairGraph.apply with pairs, functional, edge
+
+-- Restricting twice to A is restricting once.
+theorem tkL2q.restrict_twice (X μ A : Set)
+  requires measure : Measure(X, μ)
+  requires set : MeasurableSet(X, A)
+  shows restrictMeasure(X, restrictMeasure(X, μ, A), A) =
+    restrictMeasure(X, μ, A)
+proof
+  have twice := restrictMeasure.restrict with measure, set, set
+  have same : A ∩ A = A
+    ext x
+    simp
+  rw [twice, same]
+
+-- Termwise integration of a series over A.
+theorem tkL2q.setIntegral.tsum (X μ u f A : Set)
+  requires measure : Measure(X, μ)
+  requires set : MeasurableSet(X, A)
+  requires measurable : ∀ n ∈ ℕ, Measurable(u(n), X, complexMeasurableSpace)
+  requires measurableF : Measurable(f, X, complexMeasurableSpace)
+  requires integrable : ∀ n ∈ ℕ, ComplexIntegrableOn(X, μ, u(n), A)
+  requires summable : RealSummable(complexNormIntegralSequence(X,
+    restrictMeasure(X, μ, A), u), ℕ)
+  requires sum : ∀ x ∈ A, ComplexHasSum(familyAt(u, ℕ, x), ℕ, f(x))
+  shows ComplexIntegrableOn(X, μ, f, A) ∧
+    ComplexHasSum(complexIntegralSequence(X, restrictMeasure(X, μ, A), u),
+      ℕ, complexSetIntegral(X, μ, f, A))
+proof
+  have rA := restrictMeasure.measure with measure, set
+  have twice := tkL2q.restrict_twice with measure, set
+  -- each indicator is integrable for μ restricted to A
+  have vIntegrable : ∀ n ∈ ℕ, ComplexIntegrable(X, restrictMeasure(X, μ, A),
+      tkL2qIndicators(X, A, u)(n))
+    intros n hn
+    rw tkL2qIndicators.apply at X, A, u, n with hn
+    have iff := ComplexIntegrable.indicator_iff at X, restrictMeasure(X, μ, A),
+      u(n), A with set, rA, (measurable with n, hn)
+    apply iff.backward
+    unfold ComplexIntegrableOn
+    rw twice
+    have i := integrable with n, hn
+    unfold ComplexIntegrableOn at i
+    exact i
+  -- the integral of each indicator is the integral on A
+  have vIntegral : ∀ n ∈ ℕ, complexMeasureIntegral(X, restrictMeasure(X, μ, A),
+      tkL2qIndicators(X, A, u)(n)) =
+      complexMeasureIntegral(X, restrictMeasure(X, μ, A), u(n))
+    intros n hn
+    rw tkL2qIndicators.apply at X, A, u, n with hn
+    have ind := complexMeasureIntegral.indicator at X,
+      restrictMeasure(X, μ, A), u(n), A with rA, set, (measurable with n, hn)
+    rw ind
+    unfold complexSetIntegral
+    rw twice
+  -- Σ ∫ |1_A u(n)| converges
+  have vSummable : RealSummable(complexNormIntegralSequence(X,
+      restrictMeasure(X, μ, A), tkL2qIndicators(X, A, u)), ℕ)
+    have values : ∀ n ∈ ℕ, complexNormIntegralSequence(X,
+        restrictMeasure(X, μ, A), tkL2qIndicators(X, A, u))(n) ∈ ℝ
+      intros n hn
+      rw tkL2qNormIntegralSequence.apply at X, restrictMeasure(X, μ, A),
+        tkL2qIndicators(X, A, u), n with hn
+      exact realMeasureIntegral.member
+    have bound : ∀ n ∈ ℕ, abs(complexNormIntegralSequence(X,
+        restrictMeasure(X, μ, A), tkL2qIndicators(X, A, u))(n)) ≤
+        complexNormIntegralSequence(X, restrictMeasure(X, μ, A), u)(n)
+      intros n hn
+      rw [(tkL2qNormIntegralSequence.apply at X, restrictMeasure(X, μ, A),
+        tkL2qIndicators(X, A, u), n with hn),
+        (tkL2qNormIntegralSequence.apply at X, restrictMeasure(X, μ, A),
+        u, n with hn)]
+      have pointwise : ∀ x ∈ MeasurableSpace.carrier(X), realZero ≤
+          complexAbsOn(tkL2qIndicators(X, A, u)(n),
+            MeasurableSpace.carrier(X))(x)
+        intros x hx
+        rw complexAbsOn.boch_apply at tkL2qIndicators(X, A, u)(n),
+          MeasurableSpace.carrier(X), x with hx
+        have vv := vIntegrable with n, hn
+        obtain ⟨_, mV, _⟩ := vv
+        have value := Measurable.boch_cvalue with mV, hx
+        have absNonneg := complexAbs.nonnegative with value
+        linarith
+      have nonneg := realMeasureIntegral.nonneg at X, restrictMeasure(X, μ, A),
+        complexAbsOn(tkL2qIndicators(X, A, u)(n), MeasurableSpace.carrier(X))
+        with rA, pointwise
+      rw abs.of_nonnegative with nonneg
+      have iv := ComplexIntegrable.boch_abs_real with (vIntegrable with n, hn)
+      have iu0 := integrable with n, hn
+      unfold ComplexIntegrableOn at iu0
+      have iu := ComplexIntegrable.boch_abs_real with iu0
+      apply realMeasureIntegral.mono with iv, iu
+      apply AlmostEverywhere.of_all with rA
+      intros x hx
+      apply realLeLocus.membership.backward
+      refine ⟨hx, ?_⟩
+      rw [(complexAbsOn.boch_apply at tkL2qIndicators(X, A, u)(n),
+        MeasurableSpace.carrier(X), x with hx),
+        (complexAbsOn.boch_apply at u(n), MeasurableSpace.carrier(X), x
+        with hx), (tkL2qIndicators.apply at X, A, u, n with hn)]
+      have value := Measurable.boch_cvalue with (measurable with n, hn), hx
+      have absNonneg := complexAbs.nonnegative with value
+      obtain ⟨inN, outN⟩ := cldCComplexIndicatorOn.apply at
+        MeasurableSpace.carrier(X), A, u(n), x with hx
+      by_cases xA : x ∈ A
+      . rw inN with xA
+        linarith
+      . rw outN with xA
+        rw complexAbs.zero
+        linarith
+    have r := RealSummable.of_abs_le with values, bound, summable
+    exact r.left
+  -- the sum holds at every point
+  have pointSum : ∀ x ∈ MeasurableSpace.carrier(X),
+      ComplexHasSum(familyAt(tkL2qIndicators(X, A, u), ℕ, x), ℕ,
+        complexIndicatorOn(MeasurableSpace.carrier(X), A, f)(x))
+    intros x hx
+    obtain ⟨inside, outside⟩ := cldCComplexIndicatorOn.apply at
+      MeasurableSpace.carrier(X), A, f, x with hx
+    by_cases xA : x ∈ A
+    . rw inside with xA
+      have agree : ∀ n ∈ ℕ, familyAt(u, ℕ, x)(n) =
+          familyAt(tkL2qIndicators(X, A, u), ℕ, x)(n)
+        intros n hn
+        rw [(familyAt.apply at u, ℕ, x, n with hn),
+          (familyAt.apply at tkL2qIndicators(X, A, u), ℕ, x, n with hn),
+          (tkL2qIndicators.apply at X, A, u, n with hn)]
+        obtain ⟨inN, _⟩ := cldCComplexIndicatorOn.apply at
+          MeasurableSpace.carrier(X), A, u(n), x with hx
+        rw inN with xA
+      have s := sum with x, xA
+      unfold ComplexHasSum at s
+      unfold ComplexHasSum
+      exact HasSum.congr with agree, s
+    . rw outside with xA
+      obtain ⟨topological, abelian, _, _, _, one⟩ := tkL2qTsumGroup.facts
+      have zero : ∀ n ∈ ℕ, familyAt(tkL2qIndicators(X, A, u), ℕ, x)(n) =
+          Group.one(complexAdditiveGroup)
+        intros n hn
+        rw [(familyAt.apply at tkL2qIndicators(X, A, u), ℕ, x, n with hn),
+          (tkL2qIndicators.apply at X, A, u, n with hn), one]
+        obtain ⟨_, outN⟩ := cldCComplexIndicatorOn.apply at
+          MeasurableSpace.carrier(X), A, u(n), x with hx
+        rw outN with xA
+      have z := HasSum.zero with topological, abelian, zero
+      rw one at z
+      unfold ComplexHasSum
+      exact z
+  have total := complexMeasureIntegral.tsum at X, restrictMeasure(X, μ, A),
+    tkL2qIndicators(X, A, u), complexIndicatorOn(MeasurableSpace.carrier(X),
+    A, f) with vIntegrable, vSummable, pointSum
+  obtain ⟨gIntegrable, gSum⟩ := total
+  have fIff := ComplexIntegrable.indicator_iff at X, restrictMeasure(X, μ, A),
+    f, A with set, rA, measurableF
+  have fOn := fIff.forward with gIntegrable
+  unfold ComplexIntegrableOn at fOn
+  rw twice at fOn
+  have fInd := complexMeasureIntegral.indicator at X, restrictMeasure(X, μ, A),
+    f, A with rA, set, measurableF
+  unfold complexSetIntegral at fInd
+  rw twice at fInd
+  rw fInd at gSum
+  have agree : ∀ n ∈ ℕ, complexIntegralSequence(X, restrictMeasure(X, μ, A),
+      tkL2qIndicators(X, A, u))(n) =
+      complexIntegralSequence(X, restrictMeasure(X, μ, A), u)(n)
+    intros n hn
+    rw [(tkL2qIntegralSequence.apply at X, restrictMeasure(X, μ, A),
+      tkL2qIndicators(X, A, u), n with hn),
+      (tkL2qIntegralSequence.apply at X, restrictMeasure(X, μ, A), u, n
+      with hn), (vIntegral with n, hn)]
+  unfold ComplexHasSum at gSum
+  have result := HasSum.congr with agree, gSum
+  unfold ComplexIntegrableOn
+  unfold complexSetIntegral
+  unfold ComplexHasSum
+  exact ⟨fOn, result⟩
+
+end TkL2qSeries

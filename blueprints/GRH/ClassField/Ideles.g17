@@ -1,0 +1,3717 @@
+-- The finite ideles of a number field K: the units (𝔸_f K)ˣ with their
+-- topology (the units topology, through u ↦ (u, u⁻¹)), the principal
+-- ideles of Kˣ, the local idele placing x ∈ K_vˣ at v, the component at v,
+-- the ideles that are units outside a set S, uniformisers, totally
+-- positive elements, the module |a|_f of a finite idele, and the
+-- characters of the finite ideles with open kernel; ideles and ideals
+-- and the class group, S-units and Dirichlet's S-unit theorem; the norm
+-- 𝔸_f L → 𝔸_f K of an extension and the local norm.
+-- Source: grh-compact/src/Lib/ClassField/HeckeL/EulerProduct.lean
+-- (principalIdele, locIdele, finIdeleIncl, ideleAt, idelesUnitOff,
+-- IsTotallyPositive, eventually_unramified and the lemmas on ideles),
+-- Lib/ClassField/Places/AdeleNorm.lean (exists_idele_divisor_hom,
+-- exists_idele_classGroup_hom, pow_classNumber_mem_principal_sup,
+-- exists_sup_idelesUnitOff_eq_top, finiteIndex_idele_subgroup_of_isOpen,
+-- exists_valuation_eq_exp_mul, the S-unit theorem, adeleNorm,
+-- localNorm), with Lib/Adelic/Adeles/CoprimeValuation.lean (uniformizer)
+-- and Lib/Adelic/Adeles/AdelicModulus.lean (finIdeleAbs).
+-- Encoding. A finite idele is an element of ringUnits(𝔸_f K), a function
+-- on the finite places w with a(w) ∈ K_w. The source's chosen
+-- uniformiser at each place (CoprimeValuation.lean, uniformizer) is a
+-- parameter: a uniformiser family ϖ with ord_w(ϖ_w) = 1 at every w
+-- (UniformizerFamily); statements hold for every such family. The
+-- source's subgroups of (𝔸_f K)ˣ are subsets closed under the group
+-- operations (Subgroup of finIdeleGroup(K)). A character with values in
+-- ℂˣ is a group homomorphism to the units of ℂ (complexUnitGroup).
+-- Part of the GRH blueprint (layer 4, Lib/ClassField, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.ClassField.Ideles
+import GRH.Adelic.Adeles
+import Grace.Cumulus.Algebra.Group.Generated
+import GRH.Topology.Units
+
+section Ideles
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: The finite idele group
+-- (𝔸f K)ˣ: the units of the finite adeles, as a set and as a group.
+def finIdeleUnits (K : Set) : Set := ringUnits(finiteAdeleRing(K))
+
+def finIdeleGroup (K : Set) : Set := unitGroup(finiteAdeleRing(K))
+
+-- The units topology of (𝔸f K)ˣ (Mathlib's Units.topologicalSpace): the
+-- topology induced by u ↦ (u, u⁻¹) into 𝔸f K × 𝔸f K. It is finer than the
+-- topology of 𝔸f K; Ôˣ is open and compact in it.
+def unitGraphPoint (K u : Set) : Set := (u, finInv(K, u))
+
+def unitGraphPreimage (K W : Set) : Set :=
+  { u ∈ finIdeleUnits(K) | unitGraphPoint(K, u) ∈ W }
+
+def finIdeleOpens (K : Set) : Set :=
+  { unitGraphPreimage(K, W) |
+    W ∈ TopologicalSpace.opens(productSpace(finiteAdeleSpace(K), finiteAdeleSpace(K))) }
+
+def finIdeleSpace (K : Set) : Set :=
+  TopologicalSpace.mk(finIdeleUnits(K), finIdeleOpens(K))
+
+-- A subgroup of the finite ideles that is open (Subgroup.IsOpen).
+predicate OpenIdeleSubgroup (K H : Set) :=
+  Subgroup(H, finIdeleGroup(K)) ∧ H ∈ finIdeleOpens(K)
+
+-- Section: Principal, local and S-ideles
+-- The nonzero elements of K (Kˣ) and of K_v (K_vˣ).
+def fieldUnits (K : Set) : Set := ringUnits(K)
+
+def locUnits (K v : Set) : Set := ringUnits(adicCompletionField(K, v))
+
+-- EulerProduct.lean, principalIdele: Kˣ → (𝔸f K)ˣ, x ↦ (x)_v; and its
+-- image, the principal finite ideles.
+def principalIdele (K x : Set) : Set := finOf(K, x)
+
+def principalIdeles (K : Set) : Set := { principalIdele(K, x) | x ∈ fieldUnits(K) }
+
+-- EulerProduct.lean, locIdele v: K_vˣ → (𝔸f K)ˣ, the idele with component
+-- x at v and 1 at every other finite place.
+def locIdeleValue (K v x u : Set) : Set :=
+  ⋃({ z ∈ Ring.carrier(adicCompletionField(K, u)) |
+    (u = v ∧ z = x) ∨ (u ≠ v ∧ z = Ring.one(adicCompletionField(K, u))) })
+
+def locIdele (K v x : Set) : Set := { (u, locIdeleValue(K, v, x, u)) | u ∈ finPlaces(K) }
+
+-- EulerProduct.lean, ideleAt v: the component a_v ∈ K_vˣ of a finite
+-- idele.
+def ideleAt (K v a : Set) : Set := a(v)
+
+def ideleAtMap (K v : Set) : Set := { (a, ideleAt(K, v, a)) | a ∈ finIdeleUnits(K) }
+
+-- EulerProduct.lean, idelesUnitOff S: the finite ideles whose component
+-- at every place outside S is a unit of 𝓞_v.
+def idelesUnitOff (K S : Set) : Set :=
+  { a ∈ finIdeleUnits(K) | ∀ v ∈ finPlaces(K), v ∉ S → a(v) ∈ completionUnitsIn(K, v) }
+
+-- Ôˣ: the integral ideles with integral inverse.
+def integralUnitIdeles (K : Set) : Set :=
+  { a ∈ finIdeleUnits(K) | a ∈ finInt(K) ∧ finInv(K, a) ∈ finInt(K) }
+
+-- The product H₁ ⊔ H₂ = H₁H₂ of two subgroups of the (commutative) idele
+-- group.
+def ideleSubgroupProduct (K H1 H2 : Set) : Set :=
+  { finMul(K, fst(p), snd(p)) | p ∈ H1 × H2 }
+
+-- CoprimeValuation.lean, uniformizer: a family ϖ of uniformisers,
+-- ϖ_v ∈ K_v with ord_v(ϖ_v) = 1 at every finite place v (the source
+-- chooses one; here any family).
+def locFieldCarriers (K : Set) : Set :=
+  { Ring.carrier(adicCompletionField(K, v)) | v ∈ finPlaces(K) }
+
+predicate UniformizerFamily (K ϖ : Set) :=
+  FunctionBetween(ϖ, finPlaces(K), ⋃(locFieldCarriers(K))) ∧
+  (∀ v ∈ finPlaces(K), ϖ(v) ∈ locUnits(K, v) ∧ completionOrder(K, v, ϖ(v)) = integerOne)
+
+-- EulerProduct.lean, IsTotallyPositive: φ(x) > 0 for every real embedding
+-- φ of K (an embedding into ℂ with real values).
+predicate IsTotallyPositive (K x : Set) :=
+  x ∈ Ring.carrier(K) ∧
+  ∀ σ ∈ complexEmbeddings(K), RealEmbedding(K, σ) → realZero < complexRe(σ(x))
+
+def totallyPositiveUnits (K : Set) : Set :=
+  { x ∈ fieldUnits(K) | IsTotallyPositive(K, x) }
+
+def totallyPositiveIdeles (K : Set) : Set :=
+  { principalIdele(K, x) | x ∈ totallyPositiveUnits(K) }
+
+-- Section: The module of a finite idele
+-- AdelicModulus.lean, finIdeleAbs: |a|_f = ∏_v q_v^{−ord_v(a_v)}, the
+-- product over the finitely many v at which a_v is not a unit.
+def ideleModuleFactors (K a : Set) : Set :=
+  { (v, realRpow(realNat(placeNorm(K, v)),
+      R[-(realInt(completionOrder(K, v, a(v))))])) | v ∈ nonUnitPrimes(K, a) }
+
+def finIdeleAbs (K a : Set) : Set :=
+  finiteRingProduct(nonUnitPrimes(K, a), ℝ, realAdd, realZero, realNeg, realMul,
+    realOne, ideleModuleFactors(K, a))
+
+-- Section: Characters of the finite ideles
+-- ℂˣ as a group.
+def complexUnitGroup : Set := unitGroup(complexRing)
+
+-- A homomorphism ψ : (𝔸f K)ˣ →* ℂˣ, and one with open kernel.
+predicate IdeleCharacter (K ψ : Set) := GroupHom(ψ, finIdeleGroup(K), complexUnitGroup)
+
+def ideleCharKernel (K ψ : Set) : Set :=
+  kernel(ψ, finIdeleGroup(K), complexUnitGroup)
+
+predicate OpenKernelCharacter (K ψ : Set) :=
+  IdeleCharacter(K, ψ) ∧ ideleCharKernel(K, ψ) ∈ finIdeleOpens(K)
+
+-- HeckeContinuation.lean, CharUnramifiedAt ψ v: ψ is trivial on the local
+-- units at v.
+predicate CharUnramifiedAt (K ψ v : Set) :=
+  ∀ x ∈ locUnits(K, v), x ∈ completionUnitsIn(K, v) → ψ(locIdele(K, v, x)) = complexOne
+
+def ramifiedPlacesOf (K ψ : Set) : Set :=
+  { v ∈ finPlaces(K) | ¬CharUnramifiedAt(K, ψ, v) }
+
+-- Section: S-units
+-- AdeleNorm.lean, S.unit K: the x ∈ Kˣ with ord_v(x) = 0 at every finite
+-- v ∉ S.
+def sUnits (K S : Set) : Set :=
+  { x ∈ fieldUnits(K) | ∀ v ∈ finPlaces(K), v ∉ S →
+      adicCompletionEmbedding(K, v)(x) ∈ completionUnitsIn(K, v) }
+
+-- The S-units as a group under multiplication.
+def sUnitGroup (K S : Set) : Set :=
+  Group.mk(sUnits(K, S), restrict(Ring.mul(K), sUnits(K, S) × sUnits(K, S)),
+    Ring.one(K), restrict(unitInverseMap(K), sUnits(K, S)))
+
+-- x^e for a unit x of a ring and an integer e, and ∏_{i∈r} u_i^{e_i}.
+def unitZpow (R x e : Set) : Set :=
+  ⋃({ y ∈ Ring.carrier(R) | ∃ n ∈ ℕ,
+    (e = integerOfNat(n) ∧ y = Ring.pow(R, x, n)) ∨
+    (e = integerNegValue(integerOfNat(n)) ∧ y = Ring.pow(R, ringInverse(R, x), n)) })
+
+def unitZpowFactors (R r u e : Set) : Set := { (i, unitZpow(R, u(i), e(i))) | i ∈ r }
+
+def unitZpowProduct (R r u e : Set) : Set :=
+  finiteRingProduct(r, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+    Ring.mul(R), Ring.one(R), unitZpowFactors(R, r, u, e))
+
+-- Section: The adelic norm
+-- AdeleNorm.lean, adeleNorm K L: for an extension f : K → L of number
+-- fields, the algebra norm of the 𝔸f K-algebra 𝔸f L (structure map
+-- adeleMap f).
+def finAdeleAlgebra (K L f : Set) : Set :=
+  Algebra.mk(finiteAdeleRing(K), finiteAdeleRing(L), adeleMap(K, L, f))
+
+def adeleNorm (K L f y : Set) : Set := algebraNorm(finAdeleAlgebra(K, L, f), y)
+
+def adeleNormMap (K L f : Set) : Set := { (y, adeleNorm(K, L, f, y)) | y ∈ finAdeles(L) }
+
+-- AdeleNorm.lean, localNorm K w: L_wˣ → K_vˣ for v below w, the
+-- v-component of the adelic norm of the local idele at w.
+def localNorm (K L f w y : Set) : Set :=
+  adeleNorm(K, L, f, locIdele(L, w, y))(placeBelow(K, L, f, w))
+
+-- The conjugates σ(y) of a finite adele of L, σ ∈ Gal(L/K).
+def adeleConjugates (K L f y : Set) : Set :=
+  { (σ, adeleMap(L, L, σ)(y)) | σ ∈ algebraAutomorphisms(Algebra.mk(K, L, f)) }
+
+-- Section: Ideles and ideals
+-- The divisor of a finite idele: the nonzero fractional ideal ∏ v^{ord_v}
+-- (exists_idele_divisor_hom), described by its multiplicities.
+predicate IdeleDivisor (K a I : Set) :=
+  I ∈ nonzeroFractionalIdeals(ringOfIntegersInclusion(K)) ∧
+  ∀ v ∈ finPlaces(K),
+    fractionalCount(ringOfIntegersInclusion(K), v, I) = completionOrder(K, v, a(v))
+
+end Ideles
+
+-- Section: The units topology
+-- The units topology of (𝔸f K)ˣ is the topology induced by the graph map
+-- u ↦ (u, u⁻¹) into 𝔸f K × 𝔸f K (Units.topologicalSpace, helpers).
+section UnitsTopology
+variable (K : Set)
+hypothesis numberField : NumberField(K)
+
+-- The carrier of 𝔸f K is the finite adeles.
+theorem tkL3j.finiteAdeleSpace.carrier
+  shows TopologicalSpace(finiteAdeleSpace(K)) ∧
+    TopologicalSpace.carrier(finiteAdeleSpace(K)) = finAdeles(K)
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨_, top, _, _⟩ := finiteAdeleRing.topological_ring at K with field, numberField
+  obtain ⟨_, additive, _⟩ := top
+  have additiveCopy := additive
+  obtain ⟨_, space, _⟩ := additiveCopy
+  have carrierAdd := TopologicalGroup.carrier with additive
+  refine ⟨space, ?_⟩
+  rw carrierAdd
+  unfold finAdeles
+  simp [Ring.additive.carrier]
+
+-- The inverse of a finite idele is a finite idele inverse to it.
+theorem tkL3j.finInv.unit (u : Set)
+  requires unit : u ∈ finIdeleUnits(K)
+  shows u ∈ finAdeles(K) ∧ finInv(K, u) ∈ finIdeleUnits(K) ∧
+    finInv(K, u) ∈ finAdeles(K) ∧ finMul(K, u, finInv(K, u)) = finOne(K) ∧
+    finMul(K, finInv(K, u), u) = finOne(K)
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨comm, _⟩ := finiteAdeleRing.topological_ring at K with field, numberField
+  have uCopy := unit
+  unfold finIdeleUnits at uCopy
+  obtain ⟨uR, isUnit⟩ := ringUnits.membership.forward with uCopy
+  obtain ⟨_, b, bR, ub, bu⟩ := isUnit
+  have same : finInv(K, u) = b
+    unfold finInv
+    ext z
+    constructor
+    . intro hz
+      obtain ⟨c, hc, zc⟩ := union.membership.forward with hz
+      obtain ⟨cA, uc⟩ := hc
+      have cR := cA
+      unfold finAdeles at cR
+      unfold finMul at uc
+      unfold finOne at uc
+      have step : call2(Ring.mul(finiteAdeleRing(K)), c,
+          call2(Ring.mul(finiteAdeleRing(K)), u, b)) =
+        call2(Ring.mul(finiteAdeleRing(K)), call2(Ring.mul(finiteAdeleRing(K)), c, u), b)
+        by ring
+      have cu : call2(Ring.mul(finiteAdeleRing(K)), c, u) = Ring.one(finiteAdeleRing(K))
+        have flip : call2(Ring.mul(finiteAdeleRing(K)), c, u) =
+            call2(Ring.mul(finiteAdeleRing(K)), u, c) by ring
+        rw [flip, uc]
+      rw [ub, cu] at step
+      have left : call2(Ring.mul(finiteAdeleRing(K)), c, Ring.one(finiteAdeleRing(K))) = c
+        by ring
+      have right : call2(Ring.mul(finiteAdeleRing(K)), Ring.one(finiteAdeleRing(K)), b) = b
+        by ring
+      rw [left, right] at step
+      rw ← step
+      exact zc
+    . intro hz
+      apply union.membership.backward
+      have bA : b ∈ finAdeles(K)
+        unfold finAdeles
+        exact bR
+      have ubF : finMul(K, u, b) = finOne(K)
+        unfold finMul
+        unfold finOne
+        exact ub
+      refine ⟨b, ?_, hz⟩
+      simp
+  have uA : u ∈ finAdeles(K)
+    unfold finAdeles
+    exact uR
+  have bA : b ∈ finAdeles(K)
+    unfold finAdeles
+    exact bR
+  have bUnit : b ∈ finIdeleUnits(K)
+    unfold finIdeleUnits
+    apply ringUnits.membership.backward
+    refine ⟨bR, ?_⟩
+    unfold RingUnit
+    exact ⟨bR, u, uR, bu, ub⟩
+  have ubF : finMul(K, u, b) = finOne(K)
+    unfold finMul
+    unfold finOne
+    exact ub
+  have buF : finMul(K, b, u) = finOne(K)
+    unfold finMul
+    unfold finOne
+    exact bu
+  rw same
+  exact ⟨uA, bUnit, bA, ubF, buF⟩
+
+-- The graph map u ↦ (u, u⁻¹) of the finite ideles.
+defgraph tkL3jUnitGraph (u ∈ finIdeleUnits(K)) : finAdeles(K) × finAdeles(K) :=
+  unitGraphPoint(K, u)
+proof
+  obtain ⟨uA, _, invA, _⟩ := tkL3j.finInv.unit at K, u with numberField, member
+  unfold unitGraphPoint
+  exact product.pair with uA, invA
+
+-- The graph map is a function into 𝔸f K × 𝔸f K, with its values.
+theorem tkL3j.unitGraph.function
+  shows FunctionBetween(tkL3jUnitGraph(K), finIdeleUnits(K),
+      TopologicalSpace.carrier(productSpace(finiteAdeleSpace(K), finiteAdeleSpace(K)))) ∧
+    (∀ u ∈ finIdeleUnits(K), tkL3jUnitGraph(K)(u) = (u, finInv(K, u)))
+proof
+  obtain ⟨_, carrierF⟩ := tkL3j.finiteAdeleSpace.carrier at K with numberField
+  rw [productSpace.carrier, carrierF]
+  have fn := tkL3jUnitGraph.function at K with numberField
+  refine ⟨fn, ?_⟩
+  intros u hu
+  have v := tkL3jUnitGraph.value at K, u with numberField, hu
+  unfold unitGraphPoint at v
+  exact v
+
+-- The units topology is the topology induced by the graph map.
+theorem tkL3j.finIdeleOpens.induced
+  shows finIdeleOpens(K) = inducedTopology(finIdeleUnits(K), tkL3jUnitGraph(K),
+    productSpace(finiteAdeleSpace(K), finiteAdeleSpace(K)))
+proof
+  obtain ⟨fn, values⟩ := tkL3j.unitGraph.function at K with numberField
+  have same : ∀ W, unitGraphPreimage(K, W) =
+      functionPreimage(tkL3jUnitGraph(K), finIdeleUnits(K), W)
+    intro W
+    ext u
+    constructor
+    . intro hu
+      obtain ⟨uU, pW⟩ := unitGraphPreimage.membership.forward with hu
+      apply functionPreimage.membership.backward
+      rw (values with u, uU)
+      unfold unitGraphPoint at pW
+      exact ⟨uU, pW⟩
+    . intro hu
+      obtain ⟨uU, pW⟩ := functionPreimage.membership.forward with hu
+      rw (values with u, uU) at pW
+      apply unitGraphPreimage.membership.backward
+      unfold unitGraphPoint
+      exact ⟨uU, pW⟩
+  ext V
+  constructor
+  . intro hV
+    obtain ⟨W, hW, shape⟩ := finIdeleOpens.membership.forward with hV
+    apply inducedTopology.membership.backward
+    rw (same at W) at shape
+    exact ⟨W, hW, shape⟩
+  . intro hV
+    obtain ⟨W, hW, shape⟩ := inducedTopology.membership.forward with hV
+    apply finIdeleOpens.membership.backward
+    rw ← (same at W) at shape
+    exact ⟨W, hW, shape⟩
+
+-- (𝔸f K)ˣ with the units topology is a topological space.
+theorem finIdeleSpace.space
+  shows TopologicalSpace(finIdeleSpace(K)) ∧
+    TopologicalSpace.carrier(finIdeleSpace(K)) = finIdeleUnits(K)
+proof
+  obtain ⟨fn, _⟩ := tkL3j.unitGraph.function at K with numberField
+  obtain ⟨spaceF, _⟩ := tkL3j.finiteAdeleSpace.carrier at K with numberField
+  have spaceP := productSpace.space with spaceF, spaceF
+  have space := inducedTopology.space with spaceP, fn
+  have opensEq := tkL3j.finIdeleOpens.induced at K with numberField
+  unfold finIdeleSpace
+  rw opensEq
+  refine ⟨space, ?_⟩
+  simp [TopologicalSpace.mk.carrier]
+
+-- Units.continuous_val and Units.continuous_coe_inv: u ↦ u and u ↦ u⁻¹
+-- are continuous (𝔸f K)ˣ → 𝔸f K.
+theorem finIdele.val_continuous (h : Set)
+  requires function : FunctionBetween(h, finIdeleUnits(K), finAdeles(K))
+  requires values : ∀ u ∈ finIdeleUnits(K), h(u) = u
+  shows h : finIdeleSpace(K) ⇒ finiteAdeleSpace(K)
+proof
+  obtain ⟨fn, graphValues⟩ := tkL3j.unitGraph.function at K with numberField
+  obtain ⟨spaceF, carrierF⟩ := tkL3j.finiteAdeleSpace.carrier at K with numberField
+  have spaceP := productSpace.space with spaceF, spaceF
+  have graphCont := inducedTopology.continuous with spaceP, fn
+  have opensEq := tkL3j.finIdeleOpens.induced at K with numberField
+  have projCont := Continuous.fst at finiteAdeleSpace(K), finiteAdeleSpace(K) with spaceF, spaceF
+  have comp := Continuous.comp with graphCont, projCont
+  rw ← opensEq at comp
+  have spaceEq : TopologicalSpace.mk(finIdeleUnits(K), finIdeleOpens(K)) = finIdeleSpace(K)
+    unfold finIdeleSpace
+    rfl
+  rw spaceEq at comp
+  obtain ⟨_, carrierI⟩ := finIdeleSpace.space at K with numberField
+  have compFn := Continuous.function_between with comp
+  have hFn : FunctionBetween(h, TopologicalSpace.carrier(finIdeleSpace(K)),
+      TopologicalSpace.carrier(finiteAdeleSpace(K)))
+    rw [carrierI, carrierF]
+    exact function
+  have fnI : FunctionBetween(tkL3jUnitGraph(K), TopologicalSpace.carrier(finIdeleSpace(K)),
+      TopologicalSpace.carrier(productSpace(finiteAdeleSpace(K), finiteAdeleSpace(K))))
+    rw carrierI
+    exact fn
+  have projFn := firstProjection.function at TopologicalSpace.carrier(finiteAdeleSpace(K)), TopologicalSpace.carrier(finiteAdeleSpace(K))
+  rw ← productSpace.carrier at projFn
+  have agree : ∀ u ∈ TopologicalSpace.carrier(finIdeleSpace(K)), h(u) =
+      compose(firstProjection(TopologicalSpace.carrier(finiteAdeleSpace(K)), TopologicalSpace.carrier(finiteAdeleSpace(K))), tkL3jUnitGraph(K),
+      TopologicalSpace.carrier(finIdeleSpace(K)),
+      TopologicalSpace.carrier(productSpace(finiteAdeleSpace(K), finiteAdeleSpace(K))),
+      TopologicalSpace.carrier(finiteAdeleSpace(K)))(u)
+    intros u hu
+    have huU := hu
+    rw carrierI at huU
+    obtain ⟨uA, _, invA, _⟩ := tkL3j.finInv.unit at K, u with numberField, huU
+    rw [(compose.apply with fnI, projFn, hu), (graphValues with u, huU),
+      (values with u, huU)]
+    rw ← carrierF at uA
+    rw ← carrierF at invA
+    rw (firstProjection.pair with uA, invA)
+  have same := FunctionBetween.ext with hFn, compFn, agree
+  rw same
+  exact comp
+
+theorem finIdele.inv_continuous (h : Set)
+  requires function : FunctionBetween(h, finIdeleUnits(K), finAdeles(K))
+  requires values : ∀ u ∈ finIdeleUnits(K), h(u) = finInv(K, u)
+  shows h : finIdeleSpace(K) ⇒ finiteAdeleSpace(K)
+proof
+  obtain ⟨fn, graphValues⟩ := tkL3j.unitGraph.function at K with numberField
+  obtain ⟨spaceF, carrierF⟩ := tkL3j.finiteAdeleSpace.carrier at K with numberField
+  have spaceP := productSpace.space with spaceF, spaceF
+  have graphCont := inducedTopology.continuous with spaceP, fn
+  have opensEq := tkL3j.finIdeleOpens.induced at K with numberField
+  have projCont := Continuous.snd at finiteAdeleSpace(K), finiteAdeleSpace(K) with spaceF, spaceF
+  have comp := Continuous.comp with graphCont, projCont
+  rw ← opensEq at comp
+  have spaceEq : TopologicalSpace.mk(finIdeleUnits(K), finIdeleOpens(K)) = finIdeleSpace(K)
+    unfold finIdeleSpace
+    rfl
+  rw spaceEq at comp
+  obtain ⟨_, carrierI⟩ := finIdeleSpace.space at K with numberField
+  have compFn := Continuous.function_between with comp
+  have hFn : FunctionBetween(h, TopologicalSpace.carrier(finIdeleSpace(K)),
+      TopologicalSpace.carrier(finiteAdeleSpace(K)))
+    rw [carrierI, carrierF]
+    exact function
+  have fnI : FunctionBetween(tkL3jUnitGraph(K), TopologicalSpace.carrier(finIdeleSpace(K)),
+      TopologicalSpace.carrier(productSpace(finiteAdeleSpace(K), finiteAdeleSpace(K))))
+    rw carrierI
+    exact fn
+  have projFn := secondProjection.function at TopologicalSpace.carrier(finiteAdeleSpace(K)), TopologicalSpace.carrier(finiteAdeleSpace(K))
+  rw ← productSpace.carrier at projFn
+  have agree : ∀ u ∈ TopologicalSpace.carrier(finIdeleSpace(K)), h(u) =
+      compose(secondProjection(TopologicalSpace.carrier(finiteAdeleSpace(K)), TopologicalSpace.carrier(finiteAdeleSpace(K))), tkL3jUnitGraph(K),
+      TopologicalSpace.carrier(finIdeleSpace(K)),
+      TopologicalSpace.carrier(productSpace(finiteAdeleSpace(K), finiteAdeleSpace(K))),
+      TopologicalSpace.carrier(finiteAdeleSpace(K)))(u)
+    intros u hu
+    have huU := hu
+    rw carrierI at huU
+    obtain ⟨uA, _, invA, _⟩ := tkL3j.finInv.unit at K, u with numberField, huU
+    rw [(compose.apply with fnI, projFn, hu), (graphValues with u, huU),
+      (values with u, huU)]
+    rw ← carrierF at uA
+    rw ← carrierF at invA
+    rw (secondProjection.pair with uA, invA)
+  have same := FunctionBetween.ext with hFn, compFn, agree
+  rw same
+  exact comp
+
+end UnitsTopology
+
+-- Section: Basic facts on finite ideles
+section IdeleFacts
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+variable (K : Set)
+hypothesis numberField : NumberField(K)
+
+-- The units topology of (𝔸f K)ˣ is the units space of 𝔸f K, and finInv
+-- is the ring inverse (helper).
+theorem tkL3m.finIdeleSpace.units_space
+  shows finIdeleSpace(K) = unitsSpace(finiteAdeleRing(K), finiteAdeleSpace(K)) ∧
+    (∀ u ∈ finIdeleUnits(K), finInv(K, u) = ringInverse(finiteAdeleRing(K), u))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨comm, top, _⟩ := finiteAdeleRing.topological_ring at K with field, numberField
+  obtain ⟨fn, values⟩ := tkL3j.unitGraph.function at K with numberField
+  obtain ⟨_, carrierF⟩ := tkL3j.finiteAdeleSpace.carrier at K with numberField
+  have graphFn := unitsGraph.function at finiteAdeleRing(K) with comm
+  have unitsEq : finIdeleUnits(K) = ringUnits(finiteAdeleRing(K))
+    unfold finIdeleUnits
+    rfl
+  have carrierA : Ring.carrier(finiteAdeleRing(K)) = finAdeles(K)
+    unfold finAdeles
+    rfl
+  rw [← unitsEq, carrierA, ← carrierF, ← productSpace.carrier] at graphFn
+  have agree : ∀ u ∈ finIdeleUnits(K), tkL3jUnitGraph(K)(u) = unitsGraph(finiteAdeleRing(K))(u)
+    intros u hu
+    obtain ⟨_, _, invA, _, inv2⟩ := tkL3j.finInv.unit at K, u with numberField, hu
+    have huR := hu
+    rw unitsEq at huR
+    obtain ⟨_, ua⟩ := ringUnits.unit at finiteAdeleRing(K), ∅, u with comm, Finite.empty, huR
+    have invR : finInv(K, u) ∈ Ring.carrier(finiteAdeleRing(K))
+      rw carrierA
+      exact invA
+    have law : call2(Ring.mul(finiteAdeleRing(K)), finInv(K, u), u) = Ring.one(finiteAdeleRing(K))
+      unfold finMul at inv2
+      unfold finOne at inv2
+      exact inv2
+    have same := ringInverse.eq_of_mul at finiteAdeleRing(K), u, finInv(K, u) with comm, ua,
+      invR, law
+    rw [(values with u, hu), (unitsGraph.value at finiteAdeleRing(K), u with comm, huR), same]
+  have graphEq := FunctionBetween.ext with fn, graphFn, agree
+  have opensEq := tkL3j.finIdeleOpens.induced at K with numberField
+  have spaceEq : finIdeleSpace(K) = unitsSpace(finiteAdeleRing(K), finiteAdeleSpace(K))
+    unfold finIdeleSpace
+    unfold unitsSpace
+    rw [opensEq, graphEq, unitsEq]
+  refine ⟨spaceEq, ?_⟩
+  intros u hu
+  obtain ⟨_, _, invA, _, inv2⟩ := tkL3j.finInv.unit at K, u with numberField, hu
+  have huR := hu
+  rw unitsEq at huR
+  obtain ⟨_, ua⟩ := ringUnits.unit at finiteAdeleRing(K), ∅, u with comm, Finite.empty, huR
+  have invR : finInv(K, u) ∈ Ring.carrier(finiteAdeleRing(K))
+    rw carrierA
+    exact invA
+  have law : call2(Ring.mul(finiteAdeleRing(K)), finInv(K, u), u) = Ring.one(finiteAdeleRing(K))
+    unfold finMul at inv2
+    unfold finOne at inv2
+    exact inv2
+  have same := ringInverse.eq_of_mul at finiteAdeleRing(K), u, finInv(K, u) with comm, ua,
+    invR, law
+  symm
+  exact same
+
+
+-- The finite ideles form a commutative topological group.
+theorem finIdeleGroup.topological_group
+  shows AbelianGroup(finIdeleGroup(K)) ∧ TopologicalSpace(finIdeleSpace(K)) ∧
+    TopologicalGroup(finIdeleGroup(K), finIdeleSpace(K))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨comm, top, _⟩ := finiteAdeleRing.topological_ring at K with field, numberField
+  obtain ⟨spaceEq, _⟩ := tkL3m.finIdeleSpace.units_space at K with numberField
+  have groupEq : finIdeleGroup(K) = unitGroup(finiteAdeleRing(K))
+    unfold finIdeleGroup
+    rfl
+  rw [spaceEq, groupEq]
+  exact unitsSpace.topological_group at finiteAdeleRing(K), finiteAdeleSpace(K) with comm, top
+
+-- principalIdele is an injective homomorphism Kˣ → (𝔸f K)ˣ.
+theorem principalIdele.hom (x y : Set)
+  requires first : x ∈ fieldUnits(K)
+  requires second : y ∈ fieldUnits(K)
+  shows principalIdele(K, x) ∈ finIdeleUnits(K) ∧
+    principalIdele(K, call2(Ring.mul(K), x, y)) =
+      finMul(K, principalIdele(K, x), principalIdele(K, y))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨hom, _⟩ := finiteAdeleEmbedding.ring_hom at K with field, numberField
+  have xC := first
+  unfold fieldUnits at xC
+  obtain ⟨xR, xUnit⟩ := ringUnits.membership.forward with xC
+  obtain ⟨_, x2, x2R, xx2, x2x⟩ := xUnit
+  have yC := second
+  unfold fieldUnits at yC
+  obtain ⟨yR, _⟩ := ringUnits.membership.forward with yC
+  have mxy := RingHom.map_mul at finiteAdeleEmbedding(K), K, finiteAdeleRing(K), x, y with hom
+  have mx2 := RingHom.map_mul at finiteAdeleEmbedding(K), K, finiteAdeleRing(K), x, x2 with hom
+  have m2x := RingHom.map_mul at finiteAdeleEmbedding(K), K, finiteAdeleRing(K), x2, x with hom
+  have one := RingHom.map_one at finiteAdeleEmbedding(K), K, finiteAdeleRing(K) with hom
+  rw [xx2, one] at mx2
+  rw [x2x, one] at m2x
+  symm at mx2
+  symm at m2x
+  have fx := RingHom.map_mem at finiteAdeleEmbedding(K), K, finiteAdeleRing(K), x with hom
+  have fx2 := RingHom.map_mem at finiteAdeleEmbedding(K), K, finiteAdeleRing(K), x2 with hom
+  have unitX : principalIdele(K, x) ∈ finIdeleUnits(K)
+    unfold principalIdele
+    unfold finOf
+    unfold finIdeleUnits
+    apply ringUnits.membership.backward
+    refine ⟨fx, ?_⟩
+    unfold RingUnit
+    exact ⟨fx, finiteAdeleEmbedding(K)(x2), fx2, mx2, m2x⟩
+  refine ⟨unitX, ?_⟩
+  unfold principalIdele
+  unfold finOf
+  unfold finMul
+  exact mxy
+
+theorem principalIdele.injective (x y : Set)
+  requires first : x ∈ fieldUnits(K)
+  requires second : y ∈ fieldUnits(K)
+  requires equal : principalIdele(K, x) = principalIdele(K, y)
+  shows x = y
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨_, inj⟩ := finiteAdeleEmbedding.ring_hom at K with field, numberField
+  have xC := first
+  unfold fieldUnits at xC
+  obtain ⟨xK, _⟩ := ringUnits.membership.forward with xC
+  have yC := second
+  unfold fieldUnits at yC
+  obtain ⟨yK, _⟩ := ringUnits.membership.forward with yC
+  have fn := Injective.function with inj
+  have fy := FunctionBetween.apply_closed with fn, yK
+  have rx := FunctionBetween.relates_apply with fn, xK
+  have ry := FunctionBetween.relates_apply with fn, yK
+  unfold principalIdele at equal
+  unfold finOf at equal
+  rw equal at rx
+  exact Injective.cancel with inj, xK, yK, fy, rx, ry
+
+-- The components of locIdele v x: x at v and 1 elsewhere (helper).
+theorem tkL3z.locIdele.apply (v x u : Set)
+  requires place : v ∈ finPlaces(K)
+  requires member : x ∈ Ring.carrier(adicCompletionField(K, v))
+  requires other : u ∈ finPlaces(K)
+  shows (u = v → locIdele(K, v, x)(u) = x) ∧
+    (u ≠ v → locIdele(K, v, x)(u) = Ring.one(adicCompletionField(K, u)))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have prime : u ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at other
+    exact other
+  obtain ⟨fieldU, _⟩ := adicCompletionField.field at K, u with field, numberField, prime
+  have commU := Field.to_comm_ring with fieldU
+  have oneU : Ring.one(adicCompletionField(K, u)) ∈ Ring.carrier(adicCompletionField(K, u)) by typecheck
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ locIdele(K, v, x) →
+      (a0, c0) ∈ locIdele(K, v, x) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [locIdele] at ab
+    simp [locIdele] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have shape : ∀ p ∈ locIdele(K, v, x), ∃ a0 ∈ finPlaces(K), ∃ b0, p = (a0, b0)
+    intros p hp
+    simp [locIdele] at hp
+    obtain ⟨m0, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m0, mIn, locIdeleValue(K, v, x, m0), rfl⟩
+  have total : ∀ a0 ∈ finPlaces(K), ∃ b0, (a0, b0) ∈ locIdele(K, v, x)
+    intros a0 aIn
+    refine ⟨locIdeleValue(K, v, x, a0), ?_⟩
+    simp [locIdele]
+  have mapped : (u, locIdeleValue(K, v, x, u)) ∈ locIdele(K, v, x)
+    simp [locIdele]
+  have applyU := tkF.graph.apply with shape, total, functional, other, mapped
+  rw applyU
+  refine ⟨?_, ?_⟩
+  . intro e
+    unfold locIdeleValue
+    have fam : locIdeleValue.family(K, v, x, u) = {x}
+      ext z
+      constructor
+      . intro hz
+        obtain ⟨_, alt⟩ := locIdeleValue.family.membership.forward with hz
+        cases alt with first | second
+        . obtain ⟨_, zx⟩ := first
+          rw zx
+          simp
+        . obtain ⟨ne, _⟩ := second
+          exfalso
+          exact ne with e
+      . intro hz
+        simp at hz
+        apply locIdeleValue.family.membership.backward
+        rw [hz, e]
+        refine ⟨member, ?_⟩
+        left
+        exact ⟨rfl, rfl⟩
+    rw [fam, union.singleton]
+  . intro ne
+    unfold locIdeleValue
+    have fam : locIdeleValue.family(K, v, x, u) = {Ring.one(adicCompletionField(K, u))}
+      ext z
+      constructor
+      . intro hz
+        obtain ⟨_, alt⟩ := locIdeleValue.family.membership.forward with hz
+        cases alt with first | second
+        . obtain ⟨eq, _⟩ := first
+          exfalso
+          exact ne with eq
+        . obtain ⟨_, z1⟩ := second
+          rw z1
+          simp
+      . intro hz
+        simp at hz
+        apply locIdeleValue.family.membership.backward
+        rw hz
+        refine ⟨oneU, ?_⟩
+        right
+        exact ⟨ne, rfl⟩
+    rw [fam, union.singleton]
+
+-- Finite adeles with the same components are equal (helper; as
+-- tkL3z.finAdele.ext of GRH.Adelic.QuotientMeasure, not imported here).
+theorem tkL3z.finAdele.ext_components (x y : Set)
+  requires hx : x ∈ finAdeles(K)
+  requires hy : y ∈ finAdeles(K)
+  requires same : ∀ u ∈ finPlaces(K), x(u) = y(u)
+  shows x = y
+proof
+  have rpc : Ring.carrier(finiteAdeleRing(K)) = restrictedProduct(heightOneSpectrum(ringOfIntegersRing(K)),
+      ringCarriers(heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K)), completionIntegersFamily(K))
+    unfold finiteAdeleRing
+    unfold restrictedProductRing
+    exact subringRing.carrierOf
+  have xP := hx
+  unfold finAdeles at xP
+  rw rpc at xP
+  have yP := hy
+  unfold finAdeles at yP
+  rw rpc at yP
+  unfold restrictedProduct at xP
+  unfold restrictedProduct at yP
+  obtain ⟨d1, _⟩ := xP
+  obtain ⟨d2, _⟩ := yP
+  unfold dependentFunctions at d1
+  unfold dependentFunctions at d2
+  obtain ⟨s1, _⟩ := d1
+  obtain ⟨s2, _⟩ := d2
+  have f1 := functionSpace.mem_iff.forward with s1
+  have f2 := functionSpace.mem_iff.forward with s2
+  have same2 : ∀ u ∈ heightOneSpectrum(ringOfIntegersRing(K)), x(u) = y(u)
+    intros u hu
+    have hu2 : u ∈ finPlaces(K)
+      unfold finPlaces
+      exact hu
+    exact same with u, hu2
+  exact FunctionBetween.ext with f1, f2, same2
+
+-- locIdele v x is a finite adele (helper).
+theorem tkL3z.locIdele.mem (v x : Set)
+  requires place : v ∈ finPlaces(K)
+  requires member : x ∈ Ring.carrier(adicCompletionField(K, v))
+  shows locIdele(K, v, x) ∈ finAdeles(K)
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have places : finPlaces(K) = heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces
+    rfl
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ locIdele(K, v, x) →
+      (a0, c0) ∈ locIdele(K, v, x) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [locIdele] at ab
+    simp [locIdele] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have shape2 : ∀ p ∈ locIdele(K, v, x), ∃ a0 ∈ heightOneSpectrum(ringOfIntegersRing(K)),
+      ∃ b0 ∈ ⋃(⋃(locIdele(K, v, x))), p = (a0, b0)
+    intros p hp
+    have hp0 := hp
+    simp [locIdele] at hp0
+    obtain ⟨m0, mIn, eq⟩ := hp0
+    have abIn : (m0, locIdeleValue(K, v, x, m0)) ∈ locIdele(K, v, x)
+      rw eq
+      exact hp
+    have outer := tkF.graph.second_in_union with abIn
+    rw places at mIn
+    rw ← eq
+    exact ⟨m0, mIn, locIdeleValue(K, v, x, m0), outer, rfl⟩
+  have total2 : ∀ a0 ∈ heightOneSpectrum(ringOfIntegersRing(K)),
+      ∃ b0 ∈ ⋃(⋃(locIdele(K, v, x))), (a0, b0) ∈ locIdele(K, v, x)
+    intros a0 aIn
+    have aIn2 : a0 ∈ finPlaces(K)
+      rw places
+      exact aIn
+    have abIn : (a0, locIdeleValue(K, v, x, a0)) ∈ locIdele(K, v, x)
+      simp [locIdele]
+    have outer := tkF.graph.second_in_union with abIn
+    exact ⟨locIdeleValue(K, v, x, a0), outer, abIn⟩
+  have fn := tkF.graph.function with shape2, total2, functional
+  have values2 : ∀ i ∈ heightOneSpectrum(ringOfIntegersRing(K)), locIdele(K, v, x)(i) ∈
+      ringCarriers(heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K))(i)
+    intros i hi
+    have hi2 : i ∈ finPlaces(K)
+      rw places
+      exact hi
+    obtain ⟨fv, _, _⟩ := tkL3.completionFamilies.apply at K, i with field, numberField, hi
+    rw [(tkF.ringCarriers.apply at heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K),
+      i with hi), fv]
+    obtain ⟨atV, offV⟩ := tkL3z.locIdele.apply at K, v, x, i with numberField, place, member, hi2
+    by_cases e : i = v
+    . rw (atV with e)
+      rw e
+      exact member
+    . rw (offV with e)
+      obtain ⟨fieldI, _⟩ := adicCompletionField.field at K, i with field, numberField, hi
+      have commI := Field.to_comm_ring with fieldI
+      typecheck
+  have dep := tkL3c.dependentFunctions.of_values with fn, values2
+  have sub : exceptionalIndices(heightOneSpectrum(ringOfIntegersRing(K)),
+      completionIntegersFamily(K), locIdele(K, v, x)) ⊆ {v}
+    intros P hP
+    simp [exceptionalIndices] at hP
+    obtain ⟨prime, outside⟩ := hP
+    have hP2 : P ∈ finPlaces(K)
+      rw places
+      exact prime
+    by_contra ne
+    apply outside
+    have ne2 : P ≠ v
+      intro f
+      apply ne
+      rw f
+      simp
+    obtain ⟨_, offV⟩ := tkL3z.locIdele.apply at K, v, x, P with numberField, place, member, hP2
+    obtain ⟨_, iv, _⟩ := tkL3.completionFamilies.apply at K, P with field, numberField, prime
+    rw [(offV with ne2), iv]
+    have sr := tkL3.adicCompletionIntegersIn.subring at K, P with field, numberField, prime
+    exact Subring.one_mem with sr
+  have exceptional := Finite.subset with (Finite.singleton at v), sub
+  unfold finAdeles
+  unfold finiteAdeleRing
+  unfold restrictedProductRing
+  rw subringRing.carrierOf
+  unfold restrictedProduct
+  exact ⟨dep, exceptional⟩
+
+-- locIdele v is a homomorphism K_vˣ → (𝔸f K)ˣ; locIdele_same,
+-- locIdele_of_ne, ideleAt_locIdele.
+theorem locIdele.hom (v x y : Set)
+  requires place : v ∈ finPlaces(K)
+  requires first : x ∈ locUnits(K, v)
+  requires second : y ∈ locUnits(K, v)
+  shows locIdele(K, v, x) ∈ finIdeleUnits(K) ∧
+    locIdele(K, v, call2(Ring.mul(adicCompletionField(K, v)), x, y)) =
+      finMul(K, locIdele(K, v, x), locIdele(K, v, y))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at K with field, numberField
+  have primeV : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at place
+    exact place
+  obtain ⟨fieldV, _⟩ := adicCompletionField.field at K, v with field, numberField, primeV
+  have commV := Field.to_comm_ring with fieldV
+  have xC := first
+  unfold locUnits at xC
+  obtain ⟨xF, xU⟩ := ringUnits.membership.forward with xC
+  have yC := second
+  unfold locUnits at yC
+  obtain ⟨yF, _⟩ := ringUnits.membership.forward with yC
+  have xyF : call2(Ring.mul(adicCompletionField(K, v)), x, y) ∈ Ring.carrier(adicCompletionField(K, v)) by typecheck
+  have xiF := ringInverse.mem at adicCompletionField(K, v), x with commV, xU
+  have xxi := ringInverse.right_law at adicCompletionField(K, v), x with commV, xU
+  have lx := tkL3z.locIdele.mem at K, v, x with numberField, place, xF
+  have ly := tkL3z.locIdele.mem at K, v, y with numberField, place, yF
+  have lxy := tkL3z.locIdele.mem at K, v, call2(Ring.mul(adicCompletionField(K, v)), x, y) with numberField, place, xyF
+  have lxi := tkL3z.locIdele.mem at K, v, ringInverse(adicCompletionField(K, v), x) with numberField, place, xiF
+  have mulLaw : ∀ a ∈ Ring.carrier(adicCompletionField(K, v)), ∀ b ∈ Ring.carrier(adicCompletionField(K, v)),
+      locIdele(K, v, call2(Ring.mul(adicCompletionField(K, v)), a, b)) = finMul(K, locIdele(K, v, a), locIdele(K, v, b))
+    intros a ha b hb
+    have abF : call2(Ring.mul(adicCompletionField(K, v)), a, b) ∈ Ring.carrier(adicCompletionField(K, v)) by typecheck
+    have la := tkL3z.locIdele.mem at K, v, a with numberField, place, ha
+    have lb := tkL3z.locIdele.mem at K, v, b with numberField, place, hb
+    have lab := tkL3z.locIdele.mem at K, v, call2(Ring.mul(adicCompletionField(K, v)), a, b) with numberField, place, abF
+    have prodA : finMul(K, locIdele(K, v, a), locIdele(K, v, b)) ∈ finAdeles(K)
+      have laR := la
+      unfold finAdeles at laR
+      have lbR := lb
+      unfold finAdeles at lbR
+      unfold finAdeles
+      unfold finMul
+      typecheck
+    apply tkL3z.finAdele.ext_components at K, locIdele(K, v, call2(Ring.mul(adicCompletionField(K, v)), a, b)),
+      finMul(K, locIdele(K, v, a), locIdele(K, v, b)) with numberField, lab, prodA
+    intros u hu
+    have primeU : u ∈ heightOneSpectrum(ringOfIntegersRing(K))
+      unfold finPlaces at hu
+      exact hu
+    obtain ⟨fieldU, _⟩ := adicCompletionField.field at K, u with field, numberField, primeU
+    have commU := Field.to_comm_ring with fieldU
+    obtain ⟨mulU, _, _⟩ := tkL3c.finAdele.ops_apply at K, u, locIdele(K, v, a), locIdele(K, v, b)
+      with numberField, hu, la, lb
+    rw mulU
+    obtain ⟨aV, aO⟩ := tkL3z.locIdele.apply at K, v, a, u with numberField, place, ha, hu
+    obtain ⟨bV, bO⟩ := tkL3z.locIdele.apply at K, v, b, u with numberField, place, hb, hu
+    obtain ⟨abV, abO⟩ := tkL3z.locIdele.apply at K, v, call2(Ring.mul(adicCompletionField(K, v)), a, b), u with numberField, place, abF, hu
+    by_cases e : u = v
+    . rw [(aV with e), (bV with e), (abV with e)]
+      rw e
+    . rw [(aO with e), (bO with e), (abO with e)]
+      ring
+  have oneF : Ring.one(adicCompletionField(K, v)) ∈ Ring.carrier(adicCompletionField(K, v)) by typecheck
+  have lone := tkL3z.locIdele.mem at K, v, Ring.one(adicCompletionField(K, v)) with numberField, place, oneF
+  have oneLaw : locIdele(K, v, Ring.one(adicCompletionField(K, v))) = finOne(K)
+    have oneA : finOne(K) ∈ finAdeles(K)
+      unfold finAdeles
+      unfold finOne
+      typecheck
+    apply tkL3z.finAdele.ext_components at K, locIdele(K, v, Ring.one(adicCompletionField(K, v))), finOne(K)
+      with numberField, lone, oneA
+    intros u hu
+    obtain ⟨_, _, oneU⟩ := tkL3c.finAdele.ops_apply at K, u, finOne(K), finOne(K)
+      with numberField, hu, oneA, oneA
+    rw oneU
+    obtain ⟨atV, offV⟩ := tkL3z.locIdele.apply at K, v, Ring.one(adicCompletionField(K, v)), u with numberField, place, oneF, hu
+    by_cases e : u = v
+    . rw (atV with e)
+      rw e
+    . exact offV with e
+  have inv1 : finMul(K, locIdele(K, v, x), locIdele(K, v, ringInverse(adicCompletionField(K, v), x))) = finOne(K)
+    rw ← (mulLaw with x, xF, ringInverse(adicCompletionField(K, v), x), xiF)
+    rw xxi
+    exact oneLaw
+  have lxR := lx
+  unfold finAdeles at lxR
+  have lxiR := lxi
+  unfold finAdeles at lxiR
+  unfold finMul at inv1
+  unfold finOne at inv1
+  have inv2 : call2(Ring.mul(finiteAdeleRing(K)), locIdele(K, v, ringInverse(adicCompletionField(K, v), x)), locIdele(K, v, x)) = Ring.one(finiteAdeleRing(K))
+    have e : call2(Ring.mul(finiteAdeleRing(K)), locIdele(K, v, ringInverse(adicCompletionField(K, v), x)), locIdele(K, v, x)) =
+        call2(Ring.mul(finiteAdeleRing(K)), locIdele(K, v, x), locIdele(K, v, ringInverse(adicCompletionField(K, v), x))) by ring
+    rw e
+    exact inv1
+  refine ⟨?_, (mulLaw with x, xF, y, yF)⟩
+  unfold finIdeleUnits
+  apply ringUnits.membership.backward
+  refine ⟨lxR, ?_⟩
+  unfold RingUnit
+  exact ⟨lxR, locIdele(K, v, ringInverse(adicCompletionField(K, v), x)), lxiR, inv1, inv2⟩
+
+theorem locIdele.same (v x : Set)
+  requires place : v ∈ finPlaces(K)
+  requires unit : x ∈ locUnits(K, v)
+  shows ideleAt(K, v, locIdele(K, v, x)) = x
+proof
+  have uC := unit
+  unfold locUnits at uC
+  obtain ⟨xF, _⟩ := ringUnits.membership.forward with uC
+  obtain ⟨same, _⟩ := tkL3z.locIdele.apply at K, v, x, v with numberField, place, xF, place
+  unfold ideleAt
+  exact same with rfl
+
+theorem locIdele.of_ne (v w x : Set)
+  requires place : v ∈ finPlaces(K)
+  requires other : w ∈ finPlaces(K)
+  requires distinct : w ≠ v
+  requires unit : x ∈ locUnits(K, v)
+  shows ideleAt(K, w, locIdele(K, v, x)) = Ring.one(adicCompletionField(K, w))
+proof
+  have uC := unit
+  unfold locUnits at uC
+  obtain ⟨xF, _⟩ := ringUnits.membership.forward with uC
+  obtain ⟨_, otherV⟩ := tkL3z.locIdele.apply at K, v, x, w with numberField, place, xF, other
+  unfold ideleAt
+  exact otherV with distinct
+
+-- continuous_ideleAt: a ↦ a_v is continuous into K_v.
+theorem ideleAt.continuous (v : Set)
+  requires place : v ∈ finPlaces(K)
+  shows ideleAtMap(K, v) : finIdeleSpace(K) ⇒ adicCompletionSpace(K, v)
+proof
+  sorry
+
+-- An element x of K_v with inverse y is a unit of 𝓞_v exactly when x
+-- and y are integral (helper for idelesUnitOff.empty_eq).
+theorem tkL3m.completionUnitsIn.iff (v x y : Set)
+  requires place : v ∈ finPlaces(K)
+  requires xF : x ∈ Ring.carrier(adicCompletionField(K, v))
+  requires yF : y ∈ Ring.carrier(adicCompletionField(K, v))
+  requires xy : call2(Ring.mul(adicCompletionField(K, v)), x, y) = Ring.one(adicCompletionField(K, v))
+  requires yx : call2(Ring.mul(adicCompletionField(K, v)), y, x) = Ring.one(adicCompletionField(K, v))
+  shows x ∈ completionUnitsIn(K, v) ↔
+    x ∈ adicCompletionIntegersIn(K, v) ∧ y ∈ adicCompletionIntegersIn(K, v)
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have prime : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at place
+    exact place
+  obtain ⟨fieldV, hom, inj⟩ := adicCompletionField.field at K, v with field, numberField, prime
+  have fc := Field.to_comm_ring at adicCompletionField(K, v) with fieldV
+  have homCopy := hom
+  obtain ⟨_, _, inclFn, _⟩ := homCopy
+  obtain ⟨_, injective⟩ := inj
+  have one := RingHom.map_one at adicCompletionInclusion(K, v), adicCompletionIntegers(K, v),
+    adicCompletionField(K, v) with hom
+  constructor
+  . intro hx
+    unfold completionUnitsIn at hx
+    obtain ⟨_, t, ht, xEq⟩ := functionImage.membership.forward with hx
+    obtain ⟨tIn, tUnit⟩ := ringUnits.membership.forward with ht
+    obtain ⟨_, s, sIn, ts, _⟩ := tUnit
+    have mts := RingHom.map_mul at adicCompletionInclusion(K, v), adicCompletionIntegers(K, v),
+      adicCompletionField(K, v), t, s with hom
+    rw [ts, one] at mts
+    rw ← xEq at mts
+    have isIn := FunctionBetween.apply_closed with inclFn, sIn
+    have yEq : y = adicCompletionInclusion(K, v)(s)
+      have e : call2(Ring.mul(adicCompletionField(K, v)), y,
+          call2(Ring.mul(adicCompletionField(K, v)), x, adicCompletionInclusion(K, v)(s))) =
+          call2(Ring.mul(adicCompletionField(K, v)),
+          call2(Ring.mul(adicCompletionField(K, v)), y, x), adicCompletionInclusion(K, v)(s))
+        by ring
+      rw [← mts, yx] at e
+      have e1 : call2(Ring.mul(adicCompletionField(K, v)), y, Ring.one(adicCompletionField(K, v)))
+          = y by ring
+      have e2 : call2(Ring.mul(adicCompletionField(K, v)), Ring.one(adicCompletionField(K, v)),
+          adicCompletionInclusion(K, v)(s)) = adicCompletionInclusion(K, v)(s) by ring
+      rw [e1, e2] at e
+      exact e
+    refine ⟨?_, ?_⟩
+    . unfold adicCompletionIntegersIn
+      apply functionImage.membership.backward
+      exact ⟨xF, t, tIn, xEq⟩
+    . unfold adicCompletionIntegersIn
+      apply functionImage.membership.backward
+      exact ⟨yF, s, sIn, yEq⟩
+  . intro both
+    obtain ⟨hx, hy⟩ := both
+    unfold adicCompletionIntegersIn at hx
+    unfold adicCompletionIntegersIn at hy
+    obtain ⟨_, t, tIn, xEq⟩ := functionImage.membership.forward with hx
+    obtain ⟨_, s, sIn, yEq⟩ := functionImage.membership.forward with hy
+    have mts := RingHom.map_mul at adicCompletionInclusion(K, v), adicCompletionIntegers(K, v),
+      adicCompletionField(K, v), t, s with hom
+    have mst := RingHom.map_mul at adicCompletionInclusion(K, v), adicCompletionIntegers(K, v),
+      adicCompletionField(K, v), s, t with hom
+    rw [← xEq, ← yEq, xy] at mts
+    rw [← xEq, ← yEq, yx] at mst
+    have oneO : Ring.one(adicCompletionIntegers(K, v)) ∈ Ring.carrier(adicCompletionIntegers(K, v))
+      by typecheck
+    have tsIn : call2(Ring.mul(adicCompletionIntegers(K, v)), t, s) ∈
+        Ring.carrier(adicCompletionIntegers(K, v)) by typecheck
+    have stIn : call2(Ring.mul(adicCompletionIntegers(K, v)), s, t) ∈
+        Ring.carrier(adicCompletionIntegers(K, v)) by typecheck
+    have r1 := FunctionBetween.relates_apply with inclFn, tsIn
+    have r2 := FunctionBetween.relates_apply with inclFn, stIn
+    have rOne := FunctionBetween.relates_apply with inclFn, oneO
+    rw mts at r1
+    rw mst at r2
+    rw one at rOne
+    have oneF : Ring.one(adicCompletionField(K, v)) ∈ Ring.carrier(adicCompletionField(K, v))
+      by typecheck
+    have ts := injective with call2(Ring.mul(adicCompletionIntegers(K, v)), t, s), tsIn,
+      Ring.one(adicCompletionIntegers(K, v)), oneO, Ring.one(adicCompletionField(K, v)), oneF,
+      r1, rOne
+    have st := injective with call2(Ring.mul(adicCompletionIntegers(K, v)), s, t), stIn,
+      Ring.one(adicCompletionIntegers(K, v)), oneO, Ring.one(adicCompletionField(K, v)), oneF,
+      r2, rOne
+    have tU : t ∈ ringUnits(adicCompletionIntegers(K, v))
+      apply ringUnits.membership.backward
+      refine ⟨tIn, ?_⟩
+      unfold RingUnit
+      exact ⟨tIn, s, sIn, ts, st⟩
+    unfold completionUnitsIn
+    apply functionImage.membership.backward
+    exact ⟨xF, t, tU, xEq⟩
+
+-- coe_idelesUnitOff_empty, isOpen_idelesUnitOff,
+-- isCompact_idelesUnitOff_empty: idelesUnitOff ∅ is Ôˣ, open and
+-- compact, and each idelesUnitOff S is an open subgroup.
+theorem idelesUnitOff.empty_eq
+  shows idelesUnitOff(K, ∅) = integralUnitIdeles(K)
+proof
+  have placesEq : finPlaces(K) = heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces
+    rfl
+  have carrierA : Ring.carrier(finiteAdeleRing(K)) = finAdeles(K)
+    unfold finAdeles
+    rfl
+  -- The components of a finite idele and its inverse are inverse.
+  have local : ∀ a ∈ finIdeleUnits(K), ∀ w ∈ finPlaces(K),
+      (a(w) ∈ completionUnitsIn(K, w) ↔ a(w) ∈ adicCompletionIntegersIn(K, w) ∧
+        finInv(K, a)(w) ∈ adicCompletionIntegersIn(K, w))
+    intros a ha w hw
+    obtain ⟨aA, _, bA, ab, ba⟩ := tkL3j.finInv.unit at K, a with numberField, ha
+    obtain ⟨m1, _, o1⟩ := tkL3c.finAdele.ops_apply at K, w, a, finInv(K, a) with numberField,
+      hw, aA, bA
+    obtain ⟨m2, _, _⟩ := tkL3c.finAdele.ops_apply at K, w, finInv(K, a), a with numberField,
+      hw, bA, aA
+    rw [ab, o1] at m1
+    rw [ba, o1] at m2
+    symm at m1
+    symm at m2
+    have aw := tkL3k.finAdele.component_mem at K, a, w with numberField, aA, hw
+    have bw := tkL3k.finAdele.component_mem at K, finInv(K, a), w with numberField, bA, hw
+    exact tkL3m.completionUnitsIn.iff at K, w, a(w), finInv(K, a)(w) with numberField, hw, aw,
+      bw, m1, m2
+  ext a
+  constructor
+  . intro ha
+    obtain ⟨aU, comps⟩ := idelesUnitOff.membership.forward with ha
+    obtain ⟨aA, _, bA, _, _⟩ := tkL3j.finInv.unit at K, a with numberField, aU
+    apply integralUnitIdeles.membership.backward
+    refine ⟨aU, ?_, ?_⟩
+    . unfold finInt
+      apply integralFiniteAdeles.membership.backward
+      rw carrierA
+      refine ⟨aA, ?_⟩
+      intros P hP
+      rw ← placesEq at hP
+      have notE : P ∉ ∅ by simp
+      have c := comps with P, hP, notE
+      obtain ⟨i1, _⟩ := (local with a, aU, P, hP).forward with c
+      exact i1
+    . unfold finInt
+      apply integralFiniteAdeles.membership.backward
+      rw carrierA
+      refine ⟨bA, ?_⟩
+      intros P hP
+      rw ← placesEq at hP
+      have notE : P ∉ ∅ by simp
+      have c := comps with P, hP, notE
+      obtain ⟨_, i2⟩ := (local with a, aU, P, hP).forward with c
+      exact i2
+  . intro ha
+    obtain ⟨aU, aI, bI⟩ := integralUnitIdeles.membership.forward with ha
+    unfold finInt at aI
+    unfold finInt at bI
+    obtain ⟨_, aComps⟩ := integralFiniteAdeles.membership.forward with aI
+    obtain ⟨_, bComps⟩ := integralFiniteAdeles.membership.forward with bI
+    apply idelesUnitOff.membership.backward
+    refine ⟨aU, ?_⟩
+    intros w hw _
+    have hw2 := hw
+    rw placesEq at hw2
+    exact (local with a, aU, w, hw).backward with ⟨(aComps with w, hw2), (bComps with w, hw2)⟩
+
+theorem idelesUnitOff.open_subgroup (S : Set)
+  requires places : S ⊆ finPlaces(K)
+  shows OpenIdeleSubgroup(K, idelesUnitOff(K, S))
+proof
+  sorry
+
+theorem idelesUnitOff.compact_empty
+  shows Compact(finIdeleSpace(K), idelesUnitOff(K, ∅))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨comm, top, _, haus⟩ := finiteAdeleRing.topological_ring at K with field, numberField
+  obtain ⟨_, _, compactO⟩ := integralFiniteAdeles.open_compact at K with field, numberField
+  obtain ⟨spaceEq, invEq⟩ := tkL3m.finIdeleSpace.units_space at K with numberField
+  have same : integralUnitIdeles(K) = tkL3m.unitsIn(finiteAdeleRing(K), integralFiniteAdeles(K))
+    ext a
+    constructor
+    . intro ha
+      obtain ⟨aU, aI, iI⟩ := integralUnitIdeles.membership.forward with ha
+      rw (invEq with a, aU) at iI
+      unfold finInt at aI
+      unfold finInt at iI
+      apply tkL3m.unitsIn.membership.backward
+      unfold finIdeleUnits at aU
+      exact ⟨aU, aI, iI⟩
+    . intro ha
+      obtain ⟨aU, aI, iI⟩ := tkL3m.unitsIn.membership.forward with ha
+      have aU2 : a ∈ finIdeleUnits(K)
+        unfold finIdeleUnits
+        exact aU
+      rw ← (invEq with a, aU2) at iI
+      apply integralUnitIdeles.membership.backward
+      unfold finInt
+      exact ⟨aU2, aI, iI⟩
+  rw [(idelesUnitOff.empty_eq at K with numberField), same, spaceEq]
+  exact unitsSpace.compact_of at finiteAdeleRing(K), finiteAdeleSpace(K),
+    integralFiniteAdeles(K) with comm, top, haus, compactO
+
+theorem idelesUnitOff.mono (S T : Set)
+  requires subset : S ⊆ T
+  shows idelesUnitOff(K, S) ⊆ idelesUnitOff(K, T)
+proof
+  intros a ha
+  obtain ⟨aU, units⟩ := idelesUnitOff.membership.forward with ha
+  apply idelesUnitOff.membership.backward
+  refine ⟨aU, ?_⟩
+  intros v hv notT
+  apply units with v, hv
+  intro inS
+  apply notT
+  exact subset with inS
+
+-- principalIdele_mem_idelesUnitOff.
+theorem principalIdele.mem_idelesUnitOff_iff (S x : Set)
+  requires unit : x ∈ fieldUnits(K)
+  shows principalIdele(K, x) ∈ idelesUnitOff(K, S) ↔ x ∈ sUnits(K, S)
+proof
+  sorry
+
+-- locIdele_mem_idelesUnitOff.
+theorem locIdele.mem_idelesUnitOff (S v x : Set)
+  requires place : v ∈ finPlaces(K)
+  requires unit : x ∈ completionUnitsIn(K, v)
+  requires local : x ∈ locUnits(K, v)
+  shows locIdele(K, v, x) ∈ idelesUnitOff(K, S)
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨lU, _⟩ := locIdele.hom at K, v, x, x with numberField, place, local, local
+  have xC := local
+  unfold locUnits at xC
+  obtain ⟨xF, _⟩ := ringUnits.membership.forward with xC
+  apply idelesUnitOff.membership.backward
+  refine ⟨lU, ?_⟩
+  intros u hu _
+  obtain ⟨atV, offV⟩ := tkL3z.locIdele.apply at K, v, x, u with numberField, place, xF, hu
+  by_cases e : u = v
+  . rw (atV with e)
+    rw e
+    exact unit
+  . rw (offV with e)
+    have primeU : u ∈ heightOneSpectrum(ringOfIntegersRing(K))
+      unfold finPlaces at hu
+      exact hu
+    obtain ⟨fieldU, _⟩ := adicCompletionField.field at K, u with field, numberField, primeU
+    have commU := Field.to_comm_ring with fieldU
+    have oneF : Ring.one(adicCompletionField(K, u)) ∈ Ring.carrier(adicCompletionField(K, u)) by typecheck
+    have oo : call2(Ring.mul(adicCompletionField(K, u)), Ring.one(adicCompletionField(K, u)),
+        Ring.one(adicCompletionField(K, u))) = Ring.one(adicCompletionField(K, u)) by ring
+    have sr := tkL3.adicCompletionIntegersIn.subring at K, u with field, numberField, primeU
+    have oneO := Subring.one_mem with sr
+    exact (tkL3m.completionUnitsIn.iff at K, u, Ring.one(adicCompletionField(K, u)),
+      Ring.one(adicCompletionField(K, u)) with numberField, hu, oneF, oneF, oo, oo).backward with ⟨oneO, oneO⟩
+
+-- mem_of_locIdele_mem: a closed subgroup containing every local
+-- component locIdele v (a_v) of a contains a.
+theorem ideleSubgroup.mem_of_locIdele_mem (H a : Set)
+  requires subgroup : Subgroup(H, finIdeleGroup(K))
+  requires closed : Closed(finIdeleSpace(K), H)
+  requires idele : a ∈ finIdeleUnits(K)
+  requires local : ∀ v ∈ finPlaces(K), locIdele(K, v, ideleAt(K, v, a)) ∈ H
+  shows a ∈ H
+proof
+  sorry
+
+-- exists_finset_cover_mulSupport_ideleAt: outside an open U ∋ 1, the
+-- units Ôˣ are covered by finitely many {a | a_v ≠ 1}.
+theorem idelesUnitOff.finite_cover (U : Set)
+  requires open : U ∈ finIdeleOpens(K)
+  requires one : finOne(K) ∈ U
+  shows ∃ T ∈ 𝒫(finPlaces(K)), Finite(T) ∧
+    (∀ a ∈ idelesUnitOff(K, ∅), a ∉ U →
+      (∃ v ∈ T, ideleAt(K, v, a) ≠ Ring.one(adicCompletionField(K, v))))
+proof
+  sorry
+
+-- eventually_unramified: a character with open kernel is trivial on the
+-- local units at all but finitely many places.
+theorem OpenKernelCharacter.eventually_unramified (ψ : Set)
+  requires character : OpenKernelCharacter(K, ψ)
+  shows Finite(ramifiedPlacesOf(K, ψ))
+proof
+  sorry
+
+-- Uniformiser families exist (v_uniformizer).
+theorem UniformizerFamily.exists
+  shows ∃ ϖ, UniformizerFamily(K, ϖ)
+proof
+  sorry
+
+-- AdelicModulus.lean, finIdeleAbs_principalIdele (the finite product
+-- formula): |x|_f = |N_{K/ℚ}(x)|⁻¹; the module is positive and
+-- multiplicative.
+theorem finIdeleAbs.principal (x : Set)
+  requires unit : x ∈ fieldUnits(K)
+  shows finIdeleAbs(K, principalIdele(K, x)) =
+    realInv(realAbs(ratCastMap(realRing)(fieldNorm(K, x))))
+proof
+  sorry
+
+theorem finIdeleAbs.mul (a b : Set)
+  requires first : a ∈ finIdeleUnits(K)
+  requires second : b ∈ finIdeleUnits(K)
+  shows finIdeleAbs(K, finMul(K, a, b)) = R[finIdeleAbs(K, a) * finIdeleAbs(K, b)] ∧
+    realZero < finIdeleAbs(K, a)
+proof
+  sorry
+
+end IdeleFacts
+
+-- Section: Sign patterns of field elements
+-- Helpers for tkL3l.principalIdele.sign_reps: the real embeddings at
+-- which x is positive, the patterns attained by units, the units with a
+-- given pattern, and a chosen one (by the global selector).
+section SignPatterns
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+def tkL3m.signPattern (K x : Set) : Set :=
+  { σ ∈ complexEmbeddings(K) | RealEmbedding(K, σ) ∧ realZero < complexRe(σ(x)) }
+
+def tkL3m.signPatterns (K : Set) : Set := { tkL3m.signPattern(K, x) | x ∈ fieldUnits(K) }
+
+def tkL3m.patternUnits (K P : Set) : Set :=
+  { x ∈ fieldUnits(K) | tkL3m.signPattern(K, x) = P }
+
+defgraph tkL3mSignRep (K : Set) (P ∈ tkL3m.signPatterns(K)) : fieldUnits(K) :=
+    choose(tkL3m.patternUnits(K, P))
+proof
+  obtain ⟨x, hx, pEq⟩ := tkL3m.signPatterns.membership.forward with member
+  have cand : x ∈ tkL3m.patternUnits(K, P)
+    apply tkL3m.patternUnits.membership.backward
+    exact ⟨hx, pEq⟩
+  have inhabited : Nonempty(tkL3m.patternUnits(K, P)) := ⟨x, cand⟩
+  have chosen : choose(tkL3m.patternUnits(K, P)) ∈ tkL3m.patternUnits(K, P)
+    simp [Nonempty.ne_empty, set.globalChoice]
+  obtain ⟨inU, _⟩ := tkL3m.patternUnits.membership.forward with chosen
+  exact inU
+
+-- The chosen unit has the given pattern (helper).
+theorem tkL3m.signRep.spec (K P : Set)
+  requires member : P ∈ tkL3m.signPatterns(K)
+  shows tkL3mSignRep(K)(P) ∈ fieldUnits(K) ∧ tkL3m.signPattern(K, tkL3mSignRep(K)(P)) = P
+proof
+  obtain ⟨x, hx, pEq⟩ := tkL3m.signPatterns.membership.forward with member
+  have cand : x ∈ tkL3m.patternUnits(K, P)
+    apply tkL3m.patternUnits.membership.backward
+    exact ⟨hx, pEq⟩
+  have inhabited : Nonempty(tkL3m.patternUnits(K, P)) := ⟨x, cand⟩
+  have chosen : choose(tkL3m.patternUnits(K, P)) ∈ tkL3m.patternUnits(K, P)
+    simp [Nonempty.ne_empty, set.globalChoice]
+  rw (tkL3mSignRep.value at K, P with member)
+  exact tkL3m.patternUnits.membership.forward with chosen
+
+-- At a real embedding σ, Re σ(z w) = Re σ(z) Re σ(w) and Re σ(1) = 1
+-- (helper).
+theorem tkL3m.realEmbedding.re_mul (K σ z w : Set)
+  requires real : RealEmbedding(K, σ)
+  requires first : z ∈ Ring.carrier(K)
+  requires second : w ∈ Ring.carrier(K)
+  shows complexRe(σ(call2(Ring.mul(K), z, w))) = R[complexRe(σ(z)) * complexRe(σ(w))]
+proof
+  obtain ⟨emb, fixed⟩ := real
+  obtain ⟨_, hom⟩ := complexEmbeddings.membership.forward with emb
+  have m := RingHom.map_mul at σ, K, complexRing, z, w with hom
+  have zC := RingHom.map_mem at σ, K, complexRing, z with hom
+  have wC := RingHom.map_mem at σ, K, complexRing, w with hom
+  rw complexRing.carrierOf at zC
+  rw complexRing.carrierOf at wC
+  rw complexRing.mulOf at m
+  have zR := complex.real_of_conj at σ(z) with zC, (fixed with z, first)
+  have wR := complex.real_of_conj at σ(w) with wC, (fixed with w, second)
+  have prod := complexOfReal.mul at complexRe(σ(z)), complexRe(σ(w))
+  rw [m]
+  rw [zR, wR]
+  rw ← prod
+  rw complexOfReal.re
+  rw [← zR, ← wR]
+
+theorem tkL3m.realEmbedding.re_one (K σ : Set)
+  requires real : RealEmbedding(K, σ)
+  shows complexRe(σ(Ring.one(K))) = realOne
+proof
+  obtain ⟨emb, _⟩ := real
+  obtain ⟨_, hom⟩ := complexEmbeddings.membership.forward with emb
+  have one := RingHom.map_one at σ, K, complexRing with hom
+  rw complexRing.oneOf at one
+  rw one
+  have o := complexOfReal.re at realOne
+  rw complexOfReal.one at o
+  exact o
+
+-- If b d = 1, a e = 1 and a, b have the same sign, then a d > 0 (helper).
+theorem tkL3m.real.pos_of_same_sign (a b d e : Real)
+  requires inverse : b * d = 1
+  requires inverseA : a * e = 1
+  requires sign : 0 < a ↔ 0 < b
+  shows 0 < a * d
+proof
+  have nonzero : a ≠ 0
+    intro aZero
+    rw aZero at inverseA
+    have z : 0 * e = 0 by ring
+    linarith
+  by_cases bPos : 0 < b
+  . have aPos := sign.backward with bPos
+    by_cases dPos : 0 < d
+    . exact realMulValue.positive with aPos, dPos
+    . exfalso
+      have bNn : 0 ≤ b by linarith
+      have dNp : 0 ≤ -d by linarith
+      have p := realMulValue.nonnegative with bNn, dNp
+      have e : b * (-d) = -(b * d) by ring
+      linarith
+  . have bNp : 0 ≤ -b by linarith
+    by_cases dNeg : 0 < -d
+    . have aNp : 0 ≤ -a
+        by_contra hA
+        have aPos : 0 < a by linarith
+        have bPos2 := sign.forward with aPos
+        exact bPos with bPos2
+      have aNeg : 0 < -a
+        by_contra hA
+        have aZero : a = 0 by linarith
+        exact nonzero with aZero
+      have p := realMulValue.positive with aNeg, dNeg
+      have e : (-a) * (-d) = a * d by ring
+      linarith
+    . exfalso
+      have dNn : 0 ≤ d by linarith
+      have p := realMulValue.nonnegative with bNp, dNn
+      have e : (-b) * d = -(b * d) by ring
+      linarith
+
+end SignPatterns
+
+-- Section: Units with the same sign pattern
+section SignFactor
+
+-- Two units with the same sign pattern differ by a totally positive
+-- unit: (x) = (r)(y) with y = x r⁻¹ totally positive (helper).
+theorem tkL3m.principalIdele.same_sign_factor (K x r : Set)
+  requires numberField : NumberField(K)
+  requires xUnit : x ∈ fieldUnits(K)
+  requires rUnit : r ∈ fieldUnits(K)
+  requires same : tkL3m.signPattern(K, x) = tkL3m.signPattern(K, r)
+  shows ∃ y ∈ totallyPositiveUnits(K),
+    principalIdele(K, x) = finMul(K, principalIdele(K, r), principalIdele(K, y))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have kc := Field.to_comm_ring at K with field
+  have xC := xUnit
+  unfold fieldUnits at xC
+  obtain ⟨xR, xIsUnit⟩ := ringUnits.membership.forward with xC
+  obtain ⟨_, x2, x2R, xx2, x2x⟩ := xIsUnit
+  have rC := rUnit
+  unfold fieldUnits at rC
+  obtain ⟨rR, rIsUnit⟩ := ringUnits.membership.forward with rC
+  obtain ⟨_, r2, r2R, rr2, r2r⟩ := rIsUnit
+  have yR : call2(Ring.mul(K), x, r2) ∈ Ring.carrier(K) by typecheck
+  have invR : call2(Ring.mul(K), r, x2) ∈ Ring.carrier(K) by typecheck
+  have yInv1 : call2(Ring.mul(K), call2(Ring.mul(K), x, r2), call2(Ring.mul(K), r, x2)) = Ring.one(K)
+    have e : call2(Ring.mul(K), call2(Ring.mul(K), x, r2), call2(Ring.mul(K), r, x2)) = call2(Ring.mul(K), call2(Ring.mul(K), x, x2), call2(Ring.mul(K), r2, r)) by ring
+    rw [xx2, r2r] at e
+    have o : call2(Ring.mul(K), Ring.one(K), Ring.one(K)) = Ring.one(K) by ring
+    rw o at e
+    exact e
+  have yInv2 : call2(Ring.mul(K), call2(Ring.mul(K), r, x2), call2(Ring.mul(K), x, r2)) = Ring.one(K)
+    have e : call2(Ring.mul(K), call2(Ring.mul(K), r, x2), call2(Ring.mul(K), x, r2)) = call2(Ring.mul(K), call2(Ring.mul(K), x, x2), call2(Ring.mul(K), r2, r)) by ring
+    rw [xx2, r2r] at e
+    have o : call2(Ring.mul(K), Ring.one(K), Ring.one(K)) = Ring.one(K) by ring
+    rw o at e
+    exact e
+  have yUnit : call2(Ring.mul(K), x, r2) ∈ fieldUnits(K)
+    unfold fieldUnits
+    apply ringUnits.membership.backward
+    refine ⟨yR, ?_⟩
+    unfold RingUnit
+    exact ⟨yR, call2(Ring.mul(K), r, x2), invR, yInv1, yInv2⟩
+  have recompose : call2(Ring.mul(K), r, call2(Ring.mul(K), x, r2)) = x
+    have e : call2(Ring.mul(K), r, call2(Ring.mul(K), x, r2)) = call2(Ring.mul(K), x, call2(Ring.mul(K), r, r2)) by ring
+    rw rr2 at e
+    have o : call2(Ring.mul(K), x, Ring.one(K)) = x by ring
+    rw o at e
+    exact e
+  have positive : IsTotallyPositive(K, call2(Ring.mul(K), x, r2))
+    unfold IsTotallyPositive
+    refine ⟨yR, ?_⟩
+    intros σ hσ real
+    have reY := tkL3m.realEmbedding.re_mul at K, σ, x, r2 with real, xR, r2R
+    have reR := tkL3m.realEmbedding.re_mul at K, σ, r, r2 with real, rR, r2R
+    have reX := tkL3m.realEmbedding.re_mul at K, σ, x, x2 with real, xR, x2R
+    have one := tkL3m.realEmbedding.re_one at K, σ with real
+    rw [rr2, one] at reR
+    rw [xx2, one] at reX
+    symm at reR
+    symm at reX
+    have sign : realZero < complexRe(σ(x)) ↔ realZero < complexRe(σ(r))
+      constructor
+      . intro pos
+        have inX : σ ∈ tkL3m.signPattern(K, x)
+          apply tkL3m.signPattern.membership.backward
+          exact ⟨hσ, real, pos⟩
+        rw same at inX
+        obtain ⟨_, _, posR⟩ := tkL3m.signPattern.membership.forward with inX
+        exact posR
+      . intro pos
+        have inR : σ ∈ tkL3m.signPattern(K, r)
+          apply tkL3m.signPattern.membership.backward
+          exact ⟨hσ, real, pos⟩
+        rw ← same at inR
+        obtain ⟨_, _, posX⟩ := tkL3m.signPattern.membership.forward with inR
+        exact posX
+    have pos := tkL3m.real.pos_of_same_sign at complexRe(σ(x)), complexRe(σ(r)),
+      complexRe(σ(r2)), complexRe(σ(x2)) with reR, reX, sign
+    rw reY
+    exact pos
+  have tp : call2(Ring.mul(K), x, r2) ∈ totallyPositiveUnits(K)
+    apply totallyPositiveUnits.membership.backward
+    exact ⟨yUnit, positive⟩
+  obtain ⟨_, prod⟩ := principalIdele.hom at K, r, call2(Ring.mul(K), x, r2) with numberField, rUnit, yUnit
+  rw recompose at prod
+  exact ⟨call2(Ring.mul(K), x, r2), tp, prod⟩
+
+end SignFactor
+
+-- Section: Ideles, ideals and the class group
+section IdeleClasses
+variable (K : Set)
+hypothesis numberField : NumberField(K)
+
+-- The principal fractional ideal of a nonzero element is a nonzero
+-- fractional ideal (helper).
+theorem tkL3n.spanSingleton.nonzero (x : Set)
+  requires member : x ∈ algebraCarrier(ringOfIntegersInclusion(K))
+  requires nonzero : x ≠ Ring.zero(Algebra.ring(ringOfIntegersInclusion(K)))
+  shows spanSingleton(ringOfIntegersInclusion(K), x) ∈ nonzeroFractionalIdeals(ringOfIntegersInclusion(K))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨frac, ded, _⟩ := tkF.ringOfIntegersInclusion.parts at K with field, numberField
+  have ce := algebraModule.carrier_eq at ringOfIntegersInclusion(K)
+  have fr := spanSingleton.fractional at ringOfIntegersInclusion(K), x with frac, ded, member
+  have nz : spanSingleton(ringOfIntegersInclusion(K), x) ≠ fractionalIdealZero(ringOfIntegersInclusion(K))
+    intro e
+    have z := (spanSingleton.eq_zero_iff at ringOfIntegersInclusion(K), x with frac, ded, member).forward with e
+    exact nonzero with z
+  have subA : spanSingleton(ringOfIntegersInclusion(K), x) ⊆ algebraCarrier(ringOfIntegersInclusion(K))
+    intros z hz
+    unfold spanSingleton at hz
+    unfold scalarMultiples at hz
+    obtain ⟨zM, _⟩ := hz
+    rw ce at zM
+    exact zM
+  have pw := (powerset.membership_iff at spanSingleton(ringOfIntegersInclusion(K), x), algebraCarrier(ringOfIntegersInclusion(K))).backward
+    with subA
+  unfold nonzeroFractionalIdeals
+  unfold fractionalIdeals
+  exact ⟨⟨pw, fr⟩, nz⟩
+
+theorem IdeleDivisor.principal (x : Set)
+  requires unit : x ∈ fieldUnits(K)
+  shows IdeleDivisor(K, principalIdele(K, x), spanSingleton(ringOfIntegersInclusion(K), x))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨frac, ded, _⟩ := tkF.ringOfIntegersInclusion.parts at K with field, numberField
+  have kc := Field.to_comm_ring at K with field
+  have r : Algebra.ring(ringOfIntegersInclusion(K)) = K by simp [ringOfIntegersInclusion, Algebra.mk.ring]
+  have b : Algebra.base(ringOfIntegersInclusion(K)) = ringOfIntegersRing(K) by
+    simp [ringOfIntegersInclusion, Algebra.mk.base]
+  have xC := unit
+  unfold fieldUnits at xC
+  obtain ⟨xR, xIsUnit⟩ := ringUnits.membership.forward with xC
+  obtain ⟨_, x2, _, xx2, _⟩ := xIsUnit
+  have fieldCopy := field
+  obtain ⟨_, isF⟩ := fieldCopy
+  obtain ⟨_, ntP, _⟩ := isF
+  unfold Nontrivial at ntP
+  obtain ⟨_, _, nt⟩ := ntP
+  have xnz : x ≠ Ring.zero(K)
+    intro e
+    rw e at xx2
+    have z : call2(Ring.mul(K), Ring.zero(K), x2) = Ring.zero(K) by ring
+    rw z at xx2
+    exact nt with xx2
+  have xA : x ∈ algebraCarrier(ringOfIntegersInclusion(K))
+    unfold algebraCarrier
+    rw r
+    exact xR
+  have xnzA : x ≠ Ring.zero(Algebra.ring(ringOfIntegersInclusion(K)))
+    rw r
+    exact xnz
+  have spanNz := tkL3n.spanSingleton.nonzero at K, x with numberField, xA, xnzA
+  unfold IdeleDivisor
+  refine ⟨spanNz, ?_⟩
+  intros v hv
+  have primeK : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at hv
+    exact hv
+  have prime : v ∈ heightOneSpectrum(Algebra.base(ringOfIntegersInclusion(K)))
+    rw b
+    exact primeK
+  have cs := fractionalCount.span_singleton at ringOfIntegersInclusion(K), v, x with frac, ded, prime, xA, xnzA
+  have co := completionOrder.of_embedding at K, v, x with field, numberField, primeK, xR, xnz
+  have component : principalIdele(K, x)(v) = adicCompletionEmbedding(K, v)(x)
+    unfold principalIdele
+    unfold finOf
+    rw (tkL3d.finiteAdeleEmbedding.apply at K, x with field, numberField, xR)
+    exact tkL3d.finiteAdeleValues.apply at K, x, v with field, numberField, primeK
+  rw [cs, component, co]
+
+-- exists_idele_classGroup_hom: the divisor induces (𝔸f K)ˣ/(Kˣ Ôˣ) ≅ the
+-- class group: a ∈ Kˣ Ôˣ exactly when its divisor is principal, and every
+-- nonzero fractional ideal is a divisor.
+theorem IdeleDivisor.class_kernel (a I : Set)
+  requires idele : a ∈ finIdeleUnits(K)
+  requires divisor : IdeleDivisor(K, a, I)
+  shows a ∈ ideleSubgroupProduct(K, principalIdeles(K), idelesUnitOff(K, ∅)) ↔
+    (∃ x ∈ fieldUnits(K), I = spanSingleton(ringOfIntegersInclusion(K), x))
+proof
+  sorry
+
+-- pow_classNumber_mem_principal_sup: a^h ∈ Kˣ Ôˣ, h the class number.
+theorem finIdele.pow_classNumber (a : Set)
+  requires idele : a ∈ finIdeleUnits(K)
+  shows Ring.pow(finiteAdeleRing(K), a, classNumber(K)) ∈
+    ideleSubgroupProduct(K, principalIdeles(K), idelesUnitOff(K, ∅))
+proof
+  sorry
+
+-- exists_valuation_eq_of_mem_sup: a ∈ Kˣ·(units off S) has some x ∈ Kˣ
+-- with ord_w(x) = ord_w(a_w) at every w ∉ S.
+theorem finIdele.exists_valuation_eq (S a : Set)
+  requires member : a ∈ ideleSubgroupProduct(K, principalIdeles(K), idelesUnitOff(K, S))
+  shows ∃ x ∈ fieldUnits(K), ∀ w ∈ finPlaces(K), w ∉ S →
+    completionOrder(K, w, adicCompletionEmbedding(K, w)(x)) = completionOrder(K, w, a(w))
+proof
+  sorry
+
+-- exists_sup_idelesUnitOff_eq_top: for finite R, R′ there is a finite
+-- S ⊇ R with S ∩ R′ ⊆ R and Kˣ·(units off S) = (𝔸f K)ˣ.
+theorem idelesUnitOff.exists_generating (R R2 : Set)
+  requires places : R ⊆ finPlaces(K)
+  requires finite : Finite(R)
+  requires finite2 : Finite(R2)
+  shows ∃ S ∈ 𝒫(finPlaces(K)), Finite(S) ∧ R ⊆ S ∧ S ∩ R2 ⊆ R ∧
+    ideleSubgroupProduct(K, principalIdeles(K), idelesUnitOff(K, S)) = finIdeleUnits(K)
+proof
+  sorry
+
+-- The order on K_v is additive on nonzero elements (Valuation.map_mul on
+-- adicCompletion, additively): helper for tkL3l.finIdele.class_reps.
+theorem tkL3n.completionOrder.mul (v z w : Set)
+  requires place : v ∈ finPlaces(K)
+  requires zF : z ∈ Ring.carrier(adicCompletionField(K, v))
+  requires wF : w ∈ Ring.carrier(adicCompletionField(K, v))
+  requires zNz : z ≠ Ring.zero(adicCompletionField(K, v))
+  requires wNz : w ≠ Ring.zero(adicCompletionField(K, v))
+  shows completionOrder(K, v, call2(Ring.mul(adicCompletionField(K, v)), z, w)) =
+    call2(integerAdd, completionOrder(K, v, z), completionOrder(K, v, w))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have prime : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at place
+    exact place
+  have ded := ringOfIntegers.dedekind at K with numberField
+  obtain ⟨dvr0, _⟩ := adicCompletionRing.dvr at ringOfIntegersRing(K), v with ded, prime
+  have dvr : DiscreteValuationRing(adicCompletionIntegers(K, v))
+    unfold adicCompletionIntegers
+    exact dvr0
+  have dom := DiscreteValuationRing.domain at adicCompletionIntegers(K, v) with dvr
+  have comm := IntegralDomain.comm_ring at adicCompletionIntegers(K, v) with dom
+  have mult := nonZeroDivisors.multiplicative at adicCompletionIntegers(K, v) with comm
+  obtain ⟨fieldV, _⟩ := adicCompletionField.field at K, v with field, numberField, prime
+  have fc := Field.to_comm_ring at adicCompletionField(K, v) with fieldV
+  have domV := Field.domain at adicCompletionField(K, v) with fieldV
+  obtain ⟨_, a, aIn, b, bIn, anz, bnz, zEq, zN⟩ := completionOrder.selected at K, v, z with
+    numberField, prime, zF, zNz
+  obtain ⟨_, c, cIn, d, dIn, cnz, dnz, wEq, wN⟩ := completionOrder.selected at K, v, w with
+    numberField, prime, wF, wNz
+  have nzd : ∀ t ∈ Ring.carrier(adicCompletionIntegers(K, v)), t ≠ Ring.zero(adicCompletionIntegers(K, v)) → t ∈ nonZeroDivisors(adicCompletionIntegers(K, v))
+    intros t tIn tnz
+    apply nonZeroDivisors.membership.backward
+    refine ⟨tIn, ?_⟩
+    intros y yIn prod
+    have o := (IntegralDomain.mul_eq_zero at adicCompletionIntegers(K, v), y, t with dom, yIn, tIn).forward with prod
+    cases o with h | h
+    . exact h
+    . exfalso
+      exact tnz with h
+  have bS := nzd with b, bIn, bnz
+  have dS := nzd with d, dIn, dnz
+  have prodEq := fraction.mul at adicCompletionIntegers(K, v), nonZeroDivisors(adicCompletionIntegers(K, v)), a, b, c, d with comm, mult, aIn, bS, cIn, dS
+  have mulEq : call2(Ring.mul(adicCompletionField(K, v)), z, w) = fraction(adicCompletionIntegers(K, v), nonZeroDivisors(adicCompletionIntegers(K, v)), call2(Ring.mul(adicCompletionIntegers(K, v)), a, c), call2(Ring.mul(adicCompletionIntegers(K, v)), b, d))
+    rw [zEq, wEq]
+    unfold adicCompletionField
+    unfold fractionRing
+    exact prodEq
+  have nonzeroProd : ∀ x ∈ Ring.carrier(adicCompletionIntegers(K, v)), ∀ y ∈ Ring.carrier(adicCompletionIntegers(K, v)), x ≠ Ring.zero(adicCompletionIntegers(K, v)) →
+      y ≠ Ring.zero(adicCompletionIntegers(K, v)) → call2(Ring.mul(adicCompletionIntegers(K, v)), x, y) ≠ Ring.zero(adicCompletionIntegers(K, v))
+    intros x xIn y yIn xnz ynz e
+    have o := (IntegralDomain.mul_eq_zero at adicCompletionIntegers(K, v), x, y with dom, xIn, yIn).forward with e
+    cases o with h | h
+    . exact xnz with h
+    . exact ynz with h
+  have acnz := nonzeroProd with a, aIn, c, cIn, anz, cnz
+  have bdnz := nonzeroProd with b, bIn, d, dIn, bnz, dnz
+  have acIn : call2(Ring.mul(adicCompletionIntegers(K, v)), a, c) ∈ Ring.carrier(adicCompletionIntegers(K, v)) by typecheck
+  have bdIn : call2(Ring.mul(adicCompletionIntegers(K, v)), b, d) ∈ Ring.carrier(adicCompletionIntegers(K, v)) by typecheck
+  have zwIn : call2(Ring.mul(adicCompletionField(K, v)), z, w) ∈ Ring.carrier(adicCompletionField(K, v)) by typecheck
+  have zwnz : call2(Ring.mul(adicCompletionField(K, v)), z, w) ≠ Ring.zero(adicCompletionField(K, v))
+    intro e
+    have o := (IntegralDomain.mul_eq_zero at adicCompletionField(K, v), z, w with domV, zF, wF).forward with e
+    cases o with h | h
+    . exact zNz with h
+    . exact wNz with h
+  have vac := dvrValuation.mul at adicCompletionIntegers(K, v), a, c with dvr, aIn, cIn, anz, cnz
+  have vbd := dvrValuation.mul at adicCompletionIntegers(K, v), b, d with dvr, bIn, dIn, bnz, dnz
+  obtain ⟨vaN, _⟩ := dvrValuation.selected at adicCompletionIntegers(K, v), a with dvr, aIn, anz
+  obtain ⟨vbN, _⟩ := dvrValuation.selected at adicCompletionIntegers(K, v), b with dvr, bIn, bnz
+  obtain ⟨vcN, _⟩ := dvrValuation.selected at adicCompletionIntegers(K, v), c with dvr, cIn, cnz
+  obtain ⟨vdN, _⟩ := dvrValuation.selected at adicCompletionIntegers(K, v), d with dvr, dIn, dnz
+  obtain ⟨vacN, _⟩ := dvrValuation.selected at adicCompletionIntegers(K, v), call2(Ring.mul(adicCompletionIntegers(K, v)), a, c) with dvr, acIn, acnz
+  obtain ⟨vbdN, _⟩ := dvrValuation.selected at adicCompletionIntegers(K, v), call2(Ring.mul(adicCompletionIntegers(K, v)), b, d) with dvr, bdIn, bdnz
+  have vaNat := natural.member at dvrValuation(adicCompletionIntegers(K, v), a) with vaN
+  have vbNat := natural.member at dvrValuation(adicCompletionIntegers(K, v), b) with vbN
+  have vcNat := natural.member at dvrValuation(adicCompletionIntegers(K, v), c) with vcN
+  have vdNat := natural.member at dvrValuation(adicCompletionIntegers(K, v), d) with vdN
+  have vacNat := natural.member at dvrValuation(adicCompletionIntegers(K, v), call2(Ring.mul(adicCompletionIntegers(K, v)), a, c)) with vacN
+  have vbdNat := natural.member at dvrValuation(adicCompletionIntegers(K, v), call2(Ring.mul(adicCompletionIntegers(K, v)), b, d)) with vbdN
+  have nZ : integerClass(dvrValuation(adicCompletionIntegers(K, v), call2(Ring.mul(adicCompletionIntegers(K, v)), a, c)), dvrValuation(adicCompletionIntegers(K, v), call2(Ring.mul(adicCompletionIntegers(K, v)), b, d))) ∈ ℤ by typecheck
+  have wP : ∃ a2 ∈ Ring.carrier(adicCompletionIntegers(K, v)), ∃ b2 ∈ Ring.carrier(adicCompletionIntegers(K, v)),
+      a2 ≠ Ring.zero(adicCompletionIntegers(K, v)) ∧ b2 ≠ Ring.zero(adicCompletionIntegers(K, v)) ∧
+      call2(Ring.mul(adicCompletionField(K, v)), z, w) = fraction(adicCompletionIntegers(K, v), nonZeroDivisors(adicCompletionIntegers(K, v)), a2, b2) ∧
+      integerClass(dvrValuation(adicCompletionIntegers(K, v), call2(Ring.mul(adicCompletionIntegers(K, v)), a, c)), dvrValuation(adicCompletionIntegers(K, v), call2(Ring.mul(adicCompletionIntegers(K, v)), b, d))) =
+        integerClass(dvrValuation(adicCompletionIntegers(K, v), a2), dvrValuation(adicCompletionIntegers(K, v), b2))
+    exact ⟨call2(Ring.mul(adicCompletionIntegers(K, v)), a, c), acIn, call2(Ring.mul(adicCompletionIntegers(K, v)), b, d), bdIn, acnz, bdnz, mulEq, rfl⟩
+  have sel := completionOrder.selected at K, v, call2(Ring.mul(adicCompletionField(K, v)), z, w) with numberField, prime, zwIn, zwnz
+  obtain ⟨sIn, sP⟩ := sel
+  have u := completionOrder.unique at K, v, call2(Ring.mul(adicCompletionField(K, v)), z, w) with numberField, prime, zwIn, zwnz
+  have u1 := u with sIn
+  have u2 := u1 with sP
+  have u3 := u2 with nZ
+  have cEq := u3 with wP
+  rw [cEq, zN, wN, vac, vbd]
+  have c1 : integerClass(dvrValuation(adicCompletionIntegers(K, v), a), dvrValuation(adicCompletionIntegers(K, v), b)) ∈ ℤ by typecheck
+  have c2 : integerClass(dvrValuation(adicCompletionIntegers(K, v), c), dvrValuation(adicCompletionIntegers(K, v), d)) ∈ ℤ by typecheck
+  rw integerAddValue.notation at integerClass(dvrValuation(adicCompletionIntegers(K, v), a), dvrValuation(adicCompletionIntegers(K, v), b)),
+    integerClass(dvrValuation(adicCompletionIntegers(K, v), c), dvrValuation(adicCompletionIntegers(K, v), d))
+  rw integerAddValue.classes at dvrValuation(adicCompletionIntegers(K, v), a), dvrValuation(adicCompletionIntegers(K, v), b),
+    dvrValuation(adicCompletionIntegers(K, v), c), dvrValuation(adicCompletionIntegers(K, v), d)
+  unfold integerClassSum
+  rfl
+
+-- The component at v of a finite idele is a nonzero element of K_v with
+-- inverse the component of the inverse (helper).
+theorem tkL3n.finIdele.component_unit (v a : Set)
+  requires place : v ∈ finPlaces(K)
+  requires idele : a ∈ finIdeleUnits(K)
+  shows a(v) ∈ Ring.carrier(adicCompletionField(K, v)) ∧
+    a(v) ≠ Ring.zero(adicCompletionField(K, v)) ∧
+    finInv(K, a)(v) ∈ Ring.carrier(adicCompletionField(K, v)) ∧
+    finInv(K, a)(v) ≠ Ring.zero(adicCompletionField(K, v)) ∧
+    call2(Ring.mul(adicCompletionField(K, v)), a(v), finInv(K, a)(v)) =
+      Ring.one(adicCompletionField(K, v))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have prime : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at place
+    exact place
+  obtain ⟨fieldV, _⟩ := adicCompletionField.field at K, v with field, numberField, prime
+  have fc := Field.to_comm_ring at adicCompletionField(K, v) with fieldV
+  have fieldCopy := fieldV
+  obtain ⟨_, isF⟩ := fieldCopy
+  obtain ⟨_, ntP, _⟩ := isF
+  unfold Nontrivial at ntP
+  obtain ⟨_, _, nt⟩ := ntP
+  obtain ⟨aA, _, bA, ab, _⟩ := tkL3j.finInv.unit at K, a with numberField, idele
+  obtain ⟨m1, _, o1⟩ := tkL3c.finAdele.ops_apply at K, v, a, finInv(K, a) with numberField,
+    place, aA, bA
+  rw [ab, o1] at m1
+  symm at m1
+  have aw := tkL3k.finAdele.component_mem at K, a, v with numberField, aA, place
+  have bw := tkL3k.finAdele.component_mem at K, finInv(K, a), v with numberField, bA, place
+  have aNz : a(v) ≠ Ring.zero(adicCompletionField(K, v))
+    intro e
+    rw e at m1
+    have z : call2(Ring.mul(adicCompletionField(K, v)), Ring.zero(adicCompletionField(K, v)),
+      finInv(K, a)(v)) = Ring.zero(adicCompletionField(K, v)) by ring
+    rw z at m1
+    exact nt with m1
+  have bNz : finInv(K, a)(v) ≠ Ring.zero(adicCompletionField(K, v))
+    intro e
+    rw e at m1
+    have z : call2(Ring.mul(adicCompletionField(K, v)), a(v),
+      Ring.zero(adicCompletionField(K, v))) = Ring.zero(adicCompletionField(K, v)) by ring
+    rw z at m1
+    exact nt with m1
+  exact ⟨aw, aNz, bw, bNz, m1⟩
+
+-- finite_idele_val_ne_one: a finite idele is a unit at almost every
+-- place.
+theorem finIdele.almost_unit (a : Set)
+  requires idele : a ∈ finIdeleUnits(K)
+  shows Finite(nonUnitPrimes(K, a))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨aA, _, bA, _, _⟩ := tkL3j.finInv.unit at K, a with numberField, idele
+  have carrierEq : finAdeles(K) = restrictedProduct(heightOneSpectrum(ringOfIntegersRing(K)),
+      ringCarriers(heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K)),
+      completionIntegersFamily(K))
+    unfold finAdeles
+    unfold finiteAdeleRing
+    unfold restrictedProductRing
+    exact subringRing.carrierOf
+  have aRes : a ∈ restrictedProduct(heightOneSpectrum(ringOfIntegersRing(K)),
+      ringCarriers(heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K)),
+      completionIntegersFamily(K)) by rw ← carrierEq; exact aA
+  have bRes : finInv(K, a) ∈ restrictedProduct(heightOneSpectrum(ringOfIntegersRing(K)),
+      ringCarriers(heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K)),
+      completionIntegersFamily(K)) by rw ← carrierEq; exact bA
+  obtain ⟨_, aFin⟩ := restrictedProduct.membership.forward with aRes
+  obtain ⟨_, bFin⟩ := restrictedProduct.membership.forward with bRes
+  have finU := Finite.union with aFin, bFin
+  have sub : nonUnitPrimes(K, a) ⊆
+      exceptionalIndices(heightOneSpectrum(ringOfIntegersRing(K)), completionIntegersFamily(K), a) ∪
+      exceptionalIndices(heightOneSpectrum(ringOfIntegersRing(K)), completionIntegersFamily(K),
+        finInv(K, a))
+    intros P hP
+    obtain ⟨hPin, notUnit⟩ := nonUnitPrimes.membership.forward with hP
+    have place : P ∈ finPlaces(K) by unfold finPlaces; exact hPin
+    obtain ⟨aw, _, bw, _, ab⟩ := tkL3n.finIdele.component_unit at K, P, a with numberField,
+      place, idele
+    obtain ⟨fieldP, _⟩ := adicCompletionField.field at K, P with field, numberField, hPin
+    have fc := Field.to_comm_ring at adicCompletionField(K, P) with fieldP
+    have ba : call2(Ring.mul(adicCompletionField(K, P)), finInv(K, a)(P), a(P)) =
+        Ring.one(adicCompletionField(K, P))
+      have c : call2(Ring.mul(adicCompletionField(K, P)), finInv(K, a)(P), a(P)) =
+          call2(Ring.mul(adicCompletionField(K, P)), a(P), finInv(K, a)(P)) by ring
+      rw c
+      exact ab
+    obtain ⟨_, iv, _⟩ := tkL3.completionFamilies.apply at K, P with field, numberField, hPin
+    by_cases aInt : a(P) ∈ adicCompletionIntegersIn(K, P)
+    . by_cases bInt : finInv(K, a)(P) ∈ adicCompletionIntegersIn(K, P)
+      . exfalso
+        have unitP := (tkL3m.completionUnitsIn.iff at K, P, a(P), finInv(K, a)(P) with
+          numberField, place, aw, bw, ab, ba).backward with ⟨aInt, bInt⟩
+        exact notUnit with unitP
+      . have out : finInv(K, a)(P) ∉ completionIntegersFamily(K)(P) by rw iv; exact bInt
+        have exc := exceptionalIndices.membership.backward with ⟨hPin, out⟩
+        exact union2.right with exc
+    . have out : a(P) ∉ completionIntegersFamily(K)(P) by rw iv; exact aInt
+      have exc := exceptionalIndices.membership.backward with ⟨hPin, out⟩
+      exact union2.left with exc
+  exact Finite.subset with finU, sub
+
+-- The order of a nonzero element of K_v is an integer (helper).
+theorem tkL3n.completionOrder.integer (v z : Set)
+  requires place : v ∈ finPlaces(K)
+  requires member : z ∈ Ring.carrier(adicCompletionField(K, v))
+  requires nonzero : z ≠ Ring.zero(adicCompletionField(K, v))
+  shows completionOrder(K, v, z) ∈ ℤ
+proof
+  have prime : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at place
+    exact place
+  obtain ⟨zZ, _⟩ := completionOrder.selected at K, v, z with numberField, prime, member, nonzero
+  exact zZ
+
+-- ord_v(1) = 0 (helper).
+theorem tkL3n.completionOrder.one (v : Set)
+  requires place : v ∈ finPlaces(K)
+  shows completionOrder(K, v, Ring.one(adicCompletionField(K, v))) = integerZero
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have prime : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at place
+    exact place
+  obtain ⟨fieldV, _⟩ := adicCompletionField.field at K, v with field, numberField, prime
+  have fc := Field.to_comm_ring at adicCompletionField(K, v) with fieldV
+  have fieldCopy := fieldV
+  obtain ⟨_, isF⟩ := fieldCopy
+  obtain ⟨_, ntP, _⟩ := isF
+  unfold Nontrivial at ntP
+  obtain ⟨_, oneF, nt⟩ := ntP
+  have oneNz : Ring.one(adicCompletionField(K, v)) ≠ Ring.zero(adicCompletionField(K, v))
+    intro e
+    symm at e
+    exact nt with e
+  have o := tkL3n.completionOrder.mul at K, v, Ring.one(adicCompletionField(K, v)),
+    Ring.one(adicCompletionField(K, v)) with numberField, place, oneF, oneF, oneNz, oneNz
+  have oo : call2(Ring.mul(adicCompletionField(K, v)), Ring.one(adicCompletionField(K, v)),
+    Ring.one(adicCompletionField(K, v))) = Ring.one(adicCompletionField(K, v)) by ring
+  rw oo at o
+  have oZ := tkL3n.completionOrder.integer at K, v, Ring.one(adicCompletionField(K, v)) with
+    numberField, place, oneF, oneNz
+  have e : completionOrder(K, v, Ring.one(adicCompletionField(K, v))) =
+      call2(integerAdd, call2(integerAdd, completionOrder(K, v, Ring.one(adicCompletionField(K, v))),
+        completionOrder(K, v, Ring.one(adicCompletionField(K, v)))),
+        integerNeg(completionOrder(K, v, Ring.one(adicCompletionField(K, v))))) by ring
+  rw ← o at e
+  have e2 : call2(integerAdd, completionOrder(K, v, Ring.one(adicCompletionField(K, v))),
+      integerNeg(completionOrder(K, v, Ring.one(adicCompletionField(K, v))))) = integerZero by ring
+  rw e2 at e
+  exact e
+
+-- For finite ideles a, g: ord_v((a g⁻¹)_v) + ord_v(g_v) = ord_v(a_v)
+-- (helper for tkL3l.finIdele.class_reps).
+theorem tkL3n.finIdele.order_quotient (v a g : Set)
+  requires place : v ∈ finPlaces(K)
+  requires first : a ∈ finIdeleUnits(K)
+  requires second : g ∈ finIdeleUnits(K)
+  shows call2(integerAdd, completionOrder(K, v, finMul(K, a, finInv(K, g))(v)),
+    completionOrder(K, v, g(v))) = completionOrder(K, v, a(v))
+proof
+  obtain ⟨aF, aNz, _⟩ := tkL3n.finIdele.component_unit at K, v, a with numberField, place,
+    first
+  obtain ⟨gF, gNz, hF, hNz, gh⟩ := tkL3n.finIdele.component_unit at K, v, g with numberField,
+    place, second
+  obtain ⟨aA, _⟩ := tkL3j.finInv.unit at K, a with numberField, first
+  obtain ⟨_, _, hA, _⟩ := tkL3j.finInv.unit at K, g with numberField, second
+  obtain ⟨m1, _⟩ := tkL3c.finAdele.ops_apply at K, v, a, finInv(K, g) with numberField, place,
+    aA, hA
+  rw m1
+  have o1 := tkL3n.completionOrder.mul at K, v, a(v), finInv(K, g)(v) with numberField, place,
+    aF, hF, aNz, hNz
+  have o2 := tkL3n.completionOrder.mul at K, v, g(v), finInv(K, g)(v) with numberField, place,
+    gF, hF, gNz, hNz
+  have zero := tkL3n.completionOrder.one at K, v with numberField, place
+  rw [gh, zero] at o2
+  rw o1
+  have aZ := tkL3n.completionOrder.integer at K, v, a(v) with numberField, place, aF, aNz
+  have gZ := tkL3n.completionOrder.integer at K, v, g(v) with numberField, place, gF, gNz
+  have hZ := tkL3n.completionOrder.integer at K, v, finInv(K, g)(v) with numberField, place,
+    hF, hNz
+  have e : call2(integerAdd, call2(integerAdd, completionOrder(K, v, a(v)),
+      completionOrder(K, v, finInv(K, g)(v))), completionOrder(K, v, g(v))) =
+      call2(integerAdd, completionOrder(K, v, a(v)), call2(integerAdd,
+        completionOrder(K, v, g(v)), completionOrder(K, v, finInv(K, g)(v)))) by ring
+  rw ← o2 at e
+  have e2 : call2(integerAdd, completionOrder(K, v, a(v)), integerZero) =
+      completionOrder(K, v, a(v)) by ring
+  rw e2 at e
+  exact e
+
+-- If the divisors of a and g are I = (x) J and J, then a g⁻¹ has divisor
+-- (x) (helper for tkL3l.finIdele.class_reps).
+theorem tkL3n.IdeleDivisor.quotient (a g I J x : Set)
+  requires first : a ∈ finIdeleUnits(K)
+  requires second : g ∈ finIdeleUnits(K)
+  requires divA : IdeleDivisor(K, a, I)
+  requires divG : IdeleDivisor(K, g, J)
+  requires member : x ∈ algebraCarrier(ringOfIntegersInclusion(K))
+  requires nonzero : x ≠ Ring.zero(Algebra.ring(ringOfIntegersInclusion(K)))
+  requires class : I = fractionalIdealMul(ringOfIntegersInclusion(K),
+    spanSingleton(ringOfIntegersInclusion(K), x), J)
+  shows IdeleDivisor(K, finMul(K, a, finInv(K, g)), spanSingleton(ringOfIntegersInclusion(K), x))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨frac, ded, _⟩ := tkF.ringOfIntegersInclusion.parts at K with field, numberField
+  have divACopy := divA
+  obtain ⟨Inz, countA⟩ := divACopy
+  have divGCopy := divG
+  obtain ⟨Jnz, countG⟩ := divGCopy
+  have ce := algebraModule.carrier_eq at ringOfIntegersInclusion(K)
+  have fr := spanSingleton.fractional at ringOfIntegersInclusion(K), x with frac, ded, member
+  have nz : spanSingleton(ringOfIntegersInclusion(K), x) ≠
+      fractionalIdealZero(ringOfIntegersInclusion(K))
+    intro e
+    have z := (spanSingleton.eq_zero_iff at ringOfIntegersInclusion(K), x with frac, ded,
+      member).forward with e
+    exact nonzero with z
+  have subA : spanSingleton(ringOfIntegersInclusion(K), x) ⊆
+      algebraCarrier(ringOfIntegersInclusion(K))
+    intros z hz
+    unfold spanSingleton at hz
+    unfold scalarMultiples at hz
+    obtain ⟨zM, _⟩ := hz
+    rw ce at zM
+    exact zM
+  have pw := (powerset.membership_iff at spanSingleton(ringOfIntegersInclusion(K), x),
+    algebraCarrier(ringOfIntegersInclusion(K))).backward with subA
+  have spanNz : spanSingleton(ringOfIntegersInclusion(K), x) ∈
+      nonzeroFractionalIdeals(ringOfIntegersInclusion(K))
+    unfold nonzeroFractionalIdeals
+    unfold fractionalIdeals
+    exact ⟨⟨pw, fr⟩, nz⟩
+  unfold IdeleDivisor
+  refine ⟨spanNz, ?_⟩
+  intros v hv
+  have b : Algebra.base(ringOfIntegersInclusion(K)) = ringOfIntegersRing(K) by
+    simp [ringOfIntegersInclusion, Algebra.mk.base]
+  have prime : v ∈ heightOneSpectrum(Algebra.base(ringOfIntegersInclusion(K)))
+    rw b
+    unfold finPlaces at hv
+    exact hv
+  have cm := fractionalCount.mul at ringOfIntegersInclusion(K), v,
+    spanSingleton(ringOfIntegersInclusion(K), x), J with frac, ded, prime, spanNz, Jnz
+  rw ← class at cm
+  have ca := countA with v, hv
+  have cg := countG with v, hv
+  have q := tkL3n.finIdele.order_quotient at K, v, a, g with numberField, hv, first, second
+  rw [ca, cg] at cm
+  obtain ⟨sZ, _⟩ := fractionalCount.selected at ringOfIntegersInclusion(K), v,
+    spanSingleton(ringOfIntegersInclusion(K), x) with frac, ded, prime, spanNz
+  obtain ⟨_, hU, _⟩ := tkL3j.finInv.unit at K, g with numberField, second
+  have nf := numberField
+  obtain ⟨field2, _⟩ := nf
+  obtain ⟨finComm, _⟩ := finiteAdeleRing.topological_ring at K with field2, numberField
+  have bU : finMul(K, a, finInv(K, g)) ∈ finIdeleUnits(K)
+    have aU := first
+    unfold finIdeleUnits
+    unfold finIdeleUnits at aU
+    unfold finIdeleUnits at hU
+    unfold finMul
+    exact ringUnits.mul_mem at finiteAdeleRing(K), a, finInv(K, g) with finComm, aU, hU
+  obtain ⟨bF, bNz, _⟩ := tkL3n.finIdele.component_unit at K, v, finMul(K, a, finInv(K, g)) with
+    numberField, hv, bU
+  obtain ⟨gF, gNz, _⟩ := tkL3n.finIdele.component_unit at K, v, g with numberField, hv, second
+  have bZ := tkL3n.completionOrder.integer at K, v, finMul(K, a, finInv(K, g))(v) with
+    numberField, hv, bF, bNz
+  have gZ := tkL3n.completionOrder.integer at K, v, g(v) with numberField, hv, gF, gNz
+  have e1 : fractionalCount(ringOfIntegersInclusion(K), v, spanSingleton(ringOfIntegersInclusion(K), x)) =
+      call2(integerAdd, call2(integerAdd, fractionalCount(ringOfIntegersInclusion(K), v, spanSingleton(ringOfIntegersInclusion(K), x)), completionOrder(K, v, g(v))), integerNeg(completionOrder(K, v, g(v)))) by ring
+  rw ← cm at e1
+  rw ← q at e1
+  have e2 : call2(integerAdd, call2(integerAdd, completionOrder(K, v, finMul(K, a, finInv(K, g))(v)), completionOrder(K, v, g(v))), integerNeg(completionOrder(K, v, g(v)))) = completionOrder(K, v, finMul(K, a, finInv(K, g))(v)) by ring
+  rw e2 at e1
+  exact e1
+
+-- A finite idele of order 0 at every place lies in Ôˣ (helper).
+theorem tkL3n.idelesUnitOff.of_zero_orders (a : Set)
+  requires idele : a ∈ finIdeleUnits(K)
+  requires orders : ∀ v ∈ finPlaces(K), completionOrder(K, v, a(v)) = integerZero
+  shows a ∈ idelesUnitOff(K, ∅)
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  apply idelesUnitOff.membership.backward
+  refine ⟨idele, ?_⟩
+  intros v hv _
+  have prime : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at hv
+    exact hv
+  obtain ⟨fieldV, _⟩ := adicCompletionField.field at K, v with field, numberField, prime
+  have fc := Field.to_comm_ring at adicCompletionField(K, v) with fieldV
+  obtain ⟨aF, aNz, bF, bNz, ab⟩ := tkL3n.finIdele.component_unit at K, v, a with numberField,
+    hv, idele
+  have ba : call2(Ring.mul(adicCompletionField(K, v)), finInv(K, a)(v), a(v)) =
+      Ring.one(adicCompletionField(K, v))
+    have e : call2(Ring.mul(adicCompletionField(K, v)), finInv(K, a)(v), a(v)) =
+      call2(Ring.mul(adicCompletionField(K, v)), a(v), finInv(K, a)(v)) by ring
+    rw ab at e
+    exact e
+  have o := tkL3n.completionOrder.mul at K, v, a(v), finInv(K, a)(v) with numberField, hv, aF,
+    bF, aNz, bNz
+  have one := tkL3n.completionOrder.one at K, v with numberField, hv
+  rw [ab, one, (orders with v, hv)] at o
+  have bZ := tkL3n.completionOrder.integer at K, v, finInv(K, a)(v) with numberField, hv, bF,
+    bNz
+  have e : call2(integerAdd, integerZero, completionOrder(K, v, finInv(K, a)(v))) =
+    completionOrder(K, v, finInv(K, a)(v)) by ring
+  rw e at o
+  have le0 := integerLe.reflexive at integerZero
+  have ordA := orders with v, hv
+  have leA : integerLe(integerZero, completionOrder(K, v, a(v)))
+    rw ordA
+    exact le0
+  have leB : integerLe(integerZero, completionOrder(K, v, finInv(K, a)(v)))
+    rw ← o
+    exact le0
+  have aI : a(v) ∈ adicCompletionIntegersIn(K, v)
+    apply (adicCompletionIntegersIn.mem_iff at K, v, a(v) with field, numberField, prime,
+      aF).backward
+    right
+    exact leA
+  have bI : finInv(K, a)(v) ∈ adicCompletionIntegersIn(K, v)
+    apply (adicCompletionIntegersIn.mem_iff at K, v, finInv(K, a)(v) with field, numberField,
+      prime, bF).backward
+    right
+    exact leB
+  exact (tkL3m.completionUnitsIn.iff at K, v, a(v), finInv(K, a)(v) with numberField, hv, aF,
+    bF, ab, ba).backward with ⟨aI, bI⟩
+
+-- A finite idele whose divisor is principal, (x), lies in Kˣ Ôˣ (the
+-- direction of exists_idele_classGroup_hom used for the class
+-- representatives).
+theorem tkL3n.IdeleDivisor.principal_mem (b x : Set)
+  requires idele : b ∈ finIdeleUnits(K)
+  requires unit : x ∈ fieldUnits(K)
+  requires divisor : IdeleDivisor(K, b, spanSingleton(ringOfIntegersInclusion(K), x))
+  shows b ∈ ideleSubgroupProduct(K, principalIdeles(K), idelesUnitOff(K, ∅))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨finComm, _⟩ := finiteAdeleRing.topological_ring at K with field, numberField
+  have pd := IdeleDivisor.principal at K, x with numberField, unit
+  obtain ⟨pU, _⟩ := principalIdele.hom at K, x, x with numberField, unit, unit
+  obtain ⟨pA, iU, iA, pi, _⟩ := tkL3j.finInv.unit at K, principalIdele(K, x) with numberField, pU
+  obtain ⟨bA, _⟩ := tkL3j.finInv.unit at K, b with numberField, idele
+  have cU : finMul(K, b, finInv(K, principalIdele(K, x))) ∈ finIdeleUnits(K)
+    have bU := idele
+    unfold finIdeleUnits
+    unfold finIdeleUnits at bU
+    unfold finIdeleUnits at iU
+    unfold finMul
+    exact ringUnits.mul_mem at finiteAdeleRing(K), b, finInv(K, principalIdele(K, x)) with finComm, bU, iU
+  have divCopy := divisor
+  obtain ⟨_, countB⟩ := divCopy
+  obtain ⟨_, countP⟩ := pd
+  have zero : ∀ v ∈ finPlaces(K), completionOrder(K, v, finMul(K, b, finInv(K, principalIdele(K, x)))(v)) = integerZero
+    intros v hv
+    have q := tkL3n.finIdele.order_quotient at K, v, b, principalIdele(K, x) with numberField, hv, idele, pU
+    have cb := countB with v, hv
+    have cp := countP with v, hv
+    rw cb at cp
+    rw ← cp at q
+    obtain ⟨cF, cNz, _⟩ := tkL3n.finIdele.component_unit at K, v, finMul(K, b, finInv(K, principalIdele(K, x))) with numberField, hv, cU
+    obtain ⟨bF, bNz, _⟩ := tkL3n.finIdele.component_unit at K, v, b with numberField, hv, idele
+    have cZ := tkL3n.completionOrder.integer at K, v, finMul(K, b, finInv(K, principalIdele(K, x)))(v) with numberField, hv, cF, cNz
+    have bZ := tkL3n.completionOrder.integer at K, v, b(v) with numberField, hv, bF, bNz
+    have e : completionOrder(K, v, finMul(K, b, finInv(K, principalIdele(K, x)))(v)) =
+        call2(integerAdd, call2(integerAdd, completionOrder(K, v, finMul(K, b, finInv(K, principalIdele(K, x)))(v)),
+          completionOrder(K, v, b(v))), integerNeg(completionOrder(K, v, b(v)))) by ring
+    rw q at e
+    have e2 : call2(integerAdd, completionOrder(K, v, b(v)),
+      integerNeg(completionOrder(K, v, b(v)))) = integerZero by ring
+    rw e2 at e
+    exact e
+  have cIn := tkL3n.idelesUnitOff.of_zero_orders at K, finMul(K, b, finInv(K, principalIdele(K, x))) with numberField, cU, zero
+  have pIn : principalIdele(K, x) ∈ principalIdeles(K)
+    apply principalIdeles.membership.backward
+    exact ⟨x, unit, rfl⟩
+  unfold finAdeles at pA
+  unfold finAdeles at iA
+  unfold finAdeles at bA
+  have recompose : finMul(K, principalIdele(K, x), finMul(K, b, finInv(K, principalIdele(K, x)))) = b
+    have e : finMul(K, principalIdele(K, x), finMul(K, b, finInv(K, principalIdele(K, x)))) = finMul(K, finMul(K, principalIdele(K, x), finInv(K, principalIdele(K, x))), b)
+      unfold finMul
+      ring
+    rw pi at e
+    have e1 : finMul(K, finOne(K), b) = b
+      unfold finMul
+      unfold finOne
+      ring
+    rw e1 at e
+    exact e
+  apply ideleSubgroupProduct.membership.backward
+  refine ⟨(principalIdele(K, x), finMul(K, b, finInv(K, principalIdele(K, x)))), (product.pair with pIn, cIn), ?_⟩
+  rw [fst.pair, snd.pair]
+  exact recompose
+
+-- A nonzero element of K is a unit (helper).
+theorem tkL3n.fieldUnits.of_nonzero (x : Set)
+  requires member : x ∈ algebraCarrier(ringOfIntegersInclusion(K))
+  requires nonzero : x ≠ Ring.zero(Algebra.ring(ringOfIntegersInclusion(K)))
+  shows x ∈ fieldUnits(K)
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have r : Algebra.ring(ringOfIntegersInclusion(K)) = K by
+    simp [ringOfIntegersInclusion, Algebra.mk.ring]
+  have xK := member
+  unfold algebraCarrier at xK
+  rw r at xK
+  have nz := nonzero
+  rw r at nz
+  have fieldCopy := field
+  obtain ⟨_, isF⟩ := fieldCopy
+  obtain ⟨_, _, inv⟩ := isF
+  obtain ⟨y, yInv⟩ := inv with x, xK, nz
+  unfold IsInverse at yInv
+  obtain ⟨_, yK, yx, xy⟩ := yInv
+  unfold fieldUnits
+  apply ringUnits.membership.backward
+  refine ⟨xK, ?_⟩
+  unfold RingUnit
+  exact ⟨xK, y, yK, xy, yx⟩
+
+-- Section: Ideles with a prescribed divisor
+-- The image in K_v of a uniformiser of 𝓞 K at v: an element of order 1
+-- with an inverse (helper for IdeleDivisor.surjective).
+theorem tkL3n.completionOrder.exists_uniformizer (v : Set)
+  requires place : v ∈ finPlaces(K)
+  shows ∃ z ∈ Ring.carrier(adicCompletionField(K, v)),
+    ∃ y ∈ Ring.carrier(adicCompletionField(K, v)),
+    call2(Ring.mul(adicCompletionField(K, v)), z, y) = Ring.one(adicCompletionField(K, v)) ∧
+    completionOrder(K, v, z) = integerOne
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨frac, ded, _⟩ := tkF.ringOfIntegersInclusion.parts at K with field, numberField
+  have r : Algebra.ring(ringOfIntegersInclusion(K)) = K by
+    simp [ringOfIntegersInclusion, Algebra.mk.ring]
+  have b : Algebra.base(ringOfIntegersInclusion(K)) = ringOfIntegersRing(K) by
+    simp [ringOfIntegersInclusion, Algebra.mk.base]
+  have primeK : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at place
+    exact place
+  have prime : v ∈ heightOneSpectrum(Algebra.base(ringOfIntegersInclusion(K)))
+    rw b
+    exact primeK
+  obtain ⟨p, pA, pNz, pOrd⟩ := adicOrder.exists_uniformizer at ringOfIntegersInclusion(K), v
+    with frac, ded, prime
+  have pK : p ∈ Ring.carrier(K)
+    have pA2 := pA
+    unfold algebraCarrier at pA2
+    rw r at pA2
+    exact pA2
+  have pNzK : p ≠ Ring.zero(K)
+    have pNz2 := pNz
+    rw r at pNz2
+    exact pNz2
+  have pU := tkL3n.fieldUnits.of_nonzero at K, p with numberField, pA, pNz
+  unfold fieldUnits at pU
+  obtain ⟨_, pUnit⟩ := ringUnits.membership.forward with pU
+  obtain ⟨_, q, qK, pq, _⟩ := pUnit
+  obtain ⟨hom, _⟩ := adicCompletionEmbedding.ring_hom at K, v with field, numberField, primeK
+  have homCopy := hom
+  obtain ⟨_, _, embFn, _⟩ := homCopy
+  have zF := FunctionBetween.apply_closed with embFn, pK
+  have yF := FunctionBetween.apply_closed with embFn, qK
+  have m := RingHom.map_mul at adicCompletionEmbedding(K, v), K, adicCompletionField(K, v), p, q
+    with hom
+  have one := RingHom.map_one at adicCompletionEmbedding(K, v), K, adicCompletionField(K, v)
+    with hom
+  rw [pq, one] at m
+  symm at m
+  have co := completionOrder.of_embedding at K, v, p with field, numberField, primeK, pK, pNzK
+  rw pOrd at co
+  exact ⟨adicCompletionEmbedding(K, v)(p), zF, adicCompletionEmbedding(K, v)(q), yF, m, co⟩
+
+-- The induction step: from an element of order j with an inverse to one
+-- of order j + 1 (helper).
+theorem tkL3n.completionOrder.exists_nat_step (v z y : Set) (j : Nat)
+  requires place : v ∈ finPlaces(K)
+  requires zF : z ∈ Ring.carrier(adicCompletionField(K, v))
+  requires yF : y ∈ Ring.carrier(adicCompletionField(K, v))
+  requires zy : call2(Ring.mul(adicCompletionField(K, v)), z, y) = Ring.one(adicCompletionField(K, v))
+  requires zOrd : completionOrder(K, v, z) = integerOfNat(j)
+  shows ∃ z2 ∈ Ring.carrier(adicCompletionField(K, v)),
+    ∃ y2 ∈ Ring.carrier(adicCompletionField(K, v)),
+    call2(Ring.mul(adicCompletionField(K, v)), z2, y2) = Ring.one(adicCompletionField(K, v)) ∧
+    completionOrder(K, v, z2) = integerOfNat(succ(j))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have primeK : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at place
+    exact place
+  obtain ⟨fieldV, _⟩ := adicCompletionField.field at K, v with field, numberField, primeK
+  have fc := Field.to_comm_ring at adicCompletionField(K, v) with fieldV
+  have fieldCopy := fieldV
+  obtain ⟨_, isF⟩ := fieldCopy
+  obtain ⟨_, ntP, _⟩ := isF
+  unfold Nontrivial at ntP
+  obtain ⟨_, _, nt⟩ := ntP
+  obtain ⟨p, pF, q, qF, pq, pOrd⟩ := tkL3n.completionOrder.exists_uniformizer at K, v with
+    numberField, place
+  have pNz : p ≠ Ring.zero(adicCompletionField(K, v))
+    intro e
+    rw e at pq
+    have zz : call2(Ring.mul(adicCompletionField(K, v)), Ring.zero(adicCompletionField(K, v)), q)
+      = Ring.zero(adicCompletionField(K, v)) by ring
+    rw zz at pq
+    exact nt with pq
+  have zNz : z ≠ Ring.zero(adicCompletionField(K, v))
+    intro e
+    rw e at zy
+    have zz : call2(Ring.mul(adicCompletionField(K, v)), Ring.zero(adicCompletionField(K, v)),
+      y) = Ring.zero(adicCompletionField(K, v)) by ring
+    rw zz at zy
+    exact nt with zy
+  have zpF : call2(Ring.mul(adicCompletionField(K, v)), z, p) ∈
+    Ring.carrier(adicCompletionField(K, v)) by typecheck
+  have yqF : call2(Ring.mul(adicCompletionField(K, v)), y, q) ∈
+    Ring.carrier(adicCompletionField(K, v)) by typecheck
+  have prod : call2(Ring.mul(adicCompletionField(K, v)),
+      call2(Ring.mul(adicCompletionField(K, v)), z, p),
+      call2(Ring.mul(adicCompletionField(K, v)), y, q)) = Ring.one(adicCompletionField(K, v))
+    have e : call2(Ring.mul(adicCompletionField(K, v)),
+        call2(Ring.mul(adicCompletionField(K, v)), z, p),
+        call2(Ring.mul(adicCompletionField(K, v)), y, q)) =
+        call2(Ring.mul(adicCompletionField(K, v)),
+        call2(Ring.mul(adicCompletionField(K, v)), z, y),
+        call2(Ring.mul(adicCompletionField(K, v)), p, q)) by ring
+    rw [e, zy, pq]
+    ring
+  have o := tkL3n.completionOrder.mul at K, v, z, p with numberField, place, zF, pF, zNz, pNz
+  rw [zOrd, pOrd] at o
+  have s := integerOfNat.add_one at j
+  have n1 : call2(integerAdd, integerOfNat(j), integerOne) = integerOfNat(succ(j))
+    have jj : j + 1 = succ(j) by arith
+    rw [integerAddValue.notation, ← s, jj]
+  rw n1 at o
+  exact ⟨call2(Ring.mul(adicCompletionField(K, v)), z, p), zpF,
+    call2(Ring.mul(adicCompletionField(K, v)), y, q), yqF, prod, o⟩
+
+-- For every natural k an element of K_v of order k with an inverse
+-- (helper).
+theorem tkL3n.completionOrder.exists_nat (v : Set) (k : Nat)
+  requires place : v ∈ finPlaces(K)
+  shows ∃ z ∈ Ring.carrier(adicCompletionField(K, v)),
+    ∃ y ∈ Ring.carrier(adicCompletionField(K, v)),
+    call2(Ring.mul(adicCompletionField(K, v)), z, y) = Ring.one(adicCompletionField(K, v)) ∧
+    completionOrder(K, v, z) = integerOfNat(k)
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have primeK : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at place
+    exact place
+  obtain ⟨fieldV, _⟩ := adicCompletionField.field at K, v with field, numberField, primeK
+  have fc := Field.to_comm_ring at adicCompletionField(K, v) with fieldV
+  have fieldCopy := fieldV
+  obtain ⟨_, isF⟩ := fieldCopy
+  obtain ⟨_, ntP, _⟩ := isF
+  unfold Nontrivial at ntP
+  obtain ⟨_, oneF, nt⟩ := ntP
+  have o1 := tkL3n.completionOrder.one at K, v with numberField, place
+  have oo : call2(Ring.mul(adicCompletionField(K, v)), Ring.one(adicCompletionField(K, v)),
+    Ring.one(adicCompletionField(K, v))) = Ring.one(adicCompletionField(K, v)) by ring
+  induction k
+  | zero =>
+    rw integerOfNat.zero
+    exact ⟨Ring.one(adicCompletionField(K, v)), oneF, Ring.one(adicCompletionField(K, v)), oneF,
+      oo, o1⟩
+  | succ(j) using ih =>
+    obtain ⟨z, zF, y, yF, zy, zOrd⟩ := ih
+    exact tkL3n.completionOrder.exists_nat_step at K, v, z, y, j with numberField, place, zF, yF,
+      zy, zOrd
+
+-- For every integer n an element of K_v of order n with an inverse
+-- (helper).
+theorem tkL3n.completionOrder.exists_eq (v n : Set)
+  requires place : v ∈ finPlaces(K)
+  requires integer : n ∈ ℤ
+  shows ∃ z ∈ Ring.carrier(adicCompletionField(K, v)),
+    ∃ y ∈ Ring.carrier(adicCompletionField(K, v)),
+    call2(Ring.mul(adicCompletionField(K, v)), z, y) = Ring.one(adicCompletionField(K, v)) ∧
+    completionOrder(K, v, z) = n
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have primeK : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at place
+    exact place
+  obtain ⟨fieldV, _⟩ := adicCompletionField.field at K, v with field, numberField, primeK
+  have fc := Field.to_comm_ring at adicCompletionField(K, v) with fieldV
+  have fieldCopy := fieldV
+  obtain ⟨_, isF⟩ := fieldCopy
+  obtain ⟨_, ntP, _⟩ := isF
+  unfold Nontrivial at ntP
+  obtain ⟨_, _, nt⟩ := ntP
+  have cases := integerNatAbs.cases at n with integer
+  obtain ⟨z, zF, y, yF, zy, zOrd⟩ := tkL3n.completionOrder.exists_nat at K, v, integerNatAbs(n)
+    with numberField, place
+  rcases cases with pos | neg
+  . rw ← pos at zOrd
+    exact ⟨z, zF, y, yF, zy, zOrd⟩
+  . have yz : call2(Ring.mul(adicCompletionField(K, v)), y, z) = Ring.one(adicCompletionField(K, v))
+      have e : call2(Ring.mul(adicCompletionField(K, v)), y, z) =
+        call2(Ring.mul(adicCompletionField(K, v)), z, y) by ring
+      rw e
+      exact zy
+    have zNz : z ≠ Ring.zero(adicCompletionField(K, v))
+      intro e
+      rw e at zy
+      have zz : call2(Ring.mul(adicCompletionField(K, v)), Ring.zero(adicCompletionField(K, v)),
+        y) = Ring.zero(adicCompletionField(K, v)) by ring
+      rw zz at zy
+      exact nt with zy
+    have yNz : y ≠ Ring.zero(adicCompletionField(K, v))
+      intro e
+      rw e at zy
+      have zz : call2(Ring.mul(adicCompletionField(K, v)), z,
+        Ring.zero(adicCompletionField(K, v))) = Ring.zero(adicCompletionField(K, v)) by ring
+      rw zz at zy
+      exact nt with zy
+    have o := tkL3n.completionOrder.mul at K, v, y, z with numberField, place, yF, zF, yNz, zNz
+    have one := tkL3n.completionOrder.one at K, v with numberField, place
+    rw [yz, one, zOrd] at o
+    have yZ := tkL3n.completionOrder.integer at K, v, y with numberField, place, yF, yNz
+    have e : completionOrder(K, v, y) = call2(integerAdd,
+        call2(integerAdd, completionOrder(K, v, y), integerOfNat(integerNatAbs(n))),
+        integerNeg(integerOfNat(integerNatAbs(n)))) by ring
+    rw ← o at e
+    have e2 : call2(integerAdd, integerZero, integerNeg(integerOfNat(integerNatAbs(n)))) =
+      integerNeg(integerOfNat(integerNatAbs(n))) by ring
+    rw e2 at e
+    rw [integerNegValue.notation, integerOfNat.neg, ← neg] at e
+    exact ⟨y, yF, z, zF, yz, e⟩
+
+end IdeleClasses
+
+-- Section: The idele of a fractional ideal
+-- For a nonzero fractional ideal I, an element of K_v of order count_v(I)
+-- and its inverse, chosen at each place v by the global selector, give a
+-- finite idele with divisor I (helpers for IdeleDivisor.surjective).
+section DivisorIdele
+variable (K I : Set)
+hypothesis numberField : NumberField(K)
+hypothesis ideal : I ∈ nonzeroFractionalIdeals(ringOfIntegersInclusion(K))
+
+def tkL3n.orderPairs (v : Set) : Set :=
+  { p ∈ Ring.carrier(adicCompletionField(K, v)) × Ring.carrier(adicCompletionField(K, v)) |
+    call2(Ring.mul(adicCompletionField(K, v)), fst(p), snd(p)) =
+      Ring.one(adicCompletionField(K, v)) ∧
+    completionOrder(K, v, fst(p)) = fractionalCount(ringOfIntegersInclusion(K), v, I) }
+
+theorem tkL3n.orderPairs.chosen (v : Set)
+  requires place : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+  shows choose(tkL3n.orderPairs(K, I, v)) ∈ tkL3n.orderPairs(K, I, v)
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨frac, ded, _⟩ := tkF.ringOfIntegersInclusion.parts at K with field, numberField
+  have b : Algebra.base(ringOfIntegersInclusion(K)) = ringOfIntegersRing(K) by
+    simp [ringOfIntegersInclusion, Algebra.mk.base]
+  have prime : v ∈ heightOneSpectrum(Algebra.base(ringOfIntegersInclusion(K)))
+    rw b
+    exact place
+  have fp : v ∈ finPlaces(K) by unfold finPlaces; exact place
+  obtain ⟨nZ, _⟩ := fractionalCount.selected at ringOfIntegersInclusion(K), v, I with frac, ded,
+    prime, ideal
+  obtain ⟨z, zF, y, yF, zy, zOrd⟩ := tkL3n.completionOrder.exists_eq at K, v,
+    fractionalCount(ringOfIntegersInclusion(K), v, I) with numberField, fp, nZ
+  have pIn : (z, y) ∈ tkL3n.orderPairs(K, I, v)
+    apply tkL3n.orderPairs.membership.backward
+    have pair := product.pair at z, y, Ring.carrier(adicCompletionField(K, v)),
+      Ring.carrier(adicCompletionField(K, v)) with zF, yF
+    rw [fst.pair, snd.pair]
+    exact ⟨pair, zy, zOrd⟩
+  have inhabited : Nonempty(tkL3n.orderPairs(K, I, v)) := ⟨(z, y), pIn⟩
+  simp [Nonempty.ne_empty, set.globalChoice]
+
+theorem tkL3n.orderPairs.component (v : Set)
+  requires place : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+  shows fst(choose(tkL3n.orderPairs(K, I, v))) ∈ Ring.carrier(adicCompletionField(K, v)) ∧
+    snd(choose(tkL3n.orderPairs(K, I, v))) ∈ Ring.carrier(adicCompletionField(K, v)) ∧
+    call2(Ring.mul(adicCompletionField(K, v)), fst(choose(tkL3n.orderPairs(K, I, v))),
+      snd(choose(tkL3n.orderPairs(K, I, v)))) = Ring.one(adicCompletionField(K, v)) ∧
+    completionOrder(K, v, fst(choose(tkL3n.orderPairs(K, I, v)))) =
+      fractionalCount(ringOfIntegersInclusion(K), v, I)
+proof
+  have chosen := tkL3n.orderPairs.chosen at K, I, v with numberField, ideal, place
+  obtain ⟨pIn, zy, zOrd⟩ := tkL3n.orderPairs.membership.forward with chosen
+  obtain ⟨z, zF, y, yF, pEq⟩ := tkL3b.product.cases with pIn
+  have zF2 : fst(choose(tkL3n.orderPairs(K, I, v))) ∈ Ring.carrier(adicCompletionField(K, v))
+    rw [pEq, fst.pair]
+    exact zF
+  have yF2 : snd(choose(tkL3n.orderPairs(K, I, v))) ∈ Ring.carrier(adicCompletionField(K, v))
+    rw [pEq, snd.pair]
+    exact yF
+  exact ⟨zF2, yF2, zy, zOrd⟩
+
+-- The chosen components and their inverses, as functions on the places.
+defgraph tkL3nDivisorIdele (v ∈ heightOneSpectrum(ringOfIntegersRing(K))) :
+    piUnion(heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K)) :=
+  fst(choose(tkL3n.orderPairs(K, I, v)))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨zF, _⟩ := tkL3n.orderPairs.component at K, I, v with numberField, ideal, member
+  obtain ⟨fv, _, _⟩ := tkL3.completionFamilies.apply at K, v with field, numberField, member
+  unfold piUnion
+  apply (union.membership at fst(choose(tkL3n.orderPairs(K, I, v))),
+    piCarriers(heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K))).backward
+  refine ⟨Ring.carrier(completionFamily(K)(v)), ?_, ?_⟩
+  . simp [piCarriers]
+  . rw fv
+    exact zF
+
+defgraph tkL3nDivisorIdeleInv (v ∈ heightOneSpectrum(ringOfIntegersRing(K))) :
+    piUnion(heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K)) :=
+  snd(choose(tkL3n.orderPairs(K, I, v)))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨_, yF, _⟩ := tkL3n.orderPairs.component at K, I, v with numberField, ideal, member
+  obtain ⟨fv, _, _⟩ := tkL3.completionFamilies.apply at K, v with field, numberField, member
+  unfold piUnion
+  apply (union.membership at snd(choose(tkL3n.orderPairs(K, I, v))),
+    piCarriers(heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K))).backward
+  refine ⟨Ring.carrier(completionFamily(K)(v)), ?_, ?_⟩
+  . simp [piCarriers]
+  . rw fv
+    exact yF
+
+-- The chosen family is a finite idele with divisor I.
+theorem tkL3n.divisorIdele.spec
+  shows tkL3nDivisorIdele(K, I) ∈ finIdeleUnits(K) ∧
+    IdeleDivisor(K, tkL3nDivisorIdele(K, I), I)
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨frac, ded, _⟩ := tkF.ringOfIntegersInclusion.parts at K with field, numberField
+  obtain ⟨finComm, _⟩ := finiteAdeleRing.topological_ring at K with field, numberField
+  have bEq : Algebra.base(ringOfIntegersInclusion(K)) = ringOfIntegersRing(K) by
+    simp [ringOfIntegersInclusion, Algebra.mk.base]
+  have places : finPlaces(K) = heightOneSpectrum(ringOfIntegersRing(K)) by unfold finPlaces; rfl
+  have rings : ∀ P ∈ heightOneSpectrum(ringOfIntegersRing(K)), CommRing(completionFamily(K)(P))
+    intros P hP
+    obtain ⟨fv, _, _⟩ := tkL3.completionFamilies.apply at K, P with field, numberField, hP
+    obtain ⟨fieldP, _⟩ := adicCompletionField.field at K, P with field, numberField, hP
+    rw fv
+    exact Field.to_comm_ring with fieldP
+  have subrings : ∀ P ∈ heightOneSpectrum(ringOfIntegersRing(K)),
+      Subring(completionFamily(K)(P), completionIntegersFamily(K)(P))
+    intros P hP
+    obtain ⟨fv, iv, _⟩ := tkL3.completionFamilies.apply at K, P with field, numberField, hP
+    rw [fv, iv]
+    exact tkL3.adicCompletionIntegersIn.subring at K, P with field, numberField, hP
+  have topological : ∀ P ∈ heightOneSpectrum(ringOfIntegersRing(K)),
+      TopologicalRing(completionFamily(K)(P), completionSpaces(K)(P))
+    intros P hP
+    obtain ⟨fv, _, sv⟩ := tkL3.completionFamilies.apply at K, P with field, numberField, hP
+    obtain ⟨_, top, _⟩ := adicCompletionSpace.locally_compact at K, P with field, numberField, hP
+    rw [fv, sv]
+    exact top
+  have opens : ∀ P ∈ heightOneSpectrum(ringOfIntegersRing(K)),
+      completionIntegersFamily(K)(P) ∈ TopologicalSpace.opens(completionSpaces(K)(P))
+    intros P hP
+    obtain ⟨_, iv, sv⟩ := tkL3.completionFamilies.apply at K, P with field, numberField, hP
+    obtain ⟨_, _, _, op, _⟩ := adicCompletionSpace.locally_compact at K, P with field,
+      numberField, hP
+    rw [iv, sv]
+    exact op
+  have carrierEq : finAdeles(K) = restrictedProduct(heightOneSpectrum(ringOfIntegersRing(K)),
+      ringCarriers(heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K)),
+      completionIntegersFamily(K))
+    unfold finAdeles
+    unfold finiteAdeleRing
+    unfold restrictedProductRing
+    exact subringRing.carrierOf
+  -- the components
+  have comp : ∀ v ∈ heightOneSpectrum(ringOfIntegersRing(K)),
+      tkL3nDivisorIdele(K, I)(v) ∈ Ring.carrier(adicCompletionField(K, v)) ∧
+      tkL3nDivisorIdeleInv(K, I)(v) ∈ Ring.carrier(adicCompletionField(K, v)) ∧
+      call2(Ring.mul(adicCompletionField(K, v)), tkL3nDivisorIdele(K, I)(v),
+        tkL3nDivisorIdeleInv(K, I)(v)) = Ring.one(adicCompletionField(K, v)) ∧
+      completionOrder(K, v, tkL3nDivisorIdele(K, I)(v)) =
+        fractionalCount(ringOfIntegersInclusion(K), v, I)
+    intros v hv
+    have av := tkL3nDivisorIdele.value at K, I, v with numberField, ideal, hv
+    have bv := tkL3nDivisorIdeleInv.value at K, I, v with numberField, ideal, hv
+    rw [av, bv]
+    exact tkL3n.orderPairs.component at K, I, v with numberField, ideal, hv
+  -- where count_v(I) = 0 both components are integral
+  have intAt : ∀ v ∈ heightOneSpectrum(ringOfIntegersRing(K)),
+      fractionalCount(ringOfIntegersInclusion(K), v, I) = integerZero →
+      tkL3nDivisorIdele(K, I)(v) ∈ adicCompletionIntegersIn(K, v) ∧
+      tkL3nDivisorIdeleInv(K, I)(v) ∈ adicCompletionIntegersIn(K, v)
+    intros v hv zero
+    have fp : v ∈ finPlaces(K) by rw places; exact hv
+    obtain ⟨aF, bF, ab, aOrd⟩ := comp with v, hv
+    obtain ⟨fieldV, _⟩ := adicCompletionField.field at K, v with field, numberField, hv
+    have fc := Field.to_comm_ring at adicCompletionField(K, v) with fieldV
+    have fieldCopy := fieldV
+    obtain ⟨_, isF⟩ := fieldCopy
+    obtain ⟨_, ntP, _⟩ := isF
+    unfold Nontrivial at ntP
+    obtain ⟨_, _, nt⟩ := ntP
+    have aNz : tkL3nDivisorIdele(K, I)(v) ≠ Ring.zero(adicCompletionField(K, v))
+      intro e
+      rw e at ab
+      have zz : call2(Ring.mul(adicCompletionField(K, v)), Ring.zero(adicCompletionField(K, v)),
+        tkL3nDivisorIdeleInv(K, I)(v)) = Ring.zero(adicCompletionField(K, v)) by ring
+      rw zz at ab
+      exact nt with ab
+    have bNz : tkL3nDivisorIdeleInv(K, I)(v) ≠ Ring.zero(adicCompletionField(K, v))
+      intro e
+      rw e at ab
+      have zz : call2(Ring.mul(adicCompletionField(K, v)), tkL3nDivisorIdele(K, I)(v),
+        Ring.zero(adicCompletionField(K, v))) = Ring.zero(adicCompletionField(K, v)) by ring
+      rw zz at ab
+      exact nt with ab
+    have o := tkL3n.completionOrder.mul at K, v, tkL3nDivisorIdele(K, I)(v),
+      tkL3nDivisorIdeleInv(K, I)(v) with numberField, fp, aF, bF, aNz, bNz
+    have one := tkL3n.completionOrder.one at K, v with numberField, fp
+    rw [ab, one, aOrd, zero] at o
+    have bZ := tkL3n.completionOrder.integer at K, v, tkL3nDivisorIdeleInv(K, I)(v) with
+      numberField, fp, bF, bNz
+    have e : call2(integerAdd, integerZero, completionOrder(K, v, tkL3nDivisorIdeleInv(K, I)(v)))
+      = completionOrder(K, v, tkL3nDivisorIdeleInv(K, I)(v)) by ring
+    rw e at o
+    have le0 := integerLe.reflexive at integerZero
+    have leA : integerLe(integerZero, completionOrder(K, v, tkL3nDivisorIdele(K, I)(v)))
+      rw [aOrd, zero]
+      exact le0
+    have leB : integerLe(integerZero, completionOrder(K, v, tkL3nDivisorIdeleInv(K, I)(v)))
+      rw ← o
+      exact le0
+    have aI : tkL3nDivisorIdele(K, I)(v) ∈ adicCompletionIntegersIn(K, v)
+      apply (adicCompletionIntegersIn.mem_iff at K, v, tkL3nDivisorIdele(K, I)(v) with field,
+        numberField, hv, aF).backward
+      right
+      exact leA
+    have bI : tkL3nDivisorIdeleInv(K, I)(v) ∈ adicCompletionIntegersIn(K, v)
+      apply (adicCompletionIntegersIn.mem_iff at K, v, tkL3nDivisorIdeleInv(K, I)(v) with field,
+        numberField, hv, bF).backward
+      right
+      exact leB
+    exact ⟨aI, bI⟩
+  have supFin := fractionalCount.finite_support at ringOfIntegersInclusion(K), I with frac, ded,
+    ideal
+  have excA : exceptionalIndices(heightOneSpectrum(ringOfIntegersRing(K)),
+      completionIntegersFamily(K), tkL3nDivisorIdele(K, I)) ⊆
+      countSupport(ringOfIntegersInclusion(K), I)
+    intros v hv
+    obtain ⟨vIn, out⟩ := exceptionalIndices.membership.forward with hv
+    obtain ⟨_, iv, _⟩ := tkL3.completionFamilies.apply at K, v with field, numberField, vIn
+    rw iv at out
+    apply countSupport.membership.backward
+    have prime : v ∈ heightOneSpectrum(Algebra.base(ringOfIntegersInclusion(K))) by
+      rw bEq; exact vIn
+    refine ⟨prime, ?_⟩
+    intro zero
+    obtain ⟨aI, _⟩ := intAt with v, vIn, zero
+    exact out with aI
+  have excB : exceptionalIndices(heightOneSpectrum(ringOfIntegersRing(K)),
+      completionIntegersFamily(K), tkL3nDivisorIdeleInv(K, I)) ⊆
+      countSupport(ringOfIntegersInclusion(K), I)
+    intros v hv
+    obtain ⟨vIn, out⟩ := exceptionalIndices.membership.forward with hv
+    obtain ⟨_, iv, _⟩ := tkL3.completionFamilies.apply at K, v with field, numberField, vIn
+    rw iv at out
+    apply countSupport.membership.backward
+    have prime : v ∈ heightOneSpectrum(Algebra.base(ringOfIntegersInclusion(K))) by
+      rw bEq; exact vIn
+    refine ⟨prime, ?_⟩
+    intro zero
+    obtain ⟨_, bI⟩ := intAt with v, vIn, zero
+    exact out with bI
+  have finA := Finite.subset with supFin, excA
+  have finB := Finite.subset with supFin, excB
+  have aFn := tkL3nDivisorIdele.function at K, I with numberField, ideal
+  have bFn := tkL3nDivisorIdeleInv.function at K, I with numberField, ideal
+  have aVals : ∀ P ∈ heightOneSpectrum(ringOfIntegersRing(K)),
+      tkL3nDivisorIdele(K, I)(P) ∈ Ring.carrier(completionFamily(K)(P))
+    intros P hP
+    obtain ⟨fv, _, _⟩ := tkL3.completionFamilies.apply at K, P with field, numberField, hP
+    obtain ⟨aF, _⟩ := comp with P, hP
+    rw fv
+    exact aF
+  have bVals : ∀ P ∈ heightOneSpectrum(ringOfIntegersRing(K)),
+      tkL3nDivisorIdeleInv(K, I)(P) ∈ Ring.carrier(completionFamily(K)(P))
+    intros P hP
+    obtain ⟨fv, _, _⟩ := tkL3.completionFamilies.apply at K, P with field, numberField, hP
+    obtain ⟨_, bF, _⟩ := comp with P, hP
+    rw fv
+    exact bF
+  have aPi := (piRing.carrier_mem at heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K),
+    tkL3nDivisorIdele(K, I) with rings).backward with ⟨aFn, aVals⟩
+  have bPi := (piRing.carrier_mem at heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K),
+    tkL3nDivisorIdeleInv(K, I) with rings).backward with ⟨bFn, bVals⟩
+  have aRes := (tkL3b.restrictedProductRing.member at heightOneSpectrum(ringOfIntegersRing(K)),
+    completionFamily(K), completionIntegersFamily(K), completionSpaces(K),
+    tkL3nDivisorIdele(K, I) with rings, subrings, topological, opens).backward with ⟨aPi, finA⟩
+  have bRes := (tkL3b.restrictedProductRing.member at heightOneSpectrum(ringOfIntegersRing(K)),
+    completionFamily(K), completionIntegersFamily(K), completionSpaces(K),
+    tkL3nDivisorIdeleInv(K, I) with rings, subrings, topological, opens).backward with ⟨bPi, finB⟩
+  have aA : tkL3nDivisorIdele(K, I) ∈ finAdeles(K) by rw carrierEq; exact aRes
+  have bA : tkL3nDivisorIdeleInv(K, I) ∈ finAdeles(K) by rw carrierEq; exact bRes
+  have aR : tkL3nDivisorIdele(K, I) ∈ Ring.carrier(finiteAdeleRing(K)) by
+    unfold finAdeles at aA; exact aA
+  have bR : tkL3nDivisorIdeleInv(K, I) ∈ Ring.carrier(finiteAdeleRing(K)) by
+    unfold finAdeles at bA; exact bA
+  -- a b = 1 componentwise
+  have mR : finMul(K, tkL3nDivisorIdele(K, I), tkL3nDivisorIdeleInv(K, I)) ∈
+      Ring.carrier(finiteAdeleRing(K))
+    unfold finMul
+    typecheck
+  have oR : finOne(K) ∈ Ring.carrier(finiteAdeleRing(K))
+    unfold finOne
+    typecheck
+  have mA : finMul(K, tkL3nDivisorIdele(K, I), tkL3nDivisorIdeleInv(K, I)) ∈ finAdeles(K) by
+    unfold finAdeles; exact mR
+  have oA : finOne(K) ∈ finAdeles(K) by unfold finAdeles; exact oR
+  have mRes : finMul(K, tkL3nDivisorIdele(K, I), tkL3nDivisorIdeleInv(K, I)) ∈
+      restrictedProduct(heightOneSpectrum(ringOfIntegersRing(K)),
+      ringCarriers(heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K)),
+      completionIntegersFamily(K)) by rw ← carrierEq; exact mA
+  have oRes : finOne(K) ∈ restrictedProduct(heightOneSpectrum(ringOfIntegersRing(K)),
+      ringCarriers(heightOneSpectrum(ringOfIntegersRing(K)), completionFamily(K)),
+      completionIntegersFamily(K)) by rw ← carrierEq; exact oA
+  obtain ⟨mPi, _⟩ := (tkL3b.restrictedProductRing.member at heightOneSpectrum(ringOfIntegersRing(K)),
+    completionFamily(K), completionIntegersFamily(K), completionSpaces(K),
+    finMul(K, tkL3nDivisorIdele(K, I), tkL3nDivisorIdeleInv(K, I)) with rings, subrings,
+    topological, opens).forward with mRes
+  obtain ⟨oPi, _⟩ := (tkL3b.restrictedProductRing.member at heightOneSpectrum(ringOfIntegersRing(K)),
+    completionFamily(K), completionIntegersFamily(K), completionSpaces(K), finOne(K) with rings,
+    subrings, topological, opens).forward with oRes
+  obtain ⟨mFn, _⟩ := (piRing.carrier_mem at heightOneSpectrum(ringOfIntegersRing(K)),
+    completionFamily(K), finMul(K, tkL3nDivisorIdele(K, I), tkL3nDivisorIdeleInv(K, I)) with
+    rings).forward with mPi
+  obtain ⟨oFn, _⟩ := (piRing.carrier_mem at heightOneSpectrum(ringOfIntegersRing(K)),
+    completionFamily(K), finOne(K) with rings).forward with oPi
+  have abOne : finMul(K, tkL3nDivisorIdele(K, I), tkL3nDivisorIdeleInv(K, I)) = finOne(K)
+    apply FunctionBetween.ext with mFn, oFn
+    intros P hP
+    have hw : P ∈ finPlaces(K) by rw places; exact hP
+    obtain ⟨mulAt, _, oneAt⟩ := tkL3c.finAdele.ops_apply at K, P, tkL3nDivisorIdele(K, I),
+      tkL3nDivisorIdeleInv(K, I) with numberField, hw, aA, bA
+    obtain ⟨_, _, ab, _⟩ := comp with P, hP
+    rw [mulAt, oneAt]
+    exact ab
+  have baOne : finMul(K, tkL3nDivisorIdeleInv(K, I), tkL3nDivisorIdele(K, I)) = finOne(K)
+    have c : finMul(K, tkL3nDivisorIdeleInv(K, I), tkL3nDivisorIdele(K, I)) =
+        finMul(K, tkL3nDivisorIdele(K, I), tkL3nDivisorIdeleInv(K, I))
+      unfold finMul
+      ring
+    rw c
+    exact abOne
+  unfold finMul at abOne
+  unfold finOne at abOne
+  unfold finMul at baOne
+  unfold finOne at baOne
+  have unit : tkL3nDivisorIdele(K, I) ∈ finIdeleUnits(K)
+    unfold finIdeleUnits
+    apply ringUnits.membership.backward
+    refine ⟨aR, ?_⟩
+    unfold RingUnit
+    exact ⟨aR, tkL3nDivisorIdeleInv(K, I), bR, abOne, baOne⟩
+  have divisor : IdeleDivisor(K, tkL3nDivisorIdele(K, I), I)
+    unfold IdeleDivisor
+    refine ⟨ideal, ?_⟩
+    intros v hv
+    have hP : v ∈ heightOneSpectrum(ringOfIntegersRing(K)) by rw ← places; exact hv
+    obtain ⟨_, _, _, aOrd⟩ := comp with v, hP
+    symm
+    exact aOrd
+  exact ⟨unit, divisor⟩
+
+end DivisorIdele
+
+-- Two nonnegative integers with sum zero are zero (helper).
+theorem tkL3n.integer.eq_zero_of_add (x y : Set)
+  requires xZ : x ∈ ℤ
+  requires yZ : y ∈ ℤ
+  requires xNonneg : integerLe(integerZero, x)
+  requires yNonneg : integerLe(integerZero, y)
+  requires sum : call2(integerAdd, x, y) = integerZero
+  shows x = integerZero
+proof
+  have negx : integerNeg(x) = y
+    have e : y = call2(integerAdd, integerNeg(x), call2(integerAdd, x, y)) by ring
+    rw sum at e
+    have e5 : call2(integerAdd, integerNeg(x), integerZero) = integerNeg(x) by ring
+    rw e5 at e
+    symm
+    exact e
+  have negNonneg : integerLe(integerZero, integerNeg(x))
+    rw negx
+    exact yNonneg
+  rw integerNegValue.notation at negNonneg
+  have xNonpos := (integerLe.neg_nonneg_iff at x).forward with negNonneg
+  exact integerLe.antisymmetric with xNonpos, xNonneg
+
+-- Section: Fractional ideals with prescribed exponents
+-- FractionalIdeal.count_finprod with finprod_heightOneSpectrum_factorization:
+-- for finitely many primes P with integers n(P) there is a nonzero
+-- fractional ideal ∏ P^{n(P)} with exponent n(P) at those P and 0 at
+-- every other prime (helper for IdeleDivisor.exists_unique; a general
+-- Dedekind fact whose home is GRH.NumberField.Dedekind).
+section FractionalCounts
+variable (A : Set)
+hypothesis fraction : IsFractionRing(A)
+hypothesis dedekind : DedekindDomain(Algebra.base(A))
+
+-- A nonzero fractional ideal has a nonzero element (helper).
+theorem tkL3n.fractionalIdeal.exists_nonzero_mem (I : Set)
+  requires ideal : I ∈ nonzeroFractionalIdeals(A)
+  shows ∃ x ∈ I, x ≠ Ring.zero(Algebra.ring(A))
+proof
+  have loc := fraction
+  unfold IsFractionRing at loc
+  have alg := IsLocalization.algebra at nonZeroDivisors(Algebra.base(A)), A with loc
+  have bc := Algebra.base_comm_ring at A with alg
+  have bring := CommRing.to_ring with bc
+  have mod := algebraModule.module_of at A with alg
+  have ze : Module.zero(algebraModule(A)) = Ring.zero(Algebra.ring(A)) by
+    unfold algebraModule; module_projections
+  have idealCopy := ideal
+  unfold nonzeroFractionalIdeals at idealCopy
+  unfold fractionalIdeals at idealCopy
+  obtain ⟨⟨_, fr⟩, nz⟩ := idealCopy
+  obtain ⟨sub, _⟩ := fr
+  have zeroIn := SubmoduleOf.zero_mem at Algebra.base(A), algebraModule(A), I with bring, mod, sub
+  rw ze at zeroIn
+  by_contra none
+  have allZero : I = fractionalIdealZero(A)
+    unfold fractionalIdealZero
+    ext y
+    constructor
+    . intro hy
+      have yz : y = Ring.zero(Algebra.ring(A))
+        by_contra ne
+        exact none with ⟨y, hy, ne⟩
+      rw yz
+      simp
+    . intro hy
+      have yz : y = Ring.zero(Algebra.ring(A)) by simp at hy; exact hy
+      rw yz
+      exact zeroIn
+  exact nz with allZero
+
+-- The product of two nonzero fractional ideals is a nonzero fractional
+-- ideal (helper).
+theorem tkL3n.fractionalIdealMul.nonzero (I J : Set)
+  requires first : I ∈ nonzeroFractionalIdeals(A)
+  requires second : J ∈ nonzeroFractionalIdeals(A)
+  shows fractionalIdealMul(A, I, J) ∈ nonzeroFractionalIdeals(A)
+proof
+  have loc := fraction
+  unfold IsFractionRing at loc
+  have alg := IsLocalization.algebra at nonZeroDivisors(Algebra.base(A)), A with loc
+  have bc := Algebra.base_comm_ring at A with alg
+  have bring := CommRing.to_ring with bc
+  have ac := Algebra.comm_ring at A with alg
+  have mod := algebraModule.module_of at A with alg
+  have ce := algebraModule.carrier_eq at A
+  have dd := dedekind
+  obtain ⟨dom, _⟩ := dd
+  have fieldA := IsFractionRing.field at A with fraction, dom
+  have domA := Field.domain at Algebra.ring(A) with fieldA
+  have iCopy := first
+  unfold nonzeroFractionalIdeals at iCopy
+  unfold fractionalIdeals at iCopy
+  obtain ⟨⟨iPw, iFr⟩, _⟩ := iCopy
+  have jCopy := second
+  unfold nonzeroFractionalIdeals at jCopy
+  unfold fractionalIdeals at jCopy
+  obtain ⟨⟨jPw, jFr⟩, _⟩ := jCopy
+  have iSub := (powerset.membership_iff at I, algebraCarrier(A)).forward with iPw
+  have jSub := (powerset.membership_iff at J, algebraCarrier(A)).forward with jPw
+  have fr := fractionalIdealMul.fractional at A, I, J with fraction, dedekind, iFr, jFr
+  have subA : fractionalIdealMul(A, I, J) ⊆ algebraCarrier(A)
+    intros z hz
+    unfold fractionalIdealMul at hz
+    obtain ⟨zM, _⟩ := moduleSpan.membership.forward with hz
+    rw ce at zM
+    exact zM
+  have pw := (powerset.membership_iff at fractionalIdealMul(A, I, J), algebraCarrier(A)).backward
+    with subA
+  obtain ⟨x, hx, xNz⟩ := tkL3n.fractionalIdeal.exists_nonzero_mem at A, I with fraction, dedekind,
+    first
+  obtain ⟨y, hy, yNz⟩ := tkL3n.fractionalIdeal.exists_nonzero_mem at A, J with fraction, dedekind,
+    second
+  have xA := iSub with x, hx
+  have yA := jSub with y, hy
+  have xR : x ∈ Ring.carrier(Algebra.ring(A)) by unfold algebraCarrier at xA; exact xA
+  have yR : y ∈ Ring.carrier(Algebra.ring(A)) by unfold algebraCarrier at yA; exact yA
+  have xyR : call2(Ring.mul(Algebra.ring(A)), x, y) ∈ Ring.carrier(Algebra.ring(A)) by typecheck
+  have xyA : call2(Ring.mul(Algebra.ring(A)), x, y) ∈ algebraCarrier(A) by
+    unfold algebraCarrier; exact xyR
+  have inProducts : call2(Ring.mul(Algebra.ring(A)), x, y) ∈ elementProducts(A, I, J)
+    apply elementProducts.membership.backward
+    exact ⟨xyA, x, hx, y, hy, rfl⟩
+  have prodSub : elementProducts(A, I, J) ⊆ Module.carrier(algebraModule(A))
+    intros z hz
+    obtain ⟨zA, _⟩ := elementProducts.membership.forward with hz
+    rw ce
+    exact zA
+  have spanSub := moduleSpan.subset_of at Algebra.base(A), algebraModule(A), elementProducts(A, I, J)
+    with bring, mod, prodSub
+  have inSpan := spanSub with call2(Ring.mul(Algebra.ring(A)), x, y), inProducts
+  have nz : fractionalIdealMul(A, I, J) ≠ fractionalIdealZero(A)
+    intro e
+    unfold fractionalIdealMul at e
+    rw e at inSpan
+    unfold fractionalIdealZero at inSpan
+    have z : call2(Ring.mul(Algebra.ring(A)), x, y) = Ring.zero(Algebra.ring(A)) by
+      simp at inSpan; exact inSpan
+    have cases := (IntegralDomain.mul_eq_zero at Algebra.ring(A), x, y with domA, xR, yR).forward
+      with z
+    rcases cases with xz | yz
+    . exact xNz with xz
+    . exact yNz with yz
+  unfold nonzeroFractionalIdeals
+  unfold fractionalIdeals
+  exact ⟨⟨pw, fr⟩, nz⟩
+
+-- R itself is a nonzero fractional ideal (helper).
+theorem tkL3n.integerElements.nonzero
+  shows integerElements(A) ∈ nonzeroFractionalIdeals(A)
+proof
+  have loc := fraction
+  unfold IsFractionRing at loc
+  have alg := IsLocalization.algebra at nonZeroDivisors(Algebra.base(A)), A with loc
+  have bc := Algebra.base_comm_ring at A with alg
+  have bring := CommRing.to_ring with bc
+  have dd := dedekind
+  obtain ⟨dom, _⟩ := dd
+  obtain ⟨_, nt, _⟩ := dom
+  have whole := Ideal.whole at Algebra.base(A) with bring
+  have oB : Ring.one(Algebra.base(A)) ∈ Ring.carrier(Algebra.base(A)) by typecheck
+  have carrierNz : Ring.carrier(Algebra.base(A)) ≠ {Ring.zero(Algebra.base(A))}
+    intro e
+    rw e at oB
+    have o : Ring.one(Algebra.base(A)) = Ring.zero(Algebra.base(A)) by simp at oB; exact oB
+    have e2 : Ring.zero(Algebra.base(A)) = Ring.one(Algebra.base(A)) by rw o
+    exact nt with e2
+  have same : integerElements(A) = coeIdeal(A, Ring.carrier(Algebra.base(A)))
+    unfold integerElements
+    unfold coeIdeal
+    rfl
+  obtain ⟨fr, _⟩ := coeIdeal.fractional at A, Ring.carrier(Algebra.base(A)) with fraction, dedekind,
+    whole
+  have nz := (coeIdeal.ne_zero at A, Ring.carrier(Algebra.base(A)) with fraction, dedekind,
+    whole).backward with carrierNz
+  have subA : coeIdeal(A, Ring.carrier(Algebra.base(A))) ⊆ algebraCarrier(A)
+    unfold coeIdeal
+    exact functionImage.subset at Algebra.map(A), Ring.carrier(Algebra.base(A)), algebraCarrier(A)
+  have pw := (powerset.membership_iff at coeIdeal(A, Ring.carrier(Algebra.base(A))),
+    algebraCarrier(A)).backward with subA
+  rw same
+  unfold nonzeroFractionalIdeals
+  unfold fractionalIdeals
+  exact ⟨⟨pw, fr⟩, nz⟩
+
+-- A height one prime Q as a nonzero fractional ideal (helper).
+theorem tkL3n.coeIdeal.prime_nonzero (Q : Set)
+  requires prime : Q ∈ heightOneSpectrum(Algebra.base(A))
+  shows coeIdeal(A, Q) ∈ nonzeroFractionalIdeals(A)
+proof
+  have m := heightOneSpectrum.maximal at Algebra.base(A), Q with dedekind, prime
+  obtain ⟨_, pr⟩ := m
+  obtain ⟨proper, _⟩ := pr
+  obtain ⟨idealQ, _⟩ := proper
+  have pc := prime
+  unfold heightOneSpectrum at pc
+  obtain ⟨_, _, qNz⟩ := pc
+  obtain ⟨fr, _⟩ := coeIdeal.fractional at A, Q with fraction, dedekind, idealQ
+  have nz := (coeIdeal.ne_zero at A, Q with fraction, dedekind, idealQ).backward with qNz
+  have subA : coeIdeal(A, Q) ⊆ algebraCarrier(A)
+    unfold coeIdeal
+    exact functionImage.subset at Algebra.map(A), Q, algebraCarrier(A)
+  have pw := (powerset.membership_iff at coeIdeal(A, Q), algebraCarrier(A)).backward with subA
+  unfold nonzeroFractionalIdeals
+  unfold fractionalIdeals
+  exact ⟨⟨pw, fr⟩, nz⟩
+
+-- The step of the powers of Q: from exponent k at Q (0 elsewhere) to
+-- exponent k + 1 (helper).
+theorem tkL3n.fractionalIdeal.prime_power_step (Q J : Set) (k : Nat)
+  requires prime : Q ∈ heightOneSpectrum(Algebra.base(A))
+  requires ideal : J ∈ nonzeroFractionalIdeals(A)
+  requires atQ : fractionalCount(A, Q, J) = integerOfNat(k)
+  requires elsewhere : ∀ P ∈ heightOneSpectrum(Algebra.base(A)), P ≠ Q →
+    fractionalCount(A, P, J) = integerZero
+  shows ∃ J2 ∈ nonzeroFractionalIdeals(A), fractionalCount(A, Q, J2) = integerOfNat(succ(k)) ∧
+    (∀ P ∈ heightOneSpectrum(Algebra.base(A)), P ≠ Q → fractionalCount(A, P, J2) = integerZero)
+proof
+  have qN := tkL3n.coeIdeal.prime_nonzero at A, Q with fraction, dedekind, prime
+  have pN := tkL3n.fractionalIdealMul.nonzero at A, J, coeIdeal(A, Q) with fraction, dedekind,
+    ideal, qN
+  refine ⟨fractionalIdealMul(A, J, coeIdeal(A, Q)), pN, ?_, ?_⟩
+  . have c := fractionalCount.mul at A, Q, J, coeIdeal(A, Q) with fraction, dedekind, prime, ideal,
+      qN
+    obtain ⟨same, _⟩ := fractionalCount.prime at A, Q, Q with fraction, dedekind, prime, prime
+    have one := same with rfl
+    rw [c, atQ, one]
+    have s := integerOfNat.add_one at k
+    have kk : k + 1 = succ(k) by arith
+    rw [integerAddValue.notation, ← s, kk]
+  . intros P hP ne
+    have c := fractionalCount.mul at A, P, J, coeIdeal(A, Q) with fraction, dedekind, hP, ideal, qN
+    obtain ⟨_, other⟩ := fractionalCount.prime at A, Q, P with fraction, dedekind, prime, hP
+    have neQ : Q ≠ P
+      intro e
+      symm at e
+      exact ne with e
+    have zero := other with neQ
+    rw [c, (elsewhere with P, hP, ne), zero]
+    ring
+
+-- The natural powers of Q (helper).
+theorem tkL3n.fractionalIdeal.prime_power_nat (Q : Set) (k : Nat)
+  requires prime : Q ∈ heightOneSpectrum(Algebra.base(A))
+  shows ∃ J ∈ nonzeroFractionalIdeals(A), fractionalCount(A, Q, J) = integerOfNat(k) ∧
+    (∀ P ∈ heightOneSpectrum(Algebra.base(A)), P ≠ Q → fractionalCount(A, P, J) = integerZero)
+proof
+  have rN := tkL3n.integerElements.nonzero at A with fraction, dedekind
+  induction k
+  | zero =>
+    rw integerOfNat.zero
+    have atQ := fractionalCount.one at A, Q with fraction, dedekind, prime
+    have elsewhere : ∀ P ∈ heightOneSpectrum(Algebra.base(A)), P ≠ Q →
+        fractionalCount(A, P, integerElements(A)) = integerZero
+      intros P hP _
+      exact fractionalCount.one at A, P with fraction, dedekind, hP
+    exact ⟨integerElements(A), rN, atQ, elsewhere⟩
+  | succ(j) using ih =>
+    obtain ⟨J, hJ, atQ, elsewhere⟩ := ih
+    exact tkL3n.fractionalIdeal.prime_power_step at A, Q, J, j with fraction, dedekind, prime, hJ,
+      atQ, elsewhere
+
+-- The inverse negates every exponent (helper).
+theorem tkL3n.fractionalIdealInv.count (I : Set)
+  requires ideal : I ∈ nonzeroFractionalIdeals(A)
+  shows fractionalIdealInv(A, I) ∈ nonzeroFractionalIdeals(A) ∧
+    (∀ P ∈ heightOneSpectrum(Algebra.base(A)),
+      fractionalCount(A, P, fractionalIdealInv(A, I)) = integerNeg(fractionalCount(A, P, I)))
+proof
+  obtain ⟨invN, prod⟩ := fractionalIdealInv.mul_cancel at A, I with fraction, dedekind, ideal
+  refine ⟨invN, ?_⟩
+  intros P hP
+  have c := fractionalCount.mul at A, P, I, fractionalIdealInv(A, I) with fraction, dedekind, hP,
+    ideal, invN
+  rw [prod, (fractionalCount.one at A, P with fraction, dedekind, hP)] at c
+  obtain ⟨iZ, _⟩ := fractionalCount.selected at A, P, I with fraction, dedekind, hP, ideal
+  obtain ⟨jZ, _⟩ := fractionalCount.selected at A, P, fractionalIdealInv(A, I) with fraction,
+    dedekind, hP, invN
+  have e : fractionalCount(A, P, fractionalIdealInv(A, I)) = call2(integerAdd,
+      call2(integerAdd, fractionalCount(A, P, I), fractionalCount(A, P, fractionalIdealInv(A, I))),
+      integerNeg(fractionalCount(A, P, I))) by ring
+  rw ← c at e
+  have e2 : call2(integerAdd, integerZero, integerNeg(fractionalCount(A, P, I))) =
+    integerNeg(fractionalCount(A, P, I)) by ring
+  rw e2 at e
+  exact e
+
+-- The integer powers Q^m (helper).
+theorem tkL3n.fractionalIdeal.prime_power (Q m : Set)
+  requires prime : Q ∈ heightOneSpectrum(Algebra.base(A))
+  requires integer : m ∈ ℤ
+  shows ∃ J ∈ nonzeroFractionalIdeals(A), fractionalCount(A, Q, J) = m ∧
+    (∀ P ∈ heightOneSpectrum(Algebra.base(A)), P ≠ Q → fractionalCount(A, P, J) = integerZero)
+proof
+  have cases := integerNatAbs.cases at m with integer
+  obtain ⟨J, hJ, atQ, elsewhere⟩ := tkL3n.fractionalIdeal.prime_power_nat at A, Q,
+    integerNatAbs(m) with fraction, dedekind, prime
+  rcases cases with pos | neg
+  . rw ← pos at atQ
+    exact ⟨J, hJ, atQ, elsewhere⟩
+  . obtain ⟨invN, invCount⟩ := tkL3n.fractionalIdealInv.count at A, J with fraction, dedekind, hJ
+    have atQ2 := invCount with Q, prime
+    rw [atQ, integerNegValue.notation, integerOfNat.neg, ← neg] at atQ2
+    have elsewhere2 : ∀ P ∈ heightOneSpectrum(Algebra.base(A)), P ≠ Q →
+        fractionalCount(A, P, fractionalIdealInv(A, J)) = integerZero
+      intros P hP ne
+      have c := invCount with P, hP
+      rw (elsewhere with P, hP, ne) at c
+      rw c
+      ring
+    exact ⟨fractionalIdealInv(A, J), invN, atQ2, elsewhere2⟩
+
+-- The subsets T of S for which the exponents n(P) on T and 0 off T are
+-- those of a nonzero fractional ideal (helper).
+def tkL3n.countFamily (S n : Set) : Set :=
+  { T ∈ 𝒫(S) | ∃ I ∈ nonzeroFractionalIdeals(A), ∀ P ∈ heightOneSpectrum(Algebra.base(A)),
+    (P ∈ T → fractionalCount(A, P, I) = n(P)) ∧
+    (P ∉ T → fractionalCount(A, P, I) = integerZero) }
+
+theorem tkL3n.fractionalIdeal.exists_counts (S n : Set)
+  requires finite : Finite(S)
+  requires primes : S ⊆ heightOneSpectrum(Algebra.base(A))
+  requires integers : ∀ P ∈ S, n(P) ∈ ℤ
+  shows ∃ I ∈ nonzeroFractionalIdeals(A), ∀ P ∈ heightOneSpectrum(Algebra.base(A)),
+    (P ∈ S → fractionalCount(A, P, I) = n(P)) ∧
+    (P ∉ S → fractionalCount(A, P, I) = integerZero)
+proof
+  have rN := tkL3n.integerElements.nonzero at A with fraction, dedekind
+  have base : ∅ ∈ tkL3n.countFamily(A, S, n)
+    apply tkL3n.countFamily.membership.backward
+    have emptySub : ∅ ⊆ S
+      intros x hx
+      exfalso
+      exact set.empty with hx
+    have pw := (powerset.membership_iff at ∅, S).backward with emptySub
+    refine ⟨pw, integerElements(A), rN, ?_⟩
+    intros P hP
+    refine ⟨?_, ?_⟩
+    . intro inE
+      exfalso
+      exact set.empty with inE
+    . intro _
+      exact fractionalCount.one at A, P with fraction, dedekind, hP
+  have step : ∀ F ⊆ S, Finite(F) → ∀ Q ∈ S, Q ∉ F → F ∈ tkL3n.countFamily(A, S, n) →
+      F ∪ {Q} ∈ tkL3n.countFamily(A, S, n)
+    intros F FS _ Q hQ notF inFam
+    obtain ⟨_, I, hI, counts⟩ := tkL3n.countFamily.membership.forward with inFam
+    have qPrime := primes with Q, hQ
+    obtain ⟨J, hJ, atQ, elsewhere⟩ := tkL3n.fractionalIdeal.prime_power at A, Q, n(Q) with fraction,
+      dedekind, qPrime, (integers with Q, hQ)
+    have pN := tkL3n.fractionalIdealMul.nonzero at A, I, J with fraction, dedekind, hI, hJ
+    have sub : F ∪ {Q} ⊆ S
+      intros x hx
+      have c := (union2.membership at x, F, {Q}).forward with hx
+      rcases c with xF | xQ
+      . exact FS with x, xF
+      . have e : x = Q by simp at xQ; exact xQ
+        rw e
+        exact hQ
+    have pw := (powerset.membership_iff at F ∪ {Q}, S).backward with sub
+    apply tkL3n.countFamily.membership.backward
+    refine ⟨pw, fractionalIdealMul(A, I, J), pN, ?_⟩
+    intros P hP
+    have c := fractionalCount.mul at A, P, I, J with fraction, dedekind, hP, hI, hJ
+    obtain ⟨inF, outF⟩ := counts with P, hP
+    refine ⟨?_, ?_⟩
+    . intro hPin
+      rw c
+      by_cases e : P = Q
+      . obtain ⟨_, outQ⟩ := counts with Q, qPrime
+        rw e
+        rw [(outQ with notF), atQ]
+        have nZ := integers with Q, hQ
+        ring
+      . have cs := (union2.membership at P, F, {Q}).forward with hPin
+        rcases cs with pF | pQ
+        . rw [(inF with pF), (elsewhere with P, hP, e)]
+          have pS := FS with P, pF
+          have nZ := integers with P, pS
+          ring
+        . exfalso
+          have e2 : P = Q by simp at pQ
+          exact e with e2
+    . intro hPout
+      rw c
+      have pNotF : P ∉ F
+        intro pF
+        exact hPout with (union2.left at P, F, {Q} with pF)
+      have pNe : P ≠ Q
+        intro e
+        have pIn : P ∈ {Q}
+          rw e
+          simp
+        exact hPout with (union2.right at P, F, {Q} with pIn)
+      rw [(outF with pNotF), (elsewhere with P, hP, pNe)]
+      ring
+  have all := Finite.induction at S, tkL3n.countFamily(A, S, n) with base, step
+  have sS := Subset.reflexive at S
+  have inFam := all with S, sS, finite
+  obtain ⟨_, I, hI, counts⟩ := tkL3n.countFamily.membership.forward with inFam
+  exact ⟨I, hI, counts⟩
+
+end FractionalCounts
+
+-- Section: The orders of a finite idele
+-- v ↦ ord_v(a_v) for a finite idele a (helper for IdeleDivisor.exists_unique).
+section IdeleOrders
+variable (K a : Set)
+hypothesis numberField : NumberField(K)
+hypothesis idele : a ∈ finIdeleUnits(K)
+
+defgraph tkL3nIdeleOrders (v ∈ heightOneSpectrum(ringOfIntegersRing(K))) : ℤ :=
+  completionOrder(K, v, a(v))
+proof
+  have fp : v ∈ finPlaces(K) by unfold finPlaces; exact member
+  obtain ⟨aF, aNz, _⟩ := tkL3n.finIdele.component_unit at K, v, a with numberField, fp, idele
+  exact tkL3n.completionOrder.integer at K, v, a(v) with numberField, fp, aF, aNz
+
+end IdeleOrders
+
+section IdeleClassesRest
+variable (K : Set)
+hypothesis numberField : NumberField(K)
+
+theorem IdeleDivisor.surjective (I : Set)
+  requires ideal : I ∈ nonzeroFractionalIdeals(ringOfIntegersInclusion(K))
+  shows ∃ a ∈ finIdeleUnits(K), IdeleDivisor(K, a, I)
+proof
+  obtain ⟨unit, divisor⟩ := tkL3n.divisorIdele.spec at K, I with numberField, ideal
+  exact ⟨tkL3nDivisorIdele(K, I), unit, divisor⟩
+
+-- A component of a finite idele that is a unit of 𝓞_v has order 0
+-- (helper).
+theorem tkL3n.completionOrder.unit_zero (v a : Set)
+  requires place : v ∈ finPlaces(K)
+  requires idele : a ∈ finIdeleUnits(K)
+  requires unit : a(v) ∈ completionUnitsIn(K, v)
+  shows completionOrder(K, v, a(v)) = integerZero
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have prime : v ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    unfold finPlaces at place
+    exact place
+  obtain ⟨fieldV, _⟩ := adicCompletionField.field at K, v with field, numberField, prime
+  have fc := Field.to_comm_ring at adicCompletionField(K, v) with fieldV
+  obtain ⟨aF, aNz, bF, bNz, ab⟩ := tkL3n.finIdele.component_unit at K, v, a with numberField,
+    place, idele
+  have ba : call2(Ring.mul(adicCompletionField(K, v)), finInv(K, a)(v), a(v)) =
+      Ring.one(adicCompletionField(K, v))
+    have e : call2(Ring.mul(adicCompletionField(K, v)), finInv(K, a)(v), a(v)) =
+      call2(Ring.mul(adicCompletionField(K, v)), a(v), finInv(K, a)(v)) by ring
+    rw e
+    exact ab
+  obtain ⟨aI, bI⟩ := (tkL3m.completionUnitsIn.iff at K, v, a(v), finInv(K, a)(v) with
+    numberField, place, aF, bF, ab, ba).forward with unit
+  have aCases := (adicCompletionIntegersIn.mem_iff at K, v, a(v) with field, numberField, prime,
+    aF).forward with aI
+  have bCases := (adicCompletionIntegersIn.mem_iff at K, v, finInv(K, a)(v) with field,
+    numberField, prime, bF).forward with bI
+  have leA : integerLe(integerZero, completionOrder(K, v, a(v)))
+    rcases aCases with z | le
+    . exfalso
+      exact aNz with z
+    . exact le
+  have leB : integerLe(integerZero, completionOrder(K, v, finInv(K, a)(v)))
+    rcases bCases with z | le
+    . exfalso
+      exact bNz with z
+    . exact le
+  have o := tkL3n.completionOrder.mul at K, v, a(v), finInv(K, a)(v) with numberField, place, aF,
+    bF, aNz, bNz
+  have one := tkL3n.completionOrder.one at K, v with numberField, place
+  rw [ab, one] at o
+  symm at o
+  have aZ := tkL3n.completionOrder.integer at K, v, a(v) with numberField, place, aF, aNz
+  have bZ := tkL3n.completionOrder.integer at K, v, finInv(K, a)(v) with numberField, place, bF,
+    bNz
+  exact tkL3n.integer.eq_zero_of_add at completionOrder(K, v, a(v)),
+    completionOrder(K, v, finInv(K, a)(v)) with aZ, bZ, leA, leB, o
+
+-- exists_idele_divisor_hom: every finite idele has a unique divisor; it is
+-- (x) on the principal idele of x.
+theorem IdeleDivisor.exists_unique (a : Set)
+  requires idele : a ∈ finIdeleUnits(K)
+  shows (∃ I, IdeleDivisor(K, a, I)) ∧
+    (∀ I, ∀ J, IdeleDivisor(K, a, I) → IdeleDivisor(K, a, J) → I = J)
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨frac, ded, _⟩ := tkF.ringOfIntegersInclusion.parts at K with field, numberField
+  have bEq : Algebra.base(ringOfIntegersInclusion(K)) = ringOfIntegersRing(K) by
+    simp [ringOfIntegersInclusion, Algebra.mk.base]
+  have places : finPlaces(K) = heightOneSpectrum(ringOfIntegersRing(K)) by unfold finPlaces; rfl
+  refine ⟨?_, ?_⟩
+  . have finS := finIdele.almost_unit at K, a with numberField, idele
+    have primes : nonUnitPrimes(K, a) ⊆ heightOneSpectrum(Algebra.base(ringOfIntegersInclusion(K)))
+      intros P hP
+      obtain ⟨hPin, _⟩ := nonUnitPrimes.membership.forward with hP
+      rw bEq
+      exact hPin
+    have integers : ∀ P ∈ nonUnitPrimes(K, a), tkL3nIdeleOrders(K, a)(P) ∈ ℤ
+      intros P hP
+      obtain ⟨hPin, _⟩ := nonUnitPrimes.membership.forward with hP
+      have fn := tkL3nIdeleOrders.function at K, a with numberField, idele
+      exact FunctionBetween.apply_closed with fn, hPin
+    obtain ⟨I, hI, counts⟩ := tkL3n.fractionalIdeal.exists_counts at ringOfIntegersInclusion(K),
+      nonUnitPrimes(K, a), tkL3nIdeleOrders(K, a) with frac, ded, finS, primes, integers
+    refine ⟨I, ?_⟩
+    unfold IdeleDivisor
+    refine ⟨hI, ?_⟩
+    intros v hv
+    have hP : v ∈ heightOneSpectrum(ringOfIntegersRing(K)) by rw ← places; exact hv
+    have prime : v ∈ heightOneSpectrum(Algebra.base(ringOfIntegersInclusion(K))) by
+      rw bEq; exact hP
+    obtain ⟨inS, outS⟩ := counts with v, prime
+    by_cases vS : v ∈ nonUnitPrimes(K, a)
+    . have c := inS with vS
+      rw c
+      exact tkL3nIdeleOrders.value at K, a, v with numberField, idele, hP
+    . have c := outS with vS
+      rw c
+      have unit : a(v) ∈ completionUnitsIn(K, v)
+        by_contra notUnit
+        have inN := nonUnitPrimes.membership.backward with ⟨hP, notUnit⟩
+        exact vS with inN
+      symm
+      exact tkL3n.completionOrder.unit_zero at K, v, a with numberField, hv, idele, unit
+  . intros I J dI dJ
+    obtain ⟨hI, cI⟩ := dI
+    obtain ⟨hJ, cJ⟩ := dJ
+    have same : ∀ P ∈ heightOneSpectrum(Algebra.base(ringOfIntegersInclusion(K))),
+        fractionalCount(ringOfIntegersInclusion(K), P, I) =
+        fractionalCount(ringOfIntegersInclusion(K), P, J)
+      intros P hP
+      have hv : P ∈ finPlaces(K)
+        rw places
+        rw ← bEq
+        exact hP
+      rw [(cI with P, hv), (cJ with P, hv)]
+    exact fractionalCount.ext at ringOfIntegersInclusion(K), I, J with frac, ded, hI, hJ, same
+
+-- The finite ideles whose divisor lies in a given ideal class (helper).
+def tkL3n.classIdeles (C : Set) : Set :=
+  { g ∈ finIdeleUnits(K) | ∃ J ∈ C, IdeleDivisor(K, g, J) }
+
+-- Every ideal class holds the divisor of some finite idele (helper).
+theorem tkL3n.classIdeles.nonempty (C : Set)
+  requires member : C ∈ classGroupCarrier(ringOfIntegersInclusion(K))
+  shows Nonempty(tkL3n.classIdeles(K, C))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨frac, ded, _⟩ := tkF.ringOfIntegersInclusion.parts at K with field, numberField
+  have equiv := tkF.idealClassRelation.equivalence at ringOfIntegersInclusion(K) with frac, ded
+  have mC := member
+  unfold classGroupCarrier at mC
+  obtain ⟨J, hJ⟩ := quotient.member_nonempty with equiv, mC
+  have sub := quotient.subset_powerset at nonzeroFractionalIdeals(ringOfIntegersInclusion(K)),
+    idealClassRelation(ringOfIntegersInclusion(K))
+  have cP := sub with C, mC
+  have JN := (powerset.membership_iff at C,
+    nonzeroFractionalIdeals(ringOfIntegersInclusion(K))).forward with cP
+  obtain ⟨g, gU, divG⟩ := IdeleDivisor.surjective at K, J with numberField, (JN with J, hJ)
+  have gIn : g ∈ tkL3n.classIdeles(K, C)
+    apply tkL3n.classIdeles.membership.backward
+    exact ⟨gU, J, hJ, divG⟩
+  exact ⟨g, gIn⟩
+
+-- A chosen idele in each ideal class (by the global selector; helper for
+-- tkL3l.finIdele.class_reps).
+defgraph tkL3nClassRep (C ∈ classGroupCarrier(ringOfIntegersInclusion(K))) :
+    finIdeleUnits(K) := choose(tkL3n.classIdeles(K, C))
+proof
+  have inhabited := tkL3n.classIdeles.nonempty at K, C with numberField, member
+  have chosen : choose(tkL3n.classIdeles(K, C)) ∈ tkL3n.classIdeles(K, C)
+    simp [Nonempty.ne_empty, set.globalChoice]
+  obtain ⟨inU, _⟩ := tkL3n.classIdeles.membership.forward with chosen
+  exact inU
+
+theorem tkL3n.classRep.spec (C : Set)
+  requires member : C ∈ classGroupCarrier(ringOfIntegersInclusion(K))
+  shows tkL3nClassRep(K)(C) ∈ finIdeleUnits(K) ∧
+    (∃ J ∈ C, IdeleDivisor(K, tkL3nClassRep(K)(C), J))
+proof
+  have inhabited := tkL3n.classIdeles.nonempty at K, C with numberField, member
+  have chosen : choose(tkL3n.classIdeles(K, C)) ∈ tkL3n.classIdeles(K, C)
+    simp [Nonempty.ne_empty, set.globalChoice]
+  have val := tkL3nClassRep.value at K, C with numberField, member
+  obtain ⟨inU, J, hJ, divJ⟩ := tkL3n.classIdeles.membership.forward with chosen
+  rw ← val at inU
+  rw ← val at divJ
+  exact ⟨inU, J, hJ, divJ⟩
+
+-- Every nonzero fractional ideal is in the class of the divisor of one of
+-- the chosen ideles (helper).
+theorem tkL3n.classRep.exists (I : Set)
+  requires member : I ∈ nonzeroFractionalIdeals(ringOfIntegersInclusion(K))
+  shows ∃ g ∈ functionImage(tkL3nClassRep(K), classGroupCarrier(ringOfIntegersInclusion(K)),
+      finIdeleUnits(K)), g ∈ finIdeleUnits(K) ∧
+    (∃ J, IdeleDivisor(K, g, J) ∧ relates(idealClassRelation(ringOfIntegersInclusion(K)), I, J))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨frac, ded, _⟩ := tkF.ringOfIntegersInclusion.parts at K with field, numberField
+  have equiv := tkF.idealClassRelation.equivalence at ringOfIntegersInclusion(K) with frac, ded
+  have cls := quotient.contains_class at nonzeroFractionalIdeals(ringOfIntegersInclusion(K)),
+    idealClassRelation(ringOfIntegersInclusion(K)), I with equiv, member
+  have clsC : ⟦I⟧[nonzeroFractionalIdeals(ringOfIntegersInclusion(K)),
+      idealClassRelation(ringOfIntegersInclusion(K))] ∈
+      classGroupCarrier(ringOfIntegersInclusion(K))
+    unfold classGroupCarrier
+    exact cls
+  obtain ⟨gU, J, hJ, divJ⟩ := tkL3n.classRep.spec at K, ⟦I⟧[nonzeroFractionalIdeals(
+    ringOfIntegersInclusion(K)), idealClassRelation(ringOfIntegersInclusion(K))] with
+    numberField, clsC
+  have Iself := equivalenceClass.self with equiv, member
+  have rel := quotient.members_related with equiv, cls, Iself, hJ
+  have gIn : tkL3nClassRep(K)(⟦I⟧[nonzeroFractionalIdeals(ringOfIntegersInclusion(K)),
+      idealClassRelation(ringOfIntegersInclusion(K))]) ∈ functionImage(tkL3nClassRep(K),
+      classGroupCarrier(ringOfIntegersInclusion(K)), finIdeleUnits(K))
+    apply functionImage.membership.backward
+    exact ⟨gU, ⟦I⟧[nonzeroFractionalIdeals(ringOfIntegersInclusion(K)),
+      idealClassRelation(ringOfIntegersInclusion(K))], clsC, rfl⟩
+  exact ⟨tkL3nClassRep(K)(⟦I⟧[nonzeroFractionalIdeals(ringOfIntegersInclusion(K)),
+    idealClassRelation(ringOfIntegersInclusion(K))]), gIn, gU, J, divJ, rel⟩
+
+-- exists_idele_classGroup_hom with the finiteness of the class group
+-- (the index of Kˣ Ôˣ in (𝔸f K)ˣ is the class number): finitely many
+-- ideles F with (𝔸f K)ˣ = F Kˣ Ôˣ.
+theorem tkL3l.finIdele.class_reps
+  shows ∃ F, F ⊆ finIdeleUnits(K) ∧ Finite(F) ∧
+    (∀ a ∈ finIdeleUnits(K), ∃ f ∈ F, ∃ x ∈ fieldUnits(K), ∃ u ∈ idelesUnitOff(K, ∅),
+      a = finMul(K, f, finMul(K, principalIdele(K, x), u)))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨finComm, _⟩ := finiteAdeleRing.topological_ring at K with field, numberField
+  obtain ⟨frac, ded, _⟩ := tkF.ringOfIntegersInclusion.parts at K with field, numberField
+  have fin := classGroup.finite at K with field, numberField
+  have repFn := tkL3nClassRep.function at K with numberField
+  have fFin := Finite.function_image at classGroupCarrier(ringOfIntegersInclusion(K)),
+    finIdeleUnits(K), tkL3nClassRep(K), classGroupCarrier(ringOfIntegersInclusion(K)) with
+    repFn, fin, (Subset.reflexive at classGroupCarrier(ringOfIntegersInclusion(K)))
+  have fSub := functionImage.subset at tkL3nClassRep(K),
+    classGroupCarrier(ringOfIntegersInclusion(K)), finIdeleUnits(K)
+  refine ⟨functionImage(tkL3nClassRep(K), classGroupCarrier(ringOfIntegersInclusion(K)),
+    finIdeleUnits(K)), fSub, fFin, ?_⟩
+  intros a ha
+  obtain ⟨exists, _⟩ := IdeleDivisor.exists_unique at K, a with numberField, ha
+  obtain ⟨I, divI⟩ := exists
+  have divCopy := divI
+  obtain ⟨Inz, _⟩ := divCopy
+  obtain ⟨g, gF, gU, J, divJ, rel⟩ := tkL3n.classRep.exists at K, I with numberField, Inz
+  obtain ⟨_, _, x, xA, xnz, eq⟩ := (tkF.idealClassRelation.iff at ringOfIntegersInclusion(K),
+    I, J with frac, ded).forward with rel
+  have bDiv := tkL3n.IdeleDivisor.quotient at K, a, g, I, J, x with numberField, ha, gU, divI,
+    divJ, xA, xnz, eq
+  obtain ⟨_, hU, _, _, _⟩ := tkL3j.finInv.unit at K, g with numberField, gU
+  have bU : finMul(K, a, finInv(K, g)) ∈ finIdeleUnits(K)
+    unfold finIdeleUnits
+    unfold finIdeleUnits at ha
+    unfold finIdeleUnits at hU
+    unfold finMul
+    exact ringUnits.mul_mem at finiteAdeleRing(K), a, finInv(K, g) with finComm, ha, hU
+  have xU := tkL3n.fieldUnits.of_nonzero at K, x with numberField, xA, xnz
+  have kern := tkL3n.IdeleDivisor.principal_mem at K, finMul(K, a, finInv(K, g)), x with
+    numberField, bU, xU, bDiv
+  obtain ⟨p, hp, pEq⟩ := ideleSubgroupProduct.membership.forward with kern
+  obtain ⟨_, q, hq, u, hu, pPair⟩ := product.membership.forward with hp
+  obtain ⟨y, yU, qEq⟩ := principalIdeles.membership.forward with hq
+  rw pPair at pEq
+  rw [fst.pair, snd.pair, ← qEq] at pEq
+  obtain ⟨aA, _⟩ := tkL3j.finInv.unit at K, a with numberField, ha
+  obtain ⟨gA, _, hA, ggi, _⟩ := tkL3j.finInv.unit at K, g with numberField, gU
+  unfold finAdeles at aA
+  unfold finAdeles at gA
+  unfold finAdeles at hA
+  have e : finMul(K, g, finMul(K, a, finInv(K, g))) =
+      finMul(K, finMul(K, g, finInv(K, g)), a)
+    unfold finMul
+    ring
+  rw ggi at e
+  have e1 : finMul(K, finOne(K), a) = a
+    unfold finMul
+    unfold finOne
+    ring
+  rw e1 at e
+  refine ⟨g, gF, y, yU, u, hu, ?_⟩
+  rw pEq
+  symm
+  exact e
+
+-- principalIdele as a map Kˣ → (𝔸f K)ˣ (helper).
+defgraph tkL3mPrincipalMap (x ∈ fieldUnits(K)) : finIdeleUnits(K) := principalIdele(K, x)
+proof
+  obtain ⟨unit, _⟩ := principalIdele.hom at K, x, x with numberField, member, member
+  exact unit
+
+-- The kernel of the sign map Kˣ → ∏_{real φ} {±1} (the totally positive
+-- units) has finite index: finitely many ideles F with every principal
+-- idele in F times a totally positive one (finiteIndex_idele_subgroup_of_isOpen,
+-- the finite index of the kernel of the signs).
+theorem tkL3l.principalIdele.sign_reps
+  shows ∃ F, F ⊆ finIdeleUnits(K) ∧ Finite(F) ∧
+    (∀ x ∈ fieldUnits(K), ∃ f ∈ F, ∃ y ∈ totallyPositiveUnits(K),
+      principalIdele(K, x) = finMul(K, f, principalIdele(K, y)))
+proof
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have kc := Field.to_comm_ring at K with field
+  have card := complexEmbeddings.card at K with field, numberField
+  have fe : Finite(complexEmbeddings(K)) := ⟨numberFieldDegree(K), card⟩
+  have fp := Finite.powerset at complexEmbeddings(K) with fe
+  have patSub : tkL3m.signPatterns(K) ⊆ 𝒫(complexEmbeddings(K))
+    intros P hP
+    obtain ⟨x, _, pEq⟩ := tkL3m.signPatterns.membership.forward with hP
+    rw ← pEq
+    apply powerset.membership.backward
+    intros σ hσ
+    obtain ⟨inE, _⟩ := tkL3m.signPattern.membership.forward with hσ
+    exact inE
+  have patFin := Finite.subset at tkL3m.signPatterns(K), 𝒫(complexEmbeddings(K)) with fp, patSub
+  have repFn := tkL3mSignRep.function at K
+  have repsFin := Finite.function_image at tkL3m.signPatterns(K), fieldUnits(K), tkL3mSignRep(K),
+    tkL3m.signPatterns(K) with repFn, patFin, (Subset.reflexive at tkL3m.signPatterns(K))
+  have mapFn := tkL3mPrincipalMap.function at K with numberField
+  have imgSub := functionImage.subset at tkL3mSignRep(K), tkL3m.signPatterns(K), fieldUnits(K)
+  have fFin := Finite.function_image at fieldUnits(K), finIdeleUnits(K), tkL3mPrincipalMap(K),
+    functionImage(tkL3mSignRep(K), tkL3m.signPatterns(K), fieldUnits(K)) with mapFn, repsFin,
+    imgSub
+  have fSub := functionImage.subset at tkL3mPrincipalMap(K),
+    functionImage(tkL3mSignRep(K), tkL3m.signPatterns(K), fieldUnits(K)), finIdeleUnits(K)
+  refine ⟨functionImage(tkL3mPrincipalMap(K),
+    functionImage(tkL3mSignRep(K), tkL3m.signPatterns(K), fieldUnits(K)), finIdeleUnits(K)),
+    fSub, fFin, ?_⟩
+  intros x hx
+  have pat : tkL3m.signPattern(K, x) ∈ tkL3m.signPatterns(K)
+    apply tkL3m.signPatterns.membership.backward
+    exact ⟨x, hx, rfl⟩
+  obtain ⟨rU, rPat⟩ := tkL3m.signRep.spec at K, tkL3m.signPattern(K, x) with pat
+  symm at rPat
+  obtain ⟨y, hy, factor⟩ := tkL3m.principalIdele.same_sign_factor at K, x,
+    tkL3mSignRep(K)(tkL3m.signPattern(K, x)) with numberField, hx, rU, rPat
+  have repIn : tkL3mSignRep(K)(tkL3m.signPattern(K, x)) ∈
+      functionImage(tkL3mSignRep(K), tkL3m.signPatterns(K), fieldUnits(K))
+    apply functionImage.membership.backward
+    exact ⟨rU, tkL3m.signPattern(K, x), pat, rfl⟩
+  have mapVal := tkL3mPrincipalMap.value at K, tkL3mSignRep(K)(tkL3m.signPattern(K, x)) with
+    numberField, rU
+  obtain ⟨fU, _⟩ := principalIdele.hom at K, tkL3mSignRep(K)(tkL3m.signPattern(K, x)),
+    tkL3mSignRep(K)(tkL3m.signPattern(K, x)) with numberField, rU, rU
+  have fIn : principalIdele(K, tkL3mSignRep(K)(tkL3m.signPattern(K, x))) ∈
+      functionImage(tkL3mPrincipalMap(K),
+        functionImage(tkL3mSignRep(K), tkL3m.signPatterns(K), fieldUnits(K)), finIdeleUnits(K))
+    apply functionImage.membership.backward
+    refine ⟨fU, tkL3mSignRep(K)(tkL3m.signPattern(K, x)), repIn, ?_⟩
+    symm
+    exact mapVal
+  exact ⟨principalIdele(K, tkL3mSignRep(K)(tkL3m.signPattern(K, x))), fIn, y, hy, factor⟩
+
+-- finiteIndex_idele_subgroup_of_isOpen: an open subgroup containing the
+-- principal ideles of the totally positive elements has finite index:
+-- (𝔸f K)ˣ = F₁ Kˣ Ôˣ (class group), Kˣ = F₂ Kˣ₊ (signs) and Ôˣ = F₃ (Ôˣ ∩ H)
+-- (Ôˣ compact, H open).
+theorem OpenIdeleSubgroup.finite_index (H : Set)
+  requires open : OpenIdeleSubgroup(K, H)
+  requires positive : totallyPositiveIdeles(K) ⊆ H
+  shows Finite(leftCosets(finIdeleGroup(K), H))
+proof
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨finComm, _⟩ := finiteAdeleRing.topological_ring at K with field, numberField
+  obtain ⟨abelian, _, tg⟩ := finIdeleGroup.topological_group at K with numberField
+  have openCopy := open
+  obtain ⟨subH, Hopen⟩ := openCopy
+  have HopenX : H ∈ TopologicalSpace.opens(finIdeleSpace(K))
+    unfold finIdeleSpace
+    rw TopologicalSpace.mk.opens
+    exact Hopen
+  have carrierG : Group.carrier(finIdeleGroup(K)) = finIdeleUnits(K)
+    unfold finIdeleGroup
+    unfold finIdeleUnits
+    exact unitGroup.carrier_eq at finiteAdeleRing(K), ∅ with finComm, Finite.empty
+  have HG := Subgroup.subset at finIdeleGroup(K), H with subH
+  rw carrierG at HG
+  have compact := idelesUnitOff.compact_empty at K with numberField
+  obtain ⟨F3, F3U, F3fin, reps3⟩ := TopologicalGroup.compact_coset_reps with tg, subH, HopenX,
+    compact
+  obtain ⟨F1, F1sub, F1fin, reps1⟩ := tkL3l.finIdele.class_reps at K with numberField
+  obtain ⟨F2, F2sub, F2fin, reps2⟩ := tkL3l.principalIdele.sign_reps at K with numberField
+  have USub : idelesUnitOff(K, ∅) ⊆ finIdeleUnits(K)
+    intros u hu
+    obtain ⟨uI, _⟩ := idelesUnitOff.membership.forward with hu
+    exact uI
+  have F1G : F1 ⊆ Group.carrier(finIdeleGroup(K))
+    rw carrierG
+    exact F1sub
+  have F2G : F2 ⊆ Group.carrier(finIdeleGroup(K))
+    rw carrierG
+    exact F2sub
+  have F3G : F3 ⊆ Group.carrier(finIdeleGroup(K))
+    rw carrierG
+    intros f hf
+    exact USub with f, (F3U with f, hf)
+  -- The product of two units in the group is finMul.
+  have mulEq : ∀ a ∈ finIdeleUnits(K), ∀ b ∈ finIdeleUnits(K),
+      Group.mul(finIdeleGroup(K))(a, b) = finMul(K, a, b)
+    intros a ha b hb
+    have aU : a ∈ ringUnits(finiteAdeleRing(K))
+      unfold finIdeleUnits at ha
+      exact ha
+    have bU : b ∈ ringUnits(finiteAdeleRing(K))
+      unfold finIdeleUnits at hb
+      exact hb
+    have m := unitGroup.mul_eq at finiteAdeleRing(K), ∅, a, b with finComm, Finite.empty, aU,
+      bU
+    unfold finIdeleGroup
+    unfold finMul
+    exact m
+  have closed : ∀ a ∈ finIdeleUnits(K), ∀ b ∈ finIdeleUnits(K),
+      Group.mul(finIdeleGroup(K))(a, b) ∈ finIdeleUnits(K)
+    intros a ha b hb
+    have group := AbelianGroup.to_group with abelian
+    have aG : a ∈ Group.carrier(finIdeleGroup(K))
+      rw carrierG
+      exact ha
+    have bG : b ∈ Group.carrier(finIdeleGroup(K))
+      rw carrierG
+      exact hb
+    have p := Group.mul_mem at finIdeleGroup(K), a, b with group, aG, bG
+    rw carrierG at p
+    exact p
+  apply leftCosets.finite_of_factors with abelian, subH, F1G, F2G, F3G, F1fin, F2fin, F3fin
+  intros g hg
+  have gU := hg
+  rw carrierG at gU
+  obtain ⟨f1, hf1, x, hx, u, hu, gEq⟩ := reps1 with g, gU
+  obtain ⟨f2, hf2, y, hy, xEq⟩ := reps2 with x, hx
+  have uU := USub with u, hu
+  obtain ⟨f3, hf3, uCoset⟩ := reps3 with u, hu
+  obtain ⟨_, h, hh, uEq⟩ := leftCoset.membership.forward with uCoset
+  have pyPos : principalIdele(K, y) ∈ totallyPositiveIdeles(K)
+    apply totallyPositiveIdeles.membership.backward
+    exact ⟨y, hy, rfl⟩
+  have pyH := positive with principalIdele(K, y), pyPos
+  have pyU := HG with principalIdele(K, y), pyH
+  have hU := HG with h, hh
+  have f1U := F1sub with f1, hf1
+  have f2U := F2sub with f2, hf2
+  have f3U := USub with f3, (F3U with f3, hf3)
+  have f2y := closed with f2, f2U, principalIdele(K, y), pyU
+  have f3h := closed with f3, f3U, h, hU
+  refine ⟨f1, hf1, f2, hf2, f3, hf3, principalIdele(K, y), pyH, h, hh, ?_⟩
+  have inner := closed with Group.mul(finIdeleGroup(K))(f2, principalIdele(K, y)), f2y,
+    Group.mul(finIdeleGroup(K))(f3, h), f3h
+  rw [(mulEq with f1, f1U, Group.mul(finIdeleGroup(K))(Group.mul(finIdeleGroup(K))(f2,
+      principalIdele(K, y)), Group.mul(finIdeleGroup(K))(f3, h)), inner),
+    (mulEq with Group.mul(finIdeleGroup(K))(f2, principalIdele(K, y)), f2y,
+      Group.mul(finIdeleGroup(K))(f3, h), f3h),
+    (mulEq with f2, f2U, principalIdele(K, y), pyU), (mulEq with f3, f3U, h, hU),
+    ← xEq, ← (mulEq with f3, f3U, h, hU), ← uEq]
+  exact gEq
+
+-- exists_valuation_eq_exp_mul: for finite S there is h ≥ 1 such that
+-- every exponent vector h·d on S is the order vector of an S-unit.
+theorem sUnits.exists_orders (S : Set)
+  requires places : S ⊆ finPlaces(K)
+  requires finite : Finite(S)
+  shows ∃ h ∈ ℕ, h ≠ 0 ∧ (∀ d, FunctionBetween(d, S, ℤ) →
+    (∃ x ∈ sUnits(K, S), ∀ v ∈ S,
+      completionOrder(K, v, adicCompletionEmbedding(K, v)(x)) =
+        integerMul(integerOfNat(h), d(v))))
+proof
+  sorry
+
+-- SUnit.dirichlet_unit_theorem: the S-units are finitely generated of
+-- rank |S| + #(infinite places) − 1: they are generated by finitely many
+-- elements, and for r with r + 1 = |S| + #places some r multiplicatively
+-- independent S-units generate them up to torsion.
+theorem sUnits.dirichlet (S : Set)
+  requires places : S ⊆ finPlaces(K)
+  requires finite : Finite(S)
+  shows (∃ F ∈ 𝒫(sUnits(K, S)), Finite(F) ∧
+      generatedSubgroup(sUnitGroup(K, S), F) = sUnits(K, S)) ∧
+    (∃ r ∈ ℕ, r + 1 = cardinality(S) + cardinality(infinitePlaces(K)) ∧
+      (∃ u, FunctionBetween(u, r, sUnits(K, S)) ∧
+        (∀ x ∈ sUnits(K, S), ∃ m ∈ ℕ, m ≠ 0 ∧
+          Ring.pow(K, x, m) ∈ generatedSubgroup(sUnitGroup(K, S),
+            functionImage(u, r, sUnits(K, S)))) ∧
+        (∀ e, FunctionBetween(e, r, ℤ) → unitZpowProduct(K, r, u, e) = Ring.one(K) →
+          (∀ i ∈ r, e(i) = integerZero))))
+proof
+  sorry
+
+end IdeleClassesRest
+
+-- Section: The adelic norm
+section AdeleNorm
+variable (K L f : Set)
+hypothesis numberK : NumberField(K)
+hypothesis numberL : NumberField(L)
+hypothesis hom : RingHom(f, K, L)
+
+-- instance Free, Module.Finite: 𝔸f L is a finite free 𝔸f K-algebra.
+theorem finAdeleAlgebra.finite_free
+  shows FiniteFreeAlgebra(finAdeleAlgebra(K, L, f))
+proof
+  sorry
+
+-- continuous_adeleNorm.
+theorem adeleNorm.continuous
+  shows adeleNormMap(K, L, f) : finiteAdeleSpace(L) ⇒ finiteAdeleSpace(K)
+proof
+  sorry
+
+theorem adeleNorm.mul (x y : Set)
+  requires first : x ∈ finAdeles(L)
+  requires second : y ∈ finAdeles(L)
+  shows adeleNorm(K, L, f, finMul(L, x, y)) =
+    finMul(K, adeleNorm(K, L, f, x), adeleNorm(K, L, f, y))
+proof
+  sorry
+
+-- adeleNorm_algebraMap: on L the adelic norm is the field norm.
+theorem adeleNorm.of_field (x : Set)
+  requires member : x ∈ Ring.carrier(L)
+  shows adeleNorm(K, L, f, finOf(L, x)) = finOf(K, algebraNorm(Algebra.mk(K, L, f), x))
+proof
+  sorry
+
+-- adeleNorm_finAdeleIncl: N(a) = a^{[L:K]} for a ∈ 𝔸f K.
+theorem adeleNorm.of_base (a : Set)
+  requires member : a ∈ finAdeles(K)
+  shows adeleNorm(K, L, f, adeleMap(K, L, f)(a)) =
+    Ring.pow(finiteAdeleRing(K), a, extensionDegree(Algebra.mk(K, L, f)))
+proof
+  sorry
+
+-- adeleNorm_mem_Ohat: the norm of an integral adele is integral;
+-- v_adeleNorm_eq_one: the norm of a unit idele is a unit everywhere.
+theorem adeleNorm.integral (y : Set)
+  requires integral : y ∈ finInt(L)
+  shows adeleNorm(K, L, f, y) ∈ finInt(K)
+proof
+  sorry
+
+theorem adeleNorm.unit (y : Set)
+  requires unit : y ∈ idelesUnitOff(L, ∅)
+  shows adeleNorm(K, L, f, y) ∈ idelesUnitOff(K, ∅)
+proof
+  sorry
+
+-- adeleNorm_locIdele: the norm of the local idele of y at w is the local
+-- idele, at the place below w, of the local norm of y.
+theorem adeleNorm.locIdele (w y : Set)
+  requires place : w ∈ finPlaces(L)
+  requires unit : y ∈ locUnits(L, w)
+  shows placeBelow(K, L, f, w) ∈ finPlaces(K) ∧
+    adeleNorm(K, L, f, locIdele(L, w, y)) =
+      locIdele(K, placeBelow(K, L, f, w), localNorm(K, L, f, w, y))
+proof
+  sorry
+
+-- map_adeleNorm_principalIdele (Global/AlbertBrauerHasseNoether.lean):
+-- the norm of a principal idele is the principal idele of the norm.
+theorem adeleNorm.principal (x : Set)
+  requires unit : x ∈ fieldUnits(L)
+  shows adeleNorm(K, L, f, principalIdele(L, x)) =
+    principalIdele(K, algebraNorm(Algebra.mk(K, L, f), x))
+proof
+  sorry
+
+-- finAdeleIncl_adeleNorm: for L/K Galois, N(y) viewed in 𝔸f L is the
+-- product of the conjugates σ(y), σ ∈ Gal(L/K).
+theorem adeleNorm.prod_conjugates (y : Set)
+  requires galois : GaloisExtension(Algebra.mk(K, L, f))
+  requires member : y ∈ finAdeles(L)
+  shows adeleMap(K, L, f)(adeleNorm(K, L, f, y)) =
+    finiteRingProduct(algebraAutomorphisms(Algebra.mk(K, L, f)), finAdeles(L),
+      Ring.add(finiteAdeleRing(L)), finZero(L), Ring.neg(finiteAdeleRing(L)),
+      Ring.mul(finiteAdeleRing(L)), finOne(L), adeleConjugates(K, L, f, y))
+proof
+  sorry
+
+end AdeleNorm
