@@ -1,13 +1,12 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 57 entries.
+Generated from the New.grh audit of the blueprint status commit; 53 entries.
 
 ## GRH.Adelic
 
-- sorry.GRH.Adelic.CuspForms.ClassReps.weylGauge.mul_integral.252.1
+- sorry.GRH.Adelic.CuspForms.ClassReps.weylGauge.mul_integral.897.1
 - sorry.GRH.Adelic.QuotientMeasure.tkL3l.ratPointsFin.cocompact.3514.1
 - sorry.GRH.Adelic.QuotientMeasure.tkL3l.ratPointsFin.finite_aut.3525.1
-- sorry.GRH.Adelic.Witt.SpaceOperations.finInt.exists_norm_eq.157.1
 
 ## GRH.Analytic
 
@@ -21,15 +20,9 @@ Generated from the New.grh audit of the blueprint status commit; 57 entries.
 ## GRH.ClassField
 
 - sorry.GRH.ClassField.HeckeCharacter.unitaryAdeles.hilbert_ninety.264.1
-- sorry.GRH.ClassField.SplittingChar.tkL3l.integralFiniteAdeles.units_unit_off.1978.1
-- sorry.GRH.ClassField.SplittingChar.tkL3x.phaseChar.norm_principal.1181.1
-
-## GRH.Cyclotomy
-
-- sorry.GRH.Cyclotomy.RootsOfUnity.IsPrimitiveRoot.root_cyclotomic.2966.1
-- sorry.GRH.Cyclotomy.RootsOfUnity.cyclotomic.map.2821.1
-- sorry.GRH.Cyclotomy.RootsOfUnity.cyclotomicInt.eval_one_not_prime_pow.3023.1
-- sorry.GRH.Cyclotomy.RootsOfUnity.cyclotomicInt.exists.349.1
+- sorry.GRH.ClassField.SplittingChar.integralUnitIdeles.exists_norm_eq.582.1
+- sorry.GRH.ClassField.SplittingChar.principalIdele.mul_norm_one.prod_pos.1877.1
+- sorry.GRH.ClassField.SplittingChar.tkL3l.integralFiniteAdeles.units_unit_off.3060.1
 
 ## GRH.DiscreteSeries
 
@@ -38,7 +31,7 @@ Generated from the New.grh audit of the blueprint status commit; 57 entries.
 
 ## GRH.Field
 
-- sorry.GRH.Field.Galois.FiniteExtension.primitive_element.3590.1
+- sorry.GRH.Field.Finite.Field.primitive_element_inf_aux.4535.1
 
 ## GRH.GLn
 
@@ -60,12 +53,9 @@ Generated from the New.grh audit of the blueprint status commit; 57 entries.
 
 ## GRH.NumberField
 
+- sorry.GRH.NumberField.Places.complexEmbeddings.pow_eq_one_of_abs_eq_one.1192.1
 - sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.element_places.74.1
 - sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.unitary_pow_eq_one.54.1
-
-## GRH.Padic
-
-- sorry.GRH.Padic.Cp.tkL2z.irreducible.integral_coeffs.303.1
 
 ## GRH.Proof.Columns
 
@@ -75,7 +65,7 @@ Generated from the New.grh audit of the blueprint status commit; 57 entries.
 
 ## GRH.Proof.Curve
 
-- sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.exists.413.1
+- sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.exists.528.1
 - sorry.GRH.Proof.Curve.PeriodChoice.p1i.unitIdeal.exists_cm.38.1
 
 ## GRH.Proof.Endgame
@@ -115,10 +105,10 @@ Generated from the New.grh audit of the blueprint status commit; 57 entries.
 
 ## GRH.Proof.Trace
 
-- sorry.GRH.Proof.Trace.GoodIdempotent.csNWPrincipalForms.finite.389.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1l.formSet.closed.425.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.csNWPrincipalForms.finite.429.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1l.formSet.closed.465.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1u.dataE0.function.231.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.tkP1d.spaceY.graded_exists.262.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1w.spaceY.graded_frame.264.1
 
 ## GRH.Weil
 
