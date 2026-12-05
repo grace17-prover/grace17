@@ -420,7 +420,7 @@ graph TD
 | GRH.Cohomology.TestSpaces | 16 | 0 | 16 |
 | GRH.Cyclotomic.Stickelberger | 5 | 0 | 5 |
 | GRH.Cyclotomic.Voronoi | 4 | 0 | 4 |
-| GRH.Cyclotomy.Fields | 31 | 25 | 6 |
+| GRH.Cyclotomy.Fields | 34 | 29 | 5 |
 | GRH.Cyclotomy.RootsOfUnity | 110 | 109 | 1 |
 | GRH.DirichletCharacter | 188 | 188 | 0 |
 | GRH.DiscreteSeries.Basic | 10 | 0 | 10 |
@@ -440,9 +440,10 @@ graph TD
 | GRH.DiscreteSeries.WeylTrace | 1 | 0 | 1 |
 | GRH.EulerMaclaurin | 51 | 51 | 0 |
 | GRH.Exp | 217 | 217 | 0 |
-| GRH.Field.Finite | 163 | 157 | 6 |
-| GRH.Field.Galois | 221 | 210 | 11 |
+| GRH.Field.Finite | 165 | 161 | 4 |
+| GRH.Field.Galois | 220 | 210 | 10 |
 | GRH.Field.InfiniteGalois | 29 | 21 | 8 |
+| GRH.Field.PrimitiveElement | 13 | 13 | 0 |
 | GRH.Fourier.Euclidean | 26 | 0 | 26 |
 | GRH.Fourier.FiniteAbelian | 30 | 6 | 24 |
 | GRH.Fourier.Torus | 21 | 0 | 21 |
@@ -509,7 +510,7 @@ graph TD
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
-| GRH.General.NumberTheory.QuadCyclotomicGalois | 35 | 34 | 1 |
+| GRH.General.NumberTheory.QuadCyclotomicGalois | 41 | 40 | 1 |
 | GRH.General.NumberTheory.QuadField | 18 | 1 | 17 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ReducedForms | 5 | 5 | 0 |
@@ -530,7 +531,7 @@ graph TD
 | GRH.GLn.MinorWeight | 9 | 9 | 0 |
 | GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 144 | 130 | 14 |
+| GRH.GLn.SchurModule | 214 | 202 | 12 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -677,10 +678,10 @@ graph TD
 | GRH.Proof.Filling.p2oRamifyingInsert | 17 | 17 | 0 |
 | GRH.Proof.Filling.p2pGramTools | 21 | 21 | 0 |
 | GRH.Proof.Filling.p2qBesselFrame | 34 | 34 | 0 |
-| GRH.Proof.Filling.p2sBesselTensor | 114 | 114 | 0 |
 | GRH.Proof.Filling.p2sProductSums | 12 | 12 | 0 |
 | GRH.Proof.Filling.p2sWeylPlaces | 24 | 24 | 0 |
-| GRH.Proof.Filling.PoincareSeries | 49 | 45 | 4 |
+| GRH.Proof.Filling.p2tBesselUnitary | 8 | 8 | 0 |
+| GRH.Proof.Filling.PoincareSeries | 193 | 190 | 3 |
 | GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -715,7 +716,7 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 71 | 64 | 7 |
+| GRH.Proof.Trace.GoodIdempotent | 93 | 84 | 9 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 32 | 32 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
@@ -778,5 +779,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **18248** | **14655** | **3593** |
+| **total** | **18401** | **14813** | **3588** |
 <!-- /blueprint-status -->
