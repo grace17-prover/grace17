@@ -10,7 +10,6 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 ## GRH.Analytic
 
 - sorry.GRH.Analytic.PolyaVinogradov.characterSum.polya_vinogradov.58.1
-- sorry.GRH.Analytic.Primes.entireL.eventually_abs_deriv_lt.55.1
 
 ## GRH.CM
 
@@ -22,25 +21,20 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 - sorry.GRH.ClassField.SplittingChar.principalIdele.mul_norm_one.prod_pos.1877.1
 - sorry.GRH.ClassField.SplittingChar.tkL3l.integralFiniteAdeles.units_unit_off.3060.1
 
-## GRH.Cyclotomy
-
-- sorry.GRH.Cyclotomy.Fields.IsPrimitiveRoot.minpoly_eq_pow.306.1
-
 ## GRH.DiscreteSeries
 
 - sorry.GRH.DiscreteSeries.JointHarmonic.IsMatch.exists_layering.1475.1
 
 ## GRH.GLn
 
-- sorry.GRH.GLn.Branching.branchingMatrix.exists.281.1
+- sorry.GRH.GLn.Branching.branchingMatrix.exists.417.1
 - sorry.GRH.GLn.Dual.mixedCartan.exists.96.1
-- sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2914.1
-- sorry.GRH.GLn.SchurModule.l4r.nablaBasis.independent_one.3044.1
-- sorry.GRH.GLn.SchurModule.schurMatrix.entry_prod.4145.1
+- sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2809.1
+- sorry.GRH.GLn.SchurModule.l4r.nablaBasis.independent_one.2939.1
 
 ## GRH.General
 
-- sorry.GRH.General.NumberTheory.QuadCyclotomicGalois.tkL1ac.sqrtNegD.not_mem_cyclotomic.1171.1
+- sorry.GRH.General.PadicPlace.padicPlaces.nonempty.94.1
 
 ## GRH.NumberField
 
@@ -64,13 +58,16 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 ## GRH.Proof.Filling
 
 - sorry.GRH.Proof.Filling.FillingTheorem.Data.poincare_fills_rows.1288.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2u.fillingBesselAt.exists.5506.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2u.fillingClassUnip0.cutoffSetting.6025.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2u.fillingBesselAt.exists.5776.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2v.fillingClassUnip0.discrete.7981.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2v.fillingClassUnip0.subgroup.7927.1
 
 ## GRH.Proof.Heights
 
-- sorry.GRH.Proof.Heights.Heights.tkH4.heightNorm.of_algebraic.475.1
-- sorry.GRH.Proof.Heights.Heights.tkH4.isAlgebraic_of_padic.456.1
+- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.algebraic.norm_le_conjugates.94.1
+- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.complexAutomorphisms.exists_apply_eq.45.1
+- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.padicPlaces.exists_norm_eq.58.1
+- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.placeCp.exists_transcendental_large.73.1
 
 ## GRH.Proof.Rows
 
