@@ -415,9 +415,10 @@ graph TD
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
 | GRH.ClassField.LocalDuality | 16 | 0 | 16 |
 | GRH.ClassField.Places | 25 | 0 | 25 |
-| GRH.ClassField.SplittingChar | 66 | 43 | 23 |
+| GRH.ClassField.SplittingChar | 66 | 44 | 22 |
 | GRH.ClassField.TameCharacters | 6 | 0 | 6 |
 | GRH.ClassField.tkL3abNormUnits | 5 | 5 | 0 |
+| GRH.ClassField.tkL3acLocalNorm | 16 | 15 | 1 |
 | GRH.ClassField.tkL3zHilbert90 | 9 | 9 | 0 |
 | GRH.CM.CurveTheta | 15 | 0 | 15 |
 | GRH.CM.FormalGroup | 6 | 0 | 6 |
@@ -719,7 +720,8 @@ graph TD
 | GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
-| GRH.Proof.Seesaw.BesselGeneric | 35 | 34 | 1 |
+| GRH.Proof.Seesaw.BesselGeneric | 35 | 35 | 0 |
+| GRH.Proof.Seesaw.CentralTranslate | 52 | 51 | 1 |
 | GRH.Proof.Seesaw.ColumnLevel | 17 | 17 | 0 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 85 | 85 | 0 |
@@ -803,5 +805,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **19373** | **15832** | **3541** |
+| **total** | **19441** | **15900** | **3541** |
 <!-- /blueprint-status -->
