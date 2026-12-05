@@ -317,7 +317,7 @@ graph TD
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
 | GRH.Adelic.CuspForms | 92 | 86 | 6 |
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
-| GRH.Adelic.CuspForms.ClassReps | 15 | 3 | 12 |
+| GRH.Adelic.CuspForms.ClassReps | 20 | 9 | 11 |
 | GRH.Adelic.CuspForms.Definite | 22 | 12 | 10 |
 | GRH.Adelic.CuspForms.DeltaForms | 9 | 0 | 9 |
 | GRH.Adelic.CuspForms.LevelForms | 7 | 0 | 7 |
@@ -342,7 +342,7 @@ graph TD
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
 | GRH.Adelic.Unitary.SpaceDefs | 36 | 26 | 10 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
-| GRH.Adelic.Witt.SpaceOperations | 13 | 1 | 12 |
+| GRH.Adelic.Witt.SpaceOperations | 14 | 3 | 11 |
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
 | GRH.Algebra.Completion | 75 | 50 | 25 |
 | GRH.Algebra.Divisibility | 108 | 108 | 0 |
@@ -398,13 +398,13 @@ graph TD
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
-| GRH.ClassField.HeckeCharacter | 150 | 134 | 16 |
+| GRH.ClassField.HeckeCharacter | 150 | 135 | 15 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
 | GRH.ClassField.Ideles | 115 | 84 | 31 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
 | GRH.ClassField.LocalDuality | 16 | 0 | 16 |
 | GRH.ClassField.Places | 25 | 0 | 25 |
-| GRH.ClassField.SplittingChar | 23 | 1 | 22 |
+| GRH.ClassField.SplittingChar | 65 | 42 | 23 |
 | GRH.ClassField.TameCharacters | 6 | 0 | 6 |
 | GRH.CM.CurveTheta | 15 | 0 | 15 |
 | GRH.CM.FormalGroup | 6 | 0 | 6 |
@@ -434,7 +434,7 @@ graph TD
 | GRH.DiscreteSeries.RegularRep | 7 | 0 | 7 |
 | GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
 | GRH.DiscreteSeries.RightDerivatives | 8 | 0 | 8 |
-| GRH.DiscreteSeries.Rigidity | 23 | 0 | 23 |
+| GRH.DiscreteSeries.Rigidity | 25 | 5 | 20 |
 | GRH.DiscreteSeries.Theta | 5 | 0 | 5 |
 | GRH.DiscreteSeries.Unitary | 14 | 0 | 14 |
 | GRH.DiscreteSeries.WeylTrace | 1 | 0 | 1 |
@@ -456,7 +456,7 @@ graph TD
 | GRH.GaloisRep.Spherical | 7 | 1 | 6 |
 | GRH.Gamma | 229 | 229 | 0 |
 | GRH.General.Algebra.AdicRingHomExt | 25 | 0 | 25 |
-| GRH.General.Algebra.EmbeddingCount | 9 | 9 | 0 |
+| GRH.General.Algebra.EmbeddingCount | 10 | 10 | 0 |
 | GRH.General.Algebra.FittingDuality | 30 | 0 | 30 |
 | GRH.General.Algebra.GeneralisedIndex | 13 | 0 | 13 |
 | GRH.General.Algebra.InertResidue | 5 | 0 | 5 |
@@ -493,8 +493,8 @@ graph TD
 | GRH.General.LinearAlgebra.DetBound | 8 | 8 | 0 |
 | GRH.General.LinearAlgebra.ExpSurjective | 35 | 1 | 34 |
 | GRH.General.LinearAlgebra.ExtendColumns | 25 | 0 | 25 |
-| GRH.General.LinearAlgebra.HaarUnique | 38 | 0 | 38 |
-| GRH.General.LinearAlgebra.Hadamard | 16 | 16 | 0 |
+| GRH.General.LinearAlgebra.HaarUnique | 45 | 8 | 37 |
+| GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.LinearAlgebra.RestrictScalars | 58 | 58 | 0 |
@@ -502,7 +502,7 @@ graph TD
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
-| GRH.General.NumberTheory.ArithFrobenius | 38 | 37 | 1 |
+| GRH.General.NumberTheory.ArithFrobenius | 38 | 38 | 0 |
 | GRH.General.NumberTheory.ClassPigeonhole | 7 | 7 | 0 |
 | GRH.General.NumberTheory.CoefficientBox | 1 | 1 | 0 |
 | GRH.General.NumberTheory.Embeddings | 5 | 0 | 5 |
@@ -586,7 +586,7 @@ graph TD
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
 | GRH.NumberField.Dedekind | 164 | 141 | 23 |
-| GRH.NumberField.Discriminant | 29 | 13 | 16 |
+| GRH.NumberField.Discriminant | 29 | 14 | 15 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
 | GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
 | GRH.Padic.Cp | 59 | 41 | 18 |
@@ -595,7 +595,7 @@ graph TD
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hShift | 11 | 11 | 0 |
 | GRH.Padic.Cp.TkL2mCharpoly | 24 | 24 | 0 |
-| GRH.Padic.Numbers | 111 | 74 | 37 |
+| GRH.Padic.Numbers | 113 | 78 | 35 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
 | GRH.Padic.tkL3Roots | 4 | 4 | 0 |
 | GRH.Padic.Valuation | 148 | 135 | 13 |
@@ -767,5 +767,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17635** | **14006** | **3629** |
+| **total** | **17688** | **14069** | **3619** |
 <!-- /blueprint-status -->
