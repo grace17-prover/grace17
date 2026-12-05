@@ -317,7 +317,7 @@ graph TD
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
 | GRH.Adelic.CuspForms | 92 | 86 | 6 |
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
-| GRH.Adelic.CuspForms.ClassReps | 13 | 0 | 13 |
+| GRH.Adelic.CuspForms.ClassReps | 15 | 3 | 12 |
 | GRH.Adelic.CuspForms.Definite | 22 | 12 | 10 |
 | GRH.Adelic.CuspForms.DeltaForms | 9 | 0 | 9 |
 | GRH.Adelic.CuspForms.LevelForms | 7 | 0 | 7 |
@@ -501,7 +501,7 @@ graph TD
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
-| GRH.General.NumberTheory.ArithFrobenius | 8 | 7 | 1 |
+| GRH.General.NumberTheory.ArithFrobenius | 17 | 16 | 1 |
 | GRH.General.NumberTheory.ClassPigeonhole | 7 | 7 | 0 |
 | GRH.General.NumberTheory.CoefficientBox | 1 | 1 | 0 |
 | GRH.General.NumberTheory.Embeddings | 5 | 0 | 5 |
@@ -607,14 +607,14 @@ graph TD
 | GRH.Polynomial.Univariate | 154 | 154 | 0 |
 | GRH.Proof.Columns.ChainValuation | 17 | 13 | 4 |
 | GRH.Proof.Columns.ColumnDefs | 3 | 3 | 0 |
-| GRH.Proof.Columns.JetExponentBound | 7 | 0 | 7 |
+| GRH.Proof.Columns.JetExponentBound | 48 | 46 | 2 |
 | GRH.Proof.Columns.LocalStatement | 5 | 0 | 5 |
 | GRH.Proof.Columns.MarkedPrimeType | 1 | 0 | 1 |
-| GRH.Proof.Columns.SizeEstimates | 41 | 39 | 2 |
+| GRH.Proof.Columns.SizeEstimates | 46 | 45 | 1 |
 | GRH.Proof.Columns.tkC2BudgetArith | 18 | 18 | 0 |
 | GRH.Proof.Columns.tkE2ModuleIndex | 1 | 0 | 1 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
-| GRH.Proof.Curve.ConjugateGenerator | 3 | 0 | 3 |
+| GRH.Proof.Curve.ConjugateGenerator | 4 | 2 | 2 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
 | GRH.Proof.Curve.DepthPairs | 3 | 0 | 3 |
 | GRH.Proof.Curve.FormalParameter | 3 | 1 | 2 |
@@ -667,7 +667,8 @@ graph TD
 | GRH.Proof.Filling.FillingTheorem | 33 | 32 | 1 |
 | GRH.Proof.Filling.p2oRamifyingInsert | 17 | 17 | 0 |
 | GRH.Proof.Filling.p2pGramTools | 21 | 21 | 0 |
-| GRH.Proof.Filling.PoincareSeries | 49 | 44 | 5 |
+| GRH.Proof.Filling.p2qBesselFrame | 34 | 34 | 0 |
+| GRH.Proof.Filling.PoincareSeries | 49 | 45 | 4 |
 | GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -693,7 +694,7 @@ graph TD
 | GRH.Proof.Seesaw.LiftChains | 8 | 6 | 2 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
-| GRH.Proof.Seesaw.tkE2LiftTyping | 1 | 0 | 1 |
+| GRH.Proof.Seesaw.tkE2LiftTyping | 3 | 2 | 1 |
 | GRH.Proof.Seesaw.UnitaryTame | 7 | 7 | 0 |
 | GRH.Proof.Seesaw.UnitaryWeights | 5 | 5 | 0 |
 | GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
@@ -702,7 +703,7 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 69 | 63 | 6 |
+| GRH.Proof.Trace.GoodIdempotent | 70 | 63 | 7 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 32 | 32 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
@@ -765,5 +766,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17522** | **13885** | **3637** |
+| **total** | **17617** | **13988** | **3629** |
 <!-- /blueprint-status -->
