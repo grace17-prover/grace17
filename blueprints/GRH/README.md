@@ -308,7 +308,7 @@ graph TD
 | GRH.Adelic.Adeles | 98 | 88 | 10 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
-| GRH.Adelic.Adeles.CoprimeValuation | 39 | 6 | 33 |
+| GRH.Adelic.Adeles.CoprimeValuation | 39 | 19 | 20 |
 | GRH.Adelic.Adeles.FinitePlaceDensity | 11 | 0 | 11 |
 | GRH.Adelic.Adeles.IdeleHilbert90 | 12 | 0 | 12 |
 | GRH.Adelic.Adeles.LocalComponents | 32 | 15 | 17 |
@@ -317,7 +317,7 @@ graph TD
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
 | GRH.Adelic.CuspForms | 92 | 86 | 6 |
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
-| GRH.Adelic.CuspForms.ClassReps | 20 | 9 | 11 |
+| GRH.Adelic.CuspForms.ClassReps | 20 | 10 | 10 |
 | GRH.Adelic.CuspForms.Definite | 22 | 12 | 10 |
 | GRH.Adelic.CuspForms.DeltaForms | 9 | 0 | 9 |
 | GRH.Adelic.CuspForms.LevelForms | 7 | 0 | 7 |
@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 77 | 67 | 10 |
+| GRH.Adelic.QuotientMeasure | 79 | 70 | 9 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -398,14 +398,15 @@ graph TD
 | GRH.ClassField.Cohomology | 21 | 0 | 21 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
-| GRH.ClassField.HeckeCharacter | 150 | 135 | 15 |
+| GRH.ClassField.HeckeCharacter | 150 | 136 | 14 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
-| GRH.ClassField.Ideles | 115 | 84 | 31 |
+| GRH.ClassField.Ideles | 118 | 93 | 25 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
 | GRH.ClassField.LocalDuality | 16 | 0 | 16 |
 | GRH.ClassField.Places | 25 | 0 | 25 |
 | GRH.ClassField.SplittingChar | 65 | 42 | 23 |
 | GRH.ClassField.TameCharacters | 6 | 0 | 6 |
+| GRH.ClassField.tkL3zHilbert90 | 9 | 9 | 0 |
 | GRH.CM.CurveTheta | 15 | 0 | 15 |
 | GRH.CM.FormalGroup | 6 | 0 | 6 |
 | GRH.CM.Lattice | 19 | 7 | 12 |
@@ -429,7 +430,7 @@ graph TD
 | GRH.DiscreteSeries.CuspKernel | 19 | 0 | 19 |
 | GRH.DiscreteSeries.FlenstedJensen | 17 | 0 | 17 |
 | GRH.DiscreteSeries.Holomorphic | 17 | 0 | 17 |
-| GRH.DiscreteSeries.JointHarmonic | 45 | 31 | 14 |
+| GRH.DiscreteSeries.JointHarmonic | 52 | 38 | 14 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
 | GRH.DiscreteSeries.RegularRep | 7 | 0 | 7 |
 | GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
@@ -770,5 +771,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17887** | **14290** | **3597** |
+| **total** | **17908** | **14333** | **3575** |
 <!-- /blueprint-status -->
