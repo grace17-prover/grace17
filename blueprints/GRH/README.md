@@ -707,7 +707,7 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 71 | 64 | 7 |
+| GRH.Proof.Trace.GoodIdempotent | 93 | 84 | 9 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 32 | 32 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
@@ -770,5 +770,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17887** | **14290** | **3597** |
+| **total** | **17909** | **14310** | **3599** |
 <!-- /blueprint-status -->
