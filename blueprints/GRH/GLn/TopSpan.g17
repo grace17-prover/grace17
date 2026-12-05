@@ -1,0 +1,544 @@
+-- Spanning by top monomials: let V be a set of polynomials closed under
+-- g ↦ g − a b_j for the members b_j of a finite family, and suppose that at
+-- every monomial of greatest weight in the support of a member of V some
+-- b_j has that monomial as its top monomial (coefficient 1, every other
+-- monomial lighter). Then every member of V is an R-combination of the
+-- b_j: subtract f(m) b_j at a monomial m of greatest weight w, which
+-- removes m and adds only lighter monomials, and descend on w and on the
+-- number of monomials of weight w (l4ab helpers of the span of the
+-- standard minor products).
+-- Source: grh-compact/src/Lib/GLn/SchurModule/MinorBasis.lean
+-- (PolyRep.exists_minorProduct_basis: the span part, by well-founded
+-- descent on the leading exponent, wellFounded_lt.onFun … .fix).
+-- Part of the GRH blueprint (layer 4, Lib/GLn, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.GLn.TopSpan
+import GRH.GLn.TopMonomial
+import GRH.GLn.FockAdjoint
+
+-- Section: Coefficient families
+-- The coefficient a at the index k and 0 elsewhere.
+def l4abDeltaSet (R j k a : Set) : Set :=
+  { x ∈ Ring.carrier(R) | (j = k ∧ x = a) ∨ (j ≠ k ∧ x = Ring.zero(R)) }
+
+def l4abDelta (R j k a : Set) : Set := ⋃(l4abDeltaSet(R, j, k, a))
+
+theorem l4ab.delta.on (R k a : Set)
+  requires ha : a ∈ Ring.carrier(R)
+  shows l4abDelta(R, k, k, a) = a
+proof
+  have same : l4abDeltaSet(R, k, k, a) = {a}
+    ext x
+    constructor
+    . intro hx
+      simp [l4abDeltaSet] at hx
+      obtain ⟨_, h⟩ := hx
+      simp [h]
+    . intro hx
+      simp at hx
+      simp [l4abDeltaSet, hx, ha]
+  unfold l4abDelta
+  rw [same, union.singleton]
+
+theorem l4ab.delta.off (R j k a : Set)
+  requires ring : CommRing(R)
+  requires ne : j ≠ k
+  shows l4abDelta(R, j, k, a) = Ring.zero(R)
+proof
+  have zIn : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+  have same : l4abDeltaSet(R, j, k, a) = {Ring.zero(R)}
+    ext x
+    constructor
+    . intro hx
+      simp [l4abDeltaSet, ne] at hx
+      obtain ⟨_, h⟩ := hx
+      simp [h]
+    . intro hx
+      simp at hx
+      simp [l4abDeltaSet, hx, ne, zIn]
+  unfold l4abDelta
+  rw [same, union.singleton]
+
+theorem l4ab.delta.mem (R j k a : Set)
+  requires ring : CommRing(R)
+  requires ha : a ∈ Ring.carrier(R)
+  shows l4abDelta(R, j, k, a) ∈ Ring.carrier(R)
+proof
+  by_cases e : j = k
+  . rw e
+    rw (l4ab.delta.on at R, k, a with ha)
+    exact ha
+  . rw (l4ab.delta.off at R, j, k, a with ring, e)
+    typecheck
+
+defgraph l4abSingle (R W k a : Set) (j ∈ W) : Ring.carrier(R) := l4abDelta(R, j, k, a)
+requires ring : CommRing(R)
+requires ha : a ∈ Ring.carrier(R)
+proof
+  exact l4ab.delta.mem at R, j, k, a with ring, ha
+
+defgraph l4abBump (R W c k a : Set) (j ∈ W) : Ring.carrier(R) :=
+  call2(Ring.add(R), c(j), l4abDelta(R, j, k, a))
+requires ring : CommRing(R)
+requires coeffs : (c : W → Ring.carrier(R))
+requires ha : a ∈ Ring.carrier(R)
+proof
+  have cj := FunctionBetween.apply_closed with coeffs, member
+  have dj := l4ab.delta.mem at R, j, k, a with ring, ha
+  typecheck
+
+-- Section: Combinations of a family
+-- The terms c_j b_j of the combination Σ_j c_j b_j.
+defgraph l4abTerms (R I W b c : Set) (j ∈ W) : Ring.carrier(polynomialRing(R, I)) :=
+  call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, c(j)), b(j))
+requires ring : CommRing(R)
+requires coeffs : (c : W → Ring.carrier(R))
+requires basis : ∀ i ∈ W, b(i) ∈ Ring.carrier(polynomialRing(R, I))
+proof
+  have polys := polynomialRing.comm_ring at R, I with ring
+  have ringP := CommRing.to_ring with polys
+  have cj := FunctionBetween.apply_closed with coeffs, member
+  have cP : mvC(R, I, c(j)) ∈ Ring.carrier(polynomialRing(R, I))
+    unfold mvC
+    exact polynomialConstant.mem at R, I, c(j) with ring, cj
+  exact Ring.mul_mem with ringP, cP, (basis with j, member)
+
+-- f is an R-combination Σ_j c_j b_j.
+predicate l4abSpanned (R I W b f : Set) :=
+  ∃ c ∈ functionSpace(W, Ring.carrier(R)),
+    f = ringSumOver(polynomialRing(R, I), W, l4abTerms(R, I, W, b, c))
+
+-- The monomials of weight w in the support of f.
+def l4abLevel (R I wt f w : Set) : Set :=
+  { k ∈ monomials(I) | f(k) ≠ Ring.zero(R) ∧ wt(k) = w }
+
+-- f − f(m) b: the reduction of f at the monomial m by b.
+def l4abReduce (R I f m b : Set) : Set :=
+  call2(Ring.add(polynomialRing(R, I)), f,
+    Ring.neg(polynomialRing(R, I))(call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, f(m)), b)))
+
+-- Section: Closure of the combinations
+-- The combination with all coefficients 0 is 0.
+theorem l4ab.spanned.zero (R I W b : Set)
+  requires ring : CommRing(R)
+  requires finite : Finite(W)
+  requires basis : ∀ i ∈ W, b(i) ∈ Ring.carrier(polynomialRing(R, I))
+  shows l4abSpanned(R, I, W, b, Ring.zero(polynomialRing(R, I)))
+proof
+  have polys := polynomialRing.comm_ring at R, I with ring
+  have partsP := CommRing.parts with polys
+  have isRingP := IsCommRing.ring with partsP
+  have zR : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+  have zFn := l4abSingle.function at R, W, ∅, Ring.zero(R) with ring, zR
+  have zIn := functionSpace.mem_iff.backward with zFn
+  have ch := polynomialConstant.hom at R, I with ring
+  have c0 : mvC(R, I, Ring.zero(R)) = Ring.zero(polynomialRing(R, I))
+    unfold mvC
+    exact RingHom.map_zero with ch
+  refine ⟨l4abSingle(R, W, ∅, Ring.zero(R)), zIn, ?_⟩
+  have zeros : ∀ j ∈ W, l4abTerms(R, I, W, b, l4abSingle(R, W, ∅, Ring.zero(R)))(j) =
+      Ring.zero(polynomialRing(R, I))
+    intros j hj
+    rw (l4abTerms.value at R, I, W, b, l4abSingle(R, W, ∅, Ring.zero(R)), j with ring, zFn, basis, hj)
+    rw (l4abSingle.value at R, W, ∅, Ring.zero(R), j with ring, zR, hj)
+    have d0 : l4abDelta(R, j, ∅, Ring.zero(R)) = Ring.zero(R)
+      by_cases e : j = ∅
+      . rw e
+        exact l4ab.delta.on at R, ∅, Ring.zero(R) with zR
+      . exact l4ab.delta.off at R, j, ∅, Ring.zero(R) with ring, e
+    rw [d0, c0]
+    exact IsRing.zero_mul with isRingP, (basis with j, hj)
+  have ab : AbelianGroup(Ring.additive(polynomialRing(R, I))) by typecheck
+  have zerosA : ∀ j ∈ W, l4abTerms(R, I, W, b, l4abSingle(R, W, ∅, Ring.zero(R)))(j) =
+      Group.one(Ring.additive(polynomialRing(R, I)))
+    intros j hj
+    have z := zeros with j, hj
+    ring_additive
+  have s := groupFiniteSum.zero at Ring.additive(polynomialRing(R, I)), W,
+    l4abTerms(R, I, W, b, l4abSingle(R, W, ∅, Ring.zero(R))) with ab, finite, zerosA
+  unfold ringSumOver
+  ring_additive at s
+  rw s
+
+-- Adding a b_k to a combination gives a combination.
+theorem l4ab.spanned.add_term (R I W b g a k : Set)
+  requires ring : CommRing(R)
+  requires finite : Finite(W)
+  requires basis : ∀ i ∈ W, b(i) ∈ Ring.carrier(polynomialRing(R, I))
+  requires hg : l4abSpanned(R, I, W, b, g)
+  requires ha : a ∈ Ring.carrier(R)
+  requires hk : k ∈ W
+  shows l4abSpanned(R, I, W, b,
+    call2(Ring.add(polynomialRing(R, I)), g, call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, a), b(k))))
+proof
+  obtain ⟨c, hc, gEq⟩ := hg
+  have polys := polynomialRing.comm_ring at R, I with ring
+  have partsP := CommRing.parts with polys
+  have isRingP := IsCommRing.ring with partsP
+  have ch := polynomialConstant.hom at R, I with ring
+  have zR : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+  have cFn := functionSpace.mem_iff.forward with hc
+  have sFn := l4abSingle.function at R, W, k, a with ring, ha
+  have bFn := l4abBump.function at R, W, c, k, a with ring, cFn, ha
+  have bIn := functionSpace.mem_iff.backward with bFn
+  have tc := l4abTerms.function at R, I, W, b, c with ring, cFn, basis
+  have ts := l4abTerms.function at R, I, W, b, l4abSingle(R, W, k, a) with ring, sFn, basis
+  have tcV : ∀ j ∈ W, l4abTerms(R, I, W, b, c)(j) ∈ Ring.carrier(polynomialRing(R, I))
+    intros j hj
+    exact FunctionBetween.apply_closed with tc, hj
+  have tsV : ∀ j ∈ W, l4abTerms(R, I, W, b, l4abSingle(R, W, k, a))(j) ∈
+      Ring.carrier(polynomialRing(R, I))
+    intros j hj
+    exact FunctionBetween.apply_closed with ts, hj
+  have split : ∀ j ∈ W, l4abTerms(R, I, W, b, l4abBump(R, W, c, k, a))(j) =
+      call2(Ring.add(polynomialRing(R, I)), l4abTerms(R, I, W, b, c)(j),
+        l4abTerms(R, I, W, b, l4abSingle(R, W, k, a))(j))
+    intros j hj
+    rw (l4abTerms.value at R, I, W, b, l4abBump(R, W, c, k, a), j with ring, bFn, basis, hj)
+    rw (l4abTerms.value at R, I, W, b, c, j with ring, cFn, basis, hj)
+    rw (l4abTerms.value at R, I, W, b, l4abSingle(R, W, k, a), j with ring, sFn, basis, hj)
+    rw (l4abBump.value at R, W, c, k, a, j with ring, cFn, ha, hj)
+    rw (l4abSingle.value at R, W, k, a, j with ring, ha, hj)
+    have cj := FunctionBetween.apply_closed with cFn, hj
+    have dj := l4ab.delta.mem at R, j, k, a with ring, ha
+    have cAdd := RingHom.map_add at polynomialConstant(R, I), R, polynomialRing(R, I), c(j),
+      l4abDelta(R, j, k, a) with ch, cj, dj
+    have Cc : mvC(R, I, c(j)) ∈ Ring.carrier(polynomialRing(R, I))
+      unfold mvC
+      exact polynomialConstant.mem at R, I, c(j) with ring, cj
+    have Cd : mvC(R, I, l4abDelta(R, j, k, a)) ∈ Ring.carrier(polynomialRing(R, I))
+      unfold mvC
+      exact polynomialConstant.mem at R, I, l4abDelta(R, j, k, a) with ring, dj
+    have bj := basis with j, hj
+    unfold mvC
+    unfold mvC at Cc
+    unfold mvC at Cd
+    rw cAdd
+    ring
+  have added := l4n.ringSumOver.add at polynomialRing(R, I), W, l4abTerms(R, I, W, b, c),
+    l4abTerms(R, I, W, b, l4abSingle(R, W, k, a)), l4abTerms(R, I, W, b, l4abBump(R, W, c, k, a))
+    with polys, finite, tcV, tsV, split
+  have vk := tsV with k, hk
+  have vanish : ∀ j ∈ W, j ≠ k →
+      l4abTerms(R, I, W, b, l4abSingle(R, W, k, a))(j) = Ring.zero(polynomialRing(R, I))
+    intros j hj ne
+    rw (l4abTerms.value at R, I, W, b, l4abSingle(R, W, k, a), j with ring, sFn, basis, hj)
+    rw (l4abSingle.value at R, W, k, a, j with ring, ha, hj)
+    rw (l4ab.delta.off at R, j, k, a with ring, ne)
+    have c0 : mvC(R, I, Ring.zero(R)) = Ring.zero(polynomialRing(R, I))
+      unfold mvC
+      exact RingHom.map_zero with ch
+    rw c0
+    exact IsRing.zero_mul with isRingP, (basis with j, hj)
+  have single := l4v.ringSumOver.single at polynomialRing(R, I), W, k,
+    l4abTerms(R, I, W, b, l4abSingle(R, W, k, a)) with polys, finite, hk, vk, vanish
+  have atK : l4abTerms(R, I, W, b, l4abSingle(R, W, k, a))(k) =
+      call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, a), b(k))
+    rw (l4abTerms.value at R, I, W, b, l4abSingle(R, W, k, a), k with ring, sFn, basis, hk)
+    rw (l4abSingle.value at R, W, k, a, k with ring, ha, hk)
+    rw (l4ab.delta.on at R, k, a with ha)
+  refine ⟨l4abBump(R, W, c, k, a), bIn, ?_⟩
+  rw [added, single, atK, ← gEq]
+
+-- Section: One reduction step
+theorem l4ab.reduce.coeff (R I f m b k : Set)
+  requires ring : CommRing(R)
+  requires hf : f ∈ Ring.carrier(polynomialRing(R, I))
+  requires hb : b ∈ Ring.carrier(polynomialRing(R, I))
+  requires hm : m ∈ monomials(I)
+  requires hk : k ∈ monomials(I)
+  shows l4abReduce(R, I, f, m, b)(k) =
+    call2(Ring.add(R), f(k), Ring.neg(R)(call2(Ring.mul(R), f(m), b(k))))
+proof
+  have polys := polynomialRing.comm_ring at R, I with ring
+  have ringP := CommRing.to_ring with polys
+  have fm := polynomialRing.coefficient_mem at R, I, f, m with ring, polys, hf, hm
+  have Cf : mvC(R, I, f(m)) ∈ Ring.carrier(polynomialRing(R, I))
+    unfold mvC
+    exact polynomialConstant.mem at R, I, f(m) with ring, fm
+  have prod : call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, f(m)), b) ∈
+      Ring.carrier(polynomialRing(R, I))
+    exact Ring.mul_mem with ringP, Cf, hb
+  have negIn : Ring.neg(polynomialRing(R, I))(call2(Ring.mul(polynomialRing(R, I)),
+      mvC(R, I, f(m)), b)) ∈ Ring.carrier(polynomialRing(R, I)) by typecheck
+  unfold l4abReduce
+  rw (polynomialRing.coefficient_add at R, I, f, Ring.neg(polynomialRing(R, I))(call2(Ring.mul(polynomialRing(R, I)),
+      mvC(R, I, f(m)), b)), k with ring, polys, hf, negIn, hk)
+  rw (polynomialRing.coefficient_neg at R, I, call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, f(m)), b), k
+    with ring, polys, prod, hk)
+  have mc := mvC.mul_coeff at R, I, f(m), k, b with ring, polys, fm, hk, hb
+  unfold mvCoeff at mc
+  rw mc
+
+-- Subtracting f(m) b at a monomial m of greatest weight w, b with top
+-- monomial m: the weights stay at most w and the monomials of weight w
+-- lose m.
+theorem l4ab.reduce.step (R I wt f m b : Set) (w : Nat)
+  requires ring : CommRing(R)
+  requires wtFn : (wt : monomials(I) → ℕ)
+  requires hf : f ∈ Ring.carrier(polynomialRing(R, I))
+  requires hb : b ∈ Ring.carrier(polynomialRing(R, I))
+  requires below : ∀ k ∈ monomials(I), f(k) ≠ Ring.zero(R) → wt(k) ∈ succ(w)
+  requires hm : m ∈ l4abLevel(R, I, wt, f, w)
+  requires top : l4aaTop(R, I, wt, b, m)
+  shows (∀ k ∈ monomials(I), l4abReduce(R, I, f, m, b)(k) ≠ Ring.zero(R) → wt(k) ∈ succ(w)) ∧
+    l4abLevel(R, I, wt, l4abReduce(R, I, f, m, b), w) ⊆ l4abLevel(R, I, wt, f, w) ∖ {m}
+proof
+  have polys := polynomialRing.comm_ring at R, I with ring
+  have hm2 := hm
+  simp [l4abLevel] at hm2
+  obtain ⟨mI, fm, wm⟩ := hm2
+  obtain ⟨_, bm, bBelow⟩ := top
+  have fmIn := polynomialRing.coefficient_mem at R, I, f, m with ring, polys, hf, mI
+  have wN : ∀ k ∈ monomials(I), Nat(wt(k))
+    intros k hk
+    have v := FunctionBetween.apply_closed with wtFn, hk
+    exact nat.omega.backward with v
+  have atM : l4abReduce(R, I, f, m, b)(m) = Ring.zero(R)
+    rw (l4ab.reduce.coeff at R, I, f, m, b, m with ring, hf, hb, mI, mI)
+    rw bm
+    ring
+  have offB : ∀ k ∈ monomials(I), b(k) = Ring.zero(R) →
+      l4abReduce(R, I, f, m, b)(k) = f(k)
+    intros k hk bk
+    have fk := polynomialRing.coefficient_mem at R, I, f, k with ring, polys, hf, hk
+    rw (l4ab.reduce.coeff at R, I, f, m, b, k with ring, hf, hb, mI, hk)
+    rw bk
+    ring
+  refine ⟨?_, ?_⟩
+  . intros k hk nz
+    have kN := wN with k, hk
+    have mN := wN with m, mI
+    by_cases bk : b(k) = Ring.zero(R)
+    . rw (offB with k, hk, bk) at nz
+      exact below with k, hk, nz
+    . by_cases km : k = m
+      . rw [km, wm]
+        typecheck
+      . have lt := bBelow with k, hk, bk, km
+        rw wm at lt
+        have l1 := (Less.of_membership at wt(k), w) with lt
+        have l2 : wt(k) < succ(w) by arith
+        exact (membership.of_Less at wt(k), succ(w)) with l2
+  . intros k hk
+    simp [l4abLevel] at hk
+    obtain ⟨kI, gk, wk⟩ := hk
+    have km : k ≠ m
+      intro e
+      rw e at gk
+      exact gk with atM
+    have bk : b(k) = Ring.zero(R)
+      by_contra bne
+      have lt := bBelow with k, kI, bne, km
+      rw [wm, wk] at lt
+      exact membership.irreflexive at w with lt
+    rw (offB with k, kI, bk) at gk
+    simp [l4abLevel, kI, gk, wk, km]
+
+-- Section: The descent
+-- At most c + 1 monomials of the top weight w (inner induction on c).
+theorem l4ab.span.level (R I wt W b V : Set) (w c : Nat)
+  requires ring : CommRing(R)
+  requires finW : Finite(W)
+  requires wtFn : (wt : monomials(I) → ℕ)
+  requires basis : ∀ i ∈ W, b(i) ∈ Ring.carrier(polynomialRing(R, I))
+  requires polys : ∀ g ∈ V, g ∈ Ring.carrier(polynomialRing(R, I))
+  requires closed : ∀ g ∈ V, ∀ a ∈ Ring.carrier(R), ∀ j ∈ W,
+    call2(Ring.add(polynomialRing(R, I)), g, Ring.neg(polynomialRing(R, I))(
+      call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, a), b(j)))) ∈ V
+  requires tops : ∀ g ∈ V, ∀ m ∈ monomials(I), g(m) ≠ Ring.zero(R) →
+    (∀ k ∈ monomials(I), g(k) ≠ Ring.zero(R) → wt(m) ∉ wt(k)) →
+    ∃ j ∈ W, l4aaTop(R, I, wt, b(j), m)
+  requires lower : ∀ g ∈ V, (∀ k ∈ monomials(I), g(k) ≠ Ring.zero(R) → wt(k) ∈ w) →
+    l4abSpanned(R, I, W, b, g)
+  shows ∀ f ∈ V, (∀ k ∈ monomials(I), f(k) ≠ Ring.zero(R) → wt(k) ∈ succ(w)) →
+    cardinality(l4abLevel(R, I, wt, f, w)) ∈ succ(c) → l4abSpanned(R, I, W, b, f)
+proof
+  have commP := polynomialRing.comm_ring at R, I with ring
+  have wN : ∀ k ∈ monomials(I), Nat(wt(k))
+    intros k hk
+    have v := FunctionBetween.apply_closed with wtFn, hk
+    exact nat.omega.backward with v
+  have viaLower : ∀ f ∈ V, (∀ k ∈ monomials(I), f(k) ≠ Ring.zero(R) → wt(k) ∈ succ(w)) →
+      ¬(∃ k ∈ monomials(I), f(k) ≠ Ring.zero(R) ∧ wt(k) = w) → l4abSpanned(R, I, W, b, f)
+    intros f hf below none
+    apply lower with f, hf
+    intros k hk fk
+    have kb := below with k, hk, fk
+    have kN := wN with k, hk
+    have l1 := (Less.of_membership at wt(k), succ(w)) with kb
+    by_cases e : wt(k) = w
+    . exfalso
+      apply none
+      exact ⟨k, hk, fk, e⟩
+    . have l2 : wt(k) < w by arith
+      exact (membership.of_Less at wt(k), w) with l2
+  have finLevel : ∀ f ∈ V, Finite(l4abLevel(R, I, wt, f, w))
+    intros f hf
+    have fP := polys with f, hf
+    have fs := mvSupport.finite at R, I, f with ring, commP, fP
+    have sub : l4abLevel(R, I, wt, f, w) ⊆ mvSupport(R, I, f)
+      intros k hk
+      simp [l4abLevel] at hk
+      unfold mvSupport
+      simp [functionSupport, hk]
+    exact Finite.subset with fs, sub
+  induction c with
+  | zero =>
+    intros f hf below card
+    by_cases ex : ∃ k ∈ monomials(I), f(k) ≠ Ring.zero(R) ∧ wt(k) = w
+    . exfalso
+      obtain ⟨m, mI, fm, wm⟩ := ex
+      have mL : m ∈ l4abLevel(R, I, wt, f, w)
+        simp [l4abLevel, mI, fm, wm]
+      have pos := cardinality.ne_zero_of_member with (finLevel with f, hf), mL
+      have fin := finLevel with f, hf
+      have cN := cardinality.nat at l4abLevel(R, I, wt, f, w) with fin
+      have l1 := (Less.of_membership at cardinality(l4abLevel(R, I, wt, f, w)), (1:N)) with card
+      arith
+    . exact viaLower with f, hf, below, ex
+  | succ(c1) using ih =>
+    intros f hf below card
+    by_cases ex : ∃ k ∈ monomials(I), f(k) ≠ Ring.zero(R) ∧ wt(k) = w
+    . obtain ⟨m, mI, fm, wm⟩ := ex
+      have mL : m ∈ l4abLevel(R, I, wt, f, w)
+        simp [l4abLevel, mI, fm, wm]
+      have greatest : ∀ k ∈ monomials(I), f(k) ≠ Ring.zero(R) → wt(m) ∉ wt(k)
+        intros k hk fk bad
+        have kb := below with k, hk, fk
+        have kN := wN with k, hk
+        rw wm at bad
+        have l1 := (Less.of_membership at wt(k), succ(w)) with kb
+        have l2 := (Less.of_membership at w, wt(k)) with bad
+        arith
+      obtain ⟨j, hj, top⟩ := tops with f, hf, m, mI, fm, greatest
+      have fP := polys with f, hf
+      have bj := basis with j, hj
+      obtain ⟨gBelow, gLevel⟩ := l4ab.reduce.step at R, I, wt, f, m, b(j), w
+        with ring, wtFn, fP, bj, below, mL, top
+      have fmIn := polynomialRing.coefficient_mem at R, I, f, m with ring, commP, fP, mI
+      have gV : l4abReduce(R, I, f, m, b(j)) ∈ V
+        unfold l4abReduce
+        exact closed with f, hf, f(m), fmIn, j, hj
+      have finF := finLevel with f, hf
+      have finG := finLevel with l4abReduce(R, I, f, m, b(j)), gV
+      have rem := cardinality.remove_add_one with finF, mL
+      have finR := Finite.subset with finF, (difference.subset_left at l4abLevel(R, I, wt, f, w), {m})
+      have mono := cardinality.monotone with finR, gLevel
+      have cF := cardinality.nat at l4abLevel(R, I, wt, f, w) with finF
+      have cG := cardinality.nat at l4abLevel(R, I, wt, l4abReduce(R, I, f, m, b(j)), w) with finG
+      have l1 := (Less.of_membership at cardinality(l4abLevel(R, I, wt, f, w)), succ(succ(c1))) with card
+      have cR := cardinality.nat at l4abLevel(R, I, wt, f, w) ∖ {m} with finR
+      have l2 : cardinality(l4abLevel(R, I, wt, l4abReduce(R, I, f, m, b(j)), w)) < succ(c1)
+        arith
+      have cardG := (membership.of_Less at cardinality(l4abLevel(R, I, wt, l4abReduce(R, I, f, m, b(j)), w)), succ(c1)) with l2
+      have sg := ih with l4abReduce(R, I, f, m, b(j)), gV, gBelow, cardG
+      have back := l4ab.spanned.add_term at R, I, W, b, l4abReduce(R, I, f, m, b(j)), f(m), j
+        with ring, finW, basis, sg, fmIn, hj
+      have Cf : mvC(R, I, f(m)) ∈ Ring.carrier(polynomialRing(R, I))
+        unfold mvC
+        exact polynomialConstant.mem at R, I, f(m) with ring, fmIn
+      have eq : call2(Ring.add(polynomialRing(R, I)), l4abReduce(R, I, f, m, b(j)),
+          call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, f(m)), b(j))) = f
+        unfold l4abReduce
+        ring
+      rw eq at back
+      exact back
+    . exact viaLower with f, hf, below, ex
+
+-- All weights below w (outer induction on w).
+theorem l4ab.span.below (R I wt W b V : Set) (w : Nat)
+  requires ring : CommRing(R)
+  requires finW : Finite(W)
+  requires wtFn : (wt : monomials(I) → ℕ)
+  requires basis : ∀ i ∈ W, b(i) ∈ Ring.carrier(polynomialRing(R, I))
+  requires polys : ∀ g ∈ V, g ∈ Ring.carrier(polynomialRing(R, I))
+  requires closed : ∀ g ∈ V, ∀ a ∈ Ring.carrier(R), ∀ j ∈ W,
+    call2(Ring.add(polynomialRing(R, I)), g, Ring.neg(polynomialRing(R, I))(
+      call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, a), b(j)))) ∈ V
+  requires tops : ∀ g ∈ V, ∀ m ∈ monomials(I), g(m) ≠ Ring.zero(R) →
+    (∀ k ∈ monomials(I), g(k) ≠ Ring.zero(R) → wt(m) ∉ wt(k)) →
+    ∃ j ∈ W, l4aaTop(R, I, wt, b(j), m)
+  shows ∀ f ∈ V, (∀ k ∈ monomials(I), f(k) ≠ Ring.zero(R) → wt(k) ∈ w) →
+    l4abSpanned(R, I, W, b, f)
+proof
+  have commP := polynomialRing.comm_ring at R, I with ring
+  induction w with
+  | zero =>
+    intros f hf below
+    have fP := polys with f, hf
+    have zP : Ring.zero(polynomialRing(R, I)) ∈ Ring.carrier(polynomialRing(R, I)) by typecheck
+    have fz : f = Ring.zero(polynomialRing(R, I))
+      apply polynomialRing.ext at R, I, f, Ring.zero(polynomialRing(R, I)) with ring, commP, fP, zP
+      intros m hm
+      rw (polynomialRing.coefficient_zero at R, I, m with ring, commP, hm)
+      by_contra ne
+      have bad := below with m, hm, ne
+      have v := FunctionBetween.apply_closed with wtFn, hm
+      have mN := nat.omega.backward with v
+      have l := (Less.of_membership at wt(m), (0:N)) with bad
+      arith
+    rw fz
+    exact l4ab.spanned.zero at R, I, W, b with ring, finW, basis
+  | succ(w1) using ih =>
+    intros f hf below
+    have fP := polys with f, hf
+    have fs := mvSupport.finite at R, I, f with ring, commP, fP
+    have sub : l4abLevel(R, I, wt, f, w1) ⊆ mvSupport(R, I, f)
+      intros k hk
+      simp [l4abLevel] at hk
+      unfold mvSupport
+      simp [functionSupport, hk]
+    have fin := Finite.subset with fs, sub
+    have cN := cardinality.nat at l4abLevel(R, I, wt, f, w1) with fin
+    have inner := l4ab.span.level at R, I, wt, W, b, V, w1, cardinality(l4abLevel(R, I, wt, f, w1))
+      with ring, finW, wtFn, basis, polys, closed, tops, ih
+    have self : cardinality(l4abLevel(R, I, wt, f, w1)) ∈ succ(cardinality(l4abLevel(R, I, wt, f, w1)))
+      typecheck
+    exact inner with f, hf, below, self
+
+-- Spanning by top monomials: every member of V is a combination of the b_j.
+theorem l4ab.top.span (R I wt W b V f : Set)
+  requires ring : CommRing(R)
+  requires finW : Finite(W)
+  requires wtFn : (wt : monomials(I) → ℕ)
+  requires basis : ∀ i ∈ W, b(i) ∈ Ring.carrier(polynomialRing(R, I))
+  requires polys : ∀ g ∈ V, g ∈ Ring.carrier(polynomialRing(R, I))
+  requires closed : ∀ g ∈ V, ∀ a ∈ Ring.carrier(R), ∀ j ∈ W,
+    call2(Ring.add(polynomialRing(R, I)), g, Ring.neg(polynomialRing(R, I))(
+      call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, a), b(j)))) ∈ V
+  requires tops : ∀ g ∈ V, ∀ m ∈ monomials(I), g(m) ≠ Ring.zero(R) →
+    (∀ k ∈ monomials(I), g(k) ≠ Ring.zero(R) → wt(m) ∉ wt(k)) →
+    ∃ j ∈ W, l4aaTop(R, I, wt, b(j), m)
+  requires hf : f ∈ V
+  shows l4abSpanned(R, I, W, b, f)
+proof
+  have commP := polynomialRing.comm_ring at R, I with ring
+  have fP := polys with f, hf
+  have fs := mvSupport.finite at R, I, f with ring, commP, fP
+  have supSub : mvSupport(R, I, f) ⊆ monomials(I)
+    intros k hk
+    unfold mvSupport at hk
+    exact functionSupport.subset at f, monomials(I), Ring.zero(R) with hk
+  have finImage := Finite.function_image at monomials(I), ℕ, wt, mvSupport(R, I, f)
+    with wtFn, fs, supSub
+  have naturals : functionImage(wt, mvSupport(R, I, f), ℕ) ⊆ ℕ
+    intros r hr
+    have h := functionImage.membership.forward with hr
+    exact h.left
+  obtain ⟨B, BNat, bounded⟩ := Finite.naturals_bounded with naturals, finImage
+  have all := l4ab.span.below at R, I, wt, W, b, V, succ(B)
+    with ring, finW, wtFn, basis, polys, closed, tops
+  apply all with f, hf
+  intros k hk fk
+  have kS : k ∈ mvSupport(R, I, f)
+    unfold mvSupport
+    simp [functionSupport, hk, fk]
+  have img : wt(k) ∈ functionImage(wt, mvSupport(R, I, f), ℕ)
+    have v := FunctionBetween.apply_closed with wtFn, hk
+    apply functionImage.membership.backward
+    exact ⟨v, k, kS, rfl⟩
+  exact bounded with wt(k), img
