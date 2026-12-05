@@ -39,6 +39,10 @@ def tkL2abFejer (N : Nat, Y : Real) : Set :=
 def tkL2abFejerProd (H : Set, N : Nat, A : Real) : Set :=
   { (T, R[H(T) * tkL2abFejer(N, R[A - T])]) | T ∈ ℝ }
 
+-- k ↦ |c_k| + |s_k| over ℤ.
+def tkL2abModSum (H : Set) : Set :=
+  { (k, R[abs(tkL2abCosCoeff(H, realInt(k))) + abs(tkL2abSinCoeff(H, realInt(k)))]) | k ∈ ℤ }
+
 def tkL2abFejerKer (N : Nat, A : Real) : Set := { (T, tkL2abFejer(N, R[A - T])) | T ∈ ℝ }
 
 -- b_m = c_m cos(2πma) + s_m sin(2πma) on ℕ, its shift m ↦ b_{m+1}, and the
@@ -71,6 +75,28 @@ proof
   have f := tkL2abBShift.function at H, A
   have seq : RealSequence(tkL2abBShift(H, A)) by exact f
   typecheck
+
+theorem tkL2abModSum.apply (H n : Set)
+  requires index : n ∈ ℤ
+  shows tkL2abModSum(H)(n) = R[abs(tkL2abCosCoeff(H, realInt(n))) + abs(tkL2abSinCoeff(H, realInt(n)))]
+proof
+  have edge : (n, R[abs(tkL2abCosCoeff(H, realInt(n))) + abs(tkL2abSinCoeff(H, realInt(n)))]) ∈ tkL2abModSum(H)
+    apply tkL2abModSum.membership.backward
+    exact ⟨n, index, rfl⟩
+  have pairs : ∀ q ∈ tkL2abModSum(H), ∃ a1, ∃ b1, q = (a1, b1)
+    intros q hq
+    obtain ⟨w0, hw, pEq⟩ := tkL2abModSum.membership.forward with hq
+    rw ← pEq
+    exact ⟨w0, R[abs(tkL2abCosCoeff(H, realInt(w0))) + abs(tkL2abSinCoeff(H, realInt(w0)))], rfl⟩
+  have functional : ∀ a1, ∀ b1, ∀ c1, (a1, b1) ∈ tkL2abModSum(H) →
+      (a1, c1) ∈ tkL2abModSum(H) → b1 = c1
+    intros a1 b1 c1 hv hz
+    obtain ⟨w1, hw1, vEq⟩ := tkL2abModSum.membership.forward with hv
+    obtain ⟨w2, hw2, zEq⟩ := tkL2abModSum.membership.forward with hz
+    obtain ⟨wa, vv⟩ := orderedPair.injective with vEq
+    obtain ⟨wb, zz⟩ := orderedPair.injective with zEq
+    rw [← vv, ← zz, wa, ← wb]
+  exact pairGraph.apply with pairs, functional, edge
 
 -- Section: The Fejér means
 -- ∫_[0,1) H(t) N K_N(a − t) dt = N b_0 + 2 Σ_{n<N} Σ_{m=1}^{n} b_m.
@@ -196,14 +222,134 @@ proof
   rw e3
   linarith
 
+-- c_{−w} = c_w and s_{−w} = −s_w.
+theorem tkL2ab.coeff.neg (H : Set, W : Real)
+  requires values : ∀ T ∈ ℝ, H(T) ∈ ℝ
+  shows tkL2abCosCoeff(H, R[-W]) = tkL2abCosCoeff(H, W) ∧
+    tkL2abSinCoeff(H, R[-W]) = R[-tkL2abSinCoeff(H, W)]
+proof
+  have carrier := realMeasurableSpace.carrier
+  have cosEq : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+      tkL2vCosIntegrand(H, R[-W])(x) = tkL2vCosIntegrand(H, W)(x)
+    intros x hx
+    rw carrier at hx
+    rw [(tkL2vCosIntegrand.apply at H, R[-W], x with hx), (tkL2vCosIntegrand.apply at H, W, x with hx)]
+    have e : R[2 * realPi * -W * x] = R[-(2 * realPi * W * x)] by ring
+    rw [e, realCos.neg]
+  have sinEq : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+      tkL2vSinIntegrand(H, R[-W])(x) = R[R[-1] * tkL2vSinIntegrand(H, W)(x)]
+    intros x hx
+    rw carrier at hx
+    rw [(tkL2vSinIntegrand.apply at H, R[-W], x with hx), (tkL2vSinIntegrand.apply at H, W, x with hx)]
+    have e : R[2 * realPi * -W * x] = R[-(2 * realPi * W * x)] by ring
+    rw [e, realSin.neg]
+    have hR := values with x, hx
+    ring
+  have sinValues : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace), tkL2vSinIntegrand(H, W)(x) ∈ ℝ
+    intros x hx
+    rw carrier at hx
+    rw tkL2vSinIntegrand.apply at H, W, x with hx
+    have hR := values with x, hx
+    typecheck
+  have c := realMeasureIntegral.boch_congr at realMeasurableSpace, restrictMeasure(realMeasurableSpace, realVolume, tkL2abUnit), tkL2vCosIntegrand(H, R[-W]), tkL2vCosIntegrand(H, W) with cosEq
+  have d := realMeasureIntegral.const_mul at realMeasurableSpace, restrictMeasure(realMeasurableSpace, realVolume, tkL2abUnit), tkL2vSinIntegrand(H, W), tkL2vSinIntegrand(H, R[-W]), R[-1] with sinEq, sinValues
+  unfold tkL2abCosCoeff
+  unfold tkL2abSinCoeff
+  unfold realSetIntegral
+  rw [c, d]
+  constructor
+  . rfl
+  . have r := realMeasureIntegral.member at realMeasurableSpace, restrictMeasure(realMeasurableSpace, realVolume, tkL2abUnit), tkL2vSinIntegrand(H, W)
+    ring
+
 -- The symmetric sum: with c_{−m} = c_m, s_{−m} = −s_m, the Fourier series
 -- over ℤ sums to b_0 + 2 lim_n Σ_{m=1}^{n} b_m.
 theorem tkL2ab.fourier.symmetric (H : Set, A : Real)
+  requires values : ∀ T ∈ ℝ, H(T) ∈ ℝ
   requires cosSummable : RealSummable(tkL2abCosModuli(H), ℤ)
   requires sinSummable : RealSummable(tkL2abSinModuli(H), ℤ)
   shows ∃ L ∈ ℝ, ConvergesTo(tkL2abBPartial(H, A), L) ∧
     RealHasSum(tkL2abFourierTerms(H, A), ℤ, R[tkL2abBSeq(H, A)(zero) + 2 * L])
 proof
+  have top := realAdditiveGroup.topological
+  have abelian := realAdditiveGroup.abelian
+  have hausdorff := GRH.Topology.Sums.realLine.hausdorff
+  have cR : ∀ W ∈ ℝ, tkL2abCosCoeff(H, W) ∈ ℝ
+    intros W hW
+    unfold tkL2abCosCoeff
+    unfold realSetIntegral
+    exact realMeasureIntegral.member
+  have sR : ∀ W ∈ ℝ, tkL2abSinCoeff(H, W) ∈ ℝ
+    intros W hW
+    unfold tkL2abSinCoeff
+    unfold realSetIntegral
+    exact realMeasureIntegral.member
+  have fValues : ∀ k ∈ ℤ, tkL2abFourierTerms(H, A)(k) ∈ ℝ
+    intros k hk
+    rw tkL2abFourierTerms.apply at H, A, k with hk
+    have kR : realInt(k) ∈ ℝ by typecheck
+    have c1 := cR with realInt(k), kR
+    have s1 := sR with realInt(k), kR
+    typecheck
+  -- the majorant k ↦ |c_k| + |s_k|
+  have cmV : ∀ k ∈ ℤ, tkL2abCosModuli(H)(k) ∈ ℝ
+    intros k hk
+    rw tkL2abCosModuli.apply at H, k with hk
+    have kR : realInt(k) ∈ ℝ by typecheck
+    have c1 := cR with realInt(k), kR
+    typecheck
+  have smV : ∀ k ∈ ℤ, tkL2abSinModuli(H)(k) ∈ ℝ
+    intros k hk
+    rw tkL2abSinModuli.apply at H, k with hk
+    have kR : realInt(k) ∈ ℝ by typecheck
+    have s1 := sR with realInt(k), kR
+    typecheck
+  have cHas0 := tsum.hasSum with top, abelian, hausdorff, cosSummable
+  have sHas0 := tsum.hasSum with top, abelian, hausdorff, sinSummable
+  have cHas : RealHasSum(tkL2abCosModuli(H), ℤ, realTsum(tkL2abCosModuli(H), ℤ))
+    unfold realTsum
+    exact cHas0
+  have sHas : RealHasSum(tkL2abSinModuli(H), ℤ, realTsum(tkL2abSinModuli(H), ℤ))
+    unfold realTsum
+    exact sHas0
+  have c2 := RealHasSum.real with cHas
+  have s2 := RealHasSum.real with sHas
+  have msEq : ∀ k ∈ ℤ, tkL2abModSum(H)(k) = R[tkL2abCosModuli(H)(k) + tkL2abSinModuli(H)(k)]
+    intros k hk
+    rw [(tkL2abModSum.apply at H, k with hk), (tkL2abCosModuli.apply at H, k with hk), (tkL2abSinModuli.apply at H, k with hk)]
+  have mHas := tkL2ab.realHasSum.add with cmV, smV, msEq, cHas, sHas
+  have mIn := RealHasSum.real with mHas
+  have mSummable : RealSummable(tkL2abModSum(H), ℤ)
+    unfold RealSummable
+    unfold SummableFamily
+    rw realAdditiveGroup.carrier
+    exact ⟨R[realTsum(tkL2abCosModuli(H), ℤ) + realTsum(tkL2abSinModuli(H), ℤ)], mIn, mHas⟩
+  have mV : ∀ k ∈ ℤ, tkL2abModSum(H)(k) ∈ ℝ
+    intros k hk
+    rw msEq with k, hk
+    have a := cmV with k, hk
+    have b := smV with k, hk
+    typecheck
+  have bound : ∀ k ∈ ℤ, abs(tkL2abFourierTerms(H, A)(k)) ≤ tkL2abModSum(H)(k)
+    intros k hk
+    rw [(tkL2abFourierTerms.apply at H, A, k with hk), (tkL2abModSum.apply at H, k with hk)]
+    have kR : realInt(k) ∈ ℝ by typecheck
+    have c1 := cR with realInt(k), kR
+    have s1 := sR with realInt(k), kR
+    have tri := abs.triangle at R[tkL2abCosCoeff(H, realInt(k)) * realCos(R[2 * realPi * realInt(k) * A])], R[tkL2abSinCoeff(H, realInt(k)) * realSin(R[2 * realPi * realInt(k) * A])]
+    rw [abs.mul, abs.mul] at tri
+    have w1 := realCos.abs_le_one at R[2 * realPi * realInt(k) * A]
+    have w2 := realSin.abs_le_one at R[2 * realPi * realInt(k) * A]
+    have n1 := abs.nonnegative at tkL2abCosCoeff(H, realInt(k))
+    have n2 := abs.nonnegative at tkL2abSinCoeff(H, realInt(k))
+    have p1 := realLe.mul_left_of_nonnegative at abs(realCos(R[2 * realPi * realInt(k) * A])), R[1], abs(tkL2abCosCoeff(H, realInt(k))) with w1, n1
+    have p2 := realLe.mul_left_of_nonnegative at abs(realSin(R[2 * realPi * realInt(k) * A])), R[1], abs(tkL2abSinCoeff(H, realInt(k))) with w2, n2
+    have e1 : R[abs(tkL2abCosCoeff(H, realInt(k))) * 1] = abs(tkL2abCosCoeff(H, realInt(k))) by ring
+    have e2 : R[abs(tkL2abSinCoeff(H, realInt(k))) * 1] = abs(tkL2abSinCoeff(H, realInt(k))) by ring
+    rw e1 at p1
+    rw e2 at p2
+    linarith
+  obtain ⟨P, pR, Q, qR, natHas, negHas, tHas⟩ := tkL2ab.int_halves at tkL2abFourierTerms(H, A), tkL2abModSum(H) with fValues, mV, bound, mSummable
   sorry
 
 -- Section: The pointwise Fourier series
@@ -217,7 +363,11 @@ theorem tkL2ab.fourier.pointwise (H : Set, A : Real)
   requires sinSummable : RealSummable(tkL2abSinModuli(H), ℤ)
   shows RealHasSum(tkL2abFourierTerms(H, A), ℤ, H(A))
 proof
-  obtain ⟨L, lR, conv, hasSum⟩ := tkL2ab.fourier.symmetric at H, A with cosSummable, sinSummable
+  have values : ∀ T ∈ ℝ, H(T) ∈ ℝ
+    intros T hT
+    obtain ⟨hF, _⟩ := continuous
+    exact FunctionBetween.apply_closed with hF, hT
+  obtain ⟨L, lR, conv, hasSum⟩ := tkL2ab.fourier.symmetric at H, A with values, cosSummable, sinSummable
   have zN : zero ∈ ℕ by typecheck
   have bf := tkL2abBSeq.function at H, A
   have b0R := FunctionBetween.apply_closed with bf, zN
