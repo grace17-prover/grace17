@@ -19,21 +19,25 @@ section TkL2abFourier
 notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
 
 -- Section: The Fejér kernel
--- j ↦ cos(2πjy) and j ↦ sin(2πjy) on ℕ.
-defgraph tkL2abCosWaves (Y : Real) (j ∈ ℕ) : ℝ := realCos(R[2 * realPi * realNat(j) * Y])
+-- j ↦ cos(2π(j + 1)y) on ℕ, the Dirichlet kernels
+-- D_n(y) = 1 + 2 Σ_{m=1}^{n} cos(2πmy), and N K_N(y) = Σ_{n<N} D_n(y).
+defgraph tkL2abCosWaves (Y : Real) (j ∈ ℕ) : ℝ := realCos(R[2 * realPi * realNat(succ(j)) * Y])
 proof
   have jN := natural.member at j with member
   typecheck
 
-defgraph tkL2abSinWaves (Y : Real) (j ∈ ℕ) : ℝ := realSin(R[2 * realPi * realNat(j) * Y])
+defgraph tkL2abDirichlet (Y : Real) (n ∈ ℕ) : ℝ := R[1 + 2 * realPartialSum(tkL2abCosWaves(Y), n)]
 proof
-  have jN := natural.member at j with member
+  have jN := natural.member at n with member
+  have f := tkL2abCosWaves.function at Y
+  have seq : RealSequence(tkL2abCosWaves(Y)) by exact f
   typecheck
 
--- N K_N(y) = |Σ_{j<N} e(jy)|² = (Σ_{j<N} cos 2πjy)² + (Σ_{j<N} sin 2πjy)².
-def tkL2abFejer (N : Nat, Y : Real) : Set :=
-  R[realPartialSum(tkL2abCosWaves(Y), N) * realPartialSum(tkL2abCosWaves(Y), N) +
-    realPartialSum(tkL2abSinWaves(Y), N) * realPartialSum(tkL2abSinWaves(Y), N)]
+def tkL2abFejer (N : Nat, Y : Real) : Set := realPartialSum(tkL2abDirichlet(Y), N)
+
+-- t ↦ H(t) D_n(a − t).
+def tkL2abDirProd (H : Set, N : Nat, A : Real) : Set :=
+  { (T, R[H(T) * tkL2abDirichlet(R[A - T])(N)]) | T ∈ ℝ }
 
 -- t ↦ H(t) N K_N(a − t) and t ↦ N K_N(a − t).
 def tkL2abFejerProd (H : Set, N : Nat, A : Real) : Set :=
@@ -97,6 +101,142 @@ proof
     obtain ⟨wb, zz⟩ := orderedPair.injective with zEq
     rw [← vv, ← zz, wa, ← wb]
   exact pairGraph.apply with pairs, functional, edge
+
+-- Section: Linear algebra of integrals over [0, 1)
+-- t ↦ c f(t) is measurable for measurable f.
+theorem tkL2ab.scaled.measurable (f : Set, c : Real)
+  requires measurable : Measurable(f, realMeasurableSpace, realMeasurableSpace)
+  shows Measurable(tkL2xScaledMap(c, f), realMeasurableSpace, realMeasurableSpace)
+proof
+  have space := realMeasurableSpace.space
+  have cC : c ∈ MeasurableSpace.carrier(realMeasurableSpace)
+    rw realMeasurableSpace.carrier
+    typecheck
+  have const : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace), constantOn(ℝ, c)(x) = c
+    intros x hx
+    rw realMeasurableSpace.carrier at hx
+    exact constantOn.apply with hx
+  have cM := Measurable.constant at constantOn(ℝ, c), realMeasurableSpace, realMeasurableSpace, c with space, space, cC, const
+  have product : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+      tkL2xScaledMap(c, f)(x) = R[constantOn(ℝ, c)(x) * f(x)]
+    intros x hx
+    have xR := hx
+    rw realMeasurableSpace.carrier at xR
+    rw [(tkL2xScaledMap.apply at c, f, x with xR), (constantOn.apply at ℝ, c, x with xR)]
+  exact Measurable.real_mul with cM, measurable, product
+
+-- A measurable map bounded by B has an integrable cut, bounded by B 1_[0,1).
+theorem tkL2ab.cut.integrable (f : Set, B : Real)
+  requires measurable : Measurable(f, realMeasurableSpace, realMeasurableSpace)
+  requires bound : ∀ T ∈ ℝ, abs(f(T)) ≤ B
+  shows RealIntegrable(realMeasurableSpace, realVolume, tkL2abCut(f))
+proof
+  have zR : R[0] ∈ ℝ by typecheck
+  have b0 := bound with R[0], zR
+  have zC : R[0] ∈ MeasurableSpace.carrier(realMeasurableSpace)
+    rw realMeasurableSpace.carrier
+    exact zR
+  have f0R := Measurable.boch_value at f, realMeasurableSpace, R[0] with measurable, zC
+  have a0 := abs.nonnegative at f(R[0])
+  have bN : R[0] ≤ B by linarith
+  have mc := tkL2abCut.measurable with measurable
+  have unitEq : tkL2abUnit = realIco(realZero, realOne)
+    unfold tkL2abUnit
+    rfl
+  have cb : ∀ T ∈ ℝ, abs(tkL2abCut(f)(T)) ≤ R[B * tkL2abInd(realIco(realZero, realOne))(T)]
+    intros T hT
+    rw tkL2abCut.apply at f, T with hT
+    rw unitEq
+    obtain ⟨inn, out⟩ := tkL2abInd.values at realIco(realZero, realOne), T with hT
+    have tC : T ∈ MeasurableSpace.carrier(realMeasurableSpace)
+      rw realMeasurableSpace.carrier
+      exact hT
+    have fR := Measurable.boch_value at f, realMeasurableSpace, T with measurable, tC
+    by_cases h : T ∈ realIco(realZero, realOne)
+    . rw (inn with h)
+      have e1 : R[f(T) * 1] = f(T) by ring
+      have e2 : R[B * 1] = B by ring
+      rw [e1, e2]
+      exact bound with T, hT
+    . rw (out with h)
+      have e1 : R[f(T) * 0] = R[0] by ring
+      have e2 : R[B * 0] = R[0] by ring
+      rw [e1, e2, abs.zero]
+      linarith
+  have order : realZero ≤ realOne by linarith
+  obtain ⟨i, _, _⟩ := tkL2ab.dominated_piece at tkL2abCut(f), realZero, realOne, B with mc, bN, order, cb
+  exact i
+
+-- ∫_[0,1) (a f + b g) = a ∫_[0,1) f + b ∫_[0,1) g for bounded measurable f, g.
+theorem tkL2ab.unit.linear (f g h : Set, a b B C : Real)
+  requires measurableF : Measurable(f, realMeasurableSpace, realMeasurableSpace)
+  requires measurableG : Measurable(g, realMeasurableSpace, realMeasurableSpace)
+  requires boundF : ∀ T ∈ ℝ, abs(f(T)) ≤ B
+  requires boundG : ∀ T ∈ ℝ, abs(g(T)) ≤ C
+  requires combo : ∀ T ∈ ℝ, h(T) = R[a * f(T) + b * g(T)]
+  shows Measurable(h, realMeasurableSpace, realMeasurableSpace) ∧
+    (∀ T ∈ ℝ, abs(h(T)) ≤ R[abs(a) * B + abs(b) * C]) ∧
+    realSetIntegral(realMeasurableSpace, realVolume, h, tkL2abUnit) =
+      R[a * realSetIntegral(realMeasurableSpace, realVolume, f, tkL2abUnit) +
+        b * realSetIntegral(realMeasurableSpace, realVolume, g, tkL2abUnit)]
+proof
+  have carrier := realMeasurableSpace.carrier
+  have saM := tkL2ab.scaled.measurable at f, a with measurableF
+  have sbM := tkL2ab.scaled.measurable at g, b with measurableG
+  have hsum : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+      h(x) = R[tkL2xScaledMap(a, f)(x) + tkL2xScaledMap(b, g)(x)]
+    intros x hx
+    rw carrier at hx
+    rw [(combo with x, hx), (tkL2xScaledMap.apply at a, f, x with hx), (tkL2xScaledMap.apply at b, g, x with hx)]
+  have hM := Measurable.real_add with saM, sbM, hsum
+  have hB : ∀ T ∈ ℝ, abs(h(T)) ≤ R[abs(a) * B + abs(b) * C]
+    intros T hT
+    have tC : T ∈ MeasurableSpace.carrier(realMeasurableSpace)
+      rw carrier
+      exact hT
+    have fR := Measurable.boch_value at f, realMeasurableSpace, T with measurableF, tC
+    have gR := Measurable.boch_value at g, realMeasurableSpace, T with measurableG, tC
+    rw combo with T, hT
+    have tri := abs.triangle at R[a * f(T)], R[b * g(T)]
+    rw [abs.mul, abs.mul] at tri
+    have an := abs.nonnegative at a
+    have bn := abs.nonnegative at b
+    have p1 := realLe.mul_left_of_nonnegative at abs(f(T)), B, abs(a) with (boundF with T, hT), an
+    have p2 := realLe.mul_left_of_nonnegative at abs(g(T)), C, abs(b) with (boundG with T, hT), bn
+    linarith
+  -- through the cuts
+  have cf := tkL2ab.cut.integrable at f, B with measurableF, boundF
+  have cg := tkL2ab.cut.integrable at g, C with measurableG, boundG
+  have aR : a ∈ ℝ by typecheck
+  have bR : b ∈ ℝ by typecheck
+  have pa : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+      tkL2xScaledMap(a, tkL2abCut(f))(x) = R[a * tkL2abCut(f)(x)]
+    intros x hx
+    rw carrier at hx
+    exact tkL2xScaledMap.apply at a, tkL2abCut(f), x with hx
+  have pb : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+      tkL2xScaledMap(b, tkL2abCut(g))(x) = R[b * tkL2abCut(g)(x)]
+    intros x hx
+    rw carrier at hx
+    exact tkL2xScaledMap.apply at b, tkL2abCut(g), x with hx
+  obtain ⟨ia, ea⟩ := RealIntegrable.boch_const_mul at realMeasurableSpace, realVolume, tkL2abCut(f), tkL2xScaledMap(a, tkL2abCut(f)), a with cf, aR, pa
+  obtain ⟨ib, eb⟩ := RealIntegrable.boch_const_mul at realMeasurableSpace, realVolume, tkL2abCut(g), tkL2xScaledMap(b, tkL2abCut(g)), b with cg, bR, pb
+  have csum : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+      tkL2abCut(h)(x) = R[tkL2xScaledMap(a, tkL2abCut(f))(x) + tkL2xScaledMap(b, tkL2abCut(g))(x)]
+    intros x hx
+    rw carrier at hx
+    have iR := tkL2abInd.real at tkL2abUnit, x with hx
+    have xC : x ∈ MeasurableSpace.carrier(realMeasurableSpace)
+      rw carrier
+      exact hx
+    have fR := Measurable.boch_value at f, realMeasurableSpace, x with measurableF, xC
+    have gR := Measurable.boch_value at g, realMeasurableSpace, x with measurableG, xC
+    rw [(tkL2abCut.apply at h, x with hx), (tkL2xScaledMap.apply at a, tkL2abCut(f), x with hx), (tkL2xScaledMap.apply at b, tkL2abCut(g), x with hx), (tkL2abCut.apply at f, x with hx), (tkL2abCut.apply at g, x with hx), (combo with x, hx)]
+    ring
+  have addEq := realMeasureIntegral.add with ia, ib, csum
+  rw [ea, eb] at addEq
+  rw [(tkL2ab.cut.integral with hM), (tkL2ab.cut.integral with measurableF), (tkL2ab.cut.integral with measurableG)]
+  exact ⟨hM, hB, addEq⟩
 
 -- Section: The Fejér means
 -- ∫_[0,1) H(t) N K_N(a − t) dt = N b_0 + 2 Σ_{n<N} Σ_{m=1}^{n} b_m.
