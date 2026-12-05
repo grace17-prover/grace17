@@ -367,7 +367,7 @@ graph TD
 | GRH.Analytic.LandauTools | 12 | 12 | 0 |
 | GRH.Analytic.Legendre | 17 | 17 | 0 |
 | GRH.Analytic.PolyaVinogradov | 2 | 1 | 1 |
-| GRH.Analytic.Primes | 4 | 3 | 1 |
+| GRH.Analytic.Primes | 4 | 4 | 0 |
 | GRH.Analytic.QuadraticTwist | 28 | 28 | 0 |
 | GRH.Analytic.QuadraticTwist.Counting | 4 | 4 | 0 |
 | GRH.Analytic.QuadraticTwist.Jacobi | 13 | 13 | 0 |
@@ -388,6 +388,7 @@ graph TD
 | GRH.Analytic.TkL2acPolyaTools | 33 | 33 | 0 |
 | GRH.Analytic.TkL2adNearOne | 23 | 23 | 0 |
 | GRH.Analytic.TkL2adPrimeWindow | 123 | 123 | 0 |
+| GRH.Analytic.TkL2aeDeriv | 22 | 22 | 0 |
 | GRH.Analytic.TkL2bRpowMellin | 9 | 9 | 0 |
 | GRH.Analytic.TkL2nPoissonSums | 47 | 47 | 0 |
 | GRH.Analytic.TkL2sMaxModulus | 34 | 34 | 0 |
@@ -430,7 +431,7 @@ graph TD
 | GRH.Cohomology.TestSpaces | 16 | 0 | 16 |
 | GRH.Cyclotomic.Stickelberger | 5 | 0 | 5 |
 | GRH.Cyclotomic.Voronoi | 4 | 0 | 4 |
-| GRH.Cyclotomy.Fields | 34 | 29 | 5 |
+| GRH.Cyclotomy.Fields | 43 | 39 | 4 |
 | GRH.Cyclotomy.RootsOfUnity | 110 | 109 | 1 |
 | GRH.DirichletCharacter | 188 | 188 | 0 |
 | GRH.DiscreteSeries.Basic | 10 | 0 | 10 |
@@ -473,6 +474,7 @@ graph TD
 | GRH.General.Algebra.GeneralisedIndex | 13 | 0 | 13 |
 | GRH.General.Algebra.InertResidue | 5 | 0 | 5 |
 | GRH.General.Algebra.IntValued | 1 | 0 | 1 |
+| GRH.General.Algebra.PolyReduction | 8 | 8 | 0 |
 | GRH.General.Algebra.RingActions | 16 | 0 | 16 |
 | GRH.General.Algebra.TangentNakayama | 2 | 0 | 2 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 0 | 28 |
@@ -521,7 +523,7 @@ graph TD
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
-| GRH.General.NumberTheory.QuadCyclotomicGalois | 41 | 40 | 1 |
+| GRH.General.NumberTheory.QuadCyclotomicGalois | 45 | 45 | 0 |
 | GRH.General.NumberTheory.QuadField | 18 | 1 | 17 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ReducedForms | 5 | 5 | 0 |
@@ -532,19 +534,20 @@ graph TD
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
 | GRH.General.PadicPlace | 4 | 1 | 3 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
-| GRH.GLn.Branching | 7 | 0 | 7 |
+| GRH.GLn.Branching | 7 | 1 | 6 |
 | GRH.GLn.DetRegular | 22 | 22 | 0 |
-| GRH.GLn.Dual | 3 | 0 | 3 |
+| GRH.GLn.Dual | 3 | 1 | 2 |
 | GRH.GLn.FockAdjoint | 33 | 33 | 0 |
 | GRH.GLn.GramEval | 25 | 25 | 0 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
 | GRH.GLn.MinorWeight | 9 | 9 | 0 |
+| GRH.GLn.PlaceSplit | 129 | 129 | 0 |
 | GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 214 | 202 | 12 |
+| GRH.GLn.SchurModule | 213 | 203 | 10 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
-| GRH.GLn.WeightRep | 129 | 127 | 2 |
+| GRH.GLn.WeightRep | 129 | 128 | 1 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
 | GRH.Integral | 153 | 153 | 0 |
@@ -693,7 +696,8 @@ graph TD
 | GRH.Proof.Filling.p2sWeylPlaces | 24 | 24 | 0 |
 | GRH.Proof.Filling.p2tBesselUnitary | 8 | 8 | 0 |
 | GRH.Proof.Filling.p2uCountableCutoff | 14 | 14 | 0 |
-| GRH.Proof.Filling.PoincareSeries | 200 | 197 | 3 |
+| GRH.Proof.Filling.p2wConjugation | 21 | 21 | 0 |
+| GRH.Proof.Filling.PoincareSeries | 264 | 261 | 3 |
 | GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -702,9 +706,10 @@ graph TD
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
 | GRH.Proof.Forward.Theta | 0 | 0 | 0 |
 | GRH.Proof.Forward.tkS4SeesawCongr | 77 | 77 | 0 |
-| GRH.Proof.Heights.Heights | 43 | 41 | 2 |
+| GRH.Proof.Heights.Heights | 43 | 43 | 0 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
+| GRH.Proof.Heights.TkL2aeAlgebraic | 6 | 2 | 4 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.RowVolume | 16 | 12 | 4 |
@@ -769,7 +774,7 @@ graph TD
 | GRH.Topology.Units | 35 | 35 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
 | GRH.Weil.AdelePatch | 5 | 5 | 0 |
-| GRH.Weil.Construction | 59 | 8 | 51 |
+| GRH.Weil.Construction | 59 | 10 | 49 |
 | GRH.Weil.Construction.FiniteHeisenberg | 11 | 0 | 11 |
 | GRH.Weil.Construction.Local | 28 | 13 | 15 |
 | GRH.Weil.Construction.ModelLaws | 2 | 0 | 2 |
@@ -794,5 +799,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **19073** | **15517** | **3556** |
+| **total** | **19335** | **15787** | **3548** |
 <!-- /blueprint-status -->
