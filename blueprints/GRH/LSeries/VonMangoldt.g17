@@ -1,0 +1,3319 @@
+-- The von Mangoldt function and primes in arithmetic progressions: Λ(n) =
+-- log p on the prime powers n = p^k and 0 elsewhere, Σ_{d ∣ n} Λ(d) =
+-- log n; the series Σ χ(n) Λ(n) n^(−s) = −L′(s, χ)/L(s, χ) for re s > 1,
+-- and its continuation through (s − 1) L(s, χ₀) for the principal
+-- character; Λ restricted to a residue class a modulo N, expanded over the
+-- characters by orthogonality, its series, and Dirichlet's theorem: the
+-- primes p ≡ a (mod N) are infinitely many, Σ_{p ≡ a} log(p)/p diverging.
+-- Part of the GRH blueprint (layer 2, track D: the L-series bridge).
+-- Source: Mathlib's NumberTheory/ArithmeticFunction/VonMangoldt,
+-- NumberTheory/LSeries/{Dirichlet, PrimesInAP}; the principal-character
+-- form of −L′/L follows the source's Lib/Analytic/Landau/PolarLandau.
+-- Planned home: NumberTheory/LSeries/PrimesInAP.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.LSeries.VonMangoldt
+import GRH.LSeries.NonVanishing
+import GRH.Calculus.Analytic
+
+-- Section: Prime powers
+-- n is a power p^k, k ≥ 1, of the prime p.
+predicate PrimePowerOf (n p : Nat) :=
+  Prime(p) ∧ ∃ k ∈ ℕ, 1 ≤ k ∧ n = p ^ k
+
+predicate PrimePower (n : Nat) := ∃ p ∈ ℕ, PrimePowerOf(n, p)
+
+-- The divisors of n ≥ 1 are finitely many naturals.
+theorem tkQdivisorSet.naturals (n : Nat)
+  shows divisorSet(n) ⊆ ℕ
+proof
+  intros d hd
+  obtain ⟨dIn, _⟩ := divisorSet.membership.forward with hd
+  exact dIn
+
+theorem tkQdivisorSet.finite (n : Nat)
+  requires positive : 1 ≤ n
+  shows Finite(divisorSet(n))
+proof
+  have bounded := Finite.natural at n + 1
+  have included : divisorSet(n) ⊆ n + 1
+    intros d hd
+    obtain ⟨dMember, divides⟩ := divisorSet.membership.forward with hd
+    have dNat := nat.omega.backward with dMember
+    have nonzero : n ≠ 0 by arith
+    have below := divides.le with divides, nonzero
+    have bound : d < n + 1 by arith
+    exact membership.of_Less at d, n + 1 with *, bound
+  exact Finite.subset with bounded, included
+
+-- A proper factor: p ≥ 2 and p m = n ≥ m ≥ 1 give m < n.
+theorem tkQnat.factor_lt (p m n : Nat)
+  requires large : 1 < p
+  requires shape : p * m = n
+  requires positive : 1 ≤ m
+  shows m < n
+proof
+  have doubled := LessEqual.mul_left at 2, p, m with large
+  have commute : m * p = p * m by ring
+  have twice : m * 2 = m + m by ring
+  arith
+
+-- The exponents i with p^i ∤ m.
+def tkQnonDividingPowers (p m : Nat) : Set := { i ∈ ℕ | ¬(p ^ i ∣ m) }
+
+-- For p prime and m ≥ 1, the divisors of p m that do not divide m include
+-- exactly one prime power, p^j with j least such that p^j ∤ m.
+theorem tkQprime.new_power (p m : Nat)
+  requires prime : Prime(p)
+  requires positive : 1 ≤ m
+  shows ∃ j ∈ ℕ, 1 ≤ j ∧ (p ^ j ∣ p * m) ∧ ¬(p ^ j ∣ m) ∧
+    (∀ x ∈ ℕ, x ∣ p * m → ¬(x ∣ m) → PrimePower(x) → x = p ^ j)
+proof
+  have primeCopy := prime
+  obtain ⟨oneBelow, _⟩ := primeCopy
+  have twoLe := Less.of_membership with oneBelow
+  have pTwo : 2 ≤ p by arith
+  have pNonzero : p ≠ 0 by arith
+  have mNonzero : m ≠ 0 by arith
+  have mIn : m ∈ ℕ by typecheck
+  have notPowM : ¬(p ^ m ∣ m)
+    intro divides
+    have small := divides.le with divides, mNonzero
+    have base := pow.base_monotone at 2, p, m with pTwo
+    have large := pow.two_gt at m
+    arith
+  have sub : tkQnonDividingPowers(p, m) ⊆ ℕ
+    intros i hi
+    obtain ⟨iIn, _⟩ := tkQnonDividingPowers.membership.forward with hi
+    exact iIn
+  have mS := tkQnonDividingPowers.membership.backward with ⟨mIn, notPowM⟩
+  have inhabited : Nonempty(tkQnonDividingPowers(p, m))
+    exact ⟨m, mS⟩
+  have jS := leastNatural.member with inhabited, sub
+  obtain ⟨jIn, notJ⟩ := tkQnonDividingPowers.membership.forward with jS
+  have jNat := nat.omega.backward with jIn
+  have below : ∀ i ∈ ℕ, i < leastNatural(tkQnonDividingPowers(p, m)) → p ^ i ∣ m
+    intros i iIn less
+    have iNat := nat.omega.backward with iIn
+    by_contra not
+    have iS := tkQnonDividingPowers.membership.backward with ⟨iIn, not⟩
+    have least := leastNatural.least with inhabited, sub, iS
+    arith
+  have jPositive : 1 ≤ leastNatural(tkQnonDividingPowers(p, m))
+    by_contra zero
+    have isZero : leastNatural(tkQnonDividingPowers(p, m)) = 0 by arith
+    rw [isZero, pow.zero] at notJ
+    exact notJ with (one.divides at m)
+  obtain ⟨k, kNat, shape⟩ := LessEqual.exists_add with jPositive
+  have jEq : leastNatural(tkQnonDividingPowers(p, m)) = k + 1 by arith
+  rw jEq at notJ
+  rw jEq at below
+  have kLess : k < k + 1 by arith
+  have kIn : k ∈ ℕ by typecheck
+  have pk := below with k, kIn, kLess
+  have powSucc := pow.add_one at p, k
+  have dividesPM : p ^ (k + 1) ∣ p * m
+    rw powSucc
+    exact (divides.mul_cancel_left at p, p ^ k, m with pNonzero).backward with pk
+  have succIn : k + 1 ∈ ℕ by typecheck
+  have oneLe : 1 ≤ k + 1 by arith
+  refine ⟨k + 1, succIn, oneLe, dividesPM, notJ, ?_⟩
+  intros x xIn xDiv xNot power
+  have xNat := nat.omega.backward with xIn
+  obtain ⟨r, rIn, rPower⟩ := power
+  have rNat := nat.omega.backward with rIn
+  obtain ⟨rPrime, i, iIn, iPositive, xShape⟩ := rPower
+  have iNat := nat.omega.backward with iIn
+  by_cases same : r = p
+  . rw same at xShape
+    rw xShape at xDiv
+    rw xShape at xNot
+    rw xShape
+    by_cases small : i < k + 1
+    . exfalso
+      exact xNot with (below with i, iIn, small)
+    . by_cases large : k + 1 < i
+      . exfalso
+        obtain ⟨t, tNat, iShape⟩ := LessEqual.exists_add with iPositive
+        have iEq : i = t + 1 by arith
+        rw [iEq, (pow.add_one at p, t)] at xDiv
+        have tm := (divides.mul_cancel_left at p, p ^ t, m with pNonzero).forward with xDiv
+        have kt : k + 1 ≤ t by arith
+        have powLe := divides.pow_of_le at p, k + 1, t with kt
+        exact notJ with (divides.transitive with powLe, tm)
+      . have eq : i = k + 1 by arith
+        rw eq
+  . exfalso
+    have notP : ¬(p ∣ r ^ i)
+      intro pDiv
+      have pr := Prime.divides_pow with prime, pDiv
+      have eq := Prime.divides_prime with prime, rPrime, pr
+      have back : r = p by rw eq
+      exact same with back
+    have g := Prime.coprime_of_not_divides_gcd at r ^ i, p with prime, notP
+    have g2 : gcd(p, r ^ i) = 1
+      rw gcd.commutative
+      exact g
+    rw xShape at xDiv
+    have c := coprime.cancel with g2, xDiv
+    rw xShape at xNot
+    exact xNot with c
+
+section VonMangoldt
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Definitions
+-- Λ(n) = log p when n = p^k with p prime and k ≥ 1, and 0 otherwise
+-- (Mathlib's ArithmeticFunction.vonMangoldt; Λ(0) = Λ(1) = 0).
+def vonMangoldtValue (n : Nat) : Set :=
+  ⋃({ w ∈ ℝ | (∃ p ∈ ℕ, PrimePowerOf(n, p) ∧ w = realLog(realNat(p))) ∨
+    (¬PrimePower(n) ∧ w = realZero) })
+
+-- A prime power has one base, and Λ's defining value on and off the
+-- prime powers.
+theorem PrimePowerOf.divides (n p : Nat)
+  requires power : PrimePowerOf(n, p)
+  shows p ∣ n
+proof
+  obtain ⟨_, k, kIn, kPositive, shape⟩ := power
+  have kNat := nat.omega.backward with kIn
+  have alternatives := natural.zero_or_successor at k
+  rcases alternatives with kZero | ⟨m, mNat, kSucc⟩
+  . exfalso
+    rw kZero at kPositive
+    arith
+  . rw [shape, kSucc, pow.succ]
+    witness pow(p, m)
+    rfl
+
+theorem PrimePowerOf.unique_base (n p q : Nat)
+  requires first : PrimePowerOf(n, p)
+  requires second : PrimePowerOf(n, q)
+  shows p = q
+proof
+  have pDivides := PrimePowerOf.divides with first
+  have secondCopy := second
+  obtain ⟨primeP, _⟩ := first
+  obtain ⟨primeQ, j, jIn, _, shape⟩ := secondCopy
+  have jNat := nat.omega.backward with jIn
+  rw shape at pDivides
+  have base := Prime.divides_pow with primeP, pDivides
+  exact Prime.divides_prime with primeP, primeQ, base
+
+theorem vonMangoldtValue.prime_power (n p : Nat)
+  requires power : PrimePowerOf(n, p)
+  shows vonMangoldtValue(n) = realLog(realNat(p))
+proof
+  have pIn : p ∈ ℕ by typecheck
+  have logReal : realLog(realNat(p)) ∈ ℝ by typecheck
+  unfold vonMangoldtValue
+  apply union.of_unique
+  . refine ⟨logReal, ?_⟩
+    left
+    exact ⟨p, pIn, power, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨q, qIn, qPower, yValue⟩ | ⟨notPower, _⟩
+    . have qNat := nat.omega.backward with qIn
+      have same := PrimePowerOf.unique_base with qPower, power
+      rw [yValue, same]
+    . exfalso
+      exact notPower with ⟨p, pIn, power⟩
+
+theorem vonMangoldtValue.not_prime_power (n : Nat)
+  requires notPower : ¬PrimePower(n)
+  shows vonMangoldtValue(n) = realZero
+proof
+  have zero : realZero ∈ ℝ by typecheck
+  unfold vonMangoldtValue
+  apply union.of_unique
+  . refine ⟨zero, ?_⟩
+    right
+    exact ⟨notPower, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨q, qIn, qPower, _⟩ | ⟨_, yValue⟩
+    . exfalso
+      exact notPower with ⟨q, qIn, qPower⟩
+    . exact yValue
+
+theorem vonMangoldtValue.real (n : Nat)
+  shows vonMangoldtValue(n) ∈ ℝ
+proof
+  by_cases power : PrimePower(n)
+  . obtain ⟨p, pIn, pPower⟩ := power
+    have pNat := nat.omega.backward with pIn
+    rw (vonMangoldtValue.prime_power with pPower)
+    typecheck
+  . rw (vonMangoldtValue.not_prime_power with power)
+    typecheck
+
+defgraph vonMangoldt (n ∈ ℕ) : ℝ := vonMangoldtValue(n)
+proof
+  have nNat := nat.omega.backward with member
+  exact vonMangoldtValue.real at n
+
+-- Λ as complex coefficients (Mathlib's ↗Λ), and the twist n ↦ χ(n) Λ(n)
+-- (Mathlib's ↗χ * ↗Λ).
+def vonMangoldtCoefficients : Set := realCoefficients(vonMangoldt)
+
+def twistedVonMangoldt (χ : Set) : Set :=
+  coefficientMul(characterCoefficients(χ), vonMangoldtCoefficients)
+
+-- The class of n modulo N is the class of the integer a.
+predicate InResidueClass (N n : Nat, a : Set) :=
+  IntegerCongruent(integerOfNat(N), integerOfNat(n), a)
+
+-- Λ on the residue class a modulo N, 0 off it (Mathlib's
+-- ArithmeticFunction.vonMangoldt.residueClass a, for a : ZMod N; here a is
+-- an integer representing the class).
+def residueClassValue (N : Nat, a : Set, n : Nat) : Set :=
+  ⋃({ w ∈ ℝ | (InResidueClass(N, n, a) ∧ w = vonMangoldt(n)) ∨
+    (¬InResidueClass(N, n, a) ∧ w = realZero) })
+
+theorem residueClassValue.in_class (N : Nat) (a : Set) (n : Nat)
+  requires inClass : InResidueClass(N, n, a)
+  shows residueClassValue(N, a, n) = vonMangoldt(n)
+proof
+  have index : n ∈ ℕ by typecheck
+  have value := FunctionBetween.apply_closed with vonMangoldt.function, index
+  unfold residueClassValue
+  apply union.of_unique
+  . refine ⟨value, ?_⟩
+    left
+    exact ⟨inClass, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨_, yValue⟩ | ⟨notIn, _⟩
+    . exact yValue
+    . exfalso
+      exact notIn with inClass
+
+theorem residueClassValue.not_in_class (N : Nat) (a : Set) (n : Nat)
+  requires notInClass : ¬InResidueClass(N, n, a)
+  shows residueClassValue(N, a, n) = realZero
+proof
+  have zero : realZero ∈ ℝ by typecheck
+  unfold residueClassValue
+  apply union.of_unique
+  . refine ⟨zero, ?_⟩
+    right
+    exact ⟨notInClass, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨inClass, _⟩ | ⟨_, yValue⟩
+    . exfalso
+      exact notInClass with inClass
+    . exact yValue
+
+theorem residueClassValue.real (N : Nat) (a : Set) (n : Nat)
+  shows residueClassValue(N, a, n) ∈ ℝ
+proof
+  by_cases inClass : InResidueClass(N, n, a)
+  . have index : n ∈ ℕ by typecheck
+    rw (residueClassValue.in_class with inClass)
+    exact FunctionBetween.apply_closed with vonMangoldt.function, index
+  . rw (residueClassValue.not_in_class with inClass)
+    typecheck
+
+defgraph residueClass (N : Nat, a : Set) (n ∈ ℕ) : ℝ :=
+  residueClassValue(N, a, n)
+proof
+  have nNat := nat.omega.backward with member
+  exact residueClassValue.real at N, a, n
+
+-- The terms χ(a)⁻¹ χ(n) Λ(n) of the expansion over the characters, as a
+-- function of χ, and the family χ ↦ χ(a)⁻¹ χ Λ of coefficient functions.
+defgraph residueCharacterTerms (N : Nat, a : Set, n : Nat) (χ ∈ dirichletCharacters(N)) :
+    complexCarrier :=
+  ℂ[complexInv(χ(a)) * χ(integerOfNat(n)) * complexOfReal(vonMangoldt(n))]
+requires integer : a ∈ ℤ
+proof
+  have character := dirichletCharacters.membership.forward with member
+  have values := DirichletCharacter.function with character
+  have nMember : n ∈ ℕ by typecheck
+  have index : integerOfNat(n) ∈ ℤ by typecheck
+  have atA := FunctionBetween.apply_closed with values, integer
+  have atN := FunctionBetween.apply_closed with values, index
+  have inverse := complexInv.member with atA
+  have weight := FunctionBetween.apply_closed with vonMangoldt.function, nMember
+  typecheck
+
+def residueCharacterFamily (N : Nat, a : Set) : Set :=
+  { (χ, coefficientScale(complexInv(χ(a)), twistedVonMangoldt(χ))) |
+    χ ∈ dirichletCharacters(N) }
+
+-- The values −L′(s, χ)/L(s, χ), χ(a)⁻¹-weighted, as a function of χ.
+defgraph residueLogDerivTerms (N : Nat, a s : Set) (χ ∈ dirichletCharacters(N)) :
+    complexCarrier :=
+  ℂ[complexInv(χ(a)) *
+    -logDeriv(LFunctionMap(N, χ), complexCarrier ∖ {ℂ[1]}, s)]
+requires integer : a ∈ ℤ
+proof
+  sorry
+
+-- n ↦ Λ_a(n)/n on the primes and 0 elsewhere (the series of Mathlib's
+-- not_summable_residueClass_prime_div).
+def primeResidueValue (N : Nat, a : Set, n : Nat) : Set :=
+  ⋃({ w ∈ ℝ | (Prime(n) ∧ w = R[residueClass(N, a)(n) / realNat(n)]) ∨
+    (¬Prime(n) ∧ w = realZero) })
+
+theorem primeResidueValue.real (N : Nat) (a : Set) (n : Nat)
+  shows primeResidueValue(N, a, n) ∈ ℝ
+proof
+  have index : n ∈ ℕ by typecheck
+  have function := residueClass.function at N, a
+  have value := FunctionBetween.apply_closed with function, index
+  have valueReal : Real(residueClass(N, a)(n)) by typecheck
+  have quotient : R[residueClass(N, a)(n) / realNat(n)] ∈ ℝ by typecheck
+  have zero : realZero ∈ ℝ by typecheck
+  by_cases prime : Prime(n)
+  . have same : primeResidueValue(N, a, n) = R[residueClass(N, a)(n) /
+        realNat(n)]
+      unfold primeResidueValue
+      apply union.of_unique
+      . refine ⟨quotient, ?_⟩
+        left
+        exact ⟨prime, rfl⟩
+      . intros y hy
+        obtain ⟨_, alternatives⟩ := hy
+        rcases alternatives with ⟨_, yValue⟩ | ⟨notPrime, _⟩
+        . exact yValue
+        . exfalso
+          exact notPrime with prime
+    rw same
+    exact quotient
+  . have same : primeResidueValue(N, a, n) = realZero
+      unfold primeResidueValue
+      apply union.of_unique
+      . refine ⟨zero, ?_⟩
+        right
+        exact ⟨prime, rfl⟩
+      . intros y hy
+        obtain ⟨_, alternatives⟩ := hy
+        rcases alternatives with ⟨isPrime, _⟩ | ⟨_, yValue⟩
+        . exfalso
+          exact prime with isPrime
+        . exact yValue
+    rw same
+    exact zero
+
+-- The value at a prime and elsewhere.
+theorem cldDprimeResidueValue.prime (N : Nat) (a : Set) (n : Nat)
+  requires prime : Prime(n)
+  shows primeResidueValue(N, a, n) = R[residueClass(N, a)(n) / realNat(n)]
+proof
+  have index : n ∈ ℕ by typecheck
+  have function := residueClass.function at N, a
+  have value := FunctionBetween.apply_closed with function, index
+  have valueReal : Real(residueClass(N, a)(n)) by typecheck
+  have quotient : R[residueClass(N, a)(n) / realNat(n)] ∈ ℝ by typecheck
+  unfold primeResidueValue
+  apply union.of_unique
+  . refine ⟨quotient, ?_⟩
+    left
+    exact ⟨prime, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨_, yValue⟩ | ⟨notPrime, _⟩
+    . exact yValue
+    . exfalso
+      exact notPrime with prime
+
+theorem cldDprimeResidueValue.not_prime (N : Nat) (a : Set) (n : Nat)
+  requires notPrime : ¬Prime(n)
+  shows primeResidueValue(N, a, n) = R[0]
+proof
+  have zero : realZero ∈ ℝ by typecheck
+  unfold primeResidueValue
+  apply union.of_unique
+  . refine ⟨zero, ?_⟩
+    right
+    exact ⟨notPrime, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨isPrime, _⟩ | ⟨_, yValue⟩
+    . exfalso
+      exact notPrime with isPrime
+    . exact yValue
+
+defgraph primeResidueTerms (N : Nat, a : Set) (n ∈ ℕ) : ℝ :=
+  primeResidueValue(N, a, n)
+proof
+  have nNat := nat.omega.backward with member
+  exact primeResidueValue.real at N, a, n
+
+-- The primes p ≡ a (mod N).
+def primesInClass (N : Nat, a : Set) : Set :=
+  { p ∈ ℕ | Prime(p) ∧ InResidueClass(N, p, a) }
+
+-- The closed half-plane re s ≥ 1.
+def closedRightHalfPlane (S : Real) : Set :=
+  { z ∈ complexCarrier | S ≤ complexRe(z) }
+
+-- The open set where an entire function does not vanish.
+def nonzeroSet (f : Set) : Set := { z ∈ complexCarrier | f(z) ≠ ℂ[0] }
+
+theorem nonzeroSet.open (f : Set)
+  requires holomorphic : HolomorphicOn(f, complexCarrier)
+  shows ComplexOpen(nonzeroSet(f))
+proof
+  apply ComplexOpen.of_disks
+  . unfold Subset
+    intros z hz
+    obtain ⟨zC, _⟩ := hz
+    exact zC
+  . intros a ha
+    obtain ⟨aC, nonzero⟩ := ha
+    obtain ⟨d, dReal, dPositive, near⟩ := HolomorphicOn.nonzero_near with
+      holomorphic, aC, nonzero
+    refine ⟨d, dReal, dPositive, ?_⟩
+    unfold Subset
+    intros w hw
+    have value := near with w, hw
+    obtain ⟨wC, _⟩ := hw
+    exact ⟨wC, value⟩
+
+-- Section: The von Mangoldt function
+theorem vonMangoldt.real (n : Nat)
+  shows vonMangoldt(n) ∈ ℝ
+proof
+  have index : n ∈ ℕ by typecheck
+  exact FunctionBetween.apply_closed with vonMangoldt.function, index
+
+-- Mathlib's vonMangoldt_apply_prime.
+theorem vonMangoldt.prime (p : Nat)
+  requires prime : Prime(p)
+  shows vonMangoldt(p) = realLog(realNat(p))
+proof
+  have oneIn : 1 ∈ ℕ by typecheck
+  have positive : 1 ≤ 1 by arith
+  have same : p = pow(p, 1)
+    rw pow.one_right
+  have power : PrimePowerOf(p, p)
+    exact ⟨prime, 1, oneIn, positive, same⟩
+  have index : p ∈ ℕ by typecheck
+  rw [(vonMangoldt.value with index), (vonMangoldtValue.prime_power with power)]
+
+-- Λ(p^k) = log p for k ≥ 1 (Mathlib's vonMangoldt_apply_pow with Λ(p)).
+theorem vonMangoldt.prime_pow (p k : Nat)
+  requires prime : Prime(p)
+  requires positive : 1 ≤ k
+  shows vonMangoldt(pow(p, k)) = realLog(realNat(p))
+proof
+  have index : pow(p, k) ∈ ℕ by typecheck
+  have kIn : k ∈ ℕ by typecheck
+  have power : PrimePowerOf(pow(p, k), p)
+    exact ⟨prime, k, kIn, positive, rfl⟩
+  rw [(vonMangoldt.value with index), (vonMangoldtValue.prime_power with power)]
+
+-- Λ(n^k) = Λ(n) for k ≥ 1 (Mathlib's vonMangoldt_apply_pow).
+theorem vonMangoldt.pow (n k : Nat)
+  requires positive : 1 ≤ k
+  shows vonMangoldt(pow(n, k)) = vonMangoldt(n)
+proof
+  sorry
+
+theorem vonMangoldt.not_prime_power (n : Nat)
+  requires notPower : ¬PrimePower(n)
+  shows vonMangoldt(n) = realZero
+proof
+  have index : n ∈ ℕ by typecheck
+  rw [(vonMangoldt.value with index), (vonMangoldtValue.not_prime_power with
+    notPower)]
+
+theorem vonMangoldt.one
+  shows vonMangoldt(1) = realZero
+proof
+  have notPower : ¬PrimePower(1)
+    intro power
+    obtain ⟨p, pIn, pPower⟩ := power
+    have pNat := nat.omega.backward with pIn
+    have divides := PrimePowerOf.divides with pPower
+    obtain ⟨prime, _⟩ := pPower
+    exact Prime.not_divides_one with prime, divides
+  exact vonMangoldt.not_prime_power with notPower
+
+-- Mathlib's vonMangoldt_nonneg.
+theorem vonMangoldt.nonneg (n : Nat)
+  shows realZero ≤ vonMangoldt(n)
+proof
+  have index : n ∈ ℕ by typecheck
+  rw (vonMangoldt.value with index)
+  by_cases power : PrimePower(n)
+  . obtain ⟨p, pIn, pPower⟩ := power
+    have pNat := nat.omega.backward with pIn
+    have pPowerCopy := pPower
+    obtain ⟨prime, _⟩ := pPowerCopy
+    have above := Prime.greater_than_one with prime
+    have atLeast : 1 ≤ p by arith
+    have real := realNat.one_le with atLeast
+    rw (vonMangoldtValue.prime_power with pPower)
+    exact realLog.nonnegative with real
+  . rw (vonMangoldtValue.not_prime_power with power)
+    linarith
+
+-- Mathlib's vonMangoldt_le_log.
+theorem vonMangoldt.le_log (n : Nat)
+  requires positive : 1 ≤ n
+  shows vonMangoldt(n) ≤ realLog(realNat(n))
+proof
+  have atLeast := realNat.one_le with positive
+  by_cases power : PrimePower(n)
+  . obtain ⟨p, pIn, pPower⟩ := power
+    have pNat := nat.omega.backward with pIn
+    have divides := PrimePowerOf.divides with pPower
+    have pPowerCopy := pPower
+    obtain ⟨prime, _⟩ := pPowerCopy
+    have above := Prime.greater_than_one with prime
+    have pAtLeast : 1 ≤ p by arith
+    have pReal := realNat.one_le with pAtLeast
+    have pPositive : R[0] < realNat(p) by linarith
+    have nonzero : n ≠ (0:N) by arith
+    have below := divides.le with divides, nonzero
+    have index : n ∈ ℕ by typecheck
+    rw [(vonMangoldt.value with index), (vonMangoldtValue.prime_power with pPower)]
+    by_cases strict : p < n
+    . have realStrict := realNat.lt_of_lt with strict
+      have increasing := realLog.strictly_increasing with pPositive, realStrict
+      exact realLess.implies_le with increasing
+    . have same : p = n by arith
+      rw same
+      have logReal : Real(realLog(realNat(n))) by typecheck
+      linarith
+  . rw (vonMangoldt.not_prime_power with power)
+    exact realLog.nonnegative with atLeast
+
+theorem vonMangoldtCoefficients.function
+  shows FunctionBetween(vonMangoldtCoefficients, ℕ, complexCarrier)
+proof
+  unfold vonMangoldtCoefficients
+  apply realCoefficients.maps
+  intros n nIn
+  have nNat := nat.omega.backward with nIn
+  have real := vonMangoldt.real at n
+  typecheck
+
+theorem twistedVonMangoldt.function (N : Nat) (χ : Set)
+  requires character : DirichletCharacter(N, χ)
+  shows FunctionBetween(twistedVonMangoldt(χ), ℕ, complexCarrier)
+proof
+  have characterValues := characterCoefficients.function with character
+  have vonValues := vonMangoldtCoefficients.function
+  unfold twistedVonMangoldt
+  apply coefficientMul.maps
+  intros n nIn
+  have first := FunctionBetween.apply_closed with characterValues, nIn
+  have second := FunctionBetween.apply_closed with vonValues, nIn
+  typecheck
+
+-- Section: The logarithmic derivative
+-- log n ≤ E⁻¹ n^E for E > 0 and n ≥ 1, and the series of Λ converges
+-- absolutely on re s > 1.
+-- Σ_{d ∣ p m} Λ(d) = Σ_{d ∣ m} Λ(d) + log p.
+theorem tkQvonMangoldt.sum_step (p m : Nat)
+  requires prime : Prime(p)
+  requires positive : 1 ≤ m
+  shows complexFamilySum(vonMangoldtCoefficients, divisorSet(p * m)) =
+    ℂ[complexFamilySum(vonMangoldtCoefficients, divisorSet(m)) +
+      complexOfReal(realLog(realNat(p)))]
+proof
+  obtain ⟨j, jIn, jPositive, qDivides, qNot, unique⟩ := tkQprime.new_power with
+    prime, positive
+  have jNat := nat.omega.backward with jIn
+  have values := vonMangoldtCoefficients.function
+  have ring := complexes.comm_ring
+  have primeCopy := prime
+  obtain ⟨oneBelow, _⟩ := primeCopy
+  have twoLe := Less.of_membership with oneBelow
+  have productPositive : 1 ≤ p * m
+    have scaled := LessEqual.mul_left at 1, m, p with positive
+    arith
+  have finiteD := tkQdivisorSet.finite with productPositive
+  have finiteE := tkQdivisorSet.finite with positive
+  have natD := tkQdivisorSet.naturals at p * m
+  have natE := tkQdivisorSet.naturals at m
+  have mDivides := divides.mul_right_self at m, p
+  have eD : divisorSet(m) ⊆ divisorSet(p * m)
+    intros d hd
+    obtain ⟨dIn, dm⟩ := divisorSet.membership.forward with hd
+    exact divisorSet.membership.backward with ⟨dIn, (divides.transitive with dm, mDivides)⟩
+  have qIn : pow(p, j) ∈ ℕ by typecheck
+  have qD := divisorSet.membership.backward with ⟨qIn, qDivides⟩
+  have fresh : ¬(pow(p, j) ∈ divisorSet(m))
+    intro inside
+    obtain ⟨_, qm⟩ := divisorSet.membership.forward with inside
+    exact qNot with qm
+  have iD : insert(pow(p, j), divisorSet(m)) ⊆ divisorSet(p * m)
+    intros d hd
+    have cases := (insert.membership at d, pow(p, j), divisorSet(m)).forward with hd
+    cases cases with isQ | inE
+    . rw isQ
+      exact qD
+    . exact eD with d, inE
+  have iN : insert(pow(p, j), divisorSet(m)) ⊆ ℕ
+    intros d hd
+    exact natD with d, (iD with d, hd)
+  have closedD : ∀ x ∈ divisorSet(p * m), vonMangoldtCoefficients(x) ∈ complexCarrier
+    intros x hx
+    exact FunctionBetween.apply_closed with values, (natD with x, hx)
+  have closedI : ∀ x ∈ insert(pow(p, j), divisorSet(m)), vonMangoldtCoefficients(x) ∈ complexCarrier
+    intros x hx
+    exact FunctionBetween.apply_closed with values, (iN with x, hx)
+  have rD := restrict.function with values, natD, closedD
+  have rI := restrict.function with values, iN, closedI
+  have extension := finiteRingSum.zero_extension at divisorSet(p * m),
+    insert(pow(p, j), divisorSet(m)), complexCarrier, complexAdd, complexZero,
+    complexNeg, complexMul, complexOne,
+    restrict(vonMangoldtCoefficients, divisorSet(p * m)),
+    restrict(vonMangoldtCoefficients, insert(pow(p, j), divisorSet(m))) with
+    ring, finiteD, rD, rI, iD
+  have agreement : ∀ x ∈ insert(pow(p, j), divisorSet(m)),
+      restrict(vonMangoldtCoefficients, divisorSet(p * m))(x) =
+        restrict(vonMangoldtCoefficients, insert(pow(p, j), divisorSet(m)))(x)
+    intros x hx
+    rw [(restrict.domain_apply with values, natD, (iD with x, hx)),
+      (restrict.domain_apply with values, iN, hx)]
+  have vanishes : ∀ d ∈ divisorSet(p * m), ¬(d ∈ insert(pow(p, j), divisorSet(m))) →
+      restrict(vonMangoldtCoefficients, divisorSet(p * m))(d) = ℂ[0]
+    intros d hd outside
+    have dIn := natD with d, hd
+    have dNat := nat.omega.backward with dIn
+    rw (restrict.domain_apply with values, natD, hd)
+    obtain ⟨_, dpm⟩ := divisorSet.membership.forward with hd
+    have notM : ¬(d ∣ m)
+      intro dm
+      have inE := divisorSet.membership.backward with ⟨dIn, dm⟩
+      exact outside with (insert.contains with inE)
+    have notPower : ¬PrimePower(d)
+      intro power
+      have equal := unique with d, dIn, dpm, notM, power
+      rw equal at outside
+      exact outside with (insert.self at pow(p, j), divisorSet(m))
+    unfold vonMangoldtCoefficients
+    rw [(realCoefficients.eval with dIn), (vonMangoldt.not_prime_power with notPower)]
+    exact complexOfReal.zero
+  have extended := extension with agreement, vanishes
+  have insertStep := tkKcomplexSum.insert with finiteE, values, iN, fresh
+  unfold complexFamilySum
+  rw [(finiteRingSum.restrict_weights with natD, values), extended,
+    ← (finiteRingSum.restrict_weights with iN, values), insertStep,
+    ← (finiteRingSum.restrict_weights with natE, values)]
+  have jPos : 1 ≤ j by arith
+  unfold vonMangoldtCoefficients
+  rw [(realCoefficients.eval with qIn), (vonMangoldt.prime_pow with prime, jPos)]
+
+-- Σ_{d ∣ n} Λ(d) = log n for 1 ≤ n ≤ B, by induction on B.
+theorem tkQvonMangoldt.sum_bounded (B : Nat)
+  shows ∀ n ∈ ℕ, n ≤ B → 1 ≤ n →
+    complexFamilySum(vonMangoldtCoefficients, divisorSet(n)) =
+      complexOfReal(realLog(realNat(n)))
+proof
+  induction B
+  | zero =>
+    intros n nIn le one
+    have nNat := nat.omega.backward with nIn
+    exfalso
+    arith
+  | succ(k) using ih =>
+    intros n nIn le one
+    have nNat := nat.omega.backward with nIn
+    by_cases small : n ≤ k
+    . exact ih with n, nIn, small, one
+    . by_cases isOne : n = (1:N)
+      . rw isOne
+        have ring := complexes.comm_ring
+        have values := vonMangoldtCoefficients.function
+        have oneLe : (1:N) ≤ 1 by arith
+        have finite := tkQdivisorSet.finite with oneLe
+        have natD := tkQdivisorSet.naturals at 1
+        have closedD : ∀ x ∈ divisorSet(1), vonMangoldtCoefficients(x) ∈ complexCarrier
+          intros x hx
+          exact FunctionBetween.apply_closed with values, (natD with x, hx)
+        have rD := restrict.function with values, natD, closedD
+        have zeros : ∀ x ∈ divisorSet(1),
+            restrict(vonMangoldtCoefficients, divisorSet(1))(x) = complexZero
+          intros x hx
+          have xIn := natD with x, hx
+          have xNat := nat.omega.backward with xIn
+          obtain ⟨_, x1⟩ := divisorSet.membership.forward with hx
+          have oneNonzero : (1:N) ≠ (0:N) by arith
+          have xLe := divides.le with x1, oneNonzero
+          have xNonzero : x ≠ (0:N)
+            intro zero
+            rw zero at x1
+            obtain ⟨c, cNat, eq⟩ := x1
+            arith
+          have xOne : x = (1:N) by arith
+          rw [(restrict.domain_apply with values, natD, hx), xOne]
+          unfold vonMangoldtCoefficients
+          have oneIn : (1:N) ∈ ℕ by typecheck
+          rw [(realCoefficients.eval with oneIn), vonMangoldt.one]
+          exact complexOfReal.zero
+        unfold complexFamilySum
+        rw [(finiteRingSum.restrict_weights with natD, values),
+          (finiteRingSum.zero with ring, finite, rD, zeros), realNat.one,
+          realLog.one, complexOfReal.zero]
+      . have above : (1:N) < n by arith
+        obtain ⟨p, prime, pDivides⟩ := natural.exists_prime_divisor with above
+        obtain ⟨m, mNat, shape⟩ := pDivides
+        have primeCopy := prime
+        obtain ⟨oneBelow, _⟩ := primeCopy
+        have twoLe := Less.of_membership with oneBelow
+        have mPositive : (1:N) ≤ m
+          by_contra zero
+          have mZero : m = (0:N) by arith
+          rw mZero at shape
+          arith
+        have mLess := tkQnat.factor_lt with twoLe, shape, mPositive
+        have mSmall : m ≤ k by arith
+        have mIn : m ∈ ℕ by typecheck
+        have recursive := ih with m, mIn, mSmall, mPositive
+        rw ← shape
+        rw [(tkQvonMangoldt.sum_step with prime, mPositive), recursive]
+        have pPositive : (0:R) < realNat(p)
+          have pOne : (1:N) ≤ p by arith
+          have r := realNat.one_le with pOne
+          linarith
+        have mPos : (0:R) < realNat(m)
+          have r := realNat.one_le with mPositive
+          linarith
+        rw [realNat.mul, (realLog.mul with pPositive, mPos)]
+        rw complexOfReal.add
+        have ring := complexes.comm_ring
+        ring
+
+-- Σ_{d ∣ n} Λ(d) = log n for n ≥ 1 (Mathlib's vonMangoldt_sum).
+theorem vonMangoldt.sum_divisors (n : Nat)
+  requires positive : 1 ≤ n
+  shows complexFamilySum(vonMangoldtCoefficients, divisorSet(n)) =
+    complexOfReal(realLog(realNat(n)))
+proof
+  have nIn : n ∈ ℕ by typecheck
+  have le : n ≤ n by arith
+  have bounded := tkQvonMangoldt.sum_bounded at n
+  exact bounded with n, nIn, le, positive
+
+theorem realLog.nat_le_rpow (n : Nat) (E : Real)
+  requires positive : 1 ≤ n
+  requires ePositive : R[0] < E
+  shows realLog(realNat(n)) ≤ R[realInvValue(E) * realRpow(realNat(n), E)]
+proof
+  have atLeast := realNat.one_le with positive
+  have positiveReal : R[0] < realNat(n) by linarith
+  have power := realRpow.positive at realNat(n), E
+  have powerReal := realRpow.real at realNat(n), E
+  have bound := realLog.le_sub_one at realRpow(realNat(n), E) with power
+  rw (realRpow.log with positiveReal) at bound
+  have logReal : Real(realLog(realNat(n))) by typecheck
+  have scaled : R[E * realLog(realNat(n))] ≤ realRpow(realNat(n), E) by
+    linarith
+  have inversePositive := realInvValue.positive with ePositive
+  have inverseReal : Real(realInvValue(E)) by typecheck
+  have product := realLe.mul_left_of_nonnegative with scaled,
+    (realLess.implies_le with inversePositive)
+  have nonzero : E ≠ R[0]
+    intro zero
+    rw zero at ePositive
+    linarith
+  have cancel := realInvValue.mul_left with nonzero
+  have regroup : R[realInvValue(E) * (E * realLog(realNat(n)))] =
+      R[(realInvValue(E) * E) * realLog(realNat(n))] by ring
+  rw [regroup, cancel] at product
+  have unit : R[1 * realLog(realNat(n))] = realLog(realNat(n)) by ring
+  linarith
+
+theorem vonMangoldt.le_log_any (n : Nat)
+  requires positive : 1 ≤ n
+  shows vonMangoldt(n) ≤ realLog(realNat(n))
+proof
+  exact vonMangoldt.le_log with positive
+
+-- Mathlib's ArithmeticFunction.LSeriesSummable_vonMangoldt.
+theorem LSeriesSummable.vonMangoldt (s : Set)
+  requires hs : s ∈ ℂ
+  requires halfPlane : realOne < complexRe(s)
+  shows LSeriesSummable(vonMangoldtCoefficients, s)
+proof
+  have values := vonMangoldtCoefficients.function
+  have reS : Real(complexRe(s)) by typecheck
+  have gapPositive : R[0] < R[complexRe(s) - 1] by linarith
+  have ePositive := half.positive with gapPositive
+  have eSum := half.add_self at R[complexRe(s) - 1]
+  have eReal := half.real at R[complexRe(s) - 1]
+  have halfPlaneE : R[half(R[complexRe(s) - 1]) + 1] < complexRe(s) by linarith
+  have inverseReal : Real(realInvValue(half(R[complexRe(s) - 1]))) by typecheck
+  have bound : ∀ n ∈ ℕ, n ≠ (0:N) → complexAbs(vonMangoldtCoefficients(n)) ≤
+      R[realInvValue(half(R[complexRe(s) - 1])) * realRpow(realNat(n), half(R[complexRe(s) - 1]))]
+    intros n nIn nonzero
+    have nNat := nat.omega.backward with nIn
+    have atLeast : 1 ≤ n by arith
+    have nonneg := vonMangoldt.nonneg at n
+    have real := vonMangoldt.real at n
+    have logBound := vonMangoldt.le_log_any with atLeast
+    have rpowBound := realLog.nat_le_rpow with atLeast, ePositive
+    unfold vonMangoldtCoefficients
+    rw [(realCoefficients.eval with nIn), complexAbs.of_real,
+      (abs.of_nonnegative with nonneg)]
+    linarith
+  exact LSeriesSummable.of_le_rpow with values, hs, bound, halfPlaneE
+
+-- Mathlib's DirichletCharacter.LSeriesSummable_twist_vonMangoldt.
+theorem LSeriesSummable.twist_vonMangoldt (N : Nat) (χ s : Set)
+  requires positive : 1 ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ ℂ
+  requires halfPlane : realOne < complexRe(s)
+  shows LSeriesSummable(twistedVonMangoldt(χ), s)
+proof
+  have values := vonMangoldtCoefficients.function
+  have characterValues := characterCoefficients.function with character
+  have summable := LSeriesSummable.vonMangoldt with hs, halfPlane
+  have bound : ∀ n ∈ ℕ, complexAbs(characterCoefficients(χ)(n)) ≤ R[1]
+    intros n nIn
+    have nNat := nat.omega.backward with nIn
+    exact characterCoefficients.abs_le_one with positive, character
+  unfold twistedVonMangoldt
+  exact LSeriesSummable.mul_bounded with values, characterValues, hs, bound,
+    summable
+
+-- Convolution with 1 sums over divisors, for n ≥ 1 (dirichletConvolution.one_right
+-- needs this premise: divisorSet(0) is all of ℕ).
+theorem tkQdirichletConvolution.one_right (f : Set) (n : Nat)
+  requires values : FunctionBetween(f, ℕ, complexCarrier)
+  requires positive : 1 ≤ n
+  shows dirichletConvolution(f, oneCoefficients)(n) =
+    complexFamilySum(f, divisorSet(n))
+proof
+  have nMember : n ∈ ℕ by typecheck
+  have ones := oneCoefficients.function
+  have sameSet : dirichletDivisors(n) = divisorSet(n)
+    ext d
+    constructor
+    . intro hd
+      obtain ⟨inner, _⟩ := dirichletDivisors.membership.forward with hd
+      exact inner
+    . intro hd
+      have nonempty : ¬(n = ∅)
+        intro zero
+        rw ← nat.zero at zero
+        rw zero at positive
+        arith
+      exact dirichletDivisors.membership.backward with ⟨hd, nonempty⟩
+  have subset := cldDdivisors.naturals at n
+  have finite := cldDdivisors.finite at n
+  rw sameSet at subset
+  rw sameSet at finite
+  have t1 := convolutionTerms.function at f, oneCoefficients, n with values, ones
+  have closed1 : ∀ x ∈ divisorSet(n), convolutionTerms(f, oneCoefficients, n)(x) ∈ complexCarrier
+    intros x hx
+    have xIn := subset with x, hx
+    exact FunctionBetween.apply_closed with t1, xIn
+  have closed2 : ∀ x ∈ divisorSet(n), f(x) ∈ complexCarrier
+    intros x hx
+    have xIn := subset with x, hx
+    exact FunctionBetween.apply_closed with values, xIn
+  have r1 := restrict.function with t1, subset, closed1
+  have r2 := restrict.function with values, subset, closed2
+  have ring := complexes.comm_ring
+  rw [(dirichletConvolution.value with values, ones, nMember), sameSet]
+  unfold complexFamilySum
+  rw [(finiteRingSum.restrict_weights with subset, t1),
+    (finiteRingSum.restrict_weights with subset, values)]
+  apply finiteRingSum.congr with ring, finite, r1, r2
+  intros d hd
+  have dIn := subset with d, hd
+  have dNat := nat.omega.backward with dIn
+  have fd := FunctionBetween.apply_closed with values, dIn
+  rw [(restrict.domain_apply with t1, subset, hd),
+    (restrict.domain_apply with values, subset, hd),
+    (convolutionTerms.value at f, oneCoefficients, n, d with values, ones, dIn),
+    oneCoefficients.apply]
+  ring
+
+-- Σ χ(n) Λ(n) n^(−s) = −L′(s, χ)/L(s, χ) for re s > 1, with the series of
+-- χ (Mathlib's DirichletCharacter.LSeries_twist_vonMangoldt_eq).
+theorem LSeries.twist_vonMangoldt_eq (N : Nat) (χ s : Set)
+  requires positive : 1 ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ ℂ
+  requires halfPlane : realOne < complexRe(s)
+  shows LSeries(twistedVonMangoldt(χ), s) =
+    ℂ[-logDeriv(LSeriesMap(characterCoefficients(χ)), rightHalfPlane(R[1]),
+      s)]
+proof
+  have ring := complexes.comm_ring
+  have fValues := twistedVonMangoldt.function with character
+  have gValues := characterCoefficients.function with character
+  have lambdaValues := vonMangoldtCoefficients.function
+  have ones := oneCoefficients.function
+  have multiplicative := characterCoefficients.multiplicative with character
+  have fSummable := LSeriesSummable.twist_vonMangoldt with positive, character,
+    hs, halfPlane
+  have gSummable := LSeriesSummable.character with positive, character, hs,
+    halfPlane
+  have conv := LSeriesHasSum.convolution with fValues, gValues, hs, fSummable,
+    gSummable
+  have convValues : FunctionBetween(dirichletConvolution(twistedVonMangoldt(χ),
+      characterCoefficients(χ)), ℕ, complexCarrier)
+    exact dirichletConvolution.function with fValues, gValues
+  have logValues : FunctionBetween(logMulCoefficients(characterCoefficients(χ)), ℕ, complexCarrier)
+    apply logMulCoefficients.maps
+    intros m hm
+    have gm := FunctionBetween.apply_closed with gValues, hm
+    typecheck
+  have twistOne : coefficientMul(characterCoefficients(χ), oneCoefficients) =
+      characterCoefficients(χ)
+    have mulValues : FunctionBetween(coefficientMul(characterCoefficients(χ), oneCoefficients), ℕ, complexCarrier)
+      apply coefficientMul.maps
+      intros m hm
+      have gm := FunctionBetween.apply_closed with gValues, hm
+      have om := FunctionBetween.apply_closed with ones, hm
+      typecheck
+    apply FunctionBetween.ext with mulValues, gValues
+    intros m hm
+    have mNat := nat.omega.backward with hm
+    have gm := FunctionBetween.apply_closed with gValues, hm
+    rw [(coefficientMul.eval with hm), oneCoefficients.apply]
+    ring
+  have same : ∀ n ∈ ℕ, n ≠ (0:N) →
+      dirichletConvolution(twistedVonMangoldt(χ), characterCoefficients(χ))(n) =
+        logMulCoefficients(characterCoefficients(χ))(n)
+    intros n nIn nonzero
+    have nNat := nat.omega.backward with nIn
+    have atLeast : 1 ≤ n by arith
+    have twist := dirichletConvolution.twist at characterCoefficients(χ),
+      vonMangoldtCoefficients, oneCoefficients, n with multiplicative,
+      lambdaValues, ones
+    unfold twistedVonMangoldt
+    rw [twistOne] at twist
+    rw [← twist, (coefficientMul.eval with nIn),
+      (tkQdirichletConvolution.one_right with lambdaValues, atLeast),
+      (vonMangoldt.sum_divisors with atLeast), (logMulCoefficients.eval with nIn)]
+    have gn := FunctionBetween.apply_closed with gValues, nIn
+    ring
+  have convIff := LSeriesHasSum.iff at _, _, ℂ[LSeries(twistedVonMangoldt(χ), s) * LSeries(characterCoefficients(χ), s)] with convValues, hs
+  have convSum := convIff.forward with conv
+  obtain ⟨_, convEq⟩ := convSum
+  have logEq := LSeries.congr with convValues, logValues, hs, same
+  have abscissa := cldDabscissa.character with positive, character
+  have deriv := LSeriesMap.deriv with gValues, abscissa, halfPlane, hs
+  have lNonzero := LSeries.ne_zero_of_euler with multiplicative, hs, gSummable
+  have lIn := LSeries.member with gValues, hs
+  have fIn := LSeries.member with fValues, hs
+  unfold logDeriv
+  rw [deriv, (LSeriesMap.apply with gValues, hs), ← logEq, convEq]
+  have inverse := complexInv.mul_cancel with lIn, lNonzero
+  unfold complexDiv
+  have invIn := complexInv.member with lIn
+  have regroup : ℂ[-(-(LSeries(twistedVonMangoldt(χ), s) *
+      LSeries(characterCoefficients(χ), s)) *
+      complexInv(LSeries(characterCoefficients(χ), s)))] =
+      ℂ[LSeries(twistedVonMangoldt(χ), s) * (LSeries(characterCoefficients(χ), s) *
+        complexInv(LSeries(characterCoefficients(χ), s)))] by ring
+  rw [regroup, inverse]
+  ring
+
+-- and with layer 1's L(·, χ), holomorphic on ℂ ∖ {1}.
+theorem LSeriesHasSum.twist_vonMangoldt (N : Nat) (χ s : Set)
+  requires positive : 1 ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ ℂ
+  requires halfPlane : realOne < complexRe(s)
+  shows LSeriesHasSum(twistedVonMangoldt(χ), s,
+    ℂ[-logDeriv(LFunctionMap(N, χ), complexCarrier ∖ {ℂ[1]}, s)])
+proof
+  have summable := LSeriesSummable.twist_vonMangoldt with positive,
+    character, hs, halfPlane
+  have function := twistedVonMangoldt.function with character
+  have values := DirichletCharacter.function with character
+  have coefficients := characterCoefficients.function with character
+  have iff := LSeriesHasSum.iff at twistedVonMangoldt(χ), s,
+    ℂ[-logDeriv(LFunctionMap(N, χ), complexCarrier ∖ {ℂ[1]}, s)] with
+    function, hs
+  apply iff.backward
+  refine ⟨summable, ?_⟩
+  rw (LSeries.twist_vonMangoldt_eq with positive, character, hs, halfPlane)
+  unfold logDeriv
+  rw [(LFunction.deriv_eq_deriv_LSeries with positive, character, hs,
+      halfPlane), (LFunctionMap.apply with values, hs),
+    (LSeriesMap.apply with coefficients, hs),
+    (LFunction.eq_LSeries with positive, character, hs, halfPlane)]
+
+-- Σ Λ(n) n^(−s) = −ζ′(s)/ζ(s) for re s > 1 (Mathlib's
+-- ArithmeticFunction.LSeries_vonMangoldt_eq_deriv_riemannZeta_div).
+theorem LSeries.vonMangoldt_eq (s : Set)
+  requires hs : s ∈ ℂ
+  requires halfPlane : realOne < complexRe(s)
+  shows LSeries(vonMangoldtCoefficients, s) =
+    ℂ[-logDeriv(riemannZetaMap, complexCarrier ∖ {ℂ[1]}, s)]
+proof
+  have character := principalCharacter.character at 1
+  have values := DirichletCharacter.function with character
+  have one : 1 ≤ 1 by arith
+  have has := LSeriesHasSum.twist_vonMangoldt at 1, principalCharacter(1), s
+    with one, character, hs, halfPlane
+  have twisted := twistedVonMangoldt.function with character
+  have plain := vonMangoldtCoefficients.function
+  have sameCoefficients : twistedVonMangoldt(principalCharacter(1)) =
+      vonMangoldtCoefficients
+    apply FunctionBetween.ext with twisted, plain
+    intros n nIn
+    have nNat := nat.omega.backward with nIn
+    have index : integerOfNat(n) ∈ ℤ by typecheck
+    have value := FunctionBetween.apply_closed with plain, nIn
+    unfold twistedVonMangoldt
+    rw [(coefficientMul.eval with nIn), characterCoefficients.apply,
+      (principalCharacter.modulus_one with index)]
+    ring
+  have lMap := LFunctionMap.function at 1, principalCharacter(1) with values
+  have zMap := riemannZetaMap.function
+  have sameMap : LFunctionMap(1, principalCharacter(1)) = riemannZetaMap
+    apply FunctionBetween.ext with lMap, zMap
+    intros z zIn
+    rw [(LFunctionMap.apply with values, zIn), (riemannZetaMap.apply with zIn)]
+    exact LFunction.principal_one with character, zIn
+  rw [sameCoefficients, sameMap] at has
+  have iff := LSeriesHasSum.iff at vonMangoldtCoefficients, s,
+    ℂ[-logDeriv(riemannZetaMap, complexCarrier ∖ {ℂ[1]}, s)] with plain, hs
+  obtain ⟨_, equal⟩ := iff.forward with has
+  exact equal
+
+-- For χ₀ through the entire (s − 1) L(s, χ₀): Σ χ₀(n) Λ(n) n^(−s) =
+-- 1/(s − 1) − ((s − 1) L(s, χ₀))′/((s − 1) L(s, χ₀)), re s > 1 (the
+-- principal case of the source's LSeriesHasSum_mul_vonMangoldt).
+theorem LSeriesHasSum.principal_vonMangoldt (N : Nat) (s : Set)
+  requires positive : 1 ≤ N
+  requires hs : s ∈ ℂ
+  requires halfPlane : realOne < complexRe(s)
+  shows LSeriesHasSum(twistedVonMangoldt(principalCharacter(N)), s,
+    ℂ[complexInv(ℂ[s - 1]) -
+      logDeriv(principalLFunctionOneMap(N), complexCarrier, s)])
+proof
+  have character := principalCharacter.character at N
+  have values := DirichletCharacter.function with character
+  have has := LSeriesHasSum.twist_vonMangoldt with positive, character, hs,
+    halfPlane
+  have notOne : s ≠ ℂ[1]
+    intro equal
+    rw [equal, complexRe.one] at halfPlane
+    linarith
+  have one := complexOne.member
+  have sU : s ∈ complexCarrier ∖ {ℂ[1]}
+    refine ⟨hs, ?_⟩
+    intro single
+    exact notOne with ((singleton.membership at s, ℂ[1]).forward with single)
+  have holomorphic := LFunction.holomorphic_off_one with positive, character
+  have derivative := complexDeriv.has_derivative with holomorphic, sU
+  obtain ⟨_, _, dMember, _, _⟩ := derivative
+  have lValue := LFunction.closed at N, principalCharacter(N), s with values,
+    hs
+  have lNonzero := LFunction.nonzero_re_gt_one with positive, character, hs,
+    halfPlane
+  have shifted : ℂ[s - 1] ∈ ℂ by typecheck
+  have shiftedNonzero : ℂ[s - 1] ≠ ℂ[0]
+    intro zero
+    apply notOne
+    have same : s = ℂ[(s - 1) + 1] by ring
+    rw [same, zero]
+    ring
+  have hu := complexInv.mul_cancel with shifted, shiftedNonzero
+  have hL := complexInv.mul_cancel with lValue, lNonzero
+  have iu := complexInv.member with shifted
+  have iL := complexInv.member with lValue
+  have value : ℂ[-logDeriv(LFunctionMap(N, principalCharacter(N)),
+      complexCarrier ∖ {ℂ[1]}, s)] = ℂ[complexInv(ℂ[s - 1]) -
+      logDeriv(principalLFunctionOneMap(N), complexCarrier, s)]
+    unfold logDeriv
+    rw [(principalLFunctionOneMap.deriv_of_ne_one with positive, hs, notOne),
+      (principalLFunctionOneMap.apply with hs),
+      (principalLFunctionOne.of_ne_one with hs, notOne),
+      (LFunctionMap.apply with values, hs)]
+    unfold complexDiv
+    rw (complexInv.mul with shifted, lValue)
+    linear_combination complexInv(ℂ[s - 1]) * hL +
+      complexDeriv(LFunctionMap(N, principalCharacter(N)),
+        complexCarrier ∖ {ℂ[1]})(s) *
+        complexInv(LFunction(N, principalCharacter(N), s)) * hu
+  rwa value at has
+
+-- −L′/L is holomorphic on a neighbourhood of re s ≥ 1 for χ ≠ χ₀, and
+-- −((s − 1)L(s, χ₀))′/((s − 1)L(s, χ₀)) for χ₀ (no zero on re s ≥ 1).
+theorem logDeriv.holomorphic_near_one_line (N : Nat) (χ : Set)
+  requires positive : 1 ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires nonPrincipal : χ ≠ principalCharacter(N)
+  shows ∃ U, ComplexOpen(U) ∧ closedRightHalfPlane(R[1]) ⊆ U ∧
+    (∀ s ∈ U, LFunction(N, χ, s) ≠ ℂ[0])
+proof
+  have holomorphic := LFunction.holomorphic with positive, character,
+    nonPrincipal
+  have values := DirichletCharacter.function with character
+  have isOpen := nonzeroSet.open with holomorphic
+  witness nonzeroSet(LFunctionMap(N, χ))
+  refine ⟨isOpen, ?_, ?_⟩
+  . unfold Subset
+    intros z hz
+    obtain ⟨zC, halfPlane⟩ := hz
+    have pole : χ ≠ principalCharacter(N) ∨ z ≠ ℂ[1]
+      left
+      exact nonPrincipal
+    have nonzero := LFunction.nonzero_re_ge_one with positive, character, zC,
+      halfPlane, pole
+    refine ⟨zC, ?_⟩
+    rwa (LFunctionMap.value with values, zC)
+  . intros z hz
+    obtain ⟨zC, nonzero⟩ := hz
+    rwa (LFunctionMap.value with values, zC) at nonzero
+
+theorem logDeriv.principal_near_one_line (N : Nat)
+  requires positive : 1 ≤ N
+  shows ∃ U, ComplexOpen(U) ∧ closedRightHalfPlane(R[1]) ⊆ U ∧
+    (∀ s ∈ U, principalLFunctionOne(N, s) ≠ ℂ[0])
+proof
+  have holomorphic := principalLFunctionOneMap.holomorphic with positive
+  have isOpen := nonzeroSet.open with holomorphic
+  witness nonzeroSet(principalLFunctionOneMap(N))
+  refine ⟨isOpen, ?_, ?_⟩
+  . unfold Subset
+    intros z hz
+    obtain ⟨zC, halfPlane⟩ := hz
+    have nonzero := principalLFunctionOne.ne_zero_of_one_le_re with positive,
+      zC, halfPlane
+    refine ⟨zC, ?_⟩
+    rwa (principalLFunctionOneMap.value with zC)
+  . intros z hz
+    obtain ⟨zC, nonzero⟩ := hz
+    rwa (principalLFunctionOneMap.value with zC) at nonzero
+
+-- Section: Residue classes
+theorem residueClass.real (N : Nat) (a : Set) (n : Nat)
+  shows residueClass(N, a)(n) ∈ ℝ
+proof
+  have index : n ∈ ℕ by typecheck
+  have function := residueClass.function at N, a
+  exact FunctionBetween.apply_closed with function, index
+
+theorem residueClass.sequence (N : Nat) (a : Set)
+  shows RealSequence(residueClass(N, a))
+proof
+  exact residueClass.function at N, a
+
+theorem residueClass.apply_mem (N : Nat) (a : Set) (n : Nat)
+  requires inClass : InResidueClass(N, n, a)
+  shows residueClass(N, a)(n) = vonMangoldt(n)
+proof
+  have index : n ∈ ℕ by typecheck
+  rw [(residueClass.value at N, a, n with index),
+    (residueClassValue.in_class with inClass)]
+
+theorem residueClass.apply_not_mem (N : Nat) (a : Set) (n : Nat)
+  requires notInClass : ¬InResidueClass(N, n, a)
+  shows residueClass(N, a)(n) = realZero
+proof
+  have index : n ∈ ℕ by typecheck
+  rw [(residueClass.value at N, a, n with index),
+    (residueClassValue.not_in_class with notInClass)]
+
+-- Mathlib's vonMangoldt.residueClass_nonneg and residueClass_le.
+theorem residueClass.nonneg (N : Nat) (a : Set) (n : Nat)
+  shows realZero ≤ residueClass(N, a)(n)
+proof
+  by_cases inClass : InResidueClass(N, n, a)
+  . rw (residueClass.apply_mem with inClass)
+    exact vonMangoldt.nonneg at n
+  . rw (residueClass.apply_not_mem with inClass)
+    linarith
+
+theorem residueClass.le_vonMangoldt (N : Nat) (a : Set) (n : Nat)
+  shows residueClass(N, a)(n) ≤ vonMangoldt(n)
+proof
+  have nonneg := vonMangoldt.nonneg at n
+  have real := vonMangoldt.real at n
+  by_cases inClass : InResidueClass(N, n, a)
+  . rw (residueClass.apply_mem with inClass)
+    linarith
+  . rw (residueClass.apply_not_mem with inClass)
+    exact nonneg
+
+-- Orthogonality: for a coprime to N ≥ 1,
+-- Λ_a(n) = φ(N)⁻¹ Σ_χ χ(a)⁻¹ χ(n) Λ(n) (Mathlib's residueClass_apply).
+theorem residueClass.apply (N : Nat) (a : Set) (n : Nat)
+  requires positive : 1 ≤ N
+  requires integer : a ∈ ℤ
+  requires unit : IntegerCoprime(a, integerOfNat(N))
+  shows complexOfReal(residueClass(N, a)(n)) =
+    ℂ[complexInv(complexOfReal(realNat(totient(N)))) *
+      complexFamilySum(residueCharacterTerms(N, a, n),
+        dirichletCharacters(N))]
+proof
+  obtain ⟨u, uInteger, inverse⟩ := IntegerCoprime.modular_inverse with unit
+  have uIn : u ∈ ℤ by typecheck
+  have nIn : integerOfNat(n) ∈ ℤ by typecheck
+  have NPositive : 0 < N by arith
+  have finite := dirichletCharacters.finite with NPositive
+  have products : integerMulValue(u, integerOfNat(n)) ∈ ℤ by typecheck
+  have lambdaReal := vonMangoldt.real at n
+  have lambdaC : complexOfReal(vonMangoldt(n)) ∈ ℂ by typecheck
+  have weightsW := characterEvaluation.function at N,
+    integerMulValue(u, integerOfNat(n)) with products
+  have weightsV := residueCharacterTerms.function at N, a, n with integer
+  have terms : ∀ χ ∈ dirichletCharacters(N),
+      residueCharacterTerms(N, a, n)(χ) = ℂ[complexOfReal(vonMangoldt(n)) *
+        characterEvaluation(N, integerMulValue(u, integerOfNat(n)))(χ)]
+    intros χ hχ
+    have character := dirichletCharacters.membership.forward with hχ
+    have χa := DirichletCharacter.value with character, integer
+    have χu := DirichletCharacter.value with character, uIn
+    have χn := DirichletCharacter.value with character, nIn
+    have product := DirichletCharacter.inverse_value with character, integer,
+      uIn, inverse
+    have inv := complexInv.unique with χa, χu, product
+    rw [(residueCharacterTerms.value with integer, hχ),
+      (characterEvaluation.value with products, hχ),
+      (DirichletCharacter.mul with character, uIn, nIn), inv]
+    ring
+  have sum := cldDsum.scale with finite, weightsW, weightsV, lambdaC, terms
+  have totientPositive := totient.positive with NPositive
+  have totientOne : 1 ≤ totient(N) by arith
+  have totientReal := realNat.one_le with totientOne
+  have totientNonzero : realNat(totient(N)) ≠ R[0] by linarith
+  have totientC : complexOfReal(realNat(totient(N))) ∈ ℂ by typecheck
+  have totientCNonzero : complexOfReal(realNat(totient(N))) ≠ ℂ[0]
+    intro zero
+    rw ← complexOfReal.zero at zero
+    exact totientNonzero with (complexOfReal.injective with zero)
+  have cancel := complexInv.mul_cancel with totientC, totientCNonzero
+  have invC := complexInv.member with totientC
+  rw sum
+  unfold complexFamilySum
+  by_cases inClass : InResidueClass(N, n, a)
+  . have congruent : IntegerCongruent(integerOfNat(N),
+        integerMulValue(u, integerOfNat(n)), integerOne)
+      have step := IntegerCongruent.mul_left at integerOfNat(N),
+        integerOfNat(n), a, u with inClass
+      have comm : integerMulValue(u, a) = integerMulValue(a, u) by ring
+      rw comm at step
+      exact IntegerCongruent.transitive with step, inverse
+    rw [(dirichletCharacters.sum_one with NPositive, products, congruent),
+      ← complexOfReal.nat, (residueClass.apply_mem with inClass)]
+    linear_combination -complexOfReal(vonMangoldt(n)) * cancel
+  . have incongruent : ¬IntegerCongruent(integerOfNat(N),
+        integerMulValue(u, integerOfNat(n)), integerOne)
+      intro congruent
+      apply inClass
+      have left := IntegerCongruent.mul_left at integerOfNat(N),
+        integerMulValue(u, integerOfNat(n)), integerOne, a with congruent
+      have right := IntegerCongruent.mul_right at integerOfNat(N),
+        integerMulValue(a, u), integerOne, integerOfNat(n) with inverse
+      have e1 : integerMulValue(a, integerMulValue(u, integerOfNat(n))) =
+          integerMulValue(integerMulValue(a, u), integerOfNat(n)) by ring
+      have e2 := integerMulValue.one_right at a
+      have e3 := integerMulValue.one_left at integerOfNat(n)
+      rw [e1, e2] at left
+      rw e3 at right
+      have back := IntegerCongruent.symmetric with right
+      unfold InResidueClass
+      exact IntegerCongruent.transitive with back, left
+    rw [(dirichletCharacters.sum_other with NPositive, products, incongruent),
+      (residueClass.apply_not_mem with inClass), complexOfReal.zero]
+    ring
+
+-- The member of the family residueCharacterFamily at a character.
+theorem tkQresidueCharacterFamily.eval (N : Nat) (a χ : Set)
+  requires index : χ ∈ dirichletCharacters(N)
+  shows residueCharacterFamily(N, a)(χ) =
+    coefficientScale(complexInv(χ(a)), twistedVonMangoldt(χ))
+proof
+  have shape : ∀ p0 ∈ residueCharacterFamily(N, a),
+      ∃ a0 ∈ dirichletCharacters(N), ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [residueCharacterFamily] at hp
+    obtain ⟨m0, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m0, mIn, coefficientScale(complexInv(m0(a)),
+      twistedVonMangoldt(m0)), rfl⟩
+  have total : ∀ a0 ∈ dirichletCharacters(N),
+      ∃ b0, (a0, b0) ∈ residueCharacterFamily(N, a)
+    intros a0 aIn
+    refine ⟨coefficientScale(complexInv(a0(a)), twistedVonMangoldt(a0)), ?_⟩
+    simp [residueCharacterFamily]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ residueCharacterFamily(N, a) →
+      (a0, c0) ∈ residueCharacterFamily(N, a) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [residueCharacterFamily] at ab
+    simp [residueCharacterFamily] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (χ, coefficientScale(complexInv(χ(a)), twistedVonMangoldt(χ)))
+      ∈ residueCharacterFamily(N, a)
+    simp [residueCharacterFamily]
+  exact coefficientGraph.apply with shape, total, functional, index, mapped
+
+-- Each member of residueCharacterFamily is a coefficient function.
+theorem tkQresidueCharacterFamily.values (N : Nat) (a : Set)
+  requires integer : a ∈ ℤ
+  shows ∀ χ ∈ dirichletCharacters(N),
+    FunctionBetween(residueCharacterFamily(N, a)(χ), ℕ, complexCarrier)
+proof
+  intros χ hχ
+  have character := dirichletCharacters.membership.forward with hχ
+  have χa := DirichletCharacter.value with character, integer
+  have inverse := complexInv.member with χa
+  have twisted := twistedVonMangoldt.function with character
+  rw (tkQresidueCharacterFamily.eval with hχ)
+  apply coefficientScale.maps
+  intros n nIn
+  have value := FunctionBetween.apply_closed with twisted, nIn
+  typecheck
+
+-- The same as coefficient functions (Mathlib's residueClass_eq).
+theorem residueClass.eq (N : Nat) (a : Set)
+  requires positive : 1 ≤ N
+  requires integer : a ∈ ℤ
+  requires unit : IntegerCoprime(a, integerOfNat(N))
+  shows realCoefficients(residueClass(N, a)) =
+    coefficientScale(complexInv(complexOfReal(realNat(totient(N)))),
+      coefficientFamilySum(residueCharacterFamily(N, a),
+        dirichletCharacters(N)))
+proof
+  have ring := complexes.comm_ring
+  have NPositive : 0 < N by arith
+  have finite := dirichletCharacters.finite with NPositive
+  have members := tkQresidueCharacterFamily.values with integer
+  have sumValues := tkKcoefficientFamilySum.function with finite, members
+  have totientC : complexOfReal(realNat(totient(N))) ∈ ℂ by typecheck
+  have invC := complexInv.member with totientC
+  have lhs : FunctionBetween(realCoefficients(residueClass(N, a)), ℕ,
+      complexCarrier)
+    apply realCoefficients.maps
+    intros n nIn
+    have nNat := nat.omega.backward with nIn
+    have real := residueClass.real at N, a, n
+    typecheck
+  have rhs : FunctionBetween(coefficientScale(complexInv(complexOfReal(
+      realNat(totient(N)))), coefficientFamilySum(residueCharacterFamily(N, a),
+      dirichletCharacters(N))), ℕ, complexCarrier)
+    apply coefficientScale.maps
+    intros n nIn
+    have value := FunctionBetween.apply_closed with sumValues, nIn
+    typecheck
+  apply FunctionBetween.ext with lhs, rhs
+  intros n nIn
+  have nNat := nat.omega.backward with nIn
+  have weightsF : familyValues(residueCharacterFamily(N, a), n,
+      dirichletCharacters(N)) : dirichletCharacters(N) → complexCarrier
+    apply familyValues.maps
+    intros χ hχ
+    exact FunctionBetween.apply_closed with (members with χ, hχ), nIn
+  have weightsT := residueCharacterTerms.function at N, a, n with integer
+  have agree : ∀ χ ∈ dirichletCharacters(N),
+      familyValues(residueCharacterFamily(N, a), n, dirichletCharacters(N))(χ)
+        = residueCharacterTerms(N, a, n)(χ)
+    intros χ hχ
+    have character := dirichletCharacters.membership.forward with hχ
+    have χa := DirichletCharacter.value with character, integer
+    have nInt : integerOfNat(n) ∈ ℤ by typecheck
+    have χn := DirichletCharacter.value with character, nInt
+    have lambdaReal := vonMangoldt.real at n
+    rw [(familyValues.eval with hχ), (tkQresidueCharacterFamily.eval with hχ),
+      (coefficientScale.eval with nIn), (residueCharacterTerms.value with
+      integer, hχ)]
+    unfold twistedVonMangoldt
+    unfold vonMangoldtCoefficients
+    rw [(coefficientMul.eval with nIn), (characterCoefficients.eval with nIn),
+      (realCoefficients.eval with nIn)]
+    ring
+  have congr := finiteRingSum.congr with ring, finite, weightsF, weightsT,
+    agree
+  rw [(realCoefficients.eval with nIn), (coefficientScale.eval with nIn),
+    (tkKcoefficientFamilySum.eval with nIn), congr]
+  have apply := residueClass.apply at N, a, n with positive, integer, unit
+  unfold complexFamilySum at apply
+  exact apply
+
+-- Mathlib's vonMangoldt.LSeriesSummable_residueClass.
+theorem LSeriesSummable.residueClass (N : Nat) (a s : Set)
+  requires hs : s ∈ ℂ
+  requires halfPlane : realOne < complexRe(s)
+  shows LSeriesSummable(realCoefficients(residueClass(N, a)), s)
+proof
+  have values := vonMangoldtCoefficients.function
+  have sequence := residueClass.sequence at N, a
+  have classValues : FunctionBetween(realCoefficients(residueClass(N, a)), ℕ,
+      complexCarrier)
+    apply realCoefficients.maps
+    intros n nIn
+    have nNat := nat.omega.backward with nIn
+    have real := residueClass.real at N, a, n
+    typecheck
+  have summable := LSeriesSummable.vonMangoldt with hs, halfPlane
+  have dominated : ∀ n ∈ ℕ, complexAbs(realCoefficients(residueClass(N, a))(n))
+      ≤ complexAbs(vonMangoldtCoefficients(n))
+    intros n nIn
+    have nNat := nat.omega.backward with nIn
+    have classNonneg := residueClass.nonneg at N, a, n
+    have vonNonneg := vonMangoldt.nonneg at n
+    have below := residueClass.le_vonMangoldt at N, a, n
+    unfold vonMangoldtCoefficients
+    rw [(realCoefficients.eval with nIn), complexAbs.of_real, complexAbs.of_real,
+      (abs.of_nonnegative with classNonneg), (abs.of_nonnegative with vonNonneg)]
+    exact below
+  exact LSeriesSummable.of_abs_le with classValues, values, hs, dominated,
+    summable
+
+-- The series of Λ_a is φ(N)⁻¹ Σ_χ χ(a)⁻¹ (−L′(s, χ)/L(s, χ)) on re s > 1
+-- (Mathlib's vonMangoldt.LSeries_residueClass_eq).
+theorem LSeriesHasSum.residueClass (N : Nat) (a s : Set)
+  requires positive : 1 ≤ N
+  requires integer : a ∈ ℤ
+  requires unit : IntegerCoprime(a, integerOfNat(N))
+  requires hs : s ∈ ℂ
+  requires halfPlane : realOne < complexRe(s)
+  shows LSeriesHasSum(realCoefficients(residueClass(N, a)), s,
+    ℂ[complexInv(complexOfReal(realNat(totient(N)))) *
+      complexFamilySum(residueLogDerivTerms(N, a, s),
+        dirichletCharacters(N))])
+proof
+  sorry
+
+-- The entire function of χ: (s − 1) L(s, χ₀) for χ₀, L(s, χ) otherwise.
+def tkQentireL (N : Nat, χ : Set) : Set :=
+  ⋃({ f ∈ {principalLFunctionOneMap(N), LFunctionMap(N, χ)} |
+    (χ = principalCharacter(N) ∧ f = principalLFunctionOneMap(N)) ∨
+    (¬(χ = principalCharacter(N)) ∧ f = LFunctionMap(N, χ)) })
+
+-- tkQentireL at the principal character.
+theorem tkQentireL.principal (N : Nat)
+  shows tkQentireL(N, principalCharacter(N)) = principalLFunctionOneMap(N)
+proof
+  have inPair : principalLFunctionOneMap(N) ∈ {principalLFunctionOneMap(N),
+      LFunctionMap(N, principalCharacter(N))} by simp
+  unfold tkQentireL
+  apply union.of_unique
+  . refine ⟨inPair, ?_⟩
+    left
+    exact ⟨rfl, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨_, yValue⟩ | ⟨notPrincipal, _⟩
+    . exact yValue
+    . exfalso
+      exact notPrincipal with rfl
+
+-- tkQentireL at a non-principal character.
+theorem tkQentireL.other (N : Nat) (χ : Set)
+  requires nonPrincipal : χ ≠ principalCharacter(N)
+  shows tkQentireL(N, χ) = LFunctionMap(N, χ)
+proof
+  have inPair : LFunctionMap(N, χ) ∈ {principalLFunctionOneMap(N),
+      LFunctionMap(N, χ)} by simp
+  unfold tkQentireL
+  apply union.of_unique
+  . refine ⟨inPair, ?_⟩
+    right
+    exact ⟨nonPrincipal, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨principal, _⟩ | ⟨_, yValue⟩
+    . exfalso
+      exact nonPrincipal with principal
+    . exact yValue
+
+-- tkQentireL is entire.
+theorem tkQentireL.holomorphic (N : Nat) (χ : Set)
+  requires positive : 1 ≤ N
+  requires character : DirichletCharacter(N, χ)
+  shows HolomorphicOn(tkQentireL(N, χ), complexCarrier)
+proof
+  by_cases principal : χ = principalCharacter(N)
+  . rw [principal, tkQentireL.principal]
+    exact principalLFunctionOneMap.holomorphic with positive
+  . rw (tkQentireL.other with principal)
+    exact LFunction.holomorphic with positive, character, principal
+
+-- tkQentireL has no zero on re s ≥ 1.
+theorem tkQentireL.nonzero (N : Nat) (χ s : Set)
+  requires positive : 1 ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ ℂ
+  requires halfPlane : realOne ≤ complexRe(s)
+  shows tkQentireL(N, χ)(s) ≠ ℂ[0]
+proof
+  by_cases principal : χ = principalCharacter(N)
+  . rw [principal, tkQentireL.principal, (principalLFunctionOneMap.value with
+      hs)]
+    exact principalLFunctionOne.ne_zero_of_one_le_re with positive, hs,
+      halfPlane
+  . have values := DirichletCharacter.function with character
+    have pole : χ ≠ principalCharacter(N) ∨ s ≠ ℂ[1]
+      left
+      exact principal
+    rw [(tkQentireL.other with principal), (LFunctionMap.value with values,
+      hs)]
+    exact LFunction.nonzero_re_ge_one with positive, character, hs,
+      halfPlane, pole
+
+-- For χ ≠ χ₀ and re s > 1, Σ χ(n) Λ(n) n^(−s) = −L′/L(s, χ) with the
+-- derivative taken on all of ℂ.
+theorem tkQentireL.series_other (N : Nat) (χ s : Set)
+  requires positive : 1 ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires nonPrincipal : χ ≠ principalCharacter(N)
+  requires hs : s ∈ ℂ
+  requires halfPlane : realOne < complexRe(s)
+  shows LSeries(twistedVonMangoldt(χ), s) =
+    ℂ[-logDeriv(tkQentireL(N, χ), complexCarrier, s)]
+proof
+  have has := LSeriesHasSum.twist_vonMangoldt with positive, character, hs,
+    halfPlane
+  have twisted := twistedVonMangoldt.function with character
+  have iff := LSeriesHasSum.iff at twistedVonMangoldt(χ), s,
+    ℂ[-logDeriv(LFunctionMap(N, χ), complexCarrier ∖ {ℂ[1]}, s)] with
+    twisted, hs
+  obtain ⟨_, equal⟩ := iff.forward with has
+  have whole := LFunction.holomorphic with positive, character, nonPrincipal
+  have punctured := LFunction.holomorphic_off_one with positive, character
+  have puncturedCopy := punctured
+  obtain ⟨isOpen, _⟩ := puncturedCopy
+  have notOne : s ≠ ℂ[1]
+    intro same
+    rw [same, complexRe.one] at halfPlane
+    linarith
+  have sU : s ∈ complexCarrier ∖ {ℂ[1]}
+    refine ⟨hs, ?_⟩
+    intro single
+    exact notOne with ((singleton.membership at s, ℂ[1]).forward with single)
+  have inside : complexCarrier ∖ {ℂ[1]} ⊆ complexCarrier
+    intros z hz
+    obtain ⟨zC, _⟩ := hz
+    exact zC
+  have derivative := complexDeriv.has_derivative with whole, hs
+  have restricted := HasComplexDerivativeAt.mono with derivative, isOpen,
+    inside, sU
+  have same := cxaDeriv.eq with punctured, restricted
+  rw [equal, (tkQentireL.other with nonPrincipal)]
+  unfold logDeriv
+  rw same
+
+-- For χ₀ and re s > 1, Σ χ₀(n) Λ(n) n^(−s) = 1/(s − 1) − h′/h(s), h the
+-- entire (s − 1) L(s, χ₀).
+theorem tkQentireL.series_principal (N : Nat) (s : Set)
+  requires positive : 1 ≤ N
+  requires hs : s ∈ ℂ
+  requires halfPlane : realOne < complexRe(s)
+  shows LSeries(twistedVonMangoldt(principalCharacter(N)), s) =
+    ℂ[complexInv(ℂ[s - 1]) -
+      logDeriv(tkQentireL(N, principalCharacter(N)), complexCarrier, s)]
+proof
+  have character := principalCharacter.character at N
+  have has := LSeriesHasSum.principal_vonMangoldt with positive, hs,
+    halfPlane
+  have twisted := twistedVonMangoldt.function with character
+  have iff := LSeriesHasSum.iff at twistedVonMangoldt(principalCharacter(N)),
+    s, ℂ[complexInv(ℂ[s - 1]) -
+      logDeriv(principalLFunctionOneMap(N), complexCarrier, s)] with
+    twisted, hs
+  obtain ⟨_, equal⟩ := iff.forward with has
+  rw [equal, tkQentireL.principal]
+
+-- h′/h(s) is a complex number for χ's entire function h.
+theorem tkQentireL.logDeriv_member (N : Nat) (χ s : Set)
+  requires positive : 1 ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ ℂ
+  shows logDeriv(tkQentireL(N, χ), complexCarrier, s) ∈ ℂ
+proof
+  have holomorphic := tkQentireL.holomorphic with positive, character
+  have derivs := complexDeriv.function with holomorphic
+  have derivative := FunctionBetween.apply_closed with derivs, hs
+  have holomorphicCopy := holomorphic
+  obtain ⟨_, values, _⟩ := holomorphicCopy
+  have value := values with s, hs
+  have inverse := complexInv.member with value
+  unfold logDeriv
+  unfold complexDiv
+  typecheck
+
+-- The terms χ(a)⁻¹ (−h′/h)(s, χ) as a function of χ.
+defgraph tkQlogTerms (N : Nat, a s : Set) (χ ∈ dirichletCharacters(N)) :
+    complexCarrier :=
+  ℂ[complexInv(χ(a)) * -logDeriv(tkQentireL(N, χ), complexCarrier, s)]
+requires positive : 1 ≤ N
+requires integer : a ∈ ℤ
+requires hs : s ∈ ℂ
+proof
+  have character := dirichletCharacters.membership.forward with member
+  have χa := DirichletCharacter.value with character, integer
+  have inverse := complexInv.member with χa
+  have log := tkQentireL.logDeriv_member with positive, character, hs
+  typecheck
+
+-- The weighted series χ(a)⁻¹ L(χ Λ, s) as a function of χ.
+defgraph tkQseriesTerms (N : Nat, a s : Set) (χ ∈ dirichletCharacters(N)) :
+    complexCarrier :=
+  ℂ[complexInv(χ(a)) * LSeries(twistedVonMangoldt(χ), s)]
+requires integer : a ∈ ℤ
+proof
+  have character := dirichletCharacters.membership.forward with member
+  have χa := DirichletCharacter.value with character, integer
+  have inverse := complexInv.member with χa
+  have series := LSeries.value_member at twistedVonMangoldt(χ), s
+  typecheck
+
+-- The difference of the two families, supported at χ₀.
+defgraph tkQpoleTerms (N : Nat, a s : Set) (χ ∈ dirichletCharacters(N)) :
+    complexCarrier :=
+  ℂ[complexInv(χ(a)) * LSeries(twistedVonMangoldt(χ), s) -
+    complexInv(χ(a)) * -logDeriv(tkQentireL(N, χ), complexCarrier, s)]
+requires positive : 1 ≤ N
+requires integer : a ∈ ℤ
+requires hs : s ∈ ℂ
+proof
+  have character := dirichletCharacters.membership.forward with member
+  have χa := DirichletCharacter.value with character, integer
+  have inverse := complexInv.member with χa
+  have series := LSeries.value_member at twistedVonMangoldt(χ), s
+  have log := tkQentireL.logDeriv_member with positive, character, hs
+  typecheck
+
+-- Σ_χ χ(a)⁻¹ L(χ Λ, s) = Σ_χ χ(a)⁻¹ (−h′/h)(s, χ) + 1/(s − 1), re s > 1.
+theorem tkQseriesTerms.sum (N : Nat) (a s : Set)
+  requires positive : 1 ≤ N
+  requires integer : a ∈ ℤ
+  requires unit : IntegerCoprime(a, integerOfNat(N))
+  requires hs : s ∈ ℂ
+  requires halfPlane : realOne < complexRe(s)
+  shows complexFamilySum(tkQseriesTerms(N, a, s), dirichletCharacters(N)) =
+    ℂ[complexFamilySum(tkQlogTerms(N, a, s), dirichletCharacters(N)) +
+      complexInv(ℂ[s - 1])]
+proof
+  have ring := complexes.comm_ring
+  have NPositive : 0 < N by arith
+  have finite := dirichletCharacters.finite with NPositive
+  have weightsH := tkQseriesTerms.function at N, a, s with integer
+  have weightsW := tkQlogTerms.function at N, a, s with positive, integer, hs
+  have weightsV := tkQpoleTerms.function at N, a, s with positive, integer, hs
+  have one := complexOne.member
+  have entries : ∀ χ ∈ dirichletCharacters(N), tkQseriesTerms(N, a, s)(χ) =
+      ℂ[1 * tkQlogTerms(N, a, s)(χ) + 1 * tkQpoleTerms(N, a, s)(χ)]
+    intros χ hχ
+    have character := dirichletCharacters.membership.forward with hχ
+    have χa := DirichletCharacter.value with character, integer
+    have inverse := complexInv.member with χa
+    have series := LSeries.value_member at twistedVonMangoldt(χ), s
+    have log := tkQentireL.logDeriv_member with positive, character, hs
+    rw [(tkQseriesTerms.value with integer, hχ), (tkQlogTerms.value with
+      positive, integer, hs, hχ), (tkQpoleTerms.value with positive, integer,
+      hs, hχ)]
+    ring
+  have linear := finiteRingSum.linear with ring, finite, weightsW, weightsV,
+    weightsH, one, one, entries
+  have principalIn : principalCharacter(N) ∈ dirichletCharacters(N)
+    apply dirichletCharacters.membership.backward
+    exact principalCharacter.character at N
+  have others : ∀ χ ∈ dirichletCharacters(N), χ ≠ principalCharacter(N) →
+      tkQpoleTerms(N, a, s)(χ) = complexZero
+    intros χ hχ nonPrincipal
+    have character := dirichletCharacters.membership.forward with hχ
+    have χa := DirichletCharacter.value with character, integer
+    have inverse := complexInv.member with χa
+    have log := tkQentireL.logDeriv_member with positive, character, hs
+    rw [(tkQpoleTerms.value with positive, integer, hs, hχ),
+      (tkQentireL.series_other with positive, character, nonPrincipal, hs,
+      halfPlane)]
+    ring
+  have single := finiteRingSum.complex_single with finite, weightsV,
+    principalIn, others
+  have principalChar := principalCharacter.character at N
+  have log := tkQentireL.logDeriv_member with positive, principalChar, hs
+  have shifted : ℂ[s - 1] ∈ ℂ by typecheck
+  have shiftedInv := complexInv.member with shifted
+  have unitProduct : ℂ[1 * 1] = ℂ[1] by ring
+  have invOne := complexInv.unique with one, one, unitProduct
+  unfold complexFamilySum
+  rw [linear, single, (tkQpoleTerms.value with positive, integer, hs,
+    principalIn), (tkQentireL.series_principal with positive, hs, halfPlane),
+    (principalCharacter.coprime with integer, unit), invOne]
+  ring
+
+-- The series of Λ_a for re s > 1, as φ(N)⁻¹ (Σ_χ χ(a)⁻¹ (−h′/h)(s, χ) +
+-- 1/(s − 1)).
+theorem tkQLSeriesHasSum.residueClass (N : Nat) (a s : Set)
+  requires positive : 1 ≤ N
+  requires integer : a ∈ ℤ
+  requires unit : IntegerCoprime(a, integerOfNat(N))
+  requires hs : s ∈ ℂ
+  requires halfPlane : realOne < complexRe(s)
+  shows LSeriesHasSum(realCoefficients(residueClass(N, a)), s,
+    ℂ[complexInv(complexOfReal(realNat(totient(N)))) *
+      (complexFamilySum(tkQlogTerms(N, a, s), dirichletCharacters(N)) +
+        complexInv(ℂ[s - 1]))])
+proof
+  have NPositive : 0 < N by arith
+  have finite := dirichletCharacters.finite with NPositive
+  have members := tkQresidueCharacterFamily.values with integer
+  have sums := tkQseriesTerms.function at N, a, s with integer
+  have each : ∀ χ ∈ dirichletCharacters(N),
+      LSeriesHasSum(residueCharacterFamily(N, a)(χ), s,
+        tkQseriesTerms(N, a, s)(χ))
+    intros χ hχ
+    have character := dirichletCharacters.membership.forward with hχ
+    have χa := DirichletCharacter.value with character, integer
+    have inverse := complexInv.member with χa
+    have twisted := twistedVonMangoldt.function with character
+    have summable := LSeriesSummable.twist_vonMangoldt with positive,
+      character, hs, halfPlane
+    have has := LSeriesSummable.hasSum with twisted, hs, summable
+    rw [(tkQresidueCharacterFamily.eval with hχ), (tkQseriesTerms.value with
+      integer, hχ)]
+    exact LSeriesHasSum.scale with twisted, inverse, hs, has
+  have family := LSeriesHasSum.family_sum with finite, members, sums, hs, each
+  have familyValues := tkKcoefficientFamilySum.function with finite, members
+  have totientC : complexOfReal(realNat(totient(N))) ∈ ℂ by typecheck
+  have invC := complexInv.member with totientC
+  have scaled := LSeriesHasSum.scale with familyValues, invC, hs, family
+  rw [(residueClass.eq with positive, integer, unit),
+    ← (tkQseriesTerms.sum with positive, integer, unit, hs, halfPlane)]
+  exact scaled
+
+-- s ↦ χ(a)⁻¹ h′(s)/h(s) on the open set where h = tkQentireL(N, χ) does
+-- not vanish.
+def tkQlogDerivFn (N : Nat, a χ : Set) : Set :=
+  complexFunctionMul(complexFunctionConst(complexInv(χ(a)),
+      nonzeroSet(tkQentireL(N, χ))),
+    complexFunctionDiv(complexDeriv(tkQentireL(N, χ), complexCarrier),
+      tkQentireL(N, χ), nonzeroSet(tkQentireL(N, χ))),
+    nonzeroSet(tkQentireL(N, χ)))
+
+-- tkQlogDerivFn is holomorphic where h does not vanish, with the value
+-- χ(a)⁻¹ h′/h(s) there.
+theorem tkQlogDerivFn.holomorphic (N : Nat) (a χ : Set)
+  requires positive : 1 ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires integer : a ∈ ℤ
+  shows HolomorphicOn(tkQlogDerivFn(N, a, χ), nonzeroSet(tkQentireL(N, χ))) ∧
+    (∀ s ∈ nonzeroSet(tkQentireL(N, χ)), tkQlogDerivFn(N, a, χ)(s) =
+      ℂ[complexInv(χ(a)) * logDeriv(tkQentireL(N, χ), complexCarrier, s)])
+proof
+  have whole := tkQentireL.holomorphic with positive, character
+  have isOpen := nonzeroSet.open with whole
+  have inside : nonzeroSet(tkQentireL(N, χ)) ⊆ complexCarrier
+    intros z hz
+    obtain ⟨zC, _⟩ := hz
+    exact zC
+  have χa := DirichletCharacter.value with character, integer
+  have inverse := complexInv.member with χa
+  have constant := HolomorphicOn.const with isOpen, inverse
+  have derivWhole := HolomorphicOn.deriv with whole
+  have derivV := HolomorphicOn.mono with derivWhole, isOpen, inside
+  have hV := HolomorphicOn.mono with whole, isOpen, inside
+  have nonvanishing : ∀ z ∈ nonzeroSet(tkQentireL(N, χ)),
+      tkQentireL(N, χ)(z) ≠ ℂ[0]
+    intros z hz
+    obtain ⟨_, nonzero⟩ := hz
+    exact nonzero
+  have quotient := HolomorphicOn.div with derivV, hV, nonvanishing
+  have product := HolomorphicOn.mul with constant, quotient
+  refine ⟨?_, ?_⟩
+  . unfold tkQlogDerivFn
+    exact product
+  . intros z hz
+    have constantCopy := constant
+    obtain ⟨_, constValues, _⟩ := constantCopy
+    have quotientCopy := quotient
+    obtain ⟨_, quotientValues, _⟩ := quotientCopy
+    have derivCopy := derivV
+    obtain ⟨_, derivValues, _⟩ := derivCopy
+    have hCopy := hV
+    obtain ⟨_, hValues, _⟩ := hCopy
+    have zC := inside with z, hz
+    have log := tkQentireL.logDeriv_member with positive, character, zC
+    unfold tkQlogDerivFn
+    rw [(complexFunctionMul.value with constValues, quotientValues, hz),
+      (complexFunctionConst.value with inverse, hz),
+      (complexFunctionDiv.value with derivValues, hValues, hz)]
+    have same : complexDiv(complexDeriv(tkQentireL(N, χ), complexCarrier)(z),
+        tkQentireL(N, χ)(z)) = logDeriv(tkQentireL(N, χ), complexCarrier, z)
+      unfold logDeriv
+      rfl
+    rw same
+    ring
+
+-- s ↦ Σ_{χ ∈ J} χ(a)⁻¹ (−h′/h)(s, χ) on re s ≥ 1, for J ⊆ the characters.
+defgraph tkQpartialLog (N : Nat, a J : Set)
+    (s ∈ closedRightHalfPlane(R[1])) : complexCarrier :=
+  complexFamilySum(tkQlogTerms(N, a, s), J)
+requires positive : 1 ≤ N
+requires integer : a ∈ ℤ
+requires subset : J ⊆ dirichletCharacters(N)
+requires finite : Finite(J)
+proof
+  obtain ⟨sC, _⟩ := member
+  have ring := complexes.comm_ring
+  have weights := tkQlogTerms.function at N, a, s with positive, integer, sC
+  have restricted := restrict.domain_function with weights, subset
+  unfold complexFamilySum
+  rw (finiteRingSum.restrict_weights with subset, weights)
+  exact finiteRingSum.closed with ring, finite, restricted
+
+-- The finite sets J of characters with tkQpartialLog continuous.
+def tkQcontinuousParts (N : Nat, a : Set) : Set :=
+  { J ∈ 𝒫(dirichletCharacters(N)) | Finite(J) ∧
+    ComplexContinuousOn(tkQpartialLog(N, a, J), closedRightHalfPlane(R[1])) }
+
+-- Constants are continuous on re s ≥ 1.
+theorem tkQconstant.continuous (c : Set)
+  requires hc : c ∈ ℂ
+  shows ComplexContinuousOn(complexFunctionConst(c, complexCarrier),
+    closedRightHalfPlane(R[1]))
+proof
+  have isOpen := ComplexOpen.whole
+  have constant := HolomorphicOn.const with isOpen, hc
+  have continuous := HolomorphicOn.continuous with constant
+  have inside : closedRightHalfPlane(R[1]) ⊆ complexCarrier
+    intros z hz
+    obtain ⟨zC, _⟩ := hz
+    exact zC
+  exact ComplexContinuousOn.mono with continuous, inside
+
+-- tkQlogDerivFn is continuous on re s ≥ 1.
+theorem tkQlogDerivFn.continuous (N : Nat) (a χ : Set)
+  requires positive : 1 ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires integer : a ∈ ℤ
+  shows ComplexContinuousOn(tkQlogDerivFn(N, a, χ),
+    closedRightHalfPlane(R[1]))
+proof
+  obtain ⟨holomorphic, _⟩ := tkQlogDerivFn.holomorphic with positive,
+    character, integer
+  have continuous := HolomorphicOn.continuous with holomorphic
+  have inside : closedRightHalfPlane(R[1]) ⊆ nonzeroSet(tkQentireL(N, χ))
+    intros z hz
+    obtain ⟨zC, halfPlane⟩ := hz
+    have nonzero := tkQentireL.nonzero with positive, character, zC, halfPlane
+    exact ⟨zC, nonzero⟩
+  exact ComplexContinuousOn.mono with continuous, inside
+
+-- The full sum over the characters is continuous on re s ≥ 1.
+theorem tkQpartialLog.continuous (N : Nat) (a : Set)
+  requires positive : 1 ≤ N
+  requires integer : a ∈ ℤ
+  shows ComplexContinuousOn(tkQpartialLog(N, a, dirichletCharacters(N)),
+    closedRightHalfPlane(R[1]))
+proof
+  have ring := complexes.comm_ring
+  have NPositive : 0 < N by arith
+  have finiteAll := dirichletCharacters.finite with NPositive
+  have emptySub : ∅ ⊆ dirichletCharacters(N)
+    intros x hx
+    exfalso
+    exact set.empty with hx
+  have zero := complexZero.member
+  have base : ∅ ∈ tkQcontinuousParts(N, a)
+    apply tkQcontinuousParts.membership.backward
+    have finiteE := Finite.empty
+    refine ⟨(powerset.membership_iff.backward with emptySub), finiteE, ?_⟩
+    have constant := tkQconstant.continuous with zero
+    apply ComplexContinuousOn.congr with constant
+    intros w hw
+    have wCopy := hw
+    obtain ⟨wC, _⟩ := wCopy
+    have weights := tkQlogTerms.function at N, a, w with positive, integer, wC
+    have restricted := restrict.domain_function with weights, emptySub
+    rw [(tkQpartialLog.value with positive, integer, emptySub, finiteE, hw),
+      (complexFunctionConst.value with zero, wC)]
+    unfold complexFamilySum
+    rw [(finiteRingSum.restrict_weights with emptySub, weights),
+      (finiteRingSum.empty with ring, restricted)]
+  have step : ∀ J ⊆ dirichletCharacters(N), Finite(J) →
+      ∀ b ∈ dirichletCharacters(N), b ∉ J →
+      J ∈ tkQcontinuousParts(N, a) → J ∪ {b} ∈ tkQcontinuousParts(N, a)
+    intros J sub finJ b bI bNot good
+    obtain ⟨_, _, continuousJ⟩ := tkQcontinuousParts.membership.forward with
+      good
+    have kEq : J ∪ {b} = insert(b, J)
+      unfold insert
+      exact union2.commutative at J, {b}
+    have finK := Finite.union with finJ, (Finite.singleton at b)
+    rw kEq at finK
+    rw kEq
+    have kSub : insert(b, J) ⊆ dirichletCharacters(N)
+      intros x hx
+      cases (insert.membership.forward with hx) with isB | inJ
+      . rw isB
+        exact bI
+      . exact sub with x, inJ
+    have character := dirichletCharacters.membership.forward with bI
+    have termContinuous := tkQlogDerivFn.continuous with positive, character,
+      integer
+    obtain ⟨_, termValue⟩ := tkQlogDerivFn.holomorphic with positive,
+      character, integer
+    apply tkQcontinuousParts.membership.backward
+    refine ⟨(powerset.membership_iff.backward with kSub), finK, ?_⟩
+    apply ComplexContinuousOn.sub with continuousJ, termContinuous
+    intros w hw
+    have wCopy := hw
+    obtain ⟨wC, halfPlane⟩ := wCopy
+    have nonzero := tkQentireL.nonzero with positive, character, wC, halfPlane
+    have wV : w ∈ nonzeroSet(tkQentireL(N, b))
+      exact ⟨wC, nonzero⟩
+    have weights := tkQlogTerms.function at N, a, w with positive, integer, wC
+    have χa := DirichletCharacter.value with character, integer
+    have inverse := complexInv.member with χa
+    have log := tkQentireL.logDeriv_member with positive, character, wC
+    rw [(tkQpartialLog.value with positive, integer, kSub, finK, hw),
+      (tkQpartialLog.value with positive, integer, sub, finJ, hw),
+      (termValue with w, wV)]
+    unfold complexFamilySum
+    rw [(tkKcomplexSum.insert with finJ, weights, kSub, bNot),
+      (finiteRingSum.restrict_weights at J, dirichletCharacters(N),
+      complexCarrier, complexAdd, complexZero, complexNeg, complexMul,
+      complexOne, tkQlogTerms(N, a, w) with sub, weights),
+      (tkQlogTerms.value with positive, integer, wC, bI)]
+    have restricted := restrict.domain_function with weights, sub
+    have partJ := finiteRingSum.closed with ring, finJ, restricted
+    ring
+  have all := Finite.induction with base, step
+  have member := all with dirichletCharacters(N),
+    (Subset.reflexive at dirichletCharacters(N)), finiteAll
+  obtain ⟨_, _, result⟩ := tkQcontinuousParts.membership.forward with member
+  exact result
+
+-- The series of Λ_a minus φ(N)⁻¹/(s − 1) extends continuously to
+-- re s ≥ 1 (Mathlib's vonMangoldt.continuousOn_LFunctionResidueClassAux).
+theorem LSeries.residueClass_regular (N : Nat) (a : Set)
+  requires positive : 1 ≤ N
+  requires integer : a ∈ ℤ
+  requires unit : IntegerCoprime(a, integerOfNat(N))
+  shows ∃ G, ComplexContinuousOn(G, closedRightHalfPlane(R[1])) ∧
+    (∀ s ∈ ℂ, realOne < complexRe(s) →
+      G(s) = ℂ[LSeries(realCoefficients(residueClass(N, a)), s) -
+        complexInv(complexOfReal(realNat(totient(N)))) *
+          complexInv(ℂ[s - 1])])
+proof
+  have NPositive : 0 < N by arith
+  have finiteAll := dirichletCharacters.finite with NPositive
+  have all := Subset.reflexive at dirichletCharacters(N)
+  have continuous := tkQpartialLog.continuous with positive, integer
+  have totientC : complexOfReal(realNat(totient(N))) ∈ ℂ by typecheck
+  have invC := complexInv.member with totientC
+  have constant := tkQconstant.continuous with invC
+  have constantCopy := constant
+  obtain ⟨_, constValues, _⟩ := constantCopy
+  have continuousCopy := continuous
+  obtain ⟨_, partValues, _⟩ := continuousCopy
+  witness complexFunctionMul(complexFunctionConst(complexInv(complexOfReal(
+    realNat(totient(N)))), complexCarrier), tkQpartialLog(N, a,
+    dirichletCharacters(N)), closedRightHalfPlane(R[1]))
+  refine ⟨?_, ?_⟩
+  . apply ComplexContinuousOn.mul with constant, continuous
+    intros w hw
+    exact complexFunctionMul.value with constValues, partValues, hw
+  . intros s hs halfPlane
+    have reS : Real(complexRe(s)) by typecheck
+    have closed : R[1] ≤ complexRe(s) by linarith
+    have sHalf : s ∈ closedRightHalfPlane(R[1])
+      exact ⟨hs, closed⟩
+    have has := tkQLSeriesHasSum.residueClass with positive, integer, unit,
+      hs, halfPlane
+    have classValues : FunctionBetween(realCoefficients(residueClass(N, a)),
+        ℕ, complexCarrier)
+      apply realCoefficients.maps
+      intros n nIn
+      have nNat := nat.omega.backward with nIn
+      have real := residueClass.real at N, a, n
+      typecheck
+    have iff := LSeriesHasSum.iff at realCoefficients(residueClass(N, a)), s,
+      ℂ[complexInv(complexOfReal(realNat(totient(N)))) *
+      (complexFamilySum(tkQlogTerms(N, a, s), dirichletCharacters(N)) +
+        complexInv(ℂ[s - 1]))] with classValues, hs
+    obtain ⟨_, equal⟩ := iff.forward with has
+    have partValue := tkQpartialLog.value with positive, integer, all,
+      finiteAll, sHalf
+    have partMember := partValues with s, sHalf
+    rw partValue at partMember
+    have shifted : ℂ[s - 1] ∈ ℂ by typecheck
+    have shiftedInv := complexInv.member with shifted
+    rw [(complexFunctionMul.value with constValues, partValues, sHalf),
+      (complexFunctionConst.value with invC, hs), partValue, equal]
+    ring
+
+-- Section: Prime powers in the series of Λ_a
+-- n = p^k with p prime and k ≥ 2.
+predicate TkQHighPower (n p : Nat) :=
+  Prime(p) ∧ ∃ k ∈ ℕ, 2 ≤ k ∧ n = pow(p, k)
+
+-- log p / n when n = p^k, p prime, k ≥ 2, and 0 otherwise.
+def tkQpowerValue (p n : Nat) : Set :=
+  ⋃({ w ∈ ℝ | (TkQHighPower(n, p) ∧
+      w = R[realLog(realNat(p)) * realInvValue(realNat(n))]) ∨
+    (¬TkQHighPower(n, p) ∧ w = realZero) })
+
+-- The value of tkQpowerValue on and off the high powers of p.
+theorem tkQpowerValue.high (p n : Nat)
+  requires high : TkQHighPower(n, p)
+  shows tkQpowerValue(p, n) =
+    R[realLog(realNat(p)) * realInvValue(realNat(n))]
+proof
+  have value : R[realLog(realNat(p)) * realInvValue(realNat(n))] ∈ ℝ by
+    typecheck
+  unfold tkQpowerValue
+  apply union.of_unique
+  . refine ⟨value, ?_⟩
+    left
+    exact ⟨high, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨_, yValue⟩ | ⟨notHigh, _⟩
+    . exact yValue
+    . exfalso
+      exact notHigh with high
+
+-- tkQpowerValue vanishes off the high powers of p.
+theorem tkQpowerValue.low (p n : Nat)
+  requires low : ¬TkQHighPower(n, p)
+  shows tkQpowerValue(p, n) = R[0]
+proof
+  have zero : realZero ∈ ℝ by typecheck
+  unfold tkQpowerValue
+  apply union.of_unique
+  . refine ⟨zero, ?_⟩
+    right
+    exact ⟨low, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨high, _⟩ | ⟨_, yValue⟩
+    . exfalso
+      exact low with high
+    . exact yValue
+
+-- tkQpowerValue is a nonnegative real.
+theorem tkQpowerValue.nonneg (p n : Nat)
+  shows tkQpowerValue(p, n) ∈ ℝ ∧ R[0] ≤ tkQpowerValue(p, n)
+proof
+  by_cases high : TkQHighPower(n, p)
+  . have highCopy := high
+    obtain ⟨prime, k, kIn, kTwo, shape⟩ := highCopy
+    have kNat := nat.omega.backward with kIn
+    have pAbove := Prime.greater_than_one with prime
+    have pOne : 1 ≤ p by arith
+    have pPos : 0 < p by arith
+    have pReal := realNat.one_le with pOne
+    have logNonneg := realLog.nonnegative with pReal
+    have nPositive := pow.positive at p, k with pPos
+    have nOne : 1 ≤ pow(p, k) by arith
+    rw ← shape at nOne
+    have nReal := realNat.one_le with nOne
+    have nPos : R[0] < realNat(n) by linarith
+    have invPositive := realInvValue.positive with nPos
+    have invReal : Real(realInvValue(realNat(n))) by typecheck
+    have logReal : Real(realLog(realNat(p))) by typecheck
+    have product := realLe.mul_left_of_nonnegative with
+      (realLess.implies_le with invPositive), logNonneg
+    have zeroProd : R[realLog(realNat(p)) * 0] = R[0] by ring
+    rw zeroProd at product
+    rw (tkQpowerValue.high with high)
+    refine ⟨?_, ?_⟩
+    . typecheck
+    . exact product
+  . rw (tkQpowerValue.low with high)
+    refine ⟨?_, ?_⟩
+    . typecheck
+    . linarith
+
+-- The sequence n ↦ tkQpowerValue(p, n).
+defgraph tkQpowerTerms (p : Nat) (n ∈ ℕ) : ℝ := tkQpowerValue(p, n)
+proof
+  have nNat := nat.omega.backward with member
+  obtain ⟨real, _⟩ := tkQpowerValue.nonneg at p, n
+  exact real
+
+-- The terms of tkQpowerTerms(p) form a nonnegative real sequence.
+theorem tkQpowerTerms.nonneg (p : Nat)
+  shows RealSequence(tkQpowerTerms(p)) ∧ NonnegativeTerms(tkQpowerTerms(p))
+proof
+  have sequence := tkQpowerTerms.function at p
+  refine ⟨sequence, ?_⟩
+  unfold NonnegativeTerms
+  intros n nIn
+  have nNat := nat.omega.backward with nIn
+  obtain ⟨_, nonneg⟩ := tkQpowerValue.nonneg at p, n
+  rw (tkQpowerTerms.value at p, n with nIn)
+  have bridge := realLe.characterization at realZero, tkQpowerValue(p, n)
+  exact bridge.forward with nonneg
+
+-- A prefix sum of zero terms vanishes.
+theorem tkQpartial.zero (u : Set, m : Nat)
+  requires sequence : RealSequence(u)
+  shows (∀ n ∈ ℕ, n < m → u(n) = R[0]) → (∑ i < m, u(i):R) = R[0]
+proof
+  induction m
+  | zero =>
+    intro zeros
+    exact realPartialSum.zero at u
+  | succ(k) using ih =>
+    intro zeros
+    have kNat : Nat(k) by typecheck
+    have earlier : ∀ n ∈ ℕ, n < k → u(n) = R[0]
+      intros n nIn below
+      have nNat := nat.omega.backward with nIn
+      have below2 : n < succ(k) by arith
+      exact zeros with n, nIn, below2
+    have previous := ih with earlier
+    have index : k ∈ ℕ by typecheck
+    have below : k < succ(k) by arith
+    have term := zeros with k, index, below
+    rw [realPartialSum.succ, term, previous]
+    linarith
+
+-- A prefix sum does not change across a stretch of zero terms.
+theorem tkQpartial.flat (u : Set, a j : Nat)
+  requires sequence : RealSequence(u)
+  shows (∀ n ∈ ℕ, a < n → n ≤ a + j → u(n) = R[0]) →
+    (∑ i < succ(a + j), u(i):R) = (∑ i < succ(a), u(i):R)
+proof
+  induction j
+  | zero =>
+    intro zeros
+    have same : a + 0 = a by arith
+    rw same
+  | succ(k) using ih =>
+    intro zeros
+    have kNat : Nat(k) by typecheck
+    have skNat : Nat(succ(k)) by typecheck
+    have earlier : ∀ n ∈ ℕ, a < n → n ≤ a + k → u(n) = R[0]
+      intros n nIn above below
+      have nNat := nat.omega.backward with nIn
+      have below2 : n ≤ a + succ(k) by arith
+      exact zeros with n, nIn, above, below2
+    have previous := ih with earlier
+    have index : a + k + 1 ∈ ℕ by typecheck
+    have above : a < a + k + 1 by arith
+    have below : a + k + 1 ≤ a + succ(k) by arith
+    have term := zeros with a + k + 1, index, above, below
+    have same : succ(a + succ(k)) = succ(a + k + 1) by arith
+    have same2 : a + k + 1 = succ(a + k) by arith
+    have partReal := realPartialSum.real at u, succ(a + k) with sequence
+    rw [same, realPartialSum.succ, term]
+    rw [same2, previous]
+    have partReal2 := realPartialSum.real at u, succ(a) with sequence
+    linarith
+
+-- Σ_{n < p^j} log p [n = p^k, k ≥ 2] / n ≤ log p (2/p² − 2/p^j), j ≥ 2.
+theorem tkQpowerTerms.bound_pow (p j : Nat)
+  requires prime : Prime(p)
+  shows 2 ≤ j → (∑ n < pow(p, j), tkQpowerTerms(p)(n):R) ≤
+    R[realLog(realNat(p)) * (2 * realInvValue(realNat(pow(p, 2))) -
+      2 * realInvValue(realNat(pow(p, j))))]
+proof
+  have pAbove := Prime.greater_than_one with prime
+  have pOne : 1 ≤ p by arith
+  have pPos : 0 < p by arith
+  have pReal := realNat.one_le with pOne
+  have logNonneg := realLog.nonnegative with pReal
+  obtain ⟨sequence, nonneg⟩ := tkQpowerTerms.nonneg at p
+  induction j
+  | zero =>
+    intro two
+    exfalso
+    arith
+  | succ(k) using ih =>
+    intro two
+    have kNat : Nat(k) by typecheck
+    have powPositive := pow.positive at p, k with pPos
+    have nextPositive := pow.positive at p, succ(k) with pPos
+    have kInv := realInvValue.real at realNat(pow(p, succ(k)))
+    have twoInv := realInvValue.real at realNat(pow(p, 2))
+    have logReal : Real(realLog(realNat(p))) by typecheck
+    by_cases base : k = (1:N)
+    . have same : succ(k) = (2:N) by arith
+      rw same
+      have zeros : ∀ n ∈ ℕ, n < pow(p, 2) → tkQpowerTerms(p)(n) = R[0]
+        intros n nOmega small
+        have nNat := nat.omega.backward with nOmega
+        rw (tkQpowerTerms.value at p, n with nOmega)
+        apply tkQpowerValue.low
+        intro high
+        obtain ⟨_, m, mIn, mTwo, shape⟩ := high
+        have mNat := nat.omega.backward with mIn
+        have bigger := pow.exponent_monotone at p, 2, m with pOne, mTwo
+        arith
+      have vanish := tkQpartial.zero at tkQpowerTerms(p), pow(p, 2) with
+        sequence
+      rw (vanish with zeros)
+      have cancel : R[realLog(realNat(p)) *
+          (2 * realInvValue(realNat(pow(p, 2))) -
+          2 * realInvValue(realNat(pow(p, 2))))] = R[0] by ring
+      rw cancel
+      linarith
+    . have kTwo : 2 ≤ k by arith
+      have previous := ih with kTwo
+      have less : k < succ(k) by arith
+      have strict := pow.exponent_strict at p, k, succ(k) with pAbove, less
+      have gap : succ(pow(p, k)) ≤ pow(p, succ(k)) by arith
+      obtain ⟨c, cNat, shape⟩ := LessEqual.exists_add with gap
+      have zeros : ∀ n ∈ ℕ, pow(p, k) < n → n ≤ pow(p, k) + c →
+          tkQpowerTerms(p)(n) = R[0]
+        intros n nIn above below
+        have nNat := nat.omega.backward with nIn
+        rw (tkQpowerTerms.value at p, n with nIn)
+        apply tkQpowerValue.low
+        intro high
+        obtain ⟨_, m, mIn, mTwo, nShape⟩ := high
+        have mNat := nat.omega.backward with mIn
+        by_cases small : m ≤ k
+        . have le := pow.exponent_monotone at p, m, k with pOne, small
+          arith
+        . have large : succ(k) ≤ m by arith
+          have ge := pow.exponent_monotone at p, succ(k), m with pOne, large
+          arith
+      have flat := tkQpartial.flat at tkQpowerTerms(p), pow(p, k), c with
+        sequence
+      have flatSum := flat with zeros
+      have shapeSucc : pow(p, succ(k)) = succ(pow(p, k) + c) by arith
+      have kIn : pow(p, k) ∈ ℕ by typecheck
+      have kHigh : TkQHighPower(pow(p, k), p)
+        have kOmega : k ∈ ℕ by typecheck
+        exact ⟨prime, k, kOmega, kTwo, rfl⟩
+      have term := tkQpowerTerms.value at p, pow(p, k) with kIn
+      rw (tkQpowerValue.high with kHigh) at term
+      have sumEq : (∑ n < pow(p, succ(k)), tkQpowerTerms(p)(n):R) =
+          realAddValue(∑ n < pow(p, k), tkQpowerTerms(p)(n),
+            tkQpowerTerms(p)(pow(p, k)))
+        rw [shapeSucc, flatSum, realPartialSum.succ]
+      rw [sumEq, term]
+      have kOne : 1 ≤ pow(p, k) by arith
+      have xReal := realNat.one_le with kOne
+      have xPos : R[0] < realNat(pow(p, k)) by linarith
+      have xInvPos := realInvValue.positive with xPos
+      have xNonzero : realNat(pow(p, k)) ≠ R[0] by linarith
+      have xCancel := realInvValue.mul_left with xNonzero
+      have productOne : 1 ≤ pow(p, succ(k)) by arith
+      have yReal := realNat.one_le with productOne
+      have yPos : R[0] < realNat(pow(p, succ(k))) by linarith
+      have yInvPos := realInvValue.positive with yPos
+      have yNonzero : realNat(pow(p, succ(k))) ≠ R[0] by linarith
+      have yCancel := realInvValue.mul_left with yNonzero
+      have powStep : pow(p, succ(k)) = p * pow(p, k)
+        exact pow.succ at p, k
+      have realStep : realNat(pow(p, succ(k))) =
+          R[realNat(pow(p, k)) * realNat(p)]
+        rw [powStep, realNat.mul]
+        ring
+      have xInvReal := realInvValue.real at realNat(pow(p, k))
+      have relation : R[realInvValue(realNat(pow(p, succ(k)))) * realNat(p)]
+          = realInvValue(realNat(pow(p, k)))
+        linear_combination realInvValue(realNat(pow(p, k))) * yCancel -
+          realInvValue(realNat(pow(p, succ(k)))) * realNat(p) * xCancel -
+          realInvValue(realNat(pow(p, k))) *
+            realInvValue(realNat(pow(p, succ(k)))) * realStep
+      have yInvNonneg := realLess.implies_le with yInvPos
+      obtain ⟨q, qNat, pShape⟩ := LessEqual.exists_add with pOne
+      have qOne : 1 ≤ q by arith
+      have qReal := realNat.one_le with qOne
+      have succForm : p = succ(q) by arith
+      have qValue := realNat.succ_value at q
+      rw ← succForm at qValue
+      have pTwoReal : R[2] ≤ realNat(p) by linarith
+      have doubled := realLe.mul_left_of_nonnegative at R[2], realNat(p),
+        realInvValue(realNat(pow(p, succ(k)))) with pTwoReal, yInvNonneg
+      rw relation at doubled
+      have scaled := realLe.mul_left_of_nonnegative at
+        R[realInvValue(realNat(pow(p, succ(k)))) * 2],
+        realInvValue(realNat(pow(p, k))), realLog(realNat(p)) with doubled,
+        logNonneg
+      have partReal := realPartialSum.real at tkQpowerTerms(p), pow(p, k)
+        with sequence
+      have termReal : R[realLog(realNat(p)) * realInvValue(realNat(pow(p, k)))]
+        ∈ ℝ by typecheck
+      have bridge : realAddValue(∑ n < pow(p, k), tkQpowerTerms(p)(n),
+          R[realLog(realNat(p)) * realInvValue(realNat(pow(p, k)))]) =
+          R[(∑ n < pow(p, k), tkQpowerTerms(p)(n)) +
+            realLog(realNat(p)) * realInvValue(realNat(pow(p, k)))]
+        unfold realAddValue
+        unfold call2
+        rfl
+      rw bridge
+      have g : R[realLog(realNat(p)) * (2 * realInvValue(realNat(pow(p, 2))) - 2 * realInvValue(realNat(pow(p, succ(k)))))] =
+          R[2 * (realLog(realNat(p)) * realInvValue(realNat(pow(p, 2)))) - 2 * (realLog(realNat(p)) * realInvValue(realNat(pow(p, succ(k)))))] by ring
+      have pv : R[realLog(realNat(p)) * (2 * realInvValue(realNat(pow(p, 2))) - 2 * realInvValue(realNat(pow(p, k))))] =
+          R[2 * (realLog(realNat(p)) * realInvValue(realNat(pow(p, 2)))) - 2 * (realLog(realNat(p)) * realInvValue(realNat(pow(p, k))))] by ring
+      have sc : R[realLog(realNat(p)) * (realInvValue(realNat(pow(p, succ(k)))) * 2)] = R[2 * (realLog(realNat(p)) * realInvValue(realNat(pow(p, succ(k)))))] by ring
+      rw g
+      rw pv at previous
+      rw sc at scaled
+      have a1 : R[realLog(realNat(p)) * realInvValue(realNat(pow(p, 2)))] ∈ ℝ by typecheck
+      have a2 : R[realLog(realNat(p)) * realInvValue(realNat(pow(p, k)))] ∈ ℝ by typecheck
+      have a3 : R[realLog(realNat(p)) * realInvValue(realNat(pow(p, succ(k))))] ∈ ℝ by typecheck
+      linarith
+
+-- Σ_{n < M} log p [n = p^k, k ≥ 2] / n ≤ 2 log p / p² for p prime.
+theorem tkQpowerTerms.bound (p M : Nat)
+  requires prime : Prime(p)
+  shows (∑ n < M, tkQpowerTerms(p)(n):R) ≤
+    R[2 * realLog(realNat(p)) * realInvValue(realNat(pow(p, 2)))]
+proof
+  have pAbove := Prime.greater_than_one with prime
+  have pOne : 1 ≤ p by arith
+  have pTwo : 2 ≤ p by arith
+  have pPos : 0 < p by arith
+  have pReal := realNat.one_le with pOne
+  have logNonneg := realLog.nonnegative with pReal
+  obtain ⟨sequence, nonneg⟩ := tkQpowerTerms.nonneg at p
+  have twoLe : 2 ≤ M + 2 by arith
+  have upperAll := tkQpowerTerms.bound_pow at p, M + 2 with prime
+  have upper := upperAll with twoLe
+  have first := pow.two_gt at M
+  have second := pow.base_monotone at 2, p, M with pTwo
+  have stepLe : M ≤ M + 2 by arith
+  have third := pow.exponent_monotone at p, M, M + 2 with pOne, stepLe
+  have mBelow : M ≤ pow(p, M + 2) by arith
+  have mono := tkKpartial.mono at tkQpowerTerms(p), M, pow(p, M + 2) with
+    sequence, nonneg, mBelow
+  have yPositive := pow.positive at p, M + 2 with pPos
+  have yOne : 1 ≤ pow(p, M + 2) by arith
+  have yReal := realNat.one_le with yOne
+  have yPos : R[0] < realNat(pow(p, M + 2)) by linarith
+  have yInvPos := realInvValue.positive with yPos
+  have yInvNonneg := realLess.implies_le with yInvPos
+  have product := realLe.mul_left_of_nonnegative at R[0],
+    realInvValue(realNat(pow(p, M + 2))), realLog(realNat(p)) with
+    yInvNonneg, logNonneg
+  have zeroProd : R[realLog(realNat(p)) * 0] = R[0] by ring
+  rw zeroProd at product
+  have twoInv := realInvValue.real at realNat(pow(p, 2))
+  have yInvReal := realInvValue.real at realNat(pow(p, M + 2))
+  have logReal : Real(realLog(realNat(p))) by typecheck
+  have partReal := realPartialSum.real at tkQpowerTerms(p), M with sequence
+  have bigReal := realPartialSum.real at tkQpowerTerms(p), pow(p, M + 2)
+    with sequence
+  have expand : R[realLog(realNat(p)) * (2 * realInvValue(realNat(pow(p, 2)))
+      - 2 * realInvValue(realNat(pow(p, M + 2))))] =
+      R[2 * realLog(realNat(p)) * realInvValue(realNat(pow(p, 2))) -
+        2 * (realLog(realNat(p)) * realInvValue(realNat(pow(p, M + 2))))]
+    by ring
+  rw expand at upper
+  have a1 : R[realLog(realNat(p)) * realInvValue(realNat(pow(p, 2)))] ∈ ℝ by
+    typecheck
+  have a2 : R[realLog(realNat(p)) * realInvValue(realNat(pow(p, M + 2)))] ∈ ℝ
+    by typecheck
+  linarith
+
+-- Λ(n)/n off the primes, 0 on them.
+def tkQnonPrimeValue (n : Nat) : Set :=
+  ⋃({ w ∈ ℝ | (¬Prime(n) ∧
+      w = R[vonMangoldt(n) * realInvValue(realNat(n))]) ∨
+    (Prime(n) ∧ w = realZero) })
+
+-- The value of tkQnonPrimeValue off and on the primes.
+theorem tkQnonPrimeValue.not_prime (n : Nat)
+  requires notPrime : ¬Prime(n)
+  shows tkQnonPrimeValue(n) = R[vonMangoldt(n) * realInvValue(realNat(n))]
+proof
+  have lambda := vonMangoldt.real at n
+  have value : R[vonMangoldt(n) * realInvValue(realNat(n))] ∈ ℝ by typecheck
+  unfold tkQnonPrimeValue
+  apply union.of_unique
+  . refine ⟨value, ?_⟩
+    left
+    exact ⟨notPrime, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨_, yValue⟩ | ⟨prime, _⟩
+    . exact yValue
+    . exfalso
+      exact notPrime with prime
+
+-- tkQnonPrimeValue vanishes on the primes.
+theorem tkQnonPrimeValue.prime (n : Nat)
+  requires prime : Prime(n)
+  shows tkQnonPrimeValue(n) = R[0]
+proof
+  have zero : realZero ∈ ℝ by typecheck
+  unfold tkQnonPrimeValue
+  apply union.of_unique
+  . refine ⟨zero, ?_⟩
+    right
+    exact ⟨prime, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨notPrime, _⟩ | ⟨_, yValue⟩
+    . exfalso
+      exact notPrime with prime
+    . exact yValue
+
+-- tkQnonPrimeValue is a nonnegative real.
+theorem tkQnonPrimeValue.nonneg (n : Nat)
+  shows tkQnonPrimeValue(n) ∈ ℝ ∧ R[0] ≤ tkQnonPrimeValue(n)
+proof
+  by_cases prime : Prime(n)
+  . rw (tkQnonPrimeValue.prime with prime)
+    refine ⟨?_, ?_⟩
+    . typecheck
+    . linarith
+  . rw (tkQnonPrimeValue.not_prime with prime)
+    have lambda := vonMangoldt.real at n
+    have lambdaNonneg := vonMangoldt.nonneg at n
+    have invReal := realInvValue.real at realNat(n)
+    have invNonneg : R[0] ≤ realInvValue(realNat(n))
+      by_cases zero : n = (0:N)
+      . rw [zero, realNat.zero, realInvValue.zero]
+        linarith
+      . have positive := realNat.positive with zero
+        exact realLess.implies_le with (realInvValue.positive with positive)
+    have product := realLe.mul_left_of_nonnegative at R[0],
+      realInvValue(realNat(n)), vonMangoldt(n) with invNonneg, lambdaNonneg
+    have zeroProd : R[vonMangoldt(n) * 0] = R[0] by ring
+    rw zeroProd at product
+    refine ⟨?_, ?_⟩
+    . typecheck
+    . exact product
+
+-- The sequence n ↦ tkQnonPrimeValue(n).
+defgraph tkQnonPrimeTerms (n ∈ ℕ) : ℝ := tkQnonPrimeValue(n)
+proof
+  have nNat := nat.omega.backward with member
+  obtain ⟨real, _⟩ := tkQnonPrimeValue.nonneg at n
+  exact real
+
+-- The row m ↦ tkQpowerTerms(m + 1)(M).
+defgraph tkQrow (M : Nat) (m ∈ ℕ) : ℝ := tkQpowerTerms(m + 1)(M)
+proof
+  have mNat := nat.omega.backward with member
+  have index : M ∈ ℕ by typecheck
+  exact FunctionBetween.apply_closed with (tkQpowerTerms.function at m + 1),
+    index
+
+-- The column sums m ↦ Σ_{n < M} tkQpowerTerms(m + 1)(n).
+defgraph tkQcolumn (M : Nat) (m ∈ ℕ) : ℝ :=
+  realPartialSum(tkQpowerTerms(m + 1), M)
+proof
+  have mNat := nat.omega.backward with member
+  obtain ⟨sequence, _⟩ := tkQpowerTerms.nonneg at m + 1
+  exact realPartialSum.real at tkQpowerTerms(m + 1), M with sequence
+
+-- A nonnegative term is at most any prefix sum containing it.
+theorem tkQpartial.term_le (u : Set, j m : Nat)
+  requires sequence : RealSequence(u)
+  requires nonneg : NonnegativeTerms(u)
+  requires below : j < m
+  shows u(j) ≤ (∑ i < m, u(i):R)
+proof
+  have order : succ(j) ≤ m by arith
+  have mono := tkKpartial.mono at u, succ(j), m with sequence, nonneg, order
+  have zeroLe : (0:N) ≤ j by arith
+  have start := tkKpartial.mono at u, (0:N), j with sequence, nonneg, zeroLe
+  rw realPartialSum.zero at start
+  rw realPartialSum.succ at mono
+  have index : j ∈ ℕ by typecheck
+  have values : u : ℕ → ℝ by exact sequence
+  have term := FunctionBetween.apply_closed with values, index
+  have partReal := realPartialSum.real at u, j with sequence
+  have bigReal := realPartialSum.real at u, m with sequence
+  linarith
+
+-- The rows are nonnegative real sequences.
+theorem tkQrow.nonneg (M : Nat)
+  shows NonnegativeTerms(tkQrow(M))
+proof
+  intros k kIn
+  have kNat := nat.omega.backward with kIn
+  have index : M ∈ ℕ by typecheck
+  rw [(tkQrow.value at M, k with kIn), (tkQpowerTerms.value at k + 1, M
+    with index)]
+  obtain ⟨_, nonneg⟩ := tkQpowerValue.nonneg at k + 1, M
+  have bridge := realLe.characterization at realZero, tkQpowerValue(k + 1, M)
+  exact bridge.forward with nonneg
+
+-- Λ(M)/M off the primes is at most Σ_{m ≤ M} tkQrow(M)(m).
+theorem tkQnonPrime.le_row (M : Nat)
+  shows tkQnonPrimeTerms(M) ≤ (∑ m < M + 1, tkQrow(M)(m):R)
+proof
+  have index : M ∈ ℕ by typecheck
+  have rowSeq := tkQrow.function at M
+  have rowNonneg : ∀ k ∈ M + 1, R[0] ≤ tkQrow(M)(k)
+    intros k hk
+    have kNat := natural.member at M + 1 with hk
+    have kIn : k ∈ ℕ by typecheck
+    rw [(tkQrow.value at M, k with kIn), (tkQpowerTerms.value at k + 1, M
+      with index)]
+    obtain ⟨_, nonneg⟩ := tkQpowerValue.nonneg at k + 1, M
+    exact nonneg
+  have sumNonneg := realPartialSum.nonnegative_prefix at tkQrow(M), M + 1 with
+    rowSeq
+  have total := sumNonneg with rowNonneg
+  rw (tkQnonPrimeTerms.value at M with index)
+  by_cases prime : Prime(M)
+  . rw (tkQnonPrimeValue.prime with prime)
+    exact total
+  . rw (tkQnonPrimeValue.not_prime with prime)
+    have invReal := realInvValue.real at realNat(M)
+    by_cases power : PrimePower(M)
+    . obtain ⟨q, qIn, qPower⟩ := power
+      have qNat := nat.omega.backward with qIn
+      have qCopy := qPower
+      obtain ⟨qPrime, k, kIn, kOne, shape⟩ := qCopy
+      have kNat := nat.omega.backward with kIn
+      have kTwo : 2 ≤ k
+        by_contra small
+        have kEq : k = (1:N) by arith
+        rw [kEq, pow.one_right] at shape
+        apply prime
+        rw shape
+        exact qPrime
+      have high : TkQHighPower(M, q)
+        exact ⟨qPrime, k, kIn, kTwo, shape⟩
+      have qAbove := Prime.greater_than_one with qPrime
+      have qOne : 1 ≤ q by arith
+      obtain ⟨m, mNat, qShape⟩ := LessEqual.exists_add with qOne
+      have qEq : q = m + 1 by arith
+      have divides := PrimePowerOf.divides with qPower
+      have qPos : 0 < q by arith
+      have mPositive := pow.positive at q, k with qPos
+      have MNonzero : M ≠ (0:N)
+        intro zero
+        rw zero at shape
+        arith
+      have qLe := divides.le with divides, MNonzero
+      have mLess : m < M + 1 by arith
+      have mBelow := membership.of_Less at m, M + 1 with mLess
+      have mIn : m ∈ ℕ by typecheck
+      have rowAll := tkQrow.nonneg at M
+      have atM := tkQpartial.term_le at tkQrow(M), m, M + 1 with rowSeq,
+        rowAll, mLess
+      rw [(tkQrow.value at M, m with mIn), ← qEq, (tkQpowerTerms.value at q, M
+        with index), (tkQpowerValue.high with high)] at atM
+      rw [(vonMangoldt.value with index), (vonMangoldtValue.prime_power with
+        qPower)]
+      exact atM
+    . rw (vonMangoldt.not_prime_power with power)
+      have zero : R[0 * realInvValue(realNat(M))] = R[0] by ring
+      rw zero
+      exact total
+
+-- Σ_{n < M} tkQnonPrimeTerms(n) ≤ Σ_{m < M} tkQcolumn(M)(m).
+theorem tkQnonPrime.le_columns (M : Nat)
+  shows (∑ n < M, tkQnonPrimeTerms(n):R) ≤ (∑ m < M, tkQcolumn(M)(m):R)
+proof
+  have npSeq := tkQnonPrimeTerms.function
+  induction M
+  | zero =>
+    rw [realPartialSum.zero, realPartialSum.zero]
+    linarith
+  | succ(K) using ih =>
+    have KNat : Nat(K) by typecheck
+    have KIn : K ∈ ℕ by typecheck
+    have colSeqK := tkQcolumn.function at K
+    have colSeqS := tkQcolumn.function at succ(K)
+    have rowSeq := tkQrow.function at K
+    have pointwise : ∀ k ∈ ℕ, k < succ(K) →
+        (addSequence(tkQcolumn(K), tkQrow(K))[k]:R) ≤ (tkQcolumn(succ(K))[k]:R)
+      intros k kIn less
+      have kNat := nat.omega.backward with kIn
+      have cK := FunctionBetween.apply_closed with colSeqK, kIn
+      have rK := FunctionBetween.apply_closed with rowSeq, kIn
+      have cKReal : Real(tkQcolumn(K)(k)) by typecheck
+      have rKReal : Real(tkQrow(K)(k)) by typecheck
+      obtain ⟨seq, _⟩ := tkQpowerTerms.nonneg at k + 1
+      have seqF : tkQpowerTerms(k + 1) : ℕ → ℝ by exact seq
+      have termReal := FunctionBetween.apply_closed with seqF, KIn
+      have partReal := realPartialSum.real at tkQpowerTerms(k + 1), K with seq
+      rw [(addSequence.value with colSeqK, rowSeq, cKReal, rKReal),
+        (tkQcolumn.value at K, k with kIn), (tkQrow.value at K, k with kIn),
+        (tkQcolumn.value at succ(K), k with kIn), realPartialSum.succ]
+      have bridge : realAddValue(∑ i < K, tkQpowerTerms(k + 1)(i),
+          tkQpowerTerms(k + 1)(K)) = R[(∑ i < K, tkQpowerTerms(k + 1)(i)) +
+          tkQpowerTerms(k + 1)(K)]
+        unfold realAddValue
+        unfold call2
+        rfl
+      rw bridge
+      linarith
+    have addSeq := addSequence.sequence with colSeqK, rowSeq
+    have mono := realPartialSum.monotone_prefix at addSequence(tkQcolumn(K),
+      tkQrow(K)), tkQcolumn(succ(K)), succ(K) with addSeq, colSeqS, pointwise
+    have split := realPartialSum.add at tkQcolumn(K), tkQrow(K), succ(K) with
+      colSeqK, rowSeq
+    rw split at mono
+    rw realPartialSum.succ at mono
+    obtain ⟨seqK, nonnegK⟩ := tkQpowerTerms.nonneg at K + 1
+    have zeroLe : (0:N) ≤ K by arith
+    have colNonneg := tkKpartial.mono at tkQpowerTerms(K + 1), (0:N), K with
+      seqK, nonnegK, zeroLe
+    rw [realPartialSum.zero, ← (tkQcolumn.value at K, K with KIn)] at
+      colNonneg
+    have row := tkQnonPrime.le_row at K
+    have e : K + 1 = succ(K) by arith
+    rw e at row
+    rw realPartialSum.succ
+    have colsK := realPartialSum.real at tkQcolumn(K), K with colSeqK
+    have colsS := realPartialSum.real at tkQcolumn(succ(K)), succ(K) with
+      colSeqS
+    have rows := realPartialSum.real at tkQrow(K), succ(K) with rowSeq
+    have nps := realPartialSum.real at tkQnonPrimeTerms, K with npSeq
+    have npF : tkQnonPrimeTerms : ℕ → ℝ by exact npSeq
+    have npK := FunctionBetween.apply_closed with npF, KIn
+    have colF : tkQcolumn(K) : ℕ → ℝ by exact colSeqK
+    have colK := FunctionBetween.apply_closed with colF, KIn
+    have b1 : realAddValue(∑ n < K, tkQnonPrimeTerms(n), tkQnonPrimeTerms(K))
+        = R[(∑ n < K, tkQnonPrimeTerms(n)) + tkQnonPrimeTerms(K)]
+      unfold realAddValue
+      unfold call2
+      rfl
+    have b2 : realAddValue(∑ m < K, tkQcolumn(K)(m), tkQcolumn(K)(K)) =
+        R[(∑ m < K, tkQcolumn(K)(m)) + tkQcolumn(K)(K)]
+      unfold realAddValue
+      unfold call2
+      rfl
+    rw b1
+    rw b2 at mono
+    linarith
+
+-- |Λ(p) p^(−2)| = log p / p² at a prime p = m + 1.
+theorem tkQvonMangoldt.abs_two (m : Nat)
+  requires prime : Prime(m + 1)
+  shows complexAbsSequence(lseriesTerms(vonMangoldtCoefficients,
+    complexOfReal(R[2])))(m) =
+    R[realLog(realNat(m + 1)) * realInvValue(realNat(pow(m + 1, 2)))]
+proof
+  have values := vonMangoldtCoefficients.function
+  have two : complexOfReal(R[2]) ∈ ℂ by typecheck
+  have terms := lseriesTerms.function at vonMangoldtCoefficients,
+    complexOfReal(R[2]) with values, two
+  have cseq : ComplexSequence(lseriesTerms(vonMangoldtCoefficients,
+      complexOfReal(R[2]))) by exact terms
+  have mIn : m ∈ ℕ by typecheck
+  have nextIn : m + 1 ∈ ℕ by typecheck
+  have nonneg := vonMangoldt.nonneg at m + 1
+  have positive : 1 ≤ m + 1 by arith
+  have xOne := realNat.one_le with positive
+  have xPos : R[0] < realNat(m + 1) by linarith
+  rw [(complexAbsSequence.value with cseq, mIn),
+    (lseriesTerms.abs with values, two)]
+  unfold vonMangoldtCoefficients
+  rw [(realCoefficients.eval with nextIn), complexAbs.of_real,
+    (abs.of_nonnegative with nonneg), (vonMangoldt.prime with prime),
+    complexOfReal.re, (realRpow.neg with xPos)]
+  have split := realRpow.add at realNat(m + 1), R[1], R[1] with xPos
+  have sum : R[1 + 1] = R[2] by ring
+  rw [sum, (realRpow.one with xPos)] at split
+  rw [split, pow.two, realNat.mul, realDiv.eq_mul_inv]
+  have invReal := realInvValue.real at R[realNat(m + 1) * realNat(m + 1)]
+  ring
+
+-- The column sums are at most 2 |Λ(m + 1) (m + 1)^(−2)|.
+theorem tkQcolumn.bound (M m : Nat)
+  shows tkQcolumn(M)(m) ≤ R[complexAbsSequence(lseriesTerms(
+    vonMangoldtCoefficients, complexOfReal(R[2])))(m) +
+    complexAbsSequence(lseriesTerms(vonMangoldtCoefficients,
+      complexOfReal(R[2])))(m)]
+proof
+  have mIn : m ∈ ℕ by typecheck
+  have values := vonMangoldtCoefficients.function
+  have two : complexOfReal(R[2]) ∈ ℂ by typecheck
+  have terms := lseriesTerms.function at vonMangoldtCoefficients,
+    complexOfReal(R[2]) with values, two
+  have cseq : ComplexSequence(lseriesTerms(vonMangoldtCoefficients,
+      complexOfReal(R[2]))) by exact terms
+  have absNonneg := tkQabs.nonneg with cseq
+  have atM := absNonneg with m, mIn
+  have bridge := realLe.characterization at realZero,
+    complexAbsSequence(lseriesTerms(vonMangoldtCoefficients,
+      complexOfReal(R[2])))(m)
+  have cNonneg := bridge.backward with atM
+  have absSeq := complexAbsSequence.function at lseriesTerms(
+    vonMangoldtCoefficients, complexOfReal(R[2])) with cseq
+  have cReal := FunctionBetween.apply_closed with absSeq, mIn
+  obtain ⟨sequence, _⟩ := tkQpowerTerms.nonneg at m + 1
+  rw (tkQcolumn.value at M, m with mIn)
+  by_cases prime : Prime(m + 1)
+  . have bound := tkQpowerTerms.bound at m + 1, M with prime
+    have value := tkQvonMangoldt.abs_two with prime
+    have partReal := realPartialSum.real at tkQpowerTerms(m + 1), M with
+      sequence
+    have a1 : R[realLog(realNat(m + 1)) * realInvValue(realNat(pow(m + 1,
+      2)))] ∈ ℝ by typecheck
+    rw value
+    have e : R[2 * realLog(realNat(m + 1)) *
+        realInvValue(realNat(pow(m + 1, 2)))] =
+        R[realLog(realNat(m + 1)) * realInvValue(realNat(pow(m + 1, 2))) +
+          realLog(realNat(m + 1)) * realInvValue(realNat(pow(m + 1, 2)))]
+      by ring
+    rw e at bound
+    exact bound
+  . have zeros : ∀ n ∈ ℕ, n < M → tkQpowerTerms(m + 1)(n) = R[0]
+      intros n nIn _
+      have nNat := nat.omega.backward with nIn
+      rw (tkQpowerTerms.value at m + 1, n with nIn)
+      apply tkQpowerValue.low
+      intro high
+      obtain ⟨isPrime, _⟩ := high
+      exact prime with isPrime
+    have vanish := tkQpartial.zero at tkQpowerTerms(m + 1), M with sequence
+    rw (vanish with zeros)
+    linarith
+
+-- Mathlib's summability of Λ(n)/n over the non-primes (prime powers p^k,
+-- k ≥ 2).
+theorem tkQnonPrimeTerms.summable
+  shows Summable(tkQnonPrimeTerms)
+proof
+  have values := vonMangoldtCoefficients.function
+  have two : complexOfReal(R[2]) ∈ ℂ by typecheck
+  have reTwo : realOne < complexRe(complexOfReal(R[2]))
+    rw complexOfReal.re
+    linarith
+  have summable := LSeriesSummable.vonMangoldt with two, reTwo
+  unfold LSeriesSummable at summable
+  obtain ⟨cseq, ⟨C, CReal, sums⟩⟩ := summable
+  have absNonneg := tkQabs.nonneg with cseq
+  have absSeq := complexAbsSequence.function at lseriesTerms(
+    vonMangoldtCoefficients, complexOfReal(R[2])) with cseq
+  have npSeq := tkQnonPrimeTerms.function
+  have npNonneg : NonnegativeTerms(tkQnonPrimeTerms)
+    intros n nIn
+    have nNat := nat.omega.backward with nIn
+    rw (tkQnonPrimeTerms.value at n with nIn)
+    obtain ⟨_, nonneg⟩ := tkQnonPrimeValue.nonneg at n
+    have bridge := realLe.characterization at realZero, tkQnonPrimeValue(n)
+    exact bridge.forward with nonneg
+  apply tkKSummable.of_partial_bound at tkQnonPrimeTerms, R[C + C] with
+    npSeq, npNonneg
+  intros n nIn
+  have nNat := nat.omega.backward with nIn
+  have columns := tkQnonPrime.le_columns at n
+  have colSeq := tkQcolumn.function at n
+  have doubled := addSequence.sequence with absSeq, absSeq
+  have pointwise : ∀ k ∈ ℕ, k < n → (tkQcolumn(n)[k]:R) ≤
+      (addSequence(complexAbsSequence(lseriesTerms(vonMangoldtCoefficients,
+        complexOfReal(R[2]))), complexAbsSequence(lseriesTerms(
+        vonMangoldtCoefficients, complexOfReal(R[2]))))[k]:R)
+    intros k kIn _
+    have kNat := nat.omega.backward with kIn
+    have cReal := FunctionBetween.apply_closed with absSeq, kIn
+    have cR : Real(complexAbsSequence(lseriesTerms(vonMangoldtCoefficients,
+      complexOfReal(R[2])))(k)) by typecheck
+    rw (addSequence.value with absSeq, absSeq, cR, cR)
+    exact tkQcolumn.bound at n, k
+  have mono := realPartialSum.monotone_prefix at tkQcolumn(n),
+    addSequence(complexAbsSequence(lseriesTerms(vonMangoldtCoefficients,
+    complexOfReal(R[2]))), complexAbsSequence(lseriesTerms(
+    vonMangoldtCoefficients, complexOfReal(R[2])))), n with colSeq, doubled,
+    pointwise
+  rw (realPartialSum.add with absSeq, absSeq) at mono
+  have partial := SumsTo.partial_le at complexAbsSequence(lseriesTerms(
+    vonMangoldtCoefficients, complexOfReal(R[2]))), C, n with sums, absNonneg
+  have p1 := realPartialSum.real at tkQnonPrimeTerms, n with npSeq
+  have p2 := realPartialSum.real at tkQcolumn(n), n with colSeq
+  have p3 := realPartialSum.real at complexAbsSequence(lseriesTerms(
+    vonMangoldtCoefficients, complexOfReal(R[2]))), n with absSeq
+  linarith
+
+-- The prime terms Λ_a(p)/p are nonnegative reals.
+theorem tkQprimeResidue.nonneg (N : Nat) (a : Set) (n : Nat)
+  shows R[0] ≤ primeResidueTerms(N, a)(n)
+proof
+  have index : n ∈ ℕ by typecheck
+  rw (primeResidueTerms.value at N, a, n with index)
+  by_cases prime : Prime(n)
+  . rw [(cldDprimeResidueValue.prime with prime), realDiv.eq_mul_inv]
+    have classNonneg := residueClass.nonneg at N, a, n
+    have classReal := residueClass.real at N, a, n
+    have above := Prime.greater_than_one with prime
+    have nonzero : n ≠ (0:N) by arith
+    have positive := realNat.positive with nonzero
+    have invPos := realInvValue.positive with positive
+    have invNonneg := realLess.implies_le with invPos
+    have product := realLe.mul_left_of_nonnegative at R[0],
+      realInvValue(realNat(n)), residueClass(N, a)(n) with invNonneg,
+      classNonneg
+    have zeroProd : R[residueClass(N, a)(n) * 0] = R[0] by ring
+    rw zeroProd at product
+    exact product
+  . rw (cldDprimeResidueValue.not_prime with prime)
+    linarith
+
+-- The majorant u(k + 1) + v(k + 1) of the terms of Λ_a's series at a real
+-- point σ > 1.
+defgraph tkQmajorant (N : Nat, a : Set) (k ∈ ℕ) : ℝ :=
+  R[primeResidueTerms(N, a)(k + 1) + tkQnonPrimeTerms(k + 1)]
+proof
+  have kNat := nat.omega.backward with member
+  have index : k + 1 ∈ ℕ by typecheck
+  have u := FunctionBetween.apply_closed with
+    (primeResidueTerms.function at N, a), index
+  have v := FunctionBetween.apply_closed with tkQnonPrimeTerms.function, index
+  typecheck
+
+-- |Λ_a(k + 1) (k + 1)^(−σ)| ≤ tkQmajorant(k) for σ > 1.
+theorem tkQlseriesTerms.le_majorant (N : Nat) (a : Set) (σ : Real) (k : Nat)
+  requires above : realOne < σ
+  shows complexAbs(lseriesTerms(realCoefficients(residueClass(N, a)),
+    complexOfReal(σ))(k)) ≤ tkQmajorant(N, a)(k)
+proof
+  have classValues : FunctionBetween(realCoefficients(residueClass(N, a)),
+      ℕ, complexCarrier)
+    apply realCoefficients.maps
+    intros n nIn
+    have nNat := nat.omega.backward with nIn
+    have real := residueClass.real at N, a, n
+    typecheck
+  have hs : complexOfReal(σ) ∈ ℂ by typecheck
+  have kIn : k ∈ ℕ by typecheck
+  have index : k + 1 ∈ ℕ by typecheck
+  have classNonneg := residueClass.nonneg at N, a, k + 1
+  have classReal := residueClass.real at N, a, k + 1
+  have positive : 1 ≤ k + 1 by arith
+  have xOne := realNat.one_le with positive
+  have xPos : R[0] < realNat(k + 1) by linarith
+  have order : R[-σ] ≤ R[-1] by linarith
+  have rpowLe := realRpow.nat_le_of_exponent at k + 1, R[-σ], R[-1] with
+    positive, order
+  have one := realRpow.neg at realNat(k + 1), R[1] with xPos
+  rw [(realRpow.one with xPos), realDiv.eq_mul_inv] at one
+  rw one at rpowLe
+  have invReal := realInvValue.real at realNat(k + 1)
+  have unit : R[1 * realInvValue(realNat(k + 1))] = realInvValue(realNat(k + 1))
+    by ring
+  rw unit at rpowLe
+  have product := realLe.mul_left_of_nonnegative with rpowLe, classNonneg
+  rw [(lseriesTerms.abs with classValues, hs), (realCoefficients.eval with
+    index), complexAbs.of_real, (abs.of_nonnegative with classNonneg),
+    complexOfReal.re, (tkQmajorant.value at N, a, k with kIn)]
+  have uNonneg := tkQprimeResidue.nonneg at N, a, k + 1
+  have vValue := tkQnonPrimeTerms.value at k + 1 with index
+  obtain ⟨vReal, vNonneg⟩ := tkQnonPrimeValue.nonneg at k + 1
+  rw ← vValue at vNonneg
+  rw ← vValue at vReal
+  have uValue := primeResidueTerms.value at N, a, k + 1 with index
+  have uReal := FunctionBetween.apply_closed with
+    (primeResidueTerms.function at N, a), index
+  have rpowReal := realRpow.real at realNat(k + 1), R[-σ]
+  by_cases prime : Prime(k + 1)
+  . rw [(cldDprimeResidueValue.prime with prime), realDiv.eq_mul_inv] at
+      uValue
+    linarith
+  . rw (tkQnonPrimeValue.not_prime with prime) at vValue
+    have lambdaLe := residueClass.le_vonMangoldt at N, a, k + 1
+    have invNonneg := realLess.implies_le with
+      (realInvValue.positive with xPos)
+    have product2 := realLe.mul_right_of_nonnegative with lambdaLe,
+      invNonneg
+    have lambdaReal := vonMangoldt.real at k + 1
+    linarith
+
+-- Σ_{i < n} tkQmajorant(i) ≤ Σ_{i ≤ n} u(i) + Σ_{i ≤ n} v(i).
+theorem tkQmajorant.partial (N : Nat) (a : Set) (n : Nat)
+  shows (∑ i < n, tkQmajorant(N, a)(i):R) ≤
+    R[(∑ i < succ(n), primeResidueTerms(N, a)(i)) +
+      (∑ i < succ(n), tkQnonPrimeTerms(i))]
+proof
+  have uSeq := primeResidueTerms.function at N, a
+  have vSeq := tkQnonPrimeTerms.function
+  have gSeq := tkQmajorant.function at N, a
+  have uF : primeResidueTerms(N, a) : ℕ → ℝ by exact uSeq
+  have vF : tkQnonPrimeTerms : ℕ → ℝ by exact vSeq
+  induction n
+  | zero =>
+    have zeroIn : (0:N) ∈ ℕ by typecheck
+    have u0 := tkQprimeResidue.nonneg at N, a, (0:N)
+    obtain ⟨_, v0⟩ := tkQnonPrimeValue.nonneg at (0:N)
+    rw ← (tkQnonPrimeTerms.value at (0:N) with zeroIn) at v0
+    have uR := FunctionBetween.apply_closed with uF, zeroIn
+    have vR := FunctionBetween.apply_closed with vF, zeroIn
+    rw [realPartialSum.zero, realPartialSum.succ, realPartialSum.succ,
+      realPartialSum.zero, realPartialSum.zero]
+    have b1 : realAddValue(R[0], primeResidueTerms(N, a)((0:N))) =
+        R[0 + primeResidueTerms(N, a)((0:N))]
+      unfold realAddValue
+      unfold call2
+      rfl
+    have b2 : realAddValue(R[0], tkQnonPrimeTerms((0:N))) =
+        R[0 + tkQnonPrimeTerms((0:N))]
+      unfold realAddValue
+      unfold call2
+      rfl
+    rw [b1, b2]
+    linarith
+  | succ(k) using ih =>
+    have kNat : Nat(k) by typecheck
+    have kIn : k ∈ ℕ by typecheck
+    have nextIn : succ(k) ∈ ℕ by typecheck
+    have uNext := tkQprimeResidue.nonneg at N, a, succ(k)
+    have uR := FunctionBetween.apply_closed with uF, nextIn
+    have vR := FunctionBetween.apply_closed with vF, nextIn
+    have gF : tkQmajorant(N, a) : ℕ → ℝ by exact gSeq
+    have gR := FunctionBetween.apply_closed with gF, kIn
+    have same : k + 1 = succ(k) by arith
+    have gValue := tkQmajorant.value at N, a, k with kIn
+    rw same at gValue
+    have p1 := realPartialSum.real at tkQmajorant(N, a), k with gSeq
+    have p2 := realPartialSum.real at primeResidueTerms(N, a), succ(k) with
+      uSeq
+    have p3 := realPartialSum.real at tkQnonPrimeTerms, succ(k) with vSeq
+    rw [realPartialSum.succ, (realPartialSum.succ at primeResidueTerms(N, a),
+      succ(k)), (realPartialSum.succ at tkQnonPrimeTerms, succ(k))]
+    have b1 : realAddValue(∑ i < k, tkQmajorant(N, a)(i),
+        tkQmajorant(N, a)(k)) =
+        R[(∑ i < k, tkQmajorant(N, a)(i)) + tkQmajorant(N, a)(k)]
+      unfold realAddValue
+      unfold call2
+      rfl
+    have b2 : realAddValue(∑ i < succ(k), primeResidueTerms(N, a)(i),
+        primeResidueTerms(N, a)(succ(k))) =
+        R[(∑ i < succ(k), primeResidueTerms(N, a)(i)) +
+          primeResidueTerms(N, a)(succ(k))]
+      unfold realAddValue
+      unfold call2
+      rfl
+    have b3 : realAddValue(∑ i < succ(k), tkQnonPrimeTerms(i),
+        tkQnonPrimeTerms(succ(k))) =
+        R[(∑ i < succ(k), tkQnonPrimeTerms(i)) + tkQnonPrimeTerms(succ(k))]
+      unfold realAddValue
+      unfold call2
+      rfl
+    rw [b1, b2, b3]
+    linarith
+
+-- The terms of tkQnonPrimeTerms and primeResidueTerms are nonnegative.
+theorem tkQnonPrimeTerms.nonneg (N : Nat) (a : Set)
+  shows NonnegativeTerms(tkQnonPrimeTerms) ∧
+    NonnegativeTerms(primeResidueTerms(N, a))
+proof
+  refine ⟨?_, ?_⟩
+  . intros n nIn
+    have nNat := nat.omega.backward with nIn
+    rw (tkQnonPrimeTerms.value at n with nIn)
+    obtain ⟨_, nonneg⟩ := tkQnonPrimeValue.nonneg at n
+    have bridge := realLe.characterization at realZero, tkQnonPrimeValue(n)
+    exact bridge.forward with nonneg
+  . intros n nIn
+    have nNat := nat.omega.backward with nIn
+    have nonneg := tkQprimeResidue.nonneg at N, a, n
+    have bridge := realLe.characterization at realZero,
+      primeResidueTerms(N, a)(n)
+    exact bridge.forward with nonneg
+
+-- If Σ_p Λ_a(p)/p = S and Σ v = V, then |L(Λ_a, σ)| ≤ S + V for real
+-- σ > 1.
+theorem tkQLSeries.residueClass_bounded (N : Nat) (a : Set) (σ S V : Real)
+  requires above : realOne < σ
+  requires sumsU : SumsTo(primeResidueTerms(N, a), S)
+  requires sumsV : SumsTo(tkQnonPrimeTerms, V)
+  shows complexAbs(LSeries(realCoefficients(residueClass(N, a)),
+    complexOfReal(σ))) ≤ R[S + V]
+proof
+  have hs : complexOfReal(σ) ∈ ℂ by typecheck
+  have reS : realOne < complexRe(complexOfReal(σ))
+    rw complexOfReal.re
+    exact above
+  have summable := LSeriesSummable.residueClass at N, a, complexOfReal(σ)
+    with hs, reS
+  have sums := LSeries.of_summable with summable
+  obtain ⟨cseq, converges⟩ := sums
+  have zero := complexZero.member
+  obtain ⟨vNonneg, uNonneg⟩ := tkQnonPrimeTerms.nonneg at N, a
+  have gSeq := tkQmajorant.function at N, a
+  have bound : ∀ n ∈ ℕ, (0:N) ≤ n → complexAbs(ℂ[complexPrefixSums(
+      lseriesTerms(realCoefficients(residueClass(N, a)), complexOfReal(σ)))(n)
+      - 0]) ≤ R[S + V]
+    intros n nIn nLower
+    have nNat := nat.omega.backward with nIn
+    have closed := complexPartialSum.closed at lseriesTerms(realCoefficients(
+      residueClass(N, a)), complexOfReal(σ)), n with cseq
+    rw (complexPrefixSums.value with cseq, nIn)
+    have e : ℂ[complexPartialSum(lseriesTerms(realCoefficients(residueClass(N,
+        a)), complexOfReal(σ)), n) - 0] = complexPartialSum(lseriesTerms(
+        realCoefficients(residueClass(N, a)), complexOfReal(σ)), n) by ring
+    rw e
+    have absLe := complexPartialSum.abs_le at lseriesTerms(realCoefficients(
+      residueClass(N, a)), complexOfReal(σ)), tkQmajorant(N, a), n with cseq,
+      gSeq
+    have termwise : ∀ k ∈ ℕ, k < n → complexAbs(lseriesTerms(realCoefficients(
+        residueClass(N, a)), complexOfReal(σ))(k)) ≤ (tkQmajorant(N, a)[k]:R)
+      intros k kIn kLess
+      have kNat := nat.omega.backward with kIn
+      exact tkQlseriesTerms.le_majorant at N, a, σ, k with above
+    have absBound := absLe with termwise
+    have part := tkQmajorant.partial at N, a, n
+    have pu := SumsTo.partial_le at primeResidueTerms(N, a), S, succ(n) with
+      sumsU, uNonneg
+    have pv := SumsTo.partial_le at tkQnonPrimeTerms, V, succ(n) with sumsV,
+      vNonneg
+    have p0 := realPartialSum.real at tkQmajorant(N, a), n with gSeq
+    have p1 := realPartialSum.real at primeResidueTerms(N, a), succ(n) with
+      (primeResidueTerms.function at N, a)
+    have p2 := realPartialSum.real at tkQnonPrimeTerms, succ(n) with
+      tkQnonPrimeTerms.function
+    linarith
+  have zeroIn : (0:N) ∈ ℕ by typecheck
+  have result := ComplexConvergesTo.abs_le at complexPrefixSums(lseriesTerms(
+    realCoefficients(residueClass(N, a)), complexOfReal(σ))),
+    LSeries(realCoefficients(residueClass(N, a)), complexOfReal(σ)), ℂ[0],
+    R[S + V], (0:N) with converges, zero, bound
+  have lIn := LSeries.value_member at realCoefficients(residueClass(N, a)),
+    complexOfReal(σ)
+  have e2 : ℂ[LSeries(realCoefficients(residueClass(N, a)), complexOfReal(σ))
+      - 0] = LSeries(realCoefficients(residueClass(N, a)), complexOfReal(σ))
+    by ring
+  rw e2 at result
+  exact result
+
+-- At σ = 1 + w: if |G(σ) − G(1)| < 1 and |L(Λ_a, σ)| ≤ B, the pole term
+-- 1/(φ(N) w) is at most B + |G(1)| + 1.
+theorem tkQpole.bound (N : Nat) (a G : Set) (w B : Real)
+  requires wPos : R[0] < w
+  requires positive : 1 ≤ N
+  requires gs : G(complexOfReal(R[1 + w])) =
+    ℂ[LSeries(realCoefficients(residueClass(N, a)), complexOfReal(R[1 + w])) -
+      complexInv(complexOfReal(realNat(totient(N)))) *
+        complexInv(ℂ[complexOfReal(R[1 + w]) - 1])]
+  requires gClose : complexAbs(ℂ[G(complexOfReal(R[1 + w])) - G(ℂ[1])]) <
+    R[1]
+  requires lBound : complexAbs(LSeries(realCoefficients(residueClass(N, a)),
+    complexOfReal(R[1 + w]))) ≤ B
+  requires gsIn : G(complexOfReal(R[1 + w])) ∈ ℂ
+  requires g1 : G(ℂ[1]) ∈ ℂ
+  shows R[realInvValue(realNat(totient(N))) * realInvValue(w)] ≤
+    R[B + complexAbs(G(ℂ[1])) + 1]
+proof
+  have NPositive : 0 < N by arith
+  have totientPositive := totient.positive with NPositive
+  have totientOne : 1 ≤ totient(N) by arith
+  have phiOne := realNat.one_le with totientOne
+  have phiPos : R[0] < realNat(totient(N)) by linarith
+  have phiNonzero : realNat(totient(N)) ≠ R[0] by linarith
+  have wNonzero : w ≠ R[0] by linarith
+  have lIn := LSeries.value_member at realCoefficients(residueClass(N, a)),
+    complexOfReal(R[1 + w])
+  have shift : ℂ[complexOfReal(R[1 + w]) - 1] = complexOfReal(w)
+    have t := complexOfReal.sub at R[1 + w], R[1]
+    rw complexOfReal.one at t
+    have r : R[R[1 + w] - 1] = w by ring
+    rw r at t
+    rw ← t
+  rw [shift, (complexInv.of_real with phiNonzero), (complexInv.of_real with
+    wNonzero), ← complexOfReal.mul] at gs
+  have phiInvPos := realInvValue.positive with phiPos
+  have wInvPos := realInvValue.positive with wPos
+  have phiInvReal := realInvValue.real at realNat(totient(N))
+  have wInvReal := realInvValue.real at w
+  have qReal : R[realInvValue(realNat(totient(N))) * realInvValue(w)] ∈ ℝ by
+    typecheck
+  have qPosRaw := realLess.mul_right_of_positive at R[0],
+    realInvValue(realNat(totient(N))), realInvValue(w) with phiInvPos,
+    wInvPos
+  have zeroMul : R[0 * realInvValue(w)] = R[0] by ring
+  rw zeroMul at qPosRaw
+  have qNonneg := realLess.implies_le with qPosRaw
+  have qForm : R[R[1 / realNat(totient(N))] * R[1 / w]] =
+      R[realInvValue(realNat(totient(N))) * realInvValue(w)]
+    rw [realDiv.eq_mul_inv, realDiv.eq_mul_inv]
+    ring
+  rw qForm at gs
+  have qIn : complexOfReal(R[realInvValue(realNat(totient(N))) *
+    realInvValue(w)]) ∈ ℂ by typecheck
+  have pEq : complexOfReal(R[realInvValue(realNat(totient(N))) *
+      realInvValue(w)]) = ℂ[LSeries(realCoefficients(residueClass(N, a)),
+      complexOfReal(R[1 + w])) - G(complexOfReal(R[1 + w]))]
+    rw gs
+    ring
+  have tri1 := complexAbs.sub_le with lIn, gsIn
+  rw [← pEq, complexAbs.of_real, (abs.of_nonnegative with qNonneg)] at tri1
+  have diffIn : ℂ[G(complexOfReal(R[1 + w])) - G(ℂ[1])] ∈ ℂ by typecheck
+  have tri2 := complexAbs.triangle with diffIn, g1
+  have e3 : ℂ[(G(complexOfReal(R[1 + w])) - G(ℂ[1])) + G(ℂ[1])] =
+      G(complexOfReal(R[1 + w])) by ring
+  rw e3 at tri2
+  have a1 := complexAbs.nonnegative with g1
+  have a2 := complexAbs.nonnegative with gsIn
+  have a3 := complexAbs.nonnegative with diffIn
+  have a4 := complexAbs.nonnegative with lIn
+  linarith
+
+-- Section: Dirichlet's theorem
+-- Σ_{p ≡ a} Λ(p)/p diverges (Mathlib's
+-- vonMangoldt.not_summable_residueClass_prime_div).
+theorem residueClass.not_summable_prime_div (N : Nat) (a : Set)
+  requires positive : 1 ≤ N
+  requires integer : a ∈ ℤ
+  requires unit : IntegerCoprime(a, integerOfNat(N))
+  shows ¬Summable(primeResidueTerms(N, a))
+proof
+  intro summableU
+  obtain ⟨S, SIn, sumsU⟩ := summableU
+  obtain ⟨V, VIn, sumsV⟩ := tkQnonPrimeTerms.summable
+  obtain ⟨vNonneg, uNonneg⟩ := tkQnonPrimeTerms.nonneg at N, a
+  have SNonneg := SumsTo.nonnegative with sumsU, uNonneg
+  have VNonneg := SumsTo.nonnegative with sumsV, vNonneg
+  obtain ⟨G, continuous, formula⟩ := LSeries.residueClass_regular with
+    positive, integer, unit
+  obtain ⟨_, gValues, near⟩ := continuous
+  have oneC := complexOne.member
+  have reOneReal : complexRe(ℂ[1]) ∈ ℝ by typecheck
+  have oneRe : R[1] ≤ complexRe(ℂ[1])
+    rw complexRe.one
+    linarith
+  have oneHP : ℂ[1] ∈ closedRightHalfPlane(R[1])
+    exact ⟨oneC, oneRe⟩
+  have oneR : R[1] ∈ ℝ by typecheck
+  have onePos : realZero < R[1] by linarith
+  obtain ⟨d, dIn, dPos, close⟩ := near with ℂ[1], oneHP, R[1], oneR, onePos
+  have g1 := gValues with ℂ[1], oneHP
+  have g1Abs := complexAbs.nonnegative with g1
+  have NPositive : 0 < N by arith
+  have totientPositive := totient.positive with NPositive
+  have totientOne : 1 ≤ totient(N) by arith
+  have phiOne := realNat.one_le with totientOne
+  have phiPos : R[0] < realNat(totient(N)) by linarith
+  have phiNonzero : realNat(totient(N)) ≠ R[0] by linarith
+  have KPos : R[0] < R[S + V + complexAbs(G(ℂ[1])) + 1] by linarith
+  have KphiRaw := realLess.mul_right_of_positive at R[0], R[S + V + complexAbs(G(ℂ[1])) + 1], realNat(totient(N)) with
+    KPos, phiPos
+  have zeroMul : R[0 * realNat(totient(N))] = R[0] by ring
+  rw zeroMul at KphiRaw
+  have dInvPos := realInvValue.positive with dPos
+  have dInvReal := realInvValue.real at d
+  have DPos : R[0] < R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1] by linarith
+  have DNonzero : R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1] ≠ R[0] by linarith
+  have wPos := realInvValue.positive with DPos
+  have wReal := realInvValue.real at R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]
+  have wNonzero : realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]) ≠ R[0] by linarith
+  have wD := realInvValue.mul_left with DNonzero
+  have dNonzero : d ≠ R[0] by linarith
+  have dCancel := realInvValue.mul_left with dNonzero
+  -- w < d
+  have coefficientPos : R[0] < R[2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1] by linarith
+  have tailRaw := realLess.mul_right_of_positive at R[0],
+    R[2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1], d with coefficientPos, dPos
+  have zeroMul2 : R[0 * d] = R[0] by ring
+  rw zeroMul2 at tailRaw
+  have Dd : R[(2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1) * d] = R[2 * (realInvValue(d) * d) +
+      (2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1) * d] by ring
+  have DdBig : R[1] < R[(2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1) * d] by linarith
+  have wLess := realLess.mul_left_of_positive at R[1], R[(2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1) * d], realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]) with
+    DdBig, wPos
+  have wdd : R[realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]) * ((2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1) * d)] = d by linear_combination d * wD
+  have wOne : R[realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]) * 1] = realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]) by ring
+  rw [wdd, wOne] at wLess
+  -- the point σ = 1 + w
+  have sigmaGt : realOne < R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])] by linarith
+  have sIn : complexOfReal(R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])]) ∈ ℂ by typecheck
+  have reSReal : complexRe( complexOfReal(R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])])) ∈ ℝ by typecheck
+  have reS : realOne < complexRe(complexOfReal(R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])]))
+    rw complexOfReal.re
+    exact sigmaGt
+  have sHP : complexOfReal(R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])]) ∈ closedRightHalfPlane(R[1])
+    have reLe : R[1] ≤ complexRe(complexOfReal(R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])]))
+      rw complexOfReal.re
+      linarith
+    exact ⟨sIn, reLe⟩
+  have shift : ℂ[complexOfReal(R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])]) - 1] = complexOfReal(realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]))
+    have t := complexOfReal.sub at R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])], R[1]
+    rw complexOfReal.one at t
+    have r : R[R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])] - 1] = realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]) by ring
+    rw r at t
+    rw ← t
+  have wAbs : complexAbs(complexOfReal(realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]))) = realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])
+    have wNonneg := realLess.implies_le with wPos
+    rw [complexAbs.of_real, (abs.of_nonnegative with wNonneg)]
+  have dist : complexAbs(ℂ[complexOfReal(R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])]) - ℂ[1]]) < d
+    rw [shift, wAbs]
+    exact wLess
+  have gClose := close with complexOfReal(R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])]), sHP, dist
+  have gs := formula with complexOfReal(R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])]), sIn, reS
+  have Lbound := tkQLSeries.residueClass_bounded at N, a, R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])], S, V
+    with sigmaGt, sumsU, sumsV
+  have gsIn := gValues with complexOfReal(R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])]), sHP
+  have lIn := LSeries.value_member at realCoefficients(residueClass(N, a)),
+    complexOfReal(R[1 + realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])])
+  have pole := tkQpole.bound at N, a, G, realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]), R[S + V] with wPos, positive,
+    gs, gClose, Lbound, gsIn, g1
+  have phiInvReal := realInvValue.real at realNat(totient(N))
+  have phiCancel := realInvValue.mul_left with phiNonzero
+  have wCancel := realInvValue.mul_left with wNonzero
+  have wInvReal := realInvValue.real at realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])
+  have phiW : R[0] ≤ R[realNat(totient(N)) * realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])]
+    have raw := realLess.mul_right_of_positive at R[0], realNat(totient(N)), realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]) with phiPos,
+      wPos
+    have zeroMul3 : R[0 * realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])] = R[0] by ring
+    rw zeroMul3 at raw
+    exact realLess.implies_le with raw
+  have scaled := realLe.mul_right_of_nonnegative with pole, phiW
+  have qOne : R[(realInvValue(realNat(totient(N))) * realInvValue(realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]))) * (realNat(totient(N)) * realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]))] =
+      R[1] by
+    linear_combination (realInvValue(realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])) * realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])) * phiCancel + wCancel
+  rw qOne at scaled
+  have KphiLess : R[(S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))] < R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1] by linarith
+  have small := realLess.mul_right_of_positive with KphiLess, wPos
+  have Dw : R[(2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1) * realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])] = R[1] by linear_combination wD
+  rw Dw at small
+  have regroup : R[R[S + V + complexAbs(G(ℂ[1])) + 1] * (realNat(totient(N)) * realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1]))] =
+      R[((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) * realInvValue(R[2 * realInvValue(d) + 2 * ((S + V + complexAbs(G(ℂ[1])) + 1) * realNat(totient(N))) + 1])] by ring
+  rw regroup at scaled
+  linarith
+
+-- Infinitely many primes in the class: above every n there is a prime
+-- p ≡ a (mod N) (Mathlib's Nat.forall_exists_prime_gt_and_eq_mod).
+theorem dirichlet.exists_prime_gt (N : Nat) (a : Set) (n : Nat)
+  requires positive : 1 ≤ N
+  requires integer : a ∈ ℤ
+  requires unit : IntegerCoprime(a, integerOfNat(N))
+  shows ∃ p ∈ ℕ, n < p ∧ Prime(p) ∧ InResidueClass(N, p, a)
+proof
+  by_contra none
+  apply residueClass.not_summable_prime_div with positive, integer, unit
+  have sequence := primeResidueTerms.function at N, a
+  have vanishing : ∀ m ∈ ℕ, succ(n) ≤ m → primeResidueTerms(N, a)(m) = R[0]
+    intros m mIn later
+    have mNat := nat.omega.backward with mIn
+    rw (primeResidueTerms.value at N, a, m with mIn)
+    by_cases prime : Prime(m)
+    . by_cases inClass : InResidueClass(N, m, a)
+      . exfalso
+        apply none
+        have above : n < m by arith
+        exact ⟨m, mIn, above, prime, inClass⟩
+      . have mPositive := Prime.greater_than_one with prime
+        have atLeast : 1 ≤ m by arith
+        have mReal := realNat.one_le with atLeast
+        have nonzero : realNat(m) ≠ R[0] by linarith
+        rw [(cldDprimeResidueValue.prime with prime),
+          (residueClass.apply_not_mem with inClass), realDiv.eq_mul_inv]
+        have inverse := realInvValue.real at realNat(m)
+        ring
+    . exact cldDprimeResidueValue.not_prime with prime
+  have sums := SumsTo.of_eventually_zero with sequence, vanishing
+  exact SumsTo.summable with sums
+
+-- Mathlib's Nat.infinite_setOf_prime_and_eq_mod.
+theorem dirichlet.primes_infinite (N : Nat) (a : Set)
+  requires positive : 1 ≤ N
+  requires integer : a ∈ ℤ
+  requires unit : IntegerCoprime(a, integerOfNat(N))
+  shows ¬Finite(primesInClass(N, a))
+proof
+  intro finite
+  have subset : primesInClass(N, a) ⊆ ℕ
+    intros p hp
+    obtain ⟨pIn, _⟩ := primesInClass.membership.forward with hp
+    exact pIn
+  obtain ⟨b, bNat, bounded⟩ := Finite.naturals_bounded with subset, finite
+  obtain ⟨p, pIn, above, prime, inClass⟩ := dirichlet.exists_prime_gt at N,
+    a, b with positive, integer, unit
+  have pNat := nat.omega.backward with pIn
+  have member := primesInClass.membership.backward with
+    ⟨pIn, prime, inClass⟩
+  have small := bounded with p, member
+  have less := Less.of_membership at p, succ(b) with small
+  arith
+
+end VonMangoldt

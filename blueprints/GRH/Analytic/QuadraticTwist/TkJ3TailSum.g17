@@ -1,0 +1,692 @@
+-- Helpers for the tail-integral mean value of twisted theta series: a
+-- finite sum of set integrals of nonnegative functions is at most the
+-- integral of a pointwise bound of their sum (the non-integrable terms
+-- contribute 0), and the affine bound for finite sums.
+-- Source: grh-compact/src/Lib/Analytic/QuadraticTwist/ZeroFreeTwist.lean,
+-- sum_thetaTailIntegral_le (sum_filter_of_ne with integral_undef,
+-- integral_finsetSum, setIntegral_mono_of_nonneg).
+-- Part of the GRH blueprint (layer 4, Lib/Analytic).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Analytic.QuadraticTwist.TkJ3TailSum
+import GRH.Analytic.QuadraticTwist.Jacobi
+import GRH.Analytic.QuadraticTwist.TkL2jThreeLines
+import GRH.Analytic.QuadraticTwist.TkL2acMeanSquare
+
+section TkJ3TailSum
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Pointwise families and sums of functions
+-- n ↦ G(n)(x), for a family G of real functions.
+defgraph tkJ3pointwise (G x : Set) (n ∈ ℕ) : ℝ := G(n)(x)
+requires values : ∀ m ∈ ℕ, G(m)(x) ∈ ℝ
+proof
+  exact values with n, member
+
+-- x ↦ f(x) + g(x) on ℝ.
+def tkJ3sumFun (f g : Set) : Set := { (x, R[f(x) + g(x)]) | x ∈ ℝ }
+
+theorem tkJ3sumFun.apply (f g x : Set)
+  requires hx : x ∈ ℝ
+  shows tkJ3sumFun(f, g)(x) = R[f(x) + g(x)]
+proof
+  have shape : ∀ p ∈ tkJ3sumFun(f, g), ∃ a ∈ ℝ, ∃ b, p = (a, b) by
+    intros p hp
+    simp [tkJ3sumFun] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m, mIn, R[f(m) + g(m)], rfl⟩
+  have total : ∀ a ∈ ℝ, ∃ b, (a, b) ∈ tkJ3sumFun(f, g) by
+    intros a aIn
+    refine ⟨R[f(a) + g(a)], ?_⟩
+    simp [tkJ3sumFun]
+  have functional : ∀ a, ∀ b, ∀ e, (a, b) ∈ tkJ3sumFun(f, g) →
+      (a, e) ∈ tkJ3sumFun(f, g) → b = e by
+    intros a b e ab ae
+    simp [tkJ3sumFun] at ab
+    simp [tkJ3sumFun] at ae
+    obtain ⟨m, _, abEq⟩ := ab
+    obtain ⟨k, _, aeEq⟩ := ae
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, ke⟩ := orderedPair.injective with aeEq
+    cc
+  have mapped : (x, R[f(x) + g(x)]) ∈ tkJ3sumFun(f, g) by
+    simp [tkJ3sumFun]
+  exact coefficientGraph.apply with shape, total, functional, hx, mapped
+
+-- A property holding on A holds almost everywhere for ν restricted to A.
+theorem tkJ3restrict.ae (ν A P : Set)
+  requires measure : Measure(realMeasurableSpace, ν)
+  requires set : MeasurableSet(realMeasurableSpace, A)
+  requires inside : A ⊆ P
+  shows AlmostEverywhere(realMeasurableSpace,
+    restrictMeasure(realMeasurableSpace, ν, A), P)
+proof
+  have space := Measure.space with measure
+  unfold AlmostEverywhere
+  unfold NullSet
+  have u := MeasurableSet.univ with space
+  have mC := MeasurableSet.diff with space, u, set
+  have cS := mC
+  unfold MeasurableSet at cS
+  have sub : MeasurableSpace.carrier(realMeasurableSpace) ∖ P ⊆
+      MeasurableSpace.carrier(realMeasurableSpace) ∖ A
+    intros x hx
+    obtain ⟨xX, xP⟩ := difference.membership.forward with hx
+    apply difference.membership.backward
+    refine ⟨xX, ?_⟩
+    intro xA
+    apply xP
+    exact inside with x, xA
+  have z : restrictMeasure(realMeasurableSpace, ν, A)(
+      MeasurableSpace.carrier(realMeasurableSpace) ∖ A) = realZero
+    rw restrictMeasure.apply with measure, set, mC
+    have e : (MeasurableSpace.carrier(realMeasurableSpace) ∖ A) ∩ A = ∅
+      ext x
+      simp
+    rw e
+    exact Measure.empty with measure
+  exact ⟨MeasurableSpace.carrier(realMeasurableSpace) ∖ A, cS, sub, z⟩
+
+-- Section: Sums of integrals
+-- For nonnegative G(n) on A: some integrable S has ∫_A S = Σ_{n<N} ∫_A G(n)
+-- and S ≤ Σ_{n<N} G(n) on A (S skips the non-integrable G(n)).
+theorem tkJ3integral.partial_sum_witness (ν A G u : Set, N : Nat)
+  requires measure : Measure(realMeasurableSpace, ν)
+  requires set : MeasurableSet(realMeasurableSpace, A)
+  requires terms : RealSequence(u)
+  requires integrals : ∀ n ∈ ℕ, u(n) = realMeasureIntegral(realMeasurableSpace,
+    restrictMeasure(realMeasurableSpace, ν, A), G(n))
+  requires values : ∀ x ∈ A, ∀ n ∈ ℕ, G(n)(x) ∈ ℝ
+  requires nonneg : ∀ x ∈ A, ∀ n ∈ ℕ, (0:R) ≤ G(n)(x)
+  shows ∃ S, RealIntegrable(realMeasurableSpace,
+      restrictMeasure(realMeasurableSpace, ν, A), S) ∧
+    realMeasureIntegral(realMeasurableSpace,
+      restrictMeasure(realMeasurableSpace, ν, A), S) = realPartialSum(u, N) ∧
+    (∀ x ∈ A, S(x) ∈ ℝ ∧
+      (S(x):R) ≤ realPartialSum(tkJ3pointwise(G, x), N))
+proof
+  have restricted := restrictMeasure.measure with measure, set
+  have space := Measure.space with measure
+  have inCarrier := MeasurableSet.subset with space, set
+  have uValues : ∀ n ∈ ℕ, u(n) ∈ ℝ
+    intros n hn
+    rw (integrals with n, hn)
+    exact realMeasureIntegral.member
+  induction N
+  | zero =>
+    have zeroLaw : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+        constantOn(MeasurableSpace.carrier(realMeasurableSpace), realZero)(x) =
+          realZero
+      intros x hx
+      exact constantOn.apply with hx
+    obtain ⟨zI, zInt⟩ := RealIntegrable.boch_zero with restricted, zeroLaw
+    refine ⟨constantOn(MeasurableSpace.carrier(realMeasurableSpace),
+      realZero), zI, ?_, ?_⟩
+    . rw [zInt, realPartialSum.zero]
+    . intros x hx
+      have carrier := inCarrier with x, hx
+      rw [(zeroLaw with x, carrier), realPartialSum.zero]
+      have zeroReal : realZero ∈ ℝ by typecheck
+      refine ⟨zeroReal, ?_⟩
+      exact realLe.reflexive at realZero
+  | succ(k) using ih =>
+    obtain ⟨S, sIntegrable, sIntegral, sPoint⟩ := ih
+    have kIndex : k ∈ ℕ by typecheck
+    have ukReal := uValues with k, kIndex
+    have sumReal := realPartialSum.real at u, k with terms
+    by_cases gIntegrable : RealIntegrable(realMeasurableSpace,
+        restrictMeasure(realMeasurableSpace, ν, A), G(k))
+    . have law : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+          tkJ3sumFun(S, G(k))(x) = R[S(x) + G(k)(x)]
+        intros x hx
+        rw realMeasurableSpace.carrier at hx
+        exact tkJ3sumFun.apply with hx
+      have integrable := RealIntegrable.boch_add with sIntegrable, gIntegrable,
+        law
+      have integral := realMeasureIntegral.add with sIntegrable, gIntegrable,
+        law
+      refine ⟨tkJ3sumFun(S, G(k)), integrable, ?_, ?_⟩
+      . rw [integral, sIntegral, ← (integrals with k, kIndex),
+          realPartialSum.succ]
+        linarith
+      . intros x hx
+        obtain ⟨sxReal, sxLe⟩ := sPoint with x, hx
+        have xValues := values with x, hx
+        have gReal := xValues with k, kIndex
+        have carrier := inCarrier with x, hx
+        rw realMeasurableSpace.carrier at carrier
+        rw [(tkJ3sumFun.apply with carrier), realPartialSum.succ,
+          (tkJ3pointwise.value with xValues, kIndex)]
+        have pointSequence : RealSequence(tkJ3pointwise(G, x)) by
+          exact tkJ3pointwise.function with xValues
+        have pointReal := realPartialSum.real at tkJ3pointwise(G, x), k with
+          pointSequence
+        have sumMember : R[S(x) + G(k)(x)] ∈ ℝ by typecheck
+        refine ⟨sumMember, ?_⟩
+        linarith
+    . have zero := realMeasureIntegral.undef with gIntegrable
+      have ukZero := integrals with k, kIndex
+      rw zero at ukZero
+      refine ⟨S, sIntegrable, ?_, ?_⟩
+      . rw [sIntegral, realPartialSum.succ]
+        linarith
+      . intros x hx
+        obtain ⟨sxReal, sxLe⟩ := sPoint with x, hx
+        have xValues := values with x, hx
+        have gReal := xValues with k, kIndex
+        have gNonneg := nonneg with x, hx, k, kIndex
+        rw [realPartialSum.succ, (tkJ3pointwise.value with xValues, kIndex)]
+        have pointSequence : RealSequence(tkJ3pointwise(G, x)) by
+          exact tkJ3pointwise.function with xValues
+        have pointReal := realPartialSum.real at tkJ3pointwise(G, x), k with
+          pointSequence
+        refine ⟨sxReal, ?_⟩
+        linarith
+
+-- Σ_{n<N} ∫_A G(n) ≤ ∫_A B when 0 ≤ G(n) and Σ_{n<N} G(n) ≤ B on A.
+theorem tkJ3integral.partial_sum_le (ν A G u B : Set, N : Nat)
+  requires measure : Measure(realMeasurableSpace, ν)
+  requires set : MeasurableSet(realMeasurableSpace, A)
+  requires terms : RealSequence(u)
+  requires integrals : ∀ n ∈ ℕ, u(n) = realMeasureIntegral(realMeasurableSpace,
+    restrictMeasure(realMeasurableSpace, ν, A), G(n))
+  requires values : ∀ x ∈ A, ∀ n ∈ ℕ, G(n)(x) ∈ ℝ
+  requires nonneg : ∀ x ∈ A, ∀ n ∈ ℕ, (0:R) ≤ G(n)(x)
+  requires integrableB : RealIntegrable(realMeasurableSpace,
+    restrictMeasure(realMeasurableSpace, ν, A), B)
+  requires bValues : ∀ x ∈ A, B(x) ∈ ℝ
+  requires bound : ∀ x ∈ A,
+    realPartialSum(tkJ3pointwise(G, x), N) ≤ (B(x):R)
+  shows realPartialSum(u, N) ≤ realMeasureIntegral(realMeasurableSpace,
+    restrictMeasure(realMeasurableSpace, ν, A), B)
+proof
+  obtain ⟨S, sIntegrable, sIntegral, sPoint⟩ :=
+    tkJ3integral.partial_sum_witness at ν, A, G, u, N with measure, set, terms,
+      integrals, values, nonneg
+  have space := Measure.space with measure
+  have inCarrier := MeasurableSet.subset with space, set
+  have inside : A ⊆ realLeLocus(S, B,
+      MeasurableSpace.carrier(realMeasurableSpace))
+    intros x hx
+    obtain ⟨sxReal, sxLe⟩ := sPoint with x, hx
+    have bxReal := bValues with x, hx
+    have bxLe := bound with x, hx
+    have xValues := values with x, hx
+    have pointSequence : RealSequence(tkJ3pointwise(G, x)) by
+      exact tkJ3pointwise.function with xValues
+    have pointReal := realPartialSum.real at tkJ3pointwise(G, x), N with
+      pointSequence
+    have carrier := inCarrier with x, hx
+    have le : (S(x):R) ≤ (B(x):R) by linarith
+    apply realLeLocus.membership.backward
+    exact ⟨carrier, le⟩
+  have ae := tkJ3restrict.ae with measure, set, inside
+  have mono := realMeasureIntegral.mono with sIntegrable, integrableB, ae
+  rw sIntegral at mono
+  exact mono
+
+-- The affine bound: if p(n) ≤ a q(n) + b for all n, then
+-- Σ_{n<N} p(n) ≤ a Σ_{n<N} q(n) + N b.
+theorem tkJ3partialSum.le_affine (p q : Set, A B : Real, N : Nat)
+  requires sequenceP : RealSequence(p)
+  requires sequenceQ : RealSequence(q)
+  requires termwise : ∀ n ∈ ℕ, (p(n):R) ≤ R[A * q(n) + B]
+  shows realPartialSum(p, N) ≤
+    R[A * realPartialSum(q, N) + realNat(N) * B]
+proof
+  induction N
+  | zero =>
+    rw [realPartialSum.zero, realPartialSum.zero, realNat.zero]
+    have same : R[A * 0 + 0 * B] = R[0] by ring
+    rw same
+    exact realLe.reflexive at R[0]
+  | succ(k) using ih =>
+    have kIndex : k ∈ ℕ by typecheck
+    have pk := FunctionBetween.apply_closed with sequenceP, kIndex
+    have qk := FunctionBetween.apply_closed with sequenceQ, kIndex
+    have pSum := realPartialSum.real at p, k with sequenceP
+    have qSum := realPartialSum.real at q, k with sequenceQ
+    have term := termwise with k, kIndex
+    rw [realPartialSum.succ, realPartialSum.succ, realNat.succ]
+    have nReal : realNat(k) ∈ ℝ by typecheck
+    have e1 : realAddValue(realPartialSum(p, k), p(k)) =
+      R[realPartialSum(p, k) + p(k)] by linarith
+    have e2 : realAddValue(realPartialSum(q, k), q(k)) =
+      R[realPartialSum(q, k) + q(k)] by linarith
+    have e3 : realAddValue(realNat(k), R[1]) = R[realNat(k) + 1] by linarith
+    rw [e1, e2, e3]
+    have expand : R[A * (realPartialSum(q, k) + q(k)) + (realNat(k) + 1) * B] =
+      R[(A * realPartialSum(q, k) + realNat(k) * B) + (A * q(k) + B)] by ring
+    rw expand
+    linarith
+
+-- Section: The twisted theta tails
+-- n ↦ (t ↦ |θ_j(c(·)(−(n+1)/·))(t)|/√t), the integrands of
+-- jacobiThetaTailTerms.
+def tkJ3tailFamily (j : Nat, c : Set) : Set :=
+  { (n, thetaTailIntegrand(j, jacobiTwistCoefficients(c, succ(n)))) |
+    n ∈ ℕ }
+
+theorem tkJ3tailFamily.apply (j : Nat, c : Set, n : Nat)
+  shows tkJ3tailFamily(j, c)(n) =
+    thetaTailIntegrand(j, jacobiTwistCoefficients(c, succ(n)))
+proof
+  have index : n ∈ ℕ by typecheck
+  have shape : ∀ p ∈ tkJ3tailFamily(j, c), ∃ a ∈ ℕ, ∃ b, p = (a, b) by
+    intros p hp
+    simp [tkJ3tailFamily] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m, mIn, thetaTailIntegrand(j, jacobiTwistCoefficients(c,
+      succ(m))), rfl⟩
+  have total : ∀ a ∈ ℕ, ∃ b, (a, b) ∈ tkJ3tailFamily(j, c) by
+    intros a aIn
+    refine ⟨thetaTailIntegrand(j, jacobiTwistCoefficients(c, succ(a))), ?_⟩
+    simp [tkJ3tailFamily]
+  have functional : ∀ a, ∀ b, ∀ e, (a, b) ∈ tkJ3tailFamily(j, c) →
+      (a, e) ∈ tkJ3tailFamily(j, c) → b = e by
+    intros a b e ab ae
+    simp [tkJ3tailFamily] at ab
+    simp [tkJ3tailFamily] at ae
+    obtain ⟨m, _, abEq⟩ := ab
+    obtain ⟨k, _, aeEq⟩ := ae
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, ke⟩ := orderedPair.injective with aeEq
+    cc
+  have mapped : (n, thetaTailIntegrand(j, jacobiTwistCoefficients(c,
+      succ(n)))) ∈ tkJ3tailFamily(j, c) by
+    simp [tkJ3tailFamily]
+  exact coefficientGraph.apply with shape, total, functional, index, mapped
+
+-- At t > 0 the n-th integrand is |θ_n(t)| (1/√t), real and nonnegative.
+theorem tkJ3tailFamily.point (j : Nat, c : Set, t : Real, n : Nat)
+  requires positive : (0:R) < t
+  shows tkJ3tailFamily(j, c)(n)(t) =
+      R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), t)) *
+        realInvValue(realSqrt(t))] ∧
+    tkJ3tailFamily(j, c)(n)(t) ∈ ℝ ∧ (0:R) ≤ tkJ3tailFamily(j, c)(n)(t)
+proof
+  have root := realSqrt.positive with positive
+  have rootReal := realSqrt.real at t
+  have theta := tkRcomplexTsum.member at gaussianThetaTerms(j,
+    jacobiTwistCoefficients(c, succ(n)), t), ℕ
+  have thetaValue : gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), t) ∈
+      complexCarrier
+    unfold gaussianTheta
+    exact theta
+  have absNonneg := complexAbs.nonnegative with thetaValue
+  have absReal := complexAbs.real with thetaValue
+  have inverse := realInvValue.positive with root
+  have inverseReal := realInvValue.real at realSqrt(t)
+  have value : tkJ3tailFamily(j, c)(n)(t) =
+      R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), t)) *
+        realInvValue(realSqrt(t))]
+    rw [tkJ3tailFamily.apply, thetaTailIntegrand.apply, realDiv.eq_mul_inv]
+  rw value
+  have member : R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+    succ(n)), t)) * realInvValue(realSqrt(t))] ∈ ℝ by typecheck
+  have inverseNonneg : (0:R) ≤ realInvValue(realSqrt(t)) by linarith
+  have product := realLe.mul_right_of_nonnegative at R[0],
+    complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), t)),
+    realInvValue(realSqrt(t)) with absNonneg, inverseNonneg
+  have zero : R[0 * realInvValue(realSqrt(t))] = R[0] by ring
+  have nonneg : (0:R) ≤ R[complexAbs(gaussianTheta(j,
+      jacobiTwistCoefficients(c, succ(n)), t)) * realInvValue(realSqrt(t))]
+    linarith
+  exact ⟨rfl, member, nonneg⟩
+
+theorem tkJ3squareTerms.apply (j : Nat, c : Set, T : Real, n : Nat)
+  shows jacobiThetaSquareTerms(j, c, T)(n) =
+    R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), T)) ^ 2]
+proof
+  have index : n ∈ ℕ by typecheck
+  have shape : ∀ p ∈ jacobiThetaSquareTerms(j, c, T), ∃ a ∈ ℕ, ∃ b,
+      p = (a, b) by
+    intros p hp
+    simp [jacobiThetaSquareTerms] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m, mIn, R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+      succ(m)), T)) ^ 2], rfl⟩
+  have total : ∀ a ∈ ℕ, ∃ b, (a, b) ∈ jacobiThetaSquareTerms(j, c, T) by
+    intros a aIn
+    refine ⟨R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+      succ(a)), T)) ^ 2], ?_⟩
+    simp [jacobiThetaSquareTerms]
+  have functional : ∀ a, ∀ b, ∀ e, (a, b) ∈ jacobiThetaSquareTerms(j, c, T) →
+      (a, e) ∈ jacobiThetaSquareTerms(j, c, T) → b = e by
+    intros a b e ab ae
+    simp [jacobiThetaSquareTerms] at ab
+    simp [jacobiThetaSquareTerms] at ae
+    obtain ⟨m, _, abEq⟩ := ab
+    obtain ⟨k, _, aeEq⟩ := ae
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, ke⟩ := orderedPair.injective with aeEq
+    cc
+  have mapped : (n, R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+      succ(n)), T)) ^ 2]) ∈ jacobiThetaSquareTerms(j, c, T) by
+    simp [jacobiThetaSquareTerms]
+  exact coefficientGraph.apply with shape, total, functional, index, mapped
+
+theorem tkJ3squareTerms.sequence (j : Nat, c : Set, T : Real)
+  shows RealSequence(jacobiThetaSquareTerms(j, c, T))
+proof
+  have shape : ∀ p ∈ jacobiThetaSquareTerms(j, c, T), ∃ a ∈ ℕ, ∃ b ∈ ℝ,
+      p = (a, b)
+    intros p hp
+    simp [jacobiThetaSquareTerms] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    have theta := tkRcomplexTsum.member at gaussianThetaTerms(j,
+      jacobiTwistCoefficients(c, succ(m)), T), ℕ
+    have thetaValue : gaussianTheta(j, jacobiTwistCoefficients(c, succ(m)),
+        T) ∈ complexCarrier
+      unfold gaussianTheta
+      exact theta
+    have absReal := complexAbs.real with thetaValue
+    have powReal := realPow.real at complexAbs(gaussianTheta(j,
+      jacobiTwistCoefficients(c, succ(m)), T)), (2:N)
+    unfold realPow at powReal
+    have value : R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+      succ(m)), T)) ^ 2] ∈ ℝ by exact powReal
+    rw ← eq
+    exact ⟨m, mIn, R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+      succ(m)), T)) ^ 2], value, rfl⟩
+  have total : ∀ a ∈ ℕ, ∃ b ∈ ℝ, (a, b) ∈ jacobiThetaSquareTerms(j, c, T)
+    intros a aIn
+    have theta := tkRcomplexTsum.member at gaussianThetaTerms(j,
+      jacobiTwistCoefficients(c, succ(a)), T), ℕ
+    have thetaValue : gaussianTheta(j, jacobiTwistCoefficients(c, succ(a)),
+        T) ∈ complexCarrier
+      unfold gaussianTheta
+      exact theta
+    have absReal := complexAbs.real with thetaValue
+    have powReal := realPow.real at complexAbs(gaussianTheta(j,
+      jacobiTwistCoefficients(c, succ(a)), T)), (2:N)
+    unfold realPow at powReal
+    have value : R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+      succ(a)), T)) ^ 2] ∈ ℝ by exact powReal
+    refine ⟨R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+      succ(a)), T)) ^ 2], value, ?_⟩
+    simp [jacobiThetaSquareTerms]
+  have functional : ∀ a, ∀ b, ∀ e, (a, b) ∈ jacobiThetaSquareTerms(j, c, T) →
+      (a, e) ∈ jacobiThetaSquareTerms(j, c, T) → b = e
+    intros a b e ab ae
+    simp [jacobiThetaSquareTerms] at ab
+    simp [jacobiThetaSquareTerms] at ae
+    obtain ⟨m, _, abEq⟩ := ab
+    obtain ⟨k, _, aeEq⟩ := ae
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, ke⟩ := orderedPair.injective with aeEq
+    cc
+  unfold RealSequence
+  exact coefficientGraph.function with shape, total, functional
+
+-- The pointwise bound at t > 0: if Σ_{v<X} |θ_v(t)|² ≤ D T² t^(−1−2η)
+-- with D > 0 and X ≤ T², then Σ_{v<X} |θ_v(t)|/√t ≤ T² √D t^(−1−η)
+-- (by a ≤ a²/(2L) + L/2 with L = √D t^(−1/2−η), in place of the source's
+-- Cauchy–Schwarz).
+theorem tkJ3tail.pointwise_le (j : Nat, c : Set, T t D H : Real, X : Nat)
+  requires tPositive : (0:R) < t
+  requires dPositive : (0:R) < D
+  requires level : realNat(X) ≤ R[T ^ 2]
+  requires squares : realPartialSum(jacobiThetaSquareTerms(j, c, t), X) ≤
+    R[D * (T ^ 2 * realRpow(t, R[-1 - 2 * H]))]
+  shows realPartialSum(tkJ3pointwise(tkJ3tailFamily(j, c), t), X) ≤
+    R[T ^ 2 * realSqrt(D) * realRpow(t, R[-1 - H])]
+proof
+  have values : ∀ m ∈ ℕ, tkJ3tailFamily(j, c)(m)(t) ∈ ℝ
+    intros m hm
+    have mNat := nat.omega.backward with hm
+    obtain ⟨_, member, _⟩ := tkJ3tailFamily.point at j, c, t, m with tPositive
+    exact member
+  have pSequence : RealSequence(tkJ3pointwise(tkJ3tailFamily(j, c), t)) by
+    exact tkJ3pointwise.function with values
+  have qSequence := tkJ3squareTerms.sequence at j, c, t
+  -- The constants s = √t, L = √D t^(−1/2−η), their inverses, and 1/2.
+  have tNonneg : (0:R) ≤ t by linarith
+  have dNonneg : (0:R) ≤ D by linarith
+  have sPositive := realSqrt.positive with tPositive
+  have sReal := realSqrt.real at t with tNonneg
+  have sSquare := realSqrt.square at t with tNonneg
+  have dRootPositive := realSqrt.positive with dPositive
+  have dRootReal := realSqrt.real at D with dNonneg
+  have dSquare := realSqrt.square at D with dNonneg
+  have aPositive := realRpow.positive at t, R[-realInvValue(R[2]) - H]
+  have aReal := realRpow.real at t, R[-realInvValue(R[2]) - H]
+  have bPositive := realRpow.positive at t, R[-1 - H]
+  have bReal := realRpow.real at t, R[-1 - H]
+  have cPositive := realRpow.positive at t, R[-1 - 2 * H]
+  have cReal := realRpow.real at t, R[-1 - 2 * H]
+  have hPositive := realRpow.positive at t, realInvValue(R[2])
+  have hReal := realRpow.real at t, realInvValue(R[2])
+  -- t^(1/2) = √t.
+  have halfRoot : realRpow(t, realInvValue(R[2])) = realSqrt(t)
+    have sum := realRpow.add at t, realInvValue(R[2]), realInvValue(R[2]) with tPositive
+    have whole : R[realInvValue(R[2]) + realInvValue(R[2])] = R[1]
+      have twoNonzero : R[2] ≠ R[0] by
+        intro zero
+        linarith
+      have cancel := realInvValue.mul_right with twoNonzero
+      have iReal := realInvValue.real at R[2]
+      linarith
+    rw [whole, (realRpow.one with tPositive)] at sum
+    have nonneg : R[0] ≤ realRpow(t, realInvValue(R[2])) by linarith
+    have square : R[realRpow(t, realInvValue(R[2])) * realRpow(t, realInvValue(R[2]))] = t by
+      linarith
+    exact gammaReal.sqrt_unique with nonneg, square
+  -- t^(−1/2−η) = t^(−1−η) √t and t^(−1/2−η)² = t^(−1−2η).
+  have shiftA : realRpow(t, R[-realInvValue(R[2]) - H]) =
+      R[realRpow(t, R[-1 - H]) * realSqrt(t)]
+    have sum := realRpow.add at t, R[-1 - H], realInvValue(R[2]) with tPositive
+    have same : R[-1 - H + realInvValue(R[2])] = R[-realInvValue(R[2]) - H]
+      have twoNonzero : R[2] ≠ R[0] by
+        intro zero
+        linarith
+      have cancel := realInvValue.mul_right with twoNonzero
+      have iReal := realInvValue.real at R[2]
+      linarith
+    rw [same, halfRoot] at sum
+    exact sum
+  have squareA : R[realRpow(t, R[-realInvValue(R[2]) - H]) * realRpow(t, R[-realInvValue(R[2]) - H])]
+      = realRpow(t, R[-1 - 2 * H])
+    have sum := realRpow.add at t, R[-realInvValue(R[2]) - H], R[-realInvValue(R[2]) - H] with
+      tPositive
+    have same : R[-realInvValue(R[2]) - H + (-realInvValue(R[2]) - H)] = R[-1 - 2 * H]
+      have twoNonzero : R[2] ≠ R[0] by
+        intro zero
+        linarith
+      have cancel := realInvValue.mul_right with twoNonzero
+      have iReal := realInvValue.real at R[2]
+      linarith
+    rw same at sum
+    linarith
+  have exL : ∃ L ∈ ℝ, L = R[realSqrt(D) * realRpow(t, R[-realInvValue(R[2]) - H])]
+    have member : R[realSqrt(D) * realRpow(t, R[-realInvValue(R[2]) - H])] ∈ ℝ by
+      typecheck
+    exact ⟨R[realSqrt(D) * realRpow(t, R[-realInvValue(R[2]) - H])], member, rfl⟩
+  obtain ⟨L, lReal, lValue⟩ := exL
+  have lPositive : (0:R) < L
+    rw lValue
+    exact realMulValue.positive with dRootPositive, aPositive
+  have lSquare : R[L * L] = R[D * realRpow(t, R[-1 - 2 * H])]
+    rw lValue
+    have regroup : R[realSqrt(D) * realRpow(t, R[-realInvValue(R[2]) - H]) *
+        (realSqrt(D) * realRpow(t, R[-realInvValue(R[2]) - H]))] =
+      R[(realSqrt(D) * realSqrt(D)) * (realRpow(t, R[-realInvValue(R[2]) - H]) *
+        realRpow(t, R[-realInvValue(R[2]) - H]))] by ring
+    rw [regroup, dSquare, squareA]
+  have lNonzero : L ≠ R[0] by
+    intro zero
+    linarith
+  have ilPositive := realInvValue.positive with lPositive
+  have ilReal := realInvValue.real at L
+  have ilCancel := realInvValue.mul_right with lNonzero
+  have sNonzero : realSqrt(t) ≠ R[0] by
+    intro zero
+    linarith
+  have isPositive := realInvValue.positive with sPositive
+  have isReal := realInvValue.real at realSqrt(t)
+  have isCancel := realInvValue.mul_right with sNonzero
+  have twoNonzero : R[2] ≠ R[0] by
+    intro zero
+    linarith
+  have twoPositive : (0:R) < R[2] by linarith
+  have ihPositive := realInvValue.positive with twoPositive
+  have ihReal := realInvValue.real at R[2]
+  have ihCancel := realInvValue.mul_right with twoNonzero
+  -- Termwise: |θ_n|/√t ≤ (1/(2L√t)) |θ_n|² + L/(2√t).
+  have termwise : ∀ n ∈ ℕ,
+      (tkJ3pointwise(tkJ3tailFamily(j, c), t)(n):R) ≤
+      R[(realInvValue(L) * realInvValue(realSqrt(t)) * realInvValue(R[2])) *
+          jacobiThetaSquareTerms(j, c, t)(n) +
+        L * realInvValue(realSqrt(t)) * realInvValue(R[2])]
+    intros n hn
+    have nNat := nat.omega.backward with hn
+    obtain ⟨point, _, _⟩ := tkJ3tailFamily.point at j, c, t, n with tPositive
+    rw [(tkJ3pointwise.value with values, hn), point, tkJ3squareTerms.apply]
+    have theta := tkRcomplexTsum.member at gaussianThetaTerms(j,
+      jacobiTwistCoefficients(c, succ(n)), t), ℕ
+    have thetaValue : gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)),
+        t) ∈ complexCarrier
+      unfold gaussianTheta
+      exact theta
+    have absReal := complexAbs.real with thetaValue
+    have sq := realMulValue.square_nonnegative at R[complexAbs(gaussianTheta(j,
+      jacobiTwistCoefficients(c, succ(n)), t)) - L]
+    have ilNonneg : (0:R) ≤ realInvValue(L) by linarith
+    have scaled := realLe.mul_right_of_nonnegative at R[0],
+      R[(complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), t)) -
+        L) * (complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)),
+        t)) - L)], realInvValue(L) with sq, ilNonneg
+    have expand : R[(complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+        succ(n)), t)) - L) * (complexAbs(gaussianTheta(j,
+        jacobiTwistCoefficients(c, succ(n)), t)) - L) * realInvValue(L)] =
+      R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), t)) *
+          complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), t)) *
+          realInvValue(L) -
+        2 * complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)),
+          t)) * (L * realInvValue(L)) + L * (L * realInvValue(L))] by ring
+    rw [expand, ilCancel] at scaled
+    have z : R[0 * realInvValue(L)] = R[0] by ring
+    have z2 : R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+        succ(n)), t)) * complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+        succ(n)), t)) * realInvValue(L) - 2 * complexAbs(gaussianTheta(j,
+        jacobiTwistCoefficients(c, succ(n)), t)) * 1 + L * 1] =
+      R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), t)) *
+          complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), t)) *
+          realInvValue(L) + L - 2 * complexAbs(gaussianTheta(j,
+          jacobiTwistCoefficients(c, succ(n)), t))] by ring
+    rw [z, z2] at scaled
+    have twice : R[2 * complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+        succ(n)), t))] ≤
+      R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), t)) *
+          complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), t)) *
+          realInvValue(L) + L] by linarith
+    have factor : (0:R) ≤ R[realInvValue(realSqrt(t)) * realInvValue(R[2])] by
+      have p := realMulValue.positive with isPositive, ihPositive
+      linarith
+    have final := realLe.mul_right_of_nonnegative with twice, factor
+    have left : R[2 * complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+        succ(n)), t)) * (realInvValue(realSqrt(t)) * realInvValue(R[2]))] =
+      R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), t)) *
+        realInvValue(realSqrt(t)) * (2 * realInvValue(R[2]))] by ring
+    rw [left, ihCancel] at final
+    have right : R[(complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+        succ(n)), t)) * complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+        succ(n)), t)) * realInvValue(L) + L) *
+        (realInvValue(realSqrt(t)) * realInvValue(R[2]))] =
+      R[(realInvValue(L) * realInvValue(realSqrt(t)) * realInvValue(R[2])) *
+          complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)),
+            t)) ^ 2 +
+        L * realInvValue(realSqrt(t)) * realInvValue(R[2])] by ring
+    rw right at final
+    have one : R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c,
+        succ(n)), t)) * realInvValue(realSqrt(t)) * 1] =
+      R[complexAbs(gaussianTheta(j, jacobiTwistCoefficients(c, succ(n)), t)) *
+        realInvValue(realSqrt(t))] by ring
+    linarith
+  have affine := tkJ3partialSum.le_affine at tkJ3pointwise(tkJ3tailFamily(j,
+    c), t), jacobiThetaSquareTerms(j, c, t),
+    R[realInvValue(L) * realInvValue(realSqrt(t)) * realInvValue(R[2])],
+    R[L * realInvValue(realSqrt(t)) * realInvValue(R[2])], X with pSequence,
+    qSequence, termwise
+  -- Sum up and simplify.
+  have qSum := realPartialSum.real at jacobiThetaSquareTerms(j, c, t), X with
+    qSequence
+  have pSum := realPartialSum.real at tkJ3pointwise(tkJ3tailFamily(j, c), t),
+    X with pSequence
+  have alphaNonneg : (0:R) ≤
+      R[realInvValue(L) * realInvValue(realSqrt(t)) * realInvValue(R[2])] by
+    have p1 := realMulValue.positive with ilPositive, isPositive
+    have p2 := realMulValue.positive with p1, ihPositive
+    linarith
+  have betaNonneg : (0:R) ≤
+      R[L * realInvValue(realSqrt(t)) * realInvValue(R[2])] by
+    have p1 := realMulValue.positive with lPositive, isPositive
+    have p2 := realMulValue.positive with p1, ihPositive
+    linarith
+  have first := realLe.mul_left_of_nonnegative with squares, alphaNonneg
+  have second := realLe.mul_right_of_nonnegative with level, betaNonneg
+  have tSquareReal : R[T ^ 2] ∈ ℝ by typecheck
+  have nReal : realNat(X) ∈ ℝ by typecheck
+  have firstValue : R[(realInvValue(L) * realInvValue(realSqrt(t)) *
+      realInvValue(R[2])) * (D * (T ^ 2 * realRpow(t, R[-1 - 2 * H])))] =
+    R[T ^ 2 * L * realInvValue(realSqrt(t)) * realInvValue(R[2])]
+    have regroup : R[(realInvValue(L) * realInvValue(realSqrt(t)) *
+        realInvValue(R[2])) * (D * (T ^ 2 * realRpow(t, R[-1 - 2 * H])))] =
+      R[realInvValue(L) * realInvValue(realSqrt(t)) * realInvValue(R[2]) *
+        T ^ 2 * (D * realRpow(t, R[-1 - 2 * H]))] by ring
+    rw [regroup, ← lSquare]
+    have regroup2 : R[realInvValue(L) * realInvValue(realSqrt(t)) *
+        realInvValue(R[2]) * T ^ 2 * (L * L)] =
+      R[T ^ 2 * L * realInvValue(realSqrt(t)) * realInvValue(R[2]) *
+        (L * realInvValue(L))] by ring
+    rw [regroup2, ilCancel]
+    ring
+  rw firstValue at first
+  have total : R[T ^ 2 * L * realInvValue(realSqrt(t)) * realInvValue(R[2]) +
+      T ^ 2 * (L * realInvValue(realSqrt(t)) * realInvValue(R[2]))] =
+    R[T ^ 2 * realSqrt(D) * realRpow(t, R[-1 - H])]
+    have regroup : R[T ^ 2 * L * realInvValue(realSqrt(t)) *
+        realInvValue(R[2]) + T ^ 2 * (L * realInvValue(realSqrt(t)) *
+        realInvValue(R[2]))] =
+      R[T ^ 2 * L * realInvValue(realSqrt(t)) * (2 * realInvValue(R[2]))]
+      by ring
+    rw [regroup, ihCancel, lValue, shiftA]
+    have regroup2 : R[T ^ 2 * (realSqrt(D) * (realRpow(t, R[-1 - H]) *
+        realSqrt(t))) * realInvValue(realSqrt(t)) * 1] =
+      R[T ^ 2 * realSqrt(D) * realRpow(t, R[-1 - H]) *
+        (realSqrt(t) * realInvValue(realSqrt(t)))] by ring
+    rw [regroup2, isCancel]
+    ring
+  linarith
+
+-- x ↦ K x^S on ℝ.
+defgraph tkJ3rpowScaled (K S : Real) (X ∈ ℝ) : ℝ := R[K * realRpow(X, S)]
+proof
+  have xReal : Real(X) by exact member
+  have powReal := realRpow.real at X, S
+  typecheck
+
+-- (1/T)^(−η) = T^η for T > 0.
+theorem tkJ3rpow.inv_neg (T H : Real)
+  requires positive : (0:R) < T
+  shows realRpow(realInvValue(T), R[-H]) = realRpow(T, H)
+proof
+  have inverse := realLog.inv with positive
+  rw realDiv.eq_mul_inv at inverse
+  have iReal := realInvValue.real at T
+  have one : R[1 * realInvValue(T)] = realInvValue(T) by ring
+  rw one at inverse
+  unfold realRpow
+  rw inverse
+  have logReal := realLog.real at T
+  have same : R[-H * -realLog(T)] = R[H * realLog(T)] by ring
+  rw same
+
+end TkJ3TailSum

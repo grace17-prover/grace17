@@ -1,0 +1,329 @@
+-- Universal families and integral models: universal theta families over
+-- a Dedekind ring R ⊆ E with complex objects modelling every analytic
+-- family of theta tori; ball charts and the finiteness of representative
+-- families; existence of a universal family away from bad places and of
+-- the model of a unitary Shimura variety at neat level; the pointwise
+-- congruence step; existence of PEL data and Lagrangians, test vectors;
+-- and eigen-quotients of ℓ-adic representations.
+-- Source: grh-compact/src/Lib/Shimura/IntegralModel/UniversalPoints.lean
+-- (exists_level_conj_mem, UniversalFamily, ThetaFamily.fibrePower),
+-- Uniformisation/BallModel.lean (positiveBall, formReflection,
+-- exists_ball_chart), ThetaModuli/UniversalFamily.lean
+-- (ModuliPoint.exists_finite_reps, nonempty_universalFamily),
+-- IntegralModel/ModelExistence.lean (exists_model),
+-- CongruenceRelation/CongruenceStep.lean (congruence_step),
+-- Transfer/PELDataExistence.lean (IsTestVector, exists_lagrangian,
+-- exists_pel), Eigenspace/EigenQuotient.lean (IsEigenQuotient,
+-- exists_isEigenQuotient).
+-- Encoding. The analytic families of a universal family live on the ball
+-- fibre ℂ^ballIndex (GRH.Shimura.ThetaTorus); the source's map obj from
+-- pairs (f, b) is a function on the pairs with b in the domain of f, and
+-- its models are required for every base change of the family along
+-- obj(f, b). The holomorphy field of UniversalFamily is not encoded (it is
+-- used only through UniversalFamily.isHolImmersionAt_datumPoint, not
+-- stated). ℚ̄_ℓ in EigenQuotient is a field Q over ℚ_ℓ given as an algebra
+-- (as in GRH.GaloisRep.Attached); representations of a group Γ on finite
+-- ℚ_ℓ-spaces are group representations, r : Γ → GL_N(Q) a group
+-- homomorphism; continuity is not part of the statements stated here.
+-- Not stated: the fibre-power machinery of UniversalPoints
+-- (ThetaObject.pointOf, IsPointOf and its laws, datumPoint, GraphClosure
+-- and fibrePower_spec), the ball maps of BallModel (ballPeriod,
+-- exists_analyticFamily_positiveBall, exists_roots_eq_erase, ballPoint,
+-- heckeTranslate, exists_ball_family), UniversalFamily's
+-- holomorphic_immersive, isHolImmersionAt_datumPoint and the GraphClosure
+-- lemmas, PELDataExistence's exists_local_hecke_element,
+-- exists_test_function and exists_occursInWeight (they need the weights
+-- and Hodge–Tate jumps of Lib/GaloisRep and Lib/DiscreteSeries), and
+-- EigenQuotient's crystalline lemmas (isCrystalline, isKilledBy,
+-- exists_word_kill_of_jump_eq_zero, which need Lib/PadicHodge). They are
+-- steps of the proofs of exists_model and of the cohomology region.
+-- Part of the GRH blueprint (layer 4, Lib/Shimura, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Shimura.IntegralModel
+import GRH.Shimura.Model
+import GRH.GaloisRep.Attached
+
+section IntegralModel
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Levels
+-- exists_level_conj_mem: for 𝔑 ≠ 0 and finitely many (𝔪, g), some level m
+-- has g⁻¹K(m)g ⊆ K(𝔑) ∩ K(𝔪) for all of them and for (1, 1) and (m, 1).
+theorem levelGU.exists_conj_level (E Φ σ0 n N s : Set)
+  requires base : CMBase(E, Φ, σ0) ∧ Finite(n)
+  requires nonzero : N ∈ ringOfIntegers(E) ∧ N ≠ Ring.zero(E)
+  requires finite : Finite(s) ∧ s ⊆ (ringOfIntegers(E) ∖ {Ring.zero(E)}) × unitarySimilitudesPlus(E, n)
+  shows ∃ m ∈ ringOfIntegers(E), m ≠ Ring.zero(E) ∧
+    (∀ x ∈ s ∪ {(m, matOne(finiteAdeleRing(E), n)), (Ring.one(E), matOne(finiteAdeleRing(E), n))},
+      ∀ k ∈ levelGU(E, n, m), finMatProd(E, n, finMatProd(E, n,
+        matInverse(finiteAdeleRing(E), n, snd(x)), k), snd(x)) ∈
+        levelGU(E, n, N) ∩ levelGU(E, n, fst(x)))
+proof
+  sorry
+
+def ballPointEntry (b i : Set) : Set :=
+  ⋃({ z ∈ complexCarrier | (i = (0:N) → z = complexOne) ∧ (i ≠ (0:N) → z = b(sub(i, 1))) })
+
+def ballPoint (n b : Set) : Set := { (i, ballPointEntry(b, i)) | i ∈ n }
+
+-- Section: Ball charts
+-- positiveBall e H: the b ∈ ℂ^{n−1} with x = e⁻¹(1, b) positive for H; and
+-- formReflection u = 2(uᴴHw)/(uᴴHu) u − w as a matrix.
+def ballVector (n e b : Set) : Set := e(ballPoint(n, b))
+
+def positiveBall (n e H : Set) : Set :=
+  { b ∈ cvecs(sub(n, 1)) | realZero < complexRe(vecDot(complexRing, n, ballVector(n, e, b),
+    mulVec(complexRing, n, n, H, vecConj(complexRing, complexConj, n, ballVector(n, e, b))))) }
+
+-- exists_ball_chart: for H hermitian and a = ūᵀHu > 0 there are linear
+-- coordinates e⁻¹ : ℂⁿ ≅ ℂ × ℂ^{n−1} (here e : ℂⁿ → ℂⁿ with e(1, 0) = ū,
+-- a e⁻¹(y)₁ = yᵀHu) whose positive ball is star-convex at 0.
+theorem exists_ball_chart (n H u a : Set)
+  requires hermitian : IsHermitianMatrix(complexRing, complexConj, n, H) ∧ Finite(n)
+  requires positive : u ∈ cvecs(n) ∧ a = vecDot(complexRing, n,
+    vecConj(complexRing, complexConj, n, u), mulVec(complexRing, n, n, H, u)) ∧
+    realZero < complexRe(a) ∧ complexIm(a) = realZero
+  shows ∃ e, BijectiveBetween(e, cvecs(n), cvecs(n)) ∧
+    e(ballPoint(n, cvecZero(sub(n, 1)))) = vecConj(complexRing, complexConj, n, u) ∧
+    (∀ b ∈ positiveBall(n, e, H), ∀ t ∈ ℝ, realZero ≤ t → t ≤ realOne →
+      cvecScale(sub(n, 1), complexOfReal(t), b) ∈ positiveBall(n, e, H))
+proof
+  sorry
+
+-- Section: Universal families
+-- UniversalFamily D R: a projective base π : X → Spec R, smooth of
+-- relative dimension n − 1, a theta family over it (through Spec R →
+-- Spec 𝓞_E), complex objects obj(f, b) over R modelled by the tori of the
+-- analytic families f at b ∈ U_f, dense in X.
+structure UniversalFamilyData
+  | base family objects : Set
+
+def ufBase (U : Set) : Set := UniversalFamilyData.base(U)
+def ufFamily (U : Set) : Set := UniversalFamilyData.family(U)
+def ufObject (U f b : Set) : Set := UniversalFamilyData.objects(U)((f, b))
+
+-- The inclusion 𝓞_E → R of a subring R of E.
+def intoSubring (E Rr : Set) : Set := { (a, a) | a ∈ ringOfIntegers(E) }
+
+def ufStructure (E Rr U : Set) : Set :=
+  compositeHom(specMap(intoSubring(E, Rr), ringOfIntegersRing(E), Rr), ufBase(U))
+
+def analyticPairs (E Φ σ0 D U : Set) : Set :=
+  { p ∈ domain(UniversalFamilyData.objects(U)) | ∃ f, ∃ b, p = (f, b) ∧
+    AnalyticFamily(E, Φ, σ0, D, ballIndex(Φ, σ0, pelRank(D)), f) ∧ b ∈ afDomain(f) }
+
+def universalObjects (U P : Set) : Set := { (q, UniversalFamilyData.objects(U)(q)) | q ∈ P }
+
+predicate UniversalFamily (E Φ σ0 D Rr U : Set) :=
+  PEL(E, Φ, σ0, D) ∧ Subring(E, Ring.carrier(Rr)) ∧ Rr = subringRing(E, Ring.carrier(Rr)) ∧ ringOfIntegers(E) ⊆ Ring.carrier(Rr) ∧
+  DedekindDomain(Rr) ∧ UniversalFamilyData.Data(U) ∧
+  SchemeHom(ufBase(U), homSource(ufBase(U)), Spec(Rr)) ∧
+  (∃ λ, ∃ L, csSHIsProjEmbedding(homSource(ufBase(U)), λ, L, ufBase(U))) ∧
+  SmoothOfRelativeDimension(ufBase(U), sub(pelRank(D), 1)) ∧
+  ThetaFamily(E, Φ, σ0, D, ufStructure(E, Rr, U), ufFamily(U)) ∧
+  (∀ f, ∀ b, AnalyticFamily(E, Φ, σ0, D, ballIndex(Φ, σ0, pelRank(D)), f) → b ∈ afDomain(f) →
+    ufObject(U, f, b) ∈ overPoints(ufBase(U), complexOver(σ0, Rr)) ∧
+    (∀ G, ∀ act, ∀ p, ObjectChange(E, ufFamily(U), ufObject(U, f, b), G, act, p) →
+      (∃ lift, ∃ m, TorusModel(E, Φ, σ0, D, ufStructure(E, Rr, U), ufFamily(U), complexRing,
+        identity(complexCarrier), ufObject(U, f, b), G, act, p, afFrame(f),
+        afReflection(f)(b), ballIndex(Φ, σ0, pelRank(D)), afTori(f)(b), lift, m)))) ∧
+  csSHIsDenseFamily(analyticPairs(E, Φ, σ0, D, U), homSource(ufBase(U)),
+    universalObjects(U, analyticPairs(E, Φ, σ0, D, U)))
+
+-- ModuliPoint.exists_finite_reps: for 𝔪 ≠ 0 finitely many analytic
+-- families f_k represent every moduli point up to level K(𝔪)-isomorphism.
+theorem ModuliPoint.finite_representatives (E Φ σ0 D ν m : Set)
+  requires pel : PEL(E, Φ, σ0, D)
+  requires nonzero : m ∈ ringOfIntegers(E) ∧ m ≠ Ring.zero(E)
+  shows ∃ κ, ∃ f, Finite(κ) ∧
+    (∀ k ∈ κ, AnalyticFamily(E, Φ, σ0, D, ballIndex(Φ, σ0, pelRank(D)), f(k))) ∧
+    (∀ a, ModuliPoint(E, Φ, σ0, pelRank(D), ν, a) → ∃ k ∈ κ, ∃ b ∈ afDomain(f(k)),
+      ∃ P, ∃ z, IsLevelIso(E, Φ, σ0, pelRank(D), levelGU(E, pelRank(D), m), z, a,
+        ModuliPointData.mk(afFrame(f(k)), afReflection(f(k))(b), P)) ∧
+        ModuliPoint(E, Φ, σ0, pelRank(D), ν, ModuliPointData.mk(afFrame(f(k)),
+          afReflection(f(k))(b), P)))
+proof
+  sorry
+
+-- The x ∈ E with s x ∈ 𝓞_E for some s ∈ S (the localisation S⁻¹𝓞_E).
+def localisedIntegers (E S : Set) : Set :=
+  { x ∈ Ring.carrier(E) | ∃ s ∈ S, call2(Ring.mul(E), s, x) ∈ ringOfIntegers(E) }
+
+-- nonempty_universalFamily: for R ⊆ E a localisation of 𝓞_E at a
+-- multiplicative set of nonzero elements whose maximal ideals lie over
+-- primes good for D, a universal family exists.
+theorem universal_family_exists (E Φ σ0 D Rr S : Set)
+  requires pel : PEL(E, Φ, σ0, D)
+  requires localisation : S ⊆ ringOfIntegers(E) ∖ {Ring.zero(E)} ∧ Subring(E, Ring.carrier(Rr)) ∧ Rr = subringRing(E, Ring.carrier(Rr)) ∧
+    Ring.carrier(Rr) = localisedIntegers(E, S)
+  requires good : ∀ P, MaximalIdeal(Rr, P) → PELGoodAt(E, D, P ∩ ringOfIntegers(E))
+  shows ∃ U, UniversalFamily(E, Φ, σ0, D, Rr, U)
+proof
+  sorry
+
+-- Section: Models
+-- exists_model: given a universal family, 𝔑 neat, β = (1 + √−d₀)/2 and
+-- every safe place good for D, there is a model of level 𝔑 over R for
+-- every positive number ν of marked points.
+theorem exists_model (H E Φ σ0 K d c ι0 ϖ ρ D Rr U : Set) (ν : Nat)
+  requires universal : UniversalFamily(E, Φ, σ0, D, Rr, U)
+  requires quad : HasQuadSubfield(K, d, c, E, ι0)
+  requires neat : IsNeat(E, Φ, σ0, pelRank(D), pelLevel(D))
+  requires beta : pelBeta(D) = ι0(c)
+  requires good : ∀ w ∈ finPlaces(E), IsSafe(K, c, E, ι0, pelLevel(D), w) → PELGoodAt(E, D, w)
+  requires uniformisers : UniformizerFamily(E, ϖ) ∧
+    (∀ w ∈ splitFinPlaces(E), csSHBasicCosetReps(E, pelRank(D), w, ρ(w)))
+  requires positive : ν ≠ (0:N)
+  shows ∃ M, Model(H, E, Φ, σ0, K, d, c, ι0, ϖ, ρ, pelRank(D), pelLevel(D), ν, Rr, M)
+proof
+  sorry
+
+def subspaceSum (E n w A B : Set) : Set :=
+  { x ∈ Module.carrier(residueVectors(E, n, w)) | ∃ a ∈ A, ∃ b ∈ B,
+    x = call2(Module.add(residueVectors(E, n, w)), a, b) }
+
+-- congruence_step (Eichler–Shimura, pointwise): let β = (1 + √−d₀)/2, a
+-- complex point s of the universal family over a valuation subring V of ℂ
+-- attached to z, with Hecke neighbours α(A) attached to z·(g_A, 1) for the
+-- subspaces A of k_wⁿ, reduce along V → k (k algebraically closed of
+-- characteristic l) above a safe good split place w of norm q. If
+-- l^{m(A)} = q^{n − dim A}, then for some nonzero subspace W the
+-- Frobenius-twisted reduction of α(A) depends only on A + W.
+theorem UniversalFamily.congruence_step (E Φ σ0 D Rr U K d c ι0 ϖ ρ V ιV w k πk s α mexp : Set)
+  requires universal : UniversalFamily(E, Φ, σ0, D, Rr, U)
+  requires quad : HasQuadSubfield(K, d, c, E, ι0) ∧ pelBeta(D) = ι0(c)
+  requires arc : ValuativeArc(V, ιV) ∧ SchemeHom(s, Spec(V), homSource(ufBase(U)))
+  requires place : w ∈ splitFinPlaces(E) ∧ IsSafe(K, c, E, ι0, pelLevel(D), w) ∧ PELGoodAt(E, D, w)
+  requires residue : AlgebraicallyClosed(k) ∧ RingHom(πk, V, k) ∧
+    SurjectiveBetween(πk, Ring.carrier(V), Ring.carrier(k)) ∧
+    w = homKernel(ringOfIntegers(E), objectBaseHom(E, ufStructure(E, Rr, U), k,
+      compositeHom(s, specMap(πk, V, k))), k)
+  requires neighbours : ∀ A ∈ residueSubspaces(E, pelRank(D), w),
+    SchemeHom(α(A), Spec(V), homSource(ufBase(U))) ∧
+    pow(ringChar(k), mexp(A)) = pow(placeNorm(E, w), sub(pelRank(D), subspaceDim(E, pelRank(D), w, A)))
+  shows ∃ W ∈ residueSubspaces(E, pelRank(D), w), W ≠ {Module.zero(residueVectors(E, pelRank(D), w))} ∧
+    (∀ A ∈ residueSubspaces(E, pelRank(D), w), ∀ B ∈ residueSubspaces(E, pelRank(D), w),
+      subspaceSum(E, pelRank(D), w, A, W) = subspaceSum(E, pelRank(D), w, B, W) →
+      compositeHom(α(A), specMap(compose(frobeniusPower(k, pow(ringChar(k), mexp(A))), πk,
+        Ring.carrier(V), Ring.carrier(k), Ring.carrier(k)), V, k)) =
+      compositeHom(α(B), specMap(compose(frobeniusPower(k, pow(ringChar(k), mexp(B))), πk,
+        Ring.carrier(V), Ring.carrier(k), Ring.carrier(k)), V, k)))
+proof
+  sorry
+
+predicate AbelianAddGroup (A : Set) :=
+  Group(A) ∧ (∀ x ∈ Group.carrier(A), ∀ y ∈ Group.carrier(A), Group.mul(A)(x, y) = Group.mul(A)(y, x))
+
+-- Section: PEL data
+-- exists_lagrangian: for an alternating bimultiplicative pairing e on an
+-- abelian group, every set on which e is trivial lies in a subgroup equal
+-- to its own annihilator.
+theorem exists_lagrangian (A G e S : Set)
+  requires groups : AbelianAddGroup(A) ∧ Group(G)
+  requires pairing : (e : Group.carrier(A) × Group.carrier(A) → Group.carrier(G)) ∧
+    (∀ x ∈ Group.carrier(A), ∀ y ∈ Group.carrier(A), ∀ z ∈ Group.carrier(A),
+      e((Group.mul(A)(x, Group.inv(A)(y)), z)) = Group.mul(G)(e((x, z)), Group.inv(G)(e((y, z)))) ∧
+      e((z, Group.mul(A)(x, Group.inv(A)(y)))) = Group.mul(G)(e((z, x)), Group.inv(G)(e((z, y))))) ∧
+    (∀ x ∈ Group.carrier(A), e((x, x)) = Group.one(G))
+  requires isotropic : S ⊆ Group.carrier(A) ∧ (∀ x ∈ S, ∀ y ∈ S, e((x, y)) = Group.one(G))
+  shows ∃ Λ, Subgroup(Λ, A) ∧ S ⊆ Λ ∧
+    (∀ x ∈ Group.carrier(A), x ∈ Λ ↔ (∀ y ∈ Λ, e((x, y)) = Group.one(G)))
+proof
+  sorry
+
+-- STAND-IN for Lib/General/NumberTheory/QuadFieldSplitting.lean,
+-- StablyUnram E (E stably unramified over ℚ(√−d)): read as membership in
+-- the set fields(Hst) of a stand-in record.
+structure csSHUnramifiedFields
+  | fields : Set
+
+-- exists_pel: for E ⊇ ℚ(√−d) (stably unramified), an embedding σ and a
+-- finite set B of places, some CM base with σ₀ = σ (the other embeddings
+-- differing from σ on ℚ(√−d)) and N prime to B give, at every level
+-- 𝔑 ≠ 0 divisible by N, PEL data of rank n with β = (1 + √−d)/2, good at
+-- every safe place.
+theorem exists_pel (Hst E K d c ι0 σ B : Set) (n : Nat)
+  requires quad : HasQuadSubfield(K, d, c, E, ι0) ∧ CMField(E)
+  requires unramified : E ∈ csSHUnramifiedFields.fields(Hst)
+  requires embedding : σ ∈ complexEmbeddings(E)
+  requires places : Finite(B) ∧ B ⊆ finPlaces(E)
+  requires positive : n ≠ (0:N)
+  shows ∃ Φ, CMBase(E, Φ, σ) ∧
+    (∀ τ ∈ Φ, τ ≠ σ → compose(τ, ι0, Ring.carrier(K), Ring.carrier(E), complexCarrier) ≠
+      compose(σ, ι0, Ring.carrier(K), Ring.carrier(E), complexCarrier)) ∧
+    (∃ N ∈ ℕ, N ≠ (0:N) ∧ (∀ w ∈ B, natCast(E, N) ∉ w) ∧
+      (∀ L ∈ ringOfIntegers(E), L ≠ Ring.zero(E) → L ∈ ringMultiples(ringOfIntegersRing(E),
+        natCast(ringOfIntegersRing(E), N)) →
+        (∃ D, PEL(E, Φ, σ, D) ∧ pelRank(D) = n ∧ pelLevel(D) = L ∧ pelBeta(D) = ι0(c) ∧
+          (∀ w ∈ finPlaces(E), IsSafe(K, c, E, ι0, L, w) → PELGoodAt(E, D, w)))))
+proof
+  sorry
+
+def integralGL (E n w : Set) : Set :=
+  { g ∈ invertibleMatrices(adicCompletionField(E, w), n) | ∀ q ∈ n × n,
+    g(q) ∈ adicCompletionIntegersIn(E, w) ∧
+    matInverse(adicCompletionField(E, w), n, g)(q) ∈ adicCompletionIntegersIn(E, w) }
+
+-- IsTestVector 𝔑 π v w₀ w₁ J χ: places w₀ ≠ w₁ with w₁ | 𝔑 and w̄₀, w̄₁ ∤
+-- 𝔑; through conjAtSplit, K(𝔑) at w₀ lies in J ⊆ GL_n(𝓞_{w₀}) and at w₁ in
+-- the pro-Iwahori subgroup; χ cuspidal; J acts on v ≠ 0 by χ and
+-- GL_n(𝓞_{w₁}) trivially.
+predicate IsTestVector (E n N W π v w0 w1 J χ : Set) :=
+  w0 ∈ splitFinPlaces(E) ∧ w1 ∈ splitFinPlaces(E) ∧ w0 ≠ w1 ∧
+  N ∉ conjugatePlace(E, w0) ∧ N ∈ w1 ∧ N ∉ conjugatePlace(E, w1) ∧
+  (∀ g ∈ invertibleMatrices(adicCompletionField(E, w0), n),
+    conjAtSplit(E, n, w0, g) ∈ levelGU(E, n, N) → g ∈ J) ∧
+  J ⊆ integralGL(E, n, w0) ∧ IsCuspidalType(adicCompletionField(E, w0), n, J, χ) ∧
+  (∀ g ∈ invertibleMatrices(adicCompletionField(E, w1), n),
+    conjAtSplit(E, n, w1, g) ∈ levelGU(E, n, N) → g ∈ localCongruence(E, w1, n, 1)) ∧
+  v ≠ Module.zero(W) ∧
+  (∀ j ∈ J, π(conjAtSplit(E, n, w0, j))(v) = call2(Module.smul(W), χ(j), v)) ∧
+  (∀ g ∈ integralGL(E, n, w1), π(conjAtSplit(E, n, w1, g))(v) = v)
+
+def eigenImageFamily (I V F : Set) : Set := { range(restrict(F(i), Module.carrier(V(i)))) | i ∈ I }
+
+def eigenImages (I V F : Set) : Set := ⋃(eigenImageFamily(I, V, F))
+
+-- Section: Eigen-quotients
+-- IsEigenQuotient ρ T θ r F: the ℚ_ℓ-linear maps F_i : V_i → Q^N span,
+-- turn T_s into the scalar θ_s, intertwine ρ_i with r, and are universal
+-- among maps to Q-spaces turning T_s into θ_s.
+predicate IsEigenQuotient (l : Nat, Q Γ I V ρ σ T θ N r F : Set) :=
+  Finite(I) ∧ N ∈ ℕ ∧
+  (∀ i ∈ I, ∀ g ∈ Group.carrier(Γ), ∀ x ∈ Module.carrier(V(i)),
+    mulVec(Algebra.ring(Q), N, N, r(g), F(i)(x)) = F(i)(ρ(i)(g)(x))) ∧
+  moduleSpan(coordinateModule(Algebra.ring(Q), N), Algebra.ring(Q), eigenImages(I, V, F)) =
+    functionSpace(N, algebraCarrier(Q)) ∧
+  (∀ i ∈ I, ∀ s ∈ σ, ∀ x ∈ Module.carrier(V(i)),
+    F(i)(T(i)(s)(x)) = vecSmul(Algebra.ring(Q), N, θ(s), F(i)(x))) ∧
+  (∀ M, ∀ f, Module(M, Algebra.ring(Q)) →
+    (∀ i ∈ I, ∀ s ∈ σ, ∀ x ∈ Module.carrier(V(i)),
+      f(i)(T(i)(s)(x)) = call2(Module.smul(M), θ(s), f(i)(x))) →
+    (∀ i ∈ I, ∀ x ∈ Module.carrier(V(i)), ∀ y ∈ Module.carrier(V(i)),
+      f(i)(call2(Module.add(V(i)), x, y)) = call2(Module.add(M), f(i)(x), f(i)(y))) →
+    (∃ φ, LinearMap(φ, coordinateModule(Algebra.ring(Q), N), M, Algebra.ring(Q)) ∧
+      (∀ i ∈ I, ∀ x ∈ Module.carrier(V(i)), φ(F(i)(x)) = f(i)(x))))
+
+-- exists_isEigenQuotient: for finitely many finite-dimensional
+-- representations V_i of Γ over ℚ_ℓ with operators T commuting with Γ,
+-- some r : Γ → GL_N(Q) and maps F form the largest θ-quotient.
+theorem exists_eigen_quotient (l : Nat, Q Γ I V ρ σ T θ : Set)
+  requires coefficients : Algebra(Q) ∧ Field(Algebra.ring(Q))
+  requires group : Group(Γ) ∧ Finite(I)
+  requires reps : ∀ i ∈ I, GroupRep(Γ, Algebra.base(Q), V(i), ρ(i)) ∧
+    FiniteDimensional(V(i), Algebra.base(Q))
+  requires commute : ∀ i ∈ I, ∀ s ∈ σ, ∀ g ∈ Group.carrier(Γ),
+    compose(T(i)(s), ρ(i)(g), Module.carrier(V(i)), Module.carrier(V(i)), Module.carrier(V(i))) =
+      compose(ρ(i)(g), T(i)(s), Module.carrier(V(i)), Module.carrier(V(i)), Module.carrier(V(i)))
+  requires values : θ : σ → algebraCarrier(Q)
+  shows ∃ N ∈ ℕ, ∃ r, ∃ F, GroupHom(r, Γ, generalLinearGroup(Algebra.ring(Q), N)) ∧
+    IsEigenQuotient(l, Q, Γ, I, V, ρ, σ, T, θ, N, r, F)
+proof
+  sorry
+
+end IntegralModel

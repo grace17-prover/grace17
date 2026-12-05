@@ -1,0 +1,294 @@
+-- Quotient integrals in coordinates and in stages: the Iwasawa
+-- integration formula for G = N·i(M)·K; pushing the quotient measure
+-- along a surjection; unfolding in stages along a subgroup; exchanging a
+-- countable sum with the integral; unfolding a sum over an orbit to the
+-- stabiliser quotient; vanishing of the quotient integral under a
+-- nontrivial averaging eigenvalue or a nontrivial phase; integrability of
+-- continuous invariant functions for cocompact subgroups; cocompactness of
+-- products.
+-- Source: grh-compact/src/Lib/Adelic/QuotientMeasure/
+-- IwasawaIntegration.lean (lintegral_iwasawa) and CocompactIntegrable.lean
+-- (exists_integral_quotMeasure_push, integral_quotMeasure_stages,
+-- hasSum_integral_of_lintegral, integral_tsum_orbit,
+-- integral_quotMeasure_eq_zero_of_mean,
+-- integral_quotMeasure_eq_zero_of_twist, integrable_of_cocompact,
+-- cocompact_prod). Not yet stated: integral_orbitMeasure_iwasawa,
+-- exists_integral_stages_eq_mul, integral_tsum_block (of which
+-- integral_tsum_orbit is the case of one orbit).
+-- Encoding. As in GRH.Adelic.QuotientMeasure.Packing: the quotient
+-- measure on Γ\G is csGEOrbitQuotMeasure for a cutoff β of Γ (a parameter);
+-- functions take complex values (the source's V is a real or complex
+-- Banach space). A Haar measure on a subgroup K of (G, X) is a measure on
+-- the Borel sets of subspace(X, K) for the group subgroupGroup(G, K).
+-- Part of the GRH blueprint (layer 4, Lib/Adelic, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Adelic.QuotientMeasure.CocompactIntegrable
+import GRH.Adelic.QuotientMeasure.Unimodular
+
+section CocompactIntegrable
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: The Iwasawa formula
+-- A bi-invariant Haar measure on a subgroup K of (G, X).
+predicate csGESubgroupHaar (G X K κ : Set) :=
+  HaarMeasure(subgroupGroup(G, K), subspace(X, K), κ) ∧
+  RightInvariant(subgroupGroup(G, K), subspace(X, K), κ)
+
+-- n ↦ f(a n k), m ↦ ∫_N f(i(m) n k) dλ(n), k ↦ ∫_M ∫_N f(i(m) n k).
+def csGENSlice (G N f a k : Set) : Set := { (n, f(Group.mul(G)(Group.mul(G)(a, n), k))) | n ∈ N }
+
+def csGEMSlice (G X N lam M i f k : Set) : Set :=
+  { (m, lintegral(borelSpace(subspace(X, N)), lam, csGENSlice(G, N, f, i(m), k))) |
+    m ∈ Group.carrier(M) }
+
+def csGEKSlice (G X N lam M Y ν i K f : Set) : Set :=
+  { (k, lintegral(borelSpace(Y), ν, csGEMSlice(G, X, N, lam, M, i, f, k))) | k ∈ K }
+
+-- n ↦ f(i(m) n i(m)⁻¹).
+def csGEConjSlice (G N i m f : Set) : Set :=
+  { (n, f(Group.mul(G)(Group.mul(G)(i(m), n), Group.inv(G)(i(m))))) | n ∈ N }
+
+-- IwasawaIntegration.lean, lintegral_iwasawa: let G = N·i(M)·K with G, M,
+-- N unimodular, N closed, K compact and conjugation by i(m) scaling
+-- integrals over N by w(m) > 0. Then ∫_K ∫_M ∫_N f(i(m) n k) = d ∫_G f dμ
+-- for one d ∈ [0, ∞] and every measurable f ≥ 0.
+theorem csGEKSlice.iwasawa (G X μ M Y ν N lam K κ i w : Set)
+  requires settingG : csGELatticeSetting(G, X, μ, {Group.one(G)})
+  requires rightG : RightInvariant(G, X, μ)
+  requires settingM : csGELatticeSetting(M, Y, ν, {Group.one(M)})
+  requires rightM : RightInvariant(M, Y, ν)
+  requires subgroupN : ClosedSubgroup(N, G, X)
+  requires haarN : csGESubgroupHaar(G, X, N, lam)
+  requires subgroupK : Subgroup(K, G)
+  requires compactK : Compact(subspace(X, K))
+  requires haarK : HaarMeasure(subgroupGroup(G, K), subspace(X, K), κ)
+  requires hom : GroupHom(i, M, G)
+  requires continuous : i : Y ⇒ X
+  requires weight : FunctionBetween(w, Group.carrier(M), ℝ)
+  requires weightContinuous : w : Y ⇒ realLine
+  requires positive : ∀ m ∈ Group.carrier(M), realZero < w(m)
+  requires decomposition : ∀ g ∈ Group.carrier(G), ∃ n ∈ N, ∃ m ∈ Group.carrier(M), ∃ k ∈ K,
+    g = Group.mul(G)(Group.mul(G)(n, i(m)), k)
+  requires scaling : ∀ m ∈ Group.carrier(M), ∀ f,
+    Measurable(f, borelSpace(subspace(X, N)), ennMeasurableSpace) →
+    lintegral(borelSpace(subspace(X, N)), lam, csGEConjSlice(G, N, i, m, f)) =
+      ennMul(ennOfReal(w(m)), lintegral(borelSpace(subspace(X, N)), lam, f))
+  shows ∃ d ∈ ennreal, ∀ f, Measurable(f, borelSpace(X), ennMeasurableSpace) →
+    lintegral(borelSpace(subspace(X, K)), κ, csGEKSlice(G, X, N, lam, M, Y, ν, i, K, f)) =
+      ennMul(d, lintegral(borelSpace(X), μ, f))
+proof
+  sorry
+
+-- Section: Pushing and stages
+-- r ↦ F(π(r)).
+def csGEPullback (H π F : Set) : Set := { (r, F(π(r))) | r ∈ Group.carrier(H) }
+
+-- CocompactIntegrable.lean, exists_integral_quotMeasure_push: for a
+-- continuous surjective homomorphism π : H → G of unimodular groups with
+-- π(Λ) ⊆ Γ, some real c gives ∫_{Λ\H} F ∘ π = c ∫_{Γ\G} F for every
+-- measurable left Γ-invariant F.
+theorem csGEOrbitQuotMeasure.push (G X μ Γ β H Y ν Λ β2 π : Set)
+  requires settingG : csGELatticeSetting(G, X, μ, Γ)
+  requires settingH : csGELatticeSetting(H, Y, ν, Λ)
+  requires rightG : RightInvariant(G, X, μ)
+  requires rightH : RightInvariant(H, Y, ν)
+  requires cutoff : csGESubgroupCutoff(G, X, Γ, β)
+  requires cutoff2 : csGESubgroupCutoff(H, Y, Λ, β2)
+  requires hom : GroupHom(π, H, G)
+  requires continuous : π : Y ⇒ X
+  requires onto : ∀ g ∈ Group.carrier(G), ∃ r ∈ Group.carrier(H), π(r) = g
+  requires lattice : ∀ r ∈ Λ, π(r) ∈ Γ
+  shows ∃ c ∈ ℝ, ∀ F, Measurable(F, borelSpace(X), complexMeasurableSpace) →
+    csGEFixesLeft(G, Γ, F) →
+    complexMeasureIntegral(borelSpace(Y), csGEOrbitQuotMeasure(Y, ν, β2), csGEPullback(H, π, F)) =
+      ℂ[complexOfReal(c) * complexMeasureIntegral(borelSpace(X), csGEOrbitQuotMeasure(X, μ, β), F)]
+proof
+  sorry
+
+-- The image i(A).
+def csGEImageOf (i A : Set) : Set := { i(a) | a ∈ A }
+
+-- (z, h) ↦ i(h) T(z), and z ↦ ∫_{Λ\H} F(i(h) T(z)).
+def csGEStageMap (G MZ H i T : Set) : Set :=
+  { (p, Group.mul(G)(i(snd(p)), T(fst(p)))) | p ∈ MeasurableSpace.carrier(MZ) × Group.carrier(H) }
+
+def csGEStageSlice (G H i T F z : Set) : Set := { (h, F(Group.mul(G)(i(h), T(z)))) | h ∈ Group.carrier(H) }
+
+def csGEStageFn (G MZ H Y ν β2 i T F : Set) : Set :=
+  { (z, complexMeasureIntegral(borelSpace(Y), csGEOrbitQuotMeasure(Y, ν, β2),
+      csGEStageSlice(G, H, i, T, F, z))) | z ∈ MeasurableSpace.carrier(MZ) }
+
+-- CocompactIntegrable.lean, integral_quotMeasure_stages: for i : H → G
+-- injective with Γ = i(Λ) and (z, h) ↦ i(h)T(z) carrying m × ν to μ, a
+-- measurable Γ-invariant F integrable on Γ\G gives z ↦ ∫_{Λ\H} F(i(h)T(z))
+-- m-integrable with integral ∫_{Γ\G} F.
+theorem csGEOrbitQuotMeasure.stages (G X μ Γ β H Y ν Λ β2 MZ m T i F : Set)
+  requires settingG : csGELatticeSetting(G, X, μ, Γ)
+  requires settingH : csGELatticeSetting(H, Y, ν, Λ)
+  requires cutoff : csGESubgroupCutoff(G, X, Γ, β)
+  requires cutoff2 : csGESubgroupCutoff(H, Y, Λ, β2)
+  requires finitem : SFinite(MZ, m)
+  requires hom : GroupHom(i, H, G)
+  requires injective : ∀ a ∈ Group.carrier(H), ∀ b ∈ Group.carrier(H), i(a) = i(b) → a = b
+  requires image : Γ = csGEImageOf(i, Λ)
+  requires preserving : MeasurePreserving(csGEStageMap(G, MZ, H, i, T),
+    productMeasurableSpace(MZ, borelSpace(Y)), productMeasure(MZ, m, borelSpace(Y), ν),
+    borelSpace(X), μ)
+  requires measurableF : Measurable(F, borelSpace(X), complexMeasurableSpace)
+  requires invariant : csGEFixesLeft(G, Γ, F)
+  requires integrable : ComplexIntegrable(borelSpace(X), csGEOrbitQuotMeasure(X, μ, β), F)
+  shows ComplexIntegrable(MZ, m, csGEStageFn(G, MZ, H, Y, ν, β2, i, T, F)) ∧
+    complexMeasureIntegral(borelSpace(X), csGEOrbitQuotMeasure(X, μ, β), F) =
+      complexMeasureIntegral(MZ, m, csGEStageFn(G, MZ, H, Y, ν, β2, i, T, F))
+proof
+  sorry
+
+-- Section: Sums over orbits
+-- x ↦ Σ_{y ∈ D} k_y(x), x ↦ Σ_{y ∈ D} |k_y(x)| in [0, ∞], and
+-- y ↦ ∫ k_y.
+def csGEValuesAt (D k x : Set) : Set := { (y, k(y)(x)) | y ∈ D }
+
+def csGEAbsValuesAt (D k x : Set) : Set := { (y, complexAbs(k(y)(x))) | y ∈ D }
+
+def csGESumFn (MX D k : Set) : Set :=
+  { (x, complexTsum(csGEValuesAt(D, k, x), D)) | x ∈ MeasurableSpace.carrier(MX) }
+
+def csGEAbsSumFn (MX D k : Set) : Set :=
+  { (x, ennTsum(csGEAbsValuesAt(D, k, x), D)) | x ∈ MeasurableSpace.carrier(MX) }
+
+def csGEIntegrals (MX ν D k : Set) : Set :=
+  { (y, complexMeasureIntegral(MX, ν, k(y))) | y ∈ D }
+
+-- CocompactIntegrable.lean, hasSum_integral_of_lintegral: for countably
+-- many measurable k_y with ∫ Σ_y |k_y| dν finite, Σ_y ∫ k_y dν converges
+-- to ∫ Σ_y k_y dν.
+theorem csGESumFn.integral (MX ν Y k : Set)
+  requires measure : Measure(MX, ν)
+  requires countable : Countable(Y)
+  requires measurable : ∀ y ∈ Y, Measurable(k(y), MX, complexMeasurableSpace)
+  requires finite : lintegral(MX, ν, csGEAbsSumFn(MX, Y, k)) ≠ ennTop
+  shows ComplexSummableFamily(csGEIntegrals(MX, ν, Y, k), Y) ∧
+    complexTsum(csGEIntegrals(MX, ν, Y, k), Y) = complexMeasureIntegral(MX, ν, csGESumFn(MX, Y, k))
+proof
+  sorry
+
+-- The orbit Λy and the stabiliser of y for an action a of Λ on Y.
+def csGEOrbit (L a y : Set) : Set := { a((γ, y)) | γ ∈ Group.carrier(L) }
+def csGEStabilizer (L a y : Set) : Set := { γ ∈ Group.carrier(L) | a((γ, y)) = y }
+
+-- CocompactIntegrable.lean, integral_tsum_orbit: let Λ act on the
+-- countable Y, i : Λ → G be injective with image Γ, S = i(Stab y), D the
+-- orbit of y, and k measurable with k(γz)(i(γ)x) = k(z)(x). Then S fixes
+-- k_y on the left, and if ∫_{Γ\G} Σ_Y |k_z| < ∞ or k_y is integrable on
+-- S\G, then k_y is integrable there and ∫_{S\G} k_y = ∫_{Γ\G} Σ_{z ∈ D} k_z
+-- = Σ_{z ∈ D} ∫_{Γ\G} k_z.
+theorem csGEOrbitQuotMeasure.tsum_orbit (G X μ Γ β S β2 L a Y i k y : Set)
+  requires setting : csGELatticeSetting(G, X, μ, Γ)
+  requires cutoff : csGESubgroupCutoff(G, X, Γ, β)
+  requires cutoff2 : csGESubgroupCutoff(G, X, S, β2)
+  requires group : Group(L)
+  requires action : FunctionBetween(a, Group.carrier(L) × Y, Y)
+  requires actionLaw : ∀ γ ∈ Group.carrier(L), ∀ δ ∈ Group.carrier(L), ∀ z ∈ Y,
+    a((γ, a((δ, z)))) = a((Group.mul(L)(γ, δ), z)) ∧ a((Group.one(L), z)) = z
+  requires countable : Countable(Y)
+  requires hom : GroupHom(i, L, G)
+  requires injective : ∀ γ ∈ Group.carrier(L), ∀ δ ∈ Group.carrier(L), i(γ) = i(δ) → γ = δ
+  requires range : Γ = csGEImageOf(i, Group.carrier(L))
+  requires hy : y ∈ Y
+  requires stabilizer : S = csGEImageOf(i, csGEStabilizer(L, a, y))
+  requires measurable : ∀ z ∈ Y, Measurable(k(z), borelSpace(X), complexMeasurableSpace)
+  requires equivariant : ∀ γ ∈ Group.carrier(L), ∀ z ∈ Y, ∀ x ∈ Group.carrier(G),
+    k(a((γ, z)))(Group.mul(G)(i(γ), x)) = k(z)(x)
+  shows csGEFixesLeft(G, S, k(y)) ∧
+    ((lintegral(borelSpace(X), csGEOrbitQuotMeasure(X, μ, β), csGEAbsSumFn(borelSpace(X), Y, k)) ≠
+        ennTop ∨ ComplexIntegrable(borelSpace(X), csGEOrbitQuotMeasure(X, μ, β2), k(y))) →
+      ComplexIntegrable(borelSpace(X), csGEOrbitQuotMeasure(X, μ, β2), k(y)) ∧
+      complexMeasureIntegral(borelSpace(X), csGEOrbitQuotMeasure(X, μ, β),
+          csGESumFn(borelSpace(X), csGEOrbit(L, a, y), k)) =
+        complexMeasureIntegral(borelSpace(X), csGEOrbitQuotMeasure(X, μ, β2), k(y)) ∧
+      complexTsum(csGEIntegrals(borelSpace(X), csGEOrbitQuotMeasure(X, μ, β), csGEOrbit(L, a, y), k),
+          csGEOrbit(L, a, y)) =
+        complexMeasureIntegral(borelSpace(X), csGEOrbitQuotMeasure(X, μ, β2), k(y)))
+proof
+  sorry
+
+-- Section: Vanishing and integrability
+-- x ↦ x h on the subgroup H.
+def csGERightMul (G H h : Set) : Set := { (x, Group.mul(G)(x, h)) | x ∈ H }
+
+-- b ↦ F(s j(x, b) x).
+def csGEMeanSlice (G MC F j s x : Set) : Set :=
+  { (b, F(Group.mul(G)(Group.mul(G)(s, j(x)(b)), x))) | b ∈ MeasurableSpace.carrier(MC) }
+
+-- CocompactIntegrable.lean, integral_quotMeasure_eq_zero_of_mean: let
+-- Γ ⊆ H ⊆ G with H closed, F continuous and left Γ-invariant, κ a
+-- probability measure on C and j(x, b) ∈ H with ∫ F(s j(x, b) x) dκ(b) =
+-- a F(sx) for s ∈ H, while right translation by j(x, b) scales a Haar
+-- measure of H by d ≠ a. Then ∫_{Γ\G} F = 0.
+theorem csGEOrbitQuotMeasure.eq_zero_of_mean (G X μ Γ β H ρ MC κ j d a F : Set)
+  requires setting : csGELatticeSetting(G, X, μ, Γ)
+  requires cutoff : csGESubgroupCutoff(G, X, Γ, β)
+  requires closed : ClosedSubgroup(H, G, X)
+  requires le : Γ ⊆ H
+  requires haar : HaarMeasure(subgroupGroup(G, H), subspace(X, H), ρ)
+  requires probability : ProbabilityMeasure(MC, κ)
+  requires values : ∀ x ∈ Group.carrier(G), FunctionBetween(j(x), MeasurableSpace.carrier(MC), H) ∧
+    Measurable(j(x), MC, borelSpace(subspace(X, H)))
+  requires hd : RealLe(realZero, d)
+  requires scaling : ∀ x ∈ Group.carrier(G), ∀ b ∈ MeasurableSpace.carrier(MC),
+    mapMeasure(csGERightMul(G, H, j(x)(b)), borelSpace(subspace(X, H)), ρ,
+      borelSpace(subspace(X, H))) = smulMeasure(d, borelSpace(subspace(X, H)), ρ)
+  requires ha : a ∈ complexCarrier
+  requires ne : a ≠ complexOfReal(d)
+  requires continuous : F : X ⇒ complexSpace
+  requires invariant : csGEFixesLeft(G, Γ, F)
+  requires mean : ∀ s ∈ H, ∀ x ∈ Group.carrier(G),
+    complexMeasureIntegral(MC, κ, csGEMeanSlice(G, MC, F, j, s, x)) = ℂ[a * F(Group.mul(G)(s, x))]
+  shows complexMeasureIntegral(borelSpace(X), csGEOrbitQuotMeasure(X, μ, β), F) = complexZero
+proof
+  sorry
+
+-- CocompactIntegrable.lean, integral_quotMeasure_eq_zero_of_twist: if
+-- F(uy) = c F(y) for all y, with |c| = 1 and c ≠ 1, then ∫_{Γ\G} F = 0.
+theorem csGEOrbitQuotMeasure.eq_zero_of_twist (G X μ Γ β F u c : Set)
+  requires setting : csGELatticeSetting(G, X, μ, Γ)
+  requires cutoff : csGESubgroupCutoff(G, X, Γ, β)
+  requires continuous : F : X ⇒ complexSpace
+  requires invariant : csGEFixesLeft(G, Γ, F)
+  requires hu : u ∈ Group.carrier(G)
+  requires hc : c ∈ complexCarrier
+  requires unit : complexAbs(c) = realOne
+  requires ne : c ≠ complexOne
+  requires twist : ∀ y ∈ Group.carrier(G), F(Group.mul(G)(u, y)) = ℂ[c * F(y)]
+  shows complexMeasureIntegral(borelSpace(X), csGEOrbitQuotMeasure(X, μ, β), F) = complexZero
+proof
+  sorry
+
+-- CocompactIntegrable.lean, integrable_of_cocompact: for Γ cocompact and μ
+-- finite, a continuous left Γ-invariant F is integrable.
+theorem csGECocompact.integrable (G X Γ μ F : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires cocompact : csGECocompact(G, X, Γ)
+  requires finite : FiniteMeasure(borelSpace(X), μ)
+  requires continuous : F : X ⇒ complexSpace
+  requires invariant : csGEFixesLeft(G, Γ, F)
+  shows ComplexIntegrable(borelSpace(X), μ, F)
+proof
+  sorry
+
+-- CocompactIntegrable.lean, cocompact_prod.
+theorem csGECocompact.prod (G X Γ H Y Δ : Set)
+  requires topologicalG : TopologicalGroup(G, X)
+  requires topologicalH : TopologicalGroup(H, Y)
+  requires cocompactΓ : csGECocompact(G, X, Γ)
+  requires cocompactΔ : csGECocompact(H, Y, Δ)
+  shows csGECocompact(productGroup(G, H), productSpace(X, Y), Γ × Δ)
+proof
+  sorry
+
+end CocompactIntegrable

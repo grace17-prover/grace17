@@ -1,0 +1,854 @@
+-- Group rings and Hecke operators for unitary similitudes over a CM field:
+-- the span of a subset in k[G], the action of k[G] in a representation,
+-- the coset function of a group ring element on G/K, the elements sending
+-- K-fixed vectors to eigenvectors, and the coset sums; the trace of a
+-- twisted Hecke operator on algebraic forms as a weighted sum over
+-- representatives; marked triples, orbital counts, the components at a
+-- split place, cuspidal types, safe places, the Hecke isogenies and sums
+-- at a split place, the principal levels K(𝔑) and their Hecke algebras,
+-- regular Hecke elements, Lie roots and local terms; frames determine
+-- forms, automorphisms of frames are similitudes, and levels of large
+-- norm are neat.
+-- Source: grh-compact/src/Lib/Shimura/HeckeTower/GroupRingOperators.lean
+-- (spanOn, asAlgebraHom_eq_sum_support, cosetFn, fixedToEigen,
+-- Model.cosetSum, single_one_mem_levelSpace,
+-- spanOn.exists_mem_of_cosetFn_ne_zero, spanOn.mul),
+-- TraceFormula/TraceFormula.lean (trace_eq_weighted_sum),
+-- IntegralModel/NeatLevel.lean (IsSplitPrimeToDisc,
+-- IsSplitPrimeToDisc.star_ne_and_prime_norm, HasQuadSubfield,
+-- SplitFinPlace, numberedRoots, eigenReflection, MarkedTriple and its
+-- MulAction instance, γ, conjAtSplit, dualComponent, IsCuspidalType,
+-- unifNorm, centralScalar, IsSafe, SafePlace, heckeIsogeny, levelGU,
+-- heckeSum, heckeAlgebra, heckeCosetFn, countTerm, IsRegularHecke,
+-- IsLieRoot, lieRoots, localTerm, mem_GU, mem_GUPlus_of_mem_levelGU,
+-- IsFrameFor.isHermitian_map, isSignedFrameFor_one,
+-- IsFrameFor.exists_intCast_eq, IsScalarFrame.eq_one_of_mem_levelGU,
+-- levelGU.isScalarFrame_inv_one, IsFrameFor.unique,
+-- IsSignedFrameFor.conj_eq_smul,
+-- IsSignedFrameFor.similitude_and_root_norm,
+-- IsSignedFrameFor.eq_one_of_congr_large_norm, IsNeat, eventually_isNeat,
+-- classAut_eq_bot).
+-- Not stated: the instance Nontrivial (InfinitePlace E) of a stably
+-- unramified field (only its consequence, two infinite places, enters as a
+-- premise) and the local simp attributes.
+-- Encoding. A group is a Group record G and k[G] is the set of finitely
+-- supported functions G → k (Finsupp), multiplied by convolution; an
+-- element a acts in a representation π by Σ_{g ∈ supp a} a(g) π(g). A
+-- coset q ∈ G/K is the left coset gK as a set. The quantification over all
+-- representations W in fixedToEigen ranges over all sets W (the source's
+-- universe 0). The quadratic field ℚ(√−d) with c₀ = (1 + √−d)/2 is a
+-- STAND-IN record (K₀, d, c₀), and E is a K₀-algebra through a ring map
+-- ι₀ : K₀ → E. Places of E are its finite places (primes of 𝓞_E) and its
+-- complex embeddings; the source's Φ w and v₀ are read through the CM base
+-- (E, Φ, σ₀) of GRH.Shimura.PEL. The source's chosen objects become
+-- parameters: the uniformisers ϖ (a UniformizerFamily of
+-- GRH.ClassField.Ideles), the numbering r of the roots (numberedRoots, a
+-- function satisfying IsNumberedRoots), and the coset representatives
+-- ρ(U) of Lib/Weil/Unramified/HeckeGL (basicCosetRep, a STAND-IN
+-- predicate); the proposition ε of eigenReflection is a truth value e,
+-- true when e = 1. countTerm, read at c.out and q.out in the source, is
+-- the value common to all representatives (x, y, i) of the orbit. The
+-- source's multiset lieRoots enters localTerm as the product over the
+-- roots with their multiplicities. Polynomials in one variable are those
+-- of GRH.Polynomial.Univariate.
+-- Part of the GRH blueprint (layer 4, Lib/Shimura, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Shimura.NeatLevel
+import GRH.Shimura.PEL
+import GRH.Adelic.CuspForms
+import GRH.ClassField.Ideles
+
+-- Section: Group rings
+-- k[G]: the finitely supported functions G → k (MonoidAlgebra k G), and
+-- the support of an element.
+def groupRingCarrier (k G : Set) : Set := finitelySupported(k, Group.carrier(G))
+
+def groupRingSupport (k G a : Set) : Set := ringSupport(k, Group.carrier(G), a)
+
+-- The convolution product (a b)(g) = Σ_{h ∈ supp a} a(h) b(h⁻¹ g).
+def groupRingMulTerms (k G a b g : Set) : Set :=
+  { (h, call2(Ring.mul(k), a(h), b(Group.mul(G)(Group.inv(G)(h), g)))) |
+    h ∈ groupRingSupport(k, G, a) }
+
+def groupRingMul (k G a b : Set) : Set :=
+  { (g, groupFiniteSum(Ring.additive(k), groupRingSupport(k, G, a),
+      groupRingMulTerms(k, G, a, b, g))) | g ∈ Group.carrier(G) }
+
+-- GroupRingOperators.lean, spanOn k D: the span of the basis elements [g],
+-- g ∈ D, that is, the elements of k[G] supported in D.
+def spanOn (k G D : Set) : Set :=
+  { a ∈ groupRingCarrier(k, G) | groupRingSupport(k, G, a) ⊆ D }
+
+-- GroupRingOperators.lean, asAlgebraHom_eq_sum_support: a = Σ a_g [g]
+-- acts in the representation π of G on W as Σ_{g ∈ supp a} a_g π(g).
+def groupRingActTerms (k G W π a v : Set) : Set :=
+  { (g, Module.smul(W)(a(g), π(g)(v))) | g ∈ groupRingSupport(k, G, a) }
+
+def groupRingAct (k G W π a v : Set) : Set :=
+  moduleSum(W, groupRingSupport(k, G, a), groupRingActTerms(k, G, W, π, a, v))
+
+-- GroupRingOperators.lean, cosetFn K a: the function on G/K whose value at
+-- the coset q is the sum of the a_g over g ∈ q.
+def cosetFnIndex (k G K a q : Set) : Set :=
+  { g ∈ groupRingSupport(k, G, a) | leftCoset(G, g, K) = q }
+
+def cosetFn (k G K a q : Set) : Set :=
+  groupFiniteSum(Ring.additive(k), cosetFnIndex(k, G, K, a, q),
+    restrict(a, cosetFnIndex(k, G, K, a, q)))
+
+-- The representation π ∘ ι of H, for ι : H → G.
+def composedRep (H ι π : Set) : Set := { (h, π(ι(h))) | h ∈ Group.carrier(H) }
+
+-- GroupRingOperators.lean, fixedToEigen ι J χ: the a ∈ k[G] that in every
+-- representation π of G send K-fixed vectors to χ-eigenvectors of the
+-- subgroup J of H acting by π ∘ ι.
+def fixedToEigen (k G K H ι J χ : Set) : Set :=
+  { a ∈ groupRingCarrier(k, G) | ∀ W, ∀ π, GroupRep(G, k, W, π) →
+    (∀ v ∈ fixedSpace(G, K, W, π),
+      groupRingAct(k, G, W, π, a, v) ∈ levelSpace(H, J, W, composedRep(H, ι, π), χ)) }
+
+-- GroupRingOperators.lean, Model.cosetSum ψ a = Σ_q cosetFn(a)(q) ψ(q),
+-- for ψ : G/K → W.
+def cosetSupport (k G K a : Set) : Set :=
+  { q ∈ leftCosets(G, K) | cosetFn(k, G, K, a, q) ≠ Ring.zero(k) }
+
+def cosetSumTerms (k G K W ψ a : Set) : Set :=
+  { (q, Module.smul(W)(cosetFn(k, G, K, a, q), ψ(q))) | q ∈ cosetSupport(k, G, K, a) }
+
+def cosetSum (k G K W ψ a : Set) : Set :=
+  moduleSum(W, cosetSupport(k, G, K, a), cosetSumTerms(k, G, K, W, ψ, a))
+
+-- The permutation representation of G on k[G/K] (ofMulAction): (g f)(q) =
+-- f(g⁻¹q), and the basis element [K] of the trivial coset.
+def cosetTranslate (k G K g f : Set) : Set :=
+  { (q, f(leftCoset(G, Group.inv(G)(g), q))) | q ∈ leftCosets(G, K) }
+
+def cosetTranslateMap (k G K g : Set) : Set :=
+  { (f, cosetTranslate(k, G, K, g, f)) | f ∈ finitelySupported(k, leftCosets(G, K)) }
+
+def cosetPermRep (k G K : Set) : Set :=
+  { (g, cosetTranslateMap(k, G, K, g)) | g ∈ Group.carrier(G) }
+
+def cosetModule (k G K : Set) : Set := freeModule(k, leftCosets(G, K))
+
+def trivialCosetBasis (k G K : Set) : Set := unitVector(k, leftCosets(G, K), K)
+
+section GroupRing
+variable (k G K : Set)
+hypothesis ring : CommRing(k)
+hypothesis group : Group(G)
+hypothesis subgroup : Subgroup(K, G)
+
+-- GroupRingOperators.lean, single_one_mem_levelSpace: the basis element of
+-- the trivial coset is fixed by K in k[G/K].
+theorem trivialCosetBasis.fixed
+  shows trivialCosetBasis(k, G, K) ∈
+    fixedSpace(G, K, cosetModule(k, G, K), cosetPermRep(k, G, K))
+proof
+  sorry
+
+-- GroupRingOperators.lean, spanOn.exists_mem_of_cosetFn_ne_zero: if a is
+-- supported in D and cosetFn(a) is nonzero at q, then q = dK with d ∈ D.
+theorem spanOn.exists_mem_of_cosetFn_ne_zero (D a q : Set)
+  requires span : a ∈ spanOn(k, G, D)
+  requires nonzero : cosetFn(k, G, K, a, q) ≠ Ring.zero(k)
+  shows ∃ d ∈ D, leftCoset(G, d, K) = q
+proof
+  sorry
+
+-- GroupRingOperators.lean, spanOn.mul: if a is supported in D, b in D′ and
+-- D D′ ⊆ D″, then a b is supported in D″.
+theorem spanOn.mul (D Db Dbb a b : Set)
+  requires first : a ∈ spanOn(k, G, D)
+  requires second : b ∈ spanOn(k, G, Db)
+  requires products : ∀ g ∈ D, ∀ h ∈ Db, Group.mul(G)(g, h) ∈ Dbb
+  shows groupRingMul(k, G, a, b) ∈ spanOn(k, G, Dbb)
+proof
+  sorry
+
+end GroupRing
+
+-- Section: The trace formula
+-- The right regular representation of G on the functions G → W:
+-- (π(h)F)(g) = F(gh).
+def regularTranslate (G F h : Set) : Set := { (g, F(Group.mul(G)(g, h))) | g ∈ Group.carrier(G) }
+
+def regularTranslateMap (G W h : Set) : Set :=
+  { (F, regularTranslate(G, F, h)) | F ∈ functionSpace(Group.carrier(G), Module.carrier(W)) }
+
+def rightRegularRep (G W : Set) : Set :=
+  { (h, regularTranslateMap(G, W, h)) | h ∈ Group.carrier(G) }
+
+def groupFunctionModule (A G W : Set) : Set := functionModule(A, Group.carrier(G), W)
+
+-- s ∘ F ∘ σ⁻¹ for a bijection σ of G, as the graph of σ(g) ↦ s(F(g)).
+def twistedFunction (G s F σ : Set) : Set := { (σ(g), s(F(g))) | g ∈ Group.carrier(G) }
+
+-- The composite s ∘ ρ(γ) of linear maps of W.
+def composeEndo (W s t : Set) : Set := { (u, s(t(u))) | u ∈ Module.carrier(W) }
+
+-- The finite sum Σᶠ_{x ∈ X} f(x) in a ring: the sum over the support when
+-- it is finite, and 0 otherwise (finsum).
+def ringFinsum (R X f : Set) : Set :=
+  ⋃({ z ∈ Ring.carrier(R) |
+    (Finite(ringSupport(R, X, f)) ∧ z = groupFiniteSum(Ring.additive(R), ringSupport(R, X, f),
+      restrict(f, ringSupport(R, X, f)))) ∨
+    (¬Finite(ringSupport(R, X, f)) ∧ z = Ring.zero(R)) })
+
+-- The terms φ(r_i⁻¹ σ(e(γ)) σ(r_i)) tr(s ρ(γ)) over γ ∈ Γ, φ = cosetFn(a).
+def traceGammaTerm (A G Γ K W e ρ σ s a ri γ : Set) : Set :=
+  call2(Ring.mul(A), cosetFn(A, G, K, a, leftCoset(G, Group.mul(G)(Group.mul(G)(
+      Group.inv(G)(ri), σ(e(γ))), σ(ri)), K)),
+    linearTrace(W, A, composeEndo(W, s, ρ(γ))))
+
+def traceGammaTerms (A G Γ K W e ρ σ s a ri : Set) : Set :=
+  { (γ, traceGammaTerm(A, G, Γ, K, W, e, ρ, σ, s, a, ri, γ)) | γ ∈ Group.carrier(Γ) }
+
+def traceWeightTerms (A G Γ K W I e ρ σ s a r w : Set) : Set :=
+  { (i, call2(Ring.mul(A), w(i), ringFinsum(A, Group.carrier(Γ),
+      traceGammaTerms(A, G, Γ, K, W, e, ρ, σ, s, a, r(i))))) | i ∈ I }
+
+def weightedCountTerms (A I w S g : Set) : Set :=
+  { (i, call2(Ring.mul(A), w(i), natCast(A, cardinality(S(i)(g))))) | i ∈ I }
+
+-- The image of a linear map ι.
+def linearImage (ι M : Set) : Set := { ι(m) | m ∈ Module.carrier(M) }
+
+-- The space of forms: F(e(γ)g) = ρ(γ)F(g), F = 0 on D, F right K-invariant
+-- (coindV ⊓ pi D ⊥ ⊓ levelSpace).
+predicate IsAlgebraicForm (G Γ K W e ρ D F : Set) :=
+  F ∈ functionSpace(Group.carrier(G), Module.carrier(W)) ∧
+  (∀ γ ∈ Group.carrier(Γ), ∀ g ∈ Group.carrier(G),
+    F(Group.mul(G)(e(γ), g)) = ρ(γ)(F(g))) ∧
+  (∀ g ∈ D, F(g) = Module.zero(W)) ∧
+  (∀ g ∈ Group.carrier(G), ∀ k ∈ K, F(Group.mul(G)(g, k)) = F(g))
+
+-- The preimage σ⁻¹(K).
+def groupPreimage (G σ K : Set) : Set := { g ∈ Group.carrier(G) | σ(g) ∈ K }
+
+-- TraceFormula.lean, trace_eq_weighted_sum: let M ≅ the forms F : G → W
+-- with F(e(γ)g) = ρ(γ)F(g), right K-invariant, zero on D (through the
+-- injective ι); let S_i(g) = {γ : g⁻¹e(γ)r_i ∈ K} be finite, empty for
+-- g ∈ D, with Σ_i w_i #S_i(g) = 1 for g ∉ D; let σ⁻¹K = K and TF =
+-- a·(s ∘ F ∘ σ⁻¹), a ∈ A[G] acting by right translation. Then M is
+-- finite-dimensional and tr T = Σ_i w_i Σᶠ_γ φ(r_i⁻¹σ(e(γ))σ(r_i))
+-- tr(sρ(γ)).
+theorem trace_eq_weighted_sum (A G Γ W M I e ρ r w ι σ S s T D a K : Set)
+  requires field : Field(A)
+  requires groupG : Group(G)
+  requires groupΓ : Group(Γ)
+  requires subgroup : Subgroup(K, G)
+  requires hom : (e : Group.carrier(Γ) → Group.carrier(G)) ∧
+    (∀ γ ∈ Group.carrier(Γ), ∀ δ ∈ Group.carrier(Γ),
+      e(Group.mul(Γ)(γ, δ)) = Group.mul(G)(e(γ), e(δ)))
+  requires finiteW : FiniteDimensional(W, A)
+  requires moduleM : Module(M, A)
+  requires finiteI : Finite(I)
+  requires rep : GroupRep(Γ, A, W, ρ)
+  requires reps : (r : I → Group.carrier(G))
+  requires weights : (w : I → Ring.carrier(A))
+  requires linear : LinearMap(ι, M, A, groupFunctionModule(A, G, W))
+  requires injective : ∀ m ∈ Module.carrier(M), ∀ mb ∈ Module.carrier(M), ι(m) = ι(mb) → m = mb
+  requires range : ∀ F, F ∈ linearImage(ι, M) ↔ IsAlgebraicForm(G, Γ, K, W, e, ρ, D, F)
+  requires auto : BijectiveBetween(σ, Group.carrier(G), Group.carrier(G)) ∧
+    (∀ g ∈ Group.carrier(G), ∀ h ∈ Group.carrier(G),
+      σ(Group.mul(G)(g, h)) = Group.mul(G)(σ(g), σ(h)))
+  requires counts : ∀ i ∈ I, ∀ g ∈ Group.carrier(G), Finite(S(i)(g)) ∧
+    S(i)(g) ⊆ Group.carrier(Γ) ∧
+    (∀ γ ∈ Group.carrier(Γ), γ ∈ S(i)(g) ↔
+      Group.mul(G)(Group.inv(G)(g), Group.mul(G)(e(γ), r(i))) ∈ K)
+  requires weighted : ∀ g ∈ Group.carrier(G),
+    (g ∉ D → groupFiniteSum(Ring.additive(A), I, weightedCountTerms(A, I, w, S, g)) =
+      Ring.one(A)) ∧
+    (g ∈ D → ∀ i ∈ I, S(i)(g) = ∅)
+  requires twist : LinearMap(s, W, A, W)
+  requires element : a ∈ groupRingCarrier(A, G)
+  requires operator : LinearMap(T, M, A, M) ∧ ∀ ψ ∈ Module.carrier(M),
+    ι(T(ψ)) = groupRingAct(A, G, groupFunctionModule(A, G, W), rightRegularRep(G, W), a,
+      twistedFunction(G, s, ι(ψ), σ))
+  requires stable : groupPreimage(G, σ, K) = K
+  shows FiniteDimensional(M, A) ∧
+    linearTrace(M, A, T) = groupFiniteSum(Ring.additive(A), I,
+      traceWeightTerms(A, G, Γ, K, W, I, e, ρ, σ, s, a, r, w))
+proof
+  sorry
+
+-- Section: The quadratic subfield and split places
+-- STAND-IN for Lib/General/NumberTheory/QuadField.lean, QuadField d and
+-- c₀: K is the imaginary quadratic field ℚ(√−d), d ≡ 3 mod 4, and c ∈ 𝓞_K
+-- is c₀ = (1 + √−d)/2, the root of X² − X + (d + 1)/4 generating K over ℚ.
+predicate csSHQuadField (K d c : Set) :=
+  NumberField(K) ∧ CMField(K) ∧ d ∈ ℕ ∧ c ∈ ringOfIntegers(K) ∧
+  (∃ m ∈ ℕ, add(d, 1) = mul(4, m) ∧
+    call2(Ring.add(K), Ring.sub(K, call2(Ring.mul(K), c, c), c), natCast(K, m)) =
+      Ring.zero(K)) ∧
+  (∀ x ∈ Ring.carrier(K), ∃ a ∈ ℚ, ∃ b ∈ ℚ,
+    x = call2(Ring.add(K), ratCastMap(K)(a), call2(Ring.mul(K), ratCastMap(K)(b), c)))
+
+-- NeatLevel.lean, IsSplitPrimeToDisc u: the prime u of ℚ(√−d) contains
+-- x = c₀ − b for an integer b, with x coprime to its conjugate x̄ in 𝓞.
+predicate IsSplitPrimeToDisc (K c u : Set) :=
+  u ∈ finPlaces(K) ∧ (∃ b ∈ ℤ, Ring.sub(K, c, intCastMap(K)(b)) ∈ u ∧
+    (∃ s ∈ ringOfIntegers(K), ∃ t ∈ ringOfIntegers(K),
+      call2(Ring.add(K), call2(Ring.mul(K), s, Ring.sub(K, c, intCastMap(K)(b))),
+        call2(Ring.mul(K), t, cmConjugation(K)(Ring.sub(K, c, intCastMap(K)(b))))) =
+        Ring.one(K)))
+
+-- NeatLevel.lean, IsSplitPrimeToDisc.star_ne_and_prime_norm: such a place
+-- w over l is split, its residue field has prime order l, and the places
+-- of K₀ containing l are exactly w and w̄.
+theorem IsSplitPrimeToDisc.star_ne_and_prime_norm (K d c w : Set)
+  requires quad : csSHQuadField(K, d, c)
+  requires splitPrime : IsSplitPrimeToDisc(K, c, w)
+  shows conjugatePlace(K, w) ≠ w ∧ Prime(placeNorm(K, w)) ∧
+    (∀ u ∈ finPlaces(K),
+      (u = w ∨ u = conjugatePlace(K, w)) ↔ natCast(K, placeNorm(K, w)) ∈ u)
+proof
+  sorry
+
+-- NeatLevel.lean, HasQuadSubfield d E: d ≡ 3 mod 4 and E is an algebra
+-- over K₀ = ℚ(√−d) (through ι₀).
+predicate HasQuadSubfield (K d c E ι0 : Set) :=
+  csSHQuadField(K, d, c) ∧ RingHom(ι0, K, E)
+
+-- NeatLevel.lean, SplitFinPlace E: the finite places w of E with w̄ ≠ w.
+def splitFinPlaces (E : Set) : Set := { w ∈ finPlaces(E) | conjugatePlace(E, w) ≠ w }
+
+-- The place of K₀ below a place w of E (FinPlace.below).
+def quadPlaceBelow (K E ι0 w : Set) : Set := placeBelow(K, E, ι0, w)
+
+-- NeatLevel.lean, IsSafe 𝔑 w: the place u of K₀ below w satisfies
+-- IsSplitPrimeToDisc, and 𝔑 lies neither in w nor in any place above ū.
+predicate IsSafe (K c E ι0 N w : Set) :=
+  IsSplitPrimeToDisc(K, c, quadPlaceBelow(K, E, ι0, w)) ∧ N ∉ w ∧
+  (∀ v ∈ finPlaces(E),
+    quadPlaceBelow(K, E, ι0, v) = conjugatePlace(K, quadPlaceBelow(K, E, ι0, w)) → N ∉ v)
+
+-- NeatLevel.lean, SafePlace 𝔑: the split places of E safe for K₀ and 𝔑.
+def safePlaces (K c E ι0 N : Set) : Set :=
+  { w ∈ splitFinPlaces(E) | IsSafe(K, c, E, ι0, N, w) }
+
+-- Section: Numbered roots and reflections
+-- The univariate polynomials over ℂ, and finite products in a ring.
+def cxPolys : Set := polynomialRing(complexRing, {0})
+
+def ringProd (R I f : Set) : Set :=
+  finiteRingProduct(I, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R),
+    Ring.one(R), f)
+
+-- The values r(i), i ∈ n.
+def listedValues (n r : Set) : Set := { r(i) | i ∈ n }
+
+-- The multiset of roots of p equals {r(i) : i ∈ n}: r is injective and
+-- either p ≠ 0 has the simple roots r(i) and no others, or p = 0 and n = ∅.
+predicate RootsListed (n p r : Set) :=
+  (r : n → complexCarrier) ∧ (∀ i ∈ n, ∀ j ∈ n, r(i) = r(j) → i = j) ∧
+  ((p ≠ Ring.zero(cxPolys) ∧ polyRootSet(complexRing, p) = listedValues(n, r) ∧
+    (∀ i ∈ n, polyRootMultiplicity(complexRing, p, r(i)) = 1)) ∨
+   (p = Ring.zero(cxPolys) ∧ n = ∅))
+
+-- NeatLevel.lean, numberedRoots t P: an injection n → ℂ listing the roots
+-- of t(P) when these are |n| distinct numbers, arbitrary otherwise.
+predicate IsNumberedRoots (n p r : Set) :=
+  (r : n → complexCarrier) ∧ (∀ i ∈ n, ∀ j ∈ n, r(i) = r(j) → i = j) ∧
+  ((∃ s, RootsListed(n, p, s)) → RootsListed(n, p, r))
+
+-- Lagrange.basis univ r j = Π_{k ≠ j} (X − r_k)/(r_j − r_k).
+def lagrangeFactor (r j k : Set) : Set :=
+  call2(Ring.mul(cxPolys),
+    polyC(complexRing, complexInv(complexAdd(r(j), complexNeg(r(k))))),
+    polyXSubC(complexRing, r(k)))
+
+def lagrangeFactors (n r j : Set) : Set := { (k, lagrangeFactor(r, j, k)) | k ∈ n ∖ {j} }
+
+def lagrangeBasis (n r j : Set) : Set := ringProd(cxPolys, n ∖ {j}, lagrangeFactors(n, r, j))
+
+-- 1 at j = i and −1 otherwise, and the Lagrange interpolant of these
+-- values at the nodes r.
+def signedUnit (i j : Set) : Set :=
+  ⋃({ z ∈ complexCarrier | (j = i ∧ z = complexOne) ∨ (j ≠ i ∧ z = complexNeg(complexOne)) })
+
+def reflectionTerms (n r i : Set) : Set :=
+  { (j, call2(Ring.mul(cxPolys), polyC(complexRing, signedUnit(i, j)), lagrangeBasis(n, r, j))) |
+    j ∈ n }
+
+def reflectionPoly (n r i : Set) : Set :=
+  groupFiniteSum(Ring.additive(cxPolys), n, reflectionTerms(n, r, i))
+
+-- NeatLevel.lean, eigenReflection ε y i: if ε (here e = 1), Q(σ₀(y)) with
+-- Q interpolating 1 at the i-th listed root r_i of the characteristic
+-- polynomial of σ₀(y) and −1 at the others; otherwise the identity.
+def eigenReflection (E σ0 n r e y i : Set) : Set :=
+  ⋃({ M ∈ matrixSpace(complexRing, n, n) |
+    (e = 1 ∧ M = matPolyEval(complexRing, n, matMap(complexRing, n, n, σ0, y),
+      reflectionPoly(n, r, i))) ∨
+    (e ≠ 1 ∧ M = matOne(complexRing, n)) })
+
+-- Section: Marked triples
+-- GL_n(𝔸_f(E)) as a group.
+def finGLGroup (E n : Set) : Set := generalLinearGroup(finiteAdeleRing(E), n)
+
+-- x′⁻¹ y x for x, x′ ∈ GL_n(𝔸_f) and y ∈ GL_n(E) embedded diagonally.
+def frameTransport (E n xb y x : Set) : Set :=
+  finMatProd(E, n, finMatProd(E, n, matInverse(finiteAdeleRing(E), n, xb), finMatOf(E, n, y)), x)
+
+-- NeatLevel.lean, γ x = x⁻¹ y⁻¹ x.
+def markedGamma (E n y x : Set) : Set := frameTransport(E, n, x, matInverse(E, n, y), x)
+
+-- NeatLevel.lean, MarkedTriple K Z: triples (xK, y, z), with GL_n(E)
+-- acting by γ(xK, y, z) = (γxK, γyγ⁻¹, z) (the MulAction instance).
+def markedTriples (E n K Z : Set) : Set :=
+  leftCosets(finGLGroup(E, n), K) × (invertibleMatrices(E, n) × Z)
+
+def markedAct (E n γ t : Set) : Set :=
+  (leftCoset(finGLGroup(E, n), finMatOf(E, n, γ), fst(t)),
+    (matMul(E, n, n, n, matMul(E, n, n, n, γ, fst(snd(t))), matInverse(E, n, γ)), snd(snd(t))))
+
+def markedOrbit (E n t : Set) : Set := { markedAct(E, n, γ, t) | γ ∈ invertibleMatrices(E, n) }
+
+def markedOrbits (E n K Z : Set) : Set :=
+  { O ∈ 𝒫(markedTriples(E, n, K, Z)) | ∃ t ∈ markedTriples(E, n, K, Z), O = markedOrbit(E, n, t) }
+
+-- Section: Components at a split place
+-- The adele equal to a at the place v and to b elsewhere, and the adelic
+-- matrix equal to g at v and to 1 elsewhere (locGL).
+def localEntryValue (E v a b u : Set) : Set :=
+  ⋃({ z ∈ Ring.carrier(adicCompletionField(E, u)) | (u = v ∧ z = a) ∨ (u ≠ v ∧ z = b(u)) })
+
+def localEntry (E v a b : Set) : Set := { (u, localEntryValue(E, v, a, b, u)) | u ∈ finPlaces(E) }
+
+def localUnitEntry (E q : Set) : Set :=
+  ⋃({ z ∈ finAdeles(E) | (fst(q) = snd(q) ∧ z = finOne(E)) ∨ (fst(q) ≠ snd(q) ∧ z = finZero(E)) })
+
+def localGL (E n v g : Set) : Set :=
+  { (q, localEntry(E, v, g(q), localUnitEntry(E, q))) | q ∈ n × n }
+
+-- SpaceDefs.lean, atSplit (for a split place v): the unitary adelic
+-- matrix locGL(g) · locGL(g⁻¹)ᴴ, equal to g at v and to ḡ⁻ᵀ at v̄.
+def atSplit (E n v g : Set) : Set :=
+  finMatProd(E, n, localGL(E, n, v, g),
+    finConjT(E, n, localGL(E, n, v, matInverse(adicCompletionField(E, v), n, g))))
+
+-- NeatLevel.lean, conjAtSplit v: g ↦ the inverse transpose of atSplit(g),
+-- equal to g⁻ᵀ at v, to the conjugate of g at v̄ and to 1 elsewhere.
+def conjAtSplit (E n v g : Set) : Set :=
+  matTranspose(finiteAdeleRing(E), n, n, matInverse(finiteAdeleRing(E), n, atSplit(E, n, v, g)))
+
+-- The component x_v of an adelic matrix.
+def matComponent (E n v x : Set) : Set := { (q, x(q)(v)) | q ∈ n × n }
+
+-- NeatLevel.lean, dualComponent v: x ↦ the inverse transpose of x_v.
+def dualComponent (E n v x : Set) : Set :=
+  matTranspose(adicCompletionField(E, v), n, n,
+    matInverse(adicCompletionField(E, v), n, matComponent(E, n, v, x)))
+
+-- NeatLevel.lean, IsCuspidalType J χ: for every idempotent matrix ε ≠ 0, 1
+-- over F, χ is non-trivial on some j ∈ J of the form 1 + εY(1 − ε).
+predicate IsCuspidalType (F n J χ : Set) :=
+  ∀ ε ∈ matrixSpace(F, n, n), matMul(F, n, n, n, ε, ε) = ε → ε ≠ matZero(F, n, n) →
+    ε ≠ matOne(F, n) →
+    (∃ j ∈ J, ∃ Y ∈ matrixSpace(F, n, n),
+      matAdd(F, n, n, matOne(F, n), matMul(F, n, n, n, matMul(F, n, n, n, ε, Y),
+        matAdd(F, n, n, matOne(F, n), matNeg(F, n, n, ε)))) = j ∧
+      χ(j) ≠ complexOne)
+
+-- Section: Hecke isogenies at a split place
+-- NeatLevel.lean, unifNorm v: the norm to K₀ of the finite idele equal to
+-- the uniformiser ϖ_v at v and to 1 elsewhere.
+def unifNorm (K E ι0 ϖ v : Set) : Set := adeleNorm(K, E, ι0, locIdele(E, v, ϖ(v)))
+
+-- NeatLevel.lean, centralScalar: a finite idele a of K₀ ↦ the scalar
+-- matrix ā · 1 over 𝔸_f(E).
+def centralScalar (K E ι0 n a : Set) : Set :=
+  matScalar(finiteAdeleRing(E), n, finStar(E)(adeleMap(K, E, ι0)(a)))
+
+-- The subspaces U of k_vⁿ and their dimensions.
+def residueVectors (E n v : Set) : Set := coordinateModule(resField(E, v), n)
+
+def residueSubspaces (E n v : Set) : Set :=
+  { U ∈ 𝒫(Module.carrier(residueVectors(E, n, v))) |
+    SubmoduleOf(U, residueVectors(E, n, v), resField(E, v)) }
+
+def subspaceDim (E n v U : Set) : Set :=
+  finrank(submoduleModule(residueVectors(E, n, v), resField(E, v), U), resField(E, v))
+
+-- The residue class of an element of 𝓞_v, and the kernel of the reduction
+-- of an integral matrix g over E_v acting on k_vⁿ.
+def residueOfLocal (E v t : Set) : Set :=
+  ⋃({ c ∈ Ring.carrier(resField(E, v)) | ∃ a ∈ c, adicCompletionInclusion(E, v)(a) = t })
+
+def reducedMatrix (E n v g : Set) : Set := { (q, residueOfLocal(E, v, g(q))) | q ∈ n × n }
+
+def residueKer (E n v g : Set) : Set :=
+  { u ∈ Module.carrier(residueVectors(E, n, v)) |
+    mulVec(resField(E, v), n, n, reducedMatrix(E, n, v, g), u) =
+      constantFunction(n, Ring.carrier(resField(E, v)), Ring.zero(resField(E, v))) }
+
+-- STAND-IN for Lib/Weil/Unramified/HeckeGL.lean, basicCosetRep: ρ(U) lies
+-- in the double coset GL_n(𝓞_v) diag(ϖ 1_j, 1) GL_n(𝓞_v), j = dim U (an
+-- integral matrix whose determinant has order j), and its reduction has
+-- kernel U.
+predicate csSHBasicCosetReps (E n v ρ : Set) :=
+  ∀ U ∈ residueSubspaces(E, n, v),
+    ρ(U) ∈ invertibleMatrices(adicCompletionField(E, v), n) ∧
+    (∀ q ∈ n × n, ρ(U)(q) ∈ adicCompletionIntegersIn(E, v)) ∧
+    completionOrder(E, v, matDet(adicCompletionField(E, v), n, ρ(U))) =
+      integerClass(subspaceDim(E, n, v, U), 0) ∧
+    residueKer(E, n, v, ρ(U)) = U
+
+-- NeatLevel.lean, heckeIsogeny U: centralScalar(unifNorm^{dim U})⁻¹ times
+-- conjAtSplit of the transpose of basicCosetRep U.
+def heckeIsogeny (K E ι0 ϖ n v ρ U : Set) : Set :=
+  finMatProd(E, n,
+    matInverse(finiteAdeleRing(E), n, centralScalar(K, E, ι0, n,
+      Ring.pow(finiteAdeleRing(K), unifNorm(K, E, ι0, ϖ, v), subspaceDim(E, n, v, U)))),
+    conjAtSplit(E, n, v, matTranspose(adicCompletionField(E, v), n, n, ρ(U))))
+
+-- NeatLevel.lean, heckeSum j: Σ_U [heckeIsogeny U] over the j-dimensional
+-- subspaces U of k_vⁿ, as an element of k[GL_n(𝔸_f)]: its value at g is
+-- the number of such U with heckeIsogeny U = g.
+def heckeSumIndex (K E ι0 ϖ n v ρ j g : Set) : Set :=
+  { U ∈ residueSubspaces(E, n, v) |
+    subspaceDim(E, n, v, U) = j ∧ heckeIsogeny(K, E, ι0, ϖ, n, v, ρ, U) = g }
+
+def heckeSplitSum (K E ι0 ϖ n v ρ k j : Set) : Set :=
+  { (g, natCast(k, cardinality(heckeSumIndex(K, E, ι0, ϖ, n, v, ρ, j, g)))) |
+    g ∈ finGL(E, n) }
+
+-- Section: Principal levels and Hecke algebras
+-- GL_n(Ô) (intGL), and the congruence group of M: g ∈ GL_n(Ô) with
+-- g − 1 ≡ 0 mod M (congruenceGL M id).
+def finIntGL (E n : Set) : Set :=
+  { g ∈ finGL(E, n) | ∀ q ∈ n × n,
+    g(q) ∈ finInt(E) ∧ matInverse(finiteAdeleRing(E), n, g)(q) ∈ finInt(E) }
+
+def finCongruenceGL (E n M : Set) : Set :=
+  { g ∈ finIntGL(E, n) | ∀ q ∈ n × n,
+    Ring.sub(finiteAdeleRing(E), g(q), matOne(finiteAdeleRing(E), n)(q)) ∈ M }
+
+-- The ideal 𝔑Ô of Ô.
+def principalIntAdeles (E N : Set) : Set := { finMul(E, finOf(E, N), a) | a ∈ finInt(E) }
+
+-- NeatLevel.lean, levelGU 𝔑: the principal level K(𝔑), the similitudes in
+-- GL_n(Ô) congruent to 1 modulo 𝔑Ô.
+def levelGU (E n N : Set) : Set :=
+  unitarySimilitudes(E, n) ∩ finCongruenceGL(E, n, principalIntAdeles(E, N))
+
+-- NeatLevel.lean, heckeAlgebra 𝔑: the elements of k[GL_n(𝔸_f)] supported
+-- on GU⁺ that send K(𝔑)-fixed vectors to K(𝔑)-fixed vectors (left
+-- K(𝔑)-invariance of Σ a_g 1_{gK}).
+def trivialCharOn (k J : Set) : Set := constantFunction(J, Ring.carrier(k), Ring.one(k))
+
+def heckeAlgebra (E n k N : Set) : Set :=
+  spanOn(k, finGLGroup(E, n), unitarySimilitudesPlus(E, n)) ∩
+    fixedToEigen(k, finGLGroup(E, n), levelGU(E, n, N), finGLGroup(E, n),
+      identity(finGL(E, n)), levelGU(E, n, N), trivialCharOn(k, levelGU(E, n, N)))
+
+-- NeatLevel.lean, heckeCosetFn f: the function Σ a_g 1_{gK} on cosets,
+-- K = K(𝔑).
+def heckeCosetFn (E n N f q : Set) : Set :=
+  cosetFn(complexRing, finGLGroup(E, n), levelGU(E, n, N), f, q)
+
+def heckeCosetAt (E n N f g : Set) : Set :=
+  heckeCosetFn(E, n, N, f, leftCoset(finGLGroup(E, n), g, levelGU(E, n, N)))
+
+-- NeatLevel.lean, countTerm: at a representative (xK, y, i) of the orbit,
+-- f(x⁻¹y⁻¹xK) ω(P_y, i) if x is a signed frame for eigenReflection at the
+-- i-th root, else 0; R(p) numbers the roots of p.
+def countTermAt (E Φ σ0 n N R e f ω x y i : Set) : Set :=
+  ⋃({ z ∈ complexCarrier |
+    (IsSignedFrame(E, Φ, σ0, n, x, eigenReflection(E, σ0, n,
+        R(polyMap(E, complexRing, σ0)(matCharpoly(E, n, y))), e, y, i)) ∧
+      z = complexMul(heckeCosetAt(E, n, N, f, markedGamma(E, n, y, x)),
+        ω(matCharpoly(E, n, y))(i))) ∨
+    (¬IsSignedFrame(E, Φ, σ0, n, x, eigenReflection(E, σ0, n,
+        R(polyMap(E, complexRing, σ0)(matCharpoly(E, n, y))), e, y, i)) ∧
+      z = complexZero) })
+
+def countTerm (E Φ σ0 n N R e f ω O : Set) : Set :=
+  ⋃({ z ∈ complexCarrier | ∀ x ∈ finGL(E, n), ∀ y ∈ invertibleMatrices(E, n), ∀ i ∈ n,
+    (leftCoset(finGLGroup(E, n), x, levelGU(E, n, N)), (y, i)) ∈ O →
+      z = countTermAt(E, Φ, σ0, n, N, R, e, f, ω, x, y, i) })
+
+-- NeatLevel.lean, IsRegularHecke f: f(x⁻¹y⁻¹x) ≠ 0 forces the
+-- characteristic polynomial of y to be separable.
+predicate IsRegularHecke (E n N f : Set) :=
+  ∀ y ∈ invertibleMatrices(E, n), ∀ x ∈ finGL(E, n),
+    heckeCosetAt(E, n, N, f, markedGamma(E, n, y, x)) ≠ complexZero →
+    PolySeparable(E, matCharpoly(E, n, y))
+
+-- Section: Lie roots and local terms
+-- NeatLevel.lean, IsLieRoot t μ r: r = μ at t = σ₀, r ≠ μ̄ at t = σ̄₀, and
+-- t ∈ Φ at the embeddings above the other places.
+predicate IsLieRoot (E Φ σ0 t μ ρ : Set) :=
+  (t = σ0 → ρ = μ) ∧ (t = conjugateEmbedding(E, σ0) → ρ ≠ complexConj(μ)) ∧
+  (t ≠ σ0 → t ≠ conjugateEmbedding(E, σ0) → t ∈ Φ)
+
+-- NeatLevel.lean, lieRoots P μ t: the root ρ of t(P) enters as ρX if it is
+-- a Lie root and as ρ otherwise.
+def lieRootPoly (E Φ σ0 t μ ρ : Set) : Set :=
+  ⋃({ h ∈ Ring.carrier(cxPolys) |
+    (IsLieRoot(E, Φ, σ0, t, μ, ρ) ∧
+      h = call2(Ring.mul(cxPolys), polyX(complexRing), polyC(complexRing, ρ))) ∨
+    (¬IsLieRoot(E, Φ, σ0, t, μ, ρ) ∧ h = polyC(complexRing, ρ)) })
+
+-- The factor (1 − t(α) η_ρ)^{mult ρ} of a root ρ of t(P).
+def lieRootFactor (E Φ σ0 P μ a t ρ : Set) : Set :=
+  Ring.pow(cxPolys, Ring.sub(cxPolys, Ring.one(cxPolys),
+      call2(Ring.mul(cxPolys), polyC(complexRing, t(a)), lieRootPoly(E, Φ, σ0, t, μ, ρ))),
+    polyRootMultiplicity(complexRing, polyMap(E, complexRing, t)(P), ρ))
+
+def lieRootFactors (E Φ σ0 P μ a t : Set) : Set :=
+  { (ρ, lieRootFactor(E, Φ, σ0, P, μ, a, t, ρ)) |
+    ρ ∈ polyRootSet(complexRing, polyMap(E, complexRing, t)(P)) }
+
+def lieRootProduct (E Φ σ0 P μ a t : Set) : Set :=
+  ringProd(cxPolys, polyRootSet(complexRing, polyMap(E, complexRing, t)(P)),
+    lieRootFactors(E, Φ, σ0, P, μ, a, t))
+
+def lieEmbeddingFactors (E Φ σ0 P μ a : Set) : Set :=
+  { (t, lieRootProduct(E, Φ, σ0, P, μ, a, t)) | t ∈ complexEmbeddings(E) }
+
+def lieEmbeddingProduct (E Φ σ0 P μ a : Set) : Set :=
+  ringProd(cxPolys, complexEmbeddings(E), lieEmbeddingFactors(E, Φ, σ0, P, μ, a))
+
+def lieIndexFactors (E Φ σ0 ν α P μ : Set) : Set :=
+  { (i, lieEmbeddingProduct(E, Φ, σ0, P, μ, α(i))) | i ∈ ν }
+
+-- NeatLevel.lean, localTerm j: with μ = r_j the j-th listed root of
+-- σ₀(P), Lagrange.basis(r, j)(μX) times Π_i Π_t Π_{η ∈ lieRoots P μ t}
+-- (1 − t(α_i) η).
+def localTerm (E Φ σ0 n ν α P r j : Set) : Set :=
+  call2(Ring.mul(cxPolys),
+    polyComp(complexRing, lagrangeBasis(n, r, j),
+      call2(Ring.mul(cxPolys), polyX(complexRing), polyC(complexRing, r(j)))),
+    ringProd(cxPolys, ν, lieIndexFactors(E, Φ, σ0, ν, α, P, r(j))))
+
+-- Section: Frames and similitudes
+-- NeatLevel.lean, mem_GU: if xᴴx = a·1 for a finite idele a of ℚ, then x
+-- is a unitary similitude, and a frame for c·1 whenever c = |a|.
+theorem unitarySimilitudes.of_gram_scalar (E n a x : Set)
+  requires numberField : NumberField(E)
+  requires cm : CMField(E)
+  requires finite : Finite(n)
+  requires idele : a ∈ finIdeleUnits(rationalRing)
+  requires gl : x ∈ finGL(E, n)
+  requires gram : finMatProd(E, n, finConjT(E, n, x), x) =
+    matScalar(finiteAdeleRing(E), n, ratToFin(E)(a))
+  shows x ∈ unitarySimilitudes(E, n) ∧
+    (∀ c ∈ ℚ, ratCastMap(realRing)(c) = finIdeleAbs(rationalRing, a) →
+      IsScalarFrame(E, n, x, c))
+proof
+  sorry
+
+-- NeatLevel.lean, mem_GUPlus_of_mem_levelGU: K(𝔑) ⊆ GU⁺.
+theorem levelGU.subset_plus (E n N x : Set)
+  requires numberField : NumberField(E)
+  requires level : x ∈ levelGU(E, n, N)
+  shows x ∈ unitarySimilitudesPlus(E, n)
+proof
+  sorry
+
+-- NeatLevel.lean, IsFrameFor.isHermitian_map: the form of a frame is
+-- hermitian at every complex embedding.
+theorem IsFrameFor.hermitian_map (E n β x f : Set)
+  requires numberField : NumberField(E)
+  requires cm : CMField(E)
+  requires finite : Finite(n)
+  requires matrix : β ∈ matrixSpace(E, n, n)
+  requires gl : x ∈ finGL(E, n)
+  requires embedding : f ∈ complexEmbeddings(E)
+  requires frame : IsFrameFor(E, n, β, x)
+  shows IsHermitianMatrix(complexRing, complexConj, n, matMap(complexRing, n, n, f, β))
+proof
+  sorry
+
+-- NeatLevel.lean, isSignedFrameFor_one: every g ∈ G_f is a signed frame
+-- for (J, β) = (1, 1).
+theorem IsSignedFrameFor.one (E Φ σ0 n g : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires unitary : g ∈ gfMatrices(E, n)
+  shows IsSignedFrameFor(E, Φ, σ0, n, g, matOne(complexRing, n), matOne(E, n))
+proof
+  sorry
+
+-- NeatLevel.lean, IsFrameFor.exists_intCast_eq: if x ∈ GU⁺ is a frame for
+-- c·1, c rational, then c is an integer.
+theorem IsFrameFor.exists_intCast_eq (E Φ σ0 n x c : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires plus : x ∈ unitarySimilitudesPlus(E, n)
+  requires rational : c ∈ ℚ
+  requires frame : IsFrameFor(E, n, matScalar(E, n, ratCastMap(E)(c)), x)
+  shows ∃ z ∈ ℤ, intCastMap(E)(z) = ratCastMap(E)(c)
+proof
+  sorry
+
+-- NeatLevel.lean, IsScalarFrame.eq_one_of_mem_levelGU: if x ∈ K(𝔑) and
+-- x⁻¹ is a frame for c·1, then c = 1.
+theorem IsScalarFrame.eq_one_of_mem_levelGU (E Φ σ0 n N x c : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires level : x ∈ levelGU(E, n, N)
+  requires frame : IsScalarFrame(E, n, matInverse(finiteAdeleRing(E), n, x), c)
+  shows c = rationalOne
+proof
+  sorry
+
+-- NeatLevel.lean, levelGU.isScalarFrame_inv_one: for x ∈ K(𝔑), x⁻¹ is a
+-- frame for 1.
+theorem levelGU.scalar_frame_inv_one (E Φ σ0 n N x : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires level : x ∈ levelGU(E, n, N)
+  shows IsScalarFrame(E, n, matInverse(finiteAdeleRing(E), n, x), rationalOne)
+proof
+  sorry
+
+-- NeatLevel.lean, IsFrameFor.unique: if x is a frame for β and β′, both
+-- positive definite at one embedding σ ∈ Φ, then β′ = β.
+theorem IsFrameFor.unique (E Φ σ0 n x β βb σ : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires gl : x ∈ finGL(E, n)
+  requires matrix : β ∈ matrixSpace(E, n, n)
+  requires matrixb : βb ∈ matrixSpace(E, n, n)
+  requires place : σ ∈ Φ
+  requires frame : IsFrameFor(E, n, β, x)
+  requires frameb : IsFrameFor(E, n, βb, x)
+  requires positive : PosDefComplex(n, matMap(complexRing, n, n, σ, β))
+  requires positiveb : PosDefComplex(n, matMap(complexRing, n, n, σ, βb))
+  shows βb = β
+proof
+  sorry
+
+-- The gram matrix zᴴ β z over E.
+def gramOver (E n z β : Set) : Set :=
+  matMul(E, n, n, n, matMul(E, n, n, n, conjTranspose(E, cmConjugation(E), n, n, z), β), z)
+
+-- NeatLevel.lean, IsSignedFrameFor.conj_eq_smul: for signed frames
+-- (x, ℓ, β), (x′, ℓ′, β′), y ∈ GL_n(E) and c rational, if (x′⁻¹yx)⁻¹ is a
+-- frame for c·1, then yᴴβ′y = cβ.
+theorem IsSignedFrameFor.conj_eq_smul (E Φ σ0 n x ℓ β xb ℓb βb y c : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires gl : x ∈ finGL(E, n) ∧ xb ∈ finGL(E, n)
+  requires matrices : β ∈ matrixSpace(E, n, n) ∧ βb ∈ matrixSpace(E, n, n)
+  requires rationalGL : y ∈ invertibleMatrices(E, n)
+  requires signed : IsSignedFrameFor(E, Φ, σ0, n, x, ℓ, β)
+  requires signedb : IsSignedFrameFor(E, Φ, σ0, n, xb, ℓb, βb)
+  requires scalar : IsScalarFrame(E, n,
+    matInverse(finiteAdeleRing(E), n, frameTransport(E, n, xb, y, x)), c)
+  shows gramOver(E, n, y, βb) = matSmul(E, n, n, ratCastMap(E)(c), β)
+proof
+  sorry
+
+-- NeatLevel.lean, IsSignedFrameFor.similitude_and_root_norm: if moreover
+-- x′ = x and y fixes ℓ, then yᴴβy = cβ and |ρ|² = c for every root ρ of
+-- σ(χ_y), σ ∈ Φ.
+theorem IsSignedFrameFor.similitude_and_root_norm (E Φ σ0 n x ℓ β y c : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires gl : x ∈ finGL(E, n)
+  requires matrix : β ∈ matrixSpace(E, n, n)
+  requires rationalGL : y ∈ invertibleMatrices(E, n)
+  requires signed : IsSignedFrameFor(E, Φ, σ0, n, x, ℓ, β)
+  requires scalar : IsScalarFrame(E, n,
+    matInverse(finiteAdeleRing(E), n, frameTransport(E, n, x, y, x)), c)
+  requires fixes : ratConj(E, σ0, n, y, ℓ) = ℓ
+  shows gramOver(E, n, y, β) = matSmul(E, n, n, ratCastMap(E)(c), β) ∧
+    (∀ σ ∈ Φ, ∀ ρ ∈ polyRootSet(complexRing, polyMap(E, complexRing, σ)(matCharpoly(E, n, y))),
+      complexMul(ρ, complexConj(ρ)) = ratCastMap(complexRing)(c))
+proof
+  sorry
+
+-- The elements a ∈ 𝓞_E whose image lies in the ideal J of Ô (under).
+def intPreimage (E J : Set) : Set := { a ∈ ringOfIntegers(E) | finOf(E, a) ∈ J }
+
+def finIntSubring (E : Set) : Set := subringRing(finiteAdeleRing(E), finInt(E))
+
+-- The bound (2|n|)^{[E:ℚ]}.
+def neatBound (E n : Set) : Set := pow(mul(2, cardinality(n)), numberFieldDegree(E))
+
+-- NeatLevel.lean, IsSignedFrameFor.eq_one_of_congr_large_norm: let
+-- (x, ℓ, β) be a signed frame, y ∈ GL_n(E) fix ℓ, (x⁻¹yx)⁻¹ be a frame for
+-- 1 and x⁻¹yx ≡ 1 modulo the ideal J of Ô. If J ∩ 𝓞_E lies in an ideal I
+-- of norm exceeding (2n)^{[E:ℚ]}, then y = 1.
+theorem IsSignedFrameFor.eq_one_of_congr_large_norm (E Φ σ0 n x ℓ β y J I : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires gl : x ∈ finGL(E, n)
+  requires matrix : β ∈ matrixSpace(E, n, n)
+  requires rationalGL : y ∈ invertibleMatrices(E, n)
+  requires signed : IsSignedFrameFor(E, Φ, σ0, n, x, ℓ, β)
+  requires idealJ : Ideal(finIntSubring(E), J)
+  requires scalar : IsScalarFrame(E, n,
+    matInverse(finiteAdeleRing(E), n, frameTransport(E, n, x, y, x)), rationalOne)
+  requires congruent : frameTransport(E, n, x, y, x) ∈ finCongruenceGL(E, n, J)
+  requires fixes : ratConj(E, σ0, n, y, ℓ) = ℓ
+  requires idealI : Ideal(ringOfIntegersRing(E), I)
+  requires large : (neatBound(E, n):N) < (absNorm(E, I):N)
+  requires under : intPreimage(E, J) ⊆ I
+  shows y = matOne(E, n)
+proof
+  sorry
+
+-- NeatLevel.lean, IsNeat n 𝔑: 𝔑 ≠ 0 and every y ∈ GL_n(E) with x⁻¹yx ∈
+-- K(𝔑) and σ₀(y) commuting with ℓ, for a signed frame (x, ℓ), is 1.
+predicate IsNeat (E Φ σ0 n N : Set) :=
+  N ≠ Ring.zero(E) ∧
+  (∀ x ∈ finGL(E, n), ∀ ℓ, ∀ y ∈ invertibleMatrices(E, n),
+    IsSignedFrame(E, Φ, σ0, n, x, ℓ) → frameTransport(E, n, x, y, x) ∈ levelGU(E, n, N) →
+    ratConj(E, σ0, n, y, ℓ) = ℓ → y = matOne(E, n))
+
+-- The finite places w for which some nonzero 𝔑 ∈ w is not a neat level.
+def nonNeatPlaces (E Φ σ0 n : Set) : Set :=
+  { w ∈ finPlaces(E) | ∃ N ∈ ringOfIntegers(E), N ≠ Ring.zero(E) ∧ N ∈ w ∧
+    ¬IsNeat(E, Φ, σ0, n, N) }
+
+-- NeatLevel.lean, eventually_isNeat: for all but finitely many finite
+-- places w of E, every nonzero 𝔑 ∈ w is a neat level.
+theorem IsNeat.eventually (E Φ σ0 n : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  shows Finite(nonNeatPlaces(E, Φ, σ0, n))
+proof
+  sorry
+
+-- levelOf w ⊥: the k ∈ K₀ reducing to 1 modulo every w_i.
+def trivialLevelOf (E n ι w : Set) : Set :=
+  { k ∈ kfMatrices(E, n) | ∀ i ∈ ι,
+    reduceMatrixAt(E, n, w(i), k) = matOne(resField(E, w(i)), n) }
+
+def placeNormFactors (E ι w : Set) : Set := { (i, realNat(placeNorm(E, w(i)))) | i ∈ ι }
+
+-- NeatLevel.lean, classAut_eq_bot: let E have two infinite places, w_i be
+-- distinct finite places with (2n)^{[E:ℚ]} < Π q_{w_i}, and K ⊆ K₀ reduce
+-- to 1 modulo every w_i. Then Γ_f ∩ gKg⁻¹ is trivial for all g ∈ G_f, Γ_f
+-- the rational points of the standard space I_n.
+theorem classAut.eq_bot (E Φ n ι w K g : Set)
+  requires cmType : CMType(E, Φ)
+  requires places : ∃ σ ∈ Φ, ∃ τ ∈ Φ, σ ≠ τ
+  requires finite : Finite(n)
+  requires finiteι : Finite(ι)
+  requires family : (w : ι → finPlaces(E))
+  requires injective : ∀ i ∈ ι, ∀ j ∈ ι, w(i) = w(j) → i = j
+  requires large : realNat(neatBound(E, n)) < ringProd(realRing, ι, placeNormFactors(E, ι, w))
+  requires subgroup : Subgroup(K, gfGroup(E, n))
+  requires level : K ⊆ trivialLevelOf(E, n, ι, w)
+  requires unitary : g ∈ gfMatrices(E, n)
+  shows classAut(gfGroup(E, n), stdRatPoints(E, Φ, n), K, g) = {matOne(finiteAdeleRing(E), n)}
+proof
+  sorry
