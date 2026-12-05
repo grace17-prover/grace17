@@ -541,12 +541,14 @@ graph TD
 | GRH.GLn.GramEval | 25 | 25 | 0 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
+| GRH.GLn.MinorLeading | 28 | 28 | 0 |
 | GRH.GLn.MinorWeight | 9 | 9 | 0 |
 | GRH.GLn.PlaceSplit | 129 | 129 | 0 |
 | GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 213 | 203 | 10 |
+| GRH.GLn.SchurModule | 227 | 218 | 9 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
+| GRH.GLn.TopMonomial | 25 | 25 | 0 |
 | GRH.GLn.WeightRep | 129 | 128 | 1 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
@@ -798,5 +800,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **19294** | **15745** | **3549** |
+| **total** | **19361** | **15813** | **3548** |
 <!-- /blueprint-status -->
