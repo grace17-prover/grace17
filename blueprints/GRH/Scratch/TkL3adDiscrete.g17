@@ -30,6 +30,8 @@ def tkL3adEntries (E Φ n J x c : Set) : Set :=
 
 def tkL3adAbsEntries (n X : Set) : Set := { (p, complexAbs(X(p))) | p ∈ n × n }
 
+def tkL3adColNorms (n U l : Set) : Set := { (m, complexNormSquared(U((m, l)))) | m ∈ n }
+
 def tkL3adEmbKf (E Φ n J x : Set) : Set :=
   { (γ, embFin(E, Φ, n, x, γ)) | γ ∈ tkL3adKfPoints(E, Φ, n, J, x) }
 
@@ -874,6 +876,61 @@ proof
   rw (val with p, hp) at t
   exact t
 
+-- Sums of real numbers read in ℂ (helpers).
+theorem tkL3ad.indexed.of_real (w a f : Set, n : Nat)
+  shows WeightedValues(a, f, ℝ, n) → (∀ i ∈ n, w(f(i)) = complexOfReal(a(f(i)))) →
+    indexedRingSum(w, f, complexAdd, complexZero, n) =
+      complexOfReal(indexedRingSum(a, f, realAdd, realZero, n))
+proof
+  induction n
+  | zero =>
+    intros av eqs
+    rw [indexedRingSum, indexedRingSum]
+    symm
+    exact complexOfReal.zero
+  | succ(k) using ih =>
+    intros av eqs
+    have ringR := reals.comm_ring
+    have aPrefix := WeightedValues.prefix at a, f, ℝ, k with av
+    have aLast := WeightedValues.last at a, f, ℝ, k with av
+    have prefixEqs : ∀ i ∈ k, w(f(i)) = complexOfReal(a(f(i)))
+      intros i hi
+      have next := membership.into_successor at i, k with *
+      exact eqs with i, next
+    have lastEq := eqs with k, membership.self_successor at k with *
+    have previous := ih with aPrefix, prefixEqs
+    have sumR := (indexedRingSum.closed at ℝ, realAdd, realZero, realNeg, realMul, realOne, a, f, k
+      with ringR) with aPrefix
+    rw [indexedRingSum, indexedRingSum, previous, lastEq]
+    symm
+    exact complexOfReal.add at indexedRingSum(a, f, realAdd, realZero, k), a(f(k))
+
+theorem tkL3ad.finiteSum.of_real (V w a : Set)
+  requires finite : Finite(V)
+  requires hw : w : V → complexCarrier
+  requires ha : a : V → ℝ
+  requires values : ∀ y ∈ V, w(y) = complexOfReal(a(y))
+  shows finiteRingSum(V, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, w) = complexOfReal(realSetSum(V, a))
+proof
+  have ringC := complexes.comm_ring
+  obtain ⟨m, natural, f, enumeration⟩ := Finite.enumeration with finite
+  have injective := Bijective.injective with enumeration
+  have function := Injective.function with injective
+  have selfV : V ⊆ V
+    intros y hy
+    exact hy
+  have sumC := finiteRingSum.enumeration at V, complexCarrier, complexAdd, complexZero, complexNeg,
+    complexMul, complexOne, w, f, m with ringC, hw, enumeration
+  have sumR := realSetSum.enumeration at V, V, a, f, m with ha, selfV, enumeration
+  have av := realSetSum.weighted_values at V, V, a, f, m with ha, selfV, function
+  have ie : ∀ i ∈ m, w(f(i)) = complexOfReal(a(f(i)))
+    intros i hi
+    have member := FunctionBetween.apply_closed with function, hi
+    exact values with f(i), member
+  have ofr := tkL3ad.indexed.of_real at w, a, f, m
+  rw [sumC, sumR]
+  exact ofr with av, ie
+
 -- The entries of a unitary complex matrix have absolute value at most 1
 -- (helper; still to be proved: the diagonal of UᴴU is Σ_k |U_kl|² = 1).
 theorem tkL3ad.unitary.entry_le_one (n : Set)
@@ -881,7 +938,124 @@ theorem tkL3ad.unitary.entry_le_one (n : Set)
   shows ∀ U ∈ formUnitaryMatrices(complexRing, complexConj, n, matOne(complexRing, n)), ∀ q ∈ n × n,
     complexAbs(U(q)) ≤ (1:R)
 proof
-  sorry
+  have commC := complexRing.comm_ring
+  have invC := tkL3ad.complexConj.ring_involution
+  intros U hU q hq
+  obtain ⟨uI, gram⟩ := formUnitaryMatrices.membership.forward with hU
+  obtain ⟨uM, _⟩ := invertibleMatrices.unit at complexRing, n, U with commC, finite, uI
+  unfold gramMatrix at gram
+  rw (matMul.one_left at complexRing, n, n, U with commC, finite, uM) at gram
+  obtain ⟨k, hk, l, hl, qEq⟩ := tkL3b.product.cases at q, n, n with hq
+  have uhM := conjTranspose.mem_of at complexRing, complexConj, n, n, U with invC, uM
+  have entry : matMul(complexRing, n, n, n, conjTranspose(complexRing, complexConj, n, n, U), U)((l, l)) = Ring.one(complexRing)
+    rw [gram, (matOne.same at complexRing, n, l with commC, hl)]
+  have uFn := matrixSpace.function at complexRing, n, n, U with uM
+  rw complexRing.carrierOf at uFn
+  have uVal : ∀ m ∈ n, U((m, l)) ∈ complexCarrier
+    intros m hm
+    exact FunctionBetween.apply_closed with uFn, (product.pair with hm, hl)
+  have normR : ∀ m ∈ n, complexNormSquared(U((m, l))) ∈ ℝ
+    intros m hm
+    have r := complexNormSquared.real at U((m, l)) with (uVal with m, hm)
+    simp [Real] at r
+    exact r
+  have cnFn : tkL3adColNorms(n, U, l) : n → ℝ
+    apply tkJ.fin_graph_function
+    . intros u hu
+      obtain ⟨m, hm, e⟩ := tkL3adColNorms.membership.forward with hu
+      rw ← e
+      exact product.pair with hm, (normR with m, hm)
+    . intros a b d hb hd
+      obtain ⟨p1, _, e1⟩ := tkL3adColNorms.membership.forward with hb
+      obtain ⟨p2, _, e2⟩ := tkL3adColNorms.membership.forward with hd
+      obtain ⟨a1, b1⟩ := orderedPair.injective with e1
+      obtain ⟨a2, c2⟩ := orderedPair.injective with e2
+      rw [← b1, ← c2, a1, a2]
+    . intros m hm
+      refine ⟨complexNormSquared(U((m, l))), (normR with m, hm), ?_⟩
+      apply tkL3adColNorms.membership.backward
+      exact ⟨m, hm, rfl⟩
+  have cnVal : ∀ m ∈ n, tkL3adColNorms(n, U, l)(m) = complexNormSquared(U((m, l)))
+    intros m hm
+    have rel : relates(tkL3adColNorms(n, U, l), m, complexNormSquared(U((m, l))))
+      unfold relates
+      apply tkL3adColNorms.membership.backward
+      exact ⟨m, hm, rfl⟩
+    exact FunctionBetween.apply_value with cnFn, hm, rel
+  have row := matRow.space at complexRing, n, n, conjTranspose(complexRing, complexConj, n, n, U), l with commC, uhM, hl
+  have col := matCol.space at complexRing, n, n, U, l with commC, uM, hl
+  have termsFn := vecDotTerms.function_of at complexRing, n, matRow(complexRing, n, conjTranspose(complexRing, complexConj, n, n, U), l), matCol(complexRing, n, U, l)
+    with commC, row, col
+  have conjVals : ∀ i ∈ n, ∀ j ∈ n, complexConj(U((i, j))) ∈ Ring.carrier(complexRing)
+    intros i hi j hj
+    have v := FunctionBetween.apply_closed with uFn, (product.pair with hi, hj)
+    rw complexRing.carrierOf
+    exact FunctionBetween.apply_closed with complexConj.function, v
+  have rowVals : ∀ m ∈ n, conjTranspose(complexRing, complexConj, n, n, U)((l, m)) ∈ Ring.carrier(complexRing)
+    intros m hm
+    exact matrixSpace.entry_mem at complexRing, n, n, conjTranspose(complexRing, complexConj, n, n, U), l, m with uhM, hl, hm
+  have colVals : ∀ m ∈ n, U((m, l)) ∈ Ring.carrier(complexRing)
+    intros m hm
+    exact matrixSpace.entry_mem at complexRing, n, n, U, m, l with uM, hm, hl
+  have prodVals : ∀ m ∈ n, call2(Ring.mul(complexRing), matRow(complexRing, n, conjTranspose(complexRing, complexConj, n, n, U), l)(m), matCol(complexRing, n, U, l)(m)) ∈
+      Ring.carrier(complexRing)
+    intros m hm
+    have r1 := FunctionBetween.apply_closed with (functionSpace.mem_iff.forward with row), hm
+    have r2 := FunctionBetween.apply_closed with (functionSpace.mem_iff.forward with col), hm
+    typecheck
+  rw (matMul.at at complexRing, n, n, n, conjTranspose(complexRing, complexConj, n, n, U), U, l, l with commC, finite, uhM, uM, hl, hl) at entry
+  unfold vecDot at entry
+  rw [complexRing.carrierOf, complexRing.addOf, complexRing.zeroOf, complexRing.negOf,
+    complexRing.mulOf, complexRing.oneOf] at entry
+  rw complexRing.carrierOf at termsFn
+  have termsReal : ∀ m ∈ n, vecDotTerms(complexRing, n, matRow(complexRing, n, conjTranspose(complexRing, complexConj, n, n, U), l), matCol(complexRing, n, U, l))(m) =
+      complexOfReal(tkL3adColNorms(n, U, l)(m))
+    intros m hm
+    rw [(vecDotTerms.graph_apply at complexRing, n, matRow(complexRing, n, conjTranspose(complexRing, complexConj, n, n, U), l), matCol(complexRing, n, U, l), m with
+      prodVals, hm), (matRow.graph_apply at complexRing, n, conjTranspose(complexRing, complexConj, n, n, U), l, m with rowVals, hm), (matCol.graph_apply
+      at complexRing, n, U, l, m with colVals, hm), (conjTranspose.entry_of at complexRing, complexConj, n, n, U, m, l
+      with conjVals, hm, hl), complexRing.mulOf, (cnVal with m, hm)]
+    have z := uVal with m, hm
+    have cz := FunctionBetween.apply_closed with complexConj.function, z
+    have ms := complexConj.mul_self at U((m, l)) with z
+    rw ← ms
+    have zR : U((m, l)) ∈ Ring.carrier(complexRing)
+      rw complexRing.carrierOf
+      exact z
+    have czR : complexConj(U((m, l))) ∈ Ring.carrier(complexRing)
+      rw complexRing.carrierOf
+      exact cz
+    have comm2 : call2(Ring.mul(complexRing), complexConj(U((m, l))), U((m, l))) =
+        call2(Ring.mul(complexRing), U((m, l)), complexConj(U((m, l)))) by ring
+    rw complexRing.mulOf at comm2
+    exact comm2
+  have sumOf := tkL3ad.finiteSum.of_real at n, vecDotTerms(complexRing, n, matRow(complexRing, n, conjTranspose(complexRing, complexConj, n, n, U), l),
+    matCol(complexRing, n, U, l)), tkL3adColNorms(n, U, l) with finite, termsFn, cnFn, termsReal
+  rw sumOf at entry
+  have oneEq := complexOfReal.one
+  rw ← oneEq at entry
+  have totalOne := complexOfReal.injective at realSetSum(n, tkL3adColNorms(n, U, l)), (1:R) with entry
+  have nonneg : ∀ m ∈ n, (0:R) ≤ (tkL3adColNorms(n, U, l)(m):R)
+    intros m hm
+    rw (cnVal with m, hm)
+    exact complexNormSquared.nonnegative at U((m, l)) with (uVal with m, hm)
+  have t := tkL3ad.realSetSum.term_le at n, tkL3adColNorms(n, U, l), k with finite, cnFn, nonneg, hk
+  rw [(cnVal with k, hk), totalOne] at t
+  have z := uVal with k, hk
+  have sq := complexAbs.square at U((k, l)) with z
+  have nn := complexAbs.nonnegative at U((k, l)) with z
+  rw qEq
+  by_contra big
+  have gt : (1:R) < complexAbs(U((k, l))) by linarith
+  have le1 : (1:R) ≤ complexAbs(U((k, l))) by linarith
+  have m1 := realLe.mul_right_of_nonnegative at (1:R), complexAbs(U((k, l))), complexAbs(U((k, l)))
+    with le1, nn
+  have absR : complexAbs(U((k, l))) ∈ ℝ by typecheck
+  have nR := normR with k, hk
+  have e1 : (1:R) * complexAbs(U((k, l))) = complexAbs(U((k, l))) by ring
+  rw [e1, sq] at m1
+  have c : complexAbs(U((k, l))) ≤ (1:R) by linarith
+  exact big with c
 
 -- For fixed complex X, Y the entries of XUY are bounded over the U with
 -- entries of absolute value at most 1 (helper; still to be proved: the
