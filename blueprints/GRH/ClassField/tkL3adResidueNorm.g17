@@ -1,0 +1,164 @@
+-- Norms in a finite residue field: if p : A → F is a ring homomorphism
+-- into a finite field and c an endomorphism of A with an element j such
+-- that p(c(j)) = −p(j) ≠ 0, every a with p(c(a)) = p(a) has p(c(t)t) =
+-- p(a) for some t. The norm of u + vj (u, v with p ∘ c = p) is
+-- y² − q²z² for y = p(u), z = p(v), q = p(j), and the residues y² and
+-- p(a) + q²z² meet: otherwise y ↦ y² on one chosen square root of each
+-- square and y ↦ p(a) + q²y² on the other root is an injective self-map
+-- of the residues fixed by c missing p(a) (the finite-field case of
+-- FiniteField.exists_norm_eq / surjectivity of the norm of a quadratic
+-- extension of finite fields, by pigeonhole).
+-- Source: grh-compact/src/Lib/GaloisRep/Hilbert90/TameDescent.lean
+-- (the residue step of IsTameAtLevel.exists_norm).
+-- Part of the GRH blueprint (layer 4, Lib/ClassField, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.ClassField.tkL3adResidueNorm
+import Grace.Cumulus.Algebra.Ring
+import Grace.Cumulus.Combinatorics.Pigeonhole
+import Grace.Cumulus.Set.Choice
+
+-- The residues p(u) of the u with p(c(u)) = p(u).
+def tkL3adFixedRes (A F p c : Set) : Set :=
+  { y ∈ Ring.carrier(F) | ∃ u ∈ Ring.carrier(A), p(u) = y ∧ p(c(u)) = y }
+
+-- The square roots in F of y².
+def tkL3adRoots (F y : Set) : Set :=
+  { z ∈ Ring.carrier(F) | call2(Ring.mul(F), z, z) = call2(Ring.mul(F), y, y) }
+
+-- The fixed residues that are the chosen square root of their square, and
+-- the others.
+def tkL3adChosen (A F p c : Set) : Set :=
+  { y ∈ tkL3adFixedRes(A, F, p, c) | y = choose(tkL3adRoots(F, y)) }
+
+def tkL3adOther (A F p c : Set) : Set :=
+  { y ∈ tkL3adFixedRes(A, F, p, c) | y ≠ choose(tkL3adRoots(F, y)) }
+
+-- y ↦ y² on the chosen roots, y ↦ b + d·y² on the others.
+def tkL3adPsiChosen (A F p c : Set) : Set :=
+  { (y, call2(Ring.mul(F), y, y)) | y ∈ tkL3adChosen(A, F, p, c) }
+
+def tkL3adPsiOther (A F p c b d : Set) : Set :=
+  { (y, call2(Ring.add(F), b, call2(Ring.mul(F), d, call2(Ring.mul(F), y, y)))) | y ∈ tkL3adOther(A, F, p, c) }
+
+def tkL3adPsi (A F p c b d : Set) : Set :=
+  tkL3adPsiChosen(A, F, p, c) ∪ tkL3adPsiOther(A, F, p, c, b, d)
+
+-- Section: Square roots in a field
+section Squares
+variable (F : Set)
+hypothesis field : Field(F)
+
+-- x² = y² gives x = ±y in a field (helper; sq_eq_sq').
+theorem tkL3ad.field.sq_eq (x y : Set)
+  requires xF : x ∈ Ring.carrier(F)
+  requires yF : y ∈ Ring.carrier(F)
+  requires sq : call2(Ring.mul(F), x, x) = call2(Ring.mul(F), y, y)
+  shows x = y ∨ x = apply(Ring.neg(F), y)
+proof
+  have fc := Field.to_comm_ring with field
+  have fieldCopy := field
+  obtain ⟨_, isF⟩ := fieldCopy
+  have nzd := IsField.no_zero_divisors with isF
+  have e : call2(Ring.mul(F), call2(Ring.add(F), x, apply(Ring.neg(F), y)),
+      call2(Ring.add(F), x, y)) = Ring.zero(F)
+    have r : call2(Ring.mul(F), call2(Ring.add(F), x, apply(Ring.neg(F), y)),
+        call2(Ring.add(F), x, y)) = call2(Ring.add(F), call2(Ring.mul(F), x, x),
+        apply(Ring.neg(F), call2(Ring.mul(F), y, y))) by ring
+    rw [r, sq]
+    ring
+  have dF : call2(Ring.add(F), x, apply(Ring.neg(F), y)) ∈ Ring.carrier(F) by typecheck
+  have sF : call2(Ring.add(F), x, y) ∈ Ring.carrier(F) by typecheck
+  cases (nzd with call2(Ring.add(F), x, apply(Ring.neg(F), y)), dF, call2(Ring.add(F), x, y), sF,
+    e) with d0 | s0
+  . left
+    have r : x = call2(Ring.add(F), call2(Ring.add(F), x, apply(Ring.neg(F), y)), y) by ring
+    rw [r, d0]
+    ring
+  . right
+    have r : x = call2(Ring.add(F), call2(Ring.add(F), x, y), apply(Ring.neg(F), y)) by ring
+    rw [r, s0]
+    ring
+
+-- The only square root of 0 is 0 (helper).
+theorem tkL3ad.field.sq_eq_zero (x : Set)
+  requires xF : x ∈ Ring.carrier(F)
+  requires sq : call2(Ring.mul(F), x, x) = Ring.zero(F)
+  shows x = Ring.zero(F)
+proof
+  have fieldCopy := field
+  obtain ⟨_, isF⟩ := fieldCopy
+  have nzd := IsField.no_zero_divisors with isF
+  cases (nzd with x, xF, x, xF, sq) with h | h
+  . exact h
+  . exact h
+
+end Squares
+
+-- Section: The norm onto the fixed residues
+section NormOnto
+variable (A F p c : Set)
+hypothesis comm : CommRing(A)
+hypothesis field : Field(F)
+hypothesis hom : RingHom(p, A, F)
+hypothesis chom : RingHom(c, A, A)
+
+-- A solution y² = b + q²z² in fixed residues gives a norm (helper).
+theorem tkL3ad.norm.of_squares (j a y z : Set)
+  requires jA : j ∈ Ring.carrier(A)
+  requires jConj : p(c(j)) = apply(Ring.neg(F), p(j))
+  requires yX : y ∈ tkL3adFixedRes(A, F, p, c)
+  requires zX : z ∈ tkL3adFixedRes(A, F, p, c)
+  requires aA : a ∈ Ring.carrier(A)
+  requires squares : call2(Ring.mul(F), y, y) = call2(Ring.add(F), p(a),
+    call2(Ring.mul(F), call2(Ring.mul(F), p(j), p(j)), call2(Ring.mul(F), z, z)))
+  shows ∃ t ∈ Ring.carrier(A), p(call2(Ring.mul(A), c(t), t)) = p(a)
+proof
+  have fc := Field.to_comm_ring with field
+  obtain ⟨yF, u, uA, pu, pcu⟩ := tkL3adFixedRes.membership.forward with yX
+  obtain ⟨zF, v, vA, pv, pcv⟩ := tkL3adFixedRes.membership.forward with zX
+  have tA : call2(Ring.add(A), u, call2(Ring.mul(A), v, j)) ∈ Ring.carrier(A) by typecheck
+  refine ⟨call2(Ring.add(A), u, call2(Ring.mul(A), v, j)), tA, ?_⟩
+  have vj : call2(Ring.mul(A), v, j) ∈ Ring.carrier(A) by typecheck
+  have cu := RingHom.map_mem at c, A, A, u with chom, uA
+  have cv := RingHom.map_mem at c, A, A, v with chom, vA
+  have cj := RingHom.map_mem at c, A, A, j with chom, jA
+  have ct : c(call2(Ring.add(A), u, call2(Ring.mul(A), v, j))) =
+      call2(Ring.add(A), c(u), call2(Ring.mul(A), c(v), c(j)))
+    rw [(RingHom.map_add at c, A, A, u, call2(Ring.mul(A), v, j) with chom, uA, vj),
+      (RingHom.map_mul at c, A, A, v, j with chom, vA, jA)]
+  rw ct
+  have cvj : call2(Ring.mul(A), c(v), c(j)) ∈ Ring.carrier(A) by typecheck
+  have ctA : call2(Ring.add(A), c(u), call2(Ring.mul(A), c(v), c(j))) ∈ Ring.carrier(A) by
+    typecheck
+  rw [(RingHom.map_mul at p, A, F, call2(Ring.add(A), c(u), call2(Ring.mul(A), c(v), c(j))),
+      call2(Ring.add(A), u, call2(Ring.mul(A), v, j)) with hom, ctA, tA),
+    (RingHom.map_add at p, A, F, c(u), call2(Ring.mul(A), c(v), c(j)) with hom, cu, cvj),
+    (RingHom.map_add at p, A, F, u, call2(Ring.mul(A), v, j) with hom, uA, vj),
+    (RingHom.map_mul at p, A, F, c(v), c(j) with hom, cv, cj),
+    (RingHom.map_mul at p, A, F, v, j with hom, vA, jA), pu, pcu, pv, pcv, jConj]
+  have r : call2(Ring.mul(F), call2(Ring.add(F), y, call2(Ring.mul(F), z, apply(Ring.neg(F), p(j)))),
+      call2(Ring.add(F), y, call2(Ring.mul(F), z, p(j)))) =
+      call2(Ring.add(F), call2(Ring.mul(F), y, y), apply(Ring.neg(F),
+        call2(Ring.mul(F), call2(Ring.mul(F), p(j), p(j)), call2(Ring.mul(F), z, z)))) by ring
+  have pa := RingHom.map_mem at p, A, F, a with hom, aA
+  rw [r, squares]
+  ring
+
+-- FiniteField norm surjectivity in the form used by the residue step:
+-- for j with p(c(j)) = −p(j) ≠ 0, every a with p(c(a)) = p(a) has
+-- p(c(t)t) = p(a) for some t.
+theorem tkL3ad.residue.norm_onto (j a : Set)
+  requires finite : Finite(Ring.carrier(F))
+  requires jA : j ∈ Ring.carrier(A)
+  requires jConj : p(c(j)) = apply(Ring.neg(F), p(j))
+  requires jNonzero : p(j) ≠ Ring.zero(F)
+  requires aA : a ∈ Ring.carrier(A)
+  requires fixed : p(c(a)) = p(a)
+  shows ∃ t ∈ Ring.carrier(A), p(call2(Ring.mul(A), c(t), t)) = p(a)
+proof
+  sorry
+
+end NormOnto
