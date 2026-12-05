@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 60 entries.
+Generated from the New.grh audit of the blueprint status commit; 58 entries.
 
 ## GRH.Adelic
 
@@ -38,7 +38,6 @@ Generated from the New.grh audit of the blueprint status commit; 60 entries.
 
 ## GRH.Field
 
-- sorry.GRH.Field.Finite.FiniteField.units_cyclic.3315.1
 - sorry.GRH.Field.Galois.FiniteExtension.primitive_element.3590.1
 
 ## GRH.GLn
@@ -47,13 +46,13 @@ Generated from the New.grh audit of the blueprint status commit; 60 entries.
 - sorry.GRH.GLn.Dual.mixedCartan.exists.96.1
 - sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2857.1
 - sorry.GRH.GLn.SchurModule.l4r.nablaBasis.independent_one.2987.1
-- sorry.GRH.GLn.SchurModule.weylGram.facts.4192.1
-- sorry.GRH.GLn.SchurModule.weylGram.mul_schur.4242.1
-- sorry.GRH.GLn.SchurModule.weylGram.pos_def.4221.1
+- sorry.GRH.GLn.SchurModule.weylGram.facts.4943.1
+- sorry.GRH.GLn.SchurModule.weylGram.mul_schur.4993.1
+- sorry.GRH.GLn.SchurModule.weylGram.pos_def.4972.1
 
 ## GRH.General
 
-- sorry.GRH.General.NumberTheory.ArithFrobenius.exists_smul_sub_pow_mem.1223.1
+- sorry.GRH.General.NumberTheory.ArithFrobenius.tkL1z.complexEmbeddings.fixed_integer.1454.1
 - sorry.GRH.General.NumberTheory.QuadCyclotomicGalois.cyclotomic.irreducible_quad.470.1
 
 ## GRH.LSeries
@@ -67,7 +66,7 @@ Generated from the New.grh audit of the blueprint status commit; 60 entries.
 
 ## GRH.Padic
 
-- sorry.GRH.Padic.Cp.tkL2t.irreducible.newton_segment.286.1
+- sorry.GRH.Padic.Cp.tkL2z.irreducible.integral_coeffs.303.1
 
 ## GRH.Proof.Columns
 
@@ -77,7 +76,7 @@ Generated from the New.grh audit of the blueprint status commit; 60 entries.
 
 ## GRH.Proof.Curve
 
-- sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.exists.238.1
+- sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.exists.413.1
 - sorry.GRH.Proof.Curve.PeriodChoice.p1i.unitIdeal.exists_cm.38.1
 
 ## GRH.Proof.Endgame
@@ -87,10 +86,9 @@ Generated from the New.grh audit of the blueprint status commit; 60 entries.
 ## GRH.Proof.Filling
 
 - sorry.GRH.Proof.Filling.FillingTheorem.Data.poincare_fills_rows.1288.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2h.fillingUnipCutoff.exists.2588.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2i.fillingBesselSystems.exists.2265.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2i.fillingFits.exists.2278.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2i.fillingFrame.exists.2254.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2h.fillingUnipCutoff.exists.2600.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2i.fillingBesselSystems.exists.2277.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2i.fillingFits.exists.2290.1
 
 ## GRH.Proof.Heights
 
