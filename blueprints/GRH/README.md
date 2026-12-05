@@ -615,7 +615,7 @@ graph TD
 | GRH.Proof.Columns.tkC2BudgetArith | 18 | 18 | 0 |
 | GRH.Proof.Columns.tkE2ModuleIndex | 1 | 0 | 1 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
-| GRH.Proof.Curve.ConjugateGenerator | 6 | 4 | 2 |
+| GRH.Proof.Curve.ConjugateGenerator | 7 | 6 | 1 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
 | GRH.Proof.Curve.DepthPairs | 8 | 7 | 1 |
 | GRH.Proof.Curve.FormalParameter | 3 | 1 | 2 |
@@ -624,6 +624,7 @@ graph TD
 | GRH.Proof.Curve.JetDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.KatzDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.LiveSum | 13 | 13 | 0 |
+| GRH.Proof.Curve.p1wIdeleIndex | 3 | 3 | 0 |
 | GRH.Proof.Curve.PeriodChoice | 5 | 4 | 1 |
 | GRH.Proof.Curve.PeriodDefs | 8 | 7 | 1 |
 | GRH.Proof.Curve.RootsSplit | 42 | 42 | 0 |
@@ -704,7 +705,7 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 70 | 63 | 7 |
+| GRH.Proof.Trace.GoodIdempotent | 71 | 64 | 7 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 32 | 32 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
@@ -767,5 +768,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17635** | **14006** | **3629** |
+| **total** | **17640** | **14012** | **3628** |
 <!-- /blueprint-status -->
