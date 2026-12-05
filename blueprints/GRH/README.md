@@ -539,7 +539,7 @@ graph TD
 | GRH.GLn.MinorWeight | 9 | 9 | 0 |
 | GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 174 | 161 | 13 |
+| GRH.GLn.SchurModule | 214 | 202 | 12 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -689,7 +689,8 @@ graph TD
 | GRH.Proof.Filling.p2sProductSums | 12 | 12 | 0 |
 | GRH.Proof.Filling.p2sWeylPlaces | 24 | 24 | 0 |
 | GRH.Proof.Filling.p2tBesselUnitary | 8 | 8 | 0 |
-| GRH.Proof.Filling.PoincareSeries | 193 | 190 | 3 |
+| GRH.Proof.Filling.p2uCountableCutoff | 14 | 14 | 0 |
+| GRH.Proof.Filling.PoincareSeries | 244 | 240 | 4 |
 | GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -703,7 +704,7 @@ graph TD
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
-| GRH.Proof.Rows.RowVolume | 15 | 11 | 4 |
+| GRH.Proof.Rows.RowVolume | 16 | 12 | 4 |
 | GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
@@ -790,5 +791,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **18758** | **15197** | **3561** |
+| **total** | **18864** | **15303** | **3561** |
 <!-- /blueprint-status -->
