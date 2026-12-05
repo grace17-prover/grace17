@@ -440,7 +440,7 @@ graph TD
 | GRH.DiscreteSeries.WeylTrace | 1 | 0 | 1 |
 | GRH.EulerMaclaurin | 51 | 51 | 0 |
 | GRH.Exp | 217 | 217 | 0 |
-| GRH.Field.Finite | 157 | 151 | 6 |
+| GRH.Field.Finite | 157 | 152 | 5 |
 | GRH.Field.Galois | 222 | 210 | 12 |
 | GRH.Field.InfiniteGalois | 29 | 21 | 8 |
 | GRH.Fourier.Euclidean | 26 | 0 | 26 |
@@ -483,6 +483,7 @@ graph TD
 | GRH.General.Geometry.TensorPowers | 13 | 0 | 13 |
 | GRH.General.Groups.ArtinDefs | 18 | 0 | 18 |
 | GRH.General.Groups.CompactMean | 14 | 0 | 14 |
+| GRH.General.Groups.ExponentElement | 9 | 9 | 0 |
 | GRH.General.Groups.ResidualIrreducibility | 1 | 0 | 1 |
 | GRH.General.Groups.ValuationPair | 22 | 0 | 22 |
 | GRH.General.Groups.VirtualCharacters | 25 | 0 | 25 |
@@ -501,7 +502,7 @@ graph TD
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
-| GRH.General.NumberTheory.ArithFrobenius | 17 | 16 | 1 |
+| GRH.General.NumberTheory.ArithFrobenius | 38 | 37 | 1 |
 | GRH.General.NumberTheory.ClassPigeonhole | 7 | 7 | 0 |
 | GRH.General.NumberTheory.CoefficientBox | 1 | 1 | 0 |
 | GRH.General.NumberTheory.Embeddings | 5 | 0 | 5 |
@@ -527,7 +528,7 @@ graph TD
 | GRH.GLn.MinorWeight | 9 | 9 | 0 |
 | GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 88 | 70 | 18 |
+| GRH.GLn.SchurModule | 99 | 82 | 17 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -588,7 +589,7 @@ graph TD
 | GRH.NumberField.Discriminant | 29 | 13 | 16 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
 | GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
-| GRH.Padic.Cp | 55 | 38 | 17 |
+| GRH.Padic.Cp | 59 | 41 | 18 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
@@ -607,22 +608,22 @@ graph TD
 | GRH.Polynomial.Univariate | 154 | 154 | 0 |
 | GRH.Proof.Columns.ChainValuation | 17 | 13 | 4 |
 | GRH.Proof.Columns.ColumnDefs | 3 | 3 | 0 |
-| GRH.Proof.Columns.JetExponentBound | 48 | 46 | 2 |
+| GRH.Proof.Columns.JetExponentBound | 7 | 0 | 7 |
 | GRH.Proof.Columns.LocalStatement | 5 | 0 | 5 |
 | GRH.Proof.Columns.MarkedPrimeType | 1 | 0 | 1 |
-| GRH.Proof.Columns.SizeEstimates | 46 | 45 | 1 |
+| GRH.Proof.Columns.SizeEstimates | 41 | 39 | 2 |
 | GRH.Proof.Columns.tkC2BudgetArith | 18 | 18 | 0 |
 | GRH.Proof.Columns.tkE2ModuleIndex | 1 | 0 | 1 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
-| GRH.Proof.Curve.ConjugateGenerator | 4 | 2 | 2 |
+| GRH.Proof.Curve.ConjugateGenerator | 6 | 4 | 2 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
-| GRH.Proof.Curve.DepthPairs | 3 | 0 | 3 |
+| GRH.Proof.Curve.DepthPairs | 8 | 7 | 1 |
 | GRH.Proof.Curve.FormalParameter | 3 | 1 | 2 |
-| GRH.Proof.Curve.FrameSections | 3 | 0 | 3 |
+| GRH.Proof.Curve.FrameSections | 3 | 1 | 2 |
 | GRH.Proof.Curve.IntegralVacuum | 4 | 1 | 3 |
 | GRH.Proof.Curve.JetDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.KatzDivisibility | 1 | 0 | 1 |
-| GRH.Proof.Curve.LiveSum | 1 | 0 | 1 |
+| GRH.Proof.Curve.LiveSum | 13 | 13 | 0 |
 | GRH.Proof.Curve.PeriodChoice | 5 | 4 | 1 |
 | GRH.Proof.Curve.PeriodDefs | 8 | 7 | 1 |
 | GRH.Proof.Curve.RootsSplit | 42 | 42 | 0 |
@@ -708,7 +709,7 @@ graph TD
 | GRH.Proof.Trace.RowHarmonics | 32 | 32 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
 | GRH.Proof.Trace.tkP1dPick | 5 | 5 | 0 |
-| GRH.Proof.Trace.tkVHecke | 2 | 0 | 2 |
+| GRH.Proof.Trace.tkVHecke | 2 | 1 | 1 |
 | GRH.Proof.Trace.tkVLiftBase | 0 | 0 | 0 |
 | GRH.Scheme.Basic | 63 | 12 | 51 |
 | GRH.Scheme.Morphisms | 56 | 0 | 56 |
@@ -766,5 +767,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17617** | **13988** | **3629** |
+| **total** | **17635** | **14006** | **3629** |
 <!-- /blueprint-status -->
