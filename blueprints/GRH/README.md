@@ -329,20 +329,21 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 79 | 70 | 9 |
+| GRH.Adelic.QuotientMeasure | 113 | 107 | 6 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
 | GRH.Adelic.QuotientMeasure.Unimodular | 19 | 0 | 19 |
 | GRH.Adelic.Reduction.Defs | 6 | 0 | 6 |
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
-| GRH.Adelic.Reduction.MinkowskiSecond | 18 | 0 | 18 |
+| GRH.Adelic.Reduction.MinkowskiSecond | 17 | 0 | 17 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
 | GRH.Adelic.Unitary.CongruenceLevel | 52 | 37 | 15 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
 | GRH.Adelic.Unitary.SpaceDefs | 36 | 26 | 10 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
-| GRH.Adelic.Witt.SpaceOperations | 14 | 3 | 11 |
+| GRH.Adelic.Witt.SpaceOperations | 17 | 8 | 9 |
+| GRH.Adelic.Witt.tkL3abBlockDiag | 2 | 2 | 0 |
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
 | GRH.Algebra.Completion | 75 | 50 | 25 |
 | GRH.Algebra.Divisibility | 108 | 108 | 0 |
@@ -414,8 +415,12 @@ graph TD
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
 | GRH.ClassField.LocalDuality | 16 | 0 | 16 |
 | GRH.ClassField.Places | 25 | 0 | 25 |
-| GRH.ClassField.SplittingChar | 65 | 42 | 23 |
+| GRH.ClassField.SplittingChar | 66 | 44 | 22 |
 | GRH.ClassField.TameCharacters | 6 | 0 | 6 |
+| GRH.ClassField.tkL3abNormUnits | 5 | 5 | 0 |
+| GRH.ClassField.tkL3acLocalNorm | 21 | 21 | 0 |
+| GRH.ClassField.tkL3adLocalResidue | 4 | 4 | 0 |
+| GRH.ClassField.tkL3adResidueNorm | 6 | 6 | 0 |
 | GRH.ClassField.tkL3zHilbert90 | 9 | 9 | 0 |
 | GRH.CM.CurveTheta | 15 | 0 | 15 |
 | GRH.CM.FormalGroup | 6 | 0 | 6 |
@@ -529,6 +534,7 @@ graph TD
 | GRH.General.NumberTheory.ReducedForms | 5 | 5 | 0 |
 | GRH.General.NumberTheory.SplitArith | 1 | 1 | 0 |
 | GRH.General.NumberTheory.StableLattice | 9 | 0 | 9 |
+| GRH.General.NumberTheory.TotientPrimeMul | 6 | 6 | 0 |
 | GRH.General.NumberTheory.UpsilonValues | 5 | 0 | 5 |
 | GRH.General.NumberTheory.Valuation | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
@@ -608,7 +614,7 @@ graph TD
 | GRH.NumberField.Dedekind | 164 | 141 | 23 |
 | GRH.NumberField.Discriminant | 29 | 14 | 15 |
 | GRH.NumberField.Places | 182 | 163 | 19 |
-| GRH.NumberField.QuadCyclotomicSplitting | 13 | 11 | 2 |
+| GRH.NumberField.QuadCyclotomicSplitting | 25 | 23 | 2 |
 | GRH.Padic.Cp | 60 | 43 | 17 |
 | GRH.Padic.Cp.TkL2aaIntegral | 56 | 56 | 0 |
 | GRH.Padic.Cp.TkL2aaLimits | 4 | 4 | 0 |
@@ -715,7 +721,8 @@ graph TD
 | GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
-| GRH.Proof.Seesaw.BesselGeneric | 35 | 34 | 1 |
+| GRH.Proof.Seesaw.BesselGeneric | 35 | 35 | 0 |
+| GRH.Proof.Seesaw.CentralTranslate | 52 | 51 | 1 |
 | GRH.Proof.Seesaw.ColumnLevel | 17 | 17 | 0 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 85 | 85 | 0 |
@@ -763,12 +770,13 @@ graph TD
 | GRH.Topology.Compactness | 101 | 93 | 8 |
 | GRH.Topology.Density | 6 | 6 | 0 |
 | GRH.Topology.Filters | 117 | 117 | 0 |
-| GRH.Topology.Groups | 83 | 61 | 22 |
+| GRH.Topology.Groups | 83 | 62 | 21 |
 | GRH.Topology.Induced | 6 | 6 | 0 |
 | GRH.Topology.MatrixMaps | 37 | 37 | 0 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
 | GRH.Topology.Subspaces | 10 | 10 | 0 |
 | GRH.Topology.Sums | 138 | 137 | 1 |
+| GRH.Topology.tkL3abDiscreteFinite | 8 | 8 | 0 |
 | GRH.Topology.Tychonoff | 12 | 12 | 0 |
 | GRH.Topology.Units | 35 | 35 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
@@ -798,5 +806,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **19294** | **15745** | **3549** |
+| **total** | **19447** | **15906** | **3541** |
 <!-- /blueprint-status -->
