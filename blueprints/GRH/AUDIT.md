@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 53 entries.
+Generated from the New.grh audit of the blueprint status commit; 50 entries.
 
 ## GRH.Adelic
 
@@ -37,19 +37,14 @@ Generated from the New.grh audit of the blueprint status commit; 53 entries.
 
 - sorry.GRH.GLn.Branching.branchingMatrix.exists.281.1
 - sorry.GRH.GLn.Dual.mixedCartan.exists.96.1
-- sorry.GRH.GLn.SchurModule.fockPairing.rowSubst.4190.1
-- sorry.GRH.GLn.SchurModule.fockPairing.toPoly_nablaBasis.5505.1
-- sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2891.1
-- sorry.GRH.GLn.SchurModule.l4r.nablaBasis.independent_one.3021.1
-- sorry.GRH.GLn.SchurModule.weylGram.unique_expansion.5453.1
+- sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2897.1
+- sorry.GRH.GLn.SchurModule.l4r.nablaBasis.independent_one.3027.1
+- sorry.GRH.GLn.SchurModule.l4w.fockPairing.toPoly_weylEval.5807.1
+- sorry.GRH.GLn.SchurModule.l4w.weylGram.kernel_expansion.4922.1
 
 ## GRH.General
 
 - sorry.GRH.General.NumberTheory.QuadCyclotomicGalois.cyclotomic.irreducible_quad.470.1
-
-## GRH.LSeries
-
-- sorry.GRH.LSeries.TkL2vPoisson.tkL2v.poisson_summation.99.1
 
 ## GRH.NumberField
 
@@ -61,7 +56,6 @@ Generated from the New.grh audit of the blueprint status commit; 53 entries.
 
 - sorry.GRH.Proof.Columns.LocalStatement.chainBmu.exists_divisible.161.1
 - sorry.GRH.Proof.Columns.LocalStatement.chainBmu.normSq_le.135.1
-- sorry.GRH.Proof.Columns.tkE2ModuleIndex.IndexDvd.sup_translates.53.1
 
 ## GRH.Proof.Curve
 
@@ -75,9 +69,9 @@ Generated from the New.grh audit of the blueprint status commit; 53 entries.
 ## GRH.Proof.Filling
 
 - sorry.GRH.Proof.Filling.FillingTheorem.Data.poincare_fills_rows.1288.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2h.fillingUnipCutoff.exists.2600.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2i.fillingBesselSystems.exists.2277.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2i.fillingFits.exists.2290.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2h.fillingUnipCutoff.exists.2602.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2i.fillingBesselSystems.exists.2279.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2i.fillingFits.exists.2292.1
 
 ## GRH.Proof.Heights
 
