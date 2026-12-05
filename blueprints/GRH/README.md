@@ -553,10 +553,13 @@ graph TD
 | GRH.LSeries.Completed | 98 | 73 | 25 |
 | GRH.LSeries.Dirichlet | 251 | 248 | 3 |
 | GRH.LSeries.NonVanishing | 81 | 80 | 1 |
+| GRH.LSeries.TkL2abFourier | 61 | 61 | 0 |
+| GRH.LSeries.TkL2abPoisson | 34 | 34 | 0 |
+| GRH.LSeries.TkL2abUnfold | 45 | 45 | 0 |
 | GRH.LSeries.TkL2cEuler | 22 | 22 | 0 |
 | GRH.LSeries.TkL2pMellinBounds | 22 | 22 | 0 |
 | GRH.LSeries.TkL2uIntSums | 30 | 30 | 0 |
-| GRH.LSeries.TkL2vPoisson | 107 | 106 | 1 |
+| GRH.LSeries.TkL2vPoisson | 105 | 105 | 0 |
 | GRH.LSeries.TkL4Mellin | 1 | 1 | 0 |
 | GRH.LSeries.Values | 33 | 19 | 14 |
 | GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
@@ -589,7 +592,9 @@ graph TD
 | GRH.NumberField.Discriminant | 29 | 14 | 15 |
 | GRH.NumberField.Places | 120 | 98 | 22 |
 | GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
-| GRH.Padic.Cp | 59 | 41 | 18 |
+| GRH.Padic.Cp | 60 | 43 | 17 |
+| GRH.Padic.Cp.TkL2aaIntegral | 56 | 56 | 0 |
+| GRH.Padic.Cp.TkL2aaLimits | 4 | 4 | 0 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
@@ -767,5 +772,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17752** | **14139** | **3613** |
+| **total** | **17951** | **14340** | **3611** |
 <!-- /blueprint-status -->
