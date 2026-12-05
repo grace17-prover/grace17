@@ -607,10 +607,10 @@ graph TD
 | GRH.Polynomial.Univariate | 154 | 154 | 0 |
 | GRH.Proof.Columns.ChainValuation | 17 | 13 | 4 |
 | GRH.Proof.Columns.ColumnDefs | 3 | 3 | 0 |
-| GRH.Proof.Columns.JetExponentBound | 7 | 0 | 7 |
+| GRH.Proof.Columns.JetExponentBound | 48 | 46 | 2 |
 | GRH.Proof.Columns.LocalStatement | 5 | 0 | 5 |
 | GRH.Proof.Columns.MarkedPrimeType | 1 | 0 | 1 |
-| GRH.Proof.Columns.SizeEstimates | 41 | 39 | 2 |
+| GRH.Proof.Columns.SizeEstimates | 46 | 45 | 1 |
 | GRH.Proof.Columns.tkC2BudgetArith | 18 | 18 | 0 |
 | GRH.Proof.Columns.tkE2ModuleIndex | 1 | 0 | 1 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
@@ -667,7 +667,8 @@ graph TD
 | GRH.Proof.Filling.FillingTheorem | 33 | 32 | 1 |
 | GRH.Proof.Filling.p2oRamifyingInsert | 17 | 17 | 0 |
 | GRH.Proof.Filling.p2pGramTools | 21 | 21 | 0 |
-| GRH.Proof.Filling.PoincareSeries | 49 | 44 | 5 |
+| GRH.Proof.Filling.p2qBesselFrame | 34 | 34 | 0 |
+| GRH.Proof.Filling.PoincareSeries | 49 | 45 | 4 |
 | GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -765,5 +766,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17537** | **13901** | **3636** |
+| **total** | **17617** | **13988** | **3629** |
 <!-- /blueprint-status -->
