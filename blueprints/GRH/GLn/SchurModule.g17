@@ -27,6 +27,10 @@
 -- bordering), Hook.lean's map_nablaBasis_eq_mul_weylEval and
 -- schur_one_row_eq_symPowMatrix, and Gram.lean's
 -- PolyRep.weylGram_eq_submatrix (relabelling the places).
+-- The Gram matrix facts rest on its well-definedness (weylGram.unique_expansion,
+-- the source's invFun of nablaCombination), fockPairing_toPoly_nablaBasis and
+-- fockPairing_rowSubst; the hook number is positive since the highest weight
+-- polynomial is the minor product of the superstandard filling (l4v helpers).
 -- Encoding. See GRH.GLn.Tableaux. Statements over "every commutative
 -- ring" quantify over ring records R with CommRing(R). A family of
 -- matrices is a function on Φ; familyMul multiplies placewise.
@@ -38,6 +42,36 @@
 module GRH.GLn.SchurModule
 import GRH.GLn.DetRegular
 import GRH.GLn.MinorWeight
+
+-- A non-negative plus a positive integer is positive (l4v).
+theorem l4v.integer.pos_add (x y : Integer)
+  requires nonneg : IntegerNonnegative(x)
+  requires pos : IntegerPositive(y)
+  shows IntegerPositive(call2(integerAdd, x, y))
+proof
+  have m1 := (IntegerPositive.iff_sub_one at y).forward with pos
+  have s := IntegerNonnegative.add at x, y - 1 with nonneg, m1
+  have e : x + (y - 1) = (x + y) - 1 by ring
+  rw e at s
+  have p := (IntegerPositive.iff_sub_one at x + y).backward with s
+  rw integerAddValue.notation
+  exact p
+
+-- The cast of a positive integer into a ring of characteristic zero is
+-- non-zero (l4v).
+theorem l4v.intCast.positive_ne_zero (R z : Set)
+  requires ring : CommRing(R)
+  requires charZero : ∀ j ∈ ℕ, j ≠ (0:N) → natCast(R, j) ≠ Ring.zero(R)
+  requires pos : IntegerPositive(z)
+  shows intCastMap(R)(z) ≠ Ring.zero(R)
+proof
+  obtain ⟨k, kNat, eq⟩ := pos
+  have kk : Nat(k) by exact kNat
+  rw eq
+  rw (intCastMap.of_nat at R, k + 1 with ring)
+  have ne : k + 1 ≠ 0 by arith
+  have kp : k + 1 ∈ ℕ by typecheck
+  exact charZero with kp, ne
 
 section SchurModule
 notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
@@ -4925,6 +4959,1718 @@ def fockBasisMatrix (Φ n κ : Set) : Set :=
       nablaBasis(integerRing, Φ, n, κ, snd(q)))) |
     q ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ) }
 
+-- Helpers for the hook positivity (l4v): integer sums and products.
+-- A finite sum of non-negative integers is non-negative.
+theorem l4v.intSum.nonneg (V w : Set)
+  requires finite : Finite(V)
+  requires weights : w : V → ℤ
+  requires nonneg : ∀ i ∈ V, IntegerNonnegative(w(i))
+  shows IntegerNonnegative(finiteRingSum(V, ℤ, integerAdd, integerZero, integerNeg,
+    integerMul, integerOne, w))
+proof
+  have ir := integerRing.comm_ring at (0:N)
+  have parts := CommRing.parts with ir.left
+  have ic : IsCommRing(ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne)
+    simp [integerRing, Ring.mk.carrier, Ring.mk.add, Ring.mk.zero, Ring.mk.neg, Ring.mk.mul, Ring.mk.one] at parts
+    exact parts
+  have rel := FunctionBetween.relation with weights
+  have whole := restrict.whole at w, V, ℤ with rel
+  rw ← whole
+  induction finite with H a
+  | empty =>
+    have eS : ∅ ⊆ V
+      intros x hx
+      exfalso
+      exact empty.membership with hx
+    have wE := restrict.domain_function at w, V, ℤ, ∅ with weights, eS
+    have e := finiteRingSum.empty at ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, ∅) with ic, wE
+    rw e
+    exact IntegerNonnegative.zero
+  | insert using ih =>
+    have asInsert : H ∪ {a} = insert(a, H)
+      unfold insert
+      exact union2.commutative at H, {a}
+    rw asInsert
+    have sub : insert(a, H) ⊆ V
+      intros x hx
+      have c := FiniteSet.insert.membership.forward with hx
+      cases c with xa | xH
+      . rw xa
+        exact aMember
+      . exact HSubset with x, xH
+    have step := finiteRingSum.insert_restrict at H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, w, V, a with ic, HFinite, weights, sub, aFresh
+    rw step
+    have HV : H ⊆ V
+      intros x hx
+      exact sub with x, (insert.contains with hx)
+    have wH := restrict.domain_function at w, V, ℤ, H with weights, HV
+    have sH := finiteRingSum.closed at H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H) with ic, HFinite, wH
+    have wa := FunctionBetween.apply_closed with weights, aMember
+    have nt := integerAddValue.notation at finiteRingSum(H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H)), w(a)
+    rw nt
+    have na := nonneg with a, aMember
+    exact IntegerNonnegative.add at finiteRingSum(H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H)), w(a) with ih, na
+
+-- A finite product of positive integers is positive.
+theorem l4v.intProduct.pos (V w : Set)
+  requires finite : Finite(V)
+  requires weights : w : V → ℤ
+  requires pos : ∀ i ∈ V, IntegerPositive(w(i))
+  shows IntegerPositive(finiteRingProduct(V, ℤ, integerAdd, integerZero, integerNeg,
+    integerMul, integerOne, w))
+proof
+  have ir := integerRing.comm_ring at (0:N)
+  have parts := CommRing.parts with ir.left
+  have ic : IsCommRing(ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne)
+    simp [integerRing, Ring.mk.carrier, Ring.mk.add, Ring.mk.zero, Ring.mk.neg, Ring.mk.mul, Ring.mk.one] at parts
+    exact parts
+  have rel := FunctionBetween.relation with weights
+  have whole := restrict.whole at w, V, ℤ with rel
+  rw ← whole
+  induction finite with H a
+  | empty =>
+    have eS : ∅ ⊆ V
+      intros x hx
+      exfalso
+      exact empty.membership with hx
+    have wE := restrict.domain_function at w, V, ℤ, ∅ with weights, eS
+    have e := finiteRingProduct.empty at ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, ∅) with ic, wE
+    rw e
+    have p1 := IntegerPositive.ofNat_add_one at (0:N)
+    have e01 : (0:N) + 1 = (1:N) by arith
+    rw e01 at p1
+    rw integerOfNat.one at p1
+    exact p1
+  | insert using ih =>
+    have asInsert : H ∪ {a} = insert(a, H)
+      unfold insert
+      exact union2.commutative at H, {a}
+    rw asInsert
+    have sub : insert(a, H) ⊆ V
+      intros x hx
+      have c := FiniteSet.insert.membership.forward with hx
+      cases c with xa | xH
+      . rw xa
+        exact aMember
+      . exact HSubset with x, xH
+    have wI := restrict.domain_function at w, V, ℤ, insert(a, H) with weights, sub
+    have step := finiteRingProduct.insert at H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, insert(a, H)), a with ic, HFinite, wI, aFresh
+    have inner : H ⊆ insert(a, H)
+      intros x hx
+      exact insert.contains with hx
+    have nested := restrict.nested at w, H, insert(a, H) with inner
+    have self := insert.self at a, H
+    have value := restrict.domain_apply at w, V, ℤ, insert(a, H), a with weights, sub, self
+    rw [step, nested, value]
+    have HV : H ⊆ V
+      intros x hx
+      exact sub with x, (insert.contains with hx)
+    have wH := restrict.domain_function at w, V, ℤ, H with weights, HV
+    have sH := finiteRingProduct.closed at H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H) with ic, HFinite, wH
+    have wa := FunctionBetween.apply_closed with weights, aMember
+    have nt := integerMulValue.notation at finiteRingProduct(H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H)), w(a)
+    rw nt
+    have pa := pos with a, aMember
+    exact IntegerPositive.mul at finiteRingProduct(H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H)), w(a) with ih, pa
+
+-- A non-zero natural number is a positive integer.
+theorem l4v.integerOfNat.pos (N : Nat)
+  requires nonzero : N ≠ (0:N)
+  shows IntegerPositive(integerOfNat(N))
+proof
+  have alternatives := natural.zero_or_successor at N
+  cases alternatives with zero | successor
+  . exfalso
+    exact nonzero with zero
+  . obtain ⟨k, kNat, eq⟩ := successor
+    have e : k + 1 = succ(k) by arith
+    rw [eq, ← e]
+    exact IntegerPositive.ofNat_add_one at k
+
+-- Helpers for the Gram matrix facts (l4v): bilinearity of the Fock pairing,
+-- the Gram well-definedness, Fock duality and hook positivity.
+-- The family j ↦ ⟨P, F_j⟩.
+def l4vPairWith (R I P V F : Set) : Set := { (j, fockPairing(R, I, P, F(j))) | j ∈ V }
+
+-- The grid (m, j) ↦ m! P(m) F_j(m) on the monomials S.
+def l4vJetRow (R I P F m V : Set) : Set :=
+  { (j, call2(Ring.mul(R), schurMonomialFactorial(R, I, m),
+      call2(Ring.mul(R), P(m), F(j)(m)))) | j ∈ V }
+
+def l4vJetGrid (R I P V F S : Set) : Set := { (m, l4vJetRow(R, I, P, F, m, V)) | m ∈ S }
+
+theorem l4v.pairWith.apply (R I P V F j : Set)
+  requires hj : j ∈ V
+  shows l4vPairWith(R, I, P, V, F)(j) = fockPairing(R, I, P, F(j))
+proof
+  have shape : ∀ p0 ∈ l4vPairWith(R, I, P, V, F), ∃ a0 ∈ V, ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [l4vPairWith] at hp
+    obtain ⟨q, qIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨q, qIn, fockPairing(R, I, P, F(q)), rfl⟩
+  have total : ∀ a0 ∈ V, ∃ b0, (a0, b0) ∈ l4vPairWith(R, I, P, V, F)
+    intros a0 aIn
+    refine ⟨fockPairing(R, I, P, F(a0)), ?_⟩
+    simp [l4vPairWith]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4vPairWith(R, I, P, V, F) →
+      (a0, c0) ∈ l4vPairWith(R, I, P, V, F) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4vPairWith] at ab
+    simp [l4vPairWith] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (j, fockPairing(R, I, P, F(j))) ∈ l4vPairWith(R, I, P, V, F)
+    simp [l4vPairWith]
+  exact tkF.graph.apply with shape, total, functional, hj, mapped
+
+theorem l4v.jetRow.apply (R I P F m V j : Set)
+  requires hj : j ∈ V
+  shows l4vJetRow(R, I, P, F, m, V)(j) = call2(Ring.mul(R), schurMonomialFactorial(R, I, m),
+      call2(Ring.mul(R), P(m), F(j)(m)))
+proof
+  have shape : ∀ p0 ∈ l4vJetRow(R, I, P, F, m, V), ∃ a0 ∈ V, ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [l4vJetRow] at hp
+    obtain ⟨q, qIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨q, qIn, call2(Ring.mul(R), schurMonomialFactorial(R, I, m),
+      call2(Ring.mul(R), P(m), F(q)(m))), rfl⟩
+  have total : ∀ a0 ∈ V, ∃ b0, (a0, b0) ∈ l4vJetRow(R, I, P, F, m, V)
+    intros a0 aIn
+    refine ⟨call2(Ring.mul(R), schurMonomialFactorial(R, I, m),
+      call2(Ring.mul(R), P(m), F(a0)(m))), ?_⟩
+    simp [l4vJetRow]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4vJetRow(R, I, P, F, m, V) →
+      (a0, c0) ∈ l4vJetRow(R, I, P, F, m, V) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4vJetRow] at ab
+    simp [l4vJetRow] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (j, call2(Ring.mul(R), schurMonomialFactorial(R, I, m),
+      call2(Ring.mul(R), P(m), F(j)(m)))) ∈ l4vJetRow(R, I, P, F, m, V)
+    simp [l4vJetRow]
+  exact tkF.graph.apply with shape, total, functional, hj, mapped
+
+theorem l4v.jetGrid.apply (R I P V F S m : Set)
+  requires hm : m ∈ S
+  shows l4vJetGrid(R, I, P, V, F, S)(m) = l4vJetRow(R, I, P, F, m, V)
+proof
+  have shape : ∀ p0 ∈ l4vJetGrid(R, I, P, V, F, S), ∃ a0 ∈ S, ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [l4vJetGrid] at hp
+    obtain ⟨q, qIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨q, qIn, l4vJetRow(R, I, P, F, q, V), rfl⟩
+  have total : ∀ a0 ∈ S, ∃ b0, (a0, b0) ∈ l4vJetGrid(R, I, P, V, F, S)
+    intros a0 aIn
+    refine ⟨l4vJetRow(R, I, P, F, a0, V), ?_⟩
+    simp [l4vJetGrid]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4vJetGrid(R, I, P, V, F, S) →
+      (a0, c0) ∈ l4vJetGrid(R, I, P, V, F, S) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4vJetGrid] at ab
+    simp [l4vJetGrid] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (m, l4vJetRow(R, I, P, F, m, V)) ∈ l4vJetGrid(R, I, P, V, F, S)
+    simp [l4vJetGrid]
+  exact tkF.graph.apply with shape, total, functional, hm, mapped
+
+-- The Fock pairing as the jet sum over the support of its first argument.
+theorem l4v.fockPairing.on_support (R I P Q : Set)
+  requires ring : CommRing(R)
+  requires hP : P ∈ Ring.carrier(polynomialRing(R, I))
+  requires hQ : Q ∈ Ring.carrier(polynomialRing(R, I))
+  shows fockPairing(R, I, P, Q) =
+      ringSumOver(R, mvSupport(R, I, P), l4uJetTermsOn(R, I, P, Q, mvSupport(R, I, P))) ∧
+    fockPairing(R, I, P, Q) ∈ Ring.carrier(R)
+proof
+  have polys := polynomialRing.comm_ring at R, I with ring
+  have finS := mvSupport.finite at R, I, P with ring, polys, hP
+  have sub : mvSupport(R, I, P) ⊆ mvSupport(R, I, P)
+    intros x hx
+    exact hx
+  have mono : mvSupport(R, I, P) ⊆ monomials(I)
+    intros x hx
+    unfold mvSupport at hx
+    exact functionSupport.subset at P, monomials(I), Ring.zero(R) with hx
+  have hQV : ∀ m ∈ mvSupport(R, I, P), Q(m) ∈ Ring.carrier(R)
+    intros m hm
+    exact polynomialRing.coefficient_mem at R, I, Q, m with ring, polys, hQ, (mono with hm)
+  have e := l4u.fockJet.superset at R, I, P, Q, mvSupport(R, I, P)
+    with ring, hP, finS, sub, mono, hQV
+  obtain ⟨fn, _⟩ := l4u.jetTermsOn.function at R, I, P, Q, mvSupport(R, I, P)
+    with ring, hP, mono, hQV
+  have vals : ∀ m ∈ mvSupport(R, I, P),
+      l4uJetTermsOn(R, I, P, Q, mvSupport(R, I, P))(m) ∈ Ring.carrier(R)
+    intros m hm
+    exact FunctionBetween.apply_closed with fn, hm
+  have mem := l4n.ringSumOver.member at R, mvSupport(R, I, P),
+    l4uJetTermsOn(R, I, P, Q, mvSupport(R, I, P)) with ring, finS, vals
+  unfold fockPairing
+  rw e
+  exact ⟨rfl, mem⟩
+
+-- ZerosCostDegree.lean, fockPairing (a bilinear form): ⟨P, Σ_j F_j⟩ =
+-- Σ_j ⟨P, F_j⟩.
+theorem l4v.fockPairing.sum_right (R I P V F : Set)
+  requires ring : CommRing(R)
+  requires hP : P ∈ Ring.carrier(polynomialRing(R, I))
+  requires finite : Finite(V)
+  requires family : F : V → Ring.carrier(polynomialRing(R, I))
+  shows fockPairing(R, I, P, ringSumOver(polynomialRing(R, I), V, F)) =
+    ringSumOver(R, V, l4vPairWith(R, I, P, V, F))
+proof
+  have polys := polynomialRing.comm_ring at R, I with ring
+  have finS := mvSupport.finite at R, I, P with ring, polys, hP
+  have mono : mvSupport(R, I, P) ⊆ monomials(I)
+    intros x hx
+    unfold mvSupport at hx
+    exact functionSupport.subset at P, monomials(I), Ring.zero(R) with hx
+  have Fval : ∀ j ∈ V, F(j) ∈ Ring.carrier(polynomialRing(R, I))
+    intros j hj
+    exact FunctionBetween.apply_closed with family, hj
+  have sumIn := l4n.ringSumOver.member at polynomialRing(R, I), V, F with polys, finite, Fval
+  obtain ⟨left, _⟩ := l4v.fockPairing.on_support at R, I, P, ringSumOver(polynomialRing(R, I), V, F)
+    with ring, hP, sumIn
+  have sumEq := l4n.ringSumOver.eq_finiteRingSum at polynomialRing(R, I), V, F
+    with polys, finite, family
+  have gridIn : ∀ m ∈ mvSupport(R, I, P), ∀ j ∈ V,
+      l4vJetGrid(R, I, P, V, F, mvSupport(R, I, P))(m)(j) ∈ Ring.carrier(R)
+    intros m hm j hj
+    have mI := mono with hm
+    have f := l4u.schurMonomialFactorial.mem at R, I, m with ring, mI
+    have pm := polynomialRing.coefficient_mem at R, I, P, m with ring, polys, hP, mI
+    have fj := Fval with j, hj
+    have fjm := polynomialRing.coefficient_mem at R, I, F(j), m with ring, polys, fj, mI
+    rw [(l4v.jetGrid.apply at R, I, P, V, F, mvSupport(R, I, P), m with hm),
+      (l4v.jetRow.apply at R, I, P, F, m, V, j with hj)]
+    typecheck
+  have sumV : ∀ m ∈ mvSupport(R, I, P), ringSumOver(polynomialRing(R, I), V, F)(m) ∈ Ring.carrier(R)
+    intros m hm
+    exact polynomialRing.coefficient_mem at R, I, ringSumOver(polynomialRing(R, I), V, F), m
+      with ring, polys, sumIn, (mono with hm)
+  have rows : ∀ m ∈ mvSupport(R, I, P),
+      l4uJetTermsOn(R, I, P, ringSumOver(polynomialRing(R, I), V, F), mvSupport(R, I, P))(m) =
+      l4nRowSums(R, V, l4vJetGrid(R, I, P, V, F, mvSupport(R, I, P)), mvSupport(R, I, P))(m)
+    intros m hm
+    have mI := mono with hm
+    have f := l4u.schurMonomialFactorial.mem at R, I, m with ring, mI
+    have pm := polynomialRing.coefficient_mem at R, I, P, m with ring, polys, hP, mI
+    obtain ⟨cF, cV⟩ := tkJ.mv_coefficient_family at R, I, V, F, m
+      with ring, polys, family, mI
+    have coeff := mvCoeff.sum at R, I, V, F, m with ring, polys, finite, family, mI
+    unfold mvCoeff at coeff
+    have cEq := l4n.ringSumOver.eq_finiteRingSum at R, V, coefficientFamily(R, V, F, m)
+      with ring, finite, cF
+    have cVal : ∀ j ∈ V, coefficientFamily(R, V, F, m)(j) ∈ Ring.carrier(R)
+      intros j hj
+      exact FunctionBetween.apply_closed with cF, hj
+    have prodIn : call2(Ring.mul(R), schurMonomialFactorial(R, I, m), P(m)) ∈ Ring.carrier(R)
+      by typecheck
+    have rowEq : ∀ j ∈ V, l4vJetRow(R, I, P, F, m, V)(j) =
+        call2(Ring.mul(R), call2(Ring.mul(R), schurMonomialFactorial(R, I, m), P(m)),
+          coefficientFamily(R, V, F, m)(j))
+      intros j hj
+      have fj := Fval with j, hj
+      have fjm := polynomialRing.coefficient_mem at R, I, F(j), m with ring, polys, fj, mI
+      rw [(l4v.jetRow.apply at R, I, P, F, m, V, j with hj), (cV with j, hj)]
+      ring
+    have ml := l4n.ringSumOver.mul_left at R, V, call2(Ring.mul(R), schurMonomialFactorial(R, I, m), P(m)),
+      coefficientFamily(R, V, F, m), l4vJetRow(R, I, P, F, m, V) with ring, finite, prodIn, cVal, rowEq
+    obtain ⟨_, ap⟩ := l4u.jetTermsOn.function at R, I, P, ringSumOver(polynomialRing(R, I), V, F),
+      mvSupport(R, I, P) with ring, hP, mono, sumV
+    have sv : ringSumOver(polynomialRing(R, I), V, F)(m) = ringSumOver(R, V, coefficientFamily(R, V, F, m))
+      rw [sumEq, coeff, cEq]
+    have sIn := l4n.ringSumOver.member at R, V, coefficientFamily(R, V, F, m) with ring, finite, cVal
+    rw [(ap with m, hm), (l4n.rowSums.apply at R, V, l4vJetGrid(R, I, P, V, F, mvSupport(R, I, P)), mvSupport(R, I, P), m with hm),
+      (l4v.jetGrid.apply at R, I, P, V, F, mvSupport(R, I, P), m with hm), ml, sv]
+    ring
+  have step1 := l4n.ringSumOver.congr at R, mvSupport(R, I, P),
+    l4uJetTermsOn(R, I, P, ringSumOver(polynomialRing(R, I), V, F), mvSupport(R, I, P)),
+    l4nRowSums(R, V, l4vJetGrid(R, I, P, V, F, mvSupport(R, I, P)), mvSupport(R, I, P)) with rows
+  have step2 := l4n.ringSumOver.swap at R, V, l4vJetGrid(R, I, P, V, F, mvSupport(R, I, P)),
+    mvSupport(R, I, P) with ring, finite, finS, gridIn
+  have cols : ∀ j ∈ V,
+      l4nColSums(R, mvSupport(R, I, P), l4vJetGrid(R, I, P, V, F, mvSupport(R, I, P)), V)(j) =
+      l4vPairWith(R, I, P, V, F)(j)
+    intros j hj
+    have fj := Fval with j, hj
+    obtain ⟨pj, _⟩ := l4v.fockPairing.on_support at R, I, P, F(j) with ring, hP, fj
+    have fjV : ∀ m ∈ mvSupport(R, I, P), F(j)(m) ∈ Ring.carrier(R)
+      intros m hm
+      exact polynomialRing.coefficient_mem at R, I, F(j), m with ring, polys, fj, (mono with hm)
+    obtain ⟨_, ap⟩ := l4u.jetTermsOn.function at R, I, P, F(j), mvSupport(R, I, P)
+      with ring, hP, mono, fjV
+    have inner : ∀ m ∈ mvSupport(R, I, P),
+        l4nColumn(l4vJetGrid(R, I, P, V, F, mvSupport(R, I, P)), mvSupport(R, I, P), j)(m) =
+        l4uJetTermsOn(R, I, P, F(j), mvSupport(R, I, P))(m)
+      intros m hm
+      rw [(l4n.column.apply at l4vJetGrid(R, I, P, V, F, mvSupport(R, I, P)), mvSupport(R, I, P), j, m with hm),
+        (l4v.jetGrid.apply at R, I, P, V, F, mvSupport(R, I, P), m with hm),
+        (l4v.jetRow.apply at R, I, P, F, m, V, j with hj), (ap with m, hm)]
+    have c2 := l4n.ringSumOver.congr at R, mvSupport(R, I, P),
+      l4nColumn(l4vJetGrid(R, I, P, V, F, mvSupport(R, I, P)), mvSupport(R, I, P), j),
+      l4uJetTermsOn(R, I, P, F(j), mvSupport(R, I, P)) with inner
+    rw [(l4n.colSums.apply at R, mvSupport(R, I, P), l4vJetGrid(R, I, P, V, F, mvSupport(R, I, P)), V, j with hj),
+      (l4v.pairWith.apply at R, I, P, V, F, j with hj), c2, pj]
+  have step3 := l4n.ringSumOver.congr at R, V,
+    l4nColSums(R, mvSupport(R, I, P), l4vJetGrid(R, I, P, V, F, mvSupport(R, I, P)), V),
+    l4vPairWith(R, I, P, V, F) with cols
+  rw [left, step1, step2, step3]
+
+-- A ring sum whose terms vanish off one index j is the term at j.
+theorem l4v.ringSumOver.single (R V j w : Set)
+  requires ring : CommRing(R)
+  requires finite : Finite(V)
+  requires index : j ∈ V
+  requires value : w(j) ∈ Ring.carrier(R)
+  requires vanish : ∀ i ∈ V, i ≠ j → w(i) = Ring.zero(R)
+  shows ringSumOver(R, V, w) = w(j)
+proof
+  have ab : AbelianGroup(Ring.additive(R)) by typecheck
+  have valueA : w(j) ∈ Group.carrier(Ring.additive(R))
+    ring_additive
+  have vanishA : ∀ i ∈ V, i ≠ j → w(i) = Group.one(Ring.additive(R))
+    intros i hi ne
+    have z := vanish with i, hi, ne
+    ring_additive
+  unfold ringSumOver
+  exact groupFiniteSum.single_support at Ring.additive(R), V, j, w
+    with ab, finite, index, valueA, vanishA
+
+-- ZerosCostDegree.lean, fockPairing (a bilinear form): ⟨P, a Q⟩ = a ⟨P, Q⟩.
+theorem l4v.fockPairing.const_mul (R I P a Q : Set)
+  requires ring : CommRing(R)
+  requires hP : P ∈ Ring.carrier(polynomialRing(R, I))
+  requires ha : a ∈ Ring.carrier(R)
+  requires hQ : Q ∈ Ring.carrier(polynomialRing(R, I))
+  shows fockPairing(R, I, P, call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, a), Q)) =
+    call2(Ring.mul(R), a, fockPairing(R, I, P, Q))
+proof
+  have polys := polynomialRing.comm_ring at R, I with ring
+  have mono : mvSupport(R, I, P) ⊆ monomials(I)
+    intros x hx
+    unfold mvSupport at hx
+    exact functionSupport.subset at P, monomials(I), Ring.zero(R) with hx
+  have finS := mvSupport.finite at R, I, P with ring, polys, hP
+  have cIn : mvC(R, I, a) ∈ Ring.carrier(polynomialRing(R, I))
+    unfold mvC
+    exact polynomialConstant.mem at R, I, a with ring, ha
+  have aQ : call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, a), Q) ∈ Ring.carrier(polynomialRing(R, I))
+    by typecheck
+  obtain ⟨e1, _⟩ := l4v.fockPairing.on_support at R, I, P,
+    call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, a), Q) with ring, hP, aQ
+  obtain ⟨e2, _⟩ := l4v.fockPairing.on_support at R, I, P, Q with ring, hP, hQ
+  have aQV : ∀ m ∈ mvSupport(R, I, P),
+      call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, a), Q)(m) ∈ Ring.carrier(R)
+    intros m hm
+    exact polynomialRing.coefficient_mem at R, I, call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, a), Q), m
+      with ring, polys, aQ, (mono with hm)
+  have QV : ∀ m ∈ mvSupport(R, I, P), Q(m) ∈ Ring.carrier(R)
+    intros m hm
+    exact polynomialRing.coefficient_mem at R, I, Q, m with ring, polys, hQ, (mono with hm)
+  obtain ⟨_, ap1⟩ := l4u.jetTermsOn.function at R, I, P,
+    call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, a), Q), mvSupport(R, I, P)
+    with ring, hP, mono, aQV
+  obtain ⟨_, ap2⟩ := l4u.jetTermsOn.function at R, I, P, Q, mvSupport(R, I, P)
+    with ring, hP, mono, QV
+  have vals : ∀ m ∈ mvSupport(R, I, P),
+      l4uJetTermsOn(R, I, P, Q, mvSupport(R, I, P))(m) ∈ Ring.carrier(R)
+    intros m hm
+    have mI := mono with hm
+    have f := l4u.schurMonomialFactorial.mem at R, I, m with ring, mI
+    have pm := polynomialRing.coefficient_mem at R, I, P, m with ring, polys, hP, mI
+    have qm := QV with m, hm
+    rw (ap2 with m, hm)
+    typecheck
+  have prod : ∀ m ∈ mvSupport(R, I, P),
+      l4uJetTermsOn(R, I, P, call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, a), Q),
+        mvSupport(R, I, P))(m) =
+      call2(Ring.mul(R), a, l4uJetTermsOn(R, I, P, Q, mvSupport(R, I, P))(m))
+    intros m hm
+    have mI := mono with hm
+    have f := l4u.schurMonomialFactorial.mem at R, I, m with ring, mI
+    have pm := polynomialRing.coefficient_mem at R, I, P, m with ring, polys, hP, mI
+    have qm := QV with m, hm
+    have c := mvC.mul_coeff at R, I, a, m, Q with ring, polys, ha, mI, hQ
+    unfold mvCoeff at c
+    rw [(ap1 with m, hm), (ap2 with m, hm), c]
+    ring
+  have ml := l4n.ringSumOver.mul_left at R, mvSupport(R, I, P), a,
+    l4uJetTermsOn(R, I, P, Q, mvSupport(R, I, P)),
+    l4uJetTermsOn(R, I, P, call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, a), Q),
+      mvSupport(R, I, P)) with ring, finS, ha, vals, prod
+  rw [e1, e2, ml]
+
+-- ℤ → ℤ, the cast, is the identity.
+theorem l4v.intCast.integer (x : Set)
+  requires hx : x ∈ ℤ
+  shows intCastMap(integerRing)(x) = x
+proof
+  have domain := integerRing.integral_domain
+  have ring : CommRing(integerRing)
+    unfold IntegralDomain at domain
+    exact domain.left
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  have idHom := RingHom.id at integerRing with ring
+  have same := intCastMap.unique at integerRing, identity(Ring.carrier(integerRing)) with ring, idHom
+  rw ← same
+  rw cZ
+  exact identity.apply with hx
+
+-- ZerosCostDegree.lean, weylGram (the source's invFun of nablaCombination,
+-- applied in x and in y to the kernel) is well defined: the kernel f(yᵀx)
+-- has exactly one integer Gram expansion Σ_{i,j} G_{ij} b_i(x) b_j(y)
+-- (Gram.lean, toPoly_weylEval: sum_coords_nablaBasis of
+-- weylKernel_mem_nablaFam; uniqueness by linearIndependent_nablaBasis).
+theorem weylGram.unique_expansion (Φ n κ : Set)
+  requires finiteΦ : Finite(Φ)
+  requires rows : n ⊆ ℕ
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires natural : n ∈ ℕ
+  shows ∃ G ∈ matrixSpace(integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ)),
+    ringSumOver(polynomialRing(integerRing, doubledVars(Φ, n)),
+      weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ), gramKernelTerms(Φ, n, κ, G)) =
+      weylKernel(integerRing, Φ, n, κ) ∧
+    (∀ G2 ∈ matrixSpace(integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ)),
+      ringSumOver(polynomialRing(integerRing, doubledVars(Φ, n)),
+        weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ), gramKernelTerms(Φ, n, κ, G2)) =
+        weylKernel(integerRing, Φ, n, κ) → G2 = G)
+proof
+  sorry
+
+-- The Gram matrix is an integer matrix.
+theorem l4v.weylGram.mem (Φ n κ : Set)
+  requires finiteΦ : Finite(Φ)
+  requires rows : n ⊆ ℕ
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires natural : n ∈ ℕ
+  shows weylGram(Φ, n, κ) ∈ matrixSpace(integerRing, weylIndexSet(Φ, n, κ),
+      weylIndexSet(Φ, n, κ)) ∧
+    ringSumOver(polynomialRing(integerRing, doubledVars(Φ, n)),
+      weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ), gramKernelTerms(Φ, n, κ, weylGram(Φ, n, κ))) =
+      weylKernel(integerRing, Φ, n, κ)
+proof
+  obtain ⟨G, GIn, expG, uniq⟩ := weylGram.unique_expansion at Φ, n, κ
+    with finiteΦ, rows, finite, counts, natural
+  have same : weylGram(Φ, n, κ) = G
+    ext x
+    unfold weylGram
+    constructor
+    . intro hx
+      have u := union.membership.forward with hx
+      obtain ⟨Y, YIn, xY⟩ := u
+      simp at YIn
+      obtain ⟨Ym, Yexp⟩ := YIn
+      have e := uniq with Y, Ym, Yexp
+      rw e at xY
+      exact xY
+    . intro hx
+      apply union.membership.backward
+      refine ⟨G, ?_, hx⟩
+      simp [GIn, expG]
+  rw same
+  exact ⟨GIn, expG⟩
+
+-- Gram.lean, fockPairing_toPoly_nablaBasis: over a domain of characteristic
+-- zero, ⟨Σ_i (Gξ)_i b_i, b_k⟩ = hookNumber · ξ_k.
+theorem fockPairing.toPoly_nablaBasis (R Φ n κ ξ k : Set)
+  requires ring : CommRing(R)
+  requires domain : IntegralDomain(R)
+  requires charZero : ∀ j ∈ ℕ, j ≠ (0:N) → natCast(R, j) ≠ Ring.zero(R)
+  requires finiteΦ : Finite(Φ)
+  requires rows : n ⊆ ℕ
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires natural : n ∈ ℕ
+  requires hξ : ξ ∈ functionSpace(weylIndexSet(Φ, n, κ), Ring.carrier(R))
+  requires hk : k ∈ weylIndexSet(Φ, n, κ)
+  shows fockPairing(R, rowVars(Φ, n), toPoly(R, Φ, n, κ, ξ), nablaBasis(R, Φ, n, κ, k)) =
+    call2(Ring.mul(R), intCastMap(R)(hookNumber(Φ, n, κ)), ξ(k))
+proof
+  sorry
+
+-- Over ℤ, m! is a positive integer.
+theorem l4v.schurMonomialFactorial.int_pos (I m : Set)
+  requires monomial : m ∈ monomials(I)
+  shows IntegerPositive(schurMonomialFactorial(integerRing, I, m))
+proof
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  have aZ : Ring.add(integerRing) = integerAdd by simp [integerRing, Ring.mk.add]
+  have zZ : Ring.zero(integerRing) = integerZero by simp [integerRing, Ring.mk.zero]
+  have nZ : Ring.neg(integerRing) = integerNeg by simp [integerRing, Ring.mk.neg]
+  have mZ : Ring.mul(integerRing) = integerMul by simp [integerRing, Ring.mk.mul]
+  have oZ : Ring.one(integerRing) = integerOne by simp [integerRing, Ring.mk.one]
+  have coeffMap : CoefficientMap(m, I, ℕ, (0:N))
+    unfold monomials at monomial
+    unfold coefficientMaps at monomial
+    simp at monomial
+    exact monomial.right
+  obtain ⟨mFn, finSupp⟩ := coeffMap
+  have valueEq : ∀ i ∈ functionSupport(m, I, (0:N)),
+      schurFactorials(integerRing, I, m)(i) = integerOfNat(m(i) !)
+    intros i hi
+    have iI := functionSupport.subset at m, I, (0:N) with hi
+    have mi := FunctionBetween.apply_closed with mFn, iI
+    have k := factorial.closed at m(i)
+    rw [l4u.schurFactorials.apply with hi]
+    have nc := tkJ.integerRing.natCast at m(i) !
+    unfold natCast at nc
+    exact nc
+  have values : ∀ i ∈ functionSupport(m, I, (0:N)),
+      IntegerPositive(schurFactorials(integerRing, I, m)(i))
+    intros i hi
+    have iI := functionSupport.subset at m, I, (0:N) with hi
+    have mi := FunctionBetween.apply_closed with mFn, iI
+    have k := factorial.closed at m(i)
+    have kNz := factorial.nonzero at m(i)
+    rw (valueEq with i, hi)
+    exact l4v.integerOfNat.pos at m(i) ! with kNz
+  have shape : ∀ p0 ∈ schurFactorials(integerRing, I, m), ∃ a0 ∈ functionSupport(m, I, (0:N)),
+      ∃ b0 ∈ ℤ, p0 = (a0, b0)
+    intros p0 hp
+    have hp0 := hp
+    simp [schurFactorials] at hp0
+    obtain ⟨q, qIn, eq⟩ := hp0
+    have ap := l4u.schurFactorials.apply at integerRing, I, m, q with qIn
+    have ve := valueEq with q, qIn
+    have qI := functionSupport.subset at m, I, (0:N) with qIn
+    have mq := FunctionBetween.apply_closed with mFn, qI
+    have k := factorial.closed at m(q)
+    have inZ : integerOfNat(m(q) !) ∈ ℤ by typecheck
+    rw [← ve, ap] at inZ
+    rw ← eq
+    exact ⟨q, qIn, ringNat(Ring.add(integerRing), Ring.zero(integerRing), Ring.one(integerRing), m(q) !), inZ, rfl⟩
+  have total : ∀ a0 ∈ functionSupport(m, I, (0:N)), ∃ b0 ∈ ℤ,
+      (a0, b0) ∈ schurFactorials(integerRing, I, m)
+    intros a0 aIn
+    have ap := l4u.schurFactorials.apply at integerRing, I, m, a0 with aIn
+    have ve := valueEq with a0, aIn
+    have qI := functionSupport.subset at m, I, (0:N) with aIn
+    have mq := FunctionBetween.apply_closed with mFn, qI
+    have k := factorial.closed at m(a0)
+    have inZ : integerOfNat(m(a0) !) ∈ ℤ by typecheck
+    rw [← ve, ap] at inZ
+    refine ⟨ringNat(Ring.add(integerRing), Ring.zero(integerRing), Ring.one(integerRing), m(a0) !), inZ, ?_⟩
+    simp [schurFactorials]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ schurFactorials(integerRing, I, m) →
+      (a0, c0) ∈ schurFactorials(integerRing, I, m) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [schurFactorials] at ab
+    simp [schurFactorials] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have weights := tkF.graph.function with shape, total, functional
+  have prod := l4v.intProduct.pos with finSupp, weights, values
+  unfold schurMonomialFactorial
+  unfold ringProductOver
+  rw [cZ, aZ, zZ, nZ, mZ, oZ]
+  exact prod
+
+-- Over ℤ, ⟨P, P⟩ > 0 for P ≠ 0 (Nabla.lean, fockPairing_star_self_pos over ℤ).
+theorem l4v.fockPairing.int_self_pos (I P : Set)
+  requires hP : P ∈ Ring.carrier(polynomialRing(integerRing, I))
+  requires nonzero : P ≠ Ring.zero(polynomialRing(integerRing, I))
+  shows IntegerPositive(fockPairing(integerRing, I, P, P))
+proof
+  have domain := integerRing.integral_domain
+  have dom := domain
+  unfold IntegralDomain at dom
+  obtain ⟨ringZ, _, _⟩ := dom
+  have polys := polynomialRing.comm_ring at integerRing, I with ringZ
+  have ir := integerRing.comm_ring at (0:N)
+  have parts := CommRing.parts with ir.left
+  have ic : IsCommRing(ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne)
+    simp [integerRing, Ring.mk.carrier, Ring.mk.add, Ring.mk.zero, Ring.mk.neg, Ring.mk.mul, Ring.mk.one] at parts
+    exact parts
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  have aZ : Ring.add(integerRing) = integerAdd by simp [integerRing, Ring.mk.add]
+  have zZ : Ring.zero(integerRing) = integerZero by simp [integerRing, Ring.mk.zero]
+  have nZ : Ring.neg(integerRing) = integerNeg by simp [integerRing, Ring.mk.neg]
+  have mZ : Ring.mul(integerRing) = integerMul by simp [integerRing, Ring.mk.mul]
+  have oZ : Ring.one(integerRing) = integerOne by simp [integerRing, Ring.mk.one]
+  have finS := mvSupport.finite at integerRing, I, P with ringZ, polys, hP
+  have mono : mvSupport(integerRing, I, P) ⊆ monomials(I)
+    intros x hx
+    unfold mvSupport at hx
+    exact functionSupport.subset at P, monomials(I), Ring.zero(integerRing) with hx
+  have hPV : ∀ m ∈ mvSupport(integerRing, I, P), P(m) ∈ Ring.carrier(integerRing)
+    intros m hm
+    exact polynomialRing.coefficient_mem at integerRing, I, P, m with ringZ, polys, hP, (mono with hm)
+  obtain ⟨fn, ap⟩ := l4u.jetTermsOn.function at integerRing, I, P, P, mvSupport(integerRing, I, P)
+    with ringZ, hP, mono, hPV
+  obtain ⟨e, _⟩ := l4v.fockPairing.on_support at integerRing, I, P, P with ringZ, hP, hP
+  have fs := l4n.ringSumOver.eq_finiteRingSum at integerRing, mvSupport(integerRing, I, P),
+    l4uJetTermsOn(integerRing, I, P, P, mvSupport(integerRing, I, P)) with ringZ, finS, fn
+  rw [cZ, aZ, zZ, nZ, mZ, oZ] at fs
+  rw cZ at fn
+  have termPos : ∀ m ∈ mvSupport(integerRing, I, P),
+      IntegerPositive(l4uJetTermsOn(integerRing, I, P, P, mvSupport(integerRing, I, P))(m))
+    intros m hm
+    have mI := mono with hm
+    have pm := hPV with m, hm
+    rw cZ at pm
+    have pNz : P(m) ≠ integerZero
+      have hm2 := hm
+      unfold mvSupport at hm2
+      unfold functionSupport at hm2
+      obtain ⟨_, ne⟩ := hm2
+      rw zZ at ne
+      exact ne
+    have sq := integerLess.square_positive at P(m) with pNz
+    have sqPos := (integerLess.zero_iff_positive at integerMulValue(P(m), P(m))).forward with sq
+    have fPos := l4v.schurMonomialFactorial.int_pos at I, m with mI
+    have fZ := l4u.schurMonomialFactorial.mem at integerRing, I, m with ringZ, mI
+    rw cZ at fZ
+    have prodPos := IntegerPositive.mul at schurMonomialFactorial(integerRing, I, m),
+      integerMulValue(P(m), P(m)) with fPos, sqPos
+    rw [(ap with m, hm), mZ, (integerMulValue.notation at P(m), P(m)),
+      (integerMulValue.notation at schurMonomialFactorial(integerRing, I, m), integerMulValue(P(m), P(m)))]
+    exact prodPos
+  have exists : ∃ m0 ∈ monomials(I), P(m0) ≠ Ring.zero(integerRing)
+    by_contra none
+    apply nonzero
+    apply polynomialRing.ext at integerRing, I, P, Ring.zero(polynomialRing(integerRing, I))
+      with ringZ, polys
+    intros m hm
+    rw polynomialRing.coefficient_zero at integerRing, I, m with ringZ, polys, hm
+    by_contra ne
+    exact none with ⟨m, hm, ne⟩
+  obtain ⟨m0, m0In, m0Nz⟩ := exists
+  have m0S : m0 ∈ mvSupport(integerRing, I, P)
+    unfold mvSupport
+    unfold functionSupport
+    simp [m0In, m0Nz]
+  have subSS : mvSupport(integerRing, I, P) ⊆ mvSupport(integerRing, I, P)
+    intros x hx
+    exact hx
+  have rem := finiteRingSum.remove at mvSupport(integerRing, I, P), ℤ, integerAdd, integerZero,
+    integerNeg, integerMul, integerOne, l4uJetTermsOn(integerRing, I, P, P, mvSupport(integerRing, I, P)),
+    mvSupport(integerRing, I, P), m0 with ic, fn, finS, subSS, m0S
+  have rel := FunctionBetween.relation with fn
+  have restrictAll := restrict.whole at l4uJetTermsOn(integerRing, I, P, P, mvSupport(integerRing, I, P)),
+    mvSupport(integerRing, I, P), ℤ with rel
+  rw restrictAll at rem
+  have sub0 : mvSupport(integerRing, I, P) ∖ {m0} ⊆ mvSupport(integerRing, I, P)
+    intros x hx
+    simp [difference.membership] at hx
+    exact hx.left
+  have fin0 := Finite.subset with finS, sub0
+  have w0 := restrict.domain_function with fn, sub0
+  have nonneg0 : ∀ i ∈ mvSupport(integerRing, I, P) ∖ {m0}, IntegerNonnegative(
+      restrict(l4uJetTermsOn(integerRing, I, P, P, mvSupport(integerRing, I, P)),
+        mvSupport(integerRing, I, P) ∖ {m0})(i))
+    intros i hi
+    have iS := sub0 with hi
+    have ap0 := restrict.domain_apply with fn, sub0, hi
+    rw ap0
+    have iZ := FunctionBetween.apply_closed with fn, iS
+    exact IntegerNonnegative.of_positive with (termPos with i, iS)
+  have restNonneg := l4v.intSum.nonneg with fin0, w0, nonneg0
+  have lastPos := termPos with m0, m0S
+  have restZ : finiteRingSum(mvSupport(integerRing, I, P) ∖ {m0}, ℤ, integerAdd, integerZero,
+      integerNeg, integerMul, integerOne, restrict(l4uJetTermsOn(integerRing, I, P, P,
+        mvSupport(integerRing, I, P)), mvSupport(integerRing, I, P) ∖ {m0})) ∈ ℤ
+    exact finiteRingSum.closed with ic, fin0, w0
+  have lastZ := FunctionBetween.apply_closed with fn, m0S
+  have lastM1 := l4v.integer.pos_add with restNonneg, lastPos
+  rw [e, fs, rem]
+  exact lastM1
+
+-- The superstandard filling: the box (τ, (h, (j, s))) holds the row s.
+def l4vSuperFilling (Φ n κ : Set) : Set :=
+  { (b, snd(snd(snd(b)))) | b ∈ weylBoxes(Φ, cardinality(n), κ) }
+
+theorem l4v.superFilling.apply (Φ n κ b : Set)
+  requires hb : b ∈ weylBoxes(Φ, cardinality(n), κ)
+  shows l4vSuperFilling(Φ, n, κ)(b) = snd(snd(snd(b)))
+proof
+  have shape : ∀ p0 ∈ l4vSuperFilling(Φ, n, κ), ∃ a0 ∈ weylBoxes(Φ, cardinality(n), κ),
+      ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [l4vSuperFilling] at hp
+    obtain ⟨q, qIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨q, qIn, snd(snd(snd(q))), rfl⟩
+  have total : ∀ a0 ∈ weylBoxes(Φ, cardinality(n), κ), ∃ b0, (a0, b0) ∈ l4vSuperFilling(Φ, n, κ)
+    intros a0 aIn
+    refine ⟨snd(snd(snd(a0))), ?_⟩
+    simp [l4vSuperFilling]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4vSuperFilling(Φ, n, κ) →
+      (a0, c0) ∈ l4vSuperFilling(Φ, n, κ) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4vSuperFilling] at ab
+    simp [l4vSuperFilling] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (b, snd(snd(snd(b)))) ∈ l4vSuperFilling(Φ, n, κ)
+    simp [l4vSuperFilling]
+  exact tkF.graph.apply with shape, total, functional, hb, mapped
+
+-- The entry of a box lies in the rows n (n a natural number).
+theorem l4v.weylBoxes.entry_mem (Φ n κ b : Set)
+  requires natural : n ∈ ℕ
+  requires hb : b ∈ weylBoxes(Φ, cardinality(n), κ)
+  shows snd(snd(snd(b))) ∈ n ∧ snd(snd(snd(b))) ∈ fst(snd(b))
+proof
+  have nNat : Nat(n) by exact natural
+  have card := cardinality.natural at n
+  have hb0 := hb
+  unfold weylBoxes at hb0
+  obtain ⟨prodIn, _, sh⟩ := hb0
+  rw card at prodIn
+  obtain ⟨_, x, xΦ, r, rIn, bEq⟩ := prodIn
+  obtain ⟨_, h, hIn, q, qIn, rEq⟩ := rIn
+  have fh : fst(snd(b)) = h
+    rw [bEq, (snd.pair at x, r), rEq, (fst.pair at h, q)]
+  rw fh at sh
+  have hNat := (natural.member at n) with h, hIn
+  have sNat := (natural.member at h) with snd(snd(snd(b))), sh
+  have sLt := (Less.of_membership at snd(snd(snd(b))), h) with sh
+  have hLt := (Less.of_membership at h, n) with hIn
+  have t := Less.transitive at snd(snd(snd(b))), h, n with sLt, hLt
+  have sn := (membership.of_Less at snd(snd(snd(b))), n with sNat, nNat) with t
+  have sh2 := sh
+  rw ← fh at sh2
+  exact ⟨sn, sh2⟩
+-- The parts of a box (τ, (h, (j, s))).
+theorem l4v.weylBoxes.parts (Φ N κ b : Set)
+  requires hb : b ∈ weylBoxes(Φ, N, κ)
+  shows ∃ x ∈ Φ, ∃ h ∈ N, ∃ j ∈ ℕ, ∃ s ∈ ℕ, b = (x, (h, (j, s))) ∧ j ∈ κ((x, h)) ∧ s ∈ h
+proof
+  have hb0 := hb
+  unfold weylBoxes at hb0
+  obtain ⟨prodIn, jκ, sh⟩ := hb0
+  obtain ⟨_, x, xΦ, r, rIn, bEq⟩ := prodIn
+  obtain ⟨_, h, hN, q, qIn, rEq⟩ := rIn
+  obtain ⟨_, j, jN, s, sN, qEq⟩ := qIn
+  have be : b = (x, (h, (j, s)))
+    rw [bEq, rEq, qEq]
+  rw be at jκ
+  rw be at sh
+  simp [fst.pair, snd.pair] at jκ
+  simp [fst.pair, snd.pair] at sh
+  exact ⟨x, xΦ, h, hN, j, jN, s, sN, be, jκ, sh⟩
+
+-- The superstandard filling is a standard filling.
+theorem l4v.superFilling.index (Φ n κ : Set)
+  requires natural : n ∈ ℕ
+  shows l4vSuperFilling(Φ, n, κ) ∈ weylIndexSet(Φ, n, κ)
+proof
+  have shape : ∀ p0 ∈ l4vSuperFilling(Φ, n, κ), ∃ a0 ∈ weylBoxes(Φ, cardinality(n), κ),
+      ∃ b0 ∈ n, p0 = (a0, b0)
+    intros p0 hp
+    simp [l4vSuperFilling] at hp
+    obtain ⟨q, qIn, eq⟩ := hp
+    rw ← eq
+    obtain ⟨sn, _⟩ := l4v.weylBoxes.entry_mem at Φ, n, κ, q with natural, qIn
+    exact ⟨q, qIn, snd(snd(snd(q))), sn, rfl⟩
+  have total : ∀ a0 ∈ weylBoxes(Φ, cardinality(n), κ), ∃ b0 ∈ n,
+      (a0, b0) ∈ l4vSuperFilling(Φ, n, κ)
+    intros a0 aIn
+    obtain ⟨sn, _⟩ := l4v.weylBoxes.entry_mem at Φ, n, κ, a0 with natural, aIn
+    refine ⟨snd(snd(snd(a0))), sn, ?_⟩
+    simp [l4vSuperFilling]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4vSuperFilling(Φ, n, κ) →
+      (a0, c0) ∈ l4vSuperFilling(Φ, n, κ) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4vSuperFilling] at ab
+    simp [l4vSuperFilling] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have fn := tkF.graph.function with shape, total, functional
+  have col : ∀ b ∈ weylBoxes(Φ, cardinality(n), κ), ∀ s2 ∈ fst(snd(b)),
+      snd(snd(snd(b))) ∈ s2 →
+        l4vSuperFilling(Φ, n, κ)(b) ∈
+          l4vSuperFilling(Φ, n, κ)((fst(b), (fst(snd(b)), (fst(snd(snd(b))), s2))))
+    intros b hb s2 hs2 lt
+    obtain ⟨x, xΦ, h, hN, j, jN, s, sN, be, jκ, sh⟩ := l4v.weylBoxes.parts at Φ,
+      cardinality(n), κ, b with hb
+    have ap1 := l4v.superFilling.apply at Φ, n, κ, b with hb
+    rw ap1
+    rw be at hs2
+    rw be at lt
+    rw be
+    simp [fst.pair, snd.pair] at hs2
+    simp [fst.pair, snd.pair] at lt
+    simp [fst.pair, snd.pair]
+    have hNat := (natural.member at cardinality(n)) with h, hN
+    have s2N := (natural.member at h) with s2, hs2
+    have s2In : s2 ∈ ℕ by exact s2N
+    have b2In : (x, (h, (j, s2))) ∈ weylBoxes(Φ, cardinality(n), κ)
+      unfold weylBoxes
+      have p3 := product.pair with jN, s2In
+      have p2 := product.pair with hN, p3
+      have p1 := product.pair with xΦ, p2
+      simp [fst.pair, snd.pair]
+    rw (l4v.superFilling.apply at Φ, n, κ, (x, (h, (j, s2))) with b2In)
+    simp [fst.pair, snd.pair]
+  have row : ∀ b ∈ weylBoxes(Φ, cardinality(n), κ), ∀ b2 ∈ weylBoxes(Φ, cardinality(n), κ),
+      fst(b) = fst(b2) → snd(snd(snd(b))) = snd(snd(snd(b2))) →
+      ColumnBefore(fst(snd(b)), fst(snd(snd(b))), fst(snd(b2)), fst(snd(snd(b2)))) →
+        l4vSuperFilling(Φ, n, κ)(b) ⊆ l4vSuperFilling(Φ, n, κ)(b2)
+    intros b hb b2 hb2 e1 e2 cb
+    rw [(l4v.superFilling.apply at Φ, n, κ, b with hb), (l4v.superFilling.apply at Φ, n, κ, b2 with hb2), e2]
+    intros y hy
+    exact hy
+  have fnIn := functionSpace.mem_iff.backward with fn
+  have std : StandardFilling(Φ, n, κ, l4vSuperFilling(Φ, n, κ))
+    unfold StandardFilling
+    exact ⟨fn, col, row⟩
+  unfold weylIndexSet
+  exact ⟨fnIn, std⟩
+
+-- The columns of the superstandard filling are the leading rows.
+theorem l4v.fillingColumn.super (Φ n κ c : Set)
+  requires natural : n ∈ ℕ
+  requires hc : c ∈ weylColumns(Φ, cardinality(n), κ)
+  shows fillingColumn(l4vSuperFilling(Φ, n, κ), c) = leadingRows(fst(snd(c)))
+proof
+  have hc0 := hc
+  unfold weylColumns at hc0
+  obtain ⟨prodIn, jκ⟩ := hc0
+  obtain ⟨_, x, xΦ, r, rIn, cEq⟩ := prodIn
+  obtain ⟨_, h, hN, j, jN, rEq⟩ := rIn
+  have ce : c = (x, (h, j))
+    rw [cEq, rEq]
+  rw ce at jκ
+  simp [fst.pair, snd.pair] at jκ
+  have boxIn : ∀ s ∈ h, (x, (h, (j, s))) ∈ weylBoxes(Φ, cardinality(n), κ)
+    intros s sh
+    have hNat := (natural.member at cardinality(n)) with h, hN
+    have sNat := (natural.member at h) with s, sh
+    have sIn : s ∈ ℕ by exact sNat
+    unfold weylBoxes
+    have p3 := product.pair with jN, sIn
+    have p2 := product.pair with hN, p3
+    have p1 := product.pair with xΦ, p2
+    simp [fst.pair, snd.pair]
+  rw ce
+  ext y
+  constructor
+  . intro hy
+    simp [fillingColumn, fst.pair, snd.pair] at hy
+    obtain ⟨s, sh, yEq⟩ := hy
+    have ap := l4v.superFilling.apply at Φ, n, κ, (x, (h, (j, s))) with (boxIn with s, sh)
+    simp [fst.pair, snd.pair] at ap
+    rw ap at yEq
+    simp [leadingRows, fst.pair, snd.pair]
+    exact ⟨s, sh, yEq⟩
+  . intro hy
+    simp [leadingRows, fst.pair, snd.pair] at hy
+    obtain ⟨s, sh, yEq⟩ := hy
+    have ap := l4v.superFilling.apply at Φ, n, κ, (x, (h, (j, s))) with (boxIn with s, sh)
+    simp [fst.pair, snd.pair] at ap
+    simp [fillingColumn, fst.pair, snd.pair]
+    refine ⟨s, sh, ?_⟩
+    rw ap
+    exact yEq
+
+-- The highest weight polynomial is the minor product of the superstandard
+-- filling.
+theorem l4v.highestPoly.eq_basis (R Φ n κ : Set)
+  requires natural : n ∈ ℕ
+  shows highestPoly(R, Φ, n, κ) = nablaBasis(R, Φ, n, κ, l4vSuperFilling(Φ, n, κ))
+proof
+  have same : highestFactors(R, Φ, n, κ) = basisFactors(R, Φ, n, κ, l4vSuperFilling(Φ, n, κ))
+    ext y
+    constructor
+    . intro hy
+      simp [highestFactors] at hy
+      obtain ⟨c, cIn, yEq⟩ := hy
+      have fc := l4v.fillingColumn.super at Φ, n, κ, c with natural, cIn
+      simp [basisFactors]
+      refine ⟨c, cIn, ?_⟩
+      rw fc
+      exact yEq
+    . intro hy
+      simp [basisFactors] at hy
+      obtain ⟨c, cIn, yEq⟩ := hy
+      have fc := l4v.fillingColumn.super at Φ, n, κ, c with natural, cIn
+      simp [highestFactors]
+      refine ⟨c, cIn, ?_⟩
+      rw fc at yEq
+      exact yEq
+  unfold highestPoly
+  unfold nablaBasis
+  rw same
+
+-- Over ℤ the highest weight polynomial is a non-zero polynomial (it is a
+-- basis element, linearIndependent_nablaBasis).
+theorem l4v.highestPoly.int_nonzero (Φ n κ : Set)
+  requires finiteΦ : Finite(Φ)
+  requires rows : n ⊆ ℕ
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires natural : n ∈ ℕ
+  shows highestPoly(integerRing, Φ, n, κ) ∈ Ring.carrier(polynomialRing(integerRing, rowVars(Φ, n))) ∧
+    highestPoly(integerRing, Φ, n, κ) ≠ Ring.zero(polynomialRing(integerRing, rowVars(Φ, n)))
+proof
+  have domain := integerRing.integral_domain
+  have dom := domain
+  unfold IntegralDomain at dom
+  obtain ⟨ringZ, zeroOne, _⟩ := dom
+  have polys := polynomialRing.comm_ring at integerRing, rowVars(Φ, n) with ringZ
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  have eqb := l4v.highestPoly.eq_basis at integerRing, Φ, n, κ with natural
+  have i0In := l4v.superFilling.index at Φ, n, κ with natural
+  have bIn := l4n.nablaBasis.mem at integerRing, Φ, n, κ, l4vSuperFilling(Φ, n, κ)
+    with ringZ, finiteΦ, finite, counts
+  rw eqb
+  refine ⟨bIn, ?_⟩
+  intro hz
+  have eF := unitVector.graph_function at integerRing, weylIndexSet(Φ, n, κ),
+    l4vSuperFilling(Φ, n, κ) with *
+  have eIn := functionSpace.mem_iff.backward with eF
+  have cHom := polynomialConstant.hom at integerRing, rowVars(Φ, n) with ringZ
+  have c1 := RingHom.map_one at polynomialConstant(integerRing, rowVars(Φ, n)), integerRing,
+    polynomialRing(integerRing, rowVars(Φ, n)) with cHom
+  have c0 := RingHom.map_zero at polynomialConstant(integerRing, rowVars(Φ, n)), integerRing,
+    polynomialRing(integerRing, rowVars(Φ, n)) with cHom
+  have oneIn : Ring.one(polynomialRing(integerRing, rowVars(Φ, n))) ∈
+      Ring.carrier(polynomialRing(integerRing, rowVars(Φ, n))) by typecheck
+  have tF := l4q.expansionTerms.function at integerRing, Φ, n, κ,
+    Ring.one(polynomialRing(integerRing, rowVars(Φ, n))),
+    unitVector(integerRing, weylIndexSet(Φ, n, κ), l4vSuperFilling(Φ, n, κ))
+    with ringZ, finiteΦ, finite, counts, oneIn, eIn
+  have value : expansionTerms(integerRing, Φ, n, κ, Ring.one(polynomialRing(integerRing, rowVars(Φ, n))),
+      unitVector(integerRing, weylIndexSet(Φ, n, κ), l4vSuperFilling(Φ, n, κ)))(l4vSuperFilling(Φ, n, κ)) =
+      nablaBasis(integerRing, Φ, n, κ, l4vSuperFilling(Φ, n, κ))
+    rw (l4n.expansionTerms.apply at integerRing, Φ, n, κ, Ring.one(polynomialRing(integerRing, rowVars(Φ, n))),
+      unitVector(integerRing, weylIndexSet(Φ, n, κ), l4vSuperFilling(Φ, n, κ)), l4vSuperFilling(Φ, n, κ)
+      with i0In)
+    rw (unitVector.same_of at integerRing, weylIndexSet(Φ, n, κ), l4vSuperFilling(Φ, n, κ) with ringZ, i0In)
+    unfold mvC
+    unfold rowPolyRing
+    rw c1
+    ring
+  have valueIn : expansionTerms(integerRing, Φ, n, κ, Ring.one(polynomialRing(integerRing, rowVars(Φ, n))),
+      unitVector(integerRing, weylIndexSet(Φ, n, κ), l4vSuperFilling(Φ, n, κ)))(l4vSuperFilling(Φ, n, κ)) ∈
+      Ring.carrier(rowPolyRing(integerRing, Φ, n))
+    rw value
+    unfold rowPolyRing
+    exact bIn
+  have vanish : ∀ j ∈ weylIndexSet(Φ, n, κ), j ≠ l4vSuperFilling(Φ, n, κ) →
+      expansionTerms(integerRing, Φ, n, κ, Ring.one(polynomialRing(integerRing, rowVars(Φ, n))),
+        unitVector(integerRing, weylIndexSet(Φ, n, κ), l4vSuperFilling(Φ, n, κ)))(j) =
+      Ring.zero(rowPolyRing(integerRing, Φ, n))
+    intros j hj ne
+    have bj := l4n.nablaBasis.mem at integerRing, Φ, n, κ, j with ringZ, finiteΦ, finite, counts
+    rw (l4n.expansionTerms.apply at integerRing, Φ, n, κ, Ring.one(polynomialRing(integerRing, rowVars(Φ, n))),
+      unitVector(integerRing, weylIndexSet(Φ, n, κ), l4vSuperFilling(Φ, n, κ)), j with hj)
+    rw (unitVector.other_of at integerRing, weylIndexSet(Φ, n, κ), l4vSuperFilling(Φ, n, κ), j
+      with ringZ, hj, ne)
+    unfold mvC
+    unfold rowPolyRing
+    rw c0
+    ring
+  have polysR : CommRing(rowPolyRing(integerRing, Φ, n))
+    unfold rowPolyRing
+    exact polys
+  have single := l4v.ringSumOver.single at rowPolyRing(integerRing, Φ, n), weylIndexSet(Φ, n, κ),
+    l4vSuperFilling(Φ, n, κ), expansionTerms(integerRing, Φ, n, κ,
+      Ring.one(polynomialRing(integerRing, rowVars(Φ, n))),
+      unitVector(integerRing, weylIndexSet(Φ, n, κ), l4vSuperFilling(Φ, n, κ)))
+    with polysR, finW, i0In, valueIn, vanish
+  have zeroExp : basisExpansion(integerRing, Φ, n, κ, Ring.one(rowPolyRing(integerRing, Φ, n)),
+      unitVector(integerRing, weylIndexSet(Φ, n, κ), l4vSuperFilling(Φ, n, κ))) =
+      Ring.zero(rowPolyRing(integerRing, Φ, n))
+    unfold basisExpansion
+    unfold rowPolyRing
+    unfold rowPolyRing at single
+    rw [single, value, hz]
+  have all := l4r.nablaBasis.independent_one at integerRing, Φ, n, κ,
+    unitVector(integerRing, weylIndexSet(Φ, n, κ), l4vSuperFilling(Φ, n, κ))
+    with ringZ, finiteΦ, finite, rows, counts, eIn, zeroExp
+  have at0 := all with l4vSuperFilling(Φ, n, κ), i0In
+  rw (unitVector.same_of at integerRing, weylIndexSet(Φ, n, κ), l4vSuperFilling(Φ, n, κ) with ringZ, i0In) at at0
+  apply zeroOne
+  rw at0
+
+-- Hook.lean, hookNumber_pos: the hook number ⟨f, f⟩ is a positive integer.
+theorem hookNumber.pos (Φ n κ : Set)
+  requires finiteΦ : Finite(Φ)
+  requires rows : n ⊆ ℕ
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires natural : n ∈ ℕ
+  shows hookNumber(Φ, n, κ) ∈ ℤ ∧ IntegerPositive(hookNumber(Φ, n, κ))
+proof
+  have domain := integerRing.integral_domain
+  have dom := domain
+  unfold IntegralDomain at dom
+  obtain ⟨ringZ, _, _⟩ := dom
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  obtain ⟨fIn, fNz⟩ := l4v.highestPoly.int_nonzero at Φ, n, κ
+    with finiteΦ, rows, finite, counts, natural
+  obtain ⟨_, mem⟩ := l4v.fockPairing.on_support at integerRing, rowVars(Φ, n),
+    highestPoly(integerRing, Φ, n, κ), highestPoly(integerRing, Φ, n, κ) with ringZ, fIn, fIn
+  have pos := l4v.fockPairing.int_self_pos at rowVars(Φ, n), highestPoly(integerRing, Φ, n, κ)
+    with fIn, fNz
+  rw cZ at mem
+  unfold hookNumber
+  exact ⟨mem, pos⟩
+
+-- The Gram matrix over R is the entrywise cast of the integer one.
+theorem l4v.weylGramOver.matrix (R Φ n κ : Set)
+  requires ring : CommRing(R)
+  requires integral : weylGram(Φ, n, κ) ∈ matrixSpace(integerRing, weylIndexSet(Φ, n, κ),
+    weylIndexSet(Φ, n, κ))
+  shows weylGramOver(R, Φ, n, κ) ∈ matrixSpace(R, weylIndexSet(Φ, n, κ),
+      weylIndexSet(Φ, n, κ)) ∧
+    ∀ q ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+      weylGramOver(R, Φ, n, κ)(q) = intCastMap(R)(weylGram(Φ, n, κ)(q))
+proof
+  have gF := matrixSpace.function with integral
+  have hom := intCastMap.ring_hom at R with ring
+  have entryIn : ∀ q ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+      intCastMap(R)(weylGram(Φ, n, κ)(q)) ∈ Ring.carrier(R)
+    intros q hq
+    have zq := FunctionBetween.apply_closed with gF, hq
+    exact RingHom.map_mem at intCastMap(R), integerRing, R, weylGram(Φ, n, κ)(q) with hom, zq
+  have shape : ∀ p0 ∈ weylGramOver(R, Φ, n, κ),
+      ∃ a0 ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+        ∃ b0 ∈ Ring.carrier(R), p0 = (a0, b0)
+    intros p0 hp
+    simp [weylGramOver] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m, mIn, intCastMap(R)(weylGram(Φ, n, κ)(m)), (entryIn with m, mIn), rfl⟩
+  have total : ∀ a0 ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+      ∃ b0 ∈ Ring.carrier(R), (a0, b0) ∈ weylGramOver(R, Φ, n, κ)
+    intros a0 aIn
+    refine ⟨intCastMap(R)(weylGram(Φ, n, κ)(a0)), (entryIn with a0, aIn), ?_⟩
+    simp [weylGramOver]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ weylGramOver(R, Φ, n, κ) →
+      (a0, c0) ∈ weylGramOver(R, Φ, n, κ) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [weylGramOver] at ab
+    simp [weylGramOver] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have fn := tkF.graph.function with shape, total, functional
+  have member := matrixSpace.of_function with fn
+  refine ⟨member, ?_⟩
+  intros q hq
+  have mapped : (q, intCastMap(R)(weylGram(Φ, n, κ)(q))) ∈ weylGramOver(R, Φ, n, κ)
+    simp [weylGramOver]
+  have shape2 : ∀ p0 ∈ weylGramOver(R, Φ, n, κ),
+      ∃ a0 ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ), ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    obtain ⟨a0, aIn, b0, _, eq⟩ := shape with p0, hp
+    exact ⟨a0, aIn, b0, eq⟩
+  have total2 : ∀ a0 ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+      ∃ b0, (a0, b0) ∈ weylGramOver(R, Φ, n, κ)
+    intros a0 aIn
+    obtain ⟨b0, _, mem⟩ := total with a0, aIn
+    exact ⟨b0, mem⟩
+  exact tkF.graph.apply with shape2, total2, functional, hq, mapped
+
+-- The terms (Gξ)_i b_i of toPoly ξ.
+theorem l4v.toPolyTerms.function (R Φ n κ ξ : Set)
+  requires ring : CommRing(R)
+  requires finiteΦ : Finite(Φ)
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires integral : weylGram(Φ, n, κ) ∈ matrixSpace(integerRing, weylIndexSet(Φ, n, κ),
+    weylIndexSet(Φ, n, κ))
+  requires hξ : ξ ∈ functionSpace(weylIndexSet(Φ, n, κ), Ring.carrier(R))
+  shows FunctionBetween(toPolyTerms(R, Φ, n, κ, ξ), weylIndexSet(Φ, n, κ),
+      Ring.carrier(polynomialRing(R, rowVars(Φ, n)))) ∧
+    (∀ i ∈ weylIndexSet(Φ, n, κ), toPolyTerms(R, Φ, n, κ, ξ)(i) =
+      call2(Ring.mul(polynomialRing(R, rowVars(Φ, n))),
+        mvC(R, rowVars(Φ, n), mulVec(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+          weylGramOver(R, Φ, n, κ), ξ)(i)), nablaBasis(R, Φ, n, κ, i))) ∧
+    toPoly(R, Φ, n, κ, ξ) ∈ Ring.carrier(polynomialRing(R, rowVars(Φ, n)))
+proof
+  have polys := polynomialRing.comm_ring at R, rowVars(Φ, n) with ring
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  obtain ⟨gOver, _⟩ := l4v.weylGramOver.matrix at R, Φ, n, κ with ring, integral
+  have mv := mulVec.mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+    weylGramOver(R, Φ, n, κ), ξ with ring, finW, gOver, hξ
+  have mvF := functionSpace.mem_iff.forward with mv
+  have termIn : ∀ i ∈ weylIndexSet(Φ, n, κ),
+      call2(Ring.mul(polynomialRing(R, rowVars(Φ, n))),
+        mvC(R, rowVars(Φ, n), mulVec(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+          weylGramOver(R, Φ, n, κ), ξ)(i)), nablaBasis(R, Φ, n, κ, i)) ∈
+        Ring.carrier(polynomialRing(R, rowVars(Φ, n)))
+    intros i hi
+    have vi := FunctionBetween.apply_closed with mvF, hi
+    have cIn : mvC(R, rowVars(Φ, n), mulVec(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+        weylGramOver(R, Φ, n, κ), ξ)(i)) ∈ Ring.carrier(polynomialRing(R, rowVars(Φ, n)))
+      unfold mvC
+      exact polynomialConstant.mem with ring, vi
+    have bIn := l4n.nablaBasis.mem at R, Φ, n, κ, i with ring, finiteΦ, finite, counts
+    typecheck
+  have shape : ∀ p0 ∈ toPolyTerms(R, Φ, n, κ, ξ), ∃ a0 ∈ weylIndexSet(Φ, n, κ),
+      ∃ b0 ∈ Ring.carrier(polynomialRing(R, rowVars(Φ, n))), p0 = (a0, b0)
+    intros p0 hp
+    simp [toPolyTerms] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    unfold rowPolyRing
+    exact ⟨m, mIn, call2(Ring.mul(polynomialRing(R, rowVars(Φ, n))),
+        mvC(R, rowVars(Φ, n), mulVec(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+          weylGramOver(R, Φ, n, κ), ξ)(m)), nablaBasis(R, Φ, n, κ, m)), (termIn with m, mIn), rfl⟩
+  have total : ∀ a0 ∈ weylIndexSet(Φ, n, κ),
+      ∃ b0 ∈ Ring.carrier(polynomialRing(R, rowVars(Φ, n))), (a0, b0) ∈ toPolyTerms(R, Φ, n, κ, ξ)
+    intros a0 aIn
+    refine ⟨call2(Ring.mul(polynomialRing(R, rowVars(Φ, n))),
+        mvC(R, rowVars(Φ, n), mulVec(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+          weylGramOver(R, Φ, n, κ), ξ)(a0)), nablaBasis(R, Φ, n, κ, a0)), (termIn with a0, aIn), ?_⟩
+    simp [toPolyTerms, rowPolyRing]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ toPolyTerms(R, Φ, n, κ, ξ) →
+      (a0, c0) ∈ toPolyTerms(R, Φ, n, κ, ξ) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [toPolyTerms] at ab
+    simp [toPolyTerms] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have fn := tkF.graph.function with shape, total, functional
+  have vals : ∀ i ∈ weylIndexSet(Φ, n, κ),
+      toPolyTerms(R, Φ, n, κ, ξ)(i) ∈ Ring.carrier(polynomialRing(R, rowVars(Φ, n)))
+    intros i hi
+    exact FunctionBetween.apply_closed with fn, hi
+  have tIn := l4n.ringSumOver.member at polynomialRing(R, rowVars(Φ, n)), weylIndexSet(Φ, n, κ),
+    toPolyTerms(R, Φ, n, κ, ξ) with polys, finW, vals
+  have tIn2 : toPoly(R, Φ, n, κ, ξ) ∈ Ring.carrier(polynomialRing(R, rowVars(Φ, n)))
+    unfold toPoly
+    unfold rowPolyRing
+    exact tIn
+  refine ⟨fn, ?_, tIn2⟩
+  intros i hi
+  have shape2 : ∀ p0 ∈ toPolyTerms(R, Φ, n, κ, ξ), ∃ a0 ∈ weylIndexSet(Φ, n, κ), ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    obtain ⟨a0, aIn, b0, _, eq⟩ := shape with p0, hp
+    exact ⟨a0, aIn, b0, eq⟩
+  have total2 : ∀ a0 ∈ weylIndexSet(Φ, n, κ), ∃ b0, (a0, b0) ∈ toPolyTerms(R, Φ, n, κ, ξ)
+    intros a0 aIn
+    obtain ⟨b0, _, mem⟩ := total with a0, aIn
+    exact ⟨b0, mem⟩
+  have mapped : (i, call2(Ring.mul(polynomialRing(R, rowVars(Φ, n))),
+        mvC(R, rowVars(Φ, n), mulVec(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+          weylGramOver(R, Φ, n, κ), ξ)(i)), nablaBasis(R, Φ, n, κ, i))) ∈ toPolyTerms(R, Φ, n, κ, ξ)
+    simp [toPolyTerms, rowPolyRing]
+  exact tkF.graph.apply with shape2, total2, functional, hi, mapped
+
+-- The family i ↦ (Gξ)_i ⟨P, b_i⟩.
+def l4vToPolyPairs (R Φ n κ P ξ : Set) : Set :=
+  { (i, call2(Ring.mul(R), mulVec(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGramOver(R, Φ, n, κ), ξ)(i),
+      fockPairing(R, rowVars(Φ, n), P, nablaBasis(R, Φ, n, κ, i)))) | i ∈ weylIndexSet(Φ, n, κ) }
+
+theorem l4v.toPolyPairs.apply (R Φ n κ P ξ i : Set)
+  requires hi : i ∈ weylIndexSet(Φ, n, κ)
+  shows l4vToPolyPairs(R, Φ, n, κ, P, ξ)(i) = call2(Ring.mul(R),
+    mulVec(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), ξ)(i),
+    fockPairing(R, rowVars(Φ, n), P, nablaBasis(R, Φ, n, κ, i)))
+proof
+  have shape : ∀ p0 ∈ l4vToPolyPairs(R, Φ, n, κ, P, ξ), ∃ a0 ∈ weylIndexSet(Φ, n, κ), ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [l4vToPolyPairs] at hp
+    obtain ⟨q, qIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨q, qIn, call2(Ring.mul(R),
+      mulVec(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), ξ)(q),
+      fockPairing(R, rowVars(Φ, n), P, nablaBasis(R, Φ, n, κ, q))), rfl⟩
+  have total : ∀ a0 ∈ weylIndexSet(Φ, n, κ), ∃ b0, (a0, b0) ∈ l4vToPolyPairs(R, Φ, n, κ, P, ξ)
+    intros a0 aIn
+    refine ⟨call2(Ring.mul(R),
+      mulVec(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), ξ)(a0),
+      fockPairing(R, rowVars(Φ, n), P, nablaBasis(R, Φ, n, κ, a0))), ?_⟩
+    simp [l4vToPolyPairs]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4vToPolyPairs(R, Φ, n, κ, P, ξ) →
+      (a0, c0) ∈ l4vToPolyPairs(R, Φ, n, κ, P, ξ) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4vToPolyPairs] at ab
+    simp [l4vToPolyPairs] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (i, call2(Ring.mul(R),
+      mulVec(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), ξ)(i),
+      fockPairing(R, rowVars(Φ, n), P, nablaBasis(R, Φ, n, κ, i)))) ∈ l4vToPolyPairs(R, Φ, n, κ, P, ξ)
+    simp [l4vToPolyPairs]
+  exact tkF.graph.apply with shape, total, functional, hi, mapped
+
+-- ⟨P, Σ_i (Gξ)_i b_i⟩ = Σ_i (Gξ)_i ⟨P, b_i⟩.
+theorem l4v.toPoly.pair_right (R Φ n κ P ξ : Set)
+  requires ring : CommRing(R)
+  requires finiteΦ : Finite(Φ)
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires integral : weylGram(Φ, n, κ) ∈ matrixSpace(integerRing, weylIndexSet(Φ, n, κ),
+    weylIndexSet(Φ, n, κ))
+  requires hP : P ∈ Ring.carrier(polynomialRing(R, rowVars(Φ, n)))
+  requires hξ : ξ ∈ functionSpace(weylIndexSet(Φ, n, κ), Ring.carrier(R))
+  shows fockPairing(R, rowVars(Φ, n), P, toPoly(R, Φ, n, κ, ξ)) =
+    ringSumOver(R, weylIndexSet(Φ, n, κ), l4vToPolyPairs(R, Φ, n, κ, P, ξ))
+proof
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  obtain ⟨gOver, _⟩ := l4v.weylGramOver.matrix at R, Φ, n, κ with ring, integral
+  have mv := mulVec.mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+    weylGramOver(R, Φ, n, κ), ξ with ring, finW, gOver, hξ
+  have mvF := functionSpace.mem_iff.forward with mv
+  obtain ⟨tF, tAp, _⟩ := l4v.toPolyTerms.function at R, Φ, n, κ, ξ
+    with ring, finiteΦ, finite, counts, integral, hξ
+  have sr := l4v.fockPairing.sum_right at R, rowVars(Φ, n), P, weylIndexSet(Φ, n, κ),
+    toPolyTerms(R, Φ, n, κ, ξ) with ring, hP, finW, tF
+  have agree : ∀ i ∈ weylIndexSet(Φ, n, κ),
+      l4vPairWith(R, rowVars(Φ, n), P, weylIndexSet(Φ, n, κ), toPolyTerms(R, Φ, n, κ, ξ))(i) =
+      l4vToPolyPairs(R, Φ, n, κ, P, ξ)(i)
+    intros i hi
+    have vi := FunctionBetween.apply_closed with mvF, hi
+    have bIn := l4n.nablaBasis.mem at R, Φ, n, κ, i with ring, finiteΦ, finite, counts
+    have cm := l4v.fockPairing.const_mul at R, rowVars(Φ, n), P,
+      mulVec(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), ξ)(i),
+      nablaBasis(R, Φ, n, κ, i) with ring, hP, vi, bIn
+    rw [(l4v.pairWith.apply at R, rowVars(Φ, n), P, weylIndexSet(Φ, n, κ),
+        toPolyTerms(R, Φ, n, κ, ξ), i with hi), (tAp with i, hi), cm,
+      (l4v.toPolyPairs.apply at R, Φ, n, κ, P, ξ, i with hi)]
+  have c := l4n.ringSumOver.congr at R, weylIndexSet(Φ, n, κ),
+    l4vPairWith(R, rowVars(Φ, n), P, weylIndexSet(Φ, n, κ), toPolyTerms(R, Φ, n, κ, ξ)),
+    l4vToPolyPairs(R, Φ, n, κ, P, ξ) with agree
+  unfold toPoly
+  unfold rowPolyRing
+  rw [sr, c]
+
+-- ℤ has characteristic zero.
+theorem l4v.integerRing.char_zero
+  shows ∀ j ∈ ℕ, j ≠ (0:N) → natCast(integerRing, j) ≠ Ring.zero(integerRing)
+proof
+  intros j hj ne
+  have jNat : Nat(j) by exact hj
+  have zZ : Ring.zero(integerRing) = integerZero by simp [integerRing, Ring.mk.zero]
+  rw [(tkJ.integerRing.natCast at j), zZ]
+  intro eq
+  have z := (integerOfNat.eq_zero_iff at j).forward with eq
+  exact ne with z
+
+-- Cancellation of a non-zero factor in a domain.
+theorem l4v.domain.cancel_right (R a b c : Set)
+  requires domain : IntegralDomain(R)
+  requires ha : a ∈ Ring.carrier(R)
+  requires hb : b ∈ Ring.carrier(R)
+  requires hc : c ∈ Ring.carrier(R)
+  requires nonzero : c ≠ Ring.zero(R)
+  requires same : call2(Ring.mul(R), a, c) = call2(Ring.mul(R), b, c)
+  shows a = b
+proof
+  have dom := domain
+  unfold IntegralDomain at dom
+  obtain ⟨ring, _, noZd⟩ := dom
+  have dIn : Ring.sub(R, a, b) ∈ Ring.carrier(R) by typecheck
+  have d : call2(Ring.mul(R), Ring.sub(R, a, b), c) = Ring.zero(R)
+    have e : call2(Ring.mul(R), Ring.sub(R, a, b), c) =
+        Ring.sub(R, call2(Ring.mul(R), a, c), call2(Ring.mul(R), b, c)) by ring
+    rw [e, same]
+    ring
+  have n1 := noZd with dIn
+  have n2 := n1 with hc
+  have z := n2 with d
+  cases z with z1 | z2
+  . have e : a = call2(Ring.add(R), Ring.sub(R, a, b), b) by ring
+    rw [e, z1]
+    ring
+  . exfalso
+    exact nonzero with z2
+
+-- Over ℤ, the pairing terms of toPoly e_j: (G e_j)_k ⟨P, b_k⟩ = G_{kj} ⟨P, b_k⟩.
+theorem l4v.toPolyPairs.unit (Φ n κ P j k : Set)
+  requires finiteΦ : Finite(Φ)
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires integral : weylGram(Φ, n, κ) ∈ matrixSpace(integerRing, weylIndexSet(Φ, n, κ),
+    weylIndexSet(Φ, n, κ))
+  requires hj : j ∈ weylIndexSet(Φ, n, κ)
+  requires hk : k ∈ weylIndexSet(Φ, n, κ)
+  shows l4vToPolyPairs(integerRing, Φ, n, κ, P, unitVector(integerRing, weylIndexSet(Φ, n, κ), j))(k) =
+    call2(Ring.mul(integerRing), weylGram(Φ, n, κ)((k, j)),
+      fockPairing(integerRing, rowVars(Φ, n), P, nablaBasis(integerRing, Φ, n, κ, k)))
+proof
+  have domain := integerRing.integral_domain
+  have dom := domain
+  unfold IntegralDomain at dom
+  obtain ⟨ringZ, _, _⟩ := dom
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  obtain ⟨gOver, gAp⟩ := l4v.weylGramOver.matrix at integerRing, Φ, n, κ with ringZ, integral
+  have mu := mulVec.unit_vector at integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+    weylGramOver(integerRing, Φ, n, κ), j with ringZ, finW, gOver, hj
+  have values : ∀ i ∈ weylIndexSet(Φ, n, κ),
+      weylGramOver(integerRing, Φ, n, κ)((i, j)) ∈ Ring.carrier(integerRing)
+    intros i hi
+    exact matrixSpace.entry_mem at integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGramOver(integerRing, Φ, n, κ), i, j with gOver, hi, hj
+  have col := matCol.graph_apply at integerRing, weylIndexSet(Φ, n, κ),
+    weylGramOver(integerRing, Φ, n, κ), j, k with values, hk
+  have kj := product.pair with hk, hj
+  have gz := gAp with (k, j), kj
+  have eIn := matrixSpace.entry_mem at integerRing, weylIndexSet(Φ, n, κ),
+    weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), k, j with integral, hk, hj
+  rw cZ at eIn
+  have ic := l4v.intCast.integer at weylGram(Φ, n, κ)((k, j)) with eIn
+  rw [(l4v.toPolyPairs.apply at integerRing, Φ, n, κ, P,
+      unitVector(integerRing, weylIndexSet(Φ, n, κ), j), k with hk), mu, col, gz, ic]
+
+-- Gram.lean, fockPairing_toPoly_toPoly at unit vectors over ℤ:
+-- ⟨toPoly e_i, toPoly e_j⟩ = G_{ij} · hookNumber.
+theorem l4v.toPoly.pair_unit (Φ n κ i j : Set)
+  requires finiteΦ : Finite(Φ)
+  requires rows : n ⊆ ℕ
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires natural : n ∈ ℕ
+  requires hi : i ∈ weylIndexSet(Φ, n, κ)
+  requires hj : j ∈ weylIndexSet(Φ, n, κ)
+  shows fockPairing(integerRing, rowVars(Φ, n),
+      toPoly(integerRing, Φ, n, κ, unitVector(integerRing, weylIndexSet(Φ, n, κ), i)),
+      toPoly(integerRing, Φ, n, κ, unitVector(integerRing, weylIndexSet(Φ, n, κ), j))) =
+    call2(Ring.mul(integerRing), weylGram(Φ, n, κ)((i, j)), hookNumber(Φ, n, κ))
+proof
+  have domain := integerRing.integral_domain
+  have dom := domain
+  unfold IntegralDomain at dom
+  obtain ⟨ringZ, _, _⟩ := dom
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  have charZ := l4v.integerRing.char_zero
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  obtain ⟨integral, _⟩ := l4v.weylGram.mem at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  obtain ⟨hZ, _⟩ := hookNumber.pos at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  have hcast := l4v.intCast.integer at hookNumber(Φ, n, κ) with hZ
+  have hR : hookNumber(Φ, n, κ) ∈ Ring.carrier(integerRing)
+    rw cZ
+    exact hZ
+  have eiF := unitVector.graph_function at integerRing, weylIndexSet(Φ, n, κ), i with *
+  have ejF := unitVector.graph_function at integerRing, weylIndexSet(Φ, n, κ), j with *
+  have ei := functionSpace.mem_iff.backward with eiF
+  have ej := functionSpace.mem_iff.backward with ejF
+  obtain ⟨_, _, TiIn⟩ := l4v.toPolyTerms.function at integerRing, Φ, n, κ,
+    unitVector(integerRing, weylIndexSet(Φ, n, κ), i) with ringZ, finiteΦ, finite, counts, integral, ei
+  have pr := l4v.toPoly.pair_right at integerRing, Φ, n, κ,
+    toPoly(integerRing, Φ, n, κ, unitVector(integerRing, weylIndexSet(Φ, n, κ), i)),
+    unitVector(integerRing, weylIndexSet(Φ, n, κ), j)
+    with ringZ, finiteΦ, finite, counts, integral, TiIn, ej
+  have term : ∀ k ∈ weylIndexSet(Φ, n, κ),
+      l4vToPolyPairs(integerRing, Φ, n, κ,
+        toPoly(integerRing, Φ, n, κ, unitVector(integerRing, weylIndexSet(Φ, n, κ), i)),
+        unitVector(integerRing, weylIndexSet(Φ, n, κ), j))(k) =
+      call2(Ring.mul(integerRing), weylGram(Φ, n, κ)((k, j)),
+        call2(Ring.mul(integerRing), hookNumber(Φ, n, κ),
+          unitVector(integerRing, weylIndexSet(Φ, n, κ), i)(k)))
+    intros k hk
+    have core := fockPairing.toPoly_nablaBasis at integerRing, Φ, n, κ,
+      unitVector(integerRing, weylIndexSet(Φ, n, κ), i), k
+      with ringZ, domain, charZ, finiteΦ, rows, finite, counts, natural, ei, hk
+    rw [(l4v.toPolyPairs.unit at Φ, n, κ,
+        toPoly(integerRing, Φ, n, κ, unitVector(integerRing, weylIndexSet(Φ, n, κ), i)), j, k
+        with finiteΦ, finite, counts, integral, hj, hk), core, hcast]
+  have entryIn : ∀ k ∈ weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ)((k, j)) ∈ Ring.carrier(integerRing)
+    intros k hk
+    exact matrixSpace.entry_mem at integerRing, weylIndexSet(Φ, n, κ),
+      weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), k, j with integral, hk, hj
+  have valueI : l4vToPolyPairs(integerRing, Φ, n, κ,
+        toPoly(integerRing, Φ, n, κ, unitVector(integerRing, weylIndexSet(Φ, n, κ), i)),
+        unitVector(integerRing, weylIndexSet(Φ, n, κ), j))(i) ∈ Ring.carrier(integerRing)
+    have gi := entryIn with i, hi
+    have ui := FunctionBetween.apply_closed with eiF, hi
+    rw (term with i, hi)
+    typecheck
+  have vanish : ∀ k ∈ weylIndexSet(Φ, n, κ), k ≠ i →
+      l4vToPolyPairs(integerRing, Φ, n, κ,
+        toPoly(integerRing, Φ, n, κ, unitVector(integerRing, weylIndexSet(Φ, n, κ), i)),
+        unitVector(integerRing, weylIndexSet(Φ, n, κ), j))(k) = Ring.zero(integerRing)
+    intros k hk ne
+    have gk := entryIn with k, hk
+    have z := unitVector.other_of at integerRing, weylIndexSet(Φ, n, κ), i, k with ringZ, hk, ne
+    rw [(term with k, hk), z]
+    ring
+  have single := l4v.ringSumOver.single at integerRing, weylIndexSet(Φ, n, κ), i,
+    l4vToPolyPairs(integerRing, Φ, n, κ,
+      toPoly(integerRing, Φ, n, κ, unitVector(integerRing, weylIndexSet(Φ, n, κ), i)),
+      unitVector(integerRing, weylIndexSet(Φ, n, κ), j)) with ringZ, finW, hi, valueI, vanish
+  have one := unitVector.same_of at integerRing, weylIndexSet(Φ, n, κ), i with ringZ, hi
+  have gi := entryIn with i, hi
+  rw [pr, single, (term with i, hi), one]
+  ring
+
+-- The hook number is a non-zero integer.
+theorem l4v.hookNumber.nonzero (Φ n κ : Set)
+  requires finiteΦ : Finite(Φ)
+  requires rows : n ⊆ ℕ
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires natural : n ∈ ℕ
+  shows hookNumber(Φ, n, κ) ∈ Ring.carrier(integerRing) ∧
+    hookNumber(Φ, n, κ) ≠ Ring.zero(integerRing)
+proof
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  have zZ : Ring.zero(integerRing) = integerZero by simp [integerRing, Ring.mk.zero]
+  obtain ⟨hZ, hPos⟩ := hookNumber.pos at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  rw [cZ, zZ]
+  refine ⟨hZ, ?_⟩
+  intro eq
+  rw eq at hPos
+  exact IntegerPositive.not_zero with hPos
+
+-- Gram.lean, weylGram_isSymm: G_{ij} = G_{ji}.
+theorem l4v.weylGram.symm_entry (Φ n κ i j : Set)
+  requires finiteΦ : Finite(Φ)
+  requires rows : n ⊆ ℕ
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires natural : n ∈ ℕ
+  requires hi : i ∈ weylIndexSet(Φ, n, κ)
+  requires hj : j ∈ weylIndexSet(Φ, n, κ)
+  shows weylGram(Φ, n, κ)((i, j)) = weylGram(Φ, n, κ)((j, i))
+proof
+  have domain := integerRing.integral_domain
+  have dom := domain
+  unfold IntegralDomain at dom
+  obtain ⟨ringZ, _, _⟩ := dom
+  obtain ⟨integral, _⟩ := l4v.weylGram.mem at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  obtain ⟨hR, hNz⟩ := l4v.hookNumber.nonzero at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  have eiF := unitVector.graph_function at integerRing, weylIndexSet(Φ, n, κ), i with *
+  have ejF := unitVector.graph_function at integerRing, weylIndexSet(Φ, n, κ), j with *
+  have ei := functionSpace.mem_iff.backward with eiF
+  have ej := functionSpace.mem_iff.backward with ejF
+  obtain ⟨_, _, TiIn⟩ := l4v.toPolyTerms.function at integerRing, Φ, n, κ,
+    unitVector(integerRing, weylIndexSet(Φ, n, κ), i) with ringZ, finiteΦ, finite, counts, integral, ei
+  obtain ⟨_, _, TjIn⟩ := l4v.toPolyTerms.function at integerRing, Φ, n, κ,
+    unitVector(integerRing, weylIndexSet(Φ, n, κ), j) with ringZ, finiteΦ, finite, counts, integral, ej
+  have a := l4v.toPoly.pair_unit at Φ, n, κ, i, j with finiteΦ, rows, finite, counts, natural, hi, hj
+  have b := l4v.toPoly.pair_unit at Φ, n, κ, j, i with finiteΦ, rows, finite, counts, natural, hj, hi
+  have c := l4u.fockPairing.comm at integerRing, rowVars(Φ, n),
+    toPoly(integerRing, Φ, n, κ, unitVector(integerRing, weylIndexSet(Φ, n, κ), i)),
+    toPoly(integerRing, Φ, n, κ, unitVector(integerRing, weylIndexSet(Φ, n, κ), j))
+    with ringZ, TiIn, TjIn
+  rw [a, b] at c
+  have gij := matrixSpace.entry_mem at integerRing, weylIndexSet(Φ, n, κ),
+    weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), i, j with integral, hi, hj
+  have gji := matrixSpace.entry_mem at integerRing, weylIndexSet(Φ, n, κ),
+    weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), j, i with integral, hj, hi
+  exact l4v.domain.cancel_right at integerRing, weylGram(Φ, n, κ)((i, j)),
+    weylGram(Φ, n, κ)((j, i)), hookNumber(Φ, n, κ) with domain, gij, gji, hR, hNz, c
+
+theorem l4v.fockBasisMatrix.matrix (Φ n κ : Set)
+  requires finiteΦ : Finite(Φ)
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  shows fockBasisMatrix(Φ, n, κ) ∈ matrixSpace(integerRing, weylIndexSet(Φ, n, κ),
+      weylIndexSet(Φ, n, κ)) ∧
+    ∀ q ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+      fockBasisMatrix(Φ, n, κ)(q) = fockPairing(integerRing, rowVars(Φ, n),
+        nablaBasis(integerRing, Φ, n, κ, fst(q)), nablaBasis(integerRing, Φ, n, κ, snd(q)))
+proof
+  have domain := integerRing.integral_domain
+  have dom := domain
+  unfold IntegralDomain at dom
+  obtain ⟨ringZ, _, _⟩ := dom
+  have entryIn : ∀ q ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+      fockPairing(integerRing, rowVars(Φ, n), nablaBasis(integerRing, Φ, n, κ, fst(q)),
+        nablaBasis(integerRing, Φ, n, κ, snd(q))) ∈ Ring.carrier(integerRing)
+    intros q hq
+    have b1 := l4n.nablaBasis.mem at integerRing, Φ, n, κ, fst(q) with ringZ, finiteΦ, finite, counts
+    have b2 := l4n.nablaBasis.mem at integerRing, Φ, n, κ, snd(q) with ringZ, finiteΦ, finite, counts
+    obtain ⟨_, mem⟩ := l4v.fockPairing.on_support at integerRing, rowVars(Φ, n),
+      nablaBasis(integerRing, Φ, n, κ, fst(q)), nablaBasis(integerRing, Φ, n, κ, snd(q))
+      with ringZ, b1, b2
+    exact mem
+  have shape : ∀ p0 ∈ fockBasisMatrix(Φ, n, κ),
+      ∃ a0 ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+        ∃ b0 ∈ Ring.carrier(integerRing), p0 = (a0, b0)
+    intros p0 hp
+    simp [fockBasisMatrix] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m, mIn, fockPairing(integerRing, rowVars(Φ, n), nablaBasis(integerRing, Φ, n, κ, fst(m)),
+        nablaBasis(integerRing, Φ, n, κ, snd(m))), (entryIn with m, mIn), rfl⟩
+  have total : ∀ a0 ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+      ∃ b0 ∈ Ring.carrier(integerRing), (a0, b0) ∈ fockBasisMatrix(Φ, n, κ)
+    intros a0 aIn
+    refine ⟨fockPairing(integerRing, rowVars(Φ, n), nablaBasis(integerRing, Φ, n, κ, fst(a0)),
+        nablaBasis(integerRing, Φ, n, κ, snd(a0))), (entryIn with a0, aIn), ?_⟩
+    simp [fockBasisMatrix]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ fockBasisMatrix(Φ, n, κ) →
+      (a0, c0) ∈ fockBasisMatrix(Φ, n, κ) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [fockBasisMatrix] at ab
+    simp [fockBasisMatrix] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have fn := tkF.graph.function with shape, total, functional
+  have member := matrixSpace.of_function with fn
+  refine ⟨member, ?_⟩
+  intros q hq
+  have mapped : (q, fockPairing(integerRing, rowVars(Φ, n), nablaBasis(integerRing, Φ, n, κ, fst(q)),
+      nablaBasis(integerRing, Φ, n, κ, snd(q)))) ∈ fockBasisMatrix(Φ, n, κ)
+    simp [fockBasisMatrix]
+  have shape2 : ∀ p0 ∈ fockBasisMatrix(Φ, n, κ),
+      ∃ a0 ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ), ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    obtain ⟨a0, aIn, b0, _, eq⟩ := shape with p0, hp
+    exact ⟨a0, aIn, b0, eq⟩
+  have total2 : ∀ a0 ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+      ∃ b0, (a0, b0) ∈ fockBasisMatrix(Φ, n, κ)
+    intros a0 aIn
+    obtain ⟨b0, _, mem⟩ := total with a0, aIn
+    exact ⟨b0, mem⟩
+  exact tkF.graph.apply with shape2, total2, functional, hq, mapped
+
+-- Gram.lean, weylGram_mul_fockPairing, entrywise:
+-- Σ_j G_{ij} ⟨b_j, b_k⟩ = hookNumber · δ_{ik}.
+theorem l4v.weylGram.mul_fock_entry (Φ n κ i k : Set)
+  requires finiteΦ : Finite(Φ)
+  requires rows : n ⊆ ℕ
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires natural : n ∈ ℕ
+  requires hi : i ∈ weylIndexSet(Φ, n, κ)
+  requires hk : k ∈ weylIndexSet(Φ, n, κ)
+  shows matMul(integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGram(Φ, n, κ), fockBasisMatrix(Φ, n, κ))[i, k] =
+    matScalar(integerRing, weylIndexSet(Φ, n, κ), hookNumber(Φ, n, κ))[i, k]
+proof
+  have domain := integerRing.integral_domain
+  have dom := domain
+  unfold IntegralDomain at dom
+  obtain ⟨ringZ, _, _⟩ := dom
+  have charZ := l4v.integerRing.char_zero
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  obtain ⟨integral, _⟩ := l4v.weylGram.mem at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  obtain ⟨hR, _⟩ := l4v.hookNumber.nonzero at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  have hZ : hookNumber(Φ, n, κ) ∈ ℤ
+    rw ← cZ
+    exact hR
+  have hcast := l4v.intCast.integer at hookNumber(Φ, n, κ) with hZ
+  obtain ⟨fbIn, fbAp⟩ := l4v.fockBasisMatrix.matrix at Φ, n, κ with finiteΦ, finite, counts
+  have eiF := unitVector.graph_function at integerRing, weylIndexSet(Φ, n, κ), i with *
+  have ei := functionSpace.mem_iff.backward with eiF
+  obtain ⟨_, _, TiIn⟩ := l4v.toPolyTerms.function at integerRing, Φ, n, κ,
+    unitVector(integerRing, weylIndexSet(Φ, n, κ), i) with ringZ, finiteΦ, finite, counts, integral, ei
+  have bk := l4n.nablaBasis.mem at integerRing, Φ, n, κ, k with ringZ, finiteΦ, finite, counts
+  have pr := l4v.toPoly.pair_right at integerRing, Φ, n, κ, nablaBasis(integerRing, Φ, n, κ, k),
+    unitVector(integerRing, weylIndexSet(Φ, n, κ), i)
+    with ringZ, finiteΦ, finite, counts, integral, bk, ei
+  have rowVals : ∀ j ∈ weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ)((i, j)) ∈ Ring.carrier(integerRing)
+    intros j hj
+    exact matrixSpace.entry_mem at integerRing, weylIndexSet(Φ, n, κ),
+      weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), i, j with integral, hi, hj
+  have colVals : ∀ j ∈ weylIndexSet(Φ, n, κ),
+      fockBasisMatrix(Φ, n, κ)((j, k)) ∈ Ring.carrier(integerRing)
+    intros j hj
+    exact matrixSpace.entry_mem at integerRing, weylIndexSet(Φ, n, κ),
+      weylIndexSet(Φ, n, κ), fockBasisMatrix(Φ, n, κ), j, k with fbIn, hj, hk
+  have rowF := matRow.graph_function at integerRing, weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), i
+    with rowVals
+  have colF := matCol.graph_function at integerRing, weylIndexSet(Φ, n, κ),
+    fockBasisMatrix(Φ, n, κ), k with colVals
+  have rowIn := functionSpace.mem_iff.backward with rowF
+  have colIn := functionSpace.mem_iff.backward with colF
+  have agree : ∀ j ∈ weylIndexSet(Φ, n, κ),
+      l4vToPolyPairs(integerRing, Φ, n, κ, nablaBasis(integerRing, Φ, n, κ, k),
+        unitVector(integerRing, weylIndexSet(Φ, n, κ), i))(j) =
+      vecDotTerms(integerRing, weylIndexSet(Φ, n, κ),
+        matRow(integerRing, weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), i),
+        matCol(integerRing, weylIndexSet(Φ, n, κ), fockBasisMatrix(Φ, n, κ), k))(j)
+    intros j hj
+    have bj := l4n.nablaBasis.mem at integerRing, Φ, n, κ, j with ringZ, finiteΦ, finite, counts
+    have sym := l4v.weylGram.symm_entry at Φ, n, κ, j, i
+      with finiteΦ, rows, finite, counts, natural, hj, hi
+    have cm := l4u.fockPairing.comm at integerRing, rowVars(Φ, n),
+      nablaBasis(integerRing, Φ, n, κ, k), nablaBasis(integerRing, Φ, n, κ, j) with ringZ, bk, bj
+    have jk := product.pair with hj, hk
+    have fbjk := fbAp with (j, k), jk
+    rw [(l4v.toPolyPairs.unit at Φ, n, κ, nablaBasis(integerRing, Φ, n, κ, k), i, j
+        with finiteΦ, finite, counts, integral, hi, hj),
+      (vecDotTerms.at at integerRing, weylIndexSet(Φ, n, κ),
+        matRow(integerRing, weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), i),
+        matCol(integerRing, weylIndexSet(Φ, n, κ), fockBasisMatrix(Φ, n, κ), k), j
+        with ringZ, rowIn, colIn, hj),
+      (matRow.graph_apply at integerRing, weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), i, j
+        with rowVals, hj),
+      (matCol.graph_apply at integerRing, weylIndexSet(Φ, n, κ), fockBasisMatrix(Φ, n, κ), k, j
+        with colVals, hj), fbjk, sym, cm, (fst.pair at j, k), (snd.pair at j, k)]
+  have c := l4n.ringSumOver.congr at integerRing, weylIndexSet(Φ, n, κ),
+    l4vToPolyPairs(integerRing, Φ, n, κ, nablaBasis(integerRing, Φ, n, κ, k),
+      unitVector(integerRing, weylIndexSet(Φ, n, κ), i)),
+    vecDotTerms(integerRing, weylIndexSet(Φ, n, κ),
+      matRow(integerRing, weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), i),
+      matCol(integerRing, weylIndexSet(Φ, n, κ), fockBasisMatrix(Φ, n, κ), k)) with agree
+  have vF := vecDotTerms.function_of at integerRing, weylIndexSet(Φ, n, κ),
+    matRow(integerRing, weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), i),
+    matCol(integerRing, weylIndexSet(Φ, n, κ), fockBasisMatrix(Φ, n, κ), k) with ringZ, rowIn, colIn
+  have fs := l4n.ringSumOver.eq_finiteRingSum at integerRing, weylIndexSet(Φ, n, κ),
+    vecDotTerms(integerRing, weylIndexSet(Φ, n, κ),
+      matRow(integerRing, weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), i),
+      matCol(integerRing, weylIndexSet(Φ, n, κ), fockBasisMatrix(Φ, n, κ), k)) with ringZ, finW, vF
+  have dot : vecDot(integerRing, weylIndexSet(Φ, n, κ),
+      matRow(integerRing, weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), i),
+      matCol(integerRing, weylIndexSet(Φ, n, κ), fockBasisMatrix(Φ, n, κ), k)) =
+      fockPairing(integerRing, rowVars(Φ, n), nablaBasis(integerRing, Φ, n, κ, k),
+        toPoly(integerRing, Φ, n, κ, unitVector(integerRing, weylIndexSet(Φ, n, κ), i)))
+    unfold vecDot
+    rw [pr, c, fs]
+  have cm2 := l4u.fockPairing.comm at integerRing, rowVars(Φ, n),
+    nablaBasis(integerRing, Φ, n, κ, k),
+    toPoly(integerRing, Φ, n, κ, unitVector(integerRing, weylIndexSet(Φ, n, κ), i)) with ringZ, bk, TiIn
+  have core := fockPairing.toPoly_nablaBasis at integerRing, Φ, n, κ,
+    unitVector(integerRing, weylIndexSet(Φ, n, κ), i), k
+    with ringZ, domain, charZ, finiteΦ, rows, finite, counts, natural, ei, hk
+  have me := matMul.entry at integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+    weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), fockBasisMatrix(Φ, n, κ), i, k
+    with ringZ, finW, integral, fbIn, hi, hk
+  obtain ⟨sameCase, otherCase⟩ := matScalar.entry_of at integerRing, weylIndexSet(Φ, n, κ),
+    hookNumber(Φ, n, κ), i, k with ringZ, hR, hi, hk
+  rw [me, dot, cm2, core, hcast]
+  by_cases eq : i = k
+  . rw (sameCase with eq)
+    rw ← eq
+    rw (unitVector.same_of at integerRing, weylIndexSet(Φ, n, κ), i with ringZ, hi)
+    ring
+  . have ne : k ≠ i
+      intro e
+      apply eq
+      rw e
+    rw (otherCase with eq)
+    rw (unitVector.other_of at integerRing, weylIndexSet(Φ, n, κ), i, k with ringZ, hk, ne)
+    ring
+
 theorem weylGram.facts (Φ n κ : Set)
   requires finiteΦ : Finite(Φ)
   requires rows : n ⊆ ℕ
@@ -4940,7 +6686,42 @@ theorem weylGram.facts (Φ n κ : Set)
       weylGram(Φ, n, κ), fockBasisMatrix(Φ, n, κ)) =
       matScalar(integerRing, weylIndexSet(Φ, n, κ), hookNumber(Φ, n, κ))
 proof
-  sorry
+  have domain := integerRing.integral_domain
+  have dom := domain
+  unfold IntegralDomain at dom
+  obtain ⟨ringZ, _, _⟩ := dom
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  obtain ⟨integral, _⟩ := l4v.weylGram.mem at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  obtain ⟨hZ, hPos⟩ := hookNumber.pos at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  obtain ⟨hR, _⟩ := l4v.hookNumber.nonzero at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  obtain ⟨fbIn, _⟩ := l4v.fockBasisMatrix.matrix at Φ, n, κ with finiteΦ, finite, counts
+  have tIn := matTranspose.mem_of at integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+    weylGram(Φ, n, κ) with ringZ, integral
+  have symm : matTranspose(integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGram(Φ, n, κ)) = weylGram(Φ, n, κ)
+    apply (matrixSpace.ext at integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      matTranspose(integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ)),
+      weylGram(Φ, n, κ) with ringZ, tIn, integral).backward
+    intros i hi j hj
+    rw (matTranspose.entry at integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGram(Φ, n, κ), j, i with ringZ, integral, hj, hi)
+    exact l4v.weylGram.symm_entry at Φ, n, κ, j, i with finiteΦ, rows, finite, counts, natural, hj, hi
+  have mIn := matMul.mem at integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+    weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), fockBasisMatrix(Φ, n, κ) with ringZ, finW, integral, fbIn
+  have sIn := matScalar.mem_of at integerRing, weylIndexSet(Φ, n, κ), hookNumber(Φ, n, κ)
+    with ringZ, hR
+  have prod : matMul(integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), fockBasisMatrix(Φ, n, κ)) =
+      matScalar(integerRing, weylIndexSet(Φ, n, κ), hookNumber(Φ, n, κ))
+    apply (matrixSpace.ext at integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      matMul(integerRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+        weylIndexSet(Φ, n, κ), weylGram(Φ, n, κ), fockBasisMatrix(Φ, n, κ)),
+      matScalar(integerRing, weylIndexSet(Φ, n, κ), hookNumber(Φ, n, κ))
+      with ringZ, mIn, sIn).backward
+    intros i hi k hk
+    exact l4v.weylGram.mul_fock_entry at Φ, n, κ, i, k
+      with finiteΦ, rows, finite, counts, natural, hi, hk
+  exact ⟨integral, symm, hZ, hPos, prod⟩
 
 -- Hook.lean, hookNumber_le: if Σ_τ Σ_{h<N} h κ(τ, h) ≤ L then the hook
 -- number is at most L^{3L}.
@@ -4954,6 +6735,221 @@ theorem hookNumber.le (Φ n κ L : Set)
   shows RealLe(realInt(hookNumber(Φ, n, κ)), realNat(pow(L, mul(3, L))))
 proof
   sorry
+
+-- Helpers for the positivity of the Gram matrix (l4v).
+-- Integer casts in ℂ are fixed by conjugation.
+theorem l4v.intCast.conj_fixed (z : Set)
+  requires hz : z ∈ Ring.carrier(integerRing)
+  shows complexConj(intCastMap(complexRing)(z)) = intCastMap(complexRing)(z) ∧
+    intCastMap(complexRing)(z) ∈ complexCarrier
+proof
+  have cr := complexRing.comm_ring
+  have ir := integerRing.comm_ring at (0:N)
+  have ic := ir.left
+  have castHom := intCastMap.ring_hom at complexRing with cr
+  have conjHom := tkF.complexConj.ring_hom
+  have comp := RingHom.comp at intCastMap(complexRing), complexConj, integerRing, complexRing,
+    complexRing with ic, castHom, conjHom
+  have same := intCastMap.unique at complexRing, compose(complexConj, intCastMap(complexRing),
+    Ring.carrier(integerRing), Ring.carrier(complexRing), Ring.carrier(complexRing))
+    with cr, comp
+  have castCopy := castHom
+  obtain ⟨_, _, castF, _⟩ := castCopy
+  have conjCopy := conjHom
+  obtain ⟨_, _, conjF, _⟩ := conjCopy
+  have app := compose.apply at complexConj, intCastMap(complexRing), Ring.carrier(integerRing),
+    Ring.carrier(complexRing), Ring.carrier(complexRing), z with castF, conjF, hz
+  rw same at app
+  have value := FunctionBetween.apply_closed with castF, hz
+  rw complexRing.carrierOf at value
+  refine ⟨?_, value⟩
+  rw ← app
+
+-- Conjugation commutes with G: σ((Gu)_i) = (G ū)_i.
+theorem l4v.mulVec.conj (Φ n κ u i : Set)
+  requires finiteΦ : Finite(Φ)
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires integral : weylGram(Φ, n, κ) ∈ matrixSpace(integerRing, weylIndexSet(Φ, n, κ),
+    weylIndexSet(Φ, n, κ))
+  requires hu : u ∈ functionSpace(weylIndexSet(Φ, n, κ), complexCarrier)
+  requires hi : i ∈ weylIndexSet(Φ, n, κ)
+  shows complexConjMap(mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGramOver(complexRing, Φ, n, κ), u)(i)) =
+    mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGramOver(complexRing, Φ, n, κ),
+      vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u))(i)
+proof
+  have comm := complexRing.comm_ring
+  have conjEq := l4u.complexConjMap.eq
+  have inv : RingInvolution(complexConjMap, complexRing)
+    rw conjEq
+    exact complexConj.ring_involution
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  obtain ⟨gOver, gAp⟩ := l4v.weylGramOver.matrix at complexRing, Φ, n, κ with comm, integral
+  have huR : u ∈ functionSpace(weylIndexSet(Φ, n, κ), Ring.carrier(complexRing))
+    rw complexRing.carrierOf
+    exact hu
+  have ubar := vecConj.space at complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u
+    with inv, huR
+  have rowVals : ∀ j ∈ weylIndexSet(Φ, n, κ),
+      weylGramOver(complexRing, Φ, n, κ)((i, j)) ∈ Ring.carrier(complexRing)
+    intros j hj
+    exact matrixSpace.entry_mem at complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGramOver(complexRing, Φ, n, κ), i, j with gOver, hi, hj
+  have rowF := matRow.graph_function at complexRing, weylIndexSet(Φ, n, κ),
+    weylGramOver(complexRing, Φ, n, κ), i with rowVals
+  have rowIn := functionSpace.mem_iff.backward with rowF
+  have rowBar := vecConj.space at complexRing, complexConjMap, weylIndexSet(Φ, n, κ),
+    matRow(complexRing, weylIndexSet(Φ, n, κ), weylGramOver(complexRing, Φ, n, κ), i)
+    with inv, rowIn
+  have star := vecDot.star at complexRing, complexConjMap, weylIndexSet(Φ, n, κ),
+    matRow(complexRing, weylIndexSet(Φ, n, κ), weylGramOver(complexRing, Φ, n, κ), i), u
+    with inv, finW, rowIn, huR
+  have agree : ∀ j ∈ weylIndexSet(Φ, n, κ),
+      call2(Ring.mul(complexRing), vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ),
+        matRow(complexRing, weylIndexSet(Φ, n, κ), weylGramOver(complexRing, Φ, n, κ), i))(j),
+        vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u)(j)) =
+      call2(Ring.mul(complexRing), matRow(complexRing, weylIndexSet(Φ, n, κ),
+        weylGramOver(complexRing, Φ, n, κ), i)(j),
+        vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u)(j))
+    intros j hj
+    have ij := product.pair with hi, hj
+    have gz := FunctionBetween.apply_closed with (matrixSpace.function with integral), ij
+    obtain ⟨fixed, _⟩ := l4v.intCast.conj_fixed at weylGram(Φ, n, κ)((i, j)) with gz
+    have ra := matRow.graph_apply at complexRing, weylIndexSet(Φ, n, κ),
+      weylGramOver(complexRing, Φ, n, κ), i, j with rowVals, hj
+    rw [(vecConj.at at complexRing, complexConjMap, weylIndexSet(Φ, n, κ),
+        matRow(complexRing, weylIndexSet(Φ, n, κ), weylGramOver(complexRing, Φ, n, κ), i), j
+        with inv, rowIn, hj), ra, (gAp with (i, j), ij), conjEq, fixed]
+  have cg := vecDot.congr_of at complexRing, weylIndexSet(Φ, n, κ),
+    vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ),
+      matRow(complexRing, weylIndexSet(Φ, n, κ), weylGramOver(complexRing, Φ, n, κ), i)),
+    vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u),
+    matRow(complexRing, weylIndexSet(Φ, n, κ), weylGramOver(complexRing, Φ, n, κ), i),
+    vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u)
+    with comm, finW, rowBar, ubar, rowIn, ubar, agree
+  rw [(mulVec.apply at complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGramOver(complexRing, Φ, n, κ), u, i with comm, finW, gOver, huR, hi),
+    (mulVec.apply at complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGramOver(complexRing, Φ, n, κ), vecConj(complexRing, complexConjMap,
+        weylIndexSet(Φ, n, κ), u), i with comm, finW, gOver, ubar, hi), star, cg]
+
+-- The Fock pairing with the zero polynomial on the left vanishes.
+theorem l4v.fockPairing.zero_left (R I Q : Set)
+  requires ring : CommRing(R)
+  requires hQ : Q ∈ Ring.carrier(polynomialRing(R, I))
+  shows fockPairing(R, I, Ring.zero(polynomialRing(R, I)), Q) = Ring.zero(R)
+proof
+  have polys := polynomialRing.comm_ring at R, I with ring
+  have zIn : Ring.zero(polynomialRing(R, I)) ∈ Ring.carrier(polynomialRing(R, I)) by typecheck
+  obtain ⟨e, _⟩ := l4v.fockPairing.on_support at R, I, Ring.zero(polynomialRing(R, I)), Q
+    with ring, zIn, hQ
+  have empty : mvSupport(R, I, Ring.zero(polynomialRing(R, I))) = ∅
+    ext x
+    constructor
+    . intro hx
+      unfold mvSupport at hx
+      unfold functionSupport at hx
+      obtain ⟨xI, ne⟩ := hx
+      have z := polynomialRing.coefficient_zero at R, I, x with ring, polys, xI
+      exfalso
+      exact ne with z
+    . intro hx
+      exfalso
+      simp at hx
+  have ab : AbelianGroup(Ring.additive(R)) by typecheck
+  have s := groupFiniteSum.empty at Ring.additive(R),
+    l4uJetTermsOn(R, I, Ring.zero(polynomialRing(R, I)), Q, ∅) with ab
+  ring_additive at s
+  rw [e, empty]
+  unfold ringSumOver
+  exact s
+
+-- Gram.lean, map_toPoly at conjugation: σ(Σ_i (Gu)_i b_i) = Σ_i (G ū)_i b_i.
+theorem l4v.toPoly.conj (Φ n κ u : Set)
+  requires finiteΦ : Finite(Φ)
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires integral : weylGram(Φ, n, κ) ∈ matrixSpace(integerRing, weylIndexSet(Φ, n, κ),
+    weylIndexSet(Φ, n, κ))
+  requires hu : u ∈ functionSpace(weylIndexSet(Φ, n, κ), complexCarrier)
+  shows mvMap(complexRing, complexRing, rowVars(Φ, n), complexConjMap)(
+      toPoly(complexRing, Φ, n, κ, u)) =
+    toPoly(complexRing, Φ, n, κ, vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u))
+proof
+  have comm := complexRing.comm_ring
+  have polys := polynomialRing.comm_ring at complexRing, rowVars(Φ, n) with comm
+  have conjEq := l4u.complexConjMap.eq
+  have hom : RingHom(complexConjMap, complexRing, complexRing)
+    rw conjEq
+    exact tkF.complexConj.ring_hom
+  have inv : RingInvolution(complexConjMap, complexRing)
+    rw conjEq
+    exact complexConj.ring_involution
+  have mapHom := mvMap.hom at complexRing, rowVars(Φ, n), complexRing, complexConjMap
+    with comm, polys, comm, hom
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  have huR : u ∈ functionSpace(weylIndexSet(Φ, n, κ), Ring.carrier(complexRing))
+    rw complexRing.carrierOf
+    exact hu
+  have ubar := vecConj.space at complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u
+    with inv, huR
+  obtain ⟨tF, tAp, _⟩ := l4v.toPolyTerms.function at complexRing, Φ, n, κ, u
+    with comm, finiteΦ, finite, counts, integral, huR
+  obtain ⟨_, tAp2, _⟩ := l4v.toPolyTerms.function at complexRing, Φ, n, κ,
+    vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u)
+    with comm, finiteΦ, finite, counts, integral, ubar
+  obtain ⟨gOver, _⟩ := l4v.weylGramOver.matrix at complexRing, Φ, n, κ with comm, integral
+  have mv := mulVec.mem at complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+    weylGramOver(complexRing, Φ, n, κ), u with comm, finW, gOver, huR
+  have mvF := functionSpace.mem_iff.forward with mv
+  have vals : ∀ i ∈ weylIndexSet(Φ, n, κ),
+      toPolyTerms(complexRing, Φ, n, κ, u)(i) ∈ Ring.carrier(polynomialRing(complexRing, rowVars(Φ, n)))
+    intros i hi
+    exact FunctionBetween.apply_closed with tF, hi
+  have composite : ∀ i ∈ weylIndexSet(Φ, n, κ),
+      toPolyTerms(complexRing, Φ, n, κ,
+        vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u))(i) =
+      mvMap(complexRing, complexRing, rowVars(Φ, n), complexConjMap)(
+        toPolyTerms(complexRing, Φ, n, κ, u)(i))
+    intros i hi
+    have vi := FunctionBetween.apply_closed with mvF, hi
+    have cIn : mvC(complexRing, rowVars(Φ, n), mulVec(complexRing, weylIndexSet(Φ, n, κ),
+        weylIndexSet(Φ, n, κ), weylGramOver(complexRing, Φ, n, κ), u)(i)) ∈
+        Ring.carrier(polynomialRing(complexRing, rowVars(Φ, n)))
+      unfold mvC
+      exact polynomialConstant.mem with comm, vi
+    have bIn := l4n.nablaBasis.mem at complexRing, Φ, n, κ, i with comm, finiteΦ, finite, counts
+    have mm := RingHom.map_mul at mvMap(complexRing, complexRing, rowVars(Φ, n), complexConjMap),
+      polynomialRing(complexRing, rowVars(Φ, n)), polynomialRing(complexRing, rowVars(Φ, n)),
+      mvC(complexRing, rowVars(Φ, n), mulVec(complexRing, weylIndexSet(Φ, n, κ),
+        weylIndexSet(Φ, n, κ), weylGramOver(complexRing, Φ, n, κ), u)(i)),
+      nablaBasis(complexRing, Φ, n, κ, i) with mapHom, cIn, bIn
+    have mc := mvMap.C at complexRing, rowVars(Φ, n), complexRing, complexConjMap,
+      mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+        weylGramOver(complexRing, Φ, n, κ), u)(i) with comm, polys, comm, hom, vi
+    have mb := l4n.nablaBasis.map at complexRing, complexRing, complexConjMap, Φ, n, κ, i
+      with comm, comm, hom, finiteΦ, finite, counts, hi
+    have cj := l4v.mulVec.conj at Φ, n, κ, u, i with finiteΦ, finite, counts, integral, hu, hi
+    rw [(tAp2 with i, hi), (tAp with i, hi), mm, mc, mb, cj]
+  have mapSum := l4n.ringSumOver.map at polynomialRing(complexRing, rowVars(Φ, n)),
+    polynomialRing(complexRing, rowVars(Φ, n)),
+    mvMap(complexRing, complexRing, rowVars(Φ, n), complexConjMap), weylIndexSet(Φ, n, κ),
+    toPolyTerms(complexRing, Φ, n, κ, u),
+    toPolyTerms(complexRing, Φ, n, κ, vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u))
+    with polys, polys, mapHom, finW, vals, composite
+  unfold toPoly
+  unfold rowPolyRing
+  exact mapSum
+
+-- 0 < k + 1 as a real number.
+theorem l4v.realNat.add_one_pos (k : Nat)
+  shows (0:R) < (realNat(k + 1):R)
+proof
+  have e : k + 1 = succ(k) by arith
+  rw e
+  exact realNat.positive_succ at k
 
 -- Gram.lean, weylGram_posDef: G, as a complex matrix, is positive definite.
 theorem weylGram.pos_def (Φ n κ u : Set)
@@ -4969,7 +6965,670 @@ theorem weylGram.pos_def (Φ n κ u : Set)
     mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
       weylGramOver(complexRing, Φ, n, κ), u))))
 proof
-  sorry
+  have comm := complexRing.comm_ring
+  have polys := polynomialRing.comm_ring at complexRing, rowVars(Φ, n) with comm
+  have field := complexRing.field
+  have domainC := Field.domain at complexRing with field
+  have charC0 := tkF.complexRing.char_zero
+  have charC : ∀ j ∈ ℕ, j ≠ (0:N) → natCast(complexRing, j) ≠ Ring.zero(complexRing)
+    unfold CharZero at charC0
+    exact charC0
+  have conjEq := l4u.complexConjMap.eq
+  have inv : RingInvolution(complexConjMap, complexRing)
+    rw conjEq
+    exact complexConj.ring_involution
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  obtain ⟨integral, _⟩ := l4v.weylGram.mem at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  obtain ⟨_, hPos⟩ := hookNumber.pos at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  have huR : u ∈ functionSpace(weylIndexSet(Φ, n, κ), Ring.carrier(complexRing))
+    rw complexRing.carrierOf
+    exact hu
+  have ubar := vecConj.space at complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u
+    with inv, huR
+  obtain ⟨_, _, PIn⟩ := l4v.toPolyTerms.function at complexRing, Φ, n, κ, u
+    with comm, finiteΦ, finite, counts, integral, huR
+  obtain ⟨_, _, PcIn⟩ := l4v.toPolyTerms.function at complexRing, Φ, n, κ,
+    vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u)
+    with comm, finiteΦ, finite, counts, integral, ubar
+  have conjP := l4v.toPoly.conj at Φ, n, κ, u with finiteΦ, finite, counts, integral, hu
+  obtain ⟨k, kNat, hEq⟩ := hPos
+  have kk : Nat(k) by exact kNat
+  have Hval : intCastMap(complexRing)(hookNumber(Φ, n, κ)) = complexOfReal(realNat(k + 1))
+    rw hEq
+    rw (intCastMap.of_nat at complexRing, k + 1 with comm)
+    unfold natCast
+    rw [complexRing.addOf, complexRing.zeroOf, complexRing.oneOf]
+    rw complexOfReal.nat
+  have rPos := l4v.realNat.add_one_pos at k
+  have rNz : complexOfReal(realNat(k + 1)) ≠ complexZero
+    intro z
+    rw ← complexOfReal.zero at z
+    have same := complexOfReal.injective with z
+    linarith
+  have HIn : complexOfReal(realNat(k + 1)) ∈ Ring.carrier(complexRing)
+    rw complexRing.carrierOf
+    typecheck
+  have PNz : toPoly(complexRing, Φ, n, κ, u) ≠ Ring.zero(polynomialRing(complexRing, rowVars(Φ, n)))
+    intro pz
+    obtain ⟨i0, i0In, ui0⟩ := nonzero
+    have core := fockPairing.toPoly_nablaBasis at complexRing, Φ, n, κ, u, i0
+      with comm, domainC, charC, finiteΦ, rows, finite, counts, natural, huR, i0In
+    have bIn := l4n.nablaBasis.mem at complexRing, Φ, n, κ, i0 with comm, finiteΦ, finite, counts
+    rw pz at core
+    rw (l4v.fockPairing.zero_left at complexRing, rowVars(Φ, n), nablaBasis(complexRing, Φ, n, κ, i0)
+      with comm, bIn) at core
+    rw Hval at core
+    have uIn := FunctionBetween.apply_closed with (functionSpace.mem_iff.forward with huR), i0In
+    have dom := domainC
+    unfold IntegralDomain at dom
+    obtain ⟨_, _, noZd⟩ := dom
+    have n1 := noZd with HIn
+    have n2 := n1 with uIn
+    have prodZero : call2(Ring.mul(complexRing), complexOfReal(realNat(k + 1)), u(i0)) =
+        Ring.zero(complexRing)
+      rw ← core
+    have z := n2 with prodZero
+    rw complexRing.zeroOf at z
+    cases z with z1 | z2
+    . exact rNz with z1
+    . exact ui0 with z2
+  have pos := fockPairing.conj_self_pos at rowVars(Φ, n), toPoly(complexRing, Φ, n, κ, u)
+    with PIn, PNz
+  rw conjP at pos
+  obtain ⟨_, rePos⟩ := pos
+  have pr := l4v.toPoly.pair_right at complexRing, Φ, n, κ,
+    toPoly(complexRing, Φ, n, κ, vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u)), u
+    with comm, finiteΦ, finite, counts, integral, PcIn, huR
+  obtain ⟨gOver, _⟩ := l4v.weylGramOver.matrix at complexRing, Φ, n, κ with comm, integral
+  have mv := mulVec.mem at complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+    weylGramOver(complexRing, Φ, n, κ), u with comm, finW, gOver, huR
+  have mvF := functionSpace.mem_iff.forward with mv
+  have ubarF := functionSpace.mem_iff.forward with ubar
+  have vF := vecDotTerms.function_of at complexRing, weylIndexSet(Φ, n, κ),
+    vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u),
+    mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGramOver(complexRing, Φ, n, κ), u) with comm, ubar, mv
+  have vVals : ∀ i ∈ weylIndexSet(Φ, n, κ), vecDotTerms(complexRing, weylIndexSet(Φ, n, κ),
+      vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u),
+      mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+        weylGramOver(complexRing, Φ, n, κ), u))(i) ∈ Ring.carrier(complexRing)
+    intros i hi
+    exact FunctionBetween.apply_closed with vF, hi
+  have terms : ∀ i ∈ weylIndexSet(Φ, n, κ),
+      l4vToPolyPairs(complexRing, Φ, n, κ,
+        toPoly(complexRing, Φ, n, κ, vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u)),
+        u)(i) =
+      call2(Ring.mul(complexRing), complexOfReal(realNat(k + 1)),
+        vecDotTerms(complexRing, weylIndexSet(Φ, n, κ),
+          vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u),
+          mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+            weylGramOver(complexRing, Φ, n, κ), u))(i))
+    intros i hi
+    have core := fockPairing.toPoly_nablaBasis at complexRing, Φ, n, κ,
+      vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u), i
+      with comm, domainC, charC, finiteΦ, rows, finite, counts, natural, ubar, hi
+    have vi := FunctionBetween.apply_closed with mvF, hi
+    have wi := FunctionBetween.apply_closed with ubarF, hi
+    rw [(l4v.toPolyPairs.apply at complexRing, Φ, n, κ,
+        toPoly(complexRing, Φ, n, κ, vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u)),
+        u, i with hi), core, Hval,
+      (vecDotTerms.at at complexRing, weylIndexSet(Φ, n, κ),
+        vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u),
+        mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+          weylGramOver(complexRing, Φ, n, κ), u), i with comm, ubar, mv, hi)]
+    ring
+  have ml := l4n.ringSumOver.mul_left at complexRing, weylIndexSet(Φ, n, κ),
+    complexOfReal(realNat(k + 1)),
+    vecDotTerms(complexRing, weylIndexSet(Φ, n, κ),
+      vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u),
+      mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+        weylGramOver(complexRing, Φ, n, κ), u)),
+    l4vToPolyPairs(complexRing, Φ, n, κ,
+      toPoly(complexRing, Φ, n, κ, vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u)), u)
+    with comm, finW, HIn, vVals, terms
+  have fs := l4n.ringSumOver.eq_finiteRingSum at complexRing, weylIndexSet(Φ, n, κ),
+    vecDotTerms(complexRing, weylIndexSet(Φ, n, κ),
+      vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u),
+      mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+        weylGramOver(complexRing, Φ, n, κ), u)) with comm, finW, vF
+  have dotIn := vecDot.mem at complexRing, weylIndexSet(Φ, n, κ),
+    vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u),
+    mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGramOver(complexRing, Φ, n, κ), u) with comm, finW, ubar, mv
+  rw complexRing.carrierOf at dotIn
+  have value : fockPairing(complexRing, rowVars(Φ, n),
+      toPoly(complexRing, Φ, n, κ, vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u)),
+      toPoly(complexRing, Φ, n, κ, u)) =
+      call2(complexMul, complexOfReal(realNat(k + 1)),
+        vecDot(complexRing, weylIndexSet(Φ, n, κ),
+          vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u),
+          mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+            weylGramOver(complexRing, Φ, n, κ), u)))
+    rw [pr, ml, fs]
+    unfold vecDot
+    rw complexRing.mulOf
+  rw value at rePos
+  obtain ⟨reMul, _⟩ := complex.of_real_mul_parts at realNat(k + 1),
+    vecDot(complexRing, weylIndexSet(Φ, n, κ),
+      vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u),
+      mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+        weylGramOver(complexRing, Φ, n, κ), u)) with dotIn
+  rw reMul at rePos
+  have lt := realLess.characterization.backward with rePos
+  apply realLess.characterization.forward
+  have reIn : complexRe(vecDot(complexRing, weylIndexSet(Φ, n, κ),
+      vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u),
+      mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+        weylGramOver(complexRing, Φ, n, κ), u))) ∈ ℝ by typecheck
+  by_contra nl
+  have le := realLe.of_not_less at complexRe(vecDot(complexRing, weylIndexSet(Φ, n, κ),
+      vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u),
+      mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+        weylGramOver(complexRing, Φ, n, κ), u))), (0:R) with nl
+  have rNonneg : (0:R) ≤ (realNat(k + 1):R) by linarith
+  have pr2 := realLe.mul_left_of_nonnegative at complexRe(vecDot(complexRing, weylIndexSet(Φ, n, κ),
+      vecConj(complexRing, complexConjMap, weylIndexSet(Φ, n, κ), u),
+      mulVec(complexRing, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+        weylGramOver(complexRing, Φ, n, κ), u))), (0:R), realNat(k + 1) with le, rNonneg
+  rw (realMulValue.zero_right at realNat(k + 1)) at pr2
+  have nlt := realLe.not_less with pr2
+  exact nlt with lt
+
+-- Helpers for the Gram adjointness of the Schur matrices (l4v).
+-- The Fock matrix (⟨b_i, b_j⟩)_{ij} over R, and the vector j ↦ ⟨P, b_j⟩.
+def l4vFockMatrix (R Φ n κ : Set) : Set :=
+  { (q, fockPairing(R, rowVars(Φ, n), nablaBasis(R, Φ, n, κ, fst(q)),
+      nablaBasis(R, Φ, n, κ, snd(q)))) |
+    q ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ) }
+
+def l4vPairVec (R Φ n κ P : Set) : Set :=
+  { (j, fockPairing(R, rowVars(Φ, n), P, nablaBasis(R, Φ, n, κ, j))) | j ∈ weylIndexSet(Φ, n, κ) }
+
+theorem l4v.fockMatrix.matrix (R Φ n κ : Set)
+  requires ring : CommRing(R)
+  requires finiteΦ : Finite(Φ)
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  shows l4vFockMatrix(R, Φ, n, κ) ∈ matrixSpace(R, weylIndexSet(Φ, n, κ),
+      weylIndexSet(Φ, n, κ)) ∧
+    ∀ q ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+      l4vFockMatrix(R, Φ, n, κ)(q) = fockPairing(R, rowVars(Φ, n),
+        nablaBasis(R, Φ, n, κ, fst(q)), nablaBasis(R, Φ, n, κ, snd(q)))
+proof
+  have entryIn : ∀ q ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+      fockPairing(R, rowVars(Φ, n), nablaBasis(R, Φ, n, κ, fst(q)),
+        nablaBasis(R, Φ, n, κ, snd(q))) ∈ Ring.carrier(R)
+    intros q hq
+    have b1 := l4n.nablaBasis.mem at R, Φ, n, κ, fst(q) with ring, finiteΦ, finite, counts
+    have b2 := l4n.nablaBasis.mem at R, Φ, n, κ, snd(q) with ring, finiteΦ, finite, counts
+    obtain ⟨_, mem⟩ := l4v.fockPairing.on_support at R, rowVars(Φ, n),
+      nablaBasis(R, Φ, n, κ, fst(q)), nablaBasis(R, Φ, n, κ, snd(q)) with ring, b1, b2
+    exact mem
+  have shape : ∀ p0 ∈ l4vFockMatrix(R, Φ, n, κ),
+      ∃ a0 ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+        ∃ b0 ∈ Ring.carrier(R), p0 = (a0, b0)
+    intros p0 hp
+    simp [l4vFockMatrix] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m, mIn, fockPairing(R, rowVars(Φ, n), nablaBasis(R, Φ, n, κ, fst(m)),
+        nablaBasis(R, Φ, n, κ, snd(m))), (entryIn with m, mIn), rfl⟩
+  have total : ∀ a0 ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+      ∃ b0 ∈ Ring.carrier(R), (a0, b0) ∈ l4vFockMatrix(R, Φ, n, κ)
+    intros a0 aIn
+    refine ⟨fockPairing(R, rowVars(Φ, n), nablaBasis(R, Φ, n, κ, fst(a0)),
+        nablaBasis(R, Φ, n, κ, snd(a0))), (entryIn with a0, aIn), ?_⟩
+    simp [l4vFockMatrix]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4vFockMatrix(R, Φ, n, κ) →
+      (a0, c0) ∈ l4vFockMatrix(R, Φ, n, κ) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4vFockMatrix] at ab
+    simp [l4vFockMatrix] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have fn := tkF.graph.function with shape, total, functional
+  have member := matrixSpace.of_function with fn
+  refine ⟨member, ?_⟩
+  intros q hq
+  have mapped : (q, fockPairing(R, rowVars(Φ, n), nablaBasis(R, Φ, n, κ, fst(q)),
+      nablaBasis(R, Φ, n, κ, snd(q)))) ∈ l4vFockMatrix(R, Φ, n, κ)
+    simp [l4vFockMatrix]
+  have shape2 : ∀ p0 ∈ l4vFockMatrix(R, Φ, n, κ),
+      ∃ a0 ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ), ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    obtain ⟨a0, aIn, b0, _, eq⟩ := shape with p0, hp
+    exact ⟨a0, aIn, b0, eq⟩
+  have total2 : ∀ a0 ∈ weylIndexSet(Φ, n, κ) × weylIndexSet(Φ, n, κ),
+      ∃ b0, (a0, b0) ∈ l4vFockMatrix(R, Φ, n, κ)
+    intros a0 aIn
+    obtain ⟨b0, _, mem⟩ := total with a0, aIn
+    exact ⟨b0, mem⟩
+  exact tkF.graph.apply with shape2, total2, functional, hq, mapped
+
+theorem l4v.pairVec.function (R Φ n κ P : Set)
+  requires ring : CommRing(R)
+  requires finiteΦ : Finite(Φ)
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires hP : P ∈ Ring.carrier(polynomialRing(R, rowVars(Φ, n)))
+  shows l4vPairVec(R, Φ, n, κ, P) ∈ functionSpace(weylIndexSet(Φ, n, κ), Ring.carrier(R)) ∧
+    ∀ j ∈ weylIndexSet(Φ, n, κ), l4vPairVec(R, Φ, n, κ, P)(j) =
+      fockPairing(R, rowVars(Φ, n), P, nablaBasis(R, Φ, n, κ, j))
+proof
+  have entryIn : ∀ j ∈ weylIndexSet(Φ, n, κ),
+      fockPairing(R, rowVars(Φ, n), P, nablaBasis(R, Φ, n, κ, j)) ∈ Ring.carrier(R)
+    intros j hj
+    have b := l4n.nablaBasis.mem at R, Φ, n, κ, j with ring, finiteΦ, finite, counts
+    obtain ⟨_, mem⟩ := l4v.fockPairing.on_support at R, rowVars(Φ, n), P,
+      nablaBasis(R, Φ, n, κ, j) with ring, hP, b
+    exact mem
+  have shape : ∀ p0 ∈ l4vPairVec(R, Φ, n, κ, P), ∃ a0 ∈ weylIndexSet(Φ, n, κ),
+      ∃ b0 ∈ Ring.carrier(R), p0 = (a0, b0)
+    intros p0 hp
+    simp [l4vPairVec] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m, mIn, fockPairing(R, rowVars(Φ, n), P, nablaBasis(R, Φ, n, κ, m)),
+      (entryIn with m, mIn), rfl⟩
+  have total : ∀ a0 ∈ weylIndexSet(Φ, n, κ), ∃ b0 ∈ Ring.carrier(R),
+      (a0, b0) ∈ l4vPairVec(R, Φ, n, κ, P)
+    intros a0 aIn
+    refine ⟨fockPairing(R, rowVars(Φ, n), P, nablaBasis(R, Φ, n, κ, a0)), (entryIn with a0, aIn), ?_⟩
+    simp [l4vPairVec]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4vPairVec(R, Φ, n, κ, P) →
+      (a0, c0) ∈ l4vPairVec(R, Φ, n, κ, P) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4vPairVec] at ab
+    simp [l4vPairVec] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have fn := tkF.graph.function with shape, total, functional
+  have member := functionSpace.mem_iff.backward with fn
+  refine ⟨member, ?_⟩
+  intros j hj
+  have mapped : (j, fockPairing(R, rowVars(Φ, n), P, nablaBasis(R, Φ, n, κ, j))) ∈
+      l4vPairVec(R, Φ, n, κ, P)
+    simp [l4vPairVec]
+  have shape2 : ∀ p0 ∈ l4vPairVec(R, Φ, n, κ, P), ∃ a0 ∈ weylIndexSet(Φ, n, κ), ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    obtain ⟨a0, aIn, b0, _, eq⟩ := shape with p0, hp
+    exact ⟨a0, aIn, b0, eq⟩
+  have total2 : ∀ a0 ∈ weylIndexSet(Φ, n, κ), ∃ b0, (a0, b0) ∈ l4vPairVec(R, Φ, n, κ, P)
+    intros a0 aIn
+    obtain ⟨b0, _, mem⟩ := total with a0, aIn
+    exact ⟨b0, mem⟩
+  exact tkF.graph.apply with shape2, total2, functional, hj, mapped
+
+-- ⟨P, Σ_j c_j b_j⟩ = Σ_j c_j ⟨P, b_j⟩.
+theorem l4v.expansion.pair (R Φ n κ P c : Set)
+  requires ring : CommRing(R)
+  requires finiteΦ : Finite(Φ)
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires hP : P ∈ Ring.carrier(polynomialRing(R, rowVars(Φ, n)))
+  requires hc : c ∈ functionSpace(weylIndexSet(Φ, n, κ), Ring.carrier(R))
+  shows fockPairing(R, rowVars(Φ, n), P,
+      basisExpansion(R, Φ, n, κ, Ring.one(rowPolyRing(R, Φ, n)), c)) =
+    vecDot(R, weylIndexSet(Φ, n, κ), c, l4vPairVec(R, Φ, n, κ, P))
+proof
+  have polys := polynomialRing.comm_ring at R, rowVars(Φ, n) with ring
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  have oneIn : Ring.one(polynomialRing(R, rowVars(Φ, n))) ∈
+      Ring.carrier(polynomialRing(R, rowVars(Φ, n))) by typecheck
+  have tF := l4q.expansionTerms.function at R, Φ, n, κ, Ring.one(polynomialRing(R, rowVars(Φ, n))), c
+    with ring, finiteΦ, finite, counts, oneIn, hc
+  unfold rowPolyRing at tF
+  obtain ⟨pv, pvAp⟩ := l4v.pairVec.function at R, Φ, n, κ, P with ring, finiteΦ, finite, counts, hP
+  have sr := l4v.fockPairing.sum_right at R, rowVars(Φ, n), P, weylIndexSet(Φ, n, κ),
+    expansionTerms(R, Φ, n, κ, Ring.one(polynomialRing(R, rowVars(Φ, n))), c) with ring, hP, finW, tF
+  have cF := functionSpace.mem_iff.forward with hc
+  have agree : ∀ j ∈ weylIndexSet(Φ, n, κ),
+      l4vPairWith(R, rowVars(Φ, n), P, weylIndexSet(Φ, n, κ),
+        expansionTerms(R, Φ, n, κ, Ring.one(polynomialRing(R, rowVars(Φ, n))), c))(j) =
+      vecDotTerms(R, weylIndexSet(Φ, n, κ), c, l4vPairVec(R, Φ, n, κ, P))(j)
+    intros j hj
+    have cj := FunctionBetween.apply_closed with cF, hj
+    have bj := l4n.nablaBasis.mem at R, Φ, n, κ, j with ring, finiteΦ, finite, counts
+    have bOne : call2(Ring.mul(polynomialRing(R, rowVars(Φ, n))), nablaBasis(R, Φ, n, κ, j),
+        Ring.one(polynomialRing(R, rowVars(Φ, n)))) = nablaBasis(R, Φ, n, κ, j) by ring
+    have cm := l4v.fockPairing.const_mul at R, rowVars(Φ, n), P, c(j), nablaBasis(R, Φ, n, κ, j)
+      with ring, hP, cj, bj
+    have ea := l4n.expansionTerms.apply at R, Φ, n, κ, Ring.one(polynomialRing(R, rowVars(Φ, n))), c, j
+      with hj
+    unfold rowPolyRing at ea
+    rw [(l4v.pairWith.apply at R, rowVars(Φ, n), P, weylIndexSet(Φ, n, κ),
+        expansionTerms(R, Φ, n, κ, Ring.one(polynomialRing(R, rowVars(Φ, n))), c), j with hj),
+      ea, bOne, cm,
+      (vecDotTerms.at at R, weylIndexSet(Φ, n, κ), c, l4vPairVec(R, Φ, n, κ, P), j
+        with ring, hc, pv, hj), (pvAp with j, hj)]
+  have cg := l4n.ringSumOver.congr at R, weylIndexSet(Φ, n, κ),
+    l4vPairWith(R, rowVars(Φ, n), P, weylIndexSet(Φ, n, κ),
+      expansionTerms(R, Φ, n, κ, Ring.one(polynomialRing(R, rowVars(Φ, n))), c)),
+    vecDotTerms(R, weylIndexSet(Φ, n, κ), c, l4vPairVec(R, Φ, n, κ, P)) with agree
+  have vF := vecDotTerms.function_of at R, weylIndexSet(Φ, n, κ), c, l4vPairVec(R, Φ, n, κ, P)
+    with ring, hc, pv
+  have fs := l4n.ringSumOver.eq_finiteRingSum at R, weylIndexSet(Φ, n, κ),
+    vecDotTerms(R, weylIndexSet(Φ, n, κ), c, l4vPairVec(R, Φ, n, κ, P)) with ring, finW, vF
+  unfold basisExpansion
+  unfold rowPolyRing
+  unfold vecDot
+  rw [sr, cg, fs]
+
+-- The transpose family of square matrices is a family of square matrices.
+theorem l4v.familyTranspose.matrix (R Φ n z : Set)
+  requires ring : CommRing(R)
+  requires hz : z ∈ matrixFamilies(R, Φ, n, n)
+  shows familyTranspose(R, Φ, n, n, z) ∈ matrixFamilies(R, Φ, n, n) ∧
+    ∀ τ ∈ Φ, familyTranspose(R, Φ, n, n, z)(τ) = matTranspose(R, n, n, z(τ))
+proof
+  have hz2 := hz
+  unfold matrixFamilies at hz2
+  have fz := functionSpace.mem_iff.forward with hz2
+  have values : ∀ τ ∈ Φ, matTranspose(R, n, n, z(τ)) ∈ matrixSpace(R, n, n)
+    intros τ hτ
+    have zτ := FunctionBetween.apply_closed with fz, hτ
+    exact matTranspose.mem_of at R, n, n, z(τ) with ring, zτ
+  have shape : ∀ p0 ∈ familyTranspose(R, Φ, n, n, z), ∃ a0 ∈ Φ,
+      ∃ b0 ∈ matrixSpace(R, n, n), p0 = (a0, b0)
+    intros p0 hp
+    simp [familyTranspose] at hp
+    obtain ⟨w0, wIn, eq⟩ := hp
+    rw ← eq
+    have v := values with w0, wIn
+    exact ⟨w0, wIn, matTranspose(R, n, n, z(w0)), v, rfl⟩
+  have total : ∀ a0 ∈ Φ, ∃ b0 ∈ matrixSpace(R, n, n), (a0, b0) ∈ familyTranspose(R, Φ, n, n, z)
+    intros a0 aIn
+    have v := values with a0, aIn
+    refine ⟨matTranspose(R, n, n, z(a0)), v, ?_⟩
+    simp [familyTranspose]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ familyTranspose(R, Φ, n, n, z) →
+      (a0, c0) ∈ familyTranspose(R, Φ, n, n, z) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [familyTranspose] at ab
+    simp [familyTranspose] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have fn := tkF.graph.function with shape, total, functional
+  have mem : familyTranspose(R, Φ, n, n, z) ∈ matrixFamilies(R, Φ, n, n)
+    unfold matrixFamilies
+    exact functionSpace.mem_iff.backward with fn
+  refine ⟨mem, ?_⟩
+  intros τ hτ
+  have mapped : (τ, matTranspose(R, n, n, z(τ))) ∈ familyTranspose(R, Φ, n, n, z)
+    simp [familyTranspose]
+  have shape2 : ∀ p0 ∈ familyTranspose(R, Φ, n, n, z), ∃ a0 ∈ Φ, ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    obtain ⟨a0, aIn, b0, _, eq⟩ := shape with p0, hp
+    exact ⟨a0, aIn, b0, eq⟩
+  have total2 : ∀ a0 ∈ Φ, ∃ b0, (a0, b0) ∈ familyTranspose(R, Φ, n, n, z)
+    intros a0 aIn
+    obtain ⟨b0, _, mem2⟩ := total with a0, aIn
+    exact ⟨b0, mem2⟩
+  exact tkF.graph.apply with shape2, total2, functional, hτ, mapped
+
+-- The Gram matrix over R is symmetric.
+theorem l4v.gramOver.symm (R Φ n κ i j : Set)
+  requires ring : CommRing(R)
+  requires finiteΦ : Finite(Φ)
+  requires rows : n ⊆ ℕ
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires natural : n ∈ ℕ
+  requires hi : i ∈ weylIndexSet(Φ, n, κ)
+  requires hj : j ∈ weylIndexSet(Φ, n, κ)
+  shows weylGramOver(R, Φ, n, κ)((i, j)) = weylGramOver(R, Φ, n, κ)((j, i))
+proof
+  obtain ⟨integral, _⟩ := l4v.weylGram.mem at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  obtain ⟨_, gAp⟩ := l4v.weylGramOver.matrix at R, Φ, n, κ with ring, integral
+  have ij := product.pair with hi, hj
+  have ji := product.pair with hj, hi
+  have s := l4v.weylGram.symm_entry at Φ, n, κ, i, j with finiteΦ, rows, finite, counts, natural, hi, hj
+  rw [(gAp with (i, j), ij), (gAp with (j, i), ji), s]
+
+-- Gram.lean, weylGram_mul_fockPairing over R, entrywise:
+-- Σ_j G_{ij} ⟨b_j, b_k⟩ = hookNumber · δ_{ik}.
+theorem l4v.gramFock.entry (R Φ n κ i k : Set)
+  requires ring : CommRing(R)
+  requires domain : IntegralDomain(R)
+  requires charZero : ∀ j ∈ ℕ, j ≠ (0:N) → natCast(R, j) ≠ Ring.zero(R)
+  requires finiteΦ : Finite(Φ)
+  requires rows : n ⊆ ℕ
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires natural : n ∈ ℕ
+  requires hi : i ∈ weylIndexSet(Φ, n, κ)
+  requires hk : k ∈ weylIndexSet(Φ, n, κ)
+  shows matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGramOver(R, Φ, n, κ), l4vFockMatrix(R, Φ, n, κ))[i, k] =
+    matScalar(R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)))[i, k]
+proof
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  obtain ⟨integral, _⟩ := l4v.weylGram.mem at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  obtain ⟨gOver, _⟩ := l4v.weylGramOver.matrix at R, Φ, n, κ with ring, integral
+  obtain ⟨fIn, fAp⟩ := l4v.fockMatrix.matrix at R, Φ, n, κ with ring, finiteΦ, finite, counts
+  obtain ⟨hZ, _⟩ := hookNumber.pos at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  have hR : hookNumber(Φ, n, κ) ∈ Ring.carrier(integerRing)
+    rw cZ
+    exact hZ
+  have castHom := intCastMap.ring_hom at R with ring
+  have HIn := RingHom.map_mem at intCastMap(R), integerRing, R, hookNumber(Φ, n, κ) with castHom, hR
+  have eiF := unitVector.graph_function at R, weylIndexSet(Φ, n, κ), i with *
+  have ei := functionSpace.mem_iff.backward with eiF
+  obtain ⟨_, _, TiIn⟩ := l4v.toPolyTerms.function at R, Φ, n, κ,
+    unitVector(R, weylIndexSet(Φ, n, κ), i) with ring, finiteΦ, finite, counts, integral, ei
+  have bk := l4n.nablaBasis.mem at R, Φ, n, κ, k with ring, finiteΦ, finite, counts
+  have pr := l4v.toPoly.pair_right at R, Φ, n, κ, nablaBasis(R, Φ, n, κ, k),
+    unitVector(R, weylIndexSet(Φ, n, κ), i) with ring, finiteΦ, finite, counts, integral, bk, ei
+  have rowVals : ∀ j ∈ weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ)((i, j)) ∈ Ring.carrier(R)
+    intros j hj
+    exact matrixSpace.entry_mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      weylGramOver(R, Φ, n, κ), i, j with gOver, hi, hj
+  have colVals : ∀ j ∈ weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ)((j, k)) ∈ Ring.carrier(R)
+    intros j hj
+    exact matrixSpace.entry_mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+      l4vFockMatrix(R, Φ, n, κ), j, k with fIn, hj, hk
+  have rowF := matRow.graph_function at R, weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), i
+    with rowVals
+  have colF := matCol.graph_function at R, weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), k
+    with colVals
+  have rowIn := functionSpace.mem_iff.backward with rowF
+  have colIn := functionSpace.mem_iff.backward with colF
+  have mu := mulVec.unit_vector at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+    weylGramOver(R, Φ, n, κ), i with ring, finW, gOver, hi
+  have agree : ∀ j ∈ weylIndexSet(Φ, n, κ),
+      l4vToPolyPairs(R, Φ, n, κ, nablaBasis(R, Φ, n, κ, k), unitVector(R, weylIndexSet(Φ, n, κ), i))(j) =
+      vecDotTerms(R, weylIndexSet(Φ, n, κ),
+        matRow(R, weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), i),
+        matCol(R, weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), k))(j)
+    intros j hj
+    have bj := l4n.nablaBasis.mem at R, Φ, n, κ, j with ring, finiteΦ, finite, counts
+    have sym := l4v.gramOver.symm at R, Φ, n, κ, j, i
+      with ring, finiteΦ, rows, finite, counts, natural, hj, hi
+    have cm := l4u.fockPairing.comm at R, rowVars(Φ, n),
+      nablaBasis(R, Φ, n, κ, k), nablaBasis(R, Φ, n, κ, j) with ring, bk, bj
+    have jk := product.pair with hj, hk
+    rw [(l4v.toPolyPairs.apply at R, Φ, n, κ, nablaBasis(R, Φ, n, κ, k),
+        unitVector(R, weylIndexSet(Φ, n, κ), i), j with hj), mu,
+      (matCol.at at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), j, i
+        with ring, gOver, hj, hi), sym, cm,
+      (vecDotTerms.at at R, weylIndexSet(Φ, n, κ),
+        matRow(R, weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), i),
+        matCol(R, weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), k), j with ring, rowIn, colIn, hj),
+      (matRow.at at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), i, j
+        with ring, gOver, hi, hj),
+      (matCol.at at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), j, k
+        with ring, fIn, hj, hk), (fAp with (j, k), jk), (fst.pair at j, k), (snd.pair at j, k)]
+  have c := l4n.ringSumOver.congr at R, weylIndexSet(Φ, n, κ),
+    l4vToPolyPairs(R, Φ, n, κ, nablaBasis(R, Φ, n, κ, k), unitVector(R, weylIndexSet(Φ, n, κ), i)),
+    vecDotTerms(R, weylIndexSet(Φ, n, κ),
+      matRow(R, weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), i),
+      matCol(R, weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), k)) with agree
+  have vF := vecDotTerms.function_of at R, weylIndexSet(Φ, n, κ),
+    matRow(R, weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), i),
+    matCol(R, weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), k) with ring, rowIn, colIn
+  have fs := l4n.ringSumOver.eq_finiteRingSum at R, weylIndexSet(Φ, n, κ),
+    vecDotTerms(R, weylIndexSet(Φ, n, κ),
+      matRow(R, weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), i),
+      matCol(R, weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), k)) with ring, finW, vF
+  have dot : vecDot(R, weylIndexSet(Φ, n, κ),
+      matRow(R, weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), i),
+      matCol(R, weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), k)) =
+      fockPairing(R, rowVars(Φ, n), nablaBasis(R, Φ, n, κ, k),
+        toPoly(R, Φ, n, κ, unitVector(R, weylIndexSet(Φ, n, κ), i)))
+    unfold vecDot
+    rw [pr, c, fs]
+  have cm2 := l4u.fockPairing.comm at R, rowVars(Φ, n), nablaBasis(R, Φ, n, κ, k),
+    toPoly(R, Φ, n, κ, unitVector(R, weylIndexSet(Φ, n, κ), i)) with ring, bk, TiIn
+  have core := fockPairing.toPoly_nablaBasis at R, Φ, n, κ, unitVector(R, weylIndexSet(Φ, n, κ), i), k
+    with ring, domain, charZero, finiteΦ, rows, finite, counts, natural, ei, hk
+  have me := matMul.entry at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ),
+    weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), i, k
+    with ring, finW, gOver, fIn, hi, hk
+  obtain ⟨sameCase, otherCase⟩ := matScalar.entry_of at R, weylIndexSet(Φ, n, κ),
+    intCastMap(R)(hookNumber(Φ, n, κ)), i, k with ring, HIn, hi, hk
+  rw [me, dot, cm2, core]
+  by_cases eq : i = k
+  . rw (sameCase with eq)
+    rw ← eq
+    rw (unitVector.same_of at R, weylIndexSet(Φ, n, κ), i with ring, hi)
+    ring
+  . have ne : k ≠ i
+      intro e
+      apply eq
+      rw e
+    rw (otherCase with eq)
+    rw (unitVector.other_of at R, weylIndexSet(Φ, n, κ), i, k with ring, hk, ne)
+    ring
+
+-- Nabla.lean, fockPairing_rowSubst, in matrix form: S_κ(g) F = F S_κ(gᵀ)ᵀ for
+-- the Fock matrix F = (⟨b_i, b_j⟩).
+theorem l4v.schurFock.entry (R Φ n κ g i k : Set)
+  requires ring : CommRing(R)
+  requires finiteΦ : Finite(Φ)
+  requires rows : n ⊆ ℕ
+  requires finite : Finite(n)
+  requires counts : (κ : Φ × ℕ → ℕ)
+  requires hg : g ∈ matrixFamilies(R, Φ, n, n)
+  requires hi : i ∈ weylIndexSet(Φ, n, κ)
+  requires hk : k ∈ weylIndexSet(Φ, n, κ)
+  shows matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g), l4vFockMatrix(R, Φ, n, κ))[i, k] =
+    matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))))[i, k]
+proof
+  have polys := polynomialRing.comm_ring at R, rowVars(Φ, n) with ring
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  have fits := l4n.fitsRanks.self at Φ, n, κ with finite
+  obtain ⟨gtIn, _⟩ := l4v.familyTranspose.matrix at R, Φ, n, g with ring, hg
+  have dOne := l4n.detPow.zero at R, Φ, n, schurDetExp(Φ, n, n, κ)
+    with ring, finiteΦ, finite, (l4n.schurDetExp.self_zero at Φ, n, κ)
+  obtain ⟨rowIIn, expI, SIn⟩ := schurMatrix.expansion at R, Φ, n, n, κ, g, i
+    with ring, finiteΦ, rows, rows, finite, finite, counts, fits, hg, hi
+  obtain ⟨rowKIn, expK, S2In⟩ := schurMatrix.expansion at R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g), k
+    with ring, finiteΦ, rows, rows, finite, finite, counts, fits, gtIn, hk
+  rw dOne at expI
+  rw dOne at expK
+  obtain ⟨fIn, fAp⟩ := l4v.fockMatrix.matrix at R, Φ, n, κ with ring, finiteΦ, finite, counts
+  have bi := l4n.nablaBasis.mem at R, Φ, n, κ, i with ring, finiteΦ, finite, counts
+  have bk := l4n.nablaBasis.mem at R, Φ, n, κ, k with ring, finiteΦ, finite, counts
+  have biR : nablaBasis(R, Φ, n, κ, i) ∈ Ring.carrier(rowPolyRing(R, Φ, n))
+    unfold rowPolyRing
+    exact bi
+  have bkR : nablaBasis(R, Φ, n, κ, k) ∈ Ring.carrier(rowPolyRing(R, Φ, n))
+    unfold rowPolyRing
+    exact bk
+  obtain ⟨pvK, pvKAp⟩ := l4v.pairVec.function at R, Φ, n, κ, nablaBasis(R, Φ, n, κ, k)
+    with ring, finiteΦ, finite, counts, bk
+  obtain ⟨pvI, pvIAp⟩ := l4v.pairVec.function at R, Φ, n, κ, nablaBasis(R, Φ, n, κ, i)
+    with ring, finiteΦ, finite, counts, bi
+  have ep1 := l4v.expansion.pair at R, Φ, n, κ, nablaBasis(R, Φ, n, κ, k),
+    schurRow(R, Φ, n, n, κ, g, i) with ring, finiteΦ, finite, counts, bk, rowIIn
+  have ep2 := l4v.expansion.pair at R, Φ, n, κ, nablaBasis(R, Φ, n, κ, i),
+    schurRow(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g), k) with ring, finiteΦ, finite, counts, bi, rowKIn
+  unfold rowPolyRing at ep1
+  unfold rowPolyRing at ep2
+  have oneIn : Ring.one(polynomialRing(R, rowVars(Φ, n))) ∈
+      Ring.carrier(polynomialRing(R, rowVars(Φ, n))) by typecheck
+  have tF := l4q.expansionTerms.function at R, Φ, n, κ, Ring.one(polynomialRing(R, rowVars(Φ, n))),
+    schurRow(R, Φ, n, n, κ, g, i) with ring, finiteΦ, finite, counts, oneIn, rowIIn
+  unfold rowPolyRing at tF
+  have tVals : ∀ j ∈ weylIndexSet(Φ, n, κ), expansionTerms(R, Φ, n, κ, Ring.one(polynomialRing(R, rowVars(Φ, n))),
+      schurRow(R, Φ, n, n, κ, g, i))(j) ∈ Ring.carrier(polynomialRing(R, rowVars(Φ, n)))
+    intros j hj
+    exact FunctionBetween.apply_closed with tF, hj
+  have expIn := l4n.ringSumOver.member at polynomialRing(R, rowVars(Φ, n)), weylIndexSet(Φ, n, κ),
+    expansionTerms(R, Φ, n, κ, Ring.one(polynomialRing(R, rowVars(Φ, n))),
+      schurRow(R, Φ, n, n, κ, g, i)) with polys, finW, tVals
+  have rsIn : rowSubst(R, Φ, n, n, g)(nablaBasis(R, Φ, n, κ, i)) ∈
+      Ring.carrier(polynomialRing(R, rowVars(Φ, n)))
+    rw ← expI
+    unfold basisExpansion
+    unfold rowPolyRing
+    exact expIn
+  have rs := fockPairing.rowSubst at R, Φ, n, g, nablaBasis(R, Φ, n, κ, i), nablaBasis(R, Φ, n, κ, k)
+    with ring, finiteΦ, finite, hg, biR, bkR
+  have cm := l4u.fockPairing.comm at R, rowVars(Φ, n), nablaBasis(R, Φ, n, κ, k),
+    rowSubst(R, Φ, n, n, g)(nablaBasis(R, Φ, n, κ, i)) with ring, bk, rsIn
+  have chain : vecDot(R, weylIndexSet(Φ, n, κ), schurRow(R, Φ, n, n, κ, g, i), l4vPairVec(R, Φ, n, κ, nablaBasis(R, Φ, n, κ, k))) =
+      vecDot(R, weylIndexSet(Φ, n, κ), schurRow(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g), k), l4vPairVec(R, Φ, n, κ, nablaBasis(R, Φ, n, κ, i)))
+    rw [← ep1, ← ep2, expI, expK, cm, rs]
+  have sVals : ∀ j ∈ weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g)((i, j)) ∈ Ring.carrier(R)
+    intros j hj
+    exact matrixSpace.entry_mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g), i, j with SIn, hi, hj
+  have fColVals : ∀ j ∈ weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ)((j, k)) ∈ Ring.carrier(R)
+    intros j hj
+    exact matrixSpace.entry_mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), j, k with fIn, hj, hk
+  have fRowVals : ∀ l ∈ weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ)((i, l)) ∈ Ring.carrier(R)
+    intros l hl
+    exact matrixSpace.entry_mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), i, l with fIn, hi, hl
+  have tIn := matTranspose.mem_of at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g)) with ring, S2In
+  have tVals2 : ∀ l ∈ weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g)))((l, k)) ∈ Ring.carrier(R)
+    intros l hl
+    exact matrixSpace.entry_mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), l, k with tIn, hl, hk
+  have r1 := functionSpace.mem_iff.backward with (matRow.graph_function at R, weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g), i with sVals)
+  have c1 := functionSpace.mem_iff.backward with (matCol.graph_function at R, weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), k with fColVals)
+  have r2 := functionSpace.mem_iff.backward with (matRow.graph_function at R, weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), i with fRowVals)
+  have c2 := functionSpace.mem_iff.backward with (matCol.graph_function at R, weylIndexSet(Φ, n, κ),
+    matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), k with tVals2)
+  have left : vecDot(R, weylIndexSet(Φ, n, κ), matRow(R, weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g), i), matCol(R, weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), k)) =
+      vecDot(R, weylIndexSet(Φ, n, κ), schurRow(R, Φ, n, n, κ, g, i), l4vPairVec(R, Φ, n, κ, nablaBasis(R, Φ, n, κ, k)))
+    apply vecDot.congr_of at R, weylIndexSet(Φ, n, κ), matRow(R, weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g), i), matCol(R, weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), k),
+      schurRow(R, Φ, n, n, κ, g, i), l4vPairVec(R, Φ, n, κ, nablaBasis(R, Φ, n, κ, k))
+      with ring, finW, r1, c1, rowIIn, pvK
+    intros j hj
+    have bj := l4n.nablaBasis.mem at R, Φ, n, κ, j with ring, finiteΦ, finite, counts
+    have jk := product.pair with hj, hk
+    have cmj := l4u.fockPairing.comm at R, rowVars(Φ, n), nablaBasis(R, Φ, n, κ, j),
+      nablaBasis(R, Φ, n, κ, k) with ring, bj, bk
+    rw [(matRow.at at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g), i, j with ring, SIn, hi, hj),
+      (matCol.at at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), j, k with ring, fIn, hj, hk),
+      (l4n.schurMatrix.apply at R, Φ, n, n, κ, g, i, j with hi, hj),
+      (fAp with (j, k), jk), (fst.pair at j, k), (snd.pair at j, k), cmj, (pvKAp with j, hj)]
+  have right : vecDot(R, weylIndexSet(Φ, n, κ), matRow(R, weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), i), matCol(R, weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), k)) =
+      vecDot(R, weylIndexSet(Φ, n, κ), l4vPairVec(R, Φ, n, κ, nablaBasis(R, Φ, n, κ, i)), schurRow(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g), k))
+    apply vecDot.congr_of at R, weylIndexSet(Φ, n, κ), matRow(R, weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), i), matCol(R, weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), k),
+      l4vPairVec(R, Φ, n, κ, nablaBasis(R, Φ, n, κ, i)), schurRow(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g), k)
+      with ring, finW, r2, c2, pvI, rowKIn
+    intros l hl
+    have il := product.pair with hi, hl
+    rw [(matRow.at at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), i, l with ring, fIn, hi, hl),
+      (matCol.at at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), l, k with ring, tIn, hl, hk),
+      (matTranspose.entry at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g)), k, l with ring, S2In, hk, hl),
+      (l4n.schurMatrix.apply at R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g), k, l with hk, hl),
+      (fAp with (i, l), il), (fst.pair at i, l), (snd.pair at i, l), (pvIAp with l, hl)]
+  have swap := vecDot.comm at R, weylIndexSet(Φ, n, κ), l4vPairVec(R, Φ, n, κ, nablaBasis(R, Φ, n, κ, i)),
+    schurRow(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g), k) with ring, finW, pvI, rowKIn
+  rw [(matMul.entry at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g), l4vFockMatrix(R, Φ, n, κ), i, k with ring, finW, SIn, fIn, hi, hk),
+    (matMul.entry at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), i, k
+      with ring, finW, fIn, tIn, hi, hk), left, right, swap, chain]
 
 -- Gram.lean, weylGram_mul_schur: over a domain of characteristic zero,
 -- G S_κ(g) = S_κ(gᵀ)ᵀ G for square g_τ.
@@ -4990,7 +7649,120 @@ theorem weylGram.mul_schur (R Φ n κ g : Set)
         schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))),
       weylGramOver(R, Φ, n, κ))
 proof
-  sorry
+  have finW := l4n.weylIndexSet.finite at Φ, n, κ with finiteΦ, finite, counts
+  have fits := l4n.fitsRanks.self at Φ, n, κ with finite
+  obtain ⟨integral, _⟩ := l4v.weylGram.mem at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  obtain ⟨gIn, _⟩ := l4v.weylGramOver.matrix at R, Φ, n, κ with ring, integral
+  obtain ⟨gtIn, _⟩ := l4v.familyTranspose.matrix at R, Φ, n, g with ring, hg
+  have SIn := l4n.schurMatrix.mem at R, Φ, n, n, κ, g
+    with ring, finiteΦ, rows, rows, finite, finite, counts, fits, hg
+  have S2In := l4n.schurMatrix.mem at R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g)
+    with ring, finiteΦ, rows, rows, finite, finite, counts, fits, gtIn
+  have S2tIn := matTranspose.mem_of at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g)) with ring, S2In
+  obtain ⟨fIn, fAp⟩ := l4v.fockMatrix.matrix at R, Φ, n, κ with ring, finiteΦ, finite, counts
+  obtain ⟨hZ, hPos⟩ := hookNumber.pos at Φ, n, κ with finiteΦ, rows, finite, counts, natural
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  have hR : hookNumber(Φ, n, κ) ∈ Ring.carrier(integerRing)
+    rw cZ
+    exact hZ
+  have castHom := intCastMap.ring_hom at R with ring
+  have HIn := RingHom.map_mem at intCastMap(R), integerRing, R, hookNumber(Φ, n, κ) with castHom, hR
+  have HNz := l4v.intCast.positive_ne_zero at R, hookNumber(Φ, n, κ) with ring, charZero, hPos
+  have HmIn := matScalar.mem_of at R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)) with ring, HIn
+  -- G F = h·1
+  have gf : matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), l4vFockMatrix(R, Φ, n, κ)) = matScalar(R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)))
+    have mIn := matMul.mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), l4vFockMatrix(R, Φ, n, κ) with ring, finW, gIn, fIn
+    apply (matrixSpace.ext at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), l4vFockMatrix(R, Φ, n, κ)), matScalar(R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ))) with ring, mIn, HmIn).backward
+    intros i hi k hk
+    exact l4v.gramFock.entry at R, Φ, n, κ, i, k
+      with ring, domain, charZero, finiteΦ, rows, finite, counts, natural, hi, hk
+  -- the transposes of F, G and h·1
+  have ftIn := matTranspose.mem_of at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ) with ring, fIn
+  have ft : matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ)) = l4vFockMatrix(R, Φ, n, κ)
+    apply (matrixSpace.ext at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ)), l4vFockMatrix(R, Φ, n, κ) with ring, ftIn, fIn).backward
+    intros i hi j hj
+    have bi := l4n.nablaBasis.mem at R, Φ, n, κ, i with ring, finiteΦ, finite, counts
+    have bj := l4n.nablaBasis.mem at R, Φ, n, κ, j with ring, finiteΦ, finite, counts
+    have ij := product.pair with hi, hj
+    have ji := product.pair with hj, hi
+    have c := l4u.fockPairing.comm at R, rowVars(Φ, n), nablaBasis(R, Φ, n, κ, j),
+      nablaBasis(R, Φ, n, κ, i) with ring, bj, bi
+    rw [(matTranspose.entry at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), j, i with ring, fIn, hj, hi),
+      (fAp with (j, i), ji), (fAp with (i, j), ij), (fst.pair at j, i), (snd.pair at j, i),
+      (fst.pair at i, j), (snd.pair at i, j), c]
+  have gtIn2 := matTranspose.mem_of at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ) with ring, gIn
+  have gt2 : matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ)) = weylGramOver(R, Φ, n, κ)
+    apply (matrixSpace.ext at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ)), weylGramOver(R, Φ, n, κ) with ring, gtIn2, gIn).backward
+    intros i hi j hj
+    rw (matTranspose.entry at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), j, i with ring, gIn, hj, hi)
+    exact l4v.gramOver.symm at R, Φ, n, κ, j, i with ring, finiteΦ, rows, finite, counts, natural, hj, hi
+  have hmtIn := matTranspose.mem_of at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matScalar(R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ))) with ring, HmIn
+  have hmt : matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matScalar(R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)))) = matScalar(R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)))
+    apply (matrixSpace.ext at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matScalar(R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)))), matScalar(R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ))) with ring, hmtIn, HmIn).backward
+    intros i hi j hj
+    rw (matTranspose.entry at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matScalar(R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ))), j, i with ring, HmIn, hj, hi)
+    obtain ⟨s1, o1⟩ := matScalar.entry_of at R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)), j, i with ring, HIn, hj, hi
+    obtain ⟨s2, o2⟩ := matScalar.entry_of at R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)), i, j with ring, HIn, hi, hj
+    by_cases eq : j = i
+    . have eq2 : i = j
+        rw eq
+      rw [(s1 with eq), (s2 with eq2)]
+    . have ne2 : i ≠ j
+        intro e
+        apply eq
+        rw e
+      rw [(o1 with eq), (o2 with ne2)]
+  -- F G = h·1
+  have fg : matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), weylGramOver(R, Φ, n, κ)) = matScalar(R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)))
+    have tr := matTranspose.mul at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), l4vFockMatrix(R, Φ, n, κ) with ring, finW, gIn, fIn
+    rw [ft, gt2, gf, hmt] at tr
+    rw ← tr
+  -- S F = F S'ᵀ
+  have sf : matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g), l4vFockMatrix(R, Φ, n, κ)) = matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))))
+    have m1 := matMul.mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g), l4vFockMatrix(R, Φ, n, κ) with ring, finW, SIn, fIn
+    have m2 := matMul.mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))) with ring, finW, fIn, S2tIn
+    apply (matrixSpace.ext at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g), l4vFockMatrix(R, Φ, n, κ)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g)))) with ring, m1, m2).backward
+    intros i hi k hk
+    exact l4v.schurFock.entry at R, Φ, n, κ, g, i, k
+      with ring, finiteΦ, rows, finite, counts, hg, hi, hk
+  have LIn := matMul.mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g) with ring, finW, gIn, SIn
+  have RtIn := matMul.mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), weylGramOver(R, Φ, n, κ) with ring, finW, S2tIn, gIn
+  -- L (F G) = h L
+  have oneIn := matOne.mem_of at R, weylIndexSet(Φ, n, κ) with ring
+  have oneR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  have scal : matScalar(R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ))) = matSmul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)), matOne(R, weylIndexSet(Φ, n, κ)))
+    have e1 := matSmul.scalar at R, weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)), Ring.one(R) with ring, HIn, oneR
+    have e2 := matScalar.one at R, weylIndexSet(Φ, n, κ) with ring
+    rw e2 at e1
+    rw e1
+    have hm1 : call2(Ring.mul(R), intCastMap(R)(hookNumber(Φ, n, κ)), Ring.one(R)) = intCastMap(R)(hookNumber(Φ, n, κ)) by ring
+    rw hm1
+  have x1 : matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), weylGramOver(R, Φ, n, κ))) = matSmul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g)))
+    rw [fg, scal]
+    rw (matMul.smul_right at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g)), matOne(R, weylIndexSet(Φ, n, κ)) with ring, finW, HIn, LIn, oneIn)
+    rw (matMul.one_right at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g)) with ring, LIn)
+  have x2 : matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), weylGramOver(R, Φ, n, κ))) = matSmul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), weylGramOver(R, Φ, n, κ)))
+    have a1 := matMul.assoc at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g)), l4vFockMatrix(R, Φ, n, κ), weylGramOver(R, Φ, n, κ) with ring, finW, finW, LIn, fIn, gIn
+    have a2 := matMul.assoc at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g), l4vFockMatrix(R, Φ, n, κ) with ring, finW, finW, gIn, SIn, fIn
+    have a3 := matMul.assoc at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), l4vFockMatrix(R, Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))) with ring, finW, finW, gIn, fIn, S2tIn
+    have sc := matScalar.mul at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))) with ring, finW, HIn, S2tIn
+    have sl := matMul.smul_left at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), weylGramOver(R, Φ, n, κ) with ring, finW, HIn, S2tIn, gIn
+    rw [← a1, a2, sf, ← a3, gf, sc, sl]
+  have smulEq : matSmul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g))) = matSmul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), weylGramOver(R, Φ, n, κ)))
+    rw [← x1, x2]
+  apply (matrixSpace.ext at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), weylGramOver(R, Φ, n, κ)) with ring, LIn, RtIn).backward
+  intros i hi k hk
+  have lIn := matrixSpace.entry_mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g)), i, k with LIn, hi, hk
+  have rIn := matrixSpace.entry_mem at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), weylGramOver(R, Φ, n, κ)), i, k with RtIn, hi, hk
+  have el := matSmul.entry at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g)), i, k with ring, HIn, LIn, hi, hk
+  have er := matSmul.entry at R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), intCastMap(R)(hookNumber(Φ, n, κ)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), weylGramOver(R, Φ, n, κ)), i, k with ring, HIn, RtIn, hi, hk
+  have eqE : call2(Ring.mul(R), intCastMap(R)(hookNumber(Φ, n, κ)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g))((i, k))) = call2(Ring.mul(R), intCastMap(R)(hookNumber(Φ, n, κ)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), weylGramOver(R, Φ, n, κ))((i, k)))
+    rw [← el, ← er, smulEq]
+  have flip : call2(Ring.mul(R), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g))((i, k)), intCastMap(R)(hookNumber(Φ, n, κ))) = call2(Ring.mul(R), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), weylGramOver(R, Φ, n, κ))((i, k)), intCastMap(R)(hookNumber(Φ, n, κ)))
+    have f1 : call2(Ring.mul(R), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g))((i, k)), intCastMap(R)(hookNumber(Φ, n, κ))) = call2(Ring.mul(R), intCastMap(R)(hookNumber(Φ, n, κ)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g))((i, k))) by ring
+    have f2 : call2(Ring.mul(R), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), weylGramOver(R, Φ, n, κ))((i, k)), intCastMap(R)(hookNumber(Φ, n, κ))) = call2(Ring.mul(R), intCastMap(R)(hookNumber(Φ, n, κ)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), weylGramOver(R, Φ, n, κ))((i, k))) by ring
+    rw [f1, f2, eqE]
+  exact l4v.domain.cancel_right at R, matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylGramOver(R, Φ, n, κ), schurMatrix(R, Φ, n, n, κ, g))((i, k)), matMul(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), matTranspose(R, weylIndexSet(Φ, n, κ), weylIndexSet(Φ, n, κ), schurMatrix(R, Φ, n, n, κ, familyTranspose(R, Φ, n, n, g))), weylGramOver(R, Φ, n, κ))((i, k)), intCastMap(R)(hookNumber(Φ, n, κ)) with domain, lIn, rIn, HIn, HNz, flip
 
 -- Gram.lean, eval_toPoly and toPoly_weylEval: toPoly(ξ)(y) = ev_yᵀ G ξ,
 -- and the polynomial of ev_y is the kernel x ↦ f(yᵀx).
