@@ -1,0 +1,2735 @@
+-- The level setting of the lift ι_ϑ: for every m-fold twist ϑ the setting
+-- liftLevelSetting(P, D, L, ϑ) of GRH.Proof.Seesaw.GradingsOfY (the field
+-- E, its CM type, the rank of Y_m, the chosen places and the places of Q,
+-- the level group and its character, the weight of (columnsY, lastEntry
+-- m)) is a level setting. In the source this is the typing of the
+-- codomain LevelForm of Data.iotaAtLevel ϑ.
+-- Source: grh-compact/src/New/Seesaw/GradingsOfY.lean (Data.iotaAtLevel,
+-- Data.lastResLevel, Data.lastLevelChar), New/Curve/LiveSum.lean
+-- (Data.columnsY, Data.lastEntry), Lib/Adelic/CuspForms/LevelForms.lean
+-- (LevelForm).
+-- Part of the GRH blueprint (layer 5, the argument).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Proof.Seesaw.tkE2LevelSetting
+import GRH.Proof.Forward.Lifts
+
+section P1yFiniteSubgroup
+variable (G : Set)
+hypothesis group : Group(G)
+
+-- Helper (p1y): powers of members of a subset containing 1 and closed under
+-- products stay in it.
+theorem p1y.subgroup.pow_closed (H : Set, n : Nat)
+  requires sub : H ⊆ G.carrier
+  requires one : G.one ∈ H
+  requires closed : ∀ x ∈ H, ∀ y ∈ H, call2(G.mul, x, y) ∈ H
+  shows ∀ x ∈ H, groupPow(G, x, n) ∈ H
+proof
+  induction n
+  | zero =>
+    intros x hx
+    have xG := sub with hx
+    rw (pow_zero at G, x with group, xG)
+    exact one
+  | succ(k) using ih =>
+    intros x hx
+    have xG := sub with hx
+    have kk : succ(k) = k + 1 by arith
+    rw [kk, (pow_succ at G, x, k with group, xG)]
+    have previous := ih with x, hx
+    exact closed with groupPow(G, x, k), previous, x, hx
+
+-- Helper (p1y): in a finite group, a subset containing 1 and closed under
+-- products is a subgroup (x⁻¹ = x^(|G| − 1)).
+theorem p1y.subgroup.of_finite (H : Set)
+  requires finite : Finite(G.carrier)
+  requires sub : H ⊆ G.carrier
+  requires one : G.one ∈ H
+  requires closed : ∀ x ∈ H, ∀ y ∈ H, call2(G.mul, x, y) ∈ H
+  shows Subgroup(H, G)
+proof
+  have invIn : ∀ x ∈ H, Group.inv(G)(x) ∈ H
+    intros x hx
+    have xG := sub with hx
+    have cardNat := cardinality.nat with finite
+    have powCard := Group.pow_card at G, x with group, xG, finite
+    obtain zero | succ := natural.zero_or_successor at cardinality(G.carrier)
+    . have empty := cardinality.eq_empty_of_zero with finite, zero
+      have oneG := Group.one_mem at G with group
+      rw empty at oneG
+      exfalso
+      simp at oneG
+    . obtain ⟨k, kNat, kEq⟩ := succ
+      have step := pow_succ at G, x, k with group, xG
+      have kSucc : succ(k) = k + 1 by arith
+      rw [kEq, kSucc, step] at powCard
+      have powKG := Group.pow_mem at G, x, k with group, xG
+      have invEq := eq_inv_of_mul_eq_one_left at G, groupPow(G, x, k), x with group, powKG, xG,
+        powCard
+      rw ← invEq
+      have powers := p1y.subgroup.pow_closed at G, H, k with group, sub, one, closed
+      exact powers with x, hx
+  unfold Subgroup
+  refine ⟨group, sub, one, ?_, ?_⟩
+  . intros x hx y hy
+    exact closed with x, hx, y, hy
+  . intros x hx
+    exact invIn with x, hx
+
+end P1yFiniteSubgroup
+
+section P1yBlockArith
+
+-- Helper (p1y): the block numbers are natural numbers (stated for all
+-- indices at once so that it is not a typing rule).
+theorem p1y.blockNumber.natural (D : Set)
+  requires record : DataRecord(D)
+  shows ∀ c ∈ ℕ, blockNumber(D, c) ∈ ℕ
+proof
+  intros c hc
+  have recordCopy := record
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, _, _, rNat, _⟩ := recordCopy
+  have tNat : dataT(D) ∈ ℕ by typecheck
+  unfold blockNumber
+  apply tkD.union_member
+  by_cases low : c < (D.r:N)
+  . have zeroIn : (0:N) ∈ ℕ by typecheck
+    refine ⟨(0:N), zeroIn, ?_, ?_⟩
+    . apply blockNumber.family.membership.backward
+      refine ⟨zeroIn, ?_⟩
+      left
+      exact ⟨low, rfl⟩
+    . intros x hx
+      obtain ⟨_, alt⟩ := blockNumber.family.membership.forward with hx
+      cases alt with first | second
+      . exact first.right
+      . exfalso
+        exact second.left with low
+  . have succIn : succ(quotientNat(sub(c, D.r), dataT(D))) ∈ ℕ by typecheck
+    refine ⟨succ(quotientNat(sub(c, D.r), dataT(D))), succIn, ?_, ?_⟩
+    . apply blockNumber.family.membership.backward
+      refine ⟨succIn, ?_⟩
+      right
+      exact ⟨low, rfl⟩
+    . intros x hx
+      obtain ⟨_, alt⟩ := blockNumber.family.membership.forward with hx
+      cases alt with first | second
+      . exfalso
+        exact low with first.left
+      . exact second.right
+-- Helpers (p1y): the componentwise product and inverse of members of
+-- Π_i F(i), and a graph over I with values in the F(i) is a member.
+def p1yFamilyMulValue (I F u v : Set) : Set :=
+  { (i, call2(Group.mul(F(i)), u(i), v(i))) | i ∈ I }
+
+-- Helper (p1y): the block number of an index c, 0 below r and
+-- 1 + ⌊(c − r)/t⌋ from r on.
+theorem p1y.blockNumber.value (D c : Set)
+  requires record : DataRecord(D)
+  requires natural : c ∈ ℕ
+  shows (c < (D.r:N) → blockNumber(D, c) = (0:N)) ∧
+    (¬(c < (D.r:N)) → blockNumber(D, c) = succ(quotientNat(sub(c, D.r), dataT(D))))
+proof
+  have recordCopy := record
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, _, _, rNat, _⟩ := recordCopy
+  have tNat : dataT(D) ∈ ℕ by typecheck
+  constructor
+  . intro low
+    unfold blockNumber
+    apply union.of_unique
+    . have zeroIn : (0:N) ∈ ℕ by typecheck
+      refine ⟨zeroIn, ?_⟩
+      left
+      exact ⟨low, rfl⟩
+    . intros b hb
+      obtain ⟨_, alt⟩ := hb
+      rcases alt with first | second
+      . exact first.right
+      . exfalso
+        exact second.left with low
+  . intro high
+    unfold blockNumber
+    apply union.of_unique
+    . have succIn : succ(quotientNat(sub(c, D.r), dataT(D))) ∈ ℕ by typecheck
+      refine ⟨succIn, ?_⟩
+      right
+      exact ⟨high, rfl⟩
+    . intros b hb
+      obtain ⟨_, alt⟩ := hb
+      rcases alt with first | second
+      . exfalso
+        exact high with first.left
+      . exact second.right
+
+-- Helper (p1y): ⌊(q t + a)/t⌋ = q for a < t.
+theorem p1y.nat.quotient_block (t q a : Nat)
+  requires below : a < t
+  shows quotientNat(add(mul(q, t), a), t) = q
+proof
+  have nonzero : t ≠ 0 by arith
+  obtain ⟨_, equation, _⟩ := quotientNat.division at add(mul(q, t), a), t with nonzero
+  have swap : add(mul(q, t), a) = t * q + a by ring
+  have remainder := mod.unique at t, add(mul(q, t), a), q, a with nonzero, swap, below
+  rw remainder at equation
+  have products : t * quotientNat(add(mul(q, t), a), t) = t * q by arith
+  exact mul.left_cancel_positive with nonzero, products
+
+-- Helper (p1y): the indices of the block l ∈ {1, …, m} of Y_m are the
+-- blockEntry(l, a), a < t, injectively, inside Y_m and of block number l.
+theorem p1y.blockEntry.facts (D l : Set)
+  requires record : DataRecord(D)
+  requires block : l ∈ liftBlocks(D)
+  shows (∀ a ∈ dataT(D), blockEntry(D, l, a) ∈ yRank(D, D.m) ∧
+      blockNumber(D, blockEntry(D, l, a)) = l) ∧
+    (∀ a ∈ dataT(D), ∀ b ∈ dataT(D), blockEntry(D, l, a) = blockEntry(D, l, b) → a = b) ∧
+    (∀ c ∈ yRank(D, D.m), blockNumber(D, c) = l → ∃ a ∈ dataT(D), c = blockEntry(D, l, a))
+proof
+  have recordCopy := record
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, _, mNat, rNat, _⟩ := recordCopy
+  have tNat : dataT(D) ∈ ℕ by typecheck
+  have tN := nat.omega.backward with tNat
+  have rN := nat.omega.backward with rNat
+  have mN := nat.omega.backward with mNat
+  obtain ⟨lNat, oneLe, lLe⟩ := liftBlocks.membership.forward with block
+  have lN := nat.omega.backward with lNat
+  obtain ⟨k, kNat, lEq⟩ := LessEqual.exists_add at 1, l with oneLe
+  have lEqSym : 1 + k = l by symm; exact lEq
+  have subEq := sub.of_add_eq_left at 1, k, l with lEqSym
+  obtain ⟨d, dNat, mEq⟩ := LessEqual.exists_add at l, D.m with lLe
+  have expand : mul(D.m, dataT(D)) = mul(k, dataT(D)) + dataT(D) + mul(d, dataT(D)) by
+    rw [mEq, lEq]
+    ring
+  have entryEq : ∀ a ∈ dataT(D), blockEntry(D, l, a) = add(D.r, add(mul(k, dataT(D)), a))
+    intros a ha
+    unfold blockEntry
+    rw subEq
+  have rankEq : yRank(D, D.m) = add(D.r, mul(D.m, dataT(D))) by unfold yRank; rfl
+  refine ⟨?_, ?_, ?_⟩
+  . intros a ha
+    have aMembers := natural.member at dataT(D)
+    have aN := aMembers with a, ha
+    have aLt := Less.of_membership at a, dataT(D) with ha
+    rw (entryEq with a, ha)
+    have entryNat : add(D.r, add(mul(k, dataT(D)), a)) ∈ ℕ by typecheck
+    have lt : add(D.r, add(mul(k, dataT(D)), a)) < add(D.r, mul(D.m, dataT(D))) by arith
+    have inRank := membership.of_Less at add(D.r, add(mul(k, dataT(D)), a)),
+      add(D.r, mul(D.m, dataT(D))) with lt
+    rw rankEq
+    refine ⟨inRank, ?_⟩
+    obtain ⟨_, highValue⟩ := p1y.blockNumber.value at D, add(D.r, add(mul(k, dataT(D)), a))
+      with record, entryNat
+    have notLow : ¬(add(D.r, add(mul(k, dataT(D)), a)) < (D.r:N)) by arith
+    rw [(highValue with notLow), (sub.add_left at add(mul(k, dataT(D)), a), D.r),
+      (p1y.nat.quotient_block at dataT(D), k, a with aLt)]
+    arith
+  . intros a ha b hb same
+    have aMembers := natural.member at dataT(D)
+    have aN := aMembers with a, ha
+    have bMembers := natural.member at dataT(D)
+    have bN := bMembers with b, hb
+    rw [(entryEq with a, ha), (entryEq with b, hb)] at same
+    arith
+  . intros c hc blockEq
+    have rankNat : yRank(D, D.m) ∈ ℕ by
+      unfold yRank
+      typecheck
+    have rankN := nat.omega.backward with rankNat
+    have members := natural.member at yRank(D, D.m)
+    have cN := members with c, hc
+    have cIn := nat.omega.forward with cN
+    have cLt := Less.of_membership at c, yRank(D, D.m) with hc
+    rw rankEq at cLt
+    obtain ⟨lowValue, highValue⟩ := p1y.blockNumber.value at D, c with record, cIn
+    by_cases low : c < (D.r:N)
+    . rw (lowValue with low) at blockEq
+      exfalso
+      arith
+    . rw (highValue with low) at blockEq
+      have quotEq : quotientNat(sub(c, D.r), dataT(D)) = k by arith
+      by_cases tZero : dataT(D) = 0
+      . rw tZero at cLt
+        rw mul.right_zero at cLt
+        exfalso
+        arith
+      . obtain ⟨_, division, remLt⟩ := quotientNat.division at sub(c, D.r), dataT(D) with tZero
+        rw quotEq at division
+        have rLe : (D.r:N) ≤ c by arith
+        have back := sub.add_cancel_left at c, D.r with rLe
+        have remIn := membership.of_Less at sub(c, D.r) % dataT(D), dataT(D) with remLt
+        refine ⟨sub(c, D.r) % dataT(D), remIn, ?_⟩
+        rw (entryEq with sub(c, D.r) % dataT(D), remIn)
+        have swap : dataT(D) * k = mul(k, dataT(D)) by ring
+        rw swap at division
+        arith
+
+-- Helper (p1y): the entries of a diagonal block.
+theorem p1y.diagonalBlock.apply (D g l p q : Set)
+  requires hp : p ∈ dataT(D)
+  requires hq : q ∈ dataT(D)
+  shows diagonalBlock(D, g, l)((p, q)) = g((blockEntry(D, l, p), blockEntry(D, l, q)))
+proof
+  have pairs : ∀ x ∈ diagonalBlock(D, g, l), ∃ a, ∃ b, x = (a, b)
+    intros x hx
+    obtain ⟨u, _, xEq⟩ := diagonalBlock.membership.forward with hx
+    rw ← xEq
+    exact ⟨u, g((blockEntry(D, l, fst(u)), blockEntry(D, l, snd(u)))), rfl⟩
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ diagonalBlock(D, g, l) →
+      (a, c) ∈ diagonalBlock(D, g, l) → b = c
+    intros a b c hb hc
+    obtain ⟨u, _, bEq⟩ := diagonalBlock.membership.forward with hb
+    obtain ⟨v, _, cEq⟩ := diagonalBlock.membership.forward with hc
+    obtain ⟨ua, ub⟩ := orderedPair.injective with bEq
+    obtain ⟨va, vc⟩ := orderedPair.injective with cEq
+    rw [← ub, ← vc, ua, ← va]
+  have pq := product.pair at p, q, dataT(D), dataT(D) with hp, hq
+  have edge : ((p, q), g((blockEntry(D, l, fst((p, q))), blockEntry(D, l, snd((p, q)))))) ∈
+      diagonalBlock(D, g, l) :=
+    diagonalBlock.membership.backward with ⟨(p, q), pq, rfl⟩
+  rw [fst.pair, snd.pair] at edge
+  exact pairGraph.apply with pairs, functional, edge
+
+-- Helpers (p1y): the indices of the block l and the map s ↦ blockEntry(l, s).
+def p1yBlockSet (D l : Set) : Set := { blockEntry(D, l, a) | a ∈ dataT(D) }
+
+def p1yBlockMap (D l : Set) : Set := { (a, blockEntry(D, l, a)) | a ∈ dataT(D) }
+
+end P1yBlockArith
+
+section P1yBlockUpper
+variable (R : Set)
+hypothesis ring : CommRing(R)
+
+-- Helper (p1y): the product of two matrices vanishing below the diagonal
+-- blocks of blockNumber vanishes there too ((AB)_ab = Σ_c A_ac B_cb, and
+-- A_ac = 0 for c in an earlier block than a, B_cb = 0 otherwise).
+theorem p1y.matMul.block_upper (D n A B a b : Set)
+  requires natural : n ∈ ℕ
+  requires blocks : ∀ c ∈ n, blockNumber(D, c) ∈ ℕ
+  requires first : A ∈ matrixSpace(R, n, n)
+  requires second : B ∈ matrixSpace(R, n, n)
+  requires upperA : ∀ x ∈ n, ∀ y ∈ n, (blockNumber(D, y):N) < blockNumber(D, x) →
+    A((x, y)) = R.zero
+  requires upperB : ∀ x ∈ n, ∀ y ∈ n, (blockNumber(D, y):N) < blockNumber(D, x) →
+    B((x, y)) = R.zero
+  requires ha : a ∈ n
+  requires hb : b ∈ n
+  requires below : (blockNumber(D, b):N) < blockNumber(D, a)
+  shows matMul(R, n, n, n, A, B)((a, b)) = R.zero
+proof
+  have finite := Finite.natural at n
+  have parts := CommRing.parts with ring
+  have isRing := IsCommRing.ring with parts
+  have entry := matMul.entry at R, n, n, n, A, B, a, b with ring, finite, first, second, ha, hb
+  have rowSpace := matRow.space at R, n, n, A, a with ring, first, ha
+  have colSpace := matCol.space at R, n, n, B, b with ring, second, hb
+  have terms : ∀ c ∈ n, call2(Ring.mul(R), matRow(R, n, A, a)(c), matCol(R, n, B, b)(c)) =
+      R.zero
+    intros c hc
+    have rowAt := matRow.at at R, n, n, A, a, c with ring, first, ha, hc
+    have colAt := matCol.at at R, n, n, B, c, b with ring, second, hc, hb
+    rw [rowAt, colAt]
+    have aNat := blocks with a, ha
+    have bNat := blocks with b, hb
+    have cNat := blocks with c, hc
+    have aEntry := matrixSpace.entry_mem at R, n, n, A, a, c with first, ha, hc
+    have bEntry := matrixSpace.entry_mem at R, n, n, B, c, b with second, hc, hb
+    by_cases early : (blockNumber(D, c):N) < blockNumber(D, a)
+    . rw (upperA with a, ha, c, hc, early)
+      exact IsRing.zero_mul with isRing, bEntry
+    . have late : (blockNumber(D, b):N) < blockNumber(D, c) by arith
+      rw (upperB with c, hc, b, hb, late)
+      exact IsRing.mul_zero with isRing, aEntry
+  have vanish : ∀ c ∈ n, c ≠ a →
+      call2(Ring.mul(R), matRow(R, n, A, a)(c), matCol(R, n, B, b)(c)) = R.zero
+    intros c hc _
+    exact terms with c, hc
+  have single := vecDot.single_of at R, n, matRow(R, n, A, a), matCol(R, n, B, b), a
+    with ring, finite, rowSpace, colSpace, ha, vanish
+  rw [entry, single]
+  exact terms with a, ha
+
+-- Helper (p1y): the diagonal block l ∈ {1, …, m} of a matrix on Y_m is a
+-- t × t matrix, and for block upper triangular A, B the block of AB is the
+-- product of the blocks ((AB)_ab = Σ_c A_ac B_cb and only c in block l
+-- contributes for a, b in block l).
+theorem p1y.diagonalBlock.laws (D A B l : Set)
+  requires record : DataRecord(D)
+  requires block : l ∈ liftBlocks(D)
+  requires first : A ∈ matrixSpace(R, yRank(D, D.m), yRank(D, D.m))
+  requires second : B ∈ matrixSpace(R, yRank(D, D.m), yRank(D, D.m))
+  requires upperA : ∀ x ∈ yRank(D, D.m), ∀ y ∈ yRank(D, D.m),
+    (blockNumber(D, y):N) < blockNumber(D, x) → A((x, y)) = R.zero
+  requires upperB : ∀ x ∈ yRank(D, D.m), ∀ y ∈ yRank(D, D.m),
+    (blockNumber(D, y):N) < blockNumber(D, x) → B((x, y)) = R.zero
+  shows diagonalBlock(D, A, l) ∈ matrixSpace(R, dataT(D), dataT(D)) ∧
+    diagonalBlock(D, matMul(R, yRank(D, D.m), yRank(D, D.m), yRank(D, D.m), A, B), l) =
+      matMul(R, dataT(D), dataT(D), dataT(D), diagonalBlock(D, A, l), diagonalBlock(D, B, l))
+proof
+  have recordCopy := record
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, _, mNat, rNat, _⟩ := recordCopy
+  have tNat : dataT(D) ∈ ℕ by typecheck
+  have tFinite := Finite.natural at dataT(D)
+  have rankNat : yRank(D, D.m) ∈ ℕ by
+    unfold yRank
+    typecheck
+  have rankFinite := Finite.natural at yRank(D, D.m)
+  have parts := CommRing.parts with ring
+  obtain ⟨inBlock, injectiveE, onto⟩ := p1y.blockEntry.facts with record, block
+  have entryIn : ∀ a ∈ dataT(D), blockEntry(D, l, a) ∈ yRank(D, D.m)
+    intros a ha
+    have both := inBlock with a, ha
+    exact both.left
+  have blockMatrix : ∀ M ∈ matrixSpace(R, yRank(D, D.m), yRank(D, D.m)),
+      diagonalBlock(D, M, l) ∈ matrixSpace(R, dataT(D), dataT(D))
+    intros M hM
+    have shape : ∀ x ∈ diagonalBlock(D, M, l), ∃ u ∈ dataT(D) × dataT(D),
+        ∃ y ∈ R.carrier, x = (u, y)
+      intros x hx
+      obtain ⟨u, hu, xEq⟩ := diagonalBlock.membership.forward with hx
+      obtain ⟨_, p, hp, q, hq, uEq⟩ := product.membership.forward with hu
+      have ep := entryIn with p, hp
+      have eq := entryIn with q, hq
+      have value := matrixSpace.entry_mem at R, yRank(D, D.m), yRank(D, D.m), M,
+        blockEntry(D, l, p), blockEntry(D, l, q) with hM, ep, eq
+      rw [uEq, fst.pair, snd.pair] at xEq
+      rw uEq at hu
+      rw ← xEq
+      exact ⟨(p, q), hu, M((blockEntry(D, l, p), blockEntry(D, l, q))), value, rfl⟩
+    have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ diagonalBlock(D, M, l) →
+        (a, c) ∈ diagonalBlock(D, M, l) → b = c
+      intros a b c hb hc
+      obtain ⟨u, _, bEq⟩ := diagonalBlock.membership.forward with hb
+      obtain ⟨v, _, cEq⟩ := diagonalBlock.membership.forward with hc
+      obtain ⟨ua, ub⟩ := orderedPair.injective with bEq
+      obtain ⟨va, vc⟩ := orderedPair.injective with cEq
+      rw [← ub, ← vc, ua, ← va]
+    have total : ∀ u ∈ dataT(D) × dataT(D), ∃ y ∈ R.carrier, (u, y) ∈ diagonalBlock(D, M, l)
+      intros u hu
+      obtain ⟨_, p, hp, q, hq, uEq⟩ := product.membership.forward with hu
+      have ep := entryIn with p, hp
+      have eq := entryIn with q, hq
+      have value := matrixSpace.entry_mem at R, yRank(D, D.m), yRank(D, D.m), M,
+        blockEntry(D, l, p), blockEntry(D, l, q) with hM, ep, eq
+      have edge : (u, M((blockEntry(D, l, fst(u)), blockEntry(D, l, snd(u))))) ∈
+          diagonalBlock(D, M, l) :=
+        diagonalBlock.membership.backward with ⟨u, hu, rfl⟩
+      rw [uEq, fst.pair, snd.pair] at edge
+      rw uEq
+      exact ⟨M((blockEntry(D, l, p), blockEntry(D, l, q))), value, edge⟩
+    have fn := FunctionBetween.of_graph with shape, functional, total
+    unfold matrixSpace
+    exact (functionSpace.mem_iff at diagonalBlock(D, M, l), dataT(D) × dataT(D), R.carrier).backward
+      with fn
+  have blockA := blockMatrix with A, first
+  have blockB := blockMatrix with B, second
+  refine ⟨blockA, ?_⟩
+  have blocks := p1y.blockNumber.natural with record
+  have blocksIn : ∀ c ∈ yRank(D, D.m), blockNumber(D, c) ∈ ℕ
+    intros c hc
+    have rankN := nat.omega.backward with rankNat
+    have members := natural.member at yRank(D, D.m)
+    have cN := members with c, hc
+    have cIn := nat.omega.forward with cN
+    exact blocks with c, cIn
+  have prodY := matMul.mem_of at R, yRank(D, D.m), yRank(D, D.m), yRank(D, D.m), A, B with ring, rankFinite, first, second
+  have blockP := blockMatrix with matMul(R, yRank(D, D.m), yRank(D, D.m), yRank(D, D.m), A, B), prodY
+  have prodT := matMul.mem_of at R, dataT(D), dataT(D), dataT(D), diagonalBlock(D, A, l), diagonalBlock(D, B, l)
+    with ring, tFinite, blockA, blockB
+  unfold matrixSpace at blockP
+  unfold matrixSpace at prodT
+  have fnL := (functionSpace.mem_iff at diagonalBlock(D, matMul(R, yRank(D, D.m), yRank(D, D.m), yRank(D, D.m), A, B), l),
+    dataT(D) × dataT(D), R.carrier).forward with blockP
+  have fnR := (functionSpace.mem_iff at matMul(R, dataT(D), dataT(D), dataT(D), diagonalBlock(D, A, l),
+    diagonalBlock(D, B, l)), dataT(D) × dataT(D), R.carrier).forward with prodT
+  -- the block indices
+  have subsetS : p1yBlockSet(D, l) ⊆ yRank(D, D.m)
+    intros c hc
+    obtain ⟨a, ha, cEq⟩ := p1yBlockSet.membership.forward with hc
+    rw ← cEq
+    exact entryIn with a, ha
+  have mapPairs : ∀ x ∈ p1yBlockMap(D, l), ∃ a, ∃ b, x = (a, b)
+    intros x hx
+    obtain ⟨a, _, xEq⟩ := p1yBlockMap.membership.forward with hx
+    rw ← xEq
+    exact ⟨a, blockEntry(D, l, a), rfl⟩
+  have mapFunctional : ∀ a, ∀ b, ∀ c, (a, b) ∈ p1yBlockMap(D, l) →
+      (a, c) ∈ p1yBlockMap(D, l) → b = c
+    intros a b c hb hc
+    obtain ⟨u, _, bEq⟩ := p1yBlockMap.membership.forward with hb
+    obtain ⟨v, _, cEq⟩ := p1yBlockMap.membership.forward with hc
+    obtain ⟨ua, ub⟩ := orderedPair.injective with bEq
+    obtain ⟨va, vc⟩ := orderedPair.injective with cEq
+    rw [← ub, ← vc, ua, ← va]
+  have mapAt : ∀ a ∈ dataT(D), p1yBlockMap(D, l)(a) = blockEntry(D, l, a)
+    intros a ha
+    have edge : (a, blockEntry(D, l, a)) ∈ p1yBlockMap(D, l) :=
+      p1yBlockMap.membership.backward with ⟨a, ha, rfl⟩
+    exact pairGraph.apply with mapPairs, mapFunctional, edge
+  have mapFn : FunctionBetween(p1yBlockMap(D, l), dataT(D), p1yBlockSet(D, l))
+    have shape : ∀ x ∈ p1yBlockMap(D, l), ∃ a ∈ dataT(D), ∃ b ∈ p1yBlockSet(D, l), x = (a, b)
+      intros x hx
+      obtain ⟨a, ha, xEq⟩ := p1yBlockMap.membership.forward with hx
+      have inS : blockEntry(D, l, a) ∈ p1yBlockSet(D, l) := p1yBlockSet.membership.backward with ⟨a, ha, rfl⟩
+      symm at xEq
+      exact ⟨a, ha, blockEntry(D, l, a), inS, xEq⟩
+    have total : ∀ a ∈ dataT(D), ∃ b ∈ p1yBlockSet(D, l), (a, b) ∈ p1yBlockMap(D, l)
+      intros a ha
+      have inS : blockEntry(D, l, a) ∈ p1yBlockSet(D, l) := p1yBlockSet.membership.backward with ⟨a, ha, rfl⟩
+      have edge : (a, blockEntry(D, l, a)) ∈ p1yBlockMap(D, l) :=
+        p1yBlockMap.membership.backward with ⟨a, ha, rfl⟩
+      exact ⟨blockEntry(D, l, a), inS, edge⟩
+    exact FunctionBetween.of_graph with shape, mapFunctional, total
+  have bijective : BijectiveBetween(p1yBlockMap(D, l), dataT(D), p1yBlockSet(D, l))
+    have injective : ∀ a ∈ dataT(D), ∀ b ∈ dataT(D), ∀ c ∈ p1yBlockSet(D, l), relates(p1yBlockMap(D, l), a, c) →
+        relates(p1yBlockMap(D, l), b, c) → a = b
+      intros a ha b hb c hc ra rb
+      unfold relates at ra
+      unfold relates at rb
+      have va := pairGraph.apply with mapPairs, mapFunctional, ra
+      have vb := pairGraph.apply with mapPairs, mapFunctional, rb
+      rw (mapAt with a, ha) at va
+      rw (mapAt with b, hb) at vb
+      rw ← vb at va
+      exact injectiveE with a, ha, b, hb, va
+    have surjective : ∀ c ∈ p1yBlockSet(D, l), ∃ a ∈ dataT(D), relates(p1yBlockMap(D, l), a, c)
+      intros c hc
+      obtain ⟨a, ha, cEq⟩ := p1yBlockSet.membership.forward with hc
+      have edge : (a, blockEntry(D, l, a)) ∈ p1yBlockMap(D, l) :=
+        p1yBlockMap.membership.backward with ⟨a, ha, rfl⟩
+      rw cEq at edge
+      refine ⟨a, ha, ?_⟩
+      unfold relates
+      exact edge
+    unfold BijectiveBetween
+    unfold InjectiveBetween
+    unfold SurjectiveBetween
+    exact ⟨⟨mapFn, injective⟩, mapFn, surjective⟩
+  have agree : ∀ x ∈ dataT(D) × dataT(D), diagonalBlock(D, matMul(R, yRank(D, D.m), yRank(D, D.m), yRank(D, D.m), A, B), l)(x) =
+      matMul(R, dataT(D), dataT(D), dataT(D), diagonalBlock(D, A, l), diagonalBlock(D, B, l))(x)
+    intros x hx
+    obtain ⟨_, p, hp, q, hq, xEq⟩ := product.membership.forward with hx
+    have ep := entryIn with p, hp
+    have eq := entryIn with q, hq
+    obtain ⟨_, numberP⟩ := inBlock with p, hp
+    obtain ⟨_, numberQ⟩ := inBlock with q, hq
+    have entryY := matMul.entry at R, yRank(D, D.m), yRank(D, D.m), yRank(D, D.m), A, B, blockEntry(D, l, p), blockEntry(D, l, q)
+      with ring, rankFinite, first, second, ep, eq
+    have entryT := matMul.entry at R, dataT(D), dataT(D), dataT(D), diagonalBlock(D, A, l),
+      diagonalBlock(D, B, l), p, q with ring, tFinite, blockA, blockB, hp, hq
+    rw [xEq, (p1y.diagonalBlock.apply at D, matMul(R, yRank(D, D.m), yRank(D, D.m), yRank(D, D.m), A, B), l, p, q with hp, hq),
+      entryY, entryT]
+    have rowSpace := matRow.space at R, yRank(D, D.m), yRank(D, D.m), A, blockEntry(D, l, p) with ring, first, ep
+    have colSpace := matCol.space at R, yRank(D, D.m), yRank(D, D.m), B, blockEntry(D, l, q) with ring, second, eq
+    have rowSpaceT := matRow.space at R, dataT(D), dataT(D), diagonalBlock(D, A, l), p with ring, blockA, hp
+    have colSpaceT := matCol.space at R, dataT(D), dataT(D), diagonalBlock(D, B, l), q with ring, blockB, hq
+    have termsYFn := vecDotTerms.function_of at R, yRank(D, D.m), matRow(R, yRank(D, D.m), A, blockEntry(D, l, p)), matCol(R, yRank(D, D.m), B, blockEntry(D, l, q)) with ring, rowSpace, colSpace
+    have termsTFn := vecDotTerms.function_of at R, dataT(D), matRow(R, dataT(D), diagonalBlock(D, A, l), p), matCol(R, dataT(D), diagonalBlock(D, B, l), q) with ring, rowSpaceT,
+      colSpaceT
+    have termsYAt : ∀ c ∈ yRank(D, D.m), vecDotTerms(R, yRank(D, D.m), matRow(R, yRank(D, D.m), A, blockEntry(D, l, p)), matCol(R, yRank(D, D.m), B, blockEntry(D, l, q)))(c) =
+        call2(R.mul, A((blockEntry(D, l, p), c)), B((c, blockEntry(D, l, q))))
+      intros c hc
+      rw [(vecDotTerms.at at R, yRank(D, D.m), matRow(R, yRank(D, D.m), A, blockEntry(D, l, p)), matCol(R, yRank(D, D.m), B, blockEntry(D, l, q)), c with ring, rowSpace, colSpace, hc),
+        (matRow.at at R, yRank(D, D.m), yRank(D, D.m), A, blockEntry(D, l, p), c with ring, first, ep, hc),
+        (matCol.at at R, yRank(D, D.m), yRank(D, D.m), B, c, blockEntry(D, l, q) with ring, second, hc, eq)]
+    have vanishes : ∀ c ∈ yRank(D, D.m), ¬(c ∈ p1yBlockSet(D, l)) → vecDotTerms(R, yRank(D, D.m), matRow(R, yRank(D, D.m), A, blockEntry(D, l, p)), matCol(R, yRank(D, D.m), B, blockEntry(D, l, q)))(c) = R.zero
+      intros c hc notS
+      rw (termsYAt with c, hc)
+      have isoRing := IsCommRing.ring with parts
+      have aEntry := matrixSpace.entry_mem at R, yRank(D, D.m), yRank(D, D.m), A, blockEntry(D, l, p), c
+        with first, ep, hc
+      have bEntry := matrixSpace.entry_mem at R, yRank(D, D.m), yRank(D, D.m), B, c, blockEntry(D, l, q)
+        with second, hc, eq
+      have cBlock := blocksIn with c, hc
+      have lNat : l ∈ ℕ by
+        obtain ⟨lIn, _⟩ := liftBlocks.membership.forward with block
+        exact lIn
+      by_cases same : blockNumber(D, c) = l
+      . obtain ⟨a, ha, cEq⟩ := onto with c, hc, same
+        symm at cEq
+        have inS : c ∈ p1yBlockSet(D, l) := p1yBlockSet.membership.backward with ⟨a, ha, cEq⟩
+        exfalso
+        exact notS with inS
+      . by_cases early : (blockNumber(D, c):N) < l
+        . rw ← numberP at early
+          rw (upperA with blockEntry(D, l, p), ep, c, hc, early)
+          exact IsRing.zero_mul with isoRing, bEntry
+        . have late : (blockNumber(D, blockEntry(D, l, q)):N) < blockNumber(D, c) by
+            rw numberQ
+            arith
+          rw (upperB with c, hc, blockEntry(D, l, q), eq, late)
+          exact IsRing.mul_zero with isoRing, aEntry
+    have restricted := finiteRingSum.restrict at yRank(D, D.m), p1yBlockSet(D, l), R.carrier, R.add, R.zero, R.neg, R.mul, R.one, vecDotTerms(R, yRank(D, D.m), matRow(R, yRank(D, D.m), A, blockEntry(D, l, p)), matCol(R, yRank(D, D.m), B, blockEntry(D, l, q)))
+      with parts, rankFinite, termsYFn, subsetS, vanishes
+    have closedS : ∀ c ∈ p1yBlockSet(D, l), vecDotTerms(R, yRank(D, D.m), matRow(R, yRank(D, D.m), A, blockEntry(D, l, p)), matCol(R, yRank(D, D.m), B, blockEntry(D, l, q)))(c) ∈ R.carrier
+      intros c hc
+      have cY := subsetS with c, hc
+      exact FunctionBetween.apply_closed with termsYFn, cY
+    have restrictFn := restrict.function at vecDotTerms(R, yRank(D, D.m), matRow(R, yRank(D, D.m), A, blockEntry(D, l, p)), matCol(R, yRank(D, D.m), B, blockEntry(D, l, q))), yRank(D, D.m), R.carrier, p1yBlockSet(D, l), R.carrier
+      with termsYFn, subsetS, closedS
+    have values : ∀ a ∈ dataT(D), vecDotTerms(R, dataT(D), matRow(R, dataT(D), diagonalBlock(D, A, l), p), matCol(R, dataT(D), diagonalBlock(D, B, l), q))(a) = restrict(vecDotTerms(R, yRank(D, D.m), matRow(R, yRank(D, D.m), A, blockEntry(D, l, p)), matCol(R, yRank(D, D.m), B, blockEntry(D, l, q))), p1yBlockSet(D, l))(p1yBlockMap(D, l)(a))
+      intros a ha
+      have inS : blockEntry(D, l, a) ∈ p1yBlockSet(D, l) := p1yBlockSet.membership.backward with ⟨a, ha, rfl⟩
+      have ea := entryIn with a, ha
+      rw [(mapAt with a, ha),
+        (restrict.apply at vecDotTerms(R, yRank(D, D.m), matRow(R, yRank(D, D.m), A, blockEntry(D, l, p)), matCol(R, yRank(D, D.m), B, blockEntry(D, l, q))), yRank(D, D.m), R.carrier, p1yBlockSet(D, l), R.carrier, blockEntry(D, l, a)
+          with termsYFn, subsetS, closedS, inS),
+        (termsYAt with blockEntry(D, l, a), ea),
+        (vecDotTerms.at at R, dataT(D), matRow(R, dataT(D), diagonalBlock(D, A, l), p), matCol(R, dataT(D), diagonalBlock(D, B, l), q), a with ring, rowSpaceT, colSpaceT, ha),
+        (matRow.at at R, dataT(D), dataT(D), diagonalBlock(D, A, l), p, a with ring, blockA, hp, ha),
+        (matCol.at at R, dataT(D), dataT(D), diagonalBlock(D, B, l), a, q with ring, blockB, ha, hq),
+        (p1y.diagonalBlock.apply at D, A, l, p, a with hp, ha),
+        (p1y.diagonalBlock.apply at D, B, l, a, q with ha, hq)]
+    have reindexed := finiteRingSum.reindex at dataT(D), p1yBlockSet(D, l), R.carrier, R.add, R.zero, R.neg, R.mul, R.one, vecDotTerms(R, dataT(D), matRow(R, dataT(D), diagonalBlock(D, A, l), p), matCol(R, dataT(D), diagonalBlock(D, B, l), q)), restrict(vecDotTerms(R, yRank(D, D.m), matRow(R, yRank(D, D.m), A, blockEntry(D, l, p)), matCol(R, yRank(D, D.m), B, blockEntry(D, l, q))), p1yBlockSet(D, l)),
+      p1yBlockMap(D, l) with parts, tFinite, termsTFn, restrictFn, bijective, values
+    unfold vecDot
+    rw [restricted, ← reindexed]
+  exact FunctionBetween.ext with fnL, fnR, agree
+
+-- Helper (p1y): the diagonal blocks of the identity are identities.
+theorem p1y.diagonalBlock.one (D l : Set)
+  requires record : DataRecord(D)
+  requires block : l ∈ liftBlocks(D)
+  shows diagonalBlock(D, matOne(R, yRank(D, D.m)), l) = matOne(R, dataT(D))
+proof
+  have recordCopy := record
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, _, mNat, rNat, _⟩ := recordCopy
+  have tNat : dataT(D) ∈ ℕ by typecheck
+  have rankNat : yRank(D, D.m) ∈ ℕ by
+    unfold yRank
+    typecheck
+  have blocks := p1y.blockNumber.natural with record
+  have oneY := matOne.mem_of at R, yRank(D, D.m) with ring
+  have upper : ∀ x ∈ yRank(D, D.m), ∀ y ∈ yRank(D, D.m), (blockNumber(D, y):N) < blockNumber(D, x) →
+      matOne(R, yRank(D, D.m))((x, y)) = R.zero
+    intros x hx y hy below
+    have rankN := nat.omega.backward with rankNat
+    have members := natural.member at yRank(D, D.m)
+    have xN := members with x, hx
+    have xIn := nat.omega.forward with xN
+    have yN := members with y, hy
+    have yIn := nat.omega.forward with yN
+    have yBlock := blocks with y, yIn
+    have different : x ≠ y
+      intro same
+      rw same at below
+      arith
+    exact matOne.other at R, yRank(D, D.m), x, y with ring, hx, hy, different
+  obtain ⟨blockOne, _⟩ := p1y.diagonalBlock.laws at R, D, matOne(R, yRank(D, D.m)), matOne(R, yRank(D, D.m)), l
+    with ring, record, block, oneY, oneY, upper, upper
+  have oneT := matOne.mem_of at R, dataT(D) with ring
+  unfold matrixSpace at blockOne
+  unfold matrixSpace at oneT
+  have fnL := (functionSpace.mem_iff at diagonalBlock(D, matOne(R, yRank(D, D.m)), l), dataT(D) × dataT(D),
+    R.carrier).forward with blockOne
+  have fnR := (functionSpace.mem_iff at matOne(R, dataT(D)), dataT(D) × dataT(D), R.carrier).forward with oneT
+  obtain ⟨inBlock, injectiveE, _⟩ := p1y.blockEntry.facts with record, block
+  have agree : ∀ x ∈ dataT(D) × dataT(D), diagonalBlock(D, matOne(R, yRank(D, D.m)), l)(x) = matOne(R, dataT(D))(x)
+    intros x hx
+    obtain ⟨_, p, hp, q, hq, xEq⟩ := product.membership.forward with hx
+    obtain ⟨ep, _⟩ := inBlock with p, hp
+    obtain ⟨eq, _⟩ := inBlock with q, hq
+    rw [xEq, (p1y.diagonalBlock.apply at D, matOne(R, yRank(D, D.m)), l, p, q with hp, hq)]
+    by_cases same : p = q
+    . rw same
+      rw [(matOne.same at R, yRank(D, D.m), blockEntry(D, l, q) with ring, eq),
+        (matOne.same at R, dataT(D), q with ring, hq)]
+    . have different : blockEntry(D, l, p) ≠ blockEntry(D, l, q)
+        intro equal
+        apply same
+        exact injectiveE with p, hp, q, hq, equal
+      rw [(matOne.other at R, yRank(D, D.m), blockEntry(D, l, p), blockEntry(D, l, q) with ring, ep, eq,
+        different), (matOne.other at R, dataT(D), p, q with ring, hp, hq, same)]
+  exact FunctionBetween.ext with fnL, fnR, agree
+
+end P1yBlockUpper
+
+section P1yTameCharacters
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+
+-- Helper (p1y): the residue characters of a family in residueFamilies(E)
+-- at a finite place are multiplicative characters.
+theorem p1y.residueFamily.char (E ψ w : Set)
+  requires family : ψ ∈ residueFamilies(E)
+  requires place : w ∈ finPlaces(E)
+  shows MulChar(resField(E, w), complexRing, ψ(w))
+proof
+  obtain ⟨_, values⟩ := residueFamilies.membership.forward with family
+  have inChars := values with w, place
+  unfold residueChars at inChars
+  obtain ⟨_, character⟩ := mulChars.membership.forward with inChars
+  exact character
+
+-- Helper (p1y): the tame part μ_{l,w} = ω_w^l ψ_w^l of GradingsOfY.lean at a
+-- finite place is a function k_w → ℂ, 1 at 1 and multiplicative.
+theorem p1y.liftTamePart.law (P D ω ϑ w : Set) (l : Nat)
+  requires numberField : NumberField(dataE(P, D))
+  requires omega : ω ∈ residueFamilies(dataE(P, D))
+  requires psi : ϑ.psi ∈ residueFamilies(dataE(P, D))
+  requires place : w ∈ finPlaces(dataE(P, D))
+  shows FunctionBetween(liftTamePart(P, D, ω, ϑ, l)(w),
+      Ring.carrier(resField(dataE(P, D), w)), complexCarrier) ∧
+    liftTamePart(P, D, ω, ϑ, l)(w)(Ring.one(resField(dataE(P, D), w))) = complexOne ∧
+    ∀ a ∈ Ring.carrier(resField(dataE(P, D), w)), ∀ b ∈ Ring.carrier(resField(dataE(P, D), w)),
+      liftTamePart(P, D, ω, ϑ, l)(w)(call2(Ring.mul(resField(dataE(P, D), w)), a, b)) =
+        ℂ[liftTamePart(P, D, ω, ϑ, l)(w)(a) * liftTamePart(P, D, ω, ϑ, l)(w)(b)]
+proof
+  have fieldFacts := tkL3k.resField.field at dataE(P, D), w with numberField, place
+  have ringK := fieldFacts.right
+  have ringC := complexRing.comm_ring
+  have omegaChar := p1y.residueFamily.char with omega, place
+  have psiChar := p1y.residueFamily.char with psi, place
+  obtain ⟨char1, _⟩ := mulCharPow.char at resField(dataE(P, D), w), complexRing, ω(w), l
+    with ringK, ringC, omegaChar
+  obtain ⟨char2, _⟩ := mulCharPow.char at resField(dataE(P, D), w), complexRing, ϑ.psi(w), l
+    with ringK, ringC, psiChar
+  have powPairs : ∀ φ, ∀ p ∈ residueFamilyPow(dataE(P, D), φ, l), ∃ a, ∃ b, p = (a, b)
+    intros φ p hp
+    obtain ⟨v, _, pEq⟩ := residueFamilyPow.membership.forward with hp
+    rw ← pEq
+    exact ⟨v, mulCharPow(resField(dataE(P, D), v), complexRing, φ(v), l), rfl⟩
+  have powFunctional : ∀ φ, ∀ a, ∀ b, ∀ c, (a, b) ∈ residueFamilyPow(dataE(P, D), φ, l) →
+      (a, c) ∈ residueFamilyPow(dataE(P, D), φ, l) → b = c
+    intros φ a b c hb hc
+    obtain ⟨v, _, bEq⟩ := residueFamilyPow.membership.forward with hb
+    obtain ⟨u, _, cEq⟩ := residueFamilyPow.membership.forward with hc
+    obtain ⟨va, vb⟩ := orderedPair.injective with bEq
+    obtain ⟨ua, uc⟩ := orderedPair.injective with cEq
+    rw [← vb, ← uc, va, ← ua]
+  have powAt : ∀ φ, residueFamilyPow(dataE(P, D), φ, l)(w) =
+      mulCharPow(resField(dataE(P, D), w), complexRing, φ(w), l)
+    intros φ
+    have edge : (w, mulCharPow(resField(dataE(P, D), w), complexRing, φ(w), l)) ∈
+        residueFamilyPow(dataE(P, D), φ, l) :=
+      residueFamilyPow.membership.backward with ⟨w, place, rfl⟩
+    have pairsφ := powPairs with φ
+    have functionalφ := powFunctional with φ
+    exact pairGraph.apply with pairsφ, functionalφ, edge
+  have mulPairs : ∀ p ∈ residueFamilyMul(dataE(P, D), residueFamilyPow(dataE(P, D), ω, l),
+      residueFamilyPow(dataE(P, D), ϑ.psi, l)), ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨v, _, pEq⟩ := residueFamilyMul.membership.forward with hp
+    rw ← pEq
+    exact ⟨v, mulCharProduct(resField(dataE(P, D), v), complexRing,
+      residueFamilyPow(dataE(P, D), ω, l)(v), residueFamilyPow(dataE(P, D), ϑ.psi, l)(v)), rfl⟩
+  have mulFunctional : ∀ a, ∀ b, ∀ c,
+      (a, b) ∈ residueFamilyMul(dataE(P, D), residueFamilyPow(dataE(P, D), ω, l),
+        residueFamilyPow(dataE(P, D), ϑ.psi, l)) →
+      (a, c) ∈ residueFamilyMul(dataE(P, D), residueFamilyPow(dataE(P, D), ω, l),
+        residueFamilyPow(dataE(P, D), ϑ.psi, l)) → b = c
+    intros a b c hb hc
+    obtain ⟨v, _, bEq⟩ := residueFamilyMul.membership.forward with hb
+    obtain ⟨u, _, cEq⟩ := residueFamilyMul.membership.forward with hc
+    obtain ⟨va, vb⟩ := orderedPair.injective with bEq
+    obtain ⟨ua, uc⟩ := orderedPair.injective with cEq
+    rw [← vb, ← uc, va, ← ua]
+  have mulEdge : (w, mulCharProduct(resField(dataE(P, D), w), complexRing,
+      residueFamilyPow(dataE(P, D), ω, l)(w), residueFamilyPow(dataE(P, D), ϑ.psi, l)(w))) ∈
+      residueFamilyMul(dataE(P, D), residueFamilyPow(dataE(P, D), ω, l),
+        residueFamilyPow(dataE(P, D), ϑ.psi, l)) :=
+    residueFamilyMul.membership.backward with ⟨w, place, rfl⟩
+  have mulAt := pairGraph.apply with mulPairs, mulFunctional, mulEdge
+  have chiEq : liftTamePart(P, D, ω, ϑ, l)(w) = mulCharProduct(resField(dataE(P, D), w),
+      complexRing, mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l),
+      mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)) by
+    unfold liftTamePart
+    rw [mulAt, (powAt with ω), (powAt with ϑ.psi)]
+  obtain ⟨_, _, fn1, one1, mul1, _⟩ := char1
+  obtain ⟨_, _, fn2, one2, mul2, _⟩ := char2
+  rw complexRing.carrierOf at fn1
+  rw complexRing.carrierOf at fn2
+  rw [complexRing.oneOf] at one1
+  rw [complexRing.oneOf] at one2
+  rw complexRing.mulOf at mul1
+  rw complexRing.mulOf at mul2
+  -- the product character as a graph
+  have prodPairs : ∀ p ∈ mulCharProduct(resField(dataE(P, D), w), complexRing,
+      mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l),
+      mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)), ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨a, _, pEq⟩ := mulCharProduct.membership.forward with hp
+    rw ← pEq
+    exact ⟨a, call2(Ring.mul(complexRing),
+      mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l)(a),
+      mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)(a)), rfl⟩
+  have prodFunctional : ∀ a, ∀ b, ∀ c,
+      (a, b) ∈ mulCharProduct(resField(dataE(P, D), w), complexRing,
+        mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l),
+        mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)) →
+      (a, c) ∈ mulCharProduct(resField(dataE(P, D), w), complexRing,
+        mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l),
+        mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)) → b = c
+    intros a b c hb hc
+    obtain ⟨v, _, bEq⟩ := mulCharProduct.membership.forward with hb
+    obtain ⟨u, _, cEq⟩ := mulCharProduct.membership.forward with hc
+    obtain ⟨va, vb⟩ := orderedPair.injective with bEq
+    obtain ⟨ua, uc⟩ := orderedPair.injective with cEq
+    rw [← vb, ← uc, va, ← ua]
+  have prodAt : ∀ a ∈ Ring.carrier(resField(dataE(P, D), w)),
+      mulCharProduct(resField(dataE(P, D), w), complexRing,
+        mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l),
+        mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l))(a) =
+      ℂ[mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l)(a) *
+        mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)(a)]
+    intros a ha
+    have edge : (a, call2(Ring.mul(complexRing),
+        mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l)(a),
+        mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)(a))) ∈
+        mulCharProduct(resField(dataE(P, D), w), complexRing,
+          mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l),
+          mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)) :=
+      mulCharProduct.membership.backward with ⟨a, ha, rfl⟩
+    have value := pairGraph.apply with prodPairs, prodFunctional, edge
+    rw [value, complexRing.mulOf]
+  have prodShape : ∀ p ∈ mulCharProduct(resField(dataE(P, D), w), complexRing,
+      mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l),
+      mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)),
+      ∃ x ∈ Ring.carrier(resField(dataE(P, D), w)), ∃ y ∈ complexCarrier, p = (x, y)
+    intros p hp
+    obtain ⟨a, ha, pEq⟩ := mulCharProduct.membership.forward with hp
+    have v1 := FunctionBetween.apply_closed with fn1, ha
+    have v2 := FunctionBetween.apply_closed with fn2, ha
+    have prodIn : ℂ[mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l)(a) *
+        mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)(a)] ∈ complexCarrier by
+      typecheck
+    rw [← pEq, complexRing.mulOf]
+    exact ⟨a, ha, ℂ[mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l)(a) *
+        mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)(a)], prodIn, rfl⟩
+  have prodTotal : ∀ a ∈ Ring.carrier(resField(dataE(P, D), w)), ∃ y ∈ complexCarrier,
+      (a, y) ∈ mulCharProduct(resField(dataE(P, D), w), complexRing,
+        mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l),
+        mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l))
+    intros a ha
+    have v1 := FunctionBetween.apply_closed with fn1, ha
+    have v2 := FunctionBetween.apply_closed with fn2, ha
+    have prodIn : ℂ[mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l)(a) *
+        mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)(a)] ∈ complexCarrier by
+      typecheck
+    have edge : (a, call2(Ring.mul(complexRing),
+        mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l)(a),
+        mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)(a))) ∈
+        mulCharProduct(resField(dataE(P, D), w), complexRing,
+          mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l),
+          mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)) :=
+      mulCharProduct.membership.backward with ⟨a, ha, rfl⟩
+    rw complexRing.mulOf at edge
+    exact ⟨ℂ[mulCharPow(resField(dataE(P, D), w), complexRing, ω(w), l)(a) *
+        mulCharPow(resField(dataE(P, D), w), complexRing, ϑ.psi(w), l)(a)], prodIn, edge⟩
+  have prodFn := FunctionBetween.of_graph with prodShape, prodFunctional, prodTotal
+  have oneIn : Ring.one(resField(dataE(P, D), w)) ∈ Ring.carrier(resField(dataE(P, D), w)) by
+    typecheck
+  rw chiEq
+  refine ⟨prodFn, ?_, ?_⟩
+  . rw [(prodAt with Ring.one(resField(dataE(P, D), w)), oneIn), one1, one2]
+    ring
+  . intros a ha b hb
+    have abIn : call2(Ring.mul(resField(dataE(P, D), w)), a, b) ∈
+        Ring.carrier(resField(dataE(P, D), w)) by typecheck
+    have a1 := FunctionBetween.apply_closed with fn1, ha
+    have a2 := FunctionBetween.apply_closed with fn2, ha
+    have b1 := FunctionBetween.apply_closed with fn1, hb
+    have b2 := FunctionBetween.apply_closed with fn2, hb
+    rw [chiEq, (prodAt with call2(Ring.mul(resField(dataE(P, D), w)), a, b), abIn),
+      (prodAt with a, ha), (prodAt with b, hb), (mul1 with a, ha, b, hb),
+      (mul2 with a, ha, b, hb)]
+    ring
+
+end P1yTameCharacters
+
+section tkE2LevelSetting
+
+-- Section: The weight on Y_m
+-- LiveSum.lean, Data.columnsY and Data.lastEntry m with WeightRepBasic.lean:
+-- the weight datum of (columnsY, lastEntry m) on Y_m satisfies
+-- IsWeightDatum.
+theorem p1y.liftWeight.datum (P D : Set)
+  requires data : Data(P, D)
+  shows IsWeightDatum(dataE(P, D), dataPhi(P, D), yRank(D, D.m),
+    schurWeightDatum(dataE(P, D), dataPhi(P, D), yRank(D, D.m),
+      columnsYOnPhi(P, D), lastEntryOnPhi(P, D, D.m)))
+proof
+  have cm := tkD.dataE_cmType with data
+  have dataCopy := data
+  obtain ⟨_, record, _⟩ := dataCopy
+  have recordCopy := record
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, _, mNat, rNat, _⟩ := recordCopy
+  have rankNat : yRank(D, D.m) ∈ ℕ by
+    unfold yRank
+    typecheck
+  have counts := tkP1f.columnsYOnPhi.function with data
+  have exps := tkP1f.lastEntryOnPhi.function at P, D, D.m with data, mNat
+  exact schurWeightDatum.weight_datum with cm, rankNat, counts, exps
+
+-- Section: The places of the level
+-- Helper (p1y): the places of the level are indexed by levelIndexSet, the
+-- chosen index x at (0, x) and the place w of Q at (1, w).
+theorem p1y.levelPlaceFamily.facts (P D ϑ : Set)
+  shows domain(levelPlaceFamily(P, D, ϑ)) = levelIndexSet(P, D, ϑ) ∧
+    (∀ x ∈ chosenIndex(P, D), levelPlaceFamily(P, D, ϑ)(((0:N), x)) = chosenPlace(x)) ∧
+    (∀ w ∈ ϑ.Q, levelPlaceFamily(P, D, ϑ)(((1:N), w)) = w) ∧
+    (∀ p ∈ levelPlaceFamily(P, D, ϑ), ∃ a, ∃ b, p = (a, b)) ∧
+    (∀ a, ∀ b, ∀ c, (a, b) ∈ levelPlaceFamily(P, D, ϑ) →
+      (a, c) ∈ levelPlaceFamily(P, D, ϑ) → b = c)
+proof
+  have zeroOne : (0:N) ≠ (1:N) by arith
+  have oneZero : (1:N) ≠ (0:N) by arith
+  have pairs : ∀ p ∈ levelPlaceFamily(P, D, ϑ), ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    unfold levelPlaceFamily at hp
+    have either : p ∈ chosenLevelPlaces(P, D) ∨ p ∈ twistLevelPlaces(ϑ) by simp at hp; exact hp
+    cases either with c | t
+    . obtain ⟨x, _, pEq⟩ := chosenLevelPlaces.membership.forward with c
+      rw ← pEq
+      exact ⟨((0:N), x), chosenPlace(x), rfl⟩
+    . obtain ⟨w, _, pEq⟩ := twistLevelPlaces.membership.forward with t
+      rw ← pEq
+      exact ⟨((1:N), w), w, rfl⟩
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ levelPlaceFamily(P, D, ϑ) →
+      (a, c) ∈ levelPlaceFamily(P, D, ϑ) → b = c
+    intros a b c hb hc
+    unfold levelPlaceFamily at hb
+    unfold levelPlaceFamily at hc
+    have eb : (a, b) ∈ chosenLevelPlaces(P, D) ∨ (a, b) ∈ twistLevelPlaces(ϑ) by
+      simp at hb; exact hb
+    have ec : (a, c) ∈ chosenLevelPlaces(P, D) ∨ (a, c) ∈ twistLevelPlaces(ϑ) by
+      simp at hc; exact hc
+    cases eb with cb | tb
+    . obtain ⟨x, _, bEq⟩ := chosenLevelPlaces.membership.forward with cb
+      obtain ⟨xa, xb⟩ := orderedPair.injective with bEq
+      cases ec with cc | tc
+      . obtain ⟨y, _, cEq⟩ := chosenLevelPlaces.membership.forward with cc
+        obtain ⟨ya, yc⟩ := orderedPair.injective with cEq
+        rw ← ya at xa
+        obtain ⟨_, xy⟩ := orderedPair.injective with xa
+        rw [← xb, ← yc, xy]
+      . obtain ⟨w, _, cEq⟩ := twistLevelPlaces.membership.forward with tc
+        obtain ⟨wa, _⟩ := orderedPair.injective with cEq
+        rw ← wa at xa
+        obtain ⟨bad, _⟩ := orderedPair.injective with xa
+        exfalso
+        exact zeroOne with bad
+    . obtain ⟨w, _, bEq⟩ := twistLevelPlaces.membership.forward with tb
+      obtain ⟨wa, wb⟩ := orderedPair.injective with bEq
+      cases ec with cc | tc
+      . obtain ⟨y, _, cEq⟩ := chosenLevelPlaces.membership.forward with cc
+        obtain ⟨ya, _⟩ := orderedPair.injective with cEq
+        rw ← ya at wa
+        obtain ⟨bad, _⟩ := orderedPair.injective with wa
+        exfalso
+        exact oneZero with bad
+      . obtain ⟨v, _, cEq⟩ := twistLevelPlaces.membership.forward with tc
+        obtain ⟨va, vc⟩ := orderedPair.injective with cEq
+        rw ← va at wa
+        obtain ⟨_, wv⟩ := orderedPair.injective with wa
+        rw [← wb, ← vc, wv]
+  have domainEq : domain(levelPlaceFamily(P, D, ϑ)) = levelIndexSet(P, D, ϑ)
+    ext y
+    constructor
+    . intro hy
+      obtain ⟨z, hz⟩ := (domain.membership_iff at y, levelPlaceFamily(P, D, ϑ)).forward with hy
+      have member : (y, z) ∈ levelPlaceFamily(P, D, ϑ) := hz
+      unfold levelPlaceFamily at member
+      have either : (y, z) ∈ chosenLevelPlaces(P, D) ∨ (y, z) ∈ twistLevelPlaces(ϑ) by
+        simp at member; exact member
+      unfold levelIndexSet
+      cases either with c | t
+      . obtain ⟨x, hx, pEq⟩ := chosenLevelPlaces.membership.forward with c
+        obtain ⟨ya, _⟩ := orderedPair.injective with pEq
+        rw ← ya
+        have zeroIn : (0:N) ∈ {(0:N)} by simp
+        have pairIn := product.pair with zeroIn, hx
+        simp [pairIn]
+      . obtain ⟨w, hw, pEq⟩ := twistLevelPlaces.membership.forward with t
+        obtain ⟨ya, _⟩ := orderedPair.injective with pEq
+        rw ← ya
+        have oneIn : (1:N) ∈ {(1:N)} by simp
+        have pairIn := product.pair with oneIn, hw
+        simp [pairIn]
+    . intro hy
+      unfold levelIndexSet at hy
+      have either : y ∈ {(0:N)} × chosenIndex(P, D) ∨ y ∈ {(1:N)} × ϑ.Q by simp at hy; exact hy
+      cases either with c | t
+      . obtain ⟨_, a, ha, x, hx, yEq⟩ := product.membership.forward with c
+        have a0 : a = (0:N) by simp at ha; exact ha
+        have edge : (((0:N), x), chosenPlace(x)) ∈ chosenLevelPlaces(P, D) :=
+          chosenLevelPlaces.membership.backward with ⟨x, hx, rfl⟩
+        have inFamily : (((0:N), x), chosenPlace(x)) ∈ levelPlaceFamily(P, D, ϑ) by
+          unfold levelPlaceFamily
+          simp [edge]
+        rw [yEq, a0]
+        exact pairGraph.domain_contains with inFamily
+      . obtain ⟨_, a, ha, w, hw, yEq⟩ := product.membership.forward with t
+        have a1 : a = (1:N) by simp at ha; exact ha
+        have edge : (((1:N), w), w) ∈ twistLevelPlaces(ϑ) :=
+          twistLevelPlaces.membership.backward with ⟨w, hw, rfl⟩
+        have inFamily : (((1:N), w), w) ∈ levelPlaceFamily(P, D, ϑ) by
+          unfold levelPlaceFamily
+          simp [edge]
+        rw [yEq, a1]
+        exact pairGraph.domain_contains with inFamily
+  refine ⟨domainEq, ?_, ?_, pairs, functional⟩
+  . intros x hx
+    have edge : (((0:N), x), chosenPlace(x)) ∈ chosenLevelPlaces(P, D) :=
+      chosenLevelPlaces.membership.backward with ⟨x, hx, rfl⟩
+    have inFamily : (((0:N), x), chosenPlace(x)) ∈ levelPlaceFamily(P, D, ϑ) by
+      unfold levelPlaceFamily
+      simp [edge]
+    exact pairGraph.apply with pairs, functional, inFamily
+  . intros w hw
+    have edge : (((1:N), w), w) ∈ twistLevelPlaces(ϑ) :=
+      twistLevelPlaces.membership.backward with ⟨w, hw, rfl⟩
+    have inFamily : (((1:N), w), w) ∈ levelPlaceFamily(P, D, ϑ) by
+      unfold levelPlaceFamily
+      simp [edge]
+    exact pairGraph.apply with pairs, functional, inFamily
+
+-- Helper (p1y): the residue fields of finitely many places are finitely
+-- many sets.
+theorem p1y.residueCarriers.finite (E S : Set)
+  requires finite : Finite(S)
+  shows Finite(residueCarriers(E, S))
+proof
+  induction finite with H a
+  | empty =>
+    have empty := Finite.empty
+    have subset : residueCarriers(E, ∅) ⊆ ∅ by
+      intros C hC
+      obtain ⟨i, hi, _⟩ := residueCarriers.membership.forward with hC
+      exfalso
+      exact empty.membership with i, hi
+    exact Finite.subset with empty, subset
+  | insert using ih =>
+    have single := Finite.singleton at Ring.carrier(resField(E, a))
+    have union := Finite.union with ih, single
+    have subset : residueCarriers(E, H ∪ {a}) ⊆
+        residueCarriers(E, H) ∪ {Ring.carrier(resField(E, a))} by
+      intros C hC
+      obtain ⟨i, hi, cEq⟩ := residueCarriers.membership.forward with hC
+      simp [union2.membership] at hi
+      rcases hi with inH | isA
+      . have old : C ∈ residueCarriers(E, H) :=
+          residueCarriers.membership.backward with ⟨i, inH, cEq⟩
+        exact union2.left at C, residueCarriers(E, H), {Ring.carrier(resField(E, a))} with old
+      . have new : C ∈ {Ring.carrier(resField(E, a))} by
+          rw [← cEq, isA]
+          exact singleton.self
+        exact union2.right at C, residueCarriers(E, H), {Ring.carrier(resField(E, a))} with new
+    exact Finite.subset with union, subset
+
+-- Helper (p1y): gluing a value a at v to a family u on Q ∖ {v}.
+def p1yGlueMap (E Q v : Set) : Set :=
+  { (q, snd(q) ∪ {(v, fst(q))}) |
+    q ∈ Ring.carrier(resField(E, v)) × residueProductSet(E, Q ∖ {v}) }
+
+def p1yDropAt (u v : Set) : Set := { p ∈ u | fst(p) ≠ v }
+
+-- Helper (p1y): the norm q_v of a place v ∈ Q divides ∏_{w ∈ Q} q_w (the
+-- product of the residue fields splits as k_v × ∏_{w ∈ Q ∖ {v}} k_w).
+theorem p1y.placeNormProduct.dvd (E Q v : Set)
+  requires numberField : NumberField(E)
+  requires sub : Q ⊆ finPlaces(E)
+  requires finite : Finite(Q)
+  requires member : v ∈ Q
+  shows placeNormProduct(E, Q) ∈ ℕ ∧ (placeNorm(E, v):N) ∣ placeNormProduct(E, Q)
+proof
+  have vPlace := sub with member
+  obtain ⟨kvFinite, kvCard, _⟩ := resField.card at E, v with numberField, vPlace
+  -- finiteness of the products
+  have rpsFinite : ∀ S, S ⊆ Q → Finite(residueProductSet(E, S))
+    intros S hS
+    have sFinite := Finite.subset with finite, hS
+    have carriersFinite := p1y.residueCarriers.finite at E, S with sFinite
+    have members : ∀ C ∈ residueCarriers(E, S), Finite(C)
+      intros C hC
+      obtain ⟨w, hw, cEq⟩ := residueCarriers.membership.forward with hC
+      have wQ := hS with hw
+      have wPlace := sub with wQ
+      obtain ⟨kwFinite, _⟩ := resField.card at E, w with numberField, wPlace
+      rw ← cEq
+      exact kwFinite
+    have union := Finite.big_union with carriersFinite, members
+    have space := functionSpace.finite with sFinite, union
+    have subset : residueProductSet(E, S) ⊆ functionSpace(S, ⋃(residueCarriers(E, S))) by
+      intros u hu
+      unfold residueProductSet at hu
+      exact hu.left
+    exact Finite.subset with space, subset
+  have restSub : Q ∖ {v} ⊆ Q by
+    intros x hx
+    simp at hx
+    exact hx.left
+  have carrierQ : ∀ w ∈ Q, Ring.carrier(resField(E, w)) ⊆ ⋃(residueCarriers(E, Q))
+    intros w hw y hy
+    have cIn : Ring.carrier(resField(E, w)) ∈ residueCarriers(E, Q) :=
+      residueCarriers.membership.backward with ⟨w, hw, rfl⟩
+    exact union.contains with cIn, hy
+  have rpsParts : ∀ S, ∀ u ∈ residueProductSet(E, S),
+      FunctionBetween(u, S, ⋃(residueCarriers(E, S))) ∧ ∀ w ∈ S, u(w) ∈ Ring.carrier(resField(E, w))
+    intros S u hu
+    obtain ⟨uSpace, uValues⟩ := residueProductSet.membership.forward with hu
+    have uFn := (functionSpace.mem_iff at u, S, ⋃(residueCarriers(E, S))).forward with uSpace
+    exact ⟨uFn, uValues⟩
+  -- gluing a value at v to a family on Q ∖ {v}
+  have glue : ∀ a ∈ Ring.carrier(resField(E, v)), ∀ u ∈ residueProductSet(E, Q ∖ {v}),
+      FunctionBetween(u ∪ {(v, a)}, Q, ⋃(residueCarriers(E, Q))) ∧ (u ∪ {(v, a)})(v) = a ∧
+        (∀ w ∈ Q ∖ {v}, (u ∪ {(v, a)})(w) = u(w)) ∧ u ∪ {(v, a)} ∈ residueProductSet(E, Q)
+    intros a ha u hu
+    obtain ⟨uFn, uValues⟩ := rpsParts with Q ∖ {v}, u, hu
+    have shape : ∀ p ∈ u ∪ {(v, a)}, ∃ x ∈ Q, ∃ y ∈ ⋃(residueCarriers(E, Q)), p = (x, y)
+      intros p hp
+      have either : p ∈ u ∨ p = (v, a) by simp at hp; exact hp
+      cases either with inU | isV
+      . obtain ⟨x, hx, y, _, pEq, rel⟩ := FunctionBetween.member_shape with uFn, inU
+        have xQ := restSub with hx
+        have value := FunctionBetween.apply_value with uFn, hx, rel
+        have yIn := uValues with x, hx
+        rw value at yIn
+        have yU := carrierQ with x, xQ, y, yIn
+        exact ⟨x, xQ, y, yU, pEq⟩
+      . have aU := carrierQ with v, member, a, ha
+        exact ⟨v, member, a, aU, isV⟩
+    have notInU : ∀ y, (v, y) ∉ u
+      intros y hy
+      have rel : relates(u, v, y) by unfold relates; exact hy
+      obtain ⟨vRest, _⟩ := FunctionBetween.bounds with uFn, rel
+      simp at vRest
+    have functional : ∀ x, ∀ b, ∀ c, (x, b) ∈ u ∪ {(v, a)} → (x, c) ∈ u ∪ {(v, a)} → b = c
+      intros x b c hb hc
+      have eb : (x, b) ∈ u ∨ (x, b) = (v, a) by simp at hb; exact hb
+      have ec : (x, c) ∈ u ∨ (x, c) = (v, a) by simp at hc; exact hc
+      cases eb with bU | bV
+      . cases ec with cU | cV
+        . have relB : relates(u, x, b) by unfold relates; exact bU
+          have relC : relates(u, x, c) by unfold relates; exact cU
+          obtain ⟨hx, _⟩ := FunctionBetween.bounds with uFn, relB
+          have vb := FunctionBetween.apply_value with uFn, hx, relB
+          have vc := FunctionBetween.apply_value with uFn, hx, relC
+          rw [← vb, ← vc]
+        . obtain ⟨xv, _⟩ := orderedPair.injective with cV
+          rw xv at bU
+          exfalso
+          exact notInU with b, bU
+      . obtain ⟨xv, ba⟩ := orderedPair.injective with bV
+        cases ec with cU | cV
+        . rw xv at cU
+          exfalso
+          exact notInU with c, cU
+        . obtain ⟨_, ca⟩ := orderedPair.injective with cV
+          rw [ba, ca]
+    have total : ∀ x ∈ Q, ∃ y ∈ ⋃(residueCarriers(E, Q)), (x, y) ∈ u ∪ {(v, a)}
+      intros x hx
+      by_cases xv : x = v
+      . have aU := carrierQ with v, member, a, ha
+        have inS : (x, a) ∈ u ∪ {(v, a)} by
+          rw xv
+          simp
+        exact ⟨a, aU, inS⟩
+      . have xRest : x ∈ Q ∖ {v} by simp [hx, xv]
+        have rel := FunctionBetween.relates_apply with uFn, xRest
+        have yIn := uValues with x, xRest
+        have yU := carrierQ with x, hx, u(x), yIn
+        have inU : (x, u(x)) ∈ u by unfold relates at rel; exact rel
+        have inS : (x, u(x)) ∈ u ∪ {(v, a)} by simp [inU]
+        exact ⟨u(x), yU, inS⟩
+    have gFn := FunctionBetween.of_graph with shape, functional, total
+    have atV : (u ∪ {(v, a)})(v) = a
+      have relV : relates(u ∪ {(v, a)}, v, a) by unfold relates; simp
+      exact FunctionBetween.apply_value with gFn, member, relV
+    have atRest : ∀ w ∈ Q ∖ {v}, (u ∪ {(v, a)})(w) = u(w)
+      intros w hw
+      have rel := FunctionBetween.relates_apply with uFn, hw
+      have inU : (w, u(w)) ∈ u by unfold relates at rel; exact rel
+      have relG : relates(u ∪ {(v, a)}, w, u(w)) by unfold relates; simp [inU]
+      have wQ := restSub with hw
+      exact FunctionBetween.apply_value with gFn, wQ, relG
+    have values : ∀ w ∈ Q, (u ∪ {(v, a)})(w) ∈ Ring.carrier(resField(E, w))
+      intros w hw
+      by_cases wv : w = v
+      . rw [wv, atV]
+        exact ha
+      . have wRest : w ∈ Q ∖ {v} by simp [hw, wv]
+        rw (atRest with w, wRest)
+        exact uValues with w, wRest
+    have gSpace := (functionSpace.mem_iff at u ∪ {(v, a)}, Q, ⋃(residueCarriers(E, Q))).backward
+      with gFn
+    have gMember : u ∪ {(v, a)} ∈ residueProductSet(E, Q) :=
+      residueProductSet.membership.backward with ⟨gSpace, values⟩
+    exact ⟨gFn, atV, atRest, gMember⟩
+  -- the gluing map is a bijection
+  have bijective : BijectiveBetween(p1yGlueMap(E, Q, v),
+      Ring.carrier(resField(E, v)) × residueProductSet(E, Q ∖ {v}), residueProductSet(E, Q))
+    have mapRel : ∀ x, ∀ z, (x, z) ∈ p1yGlueMap(E, Q, v) →
+        ∃ a ∈ Ring.carrier(resField(E, v)), ∃ u ∈ residueProductSet(E, Q ∖ {v}),
+          x = (a, u) ∧ z = u ∪ {(v, a)}
+      intros x z hxz
+      obtain ⟨q, hq, pEq⟩ := p1yGlueMap.membership.forward with hxz
+      obtain ⟨_, a, ha, u, hu, qEq⟩ := product.membership.forward with hq
+      obtain ⟨qx, zz⟩ := orderedPair.injective with pEq
+      rw [qEq, fst.pair, snd.pair] at zz
+      rw qEq at qx
+      symm at qx
+      symm at zz
+      exact ⟨a, ha, u, hu, qx, zz⟩
+    have shape : ∀ p ∈ p1yGlueMap(E, Q, v),
+        ∃ x ∈ Ring.carrier(resField(E, v)) × residueProductSet(E, Q ∖ {v}),
+          ∃ z ∈ residueProductSet(E, Q), p = (x, z)
+      intros p hp
+      obtain ⟨q, hq, pEq⟩ := p1yGlueMap.membership.forward with hp
+      obtain ⟨_, a, ha, u, hu, qEq⟩ := product.membership.forward with hq
+      obtain ⟨_, _, _, gMember⟩ := glue with a, ha, u, hu
+      rw [qEq, fst.pair, snd.pair] at pEq
+      rw qEq at hq
+      symm at pEq
+      exact ⟨(a, u), hq, u ∪ {(v, a)}, gMember, pEq⟩
+    have functional : ∀ x, ∀ b, ∀ c, (x, b) ∈ p1yGlueMap(E, Q, v) →
+        (x, c) ∈ p1yGlueMap(E, Q, v) → b = c
+      intros x b c hb hc
+      obtain ⟨a, _, u, _, xEq, bEq⟩ := mapRel with x, b, hb
+      obtain ⟨a2, _, u2, _, xEq2, cEq⟩ := mapRel with x, c, hc
+      rw xEq at xEq2
+      obtain ⟨aa, uu⟩ := orderedPair.injective with xEq2
+      rw [bEq, cEq, aa, uu]
+    have total : ∀ x ∈ Ring.carrier(resField(E, v)) × residueProductSet(E, Q ∖ {v}),
+        ∃ z ∈ residueProductSet(E, Q), (x, z) ∈ p1yGlueMap(E, Q, v)
+      intros x hx
+      obtain ⟨_, a, ha, u, hu, xEq⟩ := product.membership.forward with hx
+      obtain ⟨_, _, _, gMember⟩ := glue with a, ha, u, hu
+      have edge : ((a, u), u ∪ {(v, a)}) ∈ p1yGlueMap(E, Q, v) by
+        apply p1yGlueMap.membership.backward
+        have pairIn : (a, u) ∈ Ring.carrier(resField(E, v)) × residueProductSet(E, Q ∖ {v}) :=
+          product.pair with ha, hu
+        refine ⟨(a, u), pairIn, ?_⟩
+        rw [fst.pair, snd.pair]
+      rw xEq
+      exact ⟨u ∪ {(v, a)}, gMember, edge⟩
+    have mapFn := FunctionBetween.of_graph with shape, functional, total
+    have injective : ∀ x ∈ Ring.carrier(resField(E, v)) × residueProductSet(E, Q ∖ {v}),
+        ∀ y ∈ Ring.carrier(resField(E, v)) × residueProductSet(E, Q ∖ {v}),
+        ∀ z ∈ residueProductSet(E, Q),
+          relates(p1yGlueMap(E, Q, v), x, z) → relates(p1yGlueMap(E, Q, v), y, z) → x = y
+      intros x hx y hy z hz rx ry
+      unfold relates at rx
+      unfold relates at ry
+      obtain ⟨a, ha, u, hu, xEq, zEq⟩ := mapRel with x, z, rx
+      obtain ⟨a2, ha2, u2, hu2, yEq, zEq2⟩ := mapRel with y, z, ry
+      obtain ⟨_, atV, atRest, _⟩ := glue with a, ha, u, hu
+      obtain ⟨_, atV2, atRest2, _⟩ := glue with a2, ha2, u2, hu2
+      have sameA : a = a2 by
+        rw [← atV, ← atV2, ← zEq, ← zEq2]
+      obtain ⟨uFn, _⟩ := rpsParts with Q ∖ {v}, u, hu
+      obtain ⟨u2Fn, _⟩ := rpsParts with Q ∖ {v}, u2, hu2
+      have agree : ∀ w ∈ Q ∖ {v}, u(w) = u2(w)
+        intros w hw
+        rw [← (atRest with w, hw), ← (atRest2 with w, hw), ← zEq, ← zEq2]
+      have sameU := FunctionBetween.ext with uFn, u2Fn, agree
+      rw [xEq, yEq, sameA, sameU]
+    have surjective : ∀ z ∈ residueProductSet(E, Q),
+        ∃ x ∈ Ring.carrier(resField(E, v)) × residueProductSet(E, Q ∖ {v}),
+          relates(p1yGlueMap(E, Q, v), x, z)
+      intros z hz
+      obtain ⟨zFn, zValues⟩ := rpsParts with Q, z, hz
+      have restShape : ∀ p ∈ p1yDropAt(z, v), ∃ x ∈ Q ∖ {v},
+          ∃ y ∈ ⋃(residueCarriers(E, Q ∖ {v})), p = (x, y)
+        intros p hp
+        obtain ⟨inZ, notV⟩ := p1yDropAt.membership.forward with hp
+        obtain ⟨x, hx, y, _, pEq, rel⟩ := FunctionBetween.member_shape with zFn, inZ
+        rw [pEq, fst.pair] at notV
+        have xRest : x ∈ Q ∖ {v} by simp [hx, notV]
+        have value := FunctionBetween.apply_value with zFn, hx, rel
+        have yIn := zValues with x, hx
+        rw value at yIn
+        have cIn : Ring.carrier(resField(E, x)) ∈ residueCarriers(E, Q ∖ {v}) :=
+          residueCarriers.membership.backward with ⟨x, xRest, rfl⟩
+        have yU := union.contains with cIn, yIn
+        exact ⟨x, xRest, y, yU, pEq⟩
+      have restFunctional : ∀ x, ∀ b, ∀ c, (x, b) ∈ p1yDropAt(z, v) →
+          (x, c) ∈ p1yDropAt(z, v) → b = c
+        intros x b c hb hc
+        obtain ⟨bZ, _⟩ := p1yDropAt.membership.forward with hb
+        obtain ⟨cZ, _⟩ := p1yDropAt.membership.forward with hc
+        have relB : relates(z, x, b) by unfold relates; exact bZ
+        have relC : relates(z, x, c) by unfold relates; exact cZ
+        obtain ⟨hx, _⟩ := FunctionBetween.bounds with zFn, relB
+        have vb := FunctionBetween.apply_value with zFn, hx, relB
+        have vc := FunctionBetween.apply_value with zFn, hx, relC
+        rw [← vb, ← vc]
+      have restEdge : ∀ x ∈ Q ∖ {v}, (x, z(x)) ∈ p1yDropAt(z, v)
+        intros x hx
+        have xQ := restSub with hx
+        have rel := FunctionBetween.relates_apply with zFn, xQ
+        have inZ : (x, z(x)) ∈ z by unfold relates at rel; exact rel
+        have xv : x ≠ v by simp at hx; exact hx.right
+        apply p1yDropAt.membership.backward
+        refine ⟨inZ, ?_⟩
+        rw fst.pair
+        exact xv
+      have restTotal : ∀ x ∈ Q ∖ {v}, ∃ y ∈ ⋃(residueCarriers(E, Q ∖ {v})),
+          (x, y) ∈ p1yDropAt(z, v)
+        intros x hx
+        have xQ := restSub with hx
+        have yIn := zValues with x, xQ
+        have cIn : Ring.carrier(resField(E, x)) ∈ residueCarriers(E, Q ∖ {v}) :=
+          residueCarriers.membership.backward with ⟨x, hx, rfl⟩
+        have yU := union.contains with cIn, yIn
+        exact ⟨z(x), yU, (restEdge with x, hx)⟩
+      have restFn := FunctionBetween.of_graph with restShape, restFunctional, restTotal
+      have restAt : ∀ x ∈ Q ∖ {v}, p1yDropAt(z, v)(x) = z(x)
+        intros x hx
+        have relR : relates(p1yDropAt(z, v), x, z(x)) by
+          unfold relates
+          exact restEdge with x, hx
+        exact FunctionBetween.apply_value with restFn, hx, relR
+      have restValues : ∀ w ∈ Q ∖ {v}, p1yDropAt(z, v)(w) ∈ Ring.carrier(resField(E, w))
+        intros w hw
+        rw (restAt with w, hw)
+        have wQ := restSub with hw
+        exact zValues with w, wQ
+      have restSpace := (functionSpace.mem_iff at p1yDropAt(z, v), Q ∖ {v},
+        ⋃(residueCarriers(E, Q ∖ {v}))).backward with restFn
+      have restMember : p1yDropAt(z, v) ∈ residueProductSet(E, Q ∖ {v}) :=
+        residueProductSet.membership.backward with ⟨restSpace, restValues⟩
+      have zv := zValues with v, member
+      obtain ⟨gFn, atV, atRest, _⟩ := glue with z(v), zv, p1yDropAt(z, v), restMember
+      have agree : ∀ w ∈ Q, (p1yDropAt(z, v) ∪ {(v, z(v))})(w) = z(w)
+        intros w hw
+        by_cases wv : w = v
+        . rw [wv, atV]
+        . have wRest : w ∈ Q ∖ {v} by simp [hw, wv]
+          rw [(atRest with w, wRest), (restAt with w, wRest)]
+      have sameZ := FunctionBetween.ext with gFn, zFn, agree
+      have pairIn : (z(v), p1yDropAt(z, v)) ∈
+          Ring.carrier(resField(E, v)) × residueProductSet(E, Q ∖ {v}) :=
+        product.pair with zv, restMember
+      refine ⟨(z(v), p1yDropAt(z, v)), pairIn, ?_⟩
+      unfold relates
+      apply p1yGlueMap.membership.backward
+      refine ⟨(z(v), p1yDropAt(z, v)), pairIn, ?_⟩
+      rw [fst.pair, snd.pair, sameZ]
+    unfold BijectiveBetween
+    unfold InjectiveBetween
+    unfold SurjectiveBetween
+    exact ⟨⟨mapFn, injective⟩, mapFn, surjective⟩
+  have equi : Ring.carrier(resField(E, v)) × residueProductSet(E, Q ∖ {v}) ≃
+      residueProductSet(E, Q) := ⟨p1yGlueMap(E, Q, v), bijective⟩
+  have restFinite := rpsFinite with Q ∖ {v}, restSub
+  have qSelf : Q ⊆ Q by intros x hx; exact hx
+  have allFinite := rpsFinite with Q, qSelf
+  have prodFinite := Finite.product with kvFinite, restFinite
+  have cardEq := cardinality.equipotent with prodFinite, equi
+  have count := cardinality.product_count with kvFinite, restFinite
+  rw [count, kvCard] at cardEq
+  have allNat := cardinality.nat with allFinite
+  unfold placeNormProduct
+  refine ⟨allNat, ?_⟩
+  rw ← cardEq
+  have kvNat := cardinality.nat with kvFinite
+  rw kvCard at kvNat
+  have restNat := cardinality.nat with restFinite
+  exact divides.mul_left_self at placeNorm(E, v), cardinality(residueProductSet(E, Q ∖ {v}))
+
+-- Helper (p1y): no place of Q lies above a prime dividing g₀g₁N (q_v is a
+-- power of the prime below v, and ∏_{w ∈ Q} q_w is prime to g₀g₁N).
+theorem p1y.twistPlace.not_above (P D N ϑ v : Set) (p : Nat)
+  requires data : Data(P, D)
+  requires natural : N ∈ ℕ
+  requires twist : ϑ ∈ mfoldTwistsAt(P, D, N)
+  requires member : v ∈ ϑ.Q
+  requires prime : Prime(p)
+  requires divides : p ∣ mul(gProd(D), N)
+  requires above : natCast(dataE(P, D), p) ∈ v
+  shows ⊥
+proof
+  obtain ⟨_, mfold⟩ := mfoldTwistsAt.membership.forward with twist
+  obtain ⟨⟨tame, _⟩, _⟩ := mfold
+  obtain ⟨_, qSub, qFinite, _, _, _, coprime⟩ := tame
+  have cm := tkD.dataE_cmType with data
+  obtain ⟨numberField, _⟩ := cm
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have place := qSub with member
+  have spectrum := place
+  unfold finPlaces at spectrum
+  unfold heightOneSpectrum at spectrum
+  obtain ⟨_, primeIdeal, _⟩ := spectrum
+  obtain ⟨proper, _⟩ := primeIdeal
+  obtain ⟨ideal, _⟩ := proper
+  have normMem := absNorm.mem at dataE(P, D), v with field, numberField, ideal
+  have normEq : placeNorm(dataE(P, D), v) = absNorm(dataE(P, D), v) by unfold placeNorm; rfl
+  rw ← normEq at normMem
+  obtain ⟨resFinite, cardEq, _⟩ := resField.card at dataE(P, D), v with numberField, place
+  have cardNat := cardinality.nat with resFinite
+  rw cardEq at cardNat
+  by_cases pNorm : p ∣ placeNorm(dataE(P, D), v)
+  . obtain ⟨prodNat, normDvd⟩ := p1y.placeNormProduct.dvd at dataE(P, D), ϑ.Q, v
+      with numberField, qSub, qFinite, member
+    have pProd := divides.transitive with pNorm, normDvd
+    have dataCopy := data
+    obtain ⟨_, record, _⟩ := dataCopy
+    have gNat : gProd(D) ∈ ℕ by typecheck
+    have gnNat : mul(gProd(D), N) ∈ ℕ by typecheck
+    have pGcd := gcd.greatest with divides, pProd
+    rw coprime at pGcd
+    have one := Prime.two_le with prime
+    have pOne := divides.one_only at p with pGcd
+    arith
+  . have gcdOne := Prime.coprime_of_not_divides with prime, pNorm
+    exact p1n.place.coprime_not_both at dataE(P, D), v, p, placeNorm(dataE(P, D), v)
+      with numberField, place, gcdOne, above, normMem
+
+-- GoodIdempotent.lean, Data.levelPlaces (isConjApart_levelPlaces): a
+-- chosen place w (above g_i) and its conjugate are not places of Q, as
+-- ∏_{w ∈ Q} q_w is prime to g₀g₁N.
+theorem p1y.chosenPlace.not_twist (P D N ϑ x : Set)
+  requires data : Data(P, D)
+  requires natural : N ∈ ℕ
+  requires twist : ϑ ∈ mfoldTwistsAt(P, D, N)
+  requires chosen : x ∈ chosenIndex(P, D)
+  shows chosenPlace(x) ∉ ϑ.Q ∧ conjugatePlace(dataE(P, D), chosenPlace(x)) ∉ ϑ.Q
+proof
+  have dataCopy := data
+  obtain ⟨parameters, recordD, _, _, _, _, _, primes, _⟩ := dataCopy
+  have recordCopy := recordD
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, _, _, _, g0Nat, g1Nat, _⟩ := recordCopy
+  obtain ⟨prime0, prime1, _⟩ := primes
+  obtain ⟨g0Prime, _⟩ := prime0
+  obtain ⟨g1Prime, _⟩ := prime1
+  obtain ⟨_, chosenAt⟩ := chosenIndex.membership.forward with chosen
+  obtain ⟨_, _, gIn⟩ := chosenPlacesAt.membership.forward with chosenAt
+  obtain ⟨atZero, atOne⟩ := p1n.dataGAt.value at D, fst(x) with g0Nat, g1Nat
+  have cases : ∃ g ∈ ℕ, Prime(g) ∧ g ∣ mul(gProd(D), N) ∧ natComplex(g) ∈ snd(x)
+    have zeroOr : fst(x) = (0:N) ∨ fst(x) ≠ (0:N) by tauto
+    cases zeroOr with z | nz
+    . have gEq := atZero with z
+      rw gEq at gIn
+      have d1 := divides.mul_left_self at D.g0, D.g1
+      have d2 := divides.mul_left_self at mul(D.g0, D.g1), N
+      have d3 := divides.transitive with d1, d2
+      unfold gProd
+      exact ⟨D.g0, g0Nat, g0Prime, d3, gIn⟩
+    . have gEq := atOne with nz
+      rw gEq at gIn
+      have d1 := divides.mul_right_self at D.g1, D.g0
+      have d2 := divides.mul_left_self at mul(D.g0, D.g1), N
+      have d3 := divides.transitive with d1, d2
+      unfold gProd
+      exact ⟨D.g1, g1Nat, g1Prime, d3, gIn⟩
+  obtain ⟨g, gNat, gPrime, gDvd, gW⟩ := cases
+  obtain ⟨castG, castIn⟩ := tkD3.natCast_fieldE at P, D.s, g with parameters
+  have memW : natCast(dataE(P, D), g) ∈ chosenPlace(x)
+    unfold dataE
+    rw castG
+    unfold chosenPlace
+    unfold natComplex at gW
+    exact gW
+  have memConj : natCast(dataE(P, D), g) ∈ conjugatePlace(dataE(P, D), chosenPlace(x))
+    have inE : natCast(dataE(P, D), g) ∈ carrierE(P, D.s) by
+      unfold dataE
+      rw castG
+      exact castIn
+    have fixed := p1o.dataE.conj_apply at P, D, natCast(dataE(P, D), g) with data, inE
+    have realFixed : complexConj(natCast(dataE(P, D), g)) = natCast(dataE(P, D), g) by
+      unfold dataE
+      rw castG
+      exact complexConj.of_real at realNat(g)
+    rw realFixed at fixed
+    apply conjugatePlace.membership.backward
+    exact ⟨natCast(dataE(P, D), g), memW, fixed⟩
+  constructor
+  . intro inQ
+    exact p1y.twistPlace.not_above at P, D, N, ϑ, chosenPlace(x), g with data, natural, twist, inQ,
+      gPrime, gDvd, memW
+  . intro inQ
+    exact p1y.twistPlace.not_above at P, D, N, ϑ, conjugatePlace(dataE(P, D), chosenPlace(x)), g
+      with data, natural, twist, inQ, gPrime, gDvd, memConj
+
+-- Helper (p1y): the index set of the places of the level is finite.
+theorem p1y.levelIndexSet.finite (P D N ϑ : Set)
+  requires data : Data(P, D)
+  requires twist : ϑ ∈ mfoldTwistsAt(P, D, N)
+  shows Finite(levelIndexSet(P, D, ϑ))
+proof
+  obtain ⟨_, mfold⟩ := mfoldTwistsAt.membership.forward with twist
+  obtain ⟨⟨tame, _⟩, _⟩ := mfold
+  obtain ⟨_, _, qFinite, _⟩ := tame
+  have chosenFinite := chosenIndex.finite with data
+  have zeroFinite := Finite.singleton at (0:N)
+  have oneFinite := Finite.singleton at (1:N)
+  have part0 := Finite.product with zeroFinite, chosenFinite
+  have part1 := Finite.product with oneFinite, qFinite
+  unfold levelIndexSet
+  exact Finite.union with part0, part1
+
+-- GoodIdempotent.lean, Data.levelPlaces: the places of the level are
+-- distinct finite places, none the conjugate of another.
+theorem p1y.levelPlaceFamily.conj_apart (P D N ϑ : Set)
+  requires data : Data(P, D)
+  requires natural : N ∈ ℕ
+  requires twist : ϑ ∈ mfoldTwistsAt(P, D, N)
+  shows IsConjApart(dataE(P, D), levelIndexSet(P, D, ϑ), levelPlaceFamily(P, D, ϑ))
+proof
+  obtain ⟨domainEq, atChosen, atTwist, pairs, functional⟩ :=
+    p1y.levelPlaceFamily.facts at P, D, ϑ
+  obtain ⟨_, mfold⟩ := mfoldTwistsAt.membership.forward with twist
+  obtain ⟨⟨tame, _⟩, _⟩ := mfold
+  obtain ⟨_, qSub, _, _, _, qConj, _⟩ := tame
+  have cm := tkD.dataE_cmType with data
+  obtain ⟨_, cmField, _⟩ := cm
+  have chosenApart := p1m.chosenPlaceFamily.conj_apart with data
+  obtain ⟨_, chosenInj, chosenConj⟩ := chosenApart
+  have chosenPlaceIn : ∀ x ∈ chosenIndex(P, D), chosenPlace(x) ∈ finPlaces(dataE(P, D))
+    intros x hx
+    obtain ⟨xProd, _⟩ := chosenIndex.membership.forward with hx
+    obtain ⟨_, a, _, w, hw, xEq⟩ := product.membership.forward with xProd
+    unfold chosenPlace
+    rw [xEq, snd.pair]
+    exact hw
+  have chosenValue : ∀ x ∈ chosenIndex(P, D), chosenPlaceFamily(P, D)(x) = chosenPlace(x)
+    intros x hx
+    have facts := p1l.chosenPlaceFamily.facts at P, D, x with hx
+    exact facts.right
+  have split : ∀ i ∈ levelIndexSet(P, D, ϑ),
+      (∃ x ∈ chosenIndex(P, D), i = ((0:N), x)) ∨ (∃ w ∈ ϑ.Q, i = ((1:N), w))
+    intros i hi
+    unfold levelIndexSet at hi
+    have either : i ∈ {(0:N)} × chosenIndex(P, D) ∨ i ∈ {(1:N)} × ϑ.Q by simp at hi; exact hi
+    cases either with c | t
+    . obtain ⟨_, a, ha, x, hx, iEq⟩ := product.membership.forward with c
+      have a0 : a = (0:N) by simp at ha; exact ha
+      left
+      rw a0 at iEq
+      exact ⟨x, hx, iEq⟩
+    . obtain ⟨_, a, ha, w, hw, iEq⟩ := product.membership.forward with t
+      have a1 : a = (1:N) by simp at ha; exact ha
+      right
+      rw a1 at iEq
+      exact ⟨w, hw, iEq⟩
+  have fn : FunctionBetween(levelPlaceFamily(P, D, ϑ), levelIndexSet(P, D, ϑ),
+      finPlaces(dataE(P, D)))
+    have valueIn : ∀ i ∈ levelIndexSet(P, D, ϑ),
+        levelPlaceFamily(P, D, ϑ)(i) ∈ finPlaces(dataE(P, D))
+      intros i hi
+      obtain ic | it := split with i, hi
+      . obtain ⟨x, hx, iEq⟩ := ic
+        rw [iEq, (atChosen with x, hx)]
+        exact chosenPlaceIn with x, hx
+      . obtain ⟨w, hw, iEq⟩ := it
+        rw [iEq, (atTwist with w, hw)]
+        exact qSub with hw
+    have shape : ∀ p ∈ levelPlaceFamily(P, D, ϑ), ∃ a ∈ levelIndexSet(P, D, ϑ),
+        ∃ b ∈ finPlaces(dataE(P, D)), p = (a, b)
+      intros p hp
+      obtain ⟨a, b, pEq⟩ := pairs with p, hp
+      rw pEq at hp
+      have inDomain := pairGraph.domain_contains with hp
+      rw domainEq at inDomain
+      have value := pairGraph.apply with pairs, functional, hp
+      have bIn := valueIn with a, inDomain
+      rw value at bIn
+      exact ⟨a, inDomain, b, bIn, pEq⟩
+    have total : ∀ a ∈ levelIndexSet(P, D, ϑ), ∃ b ∈ finPlaces(dataE(P, D)),
+        (a, b) ∈ levelPlaceFamily(P, D, ϑ)
+      intros a ha
+      have haDom : a ∈ domain(levelPlaceFamily(P, D, ϑ)) by
+        rw domainEq
+        exact ha
+      obtain ⟨b, hb⟩ := (domain.membership_iff at a, levelPlaceFamily(P, D, ϑ)).forward with haDom
+      have member : (a, b) ∈ levelPlaceFamily(P, D, ϑ) := hb
+      have value := pairGraph.apply with pairs, functional, member
+      have bIn := valueIn with a, ha
+      rw value at bIn
+      exact ⟨b, bIn, member⟩
+    exact FunctionBetween.of_graph with shape, functional, total
+  refine ⟨fn, ?_, ?_⟩
+  . intros i hi j hj same
+    obtain ic | it := split with i, hi
+    . obtain ⟨x, hx, iEq⟩ := ic
+      rw [iEq, (atChosen with x, hx)] at same
+      obtain jc | jt := split with j, hj
+      . obtain ⟨y, hy, jEq⟩ := jc
+        rw [jEq, (atChosen with y, hy)] at same
+        have sameFam : chosenPlaceFamily(P, D)(x) = chosenPlaceFamily(P, D)(y) by
+          rw [(chosenValue with x, hx), (chosenValue with y, hy)]
+          exact same
+        have xy := chosenInj with x, hx, y, hy, sameFam
+        rw [iEq, jEq, xy]
+      . obtain ⟨w, hw, jEq⟩ := jt
+        rw [jEq, (atTwist with w, hw)] at same
+        obtain ⟨notIn, _⟩ := p1y.chosenPlace.not_twist with data, natural, twist, hx
+        rw same at notIn
+        exfalso
+        exact notIn with hw
+    . obtain ⟨w, hw, iEq⟩ := it
+      rw [iEq, (atTwist with w, hw)] at same
+      obtain jc | jt := split with j, hj
+      . obtain ⟨y, hy, jEq⟩ := jc
+        rw [jEq, (atChosen with y, hy)] at same
+        obtain ⟨notIn, _⟩ := p1y.chosenPlace.not_twist with data, natural, twist, hy
+        rw ← same at notIn
+        exfalso
+        exact notIn with hw
+      . obtain ⟨v, hv, jEq⟩ := jt
+        rw [jEq, (atTwist with v, hv)] at same
+        rw [iEq, jEq, same]
+  . intros i hi j hj same
+    obtain ic | it := split with i, hi
+    . obtain ⟨x, hx, iEq⟩ := ic
+      rw [iEq, (atChosen with x, hx)] at same
+      obtain jc | jt := split with j, hj
+      . obtain ⟨y, hy, jEq⟩ := jc
+        rw [jEq, (atChosen with y, hy)] at same
+        have apart := chosenConj with x, hx, y, hy
+        rw [(chosenValue with x, hx), (chosenValue with y, hy)] at apart
+        exact apart with same
+      . obtain ⟨w, hw, jEq⟩ := jt
+        rw [jEq, (atTwist with w, hw)] at same
+        obtain ⟨_, conjNotIn⟩ := p1y.chosenPlace.not_twist with data, natural, twist, hx
+        rw same at conjNotIn
+        exact conjNotIn with hw
+    . obtain ⟨w, hw, iEq⟩ := it
+      rw [iEq, (atTwist with w, hw)] at same
+      have wPlace := qSub with hw
+      obtain jc | jt := split with j, hj
+      . obtain ⟨y, hy, jEq⟩ := jc
+        rw [jEq, (atChosen with y, hy)] at same
+        obtain ⟨_, conjNotIn⟩ := p1y.chosenPlace.not_twist with data, natural, twist, hy
+        obtain ⟨_, twice⟩ := tkL3u.conjugatePlace.props at dataE(P, D), w with cmField, wPlace
+        rw [← same, twice] at conjNotIn
+        exact conjNotIn with hw
+      . obtain ⟨v, hv, jEq⟩ := jt
+        rw [jEq, (atTwist with v, hv)] at same
+        have notIn := qConj with w, hw
+        rw same at notIn
+        exact notIn with hv
+
+-- Section: The level group
+def p1yFamilyInvValue (I F u : Set) : Set := { (i, Group.inv(F(i))(u(i))) | i ∈ I }
+
+theorem p1y.familyCarrier.of_graph (I F r : Set)
+  requires shape : ∀ p ∈ r, ∃ i ∈ I, ∃ y, p = (i, y)
+  requires functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ r → (a, c) ∈ r → b = c
+  requires total : ∀ i ∈ I, ∃ y ∈ Group.carrier(F(i)), (i, y) ∈ r
+  shows r ∈ familyCarrier(I, F)
+proof
+  have pairs : ∀ p ∈ r, ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨i, _, y, pEq⟩ := shape with p, hp
+    exact ⟨i, y, pEq⟩
+  have valueIn : ∀ i ∈ I, r(i) ∈ Group.carrier(F(i))
+    intros i hi
+    obtain ⟨y, hy, edge⟩ := total with i, hi
+    have value := pairGraph.apply with pairs, functional, edge
+    rw value
+    exact hy
+  have shapeU : ∀ p ∈ r, ∃ x ∈ I, ∃ y ∈ ⋃(familyCarriers(I, F)), p = (x, y)
+    intros p hp
+    obtain ⟨i, hi, y, pEq⟩ := shape with p, hp
+    have edge : (i, y) ∈ r by
+      rw ← pEq
+      exact hp
+    have value := pairGraph.apply with pairs, functional, edge
+    have yIn := valueIn with i, hi
+    rw value at yIn
+    have carrierIn : Group.carrier(F(i)) ∈ familyCarriers(I, F) :=
+      familyCarriers.membership.backward with ⟨i, hi, rfl⟩
+    have yU := union.contains with carrierIn, yIn
+    exact ⟨i, hi, y, yU, pEq⟩
+  have totalU : ∀ x ∈ I, ∃ y ∈ ⋃(familyCarriers(I, F)), (x, y) ∈ r
+    intros i hi
+    obtain ⟨y, hy, edge⟩ := total with i, hi
+    have carrierIn : Group.carrier(F(i)) ∈ familyCarriers(I, F) :=
+      familyCarriers.membership.backward with ⟨i, hi, rfl⟩
+    have yU := union.contains with carrierIn, hy
+    exact ⟨y, yU, edge⟩
+  have fn := FunctionBetween.of_graph with shapeU, functional, totalU
+  have inSpace := (functionSpace.mem_iff at r, I, ⋃(familyCarriers(I, F))).backward with fn
+  exact familyCarrier.membership.backward with ⟨inSpace, valueIn⟩
+
+-- Helper (p1y): the product of a family of groups is a group. Stated with
+-- the premise in the conclusion so that it is not a typing rule.
+theorem p1y.familyGroup.group (I F : Set)
+  shows (∀ i ∈ I, Group(F(i))) → Group(familyGroup(I, F))
+proof
+  intro groups
+  have compIn : ∀ u ∈ familyCarrier(I, F), ∀ i ∈ I, u(i) ∈ Group.carrier(F(i))
+    intros u hu i hi
+    obtain ⟨_, laws⟩ := familyCarrier.membership.forward with hu
+    exact laws with i, hi
+  have mulValue : ∀ u ∈ familyCarrier(I, F), ∀ v ∈ familyCarrier(I, F),
+      p1yFamilyMulValue(I, F, u, v) ∈ familyCarrier(I, F) ∧
+      ∀ i ∈ I, p1yFamilyMulValue(I, F, u, v)(i) = call2(Group.mul(F(i)), u(i), v(i))
+    intros u hu v hv
+    have pairs : ∀ p ∈ p1yFamilyMulValue(I, F, u, v), ∃ a, ∃ b, p = (a, b)
+      intros p hp
+      obtain ⟨j, _, pEq⟩ := p1yFamilyMulValue.membership.forward with hp
+      rw ← pEq
+      exact ⟨j, call2(Group.mul(F(j)), u(j), v(j)), rfl⟩
+    have shape : ∀ p ∈ p1yFamilyMulValue(I, F, u, v), ∃ i ∈ I, ∃ y, p = (i, y)
+      intros p hp
+      obtain ⟨j, hj, pEq⟩ := p1yFamilyMulValue.membership.forward with hp
+      rw ← pEq
+      exact ⟨j, hj, call2(Group.mul(F(j)), u(j), v(j)), rfl⟩
+    have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ p1yFamilyMulValue(I, F, u, v) →
+        (a, c) ∈ p1yFamilyMulValue(I, F, u, v) → b = c
+      intros a b c hb hc
+      obtain ⟨j, _, bEq⟩ := p1yFamilyMulValue.membership.forward with hb
+      obtain ⟨l, _, cEq⟩ := p1yFamilyMulValue.membership.forward with hc
+      obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+      obtain ⟨la, lc⟩ := orderedPair.injective with cEq
+      rw [← jb, ← lc, ja, ← la]
+    have total : ∀ i ∈ I, ∃ y ∈ Group.carrier(F(i)), (i, y) ∈ p1yFamilyMulValue(I, F, u, v)
+      intros i hi
+      have gi := groups with i, hi
+      have ui := compIn with u, hu, i, hi
+      have vi := compIn with v, hv, i, hi
+      have prodIn := Group.mul_mem at F(i), u(i), v(i) with gi, ui, vi
+      have edge : (i, call2(Group.mul(F(i)), u(i), v(i))) ∈ p1yFamilyMulValue(I, F, u, v) :=
+        p1yFamilyMulValue.membership.backward with ⟨i, hi, rfl⟩
+      exact ⟨call2(Group.mul(F(i)), u(i), v(i)), prodIn, edge⟩
+    have member := p1y.familyCarrier.of_graph with shape, functional, total
+    refine ⟨member, ?_⟩
+    intros i hi
+    have edge : (i, call2(Group.mul(F(i)), u(i), v(i))) ∈ p1yFamilyMulValue(I, F, u, v) :=
+      p1yFamilyMulValue.membership.backward with ⟨i, hi, rfl⟩
+    exact pairGraph.apply with pairs, functional, edge
+  have invValue : ∀ u ∈ familyCarrier(I, F),
+      p1yFamilyInvValue(I, F, u) ∈ familyCarrier(I, F) ∧
+      ∀ i ∈ I, p1yFamilyInvValue(I, F, u)(i) = Group.inv(F(i))(u(i))
+    intros u hu
+    have pairs : ∀ p ∈ p1yFamilyInvValue(I, F, u), ∃ a, ∃ b, p = (a, b)
+      intros p hp
+      obtain ⟨j, _, pEq⟩ := p1yFamilyInvValue.membership.forward with hp
+      rw ← pEq
+      exact ⟨j, Group.inv(F(j))(u(j)), rfl⟩
+    have shape : ∀ p ∈ p1yFamilyInvValue(I, F, u), ∃ i ∈ I, ∃ y, p = (i, y)
+      intros p hp
+      obtain ⟨j, hj, pEq⟩ := p1yFamilyInvValue.membership.forward with hp
+      rw ← pEq
+      exact ⟨j, hj, Group.inv(F(j))(u(j)), rfl⟩
+    have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ p1yFamilyInvValue(I, F, u) →
+        (a, c) ∈ p1yFamilyInvValue(I, F, u) → b = c
+      intros a b c hb hc
+      obtain ⟨j, _, bEq⟩ := p1yFamilyInvValue.membership.forward with hb
+      obtain ⟨l, _, cEq⟩ := p1yFamilyInvValue.membership.forward with hc
+      obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+      obtain ⟨la, lc⟩ := orderedPair.injective with cEq
+      rw [← jb, ← lc, ja, ← la]
+    have total : ∀ i ∈ I, ∃ y ∈ Group.carrier(F(i)), (i, y) ∈ p1yFamilyInvValue(I, F, u)
+      intros i hi
+      have gi := groups with i, hi
+      have ui := compIn with u, hu, i, hi
+      have invIn := Group.inv_mem at F(i), u(i) with gi, ui
+      have edge : (i, Group.inv(F(i))(u(i))) ∈ p1yFamilyInvValue(I, F, u) :=
+        p1yFamilyInvValue.membership.backward with ⟨i, hi, rfl⟩
+      exact ⟨Group.inv(F(i))(u(i)), invIn, edge⟩
+    have member := p1y.familyCarrier.of_graph with shape, functional, total
+    refine ⟨member, ?_⟩
+    intros i hi
+    have edge : (i, Group.inv(F(i))(u(i))) ∈ p1yFamilyInvValue(I, F, u) :=
+      p1yFamilyInvValue.membership.backward with ⟨i, hi, rfl⟩
+    exact pairGraph.apply with pairs, functional, edge
+  have oneValue : familyOne(I, F) ∈ familyCarrier(I, F) ∧
+      ∀ i ∈ I, familyOne(I, F)(i) = Group.one(F(i))
+    have pairs : ∀ p ∈ familyOne(I, F), ∃ a, ∃ b, p = (a, b)
+      intros p hp
+      obtain ⟨j, _, pEq⟩ := GRH.Adelic.CuspForms.familyOne.membership.forward with hp
+      rw ← pEq
+      exact ⟨j, Group.one(F(j)), rfl⟩
+    have shape : ∀ p ∈ familyOne(I, F), ∃ i ∈ I, ∃ y, p = (i, y)
+      intros p hp
+      obtain ⟨j, hj, pEq⟩ := GRH.Adelic.CuspForms.familyOne.membership.forward with hp
+      rw ← pEq
+      exact ⟨j, hj, Group.one(F(j)), rfl⟩
+    have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ familyOne(I, F) → (a, c) ∈ familyOne(I, F) →
+        b = c
+      intros a b c hb hc
+      obtain ⟨j, _, bEq⟩ := GRH.Adelic.CuspForms.familyOne.membership.forward with hb
+      obtain ⟨l, _, cEq⟩ := GRH.Adelic.CuspForms.familyOne.membership.forward with hc
+      obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+      obtain ⟨la, lc⟩ := orderedPair.injective with cEq
+      rw [← jb, ← lc, ja, ← la]
+    have total : ∀ i ∈ I, ∃ y ∈ Group.carrier(F(i)), (i, y) ∈ familyOne(I, F)
+      intros i hi
+      have gi := groups with i, hi
+      have oneIn := Group.one_mem at F(i) with gi
+      have edge : (i, Group.one(F(i))) ∈ familyOne(I, F) :=
+        GRH.Adelic.CuspForms.familyOne.membership.backward with ⟨i, hi, rfl⟩
+      exact ⟨Group.one(F(i)), oneIn, edge⟩
+    have member := p1y.familyCarrier.of_graph with shape, functional, total
+    refine ⟨member, ?_⟩
+    intros i hi
+    have edge : (i, Group.one(F(i))) ∈ familyOne(I, F) :=
+      GRH.Adelic.CuspForms.familyOne.membership.backward with ⟨i, hi, rfl⟩
+    exact pairGraph.apply with pairs, functional, edge
+  have ext : ∀ u ∈ familyCarrier(I, F), ∀ v ∈ familyCarrier(I, F), (∀ i ∈ I, u(i) = v(i)) →
+      u = v
+    intros u hu v hv same
+    exact tkL3k.familyCarrier.ext with hu, hv, same
+  -- the operation and the inverse as functions
+  have mulRel : ∀ u ∈ familyCarrier(I, F), ∀ v ∈ familyCarrier(I, F),
+      ((u, v), p1yFamilyMulValue(I, F, u, v)) ∈ familyMul(I, F)
+    intros u hu v hv
+    obtain ⟨member, values⟩ := mulValue with u, hu, v, hv
+    have uv := product.pair at u, v, familyCarrier(I, F), familyCarrier(I, F) with hu, hv
+    have triple := product.pair at (u, v), p1yFamilyMulValue(I, F, u, v),
+      familyCarrier(I, F) × familyCarrier(I, F), familyCarrier(I, F) with uv, member
+    apply familyMul.membership.backward
+    refine ⟨triple, ?_⟩
+    intros i hi
+    rw [snd.pair, fst.pair, fst.pair, snd.pair]
+    exact values with i, hi
+  have mulFn : FunctionBetween(familyMul(I, F), familyCarrier(I, F) × familyCarrier(I, F),
+      familyCarrier(I, F))
+    have shape : ∀ p ∈ familyMul(I, F), ∃ x ∈ familyCarrier(I, F) × familyCarrier(I, F),
+        ∃ y ∈ familyCarrier(I, F), p = (x, y)
+      intros p hp
+      obtain ⟨pIn, _⟩ := familyMul.membership.forward with hp
+      obtain ⟨_, x, hx, y, hy, pEq⟩ := product.membership.forward with pIn
+      exact ⟨x, hx, y, hy, pEq⟩
+    have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ familyMul(I, F) → (a, c) ∈ familyMul(I, F) →
+        b = c
+      intros a b c hb hc
+      obtain ⟨bIn, bLaws⟩ := familyMul.membership.forward with hb
+      obtain ⟨cIn, cLaws⟩ := familyMul.membership.forward with hc
+      obtain ⟨_, bC⟩ := product.member_parts with bIn
+      obtain ⟨_, cC⟩ := product.member_parts with cIn
+      rw snd.pair at bC
+      rw snd.pair at cC
+      apply ext with b, bC, c, cC
+      intros i hi
+      have bi := bLaws with i, hi
+      have ci := cLaws with i, hi
+      rw [snd.pair, fst.pair] at bi
+      rw [snd.pair, fst.pair] at ci
+      rw [bi, ci]
+    have total : ∀ x ∈ familyCarrier(I, F) × familyCarrier(I, F), ∃ y ∈ familyCarrier(I, F),
+        (x, y) ∈ familyMul(I, F)
+      intros x hx
+      obtain ⟨_, u, hu, v, hv, xEq⟩ := product.membership.forward with hx
+      obtain ⟨member, _⟩ := mulValue with u, hu, v, hv
+      have rel := mulRel with u, hu, v, hv
+      rw xEq
+      exact ⟨p1yFamilyMulValue(I, F, u, v), member, rel⟩
+    exact FunctionBetween.of_graph with shape, functional, total
+  have mulApply : ∀ u ∈ familyCarrier(I, F), ∀ v ∈ familyCarrier(I, F),
+      call2(familyMul(I, F), u, v) = p1yFamilyMulValue(I, F, u, v)
+    intros u hu v hv
+    have uv := product.pair at u, v, familyCarrier(I, F), familyCarrier(I, F) with hu, hv
+    have rel := mulRel with u, hu, v, hv
+    have relR : relates(familyMul(I, F), (u, v), p1yFamilyMulValue(I, F, u, v)) by
+      unfold relates
+      exact rel
+    have value := FunctionBetween.apply_value with mulFn, uv, relR
+    have lhs : call2(familyMul(I, F), u, v) = familyMul(I, F)((u, v)) by unfold call2; rfl
+    rw [lhs, value]
+  have invRel : ∀ u ∈ familyCarrier(I, F), (u, p1yFamilyInvValue(I, F, u)) ∈ familyInv(I, F)
+    intros u hu
+    obtain ⟨member, values⟩ := invValue with u, hu
+    have pairIn := product.pair at u, p1yFamilyInvValue(I, F, u), familyCarrier(I, F),
+      familyCarrier(I, F) with hu, member
+    apply familyInv.membership.backward
+    refine ⟨pairIn, ?_⟩
+    intros i hi
+    rw [snd.pair, fst.pair]
+    exact values with i, hi
+  have invFn : FunctionBetween(familyInv(I, F), familyCarrier(I, F), familyCarrier(I, F))
+    have shape : ∀ p ∈ familyInv(I, F), ∃ x ∈ familyCarrier(I, F),
+        ∃ y ∈ familyCarrier(I, F), p = (x, y)
+      intros p hp
+      obtain ⟨pIn, _⟩ := familyInv.membership.forward with hp
+      obtain ⟨_, x, hx, y, hy, pEq⟩ := product.membership.forward with pIn
+      exact ⟨x, hx, y, hy, pEq⟩
+    have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ familyInv(I, F) → (a, c) ∈ familyInv(I, F) →
+        b = c
+      intros a b c hb hc
+      obtain ⟨bIn, bLaws⟩ := familyInv.membership.forward with hb
+      obtain ⟨cIn, cLaws⟩ := familyInv.membership.forward with hc
+      obtain ⟨_, bC⟩ := product.member_parts with bIn
+      obtain ⟨_, cC⟩ := product.member_parts with cIn
+      rw snd.pair at bC
+      rw snd.pair at cC
+      apply ext with b, bC, c, cC
+      intros i hi
+      have bi := bLaws with i, hi
+      have ci := cLaws with i, hi
+      rw [snd.pair, fst.pair] at bi
+      rw [snd.pair, fst.pair] at ci
+      rw [bi, ci]
+    have total : ∀ x ∈ familyCarrier(I, F), ∃ y ∈ familyCarrier(I, F), (x, y) ∈ familyInv(I, F)
+      intros u hu
+      obtain ⟨member, _⟩ := invValue with u, hu
+      have rel := invRel with u, hu
+      exact ⟨p1yFamilyInvValue(I, F, u), member, rel⟩
+    exact FunctionBetween.of_graph with shape, functional, total
+  have invApply : ∀ u ∈ familyCarrier(I, F), familyInv(I, F)(u) = p1yFamilyInvValue(I, F, u)
+    intros u hu
+    have rel := invRel with u, hu
+    have relR : relates(familyInv(I, F), u, p1yFamilyInvValue(I, F, u)) by
+      unfold relates
+      exact rel
+    exact FunctionBetween.apply_value with invFn, hu, relR
+  -- the laws, componentwise
+  have assoc : Associative(familyCarrier(I, F), familyMul(I, F))
+    unfold Associative
+    intros x hx y hy z hz
+    obtain ⟨xy, xyAt⟩ := mulValue with x, hx, y, hy
+    obtain ⟨yz, yzAt⟩ := mulValue with y, hy, z, hz
+    obtain ⟨left, leftAt⟩ := mulValue with p1yFamilyMulValue(I, F, x, y), xy, z, hz
+    obtain ⟨right, rightAt⟩ := mulValue with x, hx, p1yFamilyMulValue(I, F, y, z), yz
+    rw [(mulApply with x, hx, y, hy), (mulApply with y, hy, z, hz),
+      (mulApply with p1yFamilyMulValue(I, F, x, y), xy, z, hz),
+      (mulApply with x, hx, p1yFamilyMulValue(I, F, y, z), yz)]
+    apply ext with p1yFamilyMulValue(I, F, p1yFamilyMulValue(I, F, x, y), z), left,
+      p1yFamilyMulValue(I, F, x, p1yFamilyMulValue(I, F, y, z)), right
+    intros i hi
+    have gi := groups with i, hi
+    have xi := compIn with x, hx, i, hi
+    have yi := compIn with y, hy, i, hi
+    have zi := compIn with z, hz, i, hi
+    rw [(leftAt with i, hi), (rightAt with i, hi), (xyAt with i, hi), (yzAt with i, hi)]
+    exact mul_assoc at F(i), x(i), y(i), z(i) with gi, xi, yi, zi
+  have identity : Identity(familyCarrier(I, F), familyMul(I, F), familyOne(I, F))
+    obtain ⟨oneIn, oneAt⟩ := oneValue
+    unfold Identity
+    refine ⟨oneIn, ?_⟩
+    intros x hx
+    obtain ⟨ox, oxAt⟩ := mulValue with familyOne(I, F), oneIn, x, hx
+    obtain ⟨xo, xoAt⟩ := mulValue with x, hx, familyOne(I, F), oneIn
+    rw [(mulApply with familyOne(I, F), oneIn, x, hx), (mulApply with x, hx, familyOne(I, F), oneIn)]
+    constructor
+    . apply ext with p1yFamilyMulValue(I, F, familyOne(I, F), x), ox, x, hx
+      intros i hi
+      have gi := groups with i, hi
+      have xi := compIn with x, hx, i, hi
+      rw [(oxAt with i, hi), (oneAt with i, hi)]
+      exact one_mul at F(i), x(i) with gi, xi
+    . apply ext with p1yFamilyMulValue(I, F, x, familyOne(I, F)), xo, x, hx
+      intros i hi
+      have gi := groups with i, hi
+      have xi := compIn with x, hx, i, hi
+      rw [(xoAt with i, hi), (oneAt with i, hi)]
+      exact mul_one at F(i), x(i) with gi, xi
+  have inverse : Inverse(familyCarrier(I, F), familyMul(I, F), familyOne(I, F), familyInv(I, F))
+    obtain ⟨oneIn, oneAt⟩ := oneValue
+    unfold Inverse
+    refine ⟨invFn, ?_⟩
+    intros x hx
+    obtain ⟨ix, ixAt⟩ := invValue with x, hx
+    obtain ⟨left, leftAt⟩ := mulValue with p1yFamilyInvValue(I, F, x), ix, x, hx
+    obtain ⟨right, rightAt⟩ := mulValue with x, hx, p1yFamilyInvValue(I, F, x), ix
+    rw [(invApply with x, hx), (mulApply with p1yFamilyInvValue(I, F, x), ix, x, hx),
+      (mulApply with x, hx, p1yFamilyInvValue(I, F, x), ix)]
+    constructor
+    . apply ext with p1yFamilyMulValue(I, F, p1yFamilyInvValue(I, F, x), x), left,
+        familyOne(I, F), oneIn
+      intros i hi
+      have gi := groups with i, hi
+      have xi := compIn with x, hx, i, hi
+      rw [(leftAt with i, hi), (ixAt with i, hi), (oneAt with i, hi)]
+      exact Group.inv_mul at F(i), x(i) with gi, xi
+    . apply ext with p1yFamilyMulValue(I, F, x, p1yFamilyInvValue(I, F, x)), right,
+        familyOne(I, F), oneIn
+      intros i hi
+      have gi := groups with i, hi
+      have xi := compIn with x, hx, i, hi
+      rw [(rightAt with i, hi), (ixAt with i, hi), (oneAt with i, hi)]
+      exact Group.mul_inv at F(i), x(i) with gi, xi
+  have magma : IsMagma(familyCarrier(I, F), familyMul(I, F)) by exact mulFn
+  unfold familyGroup
+  apply Group.of_parts
+  simp [IsGroup, IsMonoid, IsSemigroup]
+
+-- GradingsOfY.lean, Data.lastResLevel ϑ (a Subgroup): the elements equal
+-- to 1 at the chosen places and block upper triangular at the places of Q
+-- form a subgroup of ∏_y GL(Y_m mod w_y).
+theorem p1y.lastResLevel.subgroup (P D N ϑ : Set)
+  requires data : Data(P, D)
+  requires natural : N ∈ ℕ
+  requires twist : ϑ ∈ mfoldTwistsAt(P, D, N)
+  shows Subgroup(lastResLevel(P, D, ϑ),
+    familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)))
+proof
+  have cm := tkD.dataE_cmType with data
+  obtain ⟨numberField, _⟩ := cm
+  have dataCopy := data
+  obtain ⟨_, record, _⟩ := dataCopy
+  have recordCopy := record
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, _, mNat, rNat, _⟩ := recordCopy
+  have rankNat : yRank(D, D.m) ∈ ℕ by
+    unfold yRank
+    typecheck
+  have rankFinite := Finite.natural at yRank(D, D.m)
+  have square := Finite.product with rankFinite, rankFinite
+  obtain ⟨domainEq, atChosen, atTwist, _, _⟩ := p1y.levelPlaceFamily.facts at P, D, ϑ
+  have apart := p1y.levelPlaceFamily.conj_apart with data, natural, twist
+  obtain ⟨placeFn, _, _⟩ := apart
+  have glPairs : ∀ p ∈ lastGLFamily(P, D, ϑ), ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨y, _, pEq⟩ := lastGLFamily.membership.forward with hp
+    rw ← pEq
+    exact ⟨y, generalLinearGroup(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)),
+      yRank(D, D.m)), rfl⟩
+  have glFunctional : ∀ a, ∀ b, ∀ c, (a, b) ∈ lastGLFamily(P, D, ϑ) →
+      (a, c) ∈ lastGLFamily(P, D, ϑ) → b = c
+    intros a b c hb hc
+    obtain ⟨y, _, bEq⟩ := lastGLFamily.membership.forward with hb
+    obtain ⟨z, _, cEq⟩ := lastGLFamily.membership.forward with hc
+    obtain ⟨ya, yb⟩ := orderedPair.injective with bEq
+    obtain ⟨za, zc⟩ := orderedPair.injective with cEq
+    rw [← yb, ← zc, ya, ← za]
+  have glAt : ∀ y ∈ levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)(y) =
+      generalLinearGroup(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)), yRank(D, D.m))
+    intros y hy
+    have edge : (y, generalLinearGroup(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)),
+        yRank(D, D.m))) ∈ lastGLFamily(P, D, ϑ) :=
+      lastGLFamily.membership.backward with ⟨y, hy, rfl⟩
+    exact pairGraph.apply with glPairs, glFunctional, edge
+  have placeAt : ∀ y ∈ levelIndexSet(P, D, ϑ),
+      levelPlaceFamily(P, D, ϑ)(y) ∈ finPlaces(dataE(P, D))
+    intros y hy
+    exact FunctionBetween.apply_closed with placeFn, hy
+  have ringAt : ∀ y ∈ levelIndexSet(P, D, ϑ),
+      CommRing(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)))
+    intros y hy
+    have place := placeAt with y, hy
+    have fieldFacts := tkL3k.resField.field at dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)
+      with numberField, place
+    exact fieldFacts.right
+  have groups : ∀ y ∈ levelIndexSet(P, D, ϑ), Group(lastGLFamily(P, D, ϑ)(y))
+    intros y hy
+    have comm := ringAt with y, hy
+    rw (glAt with y, hy)
+    exact generalLinearGroup.group at resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)),
+      yRank(D, D.m) with comm, rankFinite
+  have group := p1y.familyGroup.group at levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)
+  have groupG := group with groups
+  obtain ⟨carrierEq, oneEq, oneAt, mulAt, _⟩ := tkL3k.familyGroup.laws with groupG
+  -- finiteness of the product
+  have indexFinite := p1y.levelIndexSet.finite with data, twist
+  have carriers := tkP1b.familyCarriers_finite at levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)
+    with indexFinite
+  have members : ∀ S ∈ familyCarriers(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)), Finite(S)
+    intros S hS
+    obtain ⟨y, hy, sEq⟩ := familyCarriers.membership.forward with hS
+    have place := placeAt with y, hy
+    have card := resField.card at dataE(P, D), levelPlaceFamily(P, D, ϑ)(y) with numberField,
+      place
+    obtain ⟨fieldFinite, _⟩ := card
+    have space := functionSpace.finite with square, fieldFinite
+    have subset : Group.carrier(lastGLFamily(P, D, ϑ)(y)) ⊆ functionSpace(yRank(D, D.m) ×
+        yRank(D, D.m), Ring.carrier(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)))) by
+      rw (glAt with y, hy)
+      unfold generalLinearGroup
+      rw Group.mk.carrier
+      intros A hA
+      unfold invertibleMatrices at hA
+      have inSpace := hA.left
+      unfold matrixSpace at inSpace
+      exact inSpace
+    rw ← sEq
+    exact Finite.subset with space, subset
+  have union := Finite.big_union with carriers, members
+  have functions := functionSpace.finite with indexFinite, union
+  have familyFinite : Finite(familyCarrier(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))) by
+    have subset : familyCarrier(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)) ⊆
+        functionSpace(levelIndexSet(P, D, ϑ),
+          ⋃(familyCarriers(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)))) by
+      intros u hu
+      unfold familyCarrier at hu
+      exact hu.left
+    exact Finite.subset with functions, subset
+  have finiteG : Finite(Group.carrier(familyGroup(levelIndexSet(P, D, ϑ),
+      lastGLFamily(P, D, ϑ)))) by
+    rw carrierEq
+    exact familyFinite
+  have sub : lastResLevel(P, D, ϑ) ⊆
+      Group.carrier(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)))
+    rw carrierEq
+    intros g hg
+    obtain ⟨inFamily, _⟩ := lastResLevel.membership.forward with hg
+    exact inFamily
+  have chosenIn : ∀ x ∈ chosenIndex(P, D), ((0:N), x) ∈ levelIndexSet(P, D, ϑ)
+    intros x hx
+    have zeroIn : (0:N) ∈ {(0:N)} by simp
+    have pairIn := product.pair with zeroIn, hx
+    unfold levelIndexSet
+    simp [pairIn]
+  have twistIn : ∀ w ∈ ϑ.Q, ((1:N), w) ∈ levelIndexSet(P, D, ϑ)
+    intros w hw
+    have oneIn : (1:N) ∈ {(1:N)} by simp
+    have pairIn := product.pair with oneIn, hw
+    unfold levelIndexSet
+    simp [pairIn]
+  have blocks := p1y.blockNumber.natural with record
+  have blocksIn : ∀ c ∈ yRank(D, D.m), blockNumber(D, c) ∈ ℕ
+    intros c hc
+    have cNat := natural.member at yRank(D, D.m) with hc
+    have cIn := nat.omega.forward with cNat
+    exact blocks with c, cIn
+  have oneG := Group.one_mem at familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))
+    with groupG
+  rw [carrierEq, oneEq] at oneG
+  have one : Group.one(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))) ∈
+      lastResLevel(P, D, ϑ)
+    rw oneEq
+    apply lastResLevel.membership.backward
+    refine ⟨oneG, ?_, ?_⟩
+    . intros x hx
+      have yIn := chosenIn with x, hx
+      rw [(oneAt with ((0:N), x), yIn), (glAt with ((0:N), x), yIn),
+        generalLinearGroup.one, (atChosen with x, hx)]
+    . intros w hw a ha b hb below
+      have yIn := twistIn with w, hw
+      have comm := ringAt with ((1:N), w), yIn
+      rw [(oneAt with ((1:N), w), yIn), (glAt with ((1:N), w), yIn),
+        generalLinearGroup.one, (atTwist with w, hw)]
+      rw (atTwist with w, hw) at comm
+      have aNat := blocksIn with a, ha
+      have different : a ≠ b
+        intro same
+        rw same at below
+        arith
+      exact matOne.other at resField(dataE(P, D), w), yRank(D, D.m), a, b with comm, ha, hb,
+        different
+  have glMatrix : ∀ u ∈ familyCarrier(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)),
+      ∀ y ∈ levelIndexSet(P, D, ϑ), u(y) ∈ invertibleMatrices(resField(dataE(P, D),
+        levelPlaceFamily(P, D, ϑ)(y)), yRank(D, D.m))
+    intros u hu y hy
+    obtain ⟨_, laws⟩ := familyCarrier.membership.forward with hu
+    have uy := laws with y, hy
+    rw [(glAt with y, hy), generalLinearGroup.carrier_eq] at uy
+    exact uy
+  have closed : ∀ x ∈ lastResLevel(P, D, ϑ), ∀ y ∈ lastResLevel(P, D, ϑ),
+      call2(Group.mul(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))), x, y) ∈
+        lastResLevel(P, D, ϑ)
+    intros x hx y hy
+    obtain ⟨xIn, xChosen, xTwist⟩ := lastResLevel.membership.forward with hx
+    obtain ⟨yIn, yChosen, yTwist⟩ := lastResLevel.membership.forward with hy
+    have xG : x ∈ Group.carrier(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))) by
+      rw carrierEq
+      exact xIn
+    have yG : y ∈ Group.carrier(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))) by
+      rw carrierEq
+      exact yIn
+    have prodG := Group.mul_mem at familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)),
+      x, y with groupG, xG, yG
+    rw carrierEq at prodG
+    have value : ∀ z ∈ levelIndexSet(P, D, ϑ),
+        call2(Group.mul(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))), x, y)(z) =
+          matMul(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(z)), yRank(D, D.m),
+            yRank(D, D.m), yRank(D, D.m), x(z), y(z))
+      intros z hz
+      have comm := ringAt with z, hz
+      have xz := glMatrix with x, xIn, z, hz
+      have yz := glMatrix with y, yIn, z, hz
+      rw [(mulAt with x, xIn, y, yIn, z, hz), (glAt with z, hz)]
+      exact generalLinearGroup.mul at resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(z)),
+        yRank(D, D.m), x(z), y(z) with comm, rankFinite, xz, yz
+    apply lastResLevel.membership.backward
+    refine ⟨prodG, ?_, ?_⟩
+    . intros c hc
+      have zIn := chosenIn with c, hc
+      have comm := ringAt with ((0:N), c), zIn
+      rw (atChosen with c, hc) at comm
+      rw [(value with ((0:N), c), zIn), (atChosen with c, hc), (xChosen with c, hc),
+        (yChosen with c, hc)]
+      have oneM := matOne.mem_of at resField(dataE(P, D), chosenPlace(c)), yRank(D, D.m) with comm
+      exact matMul.one_left at resField(dataE(P, D), chosenPlace(c)), yRank(D, D.m),
+        yRank(D, D.m), matOne(resField(dataE(P, D), chosenPlace(c)), yRank(D, D.m))
+        with comm, rankFinite, oneM
+    . intros w hw a ha b hb below
+      have zIn := twistIn with w, hw
+      have comm := ringAt with ((1:N), w), zIn
+      rw (atTwist with w, hw) at comm
+      have xz := glMatrix with x, xIn, ((1:N), w), zIn
+      have yz := glMatrix with y, yIn, ((1:N), w), zIn
+      rw (atTwist with w, hw) at xz
+      rw (atTwist with w, hw) at yz
+      unfold invertibleMatrices at xz
+      unfold invertibleMatrices at yz
+      have xM := xz.left
+      have yM := yz.left
+      rw [(value with ((1:N), w), zIn), (atTwist with w, hw)]
+      have upperX : ∀ p ∈ yRank(D, D.m), ∀ q ∈ yRank(D, D.m),
+          (blockNumber(D, q):N) < blockNumber(D, p) →
+            x(((1:N), w))((p, q)) = Ring.zero(resField(dataE(P, D), w))
+        intros p hp q hq lt
+        exact xTwist with w, hw, p, hp, q, hq, lt
+      have upperY : ∀ p ∈ yRank(D, D.m), ∀ q ∈ yRank(D, D.m),
+          (blockNumber(D, q):N) < blockNumber(D, p) →
+            y(((1:N), w))((p, q)) = Ring.zero(resField(dataE(P, D), w))
+        intros p hp q hq lt
+        exact yTwist with w, hw, p, hp, q, hq, lt
+      exact p1y.matMul.block_upper at resField(dataE(P, D), w), D, yRank(D, D.m),
+        x(((1:N), w)), y(((1:N), w)), a, b with comm, rankNat, blocksIn, xM, yM, upperX,
+        upperY, ha, hb, below
+  exact p1y.subgroup.of_finite at familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)),
+    lastResLevel(P, D, ϑ) with groupG, finiteG, sub, one, closed
+
+-- Helper (p1y): the parts of the level group used by its character: the
+-- product group, the residue rings at the places of the level, the unit
+-- and the products of ∏_y GL(Y_m mod w_y) componentwise, and the members
+-- of lastResLevel are block upper triangular matrices at every place.
+theorem p1y.lastResLevel.parts (P D N ϑ : Set)
+  requires data : Data(P, D)
+  requires natural : N ∈ ℕ
+  requires twist : ϑ ∈ mfoldTwistsAt(P, D, N)
+  shows Group(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))) ∧
+    (∀ y ∈ levelIndexSet(P, D, ϑ), levelPlaceFamily(P, D, ϑ)(y) ∈ finPlaces(dataE(P, D)) ∧
+      CommRing(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)))) ∧
+    (∀ y ∈ levelIndexSet(P, D, ϑ),
+      Group.one(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)))(y) =
+        matOne(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)), yRank(D, D.m))) ∧
+    (∀ g ∈ lastResLevel(P, D, ϑ), ∀ y ∈ levelIndexSet(P, D, ϑ),
+      g(y) ∈ matrixSpace(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)), yRank(D, D.m),
+        yRank(D, D.m)) ∧
+      ∀ a ∈ yRank(D, D.m), ∀ b ∈ yRank(D, D.m), (blockNumber(D, b):N) < blockNumber(D, a) →
+        g(y)((a, b)) = Ring.zero(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)))) ∧
+    (∀ g ∈ lastResLevel(P, D, ϑ), ∀ h ∈ lastResLevel(P, D, ϑ),
+      ∀ y ∈ levelIndexSet(P, D, ϑ),
+        call2(Group.mul(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))), g, h)(y) =
+          matMul(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)), yRank(D, D.m),
+            yRank(D, D.m), yRank(D, D.m), g(y), h(y)))
+proof
+  have cm := tkD.dataE_cmType with data
+  obtain ⟨numberField, _⟩ := cm
+  have dataCopy := data
+  obtain ⟨_, record, _⟩ := dataCopy
+  have recordCopy := record
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, _, mNat, rNat, _⟩ := recordCopy
+  have rankNat : yRank(D, D.m) ∈ ℕ by
+    unfold yRank
+    typecheck
+  have rankFinite := Finite.natural at yRank(D, D.m)
+  have square := Finite.product with rankFinite, rankFinite
+  obtain ⟨domainEq, atChosen, atTwist, _, _⟩ := p1y.levelPlaceFamily.facts at P, D, ϑ
+  have apart := p1y.levelPlaceFamily.conj_apart with data, natural, twist
+  obtain ⟨placeFn, _, _⟩ := apart
+  have glPairs : ∀ p ∈ lastGLFamily(P, D, ϑ), ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨y, _, pEq⟩ := lastGLFamily.membership.forward with hp
+    rw ← pEq
+    exact ⟨y, generalLinearGroup(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)),
+      yRank(D, D.m)), rfl⟩
+  have glFunctional : ∀ a, ∀ b, ∀ c, (a, b) ∈ lastGLFamily(P, D, ϑ) →
+      (a, c) ∈ lastGLFamily(P, D, ϑ) → b = c
+    intros a b c hb hc
+    obtain ⟨y, _, bEq⟩ := lastGLFamily.membership.forward with hb
+    obtain ⟨z, _, cEq⟩ := lastGLFamily.membership.forward with hc
+    obtain ⟨ya, yb⟩ := orderedPair.injective with bEq
+    obtain ⟨za, zc⟩ := orderedPair.injective with cEq
+    rw [← yb, ← zc, ya, ← za]
+  have glAt : ∀ y ∈ levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)(y) =
+      generalLinearGroup(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)), yRank(D, D.m))
+    intros y hy
+    have edge : (y, generalLinearGroup(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)),
+        yRank(D, D.m))) ∈ lastGLFamily(P, D, ϑ) :=
+      lastGLFamily.membership.backward with ⟨y, hy, rfl⟩
+    exact pairGraph.apply with glPairs, glFunctional, edge
+  have placeAt : ∀ y ∈ levelIndexSet(P, D, ϑ),
+      levelPlaceFamily(P, D, ϑ)(y) ∈ finPlaces(dataE(P, D))
+    intros y hy
+    exact FunctionBetween.apply_closed with placeFn, hy
+  have ringAt : ∀ y ∈ levelIndexSet(P, D, ϑ),
+      CommRing(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)))
+    intros y hy
+    have place := placeAt with y, hy
+    have fieldFacts := tkL3k.resField.field at dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)
+      with numberField, place
+    exact fieldFacts.right
+  have groups : ∀ y ∈ levelIndexSet(P, D, ϑ), Group(lastGLFamily(P, D, ϑ)(y))
+    intros y hy
+    have comm := ringAt with y, hy
+    rw (glAt with y, hy)
+    exact generalLinearGroup.group at resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)),
+      yRank(D, D.m) with comm, rankFinite
+  have group := p1y.familyGroup.group at levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)
+  have groupG := group with groups
+  obtain ⟨carrierEq, oneEq, oneAt, mulAt, _⟩ := tkL3k.familyGroup.laws with groupG
+  -- finiteness of the product
+  have indexFinite := p1y.levelIndexSet.finite with data, twist
+  have carriers := tkP1b.familyCarriers_finite at levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)
+    with indexFinite
+  have members : ∀ S ∈ familyCarriers(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)), Finite(S)
+    intros S hS
+    obtain ⟨y, hy, sEq⟩ := familyCarriers.membership.forward with hS
+    have place := placeAt with y, hy
+    have card := resField.card at dataE(P, D), levelPlaceFamily(P, D, ϑ)(y) with numberField,
+      place
+    obtain ⟨fieldFinite, _⟩ := card
+    have space := functionSpace.finite with square, fieldFinite
+    have subset : Group.carrier(lastGLFamily(P, D, ϑ)(y)) ⊆ functionSpace(yRank(D, D.m) ×
+        yRank(D, D.m), Ring.carrier(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(y)))) by
+      rw (glAt with y, hy)
+      unfold generalLinearGroup
+      rw Group.mk.carrier
+      intros A hA
+      unfold invertibleMatrices at hA
+      have inSpace := hA.left
+      unfold matrixSpace at inSpace
+      exact inSpace
+    rw ← sEq
+    exact Finite.subset with space, subset
+  have union := Finite.big_union with carriers, members
+  have functions := functionSpace.finite with indexFinite, union
+  have familyFinite : Finite(familyCarrier(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))) by
+    have subset : familyCarrier(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)) ⊆
+        functionSpace(levelIndexSet(P, D, ϑ),
+          ⋃(familyCarriers(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)))) by
+      intros u hu
+      unfold familyCarrier at hu
+      exact hu.left
+    exact Finite.subset with functions, subset
+  have finiteG : Finite(Group.carrier(familyGroup(levelIndexSet(P, D, ϑ),
+      lastGLFamily(P, D, ϑ)))) by
+    rw carrierEq
+    exact familyFinite
+  have sub : lastResLevel(P, D, ϑ) ⊆
+      Group.carrier(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)))
+    rw carrierEq
+    intros g hg
+    obtain ⟨inFamily, _⟩ := lastResLevel.membership.forward with hg
+    exact inFamily
+  have chosenIn : ∀ x ∈ chosenIndex(P, D), ((0:N), x) ∈ levelIndexSet(P, D, ϑ)
+    intros x hx
+    have zeroIn : (0:N) ∈ {(0:N)} by simp
+    have pairIn := product.pair with zeroIn, hx
+    unfold levelIndexSet
+    simp [pairIn]
+  have twistIn : ∀ w ∈ ϑ.Q, ((1:N), w) ∈ levelIndexSet(P, D, ϑ)
+    intros w hw
+    have oneIn : (1:N) ∈ {(1:N)} by simp
+    have pairIn := product.pair with oneIn, hw
+    unfold levelIndexSet
+    simp [pairIn]
+  have blocks := p1y.blockNumber.natural with record
+  have blocksIn : ∀ c ∈ yRank(D, D.m), blockNumber(D, c) ∈ ℕ
+    intros c hc
+    have cNat := natural.member at yRank(D, D.m) with hc
+    have cIn := nat.omega.forward with cNat
+    exact blocks with c, cIn
+  have oneG := Group.one_mem at familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))
+    with groupG
+  rw [carrierEq, oneEq] at oneG
+  have split : ∀ i ∈ levelIndexSet(P, D, ϑ),
+      (∃ x ∈ chosenIndex(P, D), i = ((0:N), x)) ∨ (∃ w ∈ ϑ.Q, i = ((1:N), w))
+    intros i hi
+    unfold levelIndexSet at hi
+    have either : i ∈ {(0:N)} × chosenIndex(P, D) ∨ i ∈ {(1:N)} × ϑ.Q by simp at hi; exact hi
+    cases either with c | t
+    . obtain ⟨_, a, ha, x, hx, iEq⟩ := product.membership.forward with c
+      have a0 : a = (0:N) by simp at ha; exact ha
+      left
+      rw a0 at iEq
+      exact ⟨x, hx, iEq⟩
+    . obtain ⟨_, a, ha, w, hw, iEq⟩ := product.membership.forward with t
+      have a1 : a = (1:N) by simp at ha; exact ha
+      right
+      rw a1 at iEq
+      exact ⟨w, hw, iEq⟩
+  have glMatrix : ∀ u ∈ familyCarrier(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)),
+      ∀ y ∈ levelIndexSet(P, D, ϑ), u(y) ∈ invertibleMatrices(resField(dataE(P, D),
+        levelPlaceFamily(P, D, ϑ)(y)), yRank(D, D.m))
+    intros u hu y hy
+    obtain ⟨_, laws⟩ := familyCarrier.membership.forward with hu
+    have uy := laws with y, hy
+    rw [(glAt with y, hy), generalLinearGroup.carrier_eq] at uy
+    exact uy
+  refine ⟨groupG, ?_, ?_, ?_, ?_⟩
+  . intros y hy
+    have place := placeAt with y, hy
+    have comm := ringAt with y, hy
+    exact ⟨place, comm⟩
+  . intros y hy
+    rw [oneEq, (oneAt with y, hy), (glAt with y, hy), generalLinearGroup.one]
+  . intros g hg y hy
+    obtain ⟨gIn, gChosen, gTwist⟩ := lastResLevel.membership.forward with hg
+    have gy := glMatrix with g, gIn, y, hy
+    unfold invertibleMatrices at gy
+    have gM := gy.left
+    refine ⟨gM, ?_⟩
+    intros a ha b hb below
+    have comm := ringAt with y, hy
+    obtain yc | yt := split with y, hy
+    . obtain ⟨x, hx, yEq⟩ := yc
+      rw [yEq, (atChosen with x, hx)] at comm
+      rw [yEq, (gChosen with x, hx), (atChosen with x, hx)]
+      have aNat := blocksIn with a, ha
+      have different : a ≠ b
+        intro same
+        rw same at below
+        arith
+      exact matOne.other at resField(dataE(P, D), chosenPlace(x)), yRank(D, D.m), a, b
+        with comm, ha, hb, different
+    . obtain ⟨w, hw, yEq⟩ := yt
+      rw [yEq, (atTwist with w, hw)]
+      exact gTwist with w, hw, a, ha, b, hb, below
+  . intros g hg h hh z hz
+    obtain ⟨gIn, _⟩ := lastResLevel.membership.forward with hg
+    obtain ⟨hIn, _⟩ := lastResLevel.membership.forward with hh
+    have comm := ringAt with z, hz
+    have gz := glMatrix with g, gIn, z, hz
+    have hz2 := glMatrix with h, hIn, z, hz
+    rw [(mulAt with g, gIn, h, hIn, z, hz), (glAt with z, hz)]
+    exact generalLinearGroup.mul at resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(z)),
+      yRank(D, D.m), g(z), h(z) with comm, rankFinite, gz, hz2
+
+-- GradingsOfY.lean, Data.lastLevelChar ϑ (a MonoidHom): κ ↦ ∏_y
+-- ∏_{l=1}^{m} μ_{l,w_y}(det κ_ll) is a homomorphism from the level group to
+-- ℂ^× (the diagonal blocks of a block upper triangular product are the
+-- products of the blocks, and det and the characters are multiplicative).
+theorem p1y.lastLevelChar.hom (P D L ϑ : Set)
+  requires lifts : LiftSystemOf(P, D, L)
+  requires twist : ϑ ∈ mfoldTwists(P, D, L)
+  shows GroupHom(lastLevelChar(P, D, L, ϑ),
+    subgroupGroup(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)),
+      lastResLevel(P, D, ϑ)), unitGroup(complexRing))
+proof
+  have liftsCopy := lifts
+  obtain ⟨data, _, levelPrime, auto, _⟩ := liftsCopy
+  have levelCopy := levelPrime
+  obtain ⟨natural, _⟩ := levelCopy
+  have twistAt : ϑ ∈ mfoldTwistsAt(P, D, L.N) by
+    unfold mfoldTwists at twist
+    exact twist
+  have autoCopy := auto
+  unfold AutomorphicChoices at autoCopy
+  obtain ⟨_, _, residueOmega, _⟩ := autoCopy
+  obtain ⟨omegaIn, _⟩ := residueOmega
+  obtain ⟨tameSpace, _⟩ := mfoldTwistsAt.membership.forward with twistAt
+  obtain ⟨q, hq, ϑEq⟩ := tameCharSpace.membership.forward with tameSpace
+  obtain ⟨_, qPsi⟩ := product.member_parts with hq
+  have psiIn : ϑ.psi ∈ residueFamilies(dataE(P, D)) by
+    rw ← ϑEq
+    rw TameCharRecord.mk.psi
+    exact qPsi
+  have cm := tkD.dataE_cmType with data
+  obtain ⟨numberField, _⟩ := cm
+  have dataCopy := data
+  obtain ⟨_, record, _⟩ := dataCopy
+  have complexParts : IsCommRing(complexCarrier, complexAdd, complexZero, complexNeg, complexMul,
+      complexOne)
+    have comm := complexRing.comm_ring
+    have parts := CommRing.parts with comm
+    unfold complexRing at parts
+    simp [Ring.mk.carrier, Ring.mk.add, Ring.mk.zero, Ring.mk.neg, Ring.mk.mul,
+      Ring.mk.one] at parts
+    exact parts
+  obtain ⟨groupG, placeRing, oneAt, gParts, mulAt⟩ := p1y.lastResLevel.parts
+    with data, natural, twistAt
+  have subgroup := p1y.lastResLevel.subgroup with data, natural, twistAt
+  have subgroupCopy := subgroup
+  obtain ⟨_, subH, oneH, mulH, invH⟩ := subgroupCopy
+  -- the index set of the factors
+  have indexFinite := p1y.levelIndexSet.finite with data, twistAt
+  have recordCopy := record
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, _, mNat, rNat, _⟩ := recordCopy
+  have blocksSub : liftBlocks(D) ⊆ succ(D.m)
+    intros l hl
+    obtain ⟨lNat, _, lLe⟩ := liftBlocks.membership.forward with hl
+    have lN := nat.omega.backward with lNat
+    exact membership.successor_of_LessEqual at l, D.m with lLe
+  have blocksFinite := Finite.subset with (Finite.natural at succ(D.m)), blocksSub
+  have zFinite := Finite.product with indexFinite, blocksFinite
+  have tNat : dataT(D) ∈ ℕ by typecheck
+  have tFinite := Finite.natural at dataT(D)
+  have zParts : ∀ z ∈ levelIndexSet(P, D, ϑ) × liftBlocks(D), fst(z) ∈ levelIndexSet(P, D, ϑ) ∧ snd(z) ∈ liftBlocks(D) ∧
+      Nat(snd(z))
+    intros z hz
+    obtain ⟨_, y, hy, l, hl, zEq⟩ := product.membership.forward with hz
+    obtain ⟨lNat, _⟩ := liftBlocks.membership.forward with hl
+    have lN := nat.omega.backward with lNat
+    rw [zEq, fst.pair, snd.pair]
+    exact ⟨hy, hl, lN⟩
+  -- the factors μ_(y,l)(det g_ll)
+  have factorPairs : ∀ g, ∀ p ∈ lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g), ∃ a, ∃ b, p = (a, b)
+    intros g p hp
+    obtain ⟨z, _, pEq⟩ := lastLevelFactors.membership.forward with hp
+    rw ← pEq
+    exact ⟨z, liftTamePart(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, snd(z))(levelPlaceFamily(P, D, ϑ)(fst(z)))(matDet(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), dataT(D), diagonalBlock(D, g(fst(z)), snd(z)))), rfl⟩
+  have factorFunctional : ∀ g, ∀ a, ∀ b, ∀ c, (a, b) ∈ lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g) →
+      (a, c) ∈ lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g) → b = c
+    intros g a b c hb hc
+    obtain ⟨z, _, bEq⟩ := lastLevelFactors.membership.forward with hb
+    obtain ⟨u, _, cEq⟩ := lastLevelFactors.membership.forward with hc
+    obtain ⟨za, zb⟩ := orderedPair.injective with bEq
+    obtain ⟨ua, uc⟩ := orderedPair.injective with cEq
+    rw [← zb, ← uc, za, ← ua]
+  have factorAt : ∀ g, ∀ z ∈ levelIndexSet(P, D, ϑ) × liftBlocks(D), lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g)(z) = liftTamePart(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, snd(z))(levelPlaceFamily(P, D, ϑ)(fst(z)))(matDet(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), dataT(D), diagonalBlock(D, g(fst(z)), snd(z))))
+    intros g z hz
+    have edge : (z, liftTamePart(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, snd(z))(levelPlaceFamily(P, D, ϑ)(fst(z)))(matDet(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), dataT(D), diagonalBlock(D, g(fst(z)), snd(z))))) ∈ lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g) :=
+      lastLevelFactors.membership.backward with ⟨z, hz, rfl⟩
+    have pairsG := factorPairs with g
+    have functionalG := factorFunctional with g
+    exact pairGraph.apply with pairsG, functionalG, edge
+  have blockFacts : ∀ g ∈ lastResLevel(P, D, ϑ), ∀ z ∈ levelIndexSet(P, D, ϑ) × liftBlocks(D),
+      CommRing(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z)))) ∧ diagonalBlock(D, g(fst(z)), snd(z)) ∈ matrixSpace(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), dataT(D), dataT(D)) ∧
+      matDet(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), dataT(D), diagonalBlock(D, g(fst(z)), snd(z))) ∈ Ring.carrier(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))))
+    intros g hg z hz
+    obtain ⟨yIn, lIn, _⟩ := zParts with z, hz
+    obtain ⟨_, comm⟩ := placeRing with fst(z), yIn
+    obtain ⟨gM, gUpper⟩ := gParts with g, hg, fst(z), yIn
+    obtain ⟨blockM, _⟩ := p1y.diagonalBlock.laws at resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), D, g(fst(z)), g(fst(z)), snd(z)
+      with comm, record, lIn, gM, gM, gUpper, gUpper
+    have detIn := matDet.mem at resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), dataT(D), diagonalBlock(D, g(fst(z)), snd(z))
+      with comm, tFinite, blockM
+    exact ⟨comm, blockM, detIn⟩
+  have factorIn : ∀ g ∈ lastResLevel(P, D, ϑ), ∀ z ∈ levelIndexSet(P, D, ϑ) × liftBlocks(D),
+      lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g)(z) ∈ complexCarrier
+    intros g hg z hz
+    obtain ⟨yIn, _, lN⟩ := zParts with z, hz
+    obtain ⟨place, _⟩ := placeRing with fst(z), yIn
+    obtain ⟨_, _, detIn⟩ := blockFacts with g, hg, z, hz
+    obtain ⟨lawFn, _, _⟩ := p1y.liftTamePart.law at P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ,
+      levelPlaceFamily(P, D, ϑ)(fst(z)), snd(z) with numberField, omegaIn, psiIn, place
+    rw (factorAt with g, z, hz)
+    exact FunctionBetween.apply_closed with lawFn, detIn
+  have factorFn : ∀ g ∈ lastResLevel(P, D, ϑ),
+      FunctionBetween(lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g), levelIndexSet(P, D, ϑ) × liftBlocks(D), complexCarrier)
+    intros g hg
+    have shape : ∀ p ∈ lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g), ∃ x ∈ levelIndexSet(P, D, ϑ) × liftBlocks(D), ∃ y ∈ complexCarrier,
+        p = (x, y)
+      intros p hp
+      obtain ⟨z, hz, pEq⟩ := lastLevelFactors.membership.forward with hp
+      have value := factorIn with g, hg, z, hz
+      rw (factorAt with g, z, hz) at value
+      rw ← pEq
+      exact ⟨z, hz, liftTamePart(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, snd(z))(levelPlaceFamily(P, D, ϑ)(fst(z)))(matDet(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), dataT(D), diagonalBlock(D, g(fst(z)), snd(z)))), value, rfl⟩
+    have functionalG := factorFunctional with g
+    have total : ∀ z ∈ levelIndexSet(P, D, ϑ) × liftBlocks(D), ∃ y ∈ complexCarrier, (z, y) ∈ lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g)
+      intros z hz
+      have value := factorIn with g, hg, z, hz
+      rw (factorAt with g, z, hz) at value
+      have edge : (z, liftTamePart(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, snd(z))(levelPlaceFamily(P, D, ϑ)(fst(z)))(matDet(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), dataT(D), diagonalBlock(D, g(fst(z)), snd(z))))) ∈ lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g) :=
+        lastLevelFactors.membership.backward with ⟨z, hz, rfl⟩
+      exact ⟨liftTamePart(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, snd(z))(levelPlaceFamily(P, D, ϑ)(fst(z)))(matDet(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), dataT(D), diagonalBlock(D, g(fst(z)), snd(z)))), value, edge⟩
+    exact FunctionBetween.of_graph with shape, functionalG, total
+  -- the character as a product of the factors
+  have charPairs : ∀ p ∈ lastLevelChar(P, D, L, ϑ), ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨g, _, pEq⟩ := lastLevelChar.membership.forward with hp
+    rw ← pEq
+    exact ⟨g, charProduct(levelIndexSet(P, D, ϑ) × liftBlocks(D), lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g)), rfl⟩
+  have charFunctional : ∀ a, ∀ b, ∀ c, (a, b) ∈ lastLevelChar(P, D, L, ϑ) →
+      (a, c) ∈ lastLevelChar(P, D, L, ϑ) → b = c
+    intros a b c hb hc
+    obtain ⟨g, _, bEq⟩ := lastLevelChar.membership.forward with hb
+    obtain ⟨u, _, cEq⟩ := lastLevelChar.membership.forward with hc
+    obtain ⟨ga, gb⟩ := orderedPair.injective with bEq
+    obtain ⟨ua, uc⟩ := orderedPair.injective with cEq
+    rw [← gb, ← uc, ga, ← ua]
+  have charAt : ∀ g ∈ lastResLevel(P, D, ϑ),
+      lastLevelChar(P, D, L, ϑ)(g) = charProduct(levelIndexSet(P, D, ϑ) × liftBlocks(D), lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g))
+    intros g hg
+    have edge : (g, charProduct(levelIndexSet(P, D, ϑ) × liftBlocks(D), lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g))) ∈
+        lastLevelChar(P, D, L, ϑ) :=
+      lastLevelChar.membership.backward with ⟨g, hg, rfl⟩
+    exact pairGraph.apply with charPairs, charFunctional, edge
+  have valueIn : ∀ g ∈ lastResLevel(P, D, ϑ), lastLevelChar(P, D, L, ϑ)(g) ∈ complexCarrier
+    intros g hg
+    have fn := factorFn with g, hg
+    rw (charAt with g, hg)
+    unfold charProduct
+    exact finiteRingProduct.closed with complexParts, zFinite, fn
+  have mult : ∀ g ∈ lastResLevel(P, D, ϑ), ∀ h ∈ lastResLevel(P, D, ϑ),
+      lastLevelChar(P, D, L, ϑ)(call2(Group.mul(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))), g, h)) =
+        call2(complexMul, lastLevelChar(P, D, L, ϑ)(g), lastLevelChar(P, D, L, ϑ)(h))
+    intros g hg h hh
+    have ghIn := mulH with g, hg, h, hh
+    have equations : ∀ z ∈ levelIndexSet(P, D, ϑ) × liftBlocks(D), lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, call2(Group.mul(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))), g, h))(z) =
+        call2(complexMul, lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g)(z),
+          lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, h)(z))
+      intros z hz
+      obtain ⟨yIn, lIn, lN⟩ := zParts with z, hz
+      obtain ⟨place, comm⟩ := placeRing with fst(z), yIn
+      obtain ⟨gM, gUpper⟩ := gParts with g, hg, fst(z), yIn
+      obtain ⟨hM, hUpper⟩ := gParts with h, hh, fst(z), yIn
+      obtain ⟨blockG, product⟩ := p1y.diagonalBlock.laws at resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), D, g(fst(z)), h(fst(z)), snd(z)
+        with comm, record, lIn, gM, hM, gUpper, hUpper
+      obtain ⟨blockH, _⟩ := p1y.diagonalBlock.laws at resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), D, h(fst(z)), h(fst(z)), snd(z)
+        with comm, record, lIn, hM, hM, hUpper, hUpper
+      have detMul := matDet.mul at resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), dataT(D), diagonalBlock(D, g(fst(z)), snd(z)),
+        diagonalBlock(D, h(fst(z)), snd(z)) with comm, tFinite, blockG, blockH
+      obtain ⟨_, _, detG⟩ := blockFacts with g, hg, z, hz
+      obtain ⟨_, _, detH⟩ := blockFacts with h, hh, z, hz
+      obtain ⟨_, _, lawMul⟩ := p1y.liftTamePart.law at P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ,
+        levelPlaceFamily(P, D, ϑ)(fst(z)), snd(z) with numberField, omegaIn, psiIn, place
+      rw [(factorAt with call2(Group.mul(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))), g, h), z, hz), (factorAt with g, z, hz),
+        (factorAt with h, z, hz), (mulAt with g, hg, h, hh, fst(z), yIn), product, detMul]
+      exact lawMul with matDet(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), dataT(D), diagonalBlock(D, g(fst(z)), snd(z))), detG,
+        matDet(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), dataT(D), diagonalBlock(D, h(fst(z)), snd(z))), detH
+    have fnG := factorFn with g, hg
+    have fnH := factorFn with h, hh
+    have fnGH := factorFn with call2(Group.mul(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))), g, h), ghIn
+    rw [(charAt with call2(Group.mul(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))), g, h), ghIn), (charAt with g, hg), (charAt with h, hh)]
+    unfold charProduct
+    exact finiteRingProduct.mul with complexParts, zFinite, fnG, fnH, fnGH, equations
+  have oneVal : lastLevelChar(P, D, L, ϑ)(Group.one(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)))) = complexOne
+    have values : ∀ z ∈ levelIndexSet(P, D, ϑ) × liftBlocks(D), lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, Group.one(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))))(z) = complexOne
+      intros z hz
+      obtain ⟨yIn, lIn, lN⟩ := zParts with z, hz
+      obtain ⟨place, comm⟩ := placeRing with fst(z), yIn
+      obtain ⟨_, lawOne, _⟩ := p1y.liftTamePart.law at P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ,
+        levelPlaceFamily(P, D, ϑ)(fst(z)), snd(z) with numberField, omegaIn, psiIn, place
+      rw [(factorAt with Group.one(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))), z, hz), (oneAt with fst(z), yIn),
+        (p1y.diagonalBlock.one at resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), D, snd(z) with comm, record, lIn),
+        (matDet.one at resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(fst(z))), dataT(D) with comm, tFinite)]
+      exact lawOne
+    have fnOne := factorFn with Group.one(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))), oneH
+    rw (charAt with Group.one(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))), oneH)
+    unfold charProduct
+    exact finiteRingProduct.one with complexParts, zFinite, fnOne, values
+  have ringC := complexRing.comm_ring
+  have mulComm := complexMul.commutative
+  have units : ∀ g ∈ lastResLevel(P, D, ϑ), lastLevelChar(P, D, L, ϑ)(g) ∈ ringUnits(complexRing)
+    intros g hg
+    have gG := subH with hg
+    have invIn := invH with g, hg
+    have cancel := Group.mul_inv at familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)), g with groupG, gG
+    have m1 := mult with g, hg, Group.inv(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)))(g), invIn
+    rw [cancel, oneVal] at m1
+    have fg := valueIn with g, hg
+    have fi := valueIn with Group.inv(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)))(g), invIn
+    have swapped := mulComm with lastLevelChar(P, D, L, ϑ)(g), fg, lastLevelChar(P, D, L, ϑ)(Group.inv(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)))(g)), fi
+    have unit : RingUnit(complexRing, lastLevelChar(P, D, L, ϑ)(g))
+      have fgR : lastLevelChar(P, D, L, ϑ)(g) ∈ Ring.carrier(complexRing) by
+        rw complexRing.carrierOf
+        exact fg
+      have fiR : lastLevelChar(P, D, L, ϑ)(Group.inv(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)))(g)) ∈ Ring.carrier(complexRing) by
+        rw complexRing.carrierOf
+        exact fi
+      unfold RingUnit
+      refine ⟨fgR, lastLevelChar(P, D, L, ϑ)(Group.inv(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)))(g)), fiR, ?_, ?_⟩
+      . rw [complexRing.mulOf, complexRing.oneOf]
+        symm
+        exact m1
+      . rw [complexRing.mulOf, complexRing.oneOf, ← swapped]
+        symm
+        exact m1
+    apply ringUnits.membership.backward
+    rw complexRing.carrierOf
+    exact ⟨fg, unit⟩
+  have fFn : FunctionBetween(lastLevelChar(P, D, L, ϑ), lastResLevel(P, D, ϑ), ringUnits(complexRing))
+    have shape : ∀ p ∈ lastLevelChar(P, D, L, ϑ), ∃ x ∈ lastResLevel(P, D, ϑ), ∃ y ∈ ringUnits(complexRing),
+        p = (x, y)
+      intros p hp
+      obtain ⟨g, hg, pEq⟩ := lastLevelChar.membership.forward with hp
+      have u := units with g, hg
+      rw (charAt with g, hg) at u
+      rw ← pEq
+      exact ⟨g, hg, charProduct(levelIndexSet(P, D, ϑ) × liftBlocks(D),
+        lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g)), u, rfl⟩
+    have total : ∀ g ∈ lastResLevel(P, D, ϑ), ∃ y ∈ ringUnits(complexRing), (g, y) ∈ lastLevelChar(P, D, L, ϑ)
+      intros g hg
+      have u := units with g, hg
+      rw (charAt with g, hg) at u
+      have edge : (g, charProduct(levelIndexSet(P, D, ϑ) × liftBlocks(D),
+          lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g))) ∈ lastLevelChar(P, D, L, ϑ) :=
+        lastLevelChar.membership.backward with ⟨g, hg, rfl⟩
+      exact ⟨charProduct(levelIndexSet(P, D, ϑ) × liftBlocks(D),
+        lastLevelFactors(P, D, AutoChoices.omega(LiftChoices.choices(L)), ϑ, g)), u, edge⟩
+    exact FunctionBetween.of_graph with shape, charFunctional, total
+  have groupSub := subgroupGroup.group at familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)), lastResLevel(P, D, ϑ) with groupG, subgroup
+  have groupU := unitGroup.group at complexRing, dataT(D) with ringC, tFinite
+  unfold GroupHom
+  refine ⟨groupSub, groupU, ?_, ?_⟩
+  . rw [subgroupGroup.carrierOf, (unitGroup.carrier_eq at complexRing, dataT(D) with ringC, tFinite)]
+    exact fFn
+  . intros x hx y hy
+    rw subgroupGroup.carrierOf at hx
+    rw subgroupGroup.carrierOf at hy
+    have ux := units with x, hx
+    have uy := units with y, hy
+    rw [(subgroupGroup.mul at familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)), lastResLevel(P, D, ϑ), x, y with groupG, subgroup, hx, hy),
+      (unitGroup.mul_eq at complexRing, dataT(D), lastLevelChar(P, D, L, ϑ)(x), lastLevelChar(P, D, L, ϑ)(y) with ringC, tFinite, ux, uy), complexRing.mulOf]
+    exact mult with x, hx, y, hy
+
+-- Section: The level setting
+-- GradingsOfY.lean, Data.iotaAtLevel ϑ (the codomain LevelForm (D.levelPlaces
+-- ϑ) (lastResLevel ϑ) (lastLevelChar ϑ) D.columnsY (D.lastEntry D.m)):
+-- liftLevelSetting(P, D, L, ϑ) is a level setting.
+theorem p1y.liftLevelSetting.level_setting (P D L ϑ : Set)
+  requires lifts : LiftSystemOf(P, D, L)
+  requires twist : ϑ ∈ mfoldTwists(P, D, L)
+  shows IsLevelSetting(liftLevelSetting(P, D, L, ϑ))
+proof
+  have liftsCopy := lifts
+  obtain ⟨data, _, levelPrime, _⟩ := liftsCopy
+  have levelCopy := levelPrime
+  obtain ⟨natural, _⟩ := levelCopy
+  have twistAt : ϑ ∈ mfoldTwistsAt(P, D, L.N) by
+    unfold mfoldTwists at twist
+    exact twist
+  obtain ⟨domainEq, _, _, _, _⟩ := p1y.levelPlaceFamily.facts at P, D, ϑ
+  have apart := p1y.levelPlaceFamily.conj_apart with data, natural, twistAt
+  obtain ⟨placeFn, placeInj, placeConj⟩ := apart
+  have indexFinite := p1y.levelIndexSet.finite with data, twistAt
+  have weight := p1y.liftWeight.datum with data
+  have subgroup := p1y.lastResLevel.subgroup with data, natural, twistAt
+  have hom := p1y.lastLevelChar.hom with lifts, twist
+  have fieldEq : LevelSetting.field(liftLevelSetting(P, D, L, ϑ)) = dataE(P, D) by
+    unfold liftLevelSetting
+    rw LevelSetting.mk.field
+  have placesEq : LevelSetting.places(liftLevelSetting(P, D, L, ϑ)) =
+      levelPlaceFamily(P, D, ϑ) by
+    unfold liftLevelSetting
+    rw LevelSetting.mk.places
+  have rankEq : LevelSetting.rank(liftLevelSetting(P, D, L, ϑ)) = yRank(D, D.m) by
+    unfold liftLevelSetting
+    rw LevelSetting.mk.rank
+  have glEq : residueGLs(liftLevelSetting(P, D, L, ϑ)) = lastGLFamily(P, D, ϑ)
+    ext p
+    constructor
+    . intro hp
+      obtain ⟨y, hy, pEq⟩ := residueGLs.membership.forward with hp
+      rw [fieldEq, placesEq, rankEq] at pEq
+      rw [placesEq, domainEq] at hy
+      exact lastGLFamily.membership.backward with ⟨y, hy, pEq⟩
+    . intro hp
+      obtain ⟨y, hy, pEq⟩ := lastGLFamily.membership.forward with hp
+      apply residueGLs.membership.backward
+      rw [fieldEq, placesEq, rankEq, domainEq]
+      exact ⟨y, hy, pEq⟩
+  have dataT : LevelSetting.Data(liftLevelSetting(P, D, L, ϑ)) by
+    unfold liftLevelSetting
+    typecheck
+  unfold IsLevelSetting
+  rw glEq
+  unfold liftLevelSetting
+  rw [LevelSetting.mk.field, LevelSetting.mk.cmType, LevelSetting.mk.rank,
+    LevelSetting.mk.places, LevelSetting.mk.group, LevelSetting.mk.char,
+    LevelSetting.mk.weight, domainEq]
+  unfold liftLevelSetting at dataT
+  refine ⟨dataT, weight, indexFinite, placeFn, ?_, ?_, subgroup, hom⟩
+  . intros i hi j hj same
+    rw LevelSetting.mk.places at hi
+    rw LevelSetting.mk.places at hj
+    rw LevelSetting.mk.places at same
+    rw domainEq at hi
+    rw domainEq at hj
+    exact placeInj with i, hi, j, hj, same
+  . intros i hi j hj same
+    rw LevelSetting.mk.places at hi
+    rw LevelSetting.mk.places at hj
+    rw [LevelSetting.mk.places, LevelSetting.mk.field] at same
+    rw domainEq at hi
+    rw domainEq at hj
+    have conjApart := placeConj with i, hi, j, hj
+    apply conjApart
+    symm
+    exact same
+
+end tkE2LevelSetting
+
