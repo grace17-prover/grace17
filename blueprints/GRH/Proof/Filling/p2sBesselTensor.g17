@@ -1,0 +1,1869 @@
+-- The Weyl–Bessel matrix of the GRH filling as a tensor product: from
+-- Bessel systems (I_τ, W_τ) at every infinite place τ, with invertible
+-- A_τ from I_τ to the Weyl index at τ intertwining the Schur matrices,
+-- the matrix M(w, i) = Π_τ A_τ(w_τ, i_τ) is invertible and intertwines the
+-- Schur matrix of a family (Fits.weylBesselEquiv). Helpers; the assembly is
+-- p2i.fillingFits.exists of GRH.Proof.Filling.PoincareSeries.
+-- Proved here: M M2 = 1 and M2 M = 1 (p2s.tensorM.mul_right, mul_left), the
+-- pairing as Σ_w v(w) Σ_i M(w, i) B(y, i) (p2s.pairing.expand) and its
+-- factorization over the places (p2s.rightSum.factor). Still to do for the
+-- intertwining law: the Schur entries at one place as complex numbers
+-- (schurMatrix.expansion needs κ : {τ} × ℕ → ℕ, the column numbers live on
+-- Φ × ℕ), the product of Schur entries (schurMatrix.entry_prod, admitted in
+-- GRH.GLn.SchurModule), toBesselH(g) y ∈ G₁ (MiddleGroupEmbedding.lean,
+-- toBesselH_mem), and moving these helpers into PoincareSeries (this module
+-- imports it).
+-- Source: grh-compact/src/New/Filling/ColumnCoords.lean
+-- (Fits.weylBesselEquiv, from IsBessel.equiv_schur at each place).
+-- Part of the GRH blueprint (layer 5, the argument).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Proof.Filling.p2sBesselTensor
+import GRH.Proof.Filling.PoincareSeries
+import GRH.Proof.Filling.p2sWeylPlaces
+
+-- Section: Sums in ℂ
+-- The complex numbers as an unbundled commutative ring, and the sums of
+-- the additive group of ℂ as ring sums.
+theorem p2s.complex.comm_ring
+  shows IsCommRing(complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne)
+proof
+  exact complexes.comm_ring
+
+theorem p2s.groupSum.complex (V w : Set)
+  requires finite : Finite(V)
+  requires values : w : V → complexCarrier
+  shows groupFiniteSum(complexAdditiveGroup, V, w) =
+    finiteRingSum(V, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, w)
+proof
+  have ringC := p2s.complex.comm_ring
+  have comm := complexRing.comm_ring
+  have ring := comm.left
+  have abelian0 := Ring.additive.abelian_group at complexRing with ring
+  have addG : complexAdditiveGroup = Ring.additive(complexRing) by
+    unfold complexAdditiveGroup
+    unfold Ring.additive
+    unfold complexRing
+    simp [Ring.mk.carrier, Ring.mk.add, Ring.mk.zero, Ring.mk.neg]
+  have abelian : AbelianGroup(complexAdditiveGroup) by
+    rw addG
+    exact abelian0
+  have gc : Group.carrier(complexAdditiveGroup) = complexCarrier by
+    unfold complexAdditiveGroup
+    group_projections
+  have gm : Group.mul(complexAdditiveGroup) = complexAdd by
+    unfold complexAdditiveGroup
+    group_projections
+  have go : Group.one(complexAdditiveGroup) = complexZero by
+    unfold complexAdditiveGroup
+    group_projections
+  obtain ⟨n, natural, f, enumeration⟩ := Finite.bijective_enumeration with finite
+  have valuesG : ∀ i ∈ V, w(i) ∈ Group.carrier(complexAdditiveGroup) by
+    intros i hi
+    rw gc
+    exact FunctionBetween.apply_closed with values, hi
+  have nN : Nat(n) := natural
+  have g1 := groupFiniteSum.enumeration at complexAdditiveGroup, V, w, f, n with abelian, valuesG,
+    enumeration
+  have r1 := finiteRingSum.enumeration at V, complexCarrier, complexAdd, complexZero, complexNeg,
+    complexMul, complexOne, w, f, n with ringC, values, enumeration
+  rw [g1, r1, gm, go]
+
+-- Section: The index sets of the filling
+-- The Weyl index of the columns is the Weyl index of the column numbers on
+-- Φ with rows X₀.
+theorem p2s.fillingWeylIndex.eq (P D : Set)
+  shows fillingWeylIndex(P, D) =
+    weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))
+proof
+  unfold fillingWeylIndex
+  unfold stageWeight
+  unfold schurWeightDatum
+  unfold fillingX0
+  simp [WeightDatum.mk.index]
+
+-- The Bessel coordinates are the families i with i(τ) ∈ I_τ.
+theorem p2s.fillingBesselCoords.eq (P D F : Set)
+  shows fillingBesselCoords(P, D, F) =
+    p2sPiSet(dataPhi(P, D), FillingChoices.besselI(F))
+proof
+  have sets : fillingBesselIndexSets(P, D, F) = p2sFibers(dataPhi(P, D), FillingChoices.besselI(F)) by
+    ext x
+    simp [fillingBesselIndexSets, p2sFibers]
+  ext i
+  constructor
+  . intro hi
+    obtain ⟨iSpace, iFibers⟩ := fillingBesselCoords.membership.forward with hi
+    rw sets at iSpace
+    apply p2sPiSet.membership.backward
+    exact ⟨iSpace, iFibers⟩
+  . intro hi
+    obtain ⟨iSpace, iFibers⟩ := p2sPiSet.membership.forward with hi
+    rw ← sets at iSpace
+    apply fillingBesselCoords.membership.backward
+    exact ⟨iSpace, iFibers⟩
+
+-- X₀ = {0, …, k − 1} fits itself (FitsRanks), for the Schur matrices.
+theorem p2s.fillingX0.facts (P D : Set)
+  requires data : Data(P, D)
+  shows Finite(fillingX0(D)) ∧ fillingX0(D) ⊆ ℕ ∧
+    FitsRanks(dataPhi(P, D), fillingX0(D), fillingX0(D), columnCountsOnPhi(P, D))
+proof
+  have dataCopy := data
+  obtain ⟨_, record, _⟩ := dataCopy
+  have nN : Nat(dataRank(D, (0:N))) by typecheck
+  have fin := Finite.natural at dataRank(D, (0:N))
+  have sub : dataRank(D, (0:N)) ⊆ ℕ by
+    intros x hx
+    have xN := natural.member at dataRank(D, (0:N)) with hx
+    typecheck
+  unfold fillingX0
+  refine ⟨fin, sub, ?_⟩
+  unfold FitsRanks
+  refine ⟨?_, ?_⟩
+  . arith
+  . intros τ hτ h hh lt gt
+    exfalso
+    arith
+
+-- Section: The matrices at one place
+-- IsBessel.equiv_schur at τ: A from I to the Weyl index at τ with inverse A2,
+-- intertwining W(toBesselH(g) y) with the Schur matrix S_κτ(gᵀ)ᵀ.
+predicate p2sBesselPair (P D τ I W A A2 : Set) :=
+  A ∈ functionSpace(fillingWeylIndexAt(P, D, τ) × I, complexCarrier) ∧
+  A2 ∈ functionSpace(I × fillingWeylIndexAt(P, D, τ), complexCarrier) ∧
+  matMul(complexRing, fillingWeylIndexAt(P, D, τ), I, fillingWeylIndexAt(P, D, τ), A, A2) =
+    matOne(complexRing, fillingWeylIndexAt(P, D, τ)) ∧
+  matMul(complexRing, I, fillingWeylIndexAt(P, D, τ), I, A2, A) = matOne(complexRing, I) ∧
+  ∀ g ∈ fillingUX0(D), ∀ y ∈ fillingG1(D),
+    mulVec(complexRing, fillingWeylIndexAt(P, D, τ), I, A,
+      W(fillingG1Mul(D, fillingToBesselH(complexRing, fillingRho(D), fillingX0(D), g), y))) =
+    mulVec(complexRing, fillingWeylIndexAt(P, D, τ), fillingWeylIndexAt(P, D, τ),
+      matTranspose(complexRing, fillingWeylIndexAt(P, D, τ), fillingWeylIndexAt(P, D, τ),
+        fillingSchurAtPlace(P, D, τ, g)),
+      mulVec(complexRing, fillingWeylIndexAt(P, D, τ), I, A, W(y)))
+
+def p2sBesselPairs (P D τ I W : Set) : Set :=
+  { q ∈ functionSpace(fillingWeylIndexAt(P, D, τ) × I, complexCarrier) ×
+      functionSpace(I × fillingWeylIndexAt(P, D, τ), complexCarrier) |
+    p2sBesselPair(P, D, τ, I, W, fst(q), snd(q)) }
+
+-- The chosen pair (the global selector).
+def p2sBesselA (P D τ I W : Set) : Set := fst(choose(p2sBesselPairs(P, D, τ, I, W)))
+
+def p2sBesselA2 (P D τ I W : Set) : Set := snd(choose(p2sBesselPairs(P, D, τ, I, W)))
+
+theorem p2s.besselPair.chosen (P D V p τ I W : Set)
+  requires bessel : FillingBesselAt(P, D, V, p, τ, I, W)
+  shows p2sBesselPair(P, D, τ, I, W, p2sBesselA(P, D, τ, I, W), p2sBesselA2(P, D, τ, I, W))
+proof
+  obtain ⟨_, _, _, deg, _, _, _, isBessel⟩ := bessel
+  obtain ⟨_, ⟨A, AIn, A2, A2In, mul1, mul2, equiv⟩, _⟩ := isBessel
+  have member : (A, A2) ∈ p2sBesselPairs(P, D, τ, I, W) by
+    apply p2sBesselPairs.membership.backward
+    refine ⟨(product.pair at A, A2, functionSpace(fillingWeylIndexAt(P, D, τ) × I, complexCarrier),
+      functionSpace(I × fillingWeylIndexAt(P, D, τ), complexCarrier) with AIn, A2In), ?_⟩
+    simp [fst.pair, snd.pair]
+    exact ⟨AIn, A2In, mul1, mul2, equiv⟩
+  have ne : Nonempty(p2sBesselPairs(P, D, τ, I, W)) by
+    exact ⟨(A, A2), member⟩
+  have chosen := choose.member with ne
+  obtain ⟨_, spec⟩ := p2sBesselPairs.membership.forward with chosen
+  unfold p2sBesselA
+  unfold p2sBesselA2
+  exact spec
+
+-- The CM type is finite (as tkP1f.dataPhi.finite of
+-- GRH.Proof.Seesaw.BesselGeneric, not imported here).
+theorem p2s.dataPhi.finite (P D : Set)
+  requires data : Data(P, D)
+  shows Finite(dataPhi(P, D))
+proof
+  have cm := tkD.dataE_cmType with data
+  obtain ⟨numberField, _, phiSub, _⟩ := cm
+  have numberFieldCopy := numberField
+  obtain ⟨fieldE, _⟩ := numberFieldCopy
+  have card := complexEmbeddings.card at dataE(P, D) with fieldE, numberField
+  have embeddingsFinite : Finite(complexEmbeddings(dataE(P, D))) by
+    exact ⟨numberFieldDegree(dataE(P, D)), card⟩
+  exact Finite.subset with embeddingsFinite, phiSub
+
+-- The component of w at τ lies in the Weyl index at τ.
+theorem p2s.split.at (P D w τ : Set)
+  requires data : Data(P, D)
+  requires hw : w ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))
+  requires hτ : τ ∈ dataPhi(P, D)
+  shows p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ) ∈
+    fillingWeylIndexAt(P, D, τ)
+proof
+  obtain ⟨finX, _, _⟩ := p2s.fillingX0.facts with data
+  have sF := p2sWeylSplit.function at dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)
+    with finX
+  have sIn := FunctionBetween.apply_closed with sF, hw
+  obtain ⟨_, fibers⟩ := p2sPiSet.membership.forward with sIn
+  have at := fibers with τ, hτ
+  rw (p2sPlaceIndexFn.value at dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D), τ with hτ)
+    at at
+  unfold fillingWeylIndexAt
+  exact at
+
+-- Section: The tensor matrices
+-- M(w, i) = Π_τ A_τ(w_τ, i_τ) and M2(i, w) = Π_τ A2_τ(i_τ, w_τ).
+defgraph p2sMFactors (P D V p I W w i : Set) (τ ∈ dataPhi(P, D)) : complexCarrier :=
+  p2sBesselA(P, D, τ, I(τ), W(τ))((
+    p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ), i(τ)))
+requires hdata : Data(P, D)
+requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+requires hw : w ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))
+requires hi : i ∈ p2sPiSet(dataPhi(P, D), I)
+proof
+  obtain ⟨AIn, _, _, _, _⟩ := p2s.besselPair.chosen at P, D, V, p, τ, I(τ), W(τ) with
+    (bessel with τ, member)
+  have AF := functionSpace.mem_iff.forward with AIn
+  have wτ := p2s.split.at at P, D, w, τ with hdata, hw, member
+  obtain ⟨_, iFibers⟩ := p2sPiSet.membership.forward with hi
+  have iτ := iFibers with τ, member
+  have pair := product.pair at p2sWeylSplit(dataPhi(P, D), fillingX0(D),
+    columnCountsOnPhi(P, D))(w)(τ), i(τ), fillingWeylIndexAt(P, D, τ), I(τ) with wτ, iτ
+  exact FunctionBetween.apply_closed with AF, pair
+
+defgraph p2sM2Factors (P D V p I W i w : Set) (τ ∈ dataPhi(P, D)) : complexCarrier :=
+  p2sBesselA2(P, D, τ, I(τ), W(τ))((i(τ),
+    p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ)))
+requires hdata : Data(P, D)
+requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+requires hw : w ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))
+requires hi : i ∈ p2sPiSet(dataPhi(P, D), I)
+proof
+  obtain ⟨_, A2In, _, _, _⟩ := p2s.besselPair.chosen at P, D, V, p, τ, I(τ), W(τ) with
+    (bessel with τ, member)
+  have AF := functionSpace.mem_iff.forward with A2In
+  have wτ := p2s.split.at at P, D, w, τ with hdata, hw, member
+  obtain ⟨_, iFibers⟩ := p2sPiSet.membership.forward with hi
+  have iτ := iFibers with τ, member
+  have pair := product.pair at i(τ), p2sWeylSplit(dataPhi(P, D), fillingX0(D),
+    columnCountsOnPhi(P, D))(w)(τ), I(τ), fillingWeylIndexAt(P, D, τ) with iτ, wτ
+  exact FunctionBetween.apply_closed with AF, pair
+
+defgraph p2sTensorM (P D V p I W : Set)
+    (q ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)) ×
+      p2sPiSet(dataPhi(P, D), I)) : complexCarrier :=
+  finiteRingProduct(dataPhi(P, D), complexCarrier, complexAdd, complexZero, complexNeg, complexMul,
+    complexOne, p2sMFactors(P, D, V, p, I, W, fst(q), snd(q)))
+requires hdata : Data(P, D)
+requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+proof
+  obtain ⟨_, w, hw, i, hi, shape⟩ := product.membership.forward with member
+  rw [shape, fst.pair, snd.pair]
+  have finΦ := p2s.dataPhi.finite with hdata
+  have fF := p2sMFactors.function at P, D, V, p, I, W, w, i with hdata, bessel, hw, hi
+  exact finiteRingProduct.closed at dataPhi(P, D), complexCarrier, complexAdd, complexZero,
+    complexNeg, complexMul, complexOne, p2sMFactors(P, D, V, p, I, W, w, i) with
+    p2s.complex.comm_ring, finΦ, fF
+
+defgraph p2sTensorM2 (P D V p I W : Set)
+    (q ∈ p2sPiSet(dataPhi(P, D), I) ×
+      weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))) : complexCarrier :=
+  finiteRingProduct(dataPhi(P, D), complexCarrier, complexAdd, complexZero, complexNeg, complexMul,
+    complexOne, p2sM2Factors(P, D, V, p, I, W, fst(q), snd(q)))
+requires hdata : Data(P, D)
+requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+proof
+  obtain ⟨_, i, hi, w, hw, shape⟩ := product.membership.forward with member
+  rw [shape, fst.pair, snd.pair]
+  have finΦ := p2s.dataPhi.finite with hdata
+  have fF := p2sM2Factors.function at P, D, V, p, I, W, i, w with hdata, bessel, hw, hi
+  exact finiteRingProduct.closed at dataPhi(P, D), complexCarrier, complexAdd, complexZero,
+    complexNeg, complexMul, complexOne, p2sM2Factors(P, D, V, p, I, W, i, w) with
+    p2s.complex.comm_ring, finΦ, fF
+
+-- Section: Products of sums for weights on the fibers
+theorem p2s.zeroExtOn.facts (Φ E A zero X w : Set)
+  requires zeroIn : zero ∈ A
+  requires matrix : w : p2sFiberPairs(Φ, E, X) → A
+  shows (p2sZeroExt(Φ, E, A, zero, X, w) : Φ × E → A) ∧
+    (∀ q ∈ p2sFiberPairs(Φ, E, X), p2sZeroExt(Φ, E, A, zero, X, w)(q) = w(q))
+proof
+  have sub : p2sFiberPairs(Φ, E, X) ⊆ Φ × E by
+    intros q hq
+    obtain ⟨qIn, _⟩ := p2sFiberPairs.membership.forward with hq
+    exact qIn
+  have refl : p2sFiberPairs(Φ, E, X) ⊆ p2sFiberPairs(Φ, E, X) by
+    intros q hq
+    exact hq
+  have rF := restrict.domain_function with matrix, refl
+  have cF := constantFunction.function at (Φ × E) ∖ p2sFiberPairs(Φ, E, X), A, zero with zeroIn
+  have disj : Disjoint(p2sFiberPairs(Φ, E, X), (Φ × E) ∖ p2sFiberPairs(Φ, E, X)) by
+    apply Disjoint.iff.backward
+    intros x hx inD
+    obtain ⟨_, notIn⟩ := difference.membership.forward with inD
+    exact notIn with hx
+  have uF := FunctionBetween.union_disjoint with rF, cF, disj
+  have cover := difference.union2_of_subset at p2sFiberPairs(Φ, E, X), Φ × E with sub
+  rw cover at uF
+  have uA : p2sZeroExt(Φ, E, A, zero, X, w) : Φ × E → A by
+    unfold p2sZeroExt
+    apply FunctionBetween.codomain_of_values with uF
+    intros q hq
+    have v := FunctionBetween.apply_closed with uF, hq
+    have cases := union2.membership.forward with v
+    cases cases with l | r
+    . exact l
+    . exact r
+  refine ⟨uA, ?_⟩
+  intros q hq
+  unfold p2sZeroExt
+  rw (FunctionBetween.union_apply_left with rF, cF, disj, hq)
+  exact restrict.domain_apply with matrix, refl, hq
+
+-- x ↦ w(τ, x) on X(τ), and τ ↦ w(τ, f(τ)) for f ∈ Π τ, X τ.
+defgraph p2sFiberRow (Φ X E A w τ : Set) (x ∈ X(τ)) : A := w((τ, x))
+requires matrix : w : p2sFiberPairs(Φ, E, X) → A
+requires hτ : τ ∈ Φ
+requires fibers : ∀ σ ∈ Φ, X(σ) ⊆ E
+proof
+  have xE := (fibers with τ, hτ) with x, member
+  have pairIn : (τ, x) ∈ p2sFiberPairs(Φ, E, X) by
+    apply p2sFiberPairs.membership.backward
+    refine ⟨(product.pair at τ, x, Φ, E with hτ, xE), ?_⟩
+    simp [fst.pair, snd.pair]
+  exact FunctionBetween.apply_closed with matrix, pairIn
+
+defgraph p2sFiberPick (Φ X E A w f : Set) (τ ∈ Φ) : A := w((τ, f(τ)))
+requires matrix : w : p2sFiberPairs(Φ, E, X) → A
+requires hf : f ∈ p2sPiSet(Φ, X)
+requires fibers : ∀ σ ∈ Φ, X(σ) ⊆ E
+proof
+  obtain ⟨_, fX⟩ := p2sPiSet.membership.forward with hf
+  have fτ := fX with τ, member
+  have fE := (fibers with τ, member) with f(τ), fτ
+  have pairIn : (τ, f(τ)) ∈ p2sFiberPairs(Φ, E, X) by
+    apply p2sFiberPairs.membership.backward
+    refine ⟨(product.pair at τ, f(τ), Φ, E with member, fE), ?_⟩
+    simp [fst.pair, snd.pair]
+  exact FunctionBetween.apply_closed with matrix, pairIn
+
+defgraph p2sOnFiberSums (Φ X E A add zero neg mul one w : Set) (τ ∈ Φ) : A :=
+  finiteRingSum(X(τ), A, add, zero, neg, mul, one, p2sFiberRow(Φ, X, E, A, w, τ))
+requires ring : IsCommRing(A, add, zero, neg, mul, one)
+requires finiteE : Finite(E)
+requires fibers : ∀ σ ∈ Φ, X(σ) ⊆ E
+requires matrix : w : p2sFiberPairs(Φ, E, X) → A
+proof
+  have finX := Finite.subset with finiteE, (fibers with τ, member)
+  have rF := p2sFiberRow.function at Φ, X, E, A, w, τ with matrix, member, fibers
+  exact finiteRingSum.closed at X(τ), A, add, zero, neg, mul, one,
+    p2sFiberRow(Φ, X, E, A, w, τ) with ring, finX, rF
+
+defgraph p2sOnPiProducts (Φ X E A add zero neg mul one w : Set) (f ∈ p2sPiSet(Φ, X)) : A :=
+  finiteRingProduct(Φ, A, add, zero, neg, mul, one, p2sFiberPick(Φ, X, E, A, w, f))
+requires ring : IsCommRing(A, add, zero, neg, mul, one)
+requires finite : Finite(Φ)
+requires fibers : ∀ σ ∈ Φ, X(σ) ⊆ E
+requires matrix : w : p2sFiberPairs(Φ, E, X) → A
+proof
+  have pF := p2sFiberPick.function at Φ, X, E, A, w, f with matrix, member, fibers
+  exact finiteRingProduct.closed at Φ, A, add, zero, neg, mul, one,
+    p2sFiberPick(Φ, X, E, A, w, f) with ring, finite, pF
+
+-- Finset.prod_sum for weights given on the fibers alone.
+theorem p2s.prod_sum_pi_on (Φ X E A add zero neg mul one w : Set)
+  requires ring : IsCommRing(A, add, zero, neg, mul, one)
+  requires finite : Finite(Φ)
+  requires finiteE : Finite(E)
+  requires fibers : ∀ σ ∈ Φ, X(σ) ⊆ E
+  requires matrix : w : p2sFiberPairs(Φ, E, X) → A
+  shows finiteRingProduct(Φ, A, add, zero, neg, mul, one,
+      p2sOnFiberSums(Φ, X, E, A, add, zero, neg, mul, one, w)) =
+    finiteRingSum(p2sPiSet(Φ, X), A, add, zero, neg, mul, one,
+      p2sOnPiProducts(Φ, X, E, A, add, zero, neg, mul, one, w))
+proof
+  have ordinary := IsCommRing.ring with ring
+  have zeroIn : zero ∈ A := IsRing.zero_in_carrier with ordinary
+  obtain ⟨w0F, w0In⟩ := p2s.zeroExtOn.facts at Φ, E, A, zero, X, w with zeroIn, matrix
+  have main := p2s.prod_sum_pi at Φ, X, E, A, add, zero, neg, mul, one,
+    p2sZeroExt(Φ, E, A, zero, X, w) with ring, finite, finiteE, fibers, w0F
+  have pairIn : ∀ τ ∈ Φ, ∀ x ∈ X(τ), (τ, x) ∈ p2sFiberPairs(Φ, E, X) by
+    intros τ hτ x hx
+    have xE := (fibers with τ, hτ) with x, hx
+    apply p2sFiberPairs.membership.backward
+    refine ⟨(product.pair at τ, x, Φ, E with hτ, xE), ?_⟩
+    simp [fst.pair, snd.pair]
+  have leftF := p2sFiberSums.function at Φ, X, E, A, add, zero, neg, mul, one,
+    p2sZeroExt(Φ, E, A, zero, X, w) with ring, finiteE, fibers, w0F
+  have leftF2 := p2sOnFiberSums.function at Φ, X, E, A, add, zero, neg, mul, one, w with ring,
+    finiteE, fibers, matrix
+  have leftEq : ∀ τ ∈ Φ,
+      p2sFiberSums(Φ, X, E, A, add, zero, neg, mul, one, p2sZeroExt(Φ, E, A, zero, X, w))(τ) =
+      p2sOnFiberSums(Φ, X, E, A, add, zero, neg, mul, one, w)(τ) by
+    intros τ hτ
+    have sub := fibers with τ, hτ
+    have finX := Finite.subset with finiteE, sub
+    rw (p2sFiberSums.value at Φ, X, E, A, add, zero, neg, mul, one, p2sZeroExt(Φ, E, A, zero, X, w),
+      τ with ring, finiteE, fibers, w0F, hτ)
+    rw (p2sOnFiberSums.value at Φ, X, E, A, add, zero, neg, mul, one, w, τ with ring, finiteE,
+      fibers, matrix, hτ)
+    have rowF := finiteRowWeights.function at Φ, E, A, p2sZeroExt(Φ, E, A, zero, X, w), τ
+      with w0F, hτ
+    have rF := restrict.domain_function with rowF, sub
+    have fF := p2sFiberRow.function at Φ, X, E, A, w, τ with matrix, hτ, fibers
+    apply finiteRingSum.congr at X(τ), A, add, zero, neg, mul, one,
+      restrict(finiteRowWeights(Φ, E, A, p2sZeroExt(Φ, E, A, zero, X, w), τ), X(τ)),
+      p2sFiberRow(Φ, X, E, A, w, τ) with ring, finX, rF, fF
+    intros x hx
+    have xE := sub with x, hx
+    rw (restrict.domain_apply with rowF, sub, hx)
+    rw (finiteRowWeights.value at Φ, E, A, p2sZeroExt(Φ, E, A, zero, X, w), τ, x with w0F, hτ, xE)
+    rw (p2sFiberRow.value at Φ, X, E, A, w, τ, x with matrix, hτ, fibers, hx)
+    exact w0In with (τ, x), (pairIn with τ, hτ, x, hx)
+  have left := finiteRingProduct.congr at Φ, A, add, zero, neg, mul, one,
+    p2sFiberSums(Φ, X, E, A, add, zero, neg, mul, one, p2sZeroExt(Φ, E, A, zero, X, w)),
+    p2sOnFiberSums(Φ, X, E, A, add, zero, neg, mul, one, w) with ring, finite, leftF, leftF2, leftEq
+  have rightF := p2sPiProducts.function at Φ, X, E, A, add, zero, neg, mul, one,
+    p2sZeroExt(Φ, E, A, zero, X, w) with ring, finite, fibers, w0F
+  have rightF2 := p2sOnPiProducts.function at Φ, X, E, A, add, zero, neg, mul, one, w with ring,
+    finite, fibers, matrix
+  have finPi : Finite(p2sPiSet(Φ, X)) by
+    have finSpace := functionSpace.finite at Φ, E with finite, finiteE
+    apply Finite.subset with finSpace
+    intros f hf
+    have fE := p2s.piSet.function at Φ, X, E, f with fibers, hf
+    exact functionSpace.mem_iff.backward with fE
+  have rightEq : ∀ f ∈ p2sPiSet(Φ, X),
+      p2sPiProducts(Φ, X, E, A, add, zero, neg, mul, one, p2sZeroExt(Φ, E, A, zero, X, w))(f) =
+      p2sOnPiProducts(Φ, X, E, A, add, zero, neg, mul, one, w)(f) by
+    intros f hf
+    have fE := p2s.piSet.function at Φ, X, E, f with fibers, hf
+    obtain ⟨_, fX⟩ := p2sPiSet.membership.forward with hf
+    rw (p2sPiProducts.value at Φ, X, E, A, add, zero, neg, mul, one, p2sZeroExt(Φ, E, A, zero, X, w),
+      f with ring, finite, fibers, w0F, hf)
+    rw (p2sOnPiProducts.value at Φ, X, E, A, add, zero, neg, mul, one, w, f with ring, finite,
+      fibers, matrix, hf)
+    have p0 := pickedWeights.function at Φ, E, A, p2sZeroExt(Φ, E, A, zero, X, w), f with w0F, fE
+    have p1 := p2sFiberPick.function at Φ, X, E, A, w, f with matrix, hf, fibers
+    apply finiteRingProduct.congr at Φ, A, add, zero, neg, mul, one,
+      pickedWeights(Φ, E, A, p2sZeroExt(Φ, E, A, zero, X, w), f), p2sFiberPick(Φ, X, E, A, w, f)
+      with ring, finite, p0, p1
+    intros τ hτ
+    rw (pickedWeights.value at Φ, E, A, p2sZeroExt(Φ, E, A, zero, X, w), f, τ with w0F, fE, hτ)
+    rw (p2sFiberPick.value at Φ, X, E, A, w, f, τ with matrix, hf, fibers, hτ)
+    exact w0In with (τ, f(τ)), (pairIn with τ, hτ, f(τ), (fX with τ, hτ))
+  have right := finiteRingSum.congr at p2sPiSet(Φ, X), A, add, zero, neg, mul, one,
+    p2sPiProducts(Φ, X, E, A, add, zero, neg, mul, one, p2sZeroExt(Φ, E, A, zero, X, w)),
+    p2sOnPiProducts(Φ, X, E, A, add, zero, neg, mul, one, w) with ring, finPi, rightF, rightF2,
+    rightEq
+  rw [← left, main, right]
+
+-- The union of finitely many finite fibers is finite.
+defgraph p2sFiberMap (Φ X : Set) (τ ∈ Φ) : p2sFibers(Φ, X) := X(τ)
+proof
+  simp [p2sFibers]
+
+theorem p2s.fibers.finite (Φ X : Set)
+  requires finite : Finite(Φ)
+  requires fibers : ∀ τ ∈ Φ, Finite(X(τ))
+  shows Finite(⋃(p2sFibers(Φ, X)))
+proof
+  have fF := p2sFiberMap.function at Φ, X
+  have refl : Φ ⊆ Φ by
+    intros x hx
+    exact hx
+  have img := Finite.function_image at Φ, p2sFibers(Φ, X), p2sFiberMap(Φ, X), Φ with fF, finite,
+    refl
+  have same : functionImage(p2sFiberMap(Φ, X), Φ, p2sFibers(Φ, X)) = p2sFibers(Φ, X) by
+    ext y
+    constructor
+    . intro hy
+      obtain ⟨yIn, _⟩ := functionImage.membership.forward with hy
+      exact yIn
+    . intro hy
+      apply functionImage.membership.backward
+      refine ⟨hy, ?_⟩
+      simp [p2sFibers] at hy
+      obtain ⟨τ, hτ, eq⟩ := hy
+      refine ⟨τ, hτ, ?_⟩
+      rw (p2sFiberMap.value at Φ, X, τ with hτ)
+      rw eq
+  rw same at img
+  apply Finite.big_union with img
+  intros S hS
+  simp [p2sFibers] at hS
+  obtain ⟨τ, hτ, eq⟩ := hS
+  rw ← eq
+  exact fibers with τ, hτ
+
+-- vecDot over ℂ as a ring sum of the products v(j) u(j).
+defgraph p2sMulTerms (n v u : Set) (j ∈ n) : complexCarrier := complexMul(v(j), u(j))
+requires hv : v : n → complexCarrier
+requires hu : u : n → complexCarrier
+proof
+  have vj := FunctionBetween.apply_closed with hv, member
+  have uj := FunctionBetween.apply_closed with hu, member
+  typecheck
+
+theorem p2s.vecDot.sum (n v u : Set)
+  requires finite : Finite(n)
+  requires hv : v : n → complexCarrier
+  requires hu : u : n → complexCarrier
+  shows vecDot(complexRing, n, v, u) = finiteRingSum(n, complexCarrier, complexAdd, complexZero,
+    complexNeg, complexMul, complexOne, p2sMulTerms(n, v, u))
+proof
+  have comm := complexRing.comm_ring
+  have ringC := p2s.complex.comm_ring
+  have hvR : v ∈ functionSpace(n, Ring.carrier(complexRing)) by
+    rw complexRing.carrierOf
+    exact functionSpace.mem_iff.backward with hv
+  have huR : u ∈ functionSpace(n, Ring.carrier(complexRing)) by
+    rw complexRing.carrierOf
+    exact functionSpace.mem_iff.backward with hu
+  have tF := vecDotTerms.function_of at complexRing, n, v, u with comm, hvR, huR
+  have mF := p2sMulTerms.function at n, v, u with hv, hu
+  unfold vecDot
+  rw [complexRing.carrierOf, complexRing.addOf, complexRing.zeroOf, complexRing.negOf,
+    complexRing.mulOf, complexRing.oneOf]
+  rw complexRing.carrierOf at tF
+  apply finiteRingSum.congr at n, complexCarrier, complexAdd, complexZero, complexNeg, complexMul,
+    complexOne, vecDotTerms(complexRing, n, v, u), p2sMulTerms(n, v, u) with ringC, finite, tF, mF
+  intros j hj
+  rw (vecDotTerms.at at complexRing, n, v, u, j with comm, hvR, huR, hj)
+  rw (p2sMulTerms.value at n, v, u, j with hv, hu, hj)
+  rw complexRing.mulOf
+
+-- Section: M M2 = 1
+-- The weights A_τ(w_τ, x) A2_τ(x, w2_τ) on the fibers x ∈ I_τ.
+defgraph p2sKron (P D V p I W w w2 : Set)
+    (q ∈ p2sFiberPairs(dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), I)), I)) : complexCarrier :=
+  complexMul(p2sBesselA(P, D, fst(q), I(fst(q)), W(fst(q)))((
+      p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(fst(q)), snd(q))),
+    p2sBesselA2(P, D, fst(q), I(fst(q)), W(fst(q)))((snd(q),
+      p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w2)(fst(q)))))
+requires hdata : Data(P, D)
+requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+requires hw : w ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))
+requires hw2 : w2 ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))
+proof
+  obtain ⟨qIn, cond⟩ := p2sFiberPairs.membership.forward with member
+  obtain ⟨_, τ, hτ, x, _, shape⟩ := product.membership.forward with qIn
+  rw [shape, fst.pair, snd.pair]
+  rw [shape, fst.pair, snd.pair] at cond
+  obtain ⟨AIn, A2In, _, _, _⟩ := p2s.besselPair.chosen at P, D, V, p, τ, I(τ), W(τ) with
+    (bessel with τ, hτ)
+  have AF := functionSpace.mem_iff.forward with AIn
+  have A2F := functionSpace.mem_iff.forward with A2In
+  have wτ := p2s.split.at at P, D, w, τ with hdata, hw, hτ
+  have w2τ := p2s.split.at at P, D, w2, τ with hdata, hw2, hτ
+  have p1 := product.pair at p2sWeylSplit(dataPhi(P, D), fillingX0(D),
+    columnCountsOnPhi(P, D))(w)(τ), x, fillingWeylIndexAt(P, D, τ), I(τ) with wτ, cond
+  have p2 := product.pair at x, p2sWeylSplit(dataPhi(P, D), fillingX0(D),
+    columnCountsOnPhi(P, D))(w2)(τ), I(τ), fillingWeylIndexAt(P, D, τ) with cond, w2τ
+  have v1 := FunctionBetween.apply_closed with AF, p1
+  have v2 := FunctionBetween.apply_closed with A2F, p2
+  typecheck
+
+-- At one place: Σ_{x ∈ I_τ} A_τ(u, x) A2_τ(x, u2) = 1(u, u2).
+theorem p2s.kron.place_sum (P D V p I W w w2 τ : Set)
+  requires hdata : Data(P, D)
+  requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+  requires hw : w ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))
+  requires hw2 : w2 ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))
+  requires hτ : τ ∈ dataPhi(P, D)
+  shows finiteRingSum(I(τ), complexCarrier, complexAdd, complexZero, complexNeg, complexMul,
+      complexOne, p2sFiberRow(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier,
+        p2sKron(P, D, V, p, I, W, w, w2), τ)) =
+    matOne(complexRing, fillingWeylIndexAt(P, D, τ))((
+      p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ),
+      p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w2)(τ)))
+proof
+  have comm := complexRing.comm_ring
+  have ringC := p2s.complex.comm_ring
+  have besselτ := bessel with τ, hτ
+  have besselCopy := besselτ
+  obtain ⟨finI, _, _⟩ := besselCopy
+  obtain ⟨AIn, A2In, mul1, _, _⟩ := p2s.besselPair.chosen at P, D, V, p, τ, I(τ), W(τ) with
+    besselτ
+  have wτ := p2s.split.at at P, D, w, τ with hdata, hw, hτ
+  have w2τ := p2s.split.at at P, D, w2, τ with hdata, hw2, hτ
+  have fibers : ∀ σ ∈ dataPhi(P, D), I(σ) ⊆ ⋃(p2sFibers(dataPhi(P, D), I)) by
+    intros σ hσ
+    apply union.subset_of_member
+    simp [p2sFibers]
+  have kF := p2sKron.function at P, D, V, p, I, W, w, w2 with hdata, bessel, hw, hw2
+  have AR : p2sBesselA(P, D, τ, I(τ), W(τ)) ∈
+      matrixSpace(complexRing, fillingWeylIndexAt(P, D, τ), I(τ)) by
+    rw [matrixSpace.eq, complexRing.carrierOf]
+    exact AIn
+  have A2R : p2sBesselA2(P, D, τ, I(τ), W(τ)) ∈
+      matrixSpace(complexRing, I(τ), fillingWeylIndexAt(P, D, τ)) by
+    rw [matrixSpace.eq, complexRing.carrierOf]
+    exact A2In
+  have entry := matMul.entry at complexRing, fillingWeylIndexAt(P, D, τ), I(τ),
+    fillingWeylIndexAt(P, D, τ), p2sBesselA(P, D, τ, I(τ), W(τ)),
+    p2sBesselA2(P, D, τ, I(τ), W(τ)),
+    p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ),
+    p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w2)(τ)
+    with comm, finI, AR, A2R, wτ, w2τ
+  rw mul1 at entry
+  rw entry
+  have rowS := matRow.space at complexRing, fillingWeylIndexAt(P, D, τ), I(τ),
+    p2sBesselA(P, D, τ, I(τ), W(τ)),
+    p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ) with comm, AR, wτ
+  have colS := matCol.space at complexRing, I(τ), fillingWeylIndexAt(P, D, τ),
+    p2sBesselA2(P, D, τ, I(τ), W(τ)),
+    p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w2)(τ) with comm, A2R, w2τ
+  rw complexRing.carrierOf at rowS
+  rw complexRing.carrierOf at colS
+  have rowF := functionSpace.mem_iff.forward with rowS
+  have colF := functionSpace.mem_iff.forward with colS
+  rw (p2s.vecDot.sum at I(τ), matRow(complexRing, I(τ), p2sBesselA(P, D, τ, I(τ), W(τ)),
+      p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ)),
+    matCol(complexRing, I(τ), p2sBesselA2(P, D, τ, I(τ), W(τ)),
+      p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w2)(τ))
+    with finI, rowF, colF)
+  have fF := p2sFiberRow.function at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)),
+    complexCarrier, p2sKron(P, D, V, p, I, W, w, w2), τ with kF, hτ, fibers
+  have mF := p2sMulTerms.function at I(τ), matRow(complexRing, I(τ),
+      p2sBesselA(P, D, τ, I(τ), W(τ)),
+      p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ)),
+    matCol(complexRing, I(τ), p2sBesselA2(P, D, τ, I(τ), W(τ)),
+      p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w2)(τ)) with rowF, colF
+  apply finiteRingSum.congr at I(τ), complexCarrier, complexAdd, complexZero, complexNeg,
+    complexMul, complexOne, p2sFiberRow(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)),
+      complexCarrier, p2sKron(P, D, V, p, I, W, w, w2), τ),
+    p2sMulTerms(I(τ), matRow(complexRing, I(τ), p2sBesselA(P, D, τ, I(τ), W(τ)),
+        p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ)),
+      matCol(complexRing, I(τ), p2sBesselA2(P, D, τ, I(τ), W(τ)),
+        p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w2)(τ)))
+    with ringC, finI, fF, mF
+  intros x hx
+  have xE := (fibers with τ, hτ) with x, hx
+  have pairIn : (τ, x) ∈ p2sFiberPairs(dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), I)), I) by
+    apply p2sFiberPairs.membership.backward
+    refine ⟨(product.pair at τ, x, dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), I)) with hτ, xE), ?_⟩
+    simp [fst.pair, snd.pair]
+  rw (p2sFiberRow.value at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier,
+    p2sKron(P, D, V, p, I, W, w, w2), τ, x with kF, hτ, fibers, hx)
+  rw (p2sKron.value at P, D, V, p, I, W, w, w2, (τ, x) with hdata, bessel, hw, hw2, pairIn)
+  rw (p2sMulTerms.value at I(τ), matRow(complexRing, I(τ), p2sBesselA(P, D, τ, I(τ), W(τ)),
+      p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ)),
+    matCol(complexRing, I(τ), p2sBesselA2(P, D, τ, I(τ), W(τ)),
+      p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w2)(τ)), x
+    with rowF, colF, hx)
+  rw (matRow.at at complexRing, fillingWeylIndexAt(P, D, τ), I(τ),
+    p2sBesselA(P, D, τ, I(τ), W(τ)),
+    p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ), x
+    with comm, AR, wτ, hx)
+  rw (matCol.at at complexRing, I(τ), fillingWeylIndexAt(P, D, τ),
+    p2sBesselA2(P, D, τ, I(τ), W(τ)), x,
+    p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w2)(τ)
+    with comm, A2R, hx, w2τ)
+  simp [fst.pair, snd.pair]
+
+-- The column numbers on Φ are a function Φ × ℕ → ℕ (as
+-- tkA2.columnCountsOnPhi_function of GRH.Proof.Filling.tkH4ColumnForms, which
+-- imports GRH.Proof.Filling.PoincareSeries; copied with its helpers).
+theorem p2s.cc.union_natural (S v : Set)
+  requires sub : ∀ x ∈ S, x ∈ ℕ
+  requires const : ∀ x ∈ S, x = v
+  shows ⋃(S) ∈ ℕ
+proof
+  by_cases some : ∃ a, a ∈ S
+  . obtain ⟨a, aIn⟩ := some
+    have aNat := sub with a, aIn
+    apply tkD.union_member
+    witness a
+    refine ⟨aNat, aIn, ?_⟩
+    intros x hx
+    have xv := const with x, hx
+    have av := const with a, aIn
+    rw [xv, av]
+  . have empty : S = ∅
+      ext y
+      constructor
+      . intro hy
+        exfalso
+        exact some with ⟨y, hy⟩
+      . intro hy
+        simp at hy
+    rw [empty, union.empty]
+    typecheck
+
+-- LiveSum.lean, Data.κ τ h is a natural number: at most one case of the
+-- definition holds, and it fixes the value.
+theorem p2s.cc.columnCount_natural (P D τ : Set, h : Nat)
+  shows columnCount(P, D, τ, h) ∈ ℕ
+proof
+  unfold columnCount
+  by_cases one : h = (1:N)
+  . by_cases top : τ ∈ tops(P, D)
+    . have sub : ∀ x ∈ columnCount.family(P, D, τ, h), x ∈ ℕ
+        intros x hx
+        have hx2 := columnCount.family.membership.forward with hx
+        exact hx2.left
+      have const : ∀ x ∈ columnCount.family(P, D, τ, h),
+          x = dataA(P, D)
+        intros x hx
+        have hx2 := columnCount.family.membership.forward with hx
+        tauto
+      exact p2s.cc.union_natural with sub, const
+    . have sub : ∀ x ∈ columnCount.family(P, D, τ, h), x ∈ ℕ
+        intros x hx
+        have hx2 := columnCount.family.membership.forward with hx
+        exact hx2.left
+      have const : ∀ x ∈ columnCount.family(P, D, τ, h),
+          x = (0:N)
+        intros x hx
+        have hx2 := columnCount.family.membership.forward with hx
+        tauto
+      exact p2s.cc.union_natural with sub, const
+  . by_cases low : h = dataK(D)
+    . have sub : ∀ x ∈ columnCount.family(P, D, τ, h), x ∈ ℕ
+        intros x hx
+        have hx2 := columnCount.family.membership.forward with hx
+        exact hx2.left
+      have const : ∀ x ∈ columnCount.family(P, D, τ, h),
+          x = sub(weight(P, D, 1, τ), quotientNat(add(add(dataK(D), dataT(D)), 1), 2))
+        intros x hx
+        have hx2 := columnCount.family.membership.forward with hx
+        tauto
+      exact p2s.cc.union_natural with sub, const
+    . by_cases step : dataK(D) < h ∧ add(dataT(D), 1) ∣ sub(h, dataK(D))
+      . have sub : ∀ x ∈ columnCount.family(P, D, τ, h), x ∈ ℕ
+          intros x hx
+          have hx2 := columnCount.family.membership.forward with hx
+          exact hx2.left
+        have const : ∀ x ∈ columnCount.family(P, D, τ, h),
+            x = sub(dataH(D), add(dataT(D), 1))
+          intros x hx
+          have hx2 := columnCount.family.membership.forward with hx
+          tauto
+        exact p2s.cc.union_natural with sub, const
+      . have sub : ∀ x ∈ columnCount.family(P, D, τ, h), x ∈ ℕ
+          intros x hx
+          have hx2 := columnCount.family.membership.forward with hx
+          exact hx2.left
+        have const : ∀ x ∈ columnCount.family(P, D, τ, h),
+            x = (0:N)
+          intros x hx
+          have hx2 := columnCount.family.membership.forward with hx
+          tauto
+        exact p2s.cc.union_natural with sub, const
+
+-- The family κ read on Φ × ℕ is a function to ℕ.
+theorem p2s.columnCounts.function (P D : Set)
+  requires data : Data(P, D)
+  shows FunctionBetween(columnCountsOnPhi(P, D), dataPhi(P, D) × ℕ, ℕ)
+proof
+  have functional : ∀ x, ∀ y, ∀ z, (x, y) ∈ columnCountsOnPhi(P, D) →
+      (x, z) ∈ columnCountsOnPhi(P, D) → y = z
+    intros x y z hy hz
+    obtain ⟨q, hq, yEq⟩ := columnCountsOnPhi.membership.forward with hy
+    obtain ⟨r, hr, zEq⟩ := columnCountsOnPhi.membership.forward with hz
+    obtain ⟨qx, yy⟩ := orderedPair.injective with yEq
+    obtain ⟨rx, zz⟩ := orderedPair.injective with zEq
+    obtain ⟨qaPlace, _⟩ := product.member_parts with hq
+    obtain ⟨raPlace, _⟩ := product.member_parts with hr
+    have same : (placeEmbeddingE(P, D.s, fst(q)), snd(q)) =
+        (placeEmbeddingE(P, D.s, fst(r)), snd(r)) by
+      rw [qx, rx]
+    obtain ⟨embeddings, seconds⟩ := orderedPair.injective with same
+    have firsts := tkD.placeEmbedding_injective with data, qaPlace, raPlace,
+      embeddings
+    rw [← yy, ← zz, firsts, seconds]
+  have shape : ∀ p ∈ columnCountsOnPhi(P, D), ∃ x ∈ dataPhi(P, D) × ℕ,
+      ∃ y ∈ ℕ, p = (x, y)
+    intros p hp
+    obtain ⟨q, hq, pEq⟩ := columnCountsOnPhi.membership.forward with hp
+    obtain ⟨aIn, second⟩ := product.member_parts with hq
+    have value := p2s.cc.columnCount_natural at P, D, fst(q), snd(q) with second
+    have embedding : placeEmbeddingE(P, D.s, fst(q)) ∈ dataPhi(P, D)
+      unfold dataPhi
+      apply cmTypeE.membership.backward
+      unfold dataPlaces at aIn
+      exact ⟨fst(q), aIn, rfl⟩
+    have point : (placeEmbeddingE(P, D.s, fst(q)), snd(q)) ∈ dataPhi(P, D) × ℕ :=
+      product.pair with embedding, second
+    rw ← pEq
+    exact ⟨(placeEmbeddingE(P, D.s, fst(q)), snd(q)), point,
+      columnCount(P, D, fst(q), snd(q)), value, rfl⟩
+  have total : ∀ x ∈ dataPhi(P, D) × ℕ, ∃ y ∈ ℕ, (x, y) ∈ columnCountsOnPhi(P, D)
+    intros x hx
+    obtain ⟨_, σ, σIn, i, iIn, xShape⟩ := product.membership.forward with hx
+    unfold dataPhi at σIn
+    obtain ⟨k, hk, σEq⟩ := cmTypeE.membership.forward with σIn
+    have hkPlace : k ∈ dataPlaces(P, D)
+      unfold dataPlaces
+      exact hk
+    have q : (k, i) ∈ dataPlaces(P, D) × ℕ := product.pair with hkPlace, iIn
+    have value := p2s.cc.columnCount_natural at P, D, k, i with iIn
+    have edge : ((placeEmbeddingE(P, D.s, fst((k, i))), snd((k, i))),
+        columnCount(P, D, fst((k, i)), snd((k, i)))) ∈ columnCountsOnPhi(P, D) :=
+      columnCountsOnPhi.membership.backward with ⟨(k, i), q, rfl⟩
+    rw [fst.pair, snd.pair] at edge
+    rw [xShape, ← σEq]
+    exact ⟨columnCount(P, D, k, i), value, edge⟩
+  exact FunctionBetween.of_graph with shape, functional, total
+
+-- Finiteness of the index sets of the tensor.
+theorem p2s.tensor.finite (P D V p I W : Set)
+  requires hdata : Data(P, D)
+  requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+  shows Finite(dataPhi(P, D)) ∧ Finite(⋃(p2sFibers(dataPhi(P, D), I))) ∧
+    (∀ σ ∈ dataPhi(P, D), I(σ) ⊆ ⋃(p2sFibers(dataPhi(P, D), I))) ∧
+    Finite(p2sPiSet(dataPhi(P, D), I)) ∧
+    Finite(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))) ∧
+    Finite(⋃(p2sFibers(dataPhi(P, D),
+      p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))))) ∧
+    (∀ σ ∈ dataPhi(P, D),
+      p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(σ) ⊆
+        ⋃(p2sFibers(dataPhi(P, D),
+          p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))))
+proof
+  have finΦ := p2s.dataPhi.finite with hdata
+  have finI : ∀ σ ∈ dataPhi(P, D), Finite(I(σ)) by
+    intros σ hσ
+    obtain ⟨fin, _⟩ := bessel with σ, hσ
+    exact fin
+  have finE := p2s.fibers.finite at dataPhi(P, D), I with finΦ, finI
+  have fibers : ∀ σ ∈ dataPhi(P, D), I(σ) ⊆ ⋃(p2sFibers(dataPhi(P, D), I)) by
+    intros σ hσ
+    apply union.subset_of_member
+    simp [p2sFibers]
+  have finPi : Finite(p2sPiSet(dataPhi(P, D), I)) by
+    have finSpace := functionSpace.finite at dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), I)) with
+      finΦ, finE
+    apply Finite.subset with finSpace
+    intros f hf
+    obtain ⟨fSpace, _⟩ := p2sPiSet.membership.forward with hf
+    exact fSpace
+  obtain ⟨finX, _, _⟩ := p2s.fillingX0.facts with hdata
+  have sB := p2s.weylSplit.bijective at dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)
+    with finX
+  have counts := p2s.columnCounts.function with hdata
+  have cardX : cardinality(fillingX0(D)) ∈ ℕ by
+    have cN := cardinality.nat at fillingX0(D) with finX
+    typecheck
+  have finBoxesΦ := l4n.weylBoxes.finite at dataPhi(P, D), cardinality(fillingX0(D)),
+    columnCountsOnPhi(P, D) with finΦ, cardX, counts
+  have finK : ∀ σ ∈ dataPhi(P, D),
+      Finite(p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(σ)) by
+    intros σ hσ
+    rw (p2sPlaceIndexFn.value at dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D), σ with hσ)
+    have sub := p2s.weylBoxes.place_subset at dataPhi(P, D), cardinality(fillingX0(D)),
+      columnCountsOnPhi(P, D), σ with hσ
+    have finBoxes := Finite.subset with finBoxesΦ, sub
+    have finSpace := functionSpace.finite at weylBoxes({σ}, cardinality(fillingX0(D)),
+      columnCountsOnPhi(P, D)), fillingX0(D) with finBoxes, finX
+    apply Finite.subset with finSpace
+    intros j hj
+    obtain ⟨jSpace, _⟩ := weylIndexSet.membership.forward with hj
+    exact jSpace
+  have finWI := l4n.weylIndexSet.finite at dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)
+    with finΦ, finX, counts
+  have finEK := p2s.fibers.finite at dataPhi(P, D),
+    p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)) with finΦ, finK
+  have fibersK : ∀ σ ∈ dataPhi(P, D),
+      p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(σ) ⊆
+        ⋃(p2sFibers(dataPhi(P, D),
+          p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))) by
+    intros σ hσ
+    apply union.subset_of_member
+    simp [p2sFibers]
+  exact ⟨finΦ, finE, fibers, finPi, finWI, finEK, fibersK⟩
+
+-- p2sTensorM(P, D, V, p, I, W) p2sTensorM2(P, D, V, p, I, W) = 1 on the Weyl index (Fits.weylBesselEquiv, the inverse).
+theorem p2s.tensorM.mul_right (P D V p I W : Set)
+  requires hdata : Data(P, D)
+  requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+  shows matMul(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM(P, D, V, p, I, W), p2sTensorM2(P, D, V, p, I, W)) = matOne(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))
+proof
+  have comm := complexRing.comm_ring
+  have ringC := p2s.complex.comm_ring
+  obtain ⟨finΦ, finE, fibers, finC, finWI, _, _⟩ := p2s.tensor.finite at P, D, V, p, I, W
+    with hdata, bessel
+  have MF := p2sTensorM.function at P, D, V, p, I, W with hdata, bessel
+  have M2F := p2sTensorM2.function at P, D, V, p, I, W with hdata, bessel
+  have MR : p2sTensorM(P, D, V, p, I, W) ∈ matrixSpace(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I)) by
+    rw [matrixSpace.eq, complexRing.carrierOf]
+    exact functionSpace.mem_iff.backward with MF
+  have M2R : p2sTensorM2(P, D, V, p, I, W) ∈ matrixSpace(complexRing, p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))) by
+    rw [matrixSpace.eq, complexRing.carrierOf]
+    exact functionSpace.mem_iff.backward with M2F
+  have prodIn := matMul.mem at complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM(P, D, V, p, I, W), p2sTensorM2(P, D, V, p, I, W) with comm, finC, MR, M2R
+  have oneIn := matOne.mem_of at complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)) with comm
+  apply (matrixSpace.ext at complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), matMul(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM(P, D, V, p, I, W), p2sTensorM2(P, D, V, p, I, W)),
+    matOne(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))) with comm, prodIn, oneIn).backward
+  intros w hw w2 hw2
+  rw (matMul.entry at complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM(P, D, V, p, I, W), p2sTensorM2(P, D, V, p, I, W), w, w2 with comm, finC, MR, M2R, hw, hw2)
+  have rowS := matRow.space at complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), w with comm, MR, hw
+  have colS := matCol.space at complexRing, p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM2(P, D, V, p, I, W), w2 with comm, M2R, hw2
+  rw complexRing.carrierOf at rowS
+  rw complexRing.carrierOf at colS
+  have rowF := functionSpace.mem_iff.forward with rowS
+  have colF := functionSpace.mem_iff.forward with colS
+  rw (p2s.vecDot.sum at p2sPiSet(dataPhi(P, D), I), matRow(complexRing, p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), w), matCol(complexRing, p2sPiSet(dataPhi(P, D), I), p2sTensorM2(P, D, V, p, I, W), w2)
+    with finC, rowF, colF)
+  have kF := p2sKron.function at P, D, V, p, I, W, w, w2 with hdata, bessel, hw, hw2
+  have mF := p2sMulTerms.function at p2sPiSet(dataPhi(P, D), I), matRow(complexRing, p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), w), matCol(complexRing, p2sPiSet(dataPhi(P, D), I), p2sTensorM2(P, D, V, p, I, W), w2)
+    with rowF, colF
+  have piF := p2sOnPiProducts.function at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron(P, D, V, p, I, W, w, w2) with ringC, finΦ, fibers, kF
+  have terms : ∀ i ∈ p2sPiSet(dataPhi(P, D), I), p2sMulTerms(p2sPiSet(dataPhi(P, D), I), matRow(complexRing, p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), w), matCol(complexRing, p2sPiSet(dataPhi(P, D), I), p2sTensorM2(P, D, V, p, I, W), w2))(i) =
+      p2sOnPiProducts(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron(P, D, V, p, I, W, w, w2))(i) by
+    intros i hi
+    rw (p2sMulTerms.value at p2sPiSet(dataPhi(P, D), I), matRow(complexRing, p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), w), matCol(complexRing, p2sPiSet(dataPhi(P, D), I), p2sTensorM2(P, D, V, p, I, W), w2), i
+      with rowF, colF, hi)
+    rw (matRow.at at complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), w, i with comm, MR, hw, hi)
+    rw (matCol.at at complexRing, p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM2(P, D, V, p, I, W), i, w2 with comm, M2R, hi, hw2)
+    have q1 := product.pair at w, i, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I) with hw, hi
+    have q2 := product.pair at i, w2, p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)) with hi, hw2
+    rw (p2sTensorM.value at P, D, V, p, I, W, (w, i) with hdata, bessel, q1)
+    rw (p2sTensorM2.value at P, D, V, p, I, W, (i, w2) with hdata, bessel, q2)
+    simp [fst.pair, snd.pair]
+    rw (p2sOnPiProducts.value at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron(P, D, V, p, I, W, w, w2), i with ringC, finΦ, fibers, kF, hi)
+    have f1 := p2sMFactors.function at P, D, V, p, I, W, w, i with hdata, bessel, hw, hi
+    have f2 := p2sM2Factors.function at P, D, V, p, I, W, i, w2 with hdata, bessel, hw2, hi
+    have f3 := p2sFiberPick.function at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, p2sKron(P, D, V, p, I, W, w, w2), i with kF, hi, fibers
+    obtain ⟨_, iX⟩ := p2sPiSet.membership.forward with hi
+    have prodMul := finiteRingProduct.mul at dataPhi(P, D), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sMFactors(P, D, V, p, I, W, w, i),
+      p2sM2Factors(P, D, V, p, I, W, i, w2), p2sFiberPick(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, p2sKron(P, D, V, p, I, W, w, w2), i)
+      with ringC, finΦ, f1, f2, f3
+    have eqs : ∀ τ ∈ dataPhi(P, D), p2sFiberPick(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, p2sKron(P, D, V, p, I, W, w, w2), i)(τ) =
+        complexMul(p2sMFactors(P, D, V, p, I, W, w, i)(τ), p2sM2Factors(P, D, V, p, I, W, i, w2)(τ)) by
+      intros τ hτ
+      have iτ := iX with τ, hτ
+      have iE := (fibers with τ, hτ) with i(τ), iτ
+      have pairIn : (τ, i(τ)) ∈ p2sFiberPairs(dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), I)), I) by
+        apply p2sFiberPairs.membership.backward
+        refine ⟨(product.pair at τ, i(τ), dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), I)) with hτ, iE), ?_⟩
+        simp [fst.pair, snd.pair]
+      rw (p2sFiberPick.value at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, p2sKron(P, D, V, p, I, W, w, w2), i, τ with kF, hi, fibers, hτ)
+      rw (p2sKron.value at P, D, V, p, I, W, w, w2, (τ, i(τ)) with hdata, bessel, hw, hw2, pairIn)
+      rw (p2sMFactors.value at P, D, V, p, I, W, w, i, τ with hdata, bessel, hw, hi, hτ)
+      rw (p2sM2Factors.value at P, D, V, p, I, W, i, w2, τ with hdata, bessel, hw2, hi, hτ)
+      simp [fst.pair, snd.pair]
+    have mulEq := prodMul with eqs
+    rw mulEq
+  rw (finiteRingSum.congr at p2sPiSet(dataPhi(P, D), I), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sMulTerms(p2sPiSet(dataPhi(P, D), I), matRow(complexRing, p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), w),
+    matCol(complexRing, p2sPiSet(dataPhi(P, D), I), p2sTensorM2(P, D, V, p, I, W), w2)), p2sOnPiProducts(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron(P, D, V, p, I, W, w, w2)) with ringC, finC, mF, piF,
+    terms)
+  rw ← (p2s.prod_sum_pi_on at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron(P, D, V, p, I, W, w, w2) with ringC, finΦ, finE, fibers, kF)
+  have sumsF := p2sOnFiberSums.function at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron(P, D, V, p, I, W, w, w2) with ringC, finE, fibers, kF
+  have places : ∀ τ ∈ dataPhi(P, D), p2sOnFiberSums(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron(P, D, V, p, I, W, w, w2))(τ) =
+      matOne(complexRing, fillingWeylIndexAt(P, D, τ))((p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w2)(τ))) by
+    intros τ hτ
+    rw (p2sOnFiberSums.value at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron(P, D, V, p, I, W, w, w2), τ with ringC, finE, fibers, kF, hτ)
+    exact p2s.kron.place_sum at P, D, V, p, I, W, w, w2, τ with hdata, bessel, hw, hw2, hτ
+  by_cases same : w = w2
+  . have oneEq := matOne.same at complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), w with comm, hw
+    have oneEq2 : matOne(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))((w, w2)) = complexOne by
+      rw ← same
+      rw [oneEq, complexRing.oneOf]
+    rw oneEq2
+    apply finiteRingProduct.one at dataPhi(P, D), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sOnFiberSums(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron(P, D, V, p, I, W, w, w2)) with ringC, finΦ,
+      sumsF
+    intros τ hτ
+    rw (places with τ, hτ)
+    rw ← same
+    have wτ := p2s.split.at at P, D, w, τ with hdata, hw, hτ
+    rw (matOne.same at complexRing, fillingWeylIndexAt(P, D, τ), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ) with comm, wτ)
+    rw complexRing.oneOf
+  . have some : ∃ τ ∈ dataPhi(P, D), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ) ≠ p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w2)(τ) by
+      by_contra none
+      apply same
+      obtain ⟨finX, _, _⟩ := p2s.fillingX0.facts with hdata
+      have sB := p2s.weylSplit.bijective at dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D) with finX
+      obtain ⟨inj, _⟩ := sB
+      obtain ⟨sF, injP⟩ := inj
+      have s1 := FunctionBetween.apply_closed with sF, hw
+      have s2 := FunctionBetween.apply_closed with sF, hw2
+      obtain ⟨s1Space, _⟩ := p2sPiSet.membership.forward with s1
+      obtain ⟨s2Space, _⟩ := p2sPiSet.membership.forward with s2
+      have s1F := functionSpace.mem_iff.forward with s1Space
+      have s2F := functionSpace.mem_iff.forward with s2Space
+      have eqSplit : p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w) = p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w2) by
+        apply FunctionBetween.ext with s1F, s2F
+        intros τ hτ
+        by_contra neq
+        exact none with ⟨τ, hτ, neq⟩
+      have r1 := FunctionBetween.relates_apply with sF, hw
+      have r2 := FunctionBetween.relates_apply with sF, hw2
+      rw ← eqSplit at r2
+      exact injP with w, hw, w2, hw2, p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w), s1, r1, r2
+    obtain ⟨τ, hτ, neq⟩ := some
+    have wτ := p2s.split.at at P, D, w, τ with hdata, hw, hτ
+    have w2τ := p2s.split.at at P, D, w2, τ with hdata, hw2, hτ
+    have zeroAt : p2sOnFiberSums(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron(P, D, V, p, I, W, w, w2))(τ) = complexZero by
+      rw (places with τ, hτ)
+      rw (matOne.other at complexRing, fillingWeylIndexAt(P, D, τ), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w2)(τ)
+        with comm, wτ, w2τ, neq)
+      rw complexRing.zeroOf
+    rw (matOne.other at complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), w, w2 with comm, hw, hw2, same)
+    rw complexRing.zeroOf
+    exact finiteRingProduct.zero_of_factor at dataPhi(P, D), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sOnFiberSums(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron(P, D, V, p, I, W, w, w2)), τ
+      with ringC, finΦ, sumsF, hτ, zeroAt
+
+-- Section: M2 M = 1
+-- The weights A2_τ(i_τ, u) A_τ(u, i2_τ) on the Weyl indices u at τ.
+defgraph p2sKron2 (P D V p I W i i2 : Set) (q ∈ p2sFiberPairs(dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))) : complexCarrier :=
+  complexMul(p2sBesselA2(P, D, fst(q), I(fst(q)), W(fst(q)))((i(fst(q)), snd(q))),
+    p2sBesselA(P, D, fst(q), I(fst(q)), W(fst(q)))((snd(q), i2(fst(q)))))
+requires hdata : Data(P, D)
+requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+requires hi : i ∈ p2sPiSet(dataPhi(P, D), I)
+requires hi2 : i2 ∈ p2sPiSet(dataPhi(P, D), I)
+proof
+  obtain ⟨qIn, cond⟩ := p2sFiberPairs.membership.forward with member
+  obtain ⟨_, τ, hτ, u, _, shape⟩ := product.membership.forward with qIn
+  rw [shape, fst.pair, snd.pair]
+  rw [shape, fst.pair, snd.pair] at cond
+  rw (p2sPlaceIndexFn.value at dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D), τ with hτ) at cond
+  have uAt : u ∈ fillingWeylIndexAt(P, D, τ) by
+    unfold fillingWeylIndexAt
+    exact cond
+  obtain ⟨AIn, A2In, _, _, _⟩ := p2s.besselPair.chosen at P, D, V, p, τ, I(τ), W(τ) with
+    (bessel with τ, hτ)
+  have AF := functionSpace.mem_iff.forward with AIn
+  have A2F := functionSpace.mem_iff.forward with A2In
+  obtain ⟨_, iX⟩ := p2sPiSet.membership.forward with hi
+  obtain ⟨_, i2X⟩ := p2sPiSet.membership.forward with hi2
+  have iτ := iX with τ, hτ
+  have i2τ := i2X with τ, hτ
+  have p1 := product.pair at i(τ), u, I(τ), fillingWeylIndexAt(P, D, τ) with iτ, uAt
+  have p2 := product.pair at u, i2(τ), fillingWeylIndexAt(P, D, τ), I(τ) with uAt, i2τ
+  have v1 := FunctionBetween.apply_closed with A2F, p1
+  have v2 := FunctionBetween.apply_closed with AF, p2
+  typecheck
+
+-- At one place: Σ_{u} A2_τ(i_τ, u) A_τ(u, i2_τ) = 1(i_τ, i2_τ).
+theorem p2s.kron2.place_sum (P D V p I W i i2 τ : Set)
+  requires hdata : Data(P, D)
+  requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+  requires hi : i ∈ p2sPiSet(dataPhi(P, D), I)
+  requires hi2 : i2 ∈ p2sPiSet(dataPhi(P, D), I)
+  requires hτ : τ ∈ dataPhi(P, D)
+  shows finiteRingSum(p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(τ), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sFiberRow(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, p2sKron2(P, D, V, p, I, W, i, i2), τ)) =
+    matOne(complexRing, I(τ))((i(τ), i2(τ)))
+proof
+  have comm := complexRing.comm_ring
+  have ringC := p2s.complex.comm_ring
+  have besselτ := bessel with τ, hτ
+  obtain ⟨AIn, A2In, _, mul2, _⟩ := p2s.besselPair.chosen at P, D, V, p, τ, I(τ), W(τ) with
+    besselτ
+  obtain ⟨_, _, _, _, finWI, finEK, fibersK⟩ := p2s.tensor.finite at P, D, V, p, I, W with hdata,
+    bessel
+  obtain ⟨_, iX⟩ := p2sPiSet.membership.forward with hi
+  obtain ⟨_, i2X⟩ := p2sPiSet.membership.forward with hi2
+  have iτ := iX with τ, hτ
+  have i2τ := i2X with τ, hτ
+  have kF := p2sKron2.function at P, D, V, p, I, W, i, i2 with hdata, bessel, hi, hi2
+  have atEq : p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(τ) = fillingWeylIndexAt(P, D, τ) by
+    rw (p2sPlaceIndexFn.value at dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D), τ with hτ)
+    unfold fillingWeylIndexAt
+    rfl
+  have finAt : Finite(fillingWeylIndexAt(P, D, τ)) by
+    rw ← atEq
+    exact Finite.subset with finEK, (fibersK with τ, hτ)
+  have AR : p2sBesselA(P, D, τ, I(τ), W(τ)) ∈
+      matrixSpace(complexRing, fillingWeylIndexAt(P, D, τ), I(τ)) by
+    rw [matrixSpace.eq, complexRing.carrierOf]
+    exact AIn
+  have A2R : p2sBesselA2(P, D, τ, I(τ), W(τ)) ∈
+      matrixSpace(complexRing, I(τ), fillingWeylIndexAt(P, D, τ)) by
+    rw [matrixSpace.eq, complexRing.carrierOf]
+    exact A2In
+  have entry := matMul.entry at complexRing, I(τ), fillingWeylIndexAt(P, D, τ), I(τ),
+    p2sBesselA2(P, D, τ, I(τ), W(τ)), p2sBesselA(P, D, τ, I(τ), W(τ)), i(τ), i2(τ)
+    with comm, finAt, A2R, AR, iτ, i2τ
+  rw mul2 at entry
+  rw entry
+  have rowS := matRow.space at complexRing, I(τ), fillingWeylIndexAt(P, D, τ),
+    p2sBesselA2(P, D, τ, I(τ), W(τ)), i(τ) with comm, A2R, iτ
+  have colS := matCol.space at complexRing, fillingWeylIndexAt(P, D, τ), I(τ),
+    p2sBesselA(P, D, τ, I(τ), W(τ)), i2(τ) with comm, AR, i2τ
+  rw complexRing.carrierOf at rowS
+  rw complexRing.carrierOf at colS
+  have rowF := functionSpace.mem_iff.forward with rowS
+  have colF := functionSpace.mem_iff.forward with colS
+  rw (p2s.vecDot.sum at fillingWeylIndexAt(P, D, τ), matRow(complexRing, fillingWeylIndexAt(P, D, τ), p2sBesselA2(P, D, τ, I(τ), W(τ)), i(τ)), matCol(complexRing, fillingWeylIndexAt(P, D, τ), p2sBesselA(P, D, τ, I(τ), W(τ)), i2(τ)) with finAt, rowF, colF)
+  have fF := p2sFiberRow.function at dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, p2sKron2(P, D, V, p, I, W, i, i2), τ with kF, hτ, fibersK
+  rw atEq at fF
+  have mF := p2sMulTerms.function at fillingWeylIndexAt(P, D, τ), matRow(complexRing, fillingWeylIndexAt(P, D, τ), p2sBesselA2(P, D, τ, I(τ), W(τ)), i(τ)), matCol(complexRing, fillingWeylIndexAt(P, D, τ), p2sBesselA(P, D, τ, I(τ), W(τ)), i2(τ)) with rowF, colF
+  rw atEq
+  apply finiteRingSum.congr at fillingWeylIndexAt(P, D, τ), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne,
+    p2sFiberRow(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, p2sKron2(P, D, V, p, I, W, i, i2), τ),
+    p2sMulTerms(fillingWeylIndexAt(P, D, τ), matRow(complexRing, fillingWeylIndexAt(P, D, τ), p2sBesselA2(P, D, τ, I(τ), W(τ)), i(τ)), matCol(complexRing, fillingWeylIndexAt(P, D, τ), p2sBesselA(P, D, τ, I(τ), W(τ)), i2(τ))) with ringC, finAt, fF, mF
+  intros u hu
+  have huK : u ∈ p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(τ) by
+    rw atEq
+    exact hu
+  have uE := (fibersK with τ, hτ) with u, huK
+  have pairIn : (τ, u) ∈ p2sFiberPairs(dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))) by
+    apply p2sFiberPairs.membership.backward
+    refine ⟨(product.pair at τ, u, dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))) with hτ, uE), ?_⟩
+    simp [fst.pair, snd.pair]
+  rw (p2sFiberRow.value at dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, p2sKron2(P, D, V, p, I, W, i, i2), τ, u with kF, hτ, fibersK, huK)
+  rw (p2sKron2.value at P, D, V, p, I, W, i, i2, (τ, u) with hdata, bessel, hi, hi2, pairIn)
+  rw (p2sMulTerms.value at fillingWeylIndexAt(P, D, τ), matRow(complexRing, fillingWeylIndexAt(P, D, τ), p2sBesselA2(P, D, τ, I(τ), W(τ)), i(τ)), matCol(complexRing, fillingWeylIndexAt(P, D, τ), p2sBesselA(P, D, τ, I(τ), W(τ)), i2(τ)), u with rowF, colF, hu)
+  rw (matRow.at at complexRing, I(τ), fillingWeylIndexAt(P, D, τ),
+    p2sBesselA2(P, D, τ, I(τ), W(τ)), i(τ), u with comm, A2R, iτ, hu)
+  rw (matCol.at at complexRing, fillingWeylIndexAt(P, D, τ), I(τ),
+    p2sBesselA(P, D, τ, I(τ), W(τ)), u, i2(τ) with comm, AR, hu, i2τ)
+  simp [fst.pair, snd.pair]
+
+-- M2 M = 1 on the Bessel coordinates.
+theorem p2s.tensorM.mul_left (P D V p I W : Set)
+  requires hdata : Data(P, D)
+  requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+  shows matMul(complexRing, p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), p2sTensorM2(P, D, V, p, I, W), p2sTensorM(P, D, V, p, I, W)) = matOne(complexRing, p2sPiSet(dataPhi(P, D), I))
+proof
+  have comm := complexRing.comm_ring
+  have ringC := p2s.complex.comm_ring
+  obtain ⟨finΦ, _, _, finC, finWI, finEK, fibersK⟩ := p2s.tensor.finite at P, D, V, p, I, W
+    with hdata, bessel
+  obtain ⟨finX, _, _⟩ := p2s.fillingX0.facts with hdata
+  have sB := p2s.weylSplit.bijective at dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D) with finX
+  have sF := p2sWeylSplit.function at dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D) with finX
+  have MF := p2sTensorM.function at P, D, V, p, I, W with hdata, bessel
+  have M2F := p2sTensorM2.function at P, D, V, p, I, W with hdata, bessel
+  have MR : p2sTensorM(P, D, V, p, I, W) ∈ matrixSpace(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I)) by
+    rw [matrixSpace.eq, complexRing.carrierOf]
+    exact functionSpace.mem_iff.backward with MF
+  have M2R : p2sTensorM2(P, D, V, p, I, W) ∈ matrixSpace(complexRing, p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))) by
+    rw [matrixSpace.eq, complexRing.carrierOf]
+    exact functionSpace.mem_iff.backward with M2F
+  have prodIn := matMul.mem at complexRing, p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), p2sTensorM2(P, D, V, p, I, W), p2sTensorM(P, D, V, p, I, W) with comm, finWI, M2R, MR
+  have oneIn := matOne.mem_of at complexRing, p2sPiSet(dataPhi(P, D), I) with comm
+  apply (matrixSpace.ext at complexRing, p2sPiSet(dataPhi(P, D), I), p2sPiSet(dataPhi(P, D), I), matMul(complexRing, p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), p2sTensorM2(P, D, V, p, I, W), p2sTensorM(P, D, V, p, I, W)),
+    matOne(complexRing, p2sPiSet(dataPhi(P, D), I)) with comm, prodIn, oneIn).backward
+  intros i hi i2 hi2
+  rw (matMul.entry at complexRing, p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), p2sTensorM2(P, D, V, p, I, W), p2sTensorM(P, D, V, p, I, W), i, i2 with comm, finWI, M2R, MR, hi, hi2)
+  have rowS := matRow.space at complexRing, p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM2(P, D, V, p, I, W), i with comm, M2R, hi
+  have colS := matCol.space at complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), i2 with comm, MR, hi2
+  rw complexRing.carrierOf at rowS
+  rw complexRing.carrierOf at colS
+  have rowF := functionSpace.mem_iff.forward with rowS
+  have colF := functionSpace.mem_iff.forward with colS
+  rw (p2s.vecDot.sum at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), matRow(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM2(P, D, V, p, I, W), i), matCol(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM(P, D, V, p, I, W), i2)
+    with finWI, rowF, colF)
+  have kF := p2sKron2.function at P, D, V, p, I, W, i, i2 with hdata, bessel, hi, hi2
+  have mF := p2sMulTerms.function at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), matRow(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM2(P, D, V, p, I, W), i),
+    matCol(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM(P, D, V, p, I, W), i2) with rowF, colF
+  have piF := p2sOnPiProducts.function at dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron2(P, D, V, p, I, W, i, i2) with ringC, finΦ, fibersK, kF
+  have terms : ∀ w ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sMulTerms(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), matRow(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM2(P, D, V, p, I, W), i),
+      matCol(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM(P, D, V, p, I, W), i2))(w) = p2sOnPiProducts(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron2(P, D, V, p, I, W, i, i2))(p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)) by
+    intros w hw
+    have sw := FunctionBetween.apply_closed with sF, hw
+    rw (p2sMulTerms.value at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), matRow(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM2(P, D, V, p, I, W), i), matCol(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM(P, D, V, p, I, W), i2), w
+      with rowF, colF, hw)
+    rw (matRow.at at complexRing, p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM2(P, D, V, p, I, W), i, w with comm, M2R, hi, hw)
+    rw (matCol.at at complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), w, i2 with comm, MR, hw, hi2)
+    have q1 := product.pair at i, w, p2sPiSet(dataPhi(P, D), I), weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)) with hi, hw
+    have q2 := product.pair at w, i2, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I) with hw, hi2
+    rw (p2sTensorM2.value at P, D, V, p, I, W, (i, w) with hdata, bessel, q1)
+    rw (p2sTensorM.value at P, D, V, p, I, W, (w, i2) with hdata, bessel, q2)
+    simp [fst.pair, snd.pair]
+    rw (p2sOnPiProducts.value at dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron2(P, D, V, p, I, W, i, i2), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w) with ringC, finΦ, fibersK, kF, sw)
+    have f1 := p2sM2Factors.function at P, D, V, p, I, W, i, w with hdata, bessel, hw, hi
+    have f2 := p2sMFactors.function at P, D, V, p, I, W, w, i2 with hdata, bessel, hw, hi2
+    have f3 := p2sFiberPick.function at dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, p2sKron2(P, D, V, p, I, W, i, i2), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w) with kF, sw, fibersK
+    obtain ⟨_, swX⟩ := p2sPiSet.membership.forward with sw
+    have prodMul := finiteRingProduct.mul at dataPhi(P, D), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sM2Factors(P, D, V, p, I, W, i, w),
+      p2sMFactors(P, D, V, p, I, W, w, i2), p2sFiberPick(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, p2sKron2(P, D, V, p, I, W, i, i2), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w))
+      with ringC, finΦ, f1, f2, f3
+    have eqs : ∀ τ ∈ dataPhi(P, D), p2sFiberPick(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, p2sKron2(P, D, V, p, I, W, i, i2), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w))(τ) =
+        complexMul(p2sM2Factors(P, D, V, p, I, W, i, w)(τ), p2sMFactors(P, D, V, p, I, W, w, i2)(τ)) by
+      intros τ hτ
+      have sτ := swX with τ, hτ
+      have sE := (fibersK with τ, hτ) with p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ), sτ
+      have pairIn : (τ, p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ)) ∈ p2sFiberPairs(dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))) by
+        apply p2sFiberPairs.membership.backward
+        refine ⟨(product.pair at τ, p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ), dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))) with hτ, sE), ?_⟩
+        simp [fst.pair, snd.pair]
+      rw (p2sFiberPick.value at dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, p2sKron2(P, D, V, p, I, W, i, i2), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w), τ with kF, sw, fibersK, hτ)
+      rw (p2sKron2.value at P, D, V, p, I, W, i, i2, (τ, p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ)) with hdata, bessel, hi, hi2,
+        pairIn)
+      rw (p2sM2Factors.value at P, D, V, p, I, W, i, w, τ with hdata, bessel, hw, hi, hτ)
+      rw (p2sMFactors.value at P, D, V, p, I, W, w, i2, τ with hdata, bessel, hw, hi2, hτ)
+      simp [fst.pair, snd.pair]
+    have mulEq := prodMul with eqs
+    rw mulEq
+  rw (finiteRingSum.reindex at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sMulTerms(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)),
+    matRow(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM2(P, D, V, p, I, W), i), matCol(complexRing, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sTensorM(P, D, V, p, I, W), i2)),
+    p2sOnPiProducts(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron2(P, D, V, p, I, W, i, i2)), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)) with ringC, finWI, mF, piF, sB, terms)
+  rw ← (p2s.prod_sum_pi_on at dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron2(P, D, V, p, I, W, i, i2) with ringC, finΦ, finEK, fibersK, kF)
+  have sumsF := p2sOnFiberSums.function at dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron2(P, D, V, p, I, W, i, i2) with ringC, finEK, fibersK, kF
+  have places : ∀ τ ∈ dataPhi(P, D), p2sOnFiberSums(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron2(P, D, V, p, I, W, i, i2))(τ) =
+      matOne(complexRing, I(τ))((i(τ), i2(τ))) by
+    intros τ hτ
+    rw (p2sOnFiberSums.value at dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron2(P, D, V, p, I, W, i, i2), τ with ringC, finEK, fibersK, kF, hτ)
+    exact p2s.kron2.place_sum at P, D, V, p, I, W, i, i2, τ with hdata, bessel, hi, hi2, hτ
+  obtain ⟨iSpace, iX⟩ := p2sPiSet.membership.forward with hi
+  obtain ⟨i2Space, i2X⟩ := p2sPiSet.membership.forward with hi2
+  by_cases same : i = i2
+  . have oneEq := matOne.same at complexRing, p2sPiSet(dataPhi(P, D), I), i with comm, hi
+    have oneEq2 : matOne(complexRing, p2sPiSet(dataPhi(P, D), I))((i, i2)) = complexOne by
+      rw ← same
+      rw [oneEq, complexRing.oneOf]
+    rw oneEq2
+    apply finiteRingProduct.one at dataPhi(P, D), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sOnFiberSums(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron2(P, D, V, p, I, W, i, i2)) with ringC, finΦ,
+      sumsF
+    intros τ hτ
+    rw (places with τ, hτ)
+    rw ← same
+    rw (matOne.same at complexRing, I(τ), i(τ) with comm, (iX with τ, hτ))
+    rw complexRing.oneOf
+  . have some : ∃ τ ∈ dataPhi(P, D), i(τ) ≠ i2(τ) by
+      by_contra none
+      apply same
+      have iF := functionSpace.mem_iff.forward with iSpace
+      have i2F := functionSpace.mem_iff.forward with i2Space
+      apply FunctionBetween.ext with iF, i2F
+      intros τ hτ
+      by_contra neq
+      exact none with ⟨τ, hτ, neq⟩
+    obtain ⟨τ, hτ, neq⟩ := some
+    have zeroAt : p2sOnFiberSums(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron2(P, D, V, p, I, W, i, i2))(τ) = complexZero by
+      rw (places with τ, hτ)
+      rw (matOne.other at complexRing, I(τ), i(τ), i2(τ) with comm, (iX with τ, hτ),
+        (i2X with τ, hτ), neq)
+      rw complexRing.zeroOf
+    rw (matOne.other at complexRing, p2sPiSet(dataPhi(P, D), I), i, i2 with comm, hi, hi2, same)
+    rw complexRing.zeroOf
+    exact finiteRingProduct.zero_of_factor at dataPhi(P, D), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sOnFiberSums(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), ⋃(p2sFibers(dataPhi(P, D), p2sPlaceIndexFn(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)))), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKron2(P, D, V, p, I, W, i, i2)), τ
+      with ringC, finΦ, sumsF, hτ, zeroAt
+
+-- Section: Exchanging sums
+-- Σ_e (Σ_d f(d) u(d, e)) g(e) = Σ_d f(d) (Σ_e u(d, e) g(e)) in ℂ.
+defgraph p2sLeftTerms (D E f u e : Set) (d ∈ D) : complexCarrier := complexMul(f(d), u((d, e)))
+requires hf : f : D → complexCarrier
+requires hu : u : D × E → complexCarrier
+requires he : e ∈ E
+proof
+  have fd := FunctionBetween.apply_closed with hf, member
+  have ude := FunctionBetween.apply_closed with hu, (product.pair at d, e, D, E with member, he)
+  typecheck
+
+defgraph p2sRightTerms (D E u g d : Set) (e ∈ E) : complexCarrier := complexMul(u((d, e)), g(e))
+requires hu : u : D × E → complexCarrier
+requires hg : g : E → complexCarrier
+requires hd : d ∈ D
+proof
+  have ge := FunctionBetween.apply_closed with hg, member
+  have ude := FunctionBetween.apply_closed with hu, (product.pair at d, e, D, E with hd, member)
+  typecheck
+
+defgraph p2sOuterTerms (D E f u g : Set) (e ∈ E) : complexCarrier :=
+  complexMul(finiteRingSum(D, complexCarrier, complexAdd, complexZero, complexNeg, complexMul,
+    complexOne, p2sLeftTerms(D, E, f, u, e)), g(e))
+requires finiteD : Finite(D)
+requires hf : f : D → complexCarrier
+requires hu : u : D × E → complexCarrier
+requires hg : g : E → complexCarrier
+proof
+  have lF := p2sLeftTerms.function at D, E, f, u, e with hf, hu, member
+  have s := finiteRingSum.closed at D, complexCarrier, complexAdd, complexZero, complexNeg,
+    complexMul, complexOne, p2sLeftTerms(D, E, f, u, e) with p2s.complex.comm_ring, finiteD, lF
+  have ge := FunctionBetween.apply_closed with hg, member
+  typecheck
+
+defgraph p2sInnerTerms (D E f u g : Set) (d ∈ D) : complexCarrier :=
+  complexMul(f(d), finiteRingSum(E, complexCarrier, complexAdd, complexZero, complexNeg, complexMul,
+    complexOne, p2sRightTerms(D, E, u, g, d)))
+requires finiteE : Finite(E)
+requires hf : f : D → complexCarrier
+requires hu : u : D × E → complexCarrier
+requires hg : g : E → complexCarrier
+proof
+  have rF := p2sRightTerms.function at D, E, u, g, d with hu, hg, member
+  have s := finiteRingSum.closed at E, complexCarrier, complexAdd, complexZero, complexNeg,
+    complexMul, complexOne, p2sRightTerms(D, E, u, g, d) with p2s.complex.comm_ring, finiteE, rF
+  have fd := FunctionBetween.apply_closed with hf, member
+  typecheck
+
+defgraph p2sTripleTerms (D E f u g : Set) (q ∈ D × E) : complexCarrier :=
+  complexMul(complexMul(f(fst(q)), u(q)), g(snd(q)))
+requires hf : f : D → complexCarrier
+requires hu : u : D × E → complexCarrier
+requires hg : g : E → complexCarrier
+proof
+  obtain ⟨_, d, hd, e, he, shape⟩ := product.membership.forward with member
+  rw [shape, fst.pair, snd.pair]
+  have fd := FunctionBetween.apply_closed with hf, hd
+  have ge := FunctionBetween.apply_closed with hg, he
+  have ude := FunctionBetween.apply_closed with hu, (product.pair at d, e, D, E with hd, he)
+  typecheck
+
+theorem p2s.sum.exchange (D E f u g : Set)
+  requires finiteD : Finite(D)
+  requires finiteE : Finite(E)
+  requires hf : f : D → complexCarrier
+  requires hu : u : D × E → complexCarrier
+  requires hg : g : E → complexCarrier
+  shows finiteRingSum(E, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne,
+      p2sOuterTerms(D, E, f, u, g)) =
+    finiteRingSum(D, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne,
+      p2sInnerTerms(D, E, f, u, g))
+proof
+  have ringC := p2s.complex.comm_ring
+  have tF := p2sTripleTerms.function at D, E, f, u, g with hf, hu, hg
+  have tT := transposedMatrix.function at D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g) with tF
+  have inter := finiteDoubleSum.interchange at D, E, complexCarrier, complexAdd, complexZero,
+    complexNeg, complexMul, complexOne, p2sTripleTerms(D, E, f, u, g) with ringC, finiteD, finiteE,
+    tF
+  unfold finiteDoubleSum at inter
+  have oF := p2sOuterTerms.function at D, E, f, u, g with finiteD, hf, hu, hg
+  have iF := p2sInnerTerms.function at D, E, f, u, g with finiteE, hf, hu, hg
+  have rowsD := finiteRowSums.function at D, E, complexCarrier, complexAdd, complexZero, complexNeg,
+    complexMul, complexOne, p2sTripleTerms(D, E, f, u, g) with ringC, finiteE, tF
+  have rowsE := finiteRowSums.function at E, D, complexCarrier, complexAdd, complexZero, complexNeg,
+    complexMul, complexOne, transposedMatrix(D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g))
+    with ringC, finiteD, tT
+  have outerEq : ∀ e ∈ E, p2sOuterTerms(D, E, f, u, g)(e) =
+      finiteRowSums(E, D, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne,
+        transposedMatrix(D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g)))(e) by
+    intros e he
+    have ge := FunctionBetween.apply_closed with hg, he
+    have lF := p2sLeftTerms.function at D, E, f, u, e with hf, hu, he
+    have wF := finiteRowWeights.function at E, D, complexCarrier,
+      transposedMatrix(D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g)), e with tT, he
+    rw (p2sOuterTerms.value at D, E, f, u, g, e with finiteD, hf, hu, hg, he)
+    rw (finiteRowSums.value at E, D, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne,
+      transposedMatrix(D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g)), e with ringC, finiteD,
+      tT, he)
+    have scaled := finiteRingSum.scale_eq at D, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sLeftTerms(D, E, f, u, e),
+      finiteRowWeights(E, D, complexCarrier,
+        transposedMatrix(D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g)), e), g(e)
+      with ringC, finiteD, lF, wF, ge
+    have entries : ∀ d ∈ D, finiteRowWeights(E, D, complexCarrier,
+        transposedMatrix(D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g)), e)(d) =
+        complexMul(g(e), p2sLeftTerms(D, E, f, u, e)(d)) by
+      intros d hd
+      have pair := product.pair at d, e, D, E with hd, he
+      rw (finiteRowWeights.value at E, D, complexCarrier,
+        transposedMatrix(D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g)), e, d with tT, he, hd)
+      rw (transposedMatrix.pair at D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g), d, e
+        with tF, hd, he)
+      rw (p2sTripleTerms.value at D, E, f, u, g, (d, e) with hf, hu, hg, pair)
+      rw (p2sLeftTerms.value at D, E, f, u, e, d with hf, hu, he, hd)
+      simp [fst.pair, snd.pair]
+      have fd := FunctionBetween.apply_closed with hf, hd
+      have ude := FunctionBetween.apply_closed with hu, pair
+      ring
+    have sc := scaled with entries
+    rw sc
+    have s := finiteRingSum.closed at D, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sLeftTerms(D, E, f, u, e) with ringC, finiteD, lF
+    ring
+  have innerEq : ∀ d ∈ D, finiteRowSums(D, E, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sTripleTerms(D, E, f, u, g))(d) =
+      p2sInnerTerms(D, E, f, u, g)(d) by
+    intros d hd
+    have fd := FunctionBetween.apply_closed with hf, hd
+    have rF := p2sRightTerms.function at D, E, u, g, d with hu, hg, hd
+    have wF := finiteRowWeights.function at D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g), d
+      with tF, hd
+    rw (finiteRowSums.value at D, E, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sTripleTerms(D, E, f, u, g), d with ringC, finiteE,
+      tF, hd)
+    rw (p2sInnerTerms.value at D, E, f, u, g, d with finiteE, hf, hu, hg, hd)
+    have scaled := finiteRingSum.scale_eq at E, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sRightTerms(D, E, u, g, d),
+      finiteRowWeights(D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g), d), f(d)
+      with ringC, finiteE, rF, wF, fd
+    have entries : ∀ e ∈ E, finiteRowWeights(D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g), d)(e) =
+        complexMul(f(d), p2sRightTerms(D, E, u, g, d)(e)) by
+      intros e he
+      have pair := product.pair at d, e, D, E with hd, he
+      rw (finiteRowWeights.value at D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g), d, e
+        with tF, hd, he)
+      rw (p2sTripleTerms.value at D, E, f, u, g, (d, e) with hf, hu, hg, pair)
+      rw (p2sRightTerms.value at D, E, u, g, d, e with hu, hg, hd, he)
+      simp [fst.pair, snd.pair]
+      have ge := FunctionBetween.apply_closed with hg, he
+      have ude := FunctionBetween.apply_closed with hu, pair
+      ring
+    exact scaled with entries
+  rw (finiteRingSum.congr at E, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sOuterTerms(D, E, f, u, g),
+    finiteRowSums(E, D, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, transposedMatrix(D, E, complexCarrier, p2sTripleTerms(D, E, f, u, g)))
+    with ringC, finiteE, oF, rowsE, outerEq)
+  rw ← inter
+  exact finiteRingSum.congr at D, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, finiteRowSums(D, E, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sTripleTerms(D, E, f, u, g)),
+    p2sInnerTerms(D, E, f, u, g) with ringC, finiteD, rowsD, iF, innerEq
+
+-- Section: The pairing
+-- The values W_τ(y_τ)(i_τ), and the Bessel function B(y, i) = Π_τ W_τ(y_τ)(i_τ).
+theorem p2s.besselW.value (P D V p I W τ y x : Set)
+  requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+  requires hτ : τ ∈ dataPhi(P, D)
+  requires hy : y ∈ fillingG1(D)
+  requires hx : x ∈ I(τ)
+  shows W(τ)(y)(x) ∈ complexCarrier
+proof
+  obtain ⟨_, _, Wc, deg, rep, J, system, _⟩ := bessel with τ, hτ
+  obtain ⟨_, _, cont, _⟩ := system
+  obtain ⟨WF, _⟩ := cont
+  have Wy := FunctionBetween.apply_closed with WF, hy
+  unfold cVectors at Wy
+  have WyF := functionSpace.mem_iff.forward with Wy
+  exact FunctionBetween.apply_closed with WyF, hx
+
+defgraph p2sBesselTermsFn (P D V p I W y i : Set) (τ ∈ dataPhi(P, D)) : complexCarrier := W(τ)(y(τ))(i(τ))
+requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+requires hy : y ∈ fillingFamilies(P, D)
+requires hi : i ∈ p2sPiSet(dataPhi(P, D), I)
+proof
+  have hyS := hy
+  unfold fillingFamilies at hyS
+  have yF := functionSpace.mem_iff.forward with hyS
+  have yτ := FunctionBetween.apply_closed with yF, member
+  obtain ⟨_, iX⟩ := p2sPiSet.membership.forward with hi
+  exact p2s.besselW.value at P, D, V, p, I, W, τ, y(τ), i(τ) with bessel, member, yτ,
+    (iX with τ, member)
+
+theorem p2s.besselTerms.eq (P D V p I W F y i : Set)
+  requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+  requires hW : FillingChoices.besselW(F) = W
+  requires hy : y ∈ fillingFamilies(P, D)
+  requires hi : i ∈ p2sPiSet(dataPhi(P, D), I)
+  shows fillingBesselTerms(P, D, F, y, i) = p2sBesselTermsFn(P, D, V, p, I, W, y, i)
+proof
+  have tF := p2sBesselTermsFn.function at P, D, V, p, I, W, y, i with bessel, hy, hi
+  ext q
+  constructor
+  . intro hq
+    simp [fillingBesselTerms] at hq
+    obtain ⟨τ, hτ, eq⟩ := hq
+    rw ← eq
+    rw hW
+    have rel := FunctionBetween.relates_apply with tF, hτ
+    rw (p2sBesselTermsFn.value at P, D, V, p, I, W, y, i, τ with bessel, hy, hi, hτ) at rel
+    unfold relates at rel
+    exact rel
+  . intro hq
+    have tR := FunctionBetween.relation with tF
+    unfold RelationBetween at tR
+    have qIn := tR with q, hq
+    obtain ⟨_, τ, hτ, b, _, shape⟩ := product.membership.forward with qIn
+    have rel : relates(p2sBesselTermsFn(P, D, V, p, I, W, y, i), τ, b) by
+      unfold relates
+      rw ← shape
+      exact hq
+    have val := FunctionBetween.apply_value with tF, hτ, rel
+    rw (p2sBesselTermsFn.value at P, D, V, p, I, W, y, i, τ with bessel, hy, hi, hτ) at val
+    simp [fillingBesselTerms]
+    refine ⟨τ, hτ, ?_⟩
+    rw [shape, hW, val]
+
+defgraph p2sBesselVec (P D V p I W y : Set) (i ∈ p2sPiSet(dataPhi(P, D), I)) : complexCarrier :=
+  finiteRingProduct(dataPhi(P, D), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sBesselTermsFn(P, D, V, p, I, W, y, i))
+requires hdata : Data(P, D)
+requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+requires hy : y ∈ fillingFamilies(P, D)
+proof
+  have finΦ := p2s.dataPhi.finite with hdata
+  have tF := p2sBesselTermsFn.function at P, D, V, p, I, W, y, i with bessel, hy, member
+  exact finiteRingProduct.closed at dataPhi(P, D), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sBesselTermsFn(P, D, V, p, I, W, y, i) with
+    p2s.complex.comm_ring, finΦ, tF
+
+-- The terms v(w) M(w, i) of the pairing.
+theorem p2s.vecMulTerms.eq (P D V p I W F v i : Set)
+  requires hdata : Data(P, D)
+  requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+  requires hM : FillingChoices.weylBessel(F) = p2sTensorM(P, D, V, p, I, W)
+  requires hv : v ∈ cVectors(fillingWeylIndex(P, D))
+  requires hi : i ∈ p2sPiSet(dataPhi(P, D), I)
+  shows fillingVecMulTerms(P, D, F, v, i) = p2sLeftTerms(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), i)
+proof
+  have WIeq := p2s.fillingWeylIndex.eq at P, D
+  have hvS := hv
+  unfold cVectors at hvS
+  rw WIeq at hvS
+  have vF := functionSpace.mem_iff.forward with hvS
+  have MF := p2sTensorM.function at P, D, V, p, I, W with hdata, bessel
+  have lF := p2sLeftTerms.function at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), i with vF, MF, hi
+  ext q
+  constructor
+  . intro hq
+    simp [fillingVecMulTerms] at hq
+    obtain ⟨w, hw, eq⟩ := hq
+    rw WIeq at hw
+    rw ← eq
+    rw hM
+    have rel := FunctionBetween.relates_apply with lF, hw
+    rw (p2sLeftTerms.value at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), i, w with vF, MF, hi, hw) at rel
+    unfold relates at rel
+    exact rel
+  . intro hq
+    have tR := FunctionBetween.relation with lF
+    unfold RelationBetween at tR
+    have qIn := tR with q, hq
+    obtain ⟨_, w, hw, b, _, shape⟩ := product.membership.forward with qIn
+    have rel : relates(p2sLeftTerms(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), i), w, b) by
+      unfold relates
+      rw ← shape
+      exact hq
+    have val := FunctionBetween.apply_value with lF, hw, rel
+    rw (p2sLeftTerms.value at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), i, w with vF, MF, hi, hw) at val
+    simp [fillingVecMulTerms]
+    have hwf : w ∈ fillingWeylIndex(P, D) by
+      rw WIeq
+      exact hw
+    refine ⟨w, hwf, ?_⟩
+    rw [shape, hM, val]
+
+-- The pairing term at i: (Σ_w v(w) M(w, i)) B(y, i).
+theorem p2s.pairTerm.value (P D V p I W F v y i : Set)
+  requires hdata : Data(P, D)
+  requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+  requires hW : FillingChoices.besselW(F) = W
+  requires hM : FillingChoices.weylBessel(F) = p2sTensorM(P, D, V, p, I, W)
+  requires hv : v ∈ cVectors(fillingWeylIndex(P, D))
+  requires hy : y ∈ fillingFamilies(P, D)
+  requires hi : i ∈ p2sPiSet(dataPhi(P, D), I)
+  shows complexMul(fillingVecMul(P, D, F, v, i), fillingBesselFn(P, D, F, y, i)) =
+    p2sOuterTerms(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), p2sBesselVec(P, D, V, p, I, W, y))(i)
+proof
+  have WIeq := p2s.fillingWeylIndex.eq at P, D
+  have hvS := hv
+  unfold cVectors at hvS
+  rw WIeq at hvS
+  have vF := functionSpace.mem_iff.forward with hvS
+  have MF := p2sTensorM.function at P, D, V, p, I, W with hdata, bessel
+  have BF := p2sBesselVec.function at P, D, V, p, I, W, y with hdata, bessel, hy
+  obtain ⟨_, _, _, finC, finWI, _, _⟩ := p2s.tensor.finite at P, D, V, p, I, W with hdata, bessel
+  have lF := p2sLeftTerms.function at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), i with vF, MF, hi
+  rw (p2sOuterTerms.value at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), p2sBesselVec(P, D, V, p, I, W, y), i
+    with finWI, vF, MF, BF, hi)
+  rw (p2sBesselVec.value at P, D, V, p, I, W, y, i with hdata, bessel, hy, hi)
+  unfold fillingVecMul
+  unfold fillingBesselFn
+  rw WIeq
+  rw (p2s.vecMulTerms.eq at P, D, V, p, I, W, F, v, i with hdata, bessel, hM, hv, hi)
+  rw (p2s.besselTerms.eq at P, D, V, p, I, W, F, y, i with bessel, hW, hy, hi)
+  rw (p2s.groupSum.complex at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sLeftTerms(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), i) with finWI, lF)
+
+-- The pairing as Σ_w v(w) (Σ_i M(w, i) B(y, i)) (Claim A of Fits.weylBesselEquiv).
+theorem p2s.pairing.expand (P D V p I W F v y : Set)
+  requires hdata : Data(P, D)
+  requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+  requires hI : FillingChoices.besselI(F) = I
+  requires hW : FillingChoices.besselW(F) = W
+  requires hM : FillingChoices.weylBessel(F) = p2sTensorM(P, D, V, p, I, W)
+  requires hv : v ∈ cVectors(fillingWeylIndex(P, D))
+  requires hy : y ∈ fillingFamilies(P, D)
+  shows fillingPairing(P, D, F, v, y) =
+    finiteRingSum(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sInnerTerms(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), p2sBesselVec(P, D, V, p, I, W, y)))
+proof
+  have WIeq := p2s.fillingWeylIndex.eq at P, D
+  have coordsEq := p2s.fillingBesselCoords.eq at P, D, F
+  rw hI at coordsEq
+  have hvS := hv
+  unfold cVectors at hvS
+  rw WIeq at hvS
+  have vF := functionSpace.mem_iff.forward with hvS
+  have MF := p2sTensorM.function at P, D, V, p, I, W with hdata, bessel
+  have BF := p2sBesselVec.function at P, D, V, p, I, W, y with hdata, bessel, hy
+  obtain ⟨_, _, _, finC, finWI, _, _⟩ := p2s.tensor.finite at P, D, V, p, I, W with hdata, bessel
+  have oF := p2sOuterTerms.function at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), p2sBesselVec(P, D, V, p, I, W, y)
+    with finWI, vF, MF, BF
+  have termsEq : fillingPairTerms(P, D, F, v, y) =
+      p2sOuterTerms(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), p2sBesselVec(P, D, V, p, I, W, y)) by
+    ext q
+    constructor
+    . intro hq
+      simp [fillingPairTerms] at hq
+      obtain ⟨i, hi, eq⟩ := hq
+      rw coordsEq at hi
+      rw ← eq
+      rw (p2s.pairTerm.value at P, D, V, p, I, W, F, v, y, i with hdata, bessel, hW, hM, hv, hy, hi)
+      have rel := FunctionBetween.relates_apply with oF, hi
+      unfold relates at rel
+      exact rel
+    . intro hq
+      have tR := FunctionBetween.relation with oF
+      unfold RelationBetween at tR
+      have qIn := tR with q, hq
+      obtain ⟨_, i, hi, b, _, shape⟩ := product.membership.forward with qIn
+      have rel : relates(p2sOuterTerms(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), p2sBesselVec(P, D, V, p, I, W, y)), i, b) by
+        unfold relates
+        rw ← shape
+        exact hq
+      have val := FunctionBetween.apply_value with oF, hi, rel
+      rw ← (p2s.pairTerm.value at P, D, V, p, I, W, F, v, y, i with hdata, bessel, hW, hM, hv, hy,
+        hi) at val
+      simp [fillingPairTerms]
+      have hiF : i ∈ fillingBesselCoords(P, D, F) by
+        rw coordsEq
+        exact hi
+      refine ⟨i, hiF, ?_⟩
+      rw [shape, val]
+  unfold fillingPairing
+  rw [termsEq, coordsEq]
+  rw (p2s.groupSum.complex at p2sPiSet(dataPhi(P, D), I), p2sOuterTerms(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), p2sBesselVec(P, D, V, p, I, W, y))
+    with finC, oF)
+  exact p2s.sum.exchange at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), v, p2sTensorM(P, D, V, p, I, W), p2sBesselVec(P, D, V, p, I, W, y) with finWI, finC, vF,
+    MF, BF
+
+-- Section: The pairing at one place
+-- The weights A_τ(w_τ, x) W_τ(y_τ)(x) on the fibers x ∈ I_τ.
+defgraph p2sKronB (P D V p I W w y : Set) (q ∈ p2sFiberPairs(dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), I)), I)) : complexCarrier :=
+  complexMul(p2sBesselA(P, D, fst(q), I(fst(q)), W(fst(q)))((p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(fst(q)), snd(q))),
+    W(fst(q))(y(fst(q)))(snd(q)))
+requires hdata : Data(P, D)
+requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+requires hw : w ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))
+requires hy : y ∈ fillingFamilies(P, D)
+proof
+  obtain ⟨qIn, cond⟩ := p2sFiberPairs.membership.forward with member
+  obtain ⟨_, τ, hτ, x, _, shape⟩ := product.membership.forward with qIn
+  rw [shape, fst.pair, snd.pair]
+  rw [shape, fst.pair, snd.pair] at cond
+  obtain ⟨AIn, _, _, _, _⟩ := p2s.besselPair.chosen at P, D, V, p, τ, I(τ), W(τ) with
+    (bessel with τ, hτ)
+  have AF := functionSpace.mem_iff.forward with AIn
+  have wτ := p2s.split.at at P, D, w, τ with hdata, hw, hτ
+  have p1 := product.pair at p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ), x, fillingWeylIndexAt(P, D, τ), I(τ) with wτ, cond
+  have v1 := FunctionBetween.apply_closed with AF, p1
+  have hyS := hy
+  unfold fillingFamilies at hyS
+  have yF := functionSpace.mem_iff.forward with hyS
+  have yτ := FunctionBetween.apply_closed with yF, hτ
+  have v2 := p2s.besselW.value at P, D, V, p, I, W, τ, y(τ), x with bessel, hτ, yτ, cond
+  typecheck
+
+-- a_τ(y)(u) = (A_τ W_τ(y))(u) at u = w_τ, as the fiber sum.
+theorem p2s.kronB.place_sum (P D V p I W w y τ : Set)
+  requires hdata : Data(P, D)
+  requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+  requires hw : w ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))
+  requires hy : y ∈ fillingFamilies(P, D)
+  requires hτ : τ ∈ dataPhi(P, D)
+  shows finiteRingSum(I(τ), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sFiberRow(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier,
+      p2sKronB(P, D, V, p, I, W, w, y), τ)) =
+    mulVec(complexRing, fillingWeylIndexAt(P, D, τ), I(τ), p2sBesselA(P, D, τ, I(τ), W(τ)),
+      W(τ)(y(τ)))(p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ))
+proof
+  have comm := complexRing.comm_ring
+  have ringC := p2s.complex.comm_ring
+  have besselτ := bessel with τ, hτ
+  have besselCopy := besselτ
+  obtain ⟨finI, _, _, _, _, _, system, _⟩ := besselCopy
+  obtain ⟨_, _, cont, _⟩ := system
+  obtain ⟨WF, _⟩ := cont
+  obtain ⟨AIn, _, _, _, _⟩ := p2s.besselPair.chosen at P, D, V, p, τ, I(τ), W(τ) with besselτ
+  obtain ⟨_, _, fibers, _, _, _, _⟩ := p2s.tensor.finite at P, D, V, p, I, W with hdata, bessel
+  have wτ := p2s.split.at at P, D, w, τ with hdata, hw, hτ
+  have hyS := hy
+  unfold fillingFamilies at hyS
+  have yF := functionSpace.mem_iff.forward with hyS
+  have yτ := FunctionBetween.apply_closed with yF, hτ
+  have Wy := FunctionBetween.apply_closed with WF, yτ
+  unfold cVectors at Wy
+  have WyR : W(τ)(y(τ)) ∈ functionSpace(I(τ), Ring.carrier(complexRing)) by
+    rw complexRing.carrierOf
+    exact Wy
+  have WyF := functionSpace.mem_iff.forward with Wy
+  have AR : p2sBesselA(P, D, τ, I(τ), W(τ)) ∈
+      matrixSpace(complexRing, fillingWeylIndexAt(P, D, τ), I(τ)) by
+    rw [matrixSpace.eq, complexRing.carrierOf]
+    exact AIn
+  rw (mulVec.apply at complexRing, fillingWeylIndexAt(P, D, τ), I(τ),
+    p2sBesselA(P, D, τ, I(τ), W(τ)), W(τ)(y(τ)), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ) with comm, finI, AR, WyR, wτ)
+  have rowS := matRow.space at complexRing, fillingWeylIndexAt(P, D, τ), I(τ),
+    p2sBesselA(P, D, τ, I(τ), W(τ)), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ) with comm, AR, wτ
+  rw complexRing.carrierOf at rowS
+  have rowF := functionSpace.mem_iff.forward with rowS
+  rw (p2s.vecDot.sum at I(τ), matRow(complexRing, I(τ), p2sBesselA(P, D, τ, I(τ), W(τ)), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ)), W(τ)(y(τ)) with finI, rowF, WyF)
+  have kF := p2sKronB.function at P, D, V, p, I, W, w, y with hdata, bessel, hw, hy
+  have fF := p2sFiberRow.function at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, p2sKronB(P, D, V, p, I, W, w, y), τ
+    with kF, hτ, fibers
+  have mF := p2sMulTerms.function at I(τ), matRow(complexRing, I(τ), p2sBesselA(P, D, τ, I(τ), W(τ)), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ)), W(τ)(y(τ)) with rowF, WyF
+  apply finiteRingSum.congr at I(τ), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sFiberRow(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier,
+    p2sKronB(P, D, V, p, I, W, w, y), τ), p2sMulTerms(I(τ), matRow(complexRing, I(τ), p2sBesselA(P, D, τ, I(τ), W(τ)), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ)), W(τ)(y(τ)))
+    with ringC, finI, fF, mF
+  intros x hx
+  have xE := (fibers with τ, hτ) with x, hx
+  have pairIn : (τ, x) ∈ p2sFiberPairs(dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), I)), I) by
+    apply p2sFiberPairs.membership.backward
+    refine ⟨(product.pair at τ, x, dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), I)) with hτ, xE), ?_⟩
+    simp [fst.pair, snd.pair]
+  rw (p2sFiberRow.value at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, p2sKronB(P, D, V, p, I, W, w, y), τ, x
+    with kF, hτ, fibers, hx)
+  rw (p2sKronB.value at P, D, V, p, I, W, w, y, (τ, x) with hdata, bessel, hw, hy, pairIn)
+  rw (p2sMulTerms.value at I(τ), matRow(complexRing, I(τ), p2sBesselA(P, D, τ, I(τ), W(τ)), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ)), W(τ)(y(τ)), x with rowF, WyF, hx)
+  rw (matRow.at at complexRing, fillingWeylIndexAt(P, D, τ), I(τ),
+    p2sBesselA(P, D, τ, I(τ), W(τ)), p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ), x with comm, AR, wτ, hx)
+  simp [fst.pair, snd.pair]
+
+-- The values a_τ(y_τ)(w_τ) = (A_τ W_τ(y_τ))(w_τ), as a family on Φ.
+defgraph p2sPlaceValues (P D V p I W w y : Set) (τ ∈ dataPhi(P, D)) : complexCarrier :=
+  mulVec(complexRing, fillingWeylIndexAt(P, D, τ), I(τ), p2sBesselA(P, D, τ, I(τ), W(τ)),
+    W(τ)(y(τ)))(p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ))
+requires hdata : Data(P, D)
+requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+requires hw : w ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))
+requires hy : y ∈ fillingFamilies(P, D)
+proof
+  rw ← (p2s.kronB.place_sum at P, D, V, p, I, W, w, y, τ with hdata, bessel, hw, hy, member)
+  obtain ⟨_, finE, fibers, _, _, _, _⟩ := p2s.tensor.finite at P, D, V, p, I, W with hdata, bessel
+  have kF := p2sKronB.function at P, D, V, p, I, W, w, y with hdata, bessel, hw, hy
+  have fF := p2sFiberRow.function at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, p2sKronB(P, D, V, p, I, W, w, y), τ
+    with kF, member, fibers
+  have finI := Finite.subset with finE, (fibers with τ, member)
+  exact finiteRingSum.closed at I(τ), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sFiberRow(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier,
+    p2sKronB(P, D, V, p, I, W, w, y), τ) with p2s.complex.comm_ring, finI, fF
+
+-- Σ_i M(w, i) B(y, i) = Π_τ a_τ(y_τ)(w_τ) (Claim B: the pairing factors over the places).
+theorem p2s.rightSum.factor (P D V p I W w y : Set)
+  requires hdata : Data(P, D)
+  requires bessel : ∀ σ ∈ dataPhi(P, D), FillingBesselAt(P, D, V, p, σ, I(σ), W(σ))
+  requires hw : w ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))
+  requires hy : y ∈ fillingFamilies(P, D)
+  shows finiteRingSum(p2sPiSet(dataPhi(P, D), I), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sRightTerms(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), p2sBesselVec(P, D, V, p, I, W, y), w)) =
+    finiteRingProduct(dataPhi(P, D), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sPlaceValues(P, D, V, p, I, W, w, y))
+proof
+  have ringC := p2s.complex.comm_ring
+  obtain ⟨finΦ, finE, fibers, finC, _, _, _⟩ := p2s.tensor.finite at P, D, V, p, I, W
+    with hdata, bessel
+  have MF := p2sTensorM.function at P, D, V, p, I, W with hdata, bessel
+  have BF := p2sBesselVec.function at P, D, V, p, I, W, y with hdata, bessel, hy
+  have rF := p2sRightTerms.function at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), p2sBesselVec(P, D, V, p, I, W, y), w with MF,
+    BF, hw
+  have kF := p2sKronB.function at P, D, V, p, I, W, w, y with hdata, bessel, hw, hy
+  have piF := p2sOnPiProducts.function at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKronB(P, D, V, p, I, W, w, y)
+    with ringC, finΦ, fibers, kF
+  have terms : ∀ i ∈ p2sPiSet(dataPhi(P, D), I), p2sRightTerms(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), p2sBesselVec(P, D, V, p, I, W, y), w)(i) =
+      p2sOnPiProducts(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKronB(P, D, V, p, I, W, w, y))(i) by
+    intros i hi
+    have q1 := product.pair at w, i, weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I) with hw, hi
+    rw (p2sRightTerms.value at weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), p2sBesselVec(P, D, V, p, I, W, y), w, i with MF, BF, hw,
+      hi)
+    rw (p2sTensorM.value at P, D, V, p, I, W, (w, i) with hdata, bessel, q1)
+    rw (p2sBesselVec.value at P, D, V, p, I, W, y, i with hdata, bessel, hy, hi)
+    simp [fst.pair, snd.pair]
+    rw (p2sOnPiProducts.value at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKronB(P, D, V, p, I, W, w, y), i with ringC,
+      finΦ, fibers, kF, hi)
+    have f1 := p2sMFactors.function at P, D, V, p, I, W, w, i with hdata, bessel, hw, hi
+    have f2 := p2sBesselTermsFn.function at P, D, V, p, I, W, y, i with bessel, hy, hi
+    have f3 := p2sFiberPick.function at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, p2sKronB(P, D, V, p, I, W, w, y),
+      i with kF, hi, fibers
+    obtain ⟨_, iX⟩ := p2sPiSet.membership.forward with hi
+    have prodMul := finiteRingProduct.mul at dataPhi(P, D), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sMFactors(P, D, V, p, I, W, w, i),
+      p2sBesselTermsFn(P, D, V, p, I, W, y, i),
+      p2sFiberPick(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, p2sKronB(P, D, V, p, I, W, w, y), i)
+      with ringC, finΦ, f1, f2, f3
+    have eqs : ∀ τ ∈ dataPhi(P, D), p2sFiberPick(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier,
+        p2sKronB(P, D, V, p, I, W, w, y), i)(τ) =
+        complexMul(p2sMFactors(P, D, V, p, I, W, w, i)(τ),
+          p2sBesselTermsFn(P, D, V, p, I, W, y, i)(τ)) by
+      intros τ hτ
+      have iτ := iX with τ, hτ
+      have iE := (fibers with τ, hτ) with i(τ), iτ
+      have pairIn : (τ, i(τ)) ∈ p2sFiberPairs(dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), I)), I) by
+        apply p2sFiberPairs.membership.backward
+        refine ⟨(product.pair at τ, i(τ), dataPhi(P, D), ⋃(p2sFibers(dataPhi(P, D), I)) with hτ, iE), ?_⟩
+        simp [fst.pair, snd.pair]
+      rw (p2sFiberPick.value at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, p2sKronB(P, D, V, p, I, W, w, y), i, τ
+        with kF, hi, fibers, hτ)
+      rw (p2sKronB.value at P, D, V, p, I, W, w, y, (τ, i(τ)) with hdata, bessel, hw, hy, pairIn)
+      rw (p2sMFactors.value at P, D, V, p, I, W, w, i, τ with hdata, bessel, hw, hi, hτ)
+      rw (p2sBesselTermsFn.value at P, D, V, p, I, W, y, i, τ with bessel, hy, hi, hτ)
+      simp [fst.pair, snd.pair]
+    have mulEq := prodMul with eqs
+    rw mulEq
+  rw (finiteRingSum.congr at p2sPiSet(dataPhi(P, D), I), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sRightTerms(weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D)), p2sPiSet(dataPhi(P, D), I), p2sTensorM(P, D, V, p, I, W), p2sBesselVec(P, D, V, p, I, W, y),
+    w), p2sOnPiProducts(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKronB(P, D, V, p, I, W, w, y)) with ringC, finC, rF,
+    piF, terms)
+  rw ← (p2s.prod_sum_pi_on at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKronB(P, D, V, p, I, W, w, y) with ringC, finΦ,
+    finE, fibers, kF)
+  have sF := p2sOnFiberSums.function at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKronB(P, D, V, p, I, W, w, y) with
+    ringC, finE, fibers, kF
+  have vF := p2sPlaceValues.function at P, D, V, p, I, W, w, y with hdata, bessel, hw, hy
+  apply finiteRingProduct.congr at dataPhi(P, D), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sOnFiberSums(dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne,
+    p2sKronB(P, D, V, p, I, W, w, y)), p2sPlaceValues(P, D, V, p, I, W, w, y) with ringC, finΦ,
+    sF, vF
+  intros τ hτ
+  rw (p2sOnFiberSums.value at dataPhi(P, D), I, ⋃(p2sFibers(dataPhi(P, D), I)), complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, p2sKronB(P, D, V, p, I, W, w, y), τ with ringC, finE,
+    fibers, kF, hτ)
+  rw (p2sPlaceValues.value at P, D, V, p, I, W, w, y, τ with hdata, bessel, hw, hy, hτ)
+  exact p2s.kronB.place_sum at P, D, V, p, I, W, w, y, τ with hdata, bessel, hw, hy, hτ
+
+-- Section: The Schur matrix of a family
+-- The component of w at τ is its filling at τ.
+theorem p2s.split.fillingAt (P D w τ : Set)
+  requires hdata : Data(P, D)
+  requires hw : w ∈ weylIndexSet(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))
+  requires hτ : τ ∈ dataPhi(P, D)
+  shows p2sWeylSplit(dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D))(w)(τ) = fillingAt(w, τ)
+proof
+  obtain ⟨finX, _, _⟩ := p2s.fillingX0.facts with hdata
+  rw (p2sWeylSplit.value at dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D), w with finX, hw)
+  exact p2sSplitFamily.value at dataPhi(P, D), fillingX0(D), columnCountsOnPhi(P, D), w, τ with finX, hw, hτ
+
+-- The transposed family τ ↦ h_τᵀ of unitary matrices.
+theorem p2s.transposeFamily.facts (P D h : Set)
+  requires hh : h ∈ functionSpace(dataPhi(P, D), fillingUX0(D))
+  shows fillingTransposeFamily(P, D, h) ∈
+      matrixFamilies(complexRing, dataPhi(P, D), fillingX0(D), fillingX0(D)) ∧
+    (∀ τ ∈ dataPhi(P, D), fillingTransposeFamily(P, D, h)(τ) =
+      matTranspose(complexRing, fillingX0(D), fillingX0(D), h(τ))) ∧
+    domain(fillingTransposeFamily(P, D, h)) = dataPhi(P, D)
+proof
+  have comm := complexRing.comm_ring
+  have hF := functionSpace.mem_iff.forward with hh
+  have hMat : ∀ τ ∈ dataPhi(P, D), h(τ) ∈ matrixSpace(complexRing, fillingX0(D), fillingX0(D)) by
+    intros τ hτ
+    have u := FunctionBetween.apply_closed with hF, hτ
+    unfold fillingUX0 at u
+    unfold unitaryOf at u
+    obtain ⟨inv, _⟩ := formUnitaryMatrices.membership.forward with u
+    obtain ⟨mat, _⟩ := invertibleMatrices.membership.forward with inv
+    exact mat
+  have shape : ∀ q ∈ fillingTransposeFamily(P, D, h), ∃ a ∈ dataPhi(P, D), ∃ b, q = (a, b) by
+    intros q hq
+    simp [fillingTransposeFamily] at hq
+    obtain ⟨τ, hτ, eq⟩ := hq
+    rw ← eq
+    exact ⟨τ, hτ, matTranspose(complexRing, fillingX0(D), fillingX0(D), h(τ)), rfl⟩
+  have total : ∀ a ∈ dataPhi(P, D), ∃ b, (a, b) ∈ fillingTransposeFamily(P, D, h) by
+    intros a aIn
+    refine ⟨matTranspose(complexRing, fillingX0(D), fillingX0(D), h(a)), ?_⟩
+    simp [fillingTransposeFamily]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ fillingTransposeFamily(P, D, h) →
+      (a, c) ∈ fillingTransposeFamily(P, D, h) → b = c by
+    intros a b c ab ac
+    simp [fillingTransposeFamily] at ab
+    simp [fillingTransposeFamily] at ac
+    obtain ⟨x, _, abEq⟩ := ab
+    obtain ⟨z, _, acEq⟩ := ac
+    obtain ⟨xa, xb⟩ := orderedPair.injective with abEq
+    obtain ⟨za, zc⟩ := orderedPair.injective with acEq
+    cc
+  have values : ∀ τ ∈ dataPhi(P, D), fillingTransposeFamily(P, D, h)(τ) =
+      matTranspose(complexRing, fillingX0(D), fillingX0(D), h(τ)) by
+    intros τ hτ
+    have mapped : (τ, matTranspose(complexRing, fillingX0(D), fillingX0(D), h(τ))) ∈
+        fillingTransposeFamily(P, D, h) by
+      simp [fillingTransposeFamily]
+    exact coefficientGraph.apply with shape, total, functional, hτ, mapped
+  have fn : fillingTransposeFamily(P, D, h) : dataPhi(P, D) →
+      matrixSpace(complexRing, fillingX0(D), fillingX0(D)) by
+    have shapeB : ∀ q ∈ fillingTransposeFamily(P, D, h), ∃ a ∈ dataPhi(P, D),
+        ∃ b ∈ matrixSpace(complexRing, fillingX0(D), fillingX0(D)), q = (a, b) by
+      intros q hq
+      simp [fillingTransposeFamily] at hq
+      obtain ⟨τ, hτ, eq⟩ := hq
+      rw ← eq
+      have tIn := matTranspose.mem_of at complexRing, fillingX0(D), fillingX0(D), h(τ) with comm,
+        (hMat with τ, hτ)
+      exact ⟨τ, hτ, matTranspose(complexRing, fillingX0(D), fillingX0(D), h(τ)), tIn, rfl⟩
+    have totalB : ∀ a ∈ dataPhi(P, D), ∃ b ∈ matrixSpace(complexRing, fillingX0(D), fillingX0(D)),
+        (a, b) ∈ fillingTransposeFamily(P, D, h) by
+      intros a aIn
+      have tIn := matTranspose.mem_of at complexRing, fillingX0(D), fillingX0(D), h(a) with comm,
+        (hMat with a, aIn)
+      refine ⟨matTranspose(complexRing, fillingX0(D), fillingX0(D), h(a)), tIn, ?_⟩
+      simp [fillingTransposeFamily]
+    exact coefficientGraph.function with shapeB, totalB, functional
+  have dom := Grace.Cumulus.Relation.Algebra.FunctionBetween.domain with fn
+  refine ⟨?_, values, dom⟩
+  unfold matrixFamilies
+  exact functionSpace.mem_iff.backward with fn
+
