@@ -420,7 +420,7 @@ graph TD
 | GRH.Cohomology.TestSpaces | 16 | 0 | 16 |
 | GRH.Cyclotomic.Stickelberger | 5 | 0 | 5 |
 | GRH.Cyclotomic.Voronoi | 4 | 0 | 4 |
-| GRH.Cyclotomy.Fields | 31 | 25 | 6 |
+| GRH.Cyclotomy.Fields | 34 | 29 | 5 |
 | GRH.Cyclotomy.RootsOfUnity | 110 | 109 | 1 |
 | GRH.DirichletCharacter | 188 | 188 | 0 |
 | GRH.DiscreteSeries.Basic | 10 | 0 | 10 |
@@ -440,9 +440,10 @@ graph TD
 | GRH.DiscreteSeries.WeylTrace | 1 | 0 | 1 |
 | GRH.EulerMaclaurin | 51 | 51 | 0 |
 | GRH.Exp | 217 | 217 | 0 |
-| GRH.Field.Finite | 163 | 157 | 6 |
-| GRH.Field.Galois | 221 | 210 | 11 |
+| GRH.Field.Finite | 165 | 161 | 4 |
+| GRH.Field.Galois | 220 | 210 | 10 |
 | GRH.Field.InfiniteGalois | 29 | 21 | 8 |
+| GRH.Field.PrimitiveElement | 13 | 13 | 0 |
 | GRH.Fourier.Euclidean | 26 | 0 | 26 |
 | GRH.Fourier.FiniteAbelian | 30 | 6 | 24 |
 | GRH.Fourier.Torus | 21 | 0 | 21 |
@@ -509,7 +510,7 @@ graph TD
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
-| GRH.General.NumberTheory.QuadCyclotomicGalois | 35 | 34 | 1 |
+| GRH.General.NumberTheory.QuadCyclotomicGalois | 41 | 40 | 1 |
 | GRH.General.NumberTheory.QuadField | 18 | 1 | 17 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ReducedForms | 5 | 5 | 0 |
@@ -592,8 +593,8 @@ graph TD
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
 | GRH.NumberField.Dedekind | 164 | 141 | 23 |
 | GRH.NumberField.Discriminant | 29 | 14 | 15 |
-| GRH.NumberField.Places | 120 | 98 | 22 |
-| GRH.NumberField.QuadCyclotomicSplitting | 9 | 7 | 2 |
+| GRH.NumberField.Places | 182 | 163 | 19 |
+| GRH.NumberField.QuadCyclotomicSplitting | 13 | 11 | 2 |
 | GRH.Padic.Cp | 60 | 43 | 17 |
 | GRH.Padic.Cp.TkL2aaIntegral | 56 | 56 | 0 |
 | GRH.Padic.Cp.TkL2aaLimits | 4 | 4 | 0 |
@@ -715,7 +716,7 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 71 | 64 | 7 |
+| GRH.Proof.Trace.GoodIdempotent | 93 | 84 | 9 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 32 | 32 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
@@ -725,6 +726,7 @@ graph TD
 | GRH.Scheme.Basic | 63 | 12 | 51 |
 | GRH.Scheme.Morphisms | 56 | 0 | 56 |
 | GRH.Scheme.Points | 27 | 0 | 27 |
+| GRH.Scratch.TkL1adLinearTrace | 4 | 4 | 0 |
 | GRH.Shimura.GoodReduction | 7 | 0 | 7 |
 | GRH.Shimura.GroupSchemes | 35 | 13 | 22 |
 | GRH.Shimura.IntegralModel | 19 | 10 | 9 |
@@ -778,5 +780,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **18248** | **14655** | **3593** |
+| **total** | **18363** | **14775** | **3588** |
 <!-- /blueprint-status -->
