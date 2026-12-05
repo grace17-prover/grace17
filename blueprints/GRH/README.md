@@ -366,7 +366,7 @@ graph TD
 | GRH.Analytic.LandauMoments | 89 | 89 | 0 |
 | GRH.Analytic.LandauTools | 12 | 12 | 0 |
 | GRH.Analytic.Legendre | 17 | 17 | 0 |
-| GRH.Analytic.PolyaVinogradov | 2 | 1 | 1 |
+| GRH.Analytic.PolyaVinogradov | 3 | 3 | 0 |
 | GRH.Analytic.Primes | 4 | 4 | 0 |
 | GRH.Analytic.QuadraticTwist | 28 | 28 | 0 |
 | GRH.Analytic.QuadraticTwist.Counting | 4 | 4 | 0 |
@@ -389,6 +389,7 @@ graph TD
 | GRH.Analytic.TkL2adNearOne | 23 | 23 | 0 |
 | GRH.Analytic.TkL2adPrimeWindow | 123 | 123 | 0 |
 | GRH.Analytic.TkL2aeDeriv | 22 | 22 | 0 |
+| GRH.Analytic.TkL2afPolya | 44 | 44 | 0 |
 | GRH.Analytic.TkL2bRpowMellin | 9 | 9 | 0 |
 | GRH.Analytic.TkL2nPoissonSums | 47 | 47 | 0 |
 | GRH.Analytic.TkL2sMaxModulus | 34 | 34 | 0 |
@@ -612,6 +613,9 @@ graph TD
 | GRH.Padic.Cp | 60 | 43 | 17 |
 | GRH.Padic.Cp.TkL2aaIntegral | 56 | 56 | 0 |
 | GRH.Padic.Cp.TkL2aaLimits | 4 | 4 | 0 |
+| GRH.Padic.Cp.TkL2afCardinals | 1 | 1 | 0 |
+| GRH.Padic.Cp.TkL2afCount | 17 | 17 | 0 |
+| GRH.Padic.Cp.TkL2afTranscendental | 18 | 18 | 0 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
@@ -798,5 +802,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **19294** | **15745** | **3549** |
+| **total** | **19375** | **15827** | **3548** |
 <!-- /blueprint-status -->
