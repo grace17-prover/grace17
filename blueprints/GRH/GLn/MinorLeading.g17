@@ -1,0 +1,1115 @@
+-- The leading term of a minor on increasing rows: for the weight
+-- y_{(τ,a),s} ↦ a·B^s (B above every row), the minor on the rows
+-- I(0) < … < I(h−1) and the first h columns has its diagonal
+-- ∏_s y_{(τ,I(s)),s} as top monomial, with coefficient 1 (l4aa helpers of
+-- the independence of the standard minor products).
+-- Source: grh-compact/src/Lib/GLn/SchurModule/MinorBasis.lean
+-- (PolyRep.exists_minorProduct_basis: the leading terms of minors); De
+-- Concini, Eisenbud and Procesi, Young diagrams and determinantal
+-- varieties, Invent. Math. 56 (1980); Sturmfels, Algorithms in Invariant
+-- Theory, 3.1.
+-- Part of the GRH blueprint (layer 4, Lib/GLn, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.GLn.MinorLeading
+import GRH.GLn.TopMonomial
+import GRH.GLn.SchurMap
+
+-- Section: The weight and the diagonal
+-- The diagonal {((τ, I(s)), s) | s < h} of the minor on the rows I at τ.
+def l4aaDiagSet (τ h I : Set) : Set := { ((τ, I(s)), s) | s ∈ h }
+
+-- ω(y_{(τ,a),s}) = a·B^s.
+defgraph l4aaOmega (Φ n B : Set) (v ∈ rowVars(Φ, n)) : ℕ := mul(snd(fst(v)), pow(B, snd(v)))
+requires rows : n ⊆ ℕ
+requires natural : B ∈ ℕ
+proof
+  have v0 := member
+  unfold rowVars at v0
+  obtain ⟨_, x, hx, s, hs, vEq⟩ := product.membership.forward with v0
+  obtain ⟨_, τ, _, a, ha, xEq⟩ := product.membership.forward with hx
+  have aN := rows with a, ha
+  have aNat := nat.omega.backward with aN
+  have sNat := nat.omega.backward with hs
+  have BNat := nat.omega.backward with natural
+  rw [vEq, xEq]
+  simp [fst.pair, snd.pair]
+  have p : Nat(mul(a, pow(B, s))) by typecheck
+  exact nat.omega.forward with p
+
+-- The monomial of the term of a permutation p: ∏_a y_{(τ,I(a)),p(a)}.
+def l4aaPermVars (Φ n τ h I p : Set) : Set :=
+  { (a, monomialVariable(rowVars(Φ, n), ((τ, I(a)), p(a)))) | a ∈ h }
+
+-- Section: Generic facts
+-- a ∈ b ∈ c for naturals gives a < c (helper).
+theorem l4aa.nat.mem_trans (a b c : Set)
+  requires aN : a ∈ ℕ
+  requires bN : b ∈ ℕ
+  requires cN : c ∈ ℕ
+  requires ab : a ∈ b
+  requires bc : b ∈ c
+  shows a < c
+proof
+  have aNat := nat.omega.backward with aN
+  have bNat := nat.omega.backward with bN
+  have cNat := nat.omega.backward with cN
+  have l1 := (Less.of_membership at a, b) with ab
+  have l2 := (Less.of_membership at b, c) with bc
+  exact Less.transitive at a, b, c with l1, l2
+
+-- Trichotomy of naturals by membership (helper).
+theorem l4aa.nat.trichotomy (a b : Set)
+  requires aN : a ∈ ℕ
+  requires bN : b ∈ ℕ
+  shows a ∈ b ∨ a = b ∨ b ∈ a
+proof
+  have aNat := nat.omega.backward with aN
+  have bNat := nat.omega.backward with bN
+  have t := Less.trichotomy at a, b with aNat, bNat
+  cases t with lt | rest
+  . left
+    exact (membership.of_Less at a, b with aNat, bNat) with lt
+  . cases rest with eq | gt
+    . right
+      left
+      exact eq
+    . right
+      right
+      exact (membership.of_Less at b, a with bNat, aNat) with gt
+
+-- A variable has itself as top monomial.
+theorem l4aa.top.variable (R I wt v : Set)
+  requires ring : CommRing(R)
+  requires polys : CommRing(polynomialRing(R, I))
+  requires hv : v ∈ I
+  shows l4aaTop(R, I, wt, X(R, I, v), monomialVariable(I, v))
+proof
+  have mv := monomialVariable.member at I, v
+  refine ⟨mv, ?_, ?_⟩
+  . exact X.coefficient_same at R, I, v with ring, polys, hv
+  . intros m hm nz ne
+    exfalso
+    apply nz
+    exact X.coefficient_other at R, I, v, m with ring, polys, hm, ne
+
+-- The constants R → R[I] form a ring homomorphism of the ring parts (helper).
+theorem l4aa.constant.is_ring_hom (R I : Set)
+  requires ring : CommRing(R)
+  shows IsRingHom(polynomialConstant(R, I), Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+    Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+    Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)))
+proof
+  have parts := CommRing.parts with ring
+  have engine := polynomialCoefficients.hom at I, Ring.carrier(R), Ring.add(R), Ring.zero(R),
+    Ring.neg(R), Ring.mul(R), Ring.one(R) with parts
+  rw [polynomialRing.carrierOf, polynomialRing.addOf, polynomialRing.zeroOf,
+    polynomialRing.negOf, polynomialRing.mulOf, polynomialRing.oneOf]
+  rw polynomialConstant.graph
+  exact engine
+
+-- The determinant of a matrix of polynomials whose permutation terms have
+-- top monomials mono(p), all below mono(1) for p ≠ 1, has top monomial
+-- mono(1) (the leading term of a determinant).
+theorem l4aa.top.determinant (R I wt h M mono : Set)
+  requires ring : CommRing(R)
+  requires polys : CommRing(polynomialRing(R, I))
+  requires additive : l4aaAdditive(I, wt)
+  requires hN : h ∈ ℕ
+  requires matrix : RingMatrix(h, Ring.carrier(polynomialRing(R, I)), M)
+  requires termTop : ∀ p ∈ permutations(h), l4aaTop(R, I, wt,
+    finiteRingProduct(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+    Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+    Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), permutationEntries(h, Ring.carrier(polynomialRing(R, I)), M, p)),
+    mono(p))
+  requires lower : ∀ p ∈ permutations(h), p ≠ identity(h) → wt(mono(p)) ∈ wt(mono(identity(h)))
+  shows l4aaTop(R, I, wt, determinant(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+    Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+    Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M), mono(identity(h)))
+proof
+  have partsP := CommRing.parts with polys
+  have partsR := CommRing.parts with ring
+  have isRingR := IsCommRing.ring with partsR
+  have ringR := CommRing.to_ring with ring
+  obtain ⟨wtFn, _⟩ := additive
+  have wN : ∀ m ∈ monomials(I), wt(m) ∈ ℕ
+    intros m hm
+    exact FunctionBetween.apply_closed with wtFn, hm
+  have hNat := nat.omega.backward with hN
+  have finH := Finite.natural at h
+  have finPerm := permutations.finite at h with finH
+  have idIn := permutations.identity at h
+  obtain ⟨tId, _, _⟩ := termTop with identity(h), idIn
+  have wId := wN with mono(identity(h)), tId
+  have hom := l4aa.constant.is_ring_hom at R, I with ring
+  have tFn := determinantTerms.function at h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M with partsP, finH, matrix
+  have signIn : ∀ p ∈ permutations(h), permutationSign(h, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), p) ∈ Ring.carrier(R)
+    intros p hp
+    exact permutationSign.closed at Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), h, p with partsR, finH
+  have termEq : ∀ p ∈ permutations(h), determinantTerms(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M)(p) =
+      call2(Ring.mul(polynomialRing(R, I)), mvC(R, I, permutationSign(h, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), p)), finiteRingProduct(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), permutationEntries(h, Ring.carrier(polynomialRing(R, I)), M, p)))
+    intros p hp
+    rw (determinantTerms.value at h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M, p with partsP, finH, matrix, hp)
+    have sm := permutationSign.map at Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), polynomialConstant(R, I), h, p
+      with partsR, partsP, hom, finH
+    unfold mvC
+    rw sm
+  have coeffDet : ∀ m ∈ monomials(I), determinant(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M)(m) =
+      finiteRingSum(permutations(h), Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), coefficientFamily(R, permutations(h), determinantTerms(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M), m))
+    intros m hm
+    have c := mvCoeff.sum at R, I, permutations(h), determinantTerms(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M), m with ring, polys, finPerm, tFn, hm
+    unfold mvCoeff at c
+    unfold determinant
+    exact c
+  have termCoeff : ∀ m ∈ monomials(I), ∀ p ∈ permutations(h), coefficientFamily(R, permutations(h), determinantTerms(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M), m)(p) =
+      call2(Ring.mul(R), permutationSign(h, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), p), finiteRingProduct(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), permutationEntries(h, Ring.carrier(polynomialRing(R, I)), M, p))(m))
+    intros m hm p hp
+    obtain ⟨_, cV⟩ := tkJ.mv_coefficient_family at R, I, permutations(h), determinantTerms(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M), m
+      with ring, polys, tFn, hm
+    rw (cV with p, hp)
+    rw (termEq with p, hp)
+    have pb := permutations.bijective with hp
+    have peF := permutationEntries.function at h, Ring.carrier(polynomialRing(R, I)), M, p
+      with matrix, pb
+    have pIn := finiteRingProduct.closed at h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)),
+      permutationEntries(h, Ring.carrier(polynomialRing(R, I)), M, p) with partsP, finH, peF
+    have mc := mvC.mul_coeff at R, I, permutationSign(h, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), p), m, finiteRingProduct(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), permutationEntries(h, Ring.carrier(polynomialRing(R, I)), M, p))
+      with ring, polys, (signIn with p, hp), hm
+    unfold mvCoeff at mc
+    exact mc
+  have prodIn : ∀ p ∈ permutations(h), ∀ m ∈ monomials(I), finiteRingProduct(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), permutationEntries(h, Ring.carrier(polynomialRing(R, I)), M, p))(m) ∈ Ring.carrier(R)
+    intros p hp m hm
+    have pb := permutations.bijective with hp
+    have peF := permutationEntries.function at h, Ring.carrier(polynomialRing(R, I)), M, p
+      with matrix, pb
+    have pIn := finiteRingProduct.closed at h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)),
+      permutationEntries(h, Ring.carrier(polynomialRing(R, I)), M, p) with partsP, finH, peF
+    exact polynomialRing.coefficient_mem at R, I, finiteRingProduct(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), permutationEntries(h, Ring.carrier(polynomialRing(R, I)), M, p)), m with ring, polys, pIn, hm
+  refine ⟨tId, ?_, ?_⟩
+  . rw (coeffDet with mono(identity(h)), tId)
+    have oneIn := Ring.one_mem at R with ringR
+    have zeroIn := Ring.zero_mem at R with ringR
+    obtain ⟨cF, _⟩ := tkJ.mv_coefficient_family at R, I, permutations(h), determinantTerms(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M), mono(identity(h))
+      with ring, polys, tFn, tId
+    have single := coefficientSingle.function at permutations(h), Ring.carrier(R), Ring.zero(R),
+      Ring.one(R), identity(h) with zeroIn, oneIn
+    have eq : coefficientFamily(R, permutations(h), determinantTerms(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M), mono(identity(h))) =
+        coefficientSingle(permutations(h), Ring.carrier(R), Ring.zero(R), Ring.one(R), identity(h))
+      apply FunctionBetween.ext with cF, single
+      intros p hp
+      rw (termCoeff with mono(identity(h)), tId, p, hp)
+      by_cases isId : p = identity(h)
+      . rw isId
+        rw (coefficientSingle.same at permutations(h), Ring.carrier(R), Ring.zero(R), Ring.one(R),
+          identity(h) with zeroIn, oneIn, idIn)
+        obtain ⟨_, one1, _⟩ := termTop with identity(h), idIn
+        rw one1
+        rw (permutationSign.identity at Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), h with partsR)
+        exact IsCommRing.one_right with partsR, oneIn
+      . rw (coefficientSingle.other at permutations(h), Ring.carrier(R), Ring.zero(R), Ring.one(R),
+          identity(h), p with zeroIn, oneIn, hp, isId)
+        have z : finiteRingProduct(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), permutationEntries(h, Ring.carrier(polynomialRing(R, I)), M, p))(mono(identity(h))) = Ring.zero(R)
+          by_contra nz
+          obtain ⟨tp, _, belowp⟩ := termTop with p, hp
+          have lw := lower with p, hp, isId
+          have wp := wN with mono(p), tp
+          by_cases same : mono(identity(h)) = mono(p)
+          . rw same at lw
+            exact (membership.irreflexive at wt(mono(p))) with lw
+          . have lt2 := belowp with mono(identity(h)), tId, nz, same
+            have cyc := l4aa.nat.mem_trans at wt(mono(identity(h))), wt(mono(p)), wt(mono(identity(h)))
+              with wId, wp, wId, lt2, lw
+            have wIdNat := nat.omega.backward with wId
+            exact (Less.irreflexive at wt(mono(identity(h)))) with cyc
+        rw z
+        exact IsRing.mul_zero with isRingR, (signIn with p, hp)
+    rw eq
+    exact finiteRingSum.single at permutations(h), Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), Ring.one(R), identity(h)
+      with partsR, finPerm, oneIn, idIn
+  . intros m hm nz ne
+    rw (coeffDet with m, hm) at nz
+    by_contra notLower
+    apply nz
+    obtain ⟨cF, _⟩ := tkJ.mv_coefficient_family at R, I, permutations(h), determinantTerms(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M), m
+      with ring, polys, tFn, hm
+    have wm := wN with m, hm
+    have vals : ∀ p ∈ permutations(h), coefficientFamily(R, permutations(h), determinantTerms(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M), m)(p) = Ring.zero(R)
+      intros p hp
+      rw (termCoeff with m, hm, p, hp)
+      have z : finiteRingProduct(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), permutationEntries(h, Ring.carrier(polynomialRing(R, I)), M, p))(m) = Ring.zero(R)
+        by_contra nzp
+        obtain ⟨tp, _, belowp⟩ := termTop with p, hp
+        have wp := wN with mono(p), tp
+        by_cases isId : p = identity(h)
+        . obtain ⟨_, _, belowId⟩ := termTop with identity(h), idIn
+          rw isId at nzp
+          exact notLower with (belowId with m, hm, nzp, ne)
+        . have lw := lower with p, hp, isId
+          by_cases same : m = mono(p)
+          . rw ← same at lw
+            exact notLower with lw
+          . have lt2 := belowp with m, hm, nzp, same
+            have cyc := l4aa.nat.mem_trans at wt(m), wt(mono(p)), wt(mono(identity(h)))
+              with wm, wp, wId, lt2, lw
+            have wmNat := nat.omega.backward with wm
+            have wIdNat := nat.omega.backward with wId
+            exact notLower with ((membership.of_Less at wt(m), wt(mono(identity(h)))
+              with wmNat, wIdNat) with cyc)
+      rw z
+      exact IsRing.mul_zero with isRingR, (signIn with p, hp)
+    exact finiteRingSum.zero at permutations(h), Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), coefficientFamily(R, permutations(h), determinantTerms(h, Ring.carrier(polynomialRing(R, I)), Ring.add(polynomialRing(R, I)),
+      Ring.zero(polynomialRing(R, I)), Ring.neg(polynomialRing(R, I)),
+      Ring.mul(polynomialRing(R, I)), Ring.one(polynomialRing(R, I)), M), m) with partsR, finPerm, cF, vals
+
+-- Section: Weights of monomial sums
+-- c ↦ wt(t(c)) on C (helper).
+defgraph l4aaWtOf (I wt C t : Set) (c ∈ C) : ℕ := wt(t(c))
+requires wtFn : (wt : monomials(I) → ℕ)
+requires tIn : ∀ c ∈ C, t(c) ∈ monomials(I)
+proof
+  exact FunctionBetween.apply_closed with wtFn, (tIn with c, member)
+
+-- An additive weight vanishes at the unit monomial.
+theorem l4aa.weight.one (I wt : Set)
+  requires additive : l4aaAdditive(I, wt)
+  shows wt(monomialOne(I)) = (0:N)
+proof
+  obtain ⟨wtFn, wtAdd⟩ := additive
+  have one := monomialOne.member at I
+  have e := wtAdd with monomialOne(I), one, monomialOne(I), one
+  rw (monomialProduct.one at I, monomialOne(I) with one) at e
+  have w := FunctionBetween.apply_closed with wtFn, one
+  have wN := nat.omega.backward with w
+  have e0 : add(wt(monomialOne(I)), (0:N)) = add(wt(monomialOne(I)), wt(monomialOne(I)))
+    have z : add(wt(monomialOne(I)), (0:N)) = wt(monomialOne(I)) by arith
+    rw z
+    exact e
+  have c := add.left_cancel at (0:N), wt(monomialOne(I)), wt(monomialOne(I)) with e0
+  symm
+  exact c
+
+-- The subsets F of C on which the weight of Σ_F t is Σ_F wt(t) (helper).
+def l4aaWtSets (I wt C t : Set) : Set :=
+  { F ∈ 𝒫(C) | l4aaMonoSum(I, F, t) ∈ monomials(I) ∧
+    wt(l4aaMonoSum(I, F, t)) = natSum(F, l4aaWtOf(I, wt, C, t)) }
+
+-- The weight of a sum of monomials is the sum of their weights.
+theorem l4aa.weight.monoSum (I wt C t : Set)
+  requires additive : l4aaAdditive(I, wt)
+  requires finite : Finite(C)
+  requires tIn : ∀ c ∈ C, t(c) ∈ monomials(I)
+  shows wt(l4aaMonoSum(I, C, t)) = natSum(C, l4aaWtOf(I, wt, C, t))
+proof
+  have additive2 := additive
+  obtain ⟨wtFn, wtAdd⟩ := additive2
+  have wF := l4aaWtOf.function at I, wt, C, t with wtFn, tIn
+  have base : ∅ ∈ l4aaWtSets(I, wt, C, t)
+    simp [l4aaWtSets]
+    refine ⟨(powerset.empty_member at C), ?_, ?_⟩
+    . rw (l4aa.monoSum.empty at I, t)
+      exact monomialOne.member at I
+    . rw (l4aa.monoSum.empty at I, t)
+      rw (l4aa.weight.one at I, wt with additive)
+      rw (natSum.empty at l4aaWtOf(I, wt, C, t))
+  have step : ∀ F ⊆ C, Finite(F) → ∀ a ∈ C, a ∉ F → F ∈ l4aaWtSets(I, wt, C, t) →
+      F ∪ {a} ∈ l4aaWtSets(I, wt, C, t)
+    intros F sub finF a aC fresh inS
+    simp [l4aaWtSets] at inS
+    obtain ⟨_, sumIn, wEq⟩ := inS
+    have subU : F ∪ {a} ⊆ C
+      intros x hx
+      have cases := union2.membership.forward with hx
+      cases cases with inF | isA
+      . exact sub with x, inF
+      . simp [singleton.membership] at isA
+        rw isA
+        exact aC
+    have tU : ∀ c ∈ F ∪ {a}, t(c) ∈ monomials(I)
+      intros c hc
+      exact tIn with c, (subU with c, hc)
+    have ta := tIn with a, aC
+    have sumEq := l4aa.monoSum.insert at I, F, t, a with finF, tU, fresh, sumIn
+    have uEq : F ∪ {a} = insert(a, F)
+      unfold insert
+      exact union2.commutative at F, {a}
+    have wFv : ∀ c ∈ F, l4aaWtOf(I, wt, C, t)(c) ∈ ℕ
+      intros c hc
+      exact FunctionBetween.apply_closed with wF, (sub with c, hc)
+    have wa := FunctionBetween.apply_closed with wF, aC
+    have nsum := natSum.insert at F, l4aaWtOf(I, wt, C, t), a with finF, wFv, wa, fresh
+    rw ← uEq at nsum
+    simp [l4aaWtSets]
+    refine ⟨(powerset.membership_iff.backward with subU), ?_, ?_⟩
+    . rw sumEq
+      exact monomialProduct.member at I, l4aaMonoSum(I, F, t), t(a) with sumIn, ta
+    . rw [sumEq, nsum]
+      rw (wtAdd with l4aaMonoSum(I, F, t), sumIn, t(a), ta)
+      rw wEq
+      rw (l4aaWtOf.value at I, wt, C, t, a with wtFn, tIn, aC)
+  have all := Finite.induction at C, l4aaWtSets(I, wt, C, t) with base, step
+  have whole := all with C, (Subset.reflexive at C), finite
+  simp [l4aaWtSets] at whole
+  obtain ⟨_, _, e⟩ := whole
+  exact e
+
+-- The weight of a variable is its ω.
+theorem l4aa.weight.variable (I ω v : Set)
+  requires omega : (ω : I → ℕ)
+  requires hv : v ∈ I
+  shows l4aaWeightMap(I, ω)(monomialVariable(I, v)) = ω(v)
+proof
+  have mv := monomialVariable.member at I, v
+  rw (l4aaWeightMap.value at I, ω, monomialVariable(I, v) with omega, mv)
+  have supp : functionSupport(monomialVariable(I, v), I, (0:N)) = {v}
+    ext x
+    constructor
+    . intro hx
+      obtain ⟨xI, nz⟩ := functionSupport.membership.forward with hx
+      simp [singleton.membership]
+      by_contra ne
+      apply nz
+      exact monomialVariable.other at I, v, x with xI, ne
+    . intro hx
+      simp [singleton.membership] at hx
+      rw hx
+      apply functionSupport.membership.backward
+      refine ⟨hv, ?_⟩
+      rw (monomialVariable.same at I, v with hv)
+      arith
+  rw supp
+  have tF := l4aaWeightTerms.function at I, ω, monomialVariable(I, v) with omega, mv
+  have tv := FunctionBetween.apply_closed with tF, hv
+  rw (natSum.singleton at l4aaWeightTerms(I, ω, monomialVariable(I, v)), v with tv)
+  rw (l4aaWeightTerms.value at I, ω, monomialVariable(I, v), v with omega, mv, hv)
+  rw (monomialVariable.same at I, v with hv)
+  have w := FunctionBetween.apply_closed with omega, hv
+  have wN := nat.omega.backward with w
+  arith
+
+-- The digits I(a)·B^{p(a)} of the weight of the term of p (helper).
+defgraph l4aaDigitTerms (B h I p : Set) (a ∈ h) : ℕ := mul(I(a), pow(B, p(a)))
+requires BN : B ∈ ℕ
+requires IN : ∀ a ∈ h, I(a) ∈ ℕ
+requires pN : ∀ a ∈ h, p(a) ∈ ℕ
+proof
+  have i := nat.omega.backward with (IN with a, member)
+  have q := nat.omega.backward with (pN with a, member)
+  have b := nat.omega.backward with BN
+  have r : Nat(mul(I(a), pow(B, p(a)))) by typecheck
+  exact nat.omega.forward with r
+
+-- The rearrangement inequality in base B: for increasing digits I(a) < B
+-- and a permutation p ≠ 1 of h, Σ_a I(a)·B^{p(a)} < Σ_a I(a)·B^a (at the
+-- largest column moved by p the term of p has the smaller digit).
+-- The rows of h moved by p (helper).
+def l4aaMoved (h p : Set) : Set := { a ∈ h | p(a) ≠ a }
+
+theorem l4aa.digits.lower (B D h I p : Set)
+  requires BN : B ∈ ℕ
+  requires DN : D ∈ ℕ
+  requires hN : h ∈ ℕ
+  requires ID : ∀ a ∈ h, I(a) ∈ D
+  requires big : ∀ a ∈ h, mul(a, D) ∈ B
+  requires incr : ∀ a ∈ h, ∀ b ∈ h, a ∈ b → I(a) ∈ I(b)
+  requires hp : p ∈ permutations(h)
+  requires ne : p ≠ identity(h)
+  shows natSum(h, l4aaDigitTerms(B, h, I, p)) ∈ natSum(h, l4aaDigitTerms(B, h, I, identity(h)))
+proof
+  have hNat := nat.omega.backward with hN
+  have DNat := nat.omega.backward with DN
+  have BNat := nat.omega.backward with BN
+  have finH := Finite.natural at h
+  have pb := permutations.bijective with hp
+  have pFn := permutations.function with hp
+  obtain ⟨injective, surjective⟩ := pb
+  obtain ⟨_, onto⟩ := surjective
+  have rowN : ∀ a ∈ h, a ∈ ℕ
+    intros a ha
+    exact natural.member at h with ha
+  have IN : ∀ a ∈ h, I(a) ∈ ℕ
+    intros a ha
+    exact natural.member at D with (ID with a, ha)
+  have pIn : ∀ a ∈ h, p(a) ∈ h
+    intros a ha
+    exact FunctionBetween.apply_closed with pFn, ha
+  have pN : ∀ a ∈ h, p(a) ∈ ℕ
+    intros a ha
+    exact rowN with p(a), (pIn with a, ha)
+  have idFn : identity(h) : h → h
+    exact permutations.function with (permutations.identity at h)
+  have idN : ∀ a ∈ h, identity(h)(a) ∈ ℕ
+    intros a ha
+    rw (identity.apply at a, h with ha)
+    exact rowN with a, ha
+  have inj : ∀ x ∈ h, ∀ y ∈ h, p(x) = p(y) → x = y
+    intros x hx y hy e
+    have rx := FunctionBetween.relates_apply with pFn, hx
+    have ry := FunctionBetween.relates_apply with pFn, hy
+    rw ← e at ry
+    exact Injective.cancel with injective, hx, hy, (pIn with x, hx), rx, ry
+  -- the largest moved row t
+  have movedSub : l4aaMoved(h, p) ⊆ h
+    intros x hx
+    simp [l4aaMoved] at hx
+    exact hx.left
+  have movedNat : l4aaMoved(h, p) ⊆ ℕ
+    intros x hx
+    exact rowN with x, (movedSub with x, hx)
+  have movedFin := Finite.subset with finH, movedSub
+  have movedNon : Nonempty(l4aaMoved(h, p))
+    by_contra none
+    apply ne
+    apply FunctionBetween.ext with pFn, idFn
+    intros a ha
+    rw (identity.apply at a, h with ha)
+    by_contra d
+    apply none
+    have aM : a ∈ l4aaMoved(h, p)
+      simp [l4aaMoved]
+    exact ⟨a, aM⟩
+  obtain ⟨t, tN, tM, aboveM⟩ := Finite.greatest_natural with movedNon, movedNat, movedFin
+  have tM2 := tM
+  simp [l4aaMoved] at tM2
+  obtain ⟨th, tMoved⟩ := tM2
+  have tNat := nat.omega.backward with tN
+  have fixedAbove : ∀ a ∈ h, t ∈ a → p(a) = a
+    intros a ha ta
+    by_contra d
+    have aM : a ∈ l4aaMoved(h, p)
+      simp [l4aaMoved]
+    have le := aboveM with a, aM
+    have aNat := nat.omega.backward with (rowN with a, ha)
+    have l1 := (Less.of_membership at t, a) with ta
+    have l2 := (Less.of_membership at a, succ(t)) with le
+    have l3 := Less.successor_upper with l2
+    exact (LessEqual.not_Less at a, t with l3) with l1
+  -- the row c brought to the column t
+  obtain ⟨c, hc, rc⟩ := onto with t, th
+  have pc := FunctionBetween.apply_value with pFn, hc, rc
+  have cN := rowN with c, hc
+  have cNat := nat.omega.backward with cN
+  have ct : c ∈ t
+    have tri := l4aa.nat.trichotomy at c, t with cN, tN
+    cases tri with lt | rest
+    . exact lt
+    . exfalso
+      cases rest with eq | gt
+      . rw eq at pc
+        exact tMoved with pc
+      . have f := fixedAbove with c, hc, gt
+        rw f at pc
+        rw pc at gt
+        exact (membership.irreflexive at t) with gt
+  have inH : ∀ a ∈ succ(t), a ∈ h
+    intros a ha
+    have sN : succ(t) ∈ ℕ
+      have q : Nat(succ(t)) by typecheck
+      exact nat.omega.forward with q
+    have aN := natural.member at succ(t) with ha
+    have aNat := nat.omega.backward with aN
+    have l1 := (Less.of_membership at a, succ(t)) with ha
+    have l2 := (Less.of_membership at t, h) with th
+    have l3 : a < h by arith
+    exact (membership.of_Less at a, h with aNat, hNat) with l3
+  have below : ∀ a ∈ succ(t), a ≠ c → p(a) ∈ t
+    intros a ha anc
+    have ah := inH with a, ha
+    have aN := rowN with a, ah
+    have aNat := nat.omega.backward with aN
+    have tri := l4aa.nat.trichotomy at p(a), t with (pN with a, ah), tN
+    cases tri with lt | rest
+    . exact lt
+    . exfalso
+      cases rest with eq | gt
+      . rw ← pc at eq
+        exact anc with (inj with a, ah, c, hc, eq)
+      . have f := fixedAbove with p(a), (pIn with a, ah), gt
+        have back := inj with p(a), (pIn with a, ah), a, ah, f
+        rw back at gt
+        have l1 := (Less.of_membership at t, a) with gt
+        have l2 := (Less.of_membership at a, succ(t)) with ha
+        have l3 := Less.successor_upper with l2
+        exact (LessEqual.not_Less at a, t with l3) with l1
+  -- the sums over the rows ≤ t and the rows > t
+  have fP := l4aaDigitTerms.function at B, h, I, p with BN, IN, pN
+  have fI := l4aaDigitTerms.function at B, h, I, identity(h) with BN, IN, idN
+  have wP : ∀ a ∈ h, l4aaDigitTerms(B, h, I, p)(a) ∈ ℕ
+    intros a ha
+    exact FunctionBetween.apply_closed with fP, ha
+  have wI : ∀ a ∈ h, l4aaDigitTerms(B, h, I, identity(h))(a) ∈ ℕ
+    intros a ha
+    exact FunctionBetween.apply_closed with fI, ha
+  have sNat : Nat(succ(t)) by typecheck
+  have finS := Finite.natural at succ(t)
+  have finU := Finite.subset with finH, (difference.subset_left at h, succ(t))
+  have hEq : h = succ(t) ∪ (h ∖ succ(t))
+    ext x
+    constructor
+    . intro hx
+      apply union2.membership.backward
+      by_cases xs : x ∈ succ(t)
+      . left
+        exact xs
+      . right
+        exact difference.membership.backward with ⟨hx, xs⟩
+    . intro hx
+      have cases := union2.membership.forward with hx
+      cases cases with xs | xu
+      . exact inH with x, xs
+      . obtain ⟨xh, _⟩ := difference.membership.forward with xu
+        exact xh
+  have disj : Disjoint(succ(t), (h ∖ succ(t)))
+    unfold Disjoint
+    ext x
+    constructor
+    . intro hx
+      simp at hx
+      exfalso
+      exact hx.right.right with hx.left
+    . intro hx
+      exfalso
+      exact set.empty with hx
+  have wPS : ∀ a ∈ succ(t), l4aaDigitTerms(B, h, I, p)(a) ∈ ℕ
+    intros a ha
+    exact wP with a, (inH with a, ha)
+  have wPU : ∀ a ∈ (h ∖ succ(t)), l4aaDigitTerms(B, h, I, p)(a) ∈ ℕ
+    intros a ha
+    obtain ⟨ah, _⟩ := difference.membership.forward with ha
+    exact wP with a, ah
+  have wIS : ∀ a ∈ succ(t), l4aaDigitTerms(B, h, I, identity(h))(a) ∈ ℕ
+    intros a ha
+    exact wI with a, (inH with a, ha)
+  have wIU : ∀ a ∈ (h ∖ succ(t)), l4aaDigitTerms(B, h, I, identity(h))(a) ∈ ℕ
+    intros a ha
+    obtain ⟨ah, _⟩ := difference.membership.forward with ha
+    exact wI with a, ah
+  have splitP := natSum.union_disjoint at succ(t), (h ∖ succ(t)), l4aaDigitTerms(B, h, I, p) with finS, finU, wPS, wPU, disj
+  have splitI := natSum.union_disjoint at succ(t), (h ∖ succ(t)), l4aaDigitTerms(B, h, I, identity(h)) with finS, finU, wIS, wIU, disj
+  rw ← hEq at splitP
+  rw ← hEq at splitI
+  have upper : natSum((h ∖ succ(t)), l4aaDigitTerms(B, h, I, p)) = natSum((h ∖ succ(t)), l4aaDigitTerms(B, h, I, identity(h)))
+    have agree : ∀ a ∈ (h ∖ succ(t)), l4aaDigitTerms(B, h, I, p)(a) = l4aaDigitTerms(B, h, I, identity(h))(a)
+      intros a ha
+      obtain ⟨ah, aNot⟩ := difference.membership.forward with ha
+      have aN := rowN with a, ah
+      have tri := l4aa.nat.trichotomy at a, t with aN, tN
+      have ta : t ∈ a
+        cases tri with lt | rest
+        . exfalso
+          apply aNot
+          have q : Nat(succ(t)) by typecheck
+          have aNat := nat.omega.backward with aN
+          have l1 := (Less.of_membership at a, t) with lt
+          have l2 : a < succ(t) by arith
+          exact (membership.of_Less at a, succ(t) with aNat, q) with l2
+        . cases rest with eq | gt
+          . exfalso
+            apply aNot
+            rw eq
+            have q : Nat(succ(t)) by typecheck
+            have l2 : t < succ(t) by arith
+            exact (membership.of_Less at t, succ(t) with tNat, q) with l2
+          . exact gt
+      rw [(l4aaDigitTerms.value at B, h, I, p, a with BN, IN, pN, ah),
+        (l4aaDigitTerms.value at B, h, I, identity(h), a with BN, IN, idN, ah),
+        (fixedAbove with a, ah, ta), (identity.apply at a, h with ah)]
+    exact natSum.congr with agree
+  -- the rows ≤ t: the column t carries I(c) < I(t), the others lie below
+  have qS : Nat(succ(t)) by typecheck
+  have cS : c ∈ succ(t)
+    have l1 := (Less.of_membership at c, t) with ct
+    have l2 : c < succ(t) by arith
+    exact (membership.of_Less at c, succ(t) with cNat, qS) with l2
+  have tS : t ∈ succ(t)
+    have l2 : t < succ(t) by arith
+    exact (membership.of_Less at t, succ(t) with tNat, qS) with l2
+  have removeP := natSum.remove at succ(t), l4aaDigitTerms(B, h, I, p), c with finS, cS, wPS
+  have removeI := natSum.remove at succ(t), l4aaDigitTerms(B, h, I, identity(h)), t with finS, tS, wIS
+  have tz := natural.zero_or_successor at t
+  cases tz with tZero | tSucc
+  . exfalso
+    rw tZero at ct
+    have l := (Less.of_membership at c, 0) with ct
+    arith
+  . obtain ⟨k, kNat, tk⟩ := tSucc
+    have tD := big with t, th
+    have Bnz : B ≠ 0
+      intro bz
+      rw bz at tD
+      have tdN : Nat(mul(t, D)) by typecheck
+      have l := (Less.of_membership at mul(t, D), 0) with tD
+      arith
+    have one : 1 ≤ B by arith
+    have QNat : Nat(pow(B, k)) by typecheck
+    have Qnz := pow.ne_zero at B, k with Bnz
+    have Keq : pow(B, t) = mul(B, pow(B, k))
+      rw tk
+      exact pow.succ at B, k
+    have finSc := Finite.subset with finS, (difference.subset_left at succ(t), {c})
+    have bnd : ∀ a ∈ succ(t) ∖ {c}, l4aaDigitTerms(B, h, I, p)(a) ∈ ℕ ∧ LessEqual(l4aaDigitTerms(B, h, I, p)(a), mul(D, pow(B, k)))
+      intros a ha
+      obtain ⟨aS, aNotc⟩ := difference.membership.forward with ha
+      have ah := inH with a, aS
+      refine ⟨(wP with a, ah), ?_⟩
+      have anc : a ≠ c
+        intro e
+        apply aNotc
+        simp [singleton.membership]
+      have pa := below with a, aS, anc
+      rw (l4aaDigitTerms.value at B, h, I, p, a with BN, IN, pN, ah)
+      have paNat := nat.omega.backward with (pN with a, ah)
+      have IaNat := nat.omega.backward with (IN with a, ah)
+      have l1 := (Less.of_membership at p(a), t) with pa
+      have pk : p(a) ≤ k by arith
+      have l2 := (Less.of_membership at I(a), D) with (ID with a, ah)
+      have e1 : I(a) ≤ D by arith
+      have e2 := pow.exponent_monotone at B, p(a), k with one, pk
+      exact LessEqual.mul at I(a), D, pow(B, p(a)), pow(B, k) with e1, e2
+    have sumLe := natSum.le_of_bounded at succ(t) ∖ {c}, l4aaDigitTerms(B, h, I, p), mul(D, pow(B, k)) with finSc, bnd
+    have cr := cardinality.remove at succ(t), c with finS, cS
+    rw (cardinality.natural at succ(t)) at cr
+    have cardNat := cardinality.nat at succ(t) ∖ {c} with finSc
+    have cardEq : cardinality(succ(t) ∖ {c}) = t by arith
+    rw cardEq at sumLe
+    have tDlt := (Less.of_membership at mul(t, D), B) with tD
+    have X1 := Less.mul_right at mul(t, D), B, pow(B, k) with Qnz, tDlt
+    have assoc : mul(t, mul(D, pow(B, k))) = mul(mul(t, D), pow(B, k)) by ring
+    have up := incr with c, hc, t, th, ct
+    have IcNat := nat.omega.backward with (IN with c, hc)
+    have ItNat := nat.omega.backward with (IN with t, th)
+    have Ilt := (Less.of_membership at I(c), I(t)) with up
+    have succLe : succ(I(c)) ≤ I(t) by arith
+    have KNat : Nat(pow(B, t)) by typecheck
+    have m1 := LessEqual.mul_right at succ(I(c)), I(t), pow(B, t) with succLe
+    have m2 : mul(succ(I(c)), pow(B, t)) = mul(I(c), pow(B, t)) + pow(B, t) by ring
+    have Tc : l4aaDigitTerms(B, h, I, p)(c) = mul(I(c), pow(B, t))
+      rw (l4aaDigitTerms.value at B, h, I, p, c with BN, IN, pN, hc)
+      rw pc
+    have Tt : l4aaDigitTerms(B, h, I, identity(h))(t) = mul(I(t), pow(B, t))
+      rw (l4aaDigitTerms.value at B, h, I, identity(h), t with BN, IN, idN, th)
+      rw (identity.apply at t, h with th)
+    rw Tc at removeP
+    rw Tt at removeI
+    have wSc : ∀ a ∈ succ(t) ∖ {c}, l4aaDigitTerms(B, h, I, p)(a) ∈ ℕ
+      intros a ha
+      exact (bnd with a, ha).left
+    have finSt := Finite.subset with finS, (difference.subset_left at succ(t), {t})
+    have wSt : ∀ a ∈ succ(t) ∖ {t}, l4aaDigitTerms(B, h, I, identity(h))(a) ∈ ℕ
+      intros a ha
+      obtain ⟨aS, _⟩ := difference.membership.forward with ha
+      exact wIS with a, aS
+    have n1 := natSum.natural at succ(t) ∖ {c}, l4aaDigitTerms(B, h, I, p) with finSc, wSc
+    have n2 := natSum.natural at succ(t) ∖ {t}, l4aaDigitTerms(B, h, I, identity(h)) with finSt, wSt
+    have n3 := natSum.natural at (h ∖ succ(t)), l4aaDigitTerms(B, h, I, p) with finU, wPU
+    have n4 := natSum.natural at (h ∖ succ(t)), l4aaDigitTerms(B, h, I, identity(h)) with finU, wIU
+    have n5 := natSum.natural at h, l4aaDigitTerms(B, h, I, p) with finH, wP
+    have n6 := natSum.natural at h, l4aaDigitTerms(B, h, I, identity(h)) with finH, wI
+    have n7 := natSum.natural at succ(t), l4aaDigitTerms(B, h, I, p) with finS, wPS
+    have n8 := natSum.natural at succ(t), l4aaDigitTerms(B, h, I, identity(h)) with finS, wIS
+    have tdNat : Nat(mul(t, D)) by typecheck
+    have p1 : Nat(mul(mul(t, D), pow(B, k))) by typecheck
+    have p2 : Nat(mul(B, pow(B, k))) by typecheck
+    have p3 : Nat(mul(I(c), pow(B, t))) by typecheck
+    have p4 : Nat(mul(I(t), pow(B, t))) by typecheck
+    have p5 : Nat(mul(succ(I(c)), pow(B, t))) by typecheck
+    have p6 : Nat(mul(t, mul(D, pow(B, k)))) by typecheck
+    have final : natSum(h, l4aaDigitTerms(B, h, I, p)) < natSum(h, l4aaDigitTerms(B, h, I, identity(h))) by arith
+    have hp6 : Nat(natSum(h, l4aaDigitTerms(B, h, I, identity(h)))) by exact n6
+    exact (membership.of_Less at natSum(h, l4aaDigitTerms(B, h, I, p)), natSum(h, l4aaDigitTerms(B, h, I, identity(h))) with n5, n6) with final
+
+-- Section: The leading term
+-- The monomials of the permutation terms of the minor (helper).
+def l4aaPermMono (Φ n τ h I : Set) : Set :=
+  { (p, l4aaMonoSum(rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, p))) | p ∈ permutations(h) }
+
+theorem l4aa.permVars.apply (Φ n τ h I p a : Set)
+  requires ha : a ∈ h
+  shows l4aaPermVars(Φ, n, τ, h, I, p)(a) = monomialVariable(rowVars(Φ, n), ((τ, I(a)), p(a)))
+proof
+  have shape : ∀ p0 ∈ l4aaPermVars(Φ, n, τ, h, I, p), ∃ a0 ∈ h, ∃ b0, p0 = (a0, b0)
+    intros p0 hp0
+    simp [l4aaPermVars] at hp0
+    obtain ⟨q, qIn, eq⟩ := hp0
+    rw ← eq
+    exact ⟨q, qIn, monomialVariable(rowVars(Φ, n), ((τ, I(q)), p(q))), rfl⟩
+  have total : ∀ a0 ∈ h, ∃ b0, (a0, b0) ∈ l4aaPermVars(Φ, n, τ, h, I, p)
+    intros a0 aIn
+    refine ⟨monomialVariable(rowVars(Φ, n), ((τ, I(a0)), p(a0))), ?_⟩
+    simp [l4aaPermVars]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4aaPermVars(Φ, n, τ, h, I, p) →
+      (a0, c0) ∈ l4aaPermVars(Φ, n, τ, h, I, p) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4aaPermVars] at ab
+    simp [l4aaPermVars] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (a, monomialVariable(rowVars(Φ, n), ((τ, I(a)), p(a)))) ∈
+      l4aaPermVars(Φ, n, τ, h, I, p)
+    simp [l4aaPermVars]
+  exact tkF.graph.apply with shape, total, functional, ha, mapped
+
+theorem l4aa.permMono.apply (Φ n τ h I p : Set)
+  requires hp : p ∈ permutations(h)
+  shows l4aaPermMono(Φ, n, τ, h, I)(p) =
+    l4aaMonoSum(rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, p))
+proof
+  have shape : ∀ p0 ∈ l4aaPermMono(Φ, n, τ, h, I), ∃ a0 ∈ permutations(h), ∃ b0, p0 = (a0, b0)
+    intros p0 hp0
+    simp [l4aaPermMono] at hp0
+    obtain ⟨q, qIn, eq⟩ := hp0
+    rw ← eq
+    exact ⟨q, qIn, l4aaMonoSum(rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, q)), rfl⟩
+  have total : ∀ a0 ∈ permutations(h), ∃ b0, (a0, b0) ∈ l4aaPermMono(Φ, n, τ, h, I)
+    intros a0 aIn
+    refine ⟨l4aaMonoSum(rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, a0)), ?_⟩
+    simp [l4aaPermMono]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4aaPermMono(Φ, n, τ, h, I) →
+      (a0, c0) ∈ l4aaPermMono(Φ, n, τ, h, I) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4aaPermMono] at ab
+    simp [l4aaPermMono] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (p, l4aaMonoSum(rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, p))) ∈
+      l4aaPermMono(Φ, n, τ, h, I)
+    simp [l4aaPermMono]
+  exact tkF.graph.apply with shape, total, functional, hp, mapped
+
+-- The term of the identity has the diagonal monomial.
+theorem l4aa.permMono.identity (Φ n τ h I : Set)
+  requires hτ : τ ∈ Φ
+  requires hN : h ∈ ℕ
+  requires IFn : (I : h → n)
+  shows l4aaPermMono(Φ, n, τ, h, I)(identity(h)) =
+    indicatorMap(l4aaDiagSet(τ, h, I), rowVars(Φ, n))
+proof
+  have finH := Finite.natural at h
+  have hNat := nat.omega.backward with hN
+  have idIn := permutations.identity at h
+  rw (l4aa.permMono.apply at Φ, n, τ, h, I, identity(h) with idIn)
+  have varIn : ∀ a ∈ h, ((τ, I(a)), a) ∈ rowVars(Φ, n)
+    intros a ha
+    have Ia := FunctionBetween.apply_closed with IFn, ha
+    have aN : a ∈ ℕ
+      exact natural.member at h with ha
+    unfold rowVars
+    exact product.pair with (product.pair with hτ, Ia), aN
+  have pv : ∀ a ∈ h, l4aaPermVars(Φ, n, τ, h, I, identity(h))(a) = monomialVariable(rowVars(Φ, n), ((τ, I(a)), a))
+    intros a ha
+    rw (l4aa.permVars.apply at Φ, n, τ, h, I, identity(h), a with ha)
+    have ia := identity.apply at a, h with ha
+    rw ia
+  have tIn : ∀ a ∈ h, l4aaPermVars(Φ, n, τ, h, I, identity(h))(a) ∈ monomials(rowVars(Φ, n))
+    intros a ha
+    rw (pv with a, ha)
+    exact monomialVariable.member at rowVars(Φ, n), ((τ, I(a)), a)
+  have fn := l4aaMonoSum.function at rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, identity(h)) with finH, tIn
+  have iFn := indicatorMap.function at l4aaDiagSet(τ, h, I), rowVars(Φ, n)
+  apply FunctionBetween.ext with fn, iFn
+  intros v hv
+  rw (l4aaMonoSum.value at rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, identity(h)), v with finH, tIn, hv)
+  rw (indicatorMap.value at l4aaDiagSet(τ, h, I), rowVars(Φ, n), v with hv)
+  have ea : ∀ a ∈ h, l4aaExpAt(rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, identity(h)), v)(a) = monomialVariable(rowVars(Φ, n), ((τ, I(a)), a))(v)
+    intros a ha
+    rw (l4aaExpAt.value at rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, identity(h)), v, a with tIn, hv, ha)
+    rw (pv with a, ha)
+  by_cases onDiag : v ∈ l4aaDiagSet(τ, h, I)
+  . rw (indicator.member with onDiag)
+    have onDiag2 := onDiag
+    simp [l4aaDiagSet] at onDiag2
+    obtain ⟨a0, ha0, vEq⟩ := onDiag2
+    have zeroOff : ∀ a ∈ h ∖ {a0}, l4aaExpAt(rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, identity(h)), v)(a) = 0
+      intros a ha
+      obtain ⟨aIn, aOut⟩ := difference.membership.forward with ha
+      rw (ea with a, aIn)
+      have ne : v ≠ ((τ, I(a)), a)
+        intro e
+        apply aOut
+        rw ← vEq at e
+        obtain ⟨_, e2⟩ := orderedPair.injective with e
+        simp [singleton.membership]
+      exact monomialVariable.other at rowVars(Φ, n), ((τ, I(a)), a), v with hv, ne
+    have weights : ∀ a ∈ h, l4aaExpAt(rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, identity(h)), v)(a) ∈ ℕ
+      intros a ha
+      have fE := l4aaExpAt.function at rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, identity(h)), v with tIn, hv
+      exact FunctionBetween.apply_closed with fE, ha
+    have sub : {a0} ⊆ h
+      intros x hx
+      simp [singleton.membership] at hx
+      rw hx
+      exact ha0
+    rw (natSum.restrict at h, {a0}, l4aaExpAt(rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, identity(h)), v) with finH, sub, weights, zeroOff)
+    rw (natSum.singleton at l4aaExpAt(rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, identity(h)), v), a0 with (weights with a0, ha0))
+    rw (ea with a0, ha0)
+    rw ← vEq
+    exact monomialVariable.same at rowVars(Φ, n), ((τ, I(a0)), a0) with (varIn with a0, ha0)
+  . rw (indicator.absent with onDiag)
+    have zeros : ∀ a ∈ h, l4aaExpAt(rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, identity(h)), v)(a) = 0
+      intros a ha
+      rw (ea with a, ha)
+      have ne : v ≠ ((τ, I(a)), a)
+        intro e
+        apply onDiag
+        rw e
+        simp [l4aaDiagSet]
+      exact monomialVariable.other at rowVars(Φ, n), ((τ, I(a)), a), v with hv, ne
+    exact natSum.zero_weights at h, l4aaExpAt(rowVars(Φ, n), h, l4aaPermVars(Φ, n, τ, h, I, identity(h)), v) with zeros
+
+-- A strictly increasing I : h → ℕ has a ≤ I(a) (helper).
+theorem l4aa.increasing.ge_index_nat (h I : Set, k : Nat)
+  requires hN : h ∈ ℕ
+  requires IN : ∀ a ∈ h, I(a) ∈ ℕ
+  requires incr : ∀ a ∈ h, ∀ b ∈ h, a ∈ b → I(a) ∈ I(b)
+  shows k ∈ h → k ≤ (I(k):N)
+proof
+  induction k
+  | zero =>
+    intro zh
+    have z := IN with 0, zh
+    have zN := nat.omega.backward with z
+    exact Grace.Cumulus.Nat.Order.LessEqual.zero at I(0)
+  | succ(j) using ih =>
+    intro sh
+    have hNat := nat.omega.backward with hN
+    have jN : j ∈ ℕ := nat.omega.forward with assumption
+    have sN : succ(j) ∈ ℕ by typecheck
+    have jlt : j < succ(j) by arith
+    have sNat : Nat(succ(j)) by typecheck
+    have jsj := (membership.of_Less at j, succ(j) with assumption, sNat) with jlt
+    have jhl := l4aa.nat.mem_trans at j, succ(j), h with jN, sN, hN, jsj, sh
+    have jNat := nat.omega.backward with jN
+    have jh := (membership.of_Less at j, h with jNat, hNat) with jhl
+    have le := ih with jh
+    have Ij := IN with j, jh
+    have Isj := IN with succ(j), sh
+    have IjN := nat.omega.backward with Ij
+    have IsjN := nat.omega.backward with Isj
+    have up := incr with j, jh, succ(j), sh, jsj
+    have lt := (Less.of_membership at I(j), I(succ(j))) with up
+    have le2 : succ(j) ≤ I(succ(j)) by arith
+    exact le2
+
+theorem l4aa.increasing.ge_index (h I a : Set)
+  requires hN : h ∈ ℕ
+  requires IN : ∀ a ∈ h, I(a) ∈ ℕ
+  requires incr : ∀ a ∈ h, ∀ b ∈ h, a ∈ b → I(a) ∈ I(b)
+  requires ha : a ∈ h
+  shows (a:N) ≤ (I(a):N)
+proof
+  have hNat := nat.omega.backward with hN
+  have aN := natural.member at h with ha
+  have aNat := nat.omega.backward with aN
+  have r := l4aa.increasing.ge_index_nat at h, I, a with hN, IN, incr
+  exact r with ha
+
+-- The rearrangement inequality for the weight a·B^s: for p ≠ 1 the term
+-- of p has smaller weight than the diagonal (the largest column s where
+-- p moves a row carries a smaller row).
+theorem l4aa.permMono.lower (Φ n B D τ h I p : Set)
+  requires rows : n ⊆ ℕ
+  requires BN : B ∈ ℕ
+  requires DN : D ∈ ℕ
+  requires bound : n ⊆ D
+  requires big : ∀ a ∈ h, mul(a, D) ∈ B
+  requires hτ : τ ∈ Φ
+  requires hN : h ∈ ℕ
+  requires IFn : (I : h → n)
+  requires incr : ∀ a ∈ h, ∀ b ∈ h, a ∈ b → I(a) ∈ I(b)
+  requires hp : p ∈ permutations(h)
+  requires ne : p ≠ identity(h)
+  shows l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, B))(l4aaPermMono(Φ, n, τ, h, I)(p)) ∈ l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, B))(l4aaPermMono(Φ, n, τ, h, I)(identity(h)))
+proof
+  have finH := Finite.natural at h
+  have hNat := nat.omega.backward with hN
+  have omegaFn := l4aaOmega.function at Φ, n, B with rows, BN
+  have additive := l4aa.weightMap.additive at rowVars(Φ, n), l4aaOmega(Φ, n, B) with omegaFn
+  have additive2 := additive
+  obtain ⟨wtFn, _⟩ := additive2
+  have idIn := permutations.identity at h
+  have IN : ∀ a ∈ h, I(a) ∈ ℕ
+    intros a ha
+    exact rows with I(a), (FunctionBetween.apply_closed with IFn, ha)
+  have ID : ∀ a ∈ h, I(a) ∈ D
+    intros a ha
+    exact bound with I(a), (FunctionBetween.apply_closed with IFn, ha)
+  have weightOf : ∀ q ∈ permutations(h), l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, B))(l4aaPermMono(Φ, n, τ, h, I)(q)) =
+      natSum(h, l4aaDigitTerms(B, h, I, q))
+    intros q hq
+    have qFn := permutations.function with hq
+    have qN : ∀ a ∈ h, q(a) ∈ ℕ
+      intros a ha
+      have qa := FunctionBetween.apply_closed with qFn, ha
+      exact natural.member at h with qa
+    have varIn : ∀ a ∈ h, ((τ, I(a)), q(a)) ∈ rowVars(Φ, n)
+      intros a ha
+      have Ia := FunctionBetween.apply_closed with IFn, ha
+      unfold rowVars
+      exact product.pair with (product.pair with hτ, Ia), (qN with a, ha)
+    have tIn : ∀ a ∈ h, l4aaPermVars(Φ, n, τ, h, I, q)(a) ∈ monomials(rowVars(Φ, n))
+      intros a ha
+      rw (l4aa.permVars.apply at Φ, n, τ, h, I, q, a with ha)
+      exact monomialVariable.member at rowVars(Φ, n), ((τ, I(a)), q(a))
+    rw (l4aa.permMono.apply at Φ, n, τ, h, I, q with hq)
+    rw (l4aa.weight.monoSum at rowVars(Φ, n), l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, B)), h, l4aaPermVars(Φ, n, τ, h, I, q)
+      with additive, finH, tIn)
+    have agree : ∀ a ∈ h, l4aaWtOf(rowVars(Φ, n), l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, B)), h, l4aaPermVars(Φ, n, τ, h, I, q))(a) =
+        l4aaDigitTerms(B, h, I, q)(a)
+      intros a ha
+      rw (l4aaWtOf.value at rowVars(Φ, n), l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, B)), h, l4aaPermVars(Φ, n, τ, h, I, q), a
+        with wtFn, tIn, ha)
+      rw (l4aa.permVars.apply at Φ, n, τ, h, I, q, a with ha)
+      rw (l4aa.weight.variable at rowVars(Φ, n), l4aaOmega(Φ, n, B), ((τ, I(a)), q(a))
+        with omegaFn, (varIn with a, ha))
+      rw (l4aaOmega.value at Φ, n, B, ((τ, I(a)), q(a)) with rows, BN, (varIn with a, ha))
+      rw (l4aaDigitTerms.value at B, h, I, q, a with BN, IN, qN, ha)
+      simp [fst.pair, snd.pair]
+    exact natSum.congr with agree
+  rw [(weightOf with p, hp), (weightOf with identity(h), idIn)]
+  exact l4aa.digits.lower at B, D, h, I, p with BN, DN, hN, ID, big, incr, hp, ne
+
+-- MinorBasis.lean (the leading term of a minor, De Concini, Eisenbud and
+-- Procesi, 1.1): the minor on increasing rows has its diagonal as top
+-- monomial, with coefficient 1, for an additive weight.
+theorem l4aa.rowMinor.leading (R Φ n : Set)
+  requires ring : CommRing(R)
+  requires finiteΦ : Finite(Φ)
+  requires finite : Finite(n)
+  requires rows : n ⊆ ℕ
+  shows ∃ wt, l4aaAdditive(rowVars(Φ, n), wt) ∧
+    ∀ τ ∈ Φ, ∀ h ∈ ℕ, ∀ I, (I : h → n) → (∀ a ∈ h, ∀ b ∈ h, a ∈ b → I(a) ∈ I(b)) →
+      l4aaTop(R, rowVars(Φ, n), wt, rowMinor(R, Φ, n, τ, h, I),
+        indicatorMap(l4aaDiagSet(τ, h, I), rowVars(Φ, n)))
+proof
+  obtain ⟨b, bNat, bounded⟩ := Finite.naturals_bounded with rows, finite
+  have DN : succ(b) ∈ ℕ
+    have s : Nat(succ(b)) by typecheck
+    exact nat.omega.forward with s
+  have BN : mul(succ(b), succ(b)) ∈ ℕ
+    have s : Nat(mul(succ(b), succ(b))) by typecheck
+    exact nat.omega.forward with s
+  have bound : n ⊆ succ(b)
+    intros y hy
+    exact bounded with y, hy
+  have omegaFn := l4aaOmega.function at Φ, n, mul(succ(b), succ(b)) with rows, BN
+  have additive := l4aa.weightMap.additive at rowVars(Φ, n), l4aaOmega(Φ, n, mul(succ(b), succ(b)))
+    with omegaFn
+  refine ⟨l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, mul(succ(b), succ(b)))), additive, ?_⟩
+  intros τ hτ h hN I IFn incr
+  have commP := polynomialRing.comm_ring at R, rowVars(Φ, n) with ring
+  have Mmem := l4n.minorMatrix.mem at R, Φ, n, τ, h, I with ring
+  have hNat := nat.omega.backward with hN
+  have detEq := matDet.of_nat at polynomialRing(R, rowVars(Φ, n)), h, minorMatrix(R, Φ, n, τ, h, I) with commP, Mmem
+  have Mfn := matrixSpace.function at polynomialRing(R, rowVars(Φ, n)), h, h, minorMatrix(R, Φ, n, τ, h, I) with Mmem
+  have matrix : RingMatrix(h, Ring.carrier(polynomialRing(R, rowVars(Φ, n))), minorMatrix(R, Φ, n, τ, h, I))
+    unfold RingMatrix
+    exact Mfn
+  have finH := Finite.natural at h
+  have termTop : ∀ p ∈ permutations(h), l4aaTop(R, rowVars(Φ, n), l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, mul(succ(b), succ(b)))),
+      finiteRingProduct(h, Ring.carrier(polynomialRing(R, rowVars(Φ, n))), Ring.add(polynomialRing(R, rowVars(Φ, n))),
+          Ring.zero(polynomialRing(R, rowVars(Φ, n))), Ring.neg(polynomialRing(R, rowVars(Φ, n))),
+          Ring.mul(polynomialRing(R, rowVars(Φ, n))), Ring.one(polynomialRing(R, rowVars(Φ, n))), permutationEntries(h, Ring.carrier(polynomialRing(R, rowVars(Φ, n))), minorMatrix(R, Φ, n, τ, h, I), p)),
+      l4aaPermMono(Φ, n, τ, h, I)(p))
+    intros p hp
+    rw (l4aa.permMono.apply at Φ, n, τ, h, I, p with hp)
+    have pb := permutations.bijective with hp
+    have pFn := permutations.function with hp
+    have peF := permutationEntries.function at h, Ring.carrier(polynomialRing(R, rowVars(Φ, n))), minorMatrix(R, Φ, n, τ, h, I), p with matrix, pb
+    have tops : ∀ a ∈ h, l4aaTop(R, rowVars(Φ, n), l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, mul(succ(b), succ(b)))), permutationEntries(h, Ring.carrier(polynomialRing(R, rowVars(Φ, n))), minorMatrix(R, Φ, n, τ, h, I), p)(a),
+        l4aaPermVars(Φ, n, τ, h, I, p)(a))
+      intros a ha
+      have pa := FunctionBetween.apply_closed with pFn, ha
+      rw (permutationEntries.value at h, Ring.carrier(polynomialRing(R, rowVars(Φ, n))), minorMatrix(R, Φ, n, τ, h, I), p, a with matrix, pb, ha)
+      rw (l4n.minorMatrix.apply at R, Φ, n, τ, h, I, a, p(a) with ha, pa)
+      rw (l4aa.permVars.apply at Φ, n, τ, h, I, p, a with ha)
+      have Ia := FunctionBetween.apply_closed with IFn, ha
+      have paN : p(a) ∈ ℕ
+        exact natural.member at h with pa
+      have vIn : ((τ, I(a)), p(a)) ∈ rowVars(Φ, n)
+        unfold rowVars
+        exact product.pair with (product.pair with hτ, Ia), paN
+      exact l4aa.top.variable at R, rowVars(Φ, n), l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, mul(succ(b), succ(b)))), ((τ, I(a)), p(a)) with ring, commP, vIn
+    obtain ⟨_, top⟩ := l4aa.top.product at R, rowVars(Φ, n), l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, mul(succ(b), succ(b)))), h,
+      permutationEntries(h, Ring.carrier(polynomialRing(R, rowVars(Φ, n))), minorMatrix(R, Φ, n, τ, h, I), p), l4aaPermVars(Φ, n, τ, h, I, p)
+      with ring, commP, additive, finH, peF, tops
+    exact top
+  have lower : ∀ p ∈ permutations(h), p ≠ identity(h) →
+      l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, mul(succ(b), succ(b))))(l4aaPermMono(Φ, n, τ, h, I)(p)) ∈ l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, mul(succ(b), succ(b))))(l4aaPermMono(Φ, n, τ, h, I)(identity(h)))
+    intros p hp ne
+    have IN : ∀ a ∈ h, I(a) ∈ ℕ
+      intros a ha
+      exact rows with I(a), (FunctionBetween.apply_closed with IFn, ha)
+    have big : ∀ a ∈ h, mul(a, succ(b)) ∈ mul(succ(b), succ(b))
+      intros a ha
+      have ge := l4aa.increasing.ge_index at h, I, a with hN, IN, incr, ha
+      have Ia := bound with I(a), (FunctionBetween.apply_closed with IFn, ha)
+      have aN := natural.member at h with ha
+      have aNat := nat.omega.backward with aN
+      have IaNat := nat.omega.backward with (IN with a, ha)
+      have l1 := ge
+      have l2 := (Less.of_membership at I(a), succ(b)) with Ia
+      have l3 : a < succ(b) by arith
+      have nz : succ(b) ≠ 0 by arith
+      have l4 := Less.mul_right at a, succ(b), succ(b) with nz, l3
+      have mN : Nat(mul(succ(b), succ(b))) by typecheck
+      exact (membership.of_Less at mul(a, succ(b)), mul(succ(b), succ(b)) with assumption, mN) with l4
+    exact l4aa.permMono.lower at Φ, n, mul(succ(b), succ(b)), succ(b), τ, h, I, p
+      with rows, BN, DN, bound, big, hτ, hN, IFn, incr, hp, ne
+  have dt := l4aa.top.determinant at R, rowVars(Φ, n), l4aaWeightMap(rowVars(Φ, n), l4aaOmega(Φ, n, mul(succ(b), succ(b)))), h, minorMatrix(R, Φ, n, τ, h, I), l4aaPermMono(Φ, n, τ, h, I)
+    with ring, commP, additive, hN, matrix, termTop, lower
+  rw (l4aa.permMono.identity at Φ, n, τ, h, I with hτ, hN, IFn) at dt
+  unfold rowMinor
+  unfold rowPolyRing
+  rw detEq
+  exact dt
