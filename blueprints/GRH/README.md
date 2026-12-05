@@ -523,12 +523,14 @@ graph TD
 | GRH.GLn.Branching | 7 | 0 | 7 |
 | GRH.GLn.DetRegular | 22 | 22 | 0 |
 | GRH.GLn.Dual | 3 | 0 | 3 |
+| GRH.GLn.FockAdjoint | 33 | 33 | 0 |
+| GRH.GLn.GramEval | 25 | 25 | 0 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
 | GRH.GLn.MinorWeight | 9 | 9 | 0 |
 | GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 149 | 133 | 16 |
+| GRH.GLn.SchurModule | 144 | 130 | 14 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.WeightRep | 129 | 127 | 2 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -615,7 +617,7 @@ graph TD
 | GRH.Proof.Columns.MarkedPrimeType | 1 | 0 | 1 |
 | GRH.Proof.Columns.SizeEstimates | 46 | 45 | 1 |
 | GRH.Proof.Columns.tkC2BudgetArith | 18 | 18 | 0 |
-| GRH.Proof.Columns.tkE2ModuleIndex | 1 | 0 | 1 |
+| GRH.Proof.Columns.tkE2ModuleIndex | 21 | 21 | 0 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
 | GRH.Proof.Curve.ConjugateGenerator | 7 | 6 | 1 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
@@ -672,7 +674,10 @@ graph TD
 | GRH.Proof.Filling.p2oRamifyingInsert | 17 | 17 | 0 |
 | GRH.Proof.Filling.p2pGramTools | 21 | 21 | 0 |
 | GRH.Proof.Filling.p2qBesselFrame | 34 | 34 | 0 |
-| GRH.Proof.Filling.PoincareSeries | 49 | 45 | 4 |
+| GRH.Proof.Filling.p2sProductSums | 12 | 12 | 0 |
+| GRH.Proof.Filling.p2sWeylPlaces | 24 | 24 | 0 |
+| GRH.Proof.Filling.p2tBesselUnitary | 8 | 8 | 0 |
+| GRH.Proof.Filling.PoincareSeries | 193 | 190 | 3 |
 | GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -770,5 +775,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **17887** | **14290** | **3597** |
+| **total** | **18148** | **14555** | **3593** |
 <!-- /blueprint-status -->
