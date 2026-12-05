@@ -367,7 +367,7 @@ graph TD
 | GRH.Analytic.LandauMoments | 89 | 89 | 0 |
 | GRH.Analytic.LandauTools | 12 | 12 | 0 |
 | GRH.Analytic.Legendre | 17 | 17 | 0 |
-| GRH.Analytic.PolyaVinogradov | 2 | 1 | 1 |
+| GRH.Analytic.PolyaVinogradov | 3 | 3 | 0 |
 | GRH.Analytic.Primes | 4 | 4 | 0 |
 | GRH.Analytic.QuadraticTwist | 28 | 28 | 0 |
 | GRH.Analytic.QuadraticTwist.Counting | 4 | 4 | 0 |
@@ -390,6 +390,7 @@ graph TD
 | GRH.Analytic.TkL2adNearOne | 23 | 23 | 0 |
 | GRH.Analytic.TkL2adPrimeWindow | 123 | 123 | 0 |
 | GRH.Analytic.TkL2aeDeriv | 22 | 22 | 0 |
+| GRH.Analytic.TkL2afPolya | 44 | 44 | 0 |
 | GRH.Analytic.TkL2bRpowMellin | 9 | 9 | 0 |
 | GRH.Analytic.TkL2nPoissonSums | 47 | 47 | 0 |
 | GRH.Analytic.TkL2sMaxModulus | 34 | 34 | 0 |
@@ -415,9 +416,10 @@ graph TD
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
 | GRH.ClassField.LocalDuality | 16 | 0 | 16 |
 | GRH.ClassField.Places | 25 | 0 | 25 |
-| GRH.ClassField.SplittingChar | 66 | 43 | 23 |
+| GRH.ClassField.SplittingChar | 66 | 44 | 22 |
 | GRH.ClassField.TameCharacters | 6 | 0 | 6 |
 | GRH.ClassField.tkL3abNormUnits | 5 | 5 | 0 |
+| GRH.ClassField.tkL3acLocalNorm | 16 | 15 | 1 |
 | GRH.ClassField.tkL3zHilbert90 | 9 | 9 | 0 |
 | GRH.CM.CurveTheta | 15 | 0 | 15 |
 | GRH.CM.FormalGroup | 6 | 0 | 6 |
@@ -615,6 +617,11 @@ graph TD
 | GRH.Padic.Cp | 60 | 43 | 17 |
 | GRH.Padic.Cp.TkL2aaIntegral | 56 | 56 | 0 |
 | GRH.Padic.Cp.TkL2aaLimits | 4 | 4 | 0 |
+| GRH.Padic.Cp.TkL2afCardinals | 1 | 1 | 0 |
+| GRH.Padic.Cp.TkL2afCount | 17 | 17 | 0 |
+| GRH.Padic.Cp.TkL2afTranscendental | 18 | 18 | 0 |
+| GRH.Padic.Cp.TkL2agLists | 6 | 6 | 0 |
+| GRH.Padic.Cp.TkL2agPullback | 7 | 7 | 0 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
@@ -712,14 +719,15 @@ graph TD
 | GRH.Proof.Heights.Heights | 43 | 43 | 0 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
-| GRH.Proof.Heights.TkL2aeAlgebraic | 6 | 2 | 4 |
+| GRH.Proof.Heights.TkL2aeAlgebraic | 6 | 3 | 3 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.RowVolume | 16 | 12 | 4 |
 | GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
-| GRH.Proof.Seesaw.BesselGeneric | 35 | 34 | 1 |
+| GRH.Proof.Seesaw.BesselGeneric | 35 | 35 | 0 |
+| GRH.Proof.Seesaw.CentralTranslate | 52 | 51 | 1 |
 | GRH.Proof.Seesaw.ColumnLevel | 17 | 17 | 0 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 85 | 85 | 0 |
@@ -803,5 +811,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **19373** | **15832** | **3541** |
+| **total** | **19535** | **15996** | **3539** |
 <!-- /blueprint-status -->
