@@ -71,6 +71,61 @@ proof
 
 end P1yFiniteSubgroup
 
+section P1yBlockUpper
+variable (R : Set)
+hypothesis ring : CommRing(R)
+
+-- Helper (p1y): the product of two matrices vanishing below the diagonal
+-- blocks of blockNumber vanishes there too ((AB)_ab = Σ_c A_ac B_cb, and
+-- A_ac = 0 for c in an earlier block than a, B_cb = 0 otherwise).
+theorem p1y.matMul.block_upper (D n A B a b : Set)
+  requires natural : n ∈ ℕ
+  requires blocks : ∀ c ∈ n, blockNumber(D, c) ∈ ℕ
+  requires first : A ∈ matrixSpace(R, n, n)
+  requires second : B ∈ matrixSpace(R, n, n)
+  requires upperA : ∀ x ∈ n, ∀ y ∈ n, (blockNumber(D, y):N) < blockNumber(D, x) →
+    A((x, y)) = R.zero
+  requires upperB : ∀ x ∈ n, ∀ y ∈ n, (blockNumber(D, y):N) < blockNumber(D, x) →
+    B((x, y)) = R.zero
+  requires ha : a ∈ n
+  requires hb : b ∈ n
+  requires below : (blockNumber(D, b):N) < blockNumber(D, a)
+  shows matMul(R, n, n, n, A, B)((a, b)) = R.zero
+proof
+  have finite := Finite.natural at n
+  have parts := CommRing.parts with ring
+  have isRing := IsCommRing.ring with parts
+  have entry := matMul.entry at R, n, n, n, A, B, a, b with ring, finite, first, second, ha, hb
+  have rowSpace := matRow.space at R, n, n, A, a with ring, first, ha
+  have colSpace := matCol.space at R, n, n, B, b with ring, second, hb
+  have terms : ∀ c ∈ n, call2(Ring.mul(R), matRow(R, n, A, a)(c), matCol(R, n, B, b)(c)) =
+      R.zero
+    intros c hc
+    have rowAt := matRow.at at R, n, n, A, a, c with ring, first, ha, hc
+    have colAt := matCol.at at R, n, n, B, c, b with ring, second, hc, hb
+    rw [rowAt, colAt]
+    have aNat := blocks with a, ha
+    have bNat := blocks with b, hb
+    have cNat := blocks with c, hc
+    have aEntry := matrixSpace.entry_mem at R, n, n, A, a, c with first, ha, hc
+    have bEntry := matrixSpace.entry_mem at R, n, n, B, c, b with second, hc, hb
+    by_cases early : (blockNumber(D, c):N) < blockNumber(D, a)
+    . rw (upperA with a, ha, c, hc, early)
+      exact IsRing.zero_mul with isRing, bEntry
+    . have late : (blockNumber(D, b):N) < blockNumber(D, c) by arith
+      rw (upperB with c, hc, b, hb, late)
+      exact IsRing.mul_zero with isRing, aEntry
+  have vanish : ∀ c ∈ n, c ≠ a →
+      call2(Ring.mul(R), matRow(R, n, A, a)(c), matCol(R, n, B, b)(c)) = R.zero
+    intros c hc _
+    exact terms with c, hc
+  have single := vecDot.single_of at R, n, matRow(R, n, A, a), matCol(R, n, B, b), a
+    with ring, finite, rowSpace, colSpace, ha, vanish
+  rw [entry, single]
+  exact terms with a, ha
+
+end P1yBlockUpper
+
 section tkE2LevelSetting
 
 -- Section: The weight on Y_m
@@ -384,6 +439,41 @@ proof
         exact notIn with hv
 
 -- Section: The level group
+-- Helper (p1y): the block numbers are natural numbers (stated for all
+-- indices at once so that it is not a typing rule).
+theorem p1y.blockNumber.natural (D : Set)
+  requires record : DataRecord(D)
+  shows ∀ c ∈ ℕ, blockNumber(D, c) ∈ ℕ
+proof
+  intros c hc
+  have tNat : dataT(D) ∈ ℕ by typecheck
+  unfold blockNumber
+  apply tkD.union_member
+  by_cases low : c < (D.r:N)
+  . have zeroIn : (0:N) ∈ ℕ by typecheck
+    refine ⟨(0:N), zeroIn, ?_, ?_⟩
+    . apply blockNumber.family.membership.backward
+      refine ⟨zeroIn, ?_⟩
+      left
+      exact ⟨low, rfl⟩
+    . intros x hx
+      obtain ⟨_, alt⟩ := blockNumber.family.membership.forward with hx
+      cases alt with first | second
+      . exact first.right
+      . exfalso
+        exact second.left with low
+  . have succIn : succ(quotientNat(sub(c, D.r), dataT(D))) ∈ ℕ by typecheck
+    refine ⟨succ(quotientNat(sub(c, D.r), dataT(D))), succIn, ?_, ?_⟩
+    . apply blockNumber.family.membership.backward
+      refine ⟨succIn, ?_⟩
+      right
+      exact ⟨low, rfl⟩
+    . intros x hx
+      obtain ⟨_, alt⟩ := blockNumber.family.membership.forward with hx
+      cases alt with first | second
+      . exfalso
+        exact low with first.left
+      . exact second.right
 -- Helpers (p1y): the componentwise product and inverse of members of
 -- Π_i F(i), and a graph over I with values in the F(i) is a member.
 def p1yFamilyMulValue (I F u v : Set) : Set :=
@@ -842,13 +932,109 @@ proof
     have pairIn := product.pair with oneIn, hw
     unfold levelIndexSet
     simp [pairIn]
+  have blocks := p1y.blockNumber.natural with record
+  have blocksIn : ∀ c ∈ yRank(D, D.m), blockNumber(D, c) ∈ ℕ
+    intros c hc
+    have cNat := natural.member at yRank(D, D.m) with hc
+    have cIn := nat.omega.forward with cNat
+    exact blocks with c, cIn
+  have oneG := Group.one_mem at familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))
+    with groupG
+  rw [carrierEq, oneEq] at oneG
   have one : Group.one(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))) ∈
       lastResLevel(P, D, ϑ)
-    sorry
+    rw oneEq
+    apply lastResLevel.membership.backward
+    refine ⟨oneG, ?_, ?_⟩
+    . intros x hx
+      have yIn := chosenIn with x, hx
+      rw [(oneAt with ((0:N), x), yIn), (glAt with ((0:N), x), yIn),
+        generalLinearGroup.one, (atChosen with x, hx)]
+    . intros w hw a ha b hb below
+      have yIn := twistIn with w, hw
+      have comm := ringAt with ((1:N), w), yIn
+      rw [(oneAt with ((1:N), w), yIn), (glAt with ((1:N), w), yIn),
+        generalLinearGroup.one, (atTwist with w, hw)]
+      rw (atTwist with w, hw) at comm
+      have aNat := blocksIn with a, ha
+      have different : a ≠ b
+        intro same
+        rw same at below
+        arith
+      exact matOne.other at resField(dataE(P, D), w), yRank(D, D.m), a, b with comm, ha, hb,
+        different
+  have glMatrix : ∀ u ∈ familyCarrier(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)),
+      ∀ y ∈ levelIndexSet(P, D, ϑ), u(y) ∈ invertibleMatrices(resField(dataE(P, D),
+        levelPlaceFamily(P, D, ϑ)(y)), yRank(D, D.m))
+    intros u hu y hy
+    obtain ⟨_, laws⟩ := familyCarrier.membership.forward with hu
+    have uy := laws with y, hy
+    rw [(glAt with y, hy), generalLinearGroup.carrier_eq] at uy
+    exact uy
   have closed : ∀ x ∈ lastResLevel(P, D, ϑ), ∀ y ∈ lastResLevel(P, D, ϑ),
       call2(Group.mul(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))), x, y) ∈
         lastResLevel(P, D, ϑ)
-    sorry
+    intros x hx y hy
+    obtain ⟨xIn, xChosen, xTwist⟩ := lastResLevel.membership.forward with hx
+    obtain ⟨yIn, yChosen, yTwist⟩ := lastResLevel.membership.forward with hy
+    have xG : x ∈ Group.carrier(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))) by
+      rw carrierEq
+      exact xIn
+    have yG : y ∈ Group.carrier(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))) by
+      rw carrierEq
+      exact yIn
+    have prodG := Group.mul_mem at familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)),
+      x, y with groupG, xG, yG
+    rw carrierEq at prodG
+    have value : ∀ z ∈ levelIndexSet(P, D, ϑ),
+        call2(Group.mul(familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ))), x, y)(z) =
+          matMul(resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(z)), yRank(D, D.m),
+            yRank(D, D.m), yRank(D, D.m), x(z), y(z))
+      intros z hz
+      have comm := ringAt with z, hz
+      have xz := glMatrix with x, xIn, z, hz
+      have yz := glMatrix with y, yIn, z, hz
+      rw [(mulAt with x, xIn, y, yIn, z, hz), (glAt with z, hz)]
+      exact generalLinearGroup.mul at resField(dataE(P, D), levelPlaceFamily(P, D, ϑ)(z)),
+        yRank(D, D.m), x(z), y(z) with comm, rankFinite, xz, yz
+    apply lastResLevel.membership.backward
+    refine ⟨prodG, ?_, ?_⟩
+    . intros c hc
+      have zIn := chosenIn with c, hc
+      have comm := ringAt with ((0:N), c), zIn
+      rw (atChosen with c, hc) at comm
+      rw [(value with ((0:N), c), zIn), (atChosen with c, hc), (xChosen with c, hc),
+        (yChosen with c, hc)]
+      have oneM := matOne.mem_of at resField(dataE(P, D), chosenPlace(c)), yRank(D, D.m) with comm
+      exact matMul.one_left at resField(dataE(P, D), chosenPlace(c)), yRank(D, D.m),
+        yRank(D, D.m), matOne(resField(dataE(P, D), chosenPlace(c)), yRank(D, D.m))
+        with comm, rankFinite, oneM
+    . intros w hw a ha b hb below
+      have zIn := twistIn with w, hw
+      have comm := ringAt with ((1:N), w), zIn
+      rw (atTwist with w, hw) at comm
+      have xz := glMatrix with x, xIn, ((1:N), w), zIn
+      have yz := glMatrix with y, yIn, ((1:N), w), zIn
+      rw (atTwist with w, hw) at xz
+      rw (atTwist with w, hw) at yz
+      unfold invertibleMatrices at xz
+      unfold invertibleMatrices at yz
+      have xM := xz.left
+      have yM := yz.left
+      rw [(value with ((1:N), w), zIn), (atTwist with w, hw)]
+      have upperX : ∀ p ∈ yRank(D, D.m), ∀ q ∈ yRank(D, D.m),
+          (blockNumber(D, q):N) < blockNumber(D, p) →
+            x(((1:N), w))((p, q)) = Ring.zero(resField(dataE(P, D), w))
+        intros p hp q hq lt
+        exact xTwist with w, hw, p, hp, q, hq, lt
+      have upperY : ∀ p ∈ yRank(D, D.m), ∀ q ∈ yRank(D, D.m),
+          (blockNumber(D, q):N) < blockNumber(D, p) →
+            y(((1:N), w))((p, q)) = Ring.zero(resField(dataE(P, D), w))
+        intros p hp q hq lt
+        exact yTwist with w, hw, p, hp, q, hq, lt
+      exact p1y.matMul.block_upper at resField(dataE(P, D), w), D, yRank(D, D.m),
+        x(((1:N), w)), y(((1:N), w)), a, b with comm, rankNat, blocksIn, xM, yM, upperX,
+        upperY, ha, hb, below
   exact p1y.subgroup.of_finite at familyGroup(levelIndexSet(P, D, ϑ), lastGLFamily(P, D, ϑ)),
     lastResLevel(P, D, ϑ) with groupG, finiteG, sub, one, closed
 
