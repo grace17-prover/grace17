@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 47 entries.
+Generated from the New.grh audit of the blueprint status commit; 45 entries.
 
 ## GRH.Adelic
 
@@ -10,7 +10,7 @@ Generated from the New.grh audit of the blueprint status commit; 47 entries.
 ## GRH.Analytic
 
 - sorry.GRH.Analytic.PolyaVinogradov.characterSum.polya_vinogradov.58.1
-- sorry.GRH.Analytic.Primes.prime.exists_modEq_one_log_mem.68.1
+- sorry.GRH.Analytic.Primes.entireL.eventually_abs_deriv_lt.55.1
 
 ## GRH.CM
 
@@ -28,17 +28,15 @@ Generated from the New.grh audit of the blueprint status commit; 47 entries.
 
 ## GRH.DiscreteSeries
 
-- sorry.GRH.DiscreteSeries.JointHarmonic.IsLayering.highest_harmonic.736.1
-- sorry.GRH.DiscreteSeries.JointHarmonic.IsMatch.exists_layering.1506.1
+- sorry.GRH.DiscreteSeries.JointHarmonic.IsMatch.exists_layering.1475.1
 
 ## GRH.GLn
 
 - sorry.GRH.GLn.Branching.branchingMatrix.exists.281.1
 - sorry.GRH.GLn.Dual.mixedCartan.exists.96.1
-- sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2909.1
-- sorry.GRH.GLn.SchurModule.l4r.nablaBasis.independent_one.3039.1
-- sorry.GRH.GLn.SchurModule.l4w.fockPairing.toPoly_weylEval.7593.1
-- sorry.GRH.GLn.SchurModule.schurMatrix.entry_prod.4140.1
+- sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2914.1
+- sorry.GRH.GLn.SchurModule.l4r.nablaBasis.independent_one.3044.1
+- sorry.GRH.GLn.SchurModule.schurMatrix.entry_prod.4145.1
 
 ## GRH.General
 
@@ -66,8 +64,8 @@ Generated from the New.grh audit of the blueprint status commit; 47 entries.
 ## GRH.Proof.Filling
 
 - sorry.GRH.Proof.Filling.FillingTheorem.Data.poincare_fills_rows.1288.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2h.fillingUnipCutoff.exists.5829.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2i.fillingBesselSystems.exists.5505.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2u.fillingBesselAt.exists.5506.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2u.fillingClassUnip0.cutoffSetting.6025.1
 
 ## GRH.Proof.Heights
 
@@ -77,17 +75,17 @@ Generated from the New.grh audit of the blueprint status commit; 47 entries.
 ## GRH.Proof.Rows
 
 - sorry.GRH.Proof.Rows.LiftVolumeHeight.heightLe_liftVolume_ratio.43.1
-- sorry.GRH.Proof.Rows.RowVolume.Data.volume_iota_eq_prod_liftVolume.549.1
-- sorry.GRH.Proof.Rows.RowVolume.liftVolume.eq_of_choices.204.1
+- sorry.GRH.Proof.Rows.RowVolume.Data.volume_iota_eq_prod_liftVolume.584.1
+- sorry.GRH.Proof.Rows.RowVolume.p2u.liftVolumeAt.choice_free.208.1
 - sorry.GRH.Proof.Rows.tkE2MonomialVector.Data.goodProjTranslate_mem_integralForms.66.1
 - sorry.GRH.Proof.Rows.tkE2MonomialVector.Data.normSqAt_goodProjTranslate_le.44.1
 - sorry.GRH.Proof.Rows.tkE2VolumeHeights.Data.volumeRowRatios_heightLe.791.1
 
 ## GRH.Proof.Seesaw
 
-- sorry.GRH.Proof.Seesaw.BesselGeneric.tkP1d.columnCoords.equiv.50.1
+- sorry.GRH.Proof.Seesaw.BesselGeneric.p1z.columnCoords.reps_equiv.661.1
 - sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
-- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1y.iotaMap.linear.34.1
+- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1y.iotaMap.linear.445.1
 
 ## GRH.Proof.Selmer
 
