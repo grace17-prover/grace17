@@ -1,15 +1,10 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 49 entries.
+Generated from the New.grh audit of the blueprint status commit; 45 entries.
 
 ## GRH.Adelic
 
-- sorry.GRH.Adelic.QuotientMeasure.ratPointsFin.discrete.4074.1
 - sorry.GRH.Adelic.QuotientMeasure.tkL3l.ratPointsFin.cocompact.4064.1
-
-## GRH.Analytic
-
-- sorry.GRH.Analytic.PolyaVinogradov.characterSum.polya_vinogradov.58.1
 
 ## GRH.CM
 
@@ -19,7 +14,6 @@ Generated from the New.grh audit of the blueprint status commit; 49 entries.
 
 - sorry.GRH.ClassField.SplittingChar.principalIdele.mul_norm_one.prod_pos.1928.1
 - sorry.GRH.ClassField.SplittingChar.tkL3l.integralFiniteAdeles.units_unit_off.3111.1
-- sorry.GRH.ClassField.tkL3acLocalNorm.tkL3ac.residue.trace_norm.518.1
 
 ## GRH.DiscreteSeries
 
@@ -29,11 +23,11 @@ Generated from the New.grh audit of the blueprint status commit; 49 entries.
 
 - sorry.GRH.GLn.Branching.branchingMatrix.exists.417.1
 - sorry.GRH.GLn.Dual.mixedCartan.exists.96.1
-- sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2809.1
-- sorry.GRH.GLn.SchurModule.l4r.nablaBasis.independent_one.2939.1
+- sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2814.1
 
 ## GRH.General
 
+- sorry.GRH.General.LinearAlgebra.ExtendColumns.unitriangular.subgroup.370.1
 - sorry.GRH.General.PadicPlace.cpField.exists_ringHom_complex.97.1
 - sorry.GRH.General.PadicPlace.padicPlaces.of_closure.85.1
 
@@ -65,16 +59,15 @@ Generated from the New.grh audit of the blueprint status commit; 49 entries.
 ## GRH.Proof.Filling
 
 - sorry.GRH.Proof.Filling.FillingTheorem.Data.poincare_fills_rows.1288.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2u.fillingBesselAt.exists.5776.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2v.fillingClassUnip0.discrete.7981.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2v.fillingClassUnip0.subgroup.7927.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2u.fillingBesselAt.exists.5780.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2v.fillingClassUnip0.discrete.9271.1
 
 ## GRH.Proof.Heights
 
-- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.algebraic.norm_le_conjugates.94.1
+- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.algebraic.norm_le_conjugates.99.1
 - sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.complexAutomorphisms.exists_apply_eq.45.1
 - sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.padicPlaces.exists_norm_eq.58.1
-- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.placeCp.exists_transcendental_large.73.1
+- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.placeCp.exists_transcendental_large.78.1
 
 ## GRH.Proof.Rows
 
@@ -87,7 +80,7 @@ Generated from the New.grh audit of the blueprint status commit; 49 entries.
 
 ## GRH.Proof.Seesaw
 
-- sorry.GRH.Proof.Seesaw.CentralTranslate.p1aa.classValues.surjective.2105.1
+- sorry.GRH.Proof.Seesaw.CentralTranslate.p1ab.columnLevel.free.2112.1
 - sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
 - sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1y.iotaMap.linear.445.1
 
@@ -98,10 +91,10 @@ Generated from the New.grh audit of the blueprint status commit; 49 entries.
 ## GRH.Proof.Trace
 
 - sorry.GRH.Proof.Trace.GoodIdempotent.csNWPrincipalForms.finite.240.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1ab.yGradedGram.block_frame.3978.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1l.formSet.closed.276.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1u.dataE0.function.231.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1x.latticeBasis.finite_frame.3770.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1x.yGradedGram.complex_frame.3736.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1x.latticeBasis.finite_frame.4012.1
 
 ## GRH.Weil
 
