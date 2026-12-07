@@ -6,6 +6,7 @@
 import { MachineOp, type ProofMachineModuleProgram } from "./machine.ts";
 import { KernelError, type Kernel, type KernelAdmissionEvent } from "./kernel.ts";
 import { formatFormula } from "./pretty.ts";
+import { releasedTheorems } from "./released-proofs.ts";
 import type { Proof } from "./proof.ts";
 import { largeCardinalOccurrences, throughDefinitions, type LargeCardinalHypothesis, type LargeCardinalStatement } from "./large-cardinals.ts";
 
@@ -202,11 +203,26 @@ export interface LargeCardinalSource {
   throughDefinitions(names: readonly string[]): Set<string>;
 }
 
-/** Read-only proof dependency audit. No proof checking authority or global cache. */
+/**
+ * The facts of an admitted theorem's proof, which need no admission events:
+ * what an audit reads of a theorem whose proof is to be released
+ * (Kernel.releaseTheoremProofs).
+ */
+export function theoremFacts(kernel: Kernel, name: string): DeclarationFacts {
+  return declarationFacts(kernel, { kind: "theorem", name }, { events: new Map(), naturalRegistration: false });
+}
+
+/**
+ * Read-only proof dependency audit. No proof checking authority or global
+ * cache. A theorem whose proof was released contributes the facts its proof
+ * gave before the release (src/released-proofs.ts), so an audit through it
+ * is the audit through its proof.
+ */
 export function auditTheoremAxioms(kernel: Kernel, theorem: string): AxiomAudit {
   if (!kernel.theorems.has(theorem)) throw new KernelError(`Unknown theorem: ${theorem}`);
   const admissions = auditAdmissions(kernel.admissionEventsSince({ eventCount: 0, environment: "" }));
-  return combineAudit(theorem, ref => declarationFacts(kernel, ref, admissions),
+  const released = releasedTheorems(kernel);
+  return combineAudit(theorem, ref => (ref.kind === "theorem" ? released?.get(ref.name)?.audit : undefined) ?? declarationFacts(kernel, ref, admissions),
     name => kernel.axioms.has(name) ? formatFormula(kernel.axioms.get(name)!, { symbol: n => n }) : undefined, {
       occurrences: name => {
         const formula = kernel.theorems.get(name);

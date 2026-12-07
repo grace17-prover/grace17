@@ -82,6 +82,24 @@ const predicates = new Map<string, Map<InternKey, Formula>[]>();
 const universals = new Map<string, Map<InternKey, Formula>>();
 const existentials = new Map<string, Map<InternKey, Formula>>();
 
+/**
+ * Forget every interned node. Interning only shares structure: the FIFO
+ * bound above already evicts entries, so no caller relies on a node being
+ * unique, and nodes already built stay valid. The bound limits the number
+ * of entries but not what they hold, since an entry keeps its whole subtree
+ * alive after the subtree's own entries are evicted; a batch check clears
+ * the tables once a module is checked, so the terms of a finished module
+ * are not kept by the tables while the next one is checked.
+ */
+export function clearInternedNodes(): void {
+  for (const table of [variables, naturals, equalities, implications, conjunctions, disjunctions, equivalences]) table.clear();
+  for (const tables of [applications, predicates]) tables.clear();
+  for (const tables of [universals, existentials]) tables.clear();
+  for (const group of [variables, naturals, equalities, implications, conjunctions, disjunctions, equivalences, applications, predicates, universals, existentials]) {
+    internQueues.delete(group);
+  }
+}
+
 function argumentTable<T>(tables: Map<string, Map<InternKey, T>[]>, symbol: string, arity: number): Map<InternKey, T> {
   let byArity = tables.get(symbol);
   if (!byArity) { byArity = []; tables.set(symbol, byArity); }

@@ -18,6 +18,10 @@ import {
   shadowedPropertyWarnings, sorryDiagnostic, withoutProofStates,
 } from "./machine-interface.ts";
 import { checkedModuleRenderer, shadowedProperties, workbenchFileSummary, type WorkbenchFile } from "./workbench.ts";
+import { theoremFacts } from "./axiom-audit.ts";
+import { theoremCitations } from "./export.ts";
+import { attachReleasedTheorems, type ReleasedTheorem } from "./released-proofs.ts";
+import { releaseCheckedTheorems } from "./surface.ts";
 
 /**
  * Write each record as one line of JSON, waiting for the stream to drain
@@ -28,6 +32,62 @@ export async function writeJsonLines(stream: NodeJS.WritableStream, records: Ite
   for (const record of records) {
     if (!stream.write(`${JSON.stringify(record)}\n`)) await once(stream, "drain");
   }
+}
+
+/**
+ * What a streamed check keeps of each module once it is checked. Its
+ * records are rendered after the whole closure is checked, and they read a
+ * module's proofs and tactic traces only to render that module's theorems:
+ * with `--summary` no module's, and otherwise only the entries'. The proofs
+ * and traces of every other module are released as soon as it is checked
+ * (Kernel.releaseTheoremProofs), so the memory of a check is that of the
+ * module being checked, the statements its imports export, and what is
+ * rendered, rather than every proof of the closure. When theorems are
+ * rendered, a released theorem keeps what its proof cites, and with audits
+ * its audit facts (src/released-proofs.ts), so the dependencies and audits
+ * of the rendered theorems are those the released proofs would give.
+ */
+export class CheckedProofRelease {
+  private readonly released = new Map<string, ReleasedTheorem>();
+  /** How many of the kernel's theorems were admitted before the module being checked. */
+  private position: number;
+  private readonly options: CheckedProofReleaseOptions;
+  constructor(kernel: Kernel, options: CheckedProofReleaseOptions) {
+    this.position = kernel.theorems.size;
+    this.options = options;
+  }
+
+  /**
+   * After a module is checked into `kernel`: release the theorems admitted
+   * since the previous module, unless the module is kept. A continued check
+   * calls it for the modules it keeps only, each in the fork of the kernel
+   * that holds the previous one, so the theorems since the position are
+   * the module's own.
+   */
+  readonly afterModule = (kernel: Kernel, module: LoadedModule): void => {
+    const names: string[] = [];
+    let index = 0;
+    for (const name of kernel.theorems.keys()) if (index++ >= this.position) names.push(name);
+    this.position = kernel.theorems.size;
+    if (this.options.record) attachReleasedTheorems(kernel, this.released);
+    if (this.options.keep(module)) return;
+    if (this.options.record) {
+      for (const name of names) {
+        if (!kernel.theoremProofs.has(name)) continue;
+        this.released.set(name, { ...theoremCitations(kernel, name), ...(this.options.audit ? { audit: theoremFacts(kernel, name) } : {}) });
+      }
+    }
+    releaseCheckedTheorems(kernel, names);
+  };
+}
+
+export interface CheckedProofReleaseOptions {
+  /** Whether a module's proofs are kept, because its theorems are rendered. */
+  readonly keep: (module: LoadedModule) => boolean;
+  /** Whether a released theorem keeps what its proof cites, for the dependencies of rendered theorems. */
+  readonly record: boolean;
+  /** Whether a released theorem keeps its audit facts too. */
+  readonly audit: boolean;
 }
 
 export interface CheckStreamInput {
