@@ -1,0 +1,712 @@
+-- The derivative of a determinant along one column (helper for
+-- GRH.DiscreteSeries.JointHarmonic, IsLayering.highest_harmonic): for a
+-- derivation D of a commutative ring R and a square matrix M whose entries
+-- off column j0 are D-constants, D(det M) is the determinant of M with
+-- column j0 replaced by its image under D. The proof maps M into the dual
+-- numbers R[ε] along x ↦ x + ε D(x), a ring homomorphism, and expands the
+-- determinant there in column j0.
+-- Source: grh-compact/src/Lib/DiscreteSeries/Theta/JointHarmonicExists.lean
+-- (derivation_prod_det, through Derivation.leibniz and Matrix.det_updateColumn_add,
+-- Matrix.det_updateColumn_smul); the dual numbers are Mathlib's
+-- DualNumber R = TrivSqZeroExt R R.
+-- Part of the GRH blueprint (layer 4, Lib/DiscreteSeries, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.DiscreteSeries.tkL3aaDetDerivation
+import GRH.Matrix.Determinant
+
+-- Section: Dual numbers
+-- R[ε] as the pairs (a, b) = a + b ε, with (a, b)(c, d) = (ac, ad + bc).
+def tkL3aaDualPairs (R : Set) : Set := Ring.carrier(R) × Ring.carrier(R)
+
+def tkL3aaDualAddValue (R p : Set) : Set :=
+  (call2(Ring.add(R), fst(fst(p)), fst(snd(p))), call2(Ring.add(R), snd(fst(p)), snd(snd(p))))
+
+def tkL3aaDualMulValue (R p : Set) : Set :=
+  (call2(Ring.mul(R), fst(fst(p)), fst(snd(p))),
+    call2(Ring.add(R), call2(Ring.mul(R), fst(fst(p)), snd(snd(p))),
+      call2(Ring.mul(R), snd(fst(p)), fst(snd(p)))))
+
+def tkL3aaDualNegValue (R p : Set) : Set := (apply(Ring.neg(R), fst(p)), apply(Ring.neg(R), snd(p)))
+
+defgraph tkL3aaDualAdd (R : Set) (p ∈ tkL3aaDualPairs(R) × tkL3aaDualPairs(R)) : tkL3aaDualPairs(R) :=
+  tkL3aaDualAddValue(R, p)
+requires comm : CommRing(R)
+proof
+  obtain ⟨_, x, hx, y, hy, pEq⟩ := product.membership.forward with member
+  unfold tkL3aaDualPairs at hx
+  unfold tkL3aaDualPairs at hy
+  obtain ⟨_, a, ha, b, hb, xEq⟩ := product.membership.forward with hx
+  obtain ⟨_, c, hc, d, hd, yEq⟩ := product.membership.forward with hy
+  unfold tkL3aaDualAddValue
+  rw [pEq, xEq, yEq]
+  simp [fst.pair, snd.pair]
+  unfold tkL3aaDualPairs
+  have ac : call2(Ring.add(R), a, c) ∈ Ring.carrier(R) by typecheck
+  have bd : call2(Ring.add(R), b, d) ∈ Ring.carrier(R) by typecheck
+  exact product.pair with ac, bd
+
+defgraph tkL3aaDualMul (R : Set) (p ∈ tkL3aaDualPairs(R) × tkL3aaDualPairs(R)) : tkL3aaDualPairs(R) :=
+  tkL3aaDualMulValue(R, p)
+requires comm : CommRing(R)
+proof
+  obtain ⟨_, x, hx, y, hy, pEq⟩ := product.membership.forward with member
+  unfold tkL3aaDualPairs at hx
+  unfold tkL3aaDualPairs at hy
+  obtain ⟨_, a, ha, b, hb, xEq⟩ := product.membership.forward with hx
+  obtain ⟨_, c, hc, d, hd, yEq⟩ := product.membership.forward with hy
+  unfold tkL3aaDualMulValue
+  rw [pEq, xEq, yEq]
+  simp [fst.pair, snd.pair]
+  unfold tkL3aaDualPairs
+  have ac : call2(Ring.mul(R), a, c) ∈ Ring.carrier(R) by typecheck
+  have adbc : call2(Ring.add(R), call2(Ring.mul(R), a, d), call2(Ring.mul(R), b, c)) ∈ Ring.carrier(R)
+    by typecheck
+  exact product.pair with ac, adbc
+
+defgraph tkL3aaDualNeg (R : Set) (p ∈ tkL3aaDualPairs(R)) : tkL3aaDualPairs(R) :=
+  tkL3aaDualNegValue(R, p)
+requires comm : CommRing(R)
+proof
+  unfold tkL3aaDualPairs at member
+  obtain ⟨_, a, ha, b, hb, pEq⟩ := product.membership.forward with member
+  unfold tkL3aaDualNegValue
+  rw pEq
+  simp [fst.pair, snd.pair]
+  unfold tkL3aaDualPairs
+  have na : apply(Ring.neg(R), a) ∈ Ring.carrier(R) by typecheck
+  have nb : apply(Ring.neg(R), b) ∈ Ring.carrier(R) by typecheck
+  exact product.pair with na, nb
+
+def tkL3aaDual (R : Set) : Set :=
+  Ring.mk(tkL3aaDualPairs(R), tkL3aaDualAdd(R), (Ring.zero(R), Ring.zero(R)), tkL3aaDualNeg(R),
+    tkL3aaDualMul(R), (Ring.one(R), Ring.zero(R)))
+
+-- A derivation of R: an additive map with the Leibniz rule.
+predicate tkL3aaDerivation (R D : Set) :=
+  FunctionBetween(D, Ring.carrier(R), Ring.carrier(R)) ∧
+  (∀ x ∈ Ring.carrier(R), ∀ y ∈ Ring.carrier(R),
+    D(call2(Ring.add(R), x, y)) = call2(Ring.add(R), D(x), D(y))) ∧
+  (∀ x ∈ Ring.carrier(R), ∀ y ∈ Ring.carrier(R),
+    D(call2(Ring.mul(R), x, y)) =
+      call2(Ring.add(R), call2(Ring.mul(R), D(x), y), call2(Ring.mul(R), x, D(y))))
+
+-- x ↦ x + ε D(x), and the zero derivation.
+defgraph tkL3aaDualMap (R D : Set) (x ∈ Ring.carrier(R)) : tkL3aaDualPairs(R) := (x, D(x))
+requires fn : D : Ring.carrier(R) → Ring.carrier(R)
+proof
+  have d := FunctionBetween.apply_closed with fn, member
+  unfold tkL3aaDualPairs
+  exact product.pair with member, d
+
+defgraph tkL3aaZeroMap (R : Set) (x ∈ Ring.carrier(R)) : Ring.carrier(R) := Ring.zero(R)
+requires comm : CommRing(R)
+proof
+  typecheck
+
+-- Section: The ring of dual numbers
+section DualRing
+variable (R : Set)
+hypothesis comm : CommRing(R)
+
+-- The operations at pairs.
+theorem tkL3aa.dual.operations
+  shows FunctionBetween(tkL3aaDualAdd(R), tkL3aaDualPairs(R) × tkL3aaDualPairs(R), tkL3aaDualPairs(R)) ∧
+    FunctionBetween(tkL3aaDualMul(R), tkL3aaDualPairs(R) × tkL3aaDualPairs(R), tkL3aaDualPairs(R)) ∧
+    FunctionBetween(tkL3aaDualNeg(R), tkL3aaDualPairs(R), tkL3aaDualPairs(R)) ∧
+    (∀ a ∈ Ring.carrier(R), ∀ b ∈ Ring.carrier(R), ∀ c ∈ Ring.carrier(R), ∀ d ∈ Ring.carrier(R),
+      call2(tkL3aaDualAdd(R), (a, b), (c, d)) = (call2(Ring.add(R), a, c), call2(Ring.add(R), b, d)) ∧
+      call2(tkL3aaDualMul(R), (a, b), (c, d)) = (call2(Ring.mul(R), a, c),
+        call2(Ring.add(R), call2(Ring.mul(R), a, d), call2(Ring.mul(R), b, c)))) ∧
+    (∀ a ∈ Ring.carrier(R), ∀ b ∈ Ring.carrier(R),
+      tkL3aaDualNeg(R)((a, b)) = (apply(Ring.neg(R), a), apply(Ring.neg(R), b)))
+proof
+  have addF := tkL3aaDualAdd.function at R with comm
+  have mulF := tkL3aaDualMul.function at R with comm
+  have negF := tkL3aaDualNeg.function at R with comm
+  refine ⟨addF, mulF, negF, ?_, ?_⟩
+  . intros a ha b hb c hc d hd
+    have x : (a, b) ∈ tkL3aaDualPairs(R)
+      unfold tkL3aaDualPairs
+      exact product.pair with ha, hb
+    have y : (c, d) ∈ tkL3aaDualPairs(R)
+      unfold tkL3aaDualPairs
+      exact product.pair with hc, hd
+    have xy := product.pair with x, y
+    have e1 := tkL3aaDualAdd.value at R, ((a, b), (c, d)) with comm, xy
+    have e2 := tkL3aaDualMul.value at R, ((a, b), (c, d)) with comm, xy
+    unfold tkL3aaDualAddValue at e1
+    unfold tkL3aaDualMulValue at e2
+    simp [fst.pair, snd.pair] at e1
+    simp [fst.pair, snd.pair] at e2
+    unfold call2
+    unfold call2 at e1
+    unfold call2 at e2
+    exact ⟨e1, e2⟩
+  . intros a ha b hb
+    have x : (a, b) ∈ tkL3aaDualPairs(R)
+      unfold tkL3aaDualPairs
+      exact product.pair with ha, hb
+    have e := tkL3aaDualNeg.value at R, (a, b) with comm, x
+    unfold tkL3aaDualNegValue at e
+    simp [fst.pair, snd.pair] at e
+    exact e
+
+-- Cases of a dual number.
+theorem tkL3aa.dual.cases (p : Set)
+  requires member : p ∈ tkL3aaDualPairs(R)
+  shows ∃ a ∈ Ring.carrier(R), ∃ b ∈ Ring.carrier(R), p = (a, b)
+proof
+  unfold tkL3aaDualPairs at member
+  obtain ⟨_, a, ha, b, hb, eq⟩ := product.membership.forward with member
+  exact ⟨a, ha, b, hb, eq⟩
+
+-- DualNumber.instCommRing (TrivSqZeroExt.commRing).
+theorem tkL3aa.dual.comm_ring
+  shows CommRing(tkL3aaDual(R))
+proof
+  obtain ⟨addF, mulF, negF, values, negV⟩ := tkL3aa.dual.operations at R with comm
+  have zR : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+  have oR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  have zeroIn : (Ring.zero(R), Ring.zero(R)) ∈ tkL3aaDualPairs(R)
+    unfold tkL3aaDualPairs
+    exact product.pair with zR, zR
+  have oneIn : (Ring.one(R), Ring.zero(R)) ∈ tkL3aaDualPairs(R)
+    unfold tkL3aaDualPairs
+    exact product.pair with oR, zR
+  have addAssoc : Associative(tkL3aaDualPairs(R), tkL3aaDualAdd(R))
+    intros X hX Y hY Z hZ
+    obtain ⟨a, ha, b, hb, xEq⟩ := tkL3aa.dual.cases at R, X with comm, hX
+    obtain ⟨c, hc, d, hd, yEq⟩ := tkL3aa.dual.cases at R, Y with comm, hY
+    obtain ⟨e, he, f, hf, zEq⟩ := tkL3aa.dual.cases at R, Z with comm, hZ
+    rw [xEq, yEq, zEq]
+    obtain ⟨xy, _⟩ := values with a, ha, b, hb, c, hc, d, hd
+    obtain ⟨yz, _⟩ := values with c, hc, d, hd, e, he, f, hf
+    have ac : call2(Ring.add(R), a, c) ∈ Ring.carrier(R) by typecheck
+    have bd : call2(Ring.add(R), b, d) ∈ Ring.carrier(R) by typecheck
+    have ce : call2(Ring.add(R), c, e) ∈ Ring.carrier(R) by typecheck
+    have df : call2(Ring.add(R), d, f) ∈ Ring.carrier(R) by typecheck
+    obtain ⟨l, _⟩ := values with call2(Ring.add(R), a, c), ac, call2(Ring.add(R), b, d), bd,
+      e, he, f, hf
+    obtain ⟨r, _⟩ := values with a, ha, b, hb, call2(Ring.add(R), c, e), ce,
+      call2(Ring.add(R), d, f), df
+    rw [xy, yz, l, r]
+    have e1 : call2(Ring.add(R), call2(Ring.add(R), a, c), e) =
+        call2(Ring.add(R), a, call2(Ring.add(R), c, e)) by ring
+    have e2 : call2(Ring.add(R), call2(Ring.add(R), b, d), f) =
+        call2(Ring.add(R), b, call2(Ring.add(R), d, f)) by ring
+    rw [e1, e2]
+  have mulAssoc : Associative(tkL3aaDualPairs(R), tkL3aaDualMul(R))
+    intros X hX Y hY Z hZ
+    obtain ⟨a, ha, b, hb, xEq⟩ := tkL3aa.dual.cases at R, X with comm, hX
+    obtain ⟨c, hc, d, hd, yEq⟩ := tkL3aa.dual.cases at R, Y with comm, hY
+    obtain ⟨e, he, f, hf, zEq⟩ := tkL3aa.dual.cases at R, Z with comm, hZ
+    rw [xEq, yEq, zEq]
+    obtain ⟨_, xy⟩ := values with a, ha, b, hb, c, hc, d, hd
+    obtain ⟨_, yz⟩ := values with c, hc, d, hd, e, he, f, hf
+    have m1 : call2(Ring.mul(R), a, c) ∈ Ring.carrier(R) by typecheck
+    have m2 : call2(Ring.add(R), call2(Ring.mul(R), a, d), call2(Ring.mul(R), b, c)) ∈ Ring.carrier(R)
+      by typecheck
+    have m3 : call2(Ring.mul(R), c, e) ∈ Ring.carrier(R) by typecheck
+    have m4 : call2(Ring.add(R), call2(Ring.mul(R), c, f), call2(Ring.mul(R), d, e)) ∈ Ring.carrier(R)
+      by typecheck
+    obtain ⟨_, l⟩ := values with call2(Ring.mul(R), a, c), m1,
+      call2(Ring.add(R), call2(Ring.mul(R), a, d), call2(Ring.mul(R), b, c)), m2, e, he, f, hf
+    obtain ⟨_, r⟩ := values with a, ha, b, hb, call2(Ring.mul(R), c, e), m3,
+      call2(Ring.add(R), call2(Ring.mul(R), c, f), call2(Ring.mul(R), d, e)), m4
+    rw [xy, yz, l, r]
+    have e1 : call2(Ring.mul(R), call2(Ring.mul(R), a, c), e) =
+        call2(Ring.mul(R), a, call2(Ring.mul(R), c, e)) by ring
+    have e2 : call2(Ring.add(R), call2(Ring.mul(R), call2(Ring.mul(R), a, c), f),
+        call2(Ring.mul(R), call2(Ring.add(R), call2(Ring.mul(R), a, d), call2(Ring.mul(R), b, c)), e)) =
+        call2(Ring.add(R), call2(Ring.mul(R), a,
+          call2(Ring.add(R), call2(Ring.mul(R), c, f), call2(Ring.mul(R), d, e))),
+          call2(Ring.mul(R), b, call2(Ring.mul(R), c, e))) by ring
+    rw [e1, e2]
+  have addComm : Commutative(tkL3aaDualPairs(R), tkL3aaDualAdd(R))
+    intros X hX Y hY
+    obtain ⟨a, ha, b, hb, xEq⟩ := tkL3aa.dual.cases at R, X with comm, hX
+    obtain ⟨c, hc, d, hd, yEq⟩ := tkL3aa.dual.cases at R, Y with comm, hY
+    rw [xEq, yEq]
+    obtain ⟨xy, _⟩ := values with a, ha, b, hb, c, hc, d, hd
+    obtain ⟨yx, _⟩ := values with c, hc, d, hd, a, ha, b, hb
+    rw [xy, yx]
+    have e1 : call2(Ring.add(R), a, c) = call2(Ring.add(R), c, a) by ring
+    have e2 : call2(Ring.add(R), b, d) = call2(Ring.add(R), d, b) by ring
+    rw [e1, e2]
+  have mulComm : Commutative(tkL3aaDualPairs(R), tkL3aaDualMul(R))
+    intros X hX Y hY
+    obtain ⟨a, ha, b, hb, xEq⟩ := tkL3aa.dual.cases at R, X with comm, hX
+    obtain ⟨c, hc, d, hd, yEq⟩ := tkL3aa.dual.cases at R, Y with comm, hY
+    rw [xEq, yEq]
+    obtain ⟨_, xy⟩ := values with a, ha, b, hb, c, hc, d, hd
+    obtain ⟨_, yx⟩ := values with c, hc, d, hd, a, ha, b, hb
+    rw [xy, yx]
+    have e1 : call2(Ring.mul(R), a, c) = call2(Ring.mul(R), c, a) by ring
+    have e2 : call2(Ring.add(R), call2(Ring.mul(R), a, d), call2(Ring.mul(R), b, c)) =
+        call2(Ring.add(R), call2(Ring.mul(R), c, b), call2(Ring.mul(R), d, a)) by ring
+    rw [e1, e2]
+  have addId : Identity(tkL3aaDualPairs(R), tkL3aaDualAdd(R), (Ring.zero(R), Ring.zero(R)))
+    refine ⟨zeroIn, ?_⟩
+    intros X hX
+    obtain ⟨a, ha, b, hb, xEq⟩ := tkL3aa.dual.cases at R, X with comm, hX
+    rw xEq
+    obtain ⟨l, _⟩ := values with Ring.zero(R), zR, Ring.zero(R), zR, a, ha, b, hb
+    obtain ⟨r, _⟩ := values with a, ha, b, hb, Ring.zero(R), zR, Ring.zero(R), zR
+    rw [l, r]
+    have e1 : call2(Ring.add(R), Ring.zero(R), a) = a by ring
+    have e2 : call2(Ring.add(R), Ring.zero(R), b) = b by ring
+    have e3 : call2(Ring.add(R), a, Ring.zero(R)) = a by ring
+    have e4 : call2(Ring.add(R), b, Ring.zero(R)) = b by ring
+    rw [e1, e2, e3, e4]
+    exact ⟨rfl, rfl⟩
+  have mulId : Identity(tkL3aaDualPairs(R), tkL3aaDualMul(R), (Ring.one(R), Ring.zero(R)))
+    refine ⟨oneIn, ?_⟩
+    intros X hX
+    obtain ⟨a, ha, b, hb, xEq⟩ := tkL3aa.dual.cases at R, X with comm, hX
+    rw xEq
+    obtain ⟨_, l⟩ := values with Ring.one(R), oR, Ring.zero(R), zR, a, ha, b, hb
+    obtain ⟨_, r⟩ := values with a, ha, b, hb, Ring.one(R), oR, Ring.zero(R), zR
+    rw [l, r]
+    have e1 : call2(Ring.mul(R), Ring.one(R), a) = a by ring
+    have e2 : call2(Ring.add(R), call2(Ring.mul(R), Ring.one(R), b), call2(Ring.mul(R), Ring.zero(R), a)) = b
+      by ring
+    have e3 : call2(Ring.mul(R), a, Ring.one(R)) = a by ring
+    have e4 : call2(Ring.add(R), call2(Ring.mul(R), a, Ring.zero(R)), call2(Ring.mul(R), b, Ring.one(R))) = b
+      by ring
+    rw [e1, e2, e3, e4]
+    exact ⟨rfl, rfl⟩
+  have inverse : Inverse(tkL3aaDualPairs(R), tkL3aaDualAdd(R), (Ring.zero(R), Ring.zero(R)),
+      tkL3aaDualNeg(R))
+    refine ⟨negF, ?_⟩
+    intros X hX
+    obtain ⟨a, ha, b, hb, xEq⟩ := tkL3aa.dual.cases at R, X with comm, hX
+    rw xEq
+    rw negV with a, ha, b, hb
+    have na : apply(Ring.neg(R), a) ∈ Ring.carrier(R) by typecheck
+    have nb : apply(Ring.neg(R), b) ∈ Ring.carrier(R) by typecheck
+    obtain ⟨l, _⟩ := values with apply(Ring.neg(R), a), na, apply(Ring.neg(R), b), nb, a, ha, b, hb
+    obtain ⟨r, _⟩ := values with a, ha, b, hb, apply(Ring.neg(R), a), na, apply(Ring.neg(R), b), nb
+    rw [l, r]
+    have e1 : call2(Ring.add(R), apply(Ring.neg(R), a), a) = Ring.zero(R) by ring
+    have e2 : call2(Ring.add(R), apply(Ring.neg(R), b), b) = Ring.zero(R) by ring
+    have e3 : call2(Ring.add(R), a, apply(Ring.neg(R), a)) = Ring.zero(R) by ring
+    have e4 : call2(Ring.add(R), b, apply(Ring.neg(R), b)) = Ring.zero(R) by ring
+    rw [e1, e2, e3, e4]
+    exact ⟨rfl, rfl⟩
+  have distrib : Distributive(tkL3aaDualPairs(R), tkL3aaDualAdd(R), tkL3aaDualMul(R))
+    intros X hX Y hY Z hZ
+    obtain ⟨a, ha, b, hb, xEq⟩ := tkL3aa.dual.cases at R, X with comm, hX
+    obtain ⟨c, hc, d, hd, yEq⟩ := tkL3aa.dual.cases at R, Y with comm, hY
+    obtain ⟨e, he, f, hf, zEq⟩ := tkL3aa.dual.cases at R, Z with comm, hZ
+    rw [xEq, yEq, zEq]
+    obtain ⟨sYZ, _⟩ := values with c, hc, d, hd, e, he, f, hf
+    obtain ⟨sXY, mXY⟩ := values with a, ha, b, hb, c, hc, d, hd
+    obtain ⟨_, mXZ⟩ := values with a, ha, b, hb, e, he, f, hf
+    obtain ⟨_, mYZ⟩ := values with c, hc, d, hd, e, he, f, hf
+    have ce : call2(Ring.add(R), c, e) ∈ Ring.carrier(R) by typecheck
+    have df : call2(Ring.add(R), d, f) ∈ Ring.carrier(R) by typecheck
+    have ac : call2(Ring.add(R), a, c) ∈ Ring.carrier(R) by typecheck
+    have bd : call2(Ring.add(R), b, d) ∈ Ring.carrier(R) by typecheck
+    have p1 : call2(Ring.mul(R), a, c) ∈ Ring.carrier(R) by typecheck
+    have p2 : call2(Ring.add(R), call2(Ring.mul(R), a, d), call2(Ring.mul(R), b, c)) ∈ Ring.carrier(R)
+      by typecheck
+    have p3 : call2(Ring.mul(R), a, e) ∈ Ring.carrier(R) by typecheck
+    have p4 : call2(Ring.add(R), call2(Ring.mul(R), a, f), call2(Ring.mul(R), b, e)) ∈ Ring.carrier(R)
+      by typecheck
+    have p5 : call2(Ring.mul(R), c, e) ∈ Ring.carrier(R) by typecheck
+    have p6 : call2(Ring.add(R), call2(Ring.mul(R), c, f), call2(Ring.mul(R), d, e)) ∈ Ring.carrier(R)
+      by typecheck
+    obtain ⟨_, l1⟩ := values with a, ha, b, hb, call2(Ring.add(R), c, e), ce,
+      call2(Ring.add(R), d, f), df
+    obtain ⟨r1, _⟩ := values with call2(Ring.mul(R), a, c), p1,
+      call2(Ring.add(R), call2(Ring.mul(R), a, d), call2(Ring.mul(R), b, c)), p2,
+      call2(Ring.mul(R), a, e), p3,
+      call2(Ring.add(R), call2(Ring.mul(R), a, f), call2(Ring.mul(R), b, e)), p4
+    obtain ⟨_, l2⟩ := values with call2(Ring.add(R), a, c), ac, call2(Ring.add(R), b, d), bd,
+      e, he, f, hf
+    obtain ⟨r2, _⟩ := values with call2(Ring.mul(R), a, e), p3,
+      call2(Ring.add(R), call2(Ring.mul(R), a, f), call2(Ring.mul(R), b, e)), p4,
+      call2(Ring.mul(R), c, e), p5,
+      call2(Ring.add(R), call2(Ring.mul(R), c, f), call2(Ring.mul(R), d, e)), p6
+    rw [sYZ, mXY, mXZ, l1, r1, sXY, mYZ, l2, r2]
+    have e1 : call2(Ring.mul(R), a, call2(Ring.add(R), c, e)) =
+        call2(Ring.add(R), call2(Ring.mul(R), a, c), call2(Ring.mul(R), a, e)) by ring
+    have e2 : call2(Ring.add(R), call2(Ring.mul(R), a, call2(Ring.add(R), d, f)),
+        call2(Ring.mul(R), b, call2(Ring.add(R), c, e))) =
+        call2(Ring.add(R), call2(Ring.add(R), call2(Ring.mul(R), a, d), call2(Ring.mul(R), b, c)),
+          call2(Ring.add(R), call2(Ring.mul(R), a, f), call2(Ring.mul(R), b, e))) by ring
+    have e3 : call2(Ring.mul(R), call2(Ring.add(R), a, c), e) =
+        call2(Ring.add(R), call2(Ring.mul(R), a, e), call2(Ring.mul(R), c, e)) by ring
+    have e4 : call2(Ring.add(R), call2(Ring.mul(R), call2(Ring.add(R), a, c), f),
+        call2(Ring.mul(R), call2(Ring.add(R), b, d), e)) =
+        call2(Ring.add(R), call2(Ring.add(R), call2(Ring.mul(R), a, f), call2(Ring.mul(R), b, e)),
+          call2(Ring.add(R), call2(Ring.mul(R), c, f), call2(Ring.mul(R), d, e))) by ring
+    rw [e1, e2, e3, e4]
+    exact ⟨rfl, rfl⟩
+  have magmaAdd : IsMagma(tkL3aaDualPairs(R), tkL3aaDualAdd(R))
+    unfold IsMagma
+    exact addF
+  have magmaMul : IsMagma(tkL3aaDualPairs(R), tkL3aaDualMul(R))
+    unfold IsMagma
+    exact mulF
+  have parts : IsCommRing(tkL3aaDualPairs(R), tkL3aaDualAdd(R), (Ring.zero(R), Ring.zero(R)),
+      tkL3aaDualNeg(R), tkL3aaDualMul(R), (Ring.one(R), Ring.zero(R)))
+    unfold IsCommRing
+    exact ⟨⟨⟨⟨⟨⟨magmaAdd, addAssoc⟩, addId⟩, inverse⟩, addComm⟩, ⟨⟨magmaMul, mulAssoc⟩, mulId⟩,
+      distrib⟩, mulComm⟩
+  unfold tkL3aaDual
+  exact CommRing.of_parts with parts
+
+end DualRing
+
+-- The column j of a matrix.
+defgraph tkL3aaColumn (R n M j : Set) (i ∈ n) : Ring.carrier(R) := M((i, j))
+requires matrix : M ∈ matrixSpace(R, n, n)
+requires index : j ∈ n
+proof
+  exact matrixSpace.entry_mem with matrix, member, index
+
+-- Section: The derivative of a determinant
+section DetDerivation
+variable (R : Set)
+hypothesis comm : CommRing(R)
+
+-- The projections of the ring of dual numbers.
+theorem tkL3aa.dual.projections
+  shows Ring.carrier(tkL3aaDual(R)) = tkL3aaDualPairs(R) ∧
+    Ring.add(tkL3aaDual(R)) = tkL3aaDualAdd(R) ∧
+    Ring.mul(tkL3aaDual(R)) = tkL3aaDualMul(R) ∧
+    Ring.zero(tkL3aaDual(R)) = (Ring.zero(R), Ring.zero(R)) ∧
+    Ring.one(tkL3aaDual(R)) = (Ring.one(R), Ring.zero(R))
+proof
+  unfold tkL3aaDual
+  simp [Ring.mk.carrier, Ring.mk.add, Ring.mk.mul, Ring.mk.zero, Ring.mk.one]
+
+-- A derivation kills 1 (Derivation.map_one_eq_zero).
+theorem tkL3aa.derivation.map_one (D : Set)
+  requires der : tkL3aaDerivation(R, D)
+  shows D(Ring.one(R)) = Ring.zero(R)
+proof
+  obtain ⟨fn, _, leibniz⟩ := der
+  have oR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  have d1 := FunctionBetween.apply_closed with fn, oR
+  have e := leibniz with Ring.one(R), oR, Ring.one(R), oR
+  have oo : call2(Ring.mul(R), Ring.one(R), Ring.one(R)) = Ring.one(R) by ring
+  rw oo at e
+  have h : D(Ring.one(R)) = call2(Ring.add(R), call2(Ring.add(R),
+      call2(Ring.mul(R), D(Ring.one(R)), Ring.one(R)), call2(Ring.mul(R), Ring.one(R), D(Ring.one(R)))),
+      apply(Ring.neg(R), D(Ring.one(R)))) by ring
+  rw ← e at h
+  rw h
+  ring
+
+-- The zero map is a derivation.
+theorem tkL3aa.zeroMap.derivation
+  shows tkL3aaDerivation(R, tkL3aaZeroMap(R))
+proof
+  have fn := tkL3aaZeroMap.function at R with comm
+  unfold tkL3aaDerivation
+  refine ⟨fn, ?_, ?_⟩
+  . intros x hx y hy
+    have s : call2(Ring.add(R), x, y) ∈ Ring.carrier(R) by typecheck
+    rw [(tkL3aaZeroMap.value at R, call2(Ring.add(R), x, y) with comm, s),
+      (tkL3aaZeroMap.value at R, x with comm, hx), (tkL3aaZeroMap.value at R, y with comm, hy)]
+    ring
+  . intros x hx y hy
+    have s : call2(Ring.mul(R), x, y) ∈ Ring.carrier(R) by typecheck
+    rw [(tkL3aaZeroMap.value at R, call2(Ring.mul(R), x, y) with comm, s),
+      (tkL3aaZeroMap.value at R, x with comm, hx), (tkL3aaZeroMap.value at R, y with comm, hy)]
+    ring
+
+-- x ↦ x + ε D(x) is a ring homomorphism R → R[ε]
+-- (Derivation.toTrivSqZeroExt; DualNumber.lift).
+theorem tkL3aa.dualMap.ring_hom (D : Set)
+  requires der : tkL3aaDerivation(R, D)
+  shows RingHom(tkL3aaDualMap(R, D), R, tkL3aaDual(R))
+proof
+  have derCopy := der
+  obtain ⟨fn, additive, leibniz⟩ := derCopy
+  have target := tkL3aa.dual.comm_ring at R with comm
+  obtain ⟨carrierS, addS, mulS, _, oneS⟩ := tkL3aa.dual.projections at R with comm
+  obtain ⟨_, _, _, values, _⟩ := tkL3aa.dual.operations at R with comm
+  have mapFn := tkL3aaDualMap.function at R, D with fn
+  have mapS : tkL3aaDualMap(R, D) : Ring.carrier(R) → Ring.carrier(tkL3aaDual(R))
+    rw carrierS
+    exact mapFn
+  apply RingHom.mk at tkL3aaDualMap(R, D), R, tkL3aaDual(R) with comm, target, mapS
+  . intros x hx y hy
+    have s : call2(Ring.add(R), x, y) ∈ Ring.carrier(R) by typecheck
+    have dx := FunctionBetween.apply_closed with fn, hx
+    have dy := FunctionBetween.apply_closed with fn, hy
+    rw addS
+    rw [(tkL3aaDualMap.value at R, D, call2(Ring.add(R), x, y) with fn, s),
+      (tkL3aaDualMap.value at R, D, x with fn, hx), (tkL3aaDualMap.value at R, D, y with fn, hy)]
+    obtain ⟨v, _⟩ := values with x, hx, D(x), dx, y, hy, D(y), dy
+    rw v
+    rw (additive with x, hx, y, hy)
+  . intros x hx y hy
+    have s : call2(Ring.mul(R), x, y) ∈ Ring.carrier(R) by typecheck
+    have dx := FunctionBetween.apply_closed with fn, hx
+    have dy := FunctionBetween.apply_closed with fn, hy
+    rw mulS
+    rw [(tkL3aaDualMap.value at R, D, call2(Ring.mul(R), x, y) with fn, s),
+      (tkL3aaDualMap.value at R, D, x with fn, hx), (tkL3aaDualMap.value at R, D, y with fn, hy)]
+    obtain ⟨_, v⟩ := values with x, hx, D(x), dx, y, hy, D(y), dy
+    rw v
+    rw (leibniz with x, hx, y, hy)
+    have e : call2(Ring.add(R), call2(Ring.mul(R), D(x), y), call2(Ring.mul(R), x, D(y))) =
+        call2(Ring.add(R), call2(Ring.mul(R), x, D(y)), call2(Ring.mul(R), D(x), y)) by ring
+    rw e
+  . have oR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+    rw oneS
+    rw (tkL3aaDualMap.value at R, D, Ring.one(R) with fn, oR)
+    rw (tkL3aa.derivation.map_one at R, D with comm, der)
+
+-- Derivation.leibniz_det along one column: if D kills the entries off
+-- column j and sends M(i, j) to u(i), then D(det M) is the determinant of
+-- M with column j replaced by u.
+theorem tkL3aa.derivation.matDet_column (D n M j u : Set)
+  requires der : tkL3aaDerivation(R, D)
+  requires finite : Finite(n)
+  requires matrix : M ∈ matrixSpace(R, n, n)
+  requires index : j ∈ n
+  requires vector : u ∈ functionSpace(n, Ring.carrier(R))
+  requires constant : ∀ i ∈ n, ∀ k ∈ n, k ≠ j → D(M((i, k))) = Ring.zero(R)
+  requires column : ∀ i ∈ n, D(M((i, j))) = u(i)
+  shows D(matDet(R, n, M)) = matDet(R, n, updateColumn(R, n, n, M, j, u))
+proof
+  have cS := tkL3aa.dual.comm_ring at R with comm
+  obtain ⟨carrierS, addS, mulS, _, _⟩ := tkL3aa.dual.projections at R with comm
+  obtain ⟨_, _, _, values, _⟩ := tkL3aa.dual.operations at R with comm
+  have derCopy := der
+  obtain ⟨fn, _, _⟩ := derCopy
+  have zDer := tkL3aa.zeroMap.derivation at R with comm
+  have zFn := tkL3aaZeroMap.function at R with comm
+  have hφ := tkL3aa.dualMap.ring_hom at R, D with comm, der
+  have hι := tkL3aa.dualMap.ring_hom at R, tkL3aaZeroMap(R) with comm, zDer
+  have zR : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+  have oR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  have uFn := functionSpace.mem_iff.forward with vector
+  have mM2 := updateColumn.mem_of at R, n, n, M, j, u with comm, matrix, vector
+  have phiM := matMap.mem_of_hom at R, tkL3aaDual(R), n, n, tkL3aaDualMap(R, D), M
+    with comm, hφ, matrix
+  have iotaM := matMap.mem_of_hom at R, tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M
+    with comm, hι, matrix
+  have iotaM2 := matMap.mem_of_hom at R, tkL3aaDual(R), n, n,
+    tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u) with comm, hι, mM2
+  have iotaV : ∀ x ∈ Ring.carrier(R), tkL3aaDualMap(R, tkL3aaZeroMap(R))(x) = (x, Ring.zero(R))
+    intros x hx
+    rw (tkL3aaDualMap.value at R, tkL3aaZeroMap(R), x with zFn, hx)
+    rw (tkL3aaZeroMap.value at R, x with comm, hx)
+  have phiV : ∀ x ∈ Ring.carrier(R), tkL3aaDualMap(R, D)(x) = (x, D(x))
+    intros x hx
+    exact tkL3aaDualMap.value at R, D, x with fn, hx
+  -- the columns j of ι(M) and ι(M'), and ε = (0, 1)
+  have c1 := tkL3aaColumn.function at tkL3aaDual(R), n,
+    matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j with iotaM, index
+  have c2 := tkL3aaColumn.function at tkL3aaDual(R), n,
+    matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j
+    with iotaM2, index
+  have c1S := functionSpace.mem_iff.backward with c1
+  have c2S := functionSpace.mem_iff.backward with c2
+  have epsIn : (Ring.zero(R), Ring.one(R)) ∈ Ring.carrier(tkL3aaDual(R))
+    rw carrierS
+    unfold tkL3aaDualPairs
+    exact product.pair with zR, oR
+  have c3S := vecSmul.space at tkL3aaDual(R), n, (Ring.zero(R), Ring.one(R)),
+    tkL3aaColumn(tkL3aaDual(R), n,
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j)
+    with cS, epsIn, c2S
+  have sumS := vecAdd.space at tkL3aaDual(R), n,
+    tkL3aaColumn(tkL3aaDual(R), n, matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j),
+    vecSmul(tkL3aaDual(R), n, (Ring.zero(R), Ring.one(R)), tkL3aaColumn(tkL3aaDual(R), n,
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j))
+    with cS, c1S, c3S
+  have upd := updateColumn.mem_of at tkL3aaDual(R), n, n,
+    matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j,
+    vecAdd(tkL3aaDual(R), n,
+      tkL3aaColumn(tkL3aaDual(R), n, matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j),
+      vecSmul(tkL3aaDual(R), n, (Ring.zero(R), Ring.one(R)), tkL3aaColumn(tkL3aaDual(R), n,
+        matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j)))
+    with cS, iotaM, sumS
+  -- φ(M) is ι(M) with column j replaced by ι(M)_j + ε ι(M')_j
+  have shape : matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, D), M) =
+      updateColumn(tkL3aaDual(R), n, n,
+        matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j,
+        vecAdd(tkL3aaDual(R), n,
+          tkL3aaColumn(tkL3aaDual(R), n, matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j),
+          vecSmul(tkL3aaDual(R), n, (Ring.zero(R), Ring.one(R)), tkL3aaColumn(tkL3aaDual(R), n,
+            matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j))))
+    apply (matrixSpace.ext at tkL3aaDual(R), n, n, matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, D), M),
+      updateColumn(tkL3aaDual(R), n, n,
+        matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j,
+        vecAdd(tkL3aaDual(R), n,
+          tkL3aaColumn(tkL3aaDual(R), n, matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j),
+          vecSmul(tkL3aaDual(R), n, (Ring.zero(R), Ring.one(R)), tkL3aaColumn(tkL3aaDual(R), n,
+            matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j))))
+      with cS, phiM, upd).backward
+    intros i hi k hk
+    have mik := matrixSpace.entry_mem with matrix, hi, hk
+    rw (matMap.entry at R, tkL3aaDual(R), n, n, tkL3aaDualMap(R, D), M, i, k with comm, hφ, matrix, hi, hk)
+    rw (phiV with M((i, k)), mik)
+    obtain ⟨atJ, offJ⟩ := updateColumn.entry at tkL3aaDual(R), n, n,
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j,
+      vecAdd(tkL3aaDual(R), n,
+        tkL3aaColumn(tkL3aaDual(R), n, matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j),
+        vecSmul(tkL3aaDual(R), n, (Ring.zero(R), Ring.one(R)), tkL3aaColumn(tkL3aaDual(R), n,
+          matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j))),
+      i, k with cS, iotaM, sumS, hi, hk
+    by_cases kj : k = j
+    . rw (atJ with kj)
+      rw kj
+      rw (vecAdd.at at tkL3aaDual(R), n,
+        tkL3aaColumn(tkL3aaDual(R), n, matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j),
+        vecSmul(tkL3aaDual(R), n, (Ring.zero(R), Ring.one(R)), tkL3aaColumn(tkL3aaDual(R), n,
+          matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j)), i
+        with cS, c1S, c3S, hi)
+      rw (vecSmul.at at tkL3aaDual(R), n, (Ring.zero(R), Ring.one(R)), tkL3aaColumn(tkL3aaDual(R), n,
+          matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j), i
+        with cS, epsIn, c2S, hi)
+      rw (tkL3aaColumn.value at tkL3aaDual(R), n,
+        matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j, i with iotaM, index, hi)
+      rw (tkL3aaColumn.value at tkL3aaDual(R), n,
+        matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j, i
+        with iotaM2, index, hi)
+      rw (matMap.entry at R, tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M, i, j
+        with comm, hι, matrix, hi, index)
+      rw (matMap.entry at R, tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)),
+        updateColumn(R, n, n, M, j, u), i, j with comm, hι, mM2, hi, index)
+      obtain ⟨m2at, _⟩ := updateColumn.entry at R, n, n, M, j, u, i, j with comm, matrix, vector, hi, index
+      rw (m2at with rfl)
+      have mij := matrixSpace.entry_mem with matrix, hi, index
+      have ui := FunctionBetween.apply_closed with uFn, hi
+      rw [(iotaV with M((i, j)), mij), (iotaV with u(i), ui)]
+      rw (column with i, hi)
+      rw [mulS, addS]
+      obtain ⟨_, mv⟩ := values with Ring.zero(R), zR, Ring.one(R), oR, u(i), ui, Ring.zero(R), zR
+      rw mv
+      have p1 : call2(Ring.mul(R), Ring.zero(R), u(i)) ∈ Ring.carrier(R) by typecheck
+      have p2 : call2(Ring.add(R), call2(Ring.mul(R), Ring.zero(R), Ring.zero(R)),
+          call2(Ring.mul(R), Ring.one(R), u(i))) ∈ Ring.carrier(R) by typecheck
+      obtain ⟨av, _⟩ := values with M((i, j)), mij, Ring.zero(R), zR,
+        call2(Ring.mul(R), Ring.zero(R), u(i)), p1,
+        call2(Ring.add(R), call2(Ring.mul(R), Ring.zero(R), Ring.zero(R)),
+          call2(Ring.mul(R), Ring.one(R), u(i))), p2
+      rw av
+      have e1 : call2(Ring.add(R), M((i, j)), call2(Ring.mul(R), Ring.zero(R), u(i))) = M((i, j)) by ring
+      have e2 : call2(Ring.add(R), Ring.zero(R), call2(Ring.add(R),
+          call2(Ring.mul(R), Ring.zero(R), Ring.zero(R)), call2(Ring.mul(R), Ring.one(R), u(i)))) = u(i)
+        by ring
+      rw [e1, e2]
+    . rw (offJ with kj)
+      rw (matMap.entry at R, tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M, i, k
+        with comm, hι, matrix, hi, hk)
+      rw (iotaV with M((i, k)), mik)
+      rw (constant with i, hi, k, hk, kj)
+  -- the column j of ι(M) is its own, and ι(M) with column j from ι(M') is ι(M')
+  have same1 : updateColumn(tkL3aaDual(R), n, n,
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j,
+      tkL3aaColumn(tkL3aaDual(R), n, matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j)) =
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M)
+    have u1 := updateColumn.mem_of at tkL3aaDual(R), n, n,
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j,
+      tkL3aaColumn(tkL3aaDual(R), n, matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j)
+      with cS, iotaM, c1S
+    apply (matrixSpace.ext at tkL3aaDual(R), n, n, updateColumn(tkL3aaDual(R), n, n,
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j,
+      tkL3aaColumn(tkL3aaDual(R), n, matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j)),
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M) with cS, u1, iotaM).backward
+    intros i hi k hk
+    obtain ⟨atJ, offJ⟩ := updateColumn.entry at tkL3aaDual(R), n, n,
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j,
+      tkL3aaColumn(tkL3aaDual(R), n, matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j),
+      i, k with cS, iotaM, c1S, hi, hk
+    by_cases kj : k = j
+    . rw (atJ with kj)
+      rw kj
+      exact tkL3aaColumn.value at tkL3aaDual(R), n,
+        matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j, i with iotaM, index, hi
+    . exact offJ with kj
+  have same2 : updateColumn(tkL3aaDual(R), n, n,
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j,
+      tkL3aaColumn(tkL3aaDual(R), n,
+        matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j)) =
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u))
+    have u2 := updateColumn.mem_of at tkL3aaDual(R), n, n,
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j,
+      tkL3aaColumn(tkL3aaDual(R), n,
+        matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j)
+      with cS, iotaM, c2S
+    apply (matrixSpace.ext at tkL3aaDual(R), n, n, updateColumn(tkL3aaDual(R), n, n,
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j,
+      tkL3aaColumn(tkL3aaDual(R), n,
+        matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j)),
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u))
+      with cS, u2, iotaM2).backward
+    intros i hi k hk
+    obtain ⟨atJ, offJ⟩ := updateColumn.entry at tkL3aaDual(R), n, n,
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j,
+      tkL3aaColumn(tkL3aaDual(R), n,
+        matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j),
+      i, k with cS, iotaM, c2S, hi, hk
+    by_cases kj : k = j
+    . rw (atJ with kj)
+      rw kj
+      exact tkL3aaColumn.value at tkL3aaDual(R), n,
+        matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j, i
+        with iotaM2, index, hi
+    . rw (offJ with kj)
+      rw (matMap.entry at R, tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M, i, k
+        with comm, hι, matrix, hi, hk)
+      rw (matMap.entry at R, tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)),
+        updateColumn(R, n, n, M, j, u), i, k with comm, hι, mM2, hi, hk)
+      obtain ⟨_, m2off⟩ := updateColumn.entry at R, n, n, M, j, u, i, k with comm, matrix, vector, hi, hk
+      rw (m2off with kj)
+  -- φ(det M) = ι(det M) + ε ι(det M')
+  have detPhi := matDet.map at R, tkL3aaDual(R), n, tkL3aaDualMap(R, D), M with comm, cS, finite, hφ, matrix
+  rw shape at detPhi
+  have split := matDet.update_column_add at tkL3aaDual(R), n,
+    matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j,
+    tkL3aaColumn(tkL3aaDual(R), n, matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j),
+    vecSmul(tkL3aaDual(R), n, (Ring.zero(R), Ring.one(R)), tkL3aaColumn(tkL3aaDual(R), n,
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j))
+    with cS, finite, iotaM, index, c1S, c3S
+  have smul := matDet.update_column_smul at tkL3aaDual(R), n,
+    matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M), j, (Ring.zero(R), Ring.one(R)),
+    tkL3aaColumn(tkL3aaDual(R), n,
+      matMap(tkL3aaDual(R), n, n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), updateColumn(R, n, n, M, j, u)), j)
+    with cS, finite, iotaM, index, epsIn, c2S
+  rw smul at split
+  rw [same1, same2] at split
+  have d1 := matDet.map at R, tkL3aaDual(R), n, tkL3aaDualMap(R, tkL3aaZeroMap(R)), M
+    with comm, cS, finite, hι, matrix
+  have d2 := matDet.map at R, tkL3aaDual(R), n, tkL3aaDualMap(R, tkL3aaZeroMap(R)),
+    updateColumn(R, n, n, M, j, u) with comm, cS, finite, hι, mM2
+  rw [← d1, ← d2] at split
+  rw split at detPhi
+  have a := matDet.mem at R, n, M with comm, finite, matrix
+  have b := matDet.mem at R, n, updateColumn(R, n, n, M, j, u) with comm, finite, mM2
+  rw [(phiV with matDet(R, n, M), a), (iotaV with matDet(R, n, M), a),
+    (iotaV with matDet(R, n, updateColumn(R, n, n, M, j, u)), b)] at detPhi
+  rw [addS, mulS] at detPhi
+  obtain ⟨_, mv⟩ := values with Ring.zero(R), zR, Ring.one(R), oR,
+    matDet(R, n, updateColumn(R, n, n, M, j, u)), b, Ring.zero(R), zR
+  rw mv at detPhi
+  have p1 : call2(Ring.mul(R), Ring.zero(R), matDet(R, n, updateColumn(R, n, n, M, j, u))) ∈ Ring.carrier(R)
+    by typecheck
+  have p2 : call2(Ring.add(R), call2(Ring.mul(R), Ring.zero(R), Ring.zero(R)),
+      call2(Ring.mul(R), Ring.one(R), matDet(R, n, updateColumn(R, n, n, M, j, u)))) ∈ Ring.carrier(R)
+    by typecheck
+  obtain ⟨av, _⟩ := values with matDet(R, n, M), a, Ring.zero(R), zR,
+    call2(Ring.mul(R), Ring.zero(R), matDet(R, n, updateColumn(R, n, n, M, j, u))), p1,
+    call2(Ring.add(R), call2(Ring.mul(R), Ring.zero(R), Ring.zero(R)),
+      call2(Ring.mul(R), Ring.one(R), matDet(R, n, updateColumn(R, n, n, M, j, u)))), p2
+  rw av at detPhi
+  obtain ⟨_, second⟩ := orderedPair.injective with detPhi
+  rw second
+  ring
+
+end DetDerivation

@@ -1,0 +1,1195 @@
+-- Landau's lemma for one-sided bounds: a function E whose transform
+-- ∫₀^∞ E(v) e^((1−s)v) dv continues meromorphically with at most simple
+-- poles of residue r(ρ) in re ρ > 0 (`IsPolar`), with E(v) ≤ e^((β−1)v)
+-- for large v and re r(x) ≥ 0 for real x > β, has r(ρ) = 0 for re ρ > β.
+-- Also: the quadratic twist ξ·(·/d), the Laplace transform of a power,
+-- and the entire L-function L̃: analytic, nonzero on re s ≥ 1, −L̃′/L̃ as
+-- an L-series of χΛ, and (z − s) L̃′/L̃(z) → ord_s L̃.
+-- Source: grh-compact/src/Lib/Analytic/Landau/PolarLandau.lean. "Known
+-- result: Landau's lemma on Dirichlet integrals of one sign." Related
+-- work: Montgomery-Vaughan, Multiplicative Number Theory I, Lemma 15.1,
+-- 2007; Widder, The Laplace Transform, 1941, II Thm 5b.
+-- Part of the GRH blueprint (layer 4, Lib/Analytic).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Analytic.Landau
+import GRH.Calculus.TkMIntegrals
+import GRH.Analytic.TkKQuadraticResidues
+import GRH.Analytic.LandauCore
+
+section Landau
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Definitions
+-- PolarLandau.lean, IsPolar: E : ℝ → ℝ is measurable with |E(v)| ≤ C e^v
+-- for v ≥ 0; its transform ∫₀^∞ E(v) e^((1−s)v) dv agrees for re s > 2
+-- with a meromorphic Φ : ℂ → ℂ such that (s − 1)Φ(s) is analytic on
+-- re s ≥ 1, and (z − ρ)Φ(z) → r(ρ) as z → ρ, z ≠ ρ, for every re ρ > 0.
+predicate IsPolar (E r : Set) :=
+  FunctionBetween(E, ℝ, ℝ) ∧
+  Measurable(E, realMeasurableSpace, realMeasurableSpace) ∧
+  ∃ C ∈ ℝ, ∃ Φ, FunctionBetween(Φ, complexCarrier, complexCarrier) ∧
+    Meromorphic(Φ) ∧
+    (∀ V ∈ ℝ, (0:R) ≤ V → abs(E(V)) ≤ R[C * realExp(V)]) ∧
+    (∀ s ∈ complexCarrier, (2:R) < complexRe(s) →
+      Φ(s) = laplaceTransform(E, s)) ∧
+    ComplexAnalyticOnNhd(subMulMap(Φ, ℂ[1]), closedRightHalfPlane(R[1])) ∧
+    (∀ ρ ∈ complexCarrier, (0:R) < complexRe(ρ) →
+      HasPuncturedLimit(subMulMap(Φ, ρ), ρ, r(ρ)))
+
+-- t ↦ t^k e^(−s t) on ℝ.
+def powExpIntegrand (k : Nat, s : Set) : Set :=
+  { (T, ℂ[complexOfReal(T) ^ k * complexExp(ℂ[-(s * complexOfReal(T))])]) |
+    T ∈ ℝ }
+
+-- 1 if χ is the principal character modulo N, 0 otherwise (the source's
+-- ite (χ = 1) 1 0).
+def principalIndicator (N : Nat, χ : Set) : Set :=
+  ⋃({ w ∈ complexCarrier | (χ = principalCharacter(N) ∧ w = ℂ[1]) ∨
+    (χ ≠ principalCharacter(N) ∧ w = ℂ[0]) })
+
+-- Section: The quadratic twist
+-- QuadField.lean, quadTwist (its type): ξ·(·/d) is a Dirichlet character
+-- modulo N d.
+theorem quadTwist.character (N d : Nat, ξ : Set)
+  requires prime : Prime(d)
+  requires character : DirichletCharacter(N, ξ)
+  shows DirichletCharacter(N * d, quadTwist(N, ξ, d))
+proof
+  have values := legendreTwistValues.character with prime, character
+  have same := divides.reflexive at N * d
+  unfold quadTwist
+  exact changeLevel.character with same, values
+
+-- PolarLandau.lean, quadTwist_apply: ξ·(·/d) takes the value ξ(n)(n/d)
+-- at every integer n.
+theorem quadTwist.apply (N d : Nat, ξ n : Set)
+  requires prime : Prime(d)
+  requires character : DirichletCharacter(N, ξ)
+  requires integer : n ∈ ℤ
+  shows quadTwist(N, ξ, d)(n) = ℂ[ξ(n) * complexOfReal(legendreSign(d, n))]
+proof
+  have values := legendreTwistValues.character with prime, character
+  have function := DirichletCharacter.function with values
+  rw ← (legendreTwistValues.apply with integer)
+  unfold quadTwist
+  by_cases coprime : IntegerCoprime(n, integerOfNat(N * d))
+  . have value := FunctionBetween.apply_closed with function, integer
+    exact changeLevel.coprime with integer, coprime, value
+  . have zero := DirichletCharacter.not_coprime with values, integer, coprime
+    rw [(changeLevel.not_coprime with integer, coprime), zero]
+
+-- PolarLandau.lean, quadTwist_ne_one: for an odd prime d prime to N the
+-- twist ξ·(·/d) is not the principal character modulo N d.
+theorem quadTwist.ne_principal (N d : Nat, ξ : Set)
+  requires prime : Prime(d)
+  requires odd : d ≠ (2:N)
+  requires coprime : gcd(N, d) = (1:N)
+  requires character : DirichletCharacter(N, ξ)
+  shows quadTwist(N, ξ, d) ≠ principalCharacter(N * d)
+proof
+  obtain ⟨a, aInt, notDivides, notSquare⟩ := tkKnonresidue.exists with prime,
+    odd
+  obtain ⟨n, _, toOne, toA⟩ := tkKcrt.one_and at N, d, a with coprime
+  have nInt : n ∈ ℤ by typecheck
+  have oneInt : integerOne ∈ ℤ by typecheck
+  have legendreN : legendreSign(d, n) = R[-1]
+    rw (legendreSign.congruent with nInt, aInt, toA)
+    exact legendreSign.of_not_square with notDivides, notSquare
+  have ξn : ξ(n) = complexOne
+    rw (DirichletCharacter.congruent with character, nInt, oneInt, toOne)
+    exact DirichletCharacter.one with character
+  have twist := quadTwist.apply with prime, character, nInt
+  have minusMember : complexOfReal(R[-1]) ∈ ℂ by typecheck
+  have unit : ℂ[complexOne * complexOfReal(R[-1])] = complexOfReal(R[-1]) by
+    ring
+  rw [ξn, legendreN, unit] at twist
+  intro equal
+  rw equal at twist
+  by_cases unitN : IntegerCoprime(n, integerOfNat(N * d))
+  . rw (principalCharacter.coprime with nInt, unitN) at twist
+    rw ← complexOfReal.one at twist
+    have same := complexOfReal.injective with twist
+    linarith
+  . rw (principalCharacter.not_coprime with nInt, unitN) at twist
+    rw ← complexOfReal.zero at twist
+    have same := complexOfReal.injective with twist
+    linarith
+
+-- Section: Laplace transforms
+-- PolarLandau.lean, integrableOn_laplace_of_abs_le: for E measurable with
+-- |E(v)| ≤ C e^v on v ≥ 0 and re s > 2, v ↦ E(v) e^((1−s)v) is integrable
+-- on (0, ∞).
+theorem laplaceIntegrand.integrable_of_abs_le (E s : Set, C : Real)
+  requires function : FunctionBetween(E, ℝ, ℝ)
+  requires measurable : Measurable(E, realMeasurableSpace, realMeasurableSpace)
+  requires bound : ∀ V ∈ ℝ, (0:R) ≤ V → abs(E(V)) ≤ R[C * realExp(V)]
+  requires hs : s ∈ complexCarrier
+  requires right : (2:R) < complexRe(s)
+  shows ComplexIntegrableOn(realMeasurableSpace, realVolume,
+    laplaceIntegrand(E, s), realIoi(realZero))
+proof
+  have σMember := complexRe.real with hs
+  have σT : Real(complexRe(s)) by typecheck
+  have realIntegrable := lndLaplaceReal.integrable at E, C, complexRe(s) with
+    function, measurable, bound, right
+  obtain ⟨measure, _, finite⟩ := realIntegrable
+  have one := complexOne.member
+  have aMember : ℂ[1 - s] ∈ ℂ by typecheck
+  have decay : complexRe(ℂ[1 - s]) < realZero
+    rw (complexRe.one_sub with hs)
+    linarith
+  obtain ⟨expIntegrable, _⟩ := complexSetIntegral.exp_mul_Ioi with aMember,
+    decay
+  obtain ⟨_, expMeasurable, _⟩ := expIntegrable
+  have cast : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+      complexOfRealOn(E, MeasurableSpace.carrier(realMeasurableSpace))(x) =
+        complexOfReal(E(x))
+    intros x hx
+    exact complexOfRealOn.boch_apply with hx
+  have castMeasurable := Measurable.complex_of_real with measurable, cast
+  have product : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+      laplaceIntegrand(E, s)(x) = ℂ[complexOfRealOn(E,
+        MeasurableSpace.carrier(realMeasurableSpace))(x) *
+        complexExpLinear(ℂ[1 - s])(x)]
+    intros x hx
+    have xR := hx
+    rw realMeasurableSpace.carrier at xR
+    rw [(lndLaplaceIntegrand.apply with xR), (complexOfRealOn.boch_apply with hx),
+      (lndExpLinear.apply with xR)]
+  have integrandMeasurable := Measurable.complex_mul with castMeasurable,
+    expMeasurable, product
+  have agree : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+      complexAbsOn(laplaceIntegrand(E, s),
+        MeasurableSpace.carrier(realMeasurableSpace))(x) =
+      realAbsOn(lndLaplaceReal(E, complexRe(s)),
+        MeasurableSpace.carrier(realMeasurableSpace))(x)
+    intros x hx
+    have xR := hx
+    rw realMeasurableSpace.carrier at xR
+    have xReal : Real(x) by typecheck
+    have eX := FunctionBetween.apply_closed with function, xR
+    have eReal : Real(E(x)) by typecheck
+    have eC : complexOfReal(E(x)) ∈ ℂ by typecheck
+    have xC : complexOfReal(x) ∈ ℂ by typecheck
+    have expC : complexExp(ℂ[(1 - s) * complexOfReal(x)]) ∈ ℂ by typecheck
+    have re : complexRe(ℂ[(1 - s) * complexOfReal(x)]) =
+        R[(1 - complexRe(s)) * x]
+      rw [(complexRe.mul with aMember, xC), complexOfReal.re, complexOfReal.im,
+        (complexRe.one_sub with hs)]
+      ring
+    have expPositive := realExp.positive at R[(1 - complexRe(s)) * x]
+    have expNonneg : (0:R) ≤ realExp(R[(1 - complexRe(s)) * x]) by linarith
+    rw [(complexAbsOn.boch_apply with hx), (realAbsOn.boch_apply with hx),
+      (lndLaplaceIntegrand.apply with xR),
+      (lndLaplaceReal.value at E, complexRe(s), x with xR),
+      (complexAbs.mul with eC, expC), complexAbs.of_real, complexExp.abs, re,
+      (abs.mul at E(x), realExp(R[(1 - complexRe(s)) * x])),
+      (abs.of_nonnegative with expNonneg)]
+  have same := lintegral.congr at realMeasurableSpace,
+    restrictMeasure(realMeasurableSpace, realVolume, realIoi(realZero)) with
+    agree
+  rw lndMeasure.eq at measure
+  rw lndMeasure.eq at finite
+  unfold ComplexIntegrableOn
+  unfold ComplexIntegrable
+  refine ⟨measure, integrandMeasurable, ?_⟩
+  rw same
+  exact finite
+
+-- Section: The Laplace transform of a power, helpers
+-- t ↦ tᵏ e^(−s t) at a real point.
+theorem tkMpowExpIntegrand.apply (k : Nat, s T : Set)
+  requires hs : s ∈ complexCarrier
+  requires hT : T ∈ ℝ
+  shows powExpIntegrand(k, s)(T) = tkMpowExp(s, k)(complexOfReal(T))
+proof
+  have shape : ∀ p ∈ powExpIntegrand(k, s), ∃ a ∈ ℝ, ∃ b, p = (a, b) by
+    intros p hp
+    simp [powExpIntegrand] at hp
+    obtain ⟨m, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m, mIn, ℂ[complexOfReal(m) ^ k *
+      complexExp(ℂ[-(s * complexOfReal(m))])], rfl⟩
+  have total : ∀ a ∈ ℝ, ∃ b, (a, b) ∈ powExpIntegrand(k, s) by
+    intros a aIn
+    refine ⟨ℂ[complexOfReal(a) ^ k * complexExp(ℂ[-(s *
+      complexOfReal(a))])], ?_⟩
+    simp [powExpIntegrand]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ powExpIntegrand(k, s) →
+      (a, c) ∈ powExpIntegrand(k, s) → b = c by
+    intros a b c ab ac
+    simp [powExpIntegrand] at ab
+    simp [powExpIntegrand] at ac
+    obtain ⟨m, _, abEq⟩ := ab
+    obtain ⟨j, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ja, jc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (T, ℂ[complexOfReal(T) ^ k * complexExp(ℂ[-(s *
+      complexOfReal(T))])]) ∈ powExpIntegrand(k, s) by
+    simp [powExpIntegrand]
+  have point : complexOfReal(T) ∈ ℂ by typecheck
+  rw (tkMpowExp.value with hs, point)
+  exact coefficientGraph.apply with shape, total, functional, hT, mapped
+
+theorem tkMpowExpIntegrand.values (k : Nat, s : Set)
+  requires hs : s ∈ complexCarrier
+  shows ComplexValuedOn(powExpIntegrand(k, s), ℝ)
+proof
+  intros T hT
+  have typedT : Real(T) by exact hT
+  have point : complexOfReal(T) ∈ ℂ by typecheck
+  rw (tkMpowExpIntegrand.apply with hs, hT)
+  exact (tkMpowExp.values at s, k with hs) with complexOfReal(T), point
+
+-- For real σ the integrand is real: Tᵏ e^(−σ T).
+theorem tkMpowExpIntegrand.real (k : Nat, σ T : Real)
+  shows powExpIntegrand(k, complexOfReal(σ))(T) =
+    complexOfReal(R[T ^ k * realExp(R[-(σ * T)])])
+proof
+  have hs : complexOfReal(σ) ∈ ℂ by typecheck
+  have hT : T ∈ ℝ by typecheck
+  have point : complexOfReal(T) ∈ ℂ by typecheck
+  rw [(tkMpowExpIntegrand.apply with hs, hT), (tkMpowExp.value with hs, point),
+    complexOfReal.mul, complexOfReal.pow, ← complexOfReal.mul,
+    ← complexOfReal.neg, complexExp.of_real]
+
+-- t ↦ tᵏ e^(−s t) is Borel measurable.
+theorem tkMpowExpIntegrand.measurable (k : Nat, s : Set)
+  requires hs : s ∈ complexCarrier
+  requires right : (0:R) < complexRe(s)
+  shows Measurable(powExpIntegrand(k, s), realMeasurableSpace,
+    complexMeasurableSpace)
+proof
+  have aMember : ℂ[-s] ∈ ℂ by typecheck
+  have decay : complexRe(ℂ[-s]) < realZero
+    rw (complexRe.neg with hs)
+    linarith
+  obtain ⟨expIntegrable, _⟩ := complexSetIntegral.exp_mul_Ioi with aMember,
+    decay
+  obtain ⟨_, expMeasurable, _⟩ := expIntegrable
+  have cast : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+      complexOfRealOn(lndPow(k), MeasurableSpace.carrier(realMeasurableSpace))(x)
+        = complexOfReal(lndPow(k)(x))
+    intros x hx
+    exact complexOfRealOn.boch_apply with hx
+  have powMeasurable := Measurable.complex_of_real with
+    (lndPow.measurable at k), cast
+  have product : ∀ x ∈ MeasurableSpace.carrier(realMeasurableSpace),
+      powExpIntegrand(k, s)(x) = ℂ[complexOfRealOn(lndPow(k),
+        MeasurableSpace.carrier(realMeasurableSpace))(x) *
+        complexExpLinear(ℂ[-s])(x)]
+    intros x hx
+    have xR := hx
+    rw realMeasurableSpace.carrier at xR
+    have xReal : Real(x) by typecheck
+    have point : complexOfReal(x) ∈ ℂ by typecheck
+    rw [(tkMpowExpIntegrand.apply with hs, xR), (tkMpowExp.value with hs, point),
+      (complexOfRealOn.boch_apply with hx), (lndPow.value at k, x with xR),
+      complexOfReal.pow, (lndExpLinear.apply with xR)]
+    have same : ℂ[-s * complexOfReal(x)] = ℂ[-(s * complexOfReal(x))] by ring
+    rw same
+  exact Measurable.complex_mul with powMeasurable, expMeasurable, product
+
+-- The improper integral of t ↦ tᵏ e^(−s t) over [0, ∞).
+theorem tkMpowExpIntegrand.improper (k : Nat, s : Set)
+  requires hs : s ∈ complexCarrier
+  requires right : (0:R) < complexRe(s)
+  shows HasComplexImproperIntegral(powExpIntegrand(k, s), R[0],
+    ℂ[complexOfReal(realNat(k!)) * complexInv(s) ^ succ(k)])
+proof
+  have restrict : ∀ X ∈ ℝ,
+      powExpIntegrand(k, s)(X) = tkMpowExp(s, k)(complexOfReal(X))
+    intros X hX
+    exact tkMpowExpIntegrand.apply with hs, hX
+  have positive : realZero < complexRe(s) by linarith
+  exact tkMpowExp.improper with hs, positive, restrict
+
+-- t ↦ tᵏ e^(−s t) is integrable on (0, ∞) for re s > 0.
+theorem tkMpowExpIntegrand.integrable (k : Nat, s : Set)
+  requires hs : s ∈ complexCarrier
+  requires right : (0:R) < complexRe(s)
+  shows ComplexIntegrableOn(realMeasurableSpace, realVolume,
+    powExpIntegrand(k, s), realIoi(realZero))
+proof
+  have measurable := tkMpowExpIntegrand.measurable with hs, right
+  have values := tkMpowExpIntegrand.values at k, s with hs
+  have σReal : Real(complexRe(s)) by typecheck
+  have σMember : complexOfReal(complexRe(s)) ∈ ℂ by typecheck
+  have σRight : (0:R) < complexRe(complexOfReal(complexRe(s)))
+    rw complexOfReal.re
+    exact right
+  have improperσ := tkMpowExpIntegrand.improper at k,
+    complexOfReal(complexRe(s)) with σMember, σRight
+  have valuesσ := tkMpowExpIntegrand.values at k, complexOfReal(complexRe(s))
+    with σMember
+  have reImproper := tkMimproper.re with improperσ
+  have function := tkMcomplexAbsOn.function with values
+  have reFunction := complexFunctionRe.function with valuesσ
+  -- On [0, ∞) both are Tᵏ e^(−re(s) T).
+  have agree : ∀ X ∈ ℝ, R[0] ≤ X → complexAbsOn(powExpIntegrand(k, s), ℝ)(X)
+      = complexFunctionRe(powExpIntegrand(k, complexOfReal(complexRe(s))))(X)
+    intros X hX nonneg
+    have typedX : Real(X) by exact hX
+    rw [(complexAbsOn.boch_apply with hX), (tkMpowExpIntegrand.apply with hs, hX),
+      (tkMpowExp.abs_real with hs, nonneg),
+      (complexFunctionRe.apply with valuesσ), tkMpowExpIntegrand.real,
+      complexOfReal.re]
+  have local : ∀ T ∈ ℝ, R[0] ≤ T →
+      RiemannIntegrable(complexAbsOn(powExpIntegrand(k, s), ℝ), R[0], T)
+    intros T hT ordered
+    have typedT : Real(T) by exact hT
+    obtain ⟨_, localσ, _⟩ := reImproper
+    obtain ⟨I, hI, integral⟩ := localσ with T, hT, ordered
+    have inside : ∀ x ∈ ℝ, R[0] < x → x < T →
+        complexAbsOn(powExpIntegrand(k, s), ℝ)(x) =
+        complexFunctionRe(powExpIntegrand(k, complexOfReal(complexRe(s))))(x)
+      intros x hx lower upper
+      have typedx : Real(x) by exact hx
+      have nonneg : R[0] ≤ x by linarith
+      exact agree with x, hx, nonneg
+    have moved := HasRiemannIntegral.congr_interior with integral, function,
+      inside
+    exact ⟨I, hI, moved⟩
+  have integrableG : ImproperIntegrable(complexFunctionRe(
+      powExpIntegrand(k, complexOfReal(complexRe(s)))), R[0])
+    have reI : complexRe(ℂ[complexOfReal(realNat(k!)) *
+        complexInv(complexOfReal(complexRe(s))) ^ succ(k)]) ∈ ℝ by typecheck
+    exact ⟨complexRe(ℂ[complexOfReal(realNat(k!)) *
+        complexInv(complexOfReal(complexRe(s))) ^ succ(k)]), reI, reImproper⟩
+  have bound : ∀ X ∈ ℝ, R[0] ≤ X →
+      abs(complexAbsOn(powExpIntegrand(k, s), ℝ)(X)) ≤
+      complexFunctionRe(powExpIntegrand(k, complexOfReal(complexRe(s))))(X)
+    intros X hX nonneg
+    have typedX : Real(X) by exact hX
+    have gX := values with X, hX
+    have absNonneg := complexAbs.nonnegative with gX
+    rw ← (agree with X, hX, nonneg)
+    rw (complexAbsOn.boch_apply with hX)
+    rw (abs.of_nonnegative with absNonneg)
+    have absReal : Real(complexAbs(powExpIntegrand(k, s)(X))) by typecheck
+    linarith
+  obtain ⟨I, hI, absolute⟩ := HasImproperIntegral.of_dominated with function,
+    local, integrableG, bound
+  have improperAbs : ImproperIntegrable(complexAbsOn(powExpIntegrand(k, s),
+      ℝ), R[0])
+    exact ⟨I, hI, absolute⟩
+  exact ComplexIntegrableOn.of_improper_abs with measurable, values,
+    improperAbs
+
+-- PolarLandau.lean, laplace_pow: for re s > 0,
+-- ∫₀^∞ t^k e^(−s t) dt = k!/s^(k+1).
+theorem powExpIntegrand.integral_Ioi (k : Nat, s : Set)
+  requires hs : s ∈ complexCarrier
+  requires right : (0:R) < complexRe(s)
+  shows complexSetIntegral(realMeasurableSpace, realVolume,
+      powExpIntegrand(k, s), realIoi(realZero)) =
+    complexDiv(complexOfReal(realNat(k!)), ℂ[s ^ (k + 1)])
+proof
+  have integrable := tkMpowExpIntegrand.integrable with hs, right
+  have improper := tkMpowExpIntegrand.improper with hs, right
+  have riemann : ∀ T ∈ ℝ, realZero ≤ T →
+      ComplexRiemannIntegrable(powExpIntegrand(k, s), realZero, T)
+    intros T hT ordered
+    obtain ⟨_, _, local, _⟩ := improper
+    exact local with T, hT, ordered
+  obtain ⟨bochner, _⟩ := complexSetIntegral.eq_improper with integrable,
+    riemann
+  have same := HasComplexImproperIntegral.unique with bochner, improper
+  rw same
+  have nonzero : s ≠ ℂ[0]
+    intro zero
+    rw [zero, ← complexOfReal.zero, complexOfReal.re] at right
+    linarith
+  have factReal : complexOfReal(realNat(k!)) ∈ ℂ by typecheck
+  rw (tkMcomplexDiv.pow with factReal, hs, nonzero)
+
+-- Section: The entire L-function
+-- s ↦ L̃(s, χ) takes the value L̃(s, χ) at s ∈ ℂ.
+theorem entireLMap.apply (N : Nat, χ s : Set)
+  requires hs : s ∈ complexCarrier
+  shows entireLMap(N, χ)(s) = entireL(N, χ, s)
+proof
+  have shape : ∀ p ∈ entireLMap(N, χ), ∃ a ∈ complexCarrier, ∃ b, p = (a, b) by
+    intros p hp
+    simp [entireLMap] at hp
+    obtain ⟨z, zIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨z, zIn, entireL(N, χ, z), rfl⟩
+  have total : ∀ a ∈ complexCarrier, ∃ b, (a, b) ∈ entireLMap(N, χ) by
+    intros a aIn
+    refine ⟨entireL(N, χ, a), ?_⟩
+    simp [entireLMap]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ entireLMap(N, χ) →
+      (a, c) ∈ entireLMap(N, χ) → b = c by
+    intros a b c ab ac
+    simp [entireLMap] at ab
+    simp [entireLMap] at ac
+    obtain ⟨z, _, abEq⟩ := ab
+    obtain ⟨w, _, acEq⟩ := ac
+    obtain ⟨za, zb⟩ := orderedPair.injective with abEq
+    obtain ⟨wa, wc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (s, entireL(N, χ, s)) ∈ entireLMap(N, χ) by
+    simp [entireLMap]
+  exact coefficientGraph.apply with shape, total, functional, hs, mapped
+
+-- L̃(s, χ₀) is the continuation of (s − 1) L(s, χ₀) at every s, s = 1
+-- included.
+theorem entireL.principal (N : Nat, s : Set)
+  requires hs : s ∈ complexCarrier
+  shows entireL(N, principalCharacter(N), s) = principalLFunctionOne(N, s)
+proof
+  have value := principalLFunctionOneMap.closed at N, s with hs
+  unfold entireL
+  apply union.of_unique
+  . refine ⟨value, ?_⟩
+    left
+    exact ⟨rfl, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨_, yValue⟩ | ⟨notPrincipal, _⟩
+    . exact yValue
+    . exfalso
+      exact notPrincipal with rfl
+
+-- L̃(s, χ) is a complex number.
+theorem entireL.member (N : Nat, χ s : Set)
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ complexCarrier
+  shows entireL(N, χ, s) ∈ complexCarrier
+proof
+  by_cases principal : χ = principalCharacter(N)
+  . rw [principal, (entireL.principal with hs)]
+    exact principalLFunctionOneMap.closed at N, s with hs
+  . have values := DirichletCharacter.function with character
+    rw (entireL.of_not_principal with values, hs, principal)
+    exact LFunction.closed with values, hs
+
+-- s ↦ L̃(s, χ) is holomorphic on ℂ.
+theorem entireLMap.holomorphic (N : Nat, χ : Set)
+  requires positive : (1:N) ≤ N
+  requires character : DirichletCharacter(N, χ)
+  shows HolomorphicOn(entireLMap(N, χ), complexCarrier)
+proof
+  by_cases principal : χ = principalCharacter(N)
+  . have holomorphic := principalLFunctionOneMap.holomorphic with positive
+    have agree : ∀ z ∈ complexCarrier,
+        principalLFunctionOneMap(N)(z) = entireLMap(N, χ)(z) by
+      intros z hz
+      rw [(principalLFunctionOneMap.apply with hz), (entireLMap.apply with hz),
+        principal, (entireL.principal with hz)]
+    exact HolomorphicOn.congr with holomorphic, agree
+  . have holomorphic := LFunctionMap.holomorphic_of_ne_principal with
+      positive, character, principal
+    have values := DirichletCharacter.function with character
+    have agree : ∀ z ∈ complexCarrier,
+        LFunctionMap(N, χ)(z) = entireLMap(N, χ)(z) by
+      intros z hz
+      rw [(LFunctionMap.value with values, hz), (entireLMap.apply with hz),
+        (entireL.of_not_principal with values, hz, principal)]
+    exact HolomorphicOn.congr with holomorphic, agree
+
+-- z ↦ L̃′/L̃(z, χ) on ℂ.
+defgraph logDerivEntireLMap (N : Nat, χ : Set) (z ∈ complexCarrier) :
+    complexCarrier := logDerivEntireL(N, χ, z)
+requires positive : (1:N) ≤ N
+requires character : DirichletCharacter(N, χ)
+proof
+  have holomorphic := entireLMap.holomorphic with positive, character
+  have derivative := complexDeriv.closed at entireLMap(N, χ), complexCarrier,
+    z with holomorphic, member
+  have value := entireL.member with character, member
+  have inverse := complexInv.member with value
+  unfold logDerivEntireL
+  unfold complexDiv
+  typecheck
+
+-- PolarLandau.lean, analyticAt_entireL: L̃(·, χ) is analytic at every s.
+theorem entireL.analytic (N : Nat, χ s : Set)
+  requires positive : (1:N) ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ complexCarrier
+  shows ComplexAnalyticAt(entireLMap(N, χ), s)
+proof
+  have holomorphic := entireLMap.holomorphic with positive, character
+  exact ComplexAnalyticAt.of_holomorphic with holomorphic, hs
+
+-- PolarLandau.lean, entireL_ne_zero: L̃(s, χ) ≠ 0 for re s ≥ 1.
+theorem entireL.ne_zero (N : Nat, χ s : Set)
+  requires positive : (1:N) ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ complexCarrier
+  requires halfPlane : (1:R) ≤ complexRe(s)
+  shows entireL(N, χ, s) ≠ ℂ[0]
+proof
+  by_cases principal : χ = principalCharacter(N)
+  . rw [principal, (entireL.principal with hs)]
+    exact principalLFunctionOne.ne_zero_of_one_le_re with positive, hs,
+      halfPlane
+  . have values := DirichletCharacter.function with character
+    rw (entireL.of_not_principal with values, hs, principal)
+    have notPole : χ ≠ principalCharacter(N) ∨ s ≠ ℂ[1] by
+      left
+      exact principal
+    exact LFunction.ne_zero_of_one_le_re with positive, character, hs,
+      notPole, halfPlane
+
+-- Two holomorphic functions agreeing on an open V ⊆ U have the same
+-- derivative at points of V.
+theorem tkKcomplexDeriv.agree (f g U V s : Set)
+  requires holomorphicF : HolomorphicOn(f, U)
+  requires holomorphicG : HolomorphicOn(g, V)
+  requires inside : V ⊆ U
+  requires hs : s ∈ V
+  requires agree : ∀ z ∈ V, f(z) = g(z)
+  shows complexDeriv(f, U)(s) = complexDeriv(g, V)(s)
+proof
+  have sU := inside with s, hs
+  have derivative := complexDeriv.has_derivative with holomorphicF, sU
+  have hg := holomorphicG
+  obtain ⟨isOpen, _, _⟩ := hg
+  have restricted := HasComplexDerivativeAt.mono with derivative, isOpen,
+    inside, hs
+  have moved := HasComplexDerivativeAt.congr with restricted, agree
+  have equal := cxaDeriv.eq with holomorphicG, moved
+  symm
+  exact equal
+
+-- PolarLandau.lean, LSeriesHasSum_mul_vonMangoldt: for re s > 1,
+-- Σ χ(n)Λ(n) n^(−s) = [χ = 1]/(s − 1) − L̃′/L̃(s, χ).
+theorem LSeriesHasSum.twist_vonMangoldt_entireL (N : Nat, χ s : Set)
+  requires positive : (1:N) ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ complexCarrier
+  requires halfPlane : (1:R) < complexRe(s)
+  shows LSeriesHasSum(twistedVonMangoldt(χ), s,
+    ℂ[complexDiv(principalIndicator(N, χ), ℂ[s - 1]) -
+      logDerivEntireL(N, χ, s)])
+proof
+  have positiveN : 1 ≤ N by arith
+  have halfOne : realOne < complexRe(s) by linarith
+  have notOne : s ≠ ℂ[1]
+    intro equal
+    rw [equal, complexRe.one] at halfPlane
+    linarith
+  have shifted : ℂ[s - 1] ∈ ℂ by typecheck
+  have values := DirichletCharacter.function with character
+  have whole := entireLMap.holomorphic with positive, character
+  have complexSub : complexCarrier ⊆ complexCarrier
+    exact Subset.reflexive at complexCarrier
+  by_cases principal : χ = principalCharacter(N)
+  . have indicator : principalIndicator(N, χ) = ℂ[1]
+      have oneMember : ℂ[1] ∈ complexCarrier by typecheck
+      unfold principalIndicator
+      apply union.of_unique
+      . refine ⟨oneMember, ?_⟩
+        left
+        exact ⟨principal, rfl⟩
+      . intros y hy
+        obtain ⟨_, alternatives⟩ := hy
+        rcases alternatives with ⟨_, yValue⟩ | ⟨notPrincipal, _⟩
+        . exact yValue
+        . exfalso
+          exact notPrincipal with principal
+    have has := LSeriesHasSum.principal_vonMangoldt with positiveN, hs,
+      halfOne
+    have holomorphic := principalLFunctionOneMap.holomorphic with positiveN
+    have agree : ∀ z ∈ complexCarrier,
+        entireLMap(N, χ)(z) = principalLFunctionOneMap(N)(z)
+      intros z hz
+      rw [(entireLMap.apply with hz), (principalLFunctionOneMap.apply with hz),
+        principal, (entireL.principal with hz)]
+    have derivative := tkKcomplexDeriv.agree with whole, holomorphic,
+      complexSub, hs, agree
+    have value : ℂ[complexDiv(principalIndicator(N, χ), ℂ[s - 1]) -
+        logDerivEntireL(N, χ, s)] = ℂ[complexInv(ℂ[s - 1]) -
+        logDeriv(principalLFunctionOneMap(N), complexCarrier, s)]
+      have inverse := complexInv.member with shifted
+      have pointValue := agree with s, hs
+      rw (entireLMap.apply with hs) at pointValue
+      unfold logDerivEntireL
+      unfold logDeriv
+      rw [indicator, derivative, pointValue]
+      unfold complexDiv
+      ring
+    rw [value, principal]
+    exact has
+  . have indicator : principalIndicator(N, χ) = ℂ[0]
+      have zeroMember : ℂ[0] ∈ complexCarrier by typecheck
+      unfold principalIndicator
+      apply union.of_unique
+      . refine ⟨zeroMember, ?_⟩
+        right
+        exact ⟨principal, rfl⟩
+      . intros y hy
+        obtain ⟨_, alternatives⟩ := hy
+        rcases alternatives with ⟨isPrincipal, _⟩ | ⟨_, yValue⟩
+        . exfalso
+          exact principal with isPrincipal
+        . exact yValue
+    have has := LSeriesHasSum.twist_vonMangoldt with positiveN, character, hs,
+      halfOne
+    have holomorphic := LFunction.holomorphic_off_one with positiveN, character
+    have one := complexOne.member
+    have isOpen := complexPunctured.open with one
+    have inside := ComplexOpen.subset with isOpen
+    have sU : s ∈ complexCarrier ∖ {ℂ[1]}
+      refine ⟨hs, ?_⟩
+      intro single
+      exact notOne with ((singleton.membership at s, ℂ[1]).forward with single)
+    have agree : ∀ z ∈ complexCarrier ∖ {ℂ[1]},
+        entireLMap(N, χ)(z) = LFunctionMap(N, χ)(z)
+      intros z hz
+      have zC := inside with z, hz
+      rw [(entireLMap.apply with zC), (LFunctionMap.value with values, zC),
+        (entireL.of_not_principal with values, zC, principal)]
+    have derivative := tkKcomplexDeriv.agree with whole, holomorphic,
+      inside, sU, agree
+    have value : ℂ[complexDiv(principalIndicator(N, χ), ℂ[s - 1]) -
+        logDerivEntireL(N, χ, s)] = ℂ[-logDeriv(LFunctionMap(N, χ),
+        complexCarrier ∖ {ℂ[1]}, s)]
+      have inverse := complexInv.member with shifted
+      have pointValue := agree with s, sU
+      rw (entireLMap.apply with hs) at pointValue
+      have dMember := complexDeriv.closed at LFunctionMap(N, χ),
+        complexCarrier ∖ {ℂ[1]}, s with holomorphic, sU
+      have lMember := LFunction.closed with values, hs
+      have lInverse := complexInv.member with lMember
+      unfold logDerivEntireL
+      unfold logDeriv
+      rw [indicator, derivative, pointValue, (LFunctionMap.value with values, hs)]
+      unfold complexDiv
+      ring
+    rw value
+    exact has
+
+-- PolarLandau.lean, tendsto_sub_mul_logDeriv_entireL: ord_s L̃ = 0 exactly
+-- when L̃(s, χ) ≠ 0, and (z − s) L̃′/L̃(z, χ) → ord_s L̃ as z → s, z ≠ s.
+theorem entireL.tendsto_sub_mul_logDeriv (N : Nat, χ s : Set)
+  requires positive : (1:N) ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ complexCarrier
+  shows (analyticOrderNat(entireLMap(N, χ), s) = (0:N) ↔
+      entireL(N, χ, s) ≠ ℂ[0]) ∧
+    HasPuncturedLimit(subMulMap(logDerivEntireLMap(N, χ), s), s,
+      complexOfReal(realNat(analyticOrderNat(entireLMap(N, χ), s))))
+proof
+  have holomorphic := entireLMap.holomorphic with positive, character
+  have analytic := ComplexAnalyticAt.of_holomorphic with holomorphic, hs
+  -- L̃ is not identically 0 near s: it does not vanish at 2.
+  have two : ℂ[2] ∈ complexCarrier by typecheck
+  have reTwo := complexOfReal.re at R[2]
+  have twoReal := complexOfReal.two
+  rw twoReal at reTwo
+  have halfPlane : (1:R) ≤ complexRe(ℂ[2]) by
+    rw reTwo
+    linarith
+  have atTwo := entireL.ne_zero with positive, character, two, halfPlane
+  have somewhere : ∃ b ∈ complexCarrier, entireLMap(N, χ)(b) ≠ complexZero by
+    refine ⟨ℂ[2], two, ?_⟩
+    rw (entireLMap.apply with two)
+    exact atTwo
+  have connected := ComplexConnected.whole
+  have nonzero := EventuallyZeroAt.connected with holomorphic, connected, hs,
+    somewhere
+  have zeroIff := analyticOrderNat.zero_iff with analytic, nonzero
+  rw (entireLMap.apply with hs) at zeroIff
+  -- (z − s) L̃′/L̃(z) is (z − s) times Mathlib's logDeriv of L̃.
+  have values : ∀ z ∈ complexCarrier, logDerivEntireLMap(N, χ)(z) ∈ complexCarrier by
+    intros z hz
+    rw (logDerivEntireLMap.value with positive, character, hz)
+    exact logDerivEntireLMap.closed with positive, character, hz
+  have agree : ∀ z ∈ complexCarrier,
+      subMulMap(logDerivEntireLMap(N, χ), s)(z) =
+        ℂ[(z - s) * logDeriv(entireLMap(N, χ), complexCarrier, z)] by
+    intros z hz
+    rw [(subMulMap.value with values, hs, hz),
+      (logDerivEntireLMap.value with positive, character, hz)]
+    unfold logDerivEntireL
+    unfold logDeriv
+    rw (entireLMap.apply with hz)
+  have function := subMulMap.function with values, hs
+  have limit := logDeriv.residue with holomorphic, hs, nonzero, agree,
+    function
+  refine ⟨zeroIff, ?_⟩
+  unfold HasPuncturedLimit
+  exact limit
+
+-- The order of L̃ at s is a natural number, and it is 0 exactly where
+-- L̃(s, χ) ≠ 0 (the first half of tendsto_sub_mul_logDeriv_entireL, with
+-- the law of analyticOrderNatAt).
+theorem entireL.order_facts (N : Nat, χ s : Set)
+  requires positive : (1:N) ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ complexCarrier
+  shows analyticOrderNat(entireLMap(N, χ), s) ∈ ℕ ∧
+    (analyticOrderNat(entireLMap(N, χ), s) = (0:N) ↔
+      entireL(N, χ, s) ≠ ℂ[0])
+proof
+  have analytic := entireL.analytic with positive, character, hs
+  have selected := analyticOrderNat.selected at entireLMap(N, χ), s with
+    analytic
+  have facts := entireL.tendsto_sub_mul_logDeriv with positive, character, hs
+  exact ⟨selected.left, facts.left⟩
+
+-- Section: Landau's lemma
+-- Ψ with its value at a replaced by v (Mathlib's Function.update, as used
+-- by dslope): w ↦ Ψ(w) for w ∈ ℂ, w ≠ a, and a ↦ v.
+def tkL2iAway (Ψ a : Set) : Set := { (w, Ψ(w)) | w ∈ complexCarrier ∖ {a} }
+def tkL2iPatch (Ψ a v : Set) : Set := tkL2iAway(Ψ, a) ∪ {(a, v)}
+
+theorem tkL2iPatch.graph (Ψ a v : Set)
+  shows (∀ p ∈ tkL2iPatch(Ψ, a, v), ∃ x, ∃ y, p = (x, y)) ∧
+    (∀ x, ∀ y, ∀ u, (x, y) ∈ tkL2iPatch(Ψ, a, v) →
+      (x, u) ∈ tkL2iPatch(Ψ, a, v) → y = u)
+proof
+  constructor
+  . intros p hp
+    unfold tkL2iPatch at hp
+    cases (union2.membership.forward with hp) with away | point
+    . obtain ⟨w, _, pEq⟩ := tkL2iAway.membership.forward with away
+      rw ← pEq
+      exact ⟨w, Ψ(w), rfl⟩
+    . have pEq := singleton.membership.forward with point
+      exact ⟨a, v, pEq⟩
+  . intros x y u hy hu
+    unfold tkL2iPatch at hy
+    unfold tkL2iPatch at hu
+    cases (union2.membership.forward with hy) with awayY | pointY
+    . obtain ⟨w1, hw1, eq1⟩ := tkL2iAway.membership.forward with awayY
+      obtain ⟨x1, y1⟩ := orderedPair.injective with eq1
+      obtain ⟨w1C, w1Not⟩ := difference.membership.forward with hw1
+      cases (union2.membership.forward with hu) with awayU | pointU
+      . obtain ⟨w2, _, eq2⟩ := tkL2iAway.membership.forward with awayU
+        obtain ⟨x2, y2⟩ := orderedPair.injective with eq2
+        rw [← y1, ← y2, x1, ← x2]
+      . have eq2 := singleton.membership.forward with pointU
+        obtain ⟨x2, _⟩ := orderedPair.injective with eq2
+        exfalso
+        apply w1Not
+        apply singleton.membership.backward
+        rw [x1, x2]
+    . have eq1 := singleton.membership.forward with pointY
+      obtain ⟨x1, y1⟩ := orderedPair.injective with eq1
+      cases (union2.membership.forward with hu) with awayU | pointU
+      . obtain ⟨w2, hw2, eq2⟩ := tkL2iAway.membership.forward with awayU
+        obtain ⟨x2, _⟩ := orderedPair.injective with eq2
+        obtain ⟨_, w2Not⟩ := difference.membership.forward with hw2
+        exfalso
+        apply w2Not
+        apply singleton.membership.backward
+        rw [x2, x1]
+      . have eq2 := singleton.membership.forward with pointU
+        obtain ⟨_, y2⟩ := orderedPair.injective with eq2
+        rw [y1, y2]
+
+theorem tkL2iPatch.away (Ψ a v w : Set)
+  requires hw : w ∈ complexCarrier
+  requires distinct : w ≠ a
+  shows tkL2iPatch(Ψ, a, v)(w) = Ψ(w)
+proof
+  have graph := tkL2iPatch.graph at Ψ, a, v
+  have edge : (w, Ψ(w)) ∈ tkL2iPatch(Ψ, a, v)
+    unfold tkL2iPatch
+    apply union2.membership.backward
+    left
+    apply tkL2iAway.membership.backward
+    have notA : w ∉ {a}
+      intro inA
+      apply distinct
+      exact singleton.membership.forward with inA
+    have member := difference.membership.backward with ⟨hw, notA⟩
+    exact ⟨w, member, rfl⟩
+  exact pairGraph.apply with graph.left, graph.right, edge
+
+theorem tkL2iPatch.at (Ψ a v : Set)
+  shows tkL2iPatch(Ψ, a, v)(a) = v
+proof
+  have graph := tkL2iPatch.graph at Ψ, a, v
+  have edge : (a, v) ∈ tkL2iPatch(Ψ, a, v)
+    unfold tkL2iPatch
+    apply union2.membership.backward
+    right
+    exact singleton.self at (a, v)
+  exact pairGraph.apply with graph.left, graph.right, edge
+
+-- A disk about b ≠ a of radius at most s that misses a.
+theorem tkL2i.disk_avoid (a b : Set, s : Real)
+  requires ha : a ∈ complexCarrier
+  requires hb : b ∈ complexCarrier
+  requires distinct : b ≠ a
+  requires positive : (0:R) < s
+  shows ∃ t ∈ ℝ, (0:R) < t ∧ t ≤ s ∧ (∀ w ∈ complexDisk(b, t), w ≠ a)
+proof
+  have difference : ℂ[b - a] ∈ ℂ by typecheck
+  have nonzero : ℂ[b - a] ≠ ℂ[0]
+    intro same
+    apply distinct
+    have shape : b = ℂ[(b - a) + a] by ring
+    rw [shape, same]
+    ring
+  have dPositive := complexAbs.positive with difference, nonzero
+  have dReal : complexAbs(ℂ[b - a]) ∈ ℝ by typecheck
+  have sReal : s ∈ ℝ by typecheck
+  obtain ⟨t, ht, tPositive, leS, leD⟩ := realRadius.common with sReal, dReal,
+    positive, dPositive
+  refine ⟨t, ht, tPositive, leS, ?_⟩
+  intros w hw same
+  obtain ⟨_, near⟩ := complexDisk.membership.forward with hw
+  rw same at near
+  have symm := complexAbs.dist_symm with ha, hb
+  linarith
+
+-- PolarLandau.lean, summable_taylor_of_removable: if z ↦ (z − a)Ψ(z) is
+-- analytic on the disk of radius ε about z, a ≠ z, and a, σ lie in that
+-- disk, then the Taylor series of Ψ at z converges at σ (Ψ is holomorphic
+-- on the disk less a). Ψ : ℂ → ℂ and z ∈ ℂ are the source's types.
+-- Proof: (z − a)Ψ(z) vanishes at a, so Ψ off a with the value of the
+-- shifted series at a is holomorphic on the disk (Mathlib's
+-- differentiableOn_dslope); its Taylor series at z converges on the disk
+-- (taylorTerms.sums_on_disk) and has the iterated derivatives of Ψ.
+theorem taylorTerms.summable_of_removable (Ψ a z σ : Set, ε : Real)
+  requires values : ∀ w ∈ complexCarrier, Ψ(w) ∈ complexCarrier
+  requires hz : z ∈ complexCarrier
+  requires analytic : ComplexAnalyticOnNhd(subMulMap(Ψ, a), complexDisk(z, ε))
+  requires different : z ≠ a
+  requires aInside : a ∈ complexDisk(z, ε)
+  requires σInside : σ ∈ complexDisk(z, ε)
+  shows ComplexSummable(taylorTerms(Ψ, complexDisk(z, ε) ∖ {a}, z, σ))
+proof
+  obtain ⟨aC, aNear⟩ := complexDisk.membership.forward with aInside
+  have aDifference : ℂ[a - z] ∈ ℂ by typecheck
+  have aNonneg := complexAbs.nonnegative with aDifference
+  have εPositive : (0:R) < ε by linarith
+  have εR : ε ∈ ℝ by typecheck
+  have gFunction := subMulMap.function with values, aC
+  have gValuesC : ∀ w ∈ ℂ, subMulMap(Ψ, a)(w) ∈ ℂ
+    intros w hw
+    exact FunctionBetween.apply_closed with gFunction, hw
+  have Ψa := values with a, aC
+  have gZero : subMulMap(Ψ, a)(a) = ℂ[0]
+    rw (subMulMap.value with values, aC, aC)
+    ring
+  -- The expansion of (w − a)Ψ(w) at a, and its shift h0.
+  have analyticA := analytic with a, aInside
+  obtain ⟨_, c, ρ, hρ, positiveρ, radius, sums⟩ := analyticA
+  have ρT : Real(ρ) by exact hρ
+  have centerρ := complexDisk.center with aC, hρ, positiveρ
+  have atCenter := ComplexSumsTo.unique with (sums with a, centerρ),
+    (powerSeriesTerms.center_sums with radius.left, aC)
+  have first : c((0:N)) = ℂ[0]
+    rw ← atCenter
+    exact gZero
+  have shifted := PowerSeriesRadiusAtLeast.shift with radius
+  have h0Holo := powerSeriesSum.holomorphic with shifted, aC
+  have h0Values := h0Holo.right.left
+  have quotient : ∀ w ∈ complexDisk(a, ρ), w ≠ a →
+      Ψ(w) = powerSeriesSum(complexShift(c), a, ρ)(w)
+    intros w hw distinct
+    have wC := (complexDisk.membership.forward with hw).left
+    have Ψw := values with w, wC
+    have difference : ℂ[w - a] ∈ ℂ by typecheck
+    have nonzeroD : ℂ[w - a] ≠ ℂ[0]
+      intro same
+      apply distinct
+      have shape : w = ℂ[(w - a) + a] by ring
+      rw [shape, same]
+      ring
+    have gValue := ComplexSumsTo.unique with (sums with w, hw),
+      (powerSeriesSum.sums with radius, aC, hw)
+    have shiftValue := powerSeriesSum.shift with radius, aC, hw, first
+    rw [shiftValue, (subMulMap.value with values, aC, wC)] at gValue
+    have sMember := h0Values with w, hw
+    have product : ℂ[(w - a) * (Ψ(w) -
+        powerSeriesSum(complexShift(c), a, ρ)(w))] = ℂ[0] by
+      linear_combination gValue
+    have diffMember : ℂ[Ψ(w) - powerSeriesSum(complexShift(c), a, ρ)(w)] ∈ ℂ
+      by typecheck
+    have zero := complexMul.eq_zero_cancel_left with difference, diffMember,
+      nonzeroD, product
+    linear_combination zero
+  -- The patched function D: Ψ off a, h0(a) at a.
+  have dAway : ∀ w ∈ ℂ, w ≠ a →
+      tkL2iPatch(Ψ, a, powerSeriesSum(complexShift(c), a, ρ)(a))(w) = Ψ(w)
+    intros w hw distinct
+    exact tkL2iPatch.away with hw, distinct
+  have dNear : ∀ w ∈ complexDisk(a, ρ),
+      powerSeriesSum(complexShift(c), a, ρ)(w) =
+      tkL2iPatch(Ψ, a, powerSeriesSum(complexShift(c), a, ρ)(a))(w)
+    intros w hw
+    have wC := (complexDisk.membership.forward with hw).left
+    by_cases atA : w = a
+    . rw [atA, tkL2iPatch.at]
+    . rw (dAway with w, wC, atA)
+      symm
+      exact quotient with w, hw, atA
+  have bOpen := complexDisk.open with hz, εR
+  have gValues : ComplexValuedOn(subMulMap(Ψ, a), complexDisk(z, ε))
+    intros w hw
+    exact gValuesC with w, (complexDisk.membership.forward with hw).left
+  have gHol := (ComplexAnalyticOnNhd.iff_holomorphic at subMulMap(Ψ, a),
+    complexDisk(z, ε) with bOpen, gValues).forward with analytic
+  have local : ∀ b ∈ complexDisk(z, ε), ∃ V, ComplexOpen(V) ∧ b ∈ V ∧
+      V ⊆ complexDisk(z, ε) ∧
+      HolomorphicOn(tkL2iPatch(Ψ, a, powerSeriesSum(complexShift(c), a, ρ)(a)),
+        V)
+    intros b hb
+    have bC := (complexDisk.membership.forward with hb).left
+    obtain ⟨s, hs, sPositive, sInside⟩ := complexDisk.inner with hz, εR, hb
+    have sT : Real(s) by exact hs
+    by_cases atA : b = a
+    . obtain ⟨t, ht, tPositive, leS, leρ⟩ := realRadius.common with hs, hρ,
+        sPositive, positiveρ
+      have tT : Real(t) by exact ht
+      rw atA at sInside
+      have intoS := complexDisk.mono at a, t, s with aC, ht, hs, leS
+      have intoρ := complexDisk.mono at a, t, ρ with aC, ht, hρ, leρ
+      have openT := complexDisk.open with aC, ht
+      have h0T := HolomorphicOn.mono with h0Holo, openT, intoρ
+      have agree : ∀ w ∈ complexDisk(a, t),
+          powerSeriesSum(complexShift(c), a, ρ)(w) =
+          tkL2iPatch(Ψ, a, powerSeriesSum(complexShift(c), a, ρ)(a))(w)
+        intros w hw
+        exact dNear with w, (intoρ with w, hw)
+      have dT := HolomorphicOn.congr with h0T, agree
+      have centerT := complexDisk.center with aC, ht, tPositive
+      have intoB : complexDisk(a, t) ⊆ complexDisk(z, ε)
+        intros w hw
+        exact sInside with w, (intoS with w, hw)
+      rw atA
+      exact ⟨complexDisk(a, t), openT, centerT, intoB, dT⟩
+    . obtain ⟨t, ht, tPositive, leS, avoid⟩ := tkL2i.disk_avoid at a, b, s
+        with aC, bC, atA, sPositive
+      have tT : Real(t) by exact ht
+      have intoS := complexDisk.mono at b, t, s with bC, ht, hs, leS
+      have openV := complexDisk.open with bC, ht
+      have centerV := complexDisk.center with bC, ht, tPositive
+      have intoB : complexDisk(b, t) ⊆ complexDisk(z, ε)
+        intros w hw
+        exact sInside with w, (intoS with w, hw)
+      have gV := HolomorphicOn.mono with gHol, openV, intoB
+      have pFunction := cxaPowerMap.function at a, (1:N) with aC
+      have pValues : ComplexValuedOn(cxaPowerMap(a, (1:N)), complexDisk(b, t))
+        intros w hw
+        exact FunctionBetween.apply_closed with pFunction,
+          (complexDisk.membership.forward with hw).left
+      have pHol : HolomorphicOn(cxaPowerMap(a, (1:N)), complexDisk(b, t))
+        refine ⟨openV, pValues, ?_⟩
+        intros w hw
+        obtain ⟨D, hD, derivative, _⟩ := cxaPowerMap.derivative at a,
+          complexDisk(b, t), w, (1:N) with aC, openV, hw
+        exact ⟨D, hD, derivative⟩
+      have pValue : ∀ w ∈ ℂ, cxaPowerMap(a, (1:N))(w) = ℂ[w - a]
+        intros w hw
+        rw [(cxaPowerMap.value with aC, hw), monoidPow.succ, monoidPow.zero]
+        ring
+      have nonvanishing : ∀ w ∈ complexDisk(b, t),
+          cxaPowerMap(a, (1:N))(w) ≠ ℂ[0]
+        intros w hw same
+        have wC := (complexDisk.membership.forward with hw).left
+        rw (pValue with w, wC) at same
+        apply (avoid with w, hw)
+        have shape : w = ℂ[(w - a) + a] by ring
+        rw [shape, same]
+        ring
+      have qHol := HolomorphicOn.div with gV, pHol, nonvanishing
+      have gValuesV : ComplexValuedOn(subMulMap(Ψ, a), complexDisk(b, t))
+        intros w hw
+        exact gValuesC with w, (complexDisk.membership.forward with hw).left
+      have agree : ∀ w ∈ complexDisk(b, t),
+          complexFunctionDiv(subMulMap(Ψ, a), cxaPowerMap(a, (1:N)),
+            complexDisk(b, t))(w) =
+          tkL2iPatch(Ψ, a, powerSeriesSum(complexShift(c), a, ρ)(a))(w)
+        intros w hw
+        have wC := (complexDisk.membership.forward with hw).left
+        have distinct := avoid with w, hw
+        have Ψw := values with w, wC
+        have nonzero := nonvanishing with w, hw
+        rw (pValue with w, wC) at nonzero
+        have difference : ℂ[w - a] ∈ ℂ by typecheck
+        rw [(complexFunctionDiv.value with gValuesV, pValues, hw),
+          (pValue with w, wC), (subMulMap.value with values, aC, wC),
+          (dAway with w, wC, distinct)]
+        have product : ℂ[(w - a) * Ψ(w)] ∈ ℂ by typecheck
+        have cancel := complexDiv.mul_cancel with product, difference, nonzero
+        have qMember : complexDiv(ℂ[(w - a) * Ψ(w)], ℂ[w - a]) ∈ ℂ
+          unfold complexDiv
+          typecheck
+        have zeroProduct : ℂ[(w - a) * (complexDiv(ℂ[(w - a) * Ψ(w)],
+            ℂ[w - a]) - Ψ(w))] = ℂ[0] by
+          linear_combination cancel
+        have diffMember : ℂ[complexDiv(ℂ[(w - a) * Ψ(w)], ℂ[w - a]) - Ψ(w)]
+          ∈ ℂ by typecheck
+        have zero := complexMul.eq_zero_cancel_left with difference,
+          diffMember, nonzero, zeroProduct
+        linear_combination zero
+      have dV := HolomorphicOn.congr with qHol, agree
+      exact ⟨complexDisk(b, t), openV, centerV, intoB, dV⟩
+  have dHol := HolomorphicOn.of_local with bOpen, local
+  -- Ψ is D on the disk less a, so their iterated derivatives agree at z.
+  have uOpen : ComplexOpen(complexDisk(z, ε) ∖ {a})
+    have inside : complexDisk(z, ε) ∖ {a} ⊆ ℂ
+      intros w hw
+      obtain ⟨wB, _⟩ := difference.membership.forward with hw
+      exact (complexDisk.membership.forward with wB).left
+    have disks : ∀ b ∈ complexDisk(z, ε) ∖ {a}, ∃ r ∈ ℝ, R[0] < r ∧
+        complexDisk(b, r) ⊆ complexDisk(z, ε) ∖ {a}
+      intros b hb
+      obtain ⟨bB, bNot⟩ := difference.membership.forward with hb
+      have bC := (complexDisk.membership.forward with bB).left
+      have bDistinct : b ≠ a
+        intro same
+        apply bNot
+        exact singleton.membership.backward with same
+      obtain ⟨s, hs, sPositive, sInside⟩ := complexDisk.inner with hz, εR, bB
+      obtain ⟨t, ht, tPositive, leS, avoid⟩ := tkL2i.disk_avoid at a, b, s
+        with aC, bC, bDistinct, sPositive
+      have intoS := complexDisk.mono at b, t, s with bC, ht, hs, leS
+      refine ⟨t, ht, tPositive, ?_⟩
+      intros w hw
+      have wB := sInside with w, (intoS with w, hw)
+      have notA : w ∉ {a}
+        intro inA
+        apply (avoid with w, hw)
+        exact singleton.membership.forward with inA
+      exact difference.membership.backward with ⟨wB, notA⟩
+    exact ComplexOpen.of_disks with inside, disks
+  have uInside : complexDisk(z, ε) ∖ {a} ⊆ complexDisk(z, ε)
+    intros w hw
+    exact (difference.membership.forward with hw).left
+  have agreeU : ∀ w ∈ complexDisk(z, ε) ∖ {a},
+      tkL2iPatch(Ψ, a, powerSeriesSum(complexShift(c), a, ρ)(a))(w) = Ψ(w)
+    intros w hw
+    obtain ⟨wB, wNot⟩ := difference.membership.forward with hw
+    have wC := (complexDisk.membership.forward with wB).left
+    have distinct : w ≠ a
+      intro same
+      apply wNot
+      exact singleton.membership.backward with same
+    exact dAway with w, wC, distinct
+  have dU := HolomorphicOn.mono with dHol, uOpen, uInside
+  have ΨU := HolomorphicOn.congr with dU, agreeU
+  have back : ∀ w ∈ complexDisk(z, ε) ∖ {a},
+      Ψ(w) = tkL2iPatch(Ψ, a, powerSeriesSum(complexShift(c), a, ρ)(a))(w)
+    intros w hw
+    symm
+    exact agreeU with w, hw
+  have zB := complexDisk.center with hz, εR, εPositive
+  have zNot : z ∉ {a}
+    intro inA
+    apply different
+    exact singleton.membership.forward with inA
+  have zU := difference.membership.backward with ⟨zB, zNot⟩
+  have same : taylorTerms(Ψ, complexDisk(z, ε) ∖ {a}, z, σ) =
+      taylorTerms(tkL2iPatch(Ψ, a, powerSeriesSum(complexShift(c), a, ρ)(a)),
+        complexDisk(z, ε), z, σ)
+    ext p
+    constructor
+    . intro hp
+      obtain ⟨k, hk, pEq⟩ := GRH.Analytic.Background.taylorTerms.membership.forward with hp
+      have kNat := nat.omega.backward at k with hk
+      have derivs := holomorphicIteratedDeriv.congr at Ψ,
+        tkL2iPatch(Ψ, a, powerSeriesSum(complexShift(c), a, ρ)(a)),
+        complexDisk(z, ε) ∖ {a}, complexDisk(z, ε), k with ΨU, dHol, uOpen,
+        uInside, back
+      apply GRH.Analytic.Background.taylorTerms.membership.backward
+      refine ⟨k, hk, ?_⟩
+      rw [← pEq, (derivs with z, zU)]
+    . intro hp
+      obtain ⟨k, hk, pEq⟩ := GRH.Analytic.Background.taylorTerms.membership.forward with hp
+      have kNat := nat.omega.backward at k with hk
+      have derivs := holomorphicIteratedDeriv.congr at Ψ,
+        tkL2iPatch(Ψ, a, powerSeriesSum(complexShift(c), a, ρ)(a)),
+        complexDisk(z, ε) ∖ {a}, complexDisk(z, ε), k with ΨU, dHol, uOpen,
+        uInside, back
+      apply GRH.Analytic.Background.taylorTerms.membership.backward
+      refine ⟨k, hk, ?_⟩
+      rw [← pEq, (derivs with z, zU)]
+  rw same
+  have taylorSums := taylorTerms.sums_on_disk with dHol, hz, σInside
+  have value := dHol.right.left with σ, σInside
+  exact ⟨tkL2iPatch(Ψ, a, powerSeriesSum(complexShift(c), a, ρ)(a))(σ), value,
+    taylorSums⟩
+
+
+-- IsPolar.landau for residues with complex values (r : ℂ → ℂ in the
+-- source). Without them the statement above is not provable: a limit
+-- (z − ρ)Φ(z) → r(ρ) toward a point r(ρ) outside ℂ holds vacuously (no
+-- neighborhood of complexSpace contains it), so IsPolar does not pin
+-- r(ρ) down at non-real ρ.
+theorem lndIsPolar.landau (E r : Set, B : Real, ρ : Set)
+  requires polar : IsPolar(E, r)
+  requires values : ∀ z ∈ complexCarrier, r(z) ∈ complexCarrier
+  requires bPositive : (0:R) < B
+  requires residues : ∀ X ∈ ℝ, B < X → (0:R) ≤ complexRe(r(complexOfReal(X)))
+  requires bound : ∃ V ∈ ℝ, ∀ W ∈ ℝ, V ≤ W → E(W) ≤ realExp(R[(B - 1) * W])
+  requires hρ : ρ ∈ complexCarrier
+  requires right : B < complexRe(ρ)
+  shows r(ρ) = ℂ[0]
+proof
+  obtain ⟨function, measurable, C, hC, Φ, functionΦ, meromorphic, boundC,
+    transform, analyticOne, residuesAt⟩ := polar
+  obtain ⟨V, hV, boundV⟩ := bound
+  have vT : Real(V) by typecheck
+  have shifted : ∃ Y ∈ ℝ, (0:R) ≤ Y ∧
+      (∀ W ∈ ℝ, Y ≤ W → E(W) ≤ realExp(R[(B - 1) * W]))
+    by_cases nonneg : (0:R) ≤ V
+    . exact ⟨V, hV, nonneg, boundV⟩
+    . have zeroR : R[0] ∈ ℝ by typecheck
+      refine ⟨R[0], zeroR, ?_, ?_⟩
+      . linarith
+      . intros W hW zeroLe
+        have wT : Real(W) by typecheck
+        have vLe : V ≤ W
+          have total := realLess.trichotomy at V, R[0]
+          cases total with less | rest
+          . linarith
+          . exfalso
+            apply nonneg
+            cases rest with equal | greater
+            . linarith
+            . linarith
+        exact boundV with W, hW, vLe
+  obtain ⟨Y, hY, yNonneg, boundY⟩ := shifted
+  have yT : Real(Y) by typecheck
+  have cT : Real(C) by typecheck
+  have absC := abs.nonnegative at C
+  have expY := realExp.positive at R[2 * Y]
+  have expNonneg : (0:R) ≤ realExp(R[2 * Y]) by linarith
+  have product := realMulValue.nonnegative at abs(C), realExp(R[2 * Y]) with
+    absC, expNonneg
+  have kReal : R[1 + abs(C) * realExp(R[2 * Y])] ∈ ℝ by typecheck
+  have kOne : (1:R) ≤ R[1 + abs(C) * realExp(R[2 * Y])] by linarith
+  have kLarge : R[abs(C) * realExp(R[2 * Y])] ≤
+    R[1 + abs(C) * realExp(R[2 * Y])] by linarith
+  have kNonneg : (0:R) ≤ R[1 + abs(C) * realExp(R[2 * Y])] by linarith
+  have nonnegG := lndDensity.nonneg at E, C, R[1 + abs(C) * realExp(R[2 * Y])],
+    B, Y with function, boundC, boundY, bPositive, yNonneg, kOne, kLarge
+  have setting : lndSetting(E, Φ, C, R[1 + abs(C) * realExp(R[2 * Y])], B)
+    exact ⟨function, measurable, functionΦ, meromorphic, boundC, transform,
+      analyticOne, nonnegG, kNonneg, bPositive⟩
+  exact lndLandau.core at E, Φ, r, C, R[1 + abs(C) * realExp(R[2 * Y])], B, ρ
+    with setting, values, residuesAt, residues, hρ, right
+
+-- PolarLandau.lean, IsPolar.landau (Landau's lemma). Let E be polar with
+-- residues r, and β > 0. If re r(x) ≥ 0 for all real x > β and
+-- E(v) ≤ e^((β−1)v) for large v, then r(ρ) = 0 whenever re ρ > β.
+theorem IsPolar.landau (E r : Set, B : Real, ρ : Set)
+  requires polar : IsPolar(E, r)
+  requires values : ∀ z ∈ complexCarrier, r(z) ∈ complexCarrier
+  requires bPositive : (0:R) < B
+  requires residues : ∀ X ∈ ℝ, B < X → (0:R) ≤ complexRe(r(complexOfReal(X)))
+  requires bound : ∃ V ∈ ℝ, ∀ W ∈ ℝ, V ≤ W → E(W) ≤ realExp(R[(B - 1) * W])
+  requires hρ : ρ ∈ complexCarrier
+  requires right : B < complexRe(ρ)
+  shows r(ρ) = ℂ[0]
+proof
+  exact lndIsPolar.landau with *
+
+end Landau

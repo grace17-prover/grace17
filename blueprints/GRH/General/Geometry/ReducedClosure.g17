@@ -1,0 +1,458 @@
+-- Functions on the ring-valued points of a scheme and line bundles given by
+-- cocycles of such functions: the points X(A) = Hom(Spec A, X) over the
+-- test rings A, a point landing in an open, functions regular on an open,
+-- the evaluation of a section at a point; line bundles as covers with
+-- transition functions, their pull-backs, duals and tensor products,
+-- sections, frames, isomorphism and the module H⁰; dense and separating
+-- families of complex points, lifting into a closed immersion, and the
+-- reduced closure of a family of complex points.
+-- Source: grh-compact/src/Lib/General/Geometry/ReducedClosure.lean
+-- (specMap, LandsIn, PointFn, landsIn_inf, landsIn_top, landsIn_preimage,
+-- LandsIn.comp, PointFn.IsRegularOn, PointFn.evalSection,
+-- PointFn.ofSection, LineBundle, PointFn.pull, LineBundle.pull,
+-- LineBundle.one, LineBundle.inv, LineBundle.mul, LineBundle.IsSection,
+-- LineBundle.IsFrame, LineBundle.IsIsomorphic, LineBundle.H0,
+-- exists_lift_of_dense_preimage, IsDenseFamily, IsSeparatingFamily,
+-- exists_reduced_closure).
+-- Encoding. Lean's `PointFn X := ∀ A, (Spec A ⟶ X) → A` ranges over all
+-- rings of `Type 0`; here A ranges over the test rings 𝒰 of
+-- GRH.Category.Basic (README, Universes), and a function on points is a
+-- set-theoretic function on the pairs (A, t), t ∈ schemePoints(X, A), with
+-- f((A, t)) ∈ A. The source's `specMap φ` is GRH.Scheme.Basic's
+-- specMap(φ, A, B). A line bundle (U_i, g_ij) indexed by ι is the triple
+-- L = (ι, (U, g)) of its index set, the function i ↦ U_i and the function
+-- (i, j) ↦ g_ij; its index set is any set (the Picard group of
+-- GRH.General.Geometry.ProjectiveSpace takes index sets in V(ω·2), Lean's
+-- `Type 0`). The value t*s of a section s at a point t is "the unique a
+-- with a/1 = t*s in Γ(Spec A)", written as the union of the set of such a
+-- (a singleton, by evaluationValues.singleton), so no selector enters. The
+-- source's `Algebra R (PointFn X)` instance is the action pointFnScalar of
+-- R through X → Spec R. The source's `Unit` index of LineBundle.one is
+-- the set 1 = {∅}.
+-- Part of the GRH blueprint (layer 4, Lib/General/Geometry, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Geometry.ReducedClosure
+import GRH.Scheme.Points
+import GRH.Padic.Valuation
+
+-- Section: Points and functions on points
+-- ReducedClosure.lean, PointFn: the pairs (A, t) of a test ring A and an
+-- A-point t : Spec A → X.
+def pointPairsAt (X A : Set) : Set := {A} × schemePoints(X, A)
+
+def pointPairFamily (X : Set) : Set := { pointPairsAt(X, A) | A ∈ testRings }
+
+def pointPairs (X : Set) : Set := ⋃(pointPairFamily(X))
+
+-- The carriers of the test rings.
+def testCarriers : Set := ⋃(categoryRingCarriers(testRings))
+
+-- ReducedClosure.lean, PointFn: functions on points, f((A, t)) ∈ A.
+def pointFns (X : Set) : Set :=
+  { f ∈ functionSpace(pointPairs(X), testCarriers) |
+    ∀ p ∈ pointPairs(X), f(p) ∈ Ring.carrier(fst(p)) }
+
+-- Pointwise sum, product, zero and one of functions on points.
+def pointFnAdd (X f g : Set) : Set :=
+  { (p, call2(Ring.add(fst(p)), f(p), g(p))) | p ∈ pointPairs(X) }
+
+def pointFnMul (X f g : Set) : Set :=
+  { (p, call2(Ring.mul(fst(p)), f(p), g(p))) | p ∈ pointPairs(X) }
+
+def pointFnZero (X : Set) : Set := { (p, Ring.zero(fst(p))) | p ∈ pointPairs(X) }
+
+def pointFnOne (X : Set) : Set := { (p, Ring.one(fst(p))) | p ∈ pointPairs(X) }
+
+-- ReducedClosure.lean, LandsIn: t : Y → X lands in the open U, t⁻¹U = Y.
+predicate LandsIn (t U : Set) :=
+  ∀ y ∈ RingedSpace.points(homSource(t)), homPoints(t)(y) ∈ U
+
+-- ReducedClosure.lean, PointFn.IsRegularOn: at points landing in U, the
+-- value commutes with every ring map φ : A → B of test rings.
+predicate IsRegularOn (X f U : Set) :=
+  ∀ A ∈ testRings, ∀ B ∈ testRings, ∀ φ, RingHom(φ, A, B) →
+    ∀ t ∈ schemePoints(X, A), LandsIn(t, U) →
+      f((B, compositeHom(t, specMap(φ, A, B)))) = φ(f((A, t)))
+
+-- ReducedClosure.lean, PointFn.evalSection: for t : Spec A → X landing in
+-- U, the ring map Γ(X, U) → A, s ↦ t*s read through Γ(Spec A) ≅ A.
+def evaluationValues (X U A t s : Set) : Set :=
+  { a ∈ Ring.carrier(A) |
+    localConstant(A, primeSpectrum(A), a) = appLE(t, U, RingedSpace.points(Spec(A)))(s) }
+
+def evalSection (X U A t : Set) : Set :=
+  { (s, ⋃(evaluationValues(X, U, A, t, s))) | s ∈ sectionsOf(X, U) }
+
+-- ReducedClosure.lean, PointFn.ofSection: the function on points of a
+-- section s over U, t*s at points landing in U and 0 elsewhere.
+def sectionPointValues (X U s p : Set) : Set :=
+  { a ∈ Ring.carrier(fst(p)) |
+    (LandsIn(snd(p), U) ∧ a = evalSection(X, U, fst(p), snd(p))(s)) ∨
+    (¬LandsIn(snd(p), U) ∧ a = Ring.zero(fst(p))) }
+
+def ofSection (X U s : Set) : Set :=
+  { (p, ⋃(sectionPointValues(X, U, s, p))) | p ∈ pointPairs(X) }
+
+-- ReducedClosure.lean, PointFn.pull: for q : Y → X, the function
+-- t ↦ f(q ∘ t) on points of Y.
+def pointFnPull (q f : Set) : Set :=
+  { (p, f((fst(p), compositeHom(q, snd(p))))) | p ∈ pointPairs(homSource(q)) }
+
+-- ReducedClosure.lean, the instance Algebra R (PointFn X): for X over
+-- Spec R through s, the constant function of r ∈ R, whose value at t is
+-- the image of r under R → Γ(Spec A) ≅ A.
+def scalarValues (s R r p : Set) : Set :=
+  { a ∈ Ring.carrier(fst(p)) |
+    localConstant(fst(p), primeSpectrum(fst(p)), a) =
+      globalMap(compositeHom(s, snd(p)))(specGlobalMap(R)(r)) }
+
+def pointFnScalar (s R r : Set) : Set :=
+  { (p, ⋃(scalarValues(s, R, r, p))) | p ∈ pointPairs(homSource(s)) }
+
+-- Section: Line bundles
+-- ReducedClosure.lean, LineBundle: L = (ι, (U, g)), with opens U_i and
+-- transition functions g_ij.
+def lbIndex (L : Set) : Set := fst(L)
+
+def lbOpens (L : Set) : Set := fst(snd(L))
+
+def lbTransition (L : Set) : Set := snd(snd(L))
+
+def lbOpen (L i : Set) : Set := lbOpens(L)(i)
+
+def lbTrans (L i j : Set) : Set := lbTransition(L)((i, j))
+
+def lbOpenSets (L : Set) : Set := { lbOpen(L, i) | i ∈ lbIndex(L) }
+
+-- ReducedClosure.lean, LineBundle: the U_i cover X, g_ij is regular on
+-- U_i ∩ U_j, g_ii = 1 and g_ij g_jk = g_ik at points landing in the opens.
+predicate LineBundle (X L : Set) :=
+  Scheme(X) ∧ L = (lbIndex(L), (lbOpens(L), lbTransition(L))) ∧
+  FunctionBetween(lbOpens(L), lbIndex(L), RingedSpace.opens(X)) ∧
+  FunctionBetween(lbTransition(L), lbIndex(L) × lbIndex(L), pointFns(X)) ∧
+  ⋃(lbOpenSets(L)) = RingedSpace.points(X) ∧
+  (∀ i ∈ lbIndex(L), ∀ j ∈ lbIndex(L),
+    IsRegularOn(X, lbTrans(L, i, j), lbOpen(L, i) ∩ lbOpen(L, j))) ∧
+  (∀ i ∈ lbIndex(L), ∀ p ∈ pointPairs(X), LandsIn(snd(p), lbOpen(L, i)) →
+    lbTrans(L, i, i)(p) = Ring.one(fst(p))) ∧
+  (∀ i ∈ lbIndex(L), ∀ j ∈ lbIndex(L), ∀ k ∈ lbIndex(L), ∀ p ∈ pointPairs(X),
+    LandsIn(snd(p), lbOpen(L, i)) → LandsIn(snd(p), lbOpen(L, j)) →
+    LandsIn(snd(p), lbOpen(L, k)) →
+    call2(Ring.mul(fst(p)), lbTrans(L, i, j)(p), lbTrans(L, j, k)(p)) = lbTrans(L, i, k)(p))
+
+-- ReducedClosure.lean, LineBundle.pull: the cover q⁻¹U_i and the
+-- transition functions q*g_ij along q : Y → X.
+def pullOpens (L q : Set) : Set :=
+  { (i, openPreimage(homSource(q), homPoints(q), lbOpen(L, i))) | i ∈ lbIndex(L) }
+
+def pullTransitions (L q : Set) : Set :=
+  { (c, pointFnPull(q, lbTransition(L)(c))) | c ∈ lbIndex(L) × lbIndex(L) }
+
+def lineBundlePull (L q : Set) : Set := (lbIndex(L), (pullOpens(L, q), pullTransitions(L, q)))
+
+-- ReducedClosure.lean, LineBundle.one: the single open X and the
+-- transition function 1, indexed by 1 = {∅}.
+def oneOpens (X : Set) : Set := {(∅, RingedSpace.points(X))}
+
+def oneTransitions (X : Set) : Set := {((∅, ∅), pointFnOne(X))}
+
+def lineBundleOne (X : Set) : Set := (1, (oneOpens(X), oneTransitions(X)))
+
+-- ReducedClosure.lean, LineBundle.inv: the same cover, with g_ji as the
+-- (i, j) transition function.
+def invTransitions (L : Set) : Set :=
+  { (c, lbTrans(L, snd(c), fst(c))) | c ∈ lbIndex(L) × lbIndex(L) }
+
+def lineBundleInv (L : Set) : Set := (lbIndex(L), (lbOpens(L), invTransitions(L)))
+
+-- ReducedClosure.lean, LineBundle.mul: the cover U_i ∩ V_a indexed by
+-- ι × κ, with the products g_ij h_ab.
+def mulOpens (L M : Set) : Set :=
+  { (c, lbOpen(L, fst(c)) ∩ lbOpen(M, snd(c))) | c ∈ lbIndex(L) × lbIndex(M) }
+
+def mulTransitions (X L M : Set) : Set :=
+  { (d, pointFnMul(X, lbTrans(L, fst(fst(d)), fst(snd(d))),
+      lbTrans(M, snd(fst(d)), snd(snd(d))))) |
+    d ∈ (lbIndex(L) × lbIndex(M)) × (lbIndex(L) × lbIndex(M)) }
+
+def lineBundleMul (X L M : Set) : Set :=
+  (lbIndex(L) × lbIndex(M), (mulOpens(L, M), mulTransitions(X, L, M)))
+
+-- ReducedClosure.lean, LineBundle.IsSection: s = (s_i) with s_i regular on
+-- U_i and s_i = g_ij s_j at points landing in U_i and U_j.
+predicate IsSection (X L s : Set) :=
+  FunctionBetween(s, lbIndex(L), pointFns(X)) ∧
+  (∀ i ∈ lbIndex(L), IsRegularOn(X, s(i), lbOpen(L, i))) ∧
+  (∀ i ∈ lbIndex(L), ∀ j ∈ lbIndex(L), ∀ p ∈ pointPairs(X),
+    LandsIn(snd(p), lbOpen(L, i)) → LandsIn(snd(p), lbOpen(L, j)) →
+    s(i)(p) = call2(Ring.mul(fst(p)), lbTrans(L, i, j)(p), s(j)(p)))
+
+-- ReducedClosure.lean, LineBundle.IsFrame: a nowhere vanishing section.
+predicate IsFrame (X L s : Set) :=
+  IsSection(X, L, s) ∧
+  (∀ i ∈ lbIndex(L), ∀ p ∈ pointPairs(X), LandsIn(snd(p), lbOpen(L, i)) →
+    RingUnit(fst(p), s(i)(p)))
+
+-- ReducedClosure.lean, LineBundle.IsIsomorphic: L ⊗ M⁻¹ has a frame.
+predicate LineBundleIso (X L M : Set) :=
+  ∃ u, IsFrame(X, lineBundleMul(X, L, lineBundleInv(M)), u)
+
+-- ReducedClosure.lean, LineBundle.H0: the global sections vanishing off
+-- their opens (an R-module for X over Spec R; lineBundleH0.add_mem and
+-- lineBundleH0.smul_mem below).
+def lineBundleH0 (X L : Set) : Set :=
+  { s ∈ functionSpace(lbIndex(L), pointFns(X)) |
+    IsSection(X, L, s) ∧
+    (∀ i ∈ lbIndex(L), ∀ p ∈ pointPairs(X), ¬LandsIn(snd(p), lbOpen(L, i)) →
+      s(i)(p) = Ring.zero(fst(p))) }
+
+-- The sum of two families and the product of a family by a function.
+def familyZero (X I : Set) : Set := { (i, pointFnZero(X)) | i ∈ I }
+
+def familyAdd (X I s s2 : Set) : Set := { (i, pointFnAdd(X, s(i), s2(i))) | i ∈ I }
+
+def familyScale (X I c s : Set) : Set := { (i, pointFnMul(X, c, s(i))) | i ∈ I }
+
+-- Section: Dense and separating families of complex points
+-- The images of the closed point of Spec ℂ under complex points ξ_z.
+def familyImage (Z ξ : Set) : Set :=
+  { homPoints(ξ(z))(closedPointOf(complexRing)) | z ∈ Z }
+
+-- ReducedClosure.lean, IsDenseFamily: the images of the ξ_z are dense.
+predicate IsDenseFamily (X Z ξ : Set) :=
+  FunctionBetween(ξ, Z, schemePoints(X, complexRing)) ∧
+  IsDense(RingedSpace.points(X), RingedSpace.opens(X), familyImage(Z, ξ))
+
+-- ReducedClosure.lean, IsSeparatingFamily: X is reduced and the family is
+-- dense.
+predicate IsSeparatingFamily (X Z ξ : Set) := ReducedScheme(X) ∧ IsDenseFamily(X, Z, ξ)
+
+-- The image of a morphism on points.
+def homImage (m : Set) : Set :=
+  functionImage(homPoints(m), RingedSpace.points(homSource(m)),
+    RingedSpace.points(homTarget(m)))
+
+-- Section: Laws of points and functions on points
+-- ReducedClosure.lean, landsIn_inf, landsIn_top, landsIn_preimage,
+-- LandsIn.comp.
+theorem landsIn_inf (t U V : Set)
+  shows LandsIn(t, U ∩ V) ↔ LandsIn(t, U) ∧ LandsIn(t, V)
+proof
+  sorry
+
+theorem landsIn_top (t X Y : Set)
+  requires hom : SchemeHom(t, Y, X)
+  shows LandsIn(t, RingedSpace.points(X))
+proof
+  sorry
+
+theorem landsIn_preimage (s t U X Y Z : Set)
+  requires first : SchemeHom(s, Z, Y)
+  requires second : SchemeHom(t, Y, X)
+  shows LandsIn(s, openPreimage(Y, homPoints(t), U)) ↔ LandsIn(compositeHom(t, s), U)
+proof
+  sorry
+
+theorem LandsIn.comp (a t U X Y Z : Set)
+  requires first : SchemeHom(a, Z, Y)
+  requires second : SchemeHom(t, Y, X)
+  requires lands : LandsIn(t, U)
+  shows LandsIn(compositeHom(t, a), U)
+proof
+  sorry
+
+-- The operations stay among functions on points.
+theorem pointFnAdd.point_fn (X f g : Set)
+  requires first : f ∈ pointFns(X)
+  requires second : g ∈ pointFns(X)
+  shows pointFnAdd(X, f, g) ∈ pointFns(X)
+proof
+  sorry
+
+theorem pointFnMul.point_fn (X f g : Set)
+  requires first : f ∈ pointFns(X)
+  requires second : g ∈ pointFns(X)
+  shows pointFnMul(X, f, g) ∈ pointFns(X)
+proof
+  sorry
+
+theorem pointFnOne.point_fn (X : Set)
+  shows pointFnOne(X) ∈ pointFns(X) ∧ pointFnZero(X) ∈ pointFns(X)
+proof
+  sorry
+
+theorem pointFnPull.point_fn (q f X Y : Set)
+  requires hom : SchemeHom(q, Y, X)
+  requires fn : f ∈ pointFns(X)
+  shows pointFnPull(q, f) ∈ pointFns(Y)
+proof
+  sorry
+
+-- ReducedClosure.lean, PointFn.evalSection: the value t*s is well
+-- defined, and s ↦ t*s is a ring homomorphism Γ(X, U) → A.
+theorem evaluationValues.singleton (X U A t s : Set)
+  requires scheme : Scheme(X)
+  requires test : A ∈ testRings
+  requires point : t ∈ schemePoints(X, A)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires lands : LandsIn(t, U)
+  requires section : s ∈ sectionsOf(X, U)
+  shows ∃ a, evaluationValues(X, U, A, t, s) = {a}
+proof
+  sorry
+
+theorem evalSection.hom (X U A t : Set)
+  requires scheme : Scheme(X)
+  requires test : A ∈ testRings
+  requires point : t ∈ schemePoints(X, A)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires lands : LandsIn(t, U)
+  shows RingHom(evalSection(X, U, A, t), RingedSpace.sections(X)(U), A)
+proof
+  sorry
+
+-- ReducedClosure.lean, PointFn.ofSection: a function on points, the value
+-- t*s at points landing in U, 0 elsewhere, and additive and multiplicative
+-- in s (a non-unital ring homomorphism Γ(X, U) → PointFn X).
+theorem ofSection.point_fn (X U s : Set)
+  requires scheme : Scheme(X)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires section : s ∈ sectionsOf(X, U)
+  shows ofSection(X, U, s) ∈ pointFns(X)
+proof
+  sorry
+
+theorem ofSection.of_lands (X U s A t : Set)
+  requires scheme : Scheme(X)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires section : s ∈ sectionsOf(X, U)
+  requires test : A ∈ testRings
+  requires point : t ∈ schemePoints(X, A)
+  requires lands : LandsIn(t, U)
+  shows ofSection(X, U, s)((A, t)) = evalSection(X, U, A, t)(s)
+proof
+  sorry
+
+theorem ofSection.of_not_lands (X U s A t : Set)
+  requires scheme : Scheme(X)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires section : s ∈ sectionsOf(X, U)
+  requires test : A ∈ testRings
+  requires point : t ∈ schemePoints(X, A)
+  requires away : ¬LandsIn(t, U)
+  shows ofSection(X, U, s)((A, t)) = Ring.zero(A)
+proof
+  sorry
+
+theorem ofSection.add (X U s s2 : Set)
+  requires scheme : Scheme(X)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires first : s ∈ sectionsOf(X, U)
+  requires second : s2 ∈ sectionsOf(X, U)
+  shows ofSection(X, U, call2(Ring.add(RingedSpace.sections(X)(U)), s, s2)) =
+    pointFnAdd(X, ofSection(X, U, s), ofSection(X, U, s2))
+proof
+  sorry
+
+theorem ofSection.mul (X U s s2 : Set)
+  requires scheme : Scheme(X)
+  requires open : U ∈ RingedSpace.opens(X)
+  requires first : s ∈ sectionsOf(X, U)
+  requires second : s2 ∈ sectionsOf(X, U)
+  shows ofSection(X, U, call2(Ring.mul(RingedSpace.sections(X)(U)), s, s2)) =
+    pointFnMul(X, ofSection(X, U, s), ofSection(X, U, s2))
+proof
+  sorry
+
+-- The constant functions of R are functions on points.
+theorem pointFnScalar.point_fn (s X R r : Set)
+  requires hom : SchemeHom(s, X, Spec(R))
+  requires ring : CommRing(R)
+  requires element : r ∈ Ring.carrier(R)
+  shows pointFnScalar(s, R, r) ∈ pointFns(X)
+proof
+  sorry
+
+-- Section: Laws of line bundles
+-- ReducedClosure.lean, LineBundle.pull, LineBundle.one, LineBundle.inv,
+-- LineBundle.mul: the constructions give line bundles.
+theorem lineBundlePull.line_bundle (L q X Y : Set)
+  requires bundle : LineBundle(X, L)
+  requires hom : SchemeHom(q, Y, X)
+  shows LineBundle(Y, lineBundlePull(L, q))
+proof
+  sorry
+
+theorem lineBundleOne.line_bundle (X : Set)
+  requires scheme : Scheme(X)
+  shows LineBundle(X, lineBundleOne(X))
+proof
+  sorry
+
+theorem lineBundleInv.line_bundle (X L : Set)
+  requires bundle : LineBundle(X, L)
+  shows LineBundle(X, lineBundleInv(L))
+proof
+  sorry
+
+theorem lineBundleMul.line_bundle (X L M : Set)
+  requires first : LineBundle(X, L)
+  requires second : LineBundle(X, M)
+  shows LineBundle(X, lineBundleMul(X, L, M))
+proof
+  sorry
+
+-- ReducedClosure.lean, LineBundle.H0: H⁰(X, L) is an R-module for X over
+-- Spec R, closed under sums and under the constants of R.
+theorem lineBundleH0.zero_mem (X L : Set)
+  requires bundle : LineBundle(X, L)
+  shows familyZero(X, lbIndex(L)) ∈ lineBundleH0(X, L)
+proof
+  sorry
+
+theorem lineBundleH0.add_mem (X L s s2 : Set)
+  requires bundle : LineBundle(X, L)
+  requires first : s ∈ lineBundleH0(X, L)
+  requires second : s2 ∈ lineBundleH0(X, L)
+  shows familyAdd(X, lbIndex(L), s, s2) ∈ lineBundleH0(X, L)
+proof
+  sorry
+
+theorem lineBundleH0.smul_mem (X L R b r s : Set)
+  requires bundle : LineBundle(X, L)
+  requires ring : CommRing(R)
+  requires base : SchemeHom(b, X, Spec(R))
+  requires element : r ∈ Ring.carrier(R)
+  requires member : s ∈ lineBundleH0(X, L)
+  shows familyScale(X, lbIndex(L), pointFnScalar(b, R, r), s) ∈ lineBundleH0(X, L)
+proof
+  sorry
+
+-- Section: Closed immersions and reduced closures
+-- ReducedClosure.lean, exists_lift_of_dense_preimage: for i : Y → Z a
+-- closed immersion and f : X → Z with X reduced, if f⁻¹(i(Y)) is dense in
+-- X then f factors through i.
+theorem exists_lift_of_dense_preimage (i f X Y Z : Set)
+  requires reduced : ReducedScheme(X)
+  requires immersion : SchemeHom(i, Y, Z) ∧ IsClosedImmersion(i)
+  requires hom : SchemeHom(f, X, Z)
+  requires dense : IsDense(RingedSpace.points(X), RingedSpace.opens(X),
+    functionPreimage(homPoints(f), RingedSpace.points(X), homImage(i)))
+  shows ∃ g, SchemeHom(g, X, Y) ∧ compositeHom(i, g) = f
+proof
+  sorry
+
+-- ReducedClosure.lean, exists_reduced_closure: complex points ξ_z of X
+-- factor as ξ_z = i ∘ e_z through a closed immersion i : Y → X with Y
+-- reduced and the e_z dense in Y.
+theorem exists_reduced_closure (X κ ξ : Set)
+  requires scheme : Scheme(X)
+  requires family : FunctionBetween(ξ, κ, schemePoints(X, complexRing))
+  shows ∃ Y, ∃ i, ∃ e, SchemeHom(i, Y, X) ∧ IsClosedImmersion(i) ∧
+    FunctionBetween(e, κ, schemePoints(Y, complexRing)) ∧
+    (∀ z ∈ κ, compositeHom(i, e(z)) = ξ(z)) ∧ IsSeparatingFamily(Y, κ, e)
+proof
+  sorry

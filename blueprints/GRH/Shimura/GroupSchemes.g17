@@ -1,0 +1,652 @@
+-- Commutative group schemes over a base scheme S and abelian schemes: the
+-- group law on points, homomorphisms, isogenies, actions of a ring by
+-- endomorphisms, base change of a group scheme, translations; line
+-- bundles as cocycles on ring-valued points, their pull-backs, products
+-- and isomorphism, and the pairing and parallelogram law of a line
+-- bundle on a group scheme; the finite kernel ring of a finite
+-- homomorphism; rational points of schemes of finite type over an
+-- algebraically closed field and specialisation.
+-- Source: grh-compact/src/Lib/Shimura/AbelianScheme/KernelRing.lean
+-- (AddObj, ModuleObj, IsAbelianScheme, IsGroupBaseChange, IsAdditive,
+-- IsIsogeny, IsLinear, specOver, translation, Pic.atPoint, Pic.pairing,
+-- Pic.ParallelogramLaw, specOver.map, specOver.map_comp,
+-- specOver.map_bijective, locallyOfFinitePresentation_left,
+-- exists_isPullback_SpecMap, eq_zero_iff_factors_zero_section,
+-- exists_finite_kernel_ring), AbelianScheme/Specialisation.lean
+-- (exists_point_mem, exists_point_over, IsDenseFamily.of_fibres,
+-- AddObj.smoothOfRelativeDimension_of_fibres, AllSpecializeTo,
+-- stalkMap_injective_of_flat).
+-- Encoding. Schemes are those of GRH.Scheme (sets, the lowest level). An
+-- S-scheme is its structure morphism π : X → S (Over S); a T-point of it
+-- over t : T → S is a morphism x : T → X with π ∘ x = t. A commutative
+-- group scheme over S is the record of π, a fibre product X ×_S X with
+-- its projections, and the addition, zero section and negation; its laws
+-- are stated on T-points for every scheme T, which by Yoneda is the
+-- source's group object in Over S (AddGrpObj, IsCommAddMonObj). An
+-- action of a ring O (ModuleObj) is a map c ↦ [c] from O to
+-- S-endomorphisms, c • x = [c] ∘ x on points. Rings of test points are
+-- the test rings of GRH.Category.Basic, as in GRH.Scheme.Points.
+-- STAND-IN for the source's Lib/General/Geometry (ReducedClosure.lean,
+-- ProjectiveSpace.lean, TensorPowers.lean, ConstantFunctions.lean):
+-- LandsIn, PointFn, ofSection, LineBundle with pull, inv, mul, pow,
+-- IsSection, IsFrame, IsIsomorphic, H0, IsLinearSystem, IsProjEmbedding,
+-- IsDenseFamily and HasConstFunctions are defined here with the prefix
+-- csSH, following the source's definitions over test rings. The source's
+-- Picard group Pic X (line bundles modulo isomorphism) is not formed: a
+-- class is represented by a line bundle, an equation between classes is
+-- an isomorphism of line bundles, and a sum or difference of classes a
+-- tensor product with duals.
+-- Part of the GRH blueprint (layer 4, Lib/Shimura, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Shimura.GroupSchemes
+import GRH.Scheme.Points
+import Grace.Cumulus.Complex.Field
+import Grace.Cumulus.Algebra.Polynomial.BundledNullstellensatz
+
+-- Section: Points over a base
+-- The S-morphisms from an S-scheme t : T → S to the S-scheme π : X → S
+-- (the T-points of π over t, Over.Hom).
+def overPoints (π t : Set) : Set :=
+  { x ∈ homBound(homSource(t), homSource(π)) |
+    SchemeHom(x, homSource(t), homSource(π)) ∧ compositeHom(π, x) = t }
+
+-- π is an S-scheme: a morphism of schemes with target S.
+predicate OverScheme (π S : Set) := SchemeHom(π, homSource(π), S)
+
+-- Spec B over Spec R for an R-algebra B (specOver), the structure morphism
+-- Spec(R → B).
+def specOver (B : Set) : Set :=
+  specMap(Algebra.map(B), Algebra.base(B), Algebra.ring(B))
+
+-- Section: Line bundles on ring-valued points (stand-ins)
+-- STAND-IN for Lib/General/Geometry/ReducedClosure.lean, LandsIn: the
+-- morphism t : Y → X lands in the open U of X.
+predicate csSHLandsIn (t U : Set) :=
+  ∀ y ∈ RingedSpace.points(homSource(t)), homPoints(t)(y) ∈ U
+
+-- The ring-valued points (A, t), t : Spec A → X, A a test ring.
+def schemePointFamily (X : Set) : Set := { schemePoints(X, A) | A ∈ testRings }
+
+def csSHTestPoints (X : Set) : Set :=
+  { p ∈ testRings × ⋃(schemePointFamily(X)) | snd(p) ∈ schemePoints(X, fst(p)) }
+
+-- The union of the carriers of the test rings.
+def testCarrierFamily : Set := { Ring.carrier(A) | A ∈ testRings }
+
+def testCarriers : Set := ⋃(testCarrierFamily)
+
+-- STAND-IN for ReducedClosure.lean, PointFn: a rule f(A, t) ∈ A at every
+-- ring-valued point, with no compatibility required.
+predicate csSHPointFn (X f : Set) :=
+  (f : csSHTestPoints(X) → testCarriers) ∧
+  (∀ p ∈ csSHTestPoints(X), f(p) ∈ Ring.carrier(fst(p)))
+
+-- STAND-IN for PointFn.IsRegularOn: at points landing in U the value
+-- commutes with every ring map φ : A → B.
+predicate csSHRegularOn (X f U : Set) :=
+  ∀ A ∈ testRings, ∀ B ∈ testRings, ∀ φ, RingHom(φ, A, B) →
+    ∀ t ∈ schemePoints(X, A), csSHLandsIn(t, U) →
+      f((B, compositeHom(t, specMap(φ, A, B)))) = φ(f((A, t)))
+
+-- STAND-IN for PointFn.pull: the function t ↦ f(p ∘ t) on points of Y.
+def csSHPullFn (p f : Set) : Set :=
+  { (q, f((fst(q), compositeHom(p, snd(q))))) | q ∈ csSHTestPoints(homSource(p)) }
+
+-- t*s ∈ A for t : Spec A → X landing in U (PointFn.evalSection): the
+-- global function of Spec A that the pull-back of s is, read in A.
+defunique csSHSectionValue (X U s q : Set) (a ∈ testCarriers) :=
+  (csSHLandsIn(snd(q), U) →
+    specGlobalMap(fst(q))(a) =
+      restrictSection(Spec(fst(q)), openPreimage(Spec(fst(q)), homPoints(snd(q)), U),
+        RingedSpace.points(Spec(fst(q))), homSheaf(snd(q))(U)(s))) ∧
+  (¬csSHLandsIn(snd(q), U) → a = Ring.zero(fst(q)))
+requires point : q ∈ csSHTestPoints(X)
+requires section : s ∈ sectionsOf(X, U)
+proof
+  sorry
+uniqueness
+  sorry
+
+-- STAND-IN for PointFn.ofSection: the value t*s of a section s over U at
+-- points landing in U, and 0 elsewhere.
+def csSHOfSection (X U s : Set) : Set :=
+  { (q, csSHSectionValue(X, U, s, q)) | q ∈ csSHTestPoints(X) }
+
+-- STAND-IN for ReducedClosure.lean, LineBundle X ι: a cover U_i of X and
+-- transition functions g_ij on points, regular on U_i ∩ U_j, with g_ii = 1
+-- on U_i and g_ij g_jk = g_ik on U_i ∩ U_j ∩ U_k. The bundle is the pair
+-- (U, g), g indexed by pairs (i, j).
+def csSHOpens (L : Set) : Set := fst(L)
+
+def csSHTrans (L i j : Set) : Set := snd(L)((i, j))
+
+predicate csSHLineBundle (X ι L : Set) :=
+  Scheme(X) ∧ (csSHOpens(L) : ι → RingedSpace.opens(X)) ∧
+  (∀ x ∈ RingedSpace.points(X), ∃ i ∈ ι, x ∈ csSHOpens(L)(i)) ∧
+  domain(snd(L)) = ι × ι ∧
+  (∀ i ∈ ι, ∀ j ∈ ι, csSHPointFn(X, csSHTrans(L, i, j)) ∧
+    csSHRegularOn(X, csSHTrans(L, i, j), csSHOpens(L)(i) ∩ csSHOpens(L)(j))) ∧
+  (∀ i ∈ ι, ∀ q ∈ csSHTestPoints(X), csSHLandsIn(snd(q), csSHOpens(L)(i)) →
+    csSHTrans(L, i, i)(q) = Ring.one(fst(q))) ∧
+  (∀ i ∈ ι, ∀ j ∈ ι, ∀ k ∈ ι, ∀ q ∈ csSHTestPoints(X),
+    csSHLandsIn(snd(q), csSHOpens(L)(i)) → csSHLandsIn(snd(q), csSHOpens(L)(j)) →
+    csSHLandsIn(snd(q), csSHOpens(L)(k)) →
+    call2(Ring.mul(fst(q)), csSHTrans(L, i, j)(q), csSHTrans(L, j, k)(q)) =
+      csSHTrans(L, i, k)(q))
+
+-- LineBundle.pull: the cover p⁻¹U_i and the transitions p*g_ij.
+def csSHPullOpens (ι L p : Set) : Set :=
+  { (i, openPreimage(homSource(p), homPoints(p), csSHOpens(L)(i))) | i ∈ ι }
+
+def csSHPullTrans (ι L p : Set) : Set := { (k, csSHPullFn(p, snd(L)(k))) | k ∈ ι × ι }
+
+def csSHPull (ι L p : Set) : Set := (csSHPullOpens(ι, L, p), csSHPullTrans(ι, L, p))
+
+-- LineBundle.one: the single open X with transition 1 (index set {∅}).
+def csSHOneFn (X : Set) : Set := { (q, Ring.one(fst(q))) | q ∈ csSHTestPoints(X) }
+
+def csSHOne (X : Set) : Set := ({(∅, RingedSpace.points(X))}, {((∅, ∅), csSHOneFn(X))})
+
+-- LineBundle.inv: the same cover with the transitions g_ji.
+def csSHInvTrans (ι L : Set) : Set := { (k, csSHTrans(L, snd(k), fst(k))) | k ∈ ι × ι }
+
+def csSHInv (ι L : Set) : Set := (csSHOpens(L), csSHInvTrans(ι, L))
+
+-- The pointwise product of two functions on points.
+def csSHMulFn (X f g : Set) : Set :=
+  { (q, call2(Ring.mul(fst(q)), f(q), g(q))) | q ∈ csSHTestPoints(X) }
+
+-- LineBundle.mul: the cover U_i ∩ V_a, index ι × κ, products of the
+-- transitions.
+def csSHMulOpens (ι κ L M : Set) : Set :=
+  { (k, csSHOpens(L)(fst(k)) ∩ csSHOpens(M)(snd(k))) | k ∈ ι × κ }
+
+def csSHMulTrans (X ι κ L M : Set) : Set :=
+  { (k, csSHMulFn(X, csSHTrans(L, fst(fst(k)), fst(snd(k))),
+      csSHTrans(M, snd(fst(k)), snd(snd(k))))) | k ∈ (ι × κ) × (ι × κ) }
+
+def csSHMul (X ι κ L M : Set) : Set := (csSHMulOpens(ι, κ, L, M), csSHMulTrans(X, ι, κ, L, M))
+
+-- The product of the functions f(m(k)) over k ∈ n at each point.
+def csSHFnValues (n f q : Set) : Set := { (k, f(k)(q)) | k ∈ n }
+
+def csSHProdFn (X n f : Set) : Set :=
+  { (q, finiteRingProduct(n, Ring.carrier(fst(q)), Ring.add(fst(q)), Ring.zero(fst(q)),
+      Ring.neg(fst(q)), Ring.mul(fst(q)), Ring.one(fst(q)), csSHFnValues(n, f, q))) | q ∈ csSHTestPoints(X) }
+
+-- LineBundle.pow L m = LineBundle.pi of m copies of L: index ι^m, the
+-- intersections ⋂ U_{a(k)}, products of the transitions.
+def csSHPowOpen (X L a m : Set) : Set :=
+  { x ∈ RingedSpace.points(X) | ∀ k ∈ m, x ∈ csSHOpens(L)(a(k)) }
+
+def csSHPowTrans (L c m : Set) : Set := { (k, csSHTrans(L, fst(c)(k), snd(c)(k))) | k ∈ m }
+
+def csSHPowOpens (X ι L : Set, m : Nat) : Set :=
+  { (a, csSHPowOpen(X, L, a, m)) | a ∈ functionSpace(m, ι) }
+
+def csSHPowTransFns (X ι L : Set, m : Nat) : Set :=
+  { (c, csSHProdFn(X, m, csSHPowTrans(L, c, m))) |
+    c ∈ functionSpace(m, ι) × functionSpace(m, ι) }
+
+def csSHPow (X ι L : Set, m : Nat) : Set :=
+  (csSHPowOpens(X, ι, L, m), csSHPowTransFns(X, ι, L, m))
+
+-- LineBundle.IsSection: s_i regular on U_i and s_i = g_ij s_j on U_i ∩ U_j.
+predicate csSHIsSection (X ι L s : Set) :=
+  domain(s) = ι ∧
+  (∀ i ∈ ι, csSHPointFn(X, s(i)) ∧ csSHRegularOn(X, s(i), csSHOpens(L)(i))) ∧
+  (∀ i ∈ ι, ∀ j ∈ ι, ∀ q ∈ csSHTestPoints(X),
+    csSHLandsIn(snd(q), csSHOpens(L)(i)) → csSHLandsIn(snd(q), csSHOpens(L)(j)) →
+    s(i)(q) = call2(Ring.mul(fst(q)), csSHTrans(L, i, j)(q), s(j)(q)))
+
+-- LineBundle.IsFrame: a nowhere vanishing section.
+predicate csSHIsFrame (X ι L s : Set) :=
+  csSHIsSection(X, ι, L, s) ∧
+  (∀ i ∈ ι, ∀ q ∈ csSHTestPoints(X), csSHLandsIn(snd(q), csSHOpens(L)(i)) →
+    RingUnit(fst(q), s(i)(q)))
+
+-- LineBundle.IsIsomorphic: L ⊗ M⁻¹ has a frame. This is equality of the
+-- classes in Pic X.
+predicate csSHIsIsomorphic (X ι κ L M : Set) :=
+  ∃ u, csSHIsFrame(X, ι × κ, csSHMul(X, ι, κ, L, csSHInv(κ, M)), u)
+
+-- LineBundle.H0 over a ring R (X over Spec R by s : X → Spec R): the
+-- sections vanishing off their opens, an R-module under (a • s)_i(t) =
+-- (s ∘ t)^♯(a) s_i(t).
+def csSHH0 (X ι L : Set) : Set :=
+  { s ∈ functionSpace(ι, functionSpace(csSHTestPoints(X),
+      testCarriers)) |
+    csSHIsSection(X, ι, L, s) ∧
+    (∀ i ∈ ι, ∀ q ∈ csSHTestPoints(X), ¬csSHLandsIn(snd(q), csSHOpens(L)(i)) →
+      s(i)(q) = Ring.zero(fst(q))) }
+
+-- STAND-IN for ProjectiveSpace.lean, LineBundle.IsLinearSystem: each g_ij
+-- is regular on U_i, zero off U_i, a unit at a point of U_i exactly when
+-- the point lies in U_j, and g_ij = g_ik g_kj on U_i ∩ U_k.
+predicate csSHIsLinearSystem (X ι L : Set) :=
+  csSHLineBundle(X, ι, L) ∧
+  (∀ i ∈ ι, ∀ j ∈ ι, csSHRegularOn(X, csSHTrans(L, i, j), csSHOpens(L)(i)) ∧
+    (∀ q ∈ csSHTestPoints(X),
+      (¬csSHLandsIn(snd(q), csSHOpens(L)(i)) → csSHTrans(L, i, j)(q) = Ring.zero(fst(q))) ∧
+      (csSHLandsIn(snd(q), csSHOpens(L)(i)) →
+        (RingUnit(fst(q), csSHTrans(L, i, j)(q)) ↔ csSHLandsIn(snd(q), csSHOpens(L)(j)))))) ∧
+  (∀ i ∈ ι, ∀ j ∈ ι, ∀ k ∈ ι, ∀ q ∈ csSHTestPoints(X),
+    csSHLandsIn(snd(q), csSHOpens(L)(i)) → csSHLandsIn(snd(q), csSHOpens(L)(k)) →
+    csSHTrans(L, i, j)(q) =
+      call2(Ring.mul(fst(q)), csSHTrans(L, i, k)(q), csSHTrans(L, k, j)(q)))
+
+-- The coordinates of a linear system: the family j ↦ (i ↦ g_ij), a global
+-- section of L (coordSection).
+def csSHCoordSection (ι L j : Set) : Set := { (i, csSHTrans(L, i, j)) | i ∈ ι }
+
+-- STAND-IN for LineBundle.IsProjEmbedding: L is a linear system, s is
+-- proper, and two points of X over the same point of S with the same
+-- homogeneous coordinates are equal.
+predicate csSHIsProjEmbedding (X ι L s : Set) :=
+  csSHIsLinearSystem(X, ι, L) ∧ IsProper(s) ∧ Finite(ι) ∧
+  (∀ A ∈ testRings, ∀ a ∈ schemePoints(X, A), ∀ b ∈ schemePoints(X, A),
+    compositeHom(s, a) = compositeHom(s, b) →
+    (∃ i ∈ ι, csSHLandsIn(a, csSHOpens(L)(i)) ∧ csSHLandsIn(b, csSHOpens(L)(i)) ∧
+      (∀ j ∈ ι, csSHTrans(L, i, j)((A, a)) = csSHTrans(L, i, j)((A, b)))) → a = b)
+
+def globalSectionsCarrier (X : Set) : Set := Ring.carrier(globalSections(X))
+
+-- STAND-IN for ConstantFunctions.lean, HasConstFunctions s: every global
+-- function of X takes equal values at points with the same image in S.
+predicate csSHHasConstFunctions (s : Set) :=
+  ∀ c ∈ globalSectionsCarrier(homSource(s)), ∀ A ∈ testRings,
+    ∀ x ∈ schemePoints(homSource(s), A), ∀ y ∈ schemePoints(homSource(s), A),
+      compositeHom(s, x) = compositeHom(s, y) →
+      csSHOfSection(homSource(s), RingedSpace.points(homSource(s)), c)((A, x)) =
+        csSHOfSection(homSource(s), RingedSpace.points(homSource(s)), c)((A, y))
+
+-- STAND-IN for ReducedClosure.lean, IsDenseFamily: the images of the
+-- complex points ξ_z : Spec ℂ → X are dense.
+def complexClosedPoint : Set := closedPointOf(complexRing)
+
+def complexPointImages (Z ξ : Set) : Set := { homPoints(ξ(z))(complexClosedPoint) | z ∈ Z }
+
+predicate csSHIsDenseFamily (Z X ξ : Set) :=
+  (∀ z ∈ Z, ξ(z) ∈ schemePoints(X, complexRing)) ∧
+  IsDense(RingedSpace.points(X), RingedSpace.opens(X), complexPointImages(Z, ξ))
+
+-- Section: Commutative group schemes
+-- AddObj: the structure morphism π : X → S, a fibre product X ×_S X with
+-- projections, the addition X ×_S X → X, the zero section S → X and the
+-- negation X → X.
+structure GroupSchemeData
+  | proj fibre pr1 pr2 add zero neg : Set
+
+def gsProj (G : Set) : Set := GroupSchemeData.proj(G)
+def gsFibre (G : Set) : Set := GroupSchemeData.fibre(G)
+def gsPr1 (G : Set) : Set := GroupSchemeData.pr1(G)
+def gsPr2 (G : Set) : Set := GroupSchemeData.pr2(G)
+def gsAddMap (G : Set) : Set := GroupSchemeData.add(G)
+def gsZero (G : Set) : Set := GroupSchemeData.zero(G)
+def gsNegMap (G : Set) : Set := GroupSchemeData.neg(G)
+
+def gsSpace (G : Set) : Set := homSource(gsProj(G))
+
+def gsBase (G : Set) : Set := homTarget(gsProj(G))
+
+-- The points of G over t : T → S.
+def gsPoints (G t : Set) : Set := overPoints(gsProj(G), t)
+
+-- s = x + y for points x, y of G over t: s = add ∘ (x, y).
+predicate GroupPointSum (G x y s : Set) :=
+  ∃ l, SchemeHom(l, homSource(x), gsFibre(G)) ∧ compositeHom(gsPr1(G), l) = x ∧
+    compositeHom(gsPr2(G), l) = y ∧ s = compositeHom(gsAddMap(G), l)
+
+def gsZeroAt (G t : Set) : Set := compositeHom(gsZero(G), t)
+
+def gsNeg (G x : Set) : Set := compositeHom(gsNegMap(G), x)
+
+-- The laws of a commutative group on the T-points of G for every T.
+predicate CommGroupScheme (G : Set) :=
+  GroupSchemeData.Data(G) ∧ Scheme(gsBase(G)) ∧
+  SchemeHom(gsProj(G), gsSpace(G), gsBase(G)) ∧
+  IsSchemePullback(gsFibre(G), gsPr1(G), gsPr2(G), gsProj(G), gsProj(G)) ∧
+  SchemeHom(gsAddMap(G), gsFibre(G), gsSpace(G)) ∧
+  compositeHom(gsProj(G), gsAddMap(G)) = compositeHom(gsProj(G), gsPr1(G)) ∧
+  gsZero(G) ∈ overPoints(gsProj(G), identityHom(gsBase(G))) ∧
+  gsNegMap(G) ∈ overPoints(gsProj(G), gsProj(G)) ∧
+  (∀ t, OverScheme(t, gsBase(G)) → ∀ x ∈ gsPoints(G, t), ∀ y ∈ gsPoints(G, t),
+    ∀ z ∈ gsPoints(G, t), ∀ s ∈ gsPoints(G, t), ∀ u ∈ gsPoints(G, t),
+    ∀ v ∈ gsPoints(G, t),
+      (GroupPointSum(G, x, y, s) → GroupPointSum(G, y, x, s)) ∧
+      (GroupPointSum(G, x, y, s) → GroupPointSum(G, s, z, u) →
+        GroupPointSum(G, y, z, v) → GroupPointSum(G, x, v, u)) ∧
+      GroupPointSum(G, x, gsZeroAt(G, t), x) ∧
+      GroupPointSum(G, x, gsNeg(G, x), gsZeroAt(G, t)))
+
+-- The sum of two points (the group law of Hom(T, A)).
+defunique gsAdd (G t x y : Set) (s ∈ gsPoints(G, t)) := GroupPointSum(G, x, y, s)
+requires group : CommGroupScheme(G)
+requires base : OverScheme(t, gsBase(G))
+requires first : x ∈ gsPoints(G, t)
+requires second : y ∈ gsPoints(G, t)
+proof
+  sorry
+uniqueness
+  sorry
+
+def gsSub (G t x y : Set) : Set := gsAdd(G, t, x, gsNeg(G, y))
+
+-- m • x: the end of a chain 0, x, 2x, … of m sums.
+defunique gsNsmul (G t x : Set, m : Nat) (y ∈ gsPoints(G, t)) :=
+  ∃ c ∈ functionSpace(succ(m), gsPoints(G, t)), c(0) = gsZeroAt(G, t) ∧
+    (∀ k ∈ m, GroupPointSum(G, c(k), x, c(succ(k)))) ∧ y = c(m)
+requires group : CommGroupScheme(G)
+requires base : OverScheme(t, gsBase(G))
+requires point : x ∈ gsPoints(G, t)
+proof
+  sorry
+uniqueness
+  sorry
+
+-- Multiplication by m, the endomorphism m • 𝟙 A of the S-scheme.
+def gsMulBy (G : Set, m : Nat) : Set := gsNsmul(G, gsProj(G), identityHom(gsSpace(G)), m)
+
+-- IsAdditive / IsAddMonHom: an S-morphism f : G → H that is additive on
+-- T-points for every T.
+predicate GroupSchemeHom (f G H : Set) :=
+  CommGroupScheme(G) ∧ CommGroupScheme(H) ∧ gsBase(G) = gsBase(H) ∧
+  f ∈ overPoints(gsProj(H), gsProj(G)) ∧
+  (∀ t, OverScheme(t, gsBase(G)) → ∀ x ∈ gsPoints(G, t), ∀ y ∈ gsPoints(G, t),
+    compositeHom(f, gsAdd(G, t, x, y)) =
+      gsAdd(H, t, compositeHom(f, x), compositeHom(f, y)))
+
+-- IsIsogeny: a finite, flat, surjective homomorphism.
+predicate IsIsogeny (f G H : Set) :=
+  GroupSchemeHom(f, G, H) ∧ IsFiniteHom(f) ∧ FlatHom(f) ∧ SurjectiveHom(f)
+
+-- IsAbelianScheme: smooth and proper over S, multiplication by every
+-- m ≠ 0 surjective.
+predicate AbelianScheme (G : Set) :=
+  CommGroupScheme(G) ∧ SmoothHom(gsProj(G)) ∧ IsProper(gsProj(G)) ∧
+  (∀ m ∈ ℕ, m ≠ 0 → SurjectiveHom(gsMulBy(G, m)))
+
+-- ModuleObj O A: a ring O acting by S-endomorphisms c ↦ act(c), additive
+-- in c and in the point, multiplicative, with 1 acting as the identity.
+def gsSmul (act c x : Set) : Set := compositeHom(act(c), x)
+
+predicate GroupSchemeModule (G O act : Set) :=
+  CommGroupScheme(G) ∧ CommRing(O) ∧
+  (act : Ring.carrier(O) → overPoints(gsProj(G), gsProj(G))) ∧
+  act(Ring.one(O)) = identityHom(gsSpace(G)) ∧
+  (∀ c ∈ Ring.carrier(O), GroupSchemeHom(act(c), G, G)) ∧
+  (∀ c ∈ Ring.carrier(O), ∀ d ∈ Ring.carrier(O),
+    act(call2(Ring.mul(O), c, d)) = compositeHom(act(c), act(d)) ∧
+    act(call2(Ring.add(O), c, d)) = gsAdd(G, gsProj(G), act(c), act(d)))
+
+-- The naturals act on every commutative group scheme by k ↦ k • 𝟙 A (the
+-- source's instance ModuleObj ℤ A restricted to ℕ).
+def gsNatAction (G : Set) : Set := { (k, gsMulBy(G, k)) | k ∈ ℕ }
+
+-- IsLinear: a homomorphism commuting with every c ∈ O.
+predicate GroupSchemeLinear (f G H O actG actH : Set) :=
+  GroupSchemeHom(f, G, H) ∧ GroupSchemeModule(G, O, actG) ∧
+  GroupSchemeModule(H, O, actH) ∧
+  (∀ c ∈ Ring.carrier(O), compositeHom(f, actG(c)) = compositeHom(actH(c), f))
+
+-- IsGroupBaseChange: for b : S' → S, the morphism p : X' → X makes Gb the
+-- base change of G along b (a pullback square over b), and composing with
+-- p is O-linear on U-points for every S'-scheme U.
+predicate IsGroupBaseChange (b Gb G O actb act p : Set) :=
+  GroupSchemeModule(Gb, O, actb) ∧ GroupSchemeModule(G, O, act) ∧
+  homTarget(b) = gsBase(G) ∧ homSource(b) = gsBase(Gb) ∧
+  IsSchemePullback(gsSpace(Gb), p, gsProj(Gb), gsProj(G), b) ∧
+  (∀ t, OverScheme(t, gsBase(Gb)) → ∀ x ∈ gsPoints(Gb, t), ∀ y ∈ gsPoints(Gb, t),
+    compositeHom(p, gsAdd(Gb, t, x, y)) =
+      gsAdd(G, compositeHom(b, t), compositeHom(p, x), compositeHom(p, y)) ∧
+    (∀ c ∈ Ring.carrier(O),
+      compositeHom(p, gsSmul(actb, c, x)) = gsSmul(act, c, compositeHom(p, x))))
+
+-- translation z: the S-morphism x ↦ x + z of A, for a section z of A.
+def gsTranslation (G z : Set) : Set :=
+  gsAdd(G, gsProj(G), identityHom(gsSpace(G)), compositeHom(z, gsProj(G)))
+
+-- Section: The pairing of a line bundle on a group scheme
+-- Pic.atPoint: x*L for a point x : T → A.
+-- Pic.pairing: ⟨x, y⟩ = (x + y)*L ⊗ (x*L)⁻¹ ⊗ (y*L)⁻¹ ⊗ 0*L, a line
+-- bundle on T with index set ((ι × ι) × ι) × ι.
+def gsPairing (G ι L t x y : Set) : Set :=
+  csSHMul(homSource(t), (ι × ι) × ι, ι,
+    csSHMul(homSource(t), ι × ι, ι,
+      csSHMul(homSource(t), ι, ι, csSHPull(ι, L, gsAdd(G, t, x, y)),
+        csSHInv(ι, csSHPull(ι, L, x))),
+      csSHInv(ι, csSHPull(ι, L, y))),
+    csSHPull(ι, L, gsZeroAt(G, t)))
+
+-- Pic.ParallelogramLaw: (x + y)*L ⊗ (x − y)*L ⊗ (0*L)² ≅ (x*L ⊗ y*L)² on T,
+-- for all T-points x, y of A and all S-schemes T.
+predicate ParallelogramLaw (G ι L : Set) :=
+  ∀ t, OverScheme(t, gsBase(G)) → ∀ x ∈ gsPoints(G, t), ∀ y ∈ gsPoints(G, t),
+    csSHIsIsomorphic(homSource(t), ((ι × ι) × functionSpace(2, ι)),
+      functionSpace(2, ι × ι),
+      csSHMul(homSource(t), ι × ι, functionSpace(2, ι),
+        csSHMul(homSource(t), ι, ι, csSHPull(ι, L, gsAdd(G, t, x, y)),
+          csSHPull(ι, L, gsSub(G, t, x, y))),
+        csSHPow(homSource(t), ι, csSHPull(ι, L, gsZeroAt(G, t)), 2)),
+      csSHPow(homSource(t), ι × ι,
+        csSHMul(homSource(t), ι, ι, csSHPull(ι, L, x), csSHPull(ι, L, y)), 2))
+
+-- Section: Laws of group schemes
+section GroupSchemeLaws
+variable (G : Set)
+hypothesis group : CommGroupScheme(G)
+
+-- A morphism f : A → B of commutative group schemes that is additive on
+-- the two projections A × A → A is a homomorphism
+-- (isAdditive_of_universal).
+theorem GroupSchemeHom.of_universal (f H : Set)
+  requires target : CommGroupScheme(H)
+  requires same : gsBase(G) = gsBase(H)
+  requires over : f ∈ overPoints(gsProj(H), gsProj(G))
+  requires universal : compositeHom(f, gsAddMap(G)) =
+    gsAdd(H, compositeHom(gsProj(G), gsPr1(G)), compositeHom(f, gsPr1(G)),
+      compositeHom(f, gsPr2(G)))
+  shows GroupSchemeHom(f, G, H)
+proof
+  sorry
+
+-- Translations are isomorphisms (instance IsIso (translation z)), with
+-- inverse the translation by −z.
+theorem gsTranslation.inverse (z : Set)
+  requires section : z ∈ overPoints(gsProj(G), identityHom(gsBase(G)))
+  shows compositeHom(gsTranslation(G, z), gsTranslation(G, gsNeg(G, z))) =
+      identityHom(gsSpace(G)) ∧
+    compositeHom(gsTranslation(G, gsNeg(G, z)), gsTranslation(G, z)) =
+      identityHom(gsSpace(G))
+proof
+  sorry
+
+-- The zero section of a separated group scheme is a closed immersion.
+theorem CommGroupScheme.zero_closed
+  requires separated : IsSeparated(gsProj(G))
+  shows IsClosedImmersion(gsZero(G))
+proof
+  sorry
+
+-- eq_zero_iff_factors_zero_section: f : A → B is zero exactly when it
+-- factors through the zero section of B.
+theorem GroupSchemeHom.eq_zero_iff (f H : Set)
+  requires hom : f ∈ overPoints(gsProj(H), gsProj(G))
+  requires target : CommGroupScheme(H)
+  shows f = gsZeroAt(H, gsProj(G)) ↔
+    (∃ l, SchemeHom(l, gsSpace(G), gsBase(H)) ∧ compositeHom(gsZero(H), l) = f)
+proof
+  sorry
+
+-- Base change of an abelian scheme along b : S' → S is an abelian scheme
+-- (instance IsAbelianScheme (pullback b B)), and the counit makes it a
+-- group base change (isGroupBaseChange_counit).
+theorem AbelianScheme.base_change (b Gb p O act : Set)
+  requires abelian : AbelianScheme(G)
+  requires module : GroupSchemeModule(G, O, act)
+  requires change : IsSchemePullback(gsSpace(Gb), p, gsProj(Gb), gsProj(G), b)
+  shows ∃ H, ∃ actb, gsProj(H) = gsProj(Gb) ∧ AbelianScheme(H) ∧
+    IsGroupBaseChange(b, H, G, O, actb, act, p)
+proof
+  sorry
+
+-- A proper morphism into a separated scheme is proper
+-- (instance IsProper f.1).
+theorem IsProper.of_comp_separated (f π : Set)
+  requires proper : IsProper(compositeHom(π, f))
+  requires separated : IsSeparated(π)
+  requires hom : SchemeHom(f, homSource(f), homSource(π))
+  shows IsProper(f)
+proof
+  sorry
+
+end GroupSchemeLaws
+
+-- Section: Spec over a ring
+-- specOver.map: an R-algebra homomorphism φ : C → D gives the morphism
+-- Spec D → Spec C over Spec R; composition and identities, and every
+-- morphism over Spec R is of this form for exactly one φ.
+def specOverMap (φ C D : Set) : Set := specMap(φ, Algebra.ring(C), Algebra.ring(D))
+
+theorem specOverMap.comp (φ ψ C D E : Set)
+  requires first : AlgebraHom(φ, C, D)
+  requires second : AlgebraHom(ψ, D, E)
+  shows compositeHom(specOverMap(φ, C, D), specOverMap(ψ, D, E)) =
+    specOverMap(compose(ψ, φ, Ring.carrier(Algebra.ring(C)),
+      Ring.carrier(Algebra.ring(D)), Ring.carrier(Algebra.ring(E))), C, E)
+proof
+  sorry
+
+theorem specOverMap.bijective (C D : Set)
+  requires first : Algebra(C) ∧ Algebra.ring(C) ∈ testRings
+  requires second : Algebra(D) ∧ Algebra.ring(D) ∈ testRings
+  requires base : Algebra.base(C) = Algebra.base(D)
+  shows ∀ m ∈ overPoints(specOver(C), specOver(D)),
+    ∃ φ, AlgebraHom(φ, C, D) ∧ m = specOverMap(φ, C, D) ∧
+      (∀ ψ, AlgebraHom(ψ, C, D) → m = specOverMap(ψ, C, D) → ψ = φ)
+proof
+  sorry
+
+-- Over a ring R with B of finite type, every morphism of finite
+-- presentation source is of finite presentation
+-- (locallyOfFinitePresentation_left).
+theorem LocallyOfFinitePresentation.of_left (f a b : Set)
+  requires finiteType : LocallyOfFiniteType(b)
+  requires presented : LocallyOfFinitePresentation(a)
+  requires over : f ∈ overPoints(b, a)
+  shows LocallyOfFinitePresentation(f)
+proof
+  sorry
+
+-- exists_isPullback_SpecMap: an affine morphism pulls back along a
+-- morphism from an affine scheme to a morphism of affine schemes.
+theorem IsAffineHom.pullback_spec (f i C : Set)
+  requires affine : IsAffineHom(f)
+  requires hom : SchemeHom(i, Spec(C), homTarget(f))
+  shows ∃ P, ∃ φ, ∃ j, CommRing(P) ∧ RingHom(φ, C, P) ∧
+    IsSchemePullback(Spec(P), j, specMap(φ, C, P), f, i)
+proof
+  sorry
+
+-- The finite kernel ring (exists_finite_kernel_ring): let B be a
+-- separated commutative group scheme over Spec R and f : A → B finite. The
+-- fibre of f over the zero section is a closed subscheme Spec S of A, S a
+-- finite R-algebra, flat over R if f is flat: every point y of A with
+-- f ∘ y = 0 factors through it.
+theorem IsFiniteHom.kernel_ring (f G H R : Set)
+  requires hom : GroupSchemeHom(f, G, H)
+  requires base : gsBase(G) = Spec(R)
+  requires separated : IsSeparated(gsProj(H))
+  requires finite : IsFiniteHom(f)
+  shows ∃ S, ∃ ι, Algebra(S) ∧ Algebra.base(S) = R ∧
+    ι ∈ overPoints(gsProj(G), specOver(S)) ∧ FiniteAlgebra(S) ∧
+    (FlatHom(f) → FlatAlgebra(S)) ∧ IsClosedImmersion(ι) ∧
+    compositeHom(f, ι) = gsZeroAt(H, specOver(S)) ∧
+    (∀ t, OverScheme(t, Spec(R)) → ∀ y ∈ gsPoints(G, t),
+      compositeHom(f, y) = gsZeroAt(H, t) →
+      (∃ z ∈ overPoints(specOver(S), t), compositeHom(ι, z) = y))
+proof
+  sorry
+
+-- Section: Points over an algebraically closed field
+section Specialisation
+variable (k s : Set)
+hypothesis closed : AlgebraicallyClosed(k)
+hypothesis hom : SchemeHom(s, homSource(s), Spec(k))
+hypothesis finiteType : LocallyOfFiniteType(s)
+
+-- exists_point_mem: every nonempty locally closed subset Z of X contains a
+-- k-rational point.
+theorem LocallyOfFiniteType.exists_point_mem (Z : Set)
+  requires locallyClosed : ∃ U ∈ RingedSpace.opens(homSource(s)),
+    ∃ F, RingedSpace.points(homSource(s)) ∖ F ∈ RingedSpace.opens(homSource(s)) ∧
+      Z = U ∩ F
+  requires nonempty : Z ≠ ∅
+  shows ∃ x ∈ overPoints(s, identityHom(Spec(k))),
+    homPoints(x)(closedPointOf(k)) ∈ Z
+proof
+  sorry
+
+-- exists_point_over: a k-point t of S in the image of f : X → S of finite
+-- type lifts to a k-point y of X with f ∘ y = t.
+theorem LocallyOfFiniteType.exists_point_over (f t : Set)
+  requires map : SchemeHom(f, homSource(s), homTarget(f))
+  requires finite : LocallyOfFiniteType(f)
+  requires point : SchemeHom(t, Spec(k), homTarget(f))
+  requires image : homPoints(t)(closedPointOf(k)) ∈ range(homPoints(f))
+  shows ∃ y, SchemeHom(y, Spec(k), homSource(s)) ∧ compositeHom(f, y) = t
+proof
+  sorry
+
+end Specialisation
+
+-- IsDenseFamily.of_fibres: let f : A → S be smooth and η_i dense complex
+-- points of S. If every complex point of A over some η_i is one of the
+-- points ξ_z, the ξ_z are dense in A.
+theorem IsDenseFamily.of_fibres (κ S η f Z ξ : Set)
+  requires dense : csSHIsDenseFamily(κ, S, η)
+  requires smooth : SmoothHom(f) ∧ homTarget(f) = S
+  requires points : ∀ z ∈ Z, ξ(z) ∈ schemePoints(homSource(f), complexRing)
+  requires fibres : ∀ i ∈ κ, ∀ y ∈ schemePoints(homSource(f), complexRing),
+    compositeHom(f, y) = η(i) → (∃ z ∈ Z, ξ(z) = y)
+  shows csSHIsDenseFamily(Z, homSource(f), ξ)
+proof
+  sorry
+
+-- AddObj.smoothOfRelativeDimension_of_fibres: let A be an abelian scheme
+-- over S with dense complex points y_i over η_i. If g is the only relative
+-- dimension a fibre over η_i can have, A is smooth of relative dimension g
+-- over S.
+theorem AbelianScheme.relative_dimension_of_fibres (G κ η y : Set) (g : Nat)
+  requires abelian : AbelianScheme(G)
+  requires over : ∀ i ∈ κ, η(i) ∈ schemePoints(gsBase(G), complexRing) ∧
+    y(i) ∈ overPoints(gsProj(G), η(i))
+  requires dense : csSHIsDenseFamily(κ, gsSpace(G), y)
+  requires fibres : ∀ i ∈ κ, ∀ n ∈ ℕ, ∀ P, ∀ p1, ∀ p2,
+    IsSchemePullback(P, p1, p2, gsProj(G), η(i)) →
+    SmoothOfRelativeDimension(p2, n) → n = g
+  shows SmoothOfRelativeDimension(gsProj(G), g)
+proof
+  sorry
+
+-- AllSpecializeTo S Q: every point of S specialises to the image of the
+-- closed point of some point Spec k → S, k algebraically closed, with
+-- property Q (a set of such points t): s ⤳ t(closed point), that is, every
+-- open containing the image of t contains s.
+predicate AllSpecializeTo (S Q : Set) :=
+  ∀ s ∈ RingedSpace.points(S), ∃ k, AlgebraicallyClosed(k) ∧
+    (∃ t, SchemeHom(t, Spec(k), S) ∧ t ∈ Q ∧
+      (∀ U ∈ RingedSpace.opens(S), homPoints(t)(closedPointOf(k)) ∈ U → s ∈ U))
+
+-- stalkMap_injective_of_flat: a flat morphism is injective on stalks.
+theorem FlatHom.stalk_injective (q y : Set)
+  requires flat : FlatHom(q)
+  requires point : y ∈ RingedSpace.points(homSource(q))
+  shows InjectiveBetween(stalkMap(q, y),
+    Ring.carrier(stalk(homTarget(q), homPoints(q)(y))),
+    Ring.carrier(stalk(homSource(q), y)))
+proof
+  sorry

@@ -1,0 +1,2956 @@
+-- The steps of the prime in a long window (prime.exists_modEq_one_log_mem):
+-- the function F(z) = (1 − z Σ_χ L̃′/L̃(1 + z, χ))/φ(N) with
+-- Σ Λ_1(n) n^(−1−z) = F(z)/z and |F| ≤ 2 near 0 on a zero-free disk, the
+-- Cauchy estimate on the circle |z| = W^(−1/2) against the weight
+-- exp(Uz − 2 + (√W/4)(1 + √W z)²), the convergence of Σ Λ(n) n^(−3/4)
+-- over the non-primes, and the growth of exp(√W/4).
+-- Source: grh-compact/src/Lib/Analytic/Primes/AuxiliaryPrimes.lean,
+-- exists_prime_modEq_one_log_mem (its proof, split into named steps).
+-- Part of the GRH blueprint (layer 4, Lib/Analytic).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Analytic.TkL2adPrimeWindow
+import GRH.Analytic.Landau
+import GRH.Analytic.TkL2sMaxModulus
+
+section TkL2adPrimeWindow
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Definitions
+-- Λ off the primes: Λ(n) for n not prime, 0 at the primes.
+def tkL2adNonPrimeValue (n : Nat) : Set :=
+  ⋃({ w ∈ ℝ | (¬Prime(n) ∧ w = vonMangoldt(n)) ∨
+    (Prime(n) ∧ w = realZero) })
+
+theorem tkL2adNonPrimeValue.not_prime (n : Nat)
+  requires notPrime : ¬Prime(n)
+  shows tkL2adNonPrimeValue(n) = vonMangoldt(n)
+proof
+  have index : n ∈ ℕ by typecheck
+  have value := FunctionBetween.apply_closed with vonMangoldt.function, index
+  unfold tkL2adNonPrimeValue
+  apply union.of_unique
+  . refine ⟨value, ?_⟩
+    left
+    exact ⟨notPrime, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨_, yValue⟩ | ⟨prime, _⟩
+    . exact yValue
+    . exfalso
+      exact notPrime with prime
+
+theorem tkL2adNonPrimeValue.prime (n : Nat)
+  requires prime : Prime(n)
+  shows tkL2adNonPrimeValue(n) = realZero
+proof
+  have zero : realZero ∈ ℝ by typecheck
+  unfold tkL2adNonPrimeValue
+  apply union.of_unique
+  . refine ⟨zero, ?_⟩
+    right
+    exact ⟨prime, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨notPrime, _⟩ | ⟨_, yValue⟩
+    . exfalso
+      exact notPrime with prime
+    . exact yValue
+
+theorem tkL2adNonPrimeValue.real (n : Nat)
+  shows tkL2adNonPrimeValue(n) ∈ ℝ
+proof
+  by_cases prime : Prime(n)
+  . rw (tkL2adNonPrimeValue.prime with prime)
+    typecheck
+  . have index : n ∈ ℕ by typecheck
+    rw (tkL2adNonPrimeValue.not_prime with prime)
+    exact FunctionBetween.apply_closed with vonMangoldt.function, index
+
+defgraph tkL2adNonPrime (n ∈ ℕ) : ℝ := tkL2adNonPrimeValue(n)
+proof
+  have nNat := nat.omega.backward with member
+  exact tkL2adNonPrimeValue.real at n
+
+-- The weight w(n) = n^(−3/4).
+def tkL2adWeight (n : Nat) : Set := realRpow(realNat(n), R[-(3:R) / (4:R)])
+
+-- w(n) is a positive real.
+theorem tkL2adWeight.positive (n : Nat)
+  shows tkL2adWeight(n) ∈ ℝ ∧ (0:R) < tkL2adWeight(n)
+proof
+  have real := realRpow.real at realNat(n), R[-(3:R) / (4:R)]
+  have positive := realRpow.positive at realNat(n), R[-(3:R) / (4:R)]
+  unfold tkL2adWeight
+  exact ⟨real, positive⟩
+
+-- The terms b(n) n^(−3/4), n = 0, 1, … (the term at 0 is b(0) w(0)).
+defgraph tkL2adDecayTerms (b : Set) (n ∈ ℕ) : ℝ :=
+  R[b(n) * tkL2adWeight(n)]
+requires sequence : RealSequence(b)
+proof
+  have nNat := nat.omega.backward with member
+  have value := FunctionBetween.apply_closed with sequence, member
+  obtain ⟨weight, _⟩ := tkL2adWeight.positive at n
+  typecheck
+
+-- Section: Small facts
+-- The real power is the monoid power of real multiplication.
+theorem tkL2ad.realPow_monoid (X : Real, n : Nat)
+  shows realPow(X, n) = monoidPow(realMul, realOne, X, n)
+proof
+  unfold realPow
+  rfl
+
+-- X^(m + n) = X^m X^n for the monoid power.
+theorem tkL2ad.monoidPow_add (X : Real, m n : Nat)
+  shows R[X ^ (m + n)] = R[R[X ^ m] * R[X ^ n]]
+proof
+  have h := realPow.add at X, m, n
+  rw [tkL2ad.realPow_monoid, tkL2ad.realPow_monoid,
+    tkL2ad.realPow_monoid] at h
+  exact h
+
+-- w(p^(k+1)) = w(p^k) w(p).
+theorem tkL2adWeight.pow_succ (p k : Nat)
+  requires positive : 0 < p
+  shows tkL2adWeight(pow(p, succ(k))) =
+    R[tkL2adWeight(pow(p, k)) * tkL2adWeight(p)]
+proof
+  have pNonzero : p ≠ 0 by arith
+  have pPos := realNat.positive at p with pNonzero
+  have qPositive := pow.positive at p, k with positive
+  have qNonzero : pow(p, k) ≠ 0 by arith
+  have qPos := realNat.positive at pow(p, k) with qNonzero
+  have powStep := pow.succ at p, k
+  have split := realRpow.mul_base at realNat(pow(p, k)), realNat(p),
+    R[-(3:R) / (4:R)] with qPos, pPos
+  unfold tkL2adWeight
+  rw [powStep, realNat.mul]
+  have swap : R[realNat(p) * realNat(pow(p, k))] =
+      R[realNat(pow(p, k)) * realNat(p)] by ring
+  rw [swap, split]
+
+-- 3 w(p) ≤ 2 for p ≥ 2: w(p)⁴ = p^(−3) ≤ 1/8 < (2/3)⁴.
+theorem tkL2adWeight.three_le (p : Nat)
+  requires two : 2 ≤ p
+  shows R[3 * tkL2adWeight(p)] ≤ (2:R)
+proof
+  have pNonzero : p ≠ 0 by arith
+  have xPos := realNat.positive at p with pNonzero
+  have twoLe := realNat.le_of_natural_le at 2, p with two
+  rw realNat.two at twoLe
+  obtain ⟨wReal, wPos⟩ := tkL2adWeight.positive at p
+  have e1 := realRpow.add at realNat(p), R[-(3:R) / (4:R)], R[-(3:R) / (4:R)] with xPos
+  have e2 := realRpow.add at realNat(p), R[R[-(3:R) / (4:R)] + R[-(3:R) / (4:R)]], R[R[-(3:R) / (4:R)] + R[-(3:R) / (4:R)]] with xPos
+  have o1 := realRpow.one at realNat(p) with xPos
+  have f1 := realRpow.add at realNat(p), R[1], R[1] with xPos
+  have f2 := realRpow.add at realNat(p), R[R[1] + R[1]], R[1] with xPos
+  have neg := realRpow.neg at realNat(p), R[R[R[1] + R[1]] + R[1]] with xPos
+  have expo : R[R[R[-(3:R) / (4:R)] + R[-(3:R) / (4:R)]] + R[R[-(3:R) / (4:R)] + R[-(3:R) / (4:R)]]] = R[-R[R[R[1] + R[1]] + R[1]]] by
+    ring
+  rw [expo, neg, f2, f1, o1] at e2
+  rw e1 at e2
+  -- e2 : 1/(p p p) = (w w)(w w).
+  have xNonneg : (0:R) ≤ realNat(p) by linarith
+  have pp := realLe.mul_left_of_nonnegative at (2:R), realNat(p), realNat(p) with twoLe,
+    xNonneg
+  have ppNonneg : (0:R) ≤ R[realNat(p) * realNat(p)] by linarith
+  have ppp := realLe.mul_left_of_nonnegative at (2:R), realNat(p), R[realNat(p) * realNat(p)] with
+    twoLe, ppNonneg
+  have yComm : R[R[realNat(p) * realNat(p)] * realNat(p)] = R[R[realNat(p) * realNat(p)] * realNat(p)] by ring
+  have yPos : (0:R) < R[R[realNat(p) * realNat(p)] * realNat(p)] by linarith
+  have yNonzero : R[R[realNat(p) * realNat(p)] * realNat(p)] ≠ (0:R) by linarith
+  have div := realDiv.mul_left at (1:R), R[R[realNat(p) * realNat(p)] * realNat(p)] with yNonzero
+  unfold tkL2adWeight
+  by_contra big
+  have threeBig : (2:R) < R[3 * realRpow(realNat(p), R[-(3:R) / (4:R)])] by linarith
+  have threePos : (0:R) < R[3 * realRpow(realNat(p), R[-(3:R) / (4:R)])] by linarith
+  have sq1 := realLess.mul_left_of_positive at (2:R), R[3 * realRpow(realNat(p), R[-(3:R) / (4:R)])],
+    R[3 * realRpow(realNat(p), R[-(3:R) / (4:R)])] with threeBig, threePos
+  have sq1e : R[R[3 * realRpow(realNat(p), R[-(3:R) / (4:R)])] * R[3 * realRpow(realNat(p), R[-(3:R) / (4:R)])]] = R[9 * R[realRpow(realNat(p), R[-(3:R) / (4:R)]) * realRpow(realNat(p), R[-(3:R) / (4:R)])]] by ring
+  have nineBig : (4:R) < R[9 * R[realRpow(realNat(p), R[-(3:R) / (4:R)]) * realRpow(realNat(p), R[-(3:R) / (4:R)])]] by linarith
+  have ninePos : (0:R) < R[9 * R[realRpow(realNat(p), R[-(3:R) / (4:R)]) * realRpow(realNat(p), R[-(3:R) / (4:R)])]] by linarith
+  have sq2 := realLess.mul_left_of_positive at (4:R), R[9 * R[realRpow(realNat(p), R[-(3:R) / (4:R)]) * realRpow(realNat(p), R[-(3:R) / (4:R)])]],
+    R[9 * R[realRpow(realNat(p), R[-(3:R) / (4:R)]) * realRpow(realNat(p), R[-(3:R) / (4:R)])]] with nineBig, ninePos
+  have sq2e : R[R[9 * R[realRpow(realNat(p), R[-(3:R) / (4:R)]) * realRpow(realNat(p), R[-(3:R) / (4:R)])]] * R[9 * R[realRpow(realNat(p), R[-(3:R) / (4:R)]) * realRpow(realNat(p), R[-(3:R) / (4:R)])]]] =
+      R[81 * R[R[realRpow(realNat(p), R[-(3:R) / (4:R)]) * realRpow(realNat(p), R[-(3:R) / (4:R)])] * R[realRpow(realNat(p), R[-(3:R) / (4:R)]) * realRpow(realNat(p), R[-(3:R) / (4:R)])]]] by ring
+  rw ← e2 at sq2e
+  have big16 : (16:R) < R[81 * R[(1:R) / R[R[realNat(p) * realNat(p)] * realNat(p)]]] by linarith
+  have scaled := realLess.mul_left_of_positive at (16:R),
+    R[81 * R[(1:R) / R[R[realNat(p) * realNat(p)] * realNat(p)]]], R[R[realNat(p) * realNat(p)] * realNat(p)] with big16, yPos
+  have scaledEq : R[R[R[realNat(p) * realNat(p)] * realNat(p)] * R[81 * R[(1:R) / R[R[realNat(p) * realNat(p)] * realNat(p)]]]] =
+      R[81 * R[R[R[realNat(p) * realNat(p)] * realNat(p)] * R[(1:R) / R[R[realNat(p) * realNat(p)] * realNat(p)]]]] by ring
+  have c1 : R[realNat(p) * 2] = R[2 * realNat(p)] by ring
+  have c2 : R[R[realNat(p) * realNat(p)] * 2] = R[2 * R[realNat(p) * realNat(p)]] by ring
+  have c3 : R[R[R[realNat(p) * realNat(p)] * realNat(p)] * 16] = R[16 * R[R[realNat(p) * realNat(p)] * realNat(p)]] by ring
+  have x4 : (4:R) ≤ R[realNat(p) * realNat(p)] by linarith
+  have y8 : (8:R) ≤ R[R[realNat(p) * realNat(p)] * realNat(p)] by linarith
+  have bad : R[16 * R[R[realNat(p) * realNat(p)] * realNat(p)]] < (81:R) by linarith
+  linarith
+
+-- Euler's totient is at most its argument.
+theorem tkL2ad.unitsBelow_length_le (n m : Nat)
+  shows length{ℕ}(unitsBelow(n, m)) ≤ m
+proof
+  induction m
+  | zero =>
+    rw unitsBelow.zero
+    rw length.nil
+    arith
+  | succ(j) using ih =>
+    have alternatives : gcd(j, n) = (1:N) ∨ gcd(j, n) ≠ (1:N) by tauto
+    have listJ := unitsBelow.list at n, j
+    cases alternatives with coprime | notCoprime
+    . have step := unitsBelow.succ_unit at n, j with coprime
+      rw step
+      have jNat : j ∈ ℕ by typecheck
+      have cons := length.cons at ℕ, j, unitsBelow(n, j) with *
+      rw cons
+      arith
+    . have step := unitsBelow.succ_other at n, j with notCoprime
+      rw step
+      arith
+
+theorem tkL2ad.totient_le (n : Nat)
+  shows totient(n) ≤ n
+proof
+  unfold totient
+  exact tkL2ad.unitsBelow_length_le at n, n
+
+-- Section: Prime powers p^k, k ≥ 2, weighted by n^(−3/4)
+-- log p · w(n) when n = p^k, p prime, k ≥ 2, and 0 otherwise.
+def tkL2adPowerValue (p n : Nat) : Set :=
+  ⋃({ w ∈ ℝ | (TkQHighPower(n, p) ∧
+      w = R[realLog(realNat(p)) * tkL2adWeight(n)]) ∨
+    (¬TkQHighPower(n, p) ∧ w = realZero) })
+
+theorem tkL2adPowerValue.high (p n : Nat)
+  requires high : TkQHighPower(n, p)
+  shows tkL2adPowerValue(p, n) = R[realLog(realNat(p)) * tkL2adWeight(n)]
+proof
+  obtain ⟨wReal, _⟩ := tkL2adWeight.positive at n
+  have value : R[realLog(realNat(p)) * tkL2adWeight(n)] ∈ ℝ by typecheck
+  unfold tkL2adPowerValue
+  apply union.of_unique
+  . refine ⟨value, ?_⟩
+    left
+    exact ⟨high, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨_, yValue⟩ | ⟨notHigh, _⟩
+    . exact yValue
+    . exfalso
+      exact notHigh with high
+
+theorem tkL2adPowerValue.low (p n : Nat)
+  requires low : ¬TkQHighPower(n, p)
+  shows tkL2adPowerValue(p, n) = R[0]
+proof
+  have zero : realZero ∈ ℝ by typecheck
+  unfold tkL2adPowerValue
+  apply union.of_unique
+  . refine ⟨zero, ?_⟩
+    right
+    exact ⟨low, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨high, _⟩ | ⟨_, yValue⟩
+    . exfalso
+      exact low with high
+    . exact yValue
+
+theorem tkL2adPowerValue.nonneg (p n : Nat)
+  shows tkL2adPowerValue(p, n) ∈ ℝ ∧ R[0] ≤ tkL2adPowerValue(p, n)
+proof
+  by_cases high : TkQHighPower(n, p)
+  . have highCopy := high
+    obtain ⟨prime, _⟩ := highCopy
+    have pAbove := Prime.greater_than_one with prime
+    have pOne : 1 ≤ p by arith
+    have pReal := realNat.one_le with pOne
+    have logNonneg := realLog.nonnegative with pReal
+    obtain ⟨wReal, wPos⟩ := tkL2adWeight.positive at n
+    have wNonneg : (0:R) ≤ tkL2adWeight(n) by linarith
+    have product := realLe.mul_left_of_nonnegative at (0:R), tkL2adWeight(n),
+      realLog(realNat(p)) with wNonneg, logNonneg
+    have zeroProd : R[realLog(realNat(p)) * 0] = R[0] by ring
+    rw zeroProd at product
+    rw (tkL2adPowerValue.high with high)
+    refine ⟨?_, ?_⟩
+    . typecheck
+    . exact product
+  . rw (tkL2adPowerValue.low with high)
+    refine ⟨?_, ?_⟩
+    . typecheck
+    . linarith
+
+defgraph tkL2adPowerTerms (p : Nat) (n ∈ ℕ) : ℝ := tkL2adPowerValue(p, n)
+proof
+  have nNat := nat.omega.backward with member
+  obtain ⟨real, _⟩ := tkL2adPowerValue.nonneg at p, n
+  exact real
+
+theorem tkL2adPowerTerms.nonneg (p : Nat)
+  shows RealSequence(tkL2adPowerTerms(p)) ∧
+    NonnegativeTerms(tkL2adPowerTerms(p))
+proof
+  have sequence := tkL2adPowerTerms.function at p
+  refine ⟨sequence, ?_⟩
+  unfold NonnegativeTerms
+  intros n nIn
+  have nNat := nat.omega.backward with nIn
+  obtain ⟨_, nonneg⟩ := tkL2adPowerValue.nonneg at p, n
+  rw (tkL2adPowerTerms.value at p, n with nIn)
+  have bridge := realLe.characterization at realZero, tkL2adPowerValue(p, n)
+  exact bridge.forward with nonneg
+
+-- Σ_{n < p^j} log p [n = p^k, k ≥ 2] w(n) ≤ log p (3w(p²) − 3w(p^j)).
+theorem tkL2adPowerTerms.bound_pow (p j : Nat)
+  requires prime : Prime(p)
+  shows 2 ≤ j → (∑ n < pow(p, j), tkL2adPowerTerms(p)(n):R) ≤
+    R[realLog(realNat(p)) * (3 * tkL2adWeight(pow(p, 2)) - 3 * tkL2adWeight(pow(p, j)))]
+proof
+  have pAbove := Prime.greater_than_one with prime
+  have pOne : 1 ≤ p by arith
+  have pTwo : 2 ≤ p by arith
+  have pPos : 0 < p by arith
+  have pReal := realNat.one_le with pOne
+  have logNonneg := realLog.nonnegative with pReal
+  obtain ⟨sequence, nonneg⟩ := tkL2adPowerTerms.nonneg at p
+  induction j
+  | zero =>
+    intro two
+    exfalso
+    arith
+  | succ(k) using ih =>
+    intro two
+    have kNat : Nat(k) by typecheck
+    obtain ⟨w2Real, _⟩ := tkL2adWeight.positive at pow(p, 2)
+    obtain ⟨wsReal, _⟩ := tkL2adWeight.positive at pow(p, succ(k))
+    by_cases base : k = (1:N)
+    . have same : succ(k) = (2:N) by arith
+      rw same
+      have zeros : ∀ n ∈ ℕ, n < pow(p, 2) → tkL2adPowerTerms(p)(n) = R[0]
+        intros n nOmega small
+        have nNat := nat.omega.backward with nOmega
+        rw (tkL2adPowerTerms.value at p, n with nOmega)
+        apply tkL2adPowerValue.low
+        intro high
+        obtain ⟨_, m, mIn, mTwo, shape⟩ := high
+        have mNat := nat.omega.backward with mIn
+        have bigger := pow.exponent_monotone at p, 2, m with pOne, mTwo
+        arith
+      have vanish := tkQpartial.zero at tkL2adPowerTerms(p), pow(p, 2) with
+        sequence
+      rw (vanish with zeros)
+      have cancel : R[realLog(realNat(p)) * (3 * tkL2adWeight(pow(p, 2)) -
+          3 * tkL2adWeight(pow(p, 2)))] = R[0] by ring
+      rw cancel
+      linarith
+    . have kTwo : 2 ≤ k by arith
+      have previous := ih with kTwo
+      have less : k < succ(k) by arith
+      have strict := pow.exponent_strict at p, k, succ(k) with pAbove, less
+      have gap : succ(pow(p, k)) ≤ pow(p, succ(k)) by arith
+      obtain ⟨c, cNat, shape⟩ := LessEqual.exists_add with gap
+      have zeros : ∀ n ∈ ℕ, pow(p, k) < n → n ≤ pow(p, k) + c →
+          tkL2adPowerTerms(p)(n) = R[0]
+        intros n nIn above below
+        have nNat := nat.omega.backward with nIn
+        rw (tkL2adPowerTerms.value at p, n with nIn)
+        apply tkL2adPowerValue.low
+        intro high
+        obtain ⟨_, m, mIn, mTwo, nShape⟩ := high
+        have mNat := nat.omega.backward with mIn
+        by_cases small : m ≤ k
+        . have le := pow.exponent_monotone at p, m, k with pOne, small
+          arith
+        . have large : succ(k) ≤ m by arith
+          have ge := pow.exponent_monotone at p, succ(k), m with pOne, large
+          arith
+      have flat := tkQpartial.flat at tkL2adPowerTerms(p), pow(p, k), c with
+        sequence
+      have flatSum := flat with zeros
+      have shapeSucc : pow(p, succ(k)) = succ(pow(p, k) + c) by arith
+      have kIn : pow(p, k) ∈ ℕ by typecheck
+      have kHigh : TkQHighPower(pow(p, k), p)
+        have kOmega : k ∈ ℕ by typecheck
+        exact ⟨prime, k, kOmega, kTwo, rfl⟩
+      have term := tkL2adPowerTerms.value at p, pow(p, k) with kIn
+      rw (tkL2adPowerValue.high with kHigh) at term
+      have sumEq : (∑ n < pow(p, succ(k)), tkL2adPowerTerms(p)(n):R) =
+          realAddValue(∑ n < pow(p, k), tkL2adPowerTerms(p)(n),
+            tkL2adPowerTerms(p)(pow(p, k)))
+        rw [shapeSucc, flatSum, realPartialSum.succ]
+      rw [sumEq, term]
+      obtain ⟨wkReal, wkPos⟩ := tkL2adWeight.positive at pow(p, k)
+      obtain ⟨wpReal, _⟩ := tkL2adWeight.positive at p
+      have wkNonneg : (0:R) ≤ tkL2adWeight(pow(p, k)) by linarith
+      have step := tkL2adWeight.pow_succ at p, k with pPos
+      have three := tkL2adWeight.three_le at p with pTwo
+      have m1 := realLe.mul_left_of_nonnegative at R[3 * tkL2adWeight(p)],
+        (2:R), tkL2adWeight(pow(p, k)) with three, wkNonneg
+      have m2 := realLe.mul_left_of_nonnegative at
+        R[tkL2adWeight(pow(p, k)) * R[3 * tkL2adWeight(p)]],
+        R[tkL2adWeight(pow(p, k)) * 2], realLog(realNat(p)) with m1, logNonneg
+      have partReal := realPartialSum.real at tkL2adPowerTerms(p), pow(p, k)
+        with sequence
+      have bridge : realAddValue(∑ n < pow(p, k), tkL2adPowerTerms(p)(n),
+          R[realLog(realNat(p)) * tkL2adWeight(pow(p, k))]) =
+          R[(∑ n < pow(p, k), tkL2adPowerTerms(p)(n)) +
+            realLog(realNat(p)) * tkL2adWeight(pow(p, k))]
+        unfold realAddValue
+        unfold call2
+        rfl
+      rw [bridge, step]
+      have e1 : R[realLog(realNat(p)) * R[tkL2adWeight(pow(p, k)) * R[3 * tkL2adWeight(p)]]] =
+          R[3 * (realLog(realNat(p)) * R[tkL2adWeight(pow(p, k)) * tkL2adWeight(p)])] by ring
+      have e2 : R[realLog(realNat(p)) * R[tkL2adWeight(pow(p, k)) * 2]] =
+          R[2 * (realLog(realNat(p)) * tkL2adWeight(pow(p, k)))] by ring
+      have e3 : R[realLog(realNat(p)) * (3 * tkL2adWeight(pow(p, 2)) -
+          3 * R[tkL2adWeight(pow(p, k)) * tkL2adWeight(p)])] =
+          R[3 * (realLog(realNat(p)) * tkL2adWeight(pow(p, 2))) -
+            3 * (realLog(realNat(p)) * R[tkL2adWeight(pow(p, k)) * tkL2adWeight(p)])] by ring
+      have e4 : R[realLog(realNat(p)) * (3 * tkL2adWeight(pow(p, 2)) -
+          3 * tkL2adWeight(pow(p, k)))] =
+          R[3 * (realLog(realNat(p)) * tkL2adWeight(pow(p, 2))) -
+            3 * (realLog(realNat(p)) * tkL2adWeight(pow(p, k)))] by ring
+      rw e3
+      rw e4 at previous
+      rw [e1, e2] at m2
+      linarith
+
+-- Σ_{n < M} log p [n = p^k, k ≥ 2] w(n) ≤ 3 log p w(p²) for p prime.
+theorem tkL2adPowerTerms.bound (p M : Nat)
+  requires prime : Prime(p)
+  shows (∑ n < M, tkL2adPowerTerms(p)(n):R) ≤
+    R[3 * realLog(realNat(p)) * tkL2adWeight(pow(p, 2))]
+proof
+  have pAbove := Prime.greater_than_one with prime
+  have pOne : 1 ≤ p by arith
+  have pTwo : 2 ≤ p by arith
+  have pReal := realNat.one_le with pOne
+  have logNonneg := realLog.nonnegative with pReal
+  obtain ⟨sequence, nonneg⟩ := tkL2adPowerTerms.nonneg at p
+  have twoLe : 2 ≤ M + 2 by arith
+  have upperAll := tkL2adPowerTerms.bound_pow at p, M + 2 with prime
+  have upper := upperAll with twoLe
+  have first := pow.two_gt at M
+  have second := pow.base_monotone at 2, p, M with pTwo
+  have stepLe : M ≤ M + 2 by arith
+  have third := pow.exponent_monotone at p, M, M + 2 with pOne, stepLe
+  have mBelow : M ≤ pow(p, M + 2) by arith
+  have mono := tkKpartial.mono at tkL2adPowerTerms(p), M, pow(p, M + 2) with
+    sequence, nonneg, mBelow
+  obtain ⟨wReal, wPos⟩ := tkL2adWeight.positive at pow(p, M + 2)
+  obtain ⟨w2Real, _⟩ := tkL2adWeight.positive at pow(p, 2)
+  have wNonneg : (0:R) ≤ tkL2adWeight(pow(p, M + 2)) by linarith
+  have product := realLe.mul_left_of_nonnegative at (0:R),
+    tkL2adWeight(pow(p, M + 2)), realLog(realNat(p)) with wNonneg, logNonneg
+  have zeroProd : R[realLog(realNat(p)) * 0] = R[0] by ring
+  rw zeroProd at product
+  have partReal := realPartialSum.real at tkL2adPowerTerms(p), M with sequence
+  have bigReal := realPartialSum.real at tkL2adPowerTerms(p), pow(p, M + 2)
+    with sequence
+  have expand : R[realLog(realNat(p)) * (3 * tkL2adWeight(pow(p, 2)) -
+      3 * tkL2adWeight(pow(p, M + 2)))] =
+      R[3 * realLog(realNat(p)) * tkL2adWeight(pow(p, 2)) -
+        3 * (realLog(realNat(p)) * tkL2adWeight(pow(p, M + 2)))] by ring
+  rw expand at upper
+  linarith
+
+-- Rows m ↦ tkL2adPowerTerms(m + 1)(M) and column sums
+-- m ↦ Σ_{n < M} tkL2adPowerTerms(m + 1)(n).
+defgraph tkL2adRow (M : Nat) (m ∈ ℕ) : ℝ := tkL2adPowerTerms(m + 1)(M)
+proof
+  have mNat := nat.omega.backward with member
+  have index : M ∈ ℕ by typecheck
+  exact FunctionBetween.apply_closed with
+    (tkL2adPowerTerms.function at m + 1), index
+
+defgraph tkL2adColumn (M : Nat) (m ∈ ℕ) : ℝ :=
+  realPartialSum(tkL2adPowerTerms(m + 1), M)
+proof
+  have mNat := nat.omega.backward with member
+  obtain ⟨sequence, _⟩ := tkL2adPowerTerms.nonneg at m + 1
+  exact realPartialSum.real at tkL2adPowerTerms(m + 1), M with sequence
+
+theorem tkL2adRow.nonneg (M : Nat)
+  shows NonnegativeTerms(tkL2adRow(M))
+proof
+  intros k kIn
+  have kNat := nat.omega.backward with kIn
+  have index : M ∈ ℕ by typecheck
+  rw [(tkL2adRow.value at M, k with kIn), (tkL2adPowerTerms.value at k + 1, M
+    with index)]
+  obtain ⟨_, nonneg⟩ := tkL2adPowerValue.nonneg at k + 1, M
+  have bridge := realLe.characterization at realZero,
+    tkL2adPowerValue(k + 1, M)
+  exact bridge.forward with nonneg
+
+-- The value b(M) w(M) of the decay terms of Λ off the primes.
+theorem tkL2adNonPrime.decay_value (M : Nat)
+  shows tkL2adDecayTerms(tkL2adNonPrime)(M) = R[tkL2adNonPrimeValue(M) * tkL2adWeight(M)]
+proof
+  have index : M ∈ ℕ by typecheck
+  have bSeq := tkL2adNonPrime.function
+  rw [(tkL2adDecayTerms.value with bSeq, index),
+    (tkL2adNonPrime.value with index)]
+
+-- b(M) w(M) ≤ Σ_{m ≤ M} tkL2adRow(M)(m).
+theorem tkL2adNonPrime.le_row (M : Nat)
+  shows tkL2adDecayTerms(tkL2adNonPrime)(M) ≤ (∑ m < M + 1, tkL2adRow(M)(m):R)
+proof
+  have index : M ∈ ℕ by typecheck
+  have rowSeq := tkL2adRow.function at M
+  have rowNonneg : ∀ k ∈ M + 1, R[0] ≤ tkL2adRow(M)(k)
+    intros k hk
+    have kNat := natural.member at M + 1 with hk
+    have kIn : k ∈ ℕ by typecheck
+    rw [(tkL2adRow.value at M, k with kIn), (tkL2adPowerTerms.value at k + 1,
+      M with index)]
+    obtain ⟨_, nonneg⟩ := tkL2adPowerValue.nonneg at k + 1, M
+    exact nonneg
+  have sumNonneg := realPartialSum.nonnegative_prefix at tkL2adRow(M), M + 1
+    with rowSeq
+  have total := sumNonneg with rowNonneg
+  obtain ⟨wReal, _⟩ := tkL2adWeight.positive at M
+  rw (tkL2adNonPrime.decay_value at M)
+  by_cases prime : Prime(M)
+  . rw (tkL2adNonPrimeValue.prime with prime)
+    have zero : R[realZero * tkL2adWeight(M)] = R[0] by ring
+    rw zero
+    exact total
+  . rw (tkL2adNonPrimeValue.not_prime with prime)
+    by_cases power : PrimePower(M)
+    . obtain ⟨q, qIn, qPower⟩ := power
+      have qNat := nat.omega.backward with qIn
+      have qCopy := qPower
+      obtain ⟨qPrime, k, kIn, kOne, shape⟩ := qCopy
+      have kNat := nat.omega.backward with kIn
+      have kTwo : 2 ≤ k
+        by_contra small
+        have kEq : k = (1:N) by arith
+        rw [kEq, pow.one_right] at shape
+        apply prime
+        rw shape
+        exact qPrime
+      have high : TkQHighPower(M, q)
+        exact ⟨qPrime, k, kIn, kTwo, shape⟩
+      have qAbove := Prime.greater_than_one with qPrime
+      have qOne : 1 ≤ q by arith
+      obtain ⟨m, mNat, qShape⟩ := LessEqual.exists_add with qOne
+      have qEq : q = m + 1 by arith
+      have divides := PrimePowerOf.divides with qPower
+      have qPos : 0 < q by arith
+      have mPositive := pow.positive at q, k with qPos
+      have MNonzero : M ≠ (0:N)
+        intro zero
+        rw zero at shape
+        arith
+      have qLe := divides.le with divides, MNonzero
+      have mLess : m < M + 1 by arith
+      have mIn : m ∈ ℕ by typecheck
+      have rowAll := tkL2adRow.nonneg at M
+      have atM := tkQpartial.term_le at tkL2adRow(M), m, M + 1 with rowSeq,
+        rowAll, mLess
+      rw [(tkL2adRow.value at M, m with mIn), ← qEq,
+        (tkL2adPowerTerms.value at q, M with index),
+        (tkL2adPowerValue.high with high)] at atM
+      rw [(vonMangoldt.value with index), (vonMangoldtValue.prime_power with
+        qPower)]
+      exact atM
+    . rw (vonMangoldt.not_prime_power with power)
+      have zero : R[0 * tkL2adWeight(M)] = R[0] by ring
+      rw zero
+      exact total
+
+-- Σ_{n < M} tkL2adDecayTerms(tkL2adNonPrime)(n) ≤ Σ_{m < M} tkL2adColumn(M)(m).
+theorem tkL2adNonPrime.le_columns (M : Nat)
+  shows (∑ n < M, tkL2adDecayTerms(tkL2adNonPrime)(n):R) ≤ (∑ m < M, tkL2adColumn(M)(m):R)
+proof
+  have bSeq := tkL2adNonPrime.function
+  have npSeq := tkL2adDecayTerms.function at tkL2adNonPrime with bSeq
+  induction M
+  | zero =>
+    rw [realPartialSum.zero, realPartialSum.zero]
+    linarith
+  | succ(K) using ih =>
+    have KNat : Nat(K) by typecheck
+    have KIn : K ∈ ℕ by typecheck
+    have colSeqK := tkL2adColumn.function at K
+    have colSeqS := tkL2adColumn.function at succ(K)
+    have rowSeq := tkL2adRow.function at K
+    have pointwise : ∀ k ∈ ℕ, k < succ(K) →
+        (addSequence(tkL2adColumn(K), tkL2adRow(K))[k]:R) ≤ (tkL2adColumn(succ(K))[k]:R)
+      intros k kIn less
+      have kNat := nat.omega.backward with kIn
+      have cK := FunctionBetween.apply_closed with colSeqK, kIn
+      have rK := FunctionBetween.apply_closed with rowSeq, kIn
+      have cKReal : Real(tkL2adColumn(K)(k)) by typecheck
+      have rKReal : Real(tkL2adRow(K)(k)) by typecheck
+      obtain ⟨seq, _⟩ := tkL2adPowerTerms.nonneg at k + 1
+      have seqF : tkL2adPowerTerms(k + 1) : ℕ → ℝ by exact seq
+      have termReal := FunctionBetween.apply_closed with seqF, KIn
+      have partReal := realPartialSum.real at tkL2adPowerTerms(k + 1), K with seq
+      rw [(addSequence.value with colSeqK, rowSeq, cKReal, rKReal),
+        (tkL2adColumn.value at K, k with kIn), (tkL2adRow.value at K, k with kIn),
+        (tkL2adColumn.value at succ(K), k with kIn), realPartialSum.succ]
+      have bridge : realAddValue(∑ i < K, tkL2adPowerTerms(k + 1)(i),
+          tkL2adPowerTerms(k + 1)(K)) = R[(∑ i < K, tkL2adPowerTerms(k + 1)(i)) +
+          tkL2adPowerTerms(k + 1)(K)]
+        unfold realAddValue
+        unfold call2
+        rfl
+      rw bridge
+      linarith
+    have addSeq := addSequence.sequence with colSeqK, rowSeq
+    have mono := realPartialSum.monotone_prefix at addSequence(tkL2adColumn(K),
+      tkL2adRow(K)), tkL2adColumn(succ(K)), succ(K) with addSeq, colSeqS, pointwise
+    have split := realPartialSum.add at tkL2adColumn(K), tkL2adRow(K), succ(K) with
+      colSeqK, rowSeq
+    rw split at mono
+    rw realPartialSum.succ at mono
+    obtain ⟨seqK, nonnegK⟩ := tkL2adPowerTerms.nonneg at K + 1
+    have zeroLe : (0:N) ≤ K by arith
+    have colNonneg := tkKpartial.mono at tkL2adPowerTerms(K + 1), (0:N), K with
+      seqK, nonnegK, zeroLe
+    rw [realPartialSum.zero, ← (tkL2adColumn.value at K, K with KIn)] at
+      colNonneg
+    have row := tkL2adNonPrime.le_row at K
+    have e : K + 1 = succ(K) by arith
+    rw e at row
+    rw realPartialSum.succ
+    have colsK := realPartialSum.real at tkL2adColumn(K), K with colSeqK
+    have colsS := realPartialSum.real at tkL2adColumn(succ(K)), succ(K) with
+      colSeqS
+    have rows := realPartialSum.real at tkL2adRow(K), succ(K) with rowSeq
+    have nps := realPartialSum.real at tkL2adDecayTerms(tkL2adNonPrime), K with npSeq
+    have npF : tkL2adDecayTerms(tkL2adNonPrime) : ℕ → ℝ by exact npSeq
+    have npK := FunctionBetween.apply_closed with npF, KIn
+    have colF : tkL2adColumn(K) : ℕ → ℝ by exact colSeqK
+    have colK := FunctionBetween.apply_closed with colF, KIn
+    have b1 : realAddValue(∑ n < K, tkL2adDecayTerms(tkL2adNonPrime)(n), tkL2adDecayTerms(tkL2adNonPrime)(K))
+        = R[(∑ n < K, tkL2adDecayTerms(tkL2adNonPrime)(n)) + tkL2adDecayTerms(tkL2adNonPrime)(K)]
+      unfold realAddValue
+      unfold call2
+      rfl
+    have b2 : realAddValue(∑ m < K, tkL2adColumn(K)(m), tkL2adColumn(K)(K)) =
+        R[(∑ m < K, tkL2adColumn(K)(m)) + tkL2adColumn(K)(K)]
+      unfold realAddValue
+      unfold call2
+      rfl
+    rw b1
+    rw b2 at mono
+    linarith
+
+
+-- |Λ(p) p^(−3/2)| = log p · w(p²) at a prime p = m + 1.
+theorem tkL2adVonMangoldt.abs_three_halves (m : Nat)
+  requires prime : Prime(m + 1)
+  shows complexAbsSequence(lseriesTerms(vonMangoldtCoefficients,
+    complexOfReal(R[(3:R) / (2:R)])))(m) =
+    R[realLog(realNat(m + 1)) * tkL2adWeight(pow(m + 1, 2))]
+proof
+  have values := vonMangoldtCoefficients.function
+  have half : complexOfReal(R[(3:R) / (2:R)]) ∈ ℂ by typecheck
+  have terms := lseriesTerms.function at vonMangoldtCoefficients,
+    complexOfReal(R[(3:R) / (2:R)]) with values, half
+  have cseq : ComplexSequence(lseriesTerms(vonMangoldtCoefficients,
+      complexOfReal(R[(3:R) / (2:R)]))) by exact terms
+  have mIn : m ∈ ℕ by typecheck
+  have nextIn : m + 1 ∈ ℕ by typecheck
+  have nonneg := vonMangoldt.nonneg at m + 1
+  have positive : 1 ≤ m + 1 by arith
+  have xOne := realNat.one_le with positive
+  have xPos : R[0] < realNat(m + 1) by linarith
+  rw [(complexAbsSequence.value with cseq, mIn),
+    (lseriesTerms.abs with values, half)]
+  unfold vonMangoldtCoefficients
+  rw [(realCoefficients.eval with nextIn), complexAbs.of_real,
+    (abs.of_nonnegative with nonneg), (vonMangoldt.prime with prime),
+    complexOfReal.re]
+  have add := realRpow.add at realNat(m + 1), R[-(3:R) / (4:R)], R[-(3:R) / (4:R)] with xPos
+  have split := realRpow.mul_base at realNat(m + 1), realNat(m + 1), R[-(3:R) / (4:R)]
+    with xPos, xPos
+  have expo : R[R[-(3:R) / (4:R)] + R[-(3:R) / (4:R)]] = R[-R[(3:R) / (2:R)]] by ring
+  rw expo at add
+  unfold tkL2adWeight
+  rw [pow.two, realNat.mul, split, ← add]
+
+-- The column sums are at most 3 |Λ(m + 1) (m + 1)^(−3/2)|.
+theorem tkL2adColumn.bound (M m : Nat)
+  shows tkL2adColumn(M)(m) ≤ R[complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)])))(m) + complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)])))(m) + complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)])))(m)]
+proof
+  have mIn : m ∈ ℕ by typecheck
+  have values := vonMangoldtCoefficients.function
+  have half : complexOfReal(R[(3:R) / (2:R)]) ∈ ℂ by typecheck
+  have terms := lseriesTerms.function at vonMangoldtCoefficients,
+    complexOfReal(R[(3:R) / (2:R)]) with values, half
+  have cseq : ComplexSequence(lseriesTerms(vonMangoldtCoefficients,
+      complexOfReal(R[(3:R) / (2:R)]))) by exact terms
+  have absNonneg := tkQabs.nonneg with cseq
+  have atM := absNonneg with m, mIn
+  have bridge := realLe.characterization at realZero, complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)])))(m)
+  have cNonneg := bridge.backward with atM
+  have absSeq := complexAbsSequence.function at lseriesTerms(
+    vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)])) with cseq
+  have cReal := FunctionBetween.apply_closed with absSeq, mIn
+  obtain ⟨sequence, _⟩ := tkL2adPowerTerms.nonneg at m + 1
+  rw (tkL2adColumn.value at M, m with mIn)
+  by_cases prime : Prime(m + 1)
+  . have bound := tkL2adPowerTerms.bound at m + 1, M with prime
+    have value := tkL2adVonMangoldt.abs_three_halves with prime
+    have partReal := realPartialSum.real at tkL2adPowerTerms(m + 1), M with
+      sequence
+    obtain ⟨wReal, _⟩ := tkL2adWeight.positive at pow(m + 1, 2)
+    rw value
+    have e : R[3 * realLog(realNat(m + 1)) * tkL2adWeight(pow(m + 1, 2))] =
+        R[realLog(realNat(m + 1)) * tkL2adWeight(pow(m + 1, 2)) +
+          realLog(realNat(m + 1)) * tkL2adWeight(pow(m + 1, 2)) +
+          realLog(realNat(m + 1)) * tkL2adWeight(pow(m + 1, 2))] by ring
+    rw e at bound
+    exact bound
+  . have zeros : ∀ n ∈ ℕ, n < M → tkL2adPowerTerms(m + 1)(n) = R[0]
+      intros n nIn _
+      have nNat := nat.omega.backward with nIn
+      rw (tkL2adPowerTerms.value at m + 1, n with nIn)
+      apply tkL2adPowerValue.low
+      intro high
+      obtain ⟨isPrime, _⟩ := high
+      exact prime with isPrime
+    have vanish := tkQpartial.zero at tkL2adPowerTerms(m + 1), M with sequence
+    rw (vanish with zeros)
+    linarith
+
+-- Section: The entire L-function of the expansion over the characters
+-- tkQentireL(N, χ) takes the values of L̃(·, χ), and its logarithmic
+-- derivative is L̃′/L̃.
+theorem tkL2ad.tkQentireL.value (N : Nat, χ s : Set)
+  requires positive : 1 ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ complexCarrier
+  shows tkQentireL(N, χ)(s) = entireL(N, χ, s)
+proof
+  by_cases principal : χ = principalCharacter(N)
+  . rw [principal, tkQentireL.principal, (principalLFunctionOneMap.apply with
+      hs), (entireL.principal with hs)]
+  . have values := DirichletCharacter.function with character
+    rw [(tkQentireL.other with principal), (LFunctionMap.value with values, hs),
+      (entireL.of_not_principal with values, hs, principal)]
+
+theorem tkL2ad.tkQentireL.logDeriv (N : Nat, χ s : Set)
+  requires positive : 1 ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ complexCarrier
+  shows logDeriv(tkQentireL(N, χ), complexCarrier, s) =
+    logDerivEntireL(N, χ, s)
+proof
+  have positiveN : (1:N) ≤ N by arith
+  have holomorphicQ := tkQentireL.holomorphic with positive, character
+  have holomorphicL := entireLMap.holomorphic with positiveN, character
+  have whole : complexCarrier ⊆ complexCarrier
+    exact Subset.reflexive at complexCarrier
+  have agree : ∀ z ∈ complexCarrier, tkQentireL(N, χ)(z) = entireLMap(N, χ)(z)
+    intros z hz
+    rw [(tkL2ad.tkQentireL.value with positive, character, hz),
+      (entireLMap.apply with hz)]
+  have derivative := tkKcomplexDeriv.agree with holomorphicQ, holomorphicL,
+    whole, hs, agree
+  unfold logDeriv
+  unfold logDerivEntireL
+  rw [derivative, (tkL2ad.tkQentireL.value with positive, character, hs)]
+
+-- s ↦ Σ_{χ ∈ J} (−L̃′/L̃)(s, χ) (the terms χ(1)⁻¹ (−h′/h)(s, χ)).
+defgraph tkL2adLogSum (N : Nat, J : Set) (s ∈ complexCarrier) :
+    complexCarrier :=
+  complexFamilySum(tkQlogTerms(N, integerOne, s), J)
+requires positive : 1 ≤ N
+requires subset : J ⊆ dirichletCharacters(N)
+requires finite : Finite(J)
+proof
+  have ring := complexes.comm_ring
+  have integer : integerOne ∈ ℤ by typecheck
+  have weights := tkQlogTerms.function at N, integerOne, s with positive,
+    integer, member
+  have restricted := restrict.domain_function with weights, subset
+  unfold complexFamilySum
+  rw (finiteRingSum.restrict_weights with subset, weights)
+  exact finiteRingSum.closed with ring, finite, restricted
+
+-- The finite sets J of characters with tkL2adLogSum holomorphic on V.
+def tkL2adHolomorphicParts (N : Nat, V : Set) : Set :=
+  { J ∈ 𝒫(dirichletCharacters(N)) | Finite(J) ∧
+    HolomorphicOn(tkL2adLogSum(N, J), V) }
+
+-- On an open V where no L̃(·, χ) vanishes, Σ_χ (−L̃′/L̃)(·, χ) is
+-- holomorphic.
+theorem tkL2adLogSum.holomorphic (N : Nat, V : Set)
+  requires positive : 1 ≤ N
+  requires isOpen : ComplexOpen(V)
+  requires nonzero : ∀ χ ∈ dirichletCharacters(N), ∀ s ∈ V,
+    tkQentireL(N, χ)(s) ≠ ℂ[0]
+  shows HolomorphicOn(tkL2adLogSum(N, dirichletCharacters(N)), V)
+proof
+  have ring := complexes.comm_ring
+  have integer : integerOne ∈ ℤ by typecheck
+  have NPositive : 0 < N by arith
+  have finiteAll := dirichletCharacters.finite with NPositive
+  have inside := ComplexOpen.subset with isOpen
+  have emptySub : ∅ ⊆ dirichletCharacters(N)
+    intros x hx
+    exfalso
+    exact set.empty with hx
+  have zero := complexZero.member
+  have base : ∅ ∈ tkL2adHolomorphicParts(N, V)
+    apply tkL2adHolomorphicParts.membership.backward
+    have finiteE := Finite.empty
+    refine ⟨(powerset.membership_iff.backward with emptySub), finiteE, ?_⟩
+    apply HolomorphicOn.const_formula with isOpen, zero
+    intros w hw
+    have wC := inside with w, hw
+    have weights := tkQlogTerms.function at N, integerOne, w with positive,
+      integer, wC
+    have restricted := restrict.domain_function with weights, emptySub
+    rw (tkL2adLogSum.value with positive, emptySub, finiteE, wC)
+    unfold complexFamilySum
+    rw [(finiteRingSum.restrict_weights with emptySub, weights),
+      (finiteRingSum.empty with ring, restricted)]
+  have step : ∀ J ⊆ dirichletCharacters(N), Finite(J) →
+      ∀ b ∈ dirichletCharacters(N), b ∉ J →
+      J ∈ tkL2adHolomorphicParts(N, V) → J ∪ {b} ∈ tkL2adHolomorphicParts(N, V)
+    intros J sub finJ b bI bNot good
+    obtain ⟨_, _, holomorphicJ⟩ :=
+      tkL2adHolomorphicParts.membership.forward with good
+    have kEq : J ∪ {b} = insert(b, J)
+      unfold insert
+      exact union2.commutative at J, {b}
+    have finK := Finite.union with finJ, (Finite.singleton at b)
+    rw kEq at finK
+    rw kEq
+    have kSub : insert(b, J) ⊆ dirichletCharacters(N)
+      intros x hx
+      cases (insert.membership.forward with hx) with isB | inJ
+      . rw isB
+        exact bI
+      . exact sub with x, inJ
+    have character := dirichletCharacters.membership.forward with bI
+    obtain ⟨termHolomorphic, termValue⟩ := tkQlogDerivFn.holomorphic with
+      positive, character, integer
+    have inNonzero : V ⊆ nonzeroSet(tkQentireL(N, b))
+      intros w hw
+      have wC := inside with w, hw
+      have nz := nonzero with b, bI, w, hw
+      exact ⟨wC, nz⟩
+    have termV := HolomorphicOn.mono with termHolomorphic, isOpen, inNonzero
+    have negV := HolomorphicOn.neg with termV
+    have termCopy := termV
+    obtain ⟨_, termValues, _⟩ := termCopy
+    apply tkL2adHolomorphicParts.membership.backward
+    refine ⟨(powerset.membership_iff.backward with kSub), finK, ?_⟩
+    apply HolomorphicOn.add_formula with holomorphicJ, negV
+    intros w hw
+    have wC := inside with w, hw
+    have wV := inNonzero with w, hw
+    have weights := tkQlogTerms.function at N, integerOne, w with positive,
+      integer, wC
+    have χa := DirichletCharacter.value with character, integer
+    have inverse := complexInv.member with χa
+    have log := tkQentireL.logDeriv_member with positive, character, wC
+    rw [(tkL2adLogSum.value with positive, kSub, finK, wC),
+      (tkL2adLogSum.value with positive, sub, finJ, wC),
+      (complexFunctionNeg.value with termValues, hw), (termValue with w, wV)]
+    unfold complexFamilySum
+    rw [(tkKcomplexSum.insert with finJ, weights, kSub, bNot),
+      (finiteRingSum.restrict_weights at J, dirichletCharacters(N),
+      complexCarrier, complexAdd, complexZero, complexNeg, complexMul,
+      complexOne, tkQlogTerms(N, integerOne, w) with sub, weights),
+      (tkQlogTerms.value with positive, integer, wC, bI)]
+    have restricted := restrict.domain_function with weights, sub
+    have partJ := finiteRingSum.closed with ring, finJ, restricted
+    ring
+  have all := Finite.induction with base, step
+  have member := all with dirichletCharacters(N),
+    (Subset.reflexive at dirichletCharacters(N)), finiteAll
+  obtain ⟨_, _, result⟩ := tkL2adHolomorphicParts.membership.forward with
+    member
+  exact result
+
+-- The finite sets J of characters with |Σ_{χ ∈ J} (−h′/h)(s, χ)| ≤ |J| B.
+def tkL2adBoundedParts (N : Nat, s : Set, B : Real) : Set :=
+  { J ∈ 𝒫(dirichletCharacters(N)) | Finite(J) ∧
+    complexAbs(complexFamilySum(tkQlogTerms(N, integerOne, s), J)) ≤ R[realNat(cardinality(J)) * B] }
+
+-- |Σ_χ (−L̃′/L̃)(s, χ)| ≤ φ(N) B when every |L̃′/L̃(s, χ)| ≤ B.
+theorem tkL2adLogSum.abs_le (N : Nat, s : Set, B : Real)
+  requires positive : 1 ≤ N
+  requires hs : s ∈ complexCarrier
+  requires bound : ∀ χ ∈ dirichletCharacters(N),
+    complexAbs(logDeriv(tkQentireL(N, χ), complexCarrier, s)) ≤ B
+  shows complexAbs(tkL2adLogSum(N, dirichletCharacters(N))(s)) ≤
+    R[realNat(totient(N)) * B]
+proof
+  have ring := complexes.comm_ring
+  have integer : integerOne ∈ ℤ by typecheck
+  have NPositive : 0 < N by arith
+  have finiteAll := dirichletCharacters.finite with NPositive
+  have weights := tkQlogTerms.function at N, integerOne, s with positive,
+    integer, hs
+  have emptySub : ∅ ⊆ dirichletCharacters(N)
+    intros x hx
+    exfalso
+    exact set.empty with hx
+  have base : ∅ ∈ tkL2adBoundedParts(N, s, B)
+    apply tkL2adBoundedParts.membership.backward
+    have finiteE := Finite.empty
+    refine ⟨(powerset.membership_iff.backward with emptySub), finiteE, ?_⟩
+    have restricted := restrict.domain_function with weights, emptySub
+    unfold complexFamilySum
+    rw [(finiteRingSum.restrict_weights with emptySub, weights),
+      (finiteRingSum.empty with ring, restricted), cardinality.empty,
+      realNat.zero, complexAbs.zero]
+    have z : R[(0:R) * B] = (0:R) by ring
+    rw z
+    linarith
+  have step : ∀ J ⊆ dirichletCharacters(N), Finite(J) →
+      ∀ b ∈ dirichletCharacters(N), b ∉ J →
+      J ∈ tkL2adBoundedParts(N, s, B) → J ∪ {b} ∈ tkL2adBoundedParts(N, s, B)
+    intros J sub finJ b bI bNot good
+    obtain ⟨_, _, boundJ⟩ := tkL2adBoundedParts.membership.forward with good
+    have size := cardinality.union_singleton with finJ, bNot
+    have kEq : J ∪ {b} = insert(b, J)
+      unfold insert
+      exact union2.commutative at J, {b}
+    have finK := Finite.union with finJ, (Finite.singleton at b)
+    rw kEq at finK
+    rw kEq at size
+    rw kEq
+    have kSub : insert(b, J) ⊆ dirichletCharacters(N)
+      intros x hx
+      cases (insert.membership.forward with hx) with isB | inJ
+      . rw isB
+        exact bI
+      . exact sub with x, inJ
+    have character := dirichletCharacters.membership.forward with bI
+    have log := tkQentireL.logDeriv_member with positive, character, hs
+    have restricted := restrict.domain_function with weights, sub
+    have partJ := finiteRingSum.closed with ring, finJ, restricted
+    have oneValue := DirichletCharacter.one with character
+    have oneIn : ℂ[1] ∈ ℂ by typecheck
+    have inverseOne : complexInv(ℂ[1]) = ℂ[1] by
+      have square : ℂ[1 * 1] = ℂ[1] by ring
+      exact complexInv.unique with oneIn, oneIn, square
+    have termB := bound with b, bI
+    apply tkL2adBoundedParts.membership.backward
+    refine ⟨(powerset.membership_iff.backward with kSub), finK, ?_⟩
+    unfold complexFamilySum at boundJ
+    rw (finiteRingSum.restrict_weights at J, dirichletCharacters(N),
+      complexCarrier, complexAdd, complexZero, complexNeg, complexMul,
+      complexOne, tkQlogTerms(N, integerOne, s) with sub, weights) at boundJ
+    unfold complexFamilySum
+    rw [(tkKcomplexSum.insert with finJ, weights, kSub, bNot),
+      (tkQlogTerms.value with positive, integer, hs, bI), oneValue,
+      inverseOne, size, realNat.add, realNat.one]
+    have e : ℂ[1 * -logDeriv(tkQentireL(N, b), complexCarrier, s)] =
+        ℂ[-logDeriv(tkQentireL(N, b), complexCarrier, s)] by ring
+    rw e
+    have negIn : ℂ[-logDeriv(tkQentireL(N, b), complexCarrier, s)] ∈ ℂ by
+      typecheck
+    have triangle := complexAbs.triangle with partJ, negIn
+    rw (complexAbs.neg with log) at triangle
+    have expand : R[R[realNat(cardinality(J)) + 1] * B] =
+        R[realNat(cardinality(J)) * B + B] by ring
+    rw expand
+    linarith
+  have all := Finite.induction with base, step
+  have member := all with dirichletCharacters(N),
+    (Subset.reflexive at dirichletCharacters(N)), finiteAll
+  obtain ⟨_, _, result⟩ := tkL2adBoundedParts.membership.forward with member
+  have count := dirichletCharacters.cardinality with NPositive
+  have countEq := cardinality.eq_of_has with count
+  rw countEq at result
+  have all2 : dirichletCharacters(N) ⊆ dirichletCharacters(N)
+    exact Subset.reflexive at dirichletCharacters(N)
+  rw (tkL2adLogSum.value with positive, all2, finiteAll, hs)
+  exact result
+
+-- From H |L̃′(s)| < |L̃(s)|: L̃(s) ≠ 0 and |L̃′/L̃(s)| ≤ 1/H.
+theorem tkL2ad.logDeriv.abs_le (N : Nat, χ s : Set, H : Real)
+  requires positive : 1 ≤ N
+  requires character : DirichletCharacter(N, χ)
+  requires hs : s ∈ complexCarrier
+  requires positiveH : (0:R) < H
+  requires strict : R[H * complexAbs(complexDeriv(entireLMap(N, χ), complexCarrier)(s))] < complexAbs(entireL(N, χ, s))
+  shows tkQentireL(N, χ)(s) ≠ ℂ[0] ∧
+    complexAbs(logDeriv(tkQentireL(N, χ), complexCarrier, s)) ≤
+      realInvValue(H)
+proof
+  have positiveN : (1:N) ≤ N by arith
+  have holomorphic := entireLMap.holomorphic with positiveN, character
+  have dIn := complexDeriv.closed at entireLMap(N, χ), complexCarrier, s with
+    holomorphic, hs
+  have lIn := entireL.member with character, hs
+  have dNonneg := complexAbs.nonnegative with dIn
+  rw ← (complexDeriv.value with holomorphic, hs) at dNonneg
+  rw ← (complexDeriv.value with holomorphic, hs) at dIn
+  have hNonneg : (0:R) ≤ H by linarith
+  have hdNonneg := realLe.mul_left_of_nonnegative with dNonneg, hNonneg
+  have z0 : R[H * (0:R)] = (0:R) by ring
+  have lPositive : (0:R) < complexAbs(entireL(N, χ, s)) by linarith
+  have lNonzero : entireL(N, χ, s) ≠ ℂ[0]
+    intro zero
+    rw [zero, complexAbs.zero] at lPositive
+    linarith
+  have value := tkL2ad.tkQentireL.value with positive, character, hs
+  refine ⟨?_, ?_⟩
+  . rw value
+    exact lNonzero
+  . rw (tkL2ad.tkQentireL.logDeriv with positive, character, hs)
+    unfold logDerivEntireL
+    unfold complexDiv
+    have inverse := complexInv.member with lIn
+    rw [(complexAbs.mul with dIn, inverse), (complexInv.abs with lIn,
+      lNonzero)]
+    have bNonzero : complexAbs(entireL(N, χ, s)) ≠ (0:R) by linarith
+    have cancel := realDiv.mul_left at (1:R), complexAbs(entireL(N, χ, s)) with bNonzero
+    have hNonzero : H ≠ (0:R) by linarith
+    have hCancel := realInvValue.mul_right at H with hNonzero
+    have hInvPositive := realInvValue.positive at H with positiveH
+    by_contra big
+    have more : realInvValue(H) < R[complexAbs(complexDeriv(entireLMap(N, χ), complexCarrier)(s)) *
+        R[(1:R) / complexAbs(entireL(N, χ, s))]] by linarith
+    have scaled := realLess.mul_left_of_positive at realInvValue(H),
+      R[complexAbs(complexDeriv(entireLMap(N, χ), complexCarrier)(s)) * R[(1:R) / complexAbs(entireL(N, χ, s))]], H with more,
+      positiveH
+    have scaled2 := realLess.mul_left_of_positive at R[H * realInvValue(H)],
+      R[H * R[complexAbs(complexDeriv(entireLMap(N, χ), complexCarrier)(s)) * R[(1:R) / complexAbs(entireL(N, χ, s))]]],
+      complexAbs(entireL(N, χ, s)) with scaled, lPositive
+    have e1 : R[complexAbs(entireL(N, χ, s)) * R[H * R[complexAbs(complexDeriv(entireLMap(N, χ), complexCarrier)(s)) *
+        R[(1:R) / complexAbs(entireL(N, χ, s))]]]] = R[R[H * complexAbs(complexDeriv(entireLMap(N, χ), complexCarrier)(s))] *
+        R[complexAbs(entireL(N, χ, s)) * R[(1:R) / complexAbs(entireL(N, χ, s))]]] by ring
+    rw [e1, cancel, hCancel] at scaled2
+    have e2 : R[complexAbs(entireL(N, χ, s)) * (1:R)] = complexAbs(entireL(N, χ, s)) by ring
+    have e3 : R[R[H * complexAbs(complexDeriv(entireLMap(N, χ), complexCarrier)(s))] * (1:R)] =
+        R[H * complexAbs(complexDeriv(entireLMap(N, χ), complexCarrier)(s))] by ring
+    linarith
+
+-- z ↦ 1 + z.
+defgraph tkL2adShift (z ∈ complexCarrier) : complexCarrier := ℂ[1 + z]
+proof
+  typecheck
+
+-- F(z) = (1 − z Σ_χ L̃′/L̃(1 + z, χ))/φ(N), written with the terms
+-- −L̃′/L̃ of tkL2adLogSum.
+defgraph tkL2adResidueF (N : Nat) (z ∈ complexCarrier) : complexCarrier :=
+  ℂ[complexOfReal(realInvValue(realNat(totient(N)))) * (1 + z * tkL2adLogSum(N, dirichletCharacters(N))(ℂ[1 + z]))]
+requires positive : 1 ≤ N
+proof
+  have NPositive : 0 < N by arith
+  have finiteAll := dirichletCharacters.finite with NPositive
+  have all : dirichletCharacters(N) ⊆ dirichletCharacters(N)
+    exact Subset.reflexive at dirichletCharacters(N)
+  have shifted : ℂ[1 + z] ∈ ℂ by typecheck
+  have logSum := tkL2adLogSum.closed at N, dirichletCharacters(N), ℂ[1 + z]
+    with positive, all, finiteAll, shifted
+  have inverse := realInvValue.real at realNat(totient(N))
+  typecheck
+
+-- F(0) = 1/φ(N).
+theorem tkL2adResidueF.zero (N : Nat)
+  requires positive : 1 ≤ N
+  shows tkL2adResidueF(N)(ℂ[0]) = complexOfReal(realInvValue(realNat(totient(N))))
+proof
+  have zero : ℂ[0] ∈ ℂ by typecheck
+  have NPositive : 0 < N by arith
+  have finiteAll := dirichletCharacters.finite with NPositive
+  have all : dirichletCharacters(N) ⊆ dirichletCharacters(N)
+    exact Subset.reflexive at dirichletCharacters(N)
+  have shifted : ℂ[1 + 0] ∈ ℂ by typecheck
+  have logSum := tkL2adLogSum.closed at N, dirichletCharacters(N), ℂ[1 + 0]
+    with positive, all, finiteAll, shifted
+  have inverse := realInvValue.real at realNat(totient(N))
+  rw (tkL2adResidueF.value with positive, zero)
+  ring
+
+-- If H |L̃′(s, χ)| < |L̃(s, χ)| on |s − 1| ≤ H for every χ, then F is
+-- holomorphic on |z| < H.
+theorem tkL2adResidueF.holomorphic (N : Nat, H : Real)
+  requires positive : 1 ≤ N
+  requires positiveH : (0:R) < H
+  requires strict : ∀ χ ∈ dirichletCharacters(N), ∀ s ∈ complexCarrier,
+    complexAbs(ℂ[s - 1]) ≤ H → R[H * complexAbs(complexDeriv(entireLMap(N, χ), complexCarrier)(s))] < complexAbs(entireL(N, χ, s))
+  shows HolomorphicOn(tkL2adResidueF(N), complexDisk(ℂ[0], H))
+proof
+  have zeroIn : ℂ[0] ∈ ℂ by typecheck
+  have oneIn : ℂ[1] ∈ ℂ by typecheck
+  have HReal : H ∈ ℝ by typecheck
+  have openU := complexDisk.open at ℂ[0], H with zeroIn, HReal
+  have openV := complexDisk.open at ℂ[1], H with oneIn, HReal
+  have insideU := ComplexOpen.subset with openU
+  have nonvanishing : ∀ χ ∈ dirichletCharacters(N),
+      ∀ s ∈ complexDisk(ℂ[1], H), tkQentireL(N, χ)(s) ≠ ℂ[0]
+    intros χ χIn s sV
+    obtain ⟨sC, near⟩ := complexDisk.membership.forward with sV
+    have character := dirichletCharacters.membership.forward with χIn
+    have nearLe : complexAbs(ℂ[s - 1]) ≤ H by linarith
+    have strictS := strict with χ, χIn, s, sC, nearLe
+    obtain ⟨nonzero, _⟩ := tkL2ad.logDeriv.abs_le with positive, character,
+      sC, positiveH, strictS
+    exact nonzero
+  have logHol := tkL2adLogSum.holomorphic with positive, openV, nonvanishing
+  have constHol := HolomorphicOn.const with openU, oneIn
+  have idHol := HolomorphicOn.id with openU
+  have constCopy := constHol
+  obtain ⟨_, constValues, _⟩ := constCopy
+  have idCopy := idHol
+  obtain ⟨_, idValues, _⟩ := idCopy
+  have shiftHol : HolomorphicOn(tkL2adShift, complexDisk(ℂ[0], H))
+    apply HolomorphicOn.add_formula with constHol, idHol
+    intros z hz
+    have zC := insideU with z, hz
+    rw [(tkL2adShift.value with zC), (complexFunctionConst.value with oneIn,
+      hz), (complexFunctionId.value with insideU, hz)]
+  have maps : ∀ z ∈ complexDisk(ℂ[0], H),
+      tkL2adShift(z) ∈ complexDisk(ℂ[1], H)
+    intros z hz
+    obtain ⟨zC, near⟩ := complexDisk.membership.forward with hz
+    rw (tkL2adShift.value with zC)
+    apply complexDisk.membership.backward
+    have shifted : ℂ[1 + z] ∈ ℂ by typecheck
+    have e1 : ℂ[ℂ[1 + z] - 1] = ℂ[z - 0] by ring
+    rw e1
+    exact ⟨shifted, near⟩
+  have compHol := HolomorphicOn.comp with shiftHol, logHol, maps
+  have productHol := HolomorphicOn.mul with idHol, compHol
+  have compCopy := compHol
+  obtain ⟨_, compValues, _⟩ := compCopy
+  have inverse := realInvValue.real at realNat(totient(N))
+  have cIn : complexOfReal(realInvValue(realNat(totient(N)))) ∈ ℂ by typecheck
+  apply HolomorphicOn.affine_formula with productHol, cIn, cIn
+  intros z hz
+  have zC := insideU with z, hz
+  have composed : ∀ w ∈ complexDisk(ℂ[0], H),
+      tkL2adLogSum(N, dirichletCharacters(N))(tkL2adShift(w)) ∈ complexCarrier
+    intros w hw
+    have logCopy := logHol
+    obtain ⟨_, logValues, _⟩ := logCopy
+    exact logValues with tkL2adShift(w), (maps with w, hw)
+  rw [(tkL2adResidueF.value with positive, zC),
+    (complexFunctionMul.value with idValues, compValues, hz),
+    (complexFunctionId.value with insideU, hz),
+    (complexFunctionComp.value with composed, hz), (tkL2adShift.value with zC)]
+  have NPositive : 0 < N by arith
+  have finiteAll := dirichletCharacters.finite with NPositive
+  have all : dirichletCharacters(N) ⊆ dirichletCharacters(N)
+    exact Subset.reflexive at dirichletCharacters(N)
+  have shifted : ℂ[1 + z] ∈ ℂ by typecheck
+  have logSum := tkL2adLogSum.closed at N, dirichletCharacters(N), ℂ[1 + z]
+    with positive, all, finiteAll, shifted
+  ring
+
+-- |F(z)| ≤ 2 for 2|z| ≤ H, under the same zero-free hypothesis.
+theorem tkL2adResidueF.abs_le (N : Nat, H : Real, z : Set)
+  requires positive : 1 ≤ N
+  requires positiveH : (0:R) < H
+  requires strict : ∀ χ ∈ dirichletCharacters(N), ∀ s ∈ complexCarrier,
+    complexAbs(ℂ[s - 1]) ≤ H → R[H * complexAbs(complexDeriv(entireLMap(N, χ), complexCarrier)(s))] < complexAbs(entireL(N, χ, s))
+  requires hz : z ∈ complexCarrier
+  requires small : R[2 * complexAbs(z)] ≤ H
+  shows complexAbs(tkL2adResidueF(N)(z)) ≤ (2:R)
+proof
+  have shifted : ℂ[1 + z] ∈ ℂ by typecheck
+  have aNonneg := complexAbs.nonnegative with hz
+  have near : complexAbs(ℂ[ℂ[1 + z] - 1]) ≤ H
+    have e : ℂ[ℂ[1 + z] - 1] = z by ring
+    rw e
+    linarith
+  have termBound : ∀ χ ∈ dirichletCharacters(N),
+      complexAbs(logDeriv(tkQentireL(N, χ), complexCarrier, ℂ[1 + z])) ≤
+        realInvValue(H)
+    intros χ χIn
+    have character := dirichletCharacters.membership.forward with χIn
+    have strictS := strict with χ, χIn, ℂ[1 + z], shifted, near
+    obtain ⟨_, bound⟩ := tkL2ad.logDeriv.abs_le with positive, character,
+      shifted, positiveH, strictS
+    exact bound
+  have sumBound := tkL2adLogSum.abs_le with positive, shifted, termBound
+  have NPositive : 0 < N by arith
+  have finiteAll := dirichletCharacters.finite with NPositive
+  have all : dirichletCharacters(N) ⊆ dirichletCharacters(N)
+    exact Subset.reflexive at dirichletCharacters(N)
+  have logSum := tkL2adLogSum.closed at N, dirichletCharacters(N), ℂ[1 + z]
+    with positive, all, finiteAll, shifted
+  have lsFunction := tkL2adLogSum.function at N, dirichletCharacters(N) with
+    positive, all, finiteAll
+  have logApp := FunctionBetween.apply_closed with lsFunction, shifted
+  have totientPositive := totient.positive at N with NPositive
+  have totientNonzero : totient(N) ≠ 0 by arith
+  have phiPositive := realNat.positive at totient(N) with totientNonzero
+  have phiOne : (1:N) ≤ totient(N) by arith
+  have phiOneR := realNat.one_le with phiOne
+  have phiNonzero : realNat(totient(N)) ≠ (0:R) by linarith
+  have phiInverse := realInvValue.mul_right at realNat(totient(N)) with phiNonzero
+  have iphiPositive := realInvValue.positive at realNat(totient(N)) with phiPositive
+  have iphiNonneg : (0:R) ≤ realInvValue(realNat(totient(N))) by linarith
+  have hNonzero : H ≠ (0:R) by linarith
+  have hInverse := realInvValue.mul_right at H with hNonzero
+  have hInvPositive := realInvValue.positive at H with positiveH
+  have cIn : complexOfReal(realInvValue(realNat(totient(N)))) ∈ ℂ by typecheck
+  have product : ℂ[z * tkL2adLogSum(N, dirichletCharacters(N))(ℂ[1 + z])] ∈ ℂ by typecheck
+  have oneIn : ℂ[1] ∈ ℂ by typecheck
+  have inner : ℂ[1 + z * tkL2adLogSum(N, dirichletCharacters(N))(ℂ[1 + z])] ∈ ℂ by typecheck
+  rw [(tkL2adResidueF.value with positive, hz), (complexAbs.mul with cIn,
+    inner), complexAbs.of_real, (abs.of_nonnegative with iphiNonneg)]
+  have triangle := complexAbs.triangle with oneIn, product
+  rw [complexAbs.one, (complexAbs.mul with hz, logApp)] at triangle
+  -- |z| |Σ| ≤ φ/2.
+  have m1 := realLe.mul_left_of_nonnegative at complexAbs(tkL2adLogSum(N, dirichletCharacters(N))(ℂ[1 + z])),
+    R[realNat(totient(N)) * realInvValue(H)], complexAbs(z) with sumBound, aNonneg
+  have phiH : (0:R) ≤ R[realNat(totient(N)) * realInvValue(H)]
+    have p := realLess.mul_left_of_positive at (0:R), realInvValue(H), realNat(totient(N))
+      with hInvPositive, phiPositive
+    have z0 : R[realNat(totient(N)) * (0:R)] = (0:R) by ring
+    linarith
+  have m2 := realLe.mul_right_of_nonnegative at R[2 * complexAbs(z)], H,
+    R[realNat(totient(N)) * realInvValue(H)] with small, phiH
+  have e2 : R[H * R[realNat(totient(N)) * realInvValue(H)]] =
+      R[realNat(totient(N)) * R[H * realInvValue(H)]] by ring
+  rw [e2, hInverse] at m2
+  have e3 : R[R[2 * complexAbs(z)] * R[realNat(totient(N)) * realInvValue(H)]] =
+      R[2 * R[complexAbs(z) * R[realNat(totient(N)) * realInvValue(H)]]] by ring
+  rw e3 at m2
+  have abHalf : R[2 * R[complexAbs(z) * complexAbs(tkL2adLogSum(N, dirichletCharacters(N))(ℂ[1 + z]))]] ≤ R[realNat(totient(N)) * (1:R)] by linarith
+  have m3 := realLe.mul_left_of_nonnegative at R[2 * R[complexAbs(z) * complexAbs(tkL2adLogSum(N, dirichletCharacters(N))(ℂ[1 + z]))]],
+    R[realNat(totient(N)) * (1:R)], realInvValue(realNat(totient(N))) with abHalf, iphiNonneg
+  have e4 : R[realInvValue(realNat(totient(N))) * R[realNat(totient(N)) * (1:R)]] = R[realNat(totient(N)) * realInvValue(realNat(totient(N)))] by ring
+  rw [e4, phiInverse] at m3
+  have m4 := realLe.mul_left_of_nonnegative at complexAbs(ℂ[1 +
+    z * tkL2adLogSum(N, dirichletCharacters(N))(ℂ[1 + z])]), R[1 + R[complexAbs(z) * complexAbs(tkL2adLogSum(N, dirichletCharacters(N))(ℂ[1 + z]))]], realInvValue(realNat(totient(N))) with triangle,
+    iphiNonneg
+  have e5 : R[realInvValue(realNat(totient(N))) * R[1 + R[complexAbs(z) * complexAbs(tkL2adLogSum(N, dirichletCharacters(N))(ℂ[1 + z]))]]] =
+      R[realInvValue(realNat(totient(N))) + R[realInvValue(realNat(totient(N))) * R[2 * R[complexAbs(z) * complexAbs(tkL2adLogSum(N, dirichletCharacters(N))(ℂ[1 + z]))]]] / 2] by ring
+  have iphiLe : realInvValue(realNat(totient(N))) ≤ (1:R)
+    have m5 := realLe.mul_right_of_nonnegative at (1:R), realNat(totient(N)), realInvValue(realNat(totient(N))) with
+      phiOneR, iphiNonneg
+    have e6 : R[(1:R) * realInvValue(realNat(totient(N)))] = realInvValue(realNat(totient(N))) by ring
+    linarith
+  linarith
+
+-- Σ Λ_1(n) n^(−1−z) = F(z)/z for re z > 0 (Λ_1: Λ on the class of 1).
+theorem tkL2adResidueF.series (N : Nat, z : Set)
+  requires positive : 1 ≤ N
+  requires hz : z ∈ complexCarrier
+  requires halfPlane : (0:R) < complexRe(z)
+  shows LSeriesHasSum(realCoefficients(residueClass(N, integerOne)),
+    ℂ[1 + z], complexDiv(tkL2adResidueF(N)(z), z))
+proof
+  have oneIn : ℂ[1] ∈ ℂ by typecheck
+  have shifted : ℂ[1 + z] ∈ ℂ by typecheck
+  have integer : integerOne ∈ ℤ by typecheck
+  have NInteger : integerOfNat(N) ∈ ℤ by typecheck
+  have unit := IntegerCoprime.one_left at integerOfNat(N) with NInteger
+  have reS := complexRe.add with oneIn, hz
+  rw complexRe.one at reS
+  have halfPlaneS : realOne < complexRe(ℂ[1 + z]) by linarith
+  have has := tkQLSeriesHasSum.residueClass at N, integerOne, ℂ[1 + z] with
+    positive, integer, unit, shifted, halfPlaneS
+  have NPositive : 0 < N by arith
+  have finiteAll := dirichletCharacters.finite with NPositive
+  have all : dirichletCharacters(N) ⊆ dirichletCharacters(N)
+    exact Subset.reflexive at dirichletCharacters(N)
+  have lsFunction := tkL2adLogSum.function at N, dirichletCharacters(N) with
+    positive, all, finiteAll
+  have logApp := FunctionBetween.apply_closed with lsFunction, shifted
+  rw ← (tkL2adLogSum.value with positive, all, finiteAll, shifted) at has
+  have e1 : ℂ[ℂ[1 + z] - 1] = z by ring
+  rw e1 at has
+  have totientPositive := totient.positive at N with NPositive
+  have totientNonzero : totient(N) ≠ 0 by arith
+  have phiPositive := realNat.positive at totient(N) with totientNonzero
+  have phiNonzero : realNat(totient(N)) ≠ (0:R) by linarith
+  rw ← (complexOfReal.inv with phiNonzero) at has
+  have zNonzero : z ≠ ℂ[0]
+    intro zero
+    rw zero at halfPlane
+    have re0 := complexOfReal.re at (0:R)
+    rw complexOfReal.zero at re0
+    linarith
+  have cancel := complexInv.mul_cancel with hz, zNonzero
+  have zInv := complexInv.member with hz
+  have inverse := realInvValue.real at realNat(totient(N))
+  have cIn : complexOfReal(realInvValue(realNat(totient(N)))) ∈ ℂ by typecheck
+  have target : complexDiv(tkL2adResidueF(N)(z), z) =
+      ℂ[complexOfReal(realInvValue(realNat(totient(N)))) * (tkL2adLogSum(N, dirichletCharacters(N))(ℂ[1 + z]) + complexInv(z))]
+    unfold complexDiv
+    rw (tkL2adResidueF.value with positive, hz)
+    linear_combination (complexOfReal(realInvValue(realNat(totient(N)))) * tkL2adLogSum(N, dirichletCharacters(N))(ℂ[1 + z])) * cancel
+  rw target
+  exact has
+
+-- The radius 2η with η² W = 1: for large W, 2η < E and
+-- 0 < W^A (2η)^(2A+1) ≤ 1.
+theorem tkL2ad.window.radius (A : Nat, E : Real)
+  requires positiveE : (0:R) < E
+  shows ∃ W₀ ∈ ℝ, ∀ W ∈ ℝ, W₀ ≤ W → ∀ η ∈ ℝ, (0:R) < η →
+    R[η * η * W] = (1:R) → R[2 * η] < E ∧
+    (0:R) < R[W ^ A * R[R[2 * η] ^ (A + A + 1)]] ∧ R[W ^ A * R[R[2 * η] ^ (A + A + 1)]] ≤ (1:R)
+proof
+  have fourOne : (1:R) ≤ (4:R) by linarith
+  have gOne := realPow.one_le at (4:R), A with fourOne
+  rw tkL2ad.realPow_monoid at gOne
+  have eePositive := realLess.mul_left_of_positive at (0:R), E, E with
+    positiveE, positiveE
+  have e0 : R[E * (0:R)] = (0:R) by ring
+  have eeNonzero : R[E * E] ≠ (0:R) by linarith
+  have eeInverse := realInvValue.mul_right at R[E * E] with eeNonzero
+  have eePos : (0:R) < R[E * E] by linarith
+  have iEPositive := realInvValue.positive at R[E * E] with eePos
+  have w0Real : R[4 * (R[(4:R) ^ A] * R[(4:R) ^ A]) + 4 * realInvValue(R[E * E]) + 1] ∈ ℝ by typecheck
+  witness R[4 * (R[(4:R) ^ A] * R[(4:R) ^ A]) + 4 * realInvValue(R[E * E]) + 1]
+  refine ⟨w0Real, ?_⟩
+  intros W WReal big η ηReal ηPositive ηSq
+  have ggNonneg := realMulValue.square_nonnegative at R[(4:R) ^ A]
+  have WPositive : (0:R) < W by linarith
+  have tPositive : (0:R) < R[2 * η] by linarith
+  have tSq : R[R[R[2 * η] * R[2 * η]] * W] = (4:R)
+    have e : R[R[R[2 * η] * R[2 * η]] * W] = R[4 * R[η * η * W]] by ring
+    rw [e, ηSq]
+    ring
+  -- 2η < E.
+  have radius : R[2 * η] < E
+    by_contra notLess
+    have le : E ≤ R[2 * η] by linarith
+    have eNonneg : (0:R) ≤ E by linarith
+    have tNonneg : (0:R) ≤ R[2 * η] by linarith
+    have m1 := realLe.mul_left_of_nonnegative at E, R[2 * η], E with le, eNonneg
+    have m2 := realLe.mul_right_of_nonnegative at E, R[2 * η], R[2 * η] with le, tNonneg
+    have m3 : R[E * E] ≤ R[R[2 * η] * R[2 * η]] by linarith
+    have wNonneg : (0:R) ≤ W by linarith
+    have m4 := realLe.mul_right_of_nonnegative at R[E * E], R[R[2 * η] * R[2 * η]], W
+      with m3, wNonneg
+    have wBig : R[4 * realInvValue(R[E * E])] < W by linarith
+    have m5 := realLess.mul_left_of_positive at R[4 * realInvValue(R[E * E])], W, R[E * E] with
+      wBig, eePos
+    have e5 : R[R[E * E] * R[4 * realInvValue(R[E * E])]] = R[4 * R[R[E * E] * realInvValue(R[E * E])]] by ring
+    rw [e5, eeInverse] at m5
+    have e6 : R[R[E * E] * W] = R[R[E * E] * W] by ring
+    linarith
+  -- W^A (2η)^(2A+1) = 4^A · 2η.
+  have split : R[R[2 * η] ^ (A + A + 1)] = R[R[R[R[2 * η] ^ A] * R[R[2 * η] ^ A]] * R[2 * η]]
+    rw [tkL2ad.monoidPow_add, tkL2ad.monoidPow_add]
+    ring
+  have m1 := realPow.mul at R[W * R[2 * η]], R[2 * η], A
+  have m2 := realPow.mul at W, R[2 * η], A
+  rw [tkL2ad.realPow_monoid, tkL2ad.realPow_monoid,
+    tkL2ad.realPow_monoid] at m1
+  rw tkL2ad.realPow_monoid at m2
+  have four : R[R[W * R[2 * η]] * R[2 * η]] = (4:R)
+    have e : R[R[W * R[2 * η]] * R[2 * η]] = R[R[R[2 * η] * R[2 * η]] * W] by ring
+    rw [e, tSq]
+  rw four at m1
+  have value : R[W ^ A * R[R[2 * η] ^ (A + A + 1)]] = R[R[(4:R) ^ A] * R[2 * η]]
+    rw [split, m1, m2, tkL2ad.realPow_monoid]
+    rw tkL2ad.realPow_monoid
+    ring
+  rw value
+  have gPositive : (0:R) < R[(4:R) ^ A] by linarith
+  have gt := realLess.mul_left_of_positive at (0:R), R[2 * η], R[(4:R) ^ A] with tPositive,
+    gPositive
+  have g0 : R[R[(4:R) ^ A] * (0:R)] = (0:R) by ring
+  refine ⟨radius, ?_, ?_⟩
+  . linarith
+  . by_contra notLe
+    have big1 : (1:R) < R[R[(4:R) ^ A] * R[2 * η]] by linarith
+    have gtPositive : (0:R) < R[R[(4:R) ^ A] * R[2 * η]] by linarith
+    have sq := realLess.mul_left_of_positive at (1:R), R[R[(4:R) ^ A] * R[2 * η]],
+      R[R[(4:R) ^ A] * R[2 * η]] with big1, gtPositive
+    have sqW := realLess.mul_right_of_positive at R[R[R[(4:R) ^ A] * R[2 * η]] * (1:R)],
+      R[R[R[(4:R) ^ A] * R[2 * η]] * R[R[(4:R) ^ A] * R[2 * η]]], W with sq, WPositive
+    have e7 : R[R[R[R[(4:R) ^ A] * R[2 * η]] * R[R[(4:R) ^ A] * R[2 * η]]] * W] =
+        R[(R[(4:R) ^ A] * R[(4:R) ^ A]) * R[R[R[2 * η] * R[2 * η]] * W]] by ring
+    rw [e7, tSq] at sqW
+    have e8 : R[R[R[R[(4:R) ^ A] * R[2 * η]] * (1:R)] * W] = R[R[R[(4:R) ^ A] * R[2 * η]] * W] by ring
+    rw e8 at sqW
+    have m6 := realLess.mul_right_of_positive at (1:R), R[R[(4:R) ^ A] * R[2 * η]], W
+      with big1, WPositive
+    have e9 : R[(1:R) * W] = W by ring
+    have e10 : R[R[R[(4:R) ^ A] * R[(4:R) ^ A]] * (4:R)] = R[4 * (R[(4:R) ^ A] * R[(4:R) ^ A])] by ring
+    linarith
+
+-- Section: The analytic steps
+-- Section: The Cauchy estimate
+-- Maximum modulus at the center: g holomorphic on |z| < s, 0 < ρ < s and
+-- |g| ≤ B on |z| = ρ give |g(0)| ≤ B.
+theorem tkL2ad.disk.center_le (g s ρ : Set, B : Real)
+  requires values : ComplexValuedOn(g, complexCarrier)
+  requires hs : s ∈ ℝ
+  requires holomorphic : HolomorphicOn(g, complexDisk(ℂ[0], s))
+  requires hρ : ρ ∈ ℝ
+  requires positive : R[0] < ρ
+  requires less : relates(realLess, ρ, s)
+  requires bound : ∀ z ∈ ℂ, complexAbs(z) = ρ → complexAbs(g(z)) ≤ B
+  shows complexAbs(g(ℂ[0])) ≤ B
+proof
+  have zeroIn : ℂ[0] ∈ ℂ by typecheck
+  have g0In := values with ℂ[0], zeroIn
+  by_contra big
+  have gap : (0:R) < R[complexAbs(g(ℂ[0])) - B] by linarith
+  have rr := realLess.mul_left_of_positive at (0:R), ρ, ρ with positive,
+    positive
+  have r0 : R[ρ * (0:R)] = (0:R) by ring
+  have rrPositive : (0:R) < R[ρ * ρ] by linarith
+  have rrNonzero : R[ρ * ρ] ≠ (0:R) by linarith
+  have rrInverse := realInvValue.mul_right at R[ρ * ρ] with rrNonzero
+  have rrInvPositive := realInvValue.positive at R[ρ * ρ] with rrPositive
+  have EPositive := realLess.mul_left_of_positive at (0:R),
+    realInvValue(R[ρ * ρ]), R[complexAbs(g(ℂ[0])) - B] with rrInvPositive, gap
+  have e0 : R[R[complexAbs(g(ℂ[0])) - B] * (0:R)] = (0:R) by ring
+  have EPos : (0:R) < R[R[complexAbs(g(ℂ[0])) - B] * realInvValue(R[ρ * ρ])] by linarith
+  apply tkL2s.circle.no_max at g, ℂ[0], s, ρ, R[R[complexAbs(g(ℂ[0])) - B] * realInvValue(R[ρ * ρ])] with values, zeroIn, hs,
+    holomorphic, hρ, positive, less, EPos
+  intros θ hθ
+  have typedθ : Real(θ) by exact hθ
+  have point := circlePath.member at ℂ[0], ρ, θ with zeroIn, hρ
+  have dist := circlePath.abs at ℂ[0], ρ, θ with zeroIn, hρ
+  have nonneg : R[0] ≤ ρ by linarith
+  rw (abs.of_nonnegative at ρ with nonneg) at dist
+  have e1 : ℂ[circlePath(ℂ[0], ρ)(θ) - 0] = circlePath(ℂ[0], ρ)(θ) by ring
+  rw e1 at dist
+  have onCircle := bound with circlePath(ℂ[0], ρ)(θ), point, dist
+  rw [dist, complexAbs.zero]
+  have e2 : R[R[R[complexAbs(g(ℂ[0])) - B] * realInvValue(R[ρ * ρ])] * (ρ * ρ)] = R[R[complexAbs(g(ℂ[0])) - B] * R[R[ρ * ρ] *
+      realInvValue(R[ρ * ρ])]] by ring
+  rw rrInverse at e2
+  have e3 : R[R[R[complexAbs(g(ℂ[0])) - B] * realInvValue(R[ρ * ρ])] * (R[0] * R[0])] = (0:R) by ring
+  have gc := values with circlePath(ℂ[0], ρ)(θ), point
+  have gcAbs : complexAbs(g(circlePath(ℂ[0], ρ)(θ))) ∈ ℝ by typecheck
+  have e4 : R[R[complexAbs(g(ℂ[0])) - B] * (1:R)] =
+      R[complexAbs(g(ℂ[0])) - B] by ring
+  linarith
+
+-- The weight Ω(z) = exp(Uz − 2 + (κ/4)(1 + κz)²) (κ = √W in the source).
+defgraph tkL2adLin (κ : Real) (z ∈ complexCarrier) : complexCarrier := ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z]
+proof
+  typecheck
+
+defgraph tkL2adAff (U : Real) (z ∈ complexCarrier) : complexCarrier :=
+  ℂ[complexOfReal(U) * z - complexOfReal((2:R))]
+proof
+  typecheck
+
+defgraph tkL2adOmega (U κ : Real) (z ∈ complexCarrier) : complexCarrier :=
+  complexExp(ℂ[complexOfReal(U) * z + complexOfReal(R[κ / 4]) * (ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z] * ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z]) - complexOfReal((2:R))])
+proof
+  have q : ℂ[complexOfReal(U) * z + complexOfReal(R[κ / 4]) * (ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z] * ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z]) - complexOfReal((2:R))] ∈ ℂ by typecheck
+  exact complexExp.member with q
+
+-- Ω is holomorphic on every open set.
+theorem tkL2adOmega.holomorphic (U κ : Real, V : Set)
+  requires isOpen : ComplexOpen(V)
+  shows HolomorphicOn(tkL2adOmega(U, κ), V)
+proof
+  have inside := ComplexOpen.subset with isOpen
+  have cKIn : complexOfReal(κ) ∈ ℂ by typecheck
+  have c1In : complexOfReal((1:R)) ∈ ℂ by typecheck
+  have cUIn : complexOfReal(U) ∈ ℂ by typecheck
+  have cK4In : complexOfReal(R[κ / 4]) ∈ ℂ by typecheck
+  have neg2 : ℂ[-complexOfReal((2:R))] ∈ ℂ by typecheck
+  have idH := HolomorphicOn.id with isOpen
+  have idCopy := idH
+  obtain ⟨_, idValues, _⟩ := idCopy
+  have linH : HolomorphicOn(tkL2adLin(κ), V)
+    apply HolomorphicOn.affine_formula with idH, cKIn, c1In
+    intros z hz
+    have zC := inside with z, hz
+    rw [(tkL2adLin.value with zC), (complexFunctionId.value with inside, hz)]
+    ring
+  have linCopy := linH
+  obtain ⟨_, linValues, _⟩ := linCopy
+  have sqH := HolomorphicOn.mul with linH, linH
+  have constH := HolomorphicOn.const with isOpen, cK4In
+  have quadH := HolomorphicOn.mul with constH, sqH
+  have affH : HolomorphicOn(tkL2adAff(U), V)
+    apply HolomorphicOn.affine_formula with idH, cUIn, neg2
+    intros z hz
+    have zC := inside with z, hz
+    rw [(tkL2adAff.value with zC), (complexFunctionId.value with inside, hz)]
+    ring
+  have quadCopy := quadH
+  obtain ⟨_, quadValues, _⟩ := quadCopy
+  have affCopy := affH
+  obtain ⟨_, affValues, _⟩ := affCopy
+  have sqCopy := sqH
+  obtain ⟨_, sqValues, _⟩ := sqCopy
+  have constCopy := constH
+  obtain ⟨_, constValues, _⟩ := constCopy
+  have qH := HolomorphicOn.add with affH, quadH
+  have qCopy := qH
+  obtain ⟨_, qValues, _⟩ := qCopy
+  apply HolomorphicOn.exp_formula with qH
+  intros z hz
+  have zC := inside with z, hz
+  rw [(tkL2adOmega.value with zC), (complexFunctionAdd.value with affValues,
+    quadValues, hz), (tkL2adAff.value with zC), (complexFunctionMul.value with
+    constValues, sqValues, hz), (complexFunctionConst.value with cK4In, hz),
+    (complexFunctionMul.value with linValues, linValues, hz),
+    (tkL2adLin.value with zC)]
+  have inner : ℂ[complexOfReal(U) * z + complexOfReal(R[κ / 4]) * (ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z] * ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z]) - complexOfReal((2:R))] =
+      ℂ[ℂ[complexOfReal(U) * z - complexOfReal((2:R))] + complexOfReal(R[κ / 4]) * (ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z] * ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z])] by ring
+  rw inner
+
+-- |Ω(z)| = exp(U x + (κ/4)((1 + κx)² − κ²y²) − 2), z = x + iy.
+theorem tkL2adOmega.abs (U κ : Real, z : Set)
+  requires hz : z ∈ complexCarrier
+  shows complexAbs(tkL2adOmega(U, κ)(z)) = realExp(R[U * complexRe(z) + κ / 4 * ((1 + κ * complexRe(z)) * (1 + κ * complexRe(z)) - κ * complexIm(z) * (κ * complexIm(z))) - 2])
+proof
+  have cKIn : complexOfReal(κ) ∈ ℂ by typecheck
+  have c1In : complexOfReal((1:R)) ∈ ℂ by typecheck
+  have c2In : complexOfReal((2:R)) ∈ ℂ by typecheck
+  have cUIn : complexOfReal(U) ∈ ℂ by typecheck
+  have cK4In : complexOfReal(R[κ / 4]) ∈ ℂ by typecheck
+  have kzIn : ℂ[complexOfReal(κ) * z] ∈ ℂ by typecheck
+  have linIn : ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z] ∈ ℂ by typecheck
+  have sqIn : ℂ[ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z] * ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z]] ∈ ℂ by typecheck
+  have p1In : ℂ[complexOfReal(U) * z] ∈ ℂ by typecheck
+  have p2In : ℂ[complexOfReal(R[κ / 4]) * (ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z] * ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z])] ∈ ℂ by typecheck
+  have sumIn : ℂ[complexOfReal(U) * z + complexOfReal(R[κ / 4]) * (ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z] * ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z])] ∈ ℂ by typecheck
+  have qIn : ℂ[complexOfReal(U) * z + complexOfReal(R[κ / 4]) * (ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z] * ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z]) - complexOfReal((2:R))] ∈ ℂ by typecheck
+  have reQ : complexRe(ℂ[complexOfReal(U) * z + complexOfReal(R[κ / 4]) * (ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z] * ℂ[complexOfReal((1:R)) + complexOfReal(κ) * z]) - complexOfReal((2:R))]) = R[U * complexRe(z) + κ / 4 * ((1 + κ * complexRe(z)) * (1 + κ * complexRe(z)) - κ * complexIm(z) * (κ * complexIm(z))) - 2]
+    rw [(complexRe.sub with sumIn, c2In), (complexRe.add with p1In, p2In),
+      (complexRe.mul with cUIn, hz), (complexRe.mul with cK4In, sqIn),
+      (complexRe.mul with linIn, linIn), (complexIm.mul with linIn, linIn),
+      (complexRe.add with c1In, kzIn), (complexIm.add with c1In, kzIn),
+      (complexRe.mul with cKIn, hz), (complexIm.mul with cKIn, hz)]
+    rw [complexOfReal.re, complexOfReal.re, complexOfReal.re,
+      complexOfReal.re, complexOfReal.re, complexOfReal.im, complexOfReal.im,
+      complexOfReal.im, complexOfReal.im]
+    ring
+  rw [(tkL2adOmega.value with hz), (complexExp.abs with qIn), reQ]
+
+-- Section: The low part Σ_{log n < U} a(n) n^(−1−z)
+-- a(n) when log n < U, and 0 otherwise.
+def tkL2adCutValue (a : Set, U : Real, n : Nat) : Set :=
+  ⋃({ w ∈ ℝ | (realLog(realNat(n)) < U ∧ w = a(n)) ∨
+    (¬(realLog(realNat(n)) < U) ∧ w = realZero) })
+
+theorem tkL2adCutValue.below (a : Set, U : Real, n : Nat)
+  requires real : a(n) ∈ ℝ
+  requires below : realLog(realNat(n)) < U
+  shows tkL2adCutValue(a, U, n) = a(n)
+proof
+  unfold tkL2adCutValue
+  apply union.of_unique
+  . refine ⟨real, ?_⟩
+    left
+    exact ⟨below, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨_, yValue⟩ | ⟨notBelow, _⟩
+    . exact yValue
+    . exfalso
+      exact notBelow with below
+
+theorem tkL2adCutValue.above (a : Set, U : Real, n : Nat)
+  requires above : ¬(realLog(realNat(n)) < U)
+  shows tkL2adCutValue(a, U, n) = realZero
+proof
+  have zero : realZero ∈ ℝ by typecheck
+  unfold tkL2adCutValue
+  apply union.of_unique
+  . refine ⟨zero, ?_⟩
+    right
+    exact ⟨above, rfl⟩
+  . intros y hy
+    obtain ⟨_, alternatives⟩ := hy
+    rcases alternatives with ⟨below, _⟩ | ⟨_, yValue⟩
+    . exfalso
+      exact above with below
+    . exact yValue
+
+-- The cut value is a real between 0 and a(n).
+theorem tkL2adCutValue.bounds (a : Set, U : Real, n : Nat)
+  requires sequence : RealSequence(a)
+  requires nonneg : ∀ k ∈ ℕ, (0:R) ≤ a(k)
+  shows tkL2adCutValue(a, U, n) ∈ ℝ ∧ (0:R) ≤ tkL2adCutValue(a, U, n) ∧
+    tkL2adCutValue(a, U, n) ≤ a(n)
+proof
+  have index : n ∈ ℕ by typecheck
+  have real := FunctionBetween.apply_closed with sequence, index
+  have aNonneg := nonneg with n, index
+  by_cases below : realLog(realNat(n)) < U
+  . rw (tkL2adCutValue.below with real, below)
+    refine ⟨real, aNonneg, ?_⟩
+    linarith
+  . rw (tkL2adCutValue.above with below)
+    have zero : realZero ∈ ℝ by typecheck
+    refine ⟨zero, ?_, ?_⟩
+    . linarith
+    . linarith
+
+defgraph tkL2adLow (a : Set, U : Real) (n ∈ ℕ) : ℝ := tkL2adCutValue(a, U, n)
+requires sequence : RealSequence(a)
+proof
+  have nNat := nat.omega.backward with member
+  have real := FunctionBetween.apply_closed with sequence, member
+  by_cases below : realLog(realNat(n)) < U
+  . rw (tkL2adCutValue.below with real, below)
+    exact real
+  . rw (tkL2adCutValue.above with below)
+    typecheck
+
+-- The coefficients of the low part, as a function ℕ → ℂ.
+theorem tkL2adLow.coefficients (a : Set, U : Real)
+  requires sequence : RealSequence(a)
+  shows FunctionBetween(realCoefficients(tkL2adLow(a, U)), ℕ, complexCarrier)
+proof
+  have low := tkL2adLow.function at a, U with sequence
+  apply realCoefficients.maps
+  intros n nIn
+  have value := FunctionBetween.apply_closed with low, nIn
+  typecheck
+
+-- The series of the low part converges absolutely everywhere (finitely
+-- many terms are nonzero).
+theorem tkL2adLow.summable (a : Set, U : Real, s : Set)
+  requires sequence : RealSequence(a)
+  requires hs : s ∈ complexCarrier
+  shows LSeriesSummable(realCoefficients(tkL2adLow(a, U)), s)
+proof
+  obtain ⟨K, KNat, big⟩ := Real.below_natural at realExp(U)
+  have values := tkL2adLow.coefficients at a, U with sequence
+  have terms := lseriesTerms.function at realCoefficients(tkL2adLow(a, U)), s with values, hs
+  have cseq : ComplexSequence(lseriesTerms(realCoefficients(tkL2adLow(a, U)), s)) by exact terms
+  have absSeq := complexAbsSequence.function at lseriesTerms(realCoefficients(tkL2adLow(a, U)), s) with cseq
+  have zeros : ∀ n ∈ ℕ, K ≤ n →
+      complexAbsSequence(lseriesTerms(realCoefficients(tkL2adLow(a, U)), s))[n] = (0:R)
+    intros n nIn later
+    have nNat := nat.omega.backward with nIn
+    have next : n + 1 ∈ ℕ by typecheck
+    have nextLe : K ≤ n + 1 by arith
+    have kLe := realNat.le_of_natural_le with nextLe
+    have positive : 1 ≤ n + 1 by arith
+    have nOne := realNat.one_le with positive
+    have nPos : R[0] < realNat(n + 1) by linarith
+    have expLog := realLog.exp at realNat(n + 1) with nPos
+    have above : ¬(realLog(realNat(n + 1)) < U)
+      intro below
+      have expLess := realExp.strictly_increasing with below
+      rw expLog at expLess
+      linarith
+    rw [(complexAbsSequence.value with cseq, nIn),
+      (lseriesTerms.abs with values, hs), (realCoefficients.eval with next),
+      (tkL2adLow.value with sequence, next), (tkL2adCutValue.above with above),
+      complexAbs.of_real]
+    have absZero : abs(realZero) = (0:R) by
+      have z : R[0] ≤ realZero by linarith
+      exact abs.of_nonnegative with z
+    rw absZero
+    ring
+  have sums := SumsTo.of_eventually_zero at complexAbsSequence(lseriesTerms(
+    realCoefficients(tkL2adLow(a, U)), s)), K with absSeq, zeros
+  have summable := SumsTo.summable with sums
+  unfold LSeriesSummable
+  exact ⟨cseq, summable⟩
+
+-- S(z) = Σ_{log n < U} a(n) n^(−1−z) as a function on ℂ.
+defgraph tkL2adLowSum (a : Set, U : Real) (z ∈ complexCarrier) :
+    complexCarrier := LSeries(realCoefficients(tkL2adLow(a, U)), ℂ[1 + z])
+proof
+  exact LSeries.value_member at realCoefficients(tkL2adLow(a, U)), ℂ[1 + z]
+
+-- S is holomorphic on every disk about 0.
+theorem tkL2adLowSum.holomorphic (a : Set, U r : Real)
+  requires sequence : RealSequence(a)
+  shows HolomorphicOn(tkL2adLowSum(a, U), complexDisk(ℂ[0], r))
+proof
+  have values := tkL2adLow.coefficients at a, U with sequence
+  have abscissa : AbscissaAtMost(realCoefficients(tkL2adLow(a, U)), R[-r])
+    intros Y YReal above
+    have point : complexOfReal(Y) ∈ ℂ by typecheck
+    exact tkL2adLow.summable at a, U, complexOfReal(Y) with sequence, point
+  have seriesHol := LSeriesMap.holomorphic with values, abscissa
+  have zeroIn : ℂ[0] ∈ ℂ by typecheck
+  have oneIn : ℂ[1] ∈ ℂ by typecheck
+  have rReal : r ∈ ℝ by typecheck
+  have openU := complexDisk.open at ℂ[0], r with zeroIn, rReal
+  have insideU := ComplexOpen.subset with openU
+  have constHol := HolomorphicOn.const with openU, oneIn
+  have idHol := HolomorphicOn.id with openU
+  have shiftHol : HolomorphicOn(tkL2adShift, complexDisk(ℂ[0], r))
+    apply HolomorphicOn.add_formula with constHol, idHol
+    intros z hz
+    have zC := insideU with z, hz
+    rw [(tkL2adShift.value with zC), (complexFunctionConst.value with oneIn,
+      hz), (complexFunctionId.value with insideU, hz)]
+  have maps : ∀ z ∈ complexDisk(ℂ[0], r), tkL2adShift(z) ∈ rightHalfPlane(R[-r])
+    intros z hz
+    obtain ⟨zC, near⟩ := complexDisk.membership.forward with hz
+    have e0 : ℂ[z - 0] = z by ring
+    rw e0 at near
+    have reLe := complexAbs.re_le at z with zC
+    have lower := abs.upper_neg at complexRe(z)
+    rw (tkL2adShift.value with zC)
+    apply rightHalfPlane.membership.backward
+    have shifted : ℂ[1 + z] ∈ ℂ by typecheck
+    have reS := complexRe.add with oneIn, zC
+    rw complexRe.one at reS
+    refine ⟨shifted, ?_⟩
+    rw reS
+    linarith
+  have compHol := HolomorphicOn.comp with shiftHol, seriesHol, maps
+  apply HolomorphicOn.congr with compHol
+  intros z hz
+  have zC := insideU with z, hz
+  have shifted : ℂ[1 + z] ∈ ℂ by typecheck
+  have seriesCopy := seriesHol
+  obtain ⟨_, seriesValues, _⟩ := seriesCopy
+  have composed : ∀ w ∈ complexDisk(ℂ[0], r),
+      LSeriesMap(realCoefficients(tkL2adLow(a, U)))(tkL2adShift(w)) ∈ complexCarrier
+    intros w hw
+    exact seriesValues with tkL2adShift(w), (maps with w, hw)
+  rw [(complexFunctionComp.value with composed, hz), (tkL2adShift.value with
+    zC), (LSeriesMap.apply with values, shifted), (tkL2adLowSum.value with zC)]
+
+-- A complex series dominated termwise by a real sequence with partial sums
+-- at most B has |sum| ≤ B.
+theorem tkL2ad.complexSum.abs_le (u v S : Set, B : Real)
+  requires sums : ComplexSumsTo(u, S)
+  requires sequence : RealSequence(v)
+  requires bound : ∀ k ∈ ℕ, complexAbs(u(k)) ≤ v(k)
+  requires partial : ∀ N ∈ ℕ, realPartialSum(v, N) ≤ B
+  shows complexAbs(S) ≤ B
+proof
+  have sumsCopy := sums
+  obtain ⟨cseq, _⟩ := sumsCopy
+  have nonneg : NonnegativeTerms(v)
+    intros k kIn
+    have uk := FunctionBetween.apply_closed with cseq, kIn
+    have absNonneg := complexAbs.nonnegative with uk
+    have le := bound with k, kIn
+    have vk := FunctionBetween.apply_closed with sequence, kIn
+    have bridge := realLe.characterization at realZero, v(k)
+    have zeroLe : realZero ≤ v(k) by linarith
+    exact bridge.forward with zeroLe
+  have summable := tkKSummable.of_partial_bound at v, B with sequence, nonneg,
+    partial
+  obtain ⟨A, AReal, vSums⟩ := summable
+  have absLe := cldDComplexSumsTo.abs_le with sums, vSums, nonneg, bound
+  have aLe : A ≤ B
+    by_contra big
+    have gap : (0:R) < R[A - B] by linarith
+    obtain ⟨N0, N0In, close⟩ := SumsTo.eventually_close at v, A, R[A - B] with
+      vSums, gap
+    have N0Nat := nat.omega.backward with N0In
+    have refl : N0 ≤ N0 by arith
+    have near := close with N0, N0In, refl
+    have partN := partial with N0, N0In
+    linarith
+  have sIn := ComplexSumsTo.member with sums
+  have sAbs : complexAbs(S) ∈ ℝ by typecheck
+  linarith
+
+-- n^(−1−x) ≤ n^(−1−σ) e^E when (σ − x) log n ≤ E.
+theorem tkL2ad.rpow.shift_le (n : Nat, x σ E : Real)
+  requires positive : 1 ≤ n
+  requires bound : R[realLog(realNat(n)) * (σ - x)] ≤ E
+  shows realRpow(realNat(n), R[-R[1 + x]]) ≤
+    R[realRpow(realNat(n), R[-R[1 + σ]]) * realExp(E)]
+proof
+  have xOne := realNat.one_le with positive
+  have xPos : R[0] < realNat(n) by linarith
+  have split := realRpow.add at realNat(n), R[-R[1 + σ]], R[σ - x] with xPos
+  have expo : R[R[-R[1 + σ]] + R[σ - x]] = R[-R[1 + x]] by ring
+  rw expo at split
+  have rPos := realRpow.positive at realNat(n), R[σ - x]
+  have logR := realRpow.log at realNat(n), R[σ - x] with xPos
+  have expLog := realLog.exp at realRpow(realNat(n), R[σ - x]) with rPos
+  rw logR at expLog
+  have mono := realExp.le_iff at R[R[σ - x] * realLog(realNat(n))], E
+  have comm : R[R[σ - x] * realLog(realNat(n))] = R[realLog(realNat(n)) * (σ - x)] by ring
+  have le : R[R[σ - x] * realLog(realNat(n))] ≤ E by linarith
+  have expLe := mono.backward with le
+  rw expLog at expLe
+  have basePos := realRpow.positive at realNat(n), R[-R[1 + σ]]
+  have baseNonneg : (0:R) ≤ realRpow(realNat(n), R[-R[1 + σ]]) by linarith
+  have scaled := realLe.mul_left_of_nonnegative at realRpow(realNat(n), R[σ - x]),
+    realExp(E), realRpow(realNat(n), R[-R[1 + σ]]) with expLe, baseNonneg
+  rw ← split at scaled
+  exact scaled
+
+-- The real terms a(k + 1)(k + 1)^(−1−D).
+defgraph tkL2adTermsAt (a : Set, D : Real) (k ∈ ℕ) : ℝ :=
+  R[a(k + 1) * realRpow(realNat(k + 1), R[-R[1 + D]])]
+requires sequence : RealSequence(a)
+proof
+  have kNat := nat.omega.backward with member
+  have next : k + 1 ∈ ℕ by typecheck
+  have value := FunctionBetween.apply_closed with sequence, next
+  have power := realRpow.real at realNat(k + 1), R[-R[1 + D]]
+  typecheck
+
+-- For a ≥ 0 and real D: Σ_{k<N} a(k + 1)(k + 1)^(−1−D) ≤ |Σ a(n) n^(−1−D)|.
+theorem tkL2ad.series.partial_le (a S : Set, D : Real)
+  requires sequence : RealSequence(a)
+  requires nonneg : ∀ n ∈ ℕ, (0:R) ≤ a(n)
+  requires series : LSeriesHasSum(realCoefficients(a), ℂ[1 + complexOfReal(D)], S)
+  shows ∀ N ∈ ℕ, realPartialSum(tkL2adTermsAt(a, D), N) ≤ complexAbs(S)
+proof
+  have values : FunctionBetween(realCoefficients(a), ℕ, complexCarrier)
+    apply realCoefficients.maps
+    intros n nIn
+    have real := FunctionBetween.apply_closed with sequence, nIn
+    typecheck
+  have hs : ℂ[1 + complexOfReal(D)] ∈ ℂ by typecheck
+  obtain ⟨_, sums⟩ := series
+  have terms := lseriesTerms.function at realCoefficients(a), ℂ[1 + complexOfReal(D)] with values, hs
+  have cseq : ComplexSequence(lseriesTerms(realCoefficients(a), ℂ[1 + complexOfReal(D)])) by exact terms
+  have reSums := ComplexSumsTo.re with sums
+  have reSeq := complexSequenceX.function at lseriesTerms(realCoefficients(a), ℂ[1 + complexOfReal(D)]) with cseq
+  have atSeq := tkL2adTermsAt.function at a, D with sequence
+  have negS : ℂ[-ℂ[1 + complexOfReal(D)]] = complexOfReal(R[-R[1 + D]])
+    rw [complexOfReal.neg, complexOfReal.add, complexOfReal.one]
+  have same : ∀ k ∈ ℕ, complexSequenceX(lseriesTerms(realCoefficients(a), ℂ[1 + complexOfReal(D)]))(k) = tkL2adTermsAt(a, D)(k)
+    intros k kIn
+    have kNat := nat.omega.backward with kIn
+    have next : k + 1 ∈ ℕ by typecheck
+    have termIn := FunctionBetween.apply_closed with terms, kIn
+    have aReal := FunctionBetween.apply_closed with sequence, next
+    rw [(complexSequenceX.value with cseq, kIn), (complexRe.x with termIn),
+      (lseriesTerms.apply with values, hs), (realCoefficients.eval with next),
+      negS, realCpow.of_real, ← complexOfReal.mul, complexOfReal.re,
+      (tkL2adTermsAt.value with sequence, kIn)]
+  have atNonneg : ∀ k ∈ ℕ, (0:R) ≤ tkL2adTermsAt(a, D)(k)
+    intros k kIn
+    have kNat := nat.omega.backward with kIn
+    have next : k + 1 ∈ ℕ by typecheck
+    have aNonneg := nonneg with k + 1, next
+    have rPos := realRpow.positive at realNat(k + 1), R[-R[1 + D]]
+    have rNonneg : (0:R) ≤ realRpow(realNat(k + 1), R[-R[1 + D]]) by linarith
+    have product := realLe.mul_left_of_nonnegative at (0:R),
+      realRpow(realNat(k + 1), R[-R[1 + D]]), a(k + 1) with rNonneg, aNonneg
+    have z0 : R[a(k + 1) * (0:R)] = (0:R) by ring
+    rw (tkL2adTermsAt.value with sequence, kIn)
+    linarith
+  have reNonneg : NonnegativeTerms(complexSequenceX(lseriesTerms(realCoefficients(a), ℂ[1 + complexOfReal(D)])))
+    intros k kIn
+    have bridge := realLe.characterization at realZero,
+      complexSequenceX(lseriesTerms(realCoefficients(a), ℂ[1 + complexOfReal(D)]))(k)
+    rw (same with k, kIn)
+    have le := atNonneg with k, kIn
+    have le0 : realZero ≤ tkL2adTermsAt(a, D)(k) by linarith
+    rw ← (same with k, kIn)
+    apply bridge.forward
+    rw (same with k, kIn)
+    exact le0
+  have sIn := ComplexSumsTo.member with sums
+  have reLe := complexAbs.re_le at S with sIn
+  have reUpper := abs.upper at complexRe(S)
+  intros N NIn
+  have NNat := nat.omega.backward with NIn
+  have pointwise : ∀ k ∈ ℕ, k < N →
+      (tkL2adTermsAt(a, D)[k]:R) ≤ (complexSequenceX(lseriesTerms(realCoefficients(a), ℂ[1 + complexOfReal(D)]))[k]:R)
+    intros k kIn _
+    rw (same with k, kIn)
+    have atReal := FunctionBetween.apply_closed with atSeq, kIn
+    linarith
+  have mono := realPartialSum.monotone_prefix at tkL2adTermsAt(a, D),
+    complexSequenceX(lseriesTerms(realCoefficients(a), ℂ[1 + complexOfReal(D)])), N with atSeq, reSeq, pointwise
+  have partial := SumsTo.partial_le at complexSequenceX(lseriesTerms(realCoefficients(a), ℂ[1 + complexOfReal(D)])), complexRe(S), N
+    with reSums, reNonneg
+  linarith
+
+-- On |z| = η (η² W = 1): |Ω(z)| e^E = 1 for E = 2 − (U + τ) x,
+-- τ = (W/2)(1 + Wηx), x = re z.
+theorem tkL2ad.circle.exponent (U W η : Real, z : Set)
+  requires etaSq : R[η * η * W] = (1:R)
+  requires hz : z ∈ complexCarrier
+  requires onCircle : complexAbs(z) = η
+  shows R[complexAbs(tkL2adOmega(U, R[W * η])(z)) * realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)])] = (1:R)
+proof
+  have parts := tkL2s.abs_sq_parts at z with hz
+  rw onCircle at parts
+  rw (tkL2adOmega.abs at U, R[W * η], z with hz)
+  have sum := realExp.add at R[U * complexRe(z) + R[W * η] / 4 * ((1 + R[W * η] * complexRe(z)) * (1 + R[W * η] * complexRe(z)) - R[W * η] * complexIm(z) * (R[W * η] * complexIm(z))) - 2], R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]
+  have zero : R[R[U * complexRe(z) + R[W * η] / 4 * ((1 + R[W * η] * complexRe(z)) * (1 + R[W * η] * complexRe(z)) - R[W * η] * complexIm(z) * (R[W * η] * complexIm(z))) - 2] + R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]] = (0:R) by
+    linear_combination (W * complexRe(z) / 2 + W * W * η * complexRe(z) * complexRe(z) / 2 -
+      W * η * (1 + η * η * W) / 4) * etaSq +
+      (W * W * W * η * η * η / 4) * parts
+  rw [zero, realExp.zero] at sum
+  linarith
+
+-- κ = Wη ≥ 1 and 1/U ≤ η.
+theorem tkL2ad.window.scales (W U η : Real)
+  requires positiveEta : (0:R) < η
+  requires etaSq : R[η * η * W] = (1:R)
+  requires sixteen : (16:R) ≤ W
+  requires lower : W ≤ U
+  shows (1:R) ≤ R[W * η] ∧ R[R[W * η] * R[W * η]] = W ∧
+    (0:R) < realInvValue(U) ∧ R[U * realInvValue(U)] = (1:R) ∧ realInvValue(U) ≤ η
+proof
+  have kk : R[R[W * η] * R[W * η]] = W
+    have e : R[R[W * η] * R[W * η]] = R[W * R[η * η * W]] by ring
+    rw [e, etaSq]
+    ring
+  have WPositive : (0:R) < W by linarith
+  have kPositive := realLess.mul_left_of_positive at (0:R), η, W with
+    positiveEta, WPositive
+  have w0 : R[W * (0:R)] = (0:R) by ring
+  have kOne : (1:R) ≤ R[W * η]
+    by_contra small
+    have lt : R[W * η] < (1:R) by linarith
+    have kNonneg : (0:R) ≤ R[W * η] by linarith
+    have le : R[W * η] ≤ (1:R) by linarith
+    have m := realLe.mul_left_of_nonnegative at R[W * η], (1:R), R[W * η] with
+      le, kNonneg
+    have k1 : R[R[W * η] * (1:R)] = R[W * η] by ring
+    linarith
+  have UPositive : (0:R) < U by linarith
+  have UNonzero : U ≠ (0:R) by linarith
+  have inverse := realInvValue.mul_right at U with UNonzero
+  have dPositive := realInvValue.positive at U with UPositive
+  have etaNonneg : (0:R) ≤ η by linarith
+  have m1 := realLe.mul_right_of_nonnegative at W, U, η with lower, etaNonneg
+  have dNonneg : (0:R) ≤ realInvValue(U) by linarith
+  have m2 := realLe.mul_right_of_nonnegative at (1:R), R[U * η], realInvValue(U) with
+    (realLe.transitive with kOne, m1), dNonneg
+  have e2 : R[R[U * η] * realInvValue(U)] = R[η * R[U * realInvValue(U)]] by ring
+  rw [e2, inverse] at m2
+  have e3 : R[(1:R) * realInvValue(U)] = realInvValue(U) by ring
+  have e4 : R[η * (1:R)] = η by ring
+  refine ⟨kOne, kk, dPositive, inverse, ?_⟩
+  linarith
+
+-- Σ_{k<N} a(k + 1)(k + 1)^(−1−1/U) ≤ 2U, from the series at z = 1/U.
+theorem tkL2ad.window.dsum (a F : Set, W U η : Real)
+  requires sequence : RealSequence(a)
+  requires nonneg : ∀ n ∈ ℕ, (0:R) ≤ a(n)
+  requires positiveEta : (0:R) < η
+  requires etaSq : R[η * η * W] = (1:R)
+  requires sixteen : (16:R) ≤ W
+  requires lower : W ≤ U
+  requires values : ComplexValuedOn(F, complexCarrier)
+  requires bounded : ∀ z ∈ ℂ, complexAbs(z) ≤ η → complexAbs(F(z)) ≤ (2:R)
+  requires series : ∀ z ∈ ℂ, (0:R) < complexRe(z) → complexAbs(z) ≤ η →
+    LSeriesHasSum(realCoefficients(a), ℂ[1 + z], complexDiv(F(z), z))
+  shows ∀ N ∈ ℕ, realPartialSum(tkL2adTermsAt(a, realInvValue(U)), N) ≤ R[2 * U]
+proof
+  obtain ⟨_, _, dPositive, inverse, dLe⟩ := tkL2ad.window.scales at W, U, η
+    with positiveEta, etaSq, sixteen, lower
+  have cIn : complexOfReal(realInvValue(U)) ∈ ℂ by typecheck
+  have re := complexOfReal.re at realInvValue(U)
+  have reP : (0:R) < complexRe(complexOfReal(realInvValue(U))) by linarith
+  have dNonneg : (0:R) ≤ realInvValue(U) by linarith
+  have absD : complexAbs(complexOfReal(realInvValue(U))) = realInvValue(U)
+    rw [complexAbs.of_real, (abs.of_nonnegative with dNonneg)]
+  have small : complexAbs(complexOfReal(realInvValue(U))) ≤ η by linarith
+  have has := series with complexOfReal(realInvValue(U)), cIn, reP, small
+  have partial := tkL2ad.series.partial_le at a, complexDiv(F(complexOfReal(realInvValue(U))), complexOfReal(realInvValue(U))),
+    realInvValue(U) with sequence, nonneg, has
+  have fIn := values with complexOfReal(realInvValue(U)), cIn
+  have fBound := bounded with complexOfReal(realInvValue(U)), cIn, small
+  have cNonzero : complexOfReal(realInvValue(U)) ≠ ℂ[0]
+    intro zero
+    rw [zero, complexAbs.zero] at absD
+    linarith
+  have invIn := complexInv.member with cIn
+  have value : complexAbs(complexDiv(F(complexOfReal(realInvValue(U))), complexOfReal(realInvValue(U)))) =
+      R[complexAbs(F(complexOfReal(realInvValue(U)))) * R[(1:R) / realInvValue(U)]]
+    unfold complexDiv
+    rw [(complexAbs.mul with fIn, invIn), (complexInv.abs with cIn, cNonzero),
+      absD]
+  have dNonzero : realInvValue(U) ≠ (0:R) by linarith
+  have cancel := realDiv.mul_left at (1:R), realInvValue(U) with dNonzero
+  have recip : R[(1:R) / realInvValue(U)] = U by
+    linear_combination (-(R[(1:R) / realInvValue(U)])) * inverse + U * cancel
+  rw recip at value
+  have uNonneg : (0:R) ≤ U by linarith
+  have m := realLe.mul_right_of_nonnegative at complexAbs(F(complexOfReal(realInvValue(U)))), (2:R), U
+    with fBound, uNonneg
+  have atSeq := tkL2adTermsAt.function at a, realInvValue(U) with sequence
+  have divIn : complexDiv(F(complexOfReal(realInvValue(U))),
+      complexOfReal(realInvValue(U))) ∈ ℂ
+    unfold complexDiv
+    typecheck
+  have divAbs : complexAbs(complexDiv(F(complexOfReal(realInvValue(U))),
+    complexOfReal(realInvValue(U)))) ∈ ℝ by typecheck
+  intros N NIn
+  have NNat := nat.omega.backward with NIn
+  have pN := partial with N, NIn
+  have pReal := realPartialSum.real at tkL2adTermsAt(a, realInvValue(U)), N
+    with atSeq
+  linarith
+
+-- The scaled form: |u_k| ≤ c v_k and partial sums of v at most B give
+-- |sum| ≤ c B.
+theorem tkL2ad.complexSum.abs_le_scaled (u v S : Set, c B : Real)
+  requires sums : ComplexSumsTo(u, S)
+  requires sequence : RealSequence(v)
+  requires nonnegC : (0:R) ≤ c
+  requires bound : ∀ k ∈ ℕ, complexAbs(u(k)) ≤ R[c * v(k)]
+  requires partial : ∀ N ∈ ℕ, realPartialSum(v, N) ≤ B
+  shows complexAbs(S) ≤ R[c * B]
+proof
+  have constSeq := constantSequence.sequence at c
+  have scaledSeq := mulSequence.sequence with constSeq, sequence
+  have scaledBound : ∀ k ∈ ℕ, complexAbs(u(k)) ≤ mulSequence(constantSequence(c), v)(k)
+    intros k kIn
+    have kNat := nat.omega.backward with kIn
+    have vk := FunctionBetween.apply_closed with sequence, kIn
+    have cR : Real(constantSequence(c)(k)) by
+      rw (constantSequence.value at c, k)
+      typecheck
+    have vR : Real(v(k)) by typecheck
+    rw [(mulSequence.value with constSeq, sequence, cR, vR),
+      (constantSequence.value at c, k)]
+    exact bound with k, kIn
+  have scaledPartial : ∀ N ∈ ℕ, realPartialSum(mulSequence(constantSequence(c), v), N) ≤ R[c * B]
+    intros N NIn
+    have NNat := nat.omega.backward with NIn
+    have pN := partial with N, NIn
+    rw (realPartialSum.scale at v, N, c with sequence)
+    have pReal := realPartialSum.real at v, N with sequence
+    exact realLe.mul_left_of_nonnegative with pN, nonnegC
+  exact tkL2ad.complexSum.abs_le with sums, scaledSeq, scaledBound,
+    scaledPartial
+
+-- |c(k + 1)(k + 1)^(−1−z)| = c(k + 1)(k + 1)^(−1−x) for c ≥ 0, x = re z.
+theorem tkL2ad.terms.abs (c z : Set, k : Nat)
+  requires sequence : RealSequence(c)
+  requires nonneg : ∀ n ∈ ℕ, (0:R) ≤ c(n)
+  requires hz : z ∈ complexCarrier
+  shows complexAbs(lseriesTerms(realCoefficients(c), ℂ[1 + z])(k)) =
+    R[c(k + 1) * realRpow(realNat(k + 1), R[-R[1 + complexRe(z)]])]
+proof
+  have values : FunctionBetween(realCoefficients(c), ℕ, complexCarrier)
+    apply realCoefficients.maps
+    intros n nIn
+    have real := FunctionBetween.apply_closed with sequence, nIn
+    typecheck
+  have oneIn : ℂ[1] ∈ ℂ by typecheck
+  have hs : ℂ[1 + z] ∈ ℂ by typecheck
+  have next : k + 1 ∈ ℕ by typecheck
+  have cNonneg := nonneg with k + 1, next
+  have reS := complexRe.add with oneIn, hz
+  rw complexRe.one at reS
+  rw [(lseriesTerms.abs with values, hs), (realCoefficients.eval with next),
+    complexAbs.of_real, (abs.of_nonnegative with cNonneg), reS]
+
+-- Facts on the circle |z| = η: |x| ≤ η, 0 ≤ τ ≤ W, η ≤ 1, and the
+-- exponent E = 2 − Ux − τx with |Ω(z)| e^E = 1 (x = re z).
+theorem tkL2ad.circle.facts (W U η : Real, z : Set)
+  requires positiveEta : (0:R) < η
+  requires etaSq : R[η * η * W] = (1:R)
+  requires sixteen : (16:R) ≤ W
+  requires lower : W ≤ U
+  requires hz : z ∈ complexCarrier
+  requires onCircle : complexAbs(z) = η
+  shows R[-η] ≤ complexRe(z) ∧ complexRe(z) ≤ η ∧ (0:R) ≤ R[W * (1 + W * η * complexRe(z)) / 2] ∧ R[W * (1 + W * η * complexRe(z)) / 2] ≤ W ∧ η ≤ (1:R) ∧
+    R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)] = R[2 - U * complexRe(z) - R[W * (1 + W * η * complexRe(z)) / 2] * complexRe(z)] ∧
+    R[complexAbs(tkL2adOmega(U, R[W * η])(z)) * realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)])] = (1:R)
+proof
+  obtain ⟨kOne, kk, _, _, _⟩ := tkL2ad.window.scales at W, U, η with
+    positiveEta, etaSq, sixteen, lower
+  have reLe := complexAbs.re_le at z with hz
+  have up := abs.upper at complexRe(z)
+  have down := abs.upper_neg at complexRe(z)
+  rw onCircle at reLe
+  have kNonneg : (0:R) ≤ R[W * η] by linarith
+  have xUp : complexRe(z) ≤ η by linarith
+  have xDown : R[-η] ≤ complexRe(z) by linarith
+  have m1 := realLe.mul_left_of_nonnegative at complexRe(z), η, R[W * η] with xUp,
+    kNonneg
+  have m2 := realLe.mul_left_of_nonnegative at R[-η], complexRe(z), R[W * η] with
+    xDown, kNonneg
+  have kη : R[R[W * η] * η] = (1:R)
+    have e : R[R[W * η] * η] = R[η * η * W] by ring
+    rw [e, etaSq]
+  have kneg : R[R[W * η] * R[-η]] = R[-(1:R)] by
+    linear_combination (-1:R) * kη
+  have e3 : R[R[W * η] * complexRe(z)] = R[W * η * complexRe(z)] by ring
+  have etaOne : η ≤ (1:R)
+    have m3 := realLe.mul_right_of_nonnegative at (1:R), R[W * η], η with
+      kOne, (realLess.implies_le with positiveEta)
+    have e4 : R[(1:R) * η] = η by ring
+    linarith
+  have expo := tkL2ad.circle.exponent at U, W, η, z with etaSq, hz, onCircle
+  have shape : R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)] = R[2 - U * complexRe(z) - R[W * (1 + W * η * complexRe(z)) / 2] * complexRe(z)] by ring
+  have WNonneg : (0:R) ≤ W by linarith
+  have g1 : (0:R) ≤ R[1 + R[W * η] * complexRe(z)] by linarith
+  have g2 : R[1 + R[W * η] * complexRe(z)] ≤ (2:R) by linarith
+  have p1 := realLe.mul_left_of_nonnegative at (0:R), R[1 + R[W * η] * complexRe(z)],
+    W with g1, WNonneg
+  have p2 := realLe.mul_left_of_nonnegative at R[1 + R[W * η] * complexRe(z)], (2:R),
+    W with g2, WNonneg
+  have w0 : R[W * (0:R)] = (0:R) by ring
+  have w2 : R[W * (2:R)] = R[2 * W] by ring
+  refine ⟨xDown, xUp, ?_, ?_, etaOne, shape, expo⟩
+  . linarith
+  . linarith
+
+-- Case re z ≤ 1/U of the bound on the circle.
+theorem tkL2ad.circle.case_low (a b F : Set, W U η C : Real, z : Set)
+  requires sequence : RealSequence(a)
+  requires nonneg : ∀ n ∈ ℕ, (0:R) ≤ a(n)
+  requires bSequence : RealSequence(b)
+  requires bNonneg : ∀ n ∈ ℕ, (0:R) ≤ b(n)
+  requires positiveEta : (0:R) < η
+  requires etaSq : R[η * η * W] = (1:R)
+  requires sixteen : (16:R) ≤ W
+  requires lower : W ≤ U
+  requires values : ComplexValuedOn(F, complexCarrier)
+  requires bounded : ∀ z ∈ ℂ, complexAbs(z) ≤ η → complexAbs(F(z)) ≤ (2:R)
+  requires series : ∀ z ∈ ℂ, (0:R) < complexRe(z) → complexAbs(z) ≤ η →
+    LSeriesHasSum(realCoefficients(a), ℂ[1 + z], complexDiv(F(z), z))
+  requires window : ∀ n ∈ ℕ, U ≤ realLog(realNat(n)) →
+    realLog(realNat(n)) ≤ R[U + W] → a(n) ≤ b(n)
+  requires decay : ∀ N ∈ ℕ, realPartialSum(tkL2adDecayTerms(b), N) ≤ C
+  requires hz : z ∈ complexCarrier
+  requires onCircle : complexAbs(z) = η
+  requires low : complexRe(z) ≤ realInvValue(U)
+  shows R[complexAbs(ℂ[F(z) - z * tkL2adLowSum(a, U)(z)]) *
+    complexAbs(tkL2adOmega(U, R[W * η])(z))] ≤ R[2 + C + 2 * U]
+proof
+  obtain ⟨kOne, kk, dPositive, inverse, dLe⟩ := tkL2ad.window.scales at W, U,
+    η with positiveEta, etaSq, sixteen, lower
+  obtain ⟨xDown, xUp, tNonneg, tLe, etaOne, shape, expo⟩ :=
+    tkL2ad.circle.facts at W, U, η, z with positiveEta, etaSq, sixteen, lower,
+    hz, onCircle
+  have UPositive : (0:R) < U by linarith
+  have UNonneg : (0:R) ≤ U by linarith
+  have WNonneg : (0:R) ≤ W by linarith
+  have dNonneg : (0:R) ≤ realInvValue(U) by linarith
+  -- 1 − Ux ≥ 0 and E ≥ 1 − Ux.
+  have ux := realLe.mul_left_of_nonnegative at complexRe(z), realInvValue(U), U with low, UNonneg
+  have tx : R[R[W * (1 + W * η * complexRe(z)) / 2] * complexRe(z)] ≤ (1:R)
+    by_cases sign : complexRe(z) ≤ (0:R)
+    . have m := realLe.mul_left_of_nonnegative at complexRe(z), (0:R), R[W * (1 + W * η * complexRe(z)) / 2] with sign,
+        tNonneg
+      have z0 : R[R[W * (1 + W * η * complexRe(z)) / 2] * (0:R)] = (0:R) by ring
+      linarith
+    . have xNonneg : (0:R) ≤ complexRe(z) by linarith
+      have m1 := realLe.mul_right_of_nonnegative at R[W * (1 + W * η * complexRe(z)) / 2], W, complexRe(z) with tLe,
+        xNonneg
+      have m2 := realLe.mul_left_of_nonnegative at complexRe(z), realInvValue(U), W with low,
+        WNonneg
+      have m3 := realLe.mul_right_of_nonnegative at W, U, realInvValue(U) with lower,
+        dNonneg
+      linarith
+  have eLower : R[1 - U * complexRe(z)] ≤ R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)] by linarith
+  have eNonneg : (0:R) ≤ R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)] by linarith
+  -- |S(z)| ≤ e^E 2U.
+  have shifted : ℂ[1 + z] ∈ ℂ by typecheck
+  have lowSummable := tkL2adLow.summable at a, U, ℂ[1 + z] with sequence,
+    shifted
+  have lowSums := LSeries.of_summable with lowSummable
+  rw ← (tkL2adLowSum.value with hz) at lowSums
+  have atSeq := tkL2adTermsAt.function at a, realInvValue(U) with sequence
+  have dsum := tkL2ad.window.dsum at a, F, W, U, η with sequence, nonneg,
+    positiveEta, etaSq, sixteen, lower, values, bounded, series
+  have expPositive := realExp.positive at R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]
+  have expNonneg : (0:R) ≤ realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) by linarith
+  have lowSeq := tkL2adLow.function at a, U with sequence
+  have lowNonneg : ∀ n ∈ ℕ, (0:R) ≤ tkL2adLow(a, U)(n)
+    intros n nIn
+    have nNat := nat.omega.backward with nIn
+    obtain ⟨_, cutNonneg, _⟩ := tkL2adCutValue.bounds at a, U, n with sequence,
+      nonneg
+    rw (tkL2adLow.value with sequence, nIn)
+    exact cutNonneg
+  have termBound : ∀ k ∈ ℕ,
+      complexAbs(lseriesTerms(realCoefficients(tkL2adLow(a, U)), ℂ[1 + z])(k)) ≤
+      R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * tkL2adTermsAt(a, realInvValue(U))(k)]
+    intros k kIn
+    have kNat := nat.omega.backward with kIn
+    have next : k + 1 ∈ ℕ by typecheck
+    rw [(tkL2ad.terms.abs with lowSeq, lowNonneg, hz),
+      (tkL2adTermsAt.value with sequence, kIn),
+      (tkL2adLow.value with sequence, next)]
+    have aReal := FunctionBetween.apply_closed with sequence, next
+    have aNonneg := nonneg with k + 1, next
+    have rPos := realRpow.positive at realNat(k + 1), R[-R[1 + complexRe(z)]]
+    have rdPos := realRpow.positive at realNat(k + 1), R[-R[1 + realInvValue(U)]]
+    have rdNonneg : (0:R) ≤ realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]]) by linarith
+    have product := realLe.mul_left_of_nonnegative at (0:R), realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]]), a(k + 1)
+      with rdNonneg, aNonneg
+    have z0 : R[a(k + 1) * (0:R)] = (0:R) by ring
+    have prodNonneg : (0:R) ≤ R[a(k + 1) * realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]])] by linarith
+    have prodE := realLe.mul_left_of_nonnegative at (0:R),
+      R[a(k + 1) * realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]])], realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) with prodNonneg, expNonneg
+    have z1 : R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * (0:R)] = (0:R) by ring
+    by_cases below : realLog(realNat(k + 1)) < U
+    . rw (tkL2adCutValue.below with aReal, below)
+      have positive : 1 ≤ k + 1 by arith
+      have nOne := realNat.one_le with positive
+      have logNonneg := realLog.nonnegative with nOne
+      have gapNonneg : (0:R) ≤ R[realInvValue(U) - complexRe(z)] by linarith
+      have m := realLe.mul_right_of_nonnegative at realLog(realNat(k + 1)), U,
+        R[realInvValue(U) - complexRe(z)] with (realLess.implies_le with below), gapNonneg
+      have e1 : R[U * R[realInvValue(U) - complexRe(z)]] = R[R[U * realInvValue(U)] - U * complexRe(z)] by ring
+      rw [e1, inverse] at m
+      have shiftBound : R[realLog(realNat(k + 1)) * (realInvValue(U) - complexRe(z))] ≤ R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)] by linarith
+      have shift := tkL2ad.rpow.shift_le at k + 1, complexRe(z), realInvValue(U), R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)] with positive,
+        shiftBound
+      have scaled := realLe.mul_left_of_nonnegative at realRpow(realNat(k + 1), R[-R[1 + complexRe(z)]]),
+        R[realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]]) * realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)])], a(k + 1) with shift, aNonneg
+      have e2 : R[a(k + 1) * R[realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]]) * realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)])]] =
+          R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * R[a(k + 1) * realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]])]] by ring
+      linarith
+    . rw (tkL2adCutValue.above with below)
+      have e3 : R[realZero * realRpow(realNat(k + 1), R[-R[1 + complexRe(z)]])] = (0:R) by ring
+      linarith
+  have sBound := tkL2ad.complexSum.abs_le_scaled with lowSums, atSeq,
+    expNonneg, termBound, dsum
+  have zLe : complexAbs(z) ≤ η by linarith
+  have fz := values with z, hz
+  have fBound := bounded with z, hz, zLe
+  have lowF := tkL2adLowSum.function at a, U
+  have lowIn := FunctionBetween.apply_closed with lowF, hz
+  have prodIn : ℂ[z * tkL2adLowSum(a, U)(z)] ∈ ℂ by typecheck
+  have negIn : ℂ[-(z * tkL2adLowSum(a, U)(z))] ∈ ℂ by typecheck
+  have triangle := complexAbs.triangle with fz, negIn
+  have same : ℂ[F(z) + -(z * tkL2adLowSum(a, U)(z))] = ℂ[F(z) - z * tkL2adLowSum(a, U)(z)] by ring
+  rw [(complexAbs.neg with prodIn), (complexAbs.mul with hz, lowIn),
+    onCircle] at triangle
+  have etaNonneg : (0:R) ≤ η by linarith
+  have m1 := realLe.mul_left_of_nonnegative at complexAbs(tkL2adLowSum(a, U)(z)),
+    R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * R[2 * U]], η with sBound, etaNonneg
+  have omegaF := tkL2adOmega.function at U, R[W * η]
+  have omegaIn := FunctionBetween.apply_closed with omegaF, hz
+  have omegaNonneg := complexAbs.nonnegative with omegaIn
+  have expMono := realExp.le_iff at (0:R), R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]
+  have expOne := expMono.backward with eNonneg
+  rw realExp.zero at expOne
+  have m2 := realLe.mul_left_of_nonnegative at (1:R), realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]), complexAbs(tkL2adOmega(U, R[W * η])(z)) with expOne,
+    omegaNonneg
+  have e1 : R[complexAbs(tkL2adOmega(U, R[W * η])(z)) * (1:R)] = complexAbs(tkL2adOmega(U, R[W * η])(z)) by ring
+  have omegaLe : complexAbs(tkL2adOmega(U, R[W * η])(z)) ≤ (1:R) by linarith
+  have diffIn : ℂ[F(z) - z * tkL2adLowSum(a, U)(z)] ∈ ℂ by typecheck
+  have absLe : complexAbs(ℂ[F(z) - z * tkL2adLowSum(a, U)(z)]) ≤
+      R[2 + η * R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * R[2 * U]]] by linarith
+  have m3 := realLe.mul_right_of_nonnegative at
+    complexAbs(ℂ[F(z) - z * tkL2adLowSum(a, U)(z)]), R[2 + η * R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * R[2 * U]]], complexAbs(tkL2adOmega(U, R[W * η])(z))
+    with absLe, omegaNonneg
+  have e2 : R[R[2 + η * R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * R[2 * U]]] * complexAbs(tkL2adOmega(U, R[W * η])(z))] =
+      R[2 * complexAbs(tkL2adOmega(U, R[W * η])(z)) + 2 * U * η * R[complexAbs(tkL2adOmega(U, R[W * η])(z)) * realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)])]] by ring
+  rw [e2, expo] at m3
+  have twoU : (0:R) ≤ R[2 * U] by linarith
+  have m4 := realLe.mul_left_of_nonnegative at η, (1:R), R[2 * U] with
+    etaOne, twoU
+  have zeroIn : (0:N) ∈ ℕ by typecheck
+  have decay0 := decay with (0:N), zeroIn
+  rw realPartialSum.zero at decay0
+  have e3 : R[R[R[2 * U] * η] * (1:R)] = R[R[2 * U] * η] by ring
+  have e4 : R[R[2 * U] * (1:R)] = R[2 * U] by ring
+  linarith
+
+-- The dominating terms a(k + 1)(k + 1)^(−1−D) + b(k + 1)(k + 1)^(−3/4).
+defgraph tkL2adHighBound (a b : Set, D : Real) (k ∈ ℕ) : ℝ :=
+  R[tkL2adTermsAt(a, D)(k) + tkL2adDecayTerms(b)(k + 1)]
+requires sequence : RealSequence(a)
+requires bSequence : RealSequence(b)
+proof
+  have kNat := nat.omega.backward with member
+  have next : k + 1 ∈ ℕ by typecheck
+  have atSeq := tkL2adTermsAt.function at a, D with sequence
+  have decSeq := tkL2adDecayTerms.function at b with bSequence
+  have v1 := FunctionBetween.apply_closed with atSeq, member
+  have v2 := FunctionBetween.apply_closed with decSeq, next
+  typecheck
+
+-- The decay terms are nonnegative for b ≥ 0.
+theorem tkL2adDecayTerms.nonneg (b : Set, k : Nat)
+  requires bSequence : RealSequence(b)
+  requires bNonneg : ∀ n ∈ ℕ, (0:R) ≤ b(n)
+  shows (0:R) ≤ tkL2adDecayTerms(b)(k)
+proof
+  have kIn : k ∈ ℕ by typecheck
+  have bk := bNonneg with k, kIn
+  obtain ⟨wReal, wPos⟩ := tkL2adWeight.positive at k
+  have wNonneg : (0:R) ≤ tkL2adWeight(k) by linarith
+  have m := realLe.mul_left_of_nonnegative at (0:R), tkL2adWeight(k), b(k)
+    with wNonneg, bk
+  have z0 : R[b(k) * (0:R)] = (0:R) by ring
+  rw (tkL2adDecayTerms.value with bSequence, kIn)
+  linarith
+
+-- Σ_{k<N} HB(k) ≤ Σ_{k<N} a(k + 1)(k + 1)^(−1−D) + Σ_{k<N+1} b(k) w(k).
+theorem tkL2adHighBound.partial (a b : Set, D : Real, N : Nat)
+  requires sequence : RealSequence(a)
+  requires bSequence : RealSequence(b)
+  requires bNonneg : ∀ n ∈ ℕ, (0:R) ≤ b(n)
+  shows realPartialSum(tkL2adHighBound(a, b, D), N) ≤
+    R[realPartialSum(tkL2adTermsAt(a, D), N) + realPartialSum(tkL2adDecayTerms(b), succ(N))]
+proof
+  have hbSeq := tkL2adHighBound.function at a, b, D with sequence, bSequence
+  have atSeq := tkL2adTermsAt.function at a, D with sequence
+  have decSeq := tkL2adDecayTerms.function at b with bSequence
+  induction N
+  | zero =>
+    have d0 := tkL2adDecayTerms.nonneg at b, (0:N) with bSequence, bNonneg
+    rw [realPartialSum.zero, realPartialSum.zero, realPartialSum.succ,
+      realPartialSum.zero]
+    have zeroIn : (0:N) ∈ ℕ by typecheck
+    have dReal := FunctionBetween.apply_closed with decSeq, zeroIn
+    have bridge : realAddValue((0:R), tkL2adDecayTerms(b)((0:N))) = R[(0:R) + tkL2adDecayTerms(b)((0:N))]
+      unfold realAddValue
+      unfold call2
+      rfl
+    rw bridge
+    linarith
+  | succ(m) using ih =>
+    have mNat : Nat(m) by typecheck
+    have mIn : m ∈ ℕ by typecheck
+    have next : m + 1 ∈ ℕ by typecheck
+    have dNext := FunctionBetween.apply_closed with decSeq, next
+    have atM := FunctionBetween.apply_closed with atSeq, mIn
+    have hbM := FunctionBetween.apply_closed with hbSeq, mIn
+    have p1 := realPartialSum.real at tkL2adHighBound(a, b, D), m with hbSeq
+    have p2 := realPartialSum.real at tkL2adTermsAt(a, D), m with atSeq
+    have p3 := realPartialSum.real at tkL2adDecayTerms(b), succ(m) with decSeq
+    have e2 : m + 1 = succ(m) by arith
+    rw [realPartialSum.succ, realPartialSum.succ, realPartialSum.succ,
+      (tkL2adHighBound.value with sequence, bSequence, mIn)]
+    rw e2
+    have b1 : realAddValue(realPartialSum(tkL2adHighBound(a, b, D), m), R[tkL2adTermsAt(a, D)(m) +
+        tkL2adDecayTerms(b)(succ(m))]) = R[realPartialSum(tkL2adHighBound(a, b, D), m) +
+        R[tkL2adTermsAt(a, D)(m) + tkL2adDecayTerms(b)(succ(m))]]
+      unfold realAddValue
+      unfold call2
+      rfl
+    have b2 : realAddValue(realPartialSum(tkL2adTermsAt(a, D), m),
+        tkL2adTermsAt(a, D)(m)) = R[realPartialSum(tkL2adTermsAt(a, D), m) +
+        tkL2adTermsAt(a, D)(m)]
+      unfold realAddValue
+      unfold call2
+      rfl
+    have b3 : realAddValue(realPartialSum(tkL2adDecayTerms(b), succ(m)), tkL2adDecayTerms(b)(succ(m))) =
+        R[realPartialSum(tkL2adDecayTerms(b), succ(m)) + tkL2adDecayTerms(b)(succ(m))]
+      unfold realAddValue
+      unfold call2
+      rfl
+    rw [b1, b2, b3]
+    linarith
+
+-- Case re z > 1/U of the bound on the circle.
+theorem tkL2ad.circle.case_high (a b F : Set, W U η C : Real, z : Set)
+  requires sequence : RealSequence(a)
+  requires nonneg : ∀ n ∈ ℕ, (0:R) ≤ a(n)
+  requires bSequence : RealSequence(b)
+  requires bNonneg : ∀ n ∈ ℕ, (0:R) ≤ b(n)
+  requires positiveEta : (0:R) < η
+  requires etaSq : R[η * η * W] = (1:R)
+  requires sixteen : (16:R) ≤ W
+  requires lower : W ≤ U
+  requires values : ComplexValuedOn(F, complexCarrier)
+  requires bounded : ∀ z ∈ ℂ, complexAbs(z) ≤ η → complexAbs(F(z)) ≤ (2:R)
+  requires series : ∀ z ∈ ℂ, (0:R) < complexRe(z) → complexAbs(z) ≤ η →
+    LSeriesHasSum(realCoefficients(a), ℂ[1 + z], complexDiv(F(z), z))
+  requires window : ∀ n ∈ ℕ, U ≤ realLog(realNat(n)) →
+    realLog(realNat(n)) ≤ R[U + W] → a(n) ≤ b(n)
+  requires decay : ∀ N ∈ ℕ, realPartialSum(tkL2adDecayTerms(b), N) ≤ C
+  requires hz : z ∈ complexCarrier
+  requires onCircle : complexAbs(z) = η
+  requires high : realInvValue(U) < complexRe(z)
+  shows R[complexAbs(ℂ[F(z) - z * tkL2adLowSum(a, U)(z)]) *
+    complexAbs(tkL2adOmega(U, R[W * η])(z))] ≤ R[2 + C + 2 * U]
+proof
+  obtain ⟨kOne, kk, dPositive, inverse, dLe⟩ := tkL2ad.window.scales at W, U,
+    η with positiveEta, etaSq, sixteen, lower
+  obtain ⟨xDown, xUp, tNonneg, tLe, etaOne, shape, expo⟩ :=
+    tkL2ad.circle.facts at W, U, η, z with positiveEta, etaSq, sixteen, lower,
+    hz, onCircle
+  have UNonneg : (0:R) ≤ U by linarith
+  have WNonneg : (0:R) ≤ W by linarith
+  have dNonneg : (0:R) ≤ realInvValue(U) by linarith
+  have xPositive : (0:R) < complexRe(z) by linarith
+  have xNonneg : (0:R) ≤ complexRe(z) by linarith
+  -- κ ≥ 4, so tx ≤ Wx ≤ Wη = κ ≤ W/4 ≤ U/4.
+  have kFour : (4:R) ≤ R[W * η]
+    by_contra small
+    have le : R[W * η] ≤ (4:R) by linarith
+    have kNonneg : (0:R) ≤ R[W * η] by linarith
+    have m1 := realLe.mul_left_of_nonnegative at R[W * η], (4:R), R[W * η]
+      with le, kNonneg
+    have e1 : R[R[W * η] * (4:R)] = R[4 * R[W * η]] by ring
+    linarith
+  have kNonneg : (0:R) ≤ R[W * η] by linarith
+  have mt1 := realLe.mul_right_of_nonnegative at R[W * (1 + W * η * complexRe(z)) / 2], W, complexRe(z) with tLe,
+    xNonneg
+  have mt2 := realLe.mul_left_of_nonnegative at complexRe(z), η, W with xUp, WNonneg
+  have mk := realLe.mul_right_of_nonnegative at (4:R), R[W * η], R[W * η]
+    with kFour, kNonneg
+  rw kk at mk
+  have ek : R[(4:R) * R[W * η]] = R[4 * R[W * η]] by ring
+  have ew : R[W * η] = R[W * η] by ring
+  have txU : R[R[W * (1 + W * η * complexRe(z)) / 2] * complexRe(z)] ≤ R[U / 4] by linarith
+  have mWD := realLe.mul_right_of_nonnegative at W, U, realInvValue(U) with lower,
+    dNonneg
+  -- The series of the high part: F(z)/z − S(z).
+  have zLe : complexAbs(z) ≤ η by linarith
+  have reP : (0:R) < complexRe(z) by linarith
+  have has := series with z, hz, reP, zLe
+  have shifted : ℂ[1 + z] ∈ ℂ by typecheck
+  have lowSummable := tkL2adLow.summable at a, U, ℂ[1 + z] with sequence,
+    shifted
+  have lowSums := LSeries.of_summable with lowSummable
+  rw ← (tkL2adLowSum.value with hz) at lowSums
+  have lowHas : LSeriesHasSum(realCoefficients(tkL2adLow(a, U)), ℂ[1 + z], tkL2adLowSum(a, U)(z))
+    unfold LSeriesHasSum
+    exact ⟨lowSummable, lowSums⟩
+  have aValues : FunctionBetween(realCoefficients(a), ℕ, complexCarrier)
+    apply realCoefficients.maps
+    intros m mIn
+    have real := FunctionBetween.apply_closed with sequence, mIn
+    typecheck
+  have lowValues := tkL2adLow.coefficients at a, U with sequence
+  have hiHas := LSeriesHasSum.sub with aValues, lowValues, shifted, has,
+    lowHas
+  obtain ⟨_, hiSums⟩ := hiHas
+  have subValues : FunctionBetween(coefficientSub(realCoefficients(a), realCoefficients(tkL2adLow(a, U))), ℕ, complexCarrier)
+    apply coefficientSub.maps
+    intros m mIn
+    have v1 := FunctionBetween.apply_closed with aValues, mIn
+    have v2 := FunctionBetween.apply_closed with lowValues, mIn
+    typecheck
+  have oneIn : ℂ[1] ∈ ℂ by typecheck
+  have reS := complexRe.add with oneIn, hz
+  rw complexRe.one at reS
+  have expPositive := realExp.positive at R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]
+  have expNonneg : (0:R) ≤ realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) by linarith
+  have atSeq := tkL2adTermsAt.function at a, realInvValue(U) with sequence
+  have hbSeq := tkL2adHighBound.function at a, b, realInvValue(U) with sequence, bSequence
+  have termBound : ∀ k ∈ ℕ, complexAbs(lseriesTerms(coefficientSub(realCoefficients(a), realCoefficients(tkL2adLow(a, U))), ℂ[1 + z])(k)) ≤
+      R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * tkL2adHighBound(a, b, realInvValue(U))(k)]
+    intros k kIn
+    have kNat := nat.omega.backward with kIn
+    have next : k + 1 ∈ ℕ by typecheck
+    have aReal := FunctionBetween.apply_closed with sequence, next
+    have aNonneg := nonneg with k + 1, next
+    have bReal := FunctionBetween.apply_closed with bSequence, next
+    have bk := bNonneg with k + 1, next
+    obtain ⟨cutReal, _, _⟩ := tkL2adCutValue.bounds at a, U, k + 1 with
+      sequence, nonneg
+    have rxPos := realRpow.positive at realNat(k + 1), R[-R[1 + complexRe(z)]]
+    have rxNonneg : (0:R) ≤ realRpow(realNat(k + 1), R[-R[1 + complexRe(z)]]) by linarith
+    have rdPos := realRpow.positive at realNat(k + 1), R[-R[1 + realInvValue(U)]]
+    have rdNonneg : (0:R) ≤ realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]]) by linarith
+    have aRd := realLe.mul_left_of_nonnegative at (0:R), realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]]), a(k + 1) with
+      rdNonneg, aNonneg
+    obtain ⟨wReal, wPos⟩ := tkL2adWeight.positive at k + 1
+    have wNonneg : (0:R) ≤ tkL2adWeight(k + 1) by linarith
+    have bW := realLe.mul_left_of_nonnegative at (0:R), tkL2adWeight(k + 1),
+      b(k + 1) with wNonneg, bk
+    have z0 : R[a(k + 1) * (0:R)] = (0:R) by ring
+    have z1 : R[b(k + 1) * (0:R)] = (0:R) by ring
+    rw [(lseriesTerms.abs with subValues, shifted), (coefficientSub.eval with
+      next), (realCoefficients.eval at a, k + 1 with next),
+      (realCoefficients.eval at tkL2adLow(a, U), k + 1 with next),
+      (tkL2adLow.value with sequence, next), ← complexOfReal.sub,
+      complexAbs.of_real, reS, (tkL2adHighBound.value with sequence,
+      bSequence, kIn), (tkL2adTermsAt.value with sequence, kIn),
+      (tkL2adDecayTerms.value with bSequence, next)]
+    have hbNonneg : (0:R) ≤ R[R[a(k + 1) * realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]])] +
+      R[b(k + 1) * tkL2adWeight(k + 1)]] by linarith
+    have hbE := realLe.mul_left_of_nonnegative at (0:R),
+      R[R[a(k + 1) * realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]])] + R[b(k + 1) * tkL2adWeight(k + 1)]], realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) with
+      hbNonneg, expNonneg
+    have z2 : R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * (0:R)] = (0:R) by ring
+    by_cases below : realLog(realNat(k + 1)) < U
+    . rw (tkL2adCutValue.below with aReal, below)
+      have zero : R[a(k + 1) - a(k + 1)] = (0:R) by ring
+      rw [zero, abs.zero]
+      have z3 : R[(0:R) * realRpow(realNat(k + 1), R[-R[1 + complexRe(z)]])] = (0:R) by ring
+      linarith
+    . rw (tkL2adCutValue.above with below)
+      have minus : R[a(k + 1) - realZero] = a(k + 1) by ring
+      rw [minus, (abs.of_nonnegative with aNonneg)]
+      have positive : 1 ≤ k + 1 by arith
+      have logAbove : U ≤ realLog(realNat(k + 1)) by linarith
+      by_cases inWindow : realLog(realNat(k + 1)) ≤ R[U + W]
+      . have ab := window with k + 1, next, logAbove, inWindow
+        have gap : (0:R) ≤ R[1 / 4 + complexRe(z)] by linarith
+        have m := realLe.mul_right_of_nonnegative at U, realLog(realNat(k + 1)),
+          R[1 / 4 + complexRe(z)] with logAbove, gap
+        have e7 : R[realLog(realNat(k + 1)) * (R[-(1:R) / (4:R)] - complexRe(z))]
+            = R[-R[realLog(realNat(k + 1)) * R[1 / 4 + complexRe(z)]]] by ring
+        have e8 : R[U * R[1 / 4 + complexRe(z)]] = R[U / 4 + U * complexRe(z)]
+          by ring
+        have bound4 : R[realLog(realNat(k + 1)) * (R[-(1:R) / (4:R)] - complexRe(z))] ≤ R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)] by
+          linarith
+        have shift := tkL2ad.rpow.shift_le at k + 1, complexRe(z), R[-(1:R) / (4:R)],
+          R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)] with positive, bound4
+        have expEq : R[-R[1 + R[-(1:R) / (4:R)]]] = R[-(3:R) / (4:R)] by ring
+        rw expEq at shift
+        have weight : tkL2adWeight(k + 1) = realRpow(realNat(k + 1), R[-(3:R) / (4:R)])
+          unfold tkL2adWeight
+          rfl
+        rw ← weight at shift
+        have m1 := realLe.mul_right_of_nonnegative at a(k + 1), b(k + 1),
+          realRpow(realNat(k + 1), R[-R[1 + complexRe(z)]]) with ab, rxNonneg
+        have m2 := realLe.mul_left_of_nonnegative at realRpow(realNat(k + 1), R[-R[1 + complexRe(z)]]),
+          R[tkL2adWeight(k + 1) * realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)])], b(k + 1) with shift, bk
+        have e4 : R[b(k + 1) * R[tkL2adWeight(k + 1) * realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)])]] =
+            R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * R[b(k + 1) * tkL2adWeight(k + 1)]] by ring
+        have bwLe : R[b(k + 1) * tkL2adWeight(k + 1)] ≤ R[R[a(k + 1) *
+          realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]])] +
+          R[b(k + 1) * tkL2adWeight(k + 1)]] by linarith
+        have m3 := realLe.mul_left_of_nonnegative at
+          R[b(k + 1) * tkL2adWeight(k + 1)], R[R[a(k + 1) * realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]])] +
+          R[b(k + 1) * tkL2adWeight(k + 1)]], realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) with bwLe,
+          expNonneg
+        linarith
+      . have beyond : R[U + W] ≤ realLog(realNat(k + 1)) by linarith
+        have gap : (0:R) ≤ R[complexRe(z) - realInvValue(U)] by linarith
+        have m := realLe.mul_right_of_nonnegative at R[U + W], realLog(realNat(k + 1)),
+          R[complexRe(z) - realInvValue(U)] with beyond, gap
+        have e5 : R[R[U + W] * R[complexRe(z) - realInvValue(U)]] = R[U * complexRe(z) + W * complexRe(z) -
+          R[U * realInvValue(U)] - W * realInvValue(U)] by ring
+        rw [e5, inverse] at m
+        have e9 : R[realLog(realNat(k + 1)) * (realInvValue(U) - complexRe(z))]
+            = R[-R[realLog(realNat(k + 1)) * R[complexRe(z) - realInvValue(U)]]]
+          by ring
+        have boundD : R[realLog(realNat(k + 1)) * (realInvValue(U) - complexRe(z))] ≤ R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)] by linarith
+        have shift := tkL2ad.rpow.shift_le at k + 1, complexRe(z), realInvValue(U), R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)] with
+          positive, boundD
+        have m1 := realLe.mul_left_of_nonnegative at realRpow(realNat(k + 1), R[-R[1 + complexRe(z)]]), R[realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]]) * realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)])],
+          a(k + 1) with shift, aNonneg
+        have e6 : R[a(k + 1) * R[realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]]) * realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)])]] =
+            R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * R[a(k + 1) * realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]])]] by ring
+        have adLe : R[a(k + 1) * realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]])] ≤ R[R[a(k + 1) * realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]])] + R[b(k + 1) * tkL2adWeight(k + 1)]] by linarith
+        have m3 := realLe.mul_left_of_nonnegative at R[a(k + 1) * realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]])],
+          R[R[a(k + 1) * realRpow(realNat(k + 1), R[-R[1 + realInvValue(U)]])] + R[b(k + 1) * tkL2adWeight(k + 1)]], realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) with
+          adLe, expNonneg
+        linarith
+  have partialHB : ∀ N ∈ ℕ, realPartialSum(tkL2adHighBound(a, b, realInvValue(U)), N) ≤ R[2 * U + C]
+    intros N NIn
+    have NNat := nat.omega.backward with NIn
+    have hp := tkL2adHighBound.partial at a, b, realInvValue(U), N with sequence,
+      bSequence, bNonneg
+    have dsum := tkL2ad.window.dsum at a, F, W, U, η with sequence, nonneg,
+      positiveEta, etaSq, sixteen, lower, values, bounded, series
+    have ds := dsum with N, NIn
+    have succIn : succ(N) ∈ ℕ by typecheck
+    have dc := decay with succ(N), succIn
+    linarith
+  have tBound := tkL2ad.complexSum.abs_le_scaled with hiSums, hbSeq,
+    expNonneg, termBound, partialHB
+  -- F(z) − z S(z) = z (F(z)/z − S(z)).
+  have zNonzero : z ≠ ℂ[0]
+    intro zero
+    rw [zero, complexAbs.zero] at onCircle
+    linarith
+  have cancel := complexInv.mul_cancel with hz, zNonzero
+  have fz := values with z, hz
+  have lowF := tkL2adLowSum.function at a, U
+  have lowIn := FunctionBetween.apply_closed with lowF, hz
+  have invIn := complexInv.member with hz
+  have tIn : ℂ[complexDiv(F(z), z) - tkL2adLowSum(a, U)(z)] ∈ ℂ
+    unfold complexDiv
+    typecheck
+  have identity : ℂ[F(z) - z * tkL2adLowSum(a, U)(z)] = ℂ[z * ℂ[complexDiv(F(z), z) - tkL2adLowSum(a, U)(z)]]
+    unfold complexDiv
+    linear_combination (-(F(z))) * cancel
+  rw [identity, (complexAbs.mul with hz, tIn), onCircle]
+  have etaNonneg : (0:R) ≤ η by linarith
+  have m1 := realLe.mul_left_of_nonnegative at complexAbs(ℂ[complexDiv(F(z), z) - tkL2adLowSum(a, U)(z)]),
+    R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * R[2 * U + C]], η with tBound, etaNonneg
+  have omegaF := tkL2adOmega.function at U, R[W * η]
+  have omegaIn := FunctionBetween.apply_closed with omegaF, hz
+  have omegaNonneg := complexAbs.nonnegative with omegaIn
+  have m2 := realLe.mul_right_of_nonnegative at R[η * complexAbs(ℂ[complexDiv(F(z), z) - tkL2adLowSum(a, U)(z)])],
+    R[η * R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * R[2 * U + C]]], complexAbs(tkL2adOmega(U, R[W * η])(z)) with m1, omegaNonneg
+  have e1 : R[R[η * R[realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)]) * R[2 * U + C]]] * complexAbs(tkL2adOmega(U, R[W * η])(z))] =
+      R[R[η * R[2 * U + C]] * R[complexAbs(tkL2adOmega(U, R[W * η])(z)) * realExp(R[2 - (U + W * (1 + W * η * complexRe(z)) / 2) * complexRe(z)])]] by ring
+  rw [e1, expo] at m2
+  have zeroIn : (0:N) ∈ ℕ by typecheck
+  have decay0 := decay with (0:N), zeroIn
+  rw realPartialSum.zero at decay0
+  have sumNonneg : (0:R) ≤ R[2 * U + C] by linarith
+  have m3 := realLe.mul_right_of_nonnegative at η, (1:R), R[2 * U + C] with
+    etaOne, sumNonneg
+  have e2 : R[R[η * R[2 * U + C]] * (1:R)] = R[η * R[2 * U + C]] by ring
+  have e3 : R[(1:R) * R[2 * U + C]] = R[2 * U + C] by ring
+  linarith
+
+-- AuxiliaryPrimes.lean, exists_prime_modEq_one_log_mem (the bound on the
+-- circle, both cases): on |z| = η, |F(z) − z S(z)| |Ω(z)| ≤ 2 + C + 2U,
+-- where S(z) = Σ_{log n < U} a(n) n^(−1−z) and κ = Wη (= √W).
+theorem tkL2ad.window.circle_le (a b F : Set, W U η C : Real, z : Set)
+  requires sequence : RealSequence(a)
+  requires nonneg : ∀ n ∈ ℕ, (0:R) ≤ a(n)
+  requires bSequence : RealSequence(b)
+  requires bNonneg : ∀ n ∈ ℕ, (0:R) ≤ b(n)
+  requires positiveEta : (0:R) < η
+  requires etaSq : R[η * η * W] = (1:R)
+  requires sixteen : (16:R) ≤ W
+  requires lower : W ≤ U
+  requires values : ComplexValuedOn(F, complexCarrier)
+  requires bounded : ∀ z ∈ ℂ, complexAbs(z) ≤ η → complexAbs(F(z)) ≤ (2:R)
+  requires series : ∀ z ∈ ℂ, (0:R) < complexRe(z) → complexAbs(z) ≤ η →
+    LSeriesHasSum(realCoefficients(a), ℂ[1 + z], complexDiv(F(z), z))
+  requires window : ∀ n ∈ ℕ, U ≤ realLog(realNat(n)) →
+    realLog(realNat(n)) ≤ R[U + W] → a(n) ≤ b(n)
+  requires decay : ∀ N ∈ ℕ, realPartialSum(tkL2adDecayTerms(b), N) ≤ C
+  requires hz : z ∈ complexCarrier
+  requires onCircle : complexAbs(z) = η
+  shows R[complexAbs(ℂ[F(z) - z * tkL2adLowSum(a, U)(z)]) *
+    complexAbs(tkL2adOmega(U, R[W * η])(z))] ≤ R[2 + C + 2 * U]
+proof
+  by_cases low : complexRe(z) ≤ realInvValue(U)
+  . exact tkL2ad.circle.case_low with sequence, nonneg, bSequence, bNonneg,
+      positiveEta, etaSq, sixteen, lower, values, bounded, series, window,
+      decay, hz, onCircle, low
+  . have high : realInvValue(U) < complexRe(z) by linarith
+    exact tkL2ad.circle.case_high with sequence, nonneg, bSequence, bNonneg,
+      positiveEta, etaSq, sixteen, lower, values, bounded, series, window,
+      decay, hz, onCircle, high
+
+-- G(z) = (F(z) − z S(z)) Ω(z).
+defgraph tkL2adG (F a : Set, U κ : Real) (z ∈ complexCarrier) :
+    complexCarrier :=
+  ℂ[(F(z) - z * tkL2adLowSum(a, U)(z)) * tkL2adOmega(U, κ)(z)]
+requires values : ComplexValuedOn(F, complexCarrier)
+proof
+  have fz := values with z, member
+  have low := tkL2adLowSum.closed at a, U, z with member
+  have omega := tkL2adOmega.closed at U, κ, z with member
+  typecheck
+
+-- AuxiliaryPrimes.lean, exists_prime_modEq_one_log_mem (the Cauchy
+-- estimate norm_iteratedDeriv_le_of_forall_mem_sphere_norm_le at order 0
+-- and its two cases): let a ≥ 0 be a real sequence, W ≥ 16, η > 0 with
+-- η² W = 1, U ≥ W, and F holomorphic on a disk of radius > η about 0
+-- with |F| ≤ 2 on |z| ≤ η and Σ a(n) n^(−1−z) = F(z)/z for re z > 0,
+-- |z| ≤ η. If a ≤ b on the window U ≤ log n ≤ U + W, for some b ≥ 0
+-- with Σ_{n<N} b(n) n^(−3/4) ≤ C for all N, then
+-- |F(0)| ≤ exp(2 − Wη/4) (2 + C + 2U). The function bounded on the
+-- circle is (F(z) − z Σ_{log n < U} a(n) n^(−1−z)) /
+-- exp(2 − Uz − (Wη/4)(1 + z/η)²).
+theorem tkL2ad.window.center_le (a b F : Set, W U η s C : Real)
+  requires sequence : RealSequence(a)
+  requires nonneg : ∀ n ∈ ℕ, (0:R) ≤ a(n)
+  requires bSequence : RealSequence(b)
+  requires bNonneg : ∀ n ∈ ℕ, (0:R) ≤ b(n)
+  requires positiveEta : (0:R) < η
+  requires etaSq : R[η * η * W] = (1:R)
+  requires sixteen : (16:R) ≤ W
+  requires lower : W ≤ U
+  requires radius : η < s
+  requires values : ComplexValuedOn(F, complexCarrier)
+  requires holomorphic : HolomorphicOn(F, complexDisk(ℂ[0], s))
+  requires bounded : ∀ z ∈ ℂ, complexAbs(z) ≤ η → complexAbs(F(z)) ≤ (2:R)
+  requires series : ∀ z ∈ ℂ, (0:R) < complexRe(z) → complexAbs(z) ≤ η →
+    LSeriesHasSum(realCoefficients(a), ℂ[1 + z], complexDiv(F(z), z))
+  requires window : ∀ n ∈ ℕ, U ≤ realLog(realNat(n)) →
+    realLog(realNat(n)) ≤ R[U + W] → a(n) ≤ b(n)
+  requires decay : ∀ N ∈ ℕ, realPartialSum(tkL2adDecayTerms(b), N) ≤ C
+  shows complexAbs(F(ℂ[0])) ≤ R[realExp(R[2 - W * η / 4]) * (2 + C + 2 * U)]
+proof
+  have zeroIn : ℂ[0] ∈ ℂ by typecheck
+  have sReal : s ∈ ℝ by typecheck
+  have openU := complexDisk.open at ℂ[0], s with zeroIn, sReal
+  have insideU := ComplexOpen.subset with openU
+  -- G is holomorphic on the disk and complex valued on ℂ.
+  have idHol := HolomorphicOn.id with openU
+  have lowHol := tkL2adLowSum.holomorphic at a, U, s with sequence
+  have prodHol := HolomorphicOn.mul with idHol, lowHol
+  have negHol := HolomorphicOn.neg with prodHol
+  have diffHol := HolomorphicOn.add with holomorphic, negHol
+  have omegaHol := tkL2adOmega.holomorphic at U, R[W * η], complexDisk(ℂ[0], s)
+    with openU
+  have idCopy := idHol
+  obtain ⟨_, idValues, _⟩ := idCopy
+  have lowCopy := lowHol
+  obtain ⟨_, lowValues, _⟩ := lowCopy
+  have prodCopy := prodHol
+  obtain ⟨_, prodValues, _⟩ := prodCopy
+  have negCopy := negHol
+  obtain ⟨_, negValues, _⟩ := negCopy
+  have fCopy := holomorphic
+  obtain ⟨_, fValues, _⟩ := fCopy
+  have diffCopy := diffHol
+  obtain ⟨_, diffValues, _⟩ := diffCopy
+  have omegaCopy := omegaHol
+  obtain ⟨_, omegaValues, _⟩ := omegaCopy
+  have gHol : HolomorphicOn(tkL2adG(F, a, U, R[W * η]), complexDisk(ℂ[0], s))
+    apply HolomorphicOn.mul_formula with diffHol, omegaHol
+    intros z hz
+    have zC := insideU with z, hz
+    have fz := values with z, zC
+    have low := tkL2adLowSum.closed at a, U, z with zC
+    rw [(tkL2adG.value with values, zC), (complexFunctionAdd.value with fValues,
+      negValues, hz), (complexFunctionNeg.value with prodValues, hz),
+      (complexFunctionMul.value with idValues, lowValues, hz),
+      (complexFunctionId.value with insideU, hz)]
+    ring
+  have gFunction := tkL2adG.function at F, a, U, R[W * η] with values
+  have gValues : ComplexValuedOn(tkL2adG(F, a, U, R[W * η]), complexCarrier)
+    intros z hz
+    exact FunctionBetween.apply_closed with gFunction, hz
+  -- The bound on the circle and the maximum modulus at the center.
+  have onCircle : ∀ z ∈ ℂ, complexAbs(z) = η →
+      complexAbs(tkL2adG(F, a, U, R[W * η])(z)) ≤ R[2 + C + 2 * U]
+    intros z hz on
+    have fz := values with z, hz
+    have low := tkL2adLowSum.closed at a, U, z with hz
+    have omegaF := tkL2adOmega.function at U, R[W * η]
+    have omega := FunctionBetween.apply_closed with omegaF, hz
+    have diffIn : ℂ[F(z) - z * tkL2adLowSum(a, U)(z)] ∈ ℂ by typecheck
+    rw [(tkL2adG.value with values, hz), (complexAbs.mul with diffIn, omega)]
+    exact tkL2ad.window.circle_le with sequence, nonneg, bSequence, bNonneg,
+      positiveEta, etaSq, sixteen, lower, values, bounded, series, window,
+      decay, hz, on
+  have center := tkL2ad.disk.center_le at tkL2adG(F, a, U, R[W * η]), s, η, R[2 + C + 2 * U] with
+    gValues, sReal, gHol, positiveEta, radius, onCircle
+  -- |G(0)| = |F(0)| exp(Wη/4 − 2).
+  have f0 := values with ℂ[0], zeroIn
+  have low0 := tkL2adLowSum.closed at a, U, ℂ[0] with zeroIn
+  have omegaF0 := tkL2adOmega.function at U, R[W * η]
+  have omega0 := FunctionBetween.apply_closed with omegaF0, zeroIn
+  have e0 : ℂ[F(ℂ[0]) - 0 * tkL2adLowSum(a, U)(ℂ[0])] = F(ℂ[0]) by ring
+  rw [(tkL2adG.value with values, zeroIn), e0, (complexAbs.mul with f0,
+    omega0), (tkL2adOmega.abs at U, R[W * η], ℂ[0] with zeroIn)] at center
+  have re0 := complexOfReal.re at (0:R)
+  have im0 := complexOfReal.im at (0:R)
+  rw complexOfReal.zero at re0
+  rw complexOfReal.zero at im0
+  rw [re0, im0] at center
+  have expo : R[U * (0:R) + R[W * η] / 4 * ((1 + R[W * η] * (0:R)) *
+      (1 + R[W * η] * (0:R)) - R[W * η] * (0:R) * (R[W * η] * (0:R))) - 2] =
+      R[R[W * η] / 4 - 2] by ring
+  rw expo at center
+  have cancel := realExp.add at R[2 - W * η / 4], R[R[W * η] / 4 - 2]
+  have sum0 : R[R[2 - W * η / 4] + R[R[W * η] / 4 - 2]] = (0:R) by ring
+  rw [sum0, realExp.zero] at cancel
+  have ePositive := realExp.positive at R[2 - W * η / 4]
+  have eNonneg : (0:R) ≤ realExp(R[2 - W * η / 4]) by linarith
+  have scaled := realLe.mul_left_of_nonnegative at R[complexAbs(F(ℂ[0])) *
+    realExp(R[R[W * η] / 4 - 2])], R[2 + C + 2 * U],
+    realExp(R[2 - W * η / 4]) with center, eNonneg
+  have e1 : R[realExp(R[2 - W * η / 4]) * R[complexAbs(F(ℂ[0])) *
+      realExp(R[R[W * η] / 4 - 2])]] = R[complexAbs(F(ℂ[0])) *
+      R[realExp(R[2 - W * η / 4]) * realExp(R[R[W * η] / 4 - 2])]] by ring
+  rw [e1, ← cancel] at scaled
+  have e2 : R[complexAbs(F(ℂ[0])) * (1:R)] = complexAbs(F(ℂ[0])) by ring
+  linarith
+
+-- Mathlib's isBigO_psi_sub_theta_sqrt, as used in the source: the series
+-- Σ Λ(n) n^(−3/4) over the non-primes n converges; its partial sums are
+-- bounded.
+theorem tkL2adNonPrime.decay_bounded
+  shows ∃ C ∈ ℝ, ∀ N ∈ ℕ,
+    realPartialSum(tkL2adDecayTerms(tkL2adNonPrime), N) ≤ C
+proof
+  have values := vonMangoldtCoefficients.function
+  have half : complexOfReal(R[(3:R) / (2:R)]) ∈ ℂ by typecheck
+  have reHalf : realOne < complexRe(complexOfReal(R[(3:R) / (2:R)]))
+    rw complexOfReal.re
+    linarith
+  have summable := LSeriesSummable.vonMangoldt with half, reHalf
+  unfold LSeriesSummable at summable
+  obtain ⟨cseq, ⟨C, CReal, sums⟩⟩ := summable
+  have absNonneg := tkQabs.nonneg with cseq
+  have absSeq := complexAbsSequence.function at lseriesTerms(
+    vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)])) with cseq
+  have bSeq := tkL2adNonPrime.function
+  have npSeq := tkL2adDecayTerms.function at tkL2adNonPrime with bSeq
+  have tripleReal : R[C + C + C] ∈ ℝ by typecheck
+  witness R[C + C + C]
+  refine ⟨tripleReal, ?_⟩
+  intros n nIn
+  have nNat := nat.omega.backward with nIn
+  have columns := tkL2adNonPrime.le_columns at n
+  have colSeq := tkL2adColumn.function at n
+  have doubled := addSequence.sequence with absSeq, absSeq
+  have tripled := addSequence.sequence with doubled, absSeq
+  have pointwise : ∀ k ∈ ℕ, k < n → (tkL2adColumn(n)[k]:R) ≤
+      (addSequence(addSequence(complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)]))), complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)])))), complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)]))))[k]:R)
+    intros k kIn _
+    have kNat := nat.omega.backward with kIn
+    have cReal := FunctionBetween.apply_closed with absSeq, kIn
+    have cR : Real(complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)])))(k)) by typecheck
+    have dReal := FunctionBetween.apply_closed with doubled, kIn
+    have dR : Real(addSequence(complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)]))), complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)]))))(k)) by typecheck
+    rw [(addSequence.value with doubled, absSeq, dR, cR),
+      (addSequence.value with absSeq, absSeq, cR, cR)]
+    exact tkL2adColumn.bound at n, k
+  have mono := realPartialSum.monotone_prefix at tkL2adColumn(n),
+    addSequence(addSequence(complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)]))), complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)])))), complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)])))), n with colSeq, tripled, pointwise
+  rw [(realPartialSum.add with doubled, absSeq),
+    (realPartialSum.add with absSeq, absSeq)] at mono
+  have partial := SumsTo.partial_le at complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)]))), C, n with sums, absNonneg
+  have p1 := realPartialSum.real at tkL2adDecayTerms(tkL2adNonPrime), n with npSeq
+  have p2 := realPartialSum.real at tkL2adColumn(n), n with colSeq
+  have p3 := realPartialSum.real at complexAbsSequence(lseriesTerms(vonMangoldtCoefficients, complexOfReal(R[(3:R) / (2:R)]))), n with absSeq
+  linarith
+
+-- The growth step in Y = Wη/4 = √W/4: for Y ≥ 1 beyond
+-- D = (4 + |C|) 16^A 16^A N^N e², N = 4A + 1, one has
+-- exp(2 − Y)(2 + C + 2P)P < 1 for P = (16Y²)^A, from Y^N ≤ N^N e^Y.
+theorem tkL2ad.growth_core (A : Nat, C Y : Real)
+  requires one : (1:R) ≤ Y
+  requires big : R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) *
+    R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(2)] < Y
+  shows R[realExp(R[2 - Y]) * (2 + C + 2 * R[16 * (Y * Y)] ^ A) *
+    R[16 * (Y * Y)] ^ A] < (1:R)
+proof
+  have yNonneg : (0:R) ≤ Y by linarith
+  have yy := realLe.mul_left_of_nonnegative at (1:R), Y, Y with one, yNonneg
+  have y1 : R[Y * (1:R)] = Y by ring
+  have base1 : (1:R) ≤ R[16 * (Y * Y)] by linarith
+  have pOne := realPow.one_le at R[16 * (Y * Y)], A with base1
+  rw tkL2ad.realPow_monoid at pOne
+  have base0 : (0:R) ≤ R[16 * (Y * Y)] by linarith
+  have pNonneg := realPow.nonnegative at R[16 * (Y * Y)], A with base0
+  rw tkL2ad.realPow_monoid at pNonneg
+  have cUpper := abs.upper at C
+  have cNonneg := abs.nonnegative at C
+  have twoC : (0:R) ≤ R[2 + abs(C)] by linarith
+  have t1 := realLe.mul_left_of_nonnegative at (1:R), R[R[16 * (Y * Y)] ^ A],
+    R[2 + abs(C)] with pOne, twoC
+  have t1e : R[R[2 + abs(C)] * (1:R)] = R[2 + abs(C)] by ring
+  have t2base : R[2 + C] ≤ R[R[2 + abs(C)] * R[R[16 * (Y * Y)] ^ A]] by
+    linarith
+  have t2 := realLe.mul_right_of_nonnegative at R[2 + C],
+    R[R[2 + abs(C)] * R[R[16 * (Y * Y)] ^ A]], R[R[16 * (Y * Y)] ^ A] with
+    t2base, pNonneg
+  have firstEq1 : R[R[2 + C + 2 * R[16 * (Y * Y)] ^ A] * R[16 * (Y * Y)] ^ A]
+      = R[R[2 + C] * R[16 * (Y * Y)] ^ A + 2 * (R[16 * (Y * Y)] ^ A *
+        R[16 * (Y * Y)] ^ A)] by ring
+  have firstEq2 : R[R[R[2 + abs(C)] * R[R[16 * (Y * Y)] ^ A]] *
+      R[R[16 * (Y * Y)] ^ A]] = R[R[2 + abs(C)] * (R[16 * (Y * Y)] ^ A *
+        R[16 * (Y * Y)] ^ A)] by ring
+  have first : R[R[2 + C + 2 * R[16 * (Y * Y)] ^ A] * R[16 * (Y * Y)] ^ A] ≤
+      R[R[4 + abs(C)] * (R[16 * (Y * Y)] ^ A * R[16 * (Y * Y)] ^ A)]
+    have e3 : R[R[4 + abs(C)] * (R[16 * (Y * Y)] ^ A * R[16 * (Y * Y)] ^ A)]
+        = R[R[2 + abs(C)] * (R[16 * (Y * Y)] ^ A * R[16 * (Y * Y)] ^ A) +
+          2 * (R[16 * (Y * Y)] ^ A * R[16 * (Y * Y)] ^ A)] by ring
+    linarith
+  -- P = 16^A (Y^A)², and Y^N = (Y^A)⁴ Y.
+  have pm : R[R[16 * (Y * Y)] ^ A] = R[R[(16:R) ^ A] * R[Y ^ A * Y ^ A]] by
+    have m1 := realPow.mul at (16:R), R[Y * Y], A
+    have m2 := realPow.mul at Y, Y, A
+    rw [tkL2ad.realPow_monoid, tkL2ad.realPow_monoid, tkL2ad.realPow_monoid] at m1
+    rw tkL2ad.realPow_monoid at m2
+    rw [m1, m2, tkL2ad.realPow_monoid]
+  have yN : R[Y ^ (A + A + A + A + 1)] =
+      R[Y ^ A * Y ^ A * Y ^ A * Y ^ A * Y] by
+    rw [tkL2ad.monoidPow_add, tkL2ad.monoidPow_add, tkL2ad.monoidPow_add,
+      tkL2ad.monoidPow_add]
+    ring
+  have nPositive : (0:R) < realNat(A + A + A + A + 1) by
+    have nz : A + A + A + A + 1 ≠ 0 by arith
+    exact realNat.positive at A + A + A + A + 1 with nz
+  have bound := realExp.pow_bound at Y, A + A + A + A + 1 with yNonneg,
+    nPositive
+  rw yN at bound
+  have expAdd := realExp.add at R[2 - Y], Y
+  have sumTwo : R[R[2 - Y] + Y] = (2:R) by ring
+  rw sumTwo at expAdd
+  have expPositive := realExp.positive at R[2 - Y]
+  have expNonneg : (0:R) ≤ realExp(R[2 - Y]) by linarith
+  have scaled := realLe.mul_left_of_nonnegative at
+    R[Y ^ A * Y ^ A * Y ^ A * Y ^ A * Y],
+    R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1) * realExp(Y)],
+    realExp(R[2 - Y]) with bound, expNonneg
+  have scaledEq : R[realExp(R[2 - Y]) *
+      R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1) * realExp(Y)]] =
+      R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1) *
+        R[realExp(R[2 - Y]) * realExp(Y)]] by ring
+  -- The left side is at most R1 = (4 + |C|) 16^A 16^A e^(2−Y) (Y^A)⁴.
+  have left := realLe.mul_left_of_nonnegative at
+    R[R[2 + C + 2 * R[16 * (Y * Y)] ^ A] * R[16 * (Y * Y)] ^ A],
+    R[R[4 + abs(C)] * (R[16 * (Y * Y)] ^ A * R[16 * (Y * Y)] ^ A)],
+    realExp(R[2 - Y]) with first, expNonneg
+  have sixteenOne : (1:R) ≤ (16:R) by linarith
+  have gOne := realPow.one_le at (16:R), A with sixteenOne
+  rw tkL2ad.realPow_monoid at gOne
+  have gNonneg : (0:R) ≤ R[(16:R) ^ A] by linarith
+  have gg := realLe.mul_left_of_nonnegative at (1:R), R[(16:R) ^ A], R[(16:R) ^ A] with gOne,
+    gNonneg
+  have ge : R[R[(16:R) ^ A] * (1:R)] = R[(16:R) ^ A] by ring
+  have ggNonneg : (0:R) ≤ R[R[(16:R) ^ A] * R[(16:R) ^ A]] by linarith
+  have fourC : (0:R) ≤ R[4 + abs(C)] by linarith
+  have coefBase := realLe.mul_left_of_nonnegative at (0:R), R[R[(16:R) ^ A] * R[(16:R) ^ A]],
+    R[4 + abs(C)] with ggNonneg, fourC
+  have coefZero : R[R[4 + abs(C)] * (0:R)] = (0:R) by ring
+  have coefNonneg : (0:R) ≤ R[R[4 + abs(C)] * R[R[(16:R) ^ A] * R[(16:R) ^ A]]] by linarith
+  have leftEq : R[realExp(R[2 - Y]) * R[R[4 + abs(C)] * (R[16 * (Y * Y)] ^ A * R[16 * (Y * Y)] ^ A)]] =
+      R[R[R[4 + abs(C)] * R[R[(16:R) ^ A] * R[(16:R) ^ A]]] * R[realExp(R[2 - Y]) * R[Y ^ A * Y ^ A * Y ^ A * Y ^ A]]]
+    rw pm
+    ring
+  have goalEq : R[realExp(R[2 - Y]) * (2 + C + 2 * R[16 * (Y * Y)] ^ A) * R[16 * (Y * Y)] ^ A] =
+      R[realExp(R[2 - Y]) * R[R[2 + C + 2 * R[16 * (Y * Y)] ^ A] * R[16 * (Y * Y)] ^ A]] by ring
+  have big2 := realLe.mul_left_of_nonnegative at
+    R[realExp(R[2 - Y]) * R[Y ^ A * Y ^ A * Y ^ A * Y ^ A * Y]],
+    R[realExp(R[2 - Y]) * R[R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(Y)]],
+    R[R[4 + abs(C)] * R[R[(16:R) ^ A] * R[(16:R) ^ A]]] with scaled, coefNonneg
+  have rEq : R[R[R[4 + abs(C)] * R[R[(16:R) ^ A] * R[(16:R) ^ A]]] * R[realExp(R[2 - Y]) * R[Y ^ A * Y ^ A * Y ^ A * Y ^ A]] * Y] =
+      R[R[R[4 + abs(C)] * R[R[(16:R) ^ A] * R[(16:R) ^ A]]] *
+        R[realExp(R[2 - Y]) * R[Y ^ A * Y ^ A * Y ^ A * Y ^ A * Y]]] by ring
+  have dEq : R[R[R[4 + abs(C)] * R[R[(16:R) ^ A] * R[(16:R) ^ A]]] * R[realExp(R[2 - Y]) * R[R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(Y)]]]
+      = R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) * R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * R[realExp(R[2 - Y]) * realExp(Y)]] by ring
+  rw ← expAdd at dEq
+  by_contra notLess
+  have r1 : (1:R) ≤ R[R[R[4 + abs(C)] * R[R[(16:R) ^ A] * R[(16:R) ^ A]]] * R[realExp(R[2 - Y]) * R[Y ^ A * Y ^ A * Y ^ A * Y ^ A]]] by
+    linarith
+  have r1y := realLe.mul_right_of_nonnegative at (1:R),
+    R[R[R[4 + abs(C)] * R[R[(16:R) ^ A] * R[(16:R) ^ A]]] * R[realExp(R[2 - Y]) * R[Y ^ A * Y ^ A * Y ^ A * Y ^ A]]], Y with r1, yNonneg
+  have oneY : R[(1:R) * Y] = Y by ring
+  linarith
+
+-- The growth step (tendsto_exp_mul_div_rpow_atTop in the source): for A
+-- natural and C real, exp(2 − Wη/4) (2 + C + 2W^A) W^A < 1 for large W,
+-- where η² W = 1.
+theorem tkL2ad.exp_growth (A : Nat, C : Real)
+  shows ∃ W₀ ∈ ℝ, ∀ W ∈ ℝ, W₀ ≤ W → ∀ η ∈ ℝ, (0:R) < η →
+    R[η * η * W] = (1:R) →
+    R[realExp(R[2 - W * η / 4]) * (2 + C + 2 * W ^ A) * W ^ A] < (1:R)
+proof
+  have dReal : R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) * R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(2)] ∈ ℝ by typecheck
+  have w0Real : R[16 * (R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) * R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(2)] * R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) * R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(2)] + 1) + 16] ∈ ℝ by typecheck
+  witness R[16 * (R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) * R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(2)] * R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) * R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(2)] + 1) + 16]
+  refine ⟨w0Real, ?_⟩
+  intros W WReal big η ηReal ηPositive ηSq
+  have dSq := realMulValue.square_nonnegative at R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) * R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(2)]
+  have sixteen : (16:R) ≤ W by linarith
+  have WPositive : (0:R) < W by linarith
+  have wη := realLess.mul_left_of_positive at (0:R), η, W with ηPositive,
+    WPositive
+  have w0 : R[W * (0:R)] = (0:R) by ring
+  have yPositive : (0:R) < R[W * η / 4] by linarith
+  have yNonneg : (0:R) ≤ R[W * η / 4] by linarith
+  have base : R[R[W * η] * R[W * η]] = W
+    have e : R[R[W * η] * R[W * η]] = R[W * R[η * η * W]] by ring
+    rw [e, ηSq]
+    ring
+  have yy : R[16 * (R[W * η / 4] * R[W * η / 4])] = R[R[W * η] * R[W * η]] by ring
+  have WEq : W = R[16 * (R[W * η / 4] * R[W * η / 4])] by linarith
+  have one : (1:R) ≤ R[W * η / 4]
+    by_contra small
+    have lt : R[W * η / 4] < (1:R) by linarith
+    have le : R[W * η / 4] ≤ (1:R) by linarith
+    have m := realLe.mul_left_of_nonnegative at R[W * η / 4], (1:R), R[W * η / 4] with le,
+      yNonneg
+    have m1 : R[R[W * η / 4] * (1:R)] = R[W * η / 4] by ring
+    linarith
+  have large : R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) * R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(2)] < R[W * η / 4]
+    by_contra notLarge
+    have le : R[W * η / 4] ≤ R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) * R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(2)] by linarith
+    have dNonneg : (0:R) ≤ R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) * R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(2)] by linarith
+    have m1 := realLe.mul_left_of_nonnegative at R[W * η / 4], R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) * R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(2)], R[W * η / 4] with le,
+      yNonneg
+    have m2 := realLe.mul_right_of_nonnegative at R[W * η / 4], R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) * R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(2)], R[(4 + abs(C)) * (R[(16:R) ^ A] * R[(16:R) ^ A]) * R[realNat(A + A + A + A + 1) ^ (A + A + A + A + 1)] * realExp(2)] with le,
+      dNonneg
+    linarith
+  have powEq : R[W ^ A] = R[R[16 * (R[W * η / 4] * R[W * η / 4])] ^ A] by cc [WEq]
+  have core := tkL2ad.growth_core at A, C, R[W * η / 4] with one, large
+  rw powEq
+  exact core
+
+end TkL2adPrimeWindow

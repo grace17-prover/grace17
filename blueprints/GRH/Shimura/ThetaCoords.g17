@@ -1,0 +1,507 @@
+-- Theta coordinates and reduction of PEL abelian schemes: sizes and norms
+-- of theta functions at a valuation of ℂ, ample types, good reduction and
+-- shift bounds, vanishing of entire functions on torsion points, Schur
+-- orthogonality for the theta group; rigid objects of a theta family,
+-- theta coordinates of tensor products, powers and translates, and the
+-- comparison of two systems of theta coordinates; separating families of
+-- complex points, the Weil pairing as a commutator of translation lifts;
+-- Cartier's theorem and kernels of isogenies detected on torsion points,
+-- torsion at a place; the absolute Frobenius and Drinfeld's lifting
+-- lemma; the Appell–Humbert theorem; ideals cut out at points and the flat
+-- closure of a family of complex points in projective space.
+-- Source: grh-compact/src/Lib/Shimura/GoodReduction/ThetaOrthogonality.lean
+-- (torsionPoints, IsAmpleType, LatticeForm.sizeAt, thetaNorm, sizes,
+-- HasMultiplicativeNorm, HasGoodReduction, HasShiftBound,
+-- eq_zero_of_torsionPoints, IsAmpleType.thetaNorm_pos,
+-- IsAppellHumbert.sum_shift_mul_shift,
+-- exists_proportional_orbit_lattice), Uniformisation/ThetaCoords.lean
+-- (ThetaObject.IsRigid, card_torsionBySet_adelicTorsion,
+-- HasThetaCoords.pow, pull_translate, mul, exists_theta_of_isSection,
+-- riemannForm_eq_of_isFrame), ThetaGroup/ComplexComparison.lean
+-- (isSeparatingFamily_atGeneric, lift_commutator_iff_weil_pairing),
+-- CongruenceRelation/KernelReduction.lean (cartier, ker_factors_of_points,
+-- placeTorsion, ker_factors_of_torsionPoint), Deformation/
+-- DrinfeldLifting.lean (absFrobenius, comp_absFrobenius,
+-- picClass_pull_absFrobenius, AgreeModEps, drinfeld_lift),
+-- Uniformisation/AppellHumbert.lean (Uniformisation.appell_humbert),
+-- ThetaModuli/FlatClosure.lean (IsCutOutAt, exists_flat_closure), with
+-- Lib/General/Geometry/ReducedClosure.lean (IsSeparatingFamily, a
+-- STAND-IN with prefix csSH).
+-- Encoding. A valuation v : ℂ → ℝ≥0 is a function with v(0) = 0, v(1) = 1,
+-- v(xy) = v(x)v(y) and v(x + y) ≤ max(v(x), v(y)). A size of degree B is a
+-- function on the torsion points of ℂ^ι modulo L; suprema are least upper
+-- bounds in ℝ (bounded by bddAbove_of_mem_sizes). Objects of theta
+-- families and their base changes are as in GRH.Shimura.Uniformisation.
+-- The source's points of C-valued schemes over k for a k-algebra C are
+-- points over specOver(C).
+-- Not stated: the internal lemmas of ThetaOrthogonality (sizeAt_mul,
+-- factorsThrough_mkQ_of_mem_sizes, mul_shift_mem_sizes, of_doubling,
+-- mul_le_iSup_of_hasShiftBound, of_isPosRiemann_sub,
+-- eventually_isPosRiemann_smul_sub), ComplexComparison's
+-- exists_theta_evaluation and exists_sections_of_translation_stable,
+-- KernelReduction's isGoodAt_ker_spec, exists_lie_line,
+-- exists_ker_parameter and exists_param_pow_card_eq_zero, DrinfeldLifting's
+-- finrank_le_of_placeTorsion and the first-order lemmas, and FlatClosure's
+-- isSeparatingFamily_stalk, IsSeparatingFamily.prod and
+-- exists_isLinearSystem; they are steps inside the proofs of the
+-- statements below and of GRH.Shimura.IntegralModel.
+-- Part of the GRH blueprint (layer 4, Lib/Shimura, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Shimura.ThetaCoords
+import GRH.Shimura.Uniformisation
+
+section ThetaCoords
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Sizes of theta functions
+-- A valuation of ℂ with values in ℝ≥0.
+predicate ComplexValuation (v : Set) :=
+  (v : complexCarrier → ℝ) ∧ (∀ z ∈ complexCarrier, realZero ≤ v(z)) ∧
+  v(complexZero) = realZero ∧ v(complexOne) = realOne ∧
+  (∀ x ∈ complexCarrier, ∀ y ∈ complexCarrier,
+    v(ℂ[x * y]) = R[v(x) * v(y)] ∧ (v(ℂ[x + y]) ≤ v(x) ∨ v(ℂ[x + y]) ≤ v(y)))
+
+-- torsionPoints L: the a with n a ∈ L for some n ≠ 0.
+def torsionPoints (ι L : Set) : Set :=
+  { a ∈ cvecs(ι) | ∃ n ∈ ℕ, n ≠ (0:N) ∧ cvecScale(ι, complexOfReal(realNat(n)), a) ∈ L }
+
+-- IsAmpleType B χ: Appell–Humbert data with positive Riemann form, χ of
+-- finite order on L.
+predicate IsAmpleType (ι L B χ : Set) :=
+  IsAppellHumbert(ι, L, B, χ) ∧ IsPosRiemann(ι, B) ∧
+  (∃ n ∈ ℕ, n ≠ (0:N) ∧ ∀ l ∈ L, Ring.pow(complexRing, χ(l), n) = complexOne)
+
+-- LatticeForm.sizeAt f x = v((U_x f)(0)) on torsion points.
+def sizeAt (ι L B v f : Set) : Set :=
+  { (x, v(thetaShift(ι, B, x, f)(cvecZero(ι)))) | x ∈ torsionPoints(ι, L) }
+
+-- The least upper bound of a function into ℝ bounded above (iSup).
+defunique realSup (φ : Set) (s ∈ ℝ) :=
+  (∀ x ∈ domain(φ), φ(x) ≤ s) ∧ (∀ t ∈ ℝ, (∀ x ∈ domain(φ), φ(x) ≤ t) → s ≤ t)
+requires bounded : ∃ b ∈ ℝ, ∀ x ∈ domain(φ), φ(x) ≤ b
+requires nonempty : domain(φ) ≠ ∅
+requires real : ∀ x ∈ domain(φ), φ(x) ∈ ℝ
+proof
+  sorry
+uniqueness
+  sorry
+
+-- LatticeForm.thetaNorm: ‖f‖ = sup_x sizeAt f x.
+def thetaNorm (ι L B v f : Set) : Set := realSup(sizeAt(ι, L, B, v, f))
+
+-- LatticeForm.sizes B: the sizes of theta functions of type (B, χ), χ
+-- ample.
+def sizes (ι L B v : Set) : Set :=
+  { φ ∈ functionSpace(torsionPoints(ι, L), ℝ) | ∃ χ, ∃ f, IsAmpleType(ι, L, B, χ) ∧
+    f ∈ thetaSpace(ι, L, B, χ) ∧ φ = sizeAt(ι, L, B, v, f) }
+
+-- HasMultiplicativeNorm: sup(φψ) = sup φ sup ψ for sizes of all degrees.
+def sizeProduct (ι L φ ψ : Set) : Set := { (x, R[φ(x) * ψ(x)]) | x ∈ torsionPoints(ι, L) }
+
+predicate HasMultiplicativeNorm (ι L v : Set) :=
+  ∀ B, ∀ C, RealComplexForm(ι, B) → RealComplexForm(ι, C) →
+    ∀ φ ∈ sizes(ι, L, B, v), ∀ ψ ∈ sizes(ι, L, C, v),
+      realSup(sizeProduct(ι, L, φ, ψ)) = R[realSup(φ) * realSup(ψ)]
+
+-- HasGoodReduction B χ v r: ample type, N L* ⊆ L for an N with v(N) = 1,
+-- r > 1 with v(r) = 1, and multiplicative sup norm.
+predicate HasGoodReduction (ι L B χ v : Set) (r : Nat) :=
+  IsAmpleType(ι, L, B, χ) ∧ ComplexValuation(v) ∧
+  (∃ N ∈ ℕ, v(complexOfReal(realNat(N))) = realOne ∧
+    ∀ a ∈ dualLattice(ι, L, B), cvecScale(ι, complexOfReal(realNat(N)), a) ∈ L) ∧
+  v(complexOfReal(realNat(r))) = realOne ∧ 1 < r ∧ HasMultiplicativeNorm(ι, L, v)
+
+-- LatticeForm.HasShiftBound w C: φ(y)² ≤ C sup_x φ(x) φ(x + w) for every
+-- size φ of degree B.
+def shiftProduct (ι L φ w : Set) : Set :=
+  { (x, R[φ(x) * φ(cvecAdd(ι, x, w))]) | x ∈ torsionPoints(ι, L) }
+
+predicate HasShiftBound (ι L B v w C : Set) :=
+  ∀ φ ∈ sizes(ι, L, B, v), ∀ y ∈ torsionPoints(ι, L),
+    R[φ(y) * φ(y)] ≤ R[C * realSup(shiftProduct(ι, L, φ, w))]
+
+-- Section: Laws of sizes
+-- eq_zero_of_torsionPoints: an entire function vanishing at every torsion
+-- point modulo a full lattice is zero.
+theorem entire.eq_zero_of_torsion_points (ι L f : Set)
+  requires lattice : FullRankLattice(ι, L)
+  requires entire : EntireOn(ι, f)
+  requires vanishes : ∀ x ∈ torsionPoints(ι, L), f(x) = complexZero
+  shows f = constantFunction(cvecs(ι), complexCarrier, complexZero)
+proof
+  sorry
+
+-- IsAmpleType.thetaNorm_pos: a nonzero theta function of ample type has
+-- positive norm; sizes are bounded above (bddAbove_of_mem_sizes).
+theorem IsAmpleType.theta_norm_pos (ι L B χ v f : Set)
+  requires ample : IsAmpleType(ι, L, B, χ)
+  requires valuation : ComplexValuation(v)
+  requires theta : f ∈ thetaSpace(ι, L, B, χ)
+  requires nonzero : f ≠ constantFunction(cvecs(ι), complexCarrier, complexZero)
+  shows (∃ b ∈ ℝ, ∀ x ∈ torsionPoints(ι, L), sizeAt(ι, L, B, v, f)(x) ≤ b) ∧
+    realZero < thetaNorm(ι, L, B, v, f)
+proof
+  sorry
+
+def latticeIndex (ι L B : Set) : Set :=
+  cardinality(dualLattice(ι, L, B) ⧸ latticeCosetRelation(ι, L, dualLattice(ι, L, B)))
+
+def orthogonalityTerms (ι B a f g z w : Set) : Set :=
+  { (s, ℂ[thetaShift(ι, B, cvecNeg(ι, a(s)), g)(z) * thetaShift(ι, B, a(s), f)(w)]) |
+    s ∈ domain(a) }
+
+-- IsAppellHumbert.sum_shift_mul_shift (Schur orthogonality): for B
+-- positive, a family a_s ∈ L* (s ∈ T finite) permuted by every dual
+-- translation modulo L, and h = ⌊√[L* : L]⌋, h Σ_s (U_{−a_s} g)(z)
+-- (U_{a_s} f)(w) = |T| f(z) g(w).
+theorem IsAppellHumbert.schur_orthogonality (ι L B χ T a f g z w : Set) (h : Nat)
+  requires data : IsAppellHumbert(ι, L, B, χ)
+  requires positive : IsPosRiemann(ι, B)
+  requires finite : Finite(T) ∧ (a : T → dualLattice(ι, L, B))
+  requires permuted : ∀ t ∈ dualLattice(ι, L, B), ∃ e, BijectiveBetween(e, T, T) ∧
+    (∀ s ∈ T, cvecSub(ι, cvecAdd(ι, t, a(s)), a(e(s))) ∈ L)
+  requires index : mul(h, h) ≤ latticeIndex(ι, L, B) ∧ latticeIndex(ι, L, B) < mul(succ(h), succ(h))
+  requires thetas : f ∈ thetaSpace(ι, L, B, χ) ∧ g ∈ thetaSpace(ι, L, B, χ)
+  requires points : z ∈ cvecs(ι) ∧ w ∈ cvecs(ι)
+  shows ℂ[complexOfReal(realNat(h)) * groupFiniteSum(complexAdditiveGroup, T,
+      orthogonalityTerms(ι, B, a, f, g, z, w))] =
+    ℂ[complexOfReal(realNat(cardinality(T))) * f(z) * g(w)]
+proof
+  sorry
+
+-- Section: Rigid objects and theta coordinates
+-- ThetaObject.IsRigid x: on every base change of x to a noetherian local
+-- ring B, global functions of the abelian scheme are constant and the
+-- coordinates span H⁰(N) over B.
+predicate ObjectIsRigid (E D τ F R x : Set) :=
+  ∀ B ∈ testRings, ∀ b, ∀ Gy, ∀ acty, ∀ p,
+    LocalRing(B) → NoetherianRing(B) → SchemeHom(b, Spec(B), Spec(R)) →
+    IsGroupBaseChange(compositeHom(x, b), Gy, tfGroup(F), ringOfIntegersRing(E), acty,
+      tfAction(F), p) →
+    csSHHasConstFunctions(gsProj(Gy)) ∧
+    csSHH0(gsSpace(Gy), tfIndex(F), csSHPull(tfIndex(F), tfBundle(F), p)) =
+      h0Span(Gy, B, tfIndex(F), csSHPull(tfIndex(F), tfBundle(F), p))
+
+def idealTorsion (E n I : Set) : Set :=
+  { s ∈ torsionCarrier(E, n) | ∀ a ∈ I, torsionSmul(E, n, a, s) = torsionZero(E, n) }
+
+def natPowSet (a b : Set) : Set := cardinality(functionSpace(b, a))
+
+-- card_torsionBySet_adelicTorsion: for I ≠ 0 the I-torsion of (𝔸_f/Ô)ⁿ
+-- has N(I)^|n| elements.
+theorem adelicTorsion.card_ideal_torsion (E n I : Set)
+  requires number : NumberField(E) ∧ Finite(n)
+  requires ideal : Ideal(ringOfIntegersRing(E), I) ∧ I ≠ {Ring.zero(E)}
+  shows cardinality(idealTorsion(E, n, I)) = natPowSet(idealAbsNorm(ringOfIntegersRing(E), I),
+    cardinality(n))
+proof
+  sorry
+
+def monomialFactors (θ z i m : Set) : Set := { (k, θ(z)(i(k))) | k ∈ m }
+
+def groupFiniteProduct (R I w : Set) : Set :=
+  finiteRingProduct(I, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R),
+    Ring.one(R), w)
+
+def monomialProduct (θ z i m : Set) : Set :=
+  groupFiniteProduct(complexRing, m, monomialFactors(θ, z, i, m))
+
+-- The theta coordinates of the powers, products and translates.
+def thetaMonomialValue (θ z m : Set) : Set := { (i, monomialProduct(θ, z, i, m)) | i ∈ functionSpace(m, domain(θ(z))) }
+
+def thetaMonomials (κ θ m : Set) : Set := { (z, thetaMonomialValue(θ, z, m)) | z ∈ cvecs(κ) }
+
+def thetaProductValue (θ θb z : Set) : Set :=
+  { (p, ℂ[θ(z)(fst(p)) * θb(z)(snd(p))]) | p ∈ domain(θ(z)) × domain(θb(z)) }
+
+def thetaProducts (κ θ θb : Set) : Set := { (z, thetaProductValue(θ, θb, z)) | z ∈ cvecs(κ) }
+
+def translatedValue (κ B a θ z : Set) : Set :=
+  { (i, thetaShift(κ, B, a, thetaCoordinate(κ, θ, i))(z)) | i ∈ domain(θ(z)) }
+
+def translatedCoords (κ B a θ : Set) : Set := { (z, translatedValue(κ, B, a, θ, z)) | z ∈ cvecs(κ) }
+
+section ThetaCoordinates
+variable (X ι κ L e N B χ θ : Set)
+hypothesis coords : HasThetaCoords(X, ι, κ, L, e, N, B, χ, θ)
+
+-- HasThetaCoords.pow: the monomials of degree m in θ are theta
+-- coordinates of type (mB, χ^m) for N^m.
+theorem HasThetaCoords.pow (m : Nat)
+  shows HasThetaCoords(X, functionSpace(m, ι), κ, L, e, csSHPow(X, ι, N, m),
+    formScale(κ, m, B), fnPow(cvecs(κ), χ, m), thetaMonomials(κ, θ, m))
+proof
+  sorry
+
+-- HasThetaCoords.mul: products θ_i θ′_a are theta coordinates of N ⊗ M.
+theorem HasThetaCoords.mul (λ M C ψ θb : Set)
+  requires other : HasThetaCoords(X, λ, κ, L, e, M, C, ψ, θb)
+  shows HasThetaCoords(X, ι × λ, κ, L, e, csSHMul(X, ι, λ, N, M), formAdd(κ, B, C),
+    fnMul(cvecs(κ), χ, ψ), thetaProducts(κ, θ, θb))
+proof
+  sorry
+
+-- HasThetaCoords.pull_translate: along f with e(z + a) = f ∘ e(z), the
+-- translates U_a θ are theta coordinates of f*N with multiplier
+-- χ · e(E(·, a)).
+theorem HasThetaCoords.pull_translate (f a : Set)
+  requires map : SchemeHom(f, X, X) ∧ a ∈ cvecs(κ)
+  requires translate : ∀ z ∈ cvecs(κ), e(cvecAdd(κ, z, a)) = compositeHom(f, e(z))
+  shows HasThetaCoords(X, ι, κ, L, e, csSHPull(ι, N, f), B, shiftedMultiplier(B, χ, a),
+    translatedCoords(κ, B, a, θ))
+proof
+  sorry
+
+-- riemannForm_eq_of_isFrame: if N ≅ M (a frame w of N ⊗ M⁻¹) for theta
+-- coordinates of types (B, χ), (B′, χ′) along a holomorphic L-periodic e,
+-- then the Riemann forms agree, χ = χ′ on L, and w_{ia}(e z) =
+-- c exp((B(z, z) − B′(z, z))/2) θ′_a(z)/θ_i(z) where both are nonzero.
+theorem HasThetaCoords.riemann_form_eq (λ M C ψ θb w : Set)
+  requires other : HasThetaCoords(X, λ, κ, L, e, M, C, ψ, θb)
+  requires frame : csSHIsFrame(X, ι × λ, csSHMul(X, ι, λ, N, csSHInv(λ, M)), w)
+  requires holomorphic : ∀ z ∈ cvecs(κ), HolomorphicAt(X, κ, e, z)
+  requires periodic : ∀ l ∈ L, ∀ z ∈ cvecs(κ), e(cvecAdd(κ, z, l)) = e(z)
+  shows (∀ u ∈ cvecs(κ), ∀ v ∈ cvecs(κ), riemannForm(B, u, v) = riemannForm(C, u, v)) ∧
+    (∀ l ∈ L, χ(l) = ψ(l)) ∧
+    (∃ c ∈ complexCarrier, ∀ i ∈ ι, ∀ a ∈ λ, ∀ z ∈ cvecs(κ),
+      θ(z)(i) ≠ complexZero → θb(z)(a) ≠ complexZero →
+      w((i, a))((complexRing, e(z))) = complexDiv(ℂ[c * complexExp(ℂ[(B((z, z)) -
+        C((z, z))) / 2]) * θb(z)(a)], θ(z)(i)))
+proof
+  sorry
+
+end ThetaCoordinates
+
+-- Section: Uniformisations and theta coordinates
+-- STAND-IN for ReducedClosure.lean, IsSeparatingFamily ξ: X is reduced
+-- and the complex points ξ_z are dense.
+predicate csSHIsSeparatingFamily (Z X ξ : Set) := ReducedScheme(X) ∧ csSHIsDenseFamily(Z, X, ξ)
+
+-- isSeparatingFamily_atGeneric: for A smooth and proper over a valuative
+-- arc O and a surjective family s of sections, A is reduced and the
+-- complex points s(z) at the generic point are dense.
+theorem ValuativeArc.separating_at_generic (O ι π Z s : Set)
+  requires arc : ValuativeArc(O, ι)
+  requires smooth : SmoothHom(π) ∧ IsProper(π) ∧ homTarget(π) = Spec(O)
+  requires surjective : SurjectiveBetween(s, Z, overPoints(π, identityHom(Spec(O))))
+  shows csSHIsSeparatingFamily(Z, homSource(π), atGenericFamily(O, ι, s, Z))
+proof
+  sorry
+
+-- Uniformisation.appell_humbert (Appell–Humbert): for a uniformisation
+-- ℂ^κ/L ≅ A(ℂ) and a projective embedding N of A satisfying the
+-- parallelogram law, the coordinates of N are theta functions for L of
+-- some type (B, χ) with positive Riemann form.
+theorem Uniformisation.appell_humbert (G κ e L ι N : Set)
+  requires uniform : Uniformisation(G, complexRing, identity(complexCarrier), κ, e, L)
+  requires embedding : csSHIsProjEmbedding(gsSpace(G), ι, N, gsProj(G))
+  requires law : ParallelogramLaw(G, ι, N)
+  shows ∃ B, ∃ χ, ∃ θ, HasThetaCoords(gsSpace(G), ι, κ, L,
+    atGenericFamily(complexRing, identity(complexCarrier), e, cvecs(κ)), N, B, χ, θ) ∧
+    IsPosRiemann(κ, B)
+proof
+  sorry
+
+-- lift_commutator_iff_weil_pairing (the Weil pairing): for an abelian
+-- scheme over a valuative arc uniformised by e with theta coordinates of
+-- type (B, χ) for N, lifts Φ, Ψ to N^m of the translations by e(a), e(b)
+-- satisfy ΦΨ = c ΨΦ on all coordinates exactly when ι(c) = e(m E(a, b)).
+theorem Uniformisation.weil_pairing (G O ι κ e L λ N B χ θ a b c Φl Ψ : Set) (m : Nat)
+  requires uniform : Uniformisation(G, O, ι, κ, e, L)
+  requires abelian : AbelianScheme(G)
+  requires coords : HasThetaCoords(gsSpace(G), λ, κ, L, atGenericFamily(O, ι, e, cvecs(κ)), N,
+    B, χ, θ)
+  requires first : IsTranslationLift(G, functionSpace(m, λ), csSHPow(gsSpace(G), λ, N, m),
+    e(a), Φl)
+  requires second : IsTranslationLift(G, functionSpace(m, λ), csSHPow(gsSpace(G), λ, N, m),
+    e(b), Ψ)
+  requires scalar : c ∈ Ring.carrier(O)
+  shows (∀ i ∈ functionSpace(m, λ),
+      Φl(Ψ(coordH0(G, O, functionSpace(m, λ), csSHPow(gsSpace(G), λ, N, m), i))) =
+        h0ScaleOver(G, O, functionSpace(m, λ), c,
+          Ψ(Φl(coordH0(G, O, functionSpace(m, λ), csSHPow(gsSpace(G), λ, N, m), i))))) ↔
+    ι(c) = riemannPhase(formScale(κ, m, B), a, b)
+proof
+  sorry
+
+-- Section: Kernels of isogenies
+-- cartier (Cartier's theorem): let V embed in an algebraically closed
+-- field K of characteristic 0 and Spec S, finite flat over V, be a closed
+-- subscheme of a commutative group scheme over V stable under x − y + z.
+-- Then the V-algebra maps S → K detect nonzero elements.
+theorem cartier (V K f S G ι s : Set)
+  requires closed : AlgebraicallyClosed(K) ∧ (∀ n ∈ ℕ, n ≠ (0:N) → natCast(K, n) ≠ Ring.zero(K))
+  requires faithful : RingHom(f, V, K) ∧ InjectiveBetween(f, Ring.carrier(V), Ring.carrier(K))
+  requires finite : Algebra(S) ∧ Algebra.base(S) = V ∧ FiniteAlgebra(S) ∧ FlatAlgebra(S)
+  requires group : CommGroupScheme(G) ∧ gsBase(G) = Spec(V)
+  requires embedding : ι ∈ overPoints(gsProj(G), specOver(S)) ∧ IsClosedImmersion(ι)
+  requires stable : ∀ t, OverScheme(t, Spec(V)) → ∀ x ∈ overPoints(specOver(S), t),
+    ∀ y ∈ overPoints(specOver(S), t), ∀ z ∈ overPoints(specOver(S), t),
+    ∃ w ∈ overPoints(specOver(S), t), compositeHom(ι, w) =
+      gsAdd(G, t, gsSub(G, t, compositeHom(ι, x), compositeHom(ι, y)), compositeHom(ι, z))
+  requires nonzero : s ∈ Ring.carrier(Algebra.ring(S)) ∧ s ≠ Ring.zero(Algebra.ring(S))
+  shows ∃ o, AlgebraHom(o, S, Algebra.mk(V, K, f)) ∧
+    o(s) ≠ Ring.zero(K)
+proof
+  sorry
+
+-- ker_factors_of_points: over a valuative arc V, let ψ : A → B be a finite
+-- flat homomorphism, B separated, and j : Z → Y a closed immersion. If
+-- r : A → Y maps every torsion complex point of ker ψ into Z, it maps every
+-- point of ker ψ into Z.
+theorem ker_factors_of_points (V ι G H ψ Y Z j r : Set)
+  requires arc : ValuativeArc(V, ι)
+  requires hom : GroupSchemeHom(ψ, G, H) ∧ gsBase(G) = Spec(V)
+  requires finite : IsFiniteHom(ψ) ∧ FlatHom(ψ) ∧ IsSeparated(gsProj(H))
+  requires closed : SchemeHom(j, Z, Y) ∧ IsClosedImmersion(j) ∧ SchemeHom(r, gsSpace(G), Y)
+  requires torsion : ∀ s ∈ overPoints(gsProj(G), genericPt(V, ι)),
+    (∃ n ∈ ℕ, n ≠ (0:N) ∧ gsNsmul(G, genericPt(V, ι), s, n) = gsZeroAt(G, genericPt(V, ι))) →
+    compositeHom(ψ, s) = gsZeroAt(H, genericPt(V, ι)) →
+    (∃ l, SchemeHom(l, Spec(complexRing), Z) ∧ compositeHom(j, l) = compositeHom(r, s))
+  shows ∀ t, OverScheme(t, Spec(V)) → ∀ z ∈ gsPoints(G, t),
+    compositeHom(ψ, z) = gsZeroAt(H, t) →
+    (∃ l, SchemeHom(l, homSource(t), Z) ∧ compositeHom(j, l) = compositeHom(r, z))
+proof
+  sorry
+
+-- placeTorsion x C: the C-points of A_x (over the field k, C a k-algebra)
+-- killed by the kernel of 𝓞_E → k.
+def placeTorsion (E Gx actx ρ C : Set) : Set :=
+  { y ∈ gsPoints(Gx, specOver(C)) | ∀ a ∈ ringOfIntegers(E), ρ(a) = Ring.zero(Algebra.base(C)) →
+    gsSmul(actx, a, y) = gsZeroAt(Gx, specOver(C)) }
+
+def frobeniusPower (B : Set, q : Nat) : Set := { (x, Ring.pow(B, x, q)) | x ∈ Ring.carrier(B) }
+
+-- Section: Frobenius and Drinfeld's lifting lemma
+-- absFrobenius f X: the absolute l^f-Frobenius of a scheme X over a field
+-- of characteristic l, acting on B-valued points by x ↦ x^{l^f}
+-- (comp_absFrobenius); the unique such endomorphism.
+defunique absFrobenius (s : Set, l f : Nat) (F ∈ homBound(homSource(s), homSource(s))) :=
+  SchemeHom(F, homSource(s), homSource(s)) ∧
+  (∀ B ∈ testRings, ∀ t ∈ schemePoints(homSource(s), B),
+    compositeHom(F, t) = compositeHom(t, specMap(frobeniusPower(B, pow(l, f)), B, B)))
+requires prime : Prime(l)
+requires base : ∃ k, Field(k) ∧ natCast(k, l) = Ring.zero(k) ∧ SchemeHom(s, homSource(s), Spec(k))
+proof
+  sorry
+uniqueness
+  sorry
+
+-- picClass_pull_absFrobenius: F*L ≅ L^{l^f} for a linear system L.
+theorem absFrobenius.pull_linear_system (s ι L : Set) (l f : Nat)
+  requires prime : Prime(l)
+  requires base : ∃ k, Field(k) ∧ natCast(k, l) = Ring.zero(k) ∧ SchemeHom(s, homSource(s), Spec(k))
+  requires linear : csSHIsLinearSystem(homSource(s), ι, L)
+  shows csSHIsIsomorphic(homSource(s), functionSpace(pow(l, f), ι), ι,
+    csSHPow(homSource(s), ι, L, pow(l, f)), csSHPull(ι, L, absFrobenius(s, l, f)))
+proof
+  sorry
+
+-- The dual numbers k[ε] = k ⊕ kε, ε² = 0 (TrivSqZeroExt k k), on pairs
+-- (a, b) = a + bε, and the projection (a, b) ↦ a (fstHom, sqZeroReduction).
+def dualAdd (k : Set) : Set :=
+  { (p, (call2(Ring.add(k), fst(fst(p)), fst(snd(p))), call2(Ring.add(k), snd(fst(p)),
+      snd(snd(p))))) | p ∈ (Ring.carrier(k) × Ring.carrier(k)) × (Ring.carrier(k) × Ring.carrier(k)) }
+
+def dualMul (k : Set) : Set :=
+  { (p, (call2(Ring.mul(k), fst(fst(p)), fst(snd(p))),
+      call2(Ring.add(k), call2(Ring.mul(k), fst(fst(p)), snd(snd(p))),
+        call2(Ring.mul(k), snd(fst(p)), fst(snd(p)))))) |
+    p ∈ (Ring.carrier(k) × Ring.carrier(k)) × (Ring.carrier(k) × Ring.carrier(k)) }
+
+def dualNeg (k : Set) : Set :=
+  { (a, (Ring.neg(k)(fst(a)), Ring.neg(k)(snd(a)))) | a ∈ Ring.carrier(k) × Ring.carrier(k) }
+
+def dualNumbers (k : Set) : Set :=
+  Ring.mk(Ring.carrier(k) × Ring.carrier(k), dualAdd(k), (Ring.zero(k), Ring.zero(k)),
+    dualNeg(k), dualMul(k), (Ring.one(k), Ring.zero(k)))
+
+def dualNumberProjection (k : Set) : Set :=
+  { (a, fst(a)) | a ∈ Ring.carrier(k) × Ring.carrier(k) }
+
+-- AgreeModEps: for two lifts x, x′ of x₀ over k[ε] (base changes p, p′),
+-- points y of A_x and y′ of A_x′ over t : T → Spec k[ε] agree on the
+-- affine T-schemes over Spec k ⊂ Spec k[ε]: p ∘ y ∘ c = p′ ∘ y′ ∘ c for
+-- every c : Spec B → T with t ∘ c factoring through ε = 0.
+predicate AgreeModEps (k px pxb t y yb : Set) :=
+  ∀ B ∈ testRings, ∀ c, ∀ b, SchemeHom(c, Spec(B), homSource(t)) →
+    SchemeHom(b, Spec(B), Spec(k)) →
+    compositeHom(t, c) = compositeHom(specMap(dualNumberProjection(k), dualNumbers(k), k), b) →
+    compositeHom(px, compositeHom(y, c)) = compositeHom(pxb, compositeHom(yb, c))
+
+-- drinfeld_lift (Drinfeld's lifting lemma): let x, x′ be objects over k[ε]
+-- deforming x₀, with base changes (G, p), (G′, p′), and let c ∈ 𝓞_E kill
+-- every point of A_x′ agreeing with 0 modulo ε. Then some homomorphism
+-- F : A_x → A_x′ satisfies F(y) = c y′ whenever y and y′ agree modulo ε.
+theorem drinfeld_lift (E F k x xb Gx actx px Gxb actxb pxb c : Set)
+  requires field : Field(k) ∧ AlgebraicallyClosed(k)
+  requires first : IsGroupBaseChange(x, Gx, tfGroup(F), ringOfIntegersRing(E), actx,
+    tfAction(F), px) ∧ homSource(x) = Spec(dualNumbers(k))
+  requires second : IsGroupBaseChange(xb, Gxb, tfGroup(F), ringOfIntegersRing(E), actxb,
+    tfAction(F), pxb) ∧ homSource(xb) = Spec(dualNumbers(k))
+  requires same : compositeHom(x, specMap(dualNumberProjection(k), dualNumbers(k), k)) =
+    compositeHom(xb, specMap(dualNumberProjection(k), dualNumbers(k), k))
+  requires kills : c ∈ ringOfIntegers(E) ∧ ∀ t, ∀ y ∈ gsPoints(Gxb, t),
+    AgreeModEps(k, pxb, pxb, t, y, gsZeroAt(Gxb, t)) → gsSmul(actxb, c, y) = gsZeroAt(Gxb, t)
+  shows ∃ Fm, GroupSchemeHom(Fm, Gx, Gxb) ∧
+    (∀ t, ∀ y ∈ gsPoints(Gx, t), ∀ yb ∈ gsPoints(Gxb, t), AgreeModEps(k, pxb, px, t, yb, y) →
+      compositeHom(Fm, y) = gsSmul(actxb, c, yb))
+proof
+  sorry
+
+def scaledPoint (K J v c : Set) : Set :=
+  { (j, call2(Ring.mul(K), v(j), ringInverse(K, v(c)))) | j ∈ J }
+
+-- Section: Flat closures
+-- IsCutOutAt r i σ P t Z: at the K-point t, in every chart, the vanishing
+-- ideal of the part of Z ⊆ K^J with v_c ≠ 0, scaled to v_c = 1, is cut out
+-- (IsCutOut) for the points given by the linear systems P_a at t.
+def scaledVanishingIdeal (K J Z c : Set) : Set :=
+  { f ∈ Ring.carrier(polynomialRing(K, J)) | ∀ v ∈ Z, v(c) ≠ Ring.zero(K) →
+    mvEvalAt(K, J, scaledPoint(K, J, v, c))(f) = Ring.zero(K) }
+
+def chartPointAt (K J P l t a : Set) : Set := { (j, csSHTrans(P(a), l(a), j)((K, t))) | j ∈ J }
+
+def chartPoints (K J P l t I : Set) : Set :=
+  { (a, chartPointAt(K, J, P, l, t, a)) | a ∈ I }
+
+predicate IsCutOutAt (K J I S r i σ P t Z : Set) :=
+  ∀ l ∈ functionSpace(I, J), (∀ a ∈ I, csSHLandsIn(t, csSHOpens(P(a))(l(a)))) →
+    (∀ c ∈ J, IsCutOut(K, J, r, i, σ, c, I, chartPoints(K, J, P, l, t, I),
+      scaledVanishingIdeal(K, J, Z, c)))
+
+-- The points t : Spec K → S, K algebraically closed, at which some Z is cut
+-- out.
+def cutOutPoints (J I S r i σ P : Set) : Set :=
+  { t ∈ ⋃(schemePointFamily(S)) | ∃ K, ∃ Z, AlgebraicallyClosed(K) ∧ homSource(t) = Spec(K) ∧
+    IsCutOutAt(K, J, I, S, r, i, σ, P, t, Z) }
+
+-- exists_flat_closure: let S be reduced with finitely many dense complex
+-- points η_n, r > 1, IsCutDegree J i r σ, and IsCutOutAt at η_n for the
+-- image of θ_n and at a geometric specialisation of every point. Then some
+-- flat projective A over S carries points e_n(z) over η_n with homogeneous
+-- coordinates θ_n(z), dense in the fibres, and fibres cut out at the
+-- specialisations.
+theorem exists_flat_closure (S J I W κ η P θ σ : Set) (r i : Nat)
+  requires reduced : Scheme(S) ∧ ReducedScheme(S)
+  requires finite : Finite(J) ∧ Finite(κ)
+  requires dense : csSHIsDenseFamily(κ, S, η)
+  requires systems : ∀ a ∈ I, csSHIsLinearSystem(S, J, P(a))
+  requires large : 1 < r
+  requires degree : IsCutDegree(J, i, r, σ)
+  requires nonzero : ∀ n ∈ κ, ∀ z ∈ W, θ(n)(z) ≠ constantFunction(J, complexCarrier, complexZero)
+  requires cut : ∀ n ∈ κ, IsCutOutAt(complexRing, J, I, S, r, i, σ, P, η(n), range(θ(n)))
+  requires specialise : AllSpecializeTo(S, cutOutPoints(J, I, S, r, i, σ, P))
+  shows ∃ π, ∃ N, ∃ e, homTarget(π) = S ∧ csSHIsProjEmbedding(homSource(π), J, N, π) ∧
+    FlatHom(π) ∧
+    (∀ n ∈ κ, ∀ z ∈ W, e(n)(z) ∈ overPoints(π, η(n)) ∧
+      csSHIsHomogCoords(homSource(π), J, N, complexRing, e(n)(z), θ(n)(z)))
+proof
+  sorry
+
+end ThetaCoords

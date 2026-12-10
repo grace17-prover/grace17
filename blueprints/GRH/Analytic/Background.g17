@@ -1,0 +1,851 @@
+-- Background for layer 4's analytic library that layers 1-3 lack:
+-- meromorphic functions on ℂ, limits on punctured neighborhoods (the
+-- residue (z − a)·f(z) → c), the Laplace transform on (0, ∞), and the
+-- analytic facts behind Landau's lemma and the three-lines bound:
+-- holomorphy of Laplace transforms of nonnegative densities, Taylor
+-- series on a disk, the identity theorem for meromorphic functions, and
+-- Hadamard's three-lines theorem. (The exponential integral over (0, ∞)
+-- is layer 2's complexSetIntegral.exp_mul_Ioi.)
+-- Source: the Mathlib declarations used by grh-compact/src/Lib/Analytic
+-- (Mathlib's Meromorphic, MeromorphicAt, Filter.Tendsto on 𝓝[≠],
+-- complexMGF, analyticOnNhd_complexMGF, iteratedDeriv_complexMGF,
+-- hasSum_taylorSeries_on_ball,
+-- MeromorphicOn.meromorphicOrderAt_ne_top_of_isPreconnected,
+-- HadamardThreeLines.norm_le_interp_of_mem_verticalClosedStrip').
+-- Part of the GRH blueprint (layer 4, Lib/Analytic).
+-- Planned home: Complex/Analytic.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Analytic.Background
+import GRH.LSeries.Values
+import GRH.Analytic.TkL2sMaxModulus
+
+section Background
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Definitions
+-- Φ : ℂ → ℂ is meromorphic at every point (Mathlib's Meromorphic).
+predicate Meromorphic (Φ : Set) := ∀ a ∈ complexCarrier, MeromorphicAt(Φ, a)
+
+-- z ↦ (z − a)·f(z) on ℂ.
+defgraph subMulMap (f a : Set) (z ∈ complexCarrier) : complexCarrier :=
+    ℂ[(z - a) * f(z)]
+requires values : ∀ w ∈ complexCarrier, f(w) ∈ complexCarrier
+requires ha : a ∈ complexCarrier
+proof
+  have value := values with member
+  typecheck
+
+-- f(z) → c as z → a with z ≠ a (Mathlib's Tendsto f (𝓝[≠] a) (𝓝 c)).
+predicate HasPuncturedLimit (f a c : Set) :=
+  Tendsto(f, complexCarrier, nhdsPunctured(complexSpace, a),
+    nhds(complexSpace, c))
+
+-- v ↦ E(v) e^((1−s)v) on ℝ, and the Laplace transform
+-- ∫_{(0,∞)} E(v) e^((1−s)v) dv (a Bochner integral, 0 off the integrable
+-- s, as Mathlib's integral).
+def laplaceIntegrand (E s : Set) : Set :=
+  { (V, ℂ[complexOfReal(E(V)) * complexExp(ℂ[(1 - s) * complexOfReal(V)])]) |
+    V ∈ ℝ }
+
+def laplaceTransform (E s : Set) : Set :=
+  complexSetIntegral(realMeasurableSpace, realVolume, laplaceIntegrand(E, s),
+    realIoi(realZero))
+
+-- v ↦ g(v) e^(−s v), and its integral over (0, ∞): the Laplace transform
+-- of the density g, Mathlib's complexMGF (−|·|) (volume.withDensity g)
+-- restricted to (0, ∞).
+def densityLaplaceIntegrand (g s : Set) : Set :=
+  { (V, ℂ[complexOfReal(g(V)) * complexExp(ℂ[-(s * complexOfReal(V))])]) |
+    V ∈ ℝ }
+
+def densityLaplace (g s : Set) : Set :=
+  complexSetIntegral(realMeasurableSpace, realVolume,
+    densityLaplaceIntegrand(g, s), realIoi(realZero))
+
+-- v ↦ (−v)^k g(v) e^(−s v), the k-th derivative in s of the integrand.
+def densityLaplaceMoment (g s : Set, k : Nat) : Set :=
+  { (V, ℂ[complexOfReal(R[-V]) ^ k * complexOfReal(g(V)) *
+      complexExp(ℂ[-(s * complexOfReal(V))])]) | V ∈ ℝ }
+
+-- s ↦ the Laplace transform of g on ℂ.
+def densityLaplaceMap (g : Set) : Set :=
+  { (s, densityLaplace(g, s)) | s ∈ complexCarrier }
+
+-- The Taylor terms f⁽ᵏ⁾(z)(w − z)^k/k! of f at z, holomorphic on U.
+def taylorTerms (f U z w : Set) : Set :=
+  { (k, ℂ[complexOfReal(realInvValue(realNat(k!))) * (w - z) ^ k *
+      holomorphicIteratedDeriv(f, U, k)(z)]) | k ∈ ℕ }
+
+-- The open vertical strip A < re z < B and its closure.
+def verticalStrip (A B : Real) : Set :=
+  { z ∈ complexCarrier | A < complexRe(z) ∧ complexRe(z) < B }
+def verticalClosedStrip (A B : Real) : Set :=
+  { z ∈ complexCarrier | A ≤ complexRe(z) ∧ complexRe(z) ≤ B }
+
+-- Section: Laplace transforms of nonnegative densities
+-- Mathlib's analyticOnNhd_complexMGF and iteratedDeriv_complexMGF, for the
+-- measure g(v) dv on (0, ∞), g ≥ 0 measurable: if g(v) e^(−σ v) is
+-- integrable on (0, ∞) for every real σ > S, then s ↦ ∫ g(v) e^(−s v) dv
+-- is holomorphic on re s > S, and its k-th derivative is
+-- ∫ (−v)^k g(v) e^(−s v) dv, the integrand being integrable.
+theorem densityLaplace.holomorphic (g : Set, S : Real)
+  requires measurable : Measurable(g, realMeasurableSpace, realMeasurableSpace)
+  requires nonneg : ∀ V ∈ ℝ, (0:R) ≤ g(V)
+  requires integrable : ∀ T ∈ ℝ, S < T →
+    ComplexIntegrableOn(realMeasurableSpace, realVolume,
+      densityLaplaceIntegrand(g, complexOfReal(T)), realIoi(realZero))
+  shows HolomorphicOn(densityLaplaceMap(g), rightHalfPlane(S)) ∧
+    (∀ k ∈ ℕ, ∀ s ∈ rightHalfPlane(S),
+      ComplexIntegrableOn(realMeasurableSpace, realVolume,
+        densityLaplaceMoment(g, s, k), realIoi(realZero)) ∧
+      holomorphicIteratedDeriv(densityLaplaceMap(g), rightHalfPlane(S), k)(s) =
+        complexSetIntegral(realMeasurableSpace, realVolume,
+          densityLaplaceMoment(g, s, k), realIoi(realZero)))
+proof
+  sorry
+
+-- Section: Taylor series and the identity theorem
+-- Mathlib's hasSum_taylorSeries_on_ball: f holomorphic on the disk of
+-- radius r about z is the sum of its Taylor series at every w of the disk.
+theorem taylorTerms.sums_on_disk (f z w : Set, r : Real)
+  requires holomorphic : HolomorphicOn(f, complexDisk(z, r))
+  requires hz : z ∈ complexCarrier
+  requires inside : w ∈ complexDisk(z, r)
+  shows ComplexSumsTo(taylorTerms(f, complexDisk(z, r), z, w), f(w))
+proof
+  obtain ⟨wC, near⟩ := complexDisk.membership.forward with inside
+  have difference : ℂ[w - z] ∈ ℂ by typecheck
+  have nonneg := complexAbs.nonnegative with difference
+  have rR : r ∈ ℝ by typecheck
+  have positive : R[0] < r by linarith
+  have center := complexDisk.center with hz, rR, positive
+  have same : complexDisk(z, r) ⊆ complexDisk(z, r)
+    intros v hv
+    exact hv
+  obtain ⟨c, radius, sums⟩ := HolomorphicOn.power_series with holomorphic,
+    center, rR, same
+  have equal : taylorTerms(f, complexDisk(z, r), z, w) =
+      powerSeriesTerms(c, z, w)
+    have coefficients := radius.left
+    have function := powerSeriesTerms.function with coefficients, hz, wC
+    have term : ∀ k ∈ ℕ, ℂ[complexOfReal(realInvValue(realNat(k!))) *
+        (w - z) ^ k * holomorphicIteratedDeriv(f, complexDisk(z, r), k)(z)] =
+        ℂ[c(k) * (w - z) ^ k]
+      intros k hk
+      have kNat := nat.omega.backward at k with hk
+      have ck := FunctionBetween.apply_closed with coefficients, hk
+      have derivative := ComplexAnalyticAt.coefficients at f,
+        complexDisk(z, r), z, c, r, k with holomorphic, center, positive,
+        radius, same, sums
+      rw derivative
+      have factorialNonzero := factorial.nonzero at k
+      have realNonzero : realNat(k!) ≠ R[0]
+        have realPositive := realNat.positive at k! with factorialNonzero
+        intro bad
+        rw bad at realPositive
+        linarith
+      have inverse := realInvValue.mul_left at realNat(k!) with realNonzero
+      have mixed : ℂ[complexOfReal(realInvValue(realNat(k!))) *
+          complexOfReal(realNat(k!))] = ℂ[1]
+        rw [← complexOfReal.mul, inverse, complexOfReal.one]
+      have differenceWZ : ℂ[w - z] ∈ ℂ by typecheck
+      have power := complexPow.member at ℂ[w - z], k with differenceWZ
+      linear_combination (c(k) * (w - z) ^ k) * mixed
+    ext p
+    constructor
+    . intro hp
+      obtain ⟨k, hk, pEq⟩ := taylorTerms.membership.forward with hp
+      rw [← pEq, (term with k, hk)]
+      exact powerSeriesTerms.relates with coefficients, hz, wC, hk
+    . intro hp
+      obtain ⟨k, hk, y, _, pEq, rel⟩ := FunctionBetween.member_shape with
+        function, hp
+      have yEq := FunctionBetween.apply_value with function, rel
+      rw (powerSeriesTerms.value with coefficients, hz, wC, hk) at yEq
+      apply taylorTerms.membership.backward
+      refine ⟨k, hk, ?_⟩
+      rw [pEq, ← yEq, (term with k, hk)]
+  rw equal
+  have own := powerSeriesSum.sums with radius, hz, inside
+  have value := ComplexSumsTo.unique with own, (sums with w, inside)
+  rw ← value
+  exact own
+
+-- The identity theorem for meromorphic functions (Mathlib's
+-- MeromorphicOn.meromorphicOrderAt_ne_top_of_isPreconnected with
+-- meromorphicOrderAt_eq_top_iff): if Φ and Ψ are meromorphic at every
+-- point of a connected open U and agree on a nonempty open V ⊆ U, then
+-- near every point of U they agree off that point.
+theorem Meromorphic.eq_near_of_eq_on_open (Φ Ψ U V : Set)
+  requires open : ComplexOpen(U)
+  requires connected : ComplexConnected(U)
+  requires meromorphicΦ : ∀ a ∈ U, MeromorphicAt(Φ, a)
+  requires meromorphicΨ : ∀ a ∈ U, MeromorphicAt(Ψ, a)
+  requires valuesΦ : ∀ z ∈ U, Φ(z) ∈ ℂ
+  requires valuesΨ : ∀ z ∈ U, Ψ(z) ∈ ℂ
+  requires openV : ComplexOpen(V)
+  requires inside : V ⊆ U
+  requires nonempty : ∃ b, b ∈ V
+  requires agree : ∀ z ∈ V, Φ(z) = Ψ(z)
+  shows ∀ a ∈ U, ∃ r ∈ ℝ, (0:R) < r ∧
+    (∀ z ∈ complexDisk(a, r), z ≠ a → Φ(z) = Ψ(z))
+proof
+  sorry
+
+-- Section: Three lines
+-- The weight w ↦ e^(a + c w + e (w − z)²) on ℂ, for real a, c, e: an
+-- entire function with |·| = e^(a + c x + e((x − x₀)² − (y − y₀)²)) at
+-- w = x + iy, z = x₀ + iy₀. Helpers of the GRH port (task l2r) for the
+-- three-lines theorem, as in Mathlib's HadamardThreeLines.
+defgraph tkL2rWeight (z : Set, A C E : Real) (w ∈ complexCarrier) :
+    complexCarrier :=
+  complexExp(ℂ[complexOfReal(A) + complexOfReal(C) * w +
+    complexOfReal(E) * ((w - z) * (w - z))])
+requires hz : z ∈ complexCarrier
+proof
+  have value : ℂ[complexOfReal(A) + complexOfReal(C) * w +
+    complexOfReal(E) * ((w - z) * (w - z))] ∈ complexCarrier by typecheck
+  exact complexExp.member with value
+
+theorem tkL2r.weight.holomorphic (z : Set, A C E : Real)
+  requires hz : z ∈ complexCarrier
+  shows HolomorphicOn(tkL2rWeight(z, A, C, E), complexCarrier)
+proof
+  have whole := ComplexOpen.whole
+  have sub : complexCarrier ⊆ complexCarrier
+    intros w hw
+    exact hw
+  have aIn : complexOfReal(A) ∈ complexCarrier by typecheck
+  have cIn : complexOfReal(C) ∈ complexCarrier by typecheck
+  have eIn : complexOfReal(E) ∈ complexCarrier by typecheck
+  have nzIn : ℂ[-z] ∈ complexCarrier by typecheck
+  have idH := HolomorphicOn.id with whole
+  have constA := HolomorphicOn.const at complexOfReal(A), complexCarrier
+    with whole, aIn
+  have constC := HolomorphicOn.const at complexOfReal(C), complexCarrier
+    with whole, cIn
+  have constE := HolomorphicOn.const at complexOfReal(E), complexCarrier
+    with whole, eIn
+  have constZ := HolomorphicOn.const at ℂ[-z], complexCarrier with whole, nzIn
+  have shift := HolomorphicOn.add with idH, constZ
+  have square := HolomorphicOn.mul with shift, shift
+  have quad := HolomorphicOn.mul with constE, square
+  have lin := HolomorphicOn.mul with constC, idH
+  have affine := HolomorphicOn.add with constA, lin
+  have phase := HolomorphicOn.add with affine, quad
+  apply HolomorphicOn.exp_formula with phase
+  intros w hw
+  have vId := idH.right.left
+  have vA := constA.right.left
+  have vC := constC.right.left
+  have vE := constE.right.left
+  have vZ := constZ.right.left
+  have vShift := shift.right.left
+  have vSquare := square.right.left
+  have vQuad := quad.right.left
+  have vLin := lin.right.left
+  have vAffine := affine.right.left
+  rw [(complexFunctionAdd.value with vAffine, vQuad, hw),
+    (complexFunctionAdd.value with vA, vLin, hw),
+    (complexFunctionMul.value with vC, vId, hw),
+    (complexFunctionMul.value with vE, vSquare, hw),
+    (complexFunctionMul.value with vShift, vShift, hw),
+    (complexFunctionAdd.value with vId, vZ, hw),
+    (complexFunctionId.value with sub, hw),
+    (complexFunctionConst.value with aIn, hw),
+    (complexFunctionConst.value with cIn, hw),
+    (complexFunctionConst.value with eIn, hw),
+    (complexFunctionConst.value with nzIn, hw),
+    (tkL2rWeight.value with hz, hw)]
+  rfl
+
+-- |e^(a + c w + e (w − z)²)| = e^(a + c x + e((x − x₀)² − (y − y₀)²)).
+theorem tkL2r.weight.abs (z w : Set, A C E : Real)
+  requires hz : z ∈ complexCarrier
+  requires hw : w ∈ complexCarrier
+  shows complexAbs(tkL2rWeight(z, A, C, E)(w)) =
+    realExp(R[A + C * complexRe(w) + E * ((complexRe(w) - complexRe(z)) *
+      (complexRe(w) - complexRe(z)) - (complexIm(w) - complexIm(z)) *
+      (complexIm(w) - complexIm(z)))])
+proof
+  rw (tkL2rWeight.value with hz, hw)
+  have phaseIn : ℂ[complexOfReal(A) + complexOfReal(C) * w +
+    complexOfReal(E) * ((w - z) * (w - z))] ∈ complexCarrier by typecheck
+  rw (complexExp.abs with phaseIn)
+  have aIn : complexOfReal(A) ∈ complexCarrier by typecheck
+  have cIn : complexOfReal(C) ∈ complexCarrier by typecheck
+  have eIn : complexOfReal(E) ∈ complexCarrier by typecheck
+  have dIn : ℂ[w - z] ∈ complexCarrier by typecheck
+  have cwIn : ℂ[complexOfReal(C) * w] ∈ complexCarrier by typecheck
+  have sqIn : ℂ[(w - z) * (w - z)] ∈ complexCarrier by typecheck
+  have linIn : ℂ[complexOfReal(A) + complexOfReal(C) * w] ∈ complexCarrier
+    by typecheck
+  have quadIn : ℂ[complexOfReal(E) * ((w - z) * (w - z))] ∈ complexCarrier
+    by typecheck
+  have re : complexRe(ℂ[complexOfReal(A) + complexOfReal(C) * w +
+      complexOfReal(E) * ((w - z) * (w - z))]) =
+    R[A + C * complexRe(w) + E * ((complexRe(w) - complexRe(z)) *
+      (complexRe(w) - complexRe(z)) - (complexIm(w) - complexIm(z)) *
+      (complexIm(w) - complexIm(z)))]
+    rw [(complexRe.add with linIn, quadIn), (complexRe.add with aIn, cwIn),
+      (complexRe.mul with cIn, hw), (complexRe.mul with eIn, sqIn),
+      (complexRe.mul with dIn, dIn), (complexRe.sub with hw, hz),
+      (complexIm.sub with hw, hz), (complexOfReal.re at A),
+      (complexOfReal.re at C), (complexOfReal.re at E),
+      (complexOfReal.im at C), (complexOfReal.im at E)]
+    ring
+  rw re
+
+-- Two points of [A, B] are at most B − A apart: (x − y)² ≤ (B − A)².
+theorem tkL2r.square_le (A B X Y : Real)
+  requires lowerX : A ≤ X
+  requires upperX : X ≤ B
+  requires lowerY : A ≤ Y
+  requires upperY : Y ≤ B
+  shows R[(X - Y) * (X - Y)] ≤ R[(B - A) * (B - A)]
+proof
+  have plus : (0:R) ≤ R[(B - A) + (X - Y)] by linarith
+  have minus : (0:R) ≤ R[(B - A) - (X - Y)] by linarith
+  have product := realLe.mul_left_of_nonnegative at R[0],
+    R[(B - A) + (X - Y)], R[(B - A) - (X - Y)] with plus, minus
+  have expand : R[((B - A) - (X - Y)) * ((B - A) + (X - Y))] =
+    R[(B - A) * (B - A) - (X - Y) * (X - Y)] by ring
+  have zero : R[((B - A) - (X - Y)) * 0] = (0:R) by ring
+  rw [expand, zero] at product
+  linarith
+
+-- For 0 ≤ t ≤ 1: −a + (a − b) t ≤ |a| + |b|.
+theorem tkL2r.affine_le (Ta Tb S : Real)
+  requires lower : (0:R) ≤ S
+  requires upper : S ≤ (1:R)
+  shows R[-Ta + (Ta - Tb) * S] ≤ R[abs(Ta) + abs(Tb)]
+proof
+  have ua := abs.upper_neg at Ta
+  have ub := abs.upper_neg at Tb
+  have na := abs.nonnegative at Ta
+  have nb := abs.nonnegative at Tb
+  have pa : (0:R) ≤ R[abs(Ta) + Ta] by linarith
+  have pb : (0:R) ≤ R[abs(Tb) + Tb] by linarith
+  have rest : (0:R) ≤ R[1 - S] by linarith
+  have p1 := realLe.mul_left_of_nonnegative at R[0], R[abs(Ta) + Ta],
+    R[1 - S] with pa, rest
+  have p2 := realLe.mul_left_of_nonnegative at R[0], R[abs(Tb) + Tb], S
+    with pb, lower
+  have p3 := realLe.mul_left_of_nonnegative at R[0], abs(Ta), S
+    with na, lower
+  have p4 := realLe.mul_left_of_nonnegative at R[0], abs(Tb), R[1 - S]
+    with nb, rest
+  have e1 : R[(1 - S) * (abs(Ta) + Ta)] =
+    R[abs(Ta) + Ta - S * abs(Ta) - S * Ta] by ring
+  have e2 : R[S * (abs(Tb) + Tb)] = R[S * abs(Tb) + S * Tb] by ring
+  have e4 : R[(1 - S) * abs(Tb)] = R[abs(Tb) - S * abs(Tb)] by ring
+  have z1 : R[(1 - S) * 0] = (0:R) by ring
+  have z2 : R[S * 0] = (0:R) by ring
+  rw [e1, z1] at p1
+  rw [e2, z2] at p2
+  rw z2 at p3
+  rw [e4, z1] at p4
+  have goal : R[-Ta + (Ta - Tb) * S] = R[-Ta + S * Ta - S * Tb] by ring
+  rw goal
+  linarith
+
+-- Far up or down the strip the Gaussian factor wins: for e > 0 and
+-- |y| ≥ |y₀| + C/e + 1 with C ≥ 0, C ≤ e (y − y₀)².
+theorem tkL2r.far_bound (C E Y Y0 : Real)
+  requires positive : (0:R) < E
+  requires nonneg : (0:R) ≤ C
+  requires far : R[abs(Y0) + C * realInvValue(E) + 1] ≤ abs(Y)
+  shows C ≤ R[E * ((Y - Y0) * (Y - Y0))]
+proof
+  have tri := abs.triangle at R[Y - Y0], Y0
+  have back : R[(Y - Y0) + Y0] = Y by ring
+  rw back at tri
+  have invPos := realInvValue.positive at E with positive
+  have ratio := realLe.mul_left_of_nonnegative at R[0], realInvValue(E), C
+    with (realLess.implies_le with invPos), nonneg
+  have z : R[C * 0] = (0:R) by ring
+  rw z at ratio
+  have big : R[C * realInvValue(E) + 1] ≤ abs(R[Y - Y0]) by linarith
+  have dNonneg := abs.nonnegative at R[Y - Y0]
+  have one : (1:R) ≤ abs(R[Y - Y0]) by linarith
+  have grow := realLe.mul_left_of_nonnegative at (1:R), abs(R[Y - Y0]),
+    abs(R[Y - Y0]) with one, dNonneg
+  have square := abs.mul at R[Y - Y0], R[Y - Y0]
+  have sqNonneg := realMulValue.square_nonnegative at R[Y - Y0]
+  have sqAbs := abs.of_nonnegative at R[(Y - Y0) * (Y - Y0)] with sqNonneg
+  have o : R[abs(R[Y - Y0]) * 1] = abs(R[Y - Y0]) by ring
+  rw o at grow
+  have dd : R[C * realInvValue(E)] ≤ R[(Y - Y0) * (Y - Y0)] by linarith
+  have scaled := realLe.mul_left_of_nonnegative at R[C * realInvValue(E)],
+    R[(Y - Y0) * (Y - Y0)], E with dd, (realLess.implies_le with positive)
+  have ne : E ≠ (0:R) by linarith
+  have cancel := realInvValue.mul_left at E with ne
+  have regroup : R[E * (C * realInvValue(E))] =
+    R[C * (realInvValue(E) * E)] by ring
+  rw [regroup, cancel] at scaled
+  have c1 : R[C * 1] = C by ring
+  rw c1 at scaled
+  exact scaled
+
+-- The maximum modulus principle on the rectangle A ≤ re w ≤ B,
+-- |im w| ≤ T, read on the closed strip: g holomorphic on the open strip,
+-- continuous on the closed strip, and |g| ≤ M on its two lines and where
+-- |im w| ≥ T, has |g| ≤ M on the closed strip. (Mathlib's
+-- Complex.norm_le_of_forall_mem_frontier_norm_le, used by
+-- HadamardThreeLines through PhragmenLindelof.) From the rectangle case,
+-- tkL2s.rect.max_modulus, for the extension of g by zero.
+theorem tkL2r.strip.max_modulus (g w : Set, A B M T : Real)
+  requires order : A < B
+  requires holomorphic : HolomorphicOn(g, verticalStrip(A, B))
+  requires continuous : ComplexContinuousOn(g, verticalClosedStrip(A, B))
+  requires sides : ∀ v ∈ verticalClosedStrip(A, B),
+    (complexRe(v) = A ∨ complexRe(v) = B ∨ T ≤ abs(complexIm(v))) →
+    complexAbs(g(v)) ≤ M
+  requires hw : w ∈ verticalClosedStrip(A, B)
+  shows complexAbs(g(w)) ≤ M
+proof
+  have wParts := hw
+  simp [verticalClosedStrip] at wParts
+  obtain ⟨wC, wLeft, wRight⟩ := wParts
+  have heightCases := realLess.trichotomy at abs(complexIm(w)), T
+  have near : abs(complexIm(w)) < T ∨ T ≤ abs(complexIm(w))
+    obtain t1 | t2 | t3 := heightCases
+    . left
+      exact t1
+    . right
+      rw t2
+      exact realLe.reflexive
+    . right
+      exact realLess.implies_le with t3
+  cases near with inner | far
+  . have continuousCopy := continuous
+    obtain ⟨closedSub, valuesG, _⟩ := continuousCopy
+    have valuesExt := complexExtension.values with valuesG
+    have agree : ∀ z ∈ verticalClosedStrip(A, B),
+        complexExtension(g, verticalClosedStrip(A, B))(z) = g(z)
+      intros z hz
+      exact complexExtension.agree with valuesG, closedSub, hz
+    have stripInside : verticalStrip(A, B) ⊆ verticalClosedStrip(A, B)
+      intros z hz
+      simp [verticalStrip] at hz
+      obtain ⟨zC, zl, zu⟩ := hz
+      simp [verticalClosedStrip]
+      refine ⟨zC, ?_, ?_⟩
+      . linarith
+      . linarith
+    have agreeOpen : ∀ z ∈ verticalStrip(A, B),
+        g(z) = complexExtension(g, verticalClosedStrip(A, B))(z)
+      intros z hz
+      symm
+      exact agree with z, (stripInside with z, hz)
+    have holomorphicExt := HolomorphicOn.congr with holomorphic, agreeOpen
+    have continuousExt := ComplexContinuousOn.congr with continuous, agree
+    have interiorFact : ∀ z ∈ ℂ, A < complexRe(z) → complexRe(z) < B →
+        abs(complexIm(z)) < T → z ∈ verticalStrip(A, B)
+      intros z zC l r h
+      simp [verticalStrip]
+    have closureFact : ∀ z ∈ ℂ, A ≤ complexRe(z) → complexRe(z) ≤ B →
+        abs(complexIm(z)) ≤ T → z ∈ verticalClosedStrip(A, B)
+      intros z zC l r h
+      simp [verticalClosedStrip]
+    have sidesFact : ∀ z ∈ ℂ, A ≤ complexRe(z) → complexRe(z) ≤ B →
+        abs(complexIm(z)) ≤ T →
+        (complexRe(z) = A ∨ complexRe(z) = B ∨ abs(complexIm(z)) = T) →
+        complexAbs(complexExtension(g, verticalClosedStrip(A, B))(z)) ≤ M
+      intros z zC l r h onBoundary
+      have zIn := closureFact with z, zC, l, r, h
+      rw (agree with z, zIn)
+      have onSide : complexRe(z) = A ∨ complexRe(z) = B ∨
+          T ≤ abs(complexIm(z))
+        obtain b1 | b2 | b3 := onBoundary
+        . left
+          exact b1
+        . right
+          left
+          exact b2
+        . right
+          right
+          rw b3
+          exact realLe.reflexive
+      exact sides with z, zIn, onSide
+    have wHeight : abs(complexIm(w)) ≤ T := realLess.implies_le with inner
+    have result := tkL2s.rect.max_modulus at
+      complexExtension(g, verticalClosedStrip(A, B)), verticalStrip(A, B),
+      verticalClosedStrip(A, B), w, A, B, M, T with valuesExt,
+      holomorphicExt, interiorFact, continuousExt, closureFact, sidesFact,
+      wC, wLeft, wRight, wHeight
+    rwa (agree with w, hw) at result
+  . have onSide : complexRe(w) = A ∨ complexRe(w) = B ∨
+        T ≤ abs(complexIm(w))
+      right
+      right
+      exact far
+    exact sides with w, hw, onSide
+
+-- Hadamard's three-lines theorem (Mathlib's
+-- HadamardThreeLines.norm_le_interp_of_mem_verticalClosedStrip'): let f
+-- be holomorphic on A < re z < B, continuous and bounded on
+-- A ≤ re z ≤ B, with |f| ≤ P on re z = A and |f| ≤ Q on re z = B, where
+-- P, Q > 0. Then |f(z)| ≤ P^(1−u) Q^u, u = (re z − A)/(B − A), on the
+-- closed strip.
+theorem threeLines.norm_le_interp (f z : Set, A B P Q : Real)
+  requires order : A < B
+  requires positiveP : (0:R) < P
+  requires positiveQ : (0:R) < Q
+  requires holomorphic : HolomorphicOn(f, verticalStrip(A, B))
+  requires continuous : ComplexContinuousOn(f, verticalClosedStrip(A, B))
+  requires bounded : ∃ K ∈ ℝ, ∀ w ∈ verticalClosedStrip(A, B),
+    complexAbs(f(w)) ≤ K
+  requires left : ∀ w ∈ complexCarrier, complexRe(w) = A → complexAbs(f(w)) ≤ P
+  requires right : ∀ w ∈ complexCarrier, complexRe(w) = B → complexAbs(f(w)) ≤ Q
+  requires hz : z ∈ verticalClosedStrip(A, B)
+  shows complexAbs(f(z)) ≤
+    R[realRpow(P, R[1 - (complexRe(z) - A) / (B - A)]) *
+      realRpow(Q, R[(complexRe(z) - A) / (B - A)])]
+proof
+  have zParts := hz
+  simp [verticalClosedStrip] at zParts
+  obtain ⟨zIn, zLower, zUpper⟩ := zParts
+  obtain ⟨_, valuesF, _⟩ := continuous
+  have stripOpen := holomorphic.left
+  have stripInside : verticalStrip(A, B) ⊆ verticalClosedStrip(A, B)
+    intros w hw
+    simp [verticalStrip] at hw
+    obtain ⟨wIn, wl, wu⟩ := hw
+    simp [verticalClosedStrip]
+    refine ⟨wIn, ?_, ?_⟩
+    . linarith
+    . linarith
+  have closedInside : verticalClosedStrip(A, B) ⊆ complexCarrier
+    intros w hw
+    simp [verticalClosedStrip] at hw
+    exact hw.left
+  have widthPos : (0:R) < R[B - A] by linarith
+  have widthNe : R[B - A] ≠ (0:R) by linarith
+  have invWidth := realInvValue.mul_left at R[B - A] with widthNe
+  have invPos := realInvValue.positive at R[B - A] with widthPos
+  have squarePos : (0:R) < R[(B - A) * (B - A)]
+    have m := realLess.mul_left_of_positive at R[0], R[B - A], R[B - A]
+      with widthPos, widthPos
+    have z : R[(B - A) * 0] = (0:R) by ring
+    rw z at m
+    exact m
+  have squareNe : R[(B - A) * (B - A)] ≠ (0:R) by linarith
+  have invSquare := realInvValue.mul_left at R[(B - A) * (B - A)]
+    with squareNe
+  have invSquarePos := realInvValue.positive at R[(B - A) * (B - A)]
+    with squarePos
+  have expP := realLog.exp at P with positiveP
+  have expQ := realLog.exp at Q with positiveQ
+  -- the slope c and the intercept a of x ↦ −((B − x) log P + (x − A) log Q)/(B − A)
+  set c := R[(realLog(P) - realLog(Q)) * realInvValue(R[B - A])] with cEq
+  have cReal : c ∈ ℝ
+    rw cEq
+    typecheck
+  set a := R[-realLog(P) - c * A] with aEq
+  have aReal : a ∈ ℝ
+    rw aEq
+    typecheck
+  set u := R[(complexRe(z) - A) * realInvValue(R[B - A])] with uEq
+  have uReal : u ∈ ℝ
+    rw uEq
+    typecheck
+  set D := R[(1 - u) * realLog(P) + u * realLog(Q)] with dEq
+  have DReal : D ∈ ℝ
+    rw dEq
+    typecheck
+  have atA : R[a + c * A] = R[-realLog(P)] by
+    rw aEq
+    ring
+  have atB : R[a + c * B] = R[-realLog(Q)]
+    have cw : R[c * (B - A)] = R[realLog(P) - realLog(Q)]
+      rw cEq
+      have r : R[(realLog(P) - realLog(Q)) * realInvValue(R[B - A]) * (B - A)]
+        = R[(realLog(P) - realLog(Q)) * (realInvValue(R[B - A]) * (B - A))]
+        by ring
+      rw [r, invWidth]
+      ring
+    have r2 : R[a + c * B] = R[-realLog(P) + c * (B - A)] by
+      rw aEq
+      ring
+    rw [r2, cw]
+    ring
+  have atZ : R[a + c * complexRe(z)] = R[-D]
+    rw [aEq, dEq, uEq, cEq]
+    ring
+  -- for every η > 0: |f(z)| ≤ e^(η + D)
+  have claim : ∀ H ∈ ℝ, (0:R) < H → complexAbs(f(z)) ≤ realExp(R[H + D])
+    intros H hReal hPos
+    set e := R[H * realInvValue(R[(B - A) * (B - A)])] with eEq
+    have eReal : e ∈ ℝ
+      rw eEq
+      typecheck
+    have ePos : (0:R) < e
+      have m := realLess.mul_left_of_positive at R[0],
+        realInvValue(R[(B - A) * (B - A)]), H with invSquarePos, hPos
+      have z0 : R[H * 0] = (0:R) by ring
+      rw z0 at m
+      rw eEq
+      exact m
+    have eSquare : R[e * ((B - A) * (B - A))] = H
+      rw eEq
+      have r : R[H * realInvValue(R[(B - A) * (B - A)]) * ((B - A) * (B - A))]
+        = R[H * (realInvValue(R[(B - A) * (B - A)]) * ((B - A) * (B - A)))]
+        by ring
+      rw [r, invSquare]
+      ring
+    have weightHolo := tkL2r.weight.holomorphic at z, a, c, e with zIn
+    have weightValues := weightHolo.right.left
+    have valuesW : ComplexValuedOn(tkL2rWeight(z, a, c, e),
+        verticalClosedStrip(A, B))
+      intros w hw
+      exact weightValues with w, (closedInside with w, hw)
+    set G := complexFunctionMul(f, tkL2rWeight(z, a, c, e),
+      verticalClosedStrip(A, B)) with gEq
+    have gValue : ∀ w ∈ verticalClosedStrip(A, B),
+        G(w) = ℂ[f(w) * tkL2rWeight(z, a, c, e)(w)]
+      intros w hw
+      rw gEq
+      exact complexFunctionMul.value with valuesF, valuesW, hw
+    have holoW := HolomorphicOn.mono with weightHolo, stripOpen,
+      (Subset.transitive with stripInside, closedInside)
+    have holoG : HolomorphicOn(G, verticalStrip(A, B))
+      apply HolomorphicOn.mul_formula with holomorphic, holoW
+      intros w hw
+      exact gValue with w, (stripInside with w, hw)
+    have contW := HolomorphicOn.continuous with weightHolo
+    have contW2 := ComplexContinuousOn.mono with contW, closedInside
+    have contG : ComplexContinuousOn(G, verticalClosedStrip(A, B))
+      apply ComplexContinuousOn.mul with continuous, contW2
+      exact gValue
+    -- |G(w)| = |f(w)| e^(a + c x + e((x − x₀)² − (y − y₀)²))
+    have gAbs : ∀ w ∈ verticalClosedStrip(A, B), complexAbs(G(w)) =
+        R[complexAbs(f(w)) * realExp(R[a + c * complexRe(w) +
+          e * ((complexRe(w) - complexRe(z)) * (complexRe(w) - complexRe(z)) -
+          (complexIm(w) - complexIm(z)) * (complexIm(w) - complexIm(z)))])]
+      intros w hw
+      have wIn := closedInside with w, hw
+      have fw := valuesF with w, hw
+      have ww := weightValues with w, wIn
+      rw [(gValue with w, hw), (complexAbs.mul with fw, ww),
+        (tkL2r.weight.abs at z, w, a, c, e with zIn, wIn)]
+    -- the Gaussian part is at most η − e (y − y₀)²
+    have gauss : ∀ w ∈ verticalClosedStrip(A, B),
+        R[e * ((complexRe(w) - complexRe(z)) * (complexRe(w) - complexRe(z)) -
+          (complexIm(w) - complexIm(z)) * (complexIm(w) - complexIm(z)))] ≤
+        R[H - e * ((complexIm(w) - complexIm(z)) *
+          (complexIm(w) - complexIm(z)))]
+      intros w hw
+      have parts := hw
+      simp [verticalClosedStrip] at parts
+      obtain ⟨wIn, wl, wu⟩ := parts
+      have sq := tkL2r.square_le at A, B, complexRe(w), complexRe(z)
+        with wl, wu, zLower, zUpper
+      have scaled := realLe.mul_left_of_nonnegative with sq,
+        (realLess.implies_le with ePos)
+      rw eSquare at scaled
+      have split : R[e * ((complexRe(w) - complexRe(z)) *
+          (complexRe(w) - complexRe(z)) -
+          (complexIm(w) - complexIm(z)) * (complexIm(w) - complexIm(z)))] =
+        R[e * ((complexRe(w) - complexRe(z)) * (complexRe(w) - complexRe(z))) -
+          e * ((complexIm(w) - complexIm(z)) * (complexIm(w) - complexIm(z)))]
+        by ring
+      rw split
+      linarith
+    have yNonneg : ∀ w ∈ verticalClosedStrip(A, B), (0:R) ≤
+        R[e * ((complexIm(w) - complexIm(z)) * (complexIm(w) - complexIm(z)))]
+      intros w hw
+      have wIn := closedInside with w, hw
+      have sq := realMulValue.square_nonnegative at
+        R[complexIm(w) - complexIm(z)]
+      have m := realLe.mul_left_of_nonnegative with sq,
+        (realLess.implies_le with ePos)
+      have z0 : R[e * 0] = (0:R) by ring
+      rw z0 at m
+      exact m
+    -- the constant for the far part of the strip
+    obtain ⟨K, kReal, kb⟩ := bounded
+    set K2 := R[abs(K) + 1] with k2Eq
+    have K2Real : K2 ∈ ℝ
+      rw k2Eq
+      typecheck
+    have k2Pos : (0:R) < K2
+      have n := abs.nonnegative at K
+      rw k2Eq
+      linarith
+    have expK2 := realLog.exp at K2 with k2Pos
+    set S := R[realLog(K2) + (abs(realLog(P)) + abs(realLog(Q)))] with sEq
+    have SReal : S ∈ ℝ
+      rw sEq
+      typecheck
+    set T := R[abs(complexIm(z)) + abs(S) * realInvValue(e) + 1] with tEq
+    have TReal : T ∈ ℝ
+      rw tEq
+      typecheck
+    have sides : ∀ v ∈ verticalClosedStrip(A, B),
+        (complexRe(v) = A ∨ complexRe(v) = B ∨ T ≤ abs(complexIm(v))) →
+        complexAbs(G(v)) ≤ realExp(H)
+      intros v hv cases3
+      have parts := hv
+      simp [verticalClosedStrip] at parts
+      obtain ⟨vIn, vl, vu⟩ := parts
+      have gb := gauss with v, hv
+      have yb := yNonneg with v, hv
+      have fv := valuesF with v, hv
+      have expPos := realExp.positive at R[a + c * complexRe(v) +
+          e * ((complexRe(v) - complexRe(z)) * (complexRe(v) - complexRe(z)) -
+          (complexIm(v) - complexIm(z)) * (complexIm(v) - complexIm(z)))]
+      rw (gAbs with v, hv)
+      cases cases3 with onA | rest
+      . have fb := left with v, vIn, onA
+        have m := realLe.mul_right_of_nonnegative with fb,
+          (realLess.implies_le with expPos)
+        rw ← expP at m
+        rw ← (realExp.add at realLog(P), R[a + c * complexRe(v) +
+          e * ((complexRe(v) - complexRe(z)) * (complexRe(v) - complexRe(z)) -
+          (complexIm(v) - complexIm(z)) * (complexIm(v) - complexIm(z)))]) at m
+        have le : R[realLog(P) + (a + c * complexRe(v) +
+          e * ((complexRe(v) - complexRe(z)) * (complexRe(v) - complexRe(z)) -
+          (complexIm(v) - complexIm(z)) * (complexIm(v) - complexIm(z))))] ≤ H
+          have cx : R[c * complexRe(v)] = R[c * A] by rw onA
+          linarith
+        have mono := (realExp.le_iff at R[realLog(P) + (a + c * complexRe(v) +
+          e * ((complexRe(v) - complexRe(z)) * (complexRe(v) - complexRe(z)) -
+          (complexIm(v) - complexIm(z)) * (complexIm(v) - complexIm(z))))],
+          H).backward with le
+        linarith
+      cases rest with onB | far
+      . have fb := right with v, vIn, onB
+        have m := realLe.mul_right_of_nonnegative with fb,
+          (realLess.implies_le with expPos)
+        rw ← expQ at m
+        rw ← (realExp.add at realLog(Q), R[a + c * complexRe(v) +
+          e * ((complexRe(v) - complexRe(z)) * (complexRe(v) - complexRe(z)) -
+          (complexIm(v) - complexIm(z)) * (complexIm(v) - complexIm(z)))]) at m
+        have le : R[realLog(Q) + (a + c * complexRe(v) +
+          e * ((complexRe(v) - complexRe(z)) * (complexRe(v) - complexRe(z)) -
+          (complexIm(v) - complexIm(z)) * (complexIm(v) - complexIm(z))))] ≤ H
+          have cx : R[c * complexRe(v)] = R[c * B] by rw onB
+          linarith
+        have mono := (realExp.le_iff at R[realLog(Q) + (a + c * complexRe(v) +
+          e * ((complexRe(v) - complexRe(z)) * (complexRe(v) - complexRe(z)) -
+          (complexIm(v) - complexIm(z)) * (complexIm(v) - complexIm(z))))],
+          H).backward with le
+        linarith
+      . have fb := kb with v, hv
+        have tLower : (0:R) ≤ R[(complexRe(v) - A) * realInvValue(R[B - A])]
+          have d : (0:R) ≤ R[complexRe(v) - A] by linarith
+          have m := realLe.mul_right_of_nonnegative at R[0],
+            R[complexRe(v) - A], realInvValue(R[B - A]) with d,
+            (realLess.implies_le with invPos)
+          have z0 : R[0 * realInvValue(R[B - A])] = (0:R) by ring
+          rw z0 at m
+          exact m
+        have tUpper : R[(complexRe(v) - A) * realInvValue(R[B - A])] ≤ (1:R)
+          have d : R[complexRe(v) - A] ≤ R[B - A] by linarith
+          have m := realLe.mul_right_of_nonnegative at R[complexRe(v) - A],
+            R[B - A], realInvValue(R[B - A]) with d,
+            (realLess.implies_le with invPos)
+          have one : R[(B - A) * realInvValue(R[B - A])] = (1:R)
+            have r : R[(B - A) * realInvValue(R[B - A])] =
+              R[realInvValue(R[B - A]) * (B - A)] by ring
+            rw [r, invWidth]
+          rw one at m
+          exact m
+        have affine := tkL2r.affine_le at realLog(P), realLog(Q),
+          R[(complexRe(v) - A) * realInvValue(R[B - A])] with tLower, tUpper
+        have lineEq : R[a + c * complexRe(v)] = R[-realLog(P) +
+            (realLog(P) - realLog(Q)) *
+            ((complexRe(v) - A) * realInvValue(R[B - A]))]
+          rw [aEq, cEq]
+          ring
+        have sNonneg := abs.nonnegative at S
+        have sUpper := abs.upper at S
+        have farT : R[abs(complexIm(z)) + abs(S) * realInvValue(e) + 1] ≤
+            abs(complexIm(v))
+          rw ← tEq
+          exact far
+        have farB := tkL2r.far_bound at abs(S), e, complexIm(v), complexIm(z)
+          with ePos, sNonneg, farT
+        have kk : K ≤ K2
+          have u := abs.upper at K
+          rw k2Eq
+          linarith
+        have fk : complexAbs(f(v)) ≤ K2 by linarith
+        have m := realLe.mul_right_of_nonnegative with fk,
+          (realLess.implies_le with expPos)
+        rw ← expK2 at m
+        rw ← (realExp.add at realLog(K2), R[a + c * complexRe(v) +
+          e * ((complexRe(v) - complexRe(z)) * (complexRe(v) - complexRe(z)) -
+          (complexIm(v) - complexIm(z)) * (complexIm(v) - complexIm(z)))]) at m
+        have le : R[realLog(K2) + (a + c * complexRe(v) +
+          e * ((complexRe(v) - complexRe(z)) * (complexRe(v) - complexRe(z)) -
+          (complexIm(v) - complexIm(z)) * (complexIm(v) - complexIm(z))))] ≤ H
+          linarith
+        have mono := (realExp.le_iff at R[realLog(K2) + (a + c * complexRe(v) +
+          e * ((complexRe(v) - complexRe(z)) * (complexRe(v) - complexRe(z)) -
+          (complexIm(v) - complexIm(z)) * (complexIm(v) - complexIm(z))))],
+          H).backward with le
+        linarith
+    have zBound := tkL2r.strip.max_modulus at G, z, A, B, realExp(H), T
+      with order, holoG, contG, sides, hz
+    have fz := valuesF with z, hz
+    have expZ : R[a + c * complexRe(z) + e * ((complexRe(z) - complexRe(z)) *
+        (complexRe(z) - complexRe(z)) - (complexIm(z) - complexIm(z)) *
+        (complexIm(z) - complexIm(z)))] = R[-D]
+      have r : R[a + c * complexRe(z) + e * ((complexRe(z) - complexRe(z)) *
+          (complexRe(z) - complexRe(z)) - (complexIm(z) - complexIm(z)) *
+          (complexIm(z) - complexIm(z)))] = R[a + c * complexRe(z)] by ring
+      rw [r, atZ]
+    rw [(gAbs with z, hz), expZ] at zBound
+    have dPos := realExp.positive at D
+    have m := realLe.mul_right_of_nonnegative with zBound,
+      (realLess.implies_le with dPos)
+    have sum := realExp.add at R[-D], D
+    have zero : R[-D + D] = R[0] by ring
+    rw [zero, realExp.zero] at sum
+    have sum2 := realExp.add at H, D
+    have regroup : R[complexAbs(f(z)) * realExp(R[-D]) * realExp(D)] =
+      R[complexAbs(f(z)) * (realExp(R[-D]) * realExp(D))] by ring
+    rw [regroup, ← sum, ← sum2] at m
+    have o : R[complexAbs(f(z)) * 1] = complexAbs(f(z)) by ring
+    rw o at m
+    exact m
+  -- e^D is the interpolated bound, and η → 0
+  have target : R[realRpow(P, R[1 - (complexRe(z) - A) / (B - A)]) *
+      realRpow(Q, R[(complexRe(z) - A) / (B - A)])] = realExp(D)
+    rw (realDiv.eq_mul_inv at R[complexRe(z) - A], R[B - A])
+    rw ← uEq
+    unfold realRpow
+    rw ← (realExp.add at R[(1 - u) * realLog(P)], R[u * realLog(Q)])
+    rw ← dEq
+  rw target
+  have fz := valuesF with z, hz
+  by_contra big
+  have dPos := realExp.positive at D
+  have lt : realExp(D) < complexAbs(f(z)) by linarith
+  have fPos : (0:R) < complexAbs(f(z)) by linarith
+  have logF := realLog.exp at complexAbs(f(z)) with fPos
+  have dl : D < realLog(complexAbs(f(z)))
+    by_contra notLess
+    have le : realLog(complexAbs(f(z))) ≤ D by linarith
+    have mono := (realExp.le_iff at realLog(complexAbs(f(z))), D).backward
+      with le
+    rw logF at mono
+    linarith
+  have hPos : (0:R) < R[(realLog(complexAbs(f(z))) - D) / 2] by linarith
+  have hReal : R[(realLog(complexAbs(f(z))) - D) / 2] ∈ ℝ by typecheck
+  have bound := claim with R[(realLog(complexAbs(f(z))) - D) / 2], hReal,
+    hPos
+  have lt2 : R[(realLog(complexAbs(f(z))) - D) / 2 + D] <
+    realLog(complexAbs(f(z))) by linarith
+  have mono := realExp.strictly_increasing with lt2
+  rw logF at mono
+  linarith
+
+end Background

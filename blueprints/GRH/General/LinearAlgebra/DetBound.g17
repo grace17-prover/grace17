@@ -1,0 +1,367 @@
+-- Bounds on integer sums, products and determinants for the GRH port:
+-- |Σ w_i| ≤ |V| b and |Π w_i| ≤ b^|V| when every |w_i| ≤ b
+-- (Finset.abv_sum_le_sum_abv, Finset.abv_prod), and Hadamard's crude bound
+-- |det A| ≤ n! c^n for an integer matrix with entries |A_ij| ≤ c
+-- (Mathlib, LinearAlgebra/Matrix/AbsoluteValue.lean, Matrix.det_le).
+-- Part of the GRH blueprint.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.LinearAlgebra.DetBound
+import GRH.Field.Finite
+import Grace.Cumulus.Int.AbsoluteValueOrder
+import Grace.Cumulus.Algebra.Ring.DeterminantThree
+
+-- The triangle inequality for |·| : ℤ → ℕ (Int.natAbs_add_le).
+theorem integerNatAbs.add_le (x y : Integer)
+  shows integerNatAbs(x + y) ≤ integerNatAbs(x) + integerNatAbs(y)
+proof
+  have t := integerAbs.triangle at x, y
+  unfold integerAbs at t
+  have xN := integerNatAbs.natural at x
+  have yN := integerNatAbs.natural at y
+  rw ← integerOfNat.add at t
+  exact integerLe.ofNat_iff.forward with t
+
+-- Finset.abv_sum_le_sum_abv with a uniform bound: |Σ_{i ∈ V} w_i| ≤ |V| b.
+theorem finiteRingSum.int_natAbs_le (V w : Set) (b : Nat)
+  requires finite : Finite(V)
+  requires weights : w : V → ℤ
+  requires bound : ∀ i ∈ V, integerNatAbs(w(i)) ≤ b
+  shows integerNatAbs(finiteRingSum(V, ℤ, integerAdd, integerZero, integerNeg,
+    integerMul, integerOne, w)) ≤ mul(cardinality(V), b)
+proof
+  have ir := integerRing.comm_ring at 0
+  have parts := CommRing.parts with ir.left
+  have ic : IsCommRing(ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne)
+    simp [integerRing, Ring.mk.carrier, Ring.mk.add, Ring.mk.zero, Ring.mk.neg, Ring.mk.mul, Ring.mk.one] at parts
+    exact parts
+  have rel := FunctionBetween.relation with weights
+  have whole := restrict.whole at w, V, ℤ with rel
+  rw ← whole
+  induction finite with H a
+  | empty =>
+    have eS : ∅ ⊆ V
+      intros x hx
+      exfalso
+      exact empty.membership with hx
+    have wE := restrict.domain_function at w, V, ℤ, ∅ with weights, eS
+    have e := finiteRingSum.empty at ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, ∅) with ic, wE
+    rw [e, cardinality.empty]
+    have z := integerNatAbs.zero
+    rw z
+    arith
+  | insert using ih =>
+    have asInsert : H ∪ {a} = insert(a, H)
+      unfold insert
+      exact union2.commutative at H, {a}
+    rw asInsert
+    have sub : insert(a, H) ⊆ V
+      intros x hx
+      have c := FiniteSet.insert.membership.forward with hx
+      cases c with xa | xH
+      . rw xa
+        exact aMember
+      . exact HSubset with x, xH
+    have step := finiteRingSum.insert_restrict at H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, w, V, a with ic, HFinite, weights, sub, aFresh
+    have card := cardinality.insert_add_one at H, a with HFinite, aFresh
+    rw [step, card]
+    have HV : H ⊆ V
+      intros x hx
+      exact sub with x, (insert.contains with hx)
+    have wH := restrict.domain_function at w, V, ℤ, H with weights, HV
+    have sH := finiteRingSum.closed at H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H) with ic, HFinite, wH
+    have wa := FunctionBetween.apply_closed with weights, aMember
+    have nt := integerAddValue.notation at finiteRingSum(H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H)), w(a)
+    rw nt
+    have tri := integerNatAbs.add_le at finiteRingSum(H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H)), w(a)
+    have ba := bound with a, aMember
+    have cN := cardinality.nat at H with HFinite
+    have s1 := integerNatAbs.natural at finiteRingSum(H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H))
+    have s2 := integerNatAbs.natural at w(a)
+    have e : (cardinality(H) + 1) * b = cardinality(H) * b + b by ring
+    rw e
+    have sum := LessEqual.add with ih, ba
+    exact LessEqual.transitive with tri, sum
+
+-- Finset.abv_prod with a uniform bound: |Π_{i ∈ V} w_i| ≤ b^|V|.
+theorem finiteRingProduct.int_natAbs_le (V w : Set) (b : Nat)
+  requires finite : Finite(V)
+  requires weights : w : V → ℤ
+  requires bound : ∀ i ∈ V, integerNatAbs(w(i)) ≤ b
+  shows integerNatAbs(finiteRingProduct(V, ℤ, integerAdd, integerZero,
+    integerNeg, integerMul, integerOne, w)) ≤ b ^ cardinality(V)
+proof
+  have ir := integerRing.comm_ring at 0
+  have parts := CommRing.parts with ir.left
+  have ic : IsCommRing(ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne)
+    simp [integerRing, Ring.mk.carrier, Ring.mk.add, Ring.mk.zero, Ring.mk.neg, Ring.mk.mul, Ring.mk.one] at parts
+    exact parts
+  have rel := FunctionBetween.relation with weights
+  have whole := restrict.whole at w, V, ℤ with rel
+  rw ← whole
+  induction finite with H a
+  | empty =>
+    have eS : ∅ ⊆ V
+      intros x hx
+      exfalso
+      exact empty.membership with hx
+    have wE := restrict.domain_function at w, V, ℤ, ∅ with weights, eS
+    have e := finiteRingProduct.empty at ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, ∅) with ic, wE
+    rw [e, cardinality.empty]
+    have o := integerOfNat.one
+    rw ← o
+    rw integerNatAbs.ofNat
+    have p0 : b ^ (0:N) = 1 by ring
+    rw p0
+    arith
+  | insert using ih =>
+    have asInsert : H ∪ {a} = insert(a, H)
+      unfold insert
+      exact union2.commutative at H, {a}
+    rw asInsert
+    have sub : insert(a, H) ⊆ V
+      intros x hx
+      have c := FiniteSet.insert.membership.forward with hx
+      cases c with xa | xH
+      . rw xa
+        exact aMember
+      . exact HSubset with x, xH
+    have wI := restrict.domain_function at w, V, ℤ, insert(a, H) with weights, sub
+    have step := finiteRingProduct.insert at H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, insert(a, H)), a with ic, HFinite, wI, aFresh
+    have inner : H ⊆ insert(a, H)
+      intros x hx
+      exact insert.contains with hx
+    have nested := restrict.nested at w, H, insert(a, H) with inner
+    have self := insert.self at a, H
+    have value := restrict.domain_apply at w, V, ℤ, insert(a, H), a with weights, sub, self
+    rw [step, nested, value]
+    have card := cardinality.insert_add_one at H, a with HFinite, aFresh
+    rw card
+    have HV : H ⊆ V
+      intros x hx
+      exact sub with x, (insert.contains with hx)
+    have wH := restrict.domain_function at w, V, ℤ, H with weights, HV
+    have sH := finiteRingProduct.closed at H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H) with ic, HFinite, wH
+    have wa := FunctionBetween.apply_closed with weights, aMember
+    have nt := integerMulValue.notation at finiteRingProduct(H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H)), w(a)
+    rw nt
+    have m := integerNatAbs.mul at finiteRingProduct(H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H)), w(a)
+    rw m
+    have ba := bound with a, aMember
+    have cN := cardinality.nat at H with HFinite
+    have s1 := integerNatAbs.natural at finiteRingProduct(H, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, restrict(w, H))
+    have s2 := integerNatAbs.natural at w(a)
+    have e := pow.succ_right at b, cardinality(H)
+    have pN := pow.closed at b, cardinality(H)
+    rw e
+    exact LessEqual.mul with ih, ba
+
+-- Helper: (−1)^m in ℤ, read by Cumulus's permutation sign, has |·| = 1.
+theorem tkL1r.integerSign.natAbs (m : Nat)
+  shows monoidPow(integerMul, integerOne, integerNeg(integerOne), m) ∈ ℤ ∧
+    integerNatAbs(monoidPow(integerMul, integerOne, integerNeg(integerOne), m)) = 1
+proof
+  induction m with
+  | zero =>
+    rw monoidPow.zero
+    have o := integerOfNat.one
+    rw ← o
+    rw integerNatAbs.ofNat
+    constructor
+    . typecheck
+    . rfl
+  | succ(k) using ih =>
+    rw monoidPow.succ
+    obtain ⟨inZ, one⟩ := ih
+    have oZ : integerOne ∈ ℤ by typecheck
+    have nZ : integerNeg(integerOne) ∈ ℤ by typecheck
+    have nt := integerMulValue.notation at integerNeg(integerOne), monoidPow(integerMul, integerOne, integerNeg(integerOne), k)
+    rw nt
+    constructor
+    . typecheck
+    . have m := integerNatAbs.mul at integerNeg(integerOne), monoidPow(integerMul, integerOne, integerNeg(integerOne), k)
+      rw [m, one]
+      have o := integerOfNat.one
+      rw ← o
+      have ng := integerNatAbs.neg at integerOfNat(1)
+      have nv := integerNegValue.notation at integerOfNat(1)
+      rw [nv, ng, integerNatAbs.ofNat]
+      arith
+
+-- Matrix.det_le for Cumulus's determinant over ℤ at a natural index set:
+-- |det M| ≤ k! c^k when every |M_ij| ≤ c.
+theorem determinant.int_natAbs_le (k : Nat) (M : Set) (c : Nat)
+  requires matrix : RingMatrix(k, ℤ, M)
+  requires bound : ∀ i ∈ k, ∀ j ∈ k, integerNatAbs(M((i, j))) ≤ c
+  shows integerNatAbs(determinant(k, ℤ, integerAdd, integerZero, integerNeg,
+    integerMul, integerOne, M)) ≤ mul(k !, c ^ k)
+proof
+  have ir := integerRing.comm_ring at 0
+  have parts := CommRing.parts with ir.left
+  have ic : IsCommRing(ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne)
+    simp [integerRing, Ring.mk.carrier, Ring.mk.add, Ring.mk.zero, Ring.mk.neg, Ring.mk.mul, Ring.mk.one] at parts
+    exact parts
+  have fin := Finite.natural at k
+  have pf := permutations.finite at k with fin
+  have weights := determinantTerms.function at k, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, M with ic, fin, matrix
+  have ck := cardinality.natural at k
+  have termBound : ∀ p ∈ permutations(k), integerNatAbs(determinantTerms(k, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, M)(p)) ≤ c ^ k
+    intros p hp
+    have value := determinantTerms.value at k, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, M, p with ic, fin, matrix, hp
+    rw value
+    have bij := permutations.mem_iff.forward at k, p with hp
+    have ef := permutationEntries.function at k, ℤ, M, p with matrix, bij
+    have entryBound : ∀ i ∈ k, integerNatAbs(permutationEntries(k, ℤ, M, p)(i)) ≤ c
+      intros i hi
+      have ev := permutationEntries.value at k, ℤ, M, p, i with matrix, bij, hi
+      rw ev
+      have pi := permutations.apply_closed at k, p, i with hp, hi
+      exact bound with i, hi, p(i), pi
+    have pb := finiteRingProduct.int_natAbs_le at k, permutationEntries(k, ℤ, M, p), c with fin, ef, entryBound
+    rw ck at pb
+    have pZ := finiteRingProduct.closed at k, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, permutationEntries(k, ℤ, M, p) with ic, fin, ef
+    have invF := inversions.finite at k, p with fin
+    have invN := cardinality.nat at inversions(k, p) with invF
+    have sg := tkL1r.integerSign.natAbs at cardinality(inversions(k, p))
+    obtain ⟨sZ, s1⟩ := sg
+    unfold permutationSign
+    have nt := integerMulValue.notation at monoidPow(integerMul, integerOne, integerNeg(integerOne), cardinality(inversions(k, p))), finiteRingProduct(k, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, permutationEntries(k, ℤ, M, p))
+    rw nt
+    have m := integerNatAbs.mul at monoidPow(integerMul, integerOne, integerNeg(integerOne), cardinality(inversions(k, p))), finiteRingProduct(k, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, permutationEntries(k, ℤ, M, p))
+    rw [m, s1]
+    have pN := integerNatAbs.natural at finiteRingProduct(k, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, permutationEntries(k, ℤ, M, p))
+    have e : 1 * integerNatAbs(finiteRingProduct(k, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, permutationEntries(k, ℤ, M, p))) = integerNatAbs(finiteRingProduct(k, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, permutationEntries(k, ℤ, M, p))) by ring
+    rw e
+    exact pb
+  have pkN := pow.closed at c, k
+  have sb := finiteRingSum.int_natAbs_le at permutations(k), determinantTerms(k, ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne, M), c ^ k with pf, weights, termBound
+  have cnt := permutations.count at k with fin
+  rw [cnt, ck] at sb
+  unfold determinant
+  exact sb
+
+-- Matrix.det_le (LinearAlgebra/Matrix/AbsoluteValue.lean) over ℤ with
+-- |·| = Int.natAbs: |det A| ≤ |n|! c^|n| when every |A_ij| ≤ c.
+theorem matDet.int_natAbs_le (n A : Set) (c : Nat)
+  requires finite : Finite(n)
+  requires matrix : A ∈ matrixSpace(integerRing, n, n)
+  requires bound : ∀ i ∈ n, ∀ j ∈ n, integerNatAbs(A((i, j))) ≤ c
+  shows integerNatAbs(matDet(integerRing, n, A)) ≤
+    mul(cardinality(n) !, c ^ cardinality(n))
+proof
+  have ir := integerRing.comm_ring at 0
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  have aZ : Ring.add(integerRing) = integerAdd by simp [integerRing, Ring.mk.add]
+  have zZ : Ring.zero(integerRing) = integerZero by simp [integerRing, Ring.mk.zero]
+  have nZ : Ring.neg(integerRing) = integerNeg by simp [integerRing, Ring.mk.neg]
+  have mZ : Ring.mul(integerRing) = integerMul by simp [integerRing, Ring.mk.mul]
+  have oZ : Ring.one(integerRing) = integerOne by simp [integerRing, Ring.mk.one]
+  have count := cardinality.nat at n with finite
+  obtain ⟨e, enumeration⟩ := Finite.cardinality_enumeration with finite
+  have eFunction := Injective.function with (Bijective.injective with enumeration)
+  have matrixE := submatrix.mem_of at integerRing, n, n, cardinality(n), cardinality(n),
+    A, e, e with matrix, eFunction, eFunction
+  have ringE : RingMatrix(cardinality(n), ℤ,
+      submatrix(integerRing, cardinality(n), cardinality(n), A, e, e))
+    have f := matrixSpace.function with matrixE
+    rw cZ at f
+    unfold RingMatrix
+    exact f
+  have equal := matDet.transported at integerRing, n, A, e
+    with ir.left, finite, matrix, enumeration
+  rw [cZ, aZ, zZ, nZ, mZ, oZ] at equal
+  rw equal
+  have entries : ∀ i ∈ cardinality(n), ∀ j ∈ cardinality(n), integerNatAbs(submatrix(integerRing, cardinality(n), cardinality(n), A, e, e)((i, j))) ≤ c
+    intros i hi j hj
+    have at := submatrix.at at integerRing, n, n, cardinality(n), cardinality(n), A, e, e, i, j with matrix, eFunction, eFunction, hi, hj
+    rw at
+    have ei := FunctionBetween.apply_closed with eFunction, hi
+    have ej := FunctionBetween.apply_closed with eFunction, hj
+    exact bound with e(i), ei, e(j), ej
+  exact determinant.int_natAbs_le at cardinality(n), submatrix(integerRing, cardinality(n), cardinality(n), A, e, e), c with ringE, entries
+
+-- |Σ_{i ∈ I} c_i u_i| ≤ |I| y S in ℤ when every |c_i| ≤ y and |u_i| ≤ S
+-- (Finset.abv_sum_le_sum_abv, with the combination read in ℤ as a module
+-- over itself).
+theorem moduleCombination.int_natAbs_le (I c u : Set) (y S : Nat)
+  requires finite : Finite(I)
+  requires coefficients : c : I → ℤ
+  requires vectors : u : I → ℤ
+  requires cBound : ∀ i ∈ I, integerNatAbs(c(i)) ≤ y
+  requires uBound : ∀ i ∈ I, integerNatAbs(u(i)) ≤ S
+  shows integerNatAbs(moduleCombination(selfModule(integerRing), integerRing, I,
+    c, u)) ≤ mul(cardinality(I), mul(y, S))
+proof
+  have ir := integerRing.comm_ring at 0
+  have ring := CommRing.to_ring with ir.left
+  have self := Ring.to_module at integerRing with ring
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  have aZ : Ring.add(integerRing) = integerAdd by simp [integerRing, Ring.mk.add]
+  have zZ : Ring.zero(integerRing) = integerZero by simp [integerRing, Ring.mk.zero]
+  have nZ : Ring.neg(integerRing) = integerNeg by simp [integerRing, Ring.mk.neg]
+  have mZ : Ring.mul(integerRing) = integerMul by simp [integerRing, Ring.mk.mul]
+  have oZ : Ring.one(integerRing) = integerOne by simp [integerRing, Ring.mk.one]
+  have sc := selfModule.carrier_eq at integerRing
+  have ss := selfModule.smul_eq at integerRing
+  have cR : c : I → Ring.carrier(integerRing)
+    rw cZ
+    exact coefficients
+  have uM : u : I → Module.carrier(selfModule(integerRing))
+    rw [sc, cZ]
+    exact vectors
+  have tF := combinationTerms.function at selfModule(integerRing), integerRing, I, c, u with self, cR, uM
+  have tR : combinationTerms(selfModule(integerRing), integerRing, I, c, u) : I → Ring.carrier(integerRing)
+    rw ← sc
+    exact tF
+  have asSum := finiteRingSum.as_moduleSum at integerRing, I, combinationTerms(selfModule(integerRing), integerRing, I, c, u) with ir.left, finite, tR
+  unfold moduleCombination
+  rw ← asSum
+  rw [cZ, aZ, zZ, nZ, mZ, oZ]
+  have tZ : combinationTerms(selfModule(integerRing), integerRing, I, c, u) : I → ℤ
+    rw ← cZ
+    exact tR
+  have termBound : ∀ i ∈ I, integerNatAbs(combinationTerms(selfModule(integerRing), integerRing, I, c, u)(i)) ≤ mul(y, S)
+    intros i hi
+    have tv := combinationTerms.value at selfModule(integerRing), integerRing, I, c, u, i with self, cR, uM, hi
+    rw [tv, ss, mZ]
+    have ci := FunctionBetween.apply_closed with coefficients, hi
+    have ui := FunctionBetween.apply_closed with vectors, hi
+    have nt := integerMulValue.notation at c(i), u(i)
+    rw nt
+    rw integerNatAbs.mul
+    exact LessEqual.mul with (cBound with i, hi), (uBound with i, hi)
+  have yS := mul.closed at y, S
+  exact finiteRingSum.int_natAbs_le at I, combinationTerms(selfModule(integerRing), integerRing, I, c, u), mul(y, S) with finite, tZ, termBound
+
+-- Helper: a finite family of naturals has an upper bound (Finset.exists_le).
+theorem tkL1r.natural_family.bounded (D g : Set)
+  requires finite : Finite(D)
+  requires natural : ∀ d ∈ D, g(d) ∈ ℕ
+  shows ∃ S ∈ ℕ, ∀ d ∈ D, (g(d):N) ≤ (S:N)
+proof
+  induction finite with H a
+  | empty =>
+    have z : (0:N) ∈ ℕ by typecheck
+    refine ⟨0, z, ?_⟩
+    intros d hd
+    exfalso
+    exact empty.membership with hd
+  | insert using ih =>
+    obtain ⟨S, SN, bS⟩ := ih
+    have ga := natural with a, aMember
+    have gaN := natural.member at g(a) with ga
+    have SNat := natural.member at S with SN
+    have sum : S + g(a) ∈ ℕ by typecheck
+    refine ⟨S + g(a), sum, ?_⟩
+    intros d hd
+    have c := (union2.membership at d, H, {a}).forward with hd
+    cases c with dH | da
+    . have b := bS with d, dH
+      have gd := natural with d, (HSubset with d, dH)
+      have gdN := natural.member at g(d) with gd
+      arith
+    . have e := singleton.membership.forward with da
+      rw e
+      arith

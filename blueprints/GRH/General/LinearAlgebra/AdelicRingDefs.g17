@@ -1,0 +1,617 @@
+-- Integral matrices over a subring and linear algebra over a field:
+-- generalised inverses, factorisation through a column space,
+-- ye + bx = 1 when ker x ⊆ im y, agreement modulo two spans under all
+-- annihilating forms; the R-module Rⁿ of integral vectors, integral
+-- matrices and their laws, the index of lattices, conjugation-stable and
+-- adelic subrings, the denominator index, column and preimage lattices,
+-- the congruence subgroups of unitary groups, unimodular and hermitian
+-- unit matrices; Smith normal form over a valuation pair and the
+-- symmetrisation g ↦ (kᵀ)⁻¹gk; the lift of a function on matrices over a
+-- quotient to integral matrices; polynomials in matrices (base change,
+-- semiconjugation, invertibility of q(Y) through the characteristic
+-- polynomial), descent of fixed invertible matrices; valuations of matrix
+-- products and GL_n(𝒪) through the determinant.
+-- Source: grh-compact/src/Lib/General/LinearAlgebra/AdelicRingDefs.lean
+-- (exists_generalized_inverse, Filling.exists_mul_eq_of_col_mem_range,
+-- exists_mul_add_mul_eq, exists_mulVec_eq_of_annihilator, intVectors,
+-- IsIntMatrix, submoduleIndex, IsIntMatrix.add, IsIntMatrix.sub,
+-- IsIntMatrix.smul, IsIntMatrix.isInt_transpose, IsIntMatrix.one,
+-- Filling.mem_span_unit_iff, IsIntMatrix.mulVec, IsIntMatrix.mul,
+-- IsStarStable, IsAdelic, denomIndex, colLattice, preimageLattice,
+-- unitaryLevel, IsUnimodular, IsHermUnit),
+-- Lib/General/LinearAlgebra/ColumnLattices.lean
+-- (IsValuationPair.smith_normal_form, Membership.mem.isIntMatrix,
+-- Membership.mem.isIntMatrix_inv, mulVec_mem_intVectors_iff,
+-- IsIntMatrix.isInt_conjTranspose, unitaryLevel_one_le_normalizer,
+-- IsIntMatrix.neg, splitGram_mul, unitaryLevel_one,
+-- IsUnimodular.isIntMatrix, IsUnimodular.isUnit_det_and_isIntMatrix_inv,
+-- IsUnimodular.mem_unitaryLevel, IsUnimodular.splitGram,
+-- invTransposeGL_mem_intGL, exists_invTransposeGL_inv_eq, liftIntegralFn,
+-- colLattice_le, liftIntegralFn_mul,
+-- single_mem_intVectors, col_mem_colLattice) and
+-- Lib/General/LinearAlgebra/ValuedMatrix.lean (star_aeval,
+-- map_aeval_matrix, aeval_semiconj, commute_conjTranspose_aeval,
+-- isUnit_aeval_iff_isCoprime, exists_gl_map_eq_of_fixed,
+-- v_matrix_mul_le, mem_intGL_iff_det).
+-- Encoding. A subring O of a commutative ring A is a set with
+-- Subring(A, O); "R-submodules" of Aⁿ are sets of vectors. The source's
+-- IsValuationPair and intGL (Lib/General/Groups/ValuationPair.lean) are
+-- stated here, upstream of their other users;
+-- R∙a ⊔ R∙b ≤ R∙c reads a, b ∈ O·c. The index of additive groups, 0 in
+-- the source when infinite, is the cardinality of the coset space. An
+-- involution σ of A plays the part of the StarRing. A function on
+-- matrices over B with complex values is a function into a set C with a
+-- zero z (the source's ℂ). Polynomials in one variable are elements of
+-- polynomialRing(R, {0}), p(A) is matPolyEval (GRH.Matrix.Spectral), and
+-- the image of p under a ring map f is csGELAPolyMap. The valuation
+-- F → ℤᵐ⁰ of ValuedMatrix.lean is ordValuation(F, ord) for an order
+-- function ord with IntValuedBy(F, ord) (GRH.General.Algebra.IntValued).
+-- ValuedMatrix.lean, twistedNorm_map_eq_prod, twistedNorm_diagGL and
+-- charpoly_dvd_charpoly_aeval_comp (polynomial composition, only a step of
+-- isUnit_aeval_iff_isCoprime), and ColumnLattices.lean, isOpen_intVectors
+-- (a topological remark), are not stated here; the complex statements
+-- of ValuedMatrix.lean are in GRH.General.LinearAlgebra.HaarUnique.
+-- Part of the GRH blueprint (layer 4, Lib/General/LinearAlgebra, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.LinearAlgebra.AdelicRingDefs
+import GRH.General.LinearAlgebra.ExtendColumns
+import GRH.General.Algebra.IntValued
+import Grace.Cumulus.Algebra.Field.RealSubfield
+
+-- Section: Valuation pairs and GL_n(O)
+-- ValuationPair.lean, IsValuationPair R: for all a, b ∈ A some idempotent
+-- e ∈ R has R∙a ⊔ R∙b ≤ R∙(a − e(a − b)). (Moved here from
+-- GRH.Adelic.Witt.FrameAction, which imports this module.)
+def pairCombination (A a b e : Set) : Set :=
+  Ring.sub(A, a, call2(Ring.mul(A), e, Ring.sub(A, a, b)))
+
+predicate IsValuationPair (A R : Set) :=
+  ∀ a ∈ Ring.carrier(A), ∀ b ∈ Ring.carrier(A), ∃ e ∈ R,
+    call2(Ring.mul(A), e, e) = e ∧
+    (∃ t ∈ R, a = call2(Ring.mul(A), t, pairCombination(A, a, b, e))) ∧
+    (∃ t ∈ R, b = call2(Ring.mul(A), t, pairCombination(A, a, b, e)))
+
+-- ValuationPair.lean, intGL n O (the image of GL_n(O) in GL_n(A)), read
+-- through mem_intGL: the g ∈ GL_n(A) with g and g⁻¹ having entries in O.
+def intGL (A n O : Set) : Set :=
+  { g ∈ invertibleMatrices(A, n) | ∀ i ∈ n, ∀ j ∈ n,
+    g[i, j] ∈ O ∧ matInverse(A, n, g)[i, j] ∈ O }
+
+-- Section: Integral vectors and matrices
+-- AdelicRingDefs.lean, intVectors n: the vectors of Aⁿ with entries in O.
+def intVectorsIn (A n O : Set) : Set :=
+  { v ∈ functionSpace(n, Ring.carrier(A)) | ∀ i ∈ n, v(i) ∈ O }
+
+-- AdelicRingDefs.lean, IsIntMatrix R M: all entries of M lie in O.
+predicate IsIntMatrix (O m n M : Set) := ∀ i ∈ m, ∀ j ∈ n, M[i, j] ∈ O
+
+-- The cosets x + (L ∩ L') of L ∩ L' in L', for sets of vectors.
+def latticeCoset (A m L L2 x : Set) : Set :=
+  { y ∈ L2 | vecAdd(A, m, y, vecSmul(A, m, apply(Ring.neg(A), Ring.one(A)), x)) ∈ L }
+
+def latticeCosets (A m L L2 : Set) : Set := { latticeCoset(A, m, L, L2, x) | x ∈ L2 }
+
+-- AdelicRingDefs.lean, submoduleIndex M M': the index of M ∩ M' in M' as
+-- additive groups.
+def submoduleIndex (A m L L2 : Set) : Set := cardinality(latticeCosets(A, m, L, L2))
+
+-- AdelicRingDefs.lean, IsStarStable R: σ(O) ⊆ O.
+predicate IsStarStable (A σ O : Set) := ∀ a ∈ O, σ(a) ∈ O
+
+-- AdelicRingDefs.lean, IsAdelic R: the properties of Ô ⊂ 𝔸_f abstracted
+-- to O ⊂ A with a topology T (its open sets) on A: O is σ-stable, open
+-- and compact (every cover by opens has a finite subcover), a
+-- valuation pair, and contains i, τ, c with −i·i = 1, σ(i) = −i,
+-- τ + σ(τ) = 1 and σ(c)c = −1.
+predicate IsAdelic (A σ T O : Set) :=
+  IsStarStable(A, σ, O) ∧ O ∈ T ∧
+  (∀ C, C ⊆ T → O ⊆ ⋃(C) → ∃ D, D ⊆ C ∧ Finite(D) ∧ O ⊆ ⋃(D)) ∧
+  IsValuationPair(A, O) ∧
+  (∃ i ∈ O, ∃ τ ∈ O,
+    call2(Ring.mul(A), apply(Ring.neg(A), i), i) = Ring.one(A) ∧
+    σ(i) = apply(Ring.neg(A), i) ∧ call2(Ring.add(A), τ, σ(τ)) = Ring.one(A)) ∧
+  (∃ c ∈ O, call2(Ring.mul(A), σ(c), c) = apply(Ring.neg(A), Ring.one(A)))
+
+-- AdelicRingDefs.lean, denomIndex a: the index [O : O ∩ a⁻¹O] of the
+-- additive group of the r ∈ O with ar ∈ O.
+def denomCoset (A O a x : Set) : Set :=
+  { y ∈ O | call2(Ring.mul(A), a, Ring.sub(A, y, x)) ∈ O }
+
+def denomCosets (A O a : Set) : Set := { denomCoset(A, O, a, x) | x ∈ O }
+
+def denomIndex (A O a : Set) : Set := cardinality(denomCosets(A, O, a))
+
+-- AdelicRingDefs.lean, colLattice M: the O-span {Mv : v ∈ Oⁿ} of the
+-- columns of M; preimageLattice M: the v ∈ Aⁿ with Mv ∈ Oᵐ.
+def colLattice (A O m n M : Set) : Set :=
+  { mulVec(A, m, n, M, v) | v ∈ intVectorsIn(A, n, O) }
+
+def preimageLattice (A O m n M : Set) : Set :=
+  { v ∈ functionSpace(n, Ring.carrier(A)) | mulVec(A, m, n, M, v) ∈ intVectorsIn(A, m, O) }
+
+-- AdelicRingDefs.lean, unitaryLevel g J: the k ∈ U(J) in GL_n(O) with
+-- g⁻¹(k − 1) integral, for a unit g of A.
+def unitaryLevel (A σ n O g J : Set) : Set :=
+  { k ∈ formUnitaryMatrices(A, σ, n, J) | k ∈ intGL(A, n, O) ∧
+    IsIntMatrix(O, n, n, matSmul(A, n, n, ringInverse(A, g),
+      matAdd(A, n, n, k, matNeg(A, n, n, matOne(A, n))))) }
+
+-- AdelicRingDefs.lean, IsUnimodular T: T is hermitian and in GL_n(O).
+predicate IsUnimodular (A σ n O T : Set) :=
+  IsHermitianMatrix(A, σ, n, T) ∧ T ∈ intGL(A, n, O)
+
+-- AdelicRingDefs.lean, IsHermUnit J: J is hermitian and invertible.
+predicate IsHermUnit (A σ n J : Set) :=
+  IsHermitianMatrix(A, σ, n, J) ∧ J ∈ invertibleMatrices(A, n)
+
+-- ColumnLattices.lean, liftIntegralFn π f: the function on m × n
+-- matrices S over A equal to f(π(S)) when S is integral and z otherwise,
+-- for π : O → B.
+def liftIntegralValue (A B O m n π C z f S : Set) : Set :=
+  ⋃({ c ∈ C | (IsIntMatrix(O, m, n, S) ∧ c = f(matMap(B, m, n, π, S))) ∨
+    (¬IsIntMatrix(O, m, n, S) ∧ c = z) })
+
+def liftIntegralFn (A B O m n π C z f : Set) : Set :=
+  { (S, liftIntegralValue(A, B, O, m, n, π, C, z, f, S)) | S ∈ matrixSpace(A, m, n) }
+
+-- X ↦ f(π(b) X π(a)) on m × n matrices over B.
+def conjugatedMatrixFn (B m n π f a b : Set) : Set :=
+  { (X, f(matMul(B, m, n, n, matMul(B, m, m, n, matMap(B, m, m, π, b), X),
+    matMap(B, n, n, π, a)))) | X ∈ matrixSpace(B, m, n) }
+
+-- The polynomial f(p): the ring map f applied to the coefficients.
+def csGELAPolyMap (f p : Set) : Set :=
+  { (μ, f(p(μ))) | μ ∈ functionSpace({0}, ℕ) }
+
+section LinearAlgebraField
+variable (K : Set)
+hypothesis field : Field(K)
+
+-- Section: Linear algebra over a field
+-- AdelicRingDefs.lean, exists_generalized_inverse: every linear map
+-- f : M → N of K-spaces has s : N → M with f(s(f(x))) = f(x).
+theorem exists_generalized_inverse (M N f : Set)
+  requires moduleM : Module(M, K)
+  requires moduleN : Module(N, K)
+  requires linear : LinearMap(f, M, K, N)
+  shows ∃ s, LinearMap(s, N, K, M) ∧ ∀ x ∈ Module.carrier(M), f(s(f(x))) = f(x)
+proof
+  sorry
+
+-- AdelicRingDefs.lean, Filling.exists_mul_eq_of_col_mem_range: if every
+-- column of y lies in the column space of x, then xs = y for some s.
+theorem exists_mul_eq_of_col_mem_range (m n l x y : Set)
+  requires finiteN : Finite(n)
+  requires finiteM : Finite(m)
+  requires matrixX : x ∈ matrixSpace(K, m, n)
+  requires matrixY : y ∈ matrixSpace(K, m, l)
+  requires columns : ∀ b ∈ l, ∃ v ∈ functionSpace(n, Ring.carrier(K)),
+    mulVec(K, m, n, x, v) = matCol(K, m, y, b)
+  shows ∃ s ∈ matrixSpace(K, n, l), matMul(K, m, n, l, x, s) = y
+proof
+  sorry
+
+-- AdelicRingDefs.lean, exists_mul_add_mul_eq: if ker x ⊆ im y then
+-- ye + bx = 1 for some matrices e, b.
+theorem exists_mul_add_mul_eq (m n l x y : Set)
+  requires finiteN : Finite(n)
+  requires finiteM : Finite(m)
+  requires finiteL : Finite(l)
+  requires matrixX : x ∈ matrixSpace(K, m, n)
+  requires matrixY : y ∈ matrixSpace(K, n, l)
+  requires kernel : ∀ v ∈ functionSpace(n, Ring.carrier(K)),
+    mulVec(K, m, n, x, v) = constantFunction(m, Ring.carrier(K), Ring.zero(K)) →
+    ∃ w ∈ functionSpace(l, Ring.carrier(K)), mulVec(K, n, l, y, w) = v
+  shows ∃ e ∈ matrixSpace(K, l, n), ∃ b ∈ matrixSpace(K, n, m),
+    matAdd(K, n, n, matMul(K, n, l, n, y, e), matMul(K, n, m, n, b, x)) = matOne(K, n)
+proof
+  sorry
+
+-- AdelicRingDefs.lean, exists_mulVec_eq_of_annihilator: for column sets
+-- s, s' ⊆ α, if every form l killing the columns of P in s and those of
+-- P' in s' has l(PX) = l(P'Y), then Px = P'y with x = X off s and y = Y
+-- off s'.
+theorem exists_mulVec_eq_of_annihilator (ι α P P2 s s2 X Y : Set)
+  requires finiteI : Finite(ι)
+  requires finiteA : Finite(α)
+  requires matrixP : P ∈ matrixSpace(K, ι, α)
+  requires matrixP2 : P2 ∈ matrixSpace(K, ι, α)
+  requires subsetS : s ⊆ α
+  requires subsetS2 : s2 ⊆ α
+  requires vectorX : X ∈ functionSpace(α, Ring.carrier(K))
+  requires vectorY : Y ∈ functionSpace(α, Ring.carrier(K))
+  requires forms : ∀ l ∈ functionSpace(ι, Ring.carrier(K)),
+    (∀ b ∈ s, vecMul(K, ι, α, l, P)(b) = Ring.zero(K)) →
+    (∀ b ∈ s2, vecMul(K, ι, α, l, P2)(b) = Ring.zero(K)) →
+    vecDot(K, α, vecMul(K, ι, α, l, P), X) = vecDot(K, α, vecMul(K, ι, α, l, P2), Y)
+  shows ∃ x ∈ functionSpace(α, Ring.carrier(K)), ∃ y ∈ functionSpace(α, Ring.carrier(K)),
+    mulVec(K, ι, α, P, x) = mulVec(K, ι, α, P2, y) ∧
+    (∀ b ∈ α, b ∉ s → x(b) = X(b)) ∧ (∀ b ∈ α, b ∉ s2 → y(b) = Y(b))
+proof
+  sorry
+
+end LinearAlgebraField
+
+section IntegralMatrices
+variable (A O : Set)
+hypothesis ring : CommRing(A)
+hypothesis subring : Subring(A, O)
+
+-- Section: Integral vectors and matrices
+-- AdelicRingDefs.lean, intVectors: an O-submodule of Aⁿ.
+theorem intVectorsIn.closed (n v w a : Set)
+  requires first : v ∈ intVectorsIn(A, n, O)
+  requires second : w ∈ intVectorsIn(A, n, O)
+  requires scalar : a ∈ O
+  shows vecAdd(A, n, v, w) ∈ intVectorsIn(A, n, O) ∧
+    vecSmul(A, n, a, v) ∈ intVectorsIn(A, n, O) ∧
+    constantFunction(n, Ring.carrier(A), Ring.zero(A)) ∈ intVectorsIn(A, n, O)
+proof
+  sorry
+
+-- AdelicRingDefs.lean, IsIntMatrix.add, IsIntMatrix.sub, IsIntMatrix.neg
+-- (ColumnLattices.lean), IsIntMatrix.smul, IsIntMatrix.isInt_transpose.
+theorem IsIntMatrix.add (m n M N : Set)
+  requires matrixM : M ∈ matrixSpace(A, m, n)
+  requires matrixN : N ∈ matrixSpace(A, m, n)
+  requires intM : IsIntMatrix(O, m, n, M)
+  requires intN : IsIntMatrix(O, m, n, N)
+  shows IsIntMatrix(O, m, n, matAdd(A, m, n, M, N)) ∧
+    IsIntMatrix(O, m, n, matAdd(A, m, n, M, matNeg(A, m, n, N))) ∧
+    IsIntMatrix(O, m, n, matNeg(A, m, n, M))
+proof
+  sorry
+
+theorem IsIntMatrix.smul (m n a M : Set)
+  requires scalar : a ∈ O
+  requires matrixM : M ∈ matrixSpace(A, m, n)
+  requires intM : IsIntMatrix(O, m, n, M)
+  shows IsIntMatrix(O, m, n, matSmul(A, m, n, a, M))
+proof
+  sorry
+
+theorem IsIntMatrix.transpose (m n M : Set)
+  requires matrixM : M ∈ matrixSpace(A, m, n)
+  requires intM : IsIntMatrix(O, m, n, M)
+  shows IsIntMatrix(O, n, m, matTranspose(A, m, n, M))
+proof
+  sorry
+
+-- AdelicRingDefs.lean, IsIntMatrix.one.
+theorem IsIntMatrix.one (n : Set)
+  shows IsIntMatrix(O, n, n, matOne(A, n))
+proof
+  sorry
+
+-- AdelicRingDefs.lean, Filling.mem_span_unit_iff: for a unit g of A,
+-- x ∈ O·g iff g⁻¹x ∈ O.
+theorem mem_span_unit_iff (g x : Set)
+  requires unit : g ∈ ringUnits(A)
+  requires element : x ∈ A.carrier
+  shows (∃ r ∈ O, x = r * g) ↔ ringInverse(A, g) * x ∈ O
+proof
+  sorry
+
+-- AdelicRingDefs.lean, IsIntMatrix.mulVec and IsIntMatrix.mul.
+theorem IsIntMatrix.mulVec (m n M v : Set)
+  requires finite : Finite(n)
+  requires matrixM : M ∈ matrixSpace(A, m, n)
+  requires intM : IsIntMatrix(O, m, n, M)
+  requires vector : v ∈ intVectorsIn(A, n, O)
+  shows mulVec(A, m, n, M, v) ∈ intVectorsIn(A, m, O)
+proof
+  sorry
+
+theorem IsIntMatrix.mul (m n l M N : Set)
+  requires finite : Finite(n)
+  requires matrixM : M ∈ matrixSpace(A, m, n)
+  requires matrixN : N ∈ matrixSpace(A, n, l)
+  requires intM : IsIntMatrix(O, m, n, M)
+  requires intN : IsIntMatrix(O, n, l, N)
+  shows IsIntMatrix(O, m, l, matMul(A, m, n, l, M, N))
+proof
+  sorry
+
+-- ColumnLattices.lean, Membership.mem.isIntMatrix(_inv): k ∈ GL_n(O) and
+-- k⁻¹ are integral; mulVec_mem_intVectors_iff: kw ∈ Oⁿ iff w ∈ Oⁿ.
+theorem csGELAIntGL.mulVec_iff (n k w : Set)
+  requires finite : Finite(n)
+  requires member : k ∈ intGL(A, n, O)
+  requires vector : w ∈ functionSpace(n, A.carrier)
+  shows IsIntMatrix(O, n, n, k) ∧ IsIntMatrix(O, n, n, matInverse(A, n, k)) ∧
+    (mulVec(A, n, n, k, w) ∈ intVectorsIn(A, n, O) ↔ w ∈ intVectorsIn(A, n, O))
+proof
+  sorry
+
+-- ColumnLattices.lean, IsIntMatrix.isInt_conjTranspose: for O σ-stable.
+theorem IsIntMatrix.conjTranspose (σ m n M : Set)
+  requires involution : RingInvolution(σ, A)
+  requires stable : IsStarStable(A, σ, O)
+  requires matrixM : M ∈ matrixSpace(A, m, n)
+  requires intM : IsIntMatrix(O, m, n, M)
+  shows IsIntMatrix(O, n, m, conjTranspose(A, σ, m, n, M))
+proof
+  sorry
+
+-- ColumnLattices.lean, single_mem_intVectors, col_mem_colLattice: the
+-- basis vectors are integral and the columns of M lie in its lattice.
+theorem colLattice.col_mem (m n M j : Set)
+  requires finite : Finite(n)
+  requires matrixM : M ∈ matrixSpace(A, m, n)
+  requires index : j ∈ n
+  shows unitVector(A, n, j) ∈ intVectorsIn(A, n, O) ∧
+    matCol(A, m, M, j) ∈ colLattice(A, O, m, n, M)
+proof
+  sorry
+
+-- ColumnLattices.lean, colLattice_le: an O-submodule L of Aᵐ containing
+-- the columns of M contains its lattice.
+theorem colLattice.le (m n M L : Set)
+  requires finite : Finite(n)
+  requires matrixM : M ∈ matrixSpace(A, m, n)
+  requires subset : L ⊆ functionSpace(m, A.carrier)
+  requires zero : constantFunction(m, A.carrier, A.zero) ∈ L
+  requires sums : ∀ v ∈ L, ∀ w ∈ L, vecAdd(A, m, v, w) ∈ L
+  requires scalars : ∀ r ∈ O, ∀ v ∈ L, vecSmul(A, m, r, v) ∈ L
+  requires columns : ∀ j ∈ n, matCol(A, m, M, j) ∈ L
+  shows colLattice(A, O, m, n, M) ⊆ L
+proof
+  sorry
+
+-- Section: Unitary congruence subgroups and unimodular forms
+-- ColumnLattices.lean, unitaryLevel_one: unitaryLevel 1 J = GL_n(O) ∩ U(J).
+theorem unitaryLevel.one (σ n J : Set)
+  requires finite : Finite(n)
+  shows unitaryLevel(A, σ, n, O, A.one, J) =
+    formUnitaryMatrices(A, σ, n, J) ∩ intGL(A, n, O)
+proof
+  sorry
+
+-- ColumnLattices.lean, unitaryLevel_one_le_normalizer: the integral points
+-- of U(J) normalise the congruence subgroup of level u.
+theorem unitaryLevel.normalizes (σ n J u x y : Set)
+  requires finite : Finite(n)
+  requires involution : RingInvolution(σ, A)
+  requires unit : u ∈ ringUnits(A)
+  requires memberY : y ∈ unitaryLevel(A, σ, n, O, A.one, J)
+  requires memberX : x ∈ unitaryLevel(A, σ, n, O, u, J)
+  shows matMul(A, n, n, n, matMul(A, n, n, n, y, x), matInverse(A, n, y)) ∈
+    unitaryLevel(A, σ, n, O, u, J)
+proof
+  sorry
+
+-- ColumnLattices.lean, IsUnimodular.isIntMatrix,
+-- IsUnimodular.isUnit_det_and_isIntMatrix_inv.
+theorem IsUnimodular.parts (σ n J : Set)
+  requires finite : Finite(n)
+  requires unimodular : IsUnimodular(A, σ, n, O, J)
+  shows IsIntMatrix(O, n, n, J) ∧ RingUnit(A, matDet(A, n, J)) ∧
+    IsIntMatrix(O, n, n, matInverse(A, n, J))
+proof
+  sorry
+
+-- ColumnLattices.lean, IsUnimodular.mem_unitaryLevel: for J unimodular
+-- over a σ-stable O and a unit u ∈ O, an isometry x of J with u⁻¹(x − 1)
+-- integral lies in the congruence subgroup of level u.
+theorem IsUnimodular.mem_unitaryLevel (σ n J u x : Set)
+  requires finite : Finite(n)
+  requires involution : RingInvolution(σ, A)
+  requires stable : IsStarStable(A, σ, O)
+  requires unimodular : IsUnimodular(A, σ, n, O, J)
+  requires unit : u ∈ ringUnits(A)
+  requires inO : u ∈ O
+  requires isometry : x ∈ formUnitaryMatrices(A, σ, n, J)
+  requires integral : IsIntMatrix(O, n, n, matSmul(A, n, n, ringInverse(A, u),
+    matAdd(A, n, n, x, matNeg(A, n, n, matOne(A, n)))))
+  shows x ∈ unitaryLevel(A, σ, n, O, u, J)
+proof
+  sorry
+
+-- ColumnLattices.lean, splitGram_mul: TT' = 1 gives
+-- splitGram(T) splitGram(T') = 1.
+theorem splitGram.mul (ϱ κ T T2 : Set)
+  requires shapeN : ϱ ∈ ℕ
+  requires finite : Finite(κ)
+  requires matrixT : T ∈ shapeForms(A, κ)
+  requires matrixT2 : T2 ∈ shapeForms(A, κ)
+  requires inverse : matMul(A, middleIndex(κ), middleIndex(κ), middleIndex(κ), T, T2) =
+    matOne(A, middleIndex(κ))
+  shows matMul(A, besselIndex(ϱ, κ), besselIndex(ϱ, κ), besselIndex(ϱ, κ),
+    splitGram(A, ϱ, κ, T), splitGram(A, ϱ, κ, T2)) = matOne(A, besselIndex(ϱ, κ))
+proof
+  sorry
+
+-- ColumnLattices.lean, IsUnimodular.splitGram: adding ϱ hyperbolic planes
+-- to a unimodular hermitian T gives a unimodular hermitian form.
+theorem IsUnimodular.splitGram (σ ϱ κ T : Set)
+  requires involution : RingInvolution(σ, A)
+  requires shapeN : ϱ ∈ ℕ
+  requires finite : Finite(κ)
+  requires unimodular : IsUnimodular(A, σ, middleIndex(κ), O, T)
+  shows IsUnimodular(A, σ, besselIndex(ϱ, κ), O, splitGram(A, ϱ, κ, T))
+proof
+  sorry
+
+-- Section: Valuation pairs
+-- ColumnLattices.lean, IsValuationPair.smith_normal_form: over a valuation
+-- pair every square y is k·diag(d)·k' with k, k' ∈ GL_n(O).
+theorem csGELAIsValuationPair.smith_normal_form (n y : Set)
+  requires finite : Finite(n)
+  requires pair : IsValuationPair(A, O)
+  requires matrix : y ∈ matrixSpace(A, n, n)
+  shows ∃ k ∈ intGL(A, n, O), ∃ k2 ∈ intGL(A, n, O),
+    ∃ d ∈ functionSpace(n, A.carrier),
+      y = matMul(A, n, n, n, matMul(A, n, n, n, k, matDiagonal(A, n, d)), k2)
+proof
+  sorry
+
+-- ColumnLattices.lean, invTransposeGL_mem_intGL: (kᵀ)⁻¹ ∈ GL_n(O) iff
+-- k ∈ GL_n(O).
+theorem invTransposeGL.mem_intGL (n k : Set)
+  requires finite : Finite(n)
+  requires member : k ∈ invertibleMatrices(A, n)
+  shows invTransposeGL(A, n)(k) ∈ intGL(A, n, O) ↔ k ∈ intGL(A, n, O)
+proof
+  sorry
+
+-- ColumnLattices.lean, exists_invTransposeGL_inv_eq: over a valuation pair,
+-- for g ∈ GL_n(A) some k ∈ GL_n(O) has (g⁻¹ᵀ)⁻¹ = (kᵀ)⁻¹ g k, i.e.
+-- gᵀ = (kᵀ)⁻¹gk.
+theorem exists_invTransposeGL_inv_eq (n g : Set)
+  requires finite : Finite(n)
+  requires pair : IsValuationPair(A, O)
+  requires member : g ∈ invertibleMatrices(A, n)
+  shows ∃ k ∈ intGL(A, n, O),
+    invTransposeGL(A, n)(matInverse(A, n, g)) =
+      matMul(A, n, n, n, matMul(A, n, n, n, invTransposeGL(A, n)(k), g), k)
+proof
+  sorry
+
+-- Section: Lifting functions to integral matrices
+-- ColumnLattices.lean, liftIntegralFn_mul: for a ring map π : O → B,
+-- a ∈ GL_n(O), b ∈ GL_m(O), the lift of f at bMa is the lift of
+-- X ↦ f(π(b)Xπ(a)) at M.
+theorem liftIntegralFn.mul (B m n π C z f a b M : Set)
+  requires target : CommRing(B)
+  requires finiteM : Finite(m)
+  requires finiteN : Finite(n)
+  requires hom : RingHom(π, subringRing(A, O), B)
+  requires function : f : matrixSpace(B, m, n) → C
+  requires zero : z ∈ C
+  requires memberA : a ∈ intGL(A, n, O)
+  requires memberB : b ∈ intGL(A, m, O)
+  requires matrix : M ∈ matrixSpace(A, m, n)
+  shows liftIntegralFn(A, B, O, m, n, π, C, z, f)(matMul(A, m, n, n,
+      matMul(A, m, m, n, b, M), a)) =
+    liftIntegralFn(A, B, O, m, n, π, C, z,
+      conjugatedMatrixFn(B, m, n, π, f, a, b))(M)
+proof
+  sorry
+
+end IntegralMatrices
+
+section MatrixPolynomials
+variable (R n : Set)
+hypothesis ring : CommRing(R)
+hypothesis finite : Finite(n)
+
+-- Section: Polynomials in matrices
+-- ValuedMatrix.lean, star_aeval (for matrices): q(x)ᴴ = σ(q)(xᴴ).
+theorem matPolyEval.conjTranspose (σ x q : Set)
+  requires involution : RingInvolution(σ, R)
+  requires matrix : x ∈ matrixSpace(R, n, n)
+  requires poly : q ∈ Ring.carrier(polynomialRing(R, {0}))
+  shows conjTranspose(R, σ, n, n, matPolyEval(R, n, x, q)) =
+    matPolyEval(R, n, conjTranspose(R, σ, n, n, x), csGELAPolyMap(σ, q))
+proof
+  sorry
+
+-- ValuedMatrix.lean, map_aeval_matrix: ψ(q(Y)) = ψ(q)(ψ(Y)).
+theorem matPolyEval.map (S ψ Y q : Set)
+  requires target : CommRing(S)
+  requires hom : RingHom(ψ, R, S)
+  requires matrix : Y ∈ matrixSpace(R, n, n)
+  requires poly : q ∈ Ring.carrier(polynomialRing(R, {0}))
+  shows matMap(S, n, n, ψ, matPolyEval(R, n, Y, q)) =
+    matPolyEval(S, n, matMap(S, n, n, ψ, Y), csGELAPolyMap(ψ, q))
+proof
+  sorry
+
+-- ValuedMatrix.lean, aeval_semiconj: cx = yc gives c q(x) = q(y) c.
+theorem matPolyEval.semiconj (m c x y q : Set)
+  requires finiteM : Finite(m)
+  requires matrixC : c ∈ matrixSpace(R, m, n)
+  requires matrixX : x ∈ matrixSpace(R, n, n)
+  requires matrixY : y ∈ matrixSpace(R, m, m)
+  requires semiconj : matMul(R, m, n, n, c, x) = matMul(R, m, m, n, y, c)
+  requires poly : q ∈ Ring.carrier(polynomialRing(R, {0}))
+  shows matMul(R, m, n, n, c, matPolyEval(R, n, x, q)) =
+    matMul(R, m, m, n, matPolyEval(R, m, y, q), c)
+proof
+  sorry
+
+-- ValuedMatrix.lean, commute_conjTranspose_aeval: for x normal, w(x)ᴴ
+-- commutes with z(x).
+theorem matPolyEval.commute_conjTranspose (σ x w z : Set)
+  requires involution : RingInvolution(σ, R)
+  requires matrix : x ∈ matrixSpace(R, n, n)
+  requires normal : matMul(R, n, n, n, conjTranspose(R, σ, n, n, x), x) =
+    matMul(R, n, n, n, x, conjTranspose(R, σ, n, n, x))
+  requires polyW : w ∈ Ring.carrier(polynomialRing(R, {0}))
+  requires polyZ : z ∈ Ring.carrier(polynomialRing(R, {0}))
+  shows matMul(R, n, n, n, conjTranspose(R, σ, n, n, matPolyEval(R, n, x, w)),
+      matPolyEval(R, n, x, z)) =
+    matMul(R, n, n, n, matPolyEval(R, n, x, z),
+      conjTranspose(R, σ, n, n, matPolyEval(R, n, x, w)))
+proof
+  sorry
+
+-- ValuedMatrix.lean, isUnit_aeval_iff_isCoprime: z(Y) is invertible iff
+-- z is coprime to the characteristic polynomial of Y.
+theorem matPolyEval.unit_iff_coprime (Y z : Set)
+  requires matrix : Y ∈ matrixSpace(R, n, n)
+  requires poly : z ∈ Ring.carrier(polynomialRing(R, {0}))
+  shows matPolyEval(R, n, Y, z) ∈ invertibleMatrices(R, n) ↔
+    (∃ a ∈ Ring.carrier(polynomialRing(R, {0})), ∃ b ∈ Ring.carrier(polynomialRing(R, {0})),
+      call2(Ring.add(polynomialRing(R, {0})),
+        call2(Ring.mul(polynomialRing(R, {0})), a, matCharpoly(R, n, Y)),
+        call2(Ring.mul(polynomialRing(R, {0})), b, z)) = Ring.one(polynomialRing(R, {0})))
+proof
+  sorry
+
+-- ValuedMatrix.lean, exists_gl_map_eq_of_fixed: for ψ : R → S injective
+-- and σ an endomorphism of S whose fixed points lie in ψ(R), every
+-- g ∈ GL_n(S) fixed entrywise by σ is ψ(k) for some k ∈ GL_n(R).
+theorem exists_gl_map_eq_of_fixed (S ψ σ g : Set)
+  requires target : CommRing(S)
+  requires hom : RingHom(ψ, R, S)
+  requires injective : InjectiveBetween(ψ, R.carrier, Ring.carrier(S))
+  requires endo : RingHom(σ, S, S)
+  requires fixed : ∀ x ∈ Ring.carrier(S), σ(x) = x → x ∈ functionImage(ψ, R.carrier, Ring.carrier(S))
+  requires member : g ∈ invertibleMatrices(S, n)
+  requires invariant : matMap(S, n, n, σ, g) = g
+  shows ∃ k ∈ invertibleMatrices(R, n), matMap(S, n, n, ψ, k) = g
+proof
+  sorry
+
+end MatrixPolynomials
+
+section ValuedMatrices
+variable (F ord : Set)
+hypothesis valuation : IntValuedBy(F, ord)
+
+-- Section: Valuations of matrices
+-- ValuedMatrix.lean, v_matrix_mul_le: entries of A bounded by c and of B
+-- by d bound the entries of AB by cd (v : F → ℤᵐ⁰ the valuation
+-- ordValuation(F, ord)).
+theorem csGELAValuation.matMul_le (m n l M N c d : Set)
+  requires finite : Finite(n)
+  requires matrixM : M ∈ matrixSpace(F, m, n)
+  requires matrixN : N ∈ matrixSpace(F, n, l)
+  requires valueC : c ∈ intWithZeroCarrier
+  requires valueD : d ∈ intWithZeroCarrier
+  requires boundM : ∀ a ∈ m, ∀ b ∈ n,
+    ValueLe(intWithZeroValues, ordValuation(F, ord)(M[a, b]), c)
+  requires boundN : ∀ a ∈ n, ∀ b ∈ l,
+    ValueLe(intWithZeroValues, ordValuation(F, ord)(N[a, b]), d)
+  shows ∀ a ∈ m, ∀ b ∈ l, ValueLe(intWithZeroValues,
+    ordValuation(F, ord)(matMul(F, m, n, l, M, N)[a, b]), call2(intWithZeroMul, c, d))
+proof
+  sorry
+
+-- ValuedMatrix.lean, mem_intGL_iff_det: g ∈ GL_n(𝒪) iff all entries have
+-- v ≤ 1 and v(det g) = 1.
+theorem csGELAValuation.mem_intGL_iff_det (n g : Set)
+  requires finite : Finite(n)
+  requires member : g ∈ invertibleMatrices(F, n)
+  shows g ∈ intGL(F, n, intValuedIntegers(F, ord)) ↔
+    ((∀ a ∈ n, ∀ b ∈ n, ValueLe(intWithZeroValues, ordValuation(F, ord)(g[a, b]),
+      intExp(integerOfNat((0:N))))) ∧
+      ordValuation(F, ord)(matDet(F, n, g)) = intExp(integerOfNat((0:N))))
+proof
+  sorry
+
+end ValuedMatrices
