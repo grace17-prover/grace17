@@ -1,0 +1,382 @@
+-- Finite sets of walks, with repeated vertices and edges allowed.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.GraphTheory.WalkCounting
+import Basic
+import Combinatorics.Partitions
+import Set.Function.FiniteSequence
+
+theorem neighbors.subset_vertices (V E x : Set)
+  shows neighbors(V, E, x) ⊆ V
+proof
+  intros y hy
+  have parts := neighbors.membership.forward with hy
+  exact parts.left
+
+theorem neighbors.finite (V E x : Set)
+  requires finite : Finite(V)
+  shows Finite(neighbors(V, E, x))
+proof
+  exact Finite.subset with finite, (neighbors.subset_vertices at V, E, x)
+
+-- A walk of length m stores m + 1 vertices, including both endpoints.
+def walks (V E : Set) (m : Nat) (x y : Set) : Set :=
+  { f ∈ functionSpace(succ(m), V) | f(0) = x ∧ f(m) = y ∧
+    (∀ i ∈ m, Adjacent(E, f(i), f(succ(i)))) }
+
+theorem walks.function (V E f x y : Set) (m : Nat)
+  requires member : f ∈ walks(V, E, m, x, y)
+  shows f : succ(m) → V
+proof
+  have parts := walks.membership.forward with member
+  exact functionSpace.mem_iff.forward with parts.left
+
+theorem walks.endpoints (V E f x y : Set) (m : Nat)
+  requires member : f ∈ walks(V, E, m, x, y)
+  shows f(0) = x ∧ f(m) = y
+proof
+  obtain ⟨bound, start, finish, steps⟩ := walks.membership.forward with member
+  exact ⟨start, finish⟩
+
+theorem walks.step (V E f x y : Set) (m : Nat) (i : Set)
+  requires member : f ∈ walks(V, E, m, x, y)
+  requires index : i ∈ m
+  shows Adjacent(E, f(i), f(succ(i)))
+proof
+  obtain ⟨bound, start, finish, steps⟩ := walks.membership.forward with member
+  exact steps with i, index
+
+theorem walks.finite (V E x y : Set) (m : Nat)
+  requires finite : Finite(V)
+  shows Finite(walks(V, E, m, x, y))
+proof
+  have finiteDomain := Finite.natural at succ(m)
+  have finiteSpace := functionSpace.finite with finiteDomain, finite
+  have subset : walks(V, E, m, x, y) ⊆ functionSpace(succ(m), V)
+    intros f hf
+    have parts := walks.membership.forward with hf
+    exact parts.left
+  exact Finite.subset with finiteSpace, subset
+
+-- Two-step walks are precisely triples whose middle vertex joins the
+-- endpoints. This description uses walks, rather than simple paths.
+theorem walks.triple (V E x z y : Set)
+  requires hx : x ∈ V
+  requires hz : z ∈ V
+  requires hy : y ∈ V
+  requires first : Adjacent(E, x, z)
+  requires second : Adjacent(E, z, y)
+  shows tripleMap(V, x, z, y) ∈ walks(V, E, 2, x, y)
+proof
+  have function := tripleMap.function with hx, hz, hy
+  have values := tripleMap.value with hx, hz, hy
+  have bound := functionSpace.mem_iff.backward with function
+  apply walks.membership.backward
+  refine ⟨bound, values.left, values.right.right, ?_⟩
+  intros i hi
+  have split := membership.two.forward with hi
+  cases split with zero | one
+  . rw zero
+    simp [values.left, values.right.left]
+  . rw one
+    simp [values.right.left, values.right.right]
+
+-- A function representing a two-step walk is determined by its middle.
+theorem walks.two_shape (V E f x y : Set)
+  requires member : f ∈ walks(V, E, 2, x, y)
+  shows f = tripleMap(V, x, f(1), y)
+proof
+  have function := walks.function with member
+  have endpoints := walks.endpoints with member
+  have zero : 0 ∈ 3 by simp [membership.three]
+  have one : 1 ∈ 3 by simp [membership.three]
+  have two : 2 ∈ 3 by simp [membership.three]
+  have hx := FunctionBetween.apply_closed with function, zero
+  have hz := FunctionBetween.apply_closed with function, one
+  have hy := FunctionBetween.apply_closed with function, two
+  rw endpoints.left at hx
+  rw endpoints.right at hy
+  have triple := tripleMap.function with hx, hz, hy
+  have values := tripleMap.value with hx, hz, hy
+  apply FunctionBetween.ext with function, triple
+  intros i hi
+  have split := membership.three.forward with hi
+  rcases split with rfl | rfl | rfl
+  . cc
+  . cc
+  . cc
+
+-- Common neighbours parameterize two-step walks in an undirected graph.
+defgraph twoStepWalk (V E x y : Set)
+    (z ∈ neighbors(V, E, x) ∩ neighbors(V, E, y)) :
+    walks(V, E, 2, x, y) := tripleMap(V, x, z, y)
+requires graph : SimpleGraph(V, E)
+requires hx : x ∈ V
+requires hy : y ∈ V
+proof
+  obtain ⟨left, right⟩ := intersection.membership.forward with member
+  obtain ⟨hz, first⟩ := neighbors.membership.forward with left
+  obtain ⟨inV, back⟩ := neighbors.membership.forward with right
+  exact walks.triple with hx, hz, hy, first,
+    (Adjacent.symmetric with graph, back)
+
+theorem twoStepWalk.bijective (V E x y : Set)
+  requires graph : SimpleGraph(V, E)
+  requires hx : x ∈ V
+  requires hy : y ∈ V
+  shows BijectiveBetween(twoStepWalk(V, E, x, y),
+    neighbors(V, E, x) ∩ neighbors(V, E, y), walks(V, E, 2, x, y))
+proof
+  have function := twoStepWalk.function at V, E, x, y with graph, hx, hy
+  constructor
+  . apply Injective.of_pointwise with function
+    intros z hz w hw same
+    obtain ⟨leftZ, rightZ⟩ := intersection.membership.forward with hz
+    obtain ⟨leftW, rightW⟩ := intersection.membership.forward with hw
+    have inZ := neighbors.membership.forward with leftZ
+    have inW := neighbors.membership.forward with leftW
+    have valueZ := twoStepWalk.value at V, E, x, y, z with graph, hx, hy, hz
+    have valueW := twoStepWalk.value at V, E, x, y, w with graph, hx, hy, hw
+    have tripleZ := tripleMap.value with hx, inZ.left, hy
+    have tripleW := tripleMap.value with hx, inW.left, hy
+    rw [valueZ, valueW] at same
+    cc
+  . unfold SurjectiveBetween
+    refine ⟨function, ?_⟩
+    intros f hf
+    have walkFunction := walks.function with hf
+    have endpoints := walks.endpoints with hf
+    have one : 1 ∈ 3 by simp [membership.three]
+    have middle := FunctionBetween.apply_closed with walkFunction, one
+    have zeroIndex : 0 ∈ 2 by simp [membership.two]
+    have oneIndex : 1 ∈ 2 by simp [membership.two]
+    have first := walks.step at V, E, f, x, y, 2, 0 with hf, zeroIndex
+    have second := walks.step at V, E, f, x, y, 2, 1 with hf, oneIndex
+    rw endpoints.left at first
+    rw endpoints.right at second
+    have left : f(1) ∈ neighbors(V, E, x) :=
+      neighbors.membership.backward with ⟨middle, first⟩
+    have right : f(1) ∈ neighbors(V, E, y) :=
+      neighbors.membership.backward with
+        ⟨middle, (Adjacent.symmetric with graph, second)⟩
+    have common : f(1) ∈ neighbors(V, E, x) ∩ neighbors(V, E, y) :=
+      intersection.membership.backward with ⟨left, right⟩
+    have shape := walks.two_shape with hf
+    have value := twoStepWalk.value at V, E, x, y, f(1) with graph, hx, hy, common
+    refine ⟨f(1), common, ?_⟩
+    have related := FunctionBetween.relates_apply with function, common
+    rw [value, ← shape] at related
+    exact related
+
+theorem walks.two_count (V E x y : Set)
+  requires graph : SimpleGraph(V, E)
+  requires finite : Finite(V)
+  requires hx : x ∈ V
+  requires hy : y ∈ V
+  shows cardinality(walks(V, E, 2, x, y)) =
+    cardinality(neighbors(V, E, x) ∩ neighbors(V, E, y))
+proof
+  have finiteLeft := neighbors.finite at V, E, x with finite
+  have finiteCommon := Finite.intersection_left at neighbors(V, E, x),
+    neighbors(V, E, y) with finiteLeft
+  have bijective := twoStepWalk.bijective with graph, hx, hy
+  symm
+  exact cardinality.bijective with finiteCommon, bijective
+
+-- Prepending an adjacent vertex gives a walk one step longer.
+theorem walks.cons (V E f x z y : Set) (m : Nat)
+  requires member : f ∈ walks(V, E, m, z, y)
+  requires head : x ∈ V
+  requires edge : Adjacent(E, x, z)
+  shows sequenceCons(V, f, x, succ(m)) ∈ walks(V, E, succ(m), x, y)
+proof
+  have function := walks.function with member
+  have endpoints := walks.endpoints with member
+  have extended := sequenceCons.function with function, head
+  have bound := functionSpace.mem_iff.backward with extended
+  have last : m ∈ succ(m)
+    have below : m < succ(m) by arith
+    exact membership.of_Less with below
+  have start := sequenceCons.zero with function, head
+  have finish := sequenceCons.succ with function, head, last
+  rw endpoints.right at finish
+  apply walks.membership.backward
+  refine ⟨bound, start, finish, ?_⟩
+  intros i hi
+  have iNat := natural.member at succ(m) with hi
+  have below := Less.of_membership with hi
+  have split := natural.zero_or_successor at i
+  cases split with zero | successor
+  . have zeroIndex : 0 ∈ succ(m)
+      have positive : 0 < succ(m) by arith
+      exact membership.of_Less with positive
+    have next := sequenceCons.succ with function, head, zeroIndex
+    rw [zero, start, next, endpoints.left]
+    exact edge
+  . obtain ⟨j, jNat, shape⟩ := successor
+    have jBelow : j < m by arith
+    have index := membership.of_Less with jBelow
+    have jIn : j ∈ succ(m)
+      have boundJ : j < succ(m) by arith
+      exact membership.of_Less with boundJ
+    have nextIn : succ(j) ∈ succ(m)
+      have boundNext : succ(j) < succ(m) by arith
+      exact membership.of_Less with boundNext
+    have value := sequenceCons.succ with function, head, jIn
+    have next := sequenceCons.succ with function, head, nextIn
+    rw [shape, value, next]
+    exact walks.step with member, index
+
+-- Deleting the first vertex reverses this construction.
+theorem walks.tail (V E f x y : Set) (m : Nat)
+  requires member : f ∈ walks(V, E, succ(m), x, y)
+  shows sequenceTail(V, f, succ(m)) ∈ walks(V, E, m, f(1), y)
+proof
+  have function := walks.function with member
+  have endpoints := walks.endpoints with member
+  have tail := sequenceTail.function at V, f, succ(m) with function
+  have bound := functionSpace.mem_iff.backward with tail
+  have zero : 0 ∈ succ(m)
+    have positive : 0 < succ(m) by arith
+    exact membership.of_Less with positive
+  have last : m ∈ succ(m)
+    have below : m < succ(m) by arith
+    exact membership.of_Less with below
+  have start := sequenceTail.value at V, f, succ(m), 0 with function, zero
+  have finish := sequenceTail.value at V, f, succ(m), m with function, last
+  rw endpoints.right at finish
+  apply walks.membership.backward
+  refine ⟨bound, start, finish, ?_⟩
+  intros i hi
+  have iNat := natural.member at m with hi
+  have below := Less.of_membership with hi
+  have inDomain : i ∈ succ(m)
+    have boundI : i < succ(m) by arith
+    exact membership.of_Less with boundI
+  have nextIn : succ(i) ∈ succ(m)
+    have boundNext : succ(i) < succ(m) by arith
+    exact membership.of_Less with boundNext
+  have value := sequenceTail.value at V, f, succ(m), i with function, inDomain
+  have next := sequenceTail.value at V, f, succ(m), succ(i) with function, nextIn
+  rw [value, next]
+  exact walks.step with member, nextIn
+
+-- The first step partitions longer walks by a neighbour of their source.
+defgraph walkFirst (V E x y : Set) (m : Nat)
+    (f ∈ walks(V, E, succ(m), x, y)) : neighbors(V, E, x) := f(1)
+proof
+  have function := walks.function with member
+  have endpoints := walks.endpoints with member
+  have one : 1 ∈ succ(succ(m))
+    have below : 1 < succ(succ(m)) by arith
+    exact membership.of_Less with below
+  have zero : 0 ∈ succ(m)
+    have below : 0 < succ(m) by arith
+    exact membership.of_Less with below
+  have inV := FunctionBetween.apply_closed with function, one
+  have edge := walks.step at V, E, f, x, y, succ(m), 0 with member, zero
+  rw endpoints.left at edge
+  exact neighbors.membership.backward with ⟨inV, edge⟩
+
+defgraph walkPrepend (V E x y z : Set) (m : Nat)
+    (g ∈ walks(V, E, m, z, y)) :
+    functionPreimage(walkFirst(V, E, x, y, m),
+      walks(V, E, succ(m), x, y), {z}) := sequenceCons(V, g, x, succ(m))
+requires head : x ∈ V
+requires neighbor : z ∈ neighbors(V, E, x)
+proof
+  have edge := neighbors.membership.forward with neighbor
+  have extended := walks.cons with member, head, edge.right
+  have function := walks.function with member
+  have endpoints := walks.endpoints with member
+  have zero : 0 ∈ succ(m)
+    have below : 0 < succ(m) by arith
+    exact membership.of_Less with below
+  have next := sequenceCons.succ with function, head, zero
+  have first := walkFirst.value at V, E, x, y, m,
+    sequenceCons(V, g, x, succ(m)) with extended
+  apply functionPreimage.point_membership.backward
+  refine ⟨extended, ?_⟩
+  rw [first, next, endpoints.left]
+  rfl
+
+theorem walkPrepend.bijective (V E x y z : Set) (m : Nat)
+  requires head : x ∈ V
+  requires neighbor : z ∈ neighbors(V, E, x)
+  shows BijectiveBetween(walkPrepend(V, E, x, y, z, m),
+    walks(V, E, m, z, y), functionPreimage(walkFirst(V, E, x, y, m),
+      walks(V, E, succ(m), x, y), {z}))
+proof
+  have function := walkPrepend.function at V, E, x, y, z, m with head, neighbor
+  constructor
+  . apply Injective.of_pointwise with function
+    intros f hf g hg same
+    have functionF := walks.function with hf
+    have functionG := walks.function with hg
+    have valueF := walkPrepend.value at V, E, x, y, z, m, f
+      with head, neighbor, hf
+    have valueG := walkPrepend.value at V, E, x, y, z, m, g
+      with head, neighbor, hg
+    have recoverF := sequenceTail.cons with functionF, head
+    have recoverG := sequenceTail.cons with functionG, head
+    rw [valueF, valueG] at same
+    cc
+  . unfold SurjectiveBetween
+    refine ⟨function, ?_⟩
+    intros f hf
+    obtain ⟨member, first⟩ := functionPreimage.point_membership.forward with hf
+    have firstValue := walkFirst.value at V, E, x, y, m, f with member
+    rw firstValue at first
+    have tail := walks.tail with member
+    rw first at tail
+    have functionF := walks.function with member
+    have endpoints := walks.endpoints with member
+    have restored := sequenceCons.tail with functionF
+    rw endpoints.left at restored
+    have value := walkPrepend.value at V, E, x, y, z, m,
+      sequenceTail(V, f, succ(m)) with head, neighbor, tail
+    refine ⟨sequenceTail(V, f, succ(m)), tail, ?_⟩
+    have related := FunctionBetween.relates_apply with function, tail
+    rw [value, restored] at related
+    exact related
+
+-- Natural weights for the number of walks to a fixed target.
+defgraph walkCounts (V E : Set) (m : Nat) (y : Set) (z ∈ V) : ℕ :=
+  cardinality(walks(V, E, m, z, y))
+requires finite : Finite(V)
+proof
+  have counted := cardinality.nat with
+    (walks.finite at V, E, z, y, m with finite)
+  exact nat.omega.forward with counted
+
+theorem walks.count_succ (V E x y : Set) (m : Nat)
+  requires finite : Finite(V)
+  requires head : x ∈ V
+  shows cardinality(walks(V, E, succ(m), x, y)) =
+    natSum(neighbors(V, E, x), walkCounts(V, E, m, y))
+proof
+  have function := walkFirst.function at V, E, x, y, m
+  have finiteWalks := walks.finite at V, E, x, y, succ(m) with finite
+  have finiteNeighbors := neighbors.finite at V, E, x with finite
+  have count := cardinality.sum_of_preimages with function,
+    finiteWalks, finiteNeighbors
+  have agree : ∀ z ∈ neighbors(V, E, x),
+      preimageSize(walkFirst(V, E, x, y, m),
+        walks(V, E, succ(m), x, y), neighbors(V, E, x))(z) =
+      walkCounts(V, E, m, y)(z)
+    intros z hz
+    have inV := neighbors.membership.forward with hz
+    have value := walkCounts.value at V, E, m, y, z with finite, inV.left
+    have preimage := preimageSize.value at walkFirst(V, E, x, y, m),
+      walks(V, E, succ(m), x, y), neighbors(V, E, x), z with finiteWalks, hz
+    have finiteShort := walks.finite at V, E, z, y, m with finite
+    have bijective := walkPrepend.bijective at V, E, x, y, z, m with head, hz
+    have fiber := cardinality.bijective with finiteShort, bijective
+    rw [preimage, value, fiber]
+    rfl
+  have sums := natSum.congr with agree
+  rw [count, sums]
+  rfl

@@ -1,0 +1,379 @@
+-- Least periods of iteration and prime-periodic actions on finite sets.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Combinatorics.PrimeCycles
+import Nat.Iteration
+import NumberTheory.ModularMore
+import Partitions
+
+def returnTimes (r a : Set) : Set :=
+  { n ∈ ℕ | 0 < n ∧ functionIterate(r, a, n) = a }
+
+def iterationPeriod (r a : Set) : Set := leastNatural(returnTimes(r, a))
+
+theorem returnTimes.naturals (r a : Set)
+  shows returnTimes(r, a) ⊆ ℕ
+proof
+  intros n hn
+  have parts := returnTimes.membership.forward with hn
+  exact parts.left
+
+theorem returnTimes.nonempty (r a : Set) (p : Nat)
+  requires positive : 0 < p
+  requires period : functionIterate(r, a, p) = a
+  shows Nonempty(returnTimes(r, a))
+proof
+  have pNat : Nat(p) by typecheck
+  have inNat := nat.omega.forward with pNat
+  have member : p ∈ returnTimes(r, a) :=
+    returnTimes.membership.backward with ⟨inNat, positive, period⟩
+  exact ⟨p, member⟩
+
+theorem iterationPeriod.data (r a : Set)
+  requires returns : Nonempty(returnTimes(r, a))
+  shows iterationPeriod(r, a) ∈ ℕ ∧ 0 < iterationPeriod(r, a) ∧
+    functionIterate(r, a, iterationPeriod(r, a)) = a
+proof
+  have selected := leastNatural.member with returns, (returnTimes.naturals at r, a)
+  have parts := returnTimes.membership.forward with selected
+  unfold iterationPeriod
+  exact parts
+
+theorem iterationPeriod.le (r a : Set) (n : Nat)
+  requires returns : Nonempty(returnTimes(r, a))
+  requires positive : 0 < n
+  requires period : functionIterate(r, a, n) = a
+  shows iterationPeriod(r, a) ≤ n
+proof
+  have nNat : Nat(n) by typecheck
+  have inNat := nat.omega.forward with nNat
+  have member : n ∈ returnTimes(r, a) :=
+    returnTimes.membership.backward with ⟨inNat, positive, period⟩
+  unfold iterationPeriod
+  exact leastNatural.least with returns, (returnTimes.naturals at r, a), member
+
+theorem iterationPeriod.divides (r a : Set) (n : Nat)
+  requires returns : Nonempty(returnTimes(r, a))
+  requires period : functionIterate(r, a, n) = a
+  shows iterationPeriod(r, a) ∣ n
+proof
+  obtain ⟨inNat, positive, returnsAtPeriod⟩ := iterationPeriod.data with returns
+  have tNat := nat.omega.backward with inNat
+  have nonzero : iterationPeriod(r, a) ≠ 0 by arith
+  have reduced := functionIterate.period_mod at r, a, iterationPeriod(r, a), n
+    with nonzero, returnsAtPeriod
+  have remainder : functionIterate(r, a, n % iterationPeriod(r, a)) = a by cc
+  have below := mod.less at n, iterationPeriod(r, a) with nonzero
+  have zero : n % iterationPeriod(r, a) = 0
+    by_contra notZero
+    have above : 0 < n % iterationPeriod(r, a) by arith
+    have least := iterationPeriod.le with returns, above, remainder
+    arith
+  exact (divides.iff_mod_zero at iterationPeriod(r, a), n).backward with zero
+
+theorem iterationPeriod.prime (r a : Set) (p : Nat)
+  requires prime : Prime(p)
+  requires period : functionIterate(r, a, p) = a
+  requires moved : r(a) ≠ a
+  shows iterationPeriod(r, a) = p
+proof
+  have greater := Prime.greater_than_one with prime
+  have positive : 0 < p by arith
+  have returns := returnTimes.nonempty with positive, period
+  obtain ⟨inNat, tPositive, returnsAtPeriod⟩ := iterationPeriod.data with returns
+  have tNat := nat.omega.backward with inNat
+  have bound := iterationPeriod.le with returns, positive, period
+  have divisor := iterationPeriod.divides with returns, period
+  have split : iterationPeriod(r, a) = p ∨ iterationPeriod(r, a) ≠ p by tauto
+  cases split with equal | different
+  . exact equal
+  . exfalso
+    have below : iterationPeriod(r, a) < p by arith
+    have member := membership.of_Less with below
+    have one := Prime.divisor with prime, tNat, member, divisor
+    rw one at returnsAtPeriod
+    have step : functionIterate(r, a, 1) = r(a)
+      simp [functionIterate]
+    rw step at returnsAtPeriod
+    exact moved with returnsAtPeriod
+
+-- A positive global period makes an endomorphism injective.
+theorem periodic.injective (r X : Set) (p : Nat)
+  requires function : r : X → X
+  requires positive : 0 < p
+  requires period : ∀ a ∈ X, functionIterate(r, a, p) = a
+  shows InjectiveBetween(r, X, X)
+proof
+  have split := natural.zero_or_successor at p
+  cases split with zero | successor
+  . exfalso
+    arith
+  . obtain ⟨q, qNat, shape⟩ := successor
+    apply Injective.of_pointwise with function
+    intros a ha b hb same
+    have returnsA := period with a, ha
+    have returnsB := period with b, hb
+    have addA := functionIterate.add at r, a, 1, q
+    have addB := functionIterate.add at r, b, 1, q
+    have stepA : functionIterate(r, a, 1) = r(a) by simp [functionIterate]
+    have stepB : functionIterate(r, b, 1) = r(b) by simp [functionIterate]
+    have length : 1 + q = p by arith
+    rw [length, stepA] at addA
+    rw [length, stepB] at addB
+    cc
+
+theorem primeCycle.distinct (r X a : Set) (p i j : Nat)
+  requires injective : InjectiveBetween(r, X, X)
+  requires member : a ∈ X
+  requires prime : Prime(p)
+  requires period : functionIterate(r, a, p) = a
+  requires moved : r(a) ≠ a
+  requires ordered : i < j
+  requires bounded : j < p
+  shows functionIterate(r, a, i) ≠ functionIterate(r, a, j)
+proof
+  intro same
+  have function := Injective.function with injective
+  have bound : i ≤ j by arith
+  have difference := sub.add_cancel at j, i with bound
+  have dPositive : 0 < j - i by arith
+  have dBound : j - i < p by arith
+  have dIn := functionIterate.closed at r, X, a, j - i with function, member
+  have addition := functionIterate.add at r, a, j - i, i
+  rw difference at addition
+  have equal : functionIterate(r, functionIterate(r, a, j - i), i) =
+      functionIterate(r, a, i) by cc
+  have returnsAtD := functionIterate.apply_cancel with injective, dIn, member, equal
+  have greater := Prime.greater_than_one with prime
+  have positive : 0 < p by arith
+  have returns := returnTimes.nonempty with positive, period
+  have least := iterationPeriod.le with returns, dPositive, returnsAtD
+  have size := iterationPeriod.prime with prime, period, moved
+  rw size at least
+  arith
+
+-- The orbit includes all natural iteration lengths; a positive period
+-- later bounds these lengths by their remainders.
+def iterationOrbit (r X a : Set) : Set :=
+  { b ∈ X | ∃ n ∈ ℕ, b = functionIterate(r, a, n) }
+
+theorem iterationOrbit.subset (r X a : Set)
+  shows iterationOrbit(r, X, a) ⊆ X
+proof
+  intros b hb
+  have parts := iterationOrbit.membership.forward with hb
+  exact parts.left
+
+defgraph iterationOrbitIndex (r X a : Set) (p : Nat) (i ∈ p) :
+    iterationOrbit(r, X, a) := functionIterate(r, a, i)
+requires function : r : X → X
+requires base : a ∈ X
+proof
+  have iNat := natural.member at p with member
+  have inX := functionIterate.closed at r, X, a, i with function, base
+  have inNat := nat.omega.forward with iNat
+  exact iterationOrbit.membership.backward with ⟨inX, i, inNat, rfl⟩
+
+theorem iterationOrbitIndex.bijective (r X a : Set) (p : Nat)
+  requires function : r : X → X
+  requires member : a ∈ X
+  requires prime : Prime(p)
+  requires period : ∀ b ∈ X, functionIterate(r, b, p) = b
+  requires moved : r(a) ≠ a
+  shows BijectiveBetween(iterationOrbitIndex(r, X, a, p), p,
+    iterationOrbit(r, X, a))
+proof
+  have greater := Prime.greater_than_one with prime
+  have positive : 0 < p by arith
+  have nonzero : p ≠ 0 by arith
+  have injective := periodic.injective with function, positive, period
+  have returns := period with a, member
+  have indexFunction := iterationOrbitIndex.function at r, X, a, p
+    with function, member
+  constructor
+  . apply Injective.of_pointwise with indexFunction
+    intros i hi j hj same
+    have iNat := natural.member at p with hi
+    have jNat := natural.member at p with hj
+    have iBound := Less.of_membership with hi
+    have jBound := Less.of_membership with hj
+    have valueI := iterationOrbitIndex.value at r, X, a, p, i
+      with function, member, hi
+    have valueJ := iterationOrbitIndex.value at r, X, a, p, j
+      with function, member, hj
+    rw [valueI, valueJ] at same
+    have split := Less.trichotomy at i, j
+    rcases split with lower | equal | higher
+    . exfalso
+      exact primeCycle.distinct with injective, member, prime, returns,
+        moved, lower, jBound, same
+    . exact equal
+    . exfalso
+      have reversed : functionIterate(r, a, j) = functionIterate(r, a, i) by cc
+      exact primeCycle.distinct with injective, member, prime, returns,
+        moved, higher, iBound, reversed
+  . unfold SurjectiveBetween
+    refine ⟨indexFunction, ?_⟩
+    intros b hb
+    obtain ⟨inX, n, inNat, shape⟩ := iterationOrbit.membership.forward with hb
+    have nNat := nat.omega.backward with inNat
+    have reduced := functionIterate.period_mod at r, a, p, n with nonzero, returns
+    have below := mod.less at n, p with nonzero
+    have index := membership.of_Less with below
+    have value := iterationOrbitIndex.value at r, X, a, p, n % p
+      with function, member, index
+    refine ⟨n % p, index, ?_⟩
+    have related := FunctionBetween.relates_apply with indexFunction, index
+    have same : iterationOrbitIndex(r, X, a, p)(n % p) = b by cc
+    rw same at related
+    exact related
+
+theorem iterationOrbit.prime_count (r X a : Set) (p : Nat)
+  requires function : r : X → X
+  requires member : a ∈ X
+  requires prime : Prime(p)
+  requires period : ∀ b ∈ X, functionIterate(r, b, p) = b
+  requires moved : r(a) ≠ a
+  shows cardinality(iterationOrbit(r, X, a)) = p
+proof
+  have bijective := iterationOrbitIndex.bijective with function, member,
+    prime, period, moved
+  have count := cardinality.bijective with (Finite.natural at p), bijective
+  have natural := cardinality.natural at p
+  rw natural at count
+  symm
+  exact count
+
+theorem iterationOrbit.self (r X a : Set)
+  requires member : a ∈ X
+  shows a ∈ iterationOrbit(r, X, a)
+proof
+  have zero : 0 ∈ ℕ by typecheck
+  have value := functionIterate.zero at r, a
+  apply iterationOrbit.membership.backward
+  refine ⟨member, 0, zero, ?_⟩
+  symm
+  exact value
+
+theorem iterationOrbit.transitive (r X a b c : Set)
+  requires first : b ∈ iterationOrbit(r, X, a)
+  requires second : c ∈ iterationOrbit(r, X, b)
+  shows c ∈ iterationOrbit(r, X, a)
+proof
+  obtain ⟨bIn, i, hi, valueB⟩ := iterationOrbit.membership.forward with first
+  obtain ⟨cIn, j, hj, valueC⟩ := iterationOrbit.membership.forward with second
+  have iNat := nat.omega.backward with hi
+  have jNat := nat.omega.backward with hj
+  have sum : i + j ∈ ℕ by typecheck
+  have addition := functionIterate.add at r, a, i, j
+  have value : c = functionIterate(r, a, i + j) by cc
+  exact iterationOrbit.membership.backward with ⟨cIn, i + j, sum, value⟩
+
+theorem iterationOrbit.symmetric (r X a b : Set) (p : Nat)
+  requires base : a ∈ X
+  requires member : b ∈ iterationOrbit(r, X, a)
+  requires positive : 0 < p
+  requires period : functionIterate(r, a, p) = a
+  shows a ∈ iterationOrbit(r, X, b)
+proof
+  obtain ⟨bIn, n, hn, valueB⟩ := iterationOrbit.membership.forward with member
+  have nNat := nat.omega.backward with hn
+  have nonzero : p ≠ 0 by arith
+  have reduced := functionIterate.period_mod at r, a, p, n with nonzero, period
+  have below := mod.less at n, p with nonzero
+  have bound : n % p ≤ p by arith
+  have restored := sub.add_cancel at p, n % p with bound
+  have length : n % p + (p - n % p) = p by arith
+  have addition := functionIterate.add at r, a, n % p, p - n % p
+  rw length at addition
+  have returns : a = functionIterate(r, b, p - n % p) by cc
+  have inNat : p - n % p ∈ ℕ by typecheck
+  exact iterationOrbit.membership.backward with ⟨base, p - n % p, inNat, returns⟩
+
+theorem iterationOrbit.eq_of_member (r X a b : Set) (p : Nat)
+  requires base : a ∈ X
+  requires member : b ∈ iterationOrbit(r, X, a)
+  requires positive : 0 < p
+  requires period : functionIterate(r, a, p) = a
+  shows iterationOrbit(r, X, b) = iterationOrbit(r, X, a)
+proof
+  have reverse := iterationOrbit.symmetric with base, member, positive, period
+  ext c
+  constructor
+  . intro hc
+    exact iterationOrbit.transitive with member, hc
+  . intro hc
+    exact iterationOrbit.transitive with reverse, hc
+
+-- The orbit map has each orbit as a fibre, giving a choice-free partition.
+def iterationOrbits (r X : Set) : Set :=
+  { O ∈ 𝒫(X) | ∃ a ∈ X, O = iterationOrbit(r, X, a) }
+
+defgraph iterationOrbitMap (r X : Set) (a ∈ X) : iterationOrbits(r, X) :=
+  iterationOrbit(r, X, a)
+proof
+  have bound := powerset.membership_iff.backward with
+    (iterationOrbit.subset at r, X, a)
+  exact iterationOrbits.membership.backward with ⟨bound, a, member, rfl⟩
+
+theorem iterationOrbitMap.fiber (r X a : Set) (p : Nat)
+  requires base : a ∈ X
+  requires positive : 0 < p
+  requires period : functionIterate(r, a, p) = a
+  shows functionPreimage(iterationOrbitMap(r, X), X, {iterationOrbit(r, X, a)}) =
+    iterationOrbit(r, X, a)
+proof
+  ext b
+  constructor
+  . intro hb
+    obtain ⟨inX, same⟩ := functionPreimage.point_membership.forward with hb
+    have value := iterationOrbitMap.value at r, X, b with inX
+    have self := iterationOrbit.self at r, X, b with inX
+    rw [value] at same
+    rw same at self
+    exact self
+  . intro hb
+    have inX := iterationOrbit.subset at r, X, a with b, hb
+    have same := iterationOrbit.eq_of_member with base, hb, positive, period
+    have value := iterationOrbitMap.value at r, X, b with inX
+    apply functionPreimage.point_membership.backward
+    refine ⟨inX, ?_⟩
+    rw [value, same]
+    rfl
+
+-- Every orbit has size p, so counting the fibres proves divisibility.
+theorem periodic.prime_divides_cardinality (r X : Set) (p : Nat)
+  requires function : r : X → X
+  requires finite : Finite(X)
+  requires prime : Prime(p)
+  requires period : ∀ a ∈ X, functionIterate(r, a, p) = a
+  requires moved : ∀ a ∈ X, r(a) ≠ a
+  shows p ∣ cardinality(X)
+proof
+  have greater := Prime.greater_than_one with prime
+  have positive : 0 < p by arith
+  have powers := Finite.powerset with finite
+  have subset : iterationOrbits(r, X) ⊆ 𝒫(X)
+    intros O hO
+    have parts := iterationOrbits.membership.forward with hO
+    exact parts.left
+  have finiteOrbits := Finite.subset with powers, subset
+  have orbitFunction := iterationOrbitMap.function at r, X
+  have count := cardinality.sum_of_preimages with orbitFunction, finite, finiteOrbits
+  have agree : ∀ O ∈ iterationOrbits(r, X),
+      preimageSize(iterationOrbitMap(r, X), X, iterationOrbits(r, X))(O) = p
+    intros O hO
+    obtain ⟨bound, a, ha, shape⟩ := iterationOrbits.membership.forward with hO
+    have value := preimageSize.value at iterationOrbitMap(r, X), X,
+      iterationOrbits(r, X), O with finite, hO
+    have fiber := iterationOrbitMap.fiber with ha, positive, (period with a, ha)
+    have orbit := iterationOrbit.prime_count with function, ha, prime,
+      period, (moved with a, ha)
+    rw [value, shape, fiber, orbit]
+    rfl
+  have sum := natSum.constant with finiteOrbits, agree
+  rw [count, sum]
+  exact divides.mul_right_self at p, cardinality(iterationOrbits(r, X))

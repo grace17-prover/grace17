@@ -1,0 +1,399 @@
+-- Closed walks with a marked starting position and their cyclic rotation.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.GraphTheory.ClosedWalks
+import WalkCounting
+import Combinatorics.PrimeCycles
+import Combinatorics.CyclicSequences
+
+-- The endpoint is identified with the start, rather than stored twice.
+def closedWalks (V E : Set) (p : Nat) : Set :=
+  { c ∈ functionSpace(p, V) |
+    ∀ i ∈ p, Adjacent(E, c(i), c(((i:N) + 1) % p)) }
+
+theorem closedWalks.function (V E c : Set) (p : Nat)
+  requires member : c ∈ closedWalks(V, E, p)
+  shows c : p → V
+proof
+  have parts := closedWalks.membership.forward with member
+  exact functionSpace.mem_iff.forward with parts.left
+
+theorem closedWalks.finite (V E : Set) (p : Nat)
+  requires finite : Finite(V)
+  shows Finite(closedWalks(V, E, p))
+proof
+  have space := functionSpace.finite with (Finite.natural at p), finite
+  have subset : closedWalks(V, E, p) ⊆ functionSpace(p, V)
+    intros c hc
+    have parts := closedWalks.membership.forward with hc
+    exact parts.left
+  exact Finite.subset with space, subset
+
+theorem closedWalks.shift (V E c : Set) (p n : Nat)
+  requires member : c ∈ closedWalks(V, E, p)
+  requires nonzero : p ≠ 0
+  shows cycleShift(V, c, p, n) ∈ closedWalks(V, E, p)
+proof
+  have function := closedWalks.function with member
+  have shifted := cycleShift.function at V, c, p, n with function, nonzero
+  have bound := functionSpace.mem_iff.backward with shifted
+  have parts := closedWalks.membership.forward with member
+  apply closedWalks.membership.backward
+  refine ⟨bound, ?_⟩
+  intros i hi
+  have iNat := natural.member at p with hi
+  have nextBound := mod.less at i + 1, p with nonzero
+  have nextIn := membership.of_Less with nextBound
+  have translatedBound := mod.less at i + n, p with nonzero
+  have translatedIn := membership.of_Less with translatedBound
+  have first := cycleShift.value at V, c, p, n, i with function, nonzero, hi
+  have second := cycleShift.value at V, c, p, n, (i + 1) % p
+    with function, nonzero, nextIn
+  have commute := cycleShift.next_index at p, i, n with nonzero
+  have edge := parts.right with (i + n) % p, translatedIn
+  rw commute at edge
+  rw [first, second]
+  exact edge
+
+defgraph closedWalkRotation (V E : Set) (p : Nat)
+    (c ∈ closedWalks(V, E, p)) : closedWalks(V, E, p) := cycleShift(V, c, p, 1)
+requires nonzero : p ≠ 0
+proof
+  exact closedWalks.shift with member, nonzero
+
+theorem closedWalkRotation.iterate (V E c : Set) (p n : Nat)
+  requires member : c ∈ closedWalks(V, E, p)
+  requires nonzero : p ≠ 0
+  shows functionIterate(closedWalkRotation(V, E, p), c, n) =
+    cycleShift(V, c, p, n)
+proof
+  induction n
+  | zero =>
+    have function := closedWalks.function with member
+    have shift := cycleShift.zero with function, nonzero
+    rw [functionIterate.zero, shift]
+    rfl
+  | succ(j) using ih =>
+    have function := closedWalks.function with member
+    have shifted := closedWalks.shift at V, E, c, p, j with member, nonzero
+    have value := closedWalkRotation.value at V, E, p, cycleShift(V, c, p, j)
+      with nonzero, shifted
+    have combined := cycleShift.add at V, c, p, j, 1 with function, nonzero
+    have length : 1 + j = succ(j) by ring
+    rw [functionIterate.succ, ih, value, combined, length]
+    rfl
+
+theorem closedWalkRotation.period (V E c : Set) (p : Nat)
+  requires member : c ∈ closedWalks(V, E, p)
+  requires nonzero : p ≠ 0
+  shows functionIterate(closedWalkRotation(V, E, p), c, p) = c
+proof
+  have function := closedWalks.function with member
+  have iterated := closedWalkRotation.iterate at V, E, c, p, p with member, nonzero
+  have shift := cycleShift.period with function, nonzero
+  rw [iterated, shift]
+  rfl
+
+theorem closedWalkRotation.no_fixed_point (V E c : Set) (p : Nat)
+  requires graph : SimpleGraph(V, E)
+  requires member : c ∈ closedWalks(V, E, p)
+  requires positive : 0 < p
+  shows closedWalkRotation(V, E, p)(c) ≠ c
+proof
+  intro fixed
+  have nonzero : p ≠ 0 by arith
+  have function := closedWalks.function with member
+  have value := closedWalkRotation.value at V, E, p, c with nonzero, member
+  rw value at fixed
+  have zero := membership.of_Less with positive
+  have nextBound := mod.less at 1, p with nonzero
+  have constant := cycleShift.fixed_constant at V, c, p, 1 % p
+    with function, nonzero, fixed, nextBound
+  have parts := closedWalks.membership.forward with member
+  have edge := parts.right with 0, zero
+  have unit : 0 + 1 = 1 by compute
+  rw [unit, constant] at edge
+  have distinct := Adjacent.distinct with graph, edge
+  exact distinct with rfl
+
+-- Rotation acts freely at prime length, including length two.
+theorem closedWalks.prime_divides (V E : Set) (p : Nat)
+  requires graph : SimpleGraph(V, E)
+  requires finite : Finite(V)
+  requires prime : Prime(p)
+  shows p ∣ cardinality(closedWalks(V, E, p))
+proof
+  have greater := Prime.greater_than_one with prime
+  have positive : 0 < p by arith
+  have nonzero : p ≠ 0 by arith
+  have function := closedWalkRotation.function at V, E, p with nonzero
+  have finiteClosed := closedWalks.finite at V, E, p with finite
+  have period : ∀ c ∈ closedWalks(V, E, p),
+      functionIterate(closedWalkRotation(V, E, p), c, p) = c
+    intros c hc
+    exact closedWalkRotation.period with hc, nonzero
+  have moved : ∀ c ∈ closedWalks(V, E, p), closedWalkRotation(V, E, p)(c) ≠ c
+    intros c hc
+    exact closedWalkRotation.no_fixed_point with graph, hc, positive
+  exact periodic.prime_divides_cardinality with function, finiteClosed,
+    prime, period, moved
+
+-- Appending the initial value supplies the duplicated endpoint of a walk.
+theorem walkExtension.function (V c x : Set) (p : Nat)
+  requires function : c : p → V
+  requires head : x ∈ V
+  shows adjoinMap(c, p, x) : succ(p) → V
+proof
+  have fresh := membership.irreflexive at p
+  have space := functionSpace.mem_iff.backward with function
+  have extended := functionSplit.adjoin_member with fresh, space, head
+  have domain := natural.successor_as_insert at p
+  rw ← domain at extended
+  exact functionSpace.mem_iff.forward with extended
+
+theorem walkExtension.old (V c x : Set) (p : Nat) (i : Set)
+  requires function : c : p → V
+  requires head : x ∈ V
+  requires index : i ∈ p
+  shows adjoinMap(c, p, x)(i) = c(i)
+proof
+  have extended := walkExtension.function with function, head
+  have iNat := natural.member at p with index
+  have below := Less.of_membership with index
+  have bound : i < succ(p) by arith
+  have point := membership.of_Less with bound
+  have original := FunctionBetween.relates_apply with function, index
+  have related := adjoinMap.relates_old at c, p, x, i, c(i) with original
+  exact FunctionBetween.apply_value with extended, point, related
+
+theorem walkExtension.last (V c x : Set) (p : Nat)
+  requires function : c : p → V
+  requires head : x ∈ V
+  shows adjoinMap(c, p, x)(p) = x
+proof
+  have extended := walkExtension.function with function, head
+  have point : p ∈ succ(p)
+    have below : p < succ(p) by arith
+    exact membership.of_Less with below
+  exact FunctionBetween.apply_value with extended, point,
+    (adjoinMap.relates_new at c, p, x)
+
+theorem walkExtension.next (V c : Set) (p i : Nat)
+  requires function : c : p → V
+  requires positive : 0 < p
+  requires index : i ∈ p
+  shows adjoinMap(c, p, c(0))(succ(i)) = c((i + 1) % p)
+proof
+  have zero := membership.of_Less with positive
+  have head := FunctionBetween.apply_closed with function, zero
+  have below := Less.of_membership with index
+  have nonzero : p ≠ 0 by arith
+  have split : succ(i) = p ∨ succ(i) ≠ p by tauto
+  cases split with last | earlier
+  . have shape : i + 1 = p by arith
+    have residue := mod.self at p
+    have value := walkExtension.last with function, head
+    rw [last, shape, residue, value]
+    rfl
+  . have bound : succ(i) < p by arith
+    have point := membership.of_Less with bound
+    have value := walkExtension.old with function, head, point
+    have shape : i + 1 = succ(i) by ring
+    have residue := mod.of_less with bound
+    rw [shape, residue, value]
+    rfl
+
+theorem closedWalks.extend (V E c : Set) (p : Nat)
+  requires member : c ∈ closedWalks(V, E, p)
+  requires positive : 0 < p
+  shows adjoinMap(c, p, c(0)) ∈ walks(V, E, p, c(0), c(0))
+proof
+  have function := closedWalks.function with member
+  have zero := membership.of_Less with positive
+  have head := FunctionBetween.apply_closed with function, zero
+  have extended := walkExtension.function with function, head
+  have bound := functionSpace.mem_iff.backward with extended
+  have start := walkExtension.old with function, head, zero
+  have finish := walkExtension.last with function, head
+  have parts := closedWalks.membership.forward with member
+  apply walks.membership.backward
+  refine ⟨bound, start, finish, ?_⟩
+  intros i hi
+  have iNat := natural.member at p with hi
+  have value := walkExtension.old with function, head, hi
+  have next := walkExtension.next with function, positive, hi
+  rw [value, next]
+  exact parts.right with i, hi
+
+-- Deleting the repeated endpoint gives the cyclic representation.
+theorem walks.close (V E f x : Set) (p : Nat)
+  requires member : f ∈ walks(V, E, p, x, x)
+  requires positive : 0 < p
+  shows restrict(f, p) ∈ closedWalks(V, E, p)
+proof
+  have function := walks.function with member
+  have endpoints := walks.endpoints with member
+  have domain : p ⊆ succ(p)
+    intros i hi
+    have iNat := natural.member at p with hi
+    have below := Less.of_membership with hi
+    have bound : i < succ(p) by arith
+    exact membership.of_Less with bound
+  have restricted := restrict.domain_function with function, domain
+  have bound := functionSpace.mem_iff.backward with restricted
+  have nonzero : p ≠ 0 by arith
+  apply closedWalks.membership.backward
+  refine ⟨bound, ?_⟩
+  intros i hi
+  have iNat := natural.member at p with hi
+  have below := Less.of_membership with hi
+  have value := restrict.domain_apply with function, domain, hi
+  have step := walks.step with member, hi
+  have split : succ(i) = p ∨ succ(i) ≠ p by tauto
+  cases split with last | earlier
+  . have shape : i + 1 = p by arith
+    have residue := mod.self at p
+    have zero := membership.of_Less with positive
+    have start := restrict.domain_apply with function, domain, zero
+    rw [value, shape, residue, start]
+    rw [last, endpoints.right] at step
+    rw endpoints.left
+    exact step
+  . have nextBound : succ(i) < p by arith
+    have nextIn := membership.of_Less with nextBound
+    have next := restrict.domain_apply with function, domain, nextIn
+    have shape : i + 1 = succ(i) by ring
+    have residue := mod.of_less with nextBound
+    rw [value, shape, residue, next]
+    exact step
+
+defgraph closedWalkStart (V E : Set) (p : Nat)
+    (c ∈ closedWalks(V, E, p)) : V := c(0)
+requires positive : 0 < p
+proof
+  have function := closedWalks.function with member
+  have zero := membership.of_Less with positive
+  exact FunctionBetween.apply_closed with function, zero
+
+-- The map from a closed walk with duplicated endpoint to its fibre.
+defgraph closeWalk (V E x : Set) (p : Nat) (f ∈ walks(V, E, p, x, x)) :
+    functionPreimage(closedWalkStart(V, E, p), closedWalks(V, E, p), {x}) :=
+  restrict(f, p)
+requires positive : 0 < p
+proof
+  have closed := walks.close with member, positive
+  have function := walks.function with member
+  have endpoints := walks.endpoints with member
+  have domain : p ⊆ succ(p)
+    intros i hi
+    have iNat := natural.member at p with hi
+    have below := Less.of_membership with hi
+    have bound : i < succ(p) by arith
+    exact membership.of_Less with bound
+  have zero := membership.of_Less with positive
+  have start := restrict.domain_apply with function, domain, zero
+  have value := closedWalkStart.value at V, E, p, restrict(f, p)
+    with positive, closed
+  apply functionPreimage.point_membership.backward
+  refine ⟨closed, ?_⟩
+  rw [value, start, endpoints.left]
+  rfl
+
+theorem closeWalk.bijective (V E x : Set) (p : Nat)
+  requires positive : 0 < p
+  shows BijectiveBetween(closeWalk(V, E, x, p), walks(V, E, p, x, x),
+    functionPreimage(closedWalkStart(V, E, p), closedWalks(V, E, p), {x}))
+proof
+  have map := closeWalk.function at V, E, x, p with positive
+  have domain : p ⊆ succ(p)
+    intros i hi
+    have iNat := natural.member at p with hi
+    have below := Less.of_membership with hi
+    have bound : i < succ(p) by arith
+    exact membership.of_Less with bound
+  constructor
+  . apply Injective.of_pointwise with map
+    intros f hf g hg same
+    have valueF := closeWalk.value at V, E, x, p, f with positive, hf
+    have valueG := closeWalk.value at V, E, x, p, g with positive, hg
+    rw [valueF, valueG] at same
+    have functionF := walks.function with hf
+    have functionG := walks.function with hg
+    have endpointsF := walks.endpoints with hf
+    have endpointsG := walks.endpoints with hg
+    apply FunctionBetween.ext with functionF, functionG
+    intros i hi
+    have iNat := natural.member at succ(p) with hi
+    have below := Less.of_membership with hi
+    have split : i = p ∨ i ≠ p by tauto
+    cases split with last | earlier
+    . rw [last, endpointsF.right, endpointsG.right]
+      rfl
+    . have bound : i < p by arith
+      have index := membership.of_Less with bound
+      have restrictedF := restrict.domain_apply with functionF, domain, index
+      have restrictedG := restrict.domain_apply with functionG, domain, index
+      cc
+  . unfold SurjectiveBetween
+    refine ⟨map, ?_⟩
+    intros c hc
+    obtain ⟨closed, start⟩ := functionPreimage.point_membership.forward with hc
+    have function := closedWalks.function with closed
+    have startValue := closedWalkStart.value at V, E, p, c with positive, closed
+    rw startValue at start
+    have extended := closedWalks.extend with closed, positive
+    rw start at extended
+    have zero := membership.of_Less with positive
+    have head := FunctionBetween.apply_closed with function, zero
+    rw start at head
+    have extendedFunction := walkExtension.function with function, head
+    have restricted := restrict.domain_function with extendedFunction, domain
+    have restored : restrict(adjoinMap(c, p, x), p) = c
+      apply FunctionBetween.ext with restricted, function
+      intros i hi
+      have restrictValue := restrict.domain_apply with extendedFunction, domain, hi
+      have original := walkExtension.old with function, head, hi
+      rw [restrictValue, original]
+      rfl
+    have value := closeWalk.value at V, E, x, p, adjoinMap(c, p, x)
+      with positive, extended
+    refine ⟨adjoinMap(c, p, x), extended, ?_⟩
+    have related := FunctionBetween.relates_apply with map, extended
+    rw [value, restored] at related
+    exact related
+
+-- The sizes of the fibres over the initial vertex are diagonal walk counts.
+defgraph closedWalkCounts (V E : Set) (p : Nat) (x ∈ V) : ℕ :=
+  cardinality(walks(V, E, p, x, x))
+requires finite : Finite(V)
+proof
+  have counted := cardinality.nat with
+    (walks.finite at V, E, x, x, p with finite)
+  exact nat.omega.forward with counted
+
+theorem closedWalks.count (V E : Set) (p : Nat)
+  requires finite : Finite(V)
+  requires positive : 0 < p
+  shows cardinality(closedWalks(V, E, p)) = natSum(V, closedWalkCounts(V, E, p))
+proof
+  have function := closedWalkStart.function at V, E, p with positive
+  have finiteClosed := closedWalks.finite at V, E, p with finite
+  have total := cardinality.sum_of_preimages with function, finiteClosed, finite
+  have agree : ∀ x ∈ V,
+      preimageSize(closedWalkStart(V, E, p), closedWalks(V, E, p), V)(x) =
+      closedWalkCounts(V, E, p)(x)
+    intros x hx
+    have value := preimageSize.value at closedWalkStart(V, E, p),
+      closedWalks(V, E, p), V, x with finiteClosed, hx
+    have closedValue := closedWalkCounts.value at V, E, p, x with finite, hx
+    have finiteWalks := walks.finite at V, E, x, x, p with finite
+    have bijective := closeWalk.bijective at V, E, x, p with positive
+    have fiber := cardinality.bijective with finiteWalks, bijective
+    rw [value, closedValue, fiber]
+    rfl
+  have sums := natSum.congr with agree
+  rw [total, sums]
+  rfl

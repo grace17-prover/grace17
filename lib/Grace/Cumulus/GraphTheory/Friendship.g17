@@ -1,17 +1,16 @@
--- Friendship graphs: every two distinct vertices have exactly one common
--- neighbour. Two non-adjacent vertices have the same degree, since sending
--- a neighbour w of u to the common neighbour of w and v is injective; and
--- when no vertex is adjacent to all others, every vertex has the same
--- degree. Hence a finite friendship graph with two vertices of different
--- degree has a vertex adjacent to all others.
+-- The friendship theorem for finite nonempty simple graphs: if every pair
+-- of distinct vertices has exactly one common neighbour, some vertex is
+-- adjacent to every other vertex. The proof counts closed walks modulo a
+-- prime divisor of the common degree minus one in the regular case.
 -- Part of Cumulus, the Grace17 mathematics library.
 -- Copyright (c) 2026 Grant Passmore.
 -- Released under the Apache License 2.0. See LICENSE in the repository root.
 -- Authors: Grant Passmore
 
 module Grace.Cumulus.GraphTheory.Friendship
-import Basic
-import Combinatorics.Partitions
+import ClosedWalks
+import Nat.SubtractionLemmas
+import FriendshipArithmetic
 
 -- Every two distinct vertices have exactly one common neighbour.
 predicate Friendship (V E : Set) :=
@@ -34,19 +33,6 @@ theorem Friendship.common (V E x y : Set)
 proof
   obtain ⟨graph, common⟩ := friendship
   exact common with x, hx, y, hy, distinct
-
-theorem neighbors.subset_vertices (V E x : Set)
-  shows neighbors(V, E, x) ⊆ V
-proof
-  intros y hy
-  have parts := neighbors.membership.forward with hy
-  exact parts.left
-
-theorem neighbors.finite (V E x : Set)
-  requires finite : Finite(V)
-  shows Finite(neighbors(V, E, x))
-proof
-  exact Finite.subset with finite, (neighbors.subset_vertices at V, E, x)
 
 -- The common neighbour of two distinct vertices.
 defunique commonNeighbor (V E x y : Set) (z ∈ V) :=
@@ -572,3 +558,300 @@ proof
   have count := spokes.count with friendship, finite, hx
   rw [removedX, count, total, sum]
   rfl
+
+-- A nonempty friendship graph without a universal vertex has a fixed
+-- natural degree, and its number of vertices is determined by that degree.
+theorem Friendship.regular_degree (V E : Set)
+  requires friendship : Friendship(V, E)
+  requires finite : Finite(V)
+  requires nonempty : V ≠ ∅
+  requires none : ¬(∃ u ∈ V, ∀ w ∈ V, w ≠ u → Adjacent(E, u, w))
+  shows ∃ k ∈ ℕ, (∀ y ∈ V, cardinality(neighbors(V, E, y)) = k) ∧
+    cardinality(V) = k * (k - 1) + 1
+proof
+  have noUniversal : ∀ u ∈ V, ∃ w ∈ V, w ≠ u ∧ ¬Adjacent(E, u, w)
+    intros u hu
+    by_contra missing
+    apply none
+    refine ⟨u, hu, ?_⟩
+    intros w hw wu
+    by_contra apart
+    apply missing
+    exact ⟨w, hw, wu, apart⟩
+  obtain ⟨x, hx⟩ := Nonempty.of_ne_empty with nonempty
+  have regular := Friendship.regular with friendship, finite, noUniversal
+  have degreeNat := cardinality.nat with
+    (neighbors.finite at V, E, x with finite)
+  have degrees : ∀ y ∈ V,
+      cardinality(neighbors(V, E, y)) = cardinality(neighbors(V, E, x))
+    intros y hy
+    exact regular with y, hy, x, hx
+  refine ⟨cardinality(neighbors(V, E, x)), degreeNat, degrees, ?_⟩
+  exact Friendship.vertex_count with friendship, finite, hx, degrees
+
+-- A regular friendship graph of degree at most one has one vertex.
+theorem Friendship.universal_of_degree_le_one (V E x : Set) (k : Nat)
+  requires friendship : Friendship(V, E)
+  requires finite : Finite(V)
+  requires hx : x ∈ V
+  requires regular : ∀ y ∈ V, cardinality(neighbors(V, E, y)) = k
+  requires small : k ≤ 1
+  shows ∃ u ∈ V, ∀ w ∈ V, w ≠ u → Adjacent(E, u, w)
+proof
+  have degree := regular with x, hx
+  have degrees : ∀ y ∈ V,
+      cardinality(neighbors(V, E, y)) = cardinality(neighbors(V, E, x))
+    intros y hy
+    rw degree
+    exact regular with y, hy
+  have count := Friendship.vertex_count with friendship, finite, hx, degrees
+  have truncated := sub.eq_zero_of_le with small
+  rw [degree, truncated] at count
+  have size : cardinality(V) = 1 by arith
+  have removed := cardinality.remove_add_one with finite, hx
+  have restFinite := Finite.difference at V, {x} with finite
+  have restZero : cardinality(V ∖ {x}) = 0 by arith
+  have empty := cardinality.eq_empty_of_zero with restFinite, restZero
+  refine ⟨x, hx, ?_⟩
+  intros w hw away
+  exfalso
+  have member : w ∈ V ∖ {x} :=
+    difference.singleton_membership.backward with ⟨hw, away⟩
+  rw empty at member
+  exact set.empty with member
+
+-- In degree two the vertex count is three, so each neighbourhood exhausts
+-- the vertices other than its centre.
+theorem Friendship.universal_of_degree_two (V E x : Set)
+  requires friendship : Friendship(V, E)
+  requires finite : Finite(V)
+  requires hx : x ∈ V
+  requires regular : ∀ y ∈ V, cardinality(neighbors(V, E, y)) = 2
+  shows ∃ u ∈ V, ∀ w ∈ V, w ≠ u → Adjacent(E, u, w)
+proof
+  have graph := Friendship.graph with friendship
+  have degree := regular with x, hx
+  have degrees : ∀ y ∈ V,
+      cardinality(neighbors(V, E, y)) = cardinality(neighbors(V, E, x))
+    intros y hy
+    rw degree
+    exact regular with y, hy
+  have count := Friendship.vertex_count with friendship, finite, hx, degrees
+  rw degree at count
+  have size : cardinality(V) = 3 by arith
+  have restFinite := Finite.difference at V, {x} with finite
+  have removed := cardinality.remove_add_one with finite, hx
+  have restSize : cardinality(V ∖ {x}) = 2 by arith
+  have subset : neighbors(V, E, x) ⊆ V ∖ {x}
+    intros w hw
+    obtain ⟨inV, edge⟩ := neighbors.membership.forward with hw
+    have different := Adjacent.distinct with graph, edge
+    have away : w ≠ x by tauto
+    exact difference.singleton_membership.backward with ⟨inV, away⟩
+  have equalSize : cardinality(neighbors(V, E, x)) = cardinality(V ∖ {x})
+    rw [degree, restSize]
+    rfl
+  have all := cardinality.eq_subset with restFinite, subset, equalSize
+  refine ⟨x, hx, ?_⟩
+  intros w hw away
+  have inRest : w ∈ V ∖ {x} :=
+    difference.singleton_membership.backward with ⟨hw, away⟩
+  rw ← all at inRest
+  have adjacent := neighbors.membership.forward with inRest
+  exact adjacent.right
+
+theorem Friendship.universal_of_degree_le_two (V E : Set) (k : Nat)
+  requires friendship : Friendship(V, E)
+  requires finite : Finite(V)
+  requires nonempty : V ≠ ∅
+  requires regular : ∀ y ∈ V, cardinality(neighbors(V, E, y)) = k
+  requires small : k ≤ 2
+  shows ∃ u ∈ V, ∀ w ∈ V, w ≠ u → Adjacent(E, u, w)
+proof
+  obtain ⟨x, hx⟩ := Nonempty.of_ne_empty with nonempty
+  have split : k = 2 ∨ k ≠ 2 by tauto
+  cases split with two | notTwo
+  . rw two at regular
+    exact Friendship.universal_of_degree_two with friendship, finite, hx, regular
+  . have atMostOne : k ≤ 1 by arith
+    exact Friendship.universal_of_degree_le_one with
+      friendship, finite, hx, regular, atMostOne
+
+-- Distinct endpoints have exactly one two-step walk.
+theorem Friendship.two_walks (V E x y : Set)
+  requires friendship : Friendship(V, E)
+  requires finite : Finite(V)
+  requires hx : x ∈ V
+  requires hy : y ∈ V
+  requires distinct : x ≠ y
+  shows cardinality(walks(V, E, 2, x, y)) = 1
+proof
+  have graph := Friendship.graph with friendship
+  have count := walks.two_count with graph, finite, hx, hy
+  obtain ⟨z, common⟩ := Friendship.common with friendship, hx, hy, distinct
+  rw [count, common]
+  exact cardinality.singleton at z
+
+-- A two-step walk back to its starting vertex chooses any neighbour.
+theorem Friendship.two_closed_walks (V E x : Set)
+  requires friendship : Friendship(V, E)
+  requires finite : Finite(V)
+  requires hx : x ∈ V
+  shows cardinality(walks(V, E, 2, x, x)) = cardinality(neighbors(V, E, x))
+proof
+  have graph := Friendship.graph with friendship
+  have count := walks.two_count at V, E, x, x with graph, finite, hx, hx
+  have same : neighbors(V, E, x) ∩ neighbors(V, E, x) = neighbors(V, E, x)
+    ext z
+    simp
+  rw [count, same]
+  rfl
+
+-- The walk recursion propagates the two-step congruence to every length
+-- at least two when the common degree is congruent to one.
+theorem Friendship.walks_congruent (V E : Set) (k p m : Nat)
+  requires friendship : Friendship(V, E)
+  requires finite : Finite(V)
+  requires regular : ∀ x ∈ V, cardinality(neighbors(V, E, x)) = k
+  requires degreeOne : CongruentMod(k, 1, p)
+  requires length : 2 ≤ m
+  shows ∀ x ∈ V, ∀ y ∈ V,
+    CongruentMod(cardinality(walks(V, E, m, x, y)), 1, p)
+proof
+  induction m
+  | zero =>
+    intro length
+    exfalso
+    arith
+  | succ(j) using ih =>
+    intros length x hx y hy
+    have split : succ(j) = 2 ∨ succ(j) ≠ 2 by tauto
+    cases split with two | longer
+    . rw two
+      have same : x = y ∨ x ≠ y by tauto
+      cases same with equal | distinct
+      . rw ← equal
+        have count := Friendship.two_closed_walks with friendship, finite, hx
+        have degree := regular with x, hx
+        rw [count, degree]
+        exact degreeOne
+      . have count := Friendship.two_walks with friendship, finite, hx, hy, distinct
+        rw count
+        exact CongruentMod.reflexive at 1, p
+    . have jBound : 2 ≤ j by arith
+      have counts := ih with jBound
+      have count := walks.count_succ at V, E, x, y, j with finite, hx
+      have finiteNeighbors := neighbors.finite at V, E, x with finite
+      have weights : ∀ z ∈ neighbors(V, E, x), walkCounts(V, E, j, y)(z) ∈ ℕ
+        intros z hz
+        have inV := neighbors.membership.forward with hz
+        have function := walkCounts.function at V, E, j, y with finite
+        exact FunctionBetween.apply_closed with function, inV.left
+      have agree : ∀ z ∈ neighbors(V, E, x),
+          CongruentMod(walkCounts(V, E, j, y)(z), 1, p)
+        intros z hz
+        have inV := neighbors.membership.forward with hz
+        have value := walkCounts.value at V, E, j, y, z with finite, inV.left
+        rw value
+        exact counts with z, inV.left, y, hy
+      have sumNat := natSum.natural with finiteNeighbors, weights
+      have sum := CongruentMod.natSum_constant at neighbors(V, E, x),
+        walkCounts(V, E, j, y), 1, p with finiteNeighbors, weights, agree
+      have degree := regular with x, hx
+      have unit : k * 1 = k by ring
+      rw [degree, unit] at sum
+      rw count
+      exact CongruentMod.transitive with sum, degreeOne
+
+-- Summing the diagonal counts counts closed walks with a marked start.
+theorem Friendship.closed_walks_congruent (V E : Set) (k p : Nat)
+  requires friendship : Friendship(V, E)
+  requires finite : Finite(V)
+  requires regular : ∀ x ∈ V, cardinality(neighbors(V, E, x)) = k
+  requires degreeOne : CongruentMod(k, 1, p)
+  requires length : 2 ≤ p
+  shows CongruentMod(cardinality(closedWalks(V, E, p)), cardinality(V), p)
+proof
+  have positive : 0 < p by arith
+  have counts := Friendship.walks_congruent at V, E, k, p, p
+    with friendship, finite, regular, degreeOne, length
+  have count := closedWalks.count at V, E, p with finite, positive
+  have function := closedWalkCounts.function at V, E, p with finite
+  have weights : ∀ x ∈ V, closedWalkCounts(V, E, p)(x) ∈ ℕ
+    intros x hx
+    exact FunctionBetween.apply_closed with function, hx
+  have agree : ∀ x ∈ V, CongruentMod(closedWalkCounts(V, E, p)(x), 1, p)
+    intros x hx
+    have value := closedWalkCounts.value at V, E, p, x with finite, hx
+    rw value
+    exact counts with x, hx, x, hx
+  have sum := CongruentMod.natSum_constant at V, closedWalkCounts(V, E, p), 1, p
+    with finite, weights, agree
+  have natural := cardinality.nat with finite
+  have unit : cardinality(V) * 1 = cardinality(V) by ring
+  rw unit at sum
+  rw count
+  exact sum
+
+-- A regular friendship graph cannot have degree at least three.
+theorem Friendship.false_of_degree_ge_three (V E : Set) (k : Nat)
+  requires friendship : Friendship(V, E)
+  requires finite : Finite(V)
+  requires nonempty : V ≠ ∅
+  requires regular : ∀ x ∈ V, cardinality(neighbors(V, E, x)) = k
+  requires large : 3 ≤ k
+  shows false
+proof
+  obtain ⟨x, hx⟩ := Nonempty.of_ne_empty with nonempty
+  have degree := regular with x, hx
+  have degrees : ∀ y ∈ V,
+      cardinality(neighbors(V, E, y)) = cardinality(neighbors(V, E, x))
+    intros y hy
+    rw degree
+    exact regular with y, hy
+  have count := Friendship.vertex_count with friendship, finite, hx, degrees
+  rw degree at count
+  obtain ⟨p, inNat, prime, length, divisor, degreeOne, countOne⟩ :=
+    friendshipDegree.prime with large
+  have pNat := nat.omega.backward with inNat
+  have congruent := Friendship.closed_walks_congruent with friendship, finite,
+    regular, degreeOne, length
+  have finiteClosed := closedWalks.finite at V, E, p with finite
+  have closedNat := cardinality.nat with finiteClosed
+  have verticesNat := cardinality.nat with finite
+  have verticesOne : CongruentMod(cardinality(V), 1, p)
+    rw count
+    exact countOne
+  have closedOne := CongruentMod.transitive with congruent, verticesOne
+  have graph := Friendship.graph with friendship
+  have divisible := closedWalks.prime_divides with graph, finite, prime
+  have closedZero := (CongruentMod.zero_right_iff at
+    cardinality(closedWalks(V, E, p)), p).backward with divisible
+  have reversed := CongruentMod.symmetric with closedOne
+  have impossible := CongruentMod.transitive with reversed, closedZero
+  have dividesOne := (CongruentMod.zero_right_iff at 1, p).forward with impossible
+  have one := divides.one_only with pNat, dividesOne
+  have greater := Prime.greater_than_one with prime
+  rw one at greater
+  arith
+
+-- The friendship theorem: every finite nonempty friendship graph has a
+-- vertex adjacent to every other vertex.
+theorem Friendship.theorem (V E : Set)
+  requires friendship : Friendship(V, E)
+  requires finite : Finite(V)
+  requires nonempty : V ≠ ∅
+  shows ∃ u ∈ V, ∀ w ∈ V, w ≠ u → Adjacent(E, u, w)
+proof
+  by_contra none
+  obtain ⟨k, inNat, regular, count⟩ := Friendship.regular_degree with
+    friendship, finite, nonempty, none
+  have kNat := nat.omega.backward with inNat
+  have split : k ≤ 2 ∨ ¬(k ≤ 2) by tauto
+  cases split with small | notSmall
+  . apply none
+    exact Friendship.universal_of_degree_le_two with friendship, finite,
+      nonempty, regular, small
+  . have large : 3 ≤ k by arith
+    exact Friendship.false_of_degree_ge_three with friendship, finite,
+      nonempty, regular, large
