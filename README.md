@@ -215,5 +215,7 @@ should be are among the most useful things you can send.
 
 ## License
 
-Copyright (c) 2026 Grant Passmore. Licensed under the
+Copyright (c) 2026 Grant Passmore. The Cumulus library
+(`lib/Grace/Cumulus`) is copyright (c) 2026 Grant Passmore and the Cumulus
+contributors named in its files. Licensed under the
 [Apache License, Version 2.0](LICENSE).
