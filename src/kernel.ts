@@ -237,6 +237,8 @@ export class Kernel {
   private contextualProofCache: ProofCache = emptyProofCache();
   private contextualAssumptionSnapshots = new WeakMap<object, readonly Formula[]>();
   private readonly admissions: KernelAdmissionEvent[] = [];
+  /** Admission events before this index have been seen by releaseTheoremProofs. */
+  private releaseCursor = 0;
   /**
    * Content receipts for modules replayed successfully in this process.
    * Receipts are loader provenance, never logical state: proof checking and
@@ -272,6 +274,7 @@ export class Kernel {
     for (const [name, value] of this.recursiveFunctions) result.recursiveFunctions.set(name, value);
     for (const [name, value] of this.functionBodies) result.functionBodies.set(name, value);
     result.admissions.push(...this.admissions);
+    result.releaseCursor = this.releaseCursor;
     for (const [name, digest] of this.checkedModules) result.checkedModules.set(name, digest);
     for (const [name, digest] of this.checkedModuleResults) result.checkedModuleResults.set(name, digest);
     result.foundationBoundary = this.foundationBoundary;
@@ -338,6 +341,35 @@ export class Kernel {
     if (!Number.isSafeInteger(checkpoint.eventCount) || checkpoint.eventCount < 0 ||
         checkpoint.eventCount > this.admissions.length) throw new KernelError("Invalid kernel admission checkpoint");
     return this.admissions.slice(checkpoint.eventCount);
+  }
+
+  /**
+   * Forget the proof certificates of admitted theorems: their proofs, their
+   * tactic traces, the proofs their admission events carry, and the cache of
+   * checked subproofs. The theorems stay admitted with their statements, so
+   * nothing a later proof may cite changes, and the environment digest, which
+   * covers statements and not proofs, is unchanged. A batch check releases
+   * each module once it is checked and reported, so its memory is that of the
+   * largest module and the statements of its imports rather than every proof
+   * of the closure. A released theorem cannot be exported or audited from
+   * this kernel afterwards, as one replayed from a store without its proofs.
+   * Only events admitted since the previous release are searched.
+   */
+  releaseTheoremProofs(names: Iterable<string>): void {
+    const released = new Set(names);
+    for (const name of released) {
+      this.theoremProofs.delete(name);
+      this.theoremTacticTraces.delete(name);
+    }
+    for (let index = this.releaseCursor; index < this.admissions.length; index += 1) {
+      const event = this.admissions[index]!;
+      if (event.operation !== "addTheorem" || !released.has(event.payload.name as string)) continue;
+      this.admissions[index] = Object.freeze({ operation: event.operation,
+        payload: Object.freeze({ name: event.payload.name, statement: event.payload.statement }) });
+    }
+    this.releaseCursor = this.admissions.length;
+    this.contextualProofCache = emptyProofCache();
+    this.contextualAssumptionSnapshots = new WeakMap();
   }
 
   declareFunction(name: string, arity: number): void {

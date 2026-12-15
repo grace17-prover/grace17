@@ -6,7 +6,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-  loadModuleSourceGraphResolved, type LoadedModule, type ModuleNameDeriver, type ModuleSourceFile,
+  loadModuleSourceGraphResolved, type LoadedModule, type ModuleGraphOptions, type ModuleNameDeriver, type ModuleSourceFile,
 } from "./module-source-loader.ts";
 import type { Kernel } from "./kernel.ts";
 import { moduleNameFromPath } from "./module-names.ts";
@@ -19,11 +19,12 @@ export function loadModuleGraph(
   kernel: Kernel,
   entries: readonly string[],
   roots: readonly string[] = ["."],
+  options: ModuleGraphOptions = {},
 ): readonly LoadedModule[] {
   return loadModuleSourceGraph(kernel, entries.map(file => {
     const absolute = resolve(file);
     return { file: absolute, source: readFileSync(absolute, "utf8") };
-  }), roots);
+  }), roots, undefined, [], undefined, options);
 }
 
 /**

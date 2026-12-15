@@ -10,6 +10,7 @@ import { checkProofDag, decodeProofDag, encodeProofDagWithIndex, type ProofDag }
 import { KernelError, type Kernel } from "./kernel.ts";
 import type { Proof } from "./proof.ts";
 import type { TacticTrace } from "./tactic-trace.ts";
+import { releasedTheorems, type ReleasedTheorem } from "./released-proofs.ts";
 
 export interface ProofDependencies {
   readonly axioms: readonly string[];
@@ -466,6 +467,7 @@ function validateTrace(exported: ExportedProof): void {
 }
 
 const proofDependencyCache = new WeakMap<Proof, ProofDependencies>();
+const releasedDependencyCache = new WeakMap<ReleasedTheorem, ProofDependencies>();
 
 /**
  * The axioms, theorems, and definitions a proof rests on, transitively.
@@ -474,11 +476,56 @@ const proofDependencyCache = new WeakMap<Proof, ProofDependencies>();
  * visits each node once and merges each cited theorem's dependencies once,
  * so its cost is linear in the size of the DAG rather than in the size of
  * the tree it unfolds to. Terms and formulas hold no proofs and are not
- * entered.
+ * entered. A cited theorem whose proof was released contributes what its
+ * proof gave (src/released-proofs.ts).
  */
 function proofDependencies(kernel: Kernel, root: Proof, rootName: string): ProofDependencies {
   const known = proofDependencyCache.get(root);
   if (known) return known;
+  const result = proofCitations(kernel, root, rootName, true).dependencies;
+  proofDependencyCache.set(root, result);
+  return result;
+}
+
+/** The dependencies of a released theorem, from what its proof cited. */
+function releasedDependencies(kernel: Kernel, released: ReleasedTheorem, name: string): ProofDependencies {
+  const known = releasedDependencyCache.get(released);
+  if (known) return known;
+  const axioms = new Set(released.cites.axioms);
+  const theorems = new Set(released.cites.theorems);
+  const definitions = new Set(released.cites.definitions);
+  for (const cited of released.merges) {
+    const dependencies = citedDependencies(kernel, cited, name);
+    if (!dependencies) continue;
+    dependencies.axioms.forEach(item => axioms.add(item));
+    dependencies.theorems.forEach(item => theorems.add(item));
+    dependencies.definitions.forEach(item => definitions.add(item));
+  }
+  const result = Object.freeze({
+    axioms: Object.freeze([...axioms].sort()),
+    theorems: Object.freeze([...theorems].sort()),
+    definitions: Object.freeze([...definitions].sort()),
+  });
+  releasedDependencyCache.set(released, result);
+  return result;
+}
+
+/** The dependencies of a theorem cited by `from`: through its proof, or its release record. */
+function citedDependencies(kernel: Kernel, name: string, from: string, root?: Proof): ProofDependencies | undefined {
+  const proof = kernel.theoremProofs.get(name);
+  if (proof) return proof !== root ? proofDependencies(kernel, proof, name) : undefined;
+  const released = name === from ? undefined : releasedTheorems(kernel)?.get(name);
+  return released ? releasedDependencies(kernel, released, name) : undefined;
+}
+
+/**
+ * What a proof cites: with `transitive`, merged with the dependencies of
+ * each theorem it cites; without, only its own citations, as a release
+ * record keeps them.
+ */
+function proofCitations(kernel: Kernel, root: Proof, rootName: string, transitive: boolean): {
+  readonly dependencies: ProofDependencies; readonly merges: readonly string[];
+} {
   const axioms = new Set<string>();
   const theorems = new Set<string>();
   const definitions = new Set<string>();
@@ -506,8 +553,8 @@ function proofDependencies(kernel: Kernel, root: Proof, rootName: string): Proof
       if (value.rule === "theorem" && !merged.has(value.name)) {
         merged.add(value.name);
         if (value.name !== rootName) theorems.add(value.name);
-        const dependency = kernel.theoremProofs.get(value.name);
-        if (dependency && dependency !== root) merge(proofDependencies(kernel, dependency, value.name));
+        const dependencies = transitive ? citedDependencies(kernel, value.name, rootName, root) : undefined;
+        if (dependencies) merge(dependencies);
       }
       for (const key in value) if (key !== "rule") pending.push((value as Record<string, unknown>)[key]);
     } else if (Array.isArray(value)) {
@@ -516,13 +563,22 @@ function proofDependencies(kernel: Kernel, root: Proof, rootName: string): Proof
       for (const item of Object.values(value)) pending.push(item);
     }
   }
-  const result = Object.freeze({
-    axioms: Object.freeze([...axioms].sort()),
-    theorems: Object.freeze([...theorems].sort()),
-    definitions: Object.freeze([...definitions].sort()),
-  });
-  proofDependencyCache.set(root, result);
-  return result;
+  return {
+    dependencies: Object.freeze({
+      axioms: Object.freeze([...axioms].sort()),
+      theorems: Object.freeze([...theorems].sort()),
+      definitions: Object.freeze([...definitions].sort()),
+    }),
+    merges: [...merged].filter(name => name !== rootName),
+  };
+}
+
+/** What a theorem's proof cites itself, for its release record (src/released-proofs.ts). */
+export function theoremCitations(kernel: Kernel, name: string): Pick<ReleasedTheorem, "cites" | "merges"> {
+  const proof = kernel.theoremProofs.get(name);
+  if (!kernel.theorems.has(name) || !proof) throw new KernelError(`Theorem has no retained proof: ${name}`);
+  const { dependencies, merges } = proofCitations(kernel, proof, name, false);
+  return { cites: dependencies, merges };
 }
 
 /** Collect transitive theorem dependencies without constructing a proof DAG or judgment trace. */

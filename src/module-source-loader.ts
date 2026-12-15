@@ -53,6 +53,12 @@ export interface ModuleGraphOptions {
    * declaration; see ElaborateModuleOptions.onTheoremFailure.
    */
   readonly onTheoremFailure?: (failure: TheoremFailure & { readonly file: string; readonly module?: string }) => void;
+  /**
+   * Called with the kernel after each module is elaborated into it, before
+   * the next one is: a batch check releases there what it no longer needs
+   * of the module (see CheckedProofRelease).
+   */
+  readonly afterModule?: (kernel: Kernel, module: LoadedModule) => void;
 }
 
 export function loadModuleSourceGraphResolved(
@@ -143,8 +149,12 @@ export function loadModuleSourceGraphResolved(
       throw error;
     }
   };
-  for (const item of selectedEntries.filter(item => !item.name)) results.push({ file: item.file, ...elaborate(item) });
-  for (const item of ordered) results.push({ file: item.file, module: item.name, ...elaborate(item) });
+  const done = (module: LoadedModule): void => {
+    results.push(module);
+    options.afterModule?.(kernel, module);
+  };
+  for (const item of selectedEntries.filter(item => !item.name)) done({ file: item.file, ...elaborate(item) });
+  for (const item of ordered) done({ file: item.file, module: item.name, ...elaborate(item) });
   return results;
 }
 

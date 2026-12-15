@@ -59,7 +59,7 @@ prints the usage.
    ```g17
    -- One or two lines saying what the module proves
    -- Part of Cumulus, the Grace17 mathematics library.
-   -- Copyright (c) 2026 Grant Passmore.
+   -- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
    -- Released under the Apache License 2.0. See LICENSE in the repository root.
    -- Authors: Grant Passmore
 
@@ -73,7 +73,9 @@ prints the usage.
      rw realPartialSum
    ```
 
-   The `module` line names the module its path denotes
+   The `Authors:` line names the people who wrote the file (the human
+   authors you work for, never the agent); keep the other header lines as
+   shown. The `module` line names the module its path denotes
    (`lib/Grace/Cumulus/Real/FiniteSum.g17` is `Grace.Cumulus.Real.FiniteSum`);
    Cumulus writes the qualified name, and the bare `module FiniteSum` means the
    same. The module's namespace is implicit and exported. Imports are read relative

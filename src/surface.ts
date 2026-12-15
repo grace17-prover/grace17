@@ -5,7 +5,7 @@
 
 import { NameResolutionIndex, AmbiguousNameError } from "./name-resolution.ts";
 import { resolveImportName } from "./module-names.ts";
-import { and, app, bottom, canonical, canonicalDigest, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "./ast.ts";
+import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "./ast.ts";
 import { sha256Hex } from "./hash.ts";
 import { bind, ctor, Kernel, KernelError, type ConstructorSpec, type DatatypeRecord, type DefinitionRecord, type EvaluationStats, type KernelAdmissionEvent, type Pattern, type RecursiveEquation } from "./kernel.ts";
 import { compute,
@@ -572,6 +572,23 @@ export interface DeclarationCacheScope {
   readonly used: Set<string>;
 }
 const declarationCacheScopes = new WeakMap<Kernel, DeclarationCacheScope>();
+
+/**
+ * Release the proofs of theorems a batch check is done with
+ * (Kernel.releaseTheoremProofs), the cached declarations of the kernel's
+ * lineage, which hold proofs and traces for an editor that elaborates the
+ * same text again and serve a batch check nothing, and the instance
+ * structure answers, which are keyed by the module that asked and serve no
+ * later module, and the interned syntax nodes (clearInternedNodes), which
+ * would otherwise keep the module's terms.
+ */
+export function releaseCheckedTheorems(kernel: Kernel, names: Iterable<string>): void {
+  kernel.releaseTheoremProofs(names);
+  const lineage = surfaceLineages.get(kernel);
+  if (lineage) theoremDeclarationCaches.get(lineage)?.clear();
+  instanceStructureCache.delete(kernel);
+  clearInternedNodes();
+}
 
 /** Elaborate in `kernel` against `scope` rather than the cache of its lineage. */
 export function setDeclarationCacheScope(kernel: Kernel, scope: DeclarationCacheScope): void {

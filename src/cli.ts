@@ -22,10 +22,10 @@ import {
 } from "./machine-interface.ts";
 import { shadowedProperties } from "./workbench.ts";
 import { setSurfaceTraceCapture } from "./surface.ts";
-import { checkFailureRecords, checkStreamRecords, checkSummaryObject, writeJsonLines } from "./check-stream.ts";
+import { CheckedProofRelease, checkFailureRecords, checkStreamRecords, checkSummaryObject, writeJsonLines } from "./check-stream.ts";
 import { theoremDependencies } from "./export.ts";
 import { buildModuleStore, createStoreKernel, declaredModule, loadModuleStore } from "./module-store.ts";
-import { scanModule } from "./module-source-loader.ts";
+import { scanModule, type ModuleGraphOptions } from "./module-source-loader.ts";
 import { describeSettings, loadCliSettings } from "./cli-settings.ts";
 import { getHeapStatistics } from "node:v8";
 import { setDefaultModuleRoots } from "./machine-interface.ts";
@@ -136,6 +136,16 @@ export function runCli(args: readonly string[]): void {
       // root is compiled to its artifact once and replayed afterwards; only
       // workspace files outside the roots are elaborated from source each time.
       let checked: readonly LoadedModule[] = [];
+      // A streamed check releases each module's proofs once it is checked,
+      // unless its theorems are rendered (src/check-stream.ts).
+      const streamedEntries = new Set(modules.filter(entry => entry.endsWith(".g17")).map(entry => resolve(entry)));
+      const releasing = (from: Kernel): Pick<ModuleGraphOptions, "afterModule"> => {
+        if (command !== "check" || !(jsonLines || summary)) return {};
+        const release = new CheckedProofRelease(from, {
+          keep: item => !summary && streamedEntries.has(item.file), record: !summary, audit: !summary && args.includes("--audit"),
+        });
+        return { afterModule: release.afterModule };
+      };
       if (store) {
         const storeDirectory = store;
         const named = modules.map(entry => entry.endsWith(".g17") ? declaredModule(entry, roots) : entry);
@@ -160,14 +170,15 @@ export function runCli(args: readonly string[]): void {
         } else {
           const loaded = loadModuleStore(kernel, library, storeDirectory);
           kernel = loaded.kernel;
-          checked = [...loaded.loaded, ...loadModuleGraph(kernel, workspace, roots)];
+          checked = [...loaded.loaded, ...loadModuleGraph(kernel, workspace, roots, releasing(kernel))];
         }
       } else if (continuing) {
-        continued = checkContinuing(kernel, modules.map(entry => ({ file: resolve(entry) })), roots, json || quiet ? undefined : line => console.error(line));
+        continued = checkContinuing(kernel, modules.map(entry => ({ file: resolve(entry) })), roots, json || quiet ? undefined : line => console.error(line),
+          releasing(kernel));
         kernel = continued.kernel;
         checked = continued.loaded;
       } else {
-        checked = loadModuleGraph(kernel, modules, roots);
+        checked = loadModuleGraph(kernel, modules, roots, releasing(kernel));
       }
 
       if (command === "axiom-audit") {

@@ -95,6 +95,23 @@ context. The style test in `tests/cumulus-style.test.ts` rejects mechanical
 verbosity such as repeated `assumption` runs; if it fails, there is usually a
 cleaner proof.
 
+**File headers.** Every Cumulus file opens with a comment saying what it
+proves, then the same three lines (Part of Cumulus, the copyright of Grant
+Passmore and the Cumulus contributors, the Apache License), then an
+`Authors:` line. Put your own name on the `Authors:` line of a file you
+write, and add it to the line of a file you substantially extend:
+
+```g17
+-- The friendship theorem
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Ada Lovelace
+```
+
+`npm run check:headers` checks the three common lines and that an
+`Authors:` line is present.
+
 **Examples.** If you add a subject, add a short starter file in `examples/`
 that shows how to use it. These are the first thing new users read.
 
@@ -178,7 +195,10 @@ Grace17 is licensed under the Apache License, Version 2.0. By contributing,
 you agree that your contribution is licensed under the same terms. You retain
 copyright in your work; the project does not require a copyright assignment
 or a contributor license agreement. The `Signed-off-by` line on your commits
-is your certification that you have the right to contribute the work.
+is your certification that you have the right to contribute the work. The
+Cumulus library is copyright Grant Passmore and the Cumulus contributors,
+who are the people named on the `Authors:` lines of its files; the rest of
+Grace17 is copyright Grant Passmore.
 
 ## Conduct
 
