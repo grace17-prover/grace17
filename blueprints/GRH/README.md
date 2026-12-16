@@ -570,10 +570,10 @@ graph TD
 | GRH.Linear.Tensor | 214 | 206 | 8 |
 | GRH.LocalGL.Cuspidal | 17 | 0 | 17 |
 | GRH.LocalGL.Green | 14 | 0 | 14 |
-| GRH.LocalGL.GroupChars | 9 | 0 | 9 |
-| GRH.LocalGL.Hall | 20 | 0 | 20 |
+| GRH.LocalGL.GroupChars | 160 | 157 | 3 |
+| GRH.LocalGL.Hall | 29 | 16 | 13 |
 | GRH.LocalGL.Iwahori | 18 | 0 | 18 |
-| GRH.LocalGL.Labels | 18 | 0 | 18 |
+| GRH.LocalGL.Labels | 27 | 12 | 15 |
 | GRH.LocalGL.PadicGL | 3 | 0 | 3 |
 | GRH.LocalGL.Shintani | 22 | 0 | 22 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
@@ -734,8 +734,9 @@ graph TD
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.p2yE0Integral | 2 | 2 | 0 |
 | GRH.Proof.Rows.p2yPlaceNorm | 10 | 10 | 0 |
+| GRH.Proof.Rows.p2zNormSq | 38 | 37 | 1 |
 | GRH.Proof.Rows.RowVolume | 16 | 12 | 4 |
-| GRH.Proof.Rows.tkE2MonomialVector | 16 | 14 | 2 |
+| GRH.Proof.Rows.tkE2MonomialVector | 17 | 16 | 1 |
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
 | GRH.Proof.Seesaw.BesselGeneric | 35 | 35 | 0 |
@@ -825,5 +826,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20203** | **16679** | **3524** |
+| **total** | **20411** | **16903** | **3508** |
 <!-- /blueprint-status -->
