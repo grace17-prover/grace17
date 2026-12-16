@@ -519,6 +519,7 @@ graph TD
 | GRH.General.LinearAlgebra.HaarUnique | 45 | 8 | 37 |
 | GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
+| GRH.General.LinearAlgebra.PairBasis | 10 | 10 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.LinearAlgebra.RestrictScalars | 58 | 58 | 0 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
@@ -533,7 +534,7 @@ graph TD
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
 | GRH.General.NumberTheory.QuadCyclotomicGalois | 45 | 45 | 0 |
-| GRH.General.NumberTheory.QuadField | 30 | 20 | 10 |
+| GRH.General.NumberTheory.QuadField | 63 | 55 | 8 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ReducedForms | 5 | 5 | 0 |
 | GRH.General.NumberTheory.SplitArith | 1 | 1 | 0 |
@@ -835,5 +836,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20757** | **17276** | **3481** |
+| **total** | **20800** | **17321** | **3479** |
 <!-- /blueprint-status -->
