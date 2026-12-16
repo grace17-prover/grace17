@@ -2945,17 +2945,6 @@ theorem SelfAdjoint.opNorm_eigenvalues (T e λ : Set, n : Nat)
 proof
   sorry
 
--- The ℓ² operator norm is at most the Frobenius norm (the form of
--- Mathlib's Matrix.l2_opNorm_mulVec the source uses): for an orthonormal
--- basis e, ‖T‖² ≤ Σ_j ‖T e(j)‖².
-theorem opNorm.le_frobenius (T e u : Set, n : Nat)
-  requires linear : LinearMap(T, V, K, V)
-  requires basis : OrthonormalBasis(V, K, inner, e, n)
-  requires terms : ∀ j ∈ n, u(j) = R[norm(T(e(j))) * norm(T(e(j)))]
-  shows R[opNorm(T, V, norm, norm) * opNorm(T, V, norm, norm)] ≤
-    realFiniteSum(u, n)
-proof
-  sorry
 
 end InnerProductLaws
 
@@ -4620,5 +4609,480 @@ theorem RCLike.complex
 proof
   right
   exact ⟨rfl, rfl, rfl, rfl⟩
+
+
+-- Section: The Frobenius bound (helpers, prefix tkL2am)
+-- Families used in the Frobenius bound: products x(j) y(j), the moduli
+-- |⟨e(j), v⟩|, the norms ‖T(e(j))‖ and the images T(e(j)).
+def tkL2amPairProd (x y : Set) : Set := { (j, R[x(j) * y(j)]) | j ∈ ℕ }
+def tkL2amAbsCoords (absK inner e v : Set, n : Nat) : Set :=
+  { (j, absK(inner(e(j), v))) | j ∈ n }
+def tkL2amImageNorms (norm T e : Set, n : Nat) : Set := { (j, norm(T(e(j)))) | j ∈ n }
+def tkL2amImageFamily (T e : Set) : Set := { (j, T(e(j))) | j ∈ ℕ }
+
+
+theorem tkL2am.realRing.additive
+  shows Ring.additive(realRing) = realAdditiveGroup
+proof
+  unfold realAdditiveGroup
+  unfold Ring.additive
+  simp [realRing, Ring.mk.carrier, Ring.mk.add, Ring.mk.zero, Ring.mk.neg]
+
+-- Cauchy–Schwarz for finite real sums: (Σ x y)² ≤ (Σ x²)(Σ y²), from the
+-- inner product of ℝⁿ.
+theorem tkL2am.realFiniteSum.cauchy_schwarz (x y p sx sy : Set, n : Nat)
+  requires hx : x ∈ functionSpace(n, ℝ)
+  requires hy : y ∈ functionSpace(n, ℝ)
+  requires products : ∀ j ∈ n, p(j) = R[x(j) * y(j)]
+  requires squaresX : ∀ j ∈ n, sx(j) = R[x(j) * x(j)]
+  requires squaresY : ∀ j ∈ n, sy(j) = R[y(j) * y(j)]
+  shows R[realFiniteSum(p, n) * realFiniteSum(p, n)] ≤ R[realFiniteSum(sx, n) * realFiniteSum(sy, n)]
+proof
+  have rc := RCLike.real
+  have space := euclideanModule.inner_product at realRing, realAbs, identity(ℝ), identity(ℝ), n with rc
+  have carrierR := realRing.carrierOf
+  have carrierE := euclideanModule.carrier at realRing, n
+  have hxK : x ∈ functionSpace(n, Ring.carrier(realRing)) by
+    rw carrierR
+    exact hx
+  have hyK : y ∈ functionSpace(n, Ring.carrier(realRing)) by
+    rw carrierR
+    exact hy
+  have xE : x ∈ Module.carrier(euclideanModule(realRing, n)) by
+    rw carrierE
+    exact hxK
+  have yE : y ∈ Module.carrier(euclideanModule(realRing, n)) by
+    rw carrierE
+    exact hyK
+  have xFun := functionSpace.mem_iff.forward with hx
+  have yFun := functionSpace.mem_iff.forward with hy
+  have cs := InnerProductSpace.cauchy_schwarz at euclideanModule(realRing, n), realRing, realAbs, identity(ℝ), identity(ℝ),
+    euclideanInner(realRing, identity(ℝ), n), euclideanNorm(realRing, realAbs, n), x, y with space, xE, yE
+  obtain ⟨val, _⟩ := tkL2am.euclideanInner.apply at realRing, realAbs, identity(ℝ), identity(ℝ), x, y, n
+    with rc, hxK, hyK
+  rw [val, tkL2am.realRing.additive] at cs
+  have mulR : Ring.mul(realRing) = realMul by
+    simp [realRing, Ring.mk.mul]
+  have pEq : groupFiniteSum(realAdditiveGroup, n, euclideanInnerTerms(realRing, identity(ℝ), x, y)) =
+      realFiniteSum(p, n) by
+    unfold realFiniteSum
+    apply groupFiniteSum.congr
+    intros j hj
+    have jNat := natural.member at n with hj
+    have jN : j ∈ ℕ by exact jNat
+    have xj := FunctionBetween.apply_closed with xFun, hj
+    rw [(tkL2am.euclideanInnerTerms.apply at realRing, identity(ℝ), x, y, j with jN),
+      (identity.apply at x(j), ℝ with xj), mulR, (products with j, hj)]
+    rfl
+  rw pEq at cs
+  have sc := RCLike.scalars with rc
+  rw [(euclideanNorm.value at realRing, realAbs, x, n with sc, hxK),
+    (euclideanNorm.value at realRing, realAbs, y, n with sc, hyK)] at cs
+  have sqEq : ∀ z ∈ functionSpace(n, ℝ), ∀ q, (∀ j ∈ n, q(j) = R[z(j) * z(j)]) →
+      realFiniteSum(euclideanSquareTerms(realAbs, z), n) = realFiniteSum(q, n) by
+    intros z hz q hq
+    have zFun := functionSpace.mem_iff.forward with hz
+    unfold realFiniteSum
+    apply groupFiniteSum.congr
+    intros j hj
+    have zj := FunctionBetween.apply_closed with zFun, hj
+    have zT : Real(z(j)) by exact zj
+    rw [(euclideanSquareTerms.apply at realAbs, z, j), (hq with j, hj)]
+    have a := abs.mul at z(j), z(j)
+    have nn := realMulValue.square_nonnegative at z(j)
+    have b := abs.of_nonnegative at R[z(j) * z(j)] with nn
+    unfold abs at a
+    unfold abs at b
+    rw ← a
+    exact b
+  rw [(sqEq with x, hx, sx, squaresX), (sqEq with y, hy, sy, squaresY)] at cs
+  have finN := Finite.natural at n
+  have facts : ∀ z ∈ functionSpace(n, ℝ), ∀ q, (∀ j ∈ n, q(j) = R[z(j) * z(j)]) →
+      realZero ≤ realFiniteSum(q, n) ∧ realFiniteSum(q, n) ∈ ℝ by
+    intros z hz q hq
+    have zFun := functionSpace.mem_iff.forward with hz
+    have qv : ∀ j ∈ n, q(j) ∈ ℝ by
+      intros j hj
+      have zj := FunctionBetween.apply_closed with zFun, hj
+      have zT : Real(z(j)) by exact zj
+      rw (hq with j, hj)
+      typecheck
+    have qn : ∀ j ∈ n, realZero ≤ q(j) by
+      intros j hj
+      have zj := FunctionBetween.apply_closed with zFun, hj
+      have zT : Real(z(j)) by exact zj
+      rw (hq with j, hj)
+      exact realMulValue.square_nonnegative at z(j)
+    exact ⟨(realFiniteSum.nonneg with finN, qv, qn), (realFiniteSum.real with finN, qv)⟩
+  obtain ⟨aNn, aIn⟩ := facts with x, hx, sx, squaresX
+  obtain ⟨bNn, bIn⟩ := facts with y, hy, sy, squaresY
+  have aT : Real(realFiniteSum(sx, n)) by exact aIn
+  have bT : Real(realFiniteSum(sy, n)) by exact bIn
+  have pv : ∀ j ∈ n, p(j) ∈ ℝ by
+    intros j hj
+    have xj := FunctionBetween.apply_closed with xFun, hj
+    have yj := FunctionBetween.apply_closed with yFun, hj
+    have xT : Real(x(j)) by exact xj
+    have yT : Real(y(j)) by exact yj
+    rw (products with j, hj)
+    typecheck
+  have pIn := realFiniteSum.real with finN, pv
+  have pT : Real(realFiniteSum(p, n)) by exact pIn
+  have sa := realSqrt.square at realFiniteSum(sx, n) with aNn
+  have sb := realSqrt.square at realFiniteSum(sy, n) with bNn
+  have saN := realSqrt.nonneg at realFiniteSum(sx, n) with aNn
+  have sbN := realSqrt.nonneg at realFiniteSum(sy, n) with bNn
+  have saT := realSqrt.real at realFiniteSum(sx, n) with aNn
+  have sbT := realSqrt.real at realFiniteSum(sy, n) with bNn
+  have absN := abs.nonnegative at realFiniteSum(p, n)
+  unfold abs at absN
+  have absT : Real(realAbs(realFiniteSum(p, n))) by typecheck
+  have prodN := realLe.mul_left_of_nonnegative at (0:R), realSqrt(realFiniteSum(sy, n)), realSqrt(realFiniteSum(sx, n)) with sbN, saN
+  have z0 : R[realSqrt(realFiniteSum(sx, n)) * 0] = (0:R) by ring
+  rw z0 at prodN
+  have m1 := realLe.mul_right_of_nonnegative at realAbs(realFiniteSum(p, n)), R[realSqrt(realFiniteSum(sx, n)) * realSqrt(realFiniteSum(sy, n))], realAbs(realFiniteSum(p, n)) with cs, absN
+  have m2 := realLe.mul_left_of_nonnegative at realAbs(realFiniteSum(p, n)), R[realSqrt(realFiniteSum(sx, n)) * realSqrt(realFiniteSum(sy, n))], R[realSqrt(realFiniteSum(sx, n)) * realSqrt(realFiniteSum(sy, n))] with cs, prodN
+  have sq := abs.mul at realFiniteSum(p, n), realFiniteSum(p, n)
+  have pp := realMulValue.square_nonnegative at realFiniteSum(p, n)
+  have ab := abs.of_nonnegative at R[realFiniteSum(p, n) * realFiniteSum(p, n)] with pp
+  unfold abs at sq
+  unfold abs at ab
+  rw ab at sq
+  have expand : R[(realSqrt(realFiniteSum(sx, n)) * realSqrt(realFiniteSum(sy, n))) * (realSqrt(realFiniteSum(sx, n)) * realSqrt(realFiniteSum(sy, n)))] = R[(realSqrt(realFiniteSum(sx, n)) * realSqrt(realFiniteSum(sx, n))) * (realSqrt(realFiniteSum(sy, n)) * realSqrt(realFiniteSum(sy, n)))] by ring
+  rw [sa, sb] at expand
+  have swap : R[realAbs(realFiniteSum(p, n)) * (realSqrt(realFiniteSum(sx, n)) * realSqrt(realFiniteSum(sy, n)))] = R[(realSqrt(realFiniteSum(sx, n)) * realSqrt(realFiniteSum(sy, n))) * realAbs(realFiniteSum(p, n))] by ring
+  linarith
+
+theorem tkL2amPairProd.apply (x y j : Set)
+  requires index : j ∈ ℕ
+  shows tkL2amPairProd(x, y)(j) = R[x(j) * y(j)]
+proof
+  have edge : (j, R[x(j) * y(j)]) ∈ tkL2amPairProd(x, y) by
+    apply tkL2amPairProd.membership.backward
+    exact ⟨j, index, rfl⟩
+  have pairs : ∀ p ∈ tkL2amPairProd(x, y), ∃ a, ∃ b, p = (a, b) by
+    intros p hp
+    obtain ⟨k, hk, pEq⟩ := tkL2amPairProd.membership.forward with hp
+    rw ← pEq
+    exact ⟨k, R[x(k) * y(k)], rfl⟩
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ tkL2amPairProd(x, y) → (a, c) ∈ tkL2amPairProd(x, y) → b = c by
+    intros a b c hb hc
+    obtain ⟨k, hk, bEq⟩ := tkL2amPairProd.membership.forward with hb
+    obtain ⟨m, hm, cEq⟩ := tkL2amPairProd.membership.forward with hc
+    obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ma, cc⟩ := orderedPair.injective with cEq
+    rw [← bb, ← cc, ka, ← ma]
+  exact pairGraph.apply with pairs, functional, edge
+
+theorem tkL2amImageFamily.apply (T e j : Set)
+  requires index : j ∈ ℕ
+  shows tkL2amImageFamily(T, e)(j) = T(e(j))
+proof
+  have edge : (j, T(e(j))) ∈ tkL2amImageFamily(T, e) by
+    apply tkL2amImageFamily.membership.backward
+    exact ⟨j, index, rfl⟩
+  have pairs : ∀ p ∈ tkL2amImageFamily(T, e), ∃ a, ∃ b, p = (a, b) by
+    intros p hp
+    obtain ⟨k, hk, pEq⟩ := tkL2amImageFamily.membership.forward with hp
+    rw ← pEq
+    exact ⟨k, T(e(k)), rfl⟩
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ tkL2amImageFamily(T, e) → (a, c) ∈ tkL2amImageFamily(T, e) → b = c by
+    intros a b c hb hc
+    obtain ⟨k, hk, bEq⟩ := tkL2amImageFamily.membership.forward with hb
+    obtain ⟨m, hm, cEq⟩ := tkL2amImageFamily.membership.forward with hc
+    obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ma, cc⟩ := orderedPair.injective with cEq
+    rw [← bb, ← cc, ka, ← ma]
+  exact pairGraph.apply with pairs, functional, edge
+
+section TkL2amFrobenius
+variable (V K absK conj ofReal inner norm : Set)
+hypothesis space : InnerProductSpace(V, K, absK, conj, ofReal, inner, norm)
+
+-- The ℓ² operator norm is at most the Frobenius norm (the form of
+-- Mathlib's Matrix.l2_opNorm_mulVec the source uses): for an orthonormal
+-- basis e, ‖T‖² ≤ Σ_j ‖T e(j)‖².
+theorem opNorm.le_frobenius (T e u : Set, n : Nat)
+  requires linear : LinearMap(T, V, K, V)
+  requires basis : OrthonormalBasis(V, K, inner, e, n)
+  requires terms : ∀ j ∈ n, u(j) = R[norm(T(e(j))) * norm(T(e(j)))]
+  shows R[opNorm(T, V, norm, norm) * opNorm(T, V, norm, norm)] ≤
+    realFiniteSum(u, n)
+proof
+  have sp := space
+  obtain ⟨rc, mod, innerF, normF, symm, addR, smulR, normEq, definite⟩ := sp
+  have comm := RCLike.comm_ring with rc
+  have ring := comm.left
+  have nnf := RCLike.normed_field with rc
+  obtain ⟨nf, _⟩ := nnf
+  obtain ⟨_, _, normedV, smulNorm⟩ := InnerProductSpace.normed at V, K, absK, conj, ofReal, inner, norm
+    with space
+  have basisCopy := basis
+  obtain ⟨orthonormal, _⟩ := basisCopy
+  have on := orthonormal
+  obtain ⟨vals, _, _⟩ := on
+  have ringV := Module.ring at V, K with mod
+  have finN := Finite.natural at n
+  have lin := linear
+  obtain ⟨_, _, Tfun, Tadd, Tsmul⟩ := lin
+  have Tin : ∀ x ∈ Module.carrier(V), T(x) ∈ Module.carrier(V) by
+    intros x hx
+    exact FunctionBetween.apply_closed with Tfun, hx
+  have innerK : ∀ a ∈ Module.carrier(V), ∀ b ∈ Module.carrier(V), inner(a, b) ∈ Ring.carrier(K) by
+    intros a ha b hb
+    have pp := FunctionBetween.apply_closed with innerF, (product.pair with ha, hb)
+    have same : inner((a, b)) = inner(a, b) by
+      unfold Algebra.call2
+      rfl
+    rw same at pp
+    exact pp
+  -- S = Σ ‖T e_j‖² ≥ 0
+  have uv : ∀ j ∈ n, u(j) ∈ ℝ ∧ realZero ≤ u(j) by
+    intros j hj
+    have nT := FunctionBetween.apply_closed with normF, (Tin with e(j), (vals with j, hj))
+    have nTT : Real(norm(T(e(j)))) by exact nT
+    rw (terms with j, hj)
+    have sqIn : R[norm(T(e(j))) * norm(T(e(j)))] ∈ ℝ by typecheck
+    exact ⟨sqIn, (realMulValue.square_nonnegative at norm(T(e(j))))⟩
+  have uvR : ∀ j ∈ n, u(j) ∈ ℝ by
+    intros j hj
+    exact (uv with j, hj).left
+  have uvN : ∀ j ∈ n, realZero ≤ u(j) by
+    intros j hj
+    exact (uv with j, hj).right
+  have SN := realFiniteSum.nonneg with finN, uvR, uvN
+  have SIn := realFiniteSum.real with finN, uvR
+  have ST : Real(realFiniteSum(u, n)) by exact SIn
+  have sqS := realSqrt.square at realFiniteSum(u, n) with SN
+  have sqSN := realSqrt.nonneg at realFiniteSum(u, n) with SN
+  have sqST := realSqrt.real at realFiniteSum(u, n) with SN
+  have tkL2amImageNormsFacts : tkL2amImageNorms(norm, T, e, n) ∈ functionSpace(n, ℝ) ∧
+      ∀ j ∈ n, tkL2amImageNorms(norm, T, e, n)(j) = norm(T(e(j))) by
+    have vR : ∀ j ∈ n, norm(T(e(j))) ∈ ℝ by
+      intros j hj
+      exact FunctionBetween.apply_closed with normF, (Tin with e(j), (vals with j, hj))
+    have fun : tkL2amImageNorms(norm, T, e, n) : n → ℝ by
+      constructor
+        intros q mem
+        obtain ⟨k, hk, qEq⟩ := tkL2amImageNorms.membership.forward with mem
+        rw ← qEq
+        exact product.pair with hk, (vR with k, hk)
+      . constructor
+          intros a b hb c hc
+          unfold relates at hb
+          unfold relates at hc
+          obtain ⟨k, hk, bEq⟩ := tkL2amImageNorms.membership.forward with hb
+          obtain ⟨m, hm, cEq⟩ := tkL2amImageNorms.membership.forward with hc
+          obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+          obtain ⟨ma, cc⟩ := orderedPair.injective with cEq
+          rw [← bb, ← cc, ka, ← ma]
+        . intros a ha
+          refine ⟨norm(T(e(a))), (vR with a, ha), ?_⟩
+          unfold relates
+          apply tkL2amImageNorms.membership.backward
+          exact ⟨a, ha, rfl⟩
+    refine ⟨(functionSpace.mem_iff.backward with fun), ?_⟩
+    intros j hj
+    have edge : relates(tkL2amImageNorms(norm, T, e, n), j, norm(T(e(j)))) by
+      unfold relates
+      apply tkL2amImageNorms.membership.backward
+      exact ⟨j, hj, rfl⟩
+    exact FunctionBetween.apply_value with fun, hj, edge
+
+  have bound : ∀ v ∈ Module.carrier(V), norm(T(v)) ≤ R[realSqrt(realFiniteSum(u, n)) * norm(v)] by
+    intros v hv
+    have tkL2amAbsCoordsFacts : tkL2amAbsCoords(absK, inner, e, v, n) ∈ functionSpace(n, ℝ) ∧
+        ∀ j ∈ n, tkL2amAbsCoords(absK, inner, e, v, n)(j) = absK(inner(e(j), v)) by
+      have vR : ∀ j ∈ n, absK(inner(e(j), v)) ∈ ℝ by
+        intros j hj
+        exact (NormedField.norm_real at K, absK, inner(e(j), v) with nf, (innerK with e(j), (vals with j, hj), v, hv)).left
+
+      have fun : tkL2amAbsCoords(absK, inner, e, v, n) : n → ℝ by
+        constructor
+          intros q mem
+          obtain ⟨k, hk, qEq⟩ := tkL2amAbsCoords.membership.forward with mem
+          rw ← qEq
+          exact product.pair with hk, (vR with k, hk)
+        . constructor
+            intros a b hb c hc
+            unfold relates at hb
+            unfold relates at hc
+            obtain ⟨k, hk, bEq⟩ := tkL2amAbsCoords.membership.forward with hb
+            obtain ⟨m, hm, cEq⟩ := tkL2amAbsCoords.membership.forward with hc
+            obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+            obtain ⟨ma, cc⟩ := orderedPair.injective with cEq
+            rw [← bb, ← cc, ka, ← ma]
+          . intros a ha
+            refine ⟨absK(inner(e(a), v)), (vR with a, ha), ?_⟩
+            unfold relates
+            apply tkL2amAbsCoords.membership.backward
+            exact ⟨a, ha, rfl⟩
+      refine ⟨(functionSpace.mem_iff.backward with fun), ?_⟩
+      intros j hj
+      have edge : relates(tkL2amAbsCoords(absK, inner, e, v, n), j, absK(inner(e(j), v))) by
+        unfold relates
+        apply tkL2amAbsCoords.membership.backward
+        exact ⟨j, hj, rfl⟩
+      exact FunctionBetween.apply_value with fun, hj, edge
+
+    obtain ⟨xF, xV⟩ := tkL2amAbsCoordsFacts
+    obtain ⟨yF, yV⟩ := tkL2amImageNormsFacts
+    obtain ⟨cv, cvV⟩ := tkL2am.coords.facts at V, K, absK, conj, ofReal, inner, norm, e, v, n with space,
+      orthonormal, hv
+    have cvFun := functionSpace.mem_iff.forward with cv
+    have ex := OrthonormalBasis.expansion at V, K, absK, conj, ofReal, inner, norm, e, v, n with space, basis, hv
+    unfold orthogonalProjection at ex
+    have same : groupFiniteSum(Module.additive(V), n, expansionTerms(V, inner, e, v)) = groupFiniteSum(Module.additive(V), n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), e)) by
+      apply groupFiniteSum.congr
+      intros i hi
+      have iNat := natural.member at n with hi
+      have iN : i ∈ ℕ by exact iNat
+      rw [(expansionTerms.apply at V, inner, e, v, i with iN), (tkL2amCombTerms.apply at V, tkL2amCoords(inner, e, v, n), e, i with iN),
+        (cvV with i, hi)]
+    rw same at ex
+    have abelianV := Module.additive.abelian_group at V, K with mod
+    have wV : ∀ j ∈ n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), e)(j) ∈ Module.carrier(V) ∧ tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), e)(j) = Module.smul(V)(tkL2amCoords(inner, e, v, n)(j), e(j)) by
+      intros j hj
+      have jNat := natural.member at n with hj
+      have jN : j ∈ ℕ by exact jNat
+      have value := tkL2amCombTerms.apply at V, tkL2amCoords(inner, e, v, n), e, j with jN
+      refine ⟨?_, value⟩
+      rw value
+      have cj := FunctionBetween.apply_closed with cvFun, hj
+      exact Module.smul_mem at K, V, tkL2amCoords(inner, e, v, n)(j), e(j) with ringV, mod, cj, (vals with j, hj)
+    have w2V : ∀ j ∈ n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e))(j) ∈ Module.carrier(V) ∧ tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e))(j) = Module.smul(V)(tkL2amCoords(inner, e, v, n)(j), T(e(j))) by
+      intros j hj
+      have jNat := natural.member at n with hj
+      have jN : j ∈ ℕ by exact jNat
+      have value := tkL2amCombTerms.apply at V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e), j with jN
+      rw (tkL2amImageFamily.apply at T, e, j with jN) at value
+      refine ⟨?_, value⟩
+      rw value
+      have cj := FunctionBetween.apply_closed with cvFun, hj
+      exact Module.smul_mem at K, V, tkL2amCoords(inner, e, v, n)(j), T(e(j)) with ringV, mod, cj, (Tin with e(j), (vals with j, hj))
+    have wA : ∀ j ∈ n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), e)(j) ∈ Group.carrier(Module.additive(V)) by
+      intros j hj
+      rw Module.additive.carrier
+      exact (wV with j, hj).left
+    have closedT : ∀ a ∈ Group.carrier(Module.additive(V)), T(a) ∈ Group.carrier(Module.additive(V)) by
+      intros a ha
+      rw Module.additive.carrier at ha
+      rw Module.additive.carrier
+      exact Tin with a, ha
+    have addT : ∀ a ∈ Group.carrier(Module.additive(V)), ∀ b ∈ Group.carrier(Module.additive(V)),
+        T(Group.mul(Module.additive(V))(a, b)) = Group.mul(Module.additive(V))(T(a), T(b)) by
+      intros a ha b hb
+      rw Module.additive.carrier at ha
+      rw Module.additive.carrier at hb
+      rw Module.additive.mul
+      exact Tadd with a, ha, b, hb
+    have unitT : T(Group.one(Module.additive(V))) = Group.one(Module.additive(V)) by
+      rw Module.additive.one
+      exact LinearMap.map_zero at K, V, V, T with ring, mod, mod, linear
+    have compT : ∀ j ∈ n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e))(j) = T(tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), e)(j)) by
+      intros j hj
+      have cj := FunctionBetween.apply_closed with cvFun, hj
+      have a1 := w2V with j, hj
+      have a2 := wV with j, hj
+      rw [a1.right, a2.right]
+      rw (Tsmul with tkL2amCoords(inner, e, v, n)(j), cj, e(j), (vals with j, hj))
+    have mapped := tkL2am.groupFiniteSum.map_additive at T, Module.additive(V), Module.additive(V), tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), e), tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e)), n
+      with abelianV, abelianV, closedT, addT, unitT, wA, compT
+    rw ← ex at mapped
+    rw mapped
+    have w2A : ∀ j ∈ n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e))(j) ∈ Group.carrier(Module.additive(V)) by
+      intros j hj
+      rw Module.additive.carrier
+      exact (w2V with j, hj).left
+    have normsEq : ∀ j ∈ n, tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n))(j) = norm(tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e))(j)) by
+      intros j hj
+      have jNat := natural.member at n with hj
+      have jN : j ∈ ℕ by exact jNat
+      have cj := FunctionBetween.apply_closed with cvFun, hj
+      have a1 := w2V with j, hj
+      rw [(tkL2amPairProd.apply at tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n), j with jN), (xV with j, hj), (yV with j, hj), a1.right,
+        (smulNorm with tkL2amCoords(inner, e, v, n)(j), cj, T(e(j)), (Tin with e(j), (vals with j, hj))), (cvV with j, hj)]
+    have sumLe := IsNorm.sum_le at Module.additive(V), norm, n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e)), tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n)) with normedV, finN, w2A, normsEq
+    have prodXY : ∀ j ∈ n, tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n))(j) = R[tkL2amAbsCoords(absK, inner, e, v, n)(j) * tkL2amImageNorms(norm, T, e, n)(j)] by
+      intros j hj
+      have jNat := natural.member at n with hj
+      have jN : j ∈ ℕ by exact jNat
+      exact tkL2amPairProd.apply at tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n), j with jN
+    have prodXX : ∀ j ∈ n, tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amAbsCoords(absK, inner, e, v, n))(j) = R[tkL2amAbsCoords(absK, inner, e, v, n)(j) * tkL2amAbsCoords(absK, inner, e, v, n)(j)] by
+      intros j hj
+      have jNat := natural.member at n with hj
+      have jN : j ∈ ℕ by exact jNat
+      exact tkL2amPairProd.apply at tkL2amAbsCoords(absK, inner, e, v, n), tkL2amAbsCoords(absK, inner, e, v, n), j with jN
+    have prodYY : ∀ j ∈ n, tkL2amPairProd(tkL2amImageNorms(norm, T, e, n), tkL2amImageNorms(norm, T, e, n))(j) = R[tkL2amImageNorms(norm, T, e, n)(j) * tkL2amImageNorms(norm, T, e, n)(j)] by
+      intros j hj
+      have jNat := natural.member at n with hj
+      have jN : j ∈ ℕ by exact jNat
+      exact tkL2amPairProd.apply at tkL2amImageNorms(norm, T, e, n), tkL2amImageNorms(norm, T, e, n), j with jN
+    have cs := tkL2am.realFiniteSum.cauchy_schwarz at tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n), tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n)), tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amAbsCoords(absK, inner, e, v, n)), tkL2amPairProd(tkL2amImageNorms(norm, T, e, n), tkL2amImageNorms(norm, T, e, n)), n
+      with xF, yF, prodXY, prodXX, prodYY
+    have parsTerms : ∀ j ∈ n, tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amAbsCoords(absK, inner, e, v, n))(j) = R[absK(inner(e(j), v)) * absK(inner(e(j), v))] by
+      intros j hj
+      rw [(prodXX with j, hj), (xV with j, hj)]
+    have pars := OrthonormalBasis.parseval at V, K, absK, conj, ofReal, inner, norm, e, v, tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amAbsCoords(absK, inner, e, v, n)), n
+      with space, basis, hv, parsTerms
+    have yyEq : realFiniteSum(tkL2amPairProd(tkL2amImageNorms(norm, T, e, n), tkL2amImageNorms(norm, T, e, n)), n) = realFiniteSum(u, n) by
+      unfold realFiniteSum
+      apply groupFiniteSum.congr
+      intros j hj
+      rw [(prodYY with j, hj), (yV with j, hj), (terms with j, hj)]
+    rw [← pars, yyEq] at cs
+    have nInV : groupFiniteSum(Module.additive(V), n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e))) ∈ Module.carrier(V) by
+      have m := groupFiniteSum.member at Module.additive(V), n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e)) with abelianV, finN, w2A
+      rw Module.additive.carrier at m
+      exact m
+    obtain ⟨nvNn, _⟩ := normEq with v, hv
+    obtain ⟨nsNn, _⟩ := normEq with groupFiniteSum(Module.additive(V), n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e))), nInV
+    have nvT : Real(norm(v)) by exact (FunctionBetween.apply_closed with normF, hv)
+    have nsT : Real(norm(groupFiniteSum(Module.additive(V), n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e))))) by exact (FunctionBetween.apply_closed with normF, nInV)
+    have pv : ∀ j ∈ n, tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n))(j) ∈ ℝ by
+      intros j hj
+      have xj := FunctionBetween.apply_closed with (functionSpace.mem_iff.forward with xF), hj
+      have yj := FunctionBetween.apply_closed with (functionSpace.mem_iff.forward with yF), hj
+      have xT : Real(tkL2amAbsCoords(absK, inner, e, v, n)(j)) by exact xj
+      have yT : Real(tkL2amImageNorms(norm, T, e, n)(j)) by exact yj
+      rw (prodXY with j, hj)
+      typecheck
+    have aIn := realFiniteSum.real with finN, pv
+    have aT : Real(realFiniteSum(tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n)), n)) by exact aIn
+    have m1 := realLe.mul_right_of_nonnegative at norm(groupFiniteSum(Module.additive(V), n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e)))), realFiniteSum(tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n)), n), norm(groupFiniteSum(Module.additive(V), n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e)))) with sumLe, nsNn
+    have aNn : realZero ≤ realFiniteSum(tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n)), n) by linarith
+    have m2 := realLe.mul_left_of_nonnegative at norm(groupFiniteSum(Module.additive(V), n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e)))), realFiniteSum(tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n)), n), realFiniteSum(tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n)), n) with sumLe, aNn
+    have rhsNn := realLe.mul_left_of_nonnegative at (0:R), norm(v), realSqrt(realFiniteSum(u, n)) with nvNn, sqSN
+    have z0 : R[realSqrt(realFiniteSum(u, n)) * 0] = (0:R) by ring
+    rw z0 at rhsNn
+    have sqEq : R[(realSqrt(realFiniteSum(u, n)) * norm(v)) * (realSqrt(realFiniteSum(u, n)) * norm(v))] = R[(norm(v) * norm(v)) * realFiniteSum(u, n)] by
+      have r : R[(realSqrt(realFiniteSum(u, n)) * norm(v)) * (realSqrt(realFiniteSum(u, n)) * norm(v))] = R[(realSqrt(realFiniteSum(u, n)) * realSqrt(realFiniteSum(u, n))) * (norm(v) * norm(v))] by ring
+      rw [r, sqS]
+      ring
+    have swap : R[norm(groupFiniteSum(Module.additive(V), n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e)))) * realFiniteSum(tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n)), n)] = R[realFiniteSum(tkL2amPairProd(tkL2amAbsCoords(absK, inner, e, v, n), tkL2amImageNorms(norm, T, e, n)), n) * norm(groupFiniteSum(Module.additive(V), n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e))))] by ring
+    have le : R[norm(groupFiniteSum(Module.additive(V), n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e)))) * norm(groupFiniteSum(Module.additive(V), n, tkL2amCombTerms(V, tkL2amCoords(inner, e, v, n), tkL2amImageFamily(T, e))))] ≤ R[(realSqrt(realFiniteSum(u, n)) * norm(v)) * (realSqrt(realFiniteSum(u, n)) * norm(v))] by
+      rw sqEq
+      linarith
+    exact realMulValue.le_of_square_le with nsNn, rhsNn, le
+  have sqIn : realSqrt(realFiniteSum(u, n)) ∈ ℝ by exact sqST
+  have lb : LinearBound(T, V, norm, norm, realSqrt(realFiniteSum(u, n))) by
+    unfold LinearBound
+    exact ⟨sqIn, sqSN, bound⟩
+  have real : ∀ v ∈ Module.carrier(V), norm(v) ∈ ℝ ∧ norm(T(v)) ∈ ℝ by
+    intros v hv
+    exact ⟨(FunctionBetween.apply_closed with normF, hv), (FunctionBetween.apply_closed with normF, (Tin with v, hv))⟩
+  have sel := opNorm.selected at T, V, norm, norm with ⟨realSqrt(realFiniteSum(u, n)), lb⟩, real
+  obtain ⟨mem, prop⟩ := sel
+  obtain ⟨lbO, least⟩ := prop
+  have le := least with realSqrt(realFiniteSum(u, n)), lb
+  have oT : Real(opNorm(T, V, norm, norm)) by exact mem
+  obtain ⟨_, oNn, _⟩ := lbO
+  have leR : opNorm(T, V, norm, norm) ≤ realSqrt(realFiniteSum(u, n)) by exact le
+  have m1 := realLe.mul_right_of_nonnegative at opNorm(T, V, norm, norm), realSqrt(realFiniteSum(u, n)), opNorm(T, V, norm, norm) with leR, oNn
+  have m2 := realLe.mul_left_of_nonnegative at opNorm(T, V, norm, norm), realSqrt(realFiniteSum(u, n)), realSqrt(realFiniteSum(u, n)) with leR, sqSN
+  have swap : R[opNorm(T, V, norm, norm) * realSqrt(realFiniteSum(u, n))] = R[realSqrt(realFiniteSum(u, n)) * opNorm(T, V, norm, norm)] by ring
+  linarith
+
+end TkL2amFrobenius
 
 end InnerProducts
