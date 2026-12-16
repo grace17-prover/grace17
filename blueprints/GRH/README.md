@@ -647,7 +647,7 @@ graph TD
 | GRH.Proof.Columns.ChainValuation | 17 | 13 | 4 |
 | GRH.Proof.Columns.ColumnDefs | 3 | 3 | 0 |
 | GRH.Proof.Columns.JetExponentBound | 48 | 46 | 2 |
-| GRH.Proof.Columns.LocalStatement | 21 | 13 | 8 |
+| GRH.Proof.Columns.LocalStatement | 31 | 24 | 7 |
 | GRH.Proof.Columns.MarkedPrimeType | 1 | 0 | 1 |
 | GRH.Proof.Columns.SizeEstimates | 46 | 45 | 1 |
 | GRH.Proof.Columns.tkC2BudgetArith | 18 | 18 | 0 |
@@ -729,7 +729,7 @@ graph TD
 | GRH.Proof.Heights.Heights | 43 | 43 | 0 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
-| GRH.Proof.Heights.TkL2aeAlgebraic | 6 | 3 | 3 |
+| GRH.Proof.Heights.TkL2aeAlgebraic | 40 | 38 | 2 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.p2yE0Integral | 2 | 2 | 0 |
@@ -825,5 +825,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20203** | **16679** | **3524** |
+| **total** | **20247** | **16725** | **3522** |
 <!-- /blueprint-status -->
