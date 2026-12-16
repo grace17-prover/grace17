@@ -460,9 +460,9 @@ graph TD
 | GRH.EulerMaclaurin | 51 | 51 | 0 |
 | GRH.Exp | 217 | 217 | 0 |
 | GRH.Field.Finite | 165 | 161 | 4 |
-| GRH.Field.Galois | 220 | 210 | 10 |
+| GRH.Field.Galois | 219 | 210 | 9 |
 | GRH.Field.InfiniteGalois | 29 | 21 | 8 |
-| GRH.Field.PrimitiveElement | 13 | 13 | 0 |
+| GRH.Field.PrimitiveElement | 37 | 37 | 0 |
 | GRH.Fourier.Euclidean | 26 | 0 | 26 |
 | GRH.Fourier.FiniteAbelian | 30 | 6 | 24 |
 | GRH.Fourier.Torus | 21 | 0 | 21 |
@@ -505,9 +505,10 @@ graph TD
 | GRH.General.Groups.ArtinDefs | 18 | 0 | 18 |
 | GRH.General.Groups.CompactMean | 14 | 0 | 14 |
 | GRH.General.Groups.ExponentElement | 9 | 9 | 0 |
+| GRH.General.Groups.FiniteOrderEigen | 22 | 22 | 0 |
 | GRH.General.Groups.ResidualIrreducibility | 1 | 0 | 1 |
 | GRH.General.Groups.ValuationPair | 22 | 0 | 22 |
-| GRH.General.Groups.VirtualCharacters | 25 | 0 | 25 |
+| GRH.General.Groups.VirtualCharacters | 67 | 45 | 22 |
 | GRH.General.LinearAlgebra.AdelicRingDefs | 34 | 0 | 34 |
 | GRH.General.LinearAlgebra.BlockDeterminant | 96 | 96 | 0 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
@@ -531,7 +532,7 @@ graph TD
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
 | GRH.General.NumberTheory.QuadCyclotomicGalois | 45 | 45 | 0 |
-| GRH.General.NumberTheory.QuadField | 20 | 7 | 13 |
+| GRH.General.NumberTheory.QuadField | 30 | 20 | 10 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ReducedForms | 5 | 5 | 0 |
 | GRH.General.NumberTheory.SplitArith | 1 | 1 | 0 |
@@ -827,5 +828,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20332** | **16815** | **3517** |
+| **total** | **20429** | **16919** | **3510** |
 <!-- /blueprint-status -->
