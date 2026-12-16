@@ -35,6 +35,7 @@
 
 module GRH.General.NumberTheory.QuadField
 import GRH.CM.Lattice
+import GRH.General.LinearAlgebra.PairBasis
 
 section QuadField
 notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
@@ -1347,21 +1348,20 @@ proof
     typecheck
   have conjS := tkL1ag.qf.sqrtNegD.conj at d
   have pC : ℂ[ratCastMap(complexRing)(b) * sqrtNegD(d)] ∈ complexCarrier by typecheck
-  have value : complexConj(x) = ℂ[ratCastMap(complexRing)(a) + ratCastMap(complexRing)(Ring.neg(rationalRing)(b)) * sqrtNegD(d)]
+  have value : complexConj(x) = complexAdd(csGERatComplex(a), complexMul(csGERatComplex(Ring.neg(rationalRing)(b)), sqrtNegD(d)))
     rw xEq
     unfold csGERatComplex
     rw (complexConj.add at ratCastMap(complexRing)(a), ℂ[ratCastMap(complexRing)(b) * sqrtNegD(d)] with aC, pC)
     rw (complexConj.mul at ratCastMap(complexRing)(b), sqrtNegD(d) with bC, sC)
     rw [fa, fb, conjS, nb]
     ring
+  have nbC := FunctionBetween.apply_closed with rfn, nbR
   have cC : complexConj(x) ∈ complexCarrier
     rw value
+    unfold csGERatComplex
     typecheck
   unfold quadFieldCarrier
-  simp
-  refine ⟨cC, a, aQ, Ring.neg(rationalRing)(b), nbR, ?_⟩
-  unfold csGERatComplex
-  exact value
+  exact ⟨cC, a, aQ, Ring.neg(rationalRing)(b), nbR, value⟩
 
 -- Helper: complex conjugation restricted to K.
 defgraph tkL1anConjK (d : Nat) (x ∈ quadFieldCarrier(d)) : quadFieldCarrier(d) :=
@@ -1453,6 +1453,7 @@ proof
     rw [bEq, mEq, rEq]
     refine ⟨alg, alg, rfl, hom, ?_⟩
     intros a ha
+    rw bEq at ha
     have ca := compose.apply at tkL1anConjK(d), intCastMap(quadField(d)), Ring.carrier(integerRing), Ring.carrier(quadField(d)), Ring.carrier(quadField(d)), a with intFn, conjFn, ha
     rw u at ca
     symm
@@ -1485,7 +1486,12 @@ proof
     rw [mC, nC, zEq]
     unfold intComplex
     rw realInt.class
-    rw complexOfReal.sub
+    unfold realSubValue
+    rw [complexOfReal.add, complexOfReal.neg]
+    have mR := complexOfReal.mem at realNat(m)
+    have nR := complexOfReal.mem at realNat(n)
+    rw ← complexRing.carrierOf at mR
+    rw ← complexRing.carrierOf at nR
     rw Ring.sub.value
     rw [complexRing.addOf, complexRing.negOf]
   have vC : intComplex(z) ∈ complexCarrier
@@ -1575,7 +1581,6 @@ proof
       unfold intComplex
       typecheck
     unfold tkL1anRatComplexes
-    simp
     refine ⟨zC, intCastMap(rationalRing)(z), qz, ?_⟩
     unfold csGERatComplex
     symm
@@ -1607,7 +1612,6 @@ proof
     have pC : ℂ[u * v] ∈ complexCarrier by typecheck
     refine ⟨?_, ?_⟩
     . unfold tkL1anRatComplexes
-      simp
       refine ⟨sC, call2(Ring.add(rationalRing), a, b), sumR, ?_⟩
       unfold csGERatComplex
       rw ma
@@ -1615,7 +1619,6 @@ proof
       unfold csGERatComplex at vEq
       rw [uEq, vEq]
     . unfold tkL1anRatComplexes
-      simp
       refine ⟨pC, call2(Ring.mul(rationalRing), a, b), prodR, ?_⟩
       unfold csGERatComplex
       rw mm
@@ -1634,9 +1637,12 @@ proof
     rw cQ at nR
     have mn := RingHom.map_neg at ratCastMap(complexRing), rationalRing, complexRing, a with rh, aR
     rw complexRing.negOf at mn
-    have nC : ℂ[-u] ∈ complexCarrier by typecheck
+    have nC : ℂ[-u] ∈ complexCarrier
+      rw uEq
+      unfold csGERatComplex
+      rw ← mn
+      exact FunctionBetween.apply_closed with rfn, nR
     unfold tkL1anRatComplexes
-    simp
     refine ⟨nC, Ring.neg(rationalRing)(a), nR, ?_⟩
     unfold csGERatComplex
     rw mn
@@ -1658,6 +1664,621 @@ proof
   have r := tkL1an.qf.rational_integer at d
   rw wEq
   exact r with q, qQ, integral
+
+-- Helpers: z ↦ intComplex(z) is multiplicative and injective.
+theorem tkL1an.qf.int_complex_mul (m n : Integer)
+  shows intComplex(integerMulValue(m, n)) = ℂ[intComplex(m) * intComplex(n)]
+proof
+  unfold intComplex
+  rw realInt.mul
+  rw complexOfReal.mul
+
+theorem tkL1an.qf.int_complex_injective (m n : Integer)
+  requires equal : intComplex(m) = intComplex(n)
+  shows m = n
+proof
+  unfold intComplex at equal
+  have r := complexOfReal.injective with equal
+  exact realInt.injective with r
+
+-- Helper (the integers of K lie in ℤ + ℤc₀): for x = a + b√−d integral,
+-- x − x̄ = 2b√−d is integral, so t = 2bd and k = 4b²d are integers with
+-- t² = dk; d prime divides t, so 2b = u is an integer, and
+-- x − uc₀ = a − b is a rational integer of K.
+theorem tkL1an.qf.integers_subset (d : Nat)
+  requires prime : Prime(d)
+  requires mod4 : d % 4 = (3:N)
+  shows ringOfIntegers(quadField(d)) ⊆ quadIntegers(d)
+proof
+  obtain ⟨zO, oO, negO, addO, mulO, OT⟩ := tkL1am.qf.integers_closed at d
+  have conjO := tkL1an.qf.conj_integral at d
+  have sO := sqrtNegD.integral at d
+  obtain ⟨ratInt, ratClosed, ratNeg⟩ := tkL1an.qf.rat_closed
+  have ratToInt := tkL1an.qf.rat_integer at d
+  have subQ := tkL1am.qf.quadIntegers_subset at d with mod4
+  obtain ⟨_, twoω, _⟩ := tkL1ag.qf.quadGen.two_mul at d
+  have ωC : quadGen(d) ∈ complexCarrier
+    obtain ⟨m, _⟩ := tkL1ag.qf.quadGen.two_mul at d
+    exact m
+  have sq := sqrtNegD.sq at d
+  have conjS := tkL1ag.qf.sqrtNegD.conj at d
+  have sC : sqrtNegD(d) ∈ complexCarrier
+    unfold sqrtNegD
+    typecheck
+  have cField := complexRing.field
+  have cZero := tkF.complexRing.char_zero
+  have conjHom := tkF.complexConj.ring_hom
+  have rh := ratCastMap.ring_hom at complexRing with cField, cZero
+  have rh0 := rh
+  obtain ⟨_, _, rfn, _⟩ := rh0
+  have cQ : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+  rw [cQ, complexRing.carrierOf] at rfn
+  intros x hx
+  have xT := OT with x, hx
+  have xT0 := xT
+  unfold quadFieldCarrier at xT0
+  simp at xT0
+  obtain ⟨xC, a, aQ, b, bQ, xEq⟩ := xT0
+  have αC := FunctionBetween.apply_closed with rfn, aQ
+  have βC := FunctionBetween.apply_closed with rfn, bQ
+  have αR : csGERatComplex(a) ∈ tkL1anRatComplexes
+    unfold tkL1anRatComplexes
+    refine ⟨?_, a, aQ, rfl⟩
+    unfold csGERatComplex
+    exact αC
+  have βR : csGERatComplex(b) ∈ tkL1anRatComplexes
+    unfold tkL1anRatComplexes
+    refine ⟨?_, b, bQ, rfl⟩
+    unfold csGERatComplex
+    exact βC
+  have αC2 : csGERatComplex(a) ∈ complexCarrier
+    unfold csGERatComplex
+    exact αC
+  have βC2 : csGERatComplex(b) ∈ complexCarrier
+    unfold csGERatComplex
+    exact βC
+  have fa := ratCastMap.comp_hom at complexRing, complexRing, complexConj, a with cField, cField, cZero, conjHom, aQ
+  have fb := ratCastMap.comp_hom at complexRing, complexRing, complexConj, b with cField, cField, cZero, conjHom, bQ
+  have pC : ℂ[csGERatComplex(b) * sqrtNegD(d)] ∈ complexCarrier by typecheck
+  have conjX : complexConj(x) = ℂ[csGERatComplex(a) - csGERatComplex(b) * sqrtNegD(d)]
+    rw xEq
+    rw (complexConj.add at csGERatComplex(a), ℂ[csGERatComplex(b) * sqrtNegD(d)] with αC2, pC)
+    rw (complexConj.mul at csGERatComplex(b), sqrtNegD(d) with βC2, sC)
+    unfold csGERatComplex
+    rw [fa, fb, conjS]
+    ring
+  have xbO := conjO with x, hx
+  rw conjX at xbO
+  -- d as a complex number
+  have dZ : integerOfNat(d) ∈ ℤ by typecheck
+  have dEq : intComplex(integerOfNat(d)) = complexOfReal(realNat(d))
+    unfold intComplex
+    rw realInt.nat
+  have dR := ratInt with integerOfNat(d), dZ
+  rw dEq at dR
+  have dC := complexOfReal.mem at realNat(d)
+  -- w₁ = −√−d (x − x̄) = 2bd
+  have negX := negO with ℂ[csGERatComplex(a) - csGERatComplex(b) * sqrtNegD(d)], xbO
+  have diffO := addO with x, hx, ℂ[-(csGERatComplex(a) - csGERatComplex(b) * sqrtNegD(d))], negX
+  have prodO := mulO with sqrtNegD(d), sO, ℂ[x + -(csGERatComplex(a) - csGERatComplex(b) * sqrtNegD(d))], diffO
+  have w1O := negO with ℂ[sqrtNegD(d) * (x + -(csGERatComplex(a) - csGERatComplex(b) * sqrtNegD(d)))], prodO
+  have w1Eq : ℂ[-(sqrtNegD(d) * (x + -(csGERatComplex(a) - csGERatComplex(b) * sqrtNegD(d))))] =
+      ℂ[(csGERatComplex(b) + csGERatComplex(b)) * complexOfReal(realNat(d))]
+    rw xEq
+    linear_combination (-(csGERatComplex(b) + csGERatComplex(b))) * sq
+  rw w1Eq at w1O
+  sorry
+
+-- Section: The trace of K over ℚ
+-- Helper: the rational number q in K is the complex number q.
+theorem tkL1an.qf.ratCast_K (d : Nat)
+  shows ∀ q ∈ ℚ, ratCastMap(quadField(d))(q) = csGERatComplex(q) ∧
+    csGERatComplex(q) ∈ quadFieldCarrier(d)
+proof
+  intros q hq
+  obtain ⟨nf, _, _⟩ := quadField.number_field at d
+  have nfCopy := nf
+  obtain ⟨field, cz, _⟩ := nfCopy
+  obtain ⟨sub, commK, cE, _, _, _⟩ := tkL1am.qf.parts at d
+  have cc := complexRing.comm_ring
+  have cField := complexRing.field
+  have incl := Subring.inclusion at complexRing, quadFieldCarrier(d) with cc, sub
+  have inclK : RingHom(identity(quadFieldCarrier(d)), quadField(d), complexRing)
+    unfold quadField
+    exact incl
+  have ch := ratCastMap.comp_hom at quadField(d), complexRing, identity(quadFieldCarrier(d)), q with field, cField, cz, inclK, hq
+  have rh := ratCastMap.ring_hom at quadField(d) with field, cz
+  have rh0 := rh
+  obtain ⟨_, _, rfn, _⟩ := rh0
+  have cQ : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+  rw [cQ, cE] at rfn
+  have rK := FunctionBetween.apply_closed with rfn, hq
+  rw (identity.apply at ratCastMap(quadField(d))(q), quadFieldCarrier(d) with rK) at ch
+  have e : ratCastMap(quadField(d))(q) = csGERatComplex(q)
+    unfold csGERatComplex
+    exact ch
+  rw e at rK
+  exact ⟨e, rK⟩
+
+-- Helper: K as a ℚ-algebra and a ℚ-module, with the operations of ℂ.
+theorem tkL1an.qf.rat_algebra (d : Nat)
+  shows FiniteFreeAlgebra(rationalAlgebra(quadField(d))) ∧
+    Algebra.base(rationalAlgebra(quadField(d))) = rationalRing ∧
+    algebraCarrier(rationalAlgebra(quadField(d))) = quadFieldCarrier(d) ∧
+    Module(algebraModule(rationalAlgebra(quadField(d))), rationalRing) ∧
+    Module.carrier(algebraModule(rationalAlgebra(quadField(d)))) = quadFieldCarrier(d) ∧
+    Module.zero(algebraModule(rationalAlgebra(quadField(d)))) = complexZero ∧
+    (∀ x ∈ quadFieldCarrier(d), ∀ y ∈ quadFieldCarrier(d),
+      call2(Module.add(algebraModule(rationalAlgebra(quadField(d)))), x, y) = complexAdd(x, y) ∧
+      call2(Ring.mul(Algebra.ring(rationalAlgebra(quadField(d)))), x, y) = complexMul(x, y)) ∧
+    (∀ r ∈ ℚ, ∀ x ∈ quadFieldCarrier(d),
+      call2(Module.smul(algebraModule(rationalAlgebra(quadField(d)))), r, x) =
+        complexMul(csGERatComplex(r), x))
+proof
+  obtain ⟨nf, _, _⟩ := quadField.number_field at d
+  have nfCopy := nf
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨sub, commK, cE, zeroE, _, ops⟩ := tkL1am.qf.parts at d
+  have ff := tkL1e.rationalAlgebra.finite_free at quadField(d) with field, nf
+  have ff0 := ff
+  obtain ⟨alg, _⟩ := ff0
+  have bEq : Algebra.base(rationalAlgebra(quadField(d))) = rationalRing by simp [rationalAlgebra, Algebra.mk.base]
+  have rEq : Algebra.ring(rationalAlgebra(quadField(d))) = quadField(d) by simp [rationalAlgebra, Algebra.mk.ring]
+  have mEq : Algebra.map(rationalAlgebra(quadField(d))) = ratCastMap(quadField(d)) by simp [rationalAlgebra, Algebra.mk.map]
+  have caEq : algebraCarrier(rationalAlgebra(quadField(d))) = quadFieldCarrier(d)
+    unfold algebraCarrier
+    rw [rEq, cE]
+  have modA := algebraModule.module_of at rationalAlgebra(quadField(d)) with alg
+  rw bEq at modA
+  have mcEq := algebraModule.carrier_eq at rationalAlgebra(quadField(d))
+  rw caEq at mcEq
+  have mzEq : Module.zero(algebraModule(rationalAlgebra(quadField(d)))) = complexZero
+    have z : Module.zero(algebraModule(rationalAlgebra(quadField(d)))) = Ring.zero(Algebra.ring(rationalAlgebra(quadField(d))))
+      unfold algebraModule
+      module_projections
+    rw [z, rEq, zeroE]
+  have addE := algebraModule.add_eq at rationalAlgebra(quadField(d))
+  have rc := tkL1an.qf.ratCast_K at d
+  refine ⟨ff, bEq, caEq, modA, mcEq, mzEq, ?_, ?_⟩
+  . intros x hx y hy
+    obtain ⟨a1, m1⟩ := ops with x, hx, y, hy
+    rw [addE, rEq]
+    exact ⟨a1, m1⟩
+  . intros r hr x hx
+    have hrB : r ∈ Ring.carrier(Algebra.base(rationalAlgebra(quadField(d))))
+      rw bEq
+      have cQ : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+      rw cQ
+      exact hr
+    have hxA : x ∈ algebraCarrier(rationalAlgebra(quadField(d)))
+      rw caEq
+      exact hx
+    have sv := algebraModule.smul_value at rationalAlgebra(quadField(d)), r, x with alg, hrB, hxA
+    rw [sv, mEq, rEq]
+    obtain ⟨rEq2, rIn⟩ := rc with r, hr
+    rw rEq2
+    obtain ⟨_, m2⟩ := ops with csGERatComplex(r), rIn, x, hx
+    exact m2
+
+-- Helper: q ↦ q in ℂ is injective on ℚ.
+theorem tkL1an.qf.rat_inj
+  shows ∀ a ∈ ℚ, ∀ b ∈ ℚ, csGERatComplex(a) = csGERatComplex(b) → a = b
+proof
+  intros a aQ b bQ same
+  have cField := complexRing.field
+  have cZero := tkF.complexRing.char_zero
+  have inj := ratCastMap.injective at complexRing with cField, cZero
+  obtain ⟨fn, injP⟩ := inj
+  have ra := FunctionBetween.relates_apply with fn, aQ
+  have rb := FunctionBetween.relates_apply with fn, bQ
+  unfold csGERatComplex at same
+  rw same at ra
+  have bC := FunctionBetween.apply_closed with fn, bQ
+  exact injP with a, aQ, b, bQ, ratCastMap(complexRing)(b), bC, ra, rb
+
+-- Helper: the index set {1, √−d} and the family 1, √−d of K.
+def tkL1anIndex (d : Nat) : Set := {complexOne} ∪ {sqrtNegD(d)}
+
+defgraph tkL1anBasisVec (d : Nat) (i ∈ tkL1anIndex(d)) : quadFieldCarrier(d) := i
+proof
+  obtain ⟨sub, _, _, _, _, _⟩ := tkL1am.qf.parts at d
+  have subC := sub
+  obtain ⟨_, _, oIn, _, _, _⟩ := subC
+  rw complexRing.oneOf at oIn
+  obtain ⟨_, _, sIn⟩ := quadField.number_field at d
+  have split : i ∈ {complexOne} ∨ i ∈ {sqrtNegD(d)}
+    unfold tkL1anIndex at member
+    simp at member
+    exact member
+  cases split with left | right
+  . have e := singleton.membership.forward with left
+    rw e
+    exact oIn
+  . have e := singleton.membership.forward with right
+    rw e
+    exact sIn
+
+-- Helper: 1, √−d is a basis of K over ℚ (for d ≠ 0).
+theorem tkL1an.qf.basis (d : Nat)
+  requires nonzero : d ≠ 0
+  shows complexOne ≠ sqrtNegD(d) ∧
+    ModuleBasis(algebraModule(rationalAlgebra(quadField(d))), Algebra.base(rationalAlgebra(quadField(d))),
+      tkL1anIndex(d), tkL1anBasisVec(d)) ∧
+    tkL1anBasisVec(d)(complexOne) = complexOne ∧ tkL1anBasisVec(d)(sqrtNegD(d)) = sqrtNegD(d)
+proof
+  obtain ⟨ff, bEq, caEq, modA, mcEq, mzEq, opsA, smulA⟩ := tkL1an.qf.rat_algebra at d
+  have sq := sqrtNegD.sq at d
+  have sC : sqrtNegD(d) ∈ complexCarrier
+    unfold sqrtNegD
+    typecheck
+  have dC := complexOfReal.mem at realNat(d)
+  have dPos := realNat.positive at d with nonzero
+  have dNz : complexOfReal(realNat(d)) ≠ complexZero
+    intro h
+    rw ← complexOfReal.zero at h
+    have same := complexOfReal.injective with h
+    linarith
+  have distinct : complexOne ≠ sqrtNegD(d)
+    intro h
+    have one2 : ℂ[1 * 1] = ℂ[-complexOfReal(realNat(d))]
+      rw h
+      exact sq
+    have dEq : complexOfReal(realNat(d)) = ℂ[-1]
+      linear_combination (-1) * one2
+    have dN := complexOfReal.neg at realOne
+    rw complexOfReal.one at dN
+    rw ← dN at dEq
+    have same := complexOfReal.injective with dEq
+    linarith
+  have oneI : complexOne ∈ tkL1anIndex(d)
+    unfold tkL1anIndex
+    simp
+  have sI : sqrtNegD(d) ∈ tkL1anIndex(d)
+    unfold tkL1anIndex
+    simp
+  have v1 := tkL1anBasisVec.value at d, complexOne with oneI
+  have vs := tkL1anBasisVec.value at d, sqrtNegD(d) with sI
+  have vF := tkL1anBasisVec.function at d
+  rw ← mcEq at vF
+  have cQ : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+  have cc := complexRing.comm_ring
+  have cField := complexRing.field
+  have cZero := tkF.complexRing.char_zero
+  have conjHom := tkF.complexConj.ring_hom
+  have rh := ratCastMap.ring_hom at complexRing with cField, cZero
+  have rh0 := rh
+  obtain ⟨_, _, rfn, r0, _⟩ := rh0
+  rw [cQ, complexRing.carrierOf] at rfn
+  have inj := ratCastMap.injective at complexRing with cField, cZero
+  have qf := rationalRing.field
+  have qField := qf.left
+  have qComm := Field.to_comm_ring at rationalRing with qField
+  have conjS := tkL1ag.qf.sqrtNegD.conj at d
+  obtain ⟨sub, _, _, _, oneE, _⟩ := tkL1am.qf.parts at d
+  have subC := sub
+  obtain ⟨_, _, oIn, _, _, _⟩ := subC
+  rw complexRing.oneOf at oIn
+  obtain ⟨_, _, sIn⟩ := quadField.number_field at d
+  have mulK : ∀ x ∈ quadFieldCarrier(d), ∀ y ∈ quadFieldCarrier(d), complexMul(x, y) ∈ quadFieldCarrier(d)
+    intros x hx y hy
+    have subC2 := sub
+    obtain ⟨_, _, _, _, _, mulC⟩ := subC2
+    have r := mulC with x, hx, y, hy
+    rw complexRing.mulOf at r
+    exact r
+  have injQ := tkL1an.qf.rat_inj
+  have zeroQ : Ring.zero(rationalRing) ∈ ℚ
+    rw ← cQ
+    typecheck
+  have q0 : csGERatComplex(Ring.zero(rationalRing)) = complexZero
+    unfold csGERatComplex
+    rw r0
+    rw complexRing.zeroOf
+  have basisM : ModuleBasis(algebraModule(rationalAlgebra(quadField(d))), rationalRing, {complexOne} ∪ {sqrtNegD(d)}, tkL1anBasisVec(d))
+    apply ModuleBasis.of_pair at rationalRing, algebraModule(rationalAlgebra(quadField(d))), complexOne, sqrtNegD(d), tkL1anBasisVec(d) with qComm, modA, distinct
+    . unfold tkL1anIndex at vF
+      exact vF
+    . intros a aR b bR zero
+      rw cQ at aR
+      rw cQ at bR
+      rw [v1, vs] at zero
+      rw [(smulA with a, aR, complexOne, oIn), (smulA with b, bR, sqrtNegD(d), sIn)] at zero
+      obtain ⟨qa, _⟩ := tkL1an.qf.ratCast_K at d with a, aR
+      obtain ⟨qb, _⟩ := tkL1an.qf.ratCast_K at d with b, bR
+      have aC := FunctionBetween.apply_closed with rfn, aR
+      have bC := FunctionBetween.apply_closed with rfn, bR
+      have aC2 : csGERatComplex(a) ∈ complexCarrier
+        unfold csGERatComplex
+        exact aC
+      have bC2 : csGERatComplex(b) ∈ complexCarrier
+        unfold csGERatComplex
+        exact bC
+      obtain ⟨_, aK⟩ := tkL1an.qf.ratCast_K at d with a, aR
+      obtain ⟨_, bK⟩ := tkL1an.qf.ratCast_K at d with b, bR
+      have m1 := mulK with csGERatComplex(a), aK, complexOne, oIn
+      have m2 := mulK with csGERatComplex(b), bK, sqrtNegD(d), sIn
+      obtain ⟨addE, _⟩ := opsA with complexMul(csGERatComplex(a), complexOne), m1, complexMul(csGERatComplex(b), sqrtNegD(d)), m2
+      rw [addE, mzEq] at zero
+      have fa := ratCastMap.comp_hom at complexRing, complexRing, complexConj, a with cField, cField, cZero, conjHom, aR
+      have fb := ratCastMap.comp_hom at complexRing, complexRing, complexConj, b with cField, cField, cZero, conjHom, bR
+      have zc : complexConj(ℂ[csGERatComplex(a) * 1 + csGERatComplex(b) * sqrtNegD(d)]) = ℂ[csGERatComplex(a) - csGERatComplex(b) * sqrtNegD(d)]
+        have pC : ℂ[csGERatComplex(b) * sqrtNegD(d)] ∈ complexCarrier by typecheck
+        have p1 : ℂ[csGERatComplex(a) * 1] ∈ complexCarrier by typecheck
+        rw (complexConj.add at ℂ[csGERatComplex(a) * 1], ℂ[csGERatComplex(b) * sqrtNegD(d)] with p1, pC)
+        rw (complexConj.mul at csGERatComplex(a), complexOne with aC2, (complexOne.mem))
+        rw (complexConj.mul at csGERatComplex(b), sqrtNegD(d) with bC2, sC)
+        unfold csGERatComplex
+        rw [fa, fb, conjS]
+        have c1 := RingHom.map_one with conjHom
+        rw complexRing.oneOf at c1
+        rw c1
+        ring
+      have zero2 : complexConj(ℂ[csGERatComplex(a) * 1 + csGERatComplex(b) * sqrtNegD(d)]) = complexZero
+        rw zero
+        have c0 := RingHom.map_zero with conjHom
+        rw complexRing.zeroOf at c0
+        exact c0
+      rw zc at zero2
+      have bz : ℂ[(complexOfReal(realNat(d)) + complexOfReal(realNat(d))) * csGERatComplex(b)] = ℂ[0]
+        linear_combination (-sqrtNegD(d)) * zero + sqrtNegD(d) * zero2 + (csGERatComplex(b) + csGERatComplex(b)) * sq
+      have ddC : ℂ[complexOfReal(realNat(d)) + complexOfReal(realNat(d))] ∈ complexCarrier by typecheck
+      have ddNz : ℂ[complexOfReal(realNat(d)) + complexOfReal(realNat(d))] ≠ ℂ[0]
+        intro h
+        apply dNz
+        linear_combination (1:N) * h
+      have bZero := complexMul.eq_zero_cancel_left with ddC, bC2, ddNz, bz
+      have aZero : csGERatComplex(a) = ℂ[0]
+        linear_combination zero - sqrtNegD(d) * bZero
+      rw ← q0 at aZero
+      rw ← q0 at bZero
+      exact ⟨(injQ with a, aR, Ring.zero(rationalRing), zeroQ, aZero), (injQ with b, bR, Ring.zero(rationalRing), zeroQ, bZero)⟩
+    . intros x hx
+      rw mcEq at hx
+      have hx0 := hx
+      unfold quadFieldCarrier at hx0
+      simp at hx0
+      obtain ⟨xC, a, aQ, b, bQ, xEq⟩ := hx0
+      have aR : a ∈ Ring.carrier(rationalRing)
+        rw cQ
+        exact aQ
+      have bR : b ∈ Ring.carrier(rationalRing)
+        rw cQ
+        exact bQ
+      refine ⟨a, aR, b, bR, ?_⟩
+      rw [v1, vs]
+      obtain ⟨_, aK⟩ := tkL1an.qf.ratCast_K at d with a, aQ
+      obtain ⟨_, bK⟩ := tkL1an.qf.ratCast_K at d with b, bQ
+      rw [(smulA with a, aQ, complexOne, oIn), (smulA with b, bQ, sqrtNegD(d), sIn)]
+      have m1 := mulK with csGERatComplex(a), aK, complexOne, oIn
+      have m2 := mulK with csGERatComplex(b), bK, sqrtNegD(d), sIn
+      obtain ⟨addE, _⟩ := opsA with complexMul(csGERatComplex(a), complexOne), m1, complexMul(csGERatComplex(b), sqrtNegD(d)), m2
+      rw addE
+      rw xEq
+      have aC := FunctionBetween.apply_closed with rfn, aQ
+      have bC := FunctionBetween.apply_closed with rfn, bQ
+      unfold csGERatComplex
+      ring
+  refine ⟨distinct, ?_, v1, vs⟩
+  rw bEq
+  unfold tkL1anIndex
+  exact basisM
+
+-- Helper: the coordinates of y = a·1 + b·√−d in the basis 1, √−d.
+theorem tkL1an.qf.coordinates (d : Nat)
+  requires nonzero : d ≠ 0
+  shows ∀ y ∈ quadFieldCarrier(d), ∀ a ∈ ℚ, ∀ b ∈ ℚ,
+    y = complexAdd(csGERatComplex(a), complexMul(csGERatComplex(b), sqrtNegD(d))) →
+    basisCoordinate(algebraModule(rationalAlgebra(quadField(d))), Algebra.base(rationalAlgebra(quadField(d))),
+      tkL1anIndex(d), tkL1anBasisVec(d), complexOne)(y) = a ∧
+    basisCoordinate(algebraModule(rationalAlgebra(quadField(d))), Algebra.base(rationalAlgebra(quadField(d))),
+      tkL1anIndex(d), tkL1anBasisVec(d), sqrtNegD(d))(y) = b
+proof
+  intros y hy a aQ b bQ yEq
+  obtain ⟨ff, bEq, caEq, modA, mcEq, mzEq, opsA, smulA⟩ := tkL1an.qf.rat_algebra at d
+  obtain ⟨distinct, basis, v1, vs⟩ := tkL1an.qf.basis at d with nonzero
+  rw bEq at basis
+  rw bEq
+  have qf := rationalRing.field
+  have qField := qf.left
+  have qComm := Field.to_comm_ring at rationalRing with qField
+  have cQ : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+  have finI : Finite(tkL1anIndex(d))
+    unfold tkL1anIndex
+    exact Finite.union at {complexOne}, {sqrtNegD(d)} with (Finite.singleton at complexOne), (Finite.singleton at sqrtNegD(d))
+  have yM : y ∈ Module.carrier(algebraModule(rationalAlgebra(quadField(d))))
+    rw mcEq
+    exact hy
+  have values : ∀ i ∈ tkL1anIndex(d), ∀ z ∈ Module.carrier(algebraModule(rationalAlgebra(quadField(d)))),
+      basisCoordinates(algebraModule(rationalAlgebra(quadField(d))), rationalRing, tkL1anIndex(d), tkL1anBasisVec(d), z)(i) ∈ Ring.carrier(rationalRing)
+    intros i hi z hz
+    have sel := basisCoordinates.selected at algebraModule(rationalAlgebra(quadField(d))), rationalRing, tkL1anIndex(d), tkL1anBasisVec(d), z with basis, finI, hz
+    obtain ⟨cIn, _⟩ := sel
+    have cF := functionSpace.mem_iff.forward with cIn
+    exact FunctionBetween.apply_closed with cF, hi
+  have oneI : complexOne ∈ tkL1anIndex(d)
+    unfold tkL1anIndex
+    simp
+  have sI : sqrtNegD(d) ∈ tkL1anIndex(d)
+    unfold tkL1anIndex
+    simp
+  have g1 := basisCoordinate.graph_apply at algebraModule(rationalAlgebra(quadField(d))), rationalRing, tkL1anIndex(d), tkL1anBasisVec(d), complexOne, y with (values with complexOne, oneI), yM
+  have gs := basisCoordinate.graph_apply at algebraModule(rationalAlgebra(quadField(d))), rationalRing, tkL1anIndex(d), tkL1anBasisVec(d), sqrtNegD(d), y with (values with sqrtNegD(d), sI), yM
+  rw [g1, gs]
+  have aR : a ∈ Ring.carrier(rationalRing)
+    rw cQ
+    exact aQ
+  have bR : b ∈ Ring.carrier(rationalRing)
+    rw cQ
+    exact bQ
+  obtain ⟨sub, _, _, _, _, _⟩ := tkL1am.qf.parts at d
+  have subC := sub
+  obtain ⟨_, _, oIn, _, _, mulC⟩ := subC
+  rw complexRing.oneOf at oIn
+  obtain ⟨_, _, sIn⟩ := quadField.number_field at d
+  obtain ⟨_, aK⟩ := tkL1an.qf.ratCast_K at d with a, aQ
+  obtain ⟨_, bK⟩ := tkL1an.qf.ratCast_K at d with b, bQ
+  have m1 := mulC with csGERatComplex(a), aK, complexOne, oIn
+  have m2 := mulC with csGERatComplex(b), bK, sqrtNegD(d), sIn
+  rw complexRing.mulOf at m1
+  rw complexRing.mulOf at m2
+  have shape : y = call2(Module.add(algebraModule(rationalAlgebra(quadField(d)))),
+      call2(Module.smul(algebraModule(rationalAlgebra(quadField(d)))), a, tkL1anBasisVec(d)(complexOne)),
+      call2(Module.smul(algebraModule(rationalAlgebra(quadField(d)))), b, tkL1anBasisVec(d)(sqrtNegD(d))))
+    rw [v1, vs]
+    rw [(smulA with a, aQ, complexOne, oIn), (smulA with b, bQ, sqrtNegD(d), sIn)]
+    obtain ⟨addE, _⟩ := opsA with complexMul(csGERatComplex(a), complexOne), m1, complexMul(csGERatComplex(b), sqrtNegD(d)), m2
+    rw addE
+    rw yEq
+    have aC : csGERatComplex(a) ∈ complexCarrier
+      have subS := sub
+      obtain ⟨subCar, _⟩ := subS
+      rw complexRing.carrierOf at subCar
+      exact subCar with csGERatComplex(a), aK
+    ring
+  have basisU : ModuleBasis(algebraModule(rationalAlgebra(quadField(d))), rationalRing, {complexOne} ∪ {sqrtNegD(d)}, tkL1anBasisVec(d))
+    unfold tkL1anIndex at basis
+    exact basis
+  have pc := basisCoordinates.pair at rationalRing, algebraModule(rationalAlgebra(quadField(d))), complexOne, sqrtNegD(d), tkL1anBasisVec(d), a, b with qComm, modA, distinct, basisU, aR, bR
+  rw ← shape at pc
+  unfold tkL1anIndex
+  exact pc
+
+-- Helper: Tr_{K/ℚ}(a + b√−d) = 2a.
+theorem tkL1an.qf.trace (d : Nat)
+  requires nonzero : d ≠ 0
+  shows ∀ x ∈ quadFieldCarrier(d), ∀ a ∈ ℚ, ∀ b ∈ ℚ,
+    x = complexAdd(csGERatComplex(a), complexMul(csGERatComplex(b), sqrtNegD(d))) →
+    algebraTrace(rationalAlgebra(quadField(d)), x) = call2(Ring.add(rationalRing), a, a)
+proof
+  intros x hx a aQ b bQ xEq
+  obtain ⟨ff, bEq, caEq, modA, mcEq, mzEq, opsA, smulA⟩ := tkL1an.qf.rat_algebra at d
+  obtain ⟨distinct, basis, v1, vs⟩ := tkL1an.qf.basis at d with nonzero
+  have coords := tkL1an.qf.coordinates at d with nonzero
+  have qf := rationalRing.field
+  have qField := qf.left
+  have qComm := Field.to_comm_ring at rationalRing with qField
+  have qRing := CommRing.to_ring with qComm
+  have qParts := CommRing.parts with qComm
+  have cQ : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+  have finI : Finite(tkL1anIndex(d))
+    unfold tkL1anIndex
+    exact Finite.union at {complexOne}, {sqrtNegD(d)} with (Finite.singleton at complexOne), (Finite.singleton at sqrtNegD(d))
+  have oneI : complexOne ∈ tkL1anIndex(d)
+    unfold tkL1anIndex
+    simp
+  have sI : sqrtNegD(d) ∈ tkL1anIndex(d)
+    unfold tkL1anIndex
+    simp
+  have xA : x ∈ algebraCarrier(rationalAlgebra(quadField(d)))
+    rw caEq
+    exact hx
+  obtain ⟨sub, _, _, _, _, _⟩ := tkL1am.qf.parts at d
+  have subC := sub
+  obtain ⟨subCar, _, oIn, _, _, mulC⟩ := subC
+  rw complexRing.oneOf at oIn
+  rw complexRing.carrierOf at subCar
+  obtain ⟨_, _, sIn⟩ := quadField.number_field at d
+  have xC := subCar with x, hx
+  have sq := sqrtNegD.sq at d
+  have tr := algebraTrace.of_basis at rationalAlgebra(quadField(d)), x, tkL1anIndex(d), tkL1anBasisVec(d) with ff, xA, finI, basis
+  obtain ⟨matIn, diag1⟩ := tkL1e.algebraTrace.diag at rationalAlgebra(quadField(d)), x, tkL1anIndex(d), tkL1anBasisVec(d), complexOne with ff, xA, finI, basis, oneI
+  obtain ⟨_, diagS⟩ := tkL1e.algebraTrace.diag at rationalAlgebra(quadField(d)), x, tkL1anIndex(d), tkL1anBasisVec(d), sqrtNegD(d) with ff, xA, finI, basis, sI
+  rw v1 at diag1
+  rw vs at diagS
+  obtain ⟨_, mx1⟩ := opsA with x, hx, complexOne, oIn
+  obtain ⟨_, mxs⟩ := opsA with x, hx, sqrtNegD(d), sIn
+  rw mx1 at diag1
+  rw mxs at diagS
+  -- x · 1 = a + b√−d
+  have y1K := mulC with x, hx, complexOne, oIn
+  rw complexRing.mulOf at y1K
+  have y1Eq : complexMul(x, complexOne) = complexAdd(csGERatComplex(a), complexMul(csGERatComplex(b), sqrtNegD(d)))
+    rw xEq
+    obtain ⟨_, aK⟩ := tkL1an.qf.ratCast_K at d with a, aQ
+    obtain ⟨_, bK⟩ := tkL1an.qf.ratCast_K at d with b, bQ
+    have aC := subCar with csGERatComplex(a), aK
+    have bC := subCar with csGERatComplex(b), bK
+    ring
+  obtain ⟨c1, _⟩ := coords with complexMul(x, complexOne), y1K, a, aQ, b, bQ, y1Eq
+  rw c1 at diag1
+  -- x · √−d = −db + a√−d
+  have cField := complexRing.field
+  have cZero := tkF.complexRing.char_zero
+  have rh := ratCastMap.ring_hom at complexRing with cField, cZero
+  have dZ : integerOfNat(d) ∈ ℤ by typecheck
+  have iHom := intCastMap.ring_hom at rationalRing with qComm
+  have iHom0 := iHom
+  obtain ⟨_, _, ifn, _⟩ := iHom0
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  rw [cZ] at ifn
+  have dq := FunctionBetween.apply_closed with ifn, dZ
+  have dqC : csGERatComplex(intCastMap(rationalRing)(integerOfNat(d))) = complexOfReal(realNat(d))
+    unfold csGERatComplex
+    rw (ratCastMap.of_int at complexRing, integerOfNat(d) with cField, cZero, dZ)
+    rw (tkL1an.qf.int_complex at integerOfNat(d) with dZ)
+    unfold intComplex
+    rw realInt.nat
+  have ndq := Ring.neg_mem at rationalRing, intCastMap(rationalRing)(integerOfNat(d)) with qRing, dq
+  have bR : b ∈ Ring.carrier(rationalRing)
+    rw cQ
+    exact bQ
+  have cR : call2(Ring.mul(rationalRing), Ring.neg(rationalRing)(intCastMap(rationalRing)(integerOfNat(d))), b) ∈ Ring.carrier(rationalRing) by typecheck
+  have mm := RingHom.map_mul at ratCastMap(complexRing), rationalRing, complexRing, Ring.neg(rationalRing)(intCastMap(rationalRing)(integerOfNat(d))), b with rh, ndq, bR
+  have mn := RingHom.map_neg at ratCastMap(complexRing), rationalRing, complexRing, intCastMap(rationalRing)(integerOfNat(d)) with rh, dq
+  rw [complexRing.mulOf] at mm
+  rw [complexRing.negOf] at mn
+  have qc : csGERatComplex(call2(Ring.mul(rationalRing), Ring.neg(rationalRing)(intCastMap(rationalRing)(integerOfNat(d))), b)) =
+      ℂ[-complexOfReal(realNat(d)) * csGERatComplex(b)]
+    unfold csGERatComplex
+    rw [mm, mn]
+    unfold csGERatComplex at dqC
+    rw dqC
+  rw cQ at cR
+  have ysK := mulC with x, hx, sqrtNegD(d), sIn
+  rw complexRing.mulOf at ysK
+  have ysEq : complexMul(x, sqrtNegD(d)) = complexAdd(csGERatComplex(call2(Ring.mul(rationalRing), Ring.neg(rationalRing)(intCastMap(rationalRing)(integerOfNat(d))), b)), complexMul(csGERatComplex(a), sqrtNegD(d)))
+    rw qc
+    rw xEq
+    obtain ⟨_, aK⟩ := tkL1an.qf.ratCast_K at d with a, aQ
+    obtain ⟨_, bK⟩ := tkL1an.qf.ratCast_K at d with b, bQ
+    have aC := subCar with csGERatComplex(a), aK
+    have bC := subCar with csGERatComplex(b), bK
+    have dC := complexOfReal.mem at realNat(d)
+    linear_combination csGERatComplex(b) * sq
+  obtain ⟨_, cs⟩ := coords with complexMul(x, sqrtNegD(d)), ysK, call2(Ring.mul(rationalRing), Ring.neg(rationalRing)(intCastMap(rationalRing)(integerOfNat(d))), b), cR, a, aQ, ysEq
+  rw cs at diagS
+  -- the sum of the two diagonal entries
+  rw tr
+  unfold matTrace
+  rw bEq
+  rw bEq at diag1
+  rw bEq at diagS
+  rw bEq at matIn
+  have wF := matDiag.function_of at rationalRing, tkL1anIndex(d), linearToMatrix(algebraModule(rationalAlgebra(quadField(d))), rationalRing, algebraModule(rationalAlgebra(quadField(d))), tkL1anIndex(d), tkL1anBasisVec(d), tkL1anIndex(d), tkL1anBasisVec(d), algebraMultiplication(rationalAlgebra(quadField(d)), x)) with qComm, matIn
+  have insEq : tkL1anIndex(d) = insert(complexOne, {sqrtNegD(d)})
+    unfold tkL1anIndex
+    unfold insert
+    rfl
+  have wF2 : matDiag(rationalRing, tkL1anIndex(d), linearToMatrix(algebraModule(rationalAlgebra(quadField(d))), rationalRing, algebraModule(rationalAlgebra(quadField(d))), tkL1anIndex(d), tkL1anBasisVec(d), tkL1anIndex(d), tkL1anBasisVec(d), algebraMultiplication(rationalAlgebra(quadField(d)), x))) : insert(complexOne, {sqrtNegD(d)}) → Ring.carrier(rationalRing)
+    rw ← insEq
+    exact wF
+  have fresh : ¬(complexOne ∈ {sqrtNegD(d)})
+    intro h
+    have e := singleton.membership.forward with h
+    exact distinct with e
+  have finS := Finite.singleton at sqrtNegD(d)
+  have sumE := finiteRingSum.insert at {sqrtNegD(d)}, Ring.carrier(rationalRing), Ring.add(rationalRing), Ring.zero(rationalRing), Ring.neg(rationalRing), Ring.mul(rationalRing), Ring.one(rationalRing), matDiag(rationalRing, tkL1anIndex(d), linearToMatrix(algebraModule(rationalAlgebra(quadField(d))), rationalRing, algebraModule(rationalAlgebra(quadField(d))), tkL1anIndex(d), tkL1anBasisVec(d), tkL1anIndex(d), tkL1anBasisVec(d), algebraMultiplication(rationalAlgebra(quadField(d)), x))), complexOne with qParts, finS, wF2, fresh
+  rw ← insEq at sumE
+  rw sumE
+  have subS : {sqrtNegD(d)} ⊆ tkL1anIndex(d)
+    intros z hz
+    have e := singleton.membership.forward with hz
+    rw e
+    exact sI
+  have rF := restrict.domain_function with wF, subS
+  rw (finiteRingSum.singleton at Ring.carrier(rationalRing), Ring.add(rationalRing), Ring.zero(rationalRing), Ring.neg(rationalRing), Ring.mul(rationalRing), Ring.one(rationalRing), restrict(matDiag(rationalRing, tkL1anIndex(d), linearToMatrix(algebraModule(rationalAlgebra(quadField(d))), rationalRing, algebraModule(rationalAlgebra(quadField(d))), tkL1anIndex(d), tkL1anBasisVec(d), tkL1anIndex(d), tkL1anBasisVec(d), algebraMultiplication(rationalAlgebra(quadField(d)), x))), {sqrtNegD(d)}), sqrtNegD(d) with qParts, rF)
+  rw (restrict.domain_apply with wF, subS, (singleton.self at sqrtNegD(d)))
+  rw [diag1, diagS]
 
 -- QuadField.lean, different_eq_span_and_adjoin_c₀: for a prime d ≡ 7
 -- mod 8, the different of K over ℚ is (√−d) = (2c₀ − 1) and ℤ[c₀] is the
