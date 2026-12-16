@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 59 entries.
+Generated from the New.grh audit of the blueprint status commit; 68 entries.
 
 ## GRH.Adelic
 
@@ -26,8 +26,9 @@ Generated from the New.grh audit of the blueprint status commit; 59 entries.
 
 ## GRH.GLn
 
-- sorry.GRH.GLn.Branching.branchingMatrix.exists.417.1
-- sorry.GRH.GLn.Branching.weylLattice.dual_isometry.343.1
+- sorry.GRH.GLn.Branching.branchingMatrix.exists.871.1
+- sorry.GRH.GLn.Branching.l4ae.dual.int_duality_matrix.440.1
+- sorry.GRH.GLn.Branching.l4ae.dual.inverse_gram_equivariance.684.1
 - sorry.GRH.GLn.SchurModule.l4ab.semi.top_standard.4143.1
 
 ## GRH.GaloisRep
@@ -41,6 +42,9 @@ Generated from the New.grh audit of the blueprint status commit; 59 entries.
 - sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.conv_contracts.373.1
 - sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.map.313.1
 - sorry.GRH.General.Groups.VirtualCharacters.IsChar.integral.198.1
+- sorry.GRH.General.NumberTheory.QuadField.quadField.different_and_integers.393.1
+- sorry.GRH.General.NumberTheory.QuadField.quadField.number_field.77.1
+- sorry.GRH.General.NumberTheory.QuadField.sqrtNegD.integral.104.1
 - sorry.GRH.General.PadicPlace.cpField.exists_ringHom_complex.97.1
 - sorry.GRH.General.PadicPlace.padicPlaces.of_closure.85.1
 
@@ -56,6 +60,7 @@ Generated from the New.grh audit of the blueprint status commit; 59 entries.
 ## GRH.NumberField
 
 - sorry.GRH.NumberField.Discriminant.absoluteDifferent.dvd_of_mem_sq.780.1
+- sorry.GRH.NumberField.Discriminant.differentIdeal.tower.728.1
 - sorry.GRH.NumberField.Discriminant.traceDual.fractional.415.1
 - sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.conductor_mem_different.1207.1
 
@@ -118,5 +123,9 @@ Generated from the New.grh audit of the blueprint status commit; 59 entries.
 
 ## GRH.Weil
 
-- sorry.GRH.Weil.Construction2.ThetaFunctional.exists.193.1
-- sorry.GRH.Weil.QuadCycloWeil.l4ad.quadCycloField.different.5092.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.hasSum.215.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.mean_real.500.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.scale_invariant_mean.518.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.series_functional.592.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.series_nonzero.603.1
+- sorry.GRH.Weil.QuadCycloWeil.l4ae.quadCycloField.rel_different.5455.1
