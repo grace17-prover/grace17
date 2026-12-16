@@ -1,0 +1,981 @@
+-- The hermitian spaces Y_j for j < m (helpers p1ad): the finite frame of
+-- the graded lattice basis (p1x.latticeBasis.finite_frame, from the
+-- unimodularity of its Gram matrix over Ô, exists_orthonormal_Ô and a lift
+-- of the residue at the chosen places), the graded frames and the family
+-- j ↦ Y_j (csNWSpacesYOf.exists). Moved here from
+-- GRH.Proof.Trace.GoodIdempotent, unchanged, so that the finite frame can
+-- use GRH.Proof.Trace.p1acLatticeGram and the lattice scale facts of
+-- GRH.Proof.Seesaw.CentralTranslate.
+-- Source: grh-compact/src/New/Trace/GoodIdempotent.lean (Data.exists_spaceY),
+-- New/Seesaw/FramesForY.lean (isUnimodular_gradedLatticeBasis_gram),
+-- New/Seesaw/SpaceOperations.lean (exists_orthonormal_Ô).
+-- Part of the GRH blueprint (layer 5, the argument).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Proof.Trace.p1adSpaceY
+import GRH.Proof.Trace.p1acLatticeGram
+import GRH.Proof.Seesaw.CentralTranslate
+
+section p1adSpaceY
+
+-- Helper (p1ad): congruence composes, for any square matrices x, y:
+-- (xy)ᴴ J (xy) = yᴴ (xᴴ J x) y.
+theorem p1ad.gram.compose (R σ n J x y : Set)
+  requires involution : RingInvolution(σ, R)
+  requires finite : Finite(n)
+  requires hJ : J ∈ matrixSpace(R, n, n)
+  requires hx : x ∈ matrixSpace(R, n, n)
+  requires hy : y ∈ matrixSpace(R, n, n)
+  shows gramMatrix(R, σ, n, n, n, J, matMul(R, n, n, n, x, y), matMul(R, n, n, n, x, y)) =
+    gramMatrix(R, σ, n, n, n, gramMatrix(R, σ, n, n, n, J, x, x), y, y)
+proof
+  have involution0 := involution
+  obtain ⟨ring, _, _⟩ := involution0
+  have cx := conjTranspose.mem_of at R, σ, n, n, x with involution, hx
+  have cy := conjTranspose.mem_of at R, σ, n, n, y with involution, hy
+  have jx := matMul.mem_of at R, n, n, n, J, x with ring, finite, hJ, hx
+  have jxy := matMul.mem_of at R, n, n, n, matMul(R, n, n, n, J, x), y with ring, finite, jx, hy
+  have star := conjTranspose.mul at R, σ, n, n, n, x, y with involution, finite, hx, hy
+  have a1 := matMul.assoc at R, n, n, n, n, J, x, y with ring, finite, finite, hJ, hx, hy
+  have a2 := matMul.assoc at R, n, n, n, n, conjTranspose(R, σ, n, n, y), conjTranspose(R, σ, n, n, x),
+    matMul(R, n, n, n, matMul(R, n, n, n, J, x), y) with ring, finite, finite, cy, cx, jxy
+  have a3 := matMul.assoc at R, n, n, n, n, conjTranspose(R, σ, n, n, x), matMul(R, n, n, n, J, x), y
+    with ring, finite, finite, cx, jx, hy
+  unfold gramMatrix
+  rw [star, ← a1, a2, ← a3]
+
+-- Helper (p1ad): a matrix of GL_n(Ô) in the form intGLOf (integral entries
+-- read as M[i, j]) lies in intGLMatrices (entries read on n × n).
+theorem p1ad.intGLOf.matrices (E n k G : Set)
+  requires member : k ∈ intGLOf(finiteAdeleRing(E), n, finInt(E))
+  requires gram : gramMatrix(finiteAdeleRing(E), finStar(E), n, n, n, G, k, k) = matOne(finiteAdeleRing(E), n)
+  shows k ∈ intGLMatrices(finiteAdeleRing(E), n, finInt(E)) ∧
+    gramMatrix(finiteAdeleRing(E), finStar(E), n, n, n, G, k, k) = matOne(finiteAdeleRing(E), n)
+proof
+  obtain ⟨inv, intK, intI⟩ := intGLOf.membership.forward with member
+  refine ⟨?_, gram⟩
+  apply intGLMatrices.membership.backward
+  refine ⟨inv, ?_⟩
+  intros q hq
+  obtain ⟨_, i, hi, j, hj, shape⟩ := product.membership.forward with hq
+  rw shape
+  unfold csGEAdIntMatrix at intK
+  unfold csGEAdIntMatrix at intI
+  unfold IsIntMatrix at intK
+  unfold IsIntMatrix at intI
+  exact ⟨(intK with i, hi, j, hj), (intI with i, hi, j, hj)⟩
+
+-- Helper (p1ad): for l ∈ GL_n(Ô) with lᴴ G l = 1 and conjugate-apart
+-- places w_i, some k ∈ GL_n(Ô) reduces to 1 at every w_i with kᴴ G k = 1:
+-- k = l r for r ∈ K₀ lifting the residues of l⁻¹ (GoodIdempotent.lean,
+-- Data.exists_spaceY: liftResidue, reduceFamily_liftResidue and
+-- gram_mul_of_gram_eq).
+theorem p1ad.residue.lift (E Φ n ι w G l : Set)
+  requires cmType : CMType(E, Φ)
+  requires finite : Finite(n)
+  requires finiteI : Finite(ι)
+  requires apart : IsConjApart(E, ι, w)
+  requires hG : G ∈ matrixSpace(finiteAdeleRing(E), n, n)
+  requires hl : l ∈ intGLMatrices(finiteAdeleRing(E), n, finInt(E))
+  requires gram : gramMatrix(finiteAdeleRing(E), finStar(E), n, n, n, G, l, l) = matOne(finiteAdeleRing(E), n)
+  shows ∃ k ∈ intGLMatrices(finiteAdeleRing(E), n, finInt(E)),
+    (∀ i ∈ ι, reduceMatrixAt(E, n, w(i), k) = matOne(resField(E, w(i)), n)) ∧
+    gramMatrix(finiteAdeleRing(E), finStar(E), n, n, n, G, k, k) = matOne(finiteAdeleRing(E), n)
+proof
+  have cmCopy := cmType
+  obtain ⟨numberField, _⟩ := cmCopy
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at E with field, numberField
+  have involution := tkL3i.finStar.involution at E, Φ with cmType
+  have apartCopy := apart
+  obtain ⟨wFn, _⟩ := apartCopy
+  have carrierS : Ring.carrier(tkL3kIntRing(E)) = finInt(E)
+    unfold tkL3kIntRing
+    exact subringRing.carrierOf
+  -- integral matrices are matrices over Ô, and conversely
+  have intS : ∀ M ∈ matrixSpace(finiteAdeleRing(E), n, n), (∀ q ∈ n × n, M(q) ∈ finInt(E)) →
+      M ∈ matrixSpace(tkL3kIntRing(E), n, n)
+    intros M hM entries
+    have mFn := matrixSpace.function at finiteAdeleRing(E), n, n, M with hM
+    apply matrixSpace.of_function
+    rw carrierS
+    apply FunctionBetween.codomain_of_values with mFn
+    exact entries
+  have sInt : ∀ M ∈ matrixSpace(tkL3kIntRing(E), n, n), ∀ q ∈ n × n, M(q) ∈ finInt(E)
+    intros M hM q hq
+    have mFn := matrixSpace.function at tkL3kIntRing(E), n, n, M with hM
+    rw carrierS at mFn
+    exact FunctionBetween.apply_closed with mFn, hq
+  obtain ⟨lInv, lEntries⟩ := intGLMatrices.membership.forward with hl
+  obtain ⟨lMat, lUnit⟩ := invertibleMatrices.unit at finiteAdeleRing(E), n, l with commA, finite, lInv
+  have liMat := matInverse.mem at finiteAdeleRing(E), n, l with commA, finite, lMat, lUnit
+  have lRight := matInverse.right_identity at finiteAdeleRing(E), n, l with commA, finite, lMat, lUnit
+  have lS : l ∈ matrixSpace(tkL3kIntRing(E), n, n) by
+    apply intS with l, lMat
+    intros q hq
+    obtain ⟨e, _⟩ := lEntries with q, hq
+    exact e
+  have liS : matInverse(finiteAdeleRing(E), n, l) ∈ matrixSpace(tkL3kIntRing(E), n, n) by
+    apply intS with matInverse(finiteAdeleRing(E), n, l), liMat
+    intros q hq
+    obtain ⟨_, e⟩ := lEntries with q, hq
+    exact e
+  -- reduction is multiplicative on matrices over Ô
+  have redMul : ∀ i ∈ ι, ∀ X ∈ matrixSpace(tkL3kIntRing(E), n, n), ∀ Y ∈ matrixSpace(tkL3kIntRing(E), n, n),
+      reduceMatrixAt(E, n, w(i), matMul(finiteAdeleRing(E), n, n, n, X, Y)) =
+        matMul(resField(E, w(i)), n, n, n, reduceMatrixAt(E, n, w(i), X), reduceMatrixAt(E, n, w(i), Y))
+    intros i hi X hX Y hY
+    have place := FunctionBetween.apply_closed with wFn, hi
+    obtain ⟨hom, _, commS, _⟩ := tkL3k.redMap.hom at E, w(i) with numberField, place
+    obtain ⟨_, commR⟩ := tkL3k.resField.field at E, w(i) with numberField, place
+    obtain ⟨prodEq, prodS, _⟩ := tkL3k.intMatrix.mul at E, n, X, Y with numberField, finite, hX, hY
+    obtain ⟨e12, _⟩ := tkL3k.reduceMatrixAt.as_map at E, n, w(i), matMul(tkL3kIntRing(E), n, n, n, X, Y)
+      with numberField, place, prodS
+    obtain ⟨e1, _⟩ := tkL3k.reduceMatrixAt.as_map at E, n, w(i), X with numberField, place, hX
+    obtain ⟨e2, _⟩ := tkL3k.reduceMatrixAt.as_map at E, n, w(i), Y with numberField, place, hY
+    have mapMul := matMap.mul at tkL3kIntRing(E), resField(E, w(i)), n, n, n, tkL3kRedMap(E, w(i)), X, Y
+      with commS, commR, finite, hom, hX, hY
+    rw [prodEq, e12, e1, e2, mapMul]
+  -- red(l⁻¹) is invertible with red(l) red(l⁻¹) = 1 at each w_i
+  have redFacts : ∀ i ∈ ι, w(i) ∈ finPlaces(E) ∧
+      matMul(resField(E, w(i)), n, n, n, reduceMatrixAt(E, n, w(i), l),
+        reduceMatrixAt(E, n, w(i), matInverse(finiteAdeleRing(E), n, l))) = matOne(resField(E, w(i)), n) ∧
+      reduceMatrixAt(E, n, w(i), matInverse(finiteAdeleRing(E), n, l)) ∈ invertibleMatrices(resField(E, w(i)), n)
+    intros i hi
+    have place := FunctionBetween.apply_closed with wFn, hi
+    obtain ⟨_, commR⟩ := tkL3k.resField.field at E, w(i) with numberField, place
+    obtain ⟨_, oneRed, _⟩ := tkL3k.reduceMatrixAt.hom at E, Φ, n, w(i) with cmType, finite, place
+    obtain ⟨_, r1⟩ := tkL3k.reduceMatrixAt.as_map at E, n, w(i), l with numberField, place, lS
+    obtain ⟨_, r2⟩ := tkL3k.reduceMatrixAt.as_map at E, n, w(i), matInverse(finiteAdeleRing(E), n, l)
+      with numberField, place, liS
+    have prod : matMul(resField(E, w(i)), n, n, n, reduceMatrixAt(E, n, w(i), l),
+        reduceMatrixAt(E, n, w(i), matInverse(finiteAdeleRing(E), n, l))) = matOne(resField(E, w(i)), n) by
+      rw [← (redMul with i, hi, l, lS, matInverse(finiteAdeleRing(E), n, l), liS), lRight, oneRed]
+    obtain ⟨unitLi, _⟩ := matInverse.eq_left_inverse at resField(E, w(i)), n,
+      reduceMatrixAt(E, n, w(i), matInverse(finiteAdeleRing(E), n, l)), reduceMatrixAt(E, n, w(i), l)
+      with commR, finite, r2, r1, prod
+    have inv := invertibleMatrices.of_unit at resField(E, w(i)), n,
+      reduceMatrixAt(E, n, w(i), matInverse(finiteAdeleRing(E), n, l)) with commR, finite, r2, unitLi
+    exact ⟨place, prod, inv⟩
+  -- the family of reductions at the w_i
+  have famPairs : ∀ k, ∀ p ∈ reduceFamilyAt(E, n, ι, w, k), ∃ a, ∃ b, p = (a, b)
+    intros k p hp
+    obtain ⟨i, _, pEq⟩ := reduceFamilyAt.membership.forward with hp
+    rw ← pEq
+    exact ⟨i, reduceMatrixAt(E, n, w(i), k), rfl⟩
+  have famFunctional : ∀ k, ∀ a, ∀ b, ∀ c, (a, b) ∈ reduceFamilyAt(E, n, ι, w, k) →
+      (a, c) ∈ reduceFamilyAt(E, n, ι, w, k) → b = c
+    intros k a b c hb hc
+    obtain ⟨j, _, bEq⟩ := reduceFamilyAt.membership.forward with hb
+    obtain ⟨m, _, cEq⟩ := reduceFamilyAt.membership.forward with hc
+    obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+    obtain ⟨ma, mc⟩ := orderedPair.injective with cEq
+    rw [← jb, ← mc, ja, ← ma]
+  have famApply : ∀ k, ∀ i ∈ ι, reduceFamilyAt(E, n, ι, w, k)(i) = reduceMatrixAt(E, n, w(i), k)
+    intros k i hi
+    have edge : (i, reduceMatrixAt(E, n, w(i), k)) ∈ reduceFamilyAt(E, n, ι, w, k) :=
+      reduceFamilyAt.membership.backward with ⟨i, hi, rfl⟩
+    exact pairGraph.apply with (famPairs with k), (famFunctional with k), edge
+  have glCarrier : ∀ i ∈ ι, Group.carrier(residueGLFamily(E, n, ι, w)(i)) =
+      invertibleMatrices(resField(E, w(i)), n)
+    intros i hi
+    rw (tkL3t.residueGLFamily.apply at E, n, ι, w, i with hi)
+    simp [generalLinearGroup, Group.mk.carrier]
+  have valueIn : ∀ i ∈ ι, reduceFamilyAt(E, n, ι, w, matInverse(finiteAdeleRing(E), n, l))(i) ∈
+      Group.carrier(residueGLFamily(E, n, ι, w)(i))
+    intros i hi
+    obtain ⟨_, _, inv⟩ := redFacts with i, hi
+    rw [(famApply with matInverse(finiteAdeleRing(E), n, l), i, hi), (glCarrier with i, hi)]
+    exact inv
+  have shapeU : ∀ p ∈ reduceFamilyAt(E, n, ι, w, matInverse(finiteAdeleRing(E), n, l)),
+      ∃ x ∈ ι, ∃ y ∈ ⋃(familyCarriers(ι, residueGLFamily(E, n, ι, w))), p = (x, y)
+    intros p hp
+    obtain ⟨i, hi, pEq⟩ := reduceFamilyAt.membership.forward with hp
+    have yIn := valueIn with i, hi
+    rw (famApply with matInverse(finiteAdeleRing(E), n, l), i, hi) at yIn
+    have carrierIn : Group.carrier(residueGLFamily(E, n, ι, w)(i)) ∈ familyCarriers(ι, residueGLFamily(E, n, ι, w)) :=
+      familyCarriers.membership.backward with ⟨i, hi, rfl⟩
+    have yU := union.contains with carrierIn, yIn
+    rw ← pEq
+    exact ⟨i, hi, reduceMatrixAt(E, n, w(i), matInverse(finiteAdeleRing(E), n, l)), yU, rfl⟩
+  have totalU : ∀ x ∈ ι, ∃ y ∈ ⋃(familyCarriers(ι, residueGLFamily(E, n, ι, w))),
+      (x, y) ∈ reduceFamilyAt(E, n, ι, w, matInverse(finiteAdeleRing(E), n, l))
+    intros i hi
+    have yIn := valueIn with i, hi
+    rw (famApply with matInverse(finiteAdeleRing(E), n, l), i, hi) at yIn
+    have carrierIn : Group.carrier(residueGLFamily(E, n, ι, w)(i)) ∈ familyCarriers(ι, residueGLFamily(E, n, ι, w)) :=
+      familyCarriers.membership.backward with ⟨i, hi, rfl⟩
+    have yU := union.contains with carrierIn, yIn
+    have edge : (i, reduceMatrixAt(E, n, w(i), matInverse(finiteAdeleRing(E), n, l))) ∈
+        reduceFamilyAt(E, n, ι, w, matInverse(finiteAdeleRing(E), n, l)) :=
+      reduceFamilyAt.membership.backward with ⟨i, hi, rfl⟩
+    exact ⟨reduceMatrixAt(E, n, w(i), matInverse(finiteAdeleRing(E), n, l)), yU, edge⟩
+  have fn := FunctionBetween.of_graph with shapeU,
+    (famFunctional with matInverse(finiteAdeleRing(E), n, l)), totalU
+  have inSpace := (functionSpace.mem_iff at reduceFamilyAt(E, n, ι, w, matInverse(finiteAdeleRing(E), n, l)), ι,
+    ⋃(familyCarriers(ι, residueGLFamily(E, n, ι, w)))).backward with fn
+  have sIn : reduceFamilyAt(E, n, ι, w, matInverse(finiteAdeleRing(E), n, l)) ∈
+      familyCarrier(ι, residueGLFamily(E, n, ι, w)) :=
+    familyCarrier.membership.backward with ⟨inSpace, valueIn⟩
+  -- a lift r ∈ K₀ of the residues of l⁻¹
+  obtain ⟨_, onto⟩ := reduceFamilyAt.surjective at E, Φ, n, ι, w, ∅, ∅,
+    reduceFamilyAt(E, n, ι, w, matInverse(finiteAdeleRing(E), n, l)) with cmType, finite, apart
+  obtain ⟨r, hr, _, red⟩ := onto with finiteI, sIn
+  obtain ⟨rStar, rRight, _⟩ := tkL3k.kfMatrices.star_one at E, Φ, n, r with cmType, finite, hr
+  have rS := tkL3k.kfMatrices.int at E, n, r with numberField, hr
+  have rsS := tkL3k.kfMatrices.int at E, n, conjTranspose(finiteAdeleRing(E), finStar(E), n, n, r)
+    with numberField, rStar
+  obtain ⟨rG, _⟩ := kfMatrices.membership.forward with hr
+  have rU := rG
+  unfold gfMatrices at rU
+  obtain ⟨rInv, rGram⟩ := formUnitaryMatrices.membership.forward with rU
+  obtain ⟨rMat, _⟩ := invertibleMatrices.unit at finiteAdeleRing(E), n, r with commA, finite, rInv
+  have rsMat := conjTranspose.mem_of at finiteAdeleRing(E), finStar(E), n, n, r with involution, rMat
+  -- k = l r
+  have kMat := matMul.mem_of at finiteAdeleRing(E), n, n, n, l, r with commA, finite, lMat, rMat
+  have bMat := matMul.mem_of at finiteAdeleRing(E), n, n, n,
+    conjTranspose(finiteAdeleRing(E), finStar(E), n, n, r), matInverse(finiteAdeleRing(E), n, l)
+    with commA, finite, rsMat, liMat
+  have a1 := matMul.assoc at finiteAdeleRing(E), n, n, n, n, l, r,
+    matMul(finiteAdeleRing(E), n, n, n, conjTranspose(finiteAdeleRing(E), finStar(E), n, n, r),
+      matInverse(finiteAdeleRing(E), n, l)) with commA, finite, finite, lMat, rMat, bMat
+  have a2 := matMul.assoc at finiteAdeleRing(E), n, n, n, n, r,
+    conjTranspose(finiteAdeleRing(E), finStar(E), n, n, r), matInverse(finiteAdeleRing(E), n, l)
+    with commA, finite, finite, rMat, rsMat, liMat
+  have oneL := matMul.one_left at finiteAdeleRing(E), n, n, matInverse(finiteAdeleRing(E), n, l)
+    with commA, finite, liMat
+  have kRight : matMul(finiteAdeleRing(E), n, n, n, matMul(finiteAdeleRing(E), n, n, n, l, r),
+      matMul(finiteAdeleRing(E), n, n, n, conjTranspose(finiteAdeleRing(E), finStar(E), n, n, r),
+        matInverse(finiteAdeleRing(E), n, l))) = matOne(finiteAdeleRing(E), n) by
+    rw [a1, ← a2, rRight, oneL, lRight]
+  obtain ⟨kUnit, kInvEq⟩ := matInverse.eq_right_inverse at finiteAdeleRing(E), n,
+    matMul(finiteAdeleRing(E), n, n, n, l, r),
+    matMul(finiteAdeleRing(E), n, n, n, conjTranspose(finiteAdeleRing(E), finStar(E), n, n, r),
+      matInverse(finiteAdeleRing(E), n, l)) with commA, finite, kMat, bMat, kRight
+  have kInv := invertibleMatrices.of_unit at finiteAdeleRing(E), n, matMul(finiteAdeleRing(E), n, n, n, l, r)
+    with commA, finite, kMat, kUnit
+  obtain ⟨kEq, kS, _⟩ := tkL3k.intMatrix.mul at E, n, l, r with numberField, finite, lS, rS
+  obtain ⟨bEq, bS, _⟩ := tkL3k.intMatrix.mul at E, n,
+    conjTranspose(finiteAdeleRing(E), finStar(E), n, n, r), matInverse(finiteAdeleRing(E), n, l)
+    with numberField, finite, rsS, liS
+  have kInt : matMul(finiteAdeleRing(E), n, n, n, l, r) ∈ intGLMatrices(finiteAdeleRing(E), n, finInt(E)) by
+    apply intGLMatrices.membership.backward
+    refine ⟨kInv, ?_⟩
+    intros q hq
+    constructor
+    . rw kEq
+      exact sInt with matMul(tkL3kIntRing(E), n, n, n, l, r), kS, q, hq
+    . rw [← kInvEq, bEq]
+      exact sInt with matMul(tkL3kIntRing(E), n, n, n,
+        conjTranspose(finiteAdeleRing(E), finStar(E), n, n, r), matInverse(finiteAdeleRing(E), n, l)),
+        bS, q, hq
+  refine ⟨matMul(finiteAdeleRing(E), n, n, n, l, r), kInt, ?_, ?_⟩
+  . intros i hi
+    obtain ⟨_, prod, _⟩ := redFacts with i, hi
+    have ri : reduceMatrixAt(E, n, w(i), r) = reduceMatrixAt(E, n, w(i), matInverse(finiteAdeleRing(E), n, l)) by
+      rw [← (famApply with r, i, hi), red, (famApply with matInverse(finiteAdeleRing(E), n, l), i, hi)]
+    rw [(redMul with i, hi, l, lS, r, rS), ri, prod]
+  . exact gramMatrix.compose at finiteAdeleRing(E), finStar(E), n, G, l, r, matOne(finiteAdeleRing(E), n),
+      matOne(finiteAdeleRing(E), n) with involution, finite, hG, lInv, rInv, gram, rGram
+
+-- Helper (p1ad): the finite idele π of ππ̄ = N (GoodIdempotent.lean,
+-- piIdele_spec): π and π̄ are integral, π̄ and π̄π are units of 𝔸_f, and
+-- N = π̄ π in 𝔸_f.
+theorem p1ad.piIdele.facts (P D N π : Set)
+  requires data : Data(P, D)
+  requires level : LevelPrime(P, D, N)
+  requires pi : LevelPi(P, D, N, π)
+  shows piIdeleOf(P, D, π) ∈ finAdeles(dataE(P, D)) ∧
+    finInv(dataE(P, D), finStar(dataE(P, D))(piIdeleOf(P, D, π))) ∈ finAdeles(dataE(P, D)) ∧
+    finMul(dataE(P, D), finStar(dataE(P, D))(piIdeleOf(P, D, π)),
+      finInv(dataE(P, D), finStar(dataE(P, D))(piIdeleOf(P, D, π)))) = finOne(dataE(P, D)) ∧
+    finInv(dataE(P, D), finMul(dataE(P, D), finStar(dataE(P, D))(piIdeleOf(P, D, π)), piIdeleOf(P, D, π))) ∈
+      finAdeles(dataE(P, D)) ∧
+    finMul(dataE(P, D), finMul(dataE(P, D), finStar(dataE(P, D))(piIdeleOf(P, D, π)), piIdeleOf(P, D, π)),
+      finInv(dataE(P, D), finMul(dataE(P, D), finStar(dataE(P, D))(piIdeleOf(P, D, π)), piIdeleOf(P, D, π)))) =
+      finOne(dataE(P, D)) ∧
+    finiteAdeleEmbedding(dataE(P, D))(ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)),
+      Ring.one(dataE(P, D)), N)) =
+      finMul(dataE(P, D), finStar(dataE(P, D))(piIdeleOf(P, D, π)), piIdeleOf(P, D, π)) ∧
+    piIdeleOf(P, D, π) ∈ finInt(dataE(P, D)) ∧
+    finStar(dataE(P, D))(piIdeleOf(P, D, π)) ∈ finInt(dataE(P, D))
+proof
+  have piCopy := pi
+  obtain ⟨πO, product⟩ := piCopy
+  have levelCopy := level
+  obtain ⟨nNat, _⟩ := levelCopy
+  have cm := tkD.dataE_cmType with data
+  have cmCopy := cm
+  obtain ⟨numberField, cmField, _⟩ := cmCopy
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have dataCopy := data
+  obtain ⟨parameters, _, _⟩ := dataCopy
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at dataE(P, D) with field, numberField
+  have ringA := CommRing.to_ring with commA
+  have sub := ringOfIntegers.subring at dataE(P, D) with field, numberField
+  obtain ⟨subsetO, _⟩ := sub
+  have πE := subsetO with π, πO
+  obtain ⟨cO, _⟩ := cmConjugation.integers at dataE(P, D), π with field, cmField, πO
+  have cE := subsetO with cmConjugation(dataE(P, D))(π), cO
+  obtain ⟨_, starEq⟩ := tkL3y.finOf.star at dataE(P, D), dataPhi(P, D), π with cm, πE
+  -- units
+  obtain ⟨pU, sU⟩ := p2w.levelPi.units with data, level, pi
+  have pUc := pU
+  obtain ⟨pR, _⟩ := pUc
+  have sUc := sU
+  obtain ⟨sR, sv, svR, sRight, _⟩ := sUc
+  have prodU := RingUnit.mul at finiteAdeleRing(dataE(P, D)), finStar(dataE(P, D))(piIdeleOf(P, D, π)),
+    piIdeleOf(P, D, π) with commA, sU, pU
+  have prodUc := prodU
+  obtain ⟨prodR, pv, pvR, pRight, _⟩ := prodUc
+  have pA : piIdeleOf(P, D, π) ∈ finAdeles(dataE(P, D)) by
+    unfold finAdeles
+    exact pR
+  have sA : finStar(dataE(P, D))(piIdeleOf(P, D, π)) ∈ finAdeles(dataE(P, D)) by
+    unfold finAdeles
+    exact sR
+  have svA : sv ∈ finAdeles(dataE(P, D)) by
+    unfold finAdeles
+    exact svR
+  have pvA : pv ∈ finAdeles(dataE(P, D)) by
+    unfold finAdeles
+    exact pvR
+  have prodA : finMul(dataE(P, D), finStar(dataE(P, D))(piIdeleOf(P, D, π)), piIdeleOf(P, D, π)) ∈
+      finAdeles(dataE(P, D)) by
+    unfold finAdeles
+    unfold finMul
+    exact prodR
+  have sOne : finMul(dataE(P, D), finStar(dataE(P, D))(piIdeleOf(P, D, π)), sv) = finOne(dataE(P, D)) by
+    unfold finMul
+    unfold finOne
+    exact sRight
+  have pOne : finMul(dataE(P, D), finMul(dataE(P, D), finStar(dataE(P, D))(piIdeleOf(P, D, π)),
+      piIdeleOf(P, D, π)), pv) = finOne(dataE(P, D)) by
+    unfold finMul
+    unfold finOne
+    exact pRight
+  have sInv := tkL3g.finInv.eq at dataE(P, D), finStar(dataE(P, D))(piIdeleOf(P, D, π)), sv
+    with numberField, sA, svA, sOne
+  have pInv := tkL3g.finInv.eq at dataE(P, D), finMul(dataE(P, D), finStar(dataE(P, D))(piIdeleOf(P, D, π)),
+    piIdeleOf(P, D, π)), pv with numberField, prodA, pvA, pOne
+  -- integrality
+  have pInt : piIdeleOf(P, D, π) ∈ finInt(dataE(P, D)) by
+    unfold piIdeleOf
+    exact p1r.finOf.integral at dataE(P, D), π with field, numberField, πO
+  have sInt : finStar(dataE(P, D))(piIdeleOf(P, D, π)) ∈ finInt(dataE(P, D)) by
+    unfold piIdeleOf
+    rw starEq
+    exact p1r.finOf.integral at dataE(P, D), cmConjugation(dataE(P, D))(π) with field, numberField, cO
+  -- N = π̄ π in E, read in ℂ through the inclusion E ⊆ ℂ
+  obtain ⟨_, _, sNat, _, _⟩ := tkD3.piG_integers with data
+  obtain ⟨subC, _, _⟩ := tkD3.carrierE_subring at P, D.s with parameters
+  have commC := complexRing.comm_ring
+  have incl := Subring.inclusion at complexRing, carrierE(P, D.s) with commC, subC
+  have carrierEq : Ring.carrier(dataE(P, D)) = carrierE(P, D.s) by
+    unfold dataE
+    unfold fieldE
+    exact subringRing.carrierOf
+  have hom : RingHom(identity(carrierE(P, D.s)), dataE(P, D), complexRing) by
+    unfold dataE
+    unfold fieldE
+    exact incl
+  have commE := Field.to_comm_ring with field
+  have ringE := CommRing.to_ring with commE
+  have NE := IsRing.numeral_closed at Ring.carrier(dataE(P, D)), Ring.add(dataE(P, D)),
+    Ring.zero(dataE(P, D)), Ring.neg(dataE(P, D)), Ring.mul(dataE(P, D)), Ring.one(dataE(P, D)), N
+    with (Ring.parts at dataE(P, D) with ringE)
+  have mE := Ring.mul_mem at dataE(P, D), cmConjugation(dataE(P, D))(π), π with ringE, cE, πE
+  have πC : π ∈ carrierE(P, D.s) by
+    rw ← carrierEq
+    exact πE
+  have cC : cmConjugation(dataE(P, D))(π) ∈ carrierE(P, D.s) by
+    rw ← carrierEq
+    exact cE
+  have conjEq := p1o.dataE.conj_apply with data, πC
+  have NC : ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N) ∈ carrierE(P, D.s) by
+    rw ← carrierEq
+    exact NE
+  have mC : call2(Ring.mul(dataE(P, D)), cmConjugation(dataE(P, D))(π), π) ∈ carrierE(P, D.s) by
+    rw ← carrierEq
+    exact mE
+  have natImage := p2v.ringHom.ringNat at dataE(P, D), complexRing, identity(carrierE(P, D.s)), N with hom
+  rw (identity.apply at ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N),
+    carrierE(P, D.s) with NC) at natImage
+  rw [complexRing.addOf, complexRing.zeroOf, complexRing.oneOf, (p2v.complex.ringNat at N)] at natImage
+  have mulImage := RingHom.map_mul at identity(carrierE(P, D.s)), dataE(P, D), complexRing,
+    cmConjugation(dataE(P, D))(π), π with hom, cE, πE
+  rw [(identity.apply at call2(Ring.mul(dataE(P, D)), cmConjugation(dataE(P, D))(π), π), carrierE(P, D.s) with mC),
+    (identity.apply at cmConjugation(dataE(P, D))(π), carrierE(P, D.s) with cC),
+    (identity.apply at π, carrierE(P, D.s) with πC), conjEq, complexRing.mulOf] at mulImage
+  unfold natComplex at product
+  have subCopy := subC
+  obtain ⟨insideC, _⟩ := subCopy
+  have πℂ0 := insideC with π, πC
+  have πℂ : π ∈ complexCarrier by
+    rw complexRing.carrierOf at πℂ0
+    exact πℂ0
+  have normE : ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N) =
+      call2(Ring.mul(dataE(P, D)), cmConjugation(dataE(P, D))(π), π) by
+    rw [natImage, conjEq, mulImage, ← product]
+    ring
+  -- φ(N) = φ(π̄) φ(π)
+  obtain ⟨embHom, _⟩ := finiteAdeleEmbedding.ring_hom at dataE(P, D) with field, numberField
+  have embMul := RingHom.map_mul at finiteAdeleEmbedding(dataE(P, D)), dataE(P, D),
+    finiteAdeleRing(dataE(P, D)), cmConjugation(dataE(P, D))(π), π with embHom, cE, πE
+  have nEq : finiteAdeleEmbedding(dataE(P, D))(ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)),
+      Ring.one(dataE(P, D)), N)) =
+      finMul(dataE(P, D), finStar(dataE(P, D))(piIdeleOf(P, D, π)), piIdeleOf(P, D, π)) by
+    rw [normE, embMul]
+    unfold piIdeleOf
+    rw starEq
+    unfold finMul
+    unfold finOf
+    rfl
+  rw [sInv, pInv]
+  exact ⟨pA, svA, sOne, pvA, pOne, nEq, pInt, sInt⟩
+
+-- GoodIdempotent.lean, Data.exists_spaceY for j < m, the finite frame: the
+-- Gram matrix of the lattice basis B = gradedLatticeBasis is unimodular
+-- (isUnimodular_gradedLatticeBasis_gram, from ππ̄ = N), so lᴴ(BᴴJB)l = 1
+-- for some l ∈ GL(Ô) (exists_orthonormal_Ô), and k = l · liftResidue(l mod
+-- the chosen places)⁻¹ is ≡ 1 there with (Bk)ᴴ J (Bk) = 1.
+theorem p1x.latticeBasis.finite_frame (P D N π j e g : Set)
+  requires data : Data(P, D)
+  requires level : LevelPrime(P, D, N)
+  requires pi : LevelPi(P, D, N, π)
+  requires natural : j ∈ ℕ
+  requires below : (j:N) < (D.m:N)
+  requires indexing : YIndexing(D, j, e)
+  requires generator : ChosenIdeleGenerator(P, D, g)
+  shows ∃ k ∈ intGLMatrices(finiteAdeleRing(dataE(P, D)), yRank(D, j), finInt(dataE(P, D))),
+    OneAtChosen(P, D, yRank(D, j), k) ∧
+    matMul(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j), yRank(D, j),
+      gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+        ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)), k) ∈
+      matrixSpace(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j)) ∧
+    gramMatrix(finiteAdeleRing(dataE(P, D)), finStar(dataE(P, D)), yRank(D, j), yRank(D, j),
+      yRank(D, j), matMap(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j),
+        finiteAdeleEmbedding(dataE(P, D)), yGradedGram(dataE(P, D), dataRank(D, j),
+          yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)),
+            Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))),
+      matMul(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j), yRank(D, j),
+        gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+          ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)), k),
+      matMul(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j), yRank(D, j),
+        gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+          ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)), k)) =
+      matOne(finiteAdeleRing(dataE(P, D)), yRank(D, j))
+proof
+  have dataCopy := data
+  obtain ⟨parameters, recordD, _⟩ := dataCopy
+  have cm := tkD.dataE_cmType with data
+  have cmCopy := cm
+  obtain ⟨numberField, cmField, _⟩ := cmCopy
+  have nfCopy := numberField
+  obtain ⟨field, _⟩ := nfCopy
+  have commE := Field.to_comm_ring with field
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at dataE(P, D) with field, numberField
+  have ringA := CommRing.to_ring with commA
+  have involution := p1aa.h4.adele_involution with data
+  obtain ⟨embHom, _⟩ := finiteAdeleEmbedding.ring_hom at dataE(P, D) with field, numberField
+  obtain ⟨subring0, _⟩ := integralFiniteAdeles.open_compact at dataE(P, D) with field, numberField
+  have subring : Subring(finiteAdeleRing(dataE(P, D)), finInt(dataE(P, D))) by
+    unfold finInt
+    exact subring0
+  -- the stably unramified field E
+  obtain ⟨_, _, sNat0, _, _⟩ := tkD3.piG_integers with data
+  have weil := weilDataE.weil at P, D.s with parameters
+  have weilCopy := weil
+  unfold IsWeilDatum at weilCopy
+  obtain ⟨_, _, stablyW, _⟩ := weilCopy
+  have stablyE : StablyUnram(dataE(P, D)) by
+    have fieldW : WeilDatum.field(weilDataE(P, D.s)) = dataE(P, D) by
+      unfold weilDataE
+      unfold dataE
+      rw WeilDatum.mk.field
+    rw fieldW at stablyW
+    unfold StablyUnram
+    exact stablyW
+  -- the sizes
+  have recordCopy := recordD
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, sNat, mNat, rNat, _⟩ := recordCopy
+  have levelCopy := level
+  obtain ⟨NNat, _⟩ := levelCopy
+  have tNat := dataT.type at D
+  have rankNat : yRank(D, j) ∈ ℕ by
+    unfold yRank
+    typecheck
+  have finite := Finite.natural at yRank(D, j)
+  have recordKeep := recordD
+  have xNat := dataRank.type at D, j with recordKeep, natural
+  have strNat : yStringLength(D, j) ∈ ℕ by
+    unfold yStringLength
+    typecheck
+  have mr : (D.m:N) ≤ (D.r:N) by
+    have h : ∀ z ∈ ℕ, (add(z, D.m):N) ≤ (D.r:N) → (D.m:N) ≤ (D.r:N) by
+      intros z hz hle
+      arith
+    have room := tkP1f.data.m_room with data
+    have zN : mul(100, D.m) ∈ ℕ by typecheck
+    exact h with mul(100, D.m), zN, room
+  obtain ⟨_, _, mLe⟩ := p1x.data.m_half with data
+  have kDef : dataK(D) = sub(add(D.r, (1:N)), D.m) by
+    unfold dataK
+    rfl
+  have kAdd := sub.add_cancel at add(D.r, (1:N)), D.m with mLe
+  rw ← kDef at kAdd
+  have kPos : (0:N) < (dataK(D):N) by
+    linarith
+  have xGe : (dataK(D):N) ≤ (dataRank(D, j):N) by
+    unfold dataRank
+    arith
+  have xPos : (0:N) < (dataRank(D, j):N) by
+    linarith
+  have bij : BijectiveBetween(e, dataRank(D, j) ⊎ yStringLength(D, j), yRank(D, j)) by
+    unfold YIndexing at indexing
+    unfold yGradedIndex at indexing
+    exact indexing
+  -- a = α/ḡ and u = (a/ā)^⌊(m − j + 1)/2⌋
+  obtain ⟨aIdele, uA, uUnit⟩ := p1ac.latticeScale.unitary with data, generator, natural
+  obtain ⟨aA, _, aiA, aRight, _⟩ := tkL3j.finInv.unit at dataE(P, D), ideleAOf(P, D, g) with numberField, aIdele
+  have invCopy := involution
+  obtain ⟨_, starHom, _⟩ := invCopy
+  have starCopy := starHom
+  obtain ⟨_, _, σFn, _⟩ := starCopy
+  have uR : latticeScaleOf(P, D, g, j) ∈ Ring.carrier(finiteAdeleRing(dataE(P, D))) by
+    unfold finAdeles at uA
+    exact uA
+  have σuR := FunctionBetween.apply_closed with σFn, uR
+  have uUnit2 : finMul(dataE(P, D), finStar(dataE(P, D))(latticeScaleOf(P, D, g, j)),
+      latticeScaleOf(P, D, g, j)) = finOne(dataE(P, D)) by
+    rw ← uUnit
+    unfold finMul
+    have parts := CommRing.parts with commA
+    exact IsCommRing.mul_comm at Ring.carrier(finiteAdeleRing(dataE(P, D))), Ring.add(finiteAdeleRing(dataE(P, D))),
+      Ring.zero(finiteAdeleRing(dataE(P, D))), Ring.neg(finiteAdeleRing(dataE(P, D))),
+      Ring.mul(finiteAdeleRing(dataE(P, D))), Ring.one(finiteAdeleRing(dataE(P, D))),
+      finStar(dataE(P, D))(latticeScaleOf(P, D, g, j)), latticeScaleOf(P, D, g, j) with parts, σuR, uR
+  -- π
+  obtain ⟨πA, πbiA, invPi, wiA, invW, nEq, πO, σπO⟩ := p1ad.piIdele.facts with data, level, pi
+  -- the Gram matrix G = Bᴴ φ(J) B is unimodular over Ô
+  have both := p1ac.latticeBasis.unimodular at dataE(P, D), dataE(P, D), dataRank(D, j), yStringLength(D, j),
+    yRank(D, j), e, N, finiteAdeleEmbedding(dataE(P, D)), ideleAOf(P, D, g), piIdeleOf(P, D, π),
+    latticeScaleOf(P, D, g, j)
+    with commE, commA, involution, embHom, subring, xNat, xPos, strNat, bij, NNat, uA, aA, aiA, aRight,
+      πA, πbiA, invPi, wiA, invW, uUnit2, nEq, πO, σπO
+  have bMat := both.left
+  have unimod := both.right
+  have bothCopy := both
+  obtain ⟨_, _, gInv, _⟩ := bothCopy
+  obtain ⟨gMat, _⟩ := invertibleMatrices.unit at finiteAdeleRing(dataE(P, D)), yRank(D, j), gramMatrix(finiteAdeleRing(dataE(P, D)), finStar(dataE(P, D)), yRank(D, j), yRank(D, j),
+      yRank(D, j), matMap(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j),
+        finiteAdeleEmbedding(dataE(P, D)), yGradedGram(dataE(P, D), dataRank(D, j),
+          yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)),
+            Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))),
+      gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+        ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)),
+      gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+        ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j))) with commA, finite, gInv
+  -- l ∈ GL(Ô) with lᴴ G l = 1 (exists_orthonormal_Ô)
+  obtain ⟨l, lOf, lGram⟩ := csGEAdUnimodular.exists_orthonormal at dataE(P, D), yRank(D, j),
+    gramMatrix(finiteAdeleRing(dataE(P, D)), finStar(dataE(P, D)), yRank(D, j), yRank(D, j),
+      yRank(D, j), matMap(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j),
+        finiteAdeleEmbedding(dataE(P, D)), yGradedGram(dataE(P, D), dataRank(D, j),
+          yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)),
+            Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))),
+      gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+        ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)),
+      gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+        ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)))
+    with cmField, numberField, stablyE, finite, unimod
+  obtain ⟨lInt, _⟩ := p1ad.intGLOf.matrices at dataE(P, D), yRank(D, j), l, gramMatrix(finiteAdeleRing(dataE(P, D)), finStar(dataE(P, D)), yRank(D, j), yRank(D, j),
+      yRank(D, j), matMap(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j),
+        finiteAdeleEmbedding(dataE(P, D)), yGradedGram(dataE(P, D), dataRank(D, j),
+          yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)),
+            Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))),
+      gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+        ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)),
+      gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+        ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j))) with lOf, lGram
+  -- k = l r ≡ 1 at the chosen places
+  have finiteI := chosenIndex.finite with data
+  have apart := p1m.chosenPlaceFamily.conj_apart with data
+  obtain ⟨k, kInt, kRed, kGram⟩ := p1ad.residue.lift at dataE(P, D), dataPhi(P, D), yRank(D, j),
+    chosenIndex(P, D), chosenPlaceFamily(P, D), gramMatrix(finiteAdeleRing(dataE(P, D)), finStar(dataE(P, D)), yRank(D, j), yRank(D, j),
+      yRank(D, j), matMap(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j),
+        finiteAdeleEmbedding(dataE(P, D)), yGradedGram(dataE(P, D), dataRank(D, j),
+          yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)),
+            Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))),
+      gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+        ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)),
+      gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+        ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j))), l
+    with cm, finite, finiteI, apart, gMat, lInt, lGram
+  obtain ⟨kInv, _⟩ := intGLMatrices.membership.forward with kInt
+  obtain ⟨kMat, _⟩ := invertibleMatrices.unit at finiteAdeleRing(dataE(P, D)), yRank(D, j), k with commA, finite, kInv
+  -- the frame B k
+  have bkMat := matMul.mem_of at finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j), yRank(D, j),
+    gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+      ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)), k with commA, finite, bMat, kMat
+  have ringE := CommRing.to_ring with commE
+  have nK : ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N) ∈ Ring.carrier(dataE(P, D)) by typecheck
+  have gramK := p1x.yGradedGram.matrix at dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+    ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N) with ringE
+  have gramIn := gramK with nK
+  have hJ := matMap.mem_of_hom at dataE(P, D), finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j),
+    finiteAdeleEmbedding(dataE(P, D)), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+      ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N)) with commE, embHom, gramIn
+  have compose := p1ad.gram.compose at finiteAdeleRing(dataE(P, D)), finStar(dataE(P, D)), yRank(D, j),
+    matMap(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j),
+      finiteAdeleEmbedding(dataE(P, D)), yGradedGram(dataE(P, D), dataRank(D, j),
+        yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)),
+          Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))),
+    gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+      ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)), k
+    with involution, finite, hJ, bMat, kMat
+  have apartCopy := apart
+  obtain ⟨wFn, _⟩ := apartCopy
+  refine ⟨k, kInt, ?_, bkMat, ?_⟩
+  . unfold OneAtChosen
+    intros x hx q hq
+    obtain ⟨_, wx⟩ := p1l.chosenPlaceFamily.facts with hx
+    have place0 := FunctionBetween.apply_closed with wFn, hx
+    rw wx at place0
+    have r := kRed with x, hx
+    rw wx at r
+    obtain ⟨_, oneRed, _⟩ := tkL3k.reduceMatrixAt.hom at dataE(P, D), dataPhi(P, D), yRank(D, j), chosenPlace(x)
+      with cm, finite, place0
+    have redSame : reduceMatrixAt(dataE(P, D), yRank(D, j), chosenPlace(x), k) =
+        reduceMatrixAt(dataE(P, D), yRank(D, j), chosenPlace(x), matOne(finiteAdeleRing(dataE(P, D)), yRank(D, j))) by
+      rw [r, oneRed]
+    have applyRed : ∀ M, reduceMatrixAt(dataE(P, D), yRank(D, j), chosenPlace(x), M)(q) =
+        reduceAt(dataE(P, D), chosenPlace(x), M(q))
+      intro M
+      have pairs : ∀ p ∈ reduceMatrixAt(dataE(P, D), yRank(D, j), chosenPlace(x), M), ∃ a, ∃ b, p = (a, b)
+        intros p hp
+        obtain ⟨q0, _, pEq⟩ := reduceMatrixAt.membership.forward with hp
+        rw ← pEq
+        exact ⟨q0, reduceAt(dataE(P, D), chosenPlace(x), M(q0)), rfl⟩
+      have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ reduceMatrixAt(dataE(P, D), yRank(D, j), chosenPlace(x), M) →
+          (a, c) ∈ reduceMatrixAt(dataE(P, D), yRank(D, j), chosenPlace(x), M) → b = c
+        intros a b c hb hc
+        obtain ⟨q1, _, bEq⟩ := reduceMatrixAt.membership.forward with hb
+        obtain ⟨q2, _, cEq⟩ := reduceMatrixAt.membership.forward with hc
+        obtain ⟨qa, qb⟩ := orderedPair.injective with bEq
+        obtain ⟨qa2, qc⟩ := orderedPair.injective with cEq
+        rw [← qb, ← qc, qa, ← qa2]
+      have edge : (q, reduceAt(dataE(P, D), chosenPlace(x), M(q))) ∈
+          reduceMatrixAt(dataE(P, D), yRank(D, j), chosenPlace(x), M) :=
+        reduceMatrixAt.membership.backward with ⟨q, hq, rfl⟩
+      exact pairGraph.apply with pairs, functional, edge
+    rw [← (applyRed with k), redSame, (applyRed with matOne(finiteAdeleRing(dataE(P, D)), yRank(D, j)))]
+  . rw [compose, kGram]
+
+-- GoodIdempotent.lean, Data.exists_spaceY for j < m, the frame (the
+-- Space structure of the source, a Gram matrix J and an adelic frame x with
+-- xᴴ J x = stdForm(signsY j), gram_point): J = gradedGram and the finite
+-- part of x is gradedLatticeBasis · k (exists_frame_gradedGram,
+-- exists_orthonormal_Ô, gram_mkAdelicGL and gram_mul_of_gram_eq).
+theorem p1w.spaceY.graded_frame (P D N π j : Set)
+  requires data : Data(P, D)
+  requires level : LevelPrime(P, D, N)
+  requires pi : LevelPi(P, D, N, π)
+  requires natural : j ∈ ℕ
+  requires below : (j:N) < (D.m:N)
+  shows ∃ J, ∃ x, AdelicSpace(WeilDatum.field(weilDataE(P, D.s)),
+      WeilDatum.cmType(weilDataE(P, D.s)), yRank(D, j), csNWSignsY(P, D, j), J, x) ∧
+    csNWGradedFrame(P, D, N, π, j, J, x)
+proof
+  have dataCopy := data
+  obtain ⟨parameters, recordD, _⟩ := dataCopy
+  have levelCopy := level
+  obtain ⟨NNat, NPrime, _⟩ := levelCopy
+  have field : WeilDatum.field(weilDataE(P, D.s)) = dataE(P, D) by
+    unfold weilDataE
+    unfold dataE
+    rw WeilDatum.mk.field
+  have type : WeilDatum.cmType(weilDataE(P, D.s)) = dataPhi(P, D) by
+    unfold weilDataE
+    unfold dataPhi
+    rw WeilDatum.mk.cmType
+  rw [field, type]
+  have cm := tkD.dataE_cmType with data
+  have cmCopy := cm
+  obtain ⟨numberField, _, phiSub, _⟩ := cmCopy
+  have numberCopy := numberField
+  obtain ⟨fieldE, _⟩ := numberCopy
+  have commE := Field.to_comm_ring with fieldE
+  have recordCopy := recordD
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, sNat, mNat, rNat, _⟩ := recordCopy
+  have tNat := dataT.type at D
+  have rankNat : yRank(D, j) ∈ ℕ by
+    unfold yRank
+    typecheck
+  have finite := Finite.natural at yRank(D, j)
+  have signs0 := tkP1b.signsY_on at P, D, j with recordD, natural
+  have signs : SignsOn(yRank(D, j), csNWSignsY(P, D, j)) by
+    unfold csNWSignsY
+    exact signs0
+  obtain ⟨e, eIdx⟩ := p1x.yIndexing.exists with data, natural, below
+  obtain ⟨g, gen⟩ := p1x.chosenIdele.exists with data
+  obtain ⟨k, kIn, kOne, bkMat, finGram⟩ := p1x.latticeBasis.finite_frame with data, level, pi,
+    natural, below, eIdx, gen
+  have recordKeep := recordD
+  have rankNatX := dataRank.type at D, j with recordKeep, natural
+  have strNat : yStringLength(D, j) ∈ ℕ by
+    unfold yStringLength
+    typecheck
+  have count0 := p1x.signsY.negCount with data, natural
+  obtain ⟨mEq, qPos, mLe⟩ := p1x.data.m_half with data
+  have countArg : sub(D.m, j) = add(yStringLength(D, j), (1:N)) by
+    unfold yStringLength
+    have qNat : quotientNat(D.m, (2:N)) ∈ ℕ by typecheck
+    have rho := sub.add_cancel at quotientNat(D.m, (2:N)), (1:N) with qPos
+    have rhoNat : sub(quotientNat(D.m, (2:N)), (1:N)) ∈ ℕ by typecheck
+    have exR : ∃ y ∈ ℕ, sub(quotientNat(D.m, (2:N)), (1:N)) = y :=
+      ⟨sub(quotientNat(D.m, (2:N)), (1:N)), rhoNat, rfl⟩
+    obtain ⟨ϱ, ϱNat, ϱEq⟩ := exR
+    have exQ : ∃ y ∈ ℕ, quotientNat(D.m, (2:N)) = y := ⟨quotientNat(D.m, (2:N)), qNat, rfl⟩
+    obtain ⟨q, qNat2, qEq⟩ := exQ
+    rw [ϱEq, qEq] at rho
+    rw qEq at mEq
+    rw ϱEq
+    have jLe : (j:N) ≤ (add(mul((2:N), ϱ), (1:N)):N) by arith
+    have strEq := sub.add_cancel at add(mul((2:N), ϱ), (1:N)), j with jLe
+    have mjLe : (j:N) ≤ (D.m:N) by arith
+    have mjEq := sub.add_cancel at D.m, j with mjLe
+    have κNat0 : sub(add(mul((2:N), ϱ), (1:N)), j) ∈ ℕ by typecheck
+    have exK : ∃ y ∈ ℕ, sub(add(mul((2:N), ϱ), (1:N)), j) = y :=
+      ⟨sub(add(mul((2:N), ϱ), (1:N)), j), κNat0, rfl⟩
+    obtain ⟨κ, κNat, κEq⟩ := exK
+    have μNat0 : sub(D.m, j) ∈ ℕ by typecheck
+    have exM : ∃ y ∈ ℕ, sub(D.m, j) = y := ⟨sub(D.m, j), μNat0, rfl⟩
+    obtain ⟨μ, μNat, μEq⟩ := exM
+    rw [κEq] at strEq
+    rw [μEq] at mjEq
+    rw [κEq, μEq]
+    arith
+  rw countArg at count0
+  have NPos : (0:N) < (N:N) by
+    have two := Prime.two_le at N with NPrime
+    arith
+  have eBij : BijectiveBetween(e, dataRank(D, j) ⊎ yStringLength(D, j), yRank(D, j)) by
+    unfold YIndexing at eIdx
+    unfold yGradedIndex at eIdx
+    exact eIdx
+  have inhabited : ∀ τ ∈ dataPhi(P, D), ∃ y, y ∈ p1xInfFrameSets(dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N)))(τ)
+    intros τ hτ
+    rw p1x.infFrameSets.apply at dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N)), τ with hτ
+    have τEmb := phiSub with hτ
+    obtain ⟨_, hom⟩ := complexEmbeddings.membership.forward with τEmb
+    obtain ⟨y, hy, gramY⟩ := p1x.yGradedGram.complex_frame at dataE(P, D), dataRank(D, j),
+      yStringLength(D, j), yRank(D, j), e, N, τ, csNWSignsY(P, D, j) with commE, hom, rankNatX, strNat, eBij, NNat,
+      NPos, signs, count0
+    exact ⟨y, p1xInfFrames.membership.backward with ⟨hy, gramY⟩⟩
+  have aSpec : ∀ τ ∈ dataPhi(P, D), tkP1dPick(dataPhi(P, D), p1xInfFrameSets(dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))))(τ) ∈ matrixSpace(complexRing, yRank(D, j), yRank(D, j)) ∧
+      gramMatrix(complexRing, complexConj, yRank(D, j), yRank(D, j), yRank(D, j), matMap(complexRing, yRank(D, j), yRank(D, j), τ, yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))),
+        tkP1dPick(dataPhi(P, D), p1xInfFrameSets(dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))))(τ), tkP1dPick(dataPhi(P, D), p1xInfFrameSets(dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))))(τ)) = signMatrix(complexRing, yRank(D, j), csNWSignsY(P, D, j))
+    intros τ hτ
+    have picked := tkP1d.pick.apply with hτ, (inhabited with τ, hτ)
+    rw p1x.infFrameSets.apply at dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N)), τ with hτ at picked
+    exact p1xInfFrames.membership.forward with picked
+  have ha : ∀ τ ∈ dataPhi(P, D), tkP1dPick(dataPhi(P, D), p1xInfFrameSets(dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))))(τ) ∈ matrixSpace(complexRing, yRank(D, j), yRank(D, j))
+    intros τ hτ
+    obtain ⟨m, _⟩ := aSpec with τ, hτ
+    exact m
+  have infinite : ∀ τ ∈ dataPhi(P, D), gramMatrix(complexRing, complexConj, yRank(D, j), yRank(D, j), yRank(D, j),
+      matMap(complexRing, yRank(D, j), yRank(D, j), τ, yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))), tkP1dPick(dataPhi(P, D), p1xInfFrameSets(dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))))(τ), tkP1dPick(dataPhi(P, D), p1xInfFrameSets(dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))))(τ)) = signMatrix(complexRing, yRank(D, j), csNWSignsY(P, D, j))
+    intros τ hτ
+    obtain ⟨_, gr⟩ := aSpec with τ, hτ
+    exact gr
+  have parts := Ring.parts with (CommRing.to_ring with commE)
+  have NIn := IsRing.numeral_closed at Ring.carrier(dataE(P, D)), Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)),
+    Ring.neg(dataE(P, D)), Ring.mul(dataE(P, D)), Ring.one(dataE(P, D)), N with parts
+  have hJ := p1x.yGradedGram.matrix at dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e,
+    ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N) with (CommRing.to_ring with commE)
+  have hJ2 := hJ with NIn
+  have gramX := p1x.mkAdelicGL.gram at dataE(P, D), dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N)), tkP1dPick(dataPhi(P, D), p1xInfFrameSets(dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N)))), matMul(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j), yRank(D, j), gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)), k) with cm, finite, signs, hJ2,
+    ha, bkMat, infinite, finGram
+  have xMat0 := p1x.mkAdelicGL.matrix at dataE(P, D), dataPhi(P, D), yRank(D, j), tkP1dPick(dataPhi(P, D), p1xInfFrameSets(dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N)))), matMul(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j), yRank(D, j), gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)), k) with cm, ha
+  have xMat := xMat0 with bkMat
+  have commA := l3h.cmAdeleRing.comm_ring at dataE(P, D), dataPhi(P, D) with cm
+  have inv := tkL3i.cmAdeleStar.involution at dataE(P, D), dataPhi(P, D) with cm
+  obtain ⟨square, sInv, _, _⟩ := stdForm.laws at dataE(P, D), dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j) with cm, finite, signs
+  obtain ⟨sMat, _⟩ := invertibleMatrices.membership.forward with sInv
+  obtain ⟨toAdeleHom, _⟩ := tkL3i.cmToAdele.equivariant at dataE(P, D), dataPhi(P, D) with cm
+  have JA := matMap.mem_of_hom at dataE(P, D), cmAdeleRing(dataE(P, D), dataPhi(P, D)), yRank(D, j), yRank(D, j), cmToAdele(dataE(P, D), dataPhi(P, D)), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))
+    with commE, toAdeleHom, hJ2
+  have xInv0 := p1x.gram.invertible at cmAdeleRing(dataE(P, D), dataPhi(P, D)), cmAdeleStar(dataE(P, D), dataPhi(P, D)), yRank(D, j), matMap(cmAdeleRing(dataE(P, D), dataPhi(P, D)), yRank(D, j), yRank(D, j), cmToAdele(dataE(P, D), dataPhi(P, D)), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N))),
+    mkAdelicGL(dataPhi(P, D), yRank(D, j), tkP1dPick(dataPhi(P, D), p1xInfFrameSets(dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N)))), matMul(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j), yRank(D, j), gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)), k)), stdForm(dataE(P, D), dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j)) with inv, commA, finite, JA, xMat, sMat, square
+  have xInv := xInv0 with gramX
+  refine ⟨yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N)), mkAdelicGL(dataPhi(P, D), yRank(D, j), tkP1dPick(dataPhi(P, D), p1xInfFrameSets(dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N)))), matMul(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j), yRank(D, j), gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)), k)), ?_, ?_⟩
+  . unfold AdelicSpace
+    exact ⟨cm, finite, signs, hJ2, xInv, gramX⟩
+  . unfold csNWGradedFrame
+    unfold SpaceYFrame
+    refine ⟨NNat, natural, e, eIdx, rfl, g, gen, k, kIn, kOne, ?_⟩
+    exact p1x.mkAdelicGL.finPart at dataE(P, D), dataPhi(P, D), yRank(D, j), tkP1dPick(dataPhi(P, D), p1xInfFrameSets(dataPhi(P, D), yRank(D, j), csNWSignsY(P, D, j), yGradedGram(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ringNat(Ring.add(dataE(P, D)), Ring.zero(dataE(P, D)), Ring.one(dataE(P, D)), N)))), matMul(finiteAdeleRing(dataE(P, D)), yRank(D, j), yRank(D, j), yRank(D, j), gradedLatticeBasis(dataE(P, D), dataRank(D, j), yStringLength(D, j), yRank(D, j), e, ideleAOf(P, D, g), piIdeleOf(P, D, π), latticeScaleOf(P, D, g, j)), k) with bkMat
+
+-- GoodIdempotent.lean, Data.exists_spaceY for j < m: a space with the
+-- signs of Y_j, Gram matrix gradedGram and finite frame gradedLatticeBasis · k
+-- (exists_frame_gradedGram and exists_orthonormal_Ô), with its theta
+-- functional (ThetaFunctional.exists).
+theorem tkP1d.spaceY.graded_exists (P D N π j : Set)
+  requires data : Data(P, D)
+  requires level : LevelPrime(P, D, N)
+  requires pi : LevelPi(P, D, N, π)
+  requires natural : j ∈ ℕ
+  requires below : (j:N) < (D.m:N)
+  shows ∃ V, IsThetaSpace(V) ∧ ThetaSpace.weil(V) = weilDataE(P, D.s) ∧
+    ThetaSpace.rank(V) = yRank(D, j) ∧ ThetaSpace.signs(V) = csNWSignsY(P, D, j) ∧
+    csNWGradedFrame(P, D, N, π, j, ThetaSpace.gram(V), ThetaSpace.frame(V))
+proof
+  have dataCopy := data
+  obtain ⟨parameters, recordD, _⟩ := dataCopy
+  have recordCopy := recordD
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, sNat, _⟩ := recordCopy
+  have weil := weilDataE.weil at P, D.s with parameters
+  obtain ⟨J, x, adelic, graded⟩ := p1w.spaceY.graded_frame with data, level, pi, natural,
+    below
+  have framed : FramedSpace(weilDataE(P, D.s), yRank(D, j), csNWSignsY(P, D, j), J, x) by
+    unfold FramedSpace
+    exact ⟨weil, adelic⟩
+  obtain ⟨θ, functional⟩ := ThetaFunctional.exists with framed
+  have shape := ThetaSpace.mk.data at weilDataE(P, D.s), yRank(D, j), csNWSignsY(P, D, j),
+    J, x, θ
+  refine ⟨ThetaSpace.mk(weilDataE(P, D.s), yRank(D, j), csNWSignsY(P, D, j), J, x, θ), ?_⟩
+  unfold IsThetaSpace
+  rw ThetaSpace.mk.weil
+  rw ThetaSpace.mk.rank
+  rw ThetaSpace.mk.signs
+  rw ThetaSpace.mk.gram
+  rw ThetaSpace.mk.frame
+  rw ThetaSpace.mk.theta
+  exact ⟨⟨shape, framed, functional⟩, rfl, rfl, rfl, graded⟩
+
+-- GoodIdempotent.lean, Data.exists_spaceY for j ≥ m (gridSigns_eq_one): the
+-- signs of Y_j are all 1.
+theorem tkP1d.signsY.unit (P D j : Set)
+  requires data : Data(P, D)
+  requires natural : j ∈ ℕ
+  requires above : (D.m:N) ≤ (j:N)
+  shows csNWSignsY(P, D, j) = unitSigns(yRank(D, j))
+proof
+  have dataCopy := data
+  obtain ⟨_, recordD, _⟩ := dataCopy
+  unfold csNWSignsY
+  exact tkP1d.dataSignsY.unit with recordD, natural, above
+
+-- Helper (tkP1d): for every j some space satisfies the conditions on Y_j
+-- (GoodIdempotent.lean, Data.exists_spaceY).
+theorem tkP1d.spaceY.exists_at (P D N π j : Set)
+  requires data : Data(P, D)
+  requires level : LevelPrime(P, D, N)
+  requires pi : LevelPi(P, D, N, π)
+  requires natural : j ∈ ℕ
+  shows ∃ V, tkP1dSpaceYAt(P, D, N, π, j, V)
+proof
+  have dataCopy := data
+  obtain ⟨parameters, recordD, _⟩ := dataCopy
+  have recordCopy := recordD
+  unfold DataRecord at recordCopy
+  obtain ⟨_, _, _, _, sNat, mNat, rNat, _⟩ := recordCopy
+  by_cases below : (j:N) < (D.m:N)
+  . obtain ⟨V, space, weilV, rankV, signsV, frame⟩ :=
+      tkP1d.spaceY.graded_exists with data, level, pi, natural, below
+    refine ⟨V, ?_⟩
+    unfold tkP1dSpaceYAt
+    refine ⟨space, weilV, rankV, signsV, ?_, ?_⟩
+    . intro above
+      have no := Less.not_LessEqual at j, D.m with below
+      exfalso
+      exact no with above
+    . intro _
+      exact frame
+  . have above := LessEqual.of_not_Less at j, D.m with below
+    have weil := weilDataE.weil at P, D.s with parameters
+    have rankNat : yRank(D, j) ∈ ℕ by
+      unfold yRank
+      typecheck
+    have finite := Finite.natural at yRank(D, j)
+    obtain ⟨θ, std⟩ := IsStdSpace.exists at weilDataE(P, D.s), yRank(D, j) with weil, finite
+    have unit := tkP1d.signsY.unit with data, natural, above
+    have stdCopy := std
+    obtain ⟨space, _⟩ := stdCopy
+    refine ⟨ThetaSpace.mk(weilDataE(P, D.s), yRank(D, j), unitSigns(yRank(D, j)),
+      stdGram(weilDataE(P, D.s), yRank(D, j)), stdFrame(weilDataE(P, D.s), yRank(D, j)), θ), ?_⟩
+    unfold tkP1dSpaceYAt
+    rw ThetaSpace.mk.weil
+    rw ThetaSpace.mk.rank
+    rw ThetaSpace.mk.signs
+    refine ⟨space, rfl, rfl, ?_, ?_, ?_⟩
+    . rw unit
+    . intro _
+      exact std
+    . intro below2
+      exfalso
+      exact below with below2
+
+-- Helper (tkP1d): the value of tkP1dSpaceYSets at j.
+theorem tkP1d.spaceYSets.apply (P D N π j : Set)
+  requires natural : j ∈ ℕ
+  shows tkP1dSpaceYSets(P, D, N, π)(j) = tkP1dSpaceYCandidates(P, D, N, π, j)
+proof
+  have pairs : ∀ p ∈ tkP1dSpaceYSets(P, D, N, π), ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨k, hk, pEq⟩ := tkP1dSpaceYSets.membership.forward with hp
+    rw ← pEq
+    exact ⟨k, tkP1dSpaceYCandidates(P, D, N, π, k), rfl⟩
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ tkP1dSpaceYSets(P, D, N, π) →
+      (a, c) ∈ tkP1dSpaceYSets(P, D, N, π) → b = c
+    intros a b c hb hc
+    obtain ⟨k, hk, bEq⟩ := tkP1dSpaceYSets.membership.forward with hb
+    obtain ⟨m, hm, cEq⟩ := tkP1dSpaceYSets.membership.forward with hc
+    obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ma, cc⟩ := orderedPair.injective with cEq
+    rw [← bb, ← cc, ka, ← ma]
+  have edge : (j, tkP1dSpaceYCandidates(P, D, N, π, j)) ∈ tkP1dSpaceYSets(P, D, N, π) :=
+    tkP1dSpaceYSets.membership.backward with ⟨j, natural, rfl⟩
+  exact pairGraph.apply with pairs, functional, edge
+
+-- GoodIdempotent.lean, Data.exists_spaceY: the spaces Y_j exist for the
+-- level prime N.
+theorem csNWSpacesYOf.exists (P D N π : Set)
+  requires data : Data(P, D)
+  requires level : LevelPrime(P, D, N)
+  requires pi : LevelPi(P, D, N, π)
+  shows ∃ Y, csNWSpacesYOf(P, D, N, π, Y)
+proof
+  have levelCopy := level
+  obtain ⟨NNat, _⟩ := levelCopy
+  have each : ∀ j ∈ ℕ, tkP1dSpaceYAt(P, D, N, π, j, tkP1dPick(ℕ, tkP1dSpaceYSets(P, D, N, π))(j))
+    intros j hj
+    have value := tkP1d.spaceYSets.apply at P, D, N, π, j with hj
+    have inhabited : ∃ y, y ∈ tkP1dSpaceYSets(P, D, N, π)(j) by
+      rw value
+      obtain ⟨V, at⟩ := tkP1d.spaceY.exists_at with data, level, pi, hj
+      have atCopy := at
+      obtain ⟨space, weilV, rankV, signsV, _⟩ := atCopy
+      have member := tkP1d.thetaSpace.mem_rank with space
+      rw [weilV, rankV, signsV] at member
+      exact ⟨V, tkP1dSpaceYCandidates.membership.backward with ⟨member, at⟩⟩
+    have picked := tkP1d.pick.apply with hj, inhabited
+    rw value at picked
+    obtain ⟨_, at⟩ := tkP1dSpaceYCandidates.membership.forward with picked
+    exact at
+  refine ⟨tkP1dPick(ℕ, tkP1dSpaceYSets(P, D, N, π)), ?_⟩
+  unfold csNWSpacesYOf
+  refine ⟨NNat, ?_⟩
+  intros j hj
+  have at := each with j, hj
+  unfold tkP1dSpaceYAt at at
+  exact at
+
+end p1adSpaceY
