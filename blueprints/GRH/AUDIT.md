@@ -1,17 +1,16 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 72 entries.
+Generated from the New.grh audit of the blueprint status commit; 70 entries.
 
 ## GRH.Adelic
 
 - sorry.GRH.Adelic.Adeles.AdditiveCharDefs.finChar.mul_eq_one_iff.155.1
-- sorry.GRH.Adelic.Adeles.RationalPoints.embFin.injective.332.1
-- sorry.GRH.Adelic.CuspForms.levelForms.finite_dimensional.340.1
-- sorry.GRH.Adelic.QuotientMeasure.ratPoints.cocompact_of_definite.5808.1
+- sorry.GRH.Adelic.QuotientMeasure.ratPointsFin.finite_classes.6757.1
 - sorry.GRH.Adelic.Reduction.Defs.formSpace.inner_product.236.1
 - sorry.GRH.Adelic.Unitary.CongruenceLevel.levelOfPlaces.laws.1860.1
 - sorry.GRH.Adelic.Unitary.SpaceDefs.adelicGMatrices.components.1387.1
-- sorry.GRH.Adelic.Unitary.SpaceDefs.ratEmbed.hom.1413.1
+- sorry.GRH.Adelic.Witt.tkL3ahProfinite.tkL3ah.congClass.open.42.1
+- sorry.GRH.Adelic.Witt.tkL3ahProfinite.tkL3ah.intAdeles.natCast_mul.53.1
 
 ## GRH.CM
 
@@ -32,8 +31,7 @@ Generated from the New.grh audit of the blueprint status commit; 72 entries.
 
 ## GRH.GaloisRep
 
-- sorry.GRH.GaloisRep.Hilbert90.IsProfiniteRing.intAdeles.144.1
-- sorry.GRH.GaloisRep.Hilbert90.exists_fixed_orthonormal_frame.273.1
+- sorry.GRH.GaloisRep.Hilbert90.exists_fixed_orthonormal_frame.1517.1
 
 ## GRH.General
 
