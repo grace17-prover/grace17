@@ -460,9 +460,9 @@ graph TD
 | GRH.EulerMaclaurin | 51 | 51 | 0 |
 | GRH.Exp | 217 | 217 | 0 |
 | GRH.Field.Finite | 165 | 161 | 4 |
-| GRH.Field.Galois | 220 | 210 | 10 |
+| GRH.Field.Galois | 219 | 210 | 9 |
 | GRH.Field.InfiniteGalois | 29 | 21 | 8 |
-| GRH.Field.PrimitiveElement | 13 | 13 | 0 |
+| GRH.Field.PrimitiveElement | 37 | 37 | 0 |
 | GRH.Fourier.Euclidean | 26 | 0 | 26 |
 | GRH.Fourier.FiniteAbelian | 30 | 6 | 24 |
 | GRH.Fourier.Torus | 21 | 0 | 21 |
@@ -488,7 +488,7 @@ graph TD
 | GRH.General.Analysis.FundamentalDomain | 11 | 0 | 11 |
 | GRH.General.Analysis.HolomorphicIntegral | 10 | 0 | 10 |
 | GRH.General.Analysis.OstrowskiTaussky | 10 | 0 | 10 |
-| GRH.General.Analysis.ZpowSum | 9 | 0 | 9 |
+| GRH.General.Analysis.ZpowSum | 8 | 0 | 8 |
 | GRH.General.Combinatorics.Average | 7 | 0 | 7 |
 | GRH.General.Combinatorics.Behrend | 1 | 1 | 0 |
 | GRH.General.Combinatorics.BehrendSphere | 36 | 36 | 0 |
@@ -507,7 +507,7 @@ graph TD
 | GRH.General.Groups.ExponentElement | 9 | 9 | 0 |
 | GRH.General.Groups.ResidualIrreducibility | 1 | 0 | 1 |
 | GRH.General.Groups.ValuationPair | 22 | 0 | 22 |
-| GRH.General.Groups.VirtualCharacters | 25 | 0 | 25 |
+| GRH.General.Groups.VirtualCharacters | 53 | 29 | 24 |
 | GRH.General.LinearAlgebra.AdelicRingDefs | 34 | 0 | 34 |
 | GRH.General.LinearAlgebra.BlockDeterminant | 96 | 96 | 0 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
@@ -616,10 +616,10 @@ graph TD
 | GRH.NumberField.Basic | 145 | 132 | 13 |
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
-| GRH.NumberField.Dedekind | 164 | 141 | 23 |
-| GRH.NumberField.Discriminant | 29 | 14 | 15 |
+| GRH.NumberField.Dedekind | 167 | 151 | 16 |
+| GRH.NumberField.Discriminant | 30 | 14 | 16 |
 | GRH.NumberField.Places | 182 | 163 | 19 |
-| GRH.NumberField.QuadCyclotomicSplitting | 25 | 23 | 2 |
+| GRH.NumberField.QuadCyclotomicSplitting | 28 | 27 | 1 |
 | GRH.Padic.Cp | 60 | 44 | 16 |
 | GRH.Padic.Cp.TkL2aaIntegral | 56 | 56 | 0 |
 | GRH.Padic.Cp.TkL2aaLimits | 4 | 4 | 0 |
@@ -673,7 +673,7 @@ graph TD
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
 | GRH.Proof.Curve.tkS3KernelBase | 0 | 0 | 0 |
-| GRH.Proof.Curve.UnitLattice | 140 | 139 | 1 |
+| GRH.Proof.Curve.UnitLattice | 142 | 142 | 0 |
 | GRH.Proof.Data.AdmissibleData | 31 | 31 | 0 |
 | GRH.Proof.Data.DataConstruct | 42 | 42 | 0 |
 | GRH.Proof.Data.DataExist | 2 | 2 | 0 |
@@ -825,5 +825,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20203** | **16679** | **3524** |
+| **total** | **20262** | **16749** | **3513** |
 <!-- /blueprint-status -->
