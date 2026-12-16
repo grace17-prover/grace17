@@ -619,7 +619,7 @@ graph TD
 | GRH.NumberField.Discriminant | 29 | 14 | 15 |
 | GRH.NumberField.Places | 182 | 163 | 19 |
 | GRH.NumberField.QuadCyclotomicSplitting | 25 | 23 | 2 |
-| GRH.Padic.Cp | 60 | 43 | 17 |
+| GRH.Padic.Cp | 60 | 44 | 16 |
 | GRH.Padic.Cp.TkL2aaIntegral | 56 | 56 | 0 |
 | GRH.Padic.Cp.TkL2aaLimits | 4 | 4 | 0 |
 | GRH.Padic.Cp.TkL2afCardinals | 1 | 1 | 0 |
@@ -646,11 +646,12 @@ graph TD
 | GRH.Proof.Columns.ChainValuation | 17 | 13 | 4 |
 | GRH.Proof.Columns.ColumnDefs | 3 | 3 | 0 |
 | GRH.Proof.Columns.JetExponentBound | 48 | 46 | 2 |
-| GRH.Proof.Columns.LocalStatement | 5 | 0 | 5 |
+| GRH.Proof.Columns.LocalStatement | 21 | 13 | 8 |
 | GRH.Proof.Columns.MarkedPrimeType | 1 | 0 | 1 |
 | GRH.Proof.Columns.SizeEstimates | 46 | 45 | 1 |
 | GRH.Proof.Columns.tkC2BudgetArith | 18 | 18 | 0 |
 | GRH.Proof.Columns.tkE2ModuleIndex | 21 | 21 | 0 |
+| GRH.Proof.Columns.TkL2ahIntegral | 6 | 6 | 0 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
 | GRH.Proof.Curve.ConjugateGenerator | 9 | 7 | 2 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
@@ -820,5 +821,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **19913** | **16377** | **3536** |
+| **total** | **19935** | **16397** | **3538** |
 <!-- /blueprint-status -->
