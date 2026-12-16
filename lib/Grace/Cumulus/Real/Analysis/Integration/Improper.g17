@@ -1,0 +1,651 @@
+-- Improper integrals over [A, ∞) as limits of Riemann integrals: uniqueness,
+-- the Cauchy criterion, domination, linearity, and ∫ x^(−σ) for σ > 1.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Real.Analysis.Integration.Improper
+import Real.Log
+import Bounded
+import Real.Analysis.ChainRule
+
+section Complexes
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Improper integrals
+-- G : ℝ → ℝ has improper integral I over [A, ∞): G is Riemann integrable
+-- on every [A, T], and ∫_A^T G → I as T → ∞.
+predicate HasImproperIntegral (G : Set, A I : Real) :=
+  FunctionBetween(G, ℝ, ℝ) ∧
+  (∀ T ∈ ℝ, A ≤ T → RiemannIntegrable(G, A, T)) ∧
+  (∀ e ∈ ℝ, R[0] < e → ∃ T₀ ∈ ℝ, ∀ T ∈ ℝ, T₀ ≤ T → A ≤ T →
+    abs(R[riemannIntegral(G, A, T) - I]) < e)
+
+predicate ImproperIntegrable (G : Set, A : Real) :=
+  ∃ I ∈ ℝ, HasImproperIntegral(G, A, I)
+
+theorem HasImproperIntegral.unique (G : Set) (A I J : Real)
+  requires first : HasImproperIntegral(G, A, I)
+  requires second : HasImproperIntegral(G, A, J)
+  shows I = J
+proof
+  obtain ⟨_, _, limitI⟩ := first
+  obtain ⟨_, _, limitJ⟩ := second
+  apply real.eq_of_common_near
+  intros e eReal ePositive
+  obtain ⟨T1, t1Real, nearI⟩ := limitI with e, eReal, ePositive
+  obtain ⟨T2, t2Real, nearJ⟩ := limitJ with e, eReal, ePositive
+  obtain ⟨T3, t3Real, above1, above2⟩ := realBound.common_upper at T1, T2
+  obtain ⟨T, tReal, above3, aboveA⟩ := realBound.common_upper at T3, A
+  have later1 : relates(realLe, T1, T) by linarith
+  have later2 : relates(realLe, T2, T) by linarith
+  obtain ⟨member, _⟩ := riemannIntegral.selected at G, A, T
+  witness riemannIntegral(G, A, T)
+  refine ⟨member, ?_, ?_⟩
+  . exact nearI with T, tReal, later1, aboveA
+  . exact nearJ with T, tReal, later2, aboveA
+
+-- ∫_A^∞ G: the limit when it exists, and 0 otherwise, as riemannIntegral
+-- is 0 off the integrable functions; every theorem that reads the value
+-- assumes it exists.
+defunique improperIntegral (G : Set, A : Real) (I ∈ ℝ) :=
+  (ImproperIntegrable(G, A) → HasImproperIntegral(G, A, I)) ∧
+  (¬ImproperIntegrable(G, A) → I = R[0])
+proof
+  have alternatives : ImproperIntegrable(G, A) ∨ ¬ImproperIntegrable(G, A)
+    by tauto
+  cases alternatives with integrable | absent
+  . obtain ⟨I, realI, integral⟩ := integrable
+    witness I
+    refine ⟨realI, ?_⟩
+    constructor
+    . intro again
+      exact integral
+    . intro impossible
+      exfalso
+      exact impossible with ⟨I, realI, integral⟩
+  . witness realZero
+    refine ⟨realZero.real, ?_⟩
+    constructor
+    . intro impossible
+      exfalso
+      exact absent with impossible
+    . intro ignored
+      rfl
+uniqueness
+  intros I memberI first J memberJ second
+  have alternatives : ImproperIntegrable(G, A) ∨ ¬ImproperIntegrable(G, A)
+    by tauto
+  cases alternatives with integrable | absent
+  . have firstIntegral : HasImproperIntegral(G, A, I) by tauto
+    have secondIntegral : HasImproperIntegral(G, A, J) by tauto
+    exact HasImproperIntegral.unique with firstIntegral, secondIntegral
+  . have firstZero : I = realZero by tauto
+    have secondZero : J = realZero by tauto
+    cc
+
+-- The power x ↦ x^σ as a function ℝ → ℝ (its values at x ≤ 0 are those of
+-- realRpow there, and no theorem reads them).
+defgraph rpowFunction (S : Real) (X ∈ ℝ) : ℝ := realRpow(X, S)
+proof
+  exact realRpow.real
+
+-- Section: Improper integrals
+theorem improperIntegral.spec (G : Set) (A : Real)
+  requires integrable : ImproperIntegrable(G, A)
+  shows HasImproperIntegral(G, A, improperIntegral(G, A))
+proof
+  obtain ⟨_, exists, _⟩ := improperIntegral.selected at G, A
+  exact exists with integrable
+
+theorem improperIntegral.eq (G : Set) (A I : Real)
+  requires integral : HasImproperIntegral(G, A, I)
+  shows improperIntegral(G, A) = I
+proof
+  have realI : I ∈ ℝ by typecheck
+  have integrable : ImproperIntegrable(G, A) := ⟨I, realI, integral⟩
+  have spec := improperIntegral.spec with integrable
+  exact HasImproperIntegral.unique with spec, integral
+
+-- The derivative of x ↦ x^a at X > 0 is a X^a (1/X).
+theorem rpowFunction.has_derivative (S X : Real)
+  requires positive : R[0] < X
+  shows HasDerivativeAt(rpowFunction(S), R[S * realRpow(X, S) * (1 / X)], X)
+proof
+  have functionRpow := rpowFunction.function at S
+  have functionConstant := constantRealFunction.function at S
+  have functionInner := pointwiseMul.function with functionConstant,
+    realLog.function
+  have functionComposite := compose.function with functionInner,
+    realExp.function
+  have innerValue : ∀ Y ∈ ℝ,
+      pointwiseMul(constantRealFunction(S), realLog)(Y) = R[S * realLog(Y)]
+    intros Y yMember
+    have yReal : Real(Y) by exact yMember
+    have logReal : Real(realLog(Y)) by typecheck
+    have constantValue := constantRealFunction.value at S, Y
+    rw [(pointwiseMul.value with functionConstant, realLog.function),
+      constantValue]
+  have same : rpowFunction(S) = compose(realExp,
+      pointwiseMul(constantRealFunction(S), realLog), ℝ, ℝ, ℝ)
+    apply FunctionBetween.ext with functionRpow, functionComposite
+    intros Y yMember
+    rw [rpowFunction.value, (compose.apply with functionInner, realExp.function,
+      yMember), (innerValue with Y, yMember)]
+    unfold realRpow
+    rfl
+  have xMember : X ∈ ℝ by typecheck
+  have logDerivative := realLog.derivative with positive
+  have inner := HasDerivativeAt.scale at realLog, S, R[1 / X], X with
+    logDerivative
+  have outer := realExp.derivative at R[S * realLog(X)]
+  rw ← (innerValue with X, xMember) at outer
+  have chain := HasDerivativeAt.comp with inner, outer
+  rw same
+  apply HasDerivativeAt.congr_value with chain
+  rw innerValue with X
+  unfold realRpow
+  ring
+
+-- With K = 1/(1 − σ), the function K x^(1−σ) is an antiderivative of
+-- x^(−σ) on (0, ∞), so ∫_A^T x^(−σ) = K T^(1−σ) − K A^(1−σ) for 0 < A ≤ T.
+theorem rpowFunction.has_integral (A T S : Real)
+  requires positive : R[0] < A
+  requires ordered : A ≤ T
+  requires exponent : R[1 - S] ≠ R[0]
+  shows HasRiemannIntegral(rpowFunction(R[-S]), A, T,
+    R[realInvValue(R[1 - S]) * realRpow(T, R[1 - S]) -
+      realInvValue(R[1 - S]) * realRpow(A, R[1 - S])])
+proof
+  have functionRpow := rpowFunction.function at R[1 - S]
+  have functionConstant := constantRealFunction.function at
+    realInvValue(R[1 - S])
+  have functionF := pointwiseMul.function with functionConstant, functionRpow
+  have functionf := rpowFunction.function at R[-S]
+  have cancel := realInvValue.mul_right with exponent
+  have valueF : ∀ Y ∈ ℝ, pointwiseMul(constantRealFunction(realInvValue(R[1 - S])),
+      rpowFunction(R[1 - S]))(Y) = R[realInvValue(R[1 - S]) * realRpow(Y, R[1 - S])]
+    intros Y yMember
+    have powerReal := realRpow.real at Y, R[1 - S]
+    have constantValue := constantRealFunction.value at realInvValue(R[1 - S]), Y
+    rw [(pointwiseMul.value with functionConstant, functionRpow),
+      constantValue, rpowFunction.value]
+  -- The derivative at every positive point.
+  have derivative : ∀ X ∈ ℝ, R[0] < X → HasDerivativeAt(
+      pointwiseMul(constantRealFunction(realInvValue(R[1 - S])),
+        rpowFunction(R[1 - S])), rpowFunction(R[-S])(X), X)
+    intros X xMember xPositive
+    have xReal : Real(X) by exact xMember
+    have power := rpowFunction.has_derivative at R[1 - S], X with xPositive
+    have scaled := HasDerivativeAt.scale at rpowFunction(R[1 - S]),
+      realInvValue(R[1 - S]), R[(1 - S) * realRpow(X, R[1 - S]) * (1 / X)], X
+      with power
+    apply HasDerivativeAt.congr_value with scaled
+    have exponentSum : R[1 - S] = R[-S + 1] by ring
+    have split := realRpow.add at X, R[-S], R[1] with xPositive
+    rw [← exponentSum, (realRpow.one with xPositive)] at split
+    have xNonzero : X ≠ R[0]
+      intro zero
+      rw zero at xPositive
+      linarith
+    have inverse := realDiv.mul_left at R[1], X with xNonzero
+    rw [rpowFunction.value, split]
+    have regroup : R[realInvValue(R[1 - S]) * ((1 - S) * (realRpow(X, R[-S]) * X)
+        * (1 / X))] = R[(realInvValue(R[1 - S]) * (1 - S)) * realRpow(X, R[-S]) *
+        (X * (1 / X))] by ring
+    have commuted : R[realInvValue(R[1 - S]) * (1 - S)] = R[1]
+      have swapped : R[realInvValue(R[1 - S]) * (1 - S)] =
+        R[(1 - S) * realInvValue(R[1 - S])] by ring
+      rw [swapped, cancel]
+    rw [regroup, commuted, inverse]
+    ring
+  have positiveOn : ∀ X ∈ closedInterval(A, T), relates(realLess, R[0], X)
+    intros X inside
+    obtain ⟨xMember, lower, _⟩ := closedInterval.membership.forward with inside
+    have xReal : Real(X) by exact xMember
+    linarith
+  have subset : closedInterval(A, T) ⊆ ℝ
+    intros X inside
+    obtain ⟨xMember, _, _⟩ := closedInterval.membership.forward with inside
+    exact xMember
+  have continuousF : ContinuousOn(pointwiseMul(
+      constantRealFunction(realInvValue(R[1 - S])), rpowFunction(R[1 - S])),
+      closedInterval(A, T))
+    apply ContinuousOn.of_differentiable with functionF, subset
+    intros X inside
+    obtain ⟨xMember, _, _⟩ := closedInterval.membership.forward with inside
+    have xReal : Real(X) by exact xMember
+    have hasDerivative := derivative with X, xMember, (positiveOn with X, inside)
+    exact HasDerivativeAt.differentiable_at with hasDerivative
+  have continuousf : ContinuousOn(rpowFunction(R[-S]), closedInterval(A, T))
+    apply ContinuousOn.of_differentiable with functionf, subset
+    intros X inside
+    obtain ⟨xMember, _, _⟩ := closedInterval.membership.forward with inside
+    have hasDerivative := rpowFunction.has_derivative at R[-S], X with
+      (positiveOn with X, inside)
+    exact HasDerivativeAt.differentiable_at with hasDerivative
+  have interior : ∀ X ∈ ℝ, A < X → X < T → HasDerivativeAt(
+      pointwiseMul(constantRealFunction(realInvValue(R[1 - S])),
+        rpowFunction(R[1 - S])), rpowFunction(R[-S])(X), X)
+    intros X xMember lower upper
+    have xPositive : R[0] < X by linarith
+    exact derivative with X, xMember, xPositive
+  have integral := FTC.continuous_derivative with ordered, continuousF,
+    interior, continuousf
+  have aMember : A ∈ ℝ by typecheck
+  have tMember : T ∈ ℝ by typecheck
+  rw [(valueF with T, tMember), (valueF with A, aMember)] at integral
+  unfold realSubValue at integral
+  exact integral
+
+-- The integral of x^(−σ) over [A, ∞), for A > 0 and σ > 1, is
+-- A^(1−σ)/(σ − 1).
+theorem rpowFunction.improper_integral (A S : Real)
+  requires positive : R[0] < A
+  requires exponent : R[1] < S
+  shows HasImproperIntegral(rpowFunction(R[-S]), A,
+    R[realRpow(A, R[1 - S]) / (S - 1)])
+proof
+  have exponentNonzero : R[1 - S] ≠ R[0]
+    intro zero
+    linarith
+  have gapNonzero : R[S - 1] ≠ R[0]
+    intro zero
+    linarith
+  have cancel := realInvValue.mul_right with exponentNonzero
+  have aPower := realRpow.real at A, R[1 - S]
+  have quotient := realDiv.mul_right at realRpow(A, R[1 - S]), R[S - 1] with
+    gapNonzero
+  -- K A^(1−σ) = −A^(1−σ)/(σ − 1).
+  have startValue : R[realInvValue(R[1 - S]) * realRpow(A, R[1 - S])] =
+      R[-(realRpow(A, R[1 - S]) / (S - 1))]
+    have expand : R[realInvValue(R[1 - S]) * realRpow(A, R[1 - S])] =
+        R[realInvValue(R[1 - S]) *
+          ((realRpow(A, R[1 - S]) / (S - 1)) * (S - 1))]
+      rw quotient
+    have regroup : R[realInvValue(R[1 - S]) *
+        ((realRpow(A, R[1 - S]) / (S - 1)) * (S - 1))] =
+      R[-(realRpow(A, R[1 - S]) / (S - 1)) * ((1 - S) * realInvValue(R[1 - S]))]
+      by ring
+    rw [expand, regroup, cancel]
+    ring
+  -- K < 0.
+  have kNegative : realInvValue(R[1 - S]) < R[0]
+    by_contra notNegative
+    have kNonnegative : R[0] ≤ realInvValue(R[1 - S])
+      obtain below | same | above := realLess.trichotomy at realInvValue(R[1 - S]), R[0]
+      . exfalso
+        exact notNegative with below
+      . rw same
+        exact realLe.reflexive with *
+      . exact realLess.implies_le with above
+    have nonpositive : R[1 - S] ≤ R[0] by linarith
+    have product := realLe.mul_left_of_nonnegative with nonpositive, kNonnegative
+    have swapped : R[realInvValue(R[1 - S]) * (1 - S)] =
+      R[(1 - S) * realInvValue(R[1 - S])] by ring
+    have zeroed : R[realInvValue(R[1 - S]) * 0] = R[0] by ring
+    linarith
+  have functionf := rpowFunction.function at R[-S]
+  refine ⟨functionf, ?_, ?_⟩
+  . intros T tMember later
+    have tReal : Real(T) by exact tMember
+    have integral := rpowFunction.has_integral with positive, later,
+      exponentNonzero
+    have valueReal : R[realInvValue(R[1 - S]) * realRpow(T, R[1 - S]) -
+        realInvValue(R[1 - S]) * realRpow(A, R[1 - S])] ∈ ℝ by typecheck
+    exact ⟨R[realInvValue(R[1 - S]) * realRpow(T, R[1 - S]) -
+      realInvValue(R[1 - S]) * realRpow(A, R[1 - S])], valueReal, integral⟩
+  . intros e eMember ePositive
+    have halfPositive := half.positive with ePositive
+    have halfLess := half.lt_self with ePositive
+    have gapPositive : R[0] < R[S - 1] by linarith
+    have cPositive : R[0] < R[half(e) * (S - 1)]
+      have product := realLess.mul_left_of_positive with gapPositive,
+        halfPositive
+      have zeroed : R[half(e) * 0] = R[0] by ring
+      linarith
+    have startPower := realRpow.real at R[half(e) * (S - 1)],
+      realInvValue(R[1 - S])
+    have startReal : Real(realRpow(R[half(e) * (S - 1)],
+      realInvValue(R[1 - S]))) by exact startPower
+    have startPositive := realRpow.positive at R[half(e) * (S - 1)],
+      realInvValue(R[1 - S])
+    -- T₀ = c^K with c = (e/2)(σ − 1) has T₀^(1−σ) = c.
+    have startValuePower : realRpow(realRpow(R[half(e) * (S - 1)],
+        realInvValue(R[1 - S])), R[1 - S]) = R[half(e) * (S - 1)]
+      rw (realRpow.mul_exponent with cPositive)
+      have product : R[realInvValue(R[1 - S]) * (1 - S)] = R[1]
+        have swapped : R[realInvValue(R[1 - S]) * (1 - S)] =
+          R[(1 - S) * realInvValue(R[1 - S])] by ring
+        rw [swapped, cancel]
+      rw [product, (realRpow.one with cPositive)]
+    witness realRpow(R[half(e) * (S - 1)], realInvValue(R[1 - S]))
+    refine ⟨startPower, ?_⟩
+    intros T tMember later afterA
+    have tPositive : R[0] < T by linarith
+    have integral := rpowFunction.has_integral with positive, afterA,
+      exponentNonzero
+    rw riemannIntegral.eq_of_integral with integral
+    have tPower := realRpow.real at T, R[1 - S]
+    have tPowerPositive := realRpow.positive at T, R[1 - S]
+    -- T^(1−σ) ≤ T₀^(1−σ) = c.
+    have logOrder : realLog(realRpow(R[half(e) * (S - 1)],
+        realInvValue(R[1 - S]))) ≤ realLog(T)
+      have cases := realLess.trichotomy at
+        realRpow(R[half(e) * (S - 1)], realInvValue(R[1 - S])), T
+      rcases cases with below | same | above
+      . have strict := realLog.strictly_increasing with startPositive, below
+        exact realLess.implies_le with strict
+      . rw same
+        exact realLe.reflexive with *
+      . exfalso
+        linarith
+    have logStartReal : Real(realLog(realRpow(R[half(e) * (S - 1)],
+      realInvValue(R[1 - S])))) by typecheck
+    have gapNonnegative : R[0] ≤ R[S - 1] by linarith
+    have scaledLog := realLe.mul_left_of_nonnegative with logOrder,
+      gapNonnegative
+    have exponentOrder : R[(1 - S) * realLog(T)] ≤
+        R[(1 - S) * realLog(realRpow(R[half(e) * (S - 1)],
+          realInvValue(R[1 - S])))]
+      have left : R[(1 - S) * realLog(T)] = R[-((S - 1) * realLog(T))] by ring
+      have right : R[(1 - S) * realLog(realRpow(R[half(e) * (S - 1)],
+          realInvValue(R[1 - S])))] =
+        R[-((S - 1) * realLog(realRpow(R[half(e) * (S - 1)],
+          realInvValue(R[1 - S]))))] by ring
+      linarith
+    have powerOrder := (realExp.le_iff at R[(1 - S) * realLog(T)],
+      R[(1 - S) * realLog(realRpow(R[half(e) * (S - 1)],
+        realInvValue(R[1 - S])))]).backward with exponentOrder
+    have powerT : realRpow(T, R[1 - S]) = realExp(R[(1 - S) * realLog(T)])
+      unfold realRpow
+      rfl
+    have powerStart : realRpow(realRpow(R[half(e) * (S - 1)],
+        realInvValue(R[1 - S])), R[1 - S]) =
+      realExp(R[(1 - S) * realLog(realRpow(R[half(e) * (S - 1)],
+        realInvValue(R[1 - S])))])
+      unfold realRpow
+      rfl
+    have expStart : Real(realExp(R[(1 - S) * realLog(realRpow(
+      R[half(e) * (S - 1)], realInvValue(R[1 - S])))])) by typecheck
+    have powerBound : realRpow(T, R[1 - S]) ≤ R[half(e) * (S - 1)]
+      by linarith
+    -- |K T^(1−σ)| = −K T^(1−σ) ≤ −K c = e/2.
+    have kNonpositive : realInvValue(R[1 - S]) ≤ R[0] by linarith
+    have powerNonnegative : R[0] ≤ realRpow(T, R[1 - S]) by linarith
+    have productSign := realLe.mul_right_of_nonnegative with kNonpositive,
+      powerNonnegative
+    have negK : R[0] ≤ R[-realInvValue(R[1 - S])] by linarith
+    have scaledBound := realLe.mul_left_of_nonnegative with powerBound, negK
+    have shape : R[realInvValue(R[1 - S]) * realRpow(T, R[1 - S]) -
+        realInvValue(R[1 - S]) * realRpow(A, R[1 - S]) -
+        realRpow(A, R[1 - S]) / (S - 1)] =
+      R[realInvValue(R[1 - S]) * realRpow(T, R[1 - S])]
+      rw startValue
+      ring
+    have halfValue : R[-realInvValue(R[1 - S]) * (half(e) * (S - 1))] =
+        half(e)
+      have regroup : R[-realInvValue(R[1 - S]) * (half(e) * (S - 1))] =
+        R[half(e) * ((1 - S) * realInvValue(R[1 - S]))] by ring
+      rw [regroup, cancel]
+      ring
+    have zeroed : R[0 * realRpow(T, R[1 - S])] = R[0] by ring
+    have productNonpositive :
+      R[realInvValue(R[1 - S]) * realRpow(T, R[1 - S])] ≤ R[0] by linarith
+    rw [shape, (abs.of_nonpositive with productNonpositive)]
+    have negated : R[-(realInvValue(R[1 - S]) * realRpow(T, R[1 - S]))] =
+      R[-realInvValue(R[1 - S]) * realRpow(T, R[1 - S])] by ring
+    linarith
+
+-- The integrals ∫_A^(A+n) h, n = 0, 1, 2, …
+defgraph partialIntegrals (h : Set, A : Real) (n ∈ ℕ) : ℝ :=
+    riemannIntegral(h, A, R[A + realNat(n)])
+proof
+  obtain ⟨value, _⟩ := riemannIntegral.selected at h, A, R[A + realNat(n)]
+  exact value
+
+-- The Cauchy criterion for improper integrals.
+theorem HasImproperIntegral.of_cauchy (h : Set) (A : Real)
+  requires function : FunctionBetween(h, ℝ, ℝ)
+  requires local : ∀ T ∈ ℝ, A ≤ T → RiemannIntegrable(h, A, T)
+  requires cauchy : ∀ e ∈ ℝ, R[0] < e → ∃ T0 ∈ ℝ, ∀ T ∈ ℝ, ∀ U ∈ ℝ,
+    T0 ≤ T → A ≤ T → T0 ≤ U → A ≤ U →
+      abs(R[riemannIntegral(h, A, T) - riemannIntegral(h, A, U)]) < e
+  shows ∃ I ∈ ℝ, HasImproperIntegral(h, A, I)
+proof
+  have sequence : RealSequence(partialIntegrals(h, A))
+    exact partialIntegrals.function
+  -- Eventually A + n lies beyond any given point.
+  have beyond : ∀ T0 ∈ ℝ, ∃ N ∈ ℕ, ∀ n ∈ ℕ, N ≤ n →
+      T0 ≤ R[A + realNat(n)] ∧ A ≤ R[A + realNat(n)]
+    intros T0 t0Member
+    obtain ⟨N, typedN, above⟩ := Real.below_natural at R[T0 - A]
+    have nMember : N ∈ ℕ by typecheck
+    refine ⟨N, nMember, ?_⟩
+    intros n naturalN later
+    have typedn := nat.omega.backward with naturalN
+    have monotone := realNat.monotone with later
+    have nonnegative := realNat.nonnegative at n
+    constructor
+    . linarith
+    . linarith
+  have converges : CauchySequence(partialIntegrals(h, A))
+    refine ⟨sequence, ?_⟩
+    intros e eMember ePositive
+    obtain ⟨T0, t0Member, close⟩ := cauchy with e, eMember, ePositive
+    obtain ⟨N, nMember, eventually⟩ := beyond with T0, t0Member
+    refine ⟨N, nMember, ?_⟩
+    intros m naturalM laterM n naturalN laterN
+    have typedM := nat.omega.backward with naturalM
+    have typedN := nat.omega.backward with naturalN
+    obtain ⟨farM, afterM⟩ := eventually with m, naturalM, laterM
+    obtain ⟨farN, afterN⟩ := eventually with n, naturalN, laterN
+    have pointM : R[A + realNat(m)] ∈ ℝ by typecheck
+    have pointN : R[A + realNat(n)] ∈ ℝ by typecheck
+    have near := close with R[A + realNat(m)], pointM, R[A + realNat(n)], pointN,
+      farM, afterM, farN, afterN
+    rw [(partialIntegrals.value at h, A, m with naturalM),
+      (partialIntegrals.value at h, A, n with naturalN)]
+    obtain ⟨memberM, _⟩ := riemannIntegral.selected at h, A, R[A + realNat(m)]
+    apply openBall.membership.backward
+    refine ⟨memberM, ?_⟩
+    unfold dist
+    unfold realSubValue
+    exact near
+  obtain ⟨I, iMember, limit⟩ := CauchySequence.converges with converges
+  refine ⟨I, iMember, function, local, ?_⟩
+  intros e eMember ePositive
+  have halfPositive := half.positive with ePositive
+  have halfReal := half.real at e
+  have halves := half.add_self at e
+  obtain ⟨T0, t0Member, close⟩ := cauchy with half(e), halfPositive
+  obtain ⟨N0, n0Member, eventually⟩ := beyond with T0, t0Member
+  obtain ⟨N1, n1Member, nearLimit⟩ := ConvergesTo.eventually with limit,
+    halfPositive
+  have typedN0 := nat.omega.backward with n0Member
+  have typedN1 := nat.omega.backward with n1Member
+  obtain ⟨n, naturalN, after0, after1⟩ := nat.common_upper at N0, N1
+  have typedn := nat.omega.backward with naturalN
+  obtain ⟨farN, afterN⟩ := eventually with n, naturalN, after0
+  have ball := nearLimit with n, naturalN, after1
+  obtain ⟨_, nearI⟩ := openBall.membership.forward with ball
+  rw (partialIntegrals.value at h, A, n with naturalN) at nearI
+  unfold dist at nearI
+  unfold realSubValue at nearI
+  refine ⟨T0, t0Member, ?_⟩
+  intros T tMember later afterA
+  have pointN : R[A + realNat(n)] ∈ ℝ by typecheck
+  have near := close with T, tMember, R[A + realNat(n)], pointN, later, afterA,
+    farN, afterN
+  obtain ⟨memberT, _⟩ := riemannIntegral.selected at h, A, T
+  obtain ⟨memberN, _⟩ := riemannIntegral.selected at h, A, R[A + realNat(n)]
+  have triangle := abs.triangle at
+    R[riemannIntegral(h, A, T) - riemannIntegral(h, A, R[A + realNat(n)])],
+    R[riemannIntegral(h, A, R[A + realNat(n)]) - I]
+  have shape : R[riemannIntegral(h, A, T) - I] =
+    R[(riemannIntegral(h, A, T) - riemannIntegral(h, A, R[A + realNat(n)])) +
+      (riemannIntegral(h, A, R[A + realNat(n)]) - I)] by ring
+  rw shape
+  linarith
+
+-- Domination for real functions: |h| ≤ G on [A, ∞) with ∫_A^∞ G convergent
+-- gives ∫_A^∞ h convergent.
+theorem HasImproperIntegral.of_dominated (h G : Set) (A : Real)
+  requires function : FunctionBetween(h, ℝ, ℝ)
+  requires local : ∀ T ∈ ℝ, A ≤ T → RiemannIntegrable(h, A, T)
+  requires integrableG : ImproperIntegrable(G, A)
+  requires bound : ∀ X ∈ ℝ, A ≤ X → abs(h(X)) ≤ G(X)
+  shows ∃ I ∈ ℝ, HasImproperIntegral(h, A, I)
+proof
+  obtain ⟨J, jMember, functionG, localG, limitG⟩ := integrableG
+  -- For A ≤ T ≤ U: |Φ(U) − Φ(T)| ≤ Ψ(U) − Ψ(T).
+  have increment : ∀ T ∈ ℝ, ∀ U ∈ ℝ, A ≤ T → T ≤ U →
+      abs(R[riemannIntegral(h, A, U) - riemannIntegral(h, A, T)]) ≤
+        R[riemannIntegral(G, A, U) - riemannIntegral(G, A, T)]
+    intros T tMember U uMember afterA ordered
+    have afterAU : A ≤ U by linarith
+    have integrableH := local with U, uMember, afterAU
+    have integrableGU := localG with U, uMember, afterAU
+    obtain ⟨hAT, hTU⟩ := RiemannIntegrable.restrict with integrableH, afterA,
+      ordered
+    obtain ⟨gAT, gTU⟩ := RiemannIntegrable.restrict with integrableGU, afterA,
+      ordered
+    have sumH := HasRiemannIntegral.adjacent_sum with
+      (riemannIntegral.integral with hAT), (riemannIntegral.integral with hTU),
+      (riemannIntegral.integral with integrableH)
+    have sumG := HasRiemannIntegral.adjacent_sum with
+      (riemannIntegral.integral with gAT), (riemannIntegral.integral with gTU),
+      (riemannIntegral.integral with integrableGU)
+    have boundTU : ∀ X ∈ closedInterval(T, U), abs(h(X)) ≤ G(X)
+      intros X inside
+      obtain ⟨xMember, lower, _⟩ := closedInterval.membership.forward with
+        inside
+      have afterAX : A ≤ X by linarith
+      exact bound with X, xMember, afterAX
+    have piece := riemannIntegral.abs_le with hTU, gTU, boundTU
+    obtain ⟨memberAT, _⟩ := riemannIntegral.selected at h, A, T
+    obtain ⟨memberTU, _⟩ := riemannIntegral.selected at h, T, U
+    obtain ⟨memberGAT, _⟩ := riemannIntegral.selected at G, A, T
+    obtain ⟨memberGTU, _⟩ := riemannIntegral.selected at G, T, U
+    rw [sumH, sumG]
+    have shapeH : R[riemannIntegral(h, A, T) + riemannIntegral(h, T, U) -
+      riemannIntegral(h, A, T)] = riemannIntegral(h, T, U) by ring
+    have shapeG : R[riemannIntegral(G, A, T) + riemannIntegral(G, T, U) -
+      riemannIntegral(G, A, T)] = riemannIntegral(G, T, U) by ring
+    rwa [shapeH, shapeG]
+  apply HasImproperIntegral.of_cauchy with function, local
+  intros e eMember ePositive
+  have halfPositive := half.positive with ePositive
+  have halfReal := half.real at e
+  have halves := half.add_self at e
+  obtain ⟨T0, t0Member, nearG⟩ := limitG with half(e), halfPositive
+  refine ⟨T0, t0Member, ?_⟩
+  intros T tMember U uMember laterT afterT laterU afterU
+  have closeT := nearG with T, tMember, laterT, afterT
+  have closeU := nearG with U, uMember, laterU, afterU
+  obtain ⟨memberT, _⟩ := riemannIntegral.selected at G, A, T
+  obtain ⟨memberU, _⟩ := riemannIntegral.selected at G, A, U
+  obtain ⟨memberHT, _⟩ := riemannIntegral.selected at h, A, T
+  obtain ⟨memberHU, _⟩ := riemannIntegral.selected at h, A, U
+  have upperT := abs.upper at R[riemannIntegral(G, A, T) - J]
+  have lowerT := abs.upper_neg at R[riemannIntegral(G, A, T) - J]
+  have upperU := abs.upper at R[riemannIntegral(G, A, U) - J]
+  have lowerU := abs.upper_neg at R[riemannIntegral(G, A, U) - J]
+  by_cases ordered : relates(realLe, T, U)
+  . have step := increment with T, tMember, U, uMember, afterT, ordered
+    have negated := abs.neg at
+      R[riemannIntegral(h, A, U) - riemannIntegral(h, A, T)]
+    have shape : R[riemannIntegral(h, A, T) - riemannIntegral(h, A, U)] =
+      R[-(riemannIntegral(h, A, U) - riemannIntegral(h, A, T))] by ring
+    rw shape
+    linarith
+  . have reversed : relates(realLe, U, T)
+      obtain below | same | above := realLess.trichotomy at T, U
+      . exfalso
+        exact ordered with (realLess.implies_le with below)
+      . rw same
+        exact realLe.reflexive with *
+      . exact realLess.implies_le with above
+    have step := increment with U, uMember, T, tMember, afterU, reversed
+    linarith
+
+-- Improper integrals are linear.
+theorem HasImproperIntegral.linear (h f g : Set) (A I J a b : Real)
+  requires integralF : HasImproperIntegral(f, A, I)
+  requires integralG : HasImproperIntegral(g, A, J)
+  requires functionH : FunctionBetween(h, ℝ, ℝ)
+  requires values : ∀ X ∈ ℝ, h(X) = R[a * f(X) + b * g(X)]
+  shows HasImproperIntegral(h, A, R[a * I + b * J])
+proof
+  obtain ⟨_, localF, limitF⟩ := integralF
+  obtain ⟨_, localG, limitG⟩ := integralG
+  refine ⟨functionH, ?_, ?_⟩
+  . intros T tMember later
+    obtain ⟨integrable, _⟩ := riemannIntegral.linear with
+      (localF with T, tMember, later), (localG with T, tMember, later),
+      functionH, values
+    exact integrable
+  . intros E eMember positive
+    have nonnegativeA := abs.nonnegative at a
+    have nonnegativeB := abs.nonnegative at b
+    have scalePositive : R[0] < R[abs(a) + abs(b) + 1] by linarith
+    have radiusReal := scaledRadius.real at E, R[abs(a) + abs(b) + 1]
+    have radiusMember : scaledRadius(E, R[abs(a) + abs(b) + 1]) ∈ ℝ
+      by exact radiusReal
+    have radiusPositive := scaledRadius.positive with positive, scalePositive
+    have cancel := scaledRadius.cancel at E, R[abs(a) + abs(b) + 1]
+      with scalePositive
+    have halfLess := half.lt_self with positive
+    obtain ⟨T1, t1Member, nearF⟩ := limitF with
+      scaledRadius(E, R[abs(a) + abs(b) + 1]), radiusMember, radiusPositive
+    obtain ⟨T2, t2Member, nearG⟩ := limitG with
+      scaledRadius(E, R[abs(a) + abs(b) + 1]), radiusMember, radiusPositive
+    obtain ⟨T0, t0Member, above1, above2⟩ := realBound.common_upper at T1, T2
+    refine ⟨T0, t0Member, ?_⟩
+    intros T tMember later afterA
+    have later1 : relates(realLe, T1, T) by linarith
+    have later2 : relates(realLe, T2, T) by linarith
+    have closeF := nearF with T, tMember, later1, afterA
+    have closeG := nearG with T, tMember, later2, afterA
+    obtain ⟨_, value⟩ := riemannIntegral.linear with
+      (localF with T, tMember, afterA), (localG with T, tMember, afterA),
+      functionH, values
+    obtain ⟨memberF, _⟩ := riemannIntegral.selected at f, A, T
+    obtain ⟨memberG, _⟩ := riemannIntegral.selected at g, A, T
+    have smallF := realLess.implies_le with closeF
+    have smallG := realLess.implies_le with closeG
+    have combined := abs.linear_le at a, b,
+      R[riemannIntegral(f, A, T) - I], R[riemannIntegral(g, A, T) - J],
+      scaledRadius(E, R[abs(a) + abs(b) + 1]) with smallF, smallG
+    have shape : R[riemannIntegral(h, A, T) - (a * I + b * J)] =
+        R[a * (riemannIntegral(f, A, T) - I) + b * (riemannIntegral(g, A, T) - J)]
+      rw value
+      ring
+    have expand : R[(abs(a) + abs(b) + 1) *
+        scaledRadius(E, R[abs(a) + abs(b) + 1])] =
+      R[(abs(a) + abs(b)) * scaledRadius(E, R[abs(a) + abs(b) + 1]) +
+        scaledRadius(E, R[abs(a) + abs(b) + 1])] by ring
+    rw shape
+    linarith
+
+-- X ≤ Y when X < Y + e for every e > 0.
+theorem real.le_of_forall_lt (X Y : Real)
+  requires near : ∀ e ∈ ℝ, R[0] < e → X < R[Y + e]
+  shows X ≤ Y
+proof
+  obtain below | same | above := realLess.trichotomy at X, Y
+  . exact realLess.implies_le with below
+  . rw same
+    exact realLe.reflexive with *
+  . exfalso
+    have gap : R[0] < R[X - Y] by linarith
+    have halfPositive := half.positive with gap
+    have halfReal := half.real at R[X - Y]
+    have halves := half.add_self at R[X - Y]
+    have close := near with half(R[X - Y]), halfPositive
+    linarith
+
+end Complexes
