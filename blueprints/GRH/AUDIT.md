@@ -5,6 +5,7 @@ Generated from the New.grh audit of the blueprint status commit; 48 entries.
 ## GRH.Adelic
 
 - sorry.GRH.Adelic.QuotientMeasure.ratPoints.cocompact_of_definite.5808.1
+- sorry.GRH.Adelic.Witt.SpaceOperations.csGEAdUnimodular.exists_orthonormal.159.1
 
 ## GRH.CM
 
@@ -97,7 +98,6 @@ Generated from the New.grh audit of the blueprint status commit; 48 entries.
 - sorry.GRH.Proof.Trace.GoodIdempotent.csNWPrincipalForms.finite.240.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1l.formSet.closed.276.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1u.dataE0.function.231.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1x.latticeBasis.finite_frame.3990.1
 
 ## GRH.Weil
 
