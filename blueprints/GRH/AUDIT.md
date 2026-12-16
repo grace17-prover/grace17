@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 52 entries.
+Generated from the New.grh audit of the blueprint status commit; 59 entries.
 
 ## GRH.Adelic
 
@@ -8,7 +8,9 @@ Generated from the New.grh audit of the blueprint status commit; 52 entries.
 - sorry.GRH.Adelic.Adeles.RationalPoints.embFin.injective.332.1
 - sorry.GRH.Adelic.CuspForms.levelForms.finite_dimensional.340.1
 - sorry.GRH.Adelic.QuotientMeasure.ratPoints.cocompact_of_definite.5808.1
-- sorry.GRH.Adelic.Witt.SpaceOperations.csGEAdUnimodular.exists_orthonormal.159.1
+- sorry.GRH.Adelic.Reduction.Defs.formSpace.inner_product.236.1
+- sorry.GRH.Adelic.Unitary.SpaceDefs.adelicGMatrices.components.1387.1
+- sorry.GRH.Adelic.Unitary.SpaceDefs.ratEmbed.hom.1413.1
 
 ## GRH.CM
 
@@ -28,8 +30,16 @@ Generated from the New.grh audit of the blueprint status commit; 52 entries.
 - sorry.GRH.GLn.Branching.weylLattice.dual_isometry.343.1
 - sorry.GRH.GLn.SchurModule.l4ab.semi.top_standard.4143.1
 
+## GRH.GaloisRep
+
+- sorry.GRH.GaloisRep.Hilbert90.IsProfiniteRing.intAdeles.144.1
+- sorry.GRH.GaloisRep.Hilbert90.exists_fixed_orthonormal_frame.273.1
+
 ## GRH.General
 
+- sorry.GRH.General.Algebra.InertResidue.faithfulChar_injective.84.1
+- sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.conv_contracts.373.1
+- sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.map.313.1
 - sorry.GRH.General.Groups.VirtualCharacters.IsChar.integral.198.1
 - sorry.GRH.General.PadicPlace.cpField.exists_ringHom_complex.97.1
 - sorry.GRH.General.PadicPlace.padicPlaces.of_closure.85.1
@@ -39,26 +49,29 @@ Generated from the New.grh audit of the blueprint status commit; 52 entries.
 - sorry.GRH.LocalGL.GroupChars.IsCentralProj.isChar.253.1
 - sorry.GRH.LocalGL.Labels.tupleIdem.sum_central.341.1
 
+## GRH.Measure
+
+- sorry.GRH.Measure.Haar.RegularHaarMeasure.exists.185.1
+
 ## GRH.NumberField
 
-- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.card_placesAbove.1227.1
-- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.natCast_not_mem_sq.1212.1
+- sorry.GRH.NumberField.Discriminant.absoluteDifferent.dvd_of_mem_sq.780.1
+- sorry.GRH.NumberField.Discriminant.traceDual.fractional.415.1
+- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.conductor_mem_different.1207.1
 
 ## GRH.Proof.Columns
 
 - sorry.GRH.Proof.Columns.LocalStatement.chainBmu.gauge_collisionSum.100.1
 - sorry.GRH.Proof.Columns.LocalStatement.chainBmu.integral.82.1
 - sorry.GRH.Proof.Columns.LocalStatement.chainBmu.normSq_le.136.1
-- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.divisible_at_N.456.1
-- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.divisible_served.480.1
-- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.scale.434.1
-- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.gainIfNonsplit.nonsplit.149.1
+- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.divisible_at_N.1073.1
+- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.divisible_served.1097.1
+- sorry.GRH.Proof.Columns.LocalStatement.tkL2ai.chainBmu.levelForm.901.1
 
 ## GRH.Proof.Curve
 
 - sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.generator.543.1
 - sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.vacuum.532.1
-- sorry.GRH.Proof.Curve.UnitLattice.tkL1aj.ode.unique.7538.1
 
 ## GRH.Proof.Endgame
 
@@ -80,7 +93,7 @@ Generated from the New.grh audit of the blueprint status commit; 52 entries.
 - sorry.GRH.Proof.Rows.LiftVolumeHeight.heightLe_liftVolume_ratio.43.1
 - sorry.GRH.Proof.Rows.RowVolume.Data.volume_iota_eq_prod_liftVolume.584.1
 - sorry.GRH.Proof.Rows.RowVolume.p2u.liftVolumeAt.choice_free.208.1
-- sorry.GRH.Proof.Rows.tkE2MonomialVector.Data.normSqAt_goodProjTranslate_le.1466.1
+- sorry.GRH.Proof.Rows.p2zNormSq.p2z.classCount_groupOrder_le.1475.1
 - sorry.GRH.Proof.Rows.tkE2MonomialVector.p2x.iota_principalRep.200.1
 - sorry.GRH.Proof.Rows.tkE2VolumeHeights.Data.volumeRowRatios_heightLe.791.1
 
@@ -89,8 +102,8 @@ Generated from the New.grh audit of the blueprint status commit; 52 entries.
 - sorry.GRH.Proof.Seesaw.CentralTranslate.p1ae.chosenLevel.classAut_eq_bot.2342.1
 - sorry.GRH.Proof.Seesaw.LiftChains.iotaValue.mem_levelForms.331.1
 - sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
-- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1ae.liftYMap.linear.574.1
-- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1ae.toAlgForm.linear.587.1
+- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.Data.isHCParam_Y.586.1
+- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1ae.liftYMap.linear.575.1
 
 ## GRH.Proof.Selmer
 
@@ -98,10 +111,10 @@ Generated from the New.grh audit of the blueprint status commit; 52 entries.
 
 ## GRH.Proof.Trace
 
-- sorry.GRH.Proof.Trace.GoodIdempotent.ChosenFaithfulFamily.exists.205.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.dataE0.eq_e0Of.214.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1ae.rowForms.finite_levelSpace.7012.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1l.formSet.closed.571.1
+- sorry.GRH.Proof.Trace.AlgFormIso.ofAlgForm.bijective.124.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.dataE0.eq_e0Of.425.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1ae.rowForms.finite_levelSpace.7633.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1af.ratPoints.cutoff.1116.1
 
 ## GRH.Weil
 
