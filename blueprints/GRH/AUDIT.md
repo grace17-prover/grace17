@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 48 entries.
+Generated from the New.grh audit of the blueprint status commit; 40 entries.
 
 ## GRH.Adelic
 
@@ -14,19 +14,11 @@ Generated from the New.grh audit of the blueprint status commit; 48 entries.
 ## GRH.ClassField
 
 - sorry.GRH.ClassField.SplittingChar.principalIdele.mul_norm_one.prod_pos.1928.1
-- sorry.GRH.ClassField.SplittingChar.tkL3l.integralFiniteAdeles.units_unit_off.3111.1
-
-## GRH.DiscreteSeries
-
-- sorry.GRH.DiscreteSeries.JointHarmonic.IsJointHarmonic.swap.447.1
-- sorry.GRH.DiscreteSeries.JointHarmonic.IsMatch.exists_matched_of_relWeight.5470.1
-- sorry.GRH.DiscreteSeries.JointHarmonic.IsMatch.relWeight_mono.5484.1
-- sorry.GRH.DiscreteSeries.JointHarmonic.IsMatch.relWeight_neg.528.1
 
 ## GRH.GLn
 
 - sorry.GRH.GLn.Branching.branchingMatrix.exists.417.1
-- sorry.GRH.GLn.Dual.mixedCartan.exists.96.1
+- sorry.GRH.GLn.Branching.weylLattice.dual_isometry.343.1
 - sorry.GRH.GLn.SchurModule.l4ab.semi.top_standard.4143.1
 
 ## GRH.General
@@ -53,10 +45,7 @@ Generated from the New.grh audit of the blueprint status commit; 48 entries.
 
 - sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.generator.543.1
 - sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.vacuum.532.1
-- sorry.GRH.Proof.Curve.UnitLattice.tkL1ah.weierstrassTerms.summable.2510.1
-- sorry.GRH.Proof.Curve.UnitLattice.tkL1ah.weierstrassValue.eq_imp.3514.1
-- sorry.GRH.Proof.Curve.UnitLattice.tkL1ah.weierstrassValue.hasDeriv.1686.1
-- sorry.GRH.Proof.Curve.UnitLattice.tkL1ah.weierstrassValue.laurent_expansion.1737.1
+- sorry.GRH.Proof.Curve.UnitLattice.tkL1ah.weierstrassValue.eq_imp.6086.1
 
 ## GRH.Proof.Endgame
 
