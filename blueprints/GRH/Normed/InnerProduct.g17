@@ -3023,12 +3023,152 @@ proof
   unfold euclideanModule
   simp [Module.mk.carrier]
 
-theorem euclideanModule.inner_product (K absK conj ofReal : Set, n : Nat)
-  requires scalars : RCLike(K, absK, conj, ofReal)
-  shows InnerProductSpace(euclideanModule(K, n), K, absK, conj, ofReal,
-    euclideanInner(K, conj, n), euclideanNorm(K, absK, n))
+-- An additive map commutes with finite sums over n.
+theorem tkL2am.groupFiniteSum.map_additive (f G H w u : Set, n : Nat)
+  requires abelianG : AbelianGroup(G)
+  requires abelianH : AbelianGroup(H)
+  requires closed : ∀ a ∈ G.carrier, f(a) ∈ H.carrier
+  requires additive : ∀ a ∈ G.carrier, ∀ b ∈ G.carrier, f(G.mul(a, b)) = H.mul(f(a), f(b))
+  requires unit : f(G.one) = H.one
+  requires values : ∀ i ∈ n, w(i) ∈ G.carrier
+  requires composite : ∀ i ∈ n, u(i) = f(w(i))
+  shows f(groupFiniteSum(G, n, w)) = groupFiniteSum(H, n, u)
 proof
-  sorry
+  induction n
+  | zero =>
+    intros values composite
+    unfold zero
+    rw [(groupFiniteSum.empty at G, w with abelianG), (groupFiniteSum.empty at H, u with abelianH)]
+    exact unit
+  | succ(k) using ih =>
+    intros values composite
+    have sub : ∀ i ∈ k, i ∈ succ(k) by
+      intros i hi
+      simp [hi]
+    have kIn : k ∈ succ(k) by simp
+    have valuesK : ∀ i ∈ k, w(i) ∈ G.carrier by
+      intros i hi
+      exact values with i, (sub with i, hi)
+    have compK : ∀ i ∈ k, u(i) = f(w(i)) by
+      intros i hi
+      exact composite with i, (sub with i, hi)
+    have prev := ih with valuesK, compK
+    have shape : succ(k) = k ∪ {k} by
+      ext x
+      simp
+    have fresh : k ∉ k by
+      intro bad
+      exact membership.irreflexive with bad
+    have finK := Finite.natural at k
+    have wk := values with k, kIn
+    have uValuesK : ∀ i ∈ k, u(i) ∈ H.carrier by
+      intros i hi
+      rw (compK with i, hi)
+      exact closed with w(i), (valuesK with i, hi)
+    have uk : u(k) ∈ H.carrier by
+      rw (composite with k, kIn)
+      exact closed with w(k), wk
+    have adjG := groupFiniteSum.adjoin at G, k, k, w with abelianG, finK, valuesK, wk, fresh
+    have adjH := groupFiniteSum.adjoin at H, k, k, u with abelianH, finK, uValuesK, uk, fresh
+    have sumG := groupFiniteSum.member at G, k, w with abelianG, finK, valuesK
+    rw [shape, adjG, adjH]
+    rw (additive with groupFiniteSum(G, k, w), sumG, w(k), wk)
+    rw [prev, (composite with k, kIn)]
+
+theorem tkL2am.euclideanInnerTerms.apply (K conj x y i : Set)
+  requires index : i ∈ ℕ
+  shows euclideanInnerTerms(K, conj, x, y)(i) = Ring.mul(K)(conj(x(i)), y(i))
+proof
+  have edge : (i, Ring.mul(K)(conj(x(i)), y(i))) ∈ euclideanInnerTerms(K, conj, x, y) by
+    apply euclideanInnerTerms.membership.backward
+    exact ⟨i, index, rfl⟩
+  have pairs : ∀ p ∈ euclideanInnerTerms(K, conj, x, y), ∃ a, ∃ b, p = (a, b) by
+    intros p hp
+    obtain ⟨k, hk, pEq⟩ := euclideanInnerTerms.membership.forward with hp
+    rw ← pEq
+    exact ⟨k, Ring.mul(K)(conj(x(k)), y(k)), rfl⟩
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ euclideanInnerTerms(K, conj, x, y) → (a, c) ∈ euclideanInnerTerms(K, conj, x, y) → b = c by
+    intros a b c hb hc
+    obtain ⟨k, hk, bEq⟩ := euclideanInnerTerms.membership.forward with hb
+    obtain ⟨m, hm, cEq⟩ := euclideanInnerTerms.membership.forward with hc
+    obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ma, cc⟩ := orderedPair.injective with cEq
+    rw [← bb, ← cc, ka, ← ma]
+  exact pairGraph.apply with pairs, functional, edge
+
+-- ⟨x, y⟩ = Σ_i conj(x(i)) y(i) on 𝕜ⁿ, a scalar.
+theorem tkL2am.euclideanInner.apply (K absK conj ofReal x y : Set, n : Nat)
+  requires scalars : RCLike(K, absK, conj, ofReal)
+  requires first : x ∈ functionSpace(n, Ring.carrier(K))
+  requires second : y ∈ functionSpace(n, Ring.carrier(K))
+  shows euclideanInner(K, conj, n)(x, y) = groupFiniteSum(Ring.additive(K), n, euclideanInnerTerms(K, conj, x, y)) ∧
+    groupFiniteSum(Ring.additive(K), n, euclideanInnerTerms(K, conj, x, y)) ∈ Ring.carrier(K)
+proof
+  have comm := RCLike.comm_ring with scalars
+  have ring := comm.left
+  obtain ⟨cl, _, _⟩ := RCLike.conj_laws with scalars
+  have xFun := functionSpace.mem_iff.forward with first
+  have yFun := functionSpace.mem_iff.forward with second
+  have abelianK := Ring.additive.abelian_group at K with ring
+  have finN := Finite.natural at n
+  have termsA : ∀ i ∈ n, euclideanInnerTerms(K, conj, x, y)(i) ∈ Group.carrier(Ring.additive(K)) by
+    intros i hi
+    have iNat := natural.member at n with hi
+    have iN : i ∈ ℕ by exact iNat
+    rw [(tkL2am.euclideanInnerTerms.apply at K, conj, x, y, i with iN), Ring.additive.carrier]
+    have xi := FunctionBetween.apply_closed with xFun, hi
+    have yi := FunctionBetween.apply_closed with yFun, hi
+    have cx := (cl with x(i), xi).left
+    exact Ring.mul_mem at K, conj(x(i)), y(i) with ring, cx, yi
+  have sumK := groupFiniteSum.member at Ring.additive(K), n, euclideanInnerTerms(K, conj, x, y) with abelianK, finN, termsA
+  rw Ring.additive.carrier at sumK
+  refine ⟨?_, sumK⟩
+  have pairIn : (x, y) ∈ functionSpace(n, Ring.carrier(K)) × functionSpace(n, Ring.carrier(K)) := product.pair with first, second
+  have edge : ((x, y), groupFiniteSum(Ring.additive(K), n, euclideanInnerTerms(K, conj, x, y))) ∈ euclideanInner(K, conj, n) by
+    apply euclideanInner.membership.backward
+    constructor
+    . exact product.pair with pairIn, sumK
+    . rw [snd.pair, fst.pair, fst.pair, snd.pair]
+  have pairs : ∀ p ∈ euclideanInner(K, conj, n), ∃ a, ∃ b, p = (a, b) by
+    intros p hp
+    obtain ⟨pIn, _⟩ := euclideanInner.membership.forward with hp
+    obtain ⟨_, a, _, b, _, pEq⟩ := product.membership.forward with pIn
+    exact ⟨a, b, pEq⟩
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ euclideanInner(K, conj, n) →
+      (a, c) ∈ euclideanInner(K, conj, n) → b = c by
+    intros a b c hb hc
+    obtain ⟨_, rb⟩ := euclideanInner.membership.forward with hb
+    obtain ⟨_, rc⟩ := euclideanInner.membership.forward with hc
+    rw [snd.pair, fst.pair] at rb
+    rw [snd.pair, fst.pair] at rc
+    rw [rb, rc]
+  unfold Algebra.call2
+  exact pairGraph.apply with pairs, functional, edge
+
+-- z ↦ c z on the scalars.
+def tkL2amScaleMap (K c : Set) : Set := { (z, Ring.mul(K)(c, z)) | z ∈ Ring.carrier(K) }
+
+theorem tkL2amScaleMap.apply (K c z : Set)
+  requires member : z ∈ Ring.carrier(K)
+  shows tkL2amScaleMap(K, c)(z) = Ring.mul(K)(c, z)
+proof
+  have edge : (z, Ring.mul(K)(c, z)) ∈ tkL2amScaleMap(K, c) by
+    apply tkL2amScaleMap.membership.backward
+    exact ⟨z, member, rfl⟩
+  have pairs : ∀ p ∈ tkL2amScaleMap(K, c), ∃ a, ∃ b, p = (a, b) by
+    intros p hp
+    obtain ⟨k, hk, pEq⟩ := tkL2amScaleMap.membership.forward with hp
+    rw ← pEq
+    exact ⟨k, Ring.mul(K)(c, k), rfl⟩
+  have functional : ∀ a, ∀ b, ∀ d, (a, b) ∈ tkL2amScaleMap(K, c) → (a, d) ∈ tkL2amScaleMap(K, c) →
+      b = d by
+    intros a b d hb hd
+    obtain ⟨k, hk, bEq⟩ := tkL2amScaleMap.membership.forward with hb
+    obtain ⟨m, hm, dEq⟩ := tkL2amScaleMap.membership.forward with hd
+    obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ma, dd⟩ := orderedPair.injective with dEq
+    rw [← bb, ← dd, ka, ← ma]
+  exact pairGraph.apply with pairs, functional, edge
 
 theorem euclideanModule.finite_dimensional (K : Set, n : Nat)
   requires ring : Ring(K)
@@ -3341,6 +3481,379 @@ proof
     refine ⟨?_, ?_⟩
     . exact product.pair with member, rootIn
     . simp [fst.pair, snd.pair]
+
+theorem euclideanModule.inner_product (K absK conj ofReal : Set, n : Nat)
+  requires scalars : RCLike(K, absK, conj, ofReal)
+  shows InnerProductSpace(euclideanModule(K, n), K, absK, conj, ofReal,
+    euclideanInner(K, conj, n), euclideanNorm(K, absK, n))
+proof
+  have comm := RCLike.comm_ring with scalars
+  have ring := comm.left
+  obtain ⟨cl, ops, cz⟩ := RCLike.conj_laws with scalars
+  obtain ⟨ofRealIn, ofRealAdd, ofRealInj⟩ := RCLike.ofReal_laws with scalars
+  obtain ⟨of0, of1, ofMul, conjOf, absOf⟩ := RCLike.ofReal_more with scalars
+  have sc := RCLike.scalars with scalars
+  have nnf := RCLike.normed_field with scalars
+  obtain ⟨nf, _⟩ := nnf
+  have abelianK := Ring.additive.abelian_group at K with ring
+  have finN := Finite.natural at n
+  have modE := euclideanModule.module at K, n with ring
+  have carrierE := euclideanModule.carrier at K, n
+  have zeroK := Ring.zero_mem at K with ring
+  obtain ⟨abelianR, cR, mR, oR⟩ := realAdditiveGroup.parts
+  have innerOf : ∀ x ∈ functionSpace(n, Ring.carrier(K)), ∀ y ∈ functionSpace(n, Ring.carrier(K)),
+      euclideanInner(K, conj, n)(x, y) = groupFiniteSum(Ring.additive(K), n,
+        euclideanInnerTerms(K, conj, x, y)) ∧
+      groupFiniteSum(Ring.additive(K), n, euclideanInnerTerms(K, conj, x, y)) ∈ Ring.carrier(K) by
+    intros x hx y hy
+    exact tkL2am.euclideanInner.apply at K, absK, conj, ofReal, x, y, n with scalars, hx, hy
+  have entry : ∀ x ∈ functionSpace(n, Ring.carrier(K)), ∀ i ∈ n, x(i) ∈ Ring.carrier(K) by
+    intros x hx i hi
+    have xF := functionSpace.mem_iff.forward with hx
+    exact FunctionBetween.apply_closed with xF, hi
+  have termAt : ∀ x, ∀ y, ∀ i ∈ n, euclideanInnerTerms(K, conj, x, y)(i) =
+      Ring.mul(K)(conj(x(i)), y(i)) by
+    intros x y i hi
+    have iNat := natural.member at n with hi
+    have iN : i ∈ ℕ by exact iNat
+    exact tkL2am.euclideanInnerTerms.apply at K, conj, x, y, i with iN
+  have termIn : ∀ x ∈ functionSpace(n, Ring.carrier(K)), ∀ y ∈ functionSpace(n, Ring.carrier(K)), ∀ i ∈ n,
+      euclideanInnerTerms(K, conj, x, y)(i) ∈ Group.carrier(Ring.additive(K)) by
+    intros x hx y hy i hi
+    rw [(termAt with x, y, i, hi), Ring.additive.carrier]
+    have xi := entry with x, hx, i, hi
+    have yi := entry with y, hy, i, hi
+    have cx := (cl with x(i), xi).left
+    exact Ring.mul_mem at K, conj(x(i)), y(i) with ring, cx, yi
+  have sqFacts : ∀ x ∈ functionSpace(n, Ring.carrier(K)), realZero ≤ realFiniteSum(euclideanSquareTerms(absK, x), n) ∧
+      realFiniteSum(euclideanSquareTerms(absK, x), n) ∈ ℝ by
+    intros x hx
+    have facts := euclideanSquareTerms.facts at K, absK, x, n with sc, hx
+    have vals : ∀ i ∈ n, euclideanSquareTerms(absK, x)(i) ∈ ℝ by
+      intros i hi
+      exact (facts with i, hi).left
+    have nns : ∀ i ∈ n, realZero ≤ euclideanSquareTerms(absK, x)(i) by
+      intros i hi
+      exact (facts with i, hi).right.left
+    have nn := realFiniteSum.nonneg with finN, vals, nns
+    have r := realFiniteSum.real with finN, vals
+    exact ⟨nn, r⟩
+  -- ⟨x, x⟩ = ofReal(Σ |x(i)|²)
+  have selfInner : ∀ x ∈ functionSpace(n, Ring.carrier(K)), euclideanInner(K, conj, n)(x, x) =
+      ofReal(realFiniteSum(euclideanSquareTerms(absK, x), n)) by
+    intros x hx
+    obtain ⟨val, _⟩ := innerOf with x, hx, x, hx
+    rw val
+    have facts := euclideanSquareTerms.facts at K, absK, x, n with sc, hx
+    have sqA : ∀ i ∈ n, euclideanSquareTerms(absK, x)(i) ∈ Group.carrier(realAdditiveGroup) by
+      intros i hi
+      rw cR
+      exact (facts with i, hi).left
+    have closedR : ∀ a ∈ Group.carrier(realAdditiveGroup), ofReal(a) ∈ Group.carrier(Ring.additive(K)) by
+      intros a ha
+      rw cR at ha
+      rw Ring.additive.carrier
+      exact ofRealIn with a, ha
+    have addR : ∀ a ∈ Group.carrier(realAdditiveGroup), ∀ b ∈ Group.carrier(realAdditiveGroup),
+        ofReal(Group.mul(realAdditiveGroup)(a, b)) =
+          Group.mul(Ring.additive(K))(ofReal(a), ofReal(b)) by
+      intros a ha b hb
+      rw cR at ha
+      rw cR at hb
+      rw [mR, Ring.additive.mul]
+      rw (ofRealAdd with a, ha, b, hb)
+      rfl
+    have unitR : ofReal(Group.one(realAdditiveGroup)) = Group.one(Ring.additive(K)) by
+      rw [oR, Ring.additive.one]
+      exact of0
+    have comp : ∀ i ∈ n, euclideanInnerTerms(K, conj, x, x)(i) =
+        ofReal(euclideanSquareTerms(absK, x)(i)) by
+      intros i hi
+      have xi := entry with x, hx, i, hi
+      have cxi := (cl with x(i), xi).left
+      rw [(termAt with x, x, i, hi)]
+      have sw : Ring.mul(K)(conj(x(i)), x(i)) = Ring.mul(K)(x(i), conj(x(i))) by ring
+      rw [sw, (RCLike.mul_conj at K, absK, conj, ofReal, x(i) with scalars, xi)]
+      have iNat := natural.member at n with hi
+      rw (euclideanSquareTerms.apply at absK, x, i)
+    have mapped := tkL2am.groupFiniteSum.map_additive at ofReal, realAdditiveGroup, Ring.additive(K),
+      euclideanSquareTerms(absK, x), euclideanInnerTerms(K, conj, x, x), n
+      with abelianR, abelianK, closedR, addR, unitR, sqA, comp
+    unfold realFiniteSum
+    rw mapped
+  have eqC := euclideanModule.eq_coordinate_module at K, n with ring
+  have self := Ring.to_module at K with ring
+  have selfCarrier := selfModule.carrier_eq at K
+  have toS : ∀ x ∈ functionSpace(n, Ring.carrier(K)), x ∈ functionSpace(n, Module.carrier(selfModule(K))) by
+    intros x hx
+    rw selfCarrier
+    exact hx
+  unfold InnerProductSpace
+  rw carrierE
+  refine ⟨scalars, modE, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  . constructor
+      intros q hq
+      exact (euclideanInner.membership.forward with hq).left
+    . constructor
+        intros a b hb c hc
+        unfold relates at hb
+        unfold relates at hc
+        obtain ⟨_, rb⟩ := euclideanInner.membership.forward with hb
+        obtain ⟨_, rc⟩ := euclideanInner.membership.forward with hc
+        rw [snd.pair, fst.pair] at rb
+        rw [snd.pair, fst.pair] at rc
+        rw [rb, rc]
+      . intros p hp
+        obtain ⟨_, x, hx, y, hy, pEq⟩ := product.membership.forward with hp
+        obtain ⟨_, mem⟩ := innerOf with x, hx, y, hy
+        refine ⟨groupFiniteSum(Ring.additive(K), n, euclideanInnerTerms(K, conj, x, y)), mem, ?_⟩
+        unfold relates
+        apply euclideanInner.membership.backward
+        constructor
+        . rw pEq
+          exact product.pair with (product.pair with hx, hy), mem
+        . rw [pEq, snd.pair, fst.pair, fst.pair, snd.pair]
+  . constructor
+      intros q hq
+      exact (euclideanNorm.membership.forward with hq).left
+    . constructor
+        intros a b hb c hc
+        unfold relates at hb
+        unfold relates at hc
+        obtain ⟨_, rb⟩ := euclideanNorm.membership.forward with hb
+        obtain ⟨_, rc⟩ := euclideanNorm.membership.forward with hc
+        rw [snd.pair, fst.pair] at rb
+        rw [snd.pair, fst.pair] at rc
+        rw [rb, rc]
+      . intros x hx
+        obtain ⟨nn, r⟩ := sqFacts with x, hx
+        have rT : Real(realFiniteSum(euclideanSquareTerms(absK, x), n)) by exact r
+        have sq := realSqrt.real at realFiniteSum(euclideanSquareTerms(absK, x), n) with nn
+        have sqIn : realSqrt(realFiniteSum(euclideanSquareTerms(absK, x), n)) ∈ ℝ by exact sq
+        refine ⟨realSqrt(realFiniteSum(euclideanSquareTerms(absK, x), n)), sqIn, ?_⟩
+        unfold relates
+        apply euclideanNorm.membership.backward
+        constructor
+        . exact product.pair with hx, sqIn
+        . rw [snd.pair, fst.pair]
+  . intros v hv0 w hw0
+    have hv : v ∈ functionSpace(n, Ring.carrier(K)) by
+      rw ← carrierE
+      exact hv0
+    have hw : w ∈ functionSpace(n, Ring.carrier(K)) by
+      rw ← carrierE
+      exact hw0
+    obtain ⟨vw, vwIn⟩ := innerOf with v, hv, w, hw
+    obtain ⟨wv, _⟩ := innerOf with w, hw, v, hv
+    rw [vw, wv]
+    have closedC : ∀ a ∈ Group.carrier(Ring.additive(K)), conj(a) ∈ Group.carrier(Ring.additive(K)) by
+      intros a ha
+      rw Ring.additive.carrier at ha
+      rw Ring.additive.carrier
+      exact (cl with a, ha).left
+    have addC : ∀ a ∈ Group.carrier(Ring.additive(K)), ∀ b ∈ Group.carrier(Ring.additive(K)),
+        conj(Group.mul(Ring.additive(K))(a, b)) =
+          Group.mul(Ring.additive(K))(conj(a), conj(b)) by
+      intros a ha b hb
+      rw Ring.additive.carrier at ha
+      rw Ring.additive.carrier at hb
+      rw Ring.additive.mul
+      exact (ops with a, ha, b, hb).left
+    have unitC : conj(Group.one(Ring.additive(K))) = Group.one(Ring.additive(K)) by
+      rw Ring.additive.one
+      exact cz
+    have comp : ∀ i ∈ n, euclideanInnerTerms(K, conj, w, v)(i) =
+        conj(euclideanInnerTerms(K, conj, v, w)(i)) by
+      intros i hi
+      have vi := entry with v, hv, i, hi
+      have wi := entry with w, hw, i, hi
+      have cv := (cl with v(i), vi).left
+      have cw := (cl with w(i), wi).left
+      rw [(termAt with w, v, i, hi), (termAt with v, w, i, hi)]
+      have o := ops with conj(v(i)), cv, w(i), wi
+      rw o.right
+      have cc := cl with v(i), vi
+      rw cc.right
+      ring
+    have mapped := tkL2am.groupFiniteSum.map_additive at conj, Ring.additive(K), Ring.additive(K),
+      euclideanInnerTerms(K, conj, v, w), euclideanInnerTerms(K, conj, w, v), n
+      with abelianK, abelianK, closedC, addC, unitC, (termIn with v, hv, w, hw), comp
+    rw mapped
+  . intros u hu0 v hv0 w hw0
+    have hu : u ∈ functionSpace(n, Ring.carrier(K)) by
+      rw ← carrierE
+      exact hu0
+    have hv : v ∈ functionSpace(n, Ring.carrier(K)) by
+      rw ← carrierE
+      exact hv0
+    have hw : w ∈ functionSpace(n, Ring.carrier(K)) by
+      rw ← carrierE
+      exact hw0
+    have addEq : Module.add(euclideanModule(K, n))(v, w) = pointwiseSum(n, selfModule(K), v, w) by
+      rw eqC
+      unfold coordinateModule
+      rw functionModule.add_eq
+      exact functionModuleAdd.pair_value at K, n, selfModule(K), v, w with self, (toS with v, hv),
+        (toS with w, hw)
+    have sS := pointwiseSum.space at K, n, selfModule(K), v, w with self, (toS with v, hv), (toS with w, hw)
+    have sF : pointwiseSum(n, selfModule(K), v, w) ∈ functionSpace(n, Ring.carrier(K)) by
+      rw ← selfCarrier
+      exact sS
+    rw addEq
+    obtain ⟨us, _⟩ := innerOf with u, hu, pointwiseSum(n, selfModule(K), v, w), sF
+    obtain ⟨uv, _⟩ := innerOf with u, hu, v, hv
+    obtain ⟨uw, _⟩ := innerOf with u, hu, w, hw
+    rw [us, uv, uw]
+    have split : ∀ i ∈ n, euclideanInnerTerms(K, conj, u, pointwiseSum(n, selfModule(K), v, w))(i) =
+        Group.mul(Ring.additive(K))(euclideanInnerTerms(K, conj, u, v)(i),
+          euclideanInnerTerms(K, conj, u, w)(i)) by
+      intros i hi
+      have ui := entry with u, hu, i, hi
+      have vi := entry with v, hv, i, hi
+      have wi := entry with w, hw, i, hi
+      have cu := (cl with u(i), ui).left
+      rw [(termAt with u, pointwiseSum(n, selfModule(K), v, w), i, hi), (termAt with u, v, i, hi),
+        (termAt with u, w, i, hi), Ring.additive.mul]
+      rw (pointwiseSum.at at K, n, selfModule(K), v, w, i with self, (toS with v, hv), (toS with w, hw), hi)
+      rw selfModule.add_eq
+      ring
+    have add := groupFiniteSum.add with abelianK, finN, (termIn with u, hu, v, hv), (termIn with u, hu, w, hw), split
+    rw add
+    rw Ring.additive.mul
+  . intros c hc u hu0 v hv0
+    have hu : u ∈ functionSpace(n, Ring.carrier(K)) by
+      rw ← carrierE
+      exact hu0
+    have hv : v ∈ functionSpace(n, Ring.carrier(K)) by
+      rw ← carrierE
+      exact hv0
+    have smulEq : Module.smul(euclideanModule(K, n))(c, v) = pointwiseSmul(n, selfModule(K), c, v) by
+      rw eqC
+      unfold coordinateModule
+      rw functionModule.smul_eq
+      exact functionModuleSmul.pair_value at K, n, selfModule(K), c, v with self, hc, (toS with v, hv)
+    have sS := pointwiseSmul.space at K, n, selfModule(K), c, v with self, hc, (toS with v, hv)
+    have sF : pointwiseSmul(n, selfModule(K), c, v) ∈ functionSpace(n, Ring.carrier(K)) by
+      rw ← selfCarrier
+      exact sS
+    rw smulEq
+    obtain ⟨us, _⟩ := innerOf with u, hu, pointwiseSmul(n, selfModule(K), c, v), sF
+    obtain ⟨uv, uvIn⟩ := innerOf with u, hu, v, hv
+    rw [us, uv]
+    have closedS : ∀ a ∈ Group.carrier(Ring.additive(K)), tkL2amScaleMap(K, c)(a) ∈ Group.carrier(Ring.additive(K)) by
+      intros a ha
+      rw Ring.additive.carrier at ha
+      rw Ring.additive.carrier
+      rw (tkL2amScaleMap.apply at K, c, a with ha)
+      exact Ring.mul_mem at K, c, a with ring, hc, ha
+    have addS : ∀ a ∈ Group.carrier(Ring.additive(K)), ∀ b ∈ Group.carrier(Ring.additive(K)),
+        tkL2amScaleMap(K, c)(Group.mul(Ring.additive(K))(a, b)) =
+          Group.mul(Ring.additive(K))(tkL2amScaleMap(K, c)(a), tkL2amScaleMap(K, c)(b)) by
+      intros a ha b hb
+      rw Ring.additive.carrier at ha
+      rw Ring.additive.carrier at hb
+      rw Ring.additive.mul
+      have ab := Ring.add_mem at K, a, b with ring, ha, hb
+      rw [(tkL2amScaleMap.apply at K, c, Ring.add(K)(a, b) with ab), (tkL2amScaleMap.apply at K, c, a with ha),
+        (tkL2amScaleMap.apply at K, c, b with hb)]
+      ring
+    have unitS : tkL2amScaleMap(K, c)(Group.one(Ring.additive(K))) = Group.one(Ring.additive(K)) by
+      rw Ring.additive.one
+      rw (tkL2amScaleMap.apply at K, c, Ring.zero(K) with zeroK)
+      ring
+    have comp : ∀ i ∈ n, euclideanInnerTerms(K, conj, u, pointwiseSmul(n, selfModule(K), c, v))(i) =
+        tkL2amScaleMap(K, c)(euclideanInnerTerms(K, conj, u, v)(i)) by
+      intros i hi
+      have ui := entry with u, hu, i, hi
+      have vi := entry with v, hv, i, hi
+      have cu := (cl with u(i), ui).left
+      have tIn := termIn with u, hu, v, hv, i, hi
+      rw Ring.additive.carrier at tIn
+      rw (tkL2amScaleMap.apply at K, c, euclideanInnerTerms(K, conj, u, v)(i) with tIn)
+      rw [(termAt with u, pointwiseSmul(n, selfModule(K), c, v), i, hi), (termAt with u, v, i, hi)]
+      rw (pointwiseSmul.at at K, n, selfModule(K), c, v, i with self, hc, (toS with v, hv), hi)
+      rw selfModule.smul_eq
+      ring
+    have mapped := tkL2am.groupFiniteSum.map_additive at tkL2amScaleMap(K, c), Ring.additive(K),
+      Ring.additive(K), euclideanInnerTerms(K, conj, u, v),
+      euclideanInnerTerms(K, conj, u, pointwiseSmul(n, selfModule(K), c, v)), n
+      with abelianK, abelianK, closedS, addS, unitS, (termIn with u, hu, v, hv), comp
+    rw ← mapped
+    exact tkL2amScaleMap.apply at K, c, groupFiniteSum(Ring.additive(K), n, euclideanInnerTerms(K, conj, u, v))
+      with uvIn
+  . intros v hv0
+    have hv : v ∈ functionSpace(n, Ring.carrier(K)) by
+      rw ← carrierE
+      exact hv0
+    obtain ⟨nn, r⟩ := sqFacts with v, hv
+    have rT : Real(realFiniteSum(euclideanSquareTerms(absK, v), n)) by exact r
+    rw (euclideanNorm.value at K, absK, v, n with sc, hv)
+    refine ⟨(realSqrt.nonneg at realFiniteSum(euclideanSquareTerms(absK, v), n) with nn), ?_⟩
+    rw (realSqrt.square at realFiniteSum(euclideanSquareTerms(absK, v), n) with nn)
+    exact selfInner with v, hv
+  . intros v hv0 zero
+    have hv : v ∈ functionSpace(n, Ring.carrier(K)) by
+      rw ← carrierE
+      exact hv0
+    obtain ⟨nn, r⟩ := sqFacts with v, hv
+    have rT : Real(realFiniteSum(euclideanSquareTerms(absK, v), n)) by exact r
+    rw (selfInner with v, hv) at zero
+    rw ← of0 at zero
+    have z0 : R[0] ∈ ℝ by typecheck
+    have sZero := ofRealInj with realFiniteSum(euclideanSquareTerms(absK, v), n), r, R[0], z0, zero
+    have facts := euclideanSquareTerms.facts at K, absK, v, n with sc, hv
+    have vals : ∀ i ∈ n, euclideanSquareTerms(absK, v)(i) ∈ ℝ by
+      intros i hi
+      exact (facts with i, hi).left
+    have nns : ∀ i ∈ n, realZero ≤ euclideanSquareTerms(absK, v)(i) by
+      intros i hi
+      exact (facts with i, hi).right.left
+    have nfCopy := nf
+    obtain ⟨_, _, nrK, _, _⟩ := nfCopy
+    obtain ⟨_, normedK, _⟩ := nrK
+    have nk := normedK
+    obtain ⟨_, isNormK⟩ := nk
+    obtain ⟨_, _, zeroIffK, _, _⟩ := isNormK
+    have coordZero : ∀ i ∈ n, v(i) = Ring.zero(K) by
+      intros i hi
+      have single : {i} ⊆ n by
+        intros x hx
+        simp at hx
+        rw hx
+        exact hi
+      have mono := realFiniteSum.mono_set at euclideanSquareTerms(absK, v), n, {i} with finN, single, vals, nns
+      have siA : euclideanSquareTerms(absK, v)(i) ∈ Group.carrier(realAdditiveGroup) by
+        rw cR
+        exact vals with i, hi
+      have one := groupFiniteSum.singleton at realAdditiveGroup, i, euclideanSquareTerms(absK, v) with abelianR, siA
+      unfold realFiniteSum at mono
+      rw one at mono
+      unfold realFiniteSum at sZero
+      rw sZero at mono
+      have siR := vals with i, hi
+      have siT : Real(euclideanSquareTerms(absK, v)(i)) by exact siR
+      have nnI := nns with i, hi
+      have sqZero : euclideanSquareTerms(absK, v)(i) = (0:R) by linarith
+      have iNat := natural.member at n with hi
+      rw (euclideanSquareTerms.apply at absK, v, i) at sqZero
+      have vi := entry with v, hv, i, hi
+      have aR := (facts with i, hi).right.right.left
+      have aT : Real(absK(v(i))) by exact aR
+      have absZero := (realMulValue.square_eq_zero_iff at absK(v(i))).forward with sqZero
+      have viA : v(i) ∈ Group.carrier(Ring.additive(K)) by
+        rw Ring.additive.carrier
+        exact vi
+      have isOne := (zeroIffK with v(i), viA).forward with absZero
+      rw Ring.additive.one at isOne
+      exact isOne
+    rw eqC
+    unfold coordinateModule
+    rw [functionModule.zero_eq, selfModule.carrier_eq, selfModule.zero_eq]
+    have vFun := functionSpace.mem_iff.forward with hv
+    have cFun := constantFunction.function at n, Ring.carrier(K), Ring.zero(K) with zeroK
+    apply FunctionBetween.ext with vFun, cFun
+    intros i hi
+    rw [(coordZero with i, hi), (constantFunction.apply at n, Ring.carrier(K), i, Ring.zero(K) with hi, zeroK)]
 
 -- The Euclidean norm dominates every coordinate and is dominated by √n
 -- times the sup norm.
