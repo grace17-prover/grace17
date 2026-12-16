@@ -12,7 +12,6 @@
 
 module GRH.Proof.Rows.p2yPlaceNorm
 import GRH.General.PadicPlace
-import GRH.General.Groups.VirtualCharacters
 
 section p2yPlaceNorm
 notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
@@ -178,6 +177,7 @@ proof
     rw realNat.zero
     rw complexOfReal.zero
     rw (p2y.placeNorm.zero with natural, place)
+    apply (realLe.characterization at realZero, realOne).forward
     linarith
   | succ(k) using ih =>
     rw realNat.succ
@@ -202,8 +202,11 @@ theorem p2y.placeNorm.int_le (p ι a : Set)
 proof
   have aI : Integer(a) by settle with Integer
   obtain ⟨m, mNat, k, kNat, e⟩ := Integer.representatives at a with aI
-  rw e
-  rw realInt.class
+  have bridge : realInt(a) = R[realNat(m) - realNat(k)] by
+    rw e
+    rw realInt.class
+    ring
+  rw bridge
   rw complexOfReal.sub
   have mC : complexOfReal(realNat(m)) ∈ complexCarrier by typecheck
   have kC : complexOfReal(realNat(k)) ∈ complexCarrier by typecheck
@@ -235,6 +238,7 @@ proof
   | succ(j) using ih =>
     have e : ℂ[z ^ succ(j)] = complexMul(z, ℂ[z ^ j]) by ring
     have pj : ℂ[z ^ j] ∈ complexCarrier by typecheck
+    have rj := (real with ℂ[z ^ j], pj).left
     rw e
     rw (mul with z, hz, ℂ[z ^ j], pj)
     rw ih
@@ -285,46 +289,18 @@ proof
     . exact RealLe.transitive with l, ih
     . exact RealLe.transitive with r, (bound with a, aV)
 
--- The terms a_k zᵏ of IsChar.integral, value by value.
-theorem p2y.intPolyTerms.apply (d a z k : Set)
-  requires hk : k ∈ d
-  shows csGEIntPolyTerms(d, a, z)(k) = ℂ[complexOfReal(realInt(a(k))) * z ^ k]
-proof
-  have shape : ∀ q ∈ csGEIntPolyTerms(d, a, z), ∃ x ∈ d, ∃ y, q = (x, y) by
-    intros q hq
-    simp [csGEIntPolyTerms] at hq
-    obtain ⟨m, mIn, eq⟩ := hq
-    rw ← eq
-    exact ⟨m, mIn, ℂ[complexOfReal(realInt(a(m))) * z ^ m], rfl⟩
-  have total : ∀ x ∈ d, ∃ y, (x, y) ∈ csGEIntPolyTerms(d, a, z) by
-    intros x xIn
-    refine ⟨ℂ[complexOfReal(realInt(a(x))) * z ^ x], ?_⟩
-    simp [csGEIntPolyTerms]
-  have functional : ∀ x, ∀ y, ∀ c, (x, y) ∈ csGEIntPolyTerms(d, a, z) →
-      (x, c) ∈ csGEIntPolyTerms(d, a, z) → y = c by
-    intros x y c xy xc
-    simp [csGEIntPolyTerms] at xy
-    simp [csGEIntPolyTerms] at xc
-    obtain ⟨m, _, xyEq⟩ := xy
-    obtain ⟨m2, _, xcEq⟩ := xc
-    obtain ⟨ma, mb⟩ := orderedPair.injective with xyEq
-    obtain ⟨m2a, m2c⟩ := orderedPair.injective with xcEq
-    cc
-  have mapped : (k, ℂ[complexOfReal(realInt(a(k))) * z ^ k]) ∈ csGEIntPolyTerms(d, a, z) by
-    simp [csGEIntPolyTerms]
-  exact coefficientGraph.apply with shape, total, functional, hk, mapped
-
 -- Section: Roots of monic integer polynomials
 -- norm_le_one_of_isIntegral (UnramifiedCharacters.lean), in the form of
--- IsChar.integral: a root z ∈ ℂ of zᵈ + Σ_{k<d} a_k zᵏ with a_k ∈ ℤ has
--- ‖ιₚ(z)‖ ≤ 1 at every p-adic place ι of ℂ.
-theorem p2y.intRoot.norm_le_one (p ι z d a : Set)
+-- IsChar.integral: a root z ∈ ℂ of zᵈ + Σ_{k<d} w(k), w(k) = a_k zᵏ with
+-- a_k ∈ ℤ, has ‖ιₚ(z)‖ ≤ 1 at every p-adic place ι of ℂ.
+theorem p2y.intRoot.norm_le_one (p ι z d a w : Set)
   requires natural : p ∈ ℕ
   requires place : ι ∈ padicPlaces(p)
   requires hz : z ∈ complexCarrier
   requires hd : d ∈ ℕ
   requires ha : a ∈ functionSpace(d, ℤ)
-  requires root : ℂ[z ^ d + csLGSum(d, csGEIntPolyTerms(d, a, z))] = complexZero
+  requires terms : ∀ k ∈ d, w(k) = ℂ[complexOfReal(realInt(a(k))) * z ^ k]
+  requires root : ℂ[z ^ d + groupFiniteSum(complexAdditiveGroup, d, w)] = complexZero
   shows RealLe(padicPlaceNorm(p, ι, z), realOne)
 proof
   obtain ⟨one, real, mul⟩ := p2y.placeNorm.laws with natural, place
@@ -340,16 +316,24 @@ proof
     have cases := natural.zero_or_successor at d
     rcases cases with zero | ⟨e, eNat, dEq⟩
     . rw zero at root
-      have emptySum : csLGSum((0:N), csGEIntPolyTerms((0:N), a, z)) = complexZero by
-        unfold csLGSum
-        have zeroEmpty : (0:N) = ∅ by rfl
+      have zeroEmpty : (0:N) = ∅ by
+        apply set.extensionality
+        intro x
+        constructor
+        . intro hx
+          exfalso
+          arith
+        . intro hx
+          exfalso
+          exact set.empty with hx
+      have emptySum : groupFiniteSum(complexAdditiveGroup, (0:N), w) = complexZero by
         rw zeroEmpty
         have field := complexRing.field
         have comm := Field.to_comm_ring with field
         have abelian : AbelianGroup(complexAdditiveGroup) by
           rw complexAdditiveGroup.ring_additive
           exact Ring.additive.abelian_group at complexRing with comm.left
-        rw (groupFiniteSum.empty at complexAdditiveGroup, csGEIntPolyTerms(∅, a, z) with abelian)
+        rw (groupFiniteSum.empty at complexAdditiveGroup, w with abelian)
         unfold complexAdditiveGroup
         group_projections
       rw emptySum at root
@@ -367,15 +351,15 @@ proof
           (by arith)
         have p0 : R[padicPlaceNorm(p, ι, z) ^ 0] = (1:R) by ring
         linarith
-      have termIn : ∀ k ∈ d, csGEIntPolyTerms(d, a, z)(k) ∈ complexCarrier by
+      have termIn : ∀ k ∈ d, w(k) ∈ complexCarrier by
         intros k hk
-        rw (p2y.intPolyTerms.apply with hk)
+        rw (terms with k, hk)
         have kNat : Nat(k) by typecheck
         typecheck
-      have termLe : ∀ k ∈ d, RealLe(padicPlaceNorm(p, ι, csGEIntPolyTerms(d, a, z)(k)),
+      have termLe : ∀ k ∈ d, RealLe(padicPlaceNorm(p, ι, w(k)),
           R[padicPlaceNorm(p, ι, z) ^ e]) by
         intros k hk
-        rw (p2y.intPolyTerms.apply with hk)
+        rw (terms with k, hk)
         have kNat : Nat(k) by typecheck
         have akZ := FunctionBetween.apply_closed with aF, hk
         have cI : complexOfReal(realInt(a(k))) ∈ complexCarrier by typecheck
@@ -400,7 +384,7 @@ proof
           padicPlaceNorm(p, ι, z) ^ k], R[padicPlaceNorm(p, ι, z) ^ e]).forward
         linarith
       have dFinite := Finite.natural at d
-      have sumLe := p2y.placeNorm.sum_le at p, ι, d, csGEIntPolyTerms(d, a, z),
+      have sumLe := p2y.placeNorm.sum_le at p, ι, d, w,
         R[padicPlaceNorm(p, ι, z) ^ e] with natural, place, dFinite, termIn, termLe,
         ((realLe.characterization at realZero, R[padicPlaceNorm(p, ι, z) ^ e]).forward with (by linarith))
       have abelian : AbelianGroup(complexAdditiveGroup) by
@@ -409,15 +393,14 @@ proof
         rw complexAdditiveGroup.ring_additive
         exact Ring.additive.abelian_group at complexRing with comm.left
       obtain ⟨gc, _⟩ := complexAdditiveGroup.parts
-      have vals : ∀ k ∈ d, csGEIntPolyTerms(d, a, z)(k) ∈ Group.carrier(complexAdditiveGroup) by
+      have vals : ∀ k ∈ d, w(k) ∈ Group.carrier(complexAdditiveGroup) by
         intros k hk
         rw gc
         exact termIn with k, hk
       have sumIn := groupFiniteSum.member with abelian, dFinite, vals
       rw gc at sumIn
-      unfold csLGSum at root
       have zd : ℂ[z ^ d] = complexNeg(groupFiniteSum(complexAdditiveGroup, d,
-          csGEIntPolyTerms(d, a, z))) by
+          w)) by
         linear_combination root
       have normEq := p2y.placeNorm.neg with natural, place, sumIn
       rw ← zd at normEq
