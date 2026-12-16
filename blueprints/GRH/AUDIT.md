@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 65 entries.
+Generated from the New.grh audit of the blueprint status commit; 64 entries.
 
 ## GRH.Adelic
 
@@ -97,8 +97,7 @@ Generated from the New.grh audit of the blueprint status commit; 65 entries.
 - sorry.GRH.Proof.Seesaw.LiftChains.iotaValue.mem_levelForms.331.1
 - sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
 - sorry.GRH.Proof.Seesaw.RowLifts.spaceQuotIntegral.eq_of_cutoff.106.1
-- sorry.GRH.Proof.Seesaw.p1agLiftLinear.p1ag.datumY.isArrow.56.1
-- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.Data.isHCParam_Y.588.1
+- sorry.GRH.Proof.Seesaw.p1agLiftLinear.p1ag.datumY.isArrow.57.1
 
 ## GRH.Proof.Selmer
 
