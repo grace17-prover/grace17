@@ -542,7 +542,7 @@ graph TD
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
 | GRH.General.PadicPlace | 5 | 2 | 3 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
-| GRH.GLn.Branching | 15 | 8 | 7 |
+| GRH.GLn.Branching | 37 | 29 | 8 |
 | GRH.GLn.DetRegular | 22 | 22 | 0 |
 | GRH.GLn.Dual | 50 | 49 | 1 |
 | GRH.GLn.FockAdjoint | 33 | 33 | 0 |
@@ -803,11 +803,11 @@ graph TD
 | GRH.Topology.Units | 35 | 35 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
 | GRH.Weil.AdelePatch | 5 | 5 | 0 |
-| GRH.Weil.Construction | 59 | 10 | 49 |
+| GRH.Weil.Construction | 65 | 17 | 48 |
 | GRH.Weil.Construction.FiniteHeisenberg | 11 | 0 | 11 |
 | GRH.Weil.Construction.Local | 28 | 13 | 15 |
 | GRH.Weil.Construction.ModelLaws | 2 | 0 | 2 |
-| GRH.Weil.Construction2 | 34 | 18 | 16 |
+| GRH.Weil.Construction2 | 45 | 30 | 15 |
 | GRH.Weil.DualPair.Flip | 4 | 0 | 4 |
 | GRH.Weil.DualPair.FourierCoefficient | 4 | 0 | 4 |
 | GRH.Weil.DualPair.Lift | 15 | 7 | 8 |
@@ -828,5 +828,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20570** | **17071** | **3499** |
+| **total** | **20609** | **17111** | **3498** |
 <!-- /blueprint-status -->
