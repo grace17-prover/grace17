@@ -416,7 +416,7 @@ graph TD
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
 | GRH.ClassField.LocalDuality | 16 | 0 | 16 |
 | GRH.ClassField.Places | 25 | 0 | 25 |
-| GRH.ClassField.SplittingChar | 66 | 44 | 22 |
+| GRH.ClassField.SplittingChar | 66 | 45 | 21 |
 | GRH.ClassField.TameCharacters | 6 | 0 | 6 |
 | GRH.ClassField.tkL3abNormUnits | 5 | 5 | 0 |
 | GRH.ClassField.tkL3acLocalNorm | 21 | 21 | 0 |
@@ -446,7 +446,7 @@ graph TD
 | GRH.DiscreteSeries.CuspKernel | 19 | 0 | 19 |
 | GRH.DiscreteSeries.FlenstedJensen | 17 | 0 | 17 |
 | GRH.DiscreteSeries.Holomorphic | 17 | 0 | 17 |
-| GRH.DiscreteSeries.JointHarmonic | 142 | 129 | 13 |
+| GRH.DiscreteSeries.JointHarmonic | 184 | 175 | 9 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
 | GRH.DiscreteSeries.RegularRep | 7 | 0 | 7 |
 | GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
@@ -543,7 +543,7 @@ graph TD
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
 | GRH.GLn.Branching | 7 | 1 | 6 |
 | GRH.GLn.DetRegular | 22 | 22 | 0 |
-| GRH.GLn.Dual | 3 | 1 | 2 |
+| GRH.GLn.Dual | 52 | 51 | 1 |
 | GRH.GLn.FockAdjoint | 33 | 33 | 0 |
 | GRH.GLn.GramEval | 25 | 25 | 0 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
@@ -661,6 +661,7 @@ graph TD
 | GRH.Proof.Curve.IntegralVacuum | 4 | 1 | 3 |
 | GRH.Proof.Curve.JetDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.KatzDivisibility | 1 | 0 | 1 |
+| GRH.Proof.Curve.LatticeSums | 31 | 31 | 0 |
 | GRH.Proof.Curve.LiveSum | 13 | 13 | 0 |
 | GRH.Proof.Curve.p1wIdeleIndex | 3 | 3 | 0 |
 | GRH.Proof.Curve.PeriodChoice | 5 | 5 | 0 |
@@ -670,7 +671,7 @@ graph TD
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
 | GRH.Proof.Curve.tkS3KernelBase | 0 | 0 | 0 |
-| GRH.Proof.Curve.UnitLattice | 70 | 66 | 4 |
+| GRH.Proof.Curve.UnitLattice | 108 | 107 | 1 |
 | GRH.Proof.Data.AdmissibleData | 31 | 31 | 0 |
 | GRH.Proof.Data.DataConstruct | 42 | 42 | 0 |
 | GRH.Proof.Data.DataExist | 2 | 2 | 0 |
@@ -820,5 +821,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **19913** | **16377** | **3536** |
+| **total** | **20073** | **16546** | **3527** |
 <!-- /blueprint-status -->
