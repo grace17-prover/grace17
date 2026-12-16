@@ -313,9 +313,9 @@ graph TD
 | GRH.Adelic.Adeles.IdeleHilbert90 | 12 | 0 | 12 |
 | GRH.Adelic.Adeles.LocalComponents | 32 | 15 | 17 |
 | GRH.Adelic.Adeles.OneSidedPoisson | 5 | 0 | 5 |
-| GRH.Adelic.Adeles.RationalPoints | 20 | 0 | 20 |
+| GRH.Adelic.Adeles.RationalPoints | 21 | 4 | 17 |
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
-| GRH.Adelic.CuspForms | 92 | 86 | 6 |
+| GRH.Adelic.CuspForms | 97 | 92 | 5 |
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
 | GRH.Adelic.CuspForms.ClassReps | 20 | 10 | 10 |
 | GRH.Adelic.CuspForms.Definite | 22 | 12 | 10 |
@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 130 | 124 | 6 |
+| GRH.Adelic.QuotientMeasure | 132 | 125 | 7 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -340,11 +340,12 @@ graph TD
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
 | GRH.Adelic.Unitary.CongruenceLevel | 52 | 37 | 15 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
-| GRH.Adelic.Unitary.SpaceDefs | 36 | 26 | 10 |
+| GRH.Adelic.Unitary.SpaceDefs | 36 | 27 | 9 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
 | GRH.Adelic.Witt.SpaceOperations | 17 | 10 | 7 |
 | GRH.Adelic.Witt.tkL3abBlockDiag | 2 | 2 | 0 |
-| GRH.Adelic.Witt.tkL3agOrthonormal | 10 | 10 | 0 |
+| GRH.Adelic.Witt.tkL3agOrthonormal | 11 | 11 | 0 |
+| GRH.Adelic.Witt.tkL3ahProfinite | 5 | 3 | 2 |
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
 | GRH.Algebra.Completion | 75 | 50 | 25 |
 | GRH.Algebra.Divisibility | 108 | 108 | 0 |
@@ -468,9 +469,9 @@ graph TD
 | GRH.Fourier.Torus | 21 | 0 | 21 |
 | GRH.FunctionalEquation | 493 | 493 | 0 |
 | GRH.GaloisRep.Attached | 13 | 7 | 6 |
-| GRH.GaloisRep.Hilbert90 | 14 | 0 | 14 |
+| GRH.GaloisRep.Hilbert90 | 27 | 21 | 6 |
 | GRH.GaloisRep.HodgeTate | 1 | 0 | 1 |
-| GRH.GaloisRep.Places | 13 | 1 | 12 |
+| GRH.GaloisRep.Places | 13 | 3 | 10 |
 | GRH.GaloisRep.Pseudocharacter | 23 | 1 | 22 |
 | GRH.GaloisRep.PseudoLimits | 7 | 0 | 7 |
 | GRH.GaloisRep.Spherical | 7 | 1 | 6 |
@@ -542,7 +543,7 @@ graph TD
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
 | GRH.General.PadicPlace | 5 | 2 | 3 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
-| GRH.GLn.Branching | 15 | 8 | 7 |
+| GRH.GLn.Branching | 37 | 29 | 8 |
 | GRH.GLn.DetRegular | 22 | 22 | 0 |
 | GRH.GLn.Dual | 50 | 49 | 1 |
 | GRH.GLn.FockAdjoint | 33 | 33 | 0 |
@@ -747,11 +748,10 @@ graph TD
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 8 | 6 | 2 |
 | GRH.Proof.Seesaw.p1agLiftLinear | 18 | 17 | 1 |
-| GRH.Proof.Seesaw.p1ahHCParam | 33 | 33 | 0 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
-| GRH.Proof.Seesaw.tkE2LiftTyping | 12 | 12 | 0 |
+| GRH.Proof.Seesaw.tkE2LiftTyping | 12 | 11 | 1 |
 | GRH.Proof.Seesaw.UnitaryTame | 7 | 7 | 0 |
 | GRH.Proof.Seesaw.UnitaryWeights | 5 | 5 | 0 |
 | GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
@@ -804,11 +804,11 @@ graph TD
 | GRH.Topology.Units | 35 | 35 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
 | GRH.Weil.AdelePatch | 5 | 5 | 0 |
-| GRH.Weil.Construction | 59 | 10 | 49 |
+| GRH.Weil.Construction | 65 | 17 | 48 |
 | GRH.Weil.Construction.FiniteHeisenberg | 11 | 0 | 11 |
 | GRH.Weil.Construction.Local | 28 | 13 | 15 |
 | GRH.Weil.Construction.ModelLaws | 2 | 0 | 2 |
-| GRH.Weil.Construction2 | 34 | 18 | 16 |
+| GRH.Weil.Construction2 | 45 | 30 | 15 |
 | GRH.Weil.DualPair.Flip | 4 | 0 | 4 |
 | GRH.Weil.DualPair.FourierCoefficient | 4 | 0 | 4 |
 | GRH.Weil.DualPair.Lift | 15 | 7 | 8 |
@@ -829,5 +829,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20603** | **17105** | **3498** |
+| **total** | **20636** | **17150** | **3486** |
 <!-- /blueprint-status -->
