@@ -1,0 +1,583 @@
+-- The real exponential: e^(x + y) = e^x e^y, e^x > 0, 1 + x ≤ e^x, its derivative,
+-- and e^x as an increasing bijection of ℝ onto (0, ∞); |exp z| = e^(re z).
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Real.Exp
+import Analysis.PositiveBounds
+import Complex.Exp
+import Analysis.IntermediateValue
+
+def positiveReals : Set := { X ∈ ℝ | realZero < X }
+
+section Complexes
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: The real exponential
+theorem realExp.add (X Y : Real)
+  shows realExp(R[X + Y]) = R[realExp(X) * realExp(Y)]
+proof
+  have sumReal := realExp.real at R[X + Y]
+  have xReal := realExp.real at X
+  have yReal := realExp.real at Y
+  have xIn : X ∈ ℝ by typecheck
+  have yIn : Y ∈ ℝ by typecheck
+  have xComplex := FunctionBetween.apply_closed with complexOfReal.function, xIn
+  have yComplex := FunctionBetween.apply_closed with complexOfReal.function, yIn
+  have sum := complexExp.add with xComplex, yComplex
+  have image : complexOfReal(realExp(R[X + Y])) = complexOfReal(R[realExp(X) * realExp(Y)])
+    rw [complexOfReal.mul, ← complexExp.of_real, ← complexExp.of_real, ← complexExp.of_real, complexOfReal.add, sum]
+  exact complexOfReal.injective with image
+
+theorem realExp.positive (X : Real)
+  shows R[0] < realExp(X)
+proof
+  have halves := half.add_self at X
+  have sum := realExp.add at half(X), half(X)
+  rw halves at sum
+  have square := realMulValue.square_nonnegative at realExp(half(X))
+  have nonnegative : R[0] ≤ realExp(X) by rwa sum
+  have cancel := realExp.add at X, R[-X]
+  have zero : R[X + -X] = R[0] by ring
+  rw [zero, realExp.zero] at cancel
+  have nonzero : realExp(X) ≠ R[0]
+    intro vanishes
+    rw vanishes at cancel
+    have impossible : R[0 * realExp(-X)] = R[0] by ring
+    rw impossible at cancel
+    have distinct := realZero.ne_one
+    apply distinct
+    rw cancel
+  exact Real.positive_of_nonnegative_of_ne_zero with nonnegative, nonzero
+
+theorem realExp.neg (X : Real)
+  shows realExp(R[-X]) = R[1 / realExp(X)]
+proof
+  have cancel := realExp.add at X, R[-X]
+  have zero : R[X + -X] = R[0] by ring
+  rw [zero, realExp.zero] at cancel
+  have positive := realExp.positive at X
+  have nonzero : realExp(X) ≠ R[0]
+    intro vanishes
+    rw vanishes at positive
+    exact realLess.irreflexive_on with R[0], positive
+  have law : R[realExp(X) * realExp(-X)] = R[1] by rw cancel
+  have inverse := realInvValue.eq_of_mul_right with nonzero, law
+  rw [realDiv.eq_mul_inv, inverse]
+  ring
+
+theorem realExp.nat_mul (X : Real) (n : Nat)
+  shows realExp(R[realNat(n) * X]) = R[realExp(X) ^ n]
+proof
+  induction n
+  | zero =>
+    have vanishes : R[0 * X] = R[0] by ring
+    rw [realNat.zero, vanishes, realExp.zero, monoidPow.zero]
+  | succ(k) using ih =>
+    have natReal := realNat.real at k
+    have same : realAddValue(realNat(k), R[1]) = R[realNat(k) + 1] by simp [realAddValue, call2]
+    have expand : R[(realNat(k) + 1) * X] = R[realNat(k) * X + X] by ring
+    have sum := realExp.add at R[realNat(k) * X], X
+    rw [realNat.succ, same, expand, sum, ih, monoidPow.succ]
+    ring
+
+-- eᵗ(1 − t) ≤ 1 for 0 ≤ t < 1, by comparison with the geometric series.
+theorem realExp.geometric_bound (T : Real)
+  requires nonnegative : R[0] ≤ T
+  requires small : T < R[1]
+  shows R[(1 - T) * realExp(T)] ≤ R[1]
+proof
+  have sums := realExp.sums at T
+  have absValue := abs.of_nonnegative at T with nonnegative
+  have absSmall : abs(T) < R[1] by rwa absValue
+  have geometric := geometricSeries.sums_to at T with absSmall
+  have below : PointwiseLE(realExpTerms(T), geometricTerms(T))
+    intros n nIn
+    have nNat := nat.omega.backward at n with nIn
+    apply realLe.characterization.forward
+    have termNonnegative := realExpTerms.nonnegative at T, n with nonnegative
+    have factorialLarge := realNat.factorial_ge_one at n
+    have positive := realNat.factorial_positive at n
+    have nonzero : realNat(factorial(n)) ≠ R[0]
+      intro zero
+      rw zero at positive
+      exact realLess.irreflexive_on with R[0], positive
+    have value := realExpTerms.value at T, n with nIn
+    have cancel := realDiv.mul_right at R[T ^ n], realNat(factorial(n)) with nonzero
+    have whole : R[realExpTerms(T)(n) * realNat(factorial(n))] = R[T ^ n]
+      rw [value, cancel]
+    have excess : R[0] ≤ R[realNat(factorial(n)) - 1] by linarith
+    have product := realMulValue.nonnegative with termNonnegative, excess
+    have expand : R[realExpTerms(T)(n) * (realNat(factorial(n)) - 1)] = R[realExpTerms(T)(n) * realNat(factorial(n)) - realExpTerms(T)(n)] by ring
+    rw [expand, whole] at product
+    rw geometricTerms.value at T, n with nIn
+    unfold realPow
+    linarith
+  have compared := SumsTo.le_of_le_terms with sums, geometric, below
+  have gapPositive : R[0] < R[1 - T] by linarith
+  have gapNonnegative := realLess.implies_le with gapPositive
+  have gapNonzero : R[1 - T] ≠ R[0]
+    intro zero
+    rw zero at gapPositive
+    exact realLess.irreflexive_on with R[0], gapPositive
+  have scaled := realLe.mul_left_of_nonnegative with compared, gapNonnegative
+  have cancel := realDiv.mul_left at R[1], R[1 - T] with gapNonzero
+  unfold realSubValue at scaled
+  rwa cancel at scaled
+
+theorem realExp.one_add_le (X : Real)
+  shows R[1 + X] ≤ realExp(X)
+proof
+  have one := realZero.lt_one
+  have positive := realExp.positive at X
+  have expReal := realExp.real at X
+  have split : R[0] ≤ X ∨ ¬(R[0] ≤ X) by tauto
+  cases split with nonnegative | negative
+  . have sums := realExp.sums at X
+    have termsNonnegative : NonnegativeTerms(realExpTerms(X))
+      intros n nIn
+      have nNat := nat.omega.backward at n with nIn
+      apply realLe.characterization.forward
+      exact realExpTerms.nonnegative at X, n with nonnegative
+    have partial := SumsTo.partial_le at realExpTerms(X), realExp(X), succ(succ((0:N))) with sums, termsNonnegative
+    have oneIn := nat.omega.forward at succ((0:N)) with assumption
+    have unfolded : factorial((0:N)) = (1:N) by rw factorial
+    have unfoldedOne : factorial(succ((0:N))) = (1:N)
+      rw [factorial, unfolded]
+      arith
+    have oneNonzero : R[1] ≠ R[0]
+      intro same
+      have distinct := realZero.ne_one
+      apply distinct
+      rw same
+    have linear : realExpTerms(X)(succ((0:N))) = X
+      rw [(realExpTerms.value at X, succ((0:N)) with oneIn), unfoldedOne, realNat.one, monoidPow.succ, monoidPow.zero, realDiv.eq_mul_inv]
+      have inverse := realInvValue.eq_of_mul_right at R[1], R[1] with oneNonzero
+      have unit : R[1 * 1] = R[1] by ring
+      rw unit at inverse
+      rw ← inverse
+      ring
+    have first := realExpTerms.zero at X
+    rw [realPartialSum.succ, realPartialSum.succ, realPartialSum.zero, first, linear] at partial
+    have zeroSum : realAddValue(R[0], R[1]) = R[0 + 1] by simp [realAddValue, call2]
+    have nextSum : realAddValue(R[0 + 1], X) = R[(0 + 1) + X] by simp [realAddValue, call2]
+    rw [zeroSum, nextSum] at partial
+    linarith
+  . have below := realLess.of_not_le with negative
+    have far : R[1 + X] ≤ R[0] ∨ ¬(R[1 + X] ≤ R[0]) by tauto
+    cases far with large | near
+    . linarith
+    . have close := realLess.of_not_le with near
+      have tNonnegative : R[0] ≤ R[-X] by linarith
+      have tSmall : R[-X] < R[1] by linarith
+      have bound := realExp.geometric_bound at R[-X] with tNonnegative, tSmall
+      have cancel := realExp.add at X, R[-X]
+      have zero : R[X + -X] = R[0] by ring
+      rw [zero, realExp.zero] at cancel
+      have nonnegative := realLess.implies_le with positive
+      have scaled := realLe.mul_left_of_nonnegative with bound, nonnegative
+      have identity : R[realExp(X) * ((1 - -X) * realExp(-X))] = R[(1 - -X) * (realExp(X) * realExp(-X))] by ring
+      rw [identity, ← cancel] at scaled
+      have left : R[(1 - -X) * 1] = R[1 + X] by ring
+      have right : R[realExp(X) * 1] = realExp(X) by ring
+      rwa [left, right] at scaled
+
+theorem realExp.strictly_increasing (X Y : Real)
+  requires less : X < Y
+  shows realExp(X) < realExp(Y)
+proof
+  have gapPositive : R[0] < R[Y - X] by linarith
+  have sum := realExp.add at X, R[Y - X]
+  have total : R[X + (Y - X)] = Y by ring
+  rw total at sum
+  have bound := realExp.one_add_le at R[Y - X]
+  have positive := realExp.positive at X
+  have nonnegative := realLess.implies_le with positive
+  have scaled := realLe.mul_left_of_nonnegative with bound, nonnegative
+  have extra := realMulValue.positive with positive, gapPositive
+  have expand : R[realExp(X) * (1 + (Y - X))] = R[realExp(X) + realExp(X) * (Y - X)] by ring
+  rw expand at scaled
+  rw sum
+  linarith
+
+theorem realExp.le_iff (X Y : Real)
+  shows realExp(X) ≤ realExp(Y) ↔ X ≤ Y
+proof
+  constructor
+  . intro le
+    have split : X ≤ Y ∨ ¬(X ≤ Y) by tauto
+    cases split with done | over
+    . exact done
+    . have less := realLess.of_not_le with over
+      have strict := realExp.strictly_increasing with less
+      exfalso
+      have impossible := realLess.transitive_le with strict, le
+      exact realLess.irreflexive_on with realExp(Y), impossible
+  . intro le
+    have cases := realLess.trichotomy at X, Y
+    cases cases with less | rest
+    . have strict := realExp.strictly_increasing with less
+      exact realLess.implies_le with strict
+    . cases rest with same | greater
+      . rw same
+        exact realLe.reflexive
+      . exfalso
+        have impossible := realLess.transitive_le with greater, le
+        exact realLess.irreflexive_on with Y, impossible
+
+theorem realExp.injective (X Y : Real)
+  requires same : realExp(X) = realExp(Y)
+  shows X = Y
+proof
+  have first : realExp(X) ≤ realExp(Y)
+    rw same
+    exact realLe.reflexive
+  have second : realExp(Y) ≤ realExp(X)
+    rw same
+    exact realLe.reflexive
+  have firstIff := realExp.le_iff at X, Y
+  have secondIff := realExp.le_iff at Y, X
+  have xy := firstIff.forward with first
+  have yx := secondIff.forward with second
+  exact realLe.antisymmetric with xy, yx
+
+-- |eʰ − 1 − h| ≤ h² for |h| ≤ 1.
+theorem realExp.quadratic_bound (H : Real)
+  requires small : abs(H) ≤ R[1]
+  shows abs(R[realExp(H) - 1 - H]) ≤ R[abs(H) * abs(H)]
+proof
+  have hIn : H ∈ ℝ by typecheck
+  have embedded := FunctionBetween.apply_closed with complexOfReal.function, hIn
+  have absValue := complexAbs.of_real at H
+  have smallComplex : complexAbs(complexOfReal(H)) ≤ R[1] by rwa absValue
+  have bound := complexExp.quadratic_bound with embedded, smallComplex
+  have same : ℂ[complexExp(complexOfReal(H)) - 1 - complexOfReal(H)] = complexOfReal(R[realExp(H) - 1 - H])
+    rw [complexOfReal.add, complexOfReal.add, complexOfReal.neg, complexOfReal.neg, complexOfReal.one, complexExp.of_real]
+  rw [same, complexAbs.of_real, absValue] at bound
+  exact bound
+
+-- The derivative of eˣ is eˣ.
+theorem realExp.has_derivative (X : Real)
+  shows HasDerivativeAt(realExp, realExp(X), X)
+proof
+  have function := realExp.function
+  have quotientFunction := differenceQuotient.function with function
+  have expReal := realExp.real at X
+  have positive := realExp.positive at X
+  have one := realZero.lt_one
+  unfold HasDerivativeAt
+  refine ⟨function, ?_⟩
+  unfold TendsToAt
+  refine ⟨quotientFunction, ?_⟩
+  intros e eIn ePositive
+  have eReal : Real(e) by exact eIn
+  have scalePositive : R[0] < R[realExp(X) + e + 1] by linarith
+  have scaleNonzero : R[realExp(X) + e + 1] ≠ R[0]
+    intro zero
+    rw zero at scalePositive
+    exact realLess.irreflexive_on with R[0], scalePositive
+  have inverse := realInvValue.positive with scalePositive
+  have radiusPositive := realMulValue.positive with ePositive, inverse
+  have cancel := realInvValue.mul_right with scaleNonzero
+  have radiusIn : R[e * realInvValue(realExp(X) + e + 1)] ∈ ℝ by typecheck
+  have whole : R[(e * realInvValue(realExp(X) + e + 1)) * (realExp(X) + e + 1)] = e
+    have regroup : R[(e * realInvValue(realExp(X) + e + 1)) * (realExp(X) + e + 1)] = R[e * ((realExp(X) + e + 1) * realInvValue(realExp(X) + e + 1))] by ring
+    rw [regroup, cancel]
+    ring
+  refine ⟨R[e * realInvValue(realExp(X) + e + 1)], radiusIn, radiusPositive, ?_⟩
+  intros H hIn nonzero near
+  have hReal : Real(H) by exact hIn
+  have closeRaw := openBall.abs with near
+  have shift : R[H - 0] = H by ring
+  rw shift at closeRaw
+  have radiusNonnegative := realLess.implies_le with radiusPositive
+  have radiusSmall : R[e * realInvValue(realExp(X) + e + 1)] ≤ R[1]
+    have multiplied : R[(e * realInvValue(realExp(X) + e + 1)) * (realExp(X) + e + 1)] ≤ R[1 * (realExp(X) + e + 1)]
+      rw whole
+      have unit : R[1 * (realExp(X) + e + 1)] = R[realExp(X) + e + 1] by ring
+      rw unit
+      linarith
+    exact realLe.mul_right_cancel_positive with scalePositive, multiplied
+  have hSmall : abs(H) ≤ R[1]
+    have weak := realLess.implies_le with closeRaw
+    linarith
+  have quadratic := realExp.quadratic_bound with hSmall
+  have hNonzero : H ≠ R[0] by exact nonzero
+  have absPositive := abs.positive_of_ne with hNonzero
+  have value := differenceQuotient.value at realExp, X, H with function
+  have quotientIn : R[(realExp(X + H) - realExp(X)) / H] ∈ ℝ by typecheck
+  have shiftedReal := realExp.real at R[X + H]
+  have hExpReal := realExp.real at H
+  have recover := realDiv.mul_right at R[realExp(X + H) - realExp(X)], H with hNonzero
+  have sum := realExp.add at X, H
+  have product : R[((realExp(X + H) - realExp(X)) / H - realExp(X)) * H] = R[realExp(X) * (realExp(H) - 1 - H)]
+    have expand : R[((realExp(X + H) - realExp(X)) / H - realExp(X)) * H] = R[((realExp(X + H) - realExp(X)) / H) * H - realExp(X) * H] by ring
+    rw [expand, recover, sum]
+    ring
+  have absProduct := abs.mul at R[(realExp(X + H) - realExp(X)) / H - realExp(X)], H
+  rw product at absProduct
+  have absFactor := abs.mul at realExp(X), R[realExp(H) - 1 - H]
+  have expNonnegative := realLess.implies_le with positive
+  have expAbs := abs.of_nonnegative with expNonnegative
+  rw [absFactor, expAbs] at absProduct
+  have scaledQuadratic := realLe.mul_left_of_nonnegative with quadratic, expNonnegative
+  have absNonnegative := abs.nonnegative at H
+  have bounded : R[abs((realExp(X + H) - realExp(X)) / H - realExp(X)) * abs(H)] ≤ R[(realExp(X) * abs(H)) * abs(H)]
+    rw ← absProduct
+    have regroup : R[realExp(X) * (abs(H) * abs(H))] = R[(realExp(X) * abs(H)) * abs(H)] by ring
+    rwa regroup at scaledQuadratic
+  have cancelled := realLe.mul_right_cancel_positive with absPositive, bounded
+  have closeScaled := realLess.mul_left_of_positive with closeRaw, positive
+  have radiusScaled : R[realExp(X) * (e * realInvValue(realExp(X) + e + 1))] < e
+    have eNonnegative := realLess.implies_le with ePositive
+    have expBelow : realExp(X) < R[realExp(X) + e + 1] by linarith
+    have strict := realLess.mul_left_of_positive with expBelow, radiusPositive
+    have commute : R[realExp(X) * (e * realInvValue(realExp(X) + e + 1))] = R[(e * realInvValue(realExp(X) + e + 1)) * realExp(X)] by ring
+    rw commute
+    linarith
+  rw value
+  apply openBall.of_abs
+  unfold realSubValue
+  linarith
+
+theorem realExp.continuous
+  shows Continuous(realExp)
+proof
+  have function := realExp.function
+  unfold Continuous
+  refine ⟨function, ?_⟩
+  intros a aIn
+  have derivative := realExp.has_derivative at a
+  exact HasDerivativeAt.continuous_at with derivative
+
+theorem realExp.derivative (X : Real)
+  shows HasDerivativeAt(realExp, realExp(X), X)
+proof
+  exact realExp.has_derivative
+
+theorem realExp.onto_above_one (Y : Real)
+  requires above : R[1] ≤ Y
+  shows ∃ X ∈ ℝ, realExp(X) = Y
+proof
+  have one := realZero.lt_one
+  have nonnegative : R[0] ≤ Y by linarith
+  have continuous := realExp.continuous
+  have subset := closedInterval.subset_reals at R[0], Y
+  have on := Continuous.continuous_on with continuous, subset
+  have below : realExp(R[0]) ≤ Y by rwa realExp.zero
+  have growth := realExp.one_add_le at Y
+  have beyond : Y ≤ realExp(Y) by linarith
+  obtain ⟨C, cIn, value⟩ := closedInterval.intermediate_value_le with nonnegative, on, below, beyond
+  have cReal : C ∈ ℝ by exact subset with C, cIn
+  refine ⟨C, cReal, value⟩
+
+theorem realExp.onto_positive (Y : Real)
+  requires positive : R[0] < Y
+  shows ∃ X ∈ ℝ, realExp(X) = Y
+proof
+  have one := realZero.lt_one
+  have split : R[1] ≤ Y ∨ ¬(R[1] ≤ Y) by tauto
+  cases split with large | small
+  . exact realExp.onto_above_one at Y with large
+  . have below := realLess.of_not_le with small
+    have nonzero : Y ≠ R[0]
+      intro zero
+      rw zero at positive
+      exact realLess.irreflexive_on with R[0], positive
+    have cancel := realDiv.mul_left at R[1], Y with nonzero
+    have reciprocalIn : R[1 / Y] ∈ ℝ by typecheck
+    have reciprocalLarge : R[1] ≤ R[1 / Y]
+      have reciprocalSplit : R[1] ≤ R[1 / Y] ∨ ¬(R[1] ≤ R[1 / Y]) by tauto
+      cases reciprocalSplit with done | over
+      . exact done
+      . exfalso
+        have less := realLess.of_not_le with over
+        have scaled := realLess.mul_left_of_positive with less, positive
+        rw cancel at scaled
+        have unit : R[Y * 1] = Y by ring
+        rw unit at scaled
+        have impossible := realLess.transitive with scaled, below
+        exact realLess.irreflexive_on with R[1], impossible
+    obtain ⟨C, cIn, value⟩ := realExp.onto_above_one at R[1 / Y] with reciprocalLarge
+    have negIn : R[-C] ∈ ℝ by typecheck
+    refine ⟨R[-C], negIn, ?_⟩
+    have inverse := realInvValue.involutive at Y with nonzero
+    have simplify : R[1 * realInvValue(Y)] = realInvValue(Y) by ring
+    rw [realExp.neg, value, realDiv.eq_mul_inv, realDiv.eq_mul_inv, simplify, inverse]
+    ring
+
+theorem realExp.bijective
+  shows BijectiveBetween(realExp, ℝ, positiveReals)
+proof
+  have function := realExp.function
+  have values : ∀ x ∈ ℝ, realExp(x) ∈ positiveReals
+    intros x xIn
+    have expIn := realExp.real at x
+    have positive := realExp.positive at x
+    exact positiveReals.membership.backward with ⟨expIn, positive⟩
+  have restricted := FunctionBetween.codomain_of_values with function, values
+  constructor
+  . refine ⟨restricted, ?_⟩
+    intros x xIn y yIn w wIn first second
+    have firstValue := FunctionBetween.apply_value with restricted, xIn, first
+    have secondValue := FunctionBetween.apply_value with restricted, yIn, second
+    have yReal : Real(y) by exact yIn
+    have same : realExp(x) = realExp(y) by rw [firstValue, secondValue]
+    exact realExp.injective with same
+  . refine ⟨restricted, ?_⟩
+    intros y yIn
+    obtain ⟨yReal, positive⟩ := positiveReals.membership.forward with yIn
+    obtain ⟨x, xIn, value⟩ := realExp.onto_positive with positive
+    have relates := FunctionBetween.relates_apply with restricted, xIn
+    rw value at relates
+    refine ⟨x, xIn, relates⟩
+
+-- |exp z| = e^(re z).
+theorem complexExp.abs (z : Set)
+  requires hz : z ∈ ℂ
+  shows complexAbs(complexExp(z)) = realExp(complexRe(z))
+proof
+  have ring := complexes.comm_ring
+  have ordinary := IsCommRing.ring with ring
+  have reIn := complexRe.real with hz
+  have imIn := complexIm.real with hz
+  have reReal : Real(complexRe(z)) by exact reIn
+  have imReal : Real(complexIm(z)) by exact imIn
+  have shape := complex.re_add_im with hz
+  have realPart := FunctionBetween.apply_closed with complexOfReal.function, reIn
+  have imaginaryPart := FunctionBetween.apply_closed with complexOfReal.function, imIn
+  have unit := complexImaginaryUnit.member
+  have rotation := IsRing.mul_closed with ordinary, unit, imaginaryPart
+  have negRotation := IsRing.neg_closed with ordinary, rotation
+  have sum := complexExp.add with realPart, rotation
+  rw ← shape at sum
+  have rotationExp := complexExp.member with rotation
+  have conjUnit : complexConj(complexImaginaryUnit) = ℂ[-complexImaginaryUnit]
+    unfold complexImaginaryUnit
+    rw [complexConj.pair, complexNeg.pair]
+    apply complex.pair_congr
+    . ring
+    . rfl
+  have conjRotation : complexConj(ℂ[complexImaginaryUnit * complexOfReal(complexIm(z))]) = ℂ[-(complexImaginaryUnit * complexOfReal(complexIm(z)))]
+    have product := complexConj.mul with unit, imaginaryPart
+    rw [product, conjUnit, complexConj.of_real]
+    ring
+  have conjExp := complexExp.conj with rotation
+  rw conjRotation at conjExp
+  have cancel := complexExp.neg with rotation
+  have selfProduct := complexConj.mul_self with rotationExp
+  rw ← conjExp at selfProduct
+  have commuted : ℂ[complexExp(complexImaginaryUnit * complexOfReal(complexIm(z))) * complexExp(-(complexImaginaryUnit * complexOfReal(complexIm(z))))] = ℂ[1]
+    have negExp := complexExp.member with negRotation
+    rw ← cancel
+    ring
+  rw [commuted, ← complexOfReal.one] at selfProduct
+  have normOne := complexOfReal.injective with selfProduct
+  have oneNonnegative := realLess.implies_le with realZero.lt_one
+  have square : R[1 * 1] = complexNormSquared(complexExp(ℂ[complexImaginaryUnit * complexOfReal(complexIm(z))]))
+    rw ← normOne
+    ring
+  have unitAbs := complexAbs.unique with rotationExp, oneNonnegative, square
+  have realExpIn := complexExp.member with realPart
+  have product := complexAbs.mul with realExpIn, rotationExp
+  have expPositive := realExp.positive at complexRe(z)
+  have expNonnegative := realLess.implies_le with expPositive
+  have expAbs := abs.of_nonnegative with expNonnegative
+  rw [sum, product, unitAbs, complexExp.of_real, complexAbs.of_real, expAbs]
+  ring
+
+-- Section: Calculus
+-- A function whose increments are Dh up to Kh² near 0 has derivative D.
+theorem HasDerivativeAt.of_quadratic_bound (f : Set) (D A K W : Real)
+  requires function : f : ℝ → ℝ
+  requires positive : R[0] < K
+  requires radius : R[0] < W
+  requires bound : ∀ H ∈ ℝ, H ≠ R[0] → abs(H) < W →
+    abs(R[f(R[A + H]) - f(A) - D * H]) ≤ R[K * (H * H)]
+  shows HasDerivativeAt(f, D, A)
+proof
+  have quotient := differenceQuotient.function at f, A with function
+  unfold HasDerivativeAt
+  refine ⟨function, ?_⟩
+  unfold TendsToAt
+  refine ⟨quotient, ?_⟩
+  intros e realE positiveE
+  have sumPositive : R[0] < R[e + K] by linarith
+  have sumNonzero : R[e + K] ≠ R[0] by linarith
+  have radiusReal : R[e / (e + K)] ∈ ℝ by typecheck
+  have cancel := realDiv.mul_right at e, R[e + K] with sumNonzero
+  have radiusPositive : R[0] < R[e / (e + K)]
+    by_contra notPositive
+    have nonpositive : R[e / (e + K)] ≤ R[0] by linarith
+    have sumNonnegative : R[0] ≤ R[e + K] by linarith
+    have product := realLe.mul_right_of_nonnegative with nonpositive,
+      sumNonnegative
+    have zero : R[0 * (e + K)] = R[0] by ring
+    linarith
+  have expand : R[e / (e + K) * e + K * (e / (e + K))] = e by
+    linear_combination cancel
+  have crossPositive := realMulValue.positive with radiusPositive, positiveE
+  have radiusSmall : R[K * (e / (e + K))] < e by linarith
+  obtain ⟨d, dReal, dPositive, dBelow, dRadius⟩ := positiveRadius.common with
+    radiusPositive, radius
+  have kNonnegative : R[0] ≤ K by linarith
+  have dScaled := realLe.mul_left_of_nonnegative with dBelow, kNonnegative
+  witness d
+  refine ⟨dReal, dPositive, ?_⟩
+  intros x realX nonzero near
+  obtain ⟨above, below⟩ := openBall.order_characterization.forward with near
+  have distance : abs(x) < d
+    have sign := realLess.trichotomy at x, R[0]
+    cases sign with negative | rest
+    . have nonpositive : x ≤ R[0] by linarith
+      rw abs.of_nonpositive with nonpositive
+      linarith
+    . cases rest with zero | positiveX
+      . exfalso
+        exact nonzero with zero
+      . have nonnegative : R[0] ≤ x by linarith
+        rw abs.of_nonnegative with nonnegative
+        linarith
+  have absSmall : abs(x) < W by linarith
+  have estimate := bound with realX, nonzero, absSmall
+  rw differenceQuotient.value at f, A, x with function
+  have product := realDiv.mul_right at realSubValue(f(R[A + x]), f(A)), x
+    with nonzero
+  have relation : R[R[realSubValue(f(R[A + x]), f(A)) / x - D] * x] =
+      R[f(R[A + x]) - f(A) - D * x] by
+    linear_combination product
+  have absProduct := abs.mul at R[realSubValue(f(R[A + x]), f(A)) / x - D], x
+  rw relation at absProduct
+  have absPositive := abs.positive_of_ne with nonzero
+  have squareNonnegative := realMulValue.square_nonnegative at x
+  have absSquare : R[x * x] = R[abs(x) * abs(x)]
+    rw ← abs.mul
+    have same := abs.of_nonnegative with squareNonnegative
+    symm at same
+    exact same
+  have chain : R[abs(R[realSubValue(f(R[A + x]), f(A)) / x - D]) * abs(x)] ≤
+      R[(K * abs(x)) * abs(x)]
+    have regroup : R[(K * abs(x)) * abs(x)] = R[K * (x * x)]
+      rw absSquare
+      ring
+    rw [regroup, ← absProduct]
+    exact estimate
+  have cancelled := realLe.mul_right_cancel_positive with absPositive, chain
+  have scaled := realLess.mul_left_of_positive with distance, positive
+  have close : abs(R[realSubValue(f(R[A + x]), f(A)) / x - D]) < e by linarith
+  have upper := abs.upper at R[realSubValue(f(R[A + x]), f(A)) / x - D]
+  have lower := abs.upper_neg at R[realSubValue(f(R[A + x]), f(A)) / x - D]
+  have quotientReal : Real(realSubValue(f(R[A + x]), f(A)) / x) by typecheck
+  have lowerBound : R[D - e] < realSubValue(f(R[A + x]), f(A)) / x by linarith
+  have upperBound : realSubValue(f(R[A + x]), f(A)) / x < R[D + e] by linarith
+  unfold realSubValue at lowerBound
+  unfold realSubValue at upperBound
+  apply openBall.order_characterization.backward
+  unfold realSubValue
+  exact ⟨lowerBound, upperBound⟩
+
+end Complexes
