@@ -730,8 +730,10 @@ graph TD
 | GRH.Proof.Heights.TkL2aeAlgebraic | 6 | 3 | 3 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
+| GRH.Proof.Rows.p2yE0Integral | 2 | 2 | 0 |
+| GRH.Proof.Rows.p2yPlaceNorm | 10 | 10 | 0 |
 | GRH.Proof.Rows.RowVolume | 16 | 12 | 4 |
-| GRH.Proof.Rows.tkE2MonomialVector | 16 | 13 | 3 |
+| GRH.Proof.Rows.tkE2MonomialVector | 16 | 14 | 2 |
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
 | GRH.Proof.Seesaw.BesselGeneric | 35 | 35 | 0 |
@@ -821,5 +823,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20073** | **16546** | **3527** |
+| **total** | **20085** | **16559** | **3526** |
 <!-- /blueprint-status -->
