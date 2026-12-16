@@ -596,21 +596,21 @@ graph TD
 | GRH.Matrix.Determinant | 168 | 165 | 3 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
-| GRH.Measure.Bochner | 239 | 214 | 25 |
-| GRH.Measure.ChangeOfVariables | 30 | 4 | 26 |
+| GRH.Measure.Bochner | 242 | 226 | 16 |
+| GRH.Measure.ChangeOfVariables | 32 | 7 | 25 |
 | GRH.Measure.Gaussian | 23 | 23 | 0 |
-| GRH.Measure.Haar | 56 | 3 | 53 |
-| GRH.Measure.Lebesgue | 192 | 163 | 29 |
-| GRH.Measure.LIntegral | 226 | 216 | 10 |
+| GRH.Measure.Haar | 67 | 24 | 43 |
+| GRH.Measure.Lebesgue | 200 | 178 | 22 |
+| GRH.Measure.LIntegral | 234 | 228 | 6 |
 | GRH.Measure.Product | 43 | 5 | 38 |
-| GRH.Measure.Spaces | 371 | 364 | 7 |
+| GRH.Measure.Spaces | 376 | 372 | 4 |
 | GRH.Measure.TkL2bSubstitution | 53 | 53 | 0 |
 | GRH.Measure.TkL2gExpSubstitution | 7 | 7 | 0 |
 | GRH.Measure.TkL2oInversion | 2 | 2 | 0 |
 | GRH.Measure.TkL2pParametric | 17 | 17 | 0 |
 | GRH.Measure.TkL2qSeries | 3 | 3 | 0 |
 | GRH.Measure.TkO2Rays | 11 | 11 | 0 |
-| GRH.Normed.Groups | 210 | 200 | 10 |
+| GRH.Normed.Groups | 214 | 207 | 7 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 90 | 78 | 12 |
@@ -629,6 +629,11 @@ graph TD
 | GRH.Padic.Cp.TkL2afTranscendental | 18 | 18 | 0 |
 | GRH.Padic.Cp.TkL2agLists | 6 | 6 | 0 |
 | GRH.Padic.Cp.TkL2agPullback | 7 | 7 | 0 |
+| GRH.Padic.Cp.TkL2akBalanced | 14 | 14 | 0 |
+| GRH.Padic.Cp.TkL2akClosure | 10 | 10 | 0 |
+| GRH.Padic.Cp.TkL2akExtension | 26 | 26 | 0 |
+| GRH.Padic.Cp.TkL2akFractions | 12 | 12 | 0 |
+| GRH.Padic.Cp.TkL2akSteps | 3 | 3 | 0 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
@@ -730,7 +735,7 @@ graph TD
 | GRH.Proof.Heights.Heights | 43 | 43 | 0 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
-| GRH.Proof.Heights.TkL2aeAlgebraic | 40 | 38 | 2 |
+| GRH.Proof.Heights.TkL2aeAlgebraic | 50 | 48 | 2 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.p2yE0Integral | 2 | 2 | 0 |
@@ -829,5 +834,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20636** | **17150** | **3486** |
+| **total** | **20752** | **17303** | **3449** |
 <!-- /blueprint-status -->
