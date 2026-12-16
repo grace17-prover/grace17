@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 52 entries.
+Generated from the New.grh audit of the blueprint status commit; 53 entries.
 
 ## GRH.Adelic
 
@@ -8,7 +8,6 @@ Generated from the New.grh audit of the blueprint status commit; 52 entries.
 - sorry.GRH.Adelic.Adeles.RationalPoints.embFin.injective.332.1
 - sorry.GRH.Adelic.CuspForms.levelForms.finite_dimensional.340.1
 - sorry.GRH.Adelic.QuotientMeasure.ratPoints.cocompact_of_definite.5808.1
-- sorry.GRH.Adelic.Witt.SpaceOperations.csGEAdUnimodular.exists_orthonormal.159.1
 
 ## GRH.CM
 
@@ -27,6 +26,11 @@ Generated from the New.grh audit of the blueprint status commit; 52 entries.
 - sorry.GRH.GLn.Branching.branchingMatrix.exists.417.1
 - sorry.GRH.GLn.Branching.weylLattice.dual_isometry.343.1
 - sorry.GRH.GLn.SchurModule.l4ab.semi.top_standard.4143.1
+
+## GRH.GaloisRep
+
+- sorry.GRH.GaloisRep.Hilbert90.IsProfiniteRing.intAdeles.144.1
+- sorry.GRH.GaloisRep.Hilbert90.exists_fixed_orthonormal_frame.273.1
 
 ## GRH.General
 
