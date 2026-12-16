@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 68 entries.
+Generated from the New.grh audit of the blueprint status commit; 67 entries.
 
 ## GRH.Adelic
 
@@ -42,6 +42,7 @@ Generated from the New.grh audit of the blueprint status commit; 68 entries.
 - sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.conv_contracts.373.1
 - sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.map.313.1
 - sorry.GRH.General.Groups.VirtualCharacters.IsChar.integral.198.1
+- sorry.GRH.General.LinearAlgebra.HaarUnique.exists_ringEquiv_extend.609.1
 - sorry.GRH.General.NumberTheory.QuadField.quadField.different_and_integers.393.1
 - sorry.GRH.General.NumberTheory.QuadField.quadField.number_field.77.1
 - sorry.GRH.General.NumberTheory.QuadField.sqrtNegD.integral.104.1
@@ -87,11 +88,6 @@ Generated from the New.grh audit of the blueprint status commit; 68 entries.
 - sorry.GRH.Proof.Filling.FillingTheorem.Data.poincare_fills_rows.1288.1
 - sorry.GRH.Proof.Filling.PoincareSeries.p2u.fillingBesselAt.exists.5780.1
 - sorry.GRH.Proof.Filling.PoincareSeries.p2v.fillingClassUnip0.discrete.9271.1
-
-## GRH.Proof.Heights
-
-- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.algebraic.norm_le_conjugates.118.1
-- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.complexAutomorphisms.exists_apply_eq.47.1
 
 ## GRH.Proof.Rows
 
