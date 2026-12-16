@@ -1,0 +1,595 @@
+-- Riemann integrable functions are bounded, and uniform limits of
+-- integrable functions are integrable.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Real.Analysis.Integration.Bounded
+import CauchyCriterion
+
+section Reals
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Integrable functions are bounded
+-- Two sequences that agree off the index i have prefix sums differing by
+-- the difference at i.
+theorem realPartialSum.single_difference (u v : Set, i n : Nat)
+  requires sequenceU : RealSequence(u)
+  requires sequenceV : RealSequence(v)
+  requires agree : ∀ k ∈ ℕ, k ≠ i → u[k] = v[k]
+  shows i < n → R[(∑ k < n, u(k)) - (∑ k < n, v(k))] = R[u[i] - v[i]]
+proof
+  induction n
+  | zero =>
+    intro below
+    have impossible := Nat.not_less_zero at i
+    contradiction
+  | succ(m) using ih =>
+    intro below
+    have um := RealSequence.value at u, m with sequenceU
+    have vm := RealSequence.value at v, m with sequenceV
+    have ui := RealSequence.value at u, i with sequenceU
+    have vi := RealSequence.value at v, i with sequenceV
+    have sumU := realPartialSum.real at u, m with sequenceU
+    have sumV := realPartialSum.real at v, m with sequenceV
+    have naturalM := nat.omega.forward at m with assumption
+    rw [realPartialSum.succ, realPartialSum.succ]
+    by_cases earlier : i < m
+    . have previous := ih with earlier
+      have different : m ≠ i
+        intro same
+        rw same at earlier
+        have impossible := Less.irreflexive at i
+        contradiction
+      have same := agree with m, naturalM, different
+      rw same
+      linarith
+    . have equal : i = m by arith
+      have prefix : ∑ k < m, u(k) = ∑ k < m, v(k)
+        apply realPartialSum.eq_prefix with sequenceU, sequenceV
+        intros k naturalK beforeM
+        have typedK := nat.omega.backward with naturalK
+        have different : k ≠ i
+          rw equal
+          exact Less.ne with beforeM
+        exact agree with k, naturalK, different
+      rw [prefix, equal]
+      ring
+
+-- t with its i-th entry replaced by x.
+def retagSequence (t : Set, i : Nat, x : Real) : Set :=
+  switchSequence(t, switchSequence(constantSequence(x), t, succ(i)), i)
+
+theorem retagSequence.sequence (t : Set, i : Nat, x : Real)
+  requires tags : RealSequence(t)
+  shows RealSequence(retagSequence(t, i, x))
+proof
+  have constant := constantSequence.sequence at x
+  have inner := switchSequence.sequence at constantSequence(x), t, succ(i)
+    with constant, tags
+  unfold retagSequence
+  exact switchSequence.sequence with tags, inner
+
+theorem retagSequence.value (t : Set, i k : Nat, x : Real)
+  requires tags : RealSequence(t)
+  shows (k = i → retagSequence(t, i, x)[k] = x) ∧
+    (k ≠ i → retagSequence(t, i, x)[k] = t[k])
+proof
+  have constant := constantSequence.sequence at x
+  have inner := switchSequence.sequence at constantSequence(x), t, succ(i)
+    with constant, tags
+  constructor
+  . intro same
+    have later : i ≤ k by arith
+    have earlier : k < succ(i) by arith
+    unfold retagSequence
+    rw [(switchSequence.after with tags, inner, later),
+      (switchSequence.before with constant, tags, earlier),
+      constantSequence.value]
+  . intro different
+    by_cases earlier : k < i
+    . unfold retagSequence
+      exact switchSequence.before with tags, inner, earlier
+    . have later : i ≤ k by arith
+      have strict : i < k
+        by_contra notStrict
+        have same : k = i by arith
+        contradiction
+      have beyond : succ(i) ≤ k by arith
+      unfold retagSequence
+      rw [(switchSequence.after with tags, inner, later),
+        (switchSequence.after with constant, tags, beyond)]
+
+-- Moving the tag of cell i to another point x of the cell.
+theorem riemannSum.retag (f p t : Set) (A B X : Real, N i : Nat)
+  requires function : f : ℝ → ℝ
+  requires tagged : TaggedPartition(p, t, A, B, N)
+  requires beforeEnd : i < N
+  requires inside : X ∈ closedInterval(p[i], p[succ(i)])
+  shows TaggedPartition(p, retagSequence(t, i, X), A, B, N) ∧
+    riemannSum(f, p, retagSequence(t, i, X), N) =
+      R[riemannSum(f, p, t, N) +
+        (f(X) - f(t[i])) * realSubValue(p[succ(i)], p[i])]
+proof
+  obtain ⟨partition, tags, cells⟩ := tagged
+  have points : RealSequence(p)
+    obtain ⟨points, _, _, _⟩ := partition
+    exact points
+  have retagged := retagSequence.sequence at t, i, X with tags
+  constructor
+  . refine ⟨partition, retagged, ?_⟩
+    intros k naturalK below
+    have typedK := nat.omega.backward with naturalK
+    obtain ⟨atI, elsewhere⟩ := retagSequence.value at t, i, k, X with tags
+    by_cases same : k = i
+    . rw [(atI with same), same]
+      exact inside
+    . rw (elsewhere with same)
+      exact cells with k, naturalK, below
+  . have termsNew : RealSequence(riemannTerms(f, p, retagSequence(t, i, X)))
+      unfold RealSequence
+      exact riemannTerms.function with function, points, retagged
+    have termsOld : RealSequence(riemannTerms(f, p, t))
+      unfold RealSequence
+      exact riemannTerms.function with function, points, tags
+    have agree : ∀ k ∈ ℕ, k ≠ i →
+        riemannTerms(f, p, retagSequence(t, i, X))[k] = riemannTerms(f, p, t)[k]
+      intros k naturalK different
+      have typedK := nat.omega.backward with naturalK
+      obtain ⟨_, elsewhere⟩ := retagSequence.value at t, i, k, X with tags
+      rw [(riemannTerms.value at f, p, retagSequence(t, i, X), k with function,
+          points, retagged),
+        (riemannTerms.value at f, p, t, k with function, points, tags),
+        (elsewhere with different)]
+    have difference := realPartialSum.single_difference at
+      riemannTerms(f, p, retagSequence(t, i, X)), riemannTerms(f, p, t), i, N
+      with termsNew, termsOld, agree
+    have atCell := difference with beforeEnd
+    obtain ⟨atI, _⟩ := retagSequence.value at t, i, i, X with tags
+    have reflexive : i = i by rfl
+    rw [(riemannTerms.value at f, p, retagSequence(t, i, X), i with function,
+        points, retagged),
+      (riemannTerms.value at f, p, t, i with function, points, tags),
+      (atI with reflexive)] at atCell
+    have sumNew := riemannSum.real at f, p, retagSequence(t, i, X), N with
+      function, points, retagged
+    have sumOld := riemannSum.real at f, p, t, N with function, points, tags
+    have xMember : X ∈ ℝ
+      obtain ⟨xMember, _, _⟩ := closedInterval.membership.forward with inside
+      exact xMember
+    have tagI := RealSequence.value at t, i with tags
+    have tagMember : t[i] ∈ ℝ by exact tagI
+    have valueX := FunctionBetween.apply_closed with function, xMember
+    have valueT := FunctionBetween.apply_closed with function, tagMember
+    have pointI := RealSequence.value at p, i with points
+    have pointNext := RealSequence.value at p, succ(i) with points
+    rw [realMulValue.ring_form, realMulValue.ring_form] at atCell
+    unfold riemannSum
+    have product : R[(f(X) - f(t[i])) * realSubValue(p[succ(i)], p[i])] =
+      R[f(X) * realSubValue(p[succ(i)], p[i]) -
+        f(t[i]) * realSubValue(p[succ(i)], p[i])] by ring
+    rw product
+    linarith
+
+-- The values f(u₀), f(u₁), … and the inverse cell widths of a partition.
+defgraph composedSequence (f u : Set) (n ∈ ℕ) : ℝ := f(u[n])
+requires function : f : ℝ → ℝ
+requires sequence : RealSequence(u)
+proof
+  have typedN := nat.omega.backward with member
+  have value := RealSequence.value with sequence
+  have valueMember : u[n] ∈ ℝ by exact value
+  exact FunctionBetween.apply_closed with function, valueMember
+
+defgraph inverseCellWidths (p : Set) (n ∈ ℕ) : ℝ :=
+    realInvValue(realSubValue(p[succ(n)], p[n]))
+requires points : RealSequence(p)
+proof
+  have typedN := nat.omega.backward with member
+  have pointN := RealSequence.value with points
+  have pointNext := RealSequence.value at p, succ(n) with points
+  have width := realSubValue.real with pointNext, pointN
+  exact realInvValue.real with width
+
+-- A point of [A, B] is a vertex of a partition of [A, B] or lies strictly
+-- inside one of its cells.
+theorem IntervalPartition.locate (p : Set) (A B X : Real, N : Nat)
+  requires partition : IntervalPartition(p, A, B, N)
+  requires inside : X ∈ closedInterval(A, B)
+  shows (∃ j ∈ ℕ, j ≤ N ∧ p[j] = X) ∨
+    (∃ k ∈ ℕ, k < N ∧ (p[k]:R) < X ∧ X < (p[succ(k)]:R))
+proof
+  obtain ⟨_, lower, upper⟩ := closedInterval.membership.forward with inside
+  have partitionCopy : IntervalPartition(p, A, B, N) by exact partition
+  obtain ⟨_, start, finish, _⟩ := partitionCopy
+  obtain above | atStart | beyond := realLess.trichotomy at A, X
+  . have right := realLess.trichotomy at X, B
+    rcases right with below | atEnd | outside
+    . exact IntervalPartition.locate_interior with partition, above, below
+    . left
+      have nMember : N ∈ ℕ by typecheck
+      have reflexive : N ≤ N by arith
+      refine ⟨N, nMember, reflexive, ?_⟩
+      rw [finish, atEnd]
+    . exfalso
+      linarith
+  . left
+    have zeroMember : (0:N) ∈ ℕ by typecheck
+    have zeroLe : (0:N) ≤ N by arith
+    refine ⟨(0:N), zeroMember, zeroLe, ?_⟩
+    rw [start, atStart]
+  . exfalso
+    linarith
+
+-- A Riemann integrable function is bounded on its interval.
+theorem RiemannIntegrable.bounded (f : Set) (A B : Real)
+  requires integrable : RiemannIntegrable(f, A, B)
+  shows ∃ M ∈ ℝ, ∀ X ∈ closedInterval(A, B), abs(f(X)) ≤ M
+proof
+  obtain ⟨I, iMember, integral⟩ := integrable
+  obtain ⟨function, ordered, control⟩ := integral
+  have onePositive : R[0] < R[1] by linarith
+  have oneMember : R[1] ∈ ℝ by typecheck
+  obtain ⟨D, dMember, dPositive, estimate⟩ := control with R[1], oneMember,
+    onePositive
+  have cofinal := FineTaggedPartitionsExist.ordered_interval with ordered
+  obtain ⟨p, t, N, nMember, tagged, fine⟩ := cofinal with D, dMember, dPositive
+  have typedN := nat.omega.backward with nMember
+  have taggedCopy : TaggedPartition(p, t, A, B, N) by exact tagged
+  obtain ⟨partition, tags, _⟩ := taggedCopy
+  have partitionCopy : IntervalPartition(p, A, B, N) by exact partition
+  obtain ⟨points, _, _, _⟩ := partitionCopy
+  have valuesT : RealSequence(composedSequence(f, t))
+    unfold RealSequence
+    exact composedSequence.function with function, tags
+  have valuesP : RealSequence(composedSequence(f, p))
+    unfold RealSequence
+    exact composedSequence.function with function, points
+  have inverses : RealSequence(inverseCellWidths(p))
+    unfold RealSequence
+    exact inverseCellWidths.function with points
+  obtain ⟨M1, m1Member, m1Nonnegative, bound1⟩ := RealSequence.prefix_bounded
+    at composedSequence(f, t), N with valuesT
+  obtain ⟨M2, m2Member, m2Nonnegative, bound2⟩ := RealSequence.prefix_bounded
+    at composedSequence(f, p), succ(N) with valuesP
+  obtain ⟨M3, m3Member, m3Nonnegative, bound3⟩ := RealSequence.prefix_bounded
+    at inverseCellWidths(p), N with inverses
+  have sumMember : R[M1 + M2 + (M3 + M3 + M3)] ∈ ℝ by typecheck
+  refine ⟨R[M1 + M2 + (M3 + M3 + M3)], sumMember, ?_⟩
+  intros X inside
+  obtain ⟨xMember, _, _⟩ := closedInterval.membership.forward with inside
+  have located := IntervalPartition.locate with partition, inside
+  have valueX := FunctionBetween.apply_closed with function, xMember
+  rcases located with vertex | interior
+  . obtain ⟨j, naturalJ, bounded, same⟩ := vertex
+    have typedJ := nat.omega.backward with naturalJ
+    have below : j < succ(N) by arith
+    have atVertex := bound2 with j, naturalJ, below
+    rw [(composedSequence.value with function, points, naturalJ), same]
+      at atVertex
+    linarith
+  . obtain ⟨k, naturalK, beforeEnd, lower, upper⟩ := interior
+    have typedK := nat.omega.backward with naturalK
+    have lowerLe := realLess.implies_le with lower
+    have upperLe := realLess.implies_le with upper
+    have cell : X ∈ closedInterval(p[k], p[succ(k)])
+      exact closedInterval.membership.backward with ⟨xMember, lowerLe, upperLe⟩
+    obtain ⟨retagged, sumNew⟩ := riemannSum.retag at f, p, t, A, B, X, N, k
+      with function, tagged, beforeEnd, cell
+    have nearOld := estimate with p, t, N, nMember, tagged, fine
+    have nearNew := estimate with p, retagSequence(t, k, X), N, nMember,
+      retagged, fine
+    have retags := retagSequence.sequence at t, k, X with tags
+    have sumOld := riemannSum.real at f, p, t, N with function, points, tags
+    unfold dist at nearOld
+    unfold dist at nearNew
+    unfold realSubValue at nearOld
+    unfold realSubValue at nearNew
+    have oldUpper := abs.upper at R[riemannSum(f, p, t, N) - I]
+    have oldLower := abs.upper_neg at R[riemannSum(f, p, t, N) - I]
+    have newUpper := abs.upper at
+      R[riemannSum(f, p, retagSequence(t, k, X), N) - I]
+    have newLower := abs.upper_neg at
+      R[riemannSum(f, p, retagSequence(t, k, X), N) - I]
+    have tagK := RealSequence.value at t, k with tags
+    have tagMember : t[k] ∈ ℝ by exact tagK
+    have valueT := FunctionBetween.apply_closed with function, tagMember
+    have pointK := RealSequence.value at p, k with points
+    have pointNext := RealSequence.value at p, succ(k) with points
+    have widthPositive := IntervalPartition.positive_width with partition,
+      beforeEnd
+    have positive : R[0] < realSubValue(p[succ(k)], p[k]) by exact widthPositive
+    have inversePositive := realInvValue.positive with positive
+    have nonzero : realSubValue(p[succ(k)], p[k]) ≠ R[0]
+      intro zero
+      rw zero at positive
+      linarith
+    have cancel := realInvValue.mul_left with nonzero
+    -- |(f(X) − f(tₖ)) w| < 2, so |f(X) − f(tₖ)| < 2/w.
+    have productUpper : R[(f(X) - f(t[k])) * realSubValue(p[succ(k)], p[k])]
+        < R[2] by linarith
+    have negated : R[(f(t[k]) - f(X)) * realSubValue(p[succ(k)], p[k])] =
+      R[-((f(X) - f(t[k])) * realSubValue(p[succ(k)], p[k]))] by ring
+    have productLower : R[(f(t[k]) - f(X)) * realSubValue(p[succ(k)], p[k])]
+        < R[2] by linarith
+    have scaledUpper := realLess.mul_right_of_positive with productUpper,
+      inversePositive
+    have scaledLower := realLess.mul_right_of_positive with productLower,
+      inversePositive
+    have shape : R[((f(X) - f(t[k])) * realSubValue(p[succ(k)], p[k])) *
+        realInvValue(realSubValue(p[succ(k)], p[k]))] = R[f(X) - f(t[k])]
+      have regroup : R[((f(X) - f(t[k])) * realSubValue(p[succ(k)], p[k])) *
+          realInvValue(realSubValue(p[succ(k)], p[k]))] =
+        R[(f(X) - f(t[k])) * (realInvValue(realSubValue(p[succ(k)], p[k])) *
+          realSubValue(p[succ(k)], p[k]))] by ring
+      rw [regroup, cancel]
+      ring
+    have shapeLower : R[((f(t[k]) - f(X)) * realSubValue(p[succ(k)], p[k])) *
+        realInvValue(realSubValue(p[succ(k)], p[k]))] = R[f(t[k]) - f(X)]
+      have regroup : R[((f(t[k]) - f(X)) * realSubValue(p[succ(k)], p[k])) *
+          realInvValue(realSubValue(p[succ(k)], p[k]))] =
+        R[(f(t[k]) - f(X)) * (realInvValue(realSubValue(p[succ(k)], p[k])) *
+          realSubValue(p[succ(k)], p[k]))] by ring
+      rw [regroup, cancel]
+      ring
+    have inverseBound := bound3 with k, naturalK, beforeEnd
+    rw (inverseCellWidths.value with points, naturalK) at inverseBound
+    have inverseUpper := abs.upper at
+      realInvValue(realSubValue(p[succ(k)], p[k]))
+    have tagBound := bound1 with k, naturalK, beforeEnd
+    rw (composedSequence.value with function, tags, naturalK) at tagBound
+    have tagUpper := abs.upper at f(t[k])
+    have tagLower := abs.upper_neg at f(t[k])
+    have inverseLe : realInvValue(realSubValue(p[succ(k)], p[k])) ≤ M3
+      by linarith
+    have tagAbove : R[-M1] ≤ f(t[k]) by linarith
+    have lowerX : R[-(M1 + M3 + M3)] < f(X) by linarith
+    have upperX : f(X) < R[M1 + M3 + M3] by linarith
+    apply abs.le_of_two_sided
+    . linarith
+    . linarith
+
+-- |∫_T^U h| ≤ ∫_T^U G when |h| ≤ G on [T, U].
+theorem riemannIntegral.abs_le (h G : Set) (T U : Real)
+  requires integrableH : RiemannIntegrable(h, T, U)
+  requires integrableG : RiemannIntegrable(G, T, U)
+  requires bound : ∀ X ∈ closedInterval(T, U), abs(h(X)) ≤ G(X)
+  shows abs(riemannIntegral(h, T, U)) ≤ riemannIntegral(G, T, U)
+proof
+  have integralH := riemannIntegral.integral with integrableH
+  have integralG := riemannIntegral.integral with integrableG
+  have functionH := HasRiemannIntegral.function with integralH
+  have functionG := HasRiemannIntegral.function with integralG
+  obtain ⟨memberH, _⟩ := riemannIntegral.selected at h, T, U
+  obtain ⟨memberG, _⟩ := riemannIntegral.selected at G, T, U
+  have functionNeg := realLinearCombination.function at R[-1], R[0], G, G
+    with functionG, functionG
+  have valuesNeg : ∀ X ∈ ℝ, realLinearCombination(R[-1], R[0], G, G)(X) =
+      R[-1 * G(X) + 0 * G(X)]
+    intros X xMember
+    exact realLinearCombination.value with functionG, functionG, xMember
+  have integralNeg := HasRiemannIntegral.combination with integralG, integralG,
+    functionNeg, valuesNeg
+  have upper : riemannIntegral(h, T, U) ≤ riemannIntegral(G, T, U)
+    apply HasRiemannIntegral.mono with integralH, integralG
+    intros X inside
+    obtain ⟨xMember, _, _⟩ := closedInterval.membership.forward with inside
+    have valueH := FunctionBetween.apply_closed with functionH, xMember
+    have realX : Real(h(X)) by exact valueH
+    have below := bound with X, inside
+    have absUpper := abs.upper at h(X)
+    linarith
+  have lower : R[-1 * riemannIntegral(G, T, U) + 0 * riemannIntegral(G, T, U)]
+      ≤ riemannIntegral(h, T, U)
+    apply HasRiemannIntegral.mono with integralNeg, integralH
+    intros X inside
+    obtain ⟨xMember, _, _⟩ := closedInterval.membership.forward with inside
+    have valueH := FunctionBetween.apply_closed with functionH, xMember
+    have valueG := FunctionBetween.apply_closed with functionG, xMember
+    have below := bound with X, inside
+    have absLower := abs.upper_neg at h(X)
+    rw (valuesNeg with X, xMember)
+    have shape : R[-1 * G(X) + 0 * G(X)] = R[-G(X)] by ring
+    rw shape
+    linarith
+  have shape : R[-1 * riemannIntegral(G, T, U) + 0 * riemannIntegral(G, T, U)]
+    = R[-riemannIntegral(G, T, U)] by ring
+  apply abs.le_of_two_sided
+  . linarith
+  . exact upper
+
+-- Integrable on [A, B] and on [B, C] gives integrable on [A, C].
+theorem RiemannIntegrable.adjacent (f : Set) (A B C : Real)
+  requires left : RiemannIntegrable(f, A, B)
+  requires right : RiemannIntegrable(f, B, C)
+  shows RiemannIntegrable(f, A, C)
+proof
+  obtain ⟨M1, m1Member, bound1⟩ := RiemannIntegrable.bounded with left
+  obtain ⟨M2, m2Member, bound2⟩ := RiemannIntegrable.bounded with right
+  have upper1 := abs.upper at M1
+  have upper2 := abs.upper at M2
+  have nonnegative1 := abs.nonnegative at M1
+  have nonnegative2 := abs.nonnegative at M2
+  have bounded : ∀ X ∈ closedInterval(A, C), abs(f(X)) ≤ R[abs(M1) + abs(M2)]
+    intros X inside
+    obtain ⟨xMember, lower, upper⟩ := closedInterval.membership.forward with
+      inside
+    obtain ⟨I, _, integral⟩ := left
+    have function := HasRiemannIntegral.function with integral
+    have valueX := FunctionBetween.apply_closed with function, xMember
+    by_cases before : X ≤ B
+    . have insideLeft : X ∈ closedInterval(A, B)
+        exact closedInterval.membership.backward with ⟨xMember, lower, before⟩
+      have value := bound1 with X, insideLeft
+      linarith
+    . have after : B ≤ X
+        obtain below | same | above := realLess.trichotomy at X, B
+        . exfalso
+          exact before with (realLess.implies_le with below)
+        . rw same
+          exact realLe.reflexive with *
+        . exact realLess.implies_le with above
+      have insideRight : X ∈ closedInterval(B, C)
+        exact closedInterval.membership.backward with ⟨xMember, after, upper⟩
+      have value := bound2 with X, insideRight
+      linarith
+  exact RiemannIntegrable.add_adjacent with left, right, bounded
+
+-- Section: Uniform approximation by integrable functions
+-- Tagged sums of f and g differ by at most ε (B − A) when |f − g| ≤ ε on
+-- [A, B].
+theorem riemannSum.close (f g p t : Set) (A B E : Real, N : Nat)
+  requires functionF : f : ℝ → ℝ
+  requires functionG : g : ℝ → ℝ
+  requires tagged : TaggedPartition(p, t, A, B, N)
+  requires close : ∀ X ∈ closedInterval(A, B), abs(R[f(X) - g(X)]) ≤ E
+  shows abs(R[riemannSum(f, p, t, N) - riemannSum(g, p, t, N)]) ≤
+    R[E * (B - A)]
+proof
+  have taggedCopy : TaggedPartition(p, t, A, B, N) by exact tagged
+  obtain ⟨partition, tags, _⟩ := taggedCopy
+  have partitionCopy : IntervalPartition(p, A, B, N) by exact partition
+  obtain ⟨points, _, _, _⟩ := partitionCopy
+  have difference := realLinearCombination.function at R[1], R[-1], f, g
+    with functionF, functionG
+  have values : ∀ X ∈ ℝ, realLinearCombination(R[1], R[-1], f, g)(X) =
+      R[1 * f(X) + -1 * g(X)]
+    intros X xMember
+    exact realLinearCombination.value with functionF, functionG, xMember
+  have linear := riemannSum.combination with difference, functionF, functionG,
+    points, tags, values
+  have bounds : ∀ i ∈ ℕ, i < N →
+      R[-E] ≤ realLinearCombination(R[1], R[-1], f, g)(t[i]) ∧
+      realLinearCombination(R[1], R[-1], f, g)(t[i]) ≤ E
+    intros i iMember before
+    have typedI : Nat(i) := nat.omega.backward at i with iMember
+    obtain ⟨lower, upper⟩ := TaggedPartition.tag_bounds with tagged, before
+    have iLe : i ≤ N by arith
+    have nextLe : succ(i) ≤ N by arith
+    obtain ⟨startI, _⟩ := IntervalPartition.point_bounds with partition, iLe
+    obtain ⟨_, endNext⟩ := IntervalPartition.point_bounds with partition,
+      nextLe
+    have tMember := RealSequence.value at t, i with tags
+    have inside : t[i] ∈ closedInterval(A, B)
+      apply closedInterval.membership.backward
+      refine ⟨tMember, ?_, ?_⟩
+      . linarith
+      . linarith
+    have near := close with t[i], inside
+    have fT := FunctionBetween.apply_closed with functionF, tMember
+    have gT := FunctionBetween.apply_closed with functionG, tMember
+    have typedF : Real(f(t[i])) by exact fT
+    have typedG : Real(g(t[i])) by exact gT
+    have absReal := abs.real at R[f(t[i]) - g(t[i])]
+    have up := abs.upper at R[f(t[i]) - g(t[i])]
+    have down := abs.upper_neg at R[f(t[i]) - g(t[i])]
+    have same : R[1 * f(t[i]) + -1 * g(t[i])] = R[f(t[i]) - g(t[i])] by ring
+    rw [(values with t[i], tMember), same]
+    constructor
+    . linarith
+    . linarith
+  have lower : ∀ i ∈ ℕ, i < N →
+      R[-E] ≤ realLinearCombination(R[1], R[-1], f, g)(t[i])
+    intros i iMember before
+    have both := bounds with i, iMember, before
+    exact both.left
+  have upper : ∀ i ∈ ℕ, i < N →
+      realLinearCombination(R[1], R[-1], f, g)(t[i]) ≤ E
+    intros i iMember before
+    have both := bounds with i, iMember, before
+    exact both.right
+  obtain ⟨below, above⟩ := riemannSum.between_constants with difference,
+    tagged, lower, upper
+  have sumF := riemannSum.real at f, p, t, N with functionF, points, tags
+  have sumG := riemannSum.real at g, p, t, N with functionG, points, tags
+  rw linear at below
+  rw linear at above
+  unfold realSubValue at below
+  unfold realSubValue at above
+  have negated : R[-E * (B - A)] = R[-(E * (B - A))] by ring
+  have sumsF : R[1 * riemannSum(f, p, t, N) + -1 * riemannSum(g, p, t, N)] =
+    R[riemannSum(f, p, t, N) - riemannSum(g, p, t, N)] by ring
+  rw [negated, sumsF] at below
+  rw sumsF at above
+  apply abs.le_of_two_sided
+  . linarith
+  . linarith
+
+theorem dist.eq_abs_sub (X Y : Real)
+  shows dist(X, Y) = abs(R[X - Y])
+proof
+  have inner : realSubValue(X, Y) = R[X - Y]
+    unfold realSubValue
+    ring
+  unfold dist
+  rw inner
+
+-- A function uniformly approximable on [A, B] by integrable functions is
+-- integrable there.
+theorem RiemannIntegrable.of_uniform_approx (f : Set) (A B : Real)
+  requires function : f : ℝ → ℝ
+  requires ordered : A ≤ B
+  requires approx : ∀ E ∈ ℝ, R[0] < E → ∃ g, RiemannIntegrable(g, A, B) ∧
+    (∀ X ∈ closedInterval(A, B), abs(R[f(X) - g(X)]) ≤ E)
+  shows RiemannIntegrable(f, A, B)
+proof
+  apply FineSumsCauchy.integrable with function, ordered
+  intros E eMember ePositive
+  have typedE : Real(E) by exact eMember
+  have halfPositive := half.positive with ePositive
+  have quarterPositive := half.positive with halfPositive
+  have halfReal := half.real at E
+  have quarterTyped := half.real at half(E)
+  have quarterReal : half(half(E)) ∈ ℝ by exact quarterTyped
+  have halves := half.add_self at E
+  have quarters := half.add_self at half(E)
+  have lengthReal : R[B - A] ∈ ℝ by typecheck
+  have lengthNonnegative : R[0] ≤ R[B - A] by linarith
+  obtain ⟨ε, εMember, εPositive, scaled, _⟩ := realScale.absorb with
+    lengthReal, quarterReal, lengthNonnegative, quarterPositive
+  obtain ⟨g, integrableG, close⟩ := approx with ε, εMember, εPositive
+  obtain ⟨I, _, integralG⟩ := integrableG
+  have functionG := HasRiemannIntegral.function with integralG
+  have cauchyG := HasRiemannIntegral.fine_sums_cauchy with integralG
+  obtain ⟨D, dMember, dPositive, estimate⟩ := cauchyG with
+    half(half(E)), quarterReal, quarterPositive
+  refine ⟨D, dMember, dPositive, ?_⟩
+  intros p t N nMember q s M mMember taggedP fineP taggedQ fineQ
+  have nearG := estimate with p, t, N, nMember, q, s, M, mMember, taggedP,
+    fineP, taggedQ, fineQ
+  have closeP := riemannSum.close with function, functionG, taggedP, close
+  have closeQ := riemannSum.close with function, functionG, taggedQ, close
+  obtain ⟨⟨pointsP, _, _, _⟩, tagsT, _⟩ := taggedP
+  obtain ⟨⟨pointsQ, _, _, _⟩, tagsS, _⟩ := taggedQ
+  have fP := riemannSum.real at f, p, t, N with function, pointsP, tagsT
+  have fQ := riemannSum.real at f, q, s, M with function, pointsQ, tagsS
+  have gP := riemannSum.real at g, p, t, N with functionG, pointsP, tagsT
+  have gQ := riemannSum.real at g, q, s, M with functionG, pointsQ, tagsS
+  have first := dist.triangle at riemannSum(f, p, t, N),
+    riemannSum(g, p, t, N), riemannSum(f, q, s, M)
+  have second := dist.triangle at riemannSum(g, p, t, N),
+    riemannSum(g, q, s, M), riemannSum(f, q, s, M)
+  have symmetric := dist.symmetric at riemannSum(g, q, s, M),
+    riemannSum(f, q, s, M)
+  rw ← (dist.eq_abs_sub at riemannSum(f, p, t, N), riemannSum(g, p, t, N))
+    at closeP
+  rw ← (dist.eq_abs_sub at riemannSum(f, q, s, M), riemannSum(g, q, s, M))
+    at closeQ
+  have pReal := dist.real at riemannSum(f, p, t, N), riemannSum(g, p, t, N)
+  have qReal := dist.real at riemannSum(f, q, s, M), riemannSum(g, q, s, M)
+  have r1 := dist.real at riemannSum(f, p, t, N), riemannSum(f, q, s, M)
+  have r2 := dist.real at riemannSum(g, p, t, N), riemannSum(f, q, s, M)
+  have r3 := dist.real at riemannSum(g, p, t, N), riemannSum(g, q, s, M)
+  have r4 := dist.real at riemannSum(g, q, s, M), riemannSum(f, q, s, M)
+  have typedε : Real(ε) by exact εMember
+  have step1 : dist(riemannSum(f, p, t, N), riemannSum(f, q, s, M)) <
+      R[dist(riemannSum(f, p, t, N), riemannSum(g, p, t, N)) +
+        half(half(E)) + dist(riemannSum(f, q, s, M), riemannSum(g, q, s, M))]
+    linarith
+  have step2 : R[ε * (B - A)] ≤ half(half(E))
+    have same : R[(B - A) * ε] = R[ε * (B - A)] by ring
+    rwa same at scaled
+  linarith
+
+end Reals

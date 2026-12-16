@@ -1,0 +1,548 @@
+-- Locally uniform limits and series of holomorphic functions are
+-- holomorphic, with the limit of the derivatives as derivative.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Complex.HolomorphicLimit
+import UniformLimit
+
+section Complexes
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- The function z ↦ Σ Fₙ(z) on U.
+defgraph complexFunctionSeries (F U : Set) (z ∈ U) : complexCarrier :=
+    complexSeriesSum(complexValueSequence(F, z))
+requires summable : ∀ z ∈ U, ComplexSummable(complexValueSequence(F, z))
+proof
+  have selected := complexSeriesSum.selected with (summable with member)
+  exact selected.left
+
+defgraph seriesPartialFunctions (F U : Set) (N ∈ ℕ) :
+    𝒫(U × complexCarrier) := seriesPartialFunction(F, U, N)
+requires values : ∀ n ∈ ℕ, ∀ z ∈ U, F(n)(z) ∈ complexCarrier
+proof
+  obtain ⟨relation, _⟩ := seriesPartialFunction.function at F, U, N with values
+  exact powerset.membership_iff.backward with relation
+
+-- Section: Limits and series of holomorphic functions
+-- A locally uniform limit of holomorphic functions is holomorphic, and
+-- the derivatives converge locally uniformly to its derivative.
+theorem HolomorphicOn.uniform_limit (F f U : Set)
+  requires holomorphic : ∀ n ∈ ℕ, HolomorphicOn(F(n), U)
+  requires values : ComplexValuedOn(f, U)
+  requires limit : ComplexLocallyUniformlyConvergesOn(F, f, U)
+  shows HolomorphicOn(f, U)
+proof
+  have zeroN : (0:N) ∈ ℕ by typecheck
+  have isOpen := (holomorphic with (0:N), zeroN).left
+  have sub := ComplexOpen.subset with isOpen
+  apply HolomorphicOn.of_local with isOpen
+  intros b hb
+  have bMember := sub with b, hb
+  obtain ⟨s, hs, sPositive, disk, series⟩ := uniformLimit.power_series with
+    holomorphic, values, limit, hb
+  have halfPositive := half.positive with sPositive
+  have halfBelow := half.lt_self with sPositive
+  have halfReal : half(s) ∈ ℝ by typecheck
+  obtain ⟨radius, sums⟩ := series with half(s), halfReal, halfPositive,
+    halfBelow
+  have diskOpen := complexDisk.open with bMember, halfReal
+  have center := complexDisk.center with bMember, halfPositive
+  have smaller := complexDisk.mono with bMember, halfReal, hs,
+    (realLess.implies_le with halfBelow)
+  have agree : ∀ z ∈ complexDisk(b, half(s)), powerSeriesSum(
+      cauchyCoefficients(complexExtension(f, U), b, half(s)), b, half(s))(z) =
+      f(z)
+    intros z hz
+    exact ComplexSumsTo.unique with (powerSeriesSum.sums with radius, bMember,
+      hz), (sums with z, hz)
+  have holomorphicDisk := HolomorphicOn.congr with
+    (powerSeriesSum.holomorphic with radius, bMember), agree
+  exact ⟨complexDisk(b, half(s)), diskOpen, center,
+    (Subset.transitive with smaller, disk), holomorphicDisk⟩
+
+-- The points farther than ρ from w.
+def complexOutside (w ρ : Set) : Set :=
+  { u ∈ complexCarrier | ρ < complexAbs(ℂ[u - w]) }
+
+theorem complexOutside.open (w ρ : Set)
+  requires hw : w ∈ ℂ
+  requires hρ : ρ ∈ ℝ
+  shows ComplexOpen(complexOutside(w, ρ))
+proof
+  have inside : complexOutside(w, ρ) ⊆ ℂ
+    intros u hu
+    obtain ⟨member, _⟩ := complexOutside.membership.forward with hu
+    exact member
+  apply ComplexOpen.of_disks with inside
+  intros u hu
+  obtain ⟨uMember, far⟩ := complexOutside.membership.forward with hu
+  have radius : R[complexAbs(ℂ[u - w]) - ρ] ∈ ℝ by typecheck
+  have positive : R[0] < R[complexAbs(ℂ[u - w]) - ρ] by linarith
+  refine ⟨R[complexAbs(ℂ[u - w]) - ρ], radius, positive, ?_⟩
+  intros v hv
+  obtain ⟨vMember, near⟩ := complexDisk.membership.forward with hv
+  apply complexOutside.membership.backward
+  refine ⟨vMember, ?_⟩
+  have triangle := complexAbs.dist_triangle with uMember, vMember, hw
+  have symmetric := complexAbs.dist_symm with uMember, vMember
+  linarith
+
+-- The points within ρ of a compact set form a compact set.
+def complexThickening (K ρ : Set) : Set :=
+  { w ∈ complexCarrier | ∃ z ∈ K, complexAbs(ℂ[w - z]) ≤ ρ }
+
+theorem complexThickening.compact (K ρ : Set)
+  requires compact : ComplexCompact(K)
+  requires hρ : ρ ∈ ℝ
+  shows ComplexCompact(complexThickening(K, ρ))
+proof
+  have topology := complexTopology.topology
+  have whole := ComplexOpen.whole
+  have wholeSub := ComplexOpen.subset with whole
+  have identity := ComplexContinuousOn.mono with (HolomorphicOn.continuous with
+    (HolomorphicOn.id with whole)), (IsCompact.subset with compact)
+  obtain ⟨B, hB, bound⟩ := ComplexContinuousOn.abs_bounded with identity,
+    compact
+  have kSub := IsCompact.subset with compact
+  have zero : ℂ[0] ∈ ℂ by typecheck
+  have radius : R[B + ρ] ∈ ℝ by typecheck
+  have big := complexClosedDisk.compact with zero, radius
+  have inBig : complexThickening(K, ρ) ⊆ complexClosedDisk(ℂ[0], R[B + ρ])
+    intros w hw
+    obtain ⟨wMember, z, hz, close⟩ := complexThickening.membership.forward
+      with hw
+    have zMember := kSub with z, hz
+    have zBound := bound with z, hz
+    rw (complexFunctionId.value with wholeSub, zMember) at zBound
+    have triangle := complexAbs.dist_triangle with wMember, zMember, zero
+    have shape : ℂ[z - 0] = z by ring
+    rw shape at triangle
+    apply complexClosedDisk.membership.backward
+    refine ⟨wMember, ?_⟩
+    linarith
+  have closed : IsClosed(complexCarrier, complexTopology,
+      complexThickening(K, ρ))
+    constructor
+    . intros w hw
+      obtain ⟨wMember, _⟩ := complexThickening.membership.forward with hw
+      exact wMember
+    . have inside : complement(complexCarrier, complexThickening(K, ρ)) ⊆ ℂ
+        intros w hw
+        obtain ⟨member, _⟩ := complement.membership.forward with hw
+        exact member
+      have openSet := ComplexOpen.of_disks with inside
+      apply openSet
+      intros w hw
+      obtain ⟨wMember, outside⟩ := complement.membership.forward with hw
+      -- K lies in the open set of points farther than ρ from w.
+      have farOpen := complexOutside.open with wMember, hρ
+      have kFar : K ⊆ complexOutside(w, ρ)
+        intros z hz
+        have zMember := kSub with z, hz
+        apply complexOutside.membership.backward
+        refine ⟨zMember, ?_⟩
+        by_contra notFar
+        apply outside
+        apply complexThickening.membership.backward
+        refine ⟨wMember, z, hz, ?_⟩
+        have symmetric := complexAbs.dist_symm with zMember, wMember
+        linarith
+      obtain ⟨δ, hδ, δPositive, margin⟩ := ComplexCompact.margin with compact,
+        farOpen, kFar
+      refine ⟨δ, hδ, δPositive, ?_⟩
+      intros v hv
+      obtain ⟨vMember, near⟩ := complexDisk.membership.forward with hv
+      apply complement.membership.backward
+      refine ⟨vMember, ?_⟩
+      intro thick
+      obtain ⟨_, z, hz, close⟩ := complexThickening.membership.forward with
+        thick
+      have zMember := kSub with z, hz
+      have uMember : ℂ[z + (w - v)] ∈ ℂ by typecheck
+      have shift : ℂ[(z + (w - v)) - z] = ℂ[w - v] by ring
+      have uDisk : ℂ[z + (w - v)] ∈ complexDisk(z, δ)
+        apply complexDisk.membership.backward
+        refine ⟨uMember, ?_⟩
+        rw shift
+        have symmetric := complexAbs.dist_symm with wMember, vMember
+        linarith
+      have far := margin with z, hz, ℂ[z + (w - v)], uDisk
+      obtain ⟨_, farther⟩ := complexOutside.membership.forward with far
+      have same : ℂ[(z + (w - v)) - w] = ℂ[z - v] by ring
+      rw same at farther
+      have symmetric := complexAbs.dist_symm with zMember, vMember
+      linarith
+  exact IsCompact.closed_subset with topology, big, closed, inBig
+
+theorem HolomorphicOn.uniform_limit_deriv (F f U G : Set)
+  requires holomorphic : ∀ n ∈ ℕ, HolomorphicOn(F(n), U)
+  requires values : ComplexValuedOn(f, U)
+  requires limit : ComplexLocallyUniformlyConvergesOn(F, f, U)
+  requires derivatives : ∀ n ∈ ℕ, G(n) = complexDeriv(F(n), U)
+  shows ComplexLocallyUniformlyConvergesOn(G, complexDeriv(f, U), U)
+proof
+  have holomorphicF := HolomorphicOn.uniform_limit with holomorphic,
+    values, limit
+  have isOpen := holomorphicF.left
+  have sub := ComplexOpen.subset with isOpen
+  have valuesExt := complexExtension.values with values
+  have agreeF : ∀ w ∈ U, complexExtension(f, U)(w) = f(w)
+    intros w hw
+    exact complexExtension.agree with values, sub, hw
+  have continuousExt := ComplexContinuousOn.congr with
+    (HolomorphicOn.continuous with holomorphicF), agreeF
+  intros K inside compact e he ePositive
+  have kSub := IsCompact.subset with compact
+  obtain ⟨r, hr, rPositive, margin⟩ := ComplexCompact.margin with compact,
+    isOpen, inside
+  have ρPositive := half.positive with rPositive
+  have ρBelow := half.lt_self with rPositive
+  have ρReal : half(r) ∈ ℝ by typecheck
+  have ρNonnegative : R[0] ≤ half(r) by linarith
+  have absρ := abs.of_nonnegative with ρNonnegative
+  -- Uniform convergence on the points within ρ of K.
+  have thickCompact := complexThickening.compact with compact, ρReal
+  have thickInside : complexThickening(K, half(r)) ⊆ U
+    intros w hw
+    obtain ⟨wMember, z, hz, close⟩ := complexThickening.membership.forward
+      with hw
+    have zMember := kSub with z, hz
+    have zDisk : w ∈ complexDisk(z, r)
+      apply complexDisk.membership.backward
+      refine ⟨wMember, ?_⟩
+      linarith
+    exact margin with z, hz, w, zDisk
+  have uniform := limit with complexThickening(K, half(r)), thickInside,
+    thickCompact
+  -- The constant C with |Gₙ(z) − f′(z)| ≤ C ε.
+  obtain ⟨twoPiI, nonzero⟩ := realPi.two_pi_i_nonzero
+  have inv := complexInv.member with twoPiI
+  have absInv := complexAbs.nonnegative with inv
+  have piPositive := realPi.positive
+  have ρNonzero : half(r) ≠ R[0] by linarith
+  have invρNonnegative : R[0] ≤ R[1 / half(r)]
+    by_contra negative
+    have below : R[1 / half(r)] < R[0] by linarith
+    have scaled := realLess.mul_right_of_positive with below, ρPositive
+    have cancelρ := realDiv.mul_right at R[1], half(r) with ρNonzero
+    have zeroProduct : R[0 * half(r)] = R[0] by ring
+    linarith
+  have oneN : (1:N) ∈ ℕ by typecheck
+  have powerReal : R[(1 / half(r)) ^ succ((1:N))] ∈ ℝ by typecheck
+  have powerNonnegative : R[0] ≤ R[(1 / half(r)) ^ succ((1:N))]
+    have convert : realPow(R[1 / half(r)], succ((1:N))) =
+        R[(1 / half(r)) ^ succ((1:N))]
+      unfold realPow
+      rfl
+    rw ← convert
+    exact realPow.nonnegative with invρNonnegative
+  have cReal : R[complexAbs(complexInv(ℂ[complexImaginaryUnit *
+    complexOfReal(R[2 * realPi])])) * (2 * ((1 / half(r)) ^ succ((1:N)) *
+    half(r) * (2 * realPi - 0)))] ∈ ℝ by typecheck
+  have cNonnegative : R[0] ≤ R[complexAbs(complexInv(ℂ[complexImaginaryUnit *
+      complexOfReal(R[2 * realPi])])) * (2 * ((1 / half(r)) ^ succ((1:N)) *
+      half(r) * (2 * realPi - 0)))]
+    have p1 := realLe.mul_left_of_nonnegative with ρNonnegative,
+      powerNonnegative
+    have twoPiNonnegative : R[0] ≤ R[2 * realPi - 0] by linarith
+    have p2 := realLe.mul_left_of_nonnegative with twoPiNonnegative, p1
+    have z1 : R[(1 / half(r)) ^ succ((1:N)) * 0] = R[0] by ring
+    have z2 : R[(2 * realPi - 0) * 0] = R[0] by ring
+    rw [z1, z2] at p2
+    have two : R[0] ≤ R[2] by linarith
+    have p3 := realLe.mul_left_of_nonnegative with p2, two
+    have p4 := realLe.mul_left_of_nonnegative with p3, absInv
+    have z3 : R[2 * 0] = R[0] by ring
+    rw z3 at p4
+    have z4 : R[complexAbs(complexInv(ℂ[complexImaginaryUnit *
+      complexOfReal(R[2 * realPi])])) * 0] = R[0] by ring
+    rw z4 at p4
+    have reorder : R[complexAbs(complexInv(ℂ[complexImaginaryUnit *
+        complexOfReal(R[2 * realPi])])) * (2 * ((1 / half(r)) ^ succ((1:N)) *
+        half(r) * (2 * realPi - 0)))] = R[complexAbs(complexInv(ℂ[
+        complexImaginaryUnit * complexOfReal(R[2 * realPi])])) *
+        (2 * ((2 * realPi - 0) * ((1 / half(r)) ^ succ((1:N)) * half(r))))]
+      by ring
+    rwa reorder
+  have halfE := half.positive with ePositive
+  have halfEReal : half(e) ∈ ℝ by typecheck
+  have halfEBelow := half.lt_self with ePositive
+  obtain ⟨ε, hε, εPositive, scaled, _⟩ := realScale.absorb with cReal,
+    halfEReal, cNonnegative, halfE
+  obtain ⟨N, hN, close⟩ := uniform with ε, hε, εPositive
+  refine ⟨N, hN, ?_⟩
+  intros n hn le z hz
+  have zU := inside with z, hz
+  have zMember := sub with z, zU
+  have zDisk := margin with z, hz
+  have holomorphicN := holomorphic with n, hn
+  have valuesN := holomorphicN.right.left
+  have valuesNExt := complexExtension.values with valuesN
+  have agreeNExt : ∀ w ∈ U, complexExtension(F(n), U)(w) = F(n)(w)
+    intros w hw
+    exact complexExtension.agree with valuesN, sub, hw
+  have continuousNExt := ComplexContinuousOn.congr with
+    (HolomorphicOn.continuous with holomorphicN), agreeNExt
+  rw [(derivatives with n, hn),
+    (HolomorphicOn.deriv_coefficient with holomorphicN, zU, hr, zDisk, ρReal,
+      ρPositive, ρBelow),
+    (HolomorphicOn.deriv_coefficient with holomorphicF, zU, hr, zDisk, ρReal,
+      ρPositive, ρBelow),
+    (cauchyCoefficients.value at complexExtension(F(n), U), z, half(r), (1:N)
+      with oneN),
+    (cauchyCoefficients.value at complexExtension(f, U), z, half(r), (1:N)
+      with oneN)]
+  have onCircle : ∀ θ ∈ ℝ, circlePath(z, half(r))(θ) ∈
+      complexThickening(K, half(r))
+    intros θ hθ
+    have typedθ : Real(θ) by exact hθ
+    have point := circlePath.member at z, half(r), θ with zMember, ρReal
+    have distance := circlePath.abs at z, half(r), θ with zMember, ρReal
+    rw absρ at distance
+    apply complexThickening.membership.backward
+    refine ⟨point, z, hz, ?_⟩
+    rw distance
+    exact realLe.reflexive
+  have circleInside : ∀ θ ∈ ℝ, circlePath(z, half(r))(θ) ∈ U
+    intros θ hθ
+    exact thickInside with circlePath(z, half(r))(θ), (onCircle with θ, hθ)
+  have differenceValues : ComplexValuedOn(functionDifference(
+      complexExtension(F(n), U), complexExtension(f, U)), ℂ)
+    intros w hw
+    exact FunctionBetween.apply_closed with
+      (functionDifference.function with valuesNExt, valuesExt), hw
+  have differenceFormula : ∀ w ∈ U, functionDifference(
+      complexExtension(F(n), U), complexExtension(f, U))(w) =
+      ℂ[complexExtension(F(n), U)(w) - complexExtension(f, U)(w)]
+    intros w hw
+    exact functionDifference.value with valuesNExt, valuesExt, (sub with w, hw)
+  have continuousDifference := ComplexContinuousOn.sub with continuousNExt,
+    continuousExt, differenceFormula
+  have differenceBound : ∀ θ ∈ closedInterval(R[0], R[2 * realPi]),
+      complexAbs(functionDifference(
+      complexExtension(F(n), U), complexExtension(f, U))(
+      circlePath(z, half(r))(θ))) ≤ ε
+    intros θ hθInterval
+    have hθ : θ ∈ ℝ := closedInterval.subset_reals at R[0], R[2 * realPi]
+      with θ, hθInterval
+    have point := circleInside with θ, hθ
+    rw [(differenceFormula with circlePath(z, half(r))(θ), point),
+      (agreeNExt with circlePath(z, half(r))(θ), point),
+      (agreeF with circlePath(z, half(r))(θ), point)]
+    have bound := close with n, hn, le, circlePath(z, half(r))(θ),
+      (onCircle with θ, hθ)
+    have Fw := valuesN with circlePath(z, half(r))(θ), point
+    have fw := values with circlePath(z, half(r))(θ), point
+    have dw : ℂ[F(n)(circlePath(z, half(r))(θ)) -
+      f(circlePath(z, half(r))(θ))] ∈ ℂ by typecheck
+    linarith
+  have differenceIntegral := coefficientKernel.integral_bound at
+    functionDifference(complexExtension(F(n), U), complexExtension(f, U)), z,
+    half(r), U, ε, (1:N) with differenceValues, zMember, ρReal, ρPositive,
+    isOpen, continuousDifference, circleInside, differenceBound
+  -- ∮ Fₙ/(w − z)² = ∮ f/(w − z)² + ∮ (Fₙ − f)/(w − z)².
+  have zero : ℂ[z - z] = ℂ[0] by ring
+  have nearZ : complexAbs(ℂ[z - z]) < half(r)
+    rwa [zero, complexAbs.zero]
+  have insideW := circlePath.inside_punctured with zMember, ρReal, zMember,
+    ρPositive, nearZ, circleInside
+  obtain ⟨_, _, kernelF, _⟩ := cauchyKernel.continuous_punctured at complexExtension(f, U), z,
+    z, U, (1:N), 0 with valuesExt, zMember, zMember, isOpen, continuousExt
+  obtain ⟨_, _, kernelD, _⟩ := cauchyKernel.continuous_punctured at functionDifference(
+    complexExtension(F(n), U), complexExtension(f, U)), z, z, U, (1:N), 0 with
+    differenceValues, zMember, zMember, isOpen, continuousDifference
+  have kernelFValues : ComplexValuedOn(coefficientKernel(complexExtension(f,
+      U), z, (1:N)), ℂ)
+    intros w hw
+    exact FunctionBetween.apply_closed with
+      (coefficientKernel.function at complexExtension(f, U), z, (1:N) with
+        valuesExt, zMember), hw
+  have kernelDValues : ComplexValuedOn(coefficientKernel(functionDifference(
+      complexExtension(F(n), U), complexExtension(f, U)), z, (1:N)), ℂ)
+    intros w hw
+    exact FunctionBetween.apply_closed with
+      (coefficientKernel.function at functionDifference(
+        complexExtension(F(n), U), complexExtension(f, U)), z, (1:N) with
+        differenceValues, zMember), hw
+  have kernelNValues : ComplexValuedOn(coefficientKernel(complexExtension(F(n),
+      U), z, (1:N)), ℂ)
+    intros w hw
+    exact FunctionBetween.apply_closed with
+      (coefficientKernel.function at complexExtension(F(n), U), z, (1:N) with
+        valuesNExt, zMember), hw
+  have one : ℂ[1] ∈ ℂ by typecheck
+  have formula : ∀ θ ∈ ℝ, coefficientKernel(complexExtension(F(n), U), z,
+      (1:N))(circlePath(z, half(r))(θ)) =
+      ℂ[1 * coefficientKernel(complexExtension(f, U), z, (1:N))(
+        circlePath(z, half(r))(θ)) + 1 * coefficientKernel(functionDifference(
+        complexExtension(F(n), U), complexExtension(f, U)), z, (1:N))(
+        circlePath(z, half(r))(θ))]
+    intros θ hθ
+    have point := circlePath.member at z, half(r), θ with zMember, ρReal
+    have fw := valuesExt with circlePath(z, half(r))(θ), point
+    have Fw := valuesNExt with circlePath(z, half(r))(θ), point
+    have dz : ℂ[circlePath(z, half(r))(θ) - z] ∈ ℂ by typecheck
+    have iz := complexInv.member with dz
+    have power := complexPow.member at complexInv(ℂ[circlePath(z, half(r))(θ)
+      - z]), succ((1:N)) with iz
+    rw [(coefficientKernel.value with valuesNExt, zMember, point),
+      (coefficientKernel.value with valuesExt, zMember, point),
+      (coefficientKernel.value with differenceValues, zMember, point),
+      (functionDifference.value with valuesNExt, valuesExt, point)]
+    ring
+  have split := circleIntegral.combination with kernelFValues, kernelDValues,
+    kernelNValues, zMember, ρReal, one, one, kernelF, kernelD, insideW, formula
+  have m1 := circleIntegral.member at coefficientKernel(complexExtension(f, U),
+    z, (1:N)), z, half(r)
+  have m2 := circleIntegral.member at coefficientKernel(functionDifference(
+    complexExtension(F(n), U), complexExtension(f, U)), z, (1:N)), z, half(r)
+  have identity : ℂ[complexInv(ℂ[complexImaginaryUnit *
+      complexOfReal(R[2 * realPi])]) * circleIntegral(coefficientKernel(
+      complexExtension(F(n), U), z, (1:N)), z, half(r)) -
+      complexInv(ℂ[complexImaginaryUnit * complexOfReal(R[2 * realPi])]) *
+      circleIntegral(coefficientKernel(complexExtension(f, U), z, (1:N)), z,
+      half(r))] = ℂ[complexInv(ℂ[complexImaginaryUnit *
+      complexOfReal(R[2 * realPi])]) * circleIntegral(coefficientKernel(
+      functionDifference(complexExtension(F(n), U), complexExtension(f, U)), z,
+      (1:N)), z, half(r))]
+    rw split
+    ring
+  rw [identity, (complexAbs.mul with inv, m2)]
+  have scaledBound := realLe.mul_left_of_nonnegative with differenceIntegral,
+    absInv
+  rw absρ at scaledBound
+  have regroup : R[complexAbs(complexInv(ℂ[complexImaginaryUnit *
+      complexOfReal(R[2 * realPi])])) * (2 * ((ε * (1 / half(r)) ^
+      succ((1:N))) * half(r) * (2 * realPi - 0)))] =
+      R[(complexAbs(complexInv(ℂ[complexImaginaryUnit *
+      complexOfReal(R[2 * realPi])])) * (2 * ((1 / half(r)) ^ succ((1:N)) *
+      half(r) * (2 * realPi - 0)))) * ε] by ring
+  linarith
+
+-- The Weierstrass M-test: a series of holomorphic functions dominated on
+-- each compact subset by a convergent series of constants converges, and
+-- its sum is holomorphic.
+theorem HolomorphicOn.series (F U : Set)
+  requires holomorphic : ∀ n ∈ ℕ, HolomorphicOn(F(n), U)
+  requires dominated : ∀ K, K ⊆ U → ComplexCompact(K) →
+    (∃ M, Summable(M) ∧ (∀ n ∈ ℕ, ∀ z ∈ K, complexAbs(F(n)(z)) ≤ M(n)))
+  shows (∀ z ∈ U, ComplexSummable(complexValueSequence(F, z))) ∧
+    HolomorphicOn(complexFunctionSeries(F, U), U)
+proof
+  have zeroN : (0:N) ∈ ℕ by typecheck
+  have isOpen := (holomorphic with (0:N), zeroN).left
+  have sub := ComplexOpen.subset with isOpen
+  have values : ∀ n ∈ ℕ, ∀ z ∈ U, F(n)(z) ∈ ℂ
+    intros n hn z hz
+    exact (holomorphic with n, hn).right.left with z, hz
+  have valuesZ : ∀ z ∈ U, ∀ n ∈ ℕ, F(n)(z) ∈ ℂ
+    intros z hz n hn
+    exact values with n, hn, z, hz
+  -- Pointwise the series converges absolutely.
+  have summable : ∀ z ∈ U, ComplexSummable(complexValueSequence(F, z))
+    intros z hz
+    have zMember := sub with z, hz
+    have zeroReal : R[0] ∈ ℝ by typecheck
+    have compact := complexClosedDisk.compact with zMember, zeroReal
+    have pointInside : complexClosedDisk(z, R[0]) ⊆ U
+      intros w hw
+      obtain ⟨wMember, close⟩ := complexClosedDisk.membership.forward with hw
+      have difference : ℂ[w - z] ∈ ℂ by typecheck
+      have nonnegative := complexAbs.nonnegative with difference
+      have zero : complexAbs(ℂ[w - z]) = R[0] by linarith
+      have same := (complexAbs.zero_iff with difference).forward with zero
+      have shape : w = ℂ[(w - z) + z] by ring
+      rw [shape, same]
+      have simplify : ℂ[0 + z] = z by ring
+      rwa simplify
+    obtain ⟨M, summableM, bound⟩ := dominated with complexClosedDisk(z, R[0]),
+      pointInside, compact
+    have zero : ℂ[z - z] = ℂ[0] by ring
+    have zClosed : z ∈ complexClosedDisk(z, R[0])
+      apply complexClosedDisk.membership.backward
+      refine ⟨zMember, ?_⟩
+      rw [zero, complexAbs.zero]
+      exact realLe.reflexive
+    have sequence := complexValueSequence.function with (valuesZ with z, hz)
+    apply ComplexAbsolutelySummable.summable
+    apply ComplexAbsolutelySummable.of_bound with sequence, summableM
+    intros n hn
+    rw (complexValueSequence.value with (valuesZ with z, hz), hn)
+    exact bound with n, hn, z, zClosed
+  refine ⟨summable, ?_⟩
+  -- The partial sums converge locally uniformly.
+  have holomorphicS : ∀ N ∈ ℕ,
+      HolomorphicOn(seriesPartialFunctions(F, U)(N), U)
+    intros N hN
+    have typedN : Nat(N) := nat.omega.backward with hN
+    rw (seriesPartialFunctions.value with values, hN)
+    exact seriesPartialFunction.holomorphic with holomorphic, isOpen
+  have valuesSum : ComplexValuedOn(complexFunctionSeries(F, U), U)
+    intros z hz
+    exact FunctionBetween.apply_closed with
+      (complexFunctionSeries.function with summable), hz
+  have limit : ComplexLocallyUniformlyConvergesOn(seriesPartialFunctions(F, U),
+      complexFunctionSeries(F, U), U)
+    intros K inside compact e he ePositive
+    obtain ⟨M, summableM, bound⟩ := dominated with K, inside, compact
+    obtain ⟨L, hL, sumsM⟩ := summableM
+    have sequenceM := SumsTo.sequence with sumsM
+    obtain ⟨_, closeM⟩ := SumsTo.converges with sumsM
+    have quarter := half.positive with (half.positive with ePositive)
+    have quarterReal : half(half(e)) ∈ ℝ by typecheck
+    obtain ⟨N0, hN0, tail⟩ := closeM with half(half(e)), quarter
+    refine ⟨N0, hN0, ?_⟩
+    intros n hn le z hz
+    have zU := inside with z, hz
+    have sequence := complexValueSequence.function with (valuesZ with z, zU)
+    rw [(seriesPartialFunctions.value with values, hn),
+      (seriesPartialFunction.value with values, zU),
+      (complexFunctionSeries.value with summable, zU)]
+    obtain ⟨sumMember, sums⟩ := complexSeriesSum.selected with
+      (summable with z, zU)
+    obtain ⟨_, converges⟩ := sums
+    have partialN := complexPartialSum.closed at complexValueSequence(F, z), n
+      with sequence
+    have dominatedZ : ∀ k ∈ ℕ, complexAbs(complexValueSequence(F, z)(k)) ≤
+        M(k)
+      intros k hk
+      rw (complexValueSequence.value with (valuesZ with z, zU), hk)
+      exact bound with k, hk, z, hz
+    have halfReal : half(e) ∈ ℝ by typecheck
+    have tailBound : ∀ m ∈ ℕ, n ≤ m → complexAbs(ℂ[complexPrefixSums(
+        complexValueSequence(F, z))(m) - complexPartialSum(
+        complexValueSequence(F, z), n)]) ≤ half(e)
+      intros m hm nm
+      rw (complexPrefixSums.value with hm, sequence)
+      have difference := (complexPartialSum.difference_le at
+        complexValueSequence(F, z), M, n, m with sequence, sequenceM,
+        dominatedZ) with nm
+      have N0m : N0 ≤ m := LessEqual.transitive with le, nm
+      have closeM1 := tail with m, hm, N0m
+      have closeN := tail with n, hn, le
+      rw (prefixSums.value at M, m with sequenceM, hm) at closeM1
+      rw (prefixSums.value at M, n with sequenceM, hn) at closeN
+      obtain ⟨_, distanceM⟩ := openBall.membership.forward with closeM1
+      obtain ⟨_, distanceN⟩ := openBall.membership.forward with closeN
+      unfold dist at distanceM
+      unfold dist at distanceN
+      unfold realSubValue at distanceM
+      unfold realSubValue at distanceN
+      have pm := realPartialSum.real at M, m with sequenceM
+      have pn := realPartialSum.real at M, n with sequenceM
+      have upperM := abs.upper at R[realPartialSum(M, m) - L]
+      have lowerN := abs.upper_neg at R[realPartialSum(M, n) - L]
+      have quarters := half.add_self at half(e)
+      linarith
+    have estimate := ComplexConvergesTo.abs_le with converges, partialN, tailBound
+    have symmetric := complexAbs.dist_symm with partialN, sumMember
+    have halfBelow := half.lt_self with ePositive
+    linarith
+  exact HolomorphicOn.uniform_limit with holomorphicS, valuesSum, limit
+
+end Complexes
