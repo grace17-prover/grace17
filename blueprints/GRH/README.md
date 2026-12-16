@@ -342,9 +342,8 @@ graph TD
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
 | GRH.Adelic.Unitary.SpaceDefs | 36 | 26 | 10 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
-| GRH.Adelic.Witt.SpaceOperations | 17 | 10 | 7 |
+| GRH.Adelic.Witt.SpaceOperations | 17 | 8 | 9 |
 | GRH.Adelic.Witt.tkL3abBlockDiag | 2 | 2 | 0 |
-| GRH.Adelic.Witt.tkL3agOrthonormal | 10 | 10 | 0 |
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
 | GRH.Algebra.Completion | 75 | 50 | 25 |
 | GRH.Algebra.Divisibility | 108 | 108 | 0 |
@@ -822,5 +821,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20083** | **16558** | **3525** |
+| **total** | **20073** | **16546** | **3527** |
 <!-- /blueprint-status -->
