@@ -1,0 +1,637 @@
+-- Fractions inside ℂ: for two injective ring maps α, β : R → ℂ from a
+-- commutative ring, the quotients α(p)/α(q) form a subfield of ℂ, and
+-- α(p)/α(q) ↦ β(p)/β(q) is a well-defined ring map on it (IsFractionRing.lift
+-- for the fraction field of the domain R, realised inside ℂ). Helpers of
+-- the GRH heights (prefix tkL2ak), for the extension of embeddings of
+-- subfields of ℂ through transcendental elements.
+-- Source: Mathlib, RingTheory/Localization/FractionRing.lean
+-- (IsFractionRing.lift), FieldTheory/IsAlgClosed/Classification.lean.
+-- Part of the GRH blueprint (layer 5, the argument).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Padic.Cp.TkL2akFractions
+import GRH.Padic.Cp.TkL2akExtension
+
+section TkL2akFractions
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+
+-- α : R → ℂ is an injective ring map from a commutative ring.
+predicate tkL2akEmbedding (R α : Set) :=
+  CommRing(R) ∧ RingHom(α, R, complexRing) ∧
+  InjectiveBetween(α, Ring.carrier(R), complexCarrier)
+
+-- The parts of an embedding, in the operations of ℂ.
+theorem tkL2ak.embedding.parts (R α : Set)
+  requires embedding : tkL2akEmbedding(R, α)
+  shows FunctionBetween(α, Ring.carrier(R), complexCarrier) ∧
+    α(Ring.zero(R)) = complexZero ∧ α(Ring.one(R)) = complexOne ∧
+    (∀ p ∈ Ring.carrier(R), ∀ q ∈ Ring.carrier(R),
+      α(call2(Ring.add(R), p, q)) = ℂ[α(p) + α(q)]) ∧
+    (∀ p ∈ Ring.carrier(R), ∀ q ∈ Ring.carrier(R),
+      α(call2(Ring.mul(R), p, q)) = ℂ[α(p) * α(q)]) ∧
+    (∀ p ∈ Ring.carrier(R), α(Ring.neg(R)(p)) = ℂ[-α(p)]) ∧
+    (∀ q ∈ Ring.carrier(R), α(q) = complexZero → q = Ring.zero(R))
+proof
+  obtain ⟨comm, hom, injective⟩ := embedding
+  have parts := RingHom.parts with hom
+  rw [complexRing.carrierOf, complexRing.addOf, complexRing.zeroOf, complexRing.negOf,
+    complexRing.mulOf, complexRing.oneOf] at parts
+  obtain ⟨fn, zero, one, neg, add, mul⟩ := parts
+  refine ⟨fn, zero, one, add, mul, neg, ?_⟩
+  intros q qR isZero
+  have ring := CommRing.to_ring with comm
+  have zR : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+  have same : α(q) = α(Ring.zero(R))
+    rw [isZero, zero]
+  obtain ⟨_, inj⟩ := injective
+  exact Injective.apply_cancel with injective, qR, zR, same
+
+-- Cancellation of a nonzero factor in ℂ.
+theorem tkL2ak.complex.cancel (a b c : Set)
+  requires ha : a ∈ complexCarrier
+  requires hb : b ∈ complexCarrier
+  requires hc : c ∈ complexCarrier
+  requires nonzero : c ≠ complexZero
+  requires equal : ℂ[a * c] = ℂ[b * c]
+  shows a = b
+proof
+  have field := complexes.is_field
+  have nzd := IsField.no_zero_divisors at complexCarrier, complexAdd, complexZero, complexNeg,
+    complexMul, complexOne with field
+  have d : ℂ[(a - b) * c] = ℂ[0] by linear_combination equal
+  have dIn : ℂ[a - b] ∈ complexCarrier by typecheck
+  have cases := nzd with ℂ[a - b], dIn, c, hc, d
+  rcases cases with zero | czero
+  . linear_combination zero
+  . exfalso
+    exact nonzero with czero
+
+-- A nonzero complex number has an inverse.
+theorem tkL2ak.complex.inverse (c : Set)
+  requires hc : c ∈ complexCarrier
+  requires nonzero : c ≠ complexZero
+  shows ∃ d ∈ complexCarrier, ℂ[c * d] = complexOne
+proof
+  have field := complexes.is_field
+  obtain ⟨d, inverse⟩ := IsField.inverse_exists at complexCarrier, complexAdd, complexZero,
+    complexNeg, complexMul, complexOne, c with field, hc, nonzero
+  obtain ⟨_, dIn, _, right⟩ := inverse
+  exact ⟨d, dIn, right⟩
+
+-- Section: The fractions and the map between them
+-- The quotients α(p)/α(q), q ≠ 0, as the v with v α(q) = α(p).
+def tkL2akFrac (R α : Set) : Set :=
+  { v ∈ complexCarrier | ∃ p ∈ Ring.carrier(R), ∃ q ∈ Ring.carrier(R),
+    α(q) ≠ complexZero ∧ ℂ[v * α(q)] = α(p) }
+
+-- α(p)/α(q) ↦ β(p)/β(q), as a graph.
+def tkL2akFracMap (R α β : Set) : Set :=
+  { z ∈ complexCarrier × complexCarrier | ∃ p ∈ Ring.carrier(R), ∃ q ∈ Ring.carrier(R),
+    α(q) ≠ complexZero ∧ ℂ[fst(z) * α(q)] = α(p) ∧ ℂ[snd(z) * β(q)] = β(p) }
+
+-- β(q) ≠ 0 when α(q) ≠ 0.
+theorem tkL2ak.frac.nonzero (R α β q : Set)
+  requires first : tkL2akEmbedding(R, α)
+  requires second : tkL2akEmbedding(R, β)
+  requires hq : q ∈ Ring.carrier(R)
+  requires nonzero : α(q) ≠ complexZero
+  shows β(q) ≠ complexZero
+proof
+  obtain ⟨_, zeroA, _⟩ := tkL2ak.embedding.parts with first
+  obtain ⟨_, _, _, _, _, _, reflect⟩ := tkL2ak.embedding.parts with second
+  intro isZero
+  have qZero := reflect with q, hq, isZero
+  apply nonzero
+  rw [qZero, zeroA]
+
+-- Two representations of one fraction give the same value of the map.
+theorem tkL2ak.frac.same_value (R α β p1 q1 p2 q2 v w1 w2 : Set)
+  requires first : tkL2akEmbedding(R, α)
+  requires second : tkL2akEmbedding(R, β)
+  requires hp1 : p1 ∈ Ring.carrier(R)
+  requires hq1 : q1 ∈ Ring.carrier(R)
+  requires hp2 : p2 ∈ Ring.carrier(R)
+  requires hq2 : q2 ∈ Ring.carrier(R)
+  requires hv : v ∈ complexCarrier
+  requires hw1 : w1 ∈ complexCarrier
+  requires hw2 : w2 ∈ complexCarrier
+  requires nonzero1 : α(q1) ≠ complexZero
+  requires nonzero2 : α(q2) ≠ complexZero
+  requires v1 : ℂ[v * α(q1)] = α(p1)
+  requires v2 : ℂ[v * α(q2)] = α(p2)
+  requires w1Eq : ℂ[w1 * β(q1)] = β(p1)
+  requires w2Eq : ℂ[w2 * β(q2)] = β(p2)
+  shows w1 = w2
+proof
+  have firstCopy := first
+  obtain ⟨comm, _, injA⟩ := firstCopy
+  have ring := CommRing.to_ring with comm
+  obtain ⟨fnA, _, _, _, mulA, _⟩ := tkL2ak.embedding.parts with first
+  obtain ⟨fnB, _, _, _, mulB, _⟩ := tkL2ak.embedding.parts with second
+  have a1 := FunctionBetween.apply_closed with fnA, hq1
+  have a2 := FunctionBetween.apply_closed with fnA, hq2
+  have b1 := FunctionBetween.apply_closed with fnB, hq1
+  have b2 := FunctionBetween.apply_closed with fnB, hq2
+  have pa1 := FunctionBetween.apply_closed with fnA, hp1
+  have pa2 := FunctionBetween.apply_closed with fnA, hp2
+  have pb1 := FunctionBetween.apply_closed with fnB, hp1
+  have pb2 := FunctionBetween.apply_closed with fnB, hp2
+  have m12 : call2(Ring.mul(R), p1, q2) ∈ Ring.carrier(R) by typecheck
+  have m21 : call2(Ring.mul(R), p2, q1) ∈ Ring.carrier(R) by typecheck
+  have cross : α(call2(Ring.mul(R), p1, q2)) = α(call2(Ring.mul(R), p2, q1))
+    rw [(mulA with p1, hp1, q2, hq2), (mulA with p2, hp2, q1, hq1), ← v1, ← v2]
+    ring
+  have polyEq := Injective.apply_cancel with injA, m12, m21, cross
+  have crossB : β(call2(Ring.mul(R), p1, q2)) = β(call2(Ring.mul(R), p2, q1))
+    rw polyEq
+  rw [(mulB with p1, hp1, q2, hq2), (mulB with p2, hp2, q1, hq1), ← w1Eq, ← w2Eq] at crossB
+  have nz1 := tkL2ak.frac.nonzero with first, second, hq1, nonzero1
+  have nz2 := tkL2ak.frac.nonzero with first, second, hq2, nonzero2
+  have prodIn : ℂ[β(q1) * β(q2)] ∈ complexCarrier by typecheck
+  have field := complexes.is_field
+  have nzd := IsField.no_zero_divisors at complexCarrier, complexAdd, complexZero, complexNeg,
+    complexMul, complexOne with field
+  have prodNz : ℂ[β(q1) * β(q2)] ≠ complexZero
+    intro isZero
+    have cases := nzd with β(q1), b1, β(q2), b2, isZero
+    rcases cases with z1 | z2
+    . exact nz1 with z1
+    . exact nz2 with z2
+  have eq : ℂ[w1 * (β(q1) * β(q2))] = ℂ[w2 * (β(q1) * β(q2))] by linear_combination crossB
+  exact tkL2ak.complex.cancel with hw1, hw2, prodIn, prodNz, eq
+
+-- The map of fractions is a function on the fractions.
+theorem tkL2ak.frac.function (R α β : Set)
+  requires first : tkL2akEmbedding(R, α)
+  requires second : tkL2akEmbedding(R, β)
+  shows FunctionBetween(tkL2akFracMap(R, α, β), tkL2akFrac(R, α), complexCarrier)
+proof
+  obtain ⟨fnB, _⟩ := tkL2ak.embedding.parts with second
+  unfold FunctionBetween
+  refine ⟨?_, ?_, ?_⟩
+  . unfold RelationBetween
+    intros z zIn
+    obtain ⟨zC, p, pR, q, qR, nz, vEq, _⟩ := tkL2akFracMap.membership.forward with zIn
+    obtain ⟨_, v, vC, w, wC, shape⟩ := product.membership.forward with zC
+    rw shape at vEq
+    rw fst.pair at vEq
+    have vF : v ∈ tkL2akFrac(R, α)
+      apply tkL2akFrac.membership.backward
+      exact ⟨vC, p, pR, q, qR, nz, vEq⟩
+    rw shape
+    exact product.pair with vF, wC
+  . unfold Functional
+    intros v w1 r1 w2 r2
+    unfold relates at r1
+    unfold relates at r2
+    obtain ⟨z1C, p1, p1R, q1, q1R, nz1, v1, w1Eq⟩ := tkL2akFracMap.membership.forward with r1
+    obtain ⟨z2C, p2, p2R, q2, q2R, nz2, v2, w2Eq⟩ := tkL2akFracMap.membership.forward with r2
+    rw fst.pair at v1
+    rw snd.pair at w1Eq
+    rw fst.pair at v2
+    rw snd.pair at w2Eq
+    have pairIn1 := (product.pair_membership at v, w1, complexCarrier, complexCarrier).forward with
+      z1C
+    have pairIn2 := (product.pair_membership at v, w2, complexCarrier, complexCarrier).forward with
+      z2C
+    obtain ⟨vC1, w1C1⟩ := pairIn1
+    obtain ⟨_, w2C1⟩ := pairIn2
+    exact tkL2ak.frac.same_value with first, second, p1R, q1R, p2R, q2R, vC1, w1C1, w2C1,
+      nz1, nz2, v1, v2, w1Eq, w2Eq
+  . intros v vF
+    obtain ⟨vC, p, pR, q, qR, nz, vEq⟩ := tkL2akFrac.membership.forward with vF
+    have nzB := tkL2ak.frac.nonzero with first, second, qR, nz
+    have bq := FunctionBetween.apply_closed with fnB, qR
+    have bp := FunctionBetween.apply_closed with fnB, pR
+    obtain ⟨d, dC, inverse⟩ := tkL2ak.complex.inverse with bq, nzB
+    have wC : ℂ[β(p) * d] ∈ complexCarrier by typecheck
+    refine ⟨ℂ[β(p) * d], wC, ?_⟩
+    unfold relates
+    apply tkL2akFracMap.membership.backward
+    have pair := product.pair with vC, wC
+    refine ⟨pair, p, pR, q, qR, nz, ?_, ?_⟩
+    . rw fst.pair
+      exact vEq
+    . rw snd.pair
+      linear_combination β(p) * inverse
+
+-- The value of the map at a fraction v = α(p)/α(q) is β(p)/β(q).
+theorem tkL2ak.frac.apply (R α β p q v : Set)
+  requires first : tkL2akEmbedding(R, α)
+  requires second : tkL2akEmbedding(R, β)
+  requires hp : p ∈ Ring.carrier(R)
+  requires hq : q ∈ Ring.carrier(R)
+  requires nonzero : α(q) ≠ complexZero
+  requires hv : v ∈ complexCarrier
+  requires vEq : ℂ[v * α(q)] = α(p)
+  shows v ∈ tkL2akFrac(R, α) ∧ tkL2akFracMap(R, α, β)(v) ∈ complexCarrier ∧
+    ℂ[tkL2akFracMap(R, α, β)(v) * β(q)] = β(p)
+proof
+  obtain ⟨fnB, _⟩ := tkL2ak.embedding.parts with second
+  have vF : v ∈ tkL2akFrac(R, α)
+    apply tkL2akFrac.membership.backward
+    exact ⟨hv, p, hp, q, hq, nonzero, vEq⟩
+  have nzB := tkL2ak.frac.nonzero with first, second, hq, nonzero
+  have bq := FunctionBetween.apply_closed with fnB, hq
+  have bp := FunctionBetween.apply_closed with fnB, hp
+  obtain ⟨d, dC, inverse⟩ := tkL2ak.complex.inverse with bq, nzB
+  have wC : ℂ[β(p) * d] ∈ complexCarrier by typecheck
+  have wEq : ℂ[ℂ[β(p) * d] * β(q)] = β(p) by linear_combination β(p) * inverse
+  have rel : relates(tkL2akFracMap(R, α, β), v, ℂ[β(p) * d])
+    unfold relates
+    apply tkL2akFracMap.membership.backward
+    have pair := product.pair with hv, wC
+    refine ⟨pair, p, hp, q, hq, nonzero, ?_, ?_⟩
+    . rw fst.pair
+      exact vEq
+    . rw snd.pair
+      exact wEq
+  have fn := tkL2ak.frac.function with first, second
+  have value := FunctionBetween.apply_value with fn, vF, rel
+  rw value
+  exact ⟨vF, wC, wEq⟩
+
+-- α(p) is a fraction, sent to β(p).
+theorem tkL2ak.frac.image (R α β p : Set)
+  requires first : tkL2akEmbedding(R, α)
+  requires second : tkL2akEmbedding(R, β)
+  requires hp : p ∈ Ring.carrier(R)
+  shows α(p) ∈ tkL2akFrac(R, α) ∧ tkL2akFracMap(R, α, β)(α(p)) = β(p)
+proof
+  have firstCopy := first
+  obtain ⟨comm, _⟩ := firstCopy
+  have ring := CommRing.to_ring with comm
+  have oneR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  obtain ⟨fnA, _, oneA, _⟩ := tkL2ak.embedding.parts with first
+  obtain ⟨fnB, _, oneB, _⟩ := tkL2ak.embedding.parts with second
+  have ap := FunctionBetween.apply_closed with fnA, hp
+  have bp := FunctionBetween.apply_closed with fnB, hp
+  have nz : α(Ring.one(R)) ≠ complexZero
+    rw oneA
+    have nt := complexes.nontrivial
+    obtain ⟨_, _, distinct⟩ := nt
+    intro same
+    apply distinct
+    rw same
+  have eq : ℂ[α(p) * α(Ring.one(R))] = α(p)
+    rw oneA
+    ring
+  obtain ⟨member, wC, wEq⟩ := tkL2ak.frac.apply with first, second, hp, oneR, nz, ap, eq
+  rw oneB at wEq
+  refine ⟨member, ?_⟩
+  linear_combination wEq
+
+-- α(q₁ q₂) ≠ 0 when α(q₁), α(q₂) ≠ 0.
+theorem tkL2ak.frac.product_nonzero (R α q1 q2 : Set)
+  requires first : tkL2akEmbedding(R, α)
+  requires hq1 : q1 ∈ Ring.carrier(R)
+  requires hq2 : q2 ∈ Ring.carrier(R)
+  requires nz1 : α(q1) ≠ complexZero
+  requires nz2 : α(q2) ≠ complexZero
+  shows α(call2(Ring.mul(R), q1, q2)) ≠ complexZero
+proof
+  obtain ⟨fnA, _, _, _, mulA, _⟩ := tkL2ak.embedding.parts with first
+  have a1 := FunctionBetween.apply_closed with fnA, hq1
+  have a2 := FunctionBetween.apply_closed with fnA, hq2
+  have field := complexes.is_field
+  have nzd := IsField.no_zero_divisors at complexCarrier, complexAdd, complexZero, complexNeg,
+    complexMul, complexOne with field
+  rw (mulA with q1, hq1, q2, hq2)
+  intro isZero
+  have cases := nzd with α(q1), a1, α(q2), a2, isZero
+  rcases cases with z1 | z2
+  . exact nz1 with z1
+  . exact nz2 with z2
+
+-- The fractions form a subfield of ℂ.
+theorem tkL2ak.frac.subfield (R α : Set)
+  requires first : tkL2akEmbedding(R, α)
+  shows tkL2akSubfield(tkL2akFrac(R, α))
+proof
+  have firstCopy := first
+  obtain ⟨comm, _⟩ := firstCopy
+  have ring := CommRing.to_ring with comm
+  obtain ⟨fnA, zeroA, oneA, addA, mulA, negA, _⟩ := tkL2ak.embedding.parts with first
+  have oneR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  have zeroR : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+  have nt := complexes.nontrivial
+  obtain ⟨_, _, distinct⟩ := nt
+  have oneNz : α(Ring.one(R)) ≠ complexZero
+    rw oneA
+    intro same
+    apply distinct
+    rw same
+  have zeroC : complexZero ∈ complexCarrier by typecheck
+  have oneC : complexOne ∈ complexCarrier by typecheck
+  unfold tkL2akSubfield
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  . intros v vF
+    obtain ⟨vC, _⟩ := tkL2akFrac.membership.forward with vF
+    exact vC
+  . apply tkL2akFrac.membership.backward
+    refine ⟨zeroC, Ring.zero(R), zeroR, Ring.one(R), oneR, oneNz, ?_⟩
+    rw [zeroA, oneA]
+    ring
+  . apply tkL2akFrac.membership.backward
+    refine ⟨oneC, Ring.one(R), oneR, Ring.one(R), oneR, oneNz, ?_⟩
+    rw oneA
+    ring
+  . intros v vF
+    obtain ⟨vC, p, pR, q, qR, nz, vEq⟩ := tkL2akFrac.membership.forward with vF
+    have ap := FunctionBetween.apply_closed with fnA, pR
+    have aq := FunctionBetween.apply_closed with fnA, qR
+    have npR : Ring.neg(R)(p) ∈ Ring.carrier(R) by typecheck
+    have nC : ℂ[-v] ∈ complexCarrier by typecheck
+    apply tkL2akFrac.membership.backward
+    refine ⟨nC, Ring.neg(R)(p), npR, q, qR, nz, ?_⟩
+    rw (negA with p, pR)
+    linear_combination -vEq
+  . intros v vF w wF
+    obtain ⟨vC, p1, p1R, q1, q1R, nz1, vEq⟩ := tkL2akFrac.membership.forward with vF
+    obtain ⟨wC, p2, p2R, q2, q2R, nz2, wEq⟩ := tkL2akFrac.membership.forward with wF
+    have a1 := FunctionBetween.apply_closed with fnA, q1R
+    have a2 := FunctionBetween.apply_closed with fnA, q2R
+    have b1 := FunctionBetween.apply_closed with fnA, p1R
+    have b2 := FunctionBetween.apply_closed with fnA, p2R
+    have m1 : call2(Ring.mul(R), p1, q2) ∈ Ring.carrier(R) by typecheck
+    have m2 : call2(Ring.mul(R), p2, q1) ∈ Ring.carrier(R) by typecheck
+    have numR : call2(Ring.add(R), call2(Ring.mul(R), p1, q2), call2(Ring.mul(R), p2, q1)) ∈
+        Ring.carrier(R) by typecheck
+    have denR : call2(Ring.mul(R), q1, q2) ∈ Ring.carrier(R) by typecheck
+    have nz := tkL2ak.frac.product_nonzero with first, q1R, q2R, nz1, nz2
+    have sC : ℂ[v + w] ∈ complexCarrier by typecheck
+    apply tkL2akFrac.membership.backward
+    refine ⟨sC, call2(Ring.add(R), call2(Ring.mul(R), p1, q2), call2(Ring.mul(R), p2, q1)),
+      numR, call2(Ring.mul(R), q1, q2), denR, nz, ?_⟩
+    rw [(addA with call2(Ring.mul(R), p1, q2), m1, call2(Ring.mul(R), p2, q1), m2),
+      (mulA with p1, p1R, q2, q2R), (mulA with p2, p2R, q1, q1R), (mulA with q1, q1R, q2, q2R)]
+    linear_combination α(q2) * vEq + α(q1) * wEq
+  . intros v vF w wF
+    obtain ⟨vC, p1, p1R, q1, q1R, nz1, vEq⟩ := tkL2akFrac.membership.forward with vF
+    obtain ⟨wC, p2, p2R, q2, q2R, nz2, wEq⟩ := tkL2akFrac.membership.forward with wF
+    have a1 := FunctionBetween.apply_closed with fnA, q1R
+    have a2 := FunctionBetween.apply_closed with fnA, q2R
+    have b1 := FunctionBetween.apply_closed with fnA, p1R
+    have b2 := FunctionBetween.apply_closed with fnA, p2R
+    have numR : call2(Ring.mul(R), p1, p2) ∈ Ring.carrier(R) by typecheck
+    have denR : call2(Ring.mul(R), q1, q2) ∈ Ring.carrier(R) by typecheck
+    have nz := tkL2ak.frac.product_nonzero with first, q1R, q2R, nz1, nz2
+    have pC : ℂ[v * w] ∈ complexCarrier by typecheck
+    apply tkL2akFrac.membership.backward
+    refine ⟨pC, call2(Ring.mul(R), p1, p2), numR, call2(Ring.mul(R), q1, q2), denR, nz, ?_⟩
+    rw [(mulA with p1, p1R, p2, p2R), (mulA with q1, q1R, q2, q2R)]
+    linear_combination (w * α(q2)) * vEq + α(p1) * wEq
+  . intros v vF nonzero
+    obtain ⟨vC, p, pR, q, qR, nz, vEq⟩ := tkL2akFrac.membership.forward with vF
+    have ap := FunctionBetween.apply_closed with fnA, pR
+    have aq := FunctionBetween.apply_closed with fnA, qR
+    have field := complexes.is_field
+    have nzd := IsField.no_zero_divisors at complexCarrier, complexAdd, complexZero, complexNeg,
+      complexMul, complexOne with field
+    have pNz : α(p) ≠ complexZero
+      intro isZero
+      rw isZero at vEq
+      have cases := nzd with v, vC, α(q), aq, vEq
+      rcases cases with z1 | z2
+      . exact nonzero with z1
+      . exact nz with z2
+    obtain ⟨d, dC, inverse⟩ := tkL2ak.complex.inverse with ap, pNz
+    have uC : ℂ[α(q) * d] ∈ complexCarrier by typecheck
+    have uF : ℂ[α(q) * d] ∈ tkL2akFrac(R, α)
+      apply tkL2akFrac.membership.backward
+      refine ⟨uC, q, qR, p, pR, pNz, ?_⟩
+      linear_combination α(q) * inverse
+    refine ⟨ℂ[α(q) * d], uF, ?_⟩
+    linear_combination d * vEq + inverse
+
+-- The map of fractions is a ring map on the fractions: a partial embedding
+-- (the seed of the extension).
+theorem tkL2ak.frac.partial (R α β : Set)
+  requires first : tkL2akEmbedding(R, α)
+  requires second : tkL2akEmbedding(R, β)
+  shows tkL2akPartialOn(tkL2akFrac(R, α), tkL2akFracMap(R, α, β), tkL2akFracMap(R, α, β),
+    tkL2akFrac(R, α))
+proof
+  have firstCopy := first
+  obtain ⟨comm, _⟩ := firstCopy
+  have ring := CommRing.to_ring with comm
+  obtain ⟨fnA, _, oneA, addA, mulA, _⟩ := tkL2ak.embedding.parts with first
+  obtain ⟨fnB, _, oneB, addB, mulB, _⟩ := tkL2ak.embedding.parts with second
+  have field := tkL2ak.frac.subfield with first
+  have fn := tkL2ak.frac.function with first, second
+  have oneR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  have selfSub : tkL2akFrac(R, α) ⊆ tkL2akFrac(R, α)
+    intros v vF
+    exact vF
+  have selfMap : tkL2akFracMap(R, α, β) ⊆ tkL2akFracMap(R, α, β)
+    intros z zIn
+    exact zIn
+  unfold tkL2akPartialOn
+  refine ⟨field, selfSub, fn, selfMap, ?_, ?_, ?_⟩
+  . obtain ⟨_, value⟩ := tkL2ak.frac.image with first, second, oneR
+    rw [oneA, oneB] at value
+    exact value
+  . intros v vF w wF
+    obtain ⟨vC, p1, p1R, q1, q1R, nz1, vEq⟩ := tkL2akFrac.membership.forward with vF
+    obtain ⟨wC, p2, p2R, q2, q2R, nz2, wEq⟩ := tkL2akFrac.membership.forward with wF
+    have a1 := FunctionBetween.apply_closed with fnA, q1R
+    have a2 := FunctionBetween.apply_closed with fnA, q2R
+    have b1 := FunctionBetween.apply_closed with fnB, q1R
+    have b2 := FunctionBetween.apply_closed with fnB, q2R
+    have c1 := FunctionBetween.apply_closed with fnB, p1R
+    have c2 := FunctionBetween.apply_closed with fnB, p2R
+    obtain ⟨_, mvC, mvEq⟩ := tkL2ak.frac.apply with first, second, p1R, q1R, nz1, vC, vEq
+    obtain ⟨_, mwC, mwEq⟩ := tkL2ak.frac.apply with first, second, p2R, q2R, nz2, wC, wEq
+    have m1 : call2(Ring.mul(R), p1, q2) ∈ Ring.carrier(R) by typecheck
+    have m2 : call2(Ring.mul(R), p2, q1) ∈ Ring.carrier(R) by typecheck
+    have numR : call2(Ring.add(R), call2(Ring.mul(R), p1, q2), call2(Ring.mul(R), p2, q1)) ∈
+        Ring.carrier(R) by typecheck
+    have denR : call2(Ring.mul(R), q1, q2) ∈ Ring.carrier(R) by typecheck
+    have nz := tkL2ak.frac.product_nonzero with first, q1R, q2R, nz1, nz2
+    have sC : ℂ[v + w] ∈ complexCarrier by typecheck
+    have sEq : ℂ[ℂ[v + w] * α(call2(Ring.mul(R), q1, q2))] =
+        α(call2(Ring.add(R), call2(Ring.mul(R), p1, q2), call2(Ring.mul(R), p2, q1)))
+      rw [(addA with call2(Ring.mul(R), p1, q2), m1, call2(Ring.mul(R), p2, q1), m2),
+        (mulA with p1, p1R, q2, q2R), (mulA with p2, p2R, q1, q1R), (mulA with q1, q1R, q2, q2R)]
+      linear_combination α(q2) * vEq + α(q1) * wEq
+    obtain ⟨_, msC, msEq⟩ := tkL2ak.frac.apply with first, second, numR, denR, nz, sC, sEq
+    rw [(addB with call2(Ring.mul(R), p1, q2), m1, call2(Ring.mul(R), p2, q1), m2),
+      (mulB with p1, p1R, q2, q2R), (mulB with p2, p2R, q1, q1R),
+      (mulB with q1, q1R, q2, q2R)] at msEq
+    have nzB := tkL2ak.frac.nonzero with first, second, denR, nz
+    rw (mulB with q1, q1R, q2, q2R) at nzB
+    have prodIn : ℂ[β(q1) * β(q2)] ∈ complexCarrier by typecheck
+    have sumC : ℂ[tkL2akFracMap(R, α, β)(v) + tkL2akFracMap(R, α, β)(w)] ∈ complexCarrier by
+      typecheck
+    have eq : ℂ[tkL2akFracMap(R, α, β)(ℂ[v + w]) * (β(q1) * β(q2))] =
+        ℂ[ℂ[tkL2akFracMap(R, α, β)(v) + tkL2akFracMap(R, α, β)(w)] * (β(q1) * β(q2))] by
+      linear_combination msEq - β(q2) * mvEq - β(q1) * mwEq
+    exact tkL2ak.complex.cancel with msC, sumC, prodIn, nzB, eq
+  . intros v vF w wF
+    obtain ⟨vC, p1, p1R, q1, q1R, nz1, vEq⟩ := tkL2akFrac.membership.forward with vF
+    obtain ⟨wC, p2, p2R, q2, q2R, nz2, wEq⟩ := tkL2akFrac.membership.forward with wF
+    have a1 := FunctionBetween.apply_closed with fnA, q1R
+    have a2 := FunctionBetween.apply_closed with fnA, q2R
+    have pa1 := FunctionBetween.apply_closed with fnA, p1R
+    have b1 := FunctionBetween.apply_closed with fnB, q1R
+    have b2 := FunctionBetween.apply_closed with fnB, q2R
+    have c1 := FunctionBetween.apply_closed with fnB, p1R
+    have c2 := FunctionBetween.apply_closed with fnB, p2R
+    obtain ⟨_, mvC, mvEq⟩ := tkL2ak.frac.apply with first, second, p1R, q1R, nz1, vC, vEq
+    obtain ⟨_, mwC, mwEq⟩ := tkL2ak.frac.apply with first, second, p2R, q2R, nz2, wC, wEq
+    have numR : call2(Ring.mul(R), p1, p2) ∈ Ring.carrier(R) by typecheck
+    have denR : call2(Ring.mul(R), q1, q2) ∈ Ring.carrier(R) by typecheck
+    have nz := tkL2ak.frac.product_nonzero with first, q1R, q2R, nz1, nz2
+    have pC : ℂ[v * w] ∈ complexCarrier by typecheck
+    have pEq : ℂ[ℂ[v * w] * α(call2(Ring.mul(R), q1, q2))] = α(call2(Ring.mul(R), p1, p2))
+      rw [(mulA with p1, p1R, p2, p2R), (mulA with q1, q1R, q2, q2R)]
+      linear_combination (w * α(q2)) * vEq + α(p1) * wEq
+    obtain ⟨_, mpC, mpEq⟩ := tkL2ak.frac.apply with first, second, numR, denR, nz, pC, pEq
+    rw [(mulB with p1, p1R, p2, p2R), (mulB with q1, q1R, q2, q2R)] at mpEq
+    have nzB := tkL2ak.frac.nonzero with first, second, denR, nz
+    rw (mulB with q1, q1R, q2, q2R) at nzB
+    have prodIn : ℂ[β(q1) * β(q2)] ∈ complexCarrier by typecheck
+    have prodC : ℂ[tkL2akFracMap(R, α, β)(v) * tkL2akFracMap(R, α, β)(w)] ∈ complexCarrier by
+      typecheck
+    have eq : ℂ[tkL2akFracMap(R, α, β)(ℂ[v * w]) * (β(q1) * β(q2))] =
+        ℂ[ℂ[tkL2akFracMap(R, α, β)(v) * tkL2akFracMap(R, α, β)(w)] * (β(q1) * β(q2))] by
+      linear_combination mpEq - (tkL2akFracMap(R, α, β)(w) * β(q2)) * mvEq - β(p1) * mwEq
+    exact tkL2ak.complex.cancel with mpC, prodC, prodIn, nzB, eq
+
+-- Section: Evaluation at a transcendental element
+-- p ↦ p(x) on E[X], with coefficients sent by f : E → ℂ.
+def tkL2akPoint (x : Set) : Set := constantFunction({(0:N)}, complexCarrier, x)
+
+def tkL2akEval (E f x : Set) : Set :=
+  evaluationHom(subringRing(complexRing, E), complexRing, {(0:N)}, f, tkL2akPoint(x))
+
+-- Transcendental.lean, transcendental_iff_injective: for x transcendental
+-- over E through f, evaluation at x is an injective ring map E[X] → ℂ with
+-- X ↦ x and C(a) ↦ f(a).
+theorem tkL2ak.evaluation.embedding (E f x : Set)
+  requires field : tkL2akSubfield(E)
+  requires hom : RingHom(f, subringRing(complexRing, E), complexRing)
+  requires hx : x ∈ complexCarrier
+  requires transcendental : ¬AlgebraicOver(f, E, complexZero, complexCarrier, complexAdd,
+    complexZero, complexMul, x)
+  shows tkL2akEmbedding(polynomialRing(subringRing(complexRing, E), {(0:N)}),
+      tkL2akEval(E, f, x)) ∧
+    tkL2akEval(E, f, x)(polyX(subringRing(complexRing, E))) = x ∧
+    ∀ a ∈ E, tkL2akEval(E, f, x)(polyC(subringRing(complexRing, E), a)) = f(a)
+proof
+  obtain ⟨_, fieldE, _⟩ := tkL2ak.subfield.parts with field
+  have commE := Field.to_comm_ring with fieldE
+  have commC := complexRing.comm_ring
+  obtain ⟨carE, addE, mulE, oneE, zeroE⟩ := tkL2ak.subringRing.ops at E
+  have negE : Ring.neg(subringRing(complexRing, E)) = restrict(complexNeg, E) by
+    unfold subringRing
+    simp [Ring.mk.neg, complexRing.negOf]
+  have pointFn : tkL2akPoint(x) : {(0:N)} → Ring.carrier(complexRing) by
+    unfold tkL2akPoint
+    rw complexRing.carrierOf
+    exact constantFunction.function at {(0:N)}, complexCarrier, x with hx
+  have zeroIn : (0:N) ∈ {(0:N)} by
+    rw singleton.membership
+  have pointValue : tkL2akPoint(x)((0:N)) = x by
+    unfold tkL2akPoint
+    exact constantFunction.apply at {(0:N)}, complexCarrier, (0:N), x with zeroIn, hx
+  have homEv := evaluationHom.hom at subringRing(complexRing, E), complexRing, {(0:N)}, f,
+    tkL2akPoint(x) with commE, commC, hom, pointFn
+  have homE : RingHom(tkL2akEval(E, f, x), polynomialRing(subringRing(complexRing, E), {(0:N)}),
+      complexRing) by
+    unfold tkL2akEval
+    exact homEv
+  have polys := polynomialRing.comm_ring at subringRing(complexRing, E), {(0:N)} with commE
+  have atX := evaluationHom.map_X at subringRing(complexRing, E), complexRing, {(0:N)}, f,
+    tkL2akPoint(x), (0:N) with commE, commC, hom, pointFn, zeroIn
+  rw pointValue at atX
+  have xValue : tkL2akEval(E, f, x)(polyX(subringRing(complexRing, E))) = x by
+    unfold tkL2akEval
+    unfold polyX
+    exact atX
+  have cValue : ∀ a ∈ E, tkL2akEval(E, f, x)(polyC(subringRing(complexRing, E), a)) = f(a)
+    intros a aE
+    have aR : a ∈ Ring.carrier(subringRing(complexRing, E))
+      rw carE
+      exact aE
+    unfold tkL2akEval
+    unfold polyC
+    exact evaluationHom.map_constant at subringRing(complexRing, E), complexRing, {(0:N)}, f,
+      tkL2akPoint(x), a with commE, commC, hom, pointFn, aR
+  -- the kernel is trivial
+  have fieldParts := Field.parts with fieldE
+  rw [carE, addE, zeroE, negE, mulE, oneE] at fieldParts
+  have eComm := IsField.comm_ring with fieldParts
+  have cParts := complexes.comm_ring
+  have homParts := RingHom.parts with hom
+  rw [carE, addE, zeroE, negE, mulE, oneE] at homParts
+  rw [complexRing.carrierOf, complexRing.addOf, complexRing.zeroOf, complexRing.negOf,
+    complexRing.mulOf, complexRing.oneOf] at homParts
+  have pointFnC : tkL2akPoint(x) : {(0:N)} → complexCarrier by
+    unfold tkL2akPoint
+    exact constantFunction.function at {(0:N)}, complexCarrier, x with hx
+  have emptySub : ∅ ⊆ {(0:N)} by
+    intros w hw
+    exfalso
+    exact set.empty with hw
+  have kerEq : ker(tkL2akEval(E, f, x)) =
+      {Ring.zero(polynomialRing(subringRing(complexRing, E), {(0:N)}))} by
+    ext z
+    constructor
+    . intro zIn
+      rw singleton.membership
+      have sub := RingHom.kernel_subset at tkL2akEval(E, f, x),
+        polynomialRing(subringRing(complexRing, E), {(0:N)}), complexRing with homE
+      have zP := sub with z, zIn
+      have vanishes := (RingHom.mem_kernel_iff at tkL2akEval(E, f, x),
+        polynomialRing(subringRing(complexRing, E), {(0:N)}), complexRing, z with homE,
+        zP).forward with zIn
+      by_contra nonzero
+      apply transcendental
+      rw [polynomialRing.carrierOf, carE, zeroE] at zP
+      rw [polynomialRing.zeroOf, carE, zeroE] at nonzero
+      unfold tkL2akEval at vanishes
+      rw evaluationHom.graph at vanishes
+      rw [carE, zeroE, addE, negE, mulE, oneE, complexRing.carrierOf, complexRing.zeroOf,
+        complexRing.addOf, complexRing.negOf, complexRing.mulOf, complexRing.oneOf] at vanishes
+      have used := polynomialVariablesUsed.subset at {(0:N)}, E, complexZero, z
+      have usedIn : polynomialVariablesUsed({(0:N)}, E, complexZero, z) ⊆ insert((0:N), ∅) by
+        intros w hw
+        have w0 := used with w, hw
+        rw singleton.membership at w0
+        rw w0
+        exact insert.self at (0:N), ∅
+      have alg := polynomialAtOver.algebraic_of_relation at {(0:N)}, ∅, E,
+        restrict(complexAdd, E × E), complexZero, restrict(complexNeg, E),
+        restrict(complexMul, E × E), complexOne, complexCarrier, complexAdd, complexZero,
+        complexNeg, complexMul, complexOne, f, tkL2akPoint(x), z, (0:N) with eComm, cParts,
+        homParts, pointFnC, emptySub, zP, zeroIn, usedIn, nonzero, vanishes
+      have alg2 := AlgebraicOver.empty_variables at E, restrict(complexAdd, E × E), complexZero,
+        restrict(complexNeg, E), restrict(complexMul, E × E), complexOne, complexCarrier,
+        complexAdd, complexZero, complexNeg, complexMul, complexOne, f,
+        restrict(tkL2akPoint(x), ∅), tkL2akPoint(x)((0:N)) with alg
+      rw pointValue at alg2
+      exact alg2
+    . intro zIn
+      rw singleton.membership at zIn
+      rw zIn
+      have mapZero := RingHom.map_zero at tkL2akEval(E, f, x),
+        polynomialRing(subringRing(complexRing, E), {(0:N)}), complexRing with homE
+      exact (RingHom.mem_kernel_iff at tkL2akEval(E, f, x),
+        polynomialRing(subringRing(complexRing, E), {(0:N)}), complexRing,
+        Ring.zero(polynomialRing(subringRing(complexRing, E), {(0:N)})) with homE).backward
+        with mapZero
+  have injective := (RingHom.injective_iff_kernel at tkL2akEval(E, f, x),
+    polynomialRing(subringRing(complexRing, E), {(0:N)}), complexRing with polys, commC,
+    homE).backward with kerEq
+  rw complexRing.carrierOf at injective
+  have embedding : tkL2akEmbedding(polynomialRing(subringRing(complexRing, E), {(0:N)}),
+      tkL2akEval(E, f, x))
+    unfold tkL2akEmbedding
+    exact ⟨polys, homE, injective⟩
+  exact ⟨embedding, xValue, cValue⟩
+
+end TkL2akFractions
