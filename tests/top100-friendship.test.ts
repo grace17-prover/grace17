@@ -1,7 +1,7 @@
 // Part of the Grace17 proof assistant for mathematics based on set theory.
 // Copyright (c) 2026 Grant Passmore.
 // Released under the Apache License 2.0. See LICENSE in the repository root.
-// Authors: Grant Passmore
+// Authors: David Knothe
 
 // The full finite friendship theorem, restated through its public interface
 // under ZF, with its printed statement pinned.
