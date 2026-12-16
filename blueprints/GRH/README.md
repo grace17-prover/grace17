@@ -532,6 +532,7 @@ graph TD
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
+| GRH.General.NumberTheory.QuadCycloCoprimePlaces | 7 | 7 | 0 |
 | GRH.General.NumberTheory.QuadCyclotomicGalois | 45 | 45 | 0 |
 | GRH.General.NumberTheory.QuadField | 30 | 20 | 10 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
@@ -750,7 +751,7 @@ graph TD
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
 | GRH.Proof.Seesaw.BesselGeneric | 35 | 35 | 0 |
-| GRH.Proof.Seesaw.CentralTranslate | 62 | 61 | 1 |
+| GRH.Proof.Seesaw.CentralTranslate | 62 | 62 | 0 |
 | GRH.Proof.Seesaw.ColumnLevel | 17 | 17 | 0 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 85 | 85 | 0 |
@@ -758,6 +759,8 @@ graph TD
 | GRH.Proof.Seesaw.LiftChains | 8 | 6 | 2 |
 | GRH.Proof.Seesaw.p1agLiftLinear | 18 | 17 | 1 |
 | GRH.Proof.Seesaw.p1ahHCParam | 33 | 33 | 0 |
+| GRH.Proof.Seesaw.p1aiChosenPlaces | 3 | 3 | 0 |
+| GRH.Proof.Seesaw.p1aiNeatLevel | 13 | 13 | 0 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
@@ -839,5 +842,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20878** | **17407** | **3471** |
+| **total** | **20901** | **17431** | **3470** |
 <!-- /blueprint-status -->
