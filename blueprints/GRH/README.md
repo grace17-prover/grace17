@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 113 | 107 | 6 |
+| GRH.Adelic.QuotientMeasure | 130 | 124 | 6 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -446,7 +446,7 @@ graph TD
 | GRH.DiscreteSeries.CuspKernel | 19 | 0 | 19 |
 | GRH.DiscreteSeries.FlenstedJensen | 17 | 0 | 17 |
 | GRH.DiscreteSeries.Holomorphic | 17 | 0 | 17 |
-| GRH.DiscreteSeries.JointHarmonic | 97 | 85 | 12 |
+| GRH.DiscreteSeries.JointHarmonic | 142 | 129 | 13 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
 | GRH.DiscreteSeries.RegularRep | 7 | 0 | 7 |
 | GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
@@ -548,14 +548,15 @@ graph TD
 | GRH.GLn.GramEval | 25 | 25 | 0 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
-| GRH.GLn.MinorLeading | 28 | 28 | 0 |
+| GRH.GLn.MinorLeading | 29 | 29 | 0 |
 | GRH.GLn.MinorWeight | 9 | 9 | 0 |
 | GRH.GLn.PlaceSplit | 129 | 129 | 0 |
 | GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 227 | 218 | 9 |
+| GRH.GLn.SchurModule | 243 | 235 | 8 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.TopMonomial | 25 | 25 | 0 |
+| GRH.GLn.TopSpan | 26 | 26 | 0 |
 | GRH.GLn.WeightRep | 129 | 128 | 1 |
 | GRH.Holomorphic | 515 | 515 | 0 |
 | GRH.Hurwitz | 198 | 198 | 0 |
@@ -624,6 +625,8 @@ graph TD
 | GRH.Padic.Cp.TkL2afCardinals | 1 | 1 | 0 |
 | GRH.Padic.Cp.TkL2afCount | 17 | 17 | 0 |
 | GRH.Padic.Cp.TkL2afTranscendental | 18 | 18 | 0 |
+| GRH.Padic.Cp.TkL2agLists | 6 | 6 | 0 |
+| GRH.Padic.Cp.TkL2agPullback | 7 | 7 | 0 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
@@ -652,6 +655,7 @@ graph TD
 | GRH.Proof.Curve.ConjugateGenerator | 9 | 7 | 2 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
 | GRH.Proof.Curve.DepthPairs | 8 | 7 | 1 |
+| GRH.Proof.Curve.EllipticLiouville | 6 | 6 | 0 |
 | GRH.Proof.Curve.FormalParameter | 3 | 1 | 2 |
 | GRH.Proof.Curve.FrameSections | 3 | 1 | 2 |
 | GRH.Proof.Curve.IntegralVacuum | 4 | 1 | 3 |
@@ -666,7 +670,7 @@ graph TD
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
 | GRH.Proof.Curve.tkS3KernelBase | 0 | 0 | 0 |
-| GRH.Proof.Curve.UnitLattice | 31 | 29 | 2 |
+| GRH.Proof.Curve.UnitLattice | 70 | 66 | 4 |
 | GRH.Proof.Data.AdmissibleData | 31 | 31 | 0 |
 | GRH.Proof.Data.DataConstruct | 42 | 42 | 0 |
 | GRH.Proof.Data.DataExist | 2 | 2 | 0 |
@@ -722,15 +726,15 @@ graph TD
 | GRH.Proof.Heights.Heights | 43 | 43 | 0 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
-| GRH.Proof.Heights.TkL2aeAlgebraic | 6 | 2 | 4 |
+| GRH.Proof.Heights.TkL2aeAlgebraic | 6 | 3 | 3 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.RowVolume | 16 | 12 | 4 |
-| GRH.Proof.Rows.tkE2MonomialVector | 2 | 0 | 2 |
+| GRH.Proof.Rows.tkE2MonomialVector | 16 | 13 | 3 |
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
 | GRH.Proof.Seesaw.BesselGeneric | 35 | 35 | 0 |
-| GRH.Proof.Seesaw.CentralTranslate | 58 | 57 | 1 |
+| GRH.Proof.Seesaw.CentralTranslate | 59 | 58 | 1 |
 | GRH.Proof.Seesaw.ColumnLevel | 17 | 17 | 0 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 85 | 85 | 0 |
@@ -748,8 +752,9 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 97 | 89 | 8 |
+| GRH.Proof.Trace.GoodIdempotent | 125 | 118 | 7 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
+| GRH.Proof.Trace.p1acLatticeGram | 21 | 21 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 32 | 32 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
 | GRH.Proof.Trace.tkE2ChosenIdele | 11 | 11 | 0 |
@@ -814,5 +819,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **19682** | **16146** | **3536** |
+| **total** | **19909** | **16372** | **3537** |
 <!-- /blueprint-status -->

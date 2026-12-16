@@ -1,10 +1,10 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 45 entries.
+Generated from the New.grh audit of the blueprint status commit; 48 entries.
 
 ## GRH.Adelic
 
-- sorry.GRH.Adelic.QuotientMeasure.tkL3l.ratPointsFin.cocompact.4064.1
+- sorry.GRH.Adelic.QuotientMeasure.ratPoints.cocompact_of_definite.5808.1
 
 ## GRH.CM
 
@@ -17,13 +17,16 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 
 ## GRH.DiscreteSeries
 
-- sorry.GRH.DiscreteSeries.JointHarmonic.IsMatch.exists_layering.1475.1
+- sorry.GRH.DiscreteSeries.JointHarmonic.IsJointHarmonic.swap.447.1
+- sorry.GRH.DiscreteSeries.JointHarmonic.IsMatch.exists_matched_of_relWeight.5470.1
+- sorry.GRH.DiscreteSeries.JointHarmonic.IsMatch.relWeight_mono.5484.1
+- sorry.GRH.DiscreteSeries.JointHarmonic.IsMatch.relWeight_neg.528.1
 
 ## GRH.GLn
 
 - sorry.GRH.GLn.Branching.branchingMatrix.exists.417.1
 - sorry.GRH.GLn.Dual.mixedCartan.exists.96.1
-- sorry.GRH.GLn.SchurModule.l4q.nablaBasis.span_le.2814.1
+- sorry.GRH.GLn.SchurModule.l4ab.semi.top_standard.4143.1
 
 ## GRH.General
 
@@ -49,8 +52,10 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 
 - sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.generator.543.1
 - sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.vacuum.532.1
-- sorry.GRH.Proof.Curve.UnitLattice.tkL1ag.weierstrass.disc_ne_zero.1004.1
-- sorry.GRH.Proof.Curve.UnitLattice.tkL1ag.weierstrassDeriv.sq.994.1
+- sorry.GRH.Proof.Curve.UnitLattice.tkL1ah.weierstrassTerms.summable.2510.1
+- sorry.GRH.Proof.Curve.UnitLattice.tkL1ah.weierstrassValue.eq_imp.3514.1
+- sorry.GRH.Proof.Curve.UnitLattice.tkL1ah.weierstrassValue.hasDeriv.1686.1
+- sorry.GRH.Proof.Curve.UnitLattice.tkL1ah.weierstrassValue.laurent_expansion.1737.1
 
 ## GRH.Proof.Endgame
 
@@ -64,23 +69,22 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 
 ## GRH.Proof.Heights
 
-- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.algebraic.norm_le_conjugates.99.1
-- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.complexAutomorphisms.exists_apply_eq.45.1
-- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.padicPlaces.exists_norm_eq.58.1
-- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.placeCp.exists_transcendental_large.78.1
+- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.algebraic.norm_le_conjugates.118.1
+- sorry.GRH.Proof.Heights.TkL2aeAlgebraic.tkL2ae.complexAutomorphisms.exists_apply_eq.47.1
 
 ## GRH.Proof.Rows
 
 - sorry.GRH.Proof.Rows.LiftVolumeHeight.heightLe_liftVolume_ratio.43.1
 - sorry.GRH.Proof.Rows.RowVolume.Data.volume_iota_eq_prod_liftVolume.584.1
 - sorry.GRH.Proof.Rows.RowVolume.p2u.liftVolumeAt.choice_free.208.1
-- sorry.GRH.Proof.Rows.tkE2MonomialVector.Data.goodProjTranslate_mem_integralForms.66.1
-- sorry.GRH.Proof.Rows.tkE2MonomialVector.Data.normSqAt_goodProjTranslate_le.44.1
+- sorry.GRH.Proof.Rows.tkE2MonomialVector.Data.normSqAt_goodProjTranslate_le.1465.1
+- sorry.GRH.Proof.Rows.tkE2MonomialVector.p2x.e0Coeff.integral.375.1
+- sorry.GRH.Proof.Rows.tkE2MonomialVector.p2x.iota_principalRep.200.1
 - sorry.GRH.Proof.Rows.tkE2VolumeHeights.Data.volumeRowRatios_heightLe.791.1
 
 ## GRH.Proof.Seesaw
 
-- sorry.GRH.Proof.Seesaw.CentralTranslate.p1ab.columnLevel.free.2112.1
+- sorry.GRH.Proof.Seesaw.CentralTranslate.p1ab.columnLevel.free.2282.1
 - sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
 - sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1y.iotaMap.linear.445.1
 
@@ -91,10 +95,9 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 ## GRH.Proof.Trace
 
 - sorry.GRH.Proof.Trace.GoodIdempotent.csNWPrincipalForms.finite.240.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1ab.yGradedGram.block_frame.3978.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1l.formSet.closed.276.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1u.dataE0.function.231.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1x.latticeBasis.finite_frame.4012.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1x.latticeBasis.finite_frame.3990.1
 
 ## GRH.Weil
 
