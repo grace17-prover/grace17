@@ -460,9 +460,9 @@ graph TD
 | GRH.EulerMaclaurin | 51 | 51 | 0 |
 | GRH.Exp | 217 | 217 | 0 |
 | GRH.Field.Finite | 165 | 161 | 4 |
-| GRH.Field.Galois | 220 | 210 | 10 |
+| GRH.Field.Galois | 219 | 210 | 9 |
 | GRH.Field.InfiniteGalois | 29 | 21 | 8 |
-| GRH.Field.PrimitiveElement | 13 | 13 | 0 |
+| GRH.Field.PrimitiveElement | 37 | 37 | 0 |
 | GRH.Fourier.Euclidean | 26 | 0 | 26 |
 | GRH.Fourier.FiniteAbelian | 30 | 6 | 24 |
 | GRH.Fourier.Torus | 21 | 0 | 21 |
@@ -507,7 +507,7 @@ graph TD
 | GRH.General.Groups.ExponentElement | 9 | 9 | 0 |
 | GRH.General.Groups.ResidualIrreducibility | 1 | 0 | 1 |
 | GRH.General.Groups.ValuationPair | 22 | 0 | 22 |
-| GRH.General.Groups.VirtualCharacters | 25 | 0 | 25 |
+| GRH.General.Groups.VirtualCharacters | 53 | 29 | 24 |
 | GRH.General.LinearAlgebra.AdelicRingDefs | 34 | 0 | 34 |
 | GRH.General.LinearAlgebra.BlockDeterminant | 96 | 96 | 0 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
@@ -542,7 +542,7 @@ graph TD
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
 | GRH.General.PadicPlace | 5 | 2 | 3 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
-| GRH.GLn.Branching | 15 | 8 | 7 |
+| GRH.GLn.Branching | 37 | 29 | 8 |
 | GRH.GLn.DetRegular | 22 | 22 | 0 |
 | GRH.GLn.Dual | 50 | 49 | 1 |
 | GRH.GLn.FockAdjoint | 33 | 33 | 0 |
@@ -570,10 +570,10 @@ graph TD
 | GRH.Linear.Tensor | 214 | 206 | 8 |
 | GRH.LocalGL.Cuspidal | 17 | 0 | 17 |
 | GRH.LocalGL.Green | 14 | 0 | 14 |
-| GRH.LocalGL.GroupChars | 9 | 0 | 9 |
-| GRH.LocalGL.Hall | 20 | 0 | 20 |
+| GRH.LocalGL.GroupChars | 160 | 157 | 3 |
+| GRH.LocalGL.Hall | 29 | 16 | 13 |
 | GRH.LocalGL.Iwahori | 18 | 0 | 18 |
-| GRH.LocalGL.Labels | 18 | 0 | 18 |
+| GRH.LocalGL.Labels | 27 | 12 | 15 |
 | GRH.LocalGL.PadicGL | 3 | 0 | 3 |
 | GRH.LocalGL.Shintani | 22 | 0 | 22 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
@@ -628,11 +628,6 @@ graph TD
 | GRH.Padic.Cp.TkL2afTranscendental | 18 | 18 | 0 |
 | GRH.Padic.Cp.TkL2agLists | 6 | 6 | 0 |
 | GRH.Padic.Cp.TkL2agPullback | 7 | 7 | 0 |
-| GRH.Padic.Cp.TkL2akBalanced | 14 | 14 | 0 |
-| GRH.Padic.Cp.TkL2akClosure | 10 | 10 | 0 |
-| GRH.Padic.Cp.TkL2akExtension | 26 | 26 | 0 |
-| GRH.Padic.Cp.TkL2akFractions | 12 | 12 | 0 |
-| GRH.Padic.Cp.TkL2akSteps | 3 | 3 | 0 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
@@ -734,7 +729,7 @@ graph TD
 | GRH.Proof.Heights.Heights | 43 | 43 | 0 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
-| GRH.Proof.Heights.TkL2aeAlgebraic | 50 | 48 | 2 |
+| GRH.Proof.Heights.TkL2aeAlgebraic | 40 | 38 | 2 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.p2yE0Integral | 2 | 2 | 0 |
@@ -751,10 +746,11 @@ graph TD
 | GRH.Proof.Seesaw.IndexTypes | 85 | 85 | 0 |
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 8 | 6 | 2 |
+| GRH.Proof.Seesaw.p1agLiftLinear | 18 | 17 | 1 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
-| GRH.Proof.Seesaw.tkE2LiftTyping | 12 | 10 | 2 |
+| GRH.Proof.Seesaw.tkE2LiftTyping | 12 | 11 | 1 |
 | GRH.Proof.Seesaw.UnitaryTame | 7 | 7 | 0 |
 | GRH.Proof.Seesaw.UnitaryWeights | 5 | 5 | 0 |
 | GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
@@ -807,11 +803,11 @@ graph TD
 | GRH.Topology.Units | 35 | 35 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
 | GRH.Weil.AdelePatch | 5 | 5 | 0 |
-| GRH.Weil.Construction | 59 | 10 | 49 |
+| GRH.Weil.Construction | 65 | 17 | 48 |
 | GRH.Weil.Construction.FiniteHeisenberg | 11 | 0 | 11 |
 | GRH.Weil.Construction.Local | 28 | 13 | 15 |
 | GRH.Weil.Construction.ModelLaws | 2 | 0 | 2 |
-| GRH.Weil.Construction2 | 34 | 18 | 16 |
+| GRH.Weil.Construction2 | 45 | 30 | 15 |
 | GRH.Weil.DualPair.Flip | 4 | 0 | 4 |
 | GRH.Weil.DualPair.FourierCoefficient | 4 | 0 | 4 |
 | GRH.Weil.DualPair.Lift | 15 | 7 | 8 |
@@ -832,5 +828,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20407** | **16890** | **3517** |
+| **total** | **20609** | **17111** | **3498** |
 <!-- /blueprint-status -->
