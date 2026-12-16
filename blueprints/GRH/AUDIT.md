@@ -1,9 +1,12 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 42 entries.
+Generated from the New.grh audit of the blueprint status commit; 52 entries.
 
 ## GRH.Adelic
 
+- sorry.GRH.Adelic.Adeles.AdditiveCharDefs.finChar.mul_eq_one_iff.155.1
+- sorry.GRH.Adelic.Adeles.RationalPoints.embFin.injective.332.1
+- sorry.GRH.Adelic.CuspForms.levelForms.finite_dimensional.340.1
 - sorry.GRH.Adelic.QuotientMeasure.ratPoints.cocompact_of_definite.5808.1
 - sorry.GRH.Adelic.Witt.SpaceOperations.csGEAdUnimodular.exists_orthonormal.159.1
 
@@ -15,6 +18,10 @@ Generated from the New.grh audit of the blueprint status commit; 42 entries.
 
 - sorry.GRH.ClassField.SplittingChar.principalIdele.mul_norm_one.prod_pos.1928.1
 
+## GRH.Field
+
+- sorry.GRH.Field.Galois.IsAlgebraicClosure.exists.9241.1
+
 ## GRH.GLn
 
 - sorry.GRH.GLn.Branching.branchingMatrix.exists.417.1
@@ -24,33 +31,34 @@ Generated from the New.grh audit of the blueprint status commit; 42 entries.
 ## GRH.General
 
 - sorry.GRH.General.Groups.VirtualCharacters.IsChar.integral.198.1
-- sorry.GRH.General.LinearAlgebra.ExtendColumns.unitriangular.subgroup.370.1
 - sorry.GRH.General.PadicPlace.cpField.exists_ringHom_complex.97.1
 - sorry.GRH.General.PadicPlace.padicPlaces.of_closure.85.1
 
 ## GRH.LocalGL
 
 - sorry.GRH.LocalGL.GroupChars.IsCentralProj.isChar.253.1
+- sorry.GRH.LocalGL.Labels.tupleIdem.sum_central.341.1
 
 ## GRH.NumberField
 
 - sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.card_placesAbove.1227.1
 - sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.natCast_not_mem_sq.1212.1
 
-## GRH.Padic
-
-- sorry.GRH.Padic.Cp.PadicAlgebraicClosure.exists.261.1
-
 ## GRH.Proof.Columns
 
-- sorry.GRH.Proof.Columns.LocalStatement.chainBmu.exists_divisible.161.1
-- sorry.GRH.Proof.Columns.LocalStatement.chainBmu.normSq_le.135.1
+- sorry.GRH.Proof.Columns.LocalStatement.chainBmu.gauge_collisionSum.100.1
+- sorry.GRH.Proof.Columns.LocalStatement.chainBmu.integral.82.1
+- sorry.GRH.Proof.Columns.LocalStatement.chainBmu.normSq_le.136.1
+- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.divisible_at_N.456.1
+- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.divisible_served.480.1
+- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.scale.434.1
+- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.gainIfNonsplit.nonsplit.149.1
 
 ## GRH.Proof.Curve
 
 - sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.generator.543.1
 - sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.vacuum.532.1
-- sorry.GRH.Proof.Curve.UnitLattice.tkL1ah.weierstrassValue.eq_imp.6086.1
+- sorry.GRH.Proof.Curve.UnitLattice.tkL1aj.ode.unique.7538.1
 
 ## GRH.Proof.Endgame
 
@@ -78,9 +86,11 @@ Generated from the New.grh audit of the blueprint status commit; 42 entries.
 
 ## GRH.Proof.Seesaw
 
-- sorry.GRH.Proof.Seesaw.CentralTranslate.p1ab.columnLevel.free.2282.1
+- sorry.GRH.Proof.Seesaw.CentralTranslate.p1ae.chosenLevel.classAut_eq_bot.2342.1
+- sorry.GRH.Proof.Seesaw.LiftChains.iotaValue.mem_levelForms.331.1
 - sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
-- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1y.iotaMap.linear.445.1
+- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1ae.liftYMap.linear.574.1
+- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1ae.toAlgForm.linear.587.1
 
 ## GRH.Proof.Selmer
 
@@ -88,12 +98,12 @@ Generated from the New.grh audit of the blueprint status commit; 42 entries.
 
 ## GRH.Proof.Trace
 
-- sorry.GRH.Proof.Trace.GoodIdempotent.csNWPrincipalForms.finite.240.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.dataE0.isCentralProj.222.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1l.formSet.closed.276.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1u.dataE0.function.231.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.ChosenFaithfulFamily.exists.205.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.dataE0.eq_e0Of.214.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1ae.rowForms.finite_levelSpace.7012.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1l.formSet.closed.571.1
 
 ## GRH.Weil
 
 - sorry.GRH.Weil.Construction2.ThetaFunctional.exists.193.1
-- sorry.GRH.Weil.QuadCycloWeil.quadCycloWeil.self_dual.3380.1
+- sorry.GRH.Weil.QuadCycloWeil.l4ad.quadCycloField.different.5092.1
