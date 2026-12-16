@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 40 entries.
+Generated from the New.grh audit of the blueprint status commit; 42 entries.
 
 ## GRH.Adelic
 
@@ -23,9 +23,14 @@ Generated from the New.grh audit of the blueprint status commit; 40 entries.
 
 ## GRH.General
 
+- sorry.GRH.General.Groups.VirtualCharacters.IsChar.integral.198.1
 - sorry.GRH.General.LinearAlgebra.ExtendColumns.unitriangular.subgroup.370.1
 - sorry.GRH.General.PadicPlace.cpField.exists_ringHom_complex.97.1
 - sorry.GRH.General.PadicPlace.padicPlaces.of_closure.85.1
+
+## GRH.LocalGL
+
+- sorry.GRH.LocalGL.GroupChars.IsCentralProj.isChar.253.1
 
 ## GRH.NumberField
 
@@ -67,8 +72,7 @@ Generated from the New.grh audit of the blueprint status commit; 40 entries.
 - sorry.GRH.Proof.Rows.LiftVolumeHeight.heightLe_liftVolume_ratio.43.1
 - sorry.GRH.Proof.Rows.RowVolume.Data.volume_iota_eq_prod_liftVolume.584.1
 - sorry.GRH.Proof.Rows.RowVolume.p2u.liftVolumeAt.choice_free.208.1
-- sorry.GRH.Proof.Rows.tkE2MonomialVector.Data.normSqAt_goodProjTranslate_le.1465.1
-- sorry.GRH.Proof.Rows.tkE2MonomialVector.p2x.e0Coeff.integral.375.1
+- sorry.GRH.Proof.Rows.tkE2MonomialVector.Data.normSqAt_goodProjTranslate_le.1466.1
 - sorry.GRH.Proof.Rows.tkE2MonomialVector.p2x.iota_principalRep.200.1
 - sorry.GRH.Proof.Rows.tkE2VolumeHeights.Data.volumeRowRatios_heightLe.791.1
 
@@ -85,6 +89,7 @@ Generated from the New.grh audit of the blueprint status commit; 40 entries.
 ## GRH.Proof.Trace
 
 - sorry.GRH.Proof.Trace.GoodIdempotent.csNWPrincipalForms.finite.240.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.dataE0.isCentralProj.222.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1l.formSet.closed.276.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1u.dataE0.function.231.1
 
