@@ -1,14 +1,12 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 70 entries.
+Generated from the New.grh audit of the blueprint status commit; 56 entries.
 
 ## GRH.Adelic
 
-- sorry.GRH.Adelic.Adeles.AdditiveCharDefs.finChar.mul_eq_one_iff.155.1
+- sorry.GRH.Adelic.Adeles.AdditiveCharDefs.finChar.mul_eq_one_iff.269.1
 - sorry.GRH.Adelic.QuotientMeasure.ratPointsFin.finite_classes.6757.1
 - sorry.GRH.Adelic.Reduction.Defs.formSpace.inner_product.236.1
-- sorry.GRH.Adelic.Unitary.CongruenceLevel.levelOfPlaces.laws.1860.1
-- sorry.GRH.Adelic.Unitary.SpaceDefs.adelicGMatrices.components.1387.1
 - sorry.GRH.Adelic.Witt.tkL3ahProfinite.tkL3ah.congClass.open.42.1
 - sorry.GRH.Adelic.Witt.tkL3ahProfinite.tkL3ah.intAdeles.natCast_mul.53.1
 
@@ -22,11 +20,9 @@ Generated from the New.grh audit of the blueprint status commit; 70 entries.
 
 ## GRH.GLn
 
-- sorry.GRH.GLn.Branching.branchingMatrix.exists.2563.1
-- sorry.GRH.GLn.Branching.l4ae.dual.int_duality_matrix.440.1
-- sorry.GRH.GLn.Branching.l4af.dual.ext_weylEval.659.1
-- sorry.GRH.GLn.Branching.l4af.weylEval.gram_norm.1933.1
-- sorry.GRH.GLn.Branching.schurMatrix.commutant_scalar.104.1
+- sorry.GRH.GLn.Branching.branchingMatrix.exists.2724.1
+- sorry.GRH.GLn.Branching.l4ae.dual.int_duality_matrix.345.1
+- sorry.GRH.GLn.Branching.schurMatrix.commutant_scalar.105.1
 - sorry.GRH.GLn.SchurModule.l4ab.semi.top_standard.4143.1
 
 ## GRH.GaloisRep
@@ -36,25 +32,19 @@ Generated from the New.grh audit of the blueprint status commit; 70 entries.
 ## GRH.General
 
 - sorry.GRH.General.Algebra.InertResidue.faithfulChar_injective.84.1
-- sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.conv_contracts.1306.1
-- sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.map.1246.1
-- sorry.GRH.General.Groups.VirtualCharacters.tkL1al.finite_order.eigen_spanning.348.1
-- sorry.GRH.General.LinearAlgebra.HaarUnique.exists_ringEquiv_extend.609.1
-- sorry.GRH.General.NumberTheory.QuadField.quadField.different_and_integers.393.1
-- sorry.GRH.General.NumberTheory.QuadField.quadField.number_field.77.1
-- sorry.GRH.General.NumberTheory.QuadField.sqrtNegD.integral.104.1
+- sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.conv_contracts.1480.1
+- sorry.GRH.General.NumberTheory.QuadField.quadField.different_and_integers.1321.1
 - sorry.GRH.General.PadicPlace.cpField.exists_ringHom_complex.97.1
 - sorry.GRH.General.PadicPlace.padicPlaces.of_closure.85.1
 
 ## GRH.LocalGL
 
-- sorry.GRH.LocalGL.Green.labelCharMap.spec.339.1
+- sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists.695.1
 - sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.291.1
 
 ## GRH.Measure
 
 - sorry.GRH.Measure.Haar.RegularHaarMeasure.exists.185.1
-- sorry.GRH.Measure.Haar.complexMeasureIntegral.mul_left.352.1
 
 ## GRH.NumberField
 
@@ -89,12 +79,11 @@ Generated from the New.grh audit of the blueprint status commit; 70 entries.
 
 ## GRH.Proof.Rows
 
-- sorry.GRH.Proof.Rows.LiftVolumeHeight.heightLe_liftVolume_ratio.43.1
-- sorry.GRH.Proof.Rows.RowVolume.Data.volume_iota_eq_prod_liftVolume.584.1
-- sorry.GRH.Proof.Rows.RowVolume.p2u.liftVolumeAt.choice_free.208.1
+- sorry.GRH.Proof.Rows.LiftVolumeHeight.heightLe_liftVolume_ratio.46.1
+- sorry.GRH.Proof.Rows.RowVolume.Data.volume_iota_eq_prod_liftVolume.587.1
 - sorry.GRH.Proof.Rows.p2zNormSq.p2z.classCount_groupOrder_le.1475.1
 - sorry.GRH.Proof.Rows.tkE2MonomialVector.p2x.iota_principalRep.200.1
-- sorry.GRH.Proof.Rows.tkE2VolumeHeights.Data.volumeRowRatios_heightLe.791.1
+- sorry.GRH.Proof.Rows.tkE2VolumeHeights.Data.volumeRowRatios_heightLe.787.1
 
 ## GRH.Proof.Seesaw
 
@@ -102,8 +91,7 @@ Generated from the New.grh audit of the blueprint status commit; 70 entries.
 - sorry.GRH.Proof.Seesaw.LiftChains.iotaValue.mem_levelForms.331.1
 - sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
 - sorry.GRH.Proof.Seesaw.RowLifts.spaceQuotIntegral.eq_of_cutoff.106.1
-- sorry.GRH.Proof.Seesaw.p1agLiftLinear.p1ag.datumY.isArrow.56.1
-- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.Data.isHCParam_Y.588.1
+- sorry.GRH.Proof.Seesaw.p1agLiftLinear.p1ag.datumY.isArrow.57.1
 
 ## GRH.Proof.Selmer
 
@@ -118,10 +106,8 @@ Generated from the New.grh audit of the blueprint status commit; 70 entries.
 
 ## GRH.Weil
 
-- sorry.GRH.Weil.Construction.l4af.heisOp.integrable.710.1
-- sorry.GRH.Weil.Construction2.l4ae.theta.hasSum.810.1
-- sorry.GRH.Weil.Construction2.l4ae.theta.series_functional.1269.1
-- sorry.GRH.Weil.Construction2.l4ae.theta.series_nonzero.1280.1
-- sorry.GRH.Weil.Construction2.l4af.ratVectors.mean_measure.795.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.hasSum.838.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.series_functional.1296.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.series_nonzero.1307.1
 - sorry.GRH.Weil.QuadCycloWeil.l4ae.quadCycloField.rel_different.5455.1
 - sorry.GRH.Weil.Unramified.vacuumFn.vacuum.226.1
