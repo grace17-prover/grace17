@@ -569,7 +569,7 @@ graph TD
 | GRH.Linear.Modules | 315 | 315 | 0 |
 | GRH.Linear.Tensor | 214 | 206 | 8 |
 | GRH.LocalGL.Cuspidal | 17 | 0 | 17 |
-| GRH.LocalGL.Green | 14 | 0 | 14 |
+| GRH.LocalGL.Green | 19 | 5 | 14 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
 | GRH.LocalGL.Hall | 29 | 16 | 13 |
 | GRH.LocalGL.Iwahori | 18 | 0 | 18 |
@@ -828,5 +828,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20570** | **17071** | **3499** |
+| **total** | **20575** | **17076** | **3499** |
 <!-- /blueprint-status -->
