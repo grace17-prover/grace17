@@ -313,9 +313,9 @@ graph TD
 | GRH.Adelic.Adeles.IdeleHilbert90 | 12 | 0 | 12 |
 | GRH.Adelic.Adeles.LocalComponents | 32 | 15 | 17 |
 | GRH.Adelic.Adeles.OneSidedPoisson | 5 | 0 | 5 |
-| GRH.Adelic.Adeles.RationalPoints | 20 | 0 | 20 |
+| GRH.Adelic.Adeles.RationalPoints | 21 | 4 | 17 |
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
-| GRH.Adelic.CuspForms | 92 | 86 | 6 |
+| GRH.Adelic.CuspForms | 97 | 92 | 5 |
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
 | GRH.Adelic.CuspForms.ClassReps | 20 | 10 | 10 |
 | GRH.Adelic.CuspForms.Definite | 22 | 12 | 10 |
@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 130 | 124 | 6 |
+| GRH.Adelic.QuotientMeasure | 132 | 125 | 7 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -340,11 +340,12 @@ graph TD
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
 | GRH.Adelic.Unitary.CongruenceLevel | 52 | 37 | 15 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
-| GRH.Adelic.Unitary.SpaceDefs | 36 | 26 | 10 |
+| GRH.Adelic.Unitary.SpaceDefs | 36 | 27 | 9 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
 | GRH.Adelic.Witt.SpaceOperations | 17 | 10 | 7 |
 | GRH.Adelic.Witt.tkL3abBlockDiag | 2 | 2 | 0 |
-| GRH.Adelic.Witt.tkL3agOrthonormal | 10 | 10 | 0 |
+| GRH.Adelic.Witt.tkL3agOrthonormal | 11 | 11 | 0 |
+| GRH.Adelic.Witt.tkL3ahProfinite | 5 | 3 | 2 |
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
 | GRH.Algebra.Completion | 75 | 50 | 25 |
 | GRH.Algebra.Divisibility | 108 | 108 | 0 |
@@ -468,9 +469,9 @@ graph TD
 | GRH.Fourier.Torus | 21 | 0 | 21 |
 | GRH.FunctionalEquation | 493 | 493 | 0 |
 | GRH.GaloisRep.Attached | 13 | 7 | 6 |
-| GRH.GaloisRep.Hilbert90 | 14 | 0 | 14 |
+| GRH.GaloisRep.Hilbert90 | 27 | 21 | 6 |
 | GRH.GaloisRep.HodgeTate | 1 | 0 | 1 |
-| GRH.GaloisRep.Places | 13 | 1 | 12 |
+| GRH.GaloisRep.Places | 13 | 3 | 10 |
 | GRH.GaloisRep.Pseudocharacter | 23 | 1 | 22 |
 | GRH.GaloisRep.PseudoLimits | 7 | 0 | 7 |
 | GRH.GaloisRep.Spherical | 7 | 1 | 6 |
@@ -828,5 +829,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20609** | **17111** | **3498** |
+| **total** | **20636** | **17150** | **3486** |
 <!-- /blueprint-status -->
