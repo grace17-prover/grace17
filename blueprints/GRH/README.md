@@ -416,7 +416,7 @@ graph TD
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
 | GRH.ClassField.LocalDuality | 16 | 0 | 16 |
 | GRH.ClassField.Places | 25 | 0 | 25 |
-| GRH.ClassField.SplittingChar | 66 | 44 | 22 |
+| GRH.ClassField.SplittingChar | 66 | 45 | 21 |
 | GRH.ClassField.TameCharacters | 6 | 0 | 6 |
 | GRH.ClassField.tkL3abNormUnits | 5 | 5 | 0 |
 | GRH.ClassField.tkL3acLocalNorm | 21 | 21 | 0 |
@@ -446,7 +446,7 @@ graph TD
 | GRH.DiscreteSeries.CuspKernel | 19 | 0 | 19 |
 | GRH.DiscreteSeries.FlenstedJensen | 17 | 0 | 17 |
 | GRH.DiscreteSeries.Holomorphic | 17 | 0 | 17 |
-| GRH.DiscreteSeries.JointHarmonic | 142 | 129 | 13 |
+| GRH.DiscreteSeries.JointHarmonic | 184 | 175 | 9 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
 | GRH.DiscreteSeries.RegularRep | 7 | 0 | 7 |
 | GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
@@ -543,7 +543,7 @@ graph TD
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
 | GRH.GLn.Branching | 7 | 1 | 6 |
 | GRH.GLn.DetRegular | 22 | 22 | 0 |
-| GRH.GLn.Dual | 3 | 1 | 2 |
+| GRH.GLn.Dual | 52 | 51 | 1 |
 | GRH.GLn.FockAdjoint | 33 | 33 | 0 |
 | GRH.GLn.GramEval | 25 | 25 | 0 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
@@ -661,6 +661,7 @@ graph TD
 | GRH.Proof.Curve.IntegralVacuum | 4 | 1 | 3 |
 | GRH.Proof.Curve.JetDivisibility | 1 | 0 | 1 |
 | GRH.Proof.Curve.KatzDivisibility | 1 | 0 | 1 |
+| GRH.Proof.Curve.LatticeSums | 31 | 31 | 0 |
 | GRH.Proof.Curve.LiveSum | 13 | 13 | 0 |
 | GRH.Proof.Curve.p1wIdeleIndex | 3 | 3 | 0 |
 | GRH.Proof.Curve.PeriodChoice | 5 | 5 | 0 |
@@ -670,7 +671,7 @@ graph TD
 | GRH.Proof.Curve.ThetaProducts | 1 | 0 | 1 |
 | GRH.Proof.Curve.TightFrameExists | 5 | 0 | 5 |
 | GRH.Proof.Curve.tkS3KernelBase | 0 | 0 | 0 |
-| GRH.Proof.Curve.UnitLattice | 70 | 66 | 4 |
+| GRH.Proof.Curve.UnitLattice | 108 | 107 | 1 |
 | GRH.Proof.Data.AdmissibleData | 31 | 31 | 0 |
 | GRH.Proof.Data.DataConstruct | 42 | 42 | 0 |
 | GRH.Proof.Data.DataExist | 2 | 2 | 0 |
@@ -734,7 +735,7 @@ graph TD
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
 | GRH.Proof.Seesaw.BesselGeneric | 35 | 35 | 0 |
-| GRH.Proof.Seesaw.CentralTranslate | 62 | 61 | 1 |
+| GRH.Proof.Seesaw.CentralTranslate | 59 | 58 | 1 |
 | GRH.Proof.Seesaw.ColumnLevel | 17 | 17 | 0 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 85 | 85 | 0 |
@@ -743,7 +744,7 @@ graph TD
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
-| GRH.Proof.Seesaw.tkE2LiftTyping | 11 | 9 | 2 |
+| GRH.Proof.Seesaw.tkE2LiftTyping | 9 | 8 | 1 |
 | GRH.Proof.Seesaw.UnitaryTame | 7 | 7 | 0 |
 | GRH.Proof.Seesaw.UnitaryWeights | 5 | 5 | 0 |
 | GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
@@ -752,7 +753,7 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 139 | 135 | 4 |
+| GRH.Proof.Trace.GoodIdempotent | 118 | 112 | 6 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.p1acLatticeGram | 21 | 21 | 0 |
 | GRH.Proof.Trace.p1adSpaceY | 11 | 11 | 0 |
@@ -820,5 +821,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **19939** | **16404** | **3535** |
+| **total** | **20073** | **16546** | **3527** |
 <!-- /blueprint-status -->
