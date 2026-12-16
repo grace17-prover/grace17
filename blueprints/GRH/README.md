@@ -628,6 +628,11 @@ graph TD
 | GRH.Padic.Cp.TkL2afTranscendental | 18 | 18 | 0 |
 | GRH.Padic.Cp.TkL2agLists | 6 | 6 | 0 |
 | GRH.Padic.Cp.TkL2agPullback | 7 | 7 | 0 |
+| GRH.Padic.Cp.TkL2akBalanced | 14 | 14 | 0 |
+| GRH.Padic.Cp.TkL2akClosure | 10 | 10 | 0 |
+| GRH.Padic.Cp.TkL2akExtension | 26 | 26 | 0 |
+| GRH.Padic.Cp.TkL2akFractions | 12 | 12 | 0 |
+| GRH.Padic.Cp.TkL2akSteps | 3 | 3 | 0 |
 | GRH.Padic.Cp.TkL2fDominance | 10 | 10 | 0 |
 | GRH.Padic.Cp.TkL2gUltra | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
@@ -729,7 +734,7 @@ graph TD
 | GRH.Proof.Heights.Heights | 43 | 43 | 0 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
-| GRH.Proof.Heights.TkL2aeAlgebraic | 6 | 3 | 3 |
+| GRH.Proof.Heights.TkL2aeAlgebraic | 50 | 48 | 2 |
 | GRH.Proof.Main | 13 | 13 | 0 |
 | GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.p2yE0Integral | 2 | 2 | 0 |
@@ -827,5 +832,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20298** | **16780** | **3518** |
+| **total** | **20407** | **16890** | **3517** |
 <!-- /blueprint-status -->
