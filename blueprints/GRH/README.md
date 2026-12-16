@@ -747,10 +747,11 @@ graph TD
 | GRH.Proof.Seesaw.LatticeAndTorsionDefs | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.LiftChains | 8 | 6 | 2 |
 | GRH.Proof.Seesaw.p1agLiftLinear | 18 | 17 | 1 |
+| GRH.Proof.Seesaw.p1ahHCParam | 33 | 33 | 0 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
-| GRH.Proof.Seesaw.tkE2LiftTyping | 12 | 11 | 1 |
+| GRH.Proof.Seesaw.tkE2LiftTyping | 12 | 12 | 0 |
 | GRH.Proof.Seesaw.UnitaryTame | 7 | 7 | 0 |
 | GRH.Proof.Seesaw.UnitaryWeights | 5 | 5 | 0 |
 | GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
@@ -828,5 +829,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20570** | **17071** | **3499** |
+| **total** | **20603** | **17105** | **3498** |
 <!-- /blueprint-status -->
