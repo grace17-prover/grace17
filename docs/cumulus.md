@@ -523,6 +523,14 @@ sizes. See
 [the correctness argument](dijkstra-correctness.md) for how an executable
 algorithm and its proof live together in Cumulus.
 
+`GraphTheory.Friendship` proves the friendship theorem under ZF: a finite
+nonempty simple graph in which every two distinct vertices have exactly one
+common neighbour has a vertex adjacent to all others. The regular case uses
+finite walk counting and prime-periodic rotation of closed walks.
+`GraphTheory.WalkCounting` and `GraphTheory.ClosedWalks` expose the counting
+bijections; `Combinatorics.PrimeCycles` provides the general divisibility
+lemma for a fixed-point-free map of prime period.
+
 ## Fixed points and games
 
 `Grace.Cumulus.FixedPoint` proves the Knaster–Tarski theorem for monotone
