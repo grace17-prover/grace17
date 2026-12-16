@@ -1,0 +1,678 @@
+-- A complex matrix of finite order has a spanning family of eigenvectors:
+-- the discrete Fourier idempotents g_j(A) = Σ_{k<N} (ζʲ A)ᵏ of A with
+-- A^N = 1 satisfy (ζʲ A − 1) g_j(A) = A^N − 1 = 0 and Σ_j g_j = N, so the
+-- vectors g_j(A) eᵢ are eigenvectors and span ℂⁿ.
+-- Source: grh-compact/src/Lib/General/Groups/VirtualCharacters.lean
+-- (IsChar.exists_sum_addChar_zpowers, through Mathlib's
+-- Module.End.IsSemisimple of a map of finite order over ℂ).
+-- Part of the GRH blueprint (layer 4, Lib/General, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Groups.FiniteOrderEigen
+import GRH.LocalGL.GroupChars
+
+-- Helper: a recursive sum of values in a set containing zero and closed
+-- under addition lies in that set.
+theorem tkL1am.indexedSum.closed_set (T add zero w f : Set, n : Nat)
+  requires zeroIn : zero ∈ T
+  requires addIn : ∀ x ∈ T, ∀ y ∈ T, call2(add, x, y) ∈ T
+  shows WeightedValues(w, f, T, n) → indexedRingSum(w, f, add, zero, n) ∈ T
+proof
+  induction n
+  | zero =>
+    intro values
+    rw indexedRingSum
+    exact zeroIn
+  | succ(k) using ih =>
+    intro values
+    have prev := ih with (WeightedValues.prefix with values)
+    have last := WeightedValues.last with values
+    rw indexedRingSum
+    exact addIn with indexedRingSum(w, f, add, zero, k), prev, w(f(k)), last
+
+section FourierSums
+variable (R : Set)
+hypothesis comm : CommRing(R)
+
+-- Helper: a finite sum of values in a set containing zero and closed
+-- under addition lies in that set.
+theorem tkL1am.finiteSum.closed_set (V T w : Set)
+  requires finite : Finite(V)
+  requires weights : w : V → Ring.carrier(R)
+  requires zeroIn : Ring.zero(R) ∈ T
+  requires addIn : ∀ x ∈ T, ∀ y ∈ T, call2(Ring.add(R), x, y) ∈ T
+  requires values : ∀ v ∈ V, w(v) ∈ T
+  shows finiteRingSum(V, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+    Ring.mul(R), Ring.one(R), w) ∈ T
+proof
+  have parts := CommRing.parts with comm
+  obtain ⟨n, nNat, f, bij⟩ := Finite.enumeration with finite
+  have e := finiteRingSum.enumeration at V, Ring.carrier(R), Ring.add(R), Ring.zero(R),
+    Ring.neg(R), Ring.mul(R), Ring.one(R), w, f, n with parts, weights, bij
+  rw e
+  have bij2 := bij
+  obtain ⟨inj, _⟩ := bij2
+  obtain ⟨fF, _⟩ := inj
+  have wv : WeightedValues(w, f, T, n)
+    intros i hi
+    have fi := FunctionBetween.apply_closed with fF, hi
+    exact values with f(i), fi
+  have c := tkL1am.indexedSum.closed_set at T, Ring.add(R), Ring.zero(R), w, f, n with
+    zeroIn, addIn
+  exact c with wv
+
+-- Helper: Σ_{i<N} ξ^i = 0 for an N-th root of unity ξ ≠ 1 in a domain.
+theorem tkL1am.rootSum.zero (ξ : Set, N : Nat)
+  requires domain : IntegralDomain(R)
+  requires member : ξ ∈ Ring.carrier(R)
+  requires root : Ring.pow(R, ξ, N) = Ring.one(R)
+  requires other : ξ ≠ Ring.one(R)
+  shows finiteRingSum(N, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+    Ring.mul(R), Ring.one(R), rootPowerFamily(R, ξ, N)) = Ring.zero(R)
+proof
+  have ringR := CommRing.to_ring with comm
+  have parts := CommRing.parts with comm
+  have weights := tkJ.rootPowerFamily.function at R, ξ, N with comm, member
+  have bij := identity.bijective at N
+  have enum := finiteRingSum.enumeration at N, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), rootPowerFamily(R, ξ, N), identity(N), N with parts, weights, bij
+  rw enum
+  have le : N ≤ N by arith
+  have geo := tkJ.geom.indexed at R, ξ, N, N with comm, member
+  have g := geo with le
+  rw root at g
+  have sIn : indexedRingSum(rootPowerFamily(R, ξ, N), identity(N), Ring.add(R), Ring.zero(R), N) ∈ Ring.carrier(R)
+    rw ← enum
+    exact finiteRingSum.closed with parts, (Finite.natural at N), weights
+  have dIn : ξ - R[1] ∈ R.carrier by typecheck
+  have prod : (ξ - R[1]) * indexedRingSum(rootPowerFamily(R, ξ, N), identity(N), Ring.add(R), Ring.zero(R), N) = R[0]
+    rw g
+    ring
+  have iff := IntegralDomain.mul_eq_zero at R, ξ - R[1], indexedRingSum(rootPowerFamily(R, ξ, N), identity(N), Ring.add(R), Ring.zero(R), N) with domain, dIn, sIn
+  have split := iff.forward with prod
+  cases split with a | b
+  . exfalso
+    apply other
+    have back : ξ = (ξ - R[1]) + R[1] by ring
+    rw [back, a]
+    ring
+  . exact b
+
+-- Helper: the prefix sums of Σ_{i<N} 1ⁱ.
+theorem tkL1am.rootSum.one_prefix (N m : Nat)
+  shows m ≤ N → indexedRingSum(rootPowerFamily(R, Ring.one(R), N), identity(N), Ring.add(R), Ring.zero(R), m) = natCast(R, m)
+proof
+  have ringR := CommRing.to_ring with comm
+  have oneIn := Ring.one_mem at R with ringR
+  induction m
+  | zero =>
+    intro le
+    rw indexedRingSum
+    unfold natCast
+    rw ringNat.zero
+  | succ(k) using ih =>
+    intro le
+    have le2 : k ≤ N by arith
+    have prev := ih with le2
+    have lt : k < N by arith
+    have kIn := membership.of_Less at k, N with *
+    have kMem := kIn with lt
+    have idv := identity.apply at k, N with kMem
+    have val := tkJ.rootPowerFamily.apply at R, Ring.one(R), N, k with comm, oneIn, kMem
+    have p1 := Ring.one_pow at R, k with ringR
+    rw indexedRingSum
+    rw [prev, idv, val, p1]
+    unfold natCast
+    rw ringNat.succ
+
+-- Helper: Σ_{i<N} 1ⁱ = N · 1.
+theorem tkL1am.rootSum.one (N : Nat)
+  shows finiteRingSum(N, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+    Ring.mul(R), Ring.one(R), rootPowerFamily(R, Ring.one(R), N)) = natCast(R, N)
+proof
+  have ringR := CommRing.to_ring with comm
+  have parts := CommRing.parts with comm
+  have oneIn := Ring.one_mem at R with ringR
+  have weights := tkJ.rootPowerFamily.function at R, Ring.one(R), N with comm, oneIn
+  have bij := identity.bijective at N
+  have enum := finiteRingSum.enumeration at N, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), rootPowerFamily(R, Ring.one(R), N), identity(N), N with parts, weights, bij
+  rw enum
+  have le : N ≤ N by arith
+  have step := tkL1am.rootSum.one_prefix at R, N, N with comm
+  exact step with le
+
+-- Helper: (x − 1) Σ_{i<N} xⁱ = x^N − 1.
+theorem tkL1am.geomSum.telescope (x : Set, N : Nat)
+  requires member : x ∈ Ring.carrier(R)
+  shows (x - R[1]) * finiteRingSum(N, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+    Ring.mul(R), Ring.one(R), rootPowerFamily(R, x, N)) = x ^ N - R[1]
+proof
+  have parts := CommRing.parts with comm
+  have weights := tkJ.rootPowerFamily.function at R, x, N with comm, member
+  have bij := identity.bijective at N
+  have enum := finiteRingSum.enumeration at N, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), rootPowerFamily(R, x, N), identity(N), N with parts, weights, bij
+  rw enum
+  have le : N ≤ N by arith
+  have geo := tkJ.geom.indexed at R, x, N, N with comm, member
+  exact geo with le
+
+end FourierSums
+
+-- Helper: the Fourier weights w(j, k) = (C(ζʲ) x)ᵏ on N × N.
+defgraph tkL1amFourierWeights (R S C ζ x : Set, N : Nat) (p ∈ N × N) : Ring.carrier(S) :=
+  Ring.pow(S, call2(Ring.mul(S), C(Ring.pow(R, ζ, fst(p))), x), snd(p))
+requires commR : CommRing(R)
+requires commS : CommRing(S)
+requires hom : C : R →+* S
+requires zIn : ζ ∈ Ring.carrier(R)
+requires xIn : x ∈ Ring.carrier(S)
+proof
+  have ringR := CommRing.to_ring with commR
+  have ringS := CommRing.to_ring with commS
+  obtain ⟨_, a, ha, b, hb, shape⟩ := product.membership.forward with member
+  have aNat := natural.member at N with ha
+  have bNat := natural.member at N with hb
+  rw [shape, fst.pair, snd.pair]
+  have za := Ring.pow_mem at R, ζ, a with ringR, zIn
+  have ca := RingHom.map_mem at C, R, S, Ring.pow(R, ζ, a) with hom
+  typecheck
+
+-- Helper: the row sums g_j = Σ_{k<N} (C(ζʲ) x)ᵏ.
+defgraph tkL1amFourierRows (R S C ζ x : Set, N : Nat) (j ∈ N) : Ring.carrier(S) :=
+  finiteRingSum(N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S),
+    Ring.one(S), rootPowerFamily(S, call2(Ring.mul(S), C(Ring.pow(R, ζ, j)), x), N))
+requires commR : CommRing(R)
+requires commS : CommRing(S)
+requires hom : C : R →+* S
+requires zIn : ζ ∈ Ring.carrier(R)
+requires xIn : x ∈ Ring.carrier(S)
+proof
+  have ringR := CommRing.to_ring with commR
+  have ringS := CommRing.to_ring with commS
+  have partsS := CommRing.parts with commS
+  have jNat := natural.member at N with member
+  have za := Ring.pow_mem at R, ζ, j with ringR, zIn
+  have ca := RingHom.map_mem at C, R, S, Ring.pow(R, ζ, j) with hom
+  have yIn : call2(Ring.mul(S), C(Ring.pow(R, ζ, j)), x) ∈ Ring.carrier(S) by typecheck
+  have weights := tkJ.rootPowerFamily.function at S, call2(Ring.mul(S), C(Ring.pow(R, ζ, j)), x), N with commS, yIn
+  exact finiteRingSum.closed with partsS, (Finite.natural at N), weights
+
+-- Helper (the discrete Fourier inversion): for a primitive N-th root of
+-- unity ζ in a domain R and a ring map C : R → S, Σ_{j<N} Σ_{k<N}
+-- (C(ζʲ) x)ᵏ = C(N · 1).
+theorem tkL1am.fourier.sum (R S C ζ x : Set, N : Nat)
+  requires commR : CommRing(R)
+  requires commS : CommRing(S)
+  requires hom : C : R →+* S
+  requires domain : IntegralDomain(R)
+  requires primitive : IsPrimitiveRoot(R, ζ, N)
+  requires positive : 0 < N
+  requires xIn : x ∈ Ring.carrier(S)
+  shows finiteRingSum(N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S),
+    Ring.one(S), tkL1amFourierRows(R, S, C, ζ, x, N)) = C(natCast(R, N))
+proof
+  have ringR := CommRing.to_ring with commR
+  have ringS := CommRing.to_ring with commS
+  have partsR := CommRing.parts with commR
+  have partsS := CommRing.parts with commS
+  have homParts := RingHom.parts with hom
+  have finN := Finite.natural at N
+  have primCopy := primitive
+  obtain ⟨zIn, zN, _⟩ := primCopy
+  have Wf := tkL1amFourierWeights.function at R, S, C, ζ, x, N with commR, commS, hom, zIn, xIn
+  have Gf := tkL1amFourierRows.function at R, S, C, ζ, x, N with commR, commS, hom, zIn, xIn
+  have rowF := finiteRowSums.function at N, N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), tkL1amFourierWeights(R, S, C, ζ, x, N) with partsS, finN, Wf
+  have left : finiteRingSum(N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), tkL1amFourierRows(R, S, C, ζ, x, N)) =
+      finiteDoubleSum(N, N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), tkL1amFourierWeights(R, S, C, ζ, x, N))
+    unfold finiteDoubleSum
+    apply finiteRingSum.congr with partsS, finN, Gf, rowF
+    intros j hj
+    have jNat := natural.member at N with hj
+    rw (tkL1amFourierRows.value at R, S, C, ζ, x, N, j with commR, commS, hom, zIn, xIn, hj)
+    rw (finiteRowSums.value at N, N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), tkL1amFourierWeights(R, S, C, ζ, x, N), j with partsS, finN, Wf, hj)
+    have za := Ring.pow_mem at R, ζ, j with ringR, zIn
+    have ca := RingHom.map_mem at C, R, S, Ring.pow(R, ζ, j) with hom
+    have yIn : call2(Ring.mul(S), C(Ring.pow(R, ζ, j)), x) ∈ Ring.carrier(S) by typecheck
+    have rpf := tkJ.rootPowerFamily.function at S, call2(Ring.mul(S), C(Ring.pow(R, ζ, j)), x), N with commS, yIn
+    have rwF := finiteRowWeights.function at N, N, Ring.carrier(S), tkL1amFourierWeights(R, S, C, ζ, x, N), j with Wf, hj
+    apply finiteRingSum.congr with partsS, finN, rpf, rwF
+    intros k hk
+    have kNat := natural.member at N with hk
+    rw (tkJ.rootPowerFamily.apply at S, call2(Ring.mul(S), C(Ring.pow(R, ζ, j)), x), N, k with commS, yIn, hk)
+    rw (finiteRowWeights.value at N, N, Ring.carrier(S), tkL1amFourierWeights(R, S, C, ζ, x, N), j, k with Wf, hj, hk)
+    have pair := product.pair at j, k, N, N with hj, hk
+    rw (tkL1amFourierWeights.value at R, S, C, ζ, x, N, (j, k) with commR, commS, hom, zIn, xIn, pair)
+    rw [fst.pair, snd.pair]
+  have swap := finiteDoubleSum.interchange at N, N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), tkL1amFourierWeights(R, S, C, ζ, x, N) with partsS, finN, finN, Wf
+  have Tf := transposedMatrix.function at N, N, Ring.carrier(S), tkL1amFourierWeights(R, S, C, ζ, x, N) with Wf
+  have colF := finiteRowSums.function at N, N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), transposedMatrix(N, N, Ring.carrier(S), tkL1amFourierWeights(R, S, C, ζ, x, N)) with partsS, finN, Tf
+  have natIn : natCast(R, N) ∈ Ring.carrier(R)
+    unfold natCast
+    have rp := CommRing.to_ring with commR
+    have isR := Ring.parts with rp
+    exact IsRing.numeral_closed with isR
+  have cN := RingHom.map_mem at C, R, S, natCast(R, N) with hom
+  have zeroS := Ring.zero_mem at S with ringS
+  have zeroNat : Nat(0) by typecheck
+  have zero0 := (membership.of_Less at 0, N with zeroNat) with positive
+  have singleF := coefficientSingle.function at N, Ring.carrier(S), Ring.zero(S), C(natCast(R, N)), 0 with zeroS, cN
+  have cols : ∀ k ∈ N, finiteRowSums(N, N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), transposedMatrix(N, N, Ring.carrier(S), tkL1amFourierWeights(R, S, C, ζ, x, N)))(k) = coefficientSingle(N, Ring.carrier(S), Ring.zero(S), C(natCast(R, N)), 0)(k)
+    intros k hk
+    have kNat := natural.member at N with hk
+    rw (finiteRowSums.value at N, N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), transposedMatrix(N, N, Ring.carrier(S), tkL1amFourierWeights(R, S, C, ζ, x, N)), k with partsS, finN, Tf, hk)
+    rw (coefficientSingle.value at N, Ring.carrier(S), Ring.zero(S), C(natCast(R, N)), 0, k with zeroS, cN, hk)
+    have zk := Ring.pow_mem at R, ζ, k with ringR, zIn
+    have xk := Ring.pow_mem at S, x, k with ringS, xIn
+    have rpfR := tkJ.rootPowerFamily.function at R, Ring.pow(R, ζ, k), N with commR, zk
+    have Cf : C : Ring.carrier(R) → Ring.carrier(S)
+      obtain ⟨_, _, cfun, _⟩ := hom
+      exact cfun
+    have vF := compose.function at C, rootPowerFamily(R, Ring.pow(R, ζ, k), N), N, Ring.carrier(R), Ring.carrier(S) with rpfR, Cf
+    have twF := finiteRowWeights.function at N, N, Ring.carrier(S), transposedMatrix(N, N, Ring.carrier(S), tkL1amFourierWeights(R, S, C, ζ, x, N)), k with Tf, hk
+    have entries : ∀ j ∈ N, finiteRowWeights(N, N, Ring.carrier(S), transposedMatrix(N, N, Ring.carrier(S), tkL1amFourierWeights(R, S, C, ζ, x, N)), k)(j) =
+        call2(Ring.mul(S), Ring.pow(S, x, k), compose(C, rootPowerFamily(R, Ring.pow(R, ζ, k), N), N, Ring.carrier(R), Ring.carrier(S))(j))
+      intros j hj
+      have jNat := natural.member at N with hj
+      rw (finiteRowWeights.value at N, N, Ring.carrier(S), transposedMatrix(N, N, Ring.carrier(S), tkL1amFourierWeights(R, S, C, ζ, x, N)), k, j with Tf, hk, hj)
+      have pkj := product.pair at k, j, N, N with hk, hj
+      rw (transposedMatrix.value at N, N, Ring.carrier(S), tkL1amFourierWeights(R, S, C, ζ, x, N), (k, j) with Wf, pkj)
+      rw (productSwap.pair at N, N, k, j with hk, hj)
+      have pjk := product.pair at j, k, N, N with hj, hk
+      rw (tkL1amFourierWeights.value at R, S, C, ζ, x, N, (j, k) with commR, commS, hom, zIn, xIn, pjk)
+      rw [fst.pair, snd.pair]
+      rw (compose.apply at C, rootPowerFamily(R, Ring.pow(R, ζ, k), N), N, Ring.carrier(R), Ring.carrier(S), j with rpfR, Cf, hj)
+      rw (tkJ.rootPowerFamily.apply at R, Ring.pow(R, ζ, k), N, j with commR, zk, hj)
+      have za := Ring.pow_mem at R, ζ, j with ringR, zIn
+      have ca := RingHom.map_mem at C, R, S, Ring.pow(R, ζ, j) with hom
+      have mp := Ring.mul_pow_comm at S, C(Ring.pow(R, ζ, j)), x, k with commS
+      rw mp
+      have hp := RingHom.map_pow at R, S, C, Ring.pow(R, ζ, j), k with commR, commS, hom
+      rw ← hp
+      have e1 := Ring.pow_mul at R, ζ, j, k with ringR, zIn
+      have e2 := Ring.pow_mul at R, ζ, k, j with ringR, zIn
+      have jk : j * k = k * j by ring
+      rw [← e1, ← e2, jk]
+      have cz := RingHom.map_mem at C, R, S, Ring.pow(R, ζ, k * j) with hom
+      ring
+    have sc := finiteRingSum.scale_eq at N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), compose(C, rootPowerFamily(R, Ring.pow(R, ζ, k), N), N, Ring.carrier(R), Ring.carrier(S)), finiteRowWeights(N, N, Ring.carrier(S), transposedMatrix(N, N, Ring.carrier(S), tkL1amFourierWeights(R, S, C, ζ, x, N)), k), Ring.pow(S, x, k) with partsS, finN, vF, twF, xk, entries
+    rw sc
+    have mentries : ∀ j ∈ N, compose(C, rootPowerFamily(R, Ring.pow(R, ζ, k), N), N, Ring.carrier(R), Ring.carrier(S))(j) = C(rootPowerFamily(R, Ring.pow(R, ζ, k), N)(j))
+      intros j hj
+      rw (compose.apply at C, rootPowerFamily(R, Ring.pow(R, ζ, k), N), N, Ring.carrier(R), Ring.carrier(S), j with rpfR, Cf, hj)
+    have mapEq := finiteRingSum.map at Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), C, N, rootPowerFamily(R, Ring.pow(R, ζ, k), N), compose(C, rootPowerFamily(R, Ring.pow(R, ζ, k), N), N, Ring.carrier(R), Ring.carrier(S)) with partsR, partsS, homParts, finN, rpfR, vF, mentries
+    rw ← mapEq
+    by_cases kz : k = 0
+    . have p0 := Ring.pow_zero at R, ζ with ringR, zIn
+      rw kz
+      rw p0
+      have one := tkL1am.rootSum.one at R, N with commR
+      rw one
+      have x0 := Ring.pow_zero at S, x with ringS, xIn
+      rw x0
+      rw (singleValue.same at Ring.carrier(S), Ring.zero(S), C(natCast(R, N)), 0, 0 with zeroS, cN, rfl)
+      ring
+    . have kpos : 0 < k by arith
+      have kl : k < N
+        have lt := Less.of_membership at k, N
+        exact lt with hk
+      have ne := IsPrimitiveRoot.pow_ne_one at R, ζ, N, k with commR, primitive, kpos, kl
+      have kN : k * N = N * k by ring
+      have r1 := Ring.pow_mul at R, ζ, k, N with ringR, zIn
+      have r2 := Ring.pow_mul at R, ζ, N, k with ringR, zIn
+      have o := Ring.one_pow at R, k with ringR
+      have root : Ring.pow(R, Ring.pow(R, ζ, k), N) = Ring.one(R)
+        rw [← r1, kN, r2, zN, o]
+      have vanish := tkL1am.rootSum.zero at R, Ring.pow(R, ζ, k), N with commR, domain, zk, root, ne
+      rw vanish
+      have cz := RingHom.map_zero at C, R, S with hom
+      rw cz
+      rw (singleValue.other at Ring.carrier(S), Ring.zero(S), C(natCast(R, N)), 0, k with zeroS, cN, kz)
+      ring
+  have right : finiteDoubleSum(N, N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), transposedMatrix(N, N, Ring.carrier(S), tkL1amFourierWeights(R, S, C, ζ, x, N))) = C(natCast(R, N))
+    unfold finiteDoubleSum
+    have cg := finiteRingSum.congr at N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), finiteRowSums(N, N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), transposedMatrix(N, N, Ring.carrier(S), tkL1amFourierWeights(R, S, C, ζ, x, N))), coefficientSingle(N, Ring.carrier(S), Ring.zero(S), C(natCast(R, N)), 0) with partsS, finN, colF, singleF, cols
+    rw cg
+    exact finiteRingSum.single at N, Ring.carrier(S), Ring.add(S), Ring.zero(S), Ring.neg(S), Ring.mul(S), Ring.one(S), C(natCast(R, N)), 0 with partsS, finN, cN, zero0
+  rw [left, swap, right]
+
+-- Helper: evaluating Xᵏ at A gives the power Aᵏ in GLₙ(ℂ).
+theorem tkL1am.evalPow (n : Nat, A : Set) (k : Nat)
+  requires member : A ∈ invertibleMatrices(complexRing, n)
+  shows matPolyEvalMap(complexRing, n, A)(Ring.pow(polynomialRing(complexRing, {0}), X(complexRing, {0}, 0), k)) = groupPow(generalLinearGroup(complexRing, n), A, k) ∧
+    groupPow(generalLinearGroup(complexRing, n), A, k) ∈ invertibleMatrices(complexRing, n)
+proof
+  have cc := complexRing.comm_ring
+  have finN := Finite.natural at n
+  have commP := polynomialRing.comm_ring at complexRing, {0} with cc
+  have ringP := CommRing.to_ring with commP
+  have sub := invertibleMatrices.subset at complexRing, n with cc, finN
+  have AM := sub with A, member
+  have hom := matPolyEval.hom at complexRing, n, A with cc, finN, AM
+  have xIn := X.mem at complexRing, {0}, 0 with cc
+  induction k
+  | zero =>
+    have p0 := Ring.pow_zero at polynomialRing(complexRing, {0}), X(complexRing, {0}, 0) with ringP, xIn
+    rw p0
+    have o := RingHom.map_one at matPolyEvalMap(complexRing, n, A), polynomialRing(complexRing, {0}), squareMatrixRing(complexRing, n) with hom
+    rw o
+    rw (cldA.squareMatrixRing.one at complexRing, n with cc)
+    have g0 : groupPow(generalLinearGroup(complexRing, n), A, 0) = Group.one(generalLinearGroup(complexRing, n))
+      unfold groupPow
+      exact monoidPow.zero at Group.mul(generalLinearGroup(complexRing, n)), Group.one(generalLinearGroup(complexRing, n)), A
+    rw g0
+    rw (generalLinearGroup.one at complexRing, n with cc, finN)
+    have oneInv := invertibleMatrices.one_mem at complexRing, n with cc, finN
+    exact ⟨rfl, oneInv⟩
+  | succ(j) using ih =>
+    obtain ⟨ihEq, jInv⟩ := ih
+    have same : succ(j) = j + 1 by arith
+    rw same
+    have ps := Ring.pow_succ_left at polynomialRing(complexRing, {0}), X(complexRing, {0}, 0), j with ringP, xIn
+    rw ps
+    have pj := Ring.pow_mem at polynomialRing(complexRing, {0}), X(complexRing, {0}, 0), j with ringP, xIn
+    have m := RingHom.map_mul at matPolyEvalMap(complexRing, n, A), polynomialRing(complexRing, {0}), squareMatrixRing(complexRing, n), X(complexRing, {0}, 0), Ring.pow(polynomialRing(complexRing, {0}), X(complexRing, {0}, 0), j) with hom
+    rw m
+    rw ihEq
+    have ex := cldA.matPolyEvalMap.apply at complexRing, n, A, X(complexRing, {0}, 0) with cc, finN, AM, xIn
+    rw ex
+    rw (matPolyEval.variable at complexRing, n, A with cc, finN, AM)
+    have YM := sub with groupPow(generalLinearGroup(complexRing, n), A, j), jInv
+    rw (squareMatrixRing.mul_eq at complexRing, n, A, groupPow(generalLinearGroup(complexRing, n), A, j) with cc, finN, AM, YM)
+    have gs : groupPow(generalLinearGroup(complexRing, n), A, j + 1) = call2(Group.mul(generalLinearGroup(complexRing, n)), A, groupPow(generalLinearGroup(complexRing, n), A, j))
+      rw ← same
+      unfold groupPow
+      exact monoidPow.succ at Group.mul(generalLinearGroup(complexRing, n)), Group.one(generalLinearGroup(complexRing, n)), A, j
+    rw gs
+    rw (generalLinearGroup.mul at complexRing, n, A, groupPow(generalLinearGroup(complexRing, n), A, j) with cc, finN, member, jInv)
+    have mulInv := invertibleMatrices.mul_mem at complexRing, n, A, groupPow(generalLinearGroup(complexRing, n), A, j) with cc, finN, member, jInv
+    exact ⟨rfl, mulInv⟩
+
+-- Helper: for A^N = 1 and c^N = 1, g = Σ_{k<N} (cX)ᵏ satisfies
+-- A g(A) = ω g(A) with ω = c^(N−1), so g(A) maps every vector to an
+-- eigenvector of A.
+theorem tkL1am.fourier.eigen (n N : Nat, A c : Set)
+  requires positive : 0 < N
+  requires member : A ∈ invertibleMatrices(complexRing, n)
+  requires order : groupPow(generalLinearGroup(complexRing, n), A, N) = Group.one(generalLinearGroup(complexRing, n))
+  requires cIn : c ∈ Ring.carrier(complexRing)
+  requires root : Ring.pow(complexRing, c, N) = Ring.one(complexRing)
+  shows ∀ v ∈ functionSpace(n, Ring.carrier(complexRing)),
+    mulVec(complexRing, n, n, matPolyEval(complexRing, n, A, finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N))), v) ∈
+      matEigenspace(complexRing, n, A, Ring.pow(complexRing, c, N - 1))
+proof
+  have cc := complexRing.comm_ring
+  have ringC := CommRing.to_ring with cc
+  have finN := Finite.natural at n
+  have commP := polynomialRing.comm_ring at complexRing, {0} with cc
+  have ringP := CommRing.to_ring with commP
+  have partsP := CommRing.parts with commP
+  have sub := invertibleMatrices.subset at complexRing, n with cc, finN
+  have AM := sub with A, member
+  have hom := matPolyEval.hom at complexRing, n, A with cc, finN, AM
+  have sqR := squareMatrixRing.ring at complexRing, n with cc, finN
+  have Chom := polynomialConstant.hom at complexRing, {0} with cc
+  have xIn := X.mem at complexRing, {0}, 0 with cc
+  have ωIn := Ring.pow_mem at complexRing, c, N - 1 with ringC, cIn
+  have cP := RingHom.map_mem at polynomialConstant(complexRing, {0}), complexRing, polynomialRing(complexRing, {0}), c with Chom
+  have ωP := RingHom.map_mem at polynomialConstant(complexRing, {0}), complexRing, polynomialRing(complexRing, {0}), Ring.pow(complexRing, c, N - 1) with Chom
+  have yIn : call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)) ∈ Ring.carrier(polynomialRing(complexRing, {0})) by typecheck
+  have weights := tkJ.rootPowerFamily.function at polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N with commP, yIn
+  have gIn : finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N)) ∈ Ring.carrier(polynomialRing(complexRing, {0}))
+    exact finiteRingSum.closed with partsP, (Finite.natural at N), weights
+  have tel := tkL1am.geomSum.telescope at polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N with commP, yIn
+  have mp := Ring.mul_pow_comm at polynomialRing(complexRing, {0}), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0), N with commP
+  have hp := RingHom.map_pow at complexRing, polynomialRing(complexRing, {0}), polynomialConstant(complexRing, {0}), c, N with cc, commP, Chom
+  rw root at hp
+  have h1 := RingHom.map_one at polynomialConstant(complexRing, {0}), complexRing, polynomialRing(complexRing, {0}) with Chom
+  rw h1 at hp
+  rw [mp, ← hp] at tel
+  have oneLe : 1 ≤ N by arith
+  have NN := sub.add_cancel at N, 1 with oneLe
+  have ps := Ring.pow_succ at complexRing, c, N - 1 with ringC, cIn
+  rw NN at ps
+  have ωc : call2(Ring.mul(complexRing), Ring.pow(complexRing, c, N - 1), c) = Ring.one(complexRing)
+    rw [← ps, root]
+  have hωc : call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(Ring.pow(complexRing, c, N - 1)), polynomialConstant(complexRing, {0})(c)) = Ring.one(polynomialRing(complexRing, {0}))
+    have m := RingHom.map_mul at polynomialConstant(complexRing, {0}), complexRing, polynomialRing(complexRing, {0}), Ring.pow(complexRing, c, N - 1), c with Chom
+    rw [← m, ωc, h1]
+  have xN := Ring.pow_mem at polynomialRing(complexRing, {0}), X(complexRing, {0}, 0), N with ringP, xIn
+  have idP : call2(Ring.mul(polynomialRing(complexRing, {0})), X(complexRing, {0}, 0), finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N))) =
+      call2(Ring.add(polynomialRing(complexRing, {0})), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(Ring.pow(complexRing, c, N - 1)), finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N))),
+        call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(Ring.pow(complexRing, c, N - 1)), Ring.sub(polynomialRing(complexRing, {0}), Ring.pow(polynomialRing(complexRing, {0}), X(complexRing, {0}, 0), N), Ring.one(polynomialRing(complexRing, {0})))))
+    linear_combination polynomialConstant(complexRing, {0})(Ring.pow(complexRing, c, N - 1)) * tel - call2(Ring.mul(polynomialRing(complexRing, {0})), X(complexRing, {0}, 0), finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N))) * hωc
+  obtain ⟨pN, _⟩ := tkL1am.evalPow at n, A, N with member
+  rw order at pN
+  rw (generalLinearGroup.one at complexRing, n with cc, finN) at pN
+  have oneP := Ring.one_mem at polynomialRing(complexRing, {0}) with ringP
+  have oneM := matOne.mem_of at complexRing, n with cc
+  have s1 := RingHom.map_sub at matPolyEvalMap(complexRing, n, A), polynomialRing(complexRing, {0}), squareMatrixRing(complexRing, n), Ring.pow(polynomialRing(complexRing, {0}), X(complexRing, {0}, 0), N), Ring.one(polynomialRing(complexRing, {0})) with hom
+  rw [pN, (RingHom.map_one at matPolyEvalMap(complexRing, n, A), polynomialRing(complexRing, {0}), squareMatrixRing(complexRing, n) with hom), (cldA.squareMatrixRing.one at complexRing, n with cc)] at s1
+  have oneSq : matOne(complexRing, n) ∈ Ring.carrier(squareMatrixRing(complexRing, n))
+    unfold squareMatrixRing
+    ring_projections
+  rw (Ring.sub.value at squareMatrixRing(complexRing, n), matOne(complexRing, n), matOne(complexRing, n) with sqR, oneSq, oneSq) at s1
+  rw (IsRing.add_inverse_right at Ring.carrier(squareMatrixRing(complexRing, n)), Ring.add(squareMatrixRing(complexRing, n)), Ring.zero(squareMatrixRing(complexRing, n)), Ring.neg(squareMatrixRing(complexRing, n)), Ring.mul(squareMatrixRing(complexRing, n)), Ring.one(squareMatrixRing(complexRing, n)), matOne(complexRing, n) with (Ring.parts with sqR), oneSq) at s1
+  rw (cldA.squareMatrixRing.zero at complexRing, n with cc) at s1
+  have EM := cldA.matPolyEval.mem at complexRing, n, A, finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N)) with cc, finN, AM, gIn
+  have SM := matScalar.mem_of at complexRing, n, Ring.pow(complexRing, c, N - 1) with cc, ωIn
+  have eXg := RingHom.map_mul at matPolyEvalMap(complexRing, n, A), polynomialRing(complexRing, {0}), squareMatrixRing(complexRing, n), X(complexRing, {0}, 0), finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N)) with hom
+  rw [(cldA.matPolyEvalMap.apply at complexRing, n, A, X(complexRing, {0}, 0) with cc, finN, AM, xIn), (matPolyEval.variable at complexRing, n, A with cc, finN, AM), (cldA.matPolyEvalMap.apply at complexRing, n, A, finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N)) with cc, finN, AM, gIn), (squareMatrixRing.mul_eq at complexRing, n, A, matPolyEval(complexRing, n, A, finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N))) with cc, finN, AM, EM)] at eXg
+  rw idP at eXg
+  have dIn : Ring.sub(polynomialRing(complexRing, {0}), Ring.pow(polynomialRing(complexRing, {0}), X(complexRing, {0}, 0), N), Ring.one(polynomialRing(complexRing, {0}))) ∈ Ring.carrier(polynomialRing(complexRing, {0})) by typecheck
+  have t1In : call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(Ring.pow(complexRing, c, N - 1)), finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N))) ∈ Ring.carrier(polynomialRing(complexRing, {0})) by typecheck
+  have t2In : call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(Ring.pow(complexRing, c, N - 1)), Ring.sub(polynomialRing(complexRing, {0}), Ring.pow(polynomialRing(complexRing, {0}), X(complexRing, {0}, 0), N), Ring.one(polynomialRing(complexRing, {0})))) ∈ Ring.carrier(polynomialRing(complexRing, {0})) by typecheck
+  rw (RingHom.map_add at matPolyEvalMap(complexRing, n, A), polynomialRing(complexRing, {0}), squareMatrixRing(complexRing, n), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(Ring.pow(complexRing, c, N - 1)), finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N))), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(Ring.pow(complexRing, c, N - 1)), Ring.sub(polynomialRing(complexRing, {0}), Ring.pow(polynomialRing(complexRing, {0}), X(complexRing, {0}, 0), N), Ring.one(polynomialRing(complexRing, {0})))) with hom) at eXg
+  rw (RingHom.map_mul at matPolyEvalMap(complexRing, n, A), polynomialRing(complexRing, {0}), squareMatrixRing(complexRing, n), polynomialConstant(complexRing, {0})(Ring.pow(complexRing, c, N - 1)), finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N)) with hom) at eXg
+  rw (RingHom.map_mul at matPolyEvalMap(complexRing, n, A), polynomialRing(complexRing, {0}), squareMatrixRing(complexRing, n), polynomialConstant(complexRing, {0})(Ring.pow(complexRing, c, N - 1)), Ring.sub(polynomialRing(complexRing, {0}), Ring.pow(polynomialRing(complexRing, {0}), X(complexRing, {0}, 0), N), Ring.one(polynomialRing(complexRing, {0}))) with hom) at eXg
+  rw s1 at eXg
+  rw [(cldA.matPolyEvalMap.apply at complexRing, n, A, polynomialConstant(complexRing, {0})(Ring.pow(complexRing, c, N - 1)) with cc, finN, AM, ωP), (matPolyEval.constant at complexRing, n, A, Ring.pow(complexRing, c, N - 1) with cc, finN, AM, ωIn), (cldA.matPolyEvalMap.apply at complexRing, n, A, finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N)) with cc, finN, AM, gIn)] at eXg
+  have zM := matZero.mem_of at complexRing, n, n with cc
+  rw [(squareMatrixRing.mul_eq at complexRing, n, matScalar(complexRing, n, Ring.pow(complexRing, c, N - 1)), matPolyEval(complexRing, n, A, finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N))) with cc, finN, SM, EM), (squareMatrixRing.mul_eq at complexRing, n, matScalar(complexRing, n, Ring.pow(complexRing, c, N - 1)), matZero(complexRing, n, n) with cc, finN, SM, zM)] at eXg
+  rw (matMul.zero_right_of at complexRing, n, n, n, matScalar(complexRing, n, Ring.pow(complexRing, c, N - 1)) with cc, finN, SM) at eXg
+  have SE := matMul.mem_of at complexRing, n, n, n, matScalar(complexRing, n, Ring.pow(complexRing, c, N - 1)), matPolyEval(complexRing, n, A, finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N))) with cc, finN, SM, EM
+  rw (cldA.squareMatrixRing.add_eq at complexRing, n, matMul(complexRing, n, n, n, matScalar(complexRing, n, Ring.pow(complexRing, c, N - 1)), matPolyEval(complexRing, n, A, finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N)))), matZero(complexRing, n, n) with cc, SE, zM) at eXg
+  rw (matAdd.zero_right_of at complexRing, n, n, matMul(complexRing, n, n, n, matScalar(complexRing, n, Ring.pow(complexRing, c, N - 1)), matPolyEval(complexRing, n, A, finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N)))) with cc, SE) at eXg
+  intros v hv
+  have EvM := mulVec.mem at complexRing, n, n, matPolyEval(complexRing, n, A, finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N))), v with cc, finN, EM, hv
+  apply matEigenspace.membership.backward
+  refine ⟨EvM, ?_⟩
+  rw (mulVec.mulVec at complexRing, n, n, n, A, matPolyEval(complexRing, n, A, finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N))), v with cc, finN, finN, AM, EM, hv)
+  rw ← eXg
+  rw ← (mulVec.mulVec at complexRing, n, n, n, matScalar(complexRing, n, Ring.pow(complexRing, c, N - 1)), matPolyEval(complexRing, n, A, finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N))), v with cc, finN, finN, SM, EM, hv)
+  exact mulVec.scalar at complexRing, n, Ring.pow(complexRing, c, N - 1), mulVec(complexRing, n, n, matPolyEval(complexRing, n, A, finiteRingSum(N, Ring.carrier(polynomialRing(complexRing, {0})), Ring.add(polynomialRing(complexRing, {0})), Ring.zero(polynomialRing(complexRing, {0})), Ring.neg(polynomialRing(complexRing, {0})), Ring.mul(polynomialRing(complexRing, {0})), Ring.one(polynomialRing(complexRing, {0})), rootPowerFamily(polynomialRing(complexRing, {0}), call2(Ring.mul(polynomialRing(complexRing, {0})), polynomialConstant(complexRing, {0})(c), X(complexRing, {0}, 0)), N))), v) with cc, finN, ωIn, EvM
+
+-- Helper: the vectors g_j(A) eᵢ, j < N, i ∈ n.
+defgraph tkL1amFourierVectors (n N : Nat, A ζ : Set) (p ∈ N × n) : functionSpace(n, Ring.carrier(complexRing)) :=
+  mulVec(complexRing, n, n, matPolyEval(complexRing, n, A, tkL1amFourierRows(complexRing, polynomialRing(complexRing, {0}), polynomialConstant(complexRing, {0}), ζ, X(complexRing, {0}, 0), N)(fst(p))),
+    unitVector(complexRing, n, snd(p)))
+requires matrix : A ∈ matrixSpace(complexRing, n, n)
+requires zIn : ζ ∈ Ring.carrier(complexRing)
+proof
+  have cc := complexRing.comm_ring
+  have finN := Finite.natural at n
+  have commP := polynomialRing.comm_ring at complexRing, {0} with cc
+  have Chom := polynomialConstant.hom at complexRing, {0} with cc
+  have xIn := X.mem at complexRing, {0}, 0 with cc
+  obtain ⟨_, a, ha, b, hb, shape⟩ := product.membership.forward with member
+  rw [shape, fst.pair, snd.pair]
+  have Gf := tkL1amFourierRows.function at complexRing, polynomialRing(complexRing, {0}), polynomialConstant(complexRing, {0}), ζ, X(complexRing, {0}, 0), N with cc, commP, Chom, zIn, xIn
+  have ga := FunctionBetween.apply_closed with Gf, ha
+  have EM := cldA.matPolyEval.mem at complexRing, n, A, tkL1amFourierRows(complexRing, polynomialRing(complexRing, {0}), polynomialConstant(complexRing, {0}), ζ, X(complexRing, {0}, 0), N)(a) with cc, finN, matrix, ga
+  have eb := unitVector.mem at complexRing, n, b with cc
+  exact mulVec.mem at complexRing, n, n, matPolyEval(complexRing, n, A, tkL1amFourierRows(complexRing, polynomialRing(complexRing, {0}), polynomialConstant(complexRing, {0}), ζ, X(complexRing, {0}, 0), N)(a)), unitVector(complexRing, n, b) with cc, finN, EM, eb
+
+-- Helper: the polynomials p with p(A) e ∈ W.
+def tkL1amGood (n A e W : Set) : Set :=
+  { p ∈ Ring.carrier(polynomialRing(complexRing, {0})) | mulVec(complexRing, n, n, matPolyEval(complexRing, n, A, p), e) ∈ W }
+
+-- Helper (the decomposition of ℂⁿ into the eigenspaces ker(A − ζʲ) of a
+-- matrix with A^N = 1, N > 0, by the discrete Fourier idempotents
+-- Σ_{k<N} (ζʲA)ᵏ; Mathlib's Module.End.IsSemisimple of a finite-order
+-- map): ℂⁿ is spanned by finitely many eigenvectors of A.
+theorem tkL1al.finite_order.eigen_spanning (n N : Nat, A : Set)
+  requires positive : 0 < N
+  requires member : A ∈ Group.carrier(generalLinearGroup(complexRing, n))
+  requires order : groupPow(generalLinearGroup(complexRing, n), A, N) = Group.one(generalLinearGroup(complexRing, n))
+  shows ∃ S, S ⊆ Module.carrier(coordinateModule(complexRing, n)) ∧ Finite(S) ∧
+    (∀ v ∈ S, ∃ a ∈ Ring.carrier(complexRing), v ∈ matEigenspace(complexRing, n, A, a)) ∧
+    moduleSpan(coordinateModule(complexRing, n), complexRing, S) = Module.carrier(coordinateModule(complexRing, n))
+proof
+  have cc := complexRing.comm_ring
+  have fieldC := complexRing.field
+  have ringC := CommRing.to_ring with cc
+  have finN := Finite.natural at n
+  have finNN := Finite.natural at N
+  have commP := polynomialRing.comm_ring at complexRing, {0} with cc
+  have ringP := CommRing.to_ring with commP
+  have Chom := polynomialConstant.hom at complexRing, {0} with cc
+  have xIn := X.mem at complexRing, {0}, 0 with cc
+  have AI := member
+  rw (generalLinearGroup.carrier_eq at complexRing, n with cc, finN) at AI
+  have sub := invertibleMatrices.subset at complexRing, n with cc, finN
+  have AM := sub with A, AI
+  have hom := matPolyEval.hom at complexRing, n, A with cc, finN, AM
+  have coord := coordinateModule.module at complexRing, n with ringC
+  have carrier := coordinateModule.carrier_space at complexRing, n
+  have enough := complexRing.primitive_root at complexRing, N with fieldC, positive
+  obtain ⟨⟨ζ, ζIn, prim⟩, _⟩ := enough
+  have primCopy := prim
+  obtain ⟨_, ζN, _⟩ := primCopy
+  have Gf := tkL1amFourierRows.function at complexRing, polynomialRing(complexRing, {0}), polynomialConstant(complexRing, {0}), ζ, X(complexRing, {0}, 0), N with cc, commP, Chom, ζIn, xIn
+  have Ff := tkL1amFourierVectors.function at n, N, A, ζ with AM, ζIn
+  have finNn := Finite.product with finNN, finN
+  have refl : N × n ⊆ N × n
+    intros q hq
+    exact hq
+  have Sfin := Finite.function_image at N × n, functionSpace(n, Ring.carrier(complexRing)), tkL1amFourierVectors(n, N, A, ζ), N × n with Ff, finNn, refl
+  have Ssub := functionImage.subset at tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing))
+  have SsubM : functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing))) ⊆ Module.carrier(coordinateModule(complexRing, n))
+    rw carrier
+    exact Ssub
+  have eig : ∀ v ∈ functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing))), ∃ a ∈ Ring.carrier(complexRing), v ∈ matEigenspace(complexRing, n, A, a)
+    intros v hv
+    obtain ⟨_, q, hq, veq⟩ := functionImage.membership.forward with hv
+    obtain ⟨_, j, hj, i, hi, shape⟩ := product.membership.forward with hq
+    have jNat := natural.member at N with hj
+    rw (tkL1amFourierVectors.value at n, N, A, ζ, q with AM, ζIn, hq) at veq
+    rw [shape, fst.pair, snd.pair] at veq
+    rw (tkL1amFourierRows.value at complexRing, polynomialRing(complexRing, {0}), polynomialConstant(complexRing, {0}), ζ, X(complexRing, {0}, 0), N, j with cc, commP, Chom, ζIn, xIn, hj) at veq
+    have zj := Ring.pow_mem at complexRing, ζ, j with ringC, ζIn
+    have r1 := Ring.pow_mul at complexRing, ζ, j, N with ringC, ζIn
+    have r2 := Ring.pow_mul at complexRing, ζ, N, j with ringC, ζIn
+    have o := Ring.one_pow at complexRing, j with ringC
+    have jN : j * N = N * j by ring
+    have rootj : Ring.pow(complexRing, Ring.pow(complexRing, ζ, j), N) = Ring.one(complexRing)
+      rw [← r1, jN, r2, ζN, o]
+    have ev := tkL1am.fourier.eigen at n, N, A, Ring.pow(complexRing, ζ, j) with positive, AI, order, zj, rootj
+    have ei := unitVector.mem at complexRing, n, i with cc
+    have aIn := Ring.pow_mem at complexRing, Ring.pow(complexRing, ζ, j), N - 1 with ringC, zj
+    refine ⟨Ring.pow(complexRing, Ring.pow(complexRing, ζ, j), N - 1), aIn, ?_⟩
+    rw veq
+    exact ev with unitVector(complexRing, n, i), ei
+  have Wsub := moduleSpan.submodule at complexRing, coordinateModule(complexRing, n), functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing))) with ringC, coord
+  have spanS := moduleSpan.subset_span at complexRing, coordinateModule(complexRing, n), functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing))) with ringC, coord, SsubM
+  have units : ∀ i ∈ n, unitVector(complexRing, n, i) ∈ moduleSpan(coordinateModule(complexRing, n), complexRing, functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing))))
+    intros i hi
+    have ei := unitVector.mem at complexRing, n, i with cc
+    have eiM : unitVector(complexRing, n, i) ∈ Module.carrier(coordinateModule(complexRing, n))
+      rw carrier
+      exact ei
+    have zeroT : Ring.zero(polynomialRing(complexRing, {0})) ∈ tkL1amGood(n, A, unitVector(complexRing, n, i), moduleSpan(coordinateModule(complexRing, n), complexRing, functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing)))))
+      have zP := Ring.zero_mem at polynomialRing(complexRing, {0}) with ringP
+      unfold tkL1amGood
+      refine ⟨zP, ?_⟩
+      have z0 := RingHom.map_zero at polynomialConstant(complexRing, {0}), complexRing, polynomialRing(complexRing, {0}) with Chom
+      have zeroC := Ring.zero_mem at complexRing with ringC
+      rw ← z0
+      rw (matPolyEval.constant at complexRing, n, A, Ring.zero(complexRing) with cc, finN, AM, zeroC)
+      rw (mulVec.scalar at complexRing, n, Ring.zero(complexRing), unitVector(complexRing, n, i) with cc, finN, zeroC, ei)
+      rw (vecSmul.eq_module_smul at complexRing, n, Ring.zero(complexRing), unitVector(complexRing, n, i) with fieldC, finN, zeroC, ei)
+      rw (zero_smul at complexRing, coordinateModule(complexRing, n), unitVector(complexRing, n, i) with ringC, coord, eiM)
+      exact SubmoduleOf.zero_mem at complexRing, coordinateModule(complexRing, n), moduleSpan(coordinateModule(complexRing, n), complexRing, functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing)))) with ringC, coord, Wsub
+    have addT : ∀ x ∈ tkL1amGood(n, A, unitVector(complexRing, n, i), moduleSpan(coordinateModule(complexRing, n), complexRing, functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing))))), ∀ y ∈ tkL1amGood(n, A, unitVector(complexRing, n, i), moduleSpan(coordinateModule(complexRing, n), complexRing, functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing))))), call2(Ring.add(polynomialRing(complexRing, {0})), x, y) ∈ tkL1amGood(n, A, unitVector(complexRing, n, i), moduleSpan(coordinateModule(complexRing, n), complexRing, functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing)))))
+      intros x hx y hy
+      unfold tkL1amGood at hx
+      unfold tkL1amGood at hy
+      obtain ⟨xP, xW⟩ := hx
+      obtain ⟨yP, yW⟩ := hy
+      have sumIn : call2(Ring.add(polynomialRing(complexRing, {0})), x, y) ∈ Ring.carrier(polynomialRing(complexRing, {0})) by typecheck
+      unfold tkL1amGood
+      refine ⟨sumIn, ?_⟩
+      rw ← (cldA.matPolyEvalMap.apply at complexRing, n, A, call2(Ring.add(polynomialRing(complexRing, {0})), x, y) with cc, finN, AM, sumIn)
+      rw (RingHom.map_add at matPolyEvalMap(complexRing, n, A), polynomialRing(complexRing, {0}), squareMatrixRing(complexRing, n), x, y with hom)
+      rw [(cldA.matPolyEvalMap.apply at complexRing, n, A, x with cc, finN, AM, xP), (cldA.matPolyEvalMap.apply at complexRing, n, A, y with cc, finN, AM, yP)]
+      have Exm := cldA.matPolyEval.mem at complexRing, n, A, x with cc, finN, AM, xP
+      have Eym := cldA.matPolyEval.mem at complexRing, n, A, y with cc, finN, AM, yP
+      rw (cldA.squareMatrixRing.add_eq at complexRing, n, matPolyEval(complexRing, n, A, x), matPolyEval(complexRing, n, A, y) with cc, Exm, Eym)
+      rw (mulVec.add_matrix at complexRing, n, n, matPolyEval(complexRing, n, A, x), matPolyEval(complexRing, n, A, y), unitVector(complexRing, n, i) with cc, finN, Exm, Eym, ei)
+      have Exv := mulVec.mem at complexRing, n, n, matPolyEval(complexRing, n, A, x), unitVector(complexRing, n, i) with cc, finN, Exm, ei
+      have Eyv := mulVec.mem at complexRing, n, n, matPolyEval(complexRing, n, A, y), unitVector(complexRing, n, i) with cc, finN, Eym, ei
+      rw ← (coordinateModule.add_of at complexRing, n, mulVec(complexRing, n, n, matPolyEval(complexRing, n, A, x), unitVector(complexRing, n, i)), mulVec(complexRing, n, n, matPolyEval(complexRing, n, A, y), unitVector(complexRing, n, i)) with cc, Exv, Eyv)
+      exact SubmoduleOf.add_mem at complexRing, coordinateModule(complexRing, n), moduleSpan(coordinateModule(complexRing, n), complexRing, functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing)))), mulVec(complexRing, n, n, matPolyEval(complexRing, n, A, x), unitVector(complexRing, n, i)), mulVec(complexRing, n, n, matPolyEval(complexRing, n, A, y), unitVector(complexRing, n, i)) with ringC, coord, Wsub, xW, yW
+    have valsT : ∀ j ∈ N, tkL1amFourierRows(complexRing, polynomialRing(complexRing, {0}), polynomialConstant(complexRing, {0}), ζ, X(complexRing, {0}, 0), N)(j) ∈ tkL1amGood(n, A, unitVector(complexRing, n, i), moduleSpan(coordinateModule(complexRing, n), complexRing, functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing)))))
+      intros j hj
+      have gj := FunctionBetween.apply_closed with Gf, hj
+      unfold tkL1amGood
+      refine ⟨gj, ?_⟩
+      have pji := product.pair at j, i, N, n with hj, hi
+      have inS := functionImage.value at tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing)), (j, i) with Ff, pji
+      rw (tkL1amFourierVectors.value at n, N, A, ζ, (j, i) with AM, ζIn, pji) at inS
+      rw [fst.pair, snd.pair] at inS
+      exact spanS with mulVec(complexRing, n, n, matPolyEval(complexRing, n, A, tkL1amFourierRows(complexRing, polynomialRing(complexRing, {0}), polynomialConstant(complexRing, {0}), ζ, X(complexRing, {0}, 0), N)(j)), unitVector(complexRing, n, i)), inS
+    have sumT := tkL1am.finiteSum.closed_set at polynomialRing(complexRing, {0}), N, tkL1amGood(n, A, unitVector(complexRing, n, i), moduleSpan(coordinateModule(complexRing, n), complexRing, functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing))))), tkL1amFourierRows(complexRing, polynomialRing(complexRing, {0}), polynomialConstant(complexRing, {0}), ζ, X(complexRing, {0}, 0), N) with commP, finNN, Gf, zeroT, addT, valsT
+    have domainC := Field.domain at complexRing with fieldC
+    have four := tkL1am.fourier.sum at complexRing, polynomialRing(complexRing, {0}), polynomialConstant(complexRing, {0}), ζ, X(complexRing, {0}, 0), N with cc, commP, Chom, domainC, prim, positive, xIn
+    rw four at sumT
+    unfold tkL1amGood at sumT
+    obtain ⟨_, NW⟩ := sumT
+    have natIn : natCast(complexRing, N) ∈ Ring.carrier(complexRing)
+      unfold natCast
+      exact IsRing.numeral_closed with (Ring.parts with ringC)
+    rw (matPolyEval.constant at complexRing, n, A, natCast(complexRing, N) with cc, finN, AM, natIn) at NW
+    rw (mulVec.scalar at complexRing, n, natCast(complexRing, N), unitVector(complexRing, n, i) with cc, finN, natIn, ei) at NW
+    rw (vecSmul.eq_module_smul at complexRing, n, natCast(complexRing, N), unitVector(complexRing, n, i) with fieldC, finN, natIn, ei) at NW
+    have ne : natCast(complexRing, N) ≠ complexZero
+      have ne0 := complexNumeral.nonzero at N with positive
+      unfold natCast
+      rw [complexRing.addOf, complexRing.zeroOf, complexRing.oneOf]
+      exact ne0
+    have natC : natCast(complexRing, N) ∈ complexCarrier
+      have t := natIn
+      rw complexRing.carrierOf at t
+      exact t
+    have oneC : complexOne ∈ complexCarrier by typecheck
+    have cancel := complexDiv.mul_cancel at complexOne, natCast(complexRing, N) with oneC, natC, ne
+    have rC : complexDiv(complexOne, natCast(complexRing, N)) ∈ complexCarrier
+      unfold complexDiv
+      typecheck
+    have rIn : complexDiv(complexOne, natCast(complexRing, N)) ∈ Ring.carrier(complexRing)
+      rw complexRing.carrierOf
+      exact rC
+    have sm := SubmoduleOf.smul_mem at complexRing, coordinateModule(complexRing, n), moduleSpan(coordinateModule(complexRing, n), complexRing, functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing)))), complexDiv(complexOne, natCast(complexRing, N)), call2(Module.smul(coordinateModule(complexRing, n)), natCast(complexRing, N), unitVector(complexRing, n, i)) with ringC, coord, Wsub, rIn, NW
+    rw ← (mul_smul at complexRing, coordinateModule(complexRing, n), complexDiv(complexOne, natCast(complexRing, N)), natCast(complexRing, N), unitVector(complexRing, n, i) with ringC, coord, rIn, natIn, eiM) at sm
+    rw complexRing.mulOf at sm
+    rw cancel at sm
+    rw ← complexRing.oneOf at sm
+    rw (one_smul at complexRing, coordinateModule(complexRing, n), unitVector(complexRing, n, i) with ringC, coord, eiM) at sm
+    exact sm
+  have std := standardBasis.basis at complexRing, n with cc, finN
+  obtain ⟨_, spans⟩ := std
+  obtain ⟨_, _, spanEq⟩ := spans
+  have imgW : functionImage(standardBasis(complexRing, n), n, Module.carrier(coordinateModule(complexRing, n))) ⊆ moduleSpan(coordinateModule(complexRing, n), complexRing, functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing))))
+    intros u hu
+    obtain ⟨_, i, hi, ue⟩ := functionImage.membership.forward with hu
+    rw (standardBasis.apply at complexRing, n, i with cc, hi) at ue
+    rw ue
+    exact units with i, hi
+  have imgSub := functionImage.subset at standardBasis(complexRing, n), n, Module.carrier(coordinateModule(complexRing, n))
+  have least := (moduleSpan.least at complexRing, coordinateModule(complexRing, n), functionImage(standardBasis(complexRing, n), n, Module.carrier(coordinateModule(complexRing, n))), moduleSpan(coordinateModule(complexRing, n), complexRing, functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing)))) with ringC, coord, imgSub, Wsub).backward with imgW
+  rw spanEq at least
+  refine ⟨functionImage(tkL1amFourierVectors(n, N, A, ζ), N × n, functionSpace(n, Ring.carrier(complexRing))), SsubM, Sfin, eig, ?_⟩
+  ext v
+  constructor
+  . intro hv
+    obtain ⟨vIn, _⟩ := moduleSpan.membership.forward with hv
+    exact vIn
+  . intro hv
+    exact least with v, hv
