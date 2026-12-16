@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 67 entries.
+Generated from the New.grh audit of the blueprint status commit; 72 entries.
 
 ## GRH.Adelic
 
@@ -9,6 +9,7 @@ Generated from the New.grh audit of the blueprint status commit; 67 entries.
 - sorry.GRH.Adelic.CuspForms.levelForms.finite_dimensional.340.1
 - sorry.GRH.Adelic.QuotientMeasure.ratPoints.cocompact_of_definite.5808.1
 - sorry.GRH.Adelic.Reduction.Defs.formSpace.inner_product.236.1
+- sorry.GRH.Adelic.Unitary.CongruenceLevel.levelOfPlaces.laws.1860.1
 - sorry.GRH.Adelic.Unitary.SpaceDefs.adelicGMatrices.components.1387.1
 - sorry.GRH.Adelic.Unitary.SpaceDefs.ratEmbed.hom.1413.1
 
@@ -20,15 +21,13 @@ Generated from the New.grh audit of the blueprint status commit; 67 entries.
 
 - sorry.GRH.ClassField.SplittingChar.principalIdele.mul_norm_one.prod_pos.1928.1
 
-## GRH.Field
-
-- sorry.GRH.Field.Galois.IsAlgebraicClosure.exists.9241.1
-
 ## GRH.GLn
 
-- sorry.GRH.GLn.Branching.branchingMatrix.exists.871.1
+- sorry.GRH.GLn.Branching.branchingMatrix.exists.2563.1
 - sorry.GRH.GLn.Branching.l4ae.dual.int_duality_matrix.440.1
-- sorry.GRH.GLn.Branching.l4ae.dual.inverse_gram_equivariance.684.1
+- sorry.GRH.GLn.Branching.l4af.dual.ext_weylEval.659.1
+- sorry.GRH.GLn.Branching.l4af.weylEval.gram_norm.1933.1
+- sorry.GRH.GLn.Branching.schurMatrix.commutant_scalar.104.1
 - sorry.GRH.GLn.SchurModule.l4ab.semi.top_standard.4143.1
 
 ## GRH.GaloisRep
@@ -39,9 +38,9 @@ Generated from the New.grh audit of the blueprint status commit; 67 entries.
 ## GRH.General
 
 - sorry.GRH.General.Algebra.InertResidue.faithfulChar_injective.84.1
-- sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.conv_contracts.373.1
-- sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.map.313.1
-- sorry.GRH.General.Groups.VirtualCharacters.IsChar.integral.198.1
+- sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.conv_contracts.1306.1
+- sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.map.1246.1
+- sorry.GRH.General.Groups.VirtualCharacters.tkL1al.finite_order.eigen_spanning.348.1
 - sorry.GRH.General.LinearAlgebra.HaarUnique.exists_ringEquiv_extend.609.1
 - sorry.GRH.General.NumberTheory.QuadField.quadField.different_and_integers.393.1
 - sorry.GRH.General.NumberTheory.QuadField.quadField.number_field.77.1
@@ -51,12 +50,13 @@ Generated from the New.grh audit of the blueprint status commit; 67 entries.
 
 ## GRH.LocalGL
 
-- sorry.GRH.LocalGL.GroupChars.IsCentralProj.isChar.253.1
-- sorry.GRH.LocalGL.Labels.tupleIdem.sum_central.341.1
+- sorry.GRH.LocalGL.Green.labelCharMap.spec.339.1
+- sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.291.1
 
 ## GRH.Measure
 
 - sorry.GRH.Measure.Haar.RegularHaarMeasure.exists.185.1
+- sorry.GRH.Measure.Haar.complexMeasureIntegral.mul_left.352.1
 
 ## GRH.NumberField
 
@@ -103,8 +103,9 @@ Generated from the New.grh audit of the blueprint status commit; 67 entries.
 - sorry.GRH.Proof.Seesaw.CentralTranslate.p1ae.chosenLevel.classAut_eq_bot.2342.1
 - sorry.GRH.Proof.Seesaw.LiftChains.iotaValue.mem_levelForms.331.1
 - sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
-- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.Data.isHCParam_Y.586.1
-- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.p1ae.liftYMap.linear.575.1
+- sorry.GRH.Proof.Seesaw.RowLifts.spaceQuotIntegral.eq_of_cutoff.106.1
+- sorry.GRH.Proof.Seesaw.p1agLiftLinear.p1ag.datumY.isArrow.56.1
+- sorry.GRH.Proof.Seesaw.tkE2LiftTyping.Data.isHCParam_Y.588.1
 
 ## GRH.Proof.Selmer
 
@@ -119,9 +120,10 @@ Generated from the New.grh audit of the blueprint status commit; 67 entries.
 
 ## GRH.Weil
 
-- sorry.GRH.Weil.Construction2.l4ae.theta.hasSum.215.1
-- sorry.GRH.Weil.Construction2.l4ae.theta.mean_real.500.1
-- sorry.GRH.Weil.Construction2.l4ae.theta.scale_invariant_mean.518.1
-- sorry.GRH.Weil.Construction2.l4ae.theta.series_functional.592.1
-- sorry.GRH.Weil.Construction2.l4ae.theta.series_nonzero.603.1
+- sorry.GRH.Weil.Construction.l4af.heisOp.integrable.710.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.hasSum.810.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.series_functional.1269.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.series_nonzero.1280.1
+- sorry.GRH.Weil.Construction2.l4af.ratVectors.mean_measure.795.1
 - sorry.GRH.Weil.QuadCycloWeil.l4ae.quadCycloField.rel_different.5455.1
+- sorry.GRH.Weil.Unramified.vacuumFn.vacuum.226.1
