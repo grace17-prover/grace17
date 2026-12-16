@@ -305,10 +305,11 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 98 | 88 | 10 |
-| GRH.Adelic.Adeles.AdditiveCharDefs | 18 | 0 | 18 |
+| GRH.Adelic.Adeles | 99 | 90 | 9 |
+| GRH.Adelic.Adeles.AdditiveCharDefs | 27 | 19 | 8 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
 | GRH.Adelic.Adeles.CoprimeValuation | 39 | 19 | 20 |
+| GRH.Adelic.Adeles.FinCharTrace | 23 | 23 | 0 |
 | GRH.Adelic.Adeles.FinitePlaceDensity | 11 | 0 | 11 |
 | GRH.Adelic.Adeles.IdeleHilbert90 | 12 | 0 | 12 |
 | GRH.Adelic.Adeles.LocalComponents | 32 | 15 | 17 |
@@ -338,14 +339,14 @@ graph TD
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
 | GRH.Adelic.Reduction.MinkowskiSecond | 17 | 0 | 17 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
-| GRH.Adelic.Unitary.CongruenceLevel | 52 | 37 | 15 |
+| GRH.Adelic.Unitary.CongruenceLevel | 55 | 41 | 14 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
-| GRH.Adelic.Unitary.SpaceDefs | 36 | 27 | 9 |
+| GRH.Adelic.Unitary.SpaceDefs | 52 | 44 | 8 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
 | GRH.Adelic.Witt.SpaceOperations | 17 | 10 | 7 |
 | GRH.Adelic.Witt.tkL3abBlockDiag | 2 | 2 | 0 |
 | GRH.Adelic.Witt.tkL3agOrthonormal | 11 | 11 | 0 |
-| GRH.Adelic.Witt.tkL3ahProfinite | 5 | 3 | 2 |
+| GRH.Adelic.Witt.tkL3ahProfinite | 7 | 7 | 0 |
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
 | GRH.Algebra.Completion | 75 | 50 | 25 |
 | GRH.Algebra.Divisibility | 108 | 108 | 0 |
@@ -489,6 +490,7 @@ graph TD
 | GRH.General.Analysis.FundamentalDomain | 11 | 0 | 11 |
 | GRH.General.Analysis.HolomorphicIntegral | 10 | 0 | 10 |
 | GRH.General.Analysis.OstrowskiTaussky | 10 | 0 | 10 |
+| GRH.General.Analysis.RealComplexCast | 3 | 3 | 0 |
 | GRH.General.Analysis.ZpowSum | 8 | 0 | 8 |
 | GRH.General.Combinatorics.Average | 7 | 0 | 7 |
 | GRH.General.Combinatorics.Behrend | 1 | 1 | 0 |
@@ -543,6 +545,7 @@ graph TD
 | GRH.General.NumberTheory.Valuation | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
 | GRH.General.PadicPlace | 5 | 2 | 3 |
+| GRH.General.Topology.FiniteProducts | 32 | 32 | 0 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
 | GRH.GLn.Branching | 37 | 29 | 8 |
 | GRH.GLn.DetRegular | 22 | 22 | 0 |
@@ -797,7 +800,7 @@ graph TD
 | GRH.SiegelWeil.MassRatio | 1 | 0 | 1 |
 | GRH.SpecialFunctions.More | 124 | 119 | 5 |
 | GRH.Statements | 7 | 6 | 1 |
-| GRH.Topology.Compactness | 101 | 93 | 8 |
+| GRH.Topology.Compactness | 101 | 94 | 7 |
 | GRH.Topology.Density | 6 | 6 | 0 |
 | GRH.Topology.Filters | 117 | 117 | 0 |
 | GRH.Topology.Groups | 83 | 62 | 21 |
@@ -836,5 +839,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20790** | **17310** | **3480** |
+| **total** | **20879** | **17415** | **3464** |
 <!-- /blueprint-status -->
