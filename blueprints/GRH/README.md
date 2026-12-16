@@ -329,7 +329,7 @@ graph TD
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
 | GRH.Adelic.Poincare.BesselSubgroup | 8 | 0 | 8 |
-| GRH.Adelic.QuotientMeasure | 130 | 124 | 6 |
+| GRH.Adelic.QuotientMeasure | 132 | 125 | 7 |
 | GRH.Adelic.QuotientMeasure.CocompactIntegrable | 9 | 0 | 9 |
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
@@ -342,8 +342,10 @@ graph TD
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
 | GRH.Adelic.Unitary.SpaceDefs | 36 | 26 | 10 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
-| GRH.Adelic.Witt.SpaceOperations | 17 | 8 | 9 |
+| GRH.Adelic.Witt.SpaceOperations | 17 | 10 | 7 |
 | GRH.Adelic.Witt.tkL3abBlockDiag | 2 | 2 | 0 |
+| GRH.Adelic.Witt.tkL3agOrthonormal | 11 | 11 | 0 |
+| GRH.Adelic.Witt.tkL3ahProfinite | 5 | 3 | 2 |
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
 | GRH.Algebra.Completion | 75 | 50 | 25 |
 | GRH.Algebra.Divisibility | 108 | 108 | 0 |
@@ -823,5 +825,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20085** | **16559** | **3526** |
+| **total** | **20103** | **16576** | **3527** |
 <!-- /blueprint-status -->
