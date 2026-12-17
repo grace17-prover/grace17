@@ -600,21 +600,21 @@ graph TD
 | GRH.Matrix.Determinant | 168 | 165 | 3 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
-| GRH.Measure.Bochner | 239 | 214 | 25 |
-| GRH.Measure.ChangeOfVariables | 30 | 4 | 26 |
+| GRH.Measure.Bochner | 242 | 226 | 16 |
+| GRH.Measure.ChangeOfVariables | 32 | 7 | 25 |
 | GRH.Measure.Gaussian | 23 | 23 | 0 |
-| GRH.Measure.Haar | 56 | 3 | 53 |
-| GRH.Measure.Lebesgue | 192 | 163 | 29 |
-| GRH.Measure.LIntegral | 226 | 216 | 10 |
+| GRH.Measure.Haar | 67 | 24 | 43 |
+| GRH.Measure.Lebesgue | 200 | 178 | 22 |
+| GRH.Measure.LIntegral | 234 | 228 | 6 |
 | GRH.Measure.Product | 43 | 5 | 38 |
-| GRH.Measure.Spaces | 371 | 364 | 7 |
+| GRH.Measure.Spaces | 376 | 372 | 4 |
 | GRH.Measure.TkL2bSubstitution | 53 | 53 | 0 |
 | GRH.Measure.TkL2gExpSubstitution | 7 | 7 | 0 |
 | GRH.Measure.TkL2oInversion | 2 | 2 | 0 |
 | GRH.Measure.TkL2pParametric | 17 | 17 | 0 |
 | GRH.Measure.TkL2qSeries | 3 | 3 | 0 |
 | GRH.Measure.TkO2Rays | 11 | 11 | 0 |
-| GRH.Normed.Groups | 210 | 200 | 10 |
+| GRH.Normed.Groups | 214 | 207 | 7 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 90 | 78 | 12 |
@@ -839,5 +839,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20878** | **17407** | **3471** |
+| **total** | **20919** | **17485** | **3434** |
 <!-- /blueprint-status -->
