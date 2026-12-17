@@ -477,14 +477,18 @@ graph TD
 | GRH.GaloisRep.Spherical | 7 | 1 | 6 |
 | GRH.Gamma | 229 | 229 | 0 |
 | GRH.General.Algebra.AdicRingHomExt | 25 | 0 | 25 |
+| GRH.General.Algebra.CountableModules | 11 | 11 | 0 |
 | GRH.General.Algebra.EmbeddingCount | 10 | 10 | 0 |
+| GRH.General.Algebra.FiniteSumSwap | 6 | 6 | 0 |
 | GRH.General.Algebra.FittingDuality | 30 | 0 | 30 |
 | GRH.General.Algebra.GeneralisedIndex | 13 | 0 | 13 |
 | GRH.General.Algebra.InertResidue | 5 | 0 | 5 |
 | GRH.General.Algebra.IntValued | 1 | 0 | 1 |
 | GRH.General.Algebra.PolyReduction | 8 | 8 | 0 |
+| GRH.General.Algebra.QuotientIsomorphism | 1 | 1 | 0 |
 | GRH.General.Algebra.RingActions | 16 | 0 | 16 |
 | GRH.General.Algebra.TangentNakayama | 2 | 0 | 2 |
+| GRH.General.Algebra.UfdMultiplicative | 29 | 29 | 0 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 0 | 28 |
 | GRH.General.Analysis.FundamentalDomain | 11 | 0 | 11 |
 | GRH.General.Analysis.HolomorphicIntegral | 10 | 0 | 10 |
@@ -507,6 +511,7 @@ graph TD
 | GRH.General.Groups.CompactMean | 14 | 0 | 14 |
 | GRH.General.Groups.ExponentElement | 9 | 9 | 0 |
 | GRH.General.Groups.FiniteOrderEigen | 22 | 22 | 0 |
+| GRH.General.Groups.IrreducibleIdempotents | 6 | 6 | 0 |
 | GRH.General.Groups.ResidualIrreducibility | 1 | 0 | 1 |
 | GRH.General.Groups.ValuationPair | 22 | 0 | 22 |
 | GRH.General.Groups.VirtualCharacters | 67 | 45 | 22 |
@@ -540,6 +545,7 @@ graph TD
 | GRH.General.NumberTheory.SplitArith | 1 | 1 | 0 |
 | GRH.General.NumberTheory.StableLattice | 9 | 0 | 9 |
 | GRH.General.NumberTheory.TotientPrimeMul | 6 | 6 | 0 |
+| GRH.General.NumberTheory.UnitRootPrimitive | 6 | 6 | 0 |
 | GRH.General.NumberTheory.UpsilonValues | 5 | 0 | 5 |
 | GRH.General.NumberTheory.Valuation | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
@@ -574,12 +580,18 @@ graph TD
 | GRH.Linear.Exterior | 187 | 181 | 6 |
 | GRH.Linear.Modules | 315 | 315 | 0 |
 | GRH.Linear.Tensor | 214 | 206 | 8 |
-| GRH.LocalGL.Cuspidal | 17 | 0 | 17 |
-| GRH.LocalGL.Green | 19 | 5 | 14 |
+| GRH.LocalGL.Cuspidal | 24 | 13 | 11 |
+| GRH.LocalGL.Green | 19 | 7 | 12 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
-| GRH.LocalGL.Hall | 29 | 16 | 13 |
+| GRH.LocalGL.Hall | 45 | 39 | 6 |
+| GRH.LocalGL.HallBlocks | 8 | 8 | 0 |
+| GRH.LocalGL.HallComm | 12 | 12 | 0 |
+| GRH.LocalGL.HallFlags | 17 | 17 | 0 |
+| GRH.LocalGL.HallRing | 27 | 27 | 0 |
 | GRH.LocalGL.Iwahori | 18 | 0 | 18 |
-| GRH.LocalGL.Labels | 27 | 12 | 15 |
+| GRH.LocalGL.LabelCharExistence | 17 | 17 | 0 |
+| GRH.LocalGL.LabelIdempotents | 3 | 3 | 0 |
+| GRH.LocalGL.Labels | 29 | 14 | 15 |
 | GRH.LocalGL.PadicGL | 3 | 0 | 3 |
 | GRH.LocalGL.Shintani | 22 | 0 | 22 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
@@ -728,7 +740,7 @@ graph TD
 | GRH.Proof.Filling.p2tBesselUnitary | 8 | 8 | 0 |
 | GRH.Proof.Filling.p2uCountableCutoff | 14 | 14 | 0 |
 | GRH.Proof.Filling.p2wConjugation | 21 | 21 | 0 |
-| GRH.Proof.Filling.PoincareSeries | 264 | 261 | 3 |
+| GRH.Proof.Filling.PoincareSeries | 265 | 262 | 3 |
 | GRH.Proof.Filling.tkH4ColumnForms | 36 | 36 | 0 |
 | GRH.Proof.Forward | 2 | 2 | 0 |
 | GRH.Proof.Forward.Automorphic | 1 | 1 | 0 |
@@ -785,7 +797,6 @@ graph TD
 | GRH.Scheme.Basic | 63 | 12 | 51 |
 | GRH.Scheme.Morphisms | 56 | 0 | 56 |
 | GRH.Scheme.Points | 27 | 0 | 27 |
-| GRH.Scratch.TkL1adLinearTrace | 4 | 4 | 0 |
 | GRH.Shimura.GoodReduction | 7 | 0 | 7 |
 | GRH.Shimura.GroupSchemes | 35 | 13 | 22 |
 | GRH.Shimura.IntegralModel | 19 | 10 | 9 |
@@ -840,5 +851,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20962** | **17530** | **3432** |
+| **total** | **21127** | **17710** | **3417** |
 <!-- /blueprint-status -->
