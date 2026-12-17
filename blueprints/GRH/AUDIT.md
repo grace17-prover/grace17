@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 56 entries.
+Generated from the New.grh audit of the blueprint status commit; 57 entries.
 
 ## GRH.Adelic
 
@@ -33,7 +33,6 @@ Generated from the New.grh audit of the blueprint status commit; 56 entries.
 
 - sorry.GRH.General.Algebra.InertResidue.faithfulChar_injective.84.1
 - sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.conv_contracts.1480.1
-- sorry.GRH.General.NumberTheory.QuadField.quadField.different_and_integers.1321.1
 - sorry.GRH.General.PadicPlace.cpField.exists_ringHom_complex.97.1
 - sorry.GRH.General.PadicPlace.padicPlaces.of_closure.85.1
 
@@ -42,9 +41,14 @@ Generated from the New.grh audit of the blueprint status commit; 56 entries.
 - sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists.695.1
 - sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.291.1
 
+## GRH.Matrix
+
+- sorry.GRH.Matrix.Determinant.linearTrace.exists.5223.1
+- sorry.GRH.Matrix.Determinant.linearTrace.unique.5225.1
+
 ## GRH.Measure
 
-- sorry.GRH.Measure.Haar.RegularHaarMeasure.exists.185.1
+- sorry.GRH.Measure.Haar.RegularHaarMeasure.exists.560.1
 
 ## GRH.NumberField
 
