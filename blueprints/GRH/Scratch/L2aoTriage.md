@@ -43,3 +43,33 @@ tkL2ah.chainBmu.scale and chainBmu.exists_divisible with the pointwise
 multiple in levelFunctions; chainBmu.exists_divisible is consumed by
 GRH.Proof.Endgame.ShortAndEnough:4978 (tkA.translates_integral, P2's
 file), so the restatement needs P2.
+
+## Progress of the pass (GRH.Proof.Columns.TkL2aoRestrict, no admitted lemma)
+
+No entry closed: every entry still needs a deep missing fact (above). The pass
+proved, with no new admitted lemma, the restriction side shared by entries
+3–6 (the source's LiftCharacters.lean lemmas):
+
+- tkL2ao.restrictToY.gauge_le — Data.GaugeLe.restrictToY: away from N the
+  restriction to Y_m keeps a gauge bound (unit scale tkL2ao.restrictScale.norm_one,
+  border block algebra tkL2ao.blockMatrix.*, tkL2ao.borderMatrix.gf,
+  tkL2ao.gaugeMatrix.border, tkL2ao.gaugeFamily.border, the branching identity
+  at s = 1 tkL2ao.branching.intertwine, integer matrices keep the ℂ_p sup norm
+  tkL2ao.supNormCp.mulVec_le).
+- tkL2ao.restrictToY.normSq_le and tkL2ao.restrictScale.abs_sq —
+  Data.weylNormSq_restrictToY_le before its size estimate:
+  ‖σ(restrictToY ψ)(h)‖² ≤ N^(−Σ n_τ) (L^(3L))² ‖σψ(diag(h, 1))‖² for every
+  natural L ≥ the branching size.
+- tkL2ao.chainBmu.gauge_of_chain / normSq_of_chain — B_μ = restrictToY ∘
+  chainComb: chainBmu.integral and chainBmu.gauge_collisionSum now reduce to a
+  gauge bound for the chain combination of stage m (the source's
+  IsGoodDatum.gaugeLe_chain), and chainBmu.normSq_le to the chain norm bound
+  (exists_chain_eq_sum, norm_jet_le_of_isAdmissibleComb) plus the size
+  arithmetic L^(6L) ≤ exp(x^70).
+- tkL2ao.goodDatum.coeff_integral (IsGoodDatum.integral) and
+  tkL2ao.indexedSum.gauge_le (the ultrametric step of gaugeLe_chain).
+
+What still blocks entries 4 and 5: the gauge of one definite lift with a
+standard datum (Parameters.mem_raises_of_standardData), and for 5 the lift
+loss of the mark operators. Both are theta-lift integrality statements with
+no blueprint counterpart yet.
