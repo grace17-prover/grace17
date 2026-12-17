@@ -3310,11 +3310,429 @@ proof
   unfold ProbabilityMeasure
   exact ⟨meas, one⟩
 
+-- Helpers for the counting measure (prefix tkL2am): the indicator of A on U
+-- (a copy of indicatorOn.apply of GRH.Measure.LIntegral, which imports this
+-- module), the cardinality as an element of [0, ∞], and Σ_U 1_A = #A.
+theorem tkL2am.indicatorOn.apply (A S c z x : Set)
+  requires member : x ∈ A
+  shows (x ∈ S → indicatorOn(A, S, c, z)(x) = c) ∧
+    (x ∉ S → indicatorOn(A, S, c, z)(x) = z)
+proof
+  have pairs : ∀ p ∈ indicatorOn(A, S, c, z), ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨pIn, alt⟩ := indicatorOn.membership.forward with hp
+    obtain ⟨bound, a, ha, b, hb, pEq⟩ := product.membership.forward with pIn
+    exact ⟨a, b, pEq⟩
+  have functional : ∀ a, ∀ b, ∀ d, (a, b) ∈ indicatorOn(A, S, c, z) → (a, d) ∈ indicatorOn(A, S, c, z) → b = d
+    intros a b d hb hd
+    obtain ⟨pb, altB⟩ := indicatorOn.membership.forward with hb
+    obtain ⟨pd, altD⟩ := indicatorOn.membership.forward with hd
+    simp [fst.pair, snd.pair] at altB
+    simp [fst.pair, snd.pair] at altD
+    cases altB with inB | outB
+    . cases altD with inD | outD
+      . rw [inB.right, inD.right]
+      . exfalso
+        exact outD.left with inB.left
+    . cases altD with inD | outD
+      . exfalso
+        exact outB.left with inD.left
+      . rw [outB.right, outD.right]
+  constructor
+  . intro xS
+    have cIn : c ∈ {c} ∪ {z} by simp
+    have pr := product.pair with member, cIn
+    have edge : (x, c) ∈ indicatorOn(A, S, c, z)
+      apply indicatorOn.membership.backward
+      refine ⟨pr, ?_⟩
+      left
+      simp [fst.pair, snd.pair, xS]
+    exact pairGraph.apply with pairs, functional, edge
+  . intro xS
+    have zIn : z ∈ {c} ∪ {z} by simp
+    have pr := product.pair with member, zIn
+    have edge : (x, z) ∈ indicatorOn(A, S, c, z)
+      apply indicatorOn.membership.backward
+      refine ⟨pr, ?_⟩
+      right
+      simp [fst.pair, snd.pair, xS]
+    exact pairGraph.apply with pairs, functional, edge
+
+theorem tkL2am.ennCard.finite (S : Set, n : Nat)
+  requires card : HasCardinality(S, n)
+  shows ennCard(S) = realNat(n)
+proof
+  have nR : realNat(n) ∈ ℝ by typecheck
+  have nNonneg := realNat.nonnegative at n
+  have nE := ennreal.of_real with nR, nNonneg
+  have finite : Finite(S)
+    unfold Finite
+    exact ⟨n, card⟩
+  unfold ennCard
+  apply union.of_unique
+  . apply ennCard.family.membership.backward
+    refine ⟨nE, ?_⟩
+    left
+    exact ⟨n, (nat.omega.forward at n with *), card, rfl⟩
+  . intros w hw
+    obtain ⟨_, alt⟩ := ennCard.family.membership.forward with hw
+    cases alt with fin | inf
+    . obtain ⟨k, _, cardK, wEq⟩ := fin
+      have same := HasCardinality.unique with card, cardK
+      rw [wEq, ← same]
+    . exfalso
+      exact inf.left with finite
+
+theorem tkL2am.ennCard.infinite (S : Set)
+  requires infinite : ¬Finite(S)
+  shows ennCard(S) = ennTop
+proof
+  have tE := ennreal.top_member
+  unfold ennCard
+  apply union.of_unique
+  . apply ennCard.family.membership.backward
+    refine ⟨tE, ?_⟩
+    right
+    exact ⟨infinite, rfl⟩
+  . intros w hw
+    obtain ⟨_, alt⟩ := ennCard.family.membership.forward with hw
+    cases alt with fin | inf
+    . obtain ⟨k, _, cardK, wEq⟩ := fin
+      exfalso
+      apply infinite
+      unfold Finite
+      exact ⟨k, cardK⟩
+    . exact inf.right
+
+-- An infinite set has a subset of every finite size.
+theorem tkL2am.infinite.subset_of_size (A : Set, k : Nat)
+  requires infinite : ¬Finite(A)
+  shows ∃ T, T ⊆ A ∧ HasCardinality(T, k)
+proof
+  induction k
+  | zero =>
+    have e := empty.subset at A
+    exact ⟨∅, e, HasCardinality.empty_set⟩
+  | succ(j) using ih =>
+    obtain ⟨T, tSub, tCard⟩ := ih
+    have tFinite := Finite.from_cardinality with tCard
+    have notSub : ¬(A ⊆ T) by
+      intro aSub
+      apply infinite
+      exact Finite.subset with tFinite, aSub
+    have exists : ∃ a ∈ A, a ∉ T by
+      by_contra none
+      apply notSub
+      intros x hx
+      by_contra xT
+      apply none
+      exact ⟨x, hx, xT⟩
+    obtain ⟨a, aA, aT⟩ := exists
+    have card := HasCardinality.insert_fresh at T, a, j with tCard, aT
+    refine ⟨insert(a, T), ?_, card⟩
+    intros x hx
+    simp [insert] at hx
+    rcases hx with e | m
+    . rw e
+      exact aA
+    . exact tSub with x, m
+
+-- Σ_F 1_A = #F for a finite F ⊆ A ⊆ U.
+theorem tkL2am.realFiniteSum.indicator_card (U A F : Set)
+  requires finite : Finite(F)
+  requires subA : F ⊆ A
+  requires subU : A ⊆ U
+  shows realFiniteSum(indicatorOn(U, A, realOne, realZero), F) = realNat(cardinality(F))
+proof
+  induction finite with H a
+  | empty =>
+    rw [realFiniteSum.empty]
+    have c0 := cardinality.eq_of_has at ∅, (0:N) with HasCardinality.empty_set
+    rw [c0, realNat.zero]
+  | insert using ih =>
+    have vals : ∀ i ∈ H, indicatorOn(U, A, realOne, realZero)(i) ∈ ℝ by
+      intros i hi
+      have iF := HSubset with i, hi
+      have iA := subA with i, iF
+      have iU := subU with i, iA
+      obtain ⟨on, _⟩ := tkL2am.indicatorOn.apply at U, A, realOne, realZero, i with iU
+      rw (on with iA)
+      typecheck
+    have aA := subA with a, aMember
+    have aU := subU with a, aA
+    obtain ⟨onA, _⟩ := tkL2am.indicatorOn.apply at U, A, realOne, realZero, a with aU
+    have va : indicatorOn(U, A, realOne, realZero)(a) ∈ ℝ by
+      rw (onA with aA)
+      typecheck
+    have step := realFiniteSum.insert at indicatorOn(U, A, realOne, realZero), H, a with HFinite, vals, va, aFresh
+    have cardStep := cardinality.union_singleton at H, a with HFinite, aFresh
+    have hNat := cardinality.nat at H with HFinite
+    rw [step, ih, (onA with aA), cardStep, realNat.add, realNat.one]
+
+-- Σ_U 1_A = #A in [0, ∞] for A ⊆ U.
+theorem tkL2am.ennTsum.indicator_card (U A : Set)
+  requires sub : A ⊆ U
+  shows ennTsum(indicatorOn(U, A, realOne, realZero), U) = ennCard(A)
+proof
+  have oneE : realOne ∈ ennreal by
+    have oR : realOne ∈ ℝ by typecheck
+    have o0 : realZero ≤ realOne by linarith
+    exact ennreal.of_real with oR, o0
+  have zeroE := ennreal.zero_member
+  have values : ∀ x ∈ U, indicatorOn(U, A, realOne, realZero)(x) ∈ ennreal by
+    intros x hx
+    obtain ⟨on, off⟩ := tkL2am.indicatorOn.apply at U, A, realOne, realZero, x with hx
+    by_cases xA : x ∈ A
+    . rw (on with xA)
+      exact oneE
+    . rw (off with xA)
+      exact zeroE
+  have shape : U = A ∪ (U ∖ A) by
+    ext x
+    constructor
+    . intro hx
+      by_cases xA : x ∈ A
+      . simp [xA]
+      . simp [hx, xA]
+    . intro hx
+      simp at hx
+      rcases hx with a | b
+      . exact sub with x, a
+      . exact b.left
+  have disjoint : Disjoint(A, U ∖ A) by
+    unfold Disjoint
+    ext x
+    simp
+    intro xA
+    simp [xA]
+  have valuesU : ∀ x ∈ A ∪ (U ∖ A), indicatorOn(U, A, realOne, realZero)(x) ∈ ennreal by
+    rw ← shape
+    exact values
+  have split := ennTsum.union at indicatorOn(U, A, realOne, realZero), A, U ∖ A with valuesU, disjoint
+  have zero : ennTsum(indicatorOn(U, A, realOne, realZero), U ∖ A) = realZero by
+    apply ennTsum.zero
+    intros x hx
+    have xU : x ∈ U by
+      simp at hx
+      exact hx.left
+    have xA : x ∉ A by
+      simp at hx
+      exact hx.right
+    obtain ⟨_, off⟩ := tkL2am.indicatorOn.apply at U, A, realOne, realZero, x with xU
+    exact off with xA
+  have valuesA : ∀ x ∈ A, indicatorOn(U, A, realOne, realZero)(x) ∈ ennreal by
+    intros x hx
+    exact values with x, (sub with x, hx)
+  have memA := ennTsum.member with valuesA
+  rw [← shape, zero, (ennAdd.zero with memA)] at split
+  rw split
+  by_cases finite : Finite(A)
+  . have card := cardinality.correct with finite
+    have nNat := cardinality.nat at A with finite
+    rw (tkL2am.ennCard.finite at A, cardinality(A) with card)
+    rw (ennTsum.finite with finite, valuesA)
+    have noTop : ∀ x ∈ A, indicatorOn(U, A, realOne, realZero)(x) ≠ ennTop by
+      intros x hx
+      obtain ⟨on, _⟩ := tkL2am.indicatorOn.apply at U, A, realOne, realZero, x with (sub with x, hx)
+      rw (on with hx)
+      have oR : realOne ∈ ℝ by typecheck
+      exact ennreal.not_top_of_real with oR
+    rw (ennFiniteSum.finite_value with finite, valuesA, noTop)
+    have selfSub : A ⊆ A by
+      intros x hx
+      exact hx
+    exact tkL2am.realFiniteSum.indicator_card at U, A, A with finite, selfSub, sub
+  . rw (tkL2am.ennCard.infinite at A with finite)
+    rcases (ennreal.cases at ennTsum(indicatorOn(U, A, realOne, realZero), A) with memA) with top | real
+    . exact top
+    . exfalso
+      obtain ⟨tR, t0⟩ := real
+      have tT : Real(ennTsum(indicatorOn(U, A, realOne, realZero), A)) by exact tR
+      obtain ⟨n, nNat, below⟩ := Real.below_natural at ennTsum(indicatorOn(U, A, realOne, realZero), A)
+      obtain ⟨T, tSub, tCard⟩ := tkL2am.infinite.subset_of_size at A, n with finite
+      have tFinite := Finite.from_cardinality with tCard
+      have upper := ennTsum.upper at indicatorOn(U, A, realOne, realZero), A, T with valuesA, tFinite, tSub
+      have valuesT : ∀ x ∈ T, indicatorOn(U, A, realOne, realZero)(x) ∈ ennreal by
+        intros x hx
+        exact valuesA with x, (tSub with x, hx)
+      have noTop : ∀ x ∈ T, indicatorOn(U, A, realOne, realZero)(x) ≠ ennTop by
+        intros x hx
+        have xA := tSub with x, hx
+        obtain ⟨on, _⟩ := tkL2am.indicatorOn.apply at U, A, realOne, realZero, x with (sub with x, xA)
+        rw (on with xA)
+        have oR : realOne ∈ ℝ by typecheck
+        exact ennreal.not_top_of_real with oR
+      rw (ennFiniteSum.finite_value with tFinite, valuesT, noTop) at upper
+      rw (tkL2am.realFiniteSum.indicator_card at U, A, T with tFinite, tSub, sub) at upper
+      rw (cardinality.eq_of_has at T, n with tCard) at upper
+      obtain ⟨_, _, alt⟩ := upper
+      have notTop := ennreal.not_top_of_real with tR
+      rcases alt with isTop | le
+      . exact notTop with isTop
+      . obtain ⟨_, le2⟩ := le
+        linarith
+
+-- The indicators of the sets f(n) on U, as a sequence (helper, prefix tkL2am).
+def tkL2amIndFamily (f U : Set) : Set :=
+  { (n, indicatorOn(U, f(n), realOne, realZero)) | n ∈ ℕ }
+
+theorem tkL2amIndFamily.apply (f U n : Set)
+  requires index : n ∈ ℕ
+  shows tkL2amIndFamily(f, U)(n) = indicatorOn(U, f(n), realOne, realZero)
+proof
+  have edge : (n, indicatorOn(U, f(n), realOne, realZero)) ∈ tkL2amIndFamily(f, U)
+    apply tkL2amIndFamily.membership.backward
+    exact ⟨n, index, rfl⟩
+  have pairs : ∀ p ∈ tkL2amIndFamily(f, U), ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨j, hj, pEq⟩ := tkL2amIndFamily.membership.forward with hp
+    rw ← pEq
+    exact ⟨j, indicatorOn(U, f(j), realOne, realZero), rfl⟩
+  have functional : ∀ a, ∀ b, ∀ d, (a, b) ∈ tkL2amIndFamily(f, U) → (a, d) ∈ tkL2amIndFamily(f, U) → b = d
+    intros a b d hb hd
+    obtain ⟨j, hj, bEq⟩ := tkL2amIndFamily.membership.forward with hb
+    obtain ⟨m, hm, dEq⟩ := tkL2amIndFamily.membership.forward with hd
+    obtain ⟨ja, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ma, dd⟩ := orderedPair.injective with dEq
+    rw [← bb, ← dd, ja, ← ma]
+  exact pairGraph.apply with pairs, functional, edge
+
 theorem countMeasure.measure (X : Set)
   requires space : MeasurableSpace(X)
   shows Measure(X, countMeasure(X))
 proof
-  sorry
+  have oneE : realOne ∈ ennreal by
+    have oR : realOne ∈ ℝ by typecheck
+    have o0 : realZero ≤ realOne by linarith
+    exact ennreal.of_real with oR, o0
+  have zeroE := ennreal.zero_member
+  have cardE : ∀ S, ennCard(S) ∈ ennreal by
+    intros S
+    by_cases finite : Finite(S)
+    . have card := cardinality.correct with finite
+      have nNat := cardinality.nat at S with finite
+      rw (tkL2am.ennCard.finite at S, cardinality(S) with card)
+      have nR : realNat(cardinality(S)) ∈ ℝ by typecheck
+      have n0 := realNat.nonnegative at cardinality(S)
+      exact ennreal.of_real with nR, n0
+    . rw (tkL2am.ennCard.infinite at S with finite)
+      exact ennreal.top_member
+  have shape : ∀ p ∈ countMeasure(X), ∃ x ∈ MeasurableSpace.sets(X), ∃ y ∈ ennreal, p = (x, y) by
+    intros p hp
+    obtain ⟨k, hk, pEq⟩ := countMeasure.membership.forward with hp
+    rw ← pEq
+    exact ⟨k, hk, ennCard(k), (cardE with k), rfl⟩
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ countMeasure(X) → (a, c) ∈ countMeasure(X) → b = c by
+    intros a b c hb hc
+    obtain ⟨k, hk, bEq⟩ := countMeasure.membership.forward with hb
+    obtain ⟨m, hm, cEq⟩ := countMeasure.membership.forward with hc
+    obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ma, cc⟩ := orderedPair.injective with cEq
+    rw [← bb, ← cc, ka, ← ma]
+  have total : ∀ S ∈ MeasurableSpace.sets(X), ∃ y ∈ ennreal, (S, y) ∈ countMeasure(X) by
+    intros S hS
+    refine ⟨ennCard(S), (cardE with S), ?_⟩
+    apply countMeasure.membership.backward
+    exact ⟨S, hS, rfl⟩
+  have fnC := FunctionBetween.of_graph with shape, functional, total
+  have pairs : ∀ p ∈ countMeasure(X), ∃ a, ∃ b, p = (a, b) by
+    intros p hp
+    obtain ⟨k, hk, pEq⟩ := countMeasure.membership.forward with hp
+    rw ← pEq
+    exact ⟨k, ennCard(k), rfl⟩
+  have apply : ∀ B ∈ MeasurableSpace.sets(X), countMeasure(X)(B) = ennCard(B) by
+    intros B hB
+    have edge : (B, ennCard(B)) ∈ countMeasure(X)
+      apply countMeasure.membership.backward
+      exact ⟨B, hB, rfl⟩
+    exact pairGraph.apply with pairs, functional, edge
+  have me := MeasurableSet.empty with space
+  unfold MeasurableSet at me
+  have emptyC : countMeasure(X)(∅) = realZero by
+    rw [(apply with ∅, me), (tkL2am.ennCard.finite at ∅, (0:N) with HasCardinality.empty_set), realNat.zero]
+  unfold Measure
+  refine ⟨space, fnC, emptyC, ?_⟩
+  intros f fs disjoint
+  have measurable : ∀ n ∈ ℕ, MeasurableSet(X, f(n)) by
+    intros n hn
+    unfold MeasurableSet
+    exact fs with n, hn
+  have uM := MeasurableSet.sequence_union with space, measurable
+  unfold MeasurableSet at uM
+  rw (apply with sequenceUnion(f), uM)
+  have subsets : ∀ n ∈ ℕ, f(n) ⊆ sequenceUnion(f) by
+    intros n hn x hx
+    have inV : f(n) ∈ valuesOn(f, ℕ) := valuesOn.membership.backward with ⟨n, hn, rfl⟩
+    unfold sequenceUnion
+    exact union.membership.backward with ⟨f(n), inV, hx⟩
+  have values : ∀ n ∈ ℕ, ∀ x ∈ sequenceUnion(f), tkL2amIndFamily(f, sequenceUnion(f))(n)(x) ∈ ennreal by
+    intros n hn x hx
+    rw (tkL2amIndFamily.apply with hn)
+    obtain ⟨on, off⟩ := tkL2am.indicatorOn.apply at sequenceUnion(f), f(n), realOne, realZero, x with hx
+    by_cases xf : x ∈ f(n)
+    . rw (on with xf)
+      exact oneE
+    . rw (off with xf)
+      exact zeroE
+  have comm := ennTsum.comm at tkL2amIndFamily(f, sequenceUnion(f)), ℕ, sequenceUnion(f) with values
+  have lhs : ennTsum(ennSumsOf(tkL2amIndFamily(f, sequenceUnion(f)), ℕ, sequenceUnion(f)), ℕ) = ennTsum(measureSequence(countMeasure(X), f), ℕ) by
+    apply ennTsum.congr
+    intros n hn
+    rw [(ennSumsOf.apply with hn), (tkL2amIndFamily.apply with hn), (measureSequence.apply with hn),
+      (apply with f(n), (fs with n, hn))]
+    exact tkL2am.ennTsum.indicator_card at sequenceUnion(f), f(n) with (subsets with n, hn)
+  have rhs : ennTsum(ennColumnSums(tkL2amIndFamily(f, sequenceUnion(f)), ℕ, sequenceUnion(f)), sequenceUnion(f)) =
+      ennTsum(indicatorOn(sequenceUnion(f), sequenceUnion(f), realOne, realZero), sequenceUnion(f)) by
+    apply ennTsum.congr
+    intros x hx
+    rw (ennColumnSums.apply with hx)
+    obtain ⟨onU, _⟩ := tkL2am.indicatorOn.apply at sequenceUnion(f), sequenceUnion(f), realOne, realZero, x with hx
+    rw (onU with hx)
+    have hx2 := hx
+    unfold sequenceUnion at hx2
+    obtain ⟨A, aV, xA⟩ := union.membership.forward with hx2
+    obtain ⟨m, mN, aEq⟩ := valuesOn.membership.forward with aV
+    rw ← aEq at xA
+    have famVals : ∀ n ∈ ℕ, familyAt(tkL2amIndFamily(f, sequenceUnion(f)), ℕ, x)(n) ∈ ennreal by
+      intros n hn
+      rw (familyAt.apply with hn)
+      exact values with n, hn, x, hx
+    have finM := Finite.singleton at m
+    have subM : {m} ⊆ ℕ by
+      intros y hy
+      simp at hy
+      rw hy
+      exact mN
+    have zeroOff : ∀ n ∈ ℕ, n ∉ {m} → familyAt(tkL2amIndFamily(f, sequenceUnion(f)), ℕ, x)(n) = realZero by
+      intros n hn notM
+      rw [(familyAt.apply with hn), (tkL2amIndFamily.apply with hn)]
+      have ne : m ≠ n by
+        intro same
+        apply notM
+        rw same
+        simp
+      have dj := disjoint with m, mN, n, hn, ne
+      unfold Disjoint at dj
+      have xNot : x ∉ f(n) by
+        intro xn
+        have both : x ∈ f(m) ∩ f(n) by
+          simp [xA, xn]
+        rw dj at both
+        simp at both
+      obtain ⟨_, off⟩ := tkL2am.indicatorOn.apply at sequenceUnion(f), f(n), realOne, realZero, x with hx
+      exact off with xNot
+    rw (ennTsum.support with famVals, finM, subM, zeroOff)
+    have atM : familyAt(tkL2amIndFamily(f, sequenceUnion(f)), ℕ, x)(m) ∈ ennreal := famVals with m, mN
+    rw (ennFiniteSum.singleton with atM)
+    rw [(familyAt.apply with mN), (tkL2amIndFamily.apply with mN)]
+    obtain ⟨onM, _⟩ := tkL2am.indicatorOn.apply at sequenceUnion(f), f(m), realOne, realZero, x with hx
+    exact onM with xA
+  have selfSub : sequenceUnion(f) ⊆ sequenceUnion(f) by
+    intros y hy
+    exact hy
+  have whole := tkL2am.ennTsum.indicator_card at sequenceUnion(f), sequenceUnion(f) with selfSub
+  rw [lhs, rhs, whole] at comm
+  rw comm
 
 -- Mathlib's Measure.count_apply for a finite set.
 theorem countMeasure.apply_finite (X S : Set, n : Nat)
