@@ -1,14 +1,11 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 57 entries.
+Generated from the New.grh audit of the blueprint status commit; 53 entries.
 
 ## GRH.Adelic
 
-- sorry.GRH.Adelic.Adeles.AdditiveCharDefs.finChar.mul_eq_one_iff.269.1
 - sorry.GRH.Adelic.QuotientMeasure.ratPointsFin.finite_classes.6757.1
 - sorry.GRH.Adelic.Reduction.Defs.formSpace.inner_product.236.1
-- sorry.GRH.Adelic.Witt.tkL3ahProfinite.tkL3ah.congClass.open.42.1
-- sorry.GRH.Adelic.Witt.tkL3ahProfinite.tkL3ah.intAdeles.natCast_mul.53.1
 
 ## GRH.CM
 
@@ -20,9 +17,7 @@ Generated from the New.grh audit of the blueprint status commit; 57 entries.
 
 ## GRH.GLn
 
-- sorry.GRH.GLn.Branching.branchingMatrix.exists.2724.1
-- sorry.GRH.GLn.Branching.l4ae.dual.int_duality_matrix.345.1
-- sorry.GRH.GLn.Branching.schurMatrix.commutant_scalar.105.1
+- sorry.GRH.GLn.Branching.branchingMatrix.exists.2943.1
 - sorry.GRH.GLn.SchurModule.l4ab.semi.top_standard.4143.1
 
 ## GRH.GaloisRep
@@ -39,7 +34,8 @@ Generated from the New.grh audit of the blueprint status commit; 57 entries.
 ## GRH.LocalGL
 
 - sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists.695.1
-- sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.291.1
+- sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.680.1
+- sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.691.2
 
 ## GRH.Matrix
 
@@ -79,7 +75,7 @@ Generated from the New.grh audit of the blueprint status commit; 57 entries.
 
 - sorry.GRH.Proof.Filling.FillingTheorem.Data.poincare_fills_rows.1288.1
 - sorry.GRH.Proof.Filling.PoincareSeries.p2u.fillingBesselAt.exists.5780.1
-- sorry.GRH.Proof.Filling.PoincareSeries.p2v.fillingClassUnip0.discrete.9271.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2v.fillingClassUnip0.discrete.9332.1
 
 ## GRH.Proof.Rows
 
@@ -91,7 +87,6 @@ Generated from the New.grh audit of the blueprint status commit; 57 entries.
 
 ## GRH.Proof.Seesaw
 
-- sorry.GRH.Proof.Seesaw.CentralTranslate.p1ae.chosenLevel.classAut_eq_bot.2342.1
 - sorry.GRH.Proof.Seesaw.LiftChains.iotaValue.mem_levelForms.331.1
 - sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
 - sorry.GRH.Proof.Seesaw.RowLifts.spaceQuotIntegral.eq_of_cutoff.106.1
@@ -107,6 +102,10 @@ Generated from the New.grh audit of the blueprint status commit; 57 entries.
 - sorry.GRH.Proof.Trace.GoodIdempotent.dataE0.eq_e0Of.425.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1ae.rowForms.finite_levelSpace.7633.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1af.ratPoints.cutoff.1116.1
+
+## GRH.Shimura
+
+- sorry.GRH.Shimura.NeatLevel.classAut.eq_bot.854.1
 
 ## GRH.Weil
 
