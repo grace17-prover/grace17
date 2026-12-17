@@ -305,8 +305,8 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 99 | 90 | 9 |
-| GRH.Adelic.Adeles.AdditiveCharDefs | 27 | 19 | 8 |
+| GRH.Adelic.Adeles | 99 | 91 | 8 |
+| GRH.Adelic.Adeles.AdditiveCharDefs | 73 | 70 | 3 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
 | GRH.Adelic.Adeles.CoprimeValuation | 39 | 19 | 20 |
 | GRH.Adelic.Adeles.FinCharTrace | 23 | 23 | 0 |
@@ -325,7 +325,7 @@ graph TD
 | GRH.Adelic.CuspForms.Petersson | 13 | 0 | 13 |
 | GRH.Adelic.CuspForms.RealConvolution | 8 | 0 | 8 |
 | GRH.Adelic.CuspForms.SmoothFormPairing | 7 | 0 | 7 |
-| GRH.Adelic.Hecke.ClassMean | 17 | 0 | 17 |
+| GRH.Adelic.Hecke.ClassMean | 17 | 2 | 15 |
 | GRH.Adelic.Hecke.ClassSumBounds | 2 | 0 | 2 |
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
@@ -335,7 +335,7 @@ graph TD
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
 | GRH.Adelic.QuotientMeasure.Unimodular | 19 | 0 | 19 |
-| GRH.Adelic.Reduction.Defs | 6 | 0 | 6 |
+| GRH.Adelic.Reduction.Defs | 28 | 23 | 5 |
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
 | GRH.Adelic.Reduction.MinkowskiSecond | 17 | 0 | 17 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
@@ -408,9 +408,9 @@ graph TD
 | GRH.Category.Basic | 179 | 121 | 58 |
 | GRH.Category.Ext | 39 | 1 | 38 |
 | GRH.Characters.Mul | 47 | 14 | 33 |
-| GRH.ClassField.AlgebraicHecke | 2 | 0 | 2 |
+| GRH.ClassField.AlgebraicHecke | 4 | 3 | 1 |
 | GRH.ClassField.Chebotarev | 19 | 0 | 19 |
-| GRH.ClassField.Cohomology | 21 | 0 | 21 |
+| GRH.ClassField.Cohomology | 21 | 1 | 20 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
 | GRH.ClassField.HeckeCharacter | 150 | 136 | 14 |
@@ -457,7 +457,7 @@ graph TD
 | GRH.DiscreteSeries.Rigidity | 25 | 5 | 20 |
 | GRH.DiscreteSeries.Theta | 5 | 0 | 5 |
 | GRH.DiscreteSeries.tkL3aaDetDerivation | 32 | 32 | 0 |
-| GRH.DiscreteSeries.Unitary | 14 | 0 | 14 |
+| GRH.DiscreteSeries.Unitary | 15 | 5 | 10 |
 | GRH.DiscreteSeries.WeylTrace | 1 | 0 | 1 |
 | GRH.EulerMaclaurin | 51 | 51 | 0 |
 | GRH.Exp | 217 | 217 | 0 |
@@ -850,5 +850,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21149** | **17729** | **3420** |
+| **total** | **21220** | **17815** | **3405** |
 <!-- /blueprint-status -->
