@@ -499,6 +499,7 @@ graph TD
 | GRH.General.Combinatorics.Average | 7 | 0 | 7 |
 | GRH.General.Combinatorics.Behrend | 1 | 1 | 0 |
 | GRH.General.Combinatorics.BehrendSphere | 36 | 36 | 0 |
+| GRH.General.Combinatorics.IncreasingMaps | 3 | 3 | 0 |
 | GRH.General.Geometry.ConstantFunctions | 3 | 0 | 3 |
 | GRH.General.Geometry.Lefschetz | 7 | 0 | 7 |
 | GRH.General.Geometry.LocalTerms | 6 | 0 | 6 |
@@ -530,6 +531,7 @@ graph TD
 | GRH.General.LinearAlgebra.PairBasis | 10 | 10 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.LinearAlgebra.RestrictScalars | 58 | 58 | 0 |
+| GRH.General.LinearAlgebra.UnitaryDensity | 69 | 69 | 0 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
@@ -556,7 +558,8 @@ graph TD
 | GRH.General.PadicPlace | 5 | 2 | 3 |
 | GRH.General.Topology.FiniteProducts | 32 | 32 | 0 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
-| GRH.GLn.Branching | 38 | 33 | 5 |
+| GRH.GLn.Branching | 37 | 36 | 1 |
+| GRH.GLn.BranchingSpan | 48 | 48 | 0 |
 | GRH.GLn.Commutant | 11 | 11 | 0 |
 | GRH.GLn.DetRegular | 22 | 22 | 0 |
 | GRH.GLn.Dual | 50 | 49 | 1 |
@@ -564,6 +567,7 @@ graph TD
 | GRH.GLn.FockAdjoint | 33 | 33 | 0 |
 | GRH.GLn.GramEval | 25 | 25 | 0 |
 | GRH.GLn.GramNorm | 4 | 4 | 0 |
+| GRH.GLn.GramProduct | 62 | 62 | 0 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
 | GRH.GLn.MinorLeading | 29 | 29 | 0 |
@@ -575,6 +579,7 @@ graph TD
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.TopMonomial | 25 | 25 | 0 |
 | GRH.GLn.TopSpan | 26 | 26 | 0 |
+| GRH.GLn.UnitaryCommutant | 6 | 6 | 0 |
 | GRH.GLn.WeightRep | 129 | 128 | 1 |
 | GRH.GLn.WeylExt | 20 | 20 | 0 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -861,5 +866,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21401** | **18008** | **3393** |
+| **total** | **21588** | **18199** | **3389** |
 <!-- /blueprint-status -->
