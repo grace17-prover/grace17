@@ -513,7 +513,7 @@ graph TD
 | GRH.General.Groups.IrreducibleIdempotents | 6 | 6 | 0 |
 | GRH.General.Groups.ResidualIrreducibility | 1 | 0 | 1 |
 | GRH.General.Groups.ValuationPair | 22 | 0 | 22 |
-| GRH.General.Groups.VirtualCharacters | 67 | 45 | 22 |
+| GRH.General.Groups.VirtualCharacters | 155 | 144 | 11 |
 | GRH.General.LinearAlgebra.AdelicRingDefs | 34 | 0 | 34 |
 | GRH.General.LinearAlgebra.BlockDeterminant | 96 | 96 | 0 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
@@ -607,7 +607,7 @@ graph TD
 | GRH.LSeries.Values | 33 | 19 | 14 |
 | GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
 | GRH.Matrix.Basic | 239 | 239 | 0 |
-| GRH.Matrix.Determinant | 168 | 165 | 3 |
+| GRH.Matrix.Determinant | 169 | 168 | 1 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
 | GRH.Measure.Bochner | 242 | 226 | 16 |
@@ -628,11 +628,12 @@ graph TD
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 90 | 78 | 12 |
-| GRH.NumberField.Basic | 145 | 132 | 13 |
+| GRH.NumberField.Basic | 145 | 133 | 12 |
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
 | GRH.NumberField.Dedekind | 167 | 151 | 16 |
-| GRH.NumberField.Discriminant | 30 | 14 | 16 |
+| GRH.NumberField.DifferentSquare | 14 | 14 | 0 |
+| GRH.NumberField.Discriminant | 37 | 22 | 15 |
 | GRH.NumberField.Places | 182 | 163 | 19 |
 | GRH.NumberField.QuadCyclotomicSplitting | 28 | 27 | 1 |
 | GRH.Padic.Cp | 60 | 44 | 16 |
@@ -850,5 +851,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21149** | **17729** | **3420** |
+| **total** | **21259** | **17854** | **3405** |
 <!-- /blueprint-status -->
