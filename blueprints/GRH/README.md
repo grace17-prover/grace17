@@ -480,13 +480,16 @@ graph TD
 | GRH.General.Algebra.AdicRingHomExt | 25 | 0 | 25 |
 | GRH.General.Algebra.CountableModules | 11 | 11 | 0 |
 | GRH.General.Algebra.EmbeddingCount | 10 | 10 | 0 |
+| GRH.General.Algebra.FiniteSumSwap | 6 | 6 | 0 |
 | GRH.General.Algebra.FittingDuality | 30 | 0 | 30 |
 | GRH.General.Algebra.GeneralisedIndex | 13 | 0 | 13 |
 | GRH.General.Algebra.InertResidue | 5 | 0 | 5 |
 | GRH.General.Algebra.IntValued | 1 | 0 | 1 |
 | GRH.General.Algebra.PolyReduction | 8 | 8 | 0 |
+| GRH.General.Algebra.QuotientIsomorphism | 1 | 1 | 0 |
 | GRH.General.Algebra.RingActions | 16 | 0 | 16 |
 | GRH.General.Algebra.TangentNakayama | 2 | 0 | 2 |
+| GRH.General.Algebra.UfdMultiplicative | 29 | 29 | 0 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 0 | 28 |
 | GRH.General.Analysis.FundamentalDomain | 11 | 0 | 11 |
 | GRH.General.Analysis.HolomorphicIntegral | 10 | 0 | 10 |
@@ -521,6 +524,7 @@ graph TD
 | GRH.General.LinearAlgebra.DetBound | 8 | 8 | 0 |
 | GRH.General.LinearAlgebra.ExpSurjective | 35 | 1 | 34 |
 | GRH.General.LinearAlgebra.ExtendColumns | 28 | 4 | 24 |
+| GRH.General.LinearAlgebra.FiniteFieldModules | 3 | 3 | 0 |
 | GRH.General.LinearAlgebra.HaarUnique | 45 | 8 | 37 |
 | GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
@@ -546,6 +550,7 @@ graph TD
 | GRH.General.NumberTheory.SplitArith | 1 | 1 | 0 |
 | GRH.General.NumberTheory.StableLattice | 9 | 0 | 9 |
 | GRH.General.NumberTheory.TotientPrimeMul | 6 | 6 | 0 |
+| GRH.General.NumberTheory.UnitRootPrimitive | 6 | 6 | 0 |
 | GRH.General.NumberTheory.UpsilonValues | 5 | 0 | 5 |
 | GRH.General.NumberTheory.Valuation | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
@@ -582,11 +587,17 @@ graph TD
 | GRH.Linear.Exterior | 187 | 181 | 6 |
 | GRH.Linear.Modules | 315 | 315 | 0 |
 | GRH.Linear.Tensor | 214 | 206 | 8 |
-| GRH.LocalGL.Cuspidal | 17 | 0 | 17 |
-| GRH.LocalGL.Green | 19 | 5 | 14 |
+| GRH.LocalGL.Cuspidal | 44 | 36 | 8 |
+| GRH.LocalGL.Green | 19 | 7 | 12 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
-| GRH.LocalGL.Hall | 29 | 16 | 13 |
+| GRH.LocalGL.Hall | 43 | 39 | 4 |
+| GRH.LocalGL.HallBlocks | 20 | 20 | 0 |
+| GRH.LocalGL.HallComm | 12 | 12 | 0 |
+| GRH.LocalGL.HallFlags | 17 | 17 | 0 |
+| GRH.LocalGL.HallMoebius | 18 | 18 | 0 |
+| GRH.LocalGL.HallRing | 27 | 27 | 0 |
 | GRH.LocalGL.Iwahori | 18 | 0 | 18 |
+| GRH.LocalGL.LabelCharExistence | 17 | 17 | 0 |
 | GRH.LocalGL.LabelIdempotents | 3 | 3 | 0 |
 | GRH.LocalGL.Labels | 29 | 14 | 15 |
 | GRH.LocalGL.PadicGL | 3 | 0 | 3 |
@@ -850,5 +861,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21149** | **17729** | **3420** |
+| **total** | **21346** | **17946** | **3400** |
 <!-- /blueprint-status -->
