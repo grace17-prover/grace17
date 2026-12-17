@@ -306,9 +306,10 @@ graph TD
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
 | GRH.Adelic.Adeles | 99 | 90 | 9 |
-| GRH.Adelic.Adeles.AdditiveCharDefs | 19 | 3 | 16 |
+| GRH.Adelic.Adeles.AdditiveCharDefs | 27 | 19 | 8 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
 | GRH.Adelic.Adeles.CoprimeValuation | 39 | 19 | 20 |
+| GRH.Adelic.Adeles.FinCharTrace | 23 | 23 | 0 |
 | GRH.Adelic.Adeles.FinitePlaceDensity | 11 | 0 | 11 |
 | GRH.Adelic.Adeles.IdeleHilbert90 | 12 | 0 | 12 |
 | GRH.Adelic.Adeles.LocalComponents | 32 | 15 | 17 |
@@ -345,7 +346,7 @@ graph TD
 | GRH.Adelic.Witt.SpaceOperations | 17 | 10 | 7 |
 | GRH.Adelic.Witt.tkL3abBlockDiag | 2 | 2 | 0 |
 | GRH.Adelic.Witt.tkL3agOrthonormal | 11 | 11 | 0 |
-| GRH.Adelic.Witt.tkL3ahProfinite | 5 | 3 | 2 |
+| GRH.Adelic.Witt.tkL3ahProfinite | 7 | 7 | 0 |
 | GRH.Algebra.CharacterExtension | 23 | 23 | 0 |
 | GRH.Algebra.Completion | 75 | 50 | 25 |
 | GRH.Algebra.Divisibility | 108 | 108 | 0 |
@@ -479,20 +480,18 @@ graph TD
 | GRH.General.Algebra.AdicRingHomExt | 25 | 0 | 25 |
 | GRH.General.Algebra.CountableModules | 11 | 11 | 0 |
 | GRH.General.Algebra.EmbeddingCount | 10 | 10 | 0 |
-| GRH.General.Algebra.FiniteSumSwap | 6 | 6 | 0 |
 | GRH.General.Algebra.FittingDuality | 30 | 0 | 30 |
 | GRH.General.Algebra.GeneralisedIndex | 13 | 0 | 13 |
 | GRH.General.Algebra.InertResidue | 5 | 0 | 5 |
 | GRH.General.Algebra.IntValued | 1 | 0 | 1 |
 | GRH.General.Algebra.PolyReduction | 8 | 8 | 0 |
-| GRH.General.Algebra.QuotientIsomorphism | 1 | 1 | 0 |
 | GRH.General.Algebra.RingActions | 16 | 0 | 16 |
 | GRH.General.Algebra.TangentNakayama | 2 | 0 | 2 |
-| GRH.General.Algebra.UfdMultiplicative | 29 | 29 | 0 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 0 | 28 |
 | GRH.General.Analysis.FundamentalDomain | 11 | 0 | 11 |
 | GRH.General.Analysis.HolomorphicIntegral | 10 | 0 | 10 |
 | GRH.General.Analysis.OstrowskiTaussky | 10 | 0 | 10 |
+| GRH.General.Analysis.RealComplexCast | 3 | 3 | 0 |
 | GRH.General.Analysis.ZpowSum | 8 | 0 | 8 |
 | GRH.General.Combinatorics.Average | 7 | 0 | 7 |
 | GRH.General.Combinatorics.Behrend | 1 | 1 | 0 |
@@ -518,6 +517,7 @@ graph TD
 | GRH.General.LinearAlgebra.AdelicRingDefs | 34 | 0 | 34 |
 | GRH.General.LinearAlgebra.BlockDeterminant | 96 | 96 | 0 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
+| GRH.General.LinearAlgebra.ComplementaryMinor | 10 | 10 | 0 |
 | GRH.General.LinearAlgebra.DetBound | 8 | 8 | 0 |
 | GRH.General.LinearAlgebra.ExpSurjective | 35 | 1 | 34 |
 | GRH.General.LinearAlgebra.ExtendColumns | 28 | 4 | 24 |
@@ -538,6 +538,7 @@ graph TD
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
+| GRH.General.NumberTheory.QuadCycloCoprimePlaces | 7 | 7 | 0 |
 | GRH.General.NumberTheory.QuadCyclotomicGalois | 45 | 45 | 0 |
 | GRH.General.NumberTheory.QuadField | 63 | 55 | 8 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
@@ -545,16 +546,17 @@ graph TD
 | GRH.General.NumberTheory.SplitArith | 1 | 1 | 0 |
 | GRH.General.NumberTheory.StableLattice | 9 | 0 | 9 |
 | GRH.General.NumberTheory.TotientPrimeMul | 6 | 6 | 0 |
-| GRH.General.NumberTheory.UnitRootPrimitive | 6 | 6 | 0 |
 | GRH.General.NumberTheory.UpsilonValues | 5 | 0 | 5 |
 | GRH.General.NumberTheory.Valuation | 12 | 0 | 12 |
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
 | GRH.General.PadicPlace | 5 | 2 | 3 |
 | GRH.General.Topology.FiniteProducts | 32 | 32 | 0 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
-| GRH.GLn.Branching | 37 | 31 | 6 |
+| GRH.GLn.Branching | 38 | 33 | 5 |
+| GRH.GLn.Commutant | 11 | 11 | 0 |
 | GRH.GLn.DetRegular | 22 | 22 | 0 |
 | GRH.GLn.Dual | 50 | 49 | 1 |
+| GRH.GLn.DualityMatrix | 87 | 87 | 0 |
 | GRH.GLn.FockAdjoint | 33 | 33 | 0 |
 | GRH.GLn.GramEval | 25 | 25 | 0 |
 | GRH.GLn.GramNorm | 4 | 4 | 0 |
@@ -580,16 +582,11 @@ graph TD
 | GRH.Linear.Exterior | 187 | 181 | 6 |
 | GRH.Linear.Modules | 315 | 315 | 0 |
 | GRH.Linear.Tensor | 214 | 206 | 8 |
-| GRH.LocalGL.Cuspidal | 24 | 13 | 11 |
-| GRH.LocalGL.Green | 19 | 7 | 12 |
+| GRH.LocalGL.Cuspidal | 17 | 0 | 17 |
+| GRH.LocalGL.Green | 19 | 5 | 14 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
-| GRH.LocalGL.Hall | 45 | 39 | 6 |
-| GRH.LocalGL.HallBlocks | 8 | 8 | 0 |
-| GRH.LocalGL.HallComm | 12 | 12 | 0 |
-| GRH.LocalGL.HallFlags | 17 | 17 | 0 |
-| GRH.LocalGL.HallRing | 27 | 27 | 0 |
+| GRH.LocalGL.Hall | 29 | 16 | 13 |
 | GRH.LocalGL.Iwahori | 18 | 0 | 18 |
-| GRH.LocalGL.LabelCharExistence | 17 | 17 | 0 |
 | GRH.LocalGL.LabelIdempotents | 3 | 3 | 0 |
 | GRH.LocalGL.Labels | 29 | 14 | 15 |
 | GRH.LocalGL.PadicGL | 3 | 0 | 3 |
@@ -763,7 +760,7 @@ graph TD
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
 | GRH.Proof.Seesaw.BesselGeneric | 35 | 35 | 0 |
-| GRH.Proof.Seesaw.CentralTranslate | 62 | 61 | 1 |
+| GRH.Proof.Seesaw.CentralTranslate | 62 | 62 | 0 |
 | GRH.Proof.Seesaw.ColumnLevel | 17 | 17 | 0 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 85 | 85 | 0 |
@@ -771,6 +768,8 @@ graph TD
 | GRH.Proof.Seesaw.LiftChains | 8 | 6 | 2 |
 | GRH.Proof.Seesaw.p1agLiftLinear | 18 | 17 | 1 |
 | GRH.Proof.Seesaw.p1ahHCParam | 33 | 33 | 0 |
+| GRH.Proof.Seesaw.p1aiChosenPlaces | 3 | 3 | 0 |
+| GRH.Proof.Seesaw.p1aiNeatLevel | 13 | 13 | 0 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
@@ -851,5 +850,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21127** | **17710** | **3417** |
+| **total** | **21149** | **17729** | **3420** |
 <!-- /blueprint-status -->
