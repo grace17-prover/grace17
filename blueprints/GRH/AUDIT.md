@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 53 entries.
+Generated from the New.grh audit of the blueprint status commit; 51 entries.
 
 ## GRH.Adelic
 
@@ -27,13 +27,12 @@ Generated from the New.grh audit of the blueprint status commit; 53 entries.
 ## GRH.General
 
 - sorry.GRH.General.Algebra.InertResidue.faithfulChar_injective.84.1
-- sorry.GRH.General.Groups.VirtualCharacters.IsCentralProj.conv_contracts.1480.1
 - sorry.GRH.General.PadicPlace.cpField.exists_ringHom_complex.97.1
 - sorry.GRH.General.PadicPlace.padicPlaces.of_closure.85.1
 
 ## GRH.LocalGL
 
-- sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists.695.1
+- sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists.811.1
 - sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.680.1
 - sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.691.2
 
@@ -48,10 +47,9 @@ Generated from the New.grh audit of the blueprint status commit; 53 entries.
 
 ## GRH.NumberField
 
-- sorry.GRH.NumberField.Discriminant.absoluteDifferent.dvd_of_mem_sq.780.1
-- sorry.GRH.NumberField.Discriminant.differentIdeal.tower.728.1
+- sorry.GRH.NumberField.Discriminant.differentIdeal.tower.742.1
 - sorry.GRH.NumberField.Discriminant.traceDual.fractional.415.1
-- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.conductor_mem_different.1207.1
+- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.conductor_mem_different.1208.1
 
 ## GRH.Proof.Columns
 
