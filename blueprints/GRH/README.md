@@ -532,7 +532,6 @@ graph TD
 | GRH.General.NumberTheory.FundamentalDomains | 2 | 0 | 2 |
 | GRH.General.NumberTheory.LocalProduct | 2 | 0 | 2 |
 | GRH.General.NumberTheory.ProcyclicImage | 1 | 0 | 1 |
-| GRH.General.NumberTheory.QuadCycloCoprimePlaces | 7 | 7 | 0 |
 | GRH.General.NumberTheory.QuadCyclotomicGalois | 45 | 45 | 0 |
 | GRH.General.NumberTheory.QuadField | 30 | 20 | 10 |
 | GRH.General.NumberTheory.QuadFieldSplitting | 12 | 0 | 12 |
@@ -601,21 +600,21 @@ graph TD
 | GRH.Matrix.Determinant | 168 | 165 | 3 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
-| GRH.Measure.Bochner | 239 | 214 | 25 |
-| GRH.Measure.ChangeOfVariables | 30 | 4 | 26 |
+| GRH.Measure.Bochner | 242 | 226 | 16 |
+| GRH.Measure.ChangeOfVariables | 32 | 7 | 25 |
 | GRH.Measure.Gaussian | 23 | 23 | 0 |
-| GRH.Measure.Haar | 56 | 3 | 53 |
-| GRH.Measure.Lebesgue | 192 | 163 | 29 |
-| GRH.Measure.LIntegral | 226 | 216 | 10 |
+| GRH.Measure.Haar | 67 | 24 | 43 |
+| GRH.Measure.Lebesgue | 200 | 178 | 22 |
+| GRH.Measure.LIntegral | 234 | 228 | 6 |
 | GRH.Measure.Product | 43 | 5 | 38 |
-| GRH.Measure.Spaces | 371 | 364 | 7 |
+| GRH.Measure.Spaces | 376 | 372 | 4 |
 | GRH.Measure.TkL2bSubstitution | 53 | 53 | 0 |
 | GRH.Measure.TkL2gExpSubstitution | 7 | 7 | 0 |
 | GRH.Measure.TkL2oInversion | 2 | 2 | 0 |
 | GRH.Measure.TkL2pParametric | 17 | 17 | 0 |
 | GRH.Measure.TkL2qSeries | 3 | 3 | 0 |
 | GRH.Measure.TkO2Rays | 11 | 11 | 0 |
-| GRH.Normed.Groups | 210 | 200 | 10 |
+| GRH.Normed.Groups | 214 | 207 | 7 |
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 90 | 78 | 12 |
@@ -751,7 +750,7 @@ graph TD
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
 | GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
 | GRH.Proof.Seesaw.BesselGeneric | 35 | 35 | 0 |
-| GRH.Proof.Seesaw.CentralTranslate | 62 | 62 | 0 |
+| GRH.Proof.Seesaw.CentralTranslate | 62 | 61 | 1 |
 | GRH.Proof.Seesaw.ColumnLevel | 17 | 17 | 0 |
 | GRH.Proof.Seesaw.GradingsOfY | 0 | 0 | 0 |
 | GRH.Proof.Seesaw.IndexTypes | 85 | 85 | 0 |
@@ -759,8 +758,6 @@ graph TD
 | GRH.Proof.Seesaw.LiftChains | 8 | 6 | 2 |
 | GRH.Proof.Seesaw.p1agLiftLinear | 18 | 17 | 1 |
 | GRH.Proof.Seesaw.p1ahHCParam | 33 | 33 | 0 |
-| GRH.Proof.Seesaw.p1aiChosenPlaces | 3 | 3 | 0 |
-| GRH.Proof.Seesaw.p1aiNeatLevel | 13 | 13 | 0 |
 | GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
@@ -842,5 +839,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **20901** | **17431** | **3470** |
+| **total** | **20919** | **17485** | **3434** |
 <!-- /blueprint-status -->
