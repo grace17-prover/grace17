@@ -44,3 +44,17 @@ Eleven AUDIT entries in the P2 area at the start of the pass. What each still ne
 
 Conclusion: no P2 entry closes in one pass; each needs a deep theorem (Green's theory, the PID structure theorem,
 lattice discreteness and cutoffs, hermitian class-number bounds, theta-lift equivariance, or the Rows/Filling chains).
+
+## Results of the pass
+
+- AUDIT entries in the P2 area: 12 sorry sites (11 theorems) at the start, 12 (11) at the end. None closed;
+  none added. The two rewirings above were made, checked (GRH.LocalGL.Labels checked with the labelIdem
+  rewiring) and reverted, since each adds as many open lemmas to the path as it removes or more.
+- Proved off the path, in the P2 modules: `frobeniusPow.fixed_iff` and `polyAlgebraRootSet.frobenius_orbit`
+  (GRH.LocalGL.Green, 12 → 10 admitted), through the new module GRH.General.Algebra.FrobeniusFixed (nothing
+  admitted): for a root x of an irreducible P over a finite field k with q elements, x^(q^m) = x iff deg P ∣ m;
+  the q^i-th powers of x are roots; the orbit {x^(q^i) : i < deg P} has deg P distinct elements and is the
+  whole root set; every root is simple. These are the Frobenius-orbit facts `greenTau.eq` will use.
+- Admitted theorems per module (check --json admitted field): Green 10, Labels 16, Hall 2, p2zNormSq 1,
+  tkE2MonomialVector 1, RowVolume 4, LiftVolumeHeight 1, tkE2VolumeHeights 1, tkAShortTools 1,
+  FillingTheorem 1, PoincareSeries 3.
