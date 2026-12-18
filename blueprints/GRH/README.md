@@ -428,7 +428,7 @@ graph TD
 | GRH.ClassField.tkL3zHilbert90 | 9 | 9 | 0 |
 | GRH.CM.CurveTheta | 15 | 0 | 15 |
 | GRH.CM.FormalGroup | 6 | 0 | 6 |
-| GRH.CM.Lattice | 19 | 7 | 12 |
+| GRH.CM.Lattice | 19 | 10 | 9 |
 | GRH.CM.LocalHeight | 11 | 0 | 11 |
 | GRH.CM.MainTheorem | 4 | 0 | 4 |
 | GRH.CM.Reciprocity | 2 | 0 | 2 |
@@ -499,6 +499,7 @@ graph TD
 | GRH.General.Combinatorics.Average | 7 | 0 | 7 |
 | GRH.General.Combinatorics.Behrend | 1 | 1 | 0 |
 | GRH.General.Combinatorics.BehrendSphere | 36 | 36 | 0 |
+| GRH.General.Combinatorics.IncreasingMaps | 3 | 3 | 0 |
 | GRH.General.Geometry.ConstantFunctions | 3 | 0 | 3 |
 | GRH.General.Geometry.Lefschetz | 7 | 0 | 7 |
 | GRH.General.Geometry.LocalTerms | 6 | 0 | 6 |
@@ -559,6 +560,7 @@ graph TD
 | GRH.General.Topology.FiniteProducts | 32 | 32 | 0 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
 | GRH.GLn.Branching | 37 | 36 | 1 |
+| GRH.GLn.BranchingSpan | 48 | 48 | 0 |
 | GRH.GLn.Commutant | 11 | 11 | 0 |
 | GRH.GLn.DetRegular | 22 | 22 | 0 |
 | GRH.GLn.Dual | 50 | 49 | 1 |
@@ -574,7 +576,7 @@ graph TD
 | GRH.GLn.PlaceSplit | 129 | 129 | 0 |
 | GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 243 | 235 | 8 |
+| GRH.GLn.SchurModule | 293 | 288 | 5 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.TopMonomial | 25 | 25 | 0 |
 | GRH.GLn.TopSpan | 26 | 26 | 0 |
@@ -839,7 +841,7 @@ graph TD
 | GRH.Topology.Units | 35 | 35 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
 | GRH.Weil.AdelePatch | 5 | 5 | 0 |
-| GRH.Weil.Construction | 70 | 23 | 47 |
+| GRH.Weil.Construction | 70 | 28 | 42 |
 | GRH.Weil.Construction.FiniteHeisenberg | 11 | 0 | 11 |
 | GRH.Weil.Construction.Local | 28 | 13 | 15 |
 | GRH.Weil.Construction.ModelLaws | 2 | 0 | 2 |
@@ -849,7 +851,7 @@ graph TD
 | GRH.Weil.DualPair.Lift | 15 | 7 | 8 |
 | GRH.Weil.DualPair.PairSplitting | 24 | 11 | 13 |
 | GRH.Weil.DualPair.PairSumNegation | 11 | 0 | 11 |
-| GRH.Weil.Fock | 33 | 7 | 26 |
+| GRH.Weil.Fock | 35 | 11 | 24 |
 | GRH.Weil.GaussSum.ShearInvariance | 16 | 0 | 16 |
 | GRH.Weil.MixedModel.AdelicSum | 16 | 0 | 16 |
 | GRH.Weil.MixedModel.NameWeilAction | 23 | 6 | 17 |
@@ -864,5 +866,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21778** | **18463** | **3315** |
+| **total** | **21881** | **18579** | **3302** |
 <!-- /blueprint-status -->
