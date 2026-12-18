@@ -320,7 +320,7 @@ graph TD
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
 | GRH.Adelic.CuspForms.ClassReps | 20 | 10 | 10 |
 | GRH.Adelic.CuspForms.Definite | 22 | 12 | 10 |
-| GRH.Adelic.CuspForms.DeltaForms | 9 | 0 | 9 |
+| GRH.Adelic.CuspForms.DeltaForms | 9 | 1 | 8 |
 | GRH.Adelic.CuspForms.LevelForms | 7 | 0 | 7 |
 | GRH.Adelic.CuspForms.Petersson | 13 | 0 | 13 |
 | GRH.Adelic.CuspForms.RealConvolution | 8 | 0 | 8 |
@@ -335,7 +335,7 @@ graph TD
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
 | GRH.Adelic.QuotientMeasure.Unimodular | 19 | 0 | 19 |
-| GRH.Adelic.Reduction.Defs | 28 | 23 | 5 |
+| GRH.Adelic.Reduction.Defs | 65 | 61 | 4 |
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
 | GRH.Adelic.Reduction.MinkowskiSecond | 17 | 0 | 17 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
@@ -413,13 +413,13 @@ graph TD
 | GRH.ClassField.Cohomology | 21 | 1 | 20 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
-| GRH.ClassField.HeckeCharacter | 150 | 136 | 14 |
+| GRH.ClassField.HeckeCharacter | 150 | 137 | 13 |
 | GRH.ClassField.HeckeL | 24 | 0 | 24 |
 | GRH.ClassField.Ideles | 118 | 93 | 25 |
 | GRH.ClassField.LocalArtin | 18 | 0 | 18 |
 | GRH.ClassField.LocalDuality | 16 | 0 | 16 |
 | GRH.ClassField.Places | 25 | 0 | 25 |
-| GRH.ClassField.SplittingChar | 66 | 45 | 21 |
+| GRH.ClassField.SplittingChar | 80 | 67 | 13 |
 | GRH.ClassField.TameCharacters | 6 | 0 | 6 |
 | GRH.ClassField.tkL3abNormUnits | 5 | 5 | 0 |
 | GRH.ClassField.tkL3acLocalNorm | 21 | 21 | 0 |
@@ -443,7 +443,7 @@ graph TD
 | GRH.Cyclotomy.Fields | 43 | 39 | 4 |
 | GRH.Cyclotomy.RootsOfUnity | 110 | 109 | 1 |
 | GRH.DirichletCharacter | 188 | 188 | 0 |
-| GRH.DiscreteSeries.Basic | 10 | 0 | 10 |
+| GRH.DiscreteSeries.Basic | 10 | 2 | 8 |
 | GRH.DiscreteSeries.CayleyMeasure | 11 | 0 | 11 |
 | GRH.DiscreteSeries.Character | 13 | 0 | 13 |
 | GRH.DiscreteSeries.CuspKernel | 19 | 0 | 19 |
@@ -452,7 +452,7 @@ graph TD
 | GRH.DiscreteSeries.JointHarmonic | 184 | 175 | 9 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
 | GRH.DiscreteSeries.RegularRep | 7 | 0 | 7 |
-| GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
+| GRH.DiscreteSeries.Representation | 5 | 1 | 4 |
 | GRH.DiscreteSeries.RightDerivatives | 8 | 0 | 8 |
 | GRH.DiscreteSeries.Rigidity | 25 | 5 | 20 |
 | GRH.DiscreteSeries.Theta | 5 | 0 | 5 |
@@ -533,6 +533,7 @@ graph TD
 | GRH.General.LinearAlgebra.UnitaryDensity | 69 | 69 | 0 |
 | GRH.General.Measure.CutoffUnfolding | 45 | 45 | 0 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
+| GRH.General.Measure.PiBorel | 20 | 20 | 0 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
@@ -558,6 +559,7 @@ graph TD
 | GRH.General.PadicPlace | 5 | 2 | 3 |
 | GRH.General.Topology.FiniteProducts | 32 | 32 | 0 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
+| GRH.General.Topology.SecondCountable | 9 | 9 | 0 |
 | GRH.GLn.Branching | 37 | 36 | 1 |
 | GRH.GLn.Commutant | 11 | 11 | 0 |
 | GRH.GLn.DetRegular | 22 | 22 | 0 |
@@ -825,14 +827,15 @@ graph TD
 | GRH.SiegelWeil.MassRatio | 1 | 0 | 1 |
 | GRH.SpecialFunctions.More | 124 | 119 | 5 |
 | GRH.Statements | 7 | 6 | 1 |
-| GRH.Topology.Compactness | 101 | 94 | 7 |
+| GRH.Topology.Compactness | 109 | 108 | 1 |
 | GRH.Topology.Density | 6 | 6 | 0 |
 | GRH.Topology.Filters | 117 | 117 | 0 |
-| GRH.Topology.Groups | 83 | 62 | 21 |
+| GRH.Topology.Groups | 85 | 82 | 3 |
 | GRH.Topology.Induced | 6 | 6 | 0 |
 | GRH.Topology.MatrixMaps | 37 | 37 | 0 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
-| GRH.Topology.Subspaces | 10 | 10 | 0 |
+| GRH.Topology.RealNaturals | 3 | 3 | 0 |
+| GRH.Topology.Subspaces | 12 | 12 | 0 |
 | GRH.Topology.Sums | 138 | 137 | 1 |
 | GRH.Topology.tkL3abDiscreteFinite | 8 | 8 | 0 |
 | GRH.Topology.Tychonoff | 12 | 12 | 0 |
@@ -864,5 +867,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21778** | **18463** | **3315** |
+| **total** | **21873** | **18596** | **3277** |
 <!-- /blueprint-status -->
