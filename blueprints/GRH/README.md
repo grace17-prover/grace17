@@ -593,10 +593,10 @@ graph TD
 | GRH.Linear.Modules | 315 | 315 | 0 |
 | GRH.Linear.Tensor | 214 | 206 | 8 |
 | GRH.LocalGL.Concentrated | 2 | 2 | 0 |
-| GRH.LocalGL.Cuspidal | 43 | 36 | 7 |
+| GRH.LocalGL.Cuspidal | 45 | 38 | 7 |
 | GRH.LocalGL.Green | 19 | 7 | 12 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
-| GRH.LocalGL.Hall | 42 | 39 | 3 |
+| GRH.LocalGL.Hall | 41 | 39 | 2 |
 | GRH.LocalGL.HallBlocks | 20 | 20 | 0 |
 | GRH.LocalGL.HallComm | 12 | 12 | 0 |
 | GRH.LocalGL.HallFlags | 17 | 17 | 0 |
@@ -608,6 +608,7 @@ graph TD
 | GRH.LocalGL.Labels | 29 | 14 | 15 |
 | GRH.LocalGL.Mackey | 58 | 58 | 0 |
 | GRH.LocalGL.PadicGL | 3 | 0 | 3 |
+| GRH.LocalGL.Reciprocity | 76 | 76 | 0 |
 | GRH.LocalGL.Shintani | 22 | 0 | 22 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
 | GRH.Log | 108 | 108 | 0 |
@@ -735,7 +736,7 @@ graph TD
 | GRH.Proof.Endgame.ShortAndEnough | 92 | 92 | 0 |
 | GRH.Proof.Endgame.tkA2Padic | 8 | 8 | 0 |
 | GRH.Proof.Endgame.tkA2Totient | 5 | 5 | 0 |
-| GRH.Proof.Endgame.tkAShortTools | 34 | 33 | 1 |
+| GRH.Proof.Endgame.tkAShortTools | 35 | 34 | 1 |
 | GRH.Proof.Endgame.tkE2Glue | 0 | 0 | 0 |
 | GRH.Proof.Endgame.tkE2ShortGlue | 0 | 0 | 0 |
 | GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
@@ -869,5 +870,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21889** | **18581** | **3308** |
+| **total** | **21967** | **18660** | **3307** |
 <!-- /blueprint-status -->
