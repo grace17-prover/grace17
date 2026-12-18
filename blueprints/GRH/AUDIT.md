@@ -1,11 +1,11 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 51 entries.
+Generated from the New.grh audit of the blueprint status commit; 49 entries.
 
 ## GRH.Adelic
 
 - sorry.GRH.Adelic.QuotientMeasure.ratPointsFin.finite_classes.6757.1
-- sorry.GRH.Adelic.Reduction.Defs.formSpace.inner_product.236.1
+- sorry.GRH.Adelic.Reduction.Defs.formSpace.inner_product.2065.1
 
 ## GRH.CM
 
@@ -17,7 +17,7 @@ Generated from the New.grh audit of the blueprint status commit; 51 entries.
 
 ## GRH.GLn
 
-- sorry.GRH.GLn.Branching.branchingMatrix.exists.2943.1
+- sorry.GRH.GLn.Branching.branchingMatrix.exists.2972.1
 - sorry.GRH.GLn.SchurModule.l4ab.semi.top_standard.4143.1
 
 ## GRH.GaloisRep
@@ -36,19 +36,14 @@ Generated from the New.grh audit of the blueprint status commit; 51 entries.
 - sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.680.1
 - sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.691.2
 
-## GRH.Matrix
-
-- sorry.GRH.Matrix.Determinant.linearTrace.exists.5223.1
-- sorry.GRH.Matrix.Determinant.linearTrace.unique.5225.1
-
 ## GRH.Measure
 
 - sorry.GRH.Measure.Haar.RegularHaarMeasure.exists.560.1
 
 ## GRH.NumberField
 
-- sorry.GRH.NumberField.Discriminant.differentIdeal.tower.742.1
-- sorry.GRH.NumberField.Discriminant.traceDual.fractional.415.1
+- sorry.GRH.NumberField.Discriminant.algebraTrace.integral.980.1
+- sorry.GRH.NumberField.Discriminant.differentIdeal.tower.1606.1
 - sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.conductor_mem_different.1208.1
 
 ## GRH.Proof.Columns
