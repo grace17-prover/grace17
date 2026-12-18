@@ -16,4 +16,31 @@ Eleven AUDIT entries in the P2 area at the start of the pass. What each still ne
 | Filling `p2v.fillingClassUnip0.discrete` | countability done; needs discreteness of ratToInf(𝖴⁰_c) in ∏_v G₁ and a countable measurable cover meeting each orbit at most once (Lindelöf, cutoff count). | large |
 | Endgame `p2f.columnForms.span_short` | span_isShort_eq_top at the columns: classAut_columnLevel_eq_bot, cycloConductor_mem_different, sum_height_mul_kappa_le, le_of_hasLogBound. | large |
 
-Plan: close `p2ab.labelCharLaws.exists` by the rewiring above.
+## Findings of this pass
+
+- `p2ab.labelCharLaws.exists`: the rewiring through `p2ad.labelCharLaws.exists_of_green` was made and audited, then reverted.
+  The audit of exists_of_green shows two admitted leaves that are not on the New.grh path today:
+  `GRH.LocalGL.Hall.hallFunctions.transpose` (a matrix is similar to its transpose; the source uses Mathlib's
+  structure theorem for torsion modules over a PID, `equiv_directSum_of_isTorsion`, which the blueprint does not have)
+  and `GRH.LocalGL.Green.greenTau.cuspidal` (only its first conjunct, τ_P ∈ Hall k, is used; it needs `greenTau.eq`,
+  i.e. that rankPart_d C_θ does not depend on the root, which for d ≥ 3 is the vanishing of the cuspidal character
+  off the elliptic classes: Green's theory). Closing p2ab this way adds two entries for one.
+- `labelIdem.orthogonal`: `p2acL.labelIdem.orthogonal_of_irreducible` (GRH.LocalGL.LabelIdempotents) proves it from
+  `IsLabel.irreducible_character` and `rankInner.labelChar`; `IsIrrChar.idempotent` and `IsIrrChar.orthogonal`
+  audit complete. Wiring it (tried, reverted) trades the two in-proof steps for those two Green's-theorem lemmas,
+  an open split, so it was not kept. Neither lemma follows from the other with what is proved
+  (e_c² = e_c needs Ξ_c = ±χ irreducible, which needs Ξ_c to be a virtual character; e_c e_d = 0 needs Ξ_c ≠ Ξ_d).
+- `p2v.fillingClassUnip0.discrete`: the measurable family O must be partial transversals of the left action of
+  Γ = ratToInf(𝖴⁰_c); without the discreteness of Γ no such family exists, so the step needs the lattice argument of
+  `finite_classUnip_inter_compact` (E discrete in its adeles, `isCovolOneLattice_ratAdeles.finite_preimage`) and the
+  general `hasCutoff_count`.
+- `p2z.classCount_groupOrder_le`: `ratPointsFin.finite_classes` (on the path) gives finiteness only; the bound needs
+  the quantitative class count `card_classes_le` (shortBasisConst, Minkowski's second theorem for hermitian lattices)
+  and `principalLevel.index_le` (admitted, off the path).
+- Off the path but wrong as stated: `normDetSq.eq_of_basis` (Proof/Rows/RowVolume.g17:60) has no premise that u is
+  linear or that inner2 is an inner product; for U = ℂ, the orthonormal bases (1) and (i), inner2 the standard
+  product and u with u(1) = 0, u(i) = 1, the Gram determinants are 0 and 1, so normDetSq = ⋃{0, 1} differs from one
+  of them. The source has these through the types of u : U →ₗ[ℂ] V of inner-product spaces.
+
+Conclusion: no P2 entry closes in one pass; each needs a deep theorem (Green's theory, the PID structure theorem,
+lattice discreteness and cutoffs, hermitian class-number bounds, theta-lift equivariance, or the Rows/Filling chains).
