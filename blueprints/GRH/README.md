@@ -524,6 +524,7 @@ graph TD
 | GRH.General.LinearAlgebra.DetBound | 8 | 8 | 0 |
 | GRH.General.LinearAlgebra.ExpSurjective | 35 | 1 | 34 |
 | GRH.General.LinearAlgebra.ExtendColumns | 28 | 4 | 24 |
+| GRH.General.LinearAlgebra.FiniteFieldModules | 3 | 3 | 0 |
 | GRH.General.LinearAlgebra.HaarUnique | 45 | 8 | 37 |
 | GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
@@ -590,13 +591,14 @@ graph TD
 | GRH.Linear.Exterior | 187 | 181 | 6 |
 | GRH.Linear.Modules | 315 | 315 | 0 |
 | GRH.Linear.Tensor | 214 | 206 | 8 |
-| GRH.LocalGL.Cuspidal | 24 | 13 | 11 |
+| GRH.LocalGL.Cuspidal | 44 | 36 | 8 |
 | GRH.LocalGL.Green | 19 | 7 | 12 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
-| GRH.LocalGL.Hall | 45 | 39 | 6 |
-| GRH.LocalGL.HallBlocks | 8 | 8 | 0 |
+| GRH.LocalGL.Hall | 43 | 39 | 4 |
+| GRH.LocalGL.HallBlocks | 20 | 20 | 0 |
 | GRH.LocalGL.HallComm | 12 | 12 | 0 |
 | GRH.LocalGL.HallFlags | 17 | 17 | 0 |
+| GRH.LocalGL.HallMoebius | 18 | 18 | 0 |
 | GRH.LocalGL.HallRing | 27 | 27 | 0 |
 | GRH.LocalGL.Iwahori | 18 | 0 | 18 |
 | GRH.LocalGL.LabelCharExistence | 17 | 17 | 0 |
@@ -864,5 +866,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21778** | **18463** | **3315** |
+| **total** | **21829** | **18519** | **3310** |
 <!-- /blueprint-status -->
