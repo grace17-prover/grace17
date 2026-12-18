@@ -480,6 +480,7 @@ graph TD
 | GRH.Gamma | 229 | 229 | 0 |
 | GRH.General.Algebra.AdicRingHomExt | 25 | 0 | 25 |
 | GRH.General.Algebra.CountableModules | 11 | 11 | 0 |
+| GRH.General.Algebra.CountableSpectrum | 6 | 6 | 0 |
 | GRH.General.Algebra.EmbeddingCount | 10 | 10 | 0 |
 | GRH.General.Algebra.FiniteSumSwap | 6 | 6 | 0 |
 | GRH.General.Algebra.FittingDuality | 30 | 0 | 30 |
@@ -539,10 +540,13 @@ graph TD
 | GRH.General.LinearAlgebra.UnitaryDensity | 69 | 69 | 0 |
 | GRH.General.LinearAlgebra.WeightNorms | 15 | 15 | 0 |
 | GRH.General.Measure.CutoffUnfolding | 45 | 45 | 0 |
+| GRH.General.Measure.DiscreteCutoff | 2 | 2 | 0 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
+| GRH.General.Measure.MapInvariant | 1 | 1 | 0 |
 | GRH.General.Measure.PiBorel | 20 | 20 | 0 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
+| GRH.General.Measure.ProductInvariant | 6 | 6 | 0 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
 | GRH.General.NumberTheory.ArithFrobenius | 36 | 36 | 0 |
 | GRH.General.NumberTheory.ClassPigeonhole | 7 | 7 | 0 |
@@ -566,7 +570,9 @@ graph TD
 | GRH.General.PadicPlace | 5 | 2 | 3 |
 | GRH.General.Topology.FiniteProducts | 32 | 32 | 0 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
+| GRH.General.Topology.MetricSecondCountable | 5 | 5 | 0 |
 | GRH.General.Topology.SecondCountable | 9 | 9 | 0 |
+| GRH.General.Topology.SecondCountableProducts | 32 | 32 | 0 |
 | GRH.GLn.Branching | 37 | 36 | 1 |
 | GRH.GLn.BranchingSpan | 48 | 48 | 0 |
 | GRH.GLn.Commutant | 11 | 11 | 0 |
@@ -798,7 +804,8 @@ graph TD
 | GRH.Proof.Seesaw.p1ahHCParam | 33 | 33 | 0 |
 | GRH.Proof.Seesaw.p1aiChosenPlaces | 3 | 3 | 0 |
 | GRH.Proof.Seesaw.p1aiNeatLevel | 13 | 13 | 0 |
-| GRH.Proof.Seesaw.RowLifts | 11 | 10 | 1 |
+| GRH.Proof.Seesaw.p1amSecondCountable | 9 | 9 | 0 |
+| GRH.Proof.Seesaw.RowLifts | 12 | 11 | 1 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
 | GRH.Proof.Seesaw.tkE2LiftTyping | 12 | 12 | 0 |
@@ -828,10 +835,10 @@ graph TD
 | GRH.Shimura.GroupSchemes | 35 | 13 | 22 |
 | GRH.Shimura.IntegralModel | 19 | 10 | 9 |
 | GRH.Shimura.Model | 28 | 20 | 8 |
-| GRH.Shimura.NeatLevel | 32 | 19 | 13 |
+| GRH.Shimura.NeatLevel | 34 | 26 | 8 |
 | GRH.Shimura.NormalGeneration | 12 | 0 | 12 |
-| GRH.Shimura.PEL | 67 | 45 | 22 |
-| GRH.Shimura.ThetaCoords | 22 | 2 | 20 |
+| GRH.Shimura.PEL | 69 | 49 | 20 |
+| GRH.Shimura.ThetaCoords | 22 | 4 | 18 |
 | GRH.Shimura.ThetaFunctions | 45 | 10 | 35 |
 | GRH.Shimura.ThetaTorus | 23 | 6 | 17 |
 | GRH.Shimura.TorusModels | 27 | 14 | 13 |
@@ -878,5 +885,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22180** | **18925** | **3255** |
+| **total** | **22246** | **19000** | **3246** |
 <!-- /blueprint-status -->
