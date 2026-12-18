@@ -305,7 +305,7 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 99 | 91 | 8 |
+| GRH.Adelic.Adeles | 99 | 92 | 7 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 73 | 70 | 3 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
 | GRH.Adelic.Adeles.CoprimeValuation | 39 | 19 | 20 |
@@ -335,14 +335,13 @@ graph TD
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
 | GRH.Adelic.QuotientMeasure.Unimodular | 19 | 0 | 19 |
-| GRH.Adelic.Reduction.Defs | 28 | 23 | 5 |
-| GRH.Adelic.Reduction.FormIntegrands | 33 | 33 | 0 |
+| GRH.Adelic.Reduction.Defs | 65 | 61 | 4 |
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
-| GRH.Adelic.Reduction.MinkowskiSecond | 17 | 0 | 17 |
+| GRH.Adelic.Reduction.MinkowskiSecond | 17 | 1 | 16 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
 | GRH.Adelic.Unitary.CongruenceLevel | 55 | 41 | 14 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
-| GRH.Adelic.Unitary.SpaceDefs | 52 | 44 | 8 |
+| GRH.Adelic.Unitary.SpaceDefs | 52 | 46 | 6 |
 | GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
 | GRH.Adelic.Witt.SpaceOperations | 17 | 10 | 7 |
 | GRH.Adelic.Witt.tkL3abBlockDiag | 2 | 2 | 0 |
@@ -453,12 +452,12 @@ graph TD
 | GRH.DiscreteSeries.JointHarmonic | 184 | 175 | 9 |
 | GRH.DiscreteSeries.KernelFixes | 9 | 0 | 9 |
 | GRH.DiscreteSeries.RegularRep | 7 | 0 | 7 |
-| GRH.DiscreteSeries.Representation | 5 | 0 | 5 |
-| GRH.DiscreteSeries.RightDerivatives | 8 | 0 | 8 |
+| GRH.DiscreteSeries.Representation | 11 | 9 | 2 |
+| GRH.DiscreteSeries.RightDerivatives | 8 | 2 | 6 |
 | GRH.DiscreteSeries.Rigidity | 25 | 5 | 20 |
 | GRH.DiscreteSeries.Theta | 5 | 0 | 5 |
 | GRH.DiscreteSeries.tkL3aaDetDerivation | 32 | 32 | 0 |
-| GRH.DiscreteSeries.Unitary | 15 | 5 | 10 |
+| GRH.DiscreteSeries.Unitary | 22 | 17 | 5 |
 | GRH.DiscreteSeries.WeylTrace | 1 | 0 | 1 |
 | GRH.EulerMaclaurin | 51 | 51 | 0 |
 | GRH.Exp | 217 | 217 | 0 |
@@ -839,15 +838,16 @@ graph TD
 | GRH.SiegelWeil.MassRatio | 1 | 0 | 1 |
 | GRH.SpecialFunctions.More | 124 | 119 | 5 |
 | GRH.Statements | 7 | 6 | 1 |
-| GRH.Topology.Compactness | 101 | 94 | 7 |
+| GRH.Topology.Compactness | 118 | 118 | 0 |
 | GRH.Topology.Density | 6 | 6 | 0 |
 | GRH.Topology.Filters | 117 | 117 | 0 |
-| GRH.Topology.Groups | 83 | 62 | 21 |
+| GRH.Topology.Groups | 87 | 87 | 0 |
 | GRH.Topology.Induced | 6 | 6 | 0 |
 | GRH.Topology.MatrixMaps | 37 | 37 | 0 |
 | GRH.Topology.ProductMaps | 2 | 2 | 0 |
-| GRH.Topology.Subspaces | 10 | 10 | 0 |
-| GRH.Topology.Sums | 138 | 137 | 1 |
+| GRH.Topology.RealNaturals | 3 | 3 | 0 |
+| GRH.Topology.Subspaces | 12 | 12 | 0 |
+| GRH.Topology.Sums | 149 | 149 | 0 |
 | GRH.Topology.tkL3abDiscreteFinite | 8 | 8 | 0 |
 | GRH.Topology.Tychonoff | 12 | 12 | 0 |
 | GRH.Topology.Units | 35 | 35 | 0 |
@@ -878,5 +878,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22180** | **18925** | **3255** |
+| **total** | **22234** | **19023** | **3211** |
 <!-- /blueprint-status -->
