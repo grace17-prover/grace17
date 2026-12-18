@@ -16,3 +16,36 @@ Admitted on the New.grh path in L4 at the start of the pass: 8 (AUDIT.md).
 No entry is a leaf that closes without new theory; every one needs at
 least one large admitted input that is not yet on the path, so closing
 one by citing those inputs would break the net rule (adds ≥ 1 entry).
+
+## Work done in pass l4am (off the New.grh path, toward vacuumFn.vacuum)
+
+Proved (no new admitted lemma):
+- GRH.General.Topology.CoordinateGroup (new): l4am.coordinateModule.topological_group
+  (Rⁿ with the product topology is a topological group, R a topological ring) and
+  l4am.groupFiniteSum.continuous (finite groupFiniteSum of continuous maps is continuous).
+- GRH.Weil.Unramified: psiZero.abs, semichar.abs, finBeta.heisenberg (with
+  l4am.finVectorGroup.facts, l4am.psiZero.of_star_fixed, l4am.finBeta.continuous).
+- GRH.Weil.Construction.FiniteHeisenberg: stdLattice.compact_open.
+- GRH.Weil.Construction.Local: compUpTo.linear.
+- GRH.Weil.RealData: realVec.realCoord_add.
+
+Moves: l4al.finChar.abs (VacuumBasic → Unramified); finVecAdd, l4al.finVecAdd.apply,
+l4al.finBeta.apply, l4al.finDot.add_left/add_right/star, l4al.psiZero.add,
+l4al.psiZero.complex, halfAdele.star (FiniteHeisenberg → Unramified).
+
+## Route to close vacuumFn.vacuum (next passes)
+
+IsVacuum(𝔸ⁿ, vacuumMeasure, β_s, e) clauses:
+1. HaarSetting(𝔸ⁿ, vacuumMeasure): AbelianGroup + LocallyCompactGroup via
+   l4am.coordinateModule.topological_group with TopologicalRing(cmAdeleRing, cmAdeleSpace)
+   (tkL3aj.cmAdeleSpace.topological in Adelic/Unitary/SpaceDefs, not in Unramified's import
+   closure: Unramified is at three imports, so route it through CoordinateGroup or a prelude);
+   LocallyCompact by tkL3aj.piSpace.locally_compact; SecondCountable; HaarMeasure of the ⋃
+   needs RegularHaarMeasure.exists (on path) and RegularHaarMeasure.unique (admitted, off path:
+   adds one entry) plus 0 < ∫|e|² < ∞.
+2. HeisenbergDatum: adelicBeta.heisenberg — as finBeta.heisenberg plus the infinite part
+   (an adeleChar additivity lemma from tkL3ak.circleExp.add and finChar.add, β(x,x)=1 from
+   adeleChar.half, continuity via adeleCharMap of finChar.continuous).
+3. continuity, integrability and the twisted convolution identity of e: through the orthogonal
+   sum (RealData.g17:102) of realVac.vacuum (Fock.g17:123) and finVac.vacuum (Projections.g17:273);
+   both admitted off path, so this step trades one entry for at least three unless those close.
