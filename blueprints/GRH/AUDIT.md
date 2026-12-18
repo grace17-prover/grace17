@@ -1,11 +1,11 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 49 entries.
+Generated from the New.grh audit of the blueprint status commit; 47 entries.
 
 ## GRH.Adelic
 
 - sorry.GRH.Adelic.QuotientMeasure.ratPointsFin.finite_classes.6757.1
-- sorry.GRH.Adelic.Reduction.Defs.formSpace.inner_product.2065.1
+- sorry.GRH.Adelic.Reduction.Defs.formSpace.inner_product.2070.1
 
 ## GRH.CM
 
@@ -13,7 +13,7 @@ Generated from the New.grh audit of the blueprint status commit; 49 entries.
 
 ## GRH.ClassField
 
-- sorry.GRH.ClassField.SplittingChar.principalIdele.mul_norm_one.prod_pos.1928.1
+- sorry.GRH.ClassField.SplittingChar.principalIdele.mul_norm_one.prod_pos.2202.1
 
 ## GRH.GLn
 
@@ -42,8 +42,6 @@ Generated from the New.grh audit of the blueprint status commit; 49 entries.
 
 ## GRH.NumberField
 
-- sorry.GRH.NumberField.Discriminant.algebraTrace.integral.980.1
-- sorry.GRH.NumberField.Discriminant.differentIdeal.tower.1606.1
 - sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.conductor_mem_different.1208.1
 
 ## GRH.Proof.Columns
@@ -82,7 +80,7 @@ Generated from the New.grh audit of the blueprint status commit; 49 entries.
 
 - sorry.GRH.Proof.Seesaw.LiftChains.iotaValue.mem_levelForms.331.1
 - sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
-- sorry.GRH.Proof.Seesaw.RowLifts.spaceQuotIntegral.eq_of_cutoff.106.1
+- sorry.GRH.Proof.Seesaw.RowLifts.spaceHaar.left_invariant.243.1
 - sorry.GRH.Proof.Seesaw.p1agLiftLinear.p1ag.datumY.isArrow.57.1
 
 ## GRH.Proof.Selmer
@@ -98,7 +96,7 @@ Generated from the New.grh audit of the blueprint status commit; 49 entries.
 
 ## GRH.Shimura
 
-- sorry.GRH.Shimura.NeatLevel.classAut.eq_bot.854.1
+- sorry.GRH.Shimura.NeatLevel.classAut.eq_bot.1817.1
 
 ## GRH.Weil
 
