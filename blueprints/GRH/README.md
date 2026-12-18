@@ -524,11 +524,13 @@ graph TD
 | GRH.General.LinearAlgebra.DetBound | 8 | 8 | 0 |
 | GRH.General.LinearAlgebra.ExpSurjective | 35 | 1 | 34 |
 | GRH.General.LinearAlgebra.ExtendColumns | 28 | 4 | 24 |
+| GRH.General.LinearAlgebra.FiniteFieldModules | 3 | 3 | 0 |
 | GRH.General.LinearAlgebra.HaarUnique | 45 | 8 | 37 |
 | GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
 | GRH.General.LinearAlgebra.PairBasis | 10 | 10 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
+| GRH.General.LinearAlgebra.QuotientSection | 2 | 2 | 0 |
 | GRH.General.LinearAlgebra.RestrictScalars | 58 | 58 | 0 |
 | GRH.General.LinearAlgebra.UnitaryDensity | 69 | 69 | 0 |
 | GRH.General.Measure.CutoffUnfolding | 45 | 45 | 0 |
@@ -590,18 +592,21 @@ graph TD
 | GRH.Linear.Exterior | 187 | 181 | 6 |
 | GRH.Linear.Modules | 315 | 315 | 0 |
 | GRH.Linear.Tensor | 214 | 206 | 8 |
-| GRH.LocalGL.Cuspidal | 24 | 13 | 11 |
+| GRH.LocalGL.Concentrated | 2 | 2 | 0 |
+| GRH.LocalGL.Cuspidal | 43 | 36 | 7 |
 | GRH.LocalGL.Green | 19 | 7 | 12 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
-| GRH.LocalGL.Hall | 45 | 39 | 6 |
-| GRH.LocalGL.HallBlocks | 8 | 8 | 0 |
+| GRH.LocalGL.Hall | 42 | 39 | 3 |
+| GRH.LocalGL.HallBlocks | 20 | 20 | 0 |
 | GRH.LocalGL.HallComm | 12 | 12 | 0 |
 | GRH.LocalGL.HallFlags | 17 | 17 | 0 |
+| GRH.LocalGL.HallMoebius | 18 | 18 | 0 |
 | GRH.LocalGL.HallRing | 27 | 27 | 0 |
 | GRH.LocalGL.Iwahori | 18 | 0 | 18 |
 | GRH.LocalGL.LabelCharExistence | 17 | 17 | 0 |
 | GRH.LocalGL.LabelIdempotents | 3 | 3 | 0 |
 | GRH.LocalGL.Labels | 29 | 14 | 15 |
+| GRH.LocalGL.Mackey | 58 | 58 | 0 |
 | GRH.LocalGL.PadicGL | 3 | 0 | 3 |
 | GRH.LocalGL.Shintani | 22 | 0 | 22 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
@@ -864,5 +869,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21778** | **18463** | **3315** |
+| **total** | **21889** | **18581** | **3308** |
 <!-- /blueprint-status -->
