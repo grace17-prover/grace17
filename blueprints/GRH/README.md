@@ -429,7 +429,7 @@ graph TD
 | GRH.ClassField.tkL3zHilbert90 | 9 | 9 | 0 |
 | GRH.CM.CurveTheta | 15 | 0 | 15 |
 | GRH.CM.FormalGroup | 6 | 0 | 6 |
-| GRH.CM.Lattice | 19 | 7 | 12 |
+| GRH.CM.Lattice | 19 | 10 | 9 |
 | GRH.CM.LocalHeight | 11 | 0 | 11 |
 | GRH.CM.MainTheorem | 4 | 0 | 4 |
 | GRH.CM.Reciprocity | 2 | 0 | 2 |
@@ -584,7 +584,7 @@ graph TD
 | GRH.GLn.PlaceSplit | 129 | 129 | 0 |
 | GRH.GLn.SchurExpansion | 10 | 10 | 0 |
 | GRH.GLn.SchurMap | 63 | 63 | 0 |
-| GRH.GLn.SchurModule | 243 | 235 | 8 |
+| GRH.GLn.SchurModule | 293 | 288 | 5 |
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.TopMonomial | 25 | 25 | 0 |
 | GRH.GLn.TopSpan | 26 | 26 | 0 |
@@ -853,8 +853,8 @@ graph TD
 | GRH.Topology.Units | 35 | 35 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
 | GRH.Weil.AdelePatch | 5 | 5 | 0 |
-| GRH.Weil.Construction | 70 | 23 | 47 |
-| GRH.Weil.Construction.FiniteHeisenberg | 11 | 0 | 11 |
+| GRH.Weil.Construction | 70 | 31 | 39 |
+| GRH.Weil.Construction.FiniteHeisenberg | 20 | 18 | 2 |
 | GRH.Weil.Construction.Local | 28 | 13 | 15 |
 | GRH.Weil.Construction.ModelLaws | 2 | 0 | 2 |
 | GRH.Weil.Construction2 | 46 | 31 | 15 |
@@ -863,7 +863,7 @@ graph TD
 | GRH.Weil.DualPair.Lift | 15 | 7 | 8 |
 | GRH.Weil.DualPair.PairSplitting | 24 | 11 | 13 |
 | GRH.Weil.DualPair.PairSumNegation | 11 | 0 | 11 |
-| GRH.Weil.Fock | 33 | 7 | 26 |
+| GRH.Weil.Fock | 35 | 11 | 24 |
 | GRH.Weil.GaussSum.ShearInvariance | 16 | 0 | 16 |
 | GRH.Weil.MixedModel.AdelicSum | 16 | 0 | 16 |
 | GRH.Weil.MixedModel.NameWeilAction | 23 | 6 | 17 |
@@ -871,12 +871,13 @@ graph TD
 | GRH.Weil.Operators | 9 | 0 | 9 |
 | GRH.Weil.Periods.DegreeAndUnipotent | 12 | 8 | 4 |
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
-| GRH.Weil.Projections | 7 | 0 | 7 |
+| GRH.Weil.Projections | 8 | 2 | 6 |
 | GRH.Weil.QuadCycloWeil | 92 | 91 | 1 |
 | GRH.Weil.RealData | 13 | 0 | 13 |
-| GRH.Weil.Unramified | 14 | 7 | 7 |
+| GRH.Weil.Unramified | 20 | 15 | 5 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
+| GRH.Weil.Unramified.VacuumBasic | 18 | 18 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22180** | **18925** | **3255** |
+| **total** | **22266** | **19039** | **3227** |
 <!-- /blueprint-status -->
