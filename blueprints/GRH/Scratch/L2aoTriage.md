@@ -83,3 +83,13 @@ gauge at ι is at most 1 at every g when φ is an ι-integral column and p is
 prime to N, d and the twist (ChainValuation.lean, mem_raises_of_standardData
 iterated). The admitted theorems these proofs rest on are all already on the
 New.grh path (linearTrace, Discriminant, rel_different, l4ab.semi.top_standard).
+
+## After l2ap (Scratch/L2apChain.md)
+
+Entries 4 (chainBmu.integral) and 5 (chainBmu.gauge_collisionSum) are proved
+from tkL2ap.chainComb.gauge_one and tkL2ap.chainComb.gauge_collisionSum
+(admitted, GRH.Proof.Columns.TkL2apChain), the chain-level forms of the
+source's Data.IsGoodDatum.gaugeLe_one and gaugeLe_collisionSum before the
+restriction to Y_m. The reduction above to a single chain of definite lifts
+is not the source's route, and its hypothesis is doubtful (see the l2ap
+note).
