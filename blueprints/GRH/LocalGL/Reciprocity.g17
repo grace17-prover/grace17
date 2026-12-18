@@ -1,0 +1,3522 @@
+-- Tools for Frobenius reciprocity (Hall.rankInner_mul_eq_sum_skew, proved
+-- in GRH.LocalGL.Cuspidal): the linear automorphisms of a
+-- finite-dimensional module and the mean of conj F · H over them as
+-- rankInner in its dimension; the splitting V ≅ V/W × W of a section; the
+-- stabilizer of a subspace W parametrized by its block triangular triples
+-- (a, b, x), and the sum over it as |Stab(W)| times a mean over the
+-- automorphisms of W; the regrouping of the pairs (g, W), W g-stable, by
+-- W; and the count Σ_W |Stab(W)| f(dim W) = |GL(V)| Σ_{i ≤ dim V} f(i)
+-- (GL(V) is transitive on the subspaces of each dimension).
+-- Source: grh-compact/src/Lib/LocalGL/Green/InductionMean.lean
+-- (Hall.rankInner_eq_classInner_simClassOf, Hall.classInner_evalGL,
+-- Hall.rankInner_mul_eq_sum_skew: the orbit–stabilizer count over the
+-- subspaces and the Levi decomposition of the stabilizers).
+-- Part of the GRH blueprint (layer 4, Lib/LocalGL, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.LocalGL.Reciprocity
+import GRH.LocalGL.Mackey
+
+section ReciprocityNat
+
+-- Arithmetic of naturals used below (outside the ℂ notation).
+theorem p2ag.nat.succ_facts (M N : Nat)
+  shows ((succ(M):N) ≤ N → (M:N) ≤ N) ∧ ¬((succ(M):N) ≤ M) ∧ add(M, 1) = succ(M)
+proof
+  refine ⟨?_, ?_, ?_⟩
+  . intro h
+    arith
+  . intro h
+    arith
+  . arith
+
+theorem p2ag.nat.mem_succ (i M : Nat)
+  shows (i ∈ succ(M) → (i:N) ≤ M) ∧ ((i:N) ≤ M → i ∈ succ(M))
+proof
+  refine ⟨?_, ?_⟩
+  . intro h
+    have lt := Less.of_membership at i, succ(M) with h
+    exact Less.successor_upper at i, M with lt
+  . intro h
+    exact membership.successor_of_LessEqual at i, M with h
+
+end ReciprocityNat
+
+section Reciprocity
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+
+-- Section: Linear automorphisms
+-- The linear automorphisms of U, and the terms conj F(g) H(g) over them.
+def linearAutos (K U : Set) : Set :=
+  { g ∈ linearMaps(U, K, U) | LinearEquiv(g, U, K, U) }
+
+def autInnerTerms (K F H U : Set) : Set :=
+  { (g, ℂ[complexConj(hallAt(K, F, U, g)) * hallAt(K, H, U, g)]) | g ∈ linearAutos(K, U) }
+
+-- g ↦ e g e⁻¹ for a linear equivalence e : V1 → V2.
+def p2agConjugate (V1 V2 e g : Set) : Set :=
+  compose(e, compose(g, converse(e, Module.carrier(V1), Module.carrier(V2)),
+    Module.carrier(V2), Module.carrier(V1), Module.carrier(V1)),
+    Module.carrier(V2), Module.carrier(V1), Module.carrier(V2))
+
+theorem p2ag.conjugate.facts (K V1 V2 e g : Set)
+  requires he : LinearEquiv(e, V1, K, V2)
+  requires hg : g ∈ linearAutos(K, V1)
+  shows p2agConjugate(V1, V2, e, g) ∈ linearAutos(K, V2) ∧
+    ∀ x ∈ Module.carrier(V1), e(g(x)) = p2agConjugate(V1, V2, e, g)(e(x))
+proof
+  obtain ⟨_, gEquiv⟩ := linearAutos.membership.forward with hg
+  have inv := LinearEquiv.inverse with he
+  have inner := LinearEquiv.compose with inv, gEquiv
+  have outer := LinearEquiv.compose with inner, he
+  have he0 := he
+  obtain ⟨eLin, eBij⟩ := he0
+  have gEquiv0 := gEquiv
+  obtain ⟨gLin, _⟩ := gEquiv0
+  have eF := LinearMap.function_of with eLin
+  have gF := LinearMap.function_of with gLin
+  have invF := converse.function_of_bijective with eBij
+  have innerF := compose.function at g, converse(e, Module.carrier(V1), Module.carrier(V2)),
+    Module.carrier(V2), Module.carrier(V1), Module.carrier(V1) with invF, gF
+  refine ⟨?_, ?_⟩
+  . have outer0 := outer
+    obtain ⟨outerLin, _⟩ := outer0
+    have mem : p2agConjugate(V1, V2, e, g) ∈ linearMaps(V2, K, V2) by
+      unfold p2agConjugate
+      exact linearMaps.of_linear with outerLin
+    have eq : LinearEquiv(p2agConjugate(V1, V2, e, g), V2, K, V2) by
+      unfold p2agConjugate
+      exact outer
+    exact linearAutos.membership.backward with ⟨mem, eq⟩
+  . intros x hx
+    have ex := FunctionBetween.apply_closed with eF, hx
+    have gx := FunctionBetween.apply_closed with gF, hx
+    have invEx := FunctionBetween.apply_closed with invF, ex
+    unfold p2agConjugate
+    rw (compose.apply at e, compose(g, converse(e, Module.carrier(V1), Module.carrier(V2)),
+      Module.carrier(V2), Module.carrier(V1), Module.carrier(V1)), Module.carrier(V2),
+      Module.carrier(V1), Module.carrier(V2), e(x) with innerF, eF, ex)
+    rw (compose.apply at g, converse(e, Module.carrier(V1), Module.carrier(V2)),
+      Module.carrier(V2), Module.carrier(V1), Module.carrier(V1), e(x) with invF, gF, ex)
+    rw (Bijective.inverse_apply with eBij, hx)
+
+theorem p2ag.autInnerTerms.apply (K F H U g : Set)
+  requires hg : g ∈ linearAutos(K, U)
+  shows autInnerTerms(K, F, H, U)(g) =
+    ℂ[complexConj(hallAt(K, F, U, g)) * hallAt(K, H, U, g)]
+proof
+  have shape : ∀ p ∈ autInnerTerms(K, F, H, U), ∃ a ∈ linearAutos(K, U), ∃ b, p = (a, b) by
+    intros p hp
+    simp [autInnerTerms] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, ℂ[complexConj(hallAt(K, F, U, k)) * hallAt(K, H, U, k)], rfl⟩
+  have total : ∀ a ∈ linearAutos(K, U), ∃ b, (a, b) ∈ autInnerTerms(K, F, H, U) by
+    intros a aIn
+    refine ⟨ℂ[complexConj(hallAt(K, F, U, a)) * hallAt(K, H, U, a)], ?_⟩
+    simp [autInnerTerms]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ autInnerTerms(K, F, H, U) →
+      (a, c) ∈ autInnerTerms(K, F, H, U) → b = c by
+    intros a b c ab ac
+    simp [autInnerTerms] at ab
+    simp [autInnerTerms] at ac
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨k2, _, acEq⟩ := ac
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨k2a, k2c⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (g, ℂ[complexConj(hallAt(K, F, U, g)) * hallAt(K, H, U, g)]) ∈
+      autInnerTerms(K, F, H, U) by
+    simp [autInnerTerms]
+  exact p2aa.graph_apply with shape, total, functional, hg, mapped
+
+-- The map g ↦ e g e⁻¹ from the automorphisms of V1 to those of V2.
+defgraph p2agConjMap (K V1 V2 e : Set) (g ∈ linearAutos(K, V1)) : linearAutos(K, V2) :=
+  p2agConjugate(V1, V2, e, g)
+requires he : LinearEquiv(e, V1, K, V2)
+proof
+  exact (p2ag.conjugate.facts with he, member).left
+
+-- An automorphism agreeing with e g e⁻¹ along e is e g e⁻¹ (the
+-- automorphisms are functions on the carrier).
+theorem p2ag.autos.ext (K U g h : Set)
+  requires hg : g ∈ linearAutos(K, U)
+  requires hh : h ∈ linearAutos(K, U)
+  requires same : ∀ x ∈ Module.carrier(U), g(x) = h(x)
+  shows g = h
+proof
+  obtain ⟨gMaps, _⟩ := linearAutos.membership.forward with hg
+  obtain ⟨hMaps, _⟩ := linearAutos.membership.forward with hh
+  have gF := LinearMap.function_of with (linearMaps.linear with gMaps)
+  have hF := LinearMap.function_of with (linearMaps.linear with hMaps)
+  exact FunctionBetween.ext with gF, hF, same
+
+theorem p2ag.conjMap.bijective (K V1 V2 e : Set)
+  requires he : LinearEquiv(e, V1, K, V2)
+  shows BijectiveBetween(p2agConjMap(K, V1, V2, e), linearAutos(K, V1), linearAutos(K, V2))
+proof
+  have inv := LinearEquiv.inverse with he
+  have he0 := he
+  obtain ⟨eLin, eBij⟩ := he0
+  have eF := LinearMap.function_of with eLin
+  have invF := converse.function_of_bijective with eBij
+  have f := p2agConjMap.function at K, V1, V2, e with he
+  have g := p2agConjMap.function at K, V2, V1, converse(e, Module.carrier(V1),
+    Module.carrier(V2)) with inv
+  apply Bijective.of_two_sided_inverse with f, g
+  . intros a ha
+    have fa := FunctionBetween.apply_closed with f, ha
+    rw (p2agConjMap.value at K, V1, V2, e, a with he, ha)
+    have b := (p2ag.conjugate.facts at K, V1, V2, e, a with he, ha).left
+    rw (p2agConjMap.value at K, V2, V1, converse(e, Module.carrier(V1), Module.carrier(V2)),
+      p2agConjugate(V1, V2, e, a) with inv, b)
+    obtain ⟨c, intertwine⟩ := p2ag.conjugate.facts at K, V2, V1,
+      converse(e, Module.carrier(V1), Module.carrier(V2)), p2agConjugate(V1, V2, e, a) with inv, b
+    obtain ⟨_, eIntertwine⟩ := p2ag.conjugate.facts at K, V1, V2, e, a with he, ha
+    apply p2ag.autos.ext with c, ha
+    intros x hx
+    have ex := FunctionBetween.apply_closed with eF, hx
+    obtain ⟨aMaps, _⟩ := linearAutos.membership.forward with ha
+    have aF := LinearMap.function_of with (linearMaps.linear with aMaps)
+    have ax := FunctionBetween.apply_closed with aF, hx
+    have step := intertwine with e(x), ex
+    rw (Bijective.inverse_apply with eBij, hx) at step
+    rw ← step
+    rw ← (eIntertwine with x, hx)
+    exact Bijective.inverse_apply with eBij, ax
+  . intros a ha
+    rw (p2agConjMap.value at K, V2, V1, converse(e, Module.carrier(V1), Module.carrier(V2)), a
+      with inv, ha)
+    have b := (p2ag.conjugate.facts at K, V2, V1, converse(e, Module.carrier(V1),
+      Module.carrier(V2)), a with inv, ha).left
+    rw (p2agConjMap.value at K, V1, V2, e, p2agConjugate(V2, V1, converse(e, Module.carrier(V1),
+      Module.carrier(V2)), a) with he, b)
+    obtain ⟨c, intertwine⟩ := p2ag.conjugate.facts at K, V1, V2, e,
+      p2agConjugate(V2, V1, converse(e, Module.carrier(V1), Module.carrier(V2)), a) with he, b
+    obtain ⟨_, invIntertwine⟩ := p2ag.conjugate.facts at K, V2, V1,
+      converse(e, Module.carrier(V1), Module.carrier(V2)), a with inv, ha
+    apply p2ag.autos.ext with c, ha
+    intros y hy
+    have iy := FunctionBetween.apply_closed with invF, hy
+    obtain ⟨aMaps, _⟩ := linearAutos.membership.forward with ha
+    have aF := LinearMap.function_of with (linearMaps.linear with aMaps)
+    have ay := FunctionBetween.apply_closed with aF, hy
+    have step := intertwine with converse(e, Module.carrier(V1), Module.carrier(V2))(y), iy
+    rw (Bijective.apply_inverse with eBij, hy) at step
+    rw ← step
+    rw ← (invIntertwine with y, hy)
+    exact Bijective.apply_inverse with eBij, ay
+
+-- The automorphisms of a finite-dimensional module over a finite field
+-- form a finite set.
+theorem p2ag.autos.finite (K U : Set)
+  requires field : FiniteField(K)
+  requires module : Module(U, K)
+  requires finite : FiniteDimensional(U, K)
+  shows Finite(linearAutos(K, U)) ∧ linearAutos(K, U) ⊆ linearMaps(U, K, U)
+proof
+  obtain ⟨finMaps, _⟩ := linearMaps.finite_of_finite_field at K, U, U with field, module, module,
+    finite, finite
+  have sub : linearAutos(K, U) ⊆ linearMaps(U, K, U) by
+    intros g hg
+    obtain ⟨gMaps, _⟩ := linearAutos.membership.forward with hg
+    exact gMaps
+  exact ⟨(Finite.subset with finMaps, sub), sub⟩
+
+-- The mean of conj F · H over the automorphisms is invariant under a
+-- linear equivalence (simClassOf_eq_of_equiv, finMean_equiv).
+theorem p2ag.autInner.transport (K F H V1 V2 e : Set)
+  requires field : FiniteField(K)
+  requires finite1 : FiniteDimensional(V1, K)
+  requires finite2 : FiniteDimensional(V2, K)
+  requires hF : F ∈ hallFunctions(K)
+  requires hH : H ∈ hallFunctions(K)
+  requires he : LinearEquiv(e, V1, K, V2)
+  shows finMean(linearAutos(K, V1), autInnerTerms(K, F, H, V1)) =
+    finMean(linearAutos(K, V2), autInnerTerms(K, F, H, V2))
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  obtain ⟨abelian, carrierEq, _, _⟩ := p2aa.complexAdditive_facts
+  have he0 := he
+  obtain ⟨eLin, _⟩ := he0
+  have module1 := LinearMap.source_module with eLin
+  obtain ⟨finA, _⟩ := p2ag.autos.finite at K, V1 with field, module1, finite1
+  have bij := p2ag.conjMap.bijective with he
+  have fn := p2agConjMap.function at K, V1, V2, e with he
+  have values : ∀ j ∈ linearAutos(K, V2), autInnerTerms(K, F, H, V2)(j) ∈
+      Group.carrier(complexAdditiveGroup) by
+    intros j hj
+    obtain ⟨jMaps, _⟩ := linearAutos.membership.forward with hj
+    have jLin := linearMaps.linear with jMaps
+    have cF := (p2ad.hallAt.complex at K, F, V2, j with fieldK, finite2, hF, jLin).left
+    have cH := (p2ad.hallAt.complex at K, H, V2, j with fieldK, finite2, hH, jLin).left
+    rw carrierEq
+    rw (p2ag.autInnerTerms.apply at K, F, H, V2, j with hj)
+    typecheck
+  have composite : ∀ i ∈ linearAutos(K, V1), autInnerTerms(K, F, H, V1)(i) =
+      autInnerTerms(K, F, H, V2)(p2agConjMap(K, V1, V2, e)(i)) by
+    intros i hi
+    have ci := FunctionBetween.apply_closed with fn, hi
+    obtain ⟨iMaps, _⟩ := linearAutos.membership.forward with hi
+    obtain ⟨cMaps, _⟩ := linearAutos.membership.forward with ci
+    rw (p2ag.autInnerTerms.apply at K, F, H, V1, i with hi)
+    rw (p2ag.autInnerTerms.apply at K, F, H, V2, p2agConjMap(K, V1, V2, e)(i) with ci)
+    obtain ⟨_, intertwine0⟩ := p2ag.conjugate.facts at K, V1, V2, e, i with he, hi
+    have intertwine : ∀ x ∈ Module.carrier(V1),
+        e(i(x)) = p2agConjMap(K, V1, V2, e)(i)(e(x)) by
+      intros x hx
+      rw (p2agConjMap.value at K, V1, V2, e, i with he, hi)
+      exact intertwine0 with x, hx
+    rw (hallAt.equiv at K, F, V1, i, V2, p2agConjMap(K, V1, V2, e)(i), e with fieldK, finite1, hF,
+      iMaps, cMaps, he, intertwine)
+    rw (hallAt.equiv at K, H, V1, i, V2, p2agConjMap(K, V1, V2, e)(i), e with fieldK, finite1, hH,
+      iMaps, cMaps, he, intertwine)
+  have sumEq := groupFiniteSum.reindex at complexAdditiveGroup, linearAutos(K, V1),
+    linearAutos(K, V2), p2agConjMap(K, V1, V2, e), autInnerTerms(K, F, H, V2),
+    autInnerTerms(K, F, H, V1) with abelian, finA, bij, values, composite
+  have cardEq := cardinality.bijective with finA, bij
+  unfold finMean
+  unfold csLGSum
+  rw [sumEq, cardEq]
+
+-- Section: The coordinate space
+-- v ↦ A v is an automorphism of Kᵈ for A invertible.
+theorem p2ag.mulVecMap.auto (K d A : Set)
+  requires comm : CommRing(K)
+  requires natural : d ∈ ℕ
+  requires hA : A ∈ invertibleMatrices(K, d)
+  shows mulVecMap(K, d, d, A) ∈ linearAutos(K, coordinateModule(K, d))
+proof
+  have dN := nat.omega.backward with natural
+  have finiteD := Finite.natural at d
+  obtain ⟨matrixA, invertible⟩ := invertibleMatrices.membership.forward with hA
+  obtain ⟨_, B, matrixB, AB, BA⟩ := invertible
+  have linA := mulVecMap.linear at K, d, d, A with comm, finiteD, matrixA
+  have linB := mulVecMap.linear at K, d, d, B with comm, finiteD, matrixB
+  have carrier := coordinateModule.carrier_space at K, d
+  have fA0 := LinearMap.function_of with linA
+  have fB0 := LinearMap.function_of with linB
+  rw carrier at fA0
+  rw carrier at fB0
+  have valuesA : ∀ v ∈ functionSpace(d, Ring.carrier(K)),
+      mulVec(K, d, d, A, v) ∈ functionSpace(d, Ring.carrier(K)) by
+    intros v hv
+    exact mulVec.mem at K, d, d, A, v with comm, finiteD, matrixA, hv
+  have valuesB : ∀ v ∈ functionSpace(d, Ring.carrier(K)),
+      mulVec(K, d, d, B, v) ∈ functionSpace(d, Ring.carrier(K)) by
+    intros v hv
+    exact mulVec.mem at K, d, d, B, v with comm, finiteD, matrixB, hv
+  have bij : BijectiveBetween(mulVecMap(K, d, d, A), functionSpace(d, Ring.carrier(K)),
+      functionSpace(d, Ring.carrier(K))) by
+    apply Bijective.of_two_sided_inverse with fA0, fB0
+    . intros v hv
+      have Av := valuesA with v, hv
+      rw (mulVecMap.graph_apply at K, d, d, A, v with valuesA, hv)
+      rw (mulVecMap.graph_apply at K, d, d, B, mulVec(K, d, d, A, v) with valuesB, Av)
+      rw (mulVec.mulVec at K, d, d, d, B, A, v with comm, finiteD, finiteD, matrixB, matrixA, hv)
+      rw BA
+      exact mulVec.one at K, d, v with comm, finiteD, hv
+    . intros v hv
+      have Bv := valuesB with v, hv
+      rw (mulVecMap.graph_apply at K, d, d, B, v with valuesB, hv)
+      rw (mulVecMap.graph_apply at K, d, d, A, mulVec(K, d, d, B, v) with valuesA, Bv)
+      rw (mulVec.mulVec at K, d, d, d, A, B, v with comm, finiteD, finiteD, matrixA, matrixB, hv)
+      rw AB
+      exact mulVec.one at K, d, v with comm, finiteD, hv
+  rw ← carrier at bij
+  apply linearAutos.membership.backward
+  exact ⟨(linearMaps.of_linear with linA), ⟨linA, bij⟩⟩
+
+-- A ↦ (v ↦ A v), from GL_d(K) to the automorphisms of Kᵈ.
+defgraph p2agMatEndMap (K d : Set) (A ∈ invertibleMatrices(K, d)) :
+    linearAutos(K, coordinateModule(K, d)) := mulVecMap(K, d, d, A)
+requires comm : CommRing(K)
+requires natural : d ∈ ℕ
+proof
+  exact p2ag.mulVecMap.auto at K, d, A with comm, natural, member
+
+theorem p2ag.matEndMap.bijective (K d : Set)
+  requires comm : CommRing(K)
+  requires natural : d ∈ ℕ
+  shows BijectiveBetween(p2agMatEndMap(K, d), invertibleMatrices(K, d),
+    linearAutos(K, coordinateModule(K, d)))
+proof
+  have dN := nat.omega.backward with natural
+  have finiteD := Finite.natural at d
+  have fn := p2agMatEndMap.function at K, d with comm, natural
+  have carrier := coordinateModule.carrier_space at K, d
+  refine ⟨?_, ?_⟩
+  . apply Injective.of_pointwise with fn
+    intros A hA B hB same
+    rw (p2agMatEndMap.value at K, d, A with comm, natural, hA) at same
+    rw (p2agMatEndMap.value at K, d, B with comm, natural, hB) at same
+    obtain ⟨matrixA, _⟩ := invertibleMatrices.membership.forward with hA
+    obtain ⟨matrixB, _⟩ := invertibleMatrices.membership.forward with hB
+    apply mulVec.ext at K, d, d, A, B with comm, finiteD, matrixA, matrixB
+    intros v hv
+    have valuesA : ∀ w ∈ functionSpace(d, Ring.carrier(K)),
+        mulVec(K, d, d, A, w) ∈ functionSpace(d, Ring.carrier(K)) by
+      intros w hw
+      exact mulVec.mem at K, d, d, A, w with comm, finiteD, matrixA, hw
+    have valuesB : ∀ w ∈ functionSpace(d, Ring.carrier(K)),
+        mulVec(K, d, d, B, w) ∈ functionSpace(d, Ring.carrier(K)) by
+      intros w hw
+      exact mulVec.mem at K, d, d, B, w with comm, finiteD, matrixB, hw
+    rw ← (mulVecMap.graph_apply at K, d, d, A, v with valuesA, hv)
+    rw ← (mulVecMap.graph_apply at K, d, d, B, v with valuesB, hv)
+    rw same
+  . unfold SurjectiveBetween
+    refine ⟨fn, ?_⟩
+    intros g hg
+    obtain ⟨_, gEquiv⟩ := linearAutos.membership.forward with hg
+    have inv := LinearEquiv.inverse with gEquiv
+    have gEquiv0 := gEquiv
+    obtain ⟨gLin, gBij⟩ := gEquiv0
+    have inv0 := inv
+    obtain ⟨invLin, _⟩ := inv0
+    obtain ⟨A, matrixA, gEq⟩ := mulVecMap.surjective at K, d, d, g with comm, finiteD, gLin
+    obtain ⟨B, matrixB, invEq⟩ := mulVecMap.surjective at K, d, d,
+      converse(g, Module.carrier(coordinateModule(K, d)), Module.carrier(coordinateModule(K, d)))
+      with comm, finiteD, invLin
+    have valuesA : ∀ w ∈ functionSpace(d, Ring.carrier(K)),
+        mulVec(K, d, d, A, w) ∈ functionSpace(d, Ring.carrier(K)) by
+      intros w hw
+      exact mulVec.mem at K, d, d, A, w with comm, finiteD, matrixA, hw
+    have valuesB : ∀ w ∈ functionSpace(d, Ring.carrier(K)),
+        mulVec(K, d, d, B, w) ∈ functionSpace(d, Ring.carrier(K)) by
+      intros w hw
+      exact mulVec.mem at K, d, d, B, w with comm, finiteD, matrixB, hw
+    have oneS := matOne.mem_of at K, d with comm
+    have ABS := matMul.mem at K, d, d, d, A, B with comm, finiteD, matrixA, matrixB
+    have BAS := matMul.mem at K, d, d, d, B, A with comm, finiteD, matrixB, matrixA
+    have AB : matMul(K, d, d, d, A, B) = matOne(K, d) by
+      apply mulVec.ext at K, d, d, matMul(K, d, d, d, A, B), matOne(K, d) with comm, finiteD, ABS,
+        oneS
+      intros v hv
+      have vC : v ∈ Module.carrier(coordinateModule(K, d)) by
+        rw carrier
+        exact hv
+      have Bv := valuesB with v, hv
+      rw (mulVec.one at K, d, v with comm, finiteD, hv)
+      rw ← (mulVec.mulVec at K, d, d, d, A, B, v with comm, finiteD, finiteD, matrixA, matrixB, hv)
+      have e1 := mulVecMap.graph_apply at K, d, d, B, v with valuesB, hv
+      have e2 := mulVecMap.graph_apply at K, d, d, A, mulVec(K, d, d, B, v) with valuesA, Bv
+      rw ← e2
+      rw ← e1
+      rw [← gEq, ← invEq]
+      exact Bijective.apply_inverse with gBij, vC
+    have BA : matMul(K, d, d, d, B, A) = matOne(K, d) by
+      apply mulVec.ext at K, d, d, matMul(K, d, d, d, B, A), matOne(K, d) with comm, finiteD, BAS,
+        oneS
+      intros v hv
+      have vC : v ∈ Module.carrier(coordinateModule(K, d)) by
+        rw carrier
+        exact hv
+      have Av := valuesA with v, hv
+      rw (mulVec.one at K, d, v with comm, finiteD, hv)
+      rw ← (mulVec.mulVec at K, d, d, d, B, A, v with comm, finiteD, finiteD, matrixB, matrixA, hv)
+      have e1 := mulVecMap.graph_apply at K, d, d, A, v with valuesA, hv
+      have e2 := mulVecMap.graph_apply at K, d, d, B, mulVec(K, d, d, A, v) with valuesB, Av
+      rw ← e2
+      rw ← e1
+      rw [← gEq, ← invEq]
+      exact Bijective.inverse_apply with gBij, vC
+    have hA : A ∈ invertibleMatrices(K, d) by
+      apply invertibleMatrices.membership.backward
+      refine ⟨matrixA, ?_⟩
+      unfold InvertibleMatrix
+      exact ⟨matrixA, B, matrixB, AB, BA⟩
+    refine ⟨A, hA, ?_⟩
+    have rel := FunctionBetween.relates_apply with fn, hA
+    rw (p2agMatEndMap.value at K, d, A with comm, natural, hA) at rel
+    rw gEq
+    exact rel
+
+-- The mean of conj F · H over the automorphisms of Kᵈ is rankInner d F H.
+theorem p2ag.autInner.coordinate (K F H d : Set)
+  requires field : FiniteField(K)
+  requires natural : d ∈ ℕ
+  requires hF : F ∈ hallFunctions(K)
+  requires hH : H ∈ hallFunctions(K)
+  shows finMean(linearAutos(K, coordinateModule(K, d)),
+      autInnerTerms(K, F, H, coordinateModule(K, d))) = rankInner(K, d, F, H)
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have dN := nat.omega.backward with natural
+  have finiteD := Finite.natural at d
+  obtain ⟨abelian, carrierEq, _, _⟩ := p2aa.complexAdditive_facts
+  have oneS := matOne.mem_of at K, d with comm
+  obtain ⟨_, _, fd, _⟩ := p2ad.coordStable.facts at K, d, matOne(K, d) with field, natural, oneS
+  have module := coordinateModule.module at K, d with ringK
+  obtain ⟨finW, _⟩ := p2ag.autos.finite at K, coordinateModule(K, d) with field, module, fd
+  have bij := p2ag.matEndMap.bijective at K, d with comm, natural
+  have fn := p2agMatEndMap.function at K, d with comm, natural
+  have conv := converse.bijective with bij
+  have equip : Equipotent(linearAutos(K, coordinateModule(K, d)), invertibleMatrices(K, d)) by
+    unfold Equipotent
+    exact ⟨converse(p2agMatEndMap(K, d), invertibleMatrices(K, d),
+      linearAutos(K, coordinateModule(K, d))), conv⟩
+  have finV := Finite.of_equipotent with finW, equip
+  have values : ∀ j ∈ linearAutos(K, coordinateModule(K, d)),
+      autInnerTerms(K, F, H, coordinateModule(K, d))(j) ∈ Group.carrier(complexAdditiveGroup) by
+    intros j hj
+    obtain ⟨jMaps, _⟩ := linearAutos.membership.forward with hj
+    have jLin := linearMaps.linear with jMaps
+    have cF := (p2ad.hallAt.complex at K, F, coordinateModule(K, d), j with fieldK, fd, hF,
+      jLin).left
+    have cH := (p2ad.hallAt.complex at K, H, coordinateModule(K, d), j with fieldK, fd, hH,
+      jLin).left
+    rw carrierEq
+    rw (p2ag.autInnerTerms.apply at K, F, H, coordinateModule(K, d), j with hj)
+    typecheck
+  have composite : ∀ A ∈ invertibleMatrices(K, d), rankInnerTerms(K, d, F, H)(A) =
+      autInnerTerms(K, F, H, coordinateModule(K, d))(p2agMatEndMap(K, d)(A)) by
+    intros A hA
+    have image := FunctionBetween.apply_closed with fn, hA
+    rw (p2ag.autInnerTerms.apply at K, F, H, coordinateModule(K, d), p2agMatEndMap(K, d)(A)
+      with image)
+    rw (p2agMatEndMap.value at K, d, A with comm, natural, hA)
+    rw (p2aa.rankInnerTerms_apply at K, d, F, H, A with hA)
+    have sub := invertibleMatrices.subset at K, d with comm, finiteD
+    have AS := sub with A, hA
+    have pIn := (p2aa.squarePairs_cover at K, d with natural) with A, AS
+    have mF := hallAt.matrix at K, F, (d, A) with fieldK, hF, pIn
+    have mH := hallAt.matrix at K, H, (d, A) with fieldK, hH, pIn
+    unfold coordSpace at mF
+    unfold matEnd at mF
+    unfold coordSpace at mH
+    unfold matEnd at mH
+    rw [fst.pair, snd.pair] at mF
+    rw [fst.pair, snd.pair] at mH
+    rw [mF, mH]
+  have sumEq := groupFiniteSum.reindex at complexAdditiveGroup, invertibleMatrices(K, d),
+    linearAutos(K, coordinateModule(K, d)), p2agMatEndMap(K, d),
+    autInnerTerms(K, F, H, coordinateModule(K, d)), rankInnerTerms(K, d, F, H) with abelian, finV,
+    bij, values, composite
+  have cardEq := cardinality.bijective with finV, bij
+  unfold rankInner
+  unfold finMean
+  unfold csLGSum
+  rw [sumEq, cardEq]
+
+-- Hall.rankInner_eq_classInner_simClassOf: for U of dimension d (with a
+-- basis), the mean over the automorphisms g of U of conj F(g) H(g) is
+-- rankInner d F H.
+theorem p2ag.autInner.rankInner (K F H U d b : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(U, K)
+  requires hF : F ∈ hallFunctions(K)
+  requires hH : H ∈ hallFunctions(K)
+  requires natural : d ∈ ℕ
+  requires basis : ModuleBasis(U, K, d, b)
+  shows finMean(linearAutos(K, U), autInnerTerms(K, F, H, U)) = rankInner(K, d, F, H)
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have dN := nat.omega.backward with natural
+  have finiteD := Finite.natural at d
+  have oneS := matOne.mem_of at K, d with comm
+  obtain ⟨_, _, fd, _⟩ := p2ad.coordStable.facts at K, d, matOne(K, d) with field, natural, oneS
+  have basis0 := basis
+  obtain ⟨_, spans⟩ := basis0
+  obtain ⟨moduleU, _, _⟩ := spans
+  have equiv := ModuleBasis.combination_map_equiv at K, U, d, b with comm, moduleU, finiteD, basis
+  have moved := p2ag.autInner.transport at K, F, H, coordinateModule(K, d), U,
+    combinationMap(U, K, d, b) with field, fd, finite, hF, hH, equiv
+  rw ← moved
+  exact p2ag.autInner.coordinate at K, F, H, d with field, natural, hF, hH
+
+-- Section: The splitting V ≅ V/A × A
+-- (q, w) ↦ s(q) + w for a section s of V → V/A, and v ↦ ([v], π(v)).
+def p2agSplit (K V A s : Set) : Set :=
+  { (u, call2(Module.add(V), s(fst(u)), snd(u))) |
+    u ∈ Module.carrier(quotientModule(V, K, A)) × A }
+
+def p2agUnsplit (K V A π : Set) : Set :=
+  { (v, (quotientModuleMap(V, A)(v), π(v))) | v ∈ Module.carrier(V) }
+
+theorem p2ag.split.apply (K V A s q w : Set)
+  requires hq : q ∈ Module.carrier(quotientModule(V, K, A))
+  requires hw : w ∈ A
+  shows p2agSplit(K, V, A, s)((q, w)) = call2(Module.add(V), s(q), w)
+proof
+  have pIn := product.pair at q, w, Module.carrier(quotientModule(V, K, A)), A with hq, hw
+  have shape : ∀ p ∈ p2agSplit(K, V, A, s), ∃ y ∈ Module.carrier(quotientModule(V, K, A)) × A,
+      ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agSplit] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, call2(Module.add(V), s(fst(k)), snd(k)), rfl⟩
+  have total : ∀ y ∈ Module.carrier(quotientModule(V, K, A)) × A, ∃ z,
+      (y, z) ∈ p2agSplit(K, V, A, s) by
+    intros y hy
+    refine ⟨call2(Module.add(V), s(fst(y)), snd(y)), ?_⟩
+    simp [p2agSplit]
+  have functional : ∀ y, ∀ z, ∀ t, (y, z) ∈ p2agSplit(K, V, A, s) →
+      (y, t) ∈ p2agSplit(K, V, A, s) → z = t by
+    intros y z t yz yt
+    simp [p2agSplit] at yz
+    simp [p2agSplit] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : ((q, w), call2(Module.add(V), s(fst((q, w))), snd((q, w)))) ∈
+      p2agSplit(K, V, A, s) by
+    simp [p2agSplit]
+  rw (p2aa.graph_apply with shape, total, functional, pIn, mapped)
+  rw [fst.pair, snd.pair]
+
+theorem p2ag.unsplit.apply (K V A π v : Set)
+  requires hv : v ∈ Module.carrier(V)
+  shows p2agUnsplit(K, V, A, π)(v) = (quotientModuleMap(V, A)(v), π(v))
+proof
+  have shape : ∀ p ∈ p2agUnsplit(K, V, A, π), ∃ y ∈ Module.carrier(V), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agUnsplit] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, (quotientModuleMap(V, A)(k), π(k)), rfl⟩
+  have total : ∀ y ∈ Module.carrier(V), ∃ z, (y, z) ∈ p2agUnsplit(K, V, A, π) by
+    intros y hy
+    refine ⟨(quotientModuleMap(V, A)(y), π(y)), ?_⟩
+    simp [p2agUnsplit]
+  have functional : ∀ y, ∀ z, ∀ t, (y, z) ∈ p2agUnsplit(K, V, A, π) →
+      (y, t) ∈ p2agUnsplit(K, V, A, π) → z = t by
+    intros y z t yz yt
+    simp [p2agUnsplit] at yz
+    simp [p2agUnsplit] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (v, (quotientModuleMap(V, A)(v), π(v))) ∈ p2agUnsplit(K, V, A, π) by
+    simp [p2agUnsplit]
+  exact p2aa.graph_apply with shape, total, functional, hv, mapped
+
+-- Submodule.prodEquivOfIsCompl: for a section s of V → V/A and the
+-- projection π onto A along it, (q, w) ↦ s(q) + w is a linear
+-- equivalence V/A × A ≅ V with inverse v ↦ ([v], π(v)).
+theorem p2ag.split.equiv (K V A s π : Set)
+  requires comm : CommRing(K)
+  requires moduleV : Module(V, K)
+  requires subA : SubmoduleOf(A, V, K)
+  requires sLin : LinearMap(s, quotientModule(V, K, A), K, V)
+  requires sq : ∀ y ∈ Module.carrier(quotientModule(V, K, A)),
+    quotientModuleMap(V, A)(s(y)) = y
+  requires πLin : LinearMap(π, V, K, submoduleModule(V, K, A))
+  requires πA : ∀ x ∈ A, π(x) = x
+  requires sum : ∀ v ∈ Module.carrier(V),
+    call2(Module.add(V), π(v), s(quotientModuleMap(V, A)(v))) = v
+  requires πs : ∀ y ∈ Module.carrier(quotientModule(V, K, A)), π(s(y)) = Module.zero(V)
+  shows LinearEquiv(p2agSplit(K, V, A, s), productModule(quotientModule(V, K, A), K,
+      submoduleModule(V, K, A)), K, V) ∧
+    ∀ v ∈ Module.carrier(V), converse(p2agSplit(K, V, A, s),
+      Module.carrier(productModule(quotientModule(V, K, A), K, submoduleModule(V, K, A))),
+      Module.carrier(V))(v) = (quotientModuleMap(V, A)(v), π(v))
+proof
+  have ringK := CommRing.to_ring with comm
+  have qLin := SubmoduleOf.quotient_map_linear at K, V, A with ringK, moduleV, subA
+  have moduleQ := LinearMap.target_module with qLin
+  have moduleA := LinearMap.target_module with πLin
+  have moduleP := productModule.module at K, quotientModule(V, K, A), submoduleModule(V, K, A)
+    with ringK, moduleQ, moduleA
+  have carrierA := submoduleModule.carrier_eq at V, K, A
+  have carrierP := productModule.carrier_eq at quotientModule(V, K, A), K, submoduleModule(V, K, A)
+  rw carrierA at carrierP
+  have subA0 := subA
+  obtain ⟨_, Asub, zeroA, addA, smulA⟩ := subA0
+  have sF := LinearMap.function_of with sLin
+  have qF := LinearMap.function_of with qLin
+  have πF0 := LinearMap.function_of with πLin
+  have πF := πF0
+  rw carrierA at πF
+  have fn : p2agSplit(K, V, A, s) : Module.carrier(productModule(quotientModule(V, K, A), K,
+      submoduleModule(V, K, A))) → Module.carrier(V) by
+    rw carrierP
+    apply tkJ.fin_graph_function
+    . intros u hu
+      simp [p2agSplit] at hu
+      obtain ⟨k, kIn, eq⟩ := hu
+      rw ← eq
+      obtain ⟨_, q, hq, w, hw, kEq⟩ := product.membership.forward with kIn
+      rw [kEq, fst.pair, snd.pair]
+      have sqIn := FunctionBetween.apply_closed with sF, hq
+      have wV := Asub with w, hw
+      exact product.pair with (product.pair at q, w, Module.carrier(quotientModule(V, K, A)), A
+        with hq, hw), (Module.add_mem at K, V, s(q), w with ringK, moduleV, sqIn, wV)
+    . intros u y z uy uz
+      simp [p2agSplit] at uy
+      simp [p2agSplit] at uz
+      obtain ⟨k, _, e1⟩ := uy
+      obtain ⟨k2, _, e2⟩ := uz
+      obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+      obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+      cc
+    . intros u hu
+      obtain ⟨_, q, hq, w, hw, uEq⟩ := product.membership.forward with hu
+      have sqIn := FunctionBetween.apply_closed with sF, hq
+      have wV := Asub with w, hw
+      refine ⟨call2(Module.add(V), s(fst(u)), snd(u)), ?_, ?_⟩
+      . rw [uEq, fst.pair, snd.pair]
+        exact Module.add_mem at K, V, s(q), w with ringK, moduleV, sqIn, wV
+      . simp [p2agSplit]
+        exact ⟨u, hu, rfl⟩
+  have gn : p2agUnsplit(K, V, A, π) : Module.carrier(V) →
+      Module.carrier(productModule(quotientModule(V, K, A), K, submoduleModule(V, K, A))) by
+    rw carrierP
+    apply tkJ.fin_graph_function
+    . intros u hu
+      simp [p2agUnsplit] at hu
+      obtain ⟨k, kIn, eq⟩ := hu
+      rw ← eq
+      have qk := FunctionBetween.apply_closed with qF, kIn
+      have πk := FunctionBetween.apply_closed with πF, kIn
+      exact product.pair with kIn, (product.pair with qk, πk)
+    . intros u y z uy uz
+      simp [p2agUnsplit] at uy
+      simp [p2agUnsplit] at uz
+      obtain ⟨k, _, e1⟩ := uy
+      obtain ⟨k2, _, e2⟩ := uz
+      obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+      obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+      cc
+    . intros v hv
+      have qk := FunctionBetween.apply_closed with qF, hv
+      have πk := FunctionBetween.apply_closed with πF, hv
+      refine ⟨(quotientModuleMap(V, A)(v), π(v)), (product.pair with qk, πk), ?_⟩
+      simp [p2agUnsplit]
+  -- [w] = 0 for w ∈ A
+  have qZero : ∀ w ∈ A, quotientModuleMap(V, A)(w) = Module.zero(quotientModule(V, K, A)) by
+    intros w hw
+    have wV := Asub with w, hw
+    have zV := Module.zero_mem at K, V with ringK, moduleV
+    have z0 := LinearMap.map_zero at K, V, quotientModule(V, K, A), quotientModuleMap(V, A) with
+      ringK, moduleV, moduleQ, qLin
+    rw ← z0
+    apply (SubmoduleOf.quotient_eq at K, V, A, w, Module.zero(V) with ringK, moduleV, subA, wV,
+      zV).backward
+    rw (Module.neg_zero at K, V with ringK, moduleV)
+    rw (Module.add_zero at K, V, w with ringK, moduleV, wV)
+    exact hw
+  have leftLaw : ∀ u ∈ Module.carrier(productModule(quotientModule(V, K, A), K,
+      submoduleModule(V, K, A))), p2agUnsplit(K, V, A, π)(p2agSplit(K, V, A, s)(u)) = u by
+    intros u hu
+    rw carrierP at hu
+    obtain ⟨_, q, hq, w, hw, uEq⟩ := product.membership.forward with hu
+    have sqIn := FunctionBetween.apply_closed with sF, hq
+    have wV := Asub with w, hw
+    have wA2 : w ∈ Module.carrier(submoduleModule(V, K, A)) by
+      rw carrierA
+      exact hw
+    rw [uEq, (p2ag.split.apply at K, V, A, s, q, w with hq, hw)]
+    rw (p2ag.unsplit.apply at K, V, A, π, call2(Module.add(V), s(q), w) with
+      (Module.add_mem at K, V, s(q), w with ringK, moduleV, sqIn, wV))
+    rw [(LinearMap.add_law with qLin, sqIn, wV), (sq with q, hq), (qZero with w, hw),
+      (Module.add_zero at K, quotientModule(V, K, A), q with ringK, moduleQ, hq)]
+    rw [(LinearMap.add_law with πLin, sqIn, wV), (πs with q, hq), (πA with w, hw)]
+    rw (submoduleModule.add_value at V, K, A, Module.zero(V), w with subA, zeroA, hw)
+    rw (Module.zero_add at K, V, w with ringK, moduleV, wV)
+  have rightLaw : ∀ v ∈ Module.carrier(V),
+      p2agSplit(K, V, A, s)(p2agUnsplit(K, V, A, π)(v)) = v by
+    intros v hv
+    have qk := FunctionBetween.apply_closed with qF, hv
+    have πk := FunctionBetween.apply_closed with πF, hv
+    have πV := Asub with π(v), πk
+    have sqk := FunctionBetween.apply_closed with sF, qk
+    rw (p2ag.unsplit.apply at K, V, A, π, v with hv)
+    rw (p2ag.split.apply at K, V, A, s, quotientModuleMap(V, A)(v), π(v) with qk, πk)
+    rw (Module.add_comm at K, V, s(quotientModuleMap(V, A)(v)), π(v) with ringK, moduleV, sqk, πV)
+    exact sum with v, hv
+  have bij := Bijective.of_two_sided_inverse with fn, gn, leftLaw, rightLaw
+  have linear : LinearMap(p2agSplit(K, V, A, s), productModule(quotientModule(V, K, A), K,
+      submoduleModule(V, K, A)), K, V) by
+    apply LinearMap.of_laws with moduleP, moduleV, fn
+    . intros u hu u2 hu2
+      have hu0 := hu
+      have hu20 := hu2
+      rw carrierP at hu0
+      rw carrierP at hu20
+      obtain ⟨_, q, hq, w, hw, uEq⟩ := product.membership.forward with hu0
+      obtain ⟨_, q2, hq2, w2, hw2, u2Eq⟩ := product.membership.forward with hu20
+      have wA2 : w ∈ Module.carrier(submoduleModule(V, K, A)) by
+        rw carrierA
+        exact hw
+      have w2A2 : w2 ∈ Module.carrier(submoduleModule(V, K, A)) by
+        rw carrierA
+        exact hw2
+      have sqIn := FunctionBetween.apply_closed with sF, hq
+      have sq2In := FunctionBetween.apply_closed with sF, hq2
+      have wV := Asub with w, hw
+      have w2V := Asub with w2, hw2
+      have qq := Module.add_mem at K, quotientModule(V, K, A), q, q2 with ringK, moduleQ, hq, hq2
+      have ww := addA with w, hw, w2, hw2
+      rw [uEq, u2Eq, (productModule.add_eq at quotientModule(V, K, A), K, submoduleModule(V, K, A)),
+        (productModuleAdd.pair_value at quotientModule(V, K, A), K, submoduleModule(V, K, A), q, w,
+          q2, w2 with moduleQ, moduleA, hq, wA2, hq2, w2A2),
+        (submoduleModule.add_value at V, K, A, w, w2 with subA, hw, hw2)]
+      rw [(p2ag.split.apply at K, V, A, s, call2(Module.add(quotientModule(V, K, A)), q, q2),
+          call2(Module.add(V), w, w2) with qq, ww),
+        (p2ag.split.apply at K, V, A, s, q, w with hq, hw),
+        (p2ag.split.apply at K, V, A, s, q2, w2 with hq2, hw2),
+        (LinearMap.add_law with sLin, hq, hq2),
+        (Module.add_add_add_comm at K, V, s(q), s(q2), w, w2 with ringK, moduleV, sqIn, sq2In, wV,
+          w2V)]
+    . intros r hr u hu
+      have hu0 := hu
+      rw carrierP at hu0
+      obtain ⟨_, q, hq, w, hw, uEq⟩ := product.membership.forward with hu0
+      have wA2 : w ∈ Module.carrier(submoduleModule(V, K, A)) by
+        rw carrierA
+        exact hw
+      have sqIn := FunctionBetween.apply_closed with sF, hq
+      have wV := Asub with w, hw
+      have rq := Module.smul_mem at K, quotientModule(V, K, A), r, q with ringK, moduleQ, hr, hq
+      have rw0 := smulA with r, hr, w, hw
+      rw [uEq, (productModule.smul_eq at quotientModule(V, K, A), K, submoduleModule(V, K, A)),
+        (productModuleSmul.pair_value at quotientModule(V, K, A), K, submoduleModule(V, K, A), r, q, w
+          with moduleQ, moduleA, hr, hq, wA2),
+        (submoduleModule.smul_value at V, K, A, r, w with subA, hr, hw)]
+      rw [(p2ag.split.apply at K, V, A, s, call2(Module.smul(quotientModule(V, K, A)), r, q),
+          call2(Module.smul(V), r, w) with rq, rw0),
+        (p2ag.split.apply at K, V, A, s, q, w with hq, hw),
+        (LinearMap.smul_law with sLin, hr, hq),
+        (smul_add at K, V, r, s(q), w with ringK, moduleV, hr, sqIn, wV)]
+  refine ⟨⟨linear, bij⟩, ?_⟩
+  intros v hv
+  have gv := FunctionBetween.apply_closed with gn, hv
+  have back := Bijective.inverse_apply with bij, gv
+  rw (rightLaw with v, hv) at back
+  rw (p2ag.unsplit.apply at K, V, A, π, v with hv) at back
+  exact back
+
+-- Section: Block triangular automorphisms
+-- For automorphisms a of V and b of W and x : W → V linear, the block
+-- triangular (w, v) ↦ (bw, xw + av) is an automorphism of W × V.
+theorem p2ag.blockEnd.auto (K V a W b x : Set)
+  requires field : FiniteField(K)
+  requires finiteV : FiniteDimensional(V, K)
+  requires finiteW : FiniteDimensional(W, K)
+  requires ha : a ∈ linearAutos(K, V)
+  requires hb : b ∈ linearAutos(K, W)
+  requires hx : x ∈ linearMaps(W, K, V)
+  shows blockTriangularEnd(V, a, W, b, x) ∈ linearAutos(K, productModule(W, K, V))
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  obtain ⟨aMaps, aEquiv⟩ := linearAutos.membership.forward with ha
+  obtain ⟨bMaps, bEquiv⟩ := linearAutos.membership.forward with hb
+  obtain ⟨aLin, aBij⟩ := aEquiv
+  obtain ⟨bLin, bBij⟩ := bEquiv
+  have aInj := Bijective.injective with aBij
+  have bInj := Bijective.injective with bBij
+  have xLin := linearMaps.linear with hx
+  have moduleV := LinearMap.source_module with aLin
+  have moduleW := LinearMap.source_module with bLin
+  have aF := LinearMap.function_of with aLin
+  have bF := LinearMap.function_of with bLin
+  have xF := LinearMap.function_of with xLin
+  have lin := p2ad.blockEnd.linear at K, V, a, W, b, x with ringK, aMaps, bMaps, hx
+  have fn := LinearMap.function_of with lin
+  have carrierP := productModule.carrier_eq at W, K, V
+  have moduleP := productModule.module at K, W, V with ringK, moduleW, moduleV
+  obtain ⟨fdP, _⟩ := FiniteDimensional.product at K, W, V with fieldK, moduleW, moduleV, finiteW,
+    finiteV
+  obtain ⟨finP, _⟩ := FiniteDimensional.carrier_finite at K, productModule(W, K, V) with field,
+    moduleP, fdP
+  have inj : InjectiveBetween(blockTriangularEnd(V, a, W, b, x),
+      Module.carrier(productModule(W, K, V)), Module.carrier(productModule(W, K, V))) by
+    apply Injective.of_pointwise with fn
+    intros u hu u2 hu2 same
+    have hu0 := hu
+    have hu20 := hu2
+    rw carrierP at hu0
+    rw carrierP at hu20
+    rw (p2ad.blockEnd.apply at V, a, W, b, x, u with hu0) at same
+    rw (p2ad.blockEnd.apply at V, a, W, b, x, u2 with hu20) at same
+    obtain ⟨_, w, hw, v, hv, uEq⟩ := product.membership.forward with hu0
+    obtain ⟨_, w2, hw2, v2, hv2, u2Eq⟩ := product.membership.forward with hu20
+    rw [uEq, u2Eq, fst.pair, snd.pair, fst.pair, snd.pair] at same
+    obtain ⟨bSame, sums⟩ := orderedPair.injective with same
+    have ww := Injective.apply_cancel with bInj, hw, hw2, bSame
+    rw ww at sums
+    have xw2 := FunctionBetween.apply_closed with xF, hw2
+    have av := FunctionBetween.apply_closed with aF, hv
+    have av2 := FunctionBetween.apply_closed with aF, hv2
+    have aSame := Module.add_left_cancel at K, V, x(w2), a(v), a(v2) with ringK, moduleV, xw2, av,
+      av2, sums
+    have vv := Injective.apply_cancel with aInj, hv, hv2, aSame
+    rw [uEq, u2Eq, ww, vv]
+  have surj := Finite.surjective_of_injective with inj, finP, rfl
+  apply linearAutos.membership.backward
+  exact ⟨(linearMaps.of_linear with lin), ⟨lin, ⟨inj, surj⟩⟩⟩
+
+-- Section: The stabilizer of a subspace
+-- A section s of V → V/W with its projection π onto W.
+predicate P2agSplit (K V W s π : Set) :=
+  Module(V, K) ∧ SubmoduleOf(W, V, K) ∧
+  LinearMap(s, quotientModule(V, K, W), K, V) ∧
+  (∀ y ∈ Module.carrier(quotientModule(V, K, W)), quotientModuleMap(V, W)(s(y)) = y) ∧
+  LinearMap(π, V, K, submoduleModule(V, K, W)) ∧ (∀ x ∈ W, π(x) = x) ∧
+  (∀ v ∈ Module.carrier(V), call2(Module.add(V), π(v), s(quotientModuleMap(V, W)(v))) = v) ∧
+  (∀ y ∈ Module.carrier(quotientModule(V, K, W)), π(s(y)) = Module.zero(V))
+
+theorem p2ag.split.exists (K V W : Set)
+  requires finite : FiniteDimensional(V, K)
+  requires moduleV : Module(V, K)
+  requires sub : SubmoduleOf(W, V, K)
+  shows ∃ s, ∃ π, P2agSplit(K, V, W, s, π)
+proof
+  obtain ⟨s, π, l1, l2, l3, l4, l5, l6⟩ := p2af.splitting at K, V, W with finite, moduleV, sub
+  refine ⟨s, π, ?_⟩
+  unfold P2agSplit
+  exact ⟨moduleV, sub, l1, l2, l3, l4, l5, l6⟩
+
+-- The automorphisms of V leaving W stable.
+def p2agStab (K V W : Set) : Set :=
+  { g ∈ linearAutos(K, V) | W ∈ stableSubspaces(K, V, g) }
+
+-- The block automorphism g = ψ T ψ⁻¹ of V, ψ(q, w) = s(q) + w, of blocks
+-- a on W, b on V/W and x : V/W → W.
+def p2agTheta (K V W s a b x : Set) : Set :=
+  p2agConjugate(productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W)), V,
+    p2agSplit(K, V, W, s), blockTriangularEnd(submoduleModule(V, K, W), a,
+      quotientModule(V, K, W), b, x))
+
+theorem p2ag.theta.facts (K V W s π a b x : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(V, K)
+  requires split : P2agSplit(K, V, W, s, π)
+  requires ha : a ∈ linearAutos(K, submoduleModule(V, K, W))
+  requires hb : b ∈ linearAutos(K, quotientModule(V, K, W))
+  requires hx : x ∈ linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W))
+  shows p2agTheta(K, V, W, s, a, b, x) ∈ p2agStab(K, V, W) ∧
+    (∀ w ∈ W, p2agTheta(K, V, W, s, a, b, x)(w) = a(w)) ∧
+    (∀ q ∈ Module.carrier(quotientModule(V, K, W)),
+      p2agTheta(K, V, W, s, a, b, x)(s(q)) = call2(Module.add(V), s(b(q)), x(q))) ∧
+    (∀ u ∈ Module.carrier(productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W))),
+      p2agSplit(K, V, W, s)(blockTriangularEnd(submoduleModule(V, K, W), a,
+        quotientModule(V, K, W), b, x)(u)) =
+      p2agTheta(K, V, W, s, a, b, x)(p2agSplit(K, V, W, s)(u)))
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have split0 := split
+  obtain ⟨moduleV, sub, sLin, sq, πLin, πW, sumLaw, πs⟩ := split0
+  obtain ⟨ψEquiv, _⟩ := p2ag.split.equiv at K, V, W, s, π with comm, moduleV, sub, sLin, sq, πLin,
+    πW, sumLaw, πs
+  obtain ⟨fdW, _⟩ := SubmoduleOf.finite_dimensional at K, V, W with fieldK, moduleV, finite, sub
+  have qLin := SubmoduleOf.quotient_map_linear at K, V, W with ringK, moduleV, sub
+  have qSurj := SubmoduleOf.quotient_map_surjective at K, V, W with ringK, moduleV, sub
+  have fdQ := LinearMap.surjective_finite_dimensional at K, V, quotientModule(V, K, W),
+    quotientModuleMap(V, W) with fieldK, moduleV, finite, qLin, qSurj
+  have T := p2ag.blockEnd.auto at K, submoduleModule(V, K, W), a, quotientModule(V, K, W), b, x
+    with field, fdW, fdQ, ha, hb, hx
+  obtain ⟨gIn, intertwine⟩ := p2ag.conjugate.facts at K, productModule(quotientModule(V, K, W), K,
+    submoduleModule(V, K, W)), V, p2agSplit(K, V, W, s), blockTriangularEnd(submoduleModule(V, K, W),
+    a, quotientModule(V, K, W), b, x) with ψEquiv, T
+  have moduleQ := LinearMap.target_module with qLin
+  have moduleW := LinearMap.target_module with πLin
+  have carrierW := submoduleModule.carrier_eq at V, K, W
+  have sub0 := sub
+  obtain ⟨_, Wsub, zeroW, addW, _⟩ := sub0
+  obtain ⟨aMaps, aEquiv⟩ := linearAutos.membership.forward with ha
+  obtain ⟨bMaps, bEquiv⟩ := linearAutos.membership.forward with hb
+  have aLin := linearMaps.linear with aMaps
+  have bLin := linearMaps.linear with bMaps
+  have xLin := linearMaps.linear with hx
+  have aF := LinearMap.function_of with aLin
+  have bF := LinearMap.function_of with bLin
+  have xF := LinearMap.function_of with xLin
+  have sF := LinearMap.function_of with sLin
+  rw carrierW at aF
+  rw carrierW at xF
+  have zeroQ := Module.zero_mem at K, quotientModule(V, K, W) with ringK, moduleQ
+  have s0 := LinearMap.map_zero at K, quotientModule(V, K, W), V, s with ringK, moduleQ, moduleV,
+    sLin
+  have b0 := LinearMap.map_zero at K, quotientModule(V, K, W), quotientModule(V, K, W), b with
+    ringK, moduleQ, moduleQ, bLin
+  have x0 := LinearMap.map_zero at K, quotientModule(V, K, W), submoduleModule(V, K, W), x with
+    ringK, moduleQ, moduleW, xLin
+  rw (submoduleModule.zero_eq at V, K, W) at x0
+  have carrierP := productModule.carrier_eq at quotientModule(V, K, W), K, submoduleModule(V, K, W)
+  rw carrierW at carrierP
+  -- T(q, w) = (b q, x q + a w)
+  have Tval : ∀ q ∈ Module.carrier(quotientModule(V, K, W)), ∀ w ∈ W,
+      blockTriangularEnd(submoduleModule(V, K, W), a, quotientModule(V, K, W), b, x)((q, w)) =
+        (b(q), call2(Module.add(V), x(q), a(w))) by
+    intros q hq w hw
+    have pIn := product.pair at q, w, Module.carrier(quotientModule(V, K, W)), W with hq, hw
+    have pIn2 : (q, w) ∈ Module.carrier(quotientModule(V, K, W)) ×
+        Module.carrier(submoduleModule(V, K, W)) by
+      rw carrierW
+      exact pIn
+    rw (p2ad.blockEnd.apply at submoduleModule(V, K, W), a, quotientModule(V, K, W), b, x, (q, w)
+      with pIn2)
+    rw [fst.pair, snd.pair]
+    have xq := FunctionBetween.apply_closed with xF, hq
+    have aw := FunctionBetween.apply_closed with aF, hw
+    rw (submoduleModule.add_value at V, K, W, x(q), a(w) with sub, xq, aw)
+  have thetaEq : p2agConjugate(productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W)),
+      V, p2agSplit(K, V, W, s), blockTriangularEnd(submoduleModule(V, K, W), a,
+      quotientModule(V, K, W), b, x)) = p2agTheta(K, V, W, s, a, b, x) by
+    unfold p2agTheta
+    rfl
+  rw thetaEq at gIn
+  rw thetaEq at intertwine
+  have onW : ∀ w ∈ W, p2agTheta(K, V, W, s, a, b, x)(w) = a(w) by
+    intros w hw
+    have wV := Wsub with w, hw
+    have aw := FunctionBetween.apply_closed with aF, hw
+    have awV := Wsub with a(w), aw
+    have pIn := product.pair at Module.zero(quotientModule(V, K, W)), w,
+      Module.carrier(quotientModule(V, K, W)), W with zeroQ, hw
+    have pIn2 : (Module.zero(quotientModule(V, K, W)), w) ∈
+        Module.carrier(productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W))) by
+      rw carrierP
+      exact pIn
+    have step := intertwine with (Module.zero(quotientModule(V, K, W)), w), pIn2
+    rw (Tval with Module.zero(quotientModule(V, K, W)), zeroQ, w, hw) at step
+    rw [b0, x0, (Module.zero_add at K, V, a(w) with ringK, moduleV, awV)] at step
+    rw (p2ag.split.apply at K, V, W, s, Module.zero(quotientModule(V, K, W)), a(w) with zeroQ, aw)
+      at step
+    rw (p2ag.split.apply at K, V, W, s, Module.zero(quotientModule(V, K, W)), w with zeroQ, hw)
+      at step
+    rw [s0, (Module.zero_add at K, V, a(w) with ringK, moduleV, awV),
+      (Module.zero_add at K, V, w with ringK, moduleV, wV)] at step
+    symm
+    exact step
+  have onS : ∀ q ∈ Module.carrier(quotientModule(V, K, W)),
+      p2agTheta(K, V, W, s, a, b, x)(s(q)) = call2(Module.add(V), s(b(q)), x(q)) by
+    intros q hq
+    have zW := zeroW
+    have pIn := product.pair at q, Module.zero(V), Module.carrier(quotientModule(V, K, W)), W with
+      hq, zeroW
+    have pIn2 : (q, Module.zero(V)) ∈
+        Module.carrier(productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W))) by
+      rw carrierP
+      exact pIn
+    have step := intertwine with (q, Module.zero(V)), pIn2
+    have bq := FunctionBetween.apply_closed with bF, hq
+    have xq := FunctionBetween.apply_closed with xF, hq
+    have xqV := Wsub with x(q), xq
+    have sqV := FunctionBetween.apply_closed with sF, hq
+    have a0 := LinearMap.map_zero at K, submoduleModule(V, K, W), submoduleModule(V, K, W), a with
+      ringK, moduleW, moduleW, aLin
+    rw (submoduleModule.zero_eq at V, K, W) at a0
+    rw (Tval with q, hq, Module.zero(V), zeroW) at step
+    rw [a0, (Module.add_zero at K, V, x(q) with ringK, moduleV, xqV)] at step
+    rw (p2ag.split.apply at K, V, W, s, b(q), x(q) with bq, xq) at step
+    rw (p2ag.split.apply at K, V, W, s, q, Module.zero(V) with hq, zeroW) at step
+    rw (Module.add_zero at K, V, s(q) with ringK, moduleV, sqV) at step
+    symm
+    exact step
+  have stable : W ∈ stableSubspaces(K, V, p2agTheta(K, V, W, s, a, b, x)) by
+    apply stableSubspaces.membership.backward
+    have wP : W ∈ 𝒫(Module.carrier(V)) := powerset.membership.backward with Wsub
+    refine ⟨wP, sub, ?_⟩
+    intros w hw
+    rw (onW with w, hw)
+    exact FunctionBetween.apply_closed with aF, hw
+  have inStab : p2agTheta(K, V, W, s, a, b, x) ∈ p2agStab(K, V, W) by
+    apply p2agStab.membership.backward
+    exact ⟨gIn, stable⟩
+  exact ⟨inStab, onW, onS, intertwine⟩
+
+-- [s(q) + y] = q and π(s(q) + y) = y for q ∈ V/W and y ∈ W.
+theorem p2ag.split.read (K V W s π q y : Set)
+  requires ring : Ring(K)
+  requires split : P2agSplit(K, V, W, s, π)
+  requires hq : q ∈ Module.carrier(quotientModule(V, K, W))
+  requires hy : y ∈ W
+  shows quotientModuleMap(V, W)(call2(Module.add(V), s(q), y)) = q ∧
+    π(call2(Module.add(V), s(q), y)) = y
+proof
+  have split0 := split
+  obtain ⟨moduleV, sub, sLin, sq, πLin, πW, _, πs⟩ := split0
+  have qLin := SubmoduleOf.quotient_map_linear at K, V, W with ring, moduleV, sub
+  have moduleQ := LinearMap.target_module with qLin
+  have sub0 := sub
+  obtain ⟨_, Wsub, zeroW, _, _⟩ := sub0
+  have sF := LinearMap.function_of with sLin
+  have sqV := FunctionBetween.apply_closed with sF, hq
+  have yV := Wsub with y, hy
+  have zV := Module.zero_mem at K, V with ring, moduleV
+  have qy : quotientModuleMap(V, W)(y) = Module.zero(quotientModule(V, K, W)) by
+    have z0 := LinearMap.map_zero at K, V, quotientModule(V, K, W), quotientModuleMap(V, W) with
+      ring, moduleV, moduleQ, qLin
+    rw ← z0
+    apply (SubmoduleOf.quotient_eq at K, V, W, y, Module.zero(V) with ring, moduleV, sub, yV,
+      zV).backward
+    rw (Module.neg_zero at K, V with ring, moduleV)
+    rw (Module.add_zero at K, V, y with ring, moduleV, yV)
+    exact hy
+  refine ⟨?_, ?_⟩
+  . rw [(LinearMap.add_law with qLin, sqV, yV), (sq with q, hq), qy,
+      (Module.add_zero at K, quotientModule(V, K, W), q with ring, moduleQ, hq)]
+  . rw [(LinearMap.add_law with πLin, sqV, yV), (πs with q, hq), (πW with y, hy),
+      (submoduleModule.add_value at V, K, W, Module.zero(V), y with sub, zeroW, hy),
+      (Module.zero_add at K, V, y with ring, moduleV, yV)]
+
+-- The triples (a, b, x) of blocks.
+def p2agTriples (K V W : Set) : Set :=
+  (linearAutos(K, submoduleModule(V, K, W)) × linearAutos(K, quotientModule(V, K, W))) ×
+    linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W))
+
+defgraph p2agThetaMap (K V W s π : Set) (t ∈ p2agTriples(K, V, W)) : p2agStab(K, V, W) :=
+  p2agTheta(K, V, W, s, fst(fst(t)), snd(fst(t)), snd(t))
+requires field : FiniteField(K)
+requires finite : FiniteDimensional(V, K)
+requires split : P2agSplit(K, V, W, s, π)
+proof
+  unfold p2agTriples at member
+  obtain ⟨_, ab, abIn, x, hx, tEq⟩ := product.membership.forward with member
+  obtain ⟨_, a, ha, b, hb, abEq⟩ := product.membership.forward with abIn
+  rw [tEq, fst.pair, snd.pair, abEq, fst.pair, snd.pair]
+  exact (p2ag.theta.facts at K, V, W, s, π, a, b, x with field, finite, split, ha, hb, hx).left
+
+-- x = π ∘ g ∘ s, the off-diagonal block of g.
+def p2agOffBlock (K V W s π g : Set) : Set :=
+  compose(π, compose(g, s, Module.carrier(quotientModule(V, K, W)), Module.carrier(V),
+    Module.carrier(V)), Module.carrier(quotientModule(V, K, W)), Module.carrier(V),
+    Module.carrier(submoduleModule(V, K, W)))
+
+-- Every g ∈ Stab(W) is θ of its blocks g|W, g on V/W and π g s.
+theorem p2ag.stab.blocks (K V W s π g : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(V, K)
+  requires split : P2agSplit(K, V, W, s, π)
+  requires hg : g ∈ p2agStab(K, V, W)
+  shows ((endOnSub(W, g), endOnQuot(V, W, g)), p2agOffBlock(K, V, W, s, π, g)) ∈
+      p2agTriples(K, V, W) ∧
+    p2agTheta(K, V, W, s, endOnSub(W, g), endOnQuot(V, W, g), p2agOffBlock(K, V, W, s, π, g)) = g
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have split0 := split
+  obtain ⟨moduleV, sub, sLin, sq, πLin, πW, sumLaw, πs⟩ := split0
+  obtain ⟨gAuto, stable⟩ := p2agStab.membership.forward with hg
+  obtain ⟨gMaps, gEquiv⟩ := linearAutos.membership.forward with gAuto
+  have gEquiv0 := gEquiv
+  obtain ⟨gLin, gBij⟩ := gEquiv0
+  have gInj := Bijective.injective with gBij
+  have gF := LinearMap.function_of with gLin
+  have sF := LinearMap.function_of with sLin
+  have πF := LinearMap.function_of with πLin
+  have carrierW := submoduleModule.carrier_eq at V, K, W
+  have sub0 := sub
+  obtain ⟨_, Wsub, _, _, _⟩ := sub0
+  have qLin := SubmoduleOf.quotient_map_linear at K, V, W with ringK, moduleV, sub
+  have qSurj := SubmoduleOf.quotient_map_surjective at K, V, W with ringK, moduleV, sub
+  have qF := LinearMap.function_of with qLin
+  have fdQ := LinearMap.surjective_finite_dimensional at K, V, quotientModule(V, K, W),
+    quotientModuleMap(V, W) with fieldK, moduleV, finite, qLin, qSurj
+  have moduleQ := LinearMap.target_module with qLin
+  obtain ⟨fdW, _⟩ := SubmoduleOf.finite_dimensional at K, V, W with fieldK, moduleV, finite, sub
+  have moduleW := LinearMap.target_module with πLin
+  obtain ⟨finWc, _⟩ := FiniteDimensional.carrier_finite at K, submoduleModule(V, K, W) with field,
+    moduleW, fdW
+  obtain ⟨finQc, _⟩ := FiniteDimensional.carrier_finite at K, quotientModule(V, K, W) with field,
+    moduleQ, fdQ
+  -- a = g|W
+  have aLin0 := p2ad.endOnSub.linear at K, V, W, g with ringK, gMaps, stable
+  have aLin : LinearMap(endOnSub(W, g), submoduleModule(V, K, W), K, submoduleModule(V, K, W)) by
+    unfold subModuleOf at aLin0
+    exact aLin0
+  have aF := LinearMap.function_of with aLin
+  have aInj : InjectiveBetween(endOnSub(W, g), Module.carrier(submoduleModule(V, K, W)),
+      Module.carrier(submoduleModule(V, K, W))) by
+    apply Injective.of_pointwise with aF
+    intros w hw w2 hw2 same
+    rw carrierW at hw
+    rw carrierW at hw2
+    obtain ⟨e1, _⟩ := p2ad.endOnSub.apply at K, V, W, g, w with gMaps, stable, hw
+    obtain ⟨e2, _⟩ := p2ad.endOnSub.apply at K, V, W, g, w2 with gMaps, stable, hw2
+    rw [e1, e2] at same
+    exact Injective.apply_cancel with gInj, (Wsub with w, hw), (Wsub with w2, hw2), same
+  have aSurj := Finite.surjective_of_injective with aInj, finWc, rfl
+  have ha : endOnSub(W, g) ∈ linearAutos(K, submoduleModule(V, K, W)) by
+    apply linearAutos.membership.backward
+    exact ⟨(linearMaps.of_linear with aLin), ⟨aLin, ⟨aInj, aSurj⟩⟩⟩
+  -- b = g on V/W
+  obtain ⟨bLin0, _⟩ := p2ad.endOnQuot.linear at K, V, W, g with ringK, gMaps, stable
+  have bLin : LinearMap(endOnQuot(V, W, g), quotientModule(V, K, W), K,
+      quotientModule(V, K, W)) by
+    unfold quotModuleOf at bLin0
+    exact bLin0
+  have bF := LinearMap.function_of with bLin
+  have bSurj : SurjectiveBetween(endOnQuot(V, W, g), Module.carrier(quotientModule(V, K, W)),
+      Module.carrier(quotientModule(V, K, W))) by
+    unfold SurjectiveBetween
+    refine ⟨bF, ?_⟩
+    intros y hy
+    obtain ⟨_, lift⟩ := qSurj
+    obtain ⟨v, hv, rel⟩ := lift with y, hy
+    have yEq := FunctionBetween.apply_value with qF, hv, rel
+    have invF := converse.function_of_bijective with gBij
+    have v2 := FunctionBetween.apply_closed with invF, hv
+    have qv2 := FunctionBetween.apply_closed with qF, v2
+    refine ⟨quotientModuleMap(V, W)(converse(g, Module.carrier(V), Module.carrier(V))(v)), qv2, ?_⟩
+    have relB := FunctionBetween.relates_apply with bF, qv2
+    rw (p2ad.quotEnd.apply at K, V, W, g, converse(g, Module.carrier(V), Module.carrier(V))(v) with
+      ringK, gMaps, stable, v2) at relB
+    rw (Bijective.apply_inverse with gBij, hv) at relB
+    rw yEq at relB
+    exact relB
+  have bInj := Finite.injective_of_surjective with bSurj, finQc, rfl
+  have hb : endOnQuot(V, W, g) ∈ linearAutos(K, quotientModule(V, K, W)) by
+    apply linearAutos.membership.backward
+    exact ⟨(linearMaps.of_linear with bLin), ⟨bLin, ⟨bInj, bSurj⟩⟩⟩
+  -- x = π g s
+  have gs := LinearMap.compose_of with sLin, gLin
+  have xLin := LinearMap.compose_of with gs, πLin
+  have hx : p2agOffBlock(K, V, W, s, π, g) ∈ linearMaps(quotientModule(V, K, W), K,
+      submoduleModule(V, K, W)) by
+    unfold p2agOffBlock
+    exact linearMaps.of_linear with xLin
+  have gsF := LinearMap.function_of with gs
+  have xVal : ∀ q ∈ Module.carrier(quotientModule(V, K, W)),
+      p2agOffBlock(K, V, W, s, π, g)(q) = π(g(s(q))) by
+    intros q hq
+    unfold p2agOffBlock
+    rw (compose.apply at π, compose(g, s, Module.carrier(quotientModule(V, K, W)), Module.carrier(V),
+      Module.carrier(V)), Module.carrier(quotientModule(V, K, W)), Module.carrier(V),
+      Module.carrier(submoduleModule(V, K, W)), q with gsF, πF, hq)
+    rw (compose.apply at g, s, Module.carrier(quotientModule(V, K, W)), Module.carrier(V),
+      Module.carrier(V), q with sF, gF, hq)
+  have triple : ((endOnSub(W, g), endOnQuot(V, W, g)), p2agOffBlock(K, V, W, s, π, g)) ∈
+      p2agTriples(K, V, W) by
+    unfold p2agTriples
+    exact product.pair with (product.pair with ha, hb), hx
+  refine ⟨triple, ?_⟩
+  obtain ⟨thetaIn, onW, onS, _⟩ := p2ag.theta.facts at K, V, W, s, π, endOnSub(W, g),
+    endOnQuot(V, W, g), p2agOffBlock(K, V, W, s, π, g) with field, finite, split, ha, hb, hx
+  obtain ⟨thetaAuto, _⟩ := p2agStab.membership.forward with thetaIn
+  obtain ⟨thetaMaps, _⟩ := linearAutos.membership.forward with thetaAuto
+  have thetaLin := linearMaps.linear with thetaMaps
+  apply p2ag.autos.ext with thetaAuto, gAuto
+  intros v hv
+  have qv := FunctionBetween.apply_closed with qF, hv
+  have πv0 := FunctionBetween.apply_closed with πF, hv
+  have πv := πv0
+  rw carrierW at πv
+  have sqv := FunctionBetween.apply_closed with sF, qv
+  have πvV := Wsub with π(v), πv
+  have decomp := sumLaw with v, hv
+  rw (Module.add_comm at K, V, π(v), s(quotientModuleMap(V, W)(v)) with ringK, moduleV, πvV, sqv)
+    at decomp
+  rw ← decomp
+  rw [(LinearMap.add_law with thetaLin, sqv, πvV), (LinearMap.add_law with gLin, sqv, πvV)]
+  obtain ⟨e3, _⟩ := p2ad.endOnSub.apply at K, V, W, g, π(v) with gMaps, stable, πv
+  rw [(onW with π(v), πv), e3]
+  rw (onS with quotientModuleMap(V, W)(v), qv)
+  rw (xVal with quotientModuleMap(V, W)(v), qv)
+  have bq : endOnQuot(V, W, g)(quotientModuleMap(V, W)(v)) =
+      quotientModuleMap(V, W)(g(s(quotientModuleMap(V, W)(v)))) by
+    have e := p2ad.quotEnd.apply at K, V, W, g, s(quotientModuleMap(V, W)(v)) with ringK, gMaps,
+      stable, (FunctionBetween.apply_closed with sF, qv)
+    rw (sq with quotientModuleMap(V, W)(v), qv) at e
+    exact e
+  rw bq
+  have gsq := FunctionBetween.apply_closed with gF, (FunctionBetween.apply_closed with sF, qv)
+  have law := sumLaw with g(s(quotientModuleMap(V, W)(v))), gsq
+  have πg := FunctionBetween.apply_closed with πF, gsq
+  rw carrierW at πg
+  have πgV := Wsub with π(g(s(quotientModuleMap(V, W)(v)))), πg
+  have sbV := FunctionBetween.apply_closed with sF, (FunctionBetween.apply_closed with qF, gsq)
+  rw (Module.add_comm at K, V, s(quotientModuleMap(V, W)(g(s(quotientModuleMap(V, W)(v))))),
+    π(g(s(quotientModuleMap(V, W)(v)))) with ringK, moduleV, sbV, πgV)
+  rw law
+
+theorem p2ag.thetaMap.bijective (K V W s π : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(V, K)
+  requires split : P2agSplit(K, V, W, s, π)
+  shows BijectiveBetween(p2agThetaMap(K, V, W, s, π), p2agTriples(K, V, W), p2agStab(K, V, W))
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have split0 := split
+  obtain ⟨moduleV, sub, sLin, sq, πLin, πW, sumLaw, πs⟩ := split0
+  have sub0 := sub
+  obtain ⟨_, Wsub, _, _, _⟩ := sub0
+  have carrierW := submoduleModule.carrier_eq at V, K, W
+  have fn := p2agThetaMap.function at K, V, W, s, π with field, finite, split
+  refine ⟨?_, ?_⟩
+  . apply Injective.of_pointwise with fn
+    intros t ht t2 ht2 same
+    rw (p2agThetaMap.value at K, V, W, s, π, t with field, finite, split, ht) at same
+    rw (p2agThetaMap.value at K, V, W, s, π, t2 with field, finite, split, ht2) at same
+    have ht0 := ht
+    have ht20 := ht2
+    unfold p2agTriples at ht0
+    unfold p2agTriples at ht20
+    obtain ⟨_, ab, abIn, x, hx, tEq⟩ := product.membership.forward with ht0
+    obtain ⟨_, a, ha, b, hb, abEq⟩ := product.membership.forward with abIn
+    obtain ⟨_, ab2, abIn2, x2, hx2, tEq2⟩ := product.membership.forward with ht20
+    obtain ⟨_, a2, ha2, b2, hb2, abEq2⟩ := product.membership.forward with abIn2
+    rw [tEq, abEq, fst.pair, fst.pair, snd.pair, snd.pair] at same
+    rw [tEq2, abEq2, fst.pair, fst.pair, snd.pair, snd.pair] at same
+    obtain ⟨_, onW, onS, _⟩ := p2ag.theta.facts at K, V, W, s, π, a, b, x with field, finite, split,
+      ha, hb, hx
+    obtain ⟨_, onW2, onS2, _⟩ := p2ag.theta.facts at K, V, W, s, π, a2, b2, x2 with field, finite,
+      split, ha2, hb2, hx2
+    obtain ⟨bMaps, _⟩ := linearAutos.membership.forward with hb
+    obtain ⟨b2Maps, _⟩ := linearAutos.membership.forward with hb2
+    have bF := LinearMap.function_of with (linearMaps.linear with bMaps)
+    have b2F := LinearMap.function_of with (linearMaps.linear with b2Maps)
+    have xF := LinearMap.function_of with (linearMaps.linear with hx)
+    have x2F := LinearMap.function_of with (linearMaps.linear with hx2)
+    have xF0 := xF
+    have x2F0 := x2F
+    rw carrierW at xF0
+    rw carrierW at x2F0
+    have aa : a = a2 by
+      apply p2ag.autos.ext with ha, ha2
+      intros w hw
+      rw carrierW at hw
+      rw [← (onW with w, hw), ← (onW2 with w, hw), same]
+    have bb : b = b2 by
+      apply p2ag.autos.ext with hb, hb2
+      intros q hq
+      have bq := FunctionBetween.apply_closed with bF, hq
+      have b2q := FunctionBetween.apply_closed with b2F, hq
+      have xq := FunctionBetween.apply_closed with xF0, hq
+      have x2q := FunctionBetween.apply_closed with x2F0, hq
+      obtain ⟨r1, _⟩ := p2ag.split.read at K, V, W, s, π, b(q), x(q) with ringK, split, bq, xq
+      obtain ⟨r2, _⟩ := p2ag.split.read at K, V, W, s, π, b2(q), x2(q) with ringK, split, b2q, x2q
+      rw [← r1, ← r2, ← (onS with q, hq), ← (onS2 with q, hq), same]
+    have xx : x = x2 by
+      apply FunctionBetween.ext with xF, x2F
+      intros q hq
+      have bq := FunctionBetween.apply_closed with bF, hq
+      have b2q := FunctionBetween.apply_closed with b2F, hq
+      have xq := FunctionBetween.apply_closed with xF0, hq
+      have x2q := FunctionBetween.apply_closed with x2F0, hq
+      obtain ⟨_, r1⟩ := p2ag.split.read at K, V, W, s, π, b(q), x(q) with ringK, split, bq, xq
+      obtain ⟨_, r2⟩ := p2ag.split.read at K, V, W, s, π, b2(q), x2(q) with ringK, split, b2q, x2q
+      rw [← r1, ← r2, ← (onS with q, hq), ← (onS2 with q, hq), same]
+    rw [tEq, tEq2, abEq, abEq2, aa, bb, xx]
+  . unfold SurjectiveBetween
+    refine ⟨fn, ?_⟩
+    intros g hg
+    obtain ⟨triple, eq⟩ := p2ag.stab.blocks at K, V, W, s, π, g with field, finite, split, hg
+    refine ⟨((endOnSub(W, g), endOnQuot(V, W, g)), p2agOffBlock(K, V, W, s, π, g)), triple, ?_⟩
+    have rel := FunctionBetween.relates_apply with fn, triple
+    rw (p2agThetaMap.value at K, V, W, s, π, ((endOnSub(W, g), endOnQuot(V, W, g)),
+      p2agOffBlock(K, V, W, s, π, g)) with field, finite, split, triple) at rel
+    rw [fst.pair, fst.pair, snd.pair, snd.pair, eq] at rel
+    exact rel
+
+-- Section: The sum over the stabilizer
+-- conj(A(g|W) B(g|V/W)) X(g) over Stab(W), and the same at the triples.
+def p2agStabTerms (K A B X V W : Set) : Set :=
+  { (g, ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, W), endOnSub(W, g)) * hallAt(K, B, quotModuleOf(K, V, W), endOnQuot(V, W, g))]) * hallAt(K, X, V, g)]) | g ∈ p2agStab(K, V, W) }
+
+def p2agTripleTerms (K A B X V W : Set) : Set :=
+  { (t, ℂ[complexConj(ℂ[hallAt(K, A, submoduleModule(V, K, W), fst(fst(t))) * hallAt(K, B, quotientModule(V, K, W), snd(fst(t)))]) * hallAt(K, X, productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W)), blockTriangularEnd(submoduleModule(V, K, W), fst(fst(t)), quotientModule(V, K, W), snd(fst(t)), snd(t)))]) | t ∈ p2agTriples(K, V, W) }
+
+theorem p2ag.stabTerms.apply (K A B X V W g : Set)
+  requires hg : g ∈ p2agStab(K, V, W)
+  shows p2agStabTerms(K, A, B, X, V, W)(g) = ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, W), endOnSub(W, g)) * hallAt(K, B, quotModuleOf(K, V, W), endOnQuot(V, W, g))]) * hallAt(K, X, V, g)]
+proof
+  have shape : ∀ p ∈ p2agStabTerms(K, A, B, X, V, W), ∃ y ∈ p2agStab(K, V, W), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agStabTerms] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, W), endOnSub(W, k)) * hallAt(K, B, quotModuleOf(K, V, W), endOnQuot(V, W, k))]) * hallAt(K, X, V, k)], rfl⟩
+  have total : ∀ y ∈ p2agStab(K, V, W), ∃ z, (y, z) ∈ p2agStabTerms(K, A, B, X, V, W) by
+    intros y hy
+    refine ⟨ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, W), endOnSub(W, y)) * hallAt(K, B, quotModuleOf(K, V, W), endOnQuot(V, W, y))]) * hallAt(K, X, V, y)], ?_⟩
+    simp [p2agStabTerms]
+  have functional : ∀ y, ∀ z, ∀ t, (y, z) ∈ p2agStabTerms(K, A, B, X, V, W) → (y, t) ∈ p2agStabTerms(K, A, B, X, V, W) → z = t by
+    intros y z t yz yt
+    simp [p2agStabTerms] at yz
+    simp [p2agStabTerms] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (g, ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, W), endOnSub(W, g)) * hallAt(K, B, quotModuleOf(K, V, W), endOnQuot(V, W, g))]) * hallAt(K, X, V, g)]) ∈ p2agStabTerms(K, A, B, X, V, W) by
+    simp [p2agStabTerms]
+  exact p2aa.graph_apply with shape, total, functional, hg, mapped
+
+theorem p2ag.tripleTerms.apply (K A B X V W t : Set)
+  requires ht : t ∈ p2agTriples(K, V, W)
+  shows p2agTripleTerms(K, A, B, X, V, W)(t) = ℂ[complexConj(ℂ[hallAt(K, A, submoduleModule(V, K, W), fst(fst(t))) * hallAt(K, B, quotientModule(V, K, W), snd(fst(t)))]) * hallAt(K, X, productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W)), blockTriangularEnd(submoduleModule(V, K, W), fst(fst(t)), quotientModule(V, K, W), snd(fst(t)), snd(t)))]
+proof
+  have shape : ∀ p ∈ p2agTripleTerms(K, A, B, X, V, W), ∃ y ∈ p2agTriples(K, V, W), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agTripleTerms] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, ℂ[complexConj(ℂ[hallAt(K, A, submoduleModule(V, K, W), fst(fst(k))) * hallAt(K, B, quotientModule(V, K, W), snd(fst(k)))]) * hallAt(K, X, productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W)), blockTriangularEnd(submoduleModule(V, K, W), fst(fst(k)), quotientModule(V, K, W), snd(fst(k)), snd(k)))], rfl⟩
+  have total : ∀ y ∈ p2agTriples(K, V, W), ∃ z, (y, z) ∈ p2agTripleTerms(K, A, B, X, V, W) by
+    intros y hy
+    refine ⟨ℂ[complexConj(ℂ[hallAt(K, A, submoduleModule(V, K, W), fst(fst(y))) * hallAt(K, B, quotientModule(V, K, W), snd(fst(y)))]) * hallAt(K, X, productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W)), blockTriangularEnd(submoduleModule(V, K, W), fst(fst(y)), quotientModule(V, K, W), snd(fst(y)), snd(y)))], ?_⟩
+    simp [p2agTripleTerms]
+  have functional : ∀ y, ∀ z, ∀ z2, (y, z) ∈ p2agTripleTerms(K, A, B, X, V, W) → (y, z2) ∈ p2agTripleTerms(K, A, B, X, V, W) → z = z2 by
+    intros y z z2 yz yt
+    simp [p2agTripleTerms] at yz
+    simp [p2agTripleTerms] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (t, ℂ[complexConj(ℂ[hallAt(K, A, submoduleModule(V, K, W), fst(fst(t))) * hallAt(K, B, quotientModule(V, K, W), snd(fst(t)))]) * hallAt(K, X, productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W)), blockTriangularEnd(submoduleModule(V, K, W), fst(fst(t)), quotientModule(V, K, W), snd(fst(t)), snd(t)))]) ∈ p2agTripleTerms(K, A, B, X, V, W) by
+    simp [p2agTripleTerms]
+  exact p2aa.graph_apply with shape, total, functional, ht, mapped
+
+-- The sum over Stab(W) is the sum over the triples of blocks, and the two
+-- sets have the same (finite) size.
+theorem p2ag.stab.sum_triples (K A B X V W s π : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(V, K)
+  requires split : P2agSplit(K, V, W, s, π)
+  requires hA : A ∈ hallFunctions(K)
+  requires hB : B ∈ hallFunctions(K)
+  requires hX : X ∈ hallFunctions(K)
+  shows csLGSum(p2agStab(K, V, W), p2agStabTerms(K, A, B, X, V, W)) =
+      csLGSum(p2agTriples(K, V, W), p2agTripleTerms(K, A, B, X, V, W)) ∧
+    Finite(p2agTriples(K, V, W)) ∧
+    cardinality(p2agTriples(K, V, W)) = cardinality(p2agStab(K, V, W))
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  obtain ⟨abelian, carrierEq, _, _⟩ := p2aa.complexAdditive_facts
+  have split0 := split
+  obtain ⟨moduleV, sub, sLin, sq, πLin, πW, sumLaw, πs⟩ := split0
+  obtain ⟨ψEquiv, _⟩ := p2ag.split.equiv at K, V, W, s, π with comm, moduleV, sub, sLin, sq, πLin,
+    πW, sumLaw, πs
+  have sub0 := sub
+  obtain ⟨_, Wsub, _, _, _⟩ := sub0
+  have carrierW := submoduleModule.carrier_eq at V, K, W
+  have sF := LinearMap.function_of with sLin
+  obtain ⟨fdW, _⟩ := SubmoduleOf.finite_dimensional at K, V, W with fieldK, moduleV, finite, sub
+  have qLin := SubmoduleOf.quotient_map_linear at K, V, W with ringK, moduleV, sub
+  have qSurj := SubmoduleOf.quotient_map_surjective at K, V, W with ringK, moduleV, sub
+  have fdQ := LinearMap.surjective_finite_dimensional at K, V, quotientModule(V, K, W),
+    quotientModuleMap(V, W) with fieldK, moduleV, finite, qLin, qSurj
+  have moduleW := SubmoduleOf.submodule_module at K, V, W with ringK, moduleV, sub
+  have moduleQ := SubmoduleOf.quotient_module at K, V, W with ringK, moduleV, sub
+  obtain ⟨fdP, _⟩ := FiniteDimensional.product at K, quotientModule(V, K, W),
+    submoduleModule(V, K, W) with fieldK, moduleQ, moduleW, fdQ, fdW
+  obtain ⟨finA, _⟩ := p2ag.autos.finite at K, submoduleModule(V, K, W) with field, moduleW, fdW
+  obtain ⟨finB, _⟩ := p2ag.autos.finite at K, quotientModule(V, K, W) with field, moduleQ, fdQ
+  obtain ⟨finX, _⟩ := linearMaps.finite_of_finite_field at K, quotientModule(V, K, W),
+    submoduleModule(V, K, W) with field, moduleQ, moduleW, fdQ, fdW
+  have finT : Finite(p2agTriples(K, V, W)) by
+    unfold p2agTriples
+    exact Finite.product with (Finite.product with finA, finB), finX
+  have bij := p2ag.thetaMap.bijective at K, V, W, s, π with field, finite, split
+  have fn := p2agThetaMap.function at K, V, W, s, π with field, finite, split
+  have values : ∀ g ∈ p2agStab(K, V, W), p2agStabTerms(K, A, B, X, V, W)(g) ∈
+      Group.carrier(complexAdditiveGroup) by
+    intros g hg
+    obtain ⟨gAuto, stable⟩ := p2agStab.membership.forward with hg
+    obtain ⟨gMaps, _⟩ := linearAutos.membership.forward with gAuto
+    obtain ⟨_, fdS, aS, fdQ2, aQ⟩ := p2ad.stable.facts at K, V, g, W with fieldK, finite, gMaps,
+      stable
+    have c1 := (p2ad.hallAt.complex at K, A, subModuleOf(K, V, W), endOnSub(W, g) with fieldK, fdS,
+      hA, (linearMaps.linear with aS)).left
+    have c2 := (p2ad.hallAt.complex at K, B, quotModuleOf(K, V, W), endOnQuot(V, W, g) with fieldK,
+      fdQ2, hB, (linearMaps.linear with aQ)).left
+    have c3 := (p2ad.hallAt.complex at K, X, V, g with fieldK, finite, hX,
+      (linearMaps.linear with gMaps)).left
+    rw carrierEq
+    rw (p2ag.stabTerms.apply at K, A, B, X, V, W, g with hg)
+    typecheck
+  have composite : ∀ t ∈ p2agTriples(K, V, W), p2agTripleTerms(K, A, B, X, V, W)(t) =
+      p2agStabTerms(K, A, B, X, V, W)(p2agThetaMap(K, V, W, s, π)(t)) by
+    intros t ht
+    have image := FunctionBetween.apply_closed with fn, ht
+    rw (p2ag.stabTerms.apply at K, A, B, X, V, W, p2agThetaMap(K, V, W, s, π)(t) with image)
+    rw (p2ag.tripleTerms.apply at K, A, B, X, V, W, t with ht)
+    rw (p2agThetaMap.value at K, V, W, s, π, t with field, finite, split, ht)
+    have ht0 := ht
+    unfold p2agTriples at ht0
+    obtain ⟨_, ab, abIn, x, hx, tEq⟩ := product.membership.forward with ht0
+    obtain ⟨_, a, ha, b, hb, abEq⟩ := product.membership.forward with abIn
+    rw [tEq, abEq, fst.pair, fst.pair, snd.pair, snd.pair]
+    obtain ⟨thetaIn, onW, onS, intertwine⟩ := p2ag.theta.facts at K, V, W, s, π, a, b, x with field,
+      finite, split, ha, hb, hx
+    obtain ⟨gAuto, stable⟩ := p2agStab.membership.forward with thetaIn
+    obtain ⟨gMaps, _⟩ := linearAutos.membership.forward with gAuto
+    obtain ⟨aMaps, _⟩ := linearAutos.membership.forward with ha
+    obtain ⟨bMaps, _⟩ := linearAutos.membership.forward with hb
+    have aF := LinearMap.function_of with (linearMaps.linear with aMaps)
+    have bF := LinearMap.function_of with (linearMaps.linear with bMaps)
+    have xF := LinearMap.function_of with (linearMaps.linear with hx)
+    rw carrierW at aF
+    rw carrierW at xF
+    -- g|W = a
+    have subEq : endOnSub(W, p2agTheta(K, V, W, s, a, b, x)) = a by
+      obtain ⟨_, eF⟩ := p2ad.endOnSub.apply at K, V, W, p2agTheta(K, V, W, s, a, b, x),
+        Module.zero(V) with gMaps, stable, (sub.right.right.left)
+      apply FunctionBetween.ext with eF, aF
+      intros w hw
+      obtain ⟨e1, _⟩ := p2ad.endOnSub.apply at K, V, W, p2agTheta(K, V, W, s, a, b, x), w with
+        gMaps, stable, hw
+      rw [e1, (onW with w, hw)]
+    -- g on V/W is b
+    have quotEq : endOnQuot(V, W, p2agTheta(K, V, W, s, a, b, x)) = b by
+      obtain ⟨eLin, _⟩ := p2ad.endOnQuot.linear at K, V, W, p2agTheta(K, V, W, s, a, b, x) with
+        ringK, gMaps, stable
+      unfold quotModuleOf at eLin
+      have eF := LinearMap.function_of with eLin
+      apply FunctionBetween.ext with eF, bF
+      intros q hq
+      have sqV := FunctionBetween.apply_closed with sF, hq
+      have e := p2ad.quotEnd.apply at K, V, W, p2agTheta(K, V, W, s, a, b, x), s(q) with ringK,
+        gMaps, stable, sqV
+      rw (sq with q, hq) at e
+      rw e
+      rw (onS with q, hq)
+      have bq := FunctionBetween.apply_closed with bF, hq
+      have xq := FunctionBetween.apply_closed with xF, hq
+      exact (p2ag.split.read at K, V, W, s, π, b(q), x(q) with ringK, split, bq, xq).left
+    have TAuto := p2ag.blockEnd.auto at K, submoduleModule(V, K, W), a, quotientModule(V, K, W), b,
+      x with field, fdW, fdQ, ha, hb, hx
+    obtain ⟨TMaps, _⟩ := linearAutos.membership.forward with TAuto
+    have hallEq := hallAt.equiv at K, X, productModule(quotientModule(V, K, W), K,
+      submoduleModule(V, K, W)), blockTriangularEnd(submoduleModule(V, K, W), a,
+      quotientModule(V, K, W), b, x), V, p2agTheta(K, V, W, s, a, b, x), p2agSplit(K, V, W, s) with
+      fieldK, fdP, hX, TMaps, gMaps, ψEquiv, intertwine
+    rw [subEq, quotEq, ← hallEq]
+    unfold subModuleOf
+    unfold quotModuleOf
+    rfl
+  have sumEq := groupFiniteSum.reindex at complexAdditiveGroup, p2agTriples(K, V, W),
+    p2agStab(K, V, W), p2agThetaMap(K, V, W, s, π), p2agStabTerms(K, A, B, X, V, W),
+    p2agTripleTerms(K, A, B, X, V, W) with abelian, finT, bij, values, composite
+  have cardEq := cardinality.bijective with finT, bij
+  refine ⟨?_, finT, cardEq⟩
+  unfold csLGSum
+  rw sumEq
+
+-- Section: The value of the sum over the stabilizer
+-- For U finite-dimensional, the mean over its automorphisms of
+-- conj F · H is rankInner in the dimension of U.
+theorem p2ag.autInner.finrank (K F H U : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(U, K)
+  requires module : Module(U, K)
+  requires hF : F ∈ hallFunctions(K)
+  requires hH : H ∈ hallFunctions(K)
+  shows finMean(linearAutos(K, U), autInnerTerms(K, F, H, U)) = rankInner(K, finrank(U, K), F, H)
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have parts := Field.parts with fieldK
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have free := FiniteDimensional.finite_free at K, U with fieldK, module, finite
+  obtain ⟨b, basis⟩ := finrank.basis_exists at K, U with comm, nontrivial, module, free
+  have hn := FiniteDimensional.finrank_member at K, U with fieldK, module, finite
+  exact p2ag.autInner.rankInner at K, F, H, U, finrank(U, K), b with field, finite, hF, hH, hn, basis
+
+-- a ↦ conj A(a) ⟨B, b ↦ blockAverage X a b⟩ on the automorphisms of W,
+-- and the partial sums over the triples.
+def p2agSkewTerms (K A B X V W : Set) : Set :=
+  { (a, ℂ[complexConj(hallAt(K, A, submoduleModule(V, K, W), a)) * rankInner(K, finrank(quotientModule(V, K, W), K), B, blockSlice(K, X, submoduleModule(V, K, W), a))]) | a ∈ linearAutos(K, submoduleModule(V, K, W)) }
+
+def p2agPairSums (K A B X V W : Set) : Set :=
+  { (ab, ℂ[complexConj(ℂ[hallAt(K, A, submoduleModule(V, K, W), fst(ab)) * hallAt(K, B, quotientModule(V, K, W), snd(ab))]) * (csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * blockAverageAt(K, X, submoduleModule(V, K, W), fst(ab), quotientModule(V, K, W), snd(ab)))]) | ab ∈ linearAutos(K, submoduleModule(V, K, W)) × linearAutos(K, quotientModule(V, K, W)) }
+
+def p2agAutSums (K A B X V W : Set) : Set :=
+  { (a, ℂ[csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * (csLGNat(cardinality(linearAutos(K, quotientModule(V, K, W)))) * ℂ[complexConj(hallAt(K, A, submoduleModule(V, K, W), a)) * rankInner(K, finrank(quotientModule(V, K, W), K), B, blockSlice(K, X, submoduleModule(V, K, W), a))])]) | a ∈ linearAutos(K, submoduleModule(V, K, W)) }
+
+theorem p2ag.skewTerms.apply (K A B X V W a : Set)
+  requires ha : a ∈ linearAutos(K, submoduleModule(V, K, W))
+  shows p2agSkewTerms(K, A, B, X, V, W)(a) = ℂ[complexConj(hallAt(K, A, submoduleModule(V, K, W), a)) * rankInner(K, finrank(quotientModule(V, K, W), K), B, blockSlice(K, X, submoduleModule(V, K, W), a))]
+proof
+  have shape : ∀ p ∈ p2agSkewTerms(K, A, B, X, V, W), ∃ y ∈ linearAutos(K, submoduleModule(V, K, W)), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agSkewTerms] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, ℂ[complexConj(hallAt(K, A, submoduleModule(V, K, W), k)) * rankInner(K, finrank(quotientModule(V, K, W), K), B, blockSlice(K, X, submoduleModule(V, K, W), k))], rfl⟩
+  have total : ∀ y ∈ linearAutos(K, submoduleModule(V, K, W)), ∃ z, (y, z) ∈ p2agSkewTerms(K, A, B, X, V, W) by
+    intros y hy
+    refine ⟨ℂ[complexConj(hallAt(K, A, submoduleModule(V, K, W), y)) * rankInner(K, finrank(quotientModule(V, K, W), K), B, blockSlice(K, X, submoduleModule(V, K, W), y))], ?_⟩
+    simp [p2agSkewTerms]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agSkewTerms(K, A, B, X, V, W) → (y, z2) ∈ p2agSkewTerms(K, A, B, X, V, W) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agSkewTerms] at yz
+    simp [p2agSkewTerms] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (a, ℂ[complexConj(hallAt(K, A, submoduleModule(V, K, W), a)) * rankInner(K, finrank(quotientModule(V, K, W), K), B, blockSlice(K, X, submoduleModule(V, K, W), a))]) ∈ p2agSkewTerms(K, A, B, X, V, W) by
+    simp [p2agSkewTerms]
+  exact p2aa.graph_apply with shape, total, functional, ha, mapped
+
+theorem p2ag.pairSums.apply (K A B X V W ab : Set)
+  requires hab : ab ∈ linearAutos(K, submoduleModule(V, K, W)) × linearAutos(K, quotientModule(V, K, W))
+  shows p2agPairSums(K, A, B, X, V, W)(ab) = ℂ[complexConj(ℂ[hallAt(K, A, submoduleModule(V, K, W), fst(ab)) * hallAt(K, B, quotientModule(V, K, W), snd(ab))]) * (csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * blockAverageAt(K, X, submoduleModule(V, K, W), fst(ab), quotientModule(V, K, W), snd(ab)))]
+proof
+  have shape : ∀ p ∈ p2agPairSums(K, A, B, X, V, W), ∃ y ∈ linearAutos(K, submoduleModule(V, K, W)) × linearAutos(K, quotientModule(V, K, W)), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agPairSums] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, ℂ[complexConj(ℂ[hallAt(K, A, submoduleModule(V, K, W), fst(k)) * hallAt(K, B, quotientModule(V, K, W), snd(k))]) * (csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * blockAverageAt(K, X, submoduleModule(V, K, W), fst(k), quotientModule(V, K, W), snd(k)))], rfl⟩
+  have total : ∀ y ∈ linearAutos(K, submoduleModule(V, K, W)) × linearAutos(K, quotientModule(V, K, W)), ∃ z, (y, z) ∈ p2agPairSums(K, A, B, X, V, W) by
+    intros y hy
+    refine ⟨ℂ[complexConj(ℂ[hallAt(K, A, submoduleModule(V, K, W), fst(y)) * hallAt(K, B, quotientModule(V, K, W), snd(y))]) * (csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * blockAverageAt(K, X, submoduleModule(V, K, W), fst(y), quotientModule(V, K, W), snd(y)))], ?_⟩
+    simp [p2agPairSums]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agPairSums(K, A, B, X, V, W) → (y, z2) ∈ p2agPairSums(K, A, B, X, V, W) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agPairSums] at yz
+    simp [p2agPairSums] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (ab, ℂ[complexConj(ℂ[hallAt(K, A, submoduleModule(V, K, W), fst(ab)) * hallAt(K, B, quotientModule(V, K, W), snd(ab))]) * (csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * blockAverageAt(K, X, submoduleModule(V, K, W), fst(ab), quotientModule(V, K, W), snd(ab)))]) ∈ p2agPairSums(K, A, B, X, V, W) by
+    simp [p2agPairSums]
+  exact p2aa.graph_apply with shape, total, functional, hab, mapped
+
+theorem p2ag.autSums.apply (K A B X V W a : Set)
+  requires ha : a ∈ linearAutos(K, submoduleModule(V, K, W))
+  shows p2agAutSums(K, A, B, X, V, W)(a) = ℂ[csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * (csLGNat(cardinality(linearAutos(K, quotientModule(V, K, W)))) * ℂ[complexConj(hallAt(K, A, submoduleModule(V, K, W), a)) * rankInner(K, finrank(quotientModule(V, K, W), K), B, blockSlice(K, X, submoduleModule(V, K, W), a))])]
+proof
+  have shape : ∀ p ∈ p2agAutSums(K, A, B, X, V, W), ∃ y ∈ linearAutos(K, submoduleModule(V, K, W)), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agAutSums] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, ℂ[csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * (csLGNat(cardinality(linearAutos(K, quotientModule(V, K, W)))) * ℂ[complexConj(hallAt(K, A, submoduleModule(V, K, W), k)) * rankInner(K, finrank(quotientModule(V, K, W), K), B, blockSlice(K, X, submoduleModule(V, K, W), k))])], rfl⟩
+  have total : ∀ y ∈ linearAutos(K, submoduleModule(V, K, W)), ∃ z, (y, z) ∈ p2agAutSums(K, A, B, X, V, W) by
+    intros y hy
+    refine ⟨ℂ[csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * (csLGNat(cardinality(linearAutos(K, quotientModule(V, K, W)))) * ℂ[complexConj(hallAt(K, A, submoduleModule(V, K, W), y)) * rankInner(K, finrank(quotientModule(V, K, W), K), B, blockSlice(K, X, submoduleModule(V, K, W), y))])], ?_⟩
+    simp [p2agAutSums]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agAutSums(K, A, B, X, V, W) → (y, z2) ∈ p2agAutSums(K, A, B, X, V, W) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agAutSums] at yz
+    simp [p2agAutSums] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (a, ℂ[csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * (csLGNat(cardinality(linearAutos(K, quotientModule(V, K, W)))) * ℂ[complexConj(hallAt(K, A, submoduleModule(V, K, W), a)) * rankInner(K, finrank(quotientModule(V, K, W), K), B, blockSlice(K, X, submoduleModule(V, K, W), a))])]) ∈ p2agAutSums(K, A, B, X, V, W) by
+    simp [p2agAutSums]
+  exact p2aa.graph_apply with shape, total, functional, ha, mapped
+
+-- A mean of complex values over a finite set is complex.
+theorem p2ag.finMean.complex (V w : Set)
+  requires finite : Finite(V)
+  requires values : ∀ i ∈ V, w(i) ∈ complexCarrier
+  shows finMean(V, w) ∈ complexCarrier ∧ csLGSum(V, w) ∈ complexCarrier
+proof
+  obtain ⟨abelian, gc, _, _⟩ := p2aa.complexAdditive_facts
+  have tv : ∀ i ∈ V, w(i) ∈ Group.carrier(complexAdditiveGroup) by
+    intros i hi
+    rw gc
+    exact values with i, hi
+  have m := groupFiniteSum.member at complexAdditiveGroup, V, w with abelian, finite, tv
+  rw gc at m
+  have sumIn : csLGSum(V, w) ∈ complexCarrier by
+    unfold csLGSum
+    exact m
+  refine ⟨?_, sumIn⟩
+  have nC : csLGNat(cardinality(V)) ∈ ℂ by
+    unfold csLGNat
+    typecheck
+  have inv := complexInv.member at csLGNat(cardinality(V)) with nC
+  unfold finMean
+  unfold complexDiv
+  typecheck
+
+-- Hall.rankInner_mul_eq_sum_skew, the part of one subspace W: the sum of
+-- conj(A(g|W) B(g|V/W)) X(g) over Stab(W) is |Stab(W)| times the mean
+-- over the automorphisms a of W of conj A(a) ⟨B, b ↦ blockAverage X a b⟩.
+theorem p2ag.stab.sum (K A B X V W s π : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(V, K)
+  requires split : P2agSplit(K, V, W, s, π)
+  requires hA : A ∈ hallFunctions(K)
+  requires hB : B ∈ hallFunctions(K)
+  requires hX : X ∈ hallFunctions(K)
+  shows csLGSum(p2agStab(K, V, W), p2agStabTerms(K, A, B, X, V, W)) =
+    ℂ[csLGNat(cardinality(p2agStab(K, V, W))) *
+      finMean(linearAutos(K, submoduleModule(V, K, W)), p2agSkewTerms(K, A, B, X, V, W))]
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have split0 := split
+  obtain ⟨moduleV, sub, _, _, _, _, _, _⟩ := split0
+  obtain ⟨fdW, _⟩ := SubmoduleOf.finite_dimensional at K, V, W with fieldK, moduleV, finite, sub
+  have qLin := SubmoduleOf.quotient_map_linear at K, V, W with ringK, moduleV, sub
+  have qSurj := SubmoduleOf.quotient_map_surjective at K, V, W with ringK, moduleV, sub
+  have fdQ := LinearMap.surjective_finite_dimensional at K, V, quotientModule(V, K, W),
+    quotientModuleMap(V, W) with fieldK, moduleV, finite, qLin, qSurj
+  have moduleW := SubmoduleOf.submodule_module at K, V, W with ringK, moduleV, sub
+  have moduleQ := SubmoduleOf.quotient_module at K, V, W with ringK, moduleV, sub
+  obtain ⟨finA, subAW⟩ := p2ag.autos.finite at K, submoduleModule(V, K, W) with field, moduleW, fdW
+  obtain ⟨finB, subAQ⟩ := p2ag.autos.finite at K, quotientModule(V, K, W) with field, moduleQ, fdQ
+  obtain ⟨finX, _⟩ := linearMaps.finite_of_finite_field at K, quotientModule(V, K, W), submoduleModule(V, K, W) with field, moduleQ,
+    moduleW, fdQ, fdW
+  have finAB := Finite.product with finA, finB
+  obtain ⟨sumT, finT, cardT⟩ := p2ag.stab.sum_triples at K, A, B, X, V, W, s, π with field, finite,
+    split, hA, hB, hX
+  have zeroX := linearMaps.zero_mem at quotientModule(V, K, W), K, submoduleModule(V, K, W) with moduleQ, moduleW
+  have idW := LinearEquiv.identity at submoduleModule(V, K, W), K with moduleW
+  have idWIn : identity(Module.carrier(submoduleModule(V, K, W))) ∈ linearAutos(K, submoduleModule(V, K, W)) by
+    apply linearAutos.membership.backward
+    have idW0 := idW
+    obtain ⟨idLin, _⟩ := idW0
+    exact ⟨(linearMaps.of_linear with idLin), idW⟩
+  have idQ := LinearEquiv.identity at quotientModule(V, K, W), K with moduleQ
+  have idQIn : identity(Module.carrier(quotientModule(V, K, W))) ∈ linearAutos(K, quotientModule(V, K, W)) by
+    apply linearAutos.membership.backward
+    have idQ0 := idQ
+    obtain ⟨idLin, _⟩ := idQ0
+    exact ⟨(linearMaps.of_linear with idLin), idQ⟩
+  have hallA : ∀ a ∈ linearAutos(K, submoduleModule(V, K, W)), hallAt(K, A, submoduleModule(V, K, W), a) ∈ complexCarrier by
+    intros a ha
+    have aMaps := subAW with a, ha
+    exact (p2ad.hallAt.complex at K, A, submoduleModule(V, K, W), a with fieldK, fdW, hA,
+      (linearMaps.linear with aMaps)).left
+  have hallB : ∀ b ∈ linearAutos(K, quotientModule(V, K, W)), hallAt(K, B, quotientModule(V, K, W), b) ∈ complexCarrier by
+    intros b hb
+    have bMaps := subAQ with b, hb
+    exact (p2ad.hallAt.complex at K, B, quotientModule(V, K, W), b with fieldK, fdQ, hB,
+      (linearMaps.linear with bMaps)).left
+  have homC : csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) ∈ complexCarrier by
+    unfold csLGNat
+    typecheck
+  have autQC : csLGNat(cardinality(linearAutos(K, quotientModule(V, K, W)))) ∈ complexCarrier by
+    unfold csLGNat
+    typecheck
+  -- the block terms at a pair, and their sum
+  have blockSum : ∀ a ∈ linearAutos(K, submoduleModule(V, K, W)), ∀ b ∈ linearAutos(K, quotientModule(V, K, W)),
+      (∀ x ∈ linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)), blockTerms(K, X, submoduleModule(V, K, W), a, quotientModule(V, K, W), b)(x) ∈ complexCarrier) ∧
+      csLGSum(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)), blockTerms(K, X, submoduleModule(V, K, W), a, quotientModule(V, K, W), b)) =
+        ℂ[csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * blockAverageAt(K, X, submoduleModule(V, K, W), a, quotientModule(V, K, W), b)] by
+    intros a ha b hb
+    have aMaps := subAW with a, ha
+    have bMaps := subAQ with b, hb
+    have vals : ∀ x ∈ linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)), blockTerms(K, X, submoduleModule(V, K, W), a, quotientModule(V, K, W), b)(x) ∈ complexCarrier by
+      intros x hx
+      obtain ⟨fdP, _⟩ := FiniteDimensional.product at K, quotientModule(V, K, W), submoduleModule(V, K, W) with fieldK, moduleQ, moduleW,
+        fdQ, fdW
+      have tLin := p2ad.blockEnd.linear at K, submoduleModule(V, K, W), a, quotientModule(V, K, W), b, x with ringK, aMaps, bMaps, hx
+      rw (p2ad.blockTerms.apply at K, X, submoduleModule(V, K, W), a, quotientModule(V, K, W), b, x with hx)
+      exact (p2ad.hallAt.complex at K, X, productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W)),
+        blockTriangularEnd(submoduleModule(V, K, W), a, quotientModule(V, K, W), b, x) with fieldK, fdP, hX, tLin).left
+    refine ⟨vals, ?_⟩
+    have mean := p2af.sum_eq_card_mul_mean at linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)), blockTerms(K, X, submoduleModule(V, K, W), a, quotientModule(V, K, W), b),
+      constantFunction(Module.carrier(quotientModule(V, K, W)), Module.carrier(submoduleModule(V, K, W)), Module.zero(submoduleModule(V, K, W))) with finX,
+      zeroX, vals
+    rw mean
+    unfold blockAverageAt
+    rfl
+  -- step 1: the sum over the triples is the sum over the pairs (a, b)
+  have tripleEq : p2agTriples(K, V, W) = (linearAutos(K, submoduleModule(V, K, W)) × linearAutos(K, quotientModule(V, K, W))) × linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)) by
+    unfold p2agTriples
+    rfl
+  have valuesT : ∀ i ∈ linearAutos(K, submoduleModule(V, K, W)) × linearAutos(K, quotientModule(V, K, W)), ∀ j ∈ linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)),
+      p2agTripleTerms(K, A, B, X, V, W)((i, j)) ∈ complexCarrier by
+    intros i hi j hj
+    obtain ⟨_, a, ha, b, hb, iEq⟩ := product.membership.forward with hi
+    have tIn : (i, j) ∈ p2agTriples(K, V, W) by
+      rw tripleEq
+      exact product.pair with hi, hj
+    rw (p2ag.tripleTerms.apply at K, A, B, X, V, W, (i, j) with tIn)
+    rw [iEq, fst.pair, fst.pair, snd.pair, snd.pair]
+    obtain ⟨vals, _⟩ := blockSum with a, ha, b, hb
+    have v := vals with j, hj
+    rw (p2ad.blockTerms.apply at K, X, submoduleModule(V, K, W), a, quotientModule(V, K, W), b, j with hj) at v
+    have c1 := hallA with a, ha
+    have c2 := hallB with b, hb
+    typecheck
+  have outer1 : ∀ i ∈ linearAutos(K, submoduleModule(V, K, W)) × linearAutos(K, quotientModule(V, K, W)), p2agPairSums(K, A, B, X, V, W)(i) =
+      csLGSum(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)), p2afFiberTerms(p2agTripleTerms(K, A, B, X, V, W), i, linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) by
+    intros i hi
+    obtain ⟨_, a, ha, b, hb, iEq⟩ := product.membership.forward with hi
+    rw (p2ag.pairSums.apply at K, A, B, X, V, W, i with hi)
+    rw [iEq, fst.pair, snd.pair]
+    obtain ⟨vals, bsum⟩ := blockSum with a, ha, b, hb
+    have c1 := hallA with a, ha
+    have c2 := hallB with b, hb
+    have cC : complexConj(ℂ[hallAt(K, A, submoduleModule(V, K, W), a) * hallAt(K, B, quotientModule(V, K, W), b)]) ∈ complexCarrier by
+      typecheck
+    have fiberVal : ∀ x ∈ linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)), p2afFiberTerms(p2agTripleTerms(K, A, B, X, V, W), (a, b),
+        linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))(x) = ℂ[complexConj(ℂ[hallAt(K, A, submoduleModule(V, K, W), a) * hallAt(K, B, quotientModule(V, K, W), b)]) *
+          blockTerms(K, X, submoduleModule(V, K, W), a, quotientModule(V, K, W), b)(x)] by
+      intros x hx
+      have tIn : ((a, b), x) ∈ p2agTriples(K, V, W) by
+        rw tripleEq
+        exact product.pair with (product.pair with ha, hb), hx
+      rw (p2af.fiberTerms.apply at p2agTripleTerms(K, A, B, X, V, W), (a, b), linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)), x with hx)
+      rw (p2ag.tripleTerms.apply at K, A, B, X, V, W, ((a, b), x) with tIn)
+      rw [fst.pair, fst.pair, snd.pair, snd.pair]
+      rw (p2ad.blockTerms.apply at K, X, submoduleModule(V, K, W), a, quotientModule(V, K, W), b, x with hx)
+    have scale := p2aa.sum_scale at linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)), blockTerms(K, X, submoduleModule(V, K, W), a, quotientModule(V, K, W), b),
+      p2afFiberTerms(p2agTripleTerms(K, A, B, X, V, W), (a, b), linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W))),
+      complexConj(ℂ[hallAt(K, A, submoduleModule(V, K, W), a) * hallAt(K, B, quotientModule(V, K, W), b)]) with finX, cC, vals, fiberVal
+    rw [scale, bsum]
+  have sum1 := p2af.sum_product at linearAutos(K, submoduleModule(V, K, W)) × linearAutos(K, quotientModule(V, K, W)), linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)), p2agTripleTerms(K, A, B, X, V, W),
+    p2agPairSums(K, A, B, X, V, W) with finAB, finX, valuesT, outer1
+  -- step 2: the sum over the pairs is the sum over a of the sums over b
+  have sliceFacts : ∀ a ∈ linearAutos(K, submoduleModule(V, K, W)), blockSlice(K, X, submoduleModule(V, K, W), a) ∈ hallFunctions(K) ∧
+      rankInner(K, finrank(quotientModule(V, K, W), K), B, blockSlice(K, X, submoduleModule(V, K, W), a)) ∈ complexCarrier by
+    intros a ha
+    have aMaps := subAW with a, ha
+    obtain ⟨yHall, _⟩ := p2ae.blockSlice.hall at K, X, submoduleModule(V, K, W), a with field, fdW, hX, aMaps
+    refine ⟨yHall, ?_⟩
+    have autVals : ∀ b ∈ linearAutos(K, quotientModule(V, K, W)), autInnerTerms(K, B, blockSlice(K, X, submoduleModule(V, K, W), a),
+        quotientModule(V, K, W))(b) ∈ complexCarrier by
+      intros b hb
+      have bMaps := subAQ with b, hb
+      have c2 := hallB with b, hb
+      have c3 := (p2ad.hallAt.complex at K, blockSlice(K, X, submoduleModule(V, K, W), a), quotientModule(V, K, W), b with fieldK, fdQ,
+        yHall, (linearMaps.linear with bMaps)).left
+      rw (p2ag.autInnerTerms.apply at K, B, blockSlice(K, X, submoduleModule(V, K, W), a), quotientModule(V, K, W), b with hb)
+      typecheck
+    rw ← (p2ag.autInner.finrank at K, B, blockSlice(K, X, submoduleModule(V, K, W), a), quotientModule(V, K, W) with field, fdQ,
+      moduleQ, hB, yHall)
+    exact (p2ag.finMean.complex with finB, autVals).left
+  have valuesP : ∀ i ∈ linearAutos(K, submoduleModule(V, K, W)), ∀ j ∈ linearAutos(K, quotientModule(V, K, W)), p2agPairSums(K, A, B, X, V, W)((i, j)) ∈
+      complexCarrier by
+    intros i hi j hj
+    rw (p2ag.pairSums.apply at K, A, B, X, V, W, (i, j) with (product.pair with hi, hj))
+    rw [fst.pair, snd.pair]
+    have c1 := hallA with i, hi
+    have c2 := hallB with j, hj
+    have c3 := (p2ae.blockAverageAt.complex at K, X, submoduleModule(V, K, W), i, quotientModule(V, K, W), j with field, fdW, fdQ, hX,
+      (subAW with i, hi), (subAQ with j, hj)).left
+    typecheck
+  have outer2 : ∀ a ∈ linearAutos(K, submoduleModule(V, K, W)), p2agAutSums(K, A, B, X, V, W)(a) =
+      csLGSum(linearAutos(K, quotientModule(V, K, W)), p2afFiberTerms(p2agPairSums(K, A, B, X, V, W), a, linearAutos(K, quotientModule(V, K, W)))) by
+    intros a ha
+    rw (p2ag.autSums.apply at K, A, B, X, V, W, a with ha)
+    obtain ⟨yHall, rC⟩ := sliceFacts with a, ha
+    have c1 := hallA with a, ha
+    have cC : ℂ[csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * complexConj(hallAt(K, A, submoduleModule(V, K, W), a))] ∈
+        complexCarrier by
+      typecheck
+    have autVals : ∀ b ∈ linearAutos(K, quotientModule(V, K, W)), autInnerTerms(K, B, blockSlice(K, X, submoduleModule(V, K, W), a), quotientModule(V, K, W))(b) ∈
+        complexCarrier by
+      intros b hb
+      have bMaps := subAQ with b, hb
+      have c2 := hallB with b, hb
+      have c3 := (p2ad.hallAt.complex at K, blockSlice(K, X, submoduleModule(V, K, W), a), quotientModule(V, K, W), b with fieldK, fdQ,
+        yHall, (linearMaps.linear with bMaps)).left
+      rw (p2ag.autInnerTerms.apply at K, B, blockSlice(K, X, submoduleModule(V, K, W), a), quotientModule(V, K, W), b with hb)
+      typecheck
+    have fiberVal : ∀ b ∈ linearAutos(K, quotientModule(V, K, W)), p2afFiberTerms(p2agPairSums(K, A, B, X, V, W), a, linearAutos(K, quotientModule(V, K, W)))(b) =
+        ℂ[ℂ[csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * complexConj(hallAt(K, A, submoduleModule(V, K, W), a))] *
+          autInnerTerms(K, B, blockSlice(K, X, submoduleModule(V, K, W), a), quotientModule(V, K, W))(b)] by
+      intros b hb
+      have bMaps := subAQ with b, hb
+      have c2 := hallB with b, hb
+      rw (p2af.fiberTerms.apply at p2agPairSums(K, A, B, X, V, W), a, linearAutos(K, quotientModule(V, K, W)), b with hb)
+      rw (p2ag.pairSums.apply at K, A, B, X, V, W, (a, b) with (product.pair with ha, hb))
+      rw [fst.pair, snd.pair]
+      rw (p2ag.autInnerTerms.apply at K, B, blockSlice(K, X, submoduleModule(V, K, W), a), quotientModule(V, K, W), b with hb)
+      rw (blockAverageAt.basis at K, X, submoduleModule(V, K, W), a, quotientModule(V, K, W), b with field, fdW, fdQ, hX,
+        (subAW with a, ha), bMaps)
+      rw (complexConj.mul at hallAt(K, A, submoduleModule(V, K, W), a), hallAt(K, B, quotientModule(V, K, W), b) with c1, c2)
+      ring
+    have scale := p2aa.sum_scale at linearAutos(K, quotientModule(V, K, W)), autInnerTerms(K, B, blockSlice(K, X, submoduleModule(V, K, W), a), quotientModule(V, K, W)),
+      p2afFiberTerms(p2agPairSums(K, A, B, X, V, W), a, linearAutos(K, quotientModule(V, K, W))),
+      ℂ[csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * complexConj(hallAt(K, A, submoduleModule(V, K, W), a))] with finB, cC, autVals,
+      fiberVal
+    have mean := p2af.sum_eq_card_mul_mean at linearAutos(K, quotientModule(V, K, W)), autInnerTerms(K, B, blockSlice(K, X, submoduleModule(V, K, W), a),
+      quotientModule(V, K, W)), identity(Module.carrier(quotientModule(V, K, W))) with finB, idQIn, autVals
+    have inner := p2ag.autInner.finrank at K, B, blockSlice(K, X, submoduleModule(V, K, W), a), quotientModule(V, K, W) with field, fdQ,
+      moduleQ, hB, yHall
+    rw [scale, mean, inner]
+    ring
+  have sum2 := p2af.sum_product at linearAutos(K, submoduleModule(V, K, W)), linearAutos(K, quotientModule(V, K, W)), p2agPairSums(K, A, B, X, V, W),
+    p2agAutSums(K, A, B, X, V, W) with finA, finB, valuesP, outer2
+  -- step 3: the sum over a, and the size of the stabilizer
+  have skewVals : ∀ a ∈ linearAutos(K, submoduleModule(V, K, W)), p2agSkewTerms(K, A, B, X, V, W)(a) ∈ complexCarrier by
+    intros a ha
+    obtain ⟨_, rC⟩ := sliceFacts with a, ha
+    have c1 := hallA with a, ha
+    rw (p2ag.skewTerms.apply at K, A, B, X, V, W, a with ha)
+    typecheck
+  have kC : ℂ[csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * csLGNat(cardinality(linearAutos(K, quotientModule(V, K, W))))] ∈ complexCarrier by
+    typecheck
+  have autVal : ∀ a ∈ linearAutos(K, submoduleModule(V, K, W)), p2agAutSums(K, A, B, X, V, W)(a) =
+      ℂ[ℂ[csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * csLGNat(cardinality(linearAutos(K, quotientModule(V, K, W))))] *
+        p2agSkewTerms(K, A, B, X, V, W)(a)] by
+    intros a ha
+    rw (p2ag.autSums.apply at K, A, B, X, V, W, a with ha)
+    rw (p2ag.skewTerms.apply at K, A, B, X, V, W, a with ha)
+    ring
+  have scale3 := p2aa.sum_scale at linearAutos(K, submoduleModule(V, K, W)), p2agSkewTerms(K, A, B, X, V, W),
+    p2agAutSums(K, A, B, X, V, W), ℂ[csLGNat(cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) * csLGNat(cardinality(linearAutos(K, quotientModule(V, K, W))))]
+    with finA, kC, skewVals, autVal
+  have mean3 := p2af.sum_eq_card_mul_mean at linearAutos(K, submoduleModule(V, K, W)), p2agSkewTerms(K, A, B, X, V, W),
+    identity(Module.carrier(submoduleModule(V, K, W))) with finA, idWIn, skewVals
+  have c1 := cardinality.product_count at linearAutos(K, submoduleModule(V, K, W)), linearAutos(K, quotientModule(V, K, W)) with finA, finB
+  have c2 := cardinality.product_count at linearAutos(K, submoduleModule(V, K, W)) × linearAutos(K, quotientModule(V, K, W)), linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)) with finAB, finX
+  have cardStab : cardinality(p2agStab(K, V, W)) =
+      mul(mul(cardinality(linearAutos(K, submoduleModule(V, K, W))), cardinality(linearAutos(K, quotientModule(V, K, W)))), cardinality(linearMaps(quotientModule(V, K, W), K, submoduleModule(V, K, W)))) by
+    rw [← cardT, tripleEq, c2, c1]
+  have nA := cardinality.nat with finA
+  have nB := cardinality.nat with finB
+  have nX := cardinality.nat with finX
+  have fmC := (p2ag.finMean.complex with finA, skewVals).left
+  rw [sumT, tripleEq, sum1, sum2, scale3, mean3, cardStab]
+  unfold csLGNat
+  rw [realNat.mul, realNat.mul, complexOfReal.mul, complexOfReal.mul]
+  ring
+
+-- Section: Regrouping by subspaces
+-- The subspaces of V; the pairs (g, W) with W g-stable, grouped by g or
+-- by W.
+def p2agSubs (K V : Set) : Set := { W ∈ 𝒫(Module.carrier(V)) | SubmoduleOf(W, V, K) }
+
+def p2agStableFam (K V : Set) : Set := { (g, stableSubspaces(K, V, g)) | g ∈ linearAutos(K, V) }
+
+def p2agStabFam (K V : Set) : Set := { (W, p2agStab(K, V, W)) | W ∈ p2agSubs(K, V) }
+
+def p2agPairTerms (K A B X V : Set) : Set :=
+  { (p, ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, snd(p)), endOnSub(snd(p), fst(p))) * hallAt(K, B, quotModuleOf(K, V, snd(p)), endOnQuot(V, snd(p), fst(p)))]) * hallAt(K, X, V, fst(p))]) | p ∈ p2afSigma(linearAutos(K, V), p2agStableFam(K, V)) }
+
+def p2agPairTerms2 (K A B X V : Set) : Set :=
+  { (p, ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, fst(p)), endOnSub(fst(p), snd(p))) * hallAt(K, B, quotModuleOf(K, V, fst(p)), endOnQuot(V, fst(p), snd(p)))]) * hallAt(K, X, V, snd(p))]) | p ∈ p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)) }
+
+def p2agRow (K A B X V g : Set) : Set :=
+  { (W, ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, W), endOnSub(W, g)) * hallAt(K, B, quotModuleOf(K, V, W), endOnQuot(V, W, g))]) * hallAt(K, X, V, g)]) | W ∈ stableSubspaces(K, V, g) }
+
+def p2agAutTotals (K A B X V : Set) : Set :=
+  { (g, csLGSum(stableSubspaces(K, V, g), p2agRow(K, A, B, X, V, g))) | g ∈ linearAutos(K, V) }
+
+def p2agSubTotals (K A B X V : Set) : Set :=
+  { (W, csLGSum(p2agStab(K, V, W), p2agStabTerms(K, A, B, X, V, W))) | W ∈ p2agSubs(K, V) }
+
+def p2agSwap (P : Set) : Set := { (p, (snd(p), fst(p))) | p ∈ P }
+
+theorem p2ag.stableFam.apply (K V g : Set)
+  requires hg : g ∈ linearAutos(K, V)
+  shows p2agStableFam(K, V)(g) = stableSubspaces(K, V, g)
+proof
+  have shape : ∀ p ∈ p2agStableFam(K, V), ∃ y ∈ linearAutos(K, V), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agStableFam] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, stableSubspaces(K, V, k), rfl⟩
+  have total : ∀ y ∈ linearAutos(K, V), ∃ z, (y, z) ∈ p2agStableFam(K, V) by
+    intros y hy
+    refine ⟨stableSubspaces(K, V, y), ?_⟩
+    simp [p2agStableFam]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agStableFam(K, V) → (y, z2) ∈ p2agStableFam(K, V) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agStableFam] at yz
+    simp [p2agStableFam] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (g, stableSubspaces(K, V, g)) ∈ p2agStableFam(K, V) by
+    simp [p2agStableFam]
+  exact p2aa.graph_apply with shape, total, functional, hg, mapped
+
+theorem p2ag.stabFam.apply (K V W : Set)
+  requires hW : W ∈ p2agSubs(K, V)
+  shows p2agStabFam(K, V)(W) = p2agStab(K, V, W)
+proof
+  have shape : ∀ p ∈ p2agStabFam(K, V), ∃ y ∈ p2agSubs(K, V), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agStabFam] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, p2agStab(K, V, k), rfl⟩
+  have total : ∀ y ∈ p2agSubs(K, V), ∃ z, (y, z) ∈ p2agStabFam(K, V) by
+    intros y hy
+    refine ⟨p2agStab(K, V, y), ?_⟩
+    simp [p2agStabFam]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agStabFam(K, V) → (y, z2) ∈ p2agStabFam(K, V) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agStabFam] at yz
+    simp [p2agStabFam] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (W, p2agStab(K, V, W)) ∈ p2agStabFam(K, V) by
+    simp [p2agStabFam]
+  exact p2aa.graph_apply with shape, total, functional, hW, mapped
+
+theorem p2ag.pairTerms.apply (K A B X V q : Set)
+  requires hq : q ∈ p2afSigma(linearAutos(K, V), p2agStableFam(K, V))
+  shows p2agPairTerms(K, A, B, X, V)(q) = ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, snd(q)), endOnSub(snd(q), fst(q))) * hallAt(K, B, quotModuleOf(K, V, snd(q)), endOnQuot(V, snd(q), fst(q)))]) * hallAt(K, X, V, fst(q))]
+proof
+  have shape : ∀ p ∈ p2agPairTerms(K, A, B, X, V), ∃ y ∈ p2afSigma(linearAutos(K, V), p2agStableFam(K, V)), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agPairTerms] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, snd(k)), endOnSub(snd(k), fst(k))) * hallAt(K, B, quotModuleOf(K, V, snd(k)), endOnQuot(V, snd(k), fst(k)))]) * hallAt(K, X, V, fst(k))], rfl⟩
+  have total : ∀ y ∈ p2afSigma(linearAutos(K, V), p2agStableFam(K, V)), ∃ z, (y, z) ∈ p2agPairTerms(K, A, B, X, V) by
+    intros y hy
+    refine ⟨ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, snd(y)), endOnSub(snd(y), fst(y))) * hallAt(K, B, quotModuleOf(K, V, snd(y)), endOnQuot(V, snd(y), fst(y)))]) * hallAt(K, X, V, fst(y))], ?_⟩
+    simp [p2agPairTerms]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agPairTerms(K, A, B, X, V) → (y, z2) ∈ p2agPairTerms(K, A, B, X, V) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agPairTerms] at yz
+    simp [p2agPairTerms] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (q, ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, snd(q)), endOnSub(snd(q), fst(q))) * hallAt(K, B, quotModuleOf(K, V, snd(q)), endOnQuot(V, snd(q), fst(q)))]) * hallAt(K, X, V, fst(q))]) ∈ p2agPairTerms(K, A, B, X, V) by
+    simp [p2agPairTerms]
+  exact p2aa.graph_apply with shape, total, functional, hq, mapped
+
+theorem p2ag.pairTerms2.apply (K A B X V q : Set)
+  requires hq : q ∈ p2afSigma(p2agSubs(K, V), p2agStabFam(K, V))
+  shows p2agPairTerms2(K, A, B, X, V)(q) = ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, fst(q)), endOnSub(fst(q), snd(q))) * hallAt(K, B, quotModuleOf(K, V, fst(q)), endOnQuot(V, fst(q), snd(q)))]) * hallAt(K, X, V, snd(q))]
+proof
+  have shape : ∀ p ∈ p2agPairTerms2(K, A, B, X, V), ∃ y ∈ p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agPairTerms2] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, fst(k)), endOnSub(fst(k), snd(k))) * hallAt(K, B, quotModuleOf(K, V, fst(k)), endOnQuot(V, fst(k), snd(k)))]) * hallAt(K, X, V, snd(k))], rfl⟩
+  have total : ∀ y ∈ p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)), ∃ z, (y, z) ∈ p2agPairTerms2(K, A, B, X, V) by
+    intros y hy
+    refine ⟨ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, fst(y)), endOnSub(fst(y), snd(y))) * hallAt(K, B, quotModuleOf(K, V, fst(y)), endOnQuot(V, fst(y), snd(y)))]) * hallAt(K, X, V, snd(y))], ?_⟩
+    simp [p2agPairTerms2]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agPairTerms2(K, A, B, X, V) → (y, z2) ∈ p2agPairTerms2(K, A, B, X, V) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agPairTerms2] at yz
+    simp [p2agPairTerms2] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (q, ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, fst(q)), endOnSub(fst(q), snd(q))) * hallAt(K, B, quotModuleOf(K, V, fst(q)), endOnQuot(V, fst(q), snd(q)))]) * hallAt(K, X, V, snd(q))]) ∈ p2agPairTerms2(K, A, B, X, V) by
+    simp [p2agPairTerms2]
+  exact p2aa.graph_apply with shape, total, functional, hq, mapped
+
+theorem p2ag.row.apply (K A B X V g W : Set)
+  requires hW : W ∈ stableSubspaces(K, V, g)
+  shows p2agRow(K, A, B, X, V, g)(W) = ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, W), endOnSub(W, g)) * hallAt(K, B, quotModuleOf(K, V, W), endOnQuot(V, W, g))]) * hallAt(K, X, V, g)]
+proof
+  have shape : ∀ p ∈ p2agRow(K, A, B, X, V, g), ∃ y ∈ stableSubspaces(K, V, g), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agRow] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, k), endOnSub(k, g)) * hallAt(K, B, quotModuleOf(K, V, k), endOnQuot(V, k, g))]) * hallAt(K, X, V, g)], rfl⟩
+  have total : ∀ y ∈ stableSubspaces(K, V, g), ∃ z, (y, z) ∈ p2agRow(K, A, B, X, V, g) by
+    intros y hy
+    refine ⟨ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, y), endOnSub(y, g)) * hallAt(K, B, quotModuleOf(K, V, y), endOnQuot(V, y, g))]) * hallAt(K, X, V, g)], ?_⟩
+    simp [p2agRow]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agRow(K, A, B, X, V, g) → (y, z2) ∈ p2agRow(K, A, B, X, V, g) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agRow] at yz
+    simp [p2agRow] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (W, ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, W), endOnSub(W, g)) * hallAt(K, B, quotModuleOf(K, V, W), endOnQuot(V, W, g))]) * hallAt(K, X, V, g)]) ∈ p2agRow(K, A, B, X, V, g) by
+    simp [p2agRow]
+  exact p2aa.graph_apply with shape, total, functional, hW, mapped
+
+theorem p2ag.autTotals.apply (K A B X V g : Set)
+  requires hg : g ∈ linearAutos(K, V)
+  shows p2agAutTotals(K, A, B, X, V)(g) = csLGSum(stableSubspaces(K, V, g), p2agRow(K, A, B, X, V, g))
+proof
+  have shape : ∀ p ∈ p2agAutTotals(K, A, B, X, V), ∃ y ∈ linearAutos(K, V), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agAutTotals] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, csLGSum(stableSubspaces(K, V, k), p2agRow(K, A, B, X, V, k)), rfl⟩
+  have total : ∀ y ∈ linearAutos(K, V), ∃ z, (y, z) ∈ p2agAutTotals(K, A, B, X, V) by
+    intros y hy
+    refine ⟨csLGSum(stableSubspaces(K, V, y), p2agRow(K, A, B, X, V, y)), ?_⟩
+    simp [p2agAutTotals]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agAutTotals(K, A, B, X, V) → (y, z2) ∈ p2agAutTotals(K, A, B, X, V) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agAutTotals] at yz
+    simp [p2agAutTotals] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (g, csLGSum(stableSubspaces(K, V, g), p2agRow(K, A, B, X, V, g))) ∈ p2agAutTotals(K, A, B, X, V) by
+    simp [p2agAutTotals]
+  exact p2aa.graph_apply with shape, total, functional, hg, mapped
+
+theorem p2ag.subTotals.apply (K A B X V W : Set)
+  requires hW : W ∈ p2agSubs(K, V)
+  shows p2agSubTotals(K, A, B, X, V)(W) = csLGSum(p2agStab(K, V, W), p2agStabTerms(K, A, B, X, V, W))
+proof
+  have shape : ∀ p ∈ p2agSubTotals(K, A, B, X, V), ∃ y ∈ p2agSubs(K, V), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agSubTotals] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, csLGSum(p2agStab(K, V, k), p2agStabTerms(K, A, B, X, V, k)), rfl⟩
+  have total : ∀ y ∈ p2agSubs(K, V), ∃ z, (y, z) ∈ p2agSubTotals(K, A, B, X, V) by
+    intros y hy
+    refine ⟨csLGSum(p2agStab(K, V, y), p2agStabTerms(K, A, B, X, V, y)), ?_⟩
+    simp [p2agSubTotals]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agSubTotals(K, A, B, X, V) → (y, z2) ∈ p2agSubTotals(K, A, B, X, V) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agSubTotals] at yz
+    simp [p2agSubTotals] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (W, csLGSum(p2agStab(K, V, W), p2agStabTerms(K, A, B, X, V, W))) ∈ p2agSubTotals(K, A, B, X, V) by
+    simp [p2agSubTotals]
+  exact p2aa.graph_apply with shape, total, functional, hW, mapped
+
+theorem p2ag.swap.apply (P q : Set)
+  requires hq : q ∈ P
+  shows p2agSwap(P)(q) = (snd(q), fst(q))
+proof
+  have shape : ∀ p ∈ p2agSwap(P), ∃ y ∈ P, ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agSwap] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, (snd(k), fst(k)), rfl⟩
+  have total : ∀ y ∈ P, ∃ z, (y, z) ∈ p2agSwap(P) by
+    intros y hy
+    refine ⟨(snd(y), fst(y)), ?_⟩
+    simp [p2agSwap]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agSwap(P) → (y, z2) ∈ p2agSwap(P) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agSwap] at yz
+    simp [p2agSwap] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (q, (snd(q), fst(q))) ∈ p2agSwap(P) by
+    simp [p2agSwap]
+  exact p2aa.graph_apply with shape, total, functional, hq, mapped
+
+-- Σ_g Σ_{W g-stable} = Σ_W Σ_{g ∈ Stab(W)} (the regrouping in
+-- Hall.rankInner_mul_eq_sum_skew).
+theorem p2ag.regroup (K A B X V : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(V, K)
+  requires module : Module(V, K)
+  requires hA : A ∈ hallFunctions(K)
+  requires hB : B ∈ hallFunctions(K)
+  requires hX : X ∈ hallFunctions(K)
+  shows csLGSum(linearAutos(K, V), p2agAutTotals(K, A, B, X, V)) =
+    csLGSum(p2agSubs(K, V), p2agSubTotals(K, A, B, X, V))
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  obtain ⟨abelian, carrierEq, _, _⟩ := p2aa.complexAdditive_facts
+  obtain ⟨finAut, subAut⟩ := p2ag.autos.finite at K, V with field, module, finite
+  obtain ⟨finC, _⟩ := FiniteDimensional.carrier_finite at K, V with field, module, finite
+  have finP := Finite.powerset at Module.carrier(V) with finC
+  have subsSub : p2agSubs(K, V) ⊆ 𝒫(Module.carrier(V)) by
+    intros W hW
+    obtain ⟨wP, _⟩ := p2agSubs.membership.forward with hW
+    exact wP
+  have finSubs := Finite.subset with finP, subsSub
+  -- the value of a pair
+  have pairVal : ∀ g ∈ linearAutos(K, V), ∀ W ∈ stableSubspaces(K, V, g),
+      ℂ[complexConj(ℂ[hallAt(K, A, subModuleOf(K, V, W), endOnSub(W, g)) *
+        hallAt(K, B, quotModuleOf(K, V, W), endOnQuot(V, W, g))]) * hallAt(K, X, V, g)] ∈
+        complexCarrier by
+    intros g hg W hW
+    have gMaps := subAut with g, hg
+    obtain ⟨_, fdS, aS, fdQ2, aQ⟩ := p2ad.stable.facts at K, V, g, W with fieldK, finite, gMaps, hW
+    have c1 := (p2ad.hallAt.complex at K, A, subModuleOf(K, V, W), endOnSub(W, g) with fieldK, fdS,
+      hA, (linearMaps.linear with aS)).left
+    have c2 := (p2ad.hallAt.complex at K, B, quotModuleOf(K, V, W), endOnQuot(V, W, g) with fieldK,
+      fdQ2, hB, (linearMaps.linear with aQ)).left
+    have c3 := (p2ad.hallAt.complex at K, X, V, g with fieldK, finite, hX,
+      (linearMaps.linear with gMaps)).left
+    typecheck
+  have stabIff : ∀ g, ∀ W, (g ∈ linearAutos(K, V) ∧ W ∈ stableSubspaces(K, V, g)) ↔
+      (W ∈ p2agSubs(K, V) ∧ g ∈ p2agStab(K, V, W)) by
+    intros g W
+    constructor
+    . intro h
+      obtain ⟨hg, hW⟩ := h
+      obtain ⟨wP, sub, _⟩ := stableSubspaces.membership.forward with hW
+      refine ⟨(p2agSubs.membership.backward with ⟨wP, sub⟩), ?_⟩
+      exact p2agStab.membership.backward with ⟨hg, hW⟩
+    . intro h
+      obtain ⟨_, hg⟩ := h
+      exact p2agStab.membership.forward with hg
+  -- the two sigma sets
+  have finF1 : ∀ g ∈ linearAutos(K, V), Finite(p2agStableFam(K, V)(g)) by
+    intros g hg
+    rw (p2ag.stableFam.apply at K, V, g with hg)
+    have sub : stableSubspaces(K, V, g) ⊆ 𝒫(Module.carrier(V)) by
+      intros W hW
+      obtain ⟨wP, _, _⟩ := stableSubspaces.membership.forward with hW
+      exact wP
+    exact Finite.subset with finP, sub
+  have finF2 : ∀ W ∈ p2agSubs(K, V), Finite(p2agStabFam(K, V)(W)) by
+    intros W hW
+    rw (p2ag.stabFam.apply at K, V, W with hW)
+    have sub : p2agStab(K, V, W) ⊆ linearAutos(K, V) by
+      intros g hg
+      obtain ⟨gIn, _⟩ := p2agStab.membership.forward with hg
+      exact gIn
+    exact Finite.subset with finAut, sub
+  have values1 : ∀ g ∈ linearAutos(K, V), ∀ W ∈ p2agStableFam(K, V)(g),
+      p2agPairTerms(K, A, B, X, V)((g, W)) ∈ complexCarrier by
+    intros g hg W hW
+    rw (p2ag.stableFam.apply at K, V, g with hg) at hW
+    have pIn : (g, W) ∈ p2afSigma(linearAutos(K, V), p2agStableFam(K, V)) by
+      apply (p2af.sigma.membership at linearAutos(K, V), p2agStableFam(K, V), (g, W)).backward
+      refine ⟨g, hg, W, ?_, rfl⟩
+      rw (p2ag.stableFam.apply at K, V, g with hg)
+      exact hW
+    rw (p2ag.pairTerms.apply at K, A, B, X, V, (g, W) with pIn)
+    rw [fst.pair, snd.pair]
+    exact pairVal with g, hg, W, hW
+  have outer1 : ∀ g ∈ linearAutos(K, V), p2agAutTotals(K, A, B, X, V)(g) =
+      csLGSum(p2agStableFam(K, V)(g), p2afFiberTerms(p2agPairTerms(K, A, B, X, V), g,
+        p2agStableFam(K, V)(g))) by
+    intros g hg
+    rw (p2ag.autTotals.apply at K, A, B, X, V, g with hg)
+    rw (p2ag.stableFam.apply at K, V, g with hg)
+    unfold csLGSum
+    apply groupFiniteSum.congr
+    intros W hW
+    have pIn : (g, W) ∈ p2afSigma(linearAutos(K, V), p2agStableFam(K, V)) by
+      apply (p2af.sigma.membership at linearAutos(K, V), p2agStableFam(K, V), (g, W)).backward
+      refine ⟨g, hg, W, ?_, rfl⟩
+      rw (p2ag.stableFam.apply at K, V, g with hg)
+      exact hW
+    rw (p2ag.row.apply at K, A, B, X, V, g, W with hW)
+    rw (p2af.fiberTerms.apply at p2agPairTerms(K, A, B, X, V), g, stableSubspaces(K, V, g), W
+      with hW)
+    rw (p2ag.pairTerms.apply at K, A, B, X, V, (g, W) with pIn)
+    rw [fst.pair, snd.pair]
+  obtain ⟨sigma1, finO⟩ := p2af.sum_sigma at linearAutos(K, V), p2agStableFam(K, V),
+    p2agPairTerms(K, A, B, X, V), p2agAutTotals(K, A, B, X, V) with finAut, finF1, values1, outer1
+  have values2 : ∀ W ∈ p2agSubs(K, V), ∀ g ∈ p2agStabFam(K, V)(W),
+      p2agPairTerms2(K, A, B, X, V)((W, g)) ∈ complexCarrier by
+    intros W hW g hg
+    rw (p2ag.stabFam.apply at K, V, W with hW) at hg
+    have pIn : (W, g) ∈ p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)) by
+      apply (p2af.sigma.membership at p2agSubs(K, V), p2agStabFam(K, V), (W, g)).backward
+      refine ⟨W, hW, g, ?_, rfl⟩
+      rw (p2ag.stabFam.apply at K, V, W with hW)
+      exact hg
+    rw (p2ag.pairTerms2.apply at K, A, B, X, V, (W, g) with pIn)
+    rw [fst.pair, snd.pair]
+    obtain ⟨gIn, gW⟩ := p2agStab.membership.forward with hg
+    exact pairVal with g, gIn, W, gW
+  have outer2 : ∀ W ∈ p2agSubs(K, V), p2agSubTotals(K, A, B, X, V)(W) =
+      csLGSum(p2agStabFam(K, V)(W), p2afFiberTerms(p2agPairTerms2(K, A, B, X, V), W,
+        p2agStabFam(K, V)(W))) by
+    intros W hW
+    rw (p2ag.subTotals.apply at K, A, B, X, V, W with hW)
+    rw (p2ag.stabFam.apply at K, V, W with hW)
+    unfold csLGSum
+    apply groupFiniteSum.congr
+    intros g hg
+    have pIn : (W, g) ∈ p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)) by
+      apply (p2af.sigma.membership at p2agSubs(K, V), p2agStabFam(K, V), (W, g)).backward
+      refine ⟨W, hW, g, ?_, rfl⟩
+      rw (p2ag.stabFam.apply at K, V, W with hW)
+      exact hg
+    rw (p2ag.stabTerms.apply at K, A, B, X, V, W, g with hg)
+    rw (p2af.fiberTerms.apply at p2agPairTerms2(K, A, B, X, V), W, p2agStab(K, V, W), g with hg)
+    rw (p2ag.pairTerms2.apply at K, A, B, X, V, (W, g) with pIn)
+    rw [fst.pair, snd.pair]
+  obtain ⟨sigma2, _⟩ := p2af.sum_sigma at p2agSubs(K, V), p2agStabFam(K, V),
+    p2agPairTerms2(K, A, B, X, V), p2agSubTotals(K, A, B, X, V) with finSubs, finF2, values2, outer2
+  -- the swap (g, W) ↦ (W, g)
+  have mem1 : ∀ q ∈ p2afSigma(linearAutos(K, V), p2agStableFam(K, V)), ∃ g ∈ linearAutos(K, V), ∃ W ∈ stableSubspaces(K, V, g), q = (g, W) by
+    intros q hq
+    obtain ⟨g, hg, W, hW, eq⟩ := (p2af.sigma.membership at linearAutos(K, V), p2agStableFam(K, V),
+      q).forward with hq
+    rw (p2ag.stableFam.apply at K, V, g with hg) at hW
+    exact ⟨g, hg, W, hW, eq⟩
+  have mem2 : ∀ q ∈ p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)), ∃ W ∈ p2agSubs(K, V), ∃ g ∈ p2agStab(K, V, W), q = (W, g) by
+    intros q hq
+    obtain ⟨W, hW, g, hg, eq⟩ := (p2af.sigma.membership at p2agSubs(K, V), p2agStabFam(K, V),
+      q).forward with hq
+    rw (p2ag.stabFam.apply at K, V, W with hW) at hg
+    exact ⟨W, hW, g, hg, eq⟩
+  have into1 : ∀ g, ∀ W, g ∈ linearAutos(K, V) → W ∈ stableSubspaces(K, V, g) →
+      (W, g) ∈ p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)) by
+    intros g W hg hW
+    obtain ⟨hW2, hg2⟩ := (stabIff with g, W).forward with ⟨hg, hW⟩
+    apply (p2af.sigma.membership at p2agSubs(K, V), p2agStabFam(K, V), (W, g)).backward
+    refine ⟨W, hW2, g, ?_, rfl⟩
+    rw (p2ag.stabFam.apply at K, V, W with hW2)
+    exact hg2
+  have into2 : ∀ W, ∀ g, W ∈ p2agSubs(K, V) → g ∈ p2agStab(K, V, W) → (g, W) ∈ p2afSigma(linearAutos(K, V), p2agStableFam(K, V)) by
+    intros W g hW hg
+    obtain ⟨hg2, hW2⟩ := (stabIff with g, W).backward with ⟨hW, hg⟩
+    apply (p2af.sigma.membership at linearAutos(K, V), p2agStableFam(K, V), (g, W)).backward
+    refine ⟨g, hg2, W, ?_, rfl⟩
+    rw (p2ag.stableFam.apply at K, V, g with hg2)
+    exact hW2
+  have fn1 : p2agSwap(p2afSigma(linearAutos(K, V), p2agStableFam(K, V))) : p2afSigma(linearAutos(K, V), p2agStableFam(K, V)) → p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)) by
+    apply tkJ.fin_graph_function
+    . intros u hu
+      simp [p2agSwap] at hu
+      obtain ⟨k, kIn, eq⟩ := hu
+      rw ← eq
+      obtain ⟨g, hg, W, hW, kEq⟩ := mem1 with k, kIn
+      rw [kEq, fst.pair, snd.pair]
+      exact product.pair with (into2 with W, g, ((stabIff with g, W).forward with ⟨hg, hW⟩).left,
+        ((stabIff with g, W).forward with ⟨hg, hW⟩).right), (into1 with g, W, hg, hW)
+    . intros u y z uy uz
+      simp [p2agSwap] at uy
+      simp [p2agSwap] at uz
+      obtain ⟨k, _, e1⟩ := uy
+      obtain ⟨k2, _, e2⟩ := uz
+      obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+      obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+      cc
+    . intros u hu
+      obtain ⟨g, hg, W, hW, uEq⟩ := mem1 with u, hu
+      refine ⟨(snd(u), fst(u)), ?_, ?_⟩
+      . rw [uEq, fst.pair, snd.pair]
+        exact into1 with g, W, hg, hW
+      . simp [p2agSwap]
+        exact ⟨u, hu, rfl⟩
+  have fn2 : p2agSwap(p2afSigma(p2agSubs(K, V), p2agStabFam(K, V))) : p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)) → p2afSigma(linearAutos(K, V), p2agStableFam(K, V)) by
+    apply tkJ.fin_graph_function
+    . intros u hu
+      simp [p2agSwap] at hu
+      obtain ⟨k, kIn, eq⟩ := hu
+      rw ← eq
+      obtain ⟨W, hW, g, hg, kEq⟩ := mem2 with k, kIn
+      rw [kEq, fst.pair, snd.pair]
+      exact product.pair with (into1 with g, W, ((stabIff with g, W).backward with ⟨hW, hg⟩).left,
+        ((stabIff with g, W).backward with ⟨hW, hg⟩).right), (into2 with W, g, hW, hg)
+    . intros u y z uy uz
+      simp [p2agSwap] at uy
+      simp [p2agSwap] at uz
+      obtain ⟨k, _, e1⟩ := uy
+      obtain ⟨k2, _, e2⟩ := uz
+      obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+      obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+      cc
+    . intros u hu
+      obtain ⟨W, hW, g, hg, uEq⟩ := mem2 with u, hu
+      refine ⟨(snd(u), fst(u)), ?_, ?_⟩
+      . rw [uEq, fst.pair, snd.pair]
+        exact into2 with W, g, hW, hg
+      . simp [p2agSwap]
+        exact ⟨u, hu, rfl⟩
+  have bij : BijectiveBetween(p2agSwap(p2afSigma(linearAutos(K, V), p2agStableFam(K, V))), p2afSigma(linearAutos(K, V), p2agStableFam(K, V)), p2afSigma(p2agSubs(K, V), p2agStabFam(K, V))) by
+    apply Bijective.of_two_sided_inverse with fn1, fn2
+    . intros u hu
+      have su := FunctionBetween.apply_closed with fn1, hu
+      rw (p2ag.swap.apply at p2afSigma(linearAutos(K, V), p2agStableFam(K, V)), u with hu) at su
+      rw (p2ag.swap.apply at p2afSigma(linearAutos(K, V), p2agStableFam(K, V)), u with hu)
+      rw (p2ag.swap.apply at p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)), (snd(u), fst(u)) with su)
+      obtain ⟨g, _, W, _, uEq⟩ := mem1 with u, hu
+      rw [uEq, fst.pair, snd.pair, fst.pair, snd.pair]
+    . intros u hu
+      have su := FunctionBetween.apply_closed with fn2, hu
+      rw (p2ag.swap.apply at p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)), u with hu) at su
+      rw (p2ag.swap.apply at p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)), u with hu)
+      rw (p2ag.swap.apply at p2afSigma(linearAutos(K, V), p2agStableFam(K, V)), (snd(u), fst(u)) with su)
+      obtain ⟨W, _, g, _, uEq⟩ := mem2 with u, hu
+      rw [uEq, fst.pair, snd.pair, fst.pair, snd.pair]
+  have values2b : ∀ q ∈ p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)), p2agPairTerms2(K, A, B, X, V)(q) ∈
+      Group.carrier(complexAdditiveGroup) by
+    intros q hq
+    obtain ⟨W, hW, g, hg, qEq⟩ := mem2 with q, hq
+    rw carrierEq
+    rw (p2ag.pairTerms2.apply at K, A, B, X, V, q with hq)
+    rw [qEq, fst.pair, snd.pair]
+    obtain ⟨gIn, gW⟩ := p2agStab.membership.forward with hg
+    exact pairVal with g, gIn, W, gW
+  have composite : ∀ q ∈ p2afSigma(linearAutos(K, V), p2agStableFam(K, V)), p2agPairTerms(K, A, B, X, V)(q) =
+      p2agPairTerms2(K, A, B, X, V)(p2agSwap(p2afSigma(linearAutos(K, V), p2agStableFam(K, V)))(q)) by
+    intros q hq
+    have sq := FunctionBetween.apply_closed with fn1, hq
+    rw (p2ag.swap.apply at p2afSigma(linearAutos(K, V), p2agStableFam(K, V)), q with hq) at sq
+    rw (p2ag.swap.apply at p2afSigma(linearAutos(K, V), p2agStableFam(K, V)), q with hq)
+    rw (p2ag.pairTerms.apply at K, A, B, X, V, q with hq)
+    rw (p2ag.pairTerms2.apply at K, A, B, X, V, (snd(q), fst(q)) with sq)
+    rw [fst.pair, snd.pair]
+  have swapped := groupFiniteSum.reindex at complexAdditiveGroup, p2afSigma(linearAutos(K, V), p2agStableFam(K, V)), p2afSigma(p2agSubs(K, V), p2agStabFam(K, V)), p2agSwap(p2afSigma(linearAutos(K, V), p2agStableFam(K, V))),
+    p2agPairTerms2(K, A, B, X, V), p2agPairTerms(K, A, B, X, V) with abelian, finO, bij, values2b,
+    composite
+  rw [← sigma1, ← sigma2]
+  unfold csLGSum
+  exact swapped
+
+-- Section: Counting the subspaces with their stabilizers
+-- The image h(W) of a subspace under an automorphism is a subspace of the
+-- same dimension.
+theorem p2ag.image.facts (K V h W : Set)
+  requires field : Field(K)
+  requires finite : FiniteDimensional(V, K)
+  requires hh : h ∈ linearAutos(K, V)
+  requires hW : W ∈ p2agSubs(K, V)
+  shows p2adImage(h, W) ∈ p2agSubs(K, V) ∧
+    finrank(submoduleModule(V, K, p2adImage(h, W)), K) = finrank(submoduleModule(V, K, W), K) ∧
+    (∀ x ∈ W, h(x) ∈ p2adImage(h, W))
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  obtain ⟨hMaps, hEquiv⟩ := linearAutos.membership.forward with hh
+  have hLin := linearMaps.linear with hMaps
+  have module := LinearMap.source_module with hLin
+  have hF := LinearMap.function_of with hLin
+  obtain ⟨wP, sub⟩ := p2agSubs.membership.forward with hW
+  have sub0 := sub
+  obtain ⟨_, Wsub, _, _, _⟩ := sub0
+  have idLin := LinearMap.identity at V, K with module
+  have idMaps := linearMaps.of_linear with idLin
+  have inter : ∀ x ∈ Module.carrier(V), h(identity(Module.carrier(V))(x)) =
+      identity(Module.carrier(V))(h(x)) by
+    intros x hx
+    have hx2 := FunctionBetween.apply_closed with hF, hx
+    rw [(identity.apply at x, Module.carrier(V) with hx),
+      (identity.apply at h(x), Module.carrier(V) with hx2)]
+  have hWst : W ∈ stableSubspaces(K, V, identity(Module.carrier(V))) by
+    apply stableSubspaces.membership.backward
+    refine ⟨wP, sub, ?_⟩
+    intros x hx
+    rw (identity.apply at x, Module.carrier(V) with (Wsub with x, hx))
+    exact hx
+  obtain ⟨imStable, inImage⟩ := p2ad.image.stable at K, V, V, identity(Module.carrier(V)),
+    identity(Module.carrier(V)), h, W with ringK, hEquiv, idMaps, inter, hWst
+  obtain ⟨wP2, sub2, _⟩ := stableSubspaces.membership.forward with imStable
+  obtain ⟨equiv, _⟩ := p2ad.restrict.equiv at K, V, V, identity(Module.carrier(V)),
+    identity(Module.carrier(V)), h, W with ringK, hEquiv, idMaps, idMaps, inter, hWst
+  unfold subModuleOf at equiv
+  obtain ⟨fdW, _⟩ := SubmoduleOf.finite_dimensional at K, V, W with field, module, finite, sub
+  have moduleW := SubmoduleOf.submodule_module at K, V, W with ringK, module, sub
+  have freeW := FiniteDimensional.finite_free at K, submoduleModule(V, K, W) with field, moduleW, fdW
+  obtain ⟨_, same⟩ := finrank.equiv at K, submoduleModule(V, K, W),
+    submoduleModule(V, K, p2adImage(h, W)), p2adRestrict(h, W) with comm, nontrivial, moduleW,
+    freeW, equiv
+  exact ⟨(p2agSubs.membership.backward with ⟨wP2, sub2⟩), same, inImage⟩
+
+-- (u, w) ↦ (β u, α w), the product of two linear maps.
+def p2agPairMap (M1 M2 β α : Set) : Set :=
+  { (u, (β(fst(u)), α(snd(u)))) | u ∈ Module.carrier(M1) × Module.carrier(M2) }
+
+theorem p2ag.pairMap.facts (K M1 M2 N1 N2 β α : Set)
+  requires ring : Ring(K)
+  requires hβ : LinearMap(β, M1, K, N1)
+  requires hα : LinearMap(α, M2, K, N2)
+  shows (p2agPairMap(M1, M2, β, α) : Module.carrier(productModule(M1, K, M2)) →
+      Module.carrier(productModule(N1, K, N2))) ∧
+    ∀ x ∈ Module.carrier(M1), ∀ y ∈ Module.carrier(M2),
+      p2agPairMap(M1, M2, β, α)((x, y)) = (β(x), α(y))
+proof
+  have βF := LinearMap.function_of with hβ
+  have αF := LinearMap.function_of with hα
+  have c1 := productModule.carrier_eq at M1, K, M2
+  have c2 := productModule.carrier_eq at N1, K, N2
+  have fn : p2agPairMap(M1, M2, β, α) : Module.carrier(M1) × Module.carrier(M2) →
+      Module.carrier(N1) × Module.carrier(N2) by
+    apply tkJ.fin_graph_function
+    . intros u hu
+      simp [p2agPairMap] at hu
+      obtain ⟨k, kIn, eq⟩ := hu
+      rw ← eq
+      obtain ⟨_, x, hx, y, hy, kEq⟩ := product.membership.forward with kIn
+      rw [kEq, fst.pair, snd.pair]
+      exact product.pair with (product.pair with hx, hy), (product.pair with
+        (FunctionBetween.apply_closed with βF, hx), (FunctionBetween.apply_closed with αF, hy))
+    . intros u y z uy uz
+      simp [p2agPairMap] at uy
+      simp [p2agPairMap] at uz
+      obtain ⟨k, _, e1⟩ := uy
+      obtain ⟨k2, _, e2⟩ := uz
+      obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+      obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+      cc
+    . intros u hu
+      obtain ⟨_, x, hx, y, hy, uEq⟩ := product.membership.forward with hu
+      refine ⟨(β(fst(u)), α(snd(u))), ?_, ?_⟩
+      . rw [uEq, fst.pair, snd.pair]
+        exact product.pair with (FunctionBetween.apply_closed with βF, hx),
+          (FunctionBetween.apply_closed with αF, hy)
+      . simp [p2agPairMap]
+        exact ⟨u, hu, rfl⟩
+  refine ⟨?_, ?_⟩
+  . rw [c1, c2]
+    exact fn
+  . intros x hx y hy
+    have pIn := product.pair at x, y, Module.carrier(M1), Module.carrier(M2) with hx, hy
+    have mapped : ((x, y), (β(fst((x, y))), α(snd((x, y))))) ∈ p2agPairMap(M1, M2, β, α) by
+      simp [p2agPairMap]
+    have v := FunctionBetween.apply_value with fn, pIn, mapped
+    rw [fst.pair, snd.pair] at v
+    exact v
+
+theorem p2ag.pairMap.equiv (K M1 M2 N1 N2 β α : Set)
+  requires ring : Ring(K)
+  requires hβ : LinearEquiv(β, M1, K, N1)
+  requires hα : LinearEquiv(α, M2, K, N2)
+  shows LinearEquiv(p2agPairMap(M1, M2, β, α), productModule(M1, K, M2), K,
+    productModule(N1, K, N2))
+proof
+  have iβ := LinearEquiv.inverse with hβ
+  have iα := LinearEquiv.inverse with hα
+  have hβ0 := hβ
+  obtain ⟨βLin, βBij⟩ := hβ0
+  have hα0 := hα
+  obtain ⟨αLin, αBij⟩ := hα0
+  have iβ0 := iβ
+  obtain ⟨iβLin, _⟩ := iβ0
+  have iα0 := iα
+  obtain ⟨iαLin, _⟩ := iα0
+  have βF := LinearMap.function_of with βLin
+  have αF := LinearMap.function_of with αLin
+  have iβF := LinearMap.function_of with iβLin
+  have iαF := LinearMap.function_of with iαLin
+  have m1 := LinearMap.source_module with βLin
+  have n1 := LinearMap.target_module with βLin
+  have m2 := LinearMap.source_module with αLin
+  have n2 := LinearMap.target_module with αLin
+  obtain ⟨fn, val⟩ := p2ag.pairMap.facts at K, M1, M2, N1, N2, β, α with ring, βLin, αLin
+  obtain ⟨gn, gval⟩ := p2ag.pairMap.facts at K, N1, N2, M1, M2,
+    converse(β, Module.carrier(M1), Module.carrier(N1)),
+    converse(α, Module.carrier(M2), Module.carrier(N2)) with ring, iβLin, iαLin
+  have c1 := productModule.carrier_eq at M1, K, M2
+  have c2 := productModule.carrier_eq at N1, K, N2
+  have bij := Bijective.of_two_sided_inverse with fn, gn
+  have bij2 : BijectiveBetween(p2agPairMap(M1, M2, β, α), Module.carrier(productModule(M1, K, M2)),
+      Module.carrier(productModule(N1, K, N2))) by
+    apply bij
+    . intros u hu
+      rw c1 at hu
+      obtain ⟨_, x, hx, y, hy, uEq⟩ := product.membership.forward with hu
+      rw [uEq, (val with x, hx, y, hy)]
+      rw (gval with β(x), (FunctionBetween.apply_closed with βF, hx), α(y),
+        (FunctionBetween.apply_closed with αF, hy))
+      rw [(Bijective.inverse_apply with βBij, hx), (Bijective.inverse_apply with αBij, hy)]
+    . intros u hu
+      rw c2 at hu
+      obtain ⟨_, x, hx, y, hy, uEq⟩ := product.membership.forward with hu
+      rw [uEq, (gval with x, hx, y, hy)]
+      rw (val with converse(β, Module.carrier(M1), Module.carrier(N1))(x),
+        (FunctionBetween.apply_closed with iβF, hx),
+        converse(α, Module.carrier(M2), Module.carrier(N2))(y),
+        (FunctionBetween.apply_closed with iαF, hy))
+      rw [(Bijective.apply_inverse with βBij, hx), (Bijective.apply_inverse with αBij, hy)]
+  have moduleP := productModule.module at K, M1, M2 with ring, m1, m2
+  have moduleN := productModule.module at K, N1, N2 with ring, n1, n2
+  have lin : LinearMap(p2agPairMap(M1, M2, β, α), productModule(M1, K, M2), K,
+      productModule(N1, K, N2)) by
+    apply LinearMap.of_laws with moduleP, moduleN, fn
+    . intros u hu u2 hu2
+      have hu0 := hu
+      have hu20 := hu2
+      rw c1 at hu0
+      rw c1 at hu20
+      obtain ⟨_, x, hx, y, hy, uEq⟩ := product.membership.forward with hu0
+      obtain ⟨_, x2, hx2, y2, hy2, u2Eq⟩ := product.membership.forward with hu20
+      have xx := Module.add_mem at K, M1, x, x2 with ring, m1, hx, hx2
+      have yy := Module.add_mem at K, M2, y, y2 with ring, m2, hy, hy2
+      rw [uEq, u2Eq, (productModule.add_eq at M1, K, M2),
+        (productModuleAdd.pair_value at M1, K, M2, x, y, x2, y2 with m1, m2, hx, hy, hx2, hy2),
+        (val with call2(Module.add(M1), x, x2), xx, call2(Module.add(M2), y, y2), yy),
+        (val with x, hx, y, hy), (val with x2, hx2, y2, hy2),
+        (LinearMap.add_law with βLin, hx, hx2), (LinearMap.add_law with αLin, hy, hy2),
+        (productModule.add_eq at N1, K, N2),
+        (productModuleAdd.pair_value at N1, K, N2, β(x), α(y), β(x2), α(y2) with n1, n2,
+          (FunctionBetween.apply_closed with βF, hx), (FunctionBetween.apply_closed with αF, hy),
+          (FunctionBetween.apply_closed with βF, hx2), (FunctionBetween.apply_closed with αF, hy2))]
+    . intros r hr u hu
+      have hu0 := hu
+      rw c1 at hu0
+      obtain ⟨_, x, hx, y, hy, uEq⟩ := product.membership.forward with hu0
+      have rx := Module.smul_mem at K, M1, r, x with ring, m1, hr, hx
+      have ry := Module.smul_mem at K, M2, r, y with ring, m2, hr, hy
+      rw [uEq, (productModule.smul_eq at M1, K, M2),
+        (productModuleSmul.pair_value at M1, K, M2, r, x, y with m1, m2, hr, hx, hy),
+        (val with call2(Module.smul(M1), r, x), rx, call2(Module.smul(M2), r, y), ry),
+        (val with x, hx, y, hy),
+        (LinearMap.smul_law with βLin, hr, hx), (LinearMap.smul_law with αLin, hr, hy),
+        (productModule.smul_eq at N1, K, N2),
+        (productModuleSmul.pair_value at N1, K, N2, r, β(x), α(y) with n1, n2, hr,
+          (FunctionBetween.apply_closed with βF, hx), (FunctionBetween.apply_closed with αF, hy))]
+  exact ⟨lin, bij2⟩
+
+-- ψ₂ (β × α) ψ⁻¹ : V → V, carrying W onto W2.
+def p2agTransfer (K V W W2 s s2 β α : Set) : Set :=
+  compose(p2agSplit(K, V, W2, s2), compose(p2agPairMap(quotientModule(V, K, W), submoduleModule(V, K, W), β, α),
+    converse(p2agSplit(K, V, W, s), Module.carrier(productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W))), Module.carrier(V)), Module.carrier(V),
+    Module.carrier(productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W))), Module.carrier(productModule(quotientModule(V, K, W2), K, submoduleModule(V, K, W2)))), Module.carrier(V), Module.carrier(productModule(quotientModule(V, K, W2), K, submoduleModule(V, K, W2))),
+    Module.carrier(V))
+
+-- GL(V) acts transitively on the subspaces of each dimension.
+theorem p2ag.subs.transitive (K V W W2 : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(V, K)
+  requires module : Module(V, K)
+  requires hW : W ∈ p2agSubs(K, V)
+  requires hW2 : W2 ∈ p2agSubs(K, V)
+  requires same : finrank(submoduleModule(V, K, W), K) = finrank(submoduleModule(V, K, W2), K)
+  shows ∃ h ∈ linearAutos(K, V), p2adImage(h, W) = W2
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have parts := Field.parts with fieldK
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  obtain ⟨_, sub⟩ := p2agSubs.membership.forward with hW
+  obtain ⟨_, sub2⟩ := p2agSubs.membership.forward with hW2
+  obtain ⟨s, π, split⟩ := p2ag.split.exists at K, V, W with finite, module, sub
+  obtain ⟨s2, π2, split2⟩ := p2ag.split.exists at K, V, W2 with finite, module, sub2
+  have split0 := split
+  obtain ⟨_, _, sLin, sq, πLin, πW, sumLaw, πs⟩ := split0
+  have split20 := split2
+  obtain ⟨_, _, s2Lin, sq2, π2Lin, π2W, sumLaw2, π2s⟩ := split20
+  obtain ⟨ψ, ψinv⟩ := p2ag.split.equiv at K, V, W, s, π with comm, module, sub, sLin, sq, πLin, πW,
+    sumLaw, πs
+  obtain ⟨ψ2, _⟩ := p2ag.split.equiv at K, V, W2, s2, π2 with comm, module, sub2, s2Lin, sq2,
+    π2Lin, π2W, sumLaw2, π2s
+  -- the blocks are isomorphic
+  obtain ⟨fdW, _⟩ := SubmoduleOf.finite_dimensional at K, V, W with fieldK, module, finite, sub
+  obtain ⟨fdW2, _⟩ := SubmoduleOf.finite_dimensional at K, V, W2 with fieldK, module, finite, sub2
+  have moduleW := SubmoduleOf.submodule_module at K, V, W with ringK, module, sub
+  have moduleW2 := SubmoduleOf.submodule_module at K, V, W2 with ringK, module, sub2
+  have moduleQ := SubmoduleOf.quotient_module at K, V, W with ringK, module, sub
+  have moduleQ2 := SubmoduleOf.quotient_module at K, V, W2 with ringK, module, sub2
+  have qLin := SubmoduleOf.quotient_map_linear at K, V, W with ringK, module, sub
+  have qSurj := SubmoduleOf.quotient_map_surjective at K, V, W with ringK, module, sub
+  have fdQ := LinearMap.surjective_finite_dimensional at K, V, quotientModule(V, K, W), quotientModuleMap(V, W) with
+    fieldK, module, finite, qLin, qSurj
+  have q2Lin := SubmoduleOf.quotient_map_linear at K, V, W2 with ringK, module, sub2
+  have q2Surj := SubmoduleOf.quotient_map_surjective at K, V, W2 with ringK, module, sub2
+  have fdQ2 := LinearMap.surjective_finite_dimensional at K, V, quotientModule(V, K, W2), quotientModuleMap(V, W2)
+    with fieldK, module, finite, q2Lin, q2Surj
+  have freeW := FiniteDimensional.finite_free at K, submoduleModule(V, K, W) with fieldK, moduleW, fdW
+  have freeW2 := FiniteDimensional.finite_free at K, submoduleModule(V, K, W2) with fieldK, moduleW2, fdW2
+  have freeQ := FiniteDimensional.finite_free at K, quotientModule(V, K, W) with fieldK, moduleQ, fdQ
+  have freeQ2 := FiniteDimensional.finite_free at K, quotientModule(V, K, W2) with fieldK, moduleQ2, fdQ2
+  have r1 := SubmoduleOf.finrank_quotient at K, V, W with fieldK, module, finite, sub
+  have r2 := SubmoduleOf.finrank_quotient at K, V, W2 with fieldK, module, finite, sub2
+  have nQ := FiniteDimensional.finrank_member at K, quotientModule(V, K, W) with fieldK, moduleQ, fdQ
+  have nQ2 := FiniteDimensional.finrank_member at K, quotientModule(V, K, W2) with fieldK, moduleQ2, fdQ2
+  have nW := FiniteDimensional.finrank_member at K, submoduleModule(V, K, W) with fieldK, moduleW, fdW
+  have nW2 := FiniteDimensional.finrank_member at K, submoduleModule(V, K, W2) with fieldK, moduleW2, fdW2
+  have sameQ : finrank(quotientModule(V, K, W), K) = finrank(quotientModule(V, K, W2), K) by
+    rw ← r2 at r1
+    rw same at r1
+    exact (add.right_cancel at finrank(quotientModule(V, K, W), K), finrank(quotientModule(V, K, W2), K), finrank(submoduleModule(V, K, W2), K)) with r1
+  obtain ⟨α, αEquiv⟩ := finrank.equiv_of_eq at K, submoduleModule(V, K, W), submoduleModule(V, K, W2) with comm, nontrivial, moduleW,
+    freeW, freeW2, same
+  obtain ⟨β, βEquiv⟩ := finrank.equiv_of_eq at K, quotientModule(V, K, W), quotientModule(V, K, W2) with comm, nontrivial, moduleQ, freeQ,
+    freeQ2, sameQ
+  have M := p2ag.pairMap.equiv at K, quotientModule(V, K, W), submoduleModule(V, K, W), quotientModule(V, K, W2), submoduleModule(V, K, W2), β, α with ringK, βEquiv, αEquiv
+  have ψinvE := LinearEquiv.inverse with ψ
+  have hE := LinearEquiv.compose with (LinearEquiv.compose with ψinvE, M), ψ2
+  have hE0 := hE
+  obtain ⟨hLin, _⟩ := hE0
+  have hIn : p2agTransfer(K, V, W, W2, s, s2, β, α) ∈ linearAutos(K, V) by
+    apply linearAutos.membership.backward
+    unfold p2agTransfer
+    exact ⟨(linearMaps.of_linear with hLin), hE⟩
+  refine ⟨p2agTransfer(K, V, W, W2, s, s2, β, α), hIn, ?_⟩
+  -- h(w) = α(w) on W
+  have carrierW := submoduleModule.carrier_eq at V, K, W
+  have carrierW2 := submoduleModule.carrier_eq at V, K, W2
+  have sub0 := sub
+  obtain ⟨_, Wsub, _, _, _⟩ := sub0
+  have αE0 := αEquiv
+  obtain ⟨αLin, αBij⟩ := αE0
+  have βE0 := βEquiv
+  obtain ⟨βLin, _⟩ := βE0
+  have αF := LinearMap.function_of with αLin
+  rw [carrierW, carrierW2] at αF
+  have αBij2 := αBij
+  rw [carrierW, carrierW2] at αBij2
+  have ψ0 := ψ
+  obtain ⟨_, ψBij⟩ := ψ0
+  have ψ20 := ψ2
+  obtain ⟨ψ2Lin, _⟩ := ψ20
+  have invF := converse.function_of_bijective with ψBij
+  obtain ⟨MF, Mval⟩ := p2ag.pairMap.facts at K, quotientModule(V, K, W), submoduleModule(V, K, W), quotientModule(V, K, W2), submoduleModule(V, K, W2), β, α with ringK, βLin, αLin
+  have ψ2F := LinearMap.function_of with ψ2Lin
+  have zeroQ := Module.zero_mem at K, quotientModule(V, K, W) with ringK, moduleQ
+  have zeroQ2 := Module.zero_mem at K, quotientModule(V, K, W2) with ringK, moduleQ2
+  have β0 := LinearMap.map_zero at K, quotientModule(V, K, W), quotientModule(V, K, W2), β with ringK, moduleQ, moduleQ2, βLin
+  have s0 := LinearMap.map_zero at K, quotientModule(V, K, W), V, s with ringK, moduleQ, module, sLin
+  have s20 := LinearMap.map_zero at K, quotientModule(V, K, W2), V, s2 with ringK, moduleQ2, module, s2Lin
+  have onW : ∀ w ∈ W, p2agTransfer(K, V, W, W2, s, s2, β, α)(w) = α(w) by
+    intros w hw
+    have wV := Wsub with w, hw
+    have wW : w ∈ Module.carrier(submoduleModule(V, K, W)) by
+      rw carrierW
+      exact hw
+    obtain ⟨rq, rπ⟩ := p2ag.split.read at K, V, W, s, π, Module.zero(quotientModule(V, K, W)), w with ringK, split,
+      zeroQ, hw
+    rw [s0, (Module.zero_add at K, V, w with ringK, module, wV)] at rq
+    rw [s0, (Module.zero_add at K, V, w with ringK, module, wV)] at rπ
+    have iw := FunctionBetween.apply_closed with invF, wV
+    have Miw := FunctionBetween.apply_closed with MF, iw
+    unfold p2agTransfer
+    have innerF := compose.function at p2agPairMap(quotientModule(V, K, W), submoduleModule(V, K, W), β, α),
+      converse(p2agSplit(K, V, W, s), Module.carrier(productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W))), Module.carrier(V)), Module.carrier(V),
+      Module.carrier(productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W))), Module.carrier(productModule(quotientModule(V, K, W2), K, submoduleModule(V, K, W2))) with invF, MF
+    rw (compose.apply at p2agSplit(K, V, W2, s2), compose(p2agPairMap(quotientModule(V, K, W), submoduleModule(V, K, W), β, α),
+      converse(p2agSplit(K, V, W, s), Module.carrier(productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W))), Module.carrier(V)), Module.carrier(V),
+      Module.carrier(productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W))), Module.carrier(productModule(quotientModule(V, K, W2), K, submoduleModule(V, K, W2)))), Module.carrier(V), Module.carrier(productModule(quotientModule(V, K, W2), K, submoduleModule(V, K, W2))),
+      Module.carrier(V), w with innerF, ψ2F, wV)
+    rw (compose.apply at p2agPairMap(quotientModule(V, K, W), submoduleModule(V, K, W), β, α), converse(p2agSplit(K, V, W, s),
+      Module.carrier(productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W))), Module.carrier(V)), Module.carrier(V), Module.carrier(productModule(quotientModule(V, K, W), K, submoduleModule(V, K, W))),
+      Module.carrier(productModule(quotientModule(V, K, W2), K, submoduleModule(V, K, W2))), w with invF, MF, wV)
+    rw (ψinv with w, wV)
+    rw [rq, rπ]
+    rw (Mval with Module.zero(quotientModule(V, K, W)), zeroQ, w, wW)
+    rw β0
+    have aw := FunctionBetween.apply_closed with αF, hw
+    have awV := (sub2.right.left) with α(w), aw
+    rw (p2ag.split.apply at K, V, W2, s2, Module.zero(quotientModule(V, K, W2)), α(w) with zeroQ2, aw)
+    rw [s20, (Module.zero_add at K, V, α(w) with ringK, module, awV)]
+  ext y
+  constructor
+  . intro hy
+    simp [p2adImage] at hy
+    obtain ⟨x, xIn, eq⟩ := hy
+    rw [← eq, (onW with x, xIn)]
+    exact FunctionBetween.apply_closed with αF, xIn
+  . intro hy
+    have αinvF := converse.function_of_bijective with αBij2
+    have x := FunctionBetween.apply_closed with αinvF, hy
+    simp [p2adImage]
+    refine ⟨converse(α, W, W2)(y), x, ?_⟩
+    rw (onW with converse(α, W, W2)(y), x)
+    exact Bijective.apply_inverse with αBij2, hy
+
+-- Every i ≤ dim V is the size of an independent set (by adjoining vectors
+-- outside the span).
+theorem p2ag.independent.exists (K V : Set) (n : Nat)
+  requires field : Field(K)
+  requires module : Module(V, K)
+  requires finite : FiniteDimensional(V, K)
+  shows (n:N) ≤ finrank(V, K) → ∃ P, P ⊆ Module.carrier(V) ∧ Finite(P) ∧ cardinality(P) = n ∧
+    LinearIndependent(V, K, P, identity(P))
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have fr := FiniteDimensional.finrank_member at K, V with field, module, finite
+  have frN := nat.omega.backward with fr
+  induction n
+  | zero =>
+    intro _
+    have emptyIndependent : LinearIndependent(V, K, ∅, identity(∅)) by
+      have emptyV := empty.subset at Module.carrier(V)
+      have idE := identity.inclusion with emptyV
+      unfold LinearIndependent
+      refine ⟨module, idE, ?_⟩
+      intros J JE finiteJ c cF zero j hj
+      exfalso
+      have jE := JE with j, hj
+      simp at jE
+    refine ⟨∅, (empty.subset at Module.carrier(V)), Finite.empty, ?_, emptyIndependent⟩
+    exact cardinality.empty
+  | succ(M) using ih =>
+    intro le
+    obtain ⟨down, never, plusOne⟩ := p2ag.nat.succ_facts at M, finrank(V, K)
+    have leM := down with le
+    obtain ⟨P, PV, finP, cardP, indP⟩ := ih with leM
+    have notAll : ¬(∀ w ∈ Module.carrier(V), w ∈ moduleSpan(V, K, P)) by
+      intro all
+      have whole := SubmoduleOf.whole at K, V with ringK, module
+      have PW : P ⊆ Module.carrier(V) := PV
+      obtain ⟨_, spanSub, _, _, _⟩ := moduleSpan.submodule_of at K, V, P with ringK, module
+      have spanEq : moduleSpan(V, K, P) = Module.carrier(V) by
+        ext w
+        constructor
+        . intro hw
+          exact spanSub with w, hw
+        . intro hw
+          exact all with w, hw
+      have basis := SubmoduleOf.basis_of_span at K, V, Module.carrier(V), P with field, module,
+        whole, PW, finP, indP, spanEq
+      have mW := SubmoduleOf.submodule_module at K, V, Module.carrier(V) with ringK, module, whole
+      have r := finrank.of_basis at K, submoduleModule(V, K, Module.carrier(V)), P, identity(P)
+        with comm, nontrivial, mW, finP, basis
+      rw (finrank.whole at K, V with field, module, finite) at r
+      rw cardP at r
+      rw r at le
+      exact never with le
+    have ex : ∃ w ∈ Module.carrier(V), ¬(w ∈ moduleSpan(V, K, P)) by
+      by_contra none
+      apply notAll
+      intros w hw
+      by_contra out
+      exact none with ⟨w, hw, out⟩
+    obtain ⟨w, wIn, outside⟩ := ex
+    have bigger := LinearIndependent.insert_set at K, V, P, w with field, module, PV, finP, indP,
+      wIn, outside
+    have inSpan := moduleSpan.subset_span at K, V, P with ringK, module, PV
+    have wP : ¬(w ∈ P) by
+      intro wP
+      exact outside with (inSpan with w, wP)
+    have card := cardinality.union_singleton at P, w with finP, wP
+    have finU := Finite.union with finP, (Finite.singleton at w)
+    have UV : P ∪ {w} ⊆ Module.carrier(V) by
+      intros x hx
+      have c := union2.membership.forward with hx
+      cases c with l | r
+      . exact PV with x, l
+      . have e := singleton.membership.forward with r
+        rw e
+        exact wIn
+    refine ⟨P ∪ {w}, UV, finU, ?_, bigger⟩
+    rw [card, cardP]
+    exact plusOne
+
+-- For every i ≤ dim V there is a subspace of dimension i.
+theorem p2ag.subs.exists_dim (K V : Set) (n : Nat)
+  requires field : Field(K)
+  requires module : Module(V, K)
+  requires finite : FiniteDimensional(V, K)
+  requires le : (n:N) ≤ finrank(V, K)
+  shows ∃ W ∈ p2agSubs(K, V), finrank(submoduleModule(V, K, W), K) = n
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  obtain ⟨P, PV, finP, cardP, indP⟩ := (p2ag.independent.exists at K, V, n with field, module,
+    finite) with le
+  have sub := moduleSpan.submodule_of at K, V, P with ringK, module
+  have inSpan := moduleSpan.subset_span at K, V, P with ringK, module, PV
+  have sub0 := sub
+  obtain ⟨_, spanSub, _, _, _⟩ := sub0
+  have wP : moduleSpan(V, K, P) ∈ 𝒫(Module.carrier(V)) := powerset.membership.backward with spanSub
+  have basis := SubmoduleOf.basis_of_span at K, V, moduleSpan(V, K, P), P with field, module, sub,
+    inSpan, finP, indP, rfl
+  have mW := SubmoduleOf.submodule_module at K, V, moduleSpan(V, K, P) with ringK, module, sub
+  have r := finrank.of_basis at K, submoduleModule(V, K, moduleSpan(V, K, P)), P, identity(P) with
+    comm, nontrivial, mW, finP, basis
+  refine ⟨moduleSpan(V, K, P), (p2agSubs.membership.backward with ⟨wP, sub⟩), ?_⟩
+  rw [r, cardP]
+
+-- The chosen subspace of dimension i, and the automorphisms carrying it
+-- onto W.
+def p2agDimSet (K V i : Set) : Set :=
+  { W ∈ p2agSubs(K, V) | finrank(submoduleModule(V, K, W), K) = i }
+
+def p2agRep (K V i : Set) : Set := choose(p2agDimSet(K, V, i))
+
+def p2agFiber (K V W : Set) : Set :=
+  { h ∈ linearAutos(K, V) |
+    p2adImage(h, p2agRep(K, V, finrank(submoduleModule(V, K, W), K))) = W }
+
+theorem p2ag.rep.facts (K V i : Set)
+  requires field : Field(K)
+  requires module : Module(V, K)
+  requires finite : FiniteDimensional(V, K)
+  requires hi : i ∈ succ(finrank(V, K))
+  shows p2agRep(K, V, i) ∈ p2agSubs(K, V) ∧
+    finrank(submoduleModule(V, K, p2agRep(K, V, i)), K) = i
+proof
+  have fr := FiniteDimensional.finrank_member at K, V with field, module, finite
+  have frN := nat.omega.backward with fr
+  have iN := (natural.member_natural at succ(finrank(V, K))) with i, hi
+  obtain ⟨down, _⟩ := p2ag.nat.mem_succ at i, finrank(V, K)
+  have le := down with hi
+  obtain ⟨W, hW, dimW⟩ := p2ag.subs.exists_dim at K, V, i with field, module, finite, le
+  have inh : Nonempty(p2agDimSet(K, V, i)) by
+    unfold Nonempty
+    exact ⟨W, (p2agDimSet.membership.backward with ⟨hW, dimW⟩)⟩
+  have m := choose.member at p2agDimSet(K, V, i) with inh
+  have m2 : p2agRep(K, V, i) ∈ p2agDimSet(K, V, i) by
+    unfold p2agRep
+    exact m
+  exact p2agDimSet.membership.forward with m2
+
+-- An automorphism stabilizing W maps W onto W.
+theorem p2ag.stab.onto (K V W k : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(V, K)
+  requires module : Module(V, K)
+  requires hk : k ∈ p2agStab(K, V, W)
+  shows p2adImage(k, W) = W
+proof
+  obtain ⟨kAuto, stable⟩ := p2agStab.membership.forward with hk
+  obtain ⟨kMaps, kEquiv⟩ := linearAutos.membership.forward with kAuto
+  obtain ⟨_, kBij⟩ := kEquiv
+  have kInj := Bijective.injective with kBij
+  obtain ⟨wP, sub, stab⟩ := stableSubspaces.membership.forward with stable
+  have sub0 := sub
+  obtain ⟨_, Wsub, _, _, _⟩ := sub0
+  obtain ⟨finC, _⟩ := FiniteDimensional.carrier_finite at K, V with field, module, finite
+  have finW := Finite.subset with finC, Wsub
+  obtain ⟨_, eF⟩ := p2ad.endOnSub.apply at K, V, W, k, Module.zero(V) with kMaps, stable,
+    (sub.right.right.left)
+  have eInj : InjectiveBetween(endOnSub(W, k), W, W) by
+    apply Injective.of_pointwise with eF
+    intros x hx y hy same
+    obtain ⟨e1, _⟩ := p2ad.endOnSub.apply at K, V, W, k, x with kMaps, stable, hx
+    obtain ⟨e2, _⟩ := p2ad.endOnSub.apply at K, V, W, k, y with kMaps, stable, hy
+    rw [e1, e2] at same
+    exact Injective.apply_cancel with kInj, (Wsub with x, hx), (Wsub with y, hy), same
+  obtain ⟨_, eSurj⟩ := Finite.surjective_of_injective with eInj, finW, rfl
+  ext y
+  constructor
+  . intro hy
+    simp [p2adImage] at hy
+    obtain ⟨x, xIn, eq⟩ := hy
+    rw ← eq
+    exact stab with x, xIn
+  . intro hy
+    obtain ⟨x, xIn, rel⟩ := eSurj with y, hy
+    have v := FunctionBetween.apply_value with eF, xIn, rel
+    obtain ⟨e1, _⟩ := p2ad.endOnSub.apply at K, V, W, k, x with kMaps, stable, xIn
+    rw e1 at v
+    simp [p2adImage]
+    exact ⟨x, xIn, v⟩
+
+-- The image under a composite is the image of the image.
+theorem p2ag.image.compose (A k h R : Set)
+  requires hF : h : A → A
+  requires kF : k : A → A
+  requires RA : R ⊆ A
+  shows p2adImage(compose(k, h, A, A, A), R) = p2adImage(k, p2adImage(h, R))
+proof
+  ext y
+  constructor
+  . intro hy
+    simp [p2adImage] at hy
+    obtain ⟨r, rIn, eq⟩ := hy
+    rw (compose.apply at k, h, A, A, A, r with hF, kF, (RA with r, rIn)) at eq
+    simp [p2adImage]
+  . intro hy
+    simp [p2adImage] at hy
+    obtain ⟨x, xIn, eq⟩ := hy
+    obtain ⟨r, rIn, xEq⟩ := xIn
+    simp [p2adImage]
+    refine ⟨r, rIn, ?_⟩
+    rw (compose.apply at k, h, A, A, A, r with hF, kF, (RA with r, rIn))
+    rw [xEq, eq]
+
+-- k ↦ k h0 from Stab(W) to the automorphisms carrying the chosen subspace
+-- onto W, for one such h0, and h ↦ h h0⁻¹ back.
+defgraph p2agRightMul (K V W h0 : Set) (k ∈ p2agStab(K, V, W)) : p2agFiber(K, V, W) :=
+  compose(k, h0, Module.carrier(V), Module.carrier(V), Module.carrier(V))
+requires field : FiniteField(K)
+requires finite : FiniteDimensional(V, K)
+requires module : Module(V, K)
+requires hW : W ∈ p2agSubs(K, V)
+requires h0In : h0 ∈ p2agFiber(K, V, W)
+proof
+  obtain ⟨h0Auto, h0Img⟩ := p2agFiber.membership.forward with h0In
+  obtain ⟨kAuto, _⟩ := p2agStab.membership.forward with member
+  obtain ⟨_, h0Equiv⟩ := linearAutos.membership.forward with h0Auto
+  obtain ⟨_, kEquiv⟩ := linearAutos.membership.forward with kAuto
+  have cE := LinearEquiv.compose with h0Equiv, kEquiv
+  have cE0 := cE
+  obtain ⟨cLin, _⟩ := cE0
+  have h0E0 := h0Equiv
+  obtain ⟨h0Lin, _⟩ := h0E0
+  have kE0 := kEquiv
+  obtain ⟨kLin, _⟩ := kE0
+  have h0F := LinearMap.function_of with h0Lin
+  have kF := LinearMap.function_of with kLin
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have dimIn : finrank(submoduleModule(V, K, W), K) ∈ succ(finrank(V, K)) by
+    obtain ⟨_, sub⟩ := p2agSubs.membership.forward with hW
+    obtain ⟨_, le⟩ := SubmoduleOf.finite_dimensional at K, V, W with fieldK, module, finite, sub
+    have fr := FiniteDimensional.finrank_member at K, V with fieldK, module, finite
+    have frN := nat.omega.backward with fr
+    obtain ⟨fdW, _⟩ := SubmoduleOf.finite_dimensional at K, V, W with fieldK, module, finite, sub
+    have mW := SubmoduleOf.submodule_module at K, V, W with (CommRing.to_ring with
+      (Field.to_comm_ring with fieldK)), module, sub
+    have fw := FiniteDimensional.finrank_member at K, submoduleModule(V, K, W) with fieldK, mW, fdW
+    have fwN := nat.omega.backward with fw
+    obtain ⟨_, up⟩ := p2ag.nat.mem_succ at finrank(submoduleModule(V, K, W), K), finrank(V, K)
+    exact up with le
+  have rf := p2ag.rep.facts at K, V, finrank(submoduleModule(V, K, W), K) with fieldK, module,
+    finite, dimIn
+  obtain ⟨repIn, _⟩ := rf
+  obtain ⟨_, repSub⟩ := p2agSubs.membership.forward with repIn
+  have repV := repSub.right.left
+  apply p2agFiber.membership.backward
+  refine ⟨?_, ?_⟩
+  . apply linearAutos.membership.backward
+    exact ⟨(linearMaps.of_linear with cLin), cE⟩
+  . rw (p2ag.image.compose at Module.carrier(V), k, h0, p2agRep(K, V, finrank(submoduleModule(V, K, W), K)) with
+      h0F, kF, repV)
+    rw h0Img
+    exact p2ag.stab.onto at K, V, W, k with field, finite, module, member
+
+defgraph p2agRightDiv (K V W h0 : Set) (h ∈ p2agFiber(K, V, W)) : p2agStab(K, V, W) :=
+  compose(h, converse(h0, Module.carrier(V), Module.carrier(V)), Module.carrier(V), Module.carrier(V), Module.carrier(V))
+requires field : FiniteField(K)
+requires finite : FiniteDimensional(V, K)
+requires module : Module(V, K)
+requires hW : W ∈ p2agSubs(K, V)
+requires h0In : h0 ∈ p2agFiber(K, V, W)
+proof
+  obtain ⟨h0Auto, h0Img⟩ := p2agFiber.membership.forward with h0In
+  obtain ⟨hAuto, hImg⟩ := p2agFiber.membership.forward with member
+  obtain ⟨_, h0Equiv⟩ := linearAutos.membership.forward with h0Auto
+  obtain ⟨_, hEquiv⟩ := linearAutos.membership.forward with hAuto
+  have inv := LinearEquiv.inverse with h0Equiv
+  have cE := LinearEquiv.compose with inv, hEquiv
+  have cE0 := cE
+  obtain ⟨cLin, _⟩ := cE0
+  have h0E0 := h0Equiv
+  obtain ⟨h0Lin, h0Bij⟩ := h0E0
+  have hE0 := hEquiv
+  obtain ⟨hLin, _⟩ := hE0
+  have h0F := LinearMap.function_of with h0Lin
+  have hF := LinearMap.function_of with hLin
+  have invF := converse.function_of_bijective with h0Bij
+  obtain ⟨wP, sub⟩ := p2agSubs.membership.forward with hW
+  have cAuto : compose(h, converse(h0, Module.carrier(V), Module.carrier(V)), Module.carrier(V), Module.carrier(V), Module.carrier(V)) ∈ linearAutos(K, V) by
+    apply linearAutos.membership.backward
+    exact ⟨(linearMaps.of_linear with cLin), cE⟩
+  have cMaps := linearMaps.of_linear with cLin
+  apply p2agStab.membership.backward
+  refine ⟨cAuto, ?_⟩
+  apply stableSubspaces.membership.backward
+  refine ⟨wP, sub, ?_⟩
+  intros w hw
+  have hw2 := hw
+  rw ← h0Img at hw2
+  simp [p2adImage] at hw2
+  obtain ⟨r, rIn, rEq⟩ := hw2
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have dimIn : finrank(submoduleModule(V, K, W), K) ∈ succ(finrank(V, K)) by
+    obtain ⟨_, le⟩ := SubmoduleOf.finite_dimensional at K, V, W with fieldK, module, finite, sub
+    have fr := FiniteDimensional.finrank_member at K, V with fieldK, module, finite
+    have frN := nat.omega.backward with fr
+    obtain ⟨fdW, _⟩ := SubmoduleOf.finite_dimensional at K, V, W with fieldK, module, finite, sub
+    have mW := SubmoduleOf.submodule_module at K, V, W with (CommRing.to_ring with
+      (Field.to_comm_ring with fieldK)), module, sub
+    have fw := FiniteDimensional.finrank_member at K, submoduleModule(V, K, W) with fieldK, mW, fdW
+    have fwN := nat.omega.backward with fw
+    obtain ⟨_, up⟩ := p2ag.nat.mem_succ at finrank(submoduleModule(V, K, W), K), finrank(V, K)
+    exact up with le
+  have rf := p2ag.rep.facts at K, V, finrank(submoduleModule(V, K, W), K) with fieldK, module,
+    finite, dimIn
+  obtain ⟨repIn, _⟩ := rf
+  obtain ⟨_, repSub⟩ := p2agSubs.membership.forward with repIn
+  have repV := repSub.right.left
+  have rV := repV with r, rIn
+  rw ← rEq
+  rw (compose.apply at h, converse(h0, Module.carrier(V), Module.carrier(V)), Module.carrier(V), Module.carrier(V), Module.carrier(V), h0(r) with invF, hF,
+    (FunctionBetween.apply_closed with h0F, rV))
+  rw (Bijective.inverse_apply with h0Bij, rV)
+  rw ← hImg
+  simp [p2adImage]
+
+theorem p2ag.fiber.card (K V W : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(V, K)
+  requires module : Module(V, K)
+  requires hW : W ∈ p2agSubs(K, V)
+  shows cardinality(p2agStab(K, V, W)) = cardinality(p2agFiber(K, V, W)) ∧
+    Finite(p2agStab(K, V, W))
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  obtain ⟨_, sub⟩ := p2agSubs.membership.forward with hW
+  have dimIn : finrank(submoduleModule(V, K, W), K) ∈ succ(finrank(V, K)) by
+    obtain ⟨_, le⟩ := SubmoduleOf.finite_dimensional at K, V, W with fieldK, module, finite, sub
+    have fr := FiniteDimensional.finrank_member at K, V with fieldK, module, finite
+    have frN := nat.omega.backward with fr
+    obtain ⟨fdW, _⟩ := SubmoduleOf.finite_dimensional at K, V, W with fieldK, module, finite, sub
+    have mW := SubmoduleOf.submodule_module at K, V, W with (CommRing.to_ring with
+      (Field.to_comm_ring with fieldK)), module, sub
+    have fw := FiniteDimensional.finrank_member at K, submoduleModule(V, K, W) with fieldK, mW, fdW
+    have fwN := nat.omega.backward with fw
+    obtain ⟨_, up⟩ := p2ag.nat.mem_succ at finrank(submoduleModule(V, K, W), K), finrank(V, K)
+    exact up with le
+  have rf := p2ag.rep.facts at K, V, finrank(submoduleModule(V, K, W), K) with fieldK, module,
+    finite, dimIn
+  obtain ⟨repIn, repDim⟩ := rf
+  obtain ⟨h0, h0Auto, h0Img⟩ := p2ag.subs.transitive at K, V, p2agRep(K, V,
+    finrank(submoduleModule(V, K, W), K)), W with field, finite, module, repIn, hW, repDim
+  have h0In : h0 ∈ p2agFiber(K, V, W) := p2agFiber.membership.backward with ⟨h0Auto, h0Img⟩
+  obtain ⟨finAut, _⟩ := p2ag.autos.finite at K, V with field, module, finite
+  have stabSub : p2agStab(K, V, W) ⊆ linearAutos(K, V) by
+    intros g hg
+    obtain ⟨gIn, _⟩ := p2agStab.membership.forward with hg
+    exact gIn
+  have finStab := Finite.subset with finAut, stabSub
+  have f1 := p2agRightMul.function at K, V, W, h0 with field, finite, module, hW, h0In
+  have f2 := p2agRightDiv.function at K, V, W, h0 with field, finite, module, hW, h0In
+  obtain ⟨_, h0Equiv⟩ := linearAutos.membership.forward with h0Auto
+  have h0E0 := h0Equiv
+  obtain ⟨h0Lin, h0Bij⟩ := h0E0
+  have h0F := LinearMap.function_of with h0Lin
+  have invF := converse.function_of_bijective with h0Bij
+  have bij := Bijective.of_two_sided_inverse with f1, f2
+  have bij2 : BijectiveBetween(p2agRightMul(K, V, W, h0), p2agStab(K, V, W), p2agFiber(K, V, W)) by
+    apply bij
+    . intros k hk
+      have m := FunctionBetween.apply_closed with f1, hk
+      rw (p2agRightMul.value at K, V, W, h0, k with field, finite, module, hW, h0In, hk) at m
+      rw (p2agRightMul.value at K, V, W, h0, k with field, finite, module, hW, h0In, hk)
+      rw (p2agRightDiv.value at K, V, W, h0, compose(k, h0, Module.carrier(V), Module.carrier(V), Module.carrier(V)) with field, finite, module, hW, h0In, m)
+      obtain ⟨kAuto, _⟩ := p2agStab.membership.forward with hk
+      have back := FunctionBetween.apply_closed with f2, m
+      rw (p2agRightDiv.value at K, V, W, h0, compose(k, h0, Module.carrier(V), Module.carrier(V), Module.carrier(V)) with field, finite, module, hW, h0In, m) at back
+      obtain ⟨backAuto, _⟩ := p2agStab.membership.forward with back
+      obtain ⟨kMaps, _⟩ := linearAutos.membership.forward with kAuto
+      have kF := LinearMap.function_of with (linearMaps.linear with kMaps)
+      have khF := compose.function at k, h0, Module.carrier(V), Module.carrier(V), Module.carrier(V) with h0F, kF
+      apply p2ag.autos.ext with backAuto, kAuto
+      intros v hv
+      have iv := FunctionBetween.apply_closed with invF, hv
+      rw (compose.apply at compose(k, h0, Module.carrier(V), Module.carrier(V), Module.carrier(V)), converse(h0, Module.carrier(V), Module.carrier(V)), Module.carrier(V), Module.carrier(V),
+        Module.carrier(V), v with invF, khF, hv)
+      rw (compose.apply at k, h0, Module.carrier(V), Module.carrier(V), Module.carrier(V), converse(h0, Module.carrier(V), Module.carrier(V))(v) with h0F, kF, iv)
+      rw (Bijective.apply_inverse with h0Bij, hv)
+    . intros h hh
+      have m := FunctionBetween.apply_closed with f2, hh
+      rw (p2agRightDiv.value at K, V, W, h0, h with field, finite, module, hW, h0In, hh) at m
+      rw (p2agRightDiv.value at K, V, W, h0, h with field, finite, module, hW, h0In, hh)
+      rw (p2agRightMul.value at K, V, W, h0, compose(h, converse(h0, Module.carrier(V), Module.carrier(V)), Module.carrier(V), Module.carrier(V), Module.carrier(V))
+        with field, finite, module, hW, h0In, m)
+      obtain ⟨hAuto, _⟩ := p2agFiber.membership.forward with hh
+      have back := FunctionBetween.apply_closed with f1, m
+      rw (p2agRightMul.value at K, V, W, h0, compose(h, converse(h0, Module.carrier(V), Module.carrier(V)), Module.carrier(V), Module.carrier(V), Module.carrier(V))
+        with field, finite, module, hW, h0In, m) at back
+      obtain ⟨backAuto, _⟩ := p2agFiber.membership.forward with back
+      obtain ⟨hMaps, _⟩ := linearAutos.membership.forward with hAuto
+      have hF := LinearMap.function_of with (linearMaps.linear with hMaps)
+      have hiF := compose.function at h, converse(h0, Module.carrier(V), Module.carrier(V)), Module.carrier(V), Module.carrier(V), Module.carrier(V) with invF, hF
+      apply p2ag.autos.ext with backAuto, hAuto
+      intros v hv
+      have h0v := FunctionBetween.apply_closed with h0F, hv
+      rw (compose.apply at compose(h, converse(h0, Module.carrier(V), Module.carrier(V)), Module.carrier(V), Module.carrier(V), Module.carrier(V)), h0, Module.carrier(V), Module.carrier(V),
+        Module.carrier(V), v with h0F, hiF, hv)
+      rw (compose.apply at h, converse(h0, Module.carrier(V), Module.carrier(V)), Module.carrier(V), Module.carrier(V), Module.carrier(V), h0(v) with invF, hF, h0v)
+      rw (Bijective.inverse_apply with h0Bij, hv)
+  exact ⟨(cardinality.bijective with finStab, bij2), finStab⟩
+
+-- Section: The weighted count of the subspaces
+def p2agWeighted (K V f : Set) : Set :=
+  { (W, ℂ[csLGNat(cardinality(p2agStab(K, V, W))) * f(finrank(submoduleModule(V, K, W), K))]) | W ∈ p2agSubs(K, V) }
+
+def p2agFiberFam (K V : Set) : Set := { (W, p2agFiber(K, V, W)) | W ∈ p2agSubs(K, V) }
+
+def p2agDimTerms (K V f : Set) : Set :=
+  { (q, f(finrank(submoduleModule(V, K, fst(q)), K))) | q ∈ p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V)) }
+
+def p2agPlace (K V : Set) : Set :=
+  { (q, (p2adImage(snd(q), p2agRep(K, V, fst(q))), snd(q))) | q ∈ succ(finrank(V, K)) × linearAutos(K, V) }
+
+def p2agUnplace (K V : Set) : Set := { (q, (finrank(submoduleModule(V, K, fst(q)), K), snd(q))) | q ∈ p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V)) }
+
+theorem p2ag.weighted.apply (K V f W : Set)
+  requires hW : W ∈ p2agSubs(K, V)
+  shows p2agWeighted(K, V, f)(W) = ℂ[csLGNat(cardinality(p2agStab(K, V, W))) * f(finrank(submoduleModule(V, K, W), K))]
+proof
+  have shape : ∀ p ∈ p2agWeighted(K, V, f), ∃ y ∈ p2agSubs(K, V), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agWeighted] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, ℂ[csLGNat(cardinality(p2agStab(K, V, k))) * f(finrank(submoduleModule(V, K, k), K))], rfl⟩
+  have total : ∀ y ∈ p2agSubs(K, V), ∃ z, (y, z) ∈ p2agWeighted(K, V, f) by
+    intros y hy
+    refine ⟨ℂ[csLGNat(cardinality(p2agStab(K, V, y))) * f(finrank(submoduleModule(V, K, y), K))], ?_⟩
+    simp [p2agWeighted]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agWeighted(K, V, f) → (y, z2) ∈ p2agWeighted(K, V, f) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agWeighted] at yz
+    simp [p2agWeighted] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (W, ℂ[csLGNat(cardinality(p2agStab(K, V, W))) * f(finrank(submoduleModule(V, K, W), K))]) ∈ p2agWeighted(K, V, f) by
+    simp [p2agWeighted]
+  exact p2aa.graph_apply with shape, total, functional, hW, mapped
+
+theorem p2ag.fiberFam.apply (K V W : Set)
+  requires hW : W ∈ p2agSubs(K, V)
+  shows p2agFiberFam(K, V)(W) = p2agFiber(K, V, W)
+proof
+  have shape : ∀ p ∈ p2agFiberFam(K, V), ∃ y ∈ p2agSubs(K, V), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agFiberFam] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, p2agFiber(K, V, k), rfl⟩
+  have total : ∀ y ∈ p2agSubs(K, V), ∃ z, (y, z) ∈ p2agFiberFam(K, V) by
+    intros y hy
+    refine ⟨p2agFiber(K, V, y), ?_⟩
+    simp [p2agFiberFam]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agFiberFam(K, V) → (y, z2) ∈ p2agFiberFam(K, V) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agFiberFam] at yz
+    simp [p2agFiberFam] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (W, p2agFiber(K, V, W)) ∈ p2agFiberFam(K, V) by
+    simp [p2agFiberFam]
+  exact p2aa.graph_apply with shape, total, functional, hW, mapped
+
+theorem p2ag.dimTerms.apply (K V f q : Set)
+  requires hq : q ∈ p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V))
+  shows p2agDimTerms(K, V, f)(q) = f(finrank(submoduleModule(V, K, fst(q)), K))
+proof
+  have shape : ∀ p ∈ p2agDimTerms(K, V, f), ∃ y ∈ p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V)), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agDimTerms] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, f(finrank(submoduleModule(V, K, fst(k)), K)), rfl⟩
+  have total : ∀ y ∈ p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V)), ∃ z, (y, z) ∈ p2agDimTerms(K, V, f) by
+    intros y hy
+    refine ⟨f(finrank(submoduleModule(V, K, fst(y)), K)), ?_⟩
+    simp [p2agDimTerms]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agDimTerms(K, V, f) → (y, z2) ∈ p2agDimTerms(K, V, f) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agDimTerms] at yz
+    simp [p2agDimTerms] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (q, f(finrank(submoduleModule(V, K, fst(q)), K))) ∈ p2agDimTerms(K, V, f) by
+    simp [p2agDimTerms]
+  exact p2aa.graph_apply with shape, total, functional, hq, mapped
+
+theorem p2ag.place.apply (K V q : Set)
+  requires hq : q ∈ succ(finrank(V, K)) × linearAutos(K, V)
+  shows p2agPlace(K, V)(q) = (p2adImage(snd(q), p2agRep(K, V, fst(q))), snd(q))
+proof
+  have shape : ∀ p ∈ p2agPlace(K, V), ∃ y ∈ succ(finrank(V, K)) × linearAutos(K, V), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agPlace] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, (p2adImage(snd(k), p2agRep(K, V, fst(k))), snd(k)), rfl⟩
+  have total : ∀ y ∈ succ(finrank(V, K)) × linearAutos(K, V), ∃ z, (y, z) ∈ p2agPlace(K, V) by
+    intros y hy
+    refine ⟨(p2adImage(snd(y), p2agRep(K, V, fst(y))), snd(y)), ?_⟩
+    simp [p2agPlace]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agPlace(K, V) → (y, z2) ∈ p2agPlace(K, V) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agPlace] at yz
+    simp [p2agPlace] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (q, (p2adImage(snd(q), p2agRep(K, V, fst(q))), snd(q))) ∈ p2agPlace(K, V) by
+    simp [p2agPlace]
+  exact p2aa.graph_apply with shape, total, functional, hq, mapped
+
+theorem p2ag.unplace.apply (K V q : Set)
+  requires hq : q ∈ p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V))
+  shows p2agUnplace(K, V)(q) = (finrank(submoduleModule(V, K, fst(q)), K), snd(q))
+proof
+  have shape : ∀ p ∈ p2agUnplace(K, V), ∃ y ∈ p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V)), ∃ z, p = (y, z) by
+    intros p hp
+    simp [p2agUnplace] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, (finrank(submoduleModule(V, K, fst(k)), K), snd(k)), rfl⟩
+  have total : ∀ y ∈ p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V)), ∃ z, (y, z) ∈ p2agUnplace(K, V) by
+    intros y hy
+    refine ⟨(finrank(submoduleModule(V, K, fst(y)), K), snd(y)), ?_⟩
+    simp [p2agUnplace]
+  have functional : ∀ y, ∀ z1, ∀ z2, (y, z1) ∈ p2agUnplace(K, V) → (y, z2) ∈ p2agUnplace(K, V) → z1 = z2 by
+    intros y z1 z2 yz yt
+    simp [p2agUnplace] at yz
+    simp [p2agUnplace] at yt
+    obtain ⟨k, _, e1⟩ := yz
+    obtain ⟨k2, _, e2⟩ := yt
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (q, (finrank(submoduleModule(V, K, fst(q)), K), snd(q))) ∈ p2agUnplace(K, V) by
+    simp [p2agUnplace]
+  exact p2aa.graph_apply with shape, total, functional, hq, mapped
+
+theorem p2ag.subs.dim_mem (K V W : Set)
+  requires field : Field(K)
+  requires finite : FiniteDimensional(V, K)
+  requires module : Module(V, K)
+  requires hW : W ∈ p2agSubs(K, V)
+  shows finrank(submoduleModule(V, K, W), K) ∈ succ(finrank(V, K))
+proof
+  obtain ⟨_, sub⟩ := p2agSubs.membership.forward with hW
+  obtain ⟨fdW, le⟩ := SubmoduleOf.finite_dimensional at K, V, W with field, module, finite, sub
+  have fr := FiniteDimensional.finrank_member at K, V with field, module, finite
+  have frN := nat.omega.backward with fr
+  have mW := SubmoduleOf.submodule_module at K, V, W with (CommRing.to_ring with
+    (Field.to_comm_ring with field)), module, sub
+  have fw := FiniteDimensional.finrank_member at K, submoduleModule(V, K, W) with field, mW, fdW
+  have fwN := nat.omega.backward with fw
+  obtain ⟨_, up⟩ := p2ag.nat.mem_succ at finrank(submoduleModule(V, K, W), K), finrank(V, K)
+  exact up with le
+
+-- Hall.rankInner_mul_eq_sum_skew, the count: Σ_W |Stab(W)| f(dim W) over
+-- the subspaces W of V is |GL(V)| Σ_{i ≤ dim V} f(i) (GL(V) is transitive
+-- on the subspaces of each dimension).
+theorem p2ag.subs.count (K V f : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(V, K)
+  requires module : Module(V, K)
+  requires values : ∀ i ∈ succ(finrank(V, K)), f(i) ∈ complexCarrier
+  shows csLGSum(p2agSubs(K, V), p2agWeighted(K, V, f)) =
+    ℂ[csLGNat(cardinality(linearAutos(K, V))) * csLGSum(succ(finrank(V, K)), f)]
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  obtain ⟨abelian, carrierEq, _, _⟩ := p2aa.complexAdditive_facts
+  obtain ⟨finAut, _⟩ := p2ag.autos.finite at K, V with field, module, finite
+  have fr := FiniteDimensional.finrank_member at K, V with fieldK, module, finite
+  have finN := Finite.natural at succ(finrank(V, K))
+  obtain ⟨finC, _⟩ := FiniteDimensional.carrier_finite at K, V with field, module, finite
+  have finP := Finite.powerset at Module.carrier(V) with finC
+  have subsSub : p2agSubs(K, V) ⊆ 𝒫(Module.carrier(V)) by
+    intros W hW
+    obtain ⟨wP, _⟩ := p2agSubs.membership.forward with hW
+    exact wP
+  have finSubs := Finite.subset with finP, subsSub
+  have cC : csLGNat(cardinality(linearAutos(K, V))) ∈ complexCarrier by
+    unfold csLGNat
+    typecheck
+  -- the left side: Σ over (i, h) of f(i)
+  have firstVals : ∀ i ∈ succ(finrank(V, K)), ∀ h ∈ linearAutos(K, V), p2afFirstTerms(f, succ(finrank(V, K)) × linearAutos(K, V))((i, h)) ∈
+      complexCarrier by
+    intros i hi h hh
+    rw [(p2af.firstTerms.apply at f, succ(finrank(V, K)) × linearAutos(K, V), (i, h) with (product.pair with hi, hh)), fst.pair]
+    exact values with i, hi
+  have outerL : ∀ i ∈ succ(finrank(V, K)), p2afScaleTerms(csLGNat(cardinality(linearAutos(K, V))), f, succ(finrank(V, K)))(i) =
+      csLGSum(linearAutos(K, V), p2afFiberTerms(p2afFirstTerms(f, succ(finrank(V, K)) × linearAutos(K, V)), i, linearAutos(K, V))) by
+    intros i hi
+    rw (p2af.scaleTerms.apply at csLGNat(cardinality(linearAutos(K, V))), f, succ(finrank(V, K)), i with hi)
+    have vals : ∀ h ∈ linearAutos(K, V), p2afFiberTerms(p2afFirstTerms(f, succ(finrank(V, K)) × linearAutos(K, V)), i,
+        linearAutos(K, V))(h) = f(i) by
+      intros h hh
+      rw (p2af.fiberTerms.apply at p2afFirstTerms(f, succ(finrank(V, K)) × linearAutos(K, V)), i, linearAutos(K, V), h with hh)
+      rw [(p2af.firstTerms.apply at f, succ(finrank(V, K)) × linearAutos(K, V), (i, h) with (product.pair with hi, hh)), fst.pair]
+    have const := p2aa.constSum at linearAutos(K, V), p2afFiberTerms(p2afFirstTerms(f, succ(finrank(V, K)) × linearAutos(K, V)), i,
+      linearAutos(K, V)), f(i) with finAut, (values with i, hi), vals
+    rw const
+  have left := p2af.sum_product at succ(finrank(V, K)), linearAutos(K, V), p2afFirstTerms(f, succ(finrank(V, K)) × linearAutos(K, V)),
+    p2afScaleTerms(csLGNat(cardinality(linearAutos(K, V))), f, succ(finrank(V, K))) with finN, finAut, firstVals,
+    outerL
+  have scaleL := p2aa.sum_scale at succ(finrank(V, K)), f, p2afScaleTerms(csLGNat(cardinality(linearAutos(K, V))),
+    f, succ(finrank(V, K))), csLGNat(cardinality(linearAutos(K, V))) with finN, cC, values,
+    (p2af.scaleTerms.apply at csLGNat(cardinality(linearAutos(K, V))), f, succ(finrank(V, K)))
+  -- the right side: Σ over (W, h), h(R_{dim W}) = W, of f(dim W)
+  have finFib : ∀ W ∈ p2agSubs(K, V), Finite(p2agFiberFam(K, V)(W)) by
+    intros W hW
+    rw (p2ag.fiberFam.apply at K, V, W with hW)
+    have sub : p2agFiber(K, V, W) ⊆ linearAutos(K, V) by
+      intros h hh
+      obtain ⟨hIn, _⟩ := p2agFiber.membership.forward with hh
+      exact hIn
+    exact Finite.subset with finAut, sub
+  have sigmaMem : ∀ W ∈ p2agSubs(K, V), ∀ h ∈ p2agFiber(K, V, W), (W, h) ∈ p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V)) by
+    intros W hW h hh
+    apply (p2af.sigma.membership at p2agSubs(K, V), p2agFiberFam(K, V), (W, h)).backward
+    refine ⟨W, hW, h, ?_, rfl⟩
+    rw (p2ag.fiberFam.apply at K, V, W with hW)
+    exact hh
+  have dimVals : ∀ W ∈ p2agSubs(K, V), ∀ h ∈ p2agFiberFam(K, V)(W),
+      p2agDimTerms(K, V, f)((W, h)) ∈ complexCarrier by
+    intros W hW h hh
+    rw (p2ag.fiberFam.apply at K, V, W with hW) at hh
+    rw [(p2ag.dimTerms.apply at K, V, f, (W, h) with (sigmaMem with W, hW, h, hh)), fst.pair]
+    exact values with finrank(submoduleModule(V, K, W), K), (p2ag.subs.dim_mem at K, V, W with fieldK, finite, module, hW)
+  have outerR : ∀ W ∈ p2agSubs(K, V), p2agWeighted(K, V, f)(W) =
+      csLGSum(p2agFiberFam(K, V)(W), p2afFiberTerms(p2agDimTerms(K, V, f), W,
+        p2agFiberFam(K, V)(W))) by
+    intros W hW
+    rw (p2ag.weighted.apply at K, V, f, W with hW)
+    rw (p2ag.fiberFam.apply at K, V, W with hW)
+    obtain ⟨cardEq, _⟩ := p2ag.fiber.card at K, V, W with field, finite, module, hW
+    rw cardEq
+    have finF := finFib with W, hW
+    rw (p2ag.fiberFam.apply at K, V, W with hW) at finF
+    have dm := p2ag.subs.dim_mem at K, V, W with fieldK, finite, module, hW
+    have vals : ∀ h ∈ p2agFiber(K, V, W), p2afFiberTerms(p2agDimTerms(K, V, f), W,
+        p2agFiber(K, V, W))(h) = f(finrank(submoduleModule(V, K, W), K)) by
+      intros h hh
+      rw (p2af.fiberTerms.apply at p2agDimTerms(K, V, f), W, p2agFiber(K, V, W), h with hh)
+      rw [(p2ag.dimTerms.apply at K, V, f, (W, h) with (sigmaMem with W, hW, h, hh)), fst.pair]
+    have const := p2aa.constSum at p2agFiber(K, V, W), p2afFiberTerms(p2agDimTerms(K, V, f), W,
+      p2agFiber(K, V, W)), f(finrank(submoduleModule(V, K, W), K)) with finF, (values with finrank(submoduleModule(V, K, W), K), dm), vals
+    rw const
+  obtain ⟨right, finS2⟩ := p2af.sum_sigma at p2agSubs(K, V), p2agFiberFam(K, V),
+    p2agDimTerms(K, V, f), p2agWeighted(K, V, f) with finSubs, finFib, dimVals, outerR
+  -- the bijection (i, h) ↦ (h(R_i), h)
+  have placeMem : ∀ i ∈ succ(finrank(V, K)), ∀ h ∈ linearAutos(K, V),
+      (p2adImage(h, p2agRep(K, V, i)), h) ∈ p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V)) ∧ finrank(submoduleModule(V, K, p2adImage(h, p2agRep(K, V, i))), K) = i by
+    intros i hi h hh
+    have rf := p2ag.rep.facts at K, V, i with fieldK, module, finite, hi
+    obtain ⟨repIn, repDim⟩ := rf
+    have imf := p2ag.image.facts at K, V, h, p2agRep(K, V, i) with fieldK, finite, hh, repIn
+    obtain ⟨imIn, imDim, _⟩ := imf
+    rw repDim at imDim
+    refine ⟨?_, imDim⟩
+    have fibIn : h ∈ p2agFiber(K, V, p2adImage(h, p2agRep(K, V, i))) by
+      apply p2agFiber.membership.backward
+      refine ⟨hh, ?_⟩
+      rw imDim
+    exact sigmaMem with p2adImage(h, p2agRep(K, V, i)), imIn, h, fibIn
+  have unplaceMem : ∀ q ∈ p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V)), ∃ W ∈ p2agSubs(K, V), ∃ h ∈ p2agFiber(K, V, W), q = (W, h) by
+    intros q hq
+    obtain ⟨W, hW, h, hh, eq⟩ := (p2af.sigma.membership at p2agSubs(K, V), p2agFiberFam(K, V),
+      q).forward with hq
+    rw (p2ag.fiberFam.apply at K, V, W with hW) at hh
+    exact ⟨W, hW, h, hh, eq⟩
+  have fnP : p2agPlace(K, V) : succ(finrank(V, K)) × linearAutos(K, V) → p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V)) by
+    apply tkJ.fin_graph_function
+    . intros u hu
+      simp [p2agPlace] at hu
+      obtain ⟨k, kIn, eq⟩ := hu
+      rw ← eq
+      obtain ⟨_, i, hi, h, hh, kEq⟩ := product.membership.forward with kIn
+      rw [kEq, fst.pair, snd.pair]
+      exact product.pair with (product.pair with hi, hh), (placeMem with i, hi, h, hh).left
+    . intros u y z uy uz
+      simp [p2agPlace] at uy
+      simp [p2agPlace] at uz
+      obtain ⟨k, _, e1⟩ := uy
+      obtain ⟨k2, _, e2⟩ := uz
+      obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+      obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+      cc
+    . intros u hu
+      obtain ⟨_, i, hi, h, hh, uEq⟩ := product.membership.forward with hu
+      refine ⟨(p2adImage(snd(u), p2agRep(K, V, fst(u))), snd(u)), ?_, ?_⟩
+      . rw [uEq, fst.pair, snd.pair]
+        exact (placeMem with i, hi, h, hh).left
+      . simp [p2agPlace]
+        exact ⟨u, hu, rfl⟩
+  have fnU : p2agUnplace(K, V) : p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V)) → succ(finrank(V, K)) × linearAutos(K, V) by
+    apply tkJ.fin_graph_function
+    . intros u hu
+      simp [p2agUnplace] at hu
+      obtain ⟨k, kIn, eq⟩ := hu
+      rw ← eq
+      obtain ⟨W, hW, h, hh, kEq⟩ := unplaceMem with k, kIn
+      rw [kEq, fst.pair, snd.pair]
+      obtain ⟨hIn, _⟩ := p2agFiber.membership.forward with hh
+      exact product.pair with (sigmaMem with W, hW, h, hh), (product.pair with
+        (p2ag.subs.dim_mem at K, V, W with fieldK, finite, module, hW), hIn)
+    . intros u y z uy uz
+      simp [p2agUnplace] at uy
+      simp [p2agUnplace] at uz
+      obtain ⟨k, _, e1⟩ := uy
+      obtain ⟨k2, _, e2⟩ := uz
+      obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+      obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+      cc
+    . intros u hu
+      obtain ⟨W, hW, h, hh, uEq⟩ := unplaceMem with u, hu
+      obtain ⟨hIn, _⟩ := p2agFiber.membership.forward with hh
+      refine ⟨(finrank(submoduleModule(V, K, fst(u)), K), snd(u)), ?_, ?_⟩
+      . rw [uEq, fst.pair, snd.pair]
+        exact product.pair with (p2ag.subs.dim_mem at K, V, W with fieldK, finite, module, hW), hIn
+      . simp [p2agUnplace]
+        exact ⟨u, hu, rfl⟩
+  have bij : BijectiveBetween(p2agPlace(K, V), succ(finrank(V, K)) × linearAutos(K, V), p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V))) by
+    apply Bijective.of_two_sided_inverse with fnP, fnU
+    . intros u hu
+      obtain ⟨_, i, hi, h, hh, uEq⟩ := product.membership.forward with hu
+      obtain ⟨pm, pd⟩ := placeMem with i, hi, h, hh
+      rw [uEq, (p2ag.place.apply at K, V, (i, h) with (product.pair with hi, hh)), fst.pair,
+        snd.pair]
+      rw [(p2ag.unplace.apply at K, V, (p2adImage(h, p2agRep(K, V, i)), h) with pm), fst.pair,
+        snd.pair, pd]
+    . intros u hu
+      obtain ⟨W, hW, h, hh, uEq⟩ := unplaceMem with u, hu
+      obtain ⟨hIn, hImg⟩ := p2agFiber.membership.forward with hh
+      have dm := p2ag.subs.dim_mem at K, V, W with fieldK, finite, module, hW
+      rw [uEq, (p2ag.unplace.apply at K, V, (W, h) with (sigmaMem with W, hW, h, hh)), fst.pair,
+        snd.pair]
+      rw [(p2ag.place.apply at K, V, (finrank(submoduleModule(V, K, W), K), h) with (product.pair with dm, hIn)), fst.pair,
+        snd.pair, hImg]
+  have finIA := Finite.product with finN, finAut
+  have dimValsG : ∀ q ∈ p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V)), p2agDimTerms(K, V, f)(q) ∈ Group.carrier(complexAdditiveGroup) by
+    intros q hq
+    obtain ⟨W, hW, h, hh, qEq⟩ := unplaceMem with q, hq
+    rw carrierEq
+    rw [qEq, (p2ag.dimTerms.apply at K, V, f, (W, h) with (sigmaMem with W, hW, h, hh)), fst.pair]
+    exact values with finrank(submoduleModule(V, K, W), K), (p2ag.subs.dim_mem at K, V, W with fieldK, finite, module, hW)
+  have composite : ∀ q ∈ succ(finrank(V, K)) × linearAutos(K, V), p2afFirstTerms(f, succ(finrank(V, K)) × linearAutos(K, V))(q) =
+      p2agDimTerms(K, V, f)(p2agPlace(K, V)(q)) by
+    intros q hq
+    obtain ⟨_, i, hi, h, hh, qEq⟩ := product.membership.forward with hq
+    obtain ⟨pm, pd⟩ := placeMem with i, hi, h, hh
+    rw [qEq, (p2af.firstTerms.apply at f, succ(finrank(V, K)) × linearAutos(K, V), (i, h) with (product.pair with hi, hh)), fst.pair]
+    rw [(p2ag.place.apply at K, V, (i, h) with (product.pair with hi, hh)), fst.pair, snd.pair]
+    rw [(p2ag.dimTerms.apply at K, V, f, (p2adImage(h, p2agRep(K, V, i)), h) with pm), fst.pair, pd]
+  have moved := groupFiniteSum.reindex at complexAdditiveGroup, succ(finrank(V, K)) × linearAutos(K, V), p2afSigma(p2agSubs(K, V), p2agFiberFam(K, V)), p2agPlace(K, V),
+    p2agDimTerms(K, V, f), p2afFirstTerms(f, succ(finrank(V, K)) × linearAutos(K, V)) with abelian, finIA, bij, dimValsG, composite
+  rw [← right, ← scaleL, ← left]
+  unfold csLGSum
+  rw moved
+
+end Reciprocity
