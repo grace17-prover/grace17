@@ -59,3 +59,9 @@ The missing pieces, all large:
   this for the restriction, which the source gets from x₁ ≤ N.
 - Net admitted count on the path: −2 (entries 4, 5) +2 (the two chainComb
   lemmas).
+- tkL2ap.classSum.placeNorm_le, proved (no admitted lemma): with trivial
+  class stabilisers, a class sum is bounded at ι by the bound of its values.
+  This is the ultrametric step of exists_chain_eq_sum at the chosen level.
+  Its corollary for classIntegral at a level fixing f would go through
+  classIntegral.eq_classSum, which still has a sorry
+  (Adelic/Hecke/ClassMean.g17:235, L3's area), so it is not stated.
