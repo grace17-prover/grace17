@@ -1,11 +1,11 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 47 entries.
+Generated from the New.grh audit of the blueprint status commit; 45 entries.
 
 ## GRH.Adelic
 
 - sorry.GRH.Adelic.QuotientMeasure.ratPointsFin.finite_classes.6757.1
-- sorry.GRH.Adelic.Reduction.Defs.formSpace.inner_product.2070.1
+- sorry.GRH.Adelic.Reduction.Defs.quotMeasure.weil_convergence.125.1
 
 ## GRH.CM
 
@@ -26,7 +26,6 @@ Generated from the New.grh audit of the blueprint status commit; 47 entries.
 
 ## GRH.General
 
-- sorry.GRH.General.Algebra.InertResidue.faithfulChar_injective.84.1
 - sorry.GRH.General.PadicPlace.cpField.exists_ringHom_complex.97.1
 - sorry.GRH.General.PadicPlace.padicPlaces.of_closure.85.1
 
@@ -40,18 +39,14 @@ Generated from the New.grh audit of the blueprint status commit; 47 entries.
 
 - sorry.GRH.Measure.Haar.RegularHaarMeasure.exists.560.1
 
-## GRH.NumberField
-
-- sorry.GRH.NumberField.QuadCyclotomicSplitting.quadCycloField.conductor_mem_different.1208.1
-
 ## GRH.Proof.Columns
 
-- sorry.GRH.Proof.Columns.LocalStatement.chainBmu.gauge_collisionSum.100.1
-- sorry.GRH.Proof.Columns.LocalStatement.chainBmu.integral.82.1
-- sorry.GRH.Proof.Columns.LocalStatement.chainBmu.normSq_le.136.1
-- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.divisible_at_N.1073.1
-- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.divisible_served.1097.1
-- sorry.GRH.Proof.Columns.LocalStatement.tkL2ai.chainBmu.levelForm.901.1
+- sorry.GRH.Proof.Columns.LocalStatement.chainBmu.normSq_le.162.1
+- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.divisible_at_N.1099.1
+- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.divisible_served.1123.1
+- sorry.GRH.Proof.Columns.LocalStatement.tkL2ai.chainBmu.levelForm.927.1
+- sorry.GRH.Proof.Columns.TkL2apChain.tkL2ap.chainComb.gauge_collisionSum.156.1
+- sorry.GRH.Proof.Columns.TkL2apChain.tkL2ap.chainComb.gauge_one.130.1
 
 ## GRH.Proof.Curve
 
@@ -96,7 +91,7 @@ Generated from the New.grh audit of the blueprint status commit; 47 entries.
 
 ## GRH.Shimura
 
-- sorry.GRH.Shimura.NeatLevel.classAut.eq_bot.1817.1
+- sorry.GRH.Shimura.NeatLevel.classAut.eq_bot.2751.1
 
 ## GRH.Weil
 
