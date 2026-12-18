@@ -531,6 +531,7 @@ graph TD
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.LinearAlgebra.RestrictScalars | 58 | 58 | 0 |
 | GRH.General.LinearAlgebra.UnitaryDensity | 69 | 69 | 0 |
+| GRH.General.LinearAlgebra.WeightNorms | 15 | 15 | 0 |
 | GRH.General.Measure.CutoffUnfolding | 45 | 45 | 0 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
@@ -687,6 +688,7 @@ graph TD
 | GRH.Proof.Columns.tkC2BudgetArith | 18 | 18 | 0 |
 | GRH.Proof.Columns.tkE2ModuleIndex | 21 | 21 | 0 |
 | GRH.Proof.Columns.TkL2ahIntegral | 6 | 6 | 0 |
+| GRH.Proof.Columns.TkL2aoRestrict | 53 | 53 | 0 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
 | GRH.Proof.Curve.ConjugateGenerator | 9 | 7 | 2 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
@@ -864,5 +866,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21778** | **18463** | **3315** |
+| **total** | **21846** | **18531** | **3315** |
 <!-- /blueprint-status -->
