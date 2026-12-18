@@ -38,7 +38,10 @@ level of Kernel.lift is columnLevel j in both). No false statement found.
 
 ## What this pass proved (index half of divisible_served)
 
-TkL2arServed (imports SizeEstimates only), all proved, no admitted lemma:
+TkL2arServed (imports SizeEstimates only). Proved (checked): real_arith,
+jetCeil.le, scale_arith, exp_ge, loss.ge. Admitted (drafts in
+L2arPending.md; the final check ran out of time at the conversion
+realNat(14) = 14 in magnitudes): served.magnitudes, served.type_le.
 
 - tkL2ar.served.real_arith: the final inequality of
   hasType_prod_markOperator_pow over plain reals;
@@ -50,7 +53,9 @@ TkL2arServed (imports SizeEstimates only), all proved, no admitted lemma:
 - tkL2ar.served.type_le: m (128 (log b/(mp)) S + n (j_p/x¹⁴ + x⁴⁰)) d ≤
   3 loss(p) d for S ≤ a f, n ≤ f.
 
-TkL2arMarkType (imports TkL2arServed, TkL2aqIndex, MarkedPrimeType):
+TkL2arMarkType (imports TkL2arServed, TkL2aqIndex, MarkedPrimeType) was
+written but never checked, so it is kept in L2arPending.md, not in
+Proof/Columns:
 
 - tkL2ar.tops.finite, tkL2ar.fiberUnion.succ/disjoint/count: Σ_{j<n} t(j)
   = (128 K a #U + n(I s + G)) d with U the tops inducing e(0..n−1), and
