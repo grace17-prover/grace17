@@ -305,8 +305,8 @@ graph TD
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| GRH.Adelic.Adeles | 99 | 90 | 9 |
-| GRH.Adelic.Adeles.AdditiveCharDefs | 27 | 19 | 8 |
+| GRH.Adelic.Adeles | 99 | 91 | 8 |
+| GRH.Adelic.Adeles.AdditiveCharDefs | 73 | 70 | 3 |
 | GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
 | GRH.Adelic.Adeles.CoprimeValuation | 39 | 19 | 20 |
 | GRH.Adelic.Adeles.FinCharTrace | 23 | 23 | 0 |
@@ -325,7 +325,7 @@ graph TD
 | GRH.Adelic.CuspForms.Petersson | 13 | 0 | 13 |
 | GRH.Adelic.CuspForms.RealConvolution | 8 | 0 | 8 |
 | GRH.Adelic.CuspForms.SmoothFormPairing | 7 | 0 | 7 |
-| GRH.Adelic.Hecke.ClassMean | 17 | 0 | 17 |
+| GRH.Adelic.Hecke.ClassMean | 17 | 2 | 15 |
 | GRH.Adelic.Hecke.ClassSumBounds | 2 | 0 | 2 |
 | GRH.Adelic.Hecke.HeckeBasic | 5 | 0 | 5 |
 | GRH.Adelic.Landherr.Landherr | 8 | 0 | 8 |
@@ -335,7 +335,7 @@ graph TD
 | GRH.Adelic.QuotientMeasure.Packing | 12 | 0 | 12 |
 | GRH.Adelic.QuotientMeasure.PeriodicMean | 4 | 0 | 4 |
 | GRH.Adelic.QuotientMeasure.Unimodular | 19 | 0 | 19 |
-| GRH.Adelic.Reduction.Defs | 6 | 0 | 6 |
+| GRH.Adelic.Reduction.Defs | 28 | 23 | 5 |
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
 | GRH.Adelic.Reduction.MinkowskiSecond | 17 | 0 | 17 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
@@ -408,9 +408,9 @@ graph TD
 | GRH.Category.Basic | 179 | 121 | 58 |
 | GRH.Category.Ext | 39 | 1 | 38 |
 | GRH.Characters.Mul | 47 | 14 | 33 |
-| GRH.ClassField.AlgebraicHecke | 2 | 0 | 2 |
+| GRH.ClassField.AlgebraicHecke | 4 | 3 | 1 |
 | GRH.ClassField.Chebotarev | 19 | 0 | 19 |
-| GRH.ClassField.Cohomology | 21 | 0 | 21 |
+| GRH.ClassField.Cohomology | 21 | 1 | 20 |
 | GRH.ClassField.Galois | 53 | 1 | 52 |
 | GRH.ClassField.Global | 31 | 0 | 31 |
 | GRH.ClassField.HeckeCharacter | 150 | 136 | 14 |
@@ -457,7 +457,7 @@ graph TD
 | GRH.DiscreteSeries.Rigidity | 25 | 5 | 20 |
 | GRH.DiscreteSeries.Theta | 5 | 0 | 5 |
 | GRH.DiscreteSeries.tkL3aaDetDerivation | 32 | 32 | 0 |
-| GRH.DiscreteSeries.Unitary | 14 | 0 | 14 |
+| GRH.DiscreteSeries.Unitary | 15 | 5 | 10 |
 | GRH.DiscreteSeries.WeylTrace | 1 | 0 | 1 |
 | GRH.EulerMaclaurin | 51 | 51 | 0 |
 | GRH.Exp | 217 | 217 | 0 |
@@ -530,6 +530,7 @@ graph TD
 | GRH.General.LinearAlgebra.PairBasis | 10 | 10 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.LinearAlgebra.RestrictScalars | 58 | 58 | 0 |
+| GRH.General.LinearAlgebra.UnitaryDensity | 69 | 69 | 0 |
 | GRH.General.Measure.CutoffUnfolding | 45 | 45 | 0 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
@@ -557,7 +558,7 @@ graph TD
 | GRH.General.PadicPlace | 5 | 2 | 3 |
 | GRH.General.Topology.FiniteProducts | 32 | 32 | 0 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
-| GRH.GLn.Branching | 38 | 33 | 5 |
+| GRH.GLn.Branching | 37 | 36 | 1 |
 | GRH.GLn.Commutant | 11 | 11 | 0 |
 | GRH.GLn.DetRegular | 22 | 22 | 0 |
 | GRH.GLn.Dual | 50 | 49 | 1 |
@@ -565,6 +566,7 @@ graph TD
 | GRH.GLn.FockAdjoint | 33 | 33 | 0 |
 | GRH.GLn.GramEval | 25 | 25 | 0 |
 | GRH.GLn.GramNorm | 4 | 4 | 0 |
+| GRH.GLn.GramProduct | 62 | 62 | 0 |
 | GRH.GLn.InducedExtension | 32 | 32 | 0 |
 | GRH.GLn.InducedPlace | 5 | 5 | 0 |
 | GRH.GLn.MinorLeading | 29 | 29 | 0 |
@@ -576,6 +578,7 @@ graph TD
 | GRH.GLn.Tableaux | 0 | 0 | 0 |
 | GRH.GLn.TopMonomial | 25 | 25 | 0 |
 | GRH.GLn.TopSpan | 26 | 26 | 0 |
+| GRH.GLn.UnitaryCommutant | 6 | 6 | 0 |
 | GRH.GLn.WeightRep | 129 | 128 | 1 |
 | GRH.GLn.WeylExt | 20 | 20 | 0 |
 | GRH.Holomorphic | 515 | 515 | 0 |
@@ -603,8 +606,8 @@ graph TD
 | GRH.LocalGL.Shintani | 22 | 0 | 22 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
 | GRH.Log | 108 | 108 | 0 |
-| GRH.LSeries.Completed | 98 | 73 | 25 |
-| GRH.LSeries.Dirichlet | 251 | 248 | 3 |
+| GRH.LSeries.Completed | 101 | 79 | 22 |
+| GRH.LSeries.Dirichlet | 262 | 262 | 0 |
 | GRH.LSeries.NonVanishing | 81 | 80 | 1 |
 | GRH.LSeries.TkL2abFourier | 61 | 61 | 0 |
 | GRH.LSeries.TkL2abPoisson | 34 | 34 | 0 |
@@ -615,35 +618,35 @@ graph TD
 | GRH.LSeries.TkL2vPoisson | 105 | 105 | 0 |
 | GRH.LSeries.TkL4Mellin | 1 | 1 | 0 |
 | GRH.LSeries.Values | 33 | 19 | 14 |
-| GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
+| GRH.LSeries.VonMangoldt | 150 | 148 | 2 |
 | GRH.Matrix.Basic | 239 | 239 | 0 |
-| GRH.Matrix.Determinant | 168 | 165 | 3 |
+| GRH.Matrix.Determinant | 169 | 168 | 1 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
 | GRH.Matrix.Spectral | 117 | 115 | 2 |
-| GRH.Measure.Bochner | 242 | 226 | 16 |
-| GRH.Measure.ChangeOfVariables | 32 | 7 | 25 |
+| GRH.Measure.Bochner | 245 | 231 | 14 |
+| GRH.Measure.ChangeOfVariables | 32 | 10 | 22 |
 | GRH.Measure.Gaussian | 23 | 23 | 0 |
-| GRH.Measure.Haar | 67 | 24 | 43 |
-| GRH.Measure.Lebesgue | 200 | 178 | 22 |
+| GRH.Measure.Haar | 95 | 64 | 31 |
+| GRH.Measure.Lebesgue | 209 | 189 | 20 |
 | GRH.Measure.LIntegral | 234 | 228 | 6 |
-| GRH.Measure.Product | 43 | 5 | 38 |
-| GRH.Measure.Spaces | 376 | 372 | 4 |
+| GRH.Measure.Product | 45 | 8 | 37 |
+| GRH.Measure.Spaces | 380 | 379 | 1 |
 | GRH.Measure.TkL2bSubstitution | 53 | 53 | 0 |
 | GRH.Measure.TkL2gExpSubstitution | 7 | 7 | 0 |
 | GRH.Measure.TkL2oInversion | 2 | 2 | 0 |
 | GRH.Measure.TkL2pParametric | 17 | 17 | 0 |
 | GRH.Measure.TkL2qSeries | 3 | 3 | 0 |
 | GRH.Measure.TkO2Rays | 11 | 11 | 0 |
-| GRH.Normed.Groups | 214 | 207 | 7 |
-| GRH.Normed.InnerProduct | 91 | 70 | 21 |
+| GRH.Normed.Groups | 224 | 223 | 1 |
+| GRH.Normed.InnerProduct | 141 | 140 | 1 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 90 | 78 | 12 |
-| GRH.NumberField.Basic | 145 | 132 | 13 |
+| GRH.NumberField.Basic | 145 | 133 | 12 |
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
 | GRH.NumberField.Dedekind | 167 | 151 | 16 |
-| GRH.NumberField.DifferentSquare | 15 | 15 | 0 |
-| GRH.NumberField.Discriminant | 30 | 15 | 15 |
+| GRH.NumberField.DifferentSquare | 14 | 14 | 0 |
+| GRH.NumberField.Discriminant | 37 | 22 | 15 |
 | GRH.NumberField.Places | 182 | 163 | 19 |
 | GRH.NumberField.QuadCyclotomicSplitting | 28 | 27 | 1 |
 | GRH.Padic.Cp | 60 | 44 | 16 |
@@ -781,7 +784,7 @@ graph TD
 | GRH.Proof.Seesaw.p1ahHCParam | 33 | 33 | 0 |
 | GRH.Proof.Seesaw.p1aiChosenPlaces | 3 | 3 | 0 |
 | GRH.Proof.Seesaw.p1aiNeatLevel | 13 | 13 | 0 |
-| GRH.Proof.Seesaw.RowLifts | 11 | 10 | 1 |
+| GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
 | GRH.Proof.Seesaw.tkE2LiftTyping | 12 | 12 | 0 |
@@ -807,14 +810,13 @@ graph TD
 | GRH.Scheme.Basic | 63 | 12 | 51 |
 | GRH.Scheme.Morphisms | 56 | 0 | 56 |
 | GRH.Scheme.Points | 27 | 0 | 27 |
-| GRH.Scratch.L1aoLinearTrace | 3 | 3 | 0 |
 | GRH.Shimura.GoodReduction | 7 | 0 | 7 |
 | GRH.Shimura.GroupSchemes | 35 | 13 | 22 |
 | GRH.Shimura.IntegralModel | 19 | 10 | 9 |
-| GRH.Shimura.Model | 28 | 20 | 8 |
-| GRH.Shimura.NeatLevel | 32 | 19 | 13 |
+| GRH.Shimura.Model | 27 | 18 | 9 |
+| GRH.Shimura.NeatLevel | 18 | 0 | 18 |
 | GRH.Shimura.NormalGeneration | 12 | 0 | 12 |
-| GRH.Shimura.PEL | 67 | 45 | 22 |
+| GRH.Shimura.PEL | 41 | 13 | 28 |
 | GRH.Shimura.ThetaCoords | 22 | 2 | 20 |
 | GRH.Shimura.ThetaFunctions | 45 | 10 | 35 |
 | GRH.Shimura.ThetaTorus | 23 | 6 | 17 |
@@ -862,5 +864,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21496** | **18116** | **3380** |
+| **total** | **21778** | **18463** | **3315** |
 <!-- /blueprint-status -->
