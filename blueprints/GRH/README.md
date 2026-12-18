@@ -482,12 +482,13 @@ graph TD
 | GRH.General.Algebra.EmbeddingCount | 10 | 10 | 0 |
 | GRH.General.Algebra.FiniteSumSwap | 6 | 6 | 0 |
 | GRH.General.Algebra.FittingDuality | 30 | 0 | 30 |
-| GRH.General.Algebra.GeneralisedIndex | 13 | 0 | 13 |
-| GRH.General.Algebra.InertResidue | 5 | 0 | 5 |
+| GRH.General.Algebra.GeneralisedIndex | 13 | 2 | 11 |
+| GRH.General.Algebra.InertResidue | 5 | 1 | 4 |
+| GRH.General.Algebra.IntegralTrace | 6 | 6 | 0 |
 | GRH.General.Algebra.IntValued | 1 | 0 | 1 |
 | GRH.General.Algebra.PolyReduction | 8 | 8 | 0 |
 | GRH.General.Algebra.QuotientIsomorphism | 1 | 1 | 0 |
-| GRH.General.Algebra.RingActions | 16 | 0 | 16 |
+| GRH.General.Algebra.RingActions | 16 | 4 | 12 |
 | GRH.General.Algebra.TangentNakayama | 2 | 0 | 2 |
 | GRH.General.Algebra.UfdMultiplicative | 29 | 29 | 0 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 0 | 28 |
@@ -517,13 +518,14 @@ graph TD
 | GRH.General.Groups.ResidualIrreducibility | 1 | 0 | 1 |
 | GRH.General.Groups.ValuationPair | 22 | 0 | 22 |
 | GRH.General.Groups.VirtualCharacters | 155 | 144 | 11 |
-| GRH.General.LinearAlgebra.AdelicRingDefs | 34 | 0 | 34 |
+| GRH.General.LinearAlgebra.AdelicRingDefs | 37 | 20 | 17 |
 | GRH.General.LinearAlgebra.BlockDeterminant | 96 | 96 | 0 |
+| GRH.General.LinearAlgebra.CharpolyTrace | 32 | 32 | 0 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
 | GRH.General.LinearAlgebra.ComplementaryMinor | 10 | 10 | 0 |
 | GRH.General.LinearAlgebra.DetBound | 8 | 8 | 0 |
 | GRH.General.LinearAlgebra.ExpSurjective | 35 | 1 | 34 |
-| GRH.General.LinearAlgebra.ExtendColumns | 28 | 4 | 24 |
+| GRH.General.LinearAlgebra.ExtendColumns | 30 | 7 | 23 |
 | GRH.General.LinearAlgebra.HaarUnique | 45 | 8 | 37 |
 | GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
@@ -616,9 +618,9 @@ graph TD
 | GRH.LSeries.Values | 33 | 19 | 14 |
 | GRH.LSeries.VonMangoldt | 149 | 146 | 3 |
 | GRH.Matrix.Basic | 239 | 239 | 0 |
-| GRH.Matrix.Determinant | 168 | 165 | 3 |
+| GRH.Matrix.Determinant | 169 | 168 | 1 |
 | GRH.Matrix.Groups | 111 | 110 | 1 |
-| GRH.Matrix.Spectral | 117 | 115 | 2 |
+| GRH.Matrix.Spectral | 116 | 115 | 1 |
 | GRH.Measure.Bochner | 242 | 226 | 16 |
 | GRH.Measure.ChangeOfVariables | 32 | 7 | 25 |
 | GRH.Measure.Gaussian | 23 | 23 | 0 |
@@ -637,12 +639,12 @@ graph TD
 | GRH.Normed.InnerProduct | 91 | 70 | 21 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 90 | 78 | 12 |
-| GRH.NumberField.Basic | 145 | 132 | 13 |
+| GRH.NumberField.Basic | 145 | 133 | 12 |
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
 | GRH.NumberField.Dedekind | 167 | 151 | 16 |
-| GRH.NumberField.DifferentSquare | 15 | 15 | 0 |
-| GRH.NumberField.Discriminant | 30 | 15 | 15 |
+| GRH.NumberField.DifferentSquare | 14 | 14 | 0 |
+| GRH.NumberField.Discriminant | 41 | 28 | 13 |
 | GRH.NumberField.Places | 182 | 163 | 19 |
 | GRH.NumberField.QuadCyclotomicSplitting | 28 | 27 | 1 |
 | GRH.Padic.Cp | 60 | 44 | 16 |
@@ -806,7 +808,6 @@ graph TD
 | GRH.Scheme.Basic | 63 | 12 | 51 |
 | GRH.Scheme.Morphisms | 56 | 0 | 56 |
 | GRH.Scheme.Points | 27 | 0 | 27 |
-| GRH.Scratch.L1aoLinearTrace | 3 | 3 | 0 |
 | GRH.Shimura.GoodReduction | 7 | 0 | 7 |
 | GRH.Shimura.GroupSchemes | 35 | 13 | 22 |
 | GRH.Shimura.IntegralModel | 19 | 10 | 9 |
@@ -861,5 +862,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21401** | **18008** | **3393** |
+| **total** | **21451** | **18089** | **3362** |
 <!-- /blueprint-status -->
