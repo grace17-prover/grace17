@@ -73,3 +73,13 @@ What still blocks entries 4 and 5: the gauge of one definite lift with a
 standard datum (Parameters.mem_raises_of_standardData), and for 5 the lift
 loss of the mark operators. Both are theta-lift integrality statements with
 no blueprint counterpart yet.
+
+Later in the pass: tkL2ao.chainComb.facts, tkL2ao.chainComb.gauge_le and
+tkL2ao.chainBmu.integral_of_chains reduce chainBmu.integral (LocalStatement.g17:71)
+to exactly one missing fact: every chain of definite lifts with a translated
+vacuum, definiteChainValue(P, D, L, L.chains, ϑ, translateDatumFamily(P, D,
+L.chains, x), D.m, φ) for x in the support of Ψ, is a form of stage m whose
+gauge at ι is at most 1 at every g when φ is an ι-integral column and p is
+prime to N, d and the twist (ChainValuation.lean, mem_raises_of_standardData
+iterated). The admitted theorems these proofs rest on are all already on the
+New.grh path (linearTrace, Discriminant, rel_different, l4ab.semi.top_standard).
