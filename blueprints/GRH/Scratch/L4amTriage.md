@@ -49,3 +49,16 @@ IsVacuum(𝔸ⁿ, vacuumMeasure, β_s, e) clauses:
 3. continuity, integrability and the twisted convolution identity of e: through the orthogonal
    sum (RealData.g17:102) of realVac.vacuum (Fock.g17:123) and finVac.vacuum (Projections.g17:273);
    both admitted off path, so this step trades one entry for at least three unless those close.
+
+## Later in pass l4am
+
+Also proved (all checked, no new admitted lemma): l4am.finVectorGroup.locally_compact,
+l4am.finVac.zero, l4am.finVac.neg, l4am.finVacValue.cases (FiniteHeisenberg);
+l4am.finVac.conj, l4am.finVac.function (VacuumBasic) — the elementary clauses of
+finVac.vacuum; adelicSumMap.real (RealData).
+
+Definition correction: GRH.Weil.Construction.Local compUpTo read `M(0)` as
+M(complexZero) (ℂ ring notation in scope), so the chain did not start at the first
+module and compUpTo.linear was unprovable; corrected to M((0:N)) in the definition and
+in compUpTo.linear / tensorChainLift (Local.g17:802-850). compUpTo is referenced only in
+comments elsewhere.
