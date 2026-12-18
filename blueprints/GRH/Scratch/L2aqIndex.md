@@ -54,8 +54,10 @@ exists_indexDvd_Bmu_divisible) and the case p = N (IndexDvd.comap) consume:
 - tkL2aq.oSubmodule.partialSum_mem, combination_mem: O_ι-submodules
   containing 0 are closed under O_ι-combinations;
 - tkL2aq.imagePlusPower.oSubmodule: y(M) + p^s M is one;
-- tkL2aq.HasType.comp (HasType.prod for two operators), HasType.mono,
-  HasType.pow (y^n has type n c, y^n = tkL2aqIterate);
+- tkL2aq.HasType.comp (two operators), HasType.prod (Y(0) ∘ ⋯ ∘ Y(n−1) =
+  tkL2aqProd has type Σ_{j<n} t(j), the source's HasType.prod),
+  HasType.identity, HasType.mono, HasType.pow (y^n = tkL2aqIterate has
+  type n c);
 - general: tkL2aq.moduleCombination.matMul (Σ_l A_il Σ_j B_lj Φ_j =
   Σ_j (AB)_ij Φ_j in any complex module), moduleCombination.add_vectors,
   rowCombination.matMul, matMul.valRing (O_ι-matrices are closed under
@@ -78,6 +80,7 @@ conductor_mem_different, classAut.eq_bot, rel_different.
 With the index algebra in place, the index half of the served case is
 HasType.pow applied to the product of the mark operators of a full mark,
 from IsMarked.hasType_markOperator (MarkedPrimeType:21, admitted off the
-path; it must be proved before use) and a HasType for a finite product
-(HasType.comp iterated over a chosen order of Λ). The gauge half still
+path; it must be proved before use) through tkL2aq.HasType.prod over an
+enumeration of Λ, then HasType.pow; what is left is the arithmetic
+Σ_l t(l) ≤ 3 loss(p) dim (IsMarked.card_le, le_loss, jetCeil). The gauge half still
 needs the mark gauge chain and the additivity of B_μ.
