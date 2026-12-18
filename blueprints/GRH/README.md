@@ -784,7 +784,7 @@ graph TD
 | GRH.Proof.Seesaw.p1ahHCParam | 33 | 33 | 0 |
 | GRH.Proof.Seesaw.p1aiChosenPlaces | 3 | 3 | 0 |
 | GRH.Proof.Seesaw.p1aiNeatLevel | 13 | 13 | 0 |
-| GRH.Proof.Seesaw.RowLifts | 2 | 0 | 2 |
+| GRH.Proof.Seesaw.RowLifts | 11 | 10 | 1 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
 | GRH.Proof.Seesaw.tkE2LiftTyping | 12 | 12 | 0 |
@@ -813,11 +813,11 @@ graph TD
 | GRH.Shimura.GoodReduction | 7 | 0 | 7 |
 | GRH.Shimura.GroupSchemes | 35 | 13 | 22 |
 | GRH.Shimura.IntegralModel | 19 | 10 | 9 |
-| GRH.Shimura.Model | 27 | 18 | 9 |
-| GRH.Shimura.NeatLevel | 18 | 0 | 18 |
+| GRH.Shimura.Model | 28 | 20 | 8 |
+| GRH.Shimura.NeatLevel | 34 | 26 | 8 |
 | GRH.Shimura.NormalGeneration | 12 | 0 | 12 |
-| GRH.Shimura.PEL | 41 | 13 | 28 |
-| GRH.Shimura.ThetaCoords | 22 | 2 | 20 |
+| GRH.Shimura.PEL | 69 | 49 | 20 |
+| GRH.Shimura.ThetaCoords | 22 | 4 | 18 |
 | GRH.Shimura.ThetaFunctions | 45 | 10 | 35 |
 | GRH.Shimura.ThetaTorus | 23 | 6 | 17 |
 | GRH.Shimura.TorusModels | 27 | 14 | 13 |
@@ -864,5 +864,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **21778** | **18463** | **3315** |
+| **total** | **21832** | **18539** | **3293** |
 <!-- /blueprint-status -->
