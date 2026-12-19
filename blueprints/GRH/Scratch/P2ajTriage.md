@@ -41,6 +41,12 @@ Both are elementary. This pass carries the argument out in the blueprint (below)
 - **`charName.spec`** (GRH.LocalGL.Green), proved outright. Two lemmas carry it:
   `p2aj.unitChar.onto` (u ↦ T(u) maps the units of k onto the (q−1)-th roots of unity, by counting) and
   `p2aj.theta.base`.
+- **`charName.mul`, `charName.onto` and `charName.pow_eq_one`** (GRH.LocalGL.Green), proved from
+  `charName.spec` with the `p2ajx` helpers. None of them rests on an admitted lemma.
+- **`HasFixedField.prime_degree`** (GRH.LocalGL.Shintani), proved outright: the fixed field of σ is an
+  intermediate field, the tower law applies, and `extensionDegree.eq_one_iff` finishes it.
+- **Admitted theorems per module after the pass**: Green 10 → 4, Hall 2 → 1, Shintani 15 → 14. The new
+  modules InvariantCharpoly, BlockCharpoly and BrauerFrobenius have none.
 - **Helpers in GRH.LocalGL.Green for `greenTau.eq`**:
   - `p2aj.greenCuspidal.congr` is greenCuspidal_congr. It rests on the admitted `IsCuspidal.primary_support`
     and `greenCuspidal.cuspidal`.
