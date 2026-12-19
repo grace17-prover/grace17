@@ -30,6 +30,11 @@ pass is proved, and the new modules are not imported by the path).
 - GRH.Weil.Fock.RealVacBasic: the real Gaussian vacuum is real-valued
   even, e(0) = 1 and a function ℂ^ι → ℂ (l4an.realVac.real, .even, .zero, .function), clauses of
   realVac.vacuum; −x in ℂ^ι is coordinatewise.
+- GRH.Weil.Fock.RealVacContinuous: the real Gaussian vacuum is
+  continuous on ℂ^ι (l4an.realVac.continuous). With
+  l4an.cVectorSpace.setting and realHeis.heisenberg, the open clauses
+  of realVac.vacuum are HaarSetting of realMeasure, integrability and
+  the twisted convolution (Gaussian integrals).
 - GRH.General.Algebra.ProductSums: Fubini for finite sums over a product.
 - GRH.General.Topology.ClopenPiecewise: projections of a product space;
   a map continuous on a clopen set and constant off it is continuous.
