@@ -27,6 +27,9 @@ pass is proved, and the new modules are not imported by the path).
   semicharacter and of finVac.
 - GRH.Weil.Unramified.VacuumSplit: e(adelicSum(y, z)) = realVac(y)·finVac(z);
   adelicSumMap.orthogonal (moved from GRH.Weil.RealData, proved).
+- GRH.Weil.Fock.RealVacBasic: the real Gaussian vacuum is real-valued
+  and even (l4an.realVac.real, l4an.realVac.even), clauses of
+  realVac.vacuum; −x in ℂ^ι is coordinatewise.
 - GRH.General.Algebra.ProductSums: Fubini for finite sums over a product.
 - GRH.General.Topology.ClopenPiecewise: projections of a product space;
   a map continuous on a clopen set and constant off it is continuous.
