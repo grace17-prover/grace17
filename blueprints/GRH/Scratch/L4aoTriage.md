@@ -77,6 +77,25 @@ l4ae.theta.nonzero_invariant, uses it at u = w and is unchanged.
   (NormedSpace(modelModule, ℂ, |·|, modelNorm)), and modelEval.continuous
   (moved here unchanged from Construction, unused there; proved).
 
+- GRH.Weil.ModelNormed (cont.): l4ao.heisOp.norm (ϱ(x) is an L¹ isometry),
+  l4ao.heisRep.at, l4ao.heisOp.continuous_linear (each ϱ(x) is a bounded
+  linear operator), l4ao.heisRep.rep_of_continuous (heisRep.rep follows
+  from the joint continuity of (x, v) ↦ ϱ(x)v alone).
+- GRH.Weil.Fock.RealVacBeta (new): realVac.beta_mul (moved here unchanged
+  from GRH.Weil.Fock, unused there; proved, audited: no sorry, choice-free),
+  with l4ao.sum2.*, l4ao.complexSum.member, l4ao.holCoordValue.cases.
+
+Admitted theorems closed in L4 this pass (all off the New.grh path):
+modelInner.heisOp, modelInner.eq_zero_of_self, modelSet.submodule,
+modelEval.continuous, realVac.beta_mul (Construction 39 → 35 admitted,
+Fock 24 → 23). Moves (statements unchanged, no users): modelSet.submodule
+and modelEval.continuous (Construction → ModelSubmodule / ModelNormed),
+realVac.beta_mul (Fock → Fock.RealVacBeta).
+
 Admitted on the New.grh path in L4 at the end of the pass: 8 (unchanged;
 no entry closed). See the table above for why each remaining entry needs
-more than one pass.
+more than one pass. Next steps toward the theta entries: summable_modelInner
+(the Wiener-type bound now needs only the lattice sum of |e| and Tonelli:
+model vectors are bounded by B‖v‖₁, ϱ(γ) are isometries), ratVectors.beta
+(from vecAtPoint.laws and adeleChar.of_field, both L3), then
+series_functional; series_nonzero reduces to a nonzero theta pairing.
