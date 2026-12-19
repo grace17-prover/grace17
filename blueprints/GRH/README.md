@@ -471,7 +471,10 @@ graph TD
 | GRH.Fourier.Torus | 21 | 0 | 21 |
 | GRH.FunctionalEquation | 493 | 493 | 0 |
 | GRH.GaloisRep.Attached | 13 | 7 | 6 |
-| GRH.GaloisRep.Hilbert90 | 52 | 49 | 3 |
+| GRH.GaloisRep.Hilbert90 | 49 | 48 | 1 |
+| GRH.GaloisRep.Hilbert90Finite | 53 | 53 | 0 |
+| GRH.GaloisRep.Hilbert90Frame | 53 | 53 | 0 |
+| GRH.GaloisRep.Hilbert90Limits | 25 | 25 | 0 |
 | GRH.GaloisRep.HodgeTate | 1 | 0 | 1 |
 | GRH.GaloisRep.Places | 13 | 3 | 10 |
 | GRH.GaloisRep.Pseudocharacter | 23 | 1 | 22 |
@@ -714,14 +717,11 @@ graph TD
 | GRH.Proof.Columns.ChainValuation | 17 | 13 | 4 |
 | GRH.Proof.Columns.ColumnDefs | 3 | 3 | 0 |
 | GRH.Proof.Columns.JetExponentBound | 48 | 46 | 2 |
-| GRH.Proof.Columns.LocalStatement | 31 | 26 | 5 |
 | GRH.Proof.Columns.MarkedPrimeType | 1 | 0 | 1 |
 | GRH.Proof.Columns.SizeEstimates | 46 | 45 | 1 |
 | GRH.Proof.Columns.tkC2BudgetArith | 18 | 18 | 0 |
 | GRH.Proof.Columns.tkE2ModuleIndex | 21 | 21 | 0 |
 | GRH.Proof.Columns.TkL2ahIntegral | 6 | 6 | 0 |
-| GRH.Proof.Columns.TkL2aoRestrict | 53 | 53 | 0 |
-| GRH.Proof.Columns.TkL2apChain | 5 | 3 | 2 |
 | GRH.Proof.Columns.TkL2aqIndex | 38 | 38 | 0 |
 | GRH.Proof.Columns.TkL2arServed | 8 | 6 | 2 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
@@ -755,8 +755,6 @@ graph TD
 | GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
 | GRH.Proof.Data.TwoAdic | 7 | 7 | 0 |
 | GRH.Proof.Endgame.CriterionTools | 17 | 17 | 0 |
-| GRH.Proof.Endgame.FamilyTools | 8 | 8 | 0 |
-| GRH.Proof.Endgame.LongForms | 8 | 8 | 0 |
 | GRH.Proof.Endgame.OneSidedCriterion | 1 | 1 | 0 |
 | GRH.Proof.Endgame.PolarLaplace | 44 | 44 | 0 |
 | GRH.Proof.Endgame.PolarLocal | 22 | 22 | 0 |
@@ -764,13 +762,8 @@ graph TD
 | GRH.Proof.Endgame.PolarReal | 33 | 33 | 0 |
 | GRH.Proof.Endgame.PolarTools | 74 | 74 | 0 |
 | GRH.Proof.Endgame.PrimeError | 17 | 17 | 0 |
-| GRH.Proof.Endgame.ShortAndEnough | 92 | 92 | 0 |
-| GRH.Proof.Endgame.tkA2Padic | 8 | 8 | 0 |
 | GRH.Proof.Endgame.tkA2Totient | 5 | 5 | 0 |
-| GRH.Proof.Endgame.tkAShortTools | 35 | 34 | 1 |
 | GRH.Proof.Endgame.tkE2Glue | 0 | 0 | 0 |
-| GRH.Proof.Endgame.tkE2ShortGlue | 0 | 0 | 0 |
-| GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 1 | 0 |
 | GRH.Proof.Endgame.tkMHBounds | 24 | 24 | 0 |
 | GRH.Proof.Exchange.DefiniteChain | 22 | 20 | 2 |
@@ -797,19 +790,12 @@ graph TD
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
 | GRH.Proof.Forward.Theta | 0 | 0 | 0 |
 | GRH.Proof.Forward.tkS4SeesawCongr | 77 | 77 | 0 |
-| GRH.Proof.Heights.Heights | 43 | 43 | 0 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
-| GRH.Proof.Heights.TkL2aeAlgebraic | 50 | 48 | 2 |
-| GRH.Proof.Main | 13 | 13 | 0 |
-| GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.p2yE0Integral | 2 | 2 | 0 |
 | GRH.Proof.Rows.p2yPlaceNorm | 10 | 10 | 0 |
 | GRH.Proof.Rows.p2zNormSq | 38 | 37 | 1 |
-| GRH.Proof.Rows.RowVolume | 16 | 12 | 4 |
-| GRH.Proof.Rows.tkE2MonomialVector | 17 | 16 | 1 |
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
-| GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
 | GRH.Proof.Seesaw.BesselGeneric | 35 | 35 | 0 |
 | GRH.Proof.Seesaw.CentralTranslate | 62 | 62 | 0 |
 | GRH.Proof.Seesaw.ColumnLevel | 17 | 17 | 0 |
@@ -829,10 +815,6 @@ graph TD
 | GRH.Proof.Seesaw.tkE2LiftTyping | 12 | 12 | 0 |
 | GRH.Proof.Seesaw.UnitaryTame | 7 | 7 | 0 |
 | GRH.Proof.Seesaw.UnitaryWeights | 5 | 5 | 0 |
-| GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
-| GRH.Proof.Selmer.FitFamily | 10 | 7 | 3 |
-| GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
-| GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 145 | 143 | 2 |
@@ -906,5 +888,13 @@ graph TD
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Weil.Unramified.VacuumBasic | 19 | 19 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22858** | **19770** | **3088** |
+| **total** | **22513** | **19453** | **3060** |
+| GRH/Proof/Columns/TkL2aoRestrict.g17 | failed | | line 599: le2 proves relates(realLe, placeCpNorm(p, ι)(vᵢ), realZero), but application nee |
+| GRH/Proof/Columns/TkL2aoRestrict.g17 | failed | | line 2059: unknown proof tkL2ao.supNormCp.mulVec_le; the library declares it as tkL2ao.supN |
+| GRH/Proof/Columns/TkL2aoRestrict.g17 | failed | | line 2185: unknown proof tkL2ao.restrictToY.gauge_le; the library declares it as tkL2ao.res |
+| GRH/Proof/Columns/TkL2aoRestrict.g17 | failed | | line 3448: unknown proof tkL2ao.chainBmu.gauge_of_chain; the library declares it as tkL2ao. |
+| GRH/Proof/Heights/TkL2aeAlgebraic.g17 | failed | | line 1755: typecheck could not infer N(wₖ) : ℝ |
+| GRH/Proof/Heights/TkL2aeAlgebraic.g17 | failed | | line 1899: unknown proof tkL2aj.normedField.prod_le; the library declares it as tkL2aj.norm |
+| GRH/Proof/Heights/TkL2aeAlgebraic.g17 | failed | | line 2001: unknown proof tkL2aj.algebraic.norm_le_embeddings; the library declares it as tk |
+| GRH/Proof/Heights/TkL2aeAlgebraic.g17 | failed | | line 2121: unknown proof tkL2aj.algebraic.norm_le_embeddings; the library declares it as tk |
 <!-- /blueprint-status -->
