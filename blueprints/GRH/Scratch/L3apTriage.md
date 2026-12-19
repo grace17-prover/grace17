@@ -17,8 +17,25 @@ the counting argument over finite rings, and the reduction of a
 profinite ring to its finite quotients (`exists_algHom_of_finite_quotients`,
 ultrafilter limits). `hilbert90_gl` needs the Artinian maximal-element
 argument on top of `exists_smul_mem_span_fixed` (proved in this pass).
-Remaining admitted in the module: hilbert90_gl, exists_norm,
+Remaining admitted in the module: hilbert90_gl,
 exists_fixed_orthonormal_frame.
+
+Pass l3aq (GaloisRep/Hilbert90Limits.g17): a nonprincipal ultrafilter
+on ℕ exists (Zorn); ultrafilter limits respect +, ·, constants and ring
+endomorphisms; R/K R is finite for profinite R (K ≠ 0); σ induces a tame
+endomorphism θ of R/K R with θπ = πσ; twisted norms are congruence- and
+map-compatible; exists_norm (moved here) is proved for profinite R from
+solutions modulo every N! (limits of lifted solutions, separatedness).
+What remains for exists_norm is tkL3aq.exists_norm.finite (the counting
+argument |N(H)| = |H^σ| over a finite ring, from hilbert90_unit, i.e.
+hilbert90_gl for finite = Artinian rings). The same limit tools give the
+profinite case of hilbert90_gl from its Artinian case (entrywise limits).
+For the frame: O[Y] ⊆ M_n(O) (spanned by 1, Y, …, Y^{n−1} by
+Cayley–Hamilton) is profinite by coefficientwise limits, conjugate
+transpose restricts to an involution r on it (Yᴴ = Y), τ restricts with
+τ(Y) = Y; F = fixed subring (IsProfiniteRing.fixed_subring), r tame at
+Y − 1 with p = 2 (IsTameAtLevel.of_skew, c − c⋆ a unit), then exists_norm
+on (F, r) for x = Y⁻¹ gives g ≡ 1 mod (Y − 1) with g Y g⋆ = 1.
 
 ## ClassField.SplittingChar principalIdele.mul_norm_one.prod_pos
 
