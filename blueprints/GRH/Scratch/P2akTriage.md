@@ -1,0 +1,59 @@
+# P2 triage (pass p2ak, 2026-12-19)
+
+The New.grh audit entries in the P2 area are unchanged by this pass: 12 sorry sites (11 theorems) at the
+start and at the end. None was closed and none was added. The work went into the leaves under
+`p2ab.labelCharLaws.exists` (the entry with the fewest missing facts, per the p2ai/p2aj triage).
+
+## The leaves under `p2ab.labelCharLaws.exists` (through `p2ad.labelCharLaws.exists_of_green`)
+
+Audit of `p2ad.labelCharLaws.exists_of_green` at the start of this pass: three admitted leaves,
+`IsCuspidal.primary_support`, `greenCuspidal.cuspidal`, `hallFunctions.transpose`.
+
+After this pass: `greenCuspidal.cuspidal` is proved and its audit shows no sorry (global choice only).
+Two leaves remain:
+
+- **`hallFunctions.transpose`** (GRH.LocalGL.Hall): a matrix is similar to its transpose. Needs the
+  rational canonical form or the structure theorem for torsion modules over k[X] (or Smith normal form of
+  X − A). Nothing in Cumulus or the blueprint provides it.
+- **`IsCuspidal.primary_support`** (GRH.LocalGL.Cuspidal): a cuspidal F vanishes at g unless χ_g = P^j.
+  Source (CuspidalSupport.lean): take a monic irreducible factor P of χ_g and N with
+  V = ker P(g)^N ⊕ range P(g)^N (Fitting); C = ker P(g)^N is g-stable; every block triangular extension
+  of (g|C, g on V/C) is conjugate to g (the blocks have coprime characteristic polynomials: a Sylvester
+  equation); so blockAverage F (g|C, g on V/C) = F(g) ≠ 0 and cuspidality forces V/C = 0, i.e. P(g)
+  nilpotent; then `endCharpoly.nilpotent_power` (also admitted) gives χ_g = P^j.
+  The p2ak tools help with the conjugacy step: `p2ak.semisimple.block_split` already turns a stable
+  complement into a conjugacy with the block diagonal map (the shear `p2akShear` by the graph of the
+  complement); `p2ak.lowSpace.*` identify {0} × U and (W × U)/({0} × U).
+
+Rewiring p2ab through exists_of_green now would replace one entry by these two, so it was not done.
+
+## Proved in this pass (all off the New.grh path)
+
+- **GRH.LocalGL.Crapo** (new, nothing admitted): Crapo's complementation theorem on the lattice of
+  g-stable subspaces (`p2ak.crapo`): if m sums to zero below every nonzero stable X and m(V) ≠ 0, every
+  stable W has a stable complement. Helpers: lattice operations on stable subspaces, the modular law,
+  a ⊆-maximal disjoint stable subspace (least count), `p2ak.groupFiniteSum.single_support`.
+- **GRH.General.Algebra.RootMultiplicityProduct** (new, nothing admitted): over a field, the root
+  multiplicity of pq is the sum (`p2ak.polyRootMultiplicity.mul`) and the root set of pq is the union
+  (`p2ak.polyRootSet.mul`).
+- **GRH.LocalGL.Cuspidal**: 7 → 4 admitted.
+  - `hallMoebius.semisimple` (Hall.isSemisimple_of_mu_ne_zero) from `p2ak.crapo` and
+    `hallMoebius.sum_stable`. Moved below `hallMoebius.sum_stable`, statement unchanged.
+  - `blockAverage.mulMu` (δ(B·μ)(a, b) = μ(a) μ(b) B(b ⊕ a)), through
+    `p2ak.blockAverageAt.mulMu` (the same at an endomorphism a of any V),
+    `p2ak.semisimple.block_split` (a semisimple block triangular map has the values of its block diagonal
+    part) and `p2ak.blockSlice.moebius` (δμ(a, ·) = μ(a) μ, by least counterexample on dim V with the
+    Mackey formula and `p2ae.cancel_constOne`). Moved below `p2ad.mulMu.hall`, statement unchanged.
+  - `greenCuspidal.cuspidal` (Hall.isCuspidal_greenCuspidal) from the Mackey formula,
+    `p2ak.blockSlice.mulMu_additive`, `p2ak.brauerLift.directSum` (β(b ⊕ u) = β(u) + β(b), from
+    `endCharpoly.sub_mul_quot`, `p2ak.brauerLift.hallAt` and `p2ak.rootSum.mul`) and
+    `hallMoebius.sum_stable`. Moved below the helpers, statement unchanged.
+  - The module's single section `Cuspidal` was split into `Cuspidal`, `CuspidalBlocks` (no ℂ ring
+    notation: `arith` on naturals misreads under it) and `CuspidalTail` (the same two notations as before).
+  - Audits: `greenCuspidal.cuspidal`, `blockAverage.mulMu`, `hallMoebius.semisimple` rest on no sorry.
+- Remaining admitted in Cuspidal: `greenCuspidal.mul_constOne` (unused), `endCharpoly.nilpotent_power`,
+  `IsCuspidal.primary_support`, `invertibleMatrices.card` (unused).
+
+## Off-path false statement (unchanged from p2ai)
+
+`normDetSq.eq_of_basis` (Proof/Rows/RowVolume.g17:60) has no premise that u is linear.

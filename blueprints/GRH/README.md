@@ -494,6 +494,7 @@ graph TD
 | GRH.General.Algebra.PolyReduction | 8 | 8 | 0 |
 | GRH.General.Algebra.QuotientIsomorphism | 1 | 1 | 0 |
 | GRH.General.Algebra.RingActions | 16 | 4 | 12 |
+| GRH.General.Algebra.RootMultiplicityProduct | 3 | 3 | 0 |
 | GRH.General.Algebra.TangentNakayama | 2 | 0 | 2 |
 | GRH.General.Algebra.UfdMultiplicative | 29 | 29 | 0 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 1 | 27 |
@@ -530,6 +531,7 @@ graph TD
 | GRH.General.Groups.ValuationPair | 22 | 1 | 21 |
 | GRH.General.Groups.VirtualCharacters | 155 | 144 | 11 |
 | GRH.General.LinearAlgebra.AdelicRingDefs | 37 | 20 | 17 |
+| GRH.General.LinearAlgebra.BlockCharpoly | 6 | 6 | 0 |
 | GRH.General.LinearAlgebra.BlockDeterminant | 96 | 96 | 0 |
 | GRH.General.LinearAlgebra.CharpolyTrace | 32 | 32 | 0 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
@@ -540,6 +542,7 @@ graph TD
 | GRH.General.LinearAlgebra.FiniteFieldModules | 3 | 3 | 0 |
 | GRH.General.LinearAlgebra.HaarUnique | 45 | 8 | 37 |
 | GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
+| GRH.General.LinearAlgebra.InvariantCharpoly | 15 | 15 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
 | GRH.General.LinearAlgebra.PairBasis | 10 | 10 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
@@ -619,11 +622,13 @@ graph TD
 | GRH.Linear.Exterior | 187 | 181 | 6 |
 | GRH.Linear.Modules | 315 | 315 | 0 |
 | GRH.Linear.Tensor | 214 | 206 | 8 |
+| GRH.LocalGL.BrauerFrobenius | 15 | 15 | 0 |
 | GRH.LocalGL.Concentrated | 2 | 2 | 0 |
-| GRH.LocalGL.Cuspidal | 45 | 38 | 7 |
-| GRH.LocalGL.Green | 19 | 9 | 10 |
+| GRH.LocalGL.Crapo | 10 | 10 | 0 |
+| GRH.LocalGL.Cuspidal | 74 | 70 | 4 |
+| GRH.LocalGL.Green | 44 | 40 | 4 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
-| GRH.LocalGL.Hall | 41 | 39 | 2 |
+| GRH.LocalGL.Hall | 41 | 40 | 1 |
 | GRH.LocalGL.HallBlocks | 20 | 20 | 0 |
 | GRH.LocalGL.HallComm | 12 | 12 | 0 |
 | GRH.LocalGL.HallFlags | 17 | 17 | 0 |
@@ -636,7 +641,7 @@ graph TD
 | GRH.LocalGL.Mackey | 58 | 58 | 0 |
 | GRH.LocalGL.PadicGL | 3 | 0 | 3 |
 | GRH.LocalGL.Reciprocity | 76 | 76 | 0 |
-| GRH.LocalGL.Shintani | 47 | 32 | 15 |
+| GRH.LocalGL.Shintani | 47 | 33 | 14 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
 | GRH.Log | 108 | 108 | 0 |
 | GRH.LSeries.Completed | 101 | 79 | 22 |
@@ -823,9 +828,6 @@ graph TD
 | GRH.Proof.Seesaw.p1aiNeatLevel | 13 | 13 | 0 |
 | GRH.Proof.Seesaw.p1amSecondCountable | 9 | 9 | 0 |
 | GRH.Proof.Seesaw.p1anHaarBorel | 10 | 10 | 0 |
-| GRH.Proof.Seesaw.p1aoInfHaar | 6 | 6 | 0 |
-| GRH.Proof.Seesaw.p1aoPairHaar | 16 | 16 | 0 |
-| GRH.Proof.Seesaw.p1aoSpaceHaar | 1 | 1 | 0 |
 | GRH.Proof.Seesaw.RowLifts | 6 | 5 | 1 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
@@ -857,7 +859,7 @@ graph TD
 | GRH.Shimura.GroupSchemes | 35 | 13 | 22 |
 | GRH.Shimura.IntegralModel | 19 | 10 | 9 |
 | GRH.Shimura.Model | 28 | 20 | 8 |
-| GRH.Shimura.NeatLevel | 57 | 50 | 7 |
+| GRH.Shimura.NeatLevel | 34 | 26 | 8 |
 | GRH.Shimura.NormalGeneration | 12 | 0 | 12 |
 | GRH.Shimura.PEL | 69 | 49 | 20 |
 | GRH.Shimura.ThetaCoords | 22 | 4 | 18 |
@@ -909,5 +911,5 @@ graph TD
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Weil.Unramified.VacuumBasic | 19 | 19 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22904** | **19817** | **3087** |
+| **total** | **22961** | **19884** | **3077** |
 <!-- /blueprint-status -->
