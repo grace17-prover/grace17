@@ -704,6 +704,8 @@ graph TD
 | GRH.Proof.Columns.TkL2ahIntegral | 6 | 6 | 0 |
 | GRH.Proof.Columns.TkL2aoRestrict | 53 | 53 | 0 |
 | GRH.Proof.Columns.TkL2apChain | 5 | 3 | 2 |
+| GRH.Proof.Columns.TkL2aqIndex | 38 | 38 | 0 |
+| GRH.Proof.Columns.TkL2arServed | 8 | 6 | 2 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
 | GRH.Proof.Curve.ConjugateGenerator | 9 | 7 | 2 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
@@ -882,5 +884,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22402** | **19236** | **3166** |
+| **total** | **22448** | **19280** | **3168** |
 <!-- /blueprint-status -->
