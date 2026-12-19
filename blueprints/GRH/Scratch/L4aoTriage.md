@@ -41,3 +41,20 @@ f ↦ Σ_γ ⟨u, ϱ(γ)f⟩, the fixed vector in the first slot. Corrected
 toward the source: the conclusion now reads
 ComplexHasSum(l4aeInnerTerms(W, n, s, x, w, u), …, ℓ(u)). Its only user,
 l4ae.theta.nonzero_invariant, uses it at u = w and is unchanged.
+
+## Work done in pass l4ao (all off the New.grh path unless stated)
+
+- Construction2 (on path): l4ae.theta.series_functional corrected toward
+  the source (above). Count unchanged (still admitted).
+- GRH.Weil.ThetaSlot (new): l4ao.theta.first_slot_vanishes (proved, audited,
+  no sorry): under IsVacuum, a bounded ℂ-linear ℓ with ℓ(u) = Σ_γ⟨u, ϱ(γ)w⟩
+  for all u vanishes — the old statement of series_functional forced
+  Σ_γ⟨w, ϱ(γ)w⟩ = 0 against series_nonzero. Helpers: l4ao.innerTerms.apply,
+  l4ao.scaledTerms.apply, l4ao.modelInner.smul_first (⟨c·u, v⟩ =
+  conj(c)⟨u, v⟩), l4ao.complexHasSum.mul_left / .unique.
+  l4ao.theta.series_nonzero_of_pairing (proved from the on-path entries
+  series_functional and hasSum): Σ_γ⟨w, ϱ(γ)u⟩ ↛ 0 ⇒ Σ_γ⟨u, ϱ(γ)u⟩ ↛ 0;
+  series_nonzero is thus equivalent to the theta pairing not vanishing
+  identically (for w = e, ⟨e, ϱ(γ)u⟩ = u(−γ): the theta sum Σ_γ u(γ)).
+- GRH.Weil.Construction: modelInner.heisOp proved (was admitted; audited:
+  no sorry, choice-free), with l4ao.innerIntegrandAt.apply.
