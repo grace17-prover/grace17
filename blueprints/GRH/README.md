@@ -523,6 +523,7 @@ graph TD
 | GRH.General.Groups.ValuationPair | 22 | 1 | 21 |
 | GRH.General.Groups.VirtualCharacters | 155 | 144 | 11 |
 | GRH.General.LinearAlgebra.AdelicRingDefs | 37 | 20 | 17 |
+| GRH.General.LinearAlgebra.BlockCharpoly | 6 | 6 | 0 |
 | GRH.General.LinearAlgebra.BlockDeterminant | 96 | 96 | 0 |
 | GRH.General.LinearAlgebra.CharpolyTrace | 32 | 32 | 0 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
@@ -533,6 +534,7 @@ graph TD
 | GRH.General.LinearAlgebra.FiniteFieldModules | 3 | 3 | 0 |
 | GRH.General.LinearAlgebra.HaarUnique | 45 | 8 | 37 |
 | GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
+| GRH.General.LinearAlgebra.InvariantCharpoly | 15 | 15 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
 | GRH.General.LinearAlgebra.PairBasis | 10 | 10 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
@@ -603,11 +605,12 @@ graph TD
 | GRH.Linear.Exterior | 187 | 181 | 6 |
 | GRH.Linear.Modules | 315 | 315 | 0 |
 | GRH.Linear.Tensor | 214 | 206 | 8 |
+| GRH.LocalGL.BrauerFrobenius | 15 | 15 | 0 |
 | GRH.LocalGL.Concentrated | 2 | 2 | 0 |
 | GRH.LocalGL.Cuspidal | 45 | 38 | 7 |
-| GRH.LocalGL.Green | 19 | 9 | 10 |
+| GRH.LocalGL.Green | 44 | 40 | 4 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
-| GRH.LocalGL.Hall | 41 | 39 | 2 |
+| GRH.LocalGL.Hall | 41 | 40 | 1 |
 | GRH.LocalGL.HallBlocks | 20 | 20 | 0 |
 | GRH.LocalGL.HallComm | 12 | 12 | 0 |
 | GRH.LocalGL.HallFlags | 17 | 17 | 0 |
@@ -620,7 +623,7 @@ graph TD
 | GRH.LocalGL.Mackey | 58 | 58 | 0 |
 | GRH.LocalGL.PadicGL | 3 | 0 | 3 |
 | GRH.LocalGL.Reciprocity | 76 | 76 | 0 |
-| GRH.LocalGL.Shintani | 47 | 32 | 15 |
+| GRH.LocalGL.Shintani | 47 | 33 | 14 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
 | GRH.Log | 108 | 108 | 0 |
 | GRH.LSeries.Completed | 101 | 79 | 22 |
@@ -884,5 +887,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22448** | **19293** | **3155** |
+| **total** | **22509** | **19362** | **3147** |
 <!-- /blueprint-status -->
