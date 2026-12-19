@@ -461,8 +461,9 @@ graph TD
 | GRH.DiscreteSeries.WeylTrace | 1 | 0 | 1 |
 | GRH.EulerMaclaurin | 51 | 51 | 0 |
 | GRH.Exp | 217 | 217 | 0 |
+| GRH.Field.AlgebraicLift | 21 | 21 | 0 |
 | GRH.Field.Finite | 165 | 161 | 4 |
-| GRH.Field.Galois | 219 | 210 | 9 |
+| GRH.Field.Galois | 217 | 210 | 7 |
 | GRH.Field.InfiniteGalois | 29 | 21 | 8 |
 | GRH.Field.PrimitiveElement | 37 | 37 | 0 |
 | GRH.Fourier.Euclidean | 26 | 0 | 26 |
@@ -496,12 +497,17 @@ graph TD
 | GRH.General.Analysis.FundamentalDomain | 11 | 0 | 11 |
 | GRH.General.Analysis.HolomorphicIntegral | 10 | 0 | 10 |
 | GRH.General.Analysis.OstrowskiTaussky | 10 | 0 | 10 |
-| GRH.General.Analysis.RealComplexCast | 3 | 3 | 0 |
+| GRH.General.Analysis.RealComplexCast | 1 | 1 | 0 |
 | GRH.General.Analysis.ZpowSum | 8 | 0 | 8 |
+| GRH.General.ClosureTransport | 20 | 20 | 0 |
 | GRH.General.Combinatorics.Average | 7 | 0 | 7 |
 | GRH.General.Combinatorics.Behrend | 1 | 1 | 0 |
 | GRH.General.Combinatorics.BehrendSphere | 36 | 36 | 0 |
 | GRH.General.Combinatorics.IncreasingMaps | 3 | 3 | 0 |
+| GRH.General.ComplexEmbedding | 1 | 1 | 0 |
+| GRH.General.CpIndependence | 2 | 2 | 0 |
+| GRH.General.CpRoots | 4 | 4 | 0 |
+| GRH.General.CpTransport | 24 | 24 | 0 |
 | GRH.General.Geometry.ConstantFunctions | 3 | 0 | 3 |
 | GRH.General.Geometry.Lefschetz | 7 | 0 | 7 |
 | GRH.General.Geometry.LocalTerms | 6 | 0 | 6 |
@@ -564,7 +570,9 @@ graph TD
 | GRH.General.NumberTheory.UpsilonValues | 5 | 0 | 5 |
 | GRH.General.NumberTheory.Valuation | 12 | 1 | 11 |
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
-| GRH.General.PadicPlace | 5 | 3 | 2 |
+| GRH.General.PadicPlace | 5 | 4 | 1 |
+| GRH.General.StageRank | 9 | 9 | 0 |
+| GRH.General.TestRingTransport | 15 | 15 | 0 |
 | GRH.General.Topology.FiniteProducts | 32 | 32 | 0 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
 | GRH.General.Topology.SecondCountable | 9 | 9 | 0 |
@@ -656,13 +664,13 @@ graph TD
 | GRH.Normed.InnerProduct | 141 | 140 | 1 |
 | GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 90 | 78 | 12 |
-| GRH.NumberField.Basic | 145 | 137 | 8 |
+| GRH.NumberField.Basic | 147 | 142 | 5 |
 | GRH.NumberField.CM | 49 | 41 | 8 |
 | GRH.NumberField.CompletionDVR | 33 | 33 | 0 |
-| GRH.NumberField.Dedekind | 167 | 151 | 16 |
+| GRH.NumberField.Dedekind | 168 | 153 | 15 |
 | GRH.NumberField.DifferentSquare | 14 | 14 | 0 |
-| GRH.NumberField.Discriminant | 41 | 28 | 13 |
-| GRH.NumberField.Places | 182 | 165 | 17 |
+| GRH.NumberField.Discriminant | 55 | 49 | 6 |
+| GRH.NumberField.Places | 198 | 191 | 7 |
 | GRH.NumberField.QuadCyclotomicSplitting | 28 | 28 | 0 |
 | GRH.Padic.Cp | 60 | 44 | 16 |
 | GRH.Padic.Cp.TkL2aaIntegral | 56 | 56 | 0 |
@@ -882,5 +890,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22402** | **19236** | **3166** |
+| **total** | **22527** | **19385** | **3142** |
 <!-- /blueprint-status -->
