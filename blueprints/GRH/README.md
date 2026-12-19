@@ -483,10 +483,12 @@ graph TD
 | GRH.General.Algebra.FaithfulChar | 28 | 28 | 0 |
 | GRH.General.Algebra.FiniteSumSwap | 6 | 6 | 0 |
 | GRH.General.Algebra.FittingDuality | 30 | 0 | 30 |
+| GRH.General.Algebra.FrobeniusFixed | 11 | 11 | 0 |
 | GRH.General.Algebra.GeneralisedIndex | 13 | 2 | 11 |
 | GRH.General.Algebra.InertResidue | 6 | 5 | 1 |
 | GRH.General.Algebra.IntegralTrace | 6 | 6 | 0 |
 | GRH.General.Algebra.IntValued | 1 | 0 | 1 |
+| GRH.General.Algebra.IntValuedLaws | 9 | 9 | 0 |
 | GRH.General.Algebra.PolyReduction | 8 | 8 | 0 |
 | GRH.General.Algebra.QuotientIsomorphism | 1 | 1 | 0 |
 | GRH.General.Algebra.RingActions | 16 | 4 | 12 |
@@ -603,7 +605,7 @@ graph TD
 | GRH.Linear.Tensor | 214 | 206 | 8 |
 | GRH.LocalGL.Concentrated | 2 | 2 | 0 |
 | GRH.LocalGL.Cuspidal | 45 | 38 | 7 |
-| GRH.LocalGL.Green | 19 | 7 | 12 |
+| GRH.LocalGL.Green | 19 | 9 | 10 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
 | GRH.LocalGL.Hall | 41 | 39 | 2 |
 | GRH.LocalGL.HallBlocks | 20 | 20 | 0 |
@@ -611,14 +613,14 @@ graph TD
 | GRH.LocalGL.HallFlags | 17 | 17 | 0 |
 | GRH.LocalGL.HallMoebius | 18 | 18 | 0 |
 | GRH.LocalGL.HallRing | 27 | 27 | 0 |
-| GRH.LocalGL.Iwahori | 18 | 0 | 18 |
+| GRH.LocalGL.Iwahori | 19 | 3 | 16 |
 | GRH.LocalGL.LabelCharExistence | 17 | 17 | 0 |
 | GRH.LocalGL.LabelIdempotents | 3 | 3 | 0 |
 | GRH.LocalGL.Labels | 29 | 14 | 15 |
 | GRH.LocalGL.Mackey | 58 | 58 | 0 |
 | GRH.LocalGL.PadicGL | 3 | 0 | 3 |
 | GRH.LocalGL.Reciprocity | 76 | 76 | 0 |
-| GRH.LocalGL.Shintani | 22 | 0 | 22 |
+| GRH.LocalGL.Shintani | 47 | 32 | 15 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
 | GRH.Log | 108 | 108 | 0 |
 | GRH.LSeries.Completed | 101 | 79 | 22 |
@@ -882,5 +884,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22402** | **19236** | **3166** |
+| **total** | **22448** | **19293** | **3155** |
 <!-- /blueprint-status -->
