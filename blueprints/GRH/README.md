@@ -488,6 +488,7 @@ graph TD
 | GRH.General.Algebra.IntegralTrace | 6 | 6 | 0 |
 | GRH.General.Algebra.IntValued | 1 | 0 | 1 |
 | GRH.General.Algebra.PolyReduction | 8 | 8 | 0 |
+| GRH.General.Algebra.ProductSums | 3 | 3 | 0 |
 | GRH.General.Algebra.QuotientIsomorphism | 1 | 1 | 0 |
 | GRH.General.Algebra.RingActions | 16 | 4 | 12 |
 | GRH.General.Algebra.TangentNakayama | 2 | 0 | 2 |
@@ -565,9 +566,11 @@ graph TD
 | GRH.General.NumberTheory.Valuation | 12 | 1 | 11 |
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
 | GRH.General.PadicPlace | 5 | 3 | 2 |
+| GRH.General.Topology.ClopenPiecewise | 2 | 2 | 0 |
 | GRH.General.Topology.CoordinateGroup | 11 | 11 | 0 |
 | GRH.General.Topology.FiniteProducts | 32 | 32 | 0 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
+| GRH.General.Topology.ProductSecondCountable | 5 | 5 | 0 |
 | GRH.General.Topology.SecondCountable | 9 | 9 | 0 |
 | GRH.GLn.Branching | 37 | 36 | 1 |
 | GRH.GLn.BranchingSpan | 48 | 48 | 0 |
@@ -869,6 +872,8 @@ graph TD
 | GRH.Weil.DualPair.PairSplitting | 24 | 11 | 13 |
 | GRH.Weil.DualPair.PairSumNegation | 11 | 0 | 11 |
 | GRH.Weil.Fock | 35 | 11 | 24 |
+| GRH.Weil.Fock.RealVacBasic | 6 | 6 | 0 |
+| GRH.Weil.Fock.RealVacContinuous | 6 | 6 | 0 |
 | GRH.Weil.GaussSum.ShearInvariance | 16 | 0 | 16 |
 | GRH.Weil.MixedModel.AdelicSum | 16 | 0 | 16 |
 | GRH.Weil.MixedModel.NameWeilAction | 23 | 6 | 17 |
@@ -878,11 +883,14 @@ graph TD
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
 | GRH.Weil.Projections | 8 | 2 | 6 |
 | GRH.Weil.QuadCycloWeil | 92 | 91 | 1 |
-| GRH.Weil.RealData | 20 | 9 | 11 |
-| GRH.Weil.Unramified | 51 | 49 | 2 |
+| GRH.Weil.RealData | 19 | 9 | 10 |
+| GRH.Weil.Unramified | 50 | 49 | 1 |
+| GRH.Weil.Unramified.AdelicBeta | 80 | 80 | 0 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Weil.Unramified.VacuumBasic | 19 | 19 | 0 |
+| GRH.Weil.Unramified.VacuumSetting | 22 | 22 | 0 |
+| GRH.Weil.Unramified.VacuumSplit | 49 | 49 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22482** | **19338** | **3144** |
+| **total** | **22653** | **19511** | **3142** |
 <!-- /blueprint-status -->
