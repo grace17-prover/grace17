@@ -66,7 +66,14 @@ TwistedHeckeType, a superset):
 TkL2atJetGauge (new; imports TkL2arMarkType, JetExponentBound):
 - tkL2at.jetCeil.ge, tkL2at.collisionSum.mul_le_jetCeil (Data.collisionSum_le
   at o = 1), tkL2at.gauge_jetCeil.of_scalar (the jet gauge from the
-  collision gauge and scalar linearity only).
+  collision gauge and scalar linearity only);
+- tkL2at.levelForm.values (a level form takes complex values);
+- tkL2at.divisible_served.of_linear: the conclusion of divisible_served
+  for a marked Λ with an enumeration, from: B_μ maps columns into the
+  level forms (tkL2ai.chainBmu.levelForm's conclusion), B_μ is additive
+  and commutes with p^(j_p) pointwise, the mark gauge on Y^m M
+  (gaugeLe_Bmu_of_isMarked) and the collision gauge on M
+  (chainBmu.gauge_collisionSum's conclusion), the mark operators linear.
 
 Typing premises added (the source has them through its types): the mark
 operators are linear; gain(p) is real; the values of B_μ are complex.
