@@ -1,0 +1,580 @@
+-- A complete nonarchimedean field with an element π of norm 0 < |π| < 1
+-- has at least 2^ℵ₀ elements: the Cauchy sequences of partial sums of
+-- Σ_{n ∈ S} πⁿ, S ⊆ ℕ, have distinct classes in the completion. For K = ℚ
+-- with the p-adic norm and π = p this gives #ℚ_p ≥ 2^ℵ₀
+-- (tkL1av.padic.continuum, toward tkL1av.closure.basis_large of
+-- GRH.General.ClosureCount). Helpers (prefix tkL1av).
+-- Source: Mathlib, NumberTheory/Padics/PadicNumbers.lean,
+-- Analysis/Normed/Field/Basic.lean (the series Σ aₙ πⁿ in a
+-- nonarchimedean field; the isosceles property).
+-- Part of the GRH blueprint (layer 4, Lib/General/Algebra).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.PadicContinuum
+import GRH.Padic.Valuation
+import GRH.General.ContinuumBound
+
+-- The digit 1_S(k) ∈ {0, 1} of K, as the unique member of this set.
+def tkL1avBit (K S k : Set) : Set :=
+  { x ∈ Ring.carrier(K) | (k ∈ S ∧ x = Ring.one(K)) ∨ (¬(k ∈ S) ∧ x = Ring.zero(K)) }
+
+-- The partial sums Σ_{k < n} 1_S(k) πᵏ.
+def tkL1avPartial (K π S : Set, n : Nat) → Set
+  | K, π, S, zero => Ring.zero(K)
+  | K, π, S, succ(k) => call2(Ring.add(K), tkL1avPartial(K, π, S, k),
+      call2(Ring.mul(K), choose(tkL1avBit(K, S, k)), monoidPow(Ring.mul(K), Ring.one(K), π, k)))
+
+theorem tkL1av.bit.values (K S k : Set)
+  requires ring : Ring(K)
+  shows (k ∈ S → choose(tkL1avBit(K, S, k)) = Ring.one(K)) ∧
+    (¬(k ∈ S) → choose(tkL1avBit(K, S, k)) = Ring.zero(K))
+proof
+  have oneIn : Ring.one(K) ∈ Ring.carrier(K) by typecheck
+  have zeroIn : Ring.zero(K) ∈ Ring.carrier(K) by typecheck
+  have nonempty : Nonempty(tkL1avBit(K, S, k))
+    by_cases h : k ∈ S
+    . refine ⟨Ring.one(K), ?_⟩
+      apply tkL1avBit.membership.backward
+      refine ⟨oneIn, ?_⟩
+      left
+      exact ⟨h, rfl⟩
+    . refine ⟨Ring.zero(K), ?_⟩
+      apply tkL1avBit.membership.backward
+      refine ⟨zeroIn, ?_⟩
+      right
+      exact ⟨h, rfl⟩
+  have c := choose.member with nonempty
+  obtain ⟨_, cases⟩ := tkL1avBit.membership.forward with c
+  constructor
+  . intro h
+    rcases cases with ⟨_, e⟩ | ⟨nh, _⟩
+    . exact e
+    . exfalso
+      exact nh with h
+  . intro h
+    rcases cases with ⟨hh, _⟩ | ⟨_, e⟩
+    . exfalso
+      exact h with hh
+    . exact e
+
+section Digits
+variable (K norm π : Set)
+notation ring F := (Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K),
+  Ring.mul(K), Ring.one(K))
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+hypothesis normed : NormedField(K, norm)
+hypothesis ultrametric : NonarchimedeanNorm(K, norm)
+hypothesis piIn : π ∈ Ring.carrier(K)
+
+theorem tkL1av.partial.closed (S : Set, n : Nat)
+  shows tkL1avPartial(K, π, S, n) ∈ Ring.carrier(K)
+proof
+  have nf := normed
+  obtain ⟨_, comm, _⟩ := nf
+  have ring := CommRing.to_ring with comm
+  induction n
+  | zero =>
+    rw tkL1avPartial
+    typecheck
+  | succ(k) using ih =>
+    rw tkL1avPartial
+    obtain ⟨inS, outS⟩ := tkL1av.bit.values at K, S, k with ring
+    have chi : choose(tkL1avBit(K, S, k)) ∈ Ring.carrier(K)
+      by_cases h : k ∈ S
+      . rw (inS with h)
+        typecheck
+      . rw (outS with h)
+        typecheck
+    have parts := Ring.parts with ring
+    have monoid : IsMonoid(Ring.carrier(K), Ring.mul(K), Ring.one(K)) by
+      simp [IsRing]
+    have pw := monoidPow.closed at Ring.carrier(K), Ring.mul(K), Ring.one(K), π, k with monoid, piIn
+    typecheck
+
+-- ‖πᵏ‖ = ‖π‖ᵏ.
+theorem tkL1av.pow.norm (k : Nat)
+  shows norm(monoidPow(Ring.mul(K), Ring.one(K), π, k)) = realPow(norm(π), k)
+proof
+  have e := NormedField.pow at K, norm, π, k with normed, piIn
+  rw e
+  unfold realPow
+  rfl
+
+-- The tail estimate ‖s(n + j) − s(n)‖ ≤ ‖π‖ⁿ.
+theorem tkL1av.partial.tail (S : Set, n j : Nat)
+  requires small : norm(π) < realOne
+  shows (norm(F[tkL1avPartial(K, π, S, n + j) - tkL1avPartial(K, π, S, n)]):R) ≤ realPow(norm(π), n)
+proof
+  induction j
+  | zero =>
+    have nf := normed
+    obtain ⟨_, comm, _⟩ := nf
+    have ring := CommRing.to_ring with comm
+    obtain ⟨rReal, rNn, _⟩ := tkH.nf.nonneg at K, norm, π with normed, ultrametric, piIn
+    have rLe : (norm(π):R) ≤ (1:R) by linarith
+    have rnNn := realPow.nonnegative at norm(π), n with rNn
+    have parts := Ring.parts with ring
+    have monoid : IsMonoid(Ring.carrier(K), Ring.mul(K), Ring.one(K)) by
+      simp [IsRing]
+    have sn := tkL1av.partial.closed at K, norm, π, S, n with normed, ultrametric, piIn
+    have e : n + (0:N) = n by arith
+    rw e
+    have z : F[tkL1avPartial(K, π, S, n) - tkL1avPartial(K, π, S, n)] = Ring.zero(K) by ring
+    rw z
+    have zeroIn : Ring.zero(K) ∈ Ring.carrier(K) by typecheck
+    have nz := (tkH.nf.zero_iff at K, norm, Ring.zero(K) with normed, ultrametric, zeroIn).backward with rfl
+    rw nz
+    exact rnNn
+  | succ(i) using ih =>
+    have nf := normed
+    obtain ⟨_, comm, _⟩ := nf
+    have ring := CommRing.to_ring with comm
+    obtain ⟨rReal, rNn, _⟩ := tkH.nf.nonneg at K, norm, π with normed, ultrametric, piIn
+    have rLe : (norm(π):R) ≤ (1:R) by linarith
+    have rnNn := realPow.nonnegative at norm(π), n with rNn
+    have parts := Ring.parts with ring
+    have monoid : IsMonoid(Ring.carrier(K), Ring.mul(K), Ring.one(K)) by
+      simp [IsRing]
+    have sn := tkL1av.partial.closed at K, norm, π, S, n with normed, ultrametric, piIn
+    have e : n + succ(i) = succ(n + i) by arith
+    rw e
+    rw tkL1avPartial
+    have sm := tkL1av.partial.closed at K, norm, π, S, n + i with normed, ultrametric, piIn
+    have pw := monoidPow.closed at Ring.carrier(K), Ring.mul(K), Ring.one(K), π, n + i with monoid, piIn
+    obtain ⟨inS, outS⟩ := tkL1av.bit.values at K, S, n + i with ring
+    have pwNorm := tkL1av.pow.norm at K, norm, π, n + i with normed, ultrametric, piIn
+    have powAdd := realPow.add at norm(π), n, i
+    have riLe := realPow.le_one at norm(π), i with rNn, rLe
+    have prodLe := realLe.mul_left_of_nonnegative at realPow(norm(π), i), (1:R), realPow(norm(π), n) with riLe, rnNn
+    have tailLe : (realPow(norm(π), n + i):R) ≤ realPow(norm(π), n)
+      rw powAdd
+      have rnReal : realPow(norm(π), n) ∈ ℝ by typecheck
+      have one : R[realPow(norm(π), n) * 1] = realPow(norm(π), n) by ring
+      linarith
+    have dIn : F[tkL1avPartial(K, π, S, n + i) - tkL1avPartial(K, π, S, n)] ∈ Ring.carrier(K) by typecheck
+    by_cases h : n + i ∈ S
+    . rw (inS with h)
+      have re : F[(tkL1avPartial(K, π, S, n + i) + Ring.one(K) * monoidPow(Ring.mul(K), Ring.one(K), π, n + i)) - tkL1avPartial(K, π, S, n)] = F[(tkL1avPartial(K, π, S, n + i) - tkL1avPartial(K, π, S, n)) + monoidPow(Ring.mul(K), Ring.one(K), π, n + i)] by ring
+      rw re
+      have u := tkH.nf.ultra at K, norm, F[tkL1avPartial(K, π, S, n + i) - tkL1avPartial(K, π, S, n)], monoidPow(Ring.mul(K), Ring.one(K), π, n + i) with normed, ultrametric, dIn, pw
+      have sumIn : F[F[tkL1avPartial(K, π, S, n + i) - tkL1avPartial(K, π, S, n)] + monoidPow(Ring.mul(K), Ring.one(K), π, n + i)] ∈ Ring.carrier(K) by typecheck
+      obtain ⟨sumReal, _⟩ := tkH.nf.nonneg at K, norm, F[F[tkL1avPartial(K, π, S, n + i) - tkL1avPartial(K, π, S, n)] + monoidPow(Ring.mul(K), Ring.one(K), π, n + i)] with normed, ultrametric, sumIn
+      obtain ⟨dReal, _⟩ := tkH.nf.nonneg at K, norm, F[tkL1avPartial(K, π, S, n + i) - tkL1avPartial(K, π, S, n)] with normed, ultrametric, dIn
+      rcases u with u1 | u2
+      . linarith
+      . rw pwNorm at u2
+        linarith
+    . rw (outS with h)
+      have re : F[(tkL1avPartial(K, π, S, n + i) + Ring.zero(K) * monoidPow(Ring.mul(K), Ring.one(K), π, n + i)) - tkL1avPartial(K, π, S, n)] = F[tkL1avPartial(K, π, S, n + i) - tkL1avPartial(K, π, S, n)] by ring
+      rw re
+      exact ih
+
+-- ‖−x‖ = ‖x‖, and ‖a − b‖ = ‖b − a‖.
+theorem tkL1av.norm.neg (x : Set)
+  requires hx : x ∈ Ring.carrier(K)
+  shows norm(F[-x]) = norm(x)
+proof
+  have nf := normed
+  obtain ⟨field, comm, nr, _, _⟩ := nf
+  have nr2 := nr
+  obtain ⟨ring, ng, _⟩ := nr2
+  have ng2 := ng
+  obtain ⟨_, isNorm⟩ := ng2
+  obtain ⟨normF, _, _, negInv, _⟩ := isNorm
+  ring_additive at negInv
+  exact negInv with x, hx
+
+theorem tkL1av.norm.sub_rev (a b : Set)
+  requires ha : a ∈ Ring.carrier(K)
+  requires hb : b ∈ Ring.carrier(K)
+  shows norm(F[a - b]) = norm(F[b - a])
+proof
+  have nf := normed
+  obtain ⟨_, comm, _⟩ := nf
+  have ring := CommRing.to_ring with comm
+  have d : F[b - a] ∈ Ring.carrier(K) by typecheck
+  have e : F[a - b] = F[-(b - a)] by ring
+  rw e
+  exact tkL1av.norm.neg at K, norm, π, F[b - a] with normed, ultrametric, piIn, d
+
+-- The tail estimate for n ≤ m.
+theorem tkL1av.partial.tail_le (S : Set, n m : Nat)
+  requires small : norm(π) < realOne
+  requires le : n ≤ m
+  shows (norm(F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, n)]):R) ≤ realPow(norm(π), n)
+proof
+  obtain ⟨j, jNat, e⟩ := LessEqual.exists_add at n, m with le
+  rw e
+  exact tkL1av.partial.tail at K, norm, π, S, n, j with normed, ultrametric, piIn, small
+
+end Digits
+
+-- The sequence of digit sums.
+defgraph tkL1avSeq (K norm π S : Set) (n ∈ ℕ) : Ring.carrier(K) := tkL1avPartial(K, π, S, n)
+requires normed : NormedField(K, norm)
+requires ultrametric : NonarchimedeanNorm(K, norm)
+requires piIn : π ∈ Ring.carrier(K)
+proof
+  have nNat := nat.omega.backward at n with member
+  exact tkL1av.partial.closed at K, norm, π, S, n with normed, ultrametric, piIn
+
+
+-- Positive reals have positive powers.
+theorem tkL1av.realPow.positive (A : Real, n : Nat)
+  requires positive : realZero < A
+  shows realZero < realPow(A, n)
+proof
+  induction n
+  | zero =>
+    rw realPow.zero
+    have o : (0:R) < (1:R) by linarith
+    exact o
+  | succ(k) using ih =>
+    rw realPow.succ
+    exact realMulValue.positive with positive, ih
+
+-- The indices where S and T differ.
+def tkL1avDiff (S T : Set) : Set := { k ∈ ℕ | ¬(k ∈ S ↔ k ∈ T) }
+
+section DigitSequences
+variable (K norm π : Set)
+notation ring F := (Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K),
+  Ring.mul(K), Ring.one(K))
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+hypothesis normed : NormedField(K, norm)
+hypothesis ultrametric : NonarchimedeanNorm(K, norm)
+hypothesis piIn : π ∈ Ring.carrier(K)
+
+-- The digit sums form a Cauchy sequence.
+theorem tkL1av.seq.cauchy (S : Set)
+  requires small : norm(π) < realOne
+  shows tkL1avSeq(K, norm, π, S) ∈ normCauchySeqs(K, norm)
+proof
+  have nf := normed
+  obtain ⟨field, comm, nr, _, _⟩ := nf
+  have ring := CommRing.to_ring with comm
+  obtain ⟨rReal, rNn, _⟩ := tkH.nf.nonneg at K, norm, π with normed, ultrametric, piIn
+  have fn := tkL1avSeq.function at K, norm, π, S with normed, ultrametric, piIn
+  have rb := fn.left
+  unfold RelationBetween at rb
+  unfold Subset at rb
+  have pw := set.powerset.backward with rb
+  have space := functionSpace.membership.backward at ℕ, Ring.carrier(K), tkL1avSeq(K, norm, π, S) with ⟨pw, fn⟩
+  apply normCauchySeqs.membership.backward
+  refine ⟨space, ?_⟩
+  intros ε εIn εPos
+  obtain ⟨N, NIn, below⟩ := realPow.eventually_small at norm(π), ε with rNn, small, εPos
+  refine ⟨N, NIn, ?_⟩
+  intros m mIn k kIn mLe kLe
+  have mNat := nat.omega.backward at m with mIn
+  have kNat := nat.omega.backward at k with kIn
+  rw [(tkL1avSeq.value at K, norm, π, S, m with normed, ultrametric, piIn, mIn), (tkL1avSeq.value at K, norm, π, S, k with normed, ultrametric, piIn, kIn)]
+  have sm := tkL1av.partial.closed at K, norm, π, S, m with normed, ultrametric, piIn
+  have sk := tkL1av.partial.closed at K, norm, π, S, k with normed, ultrametric, piIn
+  have dIn : F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, k)] ∈ Ring.carrier(K) by typecheck
+  obtain ⟨dReal, _⟩ := tkH.nf.nonneg at K, norm, F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, k)] with normed, ultrametric, dIn
+  have subEq : Ring.sub(K, tkL1avPartial(K, π, S, m), tkL1avPartial(K, π, S, k)) = F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, k)] by ring
+  rw subEq
+  by_cases order : k ≤ m
+  . have t := tkL1av.partial.tail_le at K, norm, π, S, k, m with normed, ultrametric, piIn, small, order
+    have bk := below with k, kIn, kLe
+    linarith
+  . have order2 : m ≤ k by arith
+    have t := tkL1av.partial.tail_le at K, norm, π, S, m, k with normed, ultrametric, piIn, small, order2
+    have bm := below with m, mIn, mLe
+    have rev := tkL1av.norm.sub_rev at K, norm, π, tkL1avPartial(K, π, S, m), tkL1avPartial(K, π, S, k) with normed, ultrametric, piIn, sm, sk
+    rw rev
+    have dIn2 : F[tkL1avPartial(K, π, S, k) - tkL1avPartial(K, π, S, m)] ∈ Ring.carrier(K) by typecheck
+    obtain ⟨dReal2, _⟩ := tkH.nf.nonneg at K, norm, F[tkL1avPartial(K, π, S, k) - tkL1avPartial(K, π, S, m)] with normed, ultrametric, dIn2
+    linarith
+
+-- Digit sums of S and T agree up to the first index where S and T differ.
+theorem tkL1av.partial.agree (S T : Set, n0 k : Nat)
+  requires same : ∀ i ∈ ℕ, i < n0 → (i ∈ S ↔ i ∈ T)
+  shows k ≤ n0 → tkL1avPartial(K, π, S, k) = tkL1avPartial(K, π, T, k)
+proof
+  have nf := normed
+  obtain ⟨_, comm, _⟩ := nf
+  have ring := CommRing.to_ring with comm
+  induction k
+  | zero =>
+    intro h
+    rw [tkL1avPartial, tkL1avPartial]
+  | succ(j) using ih =>
+    intro h
+    have kLe : j ≤ n0 by arith
+    have kLt : j < n0 by arith
+    have kIn : j ∈ ℕ by typecheck
+    have iff := same with j, kIn, kLt
+    have prev := ih with kLe
+    obtain ⟨sIn, sOut⟩ := tkL1av.bit.values at K, S, j with ring
+    obtain ⟨tIn, tOut⟩ := tkL1av.bit.values at K, T, j with ring
+    have bits : choose(tkL1avBit(K, S, j)) = choose(tkL1avBit(K, T, j))
+      by_cases h2 : j ∈ S
+      . have h3 := iff.forward with h2
+        rw [(sIn with h2), (tIn with h3)]
+      . have h3 : ¬(j ∈ T)
+          intro h4
+          exact h2 with (iff.backward with h4)
+        rw [(sOut with h2), (tOut with h3)]
+    rw [tkL1avPartial, tkL1avPartial, prev, bits]
+
+
+-- From the first differing index n0 on, ‖s_S(m) − s_T(m)‖ = ‖π‖^n0.
+theorem tkL1av.seq.separate_at (S T : Set, n0 : Nat)
+  requires positive : realZero < norm(π)
+  requires small : norm(π) < realOne
+  requires same : ∀ i ∈ ℕ, i < n0 → (i ∈ S ↔ i ∈ T)
+  requires differ : ¬(n0 ∈ S ↔ n0 ∈ T)
+  shows ∀ m ∈ ℕ, succ(n0) ≤ m →
+    norm(Ring.sub(K, tkL1avPartial(K, π, S, m), tkL1avPartial(K, π, T, m))) = realPow(norm(π), n0)
+proof
+  intros m mIn le
+  have mNat := nat.omega.backward at m with mIn
+  have nf := normed
+  obtain ⟨_, comm, _⟩ := nf
+  have ring := CommRing.to_ring with comm
+  have parts := Ring.parts with ring
+  have monoid : IsMonoid(Ring.carrier(K), Ring.mul(K), Ring.one(K)) by
+    simp [IsRing]
+  obtain ⟨rReal, rNn, _⟩ := tkH.nf.nonneg at K, norm, π with normed, ultrametric, piIn
+  have agreeAll := tkL1av.partial.agree at K, norm, π, S, T, n0, n0 with normed, ultrametric, piIn, same
+  have refl : n0 ≤ n0 by arith
+  have eqn0 := agreeAll with refl
+  have pw := monoidPow.closed at Ring.carrier(K), Ring.mul(K), Ring.one(K), π, n0 with monoid, piIn
+  have pwNorm := tkL1av.pow.norm at K, norm, π, n0 with normed, ultrametric, piIn
+  have a0 := tkL1av.partial.closed at K, norm, π, S, n0 with normed, ultrametric, piIn
+  obtain ⟨sIn, sOut⟩ := tkL1av.bit.values at K, S, n0 with ring
+  obtain ⟨tIn, tOut⟩ := tkL1av.bit.values at K, T, n0 with ring
+  have d1Norm : norm(F[tkL1avPartial(K, π, S, succ(n0)) - tkL1avPartial(K, π, T, succ(n0))]) = realPow(norm(π), n0)
+    rw [tkL1avPartial, tkL1avPartial, ← eqn0]
+    by_cases h : n0 ∈ S
+    . have nt : ¬(n0 ∈ T)
+        intro ht
+        apply differ
+        constructor
+        . intro x
+          exact ht
+        . intro x
+          exact h
+      rw [(sIn with h), (tOut with nt)]
+      have e : F[(tkL1avPartial(K, π, S, n0) + Ring.one(K) * monoidPow(Ring.mul(K), Ring.one(K), π, n0)) - (tkL1avPartial(K, π, S, n0) + Ring.zero(K) * monoidPow(Ring.mul(K), Ring.one(K), π, n0))] = monoidPow(Ring.mul(K), Ring.one(K), π, n0) by ring
+      rw e
+      exact pwNorm
+    . have ht : n0 ∈ T
+        by_contra nt
+        apply differ
+        constructor
+        . intro x
+          exfalso
+          exact h with x
+        . intro x
+          exfalso
+          exact nt with x
+      rw [(sOut with h), (tIn with ht)]
+      have e : F[(tkL1avPartial(K, π, S, n0) + Ring.zero(K) * monoidPow(Ring.mul(K), Ring.one(K), π, n0)) - (tkL1avPartial(K, π, S, n0) + Ring.one(K) * monoidPow(Ring.mul(K), Ring.one(K), π, n0))] = F[-monoidPow(Ring.mul(K), Ring.one(K), π, n0)] by ring
+      rw e
+      have nn := tkL1av.norm.neg at K, norm, π, monoidPow(Ring.mul(K), Ring.one(K), π, n0) with normed, ultrametric, piIn, pw
+      rw nn
+      exact pwNorm
+  have sm := tkL1av.partial.closed at K, norm, π, S, m with normed, ultrametric, piIn
+  have tm := tkL1av.partial.closed at K, norm, π, T, m with normed, ultrametric, piIn
+  have s1 := tkL1av.partial.closed at K, norm, π, S, succ(n0) with normed, ultrametric, piIn
+  have t1 := tkL1av.partial.closed at K, norm, π, T, succ(n0) with normed, ultrametric, piIn
+  have aIn : F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, succ(n0))] ∈ Ring.carrier(K) by typecheck
+  have bIn : F[tkL1avPartial(K, π, T, m) - tkL1avPartial(K, π, T, succ(n0))] ∈ Ring.carrier(K) by typecheck
+  have nbIn : F[-F[tkL1avPartial(K, π, T, m) - tkL1avPartial(K, π, T, succ(n0))]] ∈ Ring.carrier(K) by typecheck
+  have xIn : F[F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, succ(n0))] - F[tkL1avPartial(K, π, T, m) - tkL1avPartial(K, π, T, succ(n0))]] ∈ Ring.carrier(K) by typecheck
+  have d1In : F[tkL1avPartial(K, π, S, succ(n0)) - tkL1avPartial(K, π, T, succ(n0))] ∈ Ring.carrier(K) by typecheck
+  have aLe := tkL1av.partial.tail_le at K, norm, π, S, succ(n0), m with normed, ultrametric, piIn, small, le
+  have bLe := tkL1av.partial.tail_le at K, norm, π, T, succ(n0), m with normed, ultrametric, piIn, small, le
+  obtain ⟨aReal, _⟩ := tkH.nf.nonneg at K, norm, F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, succ(n0))] with normed, ultrametric, aIn
+  obtain ⟨bReal, _⟩ := tkH.nf.nonneg at K, norm, F[tkL1avPartial(K, π, T, m) - tkL1avPartial(K, π, T, succ(n0))] with normed, ultrametric, bIn
+  obtain ⟨xReal, _⟩ := tkH.nf.nonneg at K, norm, F[F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, succ(n0))] - F[tkL1avPartial(K, π, T, m) - tkL1avPartial(K, π, T, succ(n0))]] with normed, ultrametric, xIn
+  have nb := tkL1av.norm.neg at K, norm, π, F[tkL1avPartial(K, π, T, m) - tkL1avPartial(K, π, T, succ(n0))] with normed, ultrametric, piIn, bIn
+  have xe : F[F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, succ(n0))] - F[tkL1avPartial(K, π, T, m) - tkL1avPartial(K, π, T, succ(n0))]] = F[F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, succ(n0))] + -F[tkL1avPartial(K, π, T, m) - tkL1avPartial(K, π, T, succ(n0))]] by ring
+  have u := tkH.nf.ultra at K, norm, F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, succ(n0))], F[-F[tkL1avPartial(K, π, T, m) - tkL1avPartial(K, π, T, succ(n0))]] with normed, ultrametric, aIn, nbIn
+  have xLe : (norm(F[F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, succ(n0))] - F[tkL1avPartial(K, π, T, m) - tkL1avPartial(K, π, T, succ(n0))]]):R) ≤ realPow(norm(π), succ(n0))
+    rcases u with u1 | u2
+    . linarith
+    . rw nb at u2
+      linarith
+  have q := tkL1av.realPow.positive at norm(π), n0 with positive
+  have gap : (0:R) < R[1 - norm(π)] by linarith
+  have prod := realMulValue.positive with gap, q
+  have qReal : realPow(norm(π), n0) ∈ ℝ by typecheck
+  have ex : R[(1 - norm(π)) * realPow(norm(π), n0)] = R[realPow(norm(π), n0) - norm(π) * realPow(norm(π), n0)] by ring
+  have succE := realPow.succ at norm(π), n0
+  have lt : (norm(F[F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, succ(n0))] - F[tkL1avPartial(K, π, T, m) - tkL1avPartial(K, π, T, succ(n0))]]):R) < norm(F[tkL1avPartial(K, π, S, succ(n0)) - tkL1avPartial(K, π, T, succ(n0))])
+    rw d1Norm
+    rw succE at xLe
+    linarith
+  have iso := NonarchimedeanNorm.add_eq_of_lt at K, norm, F[F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, succ(n0))] - F[tkL1avPartial(K, π, T, m) - tkL1avPartial(K, π, T, succ(n0))]], F[tkL1avPartial(K, π, S, succ(n0)) - tkL1avPartial(K, π, T, succ(n0))] with normed, ultrametric, xIn, d1In, lt
+  have whole : Ring.sub(K, tkL1avPartial(K, π, S, m), tkL1avPartial(K, π, T, m)) = F[F[F[tkL1avPartial(K, π, S, m) - tkL1avPartial(K, π, S, succ(n0))] - F[tkL1avPartial(K, π, T, m) - tkL1avPartial(K, π, T, succ(n0))]] + F[tkL1avPartial(K, π, S, succ(n0)) - tkL1avPartial(K, π, T, succ(n0))]] by ring
+  rw [whole, iso, d1Norm]
+
+-- Distinct S, T ⊆ ℕ give inequivalent digit sequences.
+theorem tkL1av.seq.separate (S T : Set)
+  requires positive : realZero < norm(π)
+  requires small : norm(π) < realOne
+  requires SN : S ⊆ ℕ
+  requires TN : T ⊆ ℕ
+  requires distinct : S ≠ T
+  shows ¬((tkL1avSeq(K, norm, π, S), tkL1avSeq(K, norm, π, T)) ∈ normCauchyEquiv(K, norm))
+proof
+  have nf := normed
+  obtain ⟨_, comm, _⟩ := nf
+  have ring := CommRing.to_ring with comm
+  have parts := Ring.parts with ring
+  have monoid : IsMonoid(Ring.carrier(K), Ring.mul(K), Ring.one(K)) by
+    simp [IsRing]
+  obtain ⟨rReal, rNn, _⟩ := tkH.nf.nonneg at K, norm, π with normed, ultrametric, piIn
+  have diffSub : tkL1avDiff(S, T) ⊆ ℕ
+    intros k hk
+    obtain ⟨kN, _⟩ := tkL1avDiff.membership.forward with hk
+    exact kN
+  have nonempty : Nonempty(tkL1avDiff(S, T))
+    by_contra empty
+    apply distinct
+    ext x
+    constructor
+    . intro xS
+      have xN := SN with x, xS
+      by_contra xT
+      apply empty
+      refine ⟨x, ?_⟩
+      apply tkL1avDiff.membership.backward
+      refine ⟨xN, ?_⟩
+      intro iff
+      exact xT with (iff.forward with xS)
+    . intro xT
+      have xN := TN with x, xT
+      by_contra xS
+      apply empty
+      refine ⟨x, ?_⟩
+      apply tkL1avDiff.membership.backward
+      refine ⟨xN, ?_⟩
+      intro iff
+      exact xS with (iff.backward with xT)
+  have n0In := leastNatural.member with nonempty, diffSub
+  obtain ⟨n0N, n0Diff⟩ := tkL1avDiff.membership.forward with n0In
+  have n0Nat := nat.omega.backward at leastNatural(tkL1avDiff(S, T)) with n0N
+  have same : ∀ i ∈ ℕ, i < leastNatural(tkL1avDiff(S, T)) → (i ∈ S ↔ i ∈ T)
+    intros i iN lt
+    have iNat := nat.omega.backward at i with iN
+    by_contra nd
+    have iDiff : i ∈ tkL1avDiff(S, T)
+      apply tkL1avDiff.membership.backward
+      exact ⟨iN, nd⟩
+    have le := leastNatural.least at tkL1avDiff(S, T), i with nonempty, diffSub, iDiff
+    arith
+  have atAll := tkL1av.seq.separate_at at K, norm, π, S, T, leastNatural(tkL1avDiff(S, T)) with normed, ultrametric, piIn, positive, small, same, n0Diff
+  intro equiv
+  obtain ⟨_, cond⟩ := normCauchyEquiv.membership.forward with equiv
+  rw [fst.pair, snd.pair] at cond
+  have q := tkL1av.realPow.positive at norm(π), leastNatural(tkL1avDiff(S, T)) with positive
+  have qReal : realPow(norm(π), leastNatural(tkL1avDiff(S, T))) ∈ ℝ by typecheck
+  obtain ⟨N, NIn, close⟩ := cond with realPow(norm(π), leastNatural(tkL1avDiff(S, T))), qReal, q
+  have NNat := nat.omega.backward at N with NIn
+  have mIn : N + succ(leastNatural(tkL1avDiff(S, T))) ∈ ℕ by typecheck
+  have le1 : N ≤ N + succ(leastNatural(tkL1avDiff(S, T))) by arith
+  have le2 : succ(leastNatural(tkL1avDiff(S, T))) ≤ N + succ(leastNatural(tkL1avDiff(S, T))) by arith
+  have c := close with N + succ(leastNatural(tkL1avDiff(S, T))), mIn, le1
+  rw [(tkL1avSeq.value at K, norm, π, S, N + succ(leastNatural(tkL1avDiff(S, T))) with normed, ultrametric, piIn, mIn), (tkL1avSeq.value at K, norm, π, T, N + succ(leastNatural(tkL1avDiff(S, T))) with normed, ultrametric, piIn, mIn)] at c
+  have e := atAll with N + succ(leastNatural(tkL1avDiff(S, T))), mIn, le2
+  rw e at c
+  linarith
+
+end DigitSequences
+
+-- S ↦ the class of its digit sequence in the completion.
+defgraph tkL1avDigitClass (K norm π : Set) (S ∈ 𝒫(ℕ)) : normCompletionCarrier(K, norm) :=
+  normClass(K, norm, tkL1avSeq(K, norm, π, S))
+requires normed : NormedField(K, norm)
+requires ultrametric : NonarchimedeanNorm(K, norm)
+requires piIn : π ∈ Ring.carrier(K)
+requires small : norm(π) < realOne
+proof
+  have cauchy := tkL1av.seq.cauchy at K, norm, π, S with normed, ultrametric, piIn, small
+  have eqv := normCauchyEquiv.equivalence at K, norm with normed
+  unfold normCompletionCarrier
+  unfold normClass
+  exact quotient.contains_class with eqv, cauchy
+
+-- The completion of a nonarchimedean field with an element of norm in
+-- (0, 1) has at least 2^ℵ₀ elements.
+theorem tkL1av.completion.continuum (K norm π : Set)
+  requires normed : NormedField(K, norm)
+  requires ultrametric : NonarchimedeanNorm(K, norm)
+  requires piIn : π ∈ Ring.carrier(K)
+  requires positive : realZero < norm(π)
+  requires small : norm(π) < realOne
+  shows 𝒫(ℕ) ≼ normCompletionCarrier(K, norm)
+proof
+  have fn := tkL1avDigitClass.function at K, norm, π with normed, ultrametric, piIn, small
+  have eqv := normCauchyEquiv.equivalence at K, norm with normed
+  witness tkL1avDigitClass(K, norm, π)
+  apply Injective.of_pointwise with fn
+  intros S hS T hT same
+  rw (tkL1avDigitClass.value at K, norm, π, S with normed, ultrametric, piIn, small, hS) at same
+  rw (tkL1avDigitClass.value at K, norm, π, T with normed, ultrametric, piIn, small, hT) at same
+  unfold normClass at same
+  have cS := tkL1av.seq.cauchy at K, norm, π, S with normed, ultrametric, piIn, small
+  have cT := tkL1av.seq.cauchy at K, norm, π, T with normed, ultrametric, piIn, small
+  have rel := equivalenceClass.related_of_eq with eqv, cS, cT, same
+  unfold relates at rel
+  have SN := powerset.membership_iff.forward with hS
+  have TN := powerset.membership_iff.forward with hT
+  by_contra ne
+  have sep := tkL1av.seq.separate at K, norm, π, S, T with normed, ultrametric, piIn, positive, small, SN, TN, ne
+  exact sep with rel
+
+-- #ℚ_p ≥ 2^ℵ₀: the p-adic numbers Σ_{n ∈ S} pⁿ, S ⊆ ℕ, are distinct.
+theorem tkL1av.padic.continuum (p : Nat)
+  requires prime : Prime(p)
+  shows 𝒫(ℕ) ≼ Ring.carrier(padicField(p))
+proof
+  obtain ⟨normedQ, ultraQ⟩ := ratPadicNorm.nonarchimedean at p with prime
+  have one : (1:N) ≠ (0:N) by arith
+  have qIn := rationalClass.rational at p, 0, 1 with one
+  have qc : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+  have piIn : rationalClass(p, 0, 1) ∈ Ring.carrier(rationalRing)
+    rw qc
+    exact qIn
+  obtain ⟨rReal, rNn, _⟩ := tkH.nf.nonneg at rationalRing, ratPadicNorm(p), rationalClass(p, 0, 1) with normedQ, ultraQ, piIn
+  have np := ratPadicNorm.p at p with prime
+  have pR := realNat.real at p
+  unfold Real at pR
+  have e : realMulValue(ratPadicNorm(p)(rationalClass(p, 0, 1)), realNat(p)) =
+      (ratPadicNorm(p)(rationalClass(p, 0, 1)):R) * (realNat(p):R)
+    unfold realMulValue
+    unfold call2
+    rfl
+  rw e at np
+  have big := Prime.greater_than_one with prime
+  have lt := realNat.lt_of_lt at 1, p with big
+  have r1 := realNat.one
+  rw r1 at lt
+  have small : ratPadicNorm(p)(rationalClass(p, 0, 1)) < realOne
+    by_contra notLt
+    have ge := realLe.of_not_less at (1:R), (ratPadicNorm(p)(rationalClass(p, 0, 1)):R) with notLt
+    have p0 : (0:R) ≤ (realNat(p):R) by linarith
+    have step := realLe.mul_right_of_nonnegative at (1:R), (ratPadicNorm(p)(rationalClass(p, 0, 1)):R), (realNat(p):R) with ge, p0
+    have o : (1:R) * (realNat(p):R) = (realNat(p):R) by ring
+    rw o at step
+    linarith
+  have positive : realZero < ratPadicNorm(p)(rationalClass(p, 0, 1))
+    by_contra notPos
+    have le0 := realLe.of_not_less at (ratPadicNorm(p)(rationalClass(p, 0, 1)):R), (0:R) with notPos
+    have z : (ratPadicNorm(p)(rationalClass(p, 0, 1)):R) = (0:R) by linarith
+    rw z at np
+    have zz : (0:R) * (realNat(p):R) = (0:R) by ring
+    rw zz at np
+    linarith
+  have c := tkL1av.completion.continuum at rationalRing, ratPadicNorm(p), rationalClass(p, 0, 1) with normedQ, ultraQ, piIn, positive, small
+  have carrier : Ring.carrier(padicField(p)) = normCompletionCarrier(rationalRing, ratPadicNorm(p))
+    simp [padicField, normCompletion, Ring.mk.carrier]
+  rw carrier
+  exact c
