@@ -494,20 +494,25 @@ graph TD
 | GRH.General.Algebra.TangentNakayama | 2 | 0 | 2 |
 | GRH.General.Algebra.UfdMultiplicative | 29 | 29 | 0 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 1 | 27 |
+| GRH.General.AlgebraicCount | 27 | 27 | 0 |
 | GRH.General.Analysis.FundamentalDomain | 11 | 0 | 11 |
 | GRH.General.Analysis.HolomorphicIntegral | 10 | 0 | 10 |
 | GRH.General.Analysis.OstrowskiTaussky | 10 | 0 | 10 |
 | GRH.General.Analysis.RealComplexCast | 1 | 1 | 0 |
 | GRH.General.Analysis.ZpowSum | 8 | 0 | 8 |
+| GRH.General.ClosureCount | 6 | 6 | 0 |
 | GRH.General.ClosureTransport | 20 | 20 | 0 |
 | GRH.General.Combinatorics.Average | 7 | 0 | 7 |
 | GRH.General.Combinatorics.Behrend | 1 | 1 | 0 |
 | GRH.General.Combinatorics.BehrendSphere | 36 | 36 | 0 |
 | GRH.General.Combinatorics.IncreasingMaps | 3 | 3 | 0 |
 | GRH.General.ComplexEmbedding | 1 | 1 | 0 |
+| GRH.General.ComplexTranscendence | 4 | 4 | 0 |
+| GRH.General.ContinuumBound | 14 | 14 | 0 |
 | GRH.General.CpIndependence | 2 | 2 | 0 |
 | GRH.General.CpRoots | 4 | 4 | 0 |
 | GRH.General.CpTransport | 24 | 24 | 0 |
+| GRH.General.FractionMap | 14 | 14 | 0 |
 | GRH.General.Geometry.ConstantFunctions | 3 | 0 | 3 |
 | GRH.General.Geometry.Lefschetz | 7 | 0 | 7 |
 | GRH.General.Geometry.LocalTerms | 6 | 0 | 6 |
@@ -544,6 +549,7 @@ graph TD
 | GRH.General.LinearAlgebra.RestrictScalars | 58 | 58 | 0 |
 | GRH.General.LinearAlgebra.UnitaryDensity | 69 | 69 | 0 |
 | GRH.General.LinearAlgebra.WeightNorms | 15 | 15 | 0 |
+| GRH.General.ListCount | 26 | 26 | 0 |
 | GRH.General.Measure.CutoffUnfolding | 45 | 45 | 0 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
 | GRH.General.Measure.PiBorel | 20 | 20 | 0 |
@@ -570,12 +576,14 @@ graph TD
 | GRH.General.NumberTheory.UpsilonValues | 5 | 0 | 5 |
 | GRH.General.NumberTheory.Valuation | 12 | 1 | 11 |
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
-| GRH.General.PadicPlace | 5 | 4 | 1 |
+| GRH.General.PadicContinuum | 22 | 22 | 0 |
+| GRH.General.PadicPlace | 5 | 5 | 0 |
 | GRH.General.StageRank | 9 | 9 | 0 |
 | GRH.General.TestRingTransport | 15 | 15 | 0 |
 | GRH.General.Topology.FiniteProducts | 32 | 32 | 0 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
 | GRH.General.Topology.SecondCountable | 9 | 9 | 0 |
+| GRH.General.TranscendenceBasis | 6 | 6 | 0 |
 | GRH.GLn.Branching | 37 | 36 | 1 |
 | GRH.GLn.BranchingSpan | 48 | 48 | 0 |
 | GRH.GLn.Commutant | 11 | 11 | 0 |
@@ -690,7 +698,7 @@ graph TD
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hShift | 11 | 11 | 0 |
 | GRH.Padic.Cp.TkL2mCharpoly | 24 | 24 | 0 |
-| GRH.Padic.Numbers | 114 | 85 | 29 |
+| GRH.Padic.Numbers | 114 | 86 | 28 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
 | GRH.Padic.tkL3Roots | 4 | 4 | 0 |
 | GRH.Padic.Valuation | 148 | 135 | 13 |
@@ -890,5 +898,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22527** | **19385** | **3142** |
+| **total** | **22646** | **19506** | **3140** |
 <!-- /blueprint-status -->
