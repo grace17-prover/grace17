@@ -479,6 +479,7 @@ graph TD
 | GRH.Gamma | 229 | 229 | 0 |
 | GRH.General.Algebra.AdicRingHomExt | 26 | 9 | 17 |
 | GRH.General.Algebra.CountableModules | 11 | 11 | 0 |
+| GRH.General.Algebra.CountableSpectrum | 6 | 6 | 0 |
 | GRH.General.Algebra.EmbeddingCount | 10 | 10 | 0 |
 | GRH.General.Algebra.FaithfulChar | 28 | 28 | 0 |
 | GRH.General.Algebra.FiniteSumSwap | 6 | 6 | 0 |
@@ -539,10 +540,14 @@ graph TD
 | GRH.General.LinearAlgebra.UnitaryDensity | 69 | 69 | 0 |
 | GRH.General.LinearAlgebra.WeightNorms | 15 | 15 | 0 |
 | GRH.General.Measure.CutoffUnfolding | 45 | 45 | 0 |
+| GRH.General.Measure.DiscreteCutoff | 2 | 2 | 0 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
+| GRH.General.Measure.MapInvariant | 1 | 1 | 0 |
 | GRH.General.Measure.PiBorel | 20 | 20 | 0 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
+| GRH.General.Measure.ProductBorel | 9 | 9 | 0 |
+| GRH.General.Measure.ProductInvariant | 6 | 6 | 0 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
 | GRH.General.NumberTheory.ArithFrobenius | 36 | 36 | 0 |
 | GRH.General.NumberTheory.ClassPigeonhole | 7 | 7 | 0 |
@@ -567,7 +572,9 @@ graph TD
 | GRH.General.PadicPlace | 5 | 3 | 2 |
 | GRH.General.Topology.FiniteProducts | 32 | 32 | 0 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
+| GRH.General.Topology.MetricSecondCountable | 5 | 5 | 0 |
 | GRH.General.Topology.SecondCountable | 9 | 9 | 0 |
+| GRH.General.Topology.SecondCountableProducts | 32 | 32 | 0 |
 | GRH.GLn.Branching | 37 | 36 | 1 |
 | GRH.GLn.BranchingSpan | 48 | 48 | 0 |
 | GRH.GLn.Commutant | 11 | 11 | 0 |
@@ -801,7 +808,9 @@ graph TD
 | GRH.Proof.Seesaw.p1ahHCParam | 33 | 33 | 0 |
 | GRH.Proof.Seesaw.p1aiChosenPlaces | 3 | 3 | 0 |
 | GRH.Proof.Seesaw.p1aiNeatLevel | 13 | 13 | 0 |
-| GRH.Proof.Seesaw.RowLifts | 11 | 10 | 1 |
+| GRH.Proof.Seesaw.p1amSecondCountable | 9 | 9 | 0 |
+| GRH.Proof.Seesaw.p1anHaarBorel | 10 | 10 | 0 |
+| GRH.Proof.Seesaw.RowLifts | 6 | 5 | 1 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
 | GRH.Proof.Seesaw.tkE2LiftTyping | 12 | 12 | 0 |
@@ -813,11 +822,12 @@ graph TD
 | GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
-| GRH.Proof.Trace.GoodIdempotent | 145 | 142 | 3 |
+| GRH.Proof.Trace.GoodIdempotent | 145 | 143 | 2 |
 | GRH.Proof.Trace.LiftStandIns | 0 | 0 | 0 |
 | GRH.Proof.Trace.p1acLatticeGram | 21 | 21 | 0 |
 | GRH.Proof.Trace.p1adSpaceY | 11 | 11 | 0 |
 | GRH.Proof.Trace.p1afAlgForms | 6 | 6 | 0 |
+| GRH.Proof.Trace.p1anRatDiscrete | 20 | 20 | 0 |
 | GRH.Proof.Trace.RowHarmonics | 32 | 32 | 0 |
 | GRH.Proof.Trace.SpaceYFrames | 0 | 0 | 0 |
 | GRH.Proof.Trace.tkE2ChosenIdele | 11 | 11 | 0 |
@@ -882,5 +892,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22402** | **19236** | **3166** |
+| **total** | **22497** | **19332** | **3165** |
 <!-- /blueprint-status -->
