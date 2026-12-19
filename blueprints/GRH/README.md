@@ -823,6 +823,9 @@ graph TD
 | GRH.Proof.Seesaw.p1aiNeatLevel | 13 | 13 | 0 |
 | GRH.Proof.Seesaw.p1amSecondCountable | 9 | 9 | 0 |
 | GRH.Proof.Seesaw.p1anHaarBorel | 10 | 10 | 0 |
+| GRH.Proof.Seesaw.p1aoInfHaar | 6 | 6 | 0 |
+| GRH.Proof.Seesaw.p1aoPairHaar | 16 | 16 | 0 |
+| GRH.Proof.Seesaw.p1aoSpaceHaar | 1 | 1 | 0 |
 | GRH.Proof.Seesaw.RowLifts | 6 | 5 | 1 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
@@ -854,7 +857,7 @@ graph TD
 | GRH.Shimura.GroupSchemes | 35 | 13 | 22 |
 | GRH.Shimura.IntegralModel | 19 | 10 | 9 |
 | GRH.Shimura.Model | 28 | 20 | 8 |
-| GRH.Shimura.NeatLevel | 34 | 26 | 8 |
+| GRH.Shimura.NeatLevel | 57 | 50 | 7 |
 | GRH.Shimura.NormalGeneration | 12 | 0 | 12 |
 | GRH.Shimura.PEL | 69 | 49 | 20 |
 | GRH.Shimura.ThetaCoords | 22 | 4 | 18 |
@@ -906,5 +909,5 @@ graph TD
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Weil.Unramified.VacuumBasic | 19 | 19 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22858** | **19770** | **3088** |
+| **total** | **22904** | **19817** | **3087** |
 <!-- /blueprint-status -->
