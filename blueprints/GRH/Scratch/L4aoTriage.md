@@ -85,10 +85,14 @@ l4ae.theta.nonzero_invariant, uses it at u = w and is unchanged.
   from GRH.Weil.Fock, unused there; proved, audited: no sorry, choice-free),
   with l4ao.sum2.*, l4ao.complexSum.member, l4ao.holCoordValue.cases.
 
+- GRH.Weil.Construction2: spaceTheta.heis proved (θ(ϱ(z)ϱ(y)f) =
+  β(z, y)θ(ϱ(z + y)f), from l4af.heisOp.cocycle and the linearity of θ; it
+  cites vacuumFn.vacuum, already on the path).
+
 Admitted theorems closed in L4 this pass (all off the New.grh path):
 modelInner.heisOp, modelInner.eq_zero_of_self, modelSet.submodule,
-modelEval.continuous, realVac.beta_mul (Construction 39 → 35 admitted,
-Fock 24 → 23). Moves (statements unchanged, no users): modelSet.submodule
+modelEval.continuous, realVac.beta_mul, spaceTheta.heis (Construction
+39 → 35 admitted, Construction2 15 → 14, Fock 24 → 23). Moves (statements unchanged, no users): modelSet.submodule
 and modelEval.continuous (Construction → ModelSubmodule / ModelNormed),
 realVac.beta_mul (Fock → Fock.RealVacBeta).
 
