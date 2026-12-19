@@ -483,12 +483,10 @@ graph TD
 | GRH.General.Algebra.FaithfulChar | 28 | 28 | 0 |
 | GRH.General.Algebra.FiniteSumSwap | 6 | 6 | 0 |
 | GRH.General.Algebra.FittingDuality | 30 | 0 | 30 |
-| GRH.General.Algebra.FrobeniusFixed | 11 | 11 | 0 |
 | GRH.General.Algebra.GeneralisedIndex | 13 | 2 | 11 |
 | GRH.General.Algebra.InertResidue | 6 | 5 | 1 |
 | GRH.General.Algebra.IntegralTrace | 6 | 6 | 0 |
 | GRH.General.Algebra.IntValued | 1 | 0 | 1 |
-| GRH.General.Algebra.IntValuedLaws | 9 | 9 | 0 |
 | GRH.General.Algebra.PolyReduction | 8 | 8 | 0 |
 | GRH.General.Algebra.QuotientIsomorphism | 1 | 1 | 0 |
 | GRH.General.Algebra.RingActions | 16 | 4 | 12 |
@@ -523,7 +521,6 @@ graph TD
 | GRH.General.Groups.ValuationPair | 22 | 1 | 21 |
 | GRH.General.Groups.VirtualCharacters | 155 | 144 | 11 |
 | GRH.General.LinearAlgebra.AdelicRingDefs | 37 | 20 | 17 |
-| GRH.General.LinearAlgebra.BlockCharpoly | 6 | 6 | 0 |
 | GRH.General.LinearAlgebra.BlockDeterminant | 96 | 96 | 0 |
 | GRH.General.LinearAlgebra.CharpolyTrace | 32 | 32 | 0 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
@@ -534,7 +531,6 @@ graph TD
 | GRH.General.LinearAlgebra.FiniteFieldModules | 3 | 3 | 0 |
 | GRH.General.LinearAlgebra.HaarUnique | 45 | 8 | 37 |
 | GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
-| GRH.General.LinearAlgebra.InvariantCharpoly | 15 | 15 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
 | GRH.General.LinearAlgebra.PairBasis | 10 | 10 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
@@ -605,25 +601,24 @@ graph TD
 | GRH.Linear.Exterior | 187 | 181 | 6 |
 | GRH.Linear.Modules | 315 | 315 | 0 |
 | GRH.Linear.Tensor | 214 | 206 | 8 |
-| GRH.LocalGL.BrauerFrobenius | 15 | 15 | 0 |
 | GRH.LocalGL.Concentrated | 2 | 2 | 0 |
 | GRH.LocalGL.Cuspidal | 45 | 38 | 7 |
-| GRH.LocalGL.Green | 44 | 40 | 4 |
+| GRH.LocalGL.Green | 19 | 7 | 12 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
-| GRH.LocalGL.Hall | 41 | 40 | 1 |
+| GRH.LocalGL.Hall | 41 | 39 | 2 |
 | GRH.LocalGL.HallBlocks | 20 | 20 | 0 |
 | GRH.LocalGL.HallComm | 12 | 12 | 0 |
 | GRH.LocalGL.HallFlags | 17 | 17 | 0 |
 | GRH.LocalGL.HallMoebius | 18 | 18 | 0 |
 | GRH.LocalGL.HallRing | 27 | 27 | 0 |
-| GRH.LocalGL.Iwahori | 19 | 3 | 16 |
+| GRH.LocalGL.Iwahori | 18 | 0 | 18 |
 | GRH.LocalGL.LabelCharExistence | 17 | 17 | 0 |
 | GRH.LocalGL.LabelIdempotents | 3 | 3 | 0 |
 | GRH.LocalGL.Labels | 29 | 14 | 15 |
 | GRH.LocalGL.Mackey | 58 | 58 | 0 |
 | GRH.LocalGL.PadicGL | 3 | 0 | 3 |
 | GRH.LocalGL.Reciprocity | 76 | 76 | 0 |
-| GRH.LocalGL.Shintani | 47 | 33 | 14 |
+| GRH.LocalGL.Shintani | 22 | 0 | 22 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
 | GRH.Log | 108 | 108 | 0 |
 | GRH.LSeries.Completed | 101 | 79 | 22 |
@@ -709,6 +704,9 @@ graph TD
 | GRH.Proof.Columns.TkL2ahIntegral | 6 | 6 | 0 |
 | GRH.Proof.Columns.TkL2aoRestrict | 53 | 53 | 0 |
 | GRH.Proof.Columns.TkL2apChain | 5 | 3 | 2 |
+| GRH.Proof.Columns.TkL2aqIndex | 38 | 38 | 0 |
+| GRH.Proof.Columns.TkL2arServed | 9 | 9 | 0 |
+| GRH.Proof.Columns.TkL2arTops | 13 | 13 | 0 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
 | GRH.Proof.Curve.ConjugateGenerator | 9 | 7 | 2 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
@@ -887,5 +885,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22509** | **19362** | **3147** |
+| **total** | **22462** | **19296** | **3166** |
 <!-- /blueprint-status -->
