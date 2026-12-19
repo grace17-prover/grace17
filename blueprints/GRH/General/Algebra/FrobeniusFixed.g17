@@ -1,0 +1,793 @@
+-- The fixed points of the Frobenius powers on the roots of an irreducible
+-- polynomial over a finite field: for a root x of an irreducible P over
+-- the finite field k with q elements, x^(q^m) = x iff deg P ∣ m. The
+-- subextension k(x) has degree deg P, its relative Frobenius has order
+-- [k(x) : k], and an automorphism fixing the generator x is the identity.
+-- Source: Mathlib, FiniteField.root_pow_card_pow_eq_self_iff (through
+-- IntermediateField.adjoin.finrank and FiniteField.frobeniusAlgEquiv);
+-- grh-compact/src/Lib/LocalGL/Green/FrobeniusOrbits.lean uses it as
+-- root_pow_card_pow_eq_self_iff.
+-- Part of the GRH blueprint (layer 2, Lib/General).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Algebra.FrobeniusFixed
+import GRH.General.Algebra.EmbeddingCount
+
+section FrobeniusFixed
+
+-- Section: Helpers
+-- Powers in a subextension are the powers in the big field.
+theorem p2ai.sub_pow (E F y : Set) (n : Nat)
+  requires extension : FieldExtension(E)
+  requires intermediate : IntermediateField(E, F)
+  requires point : y ∈ F
+  shows Ring.pow(Algebra.ring(subextension(E, F)), y, n) = Ring.pow(Algebra.ring(E), y, n)
+proof
+  have ext0 := extension
+  obtain ⟨_, _, ringField⟩ := ext0
+  have commL := Field.to_comm_ring with ringField
+  have ringL := CommRing.to_ring with commL
+  obtain ⟨subExt, _⟩ := IntermediateField.subextension_field at E, F with extension, intermediate
+  have sub0 := subExt
+  obtain ⟨_, _, subField⟩ := sub0
+  have commS := Field.to_comm_ring with subField
+  have ringS := CommRing.to_ring with commS
+  have subRingEq := tkJ.sub_ring at E, F
+  have mem := (tkJ.intermediate_member at E, F).backward with intermediate
+  simp [intermediateFields] at mem
+  have bounded : F ⊆ Ring.carrier(Algebra.ring(E))
+    obtain ⟨pw, _⟩ := mem
+    have sub := powerset.membership_iff.forward with pw
+    unfold algebraCarrier at sub
+    exact sub
+  have yS : y ∈ Ring.carrier(Algebra.ring(subextension(E, F)))
+    rw [subRingEq, subringRing.carrierOf]
+    exact point
+  have yL := bounded with y, point
+  have ringParts := CommRing.parts with commL
+  have mulMagma : IsMagma(Ring.carrier(Algebra.ring(E)), Ring.mul(Algebra.ring(E))) by
+    simp [IsCommRing, IsRing, IsMonoid, IsSemigroup]
+  induction n
+  | zero =>
+    rw [(Ring.pow_zero at Algebra.ring(subextension(E, F)), y with ringS, yS),
+      (Ring.pow_zero at Algebra.ring(E), y with ringL, yL), subRingEq]
+    simp [subringRing, Ring.mk.one]
+  | succ(k) using ih =>
+    have same : succ(k) = k + 1 by arith
+    rw same
+    rw [(Ring.pow_succ at Algebra.ring(subextension(E, F)), y, k with ringS, yS),
+      (Ring.pow_succ at Algebra.ring(E), y, k with ringL, yL), ih]
+    have pF := tkL1ab.intermediate.pow_mem at E, F, y, k with intermediate, point
+    rw subRingEq
+    have mulOf : Ring.mul(subringRing(Algebra.ring(E), F)) = restrict(Ring.mul(Algebra.ring(E)), F × F)
+      simp [subringRing, Ring.mk.mul]
+    rw mulOf
+    exact restrictBinary.value_on_subset with mulMagma, bounded, pF, point
+
+-- x generates k(x) over k (IntermediateField.adjoin_simple_adjoin_simple).
+theorem p2ai.adjoin.generator (A x : Set)
+  requires extension : FieldExtension(A)
+  requires point : x ∈ algebraCarrier(A)
+  shows fieldAdjoin(subextension(A, fieldAdjoin(A, {x})), {x}) =
+    algebraCarrier(subextension(A, fieldAdjoin(A, {x})))
+proof
+  have single : {x} ⊆ algebraCarrier(A)
+    intros w wIn
+    rw singleton.membership at wIn
+    rw wIn
+    exact point
+  have inter := fieldAdjoin.intermediate at A, {x} with extension, single
+  have carS : algebraCarrier(subextension(A, fieldAdjoin(A, {x}))) = fieldAdjoin(A, {x})
+    unfold algebraCarrier
+    rw [tkJ.sub_ring, subringRing.carrierOf]
+  apply extensionality
+  intros v
+  constructor
+  . intro vIn
+    exact tkJ.adjoin_bounded at subextension(A, fieldAdjoin(A, {x})), {x} with v, vIn
+  . intro vIn
+    apply tkJ.adjoin_intro with vIn
+    intros G interG sG
+    have interA := tkL1ac.intermediate.of_subextension at A, fieldAdjoin(A, {x}), G with inter,
+      interG
+    have le := (fieldAdjoin.le_iff at A, {x}, G with extension, single, interA).backward with sG
+    rw carS at vIn
+    exact le with v, vIn
+
+-- A root x of an irreducible P over a field is integral, and its minimal
+-- polynomial has the degree of P (minpoly.eq_of_irreducible).
+theorem p2ai.root.minpoly_degree (E P x : Set)
+  requires extension : FieldExtension(E)
+  requires irreducible : RingIrreducible(polynomialRing(Algebra.base(E), {0}), P)
+  requires root : x ∈ polyAlgebraRootSet(E, P)
+  shows IntegralElement(E, x) ∧
+    polyNatDegree(Algebra.base(E), minpoly(E, x)) = polyNatDegree(Algebra.base(E), P)
+proof
+  have ext0 := extension
+  obtain ⟨algebra, baseField, _⟩ := ext0
+  have comm := Field.to_comm_ring with baseField
+  have polys := polynomialRing.comm_ring at Algebra.base(E), {0} with comm
+  have dom := Field.domain at Algebra.base(E) with baseField
+  have pid := tkJ.gal_poly_pid at Algebra.base(E) with baseField
+  have pid0 := pid
+  obtain ⟨polyDomain, _⟩ := pid0
+  have pNz := RingIrreducible.ne_zero at polynomialRing(Algebra.base(E), {0}), P with polyDomain, irreducible
+  have irr0 := irreducible
+  obtain ⟨pIn, _, split⟩ := irr0
+  have rootCopy := root
+  simp [polyAlgebraRootSet] at rootCopy
+  obtain ⟨xIn, pRoot⟩ := rootCopy
+  have pU : P ∈ uniPolys(Algebra.base(E))
+    unfold uniPolys
+    exact pIn
+  -- x is integral: a root of the monic c P
+  obtain ⟨c, cIn, monic, _⟩ := tkJ.gal_monic_rescale at Algebra.base(E), P with baseField, pU, pNz
+  have cU := polyC.mem at Algebra.base(E), c with comm, polys
+  have cPU : polyC(Algebra.base(E), c) ∈ uniPolys(Algebra.base(E))
+    unfold uniPolys
+    exact cU
+  have integral : IntegralElement(E, x)
+    unfold IntegralElement
+    refine ⟨algebra, xIn, call2(Ring.mul(polynomialRing(Algebra.base(E), {0})), polyC(Algebra.base(E), c), P), monic, ?_⟩
+    rw (tkJ.gal_aeval_mul at E, x, polyC(Algebra.base(E), c), P with algebra, xIn, cPU, pU)
+    rw pRoot
+    have cxIn := tkJ.gal_aeval_mem at E, x, polyC(Algebra.base(E), c) with algebra, xIn, cPU
+    have ringL := Algebra.comm_ring at E with algebra
+    have ringR := CommRing.to_ring with ringL
+    have parts := Ring.parts with ringR
+    exact IsRing.mul_zero with parts, cxIn
+  refine ⟨integral, ?_⟩
+  -- P = minpoly h with h a unit
+  have dvd := (minpoly.dvd_iff at E, x, P with extension, integral, pU).forward with pRoot
+  obtain ⟨mIn, _, h, hIn, pEq⟩ := dvd
+  have notUnit := tkJ.gal_minpoly_not_unit at E, x with extension, integral
+  have units := split with minpoly(E, x), mIn, h, hIn, pEq
+  have hUnit : RingUnit(polynomialRing(Algebra.base(E), {0}), h)
+    cases units with mu | hu
+    . exfalso
+      exact notUnit with mu
+    . exact hu
+  obtain ⟨_, _, _, mNz⟩ := minpoly.spec at E, x with extension, integral
+  have ringP := CommRing.to_ring with polys
+  have partsP := Ring.parts with ringP
+  have polyDomain0 := polyDomain
+  obtain ⟨_, nontrivialP, _⟩ := polyDomain0
+  have hNz : h ≠ Ring.zero(polynomialRing(Algebra.base(E), {0}))
+    intro hz
+    rw hz at pEq
+    rw (IsRing.mul_zero with partsP, mIn) at pEq
+    exact pNz with pEq
+  have hUnit0 := hUnit
+  obtain ⟨_, h2, h2In, hh2, _⟩ := hUnit0
+  have h2Nz : h2 ≠ Ring.zero(polynomialRing(Algebra.base(E), {0}))
+    intro hz
+    rw hz at hh2
+    rw (IsRing.mul_zero with partsP, hIn) at hh2
+    exact nontrivialP with hh2
+  have degMul := polyNatDegree.mul at Algebra.base(E), minpoly(E, x), h with comm, polys, dom, mNz, hNz
+  have degUnit := polyNatDegree.mul at Algebra.base(E), h, h2 with comm, polys, dom, hNz, h2Nz
+  rw hh2 at degUnit
+  rw (uni.one_eq at Algebra.base(E) with comm, polys) at degUnit
+  rw (polyNatDegree.C at Algebra.base(E), Ring.one(Algebra.base(E)) with comm, polys) at degUnit
+  rw ← pEq at degMul
+  have dhNat : Nat(polyNatDegree(Algebra.base(E), h)) by typecheck
+  have dh2Nat : Nat(polyNatDegree(Algebra.base(E), h2)) by typecheck
+  have dmNat : Nat(polyNatDegree(Algebra.base(E), minpoly(E, x))) by typecheck
+  arith
+
+-- The minimal polynomial of an integral element has positive degree.
+theorem p2ai.minpoly.degree_ne_zero (E x : Set)
+  requires extension : FieldExtension(E)
+  requires integral : IntegralElement(E, x)
+  shows polyNatDegree(Algebra.base(E), minpoly(E, x)) ≠ 0
+proof
+  obtain ⟨mIn, _, _, nonzero⟩ := minpoly.spec at E, x with extension, integral
+  have ext0 := extension
+  obtain ⟨_, baseField, _⟩ := ext0
+  intro zero
+  have mIn0 : minpoly(E, x) ∈ Ring.carrier(polynomialRing(Algebra.base(E), {0}))
+    unfold uniPolys at mIn
+    exact mIn
+  have unit := tkJ.gal_const_unit at Algebra.base(E), minpoly(E, x) with baseField, mIn0, nonzero,
+    zero
+  exact (tkJ.gal_minpoly_not_unit at E, x with extension, integral) with unit
+
+-- A finite extension of a finite field is a finite field.
+theorem p2ai.finite_top (E : Set)
+  requires finiteExt : FiniteExtension(E)
+  requires finiteBase : FiniteField(Algebra.base(E))
+  shows FiniteField(Algebra.ring(E))
+proof
+  have fe := finiteExt
+  obtain ⟨extension, fd⟩ := fe
+  have ext0 := extension
+  obtain ⟨algebra, _, ringField⟩ := ext0
+  obtain ⟨_, fg⟩ := fd
+  have fa : FiniteAlgebra(E)
+    unfold FiniteAlgebra
+    exact ⟨algebra, fg⟩
+  have fin := FiniteAlgebra.finite_carrier at E with algebra, fa, finiteBase.right
+  unfold FiniteField
+  refine ⟨ringField, ?_⟩
+  unfold algebraCarrier at fin
+  exact fin
+
+-- Section: The fixed points
+-- FiniteField.root_pow_card_pow_eq_self_iff: for a root x of an
+-- irreducible P over the finite field k with q elements, x^(q^m) = x iff
+-- deg P ∣ m.
+theorem p2ai.frobenius.fixed_iff_dvd (E P x m : Set)
+  requires extension : FieldExtension(E)
+  requires finite : FiniteField(Algebra.base(E))
+  requires irreducible : RingIrreducible(polynomialRing(Algebra.base(E), {0}), P)
+  requires root : x ∈ polyAlgebraRootSet(E, P)
+  requires hm : m ∈ ℕ
+  shows Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), m)) = x ↔
+    polyNatDegree(Algebra.base(E), P) ∣ m
+proof
+  obtain ⟨integral, degEq⟩ := p2ai.root.minpoly_degree at E, P, x with extension, irreducible,
+    root
+  have dPos := p2ai.minpoly.degree_ne_zero at E, x with extension, integral
+  rw degEq at dPos
+  have rootCopy := root
+  simp [polyAlgebraRootSet] at rootCopy
+  obtain ⟨xIn, _⟩ := rootCopy
+  have single : {x} ⊆ algebraCarrier(E)
+    intros w wIn
+    rw singleton.membership at wIn
+    rw wIn
+    exact xIn
+  have inter := fieldAdjoin.intermediate at E, {x} with extension, single
+  have xF : x ∈ fieldAdjoin(E, {x})
+    have sub := fieldAdjoin.subset_adjoin at E, {x} with extension, single
+    exact sub with x, (singleton.self at x)
+  obtain ⟨subExt, _⟩ := IntermediateField.subextension_field at E, fieldAdjoin(E, {x}) with
+    extension, inter
+  obtain ⟨finExt, degF⟩ := fieldAdjoin.simple_finite at E, x with extension, integral
+  have baseEq := tkJ.sub_base at E, fieldAdjoin(E, {x})
+  have carEq := tkJ.sub_carrier at E, fieldAdjoin(E, {x})
+  have finBase2 : FiniteField(Algebra.base(subextension(E, fieldAdjoin(E, {x}))))
+    rw baseEq
+    exact finite
+  have finTop2 := p2ai.finite_top at subextension(E, fieldAdjoin(E, {x})) with finExt, finBase2
+  obtain ⟨frobAut, frobD, frobNe⟩ := relativeFrobenius.automorphism at subextension(E, fieldAdjoin(E, {x})) with subExt,
+    finBase2, finTop2
+  have group := galoisGroup.group at subextension(E, fieldAdjoin(E, {x})) with subExt
+  have frobG : relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))) ∈ Group.carrier(galoisGroup(subextension(E, fieldAdjoin(E, {x}))))
+    have carrierG : Group.carrier(galoisGroup(subextension(E, fieldAdjoin(E, {x})))) = algebraAutomorphisms(subextension(E, fieldAdjoin(E, {x})))
+      simp [galoisGroup, Group.mk.carrier]
+    rw carrierG
+    exact frobAut
+  have dNat := tkJ.degree_nat at subextension(E, fieldAdjoin(E, {x})) with subExt, finExt
+  rw [degF, degEq] at dNat
+  rw [degF, degEq] at frobD
+  rw [degF, degEq] at frobNe
+  have xS : x ∈ algebraCarrier(subextension(E, fieldAdjoin(E, {x})))
+    rw carEq
+    exact xF
+  -- the power σ^i of the relative Frobenius σ is y ↦ y^(q^i) on k(x)
+  have act : ∀ i ∈ ℕ, groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), i)(x) = Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), i))
+    intros i hi
+    obtain ⟨_, values⟩ := tkJ.relFrob.pow at subextension(E, fieldAdjoin(E, {x})), i with subExt, finBase2, finTop2
+    rw (values with x, xS)
+    rw baseEq
+    exact p2ai.sub_pow at E, fieldAdjoin(E, {x}), x, pow(cardinality(Ring.carrier(Algebra.base(E))), i) with extension, inter, xF
+  -- σ^(d s) is the identity
+  have periodic : ∀ s ∈ ℕ, groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mul(polyNatDegree(Algebra.base(E), P), s)) = Group.one(galoisGroup(subextension(E, fieldAdjoin(E, {x}))))
+    intros s hs
+    have sNat : Nat(s) by typecheck
+    rw (pow_mul at galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), polyNatDegree(Algebra.base(E), P), s with group, frobG, dNat, sNat)
+    rw frobD
+    exact one_pow at galoisGroup(subextension(E, fieldAdjoin(E, {x}))), s with group
+  constructor
+  . intro fixed
+    have mNat : Nat(m) by typecheck
+    obtain ⟨qNat, mEq, rLt⟩ := quotientNat.division at m, polyNatDegree(Algebra.base(E), P) with dPos
+    have rNat : Nat(mod(m, polyNatDegree(Algebra.base(E), P))) by typecheck
+    have qIn : quotientNat(m, polyNatDegree(Algebra.base(E), P)) ∈ ℕ by typecheck
+    have rIn : mod(m, polyNatDegree(Algebra.base(E), P)) ∈ ℕ by typecheck
+    have carrierG : Group.carrier(galoisGroup(subextension(E, fieldAdjoin(E, {x})))) = algebraAutomorphisms(subextension(E, fieldAdjoin(E, {x})))
+      simp [galoisGroup, Group.mk.carrier]
+    have powG := Group.pow_mem at galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P)) with group, frobG, rNat
+    -- σ^m = σ^(d q) σ^r = σ^r
+    have eqm : groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), m) = groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P)))
+      have t1 : groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), add(mul(polyNatDegree(Algebra.base(E), P), quotientNat(m, polyNatDegree(Algebra.base(E), P))), mod(m, polyNatDegree(Algebra.base(E), P)))) = groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P)))
+        have dq : Nat(mul(polyNatDegree(Algebra.base(E), P), quotientNat(m, polyNatDegree(Algebra.base(E), P)))) by typecheck
+        rw (pow_add at galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mul(polyNatDegree(Algebra.base(E), P), quotientNat(m, polyNatDegree(Algebra.base(E), P))), mod(m, polyNatDegree(Algebra.base(E), P)) with group, frobG, dq, rNat)
+        rw (periodic with quotientNat(m, polyNatDegree(Algebra.base(E), P)), qIn)
+        exact one_mul at galoisGroup(subextension(E, fieldAdjoin(E, {x}))), groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P))) with group, powG
+      rw ← mEq at t1
+      exact t1
+    have fixR : groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P)))(x) = x
+      rw ← eqm
+      rw (act with m, hm)
+      exact fixed
+    -- an automorphism of k(x) fixing x is the identity
+    have rAut : groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P))) ∈ algebraAutomorphisms(subextension(E, fieldAdjoin(E, {x})))
+      rw ← carrierG
+      exact powG
+    have oneAut : Group.one(galoisGroup(subextension(E, fieldAdjoin(E, {x})))) ∈ algebraAutomorphisms(subextension(E, fieldAdjoin(E, {x})))
+      rw ← carrierG
+      typecheck
+    have hSub : {groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P)))} ⊆ algebraAutomorphisms(subextension(E, fieldAdjoin(E, {x})))
+      intros w wIn
+      rw singleton.membership at wIn
+      rw wIn
+      exact rAut
+    have interFix := fixedField.intermediate at subextension(E, fieldAdjoin(E, {x})), {groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P)))} with subExt, hSub
+    have singleS : {x} ⊆ algebraCarrier(subextension(E, fieldAdjoin(E, {x})))
+      intros w wIn
+      rw singleton.membership at wIn
+      rw wIn
+      exact xS
+    have xFix : {x} ⊆ fixedField(subextension(E, fieldAdjoin(E, {x})), {groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P)))})
+      intros w wIn
+      rw singleton.membership at wIn
+      rw wIn
+      simp [fixedField]
+    have le := (fieldAdjoin.le_iff at subextension(E, fieldAdjoin(E, {x})), {x}, fixedField(subextension(E, fieldAdjoin(E, {x})), {groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P)))}) with
+      subExt, singleS, interFix).backward with xFix
+    rw (p2ai.adjoin.generator at E, x with extension, xIn) at le
+    have oneR : groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P))) = Group.one(galoisGroup(subextension(E, fieldAdjoin(E, {x}))))
+      apply galoisGroup.ext at subextension(E, fieldAdjoin(E, {x})), groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P))), Group.one(galoisGroup(subextension(E, fieldAdjoin(E, {x})))) with subExt, rAut,
+        oneAut
+      intros y hy
+      have yFix := le with y, hy
+      simp [fixedField] at yFix
+      obtain ⟨_, all⟩ := yFix
+      rw (galoisGroup.one_apply at subextension(E, fieldAdjoin(E, {x})), y with subExt, hy)
+      exact all with groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P))), (singleton.self at groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), mod(m, polyNatDegree(Algebra.base(E), P))))
+    by_cases r0 : mod(m, polyNatDegree(Algebra.base(E), P)) = 0
+    . unfold Divides
+      refine ⟨quotientNat(m, polyNatDegree(Algebra.base(E), P)), qNat, ?_⟩
+      rw r0 at mEq
+      arith
+    . exfalso
+      have rPos : 0 < mod(m, polyNatDegree(Algebra.base(E), P)) by arith
+      exact (frobNe with mod(m, polyNatDegree(Algebra.base(E), P)), rIn, rPos, rLt) with oneR
+  . intro dvd
+    obtain ⟨s, sNat, mEq⟩ := dvd
+    rw ← (act with m, hm)
+    rw ← mEq
+    rw (periodic with s, sNat)
+    exact galoisGroup.one_apply at subextension(E, fieldAdjoin(E, {x})), x with subExt, xS
+
+-- Section: The roots
+-- The Frobenius orbit x, x^q, …, x^(q^(d−1)) of x.
+def p2aiFrobOrbit (E x d : Set) : Set :=
+  { Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), i)) | i ∈ d }
+
+-- The q^i-th powers of a root of P are roots of P (the Frobenius of k(x)
+-- fixes the coefficients).
+theorem p2ai.frobenius.root_pow (E P x i : Set)
+  requires extension : FieldExtension(E)
+  requires finite : FiniteField(Algebra.base(E))
+  requires irreducible : RingIrreducible(polynomialRing(Algebra.base(E), {0}), P)
+  requires root : x ∈ polyAlgebraRootSet(E, P)
+  requires hi : i ∈ ℕ
+  shows Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), i)) ∈ polyAlgebraRootSet(E, P)
+proof
+  obtain ⟨integral, _⟩ := p2ai.root.minpoly_degree at E, P, x with extension, irreducible, root
+  have irr0 := irreducible
+  obtain ⟨pIn, _, _⟩ := irr0
+  have rootCopy := root
+  simp [polyAlgebraRootSet] at rootCopy
+  obtain ⟨xIn, pRoot⟩ := rootCopy
+  have single : {x} ⊆ algebraCarrier(E)
+    intros w wIn
+    rw singleton.membership at wIn
+    rw wIn
+    exact xIn
+  have inter := fieldAdjoin.intermediate at E, {x} with extension, single
+  have xF : x ∈ fieldAdjoin(E, {x})
+    have sub := fieldAdjoin.subset_adjoin at E, {x} with extension, single
+    exact sub with x, (singleton.self at x)
+  obtain ⟨subExt, _⟩ := IntermediateField.subextension_field at E, fieldAdjoin(E, {x}) with
+    extension, inter
+  obtain ⟨finExt, _⟩ := fieldAdjoin.simple_finite at E, x with extension, integral
+  have baseEq := tkJ.sub_base at E, fieldAdjoin(E, {x})
+  have carEq := tkJ.sub_carrier at E, fieldAdjoin(E, {x})
+  have finBase2 : FiniteField(Algebra.base(subextension(E, fieldAdjoin(E, {x}))))
+    rw baseEq
+    exact finite
+  have finTop2 := p2ai.finite_top at subextension(E, fieldAdjoin(E, {x})) with finExt, finBase2
+  have frobAut := tkJ.relFrob.mem at subextension(E, fieldAdjoin(E, {x})) with subExt, finBase2, finTop2
+  have group := galoisGroup.group at subextension(E, fieldAdjoin(E, {x})) with subExt
+  have carrierG : Group.carrier(galoisGroup(subextension(E, fieldAdjoin(E, {x})))) = algebraAutomorphisms(subextension(E, fieldAdjoin(E, {x})))
+    simp [galoisGroup, Group.mk.carrier]
+  have frobG : relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))) ∈ Group.carrier(galoisGroup(subextension(E, fieldAdjoin(E, {x}))))
+    rw carrierG
+    exact frobAut
+  have iNat : Nat(i) by typecheck
+  have powG := Group.pow_mem at galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), i with group, frobG, iNat
+  rw carrierG at powG
+  have xS : x ∈ algebraCarrier(subextension(E, fieldAdjoin(E, {x})))
+    rw carEq
+    exact xF
+  obtain ⟨_, values⟩ := tkJ.relFrob.pow at subextension(E, fieldAdjoin(E, {x})), i with subExt, finBase2, finTop2
+  have value := values with x, xS
+  rw baseEq at value
+  rw (p2ai.sub_pow at E, fieldAdjoin(E, {x}), x, pow(cardinality(Ring.carrier(Algebra.base(E))), i) with extension, inter, xF) at value
+  -- σ^i is a k-algebra map of k(x), so it sends the root x of P to a root
+  have powAut := powG
+  simp [algebraAutomorphisms] at powAut
+  obtain ⟨_, iso⟩ := powAut
+  obtain ⟨hom, _⟩ := iso
+  have pIn2 : P ∈ Ring.carrier(polynomialRing(Algebra.base(subextension(E, fieldAdjoin(E, {x}))), {0}))
+    rw baseEq
+    exact pIn
+  have pU : P ∈ uniPolys(Algebra.base(E))
+    unfold uniPolys
+    exact pIn
+  have mapped := polyAeval.algebra_hom_apply at subextension(E, fieldAdjoin(E, {x})), subextension(E, fieldAdjoin(E, {x})), groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), i), x, P with
+    (IntermediateField.subextension_field at E, fieldAdjoin(E, {x}) with extension, inter).left.left,
+    hom, xS, pIn2
+  rw (tkJ.sub_aeval at E, fieldAdjoin(E, {x}), x, P with extension, inter, xF, pU) at mapped
+  rw pRoot at mapped
+  have zeroEq : Ring.zero(Algebra.ring(subextension(E, fieldAdjoin(E, {x})))) = Ring.zero(Algebra.ring(E))
+    rw tkJ.sub_ring
+    simp [subringRing, Ring.mk.zero]
+  have ringHom := AlgebraHom.ring_hom at groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), i), subextension(E, fieldAdjoin(E, {x})), subextension(E, fieldAdjoin(E, {x})) with hom
+  have mapZero := RingHom.map_zero at groupPow(galoisGroup(subextension(E, fieldAdjoin(E, {x}))), relativeFrobenius(subextension(E, fieldAdjoin(E, {x}))), i), Algebra.ring(subextension(E, fieldAdjoin(E, {x}))),
+    Algebra.ring(subextension(E, fieldAdjoin(E, {x}))) with ringHom
+  rw zeroEq at mapZero
+  rw [mapZero, value] at mapped
+  have yF := tkL1ab.intermediate.pow_mem at E, fieldAdjoin(E, {x}), x, pow(cardinality(Ring.carrier(Algebra.base(E))), i) with inter, xF
+  rw (tkJ.sub_aeval at E, fieldAdjoin(E, {x}), Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), i)), P with
+    extension, inter, yF, pU) at mapped
+  have mem := (tkJ.intermediate_member at E, fieldAdjoin(E, {x})).backward with inter
+  simp [intermediateFields] at mem
+  obtain ⟨pw, _⟩ := mem
+  have sub := powerset.membership_iff.forward with pw
+  simp [polyAlgebraRootSet]
+
+-- The q^i-th powers of x, i < deg P, are distinct.
+theorem p2ai.frobenius.orbit_injective (E P x : Set)
+  requires extension : FieldExtension(E)
+  requires finite : FiniteField(Algebra.base(E))
+  requires irreducible : RingIrreducible(polynomialRing(Algebra.base(E), {0}), P)
+  requires root : x ∈ polyAlgebraRootSet(E, P)
+  shows ∀ i ∈ polyNatDegree(Algebra.base(E), P), ∀ j ∈ polyNatDegree(Algebra.base(E), P),
+    Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), i)) = Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), j)) → i = j
+proof
+  have ext0 := extension
+  obtain ⟨algebra, _, ringField⟩ := ext0
+  have commL := Field.to_comm_ring with ringField
+  have ringL := CommRing.to_ring with commL
+  have rootCopy := root
+  simp [polyAlgebraRootSet] at rootCopy
+  obtain ⟨xIn, _⟩ := rootCopy
+  have xL : x ∈ Ring.carrier(Algebra.ring(E))
+    unfold algebraCarrier at xIn
+    exact xIn
+  have qNat : Nat(cardinality(Ring.carrier(Algebra.base(E)))) by typecheck
+  have irr0 := irreducible
+  obtain ⟨pIn, _, _⟩ := irr0
+  have ext1 := extension
+  obtain ⟨_, baseField, _⟩ := ext1
+  have commK := Field.to_comm_ring with baseField
+  have sel := polyNatDegree.selected at Algebra.base(E), P with commK, pIn
+  have dN := sel.left
+  have dNat := nat.omega.backward with dN
+  have never : ∀ a ∈ ℕ, ∀ b ∈ ℕ, (a:N) < b → (b:N) < polyNatDegree(Algebra.base(E), P) →
+      Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), a)) = Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), b)) → a = b
+    intros a ha b hb ab bd same
+    have aNat : Nat(a) by typecheck
+    have bNat : Nat(b) by typecheck
+    have gapIn : sub(b, a) ∈ ℕ by typecheck
+    have yRoot := p2ai.frobenius.root_pow at E, P, x, a with extension, finite, irreducible, root, ha
+    have abLe : (a:N) ≤ b by arith
+    have split := sub.add_cancel_left at b, a with abLe
+    have qa : Nat(pow(cardinality(Ring.carrier(Algebra.base(E))), a)) by typecheck
+    have qg : Nat(pow(cardinality(Ring.carrier(Algebra.base(E))), sub(b, a))) by typecheck
+    have back : Ring.pow(Algebra.ring(E), Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), a)),
+        pow(cardinality(Ring.carrier(Algebra.base(E))), sub(b, a))) = Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), a))
+      rw ← (Ring.pow_mul at Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), a), pow(cardinality(Ring.carrier(Algebra.base(E))), sub(b, a)) with ringL, xL, qa,
+        qg)
+      rw ← (pow.add at cardinality(Ring.carrier(Algebra.base(E))), sub(b, a), a with qNat, gapIn, aNat)
+      rw split
+      rw same
+    have dvd := (p2ai.frobenius.fixed_iff_dvd at E, P, Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), a)),
+      sub(b, a) with extension, finite, irreducible, yRoot, gapIn).forward with back
+    obtain ⟨k, kNat, kEq⟩ := dvd
+    by_cases k0 : k = 0
+    . rw k0 at kEq
+      arith
+    . have k1 : (1:N) ≤ k by arith
+      have big : (polyNatDegree(Algebra.base(E), P):N) ≤ mul(polyNatDegree(Algebra.base(E), P), k)
+        have m1 := LessEqual.mul_left at 1, k, polyNatDegree(Algebra.base(E), P) with k1
+        have one : mul(polyNatDegree(Algebra.base(E), P), 1) = polyNatDegree(Algebra.base(E), P) by arith
+        rw one at m1
+        exact m1
+      arith
+  intros i hi j hj same
+  have iNat : Nat(i) by typecheck
+  have jNat : Nat(j) by typecheck
+  have iN : i ∈ ℕ by typecheck
+  have jN : j ∈ ℕ by typecheck
+  have iLt := (Less.of_membership at i, polyNatDegree(Algebra.base(E), P)) with hi
+  have jLt := (Less.of_membership at j, polyNatDegree(Algebra.base(E), P)) with hj
+  by_cases ij : (i:N) < j
+  . exact never with i, iN, j, jN, ij, jLt, same
+  . by_cases ji : (j:N) < i
+    . 
+      have same2 : Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), j)) = Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), i))
+        rw same
+      have e := never with j, jN, i, iN, ji, iLt, same2
+      rw e
+    . arith
+
+-- The map i ↦ x^(q^i) on d = deg P.
+def p2aiFrobGraph (E x d : Set) : Set :=
+  { (i, Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), i))) | i ∈ d }
+
+-- The Frobenius orbit of x has deg P elements.
+theorem p2ai.frobenius.orbit_card (E P x : Set)
+  requires extension : FieldExtension(E)
+  requires finite : FiniteField(Algebra.base(E))
+  requires irreducible : RingIrreducible(polynomialRing(Algebra.base(E), {0}), P)
+  requires root : x ∈ polyAlgebraRootSet(E, P)
+  shows HasCardinality(p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P)), polyNatDegree(Algebra.base(E), P))
+proof
+  have inj := p2ai.frobenius.orbit_injective at E, P, x with extension, finite, irreducible, root
+  have irr0 := irreducible
+  obtain ⟨pIn, _, _⟩ := irr0
+  have ext1 := extension
+  obtain ⟨_, baseField, _⟩ := ext1
+  have commK := Field.to_comm_ring with baseField
+  have sel := polyNatDegree.selected at Algebra.base(E), P with commK, pIn
+  have dN := sel.left
+  have dNat := nat.omega.backward with dN
+  have fn : p2aiFrobGraph(E, x, polyNatDegree(Algebra.base(E), P)) : polyNatDegree(Algebra.base(E), P) → p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P))
+    apply tkJ.fin_graph_function
+    . intros u hu
+      simp [p2aiFrobGraph] at hu
+      obtain ⟨i, hi, eq⟩ := hu
+      rw ← eq
+      have inO : Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), i)) ∈ p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P))
+        simp [p2aiFrobOrbit]
+        exact ⟨i, hi, rfl⟩
+      exact product.pair with hi, inO
+    . intros a b c hab hac
+      simp [p2aiFrobGraph] at hab
+      simp [p2aiFrobGraph] at hac
+      obtain ⟨i, _, iEq⟩ := hab
+      obtain ⟨j, _, jEq⟩ := hac
+      obtain ⟨ia, ib⟩ := orderedPair.injective with iEq
+      obtain ⟨ja, jc⟩ := orderedPair.injective with jEq
+      cc
+    . intros i hi
+      have inO : Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), i)) ∈ p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P))
+        simp [p2aiFrobOrbit]
+        exact ⟨i, hi, rfl⟩
+      refine ⟨Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), i)), inO, ?_⟩
+      simp [p2aiFrobGraph]
+      exact ⟨i, hi, rfl⟩
+  have injP : ∀ a ∈ polyNatDegree(Algebra.base(E), P), ∀ b ∈ polyNatDegree(Algebra.base(E), P), ∀ z ∈ p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P)), relates(p2aiFrobGraph(E, x, polyNatDegree(Algebra.base(E), P)), a, z) → relates(p2aiFrobGraph(E, x, polyNatDegree(Algebra.base(E), P)), b, z) → a = b
+    intros a ha b hb z hz raz rbz
+    unfold relates at raz
+    unfold relates at rbz
+    simp [p2aiFrobGraph] at raz
+    simp [p2aiFrobGraph] at rbz
+    obtain ⟨i, _, iEq⟩ := raz
+    obtain ⟨j, _, jEq⟩ := rbz
+    obtain ⟨ia, iz⟩ := orderedPair.injective with iEq
+    obtain ⟨jb, jz⟩ := orderedPair.injective with jEq
+    have same : Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), a)) = Ring.pow(Algebra.ring(E), x, pow(cardinality(Ring.carrier(Algebra.base(E))), b))
+      rw [← ia, ← jb, iz, jz]
+    exact inj with a, ha, b, hb, same
+  have surjP : ∀ z ∈ p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P)), ∃ i ∈ polyNatDegree(Algebra.base(E), P), relates(p2aiFrobGraph(E, x, polyNatDegree(Algebra.base(E), P)), i, z)
+    intros z hz
+    simp [p2aiFrobOrbit] at hz
+    obtain ⟨i, hi, eq⟩ := hz
+    refine ⟨i, hi, ?_⟩
+    unfold relates
+    simp [p2aiFrobGraph]
+    refine ⟨i, hi, ?_⟩
+    rw eq
+  have bij : BijectiveBetween(p2aiFrobGraph(E, x, polyNatDegree(Algebra.base(E), P)), polyNatDegree(Algebra.base(E), P), p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P)))
+    exact ⟨⟨fn, injP⟩, ⟨fn, surjP⟩⟩
+  have eq1 : Equipotent(polyNatDegree(Algebra.base(E), P), p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P)))
+    unfold Equipotent
+    exact ⟨p2aiFrobGraph(E, x, polyNatDegree(Algebra.base(E), P)), bij⟩
+  have eq2 := Equipotent.symmetric at polyNatDegree(Algebra.base(E), P), p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P)) with eq1
+  unfold HasCardinality
+  exact ⟨dNat, eq2⟩
+
+-- aroots_eq_frobenius_orbit (the roots): the roots of P in L are the
+-- Frobenius orbit of x (it has deg P roots, and P̃ has at most deg P).
+theorem p2ai.frobenius.roots_eq_orbit (E P x : Set)
+  requires extension : FieldExtension(E)
+  requires finite : FiniteField(Algebra.base(E))
+  requires irreducible : RingIrreducible(polynomialRing(Algebra.base(E), {0}), P)
+  requires root : x ∈ polyAlgebraRootSet(E, P)
+  shows polyAlgebraRootSet(E, P) = p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P))
+proof
+  have ext0 := extension
+  obtain ⟨algebra, baseField, ringField⟩ := ext0
+  have commK := Field.to_comm_ring with baseField
+  have commL := Field.to_comm_ring with ringField
+  have polysL := polynomialRing.comm_ring at Algebra.ring(E), {0} with commL
+  have domL := Field.domain at Algebra.ring(E) with ringField
+  have pid := tkJ.gal_poly_pid at Algebra.base(E) with baseField
+  have pid0 := pid
+  obtain ⟨polyDomain, _⟩ := pid0
+  have pNz := RingIrreducible.ne_zero at polynomialRing(Algebra.base(E), {0}), P with polyDomain, irreducible
+  have irr0 := irreducible
+  obtain ⟨pIn, _, _⟩ := irr0
+  have φH := Algebra.structure_hom at E with algebra
+  have φInj0 := FieldExtension.map_injective at E with extension
+  unfold algebraCarrier at φInj0
+  obtain ⟨mapNz, degEq⟩ := tkJ.gal_polyMap_degree at Algebra.base(E), Algebra.ring(E), Algebra.map(E), P with commK, commL,
+    φH, φInj0, pIn, pNz
+  have mapH := polyMap.hom at Algebra.base(E), Algebra.ring(E), Algebra.map(E) with commK, commL, φH
+  have ptIn := RingHom.map_mem with mapH, pIn
+  have card := p2ai.frobenius.orbit_card at E, P, x with extension, finite, irreducible, root
+  have sel := polyNatDegree.selected at Algebra.base(E), P with commK, pIn
+  have dN := sel.left
+  have dNat0 := nat.omega.backward with dN
+  have toRoot : ∀ z ∈ polyAlgebraRootSet(E, P), z ∈ polyRootSet(Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P))
+    intros z hz
+    have hz2 := hz
+    simp [polyAlgebraRootSet] at hz2
+    obtain ⟨zA, _⟩ := hz2
+    have r := (polyAlgebraRootSet.mem_iff at E, P, z with algebra, pIn, zA).forward with hz
+    unfold PolyIsRoot at r
+    simp [polyRootSet]
+  have orbitRoots : p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P)) ⊆ polyAlgebraRootSet(E, P)
+    intros w hw
+    simp [p2aiFrobOrbit] at hw
+    obtain ⟨i, hi, eq⟩ := hw
+    rw ← eq
+    have iNat : Nat(i) by typecheck
+    have iN : i ∈ ℕ by typecheck
+    exact p2ai.frobenius.root_pow at E, P, x, i with extension, finite, irreducible, root, iN
+  apply extensionality
+  intros z
+  constructor
+  . intro hz
+    by_cases inO : z ∈ p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P))
+    . exact inO
+    . exfalso
+      have vSub : insert(z, p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P))) ⊆ polyRootSet(Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P))
+        intros w hw
+        rw insert.membership at hw
+        cases hw with wz | wO
+        . rw wz
+          exact toRoot with z, hz
+        . exact toRoot with w, (orbitRoots with w, wO)
+      have dNat : Nat(polyNatDegree(Algebra.base(E), P)) by typecheck
+      have vCard := HasCardinality.insert_fresh at p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P)), z, polyNatDegree(Algebra.base(E), P) with card, inO
+      have le := polyRootSet.card_le at Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), insert(z, p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P))), succ(polyNatDegree(Algebra.base(E), P)) with domL, polysL, ptIn,
+        mapNz, vSub, vCard
+      rw degEq at le
+      arith
+  . intro hz
+    exact orbitRoots with z, hz
+
+-- aroots_eq_frobenius_orbit (simplicity): every root of P in L is simple
+-- (P̃ = (X − y)^μ c and the other deg P − 1 roots are roots of c).
+theorem p2ai.frobenius.simple_roots (E P x : Set)
+  requires extension : FieldExtension(E)
+  requires finite : FiniteField(Algebra.base(E))
+  requires irreducible : RingIrreducible(polynomialRing(Algebra.base(E), {0}), P)
+  requires root : x ∈ polyAlgebraRootSet(E, P)
+  shows ∀ y ∈ polyAlgebraRootSet(E, P), polyRootMultiplicity(Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), y) = (1:N)
+proof
+  have ext0 := extension
+  obtain ⟨algebra, baseField, ringField⟩ := ext0
+  have commK := Field.to_comm_ring with baseField
+  have commL := Field.to_comm_ring with ringField
+  have polysL := polynomialRing.comm_ring at Algebra.ring(E), {0} with commL
+  have domL := Field.domain at Algebra.ring(E) with ringField
+  have domL0 := domL
+  obtain ⟨_, ntL, noZeroDiv⟩ := domL0
+  have pid := tkJ.gal_poly_pid at Algebra.base(E) with baseField
+  have pid0 := pid
+  obtain ⟨polyDomain, _⟩ := pid0
+  have pNz := RingIrreducible.ne_zero at polynomialRing(Algebra.base(E), {0}), P with polyDomain, irreducible
+  have irr0 := irreducible
+  obtain ⟨pIn, _, _⟩ := irr0
+  have φH := Algebra.structure_hom at E with algebra
+  have φInj0 := FieldExtension.map_injective at E with extension
+  unfold algebraCarrier at φInj0
+  obtain ⟨mapNz, degEq⟩ := tkJ.gal_polyMap_degree at Algebra.base(E), Algebra.ring(E), Algebra.map(E), P with commK, commL,
+    φH, φInj0, pIn, pNz
+  have mapH := polyMap.hom at Algebra.base(E), Algebra.ring(E), Algebra.map(E) with commK, commL, φH
+  have ptIn := RingHom.map_mem with mapH, pIn
+  have card := p2ai.frobenius.orbit_card at E, P, x with extension, finite, irreducible, root
+  have eqO := p2ai.frobenius.roots_eq_orbit at E, P, x with extension, finite, irreducible, root
+  have sel0 := polyNatDegree.selected at Algebra.base(E), P with commK, pIn
+  have dN := sel0.left
+  have dNat := nat.omega.backward with dN
+  obtain ⟨integral, mdeg⟩ := p2ai.root.minpoly_degree at E, P, x with extension, irreducible, root
+  have dPos := p2ai.minpoly.degree_ne_zero at E, x with extension, integral
+  rw mdeg at dPos
+  have one : (1:N) ≤ polyNatDegree(Algebra.base(E), P) by arith
+  have c1 := sub.add_cancel at polyNatDegree(Algebra.base(E), P), 1 with one
+  have dS : polyNatDegree(Algebra.base(E), P) = succ(sub(polyNatDegree(Algebra.base(E), P), 1))
+    have sNat : Nat(sub(polyNatDegree(Algebra.base(E), P), 1)) by typecheck
+    have s1 : succ(sub(polyNatDegree(Algebra.base(E), P), 1)) = add(sub(polyNatDegree(Algebra.base(E), P), 1), 1) by arith
+    rw s1
+    rw c1
+  have isRoot : ∀ z ∈ polyAlgebraRootSet(E, P), PolyIsRoot(Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), z)
+    intros z hz
+    have hz2 := hz
+    simp [polyAlgebraRootSet] at hz2
+    obtain ⟨zA, _⟩ := hz2
+    exact (polyAlgebraRootSet.mem_iff at E, P, z with algebra, pIn, zA).forward with hz
+  intros y hy
+  have yRoot := isRoot with y, hy
+  have yRoot0 := yRoot
+  obtain ⟨yL, _⟩ := yRoot0
+  have pos := (polyRootMultiplicity.pos_iff at Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), y with commL, polysL, ptIn, yL, ntL,
+    mapNz).backward with yRoot
+  have sel := polyRootMultiplicity.selected at Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), y with commL, ntL, ptIn, mapNz, yL
+  obtain ⟨μN, dvdμ, _⟩ := sel
+  have μNat := nat.omega.backward with μN
+  obtain ⟨_, _, c, cIn, ptEq⟩ := dvdμ
+  have pw := uni.XsubC_pow at Algebra.ring(E), y, polyRootMultiplicity(Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), y) with commL, polysL, yL, μNat
+  have pr := CommRing.to_ring with polysL
+  have partsL := Ring.parts with pr
+  have xIn := uni.XsubC_mem at Algebra.ring(E), y with commL, polysL, yL
+  have pwIn : Ring.pow(polynomialRing(Algebra.ring(E), {0}), polyXSubC(Algebra.ring(E), y), polyRootMultiplicity(Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), y)) ∈ Ring.carrier(polynomialRing(Algebra.ring(E), {0})) by typecheck
+  have powNz := PolyMonic.ne_zero at Algebra.ring(E), Ring.pow(polynomialRing(Algebra.ring(E), {0}), polyXSubC(Algebra.ring(E), y), polyRootMultiplicity(Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), y)) with commL, polysL, pwIn, ntL, pw.left
+  have cNz : c ≠ Ring.zero(polynomialRing(Algebra.ring(E), {0}))
+    intro cz
+    rw cz at ptEq
+    rw (IsRing.mul_zero with partsL, pwIn) at ptEq
+    exact mapNz with ptEq
+  have degMul := polyNatDegree.mul at Algebra.ring(E), Ring.pow(polynomialRing(Algebra.ring(E), {0}), polyXSubC(Algebra.ring(E), y), polyRootMultiplicity(Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), y)), c with commL, polysL, domL, powNz, cNz
+  rw ← ptEq at degMul
+  rw [degEq, (pw.right with ntL)] at degMul
+  -- the other points of the orbit are roots of c
+  have yO : y ∈ p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P))
+    rw ← eqO
+    exact hy
+  have card2 : HasCardinality(p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P)), succ(sub(polyNatDegree(Algebra.base(E), P), 1)))
+    rw ← dS
+    exact card
+  have rest := HasCardinality.remove at p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P)), y, sub(polyNatDegree(Algebra.base(E), P), 1) with card2, yO
+  have restRoots : p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P)) ∖ {y} ⊆ polyRootSet(Algebra.ring(E), c)
+    intros z hz
+    have hz0 := hz
+    simp at hz0
+    obtain ⟨zO, zNot⟩ := hz0
+    have zR : z ∈ polyAlgebraRootSet(E, P)
+      rw eqO
+      exact zO
+    have zRoot := isRoot with z, zR
+    obtain ⟨zL, zEval⟩ := zRoot
+    rw ptEq at zEval
+    rw (polyEval.mul at Algebra.ring(E), Ring.pow(polynomialRing(Algebra.ring(E), {0}), polyXSubC(Algebra.ring(E), y), polyRootMultiplicity(Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), y)), c, z with commL, polysL, pwIn, cIn, zL) at zEval
+    have hom := polyEval.hom at Algebra.ring(E), z with commL, polysL, zL
+    have ev1In : polyEval(Algebra.ring(E), Ring.pow(polynomialRing(Algebra.ring(E), {0}), polyXSubC(Algebra.ring(E), y), polyRootMultiplicity(Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), y)), z) ∈ Ring.carrier(Algebra.ring(E))
+      unfold polyEval
+      exact RingHom.map_mem with hom, pwIn
+    have ev2In : polyEval(Algebra.ring(E), c, z) ∈ Ring.carrier(Algebra.ring(E))
+      unfold polyEval
+      exact RingHom.map_mem with hom, cIn
+    have alternatives := noZeroDiv with polyEval(Algebra.ring(E), Ring.pow(polynomialRing(Algebra.ring(E), {0}), polyXSubC(Algebra.ring(E), y), polyRootMultiplicity(Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), y)), z), ev1In, polyEval(Algebra.ring(E), c, z), ev2In,
+      zEval
+    cases alternatives with first | second
+    . exfalso
+      have mp := RingHom.map_pow at polynomialRing(Algebra.ring(E), {0}), Algebra.ring(E), evaluationAt(Algebra.ring(E), {0}, constantFunction({0}, Ring.carrier(Algebra.ring(E)), z)), polyXSubC(Algebra.ring(E), y), polyRootMultiplicity(Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), y) with polysL, commL,
+        hom, xIn, μNat
+      have xe := polyEval.X_sub_C at Algebra.ring(E), y, z with commL, polysL, yL, zL
+      unfold polyEval at xe
+      unfold polyEval at first
+      rw [mp, xe] at first
+      have zyIn : Ring.sub(Algebra.ring(E), z, y) ∈ Ring.carrier(Algebra.ring(E)) by typecheck
+      have zy0 := (tkJ.domain.pow_eq_zero at Algebra.ring(E), Ring.sub(Algebra.ring(E), z, y), polyRootMultiplicity(Algebra.ring(E), polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(P), y) with domL, zyIn) with
+        first
+      have zEq : z = y
+        linear_combination zy0
+      exact zNot with zEq
+    . simp [polyRootSet]
+  have le := polyRootSet.card_le at Algebra.ring(E), c, p2aiFrobOrbit(E, x, polyNatDegree(Algebra.base(E), P)) ∖ {y}, sub(polyNatDegree(Algebra.base(E), P), 1) with domL, polysL, cIn, cNz,
+    restRoots, rest
+  arith
+
+end FrobeniusFixed
