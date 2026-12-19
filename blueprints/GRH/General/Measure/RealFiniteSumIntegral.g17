@@ -1,0 +1,120 @@
+-- The integral of a finite sum of integrable real functions is the sum
+-- of their integrals (Mathlib's integral_finset_sum and
+-- integrable_finset_sum).
+-- Part of the GRH blueprint (general facts, helpers of l4ap).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Measure.RealFiniteSumIntegral
+import GRH.Measure.Bochner
+
+section RealFiniteSumIntegral
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- i ↦ f(i)(x) on F.
+defgraph l4apPointFamily (F f x : Set) (i ∈ F) : ℝ := f(i)(x)
+requires values : ∀ j ∈ F, f(j)(x) ∈ ℝ
+proof
+  exact values with i, member
+
+-- i ↦ ∫ f(i) dμ on F.
+defgraph l4apIntegralFamily (X μ F f : Set) (i ∈ F) : ℝ := realMeasureIntegral(X, μ, f(i))
+proof
+  typecheck
+
+-- x ↦ Σ_{i∈H} f(i)(x) on the points of X.
+defgraph l4apPartialSumFn (X F f H : Set) (x ∈ MeasurableSpace.carrier(X)) : ℝ :=
+  realFiniteSum(l4apPointFamily(F, f, x), H)
+proof
+  typecheck
+
+-- The subsets H of F over which the partial sums are integrable with the
+-- sum of the integrals as integral.
+def l4apGoodSubsets (X μ F f : Set) : Set :=
+  { H ∈ 𝒫(F) | RealIntegrable(X, μ, l4apPartialSumFn(X, F, f, H)) ∧
+    realMeasureIntegral(X, μ, l4apPartialSumFn(X, F, f, H)) = realFiniteSum(l4apIntegralFamily(X, μ, F, f), H) }
+
+theorem l4ap.realIntegral.finite_sum (X μ F f h : Set)
+  requires measure : Measure(X, μ)
+  requires finite : Finite(F)
+  requires integrable : ∀ i ∈ F, RealIntegrable(X, μ, f(i))
+  requires values : ∀ i ∈ F, ∀ x ∈ MeasurableSpace.carrier(X), f(i)(x) ∈ ℝ
+  requires sum : ∀ x ∈ MeasurableSpace.carrier(X), h(x) = realFiniteSum(l4apPointFamily(F, f, x), F)
+  shows RealIntegrable(X, μ, h) ∧ realMeasureIntegral(X, μ, h) = realFiniteSum(l4apIntegralFamily(X, μ, F, f), F)
+proof
+  have pointValues : ∀ x ∈ MeasurableSpace.carrier(X), ∀ j ∈ F, f(j)(x) ∈ ℝ
+    intros x hx j hj
+    exact values with j, hj, x, hx
+  have base : ∅ ∈ l4apGoodSubsets(X, μ, F, f)
+    have zero : ∀ x ∈ MeasurableSpace.carrier(X), l4apPartialSumFn(X, F, f, ∅)(x) = realZero
+      intros x hx
+      have pv := pointValues with x, hx
+      rw (l4apPartialSumFn.value at X, F, f, ∅, x with hx)
+      rw realFiniteSum.empty
+    obtain ⟨zInt, zEq⟩ := RealIntegrable.boch_zero with measure, zero
+    simp [l4apGoodSubsets]
+    have emptySub : ∅ ⊆ F
+      intros y hy
+      simp at hy
+    refine ⟨emptySub, zInt, ?_⟩
+    rw [zEq, realFiniteSum.empty]
+  have step : ∀ H ⊆ F, Finite(H) → ∀ a ∈ F, a ∉ H → H ∈ l4apGoodSubsets(X, μ, F, f) →
+      H ∪ {a} ∈ l4apGoodSubsets(X, μ, F, f)
+    intros H hH finH a ha fresh good
+    simp [l4apGoodSubsets] at good
+    obtain ⟨_, gInt, gEq⟩ := good
+    have aInt := integrable with a, ha
+    have split : ∀ x ∈ MeasurableSpace.carrier(X),
+        l4apPartialSumFn(X, F, f, H ∪ {a})(x) = R[l4apPartialSumFn(X, F, f, H)(x) + f(a)(x)]
+      intros x hx
+      have pv := pointValues with x, hx
+      have famValues : ∀ i ∈ H, l4apPointFamily(F, f, x)(i) ∈ ℝ
+        intros i hi
+        have iF := hH with i, hi
+        rw (l4apPointFamily.value at F, f, x, i with pv, iF)
+        exact values with i, iF, x, hx
+      have famA : l4apPointFamily(F, f, x)(a) ∈ ℝ
+        rw (l4apPointFamily.value at F, f, x, a with pv, ha)
+        exact values with a, ha, x, hx
+      have ins := realFiniteSum.insert at l4apPointFamily(F, f, x), H, a with finH, famValues, famA, fresh
+      rw [(l4apPartialSumFn.value at X, F, f, H ∪ {a}, x with hx), (l4apPartialSumFn.value at X, F, f, H, x with hx),
+        ins, (l4apPointFamily.value at F, f, x, a with pv, ha)]
+    have nInt := RealIntegrable.boch_add with gInt, aInt, split
+    have nEq := realMeasureIntegral.add with gInt, aInt, split
+    have intValues : ∀ i ∈ H, l4apIntegralFamily(X, μ, F, f)(i) ∈ ℝ
+      intros i hi
+      have iF := hH with i, hi
+      rw (l4apIntegralFamily.value at X, μ, F, f, i with iF)
+      typecheck
+    have intA : l4apIntegralFamily(X, μ, F, f)(a) ∈ ℝ
+      rw (l4apIntegralFamily.value at X, μ, F, f, a with ha)
+      typecheck
+    have ins := realFiniteSum.insert at l4apIntegralFamily(X, μ, F, f), H, a with finH, intValues, intA, fresh
+    simp [l4apGoodSubsets]
+    have sub : H ∪ {a} ⊆ F
+      intros y hy
+      have c := (union2.membership at y, H, {a}).forward with hy
+      cases c with yH | ya
+      . exact hH with y, yH
+      . have e := singleton.membership.forward with ya
+        rw e
+        exact ha
+    refine ⟨sub, nInt, ?_⟩
+    rw [nEq, gEq, ins, (l4apIntegralFamily.value at X, μ, F, f, a with ha)]
+  have all := Finite.induction at F, l4apGoodSubsets(X, μ, F, f) with base, step
+  have self : F ⊆ F
+    intros y hy
+    exact hy
+  have FS := all with F, self, finite
+  simp [l4apGoodSubsets] at FS
+  obtain ⟨_, fInt, fEq⟩ := FS
+  have agree : ∀ x ∈ MeasurableSpace.carrier(X), l4apPartialSumFn(X, F, f, F)(x) = h(x)
+    intros x hx
+    rw [(l4apPartialSumFn.value at X, F, f, F, x with hx), (sum with x, hx)]
+  have hInt := RealIntegrable.boch_congr with fInt, agree
+  have hEq := realMeasureIntegral.boch_congr at X, μ, l4apPartialSumFn(X, F, f, F), h with agree
+  rw ← hEq
+  exact ⟨hInt, fEq⟩
+
+end RealFiniteSumIntegral
