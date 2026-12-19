@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 43 entries.
+Generated from the New.grh audit of the blueprint status commit; 42 entries.
 
 ## GRH.Adelic
 
@@ -22,15 +22,11 @@ Generated from the New.grh audit of the blueprint status commit; 43 entries.
 
 ## GRH.GaloisRep
 
-- sorry.GRH.GaloisRep.Hilbert90.exists_fixed_orthonormal_frame.2235.1
-
-## GRH.General
-
-- sorry.GRH.General.PadicPlace.cpField.exists_ringHom_complex.130.1
+- sorry.GRH.GaloisRep.Hilbert90.exists_fixed_orthonormal_frame.2222.1
 
 ## GRH.LocalGL
 
-- sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists.835.1
+- sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists.2733.1
 - sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.680.1
 - sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.691.2
 
