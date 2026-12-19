@@ -16,6 +16,7 @@
 module GRH.General.AlgebraicCount
 import GRH.General.ListCount
 import GRH.Padic.Cp.TkL2afCount
+import Grace.Cumulus.Cardinal.FiniteImage
 
 -- The pairs (i, x) of an index i = (a, cs) and a root x of it.
 def tkL1avRootPairs (A zeroA B plus z times f : Set) : Set :=
@@ -199,3 +200,226 @@ proof
   have iNA := Dominated.transitive with iN, sq
   have step := Dominated.transitive with algDom, pairsDom
   exact Dominated.transitive with step, iNA
+
+-- Section: Finitely supported maps
+-- FunctionBetween.list_cover_prefix with the support exactly the values.
+theorem tkL1av.list.cover_exact (n : Nat)
+  shows ∀ f, ∀ D, ∀ C, FunctionBetween(f, D, C) → n ⊆ D →
+    (∃ xs, List(C, xs) ∧ (∀ i ∈ n, f(i) ∈ listSupport{C}(xs)) ∧
+      (∀ y ∈ listSupport{C}(xs), ∃ i ∈ n, y = f(i)))
+proof
+  induction n
+  | zero =>
+    intros f D C function subset
+    have nil : List(C, []) by typecheck
+    refine ⟨[], nil, ?_, ?_⟩
+    . intros i hi
+      have emptyMember : i ∈ ∅ by rwa ← nat.zero
+      simp
+    . intros y hy
+      rw listSupport at hy
+      exfalso
+      simp at hy
+  | succ(k) using ih =>
+    intros f D C function subset
+    have successor := natural.successor_as_insert at k with assumption
+    have kIn : k ∈ succ(k) by simp
+    have prefixSubset : k ⊆ D by simp
+    have kInD : k ∈ D by simp
+    have valueIn := FunctionBetween.apply_closed with function, kInD
+    obtain ⟨xs, listX, covers, exact⟩ := ih with f, D, C, function, prefixSubset
+    have listNext : List(C, f(k) :: xs) by typecheck
+    refine ⟨f(k) :: xs, listNext, ?_, ?_⟩
+    . intros i hi
+      rw successor at hi
+      have alternatives := insert.membership.forward with hi
+      rw listSupport
+      cases alternatives with equal | previous
+      . rw equal
+        exact insert.self
+      . have old := covers with i, previous
+        exact insert.contains with old
+    . intros y hy
+      rw listSupport at hy
+      have alternatives := insert.membership.forward with hy
+      cases alternatives with equal | previous
+      . exact ⟨k, kIn, equal⟩
+      . obtain ⟨i, iIn, yEq⟩ := exact with y, previous
+        have iSucc : i ∈ succ(k)
+          rw successor
+          exact insert.contains with iIn
+        exact ⟨i, iSucc, yEq⟩
+
+-- The finite subsets of Y.
+def tkL1avFinSubsets (Y : Set) : Set := { S ∈ 𝒫(Y) | Finite(S) }
+
+-- xs ↦ its support, from all lists onto the finite subsets.
+defgraph tkL1avSupportMap (Y : Set) (xs ∈ tkL2agListsOver(Y)) : tkL1avFinSubsets(Y) := listSupport{Y}(xs)
+proof
+  have allLists := tkL2ag.listsOver.list at Y
+  have xsList := allLists with xs, member
+  have sub := listSupport.subset at Y, xs with xsList
+  have fin := listSupport.finite at Y, xs with xsList
+  apply tkL1avFinSubsets.membership.backward
+  exact ⟨(powerset.membership_iff.backward with sub), fin⟩
+
+theorem tkL1av.finSubsets.dominated (Y : Set)
+  shows tkL1avFinSubsets(Y) ≼ tkL2agListsOver(Y)
+proof
+  have fn := tkL1avSupportMap.function at Y
+  have onto : SurjectiveBetween(tkL1avSupportMap(Y), tkL2agListsOver(Y), tkL1avFinSubsets(Y))
+    refine ⟨fn, ?_⟩
+    intros S SIn
+    obtain ⟨SP, finite⟩ := tkL1avFinSubsets.membership.forward with SIn
+    have SY := powerset.membership_iff.forward with SP
+    have fin2 := finite
+    obtain ⟨n, natural, equinumerous⟩ := fin2
+    obtain ⟨g, bijective⟩ := equinumerous
+    have inverse := converse.function_of_bijective with bijective
+    have values : ∀ i ∈ n, converse(g, S, n)(i) ∈ Y
+      intros i hi
+      have v := FunctionBetween.apply_closed with inverse, hi
+      exact SY with converse(g, S, n)(i), v
+    have invY := FunctionBetween.codomain_of_values with inverse, values
+    have reflexive : n ⊆ n by simp [Subset]
+    have cover := tkL1av.list.cover_exact with natural
+    obtain ⟨xs, xsY, covers, exact⟩ := cover with converse(g, S, n), n, Y, invY, reflexive
+    have ofLists := tkL2ag.listsOver.of_list at Y
+    have xsIn := ofLists with xs, xsY
+    refine ⟨xs, xsIn, ?_⟩
+    have r := FunctionBetween.relates_apply with fn, xsIn
+    rw (tkL1avSupportMap.value at Y, xs with xsIn) at r
+    have injective := Bijective.injective with bijective
+    have gFn := Injective.function with injective
+    have eq : listSupport{Y}(xs) = S
+      ext y
+      constructor
+      . intro hy
+        obtain ⟨i, iIn, yEq⟩ := exact with y, hy
+        have v := FunctionBetween.apply_closed with inverse, iIn
+        rw yEq
+        exact v
+      . intro hy
+        have indexIn := FunctionBetween.apply_closed with gFn, hy
+        have recovered := Bijective.inverse_apply with bijective, hy
+        have member := covers with g(y), indexIn
+        rwa recovered at member
+    rw eq at r
+    exact r
+  exact tkL1av.dominated.of_surjection with onto
+
+-- The nonzero part of a coefficient map.
+def tkL1avNonzeroPart (f z : Set) : Set := { q ∈ f | snd(q) ≠ z }
+
+-- x ↦ (x, f(x)).
+defgraph tkL1avGraphMap (f D C : Set) (x ∈ D) : D × C := (x, f(x))
+requires fFn : f : D → C
+proof
+  have v := FunctionBetween.apply_closed with fFn, member
+  exact product.pair with member, v
+
+theorem tkL1av.nonzeroPart.finite (f D C z : Set)
+  requires coeff : CoefficientMap(f, D, C, z)
+  shows tkL1avNonzeroPart(f, z) ⊆ D × C ∧ Finite(tkL1avNonzeroPart(f, z))
+proof
+  obtain ⟨fFn, finSupp⟩ := coeff
+  have rel := FunctionBetween.relation with fFn
+  unfold RelationBetween at rel
+  have gFn := tkL1avGraphMap.function at f, D, C with fFn
+  have suppSub := functionSupport.subset at f, D, z
+  have imgFin := Finite.function_image with gFn, finSupp, suppSub
+  have partSub : tkL1avNonzeroPart(f, z) ⊆ functionImage(tkL1avGraphMap(f, D, C), functionSupport(f, D, z), D × C)
+    intros q hq
+    obtain ⟨qf, ne⟩ := tkL1avNonzeroPart.membership.forward with hq
+    have qp := rel with q, qf
+    obtain ⟨_, x, xD, y, yC, shape⟩ := product.membership.forward with qp
+    have rq : relates(f, x, y)
+      unfold relates
+      rw ← shape
+      exact qf
+    have fx := FunctionBetween.apply_value with fFn, xD, rq
+    rw [shape, snd.pair] at ne
+    have xSupp : x ∈ functionSupport(f, D, z)
+      apply functionSupport.membership.backward
+      rw fx
+      exact ⟨xD, ne⟩
+    apply functionImage.membership.backward
+    refine ⟨qp, x, xSupp, ?_⟩
+    rw (tkL1avGraphMap.value at f, D, C, x with fFn, xD)
+    rw [shape, fx]
+  have fin := Finite.subset with imgFin, partSub
+  have sub2 : tkL1avNonzeroPart(f, z) ⊆ D × C
+    intros q hq
+    obtain ⟨qf, _⟩ := tkL1avNonzeroPart.membership.forward with hq
+    exact rel with q, qf
+  exact ⟨sub2, fin⟩
+
+-- f ↦ its nonzero part, a finite subset of D × C.
+defgraph tkL1avNonzeroMap (D C z : Set) (f ∈ coefficientMaps(D, C, z)) : tkL1avFinSubsets(D × C) := tkL1avNonzeroPart(f, z)
+proof
+  obtain ⟨_, coeff⟩ := coefficientMaps.membership.forward with member
+  obtain ⟨sub, fin⟩ := tkL1av.nonzeroPart.finite at f, D, C, z with coeff
+  apply tkL1avFinSubsets.membership.backward
+  exact ⟨(powerset.membership_iff.backward with sub), fin⟩
+
+-- A finitely supported map is determined by its nonzero part.
+theorem tkL1av.nonzeroPart.determines (f g D C z : Set)
+  requires ff : CoefficientMap(f, D, C, z)
+  requires gg : CoefficientMap(g, D, C, z)
+  requires same : tkL1avNonzeroPart(f, z) = tkL1avNonzeroPart(g, z)
+  shows ∀ x ∈ D, f(x) = g(x)
+proof
+  obtain ⟨fFn, _⟩ := ff
+  obtain ⟨gFn, _⟩ := gg
+  intros x xD
+  have fr := FunctionBetween.relates_apply with fFn, xD
+  have gr := FunctionBetween.relates_apply with gFn, xD
+  by_cases fz : f(x) = z
+  . by_cases gz : g(x) = z
+    . rw [fz, gz]
+    . have inG : (x, g(x)) ∈ tkL1avNonzeroPart(g, z)
+        apply tkL1avNonzeroPart.membership.backward
+        rw snd.pair
+        unfold relates at gr
+        exact ⟨gr, gz⟩
+      rw ← same at inG
+      obtain ⟨inF, _⟩ := tkL1avNonzeroPart.membership.forward with inG
+      have rf : relates(f, x, g(x))
+        unfold relates
+        exact inF
+      have e := FunctionBetween.apply_value with fFn, xD, rf
+      exact e
+  . have inF : (x, f(x)) ∈ tkL1avNonzeroPart(f, z)
+      apply tkL1avNonzeroPart.membership.backward
+      rw snd.pair
+      unfold relates at fr
+      exact ⟨fr, fz⟩
+    rw same at inF
+    obtain ⟨inG, _⟩ := tkL1avNonzeroPart.membership.forward with inF
+    have rg : relates(g, x, f(x))
+      unfold relates
+      exact inG
+    have e := FunctionBetween.apply_value with gFn, xD, rg
+    symm
+    exact e
+
+-- Finitely supported maps D → C are dominated by the lists over D × C.
+theorem tkL1av.coefficientMaps.dominated (D C z : Set)
+  shows coefficientMaps(D, C, z) ≼ tkL2agListsOver(D × C)
+proof
+  have fn := tkL1avNonzeroMap.function at D, C, z
+  have inj : InjectiveBetween(tkL1avNonzeroMap(D, C, z), coefficientMaps(D, C, z), tkL1avFinSubsets(D × C))
+    apply Injective.of_pointwise with fn
+    intros f hf g hg same
+    rw (tkL1avNonzeroMap.value at D, C, z, f with hf) at same
+    rw (tkL1avNonzeroMap.value at D, C, z, g with hg) at same
+    obtain ⟨_, ff⟩ := coefficientMaps.membership.forward with hf
+    obtain ⟨_, gg⟩ := coefficientMaps.membership.forward with hg
+    have pointwise := tkL1av.nonzeroPart.determines with ff, gg, same
+    obtain ⟨fFn, _⟩ := ff
+    obtain ⟨gFn, _⟩ := gg
+    exact FunctionBetween.ext with fFn, gFn, pointwise
+  have d1 : coefficientMaps(D, C, z) ≼ tkL1avFinSubsets(D × C)
+    exact ⟨tkL1avNonzeroMap(D, C, z), inj⟩
+  have d2 := tkL1av.finSubsets.dominated at D × C
+  exact Dominated.transitive with d1, d2
