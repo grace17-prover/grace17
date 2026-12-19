@@ -57,3 +57,18 @@ Rewiring p2ab through exists_of_green now would replace one entry by these two, 
 ## Off-path false statement (unchanged from p2ai)
 
 `normDetSq.eq_of_basis` (Proof/Rows/RowVolume.g17:60) has no premise that u is linear.
+
+# Pass p2al (2026-12-19): hereditary sorry list of `p2ab.labelCharLaws.exists`
+
+At the start of p2al `p2ab.labelCharLaws.exists` (LocalGL/Green.g17:2728) is itself a bare `sorry`, so its
+audit is the single entry `sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists`. Its intended proof is
+`p2ad.labelCharLaws.exists_of_green` (LocalGL/LabelCharExistence.g17:551, which imports Green), whose
+hereditary sorry list is:
+
+1. `hallFunctions.transpose` (LocalGL/Hall.g17:629): a matrix is similar to its transpose (needs the
+   cyclic decomposition / rational canonical form; nothing in Cumulus or the blueprint).
+2. `IsCuspidal.primary_support` (LocalGL/Cuspidal.g17:4952), whose planned proof also uses
+   3. `endCharpoly.nilpotent_power` (LocalGL/Cuspidal.g17:4935).
+
+Order of work (deepest first): 2 (with 3 kept as the existing admitted lemma if needed), then 3, then 1.
+P2 sorry sites on the New.grh path at the start (AUDIT.md): 12.
