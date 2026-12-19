@@ -93,3 +93,11 @@ source's Data.IsGoodDatum.gaugeLe_one and gaugeLe_collisionSum before the
 restriction to Y_m. The reduction above to a single chain of definite lifts
 is not the source's route, and its hypothesis is doubtful (see the l2ap
 note).
+
+## After l2aq (Scratch/L2aqIndex.md)
+
+No entry closed. GRH.Proof.Columns.TkL2aqIndex proves the index algebra of
+ModuleIndex.lean for the columns (IndexDvd.of_le, trans, comap, map;
+O_ι-combination closure; HasType.comp, HasType.pow), with no admitted lemma
+of its own and nothing new on the path. It removes the "IndexDvd.comap" and
+"HasType.prod" gaps of entries 2 and 3 above; their gauge halves remain.
