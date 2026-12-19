@@ -565,6 +565,7 @@ graph TD
 | GRH.General.NumberTheory.Valuation | 12 | 1 | 11 |
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
 | GRH.General.PadicPlace | 5 | 3 | 2 |
+| GRH.General.Topology.CoordinateGroup | 11 | 11 | 0 |
 | GRH.General.Topology.FiniteProducts | 32 | 32 | 0 |
 | GRH.General.Topology.LocalDefs | 4 | 0 | 4 |
 | GRH.General.Topology.SecondCountable | 9 | 9 | 0 |
@@ -857,9 +858,9 @@ graph TD
 | GRH.Topology.Units | 35 | 35 | 0 |
 | GRH.Trig | 128 | 128 | 0 |
 | GRH.Weil.AdelePatch | 5 | 5 | 0 |
-| GRH.Weil.Construction | 70 | 28 | 42 |
-| GRH.Weil.Construction.FiniteHeisenberg | 11 | 0 | 11 |
-| GRH.Weil.Construction.Local | 28 | 13 | 15 |
+| GRH.Weil.Construction | 70 | 31 | 39 |
+| GRH.Weil.Construction.FiniteHeisenberg | 16 | 15 | 1 |
+| GRH.Weil.Construction.Local | 28 | 14 | 14 |
 | GRH.Weil.Construction.ModelLaws | 2 | 0 | 2 |
 | GRH.Weil.Construction2 | 46 | 31 | 15 |
 | GRH.Weil.DualPair.Flip | 4 | 0 | 4 |
@@ -875,12 +876,13 @@ graph TD
 | GRH.Weil.Operators | 9 | 0 | 9 |
 | GRH.Weil.Periods.DegreeAndUnipotent | 12 | 8 | 4 |
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
-| GRH.Weil.Projections | 7 | 0 | 7 |
+| GRH.Weil.Projections | 8 | 2 | 6 |
 | GRH.Weil.QuadCycloWeil | 92 | 91 | 1 |
-| GRH.Weil.RealData | 13 | 0 | 13 |
-| GRH.Weil.Unramified | 14 | 7 | 7 |
+| GRH.Weil.RealData | 20 | 9 | 11 |
+| GRH.Weil.Unramified | 51 | 49 | 2 |
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
+| GRH.Weil.Unramified.VacuumBasic | 19 | 19 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22402** | **19236** | **3166** |
+| **total** | **22482** | **19338** | **3144** |
 <!-- /blueprint-status -->
