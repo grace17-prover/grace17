@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 45 entries.
+Generated from the New.grh audit of the blueprint status commit; 43 entries.
 
 ## GRH.Adelic
 
@@ -22,16 +22,15 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 
 ## GRH.GaloisRep
 
-- sorry.GRH.GaloisRep.Hilbert90.exists_fixed_orthonormal_frame.1517.1
+- sorry.GRH.GaloisRep.Hilbert90.exists_fixed_orthonormal_frame.2235.1
 
 ## GRH.General
 
-- sorry.GRH.General.PadicPlace.cpField.exists_ringHom_complex.97.1
-- sorry.GRH.General.PadicPlace.padicPlaces.of_closure.85.1
+- sorry.GRH.General.PadicPlace.cpField.exists_ringHom_complex.130.1
 
 ## GRH.LocalGL
 
-- sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists.811.1
+- sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists.835.1
 - sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.680.1
 - sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.691.2
 
@@ -75,7 +74,7 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 
 - sorry.GRH.Proof.Seesaw.LiftChains.iotaValue.mem_levelForms.331.1
 - sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
-- sorry.GRH.Proof.Seesaw.RowLifts.spaceHaar.left_invariant.243.1
+- sorry.GRH.Proof.Seesaw.RowLifts.spaceHaar.left_invariant.210.1
 - sorry.GRH.Proof.Seesaw.p1agLiftLinear.p1ag.datumY.isArrow.57.1
 
 ## GRH.Proof.Selmer
@@ -87,7 +86,6 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 - sorry.GRH.Proof.Trace.AlgFormIso.ofAlgForm.bijective.124.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.dataE0.eq_e0Of.425.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1ae.rowForms.finite_levelSpace.7633.1
-- sorry.GRH.Proof.Trace.GoodIdempotent.p1af.ratPoints.cutoff.1116.1
 
 ## GRH.Shimura
 
@@ -99,4 +97,4 @@ Generated from the New.grh audit of the blueprint status commit; 45 entries.
 - sorry.GRH.Weil.Construction2.l4ae.theta.series_functional.1296.1
 - sorry.GRH.Weil.Construction2.l4ae.theta.series_nonzero.1307.1
 - sorry.GRH.Weil.QuadCycloWeil.l4ae.quadCycloField.rel_different.5455.1
-- sorry.GRH.Weil.Unramified.vacuumFn.vacuum.226.1
+- sorry.GRH.Weil.Unramified.vacuumFn.vacuum.227.1
