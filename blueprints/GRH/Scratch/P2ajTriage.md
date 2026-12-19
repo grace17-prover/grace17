@@ -34,6 +34,13 @@ Both are elementary. This pass carries the argument out in the blueprint (below)
 - **`greenTau.cuspidal`** (GRH.LocalGL.Green), proved from `greenTau.eq` and `greenCuspidal.cuspidal`. Two
   new lemmas carry it: `p2aj.irreducible.root_exists` (an irreducible P has a root in K) and
   `p2aj.blockAverageAt.smul_rankPart` (c · rankPart_d F has zero block averages when F does).
+- **`greenTau.eq`** (GRH.LocalGL.Green). It rests on the admitted `IsCuspidal.primary_support` and
+  `greenCuspidal.cuspidal` and on nothing else admitted. The Frobenius invariance of the Brauer lift is
+  `p2aj.brauerLift.frobenius` in the new module GRH.LocalGL.BrauerFrobenius (nothing admitted): the Frobenius
+  power permutes the roots of a polynomial over k and preserves their multiplicities.
+- **`charName.spec`** (GRH.LocalGL.Green), proved outright. Two lemmas carry it:
+  `p2aj.unitChar.onto` (u ↦ T(u) maps the units of k onto the (q−1)-th roots of unity, by counting) and
+  `p2aj.theta.base`.
 - **Helpers in GRH.LocalGL.Green for `greenTau.eq`**:
   - `p2aj.greenCuspidal.congr` is greenCuspidal_congr. It rests on the admitted `IsCuspidal.primary_support`
     and `greenCuspidal.cuspidal`.
