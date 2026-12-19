@@ -58,3 +58,25 @@ l4ae.theta.nonzero_invariant, uses it at u = w and is unchanged.
   identically (for w = e, ⟨e, ϱ(γ)u⟩ = u(−γ): the theta sum Σ_γ u(γ)).
 - GRH.Weil.Construction: modelInner.heisOp proved (was admitted; audited:
   no sorry, choice-free), with l4ao.innerIntegrandAt.apply.
+- GRH.Weil.Construction: modelInner.eq_zero_of_self proved (was admitted;
+  audited, no sorry, choice-free) through new helpers: l4ao.twistedConv.apply,
+  l4ao.twistedConv.abs_diag, l4ao.vacuum.sq_le (|e(x)|² ≤ ∫|e(z)||e(−z)|,
+  from the twisted convolution identity), l4aoVacBound / l4ao.vacuum.abs_le,
+  l4ao.reproducing.apply, l4ao.modelSet.abs_le (|v(x)| ≤ B∫|v|: the
+  reproducing space embeds in L^∞), l4aoAbsSq. Construction: 39 → 36
+  admitted (modelInner.heisOp, modelInner.eq_zero_of_self proved;
+  modelSet.submodule and modelEval.continuous moved out and proved).
+- GRH.Weil.ModelSubmodule (new): l4ao.kernel.continuous (y ↦ β(y, x)e(x − y)
+  is continuous), l4ao.reproducing.integrable, and modelSet.submodule
+  (moved here unchanged from Construction, where nothing used it; proved,
+  audited: no sorry, choice-free).
+- GRH.Weil.ModelNorm (new): l4ao.modelNorm.apply, l4ao.absIntegral.smul,
+  l4ao.absIntegral.add_le, l4ao.modelNorm.eq_zero.
+- GRH.Weil.ModelNormed (new): l4ao.modelModule.pointwise (the module
+  operations of modelModule are pointwise), l4ao.modelModule.normed
+  (NormedSpace(modelModule, ℂ, |·|, modelNorm)), and modelEval.continuous
+  (moved here unchanged from Construction, unused there; proved).
+
+Admitted on the New.grh path in L4 at the end of the pass: 8 (unchanged;
+no entry closed). See the table above for why each remaining entry needs
+more than one pass.
