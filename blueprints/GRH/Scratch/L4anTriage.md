@@ -31,7 +31,8 @@ pass is proved, and the new modules are not imported by the path).
   even, e(0) = 1 and a function ℂ^ι → ℂ (l4an.realVac.real, .even, .zero, .function), clauses of
   realVac.vacuum; −x in ℂ^ι is coordinatewise.
 - GRH.Weil.Fock.RealVacContinuous: the real Gaussian vacuum is
-  continuous on ℂ^ι (l4an.realVac.continuous). With
+  continuous on ℂ^ι (l4an.realVac.continuous); the five pointwise
+  clauses of IsVacuum in one lemma (l4an.realVac.vacuum_clauses). With
   l4an.cVectorSpace.setting and realHeis.heisenberg, the open clauses
   of realVac.vacuum are HaarSetting of realMeasure, integrability and
   the twisted convolution (Gaussian integrals).
