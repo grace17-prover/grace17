@@ -470,7 +470,8 @@ graph TD
 | GRH.Fourier.Torus | 21 | 0 | 21 |
 | GRH.FunctionalEquation | 493 | 493 | 0 |
 | GRH.GaloisRep.Attached | 13 | 7 | 6 |
-| GRH.GaloisRep.Hilbert90 | 52 | 49 | 3 |
+| GRH.GaloisRep.Hilbert90 | 51 | 49 | 2 |
+| GRH.GaloisRep.Hilbert90Limits | 25 | 24 | 1 |
 | GRH.GaloisRep.HodgeTate | 1 | 0 | 1 |
 | GRH.GaloisRep.Places | 13 | 3 | 10 |
 | GRH.GaloisRep.Pseudocharacter | 23 | 1 | 22 |
@@ -882,5 +883,5 @@ graph TD
 | GRH.Weil.Unramified.HeckeGL | 21 | 0 | 21 |
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22466** | **19322** | **3144** |
+| **total** | **22490** | **19346** | **3144** |
 <!-- /blueprint-status -->
