@@ -1,4 +1,4 @@
-# L3 audit entries: triage (pass l3ap)
+# L3 audit entries: triage (passes l3ap–l3ar)
 
 What each of the four L3 entries on the New.grh path still needs, from the
 source proofs (grh-compact) and what the blueprint already states.
@@ -36,6 +36,26 @@ transpose restricts to an involution r on it (Yᴴ = Y), τ restricts with
 τ(Y) = Y; F = fixed subring (IsProfiniteRing.fixed_subring), r tame at
 Y − 1 with p = 2 (IsTameAtLevel.of_skew, c − c⋆ a unit), then exists_norm
 on (F, r) for x = Y⁻¹ gives g ≡ 1 mod (Y − 1) with g Y g⋆ = 1.
+
+Pass l3ar: CLOSED. exists_fixed_orthonormal_frame (moved with
+unitary_hilbert90_at_level to GaloisRep/Hilbert90Frame.g17) is proved
+without sorry (audit: no sorry; choice: Zorn ultrafilter, global
+selector). Route: (1) GaloisRep/Hilbert90Finite.g17 proves Hilbert 90 for
+units over a finite ring (trace start g₀ = Σ τ^i(e) ≡ 1 mod m, then remove
+the maximal ideals containing g one at a time: descent at M gives a fixed
+v ∉ M, an idempotent power g^N gives s₀ = 1 − g^N lying in exactly the
+maximal ideals avoiding g, and g + m N(s₀) v), and the norm onto the fixed
+units ≡ 1 mod m by counting fibres (|N(H)||ker N| = |H| = |D(H)||ker D|);
+this closes tkL3aq.exists_norm.finite, so exists_norm is sorry-free.
+(2) Over a finite O the frame comes from exists_norm on the commutative
+ring F of τ-fixed matrices in the bicommutant of Y (conjugate transpose
+restricts to an involution of F, tame at Y − 1 by of_skew with c · 1),
+applied to Y⁻¹. (3) Over a profinite O: frames over O/N! O, lifted
+entrywise, and their entrywise ultrafilter limits satisfy the frame
+conditions modulo every M, hence exactly (separatedness). τ need not be
+tame for the finite step. hilbert90_gl remains admitted (off the path;
+its Artinian case needs ArtinianRing.finite_maximal, admitted in
+Algebra/Finiteness); unitary_hilbert90_at_level depends on it.
 
 ## ClassField.SplittingChar principalIdele.mul_norm_one.prod_pos
 
