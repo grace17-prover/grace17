@@ -1,0 +1,3880 @@
+-- Topological groups, rings, and modules: groups, rings, and modules with
+-- a topology on their carrier under which the operations are continuous;
+-- translations as homeomorphisms; open and closed subgroups; the
+-- quotient topology and quotients of topological groups; continuity of
+-- homomorphisms; profinite groups and their open normal subgroups; and ℝ
+-- as a topological field.
+-- Part of the GRH blueprint.
+-- Planned home: Topology/Algebra/Group.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Topology.Groups
+import GRH.Topology.Compactness
+import Grace.Cumulus.Algebra.Group.Quotient
+import Grace.Cumulus.Algebra.Module.Basic
+import Grace.Cumulus.Algebra.Group.Restricted
+import Grace.Cumulus.Real.Field
+
+section TopologicalGroups
+
+-- Section: Definitions
+-- A topological group is a group G with a topological space X on its
+-- carrier under which multiplication X × X → X and inversion X → X are
+-- continuous (Mathlib's IsTopologicalGroup). The group is written
+-- multiplicatively; an additive group is the same structure with its
+-- addition in the mul slot, as Cumulus's AbelianGroup is.
+predicate TopologicalGroup (G X : Set) :=
+  Group(G) ∧ TopologicalSpace(X) ∧
+  TopologicalSpace.carrier(X) = Group.carrier(G) ∧
+  Group.mul(G) : productSpace(X, X) ⇒ X ∧
+  Group.inv(G) : X ⇒ X
+
+-- A topological ring: the additive group is a topological group and
+-- multiplication is continuous. A topological module over a topological
+-- ring: the additive group is a topological group and the action
+-- R × M → M is continuous (Mathlib's ContinuousSMul with
+-- IsTopologicalAddGroup).
+predicate TopologicalRing (R X : Set) :=
+  Ring(R) ∧ TopologicalGroup(Ring.additive(R), X) ∧
+  Ring.mul(R) : productSpace(X, X) ⇒ X
+predicate TopologicalModule (M R X Y : Set) :=
+  Module(M, R) ∧ TopologicalRing(R, X) ∧
+  TopologicalGroup(Module.additive(M), Y) ∧
+  Module.smul(M) : productSpace(X, Y) ⇒ Y
+
+-- The quotient topology of the space X by an equivalence relation r on
+-- its carrier: a set of classes is open when the union of its classes is
+-- open. The quotient space is its bundled form.
+def quotientTopology (X r : Set) : Set :=
+  { V ∈ 𝒫(TopologicalSpace.carrier(X) ⧸ r) |
+    functionPreimage(quotientProjection(TopologicalSpace.carrier(X), r),
+      TopologicalSpace.carrier(X), V) ∈ TopologicalSpace.opens(X) }
+def quotientSpace (X r : Set) : Set :=
+  TopologicalSpace.mk(TopologicalSpace.carrier(X) ⧸ r, quotientTopology(X, r))
+
+-- The quotient of a topological group by a normal subgroup, with the
+-- quotient topology.
+def quotientGroupSpace (G X N : Set) : Set := quotientSpace(X, cosetRelation(G, N))
+
+-- An open subgroup (Mathlib's OpenSubgroup), a closed subgroup, the
+-- closure of a subgroup.
+predicate OpenSubgroup (H G X : Set) :=
+  Subgroup(H, G) ∧ H ∈ TopologicalSpace.opens(X)
+predicate ClosedSubgroup (H G X : Set) := Subgroup(H, G) ∧ Closed(X, H)
+
+-- A profinite group: a topological group whose space is profinite.
+predicate ProfiniteGroup (G X : Set) := TopologicalGroup(G, X) ∧ Profinite(X)
+
+-- Application of a graph of pairs that is functional: r(x) = y when
+-- (x, y) ∈ r, read off with domain(r) and range(r).
+theorem pairGraph.domain_contains (x y r : Set)
+  requires hPair : (x, y) ∈ r
+  shows x ∈ domain(r)
+proof
+  apply domain.membership.backward
+  constructor
+  unfold coordinateBound
+  apply set.union.backward
+  witness {x, y}
+  constructor
+  apply set.union.backward
+  witness (x, y)
+  constructor
+  exact hPair
+  simp [orderedPair, pair.membership]
+  exact pair.left
+  witness y
+  exact hPair
+
+theorem pairGraph.apply (r x y : Set)
+  requires pairs : ∀ p ∈ r, ∃ a, ∃ b, p = (a, b)
+  requires functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ r → (a, c) ∈ r → b = c
+  requires edge : (x, y) ∈ r
+  shows r(x) = y
+proof
+  have fn : r : domain(r) → range(r)
+    unfold FunctionBetween
+    refine ⟨?_, ?_, ?_⟩
+    . unfold RelationBetween
+      intros p hp
+      obtain ⟨a, b, pEq⟩ := pairs with p, hp
+      rw pEq at hp
+      rw pEq
+      exact product.pair with (pairGraph.domain_contains with hp), (range.contains with hp)
+    . unfold Functional
+      intros a b hb c hc
+      exact functional with a, b, c, hb, hc
+    . intros a ha
+      obtain ⟨b, hb⟩ := (domain.membership.forward with ha).right
+      exact ⟨b, (range.contains with hb), hb⟩
+  exact FunctionBetween.apply_value with fn, (pairGraph.domain_contains with edge), edge
+
+-- Left multiplication by g, as a graph on the carrier.
+def leftMulMap (G g : Set) : Set := { (x, Group.mul(G)(g, x)) | x ∈ Group.carrier(G) }
+
+theorem leftMulMap.apply (G g x : Set)
+  requires member : x ∈ Group.carrier(G)
+  shows leftMulMap(G, g)(x) = Group.mul(G)(g, x)
+proof
+  have edge : (x, Group.mul(G)(g, x)) ∈ leftMulMap(G, g)
+    apply leftMulMap.membership.backward
+    exact ⟨x, member, rfl⟩
+  have pairs : ∀ p ∈ leftMulMap(G, g), ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨k, hk, pEq⟩ := leftMulMap.membership.forward with hp
+    rw ← pEq
+    exact ⟨k, Group.mul(G)(g, k), rfl⟩
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ leftMulMap(G, g) → (a, c) ∈ leftMulMap(G, g) → b = c
+    intros a b c hb hc
+    obtain ⟨k, hk, bEq⟩ := leftMulMap.membership.forward with hb
+    obtain ⟨m, hm, cEq⟩ := leftMulMap.membership.forward with hc
+    obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ma, cc⟩ := orderedPair.injective with cEq
+    rw [← bb, ← cc, ka, ← ma]
+  exact pairGraph.apply with pairs, functional, edge
+
+theorem leftMulMap.function (G g : Set)
+  requires group : Group(G)
+  requires member : g ∈ Group.carrier(G)
+  shows leftMulMap(G, g) : Group.carrier(G) → Group.carrier(G)
+proof
+  unfold FunctionBetween
+  refine ⟨?_, ?_, ?_⟩
+  . unfold RelationBetween
+    intros p hp
+    obtain ⟨k, hk, pEq⟩ := leftMulMap.membership.forward with hp
+    rw ← pEq
+    exact product.pair with hk, (Group.mul_mem at G, g, k with group, member, hk)
+  . unfold Functional
+    intros a b hb c hc
+    obtain ⟨k, hk, bEq⟩ := leftMulMap.membership.forward with hb
+    obtain ⟨m, hm, cEq⟩ := leftMulMap.membership.forward with hc
+    obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ma, cc⟩ := orderedPair.injective with cEq
+    rw [← bb, ← cc, ka, ← ma]
+  . intros x hx
+    refine ⟨Group.mul(G)(g, x), (Group.mul_mem at G, g, x with group, member, hx), ?_⟩
+    apply leftMulMap.membership.backward
+    exact ⟨x, hx, rfl⟩
+
+-- Section: Topological groups
+theorem TopologicalGroup.carrier (G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  shows X.carrier = G.carrier
+proof
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := topological
+  exact carrierEq
+
+-- Fixing the first argument of a continuous map X × X → X gives a
+-- continuous map X → X; likewise the second.
+theorem productSpace.left_slice_continuous (X m g h : Set)
+  requires continuous : m : productSpace(X, X) ⇒ X
+  requires member : g ∈ X.carrier
+  requires function : h : X.carrier → X.carrier
+  requires values : ∀ x ∈ X.carrier, h(x) = m(g, x)
+  shows h : X ⇒ X
+proof
+  have space := Continuous.target with continuous
+  have parts := TopologicalSpace.parts with space
+  apply Continuous.mk with space, space, function
+  intros V hV
+  have sub := functionPreimage.subset at h, X.carrier, V
+  apply (nhds.open_iff at X, functionPreimage(h, X.carrier, V) with space, sub).backward
+  intros x hx
+  have xIn := sub with x, hx
+  have hxV := (functionPreimage.membership.forward with hx).right
+  have Vo := Open.of_mem at X, V with space, hV
+  have W := Open.mem with (Continuous.preimage_open at m, productSpace(X, X), X, V with continuous, Vo)
+  rw [productSpace.opens, productSpace.carrier] at W
+  have Wp := (productTopology.membership.forward with W).right
+  apply nhds.membership.backward
+  refine ⟨(powerset.membership_iff.backward with sub), ?_⟩
+  have pIn : (g, x) ∈ functionPreimage(m, X.carrier × X.carrier, V)
+    apply functionPreimage.of_apply with (product.pair with member, xIn)
+    have e := values with x, xIn
+    rw e at hxV
+    have same : m((g, x)) = m(g, x)
+      unfold Algebra.call2
+      rfl
+    rw same
+    exact hxV
+  obtain ⟨U, hU, U2, hU2, pBox, boxW⟩ := Wp with (g, x), pIn
+  obtain ⟨a1, a2⟩ := (product.pair_membership at g, x, U, U2).forward with pBox
+  refine ⟨U2, hU2, a2, ?_⟩
+  intros y hy
+  have Usub := IsTopology.subset with parts, hU2
+  have yIn := Usub with y, hy
+  apply functionPreimage.of_apply with yIn
+  rw (values with y, yIn)
+  have inBox : (g, y) ∈ U × U2
+    exact product.pair with a1, hy
+  have q := boxW with (g, y), inBox
+  have r := (functionPreimage.membership.forward with q).right
+  have same2 : m((g, y)) = m(g, y)
+    unfold Algebra.call2
+    rfl
+  rw same2 at r
+  exact r
+
+
+-- Continuous.comp₂ (Continuous.prodMk followed by a continuous binary
+-- map): x ↦ m(f(x), g(x)) is continuous for continuous f, g : X → Y and
+-- m : Y × Y → Y.
+theorem Continuous.pointwise_binary (X Y m f g h : Set)
+  requires continuous : m : productSpace(Y, Y) ⇒ Y
+  requires first : f : X ⇒ Y
+  requires second : g : X ⇒ Y
+  requires function : h : X.carrier → Y.carrier
+  requires values : ∀ x ∈ X.carrier, h(x) = m((f(x), g(x)))
+  shows h : X ⇒ Y
+proof
+  have spaceX := Continuous.source with first
+  have spaceY := Continuous.target with first
+  have parts := TopologicalSpace.parts with spaceX
+  have fFn := Continuous.function_between with first
+  have gFn := Continuous.function_between with second
+  apply Continuous.mk with spaceX, spaceY, function
+  intros V hV
+  have sub := functionPreimage.subset at h, X.carrier, V
+  apply (nhds.open_iff at X, functionPreimage(h, X.carrier, V) with spaceX, sub).backward
+  intros x hx
+  have xIn := sub with x, hx
+  have hxV := (functionPreimage.membership.forward with hx).right
+  have Vo := Open.of_mem at Y, V with spaceY, hV
+  have W := Open.mem with (Continuous.preimage_open at m, productSpace(Y, Y), Y, V with continuous, Vo)
+  rw [productSpace.opens, productSpace.carrier] at W
+  have Wp := (productTopology.membership.forward with W).right
+  apply nhds.membership.backward
+  refine ⟨(powerset.membership_iff.backward with sub), ?_⟩
+  have fx := FunctionBetween.apply_closed with fFn, xIn
+  have gx := FunctionBetween.apply_closed with gFn, xIn
+  have pIn : (f(x), g(x)) ∈ functionPreimage(m, Y.carrier × Y.carrier, V)
+    apply functionPreimage.of_apply with (product.pair with fx, gx)
+    rw (values with x, xIn) at hxV
+    exact hxV
+  obtain ⟨U, hU, U2, hU2, pBox, boxW⟩ := Wp with (f(x), g(x)), pIn
+  obtain ⟨a1, a2⟩ := (product.pair_membership at f(x), g(x), U, U2).forward with pBox
+  have Uo := Open.of_mem at Y, U with spaceY, hU
+  have U2o := Open.of_mem at Y, U2 with spaceY, hU2
+  have fU := Open.mem with (Continuous.preimage_open at f, X, Y, U with first, Uo)
+  have gU := Open.mem with (Continuous.preimage_open at g, X, Y, U2 with second, U2o)
+  have both := IsTopology.intersection2 with parts, fU, gU
+  have xf := functionPreimage.of_apply at f, X.carrier, U, x with xIn, a1
+  have xg := functionPreimage.of_apply at g, X.carrier, U2, x with xIn, a2
+  have xBoth := intersection.membership.backward with ⟨xf, xg⟩
+  refine ⟨functionPreimage(f, X.carrier, U) ∩ functionPreimage(g, X.carrier, U2), both, xBoth, ?_⟩
+  intros y hy
+  obtain ⟨yf, yg⟩ := intersection.membership.forward with hy
+  obtain ⟨yIn, fy⟩ := functionPreimage.membership.forward with yf
+  obtain ⟨_, gy⟩ := functionPreimage.membership.forward with yg
+  apply functionPreimage.of_apply with yIn
+  rw (values with y, yIn)
+  have inBox : (f(y), g(y)) ∈ U × U2
+    exact product.pair with fy, gy
+  have q := boxW with (f(y), g(y)), inBox
+  exact (functionPreimage.membership.forward with q).right
+
+theorem productSpace.right_slice_continuous (X m g h : Set)
+  requires continuous : m : productSpace(X, X) ⇒ X
+  requires member : g ∈ X.carrier
+  requires function : h : X.carrier → X.carrier
+  requires values : ∀ x ∈ X.carrier, h(x) = m(x, g)
+  shows h : X ⇒ X
+proof
+  have space := Continuous.target with continuous
+  have parts := TopologicalSpace.parts with space
+  apply Continuous.mk with space, space, function
+  intros V hV
+  have sub := functionPreimage.subset at h, X.carrier, V
+  apply (nhds.open_iff at X, functionPreimage(h, X.carrier, V) with space, sub).backward
+  intros x hx
+  have xIn := sub with x, hx
+  have hxV := (functionPreimage.membership.forward with hx).right
+  have Vo := Open.of_mem at X, V with space, hV
+  have W := Open.mem with (Continuous.preimage_open at m, productSpace(X, X), X, V with continuous, Vo)
+  rw [productSpace.opens, productSpace.carrier] at W
+  have Wp := (productTopology.membership.forward with W).right
+  apply nhds.membership.backward
+  refine ⟨(powerset.membership_iff.backward with sub), ?_⟩
+  have pIn : (x, g) ∈ functionPreimage(m, X.carrier × X.carrier, V)
+    apply functionPreimage.of_apply with (product.pair with xIn, member)
+    have e := values with x, xIn
+    rw e at hxV
+    have same : m((x, g)) = m(x, g)
+      unfold Algebra.call2
+      rfl
+    rw same
+    exact hxV
+  obtain ⟨U, hU, U2, hU2, pBox, boxW⟩ := Wp with (x, g), pIn
+  obtain ⟨a1, a2⟩ := (product.pair_membership at x, g, U, U2).forward with pBox
+  refine ⟨U, hU, a1, ?_⟩
+  intros y hy
+  have Usub := IsTopology.subset with parts, hU
+  have yIn := Usub with y, hy
+  apply functionPreimage.of_apply with yIn
+  rw (values with y, yIn)
+  have inBox : (y, g) ∈ U × U2
+    exact product.pair with hy, a2
+  have q := boxW with (y, g), inBox
+  have r := (functionPreimage.membership.forward with q).right
+  have same2 : m((y, g)) = m(y, g)
+    unfold Algebra.call2
+    rfl
+  rw same2 at r
+  exact r
+
+-- Left and right translations and inversion are homeomorphisms.
+theorem TopologicalGroup.left_translation (G X g h : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires member : g ∈ G.carrier
+  requires function : h : X.carrier → X.carrier
+  requires values : ∀ x ∈ X.carrier, h(x) = G.mul(g, x)
+  shows Homeomorphism(h, X, X)
+proof
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := topological
+  have gX : g ∈ X.carrier
+    rw carrierEq
+    exact member
+  have ig := Group.inv_mem at G, g with group, member
+  have igX : G.inv(g) ∈ X.carrier
+    rw carrierEq
+    exact ig
+  have cont := productSpace.left_slice_continuous at X, G.mul, g, h with mulCont, gX, function, values
+  have bij : BijectiveBetween(h, X.carrier, X.carrier)
+    unfold BijectiveBetween
+    constructor
+    . unfold InjectiveBetween
+      refine ⟨function, ?_⟩
+      intros x hx y hy z hz rx ry
+      have ex := FunctionBetween.apply_value with function, hx, rx
+      have ey := FunctionBetween.apply_value with function, hy, ry
+      rw (values with x, hx) at ex
+      rw (values with y, hy) at ey
+      rw carrierEq at hx
+      rw carrierEq at hy
+      have cx := inv_mul_cancel_left at G, g, x with group, member, hx
+      have cy := inv_mul_cancel_left at G, g, y with group, member, hy
+      rw [ex, ← ey, cy] at cx
+      symm
+      exact cx
+    . unfold SurjectiveBetween
+      refine ⟨function, ?_⟩
+      intros y hy
+      have yG : y ∈ G.carrier
+        rw ← carrierEq
+        exact hy
+      have xG := Group.mul_mem at G, G.inv(g), y with group, ig, yG
+      have xX : G.mul(G.inv(g), y) ∈ X.carrier
+        rw carrierEq
+        exact xG
+      refine ⟨G.mul(G.inv(g), y), xX, ?_⟩
+      have r := FunctionBetween.relates_apply with function, xX
+      rw [(values with G.mul(G.inv(g), y), xX), (mul_inv_cancel_left at G, g, y with group, member, yG)] at r
+      exact r
+  have cfn := converse.function_of_bijective with bij
+  have cvals : ∀ y ∈ X.carrier, converse(h, X.carrier, X.carrier)(y) = G.mul(G.inv(g), y)
+    intros y hy
+    have back := Bijective.apply_inverse with bij, hy
+    have cy := FunctionBetween.apply_closed with cfn, hy
+    rw (values with converse(h, X.carrier, X.carrier)(y), cy) at back
+    have cyG : converse(h, X.carrier, X.carrier)(y) ∈ G.carrier
+      rw ← carrierEq
+      exact cy
+    have c := inv_mul_cancel_left at G, g, converse(h, X.carrier, X.carrier)(y) with group, member, cyG
+    rw back at c
+    symm
+    exact c
+  have ccont := productSpace.left_slice_continuous at X, G.mul, G.inv(g), converse(h, X.carrier, X.carrier) with mulCont, igX, cfn, cvals
+  unfold Homeomorphism
+  exact ⟨cont, bij, ccont⟩
+
+theorem TopologicalGroup.right_translation (G X g h : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires member : g ∈ G.carrier
+  requires function : h : X.carrier → X.carrier
+  requires values : ∀ x ∈ X.carrier, h(x) = G.mul(x, g)
+  shows Homeomorphism(h, X, X)
+proof
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := topological
+  have gX : g ∈ X.carrier
+    rw carrierEq
+    exact member
+  have ig := Group.inv_mem at G, g with group, member
+  have igX : G.inv(g) ∈ X.carrier
+    rw carrierEq
+    exact ig
+  have cont := productSpace.right_slice_continuous at X, G.mul, g, h with mulCont, gX, function, values
+  have bij : BijectiveBetween(h, X.carrier, X.carrier)
+    unfold BijectiveBetween
+    constructor
+    . unfold InjectiveBetween
+      refine ⟨function, ?_⟩
+      intros x hx y hy z hz rx ry
+      have ex := FunctionBetween.apply_value with function, hx, rx
+      have ey := FunctionBetween.apply_value with function, hy, ry
+      rw (values with x, hx) at ex
+      rw (values with y, hy) at ey
+      rw carrierEq at hx
+      rw carrierEq at hy
+      have cx := mul_inv_cancel_right at G, x, g with group, hx, member
+      have cy := mul_inv_cancel_right at G, y, g with group, hy, member
+      rw [ex, ← ey, cy] at cx
+      symm
+      exact cx
+    . unfold SurjectiveBetween
+      refine ⟨function, ?_⟩
+      intros y hy
+      have yG : y ∈ G.carrier
+        rw ← carrierEq
+        exact hy
+      have xG := Group.mul_mem at G, y, G.inv(g) with group, yG, ig
+      have xX : G.mul(y, G.inv(g)) ∈ X.carrier
+        rw carrierEq
+        exact xG
+      refine ⟨G.mul(y, G.inv(g)), xX, ?_⟩
+      have r := FunctionBetween.relates_apply with function, xX
+      rw [(values with G.mul(y, G.inv(g)), xX), (inv_mul_cancel_right at G, y, g with group, yG, member)] at r
+      exact r
+  have cfn := converse.function_of_bijective with bij
+  have cvals : ∀ y ∈ X.carrier, converse(h, X.carrier, X.carrier)(y) = G.mul(y, G.inv(g))
+    intros y hy
+    have back := Bijective.apply_inverse with bij, hy
+    have cy := FunctionBetween.apply_closed with cfn, hy
+    rw (values with converse(h, X.carrier, X.carrier)(y), cy) at back
+    have cyG : converse(h, X.carrier, X.carrier)(y) ∈ G.carrier
+      rw ← carrierEq
+      exact cy
+    have c := mul_inv_cancel_right at G, converse(h, X.carrier, X.carrier)(y), g with group, cyG, member
+    rw back at c
+    symm
+    exact c
+  have ccont := productSpace.right_slice_continuous at X, G.mul, G.inv(g), converse(h, X.carrier, X.carrier) with mulCont, igX, cfn, cvals
+  unfold Homeomorphism
+  exact ⟨cont, bij, ccont⟩
+
+theorem TopologicalGroup.inversion (G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  shows Homeomorphism(G.inv, X, X)
+proof
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := topological
+  have fn := Continuous.function_between at G.inv, X, X with invCont
+  have bij : BijectiveBetween(G.inv, X.carrier, X.carrier)
+    unfold BijectiveBetween
+    constructor
+    . unfold InjectiveBetween
+      refine ⟨fn, ?_⟩
+      intros x hx y hy z hz rx ry
+      have ex := FunctionBetween.apply_value with fn, hx, rx
+      have ey := FunctionBetween.apply_value with fn, hy, ry
+      rw carrierEq at hx
+      rw carrierEq at hy
+      have ix := Group.inv_involutive at G, x with group, hx
+      have iy := Group.inv_involutive at G, y with group, hy
+      rw [ex, ← ey, iy] at ix
+      symm
+      exact ix
+    . unfold SurjectiveBetween
+      refine ⟨fn, ?_⟩
+      intros y hy
+      have yG : y ∈ G.carrier
+        rw ← carrierEq
+        exact hy
+      have xG := Group.inv_mem at G, y with group, yG
+      have xX : G.inv(y) ∈ X.carrier
+        rw carrierEq
+        exact xG
+      refine ⟨G.inv(y), xX, ?_⟩
+      have r := FunctionBetween.relates_apply with fn, xX
+      rw (Group.inv_involutive at G, y with group, yG) at r
+      exact r
+  have cfn := converse.function_of_bijective with bij
+  have same : converse(G.inv, X.carrier, X.carrier) = G.inv
+    apply FunctionBetween.ext with cfn, fn
+    intros y hy
+    have back := Bijective.apply_inverse with bij, hy
+    have cy := FunctionBetween.apply_closed with cfn, hy
+    have cyG : converse(G.inv, X.carrier, X.carrier)(y) ∈ G.carrier
+      rw ← carrierEq
+      exact cy
+    have c := Group.inv_involutive at G, converse(G.inv, X.carrier, X.carrier)(y) with group, cyG
+    rw back at c
+    symm
+    exact c
+  unfold Homeomorphism
+  rw same
+  exact ⟨invCont, bij, invCont⟩
+
+-- Translates of open sets are open.
+theorem TopologicalGroup.open_translate (G X g U : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires member : g ∈ G.carrier
+  requires open : U ∈ X.opens
+  shows leftCoset(G, g, U) ∈ X.opens
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := tg
+  have ig := Group.inv_mem at G, g with group, member
+  have igX : G.inv(g) ∈ X.carrier
+    rw carrierEq
+    exact ig
+  have fn : leftMulMap(G, G.inv(g)) : X.carrier → X.carrier
+    rw carrierEq
+    exact leftMulMap.function with group, ig
+  have vals : ∀ x ∈ X.carrier, leftMulMap(G, G.inv(g))(x) = G.mul(G.inv(g), x)
+    intros x hx
+    rw carrierEq at hx
+    exact leftMulMap.apply with hx
+  have cont := productSpace.left_slice_continuous at X, G.mul, G.inv(g), leftMulMap(G, G.inv(g)) with mulCont, igX, fn, vals
+  have Uo := Open.of_mem at X, U with space, open
+  have pre := Open.mem with (Continuous.preimage_open at leftMulMap(G, G.inv(g)), X, X, U with cont, Uo)
+  have same : leftCoset(G, g, U) = functionPreimage(leftMulMap(G, G.inv(g)), X.carrier, U)
+    ext y
+    constructor
+    . intro hy
+      obtain ⟨yG, u, hu, yEq⟩ := leftCoset.membership.forward with hy
+      have yX : y ∈ X.carrier
+        rw carrierEq
+        exact yG
+      apply functionPreimage.of_apply with yX
+      rw [(vals with y, yX), yEq]
+      have uX := (IsTopology.subset with (TopologicalSpace.parts with space), open) with u, hu
+      have uG : u ∈ G.carrier
+        rw ← carrierEq
+        exact uX
+      rw (inv_mul_cancel_left at G, g, u with group, member, uG)
+      exact hu
+    . intro hy
+      obtain ⟨yX, inU⟩ := functionPreimage.membership.forward with hy
+      have yG : y ∈ G.carrier
+        rw ← carrierEq
+        exact yX
+      rw (vals with y, yX) at inU
+      apply leftCoset.membership.backward
+      refine ⟨yG, G.mul(G.inv(g), y), inU, ?_⟩
+      rw (mul_inv_cancel_left at G, g, y with group, member, yG)
+  rw same
+  exact pre
+
+-- A left translate of a closed set is closed (helper).
+theorem tkL3an.TopologicalGroup.closed_translate (G X g C : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires member : g ∈ G.carrier
+  requires closed : Closed(X, C)
+  shows Closed(X, leftCoset(G, g, C))
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, _⟩ := tg
+  have cl := closed
+  unfold Closed at cl
+  unfold IsClosed at cl
+  obtain ⟨CX, compOpen⟩ := cl
+  have ig := Group.inv_mem at G, g with group, member
+  have eq : complement(X.carrier, leftCoset(G, g, C)) =
+      leftCoset(G, g, complement(X.carrier, C))
+    ext y
+    constructor
+    . intro hy
+      obtain ⟨yX, yNot⟩ := (complement.membership at y, X.carrier, leftCoset(G, g, C)).forward with hy
+      have yG : y ∈ G.carrier
+        rw ← carrierEq
+        exact yX
+      have zG := Group.mul_mem at G, G.inv(g), y with group, ig, yG
+      have zX : G.mul(G.inv(g), y) ∈ X.carrier
+        rw carrierEq
+        exact zG
+      have zNot : G.mul(G.inv(g), y) ∉ C
+        intro zC
+        apply yNot
+        apply leftCoset.membership.backward
+        refine ⟨yG, G.mul(G.inv(g), y), zC, ?_⟩
+        rw (mul_inv_cancel_left at G, g, y with group, member, yG)
+      apply leftCoset.membership.backward
+      refine ⟨yG, G.mul(G.inv(g), y), ?_, ?_⟩
+      . exact (complement.membership at G.mul(G.inv(g), y), X.carrier, C).backward with ⟨zX, zNot⟩
+      . rw (mul_inv_cancel_left at G, g, y with group, member, yG)
+    . intro hy
+      obtain ⟨yG, h, hh, yEq⟩ := leftCoset.membership.forward with hy
+      obtain ⟨hX, hNot⟩ := (complement.membership at h, X.carrier, C).forward with hh
+      have yX : y ∈ X.carrier
+        rw carrierEq
+        exact yG
+      apply (complement.membership at y, X.carrier, leftCoset(G, g, C)).backward
+      refine ⟨yX, ?_⟩
+      intro yC
+      obtain ⟨_, k, hk, yEq2⟩ := leftCoset.membership.forward with yC
+      have hG : h ∈ G.carrier
+        rw ← carrierEq
+        exact hX
+      have kX := CX with k, hk
+      have kG : k ∈ G.carrier
+        rw ← carrierEq
+        exact kX
+      have same : h = k
+        have c1 := inv_mul_cancel_left at G, g, h with group, member, hG
+        have c2 := inv_mul_cancel_left at G, g, k with group, member, kG
+        rw [← c1, ← c2, ← yEq, ← yEq2]
+      apply hNot
+      rw same
+      exact hk
+  have sub : leftCoset(G, g, C) ⊆ X.carrier
+    intros y hy
+    obtain ⟨yG, _⟩ := leftCoset.membership.forward with hy
+    rw carrierEq
+    exact yG
+  have op := TopologicalGroup.open_translate at G, X, g, complement(X.carrier, C)
+    with topological, member, compOpen
+  unfold Closed
+  unfold IsClosed
+  rw eq
+  exact ⟨sub, op⟩
+
+-- The neighborhoods of g are the translates of the neighborhoods of 1.
+theorem TopologicalGroup.nhds_translate (G X g N : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires member : g ∈ G.carrier
+  shows N ∈ nhds(X, g) ↔
+    N ⊆ X.carrier ∧ (∃ M ∈ nhds(X, G.one), leftCoset(G, g, M) ⊆ N)
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := tg
+  have parts := TopologicalSpace.parts with space
+  obtain ⟨subsets, whole, unions, intersections⟩ := parts
+  have oneG := Group.one_mem at G with group
+  have ig := Group.inv_mem at G, g with group, member
+  constructor
+  . intro hN
+    obtain ⟨NP, U, hU, gU, UN⟩ := nhds.membership.forward with hN
+    have Nsub := powerset.membership_iff.forward with NP
+    refine ⟨Nsub, leftCoset(G, G.inv(g), N), ?_, ?_⟩
+    . have tr := TopologicalGroup.open_translate at G, X, G.inv(g), U with topological, ig, hU
+      have oneIn : G.one ∈ leftCoset(G, G.inv(g), U)
+        apply leftCoset.membership.backward
+        refine ⟨oneG, g, gU, ?_⟩
+        rw (Group.inv_mul at G, g with group, member)
+      have csub : leftCoset(G, G.inv(g), N) ⊆ X.carrier
+        intros y hy
+        rw carrierEq
+        exact (leftCoset.membership.forward with hy).left
+      apply nhds.membership.backward
+      refine ⟨(powerset.membership_iff.backward with csub), leftCoset(G, G.inv(g), U), tr, oneIn, ?_⟩
+      intros y hy
+      obtain ⟨yG, u, hu, yEq⟩ := leftCoset.membership.forward with hy
+      apply leftCoset.membership.backward
+      exact ⟨yG, u, (UN with u, hu), yEq⟩
+    . intros y hy
+      obtain ⟨yG, m, hm, yEq⟩ := leftCoset.membership.forward with hy
+      obtain ⟨mG, n, hn, mEq⟩ := leftCoset.membership.forward with hm
+      have nX := Nsub with n, hn
+      have nG : n ∈ G.carrier
+        rw ← carrierEq
+        exact nX
+      rw [yEq, mEq, (mul_inv_cancel_left at G, g, n with group, member, nG)]
+      exact hn
+  . intro hN
+    obtain ⟨Nsub, M, hM, MN⟩ := hN
+    obtain ⟨MP, U, hU, oneU, UM⟩ := nhds.membership.forward with hM
+    have tr := TopologicalGroup.open_translate at G, X, g, U with topological, member, hU
+    have gIn : g ∈ leftCoset(G, g, U)
+      apply leftCoset.membership.backward
+      refine ⟨member, G.one, oneU, ?_⟩
+      rw (mul_one at G, g with group, member)
+    apply nhds.membership.backward
+    refine ⟨(powerset.membership_iff.backward with Nsub), leftCoset(G, g, U), tr, gIn, ?_⟩
+    intros y hy
+    obtain ⟨yG, u, hu, yEq⟩ := leftCoset.membership.forward with hy
+    have yc : y ∈ leftCoset(G, g, M)
+      apply leftCoset.membership.backward
+      exact ⟨yG, u, (UM with u, hu), yEq⟩
+    exact MN with y, yc
+
+-- Right multiplication by g, as a graph on the carrier.
+defgraph tgRightMul (G g : Set) (x ∈ Group.carrier(G)) : Group.carrier(G) :=
+  Group.mul(G)(x, g)
+requires group : Group(G) ∧ g ∈ Group.carrier(G)
+proof
+  obtain ⟨grp, gIn⟩ := group
+  exact Group.mul_mem at G, x, g with grp, member, gIn
+
+-- f(x) → a exactly when f(x) a⁻¹ → 1 (Mathlib's tendsto_sub_nhds_zero_iff
+-- in multiplicative form).
+theorem TopologicalGroup.tendsto_div_one_iff (G X f Y F a h : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires member : a ∈ G.carrier
+  requires values : f : Y → G.carrier
+  requires quotient : ∀ y ∈ Y, h(y) = G.mul(f(y), G.inv(a))
+  shows Tendsto(f, Y, F, nhds(X, a)) ↔ Tendsto(h, Y, F, nhds(X, G.one))
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := tg
+  have oneG := Group.one_mem at G with group
+  have ia := Group.inv_mem at G, a with group, member
+  have aX : a ∈ X.carrier
+    rw carrierEq
+    exact member
+  have oneX : G.one ∈ X.carrier
+    rw carrierEq
+    exact oneG
+  have req1 : Group(G) ∧ G.inv(a) ∈ G.carrier by exact ⟨group, ia⟩
+  have req2 : Group(G) ∧ a ∈ G.carrier by exact ⟨group, member⟩
+  have fn1 := tgRightMul.function with req1
+  have fn2 := tgRightMul.function with req2
+  rw ← carrierEq at fn1
+  rw ← carrierEq at fn2
+  have vals1 : ∀ x ∈ X.carrier, tgRightMul(G, G.inv(a))(x) = G.mul(x, G.inv(a))
+    intros x hx
+    rw carrierEq at hx
+    exact tgRightMul.value with req1, hx
+  have vals2 : ∀ x ∈ X.carrier, tgRightMul(G, a)(x) = G.mul(x, a)
+    intros x hx
+    rw carrierEq at hx
+    exact tgRightMul.value with req2, hx
+  have h1 := TopologicalGroup.right_translation at G, X, G.inv(a), tgRightMul(G, G.inv(a)) with topological, ia, fn1, vals1
+  have h2 := TopologicalGroup.right_translation at G, X, a, tgRightMul(G, a) with topological, member, fn2, vals2
+  have c1 := Homeomorphism.continuous with h1
+  have c2 := Homeomorphism.continuous with h2
+  have t1 := Continuous.tendsto with c1, aX
+  have t2 := Continuous.tendsto with c2, oneX
+  rw [(vals1 with a, aX), (Group.mul_inv at G, a with group, member)] at t1
+  rw [(vals2 with G.one, oneX), (one_mul at G, a with group, member)] at t2
+  constructor
+  . intro lim
+    unfold Tendsto
+    intros N hN
+    have P := t1 with N, hN
+    have pre := lim with functionPreimage(tgRightMul(G, G.inv(a)), X.carrier, N), P
+    have same : functionPreimage(h, Y, N) = functionPreimage(f, Y, functionPreimage(tgRightMul(G, G.inv(a)), X.carrier, N))
+      ext y
+      constructor
+      . intro hy
+        obtain ⟨yY, hyN⟩ := functionPreimage.membership.forward with hy
+        have fy := FunctionBetween.apply_closed with values, yY
+        have fyX : f(y) ∈ X.carrier
+          rw carrierEq
+          exact fy
+        rw (quotient with y, yY) at hyN
+        rw ← (vals1 with f(y), fyX) at hyN
+        exact functionPreimage.of_apply with yY, (functionPreimage.of_apply with fyX, hyN)
+      . intro hy
+        obtain ⟨yY, inner⟩ := functionPreimage.membership.forward with hy
+        obtain ⟨fyX, rN⟩ := functionPreimage.membership.forward with inner
+        rw (vals1 with f(y), fyX) at rN
+        apply functionPreimage.of_apply with yY
+        rw (quotient with y, yY)
+        exact rN
+    rw same
+    exact pre
+  . intro lim
+    unfold Tendsto
+    intros N hN
+    have P := t2 with N, hN
+    have pre := lim with functionPreimage(tgRightMul(G, a), X.carrier, N), P
+    have same : functionPreimage(f, Y, N) = functionPreimage(h, Y, functionPreimage(tgRightMul(G, a), X.carrier, N))
+      ext y
+      constructor
+      . intro hy
+        obtain ⟨yY, fyN⟩ := functionPreimage.membership.forward with hy
+        have fy := FunctionBetween.apply_closed with values, yY
+        have hyG := Group.mul_mem at G, f(y), G.inv(a) with group, fy, ia
+        have hyX : h(y) ∈ X.carrier
+          rw [carrierEq, (quotient with y, yY)]
+          exact hyG
+        have back : tgRightMul(G, a)(h(y)) = f(y)
+          rw [(vals2 with h(y), hyX), (quotient with y, yY), (inv_mul_cancel_right at G, f(y), a with group, fy, member)]
+        rw ← back at fyN
+        exact functionPreimage.of_apply with yY, (functionPreimage.of_apply with hyX, fyN)
+      . intro hy
+        obtain ⟨yY, inner⟩ := functionPreimage.membership.forward with hy
+        obtain ⟨hyX, rN⟩ := functionPreimage.membership.forward with inner
+        have fy := FunctionBetween.apply_closed with values, yY
+        rw [(vals2 with h(y), hyX), (quotient with y, yY), (inv_mul_cancel_right at G, f(y), a with group, fy, member)] at rN
+        exact functionPreimage.of_apply with yY, rN
+    rw same
+    exact pre
+
+-- Products and inverses of limits are limits.
+-- Neighborhoods of a and b whose products lie in a given neighborhood of
+-- a b.
+theorem TopologicalGroup.mul_nhds_at (G X a b U : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires aIn : a ∈ G.carrier
+  requires bIn : b ∈ G.carrier
+  requires nbhd : U ∈ nhds(X, G.mul(a, b))
+  shows ∃ A ∈ nhds(X, a), ∃ B ∈ nhds(X, b), ∀ x ∈ A, ∀ y ∈ B, G.mul(x, y) ∈ U
+proof
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := topological
+  have aX : a ∈ X.carrier
+    rw carrierEq
+    exact aIn
+  have bX : b ∈ X.carrier
+    rw carrierEq
+    exact bIn
+  have pt : (a, b) ∈ TopologicalSpace.carrier(productSpace(X, X))
+    rw productSpace.carrier
+    exact product.pair with aX, bX
+  have lim := Continuous.tendsto with mulCont, pt
+  have same : G.mul((a, b)) = G.mul(a, b)
+    unfold Algebra.call2
+    rfl
+  rw same at lim
+  have pre := lim with U, nbhd
+  have prodEq := nhds.product with space, space, aX, bX
+  rw prodEq at pre
+  rw productSpace.carrier at pre
+  have pre2 := filterProd.membership.forward with pre
+  obtain ⟨inPow, A, hA, B, hB, AB⟩ := pre2
+  refine ⟨A, hA, B, hB, ?_⟩
+  intros x hx y hy
+  have pair := product.pair with hx, hy
+  have inPre := AB with (x, y), pair
+  have inPre2 := functionPreimage.membership.forward with inPre
+  have same2 : G.mul((x, y)) = G.mul(x, y)
+    unfold Algebra.call2
+    rfl
+  rw ← same2
+  exact inPre2.right
+
+-- For every neighborhood U of 1 there is a neighborhood V of 1 with
+-- V V⁻¹ ⊆ U.
+theorem TopologicalGroup.exists_nhds_div (G X U : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires neighborhood : U ∈ nhds(X, G.one)
+  shows ∃ V ∈ nhds(X, G.one),
+    ∀ x ∈ V, ∀ y ∈ V, G.mul(x, G.inv(y)) ∈ U
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := tg
+  have oneG := Group.one_mem at G with group
+  have oneX : G.one ∈ X.carrier
+    rw carrierEq
+    exact oneG
+  have Un : U ∈ nhds(X, G.mul(G.one, G.one))
+    rw (one_mul at G, G.one with group, oneG)
+    exact neighborhood
+  obtain ⟨A, hA, B, hB, AB⟩ := TopologicalGroup.mul_nhds_at at G, X, G.one, G.one, U with topological, oneG, oneG, Un
+  have lim := Continuous.tendsto with invCont, oneX
+  rw (inv_one at G with group) at lim
+  have pre := lim with B, hB
+  have nf := nhds.is_filter at X, G.one with space, oneX
+  obtain ⟨filt, _⟩ := nf
+  obtain ⟨_, _, _, inter⟩ := filt
+  have V := inter with A, hA, functionPreimage(G.inv, X.carrier, B), pre
+  refine ⟨A ∩ functionPreimage(G.inv, X.carrier, B), V, ?_⟩
+  intros x hx y hy
+  obtain ⟨xA, _⟩ := intersection.membership.forward with hx
+  obtain ⟨_, yPre⟩ := intersection.membership.forward with hy
+  obtain ⟨_, iyB⟩ := functionPreimage.membership.forward with yPre
+  exact AB with x, xA, G.inv(y), iyB
+
+theorem TopologicalGroup.tendsto_mul (G X f g h Y F a b : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires memberA : a ∈ G.carrier
+  requires memberB : b ∈ G.carrier
+  requires valuesF : f : Y → G.carrier
+  requires valuesG : g : Y → G.carrier
+  requires product : ∀ y ∈ Y, h(y) = G.mul(f(y), g(y))
+  requires filter : IsFilter(Y, F)
+  requires limitF : Tendsto(f, Y, F, nhds(X, a))
+  requires limitG : Tendsto(g, Y, F, nhds(X, b))
+  shows Tendsto(h, Y, F, nhds(X, G.mul(a, b)))
+proof
+  have top2 := topological
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := top2
+  unfold Tendsto
+  intros U hU
+  obtain ⟨A, hA, B, hB, AB⟩ := TopologicalGroup.mul_nhds_at with topological, memberA, memberB, hU
+  have preA := limitF with A, hA
+  have preB := limitG with B, hB
+  have both := IsFilter.inter with filter, preA, preB
+  have sub : functionPreimage(f, Y, A) ∩ functionPreimage(g, Y, B) ⊆ functionPreimage(h, Y, U)
+    intros y hy
+    have hy2 := intersection.membership.forward with hy
+    have a := functionPreimage.membership.forward with hy2.left
+    have b := functionPreimage.membership.forward with hy2.right
+    have e := product with y, a.left
+    apply functionPreimage.of_apply with a.left
+    rw e
+    exact AB with f(y), a.right, g(y), b.right
+  have within := functionPreimage.subset at h, Y, U
+  exact IsFilter.mono with filter, both, sub, within
+
+theorem TopologicalGroup.tendsto_inv (G X f h Y F a : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires member : a ∈ G.carrier
+  requires values : f : Y → G.carrier
+  requires inverse : ∀ y ∈ Y, h(y) = G.inv(f(y))
+  requires limit : Tendsto(f, Y, F, nhds(X, a))
+  shows Tendsto(h, Y, F, nhds(X, G.inv(a)))
+proof
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := topological
+  have aX : a ∈ X.carrier
+    rw carrierEq
+    exact member
+  have lim := Continuous.tendsto with invCont, aX
+  unfold Tendsto
+  intros U hU
+  have pre := lim with U, hU
+  have preF := limit with functionPreimage(G.inv, X.carrier, U), pre
+  have eq : functionPreimage(h, Y, U) = functionPreimage(f, Y, functionPreimage(G.inv, X.carrier, U))
+    ext y
+    constructor
+    . intro hy
+      have hy2 := functionPreimage.membership.forward with hy
+      have fy := FunctionBetween.apply_closed with values, hy2.left
+      have e := inverse with y, hy2.left
+      have fyX : f(y) ∈ X.carrier
+        rw carrierEq
+        exact fy
+      have v := hy2.right
+      rw e at v
+      exact functionPreimage.of_apply with hy2.left, (functionPreimage.of_apply with fyX, v)
+    . intro hy
+      have hy2 := functionPreimage.membership.forward with hy
+      have hy3 := functionPreimage.membership.forward with hy2.right
+      have e := inverse with y, hy2.left
+      apply functionPreimage.of_apply with hy2.left
+      rw e
+      exact hy3.right
+  rw eq
+  exact preF
+
+-- A topological group is Hausdorff as soon as {1} is closed.
+theorem TopologicalGroup.hausdorff_iff (G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  shows Hausdorff(X) ↔ Closed(X, {G.one})
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, _⟩ := tg
+  have topology := TopologicalSpace.parts with space
+  have oneG := Group.one_mem at G with group
+  have oneX : G.one ∈ X.carrier
+    rw carrierEq
+    exact oneG
+  constructor
+  . intro hausdorff
+    unfold Hausdorff at hausdorff
+    have t1 := IsHausdorff.t1 with hausdorff
+    have cl := IsT1Space.singleton_closed at X.carrier, X.opens, G.one with topology, t1, oneX
+    unfold Closed
+    exact cl
+  . intro closedOne
+    unfold Hausdorff
+    intros x hx y hy distinct
+    have xG : x ∈ G.carrier
+      rw ← carrierEq
+      exact hx
+    have yG : y ∈ G.carrier
+      rw ← carrierEq
+      exact hy
+    have ixG := Group.inv_mem at G, x with group, xG
+    have zG := Group.mul_mem at G, G.inv(x), y with group, ixG, yG
+    have zOne : {G.mul(G.inv(x), y)} = leftCoset(G, G.mul(G.inv(x), y), {G.one})
+      ext w
+      constructor
+      . intro hw
+        have same := singleton.membership.forward with hw
+        apply leftCoset.membership.backward
+        refine ⟨?_, G.one, (singleton.membership.backward with rfl), ?_⟩
+        . rw same
+          exact zG
+        . rw [same, (mul_one at G, G.mul(G.inv(x), y) with group, zG)]
+      . intro hw
+        obtain ⟨_, h, hh, wEq⟩ := leftCoset.membership.forward with hw
+        have hOne := singleton.membership.forward with hh
+        rw [hOne, (mul_one at G, G.mul(G.inv(x), y) with group, zG)] at wEq
+        apply singleton.membership.backward
+        exact wEq
+    have zClosed := tkL3an.TopologicalGroup.closed_translate at G, X, G.mul(G.inv(x), y), {G.one}
+      with topological, zG, closedOne
+    rw ← zOne at zClosed
+    have zc := zClosed
+    unfold Closed at zc
+    unfold IsClosed at zc
+    obtain ⟨_, Wopen⟩ := zc
+    have zNe : G.mul(G.inv(x), y) ≠ G.one
+      intro same
+      apply distinct
+      have e := mul_inv_cancel_left at G, x, y with group, xG, yG
+      rw [same, (mul_one at G, x with group, xG)] at e
+      exact e
+    have oneW : G.one ∈ complement(X.carrier, {G.mul(G.inv(x), y)})
+      apply (complement.membership at G.one, X.carrier, {G.mul(G.inv(x), y)}).backward
+      refine ⟨oneX, ?_⟩
+      intro hs
+      have s := singleton.membership.forward with hs
+      apply zNe
+      symm
+      exact s
+    have Wsub := complement.subset at X.carrier, {G.mul(G.inv(x), y)}
+    have Wn := (nhds.open_iff at X, complement(X.carrier, {G.mul(G.inv(x), y)}) with space, Wsub).forward
+      with Wopen
+    have Wnhd := Wn with G.one, oneW
+    obtain ⟨V, hV, div⟩ := TopologicalGroup.exists_nhds_div at G, X, complement(X.carrier, {G.mul(G.inv(x), y)})
+      with topological, Wnhd
+    obtain ⟨_, V0, V0open, oneV0, V0V⟩ := nhds.membership.forward with hV
+    have Ux := TopologicalGroup.open_translate at G, X, x, V0 with topological, xG, V0open
+    have Uy := TopologicalGroup.open_translate at G, X, y, V0 with topological, yG, V0open
+    have xIn : x ∈ leftCoset(G, x, V0)
+      apply leftCoset.membership.backward
+      refine ⟨xG, G.one, oneV0, ?_⟩
+      rw (mul_one at G, x with group, xG)
+    have yIn : y ∈ leftCoset(G, y, V0)
+      apply leftCoset.membership.backward
+      refine ⟨yG, G.one, oneV0, ?_⟩
+      rw (mul_one at G, y with group, yG)
+    refine ⟨leftCoset(G, x, V0), Ux, leftCoset(G, y, V0), Uy, xIn, yIn, ?_⟩
+    unfold Disjoint
+    ext w
+    constructor
+    . intro hw
+      exfalso
+      obtain ⟨w1, w2⟩ := intersection.membership.forward with hw
+      obtain ⟨wG, a, ha, wa⟩ := leftCoset.membership.forward with w1
+      obtain ⟨_, b, hb, wb⟩ := leftCoset.membership.forward with w2
+      have V0X := (IsTopology.subset with topology, V0open)
+      have aX := V0X with a, ha
+      have bX := V0X with b, hb
+      have aG : a ∈ G.carrier
+        rw ← carrierEq
+        exact aX
+      have bG : b ∈ G.carrier
+        rw ← carrierEq
+        exact bX
+      have inW := div with a, (V0V with a, ha), b, (V0V with b, hb)
+      have aEq : a = G.mul(G.inv(x), G.mul(y, b))
+        rw ← wb
+        rw wa
+        symm
+        exact inv_mul_cancel_left at G, x, a with group, xG, aG
+      have ab : G.mul(a, G.inv(b)) = G.mul(G.inv(x), y)
+        rw [aEq, ← (mul_assoc at G, G.inv(x), y, b with group, ixG, yG, bG)]
+        exact mul_inv_cancel_right at G, G.mul(G.inv(x), y), b with group, zG, bG
+      rw ab at inW
+      obtain ⟨_, notZ⟩ := (complement.membership at G.mul(G.inv(x), y), X.carrier, {G.mul(G.inv(x), y)}).forward with inW
+      apply notZ
+      exact singleton.membership.backward with rfl
+    . intro hw
+      exfalso
+      exact set.empty with hw
+
+-- A topological group is discrete as soon as {1} is open.
+theorem TopologicalGroup.discrete_iff (G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  shows DiscreteTopology(X) ↔ {G.one} ∈ X.opens
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := tg
+  have parts := TopologicalSpace.parts with space
+  obtain ⟨subsets, whole, unions, intersections⟩ := parts
+  have oneG := Group.one_mem at G with group
+  constructor
+  . intro disc
+    obtain ⟨_, opensEq⟩ := disc
+    rw opensEq
+    apply powerset.membership_iff.backward
+    intros y hy
+    simp at hy
+    rw [hy, carrierEq]
+    exact oneG
+  . intro oneOpen
+    have single : ∀ g ∈ X.carrier, {g} ∈ X.opens
+      intros g hg
+      have gG : g ∈ G.carrier
+        rw ← carrierEq
+        exact hg
+      have tr := TopologicalGroup.open_translate at G, X, g, {G.one} with topological, gG, oneOpen
+      have same : leftCoset(G, g, {G.one}) = {g}
+        ext y
+        constructor
+        . intro hy
+          obtain ⟨yG, h, hh, yEq⟩ := leftCoset.membership.forward with hy
+          simp at hh
+          rw [yEq, hh, (mul_one at G, g with group, gG)]
+          simp
+        . intro hy
+          simp at hy
+          apply leftCoset.membership.backward
+          have oneIn : G.one ∈ {G.one} by simp
+          have yG : y ∈ G.carrier
+            rw hy
+            exact gG
+          refine ⟨yG, G.one, oneIn, ?_⟩
+          rw (mul_one at G, g with group, gG)
+          exact hy
+      rw same at tr
+      exact tr
+    unfold DiscreteTopology
+    refine ⟨space, ?_⟩
+    apply Subset.antisymmetric
+    . intros U hU
+      exact subsets with U, hU
+    . intros U hU
+      have Usub := powerset.membership_iff.forward with hU
+      apply Open.of_local with space
+      intros x hx
+      have xx : x ∈ {x} by simp
+      have sub : {x} ⊆ U
+        intros y hy
+        simp at hy
+        rw hy
+        exact hx
+      exact ⟨{x}, (single with x, (Usub with x, hx)), xx, sub⟩
+
+theorem TopologicalGroup.discrete (G A : Set)
+  requires group : Group(G)
+  requires carrier : A = G.carrier
+  shows TopologicalGroup(G, discreteSpace(A))
+proof
+  have rfl0 : discreteSpace(A) = discreteSpace(A) by rfl
+  have dspace := discreteSpace.space at A, discreteSpace(A) with rfl0
+  have dd := discreteSpace.discrete at A, discreteSpace(A) with rfl0
+  obtain ⟨_, opensEq⟩ := dd
+  have cEq := discreteSpace.carrier at A
+  rw cEq at opensEq
+  have mulF := Group.operation_function at G with group
+  have invF := Group.inverse_function at G with group
+  rw ← carrier at mulF
+  rw ← carrier at invF
+  have pspace := productSpace.space at discreteSpace(A), discreteSpace(A) with dspace, dspace
+  unfold TopologicalGroup
+  refine ⟨group, dspace, ?_, ?_, ?_⟩
+  . rw [cEq, carrier]
+  . apply Continuous.mk with pspace, dspace
+    . rw [productSpace.carrier, cEq]
+      exact mulF
+    . intros V hV
+      rw [productSpace.carrier, productSpace.opens, cEq, opensEq]
+      apply productTopology.membership.backward
+      have sub : functionPreimage(G.mul, A × A, V) ⊆ A × A
+        intros p hp
+        exact (functionPreimage.membership.forward with hp).left
+      refine ⟨(powerset.membership_iff.backward with sub), ?_⟩
+      intros p hp
+      obtain ⟨pAA, pV⟩ := functionPreimage.membership.forward with hp
+      obtain ⟨_, a, ha, b, hb, pEq⟩ := product.membership.forward with pAA
+      have sa : {a} ⊆ A
+        intros y hy
+        simp at hy
+        rw hy
+        exact ha
+      have sb : {b} ⊆ A
+        intros y hy
+        simp at hy
+        rw hy
+        exact hb
+      have aa : a ∈ {a} by simp
+      have bb : b ∈ {b} by simp
+      refine ⟨{a}, (powerset.membership_iff.backward with sa), {b}, (powerset.membership_iff.backward with sb), ?_, ?_⟩
+      . rw pEq
+        exact product.pair with aa, bb
+      . intros q hq
+        obtain ⟨_, a2, ha2, b2, hb2, qEq⟩ := product.membership.forward with hq
+        simp at ha2
+        simp at hb2
+        rw [qEq, ha2, hb2, ← pEq]
+        exact hp
+  . apply Continuous.mk with dspace, dspace
+    . rw cEq
+      exact invF
+    . intros V hV
+      rw [cEq, opensEq]
+      apply powerset.membership_iff.backward
+      intros y hy
+      exact (functionPreimage.membership.forward with hy).left
+
+-- Section: Continuous homomorphisms
+-- A homomorphism of topological groups is continuous as soon as it is
+-- continuous at 1.
+theorem GroupHom.continuous_of_at_one (f G X H Y : Set)
+  requires topologicalG : TopologicalGroup(G, X)
+  requires topologicalH : TopologicalGroup(H, Y)
+  requires hom : f : G →* H
+  requires atOne : ContinuousAtPoint(f, X, Y, G.one)
+  shows f : X ⇒ Y
+proof
+  have tgG := topologicalG
+  obtain ⟨groupG, spaceX, carrierX, _, _⟩ := tgG
+  have tgH := topologicalH
+  obtain ⟨groupH, spaceY, carrierY, _, _⟩ := tgH
+  have hf := hom
+  obtain ⟨_, _, fFn, mulF⟩ := hf
+  have fone := GroupHom.map_one at f, G, H with hom
+  have fFnX : f : X.carrier → Y.carrier
+    rw [carrierX, carrierY]
+    exact fFn
+  apply (Continuous.iff_continuousAt at f, X, Y with spaceX, spaceY, fFnX).backward
+  intros x hx
+  have xG : x ∈ G.carrier
+    rw ← carrierX
+    exact hx
+  have fx := FunctionBetween.apply_closed with fFn, xG
+  unfold ContinuousAtPoint
+  unfold Tendsto
+  intros V hV
+  obtain ⟨VY, M, hM, fxM⟩ := (TopologicalGroup.nhds_translate at H, Y, f(x), V
+    with topologicalH, fx).forward with hV
+  have at1 := atOne
+  unfold ContinuousAtPoint at at1
+  unfold Tendsto at at1
+  rw fone at at1
+  have preM := at1 with M, hM
+  have sub : functionPreimage(f, X.carrier, V) ⊆ X.carrier
+    exact functionPreimage.subset at f, X.carrier, V
+  apply (TopologicalGroup.nhds_translate at G, X, x, functionPreimage(f, X.carrier, V)
+    with topologicalG, xG).backward
+  refine ⟨sub, functionPreimage(f, X.carrier, M), preM, ?_⟩
+  intros z hz
+  obtain ⟨zG, m, hm, zEq⟩ := leftCoset.membership.forward with hz
+  obtain ⟨mX, fmM⟩ := functionPreimage.membership.forward with hm
+  have mG : m ∈ G.carrier
+    rw ← carrierX
+    exact mX
+  have zX : z ∈ X.carrier
+    rw carrierX
+    exact zG
+  apply functionPreimage.of_apply with zX
+  rw [zEq, (mulF with x, xG, m, mG)]
+  have fmH := FunctionBetween.apply_closed with fFn, mG
+  have prodH := Group.mul_mem at H, f(x), f(m) with groupH, fx, fmH
+  have mem : H.mul(f(x), f(m)) ∈ leftCoset(H, f(x), M)
+    apply leftCoset.membership.backward
+    exact ⟨prodH, f(m), fmM, rfl⟩
+  exact fxM with H.mul(f(x), f(m)), mem
+
+-- The kernel of a continuous homomorphism into a Hausdorff group is a
+-- closed normal subgroup.
+theorem GroupHom.kernel_closed (f G X H Y : Set)
+  requires topologicalG : TopologicalGroup(G, X)
+  requires topologicalH : TopologicalGroup(H, Y)
+  requires hausdorff : Hausdorff(Y)
+  requires hom : f : G →* H
+  requires continuous : f : X ⇒ Y
+  shows ClosedSubgroup(kernel(f, G, H), G, X)
+proof
+  obtain ⟨_, _, carrierX, _⟩ := topologicalG
+  obtain ⟨groupH, spaceY, carrierY, _⟩ := topologicalH
+  have oneH := Group.one_mem at H with groupH
+  have oneY : H.one ∈ Y.carrier
+    rw carrierY
+    exact oneH
+  have cl := Hausdorff.point_closed at Y, H.one with spaceY, hausdorff, oneY
+  have pre := Continuous.preimage_closed at f, X, Y, {H.one} with continuous, cl
+  have kerEq := GroupHom.kernel_eq_preimage at f, G, H with hom
+  have sub := GroupHom.kernel_subgroup at f, G, H with hom
+  unfold ClosedSubgroup
+  refine ⟨sub, ?_⟩
+  rw kerEq
+  rw carrierX at pre
+  exact pre
+
+-- Section: Open and closed subgroups
+theorem OpenSubgroup.closed (H G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires open : OpenSubgroup(H, G, X)
+  shows Closed(X, H)
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := tg
+  obtain ⟨subH, Hopen⟩ := open
+  have Hsub := subH
+  obtain ⟨g2, HG, oneH, mulH, invH⟩ := Hsub
+  have HX : H ⊆ X.carrier
+    rw carrierEq
+    exact HG
+  unfold Closed
+  unfold IsClosed
+  refine ⟨HX, ?_⟩
+  have csub := complement.subset at X.carrier, H
+  apply (nhds.open_iff at X, complement(X.carrier, H) with space, csub).backward
+  intros x hx
+  obtain ⟨xX, xH⟩ := (complement.membership at x, X.carrier, H).forward with hx
+  have xG : x ∈ G.carrier
+    rw ← carrierEq
+    exact xX
+  have co := TopologicalGroup.open_translate at G, X, x, H with topological, xG, Hopen
+  have self := leftCoset.self at G, H, x with group, subH, xG
+  apply nhds.membership.backward
+  refine ⟨(powerset.membership_iff.backward with csub), leftCoset(G, x, H), co, self, ?_⟩
+  intros y hy
+  obtain ⟨yG, u, hu, yEq⟩ := leftCoset.membership.forward with hy
+  have yX : y ∈ X.carrier
+    rw carrierEq
+    exact yG
+  apply (complement.membership at y, X.carrier, H).backward
+  refine ⟨yX, ?_⟩
+  intro yH
+  apply xH
+  have iu := invH with u, hu
+  have m := mulH with y, yH, G.inv(u), iu
+  rw yEq at m
+  have uG := HG with u, hu
+  rw (mul_inv_cancel_right at G, x, u with group, xG, uG) at m
+  exact m
+
+-- Mathlib's Subgroup.isOpen_mono: a subgroup containing an open subgroup
+-- is open.
+theorem OpenSubgroup.mono (H K G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires open : OpenSubgroup(H, G, X)
+  requires subgroup : Subgroup(K, G)
+  requires inside : H ⊆ K
+  shows OpenSubgroup(K, G, X)
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := tg
+  obtain ⟨subH, Hopen⟩ := open
+  have Ksub := subgroup
+  obtain ⟨g2, KG, oneK, mulK, invK⟩ := Ksub
+  have KX : K ⊆ X.carrier
+    rw carrierEq
+    exact KG
+  unfold OpenSubgroup
+  refine ⟨subgroup, ?_⟩
+  apply (nhds.open_iff at X, K with space, KX).backward
+  intros k hk
+  have kG := KG with k, hk
+  have co := TopologicalGroup.open_translate at G, X, k, H with topological, kG, Hopen
+  have self := leftCoset.self at G, H, k with group, subH, kG
+  apply nhds.membership.backward
+  refine ⟨(powerset.membership_iff.backward with KX), leftCoset(G, k, H), co, self, ?_⟩
+  intros y hy
+  obtain ⟨yG, u, hu, yEq⟩ := leftCoset.membership.forward with hy
+  rw yEq
+  exact mulK with k, hk, u, (inside with u, hu)
+
+-- A subgroup that is a neighborhood of 1 is open.
+theorem OpenSubgroup.of_nhds_one (H G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires subgroup : Subgroup(H, G)
+  requires neighborhood : H ∈ nhds(X, G.one)
+  shows OpenSubgroup(H, G, X)
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := tg
+  have Hsub := subgroup
+  obtain ⟨g2, HG, oneH, mulH, invH⟩ := Hsub
+  have HX : H ⊆ X.carrier
+    rw carrierEq
+    exact HG
+  obtain ⟨Hpow, U, Uopen, oneU, UH⟩ := nhds.membership.forward with neighborhood
+  unfold OpenSubgroup
+  refine ⟨subgroup, ?_⟩
+  apply (nhds.open_iff at X, H with space, HX).backward
+  intros h hh
+  have hG := HG with h, hh
+  have co := TopologicalGroup.open_translate at G, X, h, U with topological, hG, Uopen
+  have self : h ∈ leftCoset(G, h, U)
+    apply leftCoset.membership.backward
+    refine ⟨hG, G.one, oneU, ?_⟩
+    rw (mul_one at G, h with group, hG)
+  apply nhds.membership.backward
+  refine ⟨(powerset.membership_iff.backward with HX), leftCoset(G, h, U), co, self, ?_⟩
+  intros y hy
+  obtain ⟨yG, u, hu, yEq⟩ := leftCoset.membership.forward with hy
+  rw yEq
+  exact mulH with h, hh, u, (UH with u, hu)
+
+theorem OpenSubgroup.inter (H K G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires openH : OpenSubgroup(H, G, X)
+  requires openK : OpenSubgroup(K, G, X)
+  shows OpenSubgroup(H ∩ K, G, X)
+proof
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := topological
+  obtain ⟨subsets, whole, unions, intersections⟩ := TopologicalSpace.parts with space
+  obtain ⟨subH, openHH⟩ := openH
+  obtain ⟨subK, openKK⟩ := openK
+  have sub := Subgroup.intersection at G, H, K with group, subH, subK
+  unfold OpenSubgroup
+  exact ⟨sub, (intersections with H, openHH, K, openKK)⟩
+
+theorem OpenSubgroup.whole (G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  shows OpenSubgroup(G.carrier, G, X)
+proof
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := topological
+  obtain ⟨subsets, whole, unions, intersections⟩ := TopologicalSpace.parts with space
+  have sub := Subgroup.whole at G with group
+  unfold OpenSubgroup
+  refine ⟨sub, ?_⟩
+  rw ← carrierEq
+  exact whole
+
+-- Preimages of open subgroups under continuous homomorphisms are open.
+theorem OpenSubgroup.preimage (f G X H Y K : Set)
+  requires topologicalG : TopologicalGroup(G, X)
+  requires topologicalH : TopologicalGroup(H, Y)
+  requires hom : f : G →* H
+  requires continuous : f : X ⇒ Y
+  requires open : OpenSubgroup(K, H, Y)
+  shows OpenSubgroup(functionPreimage(f, G.carrier, K), G, X)
+proof
+  have tg := topologicalG
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := tg
+  obtain ⟨sub, Kopen⟩ := open
+  have ps := GroupHom.preimage_subgroup at f, G, H, K with hom, sub
+  have Ko : Open(Y, K)
+    unfold Open
+    exact Kopen
+  have pre := Continuous.preimage_open at f, X, Y, K with continuous, Ko
+  unfold Open at pre
+  rw carrierEq at pre
+  unfold OpenSubgroup
+  exact ⟨ps, pre⟩
+
+-- An open subgroup of a compact group has finite index.
+theorem OpenSubgroup.finite_index (H G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires compact : Compact(X)
+  requires open : OpenSubgroup(H, G, X)
+  shows Finite(leftCosets(G, H))
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := tg
+  obtain ⟨subH, Hopen⟩ := open
+  -- The left cosets are an open cover of X.
+  have coverC : OpenCover(X.opens, X.carrier, leftCosets(G, H))
+    unfold OpenCover
+    constructor
+    . intros C hC
+      obtain ⟨_, g, hg, cEq⟩ := leftCosets.membership.forward with hC
+      rw cEq
+      exact TopologicalGroup.open_translate at G, X, g, H with topological, hg, Hopen
+    . intros x hx
+      have xG : x ∈ G.carrier
+        rw ← carrierEq
+        exact hx
+      have self := leftCoset.self at G, H, x with group, subH, xG
+      have cMem := leftCosets.coset_member at G, H, x with xG
+      exact union.contains with cMem, self
+  have compactCopy := compact
+  unfold Compact at compactCopy
+  obtain ⟨_, finiteSub⟩ := compactCopy
+  obtain ⟨F, FC, Ffin, cover⟩ := finiteSub with leftCosets(G, H), coverC
+  -- A finite subcover contains every coset, as distinct cosets are disjoint.
+  have sub : leftCosets(G, H) ⊆ F
+    intros C hC
+    obtain ⟨g, hg, gC⟩ := leftCosets.representative at G, H, C with group, subH, hC
+    have gX : g ∈ X.carrier
+      rw carrierEq
+      exact hg
+    have gU := cover with g, gX
+    obtain ⟨D, hD, gD⟩ := (union.membership at g, F).forward with gU
+    have DC := FC with D, hD
+    obtain ⟨_, k, hk, dEq⟩ := leftCosets.membership.forward with DC
+    obtain ⟨_, c, hc, cEq⟩ := leftCosets.membership.forward with hC
+    rw cEq at gC
+    rw dEq at gD
+    have same := leftCoset.eq_of_common at G, H, c, k, g with group, subH, gC, gD
+    rw [cEq, same, ← dEq]
+    exact hD
+  exact Finite.subset with Ffin, sub
+
+-- Helpers for leftCosets.finite_of_hom: the union of the cosets f(g)H₂
+-- over the members g of C, and the map C ↦ that union, which carries the
+-- coset gH to f(g)H₂.
+def tkL3g.pushSet (f G2 H2 C : Set) : Set :=
+  { u ∈ Group.carrier(G2) | ∃ g ∈ C, u ∈ leftCoset(G2, f(g), H2) }
+
+defgraph tkL3g.cosetPush (f G G2 H2 : Set) (C ∈ 𝒫(Group.carrier(G))) :
+    𝒫(Group.carrier(G2)) := tkL3g.pushSet(f, G2, H2, C)
+proof
+  apply powerset.membership_iff.backward
+  intros u hu
+  obtain ⟨inG2, rest⟩ := tkL3g.pushSet.membership.forward with hu
+  exact inG2
+
+theorem tkL3g.cosetPush.coset (f G H G2 H2 g : Set)
+  requires hom : GroupHom(f, G, G2)
+  requires sub : Subgroup(H, G)
+  requires sub2 : Subgroup(H2, G2)
+  requires image : ∀ h ∈ H, f(h) ∈ H2
+  requires hg : g ∈ Group.carrier(G)
+  shows tkL3g.cosetPush(f, G, G2, H2)(leftCoset(G, g, H)) = leftCoset(G2, f(g), H2)
+proof
+  have group := GroupHom.source with hom
+  have group2 := GroupHom.target with hom
+  have below := leftCoset.subset at G, g, H
+  have dom := powerset.membership_iff.backward with below
+  rw tkL3g.cosetPush.value with dom
+  have fg : f(g) ∈ Group.carrier(G2) := GroupHom.map_mem with hom, hg
+  ext u
+  constructor
+  . intro hu
+    obtain ⟨uIn, g1, g1In, uMem⟩ := tkL3g.pushSet.membership.forward with hu
+    obtain ⟨g1G, h, hH, g1Eq⟩ := leftCoset.membership.forward with g1In
+    have hG : h ∈ Group.carrier(G) := Subgroup.mem_carrier at G, H, h with sub, hH
+    have fh : f(h) ∈ H2 := image with h, hH
+    have mul := GroupHom.map_mul at f, G, G2, g, h with hom, hg, hG
+    have inside := leftCoset.mul_mem at G2, H2, f(g), f(h) with group2, sub2, fg, fh
+    rw [← mul, ← g1Eq] at inside
+    have same := leftCoset.of_member at G2, H2, f(g), f(g1) with group2, sub2, fg, inside
+    rwa same at uMem
+  . intro hu
+    have uIn := leftCoset.subset at G2, f(g), H2 with hu
+    have self := leftCoset.self at G, H, g with group, sub, hg
+    exact tkL3g.pushSet.membership.backward with ⟨uIn, g, self, hu⟩
+
+-- QuotientGroup.map with Finite.of_surjective: a homomorphism f : G → G₂
+-- carrying H into H₂ such that every element of G₂ lies in a coset
+-- f(g)H₂ induces a surjection G/H → G₂/H₂, so G₂/H₂ is finite when G/H
+-- is.
+theorem leftCosets.finite_of_hom (f G H G2 H2 : Set)
+  requires hom : GroupHom(f, G, G2)
+  requires sub : Subgroup(H, G)
+  requires sub2 : Subgroup(H2, G2)
+  requires finite : Finite(leftCosets(G, H))
+  requires image : ∀ h ∈ H, f(h) ∈ H2
+  requires onto : ∀ u ∈ Group.carrier(G2), ∃ g ∈ Group.carrier(G), u ∈ leftCoset(G2, f(g), H2)
+  shows Finite(leftCosets(G2, H2))
+proof
+  have function := tkL3g.cosetPush.function at f, G, G2, H2
+  have below := leftCosets.subset_powerset at G, H
+  have img := Finite.function_image with function, finite, below
+  apply Finite.subset with img
+  intros D hD
+  obtain ⟨bound, u, uIn, DEq⟩ := leftCosets.membership.forward with hD
+  obtain ⟨g, hg, uMem⟩ := onto with u, uIn
+  have group2 := GroupHom.target with hom
+  have fg : f(g) ∈ Group.carrier(G2) := GroupHom.map_mem with hom, hg
+  have same := leftCoset.of_member at G2, H2, f(g), u with group2, sub2, fg, uMem
+  have push := tkL3g.cosetPush.coset at f, G, H, G2, H2, g with hom, sub, sub2, image, hg
+  have cos := leftCosets.coset_member at G, H, g with hg
+  apply functionImage.membership.backward
+  refine ⟨?_, leftCoset(G, g, H), cos, ?_⟩
+  . exact bound
+  . rw [push, DEq, same]
+
+-- Subgroup.sup of commuting subgroups (Mathlib's Subgroup.mul_normal and
+-- Subgroup.closure_mul_le for abelian groups): in an abelian group the
+-- set P of products a * b with a ∈ H, b ∈ K is a subgroup.
+theorem Subgroup.mul_of_abelian (G H K P : Set)
+  requires abelian : AbelianGroup(G)
+  requires subH : Subgroup(H, G)
+  requires subK : Subgroup(K, G)
+  requires member : ∀ y, y ∈ P ↔ (∃ a ∈ H, ∃ b ∈ K, y = call2(Group.mul(G), a, b))
+  shows Subgroup(P, G)
+proof
+  have group := AbelianGroup.to_group with abelian
+  unfold Subgroup
+  refine ⟨group, ?_, ?_, ?_, ?_⟩
+  . intros y hy
+    obtain ⟨a, ha, b, hb, yEq⟩ := (member with y).forward with hy
+    have aG := Subgroup.mem_carrier at G, H, a with subH, ha
+    have bG := Subgroup.mem_carrier at G, K, b with subK, hb
+    rw yEq
+    exact Group.mul_mem with group, aG, bG
+  . have oneH := Subgroup.one_mem with subH
+    have oneK := Subgroup.one_mem with subK
+    have oneG := Group.one_mem with group
+    have unit := one_mul with group, oneG
+    apply (member with G.one).backward
+    refine ⟨G.one, oneH, G.one, oneK, ?_⟩
+    symm
+    exact unit
+  . intros x hx y hy
+    obtain ⟨a, ha, b, hb, xEq⟩ := (member with x).forward with hx
+    obtain ⟨c, hc, d, hd, yEq⟩ := (member with y).forward with hy
+    have aG := Subgroup.mem_carrier at G, H, a with subH, ha
+    have bG := Subgroup.mem_carrier at G, K, b with subK, hb
+    have cG := Subgroup.mem_carrier at G, H, c with subH, hc
+    have dG := Subgroup.mem_carrier at G, K, d with subK, hd
+    have ac := Subgroup.mul_mem at G, H, a, c with subH, ha, hc
+    have bd := Subgroup.mul_mem at G, K, b, d with subK, hb, hd
+    have swap := mul_mul_mul_comm at G, a, b, c, d with abelian, aG, bG, cG, dG
+    apply (member with call2(Group.mul(G), x, y)).backward
+    refine ⟨a * c, ac, b * d, bd, ?_⟩
+    rw [xEq, yEq]
+    exact swap
+  . intros x hx
+    obtain ⟨a, ha, b, hb, xEq⟩ := (member with x).forward with hx
+    have aG := Subgroup.mem_carrier at G, H, a with subH, ha
+    have bG := Subgroup.mem_carrier at G, K, b with subK, hb
+    have ai := Subgroup.inv_mem at G, H, a with subH, ha
+    have bi := Subgroup.inv_mem at G, K, b with subK, hb
+    have split := mul_inv at G, a, b with abelian, aG, bG
+    apply (member with Group.inv(G)(x)).backward
+    refine ⟨a⁻¹, ai, b⁻¹, bi, ?_⟩
+    rw xEq
+    exact split
+
+-- Helpers for OpenIdeleSubgroup.finite_index: the cosets cH of the
+-- members c of C, the members of C with a given coset, and a chosen
+-- one (by the global selector).
+def tkL3l.cosetsAt (G H C : Set) : Set := { leftCoset(G, c, H) | c ∈ C }
+
+def tkL3l.repCandidates (G H C D : Set) : Set := { c ∈ C | leftCoset(G, c, H) = D }
+
+defgraph tkL3lCosetRep (G H C : Set) (D ∈ tkL3l.cosetsAt(G, H, C)) : C :=
+    choose(tkL3l.repCandidates(G, H, C, D))
+proof
+  obtain ⟨c, hc, dEq⟩ := tkL3l.cosetsAt.membership.forward with member
+  have cand : c ∈ tkL3l.repCandidates(G, H, C, D)
+    apply tkL3l.repCandidates.membership.backward
+    exact ⟨hc, dEq⟩
+  have inhabited : Nonempty(tkL3l.repCandidates(G, H, C, D)) := ⟨c, cand⟩
+  have chosen : choose(tkL3l.repCandidates(G, H, C, D)) ∈ tkL3l.repCandidates(G, H, C, D)
+    simp [Nonempty.ne_empty, set.globalChoice]
+  obtain ⟨inC, _⟩ := tkL3l.repCandidates.membership.forward with chosen
+  exact inC
+
+-- The chosen member r of C has D = rH (helper).
+theorem tkL3l.cosetRep.spec (G H C D : Set)
+  requires member : D ∈ tkL3l.cosetsAt(G, H, C)
+  shows tkL3lCosetRep(G, H, C)(D) ∈ C ∧ leftCoset(G, tkL3lCosetRep(G, H, C)(D), H) = D
+proof
+  obtain ⟨c, hc, dEq⟩ := tkL3l.cosetsAt.membership.forward with member
+  have cand : c ∈ tkL3l.repCandidates(G, H, C, D)
+    apply tkL3l.repCandidates.membership.backward
+    exact ⟨hc, dEq⟩
+  have inhabited : Nonempty(tkL3l.repCandidates(G, H, C, D)) := ⟨c, cand⟩
+  have chosen : choose(tkL3l.repCandidates(G, H, C, D)) ∈ tkL3l.repCandidates(G, H, C, D)
+    simp [Nonempty.ne_empty, set.globalChoice]
+  rw (tkL3lCosetRep.value at G, H, C, D with member)
+  exact tkL3l.repCandidates.membership.forward with chosen
+
+-- A Hausdorff topological group with a compact open neighbourhood K of 1
+-- is locally compact: gK is a compact open neighbourhood of g (Mathlib's
+-- IsCompact.locallyCompactSpace_of_mem_nhds_of_group).
+theorem TopologicalGroup.locally_compact_of_compact_open (G X K : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires hausdorff : Hausdorff(X)
+  requires open : K ∈ X.opens
+  requires one : G.one ∈ K
+  requires compact : Compact(X, K)
+  shows LocallyCompact(X)
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := tg
+  have KX := (IsTopology.subset with (TopologicalSpace.parts with space), open)
+  have weakly : WeaklyLocallyCompact(X)
+    unfold WeaklyLocallyCompact
+    refine ⟨space, ?_⟩
+    intros g hg
+    have gG : g ∈ G.carrier
+      rw ← carrierEq
+      exact hg
+    have opT := TopologicalGroup.open_translate at G, X, g, K with topological, gG, open
+    have g1 := mul_one at G, g with group, gG
+    have gIn : g ∈ leftCoset(G, g, K)
+      apply leftCoset.membership.backward
+      refine ⟨gG, G.one, one, ?_⟩
+      rw g1
+    have nb := nhds.open_mem with space, opT, gIn
+    have fn : leftMulMap(G, g) : X.carrier → X.carrier
+      rw carrierEq
+      exact leftMulMap.function with group, gG
+    have vals : ∀ x ∈ X.carrier, leftMulMap(G, g)(x) = G.mul(g, x)
+      intros x hx
+      rw carrierEq at hx
+      exact leftMulMap.apply with hx
+    have cont := productSpace.left_slice_continuous at X, G.mul, g, leftMulMap(G, g) with mulCont, hg, fn, vals
+    have image := Compact.continuous_image at leftMulMap(G, g), X, X, K with cont, compact
+    have same : functionImage(leftMulMap(G, g), K, X.carrier) = leftCoset(G, g, K)
+      ext y
+      constructor
+      . intro hy
+        obtain ⟨yX, a, ha, value⟩ := functionImage.membership.forward with hy
+        have aX := KX with a, ha
+        have yG : y ∈ G.carrier
+          rw ← carrierEq
+          exact yX
+        apply leftCoset.membership.backward
+        refine ⟨yG, a, ha, ?_⟩
+        rw [value, (vals with a, aX)]
+      . intro hy
+        obtain ⟨yG, a, ha, yEq⟩ := leftCoset.membership.forward with hy
+        have aX := KX with a, ha
+        have yX : y ∈ X.carrier
+          rw carrierEq
+          exact yG
+        apply functionImage.membership.backward
+        refine ⟨yX, a, ha, ?_⟩
+        rw [yEq, (vals with a, aX)]
+    rw same at image
+    exact ⟨leftCoset(G, g, K), nb, image⟩
+  exact LocallyCompact.of_weakly_hausdorff with weakly, hausdorff
+
+-- Mathlib's IsCompact.elim_finite_subcover for the cover by the cosets
+-- cH: a compact set C of a topological group meets finitely many cosets
+-- of an open subgroup H, with representatives in C (Choice: the
+-- representatives are chosen by the global selector).
+theorem TopologicalGroup.compact_coset_reps (G X H C : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires subgroup : Subgroup(H, G)
+  requires open : H ∈ X.opens
+  requires compact : Compact(X, C)
+  shows ∃ F, F ⊆ C ∧ Finite(F) ∧ (∀ c ∈ C, ∃ f ∈ F, c ∈ leftCoset(G, f, H))
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := tg
+  have compactCopy := compact
+  unfold Compact at compactCopy
+  obtain ⟨cX, finiteSub⟩ := compactCopy
+  have coverC : OpenCover(X.opens, C, tkL3l.cosetsAt(G, H, C))
+    unfold OpenCover
+    constructor
+    . intros D hD
+      obtain ⟨c, hc, dEq⟩ := tkL3l.cosetsAt.membership.forward with hD
+      have cX2 := cX with c, hc
+      have cG : c ∈ G.carrier
+        rw ← carrierEq
+        exact cX2
+      rw ← dEq
+      exact TopologicalGroup.open_translate at G, X, c, H with topological, cG, open
+    . intros x hx
+      have xX := cX with x, hx
+      have xG : x ∈ G.carrier
+        rw ← carrierEq
+        exact xX
+      have self := leftCoset.self at G, H, x with group, subgroup, xG
+      have dMem : leftCoset(G, x, H) ∈ tkL3l.cosetsAt(G, H, C)
+        apply tkL3l.cosetsAt.membership.backward
+        exact ⟨x, hx, rfl⟩
+      exact union.contains with dMem, self
+  obtain ⟨F, FC, Ffin, covers⟩ := finiteSub with tkL3l.cosetsAt(G, H, C), coverC
+  have repFn := tkL3lCosetRep.function at G, H, C
+  have image := Finite.function_image with repFn, Ffin, FC
+  have imSub := functionImage.subset at tkL3lCosetRep(G, H, C), F, C
+  refine ⟨functionImage(tkL3lCosetRep(G, H, C), F, C), imSub, image, ?_⟩
+  intros c hc
+  have cU := covers with c, hc
+  obtain ⟨D, hD, cD⟩ := (union.membership at c, F).forward with cU
+  have DC := FC with D, hD
+  obtain ⟨rC, dEq⟩ := tkL3l.cosetRep.spec at G, H, C, D with DC
+  have rIm : tkL3lCosetRep(G, H, C)(D) ∈ functionImage(tkL3lCosetRep(G, H, C), F, C)
+    apply functionImage.membership.backward
+    exact ⟨rC, D, hD, rfl⟩
+  rw ← dEq at cD
+  exact ⟨tkL3lCosetRep(G, H, C)(D), rIm, cD⟩
+
+-- The coset map g ↦ gH (helper).
+defgraph tkL3lCosetMap (G H : Set) (g ∈ G.carrier) : 𝒫(G.carrier) := leftCoset(G, g, H)
+proof
+  apply powerset.membership_iff.backward
+  exact leftCoset.subset at G, g, H
+
+-- Finitely many representatives F with G = FH give a finite index.
+theorem leftCosets.finite_of_reps (G H F : Set)
+  requires group : Group(G)
+  requires subgroup : Subgroup(H, G)
+  requires inside : F ⊆ G.carrier
+  requires finite : Finite(F)
+  requires reps : ∀ g ∈ G.carrier, ∃ f ∈ F, g ∈ leftCoset(G, f, H)
+  shows Finite(leftCosets(G, H))
+proof
+  have mapFn := tkL3lCosetMap.function at G, H
+  have image := Finite.function_image with mapFn, finite, inside
+  apply Finite.subset with image
+  intros D hD
+  obtain ⟨DP, g, hg, DEq⟩ := leftCosets.membership.forward with hD
+  obtain ⟨f, hf, gf⟩ := reps with g, hg
+  have fG := inside with f, hf
+  have same := leftCoset.of_member at G, H, f, g with group, subgroup, fG, gf
+  apply functionImage.membership.backward
+  refine ⟨DP, f, hf, ?_⟩
+  rw [(tkL3lCosetMap.value at G, H, f with fG), DEq, same]
+
+-- In an abelian group, finitely many F₁, F₂, F₃ with every g of the form
+-- f₁((f₂q)(f₃h)) for q, h ∈ H give a finite index (the index computation
+-- of finiteIndex_idele_subgroup_of_isOpen).
+theorem leftCosets.finite_of_factors (G H F1 F2 F3 : Set)
+  requires abelian : AbelianGroup(G)
+  requires subgroup : Subgroup(H, G)
+  requires inside1 : F1 ⊆ G.carrier
+  requires inside2 : F2 ⊆ G.carrier
+  requires inside3 : F3 ⊆ G.carrier
+  requires finite1 : Finite(F1)
+  requires finite2 : Finite(F2)
+  requires finite3 : Finite(F3)
+  requires factor : ∀ g ∈ G.carrier, ∃ f1 ∈ F1, ∃ f2 ∈ F2, ∃ f3 ∈ F3, ∃ q ∈ H, ∃ h ∈ H,
+    g = G.mul(f1, G.mul(G.mul(f2, q), G.mul(f3, h)))
+  shows Finite(leftCosets(G, H))
+proof
+  have group := AbelianGroup.to_group with abelian
+  have HG := Subgroup.subset at G, H with subgroup
+  have mulFn : G.mul : G.carrier × G.carrier → G.carrier
+    obtain ⟨_, mulF, _⟩ := group
+    exact mulF
+  have sub12 : F1 × F2 ⊆ G.carrier × G.carrier
+    intros p hp
+    obtain ⟨_, a, ha, b, hb, pEq⟩ := product.membership.forward with hp
+    rw pEq
+    exact product.pair with (inside1 with a, ha), (inside2 with b, hb)
+  have fin12 := Finite.function_image with mulFn, (Finite.product with finite1, finite2), sub12
+  have in12 := functionImage.subset at G.mul, F1 × F2, G.carrier
+  have sub123 : functionImage(G.mul, F1 × F2, G.carrier) × F3 ⊆ G.carrier × G.carrier
+    intros p hp
+    obtain ⟨_, a, ha, b, hb, pEq⟩ := product.membership.forward with hp
+    rw pEq
+    exact product.pair with (in12 with a, ha), (inside3 with b, hb)
+  have fin123 := Finite.function_image with mulFn, (Finite.product with fin12, finite3), sub123
+  have in123 := functionImage.subset at G.mul, functionImage(G.mul, F1 × F2, G.carrier) × F3,
+    G.carrier
+  apply leftCosets.finite_of_reps with group, subgroup, in123, fin123
+  intros g hg
+  obtain ⟨f1, hf1, f2, hf2, f3, hf3, q, hq, h, hh, gEq⟩ := factor with g, hg
+  have f1G := inside1 with f1, hf1
+  have f2G := inside2 with f2, hf2
+  have f3G := inside3 with f3, hf3
+  have qG := HG with q, hq
+  have hG := HG with h, hh
+  have qh : q * h ∈ H := Subgroup.mul_mem with subgroup, hq, hh
+  have p12 : f1 * f2 ∈ functionImage(G.mul, F1 × F2, G.carrier)
+    apply functionImage.membership.backward
+    refine ⟨?_, (f1, f2), (product.pair with hf1, hf2), ?_⟩
+    . typecheck
+    . unfold call2
+      rfl
+  have p123 : f1 * f2 * f3 ∈ functionImage(G.mul, functionImage(G.mul, F1 × F2, G.carrier) × F3,
+      G.carrier)
+    apply functionImage.membership.backward
+    refine ⟨?_, (f1 * f2, f3), (product.pair with p12, hf3), ?_⟩
+    . typecheck
+    . unfold call2
+      rfl
+  have regroup : g = f1 * f2 * f3 * (q * h)
+    have g2 : g = f1 * (f2 * q * (f3 * h))
+      exact gEq
+    rw [g2, (mul_mul_mul_comm at G, f2, q, f3, h with abelian), ← mul_assoc,
+      ← (mul_assoc at G, f1, f2, f3 with group)]
+  refine ⟨f1 * f2 * f3, p123, ?_⟩
+  apply leftCoset.membership.backward
+  exact ⟨hg, q * h, qh, regroup⟩
+
+-- The finite subsets of F whose union is closed in X (helper).
+def tkL3an.closedUnionSubsets (X F : Set) : Set := { A ∈ 𝒫(F) | Closed(X, ⋃(A)) }
+
+-- A finite union of closed sets is closed (helper).
+theorem tkL3an.Closed.finite_union (X F : Set)
+  requires space : TopologicalSpace(X)
+  requires finite : Finite(F)
+  requires closed : ∀ C ∈ F, Closed(X, C)
+  shows Closed(X, ⋃(F))
+proof
+  have base : ∅ ∈ tkL3an.closedUnionSubsets(X, F)
+    apply tkL3an.closedUnionSubsets.membership.backward
+    have emptyIn := powerset.membership_iff.backward with (empty.subset at F)
+    have emptyClosed := Closed.empty_set at X with space
+    rw union.empty
+    exact ⟨emptyIn, emptyClosed⟩
+  have step : ∀ A ⊆ F, Finite(A) → ∀ a ∈ F, a ∉ A → A ∈ tkL3an.closedUnionSubsets(X, F) →
+      A ∪ {a} ∈ tkL3an.closedUnionSubsets(X, F)
+    intros A hA finA a ha aA hS
+    obtain ⟨_, cl⟩ := tkL3an.closedUnionSubsets.membership.forward with hS
+    have aClosed := closed with a, ha
+    have joined := Closed.union at X, ⋃(A), a with space, cl, aClosed
+    have sub : A ∪ {a} ⊆ F
+      intros y hy
+      have cases := (union2.membership at y, A, {a}).forward with hy
+      cases cases with inA | isA
+      . exact hA with y, inA
+      . have same := singleton.membership.forward with isA
+        rw same
+        exact ha
+    apply tkL3an.closedUnionSubsets.membership.backward
+    rw [union.union2, union.singleton]
+    exact ⟨(powerset.membership_iff.backward with sub), joined⟩
+  have all := Finite.induction at F, tkL3an.closedUnionSubsets(X, F) with base, step
+  have self := all with F, (Subset.reflexive at F), finite
+  obtain ⟨_, result⟩ := tkL3an.closedUnionSubsets.membership.forward with self
+  exact result
+
+-- A closed subgroup of finite index is open: its complement is the union
+-- of the finitely many other cosets, each closed.
+theorem ClosedSubgroup.open_of_finite_index (H G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires closed : ClosedSubgroup(H, G, X)
+  requires finite : Finite(leftCosets(G, H))
+  shows OpenSubgroup(H, G, X)
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, _⟩ := tg
+  obtain ⟨subH, Hclosed⟩ := closed
+  have Hsub := subH
+  obtain ⟨_, HG, _, _, _⟩ := Hsub
+  have finO := Finite.subset with finite, (difference.subset_left at leftCosets(G, H), {H})
+  have closedO : ∀ C ∈ leftCosets(G, H) ∖ {H}, Closed(X, C)
+    intros C hC
+    obtain ⟨Cin, _⟩ := difference.membership.forward with hC
+    obtain ⟨_, g, hg, cEq⟩ := leftCosets.membership.forward with Cin
+    rw cEq
+    exact tkL3an.TopologicalGroup.closed_translate at G, X, g, H with topological, hg, Hclosed
+  have unionClosed := tkL3an.Closed.finite_union at X, leftCosets(G, H) ∖ {H}
+    with space, finO, closedO
+  have eq : H = complement(X.carrier, ⋃(leftCosets(G, H) ∖ {H}))
+    ext y
+    constructor
+    . intro yH
+      have yG := HG with y, yH
+      have yX : y ∈ X.carrier
+        rw carrierEq
+        exact yG
+      apply (complement.membership at y, X.carrier, ⋃(leftCosets(G, H) ∖ {H})).backward
+      refine ⟨yX, ?_⟩
+      intro yU
+      obtain ⟨C, hC, yC⟩ := (union.membership at y, leftCosets(G, H) ∖ {H}).forward with yU
+      obtain ⟨Cin, CnotH⟩ := difference.membership.forward with hC
+      obtain ⟨_, g, hg, cEq⟩ := leftCosets.membership.forward with Cin
+      rw cEq at yC
+      have yself := leftCoset.of_member at G, H, g, y with group, subH, hg, yC
+      have yHeq := (leftCoset.eq_self_iff at G, H, y with group, subH, yG).backward with yH
+      apply CnotH
+      apply singleton.membership.backward
+      rw [cEq, ← yself, yHeq]
+    . intro hy
+      obtain ⟨yX, yNot⟩ := (complement.membership at y, X.carrier, ⋃(leftCosets(G, H) ∖ {H})).forward with hy
+      have yG : y ∈ G.carrier
+        rw ← carrierEq
+        exact yX
+      by_contra yH
+      apply yNot
+      have cMem := leftCosets.coset_member at G, H, y with yG
+      have ne : leftCoset(G, y, H) ∉ {H}
+        intro same
+        have s := singleton.membership.forward with same
+        apply yH
+        exact (leftCoset.eq_self_iff at G, H, y with group, subH, yG).forward with s
+      have inO := (difference.membership at leftCosets(G, H), {H}, leftCoset(G, y, H)).backward with ⟨cMem, ne⟩
+      have self := leftCoset.self at G, H, y with group, subH, yG
+      exact union.contains with inO, self
+  have uc := unionClosed
+  unfold Closed at uc
+  unfold IsClosed at uc
+  obtain ⟨_, op⟩ := uc
+  unfold OpenSubgroup
+  refine ⟨subH, ?_⟩
+  rw eq
+  exact op
+
+-- A neighborhood of a point of the closure of A meets A (helper).
+theorem tkL3an.closure.meets_nhds (X A x N : Set)
+  requires space : TopologicalSpace(X)
+  requires inside : A ⊆ X.carrier
+  requires hx : x ∈ closure(X, A)
+  requires nbhd : N ∈ nhds(X, x)
+  shows ∃ a ∈ A, a ∈ N
+proof
+  obtain ⟨_, U, Uopen, xU, UN⟩ := nhds.membership.forward with nbhd
+  obtain ⟨_, meets⟩ := (mem_closure at X, A, x with space, inside).forward with hx
+  have Uo : Open(X, U)
+    unfold Open
+    exact Uopen
+  obtain ⟨a, ha⟩ := meets with U, Uo, xU
+  obtain ⟨aU, aA⟩ := intersection.membership.forward with ha
+  exact ⟨a, aA, (UN with a, aU)⟩
+
+-- A point all of whose neighborhoods meet A lies in the closure of A
+-- (helper).
+theorem tkL3an.closure.of_nhds (X A x : Set)
+  requires space : TopologicalSpace(X)
+  requires inside : A ⊆ X.carrier
+  requires point : x ∈ X.carrier
+  requires meets : ∀ N ∈ nhds(X, x), ∃ a ∈ A, a ∈ N
+  shows x ∈ closure(X, A)
+proof
+  apply (mem_closure at X, A, x with space, inside).backward
+  refine ⟨point, ?_⟩
+  intros U Uo xU
+  have Uopen := Open.mem with Uo
+  have UX := (IsTopology.subset with (TopologicalSpace.parts with space), Uopen)
+  have Un : U ∈ nhds(X, x)
+    apply nhds.membership.backward
+    exact ⟨(powerset.membership_iff.backward with UX), U, Uopen, xU, (Subset.reflexive at U)⟩
+  obtain ⟨a, aA, aU⟩ := meets with U, Un
+  exact ⟨a, (intersection.membership.backward with ⟨aU, aA⟩)⟩
+
+-- The closure of a subgroup is a subgroup, normal if the subgroup is.
+theorem Subgroup.closure (H G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires subgroup : Subgroup(H, G)
+  shows ClosedSubgroup(closure(X, H), G, X)
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, invCont⟩ := tg
+  have sub2 := subgroup
+  obtain ⟨_, HG, oneH, mulH, invH⟩ := sub2
+  have HX : H ⊆ X.carrier
+    rw carrierEq
+    exact HG
+  have clX := closure_subset at X, H with space, HX
+  have clG : closure(X, H) ⊆ G.carrier
+    rw ← carrierEq
+    exact clX
+  have inCl := subset_closure at X, H with space, HX
+  have mulCl : ∀ x ∈ closure(X, H), ∀ y ∈ closure(X, H), G.mul(x, y) ∈ closure(X, H)
+    intros x hx y hy
+    have xG := clG with x, hx
+    have yG := clG with y, hy
+    have xyG := Group.mul_mem at G, x, y with group, xG, yG
+    have xyX : G.mul(x, y) ∈ X.carrier
+      rw carrierEq
+      exact xyG
+    apply tkL3an.closure.of_nhds at X, H, G.mul(x, y) with space, HX, xyX
+    intros U hU
+    obtain ⟨A, hA, B, hB, AB⟩ := TopologicalGroup.mul_nhds_at at G, X, x, y, U
+      with topological, xG, yG, hU
+    obtain ⟨a, aH, aA⟩ := tkL3an.closure.meets_nhds at X, H, x, A with space, HX, hx, hA
+    obtain ⟨b, bH, bB⟩ := tkL3an.closure.meets_nhds at X, H, y, B with space, HX, hy, hB
+    exact ⟨G.mul(a, b), (mulH with a, aH, b, bH), (AB with a, aA, b, bB)⟩
+  have invCl : ∀ x ∈ closure(X, H), G.inv(x) ∈ closure(X, H)
+    intros x hx
+    have xG := clG with x, hx
+    have xX := clX with x, hx
+    have ixG := Group.inv_mem at G, x with group, xG
+    have ixX : G.inv(x) ∈ X.carrier
+      rw carrierEq
+      exact ixG
+    apply tkL3an.closure.of_nhds at X, H, G.inv(x) with space, HX, ixX
+    intros U hU
+    have lim := Continuous.tendsto with invCont, xX
+    have pre := lim with U, hU
+    obtain ⟨h, hH, hPre⟩ := tkL3an.closure.meets_nhds at X, H, x,
+      functionPreimage(G.inv, X.carrier, U) with space, HX, hx, pre
+    obtain ⟨_, ihU⟩ := functionPreimage.membership.forward with hPre
+    exact ⟨G.inv(h), (invH with h, hH), ihU⟩
+  have closedCl := closure_closed at X, H with space, HX
+  have oneCl := inCl with G.one, oneH
+  unfold ClosedSubgroup
+  refine ⟨?_, closedCl⟩
+  unfold Subgroup
+  exact ⟨group, clG, oneCl, mulCl, invCl⟩
+
+theorem NormalSubgroup.closure (N G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires normal : NormalSubgroup(N, G)
+  shows NormalSubgroup(closure(X, N), G)
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, _⟩ := tg
+  have nm := normal
+  obtain ⟨subN, conjN⟩ := nm
+  have sub2 := subN
+  obtain ⟨_, NG, _, _, _⟩ := sub2
+  have NX : N ⊆ X.carrier
+    rw carrierEq
+    exact NG
+  obtain ⟨subCl, _⟩ := Subgroup.closure at N, G, X with topological, subN
+  have clX := closure_subset at X, N with space, NX
+  have clG : closure(X, N) ⊆ G.carrier
+    rw ← carrierEq
+    exact clX
+  unfold NormalSubgroup
+  refine ⟨subCl, ?_⟩
+  intros g hg x hx
+  have xG := clG with x, hx
+  have igG := Group.inv_mem at G, g with group, hg
+  have gxG := Group.mul_mem at G, g, x with group, hg, xG
+  have cG := Group.mul_mem at G, G.mul(g, x), G.inv(g) with group, gxG, igG
+  have cX : conjugate(G, g, x) ∈ X.carrier
+    unfold conjugate
+    rw carrierEq
+    exact cG
+  apply tkL3an.closure.of_nhds at X, N, conjugate(G, g, x) with space, NX, cX
+  intros U hU
+  have hU2 := hU
+  unfold conjugate at hU2
+  obtain ⟨A, hA, B, hB, AB⟩ := TopologicalGroup.mul_nhds_at at G, X, G.mul(g, x), G.inv(g), U
+    with topological, gxG, igG, hU2
+  obtain ⟨A1, hA1, A2, hA2, A12⟩ := TopologicalGroup.mul_nhds_at at G, X, g, x, A
+    with topological, hg, xG, hA
+  obtain ⟨n, nN, nA2⟩ := tkL3an.closure.meets_nhds at X, N, x, A2 with space, NX, hx, hA2
+  obtain ⟨_, V1, _, gV1, V1A1⟩ := nhds.membership.forward with hA1
+  obtain ⟨_, V2, _, igV2, V2B⟩ := nhds.membership.forward with hB
+  have gA1 := V1A1 with g, gV1
+  have igB := V2B with G.inv(g), igV2
+  have gnA := A12 with g, gA1, n, nA2
+  have inU := AB with G.mul(g, n), gnA, G.inv(g), igB
+  have cn := conjN with g, hg, n, nN
+  refine ⟨conjugate(G, g, n), cn, ?_⟩
+  unfold conjugate
+  exact inU
+
+-- The normal core of H: the x with g⁻¹ x g ∈ H for all g; the x with
+-- g⁻¹ x g ∈ H for the members g of the cosets in F; the sets F of
+-- cosets over which that condition holds near 1 (helpers).
+def tkL3an.normalCore (G H : Set) : Set :=
+  { x ∈ G.carrier | ∀ g ∈ G.carrier, G.mul(G.mul(G.inv(g), x), g) ∈ H }
+def tkL3an.coreOver (G H F : Set) : Set :=
+  { x ∈ G.carrier | ∀ C ∈ F, ∀ g ∈ C, G.mul(G.mul(G.inv(g), x), g) ∈ H }
+def tkL3an.coreSubsets (G H X : Set) : Set :=
+  { F ∈ 𝒫(leftCosets(G, H)) | tkL3an.coreOver(G, H, F) ∈ nhds(X, G.one) }
+
+-- An open subgroup contains an open normal subgroup when G is compact:
+-- the intersection of its finitely many conjugates.
+theorem OpenSubgroup.normal_core (H G X : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires compact : Compact(X)
+  requires open : OpenSubgroup(H, G, X)
+  shows ∃ N, NormalSubgroup(N, G) ∧ OpenSubgroup(N, G, X) ∧ N ⊆ H
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, _⟩ := tg
+  have op := open
+  obtain ⟨subH, Hopen⟩ := op
+  have sub2 := subH
+  obtain ⟨_, HG, oneH, mulH, invH⟩ := sub2
+  have oneG := Group.one_mem at G with group
+  have oneX : G.one ∈ X.carrier
+    rw carrierEq
+    exact oneG
+  have pf := nhds.is_filter at X, G.one with space, oneX
+  obtain ⟨filt, _⟩ := pf
+  have filt2 := filt
+  obtain ⟨_, wholeN, _, _⟩ := filt2
+  have GX : G.carrier ⊆ X.carrier
+    rw carrierEq
+    exact Subset.reflexive at G.carrier
+  have HX : H ⊆ X.carrier
+    rw carrierEq
+    exact HG
+  have Hn := (nhds.open_iff at X, H with space, HX).forward with Hopen
+  have Hnhd := Hn with G.one, oneH
+  -- For g ∈ G, the x with g⁻¹ x g ∈ H form a neighborhood of 1.
+  have conjNhd : ∀ g ∈ G.carrier, ∃ A ∈ nhds(X, G.one), ∀ x ∈ A,
+      G.mul(G.mul(G.inv(g), x), g) ∈ H
+    intros g hg
+    have igG := Group.inv_mem at G, g with group, hg
+    have same : G.mul(G.mul(G.inv(g), G.one), g) = G.one
+      group_simp
+    have Hn2 : H ∈ nhds(X, G.mul(G.mul(G.inv(g), G.one), g))
+      rw same
+      exact Hnhd
+    have ig1 := Group.mul_mem at G, G.inv(g), G.one with group, igG, oneG
+    obtain ⟨A, hA, B, hB, AB⟩ := TopologicalGroup.mul_nhds_at at G, X, G.mul(G.inv(g), G.one), g, H
+      with topological, ig1, hg, Hn2
+    obtain ⟨A1, hA1, A2, hA2, A12⟩ := TopologicalGroup.mul_nhds_at at G, X, G.inv(g), G.one, A
+      with topological, igG, oneG, hA
+    obtain ⟨_, V1, _, igV1, V1A1⟩ := nhds.membership.forward with hA1
+    obtain ⟨_, V2, _, gV2, V2B⟩ := nhds.membership.forward with hB
+    refine ⟨A2, hA2, ?_⟩
+    intros x hx
+    have gxA := A12 with G.inv(g), (V1A1 with G.inv(g), igV1), x, hx
+    exact AB with G.mul(G.inv(g), x), gxA, g, (V2B with g, gV2)
+  -- Over a coset C = g₀H the condition for g ∈ C follows from g₀.
+  have cosetNhd : ∀ C ∈ leftCosets(G, H), tkL3an.coreOver(G, H, {C}) ∈ nhds(X, G.one)
+    intros C hC
+    obtain ⟨_, g0, hg0, cEq⟩ := leftCosets.membership.forward with hC
+    obtain ⟨A, hA, Acond⟩ := conjNhd with g0, hg0
+    obtain ⟨_, V, Vopen, oneV, VA⟩ := nhds.membership.forward with hA
+    have VX := (IsTopology.subset with (TopologicalSpace.parts with space), Vopen)
+    have sub : V ⊆ tkL3an.coreOver(G, H, {C})
+      intros x hx
+      have xX := VX with x, hx
+      have xG : x ∈ G.carrier
+        rw ← carrierEq
+        exact xX
+      have base := Acond with x, (VA with x, hx)
+      apply tkL3an.coreOver.membership.backward
+      refine ⟨xG, ?_⟩
+      intros D hD g hg
+      have DC := singleton.membership.forward with hD
+      rw [DC, cEq] at hg
+      obtain ⟨gG, h, hh, gEq⟩ := leftCoset.membership.forward with hg
+      have hG := HG with h, hh
+      have ihH := invH with h, hh
+      have ig0G := Group.inv_mem at G, g0 with group, hg0
+      have prod1 := mulH with G.inv(h), ihH, G.mul(G.mul(G.inv(g0), x), g0), base
+      have prod2 := mulH with G.mul(G.inv(h), G.mul(G.mul(G.inv(g0), x), g0)), prod1, h, hh
+      have eq : G.mul(G.mul(G.inv(g), x), g) =
+          G.mul(G.mul(G.inv(h), G.mul(G.mul(G.inv(g0), x), g0)), h)
+        rw gEq
+        group_simp
+      rw eq
+      exact prod2
+    have coreX : tkL3an.coreOver(G, H, {C}) ⊆ X.carrier
+      intros x hx
+      obtain ⟨xG, _⟩ := tkL3an.coreOver.membership.forward with hx
+      exact GX with x, xG
+    apply nhds.membership.backward
+    exact ⟨(powerset.membership_iff.backward with coreX), V, Vopen, oneV, sub⟩
+  -- Finitely many cosets: the condition over all of them holds near 1.
+  have base : ∅ ∈ tkL3an.coreSubsets(G, H, X)
+    apply tkL3an.coreSubsets.membership.backward
+    refine ⟨(powerset.membership_iff.backward with (empty.subset at leftCosets(G, H))), ?_⟩
+    have all : tkL3an.coreOver(G, H, ∅) = X.carrier
+      ext x
+      constructor
+      . intro hx
+        obtain ⟨xG, _⟩ := tkL3an.coreOver.membership.forward with hx
+        exact GX with x, xG
+      . intro hx
+        have xG : x ∈ G.carrier
+          rw ← carrierEq
+          exact hx
+        apply tkL3an.coreOver.membership.backward
+        refine ⟨xG, ?_⟩
+        intros D hD
+        exfalso
+        exact set.empty with hD
+    rw all
+    exact wholeN
+  have step : ∀ F ⊆ leftCosets(G, H), Finite(F) → ∀ a ∈ leftCosets(G, H), a ∉ F →
+      F ∈ tkL3an.coreSubsets(G, H, X) → F ∪ {a} ∈ tkL3an.coreSubsets(G, H, X)
+    intros F hF finF a ha aF hS
+    obtain ⟨_, nF⟩ := tkL3an.coreSubsets.membership.forward with hS
+    have na := cosetNhd with a, ha
+    have both := IsFilter.inter with filt, nF, na
+    have eq : tkL3an.coreOver(G, H, F) ∩ tkL3an.coreOver(G, H, {a}) =
+        tkL3an.coreOver(G, H, F ∪ {a})
+      ext x
+      constructor
+      . intro hx
+        obtain ⟨x1, x2⟩ := intersection.membership.forward with hx
+        obtain ⟨xG, c1⟩ := tkL3an.coreOver.membership.forward with x1
+        obtain ⟨_, c2⟩ := tkL3an.coreOver.membership.forward with x2
+        apply tkL3an.coreOver.membership.backward
+        refine ⟨xG, ?_⟩
+        intros D hD
+        have cases := (union2.membership at D, F, {a}).forward with hD
+        cases cases with inF | isA
+        . exact c1 with D, inF
+        . exact c2 with D, isA
+      . intro hx
+        obtain ⟨xG, c⟩ := tkL3an.coreOver.membership.forward with hx
+        apply intersection.membership.backward
+        refine ⟨?_, ?_⟩
+        . apply tkL3an.coreOver.membership.backward
+          refine ⟨xG, ?_⟩
+          intros D hD
+          exact c at D with (union2.left at D, F, {a} with hD)
+        . apply tkL3an.coreOver.membership.backward
+          refine ⟨xG, ?_⟩
+          intros D hD
+          exact c at D with (union2.right at D, F, {a} with hD)
+    rw eq at both
+    have sub : F ∪ {a} ⊆ leftCosets(G, H)
+      intros y hy
+      have cases := (union2.membership at y, F, {a}).forward with hy
+      cases cases with inF | isA
+      . exact hF with y, inF
+      . have same := singleton.membership.forward with isA
+        rw same
+        exact ha
+    apply tkL3an.coreSubsets.membership.backward
+    exact ⟨(powerset.membership_iff.backward with sub), both⟩
+  have finiteC := OpenSubgroup.finite_index at H, G, X with topological, compact, open
+  have all := Finite.induction at leftCosets(G, H), tkL3an.coreSubsets(G, H, X) with base, step
+  have self := all with leftCosets(G, H), (Subset.reflexive at leftCosets(G, H)), finiteC
+  obtain ⟨_, coreN⟩ := tkL3an.coreSubsets.membership.forward with self
+  -- The normal core.
+  have coreSub : tkL3an.coreOver(G, H, leftCosets(G, H)) ⊆ tkL3an.normalCore(G, H)
+    intros x hx
+    obtain ⟨xG, c⟩ := tkL3an.coreOver.membership.forward with hx
+    apply tkL3an.normalCore.membership.backward
+    refine ⟨xG, ?_⟩
+    intros g hg
+    have cm := leftCosets.coset_member at G, H, g with hg
+    have gSelf := leftCoset.self at G, H, g with group, subH, hg
+    exact c with leftCoset(G, g, H), cm, g, gSelf
+  have coreG : tkL3an.normalCore(G, H) ⊆ G.carrier
+    intros x hx
+    obtain ⟨xG, _⟩ := tkL3an.normalCore.membership.forward with hx
+    exact xG
+  have coreXs : tkL3an.normalCore(G, H) ⊆ X.carrier
+    intros x hx
+    exact GX with x, (coreG with x, hx)
+  have coreNhd := IsFilter.mono with filt, coreN, coreSub, coreXs
+  have oneCore : G.one ∈ tkL3an.normalCore(G, H)
+    apply tkL3an.normalCore.membership.backward
+    refine ⟨oneG, ?_⟩
+    intros g hg
+    have same : G.mul(G.mul(G.inv(g), G.one), g) = G.one
+      group_simp
+    rw same
+    exact oneH
+  have mulCore : ∀ x ∈ tkL3an.normalCore(G, H), ∀ y ∈ tkL3an.normalCore(G, H),
+      G.mul(x, y) ∈ tkL3an.normalCore(G, H)
+    intros x hx y hy
+    obtain ⟨xG, cx⟩ := tkL3an.normalCore.membership.forward with hx
+    obtain ⟨yG, cy⟩ := tkL3an.normalCore.membership.forward with hy
+    apply tkL3an.normalCore.membership.backward
+    refine ⟨(Group.mul_mem at G, x, y with group, xG, yG), ?_⟩
+    intros g hg
+    have igG := Group.inv_mem at G, g with group, hg
+    have p := mulH with G.mul(G.mul(G.inv(g), x), g), (cx with g, hg),
+      G.mul(G.mul(G.inv(g), y), g), (cy with g, hg)
+    have eq : G.mul(G.mul(G.inv(g), G.mul(x, y)), g) =
+        G.mul(G.mul(G.mul(G.inv(g), x), g), G.mul(G.mul(G.inv(g), y), g))
+      group_simp
+    rw eq
+    exact p
+  have invCore : ∀ x ∈ tkL3an.normalCore(G, H), G.inv(x) ∈ tkL3an.normalCore(G, H)
+    intros x hx
+    obtain ⟨xG, cx⟩ := tkL3an.normalCore.membership.forward with hx
+    apply tkL3an.normalCore.membership.backward
+    refine ⟨(Group.inv_mem at G, x with group, xG), ?_⟩
+    intros g hg
+    have igG := Group.inv_mem at G, g with group, hg
+    have p := invH with G.mul(G.mul(G.inv(g), x), g), (cx with g, hg)
+    have eq : G.mul(G.mul(G.inv(g), G.inv(x)), g) = G.inv(G.mul(G.mul(G.inv(g), x), g))
+      group_simp
+    rw eq
+    exact p
+  have subCore : Subgroup(tkL3an.normalCore(G, H), G)
+    unfold Subgroup
+    exact ⟨group, coreG, oneCore, mulCore, invCore⟩
+  have normalCore : NormalSubgroup(tkL3an.normalCore(G, H), G)
+    unfold NormalSubgroup
+    refine ⟨subCore, ?_⟩
+    intros k hk x hx
+    obtain ⟨xG, cx⟩ := tkL3an.normalCore.membership.forward with hx
+    have ikG := Group.inv_mem at G, k with group, hk
+    have kxG := Group.mul_mem at G, k, x with group, hk, xG
+    have cG := Group.mul_mem at G, G.mul(k, x), G.inv(k) with group, kxG, ikG
+    apply tkL3an.normalCore.membership.backward
+    refine ⟨?_, ?_⟩
+    . unfold conjugate
+      exact cG
+    . intros g hg
+      have igG := Group.inv_mem at G, g with group, hg
+      have kg := Group.mul_mem at G, G.inv(k), g with group, ikG, hg
+      have p := cx with G.mul(G.inv(k), g), kg
+      have eq : G.mul(G.mul(G.inv(g), conjugate(G, k, x)), g) =
+          G.mul(G.mul(G.inv(G.mul(G.inv(k), g)), x), G.mul(G.inv(k), g))
+        unfold conjugate
+        group_simp
+      rw eq
+      exact p
+  have openCore := OpenSubgroup.of_nhds_one at tkL3an.normalCore(G, H), G, X
+    with topological, subCore, coreNhd
+  have inH : tkL3an.normalCore(G, H) ⊆ H
+    intros x hx
+    obtain ⟨xG, cx⟩ := tkL3an.normalCore.membership.forward with hx
+    have c1 := cx with G.one, oneG
+    have same : G.mul(G.mul(G.inv(G.one), x), G.one) = x
+      group_simp
+    rw same at c1
+    exact c1
+  exact ⟨tkL3an.normalCore(G, H), normalCore, openCore, inH⟩
+
+-- Section: The quotient topology
+theorem quotientTopology.is_topology (X r : Set)
+  requires space : TopologicalSpace(X)
+  requires equivalence : Equivalence(X.carrier, r)
+  shows TopologicalSpace(quotientSpace(X, r))
+proof
+  have parts := TopologicalSpace.parts with space
+  obtain ⟨subsets, whole, unions, intersections⟩ := parts
+  have pfn := quotientProjection.function at X.carrier, r with equivalence
+  unfold quotientSpace
+  apply TopologicalSpace.of_parts
+  unfold IsTopology
+  refine ⟨?_, ?_, ?_, ?_⟩
+  . intros V hV
+    exact (quotientTopology.membership.forward with hV).left
+  . apply quotientTopology.membership.backward
+    refine ⟨(powerset.membership_iff.backward with (Subset.reflexive at X.carrier ⧸ r)), ?_⟩
+    apply Open.of_local with space
+    intros x hx
+    refine ⟨X.carrier, whole, (functionPreimage.membership.forward with hx).left, ?_⟩
+    intros y hy
+    exact functionPreimage.of_apply with hy, (FunctionBetween.apply_closed with pfn, hy)
+  . intros S hS
+    have sub : ⋃(S) ⊆ X.carrier ⧸ r
+      intros c hc
+      obtain ⟨V, hV, cV⟩ := union.membership.forward with hc
+      exact (powerset.membership_iff.forward with (quotientTopology.membership.forward with (hS with V, hV)).left) with c, cV
+    apply quotientTopology.membership.backward
+    refine ⟨(powerset.membership_iff.backward with sub), ?_⟩
+    apply Open.of_local with space
+    intros x hx
+    obtain ⟨xX, pxU⟩ := functionPreimage.membership.forward with hx
+    obtain ⟨V, hV, pxV⟩ := union.membership.forward with pxU
+    have Vo := (quotientTopology.membership.forward with (hS with V, hV)).right
+    refine ⟨functionPreimage(quotientProjection(X.carrier, r), X.carrier, V), Vo, (functionPreimage.of_apply with xX, pxV), ?_⟩
+    intros y hy
+    obtain ⟨yX, pyV⟩ := functionPreimage.membership.forward with hy
+    exact functionPreimage.of_apply with yX, (union.membership.backward with ⟨V, hV, pyV⟩)
+  . intros V hV W hW
+    obtain ⟨VP, Vo⟩ := quotientTopology.membership.forward with hV
+    obtain ⟨WP, Wo⟩ := quotientTopology.membership.forward with hW
+    have sub : V ∩ W ⊆ X.carrier ⧸ r
+      intros c hc
+      exact (powerset.membership_iff.forward with VP) with c, (intersection.membership.forward with hc).left
+    apply quotientTopology.membership.backward
+    refine ⟨(powerset.membership_iff.backward with sub), ?_⟩
+    apply Open.of_local with space
+    intros x hx
+    obtain ⟨xX, pxVW⟩ := functionPreimage.membership.forward with hx
+    obtain ⟨pxV, pxW⟩ := intersection.membership.forward with pxVW
+    have both := intersections with functionPreimage(quotientProjection(X.carrier, r), X.carrier, V), Vo, functionPreimage(quotientProjection(X.carrier, r), X.carrier, W), Wo
+    refine ⟨functionPreimage(quotientProjection(X.carrier, r), X.carrier, V) ∩ functionPreimage(quotientProjection(X.carrier, r), X.carrier, W), both, (intersection.membership.backward with (functionPreimage.of_apply with xX, pxV), (functionPreimage.of_apply with xX, pxW)), ?_⟩
+    intros y hy
+    obtain ⟨yV, yW⟩ := intersection.membership.forward with hy
+    obtain ⟨yX, pyV⟩ := functionPreimage.membership.forward with yV
+    obtain ⟨_, pyW⟩ := functionPreimage.membership.forward with yW
+    exact functionPreimage.of_apply with yX, (intersection.membership.backward with pyV, pyW)
+
+theorem quotientSpace.carrier (X r : Set)
+  shows TopologicalSpace.carrier(quotientSpace(X, r)) = X.carrier ⧸ r
+proof
+  unfold quotientSpace
+  simp [TopologicalSpace.mk.carrier]
+
+theorem quotientSpace.projection_continuous (X r : Set)
+  requires space : TopologicalSpace(X)
+  requires equivalence : Equivalence(X.carrier, r)
+  shows quotientProjection(X.carrier, r) : X ⇒ quotientSpace(X, r)
+proof
+  have qs := quotientTopology.is_topology at X, r with space, equivalence
+  have pfn := quotientProjection.function at X.carrier, r with equivalence
+  have cEq : TopologicalSpace.carrier(quotientSpace(X, r)) = X.carrier ⧸ r
+    unfold quotientSpace
+    topology_projections
+  have oEq : TopologicalSpace.opens(quotientSpace(X, r)) = quotientTopology(X, r)
+    unfold quotientSpace
+    topology_projections
+  apply Continuous.mk with space, qs
+  . rw cEq
+    exact pfn
+  . rw oEq
+    intros V hV
+    exact (quotientTopology.membership.forward with hV).right
+
+-- The universal property: a map out of the quotient is continuous exactly
+-- when its composite with the projection is.
+theorem quotientSpace.continuous_iff (X r f g Y : Set)
+  requires space : TopologicalSpace(X)
+  requires spaceY : TopologicalSpace(Y)
+  requires equivalence : Equivalence(X.carrier, r)
+  requires function : f : X.carrier ⧸ r → Y.carrier
+  requires composite : ∀ x ∈ X.carrier, g(x) = f(⟦x⟧[X.carrier, r])
+  requires functionG : g : X.carrier → Y.carrier
+  shows f : quotientSpace(X, r) ⇒ Y ↔ g : X ⇒ Y
+proof
+  have qs := quotientTopology.is_topology at X, r with space, equivalence
+  have cEq : TopologicalSpace.carrier(quotientSpace(X, r)) = X.carrier ⧸ r
+    unfold quotientSpace
+    topology_projections
+  have oEq : TopologicalSpace.opens(quotientSpace(X, r)) = quotientTopology(X, r)
+    unfold quotientSpace
+    topology_projections
+  have pfn := quotientProjection.function at X.carrier, r with equivalence
+  have pv : ∀ x ∈ X.carrier, quotientProjection(X.carrier, r)(x) = ⟦x⟧[X.carrier, r]
+    intros x hx
+    exact quotientProjection.value with equivalence, hx
+  have same : ∀ V, functionPreimage(g, X.carrier, V) = functionPreimage(quotientProjection(X.carrier, r), X.carrier, functionPreimage(f, X.carrier ⧸ r, V))
+    intro V
+    ext x
+    constructor
+    . intro hx
+      obtain ⟨xX, gxV⟩ := functionPreimage.membership.forward with hx
+      have px := FunctionBetween.apply_closed with pfn, xX
+      rw [(composite with x, xX), ← (pv with x, xX)] at gxV
+      exact functionPreimage.of_apply with xX, (functionPreimage.of_apply with px, gxV)
+    . intro hx
+      obtain ⟨xX, inner⟩ := functionPreimage.membership.forward with hx
+      obtain ⟨_, fpV⟩ := functionPreimage.membership.forward with inner
+      apply functionPreimage.of_apply with xX
+      rw [(composite with x, xX), ← (pv with x, xX)]
+      exact fpV
+  constructor
+  . intro fc
+    apply Continuous.mk with space, spaceY, functionG
+    intros V hV
+    rw (same at V)
+    have Vo : Open(Y, V)
+      unfold Open
+      exact hV
+    have pre := Continuous.preimage_open at f, quotientSpace(X, r), Y, V with fc, Vo
+    unfold Open at pre
+    rw [oEq, cEq] at pre
+    exact (quotientTopology.membership.forward with pre).right
+  . intro gc
+    apply Continuous.mk with qs, spaceY
+    . rw cEq
+      exact function
+    . intros V hV
+      rw [oEq, cEq]
+      have Vo : Open(Y, V)
+        unfold Open
+        exact hV
+      have pre := Continuous.preimage_open at g, X, Y, V with gc, Vo
+      unfold Open at pre
+      rw (same at V) at pre
+      have sub : functionPreimage(f, X.carrier ⧸ r, V) ⊆ X.carrier ⧸ r
+        intros c hc
+        exact (functionPreimage.membership.forward with hc).left
+      apply quotientTopology.membership.backward
+      exact ⟨(powerset.membership_iff.backward with sub), pre⟩
+
+theorem quotientSpace.compact (X r : Set)
+  requires space : TopologicalSpace(X)
+  requires equivalence : Equivalence(X.carrier, r)
+  requires compact : Compact(X)
+  shows Compact(quotientSpace(X, r))
+proof
+  have qs := quotientTopology.is_topology at X, r with space, equivalence
+  have pc := quotientSpace.projection_continuous at X, r with space, equivalence
+  have cm := Continuous.parts with pc
+  have cEq : TopologicalSpace.carrier(quotientSpace(X, r)) = X.carrier ⧸ r
+    unfold quotientSpace
+    topology_projections
+  have surj := quotientProjection.surjective at X.carrier, r with equivalence
+  rw ← cEq at surj
+  have cpt := Compact.space_parts with compact
+  have ic := IsCompact.of_surjection with cm, surj, cpt
+  exact Compact.of_space_parts with ic
+
+-- Section: Quotients of topological groups
+-- The left translates nU of U by the members n of N (helper).
+def tkL3an.translatesOf (G N U : Set) : Set := { leftCoset(G, n, U) | n ∈ N }
+
+-- The projection onto G/N is open, and G/N is a topological group.
+theorem quotientGroupSpace.projection_open (G X N U : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires normal : NormalSubgroup(N, G)
+  requires open : U ∈ X.opens
+  shows imageIn(quotientProjection(G.carrier, cosetRelation(G, N)), U,
+      G.carrier ⧸ cosetRelation(G, N)) ∈
+    TopologicalSpace.opens(quotientGroupSpace(G, X, N))
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, _⟩ := tg
+  have nm := normal
+  obtain ⟨subN, conjN⟩ := nm
+  have subN2 := subN
+  obtain ⟨_, NG, _, _, _⟩ := subN2
+  have equivalence := cosetRelation.equivalence at G, N with group, subN
+  have UX := (IsTopology.subset with (TopologicalSpace.parts with space), open)
+  have UG : U ⊆ G.carrier
+    rw ← carrierEq
+    exact UX
+  have pv : ∀ x ∈ G.carrier, quotientProjection(G.carrier, cosetRelation(G, N))(x) =
+      ⟦x⟧[G.carrier, cosetRelation(G, N)]
+    intros x hx
+    exact quotientProjection.value with equivalence, hx
+  have pfn := quotientProjection.function at G.carrier, cosetRelation(G, N) with equivalence
+  -- The saturation of U is the union of the translates nU, n ∈ N.
+  have same : functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier,
+      imageIn(quotientProjection(G.carrier, cosetRelation(G, N)), U,
+        G.carrier ⧸ cosetRelation(G, N))) = ⋃(tkL3an.translatesOf(G, N, U))
+    ext y
+    constructor
+    . intro hy
+      obtain ⟨yG, inImage⟩ := functionPreimage.membership.forward with hy
+      obtain ⟨_, x, hx, xEq⟩ := imageIn.membership.forward with inImage
+      have xG := UG with x, hx
+      rw [(pv with y, yG), (pv with x, xG)] at xEq
+      symm at xEq
+      have m := (cosetRelation.class_eq_iff at G, N, x, y with group, subN, xG, yG).forward with xEq
+      have ixG := Group.inv_mem at G, x with group, xG
+      have mG := NG with G.mul(G.inv(x), y), m
+      have nN := conjN with x, xG, G.mul(G.inv(x), y), m
+      have value : G.mul(conjugate(G, x, G.mul(G.inv(x), y)), x) = y
+        unfold conjugate
+        rw [(inv_mul_cancel_right at G, G.mul(x, G.mul(G.inv(x), y)), x with group,
+          (Group.mul_mem at G, x, G.mul(G.inv(x), y) with group, xG, mG), xG),
+          (mul_inv_cancel_left at G, x, y with group, xG, yG)]
+      have yIn : y ∈ leftCoset(G, conjugate(G, x, G.mul(G.inv(x), y)), U)
+        apply leftCoset.membership.backward
+        refine ⟨yG, x, hx, ?_⟩
+        symm
+        exact value
+      have tIn : leftCoset(G, conjugate(G, x, G.mul(G.inv(x), y)), U) ∈ tkL3an.translatesOf(G, N, U)
+        apply tkL3an.translatesOf.membership.backward
+        exact ⟨conjugate(G, x, G.mul(G.inv(x), y)), nN, rfl⟩
+      exact union.contains with tIn, yIn
+    . intro hy
+      obtain ⟨C, hC, yC⟩ := (union.membership at y, tkL3an.translatesOf(G, N, U)).forward with hy
+      obtain ⟨n, hn, cEq⟩ := tkL3an.translatesOf.membership.forward with hC
+      rw ← cEq at yC
+      obtain ⟨yG, u, hu, yEq⟩ := leftCoset.membership.forward with yC
+      have uG := UG with u, hu
+      have nG := NG with n, hn
+      have iuG := Group.inv_mem at G, u with group, uG
+      have conj := conjN with G.inv(u), iuG, n, hn
+      have rel : G.mul(G.inv(u), y) ∈ N
+        unfold conjugate at conj
+        rw [(inv_inv at G, u with group, uG),
+          (mul_assoc at G, G.inv(u), n, u with group, iuG, nG, uG)] at conj
+        rw yEq
+        exact conj
+      have cls := (cosetRelation.class_eq_iff at G, N, u, y with group, subN, uG, yG).backward with rel
+      have py := FunctionBetween.apply_closed with pfn, yG
+      apply functionPreimage.of_apply with yG
+      apply imageIn.membership.backward
+      refine ⟨py, u, hu, ?_⟩
+      rw [(pv with y, yG), (pv with u, uG), cls]
+  have opens : ∀ V ∈ tkL3an.translatesOf(G, N, U), Open(X, V)
+    intros V hV
+    obtain ⟨n, hn, vEq⟩ := tkL3an.translatesOf.membership.forward with hV
+    have nG := NG with n, hn
+    rw ← vEq
+    unfold Open
+    exact TopologicalGroup.open_translate at G, X, n, U with topological, nG, open
+  have unionOpen := Open.family_union at X, tkL3an.translatesOf(G, N, U) with space, opens
+  unfold Open at unionOpen
+  have oEq : TopologicalSpace.opens(quotientSpace(X, cosetRelation(G, N))) =
+      quotientTopology(X, cosetRelation(G, N))
+    unfold quotientSpace
+    topology_projections
+  have sub : imageIn(quotientProjection(G.carrier, cosetRelation(G, N)), U,
+      G.carrier ⧸ cosetRelation(G, N)) ⊆ G.carrier ⧸ cosetRelation(G, N)
+    intros c hc
+    exact (imageIn.membership.forward with hc).left
+  unfold quotientGroupSpace
+  rw oEq
+  apply quotientTopology.membership.backward
+  rw carrierEq
+  rw same
+  exact ⟨(powerset.membership_iff.backward with sub), unionOpen⟩
+
+theorem quotientGroupSpace.topological (G X N : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires normal : NormalSubgroup(N, G)
+  shows TopologicalGroup(quotientGroup(G, N), quotientGroupSpace(G, X, N))
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, invCont⟩ := tg
+  have nm := normal
+  obtain ⟨subN, _⟩ := nm
+  have equivalence := cosetRelation.equivalence at G, N with group, subN
+  have equivX := equivalence
+  rw ← carrierEq at equivX
+  have qs := quotientTopology.is_topology at X, cosetRelation(G, N) with space, equivX
+  have cEq : TopologicalSpace.carrier(quotientSpace(X, cosetRelation(G, N))) = G.carrier ⧸ cosetRelation(G, N)
+    unfold quotientSpace
+    topology_projections
+  have oEq : TopologicalSpace.opens(quotientSpace(X, cosetRelation(G, N))) = quotientTopology(X, cosetRelation(G, N))
+    unfold quotientSpace
+    topology_projections
+  have pv : ∀ x ∈ G.carrier, quotientProjection(G.carrier, cosetRelation(G, N))(x) = ⟦x⟧[G.carrier, cosetRelation(G, N)]
+    intros x hx
+    exact quotientProjection.value with equivalence, hx
+  have groupQ := quotientGroup.group at G, N with group, normal
+  have mulQF := Group.operation_function at quotientGroup(G, N) with groupQ
+  have invQF := Group.inverse_function at quotientGroup(G, N) with groupQ
+  rw quotientGroup.carrierOf at mulQF
+  rw quotientGroup.carrierOf at invQF
+  have pspace := productSpace.space at quotientSpace(X, cosetRelation(G, N)), quotientSpace(X, cosetRelation(G, N)) with qs, qs
+  have topology := TopologicalSpace.parts with space
+  -- The preimage in G of a set open in the quotient is open.
+  have preOpen : ∀ V ∈ quotientTopology(X, cosetRelation(G, N)), functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, V) ∈ X.opens
+    intros V hV
+    obtain ⟨_, op⟩ := quotientTopology.membership.forward with hV
+    rw carrierEq at op
+    exact op
+  unfold quotientGroupSpace
+  unfold TopologicalGroup
+  refine ⟨groupQ, qs, ?_, ?_, ?_⟩
+  . rw [cEq, quotientGroup.carrierOf]
+  . apply Continuous.mk with pspace, qs
+    . rw [productSpace.carrier, cEq]
+      exact mulQF
+    . intros V hV
+      rw oEq at hV
+      rw [productSpace.carrier, productSpace.opens, cEq, oEq]
+      apply productTopology.membership.backward
+      have sub : functionPreimage(Group.mul(quotientGroup(G, N)), G.carrier ⧸ cosetRelation(G, N) × G.carrier ⧸ cosetRelation(G, N), V) ⊆ G.carrier ⧸ cosetRelation(G, N) × G.carrier ⧸ cosetRelation(G, N)
+        intros q hq
+        exact (functionPreimage.membership.forward with hq).left
+      refine ⟨(powerset.membership_iff.backward with sub), ?_⟩
+      intros p hp
+      obtain ⟨pQQ, pV⟩ := functionPreimage.membership.forward with hp
+      obtain ⟨_, c, hc, d, hd, pEq⟩ := product.membership.forward with pQQ
+      obtain ⟨x, xG, cx⟩ := quotient.representative with hc
+      obtain ⟨y, yG, dy⟩ := quotient.representative with hd
+      have xyG := Group.mul_mem at G, x, y with group, xG, yG
+      have callP : Group.mul(quotientGroup(G, N))(p) = Group.mul(quotientGroup(G, N))(c, d)
+        rw pEq
+        unfold Algebra.call2
+        rfl
+      rw [callP, cx, dy, (quotientGroup.mul_class at G, N, x, y with group, normal, xG, yG)] at pV
+      have Popen := preOpen with V, hV
+      have PX := (IsTopology.subset with topology, Popen)
+      have xyP : G.mul(x, y) ∈ functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, V)
+        apply functionPreimage.of_apply with xyG
+        rw (pv with G.mul(x, y), xyG)
+        exact pV
+      have Pn := (nhds.open_iff at X, functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, V) with space, PX).forward with Popen
+      have Pnhd := Pn with G.mul(x, y), xyP
+      obtain ⟨A, hA, B, hB, AB⟩ := TopologicalGroup.mul_nhds_at at G, X, x, y,
+        functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, V) with topological, xG, yG, Pnhd
+      obtain ⟨_, A0, A0open, xA0, A0A⟩ := nhds.membership.forward with hA
+      obtain ⟨_, B0, B0open, yB0, B0B⟩ := nhds.membership.forward with hB
+      have UA := quotientGroupSpace.projection_open at G, X, N, A0 with topological, normal, A0open
+      have UB := quotientGroupSpace.projection_open at G, X, N, B0 with topological, normal, B0open
+      unfold quotientGroupSpace at UA
+      unfold quotientGroupSpace at UB
+      rw oEq at UA
+      rw oEq at UB
+      have A0X := (IsTopology.subset with topology, A0open)
+      have B0X := (IsTopology.subset with topology, B0open)
+      have cU : c ∈ imageIn(quotientProjection(G.carrier, cosetRelation(G, N)), A0, G.carrier ⧸ cosetRelation(G, N))
+        apply imageIn.membership.backward
+        refine ⟨hc, x, xA0, ?_⟩
+        rw [(pv with x, xG), cx]
+      have dW : d ∈ imageIn(quotientProjection(G.carrier, cosetRelation(G, N)), B0, G.carrier ⧸ cosetRelation(G, N))
+        apply imageIn.membership.backward
+        refine ⟨hd, y, yB0, ?_⟩
+        rw [(pv with y, yG), dy]
+      refine ⟨imageIn(quotientProjection(G.carrier, cosetRelation(G, N)), A0, G.carrier ⧸ cosetRelation(G, N)), UA, imageIn(quotientProjection(G.carrier, cosetRelation(G, N)), B0, G.carrier ⧸ cosetRelation(G, N)), UB, ?_, ?_⟩
+      . rw pEq
+        exact product.pair with cU, dW
+      . intros q hq
+        obtain ⟨_, u, hu, w, hw, qEq⟩ := product.membership.forward with hq
+        obtain ⟨uQ, a, ha, uEq⟩ := imageIn.membership.forward with hu
+        obtain ⟨wQ, b, hb, wEq⟩ := imageIn.membership.forward with hw
+        have aX := A0X with a, ha
+        have bX := B0X with b, hb
+        have aG : a ∈ G.carrier
+          rw ← carrierEq
+          exact aX
+        have bG : b ∈ G.carrier
+          rw ← carrierEq
+          exact bX
+        have qQQ : q ∈ G.carrier ⧸ cosetRelation(G, N) × G.carrier ⧸ cosetRelation(G, N)
+          rw qEq
+          exact product.pair with uQ, wQ
+        apply functionPreimage.of_apply with qQQ
+        have callQ : Group.mul(quotientGroup(G, N))(q) = Group.mul(quotientGroup(G, N))(u, w)
+          rw qEq
+          unfold Algebra.call2
+          rfl
+        rw [callQ, uEq, wEq, (pv with a, aG), (pv with b, bG),
+          (quotientGroup.mul_class at G, N, a, b with group, normal, aG, bG)]
+        have abP := AB with a, (A0A with a, ha), b, (B0B with b, hb)
+        obtain ⟨abG, abV⟩ := functionPreimage.membership.forward with abP
+        rw (pv with G.mul(a, b), abG) at abV
+        exact abV
+  . apply Continuous.mk with qs, qs
+    . rw cEq
+      exact invQF
+    . intros V hV
+      rw oEq at hV
+      rw [cEq, oEq]
+      apply quotientTopology.membership.backward
+      have sub : functionPreimage(Group.inv(quotientGroup(G, N)), G.carrier ⧸ cosetRelation(G, N), V) ⊆ G.carrier ⧸ cosetRelation(G, N)
+        intros c hc
+        exact (functionPreimage.membership.forward with hc).left
+      rw carrierEq
+      refine ⟨(powerset.membership_iff.backward with sub), ?_⟩
+      have same : functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, functionPreimage(Group.inv(quotientGroup(G, N)), G.carrier ⧸ cosetRelation(G, N), V)) =
+          functionPreimage(G.inv, X.carrier, functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, V))
+        ext z
+        constructor
+        . intro hz
+          obtain ⟨zG, inner⟩ := functionPreimage.membership.forward with hz
+          obtain ⟨_, invV⟩ := functionPreimage.membership.forward with inner
+          have izG := Group.inv_mem at G, z with group, zG
+          have zX : z ∈ X.carrier
+            rw carrierEq
+            exact zG
+          rw [(pv with z, zG), (quotientGroup.inv_class at G, N, z with group, normal, zG)] at invV
+          apply functionPreimage.of_apply with zX
+          apply functionPreimage.of_apply with izG
+          rw (pv with G.inv(z), izG)
+          exact invV
+        . intro hz
+          obtain ⟨zX, inner⟩ := functionPreimage.membership.forward with hz
+          obtain ⟨izG, izV⟩ := functionPreimage.membership.forward with inner
+          have zG : z ∈ G.carrier
+            rw ← carrierEq
+            exact zX
+          rw (pv with G.inv(z), izG) at izV
+          apply functionPreimage.of_apply with zG
+          have pzQ := quotient.contains_class at G.carrier, cosetRelation(G, N), z with equivalence, zG
+          have pzQ2 : quotientProjection(G.carrier, cosetRelation(G, N))(z) ∈ G.carrier ⧸ cosetRelation(G, N)
+            rw (pv with z, zG)
+            exact pzQ
+          apply functionPreimage.of_apply with pzQ2
+          rw [(pv with z, zG), (quotientGroup.inv_class at G, N, z with group, normal, zG)]
+          exact izV
+      rw same
+      have Popen := preOpen with V, hV
+      have Po := Open.of_mem at X, functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, V) with space, Popen
+      have pre := Continuous.preimage_open at G.inv, X, X, functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, V)
+        with invCont, Po
+      exact Open.mem with pre
+
+theorem quotientGroupSpace.hausdorff_iff (G X N : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires normal : NormalSubgroup(N, G)
+  shows Hausdorff(quotientGroupSpace(G, X, N)) ↔ Closed(X, N)
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, _⟩ := tg
+  have nm := normal
+  obtain ⟨subN, conjN⟩ := nm
+  have subN2 := subN
+  obtain ⟨_, NG, oneN, _, invN⟩ := subN2
+  have equivalence := cosetRelation.equivalence at G, N with group, subN
+  have equivX := equivalence
+  rw ← carrierEq at equivX
+  have qs := quotientTopology.is_topology at X, cosetRelation(G, N) with space, equivX
+  have cEq : TopologicalSpace.carrier(quotientSpace(X, cosetRelation(G, N))) = G.carrier ⧸ cosetRelation(G, N)
+    unfold quotientSpace
+    topology_projections
+  have oEq : TopologicalSpace.opens(quotientSpace(X, cosetRelation(G, N))) = quotientTopology(X, cosetRelation(G, N))
+    unfold quotientSpace
+    topology_projections
+  have pv : ∀ x ∈ G.carrier, quotientProjection(G.carrier, cosetRelation(G, N))(x) = ⟦x⟧[G.carrier, cosetRelation(G, N)]
+    intros x hx
+    exact quotientProjection.value with equivalence, hx
+  have pfn := quotientProjection.function at G.carrier, cosetRelation(G, N) with equivalence
+  have oneG := Group.one_mem at G with group
+  have oneX : G.one ∈ X.carrier
+    rw carrierEq
+    exact oneG
+  unfold quotientGroupSpace
+  constructor
+  . intro hausdorff
+    unfold Hausdorff at hausdorff
+    have t1 := IsHausdorff.t1 with hausdorff
+    have topologyQ := TopologicalSpace.parts with qs
+    have oneClass := FunctionBetween.apply_closed with pfn, oneG
+    rw (pv with G.one, oneG) at oneClass
+    have oneQ : ⟦G.one⟧[G.carrier, cosetRelation(G, N)] ∈ TopologicalSpace.carrier(quotientSpace(X, cosetRelation(G, N)))
+      rw cEq
+      exact oneClass
+    have cl := IsT1Space.singleton_closed at TopologicalSpace.carrier(quotientSpace(X, cosetRelation(G, N))),
+      TopologicalSpace.opens(quotientSpace(X, cosetRelation(G, N))), ⟦G.one⟧[G.carrier, cosetRelation(G, N)] with topologyQ, t1, oneQ
+    have closedQ : Closed(quotientSpace(X, cosetRelation(G, N)), {⟦G.one⟧[G.carrier, cosetRelation(G, N)]})
+      unfold Closed
+      exact cl
+    have pc := quotientSpace.projection_continuous at X, cosetRelation(G, N) with space, equivX
+    have pre := Continuous.preimage_closed at quotientProjection(X.carrier, cosetRelation(G, N)), X,
+      quotientSpace(X, cosetRelation(G, N)), {⟦G.one⟧[G.carrier, cosetRelation(G, N)]} with pc, closedQ
+    rw carrierEq at pre
+    have same : functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, {⟦G.one⟧[G.carrier, cosetRelation(G, N)]}) = N
+      ext y
+      constructor
+      . intro hy
+        obtain ⟨yG, inS⟩ := functionPreimage.membership.forward with hy
+        rw (pv with y, yG) at inS
+        have eq := singleton.membership.forward with inS
+        exact (cosetRelation.class_eq_one_iff at G, N, y with group, subN, yG).forward with eq
+      . intro hy
+        have yG := NG with y, hy
+        apply functionPreimage.of_apply with yG
+        rw (pv with y, yG)
+        apply singleton.membership.backward
+        exact (cosetRelation.class_eq_one_iff at G, N, y with group, subN, yG).backward with hy
+    rw same at pre
+    exact pre
+  . intro Nclosed
+    unfold Hausdorff
+    rw [cEq, oEq]
+    intros c hc d hd cd
+    obtain ⟨x, xG, cx⟩ := quotient.representative with hc
+    obtain ⟨y, yG, dy⟩ := quotient.representative with hd
+    have ixG := Group.inv_mem at G, x with group, xG
+    have zG := Group.mul_mem at G, G.inv(x), y with group, ixG, yG
+    have zNot : G.mul(G.inv(x), y) ∉ N
+      intro zN
+      apply cd
+      have cls := (cosetRelation.class_eq_iff at G, N, x, y with group, subN, xG, yG).backward with zN
+      rw [cx, dy, cls]
+    have Sclosed := tkL3an.TopologicalGroup.closed_translate at G, X, G.mul(G.inv(x), y), N
+      with topological, zG, Nclosed
+    have sc := Sclosed
+    unfold Closed at sc
+    unfold IsClosed at sc
+    obtain ⟨_, Wopen⟩ := sc
+    have oneW : G.one ∈ complement(X.carrier, leftCoset(G, G.mul(G.inv(x), y), N))
+      apply (complement.membership at G.one, X.carrier, leftCoset(G, G.mul(G.inv(x), y), N)).backward
+      refine ⟨oneX, ?_⟩
+      intro oneS
+      have m := (leftCoset.mem_iff at G, N, G.mul(G.inv(x), y), G.one with group, subN, zG, oneG).forward with oneS
+      have izG := Group.inv_mem at G, G.mul(G.inv(x), y) with group, zG
+      rw (mul_one at G, G.inv(G.mul(G.inv(x), y)) with group, izG) at m
+      apply zNot
+      have back := invN with G.inv(G.mul(G.inv(x), y)), m
+      rw (inv_inv at G, G.mul(G.inv(x), y) with group, zG) at back
+      exact back
+    have Wsub := complement.subset at X.carrier, leftCoset(G, G.mul(G.inv(x), y), N)
+    have Wn := (nhds.open_iff at X, complement(X.carrier, leftCoset(G, G.mul(G.inv(x), y), N))
+      with space, Wsub).forward with Wopen
+    have Wnhd := Wn with G.one, oneW
+    obtain ⟨V, hV, div⟩ := TopologicalGroup.exists_nhds_div at G, X,
+      complement(X.carrier, leftCoset(G, G.mul(G.inv(x), y), N)) with topological, Wnhd
+    obtain ⟨_, V0, V0open, oneV0, V0V⟩ := nhds.membership.forward with hV
+    have topology := TopologicalSpace.parts with space
+    have V0X := (IsTopology.subset with topology, V0open)
+    have Ux := TopologicalGroup.open_translate at G, X, x, V0 with topological, xG, V0open
+    have Uy := TopologicalGroup.open_translate at G, X, y, V0 with topological, yG, V0open
+    have Ax := quotientGroupSpace.projection_open at G, X, N, leftCoset(G, x, V0) with topological, normal, Ux
+    have Ay := quotientGroupSpace.projection_open at G, X, N, leftCoset(G, y, V0) with topological, normal, Uy
+    unfold quotientGroupSpace at Ax
+    unfold quotientGroupSpace at Ay
+    rw oEq at Ax
+    rw oEq at Ay
+    have xIn : x ∈ leftCoset(G, x, V0)
+      apply leftCoset.membership.backward
+      refine ⟨xG, G.one, oneV0, ?_⟩
+      rw (mul_one at G, x with group, xG)
+    have yIn : y ∈ leftCoset(G, y, V0)
+      apply leftCoset.membership.backward
+      refine ⟨yG, G.one, oneV0, ?_⟩
+      rw (mul_one at G, y with group, yG)
+    have cA : c ∈ imageIn(quotientProjection(G.carrier, cosetRelation(G, N)), leftCoset(G, x, V0), G.carrier ⧸ cosetRelation(G, N))
+      apply imageIn.membership.backward
+      refine ⟨hc, x, xIn, ?_⟩
+      rw [(pv with x, xG), cx]
+    have dB : d ∈ imageIn(quotientProjection(G.carrier, cosetRelation(G, N)), leftCoset(G, y, V0), G.carrier ⧸ cosetRelation(G, N))
+      apply imageIn.membership.backward
+      refine ⟨hd, y, yIn, ?_⟩
+      rw [(pv with y, yG), dy]
+    refine ⟨imageIn(quotientProjection(G.carrier, cosetRelation(G, N)), leftCoset(G, x, V0), G.carrier ⧸ cosetRelation(G, N)), Ax, imageIn(quotientProjection(G.carrier, cosetRelation(G, N)), leftCoset(G, y, V0), G.carrier ⧸ cosetRelation(G, N)), Ay, cA, dB, ?_⟩
+    unfold Disjoint
+    ext e
+    constructor
+    . intro he
+      exfalso
+      obtain ⟨eA, eB⟩ := intersection.membership.forward with he
+      obtain ⟨_, p, hp, ep⟩ := imageIn.membership.forward with eA
+      obtain ⟨_, q, hq, eq⟩ := imageIn.membership.forward with eB
+      obtain ⟨pG, a, ha, pEq⟩ := leftCoset.membership.forward with hp
+      obtain ⟨qG, b, hb, qEq⟩ := leftCoset.membership.forward with hq
+      have aX := V0X with a, ha
+      have bX := V0X with b, hb
+      have aG : a ∈ G.carrier
+        rw ← carrierEq
+        exact aX
+      have bG : b ∈ G.carrier
+        rw ← carrierEq
+        exact bX
+      rw (pv with p, pG) at ep
+      rw (pv with q, qG) at eq
+      have pq : ⟦p⟧[G.carrier, cosetRelation(G, N)] = ⟦q⟧[G.carrier, cosetRelation(G, N)]
+        rw [← ep, ← eq]
+      have n := (cosetRelation.class_eq_iff at G, N, p, q with group, subN, pG, qG).forward with pq
+      have ninv := invN with G.mul(G.inv(p), q), n
+      have cj := conjN with b, bG, G.inv(G.mul(G.inv(p), q)), ninv
+      have ibG := Group.inv_mem at G, b with group, bG
+      have abG := Group.mul_mem at G, a, G.inv(b) with group, aG, ibG
+      have key : conjugate(G, b, G.inv(G.mul(G.inv(p), q))) =
+          G.mul(G.inv(G.mul(G.inv(x), y)), G.mul(a, G.inv(b)))
+        unfold conjugate
+        rw [pEq, qEq]
+        group_simp
+      rw key at cj
+      have inS := (leftCoset.mem_iff at G, N, G.mul(G.inv(x), y), G.mul(a, G.inv(b))
+        with group, subN, zG, abG).backward with cj
+      have inW := div with a, (V0V with a, ha), b, (V0V with b, hb)
+      obtain ⟨_, notS⟩ := (complement.membership at G.mul(a, G.inv(b)), X.carrier,
+        leftCoset(G, G.mul(G.inv(x), y), N)).forward with inW
+      exact notS with inS
+    . intro he
+      exfalso
+      exact set.empty with he
+
+theorem quotientGroupSpace.discrete_iff (G X N : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires normal : NormalSubgroup(N, G)
+  shows DiscreteTopology(quotientGroupSpace(G, X, N)) ↔ N ∈ X.opens
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, _⟩ := tg
+  have nm := normal
+  obtain ⟨subN, _⟩ := nm
+  have subN2 := subN
+  obtain ⟨_, NG, oneN, _, _⟩ := subN2
+  have equivalence := cosetRelation.equivalence at G, N with group, subN
+  have equivX := equivalence
+  rw ← carrierEq at equivX
+  have qs := quotientTopology.is_topology at X, cosetRelation(G, N) with space, equivX
+  have cEq : TopologicalSpace.carrier(quotientSpace(X, cosetRelation(G, N))) =
+      G.carrier ⧸ cosetRelation(G, N)
+    unfold quotientSpace
+    topology_projections
+  have oEq : TopologicalSpace.opens(quotientSpace(X, cosetRelation(G, N))) =
+      quotientTopology(X, cosetRelation(G, N))
+    unfold quotientSpace
+    topology_projections
+  have pv : ∀ x ∈ G.carrier, quotientProjection(G.carrier, cosetRelation(G, N))(x) =
+      ⟦x⟧[G.carrier, cosetRelation(G, N)]
+    intros x hx
+    exact quotientProjection.value with equivalence, hx
+  have pfn := quotientProjection.function at G.carrier, cosetRelation(G, N) with equivalence
+  unfold quotientGroupSpace
+  constructor
+  . intro discrete
+    obtain ⟨_, opensEq⟩ := discrete
+    have one := Group.one_mem at G with group
+    have oneClass := FunctionBetween.apply_closed with pfn, one
+    rw (pv with G.one, one) at oneClass
+    have sub : {⟦G.one⟧[G.carrier, cosetRelation(G, N)]} ⊆ G.carrier ⧸ cosetRelation(G, N)
+      intros c hc
+      have same := singleton.membership.forward with hc
+      rw same
+      exact oneClass
+    rw cEq at opensEq
+    rw oEq at opensEq
+    have inP := powerset.membership_iff.backward with sub
+    rw ← opensEq at inP
+    obtain ⟨_, preOpen⟩ := quotientTopology.membership.forward with inP
+    rw carrierEq at preOpen
+    have same : functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier,
+        {⟦G.one⟧[G.carrier, cosetRelation(G, N)]}) = N
+      ext y
+      constructor
+      . intro hy
+        obtain ⟨yG, inS⟩ := functionPreimage.membership.forward with hy
+        rw (pv with y, yG) at inS
+        have eq := singleton.membership.forward with inS
+        exact (cosetRelation.class_eq_one_iff at G, N, y with group, subN, yG).forward with eq
+      . intro hy
+        have yG := NG with y, hy
+        apply functionPreimage.of_apply with yG
+        rw (pv with y, yG)
+        apply singleton.membership.backward
+        exact (cosetRelation.class_eq_one_iff at G, N, y with group, subN, yG).backward with hy
+    rw same at preOpen
+    exact preOpen
+  . intro Nopen
+    unfold DiscreteTopology
+    refine ⟨qs, ?_⟩
+    rw [cEq, oEq]
+    ext V
+    constructor
+    . intro hV
+      obtain ⟨inP, _⟩ := quotientTopology.membership.forward with hV
+      rw carrierEq at inP
+      exact inP
+    . intro hV
+      apply quotientTopology.membership.backward
+      rw carrierEq
+      refine ⟨hV, ?_⟩
+      have same : functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, V) =
+          ⋃(tkL3an.translatesOf(G, functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)),
+            G.carrier, V), N))
+        ext y
+        constructor
+        . intro hy
+          obtain ⟨yG, _⟩ := functionPreimage.membership.forward with hy
+          have self := leftCoset.self at G, N, y with group, subN, yG
+          have tIn : leftCoset(G, y, N) ∈ tkL3an.translatesOf(G, functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, V), N)
+            apply tkL3an.translatesOf.membership.backward
+            exact ⟨y, hy, rfl⟩
+          exact union.contains with tIn, self
+        . intro hy
+          obtain ⟨C, hC, yC⟩ := (union.membership at y, tkL3an.translatesOf(G, functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, V), N)).forward with hy
+          obtain ⟨z, hz, cEq2⟩ := tkL3an.translatesOf.membership.forward with hC
+          rw ← cEq2 at yC
+          obtain ⟨zG, zV⟩ := functionPreimage.membership.forward with hz
+          have yG := leftCoset.subset at G, z, N with y, yC
+          have m := (leftCoset.mem_iff at G, N, z, y with group, subN, zG, yG).forward with yC
+          have cls := (cosetRelation.class_eq_iff at G, N, z, y with group, subN, zG, yG).backward with m
+          apply functionPreimage.of_apply with yG
+          rw [(pv with y, yG), ← cls, ← (pv with z, zG)]
+          exact zV
+      have opens : ∀ W ∈ tkL3an.translatesOf(G, functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, V), N), Open(X, W)
+        intros W hW
+        obtain ⟨z, hz, wEq⟩ := tkL3an.translatesOf.membership.forward with hW
+        obtain ⟨zG, _⟩ := functionPreimage.membership.forward with hz
+        rw ← wEq
+        unfold Open
+        exact TopologicalGroup.open_translate at G, X, z, N with topological, zG, Nopen
+      have unionOpen := Open.family_union at X, tkL3an.translatesOf(G, functionPreimage(quotientProjection(G.carrier, cosetRelation(G, N)), G.carrier, V), N) with space, opens
+      unfold Open at unionOpen
+      rw same
+      exact unionOpen
+
+-- A continuous homomorphism vanishing on N factors continuously through
+-- G/N.
+theorem quotientGroupSpace.lift_continuous (G X N f H Y g : Set)
+  requires topologicalG : TopologicalGroup(G, X)
+  requires topologicalH : TopologicalGroup(H, Y)
+  requires normal : NormalSubgroup(N, G)
+  requires hom : f : G →* H
+  requires continuous : f : X ⇒ Y
+  requires vanishes : N ⊆ kernel(f, G, H)
+  requires lift : g : quotientGroup(G, N) →* H
+  requires factors : ∀ x ∈ G.carrier, g(⟦x⟧[G.carrier, cosetRelation(G, N)]) = f(x)
+  shows g : quotientGroupSpace(G, X, N) ⇒ Y
+proof
+  have tg := topologicalG
+  obtain ⟨group, space, carrierEq, _, _⟩ := tg
+  have th := topologicalH
+  obtain ⟨_, _, carrierEqH, _, _⟩ := th
+  obtain ⟨subN, _⟩ := normal
+  have equivalence := cosetRelation.equivalence at G, N with group, subN
+  rw ← carrierEq at equivalence
+  have hf := hom
+  obtain ⟨_, _, fFn, _⟩ := hf
+  have hg := lift
+  obtain ⟨_, _, gFn, _⟩ := hg
+  rw [quotientGroup.carrierOf, ← carrierEqH, ← carrierEq] at gFn
+  rw [← carrierEqH, ← carrierEq] at fFn
+  have composite : ∀ x ∈ X.carrier, f(x) = g(⟦x⟧[X.carrier, cosetRelation(G, N)])
+    intros x hx
+    have xG : x ∈ G.carrier
+      rw ← carrierEq
+      exact hx
+    rw carrierEq
+    symm
+    exact factors with x, xG
+  have iff := quotientSpace.continuous_iff at X, cosetRelation(G, N), g, f, Y
+    with space, equivalence, gFn, composite, fFn
+  unfold quotientGroupSpace
+  exact iff.backward with continuous
+
+-- Section: Profinite groups
+-- The open sets A with a neighborhood B of 1 such that (a, b) ∈ R for all
+-- a ∈ A, b ∈ B, and the families of them with one common B (helpers for
+-- ProfiniteGroup.open_normal_basis, tkL3ao).
+def tkL3ao.goodOpens (G X R : Set) : Set :=
+  { A ∈ TopologicalSpace.opens(X) |
+    ∃ B ∈ nhds(X, Group.one(G)), ∀ a ∈ A, ∀ b ∈ B, (a, b) ∈ R }
+
+def tkL3ao.uniformFamilies (G X R : Set) : Set :=
+  { F ∈ 𝒫(tkL3ao.goodOpens(G, X, R)) |
+    ∃ B ∈ nhds(X, Group.one(G)), ∀ A ∈ F, ∀ a ∈ A, ∀ b ∈ B, (a, b) ∈ R }
+
+-- A relation R that holds near (v, 1) for every v of a compact set K holds
+-- on K × B for one neighborhood B of 1 (helper).
+theorem tkL3ao.TopologicalGroup.uniform_nhds (G X K R : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires compact : Compact(X, K)
+  requires local : ∀ v ∈ K, ∃ A ∈ nhds(X, v), ∃ B ∈ nhds(X, G.one),
+    ∀ a ∈ A, ∀ b ∈ B, (a, b) ∈ R
+  shows ∃ B ∈ nhds(X, G.one), ∀ v ∈ K, ∀ b ∈ B, (v, b) ∈ R
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, _⟩ := tg
+  have oneG := Group.one_mem at G with group
+  have oneX : G.one ∈ X.carrier
+    rw carrierEq
+    exact oneG
+  have nf := nhds.is_filter at X, G.one with space, oneX
+  obtain ⟨filt, _⟩ := nf
+  obtain ⟨_, univ, _, inter⟩ := filt
+  have ic := compact
+  unfold Grace.Cumulus.Topology.Structure.Compact at ic
+  have cover : OpenCover(X.opens, K, tkL3ao.goodOpens(G, X, R))
+    unfold OpenCover
+    constructor
+    . intros A hA
+      simp [tkL3ao.goodOpens] at hA
+      exact hA.left
+    . intros v hv
+      obtain ⟨A, hA, B, hB, AB⟩ := local with v, hv
+      obtain ⟨_, O, Oopen, vO, OA⟩ := nhds.membership.forward with hA
+      have good : O ∈ tkL3ao.goodOpens(G, X, R)
+        simp [tkL3ao.goodOpens]
+        refine ⟨Oopen, B, hB, ?_⟩
+        intros a ha b hb
+        exact AB with a, (OA with a, ha), b, hb
+      exact union.contains with good, vO
+  obtain ⟨F, FC, finF, KF⟩ := IsCompact.subcover with ic, cover
+  have all := Finite.induction at tkL3ao.goodOpens(G, X, R), tkL3ao.uniformFamilies(G, X, R)
+  have base : ∅ ∈ tkL3ao.uniformFamilies(G, X, R)
+    simp [tkL3ao.uniformFamilies]
+    exact ⟨(powerset.membership_iff.backward with (empty.subset at tkL3ao.goodOpens(G, X, R))), X.carrier, univ⟩
+  have step : ∀ F0 ⊆ tkL3ao.goodOpens(G, X, R), Finite(F0) → ∀ A0 ∈ tkL3ao.goodOpens(G, X, R),
+      A0 ∉ F0 → F0 ∈ tkL3ao.uniformFamilies(G, X, R) → F0 ∪ {A0} ∈ tkL3ao.uniformFamilies(G, X, R)
+    intros F0 hF0 finF0 A0 hA0 nA0 uF0
+    simp [tkL3ao.uniformFamilies] at uF0
+    obtain ⟨_, B0, hB0, F0B⟩ := uF0
+    have hA02 := hA0
+    simp [tkL3ao.goodOpens] at hA02
+    obtain ⟨_, B1, hB1, A0B⟩ := hA02
+    have sub : F0 ∪ {A0} ⊆ tkL3ao.goodOpens(G, X, R)
+      intros A hA
+      cases (union2.membership.forward with hA) with old | new
+      . exact hF0 with A, old
+      . simp at new
+        rw new
+        exact hA0
+    simp [tkL3ao.uniformFamilies]
+    refine ⟨(powerset.membership_iff.backward with sub), B0 ∩ B1, (inter with B0, hB0, B1, hB1), ?_⟩
+    intros A hA a ha b hb
+    obtain ⟨b0, b1⟩ := intersection.membership.forward with hb
+    cases hA with old | new
+    . exact F0B with A, old, a, ha, b, b0
+    . rw new at ha
+      exact A0B with a, ha, b, b1
+  have uF := all with base, step, F, FC, finF
+  simp [tkL3ao.uniformFamilies] at uF
+  obtain ⟨_, B, hB, FB⟩ := uF
+  refine ⟨B, hB, ?_⟩
+  intros v hv b hb
+  obtain ⟨A, hA, vA⟩ := union.membership.forward with (KF with v, hv)
+  exact FB with A, hA, v, vA, b, hb
+
+-- The pairs (v, b) with v b ∈ V (helper).
+def tkL3ao.mulInto (G V : Set) : Set :=
+  { p ∈ Group.carrier(G) × Group.carrier(G) | Group.mul(G)(fst(p), snd(p)) ∈ V }
+
+-- The g with V g ⊆ V and V g⁻¹ ⊆ V, a subgroup (helper).
+def tkL3ao.stabilizer (G V : Set) : Set :=
+  { g ∈ Group.carrier(G) | (∀ v ∈ V, Group.mul(G)(v, g) ∈ V) ∧
+    (∀ v ∈ V, Group.mul(G)(v, Group.inv(G)(g)) ∈ V) }
+
+-- A compact open set V through 1 of a topological group contains an open
+-- subgroup (helper).
+theorem tkL3ao.TopologicalGroup.open_subgroup_in (G X V : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires compact : Compact(X, V)
+  requires open : V ∈ X.opens
+  requires one : G.one ∈ V
+  shows ∃ H, OpenSubgroup(H, G, X) ∧ H ⊆ V
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, invCont⟩ := tg
+  have oneG := Group.one_mem at G with group
+  have oneX : G.one ∈ X.carrier
+    rw carrierEq
+    exact oneG
+  have VX := Open.subset at X, V with space, (Open.of_mem at X, V with space, open)
+  have VG : V ⊆ G.carrier
+    rw ← carrierEq
+    exact VX
+  have local : ∀ v ∈ V, ∃ A ∈ nhds(X, v), ∃ B ∈ nhds(X, G.one),
+      ∀ a ∈ A, ∀ b ∈ B, (a, b) ∈ tkL3ao.mulInto(G, V)
+    intros v hv
+    have vG := VG with v, hv
+    have Vn : V ∈ nhds(X, G.mul(v, G.one))
+      rw (mul_one at G, v with group, vG)
+      apply nhds.membership.backward
+      exact ⟨(powerset.membership_iff.backward with VX), V, open, hv, (Subset.reflexive at V)⟩
+    obtain ⟨A, hA, B, hB, AB⟩ := TopologicalGroup.mul_nhds_at at G, X, v, G.one, V
+      with topological, vG, oneG, Vn
+    obtain ⟨AP, _⟩ := nhds.membership.forward with hA
+    obtain ⟨BP, _⟩ := nhds.membership.forward with hB
+    have AXs := powerset.membership_iff.forward with AP
+    have BXs := powerset.membership_iff.forward with BP
+    refine ⟨A, hA, B, hB, ?_⟩
+    intros a ha b hb
+    have aG : a ∈ G.carrier
+      rw ← carrierEq
+      exact AXs with a, ha
+    have bG : b ∈ G.carrier
+      rw ← carrierEq
+      exact BXs with b, hb
+    simp [tkL3ao.mulInto]
+    rw [fst.pair, snd.pair]
+    exact ⟨(product.pair with aG, bG), (AB with a, ha, b, hb)⟩
+  obtain ⟨B, hB, VB⟩ := tkL3ao.TopologicalGroup.uniform_nhds at G, X, V, tkL3ao.mulInto(G, V)
+    with topological, compact, local
+  have VBm : ∀ v ∈ V, ∀ b ∈ B, G.mul(v, b) ∈ V
+    intros v hv b hb
+    have m := VB with v, hv, b, hb
+    simp [tkL3ao.mulInto] at m
+    obtain ⟨_, mv⟩ := m
+    rw [fst.pair, snd.pair] at mv
+    exact mv
+  -- B ∩ B⁻¹ lies in the stabilizer
+  have lim := Continuous.tendsto with invCont, oneX
+  rw (inv_one at G with group) at lim
+  have pre := lim with B, hB
+  have nf := nhds.is_filter at X, G.one with space, oneX
+  obtain ⟨filt, _⟩ := nf
+  obtain ⟨_, _, upward, inter⟩ := filt
+  have Bn := inter with B, hB, functionPreimage(G.inv, X.carrier, B), pre
+  have subStab : B ∩ functionPreimage(G.inv, X.carrier, B) ⊆ tkL3ao.stabilizer(G, V)
+    intros b hb
+    obtain ⟨bB, bPre⟩ := intersection.membership.forward with hb
+    obtain ⟨bX, ibB⟩ := functionPreimage.membership.forward with bPre
+    have bG : b ∈ G.carrier
+      rw ← carrierEq
+      exact bX
+    simp [tkL3ao.stabilizer]
+    refine ⟨bG, ?_, ?_⟩
+    . intros v hv
+      exact VBm with v, hv, b, bB
+    . intros v hv
+      exact VBm with v, hv, G.inv(b), ibB
+  have stabG : tkL3ao.stabilizer(G, V) ⊆ G.carrier
+    intros g hg
+    simp [tkL3ao.stabilizer] at hg
+    exact hg.left
+  have stabX : tkL3ao.stabilizer(G, V) ⊆ X.carrier
+    rw carrierEq
+    exact stabG
+  have stabN := upward with B ∩ functionPreimage(G.inv, X.carrier, B), Bn, tkL3ao.stabilizer(G, V),
+    subStab, stabX
+  -- the stabilizer is a subgroup
+  have subgroup : Subgroup(tkL3ao.stabilizer(G, V), G)
+    unfold Subgroup
+    refine ⟨group, stabG, ?_, ?_, ?_⟩
+    . simp [tkL3ao.stabilizer]
+      refine ⟨oneG, ?_, ?_⟩
+      . intros v hv
+        have vG := VG with v, hv
+        rw (mul_one at G, v with group, vG)
+        exact hv
+      . intros v hv
+        have vG := VG with v, hv
+        rw [(inv_one at G with group), (mul_one at G, v with group, vG)]
+        exact hv
+    . intros g hg h hh
+      simp [tkL3ao.stabilizer] at hg
+      simp [tkL3ao.stabilizer] at hh
+      obtain ⟨gG, gR, gL⟩ := hg
+      obtain ⟨hG, hR, hL⟩ := hh
+      have ghG := Group.mul_mem at G, g, h with group, gG, hG
+      have igG := Group.inv_mem at G, g with group, gG
+      have ihG := Group.inv_mem at G, h with group, hG
+      simp [tkL3ao.stabilizer]
+      refine ⟨ghG, ?_, ?_⟩
+      . intros v hv
+        have vG := VG with v, hv
+        rw ← (mul_assoc at G, v, g, h with group, vG, gG, hG)
+        exact hR with G.mul(v, g), (gR with v, hv)
+      . intros v hv
+        have vG := VG with v, hv
+        rw [(mul_inv_rev at G, g, h with group, gG, hG),
+          ← (mul_assoc at G, v, G.inv(h), G.inv(g) with group, vG, ihG, igG)]
+        exact gL with G.mul(v, G.inv(h)), (hL with v, hv)
+    . intros g hg
+      simp [tkL3ao.stabilizer] at hg
+      obtain ⟨gG, gR, gL⟩ := hg
+      have igG := Group.inv_mem at G, g with group, gG
+      simp [tkL3ao.stabilizer]
+      refine ⟨igG, gL, ?_⟩
+      intros v hv
+      rw (Group.inv_involutive at G, g with group, gG)
+      exact gR with v, hv
+  have openH := OpenSubgroup.of_nhds_one at tkL3ao.stabilizer(G, V), G, X with topological, subgroup, stabN
+  refine ⟨tkL3ao.stabilizer(G, V), openH, ?_⟩
+  intros g hg
+  simp [tkL3ao.stabilizer] at hg
+  obtain ⟨gG, gR, _⟩ := hg
+  have m := gR with G.one, one
+  rw (one_mul at G, g with group, gG) at m
+  exact m
+
+-- The open normal subgroups of a profinite group form a basis of the
+-- neighborhoods of 1.
+theorem ProfiniteGroup.open_normal_basis (G X U : Set)
+  requires profinite : ProfiniteGroup(G, X)
+  requires neighborhood : U ∈ nhds(X, G.one)
+  shows ∃ N, NormalSubgroup(N, G) ∧ OpenSubgroup(N, G, X) ∧ N ⊆ U
+proof
+  have pg := profinite
+  obtain ⟨topological, pf⟩ := pg
+  have pf2 := pf
+  obtain ⟨space, compact, _, _⟩ := pf2
+  obtain ⟨_, O, Oopen, oneO, OU⟩ := nhds.membership.forward with neighborhood
+  obtain ⟨V, clopenV, oneV, VO⟩ := Profinite.clopen_basis at X, O, G.one with pf, Oopen, oneO
+  have compactV := Profinite.clopen_compact at X, V with pf, clopenV
+  have cv := clopenV
+  obtain ⟨Vopen, _⟩ := cv
+  obtain ⟨H, openH, HV⟩ := tkL3ao.TopologicalGroup.open_subgroup_in at G, X, V
+    with topological, compactV, Vopen, oneV
+  obtain ⟨N, normal, openN, NH⟩ := OpenSubgroup.normal_core at H, G, X with topological, compact, openH
+  refine ⟨N, normal, openN, ?_⟩
+  intros n hn
+  exact OU with n, (VO with n, (HV with n, (NH with n, hn)))
+
+-- The open subgroups of a profinite group have trivial intersection.
+theorem ProfiniteGroup.open_subgroups_separate (G X g : Set)
+  requires profinite : ProfiniteGroup(G, X)
+  requires member : g ∈ G.carrier
+  requires nontrivial : g ≠ G.one
+  shows ∃ N, OpenSubgroup(N, G, X) ∧ g ∉ N
+proof
+  have pg := profinite
+  obtain ⟨topological, pf⟩ := pg
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, _⟩ := tg
+  have pf2 := pf
+  obtain ⟨_, _, hausdorff, _⟩ := pf2
+  have topo := TopologicalSpace.parts with space
+  have haus := hausdorff
+  unfold Hausdorff at haus
+  have t1 := IsHausdorff.t1 with haus
+  have gX : g ∈ X.carrier
+    rw carrierEq
+    exact member
+  have co := IsT1Space.point_complement_open at X.carrier, X.opens, g with topo, t1, gX
+  unfold complement at co
+  have oneG := Group.one_mem at G with group
+  have oneX : G.one ∈ X.carrier
+    rw carrierEq
+    exact oneG
+  have oneIn : G.one ∈ X.carrier ∖ {g}
+    apply difference.membership.backward
+    refine ⟨oneX, ?_⟩
+    intro bad
+    simp at bad
+    apply nontrivial
+    rw bad
+  have sub : X.carrier ∖ {g} ⊆ X.carrier
+    intros y hy
+    exact (difference.membership.forward with hy).left
+  have nb : X.carrier ∖ {g} ∈ nhds(X, G.one)
+    apply nhds.membership.backward
+    exact ⟨(powerset.membership_iff.backward with sub), X.carrier ∖ {g}, co, oneIn, (Subset.reflexive at X.carrier ∖ {g})⟩
+  obtain ⟨N, _, openN, NU⟩ := ProfiniteGroup.open_normal_basis at G, X, X.carrier ∖ {g} with profinite, nb
+  refine ⟨N, openN, ?_⟩
+  intro gN
+  obtain ⟨_, gNot⟩ := difference.membership.forward with (NU with g, gN)
+  apply gNot
+  simp
+
+-- A finite group with the discrete topology is profinite.
+theorem ProfiniteGroup.finite_discrete (G : Set)
+  requires group : Group(G)
+  requires finite : Finite(G.carrier)
+  shows ProfiniteGroup(G, discreteSpace(G.carrier))
+proof
+  have same : G.carrier = G.carrier by rfl
+  have topological := TopologicalGroup.discrete at G, G.carrier with group, same
+  have rfl0 : discreteSpace(G.carrier) = discreteSpace(G.carrier) by rfl
+  have dspace := discreteSpace.space at G.carrier, discreteSpace(G.carrier) with rfl0
+  have dd := discreteSpace.discrete at G.carrier, discreteSpace(G.carrier) with rfl0
+  have cEq := discreteSpace.carrier at G.carrier
+  have finiteC : Finite(TopologicalSpace.carrier(discreteSpace(G.carrier)))
+    rw cEq
+    exact finite
+  have compact := Compact.space_of_finite at discreteSpace(G.carrier) with dspace, finiteC
+  have hausdorff : Hausdorff(discreteSpace(G.carrier))
+    have d2 := dd
+    obtain ⟨_, opensEq⟩ := d2
+    unfold Hausdorff
+    rw opensEq
+    exact IsHausdorff.discrete at TopologicalSpace.carrier(discreteSpace(G.carrier))
+  have totally := TotallyDisconnected.discrete at discreteSpace(G.carrier) with dd
+  unfold ProfiniteGroup
+  unfold Profinite
+  exact ⟨topological, dspace, compact, hausdorff, totally⟩
+
+-- The quotient by an open normal subgroup is finite and discrete.
+theorem ProfiniteGroup.quotient_open (G X N : Set)
+  requires profinite : ProfiniteGroup(G, X)
+  requires normal : NormalSubgroup(N, G)
+  requires open : N ∈ X.opens
+  shows Finite(Group.carrier(quotientGroup(G, N))) ∧
+    DiscreteTopology(quotientGroupSpace(G, X, N))
+proof
+  obtain ⟨topological, pf⟩ := profinite
+  obtain ⟨_, compact, _, _⟩ := pf
+  have tg := topological
+  obtain ⟨group, _, _, _, _⟩ := tg
+  have nm := normal
+  obtain ⟨subN, _⟩ := nm
+  have openSub : OpenSubgroup(N, G, X)
+    unfold OpenSubgroup
+    exact ⟨subN, open⟩
+  have finiteCosets := OpenSubgroup.finite_index at N, G, X with topological, compact, openSub
+  have cosets := cosetRelation.quotient_eq_cosets at G, N with group, subN
+  have discrete := (quotientGroupSpace.discrete_iff at G, X, N with topological, normal).backward
+    with open
+  rw [quotientGroup.carrierOf, cosets]
+  exact ⟨finiteCosets, discrete⟩
+
+-- The pairs (a, b) with f(a b) = f(a) (helper).
+def tkL3ao.constantPairs (G f : Set) : Set :=
+  { p ∈ Group.carrier(G) × Group.carrier(G) | f(Group.mul(G)(fst(p), snd(p))) = f(fst(p)) }
+
+-- A locally constant map on a profinite group is constant on the cosets of
+-- some open normal subgroup.
+theorem ProfiniteGroup.locally_constant_cosets (G X f : Set)
+  requires profinite : ProfiniteGroup(G, X)
+  requires locally : IsLocallyConstant(f, X)
+  shows ∃ N, NormalSubgroup(N, G) ∧ OpenSubgroup(N, G, X) ∧
+    (∀ g ∈ G.carrier, ∀ n ∈ N, f(G.mul(g, n)) = f(g))
+proof
+  have pg := profinite
+  obtain ⟨topological, pf⟩ := pg
+  have tg := topological
+  obtain ⟨group, space, carrierEq, _, _⟩ := tg
+  have pf2 := pf
+  obtain ⟨_, compact, _, _⟩ := pf2
+  have cc := (Compact.space_iff at X with space).forward with compact
+  have lc := locally
+  obtain ⟨_, preOpen⟩ := lc
+  have oneG := Group.one_mem at G with group
+  have local : ∀ v ∈ X.carrier, ∃ A ∈ nhds(X, v), ∃ B ∈ nhds(X, G.one),
+      ∀ a ∈ A, ∀ b ∈ B, (a, b) ∈ tkL3ao.constantPairs(G, f)
+    intros v hv
+    have vG : v ∈ G.carrier
+      rw ← carrierEq
+      exact hv
+    have fiberOpen := preOpen with {f(v)}
+    have vFiber : v ∈ functionPreimage(f, X.carrier, {f(v)})
+      apply functionPreimage.of_apply with hv
+      simp
+    have fiberSub : functionPreimage(f, X.carrier, {f(v)}) ⊆ X.carrier
+      intros y hy
+      exact (functionPreimage.membership.forward with hy).left
+    have fiberN : functionPreimage(f, X.carrier, {f(v)}) ∈ nhds(X, v)
+      apply nhds.membership.backward
+      exact ⟨(powerset.membership_iff.backward with fiberSub), functionPreimage(f, X.carrier, {f(v)}),
+        fiberOpen, vFiber, (Subset.reflexive at functionPreimage(f, X.carrier, {f(v)}))⟩
+    have fiberN1 : functionPreimage(f, X.carrier, {f(v)}) ∈ nhds(X, G.mul(v, G.one))
+      rw (mul_one at G, v with group, vG)
+      exact fiberN
+    obtain ⟨A, hA, B, hB, AB⟩ := TopologicalGroup.mul_nhds_at at G, X, v, G.one,
+      functionPreimage(f, X.carrier, {f(v)}) with topological, vG, oneG, fiberN1
+    have nf := nhds.is_filter at X, v with space, hv
+    obtain ⟨filt, _⟩ := nf
+    obtain ⟨_, _, _, inter⟩ := filt
+    have An := inter with A, hA, functionPreimage(f, X.carrier, {f(v)}), fiberN
+    obtain ⟨BP, _⟩ := nhds.membership.forward with hB
+    have BXs := powerset.membership_iff.forward with BP
+    refine ⟨A ∩ functionPreimage(f, X.carrier, {f(v)}), An, B, hB, ?_⟩
+    intros a ha b hb
+    obtain ⟨aA, aF⟩ := intersection.membership.forward with ha
+    obtain ⟨aX, faV⟩ := functionPreimage.membership.forward with aF
+    have abF := AB with a, aA, b, hb
+    obtain ⟨_, fabV⟩ := functionPreimage.membership.forward with abF
+    simp at faV
+    simp at fabV
+    have aG : a ∈ G.carrier
+      rw ← carrierEq
+      exact aX
+    have bG : b ∈ G.carrier
+      rw ← carrierEq
+      exact BXs with b, hb
+    simp [tkL3ao.constantPairs]
+    rw [fst.pair, snd.pair, fabV, faV]
+    exact ⟨(product.pair with aG, bG), rfl⟩
+  obtain ⟨B, hB, XB⟩ := tkL3ao.TopologicalGroup.uniform_nhds at G, X, X.carrier,
+    tkL3ao.constantPairs(G, f) with topological, cc, local
+  obtain ⟨N, normal, openN, NB⟩ := ProfiniteGroup.open_normal_basis at G, X, B with profinite, hB
+  refine ⟨N, normal, openN, ?_⟩
+  intros g hg n hn
+  have gX : g ∈ X.carrier
+    rw carrierEq
+    exact hg
+  have m := XB with g, gX, n, (NB with n, hn)
+  simp [tkL3ao.constantPairs] at m
+  obtain ⟨_, eq⟩ := m
+  rw [fst.pair, snd.pair] at eq
+  exact eq
+
+-- Section: Topological rings and modules
+-- (F a filter on Y, as in the source, where F : Filter Y: added premise,
+-- tkL3an; without it the statement fails, e.g. for ℤ/2 discrete,
+-- Y = {0, 1}, F = {{0}, {1}, Y}, f = (1, 0), g = (0, 1), a = b = 1.)
+theorem TopologicalRing.tendsto_mul (R X f g h Y F a b : Set)
+  requires topological : TopologicalRing(R, X)
+  requires memberA : a ∈ R.carrier
+  requires memberB : b ∈ R.carrier
+  requires valuesF : f : Y → R.carrier
+  requires valuesG : g : Y → R.carrier
+  requires product : ∀ y ∈ Y, h(y) = R.mul(f(y), g(y))
+  requires filter : IsFilter(Y, F)
+  requires limitF : Tendsto(f, Y, F, nhds(X, a))
+  requires limitG : Tendsto(g, Y, F, nhds(X, b))
+  shows Tendsto(h, Y, F, nhds(X, R.mul(a, b)))
+proof
+  have tr := topological
+  obtain ⟨ring, tg, mulCont⟩ := tr
+  have tg2 := tg
+  obtain ⟨_, space, carrierEq, _, _⟩ := tg2
+  rw Ring.additive.carrier at carrierEq
+  have aX : a ∈ X.carrier
+    rw carrierEq
+    exact memberA
+  have bX : b ∈ X.carrier
+    rw carrierEq
+    exact memberB
+  have pt : (a, b) ∈ TopologicalSpace.carrier(productSpace(X, X))
+    rw productSpace.carrier
+    exact product.pair with aX, bX
+  have lim := Continuous.tendsto with mulCont, pt
+  have same : R.mul((a, b)) = R.mul(a, b)
+    unfold Algebra.call2
+    rfl
+  rw same at lim
+  have prodEq := nhds.product with space, space, aX, bX
+  unfold Tendsto
+  intros U hU
+  have pre := lim with U, hU
+  rw prodEq at pre
+  rw productSpace.carrier at pre
+  obtain ⟨_, A, hA, B, hB, AB⟩ := filterProd.membership.forward with pre
+  have preA := limitF with A, hA
+  have preB := limitG with B, hB
+  have both := IsFilter.inter with filter, preA, preB
+  have sub : functionPreimage(f, Y, A) ∩ functionPreimage(g, Y, B) ⊆ functionPreimage(h, Y, U)
+    intros y hy
+    have hy2 := intersection.membership.forward with hy
+    have fa := functionPreimage.membership.forward with hy2.left
+    have gb := functionPreimage.membership.forward with hy2.right
+    have e := product with y, fa.left
+    apply functionPreimage.of_apply with fa.left
+    rw e
+    have pair := product.pair with fa.right, gb.right
+    have inPre := AB with (f(y), g(y)), pair
+    have inPre2 := functionPreimage.membership.forward with inPre
+    have same2 : R.mul((f(y), g(y))) = R.mul(f(y), g(y))
+      unfold Algebra.call2
+      rfl
+    rw ← same2
+    exact inPre2.right
+  have within := functionPreimage.subset at h, Y, U
+  exact IsFilter.mono with filter, both, sub, within
+
+-- Mathlib's continuous_const_mul: x ↦ c x is continuous.
+theorem TopologicalRing.continuous_const_mul (R X c h : Set)
+  requires topological : TopologicalRing(R, X)
+  requires member : c ∈ R.carrier
+  requires function : h : X.carrier → X.carrier
+  requires values : ∀ x ∈ X.carrier, h(x) = R.mul(c, x)
+  shows h : X ⇒ X
+proof
+  have tr := topological
+  obtain ⟨ring, tg, mulCont⟩ := tr
+  have tg2 := tg
+  obtain ⟨group, space, carrierEq, addCont, negCont⟩ := tg2
+  rw Ring.additive.carrier at carrierEq
+  have cX : c ∈ X.carrier
+    rw carrierEq
+    exact member
+  exact productSpace.left_slice_continuous at X, R.mul, c, h with mulCont, cX, function, values
+
+-- A ring is a topological module over itself.
+theorem TopologicalModule.self (R X : Set)
+  requires topological : TopologicalRing(R, X)
+  shows TopologicalModule(selfModule(R), R, X, X)
+proof
+  have tr := topological
+  obtain ⟨ring, tg, mulCont⟩ := tr
+  have module := Ring.to_module at R with ring
+  have addEq : Module.additive(selfModule(R)) = Ring.additive(R)
+    unfold selfModule
+    unfold Module.additive
+    unfold Ring.additive
+    module_projections
+  have smulEq : Module.smul(selfModule(R)) = Ring.mul(R)
+    unfold selfModule
+    module_projections
+  unfold TopologicalModule
+  rw [addEq, smulEq]
+  exact ⟨module, topological, tg, mulCont⟩
+
+-- (F a filter on Z, as in the source: added premise, tkL3an, as for
+-- TopologicalRing.tendsto_mul.)
+theorem TopologicalModule.tendsto_smul (M R X Y f g h Z F a v : Set)
+  requires topological : TopologicalModule(M, R, X, Y)
+  requires memberA : a ∈ R.carrier
+  requires memberV : v ∈ M.carrier
+  requires valuesF : f : Z → R.carrier
+  requires valuesG : g : Z → M.carrier
+  requires action : ∀ z ∈ Z, h(z) = M.smul(f(z), g(z))
+  requires filter : IsFilter(Z, F)
+  requires limitF : Tendsto(f, Z, F, nhds(X, a))
+  requires limitG : Tendsto(g, Z, F, nhds(Y, v))
+  shows Tendsto(h, Z, F, nhds(Y, M.smul(a, v)))
+proof
+  have tm := topological
+  obtain ⟨_, tr, tgY, smulCont⟩ := tm
+  have tr2 := tr
+  obtain ⟨_, tgX, _⟩ := tr2
+  obtain ⟨_, spaceX, carrierX, _, _⟩ := tgX
+  rw Ring.additive.carrier at carrierX
+  have tgY2 := tgY
+  obtain ⟨_, spaceY, carrierY, _, _⟩ := tgY2
+  rw Module.additive.carrier at carrierY
+  have aX : a ∈ X.carrier
+    rw carrierX
+    exact memberA
+  have vY : v ∈ Y.carrier
+    rw carrierY
+    exact memberV
+  have pt : (a, v) ∈ TopologicalSpace.carrier(productSpace(X, Y))
+    rw productSpace.carrier
+    exact product.pair with aX, vY
+  have lim := Continuous.tendsto with smulCont, pt
+  have same : M.smul((a, v)) = M.smul(a, v)
+    unfold Algebra.call2
+    rfl
+  rw same at lim
+  have prodEq := nhds.product with spaceX, spaceY, aX, vY
+  unfold Tendsto
+  intros U hU
+  have pre := lim with U, hU
+  rw prodEq at pre
+  rw productSpace.carrier at pre
+  obtain ⟨_, A, hA, B, hB, AB⟩ := filterProd.membership.forward with pre
+  have preA := limitF with A, hA
+  have preB := limitG with B, hB
+  have both := IsFilter.inter with filter, preA, preB
+  have sub : functionPreimage(f, Z, A) ∩ functionPreimage(g, Z, B) ⊆ functionPreimage(h, Z, U)
+    intros z hz
+    have hz2 := intersection.membership.forward with hz
+    have fa := functionPreimage.membership.forward with hz2.left
+    have gb := functionPreimage.membership.forward with hz2.right
+    have e := action with z, fa.left
+    apply functionPreimage.of_apply with fa.left
+    rw e
+    have pair := product.pair with fa.right, gb.right
+    have inPre := AB with (f(z), g(z)), pair
+    have inPre2 := functionPreimage.membership.forward with inPre
+    have same2 : M.smul((f(z), g(z))) = M.smul(f(z), g(z))
+      unfold Algebra.call2
+      rfl
+    rw ← same2
+    exact inPre2.right
+  have within := functionPreimage.subset at h, Z, U
+  exact IsFilter.mono with filter, both, sub, within
+
+-- Real addition is continuous on the product of the real line with
+-- itself, and real negation on the real line.
+theorem realLine.add_continuous
+  shows realAdd : productSpace(realLine, realLine) ⇒ realLine
+proof
+  have spR := realLine.space
+  have spP := productSpace.space with spR, spR
+  have topR := realTopology.topology
+  apply Continuous.mk with spP, spR
+  . rw [productSpace.carrier, realLine.carrier]
+    exact realAdd.function
+  . intros V hV
+    rw realLine.opens at hV
+    rw [productSpace.carrier, productSpace.opens, realLine.carrier, realLine.opens]
+    have preSub := functionPreimage.subset at realAdd, ℝ × ℝ, V
+    apply productTopology.membership.backward
+    refine ⟨(powerset.membership_iff.backward with preSub), ?_⟩
+    intros p hp
+    have hp2 := functionPreimage.membership.forward with hp
+    obtain ⟨bound, x, hx, y, hy, pEq⟩ := product.membership.forward with hp2.left
+    have xR : Real(x) by exact hx
+    have yR : Real(y) by exact hy
+    have value := hp2.right
+    rw pEq at value
+    have same : realAdd((x, y)) = (x:R) + (y:R)
+      unfold Algebra.call2
+      rfl
+    rw same at value
+    have hV2 := realTopology.membership.forward with hV
+    obtain ⟨E, hE, pos, ballV⟩ := hV2.right with (x:R) + (y:R), value
+    have ER : Real(E) by exact hE
+    have hpos := half.positive with pos
+    have hsum := half.add_self at E
+    have hR := half.real at E
+    have open1 := openBall.open at x, half(E)
+    have open2 := openBall.open at y, half(E)
+    have c1 := openBall.center at x, half(E) with hpos
+    have c2 := openBall.center at y, half(E) with hpos
+    refine ⟨openBall(x, half(E)), open1, openBall(y, half(E)), open2, ?_, ?_⟩
+    . rw pEq
+      exact product.pair with c1, c2
+    . intros q hq
+      obtain ⟨bound2, x2, hx2, y2, hy2, qEq⟩ := product.membership.forward with hq
+      have x2In := (openBall.membership.forward with hx2).left
+      have y2In := (openBall.membership.forward with hy2).left
+      have x2R : Real(x2) by exact x2In
+      have y2R : Real(y2) by exact y2In
+      have near := openBall.add at x2, y2, x, y, half(E), half(E) with hx2, hy2
+      rw hsum at near
+      have inV := ballV with (x2:R) + (y2:R), near
+      have qIn : q ∈ ℝ × ℝ
+        rw qEq
+        exact product.pair with x2In, y2In
+      apply functionPreimage.of_apply with qIn
+      rw qEq
+      have same2 : realAdd((x2, y2)) = (x2:R) + (y2:R)
+        unfold Algebra.call2
+        rfl
+      rw same2
+      exact inV
+
+theorem realLine.neg_continuous
+  shows realNeg : realLine ⇒ realLine
+proof
+  have iff := Continuous.iff_real_line at realNeg
+  exact iff.forward with realNeg.continuous
+
+-- Real multiplication is continuous on the product of the real line with
+-- itself.
+theorem realLine.mul_continuous
+  shows realMul : productSpace(realLine, realLine) ⇒ realLine
+proof
+  have spR := realLine.space
+  have spP := productSpace.space with spR, spR
+  have topR := realTopology.topology
+  apply Continuous.mk with spP, spR
+  . rw [productSpace.carrier, realLine.carrier]
+    exact realMul.function
+  . intros V hV
+    rw realLine.opens at hV
+    rw [productSpace.carrier, productSpace.opens, realLine.carrier, realLine.opens]
+    have preSub := functionPreimage.subset at realMul, ℝ × ℝ, V
+    apply productTopology.membership.backward
+    refine ⟨(powerset.membership_iff.backward with preSub), ?_⟩
+    intros p hp
+    have hp2 := functionPreimage.membership.forward with hp
+    obtain ⟨bound, x, hx, y, hy, pEq⟩ := product.membership.forward with hp2.left
+    have xR : Real(x) by exact hx
+    have yR : Real(y) by exact hy
+    have value := hp2.right
+    rw pEq at value
+    have same : realMul((x, y)) = (x:R) * (y:R)
+      unfold Algebra.call2
+      rfl
+    rw same at value
+    have hV2 := realTopology.membership.forward with hV
+    obtain ⟨E, hE, pos, ballV⟩ := hV2.right with (x:R) * (y:R), value
+    have ER : Real(E) by exact hE
+    have sR := limitScale.real at y
+    have sPos := limitScale.positive at y
+    have r1R := scaledRadius.real at E, limitScale(y)
+    have r1Pos := scaledRadius.positive at E, limitScale(y) with pos, sPos
+    have aR := abs.real at x
+    have aNn := abs.nonnegative at x
+    have bPos : (0:R) < scaledRadius(E, limitScale(y)) + abs(x) by linarith
+    have r2R := scaledRadius.real at E, scaledRadius(E, limitScale(y)) + abs(x)
+    have r2Pos := scaledRadius.positive at E, scaledRadius(E, limitScale(y)) + abs(x) with pos, bPos
+    have open1 := openBall.open at x, scaledRadius(E, limitScale(y))
+    have open2 := openBall.open at y, scaledRadius(E, scaledRadius(E, limitScale(y)) + abs(x))
+    have c1 := openBall.center at x, scaledRadius(E, limitScale(y)) with r1Pos
+    have c2 := openBall.center at y, scaledRadius(E, scaledRadius(E, limitScale(y)) + abs(x)) with r2Pos
+    refine ⟨openBall(x, scaledRadius(E, limitScale(y))), open1, openBall(y, scaledRadius(E, scaledRadius(E, limitScale(y)) + abs(x))), open2, ?_, ?_⟩
+    . rw pEq
+      exact product.pair with c1, c2
+    . intros q hq
+      obtain ⟨bound2, x2, hx2, y2, hy2, qEq⟩ := product.membership.forward with hq
+      have x2In := (openBall.membership.forward with hx2).left
+      have y2In := (openBall.membership.forward with hy2).left
+      have x2R : Real(x2) by exact x2In
+      have y2R : Real(y2) by exact y2In
+      have near := openBall.mul_control at x2, y2, x, y, E with pos, hx2, hy2
+      have inV := ballV with (x2:R) * (y2:R), near
+      have qIn : q ∈ ℝ × ℝ
+        rw qEq
+        exact product.pair with x2In, y2In
+      apply functionPreimage.of_apply with qIn
+      rw qEq
+      have same2 : realMul((x2, y2)) = (x2:R) * (y2:R)
+        unfold Algebra.call2
+        rfl
+      rw same2
+      exact inV
+
+-- ℝ with its usual topology is a topological ring, and its additive group
+-- a topological group.
+theorem TopologicalRing.real
+  shows TopologicalRing(realRing, realLine)
+proof
+  have comm := realRing.comm_ring
+  have ring := comm.left
+  have same : Ring.additive(realRing) = Group.mk(ℝ, realAdd, realZero, realNeg)
+    unfold Ring.additive
+    unfold realRing
+    simp [Ring.mk.carrier, Ring.mk.add, Ring.mk.zero, Ring.mk.neg]
+  have ab := AbelianGroup.of_parts with realAdd.abelian_group
+  rw ← same at ab
+  have group := AbelianGroup.to_group with ab
+  have spR := realLine.space
+  have mulEq : Ring.mul(realRing) = realMul
+    simp [realRing, Ring.mk.mul]
+  have addEq : Group.mul(Ring.additive(realRing)) = realAdd
+    rw Ring.additive.mul
+    simp [realRing, Ring.mk.add]
+  have invEq : Group.inv(Ring.additive(realRing)) = realNeg
+    rw Ring.additive.inv
+    simp [realRing, Ring.mk.neg]
+  have carrierEq : TopologicalSpace.carrier(realLine) = Group.carrier(Ring.additive(realRing))
+    rw [realLine.carrier, Ring.additive.carrier, realRing.carrierOf]
+  have addC := realLine.add_continuous
+  have negC := realLine.neg_continuous
+  have mulC := realLine.mul_continuous
+  have tg : TopologicalGroup(Ring.additive(realRing), realLine)
+    unfold TopologicalGroup
+    rw [addEq, invEq]
+    exact ⟨group, spR, carrierEq, addC, negC⟩
+  unfold TopologicalRing
+  rw mulEq
+  exact ⟨ring, tg, mulC⟩
+
+end TopologicalGroups

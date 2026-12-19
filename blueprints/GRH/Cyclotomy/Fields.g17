@@ -1,0 +1,2805 @@
+-- Cyclotomic extensions: ℚ as a bundled field, the predicate that B is
+-- generated over A by n-th roots of unity for n in a set S, containing
+-- primitive ones (IsCyclotomicExtension), existence and uniqueness of
+-- cyclotomic fields, K(ζ) as a cyclotomic extension, Galois and abelian
+-- Galois groups embedding into (ℤ/nℤ)ˣ, irreducibility of Φ_n over ℚ,
+-- [ℚ(ζ_n) : ℚ] = φ(n), and the modular cyclotomic character of a ring
+-- automorphism, locally constant on the Krull topology.
+-- Part of the GRH blueprint.
+-- Planned home: NumberTheory/Cyclotomic/Basic.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Cyclotomy.Fields
+import GRH.Cyclotomy.RootsOfUnity
+import GRH.Field.InfiniteGalois
+import GRH.General.Algebra.PolyReduction
+
+-- Section: Definitions
+-- ℚ as a bundled field (Mathlib's Rat with its Field instance).
+def rationalRing : Set :=
+  Ring.mk(ℚ, rationalAdd, rationalZero, rationalNeg, rationalMul, rationalOne)
+
+-- The roots of unity of order in S: x with x^n = 1 for some n ∈ S, n ≥ 1.
+def cyclotomicGenerators (E S : Set) : Set :=
+  { x ∈ algebraCarrier(E) | ∃ n ∈ S, 0 < n ∧
+    Ring.pow(Algebra.ring(E), x, n) = Ring.one(Algebra.ring(E)) }
+
+-- B is an S-cyclotomic extension of A (IsCyclotomicExtension S A B), for
+-- S ⊆ ℕ: B has a primitive n-th root of unity for each n ∈ S, n ≥ 1, and
+-- is generated as an A-algebra by the roots of unity of order in S.
+-- Here E is any Cumulus algebra B over A.
+predicate IsCyclotomicExtension (S E : Set) :=
+  Algebra(E) ∧ S ⊆ ℕ ∧
+  (∀ n ∈ S, 0 < n → (∃ ζ ∈ algebraCarrier(E), IsPrimitiveRoot(Algebra.ring(E), ζ, n))) ∧
+  adjoinOf(E, cyclotomicGenerators(E, S)) = algebraCarrier(E)
+
+-- The ring automorphisms of R (R ≃+* R).
+def ringAutomorphisms (R : Set) : Set :=
+  { σ ∈ functionSpace(Ring.carrier(R), Ring.carrier(R)) | RingIso(σ, R, R) }
+
+-- Helpers: when μ_n has n elements in a domain, exponents below n are
+-- told apart by their action on μ_n.
+theorem tkJ.roots.pow_lt (L : Set) (n a b : Nat)
+  requires comm : CommRing(L)
+  requires domain : IntegralDomain(L)
+  requires count : HasCardinality(rootsOfUnity(L, n), n)
+  requires below : a < b
+  requires bounded : b < n
+  requires same : ∀ ζ ∈ rootsOfUnity(L, n), Ring.pow(L, ζ, a) = Ring.pow(L, ζ, b)
+  shows ⊥
+proof
+  have ringL := CommRing.to_ring with comm
+  obtain ⟨d, dNat, bd⟩ := Less.exists_add_one at a, b with below
+  have an : a ≤ n by arith
+  obtain ⟨e, eNat, ne⟩ := LessEqual.exists_add at a, n with an
+  have dPos : 0 < d + 1 by arith
+  have sub : rootsOfUnity(L, n) ⊆ rootsOfUnity(L, d + 1)
+    intros x hx
+    obtain ⟨xu, xp⟩ := rootsOfUnity.membership.forward with hx
+    obtain ⟨xIn, _⟩ := ringUnits.membership.forward with xu
+    have eq := same with x, hx
+    have bd2 : b = a + (d + 1) by arith
+    rw bd2 at eq
+    rw (Ring.pow_add at L, x, a, d + 1 with ringL, xIn) at eq
+    have sk := Ring.pow_add at L, x, a, e with ringL, xIn
+    rw ← ne at sk
+    rw xp at sk
+    have p1In : Ring.pow(L, x, d + 1) ∈ Ring.carrier(L) := Ring.pow_mem at L, x, d + 1 with ringL, xIn
+    have p2In : Ring.pow(L, x, e) ∈ Ring.carrier(L) := Ring.pow_mem at L, x, e with ringL, xIn
+    have p3In : Ring.pow(L, x, a) ∈ Ring.carrier(L) := Ring.pow_mem at L, x, a with ringL, xIn
+    have step : Ring.pow(L, x, d + 1) = Ring.one(L)
+      linear_combination (Ring.pow(L, x, d + 1) - Ring.one(L)) * sk - Ring.pow(L, x, e) * eq
+    exact rootsOfUnity.membership.backward at L, d + 1, x with ⟨xu, step⟩
+  have bound := rootsOfUnity.card_le at L, d + 1 with comm, domain, dPos
+  obtain ⟨fin, le⟩ := bound
+  have mono := cardinality.monotone at rootsOfUnity(L, n), rootsOfUnity(L, d + 1) with fin, sub
+  have cn := cardinality.eq_of_has with count
+  rw cn at mono
+  arith
+
+theorem tkJ.roots.pow_eq (L : Set) (n a b : Nat)
+  requires comm : CommRing(L)
+  requires domain : IntegralDomain(L)
+  requires count : HasCardinality(rootsOfUnity(L, n), n)
+  requires firstBound : a < n
+  requires secondBound : b < n
+  requires same : ∀ ζ ∈ rootsOfUnity(L, n), Ring.pow(L, ζ, a) = Ring.pow(L, ζ, b)
+  shows a = b
+proof
+  have tri := Less.trichotomy at a, b with *
+  cases tri with lt | rest
+  . exfalso
+    exact tkJ.roots.pow_lt at L, n, a, b with comm, domain, count, lt, secondBound, same
+  . cases rest with eq | gt
+    . exact eq
+    . exfalso
+      have flipped : ∀ ζ ∈ rootsOfUnity(L, n), Ring.pow(L, ζ, b) = Ring.pow(L, ζ, a)
+        intros ζ hz
+        have s := same with ζ, hz
+        symm
+        exact s
+      exact tkJ.roots.pow_lt at L, n, b, a with comm, domain, count, gt, firstBound, flipped
+
+-- The modular cyclotomic character (modularCyclotomicCharacter): when
+-- the n-th roots of unity of L number n, a ring automorphism σ acts on
+-- them as ζ ↦ ζ^j for a unique j ∈ ℤ/nℤ. The value is that unique class
+-- (Mathlib's modularCyclotomicCharacter.aux is a chosen integer; the
+-- class is unique, so no choice is made).
+defunique cyclotomicCharValue (L : Set, n : Nat, σ : Set) (j ∈ Ring.carrier(zmod(n))) :=
+  ∀ ζ ∈ rootsOfUnity(L, n), σ(ζ) = Ring.pow(L, ζ, zmodVal(n, j))
+requires domain : IntegralDomain(L)
+requires positive : 0 < n
+requires count : HasCardinality(rootsOfUnity(L, n), n)
+requires automorphism : σ ∈ ringAutomorphisms(L)
+proof
+  have comm := IntegralDomain.comm_ring at L with domain
+  have ringL := CommRing.to_ring with comm
+  obtain ⟨_, iso⟩ := ringAutomorphisms.membership.forward with automorphism
+  obtain ⟨j, jIn, act⟩ := rootsOfUnity.automorphism_power at L, σ, n with comm, domain, positive, iso
+  have jNat := nat.omega.backward with jIn
+  have jZ : integerOfNat(j) ∈ ℤ by typecheck
+  have cIn := tkJ.zmod.cast_mem at n, integerOfNat(j) with jZ
+  witness zmodCast(n)(integerOfNat(j))
+  refine ⟨cIn, ?_⟩
+  intros ζ hz
+  rw (zmodVal.nat_cast at n, j with positive)
+  rw (integerMod.ofNat at j, n with positive)
+  rw (act with ζ, hz)
+  obtain ⟨zu, zp⟩ := rootsOfUnity.membership.forward with hz
+  obtain ⟨zL, _⟩ := ringUnits.membership.forward with zu
+  have nz : n ≠ 0 by arith
+  obtain ⟨q, qNat, jq⟩ := mod.equation at j, n with nz
+  have rNat : Nat(j % n) by typecheck
+  have e := Ring.pow_add at L, ζ, n * q, j % n with ringL, zL
+  rw ← jq at e
+  rw (Ring.pow_mul at L, ζ, n, q with ringL, zL) at e
+  rw [zp, (Ring.one_pow at L, q with ringL)] at e
+  rw e
+  have pIn : Ring.pow(L, ζ, j % n) ∈ Ring.carrier(L) := Ring.pow_mem at L, ζ, j % n with ringL, zL
+  ring
+uniqueness
+  intros j hj ej k hk ek
+  have comm := IntegralDomain.comm_ring at L with domain
+  have sj := zmodVal.spec at n, j with positive, hj
+  obtain ⟨jlt, _⟩ := sj
+  have sk := zmodVal.spec at n, k with positive, hk
+  obtain ⟨klt, _⟩ := sk
+  have selJ := zmodVal.selected at n, j with positive, hj
+  have jN := nat.omega.backward with selJ.left
+  have selK := zmodVal.selected at n, k with positive, hk
+  have kN := nat.omega.backward with selK.left
+  have same : ∀ ζ ∈ rootsOfUnity(L, n), Ring.pow(L, ζ, zmodVal(n, j)) = Ring.pow(L, ζ, zmodVal(n, k))
+    intros ζ hz
+    have a := ej with ζ, hz
+    have b := ek with ζ, hz
+    rw a at b
+    exact b
+  have eq := tkJ.roots.pow_eq at L, n, zmodVal(n, j), zmodVal(n, k) with comm, domain, count, jlt, klt, same
+  have inj := zmodVal.injective at n with positive
+  exact inj with j, hj, k, hk, eq
+
+def modularCyclotomicCharacter (L : Set, n : Nat) : Set :=
+  { (σ, cyclotomicCharValue(L, n, σ)) | σ ∈ ringAutomorphisms(L) }
+
+-- Helpers: n · 1 in ℚ is the fraction n/1.
+theorem tkJ.rational.ringNat (n : Nat)
+  shows ringNat(rationalAdd, rationalZero, rationalOne, n) = rationalClass(n, 0, 1)
+proof
+  induction n
+  | zero =>
+    rw ringNat.zero
+    unfold rationalZero
+    rfl
+  | succ(k) using ih =>
+    rw ringNat.succ
+    rw ih
+    unfold rationalOne
+    rw rationalAddValue.notation
+    have one : 1 ≠ 0 by arith
+    rw (rationalAddValue.classes at k, 0, 1, 1, 0, 1 with one, one)
+    unfold rationalClassSum
+    apply rationalClass.eq
+    . arith
+    . exact one
+    . arith
+
+theorem tkJ.rational.natCast (n : Nat)
+  shows natCast(rationalRing, n) = rationalClass(n, 0, 1)
+proof
+  have addEq : Ring.add(rationalRing) = rationalAdd by simp [rationalRing, Ring.mk.add]
+  have zeroEq : Ring.zero(rationalRing) = rationalZero by simp [rationalRing, Ring.mk.zero]
+  have oneEq : Ring.one(rationalRing) = rationalOne by simp [rationalRing, Ring.mk.one]
+  unfold natCast
+  rw [addEq, zeroEq, oneEq]
+  exact tkJ.rational.ringNat at n
+
+-- Section: The rationals
+-- ℚ is a field of characteristic zero (Rat.instField, algebraRat.charZero).
+theorem rationalRing.field
+  shows Field(rationalRing) ∧ CharP(rationalRing, 0)
+proof
+  have parts := rationals.comm_ring
+  have lt := Grace.Cumulus.Rat.OrderedOperations.rationalZero.lt_one
+  have zIn : rationalZero ∈ ℚ by typecheck
+  have oIn : rationalOne ∈ ℚ by typecheck
+  have nt : Nontrivial(ℚ, rationalZero, rationalOne)
+    unfold Nontrivial
+    refine ⟨zIn, oIn, ?_⟩
+    intro e
+    rw e at lt
+    exact rationalLess.irreflexive at rationalOne with lt
+  have inv : ∀ x ∈ ℚ, x ≠ rationalZero → ∃ y, IsInverse(ℚ, rationalMul, rationalOne, x, y)
+    intros x xIn nz
+    have xR : Rational(x) by typecheck
+    have tri := rationalLess.trichotomy at rationalZero, x
+    cases tri with pos | rest
+    . obtain ⟨y, yIn, _, prod⟩ := rationalMulValue.exists_positive_inverse at x with pos
+      have yR : Rational(y) by typecheck
+      witness y
+      unfold IsInverse
+      refine ⟨xIn, yIn, ?_, ?_⟩
+      . have c := rationalMulValue.commutative at y, x with yR, xR
+        rw c
+        exact prod
+      . exact prod
+    . cases rest with eq | neg
+      . exfalso
+        apply nz
+        symm
+        exact eq
+      . have p := rationalLess.neg_reverse at x, rationalZero with neg
+        have zR : Rational(rationalZero) by typecheck
+        have nz0 : rationalNegValue(rationalZero) = rationalZero by ring
+        simp [rationalNegValue.notation] at p
+        rw nz0 at p
+        have nxR : Rational(rationalNegValue(x)) by typecheck
+        obtain ⟨y, yIn, _, prod⟩ := rationalMulValue.exists_positive_inverse at rationalNegValue(x) with p
+        rw rationalMulValue.notation at prod
+        have yR : Rational(y) by typecheck
+        have nyIn : rationalNegValue(y) ∈ ℚ by typecheck
+        have nyR : Rational(rationalNegValue(y)) by typecheck
+        have prod2 : rationalMulValue(x, rationalNegValue(y)) = rationalOne
+          have t : rationalMulValue(x, rationalNegValue(y)) = rationalMulValue(rationalNegValue(x), y) by ring
+          rw t
+          exact prod
+        witness rationalNegValue(y)
+        unfold IsInverse
+        refine ⟨xIn, nyIn, ?_, ?_⟩
+        . have c := rationalMulValue.commutative at rationalNegValue(y), x with nyR, xR
+          rw c
+          rw rationalMulValue.notation
+          exact prod2
+        . rw rationalMulValue.notation
+          exact prod2
+  have isField : IsField(ℚ, rationalAdd, rationalZero, rationalNeg, rationalMul, rationalOne)
+    unfold IsField
+    exact ⟨parts, nt, inv⟩
+  have field : Field(rationalRing)
+    unfold rationalRing
+    exact Field.of_parts with isField
+  have comm := Field.to_comm_ring at rationalRing with field
+  have ringQ := CommRing.to_ring with comm
+  have char : CharP(rationalRing, 0)
+    unfold CharP
+    refine ⟨ringQ, ?_⟩
+    intros n nIn
+    have nNat := nat.omega.backward with nIn
+    rw (tkJ.rational.natCast at n)
+    constructor
+    . intro h
+      have shape := natural.zero_or_successor at n with *
+      cases shape with zero | successor
+      . rw zero
+        exact divides.zero at 0
+      . exfalso
+        obtain ⟨j, jNat, step⟩ := successor
+        rw step at h
+        have pos := rationalLess.positive_natural_successor at j
+        have zeroEq : Ring.zero(rationalRing) = rationalZero by simp [rationalRing, Ring.mk.zero]
+        rw zeroEq at h
+        rw h at pos
+        have irr := rationalLess.irreflexive at rationalZero
+        exact irr with pos
+    . intro d
+      have z := zero.divides_only_zero at n with d
+      rw z
+      have zeroEq : Ring.zero(rationalRing) = rationalZero by simp [rationalRing, Ring.mk.zero]
+      rw zeroEq
+      unfold rationalZero
+      rfl
+  exact ⟨field, char⟩
+
+-- Helper (Nat.cast_injective): in a ring of characteristic zero the cast
+-- ℕ → R is injective, stated for a ≤ b.
+theorem tkL1ae.natCast.eq_of_le (R : Set) (a b : Nat)
+  requires comm : CommRing(R)
+  requires char : CharP(R, 0)
+  requires le : a ≤ b
+  requires same : natCast(R, a) = natCast(R, b)
+  shows a = b
+proof
+  have ringR := CommRing.to_ring with comm
+  obtain ⟨d, dNat, bEq⟩ := LessEqual.exists_add at a, b with le
+  have c := tkJ.natCast.add at R, a, d with ringR
+  rw ← bEq at c
+  rw c at same
+  have aIn := tkJ.natCast.mem at R, a with ringR
+  have dIn := tkJ.natCast.mem at R, d with ringR
+  have dz : natCast(R, d) = Ring.zero(R)
+    have t : natCast(R, d) = Ring.sub(R, call2(Ring.add(R), natCast(R, a), natCast(R, d)), natCast(R, a)) by ring
+    rw t
+    rw ← same
+    ring
+  have ch := char
+  obtain ⟨_, chR⟩ := ch
+  have dN : d ∈ ℕ by typecheck
+  have dv := (chR with d, dN).forward with dz
+  have d0 := zero.divides_only_zero at d with dv
+  rw d0 at bEq
+  arith
+
+-- Int.cast_injective: in a ring of characteristic zero the cast ℤ → R is
+-- injective.
+theorem tkL1ae.intCast.injective (R : Set)
+  requires comm : CommRing(R)
+  requires char : CharP(R, 0)
+  shows InjectiveBetween(intCastHom(R), ℤ, Ring.carrier(R))
+proof
+  have ringR := CommRing.to_ring with comm
+  have fun := tkJ.intCast.function at R with comm
+  apply Injective.of_pointwise with fun
+  intros x xIn y yIn e
+  have xI : Integer(x) by settle with Integer
+  have yI : Integer(y) by settle with Integer
+  obtain ⟨m, mNat, k, kNat, ex⟩ := Integer.representatives at x with xI
+  obtain ⟨m2, m2Nat, k2, k2Nat, ey⟩ := Integer.representatives at y with yI
+  rw [ex, ey] at e
+  rw [(tkJ.intCast.value at R, m, k with comm), (tkJ.intCast.value at R, m2, k2 with comm)] at e
+  have i1 := tkJ.natCast.mem at R, m with ringR
+  have i2 := tkJ.natCast.mem at R, k with ringR
+  have i3 := tkJ.natCast.mem at R, m2 with ringR
+  have i4 := tkJ.natCast.mem at R, k2 with ringR
+  have c1 := tkJ.natCast.add at R, m, k2 with ringR
+  have c2 := tkJ.natCast.add at R, m2, k with ringR
+  have s : natCast(R, m + k2) = natCast(R, m2 + k)
+    rw [c1, c2]
+    have t : call2(Ring.add(R), natCast(R, m), natCast(R, k2)) = call2(Ring.add(R), call2(Ring.add(R), Ring.sub(R, natCast(R, m), natCast(R, k)), natCast(R, k)), natCast(R, k2)) by ring
+    rw t
+    rw e
+    ring
+  have tot := LessEqual.total at m + k2, m2 + k
+  have nat : m + k2 = m2 + k
+    cases tot with l1 | l2
+    . exact tkL1ae.natCast.eq_of_le at R, m + k2, m2 + k with comm, char, l1, s
+    . symm at s
+      have r := tkL1ae.natCast.eq_of_le at R, m2 + k, m + k2 with comm, char, l2, s
+      symm
+      exact r
+  rw [ex, ey]
+  apply integerClass.eq
+  arith
+
+-- Helper: the denominators d ≠ 0 clearing every coefficient of q ∈ ℚ[X].
+def tkL1aeDenoms (q : Set) : Set :=
+  { d ∈ ℕ | d ≠ 0 ∧ ∀ k ∈ ℕ, ∃ z ∈ ℤ,
+    intCastHom(rationalRing)(z) = call2(Ring.mul(rationalRing), natCast(rationalRing, d), polyCoeff(q, k)) }
+
+-- Helper (Rat.num_div_den): a rational times a nonzero natural is an
+-- integer.
+theorem tkL1ae.rational.exists_denominator (r : Set)
+  requires member : r ∈ Ring.carrier(rationalRing)
+  shows ∃ m ∈ ℕ, m ≠ 0 ∧ ∃ z ∈ ℤ,
+    intCastHom(rationalRing)(z) = call2(Ring.mul(rationalRing), natCast(rationalRing, m), r)
+proof
+  have qf := rationalRing.field
+  obtain ⟨fieldQ, _⟩ := qf
+  have commQ := Field.to_comm_ring with fieldQ
+  have cq : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+  have ra : Ring.add(rationalRing) = rationalAdd by simp [rationalRing, Ring.mk.add]
+  have rm : Ring.mul(rationalRing) = rationalMul by simp [rationalRing, Ring.mk.mul]
+  have rn : Ring.neg(rationalRing) = rationalNeg by simp [rationalRing, Ring.mk.neg]
+  have rQ := member
+  rw cq at rQ
+  have rat : Rational(r) by settle with Rational
+  obtain ⟨a, aNat, b, bNat, m, mNat, mNZ, rEq⟩ := Rational.coordinates at r with rat
+  have mN : m ∈ ℕ by typecheck
+  have zI : integerClass(a, b) ∈ ℤ by typecheck
+  refine ⟨m, mN, mNZ, integerClass(a, b), zI, ?_⟩
+  rw (tkJ.intCast.value at rationalRing, a, b with commQ)
+  rw [tkJ.rational.natCast, tkJ.rational.natCast, tkJ.rational.natCast, rEq]
+  unfold Ring.sub
+  rw [ra, rm, rn]
+  have one : (1:N) ≠ 0 by arith
+  rw [rationalNegValue.notation, (rationalNegValue.classes at b, 0, 1 with one)]
+  unfold rationalClassNeg
+  rw [rationalAddValue.notation, (rationalAddValue.classes at a, 0, 1, 0, b, 1 with one, one)]
+  rw [rationalMulValue.notation, (rationalMulValue.classes at m, 0, 1, a, b, m with one, mNZ)]
+  unfold rationalClassSum
+  unfold rationalClassMul
+  have m1 := mul.nonzero at 1, m with one, mNZ
+  have one1 := mul.nonzero at 1, 1 with one, one
+  apply rationalClass.eq
+  . exact one1
+  . exact m1
+  . arith
+
+-- Helper: the coefficients of q ∈ ℚ[X] below n have a common denominator.
+theorem tkL1ae.ratPoly.denominator_below (q : Set) (n : Nat)
+  requires member : q ∈ Ring.carrier(polynomialRing(rationalRing, {0}))
+  shows ∃ D ∈ ℕ, D ≠ 0 ∧ ∀ k ∈ ℕ, k < n → ∃ z ∈ ℤ,
+    intCastHom(rationalRing)(z) = call2(Ring.mul(rationalRing), natCast(rationalRing, D), polyCoeff(q, k))
+proof
+  have qf := rationalRing.field
+  obtain ⟨fieldQ, _⟩ := qf
+  have commQ := Field.to_comm_ring with fieldQ
+  have ringQ := CommRing.to_ring with commQ
+  have polysQ := polynomialRing.comm_ring at rationalRing, {0} with commQ
+  have commZ := tkJ.integerRing.comm
+  have ιhom := intCastHom.hom at rationalRing with commQ
+  induction n
+  | zero =>
+    have oneN : 1 ∈ ℕ by typecheck
+    have oneNZ : (1:N) ≠ 0 by arith
+    refine ⟨1, oneN, oneNZ, ?_⟩
+    intros k kN lt
+    have kNat := nat.omega.backward with kN
+    exfalso
+    arith
+  | succ(j) using ih =>
+    have jN : j ∈ ℕ by typecheck
+    obtain ⟨D, DN, DNZ, allD⟩ := ih
+    have DNat := nat.omega.backward with DN
+    have cj := uni.coeff_mem at rationalRing, q, j with commQ, member
+    obtain ⟨m, mN, mNZ, z0, z0Z, z0Eq⟩ := tkL1ae.rational.exists_denominator at polyCoeff(q, j) with cj
+    have mNat := nat.omega.backward with mN
+    have DmN : mul(D, m) ∈ ℕ by typecheck
+    have DmNZ := mul.nonzero at D, m with DNZ, mNZ
+    have dQ := tkJ.natCast.mem at rationalRing, D with ringQ
+    have mQ := tkJ.natCast.mem at rationalRing, m with ringQ
+    have mZ : integerOfNat(m) ∈ Ring.carrier(integerRing)
+      rw tkJ.integerRing.carrier
+      typecheck
+    have dZ : integerOfNat(D) ∈ Ring.carrier(integerRing)
+      rw tkJ.integerRing.carrier
+      typecheck
+    refine ⟨mul(D, m), DmN, DmNZ, ?_⟩
+    intros k kN lt
+    have kNat := nat.omega.backward with kN
+    rw (tkJ.natCast.mul at rationalRing, D, m with commQ)
+    have ck := uni.coeff_mem at rationalRing, q, k with commQ, member
+    by_cases kj : k = j
+    . rw kj
+      have prodZ : call2(Ring.mul(integerRing), integerOfNat(D), z0) ∈ Ring.carrier(integerRing)
+        have z0R : z0 ∈ Ring.carrier(integerRing)
+          rw tkJ.integerRing.carrier
+          exact z0Z
+        typecheck
+      have prodZ2 := prodZ
+      rw tkJ.integerRing.carrier at prodZ2
+      refine ⟨call2(Ring.mul(integerRing), integerOfNat(D), z0), prodZ2, ?_⟩
+      have z0R : z0 ∈ Ring.carrier(integerRing)
+        rw tkJ.integerRing.carrier
+        exact z0Z
+      rw (RingHom.map_mul at intCastHom(rationalRing), integerRing, rationalRing, integerOfNat(D), z0 with ιhom, dZ, z0R)
+      rw [(intCastHom.nat at rationalRing, D with commQ), z0Eq]
+      ring
+    . have kl : k < j by arith
+      obtain ⟨z, zZ, zEq⟩ := allD with k, kN, kl
+      have zR : z ∈ Ring.carrier(integerRing)
+        rw tkJ.integerRing.carrier
+        exact zZ
+      have prodZ : call2(Ring.mul(integerRing), integerOfNat(m), z) ∈ Ring.carrier(integerRing) by typecheck
+      have prodZ2 := prodZ
+      rw tkJ.integerRing.carrier at prodZ2
+      refine ⟨call2(Ring.mul(integerRing), integerOfNat(m), z), prodZ2, ?_⟩
+      rw (RingHom.map_mul at intCastHom(rationalRing), integerRing, rationalRing, integerOfNat(m), z with ιhom, mZ, zR)
+      rw [(intCastHom.nat at rationalRing, m with commQ), zEq]
+      ring
+
+-- Helper (Polynomial.integerNormalization): the coefficients of q ∈ ℚ[X]
+-- have a common denominator.
+theorem tkL1ae.ratPoly.common_denominator (q : Set)
+  requires member : q ∈ Ring.carrier(polynomialRing(rationalRing, {0}))
+  shows Nonempty(tkL1aeDenoms(q))
+proof
+  have qf := rationalRing.field
+  obtain ⟨fieldQ, _⟩ := qf
+  have commQ := Field.to_comm_ring with fieldQ
+  have ringQ := CommRing.to_ring with commQ
+  have polysQ := polynomialRing.comm_ring at rationalRing, {0} with commQ
+  have commZ := tkJ.integerRing.comm
+  have ιhom := intCastHom.hom at rationalRing with commQ
+  obtain ⟨D, DN, DNZ, allD⟩ := tkL1ae.ratPoly.denominator_below at q, succ(polyNatDegree(rationalRing, q)) with member
+  unfold Nonempty
+  refine ⟨D, ?_⟩
+  apply tkL1aeDenoms.membership.backward
+  refine ⟨DN, DNZ, ?_⟩
+  intros k kN
+  have kNat := nat.omega.backward with kN
+  by_cases small : k < succ(polyNatDegree(rationalRing, q))
+  . exact allD with k, kN, small
+  . have zero : polyCoeff(q, k) = Ring.zero(rationalRing)
+      by_contra nz
+      have sp := uni.deg_spec at rationalRing, q with commQ, polysQ, member
+      have le := sp.left with k, kN, nz
+      have lt : k < succ(polyNatDegree(rationalRing, q)) by arith
+      exact small with lt
+    have zZ : integerZero ∈ ℤ by typecheck
+    refine ⟨integerZero, zZ, ?_⟩
+    rw zero
+    have z0 := RingHom.map_zero with ιhom
+    rw tkJ.integerRing.zero at z0
+    rw z0
+    have dQ := tkJ.natCast.mem at rationalRing, D with ringQ
+    ring
+
+-- Helper: the integer preimages of the coefficients of r ∈ ℚ[X], as a
+-- graph on the monomials.
+def tkL1aeLift (r : Set) : Set :=
+  { p ∈ monomials({0}) × ℤ | ∃ m ∈ monomials({0}), ∃ z ∈ ℤ, p = (m, z) ∧
+    intCastHom(rationalRing)(z) = r(m) }
+
+-- Helper (Polynomial.lifts_iff_coeff_lifts): a rational polynomial with
+-- integer coefficients is the image of an integer polynomial.
+theorem tkL1ae.ratPoly.lift (r : Set)
+  requires member : r ∈ Ring.carrier(polynomialRing(rationalRing, {0}))
+  requires integral : ∀ k ∈ ℕ, ∃ z ∈ ℤ, intCastHom(rationalRing)(z) = polyCoeff(r, k)
+  shows ∃ R ∈ Ring.carrier(polynomialRing(integerRing, {0})), polyMap(integerRing, rationalRing, intCastHom(rationalRing))(R) = r
+proof
+  have qf := rationalRing.field
+  obtain ⟨fieldQ, charQ⟩ := qf
+  have commQ := Field.to_comm_ring with fieldQ
+  have polysQ := polynomialRing.comm_ring at rationalRing, {0} with commQ
+  have commZ := tkJ.integerRing.comm
+  have polysZ := polynomialRing.comm_ring at integerRing, {0} with commZ
+  have ιhom := intCastHom.hom at rationalRing with commQ
+  have ιinj := tkL1ae.intCast.injective at rationalRing with commQ, charQ
+  have rP := member
+  rw polynomialRing.carrierOf at rP
+  have rFn := polynomials.function with rP
+  have total : ∀ m ∈ monomials({0}), ∃ z ∈ ℤ, intCastHom(rationalRing)(z) = r(m)
+    intros m hm
+    obtain ⟨kNat, shape⟩ := uni.monomial_shape at m with hm
+    have kN := nat.omega.forward with kNat
+    obtain ⟨z, zZ, zEq⟩ := integral with m(0), kN
+    unfold polyCoeff at zEq
+    rw ← shape at zEq
+    exact ⟨z, zZ, zEq⟩
+  have fn : FunctionBetween(tkL1aeLift(r), monomials({0}), ℤ)
+    constructor
+    . intros p hp
+      obtain ⟨bounded, _⟩ := tkL1aeLift.membership.forward with hp
+      exact bounded
+    . constructor
+      . intros i z1 r1 z2 r2
+        unfold relates at r1
+        unfold relates at r2
+        obtain ⟨_, i1, hi1, y1, hy1, e1, t1⟩ := tkL1aeLift.membership.forward with r1
+        obtain ⟨_, i2, hi2, y2, hy2, e2, t2⟩ := tkL1aeLift.membership.forward with r2
+        obtain ⟨ii1, zz1⟩ := orderedPair.injective with e1
+        obtain ⟨ii2, zz2⟩ := orderedPair.injective with e2
+        rw ← ii1 at t1
+        rw ← ii2 at t2
+        rw [zz1, zz2]
+        have same : intCastHom(rationalRing)(y1) = intCastHom(rationalRing)(y2)
+          rw [t1, t2]
+        exact tkJ.injective_apply with ιinj, hy1, hy2, same
+      . intros i hi
+        obtain ⟨z, hz, tz⟩ := total with i, hi
+        have pairIn := product.pair at i, z, monomials({0}), ℤ with hi, hz
+        refine ⟨z, hz, ?_⟩
+        unfold relates
+        apply tkL1aeLift.membership.backward
+        exact ⟨pairIn, i, hi, z, hz, rfl, tz⟩
+  have spec : ∀ m ∈ monomials({0}), intCastHom(rationalRing)(tkL1aeLift(r)(m)) = r(m)
+    intros m hm
+    obtain ⟨z, hz, tz⟩ := total with m, hm
+    have pairIn := product.pair at m, z, monomials({0}), ℤ with hm, hz
+    have rel : relates(tkL1aeLift(r), m, z)
+      unfold relates
+      apply tkL1aeLift.membership.backward
+      exact ⟨pairIn, m, hm, z, hz, rfl, tz⟩
+    rw (FunctionBetween.apply_value with fn, hm, rel)
+    exact tz
+  have zZ : integerZero ∈ ℤ by typecheck
+  have i0 := RingHom.map_zero with ιhom
+  rw tkJ.integerRing.zero at i0
+  have supp : functionSupport(tkL1aeLift(r), monomials({0}), integerZero) ⊆ functionSupport(r, monomials({0}), Ring.zero(rationalRing))
+    intros m hm
+    obtain ⟨mIn, nz⟩ := functionSupport.membership.forward with hm
+    apply functionSupport.membership.backward
+    refine ⟨mIn, ?_⟩
+    intro rz
+    have sm := spec with m, mIn
+    rw [rz, ← i0] at sm
+    have vZ := FunctionBetween.apply_closed with fn, mIn
+    have e := tkJ.injective_apply with ιinj, vZ, zZ, sm
+    exact nz with e
+  have rFin := polynomials.finite_support with rP
+  have fin := Finite.subset with rFin, supp
+  have cm : CoefficientMap(tkL1aeLift(r), monomials({0}), ℤ, integerZero)
+    unfold CoefficientMap
+    exact ⟨fn, fin⟩
+  have RP := polynomials.contains with cm
+  have RIn : tkL1aeLift(r) ∈ Ring.carrier(polynomialRing(integerRing, {0}))
+    rw [polynomialRing.carrierOf, tkJ.integerRing.carrier, tkJ.integerRing.zero]
+    exact RP
+  refine ⟨tkL1aeLift(r), RIn, ?_⟩
+  have mapIn := RingHom.map_mem with (polyMap.hom at integerRing, rationalRing, intCastHom(rationalRing) with commZ, polysZ, commQ, ιhom), RIn
+  apply polynomial.ext at rationalRing, polyMap(integerRing, rationalRing, intCastHom(rationalRing))(tkL1aeLift(r)), r with commQ, polysQ, mapIn, member
+  intros k kN
+  have kNat := nat.omega.backward with kN
+  rw (polyMap.coeff at integerRing, rationalRing, intCastHom(rationalRing), tkL1aeLift(r), k with commZ, polysZ, commQ, ιhom, RIn)
+  unfold polyCoeff
+  have mono := monomials.univariate at k
+  exact spec with {(0, k)}, mono
+
+-- Helper: if d clears q (q monic) with d·q the image of A, and A vanishes
+-- modulo a prime ℓ, then d/ℓ clears q.
+theorem tkL1ae.ratPoly.denom_reduce (q A : Set) (d l : Nat)
+  requires monic : PolyMonic(rationalRing, q)
+  requires clears : d ∈ tkL1aeDenoms(q)
+  requires member : A ∈ Ring.carrier(polynomialRing(integerRing, {0}))
+  requires image : polyMap(integerRing, rationalRing, intCastHom(rationalRing))(A) = call2(Ring.mul(polynomialRing(rationalRing, {0})), polyC(rationalRing, natCast(rationalRing, d)), q)
+  requires prime : Prime(l)
+  requires vanishes : polyMap(integerRing, zmod(l), intCastHom(zmod(l)))(A) = Ring.zero(polynomialRing(zmod(l), {0}))
+  shows ∃ e ∈ tkL1aeDenoms(q), e < d
+proof
+  have qf := rationalRing.field
+  obtain ⟨fieldQ, charQ⟩ := qf
+  have commQ := Field.to_comm_ring with fieldQ
+  have ringQ := CommRing.to_ring with commQ
+  have polysQ := polynomialRing.comm_ring at rationalRing, {0} with commQ
+  have domQ := Field.domain with fieldQ
+  have commZ := tkJ.integerRing.comm
+  have polysZ := polynomialRing.comm_ring at integerRing, {0} with commZ
+  have ιhom := intCastHom.hom at rationalRing with commQ
+  have ιinj := tkL1ae.intCast.injective at rationalRing with commQ, charQ
+  rw ← tkJ.integerRing.carrier at ιinj
+  have fieldL := (zmod.field_iff at l).backward with prime
+  have commL := Field.to_comm_ring with fieldL
+  have polysL := polynomialRing.comm_ring at zmod(l), {0} with commL
+  have πhom := intCastHom.hom at zmod(l) with commL
+  have qm := monic
+  obtain ⟨qIn, qLead⟩ := qm
+  obtain ⟨dN, dNZ, dAll⟩ := tkL1aeDenoms.membership.forward with clears
+  have divAll : ∀ k ∈ ℕ, IntegerDivides(integerOfNat(l), polyCoeff(A, k))
+    intros k kN
+    have kNat := nat.omega.backward with kN
+    have c := polyMap.coeff at integerRing, zmod(l), intCastHom(zmod(l)), A, k with commZ, polysZ, commL, πhom, member
+    rw vanishes at c
+    rw (uni.zero_coeff at zmod(l), k with commL, polysL) at c
+    rw (intCastHom.zmod at zmod(l), l with commL) at c
+    have cZ := uni.coeff_mem at integerRing, A, k with commZ, member
+    rw tkJ.integerRing.carrier at cZ
+    symm at c
+    exact (tkJ.zmodCast.eq_zero_iff at l, polyCoeff(A, k) with cZ).forward with c
+  -- the leading coefficient of A is d
+  have dZ : integerOfNat(d) ∈ Ring.carrier(integerRing)
+    rw tkJ.integerRing.carrier
+    typecheck
+  have dQ := tkJ.natCast.mem at rationalRing, d with ringQ
+  have cM := polyMap.coeff at integerRing, rationalRing, intCastHom(rationalRing), A, polyNatDegree(rationalRing, q) with commZ, polysZ, commQ, ιhom, member
+  rw image at cM
+  rw (polyCoeff.C_mul at rationalRing, natCast(rationalRing, d), q, polyNatDegree(rationalRing, q) with commQ, polysQ, dQ, qIn) at cM
+  have lq := qLead
+  unfold polyLeadingCoeff at lq
+  unfold polyCoeff at cM
+  rw lq at cM
+  have one : call2(Ring.mul(rationalRing), natCast(rationalRing, d), Ring.one(rationalRing)) = natCast(rationalRing, d) by ring
+  rw one at cM
+  rw ← (intCastHom.nat at rationalRing, d with commQ) at cM
+  have lA := uni.coeff_mem at integerRing, A, polyNatDegree(rationalRing, q) with commZ, member
+  unfold polyCoeff at lA
+  have leadEq := tkJ.injective_apply with ιinj, dZ, lA, cM
+  have degN : polyNatDegree(rationalRing, q) ∈ ℕ by typecheck
+  have dd := divAll with polyNatDegree(rationalRing, q), degN
+  unfold polyCoeff at dd
+  rw ← leadEq at dd
+  have ld := (IntegerDivides.ofNat_iff at l, d).forward with dd
+  obtain ⟨d2, d2Nat, dEq⟩ := (divides.definition at l, d).forward with ld
+  have lPrime2 := prime
+  unfold Prime at lPrime2
+  obtain ⟨oneIn, _⟩ := lPrime2
+  have oneNat : Nat(1) by typecheck
+  have l1 := (Less.of_membership at 1, l) with oneIn
+  have d2NZ : d2 ≠ 0
+    intro z
+    rw z at dEq
+    have m0 : mul(l, 0) = 0 by arith
+    rw m0 at dEq
+    symm at dEq
+    exact dNZ with dEq
+  have d2lt : d2 < d
+    have t2 : 2 ≤ l by arith
+    have lm := LessEqual.mul_left at 2, l, d2 with t2
+    have c1 : mul(d2, 2) = mul(2, d2) by arith
+    have c2 : mul(d2, l) = mul(l, d2) by arith
+    rw [c1, c2] at lm
+    arith
+  have d2N : d2 ∈ ℕ by typecheck
+  refine ⟨d2, ?_, d2lt⟩
+  apply tkL1aeDenoms.membership.backward
+  refine ⟨d2N, d2NZ, ?_⟩
+  intros k kN
+  have kNat := nat.omega.backward with kN
+  obtain ⟨w, wInt, wEq⟩ := divAll with k, kN
+  have wZ : w ∈ ℤ by settle with Integer
+  have wR : w ∈ Ring.carrier(integerRing)
+    rw tkJ.integerRing.carrier
+    exact wZ
+  have lZ : integerOfNat(l) ∈ Ring.carrier(integerRing)
+    rw tkJ.integerRing.carrier
+    typecheck
+  refine ⟨w, wZ, ?_⟩
+  have ck := polyMap.coeff at integerRing, rationalRing, intCastHom(rationalRing), A, k with commZ, polysZ, commQ, ιhom, member
+  rw image at ck
+  rw (polyCoeff.C_mul at rationalRing, natCast(rationalRing, d), q, k with commQ, polysQ, dQ, qIn) at ck
+  rw ← wEq at ck
+  have lInt : Integer(integerOfNat(l)) by typecheck
+  rw ← (integerMulValue.notation at integerOfNat(l), w with lInt, wInt) at ck
+  rw ← tkJ.integerRing.mul at ck
+  rw (RingHom.map_mul at intCastHom(rationalRing), integerRing, rationalRing, integerOfNat(l), w with ιhom, lZ, wR) at ck
+  rw (intCastHom.nat at rationalRing, l with commQ) at ck
+  rw ← dEq at ck
+  rw (tkJ.natCast.mul at rationalRing, l, d2 with commQ) at ck
+  have lQ := tkJ.natCast.mem at rationalRing, l with ringQ
+  have d2Q := tkJ.natCast.mem at rationalRing, d2 with ringQ
+  have wQ := RingHom.map_mem with ιhom, wR
+  have qk := uni.coeff_mem at rationalRing, q, k with commQ, qIn
+  have lNZ : natCast(rationalRing, l) ≠ Ring.zero(rationalRing)
+    intro z
+    have chQ := charQ
+    obtain ⟨_, law⟩ := chQ
+    have lN : l ∈ ℕ by typecheck
+    have zd := (law with l, lN).forward with z
+    have l0 := zero.divides_only_zero at l with zd
+    rw l0 at l1
+    arith
+  have assoc : call2(Ring.mul(rationalRing), call2(Ring.mul(rationalRing), natCast(rationalRing, l), natCast(rationalRing, d2)), polyCoeff(q, k)) = call2(Ring.mul(rationalRing), natCast(rationalRing, l), call2(Ring.mul(rationalRing), natCast(rationalRing, d2), polyCoeff(q, k))) by ring
+  rw assoc at ck
+  symm at ck
+  have d2qk : call2(Ring.mul(rationalRing), natCast(rationalRing, d2), polyCoeff(q, k)) ∈ Ring.carrier(rationalRing) by typecheck
+  exact IntegralDomain.mul_cancel at rationalRing, natCast(rationalRing, l), intCastHom(rationalRing)(w), call2(Ring.mul(rationalRing), natCast(rationalRing, d2), polyCoeff(q, k)) with domQ, lQ, wQ, d2qk, lNZ, ck
+
+-- IsIntegrallyClosed.eq_map_mul_C_of_dvd for ℤ ⊆ ℚ, monic form (Gauss's
+-- lemma): a monic factor in ℚ[X] of a monic integer polynomial has integer
+-- coefficients.
+theorem IsIntegrallyClosed.eq_map_mul_C_of_dvd (F q : Set)
+  requires monic : PolyMonic(integerRing, F)
+  requires factorMonic : PolyMonic(rationalRing, q)
+  requires factor : RingDvd(polynomialRing(rationalRing, {0}), q, polyMap(integerRing, rationalRing, intCastHom(rationalRing))(F))
+  shows ∃ Q ∈ Ring.carrier(polynomialRing(integerRing, {0})), PolyMonic(integerRing, Q) ∧ polyMap(integerRing, rationalRing, intCastHom(rationalRing))(Q) = q
+proof
+  have qf := rationalRing.field
+  obtain ⟨fieldQ, charQ⟩ := qf
+  have commQ := Field.to_comm_ring with fieldQ
+  have polysQ := polynomialRing.comm_ring at rationalRing, {0} with commQ
+  have domQ := Field.domain with fieldQ
+  have ntQ : Ring.zero(rationalRing) ≠ Ring.one(rationalRing)
+    have fp := Field.parts at rationalRing with fieldQ
+    have nq := IsField.nontrivial with fp
+    exact Nontrivial.distinct with nq
+  have commZ := tkJ.integerRing.comm
+  have polysZ := polynomialRing.comm_ring at integerRing, {0} with commZ
+  have ιhom := intCastHom.hom at rationalRing with commQ
+  have ιinj := tkL1ae.intCast.injective at rationalRing with commQ, charQ
+  rw ← tkJ.integerRing.carrier at ιinj
+  have Mhom := polyMap.hom at integerRing, rationalRing, intCastHom(rationalRing) with commZ, polysZ, commQ, ιhom
+  have Minj := polyMap.injective at integerRing, rationalRing, intCastHom(rationalRing) with commZ, polysZ, commQ, ιhom, ιinj
+  have fm := monic
+  obtain ⟨FIn, _⟩ := fm
+  have qm := factorMonic
+  obtain ⟨qIn, qLead⟩ := qm
+  have FQm := polyMap.monic at integerRing, rationalRing, intCastHom(rationalRing), F with commZ, polysZ, commQ, ιhom, monic, ntQ
+  obtain ⟨FQMonic, _⟩ := FQm
+  have FQIn := FQMonic.left
+  have fac := factor
+  obtain ⟨_, _, h, hIn, hEq⟩ := fac
+  -- h is monic
+  have leadMul := polyLeadingCoeff.mul at rationalRing, q, h with commQ, polysQ, qIn, hIn, domQ
+  rw ← hEq at leadMul
+  rw [FQMonic.right, qLead] at leadMul
+  have hl : polyLeadingCoeff(rationalRing, h) = Ring.one(rationalRing)
+    have hlIn : polyLeadingCoeff(rationalRing, h) ∈ Ring.carrier(rationalRing)
+      unfold polyLeadingCoeff
+      have c := uni.coeff_mem at rationalRing, h, polyNatDegree(rationalRing, h) with commQ, hIn
+      unfold polyCoeff at c
+      exact c
+    rw leadMul
+    ring
+  have hMonic : PolyMonic(rationalRing, h)
+    unfold PolyMonic
+    exact ⟨hIn, hl⟩
+  -- least denominators
+  have neQ := tkL1ae.ratPoly.common_denominator at q with qIn
+  have neH := tkL1ae.ratPoly.common_denominator at h with hIn
+  have natsQ : tkL1aeDenoms(q) ⊆ ℕ
+    intros x hx
+    obtain ⟨xN, _⟩ := tkL1aeDenoms.membership.forward with hx
+    exact xN
+  have natsH : tkL1aeDenoms(h) ⊆ ℕ
+    intros x hx
+    obtain ⟨xN, _⟩ := tkL1aeDenoms.membership.forward with hx
+    exact xN
+  have dMem := leastNatural.member at tkL1aeDenoms(q) with neQ, natsQ
+  have eMem := leastNatural.member at tkL1aeDenoms(h) with neH, natsH
+  obtain ⟨dN, dNZ, dAll⟩ := tkL1aeDenoms.membership.forward with dMem
+  obtain ⟨eN, eNZ, eAll⟩ := tkL1aeDenoms.membership.forward with eMem
+  have dNat : Nat(leastNatural(tkL1aeDenoms(q))) := nat.omega.backward with dN
+  have eNat : Nat(leastNatural(tkL1aeDenoms(h))) := nat.omega.backward with eN
+  -- lifts A, B of d·q and e·h
+  have ringQ := CommRing.to_ring with commQ
+  have dQ := tkJ.natCast.mem at rationalRing, leastNatural(tkL1aeDenoms(q)) with ringQ
+  have eQ := tkJ.natCast.mem at rationalRing, leastNatural(tkL1aeDenoms(h)) with ringQ
+  have dqIn : call2(Ring.mul(polynomialRing(rationalRing, {0})), polyC(rationalRing, natCast(rationalRing, leastNatural(tkL1aeDenoms(q)))), q) ∈ Ring.carrier(polynomialRing(rationalRing, {0})) by typecheck
+  have ehIn : call2(Ring.mul(polynomialRing(rationalRing, {0})), polyC(rationalRing, natCast(rationalRing, leastNatural(tkL1aeDenoms(h)))), h) ∈ Ring.carrier(polynomialRing(rationalRing, {0})) by typecheck
+  have dqInt : ∀ k ∈ ℕ, ∃ z ∈ ℤ, intCastHom(rationalRing)(z) = polyCoeff(call2(Ring.mul(polynomialRing(rationalRing, {0})), polyC(rationalRing, natCast(rationalRing, leastNatural(tkL1aeDenoms(q)))), q), k)
+    intros k kN
+    have kNat := nat.omega.backward with kN
+    rw (polyCoeff.C_mul at rationalRing, natCast(rationalRing, leastNatural(tkL1aeDenoms(q))), q, k with commQ, polysQ, dQ, qIn)
+    exact dAll with k, kN
+  have ehInt : ∀ k ∈ ℕ, ∃ z ∈ ℤ, intCastHom(rationalRing)(z) = polyCoeff(call2(Ring.mul(polynomialRing(rationalRing, {0})), polyC(rationalRing, natCast(rationalRing, leastNatural(tkL1aeDenoms(h)))), h), k)
+    intros k kN
+    have kNat := nat.omega.backward with kN
+    rw (polyCoeff.C_mul at rationalRing, natCast(rationalRing, leastNatural(tkL1aeDenoms(h))), h, k with commQ, polysQ, eQ, hIn)
+    exact eAll with k, kN
+  obtain ⟨A, AIn, AEq⟩ := tkL1ae.ratPoly.lift at call2(Ring.mul(polynomialRing(rationalRing, {0})), polyC(rationalRing, natCast(rationalRing, leastNatural(tkL1aeDenoms(q)))), q) with dqIn, dqInt
+  obtain ⟨B, BIn, BEq⟩ := tkL1ae.ratPoly.lift at call2(Ring.mul(polynomialRing(rationalRing, {0})), polyC(rationalRing, natCast(rationalRing, leastNatural(tkL1aeDenoms(h)))), h) with ehIn, ehInt
+  have dZ : integerOfNat(leastNatural(tkL1aeDenoms(q))) ∈ Ring.carrier(integerRing)
+    rw tkJ.integerRing.carrier
+    typecheck
+  have eZ : integerOfNat(leastNatural(tkL1aeDenoms(h))) ∈ Ring.carrier(integerRing)
+    rw tkJ.integerRing.carrier
+    typecheck
+  have cd : polyMap(integerRing, rationalRing, intCastHom(rationalRing))(polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(q))))) = polyC(rationalRing, natCast(rationalRing, leastNatural(tkL1aeDenoms(q))))
+    rw (polyMap.C at integerRing, rationalRing, intCastHom(rationalRing), integerOfNat(leastNatural(tkL1aeDenoms(q))) with commZ, polysZ, commQ, ιhom, dZ)
+    rw (intCastHom.nat at rationalRing, leastNatural(tkL1aeDenoms(q)) with commQ)
+  have ce : polyMap(integerRing, rationalRing, intCastHom(rationalRing))(polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(h))))) = polyC(rationalRing, natCast(rationalRing, leastNatural(tkL1aeDenoms(h))))
+    rw (polyMap.C at integerRing, rationalRing, intCastHom(rationalRing), integerOfNat(leastNatural(tkL1aeDenoms(h))) with commZ, polysZ, commQ, ιhom, eZ)
+    rw (intCastHom.nat at rationalRing, leastNatural(tkL1aeDenoms(h)) with commQ)
+  have cdIn := polyC.mem at integerRing, integerOfNat(leastNatural(tkL1aeDenoms(q))) with commZ, polysZ, dZ
+  have ceIn := polyC.mem at integerRing, integerOfNat(leastNatural(tkL1aeDenoms(h))) with commZ, polysZ, eZ
+  have eFIn : call2(Ring.mul(polynomialRing(integerRing, {0})), polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(h)))), F) ∈ Ring.carrier(polynomialRing(integerRing, {0})) by typecheck
+  have abIn : call2(Ring.mul(polynomialRing(integerRing, {0})), A, B) ∈ Ring.carrier(polynomialRing(integerRing, {0})) by typecheck
+  have rhsIn : call2(Ring.mul(polynomialRing(integerRing, {0})), polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(q)))), call2(Ring.mul(polynomialRing(integerRing, {0})), polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(h)))), F)) ∈ Ring.carrier(polynomialRing(integerRing, {0})) by typecheck
+  have prodEq : call2(Ring.mul(polynomialRing(integerRing, {0})), A, B) = call2(Ring.mul(polynomialRing(integerRing, {0})), polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(q)))), call2(Ring.mul(polynomialRing(integerRing, {0})), polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(h)))), F))
+    apply tkJ.injective_apply with Minj, abIn, rhsIn
+    rw (RingHom.map_mul at polyMap(integerRing, rationalRing, intCastHom(rationalRing)), polynomialRing(integerRing, {0}), polynomialRing(rationalRing, {0}), A, B with Mhom, AIn, BIn)
+    rw (RingHom.map_mul at polyMap(integerRing, rationalRing, intCastHom(rationalRing)), polynomialRing(integerRing, {0}), polynomialRing(rationalRing, {0}), polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(q)))), call2(Ring.mul(polynomialRing(integerRing, {0})), polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(h)))), F) with Mhom, cdIn, eFIn)
+    rw (RingHom.map_mul at polyMap(integerRing, rationalRing, intCastHom(rationalRing)), polynomialRing(integerRing, {0}), polynomialRing(rationalRing, {0}), polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(h)))), F with Mhom, ceIn, FIn)
+    rw [AEq, BEq, cd, ce, hEq]
+    ring
+  -- d = 1
+  have d1 : leastNatural(tkL1aeDenoms(q)) = 1
+    by_contra dne
+    have gt : 1 < leastNatural(tkL1aeDenoms(q)) by arith
+    obtain ⟨l, lPrime, ld⟩ := natural.exists_prime_divisor at leastNatural(tkL1aeDenoms(q)) with gt
+    have lNat : Nat(l) by typecheck
+    have fieldL := (zmod.field_iff at l).backward with lPrime
+    have commL := Field.to_comm_ring with fieldL
+    have polysL := polynomialRing.comm_ring at zmod(l), {0} with commL
+    have domL := Field.domain with fieldL
+    have domPL := polynomialRing.domain at zmod(l) with commL, polysL, domL
+    have πhom := intCastHom.hom at zmod(l) with commL
+    have Phom := polyMap.hom at integerRing, zmod(l), intCastHom(zmod(l)) with commZ, polysZ, commL, πhom
+    have ch := zmod.char at l
+    obtain ⟨charL, _⟩ := ch
+    have dzL : natCast(zmod(l), leastNatural(tkL1aeDenoms(q))) = Ring.zero(zmod(l))
+      have chL := charL
+      obtain ⟨_, law⟩ := chL
+      exact (law with leastNatural(tkL1aeDenoms(q)), dN).backward with ld
+    have pd : polyMap(integerRing, zmod(l), intCastHom(zmod(l)))(polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(q))))) = Ring.zero(polynomialRing(zmod(l), {0}))
+      rw (polyMap.C at integerRing, zmod(l), intCastHom(zmod(l)), integerOfNat(leastNatural(tkL1aeDenoms(q))) with commZ, polysZ, commL, πhom, dZ)
+      rw (intCastHom.nat at zmod(l), leastNatural(tkL1aeDenoms(q)) with commL)
+      rw dzL
+      have cz := polyC.hom at zmod(l) with commL, polysL
+      unfold polyC
+      exact RingHom.map_zero with cz
+    have modEq := prodEq
+    have m1 := RingHom.map_mul at polyMap(integerRing, zmod(l), intCastHom(zmod(l))), polynomialRing(integerRing, {0}), polynomialRing(zmod(l), {0}), A, B with Phom, AIn, BIn
+    have m2 := RingHom.map_mul at polyMap(integerRing, zmod(l), intCastHom(zmod(l))), polynomialRing(integerRing, {0}), polynomialRing(zmod(l), {0}), polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(q)))), call2(Ring.mul(polynomialRing(integerRing, {0})), polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(h)))), F) with Phom, cdIn, eFIn
+    have pa := RingHom.map_mem with Phom, AIn
+    have pb := RingHom.map_mem with Phom, BIn
+    have pr := RingHom.map_mem with Phom, eFIn
+    rw [prodEq, m2, pd] at m1
+    have z0 : call2(Ring.mul(polynomialRing(zmod(l), {0})), Ring.zero(polynomialRing(zmod(l), {0})), polyMap(integerRing, zmod(l), intCastHom(zmod(l)))(call2(Ring.mul(polynomialRing(integerRing, {0})), polyC(integerRing, integerOfNat(leastNatural(tkL1aeDenoms(h)))), F))) = Ring.zero(polynomialRing(zmod(l), {0})) by ring
+    rw z0 at m1
+    symm at m1
+    have alt := (IntegralDomain.mul_eq_zero at polynomialRing(zmod(l), {0}), polyMap(integerRing, zmod(l), intCastHom(zmod(l)))(A), polyMap(integerRing, zmod(l), intCastHom(zmod(l)))(B) with domPL, pa, pb).forward with m1
+    cases alt with az | bz
+    . obtain ⟨e2, e2In, e2lt⟩ := tkL1ae.ratPoly.denom_reduce at q, A, leastNatural(tkL1aeDenoms(q)), l with factorMonic, dMem, AIn, AEq, lPrime, az
+      have e2N := natsQ with e2In
+      have e2Nat := nat.omega.backward with e2N
+      have le := leastNatural.least at tkL1aeDenoms(q), e2 with neQ, natsQ, e2In
+      arith
+    . obtain ⟨e2, e2In, e2lt⟩ := tkL1ae.ratPoly.denom_reduce at h, B, leastNatural(tkL1aeDenoms(h)), l with hMonic, eMem, BIn, BEq, lPrime, bz
+      have e2N := natsH with e2In
+      have e2Nat := nat.omega.backward with e2N
+      have le := leastNatural.least at tkL1aeDenoms(h), e2 with neH, natsH, e2In
+      arith
+  rw d1 at AEq
+  rw (tkJ.natCast.one at rationalRing with ringQ) at AEq
+  rw ← (uni.one_eq at rationalRing with commQ, polysQ) at AEq
+  have one : call2(Ring.mul(polynomialRing(rationalRing, {0})), Ring.one(polynomialRing(rationalRing, {0})), q) = q by ring
+  rw one at AEq
+  have qNZ := PolyMonic.ne_zero at rationalRing, q with commQ, polysQ, qIn, ntQ, factorMonic
+  have ANZ : A ≠ Ring.zero(polynomialRing(integerRing, {0}))
+    intro az
+    rw az at AEq
+    rw (RingHom.map_zero with Mhom) at AEq
+    symm at AEq
+    exact qNZ with AEq
+  have degs := tkJ.gal_polyMap_degree at integerRing, rationalRing, intCastHom(rationalRing), A with commZ, commQ, ιhom, ιinj, AIn, ANZ
+  obtain ⟨_, degA⟩ := degs
+  rw AEq at degA
+  have cA := polyMap.coeff at integerRing, rationalRing, intCastHom(rationalRing), A, polyNatDegree(integerRing, A) with commZ, polysZ, commQ, ιhom, AIn
+  rw AEq at cA
+  have lq := qLead
+  unfold polyLeadingCoeff at lq
+  rw degA at lq
+  unfold polyCoeff at cA
+  rw lq at cA
+  have oneZ : Ring.one(integerRing) ∈ Ring.carrier(integerRing) by typecheck
+  have io := RingHom.map_one with ιhom
+  rw ← io at cA
+  have lA := uni.coeff_mem at integerRing, A, polyNatDegree(integerRing, A) with commZ, AIn
+  unfold polyCoeff at lA
+  have leadEq := tkJ.injective_apply with ιinj, oneZ, lA, cA
+  refine ⟨A, AIn, ?_, AEq⟩
+  unfold PolyMonic
+  refine ⟨AIn, ?_⟩
+  unfold polyLeadingCoeff
+  symm
+  exact leadEq
+
+-- The core of IsPrimitiveRoot.minpoly_dvd_pow and minpoly_eq_pow over ℚ:
+-- two monic irreducible factors f, g of X^n − 1 in ℚ[X] with f ∣ g(X^p)
+-- for a prime p ∤ n are equal (integer coefficients by Gauss's lemma,
+-- then f ∣ g^p modulo p, and X^n − 1 is squarefree over 𝔽_p).
+theorem tkL1ae.ratPoly.eq_of_dvd_expand (f g : Set) (n p : Nat)
+  requires fIrreducible : RingIrreducible(polynomialRing(rationalRing, {0}), f)
+  requires fMonic : PolyMonic(rationalRing, f)
+  requires gIrreducible : RingIrreducible(polynomialRing(rationalRing, {0}), g)
+  requires gMonic : PolyMonic(rationalRing, g)
+  requires positive : 0 < n
+  requires fFactor : RingDvd(polynomialRing(rationalRing, {0}), f,
+    polyXPowSubOne(rationalRing, n))
+  requires gFactor : RingDvd(polynomialRing(rationalRing, {0}), g,
+    polyXPowSubOne(rationalRing, n))
+  requires prime : Prime(p)
+  requires coprime : ¬(p ∣ n)
+  requires expand : RingDvd(polynomialRing(rationalRing, {0}), f,
+    polyComp(rationalRing, g, Ring.pow(polynomialRing(rationalRing, {0}),
+      polyX(rationalRing), p)))
+  shows f = g
+proof
+  by_contra ne
+  have qf := rationalRing.field
+  obtain ⟨fieldQ, charQ⟩ := qf
+  have commQ := Field.to_comm_ring with fieldQ
+  have polysQ := polynomialRing.comm_ring at rationalRing, {0} with commQ
+  have ringPQ := CommRing.to_ring with polysQ
+  have domQ := Field.domain with fieldQ
+  have pidQ := tkJ.gal_poly_pid at rationalRing with fieldQ
+  have ntQ : Ring.zero(rationalRing) ≠ Ring.one(rationalRing)
+    have fp := Field.parts at rationalRing with fieldQ
+    have nq := IsField.nontrivial with fp
+    exact Nontrivial.distinct with nq
+  have commZ := tkJ.integerRing.comm
+  have polysZ := polynomialRing.comm_ring at integerRing, {0} with commZ
+  have ιhom := intCastHom.hom at rationalRing with commQ
+  have ιinj := tkL1ae.intCast.injective at rationalRing with commQ, charQ
+  rw ← tkJ.integerRing.carrier at ιinj
+  have Mhom := polyMap.hom at integerRing, rationalRing, intCastHom(rationalRing) with commZ, polysZ, commQ, ιhom
+  have fM := fMonic
+  obtain ⟨fIn, _⟩ := fM
+  have gM := gMonic
+  obtain ⟨gIn, _⟩ := gM
+  -- X^n − 1 over ℤ
+  have factsZ := tkJ.polyXPowSubOne.facts at integerRing, n with commZ, positive
+  obtain ⟨xnZIn, xnZMonic, _⟩ := factsZ
+  have mapXn := tkL1ab.polyXPowSubOne.map at integerRing, rationalRing, intCastHom(rationalRing), n with commZ, commQ, ιhom
+  -- f g ∣ X^n − 1 in ℚ[X]
+  have gF := gFactor
+  obtain ⟨_, xnQIn, h, hIn, eqG⟩ := gF
+  have fPrime := PrincipalIdealDomain.irreducible_prime at polynomialRing(rationalRing, {0}), f with pidQ, fIrreducible
+  have fP := fPrime
+  obtain ⟨_, fNZ, fNU, fSplit⟩ := fP
+  have fgh := fFactor
+  rw eqG at fgh
+  have alt := fSplit with g, gIn, h, hIn, fgh
+  have fgDvd : RingDvd(polynomialRing(rationalRing, {0}), call2(Ring.mul(polynomialRing(rationalRing, {0})), f, g), polyXPowSubOne(rationalRing, n))
+    cases alt with fg | fh
+    . exfalso
+      have fg2 := fg
+      obtain ⟨_, _, c, cIn, gEq⟩ := fg2
+      have gI := gIrreducible
+      obtain ⟨_, _, gSplit⟩ := gI
+      have u := gSplit with f, fIn, c, cIn, gEq
+      cases u with fu | cu
+      . exact fNU with fu
+      . have cu2 := (RingUnit.iff_exists_inverse at polynomialRing(rationalRing, {0}), c with polysQ).forward with cu
+        obtain ⟨ci, ciIn, cci⟩ := cu2
+        have back : f = call2(Ring.mul(polynomialRing(rationalRing, {0})), g, ci)
+          rw gEq
+          have t : call2(Ring.mul(polynomialRing(rationalRing, {0})), call2(Ring.mul(polynomialRing(rationalRing, {0})), f, c), ci) = call2(Ring.mul(polynomialRing(rationalRing, {0})), f, call2(Ring.mul(polynomialRing(rationalRing, {0})), c, ci)) by ring
+          rw t
+          rw cci
+          ring
+        have gf := RingDvd.intro at polynomialRing(rationalRing, {0}), g, f, ci with polysQ, back
+        have eq := tkJ.gal_monic_dvd_antisymm at rationalRing, f, g with fieldQ, fMonic, gMonic, fg, gf
+        exact ne with eq
+    . have fh2 := fh
+      obtain ⟨_, _, h2, h2In, hEq⟩ := fh2
+      apply RingDvd.intro at polynomialRing(rationalRing, {0}), call2(Ring.mul(polynomialRing(rationalRing, {0})), f, g), polyXPowSubOne(rationalRing, n), h2 with polysQ
+      rw eqG
+      rw hEq
+      ring
+  -- integer lifts
+  have fFactorZ := fFactor
+  rw ← mapXn at fFactorZ
+  obtain ⟨F, FIn, FMonic, FMap⟩ := IsIntegrallyClosed.eq_map_mul_C_of_dvd at polyXPowSubOne(integerRing, n), f with xnZMonic, fMonic, fFactorZ
+  have gFactorZ := gFactor
+  rw ← mapXn at gFactorZ
+  obtain ⟨G, GIn, GMonic, GMap⟩ := IsIntegrallyClosed.eq_map_mul_C_of_dvd at polyXPowSubOne(integerRing, n), g with xnZMonic, gMonic, gFactorZ
+  -- F G ∣ X^n − 1 in ℤ[X]
+  have FGm := PolyMonic.mul at integerRing, F, G with commZ, polysZ, FIn, GIn, FMonic, GMonic
+  have FGMonic := FGm.left
+  have mapFG := RingHom.map_mul at polyMap(integerRing, rationalRing, intCastHom(rationalRing)), polynomialRing(integerRing, {0}), polynomialRing(rationalRing, {0}), F, G with Mhom, FIn, GIn
+  rw [FMap, GMap] at mapFG
+  have fgDvdZ := fgDvd
+  rw [← mapFG, ← mapXn] at fgDvdZ
+  have FGdvd := (polyMap.dvd_map_iff at integerRing, rationalRing, intCastHom(rationalRing), call2(Ring.mul(polynomialRing(integerRing, {0})), F, G), polyXPowSubOne(integerRing, n) with commZ, commQ, ιhom, ιinj, ntQ, FGMonic, xnZIn).forward with fgDvdZ
+  -- F ∣ G(X^p) in ℤ[X]
+  have xZ := polyX.mem at integerRing with commZ, polysZ
+  have xpZ : Ring.pow(polynomialRing(integerRing, {0}), polyX(integerRing), p) ∈ Ring.carrier(polynomialRing(integerRing, {0})) by typecheck
+  have chomZ := polyC.hom at integerRing with commZ, polysZ
+  have ehZ := polyEval2.hom at integerRing, polynomialRing(integerRing, {0}), polynomialConstant(integerRing, {0}), Ring.pow(polynomialRing(integerRing, {0}), polyX(integerRing), p) with commZ, polysZ, chomZ, xpZ
+  have compZ : polyComp(integerRing, G, Ring.pow(polynomialRing(integerRing, {0}), polyX(integerRing), p)) ∈ Ring.carrier(polynomialRing(integerRing, {0}))
+    unfold polyComp
+    unfold polyEval2
+    exact RingHom.map_mem with ehZ, GIn
+  have mapXp : polyMap(integerRing, rationalRing, intCastHom(rationalRing))(Ring.pow(polynomialRing(integerRing, {0}), polyX(integerRing), p)) = Ring.pow(polynomialRing(rationalRing, {0}), polyX(rationalRing), p)
+    have mp := RingHom.map_pow at polynomialRing(integerRing, {0}), polynomialRing(rationalRing, {0}), polyMap(integerRing, rationalRing, intCastHom(rationalRing)), polyX(integerRing), p with polysZ, polysQ, Mhom
+    rw mp
+    rw (polyMap.X at integerRing, rationalRing, intCastHom(rationalRing) with commZ, polysZ, commQ, ιhom)
+  have mapComp := polyMap.comp at integerRing, rationalRing, intCastHom(rationalRing), G, Ring.pow(polynomialRing(integerRing, {0}), polyX(integerRing), p) with commZ, commQ, ιhom, GIn, xpZ
+  rw [GMap, mapXp] at mapComp
+  have expandZ := expand
+  rw [← mapComp, ← FMap] at expandZ
+  have FdvdComp := (polyMap.dvd_map_iff at integerRing, rationalRing, intCastHom(rationalRing), F, polyComp(integerRing, G, Ring.pow(polynomialRing(integerRing, {0}), polyX(integerRing), p)) with commZ, commQ, ιhom, ιinj, ntQ, FMonic, compZ).forward with expandZ
+  -- reduction modulo p
+  have fpField := (zmod.field_iff at p).backward with prime
+  have commP := Field.to_comm_ring with fpField
+  have polysP := polynomialRing.comm_ring at zmod(p), {0} with commP
+  have ntP : Ring.zero(zmod(p)) ≠ Ring.one(zmod(p))
+    have fp := Field.parts at zmod(p) with fpField
+    have nq := IsField.nontrivial with fp
+    exact Nontrivial.distinct with nq
+  have πhom := intCastHom.hom at zmod(p) with commP
+  have Phom := polyMap.hom at integerRing, zmod(p), intCastHom(zmod(p)) with commZ, polysZ, commP, πhom
+  have mapXnP := tkL1ab.polyXPowSubOne.map at integerRing, zmod(p), intCastHom(zmod(p)), n with commZ, commP, πhom
+  have FbarM := polyMap.monic at integerRing, zmod(p), intCastHom(zmod(p)), F with commZ, polysZ, commP, πhom, FMonic, ntP
+  obtain ⟨FbarMonic, FbarDeg⟩ := FbarM
+  have FM := polyMap.monic at integerRing, rationalRing, intCastHom(rationalRing), F with commZ, polysZ, commQ, ιhom, FMonic, ntQ
+  obtain ⟨_, FQDeg⟩ := FM
+  rw FMap at FQDeg
+  have degPos : 0 < polyNatDegree(zmod(p), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(F))
+    rw FbarDeg
+    rw ← FQDeg
+    by_contra d0
+    have dz : polyNatDegree(rationalRing, f) = 0 by arith
+    have u := tkJ.gal_const_unit at rationalRing, f with fieldQ, fIn, fNZ, dz
+    exact fNU with u
+  have GbarIn := RingHom.map_mem with Phom, GIn
+  have FdvdP := FdvdComp
+  obtain ⟨_, _, c1, c1In, e1⟩ := FdvdP
+  have powDvd : RingDvd(polynomialRing(zmod(p), {0}), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(F), Ring.pow(polynomialRing(zmod(p), {0}), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(G), p))
+    have mapCompP := polyMap.comp at integerRing, zmod(p), intCastHom(zmod(p)), G, Ring.pow(polynomialRing(integerRing, {0}), polyX(integerRing), p) with commZ, commP, πhom, GIn, xpZ
+    have mpP := RingHom.map_pow at polynomialRing(integerRing, {0}), polynomialRing(zmod(p), {0}), polyMap(integerRing, zmod(p), intCastHom(zmod(p))), polyX(integerRing), p with polysZ, polysP, Phom
+    rw (polyMap.X at integerRing, zmod(p), intCastHom(zmod(p)) with commZ, polysZ, commP, πhom) at mpP
+    rw mpP at mapCompP
+    rw (zmod.expand_card at p, polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(G) with prime, GbarIn) at mapCompP
+    rw ← mapCompP
+    rw e1
+    have mm := RingHom.map_mul at polyMap(integerRing, zmod(p), intCastHom(zmod(p))), polynomialRing(integerRing, {0}), polynomialRing(zmod(p), {0}), F, c1 with Phom, FIn, c1In
+    rw mm
+    have FbIn := RingHom.map_mem with Phom, FIn
+    have c1b := RingHom.map_mem with Phom, c1In
+    exact RingDvd.mul_self_right at polynomialRing(zmod(p), {0}), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(F), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(c1) with polysP, FbIn, c1b
+  have prodDvd : RingDvd(polynomialRing(zmod(p), {0}), call2(Ring.mul(polynomialRing(zmod(p), {0})), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(F), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(G)), polyXPowSubOne(zmod(p), n))
+    have FGd := FGdvd
+    obtain ⟨FGIn, _, c2, c2In, e2⟩ := FGd
+    rw ← mapXnP
+    rw e2
+    have mm := RingHom.map_mul at polyMap(integerRing, zmod(p), intCastHom(zmod(p))), polynomialRing(integerRing, {0}), polynomialRing(zmod(p), {0}), call2(Ring.mul(polynomialRing(integerRing, {0})), F, G), c2 with Phom, FGIn, c2In
+    rw mm
+    have mm2 := RingHom.map_mul at polyMap(integerRing, zmod(p), intCastHom(zmod(p))), polynomialRing(integerRing, {0}), polynomialRing(zmod(p), {0}), F, G with Phom, FIn, GIn
+    rw mm2
+    have FbIn := RingHom.map_mem with Phom, FIn
+    have c2b := RingHom.map_mem with Phom, c2In
+    have prodIn : call2(Ring.mul(polynomialRing(zmod(p), {0})), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(F), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(G)) ∈ Ring.carrier(polynomialRing(zmod(p), {0})) by typecheck
+    exact RingDvd.mul_self_right at polynomialRing(zmod(p), {0}), call2(Ring.mul(polynomialRing(zmod(p), {0})), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(F), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(G)), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(c2) with polysP, prodIn, c2b
+  have natP : natCast(zmod(p), n) ≠ Ring.zero(zmod(p))
+    intro z
+    have ch := zmod.char at p
+    obtain ⟨charP, _⟩ := ch
+    unfold CharP at charP
+    obtain ⟨_, chP⟩ := charP
+    have nN : n ∈ ℕ by typecheck
+    have iff := chP with n, nN
+    have d := iff.forward with z
+    exact coprime with d
+  have sep := (polyXPowSubOne.separable_iff at zmod(p), n with fpField).backward with natP
+  have notSep := tkL1ae.poly.not_dvd_pow_of_separable at zmod(p), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(F), polyMap(integerRing, zmod(p), intCastHom(zmod(p)))(G), polyXPowSubOne(zmod(p), n), p with fpField, FbarMonic, degPos, GbarIn, powDvd, prodDvd
+  exact notSep with sep
+
+-- IsPrimitiveRoot.minpoly_eq_pow (with minpoly.isIntegrallyClosed_eq_
+-- field_fractions' for the passage from ℤ to ℚ): for a primitive n-th root
+-- μ in a field over ℚ and a prime p ∤ n, μ^p has the same minimal
+-- polynomial as μ (reduction mod p: Φ_n is separable over 𝔽_p).
+theorem IsPrimitiveRoot.minpoly_eq_pow (E μ : Set) (n p : Nat)
+  requires extension : FieldExtension(E)
+  requires base : Algebra.base(E) = rationalRing
+  requires positive : 0 < n
+  requires primitive : IsPrimitiveRoot(Algebra.ring(E), μ, n)
+  requires prime : Prime(p)
+  requires coprime : ¬(p ∣ n)
+  shows minpoly(E, Ring.pow(Algebra.ring(E), μ, p)) = minpoly(E, μ)
+proof
+  have ext2 := extension
+  obtain ⟨algebra, baseField, ringField⟩ := ext2
+  have commL := Field.to_comm_ring with ringField
+  have ringL := CommRing.to_ring with commL
+  have commQ := Algebra.base_comm_ring at E with algebra
+  have polysQ := polynomialRing.comm_ring at Algebra.base(E), {0} with commQ
+  have ιhom := Algebra.structure_hom with algebra
+  have prim2 := primitive
+  obtain ⟨μIn, μn, _⟩ := prim2
+  have cop := Prime.gcd_of_not_divides at p, n with prime, coprime
+  have primP := (IsPrimitiveRoot.pow_iff_coprime at Algebra.ring(E), μ, n, p with commL, primitive, positive).backward with cop
+  have primP2 := primP
+  obtain ⟨μpIn, μpn, _⟩ := primP2
+  have rr : Algebra.ring(E) = Algebra.ring(E) by rfl
+  have intμ := IsPrimitiveRoot.integral at Algebra.ring(E), E, μ, n with commL, algebra, rr, primitive, positive
+  have intP := IsPrimitiveRoot.integral at Algebra.ring(E), E, Ring.pow(Algebra.ring(E), μ, p), n with commL, algebra, rr, primP, positive
+  have specF := minpoly.spec at E, μ with extension, intμ
+  obtain ⟨fU, fMonic, _, _⟩ := specF
+  have specG := minpoly.spec at E, Ring.pow(Algebra.ring(E), μ, p) with extension, intP
+  obtain ⟨gU, gMonic, gRoot, _⟩ := specG
+  have fIrr := minpoly.irreducible at E, μ with extension, intμ
+  have gIrr := minpoly.irreducible at E, Ring.pow(Algebra.ring(E), μ, p) with extension, intP
+  have facts := tkJ.polyXPowSubOne.facts at Algebra.base(E), n with commQ, positive
+  have xnIn := facts.left
+  have xnU : polyXPowSubOne(Algebra.base(E), n) ∈ uniPolys(Algebra.base(E))
+    unfold uniPolys
+    exact xnIn
+  have rootF : polyAeval(E, μ, polyXPowSubOne(Algebra.base(E), n)) = Ring.zero(Algebra.ring(E))
+    unfold polyAeval
+    rw (tkJ.polyXPowSubOne.eval2 at Algebra.base(E), Algebra.ring(E), Algebra.map(E), μ, n with commQ, commL, ιhom, μIn)
+    rw μn
+    ring
+  have rootG : polyAeval(E, Ring.pow(Algebra.ring(E), μ, p), polyXPowSubOne(Algebra.base(E), n)) = Ring.zero(Algebra.ring(E))
+    unfold polyAeval
+    rw (tkJ.polyXPowSubOne.eval2 at Algebra.base(E), Algebra.ring(E), Algebra.map(E), Ring.pow(Algebra.ring(E), μ, p), n with commQ, commL, ιhom, μpIn)
+    rw μpn
+    ring
+  have fDvd := (minpoly.dvd_iff at E, μ, polyXPowSubOne(Algebra.base(E), n) with extension, intμ, xnU).forward with rootF
+  have gDvd := (minpoly.dvd_iff at E, Ring.pow(Algebra.ring(E), μ, p), polyXPowSubOne(Algebra.base(E), n) with extension, intP, xnU).forward with rootG
+  have xIn := polyX.mem at Algebra.base(E) with commQ, polysQ
+  have xpIn : Ring.pow(polynomialRing(Algebra.base(E), {0}), polyX(Algebra.base(E)), p) ∈ Ring.carrier(polynomialRing(Algebra.base(E), {0})) by typecheck
+  have gIn := gU
+  unfold uniPolys at gIn
+  have μA : μ ∈ algebraCarrier(E)
+    unfold algebraCarrier
+    exact μIn
+  have aevHom := tkJ.gal_aeval_hom at E, μ with algebra, μA
+  have aevX : polyAeval(E, μ, Ring.pow(polynomialRing(Algebra.base(E), {0}), polyX(Algebra.base(E)), p)) = Ring.pow(Algebra.ring(E), μ, p)
+    have ax := polyAeval.X at E, μ with algebra, μA
+    unfold polyAeval at ax
+    unfold polyEval2 at ax
+    unfold polyAeval
+    unfold polyEval2
+    have mp := RingHom.map_pow at polynomialRing(Algebra.base(E), {0}), Algebra.ring(E), evaluationHom(Algebra.base(E), Algebra.ring(E), {0}, Algebra.map(E), constantFunction({0}, Ring.carrier(Algebra.ring(E)), μ)), polyX(Algebra.base(E)), p with polysQ, commL, aevHom
+    rw mp
+    rw ax
+  have compIn : polyComp(Algebra.base(E), minpoly(E, Ring.pow(Algebra.ring(E), μ, p)), Ring.pow(polynomialRing(Algebra.base(E), {0}), polyX(Algebra.base(E)), p)) ∈ uniPolys(Algebra.base(E))
+    have chom := polyC.hom at Algebra.base(E) with commQ, polysQ
+    have eh := polyEval2.hom at Algebra.base(E), polynomialRing(Algebra.base(E), {0}), polynomialConstant(Algebra.base(E), {0}), Ring.pow(polynomialRing(Algebra.base(E), {0}), polyX(Algebra.base(E)), p) with commQ, polysQ, chom, xpIn
+    unfold uniPolys
+    unfold polyComp
+    unfold polyEval2
+    exact RingHom.map_mem with eh, gIn
+  have rootC : polyAeval(E, μ, polyComp(Algebra.base(E), minpoly(E, Ring.pow(Algebra.ring(E), μ, p)), Ring.pow(polynomialRing(Algebra.base(E), {0}), polyX(Algebra.base(E)), p))) = Ring.zero(Algebra.ring(E))
+    rw (polyAeval.comp at E, μ, minpoly(E, Ring.pow(Algebra.ring(E), μ, p)), Ring.pow(polynomialRing(Algebra.base(E), {0}), polyX(Algebra.base(E)), p) with algebra, μA, gIn, xpIn)
+    rw aevX
+    exact gRoot
+  have cDvd := (minpoly.dvd_iff at E, μ, polyComp(Algebra.base(E), minpoly(E, Ring.pow(Algebra.ring(E), μ, p)), Ring.pow(polynomialRing(Algebra.base(E), {0}), polyX(Algebra.base(E)), p)) with extension, intμ, compIn).forward with rootC
+  rw base at fMonic
+  rw base at gMonic
+  rw base at fIrr
+  rw base at gIrr
+  rw base at fDvd
+  rw base at gDvd
+  rw base at cDvd
+  have eq := tkL1ae.ratPoly.eq_of_dvd_expand at minpoly(E, μ), minpoly(E, Ring.pow(Algebra.ring(E), μ, p)), n, p with fIrr, fMonic, gIrr, gMonic, positive, fDvd, gDvd, prime, coprime, cDvd
+  symm
+  exact eq
+
+-- Helper (IsPrimitiveRoot.minpoly_eq_pow_coprime): μ^k has the minimal
+-- polynomial of μ for every k ≥ 1 prime to n (induction on a bound for k,
+-- splitting off a prime factor).
+theorem tkL1ac.minpoly.pow_coprime (E μ : Set) (n m : Nat)
+  requires extension : FieldExtension(E)
+  requires base : Algebra.base(E) = rationalRing
+  requires positive : 0 < n
+  requires primitive : IsPrimitiveRoot(Algebra.ring(E), μ, n)
+  shows ∀ k ∈ ℕ, k ≤ m → 0 < k → gcd(k, n) = 1 →
+    minpoly(E, Ring.pow(Algebra.ring(E), μ, k)) = minpoly(E, μ)
+proof
+  have ext2 := extension
+  obtain ⟨algebra, _, ringField⟩ := ext2
+  have commL := Field.to_comm_ring with ringField
+  have ringL := CommRing.to_ring with commL
+  have prim2 := primitive
+  obtain ⟨μIn, _, _⟩ := prim2
+  induction m
+  | zero =>
+    intros k kN le pos cop
+    exfalso
+    have kNat := nat.omega.backward with kN
+    arith
+  | succ(j) using ih =>
+    intros k kN le pos cop
+    have kNat := nat.omega.backward with kN
+    by_cases kle : k ≤ j
+    . exact ih with k, kN, kle, pos, cop
+    . by_cases k1 : k = 1
+      . rw k1
+        rw (Ring.pow_one at Algebra.ring(E), μ with ringL, μIn)
+      . have gt : 1 < k by arith
+        obtain ⟨q, qPrime, qk⟩ := natural.exists_prime_divisor at k with gt
+        have qNat : Nat(q) by typecheck
+        obtain ⟨k2, k2Nat, kEq⟩ := (divides.definition at q, k).forward with qk
+        have qPrime2 := qPrime
+        unfold Prime at qPrime2
+        obtain ⟨oneIn, _⟩ := qPrime2
+        have oneNat : Nat(1) by typecheck
+        have q1 := (Less.of_membership at 1, q) with oneIn
+        have qn : ¬(q ∣ n)
+          intro qd
+          have g := gcd.greatest at k, n, q with qk, qd
+          rw cop at g
+          have q1e := divides.one_only at q with qNat, g
+          rw q1e at q1
+          arith
+        have k2pos : 0 < k2
+          by_contra z
+          have k20 : k2 = 0 by arith
+          rw k20 at kEq
+          have m0 : mul(q, 0) = 0 by arith
+          rw m0 at kEq
+          rw ← kEq at pos
+          arith
+        have gNat : Nat(gcd(k2, n)) by typecheck
+        have d1 := gcd.divides_left at k2, n
+        have d2 := gcd.divides_right at k2, n
+        have d3 := divides.multiply_left at gcd(k2, n), k2, q with gNat, k2Nat, qNat, d1
+        rw kEq at d3
+        have d4 := gcd.greatest at k, n, gcd(k2, n) with d3, d2
+        rw cop at d4
+        have cop2 := divides.one_only at gcd(k2, n) with gNat, d4
+        have twoLe : mul(2, k2) ≤ mul(q, k2)
+          have t2 : 2 ≤ q by arith
+          have lm := LessEqual.mul_left at 2, q, k2 with t2
+          have c1 : mul(k2, 2) = mul(2, k2) by arith
+          have c2 : mul(k2, q) = mul(q, k2) by arith
+          rw [c1, c2] at lm
+          exact lm
+        rw kEq at twoLe
+        have k2le : k2 ≤ j by arith
+        have k2N : k2 ∈ ℕ by typecheck
+        have ihk := ih with k2, k2N, k2le, k2pos, cop2
+        have prim3 := (IsPrimitiveRoot.pow_iff_coprime at Algebra.ring(E), μ, n, k2 with commL, primitive, positive).backward with cop2
+        have key := IsPrimitiveRoot.minpoly_eq_pow at E, Ring.pow(Algebra.ring(E), μ, k2), n, q with extension, base, positive, prim3, qPrime, qn
+        rw ihk at key
+        have c3 : mul(q, k2) = mul(k2, q) by arith
+        rw ← kEq
+        rw c3
+        rw (Ring.pow_mul at Algebra.ring(E), μ, k2, q with ringL, μIn)
+        exact key
+
+-- Helper: φ(n) > 0 for n > 0 (as totient.positive of GRH.DirichletCharacter).
+theorem tkL1ac.totient.pos (N : Nat)
+  requires positive : 0 < N
+  shows 0 < totient(N)
+proof
+  have alternatives := natural.zero_or_successor at N
+  cases alternatives with zero | successor
+  . rw zero at positive
+    exfalso
+    arith
+  obtain ⟨m, mNat, shape⟩ := successor
+  have identity : -integerOne * integerOfNat(m) +
+      integerOne * integerOfNat(succ(m)) = integerOne
+    rw [← add.right_one, integerOfNat.add_one]
+    ring
+  have integerCoprime := IntegerCoprime.of_bezout with identity
+  unfold IntegerCoprime at integerCoprime
+  have coprime : gcd(m, succ(m)) = 1
+    rw ← integerGCD.ofNat
+    exact integerCoprime
+  have unfolded := unitsBelow.succ_unit at succ(m), m with coprime
+  unfold totient
+  rw [shape, unfolded]
+  have list := unitsBelow.list at succ(m), m
+  have mMember : m ∈ ℕ by typecheck
+  rw length.cons at ℕ, m, unitsBelow(succ(m), m) with mMember
+  arith
+
+-- Polynomial.cyclotomic.irreducible_rat: Φ_n is irreducible over ℚ.
+theorem cyclotomic.irreducible_rat (n : Nat)
+  requires positive : 0 < n
+  shows RingIrreducible(polynomialRing(rationalRing, {0}), cyclotomic(rationalRing, n))
+proof
+  have qf := rationalRing.field
+  obtain ⟨fieldQ, charQ⟩ := qf
+  have commQ := Field.to_comm_ring with fieldQ
+  have polysQ := polynomialRing.comm_ring at rationalRing, {0} with commQ
+  have ntQ : Ring.zero(rationalRing) ≠ Ring.one(rationalRing)
+    have fp := Field.parts at rationalRing with fieldQ
+    have nq := IsField.nontrivial with fp
+    exact Nontrivial.distinct with nq
+  have mon := cyclotomic.monic at rationalRing, n with commQ, positive, ntQ
+  obtain ⟨cMon, cDeg⟩ := mon
+  have cIn := cMon.left
+  have cU : cyclotomic(rationalRing, n) ∈ uniPolys(rationalRing)
+    unfold uniPolys
+    exact cIn
+  obtain ⟨W, Wext, Wbase, Wsplits⟩ := tkL1ac.splits.exists at rationalRing, cyclotomic(rationalRing, n) with fieldQ, cU
+  have W2 := Wext
+  obtain ⟨Walg, _, Wfield⟩ := W2
+  have commW := Field.to_comm_ring with Wfield
+  have ringW := CommRing.to_ring with commW
+  have polysW := polynomialRing.comm_ring at Algebra.ring(W), {0} with commW
+  have domW := Field.domain with Wfield
+  have ntW : Ring.zero(Algebra.ring(W)) ≠ Ring.one(Algebra.ring(W))
+    have fp := Field.parts at Algebra.ring(W) with Wfield
+    have nq := IsField.nontrivial with fp
+    exact Nontrivial.distinct with nq
+  have ιhom := Algebra.structure_hom with Walg
+  rw Wbase at ιhom
+  have ιinj := FieldExtension.map_injective at W with Wext
+  rw Wbase at ιinj
+  unfold algebraCarrier at ιinj
+  have mapEq := cyclotomic.map at rationalRing, Algebra.ring(W), Algebra.map(W), n with commQ, ιhom, positive
+  have charW := CharP.of_injective_hom at rationalRing, Algebra.ring(W), Algebra.map(W), 0 with commQ, charQ, ιhom, ιinj
+  have natW : natCast(Algebra.ring(W), n) ≠ Ring.zero(Algebra.ring(W))
+    intro z
+    unfold CharP at charW
+    obtain ⟨_, chW⟩ := charW
+    have nN : n ∈ ℕ by typecheck
+    have iff := chW with n, nN
+    have d0 := iff.forward with z
+    have n0 := zero.divides_only_zero at n with d0
+    rw n0 at positive
+    arith
+  have monW := cyclotomic.monic at Algebra.ring(W), n with commW, positive, ntW
+  obtain ⟨cWMon, cWDeg⟩ := monW
+  have cWMon2 := cWMon
+  obtain ⟨cWIn, cWLead⟩ := cWMon2
+  have sp2 := Wsplits
+  obtain ⟨_, cases⟩ := sp2
+  have cH := polyC.hom at Algebra.ring(W) with commW, polysW
+  have oneC : polyC(Algebra.ring(W), Ring.one(Algebra.ring(W))) = Ring.one(polynomialRing(Algebra.ring(W), {0}))
+    unfold polyC
+    exact RingHom.map_one with cH
+  have cWNZ := PolyMonic.ne_zero at Algebra.ring(W), cyclotomic(Algebra.ring(W), n) with commW, polysW, cWIn, ntW, cWMon
+  cases cases with zero | product
+  . exfalso
+    rw mapEq at zero
+    exact cWNZ with zero
+  obtain ⟨k, kN, a, aF, eqW⟩ := product
+  rw mapEq at eqW
+  rw cWLead at eqW
+  rw oneC at eqW
+  have kNat : Nat(k) by typecheck
+  have prodMon := polyLinearProduct.monic at Algebra.ring(W), a, k with commW, polysW, aF
+  obtain ⟨prodMonic, prodDeg⟩ := prodMon
+  have prodMonic2 := prodMonic
+  obtain ⟨prodIn, _⟩ := prodMonic2
+  have one1 : call2(Ring.mul(polynomialRing(Algebra.ring(W), {0})), Ring.one(polynomialRing(Algebra.ring(W), {0})), polyLinearProduct(Algebra.ring(W), a, k)) = polyLinearProduct(Algebra.ring(W), a, k) by ring
+  rw one1 at eqW
+  have degK := prodDeg with ntW
+  rw ← eqW at degK
+  rw cWDeg at degK
+  have tpos := tkL1ac.totient.pos at n with positive
+  have kpos : 0 < k by arith
+  have zeroIn : 0 ∈ k
+    have zN : Nat(0) by typecheck
+    exact (membership.of_Less at 0, k with zN, kNat) with kpos
+  have μIn := FunctionBetween.apply_closed with aF, zeroIn
+  have rootP := (tkJ.linear_product_root at Algebra.ring(W), k with Wfield) with a, aF, 0, zeroIn
+  rw ← eqW at rootP
+  have prim := (cyclotomic.root_iff at Algebra.ring(W), a(0), n with commW, domW, positive, natW, μIn).forward with rootP
+  have intPrim : ∀ ζ, IsPrimitiveRoot(Algebra.ring(W), ζ, n) → IntegralElement(W, ζ)
+    intros ζ pζ
+    have pζ2 := pζ
+    obtain ⟨ζIn, _, _⟩ := pζ2
+    have rζ := (cyclotomic.root_iff at Algebra.ring(W), ζ, n with commW, domW, positive, natW, ζIn).backward with pζ
+    obtain ⟨_, evζ⟩ := rζ
+    rw ← mapEq at evζ
+    unfold IntegralElement
+    have ζA : ζ ∈ algebraCarrier(W)
+      unfold algebraCarrier
+      exact ζIn
+    refine ⟨Walg, ζA, cyclotomic(rationalRing, n), ?_, ?_⟩
+    . rw Wbase
+      exact cMon
+    . unfold polyAeval
+      rw Wbase
+      rw (polyEval2.eq_eval_map at rationalRing, Algebra.ring(W), Algebra.map(W), ζ, cyclotomic(rationalRing, n) with commQ, polysQ, commW, ιhom, ζIn, cIn)
+      exact evζ
+  have intμ := intPrim with a(0), prim
+  have specf := minpoly.spec at W, a(0) with Wext, intμ
+  obtain ⟨fU, fMonic, _, fNZ⟩ := specf
+  rw Wbase at fU
+  rw Wbase at fMonic
+  rw Wbase at fNZ
+  have fIn := fU
+  unfold uniPolys at fIn
+  have rootsF : primitiveRoots(Algebra.ring(W), n) ⊆ polyRootSet(Algebra.ring(W), polyMap(rationalRing, Algebra.ring(W), Algebra.map(W))(minpoly(W, a(0))))
+    intros ζ hζ
+    unfold primitiveRoots at hζ
+    obtain ⟨ζIn, _, pζ⟩ := hζ
+    have pζ2 := pζ
+    obtain ⟨_, ζn, _⟩ := pζ2
+    obtain ⟨i, iN, ilt, ζEq⟩ := IsPrimitiveRoot.eq_pow_of_pow_eq_one at Algebra.ring(W), a(0), ζ, n with domW, prim, positive, ζIn, ζn
+    have iNat := nat.omega.backward with iN
+    have prim2 := prim
+    obtain ⟨_, μn, _⟩ := prim2
+    have shift : Ring.pow(Algebra.ring(W), a(0), i + n) = ζ
+      rw (Ring.pow_add at Algebra.ring(W), a(0), i, n with ringW, μIn)
+      rw μn
+      rw ζEq
+      ring
+    have copI := (IsPrimitiveRoot.pow_iff_coprime at Algebra.ring(W), a(0), n, i with commW, prim, positive).forward
+    rw ← ζEq at copI
+    have copI2 := copI with pζ
+    have copS : gcd(i + n, n) = 1
+      rw gcd.add_left
+      exact copI2
+    have inN : i + n ∈ ℕ by typecheck
+    have le : i + n ≤ i + n by arith
+    have posS : 0 < i + n by arith
+    have mp := tkL1ac.minpoly.pow_coprime at W, a(0), n, i + n with Wext, Wbase, positive, prim
+    have mpk := mp with i + n, inN, le, posS, copS
+    rw shift at mpk
+    have intζ := intPrim with ζ, pζ
+    have specζ := minpoly.spec at W, ζ with Wext, intζ
+    obtain ⟨_, _, ζRoot, _⟩ := specζ
+    rw mpk at ζRoot
+    unfold polyAeval at ζRoot
+    rw Wbase at ζRoot
+    rw (polyEval2.eq_eval_map at rationalRing, Algebra.ring(W), Algebra.map(W), ζ, minpoly(W, a(0)) with commQ, polysQ, commW, ιhom, ζIn, fIn) at ζRoot
+    unfold polyRootSet
+    exact ⟨ζIn, ζRoot⟩
+  have card := IsPrimitiveRoot.card_primitiveRoots at Algebra.ring(W), a(0), n with domW, prim, positive
+  have md := tkJ.gal_polyMap_degree at rationalRing, Algebra.ring(W), Algebra.map(W), minpoly(W, a(0)) with commQ, commW, ιhom, ιinj, fIn, fNZ
+  obtain ⟨fWNZ, fWDeg⟩ := md
+  have mapH := polyMap.hom at rationalRing, Algebra.ring(W), Algebra.map(W) with commQ, polysQ, commW, ιhom
+  have fWIn := RingHom.map_mem with mapH, fIn
+  have le := polyRootSet.card_le at Algebra.ring(W), polyMap(rationalRing, Algebra.ring(W), Algebra.map(W))(minpoly(W, a(0))), primitiveRoots(Algebra.ring(W), n), totient(n) with domW, polysW, fWIn, fWNZ, rootsF, card
+  rw fWDeg at le
+  have aevΦ : polyAeval(W, a(0), cyclotomic(rationalRing, n)) = Ring.zero(Algebra.ring(W))
+    have rP := rootP
+    obtain ⟨_, evP⟩ := rP
+    rw ← mapEq at evP
+    unfold polyAeval
+    rw Wbase
+    rw (polyEval2.eq_eval_map at rationalRing, Algebra.ring(W), Algebra.map(W), a(0), cyclotomic(rationalRing, n) with commQ, polysQ, commW, ιhom, μIn, cIn)
+    exact evP
+  have cUW : cyclotomic(rationalRing, n) ∈ uniPolys(Algebra.base(W))
+    rw Wbase
+    exact cU
+  have dv := (minpoly.dvd_iff at W, a(0), cyclotomic(rationalRing, n) with Wext, intμ, cUW).forward with aevΦ
+  rw Wbase at dv
+  have dv2 := dv
+  obtain ⟨_, _, c, cIn2, ΦEq⟩ := dv2
+  have cNZ : c ≠ Ring.zero(polynomialRing(rationalRing, {0}))
+    intro cz
+    rw cz at ΦEq
+    have z : call2(Ring.mul(polynomialRing(rationalRing, {0})), minpoly(W, a(0)), Ring.zero(polynomialRing(rationalRing, {0}))) = Ring.zero(polynomialRing(rationalRing, {0})) by ring
+    rw z at ΦEq
+    have ΦNZ := PolyMonic.ne_zero at rationalRing, cyclotomic(rationalRing, n) with commQ, polysQ, cIn, ntQ, cMon
+    exact ΦNZ with ΦEq
+  have domQ := Field.domain with fieldQ
+  have dm := polyNatDegree.mul at rationalRing, minpoly(W, a(0)), c with commQ, polysQ, fIn, cIn2, domQ, fNZ, cNZ
+  rw ← ΦEq at dm
+  rw cDeg at dm
+  have c0 : polyNatDegree(rationalRing, c) = 0 by arith
+  have unit := tkJ.gal_const_unit at rationalRing, c with fieldQ, cIn2, cNZ, c0
+  obtain ⟨_, cinv, cinvIn, cc1, _⟩ := unit
+  have back : RingDvd(polynomialRing(rationalRing, {0}), cyclotomic(rationalRing, n), minpoly(W, a(0)))
+    unfold RingDvd
+    refine ⟨cIn, fIn, cinv, cinvIn, ?_⟩
+    rw ΦEq
+    have t : call2(Ring.mul(polynomialRing(rationalRing, {0})), call2(Ring.mul(polynomialRing(rationalRing, {0})), minpoly(W, a(0)), c), cinv) = call2(Ring.mul(polynomialRing(rationalRing, {0})), minpoly(W, a(0)), call2(Ring.mul(polynomialRing(rationalRing, {0})), c, cinv)) by ring
+    rw t
+    rw cc1
+    ring
+  have feq := tkJ.gal_monic_dvd_antisymm at rationalRing, minpoly(W, a(0)), cyclotomic(rationalRing, n) with fieldQ, fMonic, cMon, dv, back
+  have irr := minpoly.irreducible at W, a(0) with Wext, intμ
+  rw Wbase at irr
+  rw feq at irr
+  exact irr
+
+-- Section: The modular cyclotomic character
+section Character
+variable (L : Set) (n : Nat)
+hypothesis domain : IntegralDomain(L)
+hypothesis positive : 0 < n
+hypothesis count : HasCardinality(rootsOfUnity(L, n), n)
+
+-- Helpers: μ_n has a primitive n-th root when it has n elements, the
+-- character as a function, and its values are units.
+theorem tkJ.character.primitive
+  shows ∃ g ∈ rootsOfUnity(L, n), IsPrimitiveRoot(L, g, n)
+proof
+  have comm := IntegralDomain.comm_ring at L with domain
+  have ringL := CommRing.to_ring with comm
+  obtain ⟨g, gIn, gen⟩ := rootsOfUnity.cyclic at L, n with comm, domain, positive
+  obtain ⟨gu, gp⟩ := rootsOfUnity.membership.forward with gIn
+  obtain ⟨gL, _⟩ := ringUnits.membership.forward with gu
+  obtain ⟨e, eIn, ePos, eLe, gPrim⟩ := tkJ.order.exists at L, g, n with comm, gL, positive, gp
+  have eNat := nat.omega.backward with eIn
+  have gCopy := gPrim
+  obtain ⟨_, ge, _⟩ := gCopy
+  have sub : rootsOfUnity(L, n) ⊆ rootsOfUnity(L, e)
+    intros x hx
+    obtain ⟨xu, _⟩ := rootsOfUnity.membership.forward with hx
+    obtain ⟨xL, _⟩ := ringUnits.membership.forward with xu
+    obtain ⟨i, iIn, xi⟩ := gen with x, hx
+    have iNat := nat.omega.backward with iIn
+    have iffe := rootsOfUnity.mem_iff at L, x, e with comm, ePos, xL
+    apply iffe.backward
+    rw xi
+    rw ← (Ring.pow_mul at L, g, i, e with ringL, gL)
+    have ie : i * e = e * i by ring
+    rw ie
+    rw (Ring.pow_mul at L, g, e, i with ringL, gL)
+    rw ge
+    exact Ring.one_pow at L, i with ringL
+  have bound := rootsOfUnity.card_le at L, e with comm, domain, ePos
+  obtain ⟨finE, le⟩ := bound
+  have mono := cardinality.monotone at rootsOfUnity(L, n), rootsOfUnity(L, e) with finE, sub
+  have cn := cardinality.eq_of_has with count
+  rw cn at mono
+  have eNat2 := cardinality.nat with finE
+  have eq : e = n by arith
+  rw eq at gPrim
+  exact ⟨g, gIn, gPrim⟩
+
+theorem tkJ.character.function
+  shows modularCyclotomicCharacter(L, n) : ringAutomorphisms(L) → Ring.carrier(zmod(n))
+proof
+  apply tkJ.fin_graph_function
+  . intros u uIn
+    obtain ⟨σ, σIn, e⟩ := modularCyclotomicCharacter.membership.forward with uIn
+    have sel := cyclotomicCharValue.selected at L, n, σ with domain, positive, count, σIn
+    rw ← e
+    exact product.pair with σIn, sel.left
+  . intros x y z hy hz
+    obtain ⟨a, aIn, ea⟩ := modularCyclotomicCharacter.membership.forward with hy
+    obtain ⟨b, bIn, eb⟩ := modularCyclotomicCharacter.membership.forward with hz
+    obtain ⟨xa, ya⟩ := orderedPair.injective with ea
+    obtain ⟨xb, zb⟩ := orderedPair.injective with eb
+    rw [← ya, ← zb, xa, xb]
+  . intros σ σIn
+    have sel := cyclotomicCharValue.selected at L, n, σ with domain, positive, count, σIn
+    refine ⟨cyclotomicCharValue(L, n, σ), sel.left, ?_⟩
+    apply modularCyclotomicCharacter.membership.backward
+    exact ⟨σ, σIn, rfl⟩
+
+theorem tkJ.character.apply (σ : Set)
+  requires automorphism : σ ∈ ringAutomorphisms(L)
+  shows modularCyclotomicCharacter(L, n)(σ) = cyclotomicCharValue(L, n, σ)
+proof
+  have fun := tkJ.character.function at L, n with domain, positive, count
+  have rel : relates(modularCyclotomicCharacter(L, n), σ, cyclotomicCharValue(L, n, σ))
+    unfold relates
+    apply modularCyclotomicCharacter.membership.backward
+    exact ⟨σ, automorphism, rfl⟩
+  exact FunctionBetween.apply_value with fun, automorphism, rel
+
+theorem tkJ.character.unit (σ : Set)
+  requires automorphism : σ ∈ ringAutomorphisms(L)
+  shows cyclotomicCharValue(L, n, σ) ∈ ringUnits(zmod(n))
+proof
+  have comm := IntegralDomain.comm_ring at L with domain
+  have sel := cyclotomicCharValue.selected at L, n, σ with domain, positive, count, automorphism
+  obtain ⟨jIn, act⟩ := sel
+  obtain ⟨g, gIn, gPrim⟩ := tkJ.character.primitive at L, n with domain, positive, count
+  obtain ⟨_, iso⟩ := ringAutomorphisms.membership.forward with automorphism
+  have hom := RingIso.hom_of at σ, L, L with iso
+  have bij := RingIso.bijective_of at σ, L, L with iso
+  have inj := Bijective.injective with bij
+  have gCopy := gPrim
+  obtain ⟨gL, _, _⟩ := gCopy
+  have mi := IsPrimitiveRoot.map_iff at L, L, σ, g, n with comm, hom, inj, gL
+  have sg := mi.backward with gPrim
+  rw (act with g, gIn) at sg
+  have spec := zmodVal.spec at n, cyclotomicCharValue(L, n, σ) with positive, jIn
+  obtain ⟨vlt, vcast⟩ := spec
+  have selV := zmodVal.selected at n, cyclotomicCharValue(L, n, σ) with positive, jIn
+  have vNat := nat.omega.backward with selV.left
+  have pc := IsPrimitiveRoot.pow_iff_coprime at L, g, n, zmodVal(n, cyclotomicCharValue(L, n, σ)) with comm, gPrim, positive
+  have cop := pc.forward with sg
+  have vZ : integerOfNat(zmodVal(n, cyclotomicCharValue(L, n, σ))) ∈ ℤ by typecheck
+  have ui := zmod.unit_iff_coprime at n, integerOfNat(zmodVal(n, cyclotomicCharValue(L, n, σ))) with vZ
+  have icop : IntegerCoprime(integerOfNat(zmodVal(n, cyclotomicCharValue(L, n, σ))), integerOfNat(n))
+    unfold IntegerCoprime
+    rw integerGCD.ofNat
+    exact cop
+  have u := ui.backward with icop
+  rw vcast at u
+  have uCopy := u
+  obtain ⟨cIn, _⟩ := uCopy
+  apply ringUnits.membership.backward
+  exact ⟨cIn, u⟩
+
+-- modularCyclotomicCharacter.spec: σ(ζ) = ζ^j on μ_n, with j a unit of
+-- ℤ/nℤ, and the character is a homomorphism Aut(L) → (ℤ/nℤ)ˣ
+-- (modularCyclotomicCharacter, MonoidHom).
+theorem modularCyclotomicCharacter.spec (σ ζ : Set)
+  requires automorphism : σ ∈ ringAutomorphisms(L)
+  requires root : ζ ∈ rootsOfUnity(L, n)
+  shows modularCyclotomicCharacter(L, n)(σ) ∈ ringUnits(zmod(n)) ∧
+    σ(ζ) = Ring.pow(L, ζ, zmodVal(n, modularCyclotomicCharacter(L, n)(σ)))
+proof
+  have ap := tkJ.character.apply at L, n, σ with domain, positive, count, automorphism
+  rw ap
+  have unit := tkJ.character.unit at L, n, σ with domain, positive, count, automorphism
+  have sel := cyclotomicCharValue.selected at L, n, σ with domain, positive, count, automorphism
+  obtain ⟨_, act⟩ := sel
+  have v := act with ζ, root
+  exact ⟨unit, v⟩
+
+theorem modularCyclotomicCharacter.mul (σ τ : Set)
+  requires first : σ ∈ ringAutomorphisms(L)
+  requires second : τ ∈ ringAutomorphisms(L)
+  shows modularCyclotomicCharacter(L, n)(compose(σ, τ, Ring.carrier(L),
+      Ring.carrier(L), Ring.carrier(L))) =
+    call2(Ring.mul(zmod(n)), modularCyclotomicCharacter(L, n)(σ),
+      modularCyclotomicCharacter(L, n)(τ))
+proof
+  have comm := IntegralDomain.comm_ring at L with domain
+  have ringL := CommRing.to_ring with comm
+  obtain ⟨_, σIso⟩ := ringAutomorphisms.membership.forward with first
+  obtain ⟨_, τIso⟩ := ringAutomorphisms.membership.forward with second
+  have σHom := RingIso.hom_of at σ, L, L with σIso
+  have τHom := RingIso.hom_of at τ, L, L with τIso
+  have σBij := RingIso.bijective_of at σ, L, L with σIso
+  have τBij := RingIso.bijective_of at τ, L, L with τIso
+  have σc := σHom
+  obtain ⟨_, _, σFun, _⟩ := σc
+  have τc := τHom
+  obtain ⟨_, _, τFun, _⟩ := τc
+  have compHom := RingHom.comp at τ, σ, L, L, L with comm, τHom, σHom
+  have compBij := compose.bijective at σ, τ, Ring.carrier(L), Ring.carrier(L), Ring.carrier(L) with τBij, σBij
+  have cc := compHom
+  obtain ⟨_, _, compFun, _⟩ := cc
+  have compIn : compose(σ, τ, Ring.carrier(L), Ring.carrier(L), Ring.carrier(L)) ∈ ringAutomorphisms(L)
+    apply ringAutomorphisms.membership.backward
+    have fs := functionSpace.mem_iff at compose(σ, τ, Ring.carrier(L), Ring.carrier(L), Ring.carrier(L)), Ring.carrier(L), Ring.carrier(L)
+    have inFs := fs.backward with compFun
+    have iso : RingIso(compose(σ, τ, Ring.carrier(L), Ring.carrier(L), Ring.carrier(L)), L, L)
+      exact ⟨compHom, compBij⟩
+    exact ⟨inFs, iso⟩
+  rw (tkJ.character.apply at L, n, compose(σ, τ, Ring.carrier(L), Ring.carrier(L), Ring.carrier(L)) with domain, positive, count, compIn)
+  rw (tkJ.character.apply at L, n, σ with domain, positive, count, first)
+  rw (tkJ.character.apply at L, n, τ with domain, positive, count, second)
+  have selS := cyclotomicCharValue.selected at L, n, σ with domain, positive, count, first
+  obtain ⟨sIn, actS⟩ := selS
+  have selT := cyclotomicCharValue.selected at L, n, τ with domain, positive, count, second
+  obtain ⟨tIn, actT⟩ := selT
+  have selC := cyclotomicCharValue.selected at L, n, compose(σ, τ, Ring.carrier(L), Ring.carrier(L), Ring.carrier(L)) with domain, positive, count, compIn
+  obtain ⟨cIn, actC⟩ := selC
+  have zb := tkJ.zmod.comm_ring at n
+  obtain ⟨zc, _, _⟩ := zb
+  have zr := CommRing.to_ring with zc
+  have pIn : call2(Ring.mul(zmod(n)), cyclotomicCharValue(L, n, σ), cyclotomicCharValue(L, n, τ)) ∈ Ring.carrier(zmod(n)) by typecheck
+  have vS := zmodVal.selected at n, cyclotomicCharValue(L, n, σ) with positive, sIn
+  have aNat := nat.omega.backward with vS.left
+  have vT := zmodVal.selected at n, cyclotomicCharValue(L, n, τ) with positive, tIn
+  have bNat := nat.omega.backward with vT.left
+  have vC := zmodVal.selected at n, cyclotomicCharValue(L, n, compose(σ, τ, Ring.carrier(L), Ring.carrier(L), Ring.carrier(L))) with positive, cIn
+  have cNat := nat.omega.backward with vC.left
+  have vP := zmodVal.selected at n, call2(Ring.mul(zmod(n)), cyclotomicCharValue(L, n, σ), cyclotomicCharValue(L, n, τ)) with positive, pIn
+  have pNat := nat.omega.backward with vP.left
+  have cLt := (zmodVal.spec at n, cyclotomicCharValue(L, n, compose(σ, τ, Ring.carrier(L), Ring.carrier(L), Ring.carrier(L))) with positive, cIn).left
+  have pLt := (zmodVal.spec at n, call2(Ring.mul(zmod(n)), cyclotomicCharValue(L, n, σ), cyclotomicCharValue(L, n, τ)) with positive, pIn).left
+  have pv := zmodVal.mul at n, cyclotomicCharValue(L, n, σ), cyclotomicCharValue(L, n, τ) with positive, sIn, tIn
+  rw (integerMod.ofNat at zmodVal(n, cyclotomicCharValue(L, n, σ)) * zmodVal(n, cyclotomicCharValue(L, n, τ)), n with positive) at pv
+  have same : ∀ ζ ∈ rootsOfUnity(L, n), Ring.pow(L, ζ, zmodVal(n, cyclotomicCharValue(L, n, compose(σ, τ, Ring.carrier(L), Ring.carrier(L), Ring.carrier(L))))) = Ring.pow(L, ζ, zmodVal(n, call2(Ring.mul(zmod(n)), cyclotomicCharValue(L, n, σ), cyclotomicCharValue(L, n, τ))))
+    intros ζ hz
+    obtain ⟨zu, zp⟩ := rootsOfUnity.membership.forward with hz
+    obtain ⟨zL, _⟩ := ringUnits.membership.forward with zu
+    rw ← (actC with ζ, hz)
+    rw (compose.apply at σ, τ, Ring.carrier(L), Ring.carrier(L), Ring.carrier(L), ζ with τFun, σFun, zL)
+    rw (actT with ζ, hz)
+    rw (tkJ.hom_pow at σ, L, L, ζ, zmodVal(n, cyclotomicCharValue(L, n, τ)) with σHom, zL)
+    rw (actS with ζ, hz)
+    rw ← (Ring.pow_mul at L, ζ, zmodVal(n, cyclotomicCharValue(L, n, σ)), zmodVal(n, cyclotomicCharValue(L, n, τ)) with ringL, zL)
+    rw pv
+    have nz : n ≠ 0 by arith
+    obtain ⟨q, qNat, mq⟩ := mod.equation at zmodVal(n, cyclotomicCharValue(L, n, σ)) * zmodVal(n, cyclotomicCharValue(L, n, τ)), n with nz
+    have rNat : Nat((zmodVal(n, cyclotomicCharValue(L, n, σ)) * zmodVal(n, cyclotomicCharValue(L, n, τ))) % n) by typecheck
+    have e := Ring.pow_add at L, ζ, n * q, (zmodVal(n, cyclotomicCharValue(L, n, σ)) * zmodVal(n, cyclotomicCharValue(L, n, τ))) % n with ringL, zL
+    rw ← mq at e
+    rw (Ring.pow_mul at L, ζ, n, q with ringL, zL) at e
+    rw [zp, (Ring.one_pow at L, q with ringL)] at e
+    rw e
+    have rIn : Ring.pow(L, ζ, (zmodVal(n, cyclotomicCharValue(L, n, σ)) * zmodVal(n, cyclotomicCharValue(L, n, τ))) % n) ∈ Ring.carrier(L) := Ring.pow_mem at L, ζ, (zmodVal(n, cyclotomicCharValue(L, n, σ)) * zmodVal(n, cyclotomicCharValue(L, n, τ))) % n with ringL, zL
+    ring
+  have eqv := tkJ.roots.pow_eq at L, n, zmodVal(n, cyclotomicCharValue(L, n, compose(σ, τ, Ring.carrier(L), Ring.carrier(L), Ring.carrier(L)))), zmodVal(n, call2(Ring.mul(zmod(n)), cyclotomicCharValue(L, n, σ), cyclotomicCharValue(L, n, τ))) with comm, domain, count, cLt, pLt, same
+  have inj := zmodVal.injective at n with positive
+  exact inj with cyclotomicCharValue(L, n, compose(σ, τ, Ring.carrier(L), Ring.carrier(L), Ring.carrier(L))), cIn, call2(Ring.mul(zmod(n)), cyclotomicCharValue(L, n, σ), cyclotomicCharValue(L, n, τ)), pIn, eqv
+
+-- Algebra automorphisms are ring automorphisms; restricted to Gal(L/K)
+-- the character is a homomorphism to (ℤ/nℤ)ˣ, locally constant for the
+-- Krull topology when L/K is algebraic (the continuity behind
+-- cyclotomicCharacter.continuous, at the finite level n).
+theorem modularCyclotomicCharacter.galois_hom (E : Set)
+  requires extension : FieldExtension(E)
+  requires ring : Algebra.ring(E) = L
+  shows algebraAutomorphisms(E) ⊆ ringAutomorphisms(L) ∧
+    GroupHom(restrict(modularCyclotomicCharacter(L, n), algebraAutomorphisms(E)),
+      galoisGroup(E), unitGroup(zmod(n)))
+proof
+  have sub : algebraAutomorphisms(E) ⊆ ringAutomorphisms(L)
+    intros σ hσ
+    have h := tkJ.aut_ring_hom at E, σ with hσ
+    have b := tkJ.aut_bijective at E, σ with hσ
+    have f := tkJ.aut_function at E, σ with hσ
+    unfold algebraCarrier at b
+    unfold algebraCarrier at f
+    rw ring at h
+    rw ring at b
+    rw ring at f
+    apply ringAutomorphisms.membership.backward
+    have fs := functionSpace.mem_iff at σ, Ring.carrier(L), Ring.carrier(L)
+    have inFs := fs.backward with f
+    have iso : RingIso(σ, L, L)
+      exact ⟨h, b⟩
+    exact ⟨inFs, iso⟩
+  have zb := tkJ.zmod.comm_ring at n
+  obtain ⟨zc, _, _⟩ := zb
+  have fin := Finite.empty
+  have unitG := unitGroup.group at zmod(n), ∅ with zc, fin
+  have gal := galoisGroup.group at E with extension
+  have chiFun := tkJ.character.function at L, n with domain, positive, count
+  have closed : ∀ x ∈ algebraAutomorphisms(E), modularCyclotomicCharacter(L, n)(x) ∈ ringUnits(zmod(n))
+    intros σ hσ
+    have r := sub with σ, hσ
+    rw (tkJ.character.apply at L, n, σ with domain, positive, count, r)
+    exact tkJ.character.unit at L, n, σ with domain, positive, count, r
+  have rf := restrict.function at modularCyclotomicCharacter(L, n), ringAutomorphisms(L), Ring.carrier(zmod(n)), algebraAutomorphisms(E), ringUnits(zmod(n)) with chiFun, sub, closed
+  have resApply : ∀ x ∈ algebraAutomorphisms(E), restrict(modularCyclotomicCharacter(L, n), algebraAutomorphisms(E))(x) = modularCyclotomicCharacter(L, n)(x)
+    intros x hx
+    exact restrict.apply at modularCyclotomicCharacter(L, n), ringAutomorphisms(L), Ring.carrier(zmod(n)), algebraAutomorphisms(E), ringUnits(zmod(n)), x with chiFun, sub, closed, hx
+  have hom : GroupHom(restrict(modularCyclotomicCharacter(L, n), algebraAutomorphisms(E)), galoisGroup(E), unitGroup(zmod(n)))
+    unfold GroupHom
+    rw [tkJ.galois_carrier, (unitGroup.carrier_eq at zmod(n), ∅ with zc, fin)]
+    refine ⟨gal, unitG, rf, ?_⟩
+    intros x hx y hy
+    rw tkJ.galois_carrier at hx
+    rw tkJ.galois_carrier at hy
+    have compF := tkJ.autComposition_function at E
+    have pairIn := product.pair at x, y, algebraAutomorphisms(E), algebraAutomorphisms(E) with hx, hy
+    have compIn0 := FunctionBetween.apply_closed with compF, pairIn
+    have compIn : call2(autComposition(E), x, y) ∈ algebraAutomorphisms(E)
+      unfold call2
+      exact compIn0
+    rw (tkJ.galois_mul at E)
+    have r0 := resApply with call2(autComposition(E), x, y), compIn
+    rw r0
+    rw (resApply with x, hx)
+    rw (resApply with y, hy)
+    have cx := closed with x, hx
+    have cy := closed with y, hy
+    rw (unitGroup.mul_eq at zmod(n), ∅, modularCyclotomicCharacter(L, n)(x), modularCyclotomicCharacter(L, n)(y) with zc, fin, cx, cy)
+    rw (tkJ.autComposition_apply at E, x, y with hx, hy)
+    unfold algebraCarrier
+    rw ring
+    have sx := sub with x, hx
+    have sy := sub with y, hy
+    exact modularCyclotomicCharacter.mul at L, n, x, y with domain, positive, count, sx, sy
+  exact ⟨sub, hom⟩
+
+-- Helpers: an automorphism fixing μ_n has character 1, and the roots of
+-- unity are integral.
+theorem tkJ.character.fixes_roots (σ : Set)
+  requires automorphism : σ ∈ ringAutomorphisms(L)
+  requires fixes : ∀ ζ ∈ rootsOfUnity(L, n), σ(ζ) = ζ
+  shows cyclotomicCharValue(L, n, σ) = Ring.one(zmod(n))
+proof
+  have comm := IntegralDomain.comm_ring at L with domain
+  have ringL := CommRing.to_ring with comm
+  have sel := cyclotomicCharValue.selected at L, n, σ with domain, positive, count, automorphism
+  obtain ⟨jIn, act⟩ := sel
+  have zb := tkJ.zmod.comm_ring at n
+  obtain ⟨zc, _, _⟩ := zb
+  have zr := CommRing.to_ring with zc
+  have oneIn : Ring.one(zmod(n)) ∈ Ring.carrier(zmod(n)) by typecheck
+  have oneVal : zmodVal(n, Ring.one(zmod(n))) = 1 % n
+    rw ← (tkJ.zmodCast.one at n)
+    unfold integerOne
+    rw (zmodVal.nat_cast at n, 1 with positive)
+    rw (integerMod.ofNat at 1, n with positive)
+  have sj := zmodVal.spec at n, cyclotomicCharValue(L, n, σ) with positive, jIn
+  obtain ⟨jlt, _⟩ := sj
+  have so := zmodVal.spec at n, Ring.one(zmod(n)) with positive, oneIn
+  obtain ⟨olt, _⟩ := so
+  have selJ := zmodVal.selected at n, cyclotomicCharValue(L, n, σ) with positive, jIn
+  have jN := nat.omega.backward with selJ.left
+  have selO := zmodVal.selected at n, Ring.one(zmod(n)) with positive, oneIn
+  have oN := nat.omega.backward with selO.left
+  have nz : n ≠ 0 by arith
+  have same : ∀ ζ ∈ rootsOfUnity(L, n), Ring.pow(L, ζ, zmodVal(n, cyclotomicCharValue(L, n, σ))) = Ring.pow(L, ζ, zmodVal(n, Ring.one(zmod(n))))
+    intros ζ hz
+    rw ← (act with ζ, hz)
+    rw (fixes with ζ, hz)
+    rw oneVal
+    obtain ⟨zu, zp⟩ := rootsOfUnity.membership.forward with hz
+    obtain ⟨zL, _⟩ := ringUnits.membership.forward with zu
+    obtain ⟨q, qNat, mq⟩ := mod.equation at 1, n with nz
+    have rNat : Nat(1 % n) by typecheck
+    have e := Ring.pow_add at L, ζ, n * q, 1 % n with ringL, zL
+    rw ← mq at e
+    rw (Ring.pow_mul at L, ζ, n, q with ringL, zL) at e
+    rw [zp, (Ring.one_pow at L, q with ringL)] at e
+    rw (Ring.pow_one at L, ζ with ringL, zL) at e
+    have rIn : Ring.pow(L, ζ, 1 % n) ∈ Ring.carrier(L) := Ring.pow_mem at L, ζ, 1 % n with ringL, zL
+    have t : call2(Ring.mul(L), Ring.one(L), Ring.pow(L, ζ, 1 % n)) = Ring.pow(L, ζ, 1 % n) by ring
+    rw t at e
+    exact e
+  have eqv := tkJ.roots.pow_eq at L, n, zmodVal(n, cyclotomicCharValue(L, n, σ)), zmodVal(n, Ring.one(zmod(n))) with comm, domain, count, jlt, olt, same
+  have inj := zmodVal.injective at n with positive
+  exact inj with cyclotomicCharValue(L, n, σ), jIn, Ring.one(zmod(n)), oneIn, eqv
+
+theorem modularCyclotomicCharacter.locally_constant (E : Set)
+  requires algebraic : AlgebraicExtension(E)
+  requires ring : Algebra.ring(E) = L
+  shows IsLocallyConstant(restrict(modularCyclotomicCharacter(L, n),
+    algebraAutomorphisms(E)), krullTopology(E))
+proof
+  have comm := IntegralDomain.comm_ring at L with domain
+  have ringL := CommRing.to_ring with comm
+  have alg := algebraic
+  obtain ⟨extension, _⟩ := alg
+  have ext2 := extension
+  obtain ⟨algebra, _, _⟩ := ext2
+  have gh := modularCyclotomicCharacter.galois_hom at L, n, E with domain, positive, count, extension, ring
+  obtain ⟨sub, _⟩ := gh
+  have tg := krullTopology.topological_group at E with extension
+  obtain ⟨ts, _⟩ := tg
+  have carrierOf : TopologicalSpace.carrier(krullTopology(E)) = algebraAutomorphisms(E)
+    simp [krullTopology, TopologicalSpace.mk.carrier]
+  have opensOf : TopologicalSpace.opens(krullTopology(E)) = krullOpens(E)
+    simp [krullTopology, TopologicalSpace.mk.opens]
+  have muSub : rootsOfUnity(L, n) ⊆ algebraCarrier(E)
+    intros x hx
+    obtain ⟨xu, _⟩ := rootsOfUnity.membership.forward with hx
+    obtain ⟨xL, _⟩ := ringUnits.membership.forward with xu
+    unfold algebraCarrier
+    rw ring
+    exact xL
+  have finMu := Finite.from_cardinality with count
+  have integral : ∀ x ∈ rootsOfUnity(L, n), IntegralElement(E, x)
+    intros x hx
+    obtain ⟨xu, xp⟩ := rootsOfUnity.membership.forward with hx
+    obtain ⟨xL, _⟩ := ringUnits.membership.forward with xu
+    obtain ⟨e, eIn, ePos, _, xPrim⟩ := tkJ.order.exists at L, x, n with comm, xL, positive, xp
+    have eNat := nat.omega.backward with eIn
+    exact IsPrimitiveRoot.integral at L, E, x, e with comm, algebra, ring, xPrim, ePos
+  have finF := fieldAdjoin.finite_of_finite at E, rootsOfUnity(L, n) with extension, muSub, finMu, integral
+  have inter := fieldAdjoin.intermediate at E, rootsOfUnity(L, n) with extension, muSub
+  have pwF := (tkJ.intermediate_member at E, fieldAdjoin(E, rootsOfUnity(L, n))).backward with inter
+  have Fmem : fieldAdjoin(E, rootsOfUnity(L, n)) ∈ finiteSubfields(E)
+    apply finiteSubfields.membership.backward
+    exact ⟨pwF, finF⟩
+  have muF := fieldAdjoin.subset_adjoin at E, rootsOfUnity(L, n) with extension, muSub
+  have chiFun := tkJ.character.function at L, n with domain, positive, count
+  have closed : ∀ x ∈ algebraAutomorphisms(E), modularCyclotomicCharacter(L, n)(x) ∈ Ring.carrier(zmod(n))
+    intros x hx
+    have r := sub with x, hx
+    exact FunctionBetween.apply_closed with chiFun, r
+  have resApply : ∀ x ∈ algebraAutomorphisms(E), restrict(modularCyclotomicCharacter(L, n), algebraAutomorphisms(E))(x) = modularCyclotomicCharacter(L, n)(x)
+    intros x hx
+    exact restrict.apply at modularCyclotomicCharacter(L, n), ringAutomorphisms(L), Ring.carrier(zmod(n)), algebraAutomorphisms(E), Ring.carrier(zmod(n)), x with chiFun, sub, closed, hx
+  have zb := tkJ.zmod.comm_ring at n
+  obtain ⟨zc, _, _⟩ := zb
+  unfold IsLocallyConstant
+  refine ⟨ts, ?_⟩
+  intros B
+  rw [carrierOf, opensOf]
+  have bounded := functionPreimage.subset at restrict(modularCyclotomicCharacter(L, n), algebraAutomorphisms(E)), algebraAutomorphisms(E), B
+  have pw := (powerset.membership_iff at functionPreimage(restrict(modularCyclotomicCharacter(L, n), algebraAutomorphisms(E)), algebraAutomorphisms(E), B), algebraAutomorphisms(E)).backward with bounded
+  apply krullOpens.membership.backward
+  refine ⟨pw, ?_⟩
+  intros σ σIn
+  refine ⟨fieldAdjoin(E, rootsOfUnity(L, n)), Fmem, ?_⟩
+  intros y yIn
+  obtain ⟨τ, τIn, yEq⟩ := autCoset.membership.forward with yIn
+  obtain ⟨τA, τFix⟩ := fixingSubgroup.membership.forward with τIn
+  obtain ⟨σA, σB⟩ := functionPreimage.membership.forward with σIn
+  rw [← yEq, tkJ.galois_mul, (tkJ.autComposition_apply at E, σ, τ with σA, τA)]
+  have mem := tkJ.aut_compose_mem at E, σ, τ with σA, τA
+  apply functionPreimage.membership.backward
+  refine ⟨mem, ?_⟩
+  rw (resApply with compose(σ, τ, algebraCarrier(E), algebraCarrier(E), algebraCarrier(E)), mem)
+  rw (resApply with σ, σA) at σB
+  have sσ := sub with σ, σA
+  have sτ := sub with τ, τA
+  have m := modularCyclotomicCharacter.mul at L, n, σ, τ with domain, positive, count, sσ, sτ
+  have ac : algebraCarrier(E) = Ring.carrier(L)
+    unfold algebraCarrier
+    rw ring
+  rw ac
+  rw m
+  have τfixes : ∀ ζ ∈ rootsOfUnity(L, n), τ(ζ) = ζ
+    intros ζ hz
+    have zF := muF with ζ, hz
+    exact τFix with ζ, zF
+  have one := tkJ.character.fixes_roots at L, n, τ with domain, positive, count, sτ, τfixes
+  rw (tkJ.character.apply at L, n, τ with domain, positive, count, sτ)
+  rw one
+  have cIn := FunctionBetween.apply_closed with chiFun, sσ
+  have zr := CommRing.to_ring with zc
+  have t : call2(Ring.mul(zmod(n)), modularCyclotomicCharacter(L, n)(σ), Ring.one(zmod(n))) = modularCyclotomicCharacter(L, n)(σ) by ring
+  rw t
+  exact σB
+
+end Character
+
+-- The points where two maps agree.
+def tkJEqualizer (f g A : Set) : Set := { x ∈ A | f(x) = g(x) }
+
+-- Helper: a subring contains the powers of its elements.
+theorem tkJ.subring.pow_mem (R S x : Set) (k : Nat)
+  requires ring : Ring(R)
+  requires subring : IsSubring(Ring.carrier(R), Ring.add(R), Ring.zero(R),
+    Ring.neg(R), Ring.mul(R), Ring.one(R), S)
+  requires member : x ∈ S
+  shows Ring.pow(R, x, k) ∈ S
+proof
+  have inside := IsSubring.subset_carrier with subring
+  have xR := inside with x, member
+  induction k
+  | zero =>
+    rw (Ring.pow_zero at R, x with ring, xR)
+    exact IsSubring.one_closed with subring
+  | succ(j) using ih =>
+    have shift := add.right_one at j with *
+    rw ← shift
+    rw (Ring.pow_succ at R, x, j with ring, xR)
+    have mc := IsSubring.mul_closed with subring
+    unfold ClosedBinary at mc
+    exact mc with Ring.pow(R, x, j), ih, x, member
+
+-- Section: Cyclotomic extensions of fields
+section CyclotomicFields
+variable (E : Set)
+hypothesis extension : FieldExtension(E)
+
+-- IsCyclotomicExtension.zeta_spec: a primitive n-th root ζ of a
+-- {n}-cyclotomic extension, and IsCyclotomicExtension.adjoin_primitive_root_eq_top:
+-- L = K(ζ).
+theorem IsCyclotomicExtension.zeta_spec (n : Nat)
+  requires positive : 0 < n
+  requires cyclotomic : IsCyclotomicExtension({n}, E)
+  shows ∃ ζ ∈ algebraCarrier(E), IsPrimitiveRoot(Algebra.ring(E), ζ, n)
+proof
+  have c := cyclotomic
+  obtain ⟨_, _, prim, _⟩ := c
+  have nIn : n ∈ {n} := singleton.membership.backward at n, n with rfl
+  exact prim with n, nIn, positive
+
+theorem IsCyclotomicExtension.adjoin_primitive_root (ζ : Set) (n : Nat)
+  requires positive : 0 < n
+  requires cyclotomic : IsCyclotomicExtension({n}, E)
+  requires primitive : IsPrimitiveRoot(Algebra.ring(E), ζ, n)
+  shows fieldAdjoin(E, {ζ}) = algebraCarrier(E) ∧ adjoinOf(E, {ζ}) = algebraCarrier(E)
+proof
+  have ext := extension
+  obtain ⟨algebra, _, fieldL⟩ := ext
+  have commL := Field.to_comm_ring at Algebra.ring(E) with fieldL
+  have ringL := CommRing.to_ring with commL
+  have domL := Field.domain at Algebra.ring(E) with fieldL
+  have c := cyclotomic
+  obtain ⟨_, _, _, top⟩ := c
+  have primCopy := primitive
+  obtain ⟨zIn, _, _⟩ := primCopy
+  have zSub : {ζ} ⊆ algebraCarrier(E)
+    intros x hx
+    have e := singleton.membership.forward with hx
+    rw e
+    unfold algebraCarrier
+    exact zIn
+  have adj := adjoinOf.subalgebra at E, {ζ} with algebra, zSub
+  obtain ⟨sub, contains⟩ := adj
+  have subCopy := sub
+  obtain ⟨_, subalg⟩ := subCopy
+  obtain ⟨subring, _⟩ := subalg
+  unfold algebraCarrier at subring
+  have zs : ζ ∈ {ζ} := singleton.membership.backward at ζ, ζ with rfl
+  have zA := contains with ζ, zs
+  have gensBounded : cyclotomicGenerators(E, {n}) ⊆ algebraCarrier(E)
+    intros x hx
+    obtain ⟨xIn, _⟩ := cyclotomicGenerators.membership.forward with hx
+    exact xIn
+  have gens : cyclotomicGenerators(E, {n}) ⊆ adjoinOf(E, {ζ})
+    intros x hx
+    obtain ⟨xIn, m, mIn, mPos, xm⟩ := cyclotomicGenerators.membership.forward with hx
+    have mn := singleton.membership.forward with mIn
+    rw mn at xm
+    unfold algebraCarrier at xIn
+    obtain ⟨i, iN, _, e⟩ := IsPrimitiveRoot.eq_pow_of_pow_eq_one at Algebra.ring(E), ζ, x, n with commL, domL, primitive, positive, xIn, xm
+    have iNat := nat.omega.backward with iN
+    rw e
+    exact tkJ.subring.pow_mem at Algebra.ring(E), adjoinOf(E, {ζ}), ζ, i with ringL, subring, zA
+  have least := adjoinOf.least at E, cyclotomicGenerators(E, {n}), adjoinOf(E, {ζ}) with algebra, gensBounded, sub
+  have le := least.backward with gens
+  rw top at le
+  have adjBounded := IsSubring.subset_carrier with subring
+  have adjBounded2 : adjoinOf(E, {ζ}) ⊆ algebraCarrier(E)
+    unfold algebraCarrier
+    exact adjBounded
+  have adjEq := Subset.antisymmetric with adjBounded2, le
+  have inter := fieldAdjoin.intermediate at E, {ζ} with extension, zSub
+  obtain ⟨_, subF, _⟩ := inter
+  have fs := fieldAdjoin.subset_adjoin at E, {ζ} with extension, zSub
+  have least2 := adjoinOf.least at E, {ζ}, fieldAdjoin(E, {ζ}) with algebra, zSub, subF
+  have le2 := least2.backward with fs
+  rw adjEq at le2
+  have fBounded : fieldAdjoin(E, {ζ}) ⊆ algebraCarrier(E)
+    intros x hx
+    obtain ⟨xIn, _⟩ := fieldAdjoin.membership.forward with hx
+    exact xIn
+  have fEq := Subset.antisymmetric with fBounded, le2
+  exact ⟨fEq, adjEq⟩
+
+-- IntermediateField.isCyclotomicExtension_adjoin_of_exists_isPrimitiveRoot,
+-- IsPrimitiveRoot.intermediateField_adjoin_isCyclotomicExtension: K(ζ)
+-- is {n}-cyclotomic over K.
+theorem IsPrimitiveRoot.adjoin_cyclotomic (ζ : Set) (n : Nat)
+  requires positive : 0 < n
+  requires primitive : IsPrimitiveRoot(Algebra.ring(E), ζ, n)
+  shows IsCyclotomicExtension({n}, subextension(E, fieldAdjoin(E, {ζ})))
+proof
+  have ext := extension
+  obtain ⟨algebra, _, fieldL⟩ := ext
+  have commL := Field.to_comm_ring at Algebra.ring(E) with fieldL
+  have ringL := CommRing.to_ring with commL
+  have primCopy := primitive
+  obtain ⟨zIn, zOne, _⟩ := primCopy
+  have zSub : {ζ} ⊆ algebraCarrier(E)
+    intros x hx
+    have e := singleton.membership.forward with hx
+    rw e
+    unfold algebraCarrier
+    exact zIn
+  have inter := fieldAdjoin.intermediate at E, {ζ} with extension, zSub
+  have alg2 := tkJ.subextension_algebra at E, fieldAdjoin(E, {ζ}) with inter
+  have fe := IntermediateField.subextension_field at E, fieldAdjoin(E, {ζ}) with extension, inter
+  obtain ⟨fe2, _⟩ := fe
+  have fe2c := fe2
+  obtain ⟨_, _, field2⟩ := fe2c
+  have comm2 := Field.to_comm_ring at Algebra.ring(subextension(E, fieldAdjoin(E, {ζ}))) with field2
+  have zs : ζ ∈ {ζ} := singleton.membership.backward at ζ, ζ with rfl
+  have zF := (fieldAdjoin.subset_adjoin at E, {ζ} with extension, zSub) with ζ, zs
+  have incl := tkJ.sub_inclusion_hom at E, fieldAdjoin(E, {ζ}) with extension, inter
+  have inclRing := AlgebraHom.ring_hom at identity(fieldAdjoin(E, {ζ})), subextension(E, fieldAdjoin(E, {ζ})), E with incl
+  have ic := inclRing
+  obtain ⟨_, _, inclFun, _⟩ := ic
+  have carrier2 : Ring.carrier(Algebra.ring(subextension(E, fieldAdjoin(E, {ζ})))) = fieldAdjoin(E, {ζ})
+    have c := tkJ.sub_carrier at E, fieldAdjoin(E, {ζ})
+    unfold algebraCarrier at c
+    exact c
+  have zF2 : ζ ∈ Ring.carrier(Algebra.ring(subextension(E, fieldAdjoin(E, {ζ}))))
+    rw carrier2
+    exact zF
+  have inj : InjectiveBetween(identity(fieldAdjoin(E, {ζ})), Ring.carrier(Algebra.ring(subextension(E, fieldAdjoin(E, {ζ})))), Ring.carrier(Algebra.ring(E)))
+    apply Injective.of_pointwise with inclFun
+    intros x hx y hy e
+    rw carrier2 at hx
+    rw carrier2 at hy
+    rw [(identity.apply at x, fieldAdjoin(E, {ζ}) with hx), (identity.apply at y, fieldAdjoin(E, {ζ}) with hy)] at e
+    exact e
+  have mi := IsPrimitiveRoot.map_iff at Algebra.ring(subextension(E, fieldAdjoin(E, {ζ}))), Algebra.ring(E), identity(fieldAdjoin(E, {ζ})), ζ, n with comm2, inclRing, inj, zF2
+  rw (identity.apply at ζ, fieldAdjoin(E, {ζ}) with zF) at mi
+  have prim2 := mi.forward with primitive
+  have nSub : {n} ⊆ ℕ
+    intros x hx
+    have e := singleton.membership.forward with hx
+    rw e
+    typecheck
+  have nIn : n ∈ {n} := singleton.membership.backward at n, n with rfl
+  have hasPrim : ∀ m ∈ {n}, 0 < m → (∃ z ∈ algebraCarrier(subextension(E, fieldAdjoin(E, {ζ}))), IsPrimitiveRoot(Algebra.ring(subextension(E, fieldAdjoin(E, {ζ}))), z, m))
+    intros m hm mpos
+    have e := singleton.membership.forward with hm
+    rw e
+    have zA : ζ ∈ algebraCarrier(subextension(E, fieldAdjoin(E, {ζ})))
+      unfold algebraCarrier
+      exact zF2
+    exact ⟨ζ, zA, prim2⟩
+  have gensBound : cyclotomicGenerators(subextension(E, fieldAdjoin(E, {ζ})), {n}) ⊆ algebraCarrier(subextension(E, fieldAdjoin(E, {ζ})))
+    intros x hx
+    obtain ⟨xIn, _⟩ := cyclotomicGenerators.membership.forward with hx
+    exact xIn
+  have sa := adjoinOf.subalgebra at subextension(E, fieldAdjoin(E, {ζ})), cyclotomicGenerators(subextension(E, fieldAdjoin(E, {ζ})), {n}) with alg2, gensBound
+  obtain ⟨sub2, contains2⟩ := sa
+  have sub2c := sub2
+  obtain ⟨_, subalg⟩ := sub2c
+  obtain ⟨subring, imageSub⟩ := subalg
+  have upper := IsSubring.subset_carrier with subring
+  have zG : ζ ∈ cyclotomicGenerators(subextension(E, fieldAdjoin(E, {ζ})), {n})
+    apply cyclotomicGenerators.membership.backward
+    have zA : ζ ∈ algebraCarrier(subextension(E, fieldAdjoin(E, {ζ})))
+      unfold algebraCarrier
+      exact zF2
+    have p2c := prim2
+    obtain ⟨_, z2One, _⟩ := p2c
+    exact ⟨zA, n, nIn, positive, z2One⟩
+  have zP := contains2 with ζ, zG
+  have integ := IsPrimitiveRoot.integral at Algebra.ring(E), E, ζ, n with commL, algebra, rfl, primitive, positive
+  have allInt : ∀ x ∈ {ζ}, IntegralElement(E, x)
+    intros x hx
+    have e := singleton.membership.forward with hx
+    rw e
+    exact integ
+  have fa := fieldAdjoin.eq_algebra_adjoin at E, {ζ} with extension, zSub, allInt
+  have addOf : Ring.add(Algebra.ring(subextension(E, fieldAdjoin(E, {ζ})))) = restrict(Ring.add(Algebra.ring(E)), fieldAdjoin(E, {ζ}) × fieldAdjoin(E, {ζ}))
+    rw tkJ.sub_ring
+    simp [subringRing, Ring.mk.add]
+  have mulOf : Ring.mul(Algebra.ring(subextension(E, fieldAdjoin(E, {ζ})))) = restrict(Ring.mul(Algebra.ring(E)), fieldAdjoin(E, {ζ}) × fieldAdjoin(E, {ζ}))
+    rw tkJ.sub_ring
+    simp [subringRing, Ring.mk.mul]
+  have parts := CommRing.parts with commL
+  have ringParts := IsCommRing.ring with parts
+  obtain ⟨ab, mulmon, _⟩ := ringParts
+  obtain ⟨grp, _⟩ := ab
+  obtain ⟨amon, _⟩ := grp
+  obtain ⟨asemi, _⟩ := amon
+  obtain ⟨amagma, _⟩ := asemi
+  obtain ⟨msemi, _⟩ := mulmon
+  obtain ⟨mmagma, _⟩ := msemi
+  unfold IsMagma at amagma
+  unfold IsMagma at mmagma
+  have Fsub : fieldAdjoin(E, {ζ}) ⊆ Ring.carrier(Algebra.ring(E))
+    intros x hx
+    obtain ⟨xIn, _⟩ := fieldAdjoin.membership.forward with hx
+    unfold algebraCarrier at xIn
+    exact xIn
+  have upper2 := upper
+  unfold algebraCarrier at upper2
+  rw carrier2 at upper2
+  have scalars : ∀ r ∈ Ring.carrier(Algebra.base(E)), Algebra.map(E)(r) ∈ adjoinOf(subextension(E, fieldAdjoin(E, {ζ})), cyclotomicGenerators(subextension(E, fieldAdjoin(E, {ζ})), {n}))
+    intros r rIn
+    have sh := tkJ.sub_structure_hom at E, fieldAdjoin(E, {ζ}) with extension, inter
+    obtain ⟨_, _, shFun, _⟩ := sh
+    have v := functionImage.value at Algebra.map(E), Ring.carrier(Algebra.base(E)), Ring.carrier(subringRing(Algebra.ring(E), fieldAdjoin(E, {ζ}))), r with shFun, rIn
+    rw [tkJ.sub_map, tkJ.sub_base] at imageSub
+    unfold algebraCarrier at imageSub
+    rw tkJ.sub_ring at imageSub
+    exact imageSub with Algebra.map(E)(r), v
+  have sums : ∀ x ∈ adjoinOf(subextension(E, fieldAdjoin(E, {ζ})), cyclotomicGenerators(subextension(E, fieldAdjoin(E, {ζ})), {n})) ∩ algebraCarrier(E), ∀ y ∈ adjoinOf(subextension(E, fieldAdjoin(E, {ζ})), cyclotomicGenerators(subextension(E, fieldAdjoin(E, {ζ})), {n})) ∩ algebraCarrier(E), call2(Ring.add(Algebra.ring(E)), x, y) ∈ adjoinOf(subextension(E, fieldAdjoin(E, {ζ})), cyclotomicGenerators(subextension(E, fieldAdjoin(E, {ζ})), {n}))
+    intros x hx y hy
+    obtain ⟨xP, _⟩ := intersection.membership.forward with hx
+    obtain ⟨yP, _⟩ := intersection.membership.forward with hy
+    have xF := upper2 with x, xP
+    have yF := upper2 with y, yP
+    have ac := IsSubring.add_closed with subring
+    unfold ClosedBinary at ac
+    have s := ac with x, xP, y, yP
+    rw addOf at s
+    rw (restrict.call2 at Ring.add(Algebra.ring(E)), Ring.carrier(Algebra.ring(E)), Ring.carrier(Algebra.ring(E)), fieldAdjoin(E, {ζ}), x, y with amagma, Fsub, xF, yF) at s
+    exact s
+  have products : ∀ x ∈ adjoinOf(subextension(E, fieldAdjoin(E, {ζ})), cyclotomicGenerators(subextension(E, fieldAdjoin(E, {ζ})), {n})) ∩ algebraCarrier(E), ∀ y ∈ adjoinOf(subextension(E, fieldAdjoin(E, {ζ})), cyclotomicGenerators(subextension(E, fieldAdjoin(E, {ζ})), {n})) ∩ algebraCarrier(E), call2(Ring.mul(Algebra.ring(E)), x, y) ∈ adjoinOf(subextension(E, fieldAdjoin(E, {ζ})), cyclotomicGenerators(subextension(E, fieldAdjoin(E, {ζ})), {n}))
+    intros x hx y hy
+    obtain ⟨xP, _⟩ := intersection.membership.forward with hx
+    obtain ⟨yP, _⟩ := intersection.membership.forward with hy
+    have xF := upper2 with x, xP
+    have yF := upper2 with y, yP
+    have mc := IsSubring.mul_closed with subring
+    unfold ClosedBinary at mc
+    have s := mc with x, xP, y, yP
+    rw mulOf at s
+    rw (restrict.call2 at Ring.mul(Algebra.ring(E)), Ring.carrier(Algebra.ring(E)), Ring.carrier(Algebra.ring(E)), fieldAdjoin(E, {ζ}), x, y with mmagma, Fsub, xF, yF) at s
+    exact s
+  have gens : {ζ} ⊆ adjoinOf(subextension(E, fieldAdjoin(E, {ζ})), cyclotomicGenerators(subextension(E, fieldAdjoin(E, {ζ})), {n}))
+    intros x hx
+    have e := singleton.membership.forward with hx
+    rw e
+    exact zP
+  have ind := adjoinOf.induction at E, {ζ}, adjoinOf(subextension(E, fieldAdjoin(E, {ζ})), cyclotomicGenerators(subextension(E, fieldAdjoin(E, {ζ})), {n})) with algebra, zSub, gens, scalars, sums, products
+  rw ← fa at ind
+  have lower : algebraCarrier(subextension(E, fieldAdjoin(E, {ζ}))) ⊆ adjoinOf(subextension(E, fieldAdjoin(E, {ζ})), cyclotomicGenerators(subextension(E, fieldAdjoin(E, {ζ})), {n}))
+    rw tkJ.sub_carrier
+    exact ind
+  have eqA := Subset.antisymmetric with upper, lower
+  unfold IsCyclotomicExtension
+  exact ⟨alg2, nSub, hasPrim, eqA⟩
+
+-- IsCyclotomicExtension of S ⊆ T: an extension cyclotomic for {m}
+-- contains primitive n-th roots for n ∣ m (IsCyclotomicExtension.le_of_dvd
+-- in its consequence for roots).
+theorem IsCyclotomicExtension.primitive_of_dvd (m n : Nat)
+  requires positive : 0 < n
+  requires divides : n ∣ m
+  requires largePositive : 0 < m
+  requires cyclotomic : IsCyclotomicExtension({m}, E)
+  shows ∃ ζ ∈ algebraCarrier(E), IsPrimitiveRoot(Algebra.ring(E), ζ, n)
+proof
+  have ext := extension
+  obtain ⟨algebra, _, fieldL⟩ := ext
+  have commL := Field.to_comm_ring at Algebra.ring(E) with fieldL
+  obtain ⟨ζ, zIn, prim⟩ := IsCyclotomicExtension.zeta_spec at E, m with extension, largePositive, cyclotomic
+  obtain ⟨q, qNat, e⟩ := divides
+  have shape : m = q * n
+    rw ← e
+    ring
+  rw shape at prim
+  have qPos : 0 < q
+    by_contra none
+    have q0 : q = 0 by arith
+    rw q0 at shape
+    arith
+  have p := IsPrimitiveRoot.pow_of_dvd at Algebra.ring(E), ζ, q, n with commL, prim, qPos
+  have pIn : Ring.pow(Algebra.ring(E), ζ, q) ∈ algebraCarrier(E)
+    unfold algebraCarrier at zIn
+    unfold algebraCarrier
+    have ringL := CommRing.to_ring with commL
+    exact Ring.pow_mem at Algebra.ring(E), ζ, q with ringL, zIn
+  exact ⟨Ring.pow(Algebra.ring(E), ζ, q), pIn, p⟩
+
+-- A finite set S of orders, invertible in K, gives a finite Galois
+-- extension with abelian Galois group (IsCyclotomicExtension.finiteDimensional,
+-- IsCyclotomicExtension.isGalois, IsCyclotomicExtension.isAbelianGalois).
+theorem IsCyclotomicExtension.finite_galois (S : Set)
+  requires cyclotomic : IsCyclotomicExtension(S, E)
+  requires finite : Finite(S)
+  requires invertible : ∀ n ∈ S, natCast(Algebra.base(E), n) ≠ Ring.zero(Algebra.base(E))
+  shows FiniteExtension(E) ∧ GaloisExtension(E) ∧ AbelianGroup(galoisGroup(E))
+proof
+  sorry
+
+-- The cyclotomic polynomial splits in an {n}-cyclotomic extension and
+-- generates it: L is a splitting field of Φ_n (IsCyclotomicExtension.splitting_field_cyclotomic).
+theorem IsCyclotomicExtension.splitting_field (n : Nat)
+  requires positive : 0 < n
+  requires cyclotomic : IsCyclotomicExtension({n}, E)
+  requires invertible : natCast(Algebra.base(E), n) ≠ Ring.zero(Algebra.base(E))
+  shows IsSplittingField(E, cyclotomic(Algebra.base(E), n))
+proof
+  have ext2 := extension
+  obtain ⟨algebra, baseField, ringField⟩ := ext2
+  have commK := Field.to_comm_ring at Algebra.base(E) with baseField
+  have polysK := polynomialRing.comm_ring at Algebra.base(E), {0} with commK
+  have commL := Field.to_comm_ring at Algebra.ring(E) with ringField
+  have ringL := CommRing.to_ring with commL
+  have polysL := polynomialRing.comm_ring at Algebra.ring(E), {0} with commL
+  have domL := Field.domain at Algebra.ring(E) with ringField
+  have dom2 := domL
+  obtain ⟨_, ntL, _⟩ := dom2
+  have mh := Algebra.structure_hom at E with algebra
+  have ntK : Ring.zero(Algebra.base(E)) ≠ Ring.one(Algebra.base(E))
+    have fp := Field.parts at Algebra.base(E) with baseField
+    have nq := IsField.nontrivial with fp
+    exact Nontrivial.distinct with nq
+  have cyc2 := cyclotomic
+  obtain ⟨_, _, prims, genEq⟩ := cyc2
+  have nS : n ∈ {n} by simp [singleton.membership]
+  obtain ⟨ζ, ζE, pζ⟩ := prims with n, nS, positive
+  have ζL : ζ ∈ Ring.carrier(Algebra.ring(E))
+    unfold algebraCarrier at ζE
+    exact ζE
+  have monK := cyclotomic.monic at Algebra.base(E), n with commK, positive, ntK
+  obtain ⟨cMon, _⟩ := monK
+  have cIn := cMon.left
+  have mapEq := cyclotomic.map at Algebra.base(E), Algebra.ring(E), Algebra.map(E), n with commK, mh, positive
+  have monL := cyclotomic.monic at Algebra.ring(E), n with commL, positive, ntL
+  obtain ⟨lMon, lDeg⟩ := monL
+  -- Φ_n splits into the linear factors at the primitive roots
+  have card := IsPrimitiveRoot.card_primitiveRoots at Algebra.ring(E), ζ, n with commL, domL, pζ, positive
+  have cc := card
+  obtain ⟨tNat, eqp⟩ := cc
+  obtain ⟨g, bij⟩ := eqp
+  have eFun := converse.function_of_bijective with bij
+  have eBij := converse.bijective with bij
+  have withinP : primitiveRoots(Algebra.ring(E), n) ⊆ Ring.carrier(Algebra.ring(E))
+    intros x hx
+    obtain ⟨xR, _⟩ := primitiveRoots.membership.forward with hx
+    exact xR
+  have inR : ∀ i ∈ totient(n), converse(g, primitiveRoots(Algebra.ring(E), n), totient(n))(i) ∈ Ring.carrier(Algebra.ring(E))
+    intros i hi
+    have v := FunctionBetween.apply_closed with eFun, hi
+    exact withinP with converse(g, primitiveRoots(Algebra.ring(E), n), totient(n))(i), v
+  have eK := FunctionBetween.codomain_of_values with eFun, inR
+  have eInj : InjectiveBetween(converse(g, primitiveRoots(Algebra.ring(E), n), totient(n)), totient(n), Ring.carrier(Algebra.ring(E)))
+    have i2 := eBij.left
+    obtain ⟨_, law⟩ := i2
+    constructor
+    . exact eK
+    . intros x hx y hy z hz r1 r2
+      have zP : z ∈ primitiveRoots(Algebra.ring(E), n)
+        have a1 := FunctionBetween.apply_value with eFun, hx, r1
+        rw ← a1
+        exact FunctionBetween.apply_closed with eFun, hx
+      exact law with x, hx, y, hy, z, zP, r1, r2
+  have roots : ∀ i ∈ totient(n), PolyIsRoot(Algebra.ring(E), cyclotomic(Algebra.ring(E), n), converse(g, primitiveRoots(Algebra.ring(E), n), totient(n))(i))
+    intros i hi
+    have v := FunctionBetween.apply_closed with eFun, hi
+    obtain ⟨_, _, pv⟩ := primitiveRoots.membership.forward with v
+    exact IsPrimitiveRoot.root_cyclotomic at Algebra.ring(E), converse(g, primitiveRoots(Algebra.ring(E), n), totient(n))(i), n with commL, domL, positive, pv
+  have lin := PolyMonic.eq_linear_product at Algebra.ring(E), cyclotomic(Algebra.ring(E), n), converse(g, primitiveRoots(Algebra.ring(E), n), totient(n)), totient(n) with domL, polysL, lMon, lDeg, eK, eInj, roots
+  have splits : PolySplits(Algebra.base(E), Algebra.ring(E), Algebra.map(E), cyclotomic(Algebra.base(E), n))
+    unfold PolySplits
+    have cU : cyclotomic(Algebra.base(E), n) ∈ uniPolys(Algebra.base(E))
+      unfold uniPolys
+      exact cIn
+    refine ⟨cU, ?_⟩
+    right
+    have tN : totient(n) ∈ ℕ by typecheck
+    refine ⟨totient(n), tN, converse(g, primitiveRoots(Algebra.ring(E), n), totient(n)), eK, ?_⟩
+    rw mapEq
+    have lead := lMon.right
+    rw lead
+    rw ← (uni.one_eq at Algebra.ring(E) with commL, polysL)
+    have plIn : polyLinearProduct(Algebra.ring(E), converse(g, primitiveRoots(Algebra.ring(E), n), totient(n)), totient(n)) ∈ Ring.carrier(polynomialRing(Algebra.ring(E), {0}))
+      rw ← lin
+      exact lMon.left
+    rw ← lin
+    ring
+  -- the roots generate L
+  have rootsSub : polyAlgebraRootSet(E, cyclotomic(Algebra.base(E), n)) ⊆ algebraCarrier(E)
+    intros x hx
+    obtain ⟨xE, _⟩ := polyAlgebraRootSet.membership.forward with hx
+    exact xE
+  have inter := fieldAdjoin.intermediate at E, polyAlgebraRootSet(E, cyclotomic(Algebra.base(E), n)) with extension, rootsSub
+  have inAdj := fieldAdjoin.subset_adjoin at E, polyAlgebraRootSet(E, cyclotomic(Algebra.base(E), n)) with extension, rootsSub
+  have aevζ : polyAeval(E, ζ, cyclotomic(Algebra.base(E), n)) = Ring.zero(Algebra.ring(E))
+    unfold polyAeval
+    rw (polyEval2.eq_eval_map at Algebra.base(E), Algebra.ring(E), Algebra.map(E), ζ, cyclotomic(Algebra.base(E), n) with commK, polysK, commL, mh, ζL, cIn)
+    rw mapEq
+    have r := IsPrimitiveRoot.root_cyclotomic at Algebra.ring(E), ζ, n with commL, domL, positive, pζ
+    exact r.right
+  have ζR : ζ ∈ polyAlgebraRootSet(E, cyclotomic(Algebra.base(E), n))
+    apply polyAlgebraRootSet.membership.backward
+    exact ⟨ζE, aevζ⟩
+  have ζF := inAdj with ζ, ζR
+  have genSub : cyclotomicGenerators(E, {n}) ⊆ algebraCarrier(E)
+    intros x hx
+    obtain ⟨xE, _⟩ := cyclotomicGenerators.membership.forward with hx
+    exact xE
+  have genF : cyclotomicGenerators(E, {n}) ⊆ fieldAdjoin(E, polyAlgebraRootSet(E, cyclotomic(Algebra.base(E), n)))
+    intros x hx
+    obtain ⟨xE, k, kS, kPos, xk⟩ := cyclotomicGenerators.membership.forward with hx
+    simp [singleton.membership] at kS
+    rw kS at xk
+    have xL : x ∈ Ring.carrier(Algebra.ring(E))
+      unfold algebraCarrier at xE
+      exact xE
+    obtain ⟨i, iN, _, xi⟩ := IsPrimitiveRoot.eq_pow_of_pow_eq_one at Algebra.ring(E), ζ, x, n with commL, domL, pζ, positive, xL, xk
+    have iNat := nat.omega.backward with iN
+    rw xi
+    exact tkL1ab.intermediate.pow_mem at E, fieldAdjoin(E, polyAlgebraRootSet(E, cyclotomic(Algebra.base(E), n))), ζ, i with inter, ζF
+  have genInt : ∀ x ∈ cyclotomicGenerators(E, {n}), IntegralElement(E, x)
+    intros x hx
+    obtain ⟨xE, k, kS, kPos, xk⟩ := cyclotomicGenerators.membership.forward with hx
+    simp [singleton.membership] at kS
+    rw kS at xk
+    have xL : x ∈ Ring.carrier(Algebra.ring(E))
+      unfold algebraCarrier at xE
+      exact xE
+    have facts := tkJ.polyXPowSubOne.facts at Algebra.base(E), n with commK, positive
+    obtain ⟨_, xMon, _, _⟩ := facts
+    have ev := tkJ.polyXPowSubOne.eval2 at Algebra.base(E), Algebra.ring(E), Algebra.map(E), x, n with commK, commL, mh, xL
+    rw xk at ev
+    have z : Ring.sub(Algebra.ring(E), Ring.one(Algebra.ring(E)), Ring.one(Algebra.ring(E))) = Ring.zero(Algebra.ring(E)) by ring
+    rw z at ev
+    unfold IntegralElement
+    refine ⟨algebra, xE, polyXPowSubOne(Algebra.base(E), n), xMon, ?_⟩
+    unfold polyAeval
+    exact ev
+  have gAdj := fieldAdjoin.eq_algebra_adjoin at E, cyclotomicGenerators(E, {n}) with extension, genSub, genInt
+  rw genEq at gAdj
+  have le := (fieldAdjoin.le_iff at E, cyclotomicGenerators(E, {n}), fieldAdjoin(E, polyAlgebraRootSet(E, cyclotomic(Algebra.base(E), n))) with extension, genSub, inter).backward with genF
+  rw gAdj at le
+  have bounded := tkJ.intermediate_bounded with inter
+  have cnz := PolyMonic.ne_zero at Algebra.base(E), cyclotomic(Algebra.base(E), n) with commK, polysK, cIn, ntK, cMon
+  unfold IsSplittingField
+  refine ⟨extension, splits, ?_, ?_⟩
+  . intro _
+    apply Subset.antisymmetric
+    . exact bounded
+    . exact le
+  . intro z
+    exfalso
+    exact cnz with z
+
+-- CyclotomicField n K with CyclotomicField.isCyclotomicExtension: a
+-- {n}-cyclotomic extension exists when n · 1 ≠ 0 in K (stated as
+-- existence; no field is chosen), unique up to K-isomorphism
+-- (IsCyclotomicExtension.algEquiv).
+theorem IsCyclotomicExtension.exists (n : Nat)
+  requires positive : 0 < n
+  requires invertible : natCast(Algebra.base(E), n) ≠ Ring.zero(Algebra.base(E))
+  shows ∃ E2, Algebra.base(E2) = Algebra.base(E) ∧ FieldExtension(E2) ∧
+    IsCyclotomicExtension({n}, E2)
+proof
+  have ext2 := extension
+  obtain ⟨algebra, baseField, _⟩ := ext2
+  have commK := Field.to_comm_ring with baseField
+  have polysK := polynomialRing.comm_ring at Algebra.base(E), {0} with commK
+  have ntK : Ring.zero(Algebra.base(E)) ≠ Ring.one(Algebra.base(E))
+    have fp := Field.parts at Algebra.base(E) with baseField
+    have nq := IsField.nontrivial with fp
+    exact Nontrivial.distinct with nq
+  have mon := cyclotomic.monic at Algebra.base(E), n with commK, positive, ntK
+  obtain ⟨cMon, cDeg⟩ := mon
+  have cIn := cMon.left
+  have cU : cyclotomic(Algebra.base(E), n) ∈ uniPolys(Algebra.base(E))
+    unfold uniPolys
+    exact cIn
+  have cNZ := PolyMonic.ne_zero at Algebra.base(E), cyclotomic(Algebra.base(E), n) with commK, polysK, cIn, ntK, cMon
+  obtain ⟨W, Wbase, Wsplit⟩ := IsSplittingField.exists at Algebra.base(E), cyclotomic(Algebra.base(E), n) with baseField, cU
+  have ws := Wsplit
+  obtain ⟨Wext, Wsplits, Wgen, _⟩ := ws
+  rw Wbase at Wsplits
+  rw Wbase at Wgen
+  have W2 := Wext
+  obtain ⟨Walg, _, Wfield⟩ := W2
+  have commW := Field.to_comm_ring with Wfield
+  have ringW := CommRing.to_ring with commW
+  have polysW := polynomialRing.comm_ring at Algebra.ring(W), {0} with commW
+  have domW := Field.domain with Wfield
+  have ntW : Ring.zero(Algebra.ring(W)) ≠ Ring.one(Algebra.ring(W))
+    have fp := Field.parts at Algebra.ring(W) with Wfield
+    have nq := IsField.nontrivial with fp
+    exact Nontrivial.distinct with nq
+  have ιhom := Algebra.structure_hom with Walg
+  rw Wbase at ιhom
+  have ιinj := FieldExtension.map_injective at W with Wext
+  rw Wbase at ιinj
+  unfold algebraCarrier at ιinj
+  have ιfn0 := ιhom
+  obtain ⟨_, _, ιfn, _⟩ := ιfn0
+  have mapEq := cyclotomic.map at Algebra.base(E), Algebra.ring(W), Algebra.map(W), n with commK, ιhom, positive
+  have natW : natCast(Algebra.ring(W), n) ≠ Ring.zero(Algebra.ring(W))
+    intro z
+    have hn := tkJ.hom_natCast at Algebra.map(W), Algebra.base(E), Algebra.ring(W), n with ιhom
+    rw z at hn
+    have hz := RingHom.map_zero at Algebra.map(W), Algebra.base(E), Algebra.ring(W) with ιhom
+    have ringK := CommRing.to_ring with commK
+    have nK := tkJ.natCast.mem at Algebra.base(E), n with ringK
+    have zK := Ring.zero_mem at Algebra.base(E) with ringK
+    have r1 := FunctionBetween.relates_apply with ιfn, nK
+    have r2 := FunctionBetween.relates_apply with ιfn, zK
+    rw hn at r1
+    rw hz at r2
+    have zW := Ring.zero_mem at Algebra.ring(W) with ringW
+    have e := Injective.cancel with ιinj, nK, zK, zW, r1, r2
+    exact invertible with e
+  -- a primitive n-th root in W
+  have monW := cyclotomic.monic at Algebra.ring(W), n with commW, positive, ntW
+  obtain ⟨cWMon, cWDeg⟩ := monW
+  have cWMon2 := cWMon
+  obtain ⟨cWIn, cWLead⟩ := cWMon2
+  have cH := polyC.hom at Algebra.ring(W) with commW, polysW
+  have oneC : polyC(Algebra.ring(W), Ring.one(Algebra.ring(W))) = Ring.one(polynomialRing(Algebra.ring(W), {0}))
+    unfold polyC
+    exact RingHom.map_one with cH
+  have cWNZ := PolyMonic.ne_zero at Algebra.ring(W), cyclotomic(Algebra.ring(W), n) with commW, polysW, cWIn, ntW, cWMon
+  have sp2 := Wsplits
+  obtain ⟨_, cases⟩ := sp2
+  cases cases with zero | product
+  . exfalso
+    rw mapEq at zero
+    exact cWNZ with zero
+  obtain ⟨k, kN, a, aF, eqW⟩ := product
+  rw mapEq at eqW
+  rw cWLead at eqW
+  rw oneC at eqW
+  have kNat : Nat(k) by typecheck
+  have prodMon := polyLinearProduct.monic at Algebra.ring(W), a, k with commW, polysW, aF
+  obtain ⟨prodMonic, prodDeg⟩ := prodMon
+  have prodMonic2 := prodMonic
+  obtain ⟨prodIn, _⟩ := prodMonic2
+  have one1 : call2(Ring.mul(polynomialRing(Algebra.ring(W), {0})), Ring.one(polynomialRing(Algebra.ring(W), {0})), polyLinearProduct(Algebra.ring(W), a, k)) = polyLinearProduct(Algebra.ring(W), a, k) by ring
+  rw one1 at eqW
+  have degK := prodDeg with ntW
+  rw ← eqW at degK
+  rw cWDeg at degK
+  have tpos := tkL1ac.totient.pos at n with positive
+  have kpos : 0 < k by arith
+  have zeroIn : 0 ∈ k
+    have zN : Nat(0) by typecheck
+    exact (membership.of_Less at 0, k with zN, kNat) with kpos
+  have μIn := FunctionBetween.apply_closed with aF, zeroIn
+  have rootP := (tkJ.linear_product_root at Algebra.ring(W), k with Wfield) with a, aF, 0, zeroIn
+  rw ← eqW at rootP
+  have prim := (cyclotomic.root_iff at Algebra.ring(W), a(0), n with commW, domW, positive, natW, μIn).forward with rootP
+  -- the roots of Φ_n generate W and are n-th roots of unity
+  have Rsub : polyAlgebraRootSet(W, cyclotomic(Algebra.base(E), n)) ⊆ algebraCarrier(W)
+    intros y hy
+    unfold polyAlgebraRootSet at hy
+    obtain ⟨yA, _⟩ := hy
+    exact yA
+  have rootPrim : ∀ y ∈ polyAlgebraRootSet(W, cyclotomic(Algebra.base(E), n)), IsPrimitiveRoot(Algebra.ring(W), y, n)
+    intros y hy
+    unfold polyAlgebraRootSet at hy
+    obtain ⟨yA, ev⟩ := hy
+    have yW := yA
+    unfold algebraCarrier at yW
+    unfold polyAeval at ev
+    rw Wbase at ev
+    rw (polyEval2.eq_eval_map at Algebra.base(E), Algebra.ring(W), Algebra.map(W), y, cyclotomic(Algebra.base(E), n) with commK, polysK, commW, ιhom, yW, cIn) at ev
+    rw mapEq at ev
+    have ry : PolyIsRoot(Algebra.ring(W), cyclotomic(Algebra.ring(W), n), y)
+      unfold PolyIsRoot
+      exact ⟨yW, ev⟩
+    exact (cyclotomic.root_iff at Algebra.ring(W), y, n with commW, domW, positive, natW, yW).forward with ry
+  have intR : ∀ y ∈ polyAlgebraRootSet(W, cyclotomic(Algebra.base(E), n)), IntegralElement(W, y)
+    intros y hy
+    have py := rootPrim with y, hy
+    exact IsPrimitiveRoot.integral at Algebra.ring(W), W, y, n with commW, Walg, rfl, py, positive
+  have Gsub : cyclotomicGenerators(W, {n}) ⊆ algebraCarrier(W)
+    intros y hy
+    unfold cyclotomicGenerators at hy
+    obtain ⟨yA, _⟩ := hy
+    exact yA
+  have RG : polyAlgebraRootSet(W, cyclotomic(Algebra.base(E), n)) ⊆ cyclotomicGenerators(W, {n})
+    intros y hy
+    have yA := Rsub with y, hy
+    have py := rootPrim with y, hy
+    obtain ⟨_, yn, _⟩ := py
+    unfold cyclotomicGenerators
+    have nS : n ∈ {n} by simp [singleton.membership]
+    exact ⟨yA, n, nS, positive, yn⟩
+  have gen := Wgen with cNZ
+  have fa := fieldAdjoin.eq_algebra_adjoin at W, polyAlgebraRootSet(W, cyclotomic(Algebra.base(E), n)) with Wext, Rsub, intR
+  rw fa at gen
+  have mono := adjoinOf.mono at W, polyAlgebraRootSet(W, cyclotomic(Algebra.base(E), n)), cyclotomicGenerators(W, {n}) with Walg, RG, Gsub
+  rw gen at mono
+  have sa := adjoinOf.subalgebra at W, cyclotomicGenerators(W, {n}) with Walg, Gsub
+  obtain ⟨saG, _⟩ := sa
+  obtain ⟨_, saG2⟩ := saG
+  unfold Subalgebra at saG2
+  obtain ⟨isSub, _⟩ := saG2
+  obtain ⟨bdd, _⟩ := isSub
+  have adjEq : adjoinOf(W, cyclotomicGenerators(W, {n})) = algebraCarrier(W)
+    apply Subset.antisymmetric
+    . exact bdd
+    . exact mono
+  have cyc : IsCyclotomicExtension({n}, W)
+    unfold IsCyclotomicExtension
+    have nS : {n} ⊆ ℕ
+      intros y hy
+      simp [singleton.membership] at hy
+      rw hy
+      typecheck
+    refine ⟨Walg, nS, ?_, adjEq⟩
+    intros m hm mpos
+    simp [singleton.membership] at hm
+    rw hm
+    have μA : a(0) ∈ algebraCarrier(W)
+      unfold algebraCarrier
+      exact μIn
+    exact ⟨a(0), μA, prim⟩
+  exact ⟨W, Wbase, Wext, cyc⟩
+
+theorem IsCyclotomicExtension.unique (E2 : Set) (n : Nat)
+  requires positive : 0 < n
+  requires second : FieldExtension(E2)
+  requires sameBase : Algebra.base(E2) = Algebra.base(E)
+  requires first : IsCyclotomicExtension({n}, E)
+  requires secondCyclotomic : IsCyclotomicExtension({n}, E2)
+  shows ∃ f, f : E ≃ₐ E2
+proof
+  sorry
+
+-- IsCyclotomicExtension.autEquivPow: when Φ_n is irreducible over K,
+-- σ ↦ (the j with σ(ζ) = ζ^j) is an isomorphism Gal(L/K) ≅ (ℤ/nℤ)ˣ;
+-- in general it is an injective homomorphism
+-- (IsPrimitiveRoot.autToPow_injective).
+theorem IsCyclotomicExtension.character_injective (n : Nat)
+  requires positive : 0 < n
+  requires cyclotomic : IsCyclotomicExtension({n}, E)
+  requires invertible : natCast(Algebra.base(E), n) ≠ Ring.zero(Algebra.base(E))
+  shows GroupHom(restrict(modularCyclotomicCharacter(Algebra.ring(E), n),
+      algebraAutomorphisms(E)), galoisGroup(E), unitGroup(zmod(n))) ∧
+    InjectiveBetween(restrict(modularCyclotomicCharacter(Algebra.ring(E), n),
+      algebraAutomorphisms(E)), algebraAutomorphisms(E), ringUnits(zmod(n)))
+proof
+  have ext := extension
+  obtain ⟨algebra, _, fieldL⟩ := ext
+  have commL := Field.to_comm_ring at Algebra.ring(E) with fieldL
+  have ringL := CommRing.to_ring with commL
+  have domL := Field.domain at Algebra.ring(E) with fieldL
+  obtain ⟨ζ, zIn, prim⟩ := IsCyclotomicExtension.zeta_spec at E, n with extension, positive, cyclotomic
+  have cr := IsPrimitiveRoot.card_roots at Algebra.ring(E), ζ, n with commL, domL, prim, positive
+  obtain ⟨count, _⟩ := cr
+  have same : Algebra.ring(E) = Algebra.ring(E) by rfl
+  have gh := modularCyclotomicCharacter.galois_hom at Algebra.ring(E), n, E with domL, positive, count, extension, same
+  obtain ⟨sub, hom⟩ := gh
+  refine ⟨hom, ?_⟩
+  have zb := tkJ.zmod.comm_ring at n
+  obtain ⟨zc, _, _⟩ := zb
+  have fin := Finite.empty
+  have hc := hom
+  obtain ⟨_, _, fun, _⟩ := hc
+  rw tkJ.galois_carrier at fun
+  rw (unitGroup.carrier_eq at zmod(n), ∅ with zc, fin) at fun
+  have chiFun := tkJ.character.function at Algebra.ring(E), n with domL, positive, count
+  have closed : ∀ x ∈ algebraAutomorphisms(E), modularCyclotomicCharacter(Algebra.ring(E), n)(x) ∈ Ring.carrier(zmod(n))
+    intros x hx
+    have r := sub with x, hx
+    exact FunctionBetween.apply_closed with chiFun, r
+  apply Injective.of_pointwise with fun
+  intros σ hσ τ hτ e
+  have rs := restrict.apply at modularCyclotomicCharacter(Algebra.ring(E), n), ringAutomorphisms(Algebra.ring(E)), Ring.carrier(zmod(n)), algebraAutomorphisms(E), Ring.carrier(zmod(n)), σ with chiFun, sub, closed, hσ
+  have rt := restrict.apply at modularCyclotomicCharacter(Algebra.ring(E), n), ringAutomorphisms(Algebra.ring(E)), Ring.carrier(zmod(n)), algebraAutomorphisms(E), Ring.carrier(zmod(n)), τ with chiFun, sub, closed, hτ
+  rw [rs, rt] at e
+  have sσ := sub with σ, hσ
+  have sτ := sub with τ, hτ
+  rw (tkJ.character.apply at Algebra.ring(E), n, σ with domL, positive, count, sσ) at e
+  rw (tkJ.character.apply at Algebra.ring(E), n, τ with domL, positive, count, sτ) at e
+  have selS := cyclotomicCharValue.selected at Algebra.ring(E), n, σ with domL, positive, count, sσ
+  obtain ⟨_, actS⟩ := selS
+  have selT := cyclotomicCharValue.selected at Algebra.ring(E), n, τ with domL, positive, count, sτ
+  obtain ⟨_, actT⟩ := selT
+  have mr := IsPrimitiveRoot.mem_roots at Algebra.ring(E), ζ, n with commL, prim, positive
+  obtain ⟨_, zRoot⟩ := mr
+  have zAgree : σ(ζ) = τ(ζ)
+    rw [(actS with ζ, zRoot), (actT with ζ, zRoot), e]
+  have σh := tkJ.aut_member at E, σ
+  have σIso := σh.forward with hσ
+  obtain ⟨σAlg, _⟩ := σIso
+  have τh := tkJ.aut_member at E, τ
+  have τIso := τh.forward with hτ
+  obtain ⟨τAlg, _⟩ := τIso
+  have σc := σAlg
+  obtain ⟨_, _, _, σRing, σFix⟩ := σc
+  have τc := τAlg
+  obtain ⟨_, _, _, τRing, τFix⟩ := τc
+  have adj := IsCyclotomicExtension.adjoin_primitive_root at E, ζ, n with extension, positive, cyclotomic, prim
+  obtain ⟨_, adjEq⟩ := adj
+  have zSub : {ζ} ⊆ algebraCarrier(E)
+    intros x hx
+    have ex := singleton.membership.forward with hx
+    rw ex
+    exact zIn
+  have gens : {ζ} ⊆ tkJEqualizer(σ, τ, algebraCarrier(E))
+    intros x hx
+    have ex := singleton.membership.forward with hx
+    rw ex
+    apply tkJEqualizer.membership.backward
+    exact ⟨zIn, zAgree⟩
+  have sh := Algebra.structure_hom at E with algebra
+  have scalars : ∀ r ∈ Ring.carrier(Algebra.base(E)), Algebra.map(E)(r) ∈ tkJEqualizer(σ, τ, algebraCarrier(E))
+    intros r rIn
+    have mIn0 : Algebra.map(E)(r) ∈ Ring.carrier(Algebra.ring(E)) := RingHom.map_mem with sh, rIn
+    have mIn : Algebra.map(E)(r) ∈ algebraCarrier(E)
+      unfold algebraCarrier
+      exact mIn0
+    apply tkJEqualizer.membership.backward
+    have a1 := σFix with r, rIn
+    have a2 := τFix with r, rIn
+    refine ⟨mIn, ?_⟩
+    rw [a1, a2]
+  have sums : ∀ x ∈ tkJEqualizer(σ, τ, algebraCarrier(E)) ∩ algebraCarrier(E), ∀ y ∈ tkJEqualizer(σ, τ, algebraCarrier(E)) ∩ algebraCarrier(E), call2(Ring.add(Algebra.ring(E)), x, y) ∈ tkJEqualizer(σ, τ, algebraCarrier(E))
+    intros x hx y hy
+    have hx2 := intersection.membership.forward with hx
+    obtain ⟨xP, _⟩ := hx2
+    have hy2 := intersection.membership.forward with hy
+    obtain ⟨yP, _⟩ := hy2
+    obtain ⟨xL, xe⟩ := tkJEqualizer.membership.forward with xP
+    obtain ⟨yL, ye⟩ := tkJEqualizer.membership.forward with yP
+    unfold algebraCarrier at xL
+    unfold algebraCarrier at yL
+    have sIn : call2(Ring.add(Algebra.ring(E)), x, y) ∈ algebraCarrier(E)
+      unfold algebraCarrier
+      typecheck
+    apply tkJEqualizer.membership.backward
+    refine ⟨sIn, ?_⟩
+    rw (RingHom.map_add at σ, Algebra.ring(E), Algebra.ring(E), x, y with σRing, xL, yL)
+    rw (RingHom.map_add at τ, Algebra.ring(E), Algebra.ring(E), x, y with τRing, xL, yL)
+    rw [xe, ye]
+  have products : ∀ x ∈ tkJEqualizer(σ, τ, algebraCarrier(E)) ∩ algebraCarrier(E), ∀ y ∈ tkJEqualizer(σ, τ, algebraCarrier(E)) ∩ algebraCarrier(E), call2(Ring.mul(Algebra.ring(E)), x, y) ∈ tkJEqualizer(σ, τ, algebraCarrier(E))
+    intros x hx y hy
+    have hx2 := intersection.membership.forward with hx
+    obtain ⟨xP, _⟩ := hx2
+    have hy2 := intersection.membership.forward with hy
+    obtain ⟨yP, _⟩ := hy2
+    obtain ⟨xL, xe⟩ := tkJEqualizer.membership.forward with xP
+    obtain ⟨yL, ye⟩ := tkJEqualizer.membership.forward with yP
+    unfold algebraCarrier at xL
+    unfold algebraCarrier at yL
+    have sIn : call2(Ring.mul(Algebra.ring(E)), x, y) ∈ algebraCarrier(E)
+      unfold algebraCarrier
+      typecheck
+    apply tkJEqualizer.membership.backward
+    refine ⟨sIn, ?_⟩
+    rw (RingHom.map_mul at σ, Algebra.ring(E), Algebra.ring(E), x, y with σRing, xL, yL)
+    rw (RingHom.map_mul at τ, Algebra.ring(E), Algebra.ring(E), x, y with τRing, xL, yL)
+    rw [xe, ye]
+  have ind := adjoinOf.induction at E, {ζ}, tkJEqualizer(σ, τ, algebraCarrier(E)) with algebra, zSub, gens, scalars, sums, products
+  rw adjEq at ind
+  have agree : ∀ x ∈ algebraCarrier(E), σ(x) = τ(x)
+    intros x hx
+    have xP := ind with x, hx
+    obtain ⟨_, xe⟩ := tkJEqualizer.membership.forward with xP
+    exact xe
+  exact galoisGroup.ext at E, σ, τ with extension, hσ, hτ, agree
+
+theorem IsCyclotomicExtension.aut_equiv_pow (n : Nat)
+  requires positive : 0 < n
+  requires cyclotomic : IsCyclotomicExtension({n}, E)
+  requires invertible : natCast(Algebra.base(E), n) ≠ Ring.zero(Algebra.base(E))
+  requires irreducible : RingIrreducible(polynomialRing(Algebra.base(E), {0}),
+    cyclotomic(Algebra.base(E), n))
+  shows GroupIso(restrict(modularCyclotomicCharacter(Algebra.ring(E), n),
+    algebraAutomorphisms(E)), galoisGroup(E), unitGroup(zmod(n)))
+proof
+  sorry
+
+end CyclotomicFields
+
+-- Section: Over ℚ
+section Rationals
+variable (E : Set)
+hypothesis extension : FieldExtension(E)
+hypothesis base : Algebra.base(E) = rationalRing
+
+-- Polynomial.cyclotomic_eq_minpoly (over ℚ, with minpoly.isIntegrallyClosed_eq_field_fractions):
+-- the minimal polynomial over ℚ of a primitive n-th root is Φ_n.
+theorem cyclotomic.eq_minpoly (ζ : Set) (n : Nat)
+  requires positive : 0 < n
+  requires primitive : IsPrimitiveRoot(Algebra.ring(E), ζ, n)
+  shows IntegralElement(E, ζ) ∧ minpoly(E, ζ) = cyclotomic(rationalRing, n)
+proof
+  have ext2 := extension
+  obtain ⟨algebra, baseField, ringField⟩ := ext2
+  have commK := Field.to_comm_ring at Algebra.base(E) with baseField
+  have polysK := polynomialRing.comm_ring at Algebra.base(E), {0} with commK
+  have commL := Field.to_comm_ring at Algebra.ring(E) with ringField
+  have domL := Field.domain at Algebra.ring(E) with ringField
+  have dom2 := domL
+  obtain ⟨_, ntL, _⟩ := dom2
+  have mh := Algebra.structure_hom at E with algebra
+  have primCopy := primitive
+  obtain ⟨ζIn, _, _⟩ := primCopy
+  have ntK : Ring.zero(Algebra.base(E)) ≠ Ring.one(Algebra.base(E))
+    have fp := Field.parts at Algebra.base(E) with baseField
+    have nq := IsField.nontrivial with fp
+    exact Nontrivial.distinct with nq
+  have mon := cyclotomic.monic at Algebra.base(E), n with commK, positive, ntK
+  obtain ⟨cMon, _⟩ := mon
+  have cIn := cMon.left
+  have root := IsPrimitiveRoot.root_cyclotomic at Algebra.ring(E), ζ, n with commL, domL, positive, primitive
+  obtain ⟨_, ev⟩ := root
+  have mapEq := cyclotomic.map at Algebra.base(E), Algebra.ring(E), Algebra.map(E), n with commK, mh, positive
+  have aev : polyAeval(E, ζ, cyclotomic(Algebra.base(E), n)) = Ring.zero(Algebra.ring(E))
+    unfold polyAeval
+    rw (polyEval2.eq_eval_map at Algebra.base(E), Algebra.ring(E), Algebra.map(E), ζ, cyclotomic(Algebra.base(E), n) with commK, polysK, commL, mh, ζIn, cIn)
+    rw mapEq
+    exact ev
+  have ζE : ζ ∈ algebraCarrier(E)
+    unfold algebraCarrier
+    exact ζIn
+  have integral : IntegralElement(E, ζ)
+    unfold IntegralElement
+    exact ⟨algebra, ζE, cyclotomic(Algebra.base(E), n), cMon, aev⟩
+  have irr := cyclotomic.irreducible_rat at n with positive
+  rw ← base at irr
+  have eq := minpoly.eq_of_irreducible_monic at E, ζ, cyclotomic(Algebra.base(E), n) with extension, integral, irr, cMon, aev
+  rw base at eq
+  exact ⟨integral, eq⟩
+
+-- IsCyclotomicExtension.Rat.finrank: [ℚ(ζ_n) : ℚ] = φ(n); the Galois
+-- group is (ℤ/nℤ)ˣ (autEquivPow with irreducible_rat).
+theorem IsCyclotomicExtension.Rat.finrank (n : Nat)
+  requires positive : 0 < n
+  requires cyclotomic : IsCyclotomicExtension({n}, E)
+  shows FiniteExtension(E) ∧ extensionDegree(E) = totient(n) ∧
+    GroupIso(restrict(modularCyclotomicCharacter(Algebra.ring(E), n),
+      algebraAutomorphisms(E)), galoisGroup(E), unitGroup(zmod(n)))
+proof
+  sorry
+
+end Rationals

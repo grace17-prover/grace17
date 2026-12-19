@@ -1,0 +1,69 @@
+# L3 audit entries: triage (pass l3ap)
+
+What each of the four L3 entries on the New.grh path still needs, from the
+source proofs (grh-compact) and what the blueprint already states.
+
+## GaloisRep.Hilbert90 exists_fixed_orthonormal_frame
+
+The only path user is `tkL3ag.unimodular.exists_orthonormal`
+(Adelic/Witt/tkL3agOrthonormal.g17), with τ the identity and p = 1, over
+O = Ô of a CM field with c − c̄ ∈ Ôˣ. The source derives the frame from
+`exists_twisted_root` (UnitaryHilbert90.lean): Cayley–Hamilton for
+Y − 1, the ring O[X]/(charpoly), its τ-fixed subring F (profinite by
+`IsProfiniteRing.of_retract`/`fixed_subring`), the involution r on F, and
+`exists_norm` on F for r (p = 2, tame by `IsTameAtLevel.of_skew`).
+`exists_norm` needs `hilbert90_unit` (proved here from `hilbert90_gl`),
+the counting argument over finite rings, and the reduction of a
+profinite ring to its finite quotients (`exists_algHom_of_finite_quotients`,
+ultrafilter limits). `hilbert90_gl` needs the Artinian maximal-element
+argument on top of `exists_smul_mem_span_fixed` (proved in this pass).
+Remaining admitted in the module: hilbert90_gl,
+exists_fixed_orthonormal_frame.
+
+Pass l3aq (GaloisRep/Hilbert90Limits.g17): a nonprincipal ultrafilter
+on ℕ exists (Zorn); ultrafilter limits respect +, ·, constants and ring
+endomorphisms; R/K R is finite for profinite R (K ≠ 0); σ induces a tame
+endomorphism θ of R/K R with θπ = πσ; twisted norms are congruence- and
+map-compatible; exists_norm (moved here) is proved for profinite R from
+solutions modulo every N! (limits of lifted solutions, separatedness).
+What remains for exists_norm is tkL3aq.exists_norm.finite (the counting
+argument |N(H)| = |H^σ| over a finite ring, from hilbert90_unit, i.e.
+hilbert90_gl for finite = Artinian rings). The same limit tools give the
+profinite case of hilbert90_gl from its Artinian case (entrywise limits).
+For the frame: O[Y] ⊆ M_n(O) (spanned by 1, Y, …, Y^{n−1} by
+Cayley–Hamilton) is profinite by coefficientwise limits, conjugate
+transpose restricts to an involution r on it (Yᴴ = Y), τ restricts with
+τ(Y) = Y; F = fixed subring (IsProfiniteRing.fixed_subring), r tame at
+Y − 1 with p = 2 (IsTameAtLevel.of_skew, c − c⋆ a unit), then exists_norm
+on (F, r) for x = Y⁻¹ gives g ≡ 1 mod (Y − 1) with g Y g⋆ = 1.
+
+## ClassField.SplittingChar principalIdele.mul_norm_one.prod_pos
+
+For real a ∈ Eˣ with a z z̄ = 1 (a a local norm at every finite place),
+N_{E⁺/ℚ}(a) > 0. This is Hilbert reciprocity for the quadratic character
+of E/E⁺; the source uses `char_artinMap_principalIdele_eq_one_iff` and
+`char_artinMap_eq_one_iff` (global class field theory). The blueprint
+states these in ClassField/Global.g17 (artin_reciprocity.sign_law,
+artinCharKernel.mem_iff, exists_char_of_cyclic), admitted and not on the
+path, and Global imports SplittingChar, so a reduction would also have to
+move the theorem. No elementary route: E⁺ = ℚ, E = ℚ(i), a = −1 is the
+quadratic reciprocity case.
+
+## Adelic.QuotientMeasure ratPointsFin.finite_classes
+
+Source: from cocompactness of Γ_f (Mahler's criterion,
+`Space.exists_isCompact_of_definite`). A route through the path entry
+quotMeasure.weil_convergence (finite volume) also needs a neat level
+K′ ⊆ K₀ with Γ_f ∩ gK′g⁻¹ = 1 for all g (torsion-freeness of a principal
+congruence subgroup) and the cutoff computation of the volume of a class.
+
+## Adelic.Reduction.Defs quotMeasure.weil_convergence
+
+Reduction theory (Weil's criterion, Borel 1963 §4–5); the largest of the
+four.
+
+## Note
+
+`quotMean.const` (QuotientMeasure) can only be derived from
+`haarMeasureNormalized.haar`, which asks for a Hausdorff quotient; the
+setting `CompactQuotient` does not ask B₀ to be closed.

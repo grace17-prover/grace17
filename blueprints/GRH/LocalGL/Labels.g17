@@ -1,0 +1,991 @@
+-- Green's characters Ξ_c of squarefree labels: the degree bound, twisting
+-- by a determinant character scales the roots of the label, linear labels
+-- give χ∘det, Ξ_c lives in dimension deg c, orthonormality, Green's
+-- theorem that Ξ_c is an irreducible character of GL_r(F_q), and the label
+-- idempotents e_c of ℂ[GLₙ(F_q)] and their tensor products: orthogonal
+-- central idempotents killing twisted sums over the elements 1 + u lᵀ.
+-- Source: grh-compact/src/Lib/LocalGL/Green/LabelDegree.lean (IsLabel.map,
+-- labelChar_degree_bounds), Lib/LocalGL/Green/LabelIdempotents.lean
+-- (scaleRootsEquiv, IsLabel.scaleRoots, frobenius_conj_pow_injOn,
+-- labelChar_mul_det, labelIdem_orthogonal, reflectionSum_mul_labelIdem,
+-- tupleIdem, isCentralProj_tupleIdem, tupleIdem_orthogonal,
+-- isCentralProj_sum_tupleIdem), Lib/LocalGL/Green/FrobeniusOrbits.lean
+-- (reflectionSum, labelIdem), Lib/LocalGL/Shintani/LabelCharacters.lean
+-- (labelChar_X_sub_C, IsLabel.exists_eq_prod_of_splits,
+-- rankPart_labelChar, skew_greenTau_labelChar_eq_zero,
+-- rankInner_labelChar_mul_constOne, rankInner_labelChar,
+-- IsLabel.isIrrChar_labelChar, skew_detChar_labelChar_eq_zero).
+-- Not stated: IsLabel.induction_irreducible_mul (an induction principle on
+-- labels, a proof device).
+-- Encoding as in GRH.LocalGL.Green. The source's labelIdem uses
+-- faithfulChar k, a character of an algebraic closure chosen by
+-- Classical.epsilon; here the closure and the character are a parameter
+-- (E, T) with IsFaithfulMulChar(E, T), and a family of finite fields k_w
+-- carries a family (E_w, T_w). The group algebra ℂ[GLₙ(k)] is as in
+-- GRH.LocalGL.GroupChars. Polynomial.scaleRoots c a, whose roots are a
+-- times those of c, is polyScaleRoots: coefficient cᵢ a^(deg c − i).
+-- Part of the GRH blueprint (layer 4, Lib/LocalGL, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.LocalGL.Labels
+import GRH.LocalGL.Green
+
+section Labels
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Definitions
+-- GLₙ(k) as a group record.
+def glGroup (K n : Set) : Set := generalLinearGroup(K, n)
+
+-- Polynomial.scaleRoots c a: the coefficient of Xⁱ is cᵢ a^(deg c − i)
+-- (LabelIdempotents.lean, scaleRootsEquiv a).
+def polyScaleRoots (K c a : Set) : Set :=
+  { (m, call2(Ring.mul(K), c(m), Ring.pow(K, a, sub(polyNatDegree(K, c), m(0))))) |
+    m ∈ domain(c) }
+
+-- The map c ↦ c^σ of polynomials along the structure map k → K.
+def polyToExtension (E c : Set) : Set :=
+  polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(c)
+
+-- X − a.
+def linearLabel (K a : Set) : Set := polyXSubC(K, a)
+
+-- FrobeniusOrbits.lean, reflectionSum χ l: Σ χ(det h)⁻¹ h over the
+-- invertible h = 1 + u lᵀ.
+predicate IsReflectionShape (K n l h : Set) :=
+  ∃ u ∈ functionSpace(n, Ring.carrier(K)),
+    h = matAdd(K, n, n, matOne(K, n), vecMulVec(K, n, n, u, l))
+
+def reflectionValue (K n χ l h : Set) : Set :=
+  ⋃({ c ∈ complexCarrier |
+    (IsReflectionShape(K, n, l, h) ∧
+      c = mulCharInverse(K, complexRing, χ)(matDet(K, n, h))) ∨
+    (¬IsReflectionShape(K, n, l, h) ∧ c = complexZero) })
+
+def reflectionSum (K n χ l : Set) : Set :=
+  { (h, reflectionValue(K, n, χ, l, h)) | h ∈ invertibleMatrices(K, n) }
+
+-- FrobeniusOrbits.lean, labelIdem n c: for a label c of degree n,
+-- e_c = Σ (Ξ_c(1)/|G|) conj Ξ_c(g) g in ℂ[G], G = GLₙ(k); zero otherwise.
+def labelIdemTerms (E T n c : Set) : Set :=
+  { (g, ℂ[complexDiv(labelChar(E, T, c)((n, matOne(Algebra.base(E), n))),
+      csLGNat(cardinality(invertibleMatrices(Algebra.base(E), n)))) *
+      complexConj(labelChar(E, T, c)((n, g)))]) |
+    g ∈ invertibleMatrices(Algebra.base(E), n) }
+
+def labelIdemValue (E T n c : Set) : Set :=
+  ⋃({ e ∈ 𝒫(invertibleMatrices(Algebra.base(E), n) × complexCarrier) |
+    (IsLabel(Algebra.base(E), n, c) ∧ e = labelIdemTerms(E, T, n, c)) ∨
+    (¬IsLabel(Algebra.base(E), n, c) ∧ e = groupAlgZero(glGroup(Algebra.base(E), n))) })
+
+def labelIdem (E T n c : Set) : Set := labelIdemValue(E, T, n, c)
+
+-- The family c ↦ e_c over all polynomials.
+def labelIdems (E T n : Set) : Set :=
+  { (c, labelIdem(E, T, n, c)) | c ∈ uniPolys(Algebra.base(E)) }
+
+-- LabelIdempotents.lean, tupleIdem n c: ⊗_w e_{c_w} in ℂ[Π_w GLₙ(k_w)],
+-- for fields k_w = Algebra.base(Ef(w)) with characters Tf(w).
+def glFamily (I Ef n : Set) : Set := { (w, glGroup(Algebra.base(Ef(w)), n)) | w ∈ I }
+
+def tupleIdemFactors (I Ef Tf n c : Set) : Set :=
+  { (w, labelIdem(Ef(w), Tf(w), n, c(w))) | w ∈ I }
+
+def tupleIdem (I Ef Tf n c : Set) : Set :=
+  piTensorElem(I, glFamily(I, Ef, n), tupleIdemFactors(I, Ef, Tf, n, c))
+
+-- The tuples (c_w) of polynomials, c_w over k_w.
+def polyCarriers (I Ef : Set) : Set := { uniPolys(Algebra.base(Ef(w))) | w ∈ I }
+
+def polyTuples (I Ef : Set) : Set :=
+  { c ∈ functionSpace(I, ⋃(polyCarriers(I, Ef))) | ∀ w ∈ I, c(w) ∈ uniPolys(Algebra.base(Ef(w))) }
+
+def tupleIdems (I Ef Tf n : Set) : Set :=
+  { (c, tupleIdem(I, Ef, Tf, n, c)) | c ∈ polyTuples(I, Ef) }
+
+-- Section: Labels
+-- IsLabel.map: a label over k stays a label over K.
+theorem IsLabel.map (E r c : Set)
+  requires closure : FiniteBaseClosure(E)
+  requires label : IsLabel(Algebra.base(E), r, c)
+  shows IsLabel(Algebra.ring(E), r, polyToExtension(E, c))
+proof
+  sorry
+
+-- IsLabel.scaleRoots: scaling the roots by a unit keeps a label.
+theorem IsLabel.scaleRoots (K r c a : Set)
+  requires field : Field(K)
+  requires label : IsLabel(K, r, c)
+  requires unit : a ∈ ringUnits(K)
+  shows IsLabel(K, r, polyScaleRoots(K, c, a))
+proof
+  sorry
+
+-- frobenius_conj_pow_injOn: for q ≡ 1 mod 9, r = 3^(e+1), ξ a primitive
+-- (q^r − 1)-th root of unity and l prime, the q^i-th powers of ξ^(l^a),
+-- 0 ≤ i < r, are distinct.
+theorem frobeniusPow.inj_on_prime_power (E ξ e l a : Set)
+  requires extension : FieldExtension(E)
+  requires finite : FiniteField(Algebra.base(E))
+  requires he : e ∈ ℕ
+  requires hl : l ∈ ℕ
+  requires ha : a ∈ ℕ
+  requires nine : 9 ∣ sub(fieldOrder(Algebra.base(E)), 1)
+  requires primitive : IsPrimitiveRoot(Algebra.ring(E), ξ,
+    sub(pow(fieldOrder(Algebra.base(E)), pow(3, succ(e))), 1))
+  requires prime : Prime(l)
+  shows ∀ i ∈ pow(3, succ(e)), ∀ j ∈ pow(3, succ(e)),
+    frobeniusPow(E, Ring.pow(Algebra.ring(E), ξ, pow(l, a)), i) =
+      frobeniusPow(E, Ring.pow(Algebra.ring(E), ξ, pow(l, a)), j) → i = j
+proof
+  sorry
+
+-- Section: Values of Ξ_c
+-- labelChar_degree_bounds: for a label c of degree n, d = Ξ_c(1) has
+-- re d ≥ 0 and |d|²/|GLₙ(k)| ≥ (1 − n/q)/qⁿ.
+theorem labelChar.degree_bounds (E T n c : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires natural : n ∈ ℕ
+  requires label : IsLabel(Algebra.base(E), n, c)
+  shows (0:R) ≤ complexRe(labelChar(E, T, c)((n, matOne(Algebra.base(E), n)))) ∧
+    R[(realOne - realNat(n) / realNat(fieldOrder(Algebra.base(E)))) /
+        realNat(pow(fieldOrder(Algebra.base(E)), n))] ≤
+      R[complexAbs(labelChar(E, T, c)((n, matOne(Algebra.base(E), n)))) *
+        complexAbs(labelChar(E, T, c)((n, matOne(Algebra.base(E), n)))) /
+        realNat(cardinality(invertibleMatrices(Algebra.base(E), n)))]
+proof
+  sorry
+
+-- labelChar_mul_det: Ξ_c(g) χ(det g) = Ξ_{c′}(g) on GLₙ(k), the roots of
+-- c′ being x_χ times those of c.
+theorem labelChar.mul_det (E T r c χ n g : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires label : IsLabel(Algebra.base(E), r, c)
+  requires hχ : MulChar(Algebra.base(E), complexRing, χ)
+  requires natural : n ∈ ℕ
+  requires hg : g ∈ invertibleMatrices(Algebra.base(E), n)
+  shows ℂ[labelChar(E, T, c)((n, g)) * χ(matDet(Algebra.base(E), n, g))] =
+    labelChar(E, T, polyScaleRoots(Algebra.base(E), c, charName(E, T, χ)))((n, g))
+proof
+  sorry
+
+-- labelChar_X_sub_C: Ξ_{X − x_χ} = χ∘det in dimension 1, zero elsewhere.
+theorem labelChar.linear (E T χ : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires hχ : MulChar(Algebra.base(E), complexRing, χ)
+  shows labelChar(E, T, linearLabel(Algebra.base(E), charName(E, T, χ))) =
+    rankPart(Algebra.base(E), (1:N), detChar(Algebra.base(E), χ))
+proof
+  sorry
+
+-- IsLabel.exists_eq_prod_of_splits: a label of degree r split over k is
+-- Π_{i<r} (X − x_{χᵢ}) for characters χᵢ of k.
+def namedLinearFactors (E T r χ : Set) : Set :=
+  { (i, linearLabel(Algebra.base(E), charName(E, T, χ(i)))) | i ∈ r }
+
+theorem IsLabel.split_product (E T r c : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires natural : r ∈ ℕ
+  requires label : IsLabel(Algebra.base(E), r, c)
+  requires split : ∀ x ∈ polyAlgebraRootSet(E, c),
+    Ring.pow(Algebra.ring(E), x, fieldOrder(Algebra.base(E))) = x
+  shows ∃ χ ∈ functionSpace(r, mulChars(Algebra.base(E), complexRing)),
+    c = finiteRingProduct(r, uniPolys(Algebra.base(E)),
+      Ring.add(polyRing(Algebra.base(E))), Ring.zero(polyRing(Algebra.base(E))),
+      Ring.neg(polyRing(Algebra.base(E))), Ring.mul(polyRing(Algebra.base(E))),
+      Ring.one(polyRing(Algebra.base(E))), namedLinearFactors(E, T, r, χ))
+proof
+  sorry
+
+-- rankPart_labelChar: Ξ_c is concentrated in dimension deg c.
+theorem labelChar.rankPart (E T r c : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires label : IsLabel(Algebra.base(E), r, c)
+  shows rankPart(Algebra.base(E), r, labelChar(E, T, c)) = labelChar(E, T, c)
+proof
+  sorry
+
+-- skew_greenTau_labelChar_eq_zero: for P an irreducible label of degree d
+-- not dividing c, skew d τ_P Ξ_c = 0.
+theorem skew.greenTau_labelChar (E T r c P d : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires label : IsLabel(Algebra.base(E), r, c)
+  requires irreducible : RingIrreducible(polyRing(Algebra.base(E)), P)
+  requires labelP : IsLabel(Algebra.base(E), d, P)
+  requires coprime : ¬RingDvd(polyRing(Algebra.base(E)), P, c)
+  shows skew(Algebra.base(E), d, greenTau(E, T, P), labelChar(E, T, c)) =
+    hallZero(Algebra.base(E))
+proof
+  sorry
+
+-- skew_detChar_labelChar_eq_zero: if c(x_χ) ≠ 0, skew 1 of χ∘det kills Ξ_c.
+theorem skew.detChar_labelChar (E T r c χ : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires label : IsLabel(Algebra.base(E), r, c)
+  requires hχ : MulChar(Algebra.base(E), complexRing, χ)
+  requires nonroot : polyEval(Algebra.base(E), c, charName(E, T, χ)) ≠ Ring.zero(Algebra.base(E))
+  shows skew(Algebra.base(E), (1:N), rankPart(Algebra.base(E), (1:N),
+    detChar(Algebra.base(E), χ)), labelChar(E, T, c)) = hallZero(Algebra.base(E))
+proof
+  sorry
+
+-- rankInner_labelChar_mul_constOne: if c(1) ≠ 0, ⟨Ξ_c, A ∗ 𝟙⟩_r = ⟨Ξ_c, A⟩_r.
+theorem rankInner.labelChar_mul_constOne (E T r c A : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires label : IsLabel(Algebra.base(E), r, c)
+  requires atOne : polyEval(Algebra.base(E), c, Ring.one(Algebra.base(E))) ≠
+    Ring.zero(Algebra.base(E))
+  requires hA : A ∈ hallFunctions(Algebra.base(E))
+  shows rankInner(Algebra.base(E), r, labelChar(E, T, c),
+    hallMul(Algebra.base(E), A, constOne(Algebra.base(E)))) =
+    rankInner(Algebra.base(E), r, labelChar(E, T, c), A)
+proof
+  sorry
+
+-- rankInner_labelChar (orthonormality, Green): ⟨Ξ_c, Ξ_{c′}⟩_r = [c = c′]
+-- for labels c, c′ of degree r.
+theorem rankInner.labelChar (E T r c c2 : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires label : IsLabel(Algebra.base(E), r, c)
+  requires label2 : IsLabel(Algebra.base(E), r, c2)
+  shows (c = c2 → rankInner(Algebra.base(E), r, labelChar(E, T, c), labelChar(E, T, c2)) =
+      complexOne) ∧
+    (c ≠ c2 → rankInner(Algebra.base(E), r, labelChar(E, T, c), labelChar(E, T, c2)) =
+      complexZero)
+proof
+  sorry
+
+-- IsLabel.isIrrChar_labelChar (Green's theorem): for a label c of degree
+-- n, Ξ_c is an irreducible character of GLₙ(k).
+theorem IsLabel.irreducible_character (E T n c : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires natural : n ∈ ℕ
+  requires label : IsLabel(Algebra.base(E), n, c)
+  shows IsIrrChar(glGroup(Algebra.base(E), n), evalGL(Algebra.base(E), n, labelChar(E, T, c)))
+proof
+  sorry
+
+-- Section: Label idempotents
+-- reflectionSum_mul_labelIdem: if x_χ is not a root of c and l ≠ 0, then
+-- (Σ χ(det h)⁻¹ h) e_c = 0, h running over the invertible 1 + u lᵀ.
+theorem reflectionSum.mul_labelIdem (E T n c χ l : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires natural : n ∈ ℕ
+  requires hc : c ∈ uniPolys(Algebra.base(E))
+  requires hχ : MulChar(Algebra.base(E), complexRing, χ)
+  requires nonroot : polyEval(Algebra.base(E), c, charName(E, T, χ)) ≠ Ring.zero(Algebra.base(E))
+  requires hl : l ∈ functionSpace(n, Ring.carrier(Algebra.base(E)))
+  requires nonzero : l ≠ constantFunction(n, Ring.carrier(Algebra.base(E)),
+    Ring.zero(Algebra.base(E)))
+  shows groupAlgMul(glGroup(Algebra.base(E), n), reflectionSum(Algebra.base(E), n, χ, l),
+    labelIdem(E, T, n, c)) = groupAlgZero(glGroup(Algebra.base(E), n))
+proof
+  sorry
+
+-- Helpers for tupleIdem.sum_central: GLₙ over a finite field is a finite
+-- group, and the families glFamily and tupleIdems applied.
+theorem p2aa.glGroup_finite (K n : Set)
+  requires ff : FiniteField(K)
+  requires natural : n ∈ ℕ
+  shows FiniteGroup(glGroup(K, n))
+proof
+  obtain ⟨field, finiteK⟩ := ff
+  have comm := Field.to_comm_ring with field
+  have nNat := nat.omega.backward with natural
+  have finiteN := Finite.natural at n
+  have group := generalLinearGroup.group at K, n with comm, finiteN
+  have carrier := generalLinearGroup.carrier_eq at K, n with comm, finiteN
+  have sub := invertibleMatrices.subset at K, n with comm, finiteN
+  have nn := Finite.product at n, n with finiteN, finiteN
+  have fs := functionSpace.finite at n × n, Ring.carrier(K) with nn, finiteK
+  unfold matrixSpace at sub
+  have fin := Finite.subset at invertibleMatrices(K, n), functionSpace(n × n, Ring.carrier(K)) with fs, sub
+  unfold glGroup
+  unfold FiniteGroup
+  refine ⟨group, ?_⟩
+  rw carrier
+  exact fin
+
+theorem p2aa.glFamily_apply (I Ef n w : Set)
+  requires hw : w ∈ I
+  shows glFamily(I, Ef, n)(w) = glGroup(Algebra.base(Ef(w)), n)
+proof
+  have shape : ∀ p ∈ glFamily(I, Ef, n), ∃ a ∈ I, ∃ b, p = (a, b) by
+    intros p hp
+    simp [glFamily] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, glGroup(Algebra.base(Ef(k)), n), rfl⟩
+  have total : ∀ a ∈ I, ∃ b, (a, b) ∈ glFamily(I, Ef, n) by
+    intros a aIn
+    refine ⟨glGroup(Algebra.base(Ef(a)), n), ?_⟩
+    simp [glFamily]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ glFamily(I, Ef, n) → (a, c) ∈ glFamily(I, Ef, n) → b = c by
+    intros a b c ab ac
+    simp [glFamily] at ab
+    simp [glFamily] at ac
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨k2, _, acEq⟩ := ac
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨k2a, k2c⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (w, glGroup(Algebra.base(Ef(w)), n)) ∈ glFamily(I, Ef, n) by
+    simp [glFamily]
+  exact p2aa.graph_apply with shape, total, functional, hw, mapped
+
+theorem p2aa.tupleIdems_apply (I Ef Tf n c : Set)
+  requires hc : c ∈ polyTuples(I, Ef)
+  shows tupleIdems(I, Ef, Tf, n)(c) = tupleIdem(I, Ef, Tf, n, c)
+proof
+  have shape : ∀ p ∈ tupleIdems(I, Ef, Tf, n), ∃ a ∈ polyTuples(I, Ef), ∃ b, p = (a, b) by
+    intros p hp
+    simp [tupleIdems] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, tupleIdem(I, Ef, Tf, n, k), rfl⟩
+  have total : ∀ a ∈ polyTuples(I, Ef), ∃ b, (a, b) ∈ tupleIdems(I, Ef, Tf, n) by
+    intros a aIn
+    refine ⟨tupleIdem(I, Ef, Tf, n, a), ?_⟩
+    simp [tupleIdems]
+  have functional : ∀ a, ∀ b, ∀ d, (a, b) ∈ tupleIdems(I, Ef, Tf, n) → (a, d) ∈ tupleIdems(I, Ef, Tf, n) → b = d by
+    intros a b d ab ad
+    simp [tupleIdems] at ab
+    simp [tupleIdems] at ad
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨k2, _, adEq⟩ := ad
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨k2a, k2d⟩ := orderedPair.injective with adEq
+    cc
+  have mapped : (c, tupleIdem(I, Ef, Tf, n, c)) ∈ tupleIdems(I, Ef, Tf, n) by
+    simp [tupleIdems]
+  exact p2aa.graph_apply with shape, total, functional, hc, mapped
+
+-- Helpers for tupleIdem.central and tupleIdem.orthogonal: the families
+-- labelIdems and labelIdemTerms applied, conjugation in GLₙ, and e_c is a
+-- central idempotent (its coefficients are conj Ξ_c, a class function by
+-- labelCharMap.spec, or 0).
+theorem p2aa.labelIdems_apply (E T n c : Set)
+  requires hc : c ∈ uniPolys(Algebra.base(E))
+  shows labelIdems(E, T, n)(c) = labelIdem(E, T, n, c)
+proof
+  have shape : ∀ p ∈ labelIdems(E, T, n), ∃ a ∈ uniPolys(Algebra.base(E)), ∃ b, p = (a, b) by
+    intros p hp
+    simp [labelIdems] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, labelIdem(E, T, n, k), rfl⟩
+  have total : ∀ a ∈ uniPolys(Algebra.base(E)), ∃ b, (a, b) ∈ labelIdems(E, T, n) by
+    intros a aIn
+    refine ⟨labelIdem(E, T, n, a), ?_⟩
+    simp [labelIdems]
+  have functional : ∀ a, ∀ b, ∀ d, (a, b) ∈ labelIdems(E, T, n) → (a, d) ∈ labelIdems(E, T, n) → b = d by
+    intros a b d ab ad
+    simp [labelIdems] at ab
+    simp [labelIdems] at ad
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨k2, _, adEq⟩ := ad
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨k2a, k2d⟩ := orderedPair.injective with adEq
+    cc
+  have mapped : (c, labelIdem(E, T, n, c)) ∈ labelIdems(E, T, n) by
+    simp [labelIdems]
+  exact p2aa.graph_apply with shape, total, functional, hc, mapped
+
+theorem p2aa.labelIdemTerms_apply (E T n c g : Set)
+  requires hg : g ∈ invertibleMatrices(Algebra.base(E), n)
+  shows labelIdemTerms(E, T, n, c)(g) =
+    ℂ[complexDiv(labelChar(E, T, c)((n, matOne(Algebra.base(E), n))),
+      csLGNat(cardinality(invertibleMatrices(Algebra.base(E), n)))) *
+      complexConj(labelChar(E, T, c)((n, g)))]
+proof
+  have shape : ∀ p ∈ labelIdemTerms(E, T, n, c), ∃ a ∈ invertibleMatrices(Algebra.base(E), n), ∃ b, p = (a, b) by
+    intros p hp
+    simp [labelIdemTerms] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, ℂ[complexDiv(labelChar(E, T, c)((n, matOne(Algebra.base(E), n))), csLGNat(cardinality(invertibleMatrices(Algebra.base(E), n)))) * complexConj(labelChar(E, T, c)((n, k)))], rfl⟩
+  have total : ∀ a ∈ invertibleMatrices(Algebra.base(E), n), ∃ b, (a, b) ∈ labelIdemTerms(E, T, n, c) by
+    intros a aIn
+    refine ⟨ℂ[complexDiv(labelChar(E, T, c)((n, matOne(Algebra.base(E), n))), csLGNat(cardinality(invertibleMatrices(Algebra.base(E), n)))) * complexConj(labelChar(E, T, c)((n, a)))], ?_⟩
+    simp [labelIdemTerms]
+  have functional : ∀ a, ∀ b, ∀ d, (a, b) ∈ labelIdemTerms(E, T, n, c) → (a, d) ∈ labelIdemTerms(E, T, n, c) → b = d by
+    intros a b d ab ad
+    simp [labelIdemTerms] at ab
+    simp [labelIdemTerms] at ad
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨k2, _, adEq⟩ := ad
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨k2a, k2d⟩ := orderedPair.injective with adEq
+    cc
+  have mapped : (g, ℂ[complexDiv(labelChar(E, T, c)((n, matOne(Algebra.base(E), n))), csLGNat(cardinality(invertibleMatrices(Algebra.base(E), n)))) * complexConj(labelChar(E, T, c)((n, g)))]) ∈ labelIdemTerms(E, T, n, c) by
+    simp [labelIdemTerms]
+  exact p2aa.graph_apply with shape, total, functional, hg, mapped
+
+-- x g x⁻¹ in GLₙ(K) is the matrix conjugate.
+theorem p2aa.gl_conj (K n x g : Set)
+  requires comm : CommRing(K)
+  requires finiteN : Finite(n)
+  requires hx : x ∈ invertibleMatrices(K, n)
+  requires hg : g ∈ invertibleMatrices(K, n)
+  shows Group.mul(glGroup(K, n))(Group.mul(glGroup(K, n))(x, g), Group.inv(glGroup(K, n))(x)) =
+    matConj(K, n, x, g)
+proof
+  have xg := invertibleMatrices.mul_mem at K, n, x, g with comm, finiteN, hx, hg
+  have inverses : ∀ A ∈ invertibleMatrices(K, n), matInverse(K, n, A) ∈ invertibleMatrices(K, n)
+    intros A hA
+    exact invertibleMatrices.inverse_mem at K, n, A with comm, finiteN, hA
+  have xi := inverses with x, hx
+  have invEq : Group.inv(generalLinearGroup(K, n)) = matInverseMap(K, n)
+    simp [generalLinearGroup, Group.mk.inv]
+  have iv := matInverseMap.graph_apply at K, n, x with inverses, hx
+  unfold glGroup
+  rw [invEq, iv, (generalLinearGroup.mul at K, n, x, g with comm, finiteN, hx, hg), (generalLinearGroup.mul at K, n, matMul(K, n, n, n, x, g), matInverse(K, n, x) with comm, finiteN, xg, xi)]
+  unfold matConj
+  rfl
+
+-- The zero of ℂ[G] is the function g ↦ 0.
+theorem p2aa.algZero_laws (G : Set)
+  shows FunctionBetween(groupAlgZero(G), Group.carrier(G), complexCarrier) ∧
+    ∀ g ∈ Group.carrier(G), groupAlgZero(G)(g) = complexZero
+proof
+  have zIn : complexZero ∈ complexCarrier by typecheck
+  have relation : RelationBetween(groupAlgZero(G), Group.carrier(G), complexCarrier)
+    unfold RelationBetween
+    unfold Subset
+    intros p hp
+    unfold groupAlgZero at hp
+    obtain ⟨_, a, ha, b, hb, eq⟩ := product.membership.forward with hp
+    have b0 := singleton.membership.forward with hb
+    rw [eq, b0]
+    exact product.pair with ha, zIn
+  have functional : Functional(groupAlgZero(G))
+    unfold Functional
+    intros x y xy z xz
+    unfold relates at xy
+    unfold relates at xz
+    unfold groupAlgZero at xy
+    unfold groupAlgZero at xz
+    obtain ⟨_, a1, _, b1, hb1, e1⟩ := product.membership.forward with xy
+    obtain ⟨_, a2, _, b2, hb2, e2⟩ := product.membership.forward with xz
+    obtain ⟨_, yb⟩ := orderedPair.injective with e1
+    obtain ⟨_, zb⟩ := orderedPair.injective with e2
+    have z1 := singleton.membership.forward with hb1
+    have z2 := singleton.membership.forward with hb2
+    cc
+  have total : ∀ a ∈ Group.carrier(G), ∃ b ∈ complexCarrier, relates(groupAlgZero(G), a, b)
+    intros a aIn
+    refine ⟨complexZero, zIn, ?_⟩
+    unfold relates
+    unfold groupAlgZero
+    exact product.pair with aIn, (singleton.self at complexZero)
+  have fn : FunctionBetween(groupAlgZero(G), Group.carrier(G), complexCarrier)
+    refine ⟨relation, functional, total⟩
+  refine ⟨fn, ?_⟩
+  intros g hg
+  exact p2aa.algZero_apply at G, g with hg
+
+-- Helpers for labelIdem.orthogonal: e_c is 0 when c is not a label, and
+-- e_c is a complex function on GLₙ(k).
+theorem p2ac.labelIdem_zero (E T n c : Set)
+  requires finite : FiniteField(Algebra.base(E))
+  requires natural : n ∈ ℕ
+  requires notLabel : ¬IsLabel(Algebra.base(E), n, c)
+  shows labelIdem(E, T, n, c) = groupAlgZero(glGroup(Algebra.base(E), n))
+proof
+  have finite0 := finite
+  obtain ⟨field, _⟩ := finite0
+  have comm := Field.to_comm_ring with field
+  have finiteN := Finite.natural at n
+  have carrierEq := generalLinearGroup.carrier_eq at Algebra.base(E), n with comm, finiteN
+  have zeroSub : groupAlgZero(glGroup(Algebra.base(E), n)) ∈ 𝒫(invertibleMatrices(Algebra.base(E), n) × complexCarrier)
+    apply powerset.membership_iff.backward
+    intros p hp
+    unfold groupAlgZero at hp
+    obtain ⟨_, a, ha, b, hb, eq⟩ := product.membership.forward with hp
+    have b0 := singleton.membership.forward with hb
+    unfold glGroup at ha
+    rw carrierEq at ha
+    have zIn : complexZero ∈ complexCarrier by typecheck
+    rw [eq, b0]
+    exact product.pair with ha, zIn
+  unfold labelIdem
+  unfold labelIdemValue
+  apply p2aa.union_of_unique
+  . refine ⟨zeroSub, ?_⟩
+    right
+    exact ⟨notLabel, rfl⟩
+  . intros e he
+    obtain ⟨_, alternatives⟩ := he
+    rcases alternatives with ⟨isLabel, _⟩ | ⟨_, eq⟩
+    . exfalso
+      exact notLabel with isLabel
+    . exact eq
+
+theorem p2ac.labelIdem_function (E T n c : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires natural : n ∈ ℕ
+  requires hc : c ∈ uniPolys(Algebra.base(E))
+  shows labelIdem(E, T, n, c) ∈ groupFunctions(glGroup(Algebra.base(E), n))
+proof
+  have finite0 := finite
+  obtain ⟨field, _⟩ := finite0
+  have comm := Field.to_comm_ring with field
+  have nNat := nat.omega.backward with natural
+  have finiteN := Finite.natural at n
+  have carrierEq := generalLinearGroup.carrier_eq at Algebra.base(E), n with comm, finiteN
+  by_cases label : IsLabel(Algebra.base(E), n, c)
+  . obtain ⟨laws, _⟩ := labelCharMap.spec at E, T with faithful, finite
+    obtain ⟨xiF, _⟩ := laws
+    have xiFn := functionSpace.mem_iff.forward with xiF
+    have hallIn := FunctionBetween.apply_closed with xiFn, hc
+    obtain ⟨xiCF, _⟩ := hallFunctions.membership.forward with hallIn
+    have xiC := functionSpace.mem_iff.forward with xiCF
+    have gM := invertibleMatrices.subset at Algebra.base(E), n with comm, finiteN
+    have pairIn : ∀ M ∈ matrixSpace(Algebra.base(E), n, n), (n, M) ∈ squareMatrixPairs(Algebra.base(E))
+      intros M hM
+      unfold squareMatrixPairs
+      apply union.membership.backward
+      refine ⟨{n} × matrixSpace(Algebra.base(E), n, n), ?_, ?_⟩
+      . simp [squareMatrixFamily]
+      . exact product.pair with (singleton.self at n), hM
+    have oneM := matOne.mem_of at Algebra.base(E), n with comm
+    have v1 := FunctionBetween.apply_closed with xiC, (pairIn with matOne(Algebra.base(E), n), oneM)
+    have valueIn : ∀ k ∈ invertibleMatrices(Algebra.base(E), n), ℂ[complexDiv(labelCharMap(E, T)(c)((n, matOne(Algebra.base(E), n))), csLGNat(cardinality(invertibleMatrices(Algebra.base(E), n)))) * complexConj(labelCharMap(E, T)(c)((n, k)))] ∈ complexCarrier
+      intros k kIn
+      have v2 := FunctionBetween.apply_closed with xiC, (pairIn with k, (gM with k, kIn))
+      unfold csLGNat
+      have nIn : complexOfReal(realNat(cardinality(invertibleMatrices(Algebra.base(E), n)))) ∈ ℂ by typecheck
+      have iIn := complexInv.member at complexOfReal(realNat(cardinality(invertibleMatrices(Algebra.base(E), n)))) with nIn
+      unfold complexDiv
+      typecheck
+    have termsSub : labelIdemTerms(E, T, n, c) ∈ 𝒫(invertibleMatrices(Algebra.base(E), n) × complexCarrier)
+      apply powerset.membership_iff.backward
+      intros p hp
+      simp [labelIdemTerms] at hp
+      obtain ⟨k, kIn, eq⟩ := hp
+      rw ← eq
+      unfold labelChar
+      exact product.pair with kIn, (valueIn with k, kIn)
+    have same : labelIdem(E, T, n, c) = labelIdemTerms(E, T, n, c)
+      unfold labelIdem
+      unfold labelIdemValue
+      apply p2aa.union_of_unique
+      . refine ⟨termsSub, ?_⟩
+        left
+        exact ⟨label, rfl⟩
+      . intros e he
+        obtain ⟨_, alternatives⟩ := he
+        rcases alternatives with ⟨_, eq⟩ | ⟨notLabel, _⟩
+        . exact eq
+        . exfalso
+          exact notLabel with label
+    rw same
+    have relation : RelationBetween(labelIdemTerms(E, T, n, c), Group.carrier(glGroup(Algebra.base(E), n)), complexCarrier)
+      unfold RelationBetween
+      unfold glGroup
+      rw carrierEq
+      exact powerset.membership_iff.forward with termsSub
+    have functional : Functional(labelIdemTerms(E, T, n, c))
+      unfold Functional
+      intros x y xy z xz
+      unfold relates at xy
+      unfold relates at xz
+      simp [labelIdemTerms] at xy
+      simp [labelIdemTerms] at xz
+      obtain ⟨k, _, xyEq⟩ := xy
+      obtain ⟨l, _, xzEq⟩ := xz
+      obtain ⟨kx, ky⟩ := orderedPair.injective with xyEq
+      obtain ⟨lx, lz⟩ := orderedPair.injective with xzEq
+      cc
+    have total : ∀ a ∈ Group.carrier(glGroup(Algebra.base(E), n)), ∃ b ∈ complexCarrier, relates(labelIdemTerms(E, T, n, c), a, b)
+      intros a aIn
+      unfold glGroup at aIn
+      rw carrierEq at aIn
+      refine ⟨ℂ[complexDiv(labelCharMap(E, T)(c)((n, matOne(Algebra.base(E), n))), csLGNat(cardinality(invertibleMatrices(Algebra.base(E), n)))) * complexConj(labelCharMap(E, T)(c)((n, a)))], (valueIn with a, aIn), ?_⟩
+      unfold relates
+      simp [labelIdemTerms, labelChar]
+    have fn : FunctionBetween(labelIdemTerms(E, T, n, c), Group.carrier(glGroup(Algebra.base(E), n)), complexCarrier)
+      refine ⟨relation, functional, total⟩
+    unfold groupFunctions
+    exact functionSpace.mem_iff.backward with fn
+  . rw (p2ac.labelIdem_zero at E, T, n, c with finite, natural, label)
+    obtain ⟨zeroFn, _⟩ := p2aa.algZero_laws at glGroup(Algebra.base(E), n)
+    unfold groupFunctions
+    exact functionSpace.mem_iff.backward with zeroFn
+
+-- labelIdem_orthogonal: the e_c are orthogonal idempotents of ℂ[GLₙ(k)].
+theorem labelIdem.orthogonal (E T n : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires natural : n ∈ ℕ
+  shows OrthogonalIdempotents(glGroup(Algebra.base(E), n), uniPolys(Algebra.base(E)),
+    labelIdems(E, T, n))
+proof
+  have finG := p2aa.glGroup_finite at Algebra.base(E), n with finite, natural
+  obtain ⟨group, finiteA⟩ := finG
+  obtain ⟨zeroFn, zeroValues⟩ := p2aa.algZero_laws at glGroup(Algebra.base(E), n)
+  have zeroIn : groupAlgZero(glGroup(Algebra.base(E), n)) ∈ groupFunctions(glGroup(Algebra.base(E), n))
+    unfold groupFunctions
+    exact functionSpace.mem_iff.backward with zeroFn
+  -- a product with a zero factor is zero
+  have zeroLeft : ∀ w ∈ groupFunctions(glGroup(Algebra.base(E), n)),
+      groupAlgMul(glGroup(Algebra.base(E), n), groupAlgZero(glGroup(Algebra.base(E), n)), w) =
+        groupAlgZero(glGroup(Algebra.base(E), n))
+    intros w hw
+    obtain ⟨mulIn, _⟩ := p2aa.algMul_laws at glGroup(Algebra.base(E), n),
+      groupAlgZero(glGroup(Algebra.base(E), n)), w with group, finiteA, zeroIn, hw
+    unfold groupFunctions at mulIn
+    have mulFn := functionSpace.mem_iff.forward with mulIn
+    apply FunctionBetween.ext with mulFn, zeroFn
+    intros g hg
+    rw (zeroValues with g, hg)
+    exact p2aa.algMul_zero_left at glGroup(Algebra.base(E), n),
+      groupAlgZero(glGroup(Algebra.base(E), n)), w, g with group, finiteA, hw, zeroValues, hg
+  have zeroRight : ∀ w ∈ groupFunctions(glGroup(Algebra.base(E), n)),
+      groupAlgMul(glGroup(Algebra.base(E), n), w, groupAlgZero(glGroup(Algebra.base(E), n))) =
+        groupAlgZero(glGroup(Algebra.base(E), n))
+    intros w hw
+    obtain ⟨mulIn, _⟩ := p2aa.algMul_laws at glGroup(Algebra.base(E), n), w,
+      groupAlgZero(glGroup(Algebra.base(E), n)) with group, finiteA, hw, zeroIn
+    unfold groupFunctions at mulIn
+    have mulFn := functionSpace.mem_iff.forward with mulIn
+    apply FunctionBetween.ext with mulFn, zeroFn
+    intros g hg
+    rw (zeroValues with g, hg)
+    exact p2aa.algMul_zero_right at glGroup(Algebra.base(E), n), w,
+      groupAlgZero(glGroup(Algebra.base(E), n)), g with group, finiteA, hw, zeroValues, hg
+  refine ⟨?_, ?_⟩
+  . intros c hc
+    rw (p2aa.labelIdems_apply at E, T, n, c with hc)
+    have fnC := p2ac.labelIdem_function at E, T, n, c with faithful, finite, natural, hc
+    refine ⟨fnC, ?_⟩
+    by_cases label : IsLabel(Algebra.base(E), n, c)
+    . -- e_c² = e_c for a label c (Green's theorem: Ξ_c is irreducible)
+      sorry
+    . rw (p2ac.labelIdem_zero at E, T, n, c with finite, natural, label)
+      exact zeroLeft with groupAlgZero(glGroup(Algebra.base(E), n)), zeroIn
+  . intros c hc d hd ne
+    rw [(p2aa.labelIdems_apply at E, T, n, c with hc), (p2aa.labelIdems_apply at E, T, n, d with hd)]
+    have fnC := p2ac.labelIdem_function at E, T, n, c with faithful, finite, natural, hc
+    have fnD := p2ac.labelIdem_function at E, T, n, d with faithful, finite, natural, hd
+    by_cases labelC : IsLabel(Algebra.base(E), n, c)
+    . by_cases labelD : IsLabel(Algebra.base(E), n, d)
+      . -- e_c e_d = 0 for distinct labels c, d (Green's theorem and the
+        -- orthonormality of the Ξ_c)
+        sorry
+      . rw (p2ac.labelIdem_zero at E, T, n, d with finite, natural, labelD)
+        exact zeroRight with labelIdem(E, T, n, c), fnC
+    . rw (p2ac.labelIdem_zero at E, T, n, c with finite, natural, labelC)
+      exact zeroLeft with labelIdem(E, T, n, d), fnD
+
+-- e_c is a central idempotent of ℂ[GLₙ(k)] (isCentralProj_tupleIdem,
+-- factorwise: labelIdem_orthogonal.1 and the class-function property).
+theorem p2aa.labelIdem_central (E T n c : Set)
+  requires faithful : IsFaithfulMulChar(E, T)
+  requires finite : FiniteField(Algebra.base(E))
+  requires natural : n ∈ ℕ
+  requires hc : c ∈ uniPolys(Algebra.base(E))
+  shows IsCentralProj(glGroup(Algebra.base(E), n), labelIdem(E, T, n, c))
+proof
+  have finite0 := finite
+  obtain ⟨field, _⟩ := finite0
+  have comm := Field.to_comm_ring with field
+  have nNat := nat.omega.backward with natural
+  have finiteN := Finite.natural at n
+  have carrierEq := generalLinearGroup.carrier_eq at Algebra.base(E), n with comm, finiteN
+  obtain ⟨idem, _⟩ := labelIdem.orthogonal at E, T, n with faithful, finite, natural
+  obtain ⟨fn, square⟩ := idem with c, hc
+  rw (p2aa.labelIdems_apply at E, T, n, c with hc) at fn
+  rw (p2aa.labelIdems_apply at E, T, n, c with hc) at square
+  obtain ⟨laws, _⟩ := labelCharMap.spec at E, T with faithful, finite
+  obtain ⟨xiF, _⟩ := laws
+  have xiFn := functionSpace.mem_iff.forward with xiF
+  have hallIn := FunctionBetween.apply_closed with xiFn, hc
+  obtain ⟨_, invariant⟩ := hallFunctions.membership.forward with hallIn
+  unfold IsCentralProj
+  refine ⟨?_, square⟩
+  unfold IsClassFunction
+  refine ⟨fn, ?_⟩
+  intros g hg x hx
+  have hg0 := hg
+  have hx0 := hx
+  unfold glGroup at hg0
+  unfold glGroup at hx0
+  rw carrierEq at hg0
+  rw carrierEq at hx0
+  have conjEq := p2aa.gl_conj at Algebra.base(E), n, x, g with comm, finiteN, hx0, hg0
+  have conjIn : matConj(Algebra.base(E), n, x, g) ∈ invertibleMatrices(Algebra.base(E), n)
+    rw ← conjEq
+    unfold glGroup
+    rw ← carrierEq
+    unfold glGroup at hg
+    unfold glGroup at hx
+    have group := generalLinearGroup.group at Algebra.base(E), n with comm, finiteN
+    typecheck
+  rw conjEq
+  by_cases label : IsLabel(Algebra.base(E), n, c)
+  . have same : labelIdem(E, T, n, c) = labelIdemTerms(E, T, n, c)
+      obtain ⟨xiCF, _⟩ := hallFunctions.membership.forward with hallIn
+      have xiC := functionSpace.mem_iff.forward with xiCF
+      have gM := invertibleMatrices.subset at Algebra.base(E), n with comm, finiteN
+      have pairIn : ∀ M ∈ matrixSpace(Algebra.base(E), n, n), (n, M) ∈ squareMatrixPairs(Algebra.base(E))
+        intros M hM
+        unfold squareMatrixPairs
+        apply union.membership.backward
+        refine ⟨{n} × matrixSpace(Algebra.base(E), n, n), ?_, ?_⟩
+        . simp [squareMatrixFamily]
+        . exact product.pair with (singleton.self at n), hM
+      have oneM := matOne.mem_of at Algebra.base(E), n with comm
+      have v1 := FunctionBetween.apply_closed with xiC, (pairIn with matOne(Algebra.base(E), n), oneM)
+      have termsSub : labelIdemTerms(E, T, n, c) ∈ 𝒫(invertibleMatrices(Algebra.base(E), n) × complexCarrier)
+        apply powerset.membership_iff.backward
+        intros p hp
+        simp [labelIdemTerms] at hp
+        obtain ⟨k, kIn, eq⟩ := hp
+        rw ← eq
+        have v2 := FunctionBetween.apply_closed with xiC, (pairIn with k, (gM with k, kIn))
+        have vIn : ℂ[complexDiv(labelCharMap(E, T)(c)((n, matOne(Algebra.base(E), n))), csLGNat(cardinality(invertibleMatrices(Algebra.base(E), n)))) * complexConj(labelCharMap(E, T)(c)((n, k)))] ∈ complexCarrier
+          unfold csLGNat
+          have nIn : complexOfReal(realNat(cardinality(invertibleMatrices(Algebra.base(E), n)))) ∈ ℂ by typecheck
+          have iIn := complexInv.member at complexOfReal(realNat(cardinality(invertibleMatrices(Algebra.base(E), n)))) with nIn
+          unfold complexDiv
+          typecheck
+        unfold labelChar
+        exact product.pair with kIn, vIn
+      unfold labelIdem
+      unfold labelIdemValue
+      apply p2aa.union_of_unique
+      . refine ⟨termsSub, ?_⟩
+        left
+        exact ⟨label, rfl⟩
+      . intros e he
+        obtain ⟨_, alternatives⟩ := he
+        rcases alternatives with ⟨_, eq⟩ | ⟨notLabel, _⟩
+        . exact eq
+        . exfalso
+          exact notLabel with label
+    rw [same, (p2aa.labelIdemTerms_apply at E, T, n, c, matConj(Algebra.base(E), n, x, g) with conjIn), (p2aa.labelIdemTerms_apply at E, T, n, c, g with hg0)]
+    have gM := invertibleMatrices.subset at Algebra.base(E), n with comm, finiteN
+    have inv := invariant with n, natural, g, (gM with g, hg0), x, hx0
+    unfold labelChar
+    rw inv
+  . have same : labelIdem(E, T, n, c) = groupAlgZero(glGroup(Algebra.base(E), n))
+      have zeroSub : groupAlgZero(glGroup(Algebra.base(E), n)) ∈ 𝒫(invertibleMatrices(Algebra.base(E), n) × complexCarrier)
+        apply powerset.membership_iff.backward
+        intros p hp
+        unfold groupAlgZero at hp
+        obtain ⟨_, a, ha, b, hb, eq⟩ := product.membership.forward with hp
+        have b0 := singleton.membership.forward with hb
+        unfold glGroup at ha
+        rw carrierEq at ha
+        have zIn : complexZero ∈ complexCarrier by typecheck
+        rw [eq, b0]
+        exact product.pair with ha, zIn
+      unfold labelIdem
+      unfold labelIdemValue
+      apply p2aa.union_of_unique
+      . refine ⟨zeroSub, ?_⟩
+        right
+        exact ⟨label, rfl⟩
+      . intros e he
+        obtain ⟨_, alternatives⟩ := he
+        rcases alternatives with ⟨isLabel, _⟩ | ⟨_, eq⟩
+        . exfalso
+          exact label with isLabel
+        . exact eq
+    rw same
+    have hc1 : matConj(Algebra.base(E), n, x, g) ∈ Group.carrier(glGroup(Algebra.base(E), n))
+      unfold glGroup
+      rw carrierEq
+      exact conjIn
+    rw [(p2aa.algZero_apply at glGroup(Algebra.base(E), n), matConj(Algebra.base(E), n, x, g) with hc1), (p2aa.algZero_apply at glGroup(Algebra.base(E), n), g with hg)]
+
+theorem p2aa.tupleFactors_apply (I Ef Tf n c w : Set)
+  requires hw : w ∈ I
+  shows tupleIdemFactors(I, Ef, Tf, n, c)(w) = labelIdem(Ef(w), Tf(w), n, c(w))
+proof
+  have shape : ∀ p ∈ tupleIdemFactors(I, Ef, Tf, n, c), ∃ a ∈ I, ∃ b, p = (a, b) by
+    intros p hp
+    simp [tupleIdemFactors] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, labelIdem(Ef(k), Tf(k), n, c(k)), rfl⟩
+  have total : ∀ a ∈ I, ∃ b, (a, b) ∈ tupleIdemFactors(I, Ef, Tf, n, c) by
+    intros a aIn
+    refine ⟨labelIdem(Ef(a), Tf(a), n, c(a)), ?_⟩
+    simp [tupleIdemFactors]
+  have functional : ∀ a, ∀ b, ∀ d, (a, b) ∈ tupleIdemFactors(I, Ef, Tf, n, c) → (a, d) ∈ tupleIdemFactors(I, Ef, Tf, n, c) → b = d by
+    intros a b d ab ad
+    simp [tupleIdemFactors] at ab
+    simp [tupleIdemFactors] at ad
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨k2, _, adEq⟩ := ad
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨k2a, k2d⟩ := orderedPair.injective with adEq
+    cc
+  have mapped : (w, labelIdem(Ef(w), Tf(w), n, c(w))) ∈ tupleIdemFactors(I, Ef, Tf, n, c) by
+    simp [tupleIdemFactors]
+  exact p2aa.graph_apply with shape, total, functional, hw, mapped
+
+-- isCentralProj_tupleIdem and tupleIdem_orthogonal: ⊗_w e_{c_w} is a
+-- central idempotent, and these elements are orthogonal.
+predicate FaithfulFamily (I Ef Tf : Set) :=
+  Finite(I) ∧ ∀ w ∈ I, IsFaithfulMulChar(Ef(w), Tf(w)) ∧ FiniteField(Algebra.base(Ef(w)))
+
+theorem tupleIdem.central (I Ef Tf n c : Set)
+  requires family : FaithfulFamily(I, Ef, Tf)
+  requires natural : n ∈ ℕ
+  requires hc : c ∈ polyTuples(I, Ef)
+  shows IsCentralProj(piFamilyGroup(I, glFamily(I, Ef, n)), tupleIdem(I, Ef, Tf, n, c))
+proof
+  have family0 := family
+  obtain ⟨finiteI, fields⟩ := family0
+  have groups : ∀ w ∈ I, FiniteGroup(glFamily(I, Ef, n)(w))
+    intros w hw
+    rw (p2aa.glFamily_apply at I, Ef, n, w with hw)
+    obtain ⟨_, ff⟩ := fields with w, hw
+    exact p2aa.glGroup_finite at Algebra.base(Ef(w)), n with ff, natural
+  obtain ⟨_, cw⟩ := polyTuples.membership.forward with hc
+  have central : ∀ w ∈ I, IsCentralProj(glFamily(I, Ef, n)(w), tupleIdemFactors(I, Ef, Tf, n, c)(w))
+    intros w hw
+    rw [(p2aa.glFamily_apply at I, Ef, n, w with hw), (p2aa.tupleFactors_apply at I, Ef, Tf, n, c, w with hw)]
+    obtain ⟨faithful, ff⟩ := fields with w, hw
+    exact p2aa.labelIdem_central at Ef(w), Tf(w), n, c(w) with faithful, ff, natural, (cw with w, hw)
+  unfold tupleIdem
+  exact piTensorElem.central at I, glFamily(I, Ef, n), tupleIdemFactors(I, Ef, Tf, n, c) with finiteI, groups, central
+
+theorem tupleIdem.orthogonal (I Ef Tf n : Set)
+  requires family : FaithfulFamily(I, Ef, Tf)
+  requires natural : n ∈ ℕ
+  shows OrthogonalIdempotents(piFamilyGroup(I, glFamily(I, Ef, n)), polyTuples(I, Ef),
+    tupleIdems(I, Ef, Tf, n))
+proof
+  have ring := p2aa.complexIsCommRing
+  have family0 := family
+  obtain ⟨finiteI, fields⟩ := family0
+  have groups : ∀ w ∈ I, FiniteGroup(glFamily(I, Ef, n)(w))
+    intros w hw
+    rw (p2aa.glFamily_apply at I, Ef, n, w with hw)
+    obtain ⟨_, ff⟩ := fields with w, hw
+    exact p2aa.glGroup_finite at Algebra.base(Ef(w)), n with ff, natural
+  have members : ∀ c ∈ polyTuples(I, Ef), ∀ w ∈ I, tupleIdemFactors(I, Ef, Tf, n, c)(w) ∈ groupFunctions(glFamily(I, Ef, n)(w))
+    intros c hc w hw
+    obtain ⟨_, cw⟩ := polyTuples.membership.forward with hc
+    rw [(p2aa.glFamily_apply at I, Ef, n, w with hw), (p2aa.tupleFactors_apply at I, Ef, Tf, n, c, w with hw)]
+    obtain ⟨faithful, ff⟩ := fields with w, hw
+    obtain ⟨classW, _⟩ := p2aa.labelIdem_central at Ef(w), Tf(w), n, c(w) with faithful, ff, natural, (cw with w, hw)
+    exact classW.left
+  unfold OrthogonalIdempotents
+  refine ⟨?_, ?_⟩
+  . intros c hc
+    rw (p2aa.tupleIdems_apply at I, Ef, Tf, n, c with hc)
+    obtain ⟨classC, idemC⟩ := tupleIdem.central at I, Ef, Tf, n, c with family, natural, hc
+    exact ⟨classC.left, idemC⟩
+  . intros c hc d hd ne
+    rw [(p2aa.tupleIdems_apply at I, Ef, Tf, n, c with hc), (p2aa.tupleIdems_apply at I, Ef, Tf, n, d with hd)]
+    obtain ⟨cF, cw⟩ := polyTuples.membership.forward with hc
+    obtain ⟨dF, dw⟩ := polyTuples.membership.forward with hd
+    have witness : ∃ w ∈ I, c(w) ≠ d(w)
+      by_contra none
+      apply ne
+      have cFn := functionSpace.mem_iff.forward with cF
+      have dFn := functionSpace.mem_iff.forward with dF
+      apply FunctionBetween.ext with cFn, dFn
+      intros w ww
+      by_contra diff
+      exact none with ⟨w, ww, diff⟩
+    obtain ⟨w0, hw0, diff⟩ := witness
+    obtain ⟨faithful0, ff0⟩ := fields with w0, hw0
+    obtain ⟨_, orth⟩ := labelIdem.orthogonal at Ef(w0), Tf(w0), n with faithful0, ff0, natural
+    have zero0 := orth with c(w0), (cw with w0, hw0), d(w0), (dw with w0, hw0), diff
+    rw [(p2aa.labelIdems_apply at Ef(w0), Tf(w0), n, c(w0) with (cw with w0, hw0)), (p2aa.labelIdems_apply at Ef(w0), Tf(w0), n, d(w0) with (dw with w0, hw0))] at zero0
+    have product := p2aa.piTensor_mul at I, glFamily(I, Ef, n), tupleIdemFactors(I, Ef, Tf, n, c), tupleIdemFactors(I, Ef, Tf, n, d) with finiteI, groups, (members with c, hc), (members with d, hd)
+    have membersZ : ∀ w ∈ I, p2aaConvFamily(I, glFamily(I, Ef, n), tupleIdemFactors(I, Ef, Tf, n, c), tupleIdemFactors(I, Ef, Tf, n, d))(w) ∈ groupFunctions(glFamily(I, Ef, n)(w))
+      intros w hw
+      have gw := groups with w, hw
+      obtain ⟨gGroup, gFinite⟩ := gw
+      rw (p2aa.convFamily_apply at I, glFamily(I, Ef, n), tupleIdemFactors(I, Ef, Tf, n, c), tupleIdemFactors(I, Ef, Tf, n, d), w with hw)
+      exact (p2aa.algMul_laws at glFamily(I, Ef, n)(w), tupleIdemFactors(I, Ef, Tf, n, c)(w), tupleIdemFactors(I, Ef, Tf, n, d)(w) with gGroup, gFinite, (members with c, hc, w, hw), (members with d, hd, w, hw)).left
+    obtain ⟨Zf, Zfac⟩ := p2aa.piTensor_laws at I, glFamily(I, Ef, n), p2aaConvFamily(I, glFamily(I, Ef, n), tupleIdemFactors(I, Ef, Tf, n, c), tupleIdemFactors(I, Ef, Tf, n, d)) with finiteI, membersZ
+    obtain ⟨carrierEq, _, _, _⟩ := p2aa.piFamily_parts at I, glFamily(I, Ef, n)
+    obtain ⟨zeroFn, zeroV⟩ := p2aa.algZero_laws at piFamilyGroup(I, glFamily(I, Ef, n))
+    unfold tupleIdem
+    rw product
+    unfold groupFunctions at Zf
+    rw carrierEq at Zf
+    rw carrierEq at zeroFn
+    have fnZ := functionSpace.mem_iff.forward with Zf
+    apply FunctionBetween.ext with fnZ, zeroFn
+    intros s hs
+    have hs0 : s ∈ Group.carrier(piFamilyGroup(I, glFamily(I, Ef, n)))
+      rw carrierEq
+      exact hs
+    obtain ⟨zs, zsF⟩ := Zfac with s, hs
+    have zsFn := functionSpace.mem_iff.forward with zsF
+    obtain ⟨_, sw⟩ := piGroupCarrier.membership.forward with hs
+    have sw0 : s(w0) ∈ Group.carrier(glGroup(Algebra.base(Ef(w0)), n))
+      rw ← (p2aa.glFamily_apply at I, Ef, n, w0 with hw0)
+      exact sw with w0, hw0
+    have atZero : piTensorFactors(I, p2aaConvFamily(I, glFamily(I, Ef, n), tupleIdemFactors(I, Ef, Tf, n, c), tupleIdemFactors(I, Ef, Tf, n, d)), s)(w0) = complexZero
+      rw [(zs with w0, hw0), (p2aa.convFamily_apply at I, glFamily(I, Ef, n), tupleIdemFactors(I, Ef, Tf, n, c), tupleIdemFactors(I, Ef, Tf, n, d), w0 with hw0), (p2aa.glFamily_apply at I, Ef, n, w0 with hw0), (p2aa.tupleFactors_apply at I, Ef, Tf, n, c, w0 with hw0), (p2aa.tupleFactors_apply at I, Ef, Tf, n, d, w0 with hw0), zero0]
+      exact p2aa.algZero_apply at glGroup(Algebra.base(Ef(w0)), n), s(w0) with sw0
+    have removed := finiteRingProduct.remove at I, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, piTensorFactors(I, p2aaConvFamily(I, glFamily(I, Ef, n), tupleIdemFactors(I, Ef, Tf, n, c), tupleIdemFactors(I, Ef, Tf, n, d)), s), w0 with ring, finiteI, zsFn, hw0
+    have sub : I ∖ {w0} ⊆ I
+      intros x hx
+      simp at hx
+      exact hx.left
+    have finiteRest := Finite.subset at I ∖ {w0}, I with finiteI, sub
+    have closedRest : ∀ x ∈ I ∖ {w0}, piTensorFactors(I, p2aaConvFamily(I, glFamily(I, Ef, n), tupleIdemFactors(I, Ef, Tf, n, c), tupleIdemFactors(I, Ef, Tf, n, d)), s)(x) ∈ complexCarrier
+      intros x hx
+      exact FunctionBetween.apply_closed with zsFn, (sub with x, hx)
+    have restFn := restrict.function at piTensorFactors(I, p2aaConvFamily(I, glFamily(I, Ef, n), tupleIdemFactors(I, Ef, Tf, n, c), tupleIdemFactors(I, Ef, Tf, n, d)), s), I, complexCarrier, I ∖ {w0}, complexCarrier with zsFn, sub, closedRest
+    have restIn := finiteRingProduct.closed at I ∖ {w0}, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne, restrict(piTensorFactors(I, p2aaConvFamily(I, glFamily(I, Ef, n), tupleIdemFactors(I, Ef, Tf, n, c), tupleIdemFactors(I, Ef, Tf, n, d)), s), I ∖ {w0}) with ring, finiteRest, restFn
+    rw [(p2aa.piTensor_apply at I, glFamily(I, Ef, n), p2aaConvFamily(I, glFamily(I, Ef, n), tupleIdemFactors(I, Ef, Tf, n, c), tupleIdemFactors(I, Ef, Tf, n, d)), s with hs), (zeroV with s, hs0)]
+    unfold csLGProduct
+    rw [removed, atZero]
+    ring
+
+-- isCentralProj_sum_tupleIdem: a sum over a finite set of tuples of the
+-- ⊗_w e_{c_w} is a central idempotent.
+theorem tupleIdem.sum_central (I Ef Tf n s : Set)
+  requires family : FaithfulFamily(I, Ef, Tf)
+  requires natural : n ∈ ℕ
+  requires finiteS : Finite(s)
+  requires hs : s ⊆ polyTuples(I, Ef)
+  shows IsCentralProj(piFamilyGroup(I, glFamily(I, Ef, n)),
+    groupAlgSum(piFamilyGroup(I, glFamily(I, Ef, n)), s, tupleIdems(I, Ef, Tf, n)))
+proof
+  have family0 := family
+  obtain ⟨finiteI, fields⟩ := family0
+  have groups : ∀ w ∈ I, FiniteGroup(glFamily(I, Ef, n)(w))
+    intros w hw
+    rw (p2aa.glFamily_apply at I, Ef, n, w with hw)
+    obtain ⟨_, ff⟩ := fields with w, hw
+    exact p2aa.glGroup_finite at Algebra.base(Ef(w)), n with ff, natural
+  have finiteG := p2aa.piFamilyGroup_finite at I, glFamily(I, Ef, n) with finiteI, groups
+  have orth := tupleIdem.orthogonal at I, Ef, Tf, n with family, natural
+  have central : ∀ c ∈ polyTuples(I, Ef), IsCentralProj(piFamilyGroup(I, glFamily(I, Ef, n)),
+      tupleIdems(I, Ef, Tf, n)(c))
+    intros c hc
+    rw (p2aa.tupleIdems_apply at I, Ef, Tf, n, c with hc)
+    exact tupleIdem.central at I, Ef, Tf, n, c with family, natural, hc
+  exact p2aa.orthogonal_sum_central at piFamilyGroup(I, glFamily(I, Ef, n)), polyTuples(I, Ef),
+    tupleIdems(I, Ef, Tf, n), s with finiteG, finiteS, hs, central, orth
+
+end Labels

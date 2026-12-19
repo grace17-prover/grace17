@@ -1,0 +1,1510 @@
+-- The adelic Weil representation of a framed hermitian space V over a CM
+-- field with Weil data: the framed spaces (J, x) with xᴴJx = diag(s), the
+-- data space 𝒮(V) (the reproducing space of the adelic vacuum, which
+-- depends only on the signs), the Heisenberg operators ϱ(y), the vacuum,
+-- the finite vectors x ↦ αx and the finite Heisenberg operators; the
+-- rational vectors of V, invariant functionals and theta functionals,
+-- their existence and uniqueness up to a scalar; the standard spaces; and
+-- the spaces with a chosen theta functional, through which θ, the finite
+-- part 𝒲_f and the values of the vacuum are read.
+-- Source: grh-compact/src/Lib/Weil/Construction/PairDefs.lean (𝒮, finVec,
+-- Space.heisRep, ϱ, vacElem, rawTheta, θ, finHeisOp, θ_apply, ϱ_apply),
+-- Lib/Weil/Construction/ThetaFunctional.lean (Space.ratVectors,
+-- IsRatInvariant, IsThetaFunctional, exists_isThetaFunctional,
+-- IsThetaFunctional.eq_smul, injective_apply_heisOp),
+-- Lib/Weil/Construction/DataProduct.lean (Space.IsStd), and
+-- Lib/Weil/Construction/FinitePart.lean (Space.finitePart), with
+-- with Lib/Adelic/Unitary/SpaceDefs.lean (stdForm, Space, vecAtPoint,
+-- stdSpace) and Lib/Adelic/QuotientMeasure/PeriodicMean.lean (quotMean)
+-- read from GRH.Adelic.QuotientMeasure. Part of:
+-- "Adelic Weil representation of a unitary group and the invariant
+-- theta functional (known result; see Lib.Weil.DualPair.PairSplitting)."
+-- The rest of the group GRH.Weil.Construction2 is stated in
+-- GRH.Weil.Fock (the Fock files), GRH.Weil.RealData (real data, jets),
+-- GRH.Weil.Operators (FiniteMultiplier, ω(g), box products) and
+-- GRH.Weil.Projections (FiniteVacuum, Projections); the mixed-model and
+-- period files are not yet stated. FinitePart.lean belongs to the group
+-- GRH.Weil.MixedModel and is stated here for the forward declarations of
+-- layer 5.
+-- Encoding. A space is the predicate FramedSpace(W, n, s, J, x) on its
+-- data; 𝒮(V) and ϱ depend on (W, n, s) only, as in the source. The
+-- source's θ is V.rawTheta ∘ ϱ(0), a theta functional chosen with
+-- Classical.choose; here the choice is a field of the record ThetaSpace
+-- (weil, rank, signs, gram, frame, theta), and IsThetaSpace(V) says that
+-- the field is a theta functional of the framed space. A statement over
+-- every ThetaSpace is a statement over every choice of θ; theta
+-- functionals differ by a scalar of modulus one (IsThetaFunctional
+-- .eq_smul), so such statements say what the source says when they are
+-- invariant under rescaling θ.
+-- Part of the GRH blueprint (layer 4, Lib/Weil, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Weil.Construction2
+import GRH.Weil.Unramified
+import GRH.Matrix.Groups
+
+section Construction2
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Framed hermitian spaces
+-- The ring 𝔸 = ℂ^Φ × 𝔸f(E) of the Weil data W.
+def adeleRingOf (W : Set) : Set := cmAdeleRing(WeilDatum.field(W), WeilDatum.cmType(W))
+
+-- Complex conjugation on 𝔸 (cmAdeleStar) and the map E → 𝔸
+-- (cmToAdele) of the Weil data's field and CM type.
+def adeleStar (W : Set) : Set := cmAdeleStar(WeilDatum.field(W), WeilDatum.cmType(W))
+
+def toAdeleMap (W : Set) : Set := cmToAdele(WeilDatum.field(W), WeilDatum.cmType(W))
+
+-- SpaceDefs.lean, Space E n s (GRH.Adelic.QuotientMeasure, AdelicSpace),
+-- for the field and CM type of the Weil data W: a matrix J over E and
+-- x ∈ GLₙ(𝔸) with xᴴ J x = stdForm(s) (gram_point).
+predicate FramedSpace (W n s J x : Set) :=
+  IsWeilDatum(W) ∧ AdelicSpace(WeilDatum.field(W), WeilDatum.cmType(W), n, s, J, x)
+
+-- SpaceDefs.lean, stdSpace E n: J = 1 and x = 1 (stdSpaceGram,
+-- stdSpaceFrame), with the constant signs 1 (unitSigns).
+def stdGram (W n : Set) : Set := stdSpaceGram(WeilDatum.field(W), n)
+def stdFrame (W n : Set) : Set := stdSpaceFrame(WeilDatum.field(W), WeilDatum.cmType(W), n)
+
+theorem stdSpace.framed (W n : Set)
+  requires weil : IsWeilDatum(W)
+  requires finite : Finite(n)
+  shows FramedSpace(W, n, unitSigns(n), stdGram(W, n), stdFrame(W, n))
+proof
+  have weilCopy := weil
+  obtain ⟨_, cm, _⟩ := weilCopy
+  have space := stdSpace.space at WeilDatum.field(W), WeilDatum.cmType(W), n with cm, finite
+  unfold FramedSpace
+  unfold stdGram
+  unfold stdFrame
+  exact ⟨weil, space⟩
+
+-- ThetaFunctional.lean, Space.ratVectors: the rational vectors of V,
+-- the vecAtPoint γ for γ ∈ Eⁿ.
+def ratVectors (W n x : Set) : Set :=
+  { vecAtPoint(WeilDatum.field(W), WeilDatum.cmType(W), n, x, γ) | γ ∈ functionSpace(n, Ring.carrier(WeilDatum.field(W))) }
+
+-- Section: The data space and its operators
+-- PairDefs.lean, 𝒮 V = Model (adelicHeis E s): the reproducing space of the
+-- adelic vacuum, a ℂ-module with the L¹ norm; it depends only on the signs.
+def dataSpace (W n s : Set) : Set :=
+  modelSet(adelicVectorGroup(W, n), adelicVectorSpace(W, n), vacuumMeasure(W, n),
+    adelicBeta(W, n, s), vacuumFn(W, n))
+
+def dataModule (W n s : Set) : Set :=
+  modelModule(adelicVectorGroup(W, n), adelicVectorSpace(W, n), vacuumMeasure(W, n),
+    adelicBeta(W, n, s), vacuumFn(W, n))
+
+def dataNorm (W n s : Set) : Set :=
+  modelNorm(adelicVectorGroup(W, n), adelicVectorSpace(W, n), vacuumMeasure(W, n),
+    adelicBeta(W, n, s), vacuumFn(W, n))
+
+-- PairDefs.lean, Space.heisRep and ϱ y: the Heisenberg operator
+-- f ↦ (x ↦ β(y, x) f(x − y)) on 𝒮(V).
+def dataHeis (W n s y : Set) : Set :=
+  heisRep(adelicVectorGroup(W, n), adelicVectorSpace(W, n), vacuumMeasure(W, n),
+    adelicBeta(W, n, s), vacuumFn(W, n))(y)
+
+-- PairDefs.lean, Space.vacElem: the vacuum e as an element of 𝒮(V).
+def dataVacuum (W n : Set) : Set := vacuumFn(W, n)
+
+-- PairDefs.lean, finVec x: the adelic vector with zero infinite part and
+-- finite part αx, for x ∈ 𝔸_fⁿ.
+def zeroInfinite (W : Set) : Set := { (σ, complexZero) | σ ∈ WeilDatum.cmType(W) }
+
+def finVec (W n x : Set) : Set :=
+  { (i, (zeroInfinite(W), finMul(WeilDatum.field(W), WeilDatum.alpha(W), x(i)))) | i ∈ n }
+
+-- PairDefs.lean, Space.finHeisOp x: sc(x) ϱ(αx).
+def finHeisOp (W n s x f : Set) : Set :=
+  Module.smul(dataModule(W, n, s))(semichar(W, n, x), dataHeis(W, n, s, finVec(W, n, x))(f))
+
+theorem dataModule.banach (W n s : Set)
+  requires weil : IsWeilDatum(W)
+  requires finite : Finite(n)
+  requires signs : SignsOn(n, s)
+  shows BanachSpace(dataModule(W, n, s), complexRing, complexAbs, dataNorm(W, n, s)) ∧
+    dataVacuum(W, n) ∈ dataSpace(W, n, s)
+proof
+  sorry
+
+-- ThetaFunctional.lean, Space.beta_vecAtPoint_eq_one: β is 1 on pairs of
+-- rational vectors.
+theorem ratVectors.beta (W n s J x γ δ : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  requires hγ : γ ∈ ratVectors(W, n, x)
+  requires hδ : δ ∈ ratVectors(W, n, x)
+  shows adelicBeta(W, n, s)(γ, δ) = complexOne
+proof
+  sorry
+
+-- Section: Theta functionals
+-- The bounded functionals on 𝒮(V).
+predicate DataFunctional (W n s ℓ : Set) :=
+  ContinuousLinearMap(ℓ, dataModule(W, n, s), dataNorm(W, n, s), complexSelfModule,
+    complexAbs, complexRing)
+
+-- ThetaFunctional.lean, Space.IsRatInvariant ℓ: ℓ(ϱ(γ)v) = ℓ(v) for every
+-- rational vector γ of V.
+predicate RatInvariant (W n s x ℓ : Set) :=
+  DataFunctional(W, n, s, ℓ) ∧
+  ∀ γ ∈ ratVectors(W, n, x), ∀ v ∈ dataSpace(W, n, s), ℓ(dataHeis(W, n, s, γ)(v)) = ℓ(v)
+
+-- The quotient 𝔸ⁿ/(rational vectors), over which quotMean
+-- (GRH.Adelic.QuotientMeasure) averages.
+def quotientGroupOf (W n x : Set) : Set :=
+  quotientGroup(adelicVectorGroup(W, n), ratVectors(W, n, x))
+
+def quotientSpaceOf (W n x : Set) : Set :=
+  quotientGroupSpace(adelicVectorGroup(W, n), adelicVectorSpace(W, n), ratVectors(W, n, x))
+
+
+-- x ↦ |θ(ϱ(x) e)|² on 𝔸ⁿ.
+def thetaVacuumSq (W n s θ : Set) : Set :=
+  { (y, ℂ[θ(dataHeis(W, n, s, y)(dataVacuum(W, n))) *
+      complexConj(θ(dataHeis(W, n, s, y)(dataVacuum(W, n))))]) | y ∈ adelicVectors(W, n) }
+
+-- ThetaFunctional.lean, Space.IsThetaFunctional θ: θ is a rationally
+-- invariant bounded functional with |θ(ϱ(x)e)|² of mean 1 over 𝔸ⁿ modulo
+-- the rational vectors.
+predicate ThetaFunctional (W n s x θ : Set) :=
+  RatInvariant(W, n, s, x, θ) ∧
+  quotMean(adelicVectorGroup(W, n), adelicVectorSpace(W, n), ratVectors(W, n, x),
+    thetaVacuumSq(W, n, s, θ)) = complexOne
+
+-- The quotient 𝔸ⁿ/ratVectors is compact (ThetaFunctional.lean, instance
+-- CompactSpace).
+theorem ratVectors.compact_quotient (W n s J x : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  shows Compact(quotientSpaceOf(W, n, x))
+proof
+  sorry
+
+-- γ ↦ ⟨u, ϱ(γ)w⟩ on the rational vectors (the terms of
+-- ThetaFunctional.lean, summable_modelInner).
+def l4aeInnerTerms (W n s x u w : Set) : Set :=
+  { (γ, modelInner(adelicVectorGroup(W, n), adelicVectorSpace(W, n), vacuumMeasure(W, n), u,
+      dataHeis(W, n, s, γ)(w))) | γ ∈ ratVectors(W, n, x) }
+
+-- c·θ (moved here from before ThetaFunctional.eq_smul).
+def scaledFunctional (W n s c θ : Set) : Set := { (v, ℂ[c * θ(v)]) | v ∈ dataSpace(W, n, s) }
+
+-- γ ↦ c⟨u, ϱ(γ)u⟩ on the rational vectors.
+def l4aeScaledInnerTerms (W n s x c u : Set) : Set :=
+  { (γ, ℂ[c * modelInner(adelicVectorGroup(W, n), adelicVectorSpace(W, n), vacuumMeasure(W, n), u,
+      dataHeis(W, n, s, γ)(u))]) | γ ∈ ratVectors(W, n, x) }
+
+-- The function induced on B/B₀ by a B₀-periodic F takes the value F(y) at
+-- the class of y (PeriodicMean.lean, IsContPeriodic.apply_out_mk, with
+-- periodicity alone).
+theorem l4af.descended.value (B B0 F q y : Set)
+  requires abelian : AbelianGroup(B)
+  requires subgroup : Subgroup(B0, B)
+  requires values : ∀ x ∈ Group.carrier(B), F(x) ∈ complexCarrier
+  requires periodic : ∀ γ ∈ B0, ∀ x ∈ Group.carrier(B), F(Group.mul(B)(γ, x)) = F(x)
+  requires hq : q ∈ Group.carrier(quotientGroup(B, B0))
+  requires hy : y ∈ q
+  shows descended(B, B0, F)(q) = F(y)
+proof
+  have group := AbelianGroup.to_group with abelian
+  have equivalence := cosetRelation.equivalence at B, B0 with group, subgroup
+  obtain ⟨x, hx, qEq⟩ := quotientGroup.representative at B, B0, q with group, subgroup, hq
+  -- every member of q has the value F(x)
+  have same : ∀ z ∈ q, F(z) = F(x)
+    intros z hz
+    rw qEq at hz
+    obtain ⟨zIn, related⟩ := equivalenceClass.membership.forward with hz
+    have crit := cosetRelation.relates at B, B0, x, z with group, subgroup, hx, zIn
+    have g := crit.forward with related
+    have back := mul_inv_cancel_left at B, x, z with group, hx, zIn
+    obtain ⟨_, comm⟩ := abelian
+    have invIn : Group.inv(B)(x) ∈ Group.carrier(B) by typecheck
+    have dIn : Group.mul(B)(Group.inv(B)(x), z) ∈ Group.carrier(B) by typecheck
+    have c := comm with x, hx, Group.mul(B)(Group.inv(B)(x), z), dIn
+    have p := periodic with Group.mul(B)(Group.inv(B)(x), z), g, x, hx
+    rw [← c, back] at p
+    exact p
+  have yv := same with y, hy
+  rw yv
+  have xq : x ∈ q
+    rw qEq
+    exact equivalenceClass.self with equivalence, hx
+  have fx := values with x, hx
+  have value : descendedValue(F, q) = F(x)
+    unfold descendedValue
+    ext u
+    constructor
+    . intro hu
+      obtain ⟨P, PIn, uP⟩ := union.membership.forward with hu
+      simp at PIn
+      obtain ⟨_, z, hz, PEq⟩ := PIn
+      rw [PEq, (same with z, hz)] at uP
+      exact uP
+    . intro hu
+      apply union.membership.backward
+      refine ⟨F(x), ?_, hu⟩
+      apply descendedValue.family.membership.backward
+      exact ⟨fx, x, xq, rfl⟩
+  have shape : ∀ p ∈ descended(B, B0, F), ∃ a ∈ Group.carrier(quotientGroup(B, B0)), ∃ b, p = (a, b)
+    intros p hp
+    simp [descended] at hp
+    obtain ⟨a, aIn, pEq⟩ := hp
+    rw ← pEq
+    exact ⟨a, aIn, descendedValue(F, a), rfl⟩
+  have total : ∀ a ∈ Group.carrier(quotientGroup(B, B0)), ∃ b, (a, b) ∈ descended(B, B0, F)
+    intros a aIn
+    witness descendedValue(F, a)
+    simp [descended, aIn]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ descended(B, B0, F) → (a, c) ∈ descended(B, B0, F) → b = c
+    intros a b c ab ac
+    simp [descended] at ab
+    simp [descended] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (q, F(x)) ∈ descended(B, B0, F)
+    rw ← value
+    simp [descended, hq]
+  exact tkF.graph.apply with shape, total, functional, hq, mapped
+
+-- The measurable carrier of B/B₀ is the set of cosets.
+theorem l4af.quotient.borel_carrier (B X B0 : Set)
+  requires topological : TopologicalGroup(B, X)
+  shows MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0))) =
+    Group.carrier(quotientGroup(B, B0))
+proof
+  obtain ⟨_, _, carrierX, _⟩ := topological
+  have m : MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0))) =
+      TopologicalSpace.carrier(quotientGroupSpace(B, X, B0)) by
+    simp [borelSpace, MeasurableSpace.mk.carrier]
+  rw m
+  unfold quotientGroupSpace
+  rw [quotientSpace.carrier, carrierX, quotientGroup.carrierOf]
+
+-- PeriodicMean.lean, quotMean_const_mul, for a periodic F (no continuity
+-- needed): the mean of x ↦ c F(x) is c times the mean of F.
+theorem l4af.quotMean.scale (B X B0 F G c : Set)
+  requires abelian : AbelianGroup(B)
+  requires topological : TopologicalGroup(B, X)
+  requires subgroup : Subgroup(B0, B)
+  requires values : ∀ x ∈ Group.carrier(B), F(x) ∈ complexCarrier
+  requires periodic : ∀ γ ∈ B0, ∀ x ∈ Group.carrier(B), F(Group.mul(B)(γ, x)) = F(x)
+  requires hc : c ∈ complexCarrier
+  requires scaled : ∀ x ∈ Group.carrier(B), G(x) = ℂ[c * F(x)]
+  shows quotMean(B, X, B0, G) = ℂ[c * quotMean(B, X, B0, F)]
+proof
+  have group := AbelianGroup.to_group with abelian
+  have equivalence := cosetRelation.equivalence at B, B0 with group, subgroup
+  have valuesG : ∀ x ∈ Group.carrier(B), G(x) ∈ complexCarrier
+    intros x hx
+    rw scaled with x, hx
+    have fx := values with x, hx
+    typecheck
+  have periodicG : ∀ γ ∈ B0, ∀ x ∈ Group.carrier(B), G(Group.mul(B)(γ, x)) = G(x)
+    intros γ hγ x hx
+    have sub := Subgroup.subset with subgroup
+    have γB := sub with γ, hγ
+    have gx : Group.mul(B)(γ, x) ∈ Group.carrier(B) by typecheck
+    rw [(scaled with Group.mul(B)(γ, x), gx), (scaled with x, hx), (periodic with γ, hγ, x, hx)]
+  have carrierEq := l4af.quotient.borel_carrier at B, X, B0 with topological
+  have agree : ∀ q ∈ MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0))),
+      descended(B, B0, G)(q) =
+        complexConstMulOn(c, descended(B, B0, F),
+          MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0))))(q)
+    intros q hq
+    rw complexConstMulOn.boch_apply with hq
+    rw carrierEq at hq
+    obtain ⟨x, hxq⟩ := quotientGroup.representative at B, B0, q with group, subgroup, hq
+    obtain ⟨hx, qEq⟩ := hxq
+    have xq : x ∈ q
+      rw qEq
+      exact equivalenceClass.self with equivalence, hx
+    rw [(l4af.descended.value at B, B0, G, q, x with abelian, subgroup, valuesG, periodicG, hq, xq),
+      (l4af.descended.value at B, B0, F, q, x with abelian, subgroup, values, periodic, hq, xq)]
+    exact scaled with x, hx
+  have dValues : ∀ q ∈ MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0))),
+      descended(B, B0, F)(q) ∈ complexCarrier
+    intros q hq
+    rw carrierEq at hq
+    obtain ⟨x, hxq⟩ := quotientGroup.representative at B, B0, q with group, subgroup, hq
+    obtain ⟨hx, qEq⟩ := hxq
+    have xq : x ∈ q
+      rw qEq
+      exact equivalenceClass.self with equivalence, hx
+    rw (l4af.descended.value at B, B0, F, q, x with abelian, subgroup, values, periodic, hq, xq)
+    exact values with x, hx
+  unfold quotMean
+  rw complexMeasureIntegral.boch_congr at borelSpace(quotientGroupSpace(B, X, B0)),
+    haarMeasureNormalized(quotientGroup(B, B0), quotientGroupSpace(B, X, B0),
+      Group.carrier(quotientGroup(B, B0))) with agree
+  exact complexMeasureIntegral.const_mul with hc, dValues
+
+-- The carrier of the group 𝔸ⁿ is the set of adelic vectors.
+theorem l4af.adelicVectorGroup.carrier (W n : Set)
+  shows Group.carrier(adelicVectorGroup(W, n)) = adelicVectors(W, n)
+proof
+  unfold adelicVectorGroup
+  rw Module.additive.carrier
+  unfold adelicVectorModule
+  rw coordinateModule.carrier_space
+  unfold adelicVectors
+  unfold cmAdeles
+  rfl
+
+-- γ ↦ x⁻¹γ from Eⁿ to 𝔸ⁿ, whose image is the set of rational vectors.
+def l4afVecMap (W n x : Set) : Set :=
+  { (γ, vecAtPoint(WeilDatum.field(W), WeilDatum.cmType(W), n, x, γ)) |
+    γ ∈ functionSpace(n, Ring.carrier(WeilDatum.field(W))) }
+
+-- The rational vectors of a framed space form a subgroup of 𝔸ⁿ
+-- (ThetaFunctional.lean, the AddSubgroup Space.ratVectors).
+theorem l4af.ratVectors.subgroup (W n s J x : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  shows Subgroup(ratVectors(W, n, x), adelicVectorGroup(W, n))
+proof
+  have fCopy := framed
+  unfold FramedSpace at fCopy
+  obtain ⟨_, space⟩ := fCopy
+  have sp := space
+  obtain ⟨cmType, finite, _, _, xInv, _⟩ := sp
+  have cm := cmType
+  obtain ⟨numberField, _⟩ := cm
+  have numberCopy := numberField
+  obtain ⟨field, _⟩ := numberCopy
+  have commE := Field.to_comm_ring at WeilDatum.field(W) with field
+  have ringE := CommRing.to_ring with commE
+  have commA := l3h.cmAdeleRing.comm_ring at WeilDatum.field(W), WeilDatum.cmType(W) with cmType
+  have ringA := CommRing.to_ring with commA
+  obtain ⟨xMat, xUnit⟩ := invertibleMatrices.unit at cmAdeleRing(WeilDatum.field(W), WeilDatum.cmType(W)),
+    n, x with commA, finite, xInv
+  have xiMat := matInverse.mem at cmAdeleRing(WeilDatum.field(W), WeilDatum.cmType(W)), n, x
+    with commA, finite, xMat, xUnit
+  have modE := coordinateModule.module at WeilDatum.field(W), n with ringE
+  have modA := coordinateModule.module at cmAdeleRing(WeilDatum.field(W), WeilDatum.cmType(W)), n with ringA
+  have groupE := Module.additive_group at WeilDatum.field(W), coordinateModule(WeilDatum.field(W), n) with ringE, modE
+  have groupA := Module.additive_group at cmAdeleRing(WeilDatum.field(W), WeilDatum.cmType(W)),
+    coordinateModule(cmAdeleRing(WeilDatum.field(W), WeilDatum.cmType(W)), n) with ringA, modA
+  have vmem : ∀ γ ∈ functionSpace(n, Ring.carrier(WeilDatum.field(W))),
+      vecAtPoint(WeilDatum.field(W), WeilDatum.cmType(W), n, x, γ) ∈
+        functionSpace(n, Ring.carrier(cmAdeleRing(WeilDatum.field(W), WeilDatum.cmType(W))))
+    intros γ hγ
+    have aγ := tkL3ab.adeleVectorOf.mem at WeilDatum.field(W), WeilDatum.cmType(W), n, γ with cmType, hγ
+    unfold vecAtPoint
+    exact mulVec.mem at cmAdeleRing(WeilDatum.field(W), WeilDatum.cmType(W)), n, n,
+      matInverse(cmAdeleRing(WeilDatum.field(W), WeilDatum.cmType(W)), n, x),
+      adeleVectorOf(WeilDatum.field(W), WeilDatum.cmType(W), n, γ) with commA, finite, xiMat, aγ
+  have shape : ∀ p0 ∈ l4afVecMap(W, n, x), ∃ a0 ∈ functionSpace(n, Ring.carrier(WeilDatum.field(W))),
+      ∃ b0 ∈ functionSpace(n, Ring.carrier(cmAdeleRing(WeilDatum.field(W), WeilDatum.cmType(W)))), p0 = (a0, b0)
+    intros p0 hp
+    simp [l4afVecMap] at hp
+    obtain ⟨w0, wIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨w0, wIn, vecAtPoint(WeilDatum.field(W), WeilDatum.cmType(W), n, x, w0), (vmem with w0, wIn), rfl⟩
+  have total : ∀ a0 ∈ functionSpace(n, Ring.carrier(WeilDatum.field(W))),
+      ∃ b0 ∈ functionSpace(n, Ring.carrier(cmAdeleRing(WeilDatum.field(W), WeilDatum.cmType(W)))),
+        (a0, b0) ∈ l4afVecMap(W, n, x)
+    intros a0 aIn
+    refine ⟨vecAtPoint(WeilDatum.field(W), WeilDatum.cmType(W), n, x, a0), (vmem with a0, aIn), ?_⟩
+    simp [l4afVecMap, aIn]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4afVecMap(W, n, x) → (a0, c0) ∈ l4afVecMap(W, n, x) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4afVecMap] at ab
+    simp [l4afVecMap] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have fn := tkF.graph.function with shape, total, functional
+  have ap : ∀ γ ∈ functionSpace(n, Ring.carrier(WeilDatum.field(W))),
+      l4afVecMap(W, n, x)(γ) = vecAtPoint(WeilDatum.field(W), WeilDatum.cmType(W), n, x, γ)
+    intros γ hγ
+    have mapped : (γ, vecAtPoint(WeilDatum.field(W), WeilDatum.cmType(W), n, x, γ)) ∈ l4afVecMap(W, n, x)
+      simp [l4afVecMap, hγ]
+    exact FunctionBetween.apply_value with fn, hγ, mapped
+  have carE : Group.carrier(Module.additive(coordinateModule(WeilDatum.field(W), n))) =
+      functionSpace(n, Ring.carrier(WeilDatum.field(W)))
+    rw [Module.additive.carrier, coordinateModule.carrier_space]
+  have carA : Group.carrier(adelicVectorGroup(W, n)) =
+      functionSpace(n, Ring.carrier(cmAdeleRing(WeilDatum.field(W), WeilDatum.cmType(W))))
+    rw l4af.adelicVectorGroup.carrier
+    unfold adelicVectors
+    unfold cmAdeles
+    rfl
+  have groupA2 : Group(adelicVectorGroup(W, n))
+    unfold adelicVectorGroup
+    unfold adelicVectorModule
+    exact groupA
+  have fnG : l4afVecMap(W, n, x) : Group.carrier(Module.additive(coordinateModule(WeilDatum.field(W), n))) →
+      Group.carrier(adelicVectorGroup(W, n))
+    rw [carE, carA]
+    exact fn
+  have hom : GroupHom(l4afVecMap(W, n, x), Module.additive(coordinateModule(WeilDatum.field(W), n)),
+      adelicVectorGroup(W, n))
+    apply GroupHom.mk with groupE, groupA2, fnG
+    rw [carE, Module.additive.mul]
+    intros γ hγ δ hδ
+    have γE : γ ∈ Group.carrier(Module.additive(coordinateModule(WeilDatum.field(W), n)))
+      rw carE
+      exact hγ
+    have δE : δ ∈ Group.carrier(Module.additive(coordinateModule(WeilDatum.field(W), n)))
+      rw carE
+      exact hδ
+    have sumIn : Group.mul(Module.additive(coordinateModule(WeilDatum.field(W), n)))(γ, δ) ∈
+        Group.carrier(Module.additive(coordinateModule(WeilDatum.field(W), n))) by typecheck
+    rw [carE, Module.additive.mul] at sumIn
+    rw [(ap with γ, hγ), (ap with δ, hδ), (ap with call2(Module.add(coordinateModule(WeilDatum.field(W), n)), γ, δ), sumIn)]
+    unfold adelicVectorGroup
+    unfold adelicVectorModule
+    rw Module.additive.mul
+    exact vecAtPoint.add at WeilDatum.field(W), WeilDatum.cmType(W), n, s, J, x, γ, δ with space, hγ, hδ
+  have range := GroupHom.range_subgroup with hom
+  have imageEq : functionImage(l4afVecMap(W, n, x), Group.carrier(Module.additive(coordinateModule(WeilDatum.field(W), n))),
+      Group.carrier(adelicVectorGroup(W, n))) = ratVectors(W, n, x)
+    rw [carE, carA]
+    ext y
+    constructor
+    . intro hy
+      obtain ⟨_, a, ha, ya⟩ := functionImage.membership.forward with hy
+      rw [ya, (ap with a, ha)]
+      simp [ratVectors]
+    . intro hy
+      simp [ratVectors] at hy
+      obtain ⟨a, ha, ya⟩ := hy
+      apply functionImage.membership.backward
+      rw ← ya
+      refine ⟨(vmem with a, ha), a, ha, ?_⟩
+      rw (ap with a, ha)
+      symm
+      exact ya
+  rw imageEq at range
+  exact range
+
+-- The Heisenberg representation on 𝒮(V) and its vacuum
+-- (AdelicHeisenberg.lean, adelicHeis; Model.lean, IsVacuum.heisRep and
+-- vacElem), read for a framed space.
+theorem l4af.framed.heisenberg (W n s J x : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  shows HeisenbergDatum(adelicVectorGroup(W, n), adelicVectorSpace(W, n), adelicBeta(W, n, s)) ∧
+    (∀ y ∈ Group.carrier(adelicVectorGroup(W, n)), ∀ z ∈ Group.carrier(adelicVectorGroup(W, n)),
+      ∀ v ∈ dataSpace(W, n, s),
+      dataHeis(W, n, s, y)(dataHeis(W, n, s, z)(v)) =
+        Module.smul(dataModule(W, n, s))(adelicBeta(W, n, s)(y, z),
+          dataHeis(W, n, s, hAdd(adelicVectorGroup(W, n), y, z))(v))) ∧
+    dataVacuum(W, n) ∈ dataSpace(W, n, s) ∧
+    Module.carrier(dataModule(W, n, s)) = dataSpace(W, n, s) ∧
+    ∀ y ∈ Group.carrier(adelicVectorGroup(W, n)), ∀ v ∈ dataSpace(W, n, s),
+      dataHeis(W, n, s, y)(v) ∈ dataSpace(W, n, s)
+proof
+  have fCopy := framed
+  unfold FramedSpace at fCopy
+  obtain ⟨weil, space⟩ := fCopy
+  obtain ⟨_, finite, signs, _⟩ := space
+  have vac := vacuumFn.vacuum at W, n, s with weil, finite, signs
+  have vacCopy := vac
+  obtain ⟨_, datum, _⟩ := vacCopy
+  have maps := l4af.heisOp.maps with vac
+  have coc := l4af.heisOp.cocycle with vac
+  have mem := IsVacuum.mem_model with vac
+  have dsEq : Module.carrier(dataModule(W, n, s)) = dataSpace(W, n, s)
+    unfold dataModule
+    unfold modelModule
+    rw submoduleModule.carrier_eq
+    unfold dataSpace
+    rfl
+  refine ⟨datum, ?_, ?_, dsEq, ?_⟩
+  . intros y hy z hz v hv
+    unfold dataSpace at hv
+    unfold dataHeis
+    unfold dataModule
+    exact coc with y, hy, z, hz, v, hv
+  . unfold dataVacuum
+    unfold dataSpace
+    exact mem
+  . intros y hy v hv
+    unfold dataSpace at hv
+    unfold dataHeis
+    unfold dataSpace
+    exact maps with y, hy, v, hv
+
+-- c·ℓ at v.
+theorem l4af.scaledFunctional.apply (W n s c ℓ v : Set)
+  requires hv : v ∈ dataSpace(W, n, s)
+  shows scaledFunctional(W, n, s, c, ℓ)(v) = ℂ[c * ℓ(v)]
+proof
+  have shape : ∀ p0 ∈ scaledFunctional(W, n, s, c, ℓ), ∃ a0 ∈ dataSpace(W, n, s), ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [scaledFunctional] at hp
+    obtain ⟨w0, wIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨w0, wIn, ℂ[c * ℓ(w0)], rfl⟩
+  have total : ∀ a0 ∈ dataSpace(W, n, s), ∃ b0, (a0, b0) ∈ scaledFunctional(W, n, s, c, ℓ)
+    intros a0 aIn
+    witness ℂ[c * ℓ(a0)]
+    simp [scaledFunctional, aIn]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ scaledFunctional(W, n, s, c, ℓ) →
+      (a0, c0) ∈ scaledFunctional(W, n, s, c, ℓ) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [scaledFunctional] at ab
+    simp [scaledFunctional] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (v, ℂ[c * ℓ(v)]) ∈ scaledFunctional(W, n, s, c, ℓ)
+    simp [scaledFunctional, hv]
+  exact tkF.graph.apply with shape, total, functional, hv, mapped
+
+-- |θ(ϱ(y)e)|² at y.
+theorem l4af.thetaVacuumSq.apply (W n s θ y : Set)
+  requires hy : y ∈ adelicVectors(W, n)
+  shows thetaVacuumSq(W, n, s, θ)(y) = ℂ[θ(dataHeis(W, n, s, y)(dataVacuum(W, n))) *
+      complexConj(θ(dataHeis(W, n, s, y)(dataVacuum(W, n))))]
+proof
+  have shape : ∀ p0 ∈ thetaVacuumSq(W, n, s, θ), ∃ a0 ∈ adelicVectors(W, n), ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [thetaVacuumSq] at hp
+    obtain ⟨w0, wIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨w0, wIn, ℂ[θ(dataHeis(W, n, s, w0)(dataVacuum(W, n))) *
+      complexConj(θ(dataHeis(W, n, s, w0)(dataVacuum(W, n))))], rfl⟩
+  have total : ∀ a0 ∈ adelicVectors(W, n), ∃ b0, (a0, b0) ∈ thetaVacuumSq(W, n, s, θ)
+    intros a0 aIn
+    witness ℂ[θ(dataHeis(W, n, s, a0)(dataVacuum(W, n))) *
+      complexConj(θ(dataHeis(W, n, s, a0)(dataVacuum(W, n))))]
+    simp [thetaVacuumSq, aIn]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ thetaVacuumSq(W, n, s, θ) →
+      (a0, c0) ∈ thetaVacuumSq(W, n, s, θ) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [thetaVacuumSq] at ab
+    simp [thetaVacuumSq] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (y, ℂ[θ(dataHeis(W, n, s, y)(dataVacuum(W, n))) *
+      complexConj(θ(dataHeis(W, n, s, y)(dataVacuum(W, n))))]) ∈ thetaVacuumSq(W, n, s, θ)
+    simp [thetaVacuumSq, hy]
+  exact tkF.graph.apply with shape, total, functional, hy, mapped
+
+-- For a rationally invariant ℓ, y ↦ |ℓ(ϱ(y)e)|² is periodic under the
+-- rational vectors (ϱ(γ)ϱ(y) = β(γ, y)ϱ(γ + y) with |β| = 1), with
+-- values in ℂ.
+theorem l4af.thetaVacuumSq.periodic (W n s J x ℓ : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  requires invariant : RatInvariant(W, n, s, x, ℓ)
+  shows (∀ y ∈ Group.carrier(adelicVectorGroup(W, n)),
+      thetaVacuumSq(W, n, s, ℓ)(y) ∈ complexCarrier) ∧
+    ∀ γ ∈ ratVectors(W, n, x), ∀ y ∈ Group.carrier(adelicVectorGroup(W, n)),
+      thetaVacuumSq(W, n, s, ℓ)(Group.mul(adelicVectorGroup(W, n))(γ, y)) =
+        thetaVacuumSq(W, n, s, ℓ)(y)
+proof
+  obtain ⟨datum, law, vacIn, dsEq, closed⟩ := l4af.framed.heisenberg at W, n, s, J, x with framed
+  have datumCopy := datum
+  obtain ⟨_, _, βFn, _, _, _, βAbs, _⟩ := datumCopy
+  have invCopy := invariant
+  obtain ⟨dataFn, inv⟩ := invCopy
+  unfold DataFunctional at dataFn
+  obtain ⟨linear, _⟩ := dataFn
+  obtain ⟨_, _, lFn, _, lSmul⟩ := linear
+  have cS : Module.carrier(complexSelfModule) = complexCarrier
+    unfold complexSelfModule
+    rw selfModule.carrier_eq
+    rw complexRing.carrierOf
+  have smulEq : Module.smul(complexSelfModule) = complexMul
+    unfold complexSelfModule
+    unfold selfModule
+    simp [Module.mk.smul, complexRing.mulOf]
+  rw [dsEq, cS] at lFn
+  have carEq := l4af.adelicVectorGroup.carrier at W, n
+  have values : ∀ y ∈ Group.carrier(adelicVectorGroup(W, n)),
+      thetaVacuumSq(W, n, s, ℓ)(y) ∈ complexCarrier
+    intros y hy
+    have yA := hy
+    rw carEq at yA
+    rw l4af.thetaVacuumSq.apply at W, n, s, ℓ, y with yA
+    have w := closed with y, hy, dataVacuum(W, n), vacIn
+    have lw := FunctionBetween.apply_closed with lFn, w
+    have mc := complexAbs.mul_conj with lw
+    rw mc
+    have aR : complexAbs(ℓ(dataHeis(W, n, s, y)(dataVacuum(W, n)))) ∈ ℝ by typecheck
+    have pR : R[complexAbs(ℓ(dataHeis(W, n, s, y)(dataVacuum(W, n)))) *
+        complexAbs(ℓ(dataHeis(W, n, s, y)(dataVacuum(W, n))))] ∈ ℝ by typecheck
+    exact FunctionBetween.apply_closed with complexOfReal.function, pR
+  refine ⟨values, ?_⟩
+  intros γ hγ y hy
+  have sub := l4af.ratVectors.subgroup at W, n, s, J, x with framed
+  have subset := Subgroup.subset with sub
+  have γG := subset with γ, hγ
+  have gy : Group.mul(adelicVectorGroup(W, n))(γ, y) ∈ Group.carrier(adelicVectorGroup(W, n)) by
+    have grp := sub.left
+    typecheck
+  have yA := hy
+  rw carEq at yA
+  have gyA := gy
+  rw carEq at gyA
+  rw [(l4af.thetaVacuumSq.apply at W, n, s, ℓ, y with yA),
+    (l4af.thetaVacuumSq.apply at W, n, s, ℓ, Group.mul(adelicVectorGroup(W, n))(γ, y) with gyA)]
+  have w := closed with y, hy, dataVacuum(W, n), vacIn
+  have u := closed with Group.mul(adelicVectorGroup(W, n))(γ, y), gy, dataVacuum(W, n), vacIn
+  have lw := FunctionBetween.apply_closed with lFn, w
+  have lu := FunctionBetween.apply_closed with lFn, u
+  have γy := product.pair with γG, hy
+  have βIn := FunctionBetween.apply_closed with βFn, γy
+  -- ℓ(ϱ(y)e) = β(γ, y) ℓ(ϱ(γ + y)e)
+  have lawγ := law with γ, γG, y, hy, dataVacuum(W, n), vacIn
+  unfold hAdd at lawγ
+  have invγ := inv with γ, hγ, dataHeis(W, n, s, y)(dataVacuum(W, n)), w
+  rw lawγ at invγ
+  have βR : adelicBeta(W, n, s)(γ, y) ∈ Ring.carrier(complexRing)
+    rw complexRing.carrierOf
+    unfold call2
+    exact βIn
+  have uM : dataHeis(W, n, s, Group.mul(adelicVectorGroup(W, n))(γ, y))(dataVacuum(W, n)) ∈
+      Module.carrier(dataModule(W, n, s))
+    rw dsEq
+    exact u
+  have sm := lSmul with adelicBeta(W, n, s)(γ, y), βR,
+    dataHeis(W, n, s, Group.mul(adelicVectorGroup(W, n))(γ, y))(dataVacuum(W, n)), uM
+  rw [sm, smulEq] at invγ
+  have bC : call2(adelicBeta(W, n, s), γ, y) ∈ complexCarrier
+    unfold call2
+    exact βIn
+  have bAbs := βAbs with γ, γG, y, hy
+  have bb := complexAbs.mul_conj with bC
+  rw bAbs at bb
+  have one : complexOfReal(R[realOne * realOne]) = complexOne
+    have e : R[realOne * realOne] = realOne by ring
+    rw [e, complexOfReal.one]
+  rw one at bb
+  rw ← invγ
+  rw complexConj.mul with bC, lu
+  have cb : complexConj(call2(adelicBeta(W, n, s), γ, y)) ∈ complexCarrier by
+    exact FunctionBetween.apply_closed with complexConj.function, bC
+  have cu : complexConj(ℓ(dataHeis(W, n, s, Group.mul(adelicVectorGroup(W, n))(γ, y))(dataVacuum(W, n)))) ∈ complexCarrier by
+    exact FunctionBetween.apply_closed with complexConj.function, lu
+  have regroup : ℂ[(call2(adelicBeta(W, n, s), γ, y) *
+        ℓ(dataHeis(W, n, s, Group.mul(adelicVectorGroup(W, n))(γ, y))(dataVacuum(W, n)))) *
+      (complexConj(call2(adelicBeta(W, n, s), γ, y)) *
+        complexConj(ℓ(dataHeis(W, n, s, Group.mul(adelicVectorGroup(W, n))(γ, y))(dataVacuum(W, n)))))] =
+      ℂ[(call2(adelicBeta(W, n, s), γ, y) * complexConj(call2(adelicBeta(W, n, s), γ, y))) *
+        (ℓ(dataHeis(W, n, s, Group.mul(adelicVectorGroup(W, n))(γ, y))(dataVacuum(W, n))) *
+        complexConj(ℓ(dataHeis(W, n, s, Group.mul(adelicVectorGroup(W, n))(γ, y))(dataVacuum(W, n)))))] by ring
+  rw [regroup, bb]
+  ring
+
+
+-- ThetaFunctional.lean, exists_isThetaFunctional (integral_nonneg), with
+-- PeriodicMean.lean, quotMean: the mean over B/B₀ of a periodic function
+-- with nonnegative real values is a nonnegative real.
+theorem l4af.quotMean.nonneg_real (B X B0 F : Set)
+  requires abelian : AbelianGroup(B)
+  requires topological : TopologicalGroup(B, X)
+  requires subgroup : Subgroup(B0, B)
+  requires measure : Measure(borelSpace(quotientGroupSpace(B, X, B0)),
+    haarMeasureNormalized(quotientGroup(B, B0), quotientGroupSpace(B, X, B0),
+      Group.carrier(quotientGroup(B, B0))))
+  requires values : ∀ x ∈ Group.carrier(B), ∃ r ∈ ℝ, (0:R) ≤ (r:R) ∧ F(x) = complexOfReal(r)
+  requires periodic : ∀ γ ∈ B0, ∀ x ∈ Group.carrier(B), F(Group.mul(B)(γ, x)) = F(x)
+  shows ∃ r ∈ ℝ, (0:R) ≤ (r:R) ∧ quotMean(B, X, B0, F) = complexOfReal(r)
+proof
+  have group := AbelianGroup.to_group with abelian
+  have equivalence := cosetRelation.equivalence at B, B0 with group, subgroup
+  have valuesC : ∀ x ∈ Group.carrier(B), F(x) ∈ complexCarrier
+    intros x hx
+    obtain ⟨r, rR, _, fEq⟩ := values with x, hx
+    rw fEq
+    exact FunctionBetween.apply_closed with complexOfReal.function, rR
+  have carrierEq := l4af.quotient.borel_carrier at B, X, B0 with topological
+  -- at each class the descended value is a nonnegative real
+  have classes : ∀ q ∈ MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0))),
+      ∃ r ∈ ℝ, (0:R) ≤ (r:R) ∧ descended(B, B0, F)(q) = complexOfReal(r)
+    intros q hq
+    rw carrierEq at hq
+    obtain ⟨x, hxq⟩ := quotientGroup.representative at B, B0, q with group, subgroup, hq
+    obtain ⟨hx, qEq⟩ := hxq
+    have xq : x ∈ q
+      rw qEq
+      exact equivalenceClass.self with equivalence, hx
+    rw (l4af.descended.value at B, B0, F, q, x with abelian, subgroup, valuesC, periodic, hq, xq)
+    exact values with x, hx
+  have agree : ∀ q ∈ MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0))),
+      descended(B, B0, F)(q) =
+        complexOfRealOn(realPartOn(descended(B, B0, F),
+          MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0)))),
+          MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0))))(q)
+    intros q hq
+    rw [(complexOfRealOn.boch_apply with hq), (realPartOn.apply with hq)]
+    obtain ⟨r, rR, _, dEq⟩ := classes with q, hq
+    have rN : Real(r) by exact rR
+    rw [dEq, complexOfReal.re]
+  have realValues : ∀ q ∈ MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0))),
+      realPartOn(descended(B, B0, F),
+        MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0))))(q) ∈ ℝ
+    intros q hq
+    rw (realPartOn.apply with hq)
+    obtain ⟨r, rR, _, dEq⟩ := classes with q, hq
+    have rN : Real(r) by exact rR
+    rw [dEq, complexOfReal.re]
+    exact rR
+  have nonneg : ∀ q ∈ MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0))),
+      realZero ≤ realPartOn(descended(B, B0, F),
+        MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0))))(q)
+    intros q hq
+    rw (realPartOn.apply with hq)
+    obtain ⟨r, rR, r0, dEq⟩ := classes with q, hq
+    have rN : Real(r) by exact rR
+    rw [dEq, complexOfReal.re]
+    exact r0
+  unfold quotMean
+  rw complexMeasureIntegral.boch_congr at borelSpace(quotientGroupSpace(B, X, B0)),
+    haarMeasureNormalized(quotientGroup(B, B0), quotientGroupSpace(B, X, B0),
+      Group.carrier(quotientGroup(B, B0))) with agree
+  rw complexMeasureIntegral.of_real with realValues
+  have i0 := realMeasureIntegral.nonneg with measure, nonneg
+  witness realMeasureIntegral(borelSpace(quotientGroupSpace(B, X, B0)),
+    haarMeasureNormalized(quotientGroup(B, B0), quotientGroupSpace(B, X, B0),
+      Group.carrier(quotientGroup(B, B0))),
+    realPartOn(descended(B, B0, F), MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0)))))
+  have iR : realMeasureIntegral(borelSpace(quotientGroupSpace(B, X, B0)),
+    haarMeasureNormalized(quotientGroup(B, B0), quotientGroupSpace(B, X, B0),
+      Group.carrier(quotientGroup(B, B0))),
+    realPartOn(descended(B, B0, F), MeasurableSpace.carrier(borelSpace(quotientGroupSpace(B, X, B0))))) ∈ ℝ by typecheck
+  exact ⟨iR, i0, rfl⟩
+
+-- l4af.quotMean.nonneg_real without the measure premise: when the
+-- normalized Haar measure of B/B₀ is not a measure, the mean is the integral
+-- of a non-integrable map, 0 (l4ag).
+theorem l4ag.quotMean.nonneg_real_any (B X B0 F : Set)
+  requires abelian : AbelianGroup(B)
+  requires topological : TopologicalGroup(B, X)
+  requires subgroup : Subgroup(B0, B)
+  requires values : ∀ x ∈ Group.carrier(B), ∃ r ∈ ℝ, (0:R) ≤ (r:R) ∧ F(x) = complexOfReal(r)
+  requires periodic : ∀ γ ∈ B0, ∀ x ∈ Group.carrier(B), F(Group.mul(B)(γ, x)) = F(x)
+  shows ∃ r ∈ ℝ, (0:R) ≤ (r:R) ∧ quotMean(B, X, B0, F) = complexOfReal(r)
+proof
+  by_cases measure : Measure(borelSpace(quotientGroupSpace(B, X, B0)),
+      haarMeasureNormalized(quotientGroup(B, B0), quotientGroupSpace(B, X, B0),
+        Group.carrier(quotientGroup(B, B0))))
+  . exact l4af.quotMean.nonneg_real with abelian, topological, subgroup, measure, values, periodic
+  . have ni : ¬ComplexIntegrable(borelSpace(quotientGroupSpace(B, X, B0)),
+        haarMeasureNormalized(quotientGroup(B, B0), quotientGroupSpace(B, X, B0),
+          Group.carrier(quotientGroup(B, B0))), descended(B, B0, F))
+      intro ci
+      obtain ⟨m, _⟩ := ci
+      exact measure with m
+    unfold quotMean
+    rw (complexMeasureIntegral.boch_undef with ni)
+    have zR : R[0] ∈ ℝ by typecheck
+    have z0 : (0:R) ≤ R[0] by linarith
+    refine ⟨R[0], zR, z0, ?_⟩
+    rw complexOfReal.zero
+
+-- The Haar probability measure of 𝔸ⁿ modulo the rational vectors of a
+-- framed space (PeriodicMean.lean, quotMean: the measure of the compact
+-- quotient, ThetaFunctional.lean, instance CompactSpace) is a measure.
+theorem l4af.ratVectors.mean_measure (W n s J x : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  shows Measure(borelSpace(quotientGroupSpace(adelicVectorGroup(W, n), adelicVectorSpace(W, n),
+      ratVectors(W, n, x))),
+    haarMeasureNormalized(quotientGroup(adelicVectorGroup(W, n), ratVectors(W, n, x)),
+      quotientGroupSpace(adelicVectorGroup(W, n), adelicVectorSpace(W, n), ratVectors(W, n, x)),
+      Group.carrier(quotientGroup(adelicVectorGroup(W, n), ratVectors(W, n, x)))))
+proof
+  sorry
+
+-- ThetaFunctional.lean, IsRatInvariant.hasSum_modelInner (ℓ′ = ℓ, f′ = f,
+-- from isDualFamily_beta_sq.fourier_inversion and quotMean_eq): for a
+-- rationally invariant ℓ and c the mean of |ℓ(ϱ(x)e)|²,
+-- Σ_γ c⟨u, ϱ(γ)u⟩ = ℓ(u) conj(ℓ(u)).
+theorem l4ae.theta.hasSum (W n s J x ℓ u : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  requires invariant : RatInvariant(W, n, s, x, ℓ)
+  requires hu : u ∈ dataSpace(W, n, s)
+  shows ComplexHasSum(l4aeScaledInnerTerms(W, n, s, x,
+      quotMean(adelicVectorGroup(W, n), adelicVectorSpace(W, n), ratVectors(W, n, x),
+        thetaVacuumSq(W, n, s, ℓ)), u),
+    ratVectors(W, n, x), ℂ[ℓ(u) * complexConj(ℓ(u))])
+proof
+  sorry
+
+-- A rationally invariant ℓ with Σ_γ 0·⟨u, ϱ(γ)u⟩ = |ℓ(u)|² (mean c = 0)
+-- vanishes.
+theorem l4ae.theta.vanish_of_mean_zero (W n s J x ℓ : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  requires invariant : RatInvariant(W, n, s, x, ℓ)
+  requires zero : quotMean(adelicVectorGroup(W, n), adelicVectorSpace(W, n), ratVectors(W, n, x),
+    thetaVacuumSq(W, n, s, ℓ)) = complexZero
+  shows ∀ v ∈ dataSpace(W, n, s), ℓ(v) = complexZero
+proof
+  intros v hv
+  have hs := l4ae.theta.hasSum at W, n, s, J, x, ℓ, v with framed, invariant, hv
+  rw zero at hs
+  have terms : ∀ γ ∈ ratVectors(W, n, x),
+      l4aeScaledInnerTerms(W, n, s, x, complexZero, v)(γ) = complexZero
+    intros γ hγ
+    have mC : modelInner(adelicVectorGroup(W, n), adelicVectorSpace(W, n), vacuumMeasure(W, n), v,
+        dataHeis(W, n, s, γ)(v)) ∈ complexCarrier
+      unfold modelInner
+      unfold hIntegral
+      exact complexMeasureIntegral.member at borelSpace(adelicVectorSpace(W, n)),
+        vacuumMeasure(W, n), innerIntegrand(adelicVectorGroup(W, n), v, dataHeis(W, n, s, γ)(v))
+    have ap : l4aeScaledInnerTerms(W, n, s, x, complexZero, v)(γ) =
+        ℂ[complexZero * modelInner(adelicVectorGroup(W, n), adelicVectorSpace(W, n),
+          vacuumMeasure(W, n), v, dataHeis(W, n, s, γ)(v))]
+      have shape : ∀ p ∈ l4aeScaledInnerTerms(W, n, s, x, complexZero, v), ∃ a ∈ ratVectors(W, n, x), ∃ b, p = (a, b)
+        intros p hp
+        simp [l4aeScaledInnerTerms] at hp
+        obtain ⟨a, aIn, pEq⟩ := hp
+        rw ← pEq
+        exact ⟨a, aIn, ℂ[complexZero * modelInner(adelicVectorGroup(W, n), adelicVectorSpace(W, n),
+          vacuumMeasure(W, n), v, dataHeis(W, n, s, a)(v))], rfl⟩
+      have total : ∀ a ∈ ratVectors(W, n, x), ∃ b, (a, b) ∈ l4aeScaledInnerTerms(W, n, s, x, complexZero, v)
+        intros a aIn
+        witness ℂ[complexZero * modelInner(adelicVectorGroup(W, n), adelicVectorSpace(W, n),
+          vacuumMeasure(W, n), v, dataHeis(W, n, s, a)(v))]
+        simp [l4aeScaledInnerTerms, aIn]
+      have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ l4aeScaledInnerTerms(W, n, s, x, complexZero, v) →
+          (a, c) ∈ l4aeScaledInnerTerms(W, n, s, x, complexZero, v) → b = c
+        intros a b c ab ac
+        simp [l4aeScaledInnerTerms] at ab
+        simp [l4aeScaledInnerTerms] at ac
+        obtain ⟨m0, _, abEq⟩ := ab
+        obtain ⟨k0, _, acEq⟩ := ac
+        obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+        obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+        cc
+      have mapped : (γ, ℂ[complexZero * modelInner(adelicVectorGroup(W, n), adelicVectorSpace(W, n),
+          vacuumMeasure(W, n), v, dataHeis(W, n, s, γ)(v))]) ∈ l4aeScaledInnerTerms(W, n, s, x, complexZero, v)
+        simp [l4aeScaledInnerTerms, hγ]
+      exact tkF.graph.apply with shape, total, functional, hγ, mapped
+    rw ap
+    ring
+  have ngC := complexAdditiveGroup.normed
+  have abelianC := ngC.left
+  have topC := normTopology.topological_group at complexAdditiveGroup, complexAbs with ngC
+  have topC2 : TopologicalGroup(complexAdditiveGroup, complexSpace)
+    unfold complexSpace
+    exact topC
+  have hausC := complexSpace.hausdorff
+  have go : Group.one(complexAdditiveGroup) = complexZero
+    unfold complexAdditiveGroup
+    group_projections
+  have terms2 : ∀ γ ∈ ratVectors(W, n, x),
+      l4aeScaledInnerTerms(W, n, s, x, complexZero, v)(γ) = Group.one(complexAdditiveGroup)
+    intros γ hγ
+    rw go
+    exact terms with γ, hγ
+  have zs := HasSum.zero at complexAdditiveGroup, complexSpace,
+    l4aeScaledInnerTerms(W, n, s, x, complexZero, v), ratVectors(W, n, x) with topC2, abelianC, terms2
+  unfold ComplexHasSum at hs
+  have same := HasSum.unique at complexAdditiveGroup, complexSpace,
+    l4aeScaledInnerTerms(W, n, s, x, complexZero, v), ratVectors(W, n, x),
+    ℂ[ℓ(v) * complexConj(ℓ(v))], Group.one(complexAdditiveGroup) with topC2, abelianC, hausC, hs, zs
+  rw go at same
+  -- ℓ(v) ∈ ℂ
+  have invCopy := invariant
+  obtain ⟨dataFn, _⟩ := invCopy
+  unfold DataFunctional at dataFn
+  obtain ⟨linear, _⟩ := dataFn
+  obtain ⟨_, _, lFn, _⟩ := linear
+  have vM : v ∈ Module.carrier(dataModule(W, n, s))
+    unfold dataModule
+    unfold modelModule
+    rw submoduleModule.carrier_eq
+    unfold dataSpace at hv
+    exact hv
+  have lv := FunctionBetween.apply_closed with lFn, vM
+  have cS : Module.carrier(complexSelfModule) = complexCarrier
+    unfold complexSelfModule
+    rw selfModule.carrier_eq
+    rw complexRing.carrierOf
+  rw cS at lv
+  have mc := complexAbs.mul_conj at ℓ(v) with lv
+  rw same at mc
+  rw ← complexOfReal.zero at mc
+  have sq0 := complexOfReal.injective with mc
+  have abs0 : complexAbs(ℓ(v)) = R[0] by
+    symm at sq0
+    exact (realMulValue.square_eq_zero_iff at complexAbs(ℓ(v))).forward with sq0
+  have z := (complexAbs.zero_iff at ℓ(v) with lv).forward with abs0
+  exact z
+
+-- z ↦ cz on ℂ.
+def l4aeMulMap (c : Set) : Set := { (z, ℂ[c * z]) | z ∈ complexCarrier }
+
+-- z ↦ cz is a bounded linear map of ℂ (|cz| ≤ |c||z|).
+theorem l4ae.mulMap.continuous_linear (c : Set)
+  requires hc : c ∈ complexCarrier
+  shows ContinuousLinearMap(l4aeMulMap(c), complexSelfModule, complexAbs, complexSelfModule,
+    complexAbs, complexRing) ∧ ∀ z ∈ complexCarrier, l4aeMulMap(c)(z) = ℂ[c * z]
+proof
+  have ns := NormedSpace.complex_self
+  have ntf := NormedField.complex
+  have comm := complexRing.comm_ring
+  have ring := comm.left
+  have module := Ring.to_module at complexRing with ring
+  have carEq : Module.carrier(complexSelfModule) = complexCarrier
+    unfold complexSelfModule
+    rw selfModule.carrier_eq
+    rw complexRing.carrierOf
+  have smulEq : Module.smul(complexSelfModule) = complexMul
+    unfold complexSelfModule
+    unfold selfModule
+    simp [Module.mk.smul, complexRing.mulOf]
+  have addEq : Module.add(complexSelfModule) = complexAdd
+    unfold complexSelfModule
+    unfold selfModule
+    simp [Module.mk.add, complexRing.addOf]
+  have values : ∀ z ∈ complexCarrier, ℂ[c * z] ∈ complexCarrier
+    intros z hz
+    typecheck
+  have shape : ∀ p0 ∈ l4aeMulMap(c), ∃ a0 ∈ complexCarrier, ∃ b0 ∈ complexCarrier, p0 = (a0, b0)
+    intros p0 hp
+    simp [l4aeMulMap] at hp
+    obtain ⟨w0, wIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨w0, wIn, ℂ[c * w0], (values with w0, wIn), rfl⟩
+  have total : ∀ a0 ∈ complexCarrier, ∃ b0 ∈ complexCarrier, (a0, b0) ∈ l4aeMulMap(c)
+    intros a0 aIn
+    refine ⟨ℂ[c * a0], (values with a0, aIn), ?_⟩
+    simp [l4aeMulMap, aIn]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ l4aeMulMap(c) → (a0, c0) ∈ l4aeMulMap(c) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [l4aeMulMap] at ab
+    simp [l4aeMulMap] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have fn := tkF.graph.function with shape, total, functional
+  have ap : ∀ z ∈ complexCarrier, l4aeMulMap(c)(z) = ℂ[c * z]
+    intros z hz
+    have mapped : (z, ℂ[c * z]) ∈ l4aeMulMap(c)
+      simp [l4aeMulMap, hz]
+    have shape2 : ∀ p0 ∈ l4aeMulMap(c), ∃ a0 ∈ complexCarrier, ∃ b0, p0 = (a0, b0)
+      intros p0 hp
+      obtain ⟨a0, aIn, b0, _, eq⟩ := shape with p0, hp
+      exact ⟨a0, aIn, b0, eq⟩
+    have total2 : ∀ a0 ∈ complexCarrier, ∃ b0, (a0, b0) ∈ l4aeMulMap(c)
+      intros a0 aIn
+      obtain ⟨b0, _, mem⟩ := total with a0, aIn
+      exact ⟨b0, mem⟩
+    exact tkF.graph.apply with shape2, total2, functional, hz, mapped
+  have modS : Module(complexSelfModule, complexRing)
+    unfold complexSelfModule
+    exact module
+  have fnS : l4aeMulMap(c) : Module.carrier(complexSelfModule) → Module.carrier(complexSelfModule)
+    rw carEq
+    exact fn
+  have linear : LinearMap(l4aeMulMap(c), complexSelfModule, complexRing, complexSelfModule)
+    refine ⟨modS, modS, fnS, ?_, ?_⟩
+    . rw [carEq, addEq]
+      intros v hv w hw
+      have vw : complexAdd(v, w) ∈ complexCarrier by typecheck
+      rw [(ap with complexAdd(v, w), vw), (ap with v, hv), (ap with w, hw)]
+      ring
+    . rw [carEq, smulEq]
+      intros r hr v hv
+      rw complexRing.carrierOf at hr
+      have rv : complexMul(r, v) ∈ complexCarrier by typecheck
+      rw [(ap with complexMul(r, v), rv), (ap with v, hv)]
+      ring
+  have clm : ContinuousLinearMap(l4aeMulMap(c), complexSelfModule, complexAbs, complexSelfModule,
+      complexAbs, complexRing)
+    apply (ContinuousLinearMap.iff_bounded at l4aeMulMap(c), complexSelfModule, complexRing,
+      complexAbs, complexAbs, complexSelfModule, complexAbs with ns, ns, ntf, linear).backward
+    witness complexAbs(c)
+    unfold LinearBound
+    have absNonneg := complexAbs.nonnegative at c with hc
+    have absR : complexAbs(c) ∈ ℝ by typecheck
+    refine ⟨absR, absNonneg, ?_⟩
+    rw carEq
+    intros v hv
+    rw [(ap with v, hv), (complexAbs.mul at c, v with hc, hv)]
+    linarith
+  exact ⟨clm, ap⟩
+
+-- A complex multiple cℓ of a bounded functional ℓ on 𝒮(V) is bounded.
+theorem l4ae.theta.scaled_data (W n s ℓ c : Set)
+  requires data : DataFunctional(W, n, s, ℓ)
+  requires hc : c ∈ complexCarrier
+  shows DataFunctional(W, n, s, scaledFunctional(W, n, s, c, ℓ))
+proof
+  have dCopy := data
+  unfold DataFunctional at dCopy
+  obtain ⟨linear, _⟩ := dCopy
+  obtain ⟨_, _, lFn, _⟩ := linear
+  have dsEq : Module.carrier(dataModule(W, n, s)) = dataSpace(W, n, s)
+    unfold dataModule
+    unfold modelModule
+    rw submoduleModule.carrier_eq
+    unfold dataSpace
+    rfl
+  have cS : Module.carrier(complexSelfModule) = complexCarrier
+    unfold complexSelfModule
+    rw selfModule.carrier_eq
+    rw complexRing.carrierOf
+  rw [dsEq, cS] at lFn
+  have values : ∀ v ∈ dataSpace(W, n, s), ℂ[c * ℓ(v)] ∈ complexCarrier
+    intros v hv
+    have lv := FunctionBetween.apply_closed with lFn, hv
+    typecheck
+  have shape : ∀ p0 ∈ scaledFunctional(W, n, s, c, ℓ), ∃ a0 ∈ dataSpace(W, n, s), ∃ b0 ∈ complexCarrier, p0 = (a0, b0)
+    intros p0 hp
+    simp [scaledFunctional] at hp
+    obtain ⟨w0, wIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨w0, wIn, ℂ[c * ℓ(w0)], (values with w0, wIn), rfl⟩
+  have total : ∀ a0 ∈ dataSpace(W, n, s), ∃ b0 ∈ complexCarrier, (a0, b0) ∈ scaledFunctional(W, n, s, c, ℓ)
+    intros a0 aIn
+    refine ⟨ℂ[c * ℓ(a0)], (values with a0, aIn), ?_⟩
+    simp [scaledFunctional, aIn]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ scaledFunctional(W, n, s, c, ℓ) →
+      (a0, c0) ∈ scaledFunctional(W, n, s, c, ℓ) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [scaledFunctional] at ab
+    simp [scaledFunctional] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have fn := tkF.graph.function with shape, total, functional
+  have ap : ∀ v ∈ dataSpace(W, n, s), scaledFunctional(W, n, s, c, ℓ)(v) = ℂ[c * ℓ(v)]
+    intros v hv
+    have mapped : (v, ℂ[c * ℓ(v)]) ∈ scaledFunctional(W, n, s, c, ℓ)
+      simp [scaledFunctional, hv]
+    have shape2 : ∀ p0 ∈ scaledFunctional(W, n, s, c, ℓ), ∃ a0 ∈ dataSpace(W, n, s), ∃ b0, p0 = (a0, b0)
+      intros p0 hp
+      obtain ⟨a0, aIn, b0, _, eq⟩ := shape with p0, hp
+      exact ⟨a0, aIn, b0, eq⟩
+    have total2 : ∀ a0 ∈ dataSpace(W, n, s), ∃ b0, (a0, b0) ∈ scaledFunctional(W, n, s, c, ℓ)
+      intros a0 aIn
+      obtain ⟨b0, _, mem⟩ := total with a0, aIn
+      exact ⟨b0, mem⟩
+    exact tkF.graph.apply with shape2, total2, functional, hv, mapped
+  obtain ⟨mm, mAp⟩ := l4ae.mulMap.continuous_linear at c with hc
+  have fnS : scaledFunctional(W, n, s, c, ℓ) : Module.carrier(dataModule(W, n, s)) →
+      Module.carrier(complexSelfModule)
+    rw [dsEq, cS]
+    exact fn
+  have composite : ∀ u ∈ Module.carrier(dataModule(W, n, s)),
+      scaledFunctional(W, n, s, c, ℓ)(u) = l4aeMulMap(c)(ℓ(u))
+    rw dsEq
+    intros u hu
+    have lu := FunctionBetween.apply_closed with lFn, hu
+    rw [(ap with u, hu), (mAp with ℓ(u), lu)]
+  unfold DataFunctional
+  unfold DataFunctional at data
+  exact ContinuousLinearMap.comp at ℓ, l4aeMulMap(c), scaledFunctional(W, n, s, c, ℓ),
+    dataModule(W, n, s), dataNorm(W, n, s), complexSelfModule, complexAbs, complexSelfModule,
+    complexAbs, complexRing with data, mm, fnS, composite
+
+-- ThetaFunctional.lean, exists_isThetaFunctional (integral_nonneg): the
+-- mean of |ℓ(ϱ(x)e)|² is a nonnegative real.
+theorem l4ae.theta.mean_real (W n s J x ℓ : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  requires invariant : RatInvariant(W, n, s, x, ℓ)
+  shows ∃ r ∈ ℝ, (0:R) ≤ (r:R) ∧
+    quotMean(adelicVectorGroup(W, n), adelicVectorSpace(W, n), ratVectors(W, n, x),
+      thetaVacuumSq(W, n, s, ℓ)) = complexOfReal(r)
+proof
+  obtain ⟨datum, _, vacIn, dsEq, closed⟩ := l4af.framed.heisenberg at W, n, s, J, x with framed
+  have datumCopy0 := datum
+  obtain ⟨abelian, topological, _⟩ := datumCopy0
+  have sub := l4af.ratVectors.subgroup at W, n, s, J, x with framed
+  obtain ⟨_, periodic⟩ := l4af.thetaVacuumSq.periodic at W, n, s, J, x, ℓ with framed, invariant
+  have invCopy := invariant
+  obtain ⟨dataFn, _⟩ := invCopy
+  unfold DataFunctional at dataFn
+  obtain ⟨linear, _⟩ := dataFn
+  obtain ⟨_, _, lFn, _⟩ := linear
+  have cS : Module.carrier(complexSelfModule) = complexCarrier
+    unfold complexSelfModule
+    rw selfModule.carrier_eq
+    rw complexRing.carrierOf
+  rw [dsEq, cS] at lFn
+  have carEq := l4af.adelicVectorGroup.carrier at W, n
+  have values : ∀ y ∈ Group.carrier(adelicVectorGroup(W, n)), ∃ r ∈ ℝ, (0:R) ≤ (r:R) ∧
+      thetaVacuumSq(W, n, s, ℓ)(y) = complexOfReal(r)
+    intros y hy
+    have yA := hy
+    rw carEq at yA
+    rw l4af.thetaVacuumSq.apply at W, n, s, ℓ, y with yA
+    have w := closed with y, hy, dataVacuum(W, n), vacIn
+    have lw := FunctionBetween.apply_closed with lFn, w
+    have mc := complexAbs.mul_conj with lw
+    rw mc
+    have aR : complexAbs(ℓ(dataHeis(W, n, s, y)(dataVacuum(W, n)))) ∈ ℝ by typecheck
+    have pR : R[complexAbs(ℓ(dataHeis(W, n, s, y)(dataVacuum(W, n)))) *
+        complexAbs(ℓ(dataHeis(W, n, s, y)(dataVacuum(W, n))))] ∈ ℝ by typecheck
+    have p0 : (0:R) ≤ R[complexAbs(ℓ(dataHeis(W, n, s, y)(dataVacuum(W, n)))) *
+        complexAbs(ℓ(dataHeis(W, n, s, y)(dataVacuum(W, n))))] by
+      exact realMulValue.square_nonnegative at complexAbs(ℓ(dataHeis(W, n, s, y)(dataVacuum(W, n))))
+    exact ⟨R[complexAbs(ℓ(dataHeis(W, n, s, y)(dataVacuum(W, n)))) *
+        complexAbs(ℓ(dataHeis(W, n, s, y)(dataVacuum(W, n))))], pR, p0, rfl⟩
+  exact l4ag.quotMean.nonneg_real_any at adelicVectorGroup(W, n), adelicVectorSpace(W, n),
+    ratVectors(W, n, x), thetaVacuumSq(W, n, s, ℓ) with abelian, topological, sub,
+    values, periodic
+
+-- ThetaFunctional.lean, exists_isThetaFunctional (s⁻¹ • ℓ, quotMean_eq
+-- and the linearity of the mean): for real t, tℓ is invariant under the
+-- rational Heisenberg operators and the mean of |tℓ(ϱ(x)e)|² is t² times
+-- that of ℓ.
+theorem l4ae.theta.scale_invariant_mean (W n s J x ℓ t : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  requires invariant : RatInvariant(W, n, s, x, ℓ)
+  requires ht : t ∈ ℝ
+  shows (∀ γ ∈ ratVectors(W, n, x), ∀ v ∈ dataSpace(W, n, s),
+      scaledFunctional(W, n, s, complexOfReal(t), ℓ)(dataHeis(W, n, s, γ)(v)) =
+        scaledFunctional(W, n, s, complexOfReal(t), ℓ)(v)) ∧
+    quotMean(adelicVectorGroup(W, n), adelicVectorSpace(W, n), ratVectors(W, n, x),
+      thetaVacuumSq(W, n, s, scaledFunctional(W, n, s, complexOfReal(t), ℓ))) =
+    ℂ[complexOfReal(R[t * t]) * quotMean(adelicVectorGroup(W, n), adelicVectorSpace(W, n),
+      ratVectors(W, n, x), thetaVacuumSq(W, n, s, ℓ))]
+proof
+  obtain ⟨datum, _, vacIn, dsEq, closed⟩ := l4af.framed.heisenberg at W, n, s, J, x with framed
+  have datumCopy0 := datum
+  obtain ⟨abelian, topological, _⟩ := datumCopy0
+  have sub := l4af.ratVectors.subgroup at W, n, s, J, x with framed
+  have subset := Subgroup.subset with sub
+  have invCopy := invariant
+  obtain ⟨dataFn, inv⟩ := invCopy
+  unfold DataFunctional at dataFn
+  obtain ⟨linear, _⟩ := dataFn
+  obtain ⟨_, _, lFn, _⟩ := linear
+  have cS : Module.carrier(complexSelfModule) = complexCarrier
+    unfold complexSelfModule
+    rw selfModule.carrier_eq
+    rw complexRing.carrierOf
+  rw [dsEq, cS] at lFn
+  have tC : complexOfReal(t) ∈ complexCarrier by
+    exact FunctionBetween.apply_closed with complexOfReal.function, ht
+  refine ⟨?_, ?_⟩
+  . intros γ hγ v hv
+    have γG := subset with γ, hγ
+    have gv := closed with γ, γG, v, hv
+    rw [(l4af.scaledFunctional.apply at W, n, s, complexOfReal(t), ℓ, dataHeis(W, n, s, γ)(v) with gv),
+      (l4af.scaledFunctional.apply at W, n, s, complexOfReal(t), ℓ, v with hv), (inv with γ, hγ, v, hv)]
+  . obtain ⟨values, periodic⟩ := l4af.thetaVacuumSq.periodic at W, n, s, J, x, ℓ with framed, invariant
+    have carEq := l4af.adelicVectorGroup.carrier at W, n
+    have ttR : R[t * t] ∈ ℝ by typecheck
+    have cC : complexOfReal(R[t * t]) ∈ complexCarrier by
+      exact FunctionBetween.apply_closed with complexOfReal.function, ttR
+    have scaled : ∀ y ∈ Group.carrier(adelicVectorGroup(W, n)),
+        thetaVacuumSq(W, n, s, scaledFunctional(W, n, s, complexOfReal(t), ℓ))(y) =
+          ℂ[complexOfReal(R[t * t]) * thetaVacuumSq(W, n, s, ℓ)(y)]
+      intros y hy
+      have yA := hy
+      rw carEq at yA
+      have w := closed with y, hy, dataVacuum(W, n), vacIn
+      have lw := FunctionBetween.apply_closed with lFn, w
+      have cw : complexConj(ℓ(dataHeis(W, n, s, y)(dataVacuum(W, n)))) ∈ complexCarrier by
+        exact FunctionBetween.apply_closed with complexConj.function, lw
+      rw [(l4af.thetaVacuumSq.apply at W, n, s, scaledFunctional(W, n, s, complexOfReal(t), ℓ), y with yA),
+        (l4af.thetaVacuumSq.apply at W, n, s, ℓ, y with yA),
+        (l4af.scaledFunctional.apply at W, n, s, complexOfReal(t), ℓ, dataHeis(W, n, s, y)(dataVacuum(W, n)) with w),
+        (complexConj.mul with tC, lw), complexConj.of_real, complexOfReal.mul]
+      ring
+    exact l4af.quotMean.scale at adelicVectorGroup(W, n), adelicVectorSpace(W, n), ratVectors(W, n, x),
+      thetaVacuumSq(W, n, s, ℓ), thetaVacuumSq(W, n, s, scaledFunctional(W, n, s, complexOfReal(t), ℓ)),
+      complexOfReal(R[t * t]) with abelian, topological, sub, values, periodic, cC, scaled
+
+-- For real t, tℓ is rationally invariant and the mean of |tℓ(ϱ(x)e)|² is
+-- t² times that of ℓ (l4ae.theta.scaled_data and
+-- l4ae.theta.scale_invariant_mean).
+theorem l4ae.theta.scale (W n s J x ℓ t : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  requires invariant : RatInvariant(W, n, s, x, ℓ)
+  requires ht : t ∈ ℝ
+  shows RatInvariant(W, n, s, x, scaledFunctional(W, n, s, complexOfReal(t), ℓ)) ∧
+    quotMean(adelicVectorGroup(W, n), adelicVectorSpace(W, n), ratVectors(W, n, x),
+      thetaVacuumSq(W, n, s, scaledFunctional(W, n, s, complexOfReal(t), ℓ))) =
+    ℂ[complexOfReal(R[t * t]) * quotMean(adelicVectorGroup(W, n), adelicVectorSpace(W, n),
+      ratVectors(W, n, x), thetaVacuumSq(W, n, s, ℓ))]
+proof
+  obtain ⟨inv, mean⟩ := l4ae.theta.scale_invariant_mean at W, n, s, J, x, ℓ, t
+    with framed, invariant, ht
+  have invCopy := invariant
+  unfold RatInvariant at invCopy
+  obtain ⟨data, _⟩ := invCopy
+  have tC : complexOfReal(t) ∈ complexCarrier by typecheck
+  have sd := l4ae.theta.scaled_data at W, n, s, ℓ, complexOfReal(t) with data, tC
+  refine ⟨?_, mean⟩
+  unfold RatInvariant
+  exact ⟨sd, inv⟩
+
+-- ThetaFunctional.lean, exists_isThetaFunctional (the rescaling): for a
+-- nonzero mean r, (1/√r)ℓ is a theta functional.
+theorem l4ae.theta.rescale (W n s J x ℓ : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  requires invariant : RatInvariant(W, n, s, x, ℓ)
+  requires nonzero : quotMean(adelicVectorGroup(W, n), adelicVectorSpace(W, n), ratVectors(W, n, x),
+    thetaVacuumSq(W, n, s, ℓ)) ≠ complexZero
+  shows ∃ θ, ThetaFunctional(W, n, s, x, θ)
+proof
+  obtain ⟨r, rR, rNonneg, cEq⟩ := l4ae.theta.mean_real at W, n, s, J, x, ℓ with framed, invariant
+  have rN : Real(r) by exact rR
+  have rNz : r ≠ R[0]
+    intro rz
+    apply nonzero
+    rw [cEq, rz, complexOfReal.zero]
+  have qq := realSqrt.square at r with rNonneg
+  have qNz : realSqrt(r) ≠ R[0]
+    intro qz
+    apply rNz
+    rw [← qq, qz]
+    ring
+  have qt := realInvValue.mul_right at realSqrt(r) with qNz
+  have tR : realInvValue(realSqrt(r)) ∈ ℝ by typecheck
+  obtain ⟨inv2, mean2⟩ := l4ae.theta.scale at W, n, s, J, x, ℓ, realInvValue(realSqrt(r))
+    with framed, invariant, tR
+  witness scaledFunctional(W, n, s, complexOfReal(realInvValue(realSqrt(r))), ℓ)
+  unfold ThetaFunctional
+  refine ⟨inv2, ?_⟩
+  rw [mean2, cEq, ← complexOfReal.mul]
+  have one : R[realInvValue(realSqrt(r)) * realInvValue(realSqrt(r)) * r] = R[1]
+    have e : R[realInvValue(realSqrt(r)) * realInvValue(realSqrt(r)) * r] =
+        R[(realSqrt(r) * realInvValue(realSqrt(r))) * (realSqrt(r) * realInvValue(realSqrt(r)))]
+      have e2 : R[(realSqrt(r) * realInvValue(realSqrt(r))) * (realSqrt(r) * realInvValue(realSqrt(r)))] =
+          R[realInvValue(realSqrt(r)) * realInvValue(realSqrt(r)) * (realSqrt(r) * realSqrt(r))] by ring
+      rw [e2, qq]
+    rw [e, qt]
+    ring
+  rw [one, complexOfReal.one]
+
+-- ThetaFunctional.lean, exists_isThetaFunctional (the functional
+-- u ↦ Σ_γ ⟨u, ϱ(γ)w⟩ of continuousLinearMapOfTendsto, summable by
+-- summable_modelInner, rationally invariant as β = 1 on rational vectors).
+theorem l4ae.theta.series_functional (W n s J x w : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  requires hw : w ∈ dataSpace(W, n, s)
+  shows ∃ ℓ, RatInvariant(W, n, s, x, ℓ) ∧
+    ∀ u ∈ dataSpace(W, n, s), ComplexHasSum(l4aeInnerTerms(W, n, s, x, u, w), ratVectors(W, n, x), ℓ(u))
+proof
+  sorry
+
+-- ThetaFunctional.lean, exists_isThetaFunctional (isDualFamily_beta_sq
+-- .tsum_coeff_eq_quotMean with S = {0}): the mean over a of
+-- Σ_γ ⟨ϱ(−a)e, ϱ(γ)ϱ(−a)e⟩ is ⟨e, e⟩ = 1, so for some w = ϱ(−a)e the
+-- series Σ_γ ⟨w, ϱ(γ)w⟩ is not 0.
+theorem l4ae.theta.series_nonzero (W n s J x : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  shows ∃ w ∈ dataSpace(W, n, s),
+    ¬ComplexHasSum(l4aeInnerTerms(W, n, s, x, w, w), ratVectors(W, n, x), complexZero)
+proof
+  sorry
+
+-- Some rationally invariant bounded functional is not zero: the series
+-- functional of l4ae.theta.series_functional at the w of
+-- l4ae.theta.series_nonzero.
+theorem l4ae.theta.nonzero_invariant (W n s J x : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  shows ∃ ℓ, RatInvariant(W, n, s, x, ℓ) ∧ (∃ v ∈ dataSpace(W, n, s), ℓ(v) ≠ complexZero)
+proof
+  obtain ⟨w, hw, notZero⟩ := l4ae.theta.series_nonzero at W, n, s, J, x with framed
+  obtain ⟨ℓ, invariant, sums⟩ := l4ae.theta.series_functional at W, n, s, J, x, w with framed, hw
+  witness ℓ
+  refine ⟨invariant, ?_⟩
+  witness w
+  refine ⟨hw, ?_⟩
+  intro zero
+  have sw := sums with w, hw
+  rw zero at sw
+  exact notZero with sw
+
+-- ThetaFunctional.lean, Space.exists_isThetaFunctional (known result).
+theorem ThetaFunctional.exists (W n s J x : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  shows ∃ θ, ThetaFunctional(W, n, s, x, θ)
+proof
+  obtain ⟨ℓ, invariant, v, hv, nonzero⟩ := l4ae.theta.nonzero_invariant at W, n, s, J, x with framed
+  by_cases zero : quotMean(adelicVectorGroup(W, n), adelicVectorSpace(W, n), ratVectors(W, n, x),
+      thetaVacuumSq(W, n, s, ℓ)) = complexZero
+  . have vanish := l4ae.theta.vanish_of_mean_zero at W, n, s, J, x, ℓ with framed, invariant, zero
+    exfalso
+    exact nonzero with (vanish with v, hv)
+  . exact l4ae.theta.rescale at W, n, s, J, x, ℓ with framed, invariant, zero
+
+-- ThetaFunctional.lean, IsThetaFunctional.eq_smul: every rationally
+-- invariant bounded functional is a multiple of a theta functional.
+
+theorem ThetaFunctional.eq_smul (W n s J x θ ℓ : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  requires theta : ThetaFunctional(W, n, s, x, θ)
+  requires invariant : RatInvariant(W, n, s, x, ℓ)
+  shows ∃ c ∈ complexCarrier, ℓ = scaledFunctional(W, n, s, c, θ)
+proof
+  sorry
+
+-- Two theta functionals differ by a scalar of modulus one (from eq_smul
+-- and the normalization).
+theorem ThetaFunctional.unique (W n s J x θ θ2 : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  requires theta : ThetaFunctional(W, n, s, x, θ)
+  requires theta2 : ThetaFunctional(W, n, s, x, θ2)
+  shows ∃ c ∈ complexCarrier, complexAbs(c) = realOne ∧ θ2 = scaledFunctional(W, n, s, c, θ)
+proof
+  sorry
+
+-- The function y ↦ θ(ϱ(y)f) on 𝔸ⁿ attached to f (PairDefs.lean, the
+-- FunLike instance of 𝒮 V).
+def thetaFunctionOf (W n s θ f : Set) : Set :=
+  { (y, θ(dataHeis(W, n, s, y)(f))) | y ∈ adelicVectors(W, n) }
+
+-- ThetaFunctional.lean, IsThetaFunctional.injective_apply_heisOp: f is
+-- determined by y ↦ θ(ϱ(y)f).
+theorem ThetaFunctional.injective (W n s J x θ f g : Set)
+  requires framed : FramedSpace(W, n, s, J, x)
+  requires theta : ThetaFunctional(W, n, s, x, θ)
+  requires hf : f ∈ dataSpace(W, n, s)
+  requires hg : g ∈ dataSpace(W, n, s)
+  requires same : thetaFunctionOf(W, n, s, θ, f) = thetaFunctionOf(W, n, s, θ, g)
+  shows f = g
+proof
+  sorry
+
+-- Section: Spaces with their theta functional
+-- A framed space with a theta functional: the Weil data, the index set n
+-- (finite), the signs, J, the frame x, and θ.
+structure ThetaSpace
+  | weil rank signs gram frame theta : Set
+
+predicate IsThetaSpace (V : Set) :=
+  ThetaSpace.Data(V) ∧
+  FramedSpace(ThetaSpace.weil(V), ThetaSpace.rank(V), ThetaSpace.signs(V),
+    ThetaSpace.gram(V), ThetaSpace.frame(V)) ∧
+  ThetaFunctional(ThetaSpace.weil(V), ThetaSpace.rank(V), ThetaSpace.signs(V),
+    ThetaSpace.frame(V), ThetaSpace.theta(V))
+
+-- DataProduct.lean, Space.IsStd: the signs are 1 and the frame x is 1
+-- (then J = 1 by gram_point).
+predicate IsStdSpace (V : Set) :=
+  IsThetaSpace(V) ∧ ThetaSpace.signs(V) = unitSigns(ThetaSpace.rank(V)) ∧
+  ThetaSpace.frame(V) = stdFrame(ThetaSpace.weil(V), ThetaSpace.rank(V))
+
+-- The data space of V, its module, Heisenberg operators and vacuum.
+def spaceData (V : Set) : Set :=
+  dataSpace(ThetaSpace.weil(V), ThetaSpace.rank(V), ThetaSpace.signs(V))
+
+def spaceModule (V : Set) : Set :=
+  dataModule(ThetaSpace.weil(V), ThetaSpace.rank(V), ThetaSpace.signs(V))
+
+def spaceHeis (V y f : Set) : Set :=
+  dataHeis(ThetaSpace.weil(V), ThetaSpace.rank(V), ThetaSpace.signs(V), y)(f)
+
+def spaceVacuum (V : Set) : Set := dataVacuum(ThetaSpace.weil(V), ThetaSpace.rank(V))
+
+-- PairDefs.lean, Space.θ: θ of V.
+def spaceTheta (V f : Set) : Set := ThetaSpace.theta(V)(f)
+
+-- PairDefs.lean, finVec at V: x ∈ 𝔸_fⁿ ↦ αx.
+def spaceFinVec (V x : Set) : Set :=
+  finVec(ThetaSpace.weil(V), ThetaSpace.rank(V), x)
+
+-- The finite adelic vectors 𝔸_fⁿ of V (the domain of finVec).
+def spaceFinVectors (V : Set) : Set := finVectors(ThetaSpace.weil(V), ThetaSpace.rank(V))
+
+-- FinitePart.lean, Space.finitePart: 𝒲_f, the span of the finite
+-- translates finHeisOp(x) e of the vacuum.
+def finiteTranslates (V : Set) : Set :=
+  { finHeisOp(ThetaSpace.weil(V), ThetaSpace.rank(V), ThetaSpace.signs(V), x,
+      spaceVacuum(V)) | x ∈ spaceFinVectors(V) }
+
+def spaceFinitePart (V : Set) : Set :=
+  moduleSpan(spaceModule(V), complexRing, finiteTranslates(V))
+
+-- PairDefs.lean, θ_apply and ϱ_apply: θ(ϱ(y)f) = f(y), and
+-- f(x) of ϱ(y)f is β(x, y) f(x + y).
+theorem spaceTheta.heis (V y z f : Set)
+  requires space : IsThetaSpace(V)
+  requires hy : y ∈ adelicVectors(ThetaSpace.weil(V), ThetaSpace.rank(V))
+  requires hz : z ∈ adelicVectors(ThetaSpace.weil(V), ThetaSpace.rank(V))
+  requires hf : f ∈ spaceData(V)
+  shows spaceTheta(V, spaceHeis(V, z, spaceHeis(V, y, f))) =
+    ℂ[adelicBeta(ThetaSpace.weil(V), ThetaSpace.rank(V), ThetaSpace.signs(V))(z, y) *
+      spaceTheta(V, spaceHeis(V, hAdd(adelicVectorGroup(ThetaSpace.weil(V),
+        ThetaSpace.rank(V)), z, y), f))]
+proof
+  sorry
+
+-- FinitePart.lean, Space.vacElem_mem_finitePart, finHeisOp_mem_finitePart
+-- and rho_finVec_mem_finitePart: 𝒲_f contains e and is stable under the
+-- finite Heisenberg operators.
+theorem spaceFinitePart.vacuum (V : Set)
+  requires space : IsThetaSpace(V)
+  shows spaceVacuum(V) ∈ spaceFinitePart(V)
+proof
+  sorry
+
+theorem spaceFinitePart.heis (V x f : Set)
+  requires space : IsThetaSpace(V)
+  requires hx : x ∈ spaceFinVectors(V)
+  requires hf : f ∈ spaceFinitePart(V)
+  shows spaceHeis(V, spaceFinVec(V, x), f) ∈ spaceFinitePart(V)
+proof
+  sorry
+
+-- Standard spaces exist in every rank: (W, n, 1, 1, 1, θ) for any theta
+-- functional θ of stdSpace (exists_isThetaFunctional).
+theorem IsStdSpace.exists (W n : Set)
+  requires weil : IsWeilDatum(W)
+  requires finite : Finite(n)
+  shows ∃ θ, IsStdSpace(ThetaSpace.mk(W, n, unitSigns(n), stdGram(W, n), stdFrame(W, n), θ))
+proof
+  have framed := stdSpace.framed at W, n with weil, finite
+  obtain ⟨θ, functional⟩ := ThetaFunctional.exists at W, n, unitSigns(n), stdGram(W, n),
+    stdFrame(W, n) with framed
+  have shape := ThetaSpace.mk.data at W, n, unitSigns(n), stdGram(W, n), stdFrame(W, n), θ
+  refine ⟨θ, ?_⟩
+  unfold IsStdSpace
+  unfold IsThetaSpace
+  rw ThetaSpace.mk.weil
+  rw ThetaSpace.mk.rank
+  rw ThetaSpace.mk.signs
+  rw ThetaSpace.mk.gram
+  rw ThetaSpace.mk.frame
+  rw ThetaSpace.mk.theta
+  exact ⟨⟨shape, framed, functional⟩, rfl, rfl⟩
+
+-- The standard spaces of rank n (n ∈ ℕ read as the index set {0, …, n − 1})
+-- with every theta functional: the source's Space E n 1 with [IsStd],
+-- n : Type finite, up to renaming the index set.
+def stdThetaFunctionals (W n : Set) : Set :=
+  { θ ∈ 𝒫(dataSpace(W, n, unitSigns(n)) × complexCarrier) |
+    ThetaFunctional(W, n, unitSigns(n), stdFrame(W, n), θ) }
+
+def stdSpacesOfRank (W n : Set) : Set :=
+  { ThetaSpace.mk(W, n, unitSigns(n), stdGram(W, n), stdFrame(W, n), θ) |
+    θ ∈ stdThetaFunctionals(W, n) }
+
+def stdSpaceFamily (W : Set) : Set := { stdSpacesOfRank(W, k) | k ∈ ℕ }
+
+def stdThetaSpaces (W : Set) : Set := ⋃(stdSpaceFamily(W))
+
+theorem stdThetaSpaces.std (W V : Set)
+  requires weil : IsWeilDatum(W)
+  requires hV : V ∈ stdThetaSpaces(W)
+  shows IsStdSpace(V) ∧ ThetaSpace.rank(V) ∈ ℕ
+proof
+  sorry
+
+-- DataProduct.lean, IsStd: a standard space has J = 1.
+theorem IsStdSpace.gram (V : Set)
+  requires std : IsStdSpace(V)
+  shows ThetaSpace.gram(V) = stdGram(ThetaSpace.weil(V), ThetaSpace.rank(V))
+proof
+  sorry
+
+end Construction2

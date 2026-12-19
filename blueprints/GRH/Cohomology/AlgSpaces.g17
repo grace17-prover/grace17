@@ -1,0 +1,440 @@
+-- Spaces on k-algebras, the geometry the cohomology region computes
+-- with: schemes over a base ring R and their points on the test
+-- k-algebras for an R-algebra k; open and separated subfunctors, field
+-- loci and complements of points; charts with étale coordinates, chart
+-- coverings and atlases; affine space; the trivial square-zero extension
+-- k ⊕ M; the tangent polynomial at a coincidence and null families of
+-- correspondences; the congruence relation on special fibres; Galois
+-- coverings and projective embeddings; and the atlas of a smooth proper
+-- scheme.
+-- Source: grh-compact/src/Lib/General/Geometry/LocalTerms.lean
+-- (CommAlg, restrictAlg, specAlg, algPoints, algPointsOf, PointsIn,
+-- IsTangentPoly, IsNullFamily, CongruenceRelation, IsGaloisCovering),
+-- General/Geometry/OpenSubfunctors.lean (affineSpace, unimodular,
+-- structureMap, fieldLocus, ComesFromPoints, offPoints, IsOpenSub,
+-- IsSepFunctor, offDiagonal, EtaleChart, EtaleChart.locus, IsSquareZero,
+-- IsChartCovered, HasAtlas), General/Geometry/ProperAtlas.lean
+-- (hasAtlas_algPoints), General/Geometry/ProjectiveSpace.lean
+-- (HasProjEmbedding), General/Geometry/ChartedSchemes.lean (IsCharted)
+-- and Etale/Defs.lean (Cancels).
+-- Encoding. A scheme over R is a scheme X with a morphism s : X → Spec R
+-- (Over (Spec R)); it is named by s alone, X = homSource(s). A morphism
+-- over R from s to t is a scheme morphism m with t ∘ m = s. The base
+-- k is an algebra record K over R = Algebra.base(K), with ring
+-- k = Algebra.ring(K); `CommAlg k` is testAlgebraCategory(k), the
+-- k-algebras whose rings lie in 𝒰, and a space on it is a functor to
+-- valueSets (GRH.Category.Basic). Points of a space X are written
+-- X(A) = Functor.obj(X)(A), and X(φ)(x) is csCOSpaceMap(X, φ, x). The
+-- source's `IsCharted Y k` (a charting subfunctor, through the closed
+-- classes of EtaleCharts.lean) is used in the region only through
+-- hasAtlas_algPoints and HasAtlas.exists_isCharting; the statements here
+-- take an atlas of the points of Y on k-algebras in its place.
+-- Part of the GRH blueprint (layer 4, Lib/General/Geometry, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Cohomology.AlgSpaces
+import GRH.Cohomology.TestSpaces
+
+-- Section: Schemes over a base
+-- s : X → Spec R makes X = homSource(s) a scheme over R.
+predicate csCOOverScheme (R s : Set) :=
+  CommRing(R) ∧ SchemeHom(s, homSource(s), Spec(R))
+
+-- m is a morphism over R from s to t.
+predicate csCOOverHom (m s t : Set) :=
+  SchemeHom(m, homSource(s), homSource(t)) ∧ compositeHom(t, m) = s
+
+-- The composite R → k → A of the structure maps, for an algebra K over R
+-- and a K-algebra A (an object of testAlgebraCategory(Algebra.ring(K))).
+def csCOStructureMapOf (K A : Set) : Set :=
+  compose(Algebra.map(A), Algebra.map(K), Ring.carrier(Algebra.base(K)),
+    algebraCarrier(K), algebraCarrier(A))
+
+-- LocalTerms.lean, algPointsOf k R X A = PointsIn X A: the morphisms
+-- Spec A → X over Spec R, Spec A lying over Spec R through R → k → A.
+def csCOAlgPointSet (K s A : Set) : Set :=
+  { x ∈ schemePoints(homSource(s), Algebra.ring(A)) |
+    compositeHom(s, x) = specMap(csCOStructureMapOf(K, A), Algebra.base(K), Algebra.ring(A)) }
+
+-- A morphism φ : A → B of k-algebras acts by x ↦ x ∘ Spec(φ).
+def csCOAlgPointPrecompose (K s φ : Set) : Set :=
+  { (x, compositeHom(x, specMap(snd(φ), Algebra.ring(fst(fst(φ))), Algebra.ring(snd(fst(φ)))))) |
+    x ∈ csCOAlgPointSet(K, s, fst(fst(φ))) }
+
+def csCOAlgPointObjects (K s : Set) : Set :=
+  { (A, csCOAlgPointSet(K, s, A)) | A ∈ Category.obj(testAlgebraCategory(Algebra.ring(K))) }
+
+def csCOAlgPointMorphisms (K s : Set) : Set :=
+  { (φ, setArrow(valueStage, csCOAlgPointSet(K, s, snd(fst(φ))), csCOAlgPointPrecompose(K, s, φ))) |
+    φ ∈ mor(testAlgebraCategory(Algebra.ring(K))) }
+
+-- LocalTerms.lean, algPoints k R: X ↦ (A ↦ X(A)) on k-algebras.
+def algPoints (K s : Set) : Set :=
+  Functor.mk(csCOAlgPointObjects(K, s), csCOAlgPointMorphisms(K, s),
+    testAlgebraCategory(Algebra.ring(K)), valueSets)
+
+-- A morphism m over R acts on points by postcomposition (algPoints on
+-- morphisms).
+def csCOAlgPointsMapAt (K s m A : Set) : Set :=
+  { (x, compositeHom(m, x)) | x ∈ csCOAlgPointSet(K, s, A) }
+
+def algPointsMap (K s t m : Set) : Set :=
+  { (A, setArrow(valueStage, csCOAlgPointSet(K, t, A), csCOAlgPointsMapAt(K, s, m, A))) |
+    A ∈ Category.obj(testAlgebraCategory(Algebra.ring(K))) }
+
+-- LocalTerms.lean, restrictAlg k k': a k'-algebra A regarded as a
+-- k-algebra through ι : k → k' (an algebra record E with base k).
+def restrictAlgebra (E A : Set) : Set :=
+  Algebra.mk(Algebra.base(E), Algebra.ring(A),
+    compose(Algebra.map(A), Algebra.map(E), Ring.carrier(Algebra.base(E)),
+      algebraCarrier(E), algebraCarrier(A)))
+
+-- Section: Spaces on k-algebras
+-- X(φ)(x) for a space X, a morphism φ and a point x.
+def csCOSpaceMap (X φ x : Set) : Set := setsMap(valueStage, Functor.map(X)(φ))(x)
+
+-- The ideal of B generated by the image of I ⊆ A under the ring map of φ.
+def csCOIdealImage (φ I : Set) : Set :=
+  generatedIdeal(Algebra.ring(snd(fst(φ))), functionImage(snd(φ), I,
+    algebraCarrier(snd(fst(φ)))))
+
+-- OpenSubfunctors.lean, IsOpenSub V: each x ∈ X(A) has an ideal I of A
+-- such that X(φ)(x) ∈ V(B) exactly when φ(I)B = B.
+predicate IsOpenSub (C X V : Set) :=
+  Subfunctor(V, X, C) ∧
+  (∀ A ∈ Category.obj(C), ∀ x ∈ Functor.obj(X)(A), ∃ I,
+    Ideal(Algebra.ring(A), I) ∧ (∀ B ∈ Category.obj(C), ∀ φ ∈ hom(C, A, B),
+      csCOSpaceMap(X, φ, x) ∈ V(B) ↔ csCOIdealImage(φ, I) = algebraCarrier(B)))
+
+-- OpenSubfunctors.lean, IsSepFunctor X: for x, y ∈ X(A) some ideal J of A
+-- has X(φ)(x) = X(φ)(y) exactly when φ kills J.
+predicate IsSepFunctor (C X : Set) :=
+  ∀ A ∈ Category.obj(C), ∀ x ∈ Functor.obj(X)(A), ∀ y ∈ Functor.obj(X)(A), ∃ J,
+    Ideal(Algebra.ring(A), J) ∧ (∀ B ∈ Category.obj(C), ∀ φ ∈ hom(C, A, B),
+      csCOSpaceMap(X, φ, x) = csCOSpaceMap(X, φ, y) ↔
+        J ⊆ ringKernel(snd(φ), algebraCarrier(A), Ring.zero(Algebra.ring(B))))
+
+-- OpenSubfunctors.lean, fieldLocus P: the points x ∈ X(A) whose image in
+-- X(K) lies in P(K) for every map from A to a k-algebra K that is a field.
+def csCOFieldLocusAt (C X P A : Set) : Set :=
+  { x ∈ Functor.obj(X)(A) | ∀ K ∈ Category.obj(C), ∀ φ ∈ hom(C, A, K),
+    Field(Algebra.ring(K)) → csCOSpaceMap(X, φ, x) ∈ P(K) }
+
+def fieldLocus (C X P : Set) : Set := { (A, csCOFieldLocusAt(C, X, P, A)) | A ∈ Category.obj(C) }
+
+-- The k-algebra k itself, and the structure map k → A
+-- (OpenSubfunctors.lean, structureMap).
+def csCOSelfAlgebra (k : Set) : Set := Algebra.mk(k, k, identity(Ring.carrier(k)))
+
+def structureMorphism (k A : Set) : Set := ((csCOSelfAlgebra(k), A), Algebra.map(A))
+
+-- OpenSubfunctors.lean, ComesFromPoints s K x and offPoints s: for a set
+-- s of k-points, the points none of whose field values come from s.
+predicate ComesFromPoints (k X S K x : Set) :=
+  ∃ z ∈ S, x = csCOSpaceMap(X, structureMorphism(k, K), z)
+
+def csCONotFromPoints (k X S K : Set) : Set :=
+  { x ∈ Functor.obj(X)(K) | ¬ComesFromPoints(k, X, S, K, x) }
+
+def csCONotFromPointsFamily (k X S : Set) : Set :=
+  { (K, csCONotFromPoints(k, X, S, K)) | K ∈ Category.obj(testAlgebraCategory(k)) }
+
+def offPoints (k X S : Set) : Set :=
+  fieldLocus(testAlgebraCategory(k), X, csCONotFromPointsFamily(k, X, S))
+
+-- OpenSubfunctors.lean, affineSpace k d: A ↦ A^d.
+def csCOAffineSpaceObjects (k d : Set) : Set :=
+  { (A, functionSpace(d, algebraCarrier(A))) | A ∈ Category.obj(testAlgebraCategory(k)) }
+
+def csCOAffineSpaceMap (d φ : Set) : Set :=
+  { (v, compose(snd(φ), v, d, algebraCarrier(fst(fst(φ))), algebraCarrier(snd(fst(φ))))) |
+    v ∈ functionSpace(d, algebraCarrier(fst(fst(φ)))) }
+
+def csCOAffineSpaceMorphisms (k d : Set) : Set :=
+  { (φ, setArrow(valueStage, functionSpace(d, algebraCarrier(snd(fst(φ)))), csCOAffineSpaceMap(d, φ))) |
+    φ ∈ mor(testAlgebraCategory(k)) }
+
+def affineSpace (k d : Set) : Set :=
+  Functor.mk(csCOAffineSpaceObjects(k, d), csCOAffineSpaceMorphisms(k, d), testAlgebraCategory(k),
+    valueSets)
+
+-- OpenSubfunctors.lean, IsSquareZero φ: φ is onto with kernel of square
+-- zero.
+predicate IsSquareZero (φ : Set) :=
+  SurjectiveBetween(snd(φ), algebraCarrier(fst(fst(φ))), algebraCarrier(snd(fst(φ)))) ∧
+  (∀ a b ∈ ringKernel(snd(φ), algebraCarrier(fst(fst(φ))), Ring.zero(Algebra.ring(snd(fst(φ))))),
+    call2(Ring.mul(Algebra.ring(fst(fst(φ)))), a, b) = Ring.zero(Algebra.ring(fst(fst(φ)))))
+
+-- Section: Charts and atlases
+-- The image of h_R → X, φ ↦ X(φ)(y) (EtaleChart.locus).
+def chartLocus (C X R y : Set) : Set :=
+  rangeSubfunctor(csCOPointMapComponents(C, X, R, y), representableOn(C, R), X, C)
+
+-- The orbit map φ ↦ X(φ)(y) on hom(R, A).
+def csCOChartOrbit (C X R y A : Set) : Set := { (φ, csCOSpaceMap(X, φ, y)) | φ ∈ hom(C, R, A) }
+
+-- k[X₁, …, X_d] → R, Xᵢ ↦ cᵢ, as an algebra over the polynomial ring.
+def csCOCoordinateAlgebra (k d R c : Set) : Set :=
+  Algebra.mk(polynomialRing(k, d), Algebra.ring(R), mvAeval(R, d, c))
+
+-- OpenSubfunctors.lean, EtaleChart d X: a k-algebra R, a point y ∈ X(R)
+-- and d coordinates c with k[X₁, …, X_d] → R étale, such that φ ↦ X(φ)(y)
+-- is injective and its image is open in X.
+predicate EtaleChart (k X d R y c : Set) :=
+  R ∈ Category.obj(testAlgebraCategory(k)) ∧ y ∈ Functor.obj(X)(R) ∧
+  (c : d → algebraCarrier(R)) ∧ EtaleAlgebra(csCOCoordinateAlgebra(k, d, R, c)) ∧
+  (∀ A ∈ Category.obj(testAlgebraCategory(k)), InjectiveBetween(
+    csCOChartOrbit(testAlgebraCategory(k), X, R, y, A), hom(testAlgebraCategory(k), R, A),
+    Functor.obj(X)(A))) ∧
+  IsOpenSub(testAlgebraCategory(k), X, chartLocus(testAlgebraCategory(k), X, R, y))
+
+-- OpenSubfunctors.lean, IsChartCovered d X: every field point lies in a
+-- chart with d étale coordinates.
+predicate IsChartCovered (k X d : Set) :=
+  ∀ K ∈ Category.obj(testAlgebraCategory(k)), Field(Algebra.ring(K)) →
+    (∀ x ∈ Functor.obj(X)(K), ∃ R, ∃ y, ∃ c, EtaleChart(k, X, d, R, y, c) ∧
+      x ∈ chartLocus(testAlgebraCategory(k), X, R, y)(K))
+
+-- OpenSubfunctors.lean, HasAtlas d X: X is separated and finitely many
+-- charts with d étale coordinates contain every field point.
+predicate HasAtlas (k X d : Set) :=
+  IsSepFunctor(testAlgebraCategory(k), X) ∧
+  (∃ n ∈ ℕ, ∃ a, (a : n → testStage × testStage × testStage) ∧
+    (∀ i ∈ n, EtaleChart(k, X, d, fst(a(i)), fst(snd(a(i))), snd(snd(a(i))))) ∧
+    (∀ K ∈ Category.obj(testAlgebraCategory(k)), Field(Algebra.ring(K)) →
+      (∀ x ∈ Functor.obj(X)(K), ∃ i ∈ n,
+        x ∈ chartLocus(testAlgebraCategory(k), X, fst(a(i)), fst(snd(a(i))))(K))))
+
+-- Section: Square-zero extensions and tangent polynomials
+-- The trivial square-zero extension k ⊕ M of a k-module M
+-- (TrivSqZeroExt): (a, m)(b, n) = (ab, an + bm), as a k-algebra.
+def csCOSqZeroAdd (k M : Set) : Set :=
+  { (q, (call2(Ring.add(k), fst(fst(q)), fst(snd(q))),
+      call2(Module.add(M), snd(fst(q)), snd(snd(q))))) |
+    q ∈ (Ring.carrier(k) × Module.carrier(M)) × (Ring.carrier(k) × Module.carrier(M)) }
+
+def csCOSqZeroMul (k M : Set) : Set :=
+  { (q, (call2(Ring.mul(k), fst(fst(q)), fst(snd(q))),
+      call2(Module.add(M), call2(Module.smul(M), fst(fst(q)), snd(snd(q))),
+        call2(Module.smul(M), fst(snd(q)), snd(fst(q)))))) |
+    q ∈ (Ring.carrier(k) × Module.carrier(M)) × (Ring.carrier(k) × Module.carrier(M)) }
+
+def csCOSqZeroNeg (k M : Set) : Set :=
+  { (a, (Ring.neg(k)(fst(a)), Module.neg(M)(snd(a)))) | a ∈ Ring.carrier(k) × Module.carrier(M) }
+
+def csCOSqZeroRing (k M : Set) : Set :=
+  Ring.mk(Ring.carrier(k) × Module.carrier(M), csCOSqZeroAdd(k, M),
+    (Ring.zero(k), Module.zero(M)), csCOSqZeroNeg(k, M), csCOSqZeroMul(k, M),
+    (Ring.one(k), Module.zero(M)))
+
+def csCOSqZeroInclusion (k M : Set) : Set := { (a, (a, Module.zero(M))) | a ∈ Ring.carrier(k) }
+
+def csCOSqZeroAlgebra (k M : Set) : Set := Algebra.mk(k, csCOSqZeroRing(k, M), csCOSqZeroInclusion(k, M))
+
+-- The projection k ⊕ M → k (SqZeroExt.fst), as a morphism of k-algebras.
+def csCOSqZeroFstMap (k M : Set) : Set := { (q, fst(q)) | q ∈ Ring.carrier(k) × Module.carrier(M) }
+
+def sqZeroFst (k M : Set) : Set := ((csCOSqZeroAlgebra(k, M), csCOSelfAlgebra(k)), csCOSqZeroFstMap(k, M))
+
+-- For x ∈ kᵈ, the map k ⊕ kᵈ → k ⊕ k, (a, φ) ↦ (a, Σᵢ φᵢ xᵢ), the base
+-- change of evaluation T* → k at x for T = kᵈ (TrivSqZeroExt.map
+-- (Dual.eval k T x)).
+def csCODualPairingTerms (k d φ x : Set) : Set := { (i, call2(Ring.mul(k), φ(i), x(i))) | i ∈ d }
+
+def csCODualPairing (k d φ x : Set) : Set := moduleSum(selfModule(k), d, csCODualPairingTerms(k, d, φ, x))
+
+def csCOTangentEvaluationMap (k d x : Set) : Set :=
+  { (q, (fst(q), csCODualPairing(k, d, snd(q), x))) |
+    q ∈ Ring.carrier(k) × functionSpace(d, Ring.carrier(k)) }
+
+def csCOTangentEvaluation (k d x : Set) : Set :=
+  ((csCOSqZeroAlgebra(k, coordinateModule(k, d)), csCOSqZeroAlgebra(k, selfModule(k))),
+    csCOTangentEvaluationMap(k, d, x))
+
+-- The point f(x) = W(eval_x)(v) of W(k ⊕ k), and x ↦ c(f(x)).
+def csCOTangentPoint (k d W v x : Set) : Set := csCOSpaceMap(W, csCOTangentEvaluation(k, d, x), v)
+
+def csCOTangentImage (k d W c v : Set) : Set :=
+  { (x, setsMap(valueStage, c(csCOSqZeroAlgebra(k, selfModule(k))))(csCOTangentPoint(k, d, W, v, x))) |
+    x ∈ functionSpace(d, Ring.carrier(k)) }
+
+-- LocalTerms.lean, IsTangentPoly d c u y P (with T = kᵈ, so that End T
+-- is the d × d matrices): some v ∈ W(k ⊕ T*) over y and some A ∈ End T
+-- have x ↦ c(f(x)) injective on T, u(f(x)) = c(f(Ax)) for all x, and
+-- P(t) = P(0) det(1 − tA) for every t ∈ k.
+predicate IsTangentPoly (k W Z d c u y P : Set) :=
+  Finite(d) ∧ (∃ v ∈ Functor.obj(W)(csCOSqZeroAlgebra(k, coordinateModule(k, d))),
+    ∃ A ∈ matrixSpace(k, d, d),
+      csCOSpaceMap(W, sqZeroFst(k, coordinateModule(k, d)), v) = y ∧
+      InjectiveBetween(csCOTangentImage(k, d, W, c, v), functionSpace(d, Ring.carrier(k)),
+        Functor.obj(Z)(csCOSqZeroAlgebra(k, selfModule(k)))) ∧
+      (∀ x ∈ functionSpace(d, Ring.carrier(k)),
+        setsMap(valueStage, u(csCOSqZeroAlgebra(k, selfModule(k))))(csCOTangentPoint(k, d, W, v, x)) =
+        setsMap(valueStage, c(csCOSqZeroAlgebra(k, selfModule(k))))(
+          csCOTangentPoint(k, d, W, v, mulVec(k, d, d, A, x)))) ∧
+      (∀ t ∈ Ring.carrier(k), polyEval(k, P, t) = call2(Ring.mul(k),
+        polyEval(k, P, Ring.zero(k)),
+        matDet(k, d, matAdd(k, d, d, matOne(k, d), matNeg(k, d, d, matSmul(k, d, d, t, A)))))))
+
+-- Section: Null families of correspondences
+-- The csCOCoincidences of c and the uᵢ, i ∈ supp(a): pairs (i, y) with
+-- y ∈ W(k) and c ∘ y = uᵢ ∘ y.
+def csCOCoincidences (K s t c u a : Set) : Set :=
+  { q ∈ functionSupport(a, Relation.domain(a), Ring.zero(Algebra.ring(K))) ×
+      csCOAlgPointSet(K, s, csCOSelfAlgebra(Algebra.ring(K))) |
+    compositeHom(c, snd(q)) = compositeHom(u(fst(q)), snd(q)) }
+
+-- The local term a_i [z^h]P / P(1) of a coincidence.
+def csCOLocalTermValue (k a P h q : Set) : Set :=
+  call2(Ring.mul(k), call2(Ring.mul(k), a(fst(q)), polyCoeff(P(q), h)),
+    ringInverse(k, polyEval(k, P(q), Ring.one(k))))
+
+def csCOLocalTerms (K s t c u a P : Set, h : Nat) : Set :=
+  { (q, csCOLocalTermValue(Algebra.ring(K), a, P, h, q)) | q ∈ csCOCoincidences(K, s, t, c, u, a) }
+
+-- LocalTerms.lean, IsNullFamily u a d h: for every c and every choice of
+-- tangent polynomials P at the csCOCoincidences (each with P(1) ≠ 0), the
+-- csCOCoincidences are finitely many and Σ a_i [z^h]P / P(1) = 0. Here K is
+-- a field k over R, a : I → k finitely supported, u : I → morphisms over
+-- R from s to t.
+predicate IsNullFamily (K s t u a d : Set, h : Nat) :=
+  ∀ c, csCOOverHom(c, s, t) → (∀ P,
+    (∀ q ∈ csCOCoincidences(K, s, t, c, u, a),
+      IsTangentPoly(Algebra.ring(K), algPoints(K, s), algPoints(K, t), d,
+        algPointsMap(K, s, t, c), algPointsMap(K, s, t, u(fst(q))), snd(q), P(q)) ∧
+      polyEval(Algebra.ring(K), P(q), Ring.one(Algebra.ring(K))) ≠
+        Ring.zero(Algebra.ring(K))) →
+    Finite(csCOCoincidences(K, s, t, c, u, a)) ∧
+    moduleSum(selfModule(Algebra.ring(K)), csCOCoincidences(K, s, t, c, u, a),
+      csCOLocalTerms(K, s, t, c, u, a, P, h)) = Ring.zero(Algebra.ring(K)))
+
+-- Section: Congruence relations and coverings
+def csCOFamilyValues (I v : Set) : Set := { v(i) | i ∈ I }
+
+-- Defs.lean, Cancels m v: Σ mᵢ [vᵢ] = 0 as a formal sum: the image of
+-- m ∈ ℤ[I] in ℤ[{vᵢ}] under the free map of v is zero.
+predicate Cancels (I m v : Set) :=
+  Finite(I) ∧ m ∈ freeCarrier(I) ∧
+  freeMap(I, csCOFamilyValues(I, v), v)(m) = freeZero(csCOFamilyValues(I, v))
+
+-- The q-power Frobenius x ↦ x^(p^e) of a ring of characteristic p.
+def csCOFrobeniusPow (F : Set, p e : Nat) : Set :=
+  { (x, Ring.pow(F, x, p ^ e)) | x ∈ Ring.carrier(F) }
+
+def csCOFrobeniusTwists (I u x F : Set, p : Nat, a : Set) : Set :=
+  { (i, compositeHom(u(i), compositeHom(x, specMap(csCOFrobeniusPow(F, p, a(i)), F, F)))) | i ∈ I }
+
+-- LocalTerms.lean, CongruenceRelation m 𝔭 p a u: for every field F of
+-- characteristic p and every F-point x of W killing 𝔭,
+-- Σ mᵢ [Frob^(aᵢ) ∘ x ∘ uᵢ] = 0 as a formal sum of F-points of Z.
+predicate CongruenceRelation (R s t I m P : Set, p : Nat, a u : Set) :=
+  ∀ F, Field(F) → ringNat(Ring.add(F), Ring.zero(F), Ring.one(F), p) = Ring.zero(F) → (∀ x ∈ schemePoints(homSource(s), F),
+    (∀ r ∈ P, specPointsMap(R, F)(compositeHom(s, x))(r) =
+      Ring.zero(globalSections(Spec(F)))) →
+    Cancels(I, m, csCOFrobeniusTwists(I, u, x, F, p, a)))
+
+-- LocalTerms.lean, IsGaloisCovering c a: the finite group Δ acts on W
+-- over c : W → Z (a : Δ → endomorphisms of W over R), c is onto, and two
+-- points of W in a field of characteristic 0 with the same image under c
+-- differ by exactly one element of Δ.
+predicate IsGaloisCovering (s t c Δ a : Set) :=
+  csCOOverHom(c, s, t) ∧ Group(Δ) ∧ Finite(Group.carrier(Δ)) ∧ (∀ δ ∈ Group.carrier(Δ), csCOOverHom(a(δ), s, s) ∧
+    compositeHom(c, a(δ)) = c) ∧
+  (∀ δ ε ∈ Group.carrier(Δ), a(call2(Group.mul(Δ), δ, ε)) = compositeHom(a(δ), a(ε))) ∧
+  SurjectiveHom(c) ∧
+  (∀ F, Field(F) → (∀ n ∈ ℕ, n ≠ 0 → ringNat(Ring.add(F), Ring.zero(F), Ring.one(F), n) ≠ Ring.zero(F)) →
+    (∀ x y ∈ schemePoints(homSource(s), F), compositeHom(c, x) = compositeHom(c, y) →
+      (∃ g ∈ Group.carrier(Δ), compositeHom(a(g), x) = y ∧
+        (∀ g2 ∈ Group.carrier(Δ), compositeHom(a(g2), x) = y → g2 = g))))
+
+-- STAND-IN for General/Geometry/ProjectiveSpace.lean, HasProjEmbedding s
+-- (a linear system with finitely many coordinates embedding X over S):
+-- the line bundles and projective spaces of that file are not stated
+-- here, and the region uses the embedding only through properness and
+-- the separation of points by the coordinates; recorded as properness.
+predicate csCOHasProjEmbedding (s : Set) := IsProper(s)
+
+-- Section: Facts
+-- ProperAtlas.lean, hasAtlas_algPoints: if s is proper and its base
+-- change to the R-algebra k is smooth of relative dimension d, the points
+-- of X on k-algebras have an atlas of dimension d. The base change is
+-- given by a pullback square (P, p₁, p₂) of s and Spec(R → k).
+theorem hasAtlas_algPoints (K s P p1 p2 d : Set)
+  requires over : csCOOverScheme(Algebra.base(K), s)
+  requires algebra : Algebra(K)
+  requires test : Algebra.ring(K) ∈ testRings
+  requires proper : IsProper(s)
+  requires pullback : IsSchemePullback(P, p1, p2, s,
+    specMap(Algebra.map(K), Algebra.base(K), Algebra.ring(K)))
+  requires smooth : SmoothOfRelativeDimension(p2, d)
+  shows HasAtlas(Algebra.ring(K), algPoints(K, s), d)
+proof
+  sorry
+
+-- The points of a scheme over R form a space on k-algebras, and a
+-- morphism over R gives a map of spaces.
+theorem algPoints.functor (K s : Set)
+  requires over : csCOOverScheme(Algebra.base(K), s)
+  requires algebra : Algebra(K)
+  requires test : Algebra.ring(K) ∈ testRings
+  requires small : homSource(s) ∈ valueStage
+  shows algPoints(K, s) : testAlgebraCategory(Algebra.ring(K)) ⥤ valueSets
+proof
+  sorry
+
+theorem algPointsMap.natural (K s t m : Set)
+  requires overS : csCOOverScheme(Algebra.base(K), s)
+  requires overT : csCOOverScheme(Algebra.base(K), t)
+  requires hom : csCOOverHom(m, s, t)
+  requires algebra : Algebra(K)
+  requires test : Algebra.ring(K) ∈ testRings
+  requires small : homSource(s) ∈ valueStage ∧ homSource(t) ∈ valueStage
+  shows algPointsMap(K, s, t, m) : algPoints(K, s) ⟹ algPoints(K, t)
+proof
+  sorry
+
+-- An atlas covers by charts (HasAtlas.isChartCovered).
+theorem HasAtlas.chart_covered (k X d : Set)
+  requires atlas : HasAtlas(k, X, d)
+  shows IsChartCovered(k, X, d)
+proof
+  sorry
+
+-- OpenSubfunctors.lean, isOpenSub_offPoints: off a finite set of k-points
+-- a separated space is open.
+theorem offPoints.open (k X S : Set)
+  requires field : Field(k)
+  requires space : X : testAlgebraCategory(k) ⥤ valueSets
+  requires separated : IsSepFunctor(testAlgebraCategory(k), X)
+  requires finite : Finite(S)
+  requires points : S ⊆ Functor.obj(X)(csCOSelfAlgebra(k))
+  shows IsOpenSub(testAlgebraCategory(k), X, offPoints(k, X, S))
+proof
+  sorry
+
+-- OpenSubfunctors.lean, IsOpenSub.mem_of_isSquareZero: membership in an
+-- open subfunctor is detected modulo a square-zero ideal.
+theorem IsOpenSub.square_zero (C X V φ x : Set)
+  requires open : IsOpenSub(C, X, V)
+  requires morphism : φ ∈ mor(C)
+  requires square : IsSquareZero(φ)
+  requires point : x ∈ Functor.obj(X)(fst(fst(φ)))
+  requires image : csCOSpaceMap(X, φ, x) ∈ V(snd(fst(φ)))
+  shows x ∈ V(fst(fst(φ)))
+proof
+  sorry
+
+-- A Galois covering of proper schemes in characteristic 0 is finite
+-- étale over the image of the free locus; on points over an algebraically
+-- closed field of characteristic 0 the group acts simply transitively on
+-- fibres (IsGaloisCovering.torsor).
+theorem IsGaloisCovering.fibres (s t c Δ a F x : Set)
+  requires covering : IsGaloisCovering(s, t, c, Δ, a)
+  requires closed : AlgebraicallyClosed(F)
+  requires zero : ∀ n ∈ ℕ, n ≠ 0 → ringNat(Ring.add(F), Ring.zero(F), Ring.one(F), n) ≠ Ring.zero(F)
+  requires point : x ∈ schemePoints(homSource(t), F)
+  shows ∃ y ∈ schemePoints(homSource(s), F), compositeHom(c, y) = x
+proof
+  sorry

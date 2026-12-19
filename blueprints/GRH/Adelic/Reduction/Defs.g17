@@ -1,0 +1,2919 @@
+-- Haar measure on the adelic unitary group and on its automorphic
+-- quotient Γ\G, finite covolume and Weil's convergence criterion for
+-- 2t < n; automorphic functions, forms of a type, the Petersson product,
+-- theta kernels and right convolution at infinity.
+-- Source: grh-compact/src/Lib/Adelic/Reduction/Defs.lean
+-- (Space.quotMeasure, encard_hermitian_le, Space.ideleAbs_det_x,
+-- Space.lintegral_encard_ne_top, Space.isFiniteMeasure_quotMeasure,
+-- typeKernel, realConv, finRightRep, ThetaKernel, Space.IsAutomorphic,
+-- Space.isAutomorphic_const, Space.petersson, Space.IsForm,
+-- IsAutomorphic.map₂, IsAutomorphic.conj, IsAutomorphic.comp_mul_right,
+-- IsAutomorphic.eq_zero_of_petersson_self, IsForm.isBoundedMeasurable,
+-- IsForm.memLp, IsForm.comp_mul_right, Space.Form, peterssonCore,
+-- formRep); with a stand-in for Lib/General/Measure/SubgroupIntegral.lean
+-- (Subgroup.qms).
+-- Encoding. The Haar measure of G = G_∞ × G_f (the product of the
+-- compact-dual measures at infinity and the Haar measure of G_f with
+-- vol K₀ = 1) is a parameter μ with RegularHaarMeasure; realConv takes the
+-- measure space (X, ν) it integrates over as parameters, and the forms
+-- (formSpace) use the Haar measure familyHaar of G_∞, as in the source. The source's quotient measure
+-- V.Γ.qms (Haar measure weighted by a cutoff for counting measure on Γ)
+-- is μ weighted by a cutoff D of Γ (IsCutoff of
+-- GRH.General.Measure.SubgroupIntegral), a parameter; the statements hold
+-- for every such D. A theta kernel is a predicate on its data
+-- (ω, θ): ω a jointly continuous representation of G(s) × G(t) by
+-- continuous linear maps of a normed complex space X and θ a bounded
+-- linear functional, left invariant under Γ_S × Γ_T. Space.Form e is the
+-- set of forms of type e, a complex vector space (formSpace), with the
+-- Petersson product; formRep is right translation by G_f, which preserves
+-- it (IsForm.comp_mul_right). L² and bounded measurability enter through
+-- integrability of |F|². The count encard of hermitian matrices is stated
+-- as finiteness with a real bound.
+-- Part of the GRH blueprint (layer 4, Lib/Adelic, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Adelic.Reduction.Defs
+import GRH.Adelic.Reduction.MahlerForms
+import GRH.DiscreteSeries.Representation
+import GRH.General.Measure.SubgroupIntegral
+
+section ReductionDefs
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Measures on G and on Γ\G
+-- Defs.lean, Space.quotMeasure = Γ.qms μ (SubgroupIntegral.lean,
+-- Subgroup.qms): the measure on G computing integrals over Γ\G, μ weighted
+-- by a cutoff D of the left action of Γ with counting measure
+-- (subgroupQuotientMeasure of GRH.General.Measure.SubgroupIntegral; the
+-- source's Classical.epsilon choice of cutoff is the parameter D).
+def quotMeasure (E Φ n s μ D : Set) : Set :=
+  subgroupQuotientMeasure(adelicGSpace(E, Φ, n, s), μ, D)
+
+-- The setting of a quotient integral: μ a regular Haar measure of G and
+-- D a cutoff (IsCutoff) for the left action of Γ with counting measure.
+predicate QuotientSetting (E Φ n s J x μ D : Set) :=
+  AdelicSpace(E, Φ, n, s, J, x) ∧
+  RegularHaarMeasure(adelicGGroup(E, Φ, n, s), adelicGSpace(E, Φ, n, s), μ) ∧
+  IsCutoff(discreteMeasurable(ratPoints(E, Φ, n, J, x)),
+    countMeasure(discreteMeasurable(ratPoints(E, Φ, n, J, x))),
+    borelSpace(adelicGSpace(E, Φ, n, s)),
+    leftTranslationAction(adelicGGroup(E, Φ, n, s), ratPoints(E, Φ, n, J, x)), D)
+
+-- Defs.lean, encard_hermitian_le: for compact B ⊆ M_n(𝔸) there is C such
+-- that for all x ∈ ℤⁿ at most C·2^{f Σ_{i,j} max(x_i + x_j, 0)} hermitian
+-- T over E lie in B after scaling T_ij by 2^{−(x_i+x_j)} at infinity.
+def scaledHermitian (E Φ n x T : Set) : Set :=
+  { (q, dyadicScale(E, Φ, intPairSum(x, fst(q), snd(q)), cmToAdele(E, Φ)(T(q)))) | q ∈ n × n }
+
+def scaledHermitianSet (E Φ n x B : Set) : Set :=
+  { T ∈ matrixSpace(E, n, n) | IsHermitianMatrix(E, cmConjugation(E), n, T) ∧
+    scaledHermitian(E, Φ, n, x, T) ∈ B }
+
+def pairPosPartTerms (n x : Set) : Set := { (q, intPosPart(intPairSum(x, fst(q), snd(q)))) | q ∈ n × n }
+
+def pairPosPartSum (n x : Set) : Set := realFiniteSum(pairPosPartTerms(n, x), n × n)
+
+theorem encard_hermitian_le (E Φ n B : Set)
+  requires cmType : CMType(E, Φ)
+  requires finite : Finite(n)
+  requires compact : Compact(subspace(matrixSpaceTop(cmAdeleSpace(E, Φ), n), B))
+  shows ∃ C ∈ ℝ, ∀ x ∈ intVectorsOf(n),
+    Finite(scaledHermitianSet(E, Φ, n, x, B)) ∧
+    realNat(cardinality(scaledHermitianSet(E, Φ, n, x, B))) ≤
+      R[C * realRpow(R[2], R[realNat(cardinality(Φ)) * pairPosPartSum(n, x)])]
+proof
+  sorry
+
+-- Defs.lean, Space.ideleAbs_det_x: |det x|_𝔸 = 1.
+theorem AdelicSpace.abs_det (E Φ n s J x : Set)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  shows cmIdeleAbs(E, Φ, matDet(cmAdeleRing(E, Φ), n, x)) = realOne
+proof
+  sorry
+
+-- The ξ ∈ M_{n×t}(E) with (x g x⁻¹)⁻¹ ξ ∈ Ω, and their number in [0, ∞].
+def ratMatrixSet (E Φ n t x Ω g : Set) : Set :=
+  { ξ ∈ matrixSpace(E, n, t) |
+    matMul(cmAdeleRing(E, Φ), n, n, t, matInverse(cmAdeleRing(E, Φ), n, toRatCoords(E, Φ, n, x, g)),
+      matMap(cmAdeleRing(E, Φ), n, t, cmToAdele(E, Φ), ξ)) ∈ Ω }
+
+def ratCountEnn (S : Set) : Set :=
+  ⋃({ c ∈ ennreal | (Finite(S) ∧ c = realNat(cardinality(S))) ∨ (¬Finite(S) ∧ c = ennTop) })
+
+def ratMatrixCount (E Φ n s t x Ω : Set) : Set :=
+  { (g, ratCountEnn(ratMatrixSet(E, Φ, n, t, x, Ω, g))) | g ∈ adelicGMatrices(E, Φ, n, s) }
+
+def rectAdelicSpaces (E Φ n t : Set) : Set := { (q, cmAdeleSpace(E, Φ)) | q ∈ n × t }
+
+-- Defs.lean, Space.lintegral_encard_ne_top (Weil's convergence
+-- criterion): for compact Ω ⊆ M_{n×t}(𝔸) and 2t < n (or n empty) the count
+-- of rational n × t matrices has finite integral over Γ\G; and
+-- Space.isFiniteMeasure_quotMeasure: Γ\G has finite volume.
+theorem quotMeasure.weil_convergence (E Φ n s J x μ D t Ω : Set)
+  requires setting : QuotientSetting(E, Φ, n, s, J, x, μ, D)
+  requires finiteT : Finite(t)
+  requires compact : Compact(subspace(piSpace(n × t, rectAdelicSpaces(E, Φ, n, t)), Ω))
+  requires small : n ≠ ∅ → (mul(2, cardinality(t)):N) < (cardinality(n):N)
+  shows lintegral(borelSpace(adelicGSpace(E, Φ, n, s)), quotMeasure(E, Φ, n, s, μ, D),
+      ratMatrixCount(E, Φ, n, s, t, x, Ω)) ≠ ennTop ∧
+    quotMeasure(E, Φ, n, s, μ, D)(adelicGMatrices(E, Φ, n, s)) ≠ ennTop
+proof
+  sorry
+
+-- Section: Kernels and convolution at infinity
+-- Defs.lean, typeKernel l s: x ↦ Π_τ e_{l_τ}(x_τ) on G_∞, the product of
+-- the discrete series kernels dsKernel at the places τ ∈ Φ.
+def typeKernelTerms (Φ n s l y : Set) : Set := { (τ, dsKernel(n, s, l(τ), y(τ))) | τ ∈ Φ }
+
+def typeKernel (Φ n s l y : Set) : Set :=
+  finiteRingProduct(Φ, complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne,
+    typeKernelTerms(Φ, n, s, l, y))
+
+-- G_∞ = Π_τ U(s): the families of matrices in U(s) indexed by Φ.
+def infGroupElements (Φ n s : Set) : Set :=
+  { y ∈ functionSpace(Φ, signUnitaryMatrices(n, s)) | ∀ τ ∈ Φ, y(τ) ∈ signUnitaryMatrices(n, s) }
+
+-- Defs.lean, realConv k F g = ∫_{G_∞} k(y) F(g (y, 1)) dν(y).
+def realConvIntegrand (E Φ n s k F g : Set) : Set :=
+  { (y, ℂ[k(y) * F(matMul(cmAdeleRing(E, Φ), n, n, n, g,
+      mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))))]) | y ∈ infGroupElements(Φ, n, s) }
+
+def realConv (E Φ n s X ν k F g : Set) : Set :=
+  complexMeasureIntegral(X, ν, realConvIntegrand(E, Φ, n, s, k, F, g))
+
+-- Defs.lean, finRightRep: the representation of G_f on functions on G by
+-- right translation, (h · F)(g) = F(g (1, h)).
+def finRightAct (E Φ n s h F : Set) : Set :=
+  { (g, F(matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h)))) | g ∈ adelicGMatrices(E, Φ, n, s) }
+
+-- Section: Automorphic functions and forms
+-- Defs.lean, Space.IsAutomorphic F: F is continuous, left Γ-invariant, and
+-- right invariant under some open subgroup of G_f.
+predicate IsAutomorphic (E Φ n s J x F : Set) :=
+  FunctionBetween(F, adelicGMatrices(E, Φ, n, s), complexCarrier) ∧
+  F : adelicGSpace(E, Φ, n, s) ⇒ complexSpace ∧
+  (∀ γ ∈ ratPoints(E, Φ, n, J, x), ∀ g ∈ adelicGMatrices(E, Φ, n, s),
+    F(matMul(cmAdeleRing(E, Φ), n, n, n, γ, g)) = F(g)) ∧
+  (∃ K, Subgroup(K, gfGroup(E, n)) ∧ K ∈ TopologicalSpace.opens(gfSpace(E, n)) ∧
+    HasLevel(E, Φ, n, s, F, K))
+
+-- Defs.lean, Space.petersson F F′ = ∫_{Γ\G} conj(F) F′.
+def petersson (E Φ n s μ D F F2 : Set) : Set :=
+  complexMeasureIntegral(borelSpace(adelicGSpace(E, Φ, n, s)), quotMeasure(E, Φ, n, s, μ, D),
+    complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s)))
+
+-- Defs.lean, Space.IsForm e F: F is automorphic, bounded, and R(e)F = F if
+-- e is integrable on G_∞ for ν.
+predicate IsForm (E Φ n s J x X ν e F : Set) :=
+  IsAutomorphic(E, Φ, n, s, J, x, F) ∧
+  (∃ C ∈ ℝ, ∀ g ∈ adelicGMatrices(E, Φ, n, s), complexAbs(F(g)) ≤ (C:R)) ∧
+  (ComplexIntegrable(X, ν, e) →
+    ∀ g ∈ adelicGMatrices(E, Φ, n, s), realConv(E, Φ, n, s, X, ν, e, F, g) = F(g))
+
+-- The forms of type e for right convolution over (X, ν) (helper).
+def formSpaceOn (E Φ n s J x X ν e : Set) : Set :=
+  { F ∈ functionSpace(adelicGMatrices(E, Φ, n, s), complexCarrier) | IsForm(E, Φ, n, s, J, x, X, ν, e, F) }
+
+-- Defs.lean, Space.Form e: the forms of type e. As in the source, R(e)
+-- integrates over G_∞ for its Haar measure (realConv over GInf E s with
+-- its volume): the measurable space familyBorel(n, s, Φ) and the measure
+-- familyHaar(n, s, Φ) of GRH.DiscreteSeries.Holomorphic, whatever the
+-- parameters X, ν (corrected toward the source, tkL3an; they were the
+-- measure of R(e), on which nothing was asked).
+def formSpace (E Φ n s J x X ν e : Set) : Set :=
+  { F ∈ functionSpace(adelicGMatrices(E, Φ, n, s), complexCarrier) |
+    IsForm(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e, F) }
+
+-- Defs.lean, Space.isAutomorphic_const, IsAutomorphic.map₂,
+-- IsAutomorphic.conj and IsAutomorphic.comp_mul_right: constants are
+-- automorphic, and automorphy is preserved by continuous binary
+-- operations, conjugation and right translation.
+def constFn (A c : Set) : Set := A × {c}
+
+def pairApply (A f F F2 : Set) : Set := { (g, f((F(g), F2(g)))) | g ∈ A }
+
+def adelicRightTranslate (E Φ n s F a : Set) : Set :=
+  { (g, F(matMul(cmAdeleRing(E, Φ), n, n, n, g, a))) | g ∈ adelicGMatrices(E, Φ, n, s) }
+
+-- Defs.lean, IsAutomorphic.eq_zero_of_petersson_self: an automorphic F,
+-- square integrable on Γ\G, with ⟨F, F⟩ = 0 vanishes.
+theorem IsAutomorphic.eq_zero_of_petersson_self (E Φ n s J x μ D F : Set)
+  requires setting : QuotientSetting(E, Φ, n, s, J, x, μ, D)
+  requires hF : IsAutomorphic(E, Φ, n, s, J, x, F)
+  requires square : ComplexIntegrable(borelSpace(adelicGSpace(E, Φ, n, s)), quotMeasure(E, Φ, n, s, μ, D),
+    complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F, adelicGMatrices(E, Φ, n, s)))
+  requires zero : petersson(E, Φ, n, s, μ, D, F, F) = complexZero
+  shows ∀ g ∈ adelicGMatrices(E, Φ, n, s), F(g) = complexZero
+proof
+  sorry
+
+-- The points of the Borel space of G are the adelic matrices of G (helper).
+theorem tkL3al.adelicGBorel.carrier (E Φ n s : Set)
+  shows MeasurableSpace.carrier(borelSpace(adelicGSpace(E, Φ, n, s))) = adelicGMatrices(E, Φ, n, s)
+proof
+  unfold borelSpace
+  rw MeasurableSpace.mk.carrier
+  unfold adelicGSpace
+  rw subspace.carrier
+
+-- Defs.lean, peterssonCore (conj_symm): ⟨F′, F⟩ = conj ⟨F, F′⟩ for complex
+-- valued F, F′ on G (helper).
+theorem tkL3al.petersson.conj_symm (E Φ n s μ D F F2 : Set)
+  requires hF : ∀ g ∈ adelicGMatrices(E, Φ, n, s), F(g) ∈ complexCarrier
+  requires hF2 : ∀ g ∈ adelicGMatrices(E, Φ, n, s), F2(g) ∈ complexCarrier
+  shows petersson(E, Φ, n, s, μ, D, F2, F) = complexConj(petersson(E, Φ, n, s, μ, D, F, F2))
+proof
+  have car := tkL3al.adelicGBorel.carrier at E, Φ, n, s
+  have vals : ∀ x ∈ MeasurableSpace.carrier(borelSpace(adelicGSpace(E, Φ, n, s))),
+      complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2,
+        adelicGMatrices(E, Φ, n, s))(x) ∈ complexCarrier
+    intros x hx
+    rw car at hx
+    rw (complexMulOn.boch_apply at complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2,
+      adelicGMatrices(E, Φ, n, s), x with hx)
+    rw (complexConjOn.boch_apply at F, adelicGMatrices(E, Φ, n, s), x with hx)
+    have a := hF with x, hx
+    have b := hF2 with x, hx
+    typecheck
+  have cj := complexMeasureIntegral.conj at borelSpace(adelicGSpace(E, Φ, n, s)),
+    quotMeasure(E, Φ, n, s, μ, D), complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2,
+    adelicGMatrices(E, Φ, n, s)) with vals
+  unfold petersson
+  rw ← cj
+  apply complexMeasureIntegral.congr
+  intros x hx
+  rw car at hx
+  have a := hF with x, hx
+  have b := hF2 with x, hx
+  rw [(complexMulOn.boch_apply at complexConjOn(F2, adelicGMatrices(E, Φ, n, s)), F,
+      adelicGMatrices(E, Φ, n, s), x with hx),
+    (complexConjOn.boch_apply at F2, adelicGMatrices(E, Φ, n, s), x with hx)]
+  rw car
+  rw [(complexConjOn.boch_apply at complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2,
+      adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s), x with hx),
+    (complexMulOn.boch_apply at complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2,
+      adelicGMatrices(E, Φ, n, s), x with hx),
+    (complexConjOn.boch_apply at F, adelicGMatrices(E, Φ, n, s), x with hx)]
+  have ca : complexConj(F(x)) ∈ complexCarrier by typecheck
+  rw [(complexConj.mul at complexConj(F(x)), F2(x) with ca, b), (complexConj.involutive with a)]
+  ring
+
+-- Defs.lean, peterssonCore (self): ⟨F, F⟩ is a nonnegative real (helper).
+theorem tkL3al.petersson.self_nonneg (E Φ n s J x μ D F : Set)
+  requires setting : QuotientSetting(E, Φ, n, s, J, x, μ, D)
+  requires hF : ∀ g ∈ adelicGMatrices(E, Φ, n, s), F(g) ∈ complexCarrier
+  shows complexIm(petersson(E, Φ, n, s, μ, D, F, F)) = realZero ∧
+    (0:R) ≤ complexRe(petersson(E, Φ, n, s, μ, D, F, F))
+proof
+  have sym := tkL3al.petersson.conj_symm at E, Φ, n, s, μ, D, F, F with hF, hF
+  have mem : petersson(E, Φ, n, s, μ, D, F, F) ∈ complexCarrier
+    unfold petersson
+    typecheck
+  have imC := complexConj.im with mem
+  rw ← sym at imC
+  constructor
+  . linarith
+  . have car := tkL3al.adelicGBorel.carrier at E, Φ, n, s
+    by_cases i : ComplexIntegrable(borelSpace(adelicGSpace(E, Φ, n, s)), quotMeasure(E, Φ, n, s, μ, D),
+        complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F, adelicGMatrices(E, Φ, n, s)))
+    . have re := complexMeasureIntegral.re with i
+      unfold petersson
+      rw re
+      have st := setting
+      obtain ⟨_, haar, cutoff⟩ := st
+      obtain ⟨hm, _⟩ := haar
+      obtain ⟨_, measure, _⟩ := hm
+      obtain ⟨_, measurable, _⟩ := cutoff
+      have qm := withDensity.measure with measure, measurable
+      have qm2 : Measure(borelSpace(adelicGSpace(E, Φ, n, s)), quotMeasure(E, Φ, n, s, μ, D))
+        unfold quotMeasure
+        unfold subgroupQuotientMeasure
+        unfold orbitMeasure
+        exact qm
+      have nn : ∀ y ∈ MeasurableSpace.carrier(borelSpace(adelicGSpace(E, Φ, n, s))), realZero ≤
+          realPartOn(complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F,
+            adelicGMatrices(E, Φ, n, s)), MeasurableSpace.carrier(borelSpace(adelicGSpace(E, Φ, n, s))))(y)
+        intros y hy
+        rw (realPartOn.apply with hy)
+        rw car at hy
+        rw [(complexMulOn.boch_apply at complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F,
+            adelicGMatrices(E, Φ, n, s), y with hy),
+          (complexConjOn.boch_apply at F, adelicGMatrices(E, Φ, n, s), y with hy)]
+        have a := hF with y, hy
+        have ca : complexConj(F(y)) ∈ complexCarrier by typecheck
+        have comm : ℂ[complexConj(F(y)) * F(y)] = ℂ[F(y) * complexConj(F(y))] by ring
+        rw [comm, (complexConj.mul_self with a), complexOfReal.re]
+        exact complexNormSquared.nonnegative with a
+      exact realMeasureIntegral.nonneg with qm2, nn
+    . unfold petersson
+      rw (complexMeasureIntegral.undef with i)
+      unfold complexRe
+      unfold complexZero
+      rw fst.pair
+      linarith
+
+-- Section: Right translation of forms by G_f (helpers for
+-- formSpace.inner_product, tkL3al)
+-- In a topological group, conjugation by g is continuous (helper; a
+-- general fact about topological groups).
+theorem tkL3al.conjugation.continuous (G X g : Set)
+  requires topological : TopologicalGroup(G, X)
+  requires member : g ∈ Group.carrier(G)
+  shows conjugation(G, g) : X ⇒ X ∧
+    (∀ y ∈ Group.carrier(G), conjugation(G, g)(y) = conjugate(G, g, y))
+proof
+  have tg := topological
+  obtain ⟨group, space, carrierEq, mulCont, invCont⟩ := tg
+  have gX : g ∈ TopologicalSpace.carrier(X)
+    rw carrierEq
+    exact member
+  have lFn0 := leftMulMap.function at G, g with group, member
+  have lFn : leftMulMap(G, g) : TopologicalSpace.carrier(X) → TopologicalSpace.carrier(X)
+    rw carrierEq
+    exact lFn0
+  have lValues : ∀ x ∈ TopologicalSpace.carrier(X), leftMulMap(G, g)(x) = Group.mul(G)(g, x)
+    intros x hx
+    rw carrierEq at hx
+    exact leftMulMap.apply at G, g, x with hx
+  have lCont := productSpace.left_slice_continuous at X, Group.mul(G), g, leftMulMap(G, g)
+    with mulCont, gX, lFn, lValues
+  have ig := Group.inv_mem at G, g with group, member
+  have igX : Group.inv(G)(g) ∈ TopologicalSpace.carrier(X)
+    rw carrierEq
+    exact ig
+  have cCont := Continuous.constant at X, X, Group.inv(G)(g) with space, space, igX
+  have cFn0 := conjugation.function at G, g with group, member
+  have cFn : conjugation(G, g) : TopologicalSpace.carrier(X) → TopologicalSpace.carrier(X)
+    rw carrierEq
+    exact cFn0
+  refine ⟨?_, ?_⟩
+  . apply Continuous.pointwise_binary at X, X, Group.mul(G), leftMulMap(G, g),
+      constantFunction(TopologicalSpace.carrier(X), TopologicalSpace.carrier(X), Group.inv(G)(g)),
+      conjugation(G, g) with mulCont, lCont, cCont, cFn
+    intros x hx
+    have xG : x ∈ Group.carrier(G)
+      rw ← carrierEq
+      exact hx
+    rw [(conjugation.value at G, g, x with group, member, xG), conjugate.value,
+      (leftMulMap.apply at G, g, x with xG),
+      (constantFunction.apply at TopologicalSpace.carrier(X), TopologicalSpace.carrier(X), x,
+        Group.inv(G)(g) with hx, igX)]
+    simp [call2]
+  . intros y hy
+    exact conjugation.value at G, g, y with group, member, hy
+
+-- mkAdelicGL(a, b) is an adelic matrix with finite part b and component
+-- a(τ) at τ ∈ Φ, for complex matrices a(τ) and a finite adelic matrix b
+-- (helper).
+theorem tkL3al.mkAdelicGL.facts (E Φ n a b : Set)
+  requires cmType : CMType(E, Φ)
+  requires ha : ∀ τ ∈ Φ, a(τ) ∈ matrixSpace(complexRing, n, n)
+  requires hb : b ∈ matrixSpace(finiteAdeleRing(E), n, n)
+  shows mkAdelicGL(Φ, n, a, b) ∈ matrixSpace(cmAdeleRing(E, Φ), n, n) ∧
+    matMap(finiteAdeleRing(E), n, n, tkL3iFinPartMap(E, Φ), mkAdelicGL(Φ, n, a, b)) = b ∧
+    (∀ τ ∈ Φ, matMap(complexRing, n, n, tkL3adInfAt(E, Φ, τ), mkAdelicGL(Φ, n, a, b)) = a(τ))
+proof
+  have rings : ∀ σ ∈ Φ, CommRing(phiComplexRings(Φ)(σ))
+    intros σ hσ
+    rw l3h.phiComplexRings.apply at Φ, σ with hσ
+    exact complexRing.comm_ring
+  have carrierA : Ring.carrier(cmAdeleRing(E, Φ)) = Ring.carrier(piRing(Φ, phiComplexRings(Φ))) ×
+      Ring.carrier(finiteAdeleRing(E))
+    unfold cmAdeleRing
+    simp [productRing, Ring.mk.carrier]
+  have infIn : ∀ q ∈ n × n, infEntryFamily(Φ, a, q) ∈ Ring.carrier(piRing(Φ, phiComplexRings(Φ)))
+    intros q hq
+    obtain ⟨i, hi, j, hj, qEq⟩ := tkL3b.product.cases at q, n, n with hq
+    have entries : ∀ σ ∈ Φ, a(σ)(q) ∈ Ring.carrier(complexRing)
+      intros σ hσ
+      have aσ := ha with σ, hσ
+      have e := matrixSpace.entry_mem with aσ, hi, hj
+      rw ← qEq at e
+      exact e
+    have shape : ∀ p ∈ infEntryFamily(Φ, a, q), ∃ x ∈ Φ,
+        ∃ y ∈ piUnion(Φ, phiComplexRings(Φ)), p = (x, y)
+      intros p hp
+      unfold infEntryFamily at hp
+      obtain ⟨σ, hσ, pEq⟩ := hp
+      rw ← pEq
+      have eσ := entries with σ, hσ
+      rw complexRing.carrierOf at eσ
+      exact ⟨σ, hσ, a(σ)(q), (l3h.piUnion.complex at Φ, σ, a(σ)(q) with hσ, eσ), rfl⟩
+    have total : ∀ x ∈ Φ, ∃ y ∈ piUnion(Φ, phiComplexRings(Φ)), (x, y) ∈ infEntryFamily(Φ, a, q)
+      intros σ hσ
+      have eσ := entries with σ, hσ
+      rw complexRing.carrierOf at eσ
+      refine ⟨a(σ)(q), (l3h.piUnion.complex at Φ, σ, a(σ)(q) with hσ, eσ), ?_⟩
+      unfold infEntryFamily
+      exact ⟨σ, hσ, rfl⟩
+    have functional : ∀ x, ∀ y, ∀ z, (x, y) ∈ infEntryFamily(Φ, a, q) →
+        (x, z) ∈ infEntryFamily(Φ, a, q) → y = z
+      intros x y z hy hz
+      unfold infEntryFamily at hy
+      unfold infEntryFamily at hz
+      obtain ⟨σ, _, yEq⟩ := hy
+      obtain ⟨ρ, _, zEq⟩ := hz
+      obtain ⟨sa, yy⟩ := orderedPair.injective with yEq
+      obtain ⟨ra, zz⟩ := orderedPair.injective with zEq
+      rw [← yy, ← zz, sa, ← ra]
+    have fn := tkF.graph.function with shape, total, functional
+    apply (piRing.carrier_mem at Φ, phiComplexRings(Φ), infEntryFamily(Φ, a, q) with rings).backward
+    refine ⟨fn, ?_⟩
+    intros σ hσ
+    rw [(tkL3ae.infEntryFamily.apply at Φ, a, q, σ with hσ), (l3h.phiComplexRings.apply at Φ, σ with hσ)]
+    exact entries with σ, hσ
+  have entryIn : ∀ q ∈ n × n, mkAdelicEntry(Φ, a, b, q) ∈ Ring.carrier(cmAdeleRing(E, Φ))
+    intros q hq
+    obtain ⟨i, hi, j, hj, qEq⟩ := tkL3b.product.cases at q, n, n with hq
+    have bij := matrixSpace.entry_mem with hb, hi, hj
+    rw ← qEq at bij
+    unfold mkAdelicEntry
+    rw carrierA
+    exact product.pair at infEntryFamily(Φ, a, q), b(q),
+      Ring.carrier(piRing(Φ, phiComplexRings(Φ))), Ring.carrier(finiteAdeleRing(E))
+      with (infIn with q, hq), bij
+  have shape : ∀ p ∈ mkAdelicGL(Φ, n, a, b), ∃ x ∈ n × n,
+      ∃ y ∈ Ring.carrier(cmAdeleRing(E, Φ)), p = (x, y)
+    intros p hp
+    unfold mkAdelicGL at hp
+    obtain ⟨q, hq, pEq⟩ := hp
+    rw ← pEq
+    exact ⟨q, hq, mkAdelicEntry(Φ, a, b, q), (entryIn with q, hq), rfl⟩
+  have total : ∀ x ∈ n × n, ∃ y ∈ Ring.carrier(cmAdeleRing(E, Φ)), (x, y) ∈ mkAdelicGL(Φ, n, a, b)
+    intros q hq
+    refine ⟨mkAdelicEntry(Φ, a, b, q), (entryIn with q, hq), ?_⟩
+    unfold mkAdelicGL
+    exact ⟨q, hq, rfl⟩
+  have functional : ∀ x, ∀ y, ∀ z, (x, y) ∈ mkAdelicGL(Φ, n, a, b) →
+      (x, z) ∈ mkAdelicGL(Φ, n, a, b) → y = z
+    intros x y z hy hz
+    unfold mkAdelicGL at hy
+    unfold mkAdelicGL at hz
+    obtain ⟨r, _, yEq⟩ := hy
+    obtain ⟨t, _, zEq⟩ := hz
+    obtain ⟨ra, yy⟩ := orderedPair.injective with yEq
+    obtain ⟨ta, zz⟩ := orderedPair.injective with zEq
+    rw [← yy, ← zz, ra, ← ta]
+  have fn := tkF.graph.function with shape, total, functional
+  have matrix := matrixSpace.of_function at cmAdeleRing(E, Φ), n, n, mkAdelicGL(Φ, n, a, b) with fn
+  obtain ⟨finPart, infPart⟩ := tkL3aj.mkAdelicGL.parts at E, Φ, n, a, b with ha, hb
+  refine ⟨matrix, ?_, ?_⟩
+  . rw ← (tkL3i.finPartMatrix.eq_map at E, Φ, n, mkAdelicGL(Φ, n, a, b) with cmType, matrix)
+    exact finPart
+  . intros τ hτ
+    rw ← (tkL3aj.infMatrixAt.eq_map at E, Φ, n, mkAdelicGL(Φ, n, a, b), τ with cmType, hτ, matrix)
+    exact infPart with τ, hτ
+
+-- Two products of adelic matrices agree when their finite parts and
+-- their components at every τ ∈ Φ do (helper).
+theorem tkL3al.cmAdeleMatrix.mul_ext (E Φ n A B C D : Set)
+  requires cmType : CMType(E, Φ)
+  requires finite : Finite(n)
+  requires hA : A ∈ matrixSpace(cmAdeleRing(E, Φ), n, n)
+  requires hB : B ∈ matrixSpace(cmAdeleRing(E, Φ), n, n)
+  requires hC : C ∈ matrixSpace(cmAdeleRing(E, Φ), n, n)
+  requires hD : D ∈ matrixSpace(cmAdeleRing(E, Φ), n, n)
+  requires finPart : matMul(finiteAdeleRing(E), n, n, n,
+      matMap(finiteAdeleRing(E), n, n, tkL3iFinPartMap(E, Φ), A),
+      matMap(finiteAdeleRing(E), n, n, tkL3iFinPartMap(E, Φ), B)) =
+    matMul(finiteAdeleRing(E), n, n, n,
+      matMap(finiteAdeleRing(E), n, n, tkL3iFinPartMap(E, Φ), C),
+      matMap(finiteAdeleRing(E), n, n, tkL3iFinPartMap(E, Φ), D))
+  requires infParts : ∀ σ ∈ Φ, matMul(complexRing, n, n, n,
+      matMap(complexRing, n, n, tkL3adInfAt(E, Φ, σ), A),
+      matMap(complexRing, n, n, tkL3adInfAt(E, Φ, σ), B)) =
+    matMul(complexRing, n, n, n,
+      matMap(complexRing, n, n, tkL3adInfAt(E, Φ, σ), C),
+      matMap(complexRing, n, n, tkL3adInfAt(E, Φ, σ), D))
+  shows matMul(cmAdeleRing(E, Φ), n, n, n, A, B) = matMul(cmAdeleRing(E, Φ), n, n, n, C, D)
+proof
+  have cm := cmType
+  obtain ⟨numberField, _⟩ := cm
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commF, _⟩ := finiteAdeleRing.topological_ring at E with field, numberField
+  have commA := l3h.cmAdeleRing.comm_ring at E, Φ with cmType
+  have commC := complexRing.comm_ring
+  obtain ⟨homF, _⟩ := tkL3i.finPartMap.equivariant at E, Φ with cmType
+  have ab := matMul.mem_of at cmAdeleRing(E, Φ), n, n, n, A, B with commA, finite, hA, hB
+  have cd := matMul.mem_of at cmAdeleRing(E, Φ), n, n, n, C, D with commA, finite, hC, hD
+  apply tkL3ae.cmAdeleMatrix.ext with cmType, ab, cd
+  . rw [(matMap.mul at cmAdeleRing(E, Φ), finiteAdeleRing(E), n, n, n, tkL3iFinPartMap(E, Φ), A, B
+      with commA, commF, finite, homF, hA, hB),
+      (matMap.mul at cmAdeleRing(E, Φ), finiteAdeleRing(E), n, n, n, tkL3iFinPartMap(E, Φ), C, D
+      with commA, commF, finite, homF, hC, hD)]
+    exact finPart
+  . intros σ hσ
+    obtain ⟨homI, _⟩ := tkL3ad.infAt.equivariant at E, Φ, σ with cmType, hσ
+    rw [(matMap.mul at cmAdeleRing(E, Φ), complexRing, n, n, n, tkL3adInfAt(E, Φ, σ), A, B
+      with commA, commC, finite, homI, hA, hB),
+      (matMap.mul at cmAdeleRing(E, Φ), complexRing, n, n, n, tkL3adInfAt(E, Φ, σ), C, D
+      with commA, commC, finite, homI, hC, hD)]
+    exact infParts with σ, hσ
+
+-- G is closed under products, which are those of the group G (helper).
+theorem tkL3al.adelicG.mul (E Φ n s g h : Set)
+  requires cmType : CMType(E, Φ)
+  requires finite : Finite(n)
+  requires signs : SignsOn(n, s)
+  requires hg : g ∈ adelicGMatrices(E, Φ, n, s)
+  requires hh : h ∈ adelicGMatrices(E, Φ, n, s)
+  shows matMul(cmAdeleRing(E, Φ), n, n, n, g, h) ∈ adelicGMatrices(E, Φ, n, s) ∧
+    call2(Group.mul(adelicGGroup(E, Φ, n, s)), g, h) = matMul(cmAdeleRing(E, Φ), n, n, n, g, h)
+proof
+  have tg := tkL3aj.adelicG.topological_group at E, Φ, n, s with cmType, finite, signs
+  obtain ⟨groupA, _, carrierEqA, _⟩ := tg
+  have carrierGA : Group.carrier(adelicGGroup(E, Φ, n, s)) = adelicGMatrices(E, Φ, n, s)
+    rw ← carrierEqA
+    unfold adelicGSpace
+    rw subspace.carrier
+  have gG : g ∈ Group.carrier(adelicGGroup(E, Φ, n, s))
+    rw carrierGA
+    exact hg
+  have hG : h ∈ Group.carrier(adelicGGroup(E, Φ, n, s))
+    rw carrierGA
+    exact hh
+  have prod := Group.mul_mem at adelicGGroup(E, Φ, n, s), g, h with groupA, gG, hG
+  have eq := tkL3ae.adelicG.mul at E, Φ, n, s, g, h with cmType, finite, hg, hh
+  rw [eq, carrierGA] at prod
+  exact ⟨prod, eq⟩
+
+-- (1, k) ∈ G for k ∈ G_f, with finite part k and component 1 at every
+-- τ ∈ Φ (helper; tkL3ae.finToAdelic.mem for any signs).
+theorem tkL3al.finToAdelic.facts (E Φ n s k : Set)
+  requires cmType : CMType(E, Φ)
+  requires finite : Finite(n)
+  requires signs : SignsOn(n, s)
+  requires hk : k ∈ gfMatrices(E, n)
+  shows finToAdelic(Φ, n, k) ∈ adelicGMatrices(E, Φ, n, s) ∧
+    finToAdelic(Φ, n, k) ∈ matrixSpace(cmAdeleRing(E, Φ), n, n) ∧
+    matMap(finiteAdeleRing(E), n, n, tkL3iFinPartMap(E, Φ), finToAdelic(Φ, n, k)) = k ∧
+    (∀ σ ∈ Φ, matMap(complexRing, n, n, tkL3adInfAt(E, Φ, σ), finToAdelic(Φ, n, k)) =
+      matOne(complexRing, n))
+proof
+  have field := complexRing.field
+  have commC := Field.to_comm_ring with field
+  have ring := CommRing.to_ring with commC
+  have oneM := matOne.mem_of at complexRing, n with commC
+  have onesM : ∀ τ ∈ Φ, infOnes(Φ, n)(τ) ∈ matrixSpace(complexRing, n, n)
+    intros τ hτ
+    rw (tkL3ae.infOnes.apply at Φ, n, τ with hτ)
+    exact oneM
+  have kM := tkL3p.gfMatrices.matrix with hk
+  obtain ⟨fM, finEq, infEq⟩ := tkL3al.mkAdelicGL.facts at E, Φ, n, infOnes(Φ, n), k
+    with cmType, onesM, kM
+  have signsC : s ∈ functionSpace(n, Ring.carrier(complexRing))
+    have values : ∀ i ∈ n, s(i) ∈ Ring.carrier(complexRing)
+      intros i hi
+      have si := FunctionBetween.apply_closed with signs, hi
+      unfold signValues at si
+      rw complexRing.carrierOf
+      cases (pair.membership.forward with si) with one | neg
+      . rw one
+        typecheck
+      . rw neg
+        have oneC := complexOne.member
+        have negFn := complexNeg.function
+        exact FunctionBetween.apply_closed with negFn, oneC
+    have fn := FunctionBetween.codomain_of_values with signs, values
+    exact functionSpace.mem_iff.backward with fn
+  have signM : signMatrix(complexRing, n, s) ∈ matrixSpace(complexRing, n, n)
+    have fn := matDiagonal.graph_function at complexRing, n, s with ring, signsC
+    unfold signMatrix
+    unfold matrixSpace
+    exact functionSpace.mem_iff.backward with fn
+  have conjInv := tkL3ad.complexConj.ring_involution
+  have oneU := formUnitaryMatrices.one_mem at complexRing, complexConj, n,
+    signMatrix(complexRing, n, s) with conjInv, finite, signM
+  obtain ⟨iff, finPart, infPart, _⟩ := adelicGMatrices.components at E, Φ, n, s,
+    mkAdelicGL(Φ, n, infOnes(Φ, n), k), infOnes(Φ, n), k with cmType, finite, signs, fM, onesM, kM
+  have mem : mkAdelicGL(Φ, n, infOnes(Φ, n), k) ∈ adelicGMatrices(E, Φ, n, s)
+    apply iff.backward
+    refine ⟨?_, ?_⟩
+    . intros τ hτ
+      rw (infPart with τ, hτ)
+      rw (tkL3ae.infOnes.apply at Φ, n, τ with hτ)
+      exact oneU
+    . rw finPart
+      exact hk
+  unfold finToAdelic
+  refine ⟨mem, fM, finEq, ?_⟩
+  intros σ hσ
+  rw (infEq with σ, hσ)
+  exact tkL3ae.infOnes.apply at Φ, n, σ with hσ
+
+-- (y, 1) ∈ G for y ∈ G_∞, with finite part 1 and component y(τ) at τ
+-- (helper).
+theorem tkL3al.infElement.facts (E Φ n s y : Set)
+  requires cmType : CMType(E, Φ)
+  requires finite : Finite(n)
+  requires signs : SignsOn(n, s)
+  requires hy : y ∈ infGroupElements(Φ, n, s)
+  shows mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)) ∈ adelicGMatrices(E, Φ, n, s) ∧
+    mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)) ∈ matrixSpace(cmAdeleRing(E, Φ), n, n) ∧
+    matMap(finiteAdeleRing(E), n, n, tkL3iFinPartMap(E, Φ),
+      mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))) = matOne(finiteAdeleRing(E), n) ∧
+    (∀ σ ∈ Φ, matMap(complexRing, n, n, tkL3adInfAt(E, Φ, σ),
+      mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))) = y(σ))
+proof
+  have hy0 := hy
+  simp [infGroupElements] at hy0
+  obtain ⟨_, vals⟩ := hy0
+  have yU : ∀ τ ∈ Φ, y(τ) ∈ formUnitaryMatrices(complexRing, complexConj, n,
+      signMatrix(complexRing, n, s))
+    intros τ hτ
+    have v := vals with τ, hτ
+    unfold signUnitaryMatrices at v
+    exact v
+  have yM : ∀ τ ∈ Φ, y(τ) ∈ matrixSpace(complexRing, n, n)
+    intros τ hτ
+    obtain ⟨inv, _⟩ := formUnitaryMatrices.membership.forward with (yU with τ, hτ)
+    obtain ⟨matrix, _⟩ := invertibleMatrices.membership.forward with inv
+    exact matrix
+  obtain ⟨gfGroupG, carrierG, oneG, _⟩ := tkL3k.gfGroup.laws at E, Φ, n with cmType, finite
+  have oneGf : matOne(finiteAdeleRing(E), n) ∈ gfMatrices(E, n)
+    have oneIn := Group.one_mem at gfGroup(E, n) with gfGroupG
+    rw [carrierG, oneG] at oneIn
+    exact oneIn
+  have oneM := tkL3p.gfMatrices.matrix with oneGf
+  obtain ⟨mM, finEq, infEq⟩ := tkL3al.mkAdelicGL.facts at E, Φ, n, y,
+    matOne(finiteAdeleRing(E), n) with cmType, yM, oneM
+  obtain ⟨iff, finPart, infPart, _⟩ := adelicGMatrices.components at E, Φ, n, s,
+    mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)), y, matOne(finiteAdeleRing(E), n)
+    with cmType, finite, signs, mM, yM, oneM
+  have mem : mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)) ∈ adelicGMatrices(E, Φ, n, s)
+    apply iff.backward
+    refine ⟨?_, ?_⟩
+    . intros τ hτ
+      rw (infPart with τ, hτ)
+      exact yU with τ, hτ
+    . rw finPart
+      exact oneGf
+  exact ⟨mem, mM, finEq, infEq⟩
+
+-- The values of finRightAct and of the integrand of realConv (helpers).
+theorem tkL3al.finRightAct.apply (E Φ n s h F g : Set)
+  requires hg : g ∈ adelicGMatrices(E, Φ, n, s)
+  shows finRightAct(E, Φ, n, s, h, F)(g) =
+    F(matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h)))
+proof
+  have pairs : ∀ p ∈ finRightAct(E, Φ, n, s, h, F), ∃ x0, ∃ y0, p = (x0, y0)
+    intros p hp
+    obtain ⟨v, _, pEq⟩ := finRightAct.membership.forward with hp
+    rw ← pEq
+    exact ⟨v, F(matMul(cmAdeleRing(E, Φ), n, n, n, v, finToAdelic(Φ, n, h))), rfl⟩
+  have functional : ∀ x0, ∀ y0, ∀ z0, (x0, y0) ∈ finRightAct(E, Φ, n, s, h, F) →
+      (x0, z0) ∈ finRightAct(E, Φ, n, s, h, F) → y0 = z0
+    intros x0 y0 z0 hb hc
+    obtain ⟨j, _, bEq⟩ := finRightAct.membership.forward with hb
+    obtain ⟨l, _, cEq⟩ := finRightAct.membership.forward with hc
+    obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+    obtain ⟨la, lc⟩ := orderedPair.injective with cEq
+    cc
+  have edge : (g, F(matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h)))) ∈
+      finRightAct(E, Φ, n, s, h, F) :=
+    finRightAct.membership.backward with ⟨g, hg, rfl⟩
+  exact pairGraph.apply with pairs, functional, edge
+
+-- finRightAct(h, F) is a function on G with values F(g (1, h)) when these
+-- lie in B (helper).
+theorem tkL3al.finRightAct.function (E Φ n s h F B : Set)
+  requires values : ∀ g ∈ adelicGMatrices(E, Φ, n, s), F(matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h))) ∈ B
+  shows FunctionBetween(finRightAct(E, Φ, n, s, h, F), adelicGMatrices(E, Φ, n, s), B) ∧
+    (∀ g ∈ adelicGMatrices(E, Φ, n, s), finRightAct(E, Φ, n, s, h, F)(g) = F(matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h))))
+proof
+  have shape : ∀ p ∈ finRightAct(E, Φ, n, s, h, F), ∃ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ B, p = (a0, b0)
+    intros p hp
+    obtain ⟨g, hg, pEq⟩ := finRightAct.membership.forward with hp
+    rw ← pEq
+    exact ⟨g, hg, F(matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h))), (values with g, hg), rfl⟩
+  have total : ∀ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ B, (a0, b0) ∈ finRightAct(E, Φ, n, s, h, F)
+    intros g hg
+    refine ⟨F(matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h))), (values with g, hg), ?_⟩
+    exact finRightAct.membership.backward with ⟨g, hg, rfl⟩
+  have functional : ∀ x0, ∀ y0, ∀ z0, (x0, y0) ∈ finRightAct(E, Φ, n, s, h, F) → (x0, z0) ∈ finRightAct(E, Φ, n, s, h, F) → y0 = z0
+    intros x0 y0 z0 hb hc
+    obtain ⟨j, _, bEq⟩ := finRightAct.membership.forward with hb
+    obtain ⟨l, _, cEq⟩ := finRightAct.membership.forward with hc
+    obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+    obtain ⟨la, lc⟩ := orderedPair.injective with cEq
+    cc
+  have f := tkF.graph.function with shape, total, functional
+  refine ⟨f, ?_⟩
+  intros g hg
+  exact tkL3al.finRightAct.apply at E, Φ, n, s, h, F, g with hg
+
+-- Defs.lean, IsForm.comp_mul_right (with IsAutomorphic.comp_mul_right):
+-- right translation by h ∈ G_f keeps the forms of type e; the level K of
+-- F becomes h K h⁻¹ (helper).
+theorem tkL3al.finRightAct.form (E Φ n s J x X ν e F h : Set)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  requires hF : F ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e)
+  requires hh : h ∈ gfMatrices(E, n)
+  shows finRightAct(E, Φ, n, s, h, F) ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e) ∧
+    (∀ g ∈ adelicGMatrices(E, Φ, n, s), finRightAct(E, Φ, n, s, h, F)(g) = F(matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h))))
+proof
+  have sp := space
+  obtain ⟨cmType, finite, signs, _⟩ := sp
+  have cm := cmType
+  obtain ⟨numberField, _⟩ := cm
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commF, _⟩ := finiteAdeleRing.topological_ring at E with field, numberField
+  have commA := l3h.cmAdeleRing.comm_ring at E, Φ with cmType
+  have commC := complexRing.comm_ring
+  obtain ⟨aG, aM, aFin, aInf⟩ := tkL3al.finToAdelic.facts at E, Φ, n, s, h
+    with cmType, finite, signs, hh
+  have hM := tkL3p.gfMatrices.matrix with hh
+  have hF0 := hF
+  simp [formSpaceOn] at hF0
+  obtain ⟨_, form⟩ := hF0
+  obtain ⟨aut, bounded, conv⟩ := form
+  obtain ⟨fn, cont, inv, level⟩ := aut
+  have mulG : ∀ g ∈ adelicGMatrices(E, Φ, n, s), ∀ k ∈ adelicGMatrices(E, Φ, n, s), matMul(cmAdeleRing(E, Φ), n, n, n, g, k) ∈ adelicGMatrices(E, Φ, n, s)
+    intros g hg k hk
+    obtain ⟨m, _⟩ := tkL3al.adelicG.mul at E, Φ, n, s, g, k with cmType, finite, signs, hg, hk
+    exact m
+  have matG : ∀ g ∈ adelicGMatrices(E, Φ, n, s), g ∈ matrixSpace(cmAdeleRing(E, Φ), n, n)
+    intros g hg
+    obtain ⟨_, m⟩ := tkL3ae.adelicG.matrix at E, Φ, n, s, g with hg
+    exact m
+  have valsC : ∀ g ∈ adelicGMatrices(E, Φ, n, s), F(matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h))) ∈ complexCarrier
+    intros g hg
+    exact FunctionBetween.apply_closed with fn, (mulG with g, hg, finToAdelic(Φ, n, h), aG)
+  obtain ⟨fnP, value⟩ := tkL3al.finRightAct.function at E, Φ, n, s, h, F, complexCarrier
+    with valsC
+  -- continuity: F′ = F ∘ (g ↦ g (1, h))
+  have carrierX : TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)) = adelicGMatrices(E, Φ, n, s)
+    unfold adelicGSpace
+    rw subspace.carrier
+  have fnX := Continuous.function_between with cont
+  have valsX : ∀ g ∈ adelicGMatrices(E, Φ, n, s), F(matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h))) ∈ TopologicalSpace.carrier(complexSpace)
+    intros g hg
+    have ga := mulG with g, hg, finToAdelic(Φ, n, h), aG
+    rw ← carrierX at ga
+    exact FunctionBetween.apply_closed with fnX, ga
+  obtain ⟨fnPX0, _⟩ := tkL3al.finRightAct.function at E, Φ, n, s, h, F, TopologicalSpace.carrier(complexSpace) with valsX
+  have fnPX : FunctionBetween(finRightAct(E, Φ, n, s, h, F), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace))
+    rw carrierX
+    exact fnPX0
+  have valsR : ∀ g ∈ adelicGMatrices(E, Φ, n, s), identity(adelicGMatrices(E, Φ, n, s))(matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h))) ∈ adelicGMatrices(E, Φ, n, s)
+    intros g hg
+    have ga := mulG with g, hg, finToAdelic(Φ, n, h), aG
+    rw (identity.apply with ga)
+    exact ga
+  obtain ⟨fnR0, valueR⟩ := tkL3al.finRightAct.function at E, Φ, n, s, h, identity(adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)
+    with valsR
+  have fnR : FunctionBetween(finRightAct(E, Φ, n, s, h, identity(adelicGMatrices(E, Φ, n, s))), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)))
+    rw carrierX
+    exact fnR0
+  have tg := tkL3aj.adelicG.topological_group at E, Φ, n, s with cmType, finite, signs
+  obtain ⟨_, _, _, mulCont, _⟩ := tg
+  have aX : finToAdelic(Φ, n, h) ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s))
+    rw carrierX
+    exact aG
+  have rValues : ∀ y ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), finRightAct(E, Φ, n, s, h, identity(adelicGMatrices(E, Φ, n, s)))(y) = Group.mul(adelicGGroup(E, Φ, n, s))(y, finToAdelic(Φ, n, h))
+    intros y hy
+    rw carrierX at hy
+    have ya := mulG with y, hy, finToAdelic(Φ, n, h), aG
+    obtain ⟨_, eq⟩ := tkL3al.adelicG.mul at E, Φ, n, s, y, finToAdelic(Φ, n, h) with cmType, finite, signs, hy, aG
+    rw [(valueR with y, hy), (identity.apply with ya), ← eq]
+    simp [call2]
+  have rCont := productSpace.right_slice_continuous at adelicGSpace(E, Φ, n, s),
+    Group.mul(adelicGGroup(E, Φ, n, s)), finToAdelic(Φ, n, h), finRightAct(E, Φ, n, s, h, identity(adelicGMatrices(E, Φ, n, s))) with mulCont, aX, fnR, rValues
+  have comp := Continuous.comp at finRightAct(E, Φ, n, s, h, identity(adelicGMatrices(E, Φ, n, s))), F, adelicGSpace(E, Φ, n, s), adelicGSpace(E, Φ, n, s),
+    complexSpace with rCont, cont
+  have agree : ∀ y ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), finRightAct(E, Φ, n, s, h, F)(y) = compose(F, finRightAct(E, Φ, n, s, h, identity(adelicGMatrices(E, Φ, n, s))), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace))(y)
+    intros y hy
+    rw (compose.apply at F, finRightAct(E, Φ, n, s, h, identity(adelicGMatrices(E, Φ, n, s))), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace), y with fnR, fnX, hy)
+    rw carrierX at hy
+    have ya := mulG with y, hy, finToAdelic(Φ, n, h), aG
+    rw [(value with y, hy), (valueR with y, hy), (identity.apply with ya)]
+  have contP := Continuous.congr_values at compose(F, finRightAct(E, Φ, n, s, h, identity(adelicGMatrices(E, Φ, n, s))), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace)), finRightAct(E, Φ, n, s, h, F),
+    adelicGSpace(E, Φ, n, s), complexSpace with comp, fnPX, agree
+  -- left invariance under Γ
+  have invP : ∀ γ ∈ ratPoints(E, Φ, n, J, x), ∀ g ∈ adelicGMatrices(E, Φ, n, s),
+      finRightAct(E, Φ, n, s, h, F)(matMul(cmAdeleRing(E, Φ), n, n, n, γ, g)) = finRightAct(E, Φ, n, s, h, F)(g)
+    intros γ hγ g hg
+    obtain ⟨δ, hδ, γEq⟩ := ratPoints.membership.forward with hγ
+    obtain ⟨cG, _⟩ := tkL3ae.conjAdele.mem at E, Φ, n, s, J, x, δ with space, hδ
+    have γG : γ ∈ adelicGMatrices(E, Φ, n, s)
+      rw ← γEq
+      unfold ratEmbed
+      unfold tkL3iConjAdele at cG
+      exact cG
+    have γg := mulG with γ, γG, g, hg
+    have ga := mulG with g, hg, finToAdelic(Φ, n, h), aG
+    rw [(value with matMul(cmAdeleRing(E, Φ), n, n, n, γ, g), γg), (value with g, hg)]
+    rw (matMul.assoc at cmAdeleRing(E, Φ), n, n, n, n, γ, g, finToAdelic(Φ, n, h) with commA, finite, finite, (matG with γ, γG),
+      (matG with g, hg), aM)
+    exact inv with γ, hγ, matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h)), ga
+  -- the level h K h⁻¹
+  obtain ⟨K, subK, openK, levK⟩ := level
+  have lev := levK
+  unfold HasLevel at lev
+  obtain ⟨gfGroupG, carrierG, _, mulGf⟩ := tkL3k.gfGroup.laws at E, Φ, n with cmType, finite
+  have tgF := tkL3q.gfGroup.topological_group at E, Φ, n with cmType, finite
+  have hGf : h ∈ Group.carrier(gfGroup(E, n))
+    rw carrierG
+    exact hh
+  have ih := Group.inv_mem at gfGroup(E, n), h with gfGroupG, hGf
+  have homC := conjugation.hom at gfGroup(E, n), Group.inv(gfGroup(E, n))(h) with gfGroupG, ih
+  obtain ⟨contC, _⟩ := tkL3al.conjugation.continuous at gfGroup(E, n), gfSpace(E, n), Group.inv(gfGroup(E, n))(h) with tgF, ih
+  have openSubK : OpenSubgroup(K, gfGroup(E, n), gfSpace(E, n))
+    unfold OpenSubgroup
+    exact ⟨subK, openK⟩
+  have pre := OpenSubgroup.preimage at conjugation(gfGroup(E, n), Group.inv(gfGroup(E, n))(h)), gfGroup(E, n), gfSpace(E, n), gfGroup(E, n),
+    gfSpace(E, n), K with tgF, tgF, homC, contC, openSubK
+  unfold OpenSubgroup at pre
+  obtain ⟨subK2, openK2⟩ := pre
+  have levK2 : HasLevel(E, Φ, n, s, finRightAct(E, Φ, n, s, h, F), functionPreimage(conjugation(gfGroup(E, n), Group.inv(gfGroup(E, n))(h)), Group.carrier(gfGroup(E, n)), K))
+    unfold HasLevel
+    intros k hk g hg
+    have hk0 := hk
+    simp [functionPreimage] at hk0
+    obtain ⟨kG, kK⟩ := hk0
+    rw (conjugation.value at gfGroup(E, n), Group.inv(gfGroup(E, n))(h), k with gfGroupG, ih, kG) at kK
+    have kGf : k ∈ gfMatrices(E, n)
+      rw ← carrierG
+      exact kG
+    have k2G := conjugate.mem at gfGroup(E, n), Group.inv(gfGroup(E, n))(h), k with gfGroupG, ih, kG
+    have k2Gf : conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(h), k) ∈ gfMatrices(E, n)
+      rw ← carrierG
+      exact k2G
+    obtain ⟨kA, kM, kFin, kInf⟩ := tkL3al.finToAdelic.facts at E, Φ, n, s, k
+      with cmType, finite, signs, kGf
+    obtain ⟨_, k2M, k2Fin, k2Inf⟩ := tkL3al.finToAdelic.facts at E, Φ, n, s, conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(h), k)
+      with cmType, finite, signs, k2Gf
+    have hk2 := Group.mul_mem at gfGroup(E, n), Group.inv(gfGroup(E, n))(h), k with gfGroupG, ih, kG
+    have grp : Group.mul(gfGroup(E, n))(h, conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(h), k)) = Group.mul(gfGroup(E, n))(k, h)
+      rw conjugate.value
+      rw (inv_inv at gfGroup(E, n), h with gfGroupG, hGf)
+      rw ← (mul_assoc at gfGroup(E, n), h, Group.mul(gfGroup(E, n))(Group.inv(gfGroup(E, n))(h), k), h with gfGroupG, hGf, hk2, hGf)
+      rw (mul_inv_cancel_left at gfGroup(E, n), h, k with gfGroupG, hGf, kG)
+    have grpM : matMul(finiteAdeleRing(E), n, n, n, h, conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(h), k)) =
+        matMul(finiteAdeleRing(E), n, n, n, k, h)
+      rw [← (mulGf with h, hh, conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(h), k), k2Gf), ← (mulGf with k, kGf, h, hh)]
+      simp [grp]
+    have key : matMul(cmAdeleRing(E, Φ), n, n, n, finToAdelic(Φ, n, k), finToAdelic(Φ, n, h)) =
+        matMul(cmAdeleRing(E, Φ), n, n, n, finToAdelic(Φ, n, h), finToAdelic(Φ, n, conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(h), k)))
+      apply tkL3al.cmAdeleMatrix.mul_ext at E, Φ, n, finToAdelic(Φ, n, k), finToAdelic(Φ, n, h), finToAdelic(Φ, n, h),
+        finToAdelic(Φ, n, conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(h), k)) with cmType, finite, kM, aM, aM, k2M
+      . rw [kFin, aFin, k2Fin]
+        symm
+        exact grpM
+      . intros σ hσ
+        rw [(kInf with σ, hσ), (aInf with σ, hσ), (k2Inf with σ, hσ)]
+    have gk := mulG with g, hg, finToAdelic(Φ, n, k), kA
+    have ga := mulG with g, hg, finToAdelic(Φ, n, h), aG
+    rw [(value with matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, k)), gk), (value with g, hg)]
+    rw (matMul.assoc at cmAdeleRing(E, Φ), n, n, n, n, g, finToAdelic(Φ, n, k), finToAdelic(Φ, n, h) with commA, finite, finite,
+      (matG with g, hg), kM, aM)
+    rw key
+    rw ← (matMul.assoc at cmAdeleRing(E, Φ), n, n, n, n, g, finToAdelic(Φ, n, h), finToAdelic(Φ, n, conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(h), k)) with commA, finite,
+      finite, (matG with g, hg), aM, k2M)
+    exact lev with conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(h), k), kK, matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h)), ga
+  have autP : IsAutomorphic(E, Φ, n, s, J, x, finRightAct(E, Φ, n, s, h, F))
+    unfold IsAutomorphic
+    exact ⟨fnP, contP, invP, functionPreimage(conjugation(gfGroup(E, n), Group.inv(gfGroup(E, n))(h)), Group.carrier(gfGroup(E, n)), K), subK2, openK2, levK2⟩
+  -- boundedness
+  obtain ⟨C, hC, bnd⟩ := bounded
+  have boundP : ∃ C ∈ ℝ, ∀ g ∈ adelicGMatrices(E, Φ, n, s), complexAbs(finRightAct(E, Φ, n, s, h, F)(g)) ≤ (C:R)
+    refine ⟨C, hC, ?_⟩
+    intros g hg
+    rw (value with g, hg)
+    exact bnd with matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h)), (mulG with g, hg, finToAdelic(Φ, n, h), aG)
+  -- R(e) commutes with right translation by (1, h)
+  have convP : ComplexIntegrable(X, ν, e) →
+      ∀ g ∈ adelicGMatrices(E, Φ, n, s), realConv(E, Φ, n, s, X, ν, e, finRightAct(E, Φ, n, s, h, F), g) = finRightAct(E, Φ, n, s, h, F)(g)
+    intros integ g hg
+    have ga := mulG with g, hg, finToAdelic(Φ, n, h), aG
+    have c0 := conv with integ
+    have c := c0 with matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h)), ga
+    have pointwise : ∀ y ∈ infGroupElements(Φ, n, s),
+        finRightAct(E, Φ, n, s, h, F)(matMul(cmAdeleRing(E, Φ), n, n, n, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)))) = F(matMul(cmAdeleRing(E, Φ), n, n, n, matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h)), mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))))
+      intros y hy
+      obtain ⟨yA, yM, yFin, yInf⟩ := tkL3al.infElement.facts at E, Φ, n, s, y
+        with cmType, finite, signs, hy
+      have gy := mulG with g, hg, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)), yA
+      rw (value with matMul(cmAdeleRing(E, Φ), n, n, n, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))), gy)
+      have comm : matMul(cmAdeleRing(E, Φ), n, n, n, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)), finToAdelic(Φ, n, h)) = matMul(cmAdeleRing(E, Φ), n, n, n, finToAdelic(Φ, n, h), mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)))
+        apply tkL3al.cmAdeleMatrix.mul_ext at E, Φ, n, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)), finToAdelic(Φ, n, h), finToAdelic(Φ, n, h), mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))
+          with cmType, finite, yM, aM, aM, yM
+        . rw [yFin, aFin, (matMul.one_left at finiteAdeleRing(E), n, n, h with commF, finite, hM),
+            (matMul.one_right at finiteAdeleRing(E), n, n, h with commF, finite, hM)]
+        . intros σ hσ
+          obtain ⟨homI, _⟩ := tkL3ad.infAt.equivariant at E, Φ, σ with cmType, hσ
+          have ym := matMap.mem_of_hom at cmAdeleRing(E, Φ), complexRing, n, n, tkL3adInfAt(E, Φ, σ), mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))
+            with homI, yM
+          rw (yInf with σ, hσ) at ym
+          rw [(yInf with σ, hσ), (aInf with σ, hσ),
+            (matMul.one_left at complexRing, n, n, y(σ) with commC, finite, ym),
+            (matMul.one_right at complexRing, n, n, y(σ) with commC, finite, ym)]
+      rw (matMul.assoc at cmAdeleRing(E, Φ), n, n, n, n, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)), finToAdelic(Φ, n, h) with commA, finite, finite, (matG with g, hg),
+        yM, aM)
+      rw comm
+      rw ← (matMul.assoc at cmAdeleRing(E, Φ), n, n, n, n, g, finToAdelic(Φ, n, h), mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)) with commA, finite, finite,
+        (matG with g, hg), aM, yM)
+    have integrand : realConvIntegrand(E, Φ, n, s, e, finRightAct(E, Φ, n, s, h, F), g) =
+        realConvIntegrand(E, Φ, n, s, e, F, matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, h)))
+      apply set.extensionality
+      intro p
+      constructor
+      . intro hp
+        obtain ⟨y, hy, pEq⟩ := realConvIntegrand.membership.forward with hp
+        rw (pointwise with y, hy) at pEq
+        exact realConvIntegrand.membership.backward with ⟨y, hy, pEq⟩
+      . intro hp
+        obtain ⟨y, hy, pEq⟩ := realConvIntegrand.membership.forward with hp
+        rw ← (pointwise with y, hy) at pEq
+        exact realConvIntegrand.membership.backward with ⟨y, hy, pEq⟩
+    unfold realConv
+    rw integrand
+    rw (value with g, hg)
+    unfold realConv at c
+    exact c
+  have formP : IsForm(E, Φ, n, s, J, x, X, ν, e, finRightAct(E, Φ, n, s, h, F))
+    unfold IsForm
+    exact ⟨autP, boundP, convP⟩
+  have spaceP := functionSpace.mem_iff.backward with fnP
+  refine ⟨?_, value⟩
+  exact formSpaceOn.membership.backward with ⟨spaceP, formP⟩
+
+-- Defs.lean, Space.Form (IsAutomorphic.map₂ for x F + y F′ and the
+-- triangle bound): F + c F2 is automorphic and bounded for forms F, F2
+-- (helper).
+theorem tkL3al.formSpace.add_parts (E Φ n s J x X ν e F F2 c : Set)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  requires hF : F ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e)
+  requires hF2 : F2 ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e)
+  requires hc : c ∈ complexCarrier
+  shows IsAutomorphic(E, Φ, n, s, J, x, complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s))) ∧
+    (∃ C ∈ ℝ, ∀ g ∈ adelicGMatrices(E, Φ, n, s), complexAbs(complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s))(g)) ≤ (C:R)) ∧
+    complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)) ∈ functionSpace(adelicGMatrices(E, Φ, n, s), complexCarrier)
+proof
+  have sp := space
+  obtain ⟨cmType, finite, signs, _⟩ := sp
+  have hF0 := hF
+  simp [formSpaceOn] at hF0
+  obtain ⟨_, formF⟩ := hF0
+  obtain ⟨autF, boundF, _⟩ := formF
+  obtain ⟨fnF, contF, invF, levelF⟩ := autF
+  have hF20 := hF2
+  simp [formSpaceOn] at hF20
+  obtain ⟨_, formF2⟩ := hF20
+  obtain ⟨autF2, boundF2, _⟩ := formF2
+  obtain ⟨fnF2, contF2, invF2, levelF2⟩ := autF2
+  have mulG : ∀ g ∈ adelicGMatrices(E, Φ, n, s), ∀ k ∈ adelicGMatrices(E, Φ, n, s), matMul(cmAdeleRing(E, Φ), n, n, n, g, k) ∈ adelicGMatrices(E, Φ, n, s)
+    intros g hg k hk
+    obtain ⟨m, _⟩ := tkL3al.adelicG.mul at E, Φ, n, s, g, k with cmType, finite, signs, hg, hk
+    exact m
+  have value : ∀ g ∈ adelicGMatrices(E, Φ, n, s), complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s))(g) = ℂ[F(g) + ℂ[c * F2(g)]]
+    intros g hg
+    rw [(complexAddOn.boch_apply at F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s), g with hg),
+      (complexConstMulOn.boch_apply at c, F2, adelicGMatrices(E, Φ, n, s), g with hg)]
+  have value2 : ∀ g ∈ adelicGMatrices(E, Φ, n, s), complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s))(g) = ℂ[c * F2(g)]
+    intros g hg
+    exact complexConstMulOn.boch_apply at c, F2, adelicGMatrices(E, Φ, n, s), g with hg
+  -- the function S on G and c F2
+  have fnS : FunctionBetween(complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s), complexCarrier)
+    have shape : ∀ p ∈ complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)), ∃ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ complexCarrier, p = (a0, b0)
+      intros p hp
+      obtain ⟨g, hg, pEq⟩ := complexAddOn.membership.forward with hp
+      rw ← pEq
+      have a := FunctionBetween.apply_closed with fnF, hg
+      have b := FunctionBetween.apply_closed with fnF2, hg
+      rw (value2 with g, hg)
+      have v : ℂ[F(g) + ℂ[c * F2(g)]] ∈ complexCarrier by typecheck
+      exact ⟨g, hg, ℂ[F(g) + ℂ[c * F2(g)]], v, rfl⟩
+    have total : ∀ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ complexCarrier, (a0, b0) ∈ complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s))
+      intros g hg
+      have a := FunctionBetween.apply_closed with fnF, hg
+      have b := FunctionBetween.apply_closed with fnF2, hg
+      have edge : (g, ℂ[F(g) + complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s))(g)]) ∈ complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)) := complexAddOn.membership.backward with ⟨g, hg, rfl⟩
+      rw (value2 with g, hg) at edge
+      have v : ℂ[F(g) + ℂ[c * F2(g)]] ∈ complexCarrier by typecheck
+      exact ⟨ℂ[F(g) + ℂ[c * F2(g)]], v, edge⟩
+    have functional : ∀ x0, ∀ y0, ∀ z0, (x0, y0) ∈ complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)) → (x0, z0) ∈ complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)) → y0 = z0
+      intros x0 y0 z0 hb hcc
+      obtain ⟨j, _, bEq⟩ := complexAddOn.membership.forward with hb
+      obtain ⟨l, _, cEq⟩ := complexAddOn.membership.forward with hcc
+      obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+      obtain ⟨la, lc⟩ := orderedPair.injective with cEq
+      cc
+    exact tkF.graph.function with shape, total, functional
+  have fnG2 : FunctionBetween(complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s), complexCarrier)
+    have shape : ∀ p ∈ complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), ∃ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ complexCarrier, p = (a0, b0)
+      intros p hp
+      obtain ⟨g, hg, pEq⟩ := complexConstMulOn.membership.forward with hp
+      rw ← pEq
+      have b := FunctionBetween.apply_closed with fnF2, hg
+      have v : ℂ[c * F2(g)] ∈ complexCarrier by typecheck
+      exact ⟨g, hg, ℂ[c * F2(g)], v, rfl⟩
+    have total : ∀ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ complexCarrier, (a0, b0) ∈ complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s))
+      intros g hg
+      have b := FunctionBetween.apply_closed with fnF2, hg
+      have edge : (g, ℂ[c * F2(g)]) ∈ complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)) := complexConstMulOn.membership.backward with ⟨g, hg, rfl⟩
+      have v : ℂ[c * F2(g)] ∈ complexCarrier by typecheck
+      exact ⟨ℂ[c * F2(g)], v, edge⟩
+    have functional : ∀ x0, ∀ y0, ∀ z0, (x0, y0) ∈ complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)) → (x0, z0) ∈ complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)) → y0 = z0
+      intros x0 y0 z0 hb hcc
+      obtain ⟨j, _, bEq⟩ := complexConstMulOn.membership.forward with hb
+      obtain ⟨l, _, cEq⟩ := complexConstMulOn.membership.forward with hcc
+      obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+      obtain ⟨la, lc⟩ := orderedPair.injective with cEq
+      cc
+    exact tkF.graph.function with shape, total, functional
+  -- continuity
+  obtain ⟨topR, _⟩ := tkL3aj.complexSpace.topological
+  have tr := topR
+  obtain ⟨_, tgC, mulContC⟩ := tr
+  obtain ⟨_, spaceC, carrierEqC, addContC, _⟩ := tgC
+  have carrierC : TopologicalSpace.carrier(complexSpace) = complexCarrier
+    rw carrierEqC
+    rw Ring.additive.carrier
+    exact complexRing.carrierOf
+  have carrierX : TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)) = adelicGMatrices(E, Φ, n, s)
+    unfold adelicGSpace
+    rw subspace.carrier
+  have spaceX := Continuous.source with contF
+  have cX : c ∈ TopologicalSpace.carrier(complexSpace)
+    rw carrierC
+    exact hc
+  have constCont := Continuous.constant at adelicGSpace(E, Φ, n, s), complexSpace, c
+    with spaceX, spaceC, cX
+  have fnG2X : FunctionBetween(complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace))
+    rw [carrierX, carrierC]
+    exact fnG2
+  have valsG2 : ∀ g ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s))(g) =
+      Ring.mul(complexRing)((constantFunction(TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace), c)(g), F2(g)))
+    intros g hg
+    have hgC := hg
+    rw carrierX at hgC
+    rw [(value2 with g, hgC), (constantFunction.apply at TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace), g, c with hg, cX),
+      complexRing.mulOf]
+    simp [call2]
+  have contG2 := Continuous.pointwise_binary at adelicGSpace(E, Φ, n, s), complexSpace,
+    Ring.mul(complexRing), constantFunction(TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace), c), F2, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s))
+    with mulContC, constCont, contF2, fnG2X, valsG2
+  have fnSX : FunctionBetween(complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace))
+    rw [carrierX, carrierC]
+    exact fnS
+  have valsS : ∀ g ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s))(g) =
+      Group.mul(Ring.additive(complexRing))((F(g), complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s))(g)))
+    intros g hg
+    rw carrierX at hg
+    rw [(complexAddOn.boch_apply at F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s), g with hg), Ring.additive.mul, complexRing.addOf]
+    simp [call2]
+  have contS := Continuous.pointwise_binary at adelicGSpace(E, Φ, n, s), complexSpace,
+    Group.mul(Ring.additive(complexRing)), F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s))
+    with addContC, contF, contG2, fnSX, valsS
+  -- left invariance under Γ
+  have invS : ∀ γ ∈ ratPoints(E, Φ, n, J, x), ∀ g ∈ adelicGMatrices(E, Φ, n, s),
+      complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s))(matMul(cmAdeleRing(E, Φ), n, n, n, γ, g)) = complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s))(g)
+    intros γ hγ g hg
+    obtain ⟨δ, hδ, γEq⟩ := ratPoints.membership.forward with hγ
+    obtain ⟨cG, _⟩ := tkL3ae.conjAdele.mem at E, Φ, n, s, J, x, δ with space, hδ
+    have γG : γ ∈ adelicGMatrices(E, Φ, n, s)
+      rw ← γEq
+      unfold ratEmbed
+      unfold tkL3iConjAdele at cG
+      exact cG
+    have γg := mulG with γ, γG, g, hg
+    rw [(value with matMul(cmAdeleRing(E, Φ), n, n, n, γ, g), γg), (value with g, hg),
+      (invF with γ, hγ, g, hg), (invF2 with γ, hγ, g, hg)]
+  -- the level K ∩ L
+  obtain ⟨K, subK, openK, levK⟩ := levelF
+  obtain ⟨L, subL, openL, levL⟩ := levelF2
+  have levK0 := levK
+  unfold HasLevel at levK0
+  have levL0 := levL
+  unfold HasLevel at levL0
+  obtain ⟨_, carrierG, _, _⟩ := tkL3k.gfGroup.laws at E, Φ, n with cmType, finite
+  have tgF := tkL3q.gfGroup.topological_group at E, Φ, n with cmType, finite
+  have openSubK : OpenSubgroup(K, gfGroup(E, n), gfSpace(E, n))
+    unfold OpenSubgroup
+    exact ⟨subK, openK⟩
+  have openSubL : OpenSubgroup(L, gfGroup(E, n), gfSpace(E, n))
+    unfold OpenSubgroup
+    exact ⟨subL, openL⟩
+  have inter := OpenSubgroup.inter at K, L, gfGroup(E, n), gfSpace(E, n)
+    with tgF, openSubK, openSubL
+  unfold OpenSubgroup at inter
+  obtain ⟨subKL, openKL⟩ := inter
+  have boundedK := Subgroup.subset with subK
+  have levKL : HasLevel(E, Φ, n, s, complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)), K ∩ L)
+    unfold HasLevel
+    intros k hk g hg
+    have hk0 := hk
+    simp at hk0
+    obtain ⟨kK, kL⟩ := hk0
+    have kG := boundedK with k, kK
+    rw carrierG at kG
+    obtain ⟨kA, _⟩ := tkL3al.finToAdelic.facts at E, Φ, n, s, k with cmType, finite, signs, kG
+    have gk := mulG with g, hg, finToAdelic(Φ, n, k), kA
+    rw [(value with matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, k)), gk), (value with g, hg),
+      (levK0 with k, kK, g, hg), (levL0 with k, kL, g, hg)]
+  have autS : IsAutomorphic(E, Φ, n, s, J, x, complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)))
+    unfold IsAutomorphic
+    exact ⟨fnS, contS, invS, K ∩ L, subKL, openKL, levKL⟩
+  -- the bound C1 + |c| C2
+  obtain ⟨C1, hC1, b1⟩ := boundF
+  obtain ⟨C2, hC2, b2⟩ := boundF2
+  have absC := complexAbs.nonnegative with hc
+  have boundS : ∃ C ∈ ℝ, ∀ g ∈ adelicGMatrices(E, Φ, n, s), complexAbs(complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s))(g)) ≤ (C:R)
+    have acR := complexAbs.closed at c with hc
+    have acV := complexAbs.value at c with hc
+    rw ← acV at acR
+    have c1R : C1 ∈ ℝ := hC1
+    have c2R : C2 ∈ ℝ := hC2
+    have r1 : Real(C1) by simp [Real]
+    have r2 : Real(C2) by simp [Real]
+    have rA : Real(complexAbs(c)) by simp [Real]
+    have cR : R[C1 + complexAbs(c) * C2] ∈ ℝ by typecheck
+    refine ⟨R[C1 + complexAbs(c) * C2], cR, ?_⟩
+    intros g hg
+    have a := FunctionBetween.apply_closed with fnF, hg
+    have b := FunctionBetween.apply_closed with fnF2, hg
+    have cb : ℂ[c * F2(g)] ∈ complexCarrier by typecheck
+    have tri := complexAbs.triangle with a, cb
+    have mul := complexAbs.mul with hc, b
+    have bound1 := b1 with g, hg
+    have bound2 := b2 with g, hg
+    have fbR := complexAbs.closed at F2(g) with b
+    have fbV := complexAbs.value at F2(g) with b
+    rw ← fbV at fbR
+    have rb : Real(complexAbs(F2(g))) by simp [Real]
+    have scaled := realLe.mul_left_of_nonnegative at complexAbs(F2(g)), C2, complexAbs(c)
+      with bound2, absC
+    have sb : ℂ[F(g) + ℂ[c * F2(g)]] ∈ complexCarrier by typecheck
+    have r1R := complexAbs.closed at ℂ[F(g) + ℂ[c * F2(g)]] with sb
+    have r1V := complexAbs.value at ℂ[F(g) + ℂ[c * F2(g)]] with sb
+    rw ← r1V at r1R
+    have r2R := complexAbs.closed at F(g) with a
+    have r2V := complexAbs.value at F(g) with a
+    rw ← r2V at r2R
+    have r3R := complexAbs.closed at ℂ[c * F2(g)] with cb
+    have r3V := complexAbs.value at ℂ[c * F2(g)] with cb
+    rw ← r3V at r3R
+    have q1 : Real(complexAbs(ℂ[F(g) + ℂ[c * F2(g)]])) by simp [Real]
+    have q2 : Real(complexAbs(F(g))) by simp [Real]
+    have q3 : Real(complexAbs(ℂ[c * F2(g)])) by simp [Real]
+    have step : R[complexAbs(F(g)) + complexAbs(ℂ[c * F2(g)])] ≤ R[C1 + complexAbs(c) * C2]
+      linarith
+    rw (value with g, hg)
+    exact realLe.transitive with tri, step
+  have spaceS := functionSpace.mem_iff.backward with fnS
+  exact ⟨autS, boundS, spaceS⟩
+
+-- Defs.lean, IsForm.isBoundedMeasurable and IsForm.memLp (L² ⊆ L¹ on a
+-- finite measure): conj(F) F2 is integrable on Γ\G for forms F, F2 when
+-- Γ\G has finite volume (helper).
+theorem tkL3al.petersson.integrable (E Φ n s J x μ D X ν e F F2 : Set)
+  requires setting : QuotientSetting(E, Φ, n, s, J, x, μ, D)
+  requires hF : F ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e)
+  requires hF2 : F2 ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e)
+  requires finiteVolume : quotMeasure(E, Φ, n, s, μ, D)(adelicGMatrices(E, Φ, n, s)) ≠ ennTop
+  shows ComplexIntegrable(borelSpace(adelicGSpace(E, Φ, n, s)), quotMeasure(E, Φ, n, s, μ, D), complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s)))
+proof
+  have hF0 := hF
+  simp [formSpaceOn] at hF0
+  obtain ⟨_, formF⟩ := hF0
+  obtain ⟨autF, boundF, _⟩ := formF
+  obtain ⟨fnF, contF, _⟩ := autF
+  have hF20 := hF2
+  simp [formSpaceOn] at hF20
+  obtain ⟨_, formF2⟩ := hF20
+  obtain ⟨autF2, boundF2, _⟩ := formF2
+  obtain ⟨fnF2, contF2, _⟩ := autF2
+  -- the finite measure
+  have st := setting
+  obtain ⟨_, haar, cutoff⟩ := st
+  obtain ⟨hm, _⟩ := haar
+  obtain ⟨_, measure, _⟩ := hm
+  obtain ⟨_, measurable, _⟩ := cutoff
+  have qm := withDensity.measure with measure, measurable
+  have qm2 : Measure(borelSpace(adelicGSpace(E, Φ, n, s)), quotMeasure(E, Φ, n, s, μ, D))
+    unfold quotMeasure
+    unfold subgroupQuotientMeasure
+    unfold orbitMeasure
+    exact qm
+  have car := tkL3al.adelicGBorel.carrier at E, Φ, n, s
+  have fin : FiniteMeasure(borelSpace(adelicGSpace(E, Φ, n, s)), quotMeasure(E, Φ, n, s, μ, D))
+    unfold FiniteMeasure
+    rw car
+    exact ⟨qm2, finiteVolume⟩
+  -- the values of P
+  have value : ∀ g ∈ adelicGMatrices(E, Φ, n, s), complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s))(g) = ℂ[complexConj(F(g)) * F2(g)]
+    intros g hg
+    rw [(complexMulOn.boch_apply at complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s), g with hg),
+      (complexConjOn.boch_apply at F, adelicGMatrices(E, Φ, n, s), g with hg)]
+  have fnP : FunctionBetween(complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s), complexCarrier)
+    have shape : ∀ p ∈ complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s)), ∃ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ complexCarrier, p = (a0, b0)
+      intros p hp
+      obtain ⟨g, hg, pEq⟩ := complexMulOn.membership.forward with hp
+      rw ← pEq
+      have a := FunctionBetween.apply_closed with fnF, hg
+      have b := FunctionBetween.apply_closed with fnF2, hg
+      rw (complexConjOn.boch_apply at F, adelicGMatrices(E, Φ, n, s), g with hg)
+      have v : ℂ[complexConj(F(g)) * F2(g)] ∈ complexCarrier by typecheck
+      exact ⟨g, hg, ℂ[complexConj(F(g)) * F2(g)], v, rfl⟩
+    have total : ∀ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ complexCarrier, (a0, b0) ∈ complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s))
+      intros g hg
+      have a := FunctionBetween.apply_closed with fnF, hg
+      have b := FunctionBetween.apply_closed with fnF2, hg
+      have edge : (g, ℂ[complexConjOn(F, adelicGMatrices(E, Φ, n, s))(g) * F2(g)]) ∈ complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s)) :=
+        complexMulOn.membership.backward with ⟨g, hg, rfl⟩
+      rw (complexConjOn.boch_apply at F, adelicGMatrices(E, Φ, n, s), g with hg) at edge
+      have v : ℂ[complexConj(F(g)) * F2(g)] ∈ complexCarrier by typecheck
+      exact ⟨ℂ[complexConj(F(g)) * F2(g)], v, edge⟩
+    have functional : ∀ x0, ∀ y0, ∀ z0, (x0, y0) ∈ complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s)) → (x0, z0) ∈ complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s)) → y0 = z0
+      intros x0 y0 z0 hb hcc
+      obtain ⟨j, _, bEq⟩ := complexMulOn.membership.forward with hb
+      obtain ⟨l, _, cEq⟩ := complexMulOn.membership.forward with hcc
+      obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+      obtain ⟨la, lc⟩ := orderedPair.injective with cEq
+      cc
+    exact tkF.graph.function with shape, total, functional
+  -- continuity and measurability
+  obtain ⟨topR, conjCont⟩ := tkL3aj.complexSpace.topological
+  have tr := topR
+  obtain ⟨_, tgC, mulContC⟩ := tr
+  obtain ⟨_, spaceC, carrierEqC, _⟩ := tgC
+  have carrierC : TopologicalSpace.carrier(complexSpace) = complexCarrier
+    rw carrierEqC
+    rw Ring.additive.carrier
+    exact complexRing.carrierOf
+  have carrierX : TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)) = adelicGMatrices(E, Φ, n, s)
+    unfold adelicGSpace
+    rw subspace.carrier
+  have spaceX := Continuous.source with contF
+  obtain ⟨q, qCont, qValues⟩ := tkL3r.Continuous.comp_values at F, complexConj,
+    adelicGSpace(E, Φ, n, s), complexSpace, complexSpace with contF, conjCont
+  have fnPX : FunctionBetween(complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace))
+    rw [carrierX, carrierC]
+    exact fnP
+  have valsP : ∀ g ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s))(g) = Ring.mul(complexRing)((q(g), F2(g)))
+    intros g hg
+    have hgA := hg
+    rw carrierX at hgA
+    rw [(value with g, hgA), (qValues with g, hg), complexRing.mulOf]
+    simp [call2]
+  have contP := Continuous.pointwise_binary at adelicGSpace(E, Φ, n, s), complexSpace,
+    Ring.mul(complexRing), q, F2, complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s)) with mulContC, qCont, contF2, fnPX, valsP
+  have meas0 := Measurable.of_continuous at complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s)), adelicGSpace(E, Φ, n, s), complexSpace
+    with spaceX, spaceC, contP
+  have meas : Measurable(complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s)), borelSpace(adelicGSpace(E, Φ, n, s)), complexMeasurableSpace)
+    unfold complexMeasurableSpace
+    exact meas0
+  -- the bound C1 C2
+  obtain ⟨C1, hC1, b1⟩ := boundF
+  obtain ⟨C2, hC2, b2⟩ := boundF2
+  have r1 : Real(C1) by simp [Real]
+  have r2 : Real(C2) by simp [Real]
+  have bound : ∀ g ∈ MeasurableSpace.carrier(borelSpace(adelicGSpace(E, Φ, n, s))),
+      complexAbs(complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s))(g)) ≤ R[C1 * C2]
+    intros g hg
+    rw car at hg
+    have a := FunctionBetween.apply_closed with fnF, hg
+    have b := FunctionBetween.apply_closed with fnF2, hg
+    have ca : complexConj(F(g)) ∈ complexCarrier by typecheck
+    have mul := complexAbs.mul with ca, b
+    have conjAbs := complexAbs.conj with a
+    rw conjAbs at mul
+    have aR := complexAbs.closed at F(g) with a
+    have aV := complexAbs.value at F(g) with a
+    rw ← aV at aR
+    have bR := complexAbs.closed at F2(g) with b
+    have bV := complexAbs.value at F2(g) with b
+    rw ← bV at bR
+    have pa : ℂ[complexConj(F(g)) * F2(g)] ∈ complexCarrier by typecheck
+    have pR := complexAbs.closed at ℂ[complexConj(F(g)) * F2(g)] with pa
+    have pV := complexAbs.value at ℂ[complexConj(F(g)) * F2(g)] with pa
+    rw ← pV at pR
+    have qa : Real(complexAbs(F(g))) by simp [Real]
+    have qb : Real(complexAbs(F2(g))) by simp [Real]
+    have qp : Real(complexAbs(ℂ[complexConj(F(g)) * F2(g)])) by simp [Real]
+    have na := complexAbs.nonnegative with a
+    have nb := complexAbs.nonnegative with b
+    have bound1 := b1 with g, hg
+    have bound2 := b2 with g, hg
+    have c1 : R[0] ≤ C1
+      linarith
+    have s1 := realLe.mul_right_of_nonnegative at complexAbs(F(g)), C1, complexAbs(F2(g))
+      with bound1, nb
+    have s2 := realLe.mul_left_of_nonnegative at complexAbs(F2(g)), C2, C1 with bound2, c1
+    have step : R[complexAbs(F(g)) * complexAbs(F2(g))] ≤ R[C1 * C2]
+      linarith
+    rw (value with g, hg)
+    rw mul
+    exact step
+  exact ComplexIntegrable.bounded_of_finite at borelSpace(adelicGSpace(E, Φ, n, s)),
+    quotMeasure(E, Φ, n, s, μ, D), complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s)), R[C1 * C2] with fin, meas, bound
+
+-- The values y ↦ k(y) F(g (y, 1)) of the integrand of realConv (helper).
+theorem tkL3al.realConvIntegrand.apply (E Φ n s k F g y : Set)
+  requires hy : y ∈ infGroupElements(Φ, n, s)
+  shows realConvIntegrand(E, Φ, n, s, k, F, g)(y) = ℂ[k(y) * F(matMul(cmAdeleRing(E, Φ), n, n, n, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))))]
+proof
+  have pairs : ∀ p ∈ realConvIntegrand(E, Φ, n, s, k, F, g), ∃ x0, ∃ y0, p = (x0, y0)
+    intros p hp
+    obtain ⟨v, _, pEq⟩ := realConvIntegrand.membership.forward with hp
+    rw ← pEq
+    exact ⟨v, ℂ[k(v) * F(matMul(cmAdeleRing(E, Φ), n, n, n, g, mkAdelicGL(Φ, n, v,
+      matOne(finiteAdeleRing(E), n))))], rfl⟩
+  have functional : ∀ x0, ∀ y0, ∀ z0, (x0, y0) ∈ realConvIntegrand(E, Φ, n, s, k, F, g) →
+      (x0, z0) ∈ realConvIntegrand(E, Φ, n, s, k, F, g) → y0 = z0
+    intros x0 y0 z0 hb hc
+    obtain ⟨j, _, bEq⟩ := realConvIntegrand.membership.forward with hb
+    obtain ⟨l, _, cEq⟩ := realConvIntegrand.membership.forward with hc
+    obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+    obtain ⟨la, lc⟩ := orderedPair.injective with cEq
+    cc
+  have edge : (y, ℂ[k(y) * F(matMul(cmAdeleRing(E, Φ), n, n, n, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))))]) ∈
+      realConvIntegrand(E, Φ, n, s, k, F, g) :=
+    realConvIntegrand.membership.backward with ⟨y, hy, rfl⟩
+  exact pairGraph.apply with pairs, functional, edge
+
+-- Defs.lean, Space.Form (the linearity of realConv used by the submodule
+-- structure): R(e)(F + c F2) = R(e)F + c R(e)F2 at g when the integrands
+-- of R(e)F and R(e)F2 at g are integrable on (X, ν), whose points are in
+-- G_∞ (helper).
+theorem tkL3al.realConv.add (E Φ n s J x X ν e F F2 c g : Set)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  requires hF : F ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e)
+  requires hF2 : F2 ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e)
+  requires hc : c ∈ complexCarrier
+  requires hg : g ∈ adelicGMatrices(E, Φ, n, s)
+  requires integE : ComplexIntegrable(X, ν, e)
+  requires inside : MeasurableSpace.carrier(X) ⊆ infGroupElements(Φ, n, s)
+  requires integF : ComplexIntegrable(X, ν, realConvIntegrand(E, Φ, n, s, e, F, g))
+  requires integF2 : ComplexIntegrable(X, ν, realConvIntegrand(E, Φ, n, s, e, F2, g))
+  shows realConv(E, Φ, n, s, X, ν, e, complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)), g) =
+    ℂ[realConv(E, Φ, n, s, X, ν, e, F, g) + c * realConv(E, Φ, n, s, X, ν, e, F2, g)]
+proof
+  have sp := space
+  obtain ⟨cmType, finite, signs, _⟩ := sp
+  have hF0 := hF
+  simp [formSpaceOn] at hF0
+  obtain ⟨_, formF⟩ := hF0
+  obtain ⟨autF, _⟩ := formF
+  obtain ⟨fnF, _⟩ := autF
+  have hF20 := hF2
+  simp [formSpaceOn] at hF20
+  obtain ⟨_, formF2⟩ := hF20
+  obtain ⟨autF2, _⟩ := formF2
+  obtain ⟨fnF2, _⟩ := autF2
+  have ie := integE
+  obtain ⟨_, measE, _⟩ := ie
+  have i2 := integF2
+  obtain ⟨_, meas2, _⟩ := i2
+  have agree : ∀ y ∈ MeasurableSpace.carrier(X),
+      realConvIntegrand(E, Φ, n, s, e, complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)), g)(y) =
+        complexAddOn(realConvIntegrand(E, Φ, n, s, e, F, g),
+          complexConstMulOn(c, realConvIntegrand(E, Φ, n, s, e, F2, g),
+            MeasurableSpace.carrier(X)), MeasurableSpace.carrier(X))(y)
+    intros y hy
+    have yi := inside with y, hy
+    obtain ⟨yA, _⟩ := tkL3al.infElement.facts at E, Φ, n, s, y with cmType, finite, signs, yi
+    obtain ⟨gy, _⟩ := tkL3al.adelicG.mul at E, Φ, n, s, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)) with cmType, finite, signs, hg, yA
+    have ey := Measurable.boch_cvalue with measE, hy
+    have a := FunctionBetween.apply_closed with fnF, gy
+    have b := FunctionBetween.apply_closed with fnF2, gy
+    rw [(tkL3al.realConvIntegrand.apply at E, Φ, n, s, e, complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)), g, y with yi),
+      (complexAddOn.boch_apply at F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s),
+        matMul(cmAdeleRing(E, Φ), n, n, n, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))) with gy),
+      (complexConstMulOn.boch_apply at c, F2, adelicGMatrices(E, Φ, n, s), matMul(cmAdeleRing(E, Φ), n, n, n, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))) with gy),
+      (complexAddOn.boch_apply at realConvIntegrand(E, Φ, n, s, e, F, g),
+        complexConstMulOn(c, realConvIntegrand(E, Φ, n, s, e, F2, g),
+          MeasurableSpace.carrier(X)), MeasurableSpace.carrier(X), y with hy),
+      (complexConstMulOn.boch_apply at c, realConvIntegrand(E, Φ, n, s, e, F2, g),
+        MeasurableSpace.carrier(X), y with hy),
+      (tkL3al.realConvIntegrand.apply at E, Φ, n, s, e, F, g, y with yi),
+      (tkL3al.realConvIntegrand.apply at E, Φ, n, s, e, F2, g, y with yi)]
+    ring
+  have i2c0 := ComplexIntegrable.const_mul at X, ν, c, realConvIntegrand(E, Φ, n, s, e, F2, g)
+    with hc, integF2
+  obtain ⟨i2c, _⟩ := i2c0
+  have vals2 : ∀ y ∈ MeasurableSpace.carrier(X),
+      realConvIntegrand(E, Φ, n, s, e, F2, g)(y) ∈ complexCarrier
+    intros y hy
+    exact Measurable.boch_cvalue with meas2, hy
+  unfold realConv
+  rw (complexMeasureIntegral.congr at X, ν, realConvIntegrand(E, Φ, n, s, e, complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)), g),
+    complexAddOn(realConvIntegrand(E, Φ, n, s, e, F, g),
+      complexConstMulOn(c, realConvIntegrand(E, Φ, n, s, e, F2, g),
+        MeasurableSpace.carrier(X)), MeasurableSpace.carrier(X)) with agree)
+  rw (complexMeasureIntegral.add at X, ν, realConvIntegrand(E, Φ, n, s, e, F, g),
+    complexConstMulOn(c, realConvIntegrand(E, Φ, n, s, e, F2, g), MeasurableSpace.carrier(X))
+    with integF, i2c)
+  rw (complexMeasureIntegral.const_mul at X, ν, c, realConvIntegrand(E, Φ, n, s, e, F2, g)
+    with hc, vals2)
+
+-- adelicRightTranslate(F, a) is a function on G with values F(g a) when
+-- these lie in B (helper).
+theorem tkL3al.adelicRightTranslate.function (E Φ n s F a B : Set)
+  requires values : ∀ g ∈ adelicGMatrices(E, Φ, n, s), F(matMul(cmAdeleRing(E, Φ), n, n, n, g, a)) ∈ B
+  shows FunctionBetween(adelicRightTranslate(E, Φ, n, s, F, a), adelicGMatrices(E, Φ, n, s), B) ∧ (∀ g ∈ adelicGMatrices(E, Φ, n, s), adelicRightTranslate(E, Φ, n, s, F, a)(g) = F(matMul(cmAdeleRing(E, Φ), n, n, n, g, a)))
+proof
+  have shape : ∀ p ∈ adelicRightTranslate(E, Φ, n, s, F, a), ∃ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ B, p = (a0, b0)
+    intros p hp
+    obtain ⟨g, hg, pEq⟩ := adelicRightTranslate.membership.forward with hp
+    rw ← pEq
+    exact ⟨g, hg, F(matMul(cmAdeleRing(E, Φ), n, n, n, g, a)), (values with g, hg), rfl⟩
+  have total : ∀ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ B, (a0, b0) ∈ adelicRightTranslate(E, Φ, n, s, F, a)
+    intros g hg
+    refine ⟨F(matMul(cmAdeleRing(E, Φ), n, n, n, g, a)), (values with g, hg), ?_⟩
+    exact adelicRightTranslate.membership.backward with ⟨g, hg, rfl⟩
+  have functional : ∀ x0, ∀ y0, ∀ z0, (x0, y0) ∈ adelicRightTranslate(E, Φ, n, s, F, a) → (x0, z0) ∈ adelicRightTranslate(E, Φ, n, s, F, a) → y0 = z0
+    intros x0 y0 z0 hb hc
+    obtain ⟨j, _, bEq⟩ := adelicRightTranslate.membership.forward with hb
+    obtain ⟨l, _, cEq⟩ := adelicRightTranslate.membership.forward with hc
+    obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+    obtain ⟨la, lc⟩ := orderedPair.injective with cEq
+    cc
+  have f := tkF.graph.function with shape, total, functional
+  refine ⟨f, ?_⟩
+  intros g hg
+  have edge : (g, F(matMul(cmAdeleRing(E, Φ), n, n, n, g, a))) ∈ adelicRightTranslate(E, Φ, n, s, F, a) :=
+    adelicRightTranslate.membership.backward with ⟨g, hg, rfl⟩
+  exact FunctionBetween.apply_value with f, hg, edge
+
+-- Defs.lean, IsAutomorphic.comp_mul_right: g ↦ F(g a) is automorphic for
+-- a ∈ G; its level is a_f K a_f⁻¹ for the finite part a_f of a (helper).
+theorem tkL3al.IsAutomorphic.right_translate (E Φ n s J x F a : Set)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  requires hF : IsAutomorphic(E, Φ, n, s, J, x, F)
+  requires ha : a ∈ adelicGMatrices(E, Φ, n, s)
+  shows IsAutomorphic(E, Φ, n, s, J, x, adelicRightTranslate(E, Φ, n, s, F, a)) ∧ (∀ g ∈ adelicGMatrices(E, Φ, n, s), adelicRightTranslate(E, Φ, n, s, F, a)(g) = F(matMul(cmAdeleRing(E, Φ), n, n, n, g, a)))
+proof
+  have sp := space
+  obtain ⟨cmType, finite, signs, _⟩ := sp
+  have cm := cmType
+  obtain ⟨numberField, _⟩ := cm
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  have commA := l3h.cmAdeleRing.comm_ring at E, Φ with cmType
+  have commC := complexRing.comm_ring
+  obtain ⟨fn, cont, inv, level⟩ := hF
+  have mulG : ∀ g ∈ adelicGMatrices(E, Φ, n, s), ∀ k ∈ adelicGMatrices(E, Φ, n, s), matMul(cmAdeleRing(E, Φ), n, n, n, g, k) ∈ adelicGMatrices(E, Φ, n, s)
+    intros g hg k hk
+    obtain ⟨m, _⟩ := tkL3al.adelicG.mul at E, Φ, n, s, g, k with cmType, finite, signs, hg, hk
+    exact m
+  have matG : ∀ g ∈ adelicGMatrices(E, Φ, n, s), g ∈ matrixSpace(cmAdeleRing(E, Φ), n, n)
+    intros g hg
+    obtain ⟨_, m⟩ := tkL3ae.adelicG.matrix at E, Φ, n, s, g with hg
+    exact m
+  have aM := matG with a, ha
+  have valsC : ∀ g ∈ adelicGMatrices(E, Φ, n, s), F(matMul(cmAdeleRing(E, Φ), n, n, n, g, a)) ∈ complexCarrier
+    intros g hg
+    exact FunctionBetween.apply_closed with fn, (mulG with g, hg, a, ha)
+  obtain ⟨fnP, value⟩ := tkL3al.adelicRightTranslate.function at E, Φ, n, s, F, a, complexCarrier
+    with valsC
+  -- continuity
+  have carrierX : TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)) = adelicGMatrices(E, Φ, n, s)
+    unfold adelicGSpace
+    rw subspace.carrier
+  have fnX := Continuous.function_between with cont
+  have valsX : ∀ g ∈ adelicGMatrices(E, Φ, n, s), F(matMul(cmAdeleRing(E, Φ), n, n, n, g, a)) ∈ TopologicalSpace.carrier(complexSpace)
+    intros g hg
+    have ga := mulG with g, hg, a, ha
+    rw ← carrierX at ga
+    exact FunctionBetween.apply_closed with fnX, ga
+  obtain ⟨fnPX0, _⟩ := tkL3al.adelicRightTranslate.function at E, Φ, n, s, F, a, TopologicalSpace.carrier(complexSpace) with valsX
+  have fnPX : FunctionBetween(adelicRightTranslate(E, Φ, n, s, F, a), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace))
+    rw carrierX
+    exact fnPX0
+  have valsR : ∀ g ∈ adelicGMatrices(E, Φ, n, s), identity(adelicGMatrices(E, Φ, n, s))(matMul(cmAdeleRing(E, Φ), n, n, n, g, a)) ∈ adelicGMatrices(E, Φ, n, s)
+    intros g hg
+    have ga := mulG with g, hg, a, ha
+    rw (identity.apply with ga)
+    exact ga
+  obtain ⟨fnR0, valueR⟩ := tkL3al.adelicRightTranslate.function at E, Φ, n, s, identity(adelicGMatrices(E, Φ, n, s)), a,
+    adelicGMatrices(E, Φ, n, s) with valsR
+  have fnR : FunctionBetween(adelicRightTranslate(E, Φ, n, s, identity(adelicGMatrices(E, Φ, n, s)), a), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)))
+    rw carrierX
+    exact fnR0
+  have tg := tkL3aj.adelicG.topological_group at E, Φ, n, s with cmType, finite, signs
+  obtain ⟨_, _, _, mulCont, _⟩ := tg
+  have aX : a ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s))
+    rw carrierX
+    exact ha
+  have rValues : ∀ y ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), adelicRightTranslate(E, Φ, n, s, identity(adelicGMatrices(E, Φ, n, s)), a)(y) = Group.mul(adelicGGroup(E, Φ, n, s))(y, a)
+    intros y hy
+    rw carrierX at hy
+    have ya := mulG with y, hy, a, ha
+    obtain ⟨_, eq⟩ := tkL3al.adelicG.mul at E, Φ, n, s, y, a with cmType, finite, signs, hy, ha
+    rw [(valueR with y, hy), (identity.apply with ya), ← eq]
+    simp [call2]
+  have rCont := productSpace.right_slice_continuous at adelicGSpace(E, Φ, n, s),
+    Group.mul(adelicGGroup(E, Φ, n, s)), a, adelicRightTranslate(E, Φ, n, s, identity(adelicGMatrices(E, Φ, n, s)), a) with mulCont, aX, fnR, rValues
+  have comp := Continuous.comp at adelicRightTranslate(E, Φ, n, s, identity(adelicGMatrices(E, Φ, n, s)), a), F, adelicGSpace(E, Φ, n, s), adelicGSpace(E, Φ, n, s),
+    complexSpace with rCont, cont
+  have agree : ∀ y ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), adelicRightTranslate(E, Φ, n, s, F, a)(y) = compose(F, adelicRightTranslate(E, Φ, n, s, identity(adelicGMatrices(E, Φ, n, s)), a), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace))(y)
+    intros y hy
+    rw (compose.apply at F, adelicRightTranslate(E, Φ, n, s, identity(adelicGMatrices(E, Φ, n, s)), a), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace), y with fnR, fnX, hy)
+    rw carrierX at hy
+    have ya := mulG with y, hy, a, ha
+    rw [(value with y, hy), (valueR with y, hy), (identity.apply with ya)]
+  have contP := Continuous.congr_values at compose(F, adelicRightTranslate(E, Φ, n, s, identity(adelicGMatrices(E, Φ, n, s)), a), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace)), adelicRightTranslate(E, Φ, n, s, F, a),
+    adelicGSpace(E, Φ, n, s), complexSpace with comp, fnPX, agree
+  -- left invariance under Γ
+  have invP : ∀ γ ∈ ratPoints(E, Φ, n, J, x), ∀ g ∈ adelicGMatrices(E, Φ, n, s),
+      adelicRightTranslate(E, Φ, n, s, F, a)(matMul(cmAdeleRing(E, Φ), n, n, n, γ, g)) = adelicRightTranslate(E, Φ, n, s, F, a)(g)
+    intros γ hγ g hg
+    obtain ⟨δ, hδ, γEq⟩ := ratPoints.membership.forward with hγ
+    obtain ⟨cG, _⟩ := tkL3ae.conjAdele.mem at E, Φ, n, s, J, x, δ with space, hδ
+    have γG : γ ∈ adelicGMatrices(E, Φ, n, s)
+      rw ← γEq
+      unfold ratEmbed
+      unfold tkL3iConjAdele at cG
+      exact cG
+    have γg := mulG with γ, γG, g, hg
+    have ga := mulG with g, hg, a, ha
+    rw [(value with matMul(cmAdeleRing(E, Φ), n, n, n, γ, g), γg), (value with g, hg)]
+    rw (matMul.assoc at cmAdeleRing(E, Φ), n, n, n, n, γ, g, a with commA, finite, finite, (matG with γ, γG),
+      (matG with g, hg), aM)
+    exact inv with γ, hγ, matMul(cmAdeleRing(E, Φ), n, n, n, g, a), ga
+  -- the level a_f K a_f⁻¹
+  obtain ⟨_, formInv, _⟩ := stdForm.laws at E, Φ, n, s with cmType, finite, signs
+  obtain ⟨form, _⟩ := invertibleMatrices.membership.forward with formInv
+  obtain ⟨afG, afEq⟩ := tkL3ae.finPartMatrix.gf at E, Φ, n, s, a with cmType, finite, signs, form, ha
+  obtain ⟨K, subK, openK, levK⟩ := level
+  have lev := levK
+  unfold HasLevel at lev
+  obtain ⟨gfGroupG, carrierG, _, mulGf⟩ := tkL3k.gfGroup.laws at E, Φ, n with cmType, finite
+  have tgF := tkL3q.gfGroup.topological_group at E, Φ, n with cmType, finite
+  have hGf : finPartMatrix(n, a) ∈ Group.carrier(gfGroup(E, n))
+    rw carrierG
+    exact afG
+  have ih := Group.inv_mem at gfGroup(E, n), finPartMatrix(n, a) with gfGroupG, hGf
+  have homC := conjugation.hom at gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a)) with gfGroupG, ih
+  obtain ⟨contC, _⟩ := tkL3al.conjugation.continuous at gfGroup(E, n), gfSpace(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a))
+    with tgF, ih
+  have openSubK : OpenSubgroup(K, gfGroup(E, n), gfSpace(E, n))
+    unfold OpenSubgroup
+    exact ⟨subK, openK⟩
+  have pre := OpenSubgroup.preimage at conjugation(gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a))), gfGroup(E, n),
+    gfSpace(E, n), gfGroup(E, n), gfSpace(E, n), K with tgF, tgF, homC, contC, openSubK
+  unfold OpenSubgroup at pre
+  obtain ⟨subK2, openK2⟩ := pre
+  have levK2 : HasLevel(E, Φ, n, s, adelicRightTranslate(E, Φ, n, s, F, a), functionPreimage(conjugation(gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a))), Group.carrier(gfGroup(E, n)), K))
+    unfold HasLevel
+    intros k hk g hg
+    have hk0 := hk
+    simp [functionPreimage] at hk0
+    obtain ⟨kG, kK⟩ := hk0
+    rw (conjugation.value at gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a)), k with gfGroupG, ih, kG) at kK
+    have kGf : k ∈ gfMatrices(E, n)
+      rw ← carrierG
+      exact kG
+    have k2G := conjugate.mem at gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a)), k with gfGroupG, ih, kG
+    have k2Gf : conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a)), k) ∈ gfMatrices(E, n)
+      rw ← carrierG
+      exact k2G
+    obtain ⟨kA, kM, kFin, kInf⟩ := tkL3al.finToAdelic.facts at E, Φ, n, s, k
+      with cmType, finite, signs, kGf
+    obtain ⟨_, k2M, k2Fin, k2Inf⟩ := tkL3al.finToAdelic.facts at E, Φ, n, s, conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a)), k)
+      with cmType, finite, signs, k2Gf
+    have hk2 := Group.mul_mem at gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a)), k with gfGroupG, ih, kG
+    have grp : Group.mul(gfGroup(E, n))(finPartMatrix(n, a), conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a)), k)) =
+        Group.mul(gfGroup(E, n))(k, finPartMatrix(n, a))
+      rw conjugate.value
+      rw (inv_inv at gfGroup(E, n), finPartMatrix(n, a) with gfGroupG, hGf)
+      rw ← (mul_assoc at gfGroup(E, n), finPartMatrix(n, a), Group.mul(gfGroup(E, n))(Group.inv(gfGroup(E, n))(finPartMatrix(n, a)), k),
+        finPartMatrix(n, a) with gfGroupG, hGf, hk2, hGf)
+      rw (mul_inv_cancel_left at gfGroup(E, n), finPartMatrix(n, a), k with gfGroupG, hGf, kG)
+    have grpM : matMul(finiteAdeleRing(E), n, n, n, finPartMatrix(n, a), conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a)), k)) =
+        matMul(finiteAdeleRing(E), n, n, n, k, finPartMatrix(n, a))
+      rw [← (mulGf with finPartMatrix(n, a), afG, conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a)), k), k2Gf),
+        ← (mulGf with k, kGf, finPartMatrix(n, a), afG)]
+      rw afEq at grp
+      simp [grp]
+    have key : matMul(cmAdeleRing(E, Φ), n, n, n, finToAdelic(Φ, n, k), a) =
+        matMul(cmAdeleRing(E, Φ), n, n, n, a, finToAdelic(Φ, n, conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a)), k)))
+      apply tkL3al.cmAdeleMatrix.mul_ext at E, Φ, n, finToAdelic(Φ, n, k), a, a,
+        finToAdelic(Φ, n, conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a)), k)) with cmType, finite, kM, aM, aM, k2M
+      . rw [kFin, ← afEq, k2Fin]
+        symm
+        exact grpM
+      . intros σ hσ
+        obtain ⟨homI, _⟩ := tkL3ad.infAt.equivariant at E, Φ, σ with cmType, hσ
+        have am := matMap.mem_of_hom at cmAdeleRing(E, Φ), complexRing, n, n, tkL3adInfAt(E, Φ, σ), a
+          with homI, aM
+        rw [(kInf with σ, hσ), (k2Inf with σ, hσ),
+          (matMul.one_left at complexRing, n, n, matMap(complexRing, n, n, tkL3adInfAt(E, Φ, σ), a)
+            with commC, finite, am),
+          (matMul.one_right at complexRing, n, n, matMap(complexRing, n, n, tkL3adInfAt(E, Φ, σ), a)
+            with commC, finite, am)]
+    have gk := mulG with g, hg, finToAdelic(Φ, n, k), kA
+    have ga := mulG with g, hg, a, ha
+    rw [(value with matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, k)), gk), (value with g, hg)]
+    rw (matMul.assoc at cmAdeleRing(E, Φ), n, n, n, n, g, finToAdelic(Φ, n, k), a with commA, finite, finite,
+      (matG with g, hg), kM, aM)
+    rw key
+    rw ← (matMul.assoc at cmAdeleRing(E, Φ), n, n, n, n, g, a, finToAdelic(Φ, n, conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a)), k)) with commA, finite,
+      finite, (matG with g, hg), aM, k2M)
+    exact lev with conjugate(gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a)), k), kK, matMul(cmAdeleRing(E, Φ), n, n, n, g, a), ga
+  have autP : IsAutomorphic(E, Φ, n, s, J, x, adelicRightTranslate(E, Φ, n, s, F, a))
+    unfold IsAutomorphic
+    exact ⟨fnP, contP, invP, functionPreimage(conjugation(gfGroup(E, n), Group.inv(gfGroup(E, n))(finPartMatrix(n, a))), Group.carrier(gfGroup(E, n)), K), subK2, openK2, levK2⟩
+  exact ⟨autP, value⟩
+
+-- Defs.lean, Space.isAutomorphic_const: the constant c on G is
+-- automorphic, of level G_f (helper).
+theorem tkL3al.IsAutomorphic.const (E Φ n s J x c : Set)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  requires hc : c ∈ complexCarrier
+  shows IsAutomorphic(E, Φ, n, s, J, x, constFn(adelicGMatrices(E, Φ, n, s), c)) ∧ (∀ g ∈ adelicGMatrices(E, Φ, n, s), constFn(adelicGMatrices(E, Φ, n, s), c)(g) = c)
+proof
+  have sp := space
+  obtain ⟨cmType, finite, signs, _⟩ := sp
+  have mulG : ∀ g ∈ adelicGMatrices(E, Φ, n, s), ∀ k ∈ adelicGMatrices(E, Φ, n, s), matMul(cmAdeleRing(E, Φ), n, n, n, g, k) ∈ adelicGMatrices(E, Φ, n, s)
+    intros g hg k hk
+    obtain ⟨m, _⟩ := tkL3al.adelicG.mul at E, Φ, n, s, g, k with cmType, finite, signs, hg, hk
+    exact m
+  have fnK : FunctionBetween(adelicGMatrices(E, Φ, n, s) × {c}, adelicGMatrices(E, Φ, n, s), complexCarrier)
+    refine ⟨?_, ?_, ?_⟩
+    . unfold RelationBetween
+      unfold Subset
+      intros p hp
+      obtain ⟨_, a, ha, b, hb, eq⟩ := product.membership.forward with hp
+      have b1 := singleton.membership.forward with hb
+      rw [eq, b1]
+      exact product.pair with ha, hc
+    . unfold Functional
+      intros x0 y0 xy z0 xz
+      unfold relates at xy
+      unfold relates at xz
+      obtain ⟨_, a1, _, b1, hb1, e1⟩ := product.membership.forward with xy
+      obtain ⟨_, a2, _, b2, hb2, e2⟩ := product.membership.forward with xz
+      obtain ⟨_, yb⟩ := orderedPair.injective with e1
+      obtain ⟨_, zb⟩ := orderedPair.injective with e2
+      have z1 := singleton.membership.forward with hb1
+      have z2 := singleton.membership.forward with hb2
+      cc
+    . intros a0 aIn
+      refine ⟨c, hc, ?_⟩
+      unfold relates
+      exact product.pair with aIn, (singleton.self at c)
+  have fn : FunctionBetween(constFn(adelicGMatrices(E, Φ, n, s), c), adelicGMatrices(E, Φ, n, s), complexCarrier)
+    unfold constFn
+    exact fnK
+  have value : ∀ g ∈ adelicGMatrices(E, Φ, n, s), constFn(adelicGMatrices(E, Φ, n, s), c)(g) = c
+    intros g hg
+    unfold constFn
+    exact FunctionBetween.apply_value with fnK, hg, (product.pair with hg, (singleton.self at c))
+  -- continuity
+  obtain ⟨topR, _⟩ := tkL3aj.complexSpace.topological
+  have tr := topR
+  obtain ⟨_, tgC, _⟩ := tr
+  obtain ⟨_, spaceC, carrierEqC, _⟩ := tgC
+  have carrierC : TopologicalSpace.carrier(complexSpace) = complexCarrier
+    rw carrierEqC
+    rw Ring.additive.carrier
+    exact complexRing.carrierOf
+  have carrierX : TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)) = adelicGMatrices(E, Φ, n, s)
+    unfold adelicGSpace
+    rw subspace.carrier
+  have tg := tkL3aj.adelicG.topological_group at E, Φ, n, s with cmType, finite, signs
+  obtain ⟨_, spaceX, _⟩ := tg
+  have cX : c ∈ TopologicalSpace.carrier(complexSpace)
+    rw carrierC
+    exact hc
+  have constCont := Continuous.constant at adelicGSpace(E, Φ, n, s), complexSpace, c
+    with spaceX, spaceC, cX
+  have fnX : FunctionBetween(constFn(adelicGMatrices(E, Φ, n, s), c), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace))
+    rw [carrierX, carrierC]
+    exact fn
+  have agree : ∀ y ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), constFn(adelicGMatrices(E, Φ, n, s), c)(y) = constantFunction(TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace), c)(y)
+    intros y hy
+    rw (constantFunction.apply at TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace), y, c with hy, cX)
+    rw carrierX at hy
+    exact value with y, hy
+  have cont := Continuous.congr_values at constantFunction(TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace), c), constFn(adelicGMatrices(E, Φ, n, s), c),
+    adelicGSpace(E, Φ, n, s), complexSpace with constCont, fnX, agree
+  -- invariance and level
+  have invC : ∀ γ ∈ ratPoints(E, Φ, n, J, x), ∀ g ∈ adelicGMatrices(E, Φ, n, s),
+      constFn(adelicGMatrices(E, Φ, n, s), c)(matMul(cmAdeleRing(E, Φ), n, n, n, γ, g)) = constFn(adelicGMatrices(E, Φ, n, s), c)(g)
+    intros γ hγ g hg
+    obtain ⟨δ, hδ, γEq⟩ := ratPoints.membership.forward with hγ
+    obtain ⟨cG, _⟩ := tkL3ae.conjAdele.mem at E, Φ, n, s, J, x, δ with space, hδ
+    have γG : γ ∈ adelicGMatrices(E, Φ, n, s)
+      rw ← γEq
+      unfold ratEmbed
+      unfold tkL3iConjAdele at cG
+      exact cG
+    rw [(value with matMul(cmAdeleRing(E, Φ), n, n, n, γ, g), (mulG with γ, γG, g, hg)), (value with g, hg)]
+  obtain ⟨_, carrierG, _, _⟩ := tkL3k.gfGroup.laws at E, Φ, n with cmType, finite
+  have tgF := tkL3q.gfGroup.topological_group at E, Φ, n with cmType, finite
+  have whole := OpenSubgroup.whole at gfGroup(E, n), gfSpace(E, n) with tgF
+  unfold OpenSubgroup at whole
+  obtain ⟨subW, openW⟩ := whole
+  have levC : HasLevel(E, Φ, n, s, constFn(adelicGMatrices(E, Φ, n, s), c), Group.carrier(gfGroup(E, n)))
+    unfold HasLevel
+    intros k hk g hg
+    rw carrierG at hk
+    obtain ⟨kA, _⟩ := tkL3al.finToAdelic.facts at E, Φ, n, s, k with cmType, finite, signs, hk
+    rw [(value with matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, k)),
+      (mulG with g, hg, finToAdelic(Φ, n, k), kA)), (value with g, hg)]
+  have aut : IsAutomorphic(E, Φ, n, s, J, x, constFn(adelicGMatrices(E, Φ, n, s), c))
+    unfold IsAutomorphic
+    exact ⟨fn, cont, invC, Group.carrier(gfGroup(E, n)), subW, openW, levC⟩
+  exact ⟨aut, value⟩
+
+-- Defs.lean, IsAutomorphic.map₂: g ↦ f(F(g), F2(g)) is automorphic for
+-- automorphic F, F2 and continuous f : ℂ × ℂ → ℂ, of level K ∩ L
+-- (helper).
+theorem tkL3al.IsAutomorphic.pair_apply (E Φ n s J x F F2 f : Set)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  requires hF : IsAutomorphic(E, Φ, n, s, J, x, F)
+  requires hF2 : IsAutomorphic(E, Φ, n, s, J, x, F2)
+  requires hf : f : productSpace(complexSpace, complexSpace) ⇒ complexSpace
+  shows IsAutomorphic(E, Φ, n, s, J, x, pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2)) ∧ (∀ g ∈ adelicGMatrices(E, Φ, n, s), pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2)(g) = f((F(g), F2(g))))
+proof
+  have sp := space
+  obtain ⟨cmType, finite, signs, _⟩ := sp
+  obtain ⟨fnF, contF, invF, levelF⟩ := hF
+  obtain ⟨fnF2, contF2, invF2, levelF2⟩ := hF2
+  have mulG : ∀ g ∈ adelicGMatrices(E, Φ, n, s), ∀ k ∈ adelicGMatrices(E, Φ, n, s), matMul(cmAdeleRing(E, Φ), n, n, n, g, k) ∈ adelicGMatrices(E, Φ, n, s)
+    intros g hg k hk
+    obtain ⟨m, _⟩ := tkL3al.adelicG.mul at E, Φ, n, s, g, k with cmType, finite, signs, hg, hk
+    exact m
+  obtain ⟨topR, _⟩ := tkL3aj.complexSpace.topological
+  have tr := topR
+  obtain ⟨_, tgC, _⟩ := tr
+  obtain ⟨_, _, carrierEqC, _⟩ := tgC
+  have carrierC : TopologicalSpace.carrier(complexSpace) = complexCarrier
+    rw carrierEqC
+    rw Ring.additive.carrier
+    exact complexRing.carrierOf
+  have carrierX : TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)) = adelicGMatrices(E, Φ, n, s)
+    unfold adelicGSpace
+    rw subspace.carrier
+  have fnf := Continuous.function_between with hf
+  rw productSpace.carrier at fnf
+  have valsP : ∀ g ∈ adelicGMatrices(E, Φ, n, s), f((F(g), F2(g))) ∈ complexCarrier
+    intros g hg
+    have a := FunctionBetween.apply_closed with fnF, hg
+    have b := FunctionBetween.apply_closed with fnF2, hg
+    rw ← carrierC at a
+    rw ← carrierC at b
+    have v := FunctionBetween.apply_closed with fnf, (product.pair with a, b)
+    rw carrierC at v
+    exact v
+  have value : ∀ g ∈ adelicGMatrices(E, Φ, n, s), pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2)(g) = f((F(g), F2(g)))
+    intros g hg
+    have pairs : ∀ p ∈ pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2), ∃ x0, ∃ y0, p = (x0, y0)
+      intros p hp
+      obtain ⟨v, _, pEq⟩ := pairApply.membership.forward with hp
+      rw ← pEq
+      exact ⟨v, f((F(v), F2(v))), rfl⟩
+    have functional : ∀ x0, ∀ y0, ∀ z0, (x0, y0) ∈ pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2) → (x0, z0) ∈ pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2) → y0 = z0
+      intros x0 y0 z0 hb hcc
+      obtain ⟨j, _, bEq⟩ := pairApply.membership.forward with hb
+      obtain ⟨l, _, cEq⟩ := pairApply.membership.forward with hcc
+      obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+      obtain ⟨la, lc⟩ := orderedPair.injective with cEq
+      cc
+    have edge : (g, f((F(g), F2(g)))) ∈ pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2) := pairApply.membership.backward with ⟨g, hg, rfl⟩
+    exact pairGraph.apply with pairs, functional, edge
+  have fnP : FunctionBetween(pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2), adelicGMatrices(E, Φ, n, s), complexCarrier)
+    have shape : ∀ p ∈ pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2), ∃ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ complexCarrier, p = (a0, b0)
+      intros p hp
+      obtain ⟨g, hg, pEq⟩ := pairApply.membership.forward with hp
+      rw ← pEq
+      exact ⟨g, hg, f((F(g), F2(g))), (valsP with g, hg), rfl⟩
+    have total : ∀ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ complexCarrier, (a0, b0) ∈ pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2)
+      intros g hg
+      refine ⟨f((F(g), F2(g))), (valsP with g, hg), ?_⟩
+      exact pairApply.membership.backward with ⟨g, hg, rfl⟩
+    have functional : ∀ x0, ∀ y0, ∀ z0, (x0, y0) ∈ pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2) → (x0, z0) ∈ pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2) → y0 = z0
+      intros x0 y0 z0 hb hcc
+      obtain ⟨j, _, bEq⟩ := pairApply.membership.forward with hb
+      obtain ⟨l, _, cEq⟩ := pairApply.membership.forward with hcc
+      obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+      obtain ⟨la, lc⟩ := orderedPair.injective with cEq
+      cc
+    exact tkF.graph.function with shape, total, functional
+  have fnPX : FunctionBetween(pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace))
+    rw [carrierX, carrierC]
+    exact fnP
+  have valsX : ∀ g ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2)(g) = f((F(g), F2(g)))
+    intros g hg
+    rw carrierX at hg
+    exact value with g, hg
+  have cont := Continuous.pointwise_binary at adelicGSpace(E, Φ, n, s), complexSpace, f, F, F2,
+    pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2) with hf, contF, contF2, fnPX, valsX
+  have invP : ∀ γ ∈ ratPoints(E, Φ, n, J, x), ∀ g ∈ adelicGMatrices(E, Φ, n, s),
+      pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2)(matMul(cmAdeleRing(E, Φ), n, n, n, γ, g)) = pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2)(g)
+    intros γ hγ g hg
+    obtain ⟨δ, hδ, γEq⟩ := ratPoints.membership.forward with hγ
+    obtain ⟨cG, _⟩ := tkL3ae.conjAdele.mem at E, Φ, n, s, J, x, δ with space, hδ
+    have γG : γ ∈ adelicGMatrices(E, Φ, n, s)
+      rw ← γEq
+      unfold ratEmbed
+      unfold tkL3iConjAdele at cG
+      exact cG
+    rw [(value with matMul(cmAdeleRing(E, Φ), n, n, n, γ, g), (mulG with γ, γG, g, hg)), (value with g, hg),
+      (invF with γ, hγ, g, hg), (invF2 with γ, hγ, g, hg)]
+  obtain ⟨K, subK, openK, levK⟩ := levelF
+  obtain ⟨L, subL, openL, levL⟩ := levelF2
+  have levK0 := levK
+  unfold HasLevel at levK0
+  have levL0 := levL
+  unfold HasLevel at levL0
+  obtain ⟨_, carrierG, _, _⟩ := tkL3k.gfGroup.laws at E, Φ, n with cmType, finite
+  have tgF := tkL3q.gfGroup.topological_group at E, Φ, n with cmType, finite
+  have openSubK : OpenSubgroup(K, gfGroup(E, n), gfSpace(E, n))
+    unfold OpenSubgroup
+    exact ⟨subK, openK⟩
+  have openSubL : OpenSubgroup(L, gfGroup(E, n), gfSpace(E, n))
+    unfold OpenSubgroup
+    exact ⟨subL, openL⟩
+  have inter := OpenSubgroup.inter at K, L, gfGroup(E, n), gfSpace(E, n)
+    with tgF, openSubK, openSubL
+  unfold OpenSubgroup at inter
+  obtain ⟨subKL, openKL⟩ := inter
+  have boundedK := Subgroup.subset with subK
+  have levKL : HasLevel(E, Φ, n, s, pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2), K ∩ L)
+    unfold HasLevel
+    intros k hk g hg
+    have hk0 := hk
+    simp at hk0
+    obtain ⟨kK, kL⟩ := hk0
+    have kG := boundedK with k, kK
+    rw carrierG at kG
+    obtain ⟨kA, _⟩ := tkL3al.finToAdelic.facts at E, Φ, n, s, k with cmType, finite, signs, kG
+    have gk := mulG with g, hg, finToAdelic(Φ, n, k), kA
+    rw [(value with matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, k)), gk), (value with g, hg),
+      (levK0 with k, kK, g, hg), (levL0 with k, kL, g, hg)]
+  have aut : IsAutomorphic(E, Φ, n, s, J, x, pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2))
+    unfold IsAutomorphic
+    exact ⟨fnP, cont, invP, K ∩ L, subKL, openKL, levKL⟩
+  exact ⟨aut, value⟩
+
+-- Defs.lean, IsAutomorphic.conj: conj(F) is automorphic, of the level of
+-- F (helper).
+theorem tkL3al.IsAutomorphic.conj (E Φ n s J x F : Set)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  requires hF : IsAutomorphic(E, Φ, n, s, J, x, F)
+  shows IsAutomorphic(E, Φ, n, s, J, x, complexConjOn(F, adelicGMatrices(E, Φ, n, s))) ∧ (∀ g ∈ adelicGMatrices(E, Φ, n, s), complexConjOn(F, adelicGMatrices(E, Φ, n, s))(g) = complexConj(F(g)))
+proof
+  have sp := space
+  obtain ⟨cmType, finite, signs, _⟩ := sp
+  obtain ⟨fnF, contF, invF, levelF⟩ := hF
+  have mulG : ∀ g ∈ adelicGMatrices(E, Φ, n, s), ∀ k ∈ adelicGMatrices(E, Φ, n, s), matMul(cmAdeleRing(E, Φ), n, n, n, g, k) ∈ adelicGMatrices(E, Φ, n, s)
+    intros g hg k hk
+    obtain ⟨m, _⟩ := tkL3al.adelicG.mul at E, Φ, n, s, g, k with cmType, finite, signs, hg, hk
+    exact m
+  obtain ⟨topR, conjCont⟩ := tkL3aj.complexSpace.topological
+  have tr := topR
+  obtain ⟨_, tgC, _⟩ := tr
+  obtain ⟨_, _, carrierEqC, _⟩ := tgC
+  have carrierC : TopologicalSpace.carrier(complexSpace) = complexCarrier
+    rw carrierEqC
+    rw Ring.additive.carrier
+    exact complexRing.carrierOf
+  have carrierX : TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)) = adelicGMatrices(E, Φ, n, s)
+    unfold adelicGSpace
+    rw subspace.carrier
+  have value : ∀ g ∈ adelicGMatrices(E, Φ, n, s), complexConjOn(F, adelicGMatrices(E, Φ, n, s))(g) = complexConj(F(g))
+    intros g hg
+    exact complexConjOn.boch_apply at F, adelicGMatrices(E, Φ, n, s), g with hg
+  have fnP : FunctionBetween(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s), complexCarrier)
+    have shape : ∀ p ∈ complexConjOn(F, adelicGMatrices(E, Φ, n, s)), ∃ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ complexCarrier, p = (a0, b0)
+      intros p hp
+      obtain ⟨g, hg, pEq⟩ := complexConjOn.membership.forward with hp
+      rw ← pEq
+      have a := FunctionBetween.apply_closed with fnF, hg
+      have v : complexConj(F(g)) ∈ complexCarrier by typecheck
+      exact ⟨g, hg, complexConj(F(g)), v, rfl⟩
+    have total : ∀ a0 ∈ adelicGMatrices(E, Φ, n, s), ∃ b0 ∈ complexCarrier, (a0, b0) ∈ complexConjOn(F, adelicGMatrices(E, Φ, n, s))
+      intros g hg
+      have a := FunctionBetween.apply_closed with fnF, hg
+      have v : complexConj(F(g)) ∈ complexCarrier by typecheck
+      refine ⟨complexConj(F(g)), v, ?_⟩
+      exact complexConjOn.membership.backward with ⟨g, hg, rfl⟩
+    have functional : ∀ x0, ∀ y0, ∀ z0, (x0, y0) ∈ complexConjOn(F, adelicGMatrices(E, Φ, n, s)) → (x0, z0) ∈ complexConjOn(F, adelicGMatrices(E, Φ, n, s)) → y0 = z0
+      intros x0 y0 z0 hb hcc
+      obtain ⟨j, _, bEq⟩ := complexConjOn.membership.forward with hb
+      obtain ⟨l, _, cEq⟩ := complexConjOn.membership.forward with hcc
+      obtain ⟨ja, jb⟩ := orderedPair.injective with bEq
+      obtain ⟨la, lc⟩ := orderedPair.injective with cEq
+      cc
+    exact tkF.graph.function with shape, total, functional
+  have fnPX : FunctionBetween(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace))
+    rw [carrierX, carrierC]
+    exact fnP
+  obtain ⟨q, qCont, qValues⟩ := tkL3r.Continuous.comp_values at F, complexConj,
+    adelicGSpace(E, Φ, n, s), complexSpace, complexSpace with contF, conjCont
+  have agree : ∀ g ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), complexConjOn(F, adelicGMatrices(E, Φ, n, s))(g) = q(g)
+    intros g hg
+    rw (qValues with g, hg)
+    rw carrierX at hg
+    exact value with g, hg
+  have cont := Continuous.congr_values at q, complexConjOn(F, adelicGMatrices(E, Φ, n, s)), adelicGSpace(E, Φ, n, s), complexSpace
+    with qCont, fnPX, agree
+  have invP : ∀ γ ∈ ratPoints(E, Φ, n, J, x), ∀ g ∈ adelicGMatrices(E, Φ, n, s),
+      complexConjOn(F, adelicGMatrices(E, Φ, n, s))(matMul(cmAdeleRing(E, Φ), n, n, n, γ, g)) = complexConjOn(F, adelicGMatrices(E, Φ, n, s))(g)
+    intros γ hγ g hg
+    obtain ⟨δ, hδ, γEq⟩ := ratPoints.membership.forward with hγ
+    obtain ⟨cG, _⟩ := tkL3ae.conjAdele.mem at E, Φ, n, s, J, x, δ with space, hδ
+    have γG : γ ∈ adelicGMatrices(E, Φ, n, s)
+      rw ← γEq
+      unfold ratEmbed
+      unfold tkL3iConjAdele at cG
+      exact cG
+    rw [(value with matMul(cmAdeleRing(E, Φ), n, n, n, γ, g), (mulG with γ, γG, g, hg)), (value with g, hg),
+      (invF with γ, hγ, g, hg)]
+  obtain ⟨K, subK, openK, levK⟩ := levelF
+  have levK0 := levK
+  unfold HasLevel at levK0
+  obtain ⟨_, carrierG, _, _⟩ := tkL3k.gfGroup.laws at E, Φ, n with cmType, finite
+  have boundedK := Subgroup.subset with subK
+  have levP : HasLevel(E, Φ, n, s, complexConjOn(F, adelicGMatrices(E, Φ, n, s)), K)
+    unfold HasLevel
+    intros k hk g hg
+    have kG := boundedK with k, hk
+    rw carrierG at kG
+    obtain ⟨kA, _⟩ := tkL3al.finToAdelic.facts at E, Φ, n, s, k with cmType, finite, signs, kG
+    have gk := mulG with g, hg, finToAdelic(Φ, n, k), kA
+    rw [(value with matMul(cmAdeleRing(E, Φ), n, n, n, g, finToAdelic(Φ, n, k)), gk), (value with g, hg),
+      (levK0 with k, hk, g, hg)]
+  have aut : IsAutomorphic(E, Φ, n, s, J, x, complexConjOn(F, adelicGMatrices(E, Φ, n, s)))
+    unfold IsAutomorphic
+    exact ⟨fnP, cont, invP, K, subK, openK, levP⟩
+  exact ⟨aut, value⟩
+
+-- Defs.lean, Space.isAutomorphic_const, IsAutomorphic.map₂,
+-- IsAutomorphic.conj and IsAutomorphic.comp_mul_right (stated with the
+-- definitions constFn, pairApply and adelicRightTranslate above; moved
+-- here after its helpers).
+theorem IsAutomorphic.closure (E Φ n s J x F F2 c f a : Set)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  requires hc : c ∈ complexCarrier
+  requires hF : IsAutomorphic(E, Φ, n, s, J, x, F)
+  requires hF2 : IsAutomorphic(E, Φ, n, s, J, x, F2)
+  requires hf : f : productSpace(complexSpace, complexSpace) ⇒ complexSpace
+  requires ha : a ∈ adelicGMatrices(E, Φ, n, s)
+  shows IsAutomorphic(E, Φ, n, s, J, x, constFn(adelicGMatrices(E, Φ, n, s), c)) ∧
+    IsAutomorphic(E, Φ, n, s, J, x, pairApply(adelicGMatrices(E, Φ, n, s), f, F, F2)) ∧
+    IsAutomorphic(E, Φ, n, s, J, x, complexConjOn(F, adelicGMatrices(E, Φ, n, s))) ∧
+    IsAutomorphic(E, Φ, n, s, J, x, adelicRightTranslate(E, Φ, n, s, F, a))
+proof
+  obtain ⟨constAut, _⟩ := tkL3al.IsAutomorphic.const at E, Φ, n, s, J, x, c with space, hc
+  obtain ⟨pairAut, _⟩ := tkL3al.IsAutomorphic.pair_apply at E, Φ, n, s, J, x, F, F2, f
+    with space, hF, hF2, hf
+  obtain ⟨conjAut, _⟩ := tkL3al.IsAutomorphic.conj at E, Φ, n, s, J, x, F with space, hF
+  obtain ⟨rightAut, _⟩ := tkL3al.IsAutomorphic.right_translate at E, Φ, n, s, J, x, F, a
+    with space, hF, ha
+  exact ⟨constAut, pairAut, conjAut, rightAut⟩
+
+-- formSpace.inner_product with its two remaining inputs as premises: the
+-- integrands of R(e) on forms are integrable on (X, ν), whose points lie
+-- in G_∞, and Γ\G has finite volume (helper).
+theorem tkL3al.formSpace.inner_product_of (E Φ n s J x μ D X ν e F F2 c h : Set)
+  requires setting : QuotientSetting(E, Φ, n, s, J, x, μ, D)
+  requires hF : F ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e)
+  requires hF2 : F2 ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e)
+  requires hc : c ∈ complexCarrier
+  requires hh : h ∈ gfMatrices(E, n)
+  requires integrands : ComplexIntegrable(X, ν, e) →
+    MeasurableSpace.carrier(X) ⊆ infGroupElements(Φ, n, s) ∧
+    ∀ G ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e), ∀ g ∈ adelicGMatrices(E, Φ, n, s),
+      ComplexIntegrable(X, ν, realConvIntegrand(E, Φ, n, s, e, G, g))
+  requires finiteVolume : quotMeasure(E, Φ, n, s, μ, D)(adelicGMatrices(E, Φ, n, s)) ≠ ennTop
+  shows ComplexIntegrable(borelSpace(adelicGSpace(E, Φ, n, s)), quotMeasure(E, Φ, n, s, μ, D),
+      complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s))) ∧
+    complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)) ∈
+      formSpaceOn(E, Φ, n, s, J, x, X, ν, e) ∧
+    petersson(E, Φ, n, s, μ, D, F2, F) = complexConj(petersson(E, Φ, n, s, μ, D, F, F2)) ∧
+    complexIm(petersson(E, Φ, n, s, μ, D, F, F)) = realZero ∧
+    (0:R) ≤ complexRe(petersson(E, Φ, n, s, μ, D, F, F)) ∧
+    finRightAct(E, Φ, n, s, h, F) ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e)
+proof
+  have vals : ∀ G ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e),
+      ∀ g ∈ adelicGMatrices(E, Φ, n, s), G(g) ∈ complexCarrier
+    intros G hG g hg
+    simp [formSpaceOn] at hG
+    obtain ⟨_, form⟩ := hG
+    obtain ⟨aut, _⟩ := form
+    obtain ⟨fn, _⟩ := aut
+    exact FunctionBetween.apply_closed with fn, hg
+  have vF := vals with F, hF
+  have vF2 := vals with F2, hF2
+  have sym := tkL3al.petersson.conj_symm at E, Φ, n, s, μ, D, F, F2 with vF, vF2
+  obtain ⟨im, re⟩ := tkL3al.petersson.self_nonneg at E, Φ, n, s, J, x, μ, D, F with setting, vF
+  have st := setting
+  obtain ⟨spaceA, _⟩ := st
+  obtain ⟨translate, _⟩ := tkL3al.finRightAct.form at E, Φ, n, s, J, x, X, ν, e, F, h
+    with spaceA, hF, hh
+  obtain ⟨autS, boundS, spaceS⟩ := tkL3al.formSpace.add_parts at E, Φ, n, s, J, x, X, ν, e, F,
+    F2, c with spaceA, hF, hF2, hc
+  have hF0 := hF
+  simp [formSpaceOn] at hF0
+  obtain ⟨_, formF⟩ := hF0
+  obtain ⟨_, _, convF⟩ := formF
+  have hF20 := hF2
+  simp [formSpaceOn] at hF20
+  obtain ⟨_, formF2⟩ := hF20
+  obtain ⟨_, _, convF2⟩ := formF2
+  have convS : ComplexIntegrable(X, ν, e) → ∀ g ∈ adelicGMatrices(E, Φ, n, s),
+      realConv(E, Φ, n, s, X, ν, e, complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)), g) = complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s))(g)
+    intros integE g hg
+    obtain ⟨inside, integAll⟩ := integrands with integE
+    have lin := tkL3al.realConv.add at E, Φ, n, s, J, x, X, ν, e, F, F2, c, g
+      with spaceA, hF, hF2, hc, hg, integE, inside, (integAll with F, hF, g, hg),
+      (integAll with F2, hF2, g, hg)
+    have cF := convF with integE
+    have cF2 := convF2 with integE
+    rw [lin, (cF with g, hg), (cF2 with g, hg),
+      (complexAddOn.boch_apply at F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s), g with hg),
+      (complexConstMulOn.boch_apply at c, F2, adelicGMatrices(E, Φ, n, s), g with hg)]
+  have formS : IsForm(E, Φ, n, s, J, x, X, ν, e, complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)))
+    unfold IsForm
+    exact ⟨autS, boundS, convS⟩
+  have closed := formSpaceOn.membership.backward with ⟨spaceS, formS⟩
+  have integrable := tkL3al.petersson.integrable at E, Φ, n, s, J, x, μ, D, X, ν, e, F, F2
+    with setting, hF, hF2, finiteVolume
+  exact ⟨integrable, closed, sym, im, re, translate⟩
+
+-- Section: The integrands of right convolution at infinity
+-- (moved here from GRH.Adelic.Reduction.FormIntegrands, tkL3an): for
+-- g ∈ G and an automorphic F bounded on G, y ↦ F(g (y, 1)) on
+-- G_∞ = U(s)^Φ is continuous, hence measurable for the product of the
+-- Borel σ-algebras (U(s) is second countable), and y ↦ e(y) F(g (y, 1))
+-- is integrable for every integrable e (Defs.lean, the integrability used
+-- by Space.Form: IsBoundedMeasurable.integrable_mul_comp).
+-- Section: The factor U(s)
+-- The constant family of spaces (helper).
+theorem tkL3am.constantSpaces.apply (I X i : Set)
+  requires index : i ∈ I
+  shows constantSpaces(I, X)(i) = X
+proof
+  have pairs : ∀ p ∈ constantSpaces(I, X), ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨v, _, pEq⟩ := constantSpaces.membership.forward with hp
+    rw ← pEq
+    exact ⟨v, X, rfl⟩
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ constantSpaces(I, X) →
+      (a, c) ∈ constantSpaces(I, X) → b = c
+    intros a b c hb hc
+    obtain ⟨j, _, bEq⟩ := constantSpaces.membership.forward with hb
+    obtain ⟨l, _, cEq⟩ := constantSpaces.membership.forward with hc
+    obtain ⟨_, jb⟩ := orderedPair.injective with bEq
+    obtain ⟨_, lc⟩ := orderedPair.injective with cEq
+    rw [← jb, ← lc]
+  have edge : (i, X) ∈ constantSpaces(I, X) :=
+    constantSpaces.membership.backward with ⟨i, index, rfl⟩
+  exact pairGraph.apply with pairs, functional, edge
+
+-- The carrier of U(diag s) with its topology is U(diag s).
+theorem tkL3am.signUnitarySpace.carrier (n s : Set)
+  shows TopologicalSpace.carrier(signUnitarySpace(n, s)) = signUnitaryMatrices(n, s)
+proof
+  unfold signUnitarySpace
+  rw subspace.carrier
+
+-- U(diag s) ⊆ ℂ^{n×n} is second countable.
+theorem tkL3am.signUnitarySpace.second_countable (n s : Set)
+  requires finite : Finite(n)
+  shows SecondCountable(signUnitarySpace(n, s))
+proof
+  have cs := complexSpace.second_countable
+  have fin2 := Finite.product with finite, finite
+  have fam : ∀ q ∈ n × n, matrixEntrySpaces(n)(q) = complexSpace
+    intros q hq
+    unfold matrixEntrySpaces
+    exact tkL3am.constantSpaces.apply at n × n, complexSpace, q with hq
+  have pp := SecondCountable.pi_power at n × n, matrixEntrySpaces(n), complexSpace with fin2, cs, fam
+  have carrierEq := piSpace.carrier_power at n × n, matrixEntrySpaces(n), complexSpace with fam
+  have sub : signUnitaryMatrices(n, s) ⊆ TopologicalSpace.carrier(piSpace(n × n, matrixEntrySpaces(n)))
+    intros g hg
+    rw [carrierEq, complexSpace.carrier]
+    unfold signUnitaryMatrices at hg
+    obtain ⟨inv, _⟩ := formUnitaryMatrices.membership.forward with hg
+    obtain ⟨mat, _⟩ := invertibleMatrices.membership.forward with inv
+    unfold matrixSpace at mat
+    rw complexRing.carrierOf at mat
+    exact mat
+  unfold signUnitarySpace
+  exact SecondCountable.subspace with pp, sub
+
+-- The points of G_∞ = U(s)^Φ are the families of matrices in U(s).
+theorem tkL3am.familySpace.carrier (n s Φ : Set)
+  shows TopologicalSpace.carrier(familySpace(n, s, Φ)) = infGroupElements(Φ, n, s)
+proof
+  have fam : ∀ τ ∈ Φ, constantSpaces(Φ, signUnitarySpace(n, s))(τ) = signUnitarySpace(n, s)
+    intros τ hτ
+    exact tkL3am.constantSpaces.apply at Φ, signUnitarySpace(n, s), τ with hτ
+  have carrierEq := piSpace.carrier_power at Φ, constantSpaces(Φ, signUnitarySpace(n, s)),
+    signUnitarySpace(n, s) with fam
+  unfold familySpace
+  rw [carrierEq, tkL3am.signUnitarySpace.carrier]
+  ext y
+  constructor
+  . intro hy
+    apply infGroupElements.membership.backward
+    refine ⟨hy, ?_⟩
+    intros τ hτ
+    exact functionSpace.apply_mem with hy, hτ
+  . intro hy
+    obtain ⟨yF, _⟩ := infGroupElements.membership.forward with hy
+    exact yF
+
+-- The σ-algebra of G_∞ is the product of the Borel σ-algebras of U(s).
+theorem tkL3am.familyBorel.eq (n s Φ : Set)
+  shows familyBorel(n, s, Φ) = piMeasurableSpace(Φ, borelSpace(signUnitarySpace(n, s)))
+proof
+  unfold familyBorel
+  unfold signBorel
+  unfold unitaryBorel
+  unfold unitaryOfSpace
+  unfold unitaryOf
+  unfold signUnitarySpace
+  unfold signUnitaryMatrices
+  rfl
+
+-- G_∞ = U(s)^Φ is a topological space.
+theorem tkL3am.familySpace.space (n s Φ : Set)
+  requires finite : Finite(n)
+  shows TopologicalSpace(familySpace(n, s, Φ))
+proof
+  have sc := tkL3am.signUnitarySpace.second_countable at n, s with finite
+  obtain ⟨spU, _⟩ := sc
+  have spacesF : ∀ σ ∈ Φ, TopologicalSpace(constantSpaces(Φ, signUnitarySpace(n, s))(σ))
+    intros σ hσ
+    rw (tkL3am.constantSpaces.apply at Φ, signUnitarySpace(n, s), σ with hσ)
+    exact spU
+  unfold familySpace
+  exact tkL3r.piSpace.space at Φ, constantSpaces(Φ, signUnitarySpace(n, s)) with spacesF
+
+-- Section: The slices y ↦ F(g (y, 1))
+-- The coordinates u ↦ u(q) of U(s) ⊆ ℂ^{n×n} and y ↦ y(τ)(q) of G_∞ are
+-- continuous.
+theorem tkL3am.entry.continuous (n s Φ τ q : Set)
+  requires finite : Finite(n)
+  requires hτ : τ ∈ Φ
+  requires hq : q ∈ n × n
+  shows ∃ f, f : familySpace(n, s, Φ) ⇒ complexSpace ∧
+    ∀ y ∈ TopologicalSpace.carrier(familySpace(n, s, Φ)), f(y) = y(τ)(q)
+proof
+  have sc := tkL3am.signUnitarySpace.second_countable at n, s with finite
+  obtain ⟨spU, _⟩ := sc
+  have cs := complexSpace.second_countable
+  obtain ⟨spC, _⟩ := cs
+  have famE : ∀ r ∈ n × n, matrixEntrySpaces(n)(r) = complexSpace
+    intros r hr
+    unfold matrixEntrySpaces
+    exact tkL3am.constantSpaces.apply at n × n, complexSpace, r with hr
+  have spacesE : ∀ r ∈ n × n, TopologicalSpace(matrixEntrySpaces(n)(r))
+    intros r hr
+    rw (famE with r, hr)
+    exact spC
+  obtain ⟨cq, cqCont, cqVal⟩ := tkL3r.piSpace.coordinate at n × n, matrixEntrySpaces(n), q
+    with spacesE, hq
+  rw (famE with q, hq) at cqCont
+  have carrierE := piSpace.carrier_power at n × n, matrixEntrySpaces(n), complexSpace with famE
+  have sub : signUnitaryMatrices(n, s) ⊆ TopologicalSpace.carrier(piSpace(n × n, matrixEntrySpaces(n)))
+    intros g hg
+    rw [carrierE, complexSpace.carrier]
+    unfold signUnitaryMatrices at hg
+    obtain ⟨inv, _⟩ := formUnitaryMatrices.membership.forward with hg
+    obtain ⟨mat, _⟩ := invertibleMatrices.membership.forward with inv
+    unfold matrixSpace at mat
+    rw complexRing.carrierOf at mat
+    exact mat
+  obtain ⟨cu, cuCont, cuVal⟩ := Continuous.restrict_values at cq, piSpace(n × n, matrixEntrySpaces(n)),
+    complexSpace, signUnitaryMatrices(n, s) with cqCont, sub
+  have famF : ∀ σ ∈ Φ, constantSpaces(Φ, signUnitarySpace(n, s))(σ) = signUnitarySpace(n, s)
+    intros σ hσ
+    exact tkL3am.constantSpaces.apply at Φ, signUnitarySpace(n, s), σ with hσ
+  have spacesF : ∀ σ ∈ Φ, TopologicalSpace(constantSpaces(Φ, signUnitarySpace(n, s))(σ))
+    intros σ hσ
+    rw (famF with σ, hσ)
+    exact spU
+  obtain ⟨pτ, pτCont, pτVal⟩ := tkL3r.piSpace.coordinate at Φ, constantSpaces(Φ, signUnitarySpace(n, s)), τ
+    with spacesF, hτ
+  rw (famF with τ, hτ) at pτCont
+  have pτCont2 : pτ : familySpace(n, s, Φ) ⇒ signUnitarySpace(n, s)
+    unfold familySpace
+    exact pτCont
+  have cuCont2 : cu : signUnitarySpace(n, s) ⇒ complexSpace
+    unfold signUnitarySpace
+    exact cuCont
+  have comp := Continuous.comp at pτ, cu, familySpace(n, s, Φ), signUnitarySpace(n, s), complexSpace
+    with pτCont2, cuCont2
+  refine ⟨compose(cu, pτ, TopologicalSpace.carrier(familySpace(n, s, Φ)),
+    TopologicalSpace.carrier(signUnitarySpace(n, s)), TopologicalSpace.carrier(complexSpace)), comp, ?_⟩
+  intros y hy
+  have pFn := Continuous.function_between with pτCont2
+  have uFn := Continuous.function_between with cuCont2
+  rw (compose.apply at cu, pτ, TopologicalSpace.carrier(familySpace(n, s, Φ)),
+    TopologicalSpace.carrier(signUnitarySpace(n, s)), TopologicalSpace.carrier(complexSpace), y
+    with pFn, uFn, hy)
+  have hy2 := hy
+  unfold familySpace at hy2
+  rw (pτVal with y, hy2)
+  rw tkL3am.familySpace.carrier at hy
+  obtain ⟨_, yU⟩ := infGroupElements.membership.forward with hy
+  have yτ := yU with τ, hτ
+  have yP := sub with y(τ), yτ
+  rw [(cuVal with y(τ), yτ), (cqVal with y(τ), yP)]
+
+-- y ↦ (y(τ)(q))_τ, G_∞ → ℂ^Φ.
+defgraph tkL3amEntryInf (Φ n s q : Set) (y ∈ infGroupElements(Φ, n, s)) :
+    TopologicalSpace.carrier(piSpace(Φ, phiComplexSpaces(Φ))) :=
+  infEntryFamily(Φ, y, q)
+requires hq : q ∈ n × n
+proof
+  have fam : ∀ σ ∈ Φ, phiComplexSpaces(Φ)(σ) = complexSpace
+    intros σ hσ
+    exact tkL3aj.phiComplexSpaces.apply at Φ, σ with hσ
+  rw [(piSpace.carrier_power at Φ, phiComplexSpaces(Φ), complexSpace with fam), complexSpace.carrier]
+  obtain ⟨_, yU⟩ := infGroupElements.membership.forward with member
+  have vals : ∀ σ ∈ Φ, y(σ)(q) ∈ complexCarrier
+    intros σ hσ
+    have yσ := yU with σ, hσ
+    unfold signUnitaryMatrices at yσ
+    obtain ⟨inv, _⟩ := formUnitaryMatrices.membership.forward with yσ
+    obtain ⟨mat, _⟩ := invertibleMatrices.membership.forward with inv
+    unfold matrixSpace at mat
+    rw complexRing.carrierOf at mat
+    exact functionSpace.apply_mem with mat, hq
+  apply functionSpace.mem_iff.backward
+  apply FunctionBetween.of_graph
+  . intros p hp
+    obtain ⟨σ, hσ, pEq⟩ := infEntryFamily.membership.forward with hp
+    rw ← pEq
+    exact ⟨σ, hσ, y(σ)(q), (vals with σ, hσ), rfl⟩
+  . intros a0 b0 c0 ab ac
+    obtain ⟨m, _, abEq⟩ := infEntryFamily.membership.forward with ab
+    obtain ⟨k, _, acEq⟩ := infEntryFamily.membership.forward with ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  . intros σ hσ
+    have edge : (σ, y(σ)(q)) ∈ infEntryFamily(Φ, y, q) :=
+      infEntryFamily.membership.backward with ⟨σ, hσ, rfl⟩
+    exact ⟨y(σ)(q), (vals with σ, hσ), edge⟩
+
+-- y ↦ (y(τ)(q))_τ is continuous from G_∞ to ℂ^Φ.
+theorem tkL3am.entryInf.continuous (Φ n s q : Set)
+  requires finite : Finite(n)
+  requires hq : q ∈ n × n
+  shows tkL3amEntryInf(Φ, n, s, q) : familySpace(n, s, Φ) ⇒ piSpace(Φ, phiComplexSpaces(Φ))
+proof
+  have sc := tkL3am.signUnitarySpace.second_countable at n, s with finite
+  obtain ⟨spU, _⟩ := sc
+  have cs := complexSpace.second_countable
+  obtain ⟨spC, _⟩ := cs
+  have spacesP : ∀ σ ∈ Φ, TopologicalSpace(phiComplexSpaces(Φ)(σ))
+    intros σ hσ
+    rw (tkL3aj.phiComplexSpaces.apply at Φ, σ with hσ)
+    exact spC
+  have spF := tkL3am.familySpace.space at n, s, Φ with finite
+  have fn : FunctionBetween(tkL3amEntryInf(Φ, n, s, q), TopologicalSpace.carrier(familySpace(n, s, Φ)),
+      TopologicalSpace.carrier(piSpace(Φ, phiComplexSpaces(Φ))))
+    rw tkL3am.familySpace.carrier
+    exact tkL3amEntryInf.function at Φ, n, s, q with hq
+  apply tkL3r.piSpace.continuous_into with spacesP, spF, fn
+  intros τ hτ
+  obtain ⟨f, fc, fv⟩ := tkL3am.entry.continuous at n, s, Φ, τ, q with finite, hτ, hq
+  refine ⟨f, ?_, ?_⟩
+  . rw (tkL3aj.phiComplexSpaces.apply at Φ, τ with hτ)
+    exact fc
+  . intros y hy
+    rw (fv with y, hy)
+    rw tkL3am.familySpace.carrier at hy
+    rw (tkL3amEntryInf.value at Φ, n, s, q, y with hq, hy)
+    exact tkL3ae.infEntryFamily.apply at Φ, y, q, τ with hτ
+
+
+-- The finite adeles with their topology: a commutative ring whose space
+-- has carrier 𝔸_f (helper).
+theorem tkL3am.finiteAdeles.facts (E Φ : Set)
+  requires cmType : CMType(E, Φ)
+  shows CommRing(finiteAdeleRing(E)) ∧ TopologicalSpace(finiteAdeleSpace(E)) ∧
+    TopologicalSpace.carrier(finiteAdeleSpace(E)) = Ring.carrier(finiteAdeleRing(E))
+proof
+  have cm := cmType
+  obtain ⟨numberField, _⟩ := cm
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commF, topF, _⟩ := finiteAdeleRing.topological_ring at E with field, numberField
+  have topCopy := topF
+  obtain ⟨_, additive, _⟩ := topCopy
+  have additiveCopy := additive
+  obtain ⟨_, spaceA, carrierAdd, _⟩ := additiveCopy
+  rw Ring.additive.carrier at carrierAdd
+  exact ⟨commF, spaceA, carrierAdd⟩
+
+-- y ↦ ((y(τ)(q))_τ, 1_q), G_∞ → 𝔸 = ℂ^Φ × 𝔸_f: the q-entry of (y, 1).
+defgraph tkL3amEntryAdelic (E Φ n s q : Set) (y ∈ infGroupElements(Φ, n, s)) :
+    TopologicalSpace.carrier(piSpace(Φ, phiComplexSpaces(Φ))) × TopologicalSpace.carrier(finiteAdeleSpace(E)) :=
+  mkAdelicEntry(Φ, y, matOne(finiteAdeleRing(E), n), q)
+requires cmType : CMType(E, Φ)
+requires hq : q ∈ n × n
+proof
+  obtain ⟨commF, _, carF⟩ := tkL3am.finiteAdeles.facts at E, Φ with cmType
+  have one := matOne.mem_of at finiteAdeleRing(E), n with commF
+  unfold matrixSpace at one
+  have oq := functionSpace.apply_mem with one, hq
+  rw ← carF at oq
+  have fn := tkL3amEntryInf.function at Φ, n, s, q with hq
+  have e := FunctionBetween.apply_closed with fn, member
+  rw (tkL3amEntryInf.value at Φ, n, s, q, y with hq, member) at e
+  unfold mkAdelicEntry
+  exact product.pair with e, oq
+
+-- The q-entry of (y, 1) is continuous from G_∞ to 𝔸.
+theorem tkL3am.entryAdelic.continuous (E Φ n s q : Set)
+  requires cmType : CMType(E, Φ)
+  requires finite : Finite(n)
+  requires hq : q ∈ n × n
+  shows tkL3amEntryAdelic(E, Φ, n, s, q) : familySpace(n, s, Φ) ⇒ cmAdeleSpace(E, Φ)
+proof
+  obtain ⟨commF, spFin, carF⟩ := tkL3am.finiteAdeles.facts at E, Φ with cmType
+  have one := matOne.mem_of at finiteAdeleRing(E), n with commF
+  unfold matrixSpace at one
+  have oq := functionSpace.apply_mem with one, hq
+  rw ← carF at oq
+  have c1 := tkL3am.entryInf.continuous at Φ, n, s, q with finite, hq
+  have spF := Continuous.source with c1
+  have c2 := Continuous.constant at familySpace(n, s, Φ), finiteAdeleSpace(E),
+    matOne(finiteAdeleRing(E), n)(q) with spF, spFin, oq
+  have fn : FunctionBetween(tkL3amEntryAdelic(E, Φ, n, s, q), TopologicalSpace.carrier(familySpace(n, s, Φ)),
+      TopologicalSpace.carrier(piSpace(Φ, phiComplexSpaces(Φ))) × TopologicalSpace.carrier(finiteAdeleSpace(E)))
+    rw tkL3am.familySpace.carrier
+    exact tkL3amEntryAdelic.function at E, Φ, n, s, q with cmType, hq
+  unfold cmAdeleSpace
+  apply Continuous.pair with c1, c2, fn
+  intros y hy
+  have hy2 := hy
+  rw tkL3am.familySpace.carrier at hy2
+  rw [(tkL3amEntryAdelic.value at E, Φ, n, s, q, y with cmType, hq, hy2),
+    (tkL3amEntryInf.value at Φ, n, s, q, y with hq, hy2),
+    (constantFunction.apply at TopologicalSpace.carrier(familySpace(n, s, Φ)),
+      TopologicalSpace.carrier(finiteAdeleSpace(E)), y, matOne(finiteAdeleRing(E), n)(q) with hy, oq)]
+  unfold mkAdelicEntry
+  rfl
+
+-- y ↦ (y, 1), G_∞ → G.
+defgraph tkL3amInfEmbed (E Φ n s : Set) (y ∈ infGroupElements(Φ, n, s)) : adelicGMatrices(E, Φ, n, s) :=
+  mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))
+requires cmType : CMType(E, Φ)
+requires finite : Finite(n)
+requires signs : SignsOn(n, s)
+proof
+  obtain ⟨inG, _⟩ := tkL3al.infElement.facts at E, Φ, n, s, y with cmType, finite, signs, member
+  exact inG
+
+-- y ↦ (y, 1) is continuous from G_∞ to G.
+theorem tkL3am.infEmbed.continuous (E Φ n s : Set)
+  requires cmType : CMType(E, Φ)
+  requires finite : Finite(n)
+  requires signs : SignsOn(n, s)
+  shows tkL3amInfEmbed(E, Φ, n, s) : familySpace(n, s, Φ) ⇒ adelicGSpace(E, Φ, n, s)
+proof
+  obtain ⟨topA, carA⟩ := tkL3aj.cmAdeleSpace.topological at E, Φ with cmType
+  have topCopy := topA
+  obtain ⟨_, additive, _⟩ := topCopy
+  obtain ⟨_, spA, _⟩ := additive
+  have famM : ∀ q ∈ n × n, topMatrixEntries(cmAdeleSpace(E, Φ), n)(q) = cmAdeleSpace(E, Φ)
+    intros q hq
+    exact tkL3ae.topMatrixEntries.apply at cmAdeleSpace(E, Φ), n, q with hq
+  have spacesM : ∀ q ∈ n × n, TopologicalSpace(topMatrixEntries(cmAdeleSpace(E, Φ), n)(q))
+    intros q hq
+    rw (famM with q, hq)
+    exact spA
+  have carrierM := piSpace.carrier_power at n × n, topMatrixEntries(cmAdeleSpace(E, Φ), n),
+    cmAdeleSpace(E, Φ) with famM
+  have sub : adelicGMatrices(E, Φ, n, s) ⊆
+      TopologicalSpace.carrier(piSpace(n × n, topMatrixEntries(cmAdeleSpace(E, Φ), n)))
+    intros g hg
+    rw [carrierM, carA]
+    obtain ⟨_, gM⟩ := tkL3ae.adelicG.matrix with hg
+    unfold matrixSpace at gM
+    unfold cmAdeles
+    exact gM
+  have fn0 := tkL3amInfEmbed.function at E, Φ, n, s with cmType, finite, signs
+  have fnG : FunctionBetween(tkL3amInfEmbed(E, Φ, n, s), TopologicalSpace.carrier(familySpace(n, s, Φ)),
+      adelicGMatrices(E, Φ, n, s))
+    rw tkL3am.familySpace.carrier
+    exact fn0
+  have valsBig : ∀ y ∈ TopologicalSpace.carrier(familySpace(n, s, Φ)), tkL3amInfEmbed(E, Φ, n, s)(y) ∈
+      TopologicalSpace.carrier(piSpace(n × n, topMatrixEntries(cmAdeleSpace(E, Φ), n)))
+    intros y hy
+    exact sub with tkL3amInfEmbed(E, Φ, n, s)(y), (FunctionBetween.apply_closed with fnG, hy)
+  have fnBig := FunctionBetween.codomain_of_values with fnG, valsBig
+  have spF := tkL3am.familySpace.space at n, s, Φ with finite
+  have coords : ∀ q ∈ n × n, ∃ f, f : familySpace(n, s, Φ) ⇒ topMatrixEntries(cmAdeleSpace(E, Φ), n)(q) ∧
+      ∀ y ∈ TopologicalSpace.carrier(familySpace(n, s, Φ)), tkL3amInfEmbed(E, Φ, n, s)(y)(q) = f(y)
+    intros q hq
+    refine ⟨tkL3amEntryAdelic(E, Φ, n, s, q), ?_, ?_⟩
+    . rw (famM with q, hq)
+      exact tkL3am.entryAdelic.continuous at E, Φ, n, s, q with cmType, finite, hq
+    . intros y hy
+      rw tkL3am.familySpace.carrier at hy
+      rw [(tkL3amInfEmbed.value at E, Φ, n, s, y with cmType, finite, signs, hy),
+        (tkL3aj.mkAdelicGL.entry at Φ, n, y, matOne(finiteAdeleRing(E), n), q with hq),
+        (tkL3amEntryAdelic.value at E, Φ, n, s, q, y with cmType, hq, hy)]
+  have into := tkL3r.piSpace.continuous_into at n × n, topMatrixEntries(cmAdeleSpace(E, Φ), n),
+    familySpace(n, s, Φ), tkL3amInfEmbed(E, Φ, n, s) with spacesM, spF, fnBig, coords
+  have vals : ∀ y ∈ TopologicalSpace.carrier(familySpace(n, s, Φ)),
+      tkL3amInfEmbed(E, Φ, n, s)(y) ∈ adelicGMatrices(E, Φ, n, s)
+    intros y hy
+    exact FunctionBetween.apply_closed with fnG, hy
+  have res := Continuous.into_subspace with into, sub, vals
+  unfold adelicGSpace
+  unfold matrixSpaceTop
+  exact res
+
+-- y ↦ F(g (y, 1)) on G_∞.
+defgraph tkL3amSlice (E Φ n s J x F g : Set) (y ∈ infGroupElements(Φ, n, s)) : complexCarrier :=
+  F(matMul(cmAdeleRing(E, Φ), n, n, n, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))))
+requires space : AdelicSpace(E, Φ, n, s, J, x)
+requires hF : IsAutomorphic(E, Φ, n, s, J, x, F)
+requires hg : g ∈ adelicGMatrices(E, Φ, n, s)
+proof
+  have sp := space
+  obtain ⟨cmType, finite, signs, _⟩ := sp
+  obtain ⟨fn, _⟩ := hF
+  obtain ⟨yA, _⟩ := tkL3al.infElement.facts at E, Φ, n, s, y with cmType, finite, signs, member
+  obtain ⟨gy, _⟩ := tkL3al.adelicG.mul at E, Φ, n, s, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))
+    with cmType, finite, signs, hg, yA
+  exact FunctionBetween.apply_closed with fn, gy
+
+-- y ↦ F(g (y, 1)) is continuous on G_∞ for automorphic F and g ∈ G.
+theorem tkL3am.slice.continuous (E Φ n s J x F g : Set)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  requires hF : IsAutomorphic(E, Φ, n, s, J, x, F)
+  requires hg : g ∈ adelicGMatrices(E, Φ, n, s)
+  shows tkL3amSlice(E, Φ, n, s, J, x, F, g) : familySpace(n, s, Φ) ⇒ complexSpace
+proof
+  have sp := space
+  obtain ⟨cmType, finite, signs, _⟩ := sp
+  have hF0 := hF
+  obtain ⟨_, contF, _⟩ := hF0
+  have embed := tkL3am.infEmbed.continuous at E, Φ, n, s with cmType, finite, signs
+  have tg := tkL3aj.adelicG.topological_group at E, Φ, n, s with cmType, finite, signs
+  obtain ⟨group, spaceG, carrierEq, mulCont, _⟩ := tg
+  have carrierX : TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)) = adelicGMatrices(E, Φ, n, s)
+    unfold adelicGSpace
+    rw subspace.carrier
+  have gG : g ∈ Group.carrier(adelicGGroup(E, Φ, n, s))
+    rw [← carrierEq, carrierX]
+    exact hg
+  have gX : g ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s))
+    rw carrierX
+    exact hg
+  have lFn0 := leftMulMap.function at adelicGGroup(E, Φ, n, s), g with group, gG
+  have lFn : leftMulMap(adelicGGroup(E, Φ, n, s), g) : TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)) →
+      TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s))
+    rw carrierEq
+    exact lFn0
+  have lValues : ∀ z ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)),
+      leftMulMap(adelicGGroup(E, Φ, n, s), g)(z) = Group.mul(adelicGGroup(E, Φ, n, s))(g, z)
+    intros z hz
+    rw carrierEq at hz
+    exact leftMulMap.apply at adelicGGroup(E, Φ, n, s), g, z with hz
+  have lCont := productSpace.left_slice_continuous at adelicGSpace(E, Φ, n, s),
+    Group.mul(adelicGGroup(E, Φ, n, s)), g, leftMulMap(adelicGGroup(E, Φ, n, s), g)
+    with mulCont, gX, lFn, lValues
+  have c1 := Continuous.comp at tkL3amInfEmbed(E, Φ, n, s), leftMulMap(adelicGGroup(E, Φ, n, s), g),
+    familySpace(n, s, Φ), adelicGSpace(E, Φ, n, s), adelicGSpace(E, Φ, n, s) with embed, lCont
+  have c2 := Continuous.comp at compose(leftMulMap(adelicGGroup(E, Φ, n, s), g), tkL3amInfEmbed(E, Φ, n, s),
+      TopologicalSpace.carrier(familySpace(n, s, Φ)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)),
+      TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s))), F,
+    familySpace(n, s, Φ), adelicGSpace(E, Φ, n, s), complexSpace with c1, contF
+  have fnS0 := tkL3amSlice.function at E, Φ, n, s, J, x, F, g with space, hF, hg
+  have fnS : FunctionBetween(tkL3amSlice(E, Φ, n, s, J, x, F, g), TopologicalSpace.carrier(familySpace(n, s, Φ)),
+      TopologicalSpace.carrier(complexSpace))
+    rw [tkL3am.familySpace.carrier, complexSpace.carrier]
+    exact fnS0
+  apply Continuous.congr_values with c2, fnS
+  intros y hy
+  have eFn := Continuous.function_between with embed
+  have lFn2 := Continuous.function_between with lCont
+  have c1Fn := Continuous.function_between with c1
+  have fFn := Continuous.function_between with contF
+  rw (compose.apply at F, compose(leftMulMap(adelicGGroup(E, Φ, n, s), g), tkL3amInfEmbed(E, Φ, n, s),
+      TopologicalSpace.carrier(familySpace(n, s, Φ)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)),
+      TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s))), TopologicalSpace.carrier(familySpace(n, s, Φ)),
+    TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), TopologicalSpace.carrier(complexSpace), y
+    with c1Fn, fFn, hy)
+  rw (compose.apply at leftMulMap(adelicGGroup(E, Φ, n, s), g), tkL3amInfEmbed(E, Φ, n, s),
+    TopologicalSpace.carrier(familySpace(n, s, Φ)), TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)),
+    TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s)), y with eFn, lFn2, hy)
+  have yI := hy
+  rw tkL3am.familySpace.carrier at yI
+  obtain ⟨yA, _⟩ := tkL3al.infElement.facts at E, Φ, n, s, y with cmType, finite, signs, yI
+  have yX : mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)) ∈ TopologicalSpace.carrier(adelicGSpace(E, Φ, n, s))
+    rw carrierX
+    exact yA
+  obtain ⟨_, mulEq⟩ := tkL3al.adelicG.mul at E, Φ, n, s, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))
+    with cmType, finite, signs, hg, yA
+  rw [(tkL3amInfEmbed.value at E, Φ, n, s, y with cmType, finite, signs, yI),
+    (lValues with mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)), yX),
+    (tkL3amSlice.value at E, Φ, n, s, J, x, F, g, y with space, hF, hg, yI)]
+  rw ← mulEq
+  simp [call2]
+
+-- Section: Integrability
+-- The points of G_∞ for its σ-algebra are the families of matrices in
+-- U(s).
+theorem tkL3am.familyBorel.carrier (n s Φ : Set)
+  shows MeasurableSpace.carrier(familyBorel(n, s, Φ)) = infGroupElements(Φ, n, s)
+proof
+  have fam : ∀ τ ∈ Φ, constantSpaces(Φ, signUnitarySpace(n, s))(τ) = signUnitarySpace(n, s)
+    intros τ hτ
+    exact tkL3am.constantSpaces.apply at Φ, signUnitarySpace(n, s), τ with hτ
+  have carrierEq := piSpace.carrier_power at Φ, constantSpaces(Φ, signUnitarySpace(n, s)),
+    signUnitarySpace(n, s) with fam
+  have fc := tkL3am.familySpace.carrier at n, s, Φ
+  unfold familySpace at fc
+  rw carrierEq at fc
+  rw tkL3am.familyBorel.eq
+  unfold piMeasurableSpace
+  unfold generatedSpace
+  rw MeasurableSpace.mk.carrier
+  unfold borelSpace
+  rw MeasurableSpace.mk.carrier
+  exact fc
+
+-- IsBoundedMeasurable.integrable_mul_comp: for automorphic F bounded on
+-- G, g ∈ G and e integrable on G_∞, y ↦ e(y) F(g (y, 1)) is integrable.
+theorem tkL3am.realConvIntegrand.integrable (E Φ n s J x e F g : Set, C : Real)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  requires hF : IsAutomorphic(E, Φ, n, s, J, x, F)
+  requires bound : ∀ h ∈ adelicGMatrices(E, Φ, n, s), complexAbs(F(h)) ≤ C
+  requires hg : g ∈ adelicGMatrices(E, Φ, n, s)
+  requires integE : ComplexIntegrable(familyBorel(n, s, Φ), familyHaar(n, s, Φ), e)
+  shows ComplexIntegrable(familyBorel(n, s, Φ), familyHaar(n, s, Φ),
+    realConvIntegrand(E, Φ, n, s, e, F, g))
+proof
+  have sp := space
+  obtain ⟨cmType, finite, signs, _⟩ := sp
+  have cm := cmType
+  obtain ⟨numberField, _, phiSub, _⟩ := cm
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  have card := complexEmbeddings.card at E with field, numberField
+  have finE : Finite(complexEmbeddings(E))
+    exact ⟨numberFieldDegree(E), card⟩
+  have finΦ := Finite.subset with finE, phiSub
+  have sc := tkL3am.signUnitarySpace.second_countable at n, s with finite
+  have cs := complexSpace.second_countable
+  obtain ⟨spC, _⟩ := cs
+  have fam : ∀ τ ∈ Φ, constantSpaces(Φ, signUnitarySpace(n, s))(τ) = signUnitarySpace(n, s)
+    intros τ hτ
+    exact tkL3am.constantSpaces.apply at Φ, signUnitarySpace(n, s), τ with hτ
+  have cont := tkL3am.slice.continuous at E, Φ, n, s, J, x, F, g with space, hF, hg
+  unfold familySpace at cont
+  have meas0 := piSpace.continuous_measurable at Φ, constantSpaces(Φ, signUnitarySpace(n, s)),
+    signUnitarySpace(n, s), complexSpace, tkL3amSlice(E, Φ, n, s, J, x, F, g)
+    with finΦ, sc, fam, spC, cont
+  have meas : Measurable(tkL3amSlice(E, Φ, n, s, J, x, F, g), familyBorel(n, s, Φ), complexMeasurableSpace)
+    rw tkL3am.familyBorel.eq
+    unfold complexMeasurableSpace
+    exact meas0
+  have carB := tkL3am.familyBorel.carrier at n, s, Φ
+  have bd : ∀ y ∈ MeasurableSpace.carrier(familyBorel(n, s, Φ)),
+      complexAbs(tkL3amSlice(E, Φ, n, s, J, x, F, g)(y)) ≤ C
+    intros y hy
+    rw carB at hy
+    rw (tkL3amSlice.value at E, Φ, n, s, J, x, F, g, y with space, hF, hg, hy)
+    obtain ⟨yA, _⟩ := tkL3al.infElement.facts at E, Φ, n, s, y with cmType, finite, signs, hy
+    obtain ⟨gy, _⟩ := tkL3al.adelicG.mul at E, Φ, n, s, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))
+      with cmType, finite, signs, hg, yA
+    exact bound with matMul(cmAdeleRing(E, Φ), n, n, n, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))), gy
+  have prod := ComplexIntegrable.bounded_mul at familyBorel(n, s, Φ), familyHaar(n, s, Φ), e,
+    tkL3amSlice(E, Φ, n, s, J, x, F, g), C with integE, meas, bd
+  have ie := integE
+  obtain ⟨_, measE, _⟩ := ie
+  have same : complexMulOn(tkL3amSlice(E, Φ, n, s, J, x, F, g), e, MeasurableSpace.carrier(familyBorel(n, s, Φ))) =
+      realConvIntegrand(E, Φ, n, s, e, F, g)
+    rw carB
+    ext p
+    constructor
+    . intro hp
+      obtain ⟨y, hy, pEq⟩ := complexMulOn.membership.forward with hp
+      have yB := hy
+      rw ← carB at yB
+      have ey := Measurable.boch_cvalue with measE, yB
+      obtain ⟨yA, _⟩ := tkL3al.infElement.facts at E, Φ, n, s, y with cmType, finite, signs, hy
+      obtain ⟨gy, _⟩ := tkL3al.adelicG.mul at E, Φ, n, s, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))
+        with cmType, finite, signs, hg, yA
+      have hF0 := hF
+      obtain ⟨fnF, _⟩ := hF0
+      have fy := FunctionBetween.apply_closed with fnF, gy
+      rw (tkL3amSlice.value at E, Φ, n, s, J, x, F, g, y with space, hF, hg, hy) at pEq
+      apply realConvIntegrand.membership.backward
+      refine ⟨y, hy, ?_⟩
+      rw ← pEq
+      have comm : ℂ[e(y) * F(matMul(cmAdeleRing(E, Φ), n, n, n, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))))] =
+          ℂ[F(matMul(cmAdeleRing(E, Φ), n, n, n, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)))) * e(y)] by ring
+      rw comm
+    . intro hp
+      obtain ⟨y, hy, pEq⟩ := realConvIntegrand.membership.forward with hp
+      have yB := hy
+      rw ← carB at yB
+      have ey := Measurable.boch_cvalue with measE, yB
+      obtain ⟨yA, _⟩ := tkL3al.infElement.facts at E, Φ, n, s, y with cmType, finite, signs, hy
+      obtain ⟨gy, _⟩ := tkL3al.adelicG.mul at E, Φ, n, s, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))
+        with cmType, finite, signs, hg, yA
+      have hF0 := hF
+      obtain ⟨fnF, _⟩ := hF0
+      have fy := FunctionBetween.apply_closed with fnF, gy
+      apply complexMulOn.membership.backward
+      refine ⟨y, hy, ?_⟩
+      rw ← pEq
+      rw (tkL3amSlice.value at E, Φ, n, s, J, x, F, g, y with space, hF, hg, hy)
+      have comm : ℂ[e(y) * F(matMul(cmAdeleRing(E, Φ), n, n, n, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n))))] =
+          ℂ[F(matMul(cmAdeleRing(E, Φ), n, n, n, g, mkAdelicGL(Φ, n, y, matOne(finiteAdeleRing(E), n)))) * e(y)] by ring
+      rw comm
+  rw ← same
+  exact prod
+
+-- Section: Forms for the Haar measure of G_∞
+-- formSpace.inner_product of GRH.Adelic.Reduction.Defs with right
+-- convolution over G_∞ for its Haar measure, as in the source (realConv
+-- integrates over GInf E s with its volume), and with the finite volume
+-- of Γ\G (Space.isFiniteMeasure_quotMeasure, the second part of
+-- quotMeasure.weil_convergence) as a premise.
+theorem tkL3am.formSpace.inner_product_haar (E Φ n s J x μ D e F F2 c h : Set)
+  requires setting : QuotientSetting(E, Φ, n, s, J, x, μ, D)
+  requires hF : F ∈ formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e)
+  requires hF2 : F2 ∈ formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e)
+  requires hc : c ∈ complexCarrier
+  requires hh : h ∈ gfMatrices(E, n)
+  requires finiteVolume : quotMeasure(E, Φ, n, s, μ, D)(adelicGMatrices(E, Φ, n, s)) ≠ ennTop
+  shows ComplexIntegrable(borelSpace(adelicGSpace(E, Φ, n, s)), quotMeasure(E, Φ, n, s, μ, D),
+      complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s))) ∧
+    complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)) ∈
+      formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e) ∧
+    petersson(E, Φ, n, s, μ, D, F2, F) = complexConj(petersson(E, Φ, n, s, μ, D, F, F2)) ∧
+    complexIm(petersson(E, Φ, n, s, μ, D, F, F)) = realZero ∧
+    (0:R) ≤ complexRe(petersson(E, Φ, n, s, μ, D, F, F)) ∧
+    finRightAct(E, Φ, n, s, h, F) ∈ formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e)
+proof
+  have st := setting
+  obtain ⟨space, _⟩ := st
+  have integrands : ComplexIntegrable(familyBorel(n, s, Φ), familyHaar(n, s, Φ), e) →
+      MeasurableSpace.carrier(familyBorel(n, s, Φ)) ⊆ infGroupElements(Φ, n, s) ∧
+      ∀ G ∈ formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e),
+        ∀ g ∈ adelicGMatrices(E, Φ, n, s),
+        ComplexIntegrable(familyBorel(n, s, Φ), familyHaar(n, s, Φ), realConvIntegrand(E, Φ, n, s, e, G, g))
+    intro integE
+    refine ⟨?_, ?_⟩
+    . rw tkL3am.familyBorel.carrier
+      exact Subset.reflexive at infGroupElements(Φ, n, s)
+    . intros G hG g hg
+      simp [formSpaceOn] at hG
+      obtain ⟨_, form⟩ := hG
+      obtain ⟨aut, bounded, _⟩ := form
+      obtain ⟨C, hC, bound⟩ := bounded
+      have CR : Real(C) by typecheck
+      exact tkL3am.realConvIntegrand.integrable at E, Φ, n, s, J, x, e, G, g, C
+        with space, aut, bound, hg, integE
+  exact tkL3al.formSpace.inner_product_of at E, Φ, n, s, J, x, μ, D, familyBorel(n, s, Φ),
+    familyHaar(n, s, Φ), e, F, F2, c, h with setting, hF, hF2, hc, hh, integrands, finiteVolume
+
+-- The finite volume of Γ\G from quotMeasure.weil_convergence with no
+-- columns (t = ∅, Ω = ∅).
+theorem tkL3am.quotMeasure.finite_volume (E Φ n s J x μ D : Set)
+  requires setting : QuotientSetting(E, Φ, n, s, J, x, μ, D)
+  shows quotMeasure(E, Φ, n, s, μ, D)(adelicGMatrices(E, Φ, n, s)) ≠ ennTop
+proof
+  have st := setting
+  obtain ⟨space, _⟩ := st
+  have sp := space
+  obtain ⟨_, finite, _⟩ := sp
+  have noIndex : ∀ q ∈ n × ∅, TopologicalSpace(rectAdelicSpaces(E, Φ, n, ∅)(q))
+    intros q hq
+    obtain ⟨_, a, ha, b, hb, _⟩ := product.membership.forward with hq
+    exfalso
+    exact set.empty with hb
+  have spP := tkL3r.piSpace.space at n × ∅, rectAdelicSpaces(E, Φ, n, ∅) with noIndex
+  have sub := empty.subset at TopologicalSpace.carrier(piSpace(n × ∅, rectAdelicSpaces(E, Φ, n, ∅)))
+  have spS := subspace.space at piSpace(n × ∅, rectAdelicSpaces(E, Φ, n, ∅)), ∅ with spP, sub
+  have finS : Finite(TopologicalSpace.carrier(subspace(piSpace(n × ∅, rectAdelicSpaces(E, Φ, n, ∅)), ∅)))
+    rw subspace.carrier
+    exact Finite.empty
+  have compact := Compact.space_of_finite at subspace(piSpace(n × ∅, rectAdelicSpaces(E, Φ, n, ∅)), ∅)
+    with spS, finS
+  have small : n ≠ ∅ → (mul(2, cardinality(∅)):N) < (cardinality(n):N)
+    intro ne
+    have mem : ∃ a, a ∈ n
+      by_contra none
+      apply ne
+      ext a
+      constructor
+      . intro ha
+        exfalso
+        exact none with ⟨a, ha⟩
+      . intro ha
+        exfalso
+        exact set.empty with ha
+    obtain ⟨a, ha⟩ := mem
+    have pos := cardinality.positive_of_member at n, a with finite, ha
+    rw cardinality.empty
+    arith
+  obtain ⟨_, vol⟩ := quotMeasure.weil_convergence at E, Φ, n, s, J, x, μ, D, ∅, ∅
+    with setting, Finite.empty, compact, small
+  exact vol
+
+-- formSpace.inner_product for the Haar measure of G_∞, as in the source,
+-- with the finite volume of Γ\G from quotMeasure.weil_convergence.
+theorem tkL3am.formSpace.inner_product_weil (E Φ n s J x μ D e F F2 c h : Set)
+  requires setting : QuotientSetting(E, Φ, n, s, J, x, μ, D)
+  requires hF : F ∈ formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e)
+  requires hF2 : F2 ∈ formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e)
+  requires hc : c ∈ complexCarrier
+  requires hh : h ∈ gfMatrices(E, n)
+  shows ComplexIntegrable(borelSpace(adelicGSpace(E, Φ, n, s)), quotMeasure(E, Φ, n, s, μ, D),
+      complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s))) ∧
+    complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)) ∈
+      formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e) ∧
+    petersson(E, Φ, n, s, μ, D, F2, F) = complexConj(petersson(E, Φ, n, s, μ, D, F, F2)) ∧
+    complexIm(petersson(E, Φ, n, s, μ, D, F, F)) = realZero ∧
+    (0:R) ≤ complexRe(petersson(E, Φ, n, s, μ, D, F, F)) ∧
+    finRightAct(E, Φ, n, s, h, F) ∈ formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e)
+proof
+  have vol := tkL3am.quotMeasure.finite_volume at E, Φ, n, s, J, x, μ, D with setting
+  exact tkL3am.formSpace.inner_product_haar at E, Φ, n, s, J, x, μ, D, e, F, F2, c, h
+    with setting, hF, hF2, hc, hh, vol
+
+-- The forms of type e are the forms for right convolution over G_∞ with
+-- its Haar measure, whatever the parameters X, ν (helper).
+theorem tkL3an.formSpace.eq_on (E Φ n s J x X ν e : Set)
+  shows formSpace(E, Φ, n, s, J, x, X, ν, e) =
+    formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e)
+proof
+  ext F
+  constructor
+  . intro hF
+    have parts := formSpace.membership.forward with hF
+    exact formSpaceOn.membership.backward with parts
+  . intro hF
+    have parts := formSpaceOn.membership.forward with hF
+    exact formSpace.membership.backward with parts
+
+-- Sums, multiples and right translates of forms over (X, ν) are forms
+-- when the integrands of R(e) are integrable on (X, ν) (the closure
+-- parts of tkL3al.formSpace.inner_product_of, without the finite volume;
+-- helper).
+theorem tkL3an.formSpaceOn.closure (E Φ n s J x X ν e F F2 c h : Set)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  requires hF : F ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e)
+  requires hF2 : F2 ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e)
+  requires hc : c ∈ complexCarrier
+  requires hh : h ∈ gfMatrices(E, n)
+  requires integrands : ComplexIntegrable(X, ν, e) →
+    MeasurableSpace.carrier(X) ⊆ infGroupElements(Φ, n, s) ∧
+    ∀ G ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e), ∀ g ∈ adelicGMatrices(E, Φ, n, s),
+      ComplexIntegrable(X, ν, realConvIntegrand(E, Φ, n, s, e, G, g))
+  shows complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)) ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e) ∧
+    finRightAct(E, Φ, n, s, h, F) ∈ formSpaceOn(E, Φ, n, s, J, x, X, ν, e)
+proof
+  obtain ⟨translate, _⟩ := tkL3al.finRightAct.form at E, Φ, n, s, J, x, X, ν, e, F, h
+    with space, hF, hh
+  obtain ⟨autS, boundS, spaceS⟩ := tkL3al.formSpace.add_parts at E, Φ, n, s, J, x, X, ν, e, F,
+    F2, c with space, hF, hF2, hc
+  have hF0 := hF
+  simp [formSpaceOn] at hF0
+  obtain ⟨_, formF⟩ := hF0
+  obtain ⟨_, _, convF⟩ := formF
+  have hF20 := hF2
+  simp [formSpaceOn] at hF20
+  obtain ⟨_, formF2⟩ := hF20
+  obtain ⟨_, _, convF2⟩ := formF2
+  have convS : ComplexIntegrable(X, ν, e) → ∀ g ∈ adelicGMatrices(E, Φ, n, s),
+      realConv(E, Φ, n, s, X, ν, e, complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)), g) = complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s))(g)
+    intros integE g hg
+    obtain ⟨inside, integAll⟩ := integrands with integE
+    have lin := tkL3al.realConv.add at E, Φ, n, s, J, x, X, ν, e, F, F2, c, g
+      with space, hF, hF2, hc, hg, integE, inside, (integAll with F, hF, g, hg),
+      (integAll with F2, hF2, g, hg)
+    have cF := convF with integE
+    have cF2 := convF2 with integE
+    rw [lin, (cF with g, hg), (cF2 with g, hg),
+      (complexAddOn.boch_apply at F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s), g with hg),
+      (complexConstMulOn.boch_apply at c, F2, adelicGMatrices(E, Φ, n, s), g with hg)]
+  have formS : IsForm(E, Φ, n, s, J, x, X, ν, e, complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)))
+    unfold IsForm
+    exact ⟨autS, boundS, convS⟩
+  have closed := formSpaceOn.membership.backward with ⟨spaceS, formS⟩
+  exact ⟨closed, translate⟩
+
+-- The integrands of R(e) over G_∞ with its Haar measure are integrable
+-- for forms, and the points of G_∞ lie in G_∞ (helper).
+theorem tkL3an.formSpaceOn.haar_integrands (E Φ n s J x e : Set)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  shows ComplexIntegrable(familyBorel(n, s, Φ), familyHaar(n, s, Φ), e) →
+      MeasurableSpace.carrier(familyBorel(n, s, Φ)) ⊆ infGroupElements(Φ, n, s) ∧
+      ∀ G ∈ formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e),
+        ∀ g ∈ adelicGMatrices(E, Φ, n, s),
+        ComplexIntegrable(familyBorel(n, s, Φ), familyHaar(n, s, Φ), realConvIntegrand(E, Φ, n, s, e, G, g))
+proof
+  intro integE
+  refine ⟨?_, ?_⟩
+  . rw tkL3am.familyBorel.carrier
+    exact Subset.reflexive at infGroupElements(Φ, n, s)
+  . intros G hG g hg
+    simp [formSpaceOn] at hG
+    obtain ⟨_, form⟩ := hG
+    obtain ⟨aut, bounded, _⟩ := form
+    obtain ⟨C, hC, bound⟩ := bounded
+    have CR : Real(C) by typecheck
+    exact tkL3am.realConvIntegrand.integrable at E, Φ, n, s, J, x, e, G, g, C
+      with space, aut, bound, hg, integE
+
+-- Defs.lean, the vector space structure of Space.Form and
+-- IsForm.comp_mul_right without the Petersson product: sums, multiples
+-- and right translates by G_f of forms are forms. It does not rest on the
+-- finite volume of Γ\G (quotMeasure.weil_convergence), unlike
+-- formSpace.inner_product, whose closure parts it gives.
+theorem tkL3an.formSpace.closure (E Φ n s J x X ν e F F2 c h : Set)
+  requires space : AdelicSpace(E, Φ, n, s, J, x)
+  requires hF : F ∈ formSpace(E, Φ, n, s, J, x, X, ν, e)
+  requires hF2 : F2 ∈ formSpace(E, Φ, n, s, J, x, X, ν, e)
+  requires hc : c ∈ complexCarrier
+  requires hh : h ∈ gfMatrices(E, n)
+  shows complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)) ∈ formSpace(E, Φ, n, s, J, x, X, ν, e) ∧
+    finRightAct(E, Φ, n, s, h, F) ∈ formSpace(E, Φ, n, s, J, x, X, ν, e)
+proof
+  have same := tkL3an.formSpace.eq_on at E, Φ, n, s, J, x, X, ν, e
+  have hFOn : F ∈ formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e)
+    rw ← same
+    exact hF
+  have hF2On : F2 ∈ formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e)
+    rw ← same
+    exact hF2
+  have integrands := tkL3an.formSpaceOn.haar_integrands at E, Φ, n, s, J, x, e with space
+  have both := tkL3an.formSpaceOn.closure at E, Φ, n, s, J, x, familyBorel(n, s, Φ),
+    familyHaar(n, s, Φ), e, F, F2, c, h with space, hFOn, hF2On, hc, hh, integrands
+  rw same
+  exact both
+
+-- Defs.lean, IsForm.isBoundedMeasurable, IsForm.memLp, the vector space
+-- structure of Space.Form, peterssonCore (the Petersson product is an
+-- inner product on forms), IsForm.comp_mul_right and formRep (G_f acts on
+-- forms by right translation).
+theorem formSpace.inner_product (E Φ n s J x μ D X ν e F F2 c h : Set)
+  requires setting : QuotientSetting(E, Φ, n, s, J, x, μ, D)
+  requires hF : F ∈ formSpace(E, Φ, n, s, J, x, X, ν, e)
+  requires hF2 : F2 ∈ formSpace(E, Φ, n, s, J, x, X, ν, e)
+  requires hc : c ∈ complexCarrier
+  requires hh : h ∈ gfMatrices(E, n)
+  shows ComplexIntegrable(borelSpace(adelicGSpace(E, Φ, n, s)), quotMeasure(E, Φ, n, s, μ, D),
+      complexMulOn(complexConjOn(F, adelicGMatrices(E, Φ, n, s)), F2, adelicGMatrices(E, Φ, n, s))) ∧
+    complexAddOn(F, complexConstMulOn(c, F2, adelicGMatrices(E, Φ, n, s)), adelicGMatrices(E, Φ, n, s)) ∈
+      formSpace(E, Φ, n, s, J, x, X, ν, e) ∧
+    petersson(E, Φ, n, s, μ, D, F2, F) = complexConj(petersson(E, Φ, n, s, μ, D, F, F2)) ∧
+    complexIm(petersson(E, Φ, n, s, μ, D, F, F)) = realZero ∧
+    (0:R) ≤ complexRe(petersson(E, Φ, n, s, μ, D, F, F)) ∧
+    finRightAct(E, Φ, n, s, h, F) ∈ formSpace(E, Φ, n, s, J, x, X, ν, e)
+proof
+  have same := tkL3an.formSpace.eq_on at E, Φ, n, s, J, x, X, ν, e
+  have hFOn : F ∈ formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e)
+    rw ← same
+    exact hF
+  have hF2On : F2 ∈ formSpaceOn(E, Φ, n, s, J, x, familyBorel(n, s, Φ), familyHaar(n, s, Φ), e)
+    rw ← same
+    exact hF2
+  have weil := tkL3am.formSpace.inner_product_weil at E, Φ, n, s, J, x, μ, D, e, F, F2, c, h
+    with setting, hFOn, hF2On, hc, hh
+  rw same
+  exact weil
+
+-- Section: Theta kernels
+-- Defs.lean, ThetaKernel X S T: ω a jointly continuous representation of
+-- G(s) × G(t) on the normed space (X, ‖·‖) by continuous linear maps, θ a
+-- continuous linear functional, with θ(ω(γg, γ′k)φ) = θ(ω(g, k)φ) for
+-- γ ∈ Γ_S, γ′ ∈ Γ_T.
+def jointAction (E Φ n s m t V ω : Set) : Set :=
+  { (pv, ω(fst(pv))(snd(pv))) | pv ∈ (adelicGMatrices(E, Φ, n, s) × adelicGMatrices(E, Φ, m, t)) ×
+      Module.carrier(V) }
+
+def thetaSourceSpace (E Φ n s m t Y : Set) : Set :=
+  productSpace(productSpace(adelicGSpace(E, Φ, n, s), adelicGSpace(E, Φ, m, t)), Y)
+
+predicate IsThetaKernel (E Φ n s J x m t J2 x2 V Y ω θ : Set) :=
+  GroupRep(productGroup(adelicGGroup(E, Φ, n, s), adelicGGroup(E, Φ, m, t)), complexRing, V, ω) ∧
+  LinearMap(θ, V, complexRing, selfModule(complexRing)) ∧
+  (θ : Y ⇒ complexSpace) ∧
+  (∀ p ∈ adelicGMatrices(E, Φ, n, s) × adelicGMatrices(E, Φ, m, t), (ω(p) : Y ⇒ Y)) ∧
+  (jointAction(E, Φ, n, s, m, t, V, ω) : thetaSourceSpace(E, Φ, n, s, m, t, Y) ⇒ Y) ∧
+  (∀ γ ∈ ratPoints(E, Φ, n, J, x), ∀ γ2 ∈ ratPoints(E, Φ, m, J2, x2),
+    ∀ g ∈ adelicGMatrices(E, Φ, n, s), ∀ k ∈ adelicGMatrices(E, Φ, m, t), ∀ φ ∈ Module.carrier(V),
+      θ(ω((matMul(cmAdeleRing(E, Φ), n, n, n, γ, g), matMul(cmAdeleRing(E, Φ), m, m, m, γ2, k)))(φ)) =
+        θ(ω((g, k))(φ)))
+
+end ReductionDefs

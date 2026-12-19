@@ -1,0 +1,1870 @@
+-- The adelic Heisenberg datum of a CM field with Weil data: the adeles
+-- 𝔸 = ℂ^Φ × 𝔸_f of a CM field E with a CM type Φ, complex conjugation on
+-- them, the standard additive character ψ = ψ_∞ ψ_f, the Weil data
+-- (ȷ, α), the bicharacter β(x, y) = ψ(½ȷ h_s(y, x)) of the standard
+-- hermitian form of signs s on 𝔸ⁿ, the vacuum e (a Gaussian at the
+-- infinite places times ψ_f(½c₀ȷ x_f*x_f) on αÔⁿ), the Haar measure
+-- under which e is a vacuum, and the finite Heisenberg datum on 𝔸_fⁿ with
+-- its semicharacter and finite vacuum.
+-- Source: grh-compact/src/Lib/Weil/Construction/AdelicHeisenberg.lean
+-- (vacuumFn, adelicHeis), Lib/Weil/Construction/FiniteHeisenberg.lean
+-- (stdLattice, psi₀, traceOneAdele, half, semichar, finVac, finHeis).
+-- CM types, the adeles 𝔸 = ℂ^Φ × 𝔸_f, complex conjugation on 𝔸_f and
+-- the additive characters ψ_f, ψ are in GRH.Adelic.Adeles, the signs in
+-- GRH.Adelic.QuotientMeasure. Stated here with what they need from
+-- groups not yet written: Lib/General/NumberTheory/UpsilonValues.lean
+-- (WeilData, traceOne, scaleIdele); their home is GRH.General.* when
+-- that exists. Part of: "Adelic Weil
+-- representation of a unitary group and the invariant theta functional
+-- (known result; see Lib.Weil.DualPair.PairSplitting)."
+-- Of the rest of the group GRH.Weil.Unramified, FiniteVacuum is stated
+-- in GRH.Weil.Projections and FockHarmonicCoeff in GRH.Weil.Fock;
+-- ShearInvariance, RapidSections, HeckeGL and SphericalHecke are not yet
+-- stated.
+-- Encoding. The source's 𝔸 E = (InfinitePlace E → ℂ) × 𝔸f E, read at the
+-- place w through the chosen embedding Φ w, is here functionSpace(Φ, ℂ) ×
+-- 𝔸f(E) with Φ the set of chosen embeddings. Index sets are sets (finite
+-- in use), vectors are functions on them. The Weil data is a record W =
+-- (E, Φ, ȷ, α); the splitting character υ of the source's WeilData is not
+-- part of it (it enters only the Weil multipliers, not the objects here),
+-- and the self-duality of α is stated in the form the source derives and
+-- uses (stdLattice.forall_psi₀_mul_eq_one_iff).
+-- Part of the GRH blueprint (layer 4, Lib/Weil, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Weil.Unramified
+import GRH.Weil.Construction
+import GRH.Adelic.QuotientMeasure
+import GRH.General.Topology.CoordinateGroup
+
+section Unramified
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Notation
+-- The inverse of a nonzero element of a field K (the unique b with ab = 1)
+-- and 2 = 1 + 1 in K.
+def fieldInv (K a : Set) : Set :=
+  ⋃({ b ∈ Ring.carrier(K) | call2(Ring.mul(K), a, b) = Ring.one(K) })
+def fieldTwo (K : Set) : Set := call2(Ring.add(K), Ring.one(K), Ring.one(K))
+
+-- ζ is a primitive k-th root of unity in K (IsPrimitiveRoot ζ k).
+predicate PrimitiveRootOf (K ζ : Set, k : Nat) :=
+  Ring.pow(K, ζ, k) = Ring.one(K) ∧
+  (∀ l ∈ ℕ, 0 < l → l < k → Ring.pow(K, ζ, l) ≠ Ring.one(K))
+
+-- Section: Weil data
+-- UpsilonValues.lean, WeilData E: the record of the field E, the CM type
+-- Φ, ȷ ∈ E and the finite idele α.
+structure WeilDatum
+  | field cmType j alpha : Set
+
+-- c₀ = (1 − ȷ⁻¹)/2 (UpsilonValues.lean, WeilData.traceOne), in E.
+def traceOne (W : Set) : Set :=
+  call2(Ring.mul(WeilDatum.field(W)),
+    Ring.sub(WeilDatum.field(W), Ring.one(WeilDatum.field(W)),
+      fieldInv(WeilDatum.field(W), WeilDatum.j(W))),
+    fieldInv(WeilDatum.field(W), fieldTwo(WeilDatum.field(W))))
+
+-- FiniteHeisenberg.lean, psi₀: u ↦ ψ_f(ȷαᾱu).
+def psiZero (W u : Set) : Set :=
+  finChar(WeilDatum.field(W), finMul(WeilDatum.field(W),
+    finMul(WeilDatum.field(W), finMul(WeilDatum.field(W),
+      finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)),
+      finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u))
+
+-- UpsilonValues.lean, WeilData (with StablyUnram): E contains a primitive
+-- 5040-th root of unity; ȷ̄ = −ȷ with im σ(ȷ) > 0 for σ ∈ Φ; c₀ is an
+-- algebraic integer; α is a finite idele making Ô self-dual for
+-- ψ_f(ȷαᾱ ·) (the source states this through valuations and the
+-- different, self_dual, and derives this form). The splitting character
+-- υ is omitted (see the module header).
+predicate IsWeilDatum (W : Set) :=
+  WeilDatum.Data(W) ∧ CMType(WeilDatum.field(W), WeilDatum.cmType(W)) ∧
+  (∃ ζ ∈ Ring.carrier(WeilDatum.field(W)), PrimitiveRootOf(WeilDatum.field(W), ζ, 5040)) ∧
+  WeilDatum.j(W) ∈ Ring.carrier(WeilDatum.field(W)) ∧
+  cmConjugation(WeilDatum.field(W))(WeilDatum.j(W)) =
+    apply(Ring.neg(WeilDatum.field(W)), WeilDatum.j(W)) ∧
+  (∀ σ ∈ WeilDatum.cmType(W), realZero < complexIm(σ(WeilDatum.j(W)))) ∧
+  traceOne(W) ∈ ringOfIntegers(WeilDatum.field(W)) ∧
+  WeilDatum.alpha(W) ∈ ringUnits(finiteAdeleRing(WeilDatum.field(W))) ∧
+  (∀ z ∈ finAdeles(WeilDatum.field(W)),
+    (∀ u ∈ finInt(WeilDatum.field(W)),
+      psiZero(W, finMul(WeilDatum.field(W), z, u)) = complexOne) ↔
+    z ∈ finInt(WeilDatum.field(W)))
+
+-- Section: Adelic vectors
+-- The adelic n-space 𝔸ⁿ: its additive group (in a group record), its
+-- product topology, and the finite adelic n-space 𝔸_fⁿ.
+def adelicVectors (W n : Set) : Set :=
+  functionSpace(n, cmAdeles(WeilDatum.field(W), WeilDatum.cmType(W)))
+
+def adelicVectorModule (W n : Set) : Set :=
+  coordinateModule(cmAdeleRing(WeilDatum.field(W), WeilDatum.cmType(W)), n)
+
+def adelicVectorGroup (W n : Set) : Set := Module.additive(adelicVectorModule(W, n))
+
+def constantSpaces (n X : Set) : Set := { (i, X) | i ∈ n }
+
+def adelicVectorSpace (W n : Set) : Set :=
+  piSpace(n, constantSpaces(n, cmAdeleSpace(WeilDatum.field(W), WeilDatum.cmType(W))))
+
+def finVectors (W n : Set) : Set := functionSpace(n, finAdeles(WeilDatum.field(W)))
+
+def finVectorModule (W n : Set) : Set :=
+  coordinateModule(finiteAdeleRing(WeilDatum.field(W)), n)
+
+def finVectorGroup (W n : Set) : Set := Module.additive(finVectorModule(W, n))
+
+def finVectorSpace (W n : Set) : Set :=
+  piSpace(n, constantSpaces(n, finiteAdeleSpace(WeilDatum.field(W))))
+
+-- FiniteHeisenberg.lean, stdLattice E ι: the lattice Ôⁿ in 𝔸_fⁿ.
+def stdLattice (W n : Set) : Set :=
+  { x ∈ finVectors(W, n) | ∀ i ∈ n, x(i) ∈ finInt(WeilDatum.field(W)) }
+
+-- Section: The adelic Heisenberg datum
+-- The finite adele ȷ/2 ȳ_i x_i s_i summed (the finite part of
+-- toAdele(ȷ/2) · y* stdForm(s) x; stdForm is 1 at the finite places).
+def finHermTerms (W n x y : Set) : Set :=
+  { (i, finMul(WeilDatum.field(W), finStar(WeilDatum.field(W))(snd(y(i))), snd(x(i)))) |
+    i ∈ n }
+
+def finHermSum (W n x y : Set) : Set :=
+  groupFiniteSum(Ring.additive(finiteAdeleRing(WeilDatum.field(W))), n,
+    finHermTerms(W, n, x, y))
+
+-- The infinite component at σ: σ(ȷ/2) Σ_i s_i conj(y_iσ) x_iσ.
+def infHermTerms (W n s x y σ : Set) : Set :=
+  { (i, ℂ[s(i) * (complexConj(fst(y(i))(σ)) * fst(x(i))(σ))]) | i ∈ n }
+
+def infHermComponent (W n s x y : Set) : Set :=
+  { (σ, ℂ[complexDiv(σ(WeilDatum.j(W)), ℂ[2]) *
+      groupFiniteSum(complexAdditiveGroup, n, infHermTerms(W, n, s, x, y, σ))]) |
+    σ ∈ WeilDatum.cmType(W) }
+
+-- The adele toAdele(ȷ/2) · y* stdForm(s) x.
+def halfHerm (W n s x y : Set) : Set :=
+  (infHermComponent(W, n, s, x, y),
+    finMul(WeilDatum.field(W),
+      finOf(WeilDatum.field(W), call2(Ring.mul(WeilDatum.field(W)), WeilDatum.j(W),
+        fieldInv(WeilDatum.field(W), fieldTwo(WeilDatum.field(W))))),
+      finHermSum(W, n, x, y)))
+
+-- AdelicHeisenberg.lean, adelicHeis E s: β(x, y) = ψ(½ȷ h_s(y, x)) on 𝔸ⁿ,
+-- h_s the standard hermitian form of signs s (diag(s) at the infinite
+-- places, 1 at the finite places).
+def adelicBeta (W n s : Set) : Set :=
+  { (p, adeleChar(WeilDatum.field(W), WeilDatum.cmType(W),
+      halfHerm(W, n, s, fst(p), snd(p)))) | p ∈ adelicVectors(W, n) × adelicVectors(W, n) }
+
+-- AdelicHeisenberg.lean, vacuumFn: e(x) = exp(−π Σ_i Σ_σ im σ(ȷ) |x_iσ|²)
+-- times ψ_f(½c₀ȷ Σ_i x̄_if x_if) if α⁻¹ x_if ∈ Ô for every i, and 0
+-- otherwise.
+def weilGaussTerms (W n x : Set) : Set :=
+  { (q, R[complexIm(snd(q)(WeilDatum.j(W))) *
+      (complexAbs(fst(x(fst(q)))(snd(q))) * complexAbs(fst(x(fst(q)))(snd(q))))]) |
+    q ∈ n × WeilDatum.cmType(W) }
+
+def finNormTerms (W n x : Set) : Set :=
+  { (i, finMul(WeilDatum.field(W), finStar(WeilDatum.field(W))(snd(x(i))), snd(x(i)))) |
+    i ∈ n }
+
+def vacuumPhase (W n x : Set) : Set :=
+  finChar(WeilDatum.field(W), finMul(WeilDatum.field(W),
+    finOf(WeilDatum.field(W), call2(Ring.mul(WeilDatum.field(W)),
+      call2(Ring.mul(WeilDatum.field(W)), traceOne(W), WeilDatum.j(W)),
+      fieldInv(WeilDatum.field(W), fieldTwo(WeilDatum.field(W))))),
+    groupFiniteSum(Ring.additive(finiteAdeleRing(WeilDatum.field(W))), n,
+      finNormTerms(W, n, x))))
+
+predicate VacuumSupport (W n x : Set) :=
+  ∀ i ∈ n, finMul(WeilDatum.field(W), finInv(WeilDatum.field(W), WeilDatum.alpha(W)),
+    snd(x(i))) ∈ finInt(WeilDatum.field(W))
+
+def vacuumValue (W n x : Set) : Set :=
+  ⋃({ w ∈ complexCarrier |
+    (VacuumSupport(W, n, x) ∧
+      w = ℂ[complexOfReal(realExp(R[-(realPi * realFiniteSum(weilGaussTerms(W, n, x),
+        n × WeilDatum.cmType(W)))])) * vacuumPhase(W, n, x)]) ∨
+    (¬VacuumSupport(W, n, x) ∧ w = complexZero) })
+
+def vacuumFn (W n : Set) : Set := { (x, vacuumValue(W, n, x)) | x ∈ adelicVectors(W, n) }
+
+-- The Haar measure on 𝔸ⁿ under which ∫ |e|² = 1: the source's product of
+-- Lebesgue measure on ℂ^Φ and the Haar measure of 𝔸f(E) of total mass
+-- 2^{r₂}/√|d_E| on Ô (AdditiveCharDefs.lean, volÔ), which is this one by
+-- IsVacuum.integral_norm_sq_eq_one; the normalization names it without a
+-- choice.
+def vacuumMeasure (W n : Set) : Set :=
+  ⋃({ μ ∈ 𝒫(borelSigma(adelicVectorSpace(W, n)) × ennreal) |
+    RegularHaarMeasure(adelicVectorGroup(W, n), adelicVectorSpace(W, n), μ) ∧
+    hIntegral(adelicVectorSpace(W, n), μ,
+      vacuumNormSq(adelicVectorGroup(W, n), vacuumFn(W, n))) = complexOne })
+
+-- AdelicHeisenberg.lean, adelicHeis: a Heisenberg datum (β(x, x) = 1 by
+-- stdAddChar_half), and vacuumFn is a vacuum for it under the measure
+-- above (Lib/Weil/MixedModel/AdelicSum.lean, adelicSum.isVacuum, with
+-- the measure characterized by integral_norm_sq_eq_one).
+theorem adelicBeta.heisenberg (W n s : Set)
+  requires weil : IsWeilDatum(W)
+  requires finite : Finite(n)
+  requires signs : SignsOn(n, s)
+  shows HeisenbergDatum(adelicVectorGroup(W, n), adelicVectorSpace(W, n), adelicBeta(W, n, s))
+proof
+  sorry
+
+theorem vacuumFn.vacuum (W n s : Set)
+  requires weil : IsWeilDatum(W)
+  requires finite : Finite(n)
+  requires signs : SignsOn(n, s)
+  shows IsVacuum(adelicVectorGroup(W, n), adelicVectorSpace(W, n), vacuumMeasure(W, n),
+    adelicBeta(W, n, s), vacuumFn(W, n))
+proof
+  sorry
+
+-- Section: ½ in a number field (helpers, pass l4al)
+-- fieldInv(K, a) is the inverse of a nonzero a of a field K.
+theorem l4al.fieldInv.spec (K a : Set)
+  requires field : Field(K)
+  requires member : a ∈ Ring.carrier(K)
+  requires nonzero : a ≠ Ring.zero(K)
+  shows fieldInv(K, a) ∈ Ring.carrier(K) ∧ call2(Ring.mul(K), a, fieldInv(K, a)) = Ring.one(K)
+proof
+  have parts := Field.parts with field
+  have inv := fieldInverse.inverse at Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K),
+    Ring.mul(K), Ring.one(K), a with parts, member, nonzero
+  obtain ⟨_, bIn, left, right⟩ := inv
+  have ringC := IsField.comm_ring with parts
+  have ringR := IsCommRing.ring with ringC
+  have monoid := IsRing.multiplicative with ringR
+  have eq : fieldInv(K, a) = fieldInverse(Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K),
+      Ring.mul(K), Ring.one(K))(a)
+    unfold fieldInv
+    apply union.of_unique
+    . simp [bIn, right]
+    . intros c hc
+      simp at hc
+      obtain ⟨cIn, ac⟩ := hc
+      have ca : call2(Ring.mul(K), c, a) = Ring.one(K)
+        rw (IsCommRing.mul_comm with ringC, cIn, member)
+        exact ac
+      have cInv : IsInverse(Ring.carrier(K), Ring.mul(K), Ring.one(K), a, c) by
+        exact ⟨member, cIn, ca, ac⟩
+      have bInv : IsInverse(Ring.carrier(K), Ring.mul(K), Ring.one(K), a,
+          fieldInverse(Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K), Ring.mul(K),
+            Ring.one(K))(a)) by
+        exact ⟨member, bIn, left, right⟩
+      exact IsInverse.unique with monoid, cInv, bInv
+  rw eq
+  exact ⟨bIn, right⟩
+
+-- 2 = 1 + 1 is a nonzero element of a number field K, and ½ = fieldInv(K, 2)
+-- is its inverse.
+theorem l4al.fieldTwo.half (K : Set)
+  requires numberField : NumberField(K)
+  shows fieldTwo(K) ∈ Ring.carrier(K) ∧ fieldTwo(K) ≠ Ring.zero(K) ∧
+    fieldInv(K, fieldTwo(K)) ∈ Ring.carrier(K) ∧
+    call2(Ring.mul(K), fieldTwo(K), fieldInv(K, fieldTwo(K))) = Ring.one(K)
+proof
+  have nf := numberField
+  obtain ⟨field, charZero, _⟩ := nf
+  have comm := Field.to_comm_ring at K with field
+  have twoIn : fieldTwo(K) ∈ Ring.carrier(K)
+    unfold fieldTwo
+    typecheck
+  have two : natCast(K, 2) = fieldTwo(K)
+    unfold natCast
+    rw [ringNat.succ, ringNat.succ, ringNat.zero]
+    unfold fieldTwo
+    ring
+  have twoN : (2:N) ∈ ℕ by typecheck
+  have twoNe : (2:N) ≠ (0:N) by arith
+  have nonzero := charZero with 2, twoN, twoNe
+  rw two at nonzero
+  obtain ⟨invIn, invEq⟩ := l4al.fieldInv.spec at K, fieldTwo(K) with field, twoIn, nonzero
+  exact ⟨twoIn, nonzero, invIn, invEq⟩
+
+-- An element b with ab = 1 is fieldInv(K, a).
+theorem l4al.fieldInv.eq (K a b : Set)
+  requires field : Field(K)
+  requires member : a ∈ Ring.carrier(K)
+  requires hb : b ∈ Ring.carrier(K)
+  requires product : call2(Ring.mul(K), a, b) = Ring.one(K)
+  shows fieldInv(K, a) = b
+proof
+  have parts := Field.parts with field
+  have ringC := IsField.comm_ring with parts
+  have ringR := IsCommRing.ring with ringC
+  have monoid := IsRing.multiplicative with ringR
+  have inverse : ∀ c ∈ Ring.carrier(K), call2(Ring.mul(K), a, c) = Ring.one(K) →
+      IsInverse(Ring.carrier(K), Ring.mul(K), Ring.one(K), a, c)
+    intros c cIn ac
+    have ca : call2(Ring.mul(K), c, a) = Ring.one(K)
+      rw (IsCommRing.mul_comm with ringC, cIn, member)
+      exact ac
+    exact ⟨member, cIn, ca, ac⟩
+  have bInv := inverse with b, hb, product
+  unfold fieldInv
+  apply union.of_unique
+  . simp [hb, product]
+  . intros c hc
+    simp at hc
+    obtain ⟨cIn, ac⟩ := hc
+    have cInv := inverse with c, cIn, ac
+    exact IsInverse.unique with monoid, cInv, bInv
+
+-- A ring automorphism σ of a number field K fixes ½.
+theorem l4al.fieldTwo.half_fixed (K σ : Set)
+  requires numberField : NumberField(K)
+  requires auto : RingHom(σ, K, K)
+  shows σ(fieldInv(K, fieldTwo(K))) = fieldInv(K, fieldTwo(K))
+proof
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨twoIn, _, halfIn, halfEq⟩ := l4al.fieldTwo.half at K with numberField
+  have autoCopy := auto
+  obtain ⟨_, _, σFn, _, one, _, add, mul⟩ := autoCopy
+  have oneIn : Ring.one(K) ∈ Ring.carrier(K) by typecheck
+  have σTwo : σ(fieldTwo(K)) = fieldTwo(K)
+    unfold fieldTwo
+    rw (add with Ring.one(K), oneIn, Ring.one(K), oneIn)
+    rw one
+  have image := FunctionBetween.apply_closed with σFn, halfIn
+  have prod : call2(Ring.mul(K), fieldTwo(K), σ(fieldInv(K, fieldTwo(K)))) = Ring.one(K)
+    have m := mul with fieldTwo(K), twoIn, fieldInv(K, fieldTwo(K)), halfIn
+    rw [halfEq, one, σTwo] at m
+    symm
+    exact m
+  have e := l4al.fieldInv.eq at K, fieldTwo(K), σ(fieldInv(K, fieldTwo(K))) with field, twoIn, image, prod
+  symm
+  exact e
+
+-- Section: The finite Heisenberg datum
+-- FiniteHeisenberg.lean, traceOneAdele and half: c₀ and ½ in 𝔸f(E).
+def traceOneAdele (W : Set) : Set := finOf(WeilDatum.field(W), traceOne(W))
+
+def halfAdele (W : Set) : Set :=
+  finOf(WeilDatum.field(W), fieldInv(WeilDatum.field(W), fieldTwo(WeilDatum.field(W))))
+
+-- x*y = Σ_i x̄_i y_i on 𝔸_fⁿ.
+def finDotTerms (W n x y : Set) : Set :=
+  { (i, finMul(WeilDatum.field(W), finStar(WeilDatum.field(W))(x(i)), y(i))) | i ∈ n }
+
+def finDot (W n x y : Set) : Set :=
+  groupFiniteSum(Ring.additive(finiteAdeleRing(WeilDatum.field(W))), n,
+    finDotTerms(W, n, x, y))
+
+-- A finite sum of elements of a subring S of a commutative ring K lies in
+-- S (helper, pass l4al).
+theorem l4al.groupFiniteSum.subring_mem (K S F f : Set)
+  requires commutative : CommRing(K)
+  requires subring : Subring(K, S)
+  requires finite : Finite(F)
+  requires values : ∀ i ∈ F, f(i) ∈ S
+  shows groupFiniteSum(Ring.additive(K), F, f) ∈ S
+proof
+  have ring := commutative.left
+  have abelian := Ring.additive.abelian_group at K with ring
+  have subCopy := subring
+  obtain ⟨sub, zeroS, _, _, addS, _⟩ := subCopy
+  induction finite with H a
+  | empty =>
+    have e := groupFiniteSum.empty at Ring.additive(K), f with abelian
+    rw [e, Ring.additive.one]
+    exact zeroS
+  | insert using ih =>
+    have valuesH : ∀ i ∈ H, f(i) ∈ Group.carrier(Ring.additive(K))
+      intros i hi
+      rw Ring.additive.carrier
+      exact sub with f(i), (values with i, (HSubset with i, hi))
+    have fa := values with a, aMember
+    have fa2 : f(a) ∈ Group.carrier(Ring.additive(K))
+      rw Ring.additive.carrier
+      exact sub with f(a), fa
+    have step := groupFiniteSum.insert at Ring.additive(K), H, a, f
+      with abelian, HFinite, valuesH, fa2, aFresh
+    rw [step, Ring.additive.mul]
+    exact addS with groupFiniteSum(Ring.additive(K), H, f), ih, f(a), fa
+
+-- A term of x*y (helper, pass l4al).
+theorem l4al.finDotTerms.apply (W n x y i : Set)
+  requires hi : i ∈ n
+  shows finDotTerms(W, n, x, y)(i) = finMul(WeilDatum.field(W), finStar(WeilDatum.field(W))(x(i)), y(i))
+proof
+  have shape : ∀ p0 ∈ finDotTerms(W, n, x, y), ∃ a0 ∈ n, ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [finDotTerms] at hp
+    obtain ⟨w0, wIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨w0, wIn, finMul(WeilDatum.field(W), finStar(WeilDatum.field(W))(x(w0)), y(w0)), rfl⟩
+  have total : ∀ a0 ∈ n, ∃ b0, (a0, b0) ∈ finDotTerms(W, n, x, y)
+    intros a0 aIn
+    witness finMul(WeilDatum.field(W), finStar(WeilDatum.field(W))(x(a0)), y(a0))
+    simp [finDotTerms, aIn]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ finDotTerms(W, n, x, y) →
+      (a0, c0) ∈ finDotTerms(W, n, x, y) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [finDotTerms] at ab
+    simp [finDotTerms] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (i, finMul(WeilDatum.field(W), finStar(WeilDatum.field(W))(x(i)), y(i))) ∈ finDotTerms(W, n, x, y)
+    simp [finDotTerms, hi]
+  exact tkF.graph.apply with shape, total, functional, hi, mapped
+
+-- FiniteHeisenberg.lean, semichar: sc(x) = ψ₀(½c₀ x*x).
+def semichar (W n x : Set) : Set :=
+  psiZero(W, finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), traceOneAdele(W),
+    halfAdele(W)), finDot(W, n, x, x)))
+
+-- FiniteHeisenberg.lean, finVac: sc(x) on Ôⁿ and 0 off it.
+def finVacValue (W n x : Set) : Set :=
+  ⋃({ w ∈ complexCarrier | (x ∈ stdLattice(W, n) ∧ w = semichar(W, n, x)) ∨
+    (x ∉ stdLattice(W, n) ∧ w = complexZero) })
+
+def finVac (W n : Set) : Set := { (x, finVacValue(W, n, x)) | x ∈ finVectors(W, n) }
+
+-- FiniteHeisenberg.lean, finHeis: β_f(x, y) = ψ₀(½ y*x) on 𝔸_fⁿ.
+def finBeta (W n : Set) : Set :=
+  { (p, psiZero(W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(p), fst(p))))) |
+    p ∈ finVectors(W, n) × finVectors(W, n) }
+
+-- |ψ_f(x)| = 1 (AdditiveCharDefs.lean, ψf of modulus one; moved here from
+-- GRH.Weil.Unramified.VacuumBasic in pass l4am).
+theorem l4al.finChar.abs (E Φ x : Set)
+  requires cmType : CMType(E, Φ)
+  requires hx : x ∈ finAdeles(E)
+  shows complexAbs(finChar(E, x)) = realOne
+proof
+  have cm := cmType
+  obtain ⟨numberField, _⟩ := cm
+  obtain ⟨a, ha, close⟩ := finAdele.exists_sub_mem_int at E, x with numberField, hx
+  rw (tkL3ak.finChar.eq at E, Φ, x, a with cmType, hx, ha, close)
+  obtain ⟨trEq, trQ⟩ := tkL3ak.traceReal.eq_fieldTrace at E, a with numberField, ha
+  have rf := realRing.field
+  have rz := realRing.char_zero
+  have rh := ratCastMap.ring_hom at realRing with rf, rz
+  obtain ⟨_, _, rFn, _⟩ := rh
+  have rCar : Ring.carrier(realRing) = ℝ by simp [realRing, Ring.mk.carrier]
+  have cQ : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+  have trQ2 : fieldTrace(E, a) ∈ Ring.carrier(rationalRing)
+    rw cQ
+    exact trQ
+  have v := FunctionBetween.apply_closed with rFn, trQ2
+  rw [rCar, ← trEq] at v
+  have vR : Real(traceReal(E, a)) by exact v
+  have pR : R[2 * realPi * traceReal(E, a)] ∈ ℝ by typecheck
+  have pReal : Real(R[2 * realPi * traceReal(E, a)]) by exact pR
+  unfold circleExp
+  exact complexExp.abs_i_mul at R[2 * realPi * traceReal(E, a)]
+
+-- FiniteHeisenberg.lean, stdLattice.norm_psi₀ and continuous_psi₀.
+theorem psiZero.abs (W u : Set)
+  requires weil : IsWeilDatum(W)
+  requires hu : u ∈ finAdeles(WeilDatum.field(W))
+  shows complexAbs(psiZero(W, u)) = realOne
+proof
+  have wc := weil
+  obtain ⟨_, cm, _, jIn, _, _, _, alphaUnit, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨embHom, _⟩ := finiteAdeleEmbedding.ring_hom at WeilDatum.field(W) with field, numberField
+  have alphaCopy := alphaUnit
+  simp [ringUnits] at alphaCopy
+  obtain ⟨alphaIn, _⟩ := alphaCopy
+  have alphaF : WeilDatum.alpha(W) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    exact alphaIn
+  obtain ⟨starHom, _⟩ := finStar.ring_hom at WeilDatum.field(W), WeilDatum.alpha(W) with cmField, alphaF
+  obtain ⟨_, _, starFn, _⟩ := starHom
+  have aS := FunctionBetween.apply_closed with starFn, alphaIn
+  have jA := RingHom.map_mem at finiteAdeleEmbedding(WeilDatum.field(W)), WeilDatum.field(W), finiteAdeleRing(WeilDatum.field(W)), WeilDatum.j(W) with embHom, jIn
+  have jA2 : finOf(WeilDatum.field(W), WeilDatum.j(W)) ∈ Ring.carrier(finiteAdeleRing(WeilDatum.field(W)))
+    unfold finOf
+    exact jA
+  have uA := hu
+  unfold finAdeles at uA
+  have kuF : finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    unfold finMul
+    typecheck
+  have e : psiZero(W, u) = finChar(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u)) by
+    unfold psiZero
+    rfl
+  rw e
+  exact l4al.finChar.abs at WeilDatum.field(W), WeilDatum.cmType(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u) with cm, kuF
+
+-- FiniteHeisenberg.lean, stdLattice.psi₀_eq_one_of_mem: ψ₀ is 1 on Ô.
+theorem psiZero.of_integral (W o : Set)
+  requires weil : IsWeilDatum(W)
+  requires ho : o ∈ finInt(WeilDatum.field(W))
+  shows psiZero(W, o) = complexOne
+proof
+  have wc := weil
+  obtain ⟨_, cm, _, _, _, _, _, _, selfDual⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  obtain ⟨subring0, _⟩ := integralFiniteAdeles.open_compact at WeilDatum.field(W) with field, numberField
+  have subCopy := subring0
+  obtain ⟨intSub, _, oneInt0, _⟩ := subCopy
+  have oI := ho
+  unfold finInt at oI
+  have oA := intSub with o, oI
+  have oneF : Ring.one(finiteAdeleRing(WeilDatum.field(W))) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    typecheck
+  have oneInt : Ring.one(finiteAdeleRing(WeilDatum.field(W))) ∈ finInt(WeilDatum.field(W))
+    unfold finInt
+    exact oneInt0
+  have dual := (selfDual with Ring.one(finiteAdeleRing(WeilDatum.field(W))), oneF).backward with oneInt
+  have po := dual with o, ho
+  have one_o : finMul(WeilDatum.field(W), Ring.one(finiteAdeleRing(WeilDatum.field(W))), o) = o
+    unfold finMul
+    ring
+  rw one_o at po
+  exact po
+
+-- FiniteHeisenberg.lean, stdLattice.traceOneAdele_mem and
+-- traceOneAdele_add_star: c₀ ∈ Ô and c₀ + c̄₀ = 1.
+theorem traceOneAdele.integral (W : Set)
+  requires weil : IsWeilDatum(W)
+  shows traceOneAdele(W) ∈ finInt(WeilDatum.field(W)) ∧
+    finAdd(WeilDatum.field(W), traceOneAdele(W),
+      finStar(WeilDatum.field(W))(traceOneAdele(W))) = finOne(WeilDatum.field(W))
+proof
+  have wc := weil
+  obtain ⟨_, cm, _, jIn, jConj, imPos, c0Int, _, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, phiSub, cover, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  have commE := Field.to_comm_ring at WeilDatum.field(W) with field
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  obtain ⟨embHom, _⟩ := finiteAdeleEmbedding.ring_hom at WeilDatum.field(W) with field, numberField
+  have subO := ringOfIntegers.subring at WeilDatum.field(W) with field, numberField
+  have oSub := subO.left
+  have t0 := oSub with traceOne(W), c0Int
+  have cInt0 := (finiteAdeleEmbedding.integral_iff at WeilDatum.field(W), traceOne(W) with field, numberField).backward
+    with c0Int
+  have part1 : traceOneAdele(W) ∈ finInt(WeilDatum.field(W))
+    unfold traceOneAdele
+    unfold finOf
+    unfold finInt
+    exact cInt0
+  refine ⟨part1, ?_⟩
+  -- ȷ ≠ 0, as im σ(ȷ) > 0 for some σ ∈ Φ
+  obtain ⟨τ, hτ⟩ := tkF.complexEmbeddings.nonempty at WeilDatum.field(W) with field, numberField
+  have someσ : ∃ σ ∈ WeilDatum.cmType(W), σ ∈ complexEmbeddings(WeilDatum.field(W))
+    cases (cover with τ, hτ) with inΦ | conjIn
+    . exact ⟨τ, inΦ, hτ⟩
+    . exact ⟨conjugateEmbedding(WeilDatum.field(W), τ), conjIn, (tkF.conjugateEmbedding.mem at WeilDatum.field(W), τ with commE, hτ)⟩
+  obtain ⟨σ, σΦ, σEmb⟩ := someσ
+  have jNz : WeilDatum.j(W) ≠ Ring.zero(WeilDatum.field(W))
+    intro jz
+    have pos := imPos with σ, σΦ
+    rw jz at pos
+    have embC := σEmb
+    unfold complexEmbeddings at embC
+    obtain ⟨_, σHom⟩ := embC
+    have z := RingHom.map_zero with σHom
+    rw [z, complexRing.zeroOf] at pos
+    have imZero : complexIm(ℂ[0]) = R[0]
+      rw ← complexOfReal.zero
+      exact complexOfReal.im
+    rw imZero at pos
+    linarith
+  -- ȷ⁻¹ and ½
+  obtain ⟨invIn, jInv⟩ := l4al.fieldInv.spec at WeilDatum.field(W), WeilDatum.j(W) with field, jIn, jNz
+  obtain ⟨twoIn, _, halfIn, halfEq⟩ := l4al.fieldTwo.half at WeilDatum.field(W) with numberField
+  have auto := cmConjugation.automorphism at WeilDatum.field(W) with field, cmField
+  simp [fieldAutomorphisms] at auto
+  obtain ⟨_, iso⟩ := auto
+  obtain ⟨conjHom, _⟩ := iso
+  have halfFixed := l4al.fieldTwo.half_fixed at WeilDatum.field(W), cmConjugation(WeilDatum.field(W)) with numberField, conjHom
+  have conjCopy := conjHom
+  obtain ⟨_, _, conjFn, _, conjOne, conjNeg, conjAdd, conjMul⟩ := conjCopy
+  -- conj(ȷ⁻¹) = −ȷ⁻¹
+  have negJ : apply(Ring.neg(WeilDatum.field(W)), WeilDatum.j(W)) ∈ Ring.carrier(WeilDatum.field(W)) by typecheck
+  have negInv : apply(Ring.neg(WeilDatum.field(W)), fieldInv(WeilDatum.field(W), WeilDatum.j(W))) ∈ Ring.carrier(WeilDatum.field(W)) by typecheck
+  have prodNeg : call2(Ring.mul(WeilDatum.field(W)), apply(Ring.neg(WeilDatum.field(W)), WeilDatum.j(W)), apply(Ring.neg(WeilDatum.field(W)), fieldInv(WeilDatum.field(W), WeilDatum.j(W)))) = Ring.one(WeilDatum.field(W))
+    have e : call2(Ring.mul(WeilDatum.field(W)), apply(Ring.neg(WeilDatum.field(W)), WeilDatum.j(W)), apply(Ring.neg(WeilDatum.field(W)), fieldInv(WeilDatum.field(W), WeilDatum.j(W)))) =
+        call2(Ring.mul(WeilDatum.field(W)), WeilDatum.j(W), fieldInv(WeilDatum.field(W), WeilDatum.j(W))) by ring
+    rw e
+    exact jInv
+  have invNeg := l4al.fieldInv.eq at WeilDatum.field(W), apply(Ring.neg(WeilDatum.field(W)), WeilDatum.j(W)), apply(Ring.neg(WeilDatum.field(W)), fieldInv(WeilDatum.field(W), WeilDatum.j(W)))
+    with field, negJ, negInv, prodNeg
+  have cInv := FunctionBetween.apply_closed with conjFn, invIn
+  have prodConj : call2(Ring.mul(WeilDatum.field(W)), apply(Ring.neg(WeilDatum.field(W)), WeilDatum.j(W)), cmConjugation(WeilDatum.field(W))(fieldInv(WeilDatum.field(W), WeilDatum.j(W)))) = Ring.one(WeilDatum.field(W))
+    rw ← jConj
+    rw ← (conjMul with WeilDatum.j(W), jIn, fieldInv(WeilDatum.field(W), WeilDatum.j(W)), invIn)
+    rw jInv
+    exact conjOne
+  have invConj := l4al.fieldInv.eq at WeilDatum.field(W), apply(Ring.neg(WeilDatum.field(W)), WeilDatum.j(W)), cmConjugation(WeilDatum.field(W))(fieldInv(WeilDatum.field(W), WeilDatum.j(W)))
+    with field, negJ, cInv, prodConj
+  rw invNeg at invConj
+  -- conj(c₀) = (1 + ȷ⁻¹)/2, so c₀ + c̄₀ = 2·½ = 1
+  have oneIn : Ring.one(WeilDatum.field(W)) ∈ Ring.carrier(WeilDatum.field(W)) by typecheck
+  have subIn : Ring.sub(WeilDatum.field(W), Ring.one(WeilDatum.field(W)), fieldInv(WeilDatum.field(W), WeilDatum.j(W))) ∈ Ring.carrier(WeilDatum.field(W)) by typecheck
+  have conjC : cmConjugation(WeilDatum.field(W))(traceOne(W)) = call2(Ring.mul(WeilDatum.field(W)), call2(Ring.add(WeilDatum.field(W)), Ring.one(WeilDatum.field(W)), fieldInv(WeilDatum.field(W), WeilDatum.j(W))), fieldInv(WeilDatum.field(W), fieldTwo(WeilDatum.field(W))))
+    unfold traceOne
+    rw (conjMul with Ring.sub(WeilDatum.field(W), Ring.one(WeilDatum.field(W)), fieldInv(WeilDatum.field(W), WeilDatum.j(W))), subIn, fieldInv(WeilDatum.field(W), fieldTwo(WeilDatum.field(W))), halfIn)
+    rw halfFixed
+    have sub : Ring.sub(WeilDatum.field(W), Ring.one(WeilDatum.field(W)), fieldInv(WeilDatum.field(W), WeilDatum.j(W))) =
+        call2(Ring.add(WeilDatum.field(W)), Ring.one(WeilDatum.field(W)), apply(Ring.neg(WeilDatum.field(W)), fieldInv(WeilDatum.field(W), WeilDatum.j(W)))) by ring
+    rw sub
+    rw (conjAdd with Ring.one(WeilDatum.field(W)), oneIn, apply(Ring.neg(WeilDatum.field(W)), fieldInv(WeilDatum.field(W), WeilDatum.j(W))), negInv)
+    rw [conjOne, (conjNeg with fieldInv(WeilDatum.field(W), WeilDatum.j(W)), invIn), ← invConj]
+    ring
+  have sumE : call2(Ring.add(WeilDatum.field(W)), traceOne(W), cmConjugation(WeilDatum.field(W))(traceOne(W))) = Ring.one(WeilDatum.field(W))
+    rw conjC
+    unfold traceOne
+    have e : call2(Ring.add(WeilDatum.field(W)), call2(Ring.mul(WeilDatum.field(W)), Ring.sub(WeilDatum.field(W), Ring.one(WeilDatum.field(W)), fieldInv(WeilDatum.field(W), WeilDatum.j(W))), fieldInv(WeilDatum.field(W), fieldTwo(WeilDatum.field(W)))),
+        call2(Ring.mul(WeilDatum.field(W)), call2(Ring.add(WeilDatum.field(W)), Ring.one(WeilDatum.field(W)), fieldInv(WeilDatum.field(W), WeilDatum.j(W))), fieldInv(WeilDatum.field(W), fieldTwo(WeilDatum.field(W))))) =
+        call2(Ring.mul(WeilDatum.field(W)), call2(Ring.add(WeilDatum.field(W)), Ring.one(WeilDatum.field(W)), Ring.one(WeilDatum.field(W))),
+          fieldInv(WeilDatum.field(W), fieldTwo(WeilDatum.field(W)))) by ring
+    have tw : call2(Ring.add(WeilDatum.field(W)), Ring.one(WeilDatum.field(W)), Ring.one(WeilDatum.field(W))) = fieldTwo(WeilDatum.field(W)) by
+      unfold fieldTwo
+      rfl
+    rw tw at e
+    rw e
+    exact halfEq
+  obtain ⟨_, starLaw⟩ := finStar.selected at WeilDatum.field(W) with cmField
+  obtain ⟨_, starOf⟩ := starLaw
+  obtain ⟨_, _, _, _, embOne, _, embAdd, _⟩ := embHom
+  have cT := FunctionBetween.apply_closed with conjFn, t0
+  unfold traceOneAdele
+  rw (starOf with traceOne(W), t0)
+  unfold finAdd
+  unfold finOf
+  unfold finOne
+  rw ← (embAdd with traceOne(W), t0, cmConjugation(WeilDatum.field(W))(traceOne(W)), cT)
+  rw sumE
+  exact embOne
+
+-- The semicharacter has modulus one (semichar_ne_zero).
+theorem semichar.abs (W n x : Set)
+  requires weil : IsWeilDatum(W)
+  requires finite : Finite(n)
+  requires hx : x ∈ finVectors(W, n)
+  shows complexAbs(semichar(W, n, x)) = realOne
+proof
+  have wc := weil
+  obtain ⟨_, cm, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  have ringA := commA.left
+  have abelianA := Ring.additive.abelian_group at finiteAdeleRing(WeilDatum.field(W)) with ringA
+  obtain ⟨embHom, _⟩ := finiteAdeleEmbedding.ring_hom at WeilDatum.field(W) with field, numberField
+  obtain ⟨subring0, _⟩ := integralFiniteAdeles.open_compact at WeilDatum.field(W) with field, numberField
+  have subCopy := subring0
+  obtain ⟨intSub, _⟩ := subCopy
+  have zeroF : Ring.zero(finiteAdeleRing(WeilDatum.field(W))) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    typecheck
+  obtain ⟨starHom, _⟩ := finStar.ring_hom at WeilDatum.field(W), Ring.zero(finiteAdeleRing(WeilDatum.field(W))) with cmField, zeroF
+  have starCopy := starHom
+  obtain ⟨_, _, starFn, _⟩ := starCopy
+  have xF := hx
+  unfold finVectors at xF
+  have values : ∀ i ∈ n, finDotTerms(W, n, x, x)(i) ∈ Group.carrier(Ring.additive(finiteAdeleRing(WeilDatum.field(W))))
+    intros i hi
+    rw (l4al.finDotTerms.apply at W, n, x, x, i with hi)
+    have xi := functionSpace.apply_mem with xF, hi
+    unfold finAdeles at xi
+    have xs := FunctionBetween.apply_closed with starFn, xi
+    rw Ring.additive.carrier
+    unfold finMul
+    typecheck
+  have m := groupFiniteSum.member at Ring.additive(finiteAdeleRing(WeilDatum.field(W))), n, finDotTerms(W, n, x, x)
+    with abelianA, finite, values
+  rw Ring.additive.carrier at m
+  have dIn : finDot(W, n, x, x) ∈ Ring.carrier(finiteAdeleRing(WeilDatum.field(W)))
+    unfold finDot
+    exact m
+  obtain ⟨cInt, _⟩ := traceOneAdele.integral at W with weil
+  unfold finInt at cInt
+  have cA := intSub with traceOneAdele(W), cInt
+  obtain ⟨_, _, halfE, _⟩ := l4al.fieldTwo.half at WeilDatum.field(W) with numberField
+  have halfA0 := RingHom.map_mem at finiteAdeleEmbedding(WeilDatum.field(W)), WeilDatum.field(W), finiteAdeleRing(WeilDatum.field(W)),
+    fieldInv(WeilDatum.field(W), fieldTwo(WeilDatum.field(W))) with embHom, halfE
+  have hA : halfAdele(W) ∈ Ring.carrier(finiteAdeleRing(WeilDatum.field(W)))
+    unfold halfAdele
+    unfold finOf
+    exact halfA0
+  have argF : finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), traceOneAdele(W),
+      halfAdele(W)), finDot(W, n, x, x)) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    unfold finMul
+    typecheck
+  unfold semichar
+  exact psiZero.abs at W, finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), traceOneAdele(W),
+    halfAdele(W)), finDot(W, n, x, x)) with weil, argF
+
+-- Section: The finite Heisenberg datum (helpers moved here from
+-- GRH.Weil.Construction.FiniteHeisenberg in pass l4am)
+-- x + y in 𝔸_fⁿ.
+def finVecAdd (W n x y : Set) : Set :=
+  { (i, finAdd(WeilDatum.field(W), x(i), y(i))) | i ∈ n }
+
+-- A coordinate of x + y (helper, pass l4al).
+theorem l4al.finVecAdd.apply (W n x y i : Set)
+  requires hi : i ∈ n
+  shows finVecAdd(W, n, x, y)(i) = finAdd(WeilDatum.field(W), x(i), y(i))
+proof
+  have shape : ∀ p0 ∈ finVecAdd(W, n, x, y), ∃ a0 ∈ n, ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [finVecAdd] at hp
+    obtain ⟨w0, wIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨w0, wIn, finAdd(WeilDatum.field(W), x(w0), y(w0)), rfl⟩
+  have total : ∀ a0 ∈ n, ∃ b0, (a0, b0) ∈ finVecAdd(W, n, x, y)
+    intros a0 aIn
+    witness finAdd(WeilDatum.field(W), x(a0), y(a0))
+    simp [finVecAdd, aIn]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ finVecAdd(W, n, x, y) →
+      (a0, c0) ∈ finVecAdd(W, n, x, y) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [finVecAdd] at ab
+    simp [finVecAdd] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (i, finAdd(WeilDatum.field(W), x(i), y(i))) ∈ finVecAdd(W, n, x, y)
+    simp [finVecAdd, hi]
+  exact tkF.graph.apply with shape, total, functional, hi, mapped
+
+-- β_f at a pair (helper, pass l4al).
+theorem l4al.finBeta.apply (W n q : Set)
+  requires hq : q ∈ finVectors(W, n) × finVectors(W, n)
+  shows finBeta(W, n)(q) = psiZero(W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(q), fst(q))))
+proof
+  have shape : ∀ p0 ∈ finBeta(W, n), ∃ a0 ∈ finVectors(W, n) × finVectors(W, n), ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [finBeta] at hp
+    obtain ⟨w0, wIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨w0, wIn, psiZero(W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(w0), fst(w0)))), rfl⟩
+  have total : ∀ a0 ∈ finVectors(W, n) × finVectors(W, n), ∃ b0, (a0, b0) ∈ finBeta(W, n)
+    intros a0 aIn
+    witness psiZero(W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(a0), fst(a0))))
+    simp [finBeta, aIn]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ finBeta(W, n) →
+      (a0, c0) ∈ finBeta(W, n) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [finBeta] at ab
+    simp [finBeta] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (q, psiZero(W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(q), fst(q))))) ∈ finBeta(W, n)
+    simp [finBeta, hq]
+  exact tkF.graph.apply with shape, total, functional, hq, mapped
+
+-- x*z is additive in x (helper, pass l4al).
+theorem l4al.finDot.add_left (W n x y z : Set)
+  requires weil : IsWeilDatum(W)
+  requires finite : Finite(n)
+  requires hx : x ∈ finVectors(W, n)
+  requires hy : y ∈ finVectors(W, n)
+  requires hz : z ∈ finVectors(W, n)
+  shows finDot(W, n, finVecAdd(W, n, x, y), z) = finAdd(WeilDatum.field(W), finDot(W, n, x, z), finDot(W, n, y, z))
+proof
+  have wc := weil
+  obtain ⟨_, cm, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  have ringA := commA.left
+  have abelianA := Ring.additive.abelian_group at finiteAdeleRing(WeilDatum.field(W)) with ringA
+  unfold finVectors at hx
+  unfold finVectors at hy
+  unfold finVectors at hz
+  have vals : ∀ u ∈ functionSpace(n, finAdeles(WeilDatum.field(W))), ∀ i ∈ n,
+      finDotTerms(W, n, u, z)(i) ∈ Group.carrier(Ring.additive(finiteAdeleRing(WeilDatum.field(W))))
+    intros u hu i hi
+    rw (l4al.finDotTerms.apply at W, n, u, z, i with hi)
+    have ui := functionSpace.apply_mem with hu, hi
+    have zi := functionSpace.apply_mem with hz, hi
+    obtain ⟨starHom, _⟩ := finStar.ring_hom at WeilDatum.field(W), u(i) with cmField, ui
+    obtain ⟨_, _, starFn, _⟩ := starHom
+    unfold finAdeles at ui
+    unfold finAdeles at zi
+    have us := FunctionBetween.apply_closed with starFn, ui
+    rw Ring.additive.carrier
+    unfold finMul
+    typecheck
+  unfold finDot
+  unfold finAdd
+  rw ← Ring.additive.mul
+  apply groupFiniteSum.add with abelianA, finite, (vals with x, hx), (vals with y, hy)
+  intros i hi
+  rw [(l4al.finDotTerms.apply at W, n, finVecAdd(W, n, x, y), z, i with hi),
+    (l4al.finVecAdd.apply at W, n, x, y, i with hi),
+    (l4al.finDotTerms.apply at W, n, x, z, i with hi),
+    (l4al.finDotTerms.apply at W, n, y, z, i with hi), Ring.additive.mul]
+  have xi := functionSpace.apply_mem with hx, hi
+  have yi := functionSpace.apply_mem with hy, hi
+  have zi := functionSpace.apply_mem with hz, hi
+  obtain ⟨starHom, _⟩ := finStar.ring_hom at WeilDatum.field(W), x(i) with cmField, xi
+  have starCopy := starHom
+  obtain ⟨_, _, starFn, _, _, _, sAdd, _⟩ := starCopy
+  unfold finAdeles at xi
+  unfold finAdeles at yi
+  unfold finAdeles at zi
+  have xs := FunctionBetween.apply_closed with starFn, xi
+  have ys := FunctionBetween.apply_closed with starFn, yi
+  unfold finAdd
+  unfold finMul
+  rw (sAdd with x(i), xi, y(i), yi)
+  ring
+
+-- x*z is additive in z (helper, pass l4al).
+theorem l4al.finDot.add_right (W n x y z : Set)
+  requires weil : IsWeilDatum(W)
+  requires finite : Finite(n)
+  requires hx : x ∈ finVectors(W, n)
+  requires hy : y ∈ finVectors(W, n)
+  requires hz : z ∈ finVectors(W, n)
+  shows finDot(W, n, z, finVecAdd(W, n, x, y)) = finAdd(WeilDatum.field(W), finDot(W, n, z, x), finDot(W, n, z, y))
+proof
+  have wc := weil
+  obtain ⟨_, cm, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  have ringA := commA.left
+  have abelianA := Ring.additive.abelian_group at finiteAdeleRing(WeilDatum.field(W)) with ringA
+  unfold finVectors at hx
+  unfold finVectors at hy
+  unfold finVectors at hz
+  have vals : ∀ u ∈ functionSpace(n, finAdeles(WeilDatum.field(W))), ∀ i ∈ n,
+      finDotTerms(W, n, z, u)(i) ∈ Group.carrier(Ring.additive(finiteAdeleRing(WeilDatum.field(W))))
+    intros u hu i hi
+    rw (l4al.finDotTerms.apply at W, n, z, u, i with hi)
+    have ui := functionSpace.apply_mem with hu, hi
+    have zi := functionSpace.apply_mem with hz, hi
+    obtain ⟨starHom, _⟩ := finStar.ring_hom at WeilDatum.field(W), z(i) with cmField, zi
+    obtain ⟨_, _, starFn, _⟩ := starHom
+    unfold finAdeles at ui
+    unfold finAdeles at zi
+    have zs := FunctionBetween.apply_closed with starFn, zi
+    rw Ring.additive.carrier
+    unfold finMul
+    typecheck
+  unfold finDot
+  unfold finAdd
+  rw ← Ring.additive.mul
+  apply groupFiniteSum.add with abelianA, finite, (vals with x, hx), (vals with y, hy)
+  intros i hi
+  rw [(l4al.finDotTerms.apply at W, n, z, finVecAdd(W, n, x, y), i with hi),
+    (l4al.finVecAdd.apply at W, n, x, y, i with hi),
+    (l4al.finDotTerms.apply at W, n, z, x, i with hi),
+    (l4al.finDotTerms.apply at W, n, z, y, i with hi), Ring.additive.mul]
+  have xi := functionSpace.apply_mem with hx, hi
+  have yi := functionSpace.apply_mem with hy, hi
+  have zi := functionSpace.apply_mem with hz, hi
+  obtain ⟨starHom, _⟩ := finStar.ring_hom at WeilDatum.field(W), z(i) with cmField, zi
+  obtain ⟨_, _, starFn, _⟩ := starHom
+  unfold finAdeles at xi
+  unfold finAdeles at yi
+  unfold finAdeles at zi
+  have zs := FunctionBetween.apply_closed with starFn, zi
+  unfold finAdd
+  unfold finMul
+  ring
+
+-- (y*x)‾ = x*y (helper, pass l4al).
+theorem l4al.finDot.star (W n x y : Set)
+  requires weil : IsWeilDatum(W)
+  requires finite : Finite(n)
+  requires hx : x ∈ finVectors(W, n)
+  requires hy : y ∈ finVectors(W, n)
+  shows finStar(WeilDatum.field(W))(finDot(W, n, y, x)) = finDot(W, n, x, y)
+proof
+  have wc := weil
+  obtain ⟨_, cm, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  have ringA := commA.left
+  have abelianA := Ring.additive.abelian_group at finiteAdeleRing(WeilDatum.field(W)) with ringA
+  have groupA := AbelianGroup.to_group with abelianA
+  have zeroF : Ring.zero(finiteAdeleRing(WeilDatum.field(W))) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    typecheck
+  obtain ⟨starHom, _⟩ := finStar.ring_hom at WeilDatum.field(W), Ring.zero(finiteAdeleRing(WeilDatum.field(W))) with cmField, zeroF
+  have starCopy := starHom
+  obtain ⟨_, _, starFn, _, _, _, sAdd, sMul⟩ := starCopy
+  have hom : GroupHom(finStar(WeilDatum.field(W)), Ring.additive(finiteAdeleRing(WeilDatum.field(W))), Ring.additive(finiteAdeleRing(WeilDatum.field(W))))
+    unfold GroupHom
+    refine ⟨groupA, groupA, ?_, ?_⟩
+    . rw Ring.additive.carrier
+      exact starFn
+    . intros a ha b hb
+      rw Ring.additive.carrier at ha
+      rw Ring.additive.carrier at hb
+      rw Ring.additive.mul
+      exact sAdd with a, ha, b, hb
+  unfold finVectors at hx
+  unfold finVectors at hy
+  have values : ∀ i ∈ n, finDotTerms(W, n, y, x)(i) ∈ Group.carrier(Ring.additive(finiteAdeleRing(WeilDatum.field(W))))
+    intros i hi
+    rw (l4al.finDotTerms.apply at W, n, y, x, i with hi)
+    have xi := functionSpace.apply_mem with hx, hi
+    have yi := functionSpace.apply_mem with hy, hi
+    unfold finAdeles at xi
+    unfold finAdeles at yi
+    have ys := FunctionBetween.apply_closed with starFn, yi
+    rw Ring.additive.carrier
+    unfold finMul
+    typecheck
+  have composite : ∀ i ∈ n, finDotTerms(W, n, x, y)(i) = finStar(WeilDatum.field(W))(finDotTerms(W, n, y, x)(i))
+    intros i hi
+    rw [(l4al.finDotTerms.apply at W, n, y, x, i with hi),
+      (l4al.finDotTerms.apply at W, n, x, y, i with hi)]
+    have xi := functionSpace.apply_mem with hx, hi
+    have yi := functionSpace.apply_mem with hy, hi
+    obtain ⟨_, yBack, _⟩ := finStar.ring_hom at WeilDatum.field(W), y(i) with cmField, yi
+    unfold finAdeles at xi
+    unfold finAdeles at yi
+    have ys := FunctionBetween.apply_closed with starFn, yi
+    have xs := FunctionBetween.apply_closed with starFn, xi
+    unfold finMul
+    rw (sMul with finStar(WeilDatum.field(W))(y(i)), ys, x(i), xi)
+    rw yBack
+    ring
+  unfold finDot
+  exact groupFiniteSum.hom at finStar(WeilDatum.field(W)), Ring.additive(finiteAdeleRing(WeilDatum.field(W))), Ring.additive(finiteAdeleRing(WeilDatum.field(W))), n,
+    finDotTerms(W, n, y, x), finDotTerms(W, n, x, y) with abelianA, abelianA, hom, finite, values, composite
+
+-- ψ₀ is additive (helper, pass l4al).
+theorem l4al.psiZero.add (W a b : Set)
+  requires weil : IsWeilDatum(W)
+  requires ha : a ∈ finAdeles(WeilDatum.field(W))
+  requires hb : b ∈ finAdeles(WeilDatum.field(W))
+  shows psiZero(W, finAdd(WeilDatum.field(W), a, b)) = ℂ[psiZero(W, a) * psiZero(W, b)]
+proof
+  have wc := weil
+  obtain ⟨_, cm, _, jIn, _, _, _, alphaUnit, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  obtain ⟨embHom, _⟩ := finiteAdeleEmbedding.ring_hom at WeilDatum.field(W) with field, numberField
+  have alphaCopy := alphaUnit
+  simp [ringUnits] at alphaCopy
+  obtain ⟨alphaIn, _⟩ := alphaCopy
+  have alphaF : WeilDatum.alpha(W) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    exact alphaIn
+  obtain ⟨starHom, _⟩ := finStar.ring_hom at WeilDatum.field(W), WeilDatum.alpha(W) with cmField, alphaF
+  obtain ⟨_, _, starFn, _⟩ := starHom
+  have aS := FunctionBetween.apply_closed with starFn, alphaIn
+  have jA := RingHom.map_mem at finiteAdeleEmbedding(WeilDatum.field(W)), WeilDatum.field(W), finiteAdeleRing(WeilDatum.field(W)), WeilDatum.j(W) with embHom, jIn
+  have jA2 : finOf(WeilDatum.field(W), WeilDatum.j(W)) ∈ Ring.carrier(finiteAdeleRing(WeilDatum.field(W)))
+    unfold finOf
+    exact jA
+  have aA := ha
+  unfold finAdeles at aA
+  have bA := hb
+  unfold finAdeles at bA
+  have kaF : finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), a) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    unfold finMul
+    typecheck
+  have kbF : finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), b) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    unfold finMul
+    typecheck
+  have e : finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), finAdd(WeilDatum.field(W), a, b)) = finAdd(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), a), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), b))
+    unfold finMul
+    unfold finAdd
+    ring
+  unfold psiZero
+  rw e
+  exact tkL3ak.finChar.add at WeilDatum.field(W), WeilDatum.cmType(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), a), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), b) with cm, kaF, kbF
+
+-- FiniteHeisenberg.lean, star_half: ½̄ = ½.
+theorem halfAdele.star (W : Set)
+  requires weil : IsWeilDatum(W)
+  shows finStar(WeilDatum.field(W))(halfAdele(W)) = halfAdele(W)
+proof
+  have wc := weil
+  obtain ⟨_, cm, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨_, _, halfIn, _⟩ := l4al.fieldTwo.half at WeilDatum.field(W) with numberField
+  obtain ⟨_, starLaw⟩ := finStar.selected at WeilDatum.field(W) with cmField
+  obtain ⟨_, starOf⟩ := starLaw
+  have auto := cmConjugation.automorphism at WeilDatum.field(W) with field, cmField
+  simp [fieldAutomorphisms] at auto
+  obtain ⟨_, iso⟩ := auto
+  obtain ⟨hom, _⟩ := iso
+  have fixed := l4al.fieldTwo.half_fixed at WeilDatum.field(W), cmConjugation(WeilDatum.field(W))
+    with numberField, hom
+  unfold halfAdele
+  rw (starOf with fieldInv(WeilDatum.field(W), fieldTwo(WeilDatum.field(W))), halfIn)
+  rw fixed
+
+-- ψ₀ takes complex values (helper, pass l4al).
+theorem l4al.psiZero.complex (W u : Set)
+  requires weil : IsWeilDatum(W)
+  requires hu : u ∈ finAdeles(WeilDatum.field(W))
+  shows psiZero(W, u) ∈ complexCarrier ∧ psiZero(W, u) = finChar(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u))
+proof
+  have wc := weil
+  obtain ⟨_, cm, _, jIn, _, _, _, alphaUnit, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  obtain ⟨embHom, _⟩ := finiteAdeleEmbedding.ring_hom at WeilDatum.field(W) with field, numberField
+  have alphaCopy := alphaUnit
+  simp [ringUnits] at alphaCopy
+  obtain ⟨alphaIn, _⟩ := alphaCopy
+  have alphaF : WeilDatum.alpha(W) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    exact alphaIn
+  obtain ⟨starHom, _⟩ := finStar.ring_hom at WeilDatum.field(W), WeilDatum.alpha(W) with cmField, alphaF
+  obtain ⟨_, _, starFn, _⟩ := starHom
+  have aS := FunctionBetween.apply_closed with starFn, alphaIn
+  have jA := RingHom.map_mem at finiteAdeleEmbedding(WeilDatum.field(W)), WeilDatum.field(W), finiteAdeleRing(WeilDatum.field(W)), WeilDatum.j(W) with embHom, jIn
+  have jA2 : finOf(WeilDatum.field(W), WeilDatum.j(W)) ∈ Ring.carrier(finiteAdeleRing(WeilDatum.field(W)))
+    unfold finOf
+    exact jA
+  have uA := hu
+  unfold finAdeles at uA
+  have kuF : finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    unfold finMul
+    typecheck
+  have m := tkL3al.finChar.member at WeilDatum.field(W), WeilDatum.cmType(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u) with cm, kuF
+  have e : psiZero(W, u) = finChar(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u)) by
+    unfold psiZero
+    rfl
+  rw e
+  exact ⟨m, rfl⟩
+
+-- The i-th space of the constant family (i ↦ X) on n (helper, pass l4am).
+theorem l4am.constantSpaces.apply (n X i : Set)
+  requires hi : i ∈ n
+  shows constantSpaces(n, X)(i) = X
+proof
+  have shape : ∀ p0 ∈ constantSpaces(n, X), ∃ a0 ∈ n, ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [constantSpaces] at hp
+    obtain ⟨w0, wIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨w0, wIn, X, rfl⟩
+  have total : ∀ a0 ∈ n, ∃ b0, (a0, b0) ∈ constantSpaces(n, X)
+    intros a0 aIn
+    witness X
+    simp [constantSpaces, aIn]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ constantSpaces(n, X) →
+      (a0, c0) ∈ constantSpaces(n, X) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [constantSpaces] at ab
+    simp [constantSpaces] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (i, X) ∈ constantSpaces(n, X)
+    simp [constantSpaces, hi]
+  exact tkF.graph.apply with shape, total, functional, hi, mapped
+
+-- x*y is a finite adele for x, y ∈ 𝔸_fⁿ (helper, pass l4am).
+theorem l4am.finDot.mem (W n x y : Set)
+  requires weil : IsWeilDatum(W)
+  requires finite : Finite(n)
+  requires hx : x ∈ finVectors(W, n)
+  requires hy : y ∈ finVectors(W, n)
+  shows finDot(W, n, x, y) ∈ finAdeles(WeilDatum.field(W))
+proof
+  have wc := weil
+  obtain ⟨_, cm, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  have ringA := commA.left
+  have abelianA := Ring.additive.abelian_group at finiteAdeleRing(WeilDatum.field(W)) with ringA
+  have zeroF : Ring.zero(finiteAdeleRing(WeilDatum.field(W))) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    typecheck
+  obtain ⟨starHom, _⟩ := finStar.ring_hom at WeilDatum.field(W), Ring.zero(finiteAdeleRing(WeilDatum.field(W))) with cmField, zeroF
+  obtain ⟨_, _, starFn, _⟩ := starHom
+  have xF := hx
+  unfold finVectors at xF
+  have yF := hy
+  unfold finVectors at yF
+  have values : ∀ i ∈ n, finDotTerms(W, n, x, y)(i) ∈ Group.carrier(Ring.additive(finiteAdeleRing(WeilDatum.field(W))))
+    intros i hi
+    rw (l4al.finDotTerms.apply at W, n, x, y, i with hi)
+    have xi := functionSpace.apply_mem with xF, hi
+    have yi := functionSpace.apply_mem with yF, hi
+    unfold finAdeles at xi
+    unfold finAdeles at yi
+    have xs := FunctionBetween.apply_closed with starFn, xi
+    rw Ring.additive.carrier
+    unfold finMul
+    typecheck
+  have m := groupFiniteSum.member at Ring.additive(finiteAdeleRing(WeilDatum.field(W))), n, finDotTerms(W, n, x, y)
+    with abelianA, finite, values
+  rw Ring.additive.carrier at m
+  unfold finDot
+  unfold finAdeles
+  exact m
+
+-- The group 𝔸_fⁿ: abelian, carried by the finite adelic vectors, a
+-- topological group for the product topology, with x + y = finVecAdd
+-- (helper, pass l4am).
+theorem l4am.finVectorGroup.facts (W n : Set)
+  requires weil : IsWeilDatum(W)
+  shows AbelianGroup(finVectorGroup(W, n)) ∧ Group.carrier(finVectorGroup(W, n)) = finVectors(W, n) ∧
+    TopologicalGroup(finVectorGroup(W, n), finVectorSpace(W, n)) ∧
+    (∀ x ∈ finVectors(W, n), ∀ y ∈ finVectors(W, n),
+      hAdd(finVectorGroup(W, n), x, y) = finVecAdd(W, n, x, y) ∧ finVecAdd(W, n, x, y) ∈ finVectors(W, n))
+proof
+  have wc := weil
+  obtain ⟨_, cm, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commA, topA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  have ringA := commA.left
+  have self := Ring.to_module at finiteAdeleRing(WeilDatum.field(W)) with ringA
+  have selfC := selfModule.carrier_eq at finiteAdeleRing(WeilDatum.field(W))
+  have fm := functionModule.module at finiteAdeleRing(WeilDatum.field(W)), n, selfModule(finiteAdeleRing(WeilDatum.field(W))) with ringA, self
+  have moduleV : Module(finVectorModule(W, n), finiteAdeleRing(WeilDatum.field(W)))
+    unfold finVectorModule
+    unfold coordinateModule
+    exact fm
+  have abelian := Module.additive.abelian_group with moduleV
+  have carrier : Group.carrier(finVectorGroup(W, n)) = finVectors(W, n)
+    unfold finVectorGroup
+    rw Module.additive.carrier
+    unfold finVectorModule
+    rw coordinateModule.carrier_space
+    unfold finVectors
+    unfold finAdeles
+    rfl
+  have family : ∀ i ∈ n, constantSpaces(n, finiteAdeleSpace(WeilDatum.field(W)))(i) = finiteAdeleSpace(WeilDatum.field(W))
+    intros i hi
+    exact l4am.constantSpaces.apply at n, finiteAdeleSpace(WeilDatum.field(W)), i with hi
+  have top := l4am.coordinateModule.topological_group at finiteAdeleRing(WeilDatum.field(W)), finiteAdeleSpace(WeilDatum.field(W)), n,
+    constantSpaces(n, finiteAdeleSpace(WeilDatum.field(W))) with topA, family
+  have adds : ∀ x ∈ finVectors(W, n), ∀ y ∈ finVectors(W, n),
+      hAdd(finVectorGroup(W, n), x, y) = finVecAdd(W, n, x, y) ∧ finVecAdd(W, n, x, y) ∈ finVectors(W, n)
+    intros x hx y hy
+    have xF := hx
+    unfold finVectors at xF
+    unfold finAdeles at xF
+    have yF := hy
+    unfold finVectors at yF
+    unfold finAdeles at yF
+    have xS : x ∈ functionSpace(n, Module.carrier(selfModule(finiteAdeleRing(WeilDatum.field(W)))))
+      rw selfC
+      exact xF
+    have yS : y ∈ functionSpace(n, Module.carrier(selfModule(finiteAdeleRing(WeilDatum.field(W)))))
+      rw selfC
+      exact yF
+    have addVals : ∀ i ∈ n, finAdd(WeilDatum.field(W), x(i), y(i)) ∈ finAdeles(WeilDatum.field(W))
+      intros i hi
+      have xi := functionSpace.apply_mem with xF, hi
+      have yi := functionSpace.apply_mem with yF, hi
+      unfold finAdeles
+      unfold finAdd
+      typecheck
+    have addFn : finVecAdd(W, n, x, y) : n → finAdeles(WeilDatum.field(W))
+      have shape : ∀ p0 ∈ finVecAdd(W, n, x, y), ∃ a0 ∈ n, ∃ b0 ∈ finAdeles(WeilDatum.field(W)), p0 = (a0, b0)
+        intros p0 hp
+        simp [finVecAdd] at hp
+        obtain ⟨c0, cIn, eq⟩ := hp
+        rw ← eq
+        exact ⟨c0, cIn, finAdd(WeilDatum.field(W), x(c0), y(c0)), (addVals with c0, cIn), rfl⟩
+      have total : ∀ a0 ∈ n, ∃ b0 ∈ finAdeles(WeilDatum.field(W)), (a0, b0) ∈ finVecAdd(W, n, x, y)
+        intros a0 aIn
+        refine ⟨finAdd(WeilDatum.field(W), x(a0), y(a0)), (addVals with a0, aIn), ?_⟩
+        simp [finVecAdd]
+      have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ finVecAdd(W, n, x, y) → (a0, c0) ∈ finVecAdd(W, n, x, y) → b0 = c0
+        intros a0 b0 c0 ab ac
+        simp [finVecAdd] at ab
+        simp [finVecAdd] at ac
+        obtain ⟨m0, _, abEq⟩ := ab
+        obtain ⟨k0, _, acEq⟩ := ac
+        obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+        obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+        cc
+      exact tkF.graph.function with shape, total, functional
+    have xyS := (functionSpace.mem_iff at finVecAdd(W, n, x, y), n, finAdeles(WeilDatum.field(W))).backward with addFn
+    have xyV : finVecAdd(W, n, x, y) ∈ finVectors(W, n)
+      unfold finVectors
+      exact xyS
+    refine ⟨?_, xyV⟩
+    have sumIn := functionModule.add_mem_of at finiteAdeleRing(WeilDatum.field(W)), n, selfModule(finiteAdeleRing(WeilDatum.field(W))), x, y
+      with ringA, self, xS, yS
+    rw selfC at sumIn
+    have xyS2 := xyS
+    unfold finAdeles at xyS2
+    unfold hAdd
+    unfold finVectorGroup
+    rw Module.additive.mul
+    unfold finVectorModule
+    unfold coordinateModule
+    apply functionSpace.ext_of with sumIn, xyS2
+    intros i hi
+    rw (functionModule.add_apply at finiteAdeleRing(WeilDatum.field(W)), n, selfModule(finiteAdeleRing(WeilDatum.field(W))), x, y, i
+      with ringA, self, xS, yS, hi)
+    rw (l4al.finVecAdd.apply at W, n, x, y, i with hi)
+    rw selfModule.add_eq
+    unfold finAdd
+    rfl
+  have topG : TopologicalGroup(finVectorGroup(W, n), finVectorSpace(W, n))
+    unfold finVectorGroup
+    unfold finVectorModule
+    unfold finVectorSpace
+    exact top
+  have abelianG : AbelianGroup(finVectorGroup(W, n))
+    unfold finVectorGroup
+    exact abelian
+  exact ⟨abelianG, carrier, topG, adds⟩
+
+-- ψ₀(u) = 1 for u = ū: ψ₀(u) = ψ_f(k u) with k̄ = −k (k = ȷαᾱ), and
+-- ψ_f(y) = ψ_f(½(y + ȳ)) = ψ_f(0) = 1 for ȳ = −y (AdeleSelfDual.lean,
+-- ψf_half; helper, pass l4am).
+theorem l4am.psiZero.of_star_fixed (W u : Set)
+  requires weil : IsWeilDatum(W)
+  requires hu : u ∈ finAdeles(WeilDatum.field(W))
+  requires fixed : finStar(WeilDatum.field(W))(u) = u
+  shows psiZero(W, u) = complexOne
+proof
+  have wc := weil
+  obtain ⟨_, cm, _, jIn, jConj, _, _, alphaUnit, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  obtain ⟨embHom, _⟩ := finiteAdeleEmbedding.ring_hom at WeilDatum.field(W) with field, numberField
+  obtain ⟨subring0, _⟩ := integralFiniteAdeles.open_compact at WeilDatum.field(W) with field, numberField
+  have subCopy := subring0
+  obtain ⟨_, zeroInt0, _⟩ := subCopy
+  have alphaCopy := alphaUnit
+  simp [ringUnits] at alphaCopy
+  obtain ⟨alphaIn, _⟩ := alphaCopy
+  have alphaF : WeilDatum.alpha(W) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    exact alphaIn
+  obtain ⟨starHom, alphaBack, _⟩ := finStar.ring_hom at WeilDatum.field(W), WeilDatum.alpha(W) with cmField, alphaF
+  have starCopy := starHom
+  obtain ⟨_, _, starFn, _, _, sNeg, sAdd, sMul⟩ := starCopy
+  obtain ⟨_, starLaw⟩ := finStar.selected at WeilDatum.field(W) with cmField
+  obtain ⟨_, starOf⟩ := starLaw
+  have jA := RingHom.map_mem at finiteAdeleEmbedding(WeilDatum.field(W)), WeilDatum.field(W), finiteAdeleRing(WeilDatum.field(W)), WeilDatum.j(W) with embHom, jIn
+  have jStar : finStar(WeilDatum.field(W))(finOf(WeilDatum.field(W), WeilDatum.j(W))) =
+      apply(Ring.neg(finiteAdeleRing(WeilDatum.field(W))), finOf(WeilDatum.field(W), WeilDatum.j(W)))
+    rw (starOf with WeilDatum.j(W), jIn)
+    rw jConj
+    unfold finOf
+    exact RingHom.map_neg at finiteAdeleEmbedding(WeilDatum.field(W)), WeilDatum.field(W), finiteAdeleRing(WeilDatum.field(W)), WeilDatum.j(W) with embHom, jIn
+  have jA2 : finOf(WeilDatum.field(W), WeilDatum.j(W)) ∈ Ring.carrier(finiteAdeleRing(WeilDatum.field(W)))
+    unfold finOf
+    exact jA
+  have aS := FunctionBetween.apply_closed with starFn, alphaIn
+  have uA := hu
+  unfold finAdeles at uA
+  have ja : call2(Ring.mul(finiteAdeleRing(WeilDatum.field(W))), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)) ∈ Ring.carrier(finiteAdeleRing(WeilDatum.field(W)))
+    by typecheck
+  have kIn2 : call2(Ring.mul(finiteAdeleRing(WeilDatum.field(W))), call2(Ring.mul(finiteAdeleRing(WeilDatum.field(W))), finOf(WeilDatum.field(W), WeilDatum.j(W)),
+      WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))) ∈ Ring.carrier(finiteAdeleRing(WeilDatum.field(W))) by typecheck
+  have yF : finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    unfold finMul
+    typecheck
+  have yA := yF
+  unfold finAdeles at yA
+  have starY : finStar(WeilDatum.field(W))(finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u)) = apply(Ring.neg(finiteAdeleRing(WeilDatum.field(W))), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u))
+    unfold finMul
+    rw (sMul with call2(Ring.mul(finiteAdeleRing(WeilDatum.field(W))), call2(Ring.mul(finiteAdeleRing(WeilDatum.field(W))), finOf(WeilDatum.field(W), WeilDatum.j(W)),
+      WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), kIn2, u, uA)
+    rw (sMul with call2(Ring.mul(finiteAdeleRing(WeilDatum.field(W))), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), ja,
+      finStar(WeilDatum.field(W))(WeilDatum.alpha(W)), aS)
+    rw (sMul with finOf(WeilDatum.field(W), WeilDatum.j(W)), jA2, WeilDatum.alpha(W), alphaIn)
+    rw [jStar, alphaBack, fixed]
+    ring
+  have half := finChar.half at WeilDatum.field(W), WeilDatum.cmType(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u) with cm, yF
+  rw starY at half
+  have kc := Field.to_comm_ring at WeilDatum.field(W) with field
+  have twoE : call2(Ring.add(WeilDatum.field(W)), Ring.one(WeilDatum.field(W)), Ring.one(WeilDatum.field(W))) ∈ Ring.carrier(WeilDatum.field(W)) by typecheck
+  have twoNz := tkL3ak.two.ne_zero at WeilDatum.field(W) with numberField
+  have unit := (Field.unit_iff at WeilDatum.field(W), call2(Ring.add(WeilDatum.field(W)), Ring.one(WeilDatum.field(W)), Ring.one(WeilDatum.field(W)))
+    with field, twoE).backward with twoNz
+  obtain ⟨hUnit, _⟩ := ringInverse.unit at WeilDatum.field(W), call2(Ring.add(WeilDatum.field(W)), Ring.one(WeilDatum.field(W)), Ring.one(WeilDatum.field(W)))
+    with kc, twoE, unit
+  have hE : csGEHalf(WeilDatum.field(W)) ∈ Ring.carrier(WeilDatum.field(W))
+    unfold csGEHalf
+    obtain ⟨hIn, _⟩ := hUnit
+    exact hIn
+  have hA0 := RingHom.map_mem at finiteAdeleEmbedding(WeilDatum.field(W)), WeilDatum.field(W), finiteAdeleRing(WeilDatum.field(W)), csGEHalf(WeilDatum.field(W)) with embHom, hE
+  have hA1 : finOf(WeilDatum.field(W), csGEHalf(WeilDatum.field(W))) ∈ Ring.carrier(finiteAdeleRing(WeilDatum.field(W)))
+    unfold finOf
+    exact hA0
+  have zero : finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), csGEHalf(WeilDatum.field(W))), finAdd(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u),
+      apply(Ring.neg(finiteAdeleRing(WeilDatum.field(W))), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), u)))) = Ring.zero(finiteAdeleRing(WeilDatum.field(W)))
+    unfold finMul
+    unfold finAdd
+    ring
+  rw zero at half
+  have zeroInt : Ring.zero(finiteAdeleRing(WeilDatum.field(W))) ∈ finInt(WeilDatum.field(W))
+    unfold finInt
+    exact zeroInt0
+  rw (finChar.of_int at WeilDatum.field(W), WeilDatum.cmType(W), Ring.zero(finiteAdeleRing(WeilDatum.field(W))) with cm, zeroInt) at half
+  unfold psiZero
+  symm
+  exact half
+
+-- ψ_f as a map at a finite adele (helper, pass l4am).
+theorem l4am.finCharMap.apply (E x : Set)
+  requires hx : x ∈ finAdeles(E)
+  shows finCharMap(E)(x) = finChar(E, x)
+proof
+  have shape : ∀ p ∈ finCharMap(E), ∃ a ∈ finAdeles(E), ∃ b, p = (a, b)
+    intros p hp
+    simp [finCharMap] at hp
+    obtain ⟨a, ha, eq⟩ := hp
+    rw ← eq
+    exact ⟨a, ha, finChar(E, a), rfl⟩
+  have total : ∀ a ∈ finAdeles(E), ∃ b, (a, b) ∈ finCharMap(E)
+    intros a ha
+    witness finChar(E, a)
+    simp [finCharMap, ha]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ finCharMap(E) → (a, c) ∈ finCharMap(E) → b = c
+    intros a b c ab ac
+    simp [finCharMap] at ab
+    simp [finCharMap] at ac
+    obtain ⟨m, _, abEq⟩ := ab
+    obtain ⟨k, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (x, finChar(E, x)) ∈ finCharMap(E)
+    simp [finCharMap, hx]
+  exact tkF.graph.apply with shape, total, functional, hx, mapped
+
+-- Maps used for the continuity of β_f (helpers, pass l4am): u ↦ c u on
+-- 𝔸_f, the terms ȳ_j x_j, the family of terms and y*x on pairs
+-- (x, y) of vectors.
+defgraph l4amFinScale (E c : Set) (u ∈ finAdeles(E)) : finAdeles(E) := finMul(E, c, u)
+requires ring : Ring(finiteAdeleRing(E))
+requires hc : c ∈ finAdeles(E)
+proof
+  have cA := hc
+  unfold finAdeles at cA
+  have uA := member
+  unfold finAdeles at uA
+  unfold finAdeles
+  unfold finMul
+  typecheck
+
+defgraph l4amDotTermMap (W n j : Set) (z ∈ finVectors(W, n) × finVectors(W, n)) : finAdeles(WeilDatum.field(W)) :=
+  finMul(WeilDatum.field(W), finStar(WeilDatum.field(W))(snd(z)(j)), fst(z)(j))
+requires weil : IsWeilDatum(W)
+requires hj : j ∈ n
+proof
+  have wc := weil
+  obtain ⟨_, cm, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  have ringA := commA.left
+  obtain ⟨zl, zr⟩ := product.member_parts with member
+  unfold finVectors at zl
+  unfold finVectors at zr
+  have xj := functionSpace.apply_mem with zl, hj
+  have yj := functionSpace.apply_mem with zr, hj
+  obtain ⟨starHom, _⟩ := finStar.ring_hom at WeilDatum.field(W), snd(z)(j) with cmField, yj
+  obtain ⟨_, _, starFn, _⟩ := starHom
+  unfold finAdeles at xj
+  unfold finAdeles at yj
+  have ys := FunctionBetween.apply_closed with starFn, yj
+  unfold finAdeles
+  unfold finMul
+  typecheck
+
+defgraph l4amDotTermsMap (W n : Set) (z ∈ finVectors(W, n) × finVectors(W, n)) :
+    functionSpace(n, finAdeles(WeilDatum.field(W))) :=
+  finDotTerms(W, n, snd(z), fst(z))
+requires weil : IsWeilDatum(W)
+proof
+  have vals : ∀ i ∈ n, finMul(WeilDatum.field(W), finStar(WeilDatum.field(W))(snd(z)(i)), fst(z)(i)) ∈ finAdeles(WeilDatum.field(W))
+    intros i hi
+    have c := l4amDotTermMap.closed at W, n, i, z with weil, hi, member
+    exact c
+  have shape : ∀ p0 ∈ finDotTerms(W, n, snd(z), fst(z)), ∃ a0 ∈ n, ∃ b0 ∈ finAdeles(WeilDatum.field(W)), p0 = (a0, b0)
+    intros p0 hp
+    simp [finDotTerms] at hp
+    obtain ⟨c0, cIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨c0, cIn, finMul(WeilDatum.field(W), finStar(WeilDatum.field(W))(snd(z)(c0)), fst(z)(c0)), (vals with c0, cIn), rfl⟩
+  have total : ∀ a0 ∈ n, ∃ b0 ∈ finAdeles(WeilDatum.field(W)), (a0, b0) ∈ finDotTerms(W, n, snd(z), fst(z))
+    intros a0 aIn
+    refine ⟨finMul(WeilDatum.field(W), finStar(WeilDatum.field(W))(snd(z)(a0)), fst(z)(a0)), (vals with a0, aIn), ?_⟩
+    simp [finDotTerms]
+  have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ finDotTerms(W, n, snd(z), fst(z)) →
+      (a0, c0) ∈ finDotTerms(W, n, snd(z), fst(z)) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [finDotTerms] at ab
+    simp [finDotTerms] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have fn := tkF.graph.function with shape, total, functional
+  exact (functionSpace.mem_iff at finDotTerms(W, n, snd(z), fst(z)), n, finAdeles(WeilDatum.field(W))).backward with fn
+
+defgraph l4amDotMap (W n : Set) (z ∈ finVectors(W, n) × finVectors(W, n)) : finAdeles(WeilDatum.field(W)) :=
+  finDot(W, n, snd(z), fst(z))
+requires weil : IsWeilDatum(W)
+requires finite : Finite(n)
+proof
+  obtain ⟨zl, zr⟩ := product.member_parts with member
+  exact l4am.finDot.mem at W, n, snd(z), fst(z) with weil, finite, zr, zl
+
+-- β_f : 𝔸_fⁿ × 𝔸_fⁿ → ℂ is continuous (FiniteHeisenberg.lean, finHeis:
+-- continuity of ψ₀ and of the finite sum y*x).
+theorem l4am.finBeta.continuous (W n : Set)
+  requires weil : IsWeilDatum(W)
+  requires finite : Finite(n)
+  shows finBeta(W, n) : productSpace(finVectorSpace(W, n), finVectorSpace(W, n)) ⇒ complexSpace
+proof
+  have wc := weil
+  obtain ⟨_, cm, _, jIn, _, _, _, alphaUnit, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commA, topA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  have ringA := commA.left
+  have topCopy := topA
+  obtain ⟨_, additiveTop, mulCont⟩ := topCopy
+  have addCopy := additiveTop
+  obtain ⟨_, spaceXA, carrierXA, addCont, _⟩ := addCopy
+  rw Ring.additive.carrier at carrierXA
+  rw Ring.additive.mul at addCont
+  have carrierXF : TopologicalSpace.carrier(finiteAdeleSpace(WeilDatum.field(W))) = finAdeles(WeilDatum.field(W))
+    rw carrierXA
+    unfold finAdeles
+    rfl
+  -- the spaces
+  have family : ∀ i ∈ n, constantSpaces(n, finiteAdeleSpace(WeilDatum.field(W)))(i) = finiteAdeleSpace(WeilDatum.field(W))
+    intros i hi
+    exact l4am.constantSpaces.apply at n, finiteAdeleSpace(WeilDatum.field(W)), i with hi
+  have spaces : ∀ i ∈ n, TopologicalSpace(constantSpaces(n, finiteAdeleSpace(WeilDatum.field(W)))(i))
+    intros i hi
+    rw (family with i, hi)
+    exact spaceXA
+  have carriers : ∀ i ∈ n, TopologicalSpace.carrier(constantSpaces(n, finiteAdeleSpace(WeilDatum.field(W)))(i)) = finAdeles(WeilDatum.field(W))
+    intros i hi
+    rw [(family with i, hi), carrierXF]
+  have spaceFS := tkL3r.piSpace.space at n, constantSpaces(n, finiteAdeleSpace(WeilDatum.field(W))) with spaces
+  have carrierFS := tkL3r.piSpace.carrier_const at n, constantSpaces(n, finiteAdeleSpace(WeilDatum.field(W))), finAdeles(WeilDatum.field(W)) with carriers
+  have fsEq : finVectorSpace(W, n) = piSpace(n, constantSpaces(n, finiteAdeleSpace(WeilDatum.field(W)))) by
+    unfold finVectorSpace
+    rfl
+  have carrierV : TopologicalSpace.carrier(finVectorSpace(W, n)) = finVectors(W, n)
+    rw [fsEq, carrierFS]
+    unfold finVectors
+    rfl
+  have spaceV : TopologicalSpace(finVectorSpace(W, n))
+    rw fsEq
+    exact spaceFS
+  have spaceZ := productSpace.space at finVectorSpace(W, n), finVectorSpace(W, n) with spaceV, spaceV
+  have carrierZ := productSpace.carrier at finVectorSpace(W, n), finVectorSpace(W, n)
+  rw carrierV at carrierZ
+  have fstCont := Continuous.fst at finVectorSpace(W, n), finVectorSpace(W, n) with spaceV, spaceV
+  have sndCont := Continuous.snd at finVectorSpace(W, n), finVectorSpace(W, n) with spaceV, spaceV
+  rw carrierV at fstCont
+  rw carrierV at sndCont
+  obtain ⟨_, starLaw⟩ := finStar.selected at WeilDatum.field(W) with cmField
+  have starCont := starLaw.left
+  -- the terms ȳ_j x_j
+  have terms : ∀ j ∈ n, ∃ g, g : productSpace(finVectorSpace(W, n), finVectorSpace(W, n)) ⇒ finiteAdeleSpace(WeilDatum.field(W)) ∧
+      ∀ z ∈ TopologicalSpace.carrier(productSpace(finVectorSpace(W, n), finVectorSpace(W, n))),
+        g(z) = l4amDotTermsMap(W, n)(z)(j)
+    intros j hj
+    obtain ⟨e, eCont, eVal⟩ := tkL3r.piSpace.coordinate at n, constantSpaces(n, finiteAdeleSpace(WeilDatum.field(W))), j with spaces, hj
+    rw (family with j, hj) at eCont
+    rw ← fsEq at eCont
+    rw ← fsEq at eVal
+    rw carrierV at eVal
+    obtain ⟨a, aCont, aVal⟩ := tkL3r.Continuous.comp_values at
+      firstProjection(finVectors(W, n), finVectors(W, n)), e,
+      productSpace(finVectorSpace(W, n), finVectorSpace(W, n)), finVectorSpace(W, n), finiteAdeleSpace(WeilDatum.field(W))
+      with fstCont, eCont
+    obtain ⟨b, bCont, bVal⟩ := tkL3r.Continuous.comp_values at
+      secondProjection(finVectors(W, n), finVectors(W, n)), e,
+      productSpace(finVectorSpace(W, n), finVectorSpace(W, n)), finVectorSpace(W, n), finiteAdeleSpace(WeilDatum.field(W))
+      with sndCont, eCont
+    obtain ⟨sb, sbCont, sbVal⟩ := tkL3r.Continuous.comp_values at b, finStar(WeilDatum.field(W)),
+      productSpace(finVectorSpace(W, n), finVectorSpace(W, n)), finiteAdeleSpace(WeilDatum.field(W)), finiteAdeleSpace(WeilDatum.field(W))
+      with bCont, starCont
+    have tFn := l4amDotTermMap.function at W, n, j with weil, hj
+    have tFn2 : l4amDotTermMap(W, n, j) : TopologicalSpace.carrier(productSpace(finVectorSpace(W, n), finVectorSpace(W, n))) →
+        TopologicalSpace.carrier(finiteAdeleSpace(WeilDatum.field(W)))
+      rw [carrierZ, carrierXF]
+      exact tFn
+    have tVals : ∀ z ∈ TopologicalSpace.carrier(productSpace(finVectorSpace(W, n), finVectorSpace(W, n))),
+        l4amDotTermMap(W, n, j)(z) = Ring.mul(finiteAdeleRing(WeilDatum.field(W)))((sb(z), a(z)))
+      intros z hz
+      have v1 := aVal with z, hz
+      have v2 := sbVal with z, hz
+      have v3 := bVal with z, hz
+      rw carrierZ at hz
+      obtain ⟨zl, zr⟩ := product.member_parts with hz
+      have zEq := l4am.product.eta at z, finVectors(W, n), finVectors(W, n) with hz
+      have f1 : firstProjection(finVectors(W, n), finVectors(W, n))(z) = fst(z)
+        rw zEq
+        rw (firstProjection.pair at finVectors(W, n), finVectors(W, n), fst(z), snd(z) with zl, zr)
+        rw fst.pair
+      have f2 : secondProjection(finVectors(W, n), finVectors(W, n))(z) = snd(z)
+        rw zEq
+        rw (secondProjection.pair at finVectors(W, n), finVectors(W, n), fst(z), snd(z) with zl, zr)
+        rw snd.pair
+      rw [f1, (eVal with fst(z), zl)] at v1
+      rw [f2, (eVal with snd(z), zr)] at v3
+      rw v3 at v2
+      rw [v1, v2]
+      rw (l4amDotTermMap.value at W, n, j, z with weil, hj, hz)
+      unfold finMul
+      unfold Algebra.call2
+      rfl
+    have gCont := Continuous.pointwise_binary at productSpace(finVectorSpace(W, n), finVectorSpace(W, n)),
+      finiteAdeleSpace(WeilDatum.field(W)), Ring.mul(finiteAdeleRing(WeilDatum.field(W))), sb, a, l4amDotTermMap(W, n, j)
+      with mulCont, sbCont, aCont, tFn2, tVals
+    refine ⟨l4amDotTermMap(W, n, j), gCont, ?_⟩
+    intros z hz
+    rw carrierZ at hz
+    rw (l4amDotTermMap.value at W, n, j, z with weil, hj, hz)
+    rw (l4amDotTermsMap.value at W, n, z with weil, hz)
+    rw (l4al.finDotTerms.apply at W, n, snd(z), fst(z), j with hj)
+  -- y*x
+  have weights : ∀ z ∈ TopologicalSpace.carrier(productSpace(finVectorSpace(W, n), finVectorSpace(W, n))),
+      FunctionBetween(l4amDotTermsMap(W, n)(z), n, Ring.carrier(finiteAdeleRing(WeilDatum.field(W))))
+    intros z hz
+    rw carrierZ at hz
+    have c := l4amDotTermsMap.closed at W, n, z with weil, hz
+    rw (l4amDotTermsMap.value at W, n, z with weil, hz)
+    unfold finAdeles at c
+    exact functionSpace.mem_iff.forward with c
+  have dFn := l4amDotMap.function at W, n with weil, finite
+  have dFn2 : l4amDotMap(W, n) : TopologicalSpace.carrier(productSpace(finVectorSpace(W, n), finVectorSpace(W, n))) →
+      TopologicalSpace.carrier(finiteAdeleSpace(WeilDatum.field(W)))
+    rw [carrierZ, carrierXF]
+    exact dFn
+  have dVals : ∀ z ∈ TopologicalSpace.carrier(productSpace(finVectorSpace(W, n), finVectorSpace(W, n))),
+      l4amDotMap(W, n)(z) = groupFiniteSum(Ring.additive(finiteAdeleRing(WeilDatum.field(W))), n, l4amDotTermsMap(W, n)(z))
+    intros z hz
+    rw carrierZ at hz
+    rw (l4amDotMap.value at W, n, z with weil, finite, hz)
+    rw (l4amDotTermsMap.value at W, n, z with weil, hz)
+    unfold finDot
+    rfl
+  have carrierXR : TopologicalSpace.carrier(finiteAdeleSpace(WeilDatum.field(W))) = Ring.carrier(finiteAdeleRing(WeilDatum.field(W))) := carrierXA
+  have dCont := l4am.groupFiniteSum.continuous at finiteAdeleRing(WeilDatum.field(W)), finiteAdeleSpace(WeilDatum.field(W)),
+    productSpace(finVectorSpace(W, n), finVectorSpace(W, n)), n, l4amDotTermsMap(W, n), l4amDotMap(W, n)
+    with commA, carrierXR, addCont, spaceZ, finite, weights, terms, dFn2, dVals
+  -- u ↦ ½u and u ↦ ψ₀(u)
+  obtain ⟨embHom, _⟩ := finiteAdeleEmbedding.ring_hom at WeilDatum.field(W) with field, numberField
+  obtain ⟨_, _, halfE, _⟩ := l4al.fieldTwo.half at WeilDatum.field(W) with numberField
+  have halfA0 := RingHom.map_mem at finiteAdeleEmbedding(WeilDatum.field(W)), WeilDatum.field(W), finiteAdeleRing(WeilDatum.field(W)),
+    fieldInv(WeilDatum.field(W), fieldTwo(WeilDatum.field(W))) with embHom, halfE
+  have hF : halfAdele(W) ∈ finAdeles(WeilDatum.field(W))
+    unfold halfAdele
+    unfold finOf
+    unfold finAdeles
+    exact halfA0
+  have hX : halfAdele(W) ∈ TopologicalSpace.carrier(finiteAdeleSpace(WeilDatum.field(W)))
+    rw carrierXF
+    exact hF
+  have scaleCont : ∀ c ∈ finAdeles(WeilDatum.field(W)), l4amFinScale(WeilDatum.field(W), c) : finiteAdeleSpace(WeilDatum.field(W)) ⇒ finiteAdeleSpace(WeilDatum.field(W))
+    intros c hc
+    have cX : c ∈ TopologicalSpace.carrier(finiteAdeleSpace(WeilDatum.field(W)))
+      rw carrierXF
+      exact hc
+    have sFn := l4amFinScale.function at WeilDatum.field(W), c with ringA, hc
+    rw ← carrierXF at sFn
+    have sVals : ∀ x ∈ TopologicalSpace.carrier(finiteAdeleSpace(WeilDatum.field(W))),
+        l4amFinScale(WeilDatum.field(W), c)(x) = Ring.mul(finiteAdeleRing(WeilDatum.field(W)))(c, x)
+      intros x hx
+      rw carrierXF at hx
+      rw (l4amFinScale.value at WeilDatum.field(W), c, x with ringA, hc, hx)
+      unfold finMul
+      rfl
+    exact productSpace.left_slice_continuous at finiteAdeleSpace(WeilDatum.field(W)), Ring.mul(finiteAdeleRing(WeilDatum.field(W))), c,
+      l4amFinScale(WeilDatum.field(W), c) with mulCont, cX, sFn, sVals
+  have halfCont := scaleCont with halfAdele(W), hF
+  have alphaCopy := alphaUnit
+  simp [ringUnits] at alphaCopy
+  obtain ⟨alphaIn, _⟩ := alphaCopy
+  have alphaF : WeilDatum.alpha(W) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    exact alphaIn
+  obtain ⟨starHom, _⟩ := finStar.ring_hom at WeilDatum.field(W), WeilDatum.alpha(W) with cmField, alphaF
+  obtain ⟨_, _, starFn, _⟩ := starHom
+  have aS := FunctionBetween.apply_closed with starFn, alphaIn
+  have jA := RingHom.map_mem at finiteAdeleEmbedding(WeilDatum.field(W)), WeilDatum.field(W), finiteAdeleRing(WeilDatum.field(W)), WeilDatum.j(W) with embHom, jIn
+  have jA2 : finOf(WeilDatum.field(W), WeilDatum.j(W)) ∈ Ring.carrier(finiteAdeleRing(WeilDatum.field(W)))
+    unfold finOf
+    exact jA
+  have kF : finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))) ∈ finAdeles(WeilDatum.field(W))
+    unfold finAdeles
+    unfold finMul
+    typecheck
+  have kCont := scaleCont with finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), kF
+  have charCont := tkL3ak.finCharMap.continuous at WeilDatum.field(W), WeilDatum.cmType(W) with cm
+  obtain ⟨psiC, psiCont, psiVal⟩ := tkL3r.Continuous.comp_values at l4amFinScale(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W)))), finCharMap(WeilDatum.field(W)),
+    finiteAdeleSpace(WeilDatum.field(W)), finiteAdeleSpace(WeilDatum.field(W)), complexSpace with kCont, charCont
+  obtain ⟨hd, hdCont, hdVal⟩ := tkL3r.Continuous.comp_values at l4amDotMap(W, n), l4amFinScale(WeilDatum.field(W), halfAdele(W)),
+    productSpace(finVectorSpace(W, n), finVectorSpace(W, n)), finiteAdeleSpace(WeilDatum.field(W)), finiteAdeleSpace(WeilDatum.field(W))
+    with dCont, halfCont
+  obtain ⟨total, totalCont, totalVal⟩ := tkL3r.Continuous.comp_values at hd, psiC,
+    productSpace(finVectorSpace(W, n), finVectorSpace(W, n)), finiteAdeleSpace(WeilDatum.field(W)), complexSpace
+    with hdCont, psiCont
+  -- β_f agrees with the composite
+  have bFn : FunctionBetween(finBeta(W, n), TopologicalSpace.carrier(productSpace(finVectorSpace(W, n), finVectorSpace(W, n))),
+      TopologicalSpace.carrier(complexSpace))
+    rw [carrierZ, complexSpace.carrier]
+    have shape : ∀ p0 ∈ finBeta(W, n), ∃ a0 ∈ finVectors(W, n) × finVectors(W, n), ∃ b0 ∈ complexCarrier, p0 = (a0, b0)
+      intros p0 hp
+      simp [finBeta] at hp
+      obtain ⟨w0, wIn, eq⟩ := hp
+      rw ← eq
+      have dm := l4amDotMap.closed at W, n, w0 with weil, finite, wIn
+      unfold finAdeles at dm
+      have aF : finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(w0), fst(w0))) ∈ finAdeles(WeilDatum.field(W))
+        have hA := hF
+        unfold finAdeles at hA
+        unfold finAdeles
+        unfold finMul
+        typecheck
+      have c := l4al.psiZero.complex at W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(w0), fst(w0))) with weil, aF
+      exact ⟨w0, wIn, psiZero(W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(w0), fst(w0)))), c.left, rfl⟩
+    have total0 : ∀ a0 ∈ finVectors(W, n) × finVectors(W, n), ∃ b0 ∈ complexCarrier, (a0, b0) ∈ finBeta(W, n)
+      intros a0 aIn
+      have dm := l4amDotMap.closed at W, n, a0 with weil, finite, aIn
+      unfold finAdeles at dm
+      have aF : finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(a0), fst(a0))) ∈ finAdeles(WeilDatum.field(W))
+        have hA := hF
+        unfold finAdeles at hA
+        unfold finAdeles
+        unfold finMul
+        typecheck
+      have c := l4al.psiZero.complex at W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(a0), fst(a0))) with weil, aF
+      refine ⟨psiZero(W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(a0), fst(a0)))), c.left, ?_⟩
+      simp [finBeta, aIn]
+    have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ finBeta(W, n) → (a0, c0) ∈ finBeta(W, n) → b0 = c0
+      intros a0 b0 c0 ab ac
+      simp [finBeta] at ab
+      simp [finBeta] at ac
+      obtain ⟨m0, _, abEq⟩ := ab
+      obtain ⟨k0, _, acEq⟩ := ac
+      obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+      obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+      cc
+    exact tkF.graph.function with shape, total0, functional
+  have agree : ∀ z ∈ TopologicalSpace.carrier(productSpace(finVectorSpace(W, n), finVectorSpace(W, n))),
+      finBeta(W, n)(z) = total(z)
+    intros z hz
+    rw (totalVal with z, hz)
+    have hdz := hdVal with z, hz
+    rw carrierZ at hz
+    rw (l4amDotMap.value at W, n, z with weil, finite, hz) at hdz
+    have dm := l4amDotMap.closed at W, n, z with weil, finite, hz
+    rw (l4amFinScale.value at WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(z), fst(z)) with ringA, hF, dm) at hdz
+    rw hdz
+    have aF : finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(z), fst(z))) ∈ finAdeles(WeilDatum.field(W))
+      exact l4amFinScale.closed at WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(z), fst(z)) with ringA, hF, dm
+    have aX : finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(z), fst(z))) ∈ TopologicalSpace.carrier(finiteAdeleSpace(WeilDatum.field(W)))
+      rw carrierXF
+      exact aF
+    rw (psiVal with finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(z), fst(z))), aX)
+    rw (l4amFinScale.value at WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(z), fst(z))) with ringA, kF, aF)
+    have kuF := l4amFinScale.closed at WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(z), fst(z))) with ringA, kF, aF
+    rw (l4am.finCharMap.apply at WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finMul(WeilDatum.field(W), finOf(WeilDatum.field(W), WeilDatum.j(W)), WeilDatum.alpha(W)), finStar(WeilDatum.field(W))(WeilDatum.alpha(W))), finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(z), fst(z)))) with kuF)
+    rw (l4al.finBeta.apply at W, n, z with hz)
+    unfold psiZero
+    rfl
+  exact Continuous.congr_values with totalCont, bFn, agree
+
+theorem finBeta.heisenberg (W n : Set)
+  requires weil : IsWeilDatum(W)
+  requires finite : Finite(n)
+  shows HeisenbergDatum(finVectorGroup(W, n), finVectorSpace(W, n), finBeta(W, n))
+proof
+  obtain ⟨abelian, carrier, top, adds⟩ := l4am.finVectorGroup.facts at W, n with weil
+  have wc := weil
+  obtain ⟨_, cm, _⟩ := wc
+  have cmc := cm
+  obtain ⟨numberField, cmField, _⟩ := cmc
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  obtain ⟨commA, _⟩ := finiteAdeleRing.topological_ring at WeilDatum.field(W) with field, numberField
+  obtain ⟨embHom, _⟩ := finiteAdeleEmbedding.ring_hom at WeilDatum.field(W) with field, numberField
+  obtain ⟨_, _, halfE, _⟩ := l4al.fieldTwo.half at WeilDatum.field(W) with numberField
+  have halfA0 := RingHom.map_mem at finiteAdeleEmbedding(WeilDatum.field(W)), WeilDatum.field(W), finiteAdeleRing(WeilDatum.field(W)),
+    fieldInv(WeilDatum.field(W), fieldTwo(WeilDatum.field(W))) with embHom, halfE
+  have hA : halfAdele(W) ∈ Ring.carrier(finiteAdeleRing(WeilDatum.field(W)))
+    unfold halfAdele
+    unfold finOf
+    exact halfA0
+  -- β_f(x, y) = ψ₀(½ y*x) and its argument
+  have argF : ∀ x ∈ finVectors(W, n), ∀ y ∈ finVectors(W, n),
+      finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, y, x)) ∈ finAdeles(WeilDatum.field(W))
+    intros x hx y hy
+    have d := l4am.finDot.mem at W, n, y, x with weil, finite, hy, hx
+    unfold finAdeles at d
+    unfold finAdeles
+    unfold finMul
+    typecheck
+  have value : ∀ x ∈ finVectors(W, n), ∀ y ∈ finVectors(W, n),
+      finBeta(W, n)(x, y) = psiZero(W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, y, x)))
+    intros x hx y hy
+    have pIn : (x, y) ∈ finVectors(W, n) × finVectors(W, n) by
+      exact product.pair with hx, hy
+    have a := l4al.finBeta.apply at W, n, (x, y) with pIn
+    rw [fst.pair, snd.pair] at a
+    unfold call2
+    exact a
+  have fn : FunctionBetween(finBeta(W, n), Group.carrier(finVectorGroup(W, n)) × Group.carrier(finVectorGroup(W, n)), complexCarrier)
+    rw carrier
+    have shape : ∀ p0 ∈ finBeta(W, n), ∃ a0 ∈ finVectors(W, n) × finVectors(W, n), ∃ b0 ∈ complexCarrier, p0 = (a0, b0)
+      intros p0 hp
+      simp [finBeta] at hp
+      obtain ⟨w0, wIn, eq⟩ := hp
+      rw ← eq
+      obtain ⟨w1, w2⟩ := product.member_parts with wIn
+      have aF := argF with fst(w0), w1, snd(w0), w2
+      have c := l4al.psiZero.complex at W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(w0), fst(w0))) with weil, aF
+      exact ⟨w0, wIn, psiZero(W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(w0), fst(w0)))), c.left, rfl⟩
+    have total : ∀ a0 ∈ finVectors(W, n) × finVectors(W, n), ∃ b0 ∈ complexCarrier, (a0, b0) ∈ finBeta(W, n)
+      intros a0 aIn
+      obtain ⟨a1, a2⟩ := product.member_parts with aIn
+      have aF := argF with fst(a0), a1, snd(a0), a2
+      have c := l4al.psiZero.complex at W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(a0), fst(a0))) with weil, aF
+      refine ⟨psiZero(W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, snd(a0), fst(a0)))), c.left, ?_⟩
+      simp [finBeta, aIn]
+    have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ finBeta(W, n) → (a0, c0) ∈ finBeta(W, n) → b0 = c0
+      intros a0 b0 c0 ab ac
+      simp [finBeta] at ab
+      simp [finBeta] at ac
+      obtain ⟨m0, _, abEq⟩ := ab
+      obtain ⟨k0, _, acEq⟩ := ac
+      obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+      obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+      cc
+    exact tkF.graph.function with shape, total, functional
+  have cont := l4am.finBeta.continuous at W, n with weil, finite
+  unfold HeisenbergDatum
+  have topCopy := top
+  obtain ⟨_, _⟩ := topCopy
+  refine ⟨abelian, top, fn, ?_, ?_, ?_, ?_, cont⟩
+  . intros x hx x2 hx2 y hy
+    rw carrier at hx
+    rw carrier at hx2
+    rw carrier at hy
+    obtain ⟨sumEq, sumIn⟩ := adds with x, hx, x2, hx2
+    rw sumEq
+    rw [(value with finVecAdd(W, n, x, x2), sumIn, y, hy), (value with x, hx, y, hy), (value with x2, hx2, y, hy)]
+    rw (l4al.finDot.add_right at W, n, x, x2, y with weil, finite, hx, hx2, hy)
+    have d1 := l4am.finDot.mem at W, n, y, x with weil, finite, hy, hx
+    have d2 := l4am.finDot.mem at W, n, y, x2 with weil, finite, hy, hx2
+    unfold finAdeles at d1
+    unfold finAdeles at d2
+    have dist : finMul(WeilDatum.field(W), halfAdele(W), finAdd(WeilDatum.field(W), finDot(W, n, y, x), finDot(W, n, y, x2))) =
+        finAdd(WeilDatum.field(W), finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, y, x)), finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, y, x2)))
+      unfold finMul
+      unfold finAdd
+      ring
+    rw dist
+    exact l4al.psiZero.add at W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, y, x)), finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, y, x2))
+      with weil, (argF with x, hx, y, hy), (argF with x2, hx2, y, hy)
+  . intros x hx y hy y2 hy2
+    rw carrier at hx
+    rw carrier at hy
+    rw carrier at hy2
+    obtain ⟨sumEq, sumIn⟩ := adds with y, hy, y2, hy2
+    rw sumEq
+    rw [(value with x, hx, finVecAdd(W, n, y, y2), sumIn), (value with x, hx, y, hy), (value with x, hx, y2, hy2)]
+    rw (l4al.finDot.add_left at W, n, y, y2, x with weil, finite, hy, hy2, hx)
+    have d1 := l4am.finDot.mem at W, n, y, x with weil, finite, hy, hx
+    have d2 := l4am.finDot.mem at W, n, y2, x with weil, finite, hy2, hx
+    unfold finAdeles at d1
+    unfold finAdeles at d2
+    have dist : finMul(WeilDatum.field(W), halfAdele(W), finAdd(WeilDatum.field(W), finDot(W, n, y, x), finDot(W, n, y2, x))) =
+        finAdd(WeilDatum.field(W), finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, y, x)), finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, y2, x)))
+      unfold finMul
+      unfold finAdd
+      ring
+    rw dist
+    exact l4al.psiZero.add at W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, y, x)), finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, y2, x))
+      with weil, (argF with x, hx, y, hy), (argF with x, hx, y2, hy2)
+  . intros x hx
+    rw carrier at hx
+    rw (value with x, hx, x, hx)
+    have d := l4am.finDot.mem at W, n, x, x with weil, finite, hx, hx
+    have dA := d
+    unfold finAdeles at dA
+    obtain ⟨starHom, _⟩ := finStar.ring_hom at WeilDatum.field(W), finDot(W, n, x, x) with cmField, d
+    obtain ⟨_, _, _, _, _, _, _, sMul⟩ := starHom
+    have fixed : finStar(WeilDatum.field(W))(finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, x, x))) =
+        finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, x, x))
+      unfold finMul
+      rw (sMul with halfAdele(W), hA, finDot(W, n, x, x), dA)
+      have hs := halfAdele.star at W with weil
+      have ds := l4al.finDot.star at W, n, x, x with weil, finite, hx, hx
+      rw [hs, ds]
+    exact l4am.psiZero.of_star_fixed at W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, x, x)) with weil,
+      (argF with x, hx, x, hx), fixed
+  . intros x hx y hy
+    rw carrier at hx
+    rw carrier at hy
+    rw (value with x, hx, y, hy)
+    exact psiZero.abs at W, finMul(WeilDatum.field(W), halfAdele(W), finDot(W, n, y, x)) with weil, (argF with x, hx, y, hy)
+
+end Unramified

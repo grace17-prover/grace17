@@ -1,0 +1,315 @@
+-- Holomorphic implies analytic in several variables, and analyticity of
+-- parameter integrals: the strong integral of evaluations is the integral;
+-- a family f(x, ·) of continuous functions on a compact space that is
+-- analytic in x as a map into C(K, ℂ) has analytic integral; joint
+-- continuity with complex differentiability in x gives such a family
+-- (Cauchy's integral formula and induction on the dimension), so a
+-- holomorphic map between finite-dimensional complex spaces is analytic;
+-- the derivative of a polynomial map; a map with P(2w) = 2P(w)
+-- differentiable at 0 is linear; the Schwarz–Lipschitz bound; complex
+-- differentiation under the integral sign; and Mellin integrals
+-- ∫ T N^z are continuous on [s, t] and real-analytic on (s, t).
+-- Source: grh-compact/src/Lib/General/Analysis/HolomorphicIntegral.lean
+-- (strongIntegral_eval, IsAnalyticFamily,
+-- IsAnalyticFamily.analyticAt_integral, isAnalyticFamily_of_differentiable,
+-- IsAnalyticFamily.of_analyticAt, analyticAt_of_eventually_differentiable,
+-- hasFDerivAt_mvPolynomial_eval, eq_fderiv_of_double,
+-- norm_sub_le_of_holomorphic_bdd, eventually_differentiableAt_integral,
+-- mellin_analytic_on_strip).
+-- Encoding. Normed spaces are modules with a norm function
+-- (GRH.Normed.Spaces); E is a finite-dimensional complex normed space.
+-- Mathlib's AnalyticAt ℂ for maps between complex normed spaces is
+-- csGEAnalyticAt: near x, f(x + h) = Σ_n q_n(h, …, h) with q_n bounded
+-- n-multilinear, ‖q_n‖ ≤ C r^{−n}, the series converging for ‖h‖ < r.
+-- C(K, ℂ) for a compact space K is the module of continuous functions with
+-- the sup norm (csGECK, csGESupNorm). A family f : E → K → ℂ is a function
+-- on the carrier of E with values functions on K; "∀ᶠ x in 𝓝 p" reads
+-- "on an open set around p". The source's AEStronglyMeasurable f(w, ·) is
+-- strengthened to StronglyMeasurable. ℂ^ι for the polynomial map carries
+-- the sup norm. In mellin_analytic_on_strip, HasFiniteIntegral is
+-- finiteness of ∫⁻ |F|, ContinuousOn on [s, t] is continuity of the
+-- restriction, and AnalyticOnNhd ℝ is RealAnalyticAt (GRH.Calculus.
+-- Analytic) at each point of (s, t).
+-- Part of the GRH blueprint (layer 4, Lib/General/Analysis, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Analysis.HolomorphicIntegral
+import GRH.General.Analysis.OstrowskiTaussky
+import GRH.Calculus.Analytic
+
+section HolomorphicIntegral
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Analytic maps between complex normed spaces
+-- v with its i-th entry replaced by y.
+def csGEUpdateValue (v i y j : Set) : Set :=
+  ⋃({ z ∈ {y, v(j)} | (j = i ∧ z = y) ∨ (j ≠ i ∧ z = v(j)) })
+
+def csGEUpdate (v i y : Set) : Set := { (j, csGEUpdateValue(v, i, y, j)) | j ∈ domain(v) }
+
+-- The norms ‖v_i‖ of a tuple, and the diagonal tuple (h, …, h).
+def csGETupleNorms (n normV v : Set) : Set := { (i, normV(v(i))) | i ∈ n }
+def csGEDiagonal (n h : Set) : Set := n × {h}
+
+-- q : Vⁿ → W is ℂ-multilinear with ‖q(v)‖ ≤ C ∏ ‖v_i‖.
+predicate csGEBoundedMultilinear (V normV W normW n q C : Set) :=
+  FunctionBetween(q, functionSpace(n, Module.carrier(V)), Module.carrier(W)) ∧
+  (∀ i ∈ n, ∀ v ∈ functionSpace(n, Module.carrier(V)), ∀ y ∈ Module.carrier(V),
+    ∀ c ∈ complexCarrier,
+      q(csGEUpdate(v, i, Module.add(V)(v(i), Module.smul(V)(c, y)))) =
+        Module.add(W)(q(v), Module.smul(W)(c, q(csGEUpdate(v, i, y))))) ∧
+  (∀ v ∈ functionSpace(n, Module.carrier(V)),
+    normW(q(v)) ≤ R[C * finiteRingProduct(n, ℝ, realAdd, realZero, realNeg, realMul,
+      realOne, csGETupleNorms(n, normV, v))])
+
+-- The partial sums Σ_{n<N} q_n(h, …, h).
+def csGEPowerTerms (q h : Set) : Set := { (n, q(n)(csGEDiagonal(n, h))) | n ∈ ℕ }
+
+def csGEPowerPartialSums (W q h : Set) : Set :=
+  { (N, groupFiniteSum(Module.additive(W), N, csGEPowerTerms(q, h))) | N ∈ ℕ }
+
+-- f : V → W is complex analytic at x (Mathlib's AnalyticAt ℂ f x).
+predicate csGEAnalyticAt (f V normV W normW x : Set) :=
+  x ∈ Module.carrier(V) ∧
+  ∃ q, ∃ r ∈ ℝ, realZero < r ∧ ∃ C ∈ ℝ,
+    (∀ n ∈ ℕ, csGEBoundedMultilinear(V, normV, W, normW, n, q(n),
+      R[C * realInvValue(realPow(r, n))])) ∧
+    (∀ h ∈ Module.carrier(V), normV(h) < r →
+      Tendsto(csGEPowerPartialSums(W, q, h), ℕ, natAtTop,
+        nhds(spaceTopology(W, normW), f(Module.add(V)(x, h)))))
+
+-- A finite-dimensional complex normed space.
+predicate csGEFiniteComplexSpace (E normE : Set) :=
+  NormedSpace(E, complexRing, complexAbs, normE) ∧ FiniteDimensionalModule(E, complexRing)
+
+-- Section: Continuous functions on a compact space
+-- C(K, ℂ): the continuous functions with pointwise operations and the
+-- sup norm.
+def csGECKCarrier (K : Set) : Set :=
+  { f ∈ functionSpace(TopologicalSpace.carrier(K), complexCarrier) | f : K ⇒ complexSpace }
+
+def csGECK (K : Set) : Set :=
+  submoduleModule(coordinateModule(complexRing, TopologicalSpace.carrier(K)), complexRing,
+    csGECKCarrier(K))
+
+def csGEAbsValues (A f : Set) : Set := { complexAbs(f(k)) | k ∈ A }
+
+def csGESupNorm (K : Set) : Set :=
+  { (f, realSup(csGEAbsValues(TopologicalSpace.carrier(K), f))) | f ∈ csGECKCarrier(K) }
+
+-- Evaluation at k, a bounded functional on C(K, ℂ) (evalCLM ℂ k).
+def csGEEval (K k : Set) : Set := { (f, f(k)) | f ∈ csGECKCarrier(K) }
+
+def csGEEvalFamily (K : Set) : Set := { (k, csGEEval(K, k)) | k ∈ TopologicalSpace.carrier(K) }
+
+-- HolomorphicIntegral.lean, strongIntegral_eval: the strong integral of
+-- the evaluations sends f ∈ C(K, ℂ) to ∫ f dμ.
+theorem strongIntegral.eval (K μ f : Set)
+  requires compact : Compact(K)
+  requires measure : FiniteMeasure(borelSpace(K), μ)
+  requires continuous : f ∈ csGECKCarrier(K)
+  shows strongIntegral(borelSpace(K), μ, csGECK(K), complexSelfModule, complexAbs,
+      csGEEvalFamily(K))(f) =
+    complexMeasureIntegral(borelSpace(K), μ, f)
+proof
+  sorry
+
+-- Section: Analytic families
+-- x ↦ f(x) as a map E → C(K, ℂ), and the integral x ↦ ∫ f(x, k) dμ(k).
+def csGEIntegralMap (E K μ f : Set) : Set :=
+  { (x, complexMeasureIntegral(borelSpace(K), μ, f(x))) | x ∈ Module.carrier(E) }
+
+-- HolomorphicIntegral.lean, IsAnalyticFamily f a: f agrees near a with a
+-- map g : E → C(K, ℂ) analytic at a.
+predicate IsAnalyticFamily (E normE K f a : Set) :=
+  ∃ g, csGEAnalyticAt(g, E, normE, csGECK(K), csGESupNorm(K), a) ∧
+    (∀ x ∈ Module.carrier(E), g(x) ∈ csGECKCarrier(K)) ∧
+    ∃ U ∈ TopologicalSpace.opens(spaceTopology(E, normE)), a ∈ U ∧ ∀ x ∈ U, g(x) = f(x)
+
+-- HolomorphicIntegral.lean, IsAnalyticFamily.analyticAt_integral: for a
+-- finite Borel measure μ on K, an analytic family has analytic integral.
+theorem IsAnalyticFamily.analyticAt_integral (E normE K μ f p : Set)
+  requires normed : NormedSpace(E, complexRing, complexAbs, normE)
+  requires compact : Compact(K)
+  requires measure : FiniteMeasure(borelSpace(K), μ)
+  requires family : IsAnalyticFamily(E, normE, K, f, p)
+  shows csGEAnalyticAt(csGEIntegralMap(E, K, μ, f), E, normE, complexSelfModule, complexAbs, p)
+proof
+  sorry
+
+-- (x, k) ↦ f(x)(k) on E × K, and y ↦ f(y)(k) on E.
+def csGEUncurry (E K f : Set) : Set :=
+  { (q, f(fst(q))(snd(q))) | q ∈ Module.carrier(E) × TopologicalSpace.carrier(K) }
+
+def csGESlice (E f k : Set) : Set := { (y, f(y)(k)) | y ∈ Module.carrier(E) }
+
+-- HolomorphicIntegral.lean, isAnalyticFamily_of_differentiable: for K
+-- compact and R1 (every two inseparable points have the same
+-- neighbourhoods; here K Hausdorff) and E finite-dimensional, if for x
+-- near p and all k the map f is jointly continuous at (x, k) and f(·, k)
+-- is complex differentiable at x, then f is an analytic family at p.
+theorem isAnalyticFamily_of_differentiable (E normE K f p : Set)
+  requires space : csGEFiniteComplexSpace(E, normE)
+  requires compact : Compact(K)
+  requires separated : Hausdorff(K)
+  requires hp : p ∈ Module.carrier(E)
+  requires near : ∃ U ∈ TopologicalSpace.opens(spaceTopology(E, normE)), p ∈ U ∧
+    ∀ x ∈ U, ∀ k ∈ TopologicalSpace.carrier(K),
+      Tendsto(csGEUncurry(E, K, f), Module.carrier(E) × TopologicalSpace.carrier(K),
+        nhds(productSpace(spaceTopology(E, normE), K), (x, k)),
+        nhds(complexSpace, f(x)(k))) ∧
+      FDifferentiableAt(csGESlice(E, f, k), E, normE, complexSelfModule, complexAbs,
+        complexRing, x)
+  shows IsAnalyticFamily(E, normE, K, f, p)
+proof
+  sorry
+
+-- The family (x, k) ↦ Θ(x, ι(k)).
+def csGEThetaSlice (K Θ ι x : Set) : Set := { (k, Θ((x, ι(k)))) | k ∈ TopologicalSpace.carrier(K) }
+
+def csGEThetaFamily (E K Θ ι : Set) : Set :=
+  { (x, csGEThetaSlice(K, Θ, ι, x)) | x ∈ Module.carrier(E) }
+
+-- HolomorphicIntegral.lean, IsAnalyticFamily.of_analyticAt: if ι : K → F
+-- is continuous and Θ : E × F → ℂ is analytic at (p, ι(k)) for every k,
+-- then x ↦ Θ(x, ι(·)) is an analytic family at p.
+theorem IsAnalyticFamily.of_analyticAt (E normE F normF K ι Θ p : Set)
+  requires spaceE : csGEFiniteComplexSpace(E, normE)
+  requires normedF : NormedSpace(F, complexRing, complexAbs, normF)
+  requires compact : Compact(K)
+  requires separated : Hausdorff(K)
+  requires continuous : ι : K ⇒ spaceTopology(F, normF)
+  requires analytic : ∀ k ∈ TopologicalSpace.carrier(K),
+    csGEAnalyticAt(Θ, frechetProductModule(complexRing, E, F), productNorm(E, F, normE, normF),
+      complexSelfModule, complexAbs, (p, ι(k)))
+  shows IsAnalyticFamily(E, normE, K, csGEThetaFamily(E, K, Θ, ι), p)
+proof
+  sorry
+
+-- HolomorphicIntegral.lean, analyticAt_of_eventually_differentiable: a map
+-- between finite-dimensional complex normed spaces that is complex
+-- differentiable at every point near p is analytic at p.
+theorem analyticAt_of_eventually_differentiable (E normE F normF f p : Set)
+  requires spaceE : csGEFiniteComplexSpace(E, normE)
+  requires spaceF : csGEFiniteComplexSpace(F, normF)
+  requires near : ∃ U ∈ TopologicalSpace.opens(spaceTopology(E, normE)), p ∈ U ∧
+    ∀ z ∈ U, FDifferentiableAt(f, E, normE, F, normF, complexRing, z)
+  shows csGEAnalyticAt(f, E, normE, F, normF, p)
+proof
+  sorry
+
+-- Section: Derivatives
+-- The sup norm on ℂ^ι, the polynomial map x ↦ P(x) and its derivative
+-- v ↦ Σ_i (∂P/∂X_i)(x) v_i.
+def csGECoordNorm (ι : Set) : Set :=
+  { (v, realSup(csGEAbsValues(ι, v))) | v ∈ functionSpace(ι, complexCarrier) }
+
+def csGEPolyEvalMap (ι P : Set) : Set :=
+  { (x, evaluationAt(complexRing, ι, x)(P)) | x ∈ functionSpace(ι, complexCarrier) }
+
+def csGEPartialTerms (ι P x v : Set) : Set :=
+  { (i, ℂ[evaluationAt(complexRing, ι, x)(partialDerivativeOf(complexRing, ι, i, P)) * v(i)]) |
+    i ∈ ι }
+
+def csGEPolyDerivative (ι P x : Set) : Set :=
+  { (v, groupFiniteSum(complexAdditiveGroup, ι, csGEPartialTerms(ι, P, x, v))) |
+    v ∈ functionSpace(ι, complexCarrier) }
+
+-- HolomorphicIntegral.lean, hasFDerivAt_mvPolynomial_eval: a complex
+-- polynomial P in finitely many variables has derivative
+-- v ↦ Σ_i (∂P/∂X_i)(x) v_i at every x.
+theorem hasFDerivAt_mvPolynomial_eval (ι P x : Set)
+  requires finite : Finite(ι)
+  requires polynomial : P ∈ Ring.carrier(polynomialRing(complexRing, ι))
+  requires hx : x ∈ functionSpace(ι, complexCarrier)
+  shows HasFDerivAt(csGEPolyEvalMap(ι, P), coordinateModule(complexRing, ι), csGECoordNorm(ι),
+    complexSelfModule, complexAbs, complexRing, csGEPolyDerivative(ι, P, x), x)
+proof
+  sorry
+
+-- HolomorphicIntegral.lean, eq_fderiv_of_double: a map P between complex
+-- normed spaces, complex differentiable at 0, with P(w + w) = P(w) + P(w),
+-- equals its derivative at 0 (so is ℂ-linear).
+theorem eq_fderiv_of_double (E normE F normF P w : Set)
+  requires normedE : NormedSpace(E, complexRing, complexAbs, normE)
+  requires normedF : NormedSpace(F, complexRing, complexAbs, normF)
+  requires values : P : Module.carrier(E) → Module.carrier(F)
+  requires differentiable : FDifferentiableAt(P, E, normE, F, normF, complexRing, Module.zero(E))
+  requires double : ∀ v ∈ Module.carrier(E), P(Module.add(E)(v, v)) = Module.add(F)(P(v), P(v))
+  requires hw : w ∈ Module.carrier(E)
+  shows P(w) = fderiv(P, E, normE, F, normF, complexRing, Module.zero(E))(w)
+proof
+  sorry
+
+-- HolomorphicIntegral.lean, norm_sub_le_of_holomorphic_bdd: if f is
+-- complex differentiable with ‖f‖ ≤ B on the open ball of radius r about
+-- c, then ‖f(z) − f(c)‖ ≤ (2B/r)‖z − c‖ on that ball.
+theorem norm_sub_le_of_holomorphic_bdd (E normE F normF f c z : Set) (r B : Real)
+  requires normedE : NormedSpace(E, complexRing, complexAbs, normE)
+  requires normedF : NormedSpace(F, complexRing, complexAbs, normF)
+  requires hc : c ∈ Module.carrier(E)
+  requires bounded : ∀ w ∈ Module.carrier(E),
+    normE(Module.add(E)(w, Module.neg(E)(c))) < r →
+      FDifferentiableAt(f, E, normE, F, normF, complexRing, w) ∧ normF(f(w)) ≤ B
+  requires hz : z ∈ Module.carrier(E)
+  requires inBall : normE(Module.add(E)(z, Module.neg(E)(c))) < r
+  shows normF(Module.add(F)(f(z), Module.neg(F)(f(c)))) ≤
+    R[(B + B) / r * normE(Module.add(E)(z, Module.neg(E)(c)))]
+proof
+  sorry
+
+-- The slice x ↦ f(w)(x) and the integral w ↦ ∫ f(w, x) dμ(x) in F.
+def csGEBanachIntegralMap (X μ E F normF f : Set) : Set :=
+  { (w, banachIntegral(X, μ, F, complexOfReal, normF, f(w))) | w ∈ Module.carrier(E) }
+
+-- HolomorphicIntegral.lean, eventually_differentiableAt_integral: if each
+-- f(w, ·) is strongly measurable and, for w near z and all x, f(·, x) is
+-- differentiable at w with ‖f(w, x)‖ ≤ g(x), g integrable, then
+-- w ↦ ∫ f(w, x) dμ is differentiable at every w near z.
+theorem eventually_differentiableAt_integral (X μ E normE F normF f g z : Set)
+  requires measure : Measure(X, μ)
+  requires spaceE : csGEFiniteComplexSpace(E, normE)
+  requires banachF : BanachSpace(F, complexRing, complexAbs, normF)
+  requires integrable : RealIntegrable(X, μ, g)
+  requires measurable : ∀ w ∈ Module.carrier(E), StronglyMeasurable(X, F, normF, f(w))
+  requires near : ∃ U ∈ TopologicalSpace.opens(spaceTopology(E, normE)), z ∈ U ∧
+    ∀ w ∈ U, ∀ x ∈ MeasurableSpace.carrier(X),
+      FDifferentiableAt(csGESlice(E, f, x), E, normE, F, normF, complexRing, w) ∧
+      normF(f(w)(x)) ≤ g(x)
+  shows ∃ U ∈ TopologicalSpace.opens(spaceTopology(E, normE)), z ∈ U ∧
+    ∀ w ∈ U, FDifferentiableAt(csGEBanachIntegralMap(X, μ, E, F, normF, f), E, normE,
+      F, normF, complexRing, w)
+proof
+  sorry
+
+-- Section: Mellin integrals on a strip
+-- F(z, a) = T(a) N(a)^z for real z, and z ↦ ∫ F(z, a) dμ(a).
+def csGEMellinIntegrand (X T N z : Set) : Set :=
+  { (a, ℂ[T(a) * complexOfReal(realRpow(N(a), z))]) | a ∈ MeasurableSpace.carrier(X) }
+
+def csGEMellinMap (X μ T N : Set) : Set :=
+  { (z, complexMeasureIntegral(X, μ, csGEMellinIntegrand(X, T, N, z))) | z ∈ ℝ }
+
+-- HolomorphicIntegral.lean, mellin_analytic_on_strip: for N > 0
+-- measurable, ∫ |T| N^s < ∞ and T N^t integrable, ∫ T N^z converges
+-- absolutely for z ∈ [s, t], is continuous on [s, t] and real-analytic on
+-- (s, t).
+theorem mellin_analytic_on_strip (X μ T N : Set) (s t : Real)
+  requires measure : Measure(X, μ)
+  requires positive : ∀ a ∈ MeasurableSpace.carrier(X), realZero < N(a)
+  requires measurableN : Measurable(N, X, realMeasurableSpace)
+  requires finiteAtS : lintegral(X, μ, complexAbsOn(csGEMellinIntegrand(X, T, N, s),
+    MeasurableSpace.carrier(X))) ≠ ennTop
+  requires integrableAtT : ComplexIntegrable(X, μ, csGEMellinIntegrand(X, T, N, t))
+  shows (∀ z ∈ realIcc(s, t), ComplexIntegrable(X, μ, csGEMellinIntegrand(X, T, N, z))) ∧
+    (restrict(csGEMellinMap(X, μ, T, N), realIcc(s, t)) :
+      subspace(realLine, realIcc(s, t)) ⇒ complexSpace) ∧
+    (∀ z ∈ ℝ, s < z → z < t → RealAnalyticAt(csGEMellinMap(X, μ, T, N), z))
+proof
+  sorry
+
+end HolomorphicIntegral

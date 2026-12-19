@@ -1,0 +1,418 @@
+-- Common eigenvectors and characteristic polynomials: trace
+-- nondegeneracy of a representation, free integer weights, the minors
+-- criterion for linear dependence of functions, homogenisation by a
+-- linear form, sorting by adjacent swaps; common eigenvectors and joint
+-- generalised eigenspaces of commuting endomorphisms, eigenvectors
+-- through an equivariant functional, relations among words without joint
+-- eigenvector, eigencharacters of commutative monoids; separating forms
+-- on a tensor product, the ultrametric bound on Mx; Amitsur's
+-- integrality of characteristic polynomials, the coefficients of
+-- charpoly(aM), the commutation of partial derivatives; nonzero traces on
+-- generalised eigenspaces, double counting of weighted class sums, and
+-- polynomials in two families of variables.
+-- Source: grh-compact/src/Lib/General/LinearAlgebra/CommonEigenvectors.lean
+-- (IsTraceNondeg, FreeInts, minors_eq_zero_iff, exists_homogenization,
+-- exists_antitone_of_swap, exists_eigenvector_of_commute,
+-- exists_eigenvector_of_functional', exists_words_comb_eq_zero,
+-- exists_eigencharacter), Lib/General/LinearAlgebra/SubmersionZero.lean
+-- (tensor_eq_zero_of_separating, norm_mulVec_le),
+-- Lib/General/LinearAlgebra/PartialDerivComm.lean
+-- (exists_adjugate_of_charpoly_mem, amitsur_charpoly_mem_of_span,
+-- charpoly_smul_coeff, HasLargeSplit, pderiv_comm) and
+-- Lib/General/LinearAlgebra/SmoothMatrices.lean (trace_restrict_ne_zero).
+-- Encoding. A representation r : G → GL_n(k) is a function on the
+-- carrier of a group record. A family of vectors indexed by finitely many
+-- integers is a function n → ℤ, an exponent vector a function n → ℕ. A
+-- permutation of the natural N is an element of permutations(N), acting
+-- on the right by composition. Subspaces are subsets with SubmoduleOf;
+-- the joint generalised eigenspace ⨅ₘ maxGenEigenspace(φₘ|S, χₘ) of
+-- endomorphisms preserving S is the set of x ∈ S killed by a power of
+-- each φₘ − χₘ. A word over ι (the source's List ι) is a function
+-- L : ℓ → ι on a natural ℓ = #L, L ++ [s] is L ∪ {(#L, s)} and [s] is
+-- {(0, s)}; a finitely supported family c is a function with finite
+-- support. A Λ-algebra map to matrices over the B-algebra A (the source's
+-- ρ : Λ →ₐ[B] Matrix n n A) is a ring map ρ from the ring Λ to the
+-- matrices over A commuting with the structure maps a, b of B into Λ and
+-- A; "char ρ(s) defined over B" says every coefficient is in b(B). The
+-- R-algebra maps of exists_homogenization are read as all ring maps
+-- φ : R[ι] → S into commutative rings (the statement holds for those).
+-- HasLargeSplit takes N : (X →₀ ℕ) → ℝ≥0 as a real function on the
+-- exponent vectors. The ultrametric normed
+-- field of norm_mulVec_le is UltrametricNormedField of
+-- GRH.General.Algebra.IntValued, with the sup norm.
+-- The statements over ℂ of these files (Auerbach, Steinitz,
+-- exists_eigenvector_of_trace_identity, eq_zero_of_submersion,
+-- herm_represents_one, hasDerivAt_det, IsSampleTotal and its double
+-- counting, mem_rename_range_mul, the Fourier decay and smoothness lemmas) are in GRH.General.LinearAlgebra.HaarUnique.
+-- Part of the GRH blueprint (layer 4, Lib/General/LinearAlgebra, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.LinearAlgebra.CommonEigenvectors
+import GRH.General.LinearAlgebra.AdelicRingDefs
+import GRH.Polynomial.Multivariate
+import GRH.Algebra.Divisibility
+
+-- Section: Definitions
+-- CommonEigenvectors.lean, IsTraceNondeg r: every x in the k-span of r(G)
+-- with tr(x r(g)) = 0 for all g is zero.
+def repSpan (G k n r : Set) : Set :=
+  moduleSpan(matrixModule(k, n, n), k,
+    functionImage(r, Group.carrier(G), matrixSpace(k, n, n)))
+
+predicate IsTraceNondeg (G k n r : Set) :=
+  ∀ x ∈ repSpan(G, k, n, r),
+    (∀ g ∈ Group.carrier(G), matTrace(k, n, matMul(k, n, n, n, x, r(g))) = Ring.zero(k)) →
+    x = matZero(k, n, n)
+
+-- ℤ as a bundled ring, the total degree Σαᵢ of an exponent vector and
+-- the weight Σαᵢeᵢ.
+def csGELAIntegerRing : Set :=
+  Ring.mk(ℤ, integerAdd, integerZero, integerNeg, integerMul, integerOne)
+
+def exponentDegree (n α : Set) : Set := natSum(n, α)
+
+def weightTerms (n e α : Set) : Set := { (q, e(fst(q))) | q ∈ n × ℕ }
+
+def weightIndex (n α : Set) : Set := { q ∈ n × ℕ | snd(q) ∈ α(fst(q)) }
+
+def exponentWeight (n e α : Set) : Set :=
+  csGELARingSum(weightIndex(n, α), csGELAIntegerRing, weightTerms(n, e, α))
+
+-- CommonEigenvectors.lean, FreeInts e: exponent vectors α, β with
+-- Σα = Σβ = d ≤ (n + 1)² and Σαᵢeᵢ = Σβᵢeᵢ are equal.
+predicate FreeInts (n e : Set) :=
+  ∀ d ∈ ℕ, ∀ α ∈ functionSpace(n, ℕ), ∀ β ∈ functionSpace(n, ℕ),
+    d ∈ succ(cardinality(succ(n) × succ(n))) →
+    exponentDegree(n, α) = d → exponentDegree(n, β) = d →
+    exponentWeight(n, e, α) = exponentWeight(n, e, β) → α = β
+
+-- The matrix (vⱼ(xᵢ)) of functions v_j at points x_i.
+def evaluationMatrix (n v x : Set) : Set := { (q, v(snd(q))(x(fst(q)))) | q ∈ n × n }
+
+-- The joint generalised eigenspace in S of the family φ for eigenvalues χ.
+def jointGenEigenspace (W K ι φ χ S : Set) : Set :=
+  { x ∈ S | ∀ m ∈ ι, ∃ k ∈ ℕ, x ∈ generalizedEigenspace(W, K, φ(m), χ(m), k) }
+
+-- 1 + ⋯ + 1 (m terms) in K.
+def oneSum (K m : Set) : Set := csGELARingSum(m, K, constantFunction(m, Ring.carrier(K), Ring.one(K)))
+
+-- Words over ι, the word [s], L ++ [s], and Π_{s∈L} η(s).
+def wordSpaces (ι : Set) : Set := { functionSpace(l, ι) | l ∈ ℕ }
+
+def wordsOver (ι : Set) : Set := ⋃(wordSpaces(ι))
+
+def singletonWord (s : Set) : Set := {(0, s)}
+
+def appendLetter (L s : Set) : Set := L ∪ {(cardinality(L), s)}
+
+def wordWeightTerms (η L : Set) : Set := { (i, η(L(i))) | i ∈ cardinality(L) }
+
+def wordWeight (k η L : Set) : Set := csGELARingProduct(cardinality(L), k, wordWeightTerms(η, L))
+
+-- The finitely supported coefficients c on words: their support, the
+-- terms c(L) Π_{s∈L} η(s) and c(L)Φ(L)x.
+def wordSupport (K ι c : Set) : Set := { L ∈ wordsOver(ι) | c(L) ≠ Ring.zero(K) }
+
+def wordWeightedTerms (K ι η c : Set) : Set :=
+  { (L, call2(Ring.mul(K), c(L), wordWeight(K, η, L))) | L ∈ wordsOver(ι) }
+
+def wordOperatorTerms (W ι Φ c x : Set) : Set :=
+  { (L, Module.smul(W)(c(L), Φ(L)(x))) | L ∈ wordsOver(ι) }
+
+-- The bilinear map (u, v) ↦ fᵢ(u)·v of fᵢ ⊗ 1 : U ⊗ V → V.
+def formTensorPairing (U V f i : Set) : Set :=
+  { (p, Module.smul(V)(f(i)(fst(p)), snd(p))) | p ∈ Module.carrier(U) × Module.carrier(V) }
+
+-- The terms l(c(d))·s(d) of a B-combination of elements s(d) of Λ.
+def scaledCombinationTerms (Λ D l c s : Set) : Set :=
+  { (d, call2(Ring.mul(Λ), l(c(d)), s(d))) | d ∈ D }
+
+-- The permutation of N exchanging i and i + 1.
+def adjacentSwapValue (N i j : Set) : Set :=
+  ⋃({ y ∈ N | (j = i ∧ y = succ(i)) ∨ (j = succ(i) ∧ y = i) ∨
+    (j ≠ i ∧ j ≠ succ(i) ∧ y = j) })
+
+def adjacentSwap (N i : Set) : Set := { (j, adjacentSwapValue(N, i, j)) | j ∈ N }
+
+-- PartialDerivComm.lean, HasLargeSplit N k D r: D is a sum of k exponent
+-- vectors α_b with r ≤ Π_b N(α_b).
+def exponentColumn (k α x : Set) : Set := { (b, α(b)(x)) | b ∈ k }
+
+def exponentSum (X k α : Set) : Set := { (x, natSum(k, exponentColumn(k, α, x))) | x ∈ X }
+
+def exponentSupport (X α b : Set) : Set := { x ∈ X | α(b)(x) ≠ 0 }
+
+def splitProductTerms (Nf k α : Set) : Set := { (b, Nf(α(b))) | b ∈ k }
+
+predicate HasLargeSplit (X Nf k D r : Set) :=
+  ∃ α ∈ functionSpace(k, functionSpace(X, ℕ)),
+    (∀ b ∈ k, Finite(exponentSupport(X, α, b))) ∧
+    exponentSum(X, k, α) = D ∧
+    RealLe(r, csGELARingProduct(k, Ring.mk(ℝ, realAdd, realZero, realNeg, realMul, realOne),
+      splitProductTerms(Nf, k, α)))
+
+section CommonEigenvectorsField
+variable (K : Set)
+hypothesis field : Field(K)
+
+-- Section: Minors, homogenisation and sorting
+-- CommonEigenvectors.lean, minors_eq_zero_iff: det(vⱼ(xᵢ)) = 0 for every
+-- family of points iff the vᵢ : X → k are linearly dependent.
+theorem minors_eq_zero_iff (n X v : Set)
+  requires finite : Finite(n)
+  requires functions : ∀ j ∈ n, v(j) ∈ functionSpace(X, K.carrier)
+  requires family : v ∈ functionSpace(n, functionSpace(X, K.carrier))
+  shows (∀ x ∈ functionSpace(n, X), matDet(K, n, evaluationMatrix(n, v, x)) = K.zero) ↔
+    ¬LinearIndependent(coordinateModule(K, X), K, n, v)
+proof
+  sorry
+
+-- Section: Common eigenvectors
+-- CommonEigenvectors.lean, exists_eigenvector_of_commute: commuting
+-- endomorphisms φₘ of W preserving a finite-dimensional subspace S, K
+-- algebraically closed, and a proper subspace U of S: some χ has joint
+-- generalised eigenspace not inside U and a common eigenvector in S.
+theorem exists_eigenvector_of_commute (W ι φ S U : Set)
+  requires closed : AlgebraicallyClosed(K)
+  requires module : Module(W, K)
+  requires linear : ∀ m ∈ ι, LinearMap(φ(m), W, K, W)
+  requires subspace : SubmoduleOf(S, W, K)
+  requires finiteDim : FiniteDimensional(submoduleModule(W, K, S), K)
+  requires invariant : ∀ m ∈ ι, ∀ x ∈ S, φ(m)(x) ∈ S
+  requires commute : ∀ m ∈ ι, ∀ l ∈ ι, ∀ x ∈ S, φ(m)(φ(l)(x)) = φ(l)(φ(m)(x))
+  requires subspaceU : SubmoduleOf(U, W, K)
+  requires inside : U ⊆ S
+  requires proper : U ≠ S
+  shows ∃ χ ∈ functionSpace(ι, K.carrier), ¬(jointGenEigenspace(W, K, ι, φ, χ, S) ⊆ U) ∧
+    ∃ x ∈ S, x ≠ Module.zero(W) ∧ ∀ m ∈ ι, φ(m)(x) = Module.smul(W)(χ(m), x)
+proof
+  sorry
+
+-- CommonEigenvectors.lean, exists_eigenvector_of_functional': a linear
+-- form l not vanishing on S with l(φₘx) = ηₘl(x) gives a common
+-- eigenvector in S with eigenvalues η.
+theorem exists_eigenvector_of_functional (W ι φ S η l : Set)
+  requires closed : AlgebraicallyClosed(K)
+  requires module : Module(W, K)
+  requires linear : ∀ m ∈ ι, LinearMap(φ(m), W, K, W)
+  requires subspace : SubmoduleOf(S, W, K)
+  requires finiteDim : FiniteDimensional(submoduleModule(W, K, S), K)
+  requires invariant : ∀ m ∈ ι, ∀ x ∈ S, φ(m)(x) ∈ S
+  requires commute : ∀ m ∈ ι, ∀ l2 ∈ ι, ∀ x ∈ S, φ(m)(φ(l2)(x)) = φ(l2)(φ(m)(x))
+  requires eigen : η ∈ functionSpace(ι, K.carrier)
+  requires form : LinearMap(l, W, K, selfModule(K))
+  requires nonzero : ∃ x ∈ S, l(x) ≠ K.zero
+  requires equivariant : ∀ m ∈ ι, ∀ x ∈ Module.carrier(W), l(φ(m)(x)) = η(m) * l(x)
+  shows ∃ x ∈ S, x ≠ Module.zero(W) ∧ ∀ m ∈ ι, φ(m)(x) = Module.smul(W)(η(m), x)
+proof
+  sorry
+
+-- CommonEigenvectors.lean, exists_words_comb_eq_zero: Φ from words to
+-- endomorphisms of a finite-dimensional W, with Φ[s]Φ(L) = Φ(L ++ [s]),
+-- the Φ[s] commuting and no joint eigenvector with eigenvalues ηₛ: some
+-- finitely supported c has Σ c_L Π_{s∈L} ηₛ = 1 and Σ c_L Φ(L) = 0.
+theorem exists_words_comb_eq_zero (W ι Φ η : Set)
+  requires closed : AlgebraicallyClosed(K)
+  requires module : Module(W, K)
+  requires finiteDim : FiniteDimensional(W, K)
+  requires linear : ∀ L ∈ wordsOver(ι), LinearMap(Φ(L), W, K, W)
+  requires eigen : η ∈ functionSpace(ι, K.carrier)
+  requires multiplicative : ∀ s ∈ ι, ∀ L ∈ wordsOver(ι), ∀ x ∈ Module.carrier(W),
+    Φ(singletonWord(s))(Φ(L)(x)) = Φ(appendLetter(L, s))(x)
+  requires commute : ∀ s ∈ ι, ∀ t ∈ ι, ∀ x ∈ Module.carrier(W),
+    Φ(singletonWord(s))(Φ(singletonWord(t))(x)) = Φ(singletonWord(t))(Φ(singletonWord(s))(x))
+  requires noEigen : ∀ x ∈ Module.carrier(W),
+    (∀ s ∈ ι, Φ(singletonWord(s))(x) = Module.smul(W)(η(s), x)) → x = Module.zero(W)
+  shows ∃ c ∈ functionSpace(wordsOver(ι), K.carrier),
+    Finite(wordSupport(K, ι, c)) ∧
+    csGELARingSum(wordSupport(K, ι, c), K, wordWeightedTerms(K, ι, η, c)) = K.one ∧
+    (∀ x ∈ Module.carrier(W),
+      moduleSum(W, wordSupport(K, ι, c), wordOperatorTerms(W, ι, Φ, c, x)) = Module.zero(W))
+proof
+  sorry
+
+-- CommonEigenvectors.lean, exists_eigencharacter: a representation ρ of
+-- a commutative monoid preserving a nonzero finite-dimensional S has a
+-- common eigenvector in S whose eigenvalues form a character M → K.
+theorem exists_eigencharacter (W M ρ S : Set)
+  requires closed : AlgebraicallyClosed(K)
+  requires module : Module(W, K)
+  requires monoid : Monoid(M)
+  requires commutative : Commutative(Group.carrier(M), Group.mul(M))
+  requires linear : ∀ m ∈ Group.carrier(M), LinearMap(ρ(m), W, K, W)
+  requires unit : ∀ x ∈ Module.carrier(W), ρ(Group.one(M))(x) = x
+  requires hom : ∀ m ∈ Group.carrier(M), ∀ l ∈ Group.carrier(M), ∀ x ∈ Module.carrier(W),
+    ρ(call2(Group.mul(M), m, l))(x) = ρ(m)(ρ(l)(x))
+  requires subspace : SubmoduleOf(S, W, K)
+  requires finiteDim : FiniteDimensional(submoduleModule(W, K, S), K)
+  requires invariant : ∀ m ∈ Group.carrier(M), ∀ x ∈ S, ρ(m)(x) ∈ S
+  requires nonzero : ∃ x ∈ S, x ≠ Module.zero(W)
+  shows ∃ χ ∈ functionSpace(Group.carrier(M), K.carrier),
+    χ(Group.one(M)) = K.one ∧
+    (∀ m ∈ Group.carrier(M), ∀ l ∈ Group.carrier(M),
+      χ(call2(Group.mul(M), m, l)) = call2(Ring.mul(K), χ(m), χ(l))) ∧
+    ∃ x ∈ S, x ≠ Module.zero(W) ∧ ∀ m ∈ Group.carrier(M), ρ(m)(x) = Module.smul(W)(χ(m), x)
+proof
+  sorry
+
+end CommonEigenvectorsField
+
+-- CommonEigenvectors.lean, exists_antitone_of_swap: if P is a nonempty
+-- set of permutations of N closed under σ ↦ σ ∘ (i i+1) whenever
+-- f(σ i) < f(σ(i + 1)), then some σ ∈ P makes f ∘ σ antitone.
+theorem exists_antitone_of_swap (N T lt f P : Set)
+  requires natural : N ∈ ℕ
+  requires order : StrictLinearOrder(T, lt)
+  requires function : f : N → T
+  requires perms : P ⊆ permutations(N)
+  requires nonempty : ∃ σ, σ ∈ P
+  requires swaps : ∀ σ ∈ P, ∀ i ∈ N, succ(i) ∈ N → (f(σ(i)), f(σ(succ(i)))) ∈ lt →
+    compose(σ, adjacentSwap(N, i), N, N, N) ∈ P
+  shows ∃ σ ∈ P, ∀ i ∈ N, ∀ j ∈ N, (i = j ∨ i ∈ j) → (f(σ(i)), f(σ(j))) ∉ lt
+proof
+  sorry
+
+-- CommonEigenvectors.lean, exists_homogenization: for F homogeneous of
+-- degree 1 and P of total degree ≤ N, some G homogeneous of degree N has
+-- φ(G) = φ(P) for every ring map φ with φ(F) = 1.
+theorem exists_homogenization (R ι F P Nd : Set)
+  requires ring : CommRing(R)
+  requires homogeneous : MvHomogeneous(R, ι, F, 1)
+  requires poly : P ∈ Ring.carrier(polynomialRing(R, ι))
+  requires degree : Nd ∈ ℕ
+  requires bound : mvTotalDegree(R, ι, P) ∈ succ(Nd)
+  shows ∃ G ∈ Ring.carrier(polynomialRing(R, ι)), MvHomogeneous(R, ι, G, Nd) ∧
+    ∀ S, ∀ φ, CommRing(S) → RingHom(φ, polynomialRing(R, ι), S) → φ(F) = Ring.one(S) →
+      φ(G) = φ(P)
+proof
+  sorry
+
+-- Section: Separating forms and ultrametric bounds
+-- SubmersionZero.lean, tensor_eq_zero_of_separating: over a PID R with V
+-- torsion-free, forms fᵢ on U with common kernel 0 give maps
+-- fᵢ ⊗ 1 : U ⊗ V → V with common kernel 0.
+theorem tensor_eq_zero_of_separating (R U V ι f Z : Set)
+  requires pid : PrincipalIdealDomain(R)
+  requires moduleU : Module(U, R)
+  requires moduleV : Module(V, R)
+  requires torsionFree : ∀ r ∈ Ring.carrier(R), ∀ v ∈ Module.carrier(V),
+    Module.smul(V)(r, v) = Module.zero(V) → r = Ring.zero(R) ∨ v = Module.zero(V)
+  requires forms : ∀ i ∈ ι, LinearMap(f(i), U, R, selfModule(R))
+  requires separating : ∀ a ∈ Module.carrier(U), (∀ i ∈ ι, f(i)(a) = Ring.zero(R)) →
+    a = Module.zero(U)
+  requires element : Z ∈ Module.carrier(tensorProduct(U, R, V))
+  requires killed : ∀ i ∈ ι, tensorLift(U, R, V, V, formTensorPairing(U, V, f, i))(Z) =
+      Module.zero(V)
+  shows Z = Module.zero(tensorProduct(U, R, V))
+proof
+  sorry
+
+-- SubmersionZero.lean, norm_mulVec_le: over an ultrametric field, entries
+-- of M bounded by c ≥ 0 give ‖Mx‖ ≤ c‖x‖ in the sup norm (here: every
+-- bound t of the v(xⱼ) gives v((Mx)ᵢ) ≤ ct).
+theorem csGELAValuation.mulVec_le (F v l m M c x t : Set)
+  requires valuation : UltrametricNormedField(F, v)
+  requires finite : Finite(m)
+  requires matrix : M ∈ matrixSpace(F, l, m)
+  requires vector : x ∈ functionSpace(m, Ring.carrier(F))
+  requires realC : c ∈ ℝ
+  requires realT : t ∈ ℝ
+  requires nonneg : RealLe(realZero, c)
+  requires entries : ∀ i ∈ l, ∀ j ∈ m, RealLe(v(M[i, j]), c)
+  requires bound : ∀ j ∈ m, RealLe(v(x(j)), t)
+  requires nonnegT : RealLe(realZero, t)
+  shows ∀ i ∈ l, RealLe(v(mulVec(F, l, m, M, x)(i)), realMul((c, t)))
+proof
+  sorry
+
+-- Section: Characteristic polynomials over a subring
+-- PartialDerivComm.lean, charpoly_smul_coeff: the X^k coefficient of
+-- charpoly(aM) is a^(|n| − k) times that of charpoly(M), for k ≤ |n|
+-- (d = |n| − k; for k > |n| both coefficients vanish).
+theorem matCharpoly.smul_coeff (A n a M : Set) (k d : Nat)
+  requires ring : CommRing(A)
+  requires complement : cardinality(n) = d + k
+  requires finite : Finite(n)
+  requires scalar : a ∈ Ring.carrier(A)
+  requires matrix : M ∈ matrixSpace(A, n, n)
+  shows polyCoeff(matCharpoly(A, n, matSmul(A, n, n, a, M)), k) =
+    call2(Ring.mul(A), Ring.pow(A, a, d),
+      polyCoeff(matCharpoly(A, n, M), k))
+proof
+  sorry
+
+-- The algebra data: B, A, Λ commutative-ring/ring with structure maps
+-- b : B → A and l : B → Λ (central in Λ), and ρ : Λ → M_n(A) a ring map
+-- with ρ(l(β)) = b(β)·1.
+predicate MatrixAlgebraMap (B A Λ n b l ρ : Set) :=
+  CommRing(B) ∧ CommRing(A) ∧ Ring(Λ) ∧ Finite(n) ∧ RingHom(b, B, A) ∧
+  RingHom(l, B, Λ) ∧
+  (∀ β ∈ Ring.carrier(B), ∀ w ∈ Ring.carrier(Λ),
+    call2(Ring.mul(Λ), l(β), w) = call2(Ring.mul(Λ), w, l(β))) ∧
+  RingHom(ρ, Λ, squareMatrixRing(A, n)) ∧
+  (∀ β ∈ Ring.carrier(B), ρ(l(β)) = matScalar(A, n, b(β)))
+
+-- PartialDerivComm.lean, exists_adjugate_of_charpoly_mem: if char ρ(w)
+-- is defined over B for every w, then for each w some v and F ∈ B have
+-- det ρ(w) = b(F), ρ(vw) = ρ(F·1) and ρ(w)ρ(v) = F·1.
+theorem exists_adjugate_of_charpoly_mem (B A Λ n b l ρ w : Set)
+  requires data : MatrixAlgebraMap(B, A, Λ, n, b, l, ρ)
+  requires defined : ∀ u ∈ Ring.carrier(Λ), ∀ k ∈ ℕ,
+    matCharpoly(A, n, ρ(u))({(0, k)}) ∈ functionImage(b, Ring.carrier(B), Ring.carrier(A))
+  requires element : w ∈ Ring.carrier(Λ)
+  shows ∃ v ∈ Ring.carrier(Λ), ∃ F ∈ Ring.carrier(B),
+    matDet(A, n, ρ(w)) = b(F) ∧ ρ(call2(Ring.mul(Λ), v, w)) = ρ(l(F)) ∧
+    matMul(A, n, n, n, ρ(w), ρ(v)) = matScalar(A, n, b(F))
+proof
+  sorry
+
+-- PartialDerivComm.lean, amitsur_charpoly_mem_of_span (Amitsur's
+-- formula, integrality consequence): if Λ is spanned over B by elements
+-- s with char ρ(s) defined over B, then char ρ(w) is defined over B for
+-- every w ∈ Λ.
+theorem amitsur_charpoly_mem_of_span (B A Λ n b l ρ w : Set)
+  requires data : MatrixAlgebraMap(B, A, Λ, n, b, l, ρ)
+  requires spanned : ∀ u ∈ Ring.carrier(Λ), ∃ D, Finite(D) ∧ ∃ s ∈ functionSpace(D, Ring.carrier(Λ)),
+    ∃ c ∈ functionSpace(D, Ring.carrier(B)),
+      (∀ d ∈ D, ∀ k ∈ ℕ, matCharpoly(A, n, ρ(s(d)))({(0, k)}) ∈
+        functionImage(b, Ring.carrier(B), Ring.carrier(A))) ∧
+      u = csGELARingSum(D, Λ, scaledCombinationTerms(Λ, D, l, c, s))
+  requires element : w ∈ Ring.carrier(Λ)
+  shows ∀ k ∈ ℕ, matCharpoly(A, n, ρ(w))({(0, k)}) ∈
+    functionImage(b, Ring.carrier(B), Ring.carrier(A))
+proof
+  sorry
+
+-- PartialDerivComm.lean, pderiv_comm: ∂ₐ∂ᵦp = ∂ᵦ∂ₐp.
+theorem partialDerivative.comm (B σ a b p : Set)
+  requires ring : CommRing(B)
+  requires first : a ∈ σ
+  requires second : b ∈ σ
+  requires poly : p ∈ Ring.carrier(polynomialRing(B, σ))
+  shows partialDerivative(B, σ, a)(partialDerivative(B, σ, b)(p)) =
+    partialDerivative(B, σ, b)(partialDerivative(B, σ, a)(p))
+proof
+  sorry
+
+-- Section: Traces
+-- SmoothMatrices.lean, trace_restrict_ne_zero: b restricted to a nonzero
+-- invariant p inside the generalised c-eigenspace, c ≠ 0, has nonzero
+-- trace (over ℂ, a field of characteristic 0 here written K with K ⊇ ℚ
+-- through the condition that n·1 ≠ 0 for n ≥ 1).
+theorem trace_restrict_ne_zero (K V p b c : Set)
+  requires field : Field(K)
+  requires charZero : ∀ m ∈ ℕ, m ≠ 0 → oneSum(K, m) ≠ Ring.zero(K)
+  requires module : Module(V, K)
+  requires linear : LinearMap(b, V, K, V)
+  requires subspace : SubmoduleOf(p, V, K)
+  requires finiteDim : FiniteDimensional(submoduleModule(V, K, p), K)
+  requires nonzero : ∃ x ∈ p, x ≠ Module.zero(V)
+  requires eigen : c ∈ Ring.carrier(K)
+  requires nonzeroC : c ≠ Ring.zero(K)
+  requires inside : ∀ x ∈ p, ∃ k ∈ ℕ, x ∈ generalizedEigenspace(V, K, b, c, k)
+  requires invariant : ∀ x ∈ p, b(x) ∈ p
+  shows linearTrace(submoduleModule(V, K, p), K, restrict(b, p)) ≠ Ring.zero(K)
+proof
+  sorry

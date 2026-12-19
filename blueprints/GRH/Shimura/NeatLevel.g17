@@ -1,0 +1,2751 @@
+-- Group rings and Hecke operators for unitary similitudes over a CM field:
+-- the span of a subset in k[G], the action of k[G] in a representation,
+-- the coset function of a group ring element on G/K, the elements sending
+-- K-fixed vectors to eigenvectors, and the coset sums; the trace of a
+-- twisted Hecke operator on algebraic forms as a weighted sum over
+-- representatives; marked triples, orbital counts, the components at a
+-- split place, cuspidal types, safe places, the Hecke isogenies and sums
+-- at a split place, the principal levels K(𝔑) and their Hecke algebras,
+-- regular Hecke elements, Lie roots and local terms; frames determine
+-- forms, automorphisms of frames are similitudes, and levels of large
+-- norm are neat.
+-- Source: grh-compact/src/Lib/Shimura/HeckeTower/GroupRingOperators.lean
+-- (spanOn, asAlgebraHom_eq_sum_support, cosetFn, fixedToEigen,
+-- Model.cosetSum, single_one_mem_levelSpace,
+-- spanOn.exists_mem_of_cosetFn_ne_zero, spanOn.mul),
+-- TraceFormula/TraceFormula.lean (trace_eq_weighted_sum),
+-- IntegralModel/NeatLevel.lean (IsSplitPrimeToDisc,
+-- IsSplitPrimeToDisc.star_ne_and_prime_norm, HasQuadSubfield,
+-- SplitFinPlace, numberedRoots, eigenReflection, MarkedTriple and its
+-- MulAction instance, γ, conjAtSplit, dualComponent, IsCuspidalType,
+-- unifNorm, centralScalar, IsSafe, SafePlace, heckeIsogeny, levelGU,
+-- heckeSum, heckeAlgebra, heckeCosetFn, countTerm, IsRegularHecke,
+-- IsLieRoot, lieRoots, localTerm, mem_GU, mem_GUPlus_of_mem_levelGU,
+-- IsFrameFor.isHermitian_map, isSignedFrameFor_one,
+-- IsFrameFor.exists_intCast_eq, IsScalarFrame.eq_one_of_mem_levelGU,
+-- levelGU.isScalarFrame_inv_one, IsFrameFor.unique,
+-- IsSignedFrameFor.conj_eq_smul,
+-- IsSignedFrameFor.similitude_and_root_norm,
+-- IsSignedFrameFor.eq_one_of_congr_large_norm, IsNeat, eventually_isNeat,
+-- classAut_eq_bot).
+-- Not stated: the instance Nontrivial (InfinitePlace E) of a stably
+-- unramified field (only its consequence, two infinite places, enters as a
+-- premise) and the local simp attributes.
+-- Encoding. A group is a Group record G and k[G] is the set of finitely
+-- supported functions G → k (Finsupp), multiplied by convolution; an
+-- element a acts in a representation π by Σ_{g ∈ supp a} a(g) π(g). A
+-- coset q ∈ G/K is the left coset gK as a set. The quantification over all
+-- representations W in fixedToEigen ranges over all sets W (the source's
+-- universe 0). The quadratic field ℚ(√−d) with c₀ = (1 + √−d)/2 is a
+-- STAND-IN record (K₀, d, c₀), and E is a K₀-algebra through a ring map
+-- ι₀ : K₀ → E. Places of E are its finite places (primes of 𝓞_E) and its
+-- complex embeddings; the source's Φ w and v₀ are read through the CM base
+-- (E, Φ, σ₀) of GRH.Shimura.PEL. The source's chosen objects become
+-- parameters: the uniformisers ϖ (a UniformizerFamily of
+-- GRH.ClassField.Ideles), the numbering r of the roots (numberedRoots, a
+-- function satisfying IsNumberedRoots), and the coset representatives
+-- ρ(U) of Lib/Weil/Unramified/HeckeGL (basicCosetRep, a STAND-IN
+-- predicate); the proposition ε of eigenReflection is a truth value e,
+-- true when e = 1. countTerm, read at c.out and q.out in the source, is
+-- the value common to all representatives (x, y, i) of the orbit. The
+-- source's multiset lieRoots enters localTerm as the product over the
+-- roots with their multiplicities. Polynomials in one variable are those
+-- of GRH.Polynomial.Univariate.
+-- Part of the GRH blueprint (layer 4, Lib/Shimura, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Shimura.NeatLevel
+import GRH.Shimura.PEL
+import GRH.Adelic.CuspForms
+import GRH.ClassField.Ideles
+
+-- Section: Group rings
+-- k[G]: the finitely supported functions G → k (MonoidAlgebra k G), and
+-- the support of an element.
+def groupRingCarrier (k G : Set) : Set := finitelySupported(k, Group.carrier(G))
+
+def groupRingSupport (k G a : Set) : Set := ringSupport(k, Group.carrier(G), a)
+
+-- The convolution product (a b)(g) = Σ_{h ∈ supp a} a(h) b(h⁻¹ g).
+def groupRingMulTerms (k G a b g : Set) : Set :=
+  { (h, call2(Ring.mul(k), a(h), b(Group.mul(G)(Group.inv(G)(h), g)))) |
+    h ∈ groupRingSupport(k, G, a) }
+
+def groupRingMul (k G a b : Set) : Set :=
+  { (g, groupFiniteSum(Ring.additive(k), groupRingSupport(k, G, a),
+      groupRingMulTerms(k, G, a, b, g))) | g ∈ Group.carrier(G) }
+
+-- GroupRingOperators.lean, spanOn k D: the span of the basis elements [g],
+-- g ∈ D, that is, the elements of k[G] supported in D.
+def spanOn (k G D : Set) : Set :=
+  { a ∈ groupRingCarrier(k, G) | groupRingSupport(k, G, a) ⊆ D }
+
+-- GroupRingOperators.lean, asAlgebraHom_eq_sum_support: a = Σ a_g [g]
+-- acts in the representation π of G on W as Σ_{g ∈ supp a} a_g π(g).
+def groupRingActTerms (k G W π a v : Set) : Set :=
+  { (g, Module.smul(W)(a(g), π(g)(v))) | g ∈ groupRingSupport(k, G, a) }
+
+def groupRingAct (k G W π a v : Set) : Set :=
+  moduleSum(W, groupRingSupport(k, G, a), groupRingActTerms(k, G, W, π, a, v))
+
+-- GroupRingOperators.lean, cosetFn K a: the function on G/K whose value at
+-- the coset q is the sum of the a_g over g ∈ q.
+def cosetFnIndex (k G K a q : Set) : Set :=
+  { g ∈ groupRingSupport(k, G, a) | leftCoset(G, g, K) = q }
+
+def cosetFn (k G K a q : Set) : Set :=
+  groupFiniteSum(Ring.additive(k), cosetFnIndex(k, G, K, a, q),
+    restrict(a, cosetFnIndex(k, G, K, a, q)))
+
+-- The representation π ∘ ι of H, for ι : H → G.
+def composedRep (H ι π : Set) : Set := { (h, π(ι(h))) | h ∈ Group.carrier(H) }
+
+-- GroupRingOperators.lean, fixedToEigen ι J χ: the a ∈ k[G] that in every
+-- representation π of G send K-fixed vectors to χ-eigenvectors of the
+-- subgroup J of H acting by π ∘ ι.
+def fixedToEigen (k G K H ι J χ : Set) : Set :=
+  { a ∈ groupRingCarrier(k, G) | ∀ W, ∀ π, GroupRep(G, k, W, π) →
+    (∀ v ∈ fixedSpace(G, K, W, π),
+      groupRingAct(k, G, W, π, a, v) ∈ levelSpace(H, J, W, composedRep(H, ι, π), χ)) }
+
+-- GroupRingOperators.lean, Model.cosetSum ψ a = Σ_q cosetFn(a)(q) ψ(q),
+-- for ψ : G/K → W.
+def cosetSupport (k G K a : Set) : Set :=
+  { q ∈ leftCosets(G, K) | cosetFn(k, G, K, a, q) ≠ Ring.zero(k) }
+
+def cosetSumTerms (k G K W ψ a : Set) : Set :=
+  { (q, Module.smul(W)(cosetFn(k, G, K, a, q), ψ(q))) | q ∈ cosetSupport(k, G, K, a) }
+
+def cosetSum (k G K W ψ a : Set) : Set :=
+  moduleSum(W, cosetSupport(k, G, K, a), cosetSumTerms(k, G, K, W, ψ, a))
+
+-- The permutation representation of G on k[G/K] (ofMulAction): (g f)(q) =
+-- f(g⁻¹q), and the basis element [K] of the trivial coset.
+def cosetTranslate (k G K g f : Set) : Set :=
+  { (q, f(leftCoset(G, Group.inv(G)(g), q))) | q ∈ leftCosets(G, K) }
+
+def cosetTranslateMap (k G K g : Set) : Set :=
+  { (f, cosetTranslate(k, G, K, g, f)) | f ∈ finitelySupported(k, leftCosets(G, K)) }
+
+def cosetPermRep (k G K : Set) : Set :=
+  { (g, cosetTranslateMap(k, G, K, g)) | g ∈ Group.carrier(G) }
+
+def cosetModule (k G K : Set) : Set := freeModule(k, leftCosets(G, K))
+
+def trivialCosetBasis (k G K : Set) : Set := unitVector(k, leftCosets(G, K), K)
+
+-- Helper (p1ak): a set of pairs over A, total and single-valued on A, is a
+-- function from A to any B holding its values, and its application reads
+-- the pairs (copies of coefficientGraph.function, second_in_union and
+-- apply of GRH.LSeries.Dirichlet, which this module does not import).
+theorem p1ak.pairGraph.function (F A B : Set)
+  requires shape : ∀ p ∈ F, ∃ a ∈ A, ∃ b ∈ B, p = (a, b)
+  requires total : ∀ a ∈ A, ∃ b ∈ B, (a, b) ∈ F
+  requires functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ F → (a, c) ∈ F → b = c
+  shows F : A → B
+proof
+  refine ⟨?_, ?_, ?_⟩
+  . unfold RelationBetween
+    unfold Subset
+    intros p hp
+    obtain ⟨a, aIn, b, bIn, eq⟩ := shape with p, hp
+    rw eq
+    exact product.pair with aIn, bIn
+  . unfold Functional
+    intros x y xy z xz
+    unfold relates at xy
+    unfold relates at xz
+    exact functional with x, y, z, xy, xz
+  . intros a aIn
+    obtain ⟨b, bIn, ab⟩ := total with a, aIn
+    unfold relates
+    exact ⟨b, bIn, ab⟩
+
+theorem p1ak.pairGraph.second_in_union (F a b : Set)
+  requires mapped : (a, b) ∈ F
+  shows b ∈ ⋃(⋃(F))
+proof
+  have inner := orderedPair.second_in_union at a, b
+  obtain ⟨q, qIn, bq⟩ := union.membership.forward with inner
+  have qUnion : q ∈ ⋃(F)
+    apply union.membership.backward
+    exact ⟨(a, b), mapped, qIn⟩
+  apply union.membership.backward
+  exact ⟨q, qUnion, bq⟩
+
+theorem p1ak.pairGraph.apply (F A x y : Set)
+  requires shape : ∀ p ∈ F, ∃ a ∈ A, ∃ b, p = (a, b)
+  requires total : ∀ a ∈ A, ∃ b, (a, b) ∈ F
+  requires functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ F → (a, c) ∈ F → b = c
+  requires index : x ∈ A
+  requires mapped : (x, y) ∈ F
+  shows F(x) = y
+proof
+  have shapeB : ∀ p ∈ F, ∃ a ∈ A, ∃ b ∈ ⋃(⋃(F)), p = (a, b)
+    intros p hp
+    obtain ⟨a, aIn, b, eq⟩ := shape with p, hp
+    have abIn : (a, b) ∈ F
+      rw ← eq
+      exact hp
+    have outer := p1ak.pairGraph.second_in_union with abIn
+    exact ⟨a, aIn, b, outer, eq⟩
+  have totalB : ∀ a ∈ A, ∃ b ∈ ⋃(⋃(F)), (a, b) ∈ F
+    intros a aIn
+    obtain ⟨b, ab⟩ := total with a, aIn
+    have outer := p1ak.pairGraph.second_in_union with ab
+    exact ⟨b, outer, ab⟩
+  have function := p1ak.pairGraph.function with shapeB, totalB, functional
+  apply FunctionBetween.apply_value with function, index
+  unfold relates
+  exact mapped
+
+-- Helpers (p1ak; copies of leftCoset.mul_mem_of_subset and
+-- leftCoset.mul_of_subset of Grace.Cumulus.Algebra.Group.Translation, which
+-- this module does not import): g s ∈ g S and g (h S) = (g h) S.
+section p1akCosets
+variable (G : Set)
+hypothesis group : Group(G)
+
+theorem p1ak.leftCoset.mul_mem_of_subset (g : G) (S s : Set)
+  requires bounded : S ⊆ G
+  requires hs : s ∈ S
+  shows g * s ∈ g • S
+proof
+  have sIn := bounded with s, hs
+  have product : g * s ∈ G by typecheck
+  exact leftCoset.membership.backward with ⟨product, s, hs, rfl⟩
+
+theorem p1ak.leftCoset.mul_of_subset (g h : G) (S : Set)
+  requires bounded : S ⊆ G
+  shows g • (h • S) = (g * h) • S
+proof
+  ext y
+  constructor
+  . intro hy
+    obtain ⟨yIn, z, hz, yEq⟩ := leftCoset.membership.forward with hy
+    obtain ⟨zIn, s, hs, zEq⟩ := leftCoset.membership.forward with hz
+    have sIn := bounded with s, hs
+    apply leftCoset.membership.backward
+    refine ⟨yIn, s, hs, ?_⟩
+    rw [yEq, zEq, mul_assoc]
+    rfl
+  . intro hy
+    obtain ⟨yIn, s, hs, yEq⟩ := leftCoset.membership.forward with hy
+    have sIn := bounded with s, hs
+    have inner : h * s ∈ h • S := p1ak.leftCoset.mul_mem_of_subset with *
+    apply leftCoset.membership.backward
+    refine ⟨yIn, h * s, inner, ?_⟩
+    rw [yEq, mul_assoc]
+    rfl
+
+end p1akCosets
+
+section GroupRing
+variable (k G K : Set)
+hypothesis ring : CommRing(k)
+hypothesis group : Group(G)
+hypothesis subgroup : Subgroup(K, G)
+
+-- GroupRingOperators.lean, single_one_mem_levelSpace: the basis element of
+-- the trivial coset is fixed by K in k[G/K].
+theorem trivialCosetBasis.fixed
+  shows trivialCosetBasis(k, G, K) ∈
+    fixedSpace(G, K, cosetModule(k, G, K), cosetPermRep(k, G, K))
+proof
+  have ringK := CommRing.to_ring with ring
+  have bounded := Subgroup.subset at G, K with subgroup
+  have oneG : Group.one(G) ∈ Group.carrier(G) by typecheck
+  have KX : K ∈ leftCosets(G, K)
+    have c := leftCosets.coset_member at G, K, Group.one(G) with oneG
+    rw (leftCoset.one at G, K with group, subgroup) at c
+    exact c
+  have uF := unitVector.graph_function at k, leftCosets(G, K), K with ringK
+  have uS : unitVector(k, leftCosets(G, K), K) ∈ finitelySupported(k, leftCosets(G, K))
+    unfold finitelySupported
+    refine ⟨functionSpace.mem_iff.backward with uF, ?_⟩
+    have sub : ringSupport(k, leftCosets(G, K), unitVector(k, leftCosets(G, K), K)) ⊆ {K}
+      intros q hq
+      unfold ringSupport at hq
+      obtain ⟨qX, ne⟩ := hq
+      by_contra other
+      apply ne
+      have qK : q ≠ K
+        intro same
+        apply other
+        rw same
+        exact singleton.self at K
+      exact unitVector.other_of at k, leftCosets(G, K), K, q with ring, qX, qK
+    exact Finite.subset with (Finite.singleton at K), sub
+  have uVal : ∀ κ ∈ K, ∀ q ∈ leftCosets(G, K),
+      leftCoset(G, Group.inv(G)(κ), q) ∈ leftCosets(G, K) ∧
+      unitVector(k, leftCosets(G, K), K)(leftCoset(G, Group.inv(G)(κ), q)) =
+        unitVector(k, leftCosets(G, K), K)(q)
+    intros κ hκ q hq
+    have κG := bounded with κ, hκ
+    have invG : Group.inv(G)(κ) ∈ Group.carrier(G) by typecheck
+    have invK := (Subgroup.inv_mem_iff at G, K, κ with group, subgroup).backward with hκ
+    obtain ⟨_, g, hg, qEq⟩ := leftCosets.membership.forward with hq
+    have prodG : Group.mul(G)(Group.inv(G)(κ), g) ∈ Group.carrier(G) by typecheck
+    have merged := p1ak.leftCoset.mul_of_subset at G, Group.inv(G)(κ), g, K with group, bounded
+    rw qEq
+    rw merged
+    have memX := leftCosets.coset_member at G, K, Group.mul(G)(Group.inv(G)(κ), g) with prodG
+    refine ⟨memX, ?_⟩
+    have cancel := Subgroup.mul_mem_cancel_left at G, K, Group.inv(G)(κ), g with group, subgroup
+    have selfA := leftCoset.eq_self_iff at G, K, Group.mul(G)(Group.inv(G)(κ), g) with group,
+      subgroup
+    have selfB := leftCoset.eq_self_iff at G, K, g with group, subgroup
+    by_cases gK : g ∈ K
+    . have aK := cancel.backward with gK
+      rw (selfA.backward with aK)
+      rw (selfB.backward with gK)
+    . have aNot : ¬(Group.mul(G)(Group.inv(G)(κ), g) ∈ K)
+        intro aK
+        exact gK with (cancel.forward with aK)
+      have neA : leftCoset(G, Group.mul(G)(Group.inv(G)(κ), g), K) ≠ K
+        intro eq
+        exact aNot with (selfA.forward with eq)
+      have neB : leftCoset(G, g, K) ≠ K
+        intro eq
+        exact gK with (selfB.forward with eq)
+      have gX := leftCosets.coset_member at G, K, g with hg
+      rw (unitVector.other_of at k, leftCosets(G, K), K,
+        leftCoset(G, Group.mul(G)(Group.inv(G)(κ), g), K) with ring, memX, neA)
+      rw (unitVector.other_of at k, leftCosets(G, K), K, leftCoset(G, g, K) with ring, gX, neB)
+  have carrierEq : Module.carrier(cosetModule(k, G, K)) = finitelySupported(k, leftCosets(G, K))
+    unfold cosetModule
+    unfold freeModule
+    exact submoduleModule.carrier_eq at coordinateModule(k, leftCosets(G, K)), k,
+      finitelySupported(k, leftCosets(G, K))
+  unfold fixedSpace
+  unfold trivialCosetBasis
+  rw carrierEq
+  refine ⟨uS, ?_⟩
+  intros κ hκ
+  have κG := bounded with κ, hκ
+  have shape1 : ∀ p0 ∈ cosetPermRep(k, G, K), ∃ a0 ∈ Group.carrier(G), ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [cosetPermRep] at hp
+    obtain ⟨m0, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m0, mIn, cosetTranslateMap(k, G, K, m0), rfl⟩
+  have total1 : ∀ a0 ∈ Group.carrier(G), ∃ b0, (a0, b0) ∈ cosetPermRep(k, G, K)
+    intros a0 aIn
+    refine ⟨cosetTranslateMap(k, G, K, a0), ?_⟩
+    simp [cosetPermRep]
+  have functional1 : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ cosetPermRep(k, G, K) →
+      (a0, c0) ∈ cosetPermRep(k, G, K) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [cosetPermRep] at ab
+    simp [cosetPermRep] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped1 : (κ, cosetTranslateMap(k, G, K, κ)) ∈ cosetPermRep(k, G, K)
+    simp [cosetPermRep]
+  rw (p1ak.pairGraph.apply with shape1, total1, functional1, κG, mapped1)
+  have shape2 : ∀ p0 ∈ cosetTranslateMap(k, G, K, κ),
+      ∃ a0 ∈ finitelySupported(k, leftCosets(G, K)), ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    simp [cosetTranslateMap] at hp
+    obtain ⟨m0, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m0, mIn, cosetTranslate(k, G, K, κ, m0), rfl⟩
+  have total2 : ∀ a0 ∈ finitelySupported(k, leftCosets(G, K)),
+      ∃ b0, (a0, b0) ∈ cosetTranslateMap(k, G, K, κ)
+    intros a0 aIn
+    refine ⟨cosetTranslate(k, G, K, κ, a0), ?_⟩
+    simp [cosetTranslateMap]
+  have functional2 : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ cosetTranslateMap(k, G, K, κ) →
+      (a0, c0) ∈ cosetTranslateMap(k, G, K, κ) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [cosetTranslateMap] at ab
+    simp [cosetTranslateMap] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mapped2 : (unitVector(k, leftCosets(G, K), K),
+      cosetTranslate(k, G, K, κ, unitVector(k, leftCosets(G, K), K))) ∈
+      cosetTranslateMap(k, G, K, κ)
+    simp [cosetTranslateMap]
+  rw (p1ak.pairGraph.apply with shape2, total2, functional2, uS, mapped2)
+  have shape3 : ∀ p0 ∈ cosetTranslate(k, G, K, κ, unitVector(k, leftCosets(G, K), K)),
+      ∃ a0 ∈ leftCosets(G, K), ∃ b0 ∈ Ring.carrier(k), p0 = (a0, b0)
+    intros p0 hp
+    simp [cosetTranslate] at hp
+    obtain ⟨m0, mIn, eq⟩ := hp
+    rw ← eq
+    obtain ⟨memM, _⟩ := uVal with κ, hκ, m0, mIn
+    have val := FunctionBetween.apply_closed with uF, memM
+    exact ⟨m0, mIn, unitVector(k, leftCosets(G, K), K)(leftCoset(G, Group.inv(G)(κ), m0)), val,
+      rfl⟩
+  have total3 : ∀ a0 ∈ leftCosets(G, K), ∃ b0 ∈ Ring.carrier(k),
+      (a0, b0) ∈ cosetTranslate(k, G, K, κ, unitVector(k, leftCosets(G, K), K))
+    intros a0 aIn
+    obtain ⟨memM, _⟩ := uVal with κ, hκ, a0, aIn
+    have val := FunctionBetween.apply_closed with uF, memM
+    refine ⟨unitVector(k, leftCosets(G, K), K)(leftCoset(G, Group.inv(G)(κ), a0)), val, ?_⟩
+    simp [cosetTranslate]
+  have functional3 : ∀ a0, ∀ b0, ∀ c0,
+      (a0, b0) ∈ cosetTranslate(k, G, K, κ, unitVector(k, leftCosets(G, K), K)) →
+      (a0, c0) ∈ cosetTranslate(k, G, K, κ, unitVector(k, leftCosets(G, K), K)) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [cosetTranslate] at ab
+    simp [cosetTranslate] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have tF := p1ak.pairGraph.function with shape3, total3, functional3
+  apply FunctionBetween.ext with tF, uF
+  intros q hq
+  have shape3b : ∀ p0 ∈ cosetTranslate(k, G, K, κ, unitVector(k, leftCosets(G, K), K)),
+      ∃ a0 ∈ leftCosets(G, K), ∃ b0, p0 = (a0, b0)
+    intros p0 hp
+    obtain ⟨a0, aIn, b0, _, eq⟩ := shape3 with p0, hp
+    exact ⟨a0, aIn, b0, eq⟩
+  have total3b : ∀ a0 ∈ leftCosets(G, K), ∃ b0,
+      (a0, b0) ∈ cosetTranslate(k, G, K, κ, unitVector(k, leftCosets(G, K), K))
+    intros a0 aIn
+    obtain ⟨b0, _, ab⟩ := total3 with a0, aIn
+    exact ⟨b0, ab⟩
+  have mapped3 : (q, unitVector(k, leftCosets(G, K), K)(leftCoset(G, Group.inv(G)(κ), q))) ∈
+      cosetTranslate(k, G, K, κ, unitVector(k, leftCosets(G, K), K))
+    simp [cosetTranslate]
+  rw (p1ak.pairGraph.apply with shape3b, total3b, functional3, hq, mapped3)
+  obtain ⟨_, same⟩ := uVal with κ, hκ, q, hq
+  exact same
+
+-- GroupRingOperators.lean, spanOn.exists_mem_of_cosetFn_ne_zero: if a is
+-- supported in D and cosetFn(a) is nonzero at q, then q = dK with d ∈ D.
+theorem spanOn.exists_mem_of_cosetFn_ne_zero (D a q : Set)
+  requires span : a ∈ spanOn(k, G, D)
+  requires nonzero : cosetFn(k, G, K, a, q) ≠ Ring.zero(k)
+  shows ∃ d ∈ D, leftCoset(G, d, K) = q
+proof
+  by_contra none
+  apply nonzero
+  have empty : cosetFnIndex(k, G, K, a, q) = ∅
+    ext g
+    constructor
+    . intro hg
+      unfold cosetFnIndex at hg
+      obtain ⟨supp, coset⟩ := hg
+      exfalso
+      have sp := span
+      unfold spanOn at sp
+      obtain ⟨_, inside⟩ := sp
+      exact none with ⟨g, (inside with g, supp), coset⟩
+    . intro hg
+      exfalso
+      exact set.empty with hg
+  have ab : AbelianGroup(Ring.additive(k)) by typecheck
+  unfold cosetFn
+  rw empty
+  rw (groupFiniteSum.empty at Ring.additive(k), restrict(a, ∅) with ab)
+  simp [Ring.additive.one]
+
+-- Helper (p1ak): the convolution a b of a supported in D and b supported
+-- in D′ is a function G → k vanishing off any D″ ⊇ D D′.
+theorem p1ak.groupRingMul.parts (D Db Dbb a b : Set)
+  requires first : a ∈ spanOn(k, G, D)
+  requires second : b ∈ spanOn(k, G, Db)
+  requires products : ∀ g ∈ D, ∀ h ∈ Db, Group.mul(G)(g, h) ∈ Dbb
+  shows FunctionBetween(groupRingMul(k, G, a, b), Group.carrier(G), Ring.carrier(k)) ∧
+    ∀ g ∈ Group.carrier(G), ¬(g ∈ Dbb) → groupRingMul(k, G, a, b)(g) = Ring.zero(k)
+proof
+  have abel : AbelianGroup(Ring.additive(k)) by typecheck
+  have addCarrier : Group.carrier(Ring.additive(k)) = Ring.carrier(k) by
+    simp [Ring.additive.carrier]
+  have addOne : Group.one(Ring.additive(k)) = Ring.zero(k) by
+    simp [Ring.additive.one]
+  have ringK := CommRing.to_ring with ring
+  have a1 := first
+  unfold spanOn at a1
+  obtain ⟨aC, aSub⟩ := a1
+  unfold groupRingCarrier at aC
+  unfold finitelySupported at aC
+  obtain ⟨aF, aFin⟩ := aC
+  have b1 := second
+  unfold spanOn at b1
+  obtain ⟨bC, bSub⟩ := b1
+  unfold groupRingCarrier at bC
+  unfold finitelySupported at bC
+  obtain ⟨bF, _⟩ := bC
+  have aFn := functionSpace.mem_iff.forward with aF
+  have bFn := functionSpace.mem_iff.forward with bF
+  have suppEq : groupRingSupport(k, G, a) = ringSupport(k, Group.carrier(G), a) by
+    unfold groupRingSupport
+    rfl
+  have suppG : groupRingSupport(k, G, a) ⊆ Group.carrier(G)
+    intros h hh
+    rw suppEq at hh
+    unfold ringSupport at hh
+    obtain ⟨hG, _⟩ := hh
+    exact hG
+  have aFin2 : Finite(groupRingSupport(k, G, a)) by
+    rw suppEq
+    exact aFin
+  have termsApply : ∀ g ∈ Group.carrier(G), ∀ h ∈ groupRingSupport(k, G, a),
+      groupRingMulTerms(k, G, a, b, g)(h) =
+        call2(Ring.mul(k), a(h), b(Group.mul(G)(Group.inv(G)(h), g)))
+    intros g hg h hh
+    have shape : ∀ p0 ∈ groupRingMulTerms(k, G, a, b, g),
+        ∃ a0 ∈ groupRingSupport(k, G, a), ∃ b0, p0 = (a0, b0)
+      intros p0 hp
+      simp [groupRingMulTerms] at hp
+      obtain ⟨m0, mIn, eq⟩ := hp
+      rw ← eq
+      exact ⟨m0, mIn, call2(Ring.mul(k), a(m0), b(Group.mul(G)(Group.inv(G)(m0), g))), rfl⟩
+    have total : ∀ a0 ∈ groupRingSupport(k, G, a), ∃ b0, (a0, b0) ∈ groupRingMulTerms(k, G, a, b, g)
+      intros a0 aIn
+      refine ⟨call2(Ring.mul(k), a(a0), b(Group.mul(G)(Group.inv(G)(a0), g))), ?_⟩
+      simp [groupRingMulTerms]
+    have functional : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ groupRingMulTerms(k, G, a, b, g) →
+        (a0, c0) ∈ groupRingMulTerms(k, G, a, b, g) → b0 = c0
+      intros a0 b0 c0 ab ac
+      simp [groupRingMulTerms] at ab
+      simp [groupRingMulTerms] at ac
+      obtain ⟨m0, _, abEq⟩ := ab
+      obtain ⟨k0, _, acEq⟩ := ac
+      obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+      obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+      cc
+    have mapped : (h, call2(Ring.mul(k), a(h), b(Group.mul(G)(Group.inv(G)(h), g)))) ∈
+        groupRingMulTerms(k, G, a, b, g)
+      simp [groupRingMulTerms]
+    exact p1ak.pairGraph.apply with shape, total, functional, hh, mapped
+  have termIn : ∀ g ∈ Group.carrier(G), ∀ h ∈ groupRingSupport(k, G, a),
+      groupRingMulTerms(k, G, a, b, g)(h) ∈ Group.carrier(Ring.additive(k))
+    intros g hg h hh
+    rw (termsApply with g, hg, h, hh)
+    rw addCarrier
+    have hG := suppG with h, hh
+    have xG : Group.mul(G)(Group.inv(G)(h), g) ∈ Group.carrier(G) by typecheck
+    have ah := FunctionBetween.apply_closed with aFn, hG
+    have bx := FunctionBetween.apply_closed with bFn, xG
+    exact Ring.mul_mem at k, a(h), b(Group.mul(G)(Group.inv(G)(h), g)) with ringK, ah, bx
+  have sumIn : ∀ g ∈ Group.carrier(G), groupFiniteSum(Ring.additive(k), groupRingSupport(k, G, a),
+      groupRingMulTerms(k, G, a, b, g)) ∈ Ring.carrier(k)
+    intros g hg
+    rw ← addCarrier
+    exact groupFiniteSum.member with abel, aFin2, (termIn with g, hg)
+  have shapeM : ∀ p0 ∈ groupRingMul(k, G, a, b), ∃ a0 ∈ Group.carrier(G), ∃ b0 ∈ Ring.carrier(k),
+      p0 = (a0, b0)
+    intros p0 hp
+    simp [groupRingMul] at hp
+    obtain ⟨m0, mIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨m0, mIn, groupFiniteSum(Ring.additive(k), groupRingSupport(k, G, a),
+      groupRingMulTerms(k, G, a, b, m0)), (sumIn with m0, mIn), rfl⟩
+  have totalM : ∀ a0 ∈ Group.carrier(G), ∃ b0 ∈ Ring.carrier(k), (a0, b0) ∈ groupRingMul(k, G, a, b)
+    intros a0 aIn
+    refine ⟨groupFiniteSum(Ring.additive(k), groupRingSupport(k, G, a),
+      groupRingMulTerms(k, G, a, b, a0)), (sumIn with a0, aIn), ?_⟩
+    simp [groupRingMul]
+  have functionalM : ∀ a0, ∀ b0, ∀ c0, (a0, b0) ∈ groupRingMul(k, G, a, b) →
+      (a0, c0) ∈ groupRingMul(k, G, a, b) → b0 = c0
+    intros a0 b0 c0 ab ac
+    simp [groupRingMul] at ab
+    simp [groupRingMul] at ac
+    obtain ⟨m0, _, abEq⟩ := ab
+    obtain ⟨k0, _, acEq⟩ := ac
+    obtain ⟨ma, mb⟩ := orderedPair.injective with abEq
+    obtain ⟨ka, kc⟩ := orderedPair.injective with acEq
+    cc
+  have mulFn := p1ak.pairGraph.function with shapeM, totalM, functionalM
+  refine ⟨mulFn, ?_⟩
+  intros g hg notIn
+  have rel : relates(groupRingMul(k, G, a, b), g, groupFiniteSum(Ring.additive(k),
+      groupRingSupport(k, G, a), groupRingMulTerms(k, G, a, b, g)))
+    unfold relates
+    simp [groupRingMul]
+  rw (FunctionBetween.apply_value with mulFn, hg, rel)
+  rw ← addOne
+  apply groupFiniteSum.zero with abel, aFin2
+  intros h hh
+  rw (termsApply with g, hg, h, hh)
+  have hD := aSub with h, hh
+  have hG := suppG with h, hh
+  have xG : Group.mul(G)(Group.inv(G)(h), g) ∈ Group.carrier(G) by typecheck
+  have bZero : b(Group.mul(G)(Group.inv(G)(h), g)) = Ring.zero(k)
+    by_contra nz
+    have xSupp : Group.mul(G)(Group.inv(G)(h), g) ∈ groupRingSupport(k, G, b)
+      unfold groupRingSupport
+      unfold ringSupport
+      exact ⟨xG, nz⟩
+    have xDb := bSub with Group.mul(G)(Group.inv(G)(h), g), xSupp
+    have prod := products with h, hD, Group.mul(G)(Group.inv(G)(h), g), xDb
+    have back : Group.mul(G)(h, Group.mul(G)(Group.inv(G)(h), g)) = g
+      rw [← mul_assoc, Group.mul_inv, one_mul]
+    rw back at prod
+    exact notIn with prod
+  rw bZero
+  rw addOne
+  have ah := FunctionBetween.apply_closed with aFn, hG
+  ring
+
+-- GroupRingOperators.lean, spanOn.mul: if a is supported in D, b in D′ and
+-- D D′ ⊆ D″, then a b is supported in D″.
+theorem spanOn.mul (D Db Dbb a b : Set)
+  requires first : a ∈ spanOn(k, G, D)
+  requires second : b ∈ spanOn(k, G, Db)
+  requires products : ∀ g ∈ D, ∀ h ∈ Db, Group.mul(G)(g, h) ∈ Dbb
+  shows groupRingMul(k, G, a, b) ∈ spanOn(k, G, Dbb)
+proof
+  obtain ⟨mulFn, vanish⟩ := p1ak.groupRingMul.parts at k, G, K, D, Db, Dbb, a, b with ring, group,
+    subgroup, first, second, products
+  have a1 := first
+  unfold spanOn at a1
+  obtain ⟨aC, _⟩ := a1
+  have b1 := second
+  unfold spanOn at b1
+  obtain ⟨bC, _⟩ := b1
+  have aS : a ∈ spanOn(k, G, groupRingSupport(k, G, a))
+    unfold spanOn
+    refine ⟨aC, ?_⟩
+    intros x hx
+    exact hx
+  have bS : b ∈ spanOn(k, G, groupRingSupport(k, G, b))
+    unfold spanOn
+    refine ⟨bC, ?_⟩
+    intros x hx
+    exact hx
+  unfold groupRingCarrier at aC
+  unfold finitelySupported at aC
+  obtain ⟨_, aFin⟩ := aC
+  unfold groupRingCarrier at bC
+  unfold finitelySupported at bC
+  obtain ⟨_, bFin⟩ := bC
+  have suppEqA : groupRingSupport(k, G, a) = ringSupport(k, Group.carrier(G), a) by
+    unfold groupRingSupport
+    rfl
+  have suppEqB : groupRingSupport(k, G, b) = ringSupport(k, Group.carrier(G), b) by
+    unfold groupRingSupport
+    rfl
+  have subA : groupRingSupport(k, G, a) ⊆ Group.carrier(G)
+    intros h hh
+    rw suppEqA at hh
+    unfold ringSupport at hh
+    obtain ⟨hG, _⟩ := hh
+    exact hG
+  have subB : groupRingSupport(k, G, b) ⊆ Group.carrier(G)
+    intros h hh
+    rw suppEqB at hh
+    unfold ringSupport at hh
+    obtain ⟨hG, _⟩ := hh
+    exact hG
+  have prodS : ∀ g ∈ groupRingSupport(k, G, a), ∀ h ∈ groupRingSupport(k, G, b),
+      Group.mul(G)(g, h) ∈ functionImage(Group.mul(G),
+        groupRingSupport(k, G, a) × groupRingSupport(k, G, b), Group.carrier(G))
+    intros g hg h hh
+    have gG := subA with g, hg
+    have hG := subB with h, hh
+    have inC : Group.mul(G)(g, h) ∈ Group.carrier(G) by typecheck
+    have pairIn := product.pair with hg, hh
+    have val : Group.mul(G)(g, h) = Group.mul(G)((g, h)) by
+      unfold call2
+      rfl
+    exact functionImage.membership.backward with ⟨inC, (g, h), pairIn, val⟩
+  obtain ⟨_, vanish2⟩ := p1ak.groupRingMul.parts at k, G, K, groupRingSupport(k, G, a),
+    groupRingSupport(k, G, b), functionImage(Group.mul(G),
+      groupRingSupport(k, G, a) × groupRingSupport(k, G, b), Group.carrier(G)), a, b
+    with ring, group, subgroup, aS, bS, prodS
+  have aFin2 : Finite(groupRingSupport(k, G, a)) by
+    rw suppEqA
+    exact aFin
+  have bFin2 : Finite(groupRingSupport(k, G, b)) by
+    rw suppEqB
+    exact bFin
+  have pairSub : groupRingSupport(k, G, a) × groupRingSupport(k, G, b) ⊆
+      Group.carrier(G) × Group.carrier(G)
+    intros p hp
+    obtain ⟨_, x, hx, y, hy, pEq⟩ := product.membership.forward with hp
+    rw pEq
+    exact product.pair with (subA with x, hx), (subB with y, hy)
+  have opFn := Group.operation_function at G with group
+  have finS := Finite.function_image at Group.carrier(G) × Group.carrier(G), Group.carrier(G),
+    Group.mul(G), groupRingSupport(k, G, a) × groupRingSupport(k, G, b) with opFn,
+    (Finite.product with aFin2, bFin2), pairSub
+  unfold spanOn
+  unfold groupRingCarrier
+  unfold finitelySupported
+  refine ⟨⟨functionSpace.mem_iff.backward with mulFn, ?_⟩, ?_⟩
+  . have sub : ringSupport(k, Group.carrier(G), groupRingMul(k, G, a, b)) ⊆
+        functionImage(Group.mul(G), groupRingSupport(k, G, a) × groupRingSupport(k, G, b),
+          Group.carrier(G))
+      intros g hg
+      unfold ringSupport at hg
+      obtain ⟨gG, nz⟩ := hg
+      by_contra notS
+      exact nz with (vanish2 with g, gG, notS)
+    exact Finite.subset with finS, sub
+  . intros g hg
+    unfold groupRingSupport at hg
+    unfold ringSupport at hg
+    obtain ⟨gG, nz⟩ := hg
+    by_contra notD
+    exact nz with (vanish with g, gG, notD)
+
+end GroupRing
+
+-- Section: The trace formula
+-- The right regular representation of G on the functions G → W:
+-- (π(h)F)(g) = F(gh).
+def regularTranslate (G F h : Set) : Set := { (g, F(Group.mul(G)(g, h))) | g ∈ Group.carrier(G) }
+
+def regularTranslateMap (G W h : Set) : Set :=
+  { (F, regularTranslate(G, F, h)) | F ∈ functionSpace(Group.carrier(G), Module.carrier(W)) }
+
+def rightRegularRep (G W : Set) : Set :=
+  { (h, regularTranslateMap(G, W, h)) | h ∈ Group.carrier(G) }
+
+def groupFunctionModule (A G W : Set) : Set := functionModule(A, Group.carrier(G), W)
+
+-- s ∘ F ∘ σ⁻¹ for a bijection σ of G, as the graph of σ(g) ↦ s(F(g)).
+def twistedFunction (G s F σ : Set) : Set := { (σ(g), s(F(g))) | g ∈ Group.carrier(G) }
+
+-- The composite s ∘ ρ(γ) of linear maps of W.
+def composeEndo (W s t : Set) : Set := { (u, s(t(u))) | u ∈ Module.carrier(W) }
+
+-- The finite sum Σᶠ_{x ∈ X} f(x) in a ring: the sum over the support when
+-- it is finite, and 0 otherwise (finsum).
+def ringFinsum (R X f : Set) : Set :=
+  ⋃({ z ∈ Ring.carrier(R) |
+    (Finite(ringSupport(R, X, f)) ∧ z = groupFiniteSum(Ring.additive(R), ringSupport(R, X, f),
+      restrict(f, ringSupport(R, X, f)))) ∨
+    (¬Finite(ringSupport(R, X, f)) ∧ z = Ring.zero(R)) })
+
+-- The terms φ(r_i⁻¹ σ(e(γ)) σ(r_i)) tr(s ρ(γ)) over γ ∈ Γ, φ = cosetFn(a).
+def traceGammaTerm (A G Γ K W e ρ σ s a ri γ : Set) : Set :=
+  call2(Ring.mul(A), cosetFn(A, G, K, a, leftCoset(G, Group.mul(G)(Group.mul(G)(
+      Group.inv(G)(ri), σ(e(γ))), σ(ri)), K)),
+    linearTrace(W, A, composeEndo(W, s, ρ(γ))))
+
+def traceGammaTerms (A G Γ K W e ρ σ s a ri : Set) : Set :=
+  { (γ, traceGammaTerm(A, G, Γ, K, W, e, ρ, σ, s, a, ri, γ)) | γ ∈ Group.carrier(Γ) }
+
+def traceWeightTerms (A G Γ K W I e ρ σ s a r w : Set) : Set :=
+  { (i, call2(Ring.mul(A), w(i), ringFinsum(A, Group.carrier(Γ),
+      traceGammaTerms(A, G, Γ, K, W, e, ρ, σ, s, a, r(i))))) | i ∈ I }
+
+def weightedCountTerms (A I w S g : Set) : Set :=
+  { (i, call2(Ring.mul(A), w(i), natCast(A, cardinality(S(i)(g))))) | i ∈ I }
+
+-- The image of a linear map ι.
+def linearImage (ι M : Set) : Set := { ι(m) | m ∈ Module.carrier(M) }
+
+-- The space of forms: F(e(γ)g) = ρ(γ)F(g), F = 0 on D, F right K-invariant
+-- (coindV ⊓ pi D ⊥ ⊓ levelSpace).
+predicate IsAlgebraicForm (G Γ K W e ρ D F : Set) :=
+  F ∈ functionSpace(Group.carrier(G), Module.carrier(W)) ∧
+  (∀ γ ∈ Group.carrier(Γ), ∀ g ∈ Group.carrier(G),
+    F(Group.mul(G)(e(γ), g)) = ρ(γ)(F(g))) ∧
+  (∀ g ∈ D, F(g) = Module.zero(W)) ∧
+  (∀ g ∈ Group.carrier(G), ∀ k ∈ K, F(Group.mul(G)(g, k)) = F(g))
+
+-- The preimage σ⁻¹(K).
+def groupPreimage (G σ K : Set) : Set := { g ∈ Group.carrier(G) | σ(g) ∈ K }
+
+-- TraceFormula.lean, trace_eq_weighted_sum: let M ≅ the forms F : G → W
+-- with F(e(γ)g) = ρ(γ)F(g), right K-invariant, zero on D (through the
+-- injective ι); let S_i(g) = {γ : g⁻¹e(γ)r_i ∈ K} be finite, empty for
+-- g ∈ D, with Σ_i w_i #S_i(g) = 1 for g ∉ D; let σ⁻¹K = K and TF =
+-- a·(s ∘ F ∘ σ⁻¹), a ∈ A[G] acting by right translation. Then M is
+-- finite-dimensional and tr T = Σ_i w_i Σᶠ_γ φ(r_i⁻¹σ(e(γ))σ(r_i))
+-- tr(sρ(γ)).
+theorem trace_eq_weighted_sum (A G Γ W M I e ρ r w ι σ S s T D a K : Set)
+  requires field : Field(A)
+  requires groupG : Group(G)
+  requires groupΓ : Group(Γ)
+  requires subgroup : Subgroup(K, G)
+  requires hom : (e : Group.carrier(Γ) → Group.carrier(G)) ∧
+    (∀ γ ∈ Group.carrier(Γ), ∀ δ ∈ Group.carrier(Γ),
+      e(Group.mul(Γ)(γ, δ)) = Group.mul(G)(e(γ), e(δ)))
+  requires finiteW : FiniteDimensional(W, A)
+  requires moduleM : Module(M, A)
+  requires finiteI : Finite(I)
+  requires rep : GroupRep(Γ, A, W, ρ)
+  requires reps : (r : I → Group.carrier(G))
+  requires weights : (w : I → Ring.carrier(A))
+  requires linear : LinearMap(ι, M, A, groupFunctionModule(A, G, W))
+  requires injective : ∀ m ∈ Module.carrier(M), ∀ mb ∈ Module.carrier(M), ι(m) = ι(mb) → m = mb
+  requires range : ∀ F, F ∈ linearImage(ι, M) ↔ IsAlgebraicForm(G, Γ, K, W, e, ρ, D, F)
+  requires auto : BijectiveBetween(σ, Group.carrier(G), Group.carrier(G)) ∧
+    (∀ g ∈ Group.carrier(G), ∀ h ∈ Group.carrier(G),
+      σ(Group.mul(G)(g, h)) = Group.mul(G)(σ(g), σ(h)))
+  requires counts : ∀ i ∈ I, ∀ g ∈ Group.carrier(G), Finite(S(i)(g)) ∧
+    S(i)(g) ⊆ Group.carrier(Γ) ∧
+    (∀ γ ∈ Group.carrier(Γ), γ ∈ S(i)(g) ↔
+      Group.mul(G)(Group.inv(G)(g), Group.mul(G)(e(γ), r(i))) ∈ K)
+  requires weighted : ∀ g ∈ Group.carrier(G),
+    (g ∉ D → groupFiniteSum(Ring.additive(A), I, weightedCountTerms(A, I, w, S, g)) =
+      Ring.one(A)) ∧
+    (g ∈ D → ∀ i ∈ I, S(i)(g) = ∅)
+  requires twist : LinearMap(s, W, A, W)
+  requires element : a ∈ groupRingCarrier(A, G)
+  requires operator : LinearMap(T, M, A, M) ∧ ∀ ψ ∈ Module.carrier(M),
+    ι(T(ψ)) = groupRingAct(A, G, groupFunctionModule(A, G, W), rightRegularRep(G, W), a,
+      twistedFunction(G, s, ι(ψ), σ))
+  requires stable : groupPreimage(G, σ, K) = K
+  shows FiniteDimensional(M, A) ∧
+    linearTrace(M, A, T) = groupFiniteSum(Ring.additive(A), I,
+      traceWeightTerms(A, G, Γ, K, W, I, e, ρ, σ, s, a, r, w))
+proof
+  sorry
+
+-- Section: The quadratic subfield and split places
+-- STAND-IN for Lib/General/NumberTheory/QuadField.lean, QuadField d and
+-- c₀: K is the imaginary quadratic field ℚ(√−d), d ≡ 3 mod 4, and c ∈ 𝓞_K
+-- is c₀ = (1 + √−d)/2, the root of X² − X + (d + 1)/4 generating K over ℚ.
+predicate csSHQuadField (K d c : Set) :=
+  NumberField(K) ∧ CMField(K) ∧ d ∈ ℕ ∧ c ∈ ringOfIntegers(K) ∧
+  (∃ m ∈ ℕ, add(d, 1) = mul(4, m) ∧
+    call2(Ring.add(K), Ring.sub(K, call2(Ring.mul(K), c, c), c), natCast(K, m)) =
+      Ring.zero(K)) ∧
+  (∀ x ∈ Ring.carrier(K), ∃ a ∈ ℚ, ∃ b ∈ ℚ,
+    x = call2(Ring.add(K), ratCastMap(K)(a), call2(Ring.mul(K), ratCastMap(K)(b), c)))
+
+-- NeatLevel.lean, IsSplitPrimeToDisc u: the prime u of ℚ(√−d) contains
+-- x = c₀ − b for an integer b, with x coprime to its conjugate x̄ in 𝓞.
+predicate IsSplitPrimeToDisc (K c u : Set) :=
+  u ∈ finPlaces(K) ∧ (∃ b ∈ ℤ, Ring.sub(K, c, intCastMap(K)(b)) ∈ u ∧
+    (∃ s ∈ ringOfIntegers(K), ∃ t ∈ ringOfIntegers(K),
+      call2(Ring.add(K), call2(Ring.mul(K), s, Ring.sub(K, c, intCastMap(K)(b))),
+        call2(Ring.mul(K), t, cmConjugation(K)(Ring.sub(K, c, intCastMap(K)(b))))) =
+        Ring.one(K)))
+
+-- NeatLevel.lean, IsSplitPrimeToDisc.star_ne_and_prime_norm: such a place
+-- w over l is split, its residue field has prime order l, and the places
+-- of K₀ containing l are exactly w and w̄.
+theorem IsSplitPrimeToDisc.star_ne_and_prime_norm (K d c w : Set)
+  requires quad : csSHQuadField(K, d, c)
+  requires splitPrime : IsSplitPrimeToDisc(K, c, w)
+  shows conjugatePlace(K, w) ≠ w ∧ Prime(placeNorm(K, w)) ∧
+    (∀ u ∈ finPlaces(K),
+      (u = w ∨ u = conjugatePlace(K, w)) ↔ natCast(K, placeNorm(K, w)) ∈ u)
+proof
+  sorry
+
+-- NeatLevel.lean, HasQuadSubfield d E: d ≡ 3 mod 4 and E is an algebra
+-- over K₀ = ℚ(√−d) (through ι₀).
+predicate HasQuadSubfield (K d c E ι0 : Set) :=
+  csSHQuadField(K, d, c) ∧ RingHom(ι0, K, E)
+
+-- NeatLevel.lean, SplitFinPlace E: the finite places w of E with w̄ ≠ w.
+def splitFinPlaces (E : Set) : Set := { w ∈ finPlaces(E) | conjugatePlace(E, w) ≠ w }
+
+-- The place of K₀ below a place w of E (FinPlace.below).
+def quadPlaceBelow (K E ι0 w : Set) : Set := placeBelow(K, E, ι0, w)
+
+-- NeatLevel.lean, IsSafe 𝔑 w: the place u of K₀ below w satisfies
+-- IsSplitPrimeToDisc, and 𝔑 lies neither in w nor in any place above ū.
+predicate IsSafe (K c E ι0 N w : Set) :=
+  IsSplitPrimeToDisc(K, c, quadPlaceBelow(K, E, ι0, w)) ∧ N ∉ w ∧
+  (∀ v ∈ finPlaces(E),
+    quadPlaceBelow(K, E, ι0, v) = conjugatePlace(K, quadPlaceBelow(K, E, ι0, w)) → N ∉ v)
+
+-- NeatLevel.lean, SafePlace 𝔑: the split places of E safe for K₀ and 𝔑.
+def safePlaces (K c E ι0 N : Set) : Set :=
+  { w ∈ splitFinPlaces(E) | IsSafe(K, c, E, ι0, N, w) }
+
+-- Section: Numbered roots and reflections
+-- The univariate polynomials over ℂ, and finite products in a ring.
+def cxPolys : Set := polynomialRing(complexRing, {0})
+
+def ringProd (R I f : Set) : Set :=
+  finiteRingProduct(I, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R),
+    Ring.one(R), f)
+
+-- The values r(i), i ∈ n.
+def listedValues (n r : Set) : Set := { r(i) | i ∈ n }
+
+-- The multiset of roots of p equals {r(i) : i ∈ n}: r is injective and
+-- either p ≠ 0 has the simple roots r(i) and no others, or p = 0 and n = ∅.
+predicate RootsListed (n p r : Set) :=
+  (r : n → complexCarrier) ∧ (∀ i ∈ n, ∀ j ∈ n, r(i) = r(j) → i = j) ∧
+  ((p ≠ Ring.zero(cxPolys) ∧ polyRootSet(complexRing, p) = listedValues(n, r) ∧
+    (∀ i ∈ n, polyRootMultiplicity(complexRing, p, r(i)) = 1)) ∨
+   (p = Ring.zero(cxPolys) ∧ n = ∅))
+
+-- NeatLevel.lean, numberedRoots t P: an injection n → ℂ listing the roots
+-- of t(P) when these are |n| distinct numbers, arbitrary otherwise.
+predicate IsNumberedRoots (n p r : Set) :=
+  (r : n → complexCarrier) ∧ (∀ i ∈ n, ∀ j ∈ n, r(i) = r(j) → i = j) ∧
+  ((∃ s, RootsListed(n, p, s)) → RootsListed(n, p, r))
+
+-- Lagrange.basis univ r j = Π_{k ≠ j} (X − r_k)/(r_j − r_k).
+def lagrangeFactor (r j k : Set) : Set :=
+  call2(Ring.mul(cxPolys),
+    polyC(complexRing, complexInv(complexAdd(r(j), complexNeg(r(k))))),
+    polyXSubC(complexRing, r(k)))
+
+def lagrangeFactors (n r j : Set) : Set := { (k, lagrangeFactor(r, j, k)) | k ∈ n ∖ {j} }
+
+def lagrangeBasis (n r j : Set) : Set := ringProd(cxPolys, n ∖ {j}, lagrangeFactors(n, r, j))
+
+-- 1 at j = i and −1 otherwise, and the Lagrange interpolant of these
+-- values at the nodes r.
+def signedUnit (i j : Set) : Set :=
+  ⋃({ z ∈ complexCarrier | (j = i ∧ z = complexOne) ∨ (j ≠ i ∧ z = complexNeg(complexOne)) })
+
+def reflectionTerms (n r i : Set) : Set :=
+  { (j, call2(Ring.mul(cxPolys), polyC(complexRing, signedUnit(i, j)), lagrangeBasis(n, r, j))) |
+    j ∈ n }
+
+def reflectionPoly (n r i : Set) : Set :=
+  groupFiniteSum(Ring.additive(cxPolys), n, reflectionTerms(n, r, i))
+
+-- NeatLevel.lean, eigenReflection ε y i: if ε (here e = 1), Q(σ₀(y)) with
+-- Q interpolating 1 at the i-th listed root r_i of the characteristic
+-- polynomial of σ₀(y) and −1 at the others; otherwise the identity.
+def eigenReflection (E σ0 n r e y i : Set) : Set :=
+  ⋃({ M ∈ matrixSpace(complexRing, n, n) |
+    (e = 1 ∧ M = matPolyEval(complexRing, n, matMap(complexRing, n, n, σ0, y),
+      reflectionPoly(n, r, i))) ∨
+    (e ≠ 1 ∧ M = matOne(complexRing, n)) })
+
+-- Section: Marked triples
+-- GL_n(𝔸_f(E)) as a group.
+def finGLGroup (E n : Set) : Set := generalLinearGroup(finiteAdeleRing(E), n)
+
+-- x′⁻¹ y x for x, x′ ∈ GL_n(𝔸_f) and y ∈ GL_n(E) embedded diagonally.
+def frameTransport (E n xb y x : Set) : Set :=
+  finMatProd(E, n, finMatProd(E, n, matInverse(finiteAdeleRing(E), n, xb), finMatOf(E, n, y)), x)
+
+-- NeatLevel.lean, γ x = x⁻¹ y⁻¹ x.
+def markedGamma (E n y x : Set) : Set := frameTransport(E, n, x, matInverse(E, n, y), x)
+
+-- NeatLevel.lean, MarkedTriple K Z: triples (xK, y, z), with GL_n(E)
+-- acting by γ(xK, y, z) = (γxK, γyγ⁻¹, z) (the MulAction instance).
+def markedTriples (E n K Z : Set) : Set :=
+  leftCosets(finGLGroup(E, n), K) × (invertibleMatrices(E, n) × Z)
+
+def markedAct (E n γ t : Set) : Set :=
+  (leftCoset(finGLGroup(E, n), finMatOf(E, n, γ), fst(t)),
+    (matMul(E, n, n, n, matMul(E, n, n, n, γ, fst(snd(t))), matInverse(E, n, γ)), snd(snd(t))))
+
+def markedOrbit (E n t : Set) : Set := { markedAct(E, n, γ, t) | γ ∈ invertibleMatrices(E, n) }
+
+def markedOrbits (E n K Z : Set) : Set :=
+  { O ∈ 𝒫(markedTriples(E, n, K, Z)) | ∃ t ∈ markedTriples(E, n, K, Z), O = markedOrbit(E, n, t) }
+
+-- Section: Components at a split place
+-- The adele equal to a at the place v and to b elsewhere, and the adelic
+-- matrix equal to g at v and to 1 elsewhere (locGL).
+def localEntryValue (E v a b u : Set) : Set :=
+  ⋃({ z ∈ Ring.carrier(adicCompletionField(E, u)) | (u = v ∧ z = a) ∨ (u ≠ v ∧ z = b(u)) })
+
+def localEntry (E v a b : Set) : Set := { (u, localEntryValue(E, v, a, b, u)) | u ∈ finPlaces(E) }
+
+def localUnitEntry (E q : Set) : Set :=
+  ⋃({ z ∈ finAdeles(E) | (fst(q) = snd(q) ∧ z = finOne(E)) ∨ (fst(q) ≠ snd(q) ∧ z = finZero(E)) })
+
+def localGL (E n v g : Set) : Set :=
+  { (q, localEntry(E, v, g(q), localUnitEntry(E, q))) | q ∈ n × n }
+
+-- SpaceDefs.lean, atSplit (for a split place v): the unitary adelic
+-- matrix locGL(g) · locGL(g⁻¹)ᴴ, equal to g at v and to ḡ⁻ᵀ at v̄.
+def atSplit (E n v g : Set) : Set :=
+  finMatProd(E, n, localGL(E, n, v, g),
+    finConjT(E, n, localGL(E, n, v, matInverse(adicCompletionField(E, v), n, g))))
+
+-- NeatLevel.lean, conjAtSplit v: g ↦ the inverse transpose of atSplit(g),
+-- equal to g⁻ᵀ at v, to the conjugate of g at v̄ and to 1 elsewhere.
+def conjAtSplit (E n v g : Set) : Set :=
+  matTranspose(finiteAdeleRing(E), n, n, matInverse(finiteAdeleRing(E), n, atSplit(E, n, v, g)))
+
+-- The component x_v of an adelic matrix.
+def matComponent (E n v x : Set) : Set := { (q, x(q)(v)) | q ∈ n × n }
+
+-- NeatLevel.lean, dualComponent v: x ↦ the inverse transpose of x_v.
+def dualComponent (E n v x : Set) : Set :=
+  matTranspose(adicCompletionField(E, v), n, n,
+    matInverse(adicCompletionField(E, v), n, matComponent(E, n, v, x)))
+
+-- NeatLevel.lean, IsCuspidalType J χ: for every idempotent matrix ε ≠ 0, 1
+-- over F, χ is non-trivial on some j ∈ J of the form 1 + εY(1 − ε).
+predicate IsCuspidalType (F n J χ : Set) :=
+  ∀ ε ∈ matrixSpace(F, n, n), matMul(F, n, n, n, ε, ε) = ε → ε ≠ matZero(F, n, n) →
+    ε ≠ matOne(F, n) →
+    (∃ j ∈ J, ∃ Y ∈ matrixSpace(F, n, n),
+      matAdd(F, n, n, matOne(F, n), matMul(F, n, n, n, matMul(F, n, n, n, ε, Y),
+        matAdd(F, n, n, matOne(F, n), matNeg(F, n, n, ε)))) = j ∧
+      χ(j) ≠ complexOne)
+
+-- Section: Hecke isogenies at a split place
+-- NeatLevel.lean, unifNorm v: the norm to K₀ of the finite idele equal to
+-- the uniformiser ϖ_v at v and to 1 elsewhere.
+def unifNorm (K E ι0 ϖ v : Set) : Set := adeleNorm(K, E, ι0, locIdele(E, v, ϖ(v)))
+
+-- NeatLevel.lean, centralScalar: a finite idele a of K₀ ↦ the scalar
+-- matrix ā · 1 over 𝔸_f(E).
+def centralScalar (K E ι0 n a : Set) : Set :=
+  matScalar(finiteAdeleRing(E), n, finStar(E)(adeleMap(K, E, ι0)(a)))
+
+-- The subspaces U of k_vⁿ and their dimensions.
+def residueVectors (E n v : Set) : Set := coordinateModule(resField(E, v), n)
+
+def residueSubspaces (E n v : Set) : Set :=
+  { U ∈ 𝒫(Module.carrier(residueVectors(E, n, v))) |
+    SubmoduleOf(U, residueVectors(E, n, v), resField(E, v)) }
+
+def subspaceDim (E n v U : Set) : Set :=
+  finrank(submoduleModule(residueVectors(E, n, v), resField(E, v), U), resField(E, v))
+
+-- The residue class of an element of 𝓞_v, and the kernel of the reduction
+-- of an integral matrix g over E_v acting on k_vⁿ.
+def residueOfLocal (E v t : Set) : Set :=
+  ⋃({ c ∈ Ring.carrier(resField(E, v)) | ∃ a ∈ c, adicCompletionInclusion(E, v)(a) = t })
+
+def reducedMatrix (E n v g : Set) : Set := { (q, residueOfLocal(E, v, g(q))) | q ∈ n × n }
+
+def residueKer (E n v g : Set) : Set :=
+  { u ∈ Module.carrier(residueVectors(E, n, v)) |
+    mulVec(resField(E, v), n, n, reducedMatrix(E, n, v, g), u) =
+      constantFunction(n, Ring.carrier(resField(E, v)), Ring.zero(resField(E, v))) }
+
+-- STAND-IN for Lib/Weil/Unramified/HeckeGL.lean, basicCosetRep: ρ(U) lies
+-- in the double coset GL_n(𝓞_v) diag(ϖ 1_j, 1) GL_n(𝓞_v), j = dim U (an
+-- integral matrix whose determinant has order j), and its reduction has
+-- kernel U.
+predicate csSHBasicCosetReps (E n v ρ : Set) :=
+  ∀ U ∈ residueSubspaces(E, n, v),
+    ρ(U) ∈ invertibleMatrices(adicCompletionField(E, v), n) ∧
+    (∀ q ∈ n × n, ρ(U)(q) ∈ adicCompletionIntegersIn(E, v)) ∧
+    completionOrder(E, v, matDet(adicCompletionField(E, v), n, ρ(U))) =
+      integerClass(subspaceDim(E, n, v, U), 0) ∧
+    residueKer(E, n, v, ρ(U)) = U
+
+-- NeatLevel.lean, heckeIsogeny U: centralScalar(unifNorm^{dim U})⁻¹ times
+-- conjAtSplit of the transpose of basicCosetRep U.
+def heckeIsogeny (K E ι0 ϖ n v ρ U : Set) : Set :=
+  finMatProd(E, n,
+    matInverse(finiteAdeleRing(E), n, centralScalar(K, E, ι0, n,
+      Ring.pow(finiteAdeleRing(K), unifNorm(K, E, ι0, ϖ, v), subspaceDim(E, n, v, U)))),
+    conjAtSplit(E, n, v, matTranspose(adicCompletionField(E, v), n, n, ρ(U))))
+
+-- NeatLevel.lean, heckeSum j: Σ_U [heckeIsogeny U] over the j-dimensional
+-- subspaces U of k_vⁿ, as an element of k[GL_n(𝔸_f)]: its value at g is
+-- the number of such U with heckeIsogeny U = g.
+def heckeSumIndex (K E ι0 ϖ n v ρ j g : Set) : Set :=
+  { U ∈ residueSubspaces(E, n, v) |
+    subspaceDim(E, n, v, U) = j ∧ heckeIsogeny(K, E, ι0, ϖ, n, v, ρ, U) = g }
+
+def heckeSplitSum (K E ι0 ϖ n v ρ k j : Set) : Set :=
+  { (g, natCast(k, cardinality(heckeSumIndex(K, E, ι0, ϖ, n, v, ρ, j, g)))) |
+    g ∈ finGL(E, n) }
+
+-- Section: Principal levels and Hecke algebras
+-- GL_n(Ô) (intGL), and the congruence group of M: g ∈ GL_n(Ô) with
+-- g − 1 ≡ 0 mod M (congruenceGL M id).
+def finIntGL (E n : Set) : Set :=
+  { g ∈ finGL(E, n) | ∀ q ∈ n × n,
+    g(q) ∈ finInt(E) ∧ matInverse(finiteAdeleRing(E), n, g)(q) ∈ finInt(E) }
+
+def finCongruenceGL (E n M : Set) : Set :=
+  { g ∈ finIntGL(E, n) | ∀ q ∈ n × n,
+    Ring.sub(finiteAdeleRing(E), g(q), matOne(finiteAdeleRing(E), n)(q)) ∈ M }
+
+-- The ideal 𝔑Ô of Ô.
+def principalIntAdeles (E N : Set) : Set := { finMul(E, finOf(E, N), a) | a ∈ finInt(E) }
+
+-- NeatLevel.lean, levelGU 𝔑: the principal level K(𝔑), the similitudes in
+-- GL_n(Ô) congruent to 1 modulo 𝔑Ô.
+def levelGU (E n N : Set) : Set :=
+  unitarySimilitudes(E, n) ∩ finCongruenceGL(E, n, principalIntAdeles(E, N))
+
+-- NeatLevel.lean, heckeAlgebra 𝔑: the elements of k[GL_n(𝔸_f)] supported
+-- on GU⁺ that send K(𝔑)-fixed vectors to K(𝔑)-fixed vectors (left
+-- K(𝔑)-invariance of Σ a_g 1_{gK}).
+def trivialCharOn (k J : Set) : Set := constantFunction(J, Ring.carrier(k), Ring.one(k))
+
+def heckeAlgebra (E n k N : Set) : Set :=
+  spanOn(k, finGLGroup(E, n), unitarySimilitudesPlus(E, n)) ∩
+    fixedToEigen(k, finGLGroup(E, n), levelGU(E, n, N), finGLGroup(E, n),
+      identity(finGL(E, n)), levelGU(E, n, N), trivialCharOn(k, levelGU(E, n, N)))
+
+-- NeatLevel.lean, heckeCosetFn f: the function Σ a_g 1_{gK} on cosets,
+-- K = K(𝔑).
+def heckeCosetFn (E n N f q : Set) : Set :=
+  cosetFn(complexRing, finGLGroup(E, n), levelGU(E, n, N), f, q)
+
+def heckeCosetAt (E n N f g : Set) : Set :=
+  heckeCosetFn(E, n, N, f, leftCoset(finGLGroup(E, n), g, levelGU(E, n, N)))
+
+-- NeatLevel.lean, countTerm: at a representative (xK, y, i) of the orbit,
+-- f(x⁻¹y⁻¹xK) ω(P_y, i) if x is a signed frame for eigenReflection at the
+-- i-th root, else 0; R(p) numbers the roots of p.
+def countTermAt (E Φ σ0 n N R e f ω x y i : Set) : Set :=
+  ⋃({ z ∈ complexCarrier |
+    (IsSignedFrame(E, Φ, σ0, n, x, eigenReflection(E, σ0, n,
+        R(polyMap(E, complexRing, σ0)(matCharpoly(E, n, y))), e, y, i)) ∧
+      z = complexMul(heckeCosetAt(E, n, N, f, markedGamma(E, n, y, x)),
+        ω(matCharpoly(E, n, y))(i))) ∨
+    (¬IsSignedFrame(E, Φ, σ0, n, x, eigenReflection(E, σ0, n,
+        R(polyMap(E, complexRing, σ0)(matCharpoly(E, n, y))), e, y, i)) ∧
+      z = complexZero) })
+
+def countTerm (E Φ σ0 n N R e f ω O : Set) : Set :=
+  ⋃({ z ∈ complexCarrier | ∀ x ∈ finGL(E, n), ∀ y ∈ invertibleMatrices(E, n), ∀ i ∈ n,
+    (leftCoset(finGLGroup(E, n), x, levelGU(E, n, N)), (y, i)) ∈ O →
+      z = countTermAt(E, Φ, σ0, n, N, R, e, f, ω, x, y, i) })
+
+-- NeatLevel.lean, IsRegularHecke f: f(x⁻¹y⁻¹x) ≠ 0 forces the
+-- characteristic polynomial of y to be separable.
+predicate IsRegularHecke (E n N f : Set) :=
+  ∀ y ∈ invertibleMatrices(E, n), ∀ x ∈ finGL(E, n),
+    heckeCosetAt(E, n, N, f, markedGamma(E, n, y, x)) ≠ complexZero →
+    PolySeparable(E, matCharpoly(E, n, y))
+
+-- Section: Lie roots and local terms
+-- NeatLevel.lean, IsLieRoot t μ r: r = μ at t = σ₀, r ≠ μ̄ at t = σ̄₀, and
+-- t ∈ Φ at the embeddings above the other places.
+predicate IsLieRoot (E Φ σ0 t μ ρ : Set) :=
+  (t = σ0 → ρ = μ) ∧ (t = conjugateEmbedding(E, σ0) → ρ ≠ complexConj(μ)) ∧
+  (t ≠ σ0 → t ≠ conjugateEmbedding(E, σ0) → t ∈ Φ)
+
+-- NeatLevel.lean, lieRoots P μ t: the root ρ of t(P) enters as ρX if it is
+-- a Lie root and as ρ otherwise.
+def lieRootPoly (E Φ σ0 t μ ρ : Set) : Set :=
+  ⋃({ h ∈ Ring.carrier(cxPolys) |
+    (IsLieRoot(E, Φ, σ0, t, μ, ρ) ∧
+      h = call2(Ring.mul(cxPolys), polyX(complexRing), polyC(complexRing, ρ))) ∨
+    (¬IsLieRoot(E, Φ, σ0, t, μ, ρ) ∧ h = polyC(complexRing, ρ)) })
+
+-- The factor (1 − t(α) η_ρ)^{mult ρ} of a root ρ of t(P).
+def lieRootFactor (E Φ σ0 P μ a t ρ : Set) : Set :=
+  Ring.pow(cxPolys, Ring.sub(cxPolys, Ring.one(cxPolys),
+      call2(Ring.mul(cxPolys), polyC(complexRing, t(a)), lieRootPoly(E, Φ, σ0, t, μ, ρ))),
+    polyRootMultiplicity(complexRing, polyMap(E, complexRing, t)(P), ρ))
+
+def lieRootFactors (E Φ σ0 P μ a t : Set) : Set :=
+  { (ρ, lieRootFactor(E, Φ, σ0, P, μ, a, t, ρ)) |
+    ρ ∈ polyRootSet(complexRing, polyMap(E, complexRing, t)(P)) }
+
+def lieRootProduct (E Φ σ0 P μ a t : Set) : Set :=
+  ringProd(cxPolys, polyRootSet(complexRing, polyMap(E, complexRing, t)(P)),
+    lieRootFactors(E, Φ, σ0, P, μ, a, t))
+
+def lieEmbeddingFactors (E Φ σ0 P μ a : Set) : Set :=
+  { (t, lieRootProduct(E, Φ, σ0, P, μ, a, t)) | t ∈ complexEmbeddings(E) }
+
+def lieEmbeddingProduct (E Φ σ0 P μ a : Set) : Set :=
+  ringProd(cxPolys, complexEmbeddings(E), lieEmbeddingFactors(E, Φ, σ0, P, μ, a))
+
+def lieIndexFactors (E Φ σ0 ν α P μ : Set) : Set :=
+  { (i, lieEmbeddingProduct(E, Φ, σ0, P, μ, α(i))) | i ∈ ν }
+
+-- NeatLevel.lean, localTerm j: with μ = r_j the j-th listed root of
+-- σ₀(P), Lagrange.basis(r, j)(μX) times Π_i Π_t Π_{η ∈ lieRoots P μ t}
+-- (1 − t(α_i) η).
+def localTerm (E Φ σ0 n ν α P r j : Set) : Set :=
+  call2(Ring.mul(cxPolys),
+    polyComp(complexRing, lagrangeBasis(n, r, j),
+      call2(Ring.mul(cxPolys), polyX(complexRing), polyC(complexRing, r(j)))),
+    ringProd(cxPolys, ν, lieIndexFactors(E, Φ, σ0, ν, α, P, r(j))))
+
+-- Section: Frames and similitudes
+-- NeatLevel.lean, mem_GU: if xᴴx = a·1 for a finite idele a of ℚ, then x
+-- is a unitary similitude, and a frame for c·1 whenever c = |a|.
+theorem unitarySimilitudes.of_gram_scalar (E n a x : Set)
+  requires numberField : NumberField(E)
+  requires cm : CMField(E)
+  requires finite : Finite(n)
+  requires idele : a ∈ finIdeleUnits(rationalRing)
+  requires gl : x ∈ finGL(E, n)
+  requires gram : finMatProd(E, n, finConjT(E, n, x), x) =
+    matScalar(finiteAdeleRing(E), n, ratToFin(E)(a))
+  shows x ∈ unitarySimilitudes(E, n) ∧
+    (∀ c ∈ ℚ, ratCastMap(realRing)(c) = finIdeleAbs(rationalRing, a) →
+      IsScalarFrame(E, n, x, c))
+proof
+  sorry
+
+-- NeatLevel.lean, mem_GUPlus_of_mem_levelGU: K(𝔑) ⊆ GU⁺.
+theorem levelGU.subset_plus (E n N x : Set)
+  requires numberField : NumberField(E)
+  requires level : x ∈ levelGU(E, n, N)
+  shows x ∈ unitarySimilitudesPlus(E, n)
+proof
+  unfold levelGU at level
+  obtain ⟨similitude, congruence⟩ := level
+  unfold finCongruenceGL at congruence
+  obtain ⟨integral, _⟩ := congruence
+  unfold finIntGL at integral
+  obtain ⟨_, entries⟩ := integral
+  unfold unitarySimilitudesPlus
+  refine ⟨similitude, ?_⟩
+  intros i hi j hj
+  have pair : (i, j) ∈ n × n by
+    exact product.pair with hi, hj
+  obtain ⟨_, inverse⟩ := entries with (i, j), pair
+  exact inverse
+
+-- Helper (p1ak): the identity lies in K(𝔑).
+theorem p1ak.levelGU.one_mem (E Φ σ0 n N : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires level : N ∈ Ring.carrier(E)
+  shows matOne(finiteAdeleRing(E), n) ∈ levelGU(E, n, N)
+proof
+  have b := base
+  obtain ⟨cmType, _⟩ := b
+  have cm := cmType
+  obtain ⟨nf, _⟩ := cm
+  have nf2 := nf
+  obtain ⟨fieldE, _⟩ := nf2
+  obtain ⟨crA, _⟩ := finiteAdeleRing.topological_ring at E with fieldE, nf
+  obtain ⟨homE, _⟩ := finiteAdeleEmbedding.ring_hom at E with fieldE, nf
+  have ringA := CommRing.to_ring with crA
+  obtain ⟨subI, _⟩ := integralFiniteAdeles.open_compact at E with fieldE, nf
+  obtain ⟨boundI, zeroI, oneI, _⟩ := subI
+  have oneA := matOne.mem_of at finiteAdeleRing(E), n with crA
+  have oneGU := p1ak.unitarySimilitudes.one at E, Φ, σ0, n with base, finite
+  have oneGL : matOne(finiteAdeleRing(E), n) ∈ finGL(E, n)
+    have u := oneGU
+    unfold unitarySimilitudes at u
+    obtain ⟨gl, _⟩ := u
+    exact gl
+  have sq := matMul.one_left at finiteAdeleRing(E), n, n, matOne(finiteAdeleRing(E), n) with crA, finite, oneA
+  obtain ⟨_, invEq⟩ := matInverse.eq_right_inverse at finiteAdeleRing(E), n, matOne(finiteAdeleRing(E), n), matOne(finiteAdeleRing(E), n) with
+    crA, finite, oneA, oneA, sq
+  have entries : ∀ q ∈ n × n, matOne(finiteAdeleRing(E), n)(q) ∈ finInt(E)
+    intros q hq
+    obtain ⟨_, i, hi, j, hj, qEq⟩ := product.membership.forward with hq
+    rw qEq
+    unfold finInt
+    by_cases ij : i = j
+    . rw ij
+      rw (matOne.same at finiteAdeleRing(E), n, j with crA, hj)
+      exact oneI
+    . rw (matOne.other at finiteAdeleRing(E), n, i, j with crA, hi, hj, ij)
+      exact zeroI
+  have hom2 := homE
+  obtain ⟨_, _, fFn, _⟩ := hom2
+  have fN := FunctionBetween.apply_closed with fFn, level
+  unfold levelGU
+  refine ⟨oneGU, ?_⟩
+  unfold finCongruenceGL
+  unfold finIntGL
+  refine ⟨⟨oneGL, ?_⟩, ?_⟩
+  . intros q hq
+    rw ← invEq
+    exact ⟨(entries with q, hq), (entries with q, hq)⟩
+  . intros q hq
+    obtain ⟨_, i, hi, j, hj, qEq⟩ := product.membership.forward with hq
+    have e := matrixSpace.entry_mem with oneA, hi, hj
+    rw qEq
+    have z : Ring.sub(finiteAdeleRing(E), matOne(finiteAdeleRing(E), n)((i, j)), matOne(finiteAdeleRing(E), n)((i, j))) = finMul(E, finOf(E, N),
+        finZero(E))
+      unfold finMul
+      unfold finZero
+      unfold finOf
+      ring
+    rw z
+    unfold principalIntAdeles
+    have zI : finZero(E) ∈ finInt(E) by
+      unfold finZero
+      unfold finInt
+      exact zeroI
+    exact ⟨finZero(E), zI, rfl⟩
+
+-- Helper (p1ak): NeatLevel.lean, mem_GUPlus_of_ne_zero: if the coset sum
+-- of f ∈ k[GU⁺] at gK(𝔑) is nonzero then g ∈ GU⁺.
+theorem p1ak.heckeAlgebra.plus_of_ne_zero (E Φ σ0 n N f g : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires level : N ∈ Ring.carrier(E)
+  requires hecke : f ∈ heckeAlgebra(E, n, complexRing, N)
+  requires frame : g ∈ finGL(E, n)
+  requires nonzero : heckeCosetAt(E, n, N, f, g) ≠ complexZero
+  shows g ∈ unitarySimilitudesPlus(E, n)
+proof
+  have b := base
+  obtain ⟨cmType, _⟩ := b
+  have cm := cmType
+  obtain ⟨nf, _⟩ := cm
+  have nf2 := nf
+  obtain ⟨fieldE, _⟩ := nf2
+  obtain ⟨crA, _⟩ := finiteAdeleRing.topological_ring at E with fieldE, nf
+  have grp := generalLinearGroup.group at finiteAdeleRing(E), n with crA, finite
+  have carrierEq := generalLinearGroup.carrier_eq at finiteAdeleRing(E), n with crA, finite
+  have h1 := hecke
+  unfold heckeAlgebra at h1
+  obtain ⟨span, _⟩ := h1
+  unfold spanOn at span
+  obtain ⟨_, suppSub⟩ := span
+  have exists : ∃ h ∈ groupRingSupport(complexRing, finGLGroup(E, n), f),
+      leftCoset(finGLGroup(E, n), h, levelGU(E, n, N)) = leftCoset(finGLGroup(E, n), g, levelGU(E, n, N))
+    by_contra none
+    apply nonzero
+    have empty : cosetFnIndex(complexRing, finGLGroup(E, n), levelGU(E, n, N), f, leftCoset(finGLGroup(E, n), g, levelGU(E, n, N))) = ∅
+      ext h
+      constructor
+      . intro hh
+        unfold cosetFnIndex at hh
+        obtain ⟨supp, coset⟩ := hh
+        exfalso
+        exact none with ⟨h, supp, coset⟩
+      . intro hh
+        exfalso
+        exact set.empty with hh
+    have ab : AbelianGroup(Ring.additive(complexRing)) by typecheck
+    unfold heckeCosetAt
+    unfold heckeCosetFn
+    unfold cosetFn
+    rw empty
+    rw (groupFiniteSum.empty at Ring.additive(complexRing), restrict(f, ∅) with ab)
+    simp [Ring.additive.one]
+  obtain ⟨h, hSupp, cosetEq⟩ := exists
+  have hPlus := suppSub with h, hSupp
+  have oneK := p1ak.levelGU.one_mem at E, Φ, σ0, n, N with base, finite, level
+  have gG : g ∈ Group.carrier(finGLGroup(E, n)) by
+    unfold finGLGroup
+    rw carrierEq
+    unfold finGL at frame
+    exact frame
+  have grpG : Group(finGLGroup(E, n)) by
+    unfold finGLGroup
+    exact grp
+  have oneEq : Group.one(finGLGroup(E, n)) = matOne(finiteAdeleRing(E), n) by
+    unfold finGLGroup
+    exact generalLinearGroup.one at finiteAdeleRing(E), n with crA, finite
+  have oneK2 : Group.one(finGLGroup(E, n)) ∈ levelGU(E, n, N) by
+    rw oneEq
+    exact oneK
+  have gIn : g ∈ leftCoset(finGLGroup(E, n), g, levelGU(E, n, N))
+    have m := mul_one at finGLGroup(E, n), g with grpG, gG
+    apply leftCoset.membership.backward
+    refine ⟨gG, Group.one(finGLGroup(E, n)), oneK2, ?_⟩
+    symm
+    exact m
+  rw ← cosetEq at gIn
+  obtain ⟨_, k, hk, gEq⟩ := leftCoset.membership.forward with gIn
+  have kPlus := levelGU.subset_plus at E, n, N, k with nf, hk
+  have glOf : ∀ x ∈ unitarySimilitudesPlus(E, n), x ∈ invertibleMatrices(finiteAdeleRing(E), n)
+    intros x hx
+    unfold unitarySimilitudesPlus at hx
+    obtain ⟨xGU, _⟩ := hx
+    unfold unitarySimilitudes at xGU
+    obtain ⟨xGL, _⟩ := xGU
+    unfold finGL at xGL
+    exact xGL
+  have mulEq : Group.mul(finGLGroup(E, n))(h, k) = matMul(finiteAdeleRing(E), n, n, n, h, k) by
+    unfold finGLGroup
+    exact generalLinearGroup.mul at finiteAdeleRing(E), n, h, k with crA, finite, (glOf with h, hPlus),
+      (glOf with k, kPlus)
+  rw gEq
+  rw mulEq
+  have pm := unitarySimilitudesPlus.mul at E, Φ, σ0, n, h, k with base, finite, hPlus, kPlus
+  unfold finMatProd at pm
+  exact pm
+
+-- NeatLevel.lean, IsFrameFor.isHermitian_map: the form of a frame is
+-- hermitian at every complex embedding.
+theorem IsFrameFor.hermitian_map (E n β x f : Set)
+  requires numberField : NumberField(E)
+  requires cm : CMField(E)
+  requires finite : Finite(n)
+  requires matrix : β ∈ matrixSpace(E, n, n)
+  requires gl : x ∈ finGL(E, n)
+  requires embedding : f ∈ complexEmbeddings(E)
+  requires frame : IsFrameFor(E, n, β, x)
+  shows IsHermitianMatrix(complexRing, complexConj, n, matMap(complexRing, n, n, f, β))
+proof
+  sorry
+
+section p1akPositivity
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Helper (p1ak): Re(conj(z) z) = |z|².
+theorem p1ak.complexRe.conj_mul_self (z : Set)
+  requires hz : z ∈ complexCarrier
+  shows complexRe(complexMul(complexConj(z), z)) = complexNormSquared(z)
+proof
+  have cz := complexConj.member with hz
+  rw (complexRe.mul at complexConj(z), z with cz, hz)
+  rw [(complexConj.re at z with hz), (complexConj.im at z with hz),
+    (complexNormSquared.parts at z with hz)]
+  ring
+
+-- Helper (p1ak): a sum Σ_{i<k} w(f(i)) of complex numbers with nonnegative
+-- real parts is complex with nonnegative real part.
+theorem p1ak.indexedSum.re_nonneg (w f : Set, k : Nat)
+  shows (∀ i ∈ k, w(f(i)) ∈ complexCarrier ∧ RealLe(realZero, complexRe(w(f(i))))) →
+    indexedRingSum(w, f, complexAdd, complexZero, k) ∈ complexCarrier ∧
+    RealLe(realZero, complexRe(indexedRingSum(w, f, complexAdd, complexZero, k)))
+proof
+  induction k
+  | zero =>
+    intro values
+    rw indexedRingSum
+    have re0 : complexRe(complexZero) = realZero by
+      unfold complexZero
+      unfold complexRe
+      simp [fst.pair]
+    rw re0
+    have h : (realZero:R) ≤ realZero by linarith
+    exact ⟨complexZero.member, realLe.characterization.forward with h⟩
+  | succ(j) using ih =>
+    intro values
+    have prefix : ∀ i ∈ j, w(f(i)) ∈ complexCarrier ∧ RealLe(realZero, complexRe(w(f(i))))
+      intros i hi
+      exact values with i, (membership.into_successor with hi)
+    obtain ⟨sumIn, sumNonneg⟩ := ih with prefix
+    obtain ⟨lastIn, lastNonneg⟩ := values with j, (membership.self_successor at j)
+    rw indexedRingSum
+    have addIn : complexAdd(indexedRingSum(w, f, complexAdd, complexZero, j), w(f(j))) ∈ complexCarrier by
+      typecheck
+    rw (complexRe.add at indexedRingSum(w, f, complexAdd, complexZero, j), w(f(j)) with sumIn,
+      lastIn)
+    have a := realLe.characterization.backward with sumNonneg
+    have b := realLe.characterization.backward with lastNonneg
+    have h : (realZero:R) ≤ R[complexRe(indexedRingSum(w, f, complexAdd, complexZero, j)) +
+        complexRe(w(f(j)))] by linarith
+    exact ⟨addIn, realLe.characterization.forward with h⟩
+
+-- Helper (p1ak): such a sum has positive real part when one term has.
+theorem p1ak.indexedSum.re_pos (w f : Set, k : Nat)
+  shows (∀ i ∈ k, w(f(i)) ∈ complexCarrier ∧ RealLe(realZero, complexRe(w(f(i))))) →
+    (∃ i ∈ k, realZero < complexRe(w(f(i)))) →
+    realZero < complexRe(indexedRingSum(w, f, complexAdd, complexZero, k))
+proof
+  induction k
+  | zero =>
+    intro values
+    intro some
+    obtain ⟨i, hi, _⟩ := some
+    rw nat.zero at hi
+    exfalso
+    exact set.empty with hi
+  | succ(j) using ih =>
+    intro values
+    intro some
+    obtain ⟨i, hi, pos⟩ := some
+    have prefix : ∀ i ∈ j, w(f(i)) ∈ complexCarrier ∧ RealLe(realZero, complexRe(w(f(i))))
+      intros i2 hi2
+      exact values with i2, (membership.into_successor with hi2)
+    obtain ⟨sumIn, sumNonneg⟩ := p1ak.indexedSum.re_nonneg at w, f, j with prefix
+    obtain ⟨lastIn, lastNonneg⟩ := values with j, (membership.self_successor at j)
+    rw indexedRingSum
+    rw (complexRe.add at indexedRingSum(w, f, complexAdd, complexZero, j), w(f(j)) with sumIn,
+      lastIn)
+    have a := realLe.characterization.backward with sumNonneg
+    have b := realLe.characterization.backward with lastNonneg
+    rcases (membership.successor_forward at i with hi) with inJ | isJ
+    . have p := ih with prefix, ⟨i, inJ, pos⟩
+      have h : (realZero:R) < R[complexRe(indexedRingSum(w, f, complexAdd, complexZero, j)) +
+          complexRe(w(f(j)))] by linarith
+      exact h
+    . rw isJ at pos
+      have h : (realZero:R) < R[complexRe(indexedRingSum(w, f, complexAdd, complexZero, j)) +
+          complexRe(w(f(j)))] by linarith
+      exact h
+
+-- Helper (p1ak): the identity matrix over ℂ is positive definite.
+theorem p1ak.posDefComplex.one (n : Set)
+  requires finite : Finite(n)
+  shows PosDefComplex(n, matOne(complexRing, n))
+proof
+  have cr := complexRing.comm_ring
+  have inv := tkL3ad.complexConj.ring_involution
+  have oneM := matOne.mem_of at complexRing, n with cr
+  have herm : IsHermitianMatrix(complexRing, complexConj, n, matOne(complexRing, n)) by
+    unfold IsHermitianMatrix
+    exact conjTranspose.one at complexRing, complexConj, n with inv
+  unfold PosDefComplex
+  refine ⟨oneM, herm, ?_⟩
+  intros v hv nonzero
+  have hvR : v ∈ functionSpace(n, Ring.carrier(complexRing)) by
+    rw complexRing.carrierOf
+    exact hv
+  rw (mulVec.one at complexRing, n, v with cr, finite, hvR)
+  have cv := vecConj.space at complexRing, complexConj, n, v with inv, hvR
+  have terms := vecDotTerms.function_of at complexRing, n, vecConj(complexRing, complexConj, n, v),
+    v with cr, cv, hvR
+  have parts := CommRing.parts with cr
+  have fin2 := finite
+  obtain ⟨k, card⟩ := fin2
+  obtain ⟨kNat, equi⟩ := card
+  obtain ⟨g, bij⟩ := equi
+  have enum := converse.bijective with bij
+  have fF := converse.function_of_bijective with bij
+  have sumEq := finiteRingSum.enumeration at n, Ring.carrier(complexRing), Ring.add(complexRing),
+    Ring.zero(complexRing), Ring.neg(complexRing), Ring.mul(complexRing), Ring.one(complexRing),
+    vecDotTerms(complexRing, n, vecConj(complexRing, complexConj, n, v), v), converse(g, n, k), k
+    with parts, terms, enum
+  have termAt : ∀ j ∈ n, vecDotTerms(complexRing, n, vecConj(complexRing, complexConj, n, v),
+      v)(j) = complexMul(complexConj(v(j)), v(j))
+    intros j hj
+    have e1 := vecDotTerms.at at complexRing, n, vecConj(complexRing, complexConj, n, v), v, j
+      with cr, cv, hvR, hj
+    rw e1
+    rw (vecConj.at at complexRing, complexConj, n, v, j with inv, hvR, hj)
+    rw complexRing.mulOf
+  have values : ∀ i ∈ k, vecDotTerms(complexRing, n, vecConj(complexRing, complexConj, n, v),
+      v)(converse(g, n, k)(i)) ∈ complexCarrier ∧
+      RealLe(realZero, complexRe(vecDotTerms(complexRing, n, vecConj(complexRing, complexConj, n,
+        v), v)(converse(g, n, k)(i))))
+    intros i hi
+    have fi := FunctionBetween.apply_closed with fF, hi
+    have vi := functionSpace.apply_mem with hv, fi
+    rw (termAt with converse(g, n, k)(i), fi)
+    have ci := complexConj.member with vi
+    have mIn : complexMul(complexConj(v(converse(g, n, k)(i))), v(converse(g, n, k)(i))) ∈
+        complexCarrier by
+      typecheck
+    rw (p1ak.complexRe.conj_mul_self at v(converse(g, n, k)(i)) with vi)
+    have nn := complexNormSquared.nonnegative with vi
+    exact ⟨mIn, realLe.characterization.forward with nn⟩
+  have witness : ∃ j ∈ n, v(j) ≠ complexZero
+    by_contra none
+    apply nonzero
+    have zF := constantFunction.function at n, complexCarrier, complexZero with complexZero.member
+    have zS := functionSpace.mem_iff.backward with zF
+    apply functionSpace.ext_of with hv, zS
+    intros x hx
+    rw (constantFunction.apply at n, complexCarrier, x, complexZero with hx, complexZero.member)
+    by_contra other
+    exact none with ⟨x, hx, other⟩
+  obtain ⟨j, hj, vj⟩ := witness
+  obtain ⟨_, onto⟩ := Bijective.surjective with enum
+  obtain ⟨i, hi, rel⟩ := onto with j, hj
+  have fij := FunctionBetween.apply_value with fF, hi, rel
+  have positive : ∃ i ∈ k, realZero < complexRe(vecDotTerms(complexRing, n,
+      vecConj(complexRing, complexConj, n, v), v)(converse(g, n, k)(i)))
+    refine ⟨i, hi, ?_⟩
+    rw fij
+    rw (termAt with j, hj)
+    have vjIn := functionSpace.apply_mem with hv, hj
+    rw (p1ak.complexRe.conj_mul_self at v(j) with vjIn)
+    exact complexNormSquared.positive with vjIn, vj
+  unfold vecDot
+  rw sumEq
+  rw [complexRing.addOf, complexRing.zeroOf]
+  exact p1ak.indexedSum.re_pos at vecDotTerms(complexRing, n,
+    vecConj(complexRing, complexConj, n, v), v), converse(g, n, k), k with values, positive
+
+end p1akPositivity
+
+-- Helper (p1ak): every g ∈ G_f is a frame for the identity (gᴴ g = 1).
+theorem p1ak.gfMatrices.frame_one (E Φ n g : Set)
+  requires cmType : CMType(E, Φ)
+  requires finite : Finite(n)
+  requires unitary : g ∈ gfMatrices(E, n)
+  shows IsFrameFor(E, n, matOne(E, n), g)
+proof
+  have cm := cmType
+  obtain ⟨nf, _⟩ := cm
+  have nf2 := nf
+  obtain ⟨fieldE, _⟩ := nf2
+  have commE := Field.to_comm_ring at E with fieldE
+  obtain ⟨homE, _⟩ := finiteAdeleEmbedding.ring_hom at E with fieldE, nf
+  obtain ⟨crA, _⟩ := finiteAdeleRing.topological_ring at E with fieldE, nf
+  obtain ⟨unit, image⟩ := p1ak.finOne.zhat_unit at E with nf
+  have finOneM : finMatOf(E, n, matOne(E, n)) = matOne(finiteAdeleRing(E), n)
+    unfold finMatOf
+    exact matMap.one at E, finiteAdeleRing(E), n, finiteAdeleEmbedding(E) with commE, crA, homE
+  have invA := tkL3i.finStar.involution at E, Φ with cmType
+  have g2 := unitary
+  unfold gfMatrices at g2
+  unfold formUnitaryMatrices at g2
+  obtain ⟨gInv, gram⟩ := g2
+  have gM := invertibleMatrices.subset at finiteAdeleRing(E), n with crA, finite, g, gInv
+  have cM := conjTranspose.mem_of at finiteAdeleRing(E), finStar(E), n, n, g with invA, gM
+  unfold gramMatrix at gram
+  rw (matMul.one_left at finiteAdeleRing(E), n, n, g with crA, finite, gM) at gram
+  unfold IsFrameFor
+  refine ⟨finOne(rationalRing), unit, ?_⟩
+  rw image
+  unfold finMatProd
+  rw finOneM
+  unfold finConjT
+  rw (matMul.one_right at finiteAdeleRing(E), n, n, conjTranspose(finiteAdeleRing(E), finStar(E),
+    n, n, g) with crA, finite, cM)
+  rw gram
+  unfold finOne
+  rw (matScalar.one at finiteAdeleRing(E), n with crA)
+
+-- Helper (p1ak): every g ∈ G_f is a frame for 1 · 1 (scalar 1).
+theorem p1ak.gfMatrices.scalar_frame_one (E Φ n g : Set)
+  requires cmType : CMType(E, Φ)
+  requires finite : Finite(n)
+  requires unitary : g ∈ gfMatrices(E, n)
+  shows IsScalarFrame(E, n, g, rationalOne)
+proof
+  have cm := cmType
+  obtain ⟨nf, _⟩ := cm
+  have nf2 := nf
+  obtain ⟨fieldE, charE, _⟩ := nf2
+  have commE := Field.to_comm_ring at E with fieldE
+  have homE := ratCastMap.ring_hom at E with fieldE, charE
+  have homR := ratCastMap.ring_hom at realRing with realRing.field, p1ak.realRing.char_zero
+  have ro : Ring.one(rationalRing) = rationalOne by simp [rationalRing, Ring.mk.one]
+  have oneE := RingHom.map_one at ratCastMap(E), rationalRing, E with homE
+  have oneR := RingHom.map_one at ratCastMap(realRing), rationalRing, realRing with homR
+  rw ro at oneE
+  rw ro at oneR
+  unfold IsScalarFrame
+  refine ⟨?_, ?_, ?_⟩
+  . typecheck
+  . rw oneR
+    have ro2 : Ring.one(realRing) = realOne by simp [realRing, Ring.mk.one]
+    rw ro2
+    have h : (realZero:R) < realOne by linarith
+    exact h
+  . rw oneE
+    rw (matScalar.one at E, n with commE)
+    exact p1ak.gfMatrices.frame_one at E, Φ, n, g with cmType, finite, unitary
+
+-- NeatLevel.lean, isSignedFrameFor_one: every g ∈ G_f is a signed frame
+-- for (J, β) = (1, 1).
+theorem IsSignedFrameFor.one (E Φ σ0 n g : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires unitary : g ∈ gfMatrices(E, n)
+  shows IsSignedFrameFor(E, Φ, σ0, n, g, matOne(complexRing, n), matOne(E, n))
+proof
+  have b := base
+  obtain ⟨cmType, σ0Φ, _⟩ := b
+  have cm := cmType
+  obtain ⟨nf, _, phiSub, _⟩ := cm
+  have nf2 := nf
+  obtain ⟨fieldE, _⟩ := nf2
+  have commE := Field.to_comm_ring at E with fieldE
+  have cr := complexRing.comm_ring
+  have posOne := p1ak.posDefComplex.one at n with finite
+  have mapOne : ∀ σ ∈ Φ, matMap(complexRing, n, n, σ, matOne(E, n)) = matOne(complexRing, n)
+    intros σ hσ
+    have emb := phiSub with σ, hσ
+    unfold complexEmbeddings at emb
+    obtain ⟨_, homσ⟩ := emb
+    exact matMap.one at E, complexRing, n, σ with commE, cr, homσ
+  unfold IsSignedFrameFor
+  refine ⟨?_, ?_, ?_⟩
+  . exact p1ak.gfMatrices.frame_one at E, Φ, n, g with cmType, finite, unitary
+  . intros σ hσ _
+    rw (mapOne with σ, hσ)
+    exact posOne
+  . rw (mapOne with σ0, σ0Φ)
+    have oneC := matOne.mem_of at complexRing, n with cr
+    rw (matMul.one_left at complexRing, n, n, matOne(complexRing, n) with cr, finite, oneC)
+    exact posOne
+
+-- NeatLevel.lean, IsFrameFor.exists_intCast_eq: if x ∈ GU⁺ is a frame for
+-- c·1, c rational, then c is an integer.
+theorem IsFrameFor.exists_intCast_eq (E Φ σ0 n x c : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires plus : x ∈ unitarySimilitudesPlus(E, n)
+  requires rational : c ∈ ℚ
+  requires frame : IsFrameFor(E, n, matScalar(E, n, ratCastMap(E)(c)), x)
+  shows ∃ z ∈ ℤ, intCastMap(E)(z) = ratCastMap(E)(c)
+proof
+  have b := base
+  obtain ⟨cmType, _⟩ := b
+  have cm := cmType
+  obtain ⟨nf, cmF, _⟩ := cm
+  have nf2 := nf
+  obtain ⟨fieldE, charE, _⟩ := nf2
+  have commE := Field.to_comm_ring at E with fieldE
+  obtain ⟨crA, _⟩ := finiteAdeleRing.topological_ring at E with fieldE, nf
+  obtain ⟨homE, _⟩ := finiteAdeleEmbedding.ring_hom at E with fieldE, nf
+  have invA := p1ak.finStar.involution at E, Φ with cmType
+  have homRE := ratCastMap.ring_hom at E with fieldE, charE
+  obtain ⟨qf, _⟩ := rationalRing.field
+  have qc := Field.to_comm_ring at rationalRing with qf
+  have qr := CommRing.to_ring with qc
+  have cq : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+  have qnf := NumberField.rationals
+  obtain ⟨homQ, intQ⟩ := adeleMap.ring_hom at rationalRing, E, ratCastMap(E) with qnf, nf, homRE
+  have homRE2 := homRE
+  obtain ⟨_, _, rEFn, _⟩ := homRE2
+  have homE2 := homE
+  obtain ⟨_, _, fFn, _⟩ := homE2
+  have cR : c ∈ Ring.carrier(rationalRing) by
+    rw cq
+    exact rational
+  have ĉ := FunctionBetween.apply_closed with rEFn, cR
+  have aF := FunctionBetween.apply_closed with fFn, ĉ
+  have pl := plus
+  unfold unitarySimilitudesPlus at pl
+  obtain ⟨sim, invInt⟩ := pl
+  unfold unitarySimilitudes at sim
+  obtain ⟨gGL, _⟩ := sim
+  have glg := gGL
+  unfold finGL at glg
+  have gM := invertibleMatrices.subset at finiteAdeleRing(E), n with crA, finite, x, glg
+  have glg2 := glg
+  unfold invertibleMatrices at glg2
+  obtain ⟨_, invg⟩ := glg2
+  unfold InvertibleMatrix at invg
+  obtain ⟨_, Bg, BgM, gBg, _⟩ := invg
+  obtain ⟨unitG, _⟩ := matInverse.eq_right_inverse at finiteAdeleRing(E), n, x, Bg with crA, finite, gM, BgM, gBg
+  have GiM := matInverse.mem at finiteAdeleRing(E), n, x with crA, finite, gM, unitG
+  have gGi := matInverse.mul_right at finiteAdeleRing(E), n, x with crA, finite, gM, unitG
+  have GhM := conjTranspose.mem_of at finiteAdeleRing(E), finStar(E), n, n, x with invA, gM
+  have GhiM := conjTranspose.mem_of at finiteAdeleRing(E), finStar(E), n, n, matInverse(finiteAdeleRing(E), n, x) with invA, GiM
+  have GhiGh : matMul(finiteAdeleRing(E), n, n, n, conjTranspose(finiteAdeleRing(E), finStar(E), n, n, matInverse(finiteAdeleRing(E), n, x)), conjTranspose(finiteAdeleRing(E), finStar(E), n, n, x)) = matOne(finiteAdeleRing(E), n)
+    rw ← (conjTranspose.mul at finiteAdeleRing(E), finStar(E), n, n, n, x, matInverse(finiteAdeleRing(E), n, x) with invA, finite, gM, GiM)
+    rw gGi
+    exact conjTranspose.one at finiteAdeleRing(E), finStar(E), n with invA
+  have oneM := matOne.mem_of at E, n with commE
+  have fr := frame
+  unfold IsFrameFor at fr
+  obtain ⟨ε, εU, eqε⟩ := fr
+  obtain ⟨_, scalarEq⟩ := p1ak.finMatOf.smul at E, n, ratCastMap(E)(c), matOne(E, n) with nf, ĉ, oneM
+  rw scalarEq at eqε
+  unfold finMatProd at eqε
+  unfold finConjT at eqε
+  rw (p1ak.matMul.scalar_right at finiteAdeleRing(E), n, finiteAdeleEmbedding(E)(ratCastMap(E)(c)), conjTranspose(finiteAdeleRing(E), finStar(E), n, n, x) with crA, finite, aF, GhM) at eqε
+  rw (matMul.smul_left at finiteAdeleRing(E), n, n, n, finiteAdeleEmbedding(E)(ratCastMap(E)(c)), conjTranspose(finiteAdeleRing(E), finStar(E), n, n, x), x with crA, finite, aF, GhM, gM) at eqε
+  obtain ⟨_, δ, δU, δε⟩ := p1ak.zhatUnits.mul_inv at ε, ε with εU, εU
+  obtain ⟨qf2, _⟩ := rationalRing.field
+  obtain ⟨subQ, _⟩ := integralFiniteAdeles.open_compact at rationalRing with qf2, qnf
+  obtain ⟨boundQ, _⟩ := subQ
+  have homQ2 := homQ
+  obtain ⟨_, _, rFn, _⟩ := homQ2
+  have εU2 := εU
+  unfold zhatUnits at εU2
+  obtain ⟨εI, _⟩ := εU2
+  have δU2 := δU
+  unfold zhatUnits at δU2
+  obtain ⟨δI, _⟩ := δU2
+  unfold finInt at εI
+  unfold finInt at δI
+  have εA := boundQ with ε, εI
+  have δA := boundQ with δ, δI
+  have rεF : ratToFin(E)(ε) ∈ Ring.carrier(finiteAdeleRing(E)) by
+    unfold ratToFin
+    exact FunctionBetween.apply_closed with rFn, εA
+  have rδF : ratToFin(E)(δ) ∈ Ring.carrier(finiteAdeleRing(E)) by
+    unfold ratToFin
+    exact FunctionBetween.apply_closed with rFn, δA
+  have rδrε : call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), ratToFin(E)(ε)) = Ring.one(finiteAdeleRing(E))
+    unfold ratToFin
+    rw ← (RingHom.map_mul at adeleMap(rationalRing, E, ratCastMap(E)), finiteAdeleRing(rationalRing),
+      finiteAdeleRing(E), δ, ε with homQ)
+    unfold finMul at δε
+    unfold finOne at δε
+    rw δε
+    exact RingHom.map_one at adeleMap(rationalRing, E, ratCastMap(E)), finiteAdeleRing(rationalRing),
+      finiteAdeleRing(E) with homQ
+  have ringA := CommRing.to_ring with crA
+  have sF := Ring.mul_mem at finiteAdeleRing(E), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c)) with ringA, rδF, aF
+  have PM := matMul.mem at finiteAdeleRing(E), n, n, n, conjTranspose(finiteAdeleRing(E), finStar(E), n, n, x), x with crA, finite, GhM, gM
+  have sGhM := matSmul.mem_of at finiteAdeleRing(E), n, n, call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c))), conjTranspose(finiteAdeleRing(E), finStar(E), n, n, x) with crA, sF, GhM
+  have left : matMul(finiteAdeleRing(E), n, n, n, matSmul(finiteAdeleRing(E), n, n, call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c))), conjTranspose(finiteAdeleRing(E), finStar(E), n, n, x)), x) = matOne(finiteAdeleRing(E), n)
+    rw (matMul.smul_left at finiteAdeleRing(E), n, n, n, call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c))), conjTranspose(finiteAdeleRing(E), finStar(E), n, n, x), x with crA, finite, sF, GhM, gM)
+    rw ← (p1ak.matSmul.smul at finiteAdeleRing(E), n, n, ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c)), matMul(finiteAdeleRing(E), n, n, n, conjTranspose(finiteAdeleRing(E), finStar(E), n, n, x), x) with crA, rδF, aF, PM)
+    rw eqε
+    rw (matSmul.scalar at finiteAdeleRing(E), n, ratToFin(E)(δ), ratToFin(E)(ε) with crA, rδF, rεF)
+    rw rδrε
+    exact matScalar.one at finiteAdeleRing(E), n with crA
+  obtain ⟨_, GiEq⟩ := matInverse.eq_left_inverse at finiteAdeleRing(E), n, x, matSmul(finiteAdeleRing(E), n, n, call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c))), conjTranspose(finiteAdeleRing(E), finStar(E), n, n, x)) with
+    crA, finite, gM, sGhM, left
+  have GiGL : matInverse(finiteAdeleRing(E), n, x) ∈ finGL(E, n)
+    unfold finGL
+    exact invertibleMatrices.inverse_mem at finiteAdeleRing(E), n, x with crA, finite, glg
+  have GhiGi : matMul(finiteAdeleRing(E), n, n, n, conjTranspose(finiteAdeleRing(E), finStar(E), n, n, matInverse(finiteAdeleRing(E), n, x)), matInverse(finiteAdeleRing(E), n, x)) = matScalar(finiteAdeleRing(E), n, call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c))))
+    have e : matMul(finiteAdeleRing(E), n, n, n, conjTranspose(finiteAdeleRing(E), finStar(E), n, n, matInverse(finiteAdeleRing(E), n, x)), matInverse(finiteAdeleRing(E), n, x)) = matMul(finiteAdeleRing(E), n, n, n, conjTranspose(finiteAdeleRing(E), finStar(E), n, n, matInverse(finiteAdeleRing(E), n, x)),
+        matSmul(finiteAdeleRing(E), n, n, call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c))), conjTranspose(finiteAdeleRing(E), finStar(E), n, n, x)))
+      rw GiEq
+    rw e
+    rw (matMul.smul_right at finiteAdeleRing(E), n, n, n, call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c))), conjTranspose(finiteAdeleRing(E), finStar(E), n, n, matInverse(finiteAdeleRing(E), n, x)), conjTranspose(finiteAdeleRing(E), finStar(E), n, n, x) with crA, finite, sF, GhiM, GhM)
+    rw GhiGh
+    rw ← (matScalar.one at finiteAdeleRing(E), n with crA)
+    have oneF := Ring.one_mem at finiteAdeleRing(E) with ringA
+    rw (matSmul.scalar at finiteAdeleRing(E), n, call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c))), Ring.one(finiteAdeleRing(E)) with crA, sF, oneF)
+    have e1 : call2(Ring.mul(finiteAdeleRing(E)), call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c))), Ring.one(finiteAdeleRing(E))) = call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c))) by ring
+    rw e1
+  -- the diagonal entries of (x⁻¹)ᴴ x⁻¹ are integral, so δc is integral
+  obtain ⟨subI0, _⟩ := integralFiniteAdeles.open_compact at E with fieldE, nf
+  have subI : Subring(finiteAdeleRing(E), finInt(E)) by
+    unfold finInt
+    exact subI0
+  have subI2 := subI
+  obtain ⟨boundI, _⟩ := subI2
+  have carrierS : Ring.carrier(tkL3kIntRing(E)) = finInt(E) by
+    unfold tkL3kIntRing
+    exact subringRing.carrierOf
+  have GiFn := matrixSpace.function at finiteAdeleRing(E), n, n,
+    matInverse(finiteAdeleRing(E), n, x) with GiM
+  have GiS : matInverse(finiteAdeleRing(E), n, x) ∈ matrixSpace(tkL3kIntRing(E), n, n)
+    apply matrixSpace.of_function
+    rw carrierS
+    apply FunctionBetween.codomain_of_values with GiFn
+    intros q hq
+    obtain ⟨_, i, hi, j, hj, qEq⟩ := product.membership.forward with hq
+    rw qEq
+    exact invInt with i, hi, j, hj
+  have GhiFn := matrixSpace.function at finiteAdeleRing(E), n, n,
+    conjTranspose(finiteAdeleRing(E), finStar(E), n, n, matInverse(finiteAdeleRing(E), n, x))
+    with GhiM
+  have GhiS : conjTranspose(finiteAdeleRing(E), finStar(E), n, n,
+      matInverse(finiteAdeleRing(E), n, x)) ∈ matrixSpace(tkL3kIntRing(E), n, n)
+    apply matrixSpace.of_function
+    rw carrierS
+    apply FunctionBetween.codomain_of_values with GhiFn
+    intros q hq
+    obtain ⟨_, j, hj, i, hi, qEq⟩ := product.membership.forward with hq
+    rw qEq
+    rw (conjTranspose.at at finiteAdeleRing(E), finStar(E), n, n,
+      matInverse(finiteAdeleRing(E), n, x), i, j with invA, GiM, hi, hj)
+    have entry := invInt with i, hi, j, hj
+    have entryA0 := boundI with matInverse(finiteAdeleRing(E), n, x)((i, j)), entry
+    have entryA : matInverse(finiteAdeleRing(E), n, x)((i, j)) ∈ finAdeles(E) by
+      unfold finAdeles
+      exact entryA0
+    obtain ⟨_, _, starInt, _⟩ := finStar.ring_hom at E, matInverse(finiteAdeleRing(E), n, x)((i, j))
+      with cmF, entryA
+    exact starInt with entry
+  obtain ⟨prodEq, prodS, _⟩ := tkL3k.intMatrix.mul at E, n,
+    conjTranspose(finiteAdeleRing(E), finStar(E), n, n, matInverse(finiteAdeleRing(E), n, x)),
+    matInverse(finiteAdeleRing(E), n, x) with nf, finite, GhiS, GiS
+  rw [← prodEq, GhiGi] at prodS
+  have ex : ∃ i, i ∈ n
+    by_contra none
+    apply nonempty
+    ext y
+    constructor
+    . intro hy
+      exfalso
+      exact none with ⟨y, hy⟩
+    . intro hy
+      exfalso
+      exact empty.membership with hy
+  obtain ⟨i, hi⟩ := ex
+  have diag := matrixSpace.entry_mem at tkL3kIntRing(E), n, n, matScalar(finiteAdeleRing(E), n,
+    call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c)))),
+    i, i with prodS, hi, hi
+  obtain ⟨onDiag, _⟩ := matScalar.entry_of at finiteAdeleRing(E), n,
+    call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c))),
+    i, i with crA, sF, hi, hi
+  rw (onDiag with rfl) at diag
+  rw carrierS at diag
+  -- ε ∈ Ô, so c = ε (δ c) is integral
+  have rεI : ratToFin(E)(ε) ∈ finInt(E) by
+    unfold ratToFin
+    have εF : ε ∈ finInt(rationalRing) by
+      unfold finInt
+      exact εI
+    exact intQ with ε, εF
+  have prodI := Subring.mul_mem at finiteAdeleRing(E), finInt(E), ratToFin(E)(ε),
+    call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c)))
+    with subI, rεI, diag
+  have reassoc : call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(ε),
+      call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ), finiteAdeleEmbedding(E)(ratCastMap(E)(c)))) =
+      call2(Ring.mul(finiteAdeleRing(E)), call2(Ring.mul(finiteAdeleRing(E)), ratToFin(E)(δ),
+        ratToFin(E)(ε)), finiteAdeleEmbedding(E)(ratCastMap(E)(c))) by ring
+  rw [reassoc, rδrε] at prodI
+  have one1 : call2(Ring.mul(finiteAdeleRing(E)), Ring.one(finiteAdeleRing(E)),
+      finiteAdeleEmbedding(E)(ratCastMap(E)(c))) = finiteAdeleEmbedding(E)(ratCastMap(E)(c)) by ring
+  rw one1 at prodI
+  unfold finInt at prodI
+  have intC := (finiteAdeleEmbedding.integral_iff at E, ratCastMap(E)(c) with fieldE, nf).forward
+    with prodI
+  obtain ⟨z, hz, cz⟩ := (ringOfIntegers.ratCast_mem_iff at E, c with fieldE, nf, rational).forward
+    with intC
+  refine ⟨z, hz, ?_⟩
+  rw cz
+  symm
+  exact ratCastMap.of_int at E, z with fieldE, charE, hz
+
+-- NeatLevel.lean, IsScalarFrame.eq_one_of_mem_levelGU: if x ∈ K(𝔑) and
+-- x⁻¹ is a frame for c·1, then c = 1.
+theorem IsScalarFrame.eq_one_of_mem_levelGU (E Φ σ0 n N x c : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires level : x ∈ levelGU(E, n, N)
+  requires frame : IsScalarFrame(E, n, matInverse(finiteAdeleRing(E), n, x), c)
+  shows c = rationalOne
+proof
+  have b := base
+  obtain ⟨cmType, _⟩ := b
+  have cm := cmType
+  obtain ⟨nf, _⟩ := cm
+  have nf2 := nf
+  obtain ⟨fieldE, charE, _⟩ := nf2
+  have commE := Field.to_comm_ring at E with fieldE
+  obtain ⟨crA, _⟩ := finiteAdeleRing.topological_ring at E with fieldE, nf
+  have homRE := ratCastMap.ring_hom at E with fieldE, charE
+  have homRE2 := homRE
+  obtain ⟨_, _, rEFn, _⟩ := homRE2
+  obtain ⟨qf, _⟩ := rationalRing.field
+  have qc := Field.to_comm_ring at rationalRing with qf
+  have cq : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+  have fr := frame
+  unfold IsScalarFrame at fr
+  obtain ⟨cQ, cPos, frameC⟩ := fr
+  have cR : c ∈ Ring.carrier(rationalRing) by
+    rw cq
+    exact cQ
+  -- x and x⁻¹ in GL_n(𝔸_f), with integral entries
+  have lv := level
+  unfold levelGU at lv
+  obtain ⟨similitude, congruence⟩ := lv
+  have sim2 := similitude
+  unfold unitarySimilitudes at sim2
+  obtain ⟨xGL, _⟩ := sim2
+  have xGL2 := xGL
+  unfold finGL at xGL2
+  obtain ⟨xM, unitX⟩ := invertibleMatrices.unit at finiteAdeleRing(E), n, x with crA, finite, xGL2
+  have xiM := matInverse.mem at finiteAdeleRing(E), n, x with crA, finite, xM, unitX
+  have xix := matInverse.mul_left at finiteAdeleRing(E), n, x with crA, finite, xM, unitX
+  obtain ⟨_, xEq⟩ := matInverse.eq_left_inverse at finiteAdeleRing(E), n,
+    matInverse(finiteAdeleRing(E), n, x), x with crA, finite, xiM, xM,
+    (matInverse.mul_right at finiteAdeleRing(E), n, x with crA, finite, xM, unitX)
+  have xiGL : matInverse(finiteAdeleRing(E), n, x) ∈ finGL(E, n) by
+    unfold finGL
+    exact invertibleMatrices.inverse_mem at finiteAdeleRing(E), n, x with crA, finite, xGL2
+  have xiPlus : matInverse(finiteAdeleRing(E), n, x) ∈ unitarySimilitudesPlus(E, n) by
+    unfold unitarySimilitudesPlus
+    refine ⟨?_, ?_⟩
+    . exact p1ak.unitarySimilitudes.inv at E, Φ, σ0, n, x with base, finite, similitude
+    . intros i hi j hj
+      rw ← xEq
+      have cg := congruence
+      unfold finCongruenceGL at cg
+      obtain ⟨integral, _⟩ := cg
+      unfold finIntGL at integral
+      obtain ⟨_, entries⟩ := integral
+      obtain ⟨xInt, _⟩ := entries with (i, j), (product.pair with hi, hj)
+      exact xInt
+  -- c is an integer
+  obtain ⟨z1, z1Z, z1Eq⟩ := IsFrameFor.exists_intCast_eq at E, Φ, σ0, n,
+    matInverse(finiteAdeleRing(E), n, x), c with base, finite, nonempty, xiPlus, cQ, frameC
+  -- x is a frame for c⁻¹ · 1
+  have homRR := ratCastMap.ring_hom at realRing with realRing.field, p1ak.realRing.char_zero
+  have cNe : c ≠ Ring.zero(rationalRing)
+    intro cz
+    rw cz at cPos
+    rw (RingHom.map_zero at ratCastMap(realRing), rationalRing, realRing with homRR) at cPos
+    have z0 : Ring.zero(realRing) = realZero by simp [realRing, Ring.mk.zero]
+    rw z0 at cPos
+    have h : (realZero:R) < realZero := cPos
+    linarith
+  have cU := (Field.unit_iff at rationalRing, c with qf, cR).backward with cNe
+  have c2R := ringInverse.mem at rationalRing, c with qc, cU
+  have c2c := ringInverse.mul_left at rationalRing, c with qc, cU
+  have c2Q : ringInverse(rationalRing, c) ∈ ℚ by
+    rw ← cq
+    exact c2R
+  have ĉ := FunctionBetween.apply_closed with rEFn, cR
+  have ĉ2 := FunctionBetween.apply_closed with rEFn, c2R
+  have βM := matScalar.mem_of at E, n, ratCastMap(E)(c) with commE, ĉ
+  obtain ⟨grpG, carrierG, oneG, _⟩ := tkL3k.gfGroup.laws at E, Φ, n with cmType, finite
+  have oneIn : Group.one(gfGroup(E, n)) ∈ Group.carrier(gfGroup(E, n)) by typecheck
+  rw [carrierG, oneG] at oneIn
+  have frameOne := p1ak.gfMatrices.frame_one at E, Φ, n, matOne(finiteAdeleRing(E), n)
+    with cmType, finite, oneIn
+  have iff := IsFrameFor.mul_iff at E, Φ, σ0, n, matScalar(E, n, ratCastMap(E)(c)),
+    matInverse(finiteAdeleRing(E), n, x), ratCastMap(E)(ringInverse(rationalRing, c)), x
+    with base, finite, βM, xiGL, frameC, ĉ2, xGL
+  have smulEq : matSmul(E, n, n, ratCastMap(E)(ringInverse(rationalRing, c)),
+      matScalar(E, n, ratCastMap(E)(c))) = matOne(E, n) by
+    rw (matSmul.scalar at E, n, ratCastMap(E)(ringInverse(rationalRing, c)), ratCastMap(E)(c)
+      with commE, ĉ2, ĉ)
+    rw ← (RingHom.map_mul at ratCastMap(E), rationalRing, E, ringInverse(rationalRing, c), c
+      with homRE)
+    rw c2c
+    rw (RingHom.map_one at ratCastMap(E), rationalRing, E with homRE)
+    exact matScalar.one at E, n with commE
+  have prodEq : finMatProd(E, n, matInverse(finiteAdeleRing(E), n, x), x) =
+      matOne(finiteAdeleRing(E), n) by
+    unfold finMatProd
+    exact xix
+  rw [smulEq, prodEq] at iff
+  have frameInv := iff.forward with frameOne
+  -- c⁻¹ is an integer
+  have xPlus := levelGU.subset_plus at E, n, N, x with nf, level
+  obtain ⟨z2, z2Z, z2Eq⟩ := IsFrameFor.exists_intCast_eq at E, Φ, σ0, n, x,
+    ringInverse(rationalRing, c) with base, finite, nonempty, xPlus, c2Q, frameInv
+  -- c = z₁ and c⁻¹ = z₂ in ℚ, so z₂ z₁ = 1
+  have homIQ := intCastMap.ring_hom at rationalRing with qc
+  have homIQ2 := homIQ
+  obtain ⟨_, _, iQFn, _⟩ := homIQ2
+  have zc := tkJ.integerRing.carrier
+  have z1R : z1 ∈ Ring.carrier(integerRing) by
+    rw zc
+    exact z1Z
+  have z2R : z2 ∈ Ring.carrier(integerRing) by
+    rw zc
+    exact z2Z
+  have i1 := FunctionBetween.apply_closed with iQFn, z1R
+  have i2 := FunctionBetween.apply_closed with iQFn, z2R
+  rw cq at i1
+  rw cq at i2
+  have injE := ratCastMap.injective at E with fieldE, charE
+  have of1 := ratCastMap.of_int at E, z1 with fieldE, charE, z1Z
+  rw z1Eq at of1
+  have cEq1 := InjectiveBetween.apply_cancel with injE, i1, cQ, of1
+  have of2 := ratCastMap.of_int at E, z2 with fieldE, charE, z2Z
+  rw z2Eq at of2
+  have cEq2 := InjectiveBetween.apply_cancel with injE, i2, c2Q, of2
+  have mm := RingHom.map_mul at intCastMap(rationalRing), integerRing, rationalRing, z2, z1
+    with homIQ
+  rw [cEq1, cEq2, c2c] at mm
+  rw ← (RingHom.map_one at intCastMap(rationalRing), integerRing, rationalRing with homIQ) at mm
+  have injI := intCastMap.injective at rationalRing with qc, rationalRing.char_zero
+  obtain ⟨icr, _⟩ := tkJ.integerRing.domain
+  have pz : call2(Ring.mul(integerRing), z2, z1) ∈ Ring.carrier(integerRing) by typecheck
+  have oz : Ring.one(integerRing) ∈ Ring.carrier(integerRing) by typecheck
+  rw zc at pz
+  rw zc at oz
+  have prod := InjectiveBetween.apply_cancel with injI, pz, oz, mm
+  rw [tkJ.integerRing.mul, tkJ.integerRing.one] at prod
+  have z1I : Integer(z1) by settle with Integer
+  have z2I : Integer(z2) by settle with Integer
+  have div : IntegerDivides(z1, integerOne)
+    unfold IntegerDivides
+    refine ⟨z2, z2I, ?_⟩
+    have sw : z1 * z2 = z2 * z1 by ring
+    rw sw
+    rw ← (integerMulValue.notation at z2, z1)
+    exact prod
+  have units := (IntegerDivides.unit_iff at z1).forward with div
+  have oneQ : Ring.one(rationalRing) = rationalOne by simp [rationalRing, Ring.mk.one]
+  have mapOne := RingHom.map_one at intCastMap(rationalRing), integerRing, rationalRing with homIQ
+  rw tkJ.integerRing.one at mapOne
+  cases units with pos | neg
+  . rw [← cEq1, pos, mapOne, oneQ]
+  . exfalso
+    have mn := RingHom.map_neg at intCastMap(rationalRing), integerRing, rationalRing,
+      Ring.one(integerRing) with homIQ
+    rw [tkJ.integerRing.neg, tkJ.integerRing.one, integerNegValue.notation, ← neg, cEq1,
+      mapOne] at mn
+    rw mn at cPos
+    rw (RingHom.map_neg at ratCastMap(realRing), rationalRing, realRing, Ring.one(rationalRing)
+      with homRR) at cPos
+    rw (RingHom.map_one at ratCastMap(realRing), rationalRing, realRing with homRR) at cPos
+    have negR : Ring.neg(realRing) = realNeg by simp [realRing, Ring.mk.neg]
+    have oneR : Ring.one(realRing) = realOne by simp [realRing, Ring.mk.one]
+    rw [negR, oneR] at cPos
+    have h : (realZero:R) < realNeg(realOne) := cPos
+    linarith
+
+-- NeatLevel.lean, levelGU.isScalarFrame_inv_one: for x ∈ K(𝔑), x⁻¹ is a
+-- frame for 1.
+theorem levelGU.scalar_frame_inv_one (E Φ σ0 n N x : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires level : x ∈ levelGU(E, n, N)
+  shows IsScalarFrame(E, n, matInverse(finiteAdeleRing(E), n, x), rationalOne)
+proof
+  have lv := level
+  unfold levelGU at lv
+  obtain ⟨similitude, _⟩ := lv
+  have inv := p1ak.unitarySimilitudes.inv at E, Φ, σ0, n, x with base, finite, similitude
+  unfold unitarySimilitudes at inv
+  obtain ⟨_, c, _, sc⟩ := inv
+  have one := IsScalarFrame.eq_one_of_mem_levelGU with base, finite, nonempty, level, sc
+  rw one at sc
+  exact sc
+
+-- NeatLevel.lean, IsFrameFor.unique: if x is a frame for β and β′, both
+-- positive definite at one embedding σ ∈ Φ, then β′ = β.
+theorem IsFrameFor.unique (E Φ σ0 n x β βb σ : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires gl : x ∈ finGL(E, n)
+  requires matrix : β ∈ matrixSpace(E, n, n)
+  requires matrixb : βb ∈ matrixSpace(E, n, n)
+  requires place : σ ∈ Φ
+  requires frame : IsFrameFor(E, n, β, x)
+  requires frameb : IsFrameFor(E, n, βb, x)
+  requires positive : PosDefComplex(n, matMap(complexRing, n, n, σ, β))
+  requires positiveb : PosDefComplex(n, matMap(complexRing, n, n, σ, βb))
+  shows βb = β
+proof
+  sorry
+
+-- The gram matrix zᴴ β z over E.
+def gramOver (E n z β : Set) : Set :=
+  matMul(E, n, n, n, matMul(E, n, n, n, conjTranspose(E, cmConjugation(E), n, n, z), β), z)
+
+-- Helper (p1al): (P(QR))((SU)V) = 1 when RS = 1, QU = 1 and PV = 1.
+theorem p1al.matMul.chain_one (R n P Q Rm S U V : Set)
+  requires ring : CommRing(R)
+  requires finite : Finite(n)
+  requires mats : P ∈ matrixSpace(R, n, n) ∧ Q ∈ matrixSpace(R, n, n) ∧
+    Rm ∈ matrixSpace(R, n, n) ∧ S ∈ matrixSpace(R, n, n) ∧ U ∈ matrixSpace(R, n, n) ∧
+    V ∈ matrixSpace(R, n, n)
+  requires inner : matMul(R, n, n, n, Rm, S) = matOne(R, n)
+  requires middle : matMul(R, n, n, n, Q, U) = matOne(R, n)
+  requires outer : matMul(R, n, n, n, P, V) = matOne(R, n)
+  shows matMul(R, n, n, n, matMul(R, n, n, n, P, matMul(R, n, n, n, Q, Rm)),
+    matMul(R, n, n, n, matMul(R, n, n, n, S, U), V)) = matOne(R, n)
+proof
+  obtain ⟨PM, QM, RM, SM, UM, VM⟩ := mats
+  have QR := matMul.mem at R, n, n, n, Q, Rm with ring, finite, QM, RM
+  have SU := matMul.mem at R, n, n, n, S, U with ring, finite, SM, UM
+  have SUV := matMul.mem at R, n, n, n, matMul(R, n, n, n, S, U), V with ring, finite, SU, VM
+  have UV := matMul.mem at R, n, n, n, U, V with ring, finite, UM, VM
+  rw (matMul.assoc at R, n, n, n, n, P, matMul(R, n, n, n, Q, Rm),
+    matMul(R, n, n, n, matMul(R, n, n, n, S, U), V) with ring, finite, finite, PM, QR, SUV)
+  rw (matMul.assoc at R, n, n, n, n, Q, Rm, matMul(R, n, n, n, matMul(R, n, n, n, S, U), V)
+    with ring, finite, finite, QM, RM, SUV)
+  rw (matMul.assoc at R, n, n, n, n, S, U, V with ring, finite, finite, SM, UM, VM)
+  rw ← (matMul.assoc at R, n, n, n, n, Rm, S, matMul(R, n, n, n, U, V) with ring, finite, finite,
+    RM, SM, UV)
+  rw inner
+  rw (matMul.one_left at R, n, n, matMul(R, n, n, n, U, V) with ring, finite, UV)
+  rw ← (matMul.assoc at R, n, n, n, n, Q, U, V with ring, finite, finite, QM, UM, VM)
+  rw middle
+  rw (matMul.one_left at R, n, n, V with ring, finite, VM)
+  exact outer
+
+-- NeatLevel.lean, IsSignedFrameFor.conj_eq_smul: for signed frames
+-- (x, ℓ, β), (x′, ℓ′, β′), y ∈ GL_n(E) and c rational, if (x′⁻¹yx)⁻¹ is a
+-- frame for c·1, then yᴴβ′y = cβ.
+theorem IsSignedFrameFor.conj_eq_smul (E Φ σ0 n x ℓ β xb ℓb βb y c : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires gl : x ∈ finGL(E, n) ∧ xb ∈ finGL(E, n)
+  requires matrices : β ∈ matrixSpace(E, n, n) ∧ βb ∈ matrixSpace(E, n, n)
+  requires rationalGL : y ∈ invertibleMatrices(E, n)
+  requires signed : IsSignedFrameFor(E, Φ, σ0, n, x, ℓ, β)
+  requires signedb : IsSignedFrameFor(E, Φ, σ0, n, xb, ℓb, βb)
+  requires scalar : IsScalarFrame(E, n,
+    matInverse(finiteAdeleRing(E), n, frameTransport(E, n, xb, y, x)), c)
+  shows gramOver(E, n, y, βb) = matSmul(E, n, n, ratCastMap(E)(c), β)
+proof
+  have b := base
+  obtain ⟨cmType, σ0Φ, other⟩ := b
+  have cm := cmType
+  obtain ⟨nf, cmF, phiSub, _⟩ := cm
+  have nf2 := nf
+  obtain ⟨fieldE, charE, _⟩ := nf2
+  have commE := Field.to_comm_ring at E with fieldE
+  obtain ⟨crA, _⟩ := finiteAdeleRing.topological_ring at E with fieldE, nf
+  obtain ⟨homE, _⟩ := finiteAdeleEmbedding.ring_hom at E with fieldE, nf
+  have cr := complexRing.comm_ring
+  have invE := p1ak.cmConjugation.involution at E, Φ with cmType
+  have homRE := ratCastMap.ring_hom at E with fieldE, charE
+  have homOR := p1ak.complexOfReal.ring_hom
+  obtain ⟨xGL, xbGL⟩ := gl
+  obtain ⟨βM, βbM⟩ := matrices
+  obtain ⟨frame, posΦ, _⟩ := signed
+  obtain ⟨frameb, posΦb, _⟩ := signedb
+  have sc := scalar
+  unfold IsScalarFrame at sc
+  obtain ⟨cQ, cPos, TiFrame⟩ := sc
+  have cQR : c ∈ Ring.carrier(rationalRing) by
+    have cq : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+    rw cq
+    exact cQ
+  have homRE2 := homRE
+  obtain ⟨_, _, rEFn, _⟩ := homRE2
+  have ĉ := FunctionBetween.apply_closed with rEFn, cQR
+  -- matrices over 𝔸_f
+  have xGL2 := xGL
+  unfold finGL at xGL2
+  have xbGL2 := xbGL
+  unfold finGL at xbGL2
+  obtain ⟨xM, unitX⟩ := invertibleMatrices.unit at finiteAdeleRing(E), n, x with crA, finite, xGL2
+  obtain ⟨xbM, unitXb⟩ := invertibleMatrices.unit at finiteAdeleRing(E), n, xb
+    with crA, finite, xbGL2
+  have xiM := matInverse.mem at finiteAdeleRing(E), n, x with crA, finite, xM, unitX
+  have xbiM := matInverse.mem at finiteAdeleRing(E), n, xb with crA, finite, xbM, unitXb
+  have xxi := matInverse.mul_right at finiteAdeleRing(E), n, x with crA, finite, xM, unitX
+  have xix := matInverse.mul_left at finiteAdeleRing(E), n, x with crA, finite, xM, unitX
+  have xbxbi := matInverse.mul_right at finiteAdeleRing(E), n, xb with crA, finite, xbM, unitXb
+  have gl2 := rationalGL
+  unfold invertibleMatrices at gl2
+  obtain ⟨yM, invY⟩ := gl2
+  have invY2 := invY
+  unfold InvertibleMatrix at invY2
+  obtain ⟨_, B, BM, yB, By⟩ := invY2
+  have yF : finMatOf(E, n, y) ∈ matrixSpace(finiteAdeleRing(E), n, n) by
+    unfold finMatOf
+    exact matMap.mem_of_hom at E, finiteAdeleRing(E), n, n, finiteAdeleEmbedding(E), y with
+      commE, homE, yM
+  have BF : finMatOf(E, n, B) ∈ matrixSpace(finiteAdeleRing(E), n, n) by
+    unfold finMatOf
+    exact matMap.mem_of_hom at E, finiteAdeleRing(E), n, n, finiteAdeleEmbedding(E), B with
+      commE, homE, BM
+  have BFyF : matMul(finiteAdeleRing(E), n, n, n, finMatOf(E, n, B), finMatOf(E, n, y)) =
+      matOne(finiteAdeleRing(E), n) by
+    unfold finMatOf
+    rw ← (matMap.mul at E, finiteAdeleRing(E), n, n, n, finiteAdeleEmbedding(E), B, y with commE,
+      crA, finite, homE, BM, yM)
+    rw By
+    exact matMap.one at E, finiteAdeleRing(E), n, finiteAdeleEmbedding(E) with commE, crA, homE
+  have yFBF : matMul(finiteAdeleRing(E), n, n, n, finMatOf(E, n, y), finMatOf(E, n, B)) =
+      matOne(finiteAdeleRing(E), n) by
+    unfold finMatOf
+    rw ← (matMap.mul at E, finiteAdeleRing(E), n, n, n, finiteAdeleEmbedding(E), y, B with commE,
+      crA, finite, homE, yM, BM)
+    rw yB
+    exact matMap.one at E, finiteAdeleRing(E), n, finiteAdeleEmbedding(E) with commE, crA, homE
+  -- W = B̂ x′ and x T⁻¹ = W
+  have WM := matMul.mem at finiteAdeleRing(E), n, n, n, finMatOf(E, n, B), xb with crA, finite,
+    BF, xbM
+  have xiW := matMul.mem at finiteAdeleRing(E), n, n, n, matInverse(finiteAdeleRing(E), n, x),
+    matMul(finiteAdeleRing(E), n, n, n, finMatOf(E, n, B), xb) with crA, finite, xiM, WM
+  have xbiy := matMul.mem at finiteAdeleRing(E), n, n, n, matInverse(finiteAdeleRing(E), n, xb),
+    finMatOf(E, n, y) with crA, finite, xbiM, yF
+  have TM := matMul.mem at finiteAdeleRing(E), n, n, n, matMul(finiteAdeleRing(E), n, n, n,
+    matInverse(finiteAdeleRing(E), n, xb), finMatOf(E, n, y)), x with crA, finite, xbiy, xM
+  have left : matMul(finiteAdeleRing(E), n, n, n, matMul(finiteAdeleRing(E), n, n, n,
+      matInverse(finiteAdeleRing(E), n, x), matMul(finiteAdeleRing(E), n, n, n,
+        finMatOf(E, n, B), xb)), frameTransport(E, n, xb, y, x)) = matOne(finiteAdeleRing(E), n) by
+    unfold frameTransport
+    unfold finMatProd
+    exact p1al.matMul.chain_one at finiteAdeleRing(E), n, matInverse(finiteAdeleRing(E), n, x),
+      finMatOf(E, n, B), xb, matInverse(finiteAdeleRing(E), n, xb), finMatOf(E, n, y), x
+      with crA, finite, ⟨xiM, BF, xbM, xbiM, yF, xM⟩, xbxbi, BFyF, xix
+  have TM2 : frameTransport(E, n, xb, y, x) ∈ matrixSpace(finiteAdeleRing(E), n, n) by
+    unfold frameTransport
+    unfold finMatProd
+    exact TM
+  obtain ⟨unitT, TiEq⟩ := matInverse.eq_left_inverse at finiteAdeleRing(E), n,
+    frameTransport(E, n, xb, y, x), matMul(finiteAdeleRing(E), n, n, n,
+      matInverse(finiteAdeleRing(E), n, x), matMul(finiteAdeleRing(E), n, n, n,
+        finMatOf(E, n, B), xb)) with crA, finite, TM2, xiW, left
+  have xTi : finMatProd(E, n, x, matInverse(finiteAdeleRing(E), n, frameTransport(E, n, xb, y, x))) =
+      matMul(finiteAdeleRing(E), n, n, n, finMatOf(E, n, B), xb) by
+    unfold finMatProd
+    rw ← TiEq
+    rw ← (matMul.assoc at finiteAdeleRing(E), n, n, n, n, x, matInverse(finiteAdeleRing(E), n, x),
+      matMul(finiteAdeleRing(E), n, n, n, finMatOf(E, n, B), xb) with crA, finite, finite, xM, xiM, WM)
+    rw xxi
+    exact matMul.one_left at finiteAdeleRing(E), n, n, matMul(finiteAdeleRing(E), n, n, n,
+      finMatOf(E, n, B), xb) with crA, finite, WM
+  -- T⁻¹ and W are invertible
+  have yGL : finMatOf(E, n, y) ∈ invertibleMatrices(finiteAdeleRing(E), n) by
+    unfold invertibleMatrices
+    refine ⟨yF, ?_⟩
+    unfold InvertibleMatrix
+    exact ⟨yF, finMatOf(E, n, B), BF, yFBF, BFyF⟩
+  have BGL : finMatOf(E, n, B) ∈ invertibleMatrices(finiteAdeleRing(E), n) by
+    unfold invertibleMatrices
+    refine ⟨BF, ?_⟩
+    unfold InvertibleMatrix
+    exact ⟨BF, finMatOf(E, n, y), yF, BFyF, yFBF⟩
+  have xbiGL := invertibleMatrices.inverse_mem at finiteAdeleRing(E), n, xb with crA, finite, xbGL2
+  have TGL : frameTransport(E, n, xb, y, x) ∈ invertibleMatrices(finiteAdeleRing(E), n) by
+    unfold frameTransport
+    unfold finMatProd
+    have p1 := invertibleMatrices.mul_mem at finiteAdeleRing(E), n,
+      matInverse(finiteAdeleRing(E), n, xb), finMatOf(E, n, y) with crA, finite, xbiGL, yGL
+    exact invertibleMatrices.mul_mem at finiteAdeleRing(E), n, matMul(finiteAdeleRing(E), n, n, n,
+      matInverse(finiteAdeleRing(E), n, xb), finMatOf(E, n, y)), x with crA, finite, p1, xGL2
+  have TiGL : matInverse(finiteAdeleRing(E), n, frameTransport(E, n, xb, y, x)) ∈ finGL(E, n) by
+    unfold finGL
+    exact invertibleMatrices.inverse_mem at finiteAdeleRing(E), n, frameTransport(E, n, xb, y, x)
+      with crA, finite, TGL
+  have WGL : matMul(finiteAdeleRing(E), n, n, n, finMatOf(E, n, B), xb) ∈ finGL(E, n) by
+    unfold finGL
+    exact invertibleMatrices.mul_mem at finiteAdeleRing(E), n, finMatOf(E, n, B), xb with crA,
+      finite, BGL, xbGL2
+  -- W is a frame for c β and for yᴴ β′ y
+  have frame1 := (IsFrameFor.mul_iff at E, Φ, σ0, n, β, x, ratCastMap(E)(c),
+    matInverse(finiteAdeleRing(E), n, frameTransport(E, n, xb, y, x)) with base, finite, βM, xGL,
+    frame, ĉ, TiGL).backward with TiFrame
+  rw xTi at frame1
+  have eqX : finMatProd(E, n, finMatOf(E, n, y), matMul(finiteAdeleRing(E), n, n, n,
+      finMatOf(E, n, B), xb)) = xb by
+    unfold finMatProd
+    rw ← (matMul.assoc at finiteAdeleRing(E), n, n, n, n, finMatOf(E, n, y), finMatOf(E, n, B), xb
+      with crA, finite, finite, yF, BF, xbM)
+    rw yFBF
+    exact matMul.one_left at finiteAdeleRing(E), n, n, xb with crA, finite, xbM
+  have frameb2 : IsFrameFor(E, n, βb, finMatProd(E, n, finMatOf(E, n, y),
+      matMul(finiteAdeleRing(E), n, n, n, finMatOf(E, n, B), xb))) by
+    rw eqX
+    exact frameb
+  have frame2 := (IsFrameFor.conj_iff at E, Φ, σ0, n, βb, matMul(finiteAdeleRing(E), n, n, n,
+    finMatOf(E, n, B), xb), y with base, finite, rationalGL, βbM, WGL).backward with frameb2
+  have frame2g : IsFrameFor(E, n, gramOver(E, n, y, βb), matMul(finiteAdeleRing(E), n, n, n,
+      finMatOf(E, n, B), xb)) by
+    unfold gramOver
+    exact frame2
+  -- positivity at a place τ ≠ σ₀
+  obtain ⟨τ, τΦ, τNe⟩ := other
+  have emb := phiSub with τ, τΦ
+  have emb2 := emb
+  unfold complexEmbeddings at emb2
+  obtain ⟨_, homτ⟩ := emb2
+  have cβM := matSmul.mem_of at E, n, n, ratCastMap(E)(c), β with commE, ĉ, βM
+  have cyM := conjTranspose.mem_of at E, cmConjugation(E), n, n, y with invE, yM
+  have cyβbM := matMul.mem at E, n, n, n, conjTranspose(E, cmConjugation(E), n, n, y), βb
+    with commE, finite, cyM, βbM
+  have gM : gramOver(E, n, y, βb) ∈ matrixSpace(E, n, n) by
+    unfold gramOver
+    exact matMul.mem at E, n, n, n, matMul(E, n, n, n, conjTranspose(E, cmConjugation(E), n, n, y),
+      βb), y with commE, finite, cyβbM, yM
+  have homRR := ratCastMap.ring_hom at realRing with realRing.field, p1ak.realRing.char_zero
+  have homRR2 := homRR
+  obtain ⟨_, _, rRFn, _⟩ := homRR2
+  have rcR := FunctionBetween.apply_closed with rRFn, cQR
+  have rcReal : ratCastMap(realRing)(c) ∈ ℝ by
+    have rq : Ring.carrier(realRing) = ℝ by simp [realRing, Ring.mk.carrier]
+    rw rq at rcR
+    exact rcR
+  have pos1 : PosDefComplex(n, matMap(complexRing, n, n, τ, matSmul(E, n, n, ratCastMap(E)(c), β)))
+    rw (p1ak.matMap.smul at E, complexRing, n, τ, ratCastMap(E)(c), β with commE, cr, homτ, ĉ, βM)
+    rw (ratCastMap.comp_hom at E, complexRing, τ, c with fieldE, complexRing.field, charE, homτ, cQ)
+    rw ← (ratCastMap.comp_hom at realRing, complexRing, complexOfReal, c with realRing.field,
+      complexRing.field, p1ak.realRing.char_zero, homOR, cQ)
+    exact p1ak.posDefComplex.smul_real at n, matMap(complexRing, n, n, τ, β),
+      ratCastMap(realRing)(c) with rcReal, finite, (posΦ with τ, τΦ, τNe), cPos
+  have τyM := matMap.mem_of_hom at E, complexRing, n, n, τ, y with commE, homτ, yM
+  have τBM := matMap.mem_of_hom at E, complexRing, n, n, τ, B with commE, homτ, BM
+  have e1 : matMul(complexRing, n, n, n, matMap(complexRing, n, n, τ, y),
+      matMap(complexRing, n, n, τ, B)) = matOne(complexRing, n)
+    rw ← (matMap.mul at E, complexRing, n, n, n, τ, y, B with commE, cr, finite, homτ, yM, BM)
+    rw yB
+    exact matMap.one at E, complexRing, n, τ with commE, cr, homτ
+  have e2 : matMul(complexRing, n, n, n, matMap(complexRing, n, n, τ, B),
+      matMap(complexRing, n, n, τ, y)) = matOne(complexRing, n)
+    rw ← (matMap.mul at E, complexRing, n, n, n, τ, B, y with commE, cr, finite, homτ, BM, yM)
+    rw By
+    exact matMap.one at E, complexRing, n, τ with commE, cr, homτ
+  have τyGL : matMap(complexRing, n, n, τ, y) ∈ invertibleMatrices(complexRing, n)
+    unfold invertibleMatrices
+    refine ⟨τyM, ?_⟩
+    unfold InvertibleMatrix
+    exact ⟨τyM, matMap(complexRing, n, n, τ, B), τBM, e1, e2⟩
+  have pos2 : PosDefComplex(n, matMap(complexRing, n, n, τ, gramOver(E, n, y, βb)))
+    unfold gramOver
+    rw (matMap.mul at E, complexRing, n, n, n, τ, matMul(E, n, n, n,
+      conjTranspose(E, cmConjugation(E), n, n, y), βb), y with commE, cr, finite, homτ, cyβbM, yM)
+    rw (matMap.mul at E, complexRing, n, n, n, τ, conjTranspose(E, cmConjugation(E), n, n, y), βb
+      with commE, cr, finite, homτ, cyM, βbM)
+    rw (p1ak.matMap.conjTranspose at E, n, τ, y with fieldE, cmF, invE, emb, yM)
+    exact p1ak.posDefComplex.congr at n, matMap(complexRing, n, n, τ, βb),
+      matMap(complexRing, n, n, τ, y) with finite, (posΦb with τ, τΦ, τNe), τyGL
+  exact IsFrameFor.unique at E, Φ, σ0, n, matMul(finiteAdeleRing(E), n, n, n, finMatOf(E, n, B), xb),
+    matSmul(E, n, n, ratCastMap(E)(c), β), gramOver(E, n, y, βb), τ with base, finite, nonempty,
+    WGL, cβM, gM, τΦ, frame1, frame2g, pos1, pos2
+
+-- Helper (p1al): if Yᴴ P Y = a P for P positive definite and Y v = ρ v with
+-- v ≠ 0, then ρ ρ̄ = a.
+theorem p1al.posDefComplex.eigen_norm (n P Y v ρ a : Set)
+  requires finite : Finite(n)
+  requires positive : PosDefComplex(n, P)
+  requires matrix : Y ∈ matrixSpace(complexRing, n, n)
+  requires eigen : v ∈ matEigenspace(complexRing, n, Y, ρ)
+  requires nonzero : v ≠ constantFunction(n, complexCarrier, complexZero)
+  requires root : ρ ∈ Ring.carrier(complexRing)
+  requires scalar : a ∈ Ring.carrier(complexRing)
+  requires gram : matMul(complexRing, n, n, n, matMul(complexRing, n, n, n,
+    conjTranspose(complexRing, complexConj, n, n, Y), P), Y) = matSmul(complexRing, n, n, a, P)
+  shows complexMul(ρ, complexConj(ρ)) = a
+proof
+  have cr := complexRing.comm_ring
+  have inv := p1ak.complexConj.ring_involution
+  have inv2 := inv
+  obtain ⟨_, homC, _⟩ := inv2
+  have homC2 := homC
+  obtain ⟨_, _, conjFn, _⟩ := homC2
+  obtain ⟨PM, _, pos⟩ := positive
+  have ev := eigen
+  unfold matEigenspace at ev
+  obtain ⟨vR, Yv⟩ := ev
+  have cv := vecConj.space at complexRing, complexConj, n, v with inv, vR
+  have Pv := mulVec.mem at complexRing, n, n, P, v with cr, finite, PM, vR
+  have cYM := conjTranspose.mem_of at complexRing, complexConj, n, n, Y with inv, matrix
+  have cYP := matMul.mem at complexRing, n, n, n, conjTranspose(complexRing, complexConj, n, n, Y),
+    P with cr, finite, cYM, PM
+  have Yv2 := mulVec.mem at complexRing, n, n, Y, v with cr, finite, matrix, vR
+  have PYv := mulVec.mem at complexRing, n, n, P, mulVec(complexRing, n, n, Y, v) with cr, finite,
+    PM, Yv2
+  have ρc := FunctionBetween.apply_closed with conjFn, root
+  -- the left side: (Yv)ᴴ P (Yv) = ρ̄ ρ vᴴ P v
+  have left : vecDot(complexRing, n, vecConj(complexRing, complexConj, n, v),
+      mulVec(complexRing, n, n, matMul(complexRing, n, n, n, matMul(complexRing, n, n, n,
+        conjTranspose(complexRing, complexConj, n, n, Y), P), Y), v)) =
+      call2(Ring.mul(complexRing), complexConj(ρ), call2(Ring.mul(complexRing), ρ,
+        vecDot(complexRing, n, vecConj(complexRing, complexConj, n, v),
+          mulVec(complexRing, n, n, P, v)))) by
+    rw ← (mulVec.mulVec at complexRing, n, n, n, matMul(complexRing, n, n, n,
+      conjTranspose(complexRing, complexConj, n, n, Y), P), Y, v with cr, finite, finite, cYP,
+      matrix, vR)
+    rw ← (mulVec.mulVec at complexRing, n, n, n, conjTranspose(complexRing, complexConj, n, n, Y),
+      P, mulVec(complexRing, n, n, Y, v) with cr, finite, finite, cYM, PM, Yv2)
+    rw (vecDot.mulVec at complexRing, n, n, vecConj(complexRing, complexConj, n, v),
+      conjTranspose(complexRing, complexConj, n, n, Y), mulVec(complexRing, n, n, P,
+        mulVec(complexRing, n, n, Y, v)) with cr, finite, finite, cv, cYM, PYv)
+    rw ← (conjTranspose.star_mulVec at complexRing, complexConj, n, n, Y, v with inv, finite,
+      matrix, vR)
+    rw Yv
+    have conjSmul : vecConj(complexRing, complexConj, n, vecSmul(complexRing, n, ρ, v)) =
+        vecSmul(complexRing, n, complexConj(ρ), vecConj(complexRing, complexConj, n, v)) by
+      have sv := vecSmul.space at complexRing, n, ρ, v with cr, root, vR
+      have l := vecConj.space at complexRing, complexConj, n, vecSmul(complexRing, n, ρ, v)
+        with inv, sv
+      have r := vecSmul.space at complexRing, n, complexConj(ρ),
+        vecConj(complexRing, complexConj, n, v) with cr, ρc, cv
+      apply functionSpace.ext_of with l, r
+      intros j hj
+      rw (vecConj.at at complexRing, complexConj, n, vecSmul(complexRing, n, ρ, v), j with inv,
+        sv, hj)
+      rw (vecSmul.at at complexRing, n, ρ, v, j with cr, root, vR, hj)
+      rw (vecSmul.at at complexRing, n, complexConj(ρ), vecConj(complexRing, complexConj, n, v), j
+        with cr, ρc, cv, hj)
+      rw (vecConj.at at complexRing, complexConj, n, v, j with inv, vR, hj)
+      have vj := functionSpace.apply_mem with vR, hj
+      exact RingHom.map_mul at complexConj, complexRing, complexRing, ρ, v(j) with homC
+    rw conjSmul
+    rw (mulVec.smul at complexRing, n, n, P, ρ, v with cr, finite, PM, root, vR)
+    have Pv2 := mulVec.mem at complexRing, n, n, P, v with cr, finite, PM, vR
+    have sPv := vecSmul.space at complexRing, n, ρ, mulVec(complexRing, n, n, P, v) with cr, root,
+      Pv2
+    rw (vecDot.smul_left at complexRing, n, complexConj(ρ), vecConj(complexRing, complexConj, n, v),
+      vecSmul(complexRing, n, ρ, mulVec(complexRing, n, n, P, v)) with cr, finite, ρc, cv, sPv)
+    rw (vecDot.comm at complexRing, n, vecConj(complexRing, complexConj, n, v),
+      vecSmul(complexRing, n, ρ, mulVec(complexRing, n, n, P, v)) with cr, finite, cv, sPv)
+    rw (vecDot.smul_left at complexRing, n, ρ, mulVec(complexRing, n, n, P, v),
+      vecConj(complexRing, complexConj, n, v) with cr, finite, root, Pv2, cv)
+    rw (vecDot.comm at complexRing, n, mulVec(complexRing, n, n, P, v),
+      vecConj(complexRing, complexConj, n, v) with cr, finite, Pv2, cv)
+  -- the right side: a vᴴ P v
+  have right : vecDot(complexRing, n, vecConj(complexRing, complexConj, n, v),
+      mulVec(complexRing, n, n, matSmul(complexRing, n, n, a, P), v)) =
+      call2(Ring.mul(complexRing), a, vecDot(complexRing, n,
+        vecConj(complexRing, complexConj, n, v), mulVec(complexRing, n, n, P, v))) by
+    rw ← (matScalar.mul at complexRing, n, n, a, P with cr, finite, scalar, PM)
+    have sM := matScalar.mem_of at complexRing, n, a with cr, scalar
+    rw ← (mulVec.mulVec at complexRing, n, n, n, matScalar(complexRing, n, a), P, v with cr, finite,
+      finite, sM, PM, vR)
+    rw (mulVec.scalar at complexRing, n, a, mulVec(complexRing, n, n, P, v) with cr, finite, scalar,
+      Pv)
+    have sPv := vecSmul.space at complexRing, n, a, mulVec(complexRing, n, n, P, v) with cr, scalar,
+      Pv
+    rw (vecDot.comm at complexRing, n, vecConj(complexRing, complexConj, n, v),
+      vecSmul(complexRing, n, a, mulVec(complexRing, n, n, P, v)) with cr, finite, cv, sPv)
+    rw (vecDot.smul_left at complexRing, n, a, mulVec(complexRing, n, n, P, v),
+      vecConj(complexRing, complexConj, n, v) with cr, finite, scalar, Pv, cv)
+    rw (vecDot.comm at complexRing, n, mulVec(complexRing, n, n, P, v),
+      vecConj(complexRing, complexConj, n, v) with cr, finite, Pv, cv)
+  rw gram at left
+  rw right at left
+  -- cancel vᴴ P v ≠ 0
+  have vC : v ∈ functionSpace(n, complexCarrier) by
+    rw ← complexRing.carrierOf
+    exact vR
+  have qPos := pos with v, vC, nonzero
+  have qR := vecDot.mem at complexRing, n, vecConj(complexRing, complexConj, n, v),
+    mulVec(complexRing, n, n, P, v) with cr, finite, cv, Pv
+  have qNe : vecDot(complexRing, n, vecConj(complexRing, complexConj, n, v),
+      mulVec(complexRing, n, n, P, v)) ≠ Ring.zero(complexRing)
+    intro qz
+    rw qz at qPos
+    rw complexRing.zeroOf at qPos
+    have re0 : complexRe(complexZero) = realZero by
+      unfold complexZero
+      unfold complexRe
+      simp [fst.pair]
+    rw re0 at qPos
+    have h : (realZero:R) < realZero := qPos
+    linarith
+  have qU := (Field.unit_iff at complexRing, vecDot(complexRing, n,
+    vecConj(complexRing, complexConj, n, v), mulVec(complexRing, n, n, P, v))
+    with complexRing.field, qR).backward with qNe
+  have qi := ringInverse.mem at complexRing, vecDot(complexRing, n,
+    vecConj(complexRing, complexConj, n, v), mulVec(complexRing, n, n, P, v)) with cr, qU
+  have qqi := ringInverse.mul_left at complexRing, vecDot(complexRing, n,
+    vecConj(complexRing, complexConj, n, v), mulVec(complexRing, n, n, P, v)) with cr, qU
+  have e1 : call2(Ring.mul(complexRing), call2(Ring.mul(complexRing), a, vecDot(complexRing, n,
+      vecConj(complexRing, complexConj, n, v), mulVec(complexRing, n, n, P, v))),
+      ringInverse(complexRing, vecDot(complexRing, n, vecConj(complexRing, complexConj, n, v),
+        mulVec(complexRing, n, n, P, v)))) = a by
+    have t : call2(Ring.mul(complexRing), call2(Ring.mul(complexRing), a, vecDot(complexRing, n,
+        vecConj(complexRing, complexConj, n, v), mulVec(complexRing, n, n, P, v))),
+        ringInverse(complexRing, vecDot(complexRing, n, vecConj(complexRing, complexConj, n, v),
+          mulVec(complexRing, n, n, P, v)))) = call2(Ring.mul(complexRing), a,
+        call2(Ring.mul(complexRing), ringInverse(complexRing, vecDot(complexRing, n,
+          vecConj(complexRing, complexConj, n, v), mulVec(complexRing, n, n, P, v))),
+          vecDot(complexRing, n, vecConj(complexRing, complexConj, n, v),
+            mulVec(complexRing, n, n, P, v)))) by ring
+    rw t
+    rw qqi
+    ring
+  have e2 : call2(Ring.mul(complexRing), call2(Ring.mul(complexRing), complexConj(ρ),
+      call2(Ring.mul(complexRing), ρ, vecDot(complexRing, n,
+        vecConj(complexRing, complexConj, n, v), mulVec(complexRing, n, n, P, v)))),
+      ringInverse(complexRing, vecDot(complexRing, n, vecConj(complexRing, complexConj, n, v),
+        mulVec(complexRing, n, n, P, v)))) = call2(Ring.mul(complexRing), ρ, complexConj(ρ)) by
+    have t : call2(Ring.mul(complexRing), call2(Ring.mul(complexRing), complexConj(ρ),
+        call2(Ring.mul(complexRing), ρ, vecDot(complexRing, n,
+          vecConj(complexRing, complexConj, n, v), mulVec(complexRing, n, n, P, v)))),
+        ringInverse(complexRing, vecDot(complexRing, n, vecConj(complexRing, complexConj, n, v),
+          mulVec(complexRing, n, n, P, v)))) = call2(Ring.mul(complexRing),
+        call2(Ring.mul(complexRing), ρ, complexConj(ρ)),
+        call2(Ring.mul(complexRing), ringInverse(complexRing, vecDot(complexRing, n,
+          vecConj(complexRing, complexConj, n, v), mulVec(complexRing, n, n, P, v))),
+          vecDot(complexRing, n, vecConj(complexRing, complexConj, n, v),
+            mulVec(complexRing, n, n, P, v)))) by ring
+    rw t
+    rw qqi
+    ring
+  rw left at e1
+  rw e2 at e1
+  rw ← complexRing.mulOf
+  exact e1
+-- NeatLevel.lean, IsSignedFrameFor.similitude_and_root_norm: if moreover
+-- x′ = x and y fixes ℓ, then yᴴβy = cβ and |ρ|² = c for every root ρ of
+-- σ(χ_y), σ ∈ Φ.
+theorem IsSignedFrameFor.similitude_and_root_norm (E Φ σ0 n x ℓ β y c : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires gl : x ∈ finGL(E, n)
+  requires matrix : β ∈ matrixSpace(E, n, n)
+  requires rationalGL : y ∈ invertibleMatrices(E, n)
+  requires signed : IsSignedFrameFor(E, Φ, σ0, n, x, ℓ, β)
+  requires scalar : IsScalarFrame(E, n,
+    matInverse(finiteAdeleRing(E), n, frameTransport(E, n, x, y, x)), c)
+  requires fixes : ratConj(E, σ0, n, y, ℓ) = ℓ
+  requires matrixℓ : ℓ ∈ matrixSpace(complexRing, n, n)
+  shows gramOver(E, n, y, β) = matSmul(E, n, n, ratCastMap(E)(c), β) ∧
+    (∀ σ ∈ Φ, ∀ ρ ∈ polyRootSet(complexRing, polyMap(E, complexRing, σ)(matCharpoly(E, n, y))),
+      complexMul(ρ, complexConj(ρ)) = ratCastMap(complexRing)(c))
+proof
+  have part1 := IsSignedFrameFor.conj_eq_smul at E, Φ, σ0, n, x, ℓ, β, x, ℓ, β, y, c with base,
+    finite, nonempty, ⟨gl, gl⟩, ⟨matrix, matrix⟩, rationalGL, signed, signed, scalar
+  refine ⟨part1, ?_⟩
+  intros σ hσ ρ hρ
+  have b := base
+  obtain ⟨cmType, _⟩ := b
+  have cm := cmType
+  obtain ⟨nf, cmF, phiSub, _⟩ := cm
+  have nf2 := nf
+  obtain ⟨fieldE, charE, _⟩ := nf2
+  have commE := Field.to_comm_ring at E with fieldE
+  have cr := complexRing.comm_ring
+  have invE := p1ak.cmConjugation.involution at E, Φ with cmType
+  have homRE := ratCastMap.ring_hom at E with fieldE, charE
+  have homRE2 := homRE
+  obtain ⟨_, _, rEFn, _⟩ := homRE2
+  have sc := scalar
+  unfold IsScalarFrame at sc
+  obtain ⟨cQ, _, _⟩ := sc
+  have cQR : c ∈ Ring.carrier(rationalRing) by
+    have cq : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+    rw cq
+    exact cQ
+  have ĉ := FunctionBetween.apply_closed with rEFn, cQR
+  have emb := phiSub with σ, hσ
+  have emb2 := emb
+  unfold complexEmbeddings at emb2
+  obtain ⟨_, homσ⟩ := emb2
+  have homσ2 := homσ
+  obtain ⟨_, _, σFn, _⟩ := homσ2
+  have gl2 := rationalGL
+  unfold invertibleMatrices at gl2
+  obtain ⟨yM, invY⟩ := gl2
+  have invY2 := invY
+  unfold InvertibleMatrix at invY2
+  obtain ⟨_, B, BM, yB, By⟩ := invY2
+  have YM := matMap.mem_of_hom at E, complexRing, n, n, σ, y with commE, homσ, yM
+  have BσM := matMap.mem_of_hom at E, complexRing, n, n, σ, B with commE, homσ, BM
+  have PM := matMap.mem_of_hom at E, complexRing, n, n, σ, β with commE, homσ, matrix
+  -- σ(χ_y) is the characteristic polynomial of σ(y)
+  have polysE := polynomialRing.comm_ring at E, {0} with commE
+  have polysC := polynomialRing.comm_ring at complexRing, {0} with cr
+  have χM := matCharpoly.mem at E, n, y with commE, finite, yM
+  have χYM := matCharpoly.mem at complexRing, n, matMap(complexRing, n, n, σ, y) with cr, finite, YM
+  have pHom := polyMap.hom at E, complexRing, σ with commE, polysE, cr, homσ
+  have pHom2 := pHom
+  obtain ⟨_, _, pFn, _⟩ := pHom2
+  have mappedM := FunctionBetween.apply_closed with pFn, χM
+  have agree : ∀ k ∈ ℕ, polyCoeff(polyMap(E, complexRing, σ)(matCharpoly(E, n, y)), k) =
+      polyCoeff(matCharpoly(complexRing, n, matMap(complexRing, n, n, σ, y)), k)
+    intros k hk
+    have kNat : Nat(k) by typecheck
+    rw (polyMap.coeff at E, complexRing, σ, matCharpoly(E, n, y), k with commE, polysE, cr, homσ,
+      χM)
+    exact matCharpoly.map at E, n, complexRing, σ, y, k with commE, finite, cr, homσ, yM
+  have charEq := polynomial.ext at complexRing, polyMap(E, complexRing, σ)(matCharpoly(E, n, y)),
+    matCharpoly(complexRing, n, matMap(complexRing, n, n, σ, y)) with cr, polysC, mappedM, χYM, agree
+  rw charEq at hρ
+  unfold polyRootSet at hρ
+  obtain ⟨ρR, ev0⟩ := hρ
+  have eig := (matEigenvalues.root_criterion at complexRing, n, matMap(complexRing, n, n, σ, y), ρ
+    with complexRing.field, finite, YM, ρR).backward with ev0
+  unfold matEigenvalues at eig
+  obtain ⟨_, v, hv, vne⟩ := eig
+  rw [complexRing.carrierOf, complexRing.zeroOf] at vne
+  -- σ(y)ᴴ σ(β) σ(y) = c σ(β)
+  have cyM := conjTranspose.mem_of at E, cmConjugation(E), n, n, y with invE, yM
+  have cyβM := matMul.mem at E, n, n, n, conjTranspose(E, cmConjugation(E), n, n, y), β
+    with commE, finite, cyM, matrix
+  have aEq := ratCastMap.comp_hom at E, complexRing, σ, c with fieldE, complexRing.field, charE,
+    homσ, cQ
+  have aR0 := FunctionBetween.apply_closed with σFn, ĉ
+  rw aEq at aR0
+  have g := part1
+  unfold gramOver at g
+  have gσ : matMap(complexRing, n, n, σ, matMul(E, n, n, n, matMul(E, n, n, n,
+      conjTranspose(E, cmConjugation(E), n, n, y), β), y)) =
+      matMap(complexRing, n, n, σ, matSmul(E, n, n, ratCastMap(E)(c), β)) by
+    rw g
+  rw (matMap.mul at E, complexRing, n, n, n, σ, matMul(E, n, n, n,
+    conjTranspose(E, cmConjugation(E), n, n, y), β), y with commE, cr, finite, homσ, cyβM, yM) at gσ
+  rw (matMap.mul at E, complexRing, n, n, n, σ, conjTranspose(E, cmConjugation(E), n, n, y), β
+    with commE, cr, finite, homσ, cyM, matrix) at gσ
+  rw (p1ak.matMap.conjTranspose at E, n, σ, y with fieldE, cmF, invE, emb, yM) at gσ
+  rw (p1ak.matMap.smul at E, complexRing, n, σ, ratCastMap(E)(c), β with commE, cr, homσ, ĉ,
+    matrix) at gσ
+  rw aEq at gσ
+  have sg := signed
+  obtain ⟨_, posΦ, posJ⟩ := sg
+  by_cases same : σ = σ0
+  . rw ← same at posJ
+    have fx := fixes
+    unfold ratConj at fx
+    rw ← same at fx
+    have e1 : matMul(complexRing, n, n, n, matMap(complexRing, n, n, σ, B),
+        matMap(complexRing, n, n, σ, y)) = matOne(complexRing, n)
+      rw ← (matMap.mul at E, complexRing, n, n, n, σ, B, y with commE, cr, finite, homσ, BM, yM)
+      rw By
+      exact matMap.one at E, complexRing, n, σ with commE, cr, homσ
+    have e2 : matMul(complexRing, n, n, n, matMap(complexRing, n, n, σ, y),
+        matMap(complexRing, n, n, σ, B)) = matOne(complexRing, n)
+      rw ← (matMap.mul at E, complexRing, n, n, n, σ, y, B with commE, cr, finite, homσ, yM, BM)
+      rw yB
+      exact matMap.one at E, complexRing, n, σ with commE, cr, homσ
+    obtain ⟨_, invEq⟩ := matInverse.eq_right_inverse at complexRing, n,
+      matMap(complexRing, n, n, σ, y), matMap(complexRing, n, n, σ, B) with cr, finite, YM, BσM, e2
+    rw ← invEq at fx
+    have YℓM := matMul.mem at complexRing, n, n, n, matMap(complexRing, n, n, σ, y), ℓ with cr,
+      finite, YM, matrixℓ
+    have t : matMul(complexRing, n, n, n, matMul(complexRing, n, n, n, matMul(complexRing, n, n, n,
+        matMap(complexRing, n, n, σ, y), ℓ), matMap(complexRing, n, n, σ, B)),
+        matMap(complexRing, n, n, σ, y)) = matMul(complexRing, n, n, n,
+        matMap(complexRing, n, n, σ, y), ℓ) by
+      rw (matMul.assoc at complexRing, n, n, n, n, matMul(complexRing, n, n, n,
+        matMap(complexRing, n, n, σ, y), ℓ), matMap(complexRing, n, n, σ, B),
+        matMap(complexRing, n, n, σ, y) with cr, finite, finite, YℓM, BσM, YM)
+      rw e1
+      exact matMul.one_right at complexRing, n, n, matMul(complexRing, n, n, n,
+        matMap(complexRing, n, n, σ, y), ℓ) with cr, finite, YℓM
+    rw fx at t
+    -- σ(y)ᴴ (σ(β) ℓ) σ(y) = c σ(β) ℓ
+    have cYM := conjTranspose.mem_of at complexRing, complexConj, n, n,
+      matMap(complexRing, n, n, σ, y) with p1ak.complexConj.ring_involution, YM
+    have cYP := matMul.mem at complexRing, n, n, n, conjTranspose(complexRing, complexConj, n, n,
+      matMap(complexRing, n, n, σ, y)), matMap(complexRing, n, n, σ, β) with cr, finite, cYM, PM
+    have gram2 : matMul(complexRing, n, n, n, matMul(complexRing, n, n, n,
+        conjTranspose(complexRing, complexConj, n, n, matMap(complexRing, n, n, σ, y)),
+        matMul(complexRing, n, n, n, matMap(complexRing, n, n, σ, β), ℓ)),
+        matMap(complexRing, n, n, σ, y)) = matSmul(complexRing, n, n, ratCastMap(complexRing)(c),
+        matMul(complexRing, n, n, n, matMap(complexRing, n, n, σ, β), ℓ)) by
+      rw ← (matMul.assoc at complexRing, n, n, n, n, conjTranspose(complexRing, complexConj, n, n,
+        matMap(complexRing, n, n, σ, y)), matMap(complexRing, n, n, σ, β), ℓ with cr, finite,
+        finite, cYM, PM, matrixℓ)
+      rw (matMul.assoc at complexRing, n, n, n, n, matMul(complexRing, n, n, n,
+        conjTranspose(complexRing, complexConj, n, n, matMap(complexRing, n, n, σ, y)),
+        matMap(complexRing, n, n, σ, β)), ℓ, matMap(complexRing, n, n, σ, y) with cr, finite,
+        finite, cYP, matrixℓ, YM)
+      rw t
+      rw ← (matMul.assoc at complexRing, n, n, n, n, matMul(complexRing, n, n, n,
+        conjTranspose(complexRing, complexConj, n, n, matMap(complexRing, n, n, σ, y)),
+        matMap(complexRing, n, n, σ, β)), matMap(complexRing, n, n, σ, y), ℓ with cr, finite,
+        finite, cYP, YM, matrixℓ)
+      rw gσ
+      exact matMul.smul_left at complexRing, n, n, n, ratCastMap(complexRing)(c),
+        matMap(complexRing, n, n, σ, β), ℓ with cr, finite, aR0, PM, matrixℓ
+    exact p1al.posDefComplex.eigen_norm at n, matMul(complexRing, n, n, n,
+      matMap(complexRing, n, n, σ, β), ℓ), matMap(complexRing, n, n, σ, y), v, ρ,
+      ratCastMap(complexRing)(c) with finite, posJ, YM, hv, vne, ρR, aR0, gram2
+  . exact p1al.posDefComplex.eigen_norm at n, matMap(complexRing, n, n, σ, β),
+      matMap(complexRing, n, n, σ, y), v, ρ, ratCastMap(complexRing)(c) with finite,
+      (posΦ with σ, hσ, same), YM, hv, vne, ρR, aR0, gσ
+
+-- The elements a ∈ 𝓞_E whose image lies in the ideal J of Ô (under).
+def intPreimage (E J : Set) : Set := { a ∈ ringOfIntegers(E) | finOf(E, a) ∈ J }
+
+def finIntSubring (E : Set) : Set := subringRing(finiteAdeleRing(E), finInt(E))
+
+-- The bound (2|n|)^{[E:ℚ]}.
+def neatBound (E n : Set) : Set := pow(mul(2, cardinality(n)), numberFieldDegree(E))
+
+-- NeatLevel.lean, IsSignedFrameFor.eq_one_of_congr_large_norm: let
+-- (x, ℓ, β) be a signed frame, y ∈ GL_n(E) fix ℓ, (x⁻¹yx)⁻¹ be a frame for
+-- 1 and x⁻¹yx ≡ 1 modulo the ideal J of Ô. If J ∩ 𝓞_E lies in an ideal I
+-- of norm exceeding (2n)^{[E:ℚ]}, then y = 1.
+theorem IsSignedFrameFor.eq_one_of_congr_large_norm (E Φ σ0 n x ℓ β y J I : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  requires gl : x ∈ finGL(E, n)
+  requires matrix : β ∈ matrixSpace(E, n, n)
+  requires rationalGL : y ∈ invertibleMatrices(E, n)
+  requires signed : IsSignedFrameFor(E, Φ, σ0, n, x, ℓ, β)
+  requires idealJ : Ideal(finIntSubring(E), J)
+  requires scalar : IsScalarFrame(E, n,
+    matInverse(finiteAdeleRing(E), n, frameTransport(E, n, x, y, x)), rationalOne)
+  requires congruent : frameTransport(E, n, x, y, x) ∈ finCongruenceGL(E, n, J)
+  requires fixes : ratConj(E, σ0, n, y, ℓ) = ℓ
+  requires idealI : Ideal(ringOfIntegersRing(E), I)
+  requires large : (neatBound(E, n):N) < (absNorm(E, I):N)
+  requires under : intPreimage(E, J) ⊆ I
+  shows y = matOne(E, n)
+proof
+  sorry
+
+-- NeatLevel.lean, IsNeat n 𝔑: 𝔑 ≠ 0 and every y ∈ GL_n(E) with x⁻¹yx ∈
+-- K(𝔑) and σ₀(y) commuting with ℓ, for a signed frame (x, ℓ), is 1.
+predicate IsNeat (E Φ σ0 n N : Set) :=
+  N ≠ Ring.zero(E) ∧
+  (∀ x ∈ finGL(E, n), ∀ ℓ, ∀ y ∈ invertibleMatrices(E, n),
+    IsSignedFrame(E, Φ, σ0, n, x, ℓ) → frameTransport(E, n, x, y, x) ∈ levelGU(E, n, N) →
+    ratConj(E, σ0, n, y, ℓ) = ℓ → y = matOne(E, n))
+
+-- The finite places w for which some nonzero 𝔑 ∈ w is not a neat level.
+def nonNeatPlaces (E Φ σ0 n : Set) : Set :=
+  { w ∈ finPlaces(E) | ∃ N ∈ ringOfIntegers(E), N ≠ Ring.zero(E) ∧ N ∈ w ∧
+    ¬IsNeat(E, Φ, σ0, n, N) }
+
+-- NeatLevel.lean, eventually_isNeat: for all but finitely many finite
+-- places w of E, every nonzero 𝔑 ∈ w is a neat level.
+theorem IsNeat.eventually (E Φ σ0 n : Set)
+  requires base : CMBase(E, Φ, σ0)
+  requires finite : Finite(n)
+  requires nonempty : n ≠ ∅
+  shows Finite(nonNeatPlaces(E, Φ, σ0, n))
+proof
+  sorry
+
+-- levelOf w ⊥: the k ∈ K₀ reducing to 1 modulo every w_i.
+def trivialLevelOf (E n ι w : Set) : Set :=
+  { k ∈ kfMatrices(E, n) | ∀ i ∈ ι,
+    reduceMatrixAt(E, n, w(i), k) = matOne(resField(E, w(i)), n) }
+
+def placeNormFactors (E ι w : Set) : Set := { (i, realNat(placeNorm(E, w(i)))) | i ∈ ι }
+
+-- NeatLevel.lean, classAut_eq_bot: let E have two infinite places, w_i be
+-- distinct finite places with (2n)^{[E:ℚ]} < Π q_{w_i}, and K ⊆ K₀ reduce
+-- to 1 modulo every w_i. Then Γ_f ∩ gKg⁻¹ is trivial for all g ∈ G_f, Γ_f
+-- the rational points of the standard space I_n.
+theorem classAut.eq_bot (E Φ n ι w K g : Set)
+  requires cmType : CMType(E, Φ)
+  requires places : ∃ σ ∈ Φ, ∃ τ ∈ Φ, σ ≠ τ
+  requires finite : Finite(n)
+  requires finiteι : Finite(ι)
+  requires family : (w : ι → finPlaces(E))
+  requires injective : ∀ i ∈ ι, ∀ j ∈ ι, w(i) = w(j) → i = j
+  requires large : realNat(neatBound(E, n)) < ringProd(realRing, ι, placeNormFactors(E, ι, w))
+  requires subgroup : Subgroup(K, gfGroup(E, n))
+  requires level : K ⊆ trivialLevelOf(E, n, ι, w)
+  requires unitary : g ∈ gfMatrices(E, n)
+  shows classAut(gfGroup(E, n), stdRatPoints(E, Φ, n), K, g) = {matOne(finiteAdeleRing(E), n)}
+proof
+  sorry

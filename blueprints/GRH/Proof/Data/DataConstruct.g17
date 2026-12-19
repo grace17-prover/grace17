@@ -1,0 +1,2244 @@
+-- The construction of admissible data at every large x, following
+-- exists_data: the scales x₁, b from x^(ε/6), the ranks m = 2^(e+1),
+-- r = 3^(e′+1) near e^(log x/2) and e^(5 log x), s = 22(e + 1), the thick
+-- places from a Behrend set of exponents of N₀3^c + 1, the primes g₀, g₁
+-- in disjoint windows paired by the class-group pigeonhole, and the
+-- prime windows from primes ≡ 1 modulo a power.
+-- Source: grh-compact/src/New/Data/DataExist.lean (exists_data), with
+-- Lib/General/NumberTheory/QuadFieldSplitting.lean
+-- (two_pow_le_of_pow_eq_one) and New/Data/Different.lean (placeOfInt,
+-- placeClass, placeClass_placeOfInt).
+-- Encoding. The source's filter statement "∀ᶠ x in atTop" is "∃ X₀,
+-- ∀ X ≥ X₀"; the source's choice of the scales is the record of numbers
+-- of p1gScaleFacts, whose existence for large X (p1g.scales) collects the
+-- size comparisons of exists_data (its filter_upwards and nlinarith
+-- steps). The thick places are the residues −(M + 1)^e mod N₁ for e in a
+-- Behrend set, M = N₀3^c (the source's placeOfInt s (−1) ·
+-- placeOfInt s (M + 1)^e).
+-- Part of the GRH blueprint (layer 5, the argument).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Proof.Data.DataConstruct
+import GRH.Proof.Columns.ColumnDefs
+import GRH.Proof.Curve.PeriodChoice
+import GRH.Proof.Data.TwoAdic
+
+section DataConstruct
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Helpers
+-- Powers of A ≥ 1: 1 ≤ Aⁿ and A ≤ A^(n+1).
+theorem p1g.one_le_pow (A : Real, n : Nat)
+  requires one : (1:R) ≤ A
+  shows (1:R) ≤ R[A ^ n]
+proof
+  induction n
+  | zero =>
+    rw realRingPow.zero
+    linarith
+  | succ(j) using ih =>
+    rw (realRingPow.succ at A, j)
+    have powReal : R[A ^ j] ∈ ℝ by typecheck
+    have nonneg : (0:R) ≤ R[A ^ j] by linarith
+    have step := realLe.mul_right_of_nonnegative at (1:R), A, R[A ^ j] with one, nonneg
+    have unit : R[1 * A ^ j] = R[A ^ j] by ring
+    rw unit at step
+    linarith
+
+theorem p1g.le_pow_succ (A : Real, n : Nat)
+  requires one : (1:R) ≤ A
+  shows A ≤ R[A ^ succ(n)]
+proof
+  have power := p1g.one_le_pow at A, n with one
+  rw (realRingPow.succ at A, n)
+  have powReal : R[A ^ n] ∈ ℝ by typecheck
+  have aNonneg : (0:R) ≤ A by linarith
+  have step := realLe.mul_left_of_nonnegative at (1:R), R[A ^ n], A with power, aNonneg
+  have unit : R[A * 1] = A by ring
+  rw unit at step
+  exact step
+
+-- M_ω² = (N₀d)^(2(s+6)).
+theorem p1g.momega_sq (P : Set, s : Nat)
+  requires parameters : Parameters(P)
+  shows pow(levelMomega(P, s), 2) = pow(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6))
+proof
+  have pCopy := parameters
+  unfold Parameters at pCopy
+  obtain ⟨_, n0Nat, dNat, _⟩ := pCopy
+  have mNat : mul(Parameters.N0(P), Parameters.d(P)) ∈ ℕ by typecheck
+  unfold levelMomega
+  rw pow.mul_exponent
+  have swap : mul(s + 6, 2) = mul(2, s + 6) by ring
+  rw swap
+
+-- Section: Scale helpers
+-- 1/2 ≤ log 2 ≤ 1 (1 − log 2 ≤ e^(−log 2) = 1/2).
+theorem p1g.log_two_bounds
+  shows R[1] ≤ R[2 * realLog(R[2])] ∧ realLog(R[2]) ≤ R[1]
+proof
+  have twoPositive : (0:R) < R[2] by linarith
+  have upper := realLog.le_sub_one at R[2] with twoPositive
+  have expLog := realLog.exp at R[2] with twoPositive
+  have negative := realExp.neg at realLog(R[2])
+  rw expLog at negative
+  have bound := realExp.one_add_le at R[-realLog(R[2])]
+  rw negative at bound
+  have twoNonzero : R[2] ≠ (0:R) by linarith
+  have half := realDiv.mul_right at R[1], R[2] with twoNonzero
+  have halfReal := realDiv.real at R[1], R[2]
+  have logReal := realLog.real at R[2]
+  constructor
+  . linarith
+  . linarith
+
+-- 0 ≤ A^k for 0 ≤ A.
+theorem p1g.pow_nonneg (A : Real, k : Nat)
+  requires nonneg : (0:R) ≤ A
+  shows (0:R) ≤ R[A ^ k]
+proof
+  induction k
+  | zero =>
+    rw realRingPow.zero
+    linarith
+  | succ(j) using ih =>
+    rw (realRingPow.succ at A, j)
+    have powReal : R[A ^ j] ∈ ℝ by typecheck
+    have product := realLe.mul_right_of_nonnegative at (0:R), A, R[A ^ j] with nonneg, ih
+    have zero : R[0 * A ^ j] = (0:R) by ring
+    rw zero at product
+    exact product
+
+-- A^k ≤ B^k for 0 ≤ A ≤ B.
+theorem p1g.pow_le_pow_left (A B : Real, k : Nat)
+  requires nonneg : (0:R) ≤ A
+  requires le : A ≤ B
+  shows (R[A ^ k]:R) ≤ (R[B ^ k]:R)
+proof
+  induction k
+  | zero =>
+    rw realRingPow.zero
+    rw realRingPow.zero
+    linarith
+  | succ(j) using ih =>
+    rw (realRingPow.succ at A, j)
+    rw (realRingPow.succ at B, j)
+    have aPowReal : R[A ^ j] ∈ ℝ by typecheck
+    have bPowReal : R[B ^ j] ∈ ℝ by typecheck
+    have aPowNonneg := p1g.pow_nonneg at A, j with nonneg
+    have bNonneg : (0:R) ≤ B by linarith
+    have first := realLe.mul_right_of_nonnegative at A, B, R[A ^ j] with le, aPowNonneg
+    have second := realLe.mul_left_of_nonnegative at R[A ^ j], R[B ^ j], B with ih, bNonneg
+    linarith
+
+-- A^a ≤ A^(a+m) for A ≥ 1.
+theorem p1g.pow_le_pow_add (A : Real, a m : Nat)
+  requires one : (1:R) ≤ A
+  shows (R[A ^ a]:R) ≤ (R[A ^ add(a, m)]:R)
+proof
+  induction m
+  | zero =>
+    have same : add(a, 0) = a by arith
+    rw same
+    have powReal : R[A ^ a] ∈ ℝ by typecheck
+    linarith
+  | succ(j) using ih =>
+    have shift : add(a, succ(j)) = succ(add(a, j)) by arith
+    rw shift
+    rw (realRingPow.succ at A, add(a, j))
+    have powReal : R[A ^ add(a, j)] ∈ ℝ by typecheck
+    have aNonneg : (0:R) ≤ A by linarith
+    have powNonneg := p1g.pow_nonneg at A, add(a, j) with aNonneg
+    have step := realLe.mul_right_of_nonnegative at (1:R), A, R[A ^ add(a, j)] with one, powNonneg
+    have unit : R[1 * A ^ add(a, j)] = R[A ^ add(a, j)] by ring
+    rw unit at step
+    linarith
+
+-- The naturals m with Y < B^m, and the power of B just below Y.
+def p1gPowAbove (B : Nat, Y : Real) : Set := { m ∈ ℕ | Y < realNat(pow(B, m)) }
+
+theorem p1g.exists_pow_near (B : Nat, Y : Real)
+  requires base : (2:N) ≤ B
+  requires one : (1:R) ≤ Y
+  shows ∃ o ∈ ℕ, realNat(pow(B, o)) ≤ Y ∧ Y < realNat(pow(B, o + 1))
+proof
+  obtain ⟨N, nNat, nAbove⟩ := Real.below_natural at Y
+  have twoGt := pow.two_gt at N
+  have baseLe := pow.base_monotone at 2, B, N with base
+  have nLe : N ≤ pow(B, N) by arith
+  have nLeR := realNat.le_of_natural_le with nLe
+  have nIn : N ∈ ℕ by typecheck
+  have member : N ∈ p1gPowAbove(B, Y)
+    apply p1gPowAbove.membership.backward
+    refine ⟨nIn, ?_⟩
+    linarith
+  have inhabited : Nonempty(p1gPowAbove(B, Y))
+    unfold Nonempty
+    witness N
+    exact member
+  have naturals : p1gPowAbove(B, Y) ⊆ ℕ
+    intros m hm
+    obtain ⟨mIn, _⟩ := p1gPowAbove.membership.forward with hm
+    exact mIn
+  have least := leastNatural.member with inhabited, naturals
+  obtain ⟨leastIn, leastAbove⟩ := p1gPowAbove.membership.forward with least
+  have leastNat : Nat(leastNatural(p1gPowAbove(B, Y))) by typecheck
+  have nonzero : leastNatural(p1gPowAbove(B, Y)) ≠ (0:N)
+    intro zero
+    rw zero at leastAbove
+    rw pow.zero at leastAbove
+    rw realNat.one at leastAbove
+    linarith
+  have oneLe : (1:N) ≤ leastNatural(p1gPowAbove(B, Y)) by arith
+  have cancel := sub.add_cancel at leastNatural(p1gPowAbove(B, Y)), 1 with oneLe
+  have predNat : sub(leastNatural(p1gPowAbove(B, Y)), 1) ∈ ℕ by typecheck
+  refine ⟨sub(leastNatural(p1gPowAbove(B, Y)), 1), predNat, ?_, ?_⟩
+  . by_contra notBelow
+    have above := realLess.of_not_le at realNat(pow(B, sub(leastNatural(p1gPowAbove(B, Y)), 1))), Y
+      with notBelow
+    have predMember : sub(leastNatural(p1gPowAbove(B, Y)), 1) ∈ p1gPowAbove(B, Y)
+      apply p1gPowAbove.membership.backward
+      exact ⟨predNat, above⟩
+    have predN : Nat(sub(leastNatural(p1gPowAbove(B, Y)), 1)) by typecheck
+    have minimal := leastNatural.least at p1gPowAbove(B, Y), sub(leastNatural(p1gPowAbove(B, Y)), 1)
+      with inhabited, naturals, predMember
+    arith
+  . rw cancel
+    exact leastAbove
+
+-- (AB)^n = A^n B^n.
+theorem p1g.mul_pow (A B : Real, n : Nat)
+  shows R[(A * B) ^ n] = R[A ^ n * B ^ n]
+proof
+  induction n
+  | zero =>
+    rw realRingPow.zero
+    rw realRingPow.zero
+    rw realRingPow.zero
+    ring
+  | succ(j) using ih =>
+    rw (realRingPow.succ at R[A * B], j)
+    rw (realRingPow.succ at A, j)
+    rw (realRingPow.succ at B, j)
+    rw ih
+    have aReal : R[A ^ j] ∈ ℝ by typecheck
+    have bReal : R[B ^ j] ∈ ℝ by typecheck
+    ring
+
+-- Exponentials beat powers: for b > 0 and K ≥ 0, K L^a ≤ e^(bL) for all
+-- large L (Mathlib's tendsto_exp_mul_div_rpow_atTop, as exists_data uses
+-- it), from (bL)^(a+1) ≤ (a+1)^(a+1) e^(bL).
+theorem p1g.poly_le_exp (a : Nat, b K : Real)
+  requires positive : (0:R) < b
+  requires nonneg : (0:R) ≤ K
+  shows ∃ L1 ∈ ℝ, (1:R) ≤ L1 ∧ ∀ L ∈ ℝ, L1 ≤ L → R[K * L ^ a] ≤ realExp(R[b * L])
+proof
+  have nPositive := realNat.positive_succ at a
+  have bNonneg : (0:R) ≤ b by linarith
+  have qPositive := tkP.pow_positive at realNat(succ(a)), succ(a) with nPositive
+  have cPositive := tkP.pow_positive at b, succ(a) with positive
+  have qReal : R[realNat(succ(a)) ^ succ(a)] ∈ ℝ by typecheck
+  have cReal : R[b ^ succ(a)] ∈ ℝ by typecheck
+  have cNonzero : R[b ^ succ(a)] ≠ (0:R) by linarith
+  have ratio := realDiv.mul_right at R[K * realNat(succ(a)) ^ succ(a)], R[b ^ succ(a)] with cNonzero
+  have ratioReal := realDiv.real at R[K * realNat(succ(a)) ^ succ(a)], R[b ^ succ(a)]
+  have kq := tkP.mul_positive with qPositive, cPositive
+  have kqNonneg : (0:R) ≤ R[K * realNat(succ(a)) ^ succ(a)]
+    have qNonneg := realLess.implies_le with qPositive
+    have product := realLe.mul_right_of_nonnegative at (0:R), K, R[realNat(succ(a)) ^ succ(a)] with
+      nonneg, qNonneg
+    have zero : R[0 * realNat(succ(a)) ^ succ(a)] = (0:R) by ring
+    rw zero at product
+    exact product
+  have ratioNonneg : (0:R) ≤ R[K * realNat(succ(a)) ^ succ(a) / b ^ succ(a)]
+    have divided := realLe.divide_positive at (0:R), R[K * realNat(succ(a)) ^ succ(a)], R[b ^ succ(a)]
+      with kqNonneg, cPositive
+    rw (realDiv.zero_left at R[b ^ succ(a)]) at divided
+    exact divided
+  have l1Real : R[K * realNat(succ(a)) ^ succ(a) / b ^ succ(a) + 1] ∈ ℝ by typecheck
+  refine ⟨R[K * realNat(succ(a)) ^ succ(a) / b ^ succ(a) + 1], l1Real, ?_, ?_⟩
+  . linarith
+  . intros L LReal big
+    have lOne : (1:R) ≤ L by linarith
+    have lNonneg : (0:R) ≤ L by linarith
+    have blNonneg : (0:R) ≤ R[b * L]
+      have product := realLe.mul_left_of_nonnegative at (0:R), L, b with lNonneg, bNonneg
+      have zero : R[b * 0] = (0:R) by ring
+      rw zero at product
+      exact product
+    have bound := realExp.pow_bound at R[b * L], succ(a) with blNonneg, nPositive
+    rw (p1g.mul_pow at b, L, succ(a)) at bound
+    rw (realRingPow.succ at L, a) at bound
+    have powNonneg := p1g.pow_nonneg at L, a with lNonneg
+    have powReal : R[L ^ a] ∈ ℝ by typecheck
+    -- c L ≥ K q
+    have lAbove : R[K * realNat(succ(a)) ^ succ(a) / b ^ succ(a)] ≤ L by linarith
+    have cNonneg := realLess.implies_le with cPositive
+    have scaled := realLe.mul_left_of_nonnegative at R[K * realNat(succ(a)) ^ succ(a) / b ^ succ(a)],
+      L, R[b ^ succ(a)] with lAbove, cNonneg
+    have shape : R[b ^ succ(a) * (K * realNat(succ(a)) ^ succ(a) / b ^ succ(a))] =
+        R[K * realNat(succ(a)) ^ succ(a) / b ^ succ(a) * b ^ succ(a)] by ring
+    rw [shape, ratio] at scaled
+    have times := realLe.mul_right_of_nonnegative at R[K * realNat(succ(a)) ^ succ(a)],
+      R[b ^ succ(a) * L], R[L ^ a] with scaled, powNonneg
+    have expReal := realExp.real at R[b * L]
+    have combined : R[K * L ^ a * realNat(succ(a)) ^ succ(a)] ≤ R[realExp(R[b * L]) * realNat(succ(a)) ^ succ(a)]
+      have lhs : R[K * L ^ a * realNat(succ(a)) ^ succ(a)] = R[K * realNat(succ(a)) ^ succ(a) * L ^ a] by ring
+      have mid : R[b ^ succ(a) * L * L ^ a] = R[b ^ succ(a) * (L * L ^ a)] by ring
+      have rhs : R[realExp(R[b * L]) * realNat(succ(a)) ^ succ(a)] = R[realNat(succ(a)) ^ succ(a) * realExp(R[b * L])] by ring
+      rw [lhs, rhs]
+      rw mid at times
+      linarith
+    exact realLe.mul_right_cancel_positive at R[K * L ^ a], realExp(R[b * L]), R[realNat(succ(a)) ^ succ(a)]
+      with qPositive, combined
+
+-- realNat reflects ≤.
+theorem p1g.nat_le_of_real_le (m n : Nat)
+  requires le : realNat(m) ≤ realNat(n)
+  shows m ≤ n
+proof
+  by_contra notLe
+  have less : n < m by arith
+  have lessR := realNat.lt_of_lt with less
+  linarith
+
+-- log of a power of a natural a ≥ 1.
+theorem p1g.log_pow_nat (a m : Nat)
+  requires positive : (1:N) ≤ a
+  shows realNat(pow(a, m)) = realExp(R[realNat(m) * realLog(realNat(a))])
+proof
+  have aNonzero : a ≠ (0:N) by arith
+  have aPositive := realNat.positive at a with aNonzero
+  rw (tkP.realNat_pow at a, m)
+  have powPositive := tkP.pow_positive at realNat(a), m with aPositive
+  have logPow := realLog.pow at realNat(a), m with aPositive
+  have expLog := realLog.exp at R[realNat(a) ^ m] with powPositive
+  rw ← logPow
+  symm
+  exact expLog
+
+-- DataExist.lean, exists_data (exists_nat_gt): some n ≥ 7 with
+-- 456 N₀d + 256 ≤ nε.
+theorem p1g.scales.n (E : Real, A : Nat)
+  requires positive : (0:R) < R[E / 6]
+  shows ∃ n ∈ ℕ, (7:N) ≤ n ∧ R[456 * realNat(A) + 256] ≤ R[realNat(n) * E]
+proof
+  have sixNonzero : R[6] ≠ (0:R) by linarith
+  have sixth := realDiv.mul_right at E, R[6] with sixNonzero
+  have sixthReal := realDiv.real at E, R[6]
+  have ePositive : (0:R) < E by linarith
+  have eNonzero : E ≠ (0:R) by linarith
+  have aNonneg := realNat.nonnegative at A
+  have target := realDiv.mul_right at R[456 * realNat(A) + 256], E with eNonzero
+  have targetReal := realDiv.real at R[456 * realNat(A) + 256], E
+  have numNonneg : (0:R) ≤ R[456 * realNat(A) + 256] by linarith
+  have quotNonneg := realLe.divide_positive at (0:R), R[456 * realNat(A) + 256], E with numNonneg,
+    ePositive
+  rw (realDiv.zero_left at E) at quotNonneg
+  obtain ⟨n, nNat, above⟩ := Real.below_natural at R[(456 * realNat(A) + 256) / E + 7]
+  have nIn : n ∈ ℕ by typecheck
+  have nReal := realNat.real at n
+  have sevenR : realNat(7) = R[7] by
+    rw (realNumeral.nat at 7)
+  have sevenLess : realNat(7) < realNat(n) by linarith
+  have sevenLe := realNat.lt_of_real_lt at 7, n with sevenLess
+  have sevenLeN : (7:N) ≤ n by arith
+  have quotLe : R[(456 * realNat(A) + 256) / E] ≤ realNat(n) by linarith
+  have scaled := realLe.mul_right_of_nonnegative at R[(456 * realNat(A) + 256) / E], realNat(n), E
+    with quotLe, (realLess.implies_le with ePositive)
+  rw target at scaled
+  exact ⟨n, nIn, sevenLeN, scaled⟩
+
+-- DataExist.lean, exists_data (exists_nat_pow_near at e^(x/2), base 2):
+-- for log x ≥ 3 some o has e^(x/2) ≤ 2^(o+1) ≤ 2e^(x/2), with
+-- 11 log x ≤ s = 22(o + 1) ≤ 32 log x.
+theorem p1g.scales.o (L : Real)
+  requires large : R[3] ≤ L
+  shows ∃ o ∈ ℕ, realExp(R[L / 2]) ≤ R[realNat(pow(2, o + 1))] ∧
+    R[realNat(pow(2, o + 1))] ≤ R[2 * realExp(R[L / 2])] ∧
+    R[realNat(mul(o + 1, 22))] ≤ R[32 * L] ∧ R[11 * L] ≤ R[realNat(mul(o + 1, 22))]
+proof
+  have twoNonzero : R[2] ≠ (0:R) by linarith
+  have half := realDiv.mul_right at L, R[2] with twoNonzero
+  have halfReal := realDiv.real at L, R[2]
+  have halfNonneg : (0:R) ≤ R[L / 2] by linarith
+  have expOne := realExp.one_add_le at R[L / 2]
+  have expReal := realExp.real at R[L / 2]
+  have expAbove : (1:R) ≤ realExp(R[L / 2]) by linarith
+  have base : (2:N) ≤ 2 by arith
+  obtain ⟨o, oNat, below, above⟩ := p1g.exists_pow_near at 2, realExp(R[L / 2]) with base, expAbove
+  have oN : Nat(o) by typecheck
+  have twoOne : (1:N) ≤ 2 by arith
+  obtain ⟨log2Low, log2High⟩ := p1g.log_two_bounds
+  have log2Real := realLog.real at R[2]
+  have two := realNat.two
+  have belowCopy := below
+  have aboveCopy := above
+  have belowExp := p1g.log_pow_nat at 2, o with twoOne
+  have aboveExp := p1g.log_pow_nat at 2, o + 1 with twoOne
+  rw two at belowExp
+  rw two at aboveExp
+  rw belowExp at belowCopy
+  rw aboveExp at aboveCopy
+  have belowLe := (realExp.le_iff at R[realNat(o) * realLog(R[2])], R[L / 2]).forward with belowCopy
+  have aboveLt : R[L / 2] < R[realNat(o + 1) * realLog(R[2])]
+    by_contra notLess
+    have le := realLe.of_not_less at R[realNat(o + 1) * realLog(R[2])], R[L / 2] with notLess
+    have mono := realExp.monotone with le
+    linarith
+  have oReal := realNat.real at o
+  have oNonneg := realNat.nonnegative at o
+  have o1Nonneg := realNat.nonnegative at o + 1
+  have o1Cast := realNat.add at o, 1
+  rw realNat.one at o1Cast
+  -- o ≤ L and L/2 < o + 1
+  have twiceLog := realLe.mul_left_of_nonnegative at R[1], R[2 * realLog(R[2])], realNat(o) with
+    log2Low, oNonneg
+  have logLeOne := realLe.mul_left_of_nonnegative at realLog(R[2]), R[1], realNat(o + 1) with
+    log2High, o1Nonneg
+  have e1 : R[realNat(o) * (2 * realLog(R[2]))] = R[2 * (realNat(o) * realLog(R[2]))] by ring
+  have e2 : R[realNat(o) * 1] = realNat(o) by ring
+  have e3 : R[realNat(o + 1) * 1] = realNat(o + 1) by ring
+  rw [e1, e2] at twiceLog
+  rw e3 at logLeOne
+  have prodReal : R[realNat(o) * realLog(R[2])] ∈ ℝ by typecheck
+  have prod1Real : R[realNat(o + 1) * realLog(R[2])] ∈ ℝ by typecheck
+  have oLe : realNat(o) ≤ L by linarith
+  have oAbove : R[L / 2] < realNat(o + 1) by linarith
+  have sCast := realNat.mul at o + 1, 22
+  rw ← (realNumeral.nat at 22) at sCast
+  -- 2^(o+1) = 2 · 2^o
+  have powSplit := pow.add_one at 2, o
+  have powCast := realNat.mul at 2, pow(2, o)
+  rw ← powSplit at powCast
+  rw two at powCast
+  have powReal := realNat.real at pow(2, o)
+  have expLt := realLess.implies_le with above
+  refine ⟨o, oNat, expLt, ?_, ?_, ?_⟩
+  . rw powCast
+    linarith
+  . rw sCast
+    rw o1Cast
+    linarith
+  . rw sCast
+    rw o1Cast
+    linarith
+
+-- The same at e^(5 log x), base 3: e^(5 log x) ≤ 3^(e+1) ≤ 3e^(5 log x).
+theorem p1g.scales.e (L : Real)
+  requires nonneg : (0:R) ≤ L
+  shows ∃ e ∈ ℕ, realExp(R[5 * L]) ≤ R[realNat(pow(3, e + 1))] ∧
+    R[realNat(pow(3, e + 1))] ≤ R[3 * realExp(R[5 * L])]
+proof
+  have expOne := realExp.one_add_le at R[5 * L]
+  have expReal := realExp.real at R[5 * L]
+  have expAbove : (1:R) ≤ realExp(R[5 * L]) by linarith
+  have base : (2:N) ≤ 3 by arith
+  obtain ⟨e, eNat, below, above⟩ := p1g.exists_pow_near at 3, realExp(R[5 * L]) with base, expAbove
+  have eN : Nat(e) by typecheck
+  have powSplit := pow.add_one at 3, e
+  have powCast := realNat.mul at 3, pow(3, e)
+  rw ← powSplit at powCast
+  rw ← (realNumeral.nat at 3) at powCast
+  have powReal := realNat.real at pow(3, e)
+  have expLe := realLess.implies_le with above
+  refine ⟨e, eNat, expLe, ?_⟩
+  rw powCast
+  linarith
+
+-- A product of nonnegative reals is nonnegative.
+theorem p1g.mul_nonneg (A B : Real)
+  requires nonnegA : (0:R) ≤ A
+  requires nonnegB : (0:R) ≤ B
+  shows (0:R) ≤ R[A * B]
+proof
+  have product := realLe.mul_right_of_nonnegative at (0:R), A, B with nonnegA, nonnegB
+  have zero : R[0 * B] = (0:R) by ring
+  rw zero at product
+  exact product
+
+-- a/c ≤ b/d from ad ≤ bc, c, d > 0.
+theorem p1g.div_le_div (a b c d : Real)
+  requires cPositive : (0:R) < c
+  requires dPositive : (0:R) < d
+  requires cross : R[a * d] ≤ R[b * c]
+  shows R[a / c] ≤ R[b / d]
+proof
+  have cNonzero : c ≠ (0:R) by linarith
+  have dNonzero : d ≠ (0:R) by linarith
+  have ac := realDiv.mul_right at a, c with cNonzero
+  have bd := realDiv.mul_right at b, d with dNonzero
+  have acReal := realDiv.real at a, c
+  have bdReal := realDiv.real at b, d
+  have cd := tkP.mul_positive with cPositive, dPositive
+  have lhs : R[a / c * (c * d)] = R[a * d]
+    have shape : R[a / c * (c * d)] = R[a / c * c * d] by ring
+    rw [shape, ac]
+  have rhs : R[b / d * (c * d)] = R[b * c]
+    have shape : R[b / d * (c * d)] = R[b / d * d * c] by ring
+    rw [shape, bd]
+  have scaled : R[a / c * (c * d)] ≤ R[b / d * (c * d)]
+    rw [lhs, rhs]
+    exact cross
+  exact realLe.mul_right_cancel_positive at R[a / c], R[b / d], R[c * d] with cd, scaled
+
+-- DataExist.lean, exists_data (exists_nat_pow_near at 2^s/(2(324s)ⁿ(M+2)),
+-- base 2ⁿ): with D₀ = 2(324s)ⁿ(M + 2) ≤ 2^s, s ≤ 32 log x, nε ≥ 256 and
+-- 3^c D₀ 2ⁿ n ≤ e^(3ε log x/4), some k has D₀(2^k)ⁿ ≤ 2^s and
+-- towerDeg(s)/e^(ε log x) ≤ (2^k)ⁿ/(n (2^k)²).
+theorem p1g.scales.k (N0 n s : Nat, L E V : Real)
+  requires nOne : (1:N) ≤ n
+  requires sOne : (1:N) ≤ s
+  requires lNonneg : (0:R) ≤ L
+  requires eNonneg : (0:R) ≤ E
+  requires room : mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2) ≤ pow(2, s)
+  requires sLe : R[realNat(s)] ≤ R[32 * L]
+  requires nE : R[256] ≤ R[realNat(n) * E]
+  requires poly : R[realNat(pow(3, add(natLog3(s), 5))) * realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) * realNat(pow(2, n)) * realNat(n)] ≤
+    realExp(R[3 * (E * L) / 4])
+  requires vEq : V = realExp(R[E * L])
+  shows ∃ k ∈ ℕ, mul(mul(pow(mul(mul(324, s), pow(2, k)), n),
+      add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2) ≤ pow(2, s) ∧
+    R[realNat(towerDeg(s)) / V] ≤
+      R[realNat(pow(pow(2, k), n)) / realNat(mul(n, pow(pow(2, k), 2)))]
+proof
+  have nN : Nat(n) by typecheck
+  have sN : Nat(s) by typecheck
+  have n0N : Nat(N0) by typecheck
+  have cNat : add(natLog3(s), 5) ∈ ℕ by typecheck
+  have mNat : mul(N0, pow(3, add(natLog3(s), 5))) ∈ ℕ by typecheck
+  have ddNat : mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2) ∈ ℕ by typecheck
+  -- D₀ > 0 and 2ⁿ ≥ 2
+  have c324 : (0:N) < 324 by arith
+  have lsBoth := mul.positive_iff at 324, s
+  have sPositive : (0:N) < s by arith
+  have lsPositive : (0:N) < mul(324, s) := lsBoth.backward with ⟨c324, sPositive⟩
+  have lsPow := pow.positive at mul(324, s), n with lsPositive
+  have m2Positive : (0:N) < add(mul(N0, pow(3, add(natLog3(s), 5))), 2) by arith
+  have firstBoth := mul.positive_iff at pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)
+  have firstPositive := firstBoth.backward with ⟨lsPow, m2Positive⟩
+  have twoPositive : (0:N) < 2 by arith
+  have ddBoth := mul.positive_iff at mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2
+  have ddPositive := ddBoth.backward with ⟨firstPositive, twoPositive⟩
+  have ddNonzero := Less.ne_zero_of_positive at mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2) with ddPositive
+  have ddR := realNat.positive at mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2) with ddNonzero
+  have oneTwo : (1:N) ≤ 2 by arith
+  have b2Le := pow.exponent_monotone at 2, 1, n with oneTwo, nOne
+  rw (pow.one_right at 2) at b2Le
+  -- Y = 2^s / D₀ ≥ 1
+  have roomR := realNat.le_of_natural_le with room
+  have ddRNonzero : realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) ≠ (0:R) by linarith
+  have selfDiv := realDiv.self at realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) with ddRNonzero
+  have yLow := realLe.divide_positive at realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)), realNat(pow(2, s)), realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) with roomR, ddR
+  rw selfDiv at yLow
+  obtain ⟨k, kNat, below, above⟩ := p1g.exists_pow_near at pow(2, n), R[realNat(pow(2, s)) / realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2))]
+    with b2Le, yLow
+  have kN : Nat(k) by typecheck
+  have yMul := realDiv.mul_right at realNat(pow(2, s)), realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) with ddRNonzero
+  have yReal := realDiv.real at realNat(pow(2, s)), realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2))
+  have ddNonneg := realLess.implies_le with ddR
+  -- D₀ (2ⁿ)^k ≤ 2^s
+  have belowScaled := realLe.mul_right_of_nonnegative at realNat(pow(pow(2, n), k)),
+    R[realNat(pow(2, s)) / realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2))], realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) with below, ddNonneg
+  rw yMul at belowScaled
+  rw ← (realNat.mul at pow(pow(2, n), k), mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) at belowScaled
+  have natBelow := p1g.nat_le_of_real_le at mul(pow(pow(2, n), k), mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)), pow(2, s) with belowScaled
+  have kn : mul(k, n) = mul(n, k) by ring
+  have powSwap : pow(pow(2, k), n) = pow(pow(2, n), k)
+    rw (pow.mul_exponent at 2, k, n)
+    rw (pow.mul_exponent at 2, n, k)
+    rw kn
+  have fact22 : mul(mul(pow(mul(mul(324, s), pow(2, k)), n),
+      add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2) = mul(pow(pow(2, n), k), mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2))
+    rw (pow.mul_base at mul(324, s), pow(2, k), n)
+    rw powSwap
+    ring
+  have twentyTwo : mul(mul(pow(mul(mul(324, s), pow(2, k)), n),
+      add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2) ≤ pow(2, s)
+    rw fact22
+    exact natBelow
+  -- nk ≤ s
+  have ddOne := LessEqual.one_of_positive at mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2) with ddPositive
+  have powNat : pow(pow(2, n), k) ∈ ℕ by typecheck
+  have powLe := LessEqual.mul_left at 1, mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2), pow(pow(2, n), k) with ddOne
+  have unitMul : mul(pow(pow(2, n), k), 1) = pow(pow(2, n), k) by ring
+  rw unitMul at powLe
+  have powBelow := LessEqual.transitive with powLe, natBelow
+  rw (pow.mul_exponent at 2, n, k) at powBelow
+  have nkLe : mul(n, k) ≤ s
+    by_contra notLe
+    have less : s < mul(n, k) by arith
+    have oneLess : (1:N) < 2 by arith
+    have strict := pow.exponent_strict at 2, s, mul(n, k) with oneLess, less
+    arith
+  -- F = (2^k)² ≤ e^(ε log x/4)
+  have nkR := realNat.le_of_natural_le with nkLe
+  rw (realNat.mul at n, k) at nkR
+  have nReal := realNat.real at n
+  have kReal := realNat.real at k
+  have kNonneg := realNat.nonnegative at k
+  have nk32 : R[realNat(n) * realNat(k)] ≤ R[32 * L] by linarith
+  have nkE := realLe.mul_right_of_nonnegative at R[realNat(n) * realNat(k)], R[32 * L], E with nk32,
+    eNonneg
+  have kTimes := realLe.mul_left_of_nonnegative at R[256], R[realNat(n) * E], realNat(k) with nE,
+    kNonneg
+  have shapeK : R[realNat(k) * (realNat(n) * E)] = R[realNat(n) * realNat(k) * E] by ring
+  rw shapeK at kTimes
+  have fourNonzero : R[4] ≠ (0:R) by linarith
+  have quarter := realDiv.mul_right at R[E * L], R[4] with fourNonzero
+  have quarterReal := realDiv.real at R[E * L], R[4]
+  have threeQuarter := realDiv.mul_right at R[3 * (E * L)], R[4] with fourNonzero
+  have threeQuarterReal := realDiv.real at R[3 * (E * L)], R[4]
+  have elShape : R[32 * L * E] = R[32 * (E * L)] by ring
+  rw elShape at nkE
+  have elReal : R[E * L] ∈ ℝ by typecheck
+  have twoK : R[realNat(mul(k, 2))] ≤ R[E * L / 4]
+    rw (realNat.mul at k, 2)
+    rw realNat.two
+    linarith
+  have twoOne : (1:N) ≤ 2 by arith
+  have fExp := p1g.log_pow_nat at 2, mul(k, 2) with twoOne
+  rw realNat.two at fExp
+  rw ← (pow.mul_exponent at 2, k, 2) at fExp
+  obtain ⟨_, log2High⟩ := p1g.log_two_bounds
+  have log2Real := realLog.real at R[2]
+  have k2Nonneg := realNat.nonnegative at mul(k, 2)
+  have logScaled := realLe.mul_left_of_nonnegative at realLog(R[2]), R[1], realNat(mul(k, 2)) with
+    log2High, k2Nonneg
+  have unitK : R[realNat(mul(k, 2)) * 1] = realNat(mul(k, 2)) by ring
+  rw unitK at logScaled
+  have exponentLe : R[realNat(mul(k, 2)) * realLog(R[2])] ≤ R[E * L / 4] by linarith
+  have fLe := realExp.monotone with exponentLe
+  rw ← fExp at fLe
+  -- 2^s < 2ⁿ A D₀
+  have aboveScaled := realLess.mul_right_of_positive at R[realNat(pow(2, s)) / realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2))],
+    realNat(pow(pow(2, n), k + 1)), realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) with above, ddR
+  rw yMul at aboveScaled
+  rw (pow.add_one at pow(2, n), k) at aboveScaled
+  rw (realNat.mul at pow(2, n), pow(pow(2, n), k)) at aboveScaled
+  rw ← powSwap at aboveScaled
+  -- the cross-multiplied inequality T (n F) ≤ A V
+  have towerEq : realNat(towerDeg(s)) = R[realNat(pow(3, add(natLog3(s), 5))) * realNat(pow(2, s))]
+    unfold towerDeg
+    rw (realNat.mul at pow(3, add(natLog3(s), 5)), pow(2, s))
+  have nfEq : realNat(mul(n, pow(pow(2, k), 2))) = R[realNat(n) * realNat(pow(pow(2, k), 2))]
+    rw (realNat.mul at n, pow(pow(2, k), 2))
+  have t3Nonneg := realNat.nonnegative at pow(3, add(natLog3(s), 5))
+  have fNonneg := realNat.nonnegative at pow(pow(2, k), 2)
+  have aNonneg := realNat.nonnegative at pow(pow(2, k), n)
+  have nNonneg := realNat.nonnegative at n
+  have t3Real := realNat.real at pow(3, add(natLog3(s), 5))
+  have t2Real := realNat.real at pow(2, s)
+  have fReal := realNat.real at pow(pow(2, k), 2)
+  have aReal := realNat.real at pow(pow(2, k), n)
+  have b2Real := realNat.real at pow(2, n)
+  have ddReal := realNat.real at mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)
+  have mult1 := p1g.mul_nonneg at realNat(pow(3, add(natLog3(s), 5))), realNat(n) with t3Nonneg, nNonneg
+  have mult2 := p1g.mul_nonneg at R[realNat(pow(3, add(natLog3(s), 5))) * realNat(n)],
+    realNat(pow(pow(2, k), 2)) with mult1, fNonneg
+  have aboveLe := realLess.implies_le with aboveScaled
+  have step1 := realLe.mul_right_of_nonnegative at realNat(pow(2, s)),
+    R[realNat(pow(2, n)) * realNat(pow(pow(2, k), n)) * realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2))],
+    R[realNat(pow(3, add(natLog3(s), 5))) * realNat(n) * realNat(pow(pow(2, k), 2))] with aboveLe, mult2
+  have af := p1g.mul_nonneg at realNat(pow(pow(2, k), n)), realNat(pow(pow(2, k), 2)) with aNonneg, fNonneg
+  have step2 := realLe.mul_left_of_nonnegative at
+    R[realNat(pow(3, add(natLog3(s), 5))) * realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) * realNat(pow(2, n)) * realNat(n)],
+    realExp(R[3 * (E * L) / 4]), R[realNat(pow(pow(2, k), n)) * realNat(pow(pow(2, k), 2))] with poly, af
+  have e3Positive := realExp.positive at R[3 * (E * L) / 4]
+  have e3Nonneg := realLess.implies_le with e3Positive
+  have ae := p1g.mul_nonneg at realNat(pow(pow(2, k), n)), realExp(R[3 * (E * L) / 4]) with aNonneg, e3Nonneg
+  have step3 := realLe.mul_left_of_nonnegative at realNat(pow(pow(2, k), 2)), realExp(R[E * L / 4]),
+    R[realNat(pow(pow(2, k), n)) * realExp(R[3 * (E * L) / 4])] with fLe, ae
+  have splitExp := realExp.add at R[E * L / 4], R[3 * (E * L) / 4]
+  have sumEq : R[E * L / 4 + 3 * (E * L) / 4] = R[E * L] by linarith
+  rw sumEq at splitExp
+  have e1Real := realExp.real at R[E * L / 4]
+  have e3Real := realExp.real at R[3 * (E * L) / 4]
+  have cross : R[realNat(towerDeg(s)) * realNat(mul(n, pow(pow(2, k), 2)))] ≤
+      R[realNat(pow(pow(2, k), n)) * V]
+    rw [towerEq, nfEq, vEq, splitExp]
+    have l1 : R[realNat(pow(3, add(natLog3(s), 5))) * realNat(pow(2, s)) *
+        (realNat(n) * realNat(pow(pow(2, k), 2)))] =
+        R[realNat(pow(2, s)) * (realNat(pow(3, add(natLog3(s), 5))) * realNat(n) *
+          realNat(pow(pow(2, k), 2)))] by ring
+    have l2 : R[realNat(pow(2, n)) * realNat(pow(pow(2, k), n)) * realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) *
+        (realNat(pow(3, add(natLog3(s), 5))) * realNat(n) * realNat(pow(pow(2, k), 2)))] =
+        R[realNat(pow(pow(2, k), n)) * realNat(pow(pow(2, k), 2)) *
+          (realNat(pow(3, add(natLog3(s), 5))) * realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) * realNat(pow(2, n)) * realNat(n))] by ring
+    have l3 : R[realNat(pow(pow(2, k), n)) * realNat(pow(pow(2, k), 2)) * realExp(R[3 * (E * L) / 4])] =
+        R[realNat(pow(pow(2, k), n)) * realExp(R[3 * (E * L) / 4]) * realNat(pow(pow(2, k), 2))] by ring
+    have l4 : R[realNat(pow(pow(2, k), n)) * realExp(R[3 * (E * L) / 4]) * realExp(R[E * L / 4])] =
+        R[realNat(pow(pow(2, k), n)) * (realExp(R[E * L / 4]) * realExp(R[3 * (E * L) / 4]))] by ring
+    rw l1
+    rw l2 at step1
+    rw l3 at step2
+    rw l4 at step3
+    linarith
+  have vPositive : (0:R) < V
+    rw vEq
+    exact realExp.positive at R[E * L]
+  have fPositive : (0:R) < realNat(pow(pow(2, k), 2))
+    have twoPos : (0:N) < 2 by arith
+    have p1 := pow.positive at 2, k with twoPos
+    have p2 := pow.positive at pow(2, k), 2 with p1
+    have p2Nonzero := Less.ne_zero_of_positive at pow(pow(2, k), 2) with p2
+    exact realNat.positive at pow(pow(2, k), 2) with p2Nonzero
+  have nPositive : (0:R) < realNat(n)
+    have nNonzero : n ≠ (0:N) by arith
+    exact realNat.positive at n with nNonzero
+  have nfPositive : (0:R) < realNat(mul(n, pow(pow(2, k), 2)))
+    rw nfEq
+    exact tkP.mul_positive with nPositive, fPositive
+  have twentyThree := p1g.div_le_div at realNat(towerDeg(s)), realNat(pow(pow(2, k), n)), V,
+    realNat(mul(n, pow(pow(2, k), 2))) with vPositive, nfPositive, cross
+  exact ⟨k, kNat, twentyTwo, twentyThree⟩
+
+
+-- ab ≤ cd for 0 ≤ a ≤ c and 0 ≤ b ≤ d.
+theorem p1g.mul_le_mul (a b c d : Real)
+  requires aNonneg : (0:R) ≤ a
+  requires bNonneg : (0:R) ≤ b
+  requires ac : a ≤ c
+  requires bd : b ≤ d
+  shows R[a * b] ≤ R[c * d]
+proof
+  have cNonneg : (0:R) ≤ c by linarith
+  have first := realLe.mul_right_of_nonnegative at a, c, b with ac, bNonneg
+  have second := realLe.mul_left_of_nonnegative at b, d, c with bd, cNonneg
+  linarith
+
+-- The sizes in the choice of k are polynomial in log x: D₀ ≤ K L^(n+1)
+-- and 3^c D₀ 2ⁿ n ≤ 7776 K 2ⁿ n L^(n+2), K = 2·10368ⁿ(7776 N₀ + 2), for
+-- 1 ≤ s ≤ 32L and L ≥ 1.
+theorem p1g.scales.poly (N0 n s : Nat, L : Real)
+  requires sOne : (1:N) ≤ s
+  requires sLe : R[realNat(s)] ≤ R[32 * L]
+  requires lOne : (1:R) ≤ L
+  shows realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) ≤ R[(2 * 10368 ^ n * (7776 * realNat(N0) + 2)) * L ^ succ(n)] ∧
+    R[realNat(pow(3, add(natLog3(s), 5))) * realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) * realNat(pow(2, n)) * realNat(n)] ≤
+      R[7776 * (2 * 10368 ^ n * (7776 * realNat(N0) + 2)) * realNat(pow(2, n)) * realNat(n) * L ^ succ(succ(n))]
+proof
+  have sN : Nat(s) by typecheck
+  have nN : Nat(n) by typecheck
+  have n0N : Nat(N0) by typecheck
+  have lNonneg : (0:R) ≤ L by linarith
+  have sReal := realNat.real at s
+  have sNonneg := realNat.nonnegative at s
+  have n0Real := realNat.real at N0
+  have n0Nonneg := realNat.nonnegative at N0
+  -- 3^c ≤ 7776 L
+  have three := tkP.pow_natLog3_le at s with sOne
+  have threeR := realNat.le_of_natural_le with three
+  have cSplit := pow.add at 3, 5, natLog3(s)
+  have p35 : pow(3, 5) = (243:N) by arith
+  rw p35 at cSplit
+  have t3Eq : realNat(pow(3, add(natLog3(s), 5))) = R[realNat(pow(3, natLog3(s))) * 243]
+    rw cSplit
+    rw (realNat.mul at pow(3, natLog3(s)), 243)
+    rw (realNumeral.nat at 243)
+  have t3Le : realNat(pow(3, add(natLog3(s), 5))) ≤ R[7776 * L]
+    rw t3Eq
+    have tReal := realNat.real at pow(3, natLog3(s))
+    linarith
+  have t3Nonneg := realNat.nonnegative at pow(3, add(natLog3(s), 5))
+  have t3Real := realNat.real at pow(3, add(natLog3(s), 5))
+  -- M + 2 ≤ (7776 N₀ + 2) L
+  have mEq : realNat(add(mul(N0, pow(3, add(natLog3(s), 5))), 2)) =
+      R[realNat(N0) * realNat(pow(3, add(natLog3(s), 5))) + 2]
+    rw (realNat.add at mul(N0, pow(3, add(natLog3(s), 5))), 2)
+    rw (realNat.mul at N0, pow(3, add(natLog3(s), 5)))
+    rw realNat.two
+  have nt := realLe.mul_left_of_nonnegative at realNat(pow(3, add(natLog3(s), 5))), R[7776 * L],
+    realNat(N0) with t3Le, n0Nonneg
+  have mLe : realNat(add(mul(N0, pow(3, add(natLog3(s), 5))), 2)) ≤ R[(7776 * realNat(N0) + 2) * L]
+    rw mEq
+    have shape : R[realNat(N0) * (7776 * L)] = R[7776 * (realNat(N0) * L)] by ring
+    rw shape at nt
+    have nl := realLe.mul_left_of_nonnegative at R[1], L, realNat(N0) with lOne, n0Nonneg
+    have unitN : R[realNat(N0) * 1] = realNat(N0) by ring
+    rw unitN at nl
+    have nlReal : R[realNat(N0) * L] ∈ ℝ by typecheck
+    have expand : R[(7776 * realNat(N0) + 2) * L] = R[7776 * (realNat(N0) * L) + 2 * L] by ring
+    rw expand
+    linarith
+  -- (324 s)ⁿ ≤ 10368ⁿ Lⁿ
+  have lsEq : realNat(mul(324, s)) = R[324 * realNat(s)]
+    rw (realNat.mul at 324, s)
+    rw (realNumeral.nat at 324)
+  have lsLe : realNat(mul(324, s)) ≤ R[10368 * L]
+    rw lsEq
+    linarith
+  have lsNonneg := realNat.nonnegative at mul(324, s)
+  have lsPow := p1g.pow_le_pow_left at realNat(mul(324, s)), R[10368 * L], n with lsNonneg, lsLe
+  rw ← (tkP.realNat_pow at mul(324, s), n) at lsPow
+  rw (p1g.mul_pow at R[10368], L, n) at lsPow
+  -- D₀
+  have ddEq : realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) = R[realNat(pow(mul(324, s), n)) *
+      realNat(add(mul(N0, pow(3, add(natLog3(s), 5))), 2)) * 2]
+    rw (realNat.mul at mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)
+    rw (realNat.mul at pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2))
+    rw realNat.two
+  have powNonneg := realNat.nonnegative at pow(mul(324, s), n)
+  have mNonneg := realNat.nonnegative at add(mul(N0, pow(3, add(natLog3(s), 5))), 2)
+  have prod := p1g.mul_le_mul at realNat(pow(mul(324, s), n)),
+    realNat(add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), R[10368 ^ n * L ^ n],
+    R[(7776 * realNat(N0) + 2) * L] with powNonneg, mNonneg, lsPow, mLe
+  have lnReal : R[L ^ n] ∈ ℝ by typecheck
+  have cnReal : R[10368 ^ n] ∈ ℝ by typecheck
+  have ddLe : realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) ≤ R[(2 * 10368 ^ n * (7776 * realNat(N0) + 2)) * L ^ succ(n)]
+    rw ddEq
+    rw (realRingPow.succ at L, n)
+    have shape : R[(2 * 10368 ^ n * (7776 * realNat(N0) + 2)) * (L * L ^ n)] = R[10368 ^ n * L ^ n * ((7776 * realNat(N0) + 2) * L) * 2] by ring
+    rw shape
+    linarith
+  -- 3^c D₀ 2ⁿ n
+  have ddNonneg := realNat.nonnegative at mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)
+  have prod2 := p1g.mul_le_mul at realNat(pow(3, add(natLog3(s), 5))), realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)), R[7776 * L],
+    R[(2 * 10368 ^ n * (7776 * realNat(N0) + 2)) * L ^ succ(n)] with t3Nonneg, ddNonneg, t3Le, ddLe
+  have b2Nonneg := realNat.nonnegative at pow(2, n)
+  have nNonneg := realNat.nonnegative at n
+  have bn := p1g.mul_nonneg at realNat(pow(2, n)), realNat(n) with b2Nonneg, nNonneg
+  have prod3 := realLe.mul_right_of_nonnegative at R[realNat(pow(3, add(natLog3(s), 5))) * realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2))],
+    R[7776 * L * ((2 * 10368 ^ n * (7776 * realNat(N0) + 2)) * L ^ succ(n))], R[realNat(pow(2, n)) * realNat(n)] with prod2, bn
+  have lsnReal : R[L ^ succ(n)] ∈ ℝ by typecheck
+  have b2Real := realNat.real at pow(2, n)
+  have nReal := realNat.real at n
+  have ddReal := realNat.real at mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)
+  refine ⟨ddLe, ?_⟩
+  rw (realRingPow.succ at L, succ(n))
+  have lhs : R[realNat(pow(3, add(natLog3(s), 5))) * realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) * realNat(pow(2, n)) * realNat(n)] =
+      R[realNat(pow(3, add(natLog3(s), 5))) * realNat(mul(mul(pow(mul(324, s), n), add(mul(N0, pow(3, add(natLog3(s), 5))), 2)), 2)) * (realNat(pow(2, n)) * realNat(n))] by ring
+  have rhs : R[7776 * (2 * 10368 ^ n * (7776 * realNat(N0) + 2)) * realNat(pow(2, n)) * realNat(n) * (L * L ^ succ(n))] =
+      R[7776 * L * ((2 * 10368 ^ n * (7776 * realNat(N0) + 2)) * L ^ succ(n)) * (realNat(pow(2, n)) * realNat(n))] by ring
+  rw [lhs, rhs]
+  exact prod3
+
+-- C ≤ C² + 1 and 0 ≤ C² + 1.
+theorem p1g.le_sq_add_one (C : Real)
+  shows C ≤ R[C * C + 1] ∧ (0:R) ≤ R[C * C + 1]
+proof
+  have square := gammaReal.square_nonnegative at R[2 * C - 1]
+  have plain := gammaReal.square_nonnegative at C
+  have expand : R[(2 * C - 1) * (2 * C - 1)] = R[4 * (C * C) - 4 * C + 1] by ring
+  rw expand at square
+  have ccReal : R[C * C] ∈ ℝ by typecheck
+  constructor
+  . linarith
+  . linarith
+
+-- The bound Wbig = K + 2h + 10 + W₀² + 1 (K ≥ 1) dominates K, 10 + 2h,
+-- 2h + 1 and W₀.
+theorem p1g.wbig (K : Real, h : Nat, W0 : Real)
+  requires kOne : (1:R) ≤ K
+  shows (0:R) ≤ R[K + 2 * realNat(h) + 10 + W0 * W0 + 1] ∧
+    K ≤ R[K + 2 * realNat(h) + 10 + W0 * W0 + 1] ∧
+    R[10 + 2 * realNat(h)] ≤ R[K + 2 * realNat(h) + 10 + W0 * W0 + 1] ∧
+    R[2 * realNat(h) + 1] ≤ R[K + 2 * realNat(h) + 10 + W0 * W0 + 1] ∧
+    W0 ≤ R[K + 2 * realNat(h) + 10 + W0 * W0 + 1]
+proof
+  obtain ⟨wLe, wwOne⟩ := p1g.le_sq_add_one at W0
+  have wwReal : R[W0 * W0] ∈ ℝ by typecheck
+  have plain := gammaReal.square_nonnegative at W0
+  have hNonneg := realNat.nonnegative at h
+  have hReal := realNat.real at h
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  . linarith
+  . linarith
+  . linarith
+  . linarith
+  . linarith
+
+-- Linear facts over atoms (large numerals stay opaque to linarith).
+theorem p1g.lin_nonneg (a x b : Real)
+  requires aNonneg : (0:R) ≤ a
+  requires xNonneg : (0:R) ≤ x
+  requires bNonneg : (0:R) ≤ b
+  shows (0:R) ≤ R[a * x + b]
+proof
+  have product := p1g.mul_nonneg with aNonneg, xNonneg
+  have productReal : R[a * x] ∈ ℝ by typecheck
+  linarith
+
+theorem p1g.fact_cLe (K C E L : Real)
+  requires kNonneg : (0:R) ≤ K
+  requires ePositive : (0:R) < E
+  requires tMul : R[K * (C * C + 1) / E * E] = R[K * (C * C + 1)]
+  requires tLe : R[K * (C * C + 1) / E] ≤ L
+  requires cLe : C ≤ R[C * C + 1]
+  shows R[K * C] ≤ R[E * L]
+proof
+  have eNonneg : (0:R) ≤ E by linarith
+  have scaled := realLe.mul_left_of_nonnegative at R[K * (C * C + 1) / E], L, E with tLe, eNonneg
+  have shape : R[E * (K * (C * C + 1) / E)] = R[K * (C * C + 1) / E * E] by ring
+  rw [shape, tMul] at scaled
+  have kc := realLe.mul_left_of_nonnegative at C, R[C * C + 1], K with cLe, kNonneg
+  have r1 : R[K * (C * C + 1)] ∈ ℝ by typecheck
+  have r2 : R[E * L] ∈ ℝ by typecheck
+  have r3 : R[K * C] ∈ ℝ by typecheck
+  linarith
+
+theorem p1g.fact_million (K L W : Real)
+  requires kOne : (1:R) ≤ K
+  requires lOne : (1:R) ≤ L
+  requires square : R[K * K * L ^ 2] ≤ W
+  shows R[(K * L) ^ 2] ≤ W ∧ R[K * L] ≤ W
+proof
+  have sqEq : R[(K * L) ^ 2] = R[K * K * L ^ 2]
+    rw (p1g.mul_pow at K, L, 2)
+    ring
+  have lNonneg : (0:R) ≤ L by linarith
+  have kl := realLe.mul_right_of_nonnegative at R[1], K, L with kOne, lNonneg
+  have unit : R[1 * L] = L by ring
+  rw unit at kl
+  have klReal : R[K * L] ∈ ℝ by typecheck
+  have klOne : (1:R) ≤ R[K * L] by linarith
+  have klNonneg : (0:R) ≤ R[K * L] by linarith
+  have selfSq := realLe.mul_left_of_nonnegative at R[1], R[K * L], R[K * L] with klOne, klNonneg
+  have unit2 : R[K * L * 1] = R[K * L] by ring
+  rw unit2 at selfSq
+  have sqTwo : R[(K * L) ^ 2] = R[K * L * (K * L)] by ring
+  have sqReal : R[(K * L) ^ 2] ∈ ℝ by typecheck
+  rw sqEq at sqTwo
+  constructor
+  . rw sqEq
+    exact square
+  . linarith
+
+-- K W ≤ W⁶, 10W⁶ + 2HW ≤ Wⁿ, 10W⁶ + 2HW + W ≤ 11W⁶ and √(W⁶) = W³ for
+-- W ≥ K, 10 + 2H, 2H + 1 and n ≥ 7.
+theorem p1g.fact_powers (K H W : Real, n : Nat)
+  requires nSeven : (7:N) ≤ n
+  requires wOne : (1:R) ≤ W
+  requires kNonneg : (0:R) ≤ K
+  requires hNonneg : (0:R) ≤ H
+  requires wK : K ≤ W
+  requires wTen : R[10 + 2 * H] ≤ W
+  requires wOdd : R[2 * H + 1] ≤ W
+  shows R[K * W] ≤ R[W ^ 6] ∧ R[10 * W ^ 6 + 2 * H * W] ≤ R[W ^ n] ∧
+    R[10 * W ^ 6 + 2 * H * W + W] ≤ R[11 * W ^ 6] ∧ realSqrt(R[W ^ 6]) = R[W ^ 3]
+proof
+  have wNonneg : (0:R) ≤ W by linarith
+  have w5 : W ≤ R[W ^ 5] by
+    exact p1g.le_pow_succ at W, (4:N) with wOne
+  have w6 : W ≤ R[W ^ 6] by
+    exact p1g.le_pow_succ at W, (5:N) with wOne
+  have six : R[W ^ 6] = R[W * W ^ 5] by
+    exact realRingPow.succ at W, (5:N)
+  have seven : R[W ^ 7] = R[W * W ^ 6] by
+    exact realRingPow.succ at W, (6:N)
+  have w5Real : R[W ^ 5] ∈ ℝ by typecheck
+  have w6Real : R[W ^ 6] ∈ ℝ by typecheck
+  have w7Real : R[W ^ 7] ∈ ℝ by typecheck
+  have w6Nonneg := p1g.pow_nonneg at W, (6:N) with wNonneg
+  -- K W ≤ W⁶
+  have kw5 : K ≤ R[W ^ 5] by linarith
+  have kw := realLe.mul_right_of_nonnegative at K, R[W ^ 5], W with kw5, wNonneg
+  have kwShape : R[W ^ 5 * W] = R[W * W ^ 5] by ring
+  rw kwShape at kw
+  rw ← six at kw
+  -- Wⁿ ≥ W⁷ = W W⁶ ≥ (10 + 2H) W⁶ ≥ 10W⁶ + 2HW
+  have nLe : (7:N) ≤ n by exact nSeven
+  have cancel := sub.add_cancel_left at n, 7 with nLe
+  have dNat : sub(n, 7) ∈ ℕ by typecheck
+  have wn := p1g.pow_le_pow_add at W, (7:N), sub(n, 7) with wOne
+  rw cancel at wn
+  have tenW := realLe.mul_right_of_nonnegative at R[10 + 2 * H], W, R[W ^ 6] with wTen, w6Nonneg
+  have hw := realLe.mul_left_of_nonnegative at W, R[W ^ 6], H with w6, hNonneg
+  have e1 : R[(10 + 2 * H) * W ^ 6] = R[10 * W ^ 6 + 2 * (H * W ^ 6)] by ring
+  have e2 : R[2 * H * W] = R[2 * (H * W)] by ring
+  rw e1 at tenW
+  rw ← seven at tenW
+  have hwReal : R[H * W] ∈ ℝ by typecheck
+  have hw6Real : R[H * W ^ 6] ∈ ℝ by typecheck
+  have wnReal : R[W ^ n] ∈ ℝ by typecheck
+  -- (2H + 1) W ≤ W⁵ W = W⁶
+  have odd5 : R[2 * H + 1] ≤ R[W ^ 5] by linarith
+  have oddW := realLe.mul_right_of_nonnegative at R[2 * H + 1], R[W ^ 5], W with odd5, wNonneg
+  rw kwShape at oddW
+  rw ← six at oddW
+  have e3 : R[(2 * H + 1) * W] = R[2 * (H * W) + W] by ring
+  rw e3 at oddW
+  -- √(W⁶) = W³
+  have w3Nonneg := p1g.pow_nonneg at W, (3:N) with wNonneg
+  have root := realSqrt.of_square at R[W ^ 3] with w3Nonneg
+  have cube : R[W ^ 3 * W ^ 3] = R[W ^ 6] by ring
+  rw cube at root
+  refine ⟨kw, ?_, ?_, root⟩
+  . rw e2
+    linarith
+  . rw e2
+    linarith
+
+-- Small linear steps over atoms.
+theorem p1g.lin_exponent (L S Y : Real)
+  requires lNonneg : (0:R) ≤ L
+  requires sGe : R[11 * L] ≤ S
+  requires sHalf : S ≤ R[2 * Y]
+  shows L ≤ Y
+proof
+  linarith
+
+theorem p1g.le_chain (a b c : Real)
+  requires ab : a ≤ b
+  requires bc : b ≤ c
+  shows a ≤ c
+proof
+  linarith
+
+theorem p1g.le_chain3 (a b c d : Real)
+  requires ab : a ≤ b
+  requires bc : b ≤ c
+  requires cd : c ≤ d
+  shows a ≤ d
+proof
+  linarith
+
+-- Section: The scales
+-- DataExist.lean, exists_data (the filter_upwards block): the numbers
+-- chosen at x, with W = x^(ε/6) = log x₁ (so log b = W⁶), m = 2^(o+1),
+-- r = 3^(e+1), s = 22(o + 1), the Behrend parameter 2^k, the exponent n of
+-- the prime windows, and the size comparisons the construction uses.
+predicate p1gScaleFacts (E C : Real, N0 d h n : Nat, W0 X W : Real, o e k : Nat) :=
+  W = realRpow(X, R[E / 6]) ∧ (0:R) < X ∧ (1:R) ≤ W ∧ W0 ≤ W ∧
+  realLog(W) = R[E / 6 * realLog(X)] ∧ realLog(R[W ^ 6]) = R[E * realLog(X)] ∧
+  R[realNat(mul(o + 1, 22))] ≤ R[32 * realLog(X)] ∧
+  R[1000000000000 * C] ≤ R[E * realLog(X)] ∧
+  R[100 * (E * realLog(X))] ≤ realLog(X) ∧
+  R[(1000000 * realLog(X)) ^ 2] ≤ W ∧ R[1000000 * realLog(X)] ≤ W ∧
+  R[1000000 * W] ≤ R[W ^ 6] ∧
+  realExp(R[realLog(X) / 2]) ≤ R[realNat(pow(2, o + 1))] ∧
+  R[realNat(pow(2, o + 1))] ≤ R[2 * realExp(R[realLog(X) / 2])] ∧
+  realExp(R[5 * realLog(X)]) ≤ R[realNat(pow(3, e + 1))] ∧
+  R[realNat(pow(3, e + 1))] ≤ R[3 * realExp(R[5 * realLog(X)])] ∧
+  realNat(pow(mul(N0, d), mul(2, mul(o + 1, 22) + 6))) ≤ R[W ^ n] ∧
+  realNat(pow(2, mul(o + 1, 22))) ≤ R[W ^ n] ∧
+  R[10 * W ^ 6 + 2 * realNat(h) * W] ≤ R[W ^ n] ∧
+  R[10 * W ^ 6 + 2 * realNat(h) * W + W] ≤ R[11 * W ^ 6] ∧
+  realSqrt(R[W ^ 6]) = R[W ^ 3] ∧
+  mul(mul(pow(mul(mul(324, mul(o + 1, 22)), pow(2, k)), n),
+    add(mul(N0, pow(3, add(natLog3(mul(o + 1, 22)), 5))), 2)), 2) ≤ pow(2, mul(o + 1, 22)) ∧
+  R[realNat(towerDeg(mul(o + 1, 22))) / W ^ 6] ≤
+    R[realNat(pow(pow(2, k), n)) / realNat(mul(n, pow(pow(2, k), 2)))]
+
+-- DataExist.lean, exists_data (the choice of n, the filter_upwards over
+-- tendsto_exp_mul_div_rpow_atTop, exists_nat_pow_near for m, r and 2^k,
+-- and the closing nlinarith steps): some n serves every W₀, and every
+-- large X has such numbers.
+theorem p1g.scales (E C : Real, N0 d h : Nat)
+  requires positive : (0:R) < R[E / 6]
+  requires small : E < R[1 / 100]
+  shows ∃ n ∈ ℕ, ∀ W0 ∈ ℝ, ∃ X0 ∈ ℝ, ∀ X ∈ ℝ, X0 ≤ X →
+    ∃ o ∈ ℕ, ∃ e ∈ ℕ, ∃ k ∈ ℕ,
+      p1gScaleFacts(E, C, N0, d, h, n, W0, X, realRpow(X, R[E / 6]), o, e, k)
+proof
+  have sixNonzero : R[6] ≠ (0:R) by linarith
+  have sixth := realDiv.mul_right at E, R[6] with sixNonzero
+  have sixthReal := realDiv.real at E, R[6]
+  have ePositive : (0:R) < E by linarith
+  have eNonneg : (0:R) ≤ E by linarith
+  have eNonzero : E ≠ (0:R) by linarith
+  have e6Nonneg : (0:R) ≤ R[E / 6] by linarith
+  have e6Positive : (0:R) < R[E / 6] by linarith
+  have e6Nonzero : R[E / 6] ≠ (0:R) by linarith
+  have hundredNonzero : R[100] ≠ (0:R) by linarith
+  have hundredth := realDiv.mul_right at R[1], R[100] with hundredNonzero
+  have hundredthReal := realDiv.real at R[1], R[100]
+  have hundredE : R[100 * E] ≤ R[1] by linarith
+  have aNat : mul(N0, d) ∈ ℕ by typecheck
+  have aReal := realNat.real at mul(N0, d)
+  have aNonneg := realNat.nonnegative at mul(N0, d)
+  obtain ⟨n, nNat, nSeven, nE⟩ := p1g.scales.n at E, mul(N0, d) with positive
+  have nN : Nat(n) by typecheck
+  have nReal := realNat.real at n
+  have nNonneg := realNat.nonnegative at n
+  refine ⟨n, nNat, ?_⟩
+  intros W0 W0Real
+  -- the large constants as atoms
+  have k6Nat : (1:N) ≤ 1000000 by arith
+  have k6One := realNat.le_of_natural_le with k6Nat
+  rw realNat.one at k6One
+  have k6Nonneg := realNat.nonnegative at 1000000
+  have k6Real := realNat.real at 1000000
+  have k12Nonneg := realNat.nonnegative at 1000000000000
+  have k12Real := realNat.real at 1000000000000
+  obtain ⟨cLeSq, ccOne⟩ := p1g.le_sq_add_one at C
+  have ccReal : R[C * C] ∈ ℝ by typecheck
+  have hReal := realNat.real at h
+  have hNonneg := realNat.nonnegative at h
+  -- the thresholds
+  have t2Num := p1g.mul_nonneg at realNat(1000000000000), R[C * C + 1] with k12Nonneg, ccOne
+  have t2Mul := realDiv.mul_right at R[realNat(1000000000000) * (C * C + 1)], E with eNonzero
+  have t2Real := realDiv.real at R[realNat(1000000000000) * (C * C + 1)], E
+  have t2Nonneg := realLe.divide_positive at (0:R), R[realNat(1000000000000) * (C * C + 1)], E with t2Num, ePositive
+  rw (realDiv.zero_left at E) at t2Nonneg
+  obtain ⟨wbNonneg, wbK, wbTen, wbOdd, wbW0⟩ := p1g.wbig at realNat(1000000), h, W0 with k6One
+  have t3Mul := realDiv.mul_right at R[realNat(1000000) + 2 * realNat(h) + 10 + W0 * W0 + 1], R[E / 6] with e6Nonzero
+  have t3Real := realDiv.real at R[realNat(1000000) + 2 * realNat(h) + 10 + W0 * W0 + 1], R[E / 6]
+  have t3Nonneg := realLe.divide_positive at (0:R), R[realNat(1000000) + 2 * realNat(h) + 10 + W0 * W0 + 1], R[E / 6] with wbNonneg, e6Positive
+  rw (realDiv.zero_left at R[E / 6]) at t3Nonneg
+  have kkNonneg := p1g.mul_nonneg at realNat(1000000), realNat(1000000) with k6Nonneg, k6Nonneg
+  obtain ⟨L4, L4Real, L4One, dom4⟩ := p1g.poly_le_exp at 2, R[E / 6], R[realNat(1000000) * realNat(1000000)] with
+    e6Positive, kkNonneg
+  have n0Nonneg := realNat.nonnegative at N0
+  have b2Nonneg := realNat.nonnegative at pow(2, n)
+  have kdNonneg : (0:R) ≤ R[2 * 10368 ^ n * (7776 * realNat(N0) + 2)]
+    have r10368 := realNat.nonnegative at 10368
+    rw ← (realNumeral.nat at 10368) at r10368
+    have r7776 := realNat.nonnegative at 7776
+    rw ← (realNumeral.nat at 7776) at r7776
+    have r2 := realNat.nonnegative at 2
+    rw realNat.two at r2
+    have inner := p1g.lin_nonneg at R[7776], realNat(N0), R[2] with r7776, n0Nonneg, r2
+    have pow10368 := p1g.pow_nonneg at R[10368], n with r10368
+    have twoPow10368 := p1g.mul_nonneg at R[2], R[10368 ^ n] with r2, pow10368
+    exact p1g.mul_nonneg at R[2 * 10368 ^ n], R[7776 * realNat(N0) + 2] with twoPow10368, inner
+  have onePositive : (0:R) < R[1] by linarith
+  obtain ⟨L5, L5Real, L5One, dom5⟩ := p1g.poly_le_exp at succ(n), R[1], R[2 * 10368 ^ n * (7776 * realNat(N0) + 2)] with onePositive, kdNonneg
+  have kpNonneg : (0:R) ≤ R[7776 * R[2 * 10368 ^ n * (7776 * realNat(N0) + 2)] * realNat(pow(2, n)) * realNat(n)]
+    have r7776 := realNat.nonnegative at 7776
+    rw ← (realNumeral.nat at 7776) at r7776
+    have kp1 := p1g.mul_nonneg at R[7776], R[2 * 10368 ^ n * (7776 * realNat(N0) + 2)] with r7776, kdNonneg
+    have kp2 := p1g.mul_nonneg at R[7776 * R[2 * 10368 ^ n * (7776 * realNat(N0) + 2)]], realNat(pow(2, n)) with kp1, b2Nonneg
+    exact p1g.mul_nonneg at R[7776 * R[2 * 10368 ^ n * (7776 * realNat(N0) + 2)] * realNat(pow(2, n))], realNat(n) with kp2, nNonneg
+  have fourNonzero : R[4] ≠ (0:R) by linarith
+  have q34 := realDiv.mul_right at R[3 * E], R[4] with fourNonzero
+  have q34Real := realDiv.real at R[3 * E], R[4]
+  have q34Positive : (0:R) < R[3 * E / 4] by linarith
+  obtain ⟨L6, L6Real, L6One, dom6⟩ := p1g.poly_le_exp at succ(succ(n)), R[3 * E / 4], R[7776 * R[2 * 10368 ^ n * (7776 * realNat(N0) + 2)] * realNat(pow(2, n)) * realNat(n)] with
+    q34Positive, kpNonneg
+  have l0Real : R[3 + realNat(1000000000000) * (C * C + 1) / E + R[realNat(1000000) + 2 * realNat(h) + 10 + W0 * W0 + 1] / (E / 6) + L4 + L5 + L6] ∈ ℝ by typecheck
+  have x0Real : realExp(R[3 + realNat(1000000000000) * (C * C + 1) / E + R[realNat(1000000) + 2 * realNat(h) + 10 + W0 * W0 + 1] / (E / 6) + L4 + L5 + L6]) ∈ ℝ by typecheck
+  refine ⟨realExp(R[3 + realNat(1000000000000) * (C * C + 1) / E + R[realNat(1000000) + 2 * realNat(h) + 10 + W0 * W0 + 1] / (E / 6) + L4 + L5 + L6]), x0Real, ?_⟩
+  intros X XReal big
+  have x0Positive := realExp.positive at R[3 + realNat(1000000000000) * (C * C + 1) / E + R[realNat(1000000) + 2 * realNat(h) + 10 + W0 * W0 + 1] / (E / 6) + L4 + L5 + L6]
+  have xPositive : (0:R) < X by linarith
+  have logs := realLog.le_iff with x0Positive, xPositive
+  have logBig := logs.backward with big
+  rw (realLog.of_exp at R[3 + realNat(1000000000000) * (C * C + 1) / E + R[realNat(1000000) + 2 * realNat(h) + 10 + W0 * W0 + 1] / (E / 6) + L4 + L5 + L6]) at logBig
+  have lReal := realLog.real at X
+  have lThree : R[3] ≤ realLog(X) by linarith
+  have lOne : (1:R) ≤ realLog(X) by linarith
+  have lNonneg : (0:R) ≤ realLog(X) by linarith
+  have lT2 : R[realNat(1000000000000) * (C * C + 1) / E] ≤ realLog(X) by linarith
+  have lT3 : R[R[realNat(1000000) + 2 * realNat(h) + 10 + W0 * W0 + 1] / (E / 6)] ≤ realLog(X) by linarith
+  have lL4 : L4 ≤ realLog(X) by linarith
+  have lL5 : L5 ≤ realLog(X) by linarith
+  have lL6 : L6 ≤ realLog(X) by linarith
+  obtain ⟨o, oNat, m1, m2, sLe, sGe⟩ := p1g.scales.o at realLog(X) with lThree
+  obtain ⟨e, eNat, r1, r2⟩ := p1g.scales.e at realLog(X) with lNonneg
+  have oN : Nat(o) by typecheck
+  have sOne : (1:N) ≤ mul(o + 1, 22) by arith
+  have sN : Nat(mul(o + 1, 22)) by typecheck
+  have sReal := realNat.real at mul(o + 1, 22)
+  have sNonneg := realNat.nonnegative at mul(o + 1, 22)
+  -- W = e^(ε log x/6)
+  have wEq : realRpow(X, R[E / 6]) = realExp(R[E / 6 * realLog(X)])
+    unfold realRpow
+    rfl
+  have wReal : realRpow(X, R[E / 6]) ∈ ℝ by typecheck
+  have elReal : R[E / 6 * realLog(X)] ∈ ℝ by typecheck
+  have wLow := realExp.one_add_le at R[E / 6 * realLog(X)]
+  rw ← wEq at wLow
+  have t3Scaled := realLe.mul_left_of_nonnegative at R[R[realNat(1000000) + 2 * realNat(h) + 10 + W0 * W0 + 1] / (E / 6)], realLog(X), R[E / 6] with lT3,
+    e6Nonneg
+  have t3Shape : R[E / 6 * (R[realNat(1000000) + 2 * realNat(h) + 10 + W0 * W0 + 1] / (E / 6))] = R[R[realNat(1000000) + 2 * realNat(h) + 10 + W0 * W0 + 1] / (E / 6) * (E / 6)] by ring
+  rw [t3Shape, t3Mul] at t3Scaled
+  have wBig : R[1 + R[realNat(1000000) + 2 * realNat(h) + 10 + W0 * W0 + 1]] ≤ realRpow(X, R[E / 6]) by linarith
+  have wOne : (1:R) ≤ realRpow(X, R[E / 6]) by linarith
+  have wAbove : W0 ≤ realRpow(X, R[E / 6]) by linarith
+  have wK : realNat(1000000) ≤ realRpow(X, R[E / 6]) by linarith
+  have wTen : R[10 + 2 * realNat(h)] ≤ realRpow(X, R[E / 6]) by linarith
+  have wOdd : R[2 * realNat(h) + 1] ≤ realRpow(X, R[E / 6]) by linarith
+  have logW := realRpow.log at X, R[E / 6] with xPositive
+  -- W⁶ = e^(ε log x)
+  have vEq : R[realRpow(X, R[E / 6]) ^ 6] = realExp(R[E * realLog(X)])
+    rw wEq
+    have power := realExp.nat_mul at R[E / 6 * realLog(X)], 6
+    rw ← (realNumeral.nat at 6) at power
+    rw ← power
+    have shape : R[6 * (E / 6 * realLog(X))] = R[E / 6 * 6 * realLog(X)] by ring
+    rw [shape, sixth]
+  have logW6 : realLog(R[realRpow(X, R[E / 6]) ^ 6]) = R[E * realLog(X)]
+    rw vEq
+    rw realLog.of_exp
+  -- the scale comparisons
+  have cLeK := p1g.fact_cLe at realNat(1000000000000), C, E, realLog(X) with k12Nonneg, ePositive, t2Mul, lT2, cLeSq
+  have hundredLe : R[100 * (E * realLog(X))] ≤ realLog(X)
+    have gapNonneg : (0:R) ≤ R[1 - 100 * E] by linarith
+    have product := p1g.mul_nonneg at R[1 - 100 * E], realLog(X) with gapNonneg, lNonneg
+    have shape : R[(1 - 100 * E) * realLog(X)] = R[realLog(X) - 100 * (E * realLog(X))] by ring
+    rw shape at product
+    have elReal2 : R[E * realLog(X)] ∈ ℝ by typecheck
+    linarith
+  have sq4 := dom4 with realLog(X), lReal, lL4
+  rw ← wEq at sq4
+  obtain ⟨squareK, millionK⟩ := p1g.fact_million at realNat(1000000), realLog(X), realRpow(X, R[E / 6]) with k6One, lOne, sq4
+  obtain ⟨sixK, windows, last, root⟩ := p1g.fact_powers at realNat(1000000), realNat(h), realRpow(X, R[E / 6]), n with nSeven,
+    wOne, k6Nonneg, hNonneg, wK, wTen, wOdd
+  -- nε/6 ≥ 76 N₀d + 42
+  have nE6 : R[realNat(n) * (E / 6) * 6] = R[realNat(n) * E]
+    have shape : R[realNat(n) * (E / 6) * 6] = R[realNat(n) * (E / 6 * 6)] by ring
+    rw [shape, sixth]
+  have ne6Real : R[realNat(n) * (E / 6)] ∈ ℝ by typecheck
+  have ne6Big : R[76 * realNat(mul(N0, d)) + 42] ≤ R[realNat(n) * (E / 6)] by linarith
+  have ne6L := realLe.mul_right_of_nonnegative at R[76 * realNat(mul(N0, d)) + 42],
+    R[realNat(n) * (E / 6)], realLog(X) with ne6Big, lNonneg
+  have wPow : R[realRpow(X, R[E / 6]) ^ n] = realExp(R[realNat(n) * (E / 6) * realLog(X)])
+    rw wEq
+    have power := realExp.nat_mul at R[E / 6 * realLog(X)], n
+    have shape : R[realNat(n) * (E / 6 * realLog(X))] = R[realNat(n) * (E / 6) * realLog(X)] by ring
+    rw shape at power
+    symm
+    exact power
+  -- (N₀d)^(2(s+6)) ≤ Wⁿ
+  have kNat : mul(2, mul(o + 1, 22) + 6) ∈ ℕ by typecheck
+  have aExp := realExp.one_add_le at realNat(mul(N0, d))
+  have aLe : realNat(mul(N0, d)) ≤ realExp(realNat(mul(N0, d))) by linarith
+  have aPow := p1g.pow_le_pow_left at realNat(mul(N0, d)), realExp(realNat(mul(N0, d))),
+    mul(2, mul(o + 1, 22) + 6) with aNonneg, aLe
+  rw ← (tkP.realNat_pow at mul(N0, d), mul(2, mul(o + 1, 22) + 6)) at aPow
+  rw ← (realExp.nat_mul at realNat(mul(N0, d)), mul(2, mul(o + 1, 22) + 6)) at aPow
+  have kCast : realNat(mul(2, mul(o + 1, 22) + 6)) = R[2 * (realNat(mul(o + 1, 22)) + 6)]
+    rw (realNat.mul at 2, mul(o + 1, 22) + 6)
+    rw (realNat.add at mul(o + 1, 22), 6)
+    rw realNat.two
+    rw (realNumeral.nat at 6)
+  have kLe : realNat(mul(2, mul(o + 1, 22) + 6)) ≤ R[76 * realLog(X)]
+    rw kCast
+    linarith
+  have kNonneg := realNat.nonnegative at mul(2, mul(o + 1, 22) + 6)
+  have kaLe := realLe.mul_right_of_nonnegative at realNat(mul(2, mul(o + 1, 22) + 6)), R[76 * realLog(X)],
+    realNat(mul(N0, d)) with kLe, aNonneg
+  have alReal : R[realNat(mul(N0, d)) * realLog(X)] ∈ ℝ by typecheck
+  have exponent17 : R[realNat(mul(2, mul(o + 1, 22) + 6)) * realNat(mul(N0, d))] ≤
+      R[realNat(n) * (E / 6) * realLog(X)]
+    have shape1 : R[76 * realLog(X) * realNat(mul(N0, d))] = R[76 * (realNat(mul(N0, d)) * realLog(X))] by ring
+    have shape2 : R[(76 * realNat(mul(N0, d)) + 42) * realLog(X)] =
+        R[76 * (realNat(mul(N0, d)) * realLog(X)) + 42 * realLog(X)] by ring
+    rw shape1 at kaLe
+    rw shape2 at ne6L
+    linarith
+  have mono17 := realExp.monotone with exponent17
+  rw ← wPow at mono17
+  have power17 : realNat(pow(mul(N0, d), mul(2, mul(o + 1, 22) + 6))) ≤ R[realRpow(X, R[E / 6]) ^ n] by linarith
+  -- 2^s ≤ Wⁿ
+  have twoOne : (1:N) ≤ 2 by arith
+  have twoExp := p1g.log_pow_nat at 2, mul(o + 1, 22) with twoOne
+  rw realNat.two at twoExp
+  obtain ⟨log2Low, log2High⟩ := p1g.log_two_bounds
+  have log2Real := realLog.real at R[2]
+  have sLog := realLe.mul_left_of_nonnegative at realLog(R[2]), R[1], realNat(mul(o + 1, 22)) with
+    log2High, sNonneg
+  have unitS : R[realNat(mul(o + 1, 22)) * 1] = realNat(mul(o + 1, 22)) by ring
+  rw unitS at sLog
+  have slReal : R[realNat(mul(o + 1, 22)) * realLog(R[2])] ∈ ℝ by typecheck
+  have exponent18 : R[realNat(mul(o + 1, 22)) * realLog(R[2])] ≤ R[realNat(n) * (E / 6) * realLog(X)]
+    have shape2 : R[(76 * realNat(mul(N0, d)) + 42) * realLog(X)] =
+        R[76 * (realNat(mul(N0, d)) * realLog(X)) + 42 * realLog(X)] by ring
+    rw shape2 at ne6L
+    have alNonneg := p1g.mul_nonneg at realNat(mul(N0, d)), realLog(X) with aNonneg, lNonneg
+    linarith
+  have mono18 := realExp.monotone with exponent18
+  rw ← twoExp at mono18
+  rw ← wPow at mono18
+  -- D₀ ≤ 2^s
+  obtain ⟨ddPoly, pPoly⟩ := p1g.scales.poly at N0, n, mul(o + 1, 22), realLog(X) with sOne, sLe, lOne
+  have dd5 := dom5 with realLog(X), lReal, lL5
+  have oneL : R[1 * realLog(X)] = realLog(X) by ring
+  rw oneL at dd5
+  have sHalf := realLe.mul_left_of_nonnegative at R[1], R[2 * realLog(R[2])], realNat(mul(o + 1, 22))
+    with log2Low, sNonneg
+  have shapeS : R[realNat(mul(o + 1, 22)) * (2 * realLog(R[2]))] =
+      R[2 * (realNat(mul(o + 1, 22)) * realLog(R[2]))] by ring
+  rw [shapeS, unitS] at sHalf
+  have exponentD := p1g.lin_exponent at realLog(X), realNat(mul(o + 1, 22)),
+    R[realNat(mul(o + 1, 22)) * realLog(R[2])] with lNonneg, sGe, sHalf
+  have monoD := realExp.monotone with exponentD
+  rw ← twoExp at monoD
+  have ddReal : R[R[2 * 10368 ^ n * (7776 * realNat(N0) + 2)] * realLog(X) ^ succ(n)] ∈ ℝ by typecheck
+  have ddR := p1g.le_chain3 with ddPoly, dd5, monoD
+  have room0 := p1g.nat_le_of_real_le at mul(mul(pow(mul(324, mul(o + 1, 22)), n), add(mul(N0, pow(3, add(natLog3(mul(o + 1, 22)), 5))), 2)), 2), pow(2, mul(o + 1, 22)) with ddR
+  -- the product of the k step
+  have p6 := dom6 with realLog(X), lReal, lL6
+  have quarterEq : R[3 * E / 4 * realLog(X)] = R[3 * (E * realLog(X)) / 4]
+    have q2 := realDiv.mul_right at R[3 * (E * realLog(X))], R[4] with fourNonzero
+    have q2Real := realDiv.real at R[3 * (E * realLog(X))], R[4]
+    have l1 : R[3 * E / 4 * realLog(X) * 4] = R[3 * E / 4 * 4 * realLog(X)] by ring
+    rw q34 at l1
+    have uReal : R[3 * E / 4 * realLog(X)] ∈ ℝ by typecheck
+    have l2 : R[3 * E * realLog(X)] = R[3 * (E * realLog(X))] by ring
+    rw l2 at l1
+    linarith
+  rw quarterEq at p6
+  have kpReal : R[R[7776 * R[2 * 10368 ^ n * (7776 * realNat(N0) + 2)] * realNat(pow(2, n)) * realNat(n)] * realLog(X) ^ succ(succ(n))] ∈ ℝ by typecheck
+  have pReal : R[realNat(pow(3, add(natLog3(mul(o + 1, 22)), 5))) * realNat(mul(mul(pow(mul(324, mul(o + 1, 22)), n), add(mul(N0, pow(3, add(natLog3(mul(o + 1, 22)), 5))), 2)), 2)) * realNat(pow(2, n)) * realNat(n)] ∈ ℝ by typecheck
+  have product : R[realNat(pow(3, add(natLog3(mul(o + 1, 22)), 5))) * realNat(mul(mul(pow(mul(324, mul(o + 1, 22)), n), add(mul(N0, pow(3, add(natLog3(mul(o + 1, 22)), 5))), 2)), 2)) * realNat(pow(2, n)) *
+      realNat(n)] ≤ realExp(R[3 * (E * realLog(X)) / 4]) by
+    exact p1g.le_chain with pPoly, p6
+  have nOne : (1:N) ≤ n by arith
+  have n256 : R[256] ≤ R[realNat(n) * E] by linarith
+  obtain ⟨k, kN, room22, size23⟩ := p1g.scales.k at N0, n, mul(o + 1, 22), realLog(X), E, R[realRpow(X, R[E / 6]) ^ 6] with
+    nOne, sOne, lNonneg, eNonneg, room0, sLe, n256, product, vEq
+  -- the facts with the large numerals written out
+  rw ← (realNumeral.nat at 1000000000000) at cLeK
+  rw ← (realNumeral.nat at 1000000) at squareK
+  rw ← (realNumeral.nat at 1000000) at millionK
+  rw ← (realNumeral.nat at 1000000) at sixK
+  refine ⟨o, oNat, e, eNat, k, kN, ?_⟩
+  unfold p1gScaleFacts
+  exact ⟨rfl, xPositive, wOne, wAbove, logW, logW6, sLe, cLeK, hundredLe, squareK, millionK, sixK,
+    m1, m2, r1, r2, power17, mono18, windows, last, root, room22, size23⟩
+
+
+-- Section: The thick places
+-- The residue −(M + 1)^e mod N₁ (the source's placeOfInt s (−1) ·
+-- placeOfInt s (M + 1)^e), and the map e ↦ it on a set S of exponents.
+def p1gThickPlace (P : Set, s e : Nat) : Set :=
+  mod(sub(levelN1(P, s), mod(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), levelN1(P, s))), levelN1(P, s))
+
+def p1gThickGraph (P : Set, s : Nat, S : Set) : Set := { (e, p1gThickPlace(P, s, e)) | e ∈ S }
+
+-- M + 1 is prime to N₁ and to 2^(s+1), which divides N₁ = M·2^s.
+theorem p1g.thick.coprime (P : Set, s : Nat)
+  requires parameters : Parameters(P)
+  shows levelN1(P, s) ≠ (0:N) ∧ pow(2, add(s, 1)) ∣ levelN1(P, s) ∧ gcd(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), levelN1(P, s)) = 1 ∧ gcd(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), pow(2, add(s, 1))) = 1 ∧
+    Parameters.N0(P) ∣ mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))) ∧ (1:N) ≤ mul(Parameters.N0(P), pow(3, add(natLog3(s), 5)))
+proof
+  have pCopy := parameters
+  unfold Parameters at pCopy
+  obtain ⟨_, n0Nat, dNat, dvd18480, _⟩ := pCopy
+  have n0Positive := tkP.n0_positive with parameters
+  have two18480 : (2:N) ∣ 18480
+    witness 9240
+    arith
+  have twoN0 := divides.transitive with two18480, dvd18480
+  have mNat : mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))) ∈ ℕ by typecheck
+  have n0M := divides.mul_left_self at Parameters.N0(P), pow(3, add(natLog3(s), 5))
+  have twoM := divides.transitive with twoN0, n0M
+  have threePositive : (0:N) < 3 by arith
+  have p3 := pow.positive at 3, add(natLog3(s), 5) with threePositive
+  have mPositive : (0:N) < mul(Parameters.N0(P), pow(3, add(natLog3(s), 5)))
+    have both := mul.positive_iff at Parameters.N0(P), pow(3, add(natLog3(s), 5))
+    exact both.backward with ⟨n0Positive, p3⟩
+  have mOne : (1:N) ≤ mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))) by arith
+  have consecutive := gcd.consecutive_left at mul(Parameters.N0(P), pow(3, add(natLog3(s), 5)))
+  have gSelf := divides.reflexive at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1)
+  have gTwo := coprime.of_divides at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), 2 with consecutive, gSelf, twoM
+  have gTwoPow := coprime.pow_right at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), 2, s with gTwo
+  have mG := coprime.symmetric at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))) with consecutive
+  have twoPowG := coprime.symmetric at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), pow(2, s) with gTwoPow
+  have gNonzero : add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1) ≠ (0:N) by arith
+  have product := coprime.mul at mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), pow(2, s), add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1) with gNonzero, mG, twoPowG
+  have productG := coprime.symmetric at mul(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), pow(2, s)), add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1) with product
+  have nEq : levelN1(P, s) = mul(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), pow(2, s))
+    unfold levelN1
+    unfold towerDeg
+    ring
+  have qDvd : pow(2, add(s, 1)) ∣ mul(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), pow(2, s))
+    have qEq : pow(2, add(s, 1)) = mul(2, pow(2, s))
+      rw (pow.add_one at 2, s)
+      ring
+    rw qEq
+    have selfDvd := divides.reflexive at pow(2, s)
+    exact divides.mul_mono at 2, mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), pow(2, s), pow(2, s) with twoM, selfDvd
+  have gQ := coprime.of_divides at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), pow(2, s)), add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), pow(2, add(s, 1)) with productG, gSelf, qDvd
+  have nPositive := tkP.levelN1_positive at P, s with parameters
+  have nNonzero : levelN1(P, s) ≠ (0:N) by arith
+  rw ← nEq at productG
+  rw ← nEq at qDvd
+  exact ⟨nNonzero, qDvd, productG, gQ, n0M, mOne⟩
+
+-- The residue σ_e = −(M + 1)^e mod N₁ is a unit residue with
+-- N₁ ∣ σ_e + (M + 1)^e.
+theorem p1g.thick.place (P : Set, s e : Nat)
+  requires parameters : Parameters(P)
+  shows p1gThickPlace(P, s, e) ∈ ℕ ∧ p1gThickPlace(P, s, e) < levelN1(P, s) ∧
+    levelN1(P, s) ∣ add(p1gThickPlace(P, s, e), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e)) ∧ gcd(p1gThickPlace(P, s, e), levelN1(P, s)) = 1
+proof
+  obtain ⟨nNonzero, _, gN, _, _, _⟩ := p1g.thick.coprime at P, s with parameters
+  have pCopy := parameters
+  unfold Parameters at pCopy
+  obtain ⟨_, n0Nat, _⟩ := pCopy
+  have nNat : levelN1(P, s) ∈ ℕ by typecheck
+  have gNat : add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1) ∈ ℕ by typecheck
+  have rNat : mod(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), levelN1(P, s)) ∈ ℕ by typecheck
+  have rLess := mod.less at pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), levelN1(P, s) with nNonzero
+  have rLe : mod(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), levelN1(P, s)) ≤ levelN1(P, s) by arith
+  have dNat : sub(levelN1(P, s), mod(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), levelN1(P, s))) ∈ ℕ by typecheck
+  have placeEq : p1gThickPlace(P, s, e) = mod(sub(levelN1(P, s), mod(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), levelN1(P, s))), levelN1(P, s))
+    unfold p1gThickPlace
+    rfl
+  have placeNat : p1gThickPlace(P, s, e) ∈ ℕ
+    rw placeEq
+    typecheck
+  have placeLess : p1gThickPlace(P, s, e) < levelN1(P, s)
+    rw placeEq
+    exact mod.less at sub(levelN1(P, s), mod(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), levelN1(P, s))), levelN1(P, s) with nNonzero
+  have first := CongruentMod.mod_left at sub(levelN1(P, s), mod(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), levelN1(P, s))), levelN1(P, s)
+  rw ← placeEq at first
+  have second := CongruentMod.mod_left at pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), levelN1(P, s)
+  have secondFlip := CongruentMod.symmetric with second
+  have sum := CongruentMod.add with first, secondFlip
+  have cancel := sub.add_cancel at levelN1(P, s), mod(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), levelN1(P, s)) with rLe
+  rw cancel at sum
+  have selfDvd := divides.reflexive at levelN1(P, s)
+  have selfZero := (CongruentMod.zero_right_iff at levelN1(P, s), levelN1(P, s)).backward with selfDvd
+  have total := CongruentMod.transitive with sum, selfZero
+  have divides := (CongruentMod.zero_right_iff at add(p1gThickPlace(P, s, e), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e)), levelN1(P, s)).forward
+    with total
+  have powCoprime := coprime.pow_left at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), levelN1(P, s), e with gN
+  have coprime : gcd(p1gThickPlace(P, s, e), levelN1(P, s)) = 1
+    apply (gcd.eq_one_iff at p1gThickPlace(P, s, e), levelN1(P, s)).backward
+    intros c cNat cPlace cN
+    have cSum := divides.transitive with cN, divides
+    have cPow := divides.add_cancel_left at c, p1gThickPlace(P, s, e), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e) with cPlace, cSum
+    have cGcd := gcd.greatest at pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), levelN1(P, s), c with cPow, cN
+    rw powCoprime at cGcd
+    exact divides.one_only at c with cNat, cGcd
+  exact ⟨placeNat, placeLess, divides, coprime⟩
+
+-- σ_e ≡ −1 modulo every common divisor q of N₁ and M.
+theorem p1g.thick.minus_one (P : Set, s e q : Nat)
+  requires parameters : Parameters(P)
+  requires qN : q ∣ levelN1(P, s)
+  requires qM : q ∣ mul(Parameters.N0(P), pow(3, add(natLog3(s), 5)))
+  shows CongruentMod(add(p1gThickPlace(P, s, e), 1), (0:N), q)
+proof
+  have pCopy := parameters
+  unfold Parameters at pCopy
+  obtain ⟨_, n0Nat, _⟩ := pCopy
+  obtain ⟨placeNat, _, nDvd, _⟩ := p1g.thick.place at P, s, e with parameters
+  have mNat : mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))) ∈ ℕ by typecheck
+  have mZero := (CongruentMod.zero_right_iff at mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), q).backward with qM
+  have oneRefl := CongruentMod.reflexive at (1:N), q
+  have gOne := CongruentMod.add with mZero, oneRefl
+  have zeroOne : add((0:N), (1:N)) = (1:N) by arith
+  rw zeroOne at gOne
+  have powOne := CongruentMod.pow at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), (1:N), e, q with gOne
+  rw (pow.one_left at e) at powOne
+  have qSum := divides.transitive with qN, nDvd
+  have sumZero := (CongruentMod.zero_right_iff at add(p1gThickPlace(P, s, e), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e)), q).backward
+    with qSum
+  have placeRefl := CongruentMod.reflexive at p1gThickPlace(P, s, e), q
+  have powFlip := CongruentMod.symmetric with powOne
+  have shifted := CongruentMod.add with placeRefl, powFlip
+  exact CongruentMod.transitive with shifted, sumZero
+
+-- σ_e² ≡ (M + 1)^(2e) mod 2^(s+1).
+theorem p1g.thick.square (P : Set, s e : Nat)
+  requires parameters : Parameters(P)
+  shows CongruentMod(mul(p1gThickPlace(P, s, e), p1gThickPlace(P, s, e)), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, e)), pow(2, add(s, 1)))
+proof
+  have pCopy := parameters
+  unfold Parameters at pCopy
+  obtain ⟨_, n0Nat, _⟩ := pCopy
+  obtain ⟨_, qN, _, _, _, _⟩ := p1g.thick.coprime at P, s with parameters
+  obtain ⟨placeNat, _, nDvd, _⟩ := p1g.thick.place at P, s, e with parameters
+  have gNat : add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1) ∈ ℕ by typecheck
+  have powNat : pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e) ∈ ℕ by typecheck
+  have qSum := divides.transitive with qN, nDvd
+  have sumZero := (CongruentMod.zero_right_iff at add(p1gThickPlace(P, s, e), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e)), pow(2, add(s, 1))).backward
+    with qSum
+  have placeRefl := CongruentMod.reflexive at p1gThickPlace(P, s, e), pow(2, add(s, 1))
+  have powRefl := CongruentMod.reflexive at pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), pow(2, add(s, 1))
+  have left := CongruentMod.mul with placeRefl, sumZero
+  have right := CongruentMod.mul with powRefl, sumZero
+  have l2 : mul(p1gThickPlace(P, s, e), add(p1gThickPlace(P, s, e), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e))) =
+      add(mul(p1gThickPlace(P, s, e), p1gThickPlace(P, s, e)), mul(p1gThickPlace(P, s, e), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e)))
+    by ring
+  have r2 : mul(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), add(p1gThickPlace(P, s, e), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e))) =
+      add(mul(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e)), mul(p1gThickPlace(P, s, e), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e))) by ring
+  have z1 : mul(p1gThickPlace(P, s, e), (0:N)) = (0:N) by ring
+  have z2 : mul(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e), (0:N)) = (0:N) by ring
+  rw [l2, z1] at left
+  rw [r2, z2] at right
+  have flip := CongruentMod.symmetric with right
+  have both := CongruentMod.transitive with left, flip
+  have cancelled := CongruentMod.add_right_cancel with both
+  have square := pow.two at pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e)
+  rw ← square at cancelled
+  rw (pow.mul_exponent at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), e, 2) at cancelled
+  have swap : mul(e, 2) = mul(2, e) by ring
+  rw swap at cancelled
+  exact cancelled
+
+-- (M + 1)^(2x) ≡ (M + 1)^(2y) mod 2^(s+1) with x, y < B and
+-- 2B(M + 2) ≤ 2^s forces x = y (two_pow_le_of_pow_eq_one).
+theorem p1g.thick.exp_inj (P : Set, s B x y : Nat)
+  requires parameters : Parameters(P)
+  requires room : mul(mul(B, add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 2)), 2) ≤ pow(2, s)
+  requires xLess : x < B
+  requires yLess : y < B
+  requires congruent : CongruentMod(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, x)), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, y)), pow(2, add(s, 1)))
+  shows x = y
+proof
+  have pCopy := parameters
+  unfold Parameters at pCopy
+  obtain ⟨_, n0Nat, _⟩ := pCopy
+  obtain ⟨_, _, _, gQ, _, mOne⟩ := p1g.thick.coprime at P, s with parameters
+  have mNat : mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))) ∈ ℕ by typecheck
+  have gNat : add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1) ∈ ℕ by typecheck
+  have oneSide : ∀ a ∈ ℕ, ∀ b ∈ ℕ, (a:N) < (b:N) → (b:N) < (B:N) →
+      CongruentMod(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, a)), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, b)), pow(2, add(s, 1))) → ⊥
+    intros a aIn b bIn less bLess cong
+    have aNat : Nat(a) by typecheck
+    have bNat : Nat(b) by typecheck
+    have aLe : a ≤ b by arith
+    have dNat : sub(b, a) ∈ ℕ by typecheck
+    have split := sub.add_cancel_left at b, a with aLe
+    have twoSplit : mul(2, b) = add(mul(2, a), mul(2, sub(b, a)))
+      have twice : mul(2, b) = mul(2, add(a, sub(b, a)))
+        rw split
+      rw twice
+      ring
+    have powSplit := pow.add at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, sub(b, a)), mul(2, a)
+    rw ← twoSplit at powSplit
+    rw powSplit at cong
+    have oneEq : pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, a)) = mul(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, a)), (1:N)) by ring
+    have leftEq := CongruentMod.of_eq at mul(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, a)), (1:N)), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, a)), pow(2, add(s, 1))
+    have congShape : CongruentMod(mul(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, a)), (1:N)),
+        mul(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, a)), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, sub(b, a)))), pow(2, add(s, 1)))
+      rw ← oneEq
+      exact cong
+    have cop := coprime.pow_left at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), pow(2, add(s, 1)), mul(2, a) with gQ
+    have cancelled := CongruentMod.mul_cancel_coprime with cop, congShape
+    have flipped := CongruentMod.symmetric with cancelled
+    have gPositive : (0:N) < add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1) by arith
+    have geOne := pow.ge_one at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, sub(b, a)) with gPositive
+    have distance := CongruentMod.divides_natDist with flipped
+    rw (natDist.of_ge at pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, sub(b, a))), (1:N) with geOne) at distance
+    obtain ⟨t, tNat, tEq⟩ := distance
+    have cancelOne := sub.add_cancel at pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, sub(b, a))), (1:N) with geOne
+    have eqn : pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, sub(b, a))) = add((1:N), mul(pow(2, add(s, 1)), t))
+      rw ← cancelOne
+      rw ← tEq
+      ring
+    have gLarge : 1 < add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1) by arith
+    have dPositive : (0:N) < sub(b, a) by arith
+    have oPositive : 0 < mul(2, sub(b, a)) by arith
+    have bound := p1g.two_pow_le_nat at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, sub(b, a)), s, t with gLarge, oPositive, eqn
+    have dLess : sub(b, a) < B by arith
+    have m2Nonzero : add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 2) ≠ (0:N) by arith
+    have twoNonzero : (2:N) ≠ (0:N) by arith
+    have factorNonzero := mul.nonzero at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 2), 2 with m2Nonzero, twoNonzero
+    have strict := Less.mul_right at sub(b, a), B, mul(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 2), 2) with factorNonzero, dLess
+    have lhs : mul(add(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), 1), mul(2, sub(b, a))) = mul(sub(b, a), mul(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 2), 2)) by ring
+    have rhs : mul(mul(B, add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 2)), 2) = mul(B, mul(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 2), 2)) by ring
+    rw lhs at bound
+    rw rhs at room
+    arith
+  have xIn : x ∈ ℕ by typecheck
+  have yIn : y ∈ ℕ by typecheck
+  obtain less | equal | greater := Less.trichotomy at x, y
+  . exfalso
+    have atX := oneSide with xIn
+    have atY := atX with yIn
+    exact atY with less, yLess, congruent
+  . exact equal
+  . exfalso
+    have flipped := CongruentMod.symmetric with congruent
+    have atY := oneSide with yIn
+    have atX := atY with xIn
+    exact atX with greater, xLess, flipped
+
+-- σ_x^(2m) ≡ (M + 1)^(2xm) mod 2^(s+1).
+theorem p1g.thick.power (P : Set, s x m : Nat)
+  requires parameters : Parameters(P)
+  shows CongruentMod(pow(p1gThickPlace(P, s, x), mul(2, m)), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, mul(x, m))), pow(2, add(s, 1)))
+proof
+  have pCopy := parameters
+  unfold Parameters at pCopy
+  obtain ⟨_, n0Nat, _⟩ := pCopy
+  obtain ⟨placeNat, _⟩ := p1g.thick.place at P, s, x with parameters
+  have gNat : add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1) ∈ ℕ by typecheck
+  have square := p1g.thick.square at P, s, x with parameters
+  have raised := CongruentMod.pow at mul(p1gThickPlace(P, s, x), p1gThickPlace(P, s, x)),
+    pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, x)), m, pow(2, add(s, 1)) with square
+  rw ← (pow.two at p1gThickPlace(P, s, x)) at raised
+  rw (pow.mul_exponent at p1gThickPlace(P, s, x), 2, m) at raised
+  rw (pow.mul_exponent at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, x), m) at raised
+  have shape : mul(mul(2, x), m) = mul(2, mul(x, m)) by ring
+  rw shape at raised
+  exact raised
+
+-- (a^j b^i)² = a^(2j) b^(2i).
+theorem p1g.pow_pair_square (a b i j : Nat)
+  shows pow(mul(pow(a, j), pow(b, i)), 2) = mul(pow(a, mul(2, j)), pow(b, mul(2, i)))
+proof
+  rw (pow.mul_base at pow(a, j), pow(b, i), 2)
+  rw (pow.mul_exponent at a, j, 2)
+  rw (pow.mul_exponent at b, i, 2)
+  have sj : mul(j, 2) = mul(2, j) by ring
+  have si : mul(i, 2) = mul(2, i) by ring
+  rw [sj, si]
+
+-- DataExist.lean, exists_data (exists_three_term_free at φ = placeClass,
+-- c = placeOfInt s (−1), g = placeOfInt s (M + 1), with
+-- two_pow_le_of_pow_eq_one for the order of φ(g)): for
+-- (324s·2^k)ⁿ(M + 2) ≤ 2^s, M = N₀3^c, a set of places ≡ −1 modulo every
+-- common divisor of N₁ and M, free of the relations τʲσⁱ ≡ ρⁱσʲ mod
+-- 2^(s+1) (0 < i < j ≤ 324s) unless τ ≡ σ, with at least
+-- (2^k)ⁿ/(n(2^k)²) elements.
+theorem p1g.thick.exists (P : Set, s n k : Nat)
+  requires parameters : Parameters(P)
+  requires sPositive : 0 < s
+  requires small : mul(mul(pow(mul(mul(324, s), pow(2, k)), n),
+    add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 2)), 2) ≤ pow(2, s)
+  shows ∃ T, T ⊆ places(P, s) ∧
+    (∀ q ∈ ℕ, q ∣ levelN1(P, s) →
+      q ∣ mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))) →
+      ∀ σ ∈ T, CongruentMod(add(σ, 1), (0:N), q)) ∧
+    (∀ i ∈ ℕ, ∀ j ∈ ℕ, 0 < i → i < j → j ≤ mul(324, s) →
+      ∀ σ ∈ T, ∀ τ ∈ T, ∀ ρ ∈ T,
+        CongruentMod(mul(pow(τ, j), pow(σ, i)), mul(pow(ρ, i), pow(σ, j)),
+          pow(2, add(s, 1))) →
+        CongruentMod(τ, σ, pow(2, add(s, 1)))) ∧
+    R[realNat(pow(pow(2, k), n)) / realNat(mul(n, pow(pow(2, k), 2)))] ≤
+      realNat(cardinality(T))
+proof
+  have pCopy := parameters
+  unfold Parameters at pCopy
+  obtain ⟨_, n0Nat, _⟩ := pCopy
+  obtain ⟨_, _, _, gQ, _, mOne⟩ := p1g.thick.coprime at P, s with parameters
+  have mNat : mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))) ∈ ℕ by typecheck
+  have gNat : add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1) ∈ ℕ by typecheck
+  have c324 : (0:N) < 324 by arith
+  have lBoth := mul.positive_iff at 324, s
+  have lPositive : 0 < mul(324, s) := lBoth.backward with ⟨c324, sPositive⟩
+  obtain ⟨S, sSub, sFin, sSize, sProp⟩ := behrend.exists_free_set at n, pow(2, k), mul(324, s)
+    with lPositive
+  have bNat : pow(mul(mul(324, s), pow(2, k)), n) ∈ ℕ by typecheck
+  have room : mul(mul(pow(mul(mul(324, s), pow(2, k)), n), add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 2)), 2) ≤ pow(2, s) by
+    exact small
+  have oneIn : (1:N) ∈ ℕ by typecheck
+  have onePos : (0:N) < (1:N) by arith
+  have sOne : (1:N) ≤ s by arith
+  have scaled := LessEqual.mul_left at 1, s, 324 with sOne
+  have unit : mul(324, (1:N)) = (324:N) by ring
+  rw unit at scaled
+  have twoSmall : (2:N) ≤ (324:N) by arith
+  have twoLe := LessEqual.transitive with twoSmall, scaled
+  have below : ∀ e ∈ S, e < pow(mul(mul(324, s), pow(2, k)), n)
+    intros e he
+    have eNat := sSub with e, he
+    have eN : Nat(e) by typecheck
+    have atE := sProp with e, he
+    have atE2 := atE with e, he
+    have atE3 := atE2 with e, he
+    have atI := atE3 with oneIn
+    have atA := atI with oneIn
+    obtain ⟨first, _, _⟩ := atA with onePos, onePos, twoLe
+    have double : mul((2:N), e) = add(e, e) by ring
+    rw double at first
+    exact Less.of_add_left at e, e, pow(mul(mul(324, s), pow(2, k)), n) with first
+  -- the map e ↦ σ_e on S and its image T
+  have shapeG : ∀ q ∈ p1gThickGraph(P, s, S), ∃ x ∈ S, ∃ y ∈ ℕ, q = (x, y)
+    intros q hq
+    obtain ⟨e, he, qEq⟩ := p1gThickGraph.membership.forward with hq
+    have eNat := sSub with e, he
+    have eN : Nat(e) by typecheck
+    obtain ⟨placeNat, _⟩ := p1g.thick.place at P, s, e with parameters
+    rw ← qEq
+    exact ⟨e, he, p1gThickPlace(P, s, e), placeNat, rfl⟩
+  have functionalG : ∀ a, ∀ b, ∀ c, (a, b) ∈ p1gThickGraph(P, s, S) →
+      (a, c) ∈ p1gThickGraph(P, s, S) → b = c
+    intros a b c hb hc
+    obtain ⟨x, _, bEq⟩ := p1gThickGraph.membership.forward with hb
+    obtain ⟨y, _, cEq⟩ := p1gThickGraph.membership.forward with hc
+    obtain ⟨xa, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ya, cc⟩ := orderedPair.injective with cEq
+    rw [← bb, ← cc, xa, ya]
+  have totalG : ∀ x ∈ S, ∃ y ∈ ℕ, (x, y) ∈ p1gThickGraph(P, s, S)
+    intros x hx
+    have xNat := sSub with x, hx
+    have xN : Nat(x) by typecheck
+    obtain ⟨placeNat, _⟩ := p1g.thick.place at P, s, x with parameters
+    have edge : (x, p1gThickPlace(P, s, x)) ∈ p1gThickGraph(P, s, S) :=
+      p1gThickGraph.membership.backward with ⟨x, hx, rfl⟩
+    exact ⟨p1gThickPlace(P, s, x), placeNat, edge⟩
+  have fn := FunctionBetween.of_graph with shapeG, functionalG, totalG
+  have value : ∀ x ∈ S, p1gThickGraph(P, s, S)(x) = p1gThickPlace(P, s, x)
+    intros x hx
+    have edge : (x, p1gThickPlace(P, s, x)) ∈ p1gThickGraph(P, s, S) :=
+      p1gThickGraph.membership.backward with ⟨x, hx, rfl⟩
+    exact FunctionBetween.apply_value with fn, hx, edge
+  -- equal residues have equal exponents
+  have sameExp : ∀ x ∈ S, ∀ y ∈ S, p1gThickPlace(P, s, x) = p1gThickPlace(P, s, y) → x = y
+    intros x hx y hy same
+    have xNat := sSub with x, hx
+    have yNat := sSub with y, hy
+    have xN : Nat(x) by typecheck
+    have yN : Nat(y) by typecheck
+    have sqX := p1g.thick.square at P, s, x with parameters
+    have sqY := p1g.thick.square at P, s, y with parameters
+    rw same at sqX
+    have flip := CongruentMod.symmetric with sqX
+    have both := CongruentMod.transitive with flip, sqY
+    have xLess := below with x, hx
+    have yLess := below with y, hy
+    exact p1g.thick.exp_inj at P, s, pow(mul(mul(324, s), pow(2, k)), n), x, y with parameters,
+      room, xLess, yLess, both
+  have injective : InjectiveBetween(p1gThickGraph(P, s, S), S, ℕ)
+    unfold InjectiveBetween
+    refine ⟨fn, ?_⟩
+    intros x hx y hy z hz rx ry
+    have vx := FunctionBetween.apply_value with fn, hx, rx
+    have vy := FunctionBetween.apply_value with fn, hy, ry
+    rw (value with x, hx) at vx
+    rw (value with y, hy) at vy
+    have same : p1gThickPlace(P, s, x) = p1gThickPlace(P, s, y)
+      rw [vx, vy]
+    exact sameExp with x, hx, y, hy, same
+  have equipotent := Equipotent.image with injective
+  unfold Equipotent at equipotent
+  obtain ⟨h, bijective⟩ := equipotent
+  have card := cardinality.bijective with sFin, bijective
+  -- the members of T are residues σ_e
+  have members : ∀ y ∈ functionImage(p1gThickGraph(P, s, S), S, ℕ),
+      ∃ e ∈ S, y = p1gThickPlace(P, s, e)
+    intros y hy
+    obtain ⟨_, e, he, yEq⟩ := functionImage.membership.forward with hy
+    rw (value with e, he) at yEq
+    exact ⟨e, he, yEq⟩
+  refine ⟨functionImage(p1gThickGraph(P, s, S), S, ℕ), ?_, ?_, ?_, ?_⟩
+  . intros y hy
+    obtain ⟨e, he, yEq⟩ := members with y, hy
+    have eNat := sSub with e, he
+    have eN : Nat(e) by typecheck
+    obtain ⟨placeNat, placeLess, _, coprime⟩ := p1g.thick.place at P, s, e with parameters
+    rw yEq
+    unfold places
+    apply unitResidues.membership.backward
+    exact ⟨placeNat, placeLess, coprime⟩
+  . intros q qIn qN qM σ hσ
+    obtain ⟨e, he, σEq⟩ := members with σ, hσ
+    have eNat := sSub with e, he
+    have eN : Nat(e) by typecheck
+    rw σEq
+    exact p1g.thick.minus_one at P, s, e, q with parameters, qN, qM
+  . intros i iIn j jIn iPos ij jLe σ hσ τ hτ ρ hρ cong
+    obtain ⟨u, hu, σEq⟩ := members with σ, hσ
+    obtain ⟨v, hv, τEq⟩ := members with τ, hτ
+    obtain ⟨w, hw, ρEq⟩ := members with ρ, hρ
+    have uNat := sSub with u, hu
+    have vNat := sSub with v, hv
+    have wNat := sSub with w, hw
+    have uN : Nat(u) by typecheck
+    have vN : Nat(v) by typecheck
+    have wN : Nat(w) by typecheck
+    have iN : Nat(i) by typecheck
+    have jN : Nat(j) by typecheck
+    rw [σEq, τEq, ρEq] at cong
+    rw [σEq, τEq]
+    have iLe : i ≤ j by arith
+    have aNat : sub(j, i) ∈ ℕ by typecheck
+    have jSplit := sub.add_cancel_left at j, i with iLe
+    -- square both sides
+    have squared := CongruentMod.pow at mul(pow(p1gThickPlace(P, s, v), j), pow(p1gThickPlace(P, s, u), i)), mul(pow(p1gThickPlace(P, s, w), i), pow(p1gThickPlace(P, s, u), j)),
+      2, pow(2, add(s, 1)) with cong
+    rw (p1g.pow_pair_square at p1gThickPlace(P, s, v), p1gThickPlace(P, s, u), i, j) at squared
+    rw (p1g.pow_pair_square at p1gThickPlace(P, s, w), p1gThickPlace(P, s, u), j, i) at squared
+    have pv := p1g.thick.power at P, s, v, j with parameters
+    have pu1 := p1g.thick.power at P, s, u, i with parameters
+    have pw := p1g.thick.power at P, s, w, i with parameters
+    have pu2 := p1g.thick.power at P, s, u, j with parameters
+    have left := CongruentMod.mul with pv, pu1
+    have right := CongruentMod.mul with pw, pu2
+    have leftFlip := CongruentMod.symmetric with left
+    have middle := CongruentMod.transitive with squared, right
+    have chain := CongruentMod.transitive with leftFlip, middle
+    -- the exponents as Behrend's (i + a)v and iw + au, a = j − i
+    have e1 : mul(v, j) = mul(add(i, sub(j, i)), v)
+      rw jSplit
+      ring
+    have e3 : mul(u, j) = add(mul(u, i), mul(sub(j, i), u))
+      have t : add(mul(u, i), mul(sub(j, i), u)) = mul(u, add(i, sub(j, i))) by ring
+      rw t
+      rw jSplit
+    rw e1 at chain
+    rw e3 at chain
+    have split2 : mul(2, add(mul(u, i), mul(sub(j, i), u))) =
+        add(mul(2, mul(u, i)), mul(2, mul(sub(j, i), u))) by ring
+    rw split2 at chain
+    rw (pow.add at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, mul(sub(j, i), u)), mul(2, mul(u, i))) at chain
+    have yShape : add(mul(2, mul(w, i)), mul(2, mul(sub(j, i), u))) =
+        mul(2, add(mul(i, w), mul(sub(j, i), u))) by ring
+    have combine := pow.add at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, mul(sub(j, i), u)), mul(2, mul(w, i))
+    rw yShape at combine
+    have lhsShape : mul(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, mul(add(i, sub(j, i)), v))), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, mul(u, i)))) =
+        mul(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, mul(u, i))), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, mul(add(i, sub(j, i)), v)))) by ring
+    have rhsShape : mul(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, mul(w, i))),
+        mul(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, mul(u, i))), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, mul(sub(j, i), u))))) =
+        mul(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, mul(u, i))),
+          mul(pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, mul(w, i))), pow(add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), mul(2, mul(sub(j, i), u))))) by ring
+    rw [lhsShape, rhsShape] at chain
+    rw ← combine at chain
+    have cop := coprime.pow_left at add(mul(Parameters.N0(P), pow(3, add(natLog3(s), 5))), 1), pow(2, add(s, 1)), mul(2, mul(u, i)) with gQ
+    have cancelled := CongruentMod.mul_cancel_coprime with cop, chain
+    -- Behrend's property
+    have aPos : (0:N) < sub(j, i) by arith
+    have sumLe : add(i, sub(j, i)) ≤ mul(324, s)
+      rw jSplit
+      exact jLe
+    have atU := sProp with u, hu
+    have atV := atU with v, hv
+    have atW := atV with w, hw
+    have atI := atW with iIn
+    have atA := atI with aNat
+    obtain ⟨xLess, yLess, implies⟩ := atA with iPos, aPos, sumLe
+    have same := p1g.thick.exp_inj at P, s, pow(mul(mul(324, s), pow(2, k)), n),
+      mul(add(i, sub(j, i)), v), add(mul(i, w), mul(sub(j, i), u)) with parameters, room, xLess,
+      yLess, cancelled
+    have vu := implies with same
+    rw vu
+    exact CongruentMod.reflexive at p1gThickPlace(P, s, u), pow(2, add(s, 1))
+  . rw ← card
+    exact sSize
+
+-- Section: The primes
+-- One of the primes g of the data at s and log b = B (DataPrime with the
+-- fields s and log b read off).
+predicate p1gPrimeAt (P : Set, s : Nat, B : Real, g : Nat) :=
+  Prime(g) ∧ CongruentMod(g, (1:N), mul(levelN1(P, s), Parameters.d(P))) ∧
+  pow(levelMomega(P, s), 2) ∣ sub(g, (1:N)) ∧
+  realExp(B) ^ 10 ≤ R[realNat(g)] ∧ R[realNat(g)] ≤ realExp(B) ^ 11
+
+-- The window [U, U + V] for primes ≡ 1 mod M^k, its start 10W⁶ + 2iW at
+-- index i, and a choice of one prime in each window i ≤ h (the source's
+-- choose over Fin (classNumber K + 1)).
+def p1gWindowStart (W : Real, i : Nat) : Real := R[10 * W ^ 6 + 2 * realNat(i) * W]
+
+def p1gWindowPrimes (M k : Nat, U V : Real) : Set :=
+  { p ∈ ℕ | Prime(p) ∧ CongruentMod(p, (1:N), pow(M, k)) ∧
+    U ≤ realLog(realNat(p)) ∧ realLog(realNat(p)) ≤ R[U + V] }
+
+def p1gPrimeFamily (M k : Nat, W : Real, h : Nat) : Set :=
+  { (i, choose(p1gWindowPrimes(M, k, p1gWindowStart(W, i), W))) | i ∈ succ(h) }
+
+-- DataExist.lean, exists_data (the primes p_i ≡ 1 mod M_ω² with log p_i in
+-- [10W⁶ + 2iW, 10W⁶ + 2iW + W] for i ≤ h, then exists_mul_principal): two
+-- distinct such primes g₀, g₁ with log b = W⁶ and π_G of norm g₀g₁.
+theorem p1g.primes.exists (P : Set, W W0 : Real, s h n : Nat)
+  requires parameters : Parameters(P)
+  requires pigeon : ∀ p ∈ functionSpace(succ(h), ℕ),
+    (∀ i ∈ succ(h), Prime(p(i)) ∧ CongruentMod(p(i), (1:N), Parameters.d(P))) →
+    ∃ i ∈ succ(h), ∃ j ∈ succ(h), i ≠ j ∧ ∃ A ∈ ℤ, ∃ B ∈ ℤ,
+      R[4 * (realInt(A) ^ 2 + realInt(A) * realInt(B)) +
+        realNat(add(Parameters.d(P), 1)) * realInt(B) ^ 2] = R[4 * realNat(mul(p(i), p(j)))]
+  requires primes : ∀ V ∈ ℝ, W0 ≤ V → ∀ k ∈ ℕ, (1:N) < k →
+    realNat(pow(mul(Parameters.N0(P), Parameters.d(P)), k)) ≤ R[V ^ n] →
+    ∀ U ∈ ℝ, V ≤ U → U ≤ R[V ^ n] →
+    ∃ p ∈ ℕ, Prime(p) ∧ CongruentMod(p, 1, pow(mul(Parameters.N0(P), Parameters.d(P)), k)) ∧
+      U ≤ realLog(realNat(p)) ∧ realLog(realNat(p)) ≤ R[U + V]
+  requires one : (1:R) ≤ W
+  requires above : W0 ≤ W
+  requires power : realNat(pow(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6))) ≤ R[W ^ n]
+  requires windows : R[10 * W ^ 6 + 2 * realNat(h) * W] ≤ R[W ^ n]
+  requires last : R[10 * W ^ 6 + 2 * realNat(h) * W + W] ≤ R[11 * W ^ 6]
+  shows ∃ g0 ∈ ℕ, ∃ g1 ∈ ℕ, ∃ A ∈ ℤ, ∃ B ∈ ℤ,
+    p1gPrimeAt(P, s, R[W ^ 6], g0) ∧ p1gPrimeAt(P, s, R[W ^ 6], g1) ∧ g0 ≠ g1 ∧
+    R[4 * (realInt(A) ^ 2 + realInt(A) * realInt(B)) +
+      realNat(add(Parameters.d(P), 1)) * realInt(B) ^ 2] = R[4 * realNat(mul(g0, g1))]
+proof
+  have pCopy := parameters
+  unfold Parameters at pCopy
+  obtain ⟨_, n0Nat, dNat, _⟩ := pCopy
+  have power6 : W ≤ R[W ^ 6] by
+    exact p1g.le_pow_succ at W, (5:N) with one
+  have wReal : W ∈ ℝ by typecheck
+  have w6Real : R[W ^ 6] ∈ ℝ by typecheck
+  have wNonneg : (0:R) ≤ W by linarith
+  have sNat : s + 6 ∈ ℕ by typecheck
+  have kBig : (1:N) < mul(2, s + 6) by arith
+  have kNat : mul(2, s + 6) ∈ ℕ by typecheck
+  have mNat : mul(Parameters.N0(P), Parameters.d(P)) ∈ ℕ by typecheck
+  have hReal := realNat.real at h
+  -- the window of index i ≤ h has a prime
+  have bounds : ∀ i ∈ succ(h), W ≤ p1gWindowStart(W, i) ∧
+      p1gWindowStart(W, i) ≤ R[W ^ n] ∧
+      R[p1gWindowStart(W, i) + W] ≤ R[11 * W ^ 6] ∧ R[10 * W ^ 6] ≤ p1gWindowStart(W, i)
+    intros i hi
+    have iNat := natural.member at succ(h) with hi
+    have iLess := Less.of_membership at i, succ(h)
+    have iBelow := iLess with hi
+    have iLe : i ≤ h by arith
+    have iLeR := realNat.le_of_natural_le with iLe
+    have iNonneg := realNat.nonnegative at i
+    have iReal := realNat.real at i
+    have prodLe := realLe.mul_right_of_nonnegative at realNat(i), realNat(h), W with iLeR, wNonneg
+    have prodNonneg := realLe.mul_right_of_nonnegative at (0:R), realNat(i), W with iNonneg,
+      wNonneg
+    have zeroMul : R[0 * W] = (0:R) by ring
+    rw zeroMul at prodNonneg
+    have startEq : p1gWindowStart(W, i) = R[10 * W ^ 6 + 2 * realNat(i) * W] by
+      unfold p1gWindowStart
+      rfl
+    rw startEq
+    have shape1 : R[2 * realNat(i) * W] = R[2 * (realNat(i) * W)] by ring
+    have shape2 : R[2 * realNat(h) * W] = R[2 * (realNat(h) * W)] by ring
+    rw shape1
+    rw shape2 at windows
+    rw shape2 at last
+    refine ⟨?_, ?_, ?_, ?_⟩
+    . linarith
+    . linarith
+    . linarith
+    . linarith
+  have nonempty : ∀ i ∈ succ(h), Nonempty(p1gWindowPrimes(mul(Parameters.N0(P), Parameters.d(P)),
+      mul(2, s + 6), p1gWindowStart(W, i), W))
+    intros i hi
+    have iNat := natural.member at succ(h) with hi
+    obtain ⟨wStart, startTop, _, _⟩ := bounds with i, hi
+    have startReal : p1gWindowStart(W, i) ∈ ℝ by
+      unfold p1gWindowStart
+      typecheck
+    obtain ⟨p, pNat, prime, congruent, lower, upper⟩ := primes with W, wReal, above,
+      mul(2, s + 6), kNat, kBig, power, p1gWindowStart(W, i), startReal, wStart, startTop
+    unfold Nonempty
+    witness p
+    apply p1gWindowPrimes.membership.backward
+    exact ⟨pNat, prime, congruent, lower, upper⟩
+  -- the family p_i
+  have picks : ∀ i ∈ succ(h), choose(p1gWindowPrimes(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), p1gWindowStart(W, i), W)) ∈ p1gWindowPrimes(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), p1gWindowStart(W, i), W)
+    intros i hi
+    have ne := nonempty with i, hi
+    exact choose.member with ne
+  have shapeF : ∀ q ∈ p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h), ∃ x ∈ succ(h), ∃ y ∈ ℕ, q = (x, y)
+    intros q hq
+    obtain ⟨i, hi, qEq⟩ := p1gPrimeFamily.membership.forward with hq
+    have picked := picks with i, hi
+    obtain ⟨yNat, _⟩ := p1gWindowPrimes.membership.forward with picked
+    rw ← qEq
+    exact ⟨i, hi, choose(p1gWindowPrimes(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), p1gWindowStart(W, i), W)), yNat, rfl⟩
+  have functionalF : ∀ a, ∀ b, ∀ c, (a, b) ∈ p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h) → (a, c) ∈ p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h) → b = c
+    intros a b c hb hc
+    obtain ⟨x, _, bEq⟩ := p1gPrimeFamily.membership.forward with hb
+    obtain ⟨y, _, cEq⟩ := p1gPrimeFamily.membership.forward with hc
+    obtain ⟨xa, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ya, cc⟩ := orderedPair.injective with cEq
+    rw [← bb, ← cc, xa, ya]
+  have totalF : ∀ x ∈ succ(h), ∃ y ∈ ℕ, (x, y) ∈ p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)
+    intros x hx
+    have picked := picks with x, hx
+    obtain ⟨yNat, _⟩ := p1gWindowPrimes.membership.forward with picked
+    have edge : (x, choose(p1gWindowPrimes(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), p1gWindowStart(W, x), W))) ∈ p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h) :=
+      p1gPrimeFamily.membership.backward with ⟨x, hx, rfl⟩
+    exact ⟨choose(p1gWindowPrimes(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), p1gWindowStart(W, x), W)), yNat, edge⟩
+  have fn := FunctionBetween.of_graph with shapeF, functionalF, totalF
+  have space := functionSpace.mem_iff.backward at p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h), succ(h), ℕ with fn
+  have valueF : ∀ i ∈ succ(h), p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(i) ∈ p1gWindowPrimes(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), p1gWindowStart(W, i), W)
+    intros i hi
+    have edge : (i, choose(p1gWindowPrimes(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), p1gWindowStart(W, i), W))) ∈ p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h) :=
+      p1gPrimeFamily.membership.backward with ⟨i, hi, rfl⟩
+    have value := FunctionBetween.apply_value with fn, hi, edge
+    rw value
+    exact picks with i, hi
+  -- the pigeonhole
+  have dDvdM := divides.mul_right_self at Parameters.d(P), Parameters.N0(P)
+  have kOne : (1:N) ≤ mul(2, s + 6) by arith
+  have mDvdPow := divides.pow_of_le at mul(Parameters.N0(P), Parameters.d(P)), 1, mul(2, s + 6)
+    with kOne
+  rw (pow.one_right at mul(Parameters.N0(P), Parameters.d(P))) at mDvdPow
+  have dDvdPow := divides.transitive with dDvdM, mDvdPow
+  have hyp : ∀ i ∈ succ(h), Prime(p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(i)) ∧ CongruentMod(p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(i), (1:N), Parameters.d(P))
+    intros i hi
+    have member := valueF with i, hi
+    obtain ⟨_, prime, congruent, _⟩ := p1gWindowPrimes.membership.forward with member
+    have reduced := CongruentMod.divides_modulus with dDvdPow, congruent
+    exact ⟨prime, reduced⟩
+  obtain ⟨i, hi, j, hj, ne, A, AInt, B, BInt, norm⟩ := pigeon with p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h), space, hyp
+  -- each p_i is a prime of the data
+  have levelDvd := tkC2.levelN1_d_dvd_momega at P, s with parameters
+  have momegaNat : levelMomega(P, s) ∈ ℕ by typecheck
+  have momegaSq : levelMomega(P, s) ∣ pow(levelMomega(P, s), 2)
+    rw (pow.two at levelMomega(P, s))
+    exact divides.mul_left_self at levelMomega(P, s), levelMomega(P, s)
+  rw (p1g.momega_sq at P, s with parameters) at momegaSq
+  have nDvd := divides.transitive with levelDvd, momegaSq
+  have w6Positive : (0:R) < R[W ^ 6] by linarith
+  have atAll : ∀ q ∈ succ(h), p1gPrimeAt(P, s, R[W ^ 6], p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(q))
+    intros q hq
+    have qNat := natural.member at succ(h) with hq
+    have member := valueF with q, hq
+    obtain ⟨gNat, prime, congruent, lower, upper⟩ := p1gWindowPrimes.membership.forward with
+      member
+    obtain ⟨_, _, last1, ten1⟩ := bounds with q, hq
+    have startReal : p1gWindowStart(W, q) ∈ ℝ by
+      unfold p1gWindowStart
+      typecheck
+    have gTwo := Prime.two_le with prime
+    have gOne : (1:N) ≤ p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(q) by arith
+    have gNonzero : p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(q) ≠ (0:N) by arith
+    have gPositive := realNat.positive at p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(q) with gNonzero
+    have gExp := realLog.exp at realNat(p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(q)) with gPositive
+    have logReal := realLog.real at realNat(p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(q))
+    have tenLe : R[10 * W ^ 6] ≤ realLog(realNat(p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(q))) by linarith
+    have elevenLe : realLog(realNat(p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(q))) ≤ R[11 * W ^ 6] by linarith
+    have lowExp := realExp.monotone with tenLe
+    have highExp := realExp.monotone with elevenLe
+    rw gExp at lowExp
+    rw gExp at highExp
+    have ten := realExp.nat_mul at R[W ^ 6], 10
+    have eleven := realExp.nat_mul at R[W ^ 6], 11
+    rw ← (realNumeral.nat at 10) at ten
+    rw ← (realNumeral.nat at 11) at eleven
+    rw ten at lowExp
+    rw eleven at highExp
+    have reduced := CongruentMod.divides_modulus with nDvd, congruent
+    have distance := CongruentMod.divides_natDist with congruent
+    rw (natDist.of_ge at p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(q), 1 with gOne) at distance
+    rw ← (p1g.momega_sq at P, s with parameters) at distance
+    unfold p1gPrimeAt
+    exact ⟨prime, reduced, distance, lowExp, highExp⟩
+  -- distinct indices give distinct primes
+  have iNat := natural.member at succ(h) with hi
+  have jNat := natural.member at succ(h) with hj
+  have apart : ∀ a ∈ succ(h), ∀ b ∈ succ(h), (a:N) < (b:N) → p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(a) ≠ p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(b)
+    intros a ha b hb less same
+    have aN := natural.member at succ(h) with ha
+    have bN := natural.member at succ(h) with hb
+    have memberA := valueF with a, ha
+    have memberB := valueF with b, hb
+    obtain ⟨_, _, _, _, upperA⟩ := p1gWindowPrimes.membership.forward with memberA
+    obtain ⟨_, _, _, lowerB, _⟩ := p1gWindowPrimes.membership.forward with memberB
+    rw same at upperA
+    have step : add(a, 1) ≤ b by arith
+    have stepR := realNat.le_of_natural_le with step
+    rw (realNat.add at a, 1) at stepR
+    rw realNat.one at stepR
+    have aReal := realNat.real at a
+    have bReal := realNat.real at b
+    have prod := realLe.mul_right_of_nonnegative at R[realNat(a) + 1], realNat(b), W with stepR,
+      wNonneg
+    have expand : R[(realNat(a) + 1) * W] = R[realNat(a) * W + W] by ring
+    rw expand at prod
+    have startA : p1gWindowStart(W, a) = R[10 * W ^ 6 + 2 * (realNat(a) * W)] by
+      unfold p1gWindowStart
+      ring
+    have startB : p1gWindowStart(W, b) = R[10 * W ^ 6 + 2 * (realNat(b) * W)] by
+      unfold p1gWindowStart
+      ring
+    rw startA at upperA
+    rw startB at lowerB
+    have logReal := realLog.real at realNat(p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(b))
+    linarith
+  have distinct : p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(i) ≠ p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(j)
+    obtain less | equal | greater := Less.trichotomy at i, j
+    . exact apart with i, hi, j, hj, less
+    . exfalso
+      exact ne with equal
+    . intro same
+      symm at same
+      exact apart with j, hj, i, hi, greater, same
+  have gi := atAll with i, hi
+  have gj := atAll with j, hj
+  have memberI := valueF with i, hi
+  have memberJ := valueF with j, hj
+  obtain ⟨giNat, _⟩ := p1gWindowPrimes.membership.forward with memberI
+  obtain ⟨gjNat, _⟩ := p1gWindowPrimes.membership.forward with memberJ
+  exact ⟨p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(i), giNat, p1gPrimeFamily(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6), W, h)(j), gjNat, A, AInt, B, BInt, gi, gj, distinct, norm⟩
+
+-- DataExist.lean, exists_data (Data.exists_prime_window from
+-- exists_prime_modEq_one_log_mem at W): for 100 W⁶ ≤ U ≤ 2^s some prime
+-- p ≡ 1 mod M_ω² has U ≤ log p ≤ U + √(W⁶).
+theorem p1g.window (P : Set, W W0 : Real, s n : Nat)
+  requires parameters : Parameters(P)
+  requires primes : ∀ V ∈ ℝ, W0 ≤ V → ∀ k ∈ ℕ, (1:N) < k →
+    realNat(pow(mul(Parameters.N0(P), Parameters.d(P)), k)) ≤ R[V ^ n] →
+    ∀ U ∈ ℝ, V ≤ U → U ≤ R[V ^ n] →
+    ∃ p ∈ ℕ, Prime(p) ∧ CongruentMod(p, 1, pow(mul(Parameters.N0(P), Parameters.d(P)), k)) ∧
+      U ≤ realLog(realNat(p)) ∧ realLog(realNat(p)) ≤ R[U + V]
+  requires one : (1:R) ≤ W
+  requires above : W0 ≤ W
+  requires power : realNat(pow(mul(Parameters.N0(P), Parameters.d(P)), mul(2, s + 6))) ≤ R[W ^ n]
+  requires twoPow : realNat(pow(2, s)) ≤ R[W ^ n]
+  requires root : realSqrt(R[W ^ 6]) = R[W ^ 3]
+  shows ∀ U ∈ ℝ, R[100 * R[W ^ 6]] ≤ U → U ≤ R[realNat(pow(2, s))] →
+    ∃ p ∈ ℕ, Prime(p) ∧ CongruentMod(p, (1:N), pow(levelMomega(P, s), 2)) ∧
+      U ≤ realLog(realNat(p)) ∧
+      realLog(realNat(p)) ≤ R[U + realSqrt(R[W ^ 6])]
+proof
+  intros U UReal low high
+  have power6 : W ≤ R[W ^ 6] by
+    exact p1g.le_pow_succ at W, (5:N) with one
+  have power3 : W ≤ R[W ^ 3] by
+    exact p1g.le_pow_succ at W, (2:N) with one
+  have w6Real : R[W ^ 6] ∈ ℝ by typecheck
+  have wU : W ≤ U by linarith
+  have uTop : U ≤ R[W ^ n] by linarith
+  have sNat : s + 6 ∈ ℕ by typecheck
+  have kBig : (1:N) < mul(2, s + 6) by arith
+  have kNat : mul(2, s + 6) ∈ ℕ by typecheck
+  have wReal : W ∈ ℝ by typecheck
+  obtain ⟨p, pNat, prime, congruent, lower, upper⟩ := primes with W, wReal, above,
+    mul(2, s + 6), kNat, kBig, power, U, UReal, wU, uTop
+  refine ⟨p, pNat, prime, ?_, lower, ?_⟩
+  . rw (p1g.momega_sq at P, s with parameters)
+    exact congruent
+  . rw root
+    linarith
+
+-- Section: The data
+-- DataExist.lean, exists_data: for 0 < ε < 1/100, every large x has
+-- admissible data D at x.
+theorem p1g.exists_data_at (P : Set, E : Real)
+  requires parameters : Parameters(P)
+  requires positive : (0:R) < R[E / 6]
+  requires small : E < R[1 / 100]
+  shows ∃ X0 ∈ ℝ, ∀ X ∈ ℝ, X0 ≤ X → ∃ D, Data(P, D) ∧ dataX(D) = X ∧
+    D.logX1 = realRpow(X, R[E / 6]) ∧
+    R[(1000000 * realLog(X)) ^ 2] ≤ (D.logX1:R) ∧
+    realLog(D.logB) = R[E * realLog(X)] ∧
+    R[realNat(towerDeg(D.s)) / D.logB] ≤ R[realNat(cardinality(D.thick))]
+proof
+  have pCopy := parameters
+  unfold Parameters at pCopy
+  obtain ⟨_, n0Nat, dNat, dvd18480, dPrime, _⟩ := pCopy
+  obtain ⟨Z, period⟩ := PeriodChoiceOf.exists with parameters
+  obtain ⟨C, jet⟩ := JetConjugateBound.exists with period
+  have jetCopy := jet
+  unfold JetConjugateBound at jetCopy
+  obtain ⟨cNat, _⟩ := jetCopy
+  have seven := Parameters.prime_seven_mod_eight with parameters
+  unfold PrimeSevenModEight at seven
+  obtain ⟨_, residue⟩ := seven
+  obtain ⟨h, hNat, pigeon⟩ := quadNorm.exists_mul_principal at Parameters.d(P) with dPrime,
+    residue
+  have cReal : paramC(P, C) ∈ ℝ by
+    unfold paramC
+    typecheck
+  obtain ⟨n, nNat, scalesN⟩ := p1g.scales at E, paramC(P, C), Parameters.N0(P),
+    Parameters.d(P), h with positive, small
+  -- the prime windows at M = N₀d
+  have n0Positive := tkP.n0_positive with parameters
+  have dTwo := Prime.two_le with dPrime
+  have mdPositive : (1:N) ≤ mul(Parameters.N0(P), Parameters.d(P))
+    have productPositive := mul.positive_iff at Parameters.N0(P), Parameters.d(P)
+    have dPositive : (0:N) < Parameters.d(P) by arith
+    have both := productPositive.backward with ⟨n0Positive, dPositive⟩
+    arith
+  have four18480 : (4:N) ∣ 18480
+    witness 4620
+    arith
+  have fourN0 := divides.transitive with four18480, dvd18480
+  have n0Md := divides.mul_left_self at Parameters.N0(P), Parameters.d(P)
+  have fourMd := divides.transitive with fourN0, n0Md
+  obtain ⟨W0, W0Real, primes⟩ := prime.exists_modEq_one_log_mem at
+    mul(Parameters.N0(P), Parameters.d(P)), n with mdPositive, fourMd
+  obtain ⟨X0, X0Real, scalesX⟩ := scalesN with W0, W0Real
+  refine ⟨X0, X0Real, ?_⟩
+  intros X XReal big
+  obtain ⟨o, oNat, e, eNat, k, kNat, facts⟩ := scalesX with X, XReal, big
+  obtain ⟨_, xPositive, wOne, wAbove, logW, logW6, sLe, cLe, hundredLe, squareLe,
+    millionLe, sixLe, m1, m2, r1, r2, power, twoPow, windows, last, root, room,
+    sizeLe⟩ := facts
+  have wReal : realRpow(X, R[E / 6]) ∈ ℝ by typecheck
+  have sNat : mul(o + 1, 22) ∈ ℕ by typecheck
+  have sPositive : 0 < mul(o + 1, 22) by arith
+  -- the thick places, the primes and the windows
+  obtain ⟨T, tSub, tCong, tFree, tSize⟩ := p1g.thick.exists at P, mul(o + 1, 22), n, k with
+    parameters, sPositive, room
+  obtain ⟨g0, g0Nat, g1, g1Nat, A, AInt, B, BInt, g0At, g1At, gNe, norm⟩ :=
+    p1g.primes.exists at P, realRpow(X, R[E / 6]), W0, mul(o + 1, 22), h, n with parameters, pigeon,
+    primes, wOne, wAbove, power, windows, last
+  have window := p1g.window at P, realRpow(X, R[E / 6]), W0, mul(o + 1, 22), n with parameters, primes, wOne,
+    wAbove, power, twoPow, root
+  -- the record
+  have mNat : pow(2, o + 1) ∈ ℕ by typecheck
+  have rNat : pow(3, e + 1) ∈ ℕ by typecheck
+  have w6Real : R[realRpow(X, R[E / 6]) ^ 6] ∈ ℝ by typecheck
+  have logXReal := realLog.real at X
+  have e_logX : DataRecord.logX(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) = realLog(X) by
+    rw DataRecord.mk.logX
+  have e_logB : DataRecord.logB(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) = R[realRpow(X, R[E / 6]) ^ 6] by
+    rw DataRecord.mk.logB
+  have e_logX1 : DataRecord.logX1(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) = realRpow(X, R[E / 6]) by
+    rw DataRecord.mk.logX1
+  have e_s : DataRecord.s(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) = mul(o + 1, 22) by
+    rw DataRecord.mk.s
+  have e_m : DataRecord.m(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) = pow(2, o + 1) by
+    rw DataRecord.mk.m
+  have e_r : DataRecord.r(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) = pow(3, e + 1) by
+    rw DataRecord.mk.r
+  have e_thick : DataRecord.thick(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) = T by
+    rw DataRecord.mk.thick
+  have e_g0 : DataRecord.g0(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) = g0 by
+    rw DataRecord.mk.g0
+  have e_g1 : DataRecord.g1(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) = g1 by
+    rw DataRecord.mk.g1
+  have e_piA : DataRecord.piA(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) = A by
+    rw DataRecord.mk.piA
+  have e_piB : DataRecord.piB(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) = B by
+    rw DataRecord.mk.piB
+  have e_jetConst : DataRecord.jetConst(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) = C by
+    rw DataRecord.mk.jetConst
+  have e_period : DataRecord.period(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) = Z by
+    rw DataRecord.mk.period
+  have newRecord : DataRecord(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z))
+    unfold DataRecord
+    have shape : DataRecord.Data(DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z)) by
+      exact DataRecord.mk.data
+    rw [e_logX, e_logB, e_logX1, e_s, e_m, e_r, e_g0, e_g1, e_piA, e_piB, e_jetConst]
+    refine ⟨shape, logXReal, ?_, wReal, sNat, ?_, ?_, g0Nat, g1Nat, AInt, BInt, cNat⟩
+    . typecheck
+    . typecheck
+    . typecheck
+  have sixNonzero : R[6] ≠ (0:R) by linarith
+  have sixth := realDiv.mul_right at E, R[6] with sixNonzero
+  have sixthReal := realDiv.real at E, R[6]
+  have logWReal := realLog.real at realRpow(X, R[E / 6])
+  have logW6Real := realLog.real at R[realRpow(X, R[E / 6]) ^ 6]
+  have six : R[6 * realLog(realRpow(X, R[E / 6]))] = realLog(R[realRpow(X, R[E / 6]) ^ 6]) by
+    rw [logW, logW6]
+    have shape : R[6 * (E / 6 * realLog(X))] = R[E / 6 * 6 * realLog(X)] by ring
+    rw [shape, sixth]
+  have data : Data(P, DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z))
+    unfold Data
+    refine ⟨parameters, newRecord, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    . rw e_period
+      exact period
+    . rw [e_period, e_jetConst]
+      exact jet
+    . unfold DataScale
+      rw [e_s, e_logX, e_jetConst, e_logB, e_logX1]
+      rw logW6
+      refine ⟨sLe, cLe, hundredLe, millionLe, sixLe, ?_⟩
+      rw ← logW6
+      rw six
+      have same : realLog(R[realRpow(X, R[E / 6]) ^ 6]) ≤ realLog(R[realRpow(X, R[E / 6]) ^ 6]) by linarith
+      exact same
+    . unfold DataRanks
+      rw [e_logX, e_m, e_r, e_s]
+      refine ⟨m1, m2, r1, r2, ?_, ?_⟩
+      . refine ⟨o, oNat, ?_, ?_⟩
+        . exact e_m
+        . rfl
+      . refine ⟨e, eNat, ?_⟩
+        exact e_r
+    . unfold DataThick
+      simp [e_thick, e_s]
+    . unfold DataPrimes
+      unfold DataPrime
+      rw [e_g0, e_g1, e_s, e_logB, e_piA, e_piB]
+      unfold p1gPrimeAt at g0At
+      unfold p1gPrimeAt at g1At
+      exact ⟨g0At, g1At, gNe, norm⟩
+    . unfold DataWindow
+      simp [e_logB, e_s]
+  refine ⟨DataRecord.mk(realLog(X), R[realRpow(X, R[E / 6]) ^ 6], realRpow(X, R[E / 6]), mul(o + 1, 22), pow(2, o + 1), pow(3, e + 1), T, g0, g1, A, B, C, Z), data, ?_, e_logX1, ?_, ?_, ?_⟩
+  . unfold dataX
+    rw e_logX
+    exact realLog.exp at X with xPositive
+  . rw e_logX1
+    exact squareLe
+  . rw e_logB
+    exact logW6
+  . rw [e_s, e_logB, e_thick]
+    have towerReal := realNat.real at towerDeg(mul(o + 1, 22))
+    linarith
+
+end DataConstruct

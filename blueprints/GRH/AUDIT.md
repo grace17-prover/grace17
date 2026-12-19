@@ -1,0 +1,96 @@
+# Admitted theorems New.grh rests on
+
+Generated from the New.grh audit of the blueprint status commit; 42 entries.
+
+## GRH.Adelic
+
+- sorry.GRH.Adelic.QuotientMeasure.ratPointsFin.finite_classes.6757.1
+- sorry.GRH.Adelic.Reduction.Defs.quotMeasure.weil_convergence.125.1
+
+## GRH.CM
+
+- sorry.GRH.CM.FormalGroup.ChowlaSelbergUnit.exists.171.1
+
+## GRH.ClassField
+
+- sorry.GRH.ClassField.SplittingChar.principalIdele.mul_norm_one.prod_pos.2202.1
+
+## GRH.GLn
+
+- sorry.GRH.GLn.Branching.branchingMatrix.exists.2972.1
+- sorry.GRH.GLn.SchurModule.l4ab.semi.top_standard.4143.1
+
+## GRH.GaloisRep
+
+- sorry.GRH.GaloisRep.Hilbert90.exists_fixed_orthonormal_frame.2222.1
+
+## GRH.LocalGL
+
+- sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists.2733.1
+- sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.680.1
+- sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.691.2
+
+## GRH.Measure
+
+- sorry.GRH.Measure.Haar.RegularHaarMeasure.exists.560.1
+
+## GRH.Proof.Columns
+
+- sorry.GRH.Proof.Columns.LocalStatement.chainBmu.normSq_le.162.1
+- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.divisible_at_N.1099.1
+- sorry.GRH.Proof.Columns.LocalStatement.tkL2ah.chainBmu.divisible_served.1123.1
+- sorry.GRH.Proof.Columns.LocalStatement.tkL2ai.chainBmu.levelForm.927.1
+- sorry.GRH.Proof.Columns.TkL2apChain.tkL2ap.chainComb.gauge_collisionSum.156.1
+- sorry.GRH.Proof.Columns.TkL2apChain.tkL2ap.chainComb.gauge_one.130.1
+
+## GRH.Proof.Curve
+
+- sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.generator.543.1
+- sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.vacuum.532.1
+
+## GRH.Proof.Endgame
+
+- sorry.GRH.Proof.Endgame.tkAShortTools.p2f.columnForms.span_short.908.1
+
+## GRH.Proof.Filling
+
+- sorry.GRH.Proof.Filling.FillingTheorem.Data.poincare_fills_rows.1288.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2u.fillingBesselAt.exists.5780.1
+- sorry.GRH.Proof.Filling.PoincareSeries.p2v.fillingClassUnip0.discrete.9332.1
+
+## GRH.Proof.Rows
+
+- sorry.GRH.Proof.Rows.LiftVolumeHeight.heightLe_liftVolume_ratio.46.1
+- sorry.GRH.Proof.Rows.RowVolume.Data.volume_iota_eq_prod_liftVolume.587.1
+- sorry.GRH.Proof.Rows.p2zNormSq.p2z.classCount_groupOrder_le.1475.1
+- sorry.GRH.Proof.Rows.tkE2MonomialVector.p2x.iota_principalRep.200.1
+- sorry.GRH.Proof.Rows.tkE2VolumeHeights.Data.volumeRowRatios_heightLe.787.1
+
+## GRH.Proof.Seesaw
+
+- sorry.GRH.Proof.Seesaw.LiftChains.iotaValue.mem_levelForms.331.1
+- sorry.GRH.Proof.Seesaw.LiftChains.p1j.seesaw.unfolding.352.1
+- sorry.GRH.Proof.Seesaw.RowLifts.spaceHaar.left_invariant.210.1
+- sorry.GRH.Proof.Seesaw.p1agLiftLinear.p1ag.datumY.isArrow.57.1
+
+## GRH.Proof.Selmer
+
+- sorry.GRH.Proof.Selmer.FitTwistsExist.exists_isFitFamily.23.1
+
+## GRH.Proof.Trace
+
+- sorry.GRH.Proof.Trace.AlgFormIso.ofAlgForm.bijective.124.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.dataE0.eq_e0Of.425.1
+- sorry.GRH.Proof.Trace.GoodIdempotent.p1ae.rowForms.finite_levelSpace.7633.1
+
+## GRH.Shimura
+
+- sorry.GRH.Shimura.NeatLevel.classAut.eq_bot.2751.1
+
+## GRH.Weil
+
+- sorry.GRH.Weil.Construction2.l4ae.theta.hasSum.838.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.series_functional.1296.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.series_nonzero.1307.1
+- sorry.GRH.Weil.QuadCycloWeil.l4ae.quadCycloField.rel_different.5455.1
+- sorry.GRH.Weil.Unramified.vacuumFn.vacuum.227.1

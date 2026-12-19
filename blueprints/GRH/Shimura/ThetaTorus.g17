@@ -1,0 +1,474 @@
+-- Polarised period maps and theta tori of PEL data: the polarisation form
+-- on (E ⊗ ℝ)ⁿ, period maps (g, ℓ, β, Q, B), the action of 𝓞_E through the
+-- period map, theta tori, the lattices over subgroups of (𝔸_f/Ô)ⁿ, the
+-- canonical multiplier of β₁ = |T|β − ⌊|T|/2⌋, the bicharacter of T, the
+-- theta coordinates θ_t (t ∈ T) and their laws, good reduction for the
+-- trivial valuation; products of theta coordinates and Riemann's theta
+-- relation, peaks of theta constants, and the ideals cut out by reduced
+-- theta vectors.
+-- Source: grh-compact/src/Lib/Shimura/Uniformisation/RiemannFormAdelic.lean
+-- (BallBase, BallFibre, IsPeriodMap.finrank_eq_abelianDim,
+-- IsPeriodMap.complexMul, polarisationForm, PeriodMap, ψf_unit_eq_one,
+-- polarisationForm_toRealVectors, fourierChar_polarisationForm),
+-- ThetaModuli/ThetaTorus.lean (HasProjEmbedding.pi,
+-- PeriodMap.isSignedFrameFor, PEL.rescaledBeta, PEL.lagrangian_le_T,
+-- PEL.rTorsion, ratLift, PeriodMap.intAction, ThetaTorus, latticeOver,
+-- periodLattice, multiplier, periodPoint, torsionLift,
+-- dualLattice_periodLattice, isAppellHumbert_periodLattice,
+-- isAppellHumbert_latticeOver_lagrangian, bicharacter,
+-- bicharacter_neg_eq_swap, mem_lagrangian_of_bicharacter_sq,
+-- exists_thetaSpace_lagrangian_le_span, thetaCoord,
+-- thetaCoord_mem_thetaSpace, thetaCoord_ne_zero,
+-- thetaCoord_eq_of_mem_lagrangian, thetaShift_thetaCoord,
+-- exists_thetaCoord_sign_smul, hasGoodReduction_trivial,
+-- formSpan_eq_normBall, thetaCoord_vector_ne_zero),
+-- ThetaNormality/RiemannRelation.lean (IsRiemannTuple, thetaProduct,
+-- thetaShift_thetaProduct, riemann_relation, exists_peak,
+-- isCutOutAt_reduction).
+-- Encoding. A period map Q : (E ⊗ ℝ)ⁿ → ℂ^ι is a real-linear isomorphism
+-- (GRH.Shimura.ThetaFunctions); the action of c ∈ 𝓞_E on ℂ^ι is
+-- Q ∘ (c ·) ∘ Q⁻¹, as a complex matrix. A polarised period map is the
+-- record (β, Q, B). The source's chosen lift ratLift (surjInv of
+-- frameTorsionClass, normalised at 0) and its chosen generator of the
+-- theta line exists_thetaSpace_lagrangian_le_span are parameters: a lift
+-- function with frameTorsionClass g (lift s) = s, lift 0 = 0, and a
+-- nonzero theta function f₀ of the line, every member a multiple of it;
+-- the theta coordinates are defined from them. The standard linear
+-- equivalence of a theta torus with BallFibre is a basis of ℂ^ι of
+-- eigenvectors of the 𝓞_E-action with the characters σ₀, σ̄₀ (on 1 and
+-- n − 1 vectors) and σ ≠ σ₀ (on n vectors each).
+-- Not stated: the elementary lemmas smul_re_im, IsPeriodMap.ratConj_eq,
+-- latticeOver_mono, nsmul_mem_latticeOver, relIndex_latticeOver,
+-- card_nsmul_mem_periodLattice, riemannPhase_rescaledBeta_eq,
+-- valuation_multiplier_mul_bicharacter, doubledCoeffs and paddingTuple
+-- (steps of the proofs below).
+-- Part of the GRH blueprint (layer 4, Lib/Shimura, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Shimura.ThetaTorus
+import GRH.Shimura.NormalGeneration
+
+section ThetaTorus
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Polarised period maps
+-- polarisationForm β (y, z) = Σ_{σ ∈ Φ} 2 Re(σ(ξ) z_σᴴ σ(β) y_σ) on (E ⊗ ℝ)ⁿ.
+def placeVector (n w σ : Set) : Set := { (j, w(j)(σ)) | j ∈ n }
+
+def polarisationTerm (n β ξ y z σ : Set) : Set :=
+  R[2 * complexRe(ℂ[σ(ξ) * vecDot(complexRing, n, vecConj(complexRing, complexConj, n,
+    placeVector(n, z, σ)), mulVec(complexRing, n, n, matMap(complexRing, n, n, σ, β),
+      placeVector(n, y, σ)))])]
+
+def polarisationTerms (Φ n β ξ y z : Set) : Set :=
+  { (σ, polarisationTerm(n, β, ξ, y, z, σ)) | σ ∈ Φ }
+
+def polarisationForm (Φ n β ξ y z : Set) : Set :=
+  groupFiniteSum(realAdditiveGroup, Φ, polarisationTerms(Φ, n, β, ξ, y, z))
+
+-- PeriodMap D g ℓ V: β hermitian over E with g a frame for β, Q a period
+-- map for ℓ, and B with symmetric real part whose positive Riemann form
+-- pulls back along Q to the polarisation form of β.
+structure PeriodMapData
+  | gram period form : Set
+
+def pmBeta (x : Set) : Set := PeriodMapData.gram(x)
+def pmQ (x : Set) : Set := PeriodMapData.period(x)
+def pmB (x : Set) : Set := PeriodMapData.form(x)
+
+predicate PeriodMap (E Φ σ0 D g ℓ ι x : Set) :=
+  PEL(E, Φ, σ0, D) ∧ PeriodMapData.Data(x) ∧ g ∈ finGL(E, pelRank(D)) ∧
+  pmBeta(x) ∈ matrixSpace(E, pelRank(D), pelRank(D)) ∧
+  IsFrameFor(E, pelRank(D), pmBeta(x), g) ∧ IsPeriodMap(Φ, σ0, pelRank(D), ι, ℓ, pmQ(x)) ∧
+  RealComplexForm(ι, pmB(x)) ∧
+  (∀ u ∈ cvecs(ι), ∀ w ∈ cvecs(ι), complexRe(pmB(x)((u, w))) = complexRe(pmB(x)((w, u)))) ∧
+  (∀ y ∈ realVectors(Φ, pelRank(D)), ∀ z ∈ realVectors(Φ, pelRank(D)),
+    riemannForm(pmB(x), pmQ(x)(y), pmQ(x)(z)) =
+      polarisationForm(Φ, pelRank(D), pmBeta(x), pelXi(D), y, z)) ∧
+  IsPosRiemann(ι, pmB(x))
+
+-- The places of the ball fibre and their characters a ↦ σ₀(a), σ̄₀(a),
+-- σ(a) (BallFibre = (ℂ × ℂ^{n−1}) × Π_{σ ≠ σ₀} ℂ^n).
+def ballIndex (Φ σ0 n : Set) : Set :=
+  ({(0:N)} × {∅}) ∪ ({(1:N)} × sub(n, 1)) ∪ ({(2:N)} × ((Φ ∖ {σ0}) × n))
+
+def ballCharacter (σ0 k a : Set) : Set :=
+  ⋃({ z ∈ complexCarrier | (fst(k) = (0:N) → z = σ0(a)) ∧ (fst(k) = (1:N) → z = complexConj(σ0(a))) ∧
+    (fst(k) = (2:N) → z = fst(snd(k))(a)) })
+
+-- c ↦ Σ_k c_k b_k from ℂ^K to ℂ^ι.
+def complexCombinationTerms (K c b i : Set) : Set := { (k, ℂ[c(k) * b(k)(i)]) | k ∈ K }
+
+def complexCombination (ι K c b : Set) : Set :=
+  { (i, groupFiniteSum(complexAdditiveGroup, K, complexCombinationTerms(K, c, b, i))) | i ∈ ι }
+
+def complexCombinationMap (ι K b : Set) : Set :=
+  { (c, complexCombination(ι, K, c, b)) | c ∈ functionSpace(K, complexCarrier) }
+
+-- The action of c ∈ 𝓞_E on ℂ^ι through the period map Q (complexMul),
+-- u ↦ Q(c · Q⁻¹(u)), and its matrix (PeriodMap.intAction).
+def periodAction (Φ n ι Q c u : Set) : Set :=
+  ⋃({ w ∈ cvecs(ι) | ∃ y ∈ realVectors(Φ, n), Q(y) = u ∧ w = Q(realVecScaleBy(Φ, n, c, y)) })
+
+def unitVectorEntry (i j : Set) : Set :=
+  ⋃({ z ∈ {complexZero, complexOne} | (i = j → z = complexOne) ∧ (i ≠ j → z = complexZero) })
+
+def unitVector (ι j : Set) : Set := { (i, unitVectorEntry(i, j)) | i ∈ ι }
+
+def intAction (Φ n ι Q c : Set) : Set :=
+  { (q, periodAction(Φ, n, ι, Q, c, unitVector(ι, snd(q)))(fst(q))) | q ∈ ι × ι }
+
+-- ThetaTorus D g ℓ V: a polarised period map with ℓ a reflection, c̄
+-- adjoint to c for B, and a basis of ℂ^ι indexed by the ball fibre on which
+-- a ∈ 𝓞_E acts by the characters σ₀, σ̄₀, σ (exists_std_equiv).
+predicate ThetaTorus (E Φ σ0 D g ℓ ι x : Set) :=
+  PeriodMap(E, Φ, σ0, D, g, ℓ, ι, x) ∧ IsReflection(pelRank(D), ℓ) ∧
+  (∀ c ∈ ringOfIntegers(E), ∀ y ∈ cvecs(ι), ∀ z ∈ cvecs(ι),
+    pmB(x)((cvecApply(ι, ι, intAction(Φ, pelRank(D), ι, pmQ(x), c), y), z)) =
+      pmB(x)((y, cvecApply(ι, ι, intAction(Φ, pelRank(D), ι, pmQ(x), cmConjugation(E)(c)), z)))) ∧
+  (∃ b, (b : ballIndex(Φ, σ0, pelRank(D)) → cvecs(ι)) ∧
+    BijectiveBetween(complexCombinationMap(ι, ballIndex(Φ, σ0, pelRank(D)), b),
+      functionSpace(ballIndex(Φ, σ0, pelRank(D)), complexCarrier), cvecs(ι)) ∧
+    (∀ a ∈ ringOfIntegers(E), ∀ k ∈ ballIndex(Φ, σ0, pelRank(D)),
+      cvecApply(ι, ι, intAction(Φ, pelRank(D), ι, pmQ(x), a), b(k)) =
+        cvecScale(ι, ballCharacter(σ0, k, a), b(k))))
+
+-- IsPeriodMap.finrank_eq_abelianDim: dim V = n[E⁺ : ℚ].
+theorem IsPeriodMap.dimension (Φ σ0 n ι ℓ Q E : Set)
+  requires cm : CMBase(E, Φ, σ0)
+  requires period : IsPeriodMap(Φ, σ0, n, ι, ℓ, Q)
+  shows cardinality(ι) = abelianDim(E, n)
+proof
+  sorry
+
+-- ψf_unit_eq_one: ψ_f(νa) = 1 ⟺ ψ_f(a) = 1 for ν ∈ Ẑ×.
+theorem finChar.unit_eq_one (E ν a : Set)
+  requires number : NumberField(E)
+  requires unit : ν ∈ zhatUnits
+  requires adele : a ∈ finAdeles(E)
+  shows finChar(E, finMul(E, ratToFin(E)(ν), a)) = complexOne ↔ finChar(E, a) = complexOne
+proof
+  sorry
+
+-- polarisationForm_toRealVectors and fourierChar_polarisationForm: on Eⁿ
+-- the form is Tr_{E/ℚ}(ξ zᴴβy), and if gᴴβg = a·1 then e(polarisation(y,
+-- z)) = ψ_f(a ξ (g⁻¹z)ᴴ(g⁻¹y)).
+theorem polarisationForm.fourier (E Φ σ0 D β g a y z : Set)
+  requires pel : PEL(E, Φ, σ0, D)
+  requires gram : β ∈ matrixSpace(E, pelRank(D), pelRank(D))
+  requires frame : g ∈ finGL(E, pelRank(D)) ∧ a ∈ finAdeles(E) ∧
+    finMatProd(E, pelRank(D), finMatProd(E, pelRank(D), finConjT(E, pelRank(D), g),
+      finMatOf(E, pelRank(D), β)), g) = matScalar(finiteAdeleRing(E), pelRank(D), a)
+  requires vectors : y ∈ functionSpace(pelRank(D), Ring.carrier(E)) ∧
+    z ∈ functionSpace(pelRank(D), Ring.carrier(E))
+  shows phaseOf(polarisationForm(Φ, pelRank(D), β, pelXi(D), toRealVectors(Φ, pelRank(D), y),
+      toRealVectors(Φ, pelRank(D), z))) =
+    finChar(E, finMul(E, a, xiForm(E, pelRank(D), pelXi(D), frameCoords(E, pelRank(D), g, y),
+      frameCoords(E, pelRank(D), g, z))))
+proof
+  sorry
+
+-- PeriodMap.isSignedFrameFor: a polarised period map is a signed frame.
+theorem PeriodMap.signed_frame (E Φ σ0 D g ℓ ι x : Set)
+  requires period : PeriodMap(E, Φ, σ0, D, g, ℓ, ι, x)
+  shows IsSignedFrameFor(E, Φ, σ0, pelRank(D), g, ℓ, pmBeta(x))
+proof
+  sorry
+
+-- Section: Theta tori
+-- PEL.rescaledBeta β₁ = |T|β − ⌊|T|/2⌋ and PEL.rTorsion, the r-torsion of
+-- (𝔸_f/Ô)ⁿ.
+def rescaledBeta (E D : Set) : Set :=
+  Ring.sub(ringOfIntegersRing(E), call2(Ring.mul(ringOfIntegersRing(E)),
+    natCast(ringOfIntegersRing(E), cardinality(pelT(D))), pelBeta(D)),
+    natCast(ringOfIntegersRing(E), quotientNat(cardinality(pelT(D)), 2)))
+
+def rTorsion (E D : Set) : Set :=
+  { s ∈ torsionCarrier(E, pelRank(D)) | torsionNsmul(E, pelRank(D), s, pelR(D)) =
+    torsionZero(E, pelRank(D)) }
+
+-- PEL.lagrangian_le_T.
+theorem PEL.lagrangian_le_T (E Φ σ0 D : Set)
+  requires pel : PEL(E, Φ, σ0, D)
+  shows pelLagrangian(D) ⊆ pelT(D)
+proof
+  sorry
+
+-- latticeOver S, periodLattice, multiplier, periodPoint and torsionLift.
+def latticeOver (E Φ D g x S : Set) : Set := classLattice(E, Φ, pelRank(D), g, S, pmQ(x))
+
+def tPeriodLattice (E Φ D g x : Set) : Set :=
+  latticeOver(E, Φ, D, g, x, {torsionZero(E, pelRank(D))})
+
+def tMultiplier (E Φ D ι x : Set) : Set :=
+  canonicalMultiplierMap(ι, pmB(x), intAction(Φ, pelRank(D), ι, pmQ(x), rescaledBeta(E, D)))
+
+def periodPoint (Φ D x y : Set) : Set := pmQ(x)(toRealVectors(Φ, pelRank(D), y))
+
+-- A lift of torsion classes (ratLift): lift(s) ∈ Eⁿ with
+-- frameTorsionClass g (lift s) = s, lift 0 = 0.
+predicate TorsionLift (E D g lift : Set) :=
+  (lift : torsionCarrier(E, pelRank(D)) → functionSpace(pelRank(D), Ring.carrier(E))) ∧
+  (∀ s ∈ torsionCarrier(E, pelRank(D)), frameTorsionClass(E, pelRank(D), g, lift(s)) = s) ∧
+  lift(torsionZero(E, pelRank(D))) = constantFunction(pelRank(D), Ring.carrier(E), Ring.zero(E))
+
+def torsionLiftPoint (Φ D x lift s : Set) : Set := periodPoint(Φ, D, x, lift(s))
+
+def trivialValue (z : Set) : Set :=
+  ⋃({ t ∈ {realZero, realOne} | (z = complexZero → t = realZero) ∧ (z ≠ complexZero → t = realOne) })
+
+def trivialValuation : Set :=
+  { (z, trivialValue(z)) | z ∈ complexCarrier }
+
+section PeriodLaws
+variable (E Φ σ0 D g ℓ ι x : Set)
+hypothesis torus : ThetaTorus(E, Φ, σ0, D, g, ℓ, ι, x)
+
+-- dualLattice_periodLattice: the dual of the period lattice is the lattice
+-- over T; isAppellHumbert_periodLattice and _latticeOver_lagrangian.
+theorem ThetaTorus.lattices
+  shows dualLattice(ι, tPeriodLattice(E, Φ, D, g, x), pmB(x)) = latticeOver(E, Φ, D, g, x, pelT(D)) ∧
+    IsAppellHumbert(ι, tPeriodLattice(E, Φ, D, g, x), pmB(x), tMultiplier(E, Φ, D, ι, x)) ∧
+    IsAppellHumbert(ι, latticeOver(E, Φ, D, g, x, pelLagrangian(D)), pmB(x),
+      tMultiplier(E, Φ, D, ι, x))
+proof
+  sorry
+
+-- exists_thetaSpace_lagrangian_le_span: the theta space of (B, multiplier)
+-- on the lattice over the Lagrangian is a line.
+theorem ThetaTorus.lagrangian_line
+  shows finrank(thetaModule(ι, latticeOver(E, Φ, D, g, x, pelLagrangian(D)), pmB(x),
+    tMultiplier(E, Φ, D, ι, x)), complexRing) = (1:N)
+proof
+  sorry
+
+-- hasGoodReduction_trivial: for the trivial valuation the period lattice,
+-- B and the multiplier have good reduction at r.
+theorem ThetaTorus.good_reduction_trivial
+  shows HasGoodReduction(ι, tPeriodLattice(E, Φ, D, g, x), pmB(x), tMultiplier(E, Φ, D, ι, x),
+    trivialValuation, pelR(D))
+proof
+  sorry
+
+end PeriodLaws
+
+-- bicharacter u t = e(E(β₁u, a_t)) on T, for u in the lattice over T.
+def bicharacter (E Φ D ι x lift u t : Set) : Set :=
+  riemannPhase(pmB(x), cvecApply(ι, ι, intAction(Φ, pelRank(D), ι, pmQ(x), rescaledBeta(E, D)), u),
+    torsionLiftPoint(Φ, D, x, lift, t))
+
+-- thetaCoord t: the normalised translate by a_t of the generator f₀ of
+-- the line over the Lagrangian.
+def thetaCoord (E Φ D ι x lift f0 t : Set) : Set :=
+  normalizedShift(ι, pmB(x), intAction(Φ, pelRank(D), ι, pmQ(x), rescaledBeta(E, D)),
+    torsionLiftPoint(Φ, D, x, lift, t), f0)
+
+-- A generator of the theta line over the Lagrangian.
+predicate LagrangianGenerator (E Φ D g ι x f0 : Set) :=
+  f0 ∈ thetaSpace(ι, latticeOver(E, Φ, D, g, x, pelLagrangian(D)), pmB(x), tMultiplier(E, Φ, D, ι, x)) ∧
+  f0 ≠ constantFunction(cvecs(ι), complexCarrier, complexZero)
+
+def signedClass (E D m t : Set) : Set :=
+  ⋃({ s ∈ torsionCarrier(E, pelRank(D)) | (m = complexOne → s = t) ∧
+    (m ≠ complexOne → s = Module.neg(adelicTorsion(E, pelRank(D)))(t)) })
+
+def thetaCoordFamily (E Φ D ι x lift f0 : Set) : Set :=
+  { (t, thetaCoord(E, Φ, D, ι, x, lift, f0, t)) | t ∈ pelT(D) }
+
+section ThetaCoordinates
+variable (E Φ σ0 D g ℓ ι x lift f0 : Set)
+hypothesis torus : ThetaTorus(E, Φ, σ0, D, g, ℓ, ι, x)
+hypothesis lifting : TorsionLift(E, D, g, lift)
+hypothesis generator : LagrangianGenerator(E, Φ, D, g, ι, x, f0)
+
+-- bicharacter_neg_eq_swap: χ_s(−t) = χ_t(s).
+theorem bicharacter.neg_swap (s t : Set)
+  requires first : s ∈ pelT(D)
+  requires second : t ∈ pelT(D)
+  shows bicharacter(E, Φ, D, ι, x, lift, torsionLiftPoint(Φ, D, x, lift, s),
+      Module.neg(adelicTorsion(E, pelRank(D)))(t)) =
+    bicharacter(E, Φ, D, ι, x, lift, torsionLiftPoint(Φ, D, x, lift, t), s)
+proof
+  sorry
+
+-- mem_lagrangian_of_bicharacter_sq.
+theorem bicharacter.lagrangian_of_sq (s : Set)
+  requires member : s ∈ pelT(D)
+  requires squares : ∀ l ∈ pelLagrangian(D), Ring.pow(complexRing,
+    bicharacter(E, Φ, D, ι, x, lift, torsionLiftPoint(Φ, D, x, lift, s), l), 2) = complexOne
+  shows s ∈ pelLagrangian(D)
+proof
+  sorry
+
+-- thetaCoord_mem_thetaSpace, thetaCoord_ne_zero,
+-- thetaCoord_eq_of_mem_lagrangian, thetaCoord_vector_ne_zero.
+theorem thetaCoord.laws (s t : Set)
+  requires first : s ∈ pelT(D)
+  requires second : t ∈ pelT(D)
+  shows thetaCoord(E, Φ, D, ι, x, lift, f0, t) ∈
+      thetaSpace(ι, tPeriodLattice(E, Φ, D, g, x), pmB(x), tMultiplier(E, Φ, D, ι, x)) ∧
+    thetaCoord(E, Φ, D, ι, x, lift, f0, t) ≠ constantFunction(cvecs(ι), complexCarrier, complexZero) ∧
+    (s ∈ pelLagrangian(D) → thetaCoord(E, Φ, D, ι, x, lift, f0, s) =
+      thetaCoord(E, Φ, D, ι, x, lift, f0, torsionZero(E, pelRank(D)))) ∧
+    (∀ z ∈ cvecs(ι), ∃ u ∈ pelT(D), thetaCoord(E, Φ, D, ι, x, lift, f0, u)(z) ≠ complexZero)
+proof
+  sorry
+
+-- thetaShift_thetaCoord: U_{a(y)} θ_t = (multiplier(a(y)) e(β₁a(y), a_t)) θ_{s+t}
+-- for frameTorsionClass g y = s.
+theorem thetaCoord.shift (y s t : Set)
+  requires vector : y ∈ functionSpace(pelRank(D), Ring.carrier(E))
+  requires class : frameTorsionClass(E, pelRank(D), g, y) = s ∧ s ∈ pelT(D)
+  requires member : t ∈ pelT(D)
+  shows thetaShift(ι, pmB(x), periodPoint(Φ, D, x, y), thetaCoord(E, Φ, D, ι, x, lift, f0, t)) =
+    scaledFn(cvecs(ι), ℂ[tMultiplier(E, Φ, D, ι, x)(periodPoint(Φ, D, x, y)) *
+      bicharacter(E, Φ, D, ι, x, lift, periodPoint(Φ, D, x, y), t)],
+      thetaCoord(E, Φ, D, ι, x, lift, f0, torsionAdd(E, pelRank(D), s, t)))
+proof
+  sorry
+
+-- exists_thetaCoord_sign_smul: θ_t(m z) = ε θ_{m t}(z) for m = ±1 and some
+-- ε independent of z and t.
+theorem thetaCoord.sign (m : Set)
+  requires unit : m ∈ {complexOne, ℂ[-1]}
+  shows ∃ ε ∈ complexCarrier, ∀ z ∈ cvecs(ι), ∀ t ∈ pelT(D),
+    thetaCoord(E, Φ, D, ι, x, lift, f0, t)(cvecScale(ι, m, z)) =
+      ℂ[ε * thetaCoord(E, Φ, D, ι, x, lift, f0, signedClass(E, D, m, t))(z)]
+proof
+  sorry
+
+-- formSpan_eq_normBall: under good reduction at v, the forms of degree
+-- r^j in the theta coordinates span the norm ball of θ_t^{r^j}.
+theorem thetaCoord.form_span (v t : Set) (j : Nat)
+  requires good : HasGoodReduction(ι, tPeriodLattice(E, Φ, D, g, x), pmB(x),
+    tMultiplier(E, Φ, D, ι, x), v, pelR(D))
+  requires member : t ∈ pelT(D)
+  shows modulePower(ι, v, valuationSpan(ι, v, pelT(D), thetaCoordFamily(E, Φ, D, ι, x, lift, f0)),
+      pow(pelR(D), j)) =
+    normBall(ι, tPeriodLattice(E, Φ, D, g, x), formScale(ι, pow(pelR(D), j), pmB(x)),
+      fnPow(cvecs(ι), tMultiplier(E, Φ, D, ι, x), pow(pelR(D), j)), v,
+      fnPow(cvecs(ι), thetaCoord(E, Φ, D, ι, x, lift, f0, t), pow(pelR(D), j)))
+proof
+  sorry
+
+end ThetaCoordinates
+
+def riemannFirstTerms (E p : Set) : Set :=
+  { (l, call2(Ring.mul(E), cmConjugation(E)(fst(p(l))), fst(p(l)))) | l ∈ domain(p) }
+
+def riemannSecondTerms (E p : Set) : Set :=
+  { (l, call2(Ring.mul(E), cmConjugation(E)(fst(p(l))), snd(p(l)))) | l ∈ domain(p) }
+
+-- Section: Riemann's theta relation
+-- IsRiemannTuple p: Σ ā_l a_l = r and Σ ā_l b_l = 0 for pairs p_l = (a_l, b_l).
+predicate IsRiemannTuple (E D K p : Set) :=
+  Finite(K) ∧ (p : K → ringOfIntegers(E) × ringOfIntegers(E)) ∧
+  groupFiniteSum(Ring.additive(E), K, riemannFirstTerms(E, p)) = natCast(E, pelR(D)) ∧
+  groupFiniteSum(Ring.additive(E), K, riemannSecondTerms(E, p)) = Ring.zero(E)
+
+-- thetaProduct p μ w z = Π_k θ_{μ_k}(a_k z + b_k w).
+def thetaProductFactors (E Φ D ι x lift f0 p μ w z : Set) : Set :=
+  { (k, thetaCoord(E, Φ, D, ι, x, lift, f0, μ(k))(cvecAdd(ι,
+      cvecApply(ι, ι, intAction(Φ, pelRank(D), ι, pmQ(x), fst(p(k))), z),
+      cvecApply(ι, ι, intAction(Φ, pelRank(D), ι, pmQ(x), snd(p(k))), w)))) | k ∈ domain(p) }
+
+def thetaProduct (E Φ D ι x lift f0 p μ w z : Set) : Set :=
+  groupFiniteProduct(complexRing, domain(p), thetaProductFactors(E, Φ, D, ι, x, lift, f0, p, μ, w, z))
+
+-- The shifted labels μ − a s and μ′ + a′ s.
+def shiftedLabels (E D p μ s sign : Set) : Set :=
+  { (k, torsionAdd(E, pelRank(D), μ(k), torsionSmul(E, pelRank(D),
+      call2(Ring.mul(ringOfIntegersRing(E)), sign, fst(p(k))), s))) | k ∈ domain(p) }
+
+def riemannSumTerms (E Φ D ι x lift f0 p q μ μb w z : Set) : Set :=
+  { (s, ℂ[thetaProduct(E, Φ, D, ι, x, lift, f0, p,
+        shiftedLabels(E, D, p, μ, s, Ring.neg(ringOfIntegersRing(E))(Ring.one(ringOfIntegersRing(E)))),
+        w, cvecZero(ι)) *
+      thetaProduct(E, Φ, D, ι, x, lift, f0, q,
+        shiftedLabels(E, D, q, μb, s, Ring.one(ringOfIntegersRing(E))), w, z)]) | s ∈ pelT(D) }
+
+def labelSumTerms (E D p μ : Set) : Set :=
+  { (k, torsionSmul(E, pelRank(D), cmConjugation(E)(fst(p(k))), μ(k))) | k ∈ domain(p) }
+
+def labelSum (E D K p μ : Set) : Set :=
+  groupFiniteSum(Module.additive(adelicTorsion(E, pelRank(D))), K, labelSumTerms(E, D, p, μ))
+
+def rTorsionRelation (E D : Set) : Set :=
+  { q ∈ pelT(D) × pelT(D) | torsionAdd(E, pelRank(D), fst(q),
+    Module.neg(adelicTorsion(E, pelRank(D)))(snd(q))) ∈ rTorsion(E, D) }
+
+-- riemann_relation (Riemann's theta relation): for Riemann tuples p, q and
+-- labels with Σ ā μ = Σ ā′ μ′ = t, |T| P′_{μ′}(0) P_μ(z) =
+-- ⌊√[T : T[r]]⌋ Σ_{s ∈ T} P_{μ − as}(0) P′_{μ′ + a′s}(z).
+theorem ThetaTorus.riemann_relation (E Φ σ0 D g ℓ ι x lift f0 K p q μ μb t w z : Set) (h : Nat)
+  requires torus : ThetaTorus(E, Φ, σ0, D, g, ℓ, ι, x)
+  requires lifting : TorsionLift(E, D, g, lift)
+  requires generator : LagrangianGenerator(E, Φ, D, g, ι, x, f0)
+  requires tuples : IsRiemannTuple(E, D, K, p) ∧ IsRiemannTuple(E, D, K, q)
+  requires labels : (μ : K → pelT(D)) ∧ (μb : K → pelT(D))
+  requires sums : labelSum(E, D, K, p, μ) = t ∧ labelSum(E, D, K, q, μb) = t
+  requires index : mul(h, h) ≤ cardinality(pelT(D) ⧸ rTorsionRelation(E, D)) ∧
+    cardinality(pelT(D) ⧸ rTorsionRelation(E, D)) < mul(succ(h), succ(h))
+  requires points : w ∈ cvecs(ι) ∧ z ∈ cvecs(ι)
+  shows ℂ[complexOfReal(realNat(cardinality(pelT(D)))) *
+      thetaProduct(E, Φ, D, ι, x, lift, f0, q, μb, w, cvecZero(ι)) *
+      thetaProduct(E, Φ, D, ι, x, lift, f0, p, μ, w, z)] =
+    ℂ[complexOfReal(realNat(h)) * groupFiniteSum(complexAdditiveGroup, pelT(D),
+      riemannSumTerms(E, Φ, D, ι, x, lift, f0, p, q, μ, μb, w, z))]
+proof
+  sorry
+
+-- exists_peak: under good reduction with v(|T|) = 1 every s ∈ T is
+-- u + (s − u) with v(θ_u(0)) v(θ_{s−u}(0)) ≥ v(θ_t(0))² for all t.
+theorem ThetaTorus.exists_peak (E Φ σ0 D g ℓ ι x lift f0 v s : Set)
+  requires torus : ThetaTorus(E, Φ, σ0, D, g, ℓ, ι, x)
+  requires lifting : TorsionLift(E, D, g, lift)
+  requires generator : LagrangianGenerator(E, Φ, D, g, ι, x, f0)
+  requires good : HasGoodReduction(ι, tPeriodLattice(E, Φ, D, g, x), pmB(x),
+    tMultiplier(E, Φ, D, ι, x), v, pelR(D))
+  requires unit : v(complexOfReal(realNat(cardinality(pelT(D))))) = realOne
+  requires member : s ∈ pelT(D)
+  shows ∃ u ∈ pelT(D), ∀ t ∈ pelT(D),
+    R[v(thetaCoord(E, Φ, D, ι, x, lift, f0, t)(cvecZero(ι))) *
+      v(thetaCoord(E, Φ, D, ι, x, lift, f0, t)(cvecZero(ι)))] ≤
+    R[v(thetaCoord(E, Φ, D, ι, x, lift, f0, u)(cvecZero(ι))) *
+      v(thetaCoord(E, Φ, D, ι, x, lift, f0,
+        torsionAdd(E, pelRank(D), s, Module.neg(adelicTorsion(E, pelRank(D)))(u)))(cvecZero(ι)))]
+proof
+  sorry
+
+def valuesAtPoint (J f z : Set) : Set := { (j, f(j)(z)) | j ∈ J }
+
+def reducedVector (J φ p : Set) : Set := { (j, φ(p(j))) | j ∈ J }
+
+def reducedVectors (ι J φ qv : Set) : Set := { reducedVector(J, φ, qv(z)) | z ∈ cvecs(ι) }
+
+-- isCutOutAt_reduction: under good reduction with residue map φ onto k,
+-- if the line bundles N_l have at t the reduced theta vectors of the level
+-- points as coordinates, IsCutOutAt holds at t for the reductions of all
+-- theta vectors (θ_s(z))_s.
+theorem ThetaTorus.cut_out_reduction (E Φ σ0 D g ℓ ι x lift f0 v k φ qv pv S t N : Set)
+  requires torus : ThetaTorus(E, Φ, σ0, D, g, ℓ, ι, x)
+  requires lifting : TorsionLift(E, D, g, lift)
+  requires generator : LagrangianGenerator(E, Φ, D, g, ι, x, f0)
+  requires good : HasGoodReduction(ι, tPeriodLattice(E, Φ, D, g, x), pmB(x),
+    tMultiplier(E, Φ, D, ι, x), v, pelR(D))
+  requires residue : Field(k) ∧ RingHom(φ, valuationRing(v), k) ∧
+    SurjectiveBetween(φ, valuationRingSet(v), Ring.carrier(k))
+  requires integral : ∀ z ∈ cvecs(ι), IsIntegralCoords(v, pelT(D),
+    valuesAtPoint(pelT(D), thetaCoordFamily(E, Φ, D, ι, x, lift, f0), z), qv(z))
+  requires levels : ∀ l ∈ levelTorsion(E, D), IsIntegralCoords(v, pelT(D),
+    valuesAtPoint(pelT(D), thetaCoordFamily(E, Φ, D, ι, x, lift, f0),
+      torsionLiftPoint(Φ, D, x, lift, l)), pv(l))
+  requires coords : ∀ l ∈ levelTorsion(E, D),
+    csSHIsHomogCoords(S, pelT(D), N(l), k, t, reducedVector(pelT(D), φ, pv(l)))
+  shows IsCutOutAt(k, pelT(D), levelTorsion(E, D), S, pelR(D), pelDegree(D),
+    thetaRankMap(E, pelRank(D), pelT(D), pelR(D)), N, t, reducedVectors(ι, pelT(D), φ, qv))
+proof
+  sorry
+
+end ThetaTorus

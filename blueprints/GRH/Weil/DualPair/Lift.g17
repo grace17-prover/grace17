@@ -1,0 +1,351 @@
+-- Theta kernels and theta lifts of unitary dual pairs and their growth:
+-- the theta lift h ↦ ∫_{[S]} θ(ω(g, h)φ) y(g) dg of a theta kernel, its
+-- equivariance, automorphy, moderate growth of kernels, integrability
+-- against rapidly decreasing forms, the adjointness of lifts in the two
+-- directions; the theta kernel of a pair; vanishing of all descents;
+-- vanishing of names under invariant functionals and the rapid decay of
+-- the kernels θ_{a,b}(v ⊗ Ψ ⊗ vac) and θ[Ψ, P] of data supported on
+-- invertible matrices.
+-- Source: grh-compact/src/Lib/Weil/DualPair/Lift.lean (Space.lift,
+-- lift_mul_right, swap, theta_rat_mul, isAutomorphic, moderate_growth,
+-- isModerate, fixesLeft_lift, lift_equivariant, lift_omega_left,
+-- integrable_theta_mul, exists_clm_lift, integral_lift_eq_integral_descent),
+-- PairReal.lean (pairThetaKer), DescentsVanishDef.lean (DescentsVanish),
+-- KernelDecay.lean (Space.coordMatrix, name_eq_zero_of_invariant,
+-- pairTheta_decay_of_onto), ModularDataDecay.lean (modulusResidue,
+-- modulusResidue_reduction, modDatum_eq_sum, pairTheta_modDatum_decay).
+-- Part of: "Theta kernels of unitary dual pairs: functoriality, seesaw,
+-- growth, rapid decay (known result; see Lib.Weil.DualPair.KernelDecay)."
+-- Not stated: Lift.lean liftBilin, exists_norm_theta_mul_le,
+-- integrable_prod_weightFn (Space.ModerateWeight of Lib/Adelic);
+-- KernelDecay.lean Space.mul_coordMatrix_ne_zero,
+-- Space.coordMatrix_mul_ne_zero, Space.exists_short_isotropic,
+-- apply_vecAtPoint, exists_norm_name_le; ModularDataDecay.lean
+-- norm_fromBlocks, isProperMap_inl, isPrimitiveMatrix_of_liftFn_ne_zero,
+-- Space.height_sum_le.
+-- Encoding. Theta kernels (Lib/Adelic/Reduction/Defs.lean, ThetaKernel),
+-- automorphic, moderate and rapid functions, the quotient measure and the
+-- height of Lib/Adelic are stand-ins: a theta kernel is a record (module,
+-- norm, ω, θ) with its laws; the quotient measure μ of [S] and the height
+-- ht of S are parameters with the properties used (csGEQuotSetting). The
+-- moments mom_N(v) are weightedNorm of GRH.Weil.Fock.
+-- Part of the GRH blueprint (layer 4, Lib/Weil, stage S4).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Weil.DualPair.Lift
+import GRH.Weil.DualPair.PairSumNegation
+
+section Lift
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Automorphic functions (stand-ins for Lib/Adelic)
+-- The topology of G(S).
+def csGEGSpace (S : Set) : Set :=
+  adelicUnitarySpace(ThetaSpace.weil(S), ThetaSpace.rank(S), ThetaSpace.signs(S))
+
+-- gh in G(S).
+def csGEGMul (S g h : Set) : Set :=
+  csGEAdMul(S, ThetaSpace.rank(S), ThetaSpace.rank(S), ThetaSpace.rank(S), g, h)
+
+-- STAND-IN for Lib/Adelic/Reduction/Defs.lean, IsAutomorphic: F is
+-- continuous, left Γ-invariant and right invariant under some level K.
+predicate csGEIsAutomorphic (S F : Set) :=
+  FunctionBetween(F, csGEG(S), complexCarrier) ∧ Continuous(F, csGEGSpace(S), complexSpace) ∧
+  (∀ γ ∈ thetaSpaceGamma(S), ∀ g ∈ csGEG(S), F(csGEGMul(S, γ, g)) = F(g)) ∧
+  (∃ K, IsLevel(csGEFld(S), ThetaSpace.rank(S), K) ∧
+    ∀ g ∈ csGEG(S), ∀ k ∈ K, F(csGEGMul(S, g, finPoint(S, k))) = F(g))
+
+-- STAND-IN for Space.quotMeasure and Space.height (Lib/Adelic): μ a
+-- measure on G(S) computing integrals over Γ\G, and ht ≥ 1 a left
+-- Γ-invariant height on G(S).
+predicate csGEQuotSetting (S μ ht : Set) :=
+  IsThetaSpace(S) ∧ Measure(borelSpace(csGEGSpace(S)), μ) ∧
+  FunctionBetween(ht, csGEG(S), ℝ) ∧ (∀ g ∈ csGEG(S), realOne ≤ ht(g)) ∧
+  (∀ γ ∈ thetaSpaceGamma(S), ∀ g ∈ csGEG(S), ht(csGEGMul(S, γ, g)) = ht(g))
+
+-- STAND-IN for Space.IsModerate and Space.IsRapid (Lib/Adelic): |F| ≤
+-- C ht^A for some C, A; |F| ht^B bounded for every B.
+predicate csGEIsModerate (S ht F : Set) :=
+  ∃ C ∈ ℝ, ∃ A ∈ ℕ, ∀ g ∈ csGEG(S), complexAbs(F(g)) ≤ R[C * ht(g) ^ A]
+
+predicate csGEIsRapid (S ht F : Set) :=
+  ∀ B ∈ ℕ, ∃ C ∈ ℝ, ∀ g ∈ csGEG(S), R[complexAbs(F(g)) * ht(g) ^ B] ≤ C
+
+-- Section: Theta kernels
+-- STAND-IN for Lib/Adelic/Reduction/Defs.lean, ThetaKernel X S T: a
+-- jointly continuous representation ω of G(S) × G(T) on a Banach space X
+-- and a bounded functional θ with θ(ω(γg, γ'h)φ) = θ(ω(g, h)φ).
+structure csGEThetaKernel
+  | module norm omega theta : Set
+
+predicate csGEIsThetaKernel (S T K : Set) :=
+  csGEThetaKernel.Data(K) ∧ IsThetaSpace(S) ∧ IsThetaSpace(T) ∧
+  (∀ g ∈ csGEG(S), ∀ h ∈ csGEG(T), ContinuousLinearMap(csGEThetaKernel.omega(K)((g, h)),
+    csGEThetaKernel.module(K), csGEThetaKernel.norm(K), csGEThetaKernel.module(K),
+    csGEThetaKernel.norm(K), complexRing)) ∧
+  ContinuousLinearMap(csGEThetaKernel.theta(K), csGEThetaKernel.module(K),
+    csGEThetaKernel.norm(K), complexSelfModule, complexAbs, complexRing) ∧
+  (∀ g ∈ csGEG(S), ∀ h ∈ csGEG(T), ∀ g2 ∈ csGEG(S), ∀ h2 ∈ csGEG(T),
+    ∀ φ ∈ Module.carrier(csGEThetaKernel.module(K)),
+      csGEThetaKernel.omega(K)((csGEGMul(S, g, g2), csGEGMul(T, h, h2)))(φ) =
+        csGEThetaKernel.omega(K)((g, h))(csGEThetaKernel.omega(K)((g2, h2))(φ))) ∧
+  (∀ γ ∈ thetaSpaceGamma(S), ∀ γ2 ∈ thetaSpaceGamma(T), ∀ g ∈ csGEG(S), ∀ h ∈ csGEG(T),
+    ∀ φ ∈ Module.carrier(csGEThetaKernel.module(K)),
+      csGEThetaKernel.theta(K)(csGEThetaKernel.omega(K)((csGEGMul(S, γ, g),
+        csGEGMul(T, γ2, h)))(φ)) = csGEThetaKernel.theta(K)(csGEThetaKernel.omega(K)((g, h))(φ)))
+
+-- θ(ω(g, h)φ).
+def kernelValue (K g h φ : Set) : Set :=
+  csGEThetaKernel.theta(K)(csGEThetaKernel.omega(K)((g, h))(φ))
+
+-- Lift.lean, swap: the kernel for (T, S), (h, g) ↦ ω(g, h).
+def swappedOmega (S T K : Set) : Set :=
+  { (p, csGEThetaKernel.omega(K)((snd(p), fst(p)))) | p ∈ csGEG(T) × csGEG(S) }
+
+def kernelSwap (S T K : Set) : Set :=
+  csGEThetaKernel.mk(csGEThetaKernel.module(K), csGEThetaKernel.norm(K), swappedOmega(S, T, K),
+    csGEThetaKernel.theta(K))
+
+-- PairReal.lean, pairThetaKer: ω_{a,b} on 𝒮(Hom(S, T)) with θ of Hom(S, T).
+def pairOperator (H S T υ a b p : Set) : Set :=
+  { (f, csGEPairWeil(H, S, T, υ, a, b, fst(p), snd(p), f)) | f ∈ spaceData(H) }
+
+def pairOmega (H S T υ a b : Set) : Set :=
+  { (p, pairOperator(H, S, T, υ, a, b, p)) | p ∈ csGEG(S) × csGEG(T) }
+
+def pairThetaKer (H S T υ a b : Set) : Set :=
+  csGEThetaKernel.mk(spaceModule(H), csGENorm(H), pairOmega(H, S, T, υ, a, b),
+    ThetaSpace.theta(H))
+
+theorem pairThetaKer.kernel (H S T υ a b : Set)
+  requires setting : PairSetting(H, S, T, υ, a, b)
+  shows csGEIsThetaKernel(S, T, pairThetaKer(H, S, T, υ, a, b)) ∧
+    csGEIsThetaKernel(T, S, kernelSwap(S, T, pairThetaKer(H, S, T, υ, a, b)))
+proof
+  sorry
+
+-- Lift.lean, Space.lift K φ y h = ∫_{[S]} θ(ω(g, h)φ) y(g) dg.
+def liftIntegrand (S K φ y h : Set) : Set :=
+  { (g, ℂ[kernelValue(K, g, h, φ) * y(g)]) | g ∈ csGEG(S) }
+
+def spaceLift (S K μ φ y h : Set) : Set := hIntegral(csGEGSpace(S), μ, liftIntegrand(S, K, φ, y, h))
+
+def liftFunction (S T K μ φ y : Set) : Set := { (h, spaceLift(S, K, μ, φ, y, h)) | h ∈ csGEG(T) }
+
+-- g ↦ θ(ω(g, h)φ).
+def kernelRow (S K h φ : Set) : Set := { (g, kernelValue(K, g, h, φ)) | g ∈ csGEG(S) }
+
+-- g ↦ y(gk).
+def liftRightTranslate (S y k : Set) : Set := { (g, y(csGEGMul(S, g, k))) | g ∈ csGEG(S) }
+
+-- Lift.lean, isAutomorphic, moderate_growth, isModerate: if a level fixes
+-- φ under ω((1, k), 1), g ↦ θ(ω(g, h)φ) is automorphic; some C, A give
+-- |θ(ω(g, h)φ)| ≤ C‖φ‖(ht(g)ht'(h))^A.
+theorem csGEIsThetaKernel.growth (S T K μ ht μ2 ht2 : Set)
+  requires kernel : csGEIsThetaKernel(S, T, K)
+  requires quot : csGEQuotSetting(S, μ, ht)
+  requires quot2 : csGEQuotSetting(T, μ2, ht2)
+  shows (∀ φ ∈ Module.carrier(csGEThetaKernel.module(K)), ∀ h ∈ csGEG(T),
+      (∃ L, IsLevel(csGEFld(S), ThetaSpace.rank(S), L) ∧ ∀ k ∈ L,
+        csGEThetaKernel.omega(K)((finPoint(S, k), matOne(csGEAd(T), ThetaSpace.rank(T))))(φ) = φ) →
+      csGEIsAutomorphic(S, kernelRow(S, K, h, φ)) ∧ csGEIsModerate(S, ht, kernelRow(S, K, h, φ))) ∧
+    (∃ C ∈ ℝ, ∃ A ∈ ℕ, ∀ g ∈ csGEG(S), ∀ h ∈ csGEG(T),
+      ∀ φ ∈ Module.carrier(csGEThetaKernel.module(K)),
+        complexAbs(kernelValue(K, g, h, φ)) ≤
+          R[C * csGEThetaKernel.norm(K)(φ) * R[ht(g) * ht2(h)] ^ A])
+proof
+  sorry
+
+-- Lift.lean, lift_mul_right, fixesLeft_lift, lift_equivariant,
+-- lift_omega_left, integrable_theta_mul, exists_clm_lift: for y automorphic
+-- and rapid on [S], g ↦ θ(ω(g, h)φ)y(g) is integrable, the lift is left
+-- Γ_T-invariant, lift(φ, y)(hl) = lift(ω(k, l)φ, y(· k))(h), and
+-- φ ↦ lift(φ, y)(h) is a bounded functional.
+theorem spaceLift.laws (S T K μ ht μ2 ht2 y φ h k l : Set)
+  requires kernel : csGEIsThetaKernel(S, T, K)
+  requires quot : csGEQuotSetting(S, μ, ht)
+  requires quot2 : csGEQuotSetting(T, μ2, ht2)
+  requires automorphic : csGEIsAutomorphic(S, y)
+  requires rapid : csGEIsRapid(S, ht, y)
+  requires hφ : φ ∈ Module.carrier(csGEThetaKernel.module(K))
+  requires hh : h ∈ csGEG(T)
+  requires hk : k ∈ csGEG(S)
+  requires hl : l ∈ csGEG(T)
+  shows ComplexIntegrable(borelSpace(csGEGSpace(S)), μ, liftIntegrand(S, K, φ, y, h)) ∧
+    (∀ γ ∈ thetaSpaceGamma(T), spaceLift(S, K, μ, φ, y, csGEGMul(T, γ, h)) =
+      spaceLift(S, K, μ, φ, y, h)) ∧
+    spaceLift(S, K, μ, φ, y, csGEGMul(T, h, l)) =
+      spaceLift(S, K, μ, csGEThetaKernel.omega(K)((k, l))(φ),
+        liftRightTranslate(S, y, k), h) ∧
+    (∃ L, ContinuousLinearMap(L, csGEThetaKernel.module(K), csGEThetaKernel.norm(K),
+      complexSelfModule, complexAbs, complexRing) ∧
+      ∀ φ2 ∈ Module.carrier(csGEThetaKernel.module(K)), L(φ2) = spaceLift(S, K, μ, φ2, y, h))
+proof
+  sorry
+
+-- h ↦ y′(h) lift(φ, y)(h).
+def liftPairing (S T K μ φ y y2 : Set) : Set :=
+  { (h, ℂ[y2(h) * spaceLift(S, K, μ, φ, y, h)]) | h ∈ csGEG(T) }
+
+-- Lift.lean, integral_lift_eq_integral_descent: for y, y' automorphic and
+-- rapid on [S], [T], ∫_{[T]} y'·lift(φ, y) = ∫_{[S]} y·lift_swap(φ, y').
+theorem spaceLift.adjoint (S T K μ ht μ2 ht2 y y2 φ : Set)
+  requires kernel : csGEIsThetaKernel(S, T, K)
+  requires quot : csGEQuotSetting(S, μ, ht)
+  requires quot2 : csGEQuotSetting(T, μ2, ht2)
+  requires automorphic : csGEIsAutomorphic(S, y)
+  requires rapid : csGEIsRapid(S, ht, y)
+  requires automorphic2 : csGEIsAutomorphic(T, y2)
+  requires rapid2 : csGEIsRapid(T, ht2, y2)
+  requires hφ : φ ∈ Module.carrier(csGEThetaKernel.module(K))
+  shows hIntegral(csGEGSpace(T), μ2, liftPairing(S, T, K, μ, φ, y, y2)) =
+    hIntegral(csGEGSpace(S), μ, liftPairing(T, S, kernelSwap(S, T, K), μ2, φ, y2, y))
+proof
+  sorry
+
+-- DescentsVanishDef.lean, DescentsVanish W V a S Y: every descent
+-- g ↦ ∫ θ(ω_{a,1}(g, h)f) Y(h) dh of Y from U(V) to U(W) vanishes for data f
+-- that are the vacuum at the places of S ∪ S̄ (P^S f = f).
+predicate DescentsVanish (H W V υ a μ S Y : Set) :=
+  ∀ f ∈ spaceData(H), csGEProjOn(H, S, f) = f →
+    (∀ g ∈ csGEG(W), spaceLift(V, kernelSwap(W, V, pairThetaKer(H, W, V, υ, a,
+      trivialAutChar(csGEFld(H), WeilDatum.cmType(ThetaSpace.weil(H))))), μ, f, Y, g) =
+      complexZero)
+
+-- Section: Decay of theta kernels
+-- KernelDecay.lean, Space.coordMatrix g c = g⁻¹x⁻¹c for a rational n × q
+-- matrix c.
+def coordMatrix (S q g c : Set) : Set :=
+  csGEAdMul(S, ThetaSpace.rank(S), ThetaSpace.rank(S), q, csGEAdInv(S, ThetaSpace.rank(S), g),
+    csGEAdMul(S, ThetaSpace.rank(S), ThetaSpace.rank(S), q,
+      csGEAdInv(S, ThetaSpace.rank(S), ThetaSpace.frame(S)),
+      csGEToAd(S, ThetaSpace.rank(S), q, c)))
+
+-- KernelDecay.lean, name_eq_zero_of_invariant: for P ∩ P̄ = ∅, Ψ
+-- Schwartz–Bruhat above P on Hom(S, T), adelic X : n′ × p, Y : n × q and a
+-- bounded ℓ invariant under ϱ(X z Y*ε): if X_f* y Y_f ≠ 0 whenever
+-- Ψ(y) ≠ 0, then ℓ(Ψ ⊗ f) = 0.
+theorem name.zero_of_invariant (H S T P Ψ X Y p q ℓ f : Set)
+  requires hom : IsHomSpace(H, S, T)
+  requires finiteP : Finite(p)
+  requires finiteQ : Finite(q)
+  requires disjoint : csGEConjDisjoint(ThetaSpace.weil(H), P)
+  requires sb : IsSchwartzBruhat(ThetaSpace.weil(H), ThetaSpace.rank(H), P, Ψ)
+  requires hX : X ∈ matrixSpace(csGEAd(H), ThetaSpace.rank(T), p)
+  requires hY : Y ∈ matrixSpace(csGEAd(H), ThetaSpace.rank(S), q)
+  requires bounded : ContinuousLinearMap(ℓ, spaceModule(H), csGENorm(H), complexSelfModule,
+    complexAbs, complexRing)
+  requires invariant : ∀ z ∈ matrixSpace(csGEAd(H), p, q), ∀ f2 ∈ spaceData(H),
+    ℓ(spaceHeis(H, csGEAdMul(H, ThetaSpace.rank(T), p, ThetaSpace.rank(S), X,
+      csGEAdMul(H, p, q, ThetaSpace.rank(S), z, csGEAdMul(H, q, ThetaSpace.rank(S),
+        ThetaSpace.rank(S), csGEAdStar(H, ThetaSpace.rank(S), q, Y), csGEEps(S)))), f2)) = ℓ(f2)
+  requires support : ∀ y ∈ spaceFinVectors(H), Ψ(y) ≠ complexZero →
+    matMul(finiteAdeleRing(csGEFld(H)), p, ThetaSpace.rank(T), q,
+      conjTranspose(finiteAdeleRing(csGEFld(H)), finStar(csGEFld(H)), ThetaSpace.rank(T), p,
+        matFinPart(ThetaSpace.rank(T), p, X)),
+      matMul(finiteAdeleRing(csGEFld(H)), ThetaSpace.rank(T), ThetaSpace.rank(S), q, y,
+        matFinPart(ThetaSpace.rank(S), q, Y))) ≠ matZero(finiteAdeleRing(csGEFld(H)), p, q)
+  requires hf : f ∈ spaceData(H)
+  shows ℓ(csGEName(H, P, Ψ, f)) = complexZero
+proof
+  sorry
+
+-- A ring map φ : 𝔸_f → R to a nonzero commutative ring such that Ψ(y) ≠ 0
+-- forces φ(y) (an n′ × n matrix) to have a right inverse (HasLeftInv of
+-- the transpose).
+predicate RightInvertibleAfter (S T Rg φ Ψ : Set) :=
+  CommRing(Rg) ∧ Ring.one(Rg) ≠ Ring.zero(Rg) ∧ RingHom(φ, finiteAdeleRing(csGEFld(S)), Rg) ∧
+  ∀ y ∈ finVectors(ThetaSpace.weil(S), ThetaSpace.rank(T) × ThetaSpace.rank(S)),
+    Ψ(y) ≠ complexZero → (∃ z ∈ matrixSpace(Rg, ThetaSpace.rank(S), ThetaSpace.rank(T)),
+      matMul(Rg, ThetaSpace.rank(T), ThetaSpace.rank(S), ThetaSpace.rank(T),
+        matMap(Rg, ThetaSpace.rank(T), ThetaSpace.rank(S), φ, y), z) =
+        matOne(Rg, ThetaSpace.rank(T)))
+
+-- The moment mom_N(v) of a Fock vector of Hom(S, T), a real number when
+-- finite.
+def momentOf (H v : Set, N : Nat) : Set := weightedNorm(spaceFockIndex(H), v, N)
+
+-- KernelDecay.lean, pairTheta_decay_of_onto: for P ∩ P̄ = ∅ and Ψ
+-- Schwartz–Bruhat above P supported on matrices right invertible after φ,
+-- each N has B, M, C with |θ_{a,b}(v ⊗ Ψ ⊗ vac)(g, h)| ht'(h)^N ≤
+-- C mom_M(v) ht(g)^B whenever mom_M(v) is finite.
+theorem csGEPairTheta.decay_of_onto (H S T υ a b P Ψ Rg φ μ ht μ2 ht2 : Set, N : Nat)
+  requires setting : PairSetting(H, S, T, υ, a, b)
+  requires quot : csGEQuotSetting(S, μ, ht)
+  requires quot2 : csGEQuotSetting(T, μ2, ht2)
+  requires disjoint : csGEConjDisjoint(ThetaSpace.weil(H), P)
+  requires sb : IsSchwartzBruhat(ThetaSpace.weil(H), ThetaSpace.rank(H), P, Ψ)
+  requires onto : RightInvertibleAfter(S, T, Rg, φ, Ψ)
+  shows ∃ B ∈ ℕ, ∃ M ∈ ℕ, ∃ C ∈ ℝ, ∀ v ∈ pairFock(H), ∀ g ∈ csGEG(S), ∀ h ∈ csGEG(T),
+    momentOf(H, v, M) ≠ ennTop →
+      R[complexAbs(csGEPairTheta(H, S, T, υ, a, b, spaceIntegrated(H, v,
+        csGEName(H, P, Ψ, spaceVacuum(H))), g, h)) * ht2(h) ^ N] ≤
+        R[C * ennToReal(momentOf(H, v, M)) * ht(g) ^ B]
+proof
+  sorry
+
+-- ModularDataDecay.lean, modulusResidue 𝔪 h: for w dividing 𝔪, the map
+-- O_E/𝔪 → 𝔽_w, the unique ring map with red(x) ↦ x mod w.
+def modulusResidueValue (W 𝔪 red w r : Set) : Set :=
+  ⋃({ c ∈ Ring.carrier(resField(WeilDatum.field(W), w)) |
+      ∃ x ∈ finInt(WeilDatum.field(W)), red(x) = r ∧ c = reduceAt(WeilDatum.field(W), w, x) })
+
+def modulusResidue (W 𝔪 red w : Set) : Set :=
+  { (r, modulusResidueValue(W, 𝔪, red, w, r)) | r ∈ Ring.carrier(resRing(WeilDatum.field(W), 𝔪)) }
+
+-- ModularDataDecay.lean, modulusResidue, modulusResidue_reduction: a ring
+-- map with red(x) ↦ reduceAt w x.
+theorem modulusResidue.laws (W 𝔪 red t w x : Set)
+  requires data : IsModulusData(W, 𝔪, red, t)
+  requires hw : w ∈ modulusPlaces(WeilDatum.field(W), 𝔪)
+  requires hx : x ∈ finInt(WeilDatum.field(W))
+  shows RingHom(modulusResidue(W, 𝔪, red, w), resRing(WeilDatum.field(W), 𝔪),
+      resField(WeilDatum.field(W), w)) ∧
+    modulusResidue(W, 𝔪, red, w)(red(x)) = reduceAt(WeilDatum.field(W), w, x)
+proof
+  sorry
+
+-- Σ_x Ψ(x) modDatum(1_x, v) over matrices x modulo 𝔪.
+def modDatumTerms (H 𝔪 red Ψ v : Set) : Set :=
+  { (x, Module.smul(spaceModule(H))(Ψ(x), modDatum(H, 𝔪, red,
+      resPointIndicator(csGEFld(H), 𝔪, ThetaSpace.rank(H), x), v))) |
+    x ∈ resVectors(csGEFld(H), 𝔪, ThetaSpace.rank(H)) }
+
+def modDatumSum (H 𝔪 red Ψ v : Set) : Set :=
+  groupFiniteSum(Module.additive(spaceModule(H)),
+    resVectors(csGEFld(H), 𝔪, ThetaSpace.rank(H)), modDatumTerms(H, 𝔪, red, Ψ, v))
+
+-- Ψ(y) ≠ 0 forces y (an n′ × n matrix modulo 𝔪) to have a left inverse.
+predicate LeftInvertibleSupport (S T 𝔪 Ψ : Set) :=
+  ∀ y ∈ resVectors(csGEFld(S), 𝔪, ThetaSpace.rank(T) × ThetaSpace.rank(S)),
+    Ψ(y) ≠ complexZero →
+    (∃ z ∈ matrixSpace(resRing(csGEFld(S), 𝔪), ThetaSpace.rank(S), ThetaSpace.rank(T)),
+      matMul(resRing(csGEFld(S), 𝔪), ThetaSpace.rank(S), ThetaSpace.rank(T), ThetaSpace.rank(S),
+        z, y) = matOne(resRing(csGEFld(S), 𝔪), ThetaSpace.rank(S)))
+
+-- ModularDataDecay.lean, modDatum_eq_sum and pairTheta_modDatum_decay:
+-- modDatum is linear in Ψ, and for 𝔪 ≠ (1) and Ψ supported on left
+-- invertible matrices, each M has B, N, C with |θ(modDatum Ψ v)(g, h)|
+-- ht(g)^M ≤ C mom_N(v) ht'(h)^B.
+theorem modDatum.decay (H S T υ a b 𝔪 red t Ψ v μ ht μ2 ht2 : Set, M : Nat)
+  requires setting : PairSetting(H, S, T, υ, a, b)
+  requires data : IsModulusData(ThetaSpace.weil(H), 𝔪, red, t)
+  requires quot : csGEQuotSetting(S, μ, ht)
+  requires quot2 : csGEQuotSetting(T, μ2, ht2)
+  requires nontrivial : modulusPlaces(csGEFld(H), 𝔪) ≠ ∅
+  requires hΨ : Ψ ∈ resFunctions(csGEFld(H), 𝔪, ThetaSpace.rank(H))
+  requires support : LeftInvertibleSupport(S, T, 𝔪, Ψ)
+  requires hv : v ∈ pairFock(H)
+  shows modDatum(H, 𝔪, red, Ψ, v) = modDatumSum(H, 𝔪, red, Ψ, v) ∧
+    (∃ B ∈ ℕ, ∃ N ∈ ℕ, ∃ C ∈ ℝ, ∀ v2 ∈ pairFock(H), ∀ g ∈ csGEG(S), ∀ h ∈ csGEG(T),
+      momentOf(H, v2, N) ≠ ennTop →
+        R[complexAbs(csGEPairTheta(H, S, T, υ, a, b, modDatum(H, 𝔪, red, Ψ, v2), g, h)) *
+          ht(g) ^ M] ≤ R[C * ennToReal(momentOf(H, v2, N)) * ht2(h) ^ B])
+proof
+  sorry
+
+end Lift

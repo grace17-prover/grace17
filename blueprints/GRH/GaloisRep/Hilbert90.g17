@@ -1,0 +1,2505 @@
+-- Hilbert 90 at a congruence level: twisted norms, ring endomorphisms
+-- acting tamely at a level m, profinite rings, Galois descent at a prime,
+-- Hilbert 90 for GLₙ and for units over Artinian or profinite rings,
+-- surjectivity of the norm on units, orthonormal frames fixed by an
+-- involutive twist, and Hilbert 90 for the unitary group at a level.
+-- Source: grh-compact/src/Lib/GaloisRep/Hilbert90/TameDescent.lean
+-- (isFixedPt_prod_range, iterate_mul_apply, isTameAtLevel_gal,
+-- isTameAtLevel_one, IsTameAtLevel.of_skew, isFixedPt_norm,
+-- isProfiniteRing_intAdeles, IsProfiniteRing.of_retract,
+-- IsProfiniteRing.of_addEquiv_pi, IsProfiniteRing.eqLocus,
+-- IsTameAtLevel.of_map, exists_smul_mem_span_fixedPoints, hilbert90_gl,
+-- hilbert90_unit; exists_norm is in GRH.GaloisRep.Hilbert90Limits),
+-- Hilbert90/UnitaryHilbert90.lean
+-- (exists_fixed_orthonormal_frame, unitary_hilbert90_at_level); with the
+-- definitions twistedNorm, IsTameAtLevel and IsProfiniteRing of
+-- Lib/General/Groups/ValuationPair.lean, stated here (GRH.General.Groups.
+-- ValuationPair, which states that source file, uses these definitions).
+-- Encoding. Rings are Cumulus rings; σ : R → R a ring endomorphism, σ^i
+-- its i-th iterate. The source's IsProfiniteRing asks for unique limits
+-- along Mathlib's hyperfilter on ℕ, a chosen nonprincipal ultrafilter;
+-- here the condition is asked of every nonprincipal ultrafilter on ℕ,
+-- which selects nothing and holds for the rings the proof uses.
+-- Matrices over R with an involution ⋆ (the source's StarRing) take the
+-- involution as a parameter; m • Y is matSmul.
+-- Part of the GRH blueprint (layer 4, Lib/GaloisRep).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.GaloisRep.Hilbert90
+import GRH.Adelic.Adeles
+import GRH.Matrix.Groups
+import GRH.Topology.Filters
+
+section Hilbert90
+
+-- Section: Iterates and twisted norms
+-- The n-th iterate τ^[n](x).
+def csGRIterate (τ x : Set, n : Nat) → Set
+  | τ, x, zero => x
+  | τ, x, succ(k) => τ(csGRIterate(τ, x, k))
+
+-- General/Groups/ValuationPair.lean, twistedNorm τ p δ: the
+-- product δ · τ(δ) ⋯ τ^{p−1}(δ) for the multiplication mul with unit one.
+def csGRTwistedNorm (mul one τ δ : Set, p : Nat) → Set
+  | mul, one, τ, δ, zero => one
+  | mul, one, τ, δ, succ(k) => call2(mul, csGRTwistedNorm(mul, one, τ, δ, k), csGRIterate(τ, δ, k))
+
+-- The ring norm x σ(x) ⋯ σ^{p−1}(x) and the trace Σ_{i<p} σ^i(e).
+def ringTwistedNorm (R σ x : Set, p : Nat) : Set :=
+  csGRTwistedNorm(Ring.mul(R), Ring.one(R), σ, x, p)
+
+def ringTwistedTraceTerms (R σ e : Set, p : Nat) : Set :=
+  { (i, csGRIterate(σ, e, i)) | i ∈ p }
+
+def ringTwistedTrace (R σ e : Set, p : Nat) : Set :=
+  finiteRingSum(p, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R),
+    Ring.one(R), ringTwistedTraceTerms(R, σ, e, p))
+
+-- Section: Tame endomorphisms and profinite rings
+-- General/Groups/ValuationPair.lean, IsTameAtLevel σ p m:
+-- σ(m) = m, some e has Σ_{i<p} σ^i(e) ≡ 1 mod m, σ^p = 1, p > 0, and for
+-- 0 < i < p every prime ideal modulo which σ^i is the identity contains m.
+predicate IsTameAtLevel (R σ : Set, p : Nat, m : Set) :=
+  CommRing(R) ∧ RingHom(σ, R, R) ∧ m ∈ Ring.carrier(R) ∧ σ(m) = m ∧
+  (∃ e ∈ Ring.carrier(R), RingDvd(R, m, Ring.sub(R, ringTwistedTrace(R, σ, e, p), Ring.one(R)))) ∧
+  (∀ x ∈ Ring.carrier(R), csGRIterate(σ, x, p) = x) ∧ 0 < p ∧
+  (∀ i ∈ p, 0 < i → (∀ P, PrimeIdeal(R, P) →
+    (∀ x ∈ Ring.carrier(R), Ring.sub(R, csGRIterate(σ, x, i), x) ∈ P) → m ∈ P))
+
+-- A nonprincipal ultrafilter on ℕ.
+predicate NonprincipalUltrafilter (U : Set) :=
+  IsFilter(ℕ, U) ∧ ∅ ∉ U ∧ (∀ A, A ⊆ ℕ → A ∈ U ∨ ℕ ∖ A ∈ U) ∧ (∀ F, Finite(F) → ℕ ∖ F ∈ U)
+
+-- The indices N at which M divides x(N) − L.
+def congruentIndices (R x L M : Set) : Set :=
+  { N ∈ ℕ | RingDvd(R, natCast(R, M), Ring.sub(R, x(N), L)) }
+
+-- General/Groups/ValuationPair.lean, IsProfiniteRing R: every
+-- sequence has a unique limit along a nonprincipal ultrafilter, for the
+-- topology of the ideals M R, M a nonzero natural.
+predicate IsProfiniteRing (R : Set) :=
+  CommRing(R) ∧ (∀ U, NonprincipalUltrafilter(U) →
+    (∀ x, FunctionBetween(x, ℕ, Ring.carrier(R)) →
+      (∃ L ∈ Ring.carrier(R), (∀ M ∈ ℕ, M ≠ 0 → congruentIndices(R, x, L, M) ∈ U) ∧
+        (∀ L2 ∈ Ring.carrier(R), (∀ M ∈ ℕ, M ≠ 0 → congruentIndices(R, x, L2, M) ∈ U) →
+          L2 = L))))
+
+-- The ring Ô of integral finite adeles.
+def intAdeleRing (E : Set) : Set := subringRing(finiteAdeleRing(E), finInt(E))
+
+-- The subring fixed by σ (RingHom.eqLocus σ 1).
+def fixedSubring (R σ : Set) : Set := { x ∈ Ring.carrier(R) | σ(x) = x }
+
+-- Section: Facts
+-- TameDescent.lean, isTameAtLevel_one: the identity is tame with p = 1.
+theorem IsTameAtLevel.one (R m : Set)
+  requires ring : CommRing(R)
+  requires member : m ∈ Ring.carrier(R)
+  shows IsTameAtLevel(R, identity(Ring.carrier(R)), 1, m)
+proof
+  have hom := RingHom.id at R with ring
+  have zeroIn : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+  have oneIn : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  have iter : ∀ x ∈ Ring.carrier(R), csGRIterate(identity(Ring.carrier(R)), x, 1) = x
+    intros x hx
+    simp [csGRIterate]
+    exact identity.apply with hx
+  have oneSet : 1 = {0}
+    ext y
+    rw one.membership
+    simp [singleton.membership]
+  have single : {(0, Ring.one(R))} : {0} → Ring.carrier(R)
+    constructor
+    . intros p hp
+      simp [singleton.membership] at hp
+      rw hp
+      apply product.pair
+      exact singleton.self
+      exact oneIn
+    constructor
+    . intros x y hxy z hxz
+      unfold relates at hxy
+      simp [singleton.membership] at hxy
+      obtain ⟨_, hy⟩ := orderedPair.injective with hxy
+      unfold relates at hxz
+      simp [singleton.membership] at hxz
+      obtain ⟨_, hz⟩ := orderedPair.injective with hxz
+      rw [hy, hz]
+    . intros x hx
+      simp [singleton.membership] at hx
+      refine ⟨Ring.one(R), oneIn, ?_⟩
+      unfold relates
+      rw hx
+      exact singleton.self
+  have value : {(0, Ring.one(R))}(0) = Ring.one(R)
+    have rel : relates({(0, Ring.one(R))}, 0, Ring.one(R))
+      unfold relates
+      exact singleton.self
+    exact FunctionBetween.apply_value with single, singleton.self, rel
+  have trace : ringTwistedTrace(R, identity(Ring.carrier(R)), Ring.one(R), 1) = Ring.one(R)
+    have it0 : csGRIterate(identity(Ring.carrier(R)), Ring.one(R), 0) = Ring.one(R)
+      simp [csGRIterate]
+    have termsEq : ringTwistedTraceTerms(R, identity(Ring.carrier(R)), Ring.one(R), 1) =
+        {(0, Ring.one(R))}
+      ext q
+      constructor
+      . intro hq
+        simp [ringTwistedTraceTerms] at hq
+        obtain ⟨i, hi, eq⟩ := hq
+        have z := (one.membership at i).forward with hi
+        rw [← eq, z, it0]
+        exact singleton.self
+      . intro hq
+        simp [singleton.membership] at hq
+        rw hq
+        have zero1 := (one.membership at 0).backward with rfl
+        simp [ringTwistedTraceTerms]
+        refine ⟨0, zero1, ?_⟩
+        rw it0
+    have parts := CommRing.parts at R with ring
+    unfold ringTwistedTrace
+    rw [termsEq, oneSet]
+    rw (finiteRingSum.singleton at Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+      Ring.mul(R), Ring.one(R), {(0, Ring.one(R))}, 0 with parts, single)
+    exact value
+  have dvd : RingDvd(R, m, Ring.sub(R, ringTwistedTrace(R, identity(Ring.carrier(R)), Ring.one(R), 1), Ring.one(R)))
+    rw trace
+    unfold RingDvd
+    have subIn : Ring.sub(R, Ring.one(R), Ring.one(R)) ∈ Ring.carrier(R) by typecheck
+    refine ⟨member, subIn, Ring.zero(R), zeroIn, ?_⟩
+    ring
+  unfold IsTameAtLevel
+  refine ⟨ring, hom, member, (identity.apply with member), ⟨Ring.one(R), oneIn, dvd⟩, iter, ?_, ?_⟩
+  . arith
+  . intros i hi pos
+    exfalso
+    have z := (one.membership at i).forward with hi
+    rw z at pos
+    arith
+
+-- σ^(k+1)(x) = σ(σ^k(x)) (helper).
+theorem tkL3ai.iterate.succ (σ x : Set, k : Nat)
+  shows csGRIterate(σ, x, succ(k)) = σ(csGRIterate(σ, x, k))
+proof
+  simp [csGRIterate]
+
+-- The iterates σ^k(x) stay in R and σ^k(σ(x)) = σ(σ^k(x)) (helper).
+theorem tkL3ai.iterate.shift (R σ x : Set, k : Nat)
+  requires ring : CommRing(R)
+  requires hom : RingHom(σ, R, R)
+  requires member : x ∈ Ring.carrier(R)
+  shows csGRIterate(σ, x, k) ∈ Ring.carrier(R) ∧ csGRIterate(σ, σ(x), k) = σ(csGRIterate(σ, x, k))
+proof
+  have h := hom
+  obtain ⟨_, _, σF, _⟩ := h
+  induction k with
+  | zero =>
+    have e0 : csGRIterate(σ, x, 0) = x
+      simp [csGRIterate]
+    have e1 : csGRIterate(σ, σ(x), 0) = σ(x)
+      simp [csGRIterate]
+    rw [e0, e1]
+    exact ⟨member, rfl⟩
+  | succ(j) using ih =>
+    obtain ⟨mem, eq⟩ := ih
+    have e0 : csGRIterate(σ, x, succ(j)) = σ(csGRIterate(σ, x, j))
+      simp [csGRIterate]
+    have e1 : csGRIterate(σ, σ(x), succ(j)) = σ(csGRIterate(σ, σ(x), j))
+      simp [csGRIterate]
+    rw [e0, e1, eq]
+    have img := FunctionBetween.apply_closed with σF, mem
+    exact ⟨img, rfl⟩
+
+-- The twisted norms N_k(y) = y σ(y) ⋯ σ^(k−1)(y) lie in R (helper).
+theorem tkL3ai.twistedNorm.mem (R σ y : Set, k : Nat)
+  requires ring : CommRing(R)
+  requires hom : RingHom(σ, R, R)
+  requires member : y ∈ Ring.carrier(R)
+  shows ringTwistedNorm(R, σ, y, k) ∈ Ring.carrier(R) ∧
+    ringTwistedNorm(R, σ, y, succ(k)) = call2(Ring.mul(R), ringTwistedNorm(R, σ, y, k), csGRIterate(σ, y, k))
+proof
+  induction k with
+  | zero =>
+    have e : ringTwistedNorm(R, σ, y, 0) = Ring.one(R)
+      unfold ringTwistedNorm
+      simp [csGRTwistedNorm]
+    have step : ringTwistedNorm(R, σ, y, succ(0)) = call2(Ring.mul(R), ringTwistedNorm(R, σ, y, 0), csGRIterate(σ, y, 0))
+      unfold ringTwistedNorm
+      simp [csGRTwistedNorm]
+    refine ⟨?_, step⟩
+    rw e
+    typecheck
+  | succ(j) using ih =>
+    obtain ⟨memJ, stepJ⟩ := ih
+    have stepS : ringTwistedNorm(R, σ, y, succ(succ(j))) = call2(Ring.mul(R), ringTwistedNorm(R, σ, y, succ(j)), csGRIterate(σ, y, succ(j)))
+      unfold ringTwistedNorm
+      simp [csGRTwistedNorm]
+    obtain ⟨itMem, _⟩ := tkL3ai.iterate.shift at R, σ, y, j with ring, hom, member
+    have mem1 : ringTwistedNorm(R, σ, y, succ(j)) ∈ Ring.carrier(R)
+      rw stepJ
+      typecheck
+    exact ⟨mem1, stepS⟩
+
+-- σ(N_k(x)) = N_k(σ(x)) and N_(k+1)(x) = x · N_k(σ(x)) (helper).
+theorem tkL3ai.twistedNorm.shift (R σ x : Set, k : Nat)
+  requires ring : CommRing(R)
+  requires hom : RingHom(σ, R, R)
+  requires member : x ∈ Ring.carrier(R)
+  shows σ(ringTwistedNorm(R, σ, x, k)) = ringTwistedNorm(R, σ, σ(x), k) ∧
+    ringTwistedNorm(R, σ, x, succ(k)) = call2(Ring.mul(R), x, ringTwistedNorm(R, σ, σ(x), k))
+proof
+  have h := hom
+  obtain ⟨_, _, σF, _, σone, _, _, σmul⟩ := h
+  have sx := FunctionBetween.apply_closed with σF, member
+  induction k with
+  | zero =>
+    have n0 : ringTwistedNorm(R, σ, x, 0) = Ring.one(R)
+      unfold ringTwistedNorm
+      simp [csGRTwistedNorm]
+    have m0 : ringTwistedNorm(R, σ, σ(x), 0) = Ring.one(R)
+      unfold ringTwistedNorm
+      simp [csGRTwistedNorm]
+    obtain ⟨_, s1⟩ := tkL3ai.twistedNorm.mem at R, σ, x, 0 with ring, hom, member
+    have i0 : csGRIterate(σ, x, 0) = x
+      simp [csGRIterate]
+    rw [s1, n0, m0, i0]
+    refine ⟨σone, ?_⟩
+    ring
+  | succ(j) using ih =>
+    obtain ⟨ihσ, ihPeel⟩ := ih
+    obtain ⟨nxj, sx1⟩ := tkL3ai.twistedNorm.mem at R, σ, x, j with ring, hom, member
+    obtain ⟨_, sx2⟩ := tkL3ai.twistedNorm.mem at R, σ, x, succ(j) with ring, hom, member
+    obtain ⟨nsj, ss1⟩ := tkL3ai.twistedNorm.mem at R, σ, σ(x), j with ring, hom, sx
+    obtain ⟨itx, itEq⟩ := tkL3ai.iterate.shift at R, σ, x, j with ring, hom, member
+    have itS : csGRIterate(σ, x, succ(j)) = σ(csGRIterate(σ, x, j))
+      simp [csGRIterate]
+    have mulσ := σmul with ringTwistedNorm(R, σ, x, j), nxj, csGRIterate(σ, x, j), itx
+    have first : σ(ringTwistedNorm(R, σ, x, succ(j))) = ringTwistedNorm(R, σ, σ(x), succ(j))
+      rw [sx1, mulσ, ihσ, ss1, itEq]
+    refine ⟨first, ?_⟩
+    have σit := FunctionBetween.apply_closed with σF, itx
+    rw [sx2, ihPeel, ss1, itS, itEq]
+    ring
+
+-- TameDescent.lean, isFixedPt_norm: σ^p = 1 makes the norm σ-fixed.
+theorem ringTwistedNorm.fixed (R σ x : Set, p : Nat)
+  requires ring : CommRing(R)
+  requires hom : RingHom(σ, R, R)
+  requires order : ∀ y ∈ Ring.carrier(R), csGRIterate(σ, y, p) = y
+  requires member : x ∈ Ring.carrier(R)
+  shows σ(ringTwistedNorm(R, σ, x, p)) = ringTwistedNorm(R, σ, x, p)
+proof
+  have h := hom
+  obtain ⟨_, _, σF, _, σone, _⟩ := h
+  have sx := FunctionBetween.apply_closed with σF, member
+  induction p with
+  | zero =>
+    intro _
+    have n0 : ringTwistedNorm(R, σ, x, 0) = Ring.one(R)
+      unfold ringTwistedNorm
+      simp [csGRTwistedNorm]
+    rw n0
+    exact σone
+  | succ(q) using ih =>
+    intro ord
+    obtain ⟨σN, peel⟩ := tkL3ai.twistedNorm.shift at R, σ, x, q with ring, hom, member
+    obtain ⟨σN1, _⟩ := tkL3ai.twistedNorm.shift at R, σ, x, succ(q) with ring, hom, member
+    obtain ⟨nsq, ss1⟩ := tkL3ai.twistedNorm.mem at R, σ, σ(x), q with ring, hom, sx
+    obtain ⟨itx, itEq⟩ := tkL3ai.iterate.shift at R, σ, x, q with ring, hom, member
+    have itS : csGRIterate(σ, x, succ(q)) = σ(csGRIterate(σ, x, q))
+      simp [csGRIterate]
+    have back := ord with x, member
+    rw [σN1, ss1, itEq, ← itS, back, peel]
+    ring
+
+-- TameDescent.lean, IsTameAtLevel.of_skew: σ² = 1, x − σ(x) a unit and
+-- σ(m) = m give tameness at m with p = 2.
+theorem IsTameAtLevel.of_skew (R σ x m : Set)
+  requires ring : CommRing(R)
+  requires hom : RingHom(σ, R, R)
+  requires involution : ∀ y ∈ Ring.carrier(R), σ(σ(y)) = y
+  requires member : x ∈ Ring.carrier(R)
+  requires unit : Ring.sub(R, x, σ(x)) ∈ ringUnits(R)
+  requires level : m ∈ Ring.carrier(R)
+  requires fixed : σ(m) = m
+  shows IsTameAtLevel(R, σ, 2, m)
+proof
+  have h := hom
+  obtain ⟨_, _, σF, _, σone, σneg, σadd, σmul⟩ := h
+  have sx := FunctionBetween.apply_closed with σF, member
+  have uu := unit
+  unfold ringUnits at uu
+  simp at uu
+  obtain ⟨uIn, uUnit⟩ := uu
+  obtain ⟨_, v, vIn, uv, vu⟩ := uUnit
+  have sv := FunctionBetween.apply_closed with σF, vIn
+  -- σ(u) = −u and σ(v) = −v
+  have negX := FunctionBetween.apply_closed with σF, member
+  have nsx : apply(Ring.neg(R), σ(x)) ∈ Ring.carrier(R) by typecheck
+  have σu : σ(Ring.sub(R, x, σ(x))) = apply(Ring.neg(R), Ring.sub(R, x, σ(x)))
+    unfold Ring.sub
+    rw [(σadd with x, member, apply(Ring.neg(R), σ(x)), nsx), (σneg with σ(x), sx),
+      (involution with x, member)]
+    ring
+  have σuv : call2(Ring.mul(R), apply(Ring.neg(R), Ring.sub(R, x, σ(x))), σ(v)) = Ring.one(R)
+    rw [← σu, ← (σmul with Ring.sub(R, x, σ(x)), uIn, v, vIn), uv, σone]
+  have t1 : v = call2(Ring.mul(R), v, call2(Ring.mul(R), apply(Ring.neg(R), Ring.sub(R, x, σ(x))), σ(v)))
+    rw σuv
+    ring
+  have t2 : call2(Ring.mul(R), v, call2(Ring.mul(R), apply(Ring.neg(R), Ring.sub(R, x, σ(x))), σ(v))) =
+      apply(Ring.neg(R), call2(Ring.mul(R), call2(Ring.mul(R), v, Ring.sub(R, x, σ(x))), σ(v)))
+    ring
+  rw [t2, vu] at t1
+  have t3 : apply(Ring.neg(R), v) =
+      apply(Ring.neg(R), apply(Ring.neg(R), call2(Ring.mul(R), Ring.one(R), σ(v))))
+    rw ← t1
+  have σv : σ(v) = apply(Ring.neg(R), v)
+    rw t3
+    ring
+  -- e = x v has trace e + σ(e) = 1
+  have eIn : call2(Ring.mul(R), x, v) ∈ Ring.carrier(R) by typecheck
+  have σe := σmul with x, member, v, vIn
+  rw σv at σe
+  have sumOne : call2(Ring.add(R), call2(Ring.mul(R), x, v), σ(call2(Ring.mul(R), x, v))) = Ring.one(R)
+    rw [σe, ← uv]
+    unfold Ring.sub
+    ring
+  have it0 : csGRIterate(σ, call2(Ring.mul(R), x, v), 0) = call2(Ring.mul(R), x, v)
+    simp [csGRIterate]
+  have it1a := tkL3ai.iterate.succ at σ, call2(Ring.mul(R), x, v), 0
+  have it1 : csGRIterate(σ, call2(Ring.mul(R), x, v), 1) = σ(call2(Ring.mul(R), x, v))
+    rw [it1a, it0]
+  have seIn := FunctionBetween.apply_closed with σF, eIn
+  have wFn : ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2) : 2 → Ring.carrier(R)
+    have shape : ∀ q ∈ ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2), ∃ a ∈ 2, ∃ b ∈ Ring.carrier(R), q = (a, b) by
+      intros q hq
+      simp [ringTwistedTraceTerms] at hq
+      obtain ⟨i, hi, eq⟩ := hq
+      have iNat := natural.member at 2 with hi
+      obtain ⟨itMem, _⟩ := tkL3ai.iterate.shift at R, σ, call2(Ring.mul(R), x, v), i with ring, hom, eIn
+      rw ← eq
+      exact ⟨i, hi, csGRIterate(σ, call2(Ring.mul(R), x, v), i), itMem, rfl⟩
+    have total : ∀ a ∈ 2, ∃ b ∈ Ring.carrier(R), (a, b) ∈ ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2) by
+      intros a ha
+      have aNat := natural.member at 2 with ha
+      obtain ⟨itMem, _⟩ := tkL3ai.iterate.shift at R, σ, call2(Ring.mul(R), x, v), a with ring, hom, eIn
+      refine ⟨csGRIterate(σ, call2(Ring.mul(R), x, v), a), itMem, ?_⟩
+      simp [ringTwistedTraceTerms]
+    have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2) → (a, c) ∈ ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2) → b = c by
+      intros a b c ab ac
+      simp [ringTwistedTraceTerms] at ab
+      simp [ringTwistedTraceTerms] at ac
+      obtain ⟨i1, _, abEq⟩ := ab
+      obtain ⟨i2, _, acEq⟩ := ac
+      obtain ⟨ia, ib⟩ := orderedPair.injective with abEq
+      obtain ⟨ja, jc⟩ := orderedPair.injective with acEq
+      cc
+    exact tkF.graph.function with shape, total, functional
+  have zero2 : 0 ∈ 2
+    apply (membership.two at 0).backward
+    left
+    rfl
+  have one2 : 1 ∈ 2
+    apply (membership.two at 1).backward
+    right
+    rfl
+  have w0 : ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2)(0) = call2(Ring.mul(R), x, v)
+    have rel : relates(ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2), 0, call2(Ring.mul(R), x, v))
+      unfold relates
+      simp [ringTwistedTraceTerms]
+      refine ⟨0, zero2, ?_⟩
+      rw it0
+    exact FunctionBetween.apply_value with wFn, zero2, rel
+  have w1 : ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2)(1) = σ(call2(Ring.mul(R), x, v))
+    have rel : relates(ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2), 1, σ(call2(Ring.mul(R), x, v)))
+      unfold relates
+      simp [ringTwistedTraceTerms]
+      refine ⟨1, one2, ?_⟩
+      rw it1
+    exact FunctionBetween.apply_value with wFn, one2, rel
+  have parts := CommRing.parts at R with ring
+  have two : 2 = insert(1, 1) := natural.successor_as_insert at 1 with *
+  have oneS : 1 = insert(0, 0) := natural.successor_as_insert at 0 with *
+  have finite1 := Finite.natural at 1
+  have finite0 := Finite.natural at 0
+  have fresh1 := membership.irreflexive at 1
+  have fresh0 := membership.irreflexive at 0
+  have sub1 : 1 ⊆ 2
+    intros y hy
+    exact membership.into_successor at y, 1 with hy
+  have closed1 : ∀ y ∈ 1, ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2)(y) ∈ Ring.carrier(R)
+    intros y hy
+    exact FunctionBetween.apply_closed with wFn, (sub1 with y, hy)
+  have weights1 := restrict.function at ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2), 2, Ring.carrier(R), 1, Ring.carrier(R) with wFn, sub1, closed1
+  have sub0 : 0 ⊆ 1
+    intros y hy
+    exact membership.into_successor at y, 0 with hy
+  have closed0 : ∀ y ∈ 0, restrict(ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2), 1)(y) ∈ Ring.carrier(R)
+    intros y hy
+    exfalso
+    settle with nat.zero, set.empty
+  have zero1 := (one.membership at 0).backward with rfl
+  have weights0 := restrict.function at restrict(ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2), 1), 1, Ring.carrier(R), 0, Ring.carrier(R) with weights1, sub0, closed0
+  have weights2i : ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2) : insert(1, 1) → Ring.carrier(R)
+    rw ← two
+    exact wFn
+  have step2 := finiteRingSum.insert at 1, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2), 1
+    with parts, finite1, weights2i, fresh1
+  rw ← two at step2
+  have weights1i : restrict(ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2), 1) : insert(0, 0) → Ring.carrier(R)
+    rw ← oneS
+    exact weights1
+  have step1 := finiteRingSum.insert at 0, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), restrict(ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2), 1), 0
+    with parts, finite0, weights1i, fresh0
+  rw ← oneS at step1
+  have weightsE : restrict(restrict(ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2), 1), 0) : ∅ → Ring.carrier(R)
+    rw ← nat.zero
+    exact weights0
+  have step0 := finiteRingSum.empty at Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R),
+    restrict(restrict(ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2), 1), 0) with parts, weightsE
+  rw ← nat.zero at step0
+  have value0 := restrict.apply at ringTwistedTraceTerms(R, σ, call2(Ring.mul(R), x, v), 2), 2, Ring.carrier(R), 1, Ring.carrier(R), 0 with wFn, sub1, closed1, zero1
+  have trace : ringTwistedTrace(R, σ, call2(Ring.mul(R), x, v), 2) = Ring.one(R)
+    unfold ringTwistedTrace
+    rw [step2, step1, step0, value0, w0, w1]
+    rw ← sumOne
+    ring
+  have dvd : RingDvd(R, m, Ring.sub(R, ringTwistedTrace(R, σ, call2(Ring.mul(R), x, v), 2), Ring.one(R)))
+    rw trace
+    unfold RingDvd
+    have subIn : Ring.sub(R, Ring.one(R), Ring.one(R)) ∈ Ring.carrier(R) by typecheck
+    have zeroIn : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+    refine ⟨level, subIn, Ring.zero(R), zeroIn, ?_⟩
+    ring
+  have iter : ∀ y ∈ Ring.carrier(R), csGRIterate(σ, y, 2) = y
+    intros y hy
+    have e2 : csGRIterate(σ, y, 2) = σ(σ(y))
+      have s2 := tkL3ai.iterate.succ at σ, y, 1
+      have s1 := tkL3ai.iterate.succ at σ, y, 0
+      have s0 : csGRIterate(σ, y, 0) = y
+        simp [csGRIterate]
+      rw [s2, s1, s0]
+    rw e2
+    exact involution with y, hy
+  unfold IsTameAtLevel
+  refine ⟨ring, hom, level, fixed, ⟨call2(Ring.mul(R), x, v), eIn, dvd⟩, iter, ?_, ?_⟩
+  . arith
+  . intros i hi pos P prime trivial
+    exfalso
+    have i1 : i = 1
+      have c := (membership.two at i).forward with hi
+      cases c with z | o
+      . rw z at pos
+        exfalso
+        arith
+      . exact o
+    rw i1 at trivial
+    have tx := trivial with x, member
+    have it1x : csGRIterate(σ, x, 1) = σ(x)
+      have s1 := tkL3ai.iterate.succ at σ, x, 0
+      have s0 : csGRIterate(σ, x, 0) = x
+        simp [csGRIterate]
+      rw [s1, s0]
+    rw it1x at tx
+    obtain ⟨proper, _⟩ := prime
+    obtain ⟨ideal, notOne⟩ := proper
+    obtain ⟨_, _, _, negClosed, mulClosed⟩ := ideal
+    have nIn := negClosed with Ring.sub(R, σ(x), x), tx
+    have same : apply(Ring.neg(R), Ring.sub(R, σ(x), x)) = Ring.sub(R, x, σ(x))
+      unfold Ring.sub
+      ring
+    rw same at nIn
+    obtain ⟨vuIn, _⟩ := mulClosed with v, vIn, Ring.sub(R, x, σ(x)), nIn
+    rw vu at vuIn
+    exact notOne with vuIn
+
+-- f(σ^k(x)) = θ^k(f(x)) for f ∘ σ = θ ∘ f (helper).
+theorem tkL3ai.iterate.map (R B σ θ f x : Set, k : Nat)
+  requires ringR : CommRing(R)
+  requires homσ : RingHom(σ, R, R)
+  requires function : f : Ring.carrier(R) → Ring.carrier(B)
+  requires semiconj : ∀ y ∈ Ring.carrier(R), f(σ(y)) = θ(f(y))
+  requires member : x ∈ Ring.carrier(R)
+  shows csGRIterate(θ, f(x), k) = f(csGRIterate(σ, x, k))
+proof
+  have h := homσ
+  obtain ⟨_, _, σF, _⟩ := h
+  induction k with
+  | zero =>
+    have a : csGRIterate(θ, f(x), 0) = f(x)
+      simp [csGRIterate]
+    have b : csGRIterate(σ, x, 0) = x
+      simp [csGRIterate]
+    rw [a, b]
+  | succ(j) using ih =>
+    have a := tkL3ai.iterate.succ at θ, f(x), j
+    have b := tkL3ai.iterate.succ at σ, x, j
+    obtain ⟨itR, _⟩ := tkL3ai.iterate.shift at R, σ, x, j with ringR, homσ, member
+    rw [a, b, ih, (semiconj with csGRIterate(σ, x, j), itR)]
+
+-- The terms i ↦ σ^i(e) of the twisted trace form a function p → R
+-- (helper).
+theorem tkL3ai.traceTerms.facts (R σ e : Set, p : Nat)
+  requires ring : CommRing(R)
+  requires hom : RingHom(σ, R, R)
+  requires member : e ∈ Ring.carrier(R)
+  shows (ringTwistedTraceTerms(R, σ, e, p) : p → Ring.carrier(R)) ∧
+    (∀ i ∈ p, ringTwistedTraceTerms(R, σ, e, p)(i) = csGRIterate(σ, e, i))
+proof
+  have shape : ∀ q ∈ ringTwistedTraceTerms(R, σ, e, p), ∃ a ∈ p, ∃ b ∈ Ring.carrier(R), q = (a, b) by
+    intros q hq
+    simp [ringTwistedTraceTerms] at hq
+    obtain ⟨i, hi, eq⟩ := hq
+    have iNat := natural.member at p with hi
+    obtain ⟨itMem, _⟩ := tkL3ai.iterate.shift at R, σ, e, i with ring, hom, member
+    rw ← eq
+    exact ⟨i, hi, csGRIterate(σ, e, i), itMem, rfl⟩
+  have total : ∀ a ∈ p, ∃ b ∈ Ring.carrier(R), (a, b) ∈ ringTwistedTraceTerms(R, σ, e, p) by
+    intros a ha
+    have aNat := natural.member at p with ha
+    obtain ⟨itMem, _⟩ := tkL3ai.iterate.shift at R, σ, e, a with ring, hom, member
+    refine ⟨csGRIterate(σ, e, a), itMem, ?_⟩
+    simp [ringTwistedTraceTerms]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ ringTwistedTraceTerms(R, σ, e, p) →
+      (a, c) ∈ ringTwistedTraceTerms(R, σ, e, p) → b = c by
+    intros a b c ab ac
+    simp [ringTwistedTraceTerms] at ab
+    simp [ringTwistedTraceTerms] at ac
+    obtain ⟨i1, _, abEq⟩ := ab
+    obtain ⟨i2, _, acEq⟩ := ac
+    obtain ⟨ia, ib⟩ := orderedPair.injective with abEq
+    obtain ⟨ja, jc⟩ := orderedPair.injective with acEq
+    cc
+  have fn := tkF.graph.function with shape, total, functional
+  refine ⟨fn, ?_⟩
+  intros i hi
+  have rel : relates(ringTwistedTraceTerms(R, σ, e, p), i, csGRIterate(σ, e, i))
+    unfold relates
+    simp [ringTwistedTraceTerms]
+  exact FunctionBetween.apply_value with fn, hi, rel
+
+-- The preimage f⁻¹(Q) of a prime ideal Q under a ring homomorphism.
+def tkL3aiComap (f R Q : Set) : Set := { y ∈ Ring.carrier(R) | f(y) ∈ Q }
+
+-- f⁻¹(Q) is a prime ideal (helper).
+theorem tkL3ai.comap.prime (R B f Q : Set)
+  requires ringR : CommRing(R)
+  requires ringB : CommRing(B)
+  requires hom : RingHom(f, R, B)
+  requires prime : PrimeIdeal(B, Q)
+  shows PrimeIdeal(R, tkL3aiComap(f, R, Q)) ∧
+    (∀ y ∈ Ring.carrier(R), y ∈ tkL3aiComap(f, R, Q) ↔ f(y) ∈ Q)
+proof
+  have hf := hom
+  obtain ⟨_, _, fF, f0, f1, fneg, fadd, fmul⟩ := hf
+  have iff : ∀ y ∈ Ring.carrier(R), y ∈ tkL3aiComap(f, R, Q) ↔ f(y) ∈ Q
+    intros y hy
+    constructor
+    . intro h
+      unfold tkL3aiComap at h
+      simp at h
+      obtain ⟨_, fy⟩ := h
+      exact fy
+    . intro fy
+      unfold tkL3aiComap
+      simp
+  have pr := prime
+  obtain ⟨properQ, primeQ⟩ := pr
+  obtain ⟨idealQ, oneQ⟩ := properQ
+  obtain ⟨subQ, zeroQ, addQ, negQ, mulQ⟩ := idealQ
+  have mem : ∀ y ∈ tkL3aiComap(f, R, Q), y ∈ Ring.carrier(R) ∧ f(y) ∈ Q
+    intros y hy
+    unfold tkL3aiComap at hy
+    simp at hy
+    exact hy
+  refine ⟨?_, iff⟩
+  unfold PrimeIdeal
+  unfold ProperIdeal
+  unfold Ideal
+  refine ⟨⟨⟨?_, ?_, ?_, ?_, ?_⟩, ?_⟩, ?_⟩
+  . intros y hy
+    obtain ⟨yR, _⟩ := mem with y, hy
+    exact yR
+  . have zR : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+    apply (iff with Ring.zero(R), zR).backward
+    rw f0
+    exact zeroQ
+  . intros a ha b hb
+    obtain ⟨aR, fa⟩ := mem with a, ha
+    obtain ⟨bR, fb⟩ := mem with b, hb
+    have abR : call2(Ring.add(R), a, b) ∈ Ring.carrier(R) by typecheck
+    apply (iff with call2(Ring.add(R), a, b), abR).backward
+    rw (fadd with a, aR, b, bR)
+    exact addQ with f(a), fa, f(b), fb
+  . intros a ha
+    obtain ⟨aR, fa⟩ := mem with a, ha
+    have naR : apply(Ring.neg(R), a) ∈ Ring.carrier(R) by typecheck
+    apply (iff with apply(Ring.neg(R), a), naR).backward
+    rw (fneg with a, aR)
+    exact negQ with f(a), fa
+  . intros a ha x hx
+    obtain ⟨xR, fx⟩ := mem with x, hx
+    have faB := FunctionBetween.apply_closed with fF, ha
+    obtain ⟨l, r⟩ := mulQ with f(a), faB, f(x), fx
+    have axR : call2(Ring.mul(R), a, x) ∈ Ring.carrier(R) by typecheck
+    have xaR : call2(Ring.mul(R), x, a) ∈ Ring.carrier(R) by typecheck
+    refine ⟨?_, ?_⟩
+    . apply (iff with call2(Ring.mul(R), a, x), axR).backward
+      rw (fmul with a, ha, x, xR)
+      exact l
+    . apply (iff with call2(Ring.mul(R), x, a), xaR).backward
+      rw (fmul with x, xR, a, ha)
+      exact r
+  . intro h
+    obtain ⟨_, f1Q⟩ := mem with Ring.one(R), h
+    rw f1 at f1Q
+    exact oneQ with f1Q
+  . intros x hx y hy hxy
+    obtain ⟨_, fxy⟩ := mem with call2(Ring.mul(R), x, y), hxy
+    rw (fmul with x, hx, y, hy) at fxy
+    have fxB := FunctionBetween.apply_closed with fF, hx
+    have fyB := FunctionBetween.apply_closed with fF, hy
+    have split := primeQ with f(x), fxB, f(y), fyB, fxy
+    cases split with l | r
+    . left
+      exact (iff with x, hx).backward with l
+    . right
+      exact (iff with y, hy).backward with r
+
+-- An additive homomorphism h : A → B of commutative rings: its values,
+-- sums, zero, negatives and differences (helper).
+theorem tkL3ai.additive.facts (A B h : Set)
+  requires ringA : CommRing(A)
+  requires ringB : CommRing(B)
+  requires hom : GroupHom(h, Ring.additive(A), Ring.additive(B))
+  shows (h : Ring.carrier(A) → Ring.carrier(B)) ∧
+    (∀ a ∈ Ring.carrier(A), ∀ b ∈ Ring.carrier(A),
+      h(call2(Ring.add(A), a, b)) = call2(Ring.add(B), h(a), h(b))) ∧
+    h(Ring.zero(A)) = Ring.zero(B) ∧
+    (∀ a ∈ Ring.carrier(A), ∀ b ∈ Ring.carrier(A),
+      h(Ring.sub(A, a, b)) = Ring.sub(B, h(a), h(b)))
+proof
+  have hh := hom
+  obtain ⟨_, _, hF, hAdd⟩ := hh
+  ring_additive at hF
+  ring_additive at hAdd
+  have zero := GroupHom.map_one with hom
+  ring_additive at zero
+  have negs : ∀ a ∈ Ring.carrier(A), h(apply(Ring.neg(A), a)) = apply(Ring.neg(B), h(a))
+    intros a ha
+    have aG : a ∈ Group.carrier(Ring.additive(A))
+      ring_additive
+    have inv := GroupHom.map_inv with hom, aG
+    ring_additive at inv
+    exact inv
+  refine ⟨hF, hAdd, zero, ?_⟩
+  intros a ha b hb
+  have nb : apply(Ring.neg(A), b) ∈ Ring.carrier(A) by typecheck
+  unfold Ring.sub
+  rw [(hAdd with a, ha, apply(Ring.neg(A), b), nb), (negs with b, hb)]
+
+-- h(M t) = M h(t) for an additive homomorphism h and a natural M
+-- (helper).
+theorem tkL3ai.additive.natCast_mul (A B h t : Set, M : Nat)
+  requires ringA : CommRing(A)
+  requires ringB : CommRing(B)
+  requires hom : GroupHom(h, Ring.additive(A), Ring.additive(B))
+  requires member : t ∈ Ring.carrier(A)
+  shows h(call2(Ring.mul(A), natCast(A, M), t)) = call2(Ring.mul(B), natCast(B, M), h(t)) ∧ call2(Ring.mul(A), natCast(A, M), t) ∈ Ring.carrier(A)
+proof
+  obtain ⟨hF, hAdd, h0, _⟩ := tkL3ai.additive.facts at A, B, h with ringA, ringB, hom
+  have ht := FunctionBetween.apply_closed with hF, member
+  induction M with
+  | zero =>
+    have a : natCast(A, 0) = Ring.zero(A)
+      unfold natCast
+      exact ringNat.zero at Ring.add(A), Ring.zero(A), Ring.one(A)
+    have b : natCast(B, 0) = Ring.zero(B)
+      unfold natCast
+      exact ringNat.zero at Ring.add(B), Ring.zero(B), Ring.one(B)
+    have z1 : call2(Ring.mul(A), Ring.zero(A), t) = Ring.zero(A)
+      ring
+    rw [a, b, z1, h0]
+    have ht0 := FunctionBetween.apply_closed with hF, member
+    have zA : Ring.zero(A) ∈ Ring.carrier(A) by typecheck
+    refine ⟨?_, zA⟩
+    ring
+  | succ(k) using ih =>
+    obtain ⟨ihEq, ihMem⟩ := ih
+    have ht1 := FunctionBetween.apply_closed with hF, member
+    have a : natCast(A, succ(k)) = call2(Ring.add(A), natCast(A, k), Ring.one(A))
+      unfold natCast
+      exact ringNat.succ at Ring.add(A), Ring.zero(A), Ring.one(A), k
+    have b : natCast(B, succ(k)) = call2(Ring.add(B), natCast(B, k), Ring.one(B))
+      unfold natCast
+      exact ringNat.succ at Ring.add(B), Ring.zero(B), Ring.one(B), k
+    have nA : natCast(A, k) ∈ Ring.carrier(A) by typecheck
+    have nB : natCast(B, k) ∈ Ring.carrier(B) by typecheck
+    have dist : call2(Ring.mul(A), call2(Ring.add(A), natCast(A, k), Ring.one(A)), t) =
+        call2(Ring.add(A), call2(Ring.mul(A), natCast(A, k), t), t)
+      ring
+    rw [a, b, dist, (hAdd with call2(Ring.mul(A), natCast(A, k), t), ihMem, t, member), ihEq]
+    have sumIn : call2(Ring.add(A), call2(Ring.mul(A), natCast(A, k), t), t) ∈ Ring.carrier(A) by typecheck
+    refine ⟨?_, sumIn⟩
+    ring
+
+-- M | a in A gives M | h(a) in B (helper).
+theorem tkL3ai.additive.dvd_natCast (A B h a : Set, M : Nat)
+  requires ringA : CommRing(A)
+  requires ringB : CommRing(B)
+  requires hom : GroupHom(h, Ring.additive(A), Ring.additive(B))
+  requires divides : RingDvd(A, natCast(A, M), a)
+  shows RingDvd(B, natCast(B, M), h(a))
+proof
+  obtain ⟨hF, _⟩ := tkL3ai.additive.facts at A, B, h with ringA, ringB, hom
+  have dv := divides
+  obtain ⟨_, aA, c, cA, eq⟩ := dv
+  obtain ⟨mulEq, _⟩ := tkL3ai.additive.natCast_mul at A, B, h, c, M with ringA, ringB, hom, cA
+  have hc := FunctionBetween.apply_closed with hF, cA
+  have ha := FunctionBetween.apply_closed with hF, aA
+  have nB : natCast(B, M) ∈ Ring.carrier(B) by typecheck
+  unfold RingDvd
+  refine ⟨nB, ha, h(c), hc, ?_⟩
+  rw [eq, mulEq]
+
+-- The powers σ^k in Gal(L/K) are automorphisms acting as the iterates
+-- (helper).
+theorem tkL3ai.galPow.apply (E σ : Set, k : Nat)
+  requires extension : FieldExtension(E)
+  requires automorphism : σ ∈ algebraAutomorphisms(E)
+  shows groupPow(galoisGroup(E), σ, k) ∈ algebraAutomorphisms(E) ∧
+    (∀ y ∈ algebraCarrier(E), groupPow(galoisGroup(E), σ, k)(y) = csGRIterate(σ, y, k))
+proof
+  have gG := galoisGroup.group at E with extension
+  have carrierG : Group.carrier(galoisGroup(E)) = algebraAutomorphisms(E)
+    simp [galoisGroup, Group.mk.carrier]
+  have oneG : Group.one(galoisGroup(E)) = identity(algebraCarrier(E))
+    simp [galoisGroup, Group.mk.one]
+  have mulG : Group.mul(galoisGroup(E)) = autComposition(E)
+    simp [galoisGroup, Group.mk.mul]
+  have mulF : Group.mul(galoisGroup(E)) : Group.carrier(galoisGroup(E)) × Group.carrier(galoisGroup(E)) → Group.carrier(galoisGroup(E)) by typecheck
+  rw [carrierG, mulG] at mulF
+  have σG : σ ∈ Group.carrier(galoisGroup(E))
+    rw carrierG
+    exact automorphism
+  induction k with
+  | zero =>
+    have p0 : groupPow(galoisGroup(E), σ, 0) = identity(algebraCarrier(E))
+      unfold groupPow
+      simp [monoidPow]
+    rw p0
+    have o := Group.one_mem with gG
+    rw [carrierG, oneG] at o
+    refine ⟨o, ?_⟩
+    intros y hy
+    have i0 : csGRIterate(σ, y, 0) = y
+      simp [csGRIterate]
+    rw [i0, p0, (identity.apply with hy)]
+  | succ(j) using ih =>
+    obtain ⟨pj, apj⟩ := ih
+    have pS : groupPow(galoisGroup(E), σ, succ(j)) = call2(autComposition(E), σ, groupPow(galoisGroup(E), σ, j))
+      unfold groupPow
+      simp [monoidPow, mulG]
+    have fnOf : ∀ f ∈ algebraAutomorphisms(E), f : algebraCarrier(E) → algebraCarrier(E)
+      intros f hf
+      unfold algebraAutomorphisms at hf
+      simp at hf
+      obtain ⟨fs, _⟩ := hf
+      exact functionSpace.mem_iff.forward with fs
+    have pairIn := product.pair with automorphism, pj
+    have rel := FunctionBetween.relates_apply with mulF, pairIn
+    have value := rel
+    unfold relates at value
+    unfold autComposition at value
+    simp at value
+    obtain ⟨wIn, wEq⟩ := value
+    simp [product.pair_membership] at wIn
+    obtain ⟨_, wA⟩ := wIn
+    rw pS
+    unfold call2
+    constructor
+    . exact wA
+    intros y hy
+    rw pS
+    unfold call2
+    rw [(snd.pair at (σ, groupPow(galoisGroup(E), σ, j)), autComposition(E)((σ, groupPow(galoisGroup(E), σ, j)))), (fst.pair at (σ, groupPow(galoisGroup(E), σ, j)), autComposition(E)((σ, groupPow(galoisGroup(E), σ, j)))),
+      (fst.pair at σ, groupPow(galoisGroup(E), σ, j)), (snd.pair at σ, groupPow(galoisGroup(E), σ, j))] at wEq
+    have σF := fnOf with σ, automorphism
+    have τF := fnOf with groupPow(galoisGroup(E), σ, j), pj
+    rw [wEq, (compose.apply at σ, groupPow(galoisGroup(E), σ, j), algebraCarrier(E), algebraCarrier(E), algebraCarrier(E), y with τF, σF, hy), (apj with y, hy),
+      (tkL3ai.iterate.succ at σ, y, j)]
+
+-- TameDescent.lean, isTameAtLevel_gal: an automorphism σ of finite order
+-- p of a field L with Gal(L/K) finite is tame at level 1.
+theorem IsTameAtLevel.gal (E σ : Set, p : Nat)
+  requires finite : FiniteExtension(E)
+  requires galois : GaloisExtension(E)
+  requires automorphism : σ ∈ algebraAutomorphisms(E)
+  requires order : groupPow(galoisGroup(E), σ, p) = identity(algebraCarrier(E))
+  requires least : ∀ i ∈ p, 0 < i → groupPow(galoisGroup(E), σ, i) ≠ identity(algebraCarrier(E))
+  requires positive : 0 < p
+  shows IsTameAtLevel(Algebra.ring(E), σ, p, Ring.one(Algebra.ring(E)))
+proof
+  have fin := finite
+  obtain ⟨ext, _⟩ := fin
+  have ex := ext
+  obtain ⟨_, _, fieldL⟩ := ex
+  have ring := Field.to_comm_ring at Algebra.ring(E) with fieldL
+  have aut := automorphism
+  unfold algebraAutomorphisms at aut
+  simp at aut
+  obtain ⟨σS, iso⟩ := aut
+  obtain ⟨ahom, _⟩ := iso
+  obtain ⟨_, _, _, hom, _⟩ := ahom
+  have hh := hom
+  obtain ⟨_, _, σF, _, σ1, _⟩ := hh
+  have cEq : algebraCarrier(E) = Ring.carrier(Algebra.ring(E))
+    unfold algebraCarrier
+    rfl
+  have oneIn : Ring.one(Algebra.ring(E)) ∈ Ring.carrier(Algebra.ring(E)) by typecheck
+  have trIn : ringTwistedTrace(Algebra.ring(E), σ, Ring.one(Algebra.ring(E)), p) ∈ Ring.carrier(Algebra.ring(E))
+    unfold ringTwistedTrace
+    typecheck
+  have dvd : RingDvd(Algebra.ring(E), Ring.one(Algebra.ring(E)), Ring.sub(Algebra.ring(E), ringTwistedTrace(Algebra.ring(E), σ, Ring.one(Algebra.ring(E)), p),
+      Ring.one(Algebra.ring(E))))
+    unfold RingDvd
+    have subIn : Ring.sub(Algebra.ring(E), ringTwistedTrace(Algebra.ring(E), σ, Ring.one(Algebra.ring(E)), p), Ring.one(Algebra.ring(E))) ∈
+        Ring.carrier(Algebra.ring(E)) by typecheck
+    refine ⟨oneIn, subIn, Ring.sub(Algebra.ring(E), ringTwistedTrace(Algebra.ring(E), σ, Ring.one(Algebra.ring(E)), p), Ring.one(Algebra.ring(E))),
+      subIn, ?_⟩
+    ring
+  have orderL : ∀ y ∈ Ring.carrier(Algebra.ring(E)), csGRIterate(σ, y, p) = y
+    intros y hy
+    obtain ⟨_, ap⟩ := tkL3ai.galPow.apply at E, σ, p with ext, automorphism
+    have yC : y ∈ algebraCarrier(E)
+      rw cEq
+      exact hy
+    have e := ap with y, yC
+    rw order at e
+    rw (identity.apply with yC) at e
+    symm at e
+    exact e
+  unfold IsTameAtLevel
+  refine ⟨ring, hom, oneIn, σ1, ⟨Ring.one(Algebra.ring(E)), oneIn, dvd⟩, orderL, positive, ?_⟩
+  intros i hi ipos P prime triv
+  exfalso
+  have iNat := natural.member at p with hi
+  obtain ⟨powA, powAt⟩ := tkL3ai.galPow.apply at E, σ, i with ext, automorphism
+  have pr := prime
+  obtain ⟨proper, _⟩ := pr
+  obtain ⟨ideal, notOne⟩ := proper
+  obtain ⟨_, _, _, _, mulClosed⟩ := ideal
+  have fl := fieldL
+  obtain ⟨_, isField⟩ := fl
+  have allFixed : ∀ y ∈ Ring.carrier(Algebra.ring(E)), csGRIterate(σ, y, i) = y
+    intros y hy
+    have dP := triv with y, hy
+    obtain ⟨itIn, _⟩ := tkL3ai.iterate.shift at Algebra.ring(E), σ, y, i with ring, hom, hy
+    have dIn : Ring.sub(Algebra.ring(E), csGRIterate(σ, y, i), y) ∈ Ring.carrier(Algebra.ring(E)) by typecheck
+    by_contra ne
+    have dne : Ring.sub(Algebra.ring(E), csGRIterate(σ, y, i), y) ≠ Ring.zero(Algebra.ring(E))
+      intro dz
+      apply ne
+      have back : csGRIterate(σ, y, i) = call2(Ring.add(Algebra.ring(E)), Ring.sub(Algebra.ring(E), csGRIterate(σ, y, i), y), y)
+        unfold Ring.sub
+        ring
+      rw [back, dz]
+      ring
+    obtain ⟨z, zInv⟩ := IsField.inverse_exists at Ring.carrier(Algebra.ring(E)), Ring.add(Algebra.ring(E)), Ring.zero(Algebra.ring(E)),
+      Ring.neg(Algebra.ring(E)), Ring.mul(Algebra.ring(E)), Ring.one(Algebra.ring(E)), Ring.sub(Algebra.ring(E), csGRIterate(σ, y, i), y)
+      with isField, dIn, dne
+    obtain ⟨_, zIn, zd, _⟩ := zInv
+    obtain ⟨zdP, _⟩ := mulClosed with z, zIn, Ring.sub(Algebra.ring(E), csGRIterate(σ, y, i), y), dP
+    rw zd at zdP
+    exact notOne with zdP
+  have powS : groupPow(galoisGroup(E), σ, i) ∈ functionSpace(algebraCarrier(E), algebraCarrier(E))
+    unfold algebraAutomorphisms at powA
+    simp at powA
+    obtain ⟨ps, _⟩ := powA
+    exact ps
+  have idF := identity.function at algebraCarrier(E)
+  have idS := functionSpace.mem_iff.backward with idF
+  have same : groupPow(galoisGroup(E), σ, i) = identity(algebraCarrier(E))
+    apply functionSpace.ext_of with powS, idS
+    intros y hy
+    have yL : y ∈ Ring.carrier(Algebra.ring(E))
+      rw ← cEq
+      exact hy
+    rw [(powAt with y, hy), (allFixed with y, yL), (identity.apply with hy)]
+  have l := least with i, hi, ipos
+  exact l with same
+
+-- TameDescent.lean, isProfiniteRing_intAdeles (Ô is profinite) is
+-- IsProfiniteRing.intAdeles of GRH.Adelic.Witt.tkL3ahProfinite, proved
+-- there from the compactness of Ô in 𝔸_f.
+
+-- The sequence N ↦ i(x(N)) (helper).
+def tkL3aiSeqMap (i x : Set) : Set := { (N, i(x(N))) | N ∈ ℕ }
+
+-- TameDescent.lean, IsProfiniteRing.of_retract: an additive retract of a
+-- profinite ring that is a ring is profinite.
+theorem IsProfiniteRing.of_retract (R B i r : Set)
+  requires profinite : IsProfiniteRing(R)
+  requires ring : CommRing(B)
+  requires homI : GroupHom(i, Ring.additive(B), Ring.additive(R))
+  requires homR : GroupHom(r, Ring.additive(R), Ring.additive(B))
+  requires retract : ∀ x ∈ Ring.carrier(B), r(i(x)) = x
+  shows IsProfiniteRing(B)
+proof
+  have pf := profinite
+  obtain ⟨ringR, lim⟩ := pf
+  obtain ⟨iF, _, _, iSub⟩ := tkL3ai.additive.facts at B, R, i with ring, ringR, homI
+  obtain ⟨rF, _, _, rSub⟩ := tkL3ai.additive.facts at R, B, r with ringR, ring, homR
+  unfold IsProfiniteRing
+  refine ⟨ring, ?_⟩
+  intros U ultra x hx
+  -- the sequence N ↦ i(x(N)) in R
+  have shape : ∀ q ∈ tkL3aiSeqMap(i, x), ∃ a ∈ ℕ, ∃ b ∈ Ring.carrier(R), q = (a, b) by
+    intros q hq
+    simp [tkL3aiSeqMap] at hq
+    obtain ⟨N, hN, eq⟩ := hq
+    have xN := FunctionBetween.apply_closed with hx, hN
+    have ixN := FunctionBetween.apply_closed with iF, xN
+    rw ← eq
+    exact ⟨N, hN, i(x(N)), ixN, rfl⟩
+  have total : ∀ a ∈ ℕ, ∃ b ∈ Ring.carrier(R), (a, b) ∈ tkL3aiSeqMap(i, x) by
+    intros N hN
+    have xN := FunctionBetween.apply_closed with hx, hN
+    have ixN := FunctionBetween.apply_closed with iF, xN
+    refine ⟨i(x(N)), ixN, ?_⟩
+    simp [tkL3aiSeqMap]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ tkL3aiSeqMap(i, x) → (a, c) ∈ tkL3aiSeqMap(i, x) → b = c by
+    intros a b c ab ac
+    simp [tkL3aiSeqMap] at ab
+    simp [tkL3aiSeqMap] at ac
+    obtain ⟨n1, _, abEq⟩ := ab
+    obtain ⟨n2, _, acEq⟩ := ac
+    obtain ⟨na, nb⟩ := orderedPair.injective with abEq
+    obtain ⟨ma, mc⟩ := orderedPair.injective with acEq
+    cc
+  have yFn := tkF.graph.function with shape, total, functional
+  have yAt : ∀ N ∈ ℕ, tkL3aiSeqMap(i, x)(N) = i(x(N))
+    intros N hN
+    have rel : relates(tkL3aiSeqMap(i, x), N, i(x(N)))
+      unfold relates
+      simp [tkL3aiSeqMap]
+    exact FunctionBetween.apply_value with yFn, hN, rel
+  obtain ⟨L, LR, conv, uniq⟩ := lim with U, ultra, tkL3aiSeqMap(i, x), yFn
+  have uc := ultra
+  obtain ⟨filter, _⟩ := uc
+  obtain ⟨_, _, up, _⟩ := filter
+  have rL := FunctionBetween.apply_closed with rF, LR
+  have indicesN : ∀ S, ∀ z, ∀ c, ∀ M, congruentIndices(S, z, c, M) ⊆ ℕ
+    intros S z c M N hN
+    unfold congruentIndices at hN
+    simp at hN
+    obtain ⟨Nn, _⟩ := hN
+    exact Nn
+  have convB : ∀ M ∈ ℕ, M ≠ 0 → congruentIndices(B, x, r(L), M) ∈ U
+    intros M hM nz
+    have c := conv with M, hM, nz
+    have sub1 : congruentIndices(R, tkL3aiSeqMap(i, x), L, M) ⊆ congruentIndices(B, x, r(L), M)
+      intros N hN
+      unfold congruentIndices at hN
+      simp at hN
+      obtain ⟨Nn, dv⟩ := hN
+      have moved := tkL3ai.additive.dvd_natCast at R, B, r, Ring.sub(R, tkL3aiSeqMap(i, x)(N), L), M
+        with ringR, ring, homR, dv
+      have xN := FunctionBetween.apply_closed with hx, Nn
+      have ixN := FunctionBetween.apply_closed with iF, xN
+      rw [(yAt with N, Nn), (rSub with i(x(N)), ixN, L, LR), (retract with x(N), xN)] at moved
+      unfold congruentIndices
+      simp
+    have sub2 := indicesN with B, x, r(L), M
+    exact up with congruentIndices(R, tkL3aiSeqMap(i, x), L, M), c, congruentIndices(B, x, r(L), M), sub1, sub2
+  refine ⟨r(L), rL, convB, ?_⟩
+  intros L2 L2B conv2
+  have iL2 := FunctionBetween.apply_closed with iF, L2B
+  have convR2 : ∀ M ∈ ℕ, M ≠ 0 → congruentIndices(R, tkL3aiSeqMap(i, x), i(L2), M) ∈ U
+    intros M hM nz
+    have c := conv2 with M, hM, nz
+    have sub1 : congruentIndices(B, x, L2, M) ⊆ congruentIndices(R, tkL3aiSeqMap(i, x), i(L2), M)
+      intros N hN
+      unfold congruentIndices at hN
+      simp at hN
+      obtain ⟨Nn, dv⟩ := hN
+      have moved := tkL3ai.additive.dvd_natCast at B, R, i, Ring.sub(B, x(N), L2), M
+        with ring, ringR, homI, dv
+      have xN := FunctionBetween.apply_closed with hx, Nn
+      rw [(iSub with x(N), xN, L2, L2B), ← (yAt with N, Nn)] at moved
+      unfold congruentIndices
+      simp
+    have sub2 := indicesN with R, tkL3aiSeqMap(i, x), i(L2), M
+    exact up with congruentIndices(B, x, L2, M), c, congruentIndices(R, tkL3aiSeqMap(i, x), i(L2), M), sub1, sub2
+  have e := uniq with i(L2), iL2, convR2
+  rw [← (retract with L2, L2B), e]
+
+-- The twisted trace peels its last term: Σ_(i<k+1) σ^i(a) =
+-- Σ_(i<k) σ^i(a) + σ^k(a) (helper).
+theorem tkL3ai.trace.succ (R σ a : Set, k : Nat)
+  requires ring : CommRing(R)
+  requires hom : RingHom(σ, R, R)
+  requires member : a ∈ Ring.carrier(R)
+  shows ringTwistedTrace(R, σ, a, succ(k)) = call2(Ring.add(R), ringTwistedTrace(R, σ, a, k), csGRIterate(σ, a, k)) ∧
+    ringTwistedTrace(R, σ, a, k) ∈ Ring.carrier(R)
+proof
+  obtain ⟨wFn, wAt⟩ := tkL3ai.traceTerms.facts at R, σ, a, succ(k) with ring, hom, member
+  obtain ⟨vFn, vAt⟩ := tkL3ai.traceTerms.facts at R, σ, a, k with ring, hom, member
+  have parts := CommRing.parts at R with ring
+  have finK := Finite.natural at k
+  have freshK := membership.irreflexive at k
+  have sk : succ(k) = insert(k, k) := natural.successor_as_insert at k
+  have kIn := membership.self_successor at k
+  have subK : k ⊆ succ(k)
+    intros y hy
+    exact membership.into_successor at y, k with hy
+  have closed : ∀ y ∈ k, ringTwistedTraceTerms(R, σ, a, succ(k))(y) ∈ Ring.carrier(R)
+    intros y hy
+    exact FunctionBetween.apply_closed with wFn, (subK with y, hy)
+  have rFn := restrict.function at ringTwistedTraceTerms(R, σ, a, succ(k)), succ(k), Ring.carrier(R), k, Ring.carrier(R)
+    with wFn, subK, closed
+  have restrictEq : restrict(ringTwistedTraceTerms(R, σ, a, succ(k)), k) = ringTwistedTraceTerms(R, σ, a, k)
+    apply FunctionBetween.ext with rFn, vFn
+    intros y hy
+    rw [(restrict.apply at ringTwistedTraceTerms(R, σ, a, succ(k)), succ(k), Ring.carrier(R), k, Ring.carrier(R), y
+        with wFn, subK, closed, hy), (wAt with y, (subK with y, hy)), (vAt with y, hy)]
+  have wFn2 : ringTwistedTraceTerms(R, σ, a, succ(k)) : insert(k, k) → Ring.carrier(R)
+    rw ← sk
+    exact wFn
+  have step := finiteRingSum.insert at k, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), ringTwistedTraceTerms(R, σ, a, succ(k)), k
+    with parts, finK, wFn2, freshK
+  rw ← sk at step
+  have mem : ringTwistedTrace(R, σ, a, k) ∈ Ring.carrier(R)
+    unfold ringTwistedTrace
+    typecheck
+  refine ⟨?_, mem⟩
+  unfold ringTwistedTrace
+  rw [step, restrictEq, (wAt with k, kIn)]
+
+-- σ^k is additive, and multiplicative against σ-fixed b (helper).
+theorem tkL3ai.iterate.ops (R σ a b : Set, k : Nat)
+  requires ring : CommRing(R)
+  requires hom : RingHom(σ, R, R)
+  requires memberA : a ∈ Ring.carrier(R)
+  requires memberB : b ∈ Ring.carrier(R)
+  shows csGRIterate(σ, call2(Ring.add(R), a, b), k) = call2(Ring.add(R), csGRIterate(σ, a, k), csGRIterate(σ, b, k)) ∧
+    (σ(b) = b → csGRIterate(σ, call2(Ring.mul(R), a, b), k) = call2(Ring.mul(R), csGRIterate(σ, a, k), b))
+proof
+  have h := hom
+  obtain ⟨_, _, σF, _, _, _, σadd, σmul⟩ := h
+  induction k with
+  | zero =>
+    have e1 : csGRIterate(σ, call2(Ring.add(R), a, b), 0) = call2(Ring.add(R), a, b)
+      simp [csGRIterate]
+    have e2 : csGRIterate(σ, call2(Ring.mul(R), a, b), 0) = call2(Ring.mul(R), a, b)
+      simp [csGRIterate]
+    have e3 : csGRIterate(σ, a, 0) = a
+      simp [csGRIterate]
+    have e4 : csGRIterate(σ, b, 0) = b
+      simp [csGRIterate]
+    rw [e1, e2, e3, e4]
+    refine ⟨rfl, ?_⟩
+    intro _
+    rfl
+  | succ(j) using ih =>
+    obtain ⟨ihAdd, ihMul⟩ := ih
+    obtain ⟨aj, _⟩ := tkL3ai.iterate.shift at R, σ, a, j with ring, hom, memberA
+    obtain ⟨bj, _⟩ := tkL3ai.iterate.shift at R, σ, b, j with ring, hom, memberB
+    rw [(tkL3ai.iterate.succ at σ, call2(Ring.add(R), a, b), j), (tkL3ai.iterate.succ at σ, call2(Ring.mul(R), a, b), j),
+      (tkL3ai.iterate.succ at σ, a, j), (tkL3ai.iterate.succ at σ, b, j)]
+    refine ⟨?_, ?_⟩
+    . rw [ihAdd, (σadd with csGRIterate(σ, a, j), aj, csGRIterate(σ, b, j), bj)]
+    . intro fixedB
+      rw [(ihMul with fixedB), (σmul with csGRIterate(σ, a, j), aj, b, memberB), fixedB]
+
+-- The laws of the twisted trace T_k(a) = Σ_(i<k) σ^i(a): σ(T_k(a)) + a =
+-- T_k(a) + σ^k(a), additivity, and T_k(ab) = T_k(a) b for σ(b) = b (helper).
+theorem tkL3ai.trace.laws (R σ a b : Set, k : Nat)
+  requires ring : CommRing(R)
+  requires hom : RingHom(σ, R, R)
+  requires memberA : a ∈ Ring.carrier(R)
+  requires memberB : b ∈ Ring.carrier(R)
+  shows call2(Ring.add(R), σ(ringTwistedTrace(R, σ, a, k)), a) = call2(Ring.add(R), ringTwistedTrace(R, σ, a, k), csGRIterate(σ, a, k)) ∧
+    ringTwistedTrace(R, σ, call2(Ring.add(R), a, b), k) = call2(Ring.add(R), ringTwistedTrace(R, σ, a, k), ringTwistedTrace(R, σ, b, k)) ∧
+    (σ(b) = b → ringTwistedTrace(R, σ, call2(Ring.mul(R), a, b), k) = call2(Ring.mul(R), ringTwistedTrace(R, σ, a, k), b))
+proof
+  have h := hom
+  obtain ⟨_, _, σF, σ0, _, _, σadd, σmul⟩ := h
+  have abIn : call2(Ring.add(R), a, b) ∈ Ring.carrier(R) by typecheck
+  have mabIn : call2(Ring.mul(R), a, b) ∈ Ring.carrier(R) by typecheck
+  have parts := CommRing.parts at R with ring
+  have tr0 : ∀ y ∈ Ring.carrier(R), ringTwistedTrace(R, σ, y, 0) = Ring.zero(R)
+    intros y hy
+    obtain ⟨wFn, _⟩ := tkL3ai.traceTerms.facts at R, σ, y, 0 with ring, hom, hy
+    have wE : ringTwistedTraceTerms(R, σ, y, 0) : ∅ → Ring.carrier(R)
+      rw ← nat.zero
+      exact wFn
+    have e := finiteRingSum.empty at Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), ringTwistedTraceTerms(R, σ, y, 0) with parts, wE
+    rw ← nat.zero at e
+    unfold ringTwistedTrace
+    exact e
+  induction k with
+  | zero =>
+    have i0 : csGRIterate(σ, a, 0) = a
+      simp [csGRIterate]
+    rw [(tr0 with a, memberA), (tr0 with b, memberB), (tr0 with call2(Ring.add(R), a, b), abIn),
+      (tr0 with call2(Ring.mul(R), a, b), mabIn), σ0, i0]
+    refine ⟨?_, ?_, ?_⟩
+    . ring
+    . ring
+    . intro _
+      ring
+  | succ(j) using ih =>
+    obtain ⟨ihShift, ihAdd, ihMul⟩ := ih
+    obtain ⟨sa, ta⟩ := tkL3ai.trace.succ at R, σ, a, j with ring, hom, memberA
+    obtain ⟨sb, tb⟩ := tkL3ai.trace.succ at R, σ, b, j with ring, hom, memberB
+    obtain ⟨sab, _⟩ := tkL3ai.trace.succ at R, σ, call2(Ring.add(R), a, b), j with ring, hom, abIn
+    obtain ⟨smab, _⟩ := tkL3ai.trace.succ at R, σ, call2(Ring.mul(R), a, b), j with ring, hom, mabIn
+    obtain ⟨aj, _⟩ := tkL3ai.iterate.shift at R, σ, a, j with ring, hom, memberA
+    obtain ⟨bj, _⟩ := tkL3ai.iterate.shift at R, σ, b, j with ring, hom, memberB
+    obtain ⟨itAdd, itMul⟩ := tkL3ai.iterate.ops at R, σ, a, b, j with ring, hom, memberA, memberB
+    have succA := tkL3ai.iterate.succ at σ, a, j
+    refine ⟨?_, ?_, ?_⟩
+    . rw [sa, (σadd with ringTwistedTrace(R, σ, a, j), ta, csGRIterate(σ, a, j), aj), succA]
+      have re : call2(Ring.add(R), call2(Ring.add(R), σ(ringTwistedTrace(R, σ, a, j)), σ(csGRIterate(σ, a, j))), a) =
+          call2(Ring.add(R), call2(Ring.add(R), σ(ringTwistedTrace(R, σ, a, j)), a), σ(csGRIterate(σ, a, j)))
+        have st := FunctionBetween.apply_closed with σF, ta
+        have si := FunctionBetween.apply_closed with σF, aj
+        ring
+      rw [re, ihShift]
+    . rw [sab, sa, sb, ihAdd, itAdd]
+      ring
+    . intro fixedB
+      rw [smab, sa, (ihMul with fixedB), (itMul with fixedB)]
+      ring
+
+-- The trace retraction y ↦ Σ_(i<p) σ^i(e y) (helper).
+def tkL3aiTraceMap (R σ e : Set, p : Nat) : Set :=
+  { (y, ringTwistedTrace(R, σ, call2(Ring.mul(R), e, y), p)) | y ∈ Ring.carrier(R) }
+
+-- TameDescent.lean, IsProfiniteRing.eqLocus: if σ is tame at level 0 on a
+-- profinite ring, the fixed subring is profinite.
+theorem IsProfiniteRing.fixed_subring (R σ : Set, p : Nat)
+  requires profinite : IsProfiniteRing(R)
+  requires tame : IsTameAtLevel(R, σ, p, Ring.zero(R))
+  shows IsProfiniteRing(subringRing(R, fixedSubring(R, σ)))
+proof
+  have t0 := tame
+  obtain ⟨ring, hom, _, _, ⟨e, eR, dvd0⟩, order, _⟩ := t0
+  have h := hom
+  obtain ⟨ringR0, _, σF, σ0, σ1, σneg, σadd, σmul⟩ := h
+  -- the trace of e is 1
+  have dv := dvd0
+  obtain ⟨_, _, c, cR, cEq⟩ := dv
+  have trIn : ringTwistedTrace(R, σ, e, p) ∈ Ring.carrier(R)
+    unfold ringTwistedTrace
+    typecheck
+  have z : call2(Ring.mul(R), Ring.zero(R), c) = Ring.zero(R)
+    ring
+  rw z at cEq
+  have trE : ringTwistedTrace(R, σ, e, p) = Ring.one(R)
+    have t1 : ringTwistedTrace(R, σ, e, p) = call2(Ring.add(R), Ring.sub(R, ringTwistedTrace(R, σ, e, p), Ring.one(R)), Ring.one(R))
+      unfold Ring.sub
+      ring
+    rw [t1, cEq]
+    ring
+  -- the fixed subring
+  have FIff : ∀ y, y ∈ fixedSubring(R, σ) ↔ y ∈ Ring.carrier(R) ∧ σ(y) = y
+    intros y
+    unfold fixedSubring
+    simp
+  have sub : Subring(R, fixedSubring(R, σ))
+    unfold Subring
+    have z0 : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+    have o0 : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+    refine ⟨?_, (FIff with Ring.zero(R)).backward with ⟨z0, σ0⟩,
+      (FIff with Ring.one(R)).backward with ⟨o0, σ1⟩, ?_, ?_, ?_⟩
+    . intros y hy
+      obtain ⟨yR, _⟩ := (FIff with y).forward with hy
+      exact yR
+    . intros y hy
+      obtain ⟨yR, yF⟩ := (FIff with y).forward with hy
+      have nR : apply(Ring.neg(R), y) ∈ Ring.carrier(R) by typecheck
+      apply (FIff with apply(Ring.neg(R), y)).backward
+      refine ⟨nR, ?_⟩
+      rw [(σneg with y, yR), yF]
+    . intros x hx y hy
+      obtain ⟨xR, xF⟩ := (FIff with x).forward with hx
+      obtain ⟨yR, yF⟩ := (FIff with y).forward with hy
+      have aR : call2(Ring.add(R), x, y) ∈ Ring.carrier(R) by typecheck
+      apply (FIff with call2(Ring.add(R), x, y)).backward
+      refine ⟨aR, ?_⟩
+      rw [(σadd with x, xR, y, yR), xF, yF]
+    . intros x hx y hy
+      obtain ⟨xR, xF⟩ := (FIff with x).forward with hx
+      obtain ⟨yR, yF⟩ := (FIff with y).forward with hy
+      have mR : call2(Ring.mul(R), x, y) ∈ Ring.carrier(R) by typecheck
+      apply (FIff with call2(Ring.mul(R), x, y)).backward
+      refine ⟨mR, ?_⟩
+      rw [(σmul with x, xR, y, yR), xF, yF]
+  have ringS := subringRing.comm_ring at R, fixedSubring(R, σ) with ring, sub
+  have carrierS := subringRing.carrierOf at R, fixedSubring(R, σ)
+  have incl := Subring.inclusion at R, fixedSubring(R, σ) with ring, sub
+  have ringRr := CommRing.to_ring at R with ring
+  have ringSr := CommRing.to_ring at subringRing(R, fixedSubring(R, σ)) with ringS
+  have gR : Group(Ring.additive(R)) by typecheck
+  have gS : Group(Ring.additive(subringRing(R, fixedSubring(R, σ)))) by typecheck
+  have ic := incl
+  obtain ⟨_, _, iF, _, _, _, iAdd, _⟩ := ic
+  have homI : GroupHom(identity(fixedSubring(R, σ)), Ring.additive(subringRing(R, fixedSubring(R, σ))), Ring.additive(R))
+    unfold GroupHom
+    refine ⟨gS, gR, ?_, ?_⟩
+    . ring_additive
+    . ring_additive
+  -- the trace retraction onto the fixed subring
+  have valueF : ∀ y ∈ Ring.carrier(R), ringTwistedTrace(R, σ, call2(Ring.mul(R), e, y), p) ∈ fixedSubring(R, σ)
+    intros y hy
+    have eyR : call2(Ring.mul(R), e, y) ∈ Ring.carrier(R) by typecheck
+    obtain ⟨shift, _⟩ := tkL3ai.trace.laws at R, σ, call2(Ring.mul(R), e, y), call2(Ring.mul(R), e, y), p with ring, hom, eyR, eyR
+    have ord := order with call2(Ring.mul(R), e, y), eyR
+    obtain ⟨_, tIn⟩ := tkL3ai.trace.succ at R, σ, call2(Ring.mul(R), e, y), p with ring, hom, eyR
+    have sT := FunctionBetween.apply_closed with σF, tIn
+    apply (FIff with ringTwistedTrace(R, σ, call2(Ring.mul(R), e, y), p)).backward
+    refine ⟨tIn, ?_⟩
+    have c1 : σ(ringTwistedTrace(R, σ, call2(Ring.mul(R), e, y), p)) = call2(Ring.add(R), call2(Ring.add(R), σ(ringTwistedTrace(R, σ, call2(Ring.mul(R), e, y), p)), call2(Ring.mul(R), e, y)),
+        apply(Ring.neg(R), call2(Ring.mul(R), e, y)))
+      ring
+    rw [c1, shift, ord]
+    ring
+  have shape : ∀ q ∈ tkL3aiTraceMap(R, σ, e, p), ∃ a ∈ Ring.carrier(R), ∃ b ∈ fixedSubring(R, σ), q = (a, b) by
+    intros q hq
+    simp [tkL3aiTraceMap] at hq
+    obtain ⟨y, hy, eq⟩ := hq
+    rw ← eq
+    exact ⟨y, hy, ringTwistedTrace(R, σ, call2(Ring.mul(R), e, y), p), (valueF with y, hy), rfl⟩
+  have total : ∀ a ∈ Ring.carrier(R), ∃ b ∈ fixedSubring(R, σ), (a, b) ∈ tkL3aiTraceMap(R, σ, e, p) by
+    intros y hy
+    refine ⟨ringTwistedTrace(R, σ, call2(Ring.mul(R), e, y), p), (valueF with y, hy), ?_⟩
+    simp [tkL3aiTraceMap]
+  have functional : ∀ a, ∀ b, ∀ c2, (a, b) ∈ tkL3aiTraceMap(R, σ, e, p) → (a, c2) ∈ tkL3aiTraceMap(R, σ, e, p) → b = c2 by
+    intros a b c2 ab ac
+    simp [tkL3aiTraceMap] at ab
+    simp [tkL3aiTraceMap] at ac
+    obtain ⟨y1, _, abEq⟩ := ab
+    obtain ⟨y2, _, acEq⟩ := ac
+    obtain ⟨ya, yb⟩ := orderedPair.injective with abEq
+    obtain ⟨za, zc⟩ := orderedPair.injective with acEq
+    cc
+  have piF := tkF.graph.function with shape, total, functional
+  have piAt : ∀ y ∈ Ring.carrier(R), tkL3aiTraceMap(R, σ, e, p)(y) = ringTwistedTrace(R, σ, call2(Ring.mul(R), e, y), p)
+    intros y hy
+    have rel : relates(tkL3aiTraceMap(R, σ, e, p), y, ringTwistedTrace(R, σ, call2(Ring.mul(R), e, y), p))
+      unfold relates
+      simp [tkL3aiTraceMap]
+    exact FunctionBetween.apply_value with piF, hy, rel
+  have piS : tkL3aiTraceMap(R, σ, e, p) : Ring.carrier(R) → Ring.carrier(subringRing(R, fixedSubring(R, σ)))
+    rw carrierS
+    exact piF
+  have homR : GroupHom(tkL3aiTraceMap(R, σ, e, p), Ring.additive(R), Ring.additive(subringRing(R, fixedSubring(R, σ))))
+    unfold GroupHom
+    refine ⟨gR, gS, ?_, ?_⟩
+    . ring_additive
+    . ring_additive
+      intros a ha b hb
+      have abR : call2(Ring.add(R), a, b) ∈ Ring.carrier(R) by typecheck
+      have eaR : call2(Ring.mul(R), e, a) ∈ Ring.carrier(R) by typecheck
+      have ebR : call2(Ring.mul(R), e, b) ∈ Ring.carrier(R) by typecheck
+      have pa := valueF with a, ha
+      have pb := valueF with b, hb
+      have paS : ringTwistedTrace(R, σ, call2(Ring.mul(R), e, a), p) ∈ Ring.carrier(subringRing(R, fixedSubring(R, σ)))
+        rw carrierS
+        exact pa
+      have pbS : ringTwistedTrace(R, σ, call2(Ring.mul(R), e, b), p) ∈ Ring.carrier(subringRing(R, fixedSubring(R, σ)))
+        rw carrierS
+        exact pb
+      have sumS : call2(Ring.add(subringRing(R, fixedSubring(R, σ))), ringTwistedTrace(R, σ, call2(Ring.mul(R), e, a), p), ringTwistedTrace(R, σ, call2(Ring.mul(R), e, b), p)) ∈
+          Ring.carrier(subringRing(R, fixedSubring(R, σ))) by typecheck
+      have sumF := sumS
+      rw carrierS at sumF
+      have viaI := iAdd with ringTwistedTrace(R, σ, call2(Ring.mul(R), e, a), p), paS, ringTwistedTrace(R, σ, call2(Ring.mul(R), e, b), p), pbS
+      rw [(identity.apply with sumF), (identity.apply with pa), (identity.apply with pb)] at viaI
+      obtain ⟨_, addLaw, _⟩ := tkL3ai.trace.laws at R, σ, call2(Ring.mul(R), e, a),
+        call2(Ring.mul(R), e, b), p with ring, hom, eaR, ebR
+      have dist : call2(Ring.mul(R), e, call2(Ring.add(R), a, b)) =
+          call2(Ring.add(R), call2(Ring.mul(R), e, a), call2(Ring.mul(R), e, b))
+        ring
+      rw [(piAt with call2(Ring.add(R), a, b), abR), (piAt with a, ha), (piAt with b, hb), dist,
+        addLaw, viaI]
+  have retract : ∀ y ∈ Ring.carrier(subringRing(R, fixedSubring(R, σ))), tkL3aiTraceMap(R, σ, e, p)(identity(fixedSubring(R, σ))(y)) = y
+    intros y hy
+    rw carrierS at hy
+    obtain ⟨yR, yF⟩ := (FIff with y).forward with hy
+    obtain ⟨_, _, mulLaw⟩ := tkL3ai.trace.laws at R, σ, e, y, p with ring, hom, eR, yR
+    rw [(identity.apply with hy), (piAt with y, yR), (mulLaw with yF), trE]
+    ring
+  exact IsProfiniteRing.of_retract at R, subringRing(R, fixedSubring(R, σ)), identity(fixedSubring(R, σ)), tkL3aiTraceMap(R, σ, e, p) with profinite, ringS, homI,
+    homR, retract
+
+-- TameDescent.lean, IsTameAtLevel.of_map: tameness transports along a ring
+-- homomorphism f with f ∘ σ = θ ∘ f, when θ^p = 1.
+theorem IsTameAtLevel.of_map (R B σ θ f m : Set, p : Nat)
+  requires tame : IsTameAtLevel(R, σ, p, m)
+  requires ring : CommRing(B)
+  requires homθ : RingHom(θ, B, B)
+  requires hom : RingHom(f, R, B)
+  requires semiconj : ∀ x ∈ Ring.carrier(R), f(σ(x)) = θ(f(x))
+  requires order : ∀ y ∈ Ring.carrier(B), csGRIterate(θ, y, p) = y
+  shows IsTameAtLevel(B, θ, p, f(m))
+proof
+  have t0 := tame
+  obtain ⟨ringR, homσ, mR, σm, ⟨e, eR, dvd⟩, _, pos, primes⟩ := t0
+  have hf := hom
+  obtain ⟨_, _, fF, _, f1, fneg, fadd, fmul⟩ := hf
+  have fm := FunctionBetween.apply_closed with fF, mR
+  have fe := FunctionBetween.apply_closed with fF, eR
+  have θfm : θ(f(m)) = f(m)
+    rw [← (semiconj with m, mR), σm]
+  -- f carries the σ-trace of e to the θ-trace of f(e)
+  obtain ⟨wFn, wAt⟩ := tkL3ai.traceTerms.facts at R, σ, e, p with ringR, homσ, eR
+  obtain ⟨vFn, vAt⟩ := tkL3ai.traceTerms.facts at B, θ, f(e), p with ring, homθ, fe
+  have partsR := CommRing.parts at R with ringR
+  have partsB := CommRing.parts at B with ring
+  have isHom : IsRingHom(f, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R),
+      Ring.one(R), Ring.carrier(B), Ring.add(B), Ring.zero(B), Ring.neg(B), Ring.mul(B), Ring.one(B))
+    have hf2 := hom
+    obtain ⟨_, _, fF2, f02, f12, fneg2, fadd2, fmul2⟩ := hf2
+    unfold IsRingHom
+    exact ⟨fF2, f02, f12, fneg2, fadd2, fmul2⟩
+  have finP := Finite.natural at p
+  have entries : ∀ i ∈ p, ringTwistedTraceTerms(B, θ, f(e), p)(i) = f(ringTwistedTraceTerms(R, σ, e, p)(i))
+    intros i hi
+    have iNat := natural.member at p with hi
+    rw [(vAt with i, hi), (wAt with i, hi)]
+    exact tkL3ai.iterate.map at R, B, σ, θ, f, e, i with ringR, homσ, fF, semiconj, eR
+  have traceMap := finiteRingSum.map at Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+    Ring.mul(R), Ring.one(R), Ring.carrier(B), Ring.add(B), Ring.zero(B), Ring.neg(B), Ring.mul(B),
+    Ring.one(B), f, p, ringTwistedTraceTerms(R, σ, e, p), ringTwistedTraceTerms(B, θ, f(e), p)
+    with partsR, partsB, isHom, finP, wFn, vFn, entries
+  have trR : ringTwistedTrace(R, σ, e, p) ∈ Ring.carrier(R)
+    unfold ringTwistedTrace
+    typecheck
+  have trEq : ringTwistedTrace(B, θ, f(e), p) = f(ringTwistedTrace(R, σ, e, p))
+    unfold ringTwistedTrace
+    rw traceMap
+  have dv := dvd
+  obtain ⟨_, _, c, cR, cEq⟩ := dv
+  have fc := FunctionBetween.apply_closed with fF, cR
+  have dvdB : RingDvd(B, f(m), Ring.sub(B, ringTwistedTrace(B, θ, f(e), p), Ring.one(B)))
+    unfold RingDvd
+    have subIn : Ring.sub(B, ringTwistedTrace(B, θ, f(e), p), Ring.one(B)) ∈ Ring.carrier(B)
+      rw trEq
+      have ftr := FunctionBetween.apply_closed with fF, trR
+      typecheck
+    refine ⟨fm, subIn, f(c), fc, ?_⟩
+    have oneR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+    have negOne : apply(Ring.neg(R), Ring.one(R)) ∈ Ring.carrier(R) by typecheck
+    have fsub : f(Ring.sub(R, ringTwistedTrace(R, σ, e, p), Ring.one(R))) =
+        Ring.sub(B, f(ringTwistedTrace(R, σ, e, p)), Ring.one(B))
+      unfold Ring.sub
+      rw [(fadd with ringTwistedTrace(R, σ, e, p), trR, apply(Ring.neg(R), Ring.one(R)), negOne),
+        (fneg with Ring.one(R), oneR), f1]
+    rw [trEq, ← fsub, cEq, (fmul with m, mR, c, cR)]
+  unfold IsTameAtLevel
+  refine ⟨ring, homθ, fm, θfm, ⟨f(e), fe, dvdB⟩, order, pos, ?_⟩
+  intros i hi ipos Q primeQ trivialQ
+  have iNat := natural.member at p with hi
+  obtain ⟨primeP, comapIff⟩ := tkL3ai.comap.prime at R, B, f, Q with ringR, ring, hom, primeQ
+  have trivialP : ∀ x ∈ Ring.carrier(R), Ring.sub(R, csGRIterate(σ, x, i), x) ∈ tkL3aiComap(f, R, Q)
+    intros x hx
+    obtain ⟨itR, _⟩ := tkL3ai.iterate.shift at R, σ, x, i with ringR, homσ, hx
+    have subR : Ring.sub(R, csGRIterate(σ, x, i), x) ∈ Ring.carrier(R) by typecheck
+    apply (comapIff with Ring.sub(R, csGRIterate(σ, x, i), x), subR).backward
+    have negX : apply(Ring.neg(R), x) ∈ Ring.carrier(R) by typecheck
+    have fx := FunctionBetween.apply_closed with fF, hx
+    have fsub : f(Ring.sub(R, csGRIterate(σ, x, i), x)) = Ring.sub(B, csGRIterate(θ, f(x), i), f(x))
+      unfold Ring.sub
+      rw [(fadd with csGRIterate(σ, x, i), itR, apply(Ring.neg(R), x), negX), (fneg with x, hx),
+        ← (tkL3ai.iterate.map at R, B, σ, θ, f, x, i with ringR, homσ, fF, semiconj, hx)]
+    rw fsub
+    exact trivialQ with f(x), fx
+  have mP := primes with i, hi, ipos, tkL3aiComap(f, R, Q), primeP, trivialP
+  exact (comapIff with m, mR).forward with mP
+
+-- TameDescent.lean, exists_smul_mem_span_fixedPoints (Galois descent at a
+-- prime): for σ tame at m, τ σ-semilinear on the R-module V with τ^p = 1,
+-- and a prime P ∌ m, some r ∉ P multiplies V into the span of the τ-fixed
+-- vectors.
+def semilinearFixed (V τ : Set) : Set := { v ∈ Module.carrier(V) | τ(v) = v }
+
+-- Σ_{j<k} f(j) • τ^j(v) in the module V.
+def tkL3apTwSum (V τ f v : Set, k : Nat) → Set
+  | V, τ, f, v, zero => Module.zero(V)
+  | V, τ, f, v, succ(j) => call2(Module.add(V), tkL3apTwSum(V, τ, f, v, j),
+      call2(Module.smul(V), f(j), csGRIterate(τ, v, j)))
+
+section TkL3apSemilinear
+variable (R σ V τ : Set)
+hypothesis comm : CommRing(R)
+hypothesis hom : RingHom(σ, R, R)
+hypothesis module : Module(V, R)
+hypothesis additive : FunctionBetween(τ, Module.carrier(V), Module.carrier(V))
+hypothesis semilinear : ∀ a ∈ Ring.carrier(R), ∀ v ∈ Module.carrier(V), ∀ w ∈ Module.carrier(V),
+    τ(call2(Module.add(V), Module.smul(V)(a, v), w)) =
+      call2(Module.add(V), Module.smul(V)(σ(a), τ(v)), τ(w))
+
+-- τ is additive (helper).
+theorem tkL3ap.tau.add (v w : Set)
+  requires hv : v ∈ Module.carrier(V)
+  requires hw : w ∈ Module.carrier(V)
+  shows τ(call2(Module.add(V), v, w)) = call2(Module.add(V), τ(v), τ(w))
+proof
+  have ring := CommRing.to_ring with comm
+  have oneR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  have law := semilinear with Ring.one(R), oneR, v, hv, w, hw
+  have one := RingHom.map_one at σ, R, R with hom
+  have tv := FunctionBetween.apply_closed with additive, hv
+  have s1 := one_smul at R, V, v with *
+  have s2 := one_smul at R, V, τ(v) with *
+  rw [one, s1, s2] at law
+  exact law
+
+-- τ(0) = 0 (helper).
+theorem tkL3ap.tau.zero
+  shows τ(Module.zero(V)) = Module.zero(V)
+proof
+  have ring := CommRing.to_ring with comm
+  have zeroV := Module.zero_mem at R, V with *
+  have law := tkL3ap.tau.add at R, σ, V, τ, Module.zero(V), Module.zero(V) with comm, hom, module, additive, semilinear, zeroV, zeroV
+  have z := Module.add_zero at R, V, Module.zero(V) with *
+  rw z at law
+  have tz := FunctionBetween.apply_closed with additive, zeroV
+  symm at law
+  exact Module.eq_zero_of_add_self at R, V, τ(Module.zero(V)) with *
+
+-- τ(a • v) = σ(a) • τ(v) (helper).
+theorem tkL3ap.tau.smul (a v : Set)
+  requires ha : a ∈ Ring.carrier(R)
+  requires hv : v ∈ Module.carrier(V)
+  shows τ(call2(Module.smul(V), a, v)) = call2(Module.smul(V), σ(a), τ(v))
+proof
+  have ring := CommRing.to_ring with comm
+  have zeroV := Module.zero_mem at R, V with *
+  have law := semilinear with a, ha, v, hv, Module.zero(V), zeroV
+  have tz := tkL3ap.tau.zero at R, σ, V, τ with comm, hom, module, additive, semilinear
+  have av : call2(Module.smul(V), a, v) ∈ Module.carrier(V) by typecheck
+  have tv := FunctionBetween.apply_closed with additive, hv
+  have sa := RingHom.map_mem at σ, R, R, a with hom, ha
+  have sv : call2(Module.smul(V), σ(a), τ(v)) ∈ Module.carrier(V) by typecheck
+  have z1 := Module.add_zero at R, V, call2(Module.smul(V), a, v) with *
+  have z2 := Module.add_zero at R, V, call2(Module.smul(V), σ(a), τ(v)) with *
+  rw [tz, z1, z2] at law
+  exact law
+
+-- τ^k(v) ∈ V and τ^k(a • v) = σ^k(a) • τ^k(v) (helper).
+theorem tkL3ap.iterate.smul (a v : Set, k : Nat)
+  requires ha : a ∈ Ring.carrier(R)
+  requires hv : v ∈ Module.carrier(V)
+  shows csGRIterate(τ, v, k) ∈ Module.carrier(V) ∧
+    csGRIterate(τ, call2(Module.smul(V), a, v), k) =
+      call2(Module.smul(V), csGRIterate(σ, a, k), csGRIterate(τ, v, k))
+proof
+  have ring := CommRing.to_ring with comm
+  induction k with
+  | zero =>
+    simp [csGRIterate]
+  | succ(j) using ih =>
+    obtain ⟨mem, eq⟩ := ih
+    obtain ⟨aj, _⟩ := tkL3ai.iterate.shift at R, σ, a, j with comm, hom, ha
+    simp [csGRIterate]
+    rw eq
+    have img := FunctionBetween.apply_closed with additive, mem
+    have law := tkL3ap.tau.smul at R, σ, V, τ, csGRIterate(σ, a, j), csGRIterate(τ, v, j)
+      with comm, hom, module, additive, semilinear, aj, mem
+    exact ⟨img, law⟩
+
+-- The twisted sums lie in V (helper).
+theorem tkL3ap.twSum.mem (f v : Set, k : Nat)
+  requires coeff : ∀ j ∈ ℕ, f(j) ∈ Ring.carrier(R)
+  requires hv : v ∈ Module.carrier(V)
+  shows tkL3apTwSum(V, τ, f, v, k) ∈ Module.carrier(V)
+proof
+  have ring := CommRing.to_ring with comm
+  induction k with
+  | zero =>
+    simp [tkL3apTwSum]
+    exact Module.zero_mem at R, V with *
+  | succ(j) using ih =>
+    simp [tkL3apTwSum]
+    have jN : j ∈ ℕ by typecheck
+    have fj := coeff with j, jN
+    obtain ⟨tj, _⟩ := tkL3ap.iterate.smul at R, σ, V, τ, Ring.one(R), v, j with comm, hom, module, additive, semilinear, hv
+    typecheck
+
+-- Σ (c f(j) + d f(j) σ^j(u)) • τ^j(v) = c • Σ f(j) • τ^j(v) + d • Σ f(j) • τ^j(u • v)
+-- (helper).
+theorem tkL3ap.twSum.combine (f g c d u v : Set, k : Nat)
+  requires coeff : ∀ j ∈ ℕ, f(j) ∈ Ring.carrier(R)
+  requires hc : c ∈ Ring.carrier(R)
+  requires hd : d ∈ Ring.carrier(R)
+  requires hu : u ∈ Ring.carrier(R)
+  requires hv : v ∈ Module.carrier(V)
+  requires values : ∀ j ∈ ℕ, g(j) = call2(Ring.add(R), call2(Ring.mul(R), c, f(j)),
+    call2(Ring.mul(R), d, call2(Ring.mul(R), f(j), csGRIterate(σ, u, j))))
+  shows tkL3apTwSum(V, τ, g, v, k) = call2(Module.add(V),
+    call2(Module.smul(V), c, tkL3apTwSum(V, τ, f, v, k)),
+    call2(Module.smul(V), d, tkL3apTwSum(V, τ, f, call2(Module.smul(V), u, v), k)))
+proof
+  have ring := CommRing.to_ring with comm
+  have uv : call2(Module.smul(V), u, v) ∈ Module.carrier(V) by typecheck
+  induction k with
+  | zero =>
+    simp [tkL3apTwSum]
+    have zeroV := Module.zero_mem at R, V with *
+    have z1 := smul_zero at R, V, c with *
+    have z2 := smul_zero at R, V, d with *
+    have z3 := Module.add_zero at R, V, Module.zero(V) with *
+    rw [z1, z2, z3]
+  | succ(j) using ih =>
+    simp [tkL3apTwSum]
+    have jN : j ∈ ℕ by typecheck
+    have fj := coeff with j, jN
+    have gj := values with j, jN
+    obtain ⟨sj, _⟩ := tkL3ai.iterate.shift at R, σ, u, j with comm, hom, hu
+    obtain ⟨tj, tuv⟩ := tkL3ap.iterate.smul at R, σ, V, τ, u, v, j with comm, hom, module, additive, semilinear, hu, hv
+    rw [gj, tuv]
+    have A := tkL3ap.twSum.mem at R, σ, V, τ, f, v, j with comm, hom, module, additive, semilinear, coeff, hv
+    have B := tkL3ap.twSum.mem at R, σ, V, τ, f, call2(Module.smul(V), u, v), j with comm, hom, module, additive, semilinear, coeff, uv
+    have e1 := add_smul at R, V, call2(Ring.mul(R), c, f(j)),
+      call2(Ring.mul(R), d, call2(Ring.mul(R), f(j), csGRIterate(σ, u, j))),
+      csGRIterate(τ, v, j) with *
+    have e2 := mul_smul at R, V, c, f(j), csGRIterate(τ, v, j) with *
+    have e3 := mul_smul at R, V, d, call2(Ring.mul(R), f(j), csGRIterate(σ, u, j)),
+      csGRIterate(τ, v, j) with *
+    have e4 := mul_smul at R, V, f(j), csGRIterate(σ, u, j), csGRIterate(τ, v, j) with *
+    have e5 := smul_add at R, V, c, tkL3apTwSum(V, τ, f, v, j),
+      call2(Module.smul(V), f(j), csGRIterate(τ, v, j)) with *
+    have e6 := smul_add at R, V, d, tkL3apTwSum(V, τ, f, call2(Module.smul(V), u, v), j),
+      call2(Module.smul(V), f(j), call2(Module.smul(V), csGRIterate(σ, u, j), csGRIterate(τ, v, j))) with *
+    rw [e1, e2, e3, e4, e5, e6]
+    exact Module.add_add_add_comm at R, V, call2(Module.smul(V), c, tkL3apTwSum(V, τ, f, v, j)),
+      call2(Module.smul(V), d, tkL3apTwSum(V, τ, f, call2(Module.smul(V), u, v), j)),
+      call2(Module.smul(V), c, call2(Module.smul(V), f(j), csGRIterate(τ, v, j))),
+      call2(Module.smul(V), d, call2(Module.smul(V), f(j),
+        call2(Module.smul(V), csGRIterate(σ, u, j), csGRIterate(τ, v, j)))) with *
+
+-- With f ≡ 1: τ(Σ_{j<k} τ^j v) + v = Σ_{j<k+1} τ^j v (helper).
+theorem tkL3ap.twSum.trace_shift (f v : Set, k : Nat)
+  requires ones : ∀ j ∈ ℕ, f(j) = Ring.one(R)
+  requires hv : v ∈ Module.carrier(V)
+  shows call2(Module.add(V), τ(tkL3apTwSum(V, τ, f, v, k)), v) = tkL3apTwSum(V, τ, f, v, succ(k))
+proof
+  have ring := CommRing.to_ring with comm
+  have oneR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  have coeff : ∀ j ∈ ℕ, f(j) ∈ Ring.carrier(R)
+    intros j hj
+    rw (ones with j, hj)
+    exact oneR
+  induction k with
+  | zero =>
+    have zN : 0 ∈ ℕ by typecheck
+    have tz := tkL3ap.tau.zero at R, σ, V, τ with comm, hom, module, additive, semilinear
+    have e0 : tkL3apTwSum(V, τ, f, v, 0) = Module.zero(V)
+      simp [tkL3apTwSum]
+    have e1 : tkL3apTwSum(V, τ, f, v, succ(0)) =
+        call2(Module.add(V), Module.zero(V), call2(Module.smul(V), f(0), csGRIterate(τ, v, 0)))
+      simp [tkL3apTwSum]
+    have i0 : csGRIterate(τ, v, 0) = v
+      simp [csGRIterate]
+    rw [e0, e1, tz, i0, (ones with 0, zN)]
+    have s := one_smul at R, V, v with *
+    have z := Module.zero_add at R, V, v with *
+    rw [s, z]
+  | succ(j) using ih =>
+    have jN : j ∈ ℕ by typecheck
+    have sjN : succ(j) ∈ ℕ by typecheck
+    have e1 : tkL3apTwSum(V, τ, f, v, succ(j)) = call2(Module.add(V), tkL3apTwSum(V, τ, f, v, j),
+        call2(Module.smul(V), f(j), csGRIterate(τ, v, j)))
+      simp [tkL3apTwSum]
+    have e2 : tkL3apTwSum(V, τ, f, v, succ(succ(j))) = call2(Module.add(V),
+        tkL3apTwSum(V, τ, f, v, succ(j)), call2(Module.smul(V), f(succ(j)), csGRIterate(τ, v, succ(j))))
+      simp [tkL3apTwSum]
+    have i1 : csGRIterate(τ, v, succ(j)) = τ(csGRIterate(τ, v, j))
+      simp [csGRIterate]
+    obtain ⟨tj, _⟩ := tkL3ap.iterate.smul at R, σ, V, τ, Ring.one(R), v, j with comm, hom, module, additive, semilinear, hv
+    have A := tkL3ap.twSum.mem at R, σ, V, τ, f, v, j with comm, hom, module, additive, semilinear, coeff, hv
+    have fj := ones with j, jN
+    have fsj := ones with succ(j), sjN
+    have s1 := one_smul at R, V, csGRIterate(τ, v, j) with *
+    have tA := FunctionBetween.apply_closed with additive, A
+    have tt := FunctionBetween.apply_closed with additive, tj
+    have s2 := one_smul at R, V, τ(csGRIterate(τ, v, j)) with *
+    rw [fj, s1] at e1
+    rw [e2, i1, fsj, s2, e1]
+    have ta := tkL3ap.tau.add at R, σ, V, τ, tkL3apTwSum(V, τ, f, v, j), csGRIterate(τ, v, j) with comm, hom, module, additive, semilinear, A, tj
+    rw ta
+    rw e1 at ih
+    rw ← ih
+    have a1 := Module.add_assoc at R, V, τ(tkL3apTwSum(V, τ, f, v, j)), τ(csGRIterate(τ, v, j)), v with *
+    have a2 := Module.add_assoc at R, V, τ(tkL3apTwSum(V, τ, f, v, j)), v, τ(csGRIterate(τ, v, j)) with *
+    have c := Module.add_comm at R, V, τ(csGRIterate(τ, v, j)), v with *
+    rw [a1, a2, c]
+
+-- With f ≡ 1 and τ^p = 1, the trace Σ_{j<p} τ^j v is τ-fixed (helper).
+theorem tkL3ap.twSum.trace_fixed (f v : Set, p : Nat)
+  requires ones : ∀ j ∈ ℕ, f(j) = Ring.one(R)
+  requires order : ∀ w ∈ Module.carrier(V), csGRIterate(τ, w, p) = w
+  requires hv : v ∈ Module.carrier(V)
+  shows τ(tkL3apTwSum(V, τ, f, v, p)) = tkL3apTwSum(V, τ, f, v, p)
+proof
+  have ring := CommRing.to_ring with comm
+  have oneR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  have coeff : ∀ j ∈ ℕ, f(j) ∈ Ring.carrier(R)
+    intros j hj
+    rw (ones with j, hj)
+    exact oneR
+  have shift := tkL3ap.twSum.trace_shift at R, σ, V, τ, f, v, p with comm, hom, module, additive, semilinear, ones, hv
+  have e : tkL3apTwSum(V, τ, f, v, succ(p)) = call2(Module.add(V), tkL3apTwSum(V, τ, f, v, p),
+      call2(Module.smul(V), f(p), csGRIterate(τ, v, p)))
+    simp [tkL3apTwSum]
+  have pN : p ∈ ℕ by typecheck
+  rw [e, (ones with p, pN), (order with v, hv)] at shift
+  have s := one_smul at R, V, v with *
+  rw s at shift
+  have A := tkL3ap.twSum.mem at R, σ, V, τ, f, v, p with comm, hom, module, additive, semilinear, coeff, hv
+  have tA := FunctionBetween.apply_closed with additive, A
+  have c1 := Module.add_comm at R, V, τ(tkL3apTwSum(V, τ, f, v, p)), v with *
+  have c2 := Module.add_comm at R, V, tkL3apTwSum(V, τ, f, v, p), v with *
+  rw [c1, c2] at shift
+  exact Module.add_left_cancel at R, V, v, τ(tkL3apTwSum(V, τ, f, v, p)), tkL3apTwSum(V, τ, f, v, p) with *
+
+-- If F(j) = 0 for 0 < j < k (k > 0), Σ_{j<k} F(j) • τ^j v = F(0) • v (helper).
+theorem tkL3ap.twSum.isolated (F v : Set, k : Nat)
+  requires coeff : ∀ j ∈ ℕ, F(j) ∈ Ring.carrier(R)
+  requires hv : v ∈ Module.carrier(V)
+  shows (0:N) < k → (∀ j ∈ ℕ, (0:N) < j → j < k → F(j) = Ring.zero(R)) →
+    tkL3apTwSum(V, τ, F, v, k) = call2(Module.smul(V), F(0), v)
+proof
+  have ring := CommRing.to_ring with comm
+  have zN : 0 ∈ ℕ by typecheck
+  have F0 := coeff with 0, zN
+  induction k with
+  | zero =>
+    intros pos zeros
+    exfalso
+    arith
+  | succ(i) using ih =>
+    intros pos zeros
+    by_cases iz : i = 0
+    . rw iz
+      have e1 : tkL3apTwSum(V, τ, F, v, succ(0)) =
+          call2(Module.add(V), Module.zero(V), call2(Module.smul(V), F(0), csGRIterate(τ, v, 0)))
+        simp [tkL3apTwSum]
+      have i0 : csGRIterate(τ, v, 0) = v
+        simp [csGRIterate]
+      rw [e1, i0]
+      exact Module.zero_add at R, V, call2(Module.smul(V), F(0), v) with *
+    . have ipos : (0:N) < i by arith
+      have prior : ∀ j ∈ ℕ, (0:N) < j → j < i → F(j) = Ring.zero(R)
+        intros j hj jpos lt
+        have lt2 : j < succ(i) by arith
+        exact zeros with j, hj, jpos, lt2
+      have prev := ih with ipos, prior
+      have iN : i ∈ ℕ by typecheck
+      have ilt : i < succ(i) by arith
+      have Fz := zeros with i, iN, ipos, ilt
+      have e : tkL3apTwSum(V, τ, F, v, succ(i)) = call2(Module.add(V),
+          tkL3apTwSum(V, τ, F, v, i), call2(Module.smul(V), F(i), csGRIterate(τ, v, i)))
+        simp [tkL3apTwSum]
+      obtain ⟨ti, _⟩ := tkL3ap.iterate.smul at R, σ, V, τ, Ring.one(R), v, i with comm, hom, module, additive, semilinear, hv
+      have zs := zero_smul at R, V, csGRIterate(τ, v, i) with *
+      rw [e, prev, Fz, zs]
+      exact Module.add_zero at R, V, call2(Module.smul(V), F(0), v) with *
+
+end TkL3apSemilinear
+
+-- The constant coefficient 1 and the coefficient c F(j) + d F(j) σ^j(u).
+defgraph tkL3apOnes (R : Set) (j ∈ ℕ) : Ring.carrier(R) := Ring.one(R)
+requires ring : Ring(R)
+proof
+  typecheck
+
+defgraph tkL3apStep (R σ F c d u : Set) (j ∈ ℕ) : Ring.carrier(R) :=
+  call2(Ring.add(R), call2(Ring.mul(R), c, F(j)),
+    call2(Ring.mul(R), d, call2(Ring.mul(R), F(j), csGRIterate(σ, u, j))))
+requires comm : CommRing(R)
+requires hom : RingHom(σ, R, R)
+requires coeff : ∀ i ∈ ℕ, F(i) ∈ Ring.carrier(R)
+requires hc : c ∈ Ring.carrier(R)
+requires hd : d ∈ Ring.carrier(R)
+requires hu : u ∈ Ring.carrier(R)
+proof
+  have ring := CommRing.to_ring with comm
+  have fj := coeff with j, member
+  obtain ⟨sj, _⟩ := tkL3ai.iterate.shift at R, σ, u, j with comm, hom, hu
+  typecheck
+
+-- The descent by induction on k: some F with F(0) ∉ P vanishes at
+-- 0 < j < k and has Σ_{j<p} F(j) • τ^j v in the span of the τ-fixed
+-- vectors for every v (helper).
+theorem tkL3ap.descent.claim (R σ m V τ P : Set, p k : Nat)
+  requires tame : IsTameAtLevel(R, σ, p, m)
+  requires module : Module(V, R)
+  requires additive : FunctionBetween(τ, Module.carrier(V), Module.carrier(V))
+  requires semilinear : ∀ a ∈ Ring.carrier(R), ∀ v ∈ Module.carrier(V), ∀ w ∈ Module.carrier(V),
+    τ(call2(Module.add(V), Module.smul(V)(a, v), w)) =
+      call2(Module.add(V), Module.smul(V)(σ(a), τ(v)), τ(w))
+  requires order : ∀ v ∈ Module.carrier(V), csGRIterate(τ, v, p) = v
+  requires prime : PrimeIdeal(R, P)
+  requires outside : m ∉ P
+  shows k ≤ p → ∃ F, (∀ j ∈ ℕ, F(j) ∈ Ring.carrier(R)) ∧
+    (∀ v ∈ Module.carrier(V), tkL3apTwSum(V, τ, F, v, p) ∈ moduleSpan(V, R, semilinearFixed(V, τ))) ∧
+    (∀ j ∈ ℕ, (0:N) < j → j < k → F(j) = Ring.zero(R)) ∧ F(0) ∉ P
+proof
+  have t := tame
+  obtain ⟨comm, hom, mR, _, _, _, ppos, nontriv⟩ := t
+  have ring := CommRing.to_ring with comm
+  have sub := moduleSpan.submodule_of at R, V, semilinearFixed(V, τ) with ring, module
+  obtain ⟨_, _, _, spanAdd, spanSmul⟩ := SubmoduleOf.parts with sub
+  have fixedSub : semilinearFixed(V, τ) ⊆ Module.carrier(V)
+    intros x hx
+    simp [semilinearFixed] at hx
+    exact hx.left
+  have spanOf := moduleSpan.subset_of at R, V, semilinearFixed(V, τ) with ring, module, fixedSub
+  have zN : 0 ∈ ℕ by typecheck
+  have pr := prime
+  obtain ⟨oneOut, _⟩ := pr
+  have one1 : Ring.one(R) ∉ P
+    obtain ⟨_, o⟩ := oneOut
+    exact o
+  induction k with
+  | zero =>
+    intro le
+    have ones : ∀ j ∈ ℕ, tkL3apOnes(R)(j) = Ring.one(R)
+      intros j hj
+      exact tkL3apOnes.value at R, j with ring, hj
+    have coeff : ∀ j ∈ ℕ, tkL3apOnes(R)(j) ∈ Ring.carrier(R)
+      intros j hj
+      rw (ones with j, hj)
+      typecheck
+    refine ⟨tkL3apOnes(R), coeff, ?_, ?_, ?_⟩
+    . intros v hv
+      have fixed := tkL3ap.twSum.trace_fixed at R, σ, V, τ, tkL3apOnes(R), v, p
+        with comm, hom, module, additive, semilinear, ones, order, hv
+      have mem := tkL3ap.twSum.mem at R, σ, V, τ, tkL3apOnes(R), v, p
+        with comm, hom, module, additive, semilinear, coeff, hv
+      have inFixed : tkL3apTwSum(V, τ, tkL3apOnes(R), v, p) ∈ semilinearFixed(V, τ)
+        simp [semilinearFixed]
+      exact spanOf with tkL3apTwSum(V, τ, tkL3apOnes(R), v, p), inFixed
+    . intros j hj pos lt
+      exfalso
+      arith
+    . rw (ones with 0, zN)
+      exact one1
+  | succ(i) using ih =>
+    intro le
+    by_cases iz : i = 0
+    . have le0 : 0 ≤ p by arith
+      rw iz at ih
+      obtain ⟨F, coeff, real, _, F0⟩ := ih with le0
+      refine ⟨F, coeff, real, ?_, F0⟩
+      intros j hj pos lt
+      exfalso
+      rw iz at lt
+      arith
+    . have lei : i ≤ p by arith
+      obtain ⟨F, coeff, real, zeros, F0⟩ := ih with lei
+      have ipos : (0:N) < i by arith
+      have ilt : i < p by arith
+      have iNat : Nat(i) by typecheck
+      have pNat : Nat(p) by typecheck
+      have iIn := membership.of_Less at i, p with iNat, pNat, ilt
+      have exU : ∃ u ∈ Ring.carrier(R), Ring.sub(R, csGRIterate(σ, u, i), u) ∉ P
+        by_contra none
+        have all : ∀ x ∈ Ring.carrier(R), Ring.sub(R, csGRIterate(σ, x, i), x) ∈ P
+          intros x hx
+          by_contra out
+          apply none
+          exact ⟨x, hx, out⟩
+        have mP := nontriv with i, iIn, ipos, P, prime, all
+        exact outside with mP
+      obtain ⟨u, hu, uOut⟩ := exU
+      obtain ⟨cR, _⟩ := tkL3ai.iterate.shift at R, σ, u, i with comm, hom, hu
+      have dR : Ring.sub(R, Ring.zero(R), Ring.one(R)) ∈ Ring.carrier(R) by typecheck
+      have values : ∀ j ∈ ℕ, tkL3apStep(R, σ, F, csGRIterate(σ, u, i),
+          Ring.sub(R, Ring.zero(R), Ring.one(R)), u)(j) =
+          call2(Ring.add(R), call2(Ring.mul(R), csGRIterate(σ, u, i), F(j)),
+            call2(Ring.mul(R), Ring.sub(R, Ring.zero(R), Ring.one(R)),
+              call2(Ring.mul(R), F(j), csGRIterate(σ, u, j))))
+        intros j hj
+        exact tkL3apStep.value at R, σ, F, csGRIterate(σ, u, i), Ring.sub(R, Ring.zero(R), Ring.one(R)), u, j
+          with comm, hom, coeff, cR, dR, hu, hj
+      have coeffG : ∀ j ∈ ℕ, tkL3apStep(R, σ, F, csGRIterate(σ, u, i),
+          Ring.sub(R, Ring.zero(R), Ring.one(R)), u)(j) ∈ Ring.carrier(R)
+        intros j hj
+        rw (values with j, hj)
+        have fj := coeff with j, hj
+        obtain ⟨sj, _⟩ := tkL3ai.iterate.shift at R, σ, u, j with comm, hom, hu
+        typecheck
+      refine ⟨tkL3apStep(R, σ, F, csGRIterate(σ, u, i), Ring.sub(R, Ring.zero(R), Ring.one(R)), u),
+        coeffG, ?_, ?_, ?_⟩
+      . intros v hv
+        have uv : call2(Module.smul(V), u, v) ∈ Module.carrier(V) by typecheck
+        have comb := tkL3ap.twSum.combine at R, σ, V, τ, F,
+          tkL3apStep(R, σ, F, csGRIterate(σ, u, i), Ring.sub(R, Ring.zero(R), Ring.one(R)), u),
+          csGRIterate(σ, u, i), Ring.sub(R, Ring.zero(R), Ring.one(R)), u, v, p
+          with comm, hom, module, additive, semilinear, coeff, cR, dR, hu, hv, values
+        rw comb
+        have r1 := real with v, hv
+        have r2 := real with call2(Module.smul(V), u, v), uv
+        have s1 := spanSmul with csGRIterate(σ, u, i), cR, tkL3apTwSum(V, τ, F, v, p), r1
+        have s2 := spanSmul with Ring.sub(R, Ring.zero(R), Ring.one(R)), dR,
+          tkL3apTwSum(V, τ, F, call2(Module.smul(V), u, v), p), r2
+        exact spanAdd with call2(Module.smul(V), csGRIterate(σ, u, i), tkL3apTwSum(V, τ, F, v, p)), s1,
+          call2(Module.smul(V), Ring.sub(R, Ring.zero(R), Ring.one(R)),
+            tkL3apTwSum(V, τ, F, call2(Module.smul(V), u, v), p)), s2
+      . intros j hj pos lt
+        rw (values with j, hj)
+        have fj := coeff with j, hj
+        obtain ⟨sj, _⟩ := tkL3ai.iterate.shift at R, σ, u, j with comm, hom, hu
+        by_cases ji : j = i
+        . rw ji
+          ring
+        . have lt2 : j < i by arith
+          rw (zeros with j, hj, pos, lt2)
+          ring
+      . rw (values with 0, zN)
+        have i0 : csGRIterate(σ, u, 0) = u
+          simp [csGRIterate]
+        rw i0
+        have F0R := coeff with 0, zN
+        have factor : call2(Ring.add(R), call2(Ring.mul(R), csGRIterate(σ, u, i), F(0)),
+            call2(Ring.mul(R), Ring.sub(R, Ring.zero(R), Ring.one(R)), call2(Ring.mul(R), F(0), u))) =
+            call2(Ring.mul(R), F(0), Ring.sub(R, csGRIterate(σ, u, i), u)) by ring
+        rw factor
+        intro inP
+        have either := PrimeIdeal.mem_or_mem at R, P, F(0), Ring.sub(R, csGRIterate(σ, u, i), u)
+          with ring, prime, inP
+        cases either with a | b
+        . exact F0 with a
+        . exact uOut with b
+
+theorem exists_smul_mem_span_fixed (R σ m V τ P : Set, p : Nat)
+  requires tame : IsTameAtLevel(R, σ, p, m)
+  requires module : Module(V, R)
+  requires additive : FunctionBetween(τ, Module.carrier(V), Module.carrier(V))
+  requires semilinear : ∀ a ∈ Ring.carrier(R), ∀ v ∈ Module.carrier(V), ∀ w ∈ Module.carrier(V),
+    τ(call2(Module.add(V), Module.smul(V)(a, v), w)) =
+      call2(Module.add(V), Module.smul(V)(σ(a), τ(v)), τ(w))
+  requires order : ∀ v ∈ Module.carrier(V), csGRIterate(τ, v, p) = v
+  requires prime : PrimeIdeal(R, P)
+  requires outside : m ∉ P
+  shows ∃ r ∈ Ring.carrier(R), r ∉ P ∧ (∀ v ∈ Module.carrier(V),
+    Module.smul(V)(r, v) ∈ moduleSpan(V, R, semilinearFixed(V, τ)))
+proof
+  have t := tame
+  obtain ⟨comm, hom, _, _, _, _, ppos, _⟩ := t
+  have le : p ≤ p by arith
+  obtain ⟨F, coeff, real, zeros, F0⟩ := tkL3ap.descent.claim at R, σ, m, V, τ, P, p, p
+    with tame, module, additive, semilinear, order, prime, outside, le
+  have zN : 0 ∈ ℕ by typecheck
+  have F0R := coeff with 0, zN
+  refine ⟨F(0), F0R, F0, ?_⟩
+  intros v hv
+  have iso := tkL3ap.twSum.isolated at R, σ, V, τ, F, v, p
+    with comm, hom, module, additive, semilinear, coeff, hv, ppos, zeros
+  rw ← iso
+  exact real with v, hv
+
+-- TameDescent.lean, hilbert90_gl (Hilbert 90 for GLₙ at level m): over R
+-- Artinian or profinite, with σ tame at m, every invertible c = 1 + mY
+-- with c σ(c) ⋯ σ^{p−1}(c) = 1 (σ entrywise) is k σ(k)⁻¹ for an invertible
+-- k = 1 + mW: c σ(k) = k.
+def matEntrywise (R n σ : Set) : Set :=
+  { (A, matMap(R, n, n, σ, A)) | A ∈ matrixSpace(R, n, n) }
+
+theorem hilbert90_gl (R σ m n c Y : Set, p : Nat)
+  requires rings : ArtinianRing(R) ∨ IsProfiniteRing(R)
+  requires tame : IsTameAtLevel(R, σ, p, m)
+  requires finite : Finite(n)
+  requires invertible : c ∈ invertibleMatrices(R, n)
+  requires matrix : Y ∈ matrixSpace(R, n, n)
+  requires level : c = matAdd(R, n, n, matOne(R, n), matSmul(R, n, n, m, Y))
+  requires norm : csGRTwistedNorm(matMultiplication(R, n), matOne(R, n), matEntrywise(R, n, σ),
+    c, p) = matOne(R, n)
+  shows ∃ k ∈ invertibleMatrices(R, n), ∃ W ∈ matrixSpace(R, n, n),
+    matMul(R, n, n, n, c, matMap(R, n, n, σ, k)) = k ∧
+    k = matAdd(R, n, n, matOne(R, n), matSmul(R, n, n, m, W))
+proof
+  sorry
+
+-- The only index of a 1 × 1 matrix is 0 (helper).
+theorem tkL3ap.one.index (i : Set)
+  requires hi : i ∈ 1
+  shows i = 0
+proof
+  have iNat := natural.member at 1 with i, hi
+  have lt := Less.of_membership at i, 1 with hi
+  arith
+
+section TkL3apScalars
+variable (R : Set)
+hypothesis comm : CommRing(R)
+
+-- A 1 × 1 matrix is the scalar matrix of its entry (helper).
+theorem tkL3ap.one.scalar_eq (A : Set)
+  requires hA : A ∈ matrixSpace(R, 1, 1)
+  shows A((0, 0)) ∈ Ring.carrier(R) ∧ A = matScalar(R, 1, A((0, 0)))
+proof
+  have zIn : 0 ∈ 1 by typecheck
+  have a00 := matrixSpace.entry_mem at R, 1, 1, A, 0, 0 with hA, zIn, zIn
+  have sM := matScalar.mem_of at R, 1, A((0, 0)) with comm, a00
+  refine ⟨a00, ?_⟩
+  apply (matrixSpace.ext at R, 1, 1, A, matScalar(R, 1, A((0, 0))) with comm, hA, sM).backward
+  intros i hi j hj
+  have i0 := tkL3ap.one.index at i with hi
+  have j0 := tkL3ap.one.index at j with hj
+  have e := matScalar.entry_of at R, 1, A((0, 0)), i, j with comm, a00, hi, hj
+  have same : i = j by cc
+  have v := e.left with same
+  rw v
+  rw [i0, j0]
+
+-- Scalar 1 × 1 matrices are equal only for equal scalars (helper).
+theorem tkL3ap.one.scalar_inj (a b : Set)
+  requires ha : a ∈ Ring.carrier(R)
+  requires hb : b ∈ Ring.carrier(R)
+  requires same : matScalar(R, 1, a) = matScalar(R, 1, b)
+  shows a = b
+proof
+  have zIn : 0 ∈ 1 by typecheck
+  have ea := matScalar.entry_of at R, 1, a, 0, 0 with comm, ha, zIn, zIn
+  have eb := matScalar.entry_of at R, 1, b, 0, 0 with comm, hb, zIn, zIn
+  have va := ea.left with rfl
+  have vb := eb.left with rfl
+  rw same at va
+  rw va at vb
+  exact vb
+
+-- σ applied entrywise to a scalar 1 × 1 matrix (helper).
+theorem tkL3ap.one.map_scalar (σ a : Set)
+  requires hom : RingHom(σ, R, R)
+  requires ha : a ∈ Ring.carrier(R)
+  shows matMap(R, 1, 1, σ, matScalar(R, 1, a)) = matScalar(R, 1, σ(a)) ∧
+    matEntrywise(R, 1, σ)(matScalar(R, 1, a)) = matScalar(R, 1, σ(a))
+proof
+  have zIn : 0 ∈ 1 by typecheck
+  have sa := RingHom.map_mem at σ, R, R, a with hom, ha
+  have aM := matScalar.mem_of at R, 1, a with comm, ha
+  have saM := matScalar.mem_of at R, 1, σ(a) with comm, sa
+  have values : ∀ i ∈ 1, ∀ j ∈ 1, σ(matScalar(R, 1, a)((i, j))) ∈ Ring.carrier(R)
+    intros i hi j hj
+    have v := matrixSpace.entry_mem at R, 1, 1, matScalar(R, 1, a), i, j with aM, hi, hj
+    exact RingHom.map_mem at σ, R, R, matScalar(R, 1, a)((i, j)) with hom, v
+  have mapM := matrixSpace.of_function with (matMap.graph_function at R, 1, 1, σ,
+    matScalar(R, 1, a) with values)
+  have mapEq : matMap(R, 1, 1, σ, matScalar(R, 1, a)) = matScalar(R, 1, σ(a))
+    apply (matrixSpace.ext at R, 1, 1, matMap(R, 1, 1, σ, matScalar(R, 1, a)), matScalar(R, 1, σ(a))
+      with comm, mapM, saM).backward
+    intros i hi j hj
+    have i0 := tkL3ap.one.index at i with hi
+    have j0 := tkL3ap.one.index at j with hj
+    rw [i0, j0]
+    rw (matMap.graph_entry at R, 1, 1, σ, matScalar(R, 1, a), 0, 0 with values, zIn, zIn)
+    have ea := matScalar.entry_of at R, 1, a, 0, 0 with comm, ha, zIn, zIn
+    have es := matScalar.entry_of at R, 1, σ(a), 0, 0 with comm, sa, zIn, zIn
+    rw [(ea.left with rfl), (es.left with rfl)]
+  refine ⟨mapEq, ?_⟩
+  have pairs : ∀ q ∈ matEntrywise(R, 1, σ), ∃ u, ∃ w, q = (u, w)
+    intros q hq
+    simp [matEntrywise] at hq
+    obtain ⟨A, _, eq⟩ := hq
+    rw ← eq
+    exact ⟨A, matMap(R, 1, 1, σ, A), rfl⟩
+  have functional : ∀ u, ∀ w1, ∀ w2, (u, w1) ∈ matEntrywise(R, 1, σ) →
+      (u, w2) ∈ matEntrywise(R, 1, σ) → w1 = w2
+    intros u w1 w2 h1 h2
+    simp [matEntrywise] at h1
+    simp [matEntrywise] at h2
+    obtain ⟨A1, _, e1⟩ := h1
+    obtain ⟨A2, _, e2⟩ := h2
+    obtain ⟨a1, b1⟩ := orderedPair.injective with e1
+    obtain ⟨a2, b2⟩ := orderedPair.injective with e2
+    cc
+  have edge : (matScalar(R, 1, a), matMap(R, 1, 1, σ, matScalar(R, 1, a))) ∈ matEntrywise(R, 1, σ) by
+    simp [matEntrywise]
+  have app := pairGraph.apply with pairs, functional, edge
+  rw app
+  exact mapEq
+
+-- The iterates and twisted norms of a scalar 1 × 1 matrix (helper).
+theorem tkL3ap.one.twisted_norm (σ x : Set, k : Nat)
+  requires hom : RingHom(σ, R, R)
+  requires hx : x ∈ Ring.carrier(R)
+  shows csGRIterate(matEntrywise(R, 1, σ), matScalar(R, 1, x), k) =
+      matScalar(R, 1, csGRIterate(σ, x, k)) ∧
+    csGRTwistedNorm(matMultiplication(R, 1), matOne(R, 1), matEntrywise(R, 1, σ),
+      matScalar(R, 1, x), k) = matScalar(R, 1, ringTwistedNorm(R, σ, x, k))
+proof
+  have ring := CommRing.to_ring with comm
+  have fin1 := Finite.natural at 1
+  have values : ∀ A ∈ matrixSpace(R, 1, 1), ∀ B ∈ matrixSpace(R, 1, 1),
+      matMul(R, 1, 1, 1, A, B) ∈ matrixSpace(R, 1, 1)
+    intros A hA B hB
+    exact matMul.mem_of at R, 1, 1, 1, A, B with comm, fin1, hA, hB
+  induction k with
+  | zero =>
+    have i0 : csGRIterate(matEntrywise(R, 1, σ), matScalar(R, 1, x), 0) = matScalar(R, 1, x)
+      simp [csGRIterate]
+    have i1 : csGRIterate(σ, x, 0) = x
+      simp [csGRIterate]
+    have n0 : csGRTwistedNorm(matMultiplication(R, 1), matOne(R, 1), matEntrywise(R, 1, σ),
+        matScalar(R, 1, x), 0) = matOne(R, 1)
+      simp [csGRTwistedNorm]
+    have n1 : ringTwistedNorm(R, σ, x, 0) = Ring.one(R)
+      unfold ringTwistedNorm
+      simp [csGRTwistedNorm]
+    rw [i0, i1, n0, n1]
+    have one := matScalar.one at R, 1 with comm
+    rw one
+    exact ⟨rfl, rfl⟩
+  | succ(j) using ih =>
+    obtain ⟨it, tn⟩ := ih
+    obtain ⟨xj, _⟩ := tkL3ai.iterate.shift at R, σ, x, j with comm, hom, hx
+    obtain ⟨nj, nsucc⟩ := tkL3ai.twistedNorm.mem at R, σ, x, j with comm, hom, hx
+    have i1 : csGRIterate(matEntrywise(R, 1, σ), matScalar(R, 1, x), succ(j)) =
+        matEntrywise(R, 1, σ)(csGRIterate(matEntrywise(R, 1, σ), matScalar(R, 1, x), j))
+      simp [csGRIterate]
+    have i2 : csGRIterate(σ, x, succ(j)) = σ(csGRIterate(σ, x, j))
+      simp [csGRIterate]
+    obtain ⟨_, ent⟩ := tkL3ap.one.map_scalar at R, σ, csGRIterate(σ, x, j) with comm, hom, xj
+    have iterEq : csGRIterate(matEntrywise(R, 1, σ), matScalar(R, 1, x), succ(j)) =
+        matScalar(R, 1, csGRIterate(σ, x, succ(j)))
+      rw [i1, it, ent, i2]
+    refine ⟨iterEq, ?_⟩
+    have t1 : csGRTwistedNorm(matMultiplication(R, 1), matOne(R, 1), matEntrywise(R, 1, σ),
+        matScalar(R, 1, x), succ(j)) = call2(matMultiplication(R, 1),
+          csGRTwistedNorm(matMultiplication(R, 1), matOne(R, 1), matEntrywise(R, 1, σ),
+            matScalar(R, 1, x), j),
+          csGRIterate(matEntrywise(R, 1, σ), matScalar(R, 1, x), j))
+      simp [csGRTwistedNorm]
+    rw [t1, tn, it, nsucc]
+    have nM := matScalar.mem_of at R, 1, ringTwistedNorm(R, σ, x, j) with comm, nj
+    have xM := matScalar.mem_of at R, 1, csGRIterate(σ, x, j) with comm, xj
+    have mm := matMultiplication.graph_entry at R, 1, matScalar(R, 1, ringTwistedNorm(R, σ, x, j)),
+      matScalar(R, 1, csGRIterate(σ, x, j)) with values, nM, xM
+    have mm2 : call2(matMultiplication(R, 1), matScalar(R, 1, ringTwistedNorm(R, σ, x, j)),
+        matScalar(R, 1, csGRIterate(σ, x, j))) =
+        matMul(R, 1, 1, 1, matScalar(R, 1, ringTwistedNorm(R, σ, x, j)), matScalar(R, 1, csGRIterate(σ, x, j)))
+      unfold call2
+      exact mm
+    rw mm2
+    exact matScalar.mul_scalar at R, 1, ringTwistedNorm(R, σ, x, j), csGRIterate(σ, x, j)
+      with comm, fin1, nj, xj
+
+end TkL3apScalars
+
+-- TameDescent.lean, hilbert90_unit: a unit x ≡ 1 mod m of norm 1 is
+-- g/σ(g) for a unit g ≡ 1 mod m.
+theorem hilbert90_unit (R σ m x : Set, p : Nat)
+  requires rings : ArtinianRing(R) ∨ IsProfiniteRing(R)
+  requires tame : IsTameAtLevel(R, σ, p, m)
+  requires unit : x ∈ ringUnits(R)
+  requires level : RingDvd(R, m, Ring.sub(R, x, Ring.one(R)))
+  requires norm : ringTwistedNorm(R, σ, x, p) = Ring.one(R)
+  shows ∃ g ∈ ringUnits(R), RingDvd(R, m, Ring.sub(R, g, Ring.one(R))) ∧
+    call2(Ring.mul(R), x, σ(g)) = g
+proof
+  have t := tame
+  obtain ⟨comm, hom, mR, _⟩ := t
+  have ring := CommRing.to_ring with comm
+  have fin1 := Finite.natural at 1
+  have zIn : 0 ∈ 1 by typecheck
+  obtain ⟨xR, xUnit⟩ := ringUnits.membership.forward with unit
+  obtain ⟨_, xi, xiR, xxi, xix⟩ := xUnit
+  obtain ⟨_, _, y, yR, yEq⟩ := level
+  have xM := matScalar.mem_of at R, 1, x with comm, xR
+  have xiM := matScalar.mem_of at R, 1, xi with comm, xiR
+  have yM := matScalar.mem_of at R, 1, y with comm, yR
+  have leftInv : matMul(R, 1, 1, 1, matScalar(R, 1, xi), matScalar(R, 1, x)) = matOne(R, 1)
+    rw (matScalar.mul_scalar at R, 1, xi, x with comm, fin1, xiR, xR)
+    rw xix
+    exact matScalar.one at R, 1 with comm
+  obtain ⟨detUnit, _⟩ := matInverse.eq_left_inverse at R, 1, matScalar(R, 1, x), matScalar(R, 1, xi)
+    with comm, fin1, xM, xiM, leftInv
+  have cInv := invertibleMatrices.of_unit at R, 1, matScalar(R, 1, x) with comm, fin1, xM, detUnit
+  have oneM := matOne.mem_of at R, 1 with comm
+  have smM := matSmul.mem_of at R, 1, 1, m, matScalar(R, 1, y) with comm, mR, yM
+  have addM := matAdd.mem_of at R, 1, 1, matOne(R, 1), matSmul(R, 1, 1, m, matScalar(R, 1, y))
+    with comm, oneM, smM
+  have levelEq : matScalar(R, 1, x) = matAdd(R, 1, 1, matOne(R, 1), matSmul(R, 1, 1, m, matScalar(R, 1, y)))
+    apply (matrixSpace.ext at R, 1, 1, matScalar(R, 1, x),
+      matAdd(R, 1, 1, matOne(R, 1), matSmul(R, 1, 1, m, matScalar(R, 1, y))) with comm, xM, addM).backward
+    intros i hi j hj
+    have i0 := tkL3ap.one.index at i with hi
+    have j0 := tkL3ap.one.index at j with hj
+    rw [i0, j0]
+    rw (matAdd.entry at R, 1, 1, matOne(R, 1), matSmul(R, 1, 1, m, matScalar(R, 1, y)), 0, 0
+      with comm, oneM, smM, zIn, zIn)
+    rw (matSmul.entry at R, 1, 1, m, matScalar(R, 1, y), 0, 0 with comm, mR, yM, zIn, zIn)
+    have ex := matScalar.entry_of at R, 1, x, 0, 0 with comm, xR, zIn, zIn
+    have ey := matScalar.entry_of at R, 1, y, 0, 0 with comm, yR, zIn, zIn
+    have eo := matOne.entry at R, 1, 0, 0 with comm, zIn, zIn
+    rw [(ex.left with rfl), (ey.left with rfl), (eo.left with rfl)]
+    rw ← yEq
+    ring
+  obtain ⟨_, tn⟩ := tkL3ap.one.twisted_norm at R, σ, x, p with comm, hom, xR
+  rw norm at tn
+  rw (matScalar.one at R, 1 with comm) at tn
+  obtain ⟨k, kInv, W, WM, kEq, kForm⟩ := hilbert90_gl at R, σ, m, 1, matScalar(R, 1, x),
+    matScalar(R, 1, y), p with rings, tame, fin1, cInv, yM, levelEq, tn
+  obtain ⟨kM, kUnit⟩ := invertibleMatrices.unit at R, 1, k with comm, fin1, kInv
+  obtain ⟨gR, kScalar⟩ := tkL3ap.one.scalar_eq at R, k with comm, kM
+  have kiM := matInverse.mem at R, 1, k with comm, fin1, kM, kUnit
+  obtain ⟨hR, kiScalar⟩ := tkL3ap.one.scalar_eq at R, matInverse(R, 1, k) with comm, kiM
+  have right := matInverse.mul_right at R, 1, k with comm, fin1, kM, kUnit
+  have right2 : matMul(R, 1, 1, 1, matScalar(R, 1, k((0, 0))),
+      matScalar(R, 1, matInverse(R, 1, k)((0, 0)))) = matOne(R, 1)
+    rw ← kiScalar
+    rw ← kScalar
+    exact right
+  rw (matScalar.mul_scalar at R, 1, k((0, 0)), matInverse(R, 1, k)((0, 0)) with comm, fin1, gR, hR) at right2
+  rw ← (matScalar.one at R, 1 with comm) at right2
+  have oneR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  have ghR : call2(Ring.mul(R), k((0, 0)), matInverse(R, 1, k)((0, 0))) ∈ Ring.carrier(R) by typecheck
+  have gh := tkL3ap.one.scalar_inj at R, call2(Ring.mul(R), k((0, 0)), matInverse(R, 1, k)((0, 0))),
+    Ring.one(R) with comm, ghR, oneR, right2
+  have hg : call2(Ring.mul(R), matInverse(R, 1, k)((0, 0)), k((0, 0))) = Ring.one(R)
+    rw ← gh
+    ring
+  have gUnit : k((0, 0)) ∈ ringUnits(R)
+    apply ringUnits.membership.backward
+    refine ⟨gR, gR, matInverse(R, 1, k)((0, 0)), hR, gh, hg⟩
+  refine ⟨k((0, 0)), gUnit, ?_, ?_⟩
+  . have entry : k((0, 0)) = call2(Ring.add(R), Ring.one(R), call2(Ring.mul(R), m, W((0, 0))))
+      have form := kForm
+      have same : k((0, 0)) = matAdd(R, 1, 1, matOne(R, 1), matSmul(R, 1, 1, m, W))((0, 0))
+        rw ← form
+      rw same
+      have smW := matSmul.mem_of at R, 1, 1, m, W with comm, mR, WM
+      rw (matAdd.entry at R, 1, 1, matOne(R, 1), matSmul(R, 1, 1, m, W), 0, 0 with comm, oneM, smW, zIn, zIn)
+      rw (matSmul.entry at R, 1, 1, m, W, 0, 0 with comm, mR, WM, zIn, zIn)
+      have eo := matOne.entry at R, 1, 0, 0 with comm, zIn, zIn
+      rw (eo.left with rfl)
+    have w00 := matrixSpace.entry_mem at R, 1, 1, W, 0, 0 with WM, zIn, zIn
+    have subR : Ring.sub(R, k((0, 0)), Ring.one(R)) ∈ Ring.carrier(R) by typecheck
+    refine ⟨mR, subR, W((0, 0)), w00, ?_⟩
+    rw entry
+    ring
+  . have sg := RingHom.map_mem at σ, R, R, k((0, 0)) with hom, gR
+    obtain ⟨mapEq, _⟩ := tkL3ap.one.map_scalar at R, σ, k((0, 0)) with comm, hom, gR
+    have keq := kEq
+    rw kScalar at keq
+    rw [mapEq, (matScalar.mul_scalar at R, 1, x, σ(k((0, 0))) with comm, fin1, xR, sg)] at keq
+    have prodR : call2(Ring.mul(R), x, σ(k((0, 0)))) ∈ Ring.carrier(R) by typecheck
+    exact tkL3ap.one.scalar_inj at R, call2(Ring.mul(R), x, σ(k((0, 0)))), k((0, 0))
+      with comm, prodR, gR, keq
+
+-- Section: Unitary Hilbert 90
+-- The hypotheses of UnitaryHilbert90.lean on (O, ⋆, τ): O profinite, ⋆ an
+-- involution, τ^p = 1 commuting with ⋆ and tame at level 0, and c
+-- τ-fixed with c − c⋆ a unit.
+predicate UnitaryDescentSetting (O star τ c : Set, p : Nat) :=
+  IsProfiniteRing(O) ∧ RingInvolution(star, O) ∧ IsTameAtLevel(O, τ, p, Ring.zero(O)) ∧
+  (∀ x ∈ Ring.carrier(O), τ(star(x)) = star(τ(x))) ∧ c ∈ Ring.carrier(O) ∧ τ(c) = c ∧
+  Ring.sub(O, c, star(c)) ∈ ringUnits(O)
+
+-- UnitaryHilbert90.lean, exists_fixed_orthonormal_frame: every invertible
+-- τ-fixed hermitian Y has a τ-fixed g = 1 + W(Y − 1) with gᴴ Y g = 1.
+theorem exists_fixed_orthonormal_frame (O star τ c n Y : Set, p : Nat)
+  requires setting : UnitaryDescentSetting(O, star, τ, c, p)
+  requires finite : Finite(n)
+  requires invertible : Y ∈ invertibleMatrices(O, n)
+  requires hermitian : conjTranspose(O, star, n, n, Y) = Y
+  requires fixed : matMap(O, n, n, τ, Y) = Y
+  shows ∃ g ∈ matrixSpace(O, n, n), ∃ W ∈ matrixSpace(O, n, n),
+    g = matAdd(O, n, n, matOne(O, n), matMul(O, n, n, n, W,
+      matAdd(O, n, n, Y, matNeg(O, n, n, matOne(O, n))))) ∧
+    matMap(O, n, n, τ, g) = g ∧
+    matMul(O, n, n, n, matMul(O, n, n, n, conjTranspose(O, star, n, n, g), Y), g) = matOne(O, n)
+proof
+  sorry
+
+section TkL3apConjugate
+variable (O star : Set)
+hypothesis involution : RingInvolution(star, O)
+
+-- (m A)ᴴ = m Aᴴ for m⋆ = m (helper).
+theorem tkL3ap.conjTranspose.smul_self (n m A : Set)
+  requires hm : m ∈ Ring.carrier(O)
+  requires selfAdjoint : star(m) = m
+  requires hA : A ∈ matrixSpace(O, n, n)
+  shows conjTranspose(O, star, n, n, matSmul(O, n, n, m, A)) =
+    matSmul(O, n, n, m, conjTranspose(O, star, n, n, A))
+proof
+  have inv := involution
+  obtain ⟨comm, starHom, _⟩ := inv
+  have smM := matSmul.mem_of at O, n, n, m, A with comm, hm, hA
+  have left := conjTranspose.mem_of at O, star, n, n, matSmul(O, n, n, m, A) with involution, smM
+  have aH := conjTranspose.mem_of at O, star, n, n, A with involution, hA
+  have right := matSmul.mem_of at O, n, n, m, conjTranspose(O, star, n, n, A) with comm, hm, aH
+  apply (matrixSpace.ext at O, n, n, conjTranspose(O, star, n, n, matSmul(O, n, n, m, A)),
+    matSmul(O, n, n, m, conjTranspose(O, star, n, n, A)) with comm, left, right).backward
+  intros i hi j hj
+  rw (conjTranspose.entry at O, star, n, n, matSmul(O, n, n, m, A), j, i with involution, smM, hj, hi)
+  rw (matSmul.entry at O, n, n, m, conjTranspose(O, star, n, n, A), i, j with comm, hm, aH, hi, hj)
+  rw (conjTranspose.entry at O, star, n, n, A, j, i with involution, hA, hj, hi)
+  rw (matSmul.entry at O, n, n, m, A, j, i with comm, hm, hA, hj, hi)
+  have aji := matrixSpace.entry_mem at O, n, n, A, j, i with hA, hj, hi
+  rw (RingHom.map_mul at star, O, O, m, A((j, i)) with starHom, hm, aji)
+  rw selfAdjoint
+
+-- τ(Aᴴ) = τ(A)ᴴ when τ commutes with ⋆ (helper).
+theorem tkL3ap.conjTranspose.map_comm (τ n A : Set)
+  requires hom : RingHom(τ, O, O)
+  requires commute : ∀ x ∈ Ring.carrier(O), τ(star(x)) = star(τ(x))
+  requires hA : A ∈ matrixSpace(O, n, n)
+  shows matMap(O, n, n, τ, conjTranspose(O, star, n, n, A)) =
+    conjTranspose(O, star, n, n, matMap(O, n, n, τ, A))
+proof
+  have inv := involution
+  obtain ⟨comm, starHom, _⟩ := inv
+  have aH := conjTranspose.mem_of at O, star, n, n, A with involution, hA
+  have tA := matMap.mem_of_hom at O, O, n, n, τ, A with comm, hom, hA
+  have left := matMap.mem_of_hom at O, O, n, n, τ, conjTranspose(O, star, n, n, A) with comm, hom, aH
+  have right := conjTranspose.mem_of at O, star, n, n, matMap(O, n, n, τ, A) with involution, tA
+  apply (matrixSpace.ext at O, n, n, matMap(O, n, n, τ, conjTranspose(O, star, n, n, A)),
+    conjTranspose(O, star, n, n, matMap(O, n, n, τ, A)) with comm, left, right).backward
+  intros i hi j hj
+  rw (matMap.entry at O, O, n, n, τ, conjTranspose(O, star, n, n, A), i, j with comm, hom, aH, hi, hj)
+  rw (conjTranspose.entry at O, star, n, n, A, j, i with involution, hA, hj, hi)
+  rw (conjTranspose.entry at O, star, n, n, matMap(O, n, n, τ, A), j, i with involution, tA, hj, hi)
+  rw (matMap.entry at O, O, n, n, τ, A, j, i with comm, hom, hA, hj, hi)
+  have aji := matrixSpace.entry_mem at O, n, n, A, j, i with hA, hj, hi
+  exact commute with A((j, i)), aji
+
+end TkL3apConjugate
+
+-- UnitaryHilbert90.lean, unitary_hilbert90_at_level: with m⋆ = m and τ
+-- tame at m, a unitary s = 1 + mY of twisted norm 1 is g τ(g)⁻¹ with g
+-- unitary and g = 1 + mW: s τ(g) = g.
+theorem unitary_hilbert90_at_level (O star τ c n m s Y : Set, p : Nat)
+  requires setting : UnitaryDescentSetting(O, star, τ, c, p)
+  requires finite : Finite(n)
+  requires selfAdjoint : star(m) = m
+  requires tame : IsTameAtLevel(O, τ, p, m)
+  requires unitary : s ∈ unitaryMatrices(O, star, n)
+  requires matrix : Y ∈ matrixSpace(O, n, n)
+  requires level : s = matAdd(O, n, n, matOne(O, n), matSmul(O, n, n, m, Y))
+  requires norm : csGRTwistedNorm(matMultiplication(O, n), matOne(O, n), matEntrywise(O, n, τ),
+    s, p) = matOne(O, n)
+  shows ∃ g ∈ unitaryMatrices(O, star, n), ∃ W ∈ matrixSpace(O, n, n),
+    matMul(O, n, n, n, s, matMap(O, n, n, τ, g)) = g ∧
+    g = matAdd(O, n, n, matOne(O, n), matSmul(O, n, n, m, W))
+proof
+  have st := setting
+  obtain ⟨profinite, involution, _, commute, _⟩ := st
+  have inv := involution
+  obtain ⟨comm, starHom, _⟩ := inv
+  have tm := tame
+  obtain ⟨_, τhom, mO, _⟩ := tm
+  obtain ⟨sM, sHs, _⟩ := unitaryMatrices.membership.forward with unitary
+  have sHM := conjTranspose.mem_of at O, star, n, n, s with involution, sM
+  obtain ⟨sDet, _⟩ := matInverse.eq_left_inverse at O, n, s, conjTranspose(O, star, n, n, s)
+    with comm, finite, sM, sHM, sHs
+  have sInv := invertibleMatrices.of_unit at O, n, s with comm, finite, sM, sDet
+  have rings : ArtinianRing(O) ∨ IsProfiniteRing(O)
+    right
+    exact profinite
+  obtain ⟨k, kInv, W, WM, kEq, kForm⟩ := hilbert90_gl at O, τ, m, n, s, Y, p
+    with rings, tame, finite, sInv, matrix, level, norm
+  obtain ⟨kM, kDet⟩ := invertibleMatrices.unit at O, n, k with comm, finite, kInv
+  have tM := matMap.mem_of_hom at O, O, n, n, τ, k with comm, τhom, kM
+  have kHM := conjTranspose.mem_of at O, star, n, n, k with involution, kM
+  have tHM := conjTranspose.mem_of at O, star, n, n, matMap(O, n, n, τ, k) with involution, tM
+  have HM := matMul.mem at O, n, n, n, conjTranspose(O, star, n, n, k), k with comm, finite, kHM, kM
+  have stM := matMul.mem at O, n, n, n, s, matMap(O, n, n, τ, k) with comm, finite, sM, tM
+  -- H = kᴴ k is τ-fixed
+  have eH : matMul(O, n, n, n, conjTranspose(O, star, n, n, matMul(O, n, n, n, s, matMap(O, n, n, τ, k))),
+      matMul(O, n, n, n, s, matMap(O, n, n, τ, k))) =
+      matMul(O, n, n, n, conjTranspose(O, star, n, n, k), k)
+    rw kEq
+  rw (conjTranspose.mul at O, star, n, n, n, s, matMap(O, n, n, τ, k) with involution, finite, sM, tM) at eH
+  rw (matMul.assoc at O, n, n, n, n, conjTranspose(O, star, n, n, matMap(O, n, n, τ, k)),
+    conjTranspose(O, star, n, n, s), matMul(O, n, n, n, s, matMap(O, n, n, τ, k))
+    with comm, finite, finite, tHM, sHM, stM) at eH
+  rw ← (matMul.assoc at O, n, n, n, n, conjTranspose(O, star, n, n, s), s, matMap(O, n, n, τ, k)
+    with comm, finite, finite, sHM, sM, tM) at eH
+  rw [sHs, (matMul.one_left at O, n, n, matMap(O, n, n, τ, k) with comm, finite, tM)] at eH
+  have Hfix : matMap(O, n, n, τ, matMul(O, n, n, n, conjTranspose(O, star, n, n, k), k)) =
+      matMul(O, n, n, n, conjTranspose(O, star, n, n, k), k)
+    rw (matMap.mul at O, O, n, n, n, τ, conjTranspose(O, star, n, n, k), k
+      with comm, comm, finite, τhom, kHM, kM)
+    rw (tkL3ap.conjTranspose.map_comm at O, star, τ, n, k with involution, τhom, commute, kM)
+    exact eH
+  -- H is invertible and hermitian
+  have kiM := matInverse.mem at O, n, k with comm, finite, kM, kDet
+  have kRight := matInverse.mul_right at O, n, k with comm, finite, kM, kDet
+  have kiHM := conjTranspose.mem_of at O, star, n, n, matInverse(O, n, k) with involution, kiM
+  have kHLeft : matMul(O, n, n, n, conjTranspose(O, star, n, n, matInverse(O, n, k)),
+      conjTranspose(O, star, n, n, k)) = matOne(O, n)
+    rw ← (conjTranspose.mul at O, star, n, n, n, k, matInverse(O, n, k) with involution, finite, kM, kiM)
+    rw kRight
+    exact conjTranspose.one at O, star, n with involution
+  obtain ⟨kHDet, _⟩ := matInverse.eq_left_inverse at O, n, conjTranspose(O, star, n, n, k),
+    conjTranspose(O, star, n, n, matInverse(O, n, k)) with comm, finite, kHM, kiHM, kHLeft
+  have kHInv := invertibleMatrices.of_unit at O, n, conjTranspose(O, star, n, n, k)
+    with comm, finite, kHM, kHDet
+  have HInv := invertibleMatrices.mul_mem at O, n, conjTranspose(O, star, n, n, k), k
+    with comm, finite, kHInv, kInv
+  have Hherm : conjTranspose(O, star, n, n, matMul(O, n, n, n, conjTranspose(O, star, n, n, k), k)) =
+      matMul(O, n, n, n, conjTranspose(O, star, n, n, k), k)
+    rw (conjTranspose.mul at O, star, n, n, n, conjTranspose(O, star, n, n, k), k
+      with involution, finite, kHM, kM)
+    rw (conjTranspose.involution at O, star, n, n, k with involution, kM)
+  obtain ⟨g, gM, V, VM, gForm, gFix, gFrame⟩ := exists_fixed_orthonormal_frame at O, star, τ, c, n,
+    matMul(O, n, n, n, conjTranspose(O, star, n, n, k), k), p
+    with setting, finite, HInv, Hherm, Hfix
+  have gHM := conjTranspose.mem_of at O, star, n, n, g with involution, gM
+  have GM := matMul.mem at O, n, n, n, k, g with comm, finite, kM, gM
+  have GHM := conjTranspose.mem_of at O, star, n, n, matMul(O, n, n, n, k, g) with involution, GM
+  -- G = k g is unitary
+  have GHG : matMul(O, n, n, n, conjTranspose(O, star, n, n, matMul(O, n, n, n, k, g)),
+      matMul(O, n, n, n, k, g)) = matOne(O, n)
+    rw (conjTranspose.mul at O, star, n, n, n, k, g with involution, finite, kM, gM)
+    have ghkh := matMul.mem at O, n, n, n, conjTranspose(O, star, n, n, g), conjTranspose(O, star, n, n, k)
+      with comm, finite, gHM, kHM
+    rw ← (matMul.assoc at O, n, n, n, n, matMul(O, n, n, n, conjTranspose(O, star, n, n, g),
+      conjTranspose(O, star, n, n, k)), k, g with comm, finite, finite, ghkh, kM, gM)
+    rw (matMul.assoc at O, n, n, n, n, conjTranspose(O, star, n, n, g), conjTranspose(O, star, n, n, k), k
+      with comm, finite, finite, gHM, kHM, kM)
+    exact gFrame
+  obtain ⟨GDet, GHeq⟩ := matInverse.eq_left_inverse at O, n, matMul(O, n, n, n, k, g),
+    conjTranspose(O, star, n, n, matMul(O, n, n, n, k, g)) with comm, finite, GM, GHM, GHG
+  have GGH := matInverse.mul_right at O, n, matMul(O, n, n, n, k, g) with comm, finite, GM, GDet
+  rw ← GHeq at GGH
+  have Gunit : matMul(O, n, n, n, k, g) ∈ unitaryMatrices(O, star, n)
+    apply unitaryMatrices.membership.backward
+    exact ⟨GM, GHG, GGH⟩
+  -- the form 1 + m W′
+  have WHM := conjTranspose.mem_of at O, star, n, n, W with involution, WM
+  have oneM := matOne.mem_of at O, n with comm
+  have UM := matMul.mem at O, n, n, n, conjTranspose(O, star, n, n, W), k with comm, finite, WHM, kM
+  have ZM := matAdd.mem at O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)
+    with comm, WM, UM
+  have VZM := matMul.mem at O, n, n, n, V, matAdd(O, n, n, W, matMul(O, n, n, n,
+    conjTranspose(O, star, n, n, W), k)) with comm, finite, VM, ZM
+  have XM := matMul.mem at O, n, n, n, k, matMul(O, n, n, n, V, matAdd(O, n, n, W, matMul(O, n, n, n,
+    conjTranspose(O, star, n, n, W), k))) with comm, finite, kM, VZM
+  have W2M := matAdd.mem at O, n, n, W, matMul(O, n, n, n, k, matMul(O, n, n, n, V, matAdd(O, n, n, W,
+    matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)))) with comm, WM, XM
+  have smWM := matSmul.mem_of at O, n, n, m, W with comm, mO, WM
+  have smWHM := matSmul.mem_of at O, n, n, m, conjTranspose(O, star, n, n, W) with comm, mO, WHM
+  have kHf : conjTranspose(O, star, n, n, k) =
+      matAdd(O, n, n, matOne(O, n), matSmul(O, n, n, m, conjTranspose(O, star, n, n, W)))
+    rw kForm
+    rw (conjTranspose.add at O, star, n, n, matOne(O, n), matSmul(O, n, n, m, W) with involution, oneM, smWM)
+    rw (conjTranspose.one at O, star, n with involution)
+    rw (tkL3ap.conjTranspose.smul_self at O, star, n, m, W with involution, mO, selfAdjoint, WM)
+  have Hf : matMul(O, n, n, n, conjTranspose(O, star, n, n, k), k) =
+      matAdd(O, n, n, k, matSmul(O, n, n, m, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)))
+    rw kHf
+    rw (matMul.add_left at O, n, n, n, matOne(O, n), matSmul(O, n, n, m, conjTranspose(O, star, n, n, W)), k
+      with comm, finite, oneM, smWHM, kM)
+    rw (matMul.one_left at O, n, n, k with comm, finite, kM)
+    rw (matMul.smul_left at O, n, n, n, m, conjTranspose(O, star, n, n, W), k with comm, finite, mO, WHM, kM)
+  obtain ⟨negOneM, negAt⟩ := matNeg.mem_at at O, n, n, matOne(O, n) with comm, oneM
+  have DM := matAdd.mem at O, n, n, matMul(O, n, n, n, conjTranspose(O, star, n, n, k), k),
+    matNeg(O, n, n, matOne(O, n)) with comm, HM, negOneM
+  have smZM := matSmul.mem_of at O, n, n, m, matAdd(O, n, n, W, matMul(O, n, n, n,
+    conjTranspose(O, star, n, n, W), k)) with comm, mO, ZM
+  have Df : matAdd(O, n, n, matMul(O, n, n, n, conjTranspose(O, star, n, n, k), k),
+      matNeg(O, n, n, matOne(O, n))) =
+      matSmul(O, n, n, m, matAdd(O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)))
+    apply (matrixSpace.ext at O, n, n, matAdd(O, n, n, matMul(O, n, n, n, conjTranspose(O, star, n, n, k), k),
+      matNeg(O, n, n, matOne(O, n))), matSmul(O, n, n, m, matAdd(O, n, n, W,
+        matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k))) with comm, DM, smZM).backward
+    intros i hi j hj
+    rw (matAdd.entry at O, n, n, matMul(O, n, n, n, conjTranspose(O, star, n, n, k), k),
+      matNeg(O, n, n, matOne(O, n)), i, j with comm, HM, negOneM, hi, hj)
+    rw (matSmul.entry at O, n, n, m, matAdd(O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)),
+      i, j with comm, mO, ZM, hi, hj)
+    rw (matAdd.entry at O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k), i, j
+      with comm, WM, UM, hi, hj)
+    have negVals : ∀ a ∈ n, ∀ b ∈ n, apply(Ring.neg(O), matOne(O, n)((a, b))) ∈ Ring.carrier(O)
+      intros a ha b hb
+      have e := matrixSpace.entry_mem at O, n, n, matOne(O, n), a, b with oneM, ha, hb
+      typecheck
+    rw (matNeg.graph_entry at O, n, n, matOne(O, n), i, j with negVals, hi, hj)
+    rw Hf
+    have kSM := matSmul.mem_of at O, n, n, m, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)
+      with comm, mO, UM
+    rw (matAdd.entry at O, n, n, k, matSmul(O, n, n, m, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)),
+      i, j with comm, kM, kSM, hi, hj)
+    rw (matSmul.entry at O, n, n, m, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k), i, j
+      with comm, mO, UM, hi, hj)
+    have kij : k((i, j)) = matAdd(O, n, n, matOne(O, n), matSmul(O, n, n, m, W))((i, j))
+      rw ← kForm
+    rw kij
+    rw (matAdd.entry at O, n, n, matOne(O, n), matSmul(O, n, n, m, W), i, j with comm, oneM, smWM, hi, hj)
+    rw (matSmul.entry at O, n, n, m, W, i, j with comm, mO, WM, hi, hj)
+    have o := matrixSpace.entry_mem at O, n, n, matOne(O, n), i, j with oneM, hi, hj
+    have w := matrixSpace.entry_mem at O, n, n, W, i, j with WM, hi, hj
+    have u := matrixSpace.entry_mem at O, n, n, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k), i, j
+      with UM, hi, hj
+    ring
+  refine ⟨matMul(O, n, n, n, k, g), Gunit, matAdd(O, n, n, W, matMul(O, n, n, n, k, matMul(O, n, n, n, V,
+    matAdd(O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k))))), W2M, ?_, ?_⟩
+  . rw (matMap.mul at O, O, n, n, n, τ, k, g with comm, comm, finite, τhom, kM, gM)
+    rw gFix
+    rw ← (matMul.assoc at O, n, n, n, n, s, matMap(O, n, n, τ, k), g with comm, finite, finite, sM, tM, gM)
+    rw kEq
+  . have gf : g = matAdd(O, n, n, matOne(O, n), matSmul(O, n, n, m, matMul(O, n, n, n, V,
+        matAdd(O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)))))
+      rw [gForm, Df]
+      rw (matMul.smul_right at O, n, n, n, m, V, matAdd(O, n, n, W, matMul(O, n, n, n,
+        conjTranspose(O, star, n, n, W), k)) with comm, finite, mO, VM, ZM)
+    have smVZM := matSmul.mem_of at O, n, n, m, matMul(O, n, n, n, V, matAdd(O, n, n, W, matMul(O, n, n, n,
+      conjTranspose(O, star, n, n, W), k))) with comm, mO, VZM
+    rw gf
+    rw (matMul.add_right at O, n, n, n, k, matOne(O, n), matSmul(O, n, n, m, matMul(O, n, n, n, V,
+      matAdd(O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)))) with comm, finite, kM, oneM, smVZM)
+    rw (matMul.one_right at O, n, n, k with comm, finite, kM)
+    rw (matMul.smul_right at O, n, n, n, m, k, matMul(O, n, n, n, V, matAdd(O, n, n, W, matMul(O, n, n, n,
+      conjTranspose(O, star, n, n, W), k))) with comm, finite, mO, kM, VZM)
+    have smXM := matSmul.mem_of at O, n, n, m, matMul(O, n, n, n, k, matMul(O, n, n, n, V, matAdd(O, n, n, W,
+      matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)))) with comm, mO, XM
+    have LM := matAdd.mem at O, n, n, k, matSmul(O, n, n, m, matMul(O, n, n, n, k, matMul(O, n, n, n, V,
+      matAdd(O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k))))) with comm, kM, smXM
+    have smW2M := matSmul.mem_of at O, n, n, m, matAdd(O, n, n, W, matMul(O, n, n, n, k, matMul(O, n, n, n, V,
+      matAdd(O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k))))) with comm, mO, W2M
+    have RM := matAdd.mem at O, n, n, matOne(O, n), matSmul(O, n, n, m, matAdd(O, n, n, W,
+      matMul(O, n, n, n, k, matMul(O, n, n, n, V, matAdd(O, n, n, W, matMul(O, n, n, n,
+        conjTranspose(O, star, n, n, W), k)))))) with comm, oneM, smW2M
+    apply (matrixSpace.ext at O, n, n, matAdd(O, n, n, k, matSmul(O, n, n, m, matMul(O, n, n, n, k,
+      matMul(O, n, n, n, V, matAdd(O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)))))),
+      matAdd(O, n, n, matOne(O, n), matSmul(O, n, n, m, matAdd(O, n, n, W, matMul(O, n, n, n, k,
+        matMul(O, n, n, n, V, matAdd(O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)))))))
+      with comm, LM, RM).backward
+    intros i hi j hj
+    rw (matAdd.entry at O, n, n, k, matSmul(O, n, n, m, matMul(O, n, n, n, k, matMul(O, n, n, n, V,
+      matAdd(O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k))))), i, j
+      with comm, kM, smXM, hi, hj)
+    rw (matAdd.entry at O, n, n, matOne(O, n), matSmul(O, n, n, m, matAdd(O, n, n, W, matMul(O, n, n, n, k,
+      matMul(O, n, n, n, V, matAdd(O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)))))), i, j
+      with comm, oneM, smW2M, hi, hj)
+    rw (matSmul.entry at O, n, n, m, matMul(O, n, n, n, k, matMul(O, n, n, n, V, matAdd(O, n, n, W,
+      matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)))), i, j with comm, mO, XM, hi, hj)
+    rw (matSmul.entry at O, n, n, m, matAdd(O, n, n, W, matMul(O, n, n, n, k, matMul(O, n, n, n, V,
+      matAdd(O, n, n, W, matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k))))), i, j
+      with comm, mO, W2M, hi, hj)
+    rw (matAdd.entry at O, n, n, W, matMul(O, n, n, n, k, matMul(O, n, n, n, V, matAdd(O, n, n, W,
+      matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)))), i, j with comm, WM, XM, hi, hj)
+    have kij : k((i, j)) = matAdd(O, n, n, matOne(O, n), matSmul(O, n, n, m, W))((i, j))
+      rw ← kForm
+    rw kij
+    rw (matAdd.entry at O, n, n, matOne(O, n), matSmul(O, n, n, m, W), i, j with comm, oneM, smWM, hi, hj)
+    rw (matSmul.entry at O, n, n, m, W, i, j with comm, mO, WM, hi, hj)
+    have o := matrixSpace.entry_mem at O, n, n, matOne(O, n), i, j with oneM, hi, hj
+    have w := matrixSpace.entry_mem at O, n, n, W, i, j with WM, hi, hj
+    have x := matrixSpace.entry_mem at O, n, n, matMul(O, n, n, n, k, matMul(O, n, n, n, V, matAdd(O, n, n, W,
+      matMul(O, n, n, n, conjTranspose(O, star, n, n, W), k)))), i, j with XM, hi, hj
+    ring
+
+end Hilbert90

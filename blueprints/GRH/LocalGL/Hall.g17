@@ -1,0 +1,2759 @@
+-- The parabolic-induction ring of class functions on square matrices over a
+-- field: the complex functions on similarity classes of square matrices of
+-- all sizes, their values at endomorphisms of finite-dimensional spaces,
+-- the induction product (F ∗ H)(g) = Σ_W F(g|W) H(g|V/W) over the g-stable
+-- subspaces W, the unit, the rank parts, the constant function 𝟙 and its
+-- inverse μ, block averages over block triangular endomorphisms,
+-- cuspidality, the rank-n inner product, the adjoint `skew`, the Brauer
+-- lift and the cuspidal function C_η = (β_η μ) ∗ 𝟙; the commutative ring
+-- laws, invertibility of 𝟙 over a finite field, the Mackey formula and
+-- Frobenius reciprocity.
+-- Source: grh-compact/src/Lib/LocalGL/Green/MackeyFormula.lean (SimClass,
+-- Hall, simClassOf, StableSubspace, endOnSub, endOnQuot, SimClass.dim,
+-- SimClass.charpoly, Hall.constOne, Hall.rankPart, Hall.evalGL,
+-- blockTriangularEnd, Hall.mul_simClassOf, simClassOf_eq_dualMap, the
+-- CommRing instance, Hall.mul_apply_eq_zero_of_dim_lt,
+-- Hall.isUnit_constOne, Hall.blockAverage, Hall.moebius, Hall.mulMu,
+-- Hall.IsCuspidal, Hall.rankInner, Hall.skew, Hall.brauerLift,
+-- Hall.greenCuspidal, Hall.blockAverage_mul,
+-- Hall.blockAverage_of_dim_eq_zero, Hall.charpoly_endOnSub_mul_endOnQuot),
+-- Lib/LocalGL/Green/InductionMean.lean (Hall.classInner_evalGL,
+-- Hall.rankInner_mul_eq_sum_skew). IsCentralProj.isChar is stated in
+-- GRH.LocalGL.GroupChars.
+-- Encoding. A field is a ring record K with Field(K). The source's
+-- SimClass k, pairs (n, g) with g an endomorphism of kⁿ up to conjugation,
+-- is replaced by its representatives: the pairs (n, A) of a natural n and
+-- an n × n matrix A (squareMatrixPairs); Hall k, the functions on classes,
+-- is the set hallFunctions(K) of complex functions on the pairs that are
+-- invariant under conjugation A ↦ PAP⁻¹. The value F(simClassOf g) at an
+-- endomorphism g of a finite-dimensional module V is hallAt(K, F, V, g),
+-- F at the matrix of g in a basis numbered by the dimension, which does
+-- not depend on the basis (hallAt.basis). The block triangular
+-- endomorphism (w, v) ↦ (bw, xw + av) lives on the product module W × V.
+-- Hall k as a commutative ring is the record hallRing(K). The inverse μ of
+-- 𝟙 (the source's Ring.inverse) is the unique μ with μ ∗ 𝟙 = 1, its
+-- existence and uniqueness over a finite field stated as
+-- hallMoebius.spec (in GRH.LocalGL.HallMoebius). An extension K → L (the source's [Algebra k K]) is a
+-- field extension record E with base K; the roots of a polynomial in L
+-- with multiplicity (aroots) are its root set with polyRootMultiplicity.
+-- Part of the GRH blueprint (layer 4, Lib/LocalGL, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.LocalGL.Hall
+import GRH.LocalGL.GroupChars
+import GRH.General.LinearAlgebra.InvariantCharpoly
+
+section Hall
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Similarity classes and class functions
+-- The pairs (n, A) of a natural n and an n × n matrix A over K.
+def squareMatrixFamily (K : Set) : Set := { {n} × matrixSpace(K, n, n) | n ∈ ℕ }
+
+def squareMatrixPairs (K : Set) : Set := ⋃(squareMatrixFamily(K))
+
+-- The conjugate PAP⁻¹.
+def matConj (K n P A : Set) : Set :=
+  matMul(K, n, n, n, matMul(K, n, n, n, P, A), matInverse(K, n, P))
+
+-- MackeyFormula.lean, Hall k: the complex functions on similarity classes,
+-- read as the conjugation-invariant functions on the pairs (n, A).
+predicate ConjInvariant (K F : Set) :=
+  ∀ n ∈ ℕ, ∀ A ∈ matrixSpace(K, n, n), ∀ P ∈ invertibleMatrices(K, n),
+    F((n, matConj(K, n, P, A))) = F((n, A))
+
+def hallFunctions (K : Set) : Set :=
+  { F ∈ functionSpace(squareMatrixPairs(K), complexCarrier) | ConjInvariant(K, F) }
+
+-- MackeyFormula.lean, simClassOf g: F at an endomorphism g of a
+-- finite-dimensional K-module V is F at the matrix of g in a basis of V
+-- numbered by its dimension (independent of the basis, hallAt.basis).
+def hallAtValues (K F V g : Set) : Set :=
+  { c ∈ complexCarrier | ∃ n ∈ ℕ, ∃ b, ModuleBasis(V, K, n, b) ∧
+    c = F((n, linearToMatrix(V, K, V, n, b, n, b, g))) }
+
+def hallAt (K F V g : Set) : Set := ⋃(hallAtValues(K, F, V, g))
+
+-- The characteristic polynomial of an endomorphism (MackeyFormula.lean,
+-- SimClass.charpoly and LinearMap.charpoly): that of its matrix in any
+-- basis numbered by the dimension.
+def endCharpolyValues (K V g : Set) : Set :=
+  { p ∈ uniPolys(K) | ∃ n ∈ ℕ, ∃ b, ModuleBasis(V, K, n, b) ∧
+    p = matCharpoly(K, n, linearToMatrix(V, K, V, n, b, n, b, g)) }
+
+def endCharpoly (K V g : Set) : Set := ⋃(endCharpolyValues(K, V, g))
+
+-- The endomorphism v ↦ Av of Kⁿ.
+def matEnd (K p : Set) : Set := mulVecMap(K, fst(p), fst(p), snd(p))
+
+def coordSpace (K n : Set) : Set := coordinateModule(K, n)
+
+-- Section: Stable subspaces
+-- MackeyFormula.lean, StableSubspace g: the g-stable subspaces of V.
+def stableSubspaces (K V g : Set) : Set :=
+  { W ∈ 𝒫(Module.carrier(V)) | SubmoduleOf(W, V, K) ∧ ∀ x ∈ W, g(x) ∈ W }
+
+-- StableSubspace.endOnSub W = g|W, an endomorphism of the submodule W.
+def subModuleOf (K V W : Set) : Set := submoduleModule(V, K, W)
+
+def endOnSub (W g : Set) : Set := { (x, g(x)) | x ∈ W }
+
+-- StableSubspace.endOnQuot W: the endomorphism [x] ↦ [g x] of V/W.
+def quotModuleOf (K V W : Set) : Set := quotientModule(V, K, W)
+
+def endOnQuot (V W g : Set) : Set :=
+  { (⟦x⟧[Module.carrier(V), submoduleRelation(V, W)],
+      ⟦g(x)⟧[Module.carrier(V), submoduleRelation(V, W)]) | x ∈ Module.carrier(V) }
+
+-- Section: The induction product and the ring
+-- The terms F(g|W) H(g|V/W) of the product at g.
+def inductionTerms (K F H V g : Set) : Set :=
+  { (W, ℂ[hallAt(K, F, subModuleOf(K, V, W), endOnSub(W, g)) *
+      hallAt(K, H, quotModuleOf(K, V, W), endOnQuot(V, W, g))]) |
+    W ∈ stableSubspaces(K, V, g) }
+
+def inductionSum (K F H V g : Set) : Set :=
+  csLGSum(stableSubspaces(K, V, g), inductionTerms(K, F, H, V, g))
+
+-- MackeyFormula.lean, the Mul instance: (F ∗ H)(n, A) = Σ_W F(A|W) H(A|Kⁿ/W).
+def hallMul (K F H : Set) : Set :=
+  { (p, inductionSum(K, F, H, coordSpace(K, fst(p)), matEnd(K, p))) |
+    p ∈ squareMatrixPairs(K) }
+
+-- Hall.constOne = 𝟙 and Hall.rankPart n F (F on classes of dimension n,
+-- zero elsewhere); the unit 1 = rankPart 0 𝟙.
+def constOne (K : Set) : Set := squareMatrixPairs(K) × {complexOne}
+
+def rankPartValue (n F p : Set) : Set :=
+  ⋃({ c ∈ complexCarrier | (fst(p) = n ∧ c = F(p)) ∨ (fst(p) ≠ n ∧ c = complexZero) })
+
+def rankPart (K n F : Set) : Set :=
+  { (p, rankPartValue(n, F, p)) | p ∈ squareMatrixPairs(K) }
+
+def hallOne (K : Set) : Set := rankPart(K, (0:N), constOne(K))
+
+-- The additive structure, pointwise.
+def hallAdd (K F H : Set) : Set := { (p, ℂ[F(p) + H(p)]) | p ∈ squareMatrixPairs(K) }
+def hallNeg (K F : Set) : Set := { (p, ℂ[-F(p)]) | p ∈ squareMatrixPairs(K) }
+def hallSub (K F H : Set) : Set := { (p, ℂ[F(p) - H(p)]) | p ∈ squareMatrixPairs(K) }
+def hallZero (K : Set) : Set := squareMatrixPairs(K) × {complexZero}
+def hallSmul (K a F : Set) : Set := { (p, ℂ[a * F(p)]) | p ∈ squareMatrixPairs(K) }
+
+def hallAddGraph (K : Set) : Set :=
+  { q ∈ (hallFunctions(K) × hallFunctions(K)) × hallFunctions(K) |
+    snd(q) = hallAdd(K, fst(fst(q)), snd(fst(q))) }
+
+def hallMulGraph (K : Set) : Set :=
+  { q ∈ (hallFunctions(K) × hallFunctions(K)) × hallFunctions(K) |
+    snd(q) = hallMul(K, fst(fst(q)), snd(fst(q))) }
+
+def hallNegGraph (K : Set) : Set :=
+  { q ∈ hallFunctions(K) × hallFunctions(K) | snd(q) = hallNeg(K, fst(q)) }
+
+-- MackeyFormula.lean, instance CommRing (Hall k).
+def hallRing (K : Set) : Set :=
+  Ring.mk(hallFunctions(K), hallAddGraph(K), hallZero(K), hallNegGraph(K),
+    hallMulGraph(K), hallOne(K))
+
+-- Hall.evalGL F: g ↦ F(g) on GLₙ(K).
+def evalGL (K n F : Set) : Set := { (g, F((n, g))) | g ∈ invertibleMatrices(K, n) }
+
+-- Section: Block averages, μ and cuspidality
+-- blockTriangularEnd a b x: (w, v) ↦ (bw, xw + av) on W × V, for a on V,
+-- b on W and x : W → V linear.
+def blockTriangularEnd (V a W b x : Set) : Set :=
+  { (u, (b(fst(u)), call2(Module.add(V), x(fst(u)), a(snd(u))))) |
+    u ∈ Module.carrier(W) × Module.carrier(V) }
+
+def blockTerms (K F V a W b : Set) : Set :=
+  { (x, hallAt(K, F, productModule(W, K, V), blockTriangularEnd(V, a, W, b, x))) |
+    x ∈ linearMaps(W, K, V) }
+
+-- Hall.blockAverage F a b: the mean of F over the block triangular
+-- endomorphisms with diagonal blocks a (on V) and b (on W).
+def blockAverageAt (K F V a W b : Set) : Set :=
+  finMean(linearMaps(W, K, V), blockTerms(K, F, V, a, W, b))
+
+def blockAverage (K F p q : Set) : Set :=
+  blockAverageAt(K, F, coordSpace(K, fst(p)), matEnd(K, p), coordSpace(K, fst(q)), matEnd(K, q))
+
+-- The class function b ↦ blockAverage F a b, for a fixed endomorphism a.
+def blockSlice (K F V a : Set) : Set :=
+  { (q, blockAverageAt(K, F, V, a, coordSpace(K, fst(q)), matEnd(K, q))) |
+    q ∈ squareMatrixPairs(K) }
+
+-- Hall.moebius: the inverse μ of 𝟙 for the induction product
+-- (hallMoebius.spec), and Hall.mulMu F = F · μ pointwise.
+def hallMoebiusCandidates (K : Set) : Set :=
+  { μ ∈ hallFunctions(K) | hallMul(K, μ, constOne(K)) = hallOne(K) }
+
+def hallMoebius (K : Set) : Set := ⋃(hallMoebiusCandidates(K))
+
+def mulMu (K F : Set) : Set := { (p, ℂ[F(p) * hallMoebius(K)(p)]) | p ∈ squareMatrixPairs(K) }
+
+-- Hall.IsCuspidal F: blockAverage F a b = 0 whenever both blocks have
+-- nonzero dimension.
+predicate IsCuspidal (K F : Set) :=
+  ∀ p ∈ squareMatrixPairs(K), ∀ q ∈ squareMatrixPairs(K),
+    fst(p) ≠ (0:N) → fst(q) ≠ (0:N) → blockAverage(K, F, p, q) = complexZero
+
+-- Hall.rankInner n F H: the mean over GLₙ(K) of conj F(g) · H(g).
+def rankInnerTerms (K n F H : Set) : Set :=
+  { (g, ℂ[complexConj(F((n, g))) * H((n, g))]) | g ∈ invertibleMatrices(K, n) }
+
+def rankInner (K n F H : Set) : Set := finMean(invertibleMatrices(K, n), rankInnerTerms(K, n, F, H))
+
+-- Hall.skew n F H: a ↦ rankInner n F (b ↦ blockAverage H a b).
+def skew (K n F H : Set) : Set :=
+  { (p, rankInner(K, n, F, blockSlice(K, H, coordSpace(K, fst(p)), matEnd(K, p)))) |
+    p ∈ squareMatrixPairs(K) }
+
+-- Section: The Brauer lift and the cuspidal function
+-- The roots in L of the characteristic polynomial of A, with multiplicity:
+-- the sum Σ_x mult(x) η(x) over its roots x in L (aroots K).
+def charpolyInExtension (E n A : Set) : Set :=
+  polyMap(Algebra.base(E), Algebra.ring(E), Algebra.map(E))(matCharpoly(Algebra.base(E), n, A))
+
+def brauerTerms (E η P : Set) : Set :=
+  { (x, ℂ[csLGNat(polyRootMultiplicity(Algebra.ring(E), P, x)) * η(x)]) |
+    x ∈ polyRootSet(Algebra.ring(E), P) }
+
+def rootSum (E η P : Set) : Set := csLGSum(polyRootSet(Algebra.ring(E), P), brauerTerms(E, η, P))
+
+-- Hall.brauerLift k η: the class function sending A to the sum of η over
+-- the roots in L of its characteristic polynomial, with multiplicity.
+def brauerLift (E η : Set) : Set :=
+  { (p, rootSum(E, η, charpolyInExtension(E, fst(p), snd(p)))) |
+    p ∈ squareMatrixPairs(Algebra.base(E)) }
+
+-- Hall.greenCuspidal k η = (β_η · μ) ∗ 𝟙.
+def greenCuspidal (E η : Set) : Set :=
+  hallMul(Algebra.base(E), mulMu(Algebra.base(E), brauerLift(E, η)),
+    constOne(Algebra.base(E)))
+
+-- Helpers (p2aa): pairs (n, A) are in squareMatrixPairs, evalGL,
+-- rankPart, classInnerTerms and rankInnerTerms applied, and conjugation
+-- in GLₙ(K) is matConj.
+theorem p2aa.squarePairs_cover (K n : Set)
+  requires natural : n ∈ ℕ
+  shows ∀ A ∈ matrixSpace(K, n, n), (n, A) ∈ squareMatrixPairs(K)
+proof
+  intros A hA
+  unfold squareMatrixPairs
+  apply union.membership.backward
+  refine ⟨{n} × matrixSpace(K, n, n), ?_, ?_⟩
+  . simp [squareMatrixFamily]
+  . exact product.pair with (singleton.self at n), hA
+
+theorem p2aa.evalGL_apply (K n F g : Set)
+  requires hg : g ∈ invertibleMatrices(K, n)
+  shows evalGL(K, n, F)(g) = F((n, g))
+proof
+  have shape : ∀ p ∈ evalGL(K, n, F), ∃ a ∈ invertibleMatrices(K, n), ∃ b, p = (a, b) by
+    intros p hp
+    simp [evalGL] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, F((n, k)), rfl⟩
+  have total : ∀ a ∈ invertibleMatrices(K, n), ∃ b, (a, b) ∈ evalGL(K, n, F) by
+    intros a aIn
+    refine ⟨F((n, a)), ?_⟩
+    simp [evalGL]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ evalGL(K, n, F) → (a, c) ∈ evalGL(K, n, F) → b = c by
+    intros a b c ab ac
+    simp [evalGL] at ab
+    simp [evalGL] at ac
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨k2, _, acEq⟩ := ac
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨k2a, k2c⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (g, F((n, g))) ∈ evalGL(K, n, F) by
+    simp [evalGL]
+  exact p2aa.graph_apply with shape, total, functional, hg, mapped
+
+theorem p2aa.classInnerTerms_apply (A f h g : Set)
+  requires hg : g ∈ A
+  shows classInnerTerms(A, f, h)(g) = ℂ[complexConj(f(g)) * h(g)]
+proof
+  have shape : ∀ p ∈ classInnerTerms(A, f, h), ∃ a ∈ A, ∃ b, p = (a, b) by
+    intros p hp
+    simp [classInnerTerms] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, ℂ[complexConj(f(k)) * h(k)], rfl⟩
+  have total : ∀ a ∈ A, ∃ b, (a, b) ∈ classInnerTerms(A, f, h) by
+    intros a aIn
+    refine ⟨ℂ[complexConj(f(a)) * h(a)], ?_⟩
+    simp [classInnerTerms]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ classInnerTerms(A, f, h) → (a, c) ∈ classInnerTerms(A, f, h) → b = c by
+    intros a b c ab ac
+    simp [classInnerTerms] at ab
+    simp [classInnerTerms] at ac
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨k2, _, acEq⟩ := ac
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨k2a, k2c⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (g, ℂ[complexConj(f(g)) * h(g)]) ∈ classInnerTerms(A, f, h) by
+    simp [classInnerTerms]
+  exact p2aa.graph_apply with shape, total, functional, hg, mapped
+
+theorem p2aa.rankInnerTerms_apply (K n F H g : Set)
+  requires hg : g ∈ invertibleMatrices(K, n)
+  shows rankInnerTerms(K, n, F, H)(g) = ℂ[complexConj(F((n, g))) * H((n, g))]
+proof
+  have shape : ∀ p ∈ rankInnerTerms(K, n, F, H), ∃ a ∈ invertibleMatrices(K, n), ∃ b, p = (a, b) by
+    intros p hp
+    simp [rankInnerTerms] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact ⟨k, kIn, ℂ[complexConj(F((n, k))) * H((n, k))], rfl⟩
+  have total : ∀ a ∈ invertibleMatrices(K, n), ∃ b, (a, b) ∈ rankInnerTerms(K, n, F, H) by
+    intros a aIn
+    refine ⟨ℂ[complexConj(F((n, a))) * H((n, a))], ?_⟩
+    simp [rankInnerTerms]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ rankInnerTerms(K, n, F, H) → (a, c) ∈ rankInnerTerms(K, n, F, H) → b = c by
+    intros a b c ab ac
+    simp [rankInnerTerms] at ab
+    simp [rankInnerTerms] at ac
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨k2, _, acEq⟩ := ac
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨k2a, k2c⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (g, ℂ[complexConj(F((n, g))) * H((n, g))]) ∈ rankInnerTerms(K, n, F, H) by
+    simp [rankInnerTerms]
+  exact p2aa.graph_apply with shape, total, functional, hg, mapped
+
+theorem p2aa.rankPart_apply (K n F p : Set)
+  requires hp : p ∈ squareMatrixPairs(K)
+  shows rankPart(K, n, F)(p) = rankPartValue(n, F, p)
+proof
+  have shape : ∀ q ∈ rankPart(K, n, F), ∃ a ∈ squareMatrixPairs(K), ∃ b, q = (a, b) by
+    intros q hq
+    simp [rankPart] at hq
+    obtain ⟨k, kIn, eq⟩ := hq
+    rw ← eq
+    exact ⟨k, kIn, rankPartValue(n, F, k), rfl⟩
+  have total : ∀ a ∈ squareMatrixPairs(K), ∃ b, (a, b) ∈ rankPart(K, n, F) by
+    intros a aIn
+    refine ⟨rankPartValue(n, F, a), ?_⟩
+    simp [rankPart]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ rankPart(K, n, F) → (a, c) ∈ rankPart(K, n, F) → b = c by
+    intros a b c ab ac
+    simp [rankPart] at ab
+    simp [rankPart] at ac
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨k2, _, acEq⟩ := ac
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨k2a, k2c⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (p, rankPartValue(n, F, p)) ∈ rankPart(K, n, F) by
+    simp [rankPart]
+  exact p2aa.graph_apply with shape, total, functional, hp, mapped
+
+theorem p2aa.generalLinear_conj (K n x g : Set)
+  requires comm : CommRing(K)
+  requires finiteN : Finite(n)
+  requires hx : x ∈ invertibleMatrices(K, n)
+  requires hg : g ∈ invertibleMatrices(K, n)
+  shows Group.mul(generalLinearGroup(K, n))(Group.mul(generalLinearGroup(K, n))(x, g),
+      Group.inv(generalLinearGroup(K, n))(x)) = matConj(K, n, x, g)
+proof
+  have xg := invertibleMatrices.mul_mem at K, n, x, g with comm, finiteN, hx, hg
+  have inverses : ∀ A ∈ invertibleMatrices(K, n), matInverse(K, n, A) ∈ invertibleMatrices(K, n)
+    intros A hA
+    exact invertibleMatrices.inverse_mem at K, n, A with comm, finiteN, hA
+  have xi := inverses with x, hx
+  have invEq : Group.inv(generalLinearGroup(K, n)) = matInverseMap(K, n)
+    simp [generalLinearGroup, Group.mk.inv]
+  have iv := matInverseMap.graph_apply at K, n, x with inverses, hx
+  rw [invEq, iv, (generalLinearGroup.mul at K, n, x, g with comm, finiteN, hx, hg), (generalLinearGroup.mul at K, n, matMul(K, n, n, n, x, g), matInverse(K, n, x) with comm, finiteN, xg, xi)]
+  unfold matConj
+  rfl
+
+-- Section: Values at endomorphisms
+-- simClassOf_out and simClassOf_eq_iff: hallAt does not depend on the
+-- basis, and is F itself at the coordinate endomorphism of a matrix.
+theorem hallAt.basis (K F V g n b : Set)
+  requires field : Field(K)
+  requires hF : F ∈ hallFunctions(K)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires natural : n ∈ ℕ
+  requires basis : ModuleBasis(V, K, n, b)
+  shows hallAt(K, F, V, g) = F((n, linearToMatrix(V, K, V, n, b, n, b, g)))
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  obtain ⟨_, linear⟩ := linearMaps.membership.forward with hg
+  have basis0 := basis
+  obtain ⟨_, spans⟩ := basis0
+  obtain ⟨module, _, _⟩ := spans
+  have nNat := nat.omega.backward with natural
+  have finiteN := Finite.natural at n
+  obtain ⟨fF, invariant⟩ := hallFunctions.membership.forward with hF
+  have fn := functionSpace.mem_iff.forward with fF
+  have Mb := linearToMatrix.mem at K, V, V, n, b, n, b, g with comm, finiteN, finiteN, basis, basis, linear
+  have pairIn := (p2aa.squarePairs_cover at K, n with natural) with linearToMatrix(V, K, V, n, b, n, b, g), Mb
+  have valueIn := FunctionBetween.apply_closed with fn, pairIn
+  unfold hallAt
+  apply p2aa.union_of_unique
+  . apply hallAtValues.membership.backward
+    exact ⟨valueIn, n, natural, b, basis, rfl⟩
+  . intros v hv
+    obtain ⟨_, n2, hn2, b2, basis2, vEq⟩ := hallAtValues.membership.forward with hv
+    have n2Nat := nat.omega.backward with hn2
+    have rank1 : HasRank(V, K, n)
+      unfold HasRank
+      exact ⟨b, basis⟩
+    have rank2 : HasRank(V, K, n2)
+      unfold HasRank
+      exact ⟨b2, basis2⟩
+    have same := HasRank.unique at K, V, n2, n with comm, nontrivial, module, rank2, rank1
+    rw same at basis2
+    rw [vEq, same]
+    have idLin := LinearMap.identity at V, K with module
+    have P := linearToMatrix.mem at K, V, V, n, b, n, b2, identity(Module.carrier(V)) with comm, finiteN, finiteN, basis, basis2, idLin
+    have Q := linearToMatrix.mem at K, V, V, n, b2, n, b, identity(Module.carrier(V)) with comm, finiteN, finiteN, basis2, basis, idLin
+    have Mb2 := linearToMatrix.mem at K, V, V, n, b2, n, b2, g with comm, finiteN, finiteN, basis2, basis2, linear
+    have idFn := LinearMap.function_of with idLin
+    have idId := compose.identity_left at identity(Module.carrier(V)), Module.carrier(V), Module.carrier(V) with idFn
+    have PQ := linearToMatrix.compose at K, V, V, V, n, b2, n, b, n, b2, identity(Module.carrier(V)), identity(Module.carrier(V)) with comm, finiteN, finiteN, finiteN, basis2, basis, basis2, idLin, idLin
+    have QP := linearToMatrix.compose at K, V, V, V, n, b, n, b2, n, b, identity(Module.carrier(V)), identity(Module.carrier(V)) with comm, finiteN, finiteN, finiteN, basis, basis2, basis, idLin, idLin
+    rw [idId, (linearToMatrix.identity at K, V, n, b2 with comm, finiteN, basis2)] at PQ
+    rw [idId, (linearToMatrix.identity at K, V, n, b with comm, finiteN, basis)] at QP
+    have pInv : linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V))) ∈ invertibleMatrices(K, n)
+      unfold invertibleMatrices
+      refine ⟨P, ?_⟩
+      unfold InvertibleMatrix
+      have pq : matMul(K, n, n, n, linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V))), linearToMatrix(V, K, V, n, b2, n, b, identity(Module.carrier(V)))) = matOne(K, n)
+        rw ← PQ
+      have qp : matMul(K, n, n, n, linearToMatrix(V, K, V, n, b2, n, b, identity(Module.carrier(V))), linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V)))) = matOne(K, n)
+        rw ← QP
+      exact ⟨P, linearToMatrix(V, K, V, n, b2, n, b, identity(Module.carrier(V))), Q, pq, qp⟩
+    obtain ⟨_, unitP⟩ := (invertibleMatrices.mem_iff at K, n, linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V))) with comm, finiteN).forward with pInv
+    have PiM := invertibleMatrices.inverse_mem at K, n, linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V))) with comm, finiteN, pInv
+    have sub := invertibleMatrices.subset at K, n with comm, finiteN
+    have Pi := sub with matInverse(K, n, linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V)))), PiM
+    have left := matInverse.left_identity at K, n, linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V))) with comm, finiteN, P, unitP
+    have a1 := matMul.assoc at K, n, n, n, n, matInverse(K, n, linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V)))), linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V))), linearToMatrix(V, K, V, n, b2, n, b, identity(Module.carrier(V))) with comm, finiteN, finiteN, Pi, P, Q
+    have o1 := matMul.one_left at K, n, n, linearToMatrix(V, K, V, n, b2, n, b, identity(Module.carrier(V))) with comm, finiteN, Q
+    have o2 := matMul.one_right at K, n, n, matInverse(K, n, linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V)))) with comm, finiteN, Pi
+    have invEq : matInverse(K, n, linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V)))) = linearToMatrix(V, K, V, n, b2, n, b, identity(Module.carrier(V)))
+      rw [← o2, PQ, ← a1, left, o1]
+    have change := linearToMatrix.change_of_basis at K, V, n, b, n, b2, g with comm, finiteN, finiteN, basis, basis2, linear
+    have a2 := matMul.assoc at K, n, n, n, n, linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V))), linearToMatrix(V, K, V, n, b, n, b, g), linearToMatrix(V, K, V, n, b2, n, b, identity(Module.carrier(V))) with comm, finiteN, finiteN, P, Mb, Q
+    have conjEq : matConj(K, n, linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V))), linearToMatrix(V, K, V, n, b, n, b, g)) = linearToMatrix(V, K, V, n, b2, n, b2, g)
+      unfold matConj
+      rw [invEq, a2, change]
+    have inv := invariant with n, natural, linearToMatrix(V, K, V, n, b, n, b, g), Mb, linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V))), pInv
+    rw conjEq at inv
+    exact inv
+
+theorem hallAt.matrix (K F p : Set)
+  requires field : Field(K)
+  requires hF : F ∈ hallFunctions(K)
+  requires hp : p ∈ squareMatrixPairs(K)
+  shows hallAt(K, F, coordSpace(K, fst(p)), matEnd(K, p)) = F(p)
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  unfold squareMatrixPairs at hp
+  obtain ⟨S, hS, pS⟩ := union.membership.forward with hp
+  simp [squareMatrixFamily] at hS
+  obtain ⟨n, natural, sEq⟩ := hS
+  rw ← sEq at pS
+  obtain ⟨_, m, hm, A, hA, pEq⟩ := product.membership.forward with pS
+  have mn := singleton.membership.forward with hm
+  rw mn at pEq
+  have nNat := nat.omega.backward with natural
+  have finiteN := Finite.natural at n
+  have basis := standardBasis.basis at K, n with comm, finiteN
+  have linear := mulVecMap.linear at K, n, n, A with comm, finiteN, hA
+  have fnA := LinearMap.function_of with linear
+  have inMaps : mulVecMap(K, n, n, A) ∈ linearMaps(coordinateModule(K, n), K, coordinateModule(K, n))
+    apply linearMaps.membership.backward
+    exact ⟨(functionSpace.mem_iff.backward with fnA), linear⟩
+  have std := linearToMatrix.standard at K, n, n, A with comm, finiteN, finiteN, hA
+  have value := hallAt.basis at K, F, coordinateModule(K, n), mulVecMap(K, n, n, A), n, standardBasis(K, n) with field, hF, inMaps, natural, basis
+  rw std at value
+  rw pEq
+  unfold coordSpace
+  unfold matEnd
+  rw [fst.pair, snd.pair]
+  exact value
+
+-- simClassOf_eq_of_equiv: intertwined endomorphisms have the same values.
+theorem hallAt.equiv (K F V g V2 g2 e : Set)
+  requires field : Field(K)
+  requires finite : FiniteDimensional(V, K)
+  requires hF : F ∈ hallFunctions(K)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires hg2 : g2 ∈ linearMaps(V2, K, V2)
+  requires he : LinearEquiv(e, V, K, V2)
+  requires intertwines : ∀ x ∈ Module.carrier(V), e(g(x)) = g2(e(x))
+  shows hallAt(K, F, V, g) = hallAt(K, F, V2, g2)
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  obtain ⟨_, linG⟩ := linearMaps.membership.forward with hg
+  obtain ⟨_, linG2⟩ := linearMaps.membership.forward with hg2
+  have he0 := he
+  obtain ⟨linE, _⟩ := he0
+  have moduleV := LinearMap.source_module with linE
+  have moduleV2 := LinearMap.target_module with linE
+  have free := FiniteDimensional.finite_free at K, V with field, moduleV, finite
+  obtain ⟨b, basis⟩ := finrank.basis_exists at K, V with comm, nontrivial, moduleV, free
+  have hn := FiniteDimensional.finrank_member at K, V with field, moduleV, finite
+  have nNat := nat.omega.backward with hn
+  have finiteN := Finite.natural at finrank(V, K)
+  have basis2 := ModuleBasis.map at K, V, V2, e, finrank(V, K), b with comm, moduleV, he, basis
+  have h1 := hallAt.basis at K, F, V, g, finrank(V, K), b with field, hF, hg, hn, basis
+  have h2 := hallAt.basis at K, F, V2, g2, finrank(V, K), compose(e, b, finrank(V, K), Module.carrier(V), Module.carrier(V2)) with field, hF, hg2, hn, basis2
+  have M1 := linearToMatrix.mem at K, V, V, finrank(V, K), b, finrank(V, K), b, g with comm, finiteN, finiteN, basis, basis, linG
+  have M2 := linearToMatrix.mem at K, V2, V2, finrank(V, K), compose(e, b, finrank(V, K), Module.carrier(V), Module.carrier(V2)), finrank(V, K), compose(e, b, finrank(V, K), Module.carrier(V), Module.carrier(V2)), g2 with comm, finiteN, finiteN, basis2, basis2, linG2
+  have vals1 := linearToMatrix.values_of at K, V, V, finrank(V, K), b, finrank(V, K), b, g with comm, finiteN, basis, basis, linG
+  have vals2 := linearToMatrix.values_of at K, V2, V2, finrank(V, K), compose(e, b, finrank(V, K), Module.carrier(V), Module.carrier(V2)), finrank(V, K), compose(e, b, finrank(V, K), Module.carrier(V), Module.carrier(V2)), g2 with comm, finiteN, basis2, basis2, linG2
+  have basis0 := basis
+  obtain ⟨_, spans⟩ := basis0
+  obtain ⟨_, bFn, _⟩ := spans
+  have eFn := LinearMap.function_of with linE
+  have gFn := LinearMap.function_of with linG
+  have same : linearToMatrix(V2, K, V2, finrank(V, K), compose(e, b, finrank(V, K), Module.carrier(V), Module.carrier(V2)), finrank(V, K), compose(e, b, finrank(V, K), Module.carrier(V), Module.carrier(V2)), g2) = linearToMatrix(V, K, V, finrank(V, K), b, finrank(V, K), b, g)
+    apply (matrixSpace.ext at K, finrank(V, K), finrank(V, K), linearToMatrix(V2, K, V2, finrank(V, K), compose(e, b, finrank(V, K), Module.carrier(V), Module.carrier(V2)), finrank(V, K), compose(e, b, finrank(V, K), Module.carrier(V), Module.carrier(V2)), g2), linearToMatrix(V, K, V, finrank(V, K), b, finrank(V, K), b, g) with comm, M2, M1).backward
+    intros j hj i hi
+    have bi := FunctionBetween.apply_closed with bFn, hi
+    have gbi := FunctionBetween.apply_closed with gFn, bi
+    have cSel := basisCoordinates.selected at V, K, finrank(V, K), b, g(b(i)) with basis, finiteN, gbi
+    obtain ⟨cIn, cEq⟩ := cSel
+    have cFn := functionSpace.mem_iff.forward with cIn
+    have mapped := LinearMap.map_combination at K, V, V2, e, finrank(V, K), basisCoordinates(V, K, finrank(V, K), b, g(b(i))), b with ringK, moduleV, moduleV2, linE, finiteN, cFn, bFn
+    rw ← cEq at mapped
+    have coords := basisCoordinates.of_combination at K, V2, finrank(V, K), compose(e, b, finrank(V, K), Module.carrier(V), Module.carrier(V2)), basisCoordinates(V, K, finrank(V, K), b, g(b(i))) with comm, moduleV2, basis2, finiteN, cFn
+    have ebi := compose.apply at e, b, finrank(V, K), Module.carrier(V), Module.carrier(V2), i with bFn, eFn, hi
+    have inter := intertwines with b(i), bi
+    rw [(linearToMatrix.graph_entry at V2, K, V2, finrank(V, K), compose(e, b, finrank(V, K), Module.carrier(V), Module.carrier(V2)), finrank(V, K), compose(e, b, finrank(V, K), Module.carrier(V), Module.carrier(V2)), g2, j, i with vals2, hj, hi), (linearToMatrix.graph_entry at V, K, V, finrank(V, K), b, finrank(V, K), b, g, j, i with vals1, hj, hi), ebi, ← inter, mapped, coords]
+  rw [h1, h2, same]
+
+-- endCharpoly does not depend on the basis.
+theorem endCharpoly.basis (K V g n b : Set)
+  requires field : Field(K)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires natural : n ∈ ℕ
+  requires basis : ModuleBasis(V, K, n, b)
+  shows endCharpoly(K, V, g) = matCharpoly(K, n, linearToMatrix(V, K, V, n, b, n, b, g))
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  obtain ⟨_, linear⟩ := linearMaps.membership.forward with hg
+  have basis0 := basis
+  obtain ⟨_, spans⟩ := basis0
+  obtain ⟨module, _, _⟩ := spans
+  have nNat := nat.omega.backward with natural
+  have finiteN := Finite.natural at n
+  have Mb := linearToMatrix.mem at K, V, V, n, b, n, b, g with comm, finiteN, finiteN, basis, basis,
+    linear
+  have cIn := matCharpoly.mem at K, n, linearToMatrix(V, K, V, n, b, n, b, g) with comm, finiteN, Mb
+  unfold endCharpoly
+  apply p2aa.union_of_unique
+  . apply endCharpolyValues.membership.backward
+    have cU : matCharpoly(K, n, linearToMatrix(V, K, V, n, b, n, b, g)) ∈ uniPolys(K)
+      unfold uniPolys
+      exact cIn
+    exact ⟨cU, n, natural, b, basis, rfl⟩
+  . intros v hv
+    obtain ⟨_, n2, hn2, b2, basis2, vEq⟩ := endCharpolyValues.membership.forward with hv
+    have n2Nat := nat.omega.backward with hn2
+    have rank1 : HasRank(V, K, n)
+      unfold HasRank
+      exact ⟨b, basis⟩
+    have rank2 : HasRank(V, K, n2)
+      unfold HasRank
+      exact ⟨b2, basis2⟩
+    have same := HasRank.unique at K, V, n2, n with comm, nontrivial, module, rank2, rank1
+    rw same at basis2
+    rw [vEq, same]
+    have idLin := LinearMap.identity at V, K with module
+    have P := linearToMatrix.mem at K, V, V, n, b, n, b2, identity(Module.carrier(V)) with comm,
+      finiteN, finiteN, basis, basis2, idLin
+    have Q := linearToMatrix.mem at K, V, V, n, b2, n, b, identity(Module.carrier(V)) with comm,
+      finiteN, finiteN, basis2, basis, idLin
+    have idFn := LinearMap.function_of with idLin
+    have idId := compose.identity_left at identity(Module.carrier(V)), Module.carrier(V),
+      Module.carrier(V) with idFn
+    have PQ := linearToMatrix.compose at K, V, V, V, n, b2, n, b, n, b2, identity(Module.carrier(V)),
+      identity(Module.carrier(V)) with comm, finiteN, finiteN, finiteN, basis2, basis, basis2, idLin,
+      idLin
+    have QP := linearToMatrix.compose at K, V, V, V, n, b, n, b2, n, b, identity(Module.carrier(V)),
+      identity(Module.carrier(V)) with comm, finiteN, finiteN, finiteN, basis, basis2, basis, idLin,
+      idLin
+    rw [idId, (linearToMatrix.identity at K, V, n, b2 with comm, finiteN, basis2)] at PQ
+    rw [idId, (linearToMatrix.identity at K, V, n, b with comm, finiteN, basis)] at QP
+    have pq : matMul(K, n, n, n, linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V))),
+        linearToMatrix(V, K, V, n, b2, n, b, identity(Module.carrier(V)))) = matOne(K, n)
+      rw ← PQ
+    have qp : matMul(K, n, n, n, linearToMatrix(V, K, V, n, b2, n, b, identity(Module.carrier(V))),
+        linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V)))) = matOne(K, n)
+      rw ← QP
+    have qInv : InvertibleMatrix(K, n, linearToMatrix(V, K, V, n, b2, n, b,
+        identity(Module.carrier(V))))
+      unfold InvertibleMatrix
+      exact ⟨Q, linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V))), P, qp, pq⟩
+    obtain ⟨_, pIsInv⟩ := matInverse.eq_left_inverse at K, n, linearToMatrix(V, K, V, n, b2, n, b,
+      identity(Module.carrier(V))), linearToMatrix(V, K, V, n, b, n, b2, identity(Module.carrier(V)))
+      with comm, finiteN, Q, P, pq
+    have change := linearToMatrix.change_of_basis at K, V, n, b, n, b2, g with comm, finiteN,
+      finiteN, basis, basis2, linear
+    have sim := matCharpoly.similar at K, n, linearToMatrix(V, K, V, n, b, n, b, g),
+      linearToMatrix(V, K, V, n, b2, n, b, identity(Module.carrier(V))) with comm, finiteN, Mb, qInv
+    rw ← pIsInv at sim
+    rw change at sim
+    exact sim
+
+-- simClassOf_eq_dualMap: a matrix is similar to its transpose, so every
+-- class function takes the same value at A and Aᵀ.
+theorem hallFunctions.transpose (K F n A : Set)
+  requires field : Field(K)
+  requires hF : F ∈ hallFunctions(K)
+  requires natural : n ∈ ℕ
+  requires hA : A ∈ matrixSpace(K, n, n)
+  shows F((n, matTranspose(K, n, n, A))) = F((n, A))
+proof
+  sorry
+
+-- Helpers (p2ad): g|W and the stable subspaces.
+-- A stable W is a submodule, and g|W(x) = g(x) for x ∈ W.
+theorem p2ad.endOnSub.apply (K V W g x : Set)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires hW : W ∈ stableSubspaces(K, V, g)
+  requires hx : x ∈ W
+  shows endOnSub(W, g)(x) = g(x) ∧ FunctionBetween(endOnSub(W, g), W, W)
+proof
+  obtain ⟨_, sub, stable⟩ := stableSubspaces.membership.forward with hW
+  have fn : endOnSub(W, g) : W → W
+    apply tkJ.fin_graph_function
+    . intros u hu
+      simp [endOnSub] at hu
+      obtain ⟨y, yIn, eq⟩ := hu
+      rw ← eq
+      exact product.pair with yIn, (stable with y, yIn)
+    . intros a b c ab ac
+      simp [endOnSub] at ab
+      simp [endOnSub] at ac
+      obtain ⟨k, _, e1⟩ := ab
+      obtain ⟨k2, _, e2⟩ := ac
+      obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+      obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+      cc
+    . intros a ha
+      refine ⟨g(a), (stable with a, ha), ?_⟩
+      simp [endOnSub]
+  refine ⟨?_, fn⟩
+  have rel : relates(endOnSub(W, g), x, g(x))
+    unfold relates
+    simp [endOnSub]
+  exact FunctionBetween.apply_value with fn, hx, rel
+
+-- endOnSub_linear: g|W is a linear endomorphism of W.
+theorem p2ad.endOnSub.linear (K V W g : Set)
+  requires ring : Ring(K)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires hW : W ∈ stableSubspaces(K, V, g)
+  shows LinearMap(endOnSub(W, g), subModuleOf(K, V, W), K, subModuleOf(K, V, W))
+proof
+  obtain ⟨_, sub, stable⟩ := stableSubspaces.membership.forward with hW
+  have lin := linearMaps.linear with hg
+  have lin0 := lin
+  obtain ⟨moduleV, _, gFn, gAdd, gSmul⟩ := lin0
+  have subModule := submoduleModule.module_of at K, V, W with ring, moduleV, sub
+  have carrierEq := submoduleModule.carrier_eq at V, K, W
+  have sub0 := sub
+  obtain ⟨_, subset, _, addIn, smulIn⟩ := sub0
+  obtain ⟨_, fn⟩ := p2ad.endOnSub.apply at K, V, W, g, Module.zero(V) with hg, hW,
+    (SubmoduleOf.zero_mem at K, V, W with ring, moduleV, sub)
+  unfold subModuleOf
+  unfold LinearMap
+  rw carrierEq
+  refine ⟨subModule, subModule, fn, ?_, ?_⟩
+  . intros v hv0 w hw0
+    have hv : v ∈ W
+      rw carrierEq at hv0
+      exact hv0
+    have hw : w ∈ W
+      rw carrierEq at hw0
+      exact hw0
+    have vw := addIn with v, hv, w, hw
+    have gv := stable with v, hv
+    have gw := stable with w, hw
+    obtain ⟨e1, _⟩ := p2ad.endOnSub.apply at K, V, W, g, call2(Module.add(V), v, w) with hg, hW, vw
+    obtain ⟨e2, _⟩ := p2ad.endOnSub.apply at K, V, W, g, v with hg, hW, hv
+    obtain ⟨e3, _⟩ := p2ad.endOnSub.apply at K, V, W, g, w with hg, hW, hw
+    rw [(submoduleModule.add_value at V, K, W, v, w with sub, hv, hw), e1, e2, e3,
+      (submoduleModule.add_value at V, K, W, g(v), g(w) with sub, gv, gw)]
+    exact gAdd with v, (subset with v, hv), w, (subset with w, hw)
+  . intros r hr v hv0
+    have hv : v ∈ W
+      rw carrierEq at hv0
+      exact hv0
+    have rv := smulIn with r, hr, v, hv
+    have gv := stable with v, hv
+    obtain ⟨e1, _⟩ := p2ad.endOnSub.apply at K, V, W, g, call2(Module.smul(V), r, v) with hg, hW,
+      rv
+    obtain ⟨e2, _⟩ := p2ad.endOnSub.apply at K, V, W, g, v with hg, hW, hv
+    rw [(submoduleModule.smul_value at V, K, W, r, v with sub, hr, hv), e1, e2,
+      (submoduleModule.smul_value at V, K, W, r, g(v) with sub, hr, gv)]
+    exact gSmul with r, hr, v, (subset with v, hv)
+
+-- endOnQuot is the map V/W → V/W induced by x ↦ [g x] (Submodule.liftQ),
+-- hence linear, with [x] ↦ [g x].
+def p2adQuotEnd (K V W g : Set) : Set :=
+  compose(quotientModuleMap(V, W), g, Module.carrier(V), Module.carrier(V),
+    Module.carrier(quotientModule(V, K, W)))
+
+theorem p2ad.endOnQuot.linear (K V W g : Set)
+  requires ring : Ring(K)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires hW : W ∈ stableSubspaces(K, V, g)
+  shows LinearMap(endOnQuot(V, W, g), quotModuleOf(K, V, W), K, quotModuleOf(K, V, W)) ∧
+    (∀ x ∈ Module.carrier(V), endOnQuot(V, W, g)(⟦x⟧[Module.carrier(V), submoduleRelation(V, W)]) =
+      ⟦g(x)⟧[Module.carrier(V), submoduleRelation(V, W)])
+proof
+  obtain ⟨_, sub, stable⟩ := stableSubspaces.membership.forward with hW
+  have lin := linearMaps.linear with hg
+  have lin0 := lin
+  obtain ⟨moduleV, _, gFn, _, _⟩ := lin0
+  have sub0 := sub
+  obtain ⟨_, subset, zeroW, _, _⟩ := sub0
+  have equiv := submoduleRelation.equivalence at K, V, W with ring, moduleV, sub
+  have piLin := SubmoduleOf.quotient_map_linear at K, V, W with ring, moduleV, sub
+  have hLin := LinearMap.compose at g, quotientModuleMap(V, W), V, K, V, quotientModule(V, K, W)
+    with lin, piLin
+  have values : ∀ v ∈ Module.carrier(V), ⟦v⟧[Module.carrier(V), submoduleRelation(V, W)] ∈
+      (Module.carrier(V) ⧸ submoduleRelation(V, W))
+    intros v hv
+    exact quotient.contains_class at Module.carrier(V), submoduleRelation(V, W), v with equiv, hv
+  have piFn := quotientModuleMap.graph_function at V, W with values
+  have carrierQ := quotientModule.carrier_eq at V, K, W
+  have hApply : ∀ x ∈ Module.carrier(V), p2adQuotEnd(K, V, W, g)(x) =
+      ⟦g(x)⟧[Module.carrier(V), submoduleRelation(V, W)]
+    intros x hx
+    have gx := FunctionBetween.apply_closed with gFn, hx
+    unfold p2adQuotEnd
+    rw carrierQ
+    rw (compose.apply at quotientModuleMap(V, W), g, Module.carrier(V), Module.carrier(V),
+      (Module.carrier(V) ⧸ submoduleRelation(V, W)), x with gFn, piFn, hx)
+    exact quotientModuleMap.graph_apply at V, W, g(x) with values, gx
+  have vanish : W ⊆ linearKernel(p2adQuotEnd(K, V, W, g), V, quotientModule(V, K, W))
+    intros x hx
+    have xV := subset with x, hx
+    apply linearKernel.membership.backward
+    refine ⟨xV, ?_⟩
+    rw (hApply with x, xV)
+    rw quotientModule.zero_eq
+    have gx := FunctionBetween.apply_closed with gFn, xV
+    have zeroV : Module.zero(V) ∈ Module.carrier(V)
+      exact subset with Module.zero(V), zeroW
+    apply (submoduleRelation.class_eq_iff at K, V, W, g(x), Module.zero(V) with ring, moduleV, sub,
+      gx, zeroV).backward
+    exact (SubmoduleOf.sub_mem_iff_left at K, V, W, g(x), Module.zero(V) with ring, moduleV, sub,
+      gx, zeroW).backward with (stable with x, hx)
+  have hLin2 : LinearMap(p2adQuotEnd(K, V, W, g), V, K, quotientModule(V, K, W))
+    unfold p2adQuotEnd
+    exact hLin
+  have liftLin := quotientLift.linear_of at K, V, W, quotientModule(V, K, W),
+    p2adQuotEnd(K, V, W, g) with ring, moduleV, sub, hLin2, vanish
+  -- endOnQuot is the lift
+  have same : endOnQuot(V, W, g) = quotientLift(p2adQuotEnd(K, V, W, g), V, W, quotientModule(V, K, W))
+    ext p
+    constructor
+    . intro hp
+      simp [endOnQuot] at hp
+      obtain ⟨x, xV, eq⟩ := hp
+      rw ← eq
+      apply quotientLift.membership.backward
+      have gx := FunctionBetween.apply_closed with gFn, xV
+      have cx := values with x, xV
+      have cgx := values with g(x), gx
+      rw carrierQ
+      refine ⟨(product.pair with cx, cgx), x, xV, ?_⟩
+      rw (hApply with x, xV)
+    . intro hp
+      obtain ⟨_, x, xV, eq⟩ := quotientLift.membership.forward with hp
+      rw eq
+      rw (hApply with x, xV)
+      simp [endOnQuot]
+  refine ⟨?_, ?_⟩
+  . unfold quotModuleOf
+    rw same
+    exact liftLin
+  . intros x hx
+    rw same
+    rw (quotientLift.classes at K, V, W, quotientModule(V, K, W), p2adQuotEnd(K, V, W, g), x with
+      ring, moduleV, sub, hLin2, vanish, hx)
+    exact hApply with x, hx
+
+-- Hall.charpoly_endOnSub_mul_endOnQuot: χ(g|U) χ(g|V/U) = χ(g).
+theorem endCharpoly.sub_mul_quot (K V g U : Set)
+  requires field : Field(K)
+  requires finite : FiniteDimensional(V, K)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires hU : U ∈ stableSubspaces(K, V, g)
+  shows call2(Ring.mul(polynomialRing(K, {0})),
+      endCharpoly(K, subModuleOf(K, V, U), endOnSub(U, g)),
+      endCharpoly(K, quotModuleOf(K, V, U), endOnQuot(V, U, g))) =
+    endCharpoly(K, V, g)
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have hU0 := hU
+  obtain ⟨_, sub, _⟩ := stableSubspaces.membership.forward with hU0
+  have lin := linearMaps.linear with hg
+  have lin0 := lin
+  obtain ⟨moduleV, _, gFn, _, _⟩ := lin0
+  have qModule := SubmoduleOf.quotient_module at K, V, U with ringK, moduleV, sub
+  have uModule := SubmoduleOf.submodule_module at K, V, U with ringK, moduleV, sub
+  have qLin := SubmoduleOf.quotient_map_linear at K, V, U with ringK, moduleV, sub
+  have surj := SubmoduleOf.quotient_map_surjective at K, V, U with ringK, moduleV, sub
+  obtain ⟨fdU, _⟩ := SubmoduleOf.finite_dimensional at K, V, U with field, moduleV, finite, sub
+  have fdQ := LinearMap.surjective_finite_dimensional at K, V, quotientModule(V, K, U), quotientModuleMap(V, U) with field, moduleV, finite, qLin, surj
+  have freeU := FiniteDimensional.finite_free at K, submoduleModule(V, K, U) with field, uModule, fdU
+  have freeQ := FiniteDimensional.finite_free at K, quotientModule(V, K, U) with field, qModule, fdQ
+  have freeV := FiniteDimensional.finite_free at K, V with field, moduleV, finite
+  obtain ⟨bU, basisU⟩ := finrank.basis_exists at K, submoduleModule(V, K, U) with comm, nontrivial, uModule, freeU
+  obtain ⟨bQ, basisQ⟩ := finrank.basis_exists at K, quotientModule(V, K, U) with comm, nontrivial, qModule, freeQ
+  obtain ⟨bV, basisV⟩ := finrank.basis_exists at K, V with comm, nontrivial, moduleV, freeV
+  have nU := FiniteDimensional.finrank_member at K, submoduleModule(V, K, U) with field, uModule, fdU
+  have nQ := FiniteDimensional.finrank_member at K, quotientModule(V, K, U) with field, qModule, fdQ
+  have nV := FiniteDimensional.finrank_member at K, V with field, moduleV, finite
+  have finU := Finite.natural at finrank(submoduleModule(V, K, U), K)
+  have finQ := Finite.natural at finrank(quotientModule(V, K, U), K)
+  have finV := Finite.natural at finrank(V, K)
+  obtain ⟨s, sLin, sLift, basis⟩ := p2aj.adapted.basis at K, V, U, finrank(submoduleModule(V, K, U), K), bU, finrank(quotientModule(V, K, U), K), bQ with field, finite, moduleV, sub, finU, finQ, basisU, basisQ
+  have linSub := p2ad.endOnSub.linear at K, V, U, g with ringK, hg, hU
+  obtain ⟨linQuot, quotValue⟩ := p2ad.endOnQuot.linear at K, V, U, g with ringK, hg, hU
+  unfold subModuleOf at linSub
+  unfold quotModuleOf at linQuot
+  have restrict : ∀ x ∈ U, endOnSub(U, g)(x) = g(x)
+    intros x hx
+    obtain ⟨value, _⟩ := p2ad.endOnSub.apply at K, V, U, g, x with hg, hU, hx
+    exact value
+  have equiv := submoduleRelation.equivalence at K, V, U with ringK, moduleV, sub
+  have values : ∀ v ∈ Module.carrier(V), ⟦v⟧[Module.carrier(V), submoduleRelation(V, U)] ∈
+      (Module.carrier(V) ⧸ submoduleRelation(V, U))
+    intros v hv
+    exact quotient.contains_class at Module.carrier(V), submoduleRelation(V, U), v with equiv, hv
+  have quot : ∀ x ∈ Module.carrier(V), endOnQuot(V, U, g)(quotientModuleMap(V, U)(x)) =
+      quotientModuleMap(V, U)(g(x))
+    intros x hx
+    have gx := FunctionBetween.apply_closed with gFn, hx
+    rw [(quotientModuleMap.graph_apply at V, U, x with values, hx), (quotientModuleMap.graph_apply at V, U, g(x) with values, gx)]
+    exact quotValue with x, hx
+  have setting : P2ajSetting(K, V, U, g, endOnSub(U, g), endOnQuot(V, U, g), s)
+    unfold P2ajSetting
+    exact ⟨field, finite, moduleV, sub, lin, linSub, restrict, linQuot, quot, sLin, sLift⟩
+  have blocks := p2aj.adapted.blocks at K, V, U, g, endOnSub(U, g), endOnQuot(V, U, g), s, finrank(submoduleModule(V, K, U), K), bU, finrank(quotientModule(V, K, U), K), bQ with setting, finU, finQ, basisU, basisQ, basis
+  have gU := linearMaps.of_linear with linSub
+  have gQ := linearMaps.of_linear with linQuot
+  have cU := endCharpoly.basis at K, submoduleModule(V, K, U), endOnSub(U, g), finrank(submoduleModule(V, K, U), K), bU with field, gU, nU, basisU
+  have cQ := endCharpoly.basis at K, quotientModule(V, K, U), endOnQuot(V, U, g), finrank(quotientModule(V, K, U), K), bQ with field, gQ, nQ, basisQ
+  have cV := endCharpoly.basis at K, V, g, finrank(V, K), bV with field, hg, nV, basisV
+  have finS := Finite.disjointSum with finU, finQ
+  have change := p2aj.matCharpoly.basis_change at K, V, g, finrank(V, K), bV, finrank(submoduleModule(V, K, U), K) ⊎ finrank(quotientModule(V, K, U), K), p2ajJoin(Module.carrier(V), finrank(submoduleModule(V, K, U), K), finrank(quotientModule(V, K, U), K), bU,
+      compose(s, bQ, finrank(quotientModule(V, K, U), K), Module.carrier(quotientModule(V, K, U)), Module.carrier(V))) with field, lin, finV, finS, basisV, basis
+  rw blocks at change
+  have aIn := linearToMatrix.mem at K, submoduleModule(V, K, U), submoduleModule(V, K, U), finrank(submoduleModule(V, K, U), K), bU, finrank(submoduleModule(V, K, U), K), bU, endOnSub(U, g) with comm, finU, finU, basisU, basisU, linSub
+  have dIn := linearToMatrix.mem at K, quotientModule(V, K, U), quotientModule(V, K, U), finrank(quotientModule(V, K, U), K), bQ, finrank(quotientModule(V, K, U), K), bQ, endOnQuot(V, U, g) with comm, finQ, finQ, basisQ, basisQ, linQuot
+  have mgIn := linearToMatrix.mem at K, V, V, finrank(submoduleModule(V, K, U), K) ⊎ finrank(quotientModule(V, K, U), K), p2ajJoin(Module.carrier(V), finrank(submoduleModule(V, K, U), K), finrank(quotientModule(V, K, U), K), bU,
+      compose(s, bQ, finrank(quotientModule(V, K, U), K), Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), finrank(submoduleModule(V, K, U), K) ⊎ finrank(quotientModule(V, K, U), K), p2ajJoin(Module.carrier(V), finrank(submoduleModule(V, K, U), K), finrank(quotientModule(V, K, U), K), bU,
+      compose(s, bQ, finrank(quotientModule(V, K, U), K), Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g with comm, finS, finS, basis, basis, lin
+  obtain ⟨tag0, tag1⟩ := cldATagMap.into_sum at finrank(submoduleModule(V, K, U), K), finrank(quotientModule(V, K, U), K)
+  have bmIn := submatrix.mem_of at K, finrank(submoduleModule(V, K, U), K) ⊎ finrank(quotientModule(V, K, U), K), finrank(submoduleModule(V, K, U), K) ⊎ finrank(quotientModule(V, K, U), K), finrank(submoduleModule(V, K, U), K), finrank(quotientModule(V, K, U), K), linearToMatrix(V, K, V, finrank(submoduleModule(V, K, U), K) ⊎ finrank(quotientModule(V, K, U), K), p2ajJoin(Module.carrier(V), finrank(submoduleModule(V, K, U), K), finrank(quotientModule(V, K, U), K), bU,
+      compose(s, bQ, finrank(quotientModule(V, K, U), K), Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), finrank(submoduleModule(V, K, U), K) ⊎ finrank(quotientModule(V, K, U), K), p2ajJoin(Module.carrier(V), finrank(submoduleModule(V, K, U), K), finrank(quotientModule(V, K, U), K), bU,
+      compose(s, bQ, finrank(quotientModule(V, K, U), K), Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g), cldATagMap(finrank(submoduleModule(V, K, U), K), 0), cldATagMap(finrank(quotientModule(V, K, U), K), 1) with mgIn, tag0, tag1
+  have fz := p2aj.matCharpoly.fromBlocks_zero at K, finrank(submoduleModule(V, K, U), K), finrank(quotientModule(V, K, U), K), linearToMatrix(submoduleModule(V, K, U), K, submoduleModule(V, K, U), finrank(submoduleModule(V, K, U), K), bU, finrank(submoduleModule(V, K, U), K), bU, endOnSub(U, g)), submatrix(K, finrank(submoduleModule(V, K, U), K), finrank(quotientModule(V, K, U), K), linearToMatrix(V, K, V, finrank(submoduleModule(V, K, U), K) ⊎ finrank(quotientModule(V, K, U), K), p2ajJoin(Module.carrier(V), finrank(submoduleModule(V, K, U), K), finrank(quotientModule(V, K, U), K), bU,
+      compose(s, bQ, finrank(quotientModule(V, K, U), K), Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), finrank(submoduleModule(V, K, U), K) ⊎ finrank(quotientModule(V, K, U), K), p2ajJoin(Module.carrier(V), finrank(submoduleModule(V, K, U), K), finrank(quotientModule(V, K, U), K), bU,
+      compose(s, bQ, finrank(quotientModule(V, K, U), K), Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g), cldATagMap(finrank(submoduleModule(V, K, U), K), 0), cldATagMap(finrank(quotientModule(V, K, U), K), 1)), linearToMatrix(quotientModule(V, K, U), K, quotientModule(V, K, U), finrank(quotientModule(V, K, U), K), bQ, finrank(quotientModule(V, K, U), K), bQ, endOnQuot(V, U, g)) with comm, finU, finQ, aIn, bmIn, dIn
+  unfold subModuleOf
+  unfold quotModuleOf
+  rw [cU, cQ, cV, change, fz]
+
+
+-- hallAt of a Hall function at a linear endomorphism of a finite-dimensional
+-- space is its value at a square matrix (simClassOf in a basis).
+theorem p2ad.hallAt.square (K F U h : Set)
+  requires field : Field(K)
+  requires finite : FiniteDimensional(U, K)
+  requires hF : F ∈ hallFunctions(K)
+  requires linear : LinearMap(h, U, K, U)
+  shows ∃ m ∈ ℕ, ∃ M ∈ matrixSpace(K, m, m), hallAt(K, F, U, h) = F((m, M))
+proof
+  have comm := Field.to_comm_ring with field
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have moduleU := LinearMap.source_module with linear
+  have free := FiniteDimensional.finite_free at K, U with field, moduleU, finite
+  obtain ⟨b, basis⟩ := finrank.basis_exists at K, U with comm, nontrivial, moduleU, free
+  have hn := FiniteDimensional.finrank_member at K, U with field, moduleU, finite
+  have finiteN := Finite.natural at finrank(U, K)
+  have hh := linearMaps.of_linear with linear
+  have value := hallAt.basis at K, F, U, h, finrank(U, K), b with field, hF, hh, hn, basis
+  have M1 := linearToMatrix.mem at K, U, U, finrank(U, K), b, finrank(U, K), b, h with comm,
+    finiteN, finiteN, basis, basis, linear
+  exact ⟨finrank(U, K), hn, linearToMatrix(U, K, U, finrank(U, K), b, finrank(U, K), b, h), M1,
+    value⟩
+
+-- The terms of the induction sum at a stable W.
+theorem p2ad.inductionTerms.apply (K F H V g W : Set)
+  requires hW : W ∈ stableSubspaces(K, V, g)
+  shows inductionTerms(K, F, H, V, g)(W) =
+    ℂ[hallAt(K, F, subModuleOf(K, V, W), endOnSub(W, g)) *
+      hallAt(K, H, quotModuleOf(K, V, W), endOnQuot(V, W, g))]
+proof
+  have shape : ∀ q ∈ inductionTerms(K, F, H, V, g), ∃ a ∈ stableSubspaces(K, V, g), ∃ b, q = (a, b)
+    intros q hq
+    simp [inductionTerms] at hq
+    obtain ⟨k, kIn, eq⟩ := hq
+    rw ← eq
+    exact ⟨k, kIn, ℂ[hallAt(K, F, subModuleOf(K, V, k), endOnSub(k, g)) *
+      hallAt(K, H, quotModuleOf(K, V, k), endOnQuot(V, k, g))], rfl⟩
+  have total : ∀ a ∈ stableSubspaces(K, V, g), ∃ b, (a, b) ∈ inductionTerms(K, F, H, V, g)
+    intros a ha
+    refine ⟨ℂ[hallAt(K, F, subModuleOf(K, V, a), endOnSub(a, g)) *
+      hallAt(K, H, quotModuleOf(K, V, a), endOnQuot(V, a, g))], ?_⟩
+    simp [inductionTerms]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ inductionTerms(K, F, H, V, g) →
+      (a, c) ∈ inductionTerms(K, F, H, V, g) → b = c
+    intros a b c ab ac
+    simp [inductionTerms] at ab
+    simp [inductionTerms] at ac
+    obtain ⟨k, _, e1⟩ := ab
+    obtain ⟨k2, _, e2⟩ := ac
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (W, ℂ[hallAt(K, F, subModuleOf(K, V, W), endOnSub(W, g)) *
+      hallAt(K, H, quotModuleOf(K, V, W), endOnQuot(V, W, g))]) ∈ inductionTerms(K, F, H, V, g)
+    simp [inductionTerms]
+  exact p2aa.graph_apply with shape, total, functional, hW, mapped
+
+-- The induction sum over a finite space is a complex number.
+theorem p2ad.inductionSum.complex (K F H V g : Set)
+  requires field : Field(K)
+  requires finite : FiniteDimensional(V, K)
+  requires finiteV : Finite(Module.carrier(V))
+  requires hF : F ∈ hallFunctions(K)
+  requires hH : H ∈ hallFunctions(K)
+  requires hg : g ∈ linearMaps(V, K, V)
+  shows ∃ c ∈ complexCarrier, inductionSum(K, F, H, V, g) = c
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have lin := linearMaps.linear with hg
+  have lin0 := lin
+  obtain ⟨moduleV, _, _, _, _⟩ := lin0
+  obtain ⟨Fspace, _⟩ := hallFunctions.membership.forward with hF
+  obtain ⟨Hspace, _⟩ := hallFunctions.membership.forward with hH
+  have Ffn := functionSpace.mem_iff.forward with Fspace
+  have Hfn := functionSpace.mem_iff.forward with Hspace
+  have finP := Finite.powerset at Module.carrier(V) with finiteV
+  have stableSub : stableSubspaces(K, V, g) ⊆ 𝒫(Module.carrier(V))
+    intros W hW
+    obtain ⟨wP, _, _⟩ := stableSubspaces.membership.forward with hW
+    exact wP
+  have finS := Finite.subset with finP, stableSub
+  have values : ∀ W ∈ stableSubspaces(K, V, g), inductionTerms(K, F, H, V, g)(W) ∈
+      Group.carrier(complexAdditiveGroup)
+    intros W hW
+    obtain ⟨_, sub, _⟩ := stableSubspaces.membership.forward with hW
+    rw (p2ad.inductionTerms.apply at K, F, H, V, g, W with hW)
+    obtain ⟨_, carrierC, _, _⟩ := p2aa.complexAdditive_facts
+    rw carrierC
+    -- the restriction
+    obtain ⟨finSub, _⟩ := SubmoduleOf.finite_dimensional at K, V, W with field, moduleV, finite, sub
+    have linSub := p2ad.endOnSub.linear at K, V, W, g with ringK, hg, hW
+    have finSub2 : FiniteDimensional(subModuleOf(K, V, W), K)
+      unfold subModuleOf
+      exact finSub
+    obtain ⟨m1, m1N, M1, M1In, e1⟩ := p2ad.hallAt.square at K, F, subModuleOf(K, V, W),
+      endOnSub(W, g) with field, finSub2, hF, linSub
+    -- the quotient
+    have qLinear := SubmoduleOf.quotient_map_linear at K, V, W with ringK, moduleV, sub
+    have surjective := SubmoduleOf.quotient_map_surjective at K, V, W with ringK, moduleV, sub
+    have finQ := LinearMap.surjective_finite_dimensional at K, V, quotientModule(V, K, W),
+      quotientModuleMap(V, W) with field, moduleV, finite, qLinear, surjective
+    have finQ2 : FiniteDimensional(quotModuleOf(K, V, W), K)
+      unfold quotModuleOf
+      exact finQ
+    obtain ⟨linQ, _⟩ := p2ad.endOnQuot.linear at K, V, W, g with ringK, hg, hW
+    obtain ⟨m2, m2N, M2, M2In, e2⟩ := p2ad.hallAt.square at K, H, quotModuleOf(K, V, W),
+      endOnQuot(V, W, g) with field, finQ2, hH, linQ
+    rw [e1, e2]
+    have p1 := p2aa.squarePairs_cover at K, m1 with m1N
+    have p2 := p2aa.squarePairs_cover at K, m2 with m2N
+    have v1 := FunctionBetween.apply_closed with Ffn, (p1 with M1, M1In)
+    have v2 := FunctionBetween.apply_closed with Hfn, (p2 with M2, M2In)
+    typecheck
+  obtain ⟨abelian, _, _, _⟩ := p2aa.complexAdditive_facts
+  have mem := groupFiniteSum.member at complexAdditiveGroup, stableSubspaces(K, V, g),
+    inductionTerms(K, F, H, V, g) with abelian, finS, values
+  obtain ⟨_, carrierC, _, _⟩ := p2aa.complexAdditive_facts
+  rw carrierC at mem
+  unfold inductionSum
+  unfold csLGSum
+  exact ⟨groupFiniteSum(complexAdditiveGroup, stableSubspaces(K, V, g),
+    inductionTerms(K, F, H, V, g)), mem, rfl⟩
+
+-- Transport of stable subspaces along a linear iso e : V ≅ V2 with
+-- e g = g2 e: W ↦ e(W).
+def p2adImage (e W : Set) : Set := { e(x) | x ∈ W }
+
+theorem p2ad.image.stable (K V V2 g g2 e W : Set)
+  requires ring : Ring(K)
+  requires he : LinearEquiv(e, V, K, V2)
+  requires hg2 : g2 ∈ linearMaps(V2, K, V2)
+  requires inter : ∀ x ∈ Module.carrier(V), e(g(x)) = g2(e(x))
+  requires hW : W ∈ stableSubspaces(K, V, g)
+  shows p2adImage(e, W) ∈ stableSubspaces(K, V2, g2) ∧
+    (∀ x ∈ W, e(x) ∈ p2adImage(e, W))
+proof
+  obtain ⟨_, sub, stable⟩ := stableSubspaces.membership.forward with hW
+  have sub0 := sub
+  obtain ⟨moduleV, subset, zeroW, addW, smulW⟩ := sub0
+  have he0 := he
+  obtain ⟨lin, _⟩ := he0
+  have lin0 := lin
+  obtain ⟨_, moduleV2, eFn, eAdd, eSmul⟩ := lin0
+  have inImage : ∀ x ∈ W, e(x) ∈ p2adImage(e, W)
+    intros x hx
+    simp [p2adImage]
+  have imageV2 : p2adImage(e, W) ⊆ Module.carrier(V2)
+    intros y hy
+    simp [p2adImage] at hy
+    obtain ⟨x, xW, eq⟩ := hy
+    rw ← eq
+    exact FunctionBetween.apply_closed with eFn, (subset with x, xW)
+  refine ⟨?_, inImage⟩
+  apply stableSubspaces.membership.backward
+  refine ⟨?_, ?_, ?_⟩
+  . exact powerset.membership_iff.backward with imageV2
+  . unfold SubmoduleOf
+    refine ⟨moduleV2, imageV2, ?_, ?_, ?_⟩
+    . rw ← (LinearMap.map_zero at K, V, V2, e with ring, moduleV, moduleV2, lin)
+      exact inImage with Module.zero(V), zeroW
+    . intros a ha b hb
+      simp [p2adImage] at ha
+      simp [p2adImage] at hb
+      obtain ⟨x, xW, ex⟩ := ha
+      obtain ⟨y, yW, ey⟩ := hb
+      rw [← ex, ← ey]
+      rw ← (eAdd with x, (subset with x, xW), y, (subset with y, yW))
+      exact inImage with call2(Module.add(V), x, y), (addW with x, xW, y, yW)
+    . intros r hr a ha
+      simp [p2adImage] at ha
+      obtain ⟨x, xW, ex⟩ := ha
+      rw ← ex
+      rw ← (eSmul with r, hr, x, (subset with x, xW))
+      exact inImage with call2(Module.smul(V), r, x), (smulW with r, hr, x, xW)
+  . intros a ha
+    simp [p2adImage] at ha
+    obtain ⟨x, xW, ex⟩ := ha
+    rw ← ex
+    rw ← (inter with x, (subset with x, xW))
+    exact inImage with g(x), (stable with x, xW)
+
+def p2adImageMap (K V g e : Set) : Set :=
+  { (W, p2adImage(e, W)) | W ∈ stableSubspaces(K, V, g) }
+
+def p2adPreimage (V e U : Set) : Set := { x ∈ Module.carrier(V) | e(x) ∈ U }
+
+-- W ↦ e(W) is a bijection between the stable subspaces.
+theorem p2ad.imageMap.bijective (K V V2 g g2 e : Set)
+  requires ring : Ring(K)
+  requires he : LinearEquiv(e, V, K, V2)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires hg2 : g2 ∈ linearMaps(V2, K, V2)
+  requires inter : ∀ x ∈ Module.carrier(V), e(g(x)) = g2(e(x))
+  shows BijectiveBetween(p2adImageMap(K, V, g, e), stableSubspaces(K, V, g),
+      stableSubspaces(K, V2, g2)) ∧
+    (∀ W ∈ stableSubspaces(K, V, g), p2adImageMap(K, V, g, e)(W) = p2adImage(e, W))
+proof
+  have he0 := he
+  obtain ⟨lin, bij⟩ := he0
+  have lin0 := lin
+  obtain ⟨moduleV, moduleV2, eFn, eAdd, eSmul⟩ := lin0
+  obtain ⟨⟨_, eInj⟩, ⟨_, eSurj⟩⟩ := bij
+  have glin := linearMaps.linear with hg
+  have glin0 := glin
+  obtain ⟨_, _, gFn, _, _⟩ := glin0
+  have injE : ∀ x ∈ Module.carrier(V), ∀ y ∈ Module.carrier(V), e(x) = e(y) → x = y
+    intros x hx y hy exy
+    have rx := FunctionBetween.relates_apply with eFn, hx
+    have ry := FunctionBetween.relates_apply with eFn, hy
+    rw ← exy at ry
+    have ex := FunctionBetween.apply_closed with eFn, hx
+    exact eInj with x, hx, y, hy, e(x), ex, rx, ry
+  have fn : p2adImageMap(K, V, g, e) : stableSubspaces(K, V, g) → stableSubspaces(K, V2, g2)
+    apply tkJ.fin_graph_function
+    . intros u hu
+      simp [p2adImageMap] at hu
+      obtain ⟨W, hW, eq⟩ := hu
+      rw ← eq
+      obtain ⟨imIn, _⟩ := p2ad.image.stable at K, V, V2, g, g2, e, W with ring, he, hg2, inter, hW
+      exact product.pair with hW, imIn
+    . intros a b c ab ac
+      simp [p2adImageMap] at ab
+      simp [p2adImageMap] at ac
+      obtain ⟨k, _, e1⟩ := ab
+      obtain ⟨k2, _, e2⟩ := ac
+      obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+      obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+      cc
+    . intros W hW
+      obtain ⟨imIn, _⟩ := p2ad.image.stable at K, V, V2, g, g2, e, W with ring, he, hg2, inter, hW
+      refine ⟨p2adImage(e, W), imIn, ?_⟩
+      simp [p2adImageMap]
+  have val : ∀ W ∈ stableSubspaces(K, V, g), p2adImageMap(K, V, g, e)(W) = p2adImage(e, W)
+    intros W hW
+    have rel : relates(p2adImageMap(K, V, g, e), W, p2adImage(e, W))
+      unfold relates
+      simp [p2adImageMap]
+    exact FunctionBetween.apply_value with fn, hW, rel
+  have injective : InjectiveBetween(p2adImageMap(K, V, g, e), stableSubspaces(K, V, g),
+      stableSubspaces(K, V2, g2))
+    refine ⟨fn, ?_⟩
+    intros W1 h1 W2 h2 U hU r1 r2
+    have v1 := FunctionBetween.apply_value with fn, h1, r1
+    have v2 := FunctionBetween.apply_value with fn, h2, r2
+    rw (val with W1, h1) at v1
+    rw (val with W2, h2) at v2
+    have same : p2adImage(e, W1) = p2adImage(e, W2)
+      rw [v1, v2]
+    obtain ⟨_, sub1, _⟩ := stableSubspaces.membership.forward with h1
+    obtain ⟨_, sub2, _⟩ := stableSubspaces.membership.forward with h2
+    obtain ⟨_, subset1, _, _, _⟩ := sub1
+    obtain ⟨_, subset2, _, _, _⟩ := sub2
+    obtain ⟨_, in1⟩ := p2ad.image.stable at K, V, V2, g, g2, e, W1 with ring, he, hg2, inter, h1
+    obtain ⟨_, in2⟩ := p2ad.image.stable at K, V, V2, g, g2, e, W2 with ring, he, hg2, inter, h2
+    ext x
+    constructor
+    . intro hx
+      have m := in1 with x, hx
+      rw same at m
+      simp [p2adImage] at m
+      obtain ⟨y, yW, ey⟩ := m
+      have xy := injE with y, (subset2 with y, yW), x, (subset1 with x, hx), ey
+      rw ← xy
+      exact yW
+    . intro hx
+      have m := in2 with x, hx
+      rw ← same at m
+      simp [p2adImage] at m
+      obtain ⟨y, yW, ey⟩ := m
+      have xy := injE with y, (subset1 with y, yW), x, (subset2 with x, hx), ey
+      rw ← xy
+      exact yW
+  have surjective : SurjectiveBetween(p2adImageMap(K, V, g, e), stableSubspaces(K, V, g),
+      stableSubspaces(K, V2, g2))
+    refine ⟨fn, ?_⟩
+    intros U hU
+    obtain ⟨_, subU, stableU⟩ := stableSubspaces.membership.forward with hU
+    have subU0 := subU
+    obtain ⟨_, subsetU, zeroU, addU, smulU⟩ := subU0
+    have preSub : p2adPreimage(V, e, U) ⊆ Module.carrier(V)
+      intros x hx
+      obtain ⟨xV, _⟩ := p2adPreimage.membership.forward with hx
+      exact xV
+    have zeroV : Module.zero(V) ∈ Module.carrier(V) := Module.zero_mem at K, V with ring, moduleV
+    have preStable : p2adPreimage(V, e, U) ∈ stableSubspaces(K, V, g)
+      apply stableSubspaces.membership.backward
+      refine ⟨?_, ?_, ?_⟩
+      . exact powerset.membership_iff.backward with preSub
+      . unfold SubmoduleOf
+        refine ⟨moduleV, preSub, ?_, ?_, ?_⟩
+        . apply p2adPreimage.membership.backward
+          refine ⟨zeroV, ?_⟩
+          rw (LinearMap.map_zero at K, V, V2, e with ring, moduleV, moduleV2, lin)
+          exact zeroU
+        . intros a ha b hb
+          obtain ⟨aV, aU⟩ := p2adPreimage.membership.forward with ha
+          obtain ⟨bV, bU⟩ := p2adPreimage.membership.forward with hb
+          have abV : call2(Module.add(V), a, b) ∈ Module.carrier(V) :=
+            Module.add_mem at K, V, a, b with ring, moduleV, aV, bV
+          apply p2adPreimage.membership.backward
+          refine ⟨abV, ?_⟩
+          rw (eAdd with a, aV, b, bV)
+          exact addU with e(a), aU, e(b), bU
+        . intros r hr a ha
+          obtain ⟨aV, aU⟩ := p2adPreimage.membership.forward with ha
+          have raV : call2(Module.smul(V), r, a) ∈ Module.carrier(V) :=
+            Module.smul_mem at K, V, r, a with ring, moduleV, hr, aV
+          apply p2adPreimage.membership.backward
+          refine ⟨raV, ?_⟩
+          rw (eSmul with r, hr, a, aV)
+          exact smulU with r, hr, e(a), aU
+      . intros a ha
+        obtain ⟨aV, aU⟩ := p2adPreimage.membership.forward with ha
+        have gaV := FunctionBetween.apply_closed with gFn, aV
+        apply p2adPreimage.membership.backward
+        refine ⟨gaV, ?_⟩
+        rw (inter with a, aV)
+        exact stableU with e(a), aU
+    refine ⟨p2adPreimage(V, e, U), preStable, ?_⟩
+    have imageEq : p2adImage(e, p2adPreimage(V, e, U)) = U
+      ext y
+      constructor
+      . intro hy
+        simp [p2adImage] at hy
+        obtain ⟨x, xP, ex⟩ := hy
+        obtain ⟨_, xU⟩ := p2adPreimage.membership.forward with xP
+        rw ← ex
+        exact xU
+      . intro hy
+        have yV2 := subsetU with y, hy
+        obtain ⟨x, xV, rx⟩ := eSurj with y, yV2
+        have exy := FunctionBetween.apply_value with eFn, xV, rx
+        have xP : x ∈ p2adPreimage(V, e, U)
+          apply p2adPreimage.membership.backward
+          refine ⟨xV, ?_⟩
+          rw exy
+          exact hy
+        simp [p2adImage]
+        exact ⟨x, xP, exy⟩
+    have rel : relates(p2adImageMap(K, V, g, e), p2adPreimage(V, e, U),
+        p2adImage(e, p2adPreimage(V, e, U)))
+      unfold relates
+      simp [p2adImageMap]
+    rw imageEq at rel
+    unfold relates at rel
+    exact rel
+  exact ⟨⟨injective, surjective⟩, val⟩
+
+-- e restricted to W, a linear iso W ≅ e(W) intertwining g|W and g2|e(W).
+def p2adRestrict (e W : Set) : Set := { (x, e(x)) | x ∈ W }
+
+theorem p2ad.restrict.equiv (K V V2 g g2 e W : Set)
+  requires ring : Ring(K)
+  requires he : LinearEquiv(e, V, K, V2)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires hg2 : g2 ∈ linearMaps(V2, K, V2)
+  requires inter : ∀ x ∈ Module.carrier(V), e(g(x)) = g2(e(x))
+  requires hW : W ∈ stableSubspaces(K, V, g)
+  shows LinearEquiv(p2adRestrict(e, W), subModuleOf(K, V, W), K,
+      subModuleOf(K, V2, p2adImage(e, W))) ∧
+    (∀ x ∈ Module.carrier(subModuleOf(K, V, W)), p2adRestrict(e, W)(endOnSub(W, g)(x)) =
+      endOnSub(p2adImage(e, W), g2)(p2adRestrict(e, W)(x)))
+proof
+  have he0 := he
+  obtain ⟨lin, bij⟩ := he0
+  have lin0 := lin
+  obtain ⟨moduleV, moduleV2, eFn, eAdd, eSmul⟩ := lin0
+  obtain ⟨⟨_, eInj⟩, _⟩ := bij
+  obtain ⟨_, sub, stable⟩ := stableSubspaces.membership.forward with hW
+  have sub0 := sub
+  obtain ⟨_, subset, _, addW, smulW⟩ := sub0
+  obtain ⟨imStable, inImage⟩ := p2ad.image.stable at K, V, V2, g, g2, e, W with ring, he, hg2,
+    inter, hW
+  obtain ⟨_, subI, stableI⟩ := stableSubspaces.membership.forward with imStable
+  have fn : p2adRestrict(e, W) : W → p2adImage(e, W)
+    apply tkJ.fin_graph_function
+    . intros u hu
+      simp [p2adRestrict] at hu
+      obtain ⟨x, xW, eq⟩ := hu
+      rw ← eq
+      exact product.pair with xW, (inImage with x, xW)
+    . intros a b c ab ac
+      simp [p2adRestrict] at ab
+      simp [p2adRestrict] at ac
+      obtain ⟨k, _, e1⟩ := ab
+      obtain ⟨k2, _, e2⟩ := ac
+      obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+      obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+      cc
+    . intros x hx
+      refine ⟨e(x), (inImage with x, hx), ?_⟩
+      simp [p2adRestrict]
+  have val : ∀ x ∈ W, p2adRestrict(e, W)(x) = e(x)
+    intros x hx
+    have rel : relates(p2adRestrict(e, W), x, e(x))
+      unfold relates
+      simp [p2adRestrict]
+    exact FunctionBetween.apply_value with fn, hx, rel
+  have carrierW := submoduleModule.carrier_eq at V, K, W
+  have carrierI := submoduleModule.carrier_eq at V2, K, p2adImage(e, W)
+  have moduleW := submoduleModule.module_of at K, V, W with ring, moduleV, sub
+  have moduleI := submoduleModule.module_of at K, V2, p2adImage(e, W) with ring, moduleV2, subI
+  have linear : LinearMap(p2adRestrict(e, W), subModuleOf(K, V, W), K,
+      subModuleOf(K, V2, p2adImage(e, W)))
+    unfold subModuleOf
+    unfold LinearMap
+    rw [carrierW, carrierI]
+    refine ⟨moduleW, moduleI, fn, ?_, ?_⟩
+    . intros v hv0 w hw0
+      have hv : v ∈ W
+        rw carrierW at hv0
+        exact hv0
+      have hw : w ∈ W
+        rw carrierW at hw0
+        exact hw0
+      have vw := addW with v, hv, w, hw
+      rw [(submoduleModule.add_value at V, K, W, v, w with sub, hv, hw), (val with
+        call2(Module.add(V), v, w), vw), (val with v, hv), (val with w, hw),
+        (submoduleModule.add_value at V2, K, p2adImage(e, W), e(v), e(w) with subI,
+          (inImage with v, hv), (inImage with w, hw))]
+      exact eAdd with v, (subset with v, hv), w, (subset with w, hw)
+    . intros r hr v hv0
+      have hv : v ∈ W
+        rw carrierW at hv0
+        exact hv0
+      have rv := smulW with r, hr, v, hv
+      rw [(submoduleModule.smul_value at V, K, W, r, v with sub, hr, hv), (val with
+        call2(Module.smul(V), r, v), rv), (val with v, hv),
+        (submoduleModule.smul_value at V2, K, p2adImage(e, W), r, e(v) with subI, hr,
+          (inImage with v, hv))]
+      exact eSmul with r, hr, v, (subset with v, hv)
+  have bijective : BijectiveBetween(p2adRestrict(e, W), Module.carrier(subModuleOf(K, V, W)),
+      Module.carrier(subModuleOf(K, V2, p2adImage(e, W))))
+    unfold subModuleOf
+    rw [carrierW, carrierI]
+    have injective : InjectiveBetween(p2adRestrict(e, W), W, p2adImage(e, W))
+      refine ⟨fn, ?_⟩
+      intros x hx y hy z hz rx ry
+      have vx := FunctionBetween.apply_value with fn, hx, rx
+      have vy := FunctionBetween.apply_value with fn, hy, ry
+      rw (val with x, hx) at vx
+      rw (val with y, hy) at vy
+      have rx2 := FunctionBetween.relates_apply with eFn, (subset with x, hx)
+      have ry2 := FunctionBetween.relates_apply with eFn, (subset with y, hy)
+      rw vx at rx2
+      rw vy at ry2
+      have zV2 := FunctionBetween.apply_closed with eFn, (subset with x, hx)
+      rw vx at zV2
+      exact eInj with x, (subset with x, hx), y, (subset with y, hy), z, zV2, rx2, ry2
+    have surjective : SurjectiveBetween(p2adRestrict(e, W), W, p2adImage(e, W))
+      refine ⟨fn, ?_⟩
+      intros y hy
+      simp [p2adImage] at hy
+      obtain ⟨x, xW, ex⟩ := hy
+      refine ⟨x, xW, ?_⟩
+      unfold relates
+      rw ← ex
+      simp [p2adRestrict]
+    exact ⟨injective, surjective⟩
+  refine ⟨⟨linear, bijective⟩, ?_⟩
+  intros x hx0
+  have hx : x ∈ W
+    unfold subModuleOf at hx0
+    rw carrierW at hx0
+    exact hx0
+  have gx := stable with x, hx
+  have ex := inImage with x, hx
+  obtain ⟨s1, _⟩ := p2ad.endOnSub.apply at K, V, W, g, x with hg, hW, hx
+  obtain ⟨s2, _⟩ := p2ad.endOnSub.apply at K, V2, p2adImage(e, W), g2, e(x) with hg2, imStable, ex
+  rw [s1, (val with g(x), gx), (val with x, hx), s2]
+  exact inter with x, (subset with x, hx)
+
+-- The iso V/W ≅ V2/e(W), [x] ↦ [e x], intertwining the induced maps.
+def p2adQuotIso (K V V2 W e : Set) : Set :=
+  quotientLift(compose(quotientModuleMap(V2, p2adImage(e, W)), e, Module.carrier(V),
+    Module.carrier(V2), Module.carrier(quotientModule(V2, K, p2adImage(e, W)))), V, W,
+    quotientModule(V2, K, p2adImage(e, W)))
+
+theorem p2ad.quotIso.equiv (K V V2 g g2 e W : Set)
+  requires ring : Ring(K)
+  requires he : LinearEquiv(e, V, K, V2)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires hg2 : g2 ∈ linearMaps(V2, K, V2)
+  requires inter : ∀ x ∈ Module.carrier(V), e(g(x)) = g2(e(x))
+  requires hW : W ∈ stableSubspaces(K, V, g)
+  shows LinearEquiv(p2adQuotIso(K, V, V2, W, e), quotModuleOf(K, V, W), K,
+      quotModuleOf(K, V2, p2adImage(e, W))) ∧
+    (∀ c ∈ Module.carrier(quotModuleOf(K, V, W)),
+      p2adQuotIso(K, V, V2, W, e)(endOnQuot(V, W, g)(c)) =
+        endOnQuot(V2, p2adImage(e, W), g2)(p2adQuotIso(K, V, V2, W, e)(c)))
+proof
+  have he0 := he
+  obtain ⟨lin, bij⟩ := he0
+  have lin0 := lin
+  obtain ⟨moduleV, moduleV2, eFn, eAdd, _⟩ := lin0
+  obtain ⟨⟨_, eInj⟩, ⟨_, eSurj⟩⟩ := bij
+  have glin := linearMaps.linear with hg
+  have glin0 := glin
+  obtain ⟨_, _, gFn, _, _⟩ := glin0
+  obtain ⟨_, sub, stable⟩ := stableSubspaces.membership.forward with hW
+  have sub0 := sub
+  obtain ⟨_, subset, zeroW, addW, _⟩ := sub0
+  obtain ⟨imStable, inImage⟩ := p2ad.image.stable at K, V, V2, g, g2, e, W with ring, he, hg2,
+    inter, hW
+  obtain ⟨_, subI, _⟩ := stableSubspaces.membership.forward with imStable
+  have subI0 := subI
+  obtain ⟨_, subsetI, zeroI, _, _⟩ := subI0
+  have equiv1 := submoduleRelation.equivalence at K, V, W with ring, moduleV, sub
+  have equiv2 := submoduleRelation.equivalence at K, V2, p2adImage(e, W) with ring, moduleV2, subI
+  have values2 : ∀ v ∈ Module.carrier(V2), ⟦v⟧[Module.carrier(V2), submoduleRelation(V2,
+      p2adImage(e, W))] ∈ (Module.carrier(V2) ⧸ submoduleRelation(V2, p2adImage(e, W)))
+    intros v hv
+    exact quotient.contains_class at Module.carrier(V2), submoduleRelation(V2, p2adImage(e, W)), v
+      with equiv2, hv
+  have pi2Fn := quotientModuleMap.graph_function at V2, p2adImage(e, W) with values2
+  have carrierQ2 := quotientModule.carrier_eq at V2, K, p2adImage(e, W)
+  have carrierQ1 := quotientModule.carrier_eq at V, K, W
+  have pi2Lin := SubmoduleOf.quotient_map_linear at K, V2, p2adImage(e, W) with ring, moduleV2,
+    subI
+  have hLin := LinearMap.compose at e, quotientModuleMap(V2, p2adImage(e, W)), V, K, V2,
+    quotientModule(V2, K, p2adImage(e, W)) with lin, pi2Lin
+  have hApply : ∀ x ∈ Module.carrier(V), compose(quotientModuleMap(V2, p2adImage(e, W)), e,
+      Module.carrier(V), Module.carrier(V2), Module.carrier(quotientModule(V2, K,
+        p2adImage(e, W))))(x) = ⟦e(x)⟧[Module.carrier(V2), submoduleRelation(V2, p2adImage(e, W))]
+    intros x hx
+    have ex := FunctionBetween.apply_closed with eFn, hx
+    rw carrierQ2
+    rw (compose.apply at quotientModuleMap(V2, p2adImage(e, W)), e, Module.carrier(V),
+      Module.carrier(V2), (Module.carrier(V2) ⧸ submoduleRelation(V2, p2adImage(e, W))), x with
+      eFn, pi2Fn, hx)
+    exact quotientModuleMap.graph_apply at V2, p2adImage(e, W), e(x) with values2, ex
+  have zeroV2 : Module.zero(V2) ∈ Module.carrier(V2)
+    exact subsetI with Module.zero(V2), zeroI
+  have vanish : W ⊆ linearKernel(compose(quotientModuleMap(V2, p2adImage(e, W)), e,
+      Module.carrier(V), Module.carrier(V2), Module.carrier(quotientModule(V2, K,
+        p2adImage(e, W)))), V, quotientModule(V2, K, p2adImage(e, W)))
+    intros x hx
+    have xV := subset with x, hx
+    apply linearKernel.membership.backward
+    refine ⟨xV, ?_⟩
+    rw (hApply with x, xV)
+    rw quotientModule.zero_eq
+    have ex := FunctionBetween.apply_closed with eFn, xV
+    apply (submoduleRelation.class_eq_iff at K, V2, p2adImage(e, W), e(x), Module.zero(V2) with
+      ring, moduleV2, subI, ex, zeroV2).backward
+    exact (SubmoduleOf.sub_mem_iff_left at K, V2, p2adImage(e, W), e(x), Module.zero(V2) with ring,
+      moduleV2, subI, ex, zeroI).backward with (inImage with x, hx)
+  have isoLin := quotientLift.linear_of at K, V, W, quotientModule(V2, K, p2adImage(e, W)),
+    compose(quotientModuleMap(V2, p2adImage(e, W)), e, Module.carrier(V), Module.carrier(V2),
+      Module.carrier(quotientModule(V2, K, p2adImage(e, W)))) with ring, moduleV, sub, hLin, vanish
+  have isoClass : ∀ x ∈ Module.carrier(V), p2adQuotIso(K, V, V2, W, e)(⟦x⟧[Module.carrier(V),
+      submoduleRelation(V, W)]) = ⟦e(x)⟧[Module.carrier(V2), submoduleRelation(V2, p2adImage(e, W))]
+    intros x hx
+    unfold p2adQuotIso
+    rw (quotientLift.classes at K, V, W, quotientModule(V2, K, p2adImage(e, W)),
+      compose(quotientModuleMap(V2, p2adImage(e, W)), e, Module.carrier(V), Module.carrier(V2),
+        Module.carrier(quotientModule(V2, K, p2adImage(e, W)))), x with ring, moduleV, sub, hLin,
+      vanish, hx)
+    exact hApply with x, hx
+  have isoLin2 : LinearMap(p2adQuotIso(K, V, V2, W, e), quotModuleOf(K, V, W), K,
+      quotModuleOf(K, V2, p2adImage(e, W)))
+    unfold p2adQuotIso
+    unfold quotModuleOf
+    exact isoLin
+  have isoFn := LinearMap.function_of with isoLin2
+  -- every element of V/W is a class
+  have classes : ∀ c ∈ Module.carrier(quotModuleOf(K, V, W)), ∃ x ∈ Module.carrier(V),
+      c = ⟦x⟧[Module.carrier(V), submoduleRelation(V, W)]
+    intros c hc
+    unfold quotModuleOf at hc
+    rw carrierQ1 at hc
+    obtain ⟨_, x, xV, shape⟩ := quotient.membership.forward with hc
+    exact ⟨x, xV, shape⟩
+  have injective : InjectiveBetween(p2adQuotIso(K, V, V2, W, e),
+      Module.carrier(quotModuleOf(K, V, W)), Module.carrier(quotModuleOf(K, V2, p2adImage(e, W))))
+    refine ⟨isoFn, ?_⟩
+    intros c1 h1 c2 h2 z hz r1 r2
+    have v1 := FunctionBetween.apply_value with isoFn, h1, r1
+    have v2 := FunctionBetween.apply_value with isoFn, h2, r2
+    obtain ⟨x, xV, cx⟩ := classes with c1, h1
+    obtain ⟨y, yV, cy⟩ := classes with c2, h2
+    rw [cx, (isoClass with x, xV)] at v1
+    rw [cy, (isoClass with y, yV)] at v2
+    have exy : ⟦e(x)⟧[Module.carrier(V2), submoduleRelation(V2, p2adImage(e, W))] =
+        ⟦e(y)⟧[Module.carrier(V2), submoduleRelation(V2, p2adImage(e, W))]
+      rw [v1, v2]
+    have ex := FunctionBetween.apply_closed with eFn, xV
+    have ey := FunctionBetween.apply_closed with eFn, yV
+    have diffI := (submoduleRelation.class_eq_iff at K, V2, p2adImage(e, W), e(x), e(y) with ring,
+      moduleV2, subI, ex, ey).forward with exy
+    have negY : apply(Module.neg(V), y) ∈ Module.carrier(V) := Module.neg_mem at K, V, y with
+      ring, moduleV, yV
+    have dV : call2(Module.add(V), x, apply(Module.neg(V), y)) ∈ Module.carrier(V) :=
+      Module.add_mem at K, V, x, apply(Module.neg(V), y) with ring, moduleV, xV, negY
+    have eDiff : e(call2(Module.add(V), x, apply(Module.neg(V), y))) =
+        call2(Module.add(V2), e(x), apply(Module.neg(V2), e(y)))
+      rw (eAdd with x, xV, apply(Module.neg(V), y), negY)
+      rw (LinearMap.map_neg at K, V, V2, e, y with ring, moduleV, moduleV2, lin, yV)
+    rw ← eDiff at diffI
+    simp [p2adImage] at diffI
+    obtain ⟨w, wW, ew⟩ := diffI
+    have rw1 := FunctionBetween.relates_apply with eFn, (subset with w, wW)
+    have rw2 := FunctionBetween.relates_apply with eFn, dV
+    rw ew at rw1
+    have edV := FunctionBetween.apply_closed with eFn, dV
+    have same := eInj with w, (subset with w, wW), call2(Module.add(V), x, apply(Module.neg(V), y)),
+      dV, e(call2(Module.add(V), x, apply(Module.neg(V), y))), edV, rw1, rw2
+    have dW : call2(Module.add(V), x, apply(Module.neg(V), y)) ∈ W
+      rw ← same
+      exact wW
+    have cxy := (submoduleRelation.class_eq_iff at K, V, W, x, y with ring, moduleV, sub, xV,
+      yV).backward with dW
+    rw [cx, cy, cxy]
+  have surjective : SurjectiveBetween(p2adQuotIso(K, V, V2, W, e),
+      Module.carrier(quotModuleOf(K, V, W)), Module.carrier(quotModuleOf(K, V2, p2adImage(e, W))))
+    refine ⟨isoFn, ?_⟩
+    intros d hd
+    have hd2 := hd
+    unfold quotModuleOf at hd2
+    rw carrierQ2 at hd2
+    obtain ⟨_, y, yV2, dy⟩ := quotient.membership.forward with hd2
+    obtain ⟨x, xV, rx⟩ := eSurj with y, yV2
+    have exy := FunctionBetween.apply_value with eFn, xV, rx
+    have cIn : ⟦x⟧[Module.carrier(V), submoduleRelation(V, W)] ∈
+        Module.carrier(quotModuleOf(K, V, W))
+      unfold quotModuleOf
+      rw carrierQ1
+      exact quotient.contains_class at Module.carrier(V), submoduleRelation(V, W), x with equiv1, xV
+    refine ⟨⟦x⟧[Module.carrier(V), submoduleRelation(V, W)], cIn, ?_⟩
+    have rel := FunctionBetween.relates_apply with isoFn, cIn
+    rw [(isoClass with x, xV), exy, ← dy] at rel
+    exact rel
+  refine ⟨⟨isoLin2, ⟨injective, surjective⟩⟩, ?_⟩
+  intros c hc
+  obtain ⟨x, xV, cx⟩ := classes with c, hc
+  obtain ⟨_, q1⟩ := p2ad.endOnQuot.linear at K, V, W, g with ring, hg, hW
+  obtain ⟨_, q2⟩ := p2ad.endOnQuot.linear at K, V2, p2adImage(e, W), g2 with ring, hg2, imStable
+  have gx := FunctionBetween.apply_closed with gFn, xV
+  have ex := FunctionBetween.apply_closed with eFn, xV
+  rw [cx, (q1 with x, xV), (isoClass with g(x), gx), (isoClass with x, xV), (q2 with e(x), ex),
+    (inter with x, xV)]
+
+-- simClassOf of the induction sum: intertwined endomorphisms of
+-- finite-dimensional spaces have the same induction sum.
+theorem p2ad.inductionSum.equiv (K F H V V2 g g2 e : Set)
+  requires field : Field(K)
+  requires finite : FiniteDimensional(V, K)
+  requires hF : F ∈ hallFunctions(K)
+  requires hH : H ∈ hallFunctions(K)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires hg2 : g2 ∈ linearMaps(V2, K, V2)
+  requires he : LinearEquiv(e, V, K, V2)
+  requires inter : ∀ x ∈ Module.carrier(V), e(g(x)) = g2(e(x))
+  shows inductionSum(K, F, H, V, g) = inductionSum(K, F, H, V2, g2)
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have glin := linearMaps.linear with hg
+  have glin0 := glin
+  obtain ⟨moduleV, _, _, _, _⟩ := glin0
+  obtain ⟨bijective, mapVal⟩ := p2ad.imageMap.bijective at K, V, V2, g, g2, e with ringK, he, hg,
+    hg2, inter
+  have composite : ∀ W ∈ stableSubspaces(K, V, g), inductionTerms(K, F, H, V, g)(W) =
+      inductionTerms(K, F, H, V2, g2)(p2adImageMap(K, V, g, e)(W))
+    intros W hW
+    rw (mapVal with W, hW)
+    obtain ⟨imStable, _⟩ := p2ad.image.stable at K, V, V2, g, g2, e, W with ringK, he, hg2, inter,
+      hW
+    rw [(p2ad.inductionTerms.apply at K, F, H, V, g, W with hW),
+      (p2ad.inductionTerms.apply at K, F, H, V2, g2, p2adImage(e, W) with imStable)]
+    obtain ⟨_, sub, _⟩ := stableSubspaces.membership.forward with hW
+    -- the subspaces
+    obtain ⟨finSub, _⟩ := SubmoduleOf.finite_dimensional at K, V, W with field, moduleV, finite, sub
+    have finSub2 : FiniteDimensional(subModuleOf(K, V, W), K)
+      unfold subModuleOf
+      exact finSub
+    have s1 := linearMaps.of_linear with (p2ad.endOnSub.linear at K, V, W, g with ringK, hg, hW)
+    have s2 := linearMaps.of_linear with (p2ad.endOnSub.linear at K, V2, p2adImage(e, W), g2 with
+      ringK, hg2, imStable)
+    obtain ⟨rEquiv, rInter⟩ := p2ad.restrict.equiv at K, V, V2, g, g2, e, W with ringK, he, hg, hg2,
+      inter, hW
+    have subEq := hallAt.equiv at K, F, subModuleOf(K, V, W), endOnSub(W, g),
+      subModuleOf(K, V2, p2adImage(e, W)), endOnSub(p2adImage(e, W), g2), p2adRestrict(e, W) with
+      field, finSub2, hF, s1, s2, rEquiv, rInter
+    -- the quotients
+    have qLinear := SubmoduleOf.quotient_map_linear at K, V, W with ringK, moduleV, sub
+    have surjective := SubmoduleOf.quotient_map_surjective at K, V, W with ringK, moduleV, sub
+    have finQ := LinearMap.surjective_finite_dimensional at K, V, quotientModule(V, K, W),
+      quotientModuleMap(V, W) with field, moduleV, finite, qLinear, surjective
+    have finQ2 : FiniteDimensional(quotModuleOf(K, V, W), K)
+      unfold quotModuleOf
+      exact finQ
+    obtain ⟨q1Lin, _⟩ := p2ad.endOnQuot.linear at K, V, W, g with ringK, hg, hW
+    obtain ⟨q2Lin, _⟩ := p2ad.endOnQuot.linear at K, V2, p2adImage(e, W), g2 with ringK, hg2,
+      imStable
+    have q1 := linearMaps.of_linear with q1Lin
+    have q2 := linearMaps.of_linear with q2Lin
+    obtain ⟨qEquiv, qInter⟩ := p2ad.quotIso.equiv at K, V, V2, g, g2, e, W with ringK, he, hg, hg2,
+      inter, hW
+    have quotEq := hallAt.equiv at K, H, quotModuleOf(K, V, W), endOnQuot(V, W, g),
+      quotModuleOf(K, V2, p2adImage(e, W)), endOnQuot(V2, p2adImage(e, W), g2),
+      p2adQuotIso(K, V, V2, W, e) with field, finQ2, hH, q1, q2, qEquiv, qInter
+    rw [subEq, quotEq]
+  unfold inductionSum
+  unfold csLGSum
+  exact groupFiniteSum.reindex_any at complexAdditiveGroup, stableSubspaces(K, V, g),
+    stableSubspaces(K, V2, g2), p2adImageMap(K, V, g, e), inductionTerms(K, F, H, V2, g2),
+    inductionTerms(K, F, H, V, g) with bijective, composite
+
+-- (F ∗ H)(p) is the induction sum at the coordinate endomorphism of p.
+theorem p2ad.hallMul.apply (K F H p : Set)
+  requires hp : p ∈ squareMatrixPairs(K)
+  shows hallMul(K, F, H)(p) = inductionSum(K, F, H, coordSpace(K, fst(p)), matEnd(K, p))
+proof
+  have shape : ∀ q ∈ hallMul(K, F, H), ∃ a ∈ squareMatrixPairs(K), ∃ b, q = (a, b)
+    intros q hq
+    simp [hallMul] at hq
+    obtain ⟨k, kIn, eq⟩ := hq
+    rw ← eq
+    exact ⟨k, kIn, inductionSum(K, F, H, coordSpace(K, fst(k)), matEnd(K, k)), rfl⟩
+  have total : ∀ a ∈ squareMatrixPairs(K), ∃ b, (a, b) ∈ hallMul(K, F, H)
+    intros a ha
+    refine ⟨inductionSum(K, F, H, coordSpace(K, fst(a)), matEnd(K, a)), ?_⟩
+    simp [hallMul]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ hallMul(K, F, H) → (a, c) ∈ hallMul(K, F, H) → b = c
+    intros a b c ab ac
+    simp [hallMul] at ab
+    simp [hallMul] at ac
+    obtain ⟨k, _, e1⟩ := ab
+    obtain ⟨k2, _, e2⟩ := ac
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (p, inductionSum(K, F, H, coordSpace(K, fst(p)), matEnd(K, p))) ∈ hallMul(K, F, H)
+    simp [hallMul]
+  exact p2aa.graph_apply with shape, total, functional, hp, mapped
+
+-- The coordinate endomorphism v ↦ A v of Kⁿ and its induction sum.
+theorem p2ad.coordinate.facts (K F H n A : Set)
+  requires field : FiniteField(K)
+  requires hF : F ∈ hallFunctions(K)
+  requires hH : H ∈ hallFunctions(K)
+  requires natural : n ∈ ℕ
+  requires hA : A ∈ matrixSpace(K, n, n)
+  shows mulVecMap(K, n, n, A) ∈ linearMaps(coordinateModule(K, n), K, coordinateModule(K, n)) ∧
+    FiniteDimensional(coordinateModule(K, n), K) ∧
+    (∃ c ∈ complexCarrier, inductionSum(K, F, H, coordinateModule(K, n), mulVecMap(K, n, n, A)) = c)
+proof
+  have field0 := field
+  obtain ⟨fieldK, finK⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have finiteN := Finite.natural at n
+  have linear := mulVecMap.linear at K, n, n, A with comm, finiteN, hA
+  have fnA := LinearMap.function_of with linear
+  have inMaps : mulVecMap(K, n, n, A) ∈ linearMaps(coordinateModule(K, n), K, coordinateModule(K, n))
+    apply linearMaps.membership.backward
+    exact ⟨(functionSpace.mem_iff.backward with fnA), linear⟩
+  obtain ⟨fd, _⟩ := cldA.coordinateModule.finite_dimensional at K, n with fieldK, finiteN
+  have finC : Finite(Module.carrier(coordinateModule(K, n)))
+    rw coordinateModule.carrier_of
+    exact functionSpace.finite at n, Ring.carrier(K) with finiteN, finK
+  have value := p2ad.inductionSum.complex at K, F, H, coordinateModule(K, n), mulVecMap(K, n, n, A)
+    with fieldK, fd, finC, hF, hH, inMaps
+  exact ⟨inMaps, fd, value⟩
+
+-- The same, with the dimension recorded.
+theorem p2ad.hallAt.square_rank (K F U h : Set)
+  requires field : Field(K)
+  requires finite : FiniteDimensional(U, K)
+  requires hF : F ∈ hallFunctions(K)
+  requires linear : LinearMap(h, U, K, U)
+  shows finrank(U, K) ∈ ℕ ∧ ∃ M ∈ matrixSpace(K, finrank(U, K), finrank(U, K)),
+    hallAt(K, F, U, h) = F((finrank(U, K), M))
+proof
+  have comm := Field.to_comm_ring with field
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have moduleU := LinearMap.source_module with linear
+  have free := FiniteDimensional.finite_free at K, U with field, moduleU, finite
+  obtain ⟨b, basis⟩ := finrank.basis_exists at K, U with comm, nontrivial, moduleU, free
+  have hn := FiniteDimensional.finrank_member at K, U with field, moduleU, finite
+  have finiteN := Finite.natural at finrank(U, K)
+  have hh := linearMaps.of_linear with linear
+  have value := hallAt.basis at K, F, U, h, finrank(U, K), b with field, hF, hh, hn, basis
+  have M1 := linearToMatrix.mem at K, U, U, finrank(U, K), b, finrank(U, K), b, h with comm,
+    finiteN, finiteN, basis, basis, linear
+  exact ⟨hn, linearToMatrix(U, K, U, finrank(U, K), b, finrank(U, K), b, h), M1, value⟩
+
+-- rankPartValue at a pair: F(p) in dimension n, 0 elsewhere.
+theorem p2ad.rankPartValue.cases (n F p : Set)
+  requires value : F(p) ∈ complexCarrier
+  shows (fst(p) = n → rankPartValue(n, F, p) = F(p)) ∧
+    (fst(p) ≠ n → rankPartValue(n, F, p) = complexZero)
+proof
+  have zeroIn : complexZero ∈ complexCarrier by typecheck
+  unfold rankPartValue
+  refine ⟨?_, ?_⟩
+  . intro eq
+    apply p2aa.union_of_unique
+    . refine ⟨value, ?_⟩
+      left
+      exact ⟨eq, rfl⟩
+    . intros v hv
+      obtain ⟨_, alternatives⟩ := hv
+      rcases alternatives with ⟨_, vEq⟩ | ⟨ne, _⟩
+      . exact vEq
+      . exfalso
+        exact ne with eq
+  . intro ne
+    apply p2aa.union_of_unique
+    . refine ⟨zeroIn, ?_⟩
+      right
+      exact ⟨ne, rfl⟩
+    . intros v hv
+      obtain ⟨_, alternatives⟩ := hv
+      rcases alternatives with ⟨eq, _⟩ | ⟨_, vEq⟩
+      . exfalso
+        exact ne with eq
+      . exact vEq
+
+-- rankPart and scalar multiples keep the Hall functions.
+theorem p2ad.hallFunctions.rankPart_smul (K n a : Set)
+  requires comm : CommRing(K)
+  requires ha : a ∈ complexCarrier
+  shows ∀ F ∈ hallFunctions(K), rankPart(K, n, F) ∈ hallFunctions(K) ∧
+    hallSmul(K, a, F) ∈ hallFunctions(K)
+proof
+  intros F hF
+  obtain ⟨Fspace, Finv⟩ := hallFunctions.membership.forward with hF
+  have Ffn := functionSpace.mem_iff.forward with Fspace
+  have FIn : ∀ p ∈ squareMatrixPairs(K), F(p) ∈ complexCarrier
+    intros p hp
+    exact FunctionBetween.apply_closed with Ffn, hp
+  have rpVal : ∀ p ∈ squareMatrixPairs(K), rankPartValue(n, F, p) ∈ complexCarrier
+    intros p hp
+    obtain ⟨yes, no⟩ := p2ad.rankPartValue.cases at n, F, p with (FIn with p, hp)
+    by_cases eq : fst(p) = n
+    . rw (yes with eq)
+      exact FIn with p, hp
+    . rw (no with eq)
+      typecheck
+  refine ⟨?_, ?_⟩
+  . apply hallFunctions.membership.backward
+    refine ⟨?_, ?_⟩
+    . apply functionSpace.mem_iff.backward
+      apply tkJ.fin_graph_function
+      . intros u hu
+        simp [rankPart] at hu
+        obtain ⟨p, pIn, eq⟩ := hu
+        rw ← eq
+        exact product.pair with pIn, (rpVal with p, pIn)
+      . intros x y z xy xz
+        simp [rankPart] at xy
+        simp [rankPart] at xz
+        obtain ⟨k, _, e1⟩ := xy
+        obtain ⟨k2, _, e2⟩ := xz
+        obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+        obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+        cc
+      . intros x hx
+        refine ⟨rankPartValue(n, F, x), (rpVal with x, hx), ?_⟩
+        simp [rankPart]
+    . intros m hm A hA P hP
+      have finM := Finite.natural at m
+      obtain ⟨pM, pUnit⟩ := invertibleMatrices.unit at K, m, P with comm, finM, hP
+      have invM := matInverse.mem at K, m, P with comm, finM, pM, pUnit
+      have paM := matMul.mem_of at K, m, m, m, P, A with comm, finM, pM, hA
+      have cIn : matConj(K, m, P, A) ∈ matrixSpace(K, m, m)
+        unfold matConj
+        exact matMul.mem_of at K, m, m, m, matMul(K, m, m, m, P, A), matInverse(K, m, P) with comm,
+          finM, paM, invM
+      have p1 := p2aa.squarePairs_cover at K, m with hm
+      have pc := p1 with matConj(K, m, P, A), cIn
+      have pa := p1 with A, hA
+      rw [(p2aa.rankPart_apply at K, n, F, (m, matConj(K, m, P, A)) with pc),
+        (p2aa.rankPart_apply at K, n, F, (m, A) with pa)]
+      obtain ⟨y1, n1⟩ := p2ad.rankPartValue.cases at n, F, (m, matConj(K, m, P, A)) with
+        (FIn with (m, matConj(K, m, P, A)), pc)
+      obtain ⟨y2, n2⟩ := p2ad.rankPartValue.cases at n, F, (m, A) with (FIn with (m, A), pa)
+      by_cases eq : m = n
+      . have f1 : fst((m, matConj(K, m, P, A))) = n
+          rw fst.pair
+          exact eq
+        have f2 : fst((m, A)) = n
+          rw fst.pair
+          exact eq
+        rw [(y1 with f1), (y2 with f2)]
+        exact Finv with m, hm, A, hA, P, hP
+      . have f1 : fst((m, matConj(K, m, P, A))) ≠ n
+          rw fst.pair
+          exact eq
+        have f2 : fst((m, A)) ≠ n
+          rw fst.pair
+          exact eq
+        rw [(n1 with f1), (n2 with f2)]
+  . have smulVal : ∀ p ∈ squareMatrixPairs(K), hallSmul(K, a, F)(p) = ℂ[a * F(p)]
+      intros p hp
+      have shape : ∀ q ∈ hallSmul(K, a, F), ∃ x ∈ squareMatrixPairs(K), ∃ y, q = (x, y)
+        intros q hq
+        simp [hallSmul] at hq
+        obtain ⟨k, kIn, eq⟩ := hq
+        rw ← eq
+        exact ⟨k, kIn, ℂ[a * F(k)], rfl⟩
+      have total : ∀ x ∈ squareMatrixPairs(K), ∃ y, (x, y) ∈ hallSmul(K, a, F)
+        intros x hx
+        refine ⟨ℂ[a * F(x)], ?_⟩
+        simp [hallSmul]
+      have functional : ∀ x, ∀ y, ∀ z, (x, y) ∈ hallSmul(K, a, F) → (x, z) ∈ hallSmul(K, a, F) →
+          y = z
+        intros x y z xy xz
+        simp [hallSmul] at xy
+        simp [hallSmul] at xz
+        obtain ⟨k, _, e1⟩ := xy
+        obtain ⟨k2, _, e2⟩ := xz
+        obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+        obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+        cc
+      have mapped : (p, ℂ[a * F(p)]) ∈ hallSmul(K, a, F) by
+        simp [hallSmul]
+      exact p2aa.graph_apply with shape, total, functional, hp, mapped
+    apply hallFunctions.membership.backward
+    refine ⟨?_, ?_⟩
+    . apply functionSpace.mem_iff.backward
+      apply tkJ.fin_graph_function
+      . intros u hu
+        simp [hallSmul] at hu
+        obtain ⟨p, pIn, eq⟩ := hu
+        rw ← eq
+        have Fp := FIn with p, pIn
+        have v : ℂ[a * F(p)] ∈ complexCarrier by typecheck
+        exact product.pair with pIn, v
+      . intros x y z xy xz
+        simp [hallSmul] at xy
+        simp [hallSmul] at xz
+        obtain ⟨k, _, e1⟩ := xy
+        obtain ⟨k2, _, e2⟩ := xz
+        obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+        obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+        cc
+      . intros x hx
+        have Fx := FIn with x, hx
+        have v : ℂ[a * F(x)] ∈ complexCarrier by typecheck
+        refine ⟨ℂ[a * F(x)], v, ?_⟩
+        simp [hallSmul]
+    . intros m hm A hA P hP
+      have finM := Finite.natural at m
+      obtain ⟨pM, pUnit⟩ := invertibleMatrices.unit at K, m, P with comm, finM, hP
+      have invM := matInverse.mem at K, m, P with comm, finM, pM, pUnit
+      have paM := matMul.mem_of at K, m, m, m, P, A with comm, finM, pM, hA
+      have cIn : matConj(K, m, P, A) ∈ matrixSpace(K, m, m)
+        unfold matConj
+        exact matMul.mem_of at K, m, m, m, matMul(K, m, m, m, P, A), matInverse(K, m, P) with comm,
+          finM, paM, invM
+      have p1 := p2aa.squarePairs_cover at K, m with hm
+      have pc := p1 with matConj(K, m, P, A), cIn
+      have pa := p1 with A, hA
+      rw [(smulVal with (m, matConj(K, m, P, A)), pc), (smulVal with (m, A), pa)]
+      rw (Finv with m, hm, A, hA, P, hP)
+
+-- (a F)(p) = a F(p).
+theorem p2ad.hallSmul.apply (K a F p : Set)
+  requires hp : p ∈ squareMatrixPairs(K)
+  shows hallSmul(K, a, F)(p) = ℂ[a * F(p)]
+proof
+  have shape : ∀ q ∈ hallSmul(K, a, F), ∃ x ∈ squareMatrixPairs(K), ∃ y, q = (x, y)
+    intros q hq
+    simp [hallSmul] at hq
+    obtain ⟨k, kIn, eq⟩ := hq
+    rw ← eq
+    exact ⟨k, kIn, ℂ[a * F(k)], rfl⟩
+  have total : ∀ x ∈ squareMatrixPairs(K), ∃ y, (x, y) ∈ hallSmul(K, a, F)
+    intros x hx
+    refine ⟨ℂ[a * F(x)], ?_⟩
+    simp [hallSmul]
+  have functional : ∀ x, ∀ y, ∀ z, (x, y) ∈ hallSmul(K, a, F) → (x, z) ∈ hallSmul(K, a, F) → y = z
+    intros x y z xy xz
+    simp [hallSmul] at xy
+    simp [hallSmul] at xz
+    obtain ⟨k, _, e1⟩ := xy
+    obtain ⟨k2, _, e2⟩ := xz
+    obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+    obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+    cc
+  have mapped : (p, ℂ[a * F(p)]) ∈ hallSmul(K, a, F) by
+    simp [hallSmul]
+  exact p2aa.graph_apply with shape, total, functional, hp, mapped
+
+-- hallAt(a F) = a hallAt(F) on a finite-dimensional space.
+theorem p2ad.hallAt.smul (K a F U h : Set)
+  requires field : Field(K)
+  requires finite : FiniteDimensional(U, K)
+  requires ha : a ∈ complexCarrier
+  requires hF : F ∈ hallFunctions(K)
+  requires linear : LinearMap(h, U, K, U)
+  shows hallAt(K, hallSmul(K, a, F), U, h) = ℂ[a * hallAt(K, F, U, h)]
+proof
+  have comm := Field.to_comm_ring with field
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have moduleU := LinearMap.source_module with linear
+  have free := FiniteDimensional.finite_free at K, U with field, moduleU, finite
+  obtain ⟨b, basis⟩ := finrank.basis_exists at K, U with comm, nontrivial, moduleU, free
+  have hn := FiniteDimensional.finrank_member at K, U with field, moduleU, finite
+  have finiteN := Finite.natural at finrank(U, K)
+  have hh := linearMaps.of_linear with linear
+  obtain ⟨_, smulIn⟩ := (p2ad.hallFunctions.rankPart_smul at K, (0:N), a with comm, ha) with F, hF
+  have v1 := hallAt.basis at K, hallSmul(K, a, F), U, h, finrank(U, K), b with field, smulIn, hh,
+    hn, basis
+  have v2 := hallAt.basis at K, F, U, h, finrank(U, K), b with field, hF, hh, hn, basis
+  have M1 := linearToMatrix.mem at K, U, U, finrank(U, K), b, finrank(U, K), b, h with comm,
+    finiteN, finiteN, basis, basis, linear
+  have pIn := (p2aa.squarePairs_cover at K, finrank(U, K) with hn) with
+    linearToMatrix(U, K, U, finrank(U, K), b, finrank(U, K), b, h), M1
+  rw [v1, v2]
+  exact p2ad.hallSmul.apply at K, a, F, (finrank(U, K), linearToMatrix(U, K, U, finrank(U, K), b,
+    finrank(U, K), b, h)) with pIn
+
+-- Section: The ring
+-- The induction product and the pointwise operations keep class functions.
+theorem hallMul.closed (K F H : Set)
+  requires field : FiniteField(K)
+  requires hF : F ∈ hallFunctions(K)
+  requires hH : H ∈ hallFunctions(K)
+  shows hallMul(K, F, H) ∈ hallFunctions(K)
+proof
+  have field0 := field
+  obtain ⟨fieldK, finK⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  -- pairs and values
+  have pairs : ∀ p ∈ squareMatrixPairs(K), ∃ n ∈ ℕ, ∃ A ∈ matrixSpace(K, n, n), p = (n, A)
+    intros p hp
+    have hp0 := hp
+    unfold squareMatrixPairs at hp0
+    obtain ⟨S, hS, pS⟩ := union.membership.forward with hp0
+    simp [squareMatrixFamily] at hS
+    obtain ⟨n, natural, sEq⟩ := hS
+    rw ← sEq at pS
+    obtain ⟨_, m, hm, A, hA, pEq⟩ := product.membership.forward with pS
+    have mn := singleton.membership.forward with hm
+    rw mn at pEq
+    exact ⟨n, natural, A, hA, pEq⟩
+  have atPair : ∀ n ∈ ℕ, ∀ A ∈ matrixSpace(K, n, n), hallMul(K, F, H)((n, A)) =
+      inductionSum(K, F, H, coordinateModule(K, n), mulVecMap(K, n, n, A))
+    intros n hn A hA
+    have pIn := (p2aa.squarePairs_cover at K, n with hn) with A, hA
+    rw (p2ad.hallMul.apply at K, F, H, (n, A) with pIn)
+    unfold coordSpace
+    unfold matEnd
+    rw [fst.pair, snd.pair]
+  apply hallFunctions.membership.backward
+  refine ⟨?_, ?_⟩
+  . apply functionSpace.mem_iff.backward
+    apply tkJ.fin_graph_function
+    . intros u hu
+      simp [hallMul] at hu
+      obtain ⟨p, pIn, eq⟩ := hu
+      rw ← eq
+      obtain ⟨n, hn, A, hA, pEq⟩ := pairs with p, pIn
+      obtain ⟨_, _, ⟨c, cIn, cEq⟩⟩ := p2ad.coordinate.facts at K, F, H, n, A with field, hF, hH, hn,
+        hA
+      have v : inductionSum(K, F, H, coordSpace(K, fst(p)), matEnd(K, p)) ∈ complexCarrier
+        rw pEq
+        unfold coordSpace
+        unfold matEnd
+        rw [fst.pair, snd.pair, cEq]
+        exact cIn
+      exact product.pair with pIn, v
+    . intros x y z xy xz
+      simp [hallMul] at xy
+      simp [hallMul] at xz
+      obtain ⟨k, _, e1⟩ := xy
+      obtain ⟨k2, _, e2⟩ := xz
+      obtain ⟨k1a, k1b⟩ := orderedPair.injective with e1
+      obtain ⟨k2a, k2b⟩ := orderedPair.injective with e2
+      cc
+    . intros p pIn
+      obtain ⟨n, hn, A, hA, pEq⟩ := pairs with p, pIn
+      obtain ⟨_, _, ⟨c, cIn, cEq⟩⟩ := p2ad.coordinate.facts at K, F, H, n, A with field, hF, hH, hn,
+        hA
+      refine ⟨inductionSum(K, F, H, coordSpace(K, fst(p)), matEnd(K, p)), ?_, ?_⟩
+      . rw pEq
+        unfold coordSpace
+        unfold matEnd
+        rw [fst.pair, snd.pair, cEq]
+        exact cIn
+      . simp [hallMul]
+        exact ⟨p, pIn, rfl⟩
+  . intros n hn A hA P hP
+    have finiteN := Finite.natural at n
+    obtain ⟨pM, pUnit⟩ := invertibleMatrices.unit at K, n, P with comm, finiteN, hP
+    have invM := matInverse.mem at K, n, P with comm, finiteN, pM, pUnit
+    have paM := matMul.mem_of at K, n, n, n, P, A with comm, finiteN, pM, hA
+    have cIn : matConj(K, n, P, A) ∈ matrixSpace(K, n, n)
+      unfold matConj
+      exact matMul.mem_of at K, n, n, n, matMul(K, n, n, n, P, A), matInverse(K, n, P) with comm,
+        finiteN, paM, invM
+    rw [(atPair with n, hn, matConj(K, n, P, A), cIn), (atPair with n, hn, A, hA)]
+    obtain ⟨gA, fd, _⟩ := p2ad.coordinate.facts at K, F, H, n, A with field, hF, hH, hn, hA
+    obtain ⟨gC, _, _⟩ := p2ad.coordinate.facts at K, F, H, n, matConj(K, n, P, A) with field, hF,
+      hH, hn, cIn
+    have he := (invertibleMatrices.equiv_iff at K, n, P with comm, finiteN, pM).forward with hP
+    have mulVals : ∀ M ∈ matrixSpace(K, n, n), ∀ v ∈ functionSpace(n, Ring.carrier(K)),
+        mulVec(K, n, n, M, v) ∈ functionSpace(n, Ring.carrier(K))
+      intros M hM v hv
+      exact mulVec.mem at K, n, n, M, v with comm, finiteN, hM, hv
+    have inter : ∀ x ∈ Module.carrier(coordinateModule(K, n)), mulVecMap(K, n, n, P)(
+        mulVecMap(K, n, n, A)(x)) = mulVecMap(K, n, n, matConj(K, n, P, A))(mulVecMap(K, n, n, P)(x))
+      intros x hx0
+      have hx : x ∈ functionSpace(n, Ring.carrier(K))
+        rw coordinateModule.carrier_of at hx0
+        exact hx0
+      have ax := mulVals with A, hA, x, hx
+      have px := mulVals with P, pM, x, hx
+      rw [(mulVecMap.graph_apply at K, n, n, A, x with (mulVals with A, hA), hx),
+        (mulVecMap.graph_apply at K, n, n, P, mulVec(K, n, n, A, x) with (mulVals with P, pM), ax),
+        (mulVecMap.graph_apply at K, n, n, P, x with (mulVals with P, pM), hx),
+        (mulVecMap.graph_apply at K, n, n, matConj(K, n, P, A), mulVec(K, n, n, P, x) with
+          (mulVals with matConj(K, n, P, A), cIn), px)]
+      rw [(mulVec.mulVec at K, n, n, n, P, A, x with comm, finiteN, finiteN, pM, hA, hx),
+        (mulVec.mulVec at K, n, n, n, matConj(K, n, P, A), P, x with comm, finiteN, finiteN, cIn, pM,
+          hx)]
+      have prod : matMul(K, n, n, n, matConj(K, n, P, A), P) = matMul(K, n, n, n, P, A)
+        unfold matConj
+        rw [(matMul.assoc at K, n, n, n, n, matMul(K, n, n, n, P, A), matInverse(K, n, P), P with
+          comm, finiteN, finiteN, paM, invM, pM),
+          (matInverse.left_identity at K, n, P with comm, finiteN, pM, pUnit),
+          (matMul.one_right at K, n, n, matMul(K, n, n, n, P, A) with comm, finiteN, paM)]
+      rw prod
+    have eq := p2ad.inductionSum.equiv at K, F, H, coordinateModule(K, n), coordinateModule(K, n),
+      mulVecMap(K, n, n, A), mulVecMap(K, n, n, matConj(K, n, P, A)), mulVecMap(K, n, n, P) with
+      fieldK, fd, hF, hH, gA, gC, he, inter
+    rw eq
+
+-- Hall.mul_simClassOf: (F ∗ H)(g) = Σ_W F(g|W) H(g|V/W) at every
+-- endomorphism g of a finite-dimensional space.
+theorem hallMul.at (K F H V g : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(V, K)
+  requires hF : F ∈ hallFunctions(K)
+  requires hH : H ∈ hallFunctions(K)
+  requires hg : g ∈ linearMaps(V, K, V)
+  shows hallAt(K, hallMul(K, F, H), V, g) = inductionSum(K, F, H, V, g)
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have parts := Field.parts with fieldK
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have lin := linearMaps.linear with hg
+  have moduleV := LinearMap.source_module with lin
+  have free := FiniteDimensional.finite_free at K, V with fieldK, moduleV, finite
+  obtain ⟨b, basis⟩ := finrank.basis_exists at K, V with comm, nontrivial, moduleV, free
+  have hn := FiniteDimensional.finrank_member at K, V with fieldK, moduleV, finite
+  have finiteN := Finite.natural at finrank(V, K)
+  have closed := hallMul.closed at K, F, H with field, hF, hH
+  have value := hallAt.basis at K, hallMul(K, F, H), V, g, finrank(V, K), b with fieldK, closed, hg,
+    hn, basis
+  have MIn := linearToMatrix.mem at K, V, V, finrank(V, K), b, finrank(V, K), b, g with comm,
+    finiteN, finiteN, basis, basis, lin
+  have pIn := (p2aa.squarePairs_cover at K, finrank(V, K) with hn) with
+    linearToMatrix(V, K, V, finrank(V, K), b, finrank(V, K), b, g), MIn
+  rw value
+  rw (p2ad.hallMul.apply at K, F, H, (finrank(V, K), linearToMatrix(V, K, V, finrank(V, K), b,
+    finrank(V, K), b, g)) with pIn)
+  unfold coordSpace
+  unfold matEnd
+  rw [fst.pair, snd.pair]
+  obtain ⟨gM, fdN, _⟩ := p2ad.coordinate.facts at K, F, H, finrank(V, K),
+    linearToMatrix(V, K, V, finrank(V, K), b, finrank(V, K), b, g) with field, hF, hH, hn, MIn
+  have he := ModuleBasis.combination_map_equiv at K, V, finrank(V, K), b with comm, moduleV,
+    finiteN, basis
+  have basis0 := basis
+  obtain ⟨_, spans⟩ := basis0
+  obtain ⟨_, bFn, _⟩ := spans
+  have combVals : ∀ c ∈ functionSpace(finrank(V, K), Ring.carrier(K)),
+      moduleCombination(V, K, finrank(V, K), c, b) ∈ Module.carrier(V)
+    intros c hc
+    have cFn := functionSpace.mem_iff.forward with hc
+    exact moduleCombination.mem_of at K, V, finrank(V, K), c, b with ringK, moduleV, finiteN, cFn,
+      bFn
+  have gFn := LinearMap.function_of with lin
+  have inter : ∀ c ∈ Module.carrier(coordinateModule(K, finrank(V, K))),
+      combinationMap(V, K, finrank(V, K), b)(mulVecMap(K, finrank(V, K), finrank(V, K),
+        linearToMatrix(V, K, V, finrank(V, K), b, finrank(V, K), b, g))(c)) =
+      g(combinationMap(V, K, finrank(V, K), b)(c))
+    intros c hc0
+    have hc : c ∈ functionSpace(finrank(V, K), Ring.carrier(K))
+      rw coordinateModule.carrier_of at hc0
+      exact hc0
+    have cFn := functionSpace.mem_iff.forward with hc
+    have mulVals : ∀ v ∈ functionSpace(finrank(V, K), Ring.carrier(K)), mulVec(K, finrank(V, K),
+        finrank(V, K), linearToMatrix(V, K, V, finrank(V, K), b, finrank(V, K), b, g), v) ∈
+        functionSpace(finrank(V, K), Ring.carrier(K))
+      intros v hv
+      exact mulVec.mem at K, finrank(V, K), finrank(V, K), linearToMatrix(V, K, V, finrank(V, K), b,
+        finrank(V, K), b, g), v with comm, finiteN, MIn, hv
+    have Mc := mulVals with c, hc
+    rw [(mulVecMap.graph_apply at K, finrank(V, K), finrank(V, K), linearToMatrix(V, K, V,
+      finrank(V, K), b, finrank(V, K), b, g), c with mulVals, hc),
+      (combinationMap.graph_apply at V, K, finrank(V, K), b, mulVec(K, finrank(V, K), finrank(V, K),
+        linearToMatrix(V, K, V, finrank(V, K), b, finrank(V, K), b, g), c) with combVals, Mc),
+      (combinationMap.graph_apply at V, K, finrank(V, K), b, c with combVals, hc)]
+    have xIn := combVals with c, hc
+    have gx := FunctionBetween.apply_closed with gFn, xIn
+    have coordsX := basisCoordinates.of_combination at K, V, finrank(V, K), b, c with comm, moduleV,
+      basis, finiteN, cFn
+    have coordsG := linearToMatrix.coordinates at K, V, V, finrank(V, K), b, finrank(V, K), b, g,
+      moduleCombination(V, K, finrank(V, K), c, b) with comm, finiteN, finiteN, basis, basis, lin, xIn
+    rw coordsX at coordsG
+    have expand := basisCoordinates.combination at K, V, finrank(V, K), b,
+      g(moduleCombination(V, K, finrank(V, K), c, b)) with comm, moduleV, basis, finiteN, gx
+    rw coordsG at expand
+    rw ← expand
+  exact p2ad.inductionSum.equiv at K, F, H, coordinateModule(K, finrank(V, K)), V,
+    mulVecMap(K, finrank(V, K), finrank(V, K), linearToMatrix(V, K, V, finrank(V, K), b,
+      finrank(V, K), b, g)), g, combinationMap(V, K, finrank(V, K), b) with fieldK, fdN, hF, hH, gM,
+    hg, he, inter
+
+theorem hallRing.smul_mul (K a F H : Set)
+  requires field : FiniteField(K)
+  requires ha : a ∈ complexCarrier
+  requires hF : F ∈ hallFunctions(K)
+  requires hH : H ∈ hallFunctions(K)
+  shows hallMul(K, hallSmul(K, a, F), H) = hallSmul(K, a, hallMul(K, F, H))
+proof
+  have field0 := field
+  obtain ⟨fieldK, finK⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have closure := p2ad.hallFunctions.rankPart_smul at K, (0:N), a with comm, ha
+  obtain ⟨_, aF⟩ := closure with F, hF
+  have mulA := hallMul.closed at K, hallSmul(K, a, F), H with field, aF, hH
+  have mulF := hallMul.closed at K, F, H with field, hF, hH
+  obtain ⟨_, aMul⟩ := closure with hallMul(K, F, H), mulF
+  obtain ⟨s1, _⟩ := hallFunctions.membership.forward with mulA
+  obtain ⟨s2, _⟩ := hallFunctions.membership.forward with aMul
+  have fn1 := functionSpace.mem_iff.forward with s1
+  have fn2 := functionSpace.mem_iff.forward with s2
+  apply FunctionBetween.ext with fn1, fn2
+  intros p hp
+  rw (p2ad.hallSmul.apply at K, a, hallMul(K, F, H), p with hp)
+  rw [(p2ad.hallMul.apply at K, hallSmul(K, a, F), H, p with hp),
+    (p2ad.hallMul.apply at K, F, H, p with hp)]
+  have hp0 := hp
+  unfold squareMatrixPairs at hp0
+  obtain ⟨S, hS, pS⟩ := union.membership.forward with hp0
+  simp [squareMatrixFamily] at hS
+  obtain ⟨d, hd, sEq⟩ := hS
+  rw ← sEq at pS
+  obtain ⟨_, d2, hd2, A, hA, pEq⟩ := product.membership.forward with pS
+  have dd := singleton.membership.forward with hd2
+  rw dd at pEq
+  have finiteD := Finite.natural at d
+  rw pEq
+  unfold coordSpace
+  unfold matEnd
+  rw [fst.pair, snd.pair]
+  obtain ⟨gA, fd, _⟩ := p2ad.coordinate.facts at K, F, H, d, A with field, hF, hH, hd, hA
+  have glin := linearMaps.linear with gA
+  have moduleV := LinearMap.source_module with glin
+  have finC : Finite(Module.carrier(coordinateModule(K, d)))
+    rw coordinateModule.carrier_of
+    exact functionSpace.finite at d, Ring.carrier(K) with finiteD, finK
+  have finP := Finite.powerset at Module.carrier(coordinateModule(K, d)) with finC
+  have stableSub : stableSubspaces(K, coordinateModule(K, d), mulVecMap(K, d, d, A)) ⊆
+      𝒫(Module.carrier(coordinateModule(K, d)))
+    intros W hW
+    obtain ⟨wP, _, _⟩ := stableSubspaces.membership.forward with hW
+    exact wP
+  have finS := Finite.subset with finP, stableSub
+  obtain ⟨Fspace, _⟩ := hallFunctions.membership.forward with hF
+  obtain ⟨Hspace, _⟩ := hallFunctions.membership.forward with hH
+  have Ffn := functionSpace.mem_iff.forward with Fspace
+  have Hfn := functionSpace.mem_iff.forward with Hspace
+  have parts : ∀ W ∈ stableSubspaces(K, coordinateModule(K, d), mulVecMap(K, d, d, A)),
+      hallAt(K, F, subModuleOf(K, coordinateModule(K, d), W), endOnSub(W, mulVecMap(K, d, d, A))) ∈
+        complexCarrier ∧
+      hallAt(K, H, quotModuleOf(K, coordinateModule(K, d), W),
+        endOnQuot(coordinateModule(K, d), W, mulVecMap(K, d, d, A))) ∈ complexCarrier ∧
+      hallAt(K, hallSmul(K, a, F), subModuleOf(K, coordinateModule(K, d), W),
+        endOnSub(W, mulVecMap(K, d, d, A))) = ℂ[a * hallAt(K, F, subModuleOf(K, coordinateModule(K,
+          d), W), endOnSub(W, mulVecMap(K, d, d, A)))]
+    intros W hW
+    obtain ⟨_, sub, _⟩ := stableSubspaces.membership.forward with hW
+    obtain ⟨finSub, _⟩ := SubmoduleOf.finite_dimensional at K, coordinateModule(K, d), W with fieldK,
+      moduleV, fd, sub
+    have finSub2 : FiniteDimensional(subModuleOf(K, coordinateModule(K, d), W), K)
+      unfold subModuleOf
+      exact finSub
+    have linSub := p2ad.endOnSub.linear at K, coordinateModule(K, d), W, mulVecMap(K, d, d, A) with
+      ringK, gA, hW
+    obtain ⟨m1, m1N, M1, M1In, e1⟩ := p2ad.hallAt.square at K, F, subModuleOf(K,
+      coordinateModule(K, d), W), endOnSub(W, mulVecMap(K, d, d, A)) with fieldK, finSub2, hF, linSub
+    have qLinear := SubmoduleOf.quotient_map_linear at K, coordinateModule(K, d), W with ringK,
+      moduleV, sub
+    have surjective := SubmoduleOf.quotient_map_surjective at K, coordinateModule(K, d), W with
+      ringK, moduleV, sub
+    have finQ := LinearMap.surjective_finite_dimensional at K, coordinateModule(K, d),
+      quotientModule(coordinateModule(K, d), K, W), quotientModuleMap(coordinateModule(K, d), W) with
+      fieldK, moduleV, fd, qLinear, surjective
+    have finQ2 : FiniteDimensional(quotModuleOf(K, coordinateModule(K, d), W), K)
+      unfold quotModuleOf
+      exact finQ
+    obtain ⟨linQ, _⟩ := p2ad.endOnQuot.linear at K, coordinateModule(K, d), W, mulVecMap(K, d, d, A)
+      with ringK, gA, hW
+    obtain ⟨m2, m2N, M2, M2In, e2⟩ := p2ad.hallAt.square at K, H, quotModuleOf(K,
+      coordinateModule(K, d), W), endOnQuot(coordinateModule(K, d), W, mulVecMap(K, d, d, A)) with
+      fieldK, finQ2, hH, linQ
+    have p1 := (p2aa.squarePairs_cover at K, m1 with m1N) with M1, M1In
+    have p2 := (p2aa.squarePairs_cover at K, m2 with m2N) with M2, M2In
+    have v1 := FunctionBetween.apply_closed with Ffn, p1
+    have v2 := FunctionBetween.apply_closed with Hfn, p2
+    rw [e1, e2]
+    refine ⟨v1, v2, ?_⟩
+    rw ← e1
+    exact p2ad.hallAt.smul at K, a, F, subModuleOf(K, coordinateModule(K, d), W),
+      endOnSub(W, mulVecMap(K, d, d, A)) with fieldK, finSub2, ha, hF, linSub
+  have values : ∀ W ∈ stableSubspaces(K, coordinateModule(K, d), mulVecMap(K, d, d, A)),
+      inductionTerms(K, F, H, coordinateModule(K, d), mulVecMap(K, d, d, A))(W) ∈ complexCarrier
+    intros W hW
+    obtain ⟨x1, x2, _⟩ := parts with W, hW
+    rw (p2ad.inductionTerms.apply at K, F, H, coordinateModule(K, d), mulVecMap(K, d, d, A), W with
+      hW)
+    typecheck
+  have product : ∀ W ∈ stableSubspaces(K, coordinateModule(K, d), mulVecMap(K, d, d, A)),
+      inductionTerms(K, hallSmul(K, a, F), H, coordinateModule(K, d), mulVecMap(K, d, d, A))(W) =
+        ℂ[a * inductionTerms(K, F, H, coordinateModule(K, d), mulVecMap(K, d, d, A))(W)]
+    intros W hW
+    obtain ⟨x1, x2, sm⟩ := parts with W, hW
+    rw [(p2ad.inductionTerms.apply at K, hallSmul(K, a, F), H, coordinateModule(K, d),
+      mulVecMap(K, d, d, A), W with hW), (p2ad.inductionTerms.apply at K, F, H,
+      coordinateModule(K, d), mulVecMap(K, d, d, A), W with hW), sm]
+    ring
+  unfold inductionSum
+  exact p2aa.sum_scale at stableSubspaces(K, coordinateModule(K, d), mulVecMap(K, d, d, A)),
+    inductionTerms(K, F, H, coordinateModule(K, d), mulVecMap(K, d, d, A)),
+    inductionTerms(K, hallSmul(K, a, F), H, coordinateModule(K, d), mulVecMap(K, d, d, A)), a with
+    finS, ha, values, product
+
+-- Hall.one_apply: the unit is 1 on the class of dimension 0, else 0.
+theorem hallOne.value (K p : Set)
+  requires field : Field(K)
+  requires hp : p ∈ squareMatrixPairs(K)
+  shows (fst(p) = (0:N) → hallOne(K)(p) = complexOne) ∧
+    (fst(p) ≠ (0:N) → hallOne(K)(p) = complexZero)
+proof
+  have oneC : complexOne ∈ complexCarrier by typecheck
+  have zeroC : complexZero ∈ complexCarrier by typecheck
+  obtain ⟨_, constV⟩ := p2aa.const_laws at squareMatrixPairs(K), complexOne, complexCarrier with oneC
+  have cp := constV with p, hp
+  unfold hallOne
+  rw (p2aa.rankPart_apply at K, (0:N), constOne(K), p with hp)
+  unfold rankPartValue
+  refine ⟨?_, ?_⟩
+  . intro zero
+    apply p2aa.union_of_unique
+    . refine ⟨oneC, ?_⟩
+      left
+      unfold constOne
+      have cps : complexOne = (squareMatrixPairs(K) × {complexOne})(p) by rw cp
+      exact ⟨zero, cps⟩
+    . intros v hv
+      obtain ⟨_, alternatives⟩ := hv
+      rcases alternatives with ⟨_, vEq⟩ | ⟨notZero, _⟩
+      . unfold constOne at vEq
+        rw [vEq, cp]
+      . exfalso
+        exact notZero with zero
+  . intro notZero
+    apply p2aa.union_of_unique
+    . refine ⟨zeroC, ?_⟩
+      right
+      exact ⟨notZero, rfl⟩
+    . intros v hv
+      obtain ⟨_, alternatives⟩ := hv
+      rcases alternatives with ⟨isZero, _⟩ | ⟨_, vEq⟩
+      . exfalso
+        exact notZero with isZero
+      . exact vEq
+
+-- Hall.mul_apply_eq_zero_of_dim_lt: if F vanishes below dimension m and
+-- H below dimension n, then F ∗ H vanishes below dimension m + n.
+theorem hallMul.vanish_below (K F H m n : Set)
+  requires field : FiniteField(K)
+  requires hF : F ∈ hallFunctions(K)
+  requires hH : H ∈ hallFunctions(K)
+  requires hm : m ∈ ℕ
+  requires hn : n ∈ ℕ
+  requires lowF : ∀ p ∈ squareMatrixPairs(K), (fst(p):N) < (m:N) → F(p) = complexZero
+  requires lowH : ∀ p ∈ squareMatrixPairs(K), (fst(p):N) < (n:N) → H(p) = complexZero
+  shows ∀ p ∈ squareMatrixPairs(K), (fst(p):N) < add(m, n) →
+    hallMul(K, F, H)(p) = complexZero
+proof
+  have field0 := field
+  obtain ⟨fieldK, finK⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have mN := nat.omega.backward with hm
+  have nN := nat.omega.backward with hn
+  obtain ⟨abelian, carrierC, _, oneC⟩ := p2aa.complexAdditive_facts
+  intros p hp lt
+  have hp0 := hp
+  unfold squareMatrixPairs at hp0
+  obtain ⟨S, hS, pS⟩ := union.membership.forward with hp0
+  simp [squareMatrixFamily] at hS
+  obtain ⟨d, hd, sEq⟩ := hS
+  rw ← sEq at pS
+  obtain ⟨_, d2, hd2, A, hA, pEq⟩ := product.membership.forward with pS
+  have dd := singleton.membership.forward with hd2
+  rw dd at pEq
+  have dN := nat.omega.backward with hd
+  have finiteD := Finite.natural at d
+  rw (p2ad.hallMul.apply at K, F, H, p with hp)
+  rw pEq at lt
+  rw fst.pair at lt
+  rw pEq
+  unfold coordSpace
+  unfold matEnd
+  rw [fst.pair, snd.pair]
+  obtain ⟨gA, fd, _⟩ := p2ad.coordinate.facts at K, F, H, d, A with field, hF, hH, hd, hA
+  obtain ⟨_, rankD⟩ := cldA.coordinateModule.finite_dimensional at K, d with fieldK, finiteD
+  rw (cardinality.natural at d) at rankD
+  have glin := linearMaps.linear with gA
+  have moduleV := LinearMap.source_module with glin
+  have finC : Finite(Module.carrier(coordinateModule(K, d)))
+    rw coordinateModule.carrier_of
+    exact functionSpace.finite at d, Ring.carrier(K) with finiteD, finK
+  have finP := Finite.powerset at Module.carrier(coordinateModule(K, d)) with finC
+  have stableSub : stableSubspaces(K, coordinateModule(K, d), mulVecMap(K, d, d, A)) ⊆
+      𝒫(Module.carrier(coordinateModule(K, d)))
+    intros W hW
+    obtain ⟨wP, _, _⟩ := stableSubspaces.membership.forward with hW
+    exact wP
+  have finS := Finite.subset with finP, stableSub
+  have zeros : ∀ W ∈ stableSubspaces(K, coordinateModule(K, d), mulVecMap(K, d, d, A)),
+      inductionTerms(K, F, H, coordinateModule(K, d), mulVecMap(K, d, d, A))(W) =
+        Group.one(complexAdditiveGroup)
+    intros W hW
+    rw oneC
+    rw (p2ad.inductionTerms.apply at K, F, H, coordinateModule(K, d), mulVecMap(K, d, d, A), W with
+      hW)
+    obtain ⟨_, sub, _⟩ := stableSubspaces.membership.forward with hW
+    obtain ⟨finSub, _⟩ := SubmoduleOf.finite_dimensional at K, coordinateModule(K, d), W with fieldK,
+      moduleV, fd, sub
+    have finSub2 : FiniteDimensional(subModuleOf(K, coordinateModule(K, d), W), K)
+      unfold subModuleOf
+      exact finSub
+    have linSub := p2ad.endOnSub.linear at K, coordinateModule(K, d), W, mulVecMap(K, d, d, A) with
+      ringK, gA, hW
+    obtain ⟨r1N, M1, M1In, e1⟩ := p2ad.hallAt.square_rank at K, F, subModuleOf(K,
+      coordinateModule(K, d), W), endOnSub(W, mulVecMap(K, d, d, A)) with fieldK, finSub2, hF, linSub
+    have qLinear := SubmoduleOf.quotient_map_linear at K, coordinateModule(K, d), W with ringK,
+      moduleV, sub
+    have surjective := SubmoduleOf.quotient_map_surjective at K, coordinateModule(K, d), W with
+      ringK, moduleV, sub
+    have finQ := LinearMap.surjective_finite_dimensional at K, coordinateModule(K, d),
+      quotientModule(coordinateModule(K, d), K, W), quotientModuleMap(coordinateModule(K, d), W) with
+      fieldK, moduleV, fd, qLinear, surjective
+    have finQ2 : FiniteDimensional(quotModuleOf(K, coordinateModule(K, d), W), K)
+      unfold quotModuleOf
+      exact finQ
+    obtain ⟨linQ, _⟩ := p2ad.endOnQuot.linear at K, coordinateModule(K, d), W, mulVecMap(K, d, d, A)
+      with ringK, gA, hW
+    obtain ⟨r2N, M2, M2In, e2⟩ := p2ad.hallAt.square_rank at K, H, quotModuleOf(K,
+      coordinateModule(K, d), W), endOnQuot(coordinateModule(K, d), W, mulVecMap(K, d, d, A)) with
+      fieldK, finQ2, hH, linQ
+    have sumRank := SubmoduleOf.finrank_quotient at K, coordinateModule(K, d), W with fieldK,
+      moduleV, fd, sub
+    rw rankD at sumRank
+    have r1 := nat.omega.backward with r1N
+    have r2 := nat.omega.backward with r2N
+    have p1 := (p2aa.squarePairs_cover at K, finrank(subModuleOf(K, coordinateModule(K, d), W), K)
+      with r1N) with M1, M1In
+    have p2 := (p2aa.squarePairs_cover at K, finrank(quotModuleOf(K, coordinateModule(K, d), W), K)
+      with r2N) with M2, M2In
+    obtain ⟨Hspace, _⟩ := hallFunctions.membership.forward with hH
+    obtain ⟨Fspace, _⟩ := hallFunctions.membership.forward with hF
+    have Ffn := functionSpace.mem_iff.forward with Fspace
+    have Hfn := functionSpace.mem_iff.forward with Hspace
+    have v1 := FunctionBetween.apply_closed with Ffn, p1
+    have v2 := FunctionBetween.apply_closed with Hfn, p2
+    rw [e1, e2]
+    have subEq : finrank(subModuleOf(K, coordinateModule(K, d), W), K) =
+        finrank(submoduleModule(coordinateModule(K, d), K, W), K)
+      unfold subModuleOf
+      rfl
+    have quotEq : finrank(quotModuleOf(K, coordinateModule(K, d), W), K) =
+        finrank(quotientModule(coordinateModule(K, d), K, W), K)
+      unfold quotModuleOf
+      rfl
+    by_cases small : (finrank(subModuleOf(K, coordinateModule(K, d), W), K):N) < (m:N)
+    . have f0 := lowF with (finrank(subModuleOf(K, coordinateModule(K, d), W), K), M1), p1
+      rw fst.pair at f0
+      rw (f0 with small)
+      ring
+    . have small2 : (finrank(quotModuleOf(K, coordinateModule(K, d), W), K):N) < (n:N)
+        rw [subEq] at small
+        rw quotEq
+        arith
+      have h0 := lowH with (finrank(quotModuleOf(K, coordinateModule(K, d), W), K), M2), p2
+      rw fst.pair at h0
+      rw (h0 with small2)
+      ring
+  have total := groupFiniteSum.zero at complexAdditiveGroup, stableSubspaces(K, coordinateModule(K,
+    d), mulVecMap(K, d, d, A)), inductionTerms(K, F, H, coordinateModule(K, d),
+    mulVecMap(K, d, d, A)) with abelian, finS, zeros
+  rw oneC at total
+  unfold inductionSum
+  unfold csLGSum
+  exact total
+
+-- Section: The Mackey formula
+-- Hall.blockAverage_mul (Mackey formula): δ(F ∗ H)(a, b) =
+-- Σ_{A a-stable} (δF(a|A, ·) ∗ δH(a|V/A, ·))(b).
+def mackeyTerms (K F H V a W b : Set) : Set :=
+  { (A, hallAt(K, hallMul(K, blockSlice(K, F, subModuleOf(K, V, A), endOnSub(A, a)),
+      blockSlice(K, H, quotModuleOf(K, V, A), endOnQuot(V, A, a))), W, b)) |
+    A ∈ stableSubspaces(K, V, a) }
+
+-- blockAverageAt.mul (the Mackey formula) is proved in GRH.LocalGL.Mackey.
+
+-- Section: Frobenius reciprocity
+-- Hall.classInner_evalGL: the class inner product on GLₙ(K) of evalGL F
+-- and evalGL H is rankInner n F H.
+theorem classInner.evalGL (K n F H : Set)
+  requires field : FiniteField(K)
+  requires natural : n ∈ ℕ
+  requires hF : F ∈ hallFunctions(K)
+  requires hH : H ∈ hallFunctions(K)
+  shows classInner(generalLinearGroup(K, n), evalGL(K, n, F), evalGL(K, n, H)) =
+    rankInner(K, n, F, H)
+proof
+  obtain ⟨fieldK, _⟩ := field
+  have comm := Field.to_comm_ring with fieldK
+  have nNat := nat.omega.backward with natural
+  have finiteN := Finite.natural at n
+  have carrierEq := generalLinearGroup.carrier_eq at K, n with comm, finiteN
+  have agree : ∀ g ∈ invertibleMatrices(K, n), classInnerTerms(invertibleMatrices(K, n), evalGL(K, n, F), evalGL(K, n, H))(g) = rankInnerTerms(K, n, F, H)(g)
+    intros g hg
+    rw [(p2aa.classInnerTerms_apply at invertibleMatrices(K, n), evalGL(K, n, F), evalGL(K, n, H), g with hg), (p2aa.rankInnerTerms_apply at K, n, F, H, g with hg), (p2aa.evalGL_apply at K, n, F, g with hg), (p2aa.evalGL_apply at K, n, H, g with hg)]
+  have same := groupFiniteSum.congr at complexAdditiveGroup, invertibleMatrices(K, n), classInnerTerms(invertibleMatrices(K, n), evalGL(K, n, F), evalGL(K, n, H)), rankInnerTerms(K, n, F, H) with agree
+  unfold classInner
+  unfold rankInner
+  rw carrierEq
+  unfold finMean
+  unfold csLGSum
+  rw same
+
+-- evalGL F is a class function on GLₙ(K) (Shintani/LabelCharacters.lean,
+-- evalGL_conj), and every class function on GLₙ(K) is one
+-- (exists_eq_evalGL).
+theorem evalGL.class_function (K n F : Set)
+  requires field : FiniteField(K)
+  requires natural : n ∈ ℕ
+  requires hF : F ∈ hallFunctions(K)
+  shows IsClassFunction(generalLinearGroup(K, n), evalGL(K, n, F))
+proof
+  obtain ⟨fieldK, _⟩ := field
+  have comm := Field.to_comm_ring with fieldK
+  have nNat := nat.omega.backward with natural
+  have finiteN := Finite.natural at n
+  have carrierEq := generalLinearGroup.carrier_eq at K, n with comm, finiteN
+  obtain ⟨fF, invariant⟩ := hallFunctions.membership.forward with hF
+  have fn := functionSpace.mem_iff.forward with fF
+  have cover := p2aa.squarePairs_cover at K, n with natural
+  have sub := invertibleMatrices.subset at K, n with comm, finiteN
+  have valueIn : ∀ g ∈ invertibleMatrices(K, n), F((n, g)) ∈ complexCarrier
+    intros g hg
+    exact FunctionBetween.apply_closed with fn, (cover with g, (sub with g, hg))
+  have relation : RelationBetween(evalGL(K, n, F), invertibleMatrices(K, n), complexCarrier)
+    unfold RelationBetween
+    unfold Subset
+    intros p hp
+    simp [evalGL] at hp
+    obtain ⟨k, kIn, eq⟩ := hp
+    rw ← eq
+    exact product.pair with kIn, (valueIn with k, kIn)
+  have functional : Functional(evalGL(K, n, F))
+    unfold Functional
+    intros a b ab c ac
+    unfold relates at ab
+    unfold relates at ac
+    simp [evalGL] at ab
+    simp [evalGL] at ac
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨k2, _, acEq⟩ := ac
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨k2a, k2c⟩ := orderedPair.injective with acEq
+    cc
+  have total : ∀ a ∈ invertibleMatrices(K, n), ∃ b ∈ complexCarrier, relates(evalGL(K, n, F), a, b)
+    intros a aIn
+    refine ⟨F((n, a)), (valueIn with a, aIn), ?_⟩
+    unfold relates
+    simp [evalGL]
+  have eFn : FunctionBetween(evalGL(K, n, F), invertibleMatrices(K, n), complexCarrier)
+    refine ⟨relation, functional, total⟩
+  unfold IsClassFunction
+  refine ⟨?_, ?_⟩
+  . unfold groupFunctions
+    rw carrierEq
+    exact functionSpace.mem_iff.backward with eFn
+  . intros g hg x hx
+    have glGroup0 := generalLinearGroup.group at K, n with comm, finiteN
+    have conjIn0 : Group.mul(generalLinearGroup(K, n))(Group.mul(generalLinearGroup(K, n))(x, g), Group.inv(generalLinearGroup(K, n))(x)) ∈ Group.carrier(generalLinearGroup(K, n)) by typecheck
+    rw carrierEq at hg
+    rw carrierEq at hx
+    rw carrierEq at conjIn0
+    have conjEq := p2aa.generalLinear_conj at K, n, x, g with comm, finiteN, hx, hg
+    rw conjEq at conjIn0
+    rw [conjEq, (p2aa.evalGL_apply at K, n, F, matConj(K, n, x, g) with conjIn0), (p2aa.evalGL_apply at K, n, F, g with hg)]
+    exact invariant with n, natural, g, (sub with g, hg), x, hx
+
+-- The extension of a class function Y on GLₙ(K) to the pairs (m, A): Y(A)
+-- at m = n and A invertible, 0 elsewhere (helpers for evalGL.surjective).
+def p2aaHallExtendValue (K n Y p : Set) : Set :=
+  ⋃({ c ∈ complexCarrier | (fst(p) = n ∧ snd(p) ∈ invertibleMatrices(K, n) ∧ c = Y(snd(p))) ∨
+    (¬(fst(p) = n ∧ snd(p) ∈ invertibleMatrices(K, n)) ∧ c = complexZero) })
+
+def p2aaHallExtend (K n Y : Set) : Set :=
+  { (p, p2aaHallExtendValue(K, n, Y, p)) | p ∈ squareMatrixPairs(K) }
+
+theorem p2aa.hallExtendValue_laws (K n Y p : Set)
+  requires values : ∀ g ∈ invertibleMatrices(K, n), Y(g) ∈ complexCarrier
+  shows ((fst(p) = n ∧ snd(p) ∈ invertibleMatrices(K, n)) → p2aaHallExtendValue(K, n, Y, p) = Y(snd(p))) ∧
+    (¬(fst(p) = n ∧ snd(p) ∈ invertibleMatrices(K, n)) → p2aaHallExtendValue(K, n, Y, p) = complexZero)
+proof
+  have zeroC : complexZero ∈ complexCarrier by typecheck
+  unfold p2aaHallExtendValue
+  refine ⟨?_, ?_⟩
+  . intro cond
+    obtain ⟨c1, c2⟩ := cond
+    apply p2aa.union_of_unique
+    . refine ⟨(values with snd(p), c2), ?_⟩
+      left
+      exact ⟨c1, c2, rfl⟩
+    . intros v hv
+      obtain ⟨_, alternatives⟩ := hv
+      rcases alternatives with ⟨_, _, vEq⟩ | ⟨notCond, _⟩
+      . exact vEq
+      . exfalso
+        exact notCond with ⟨c1, c2⟩
+  . intro notCond
+    apply p2aa.union_of_unique
+    . refine ⟨zeroC, ?_⟩
+      right
+      exact ⟨notCond, rfl⟩
+    . intros v hv
+      obtain ⟨_, alternatives⟩ := hv
+      rcases alternatives with ⟨d1, d2, _⟩ | ⟨_, vEq⟩
+      . exfalso
+        exact notCond with ⟨d1, d2⟩
+      . exact vEq
+
+theorem p2aa.hallExtend_apply (K n Y p : Set)
+  requires hp : p ∈ squareMatrixPairs(K)
+  shows p2aaHallExtend(K, n, Y)(p) = p2aaHallExtendValue(K, n, Y, p)
+proof
+  have shape : ∀ q ∈ p2aaHallExtend(K, n, Y), ∃ a ∈ squareMatrixPairs(K), ∃ b, q = (a, b) by
+    intros q hq
+    simp [p2aaHallExtend] at hq
+    obtain ⟨k, kIn, eq⟩ := hq
+    rw ← eq
+    exact ⟨k, kIn, p2aaHallExtendValue(K, n, Y, k), rfl⟩
+  have total : ∀ a ∈ squareMatrixPairs(K), ∃ b, (a, b) ∈ p2aaHallExtend(K, n, Y) by
+    intros a aIn
+    refine ⟨p2aaHallExtendValue(K, n, Y, a), ?_⟩
+    simp [p2aaHallExtend]
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ p2aaHallExtend(K, n, Y) → (a, c) ∈ p2aaHallExtend(K, n, Y) → b = c by
+    intros a b c ab ac
+    simp [p2aaHallExtend] at ab
+    simp [p2aaHallExtend] at ac
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨k2, _, acEq⟩ := ac
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨k2a, k2c⟩ := orderedPair.injective with acEq
+    cc
+  have mapped : (p, p2aaHallExtendValue(K, n, Y, p)) ∈ p2aaHallExtend(K, n, Y) by
+    simp [p2aaHallExtend]
+  exact p2aa.graph_apply with shape, total, functional, hp, mapped
+
+-- A conjugate P A P⁻¹ is invertible exactly when A is.
+theorem p2aa.matConj_invertible (K m P A : Set)
+  requires comm : CommRing(K)
+  requires finiteM : Finite(m)
+  requires hP : P ∈ invertibleMatrices(K, m)
+  requires hA : A ∈ matrixSpace(K, m, m)
+  shows matConj(K, m, P, A) ∈ matrixSpace(K, m, m) ∧
+    (A ∈ invertibleMatrices(K, m) ↔ matConj(K, m, P, A) ∈ invertibleMatrices(K, m))
+proof
+  have sub := invertibleMatrices.subset at K, m with comm, finiteM
+  have Pi := invertibleMatrices.inverse_mem at K, m, P with comm, finiteM, hP
+  have PM := sub with P, hP
+  have PiM := sub with matInverse(K, m, P), Pi
+  have PA := matMul.mem at K, m, m, m, P, A with comm, finiteM, PM, hA
+  have conjM := matMul.mem at K, m, m, m, matMul(K, m, m, m, P, A), matInverse(K, m, P) with comm, finiteM, PA, PiM
+  obtain ⟨_, unitP⟩ := (invertibleMatrices.mem_iff at K, m, P with comm, finiteM).forward with hP
+  have left := matInverse.left_identity at K, m, P with comm, finiteM, PM, unitP
+  have right := matInverse.right_identity at K, m, P with comm, finiteM, PM, unitP
+  refine ⟨?_, ?_⟩
+  . unfold matConj
+    exact conjM
+  constructor
+  . intro aInv
+    have pa := invertibleMatrices.mul_mem at K, m, P, A with comm, finiteM, hP, aInv
+    unfold matConj
+    exact invertibleMatrices.mul_mem at K, m, matMul(K, m, m, m, P, A), matInverse(K, m, P) with comm, finiteM, pa, Pi
+  . intro cInv
+    unfold matConj at cInv
+    have back : matMul(K, m, m, m, matMul(K, m, m, m, matInverse(K, m, P), matMul(K, m, m, m, matMul(K, m, m, m, P, A), matInverse(K, m, P))), P) = A
+      have a1 := matMul.assoc at K, m, m, m, m, matInverse(K, m, P), matMul(K, m, m, m, P, A), matInverse(K, m, P) with comm, finiteM, finiteM, PiM, PA, PiM
+      have a2 := matMul.assoc at K, m, m, m, m, matMul(K, m, m, m, matInverse(K, m, P), matMul(K, m, m, m, P, A)), matInverse(K, m, P), P with comm, finiteM, finiteM, (matMul.mem at K, m, m, m, matInverse(K, m, P), matMul(K, m, m, m, P, A) with comm, finiteM, PiM, PA), PiM, PM
+      have a3 := matMul.assoc at K, m, m, m, m, matInverse(K, m, P), P, A with comm, finiteM, finiteM, PiM, PM, hA
+      have o1 := matMul.one_left at K, m, m, A with comm, finiteM, hA
+      have PiPA := matMul.mem at K, m, m, m, matInverse(K, m, P), matMul(K, m, m, m, P, A) with comm, finiteM, PiM, PA
+      have o2 := matMul.one_right at K, m, m, matMul(K, m, m, m, matInverse(K, m, P), matMul(K, m, m, m, P, A)) with comm, finiteM, PiPA
+      rw [← a1, a2, left, o2, ← a3, left, o1]
+    have p1 := invertibleMatrices.mul_mem at K, m, matInverse(K, m, P), matMul(K, m, m, m, matMul(K, m, m, m, P, A), matInverse(K, m, P)) with comm, finiteM, Pi, cInv
+    have p2 := invertibleMatrices.mul_mem at K, m, matMul(K, m, m, m, matInverse(K, m, P), matMul(K, m, m, m, matMul(K, m, m, m, P, A), matInverse(K, m, P))), P with comm, finiteM, p1, hP
+    rw back at p2
+    exact p2
+
+-- Every class function on GLₙ(K) is evalGL of a class function on the
+-- pairs (exists_eq_evalGL).
+theorem evalGL.surjective (K n Y : Set)
+  requires field : FiniteField(K)
+  requires natural : n ∈ ℕ
+  requires hY : IsClassFunction(generalLinearGroup(K, n), Y)
+  shows ∃ X ∈ hallFunctions(K), Y = evalGL(K, n, X)
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have nNat := nat.omega.backward with natural
+  have finiteN := Finite.natural at n
+  have carrierEq := generalLinearGroup.carrier_eq at K, n with comm, finiteN
+  obtain ⟨yF, yConj⟩ := hY
+  have yF0 := yF
+  unfold groupFunctions at yF0
+  rw carrierEq at yF0
+  have yFn := functionSpace.mem_iff.forward with yF0
+  have yValues : ∀ g ∈ invertibleMatrices(K, n), Y(g) ∈ complexCarrier
+    intros g hg
+    exact FunctionBetween.apply_closed with yFn, hg
+  have zeroC : complexZero ∈ complexCarrier by typecheck
+  have valueIn : ∀ p ∈ squareMatrixPairs(K), p2aaHallExtendValue(K, n, Y, p) ∈ complexCarrier
+    intros p hp
+    obtain ⟨yes, no⟩ := p2aa.hallExtendValue_laws at K, n, Y, p with yValues
+    by_cases cond : fst(p) = n ∧ snd(p) ∈ invertibleMatrices(K, n)
+    . rw (yes with cond)
+      obtain ⟨_, c2⟩ := cond
+      exact yValues with snd(p), c2
+    . rw (no with cond)
+      exact zeroC
+  have relation : RelationBetween(p2aaHallExtend(K, n, Y), squareMatrixPairs(K), complexCarrier)
+    unfold RelationBetween
+    unfold Subset
+    intros q hq
+    simp [p2aaHallExtend] at hq
+    obtain ⟨k, kIn, eq⟩ := hq
+    rw ← eq
+    exact product.pair with kIn, (valueIn with k, kIn)
+  have functional : Functional(p2aaHallExtend(K, n, Y))
+    unfold Functional
+    intros a b ab c ac
+    unfold relates at ab
+    unfold relates at ac
+    simp [p2aaHallExtend] at ab
+    simp [p2aaHallExtend] at ac
+    obtain ⟨k, _, abEq⟩ := ab
+    obtain ⟨k2, _, acEq⟩ := ac
+    obtain ⟨ka, kb⟩ := orderedPair.injective with abEq
+    obtain ⟨k2a, k2c⟩ := orderedPair.injective with acEq
+    cc
+  have total : ∀ a ∈ squareMatrixPairs(K), ∃ b ∈ complexCarrier, relates(p2aaHallExtend(K, n, Y), a, b)
+    intros a aIn
+    refine ⟨p2aaHallExtendValue(K, n, Y, a), (valueIn with a, aIn), ?_⟩
+    unfold relates
+    simp [p2aaHallExtend]
+  have xFn : FunctionBetween(p2aaHallExtend(K, n, Y), squareMatrixPairs(K), complexCarrier)
+    refine ⟨relation, functional, total⟩
+  have invariant : ConjInvariant(K, p2aaHallExtend(K, n, Y))
+    unfold ConjInvariant
+    intros m hm A hA P hP
+    have mNat := nat.omega.backward with hm
+    have finiteM := Finite.natural at m
+    have cover := p2aa.squarePairs_cover at K, m with hm
+    obtain ⟨conjM, invIff⟩ := p2aa.matConj_invertible at K, m, P, A with comm, finiteM, hP, hA
+    obtain ⟨yesC, noC⟩ := p2aa.hallExtendValue_laws at K, n, Y, (m, matConj(K, m, P, A)) with yValues
+    obtain ⟨yesA, noA⟩ := p2aa.hallExtendValue_laws at K, n, Y, (m, A) with yValues
+    rw [(p2aa.hallExtend_apply at K, n, Y, (m, matConj(K, m, P, A)) with (cover with matConj(K, m, P, A), conjM)), (p2aa.hallExtend_apply at K, n, Y, (m, A) with (cover with A, hA))]
+    rw [fst.pair, snd.pair] at yesC
+    rw [fst.pair, snd.pair] at noC
+    rw [fst.pair, snd.pair] at yesA
+    rw [fst.pair, snd.pair] at noA
+    by_cases both : m = n ∧ A ∈ invertibleMatrices(K, n)
+    . obtain ⟨mn, aInv⟩ := both
+      have aInvM : A ∈ invertibleMatrices(K, m)
+        rw mn
+        exact aInv
+      have cInvM := invIff.forward with aInvM
+      have cInv : matConj(K, m, P, A) ∈ invertibleMatrices(K, n)
+        rw ← mn
+        exact cInvM
+      have pInv : P ∈ invertibleMatrices(K, n)
+        rw ← mn
+        exact hP
+      rw [(yesC with ⟨mn, cInv⟩), (yesA with ⟨mn, aInv⟩)]
+      have conjEq := p2aa.generalLinear_conj at K, n, P, A with comm, finiteN, pInv, aInv
+      have pG : P ∈ Group.carrier(generalLinearGroup(K, n))
+        rw carrierEq
+        exact pInv
+      have aG : A ∈ Group.carrier(generalLinearGroup(K, n))
+        rw carrierEq
+        exact aInv
+      have c := yConj with A, aG, P, pG
+      rw conjEq at c
+      rw mn
+      exact c
+    . have notC : ¬(m = n ∧ matConj(K, m, P, A) ∈ invertibleMatrices(K, n))
+        intro cond
+        obtain ⟨mn, cInv⟩ := cond
+        apply both
+        refine ⟨mn, ?_⟩
+        have cInvM : matConj(K, m, P, A) ∈ invertibleMatrices(K, m)
+          rw ← mn at cInv
+          exact cInv
+        have aInvM := invIff.backward with cInvM
+        rw ← mn
+        exact aInvM
+      rw [(noC with notC), (noA with both)]
+  have xIn : p2aaHallExtend(K, n, Y) ∈ hallFunctions(K)
+    apply hallFunctions.membership.backward
+    exact ⟨(functionSpace.mem_iff.backward with xFn), invariant⟩
+  refine ⟨p2aaHallExtend(K, n, Y), xIn, ?_⟩
+  obtain ⟨eF, _⟩ := evalGL.class_function at K, n, p2aaHallExtend(K, n, Y) with field, natural, xIn
+  unfold groupFunctions at eF
+  rw carrierEq at eF
+  have eFn := functionSpace.mem_iff.forward with eF
+  apply FunctionBetween.ext with yFn, eFn
+  intros g hg
+  have sub := invertibleMatrices.subset at K, n with comm, finiteN
+  have cover := p2aa.squarePairs_cover at K, n with natural
+  obtain ⟨yes, _⟩ := p2aa.hallExtendValue_laws at K, n, Y, (n, g) with yValues
+  rw [fst.pair, snd.pair] at yes
+  rw [(p2aa.evalGL_apply at K, n, p2aaHallExtend(K, n, Y), g with hg), (p2aa.hallExtend_apply at K, n, Y, (n, g) with (cover with g, (sub with g, hg))), (yes with ⟨rfl, hg⟩)]
+
+-- Hall.rankInner_mul_eq_sum_skew: ⟨A ∗ B, X⟩ₙ = Σ_{i+j=n} ⟨A, skew j B X⟩ᵢ.
+def reciprocityTerms (K n X A B : Set) : Set :=
+  { (i, rankInner(K, i, A, skew(K, sub(n, i), B, X))) | i ∈ succ(n) }
+
+-- rankInner.mul_eq_sum_skew is proved in GRH.LocalGL.Cuspidal (moved there,
+-- unchanged, after the tools of GRH.LocalGL.Reciprocity).
+
+end Hall

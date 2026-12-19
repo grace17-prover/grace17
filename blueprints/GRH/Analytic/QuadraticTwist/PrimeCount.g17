@@ -1,0 +1,413 @@
+-- Counting primes in a residue class: if the primes p ≤ x, p ≡ a (mod N),
+-- number O(x^E) for some E < 1, then Σ_{p ≡ a} log p / p converges; by
+-- Dirichlet's theorem no such bound holds when a is a unit modulo N.
+-- Source: grh-compact/src/Lib/Analytic/QuadraticTwist/ZeroFreeTwist.lean,
+-- exists_entireL_quadTwist_ne_zero (its summation step, through Mathlib's
+-- LSeriesSummable_of_sum_norm_bigO, LSeriesSummable_logMul_of_lt_re and
+-- vonMangoldt.not_summable_residueClass_prime_div).
+-- Part of the GRH blueprint (layer 4, Lib/Analytic).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Analytic.QuadraticTwist.PrimeCount
+import GRH.LSeries.VonMangoldt
+
+section PrimeCount
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Definitions
+-- The primes p ≤ x with p ≡ a (mod N) (the set the source counts as
+-- {n ∈ Ioc 0 x | n.Prime ∧ n = a}).
+def tkNprimesUpTo (N : Nat, a : Set, x : Nat) : Set :=
+  { p ∈ ℕ | (1:N) ≤ p ∧ (p:N) ≤ (x:N) ∧ Prime(p) ∧ InResidueClass(N, p, a) }
+
+-- The indicator n ↦ 1 if n is a prime ≡ a (mod N), 0 otherwise (the
+-- source's fun n ↦ ite (n.Prime ∧ n = a) 1 0).
+defgraph tkNclassIndicator (N : Nat, a : Set) (n ∈ ℕ) : ℝ :=
+  setIndicator(primesInClass(N, a), n)
+proof
+  obtain ⟨indicator, _⟩ := setIndicator.selected at primesInClass(N, a), n
+  exact indicator
+
+-- Section: The indicator and its summatory function
+theorem tkNclassIndicator.inside (N : Nat, a : Set, n : Nat)
+  requires prime : Prime(n)
+  requires inClass : InResidueClass(N, n, a)
+  shows tkNclassIndicator(N, a)(n) = R[1]
+proof
+  have index : n ∈ ℕ by typecheck
+  have member := primesInClass.membership.backward with
+    ⟨index, prime, inClass⟩
+  obtain ⟨_, yes, _⟩ := setIndicator.selected at primesInClass(N, a), n
+  rw (tkNclassIndicator.value at N, a, n with index)
+  exact yes with member
+
+theorem tkNclassIndicator.outside (N : Nat, a : Set, n : Nat)
+  requires outside : ¬(Prime(n) ∧ InResidueClass(N, n, a))
+  shows tkNclassIndicator(N, a)(n) = R[0]
+proof
+  have index : n ∈ ℕ by typecheck
+  have notMember : ¬(n ∈ primesInClass(N, a))
+    intro member
+    obtain ⟨_, prime, inClass⟩ := primesInClass.membership.forward with member
+    exact outside with ⟨prime, inClass⟩
+  obtain ⟨_, _, no⟩ := setIndicator.selected at primesInClass(N, a), n
+  rw (tkNclassIndicator.value at N, a, n with index)
+  exact no with notMember
+
+theorem tkNprimesUpTo.finite (N : Nat, a : Set, x : Nat)
+  shows Finite(tkNprimesUpTo(N, a, x))
+proof
+  have subset : tkNprimesUpTo(N, a, x) ⊆ succ(x)
+    intros p hp
+    obtain ⟨pIn, _, small, _⟩ := tkNprimesUpTo.membership.forward with hp
+    have pNat := nat.omega.backward with pIn
+    have below : p < succ(x) by arith
+    exact membership.of_Less at p, succ(x) with pNat, below
+  have natural := Finite.natural at succ(x)
+  exact Finite.subset with natural, subset
+
+-- Σ_{1 ≤ k ≤ x} |1_a(k)| counts the primes p ≤ x, p ≡ a (mod N).
+theorem tkNclassIndicator.summatory (N : Nat, a : Set, x : Nat)
+  shows summatoryAbs(realCoefficients(tkNclassIndicator(N, a)), x) =
+    realNat(cardinality(tkNprimesUpTo(N, a, x)))
+proof
+  have indicator := tkNclassIndicator.function at N, a
+  have values : FunctionBetween(realCoefficients(tkNclassIndicator(N, a)), ℕ,
+      complexCarrier)
+    apply realCoefficients.maps
+    intros n nIn
+    have value := FunctionBetween.apply_closed with indicator, nIn
+    typecheck
+  induction x
+  | zero =>
+    have empty : tkNprimesUpTo(N, a, 0) = ∅
+      ext p
+      constructor
+      . intro hp
+        exfalso
+        obtain ⟨pIn, one, small, _⟩ := tkNprimesUpTo.membership.forward with hp
+        have pNat := nat.omega.backward with pIn
+        arith
+      . intro hp
+        exfalso
+        exact set.empty with hp
+    unfold summatoryAbs
+    rw [realPartialSum.zero, empty, cardinality.empty, realNat.zero]
+  | succ(k) using ih =>
+    have kIn : k ∈ ℕ by typecheck
+    have next : k + 1 ∈ ℕ by typecheck
+    have sk := add.right_one at k
+    have finite := tkNprimesUpTo.finite at N, a, k
+    have countNat := cardinality.nat with finite
+    have indicatorValue := FunctionBetween.apply_closed with indicator, next
+    have term : absCoefficients(realCoefficients(tkNclassIndicator(N, a)))(k) =
+        abs(tkNclassIndicator(N, a)(k + 1))
+      rw [(absCoefficients.value with values, kIn), (realCoefficients.eval
+        with next), complexAbs.of_real]
+    have previous : summatoryAbs(realCoefficients(tkNclassIndicator(N, a)),
+        k) = realPartialSum(absCoefficients(realCoefficients(
+        tkNclassIndicator(N, a))), k) by
+      unfold summatoryAbs
+      rfl
+    unfold summatoryAbs
+    rw [realPartialSum.succ, term]
+    rw previous at ih
+    rw ih
+    by_cases inside : Prime(k + 1) ∧ InResidueClass(N, k + 1, a)
+    . obtain ⟨prime, inClass⟩ := inside
+      have fresh : ¬(k + 1 ∈ tkNprimesUpTo(N, a, k))
+        intro member
+        obtain ⟨_, _, small, _⟩ := tkNprimesUpTo.membership.forward with
+          member
+        arith
+      have grown : tkNprimesUpTo(N, a, succ(k)) =
+          tkNprimesUpTo(N, a, k) ∪ {k + 1}
+        ext p
+        constructor
+        . intro hp
+          obtain ⟨pIn, one, small, pPrime, pClass⟩ :=
+            tkNprimesUpTo.membership.forward with hp
+          have pNat := nat.omega.backward with pIn
+          by_cases last : p = k + 1
+          . rw last
+            simp
+          . have smaller : p ≤ k by arith
+            have old := tkNprimesUpTo.membership.backward with
+              ⟨pIn, one, smaller, pPrime, pClass⟩
+            simp [old]
+        . intro hp
+          rcases (union2.membership.forward with hp) with old | last
+          . obtain ⟨pIn, one, small, pPrime, pClass⟩ :=
+              tkNprimesUpTo.membership.forward with old
+            have pNat := nat.omega.backward with pIn
+            have larger : p ≤ succ(k) by arith
+            exact tkNprimesUpTo.membership.backward with
+              ⟨pIn, one, larger, pPrime, pClass⟩
+          . have same : p = k + 1 by simp at last; exact last
+            rw same
+            have one : (1:N) ≤ k + 1 by arith
+            have larger : k + 1 ≤ succ(k) by arith
+            exact tkNprimesUpTo.membership.backward with
+              ⟨next, one, larger, prime, inClass⟩
+      have count := cardinality.union_singleton with finite, fresh
+      rw [(tkNclassIndicator.inside with prime, inClass), grown, count]
+      have oneNonneg : (0:R) ≤ (1:R) by linarith
+      rw (abs.of_nonnegative with oneNonneg)
+      have successor := realNat.successor at cardinality(tkNprimesUpTo(N, a,
+        k))
+      have plusOne : cardinality(tkNprimesUpTo(N, a, k)) + 1 =
+          succ(cardinality(tkNprimesUpTo(N, a, k))) by arith
+      rw [plusOne, successor]
+      have countReal : realNat(cardinality(tkNprimesUpTo(N, a, k))) ∈ ℝ by
+        typecheck
+      linarith
+    . have same : tkNprimesUpTo(N, a, succ(k)) = tkNprimesUpTo(N, a, k)
+        ext p
+        constructor
+        . intro hp
+          obtain ⟨pIn, one, small, pPrime, pClass⟩ :=
+            tkNprimesUpTo.membership.forward with hp
+          have pNat := nat.omega.backward with pIn
+          by_cases last : p = k + 1
+          . exfalso
+            rw last at pPrime
+            rw last at pClass
+            exact inside with ⟨pPrime, pClass⟩
+          . have smaller : p ≤ k by arith
+            exact tkNprimesUpTo.membership.backward with
+              ⟨pIn, one, smaller, pPrime, pClass⟩
+        . intro hp
+          obtain ⟨pIn, one, small, pPrime, pClass⟩ :=
+            tkNprimesUpTo.membership.forward with hp
+          have pNat := nat.omega.backward with pIn
+          have larger : p ≤ succ(k) by arith
+          exact tkNprimesUpTo.membership.backward with
+            ⟨pIn, one, larger, pPrime, pClass⟩
+      rw [(tkNclassIndicator.outside with inside), same, abs.zero]
+      have countReal : realNat(cardinality(tkNprimesUpTo(N, a, k))) ∈ ℝ by
+        typecheck
+      linarith
+
+-- Section: Summation
+-- Σ_{i ≤ n} u(i) ≤ Σ_{i < n} v(i) when u(0) ≤ 0 and u(k + 1) ≤ v(k).
+theorem tkNpartial.shift_le (u v : Set, n : Nat)
+  requires uSequence : RealSequence(u)
+  requires vSequence : RealSequence(v)
+  requires first : u((0:N)) ≤ R[0]
+  requires dominated : ∀ k ∈ ℕ, u(k + 1) ≤ v(k)
+  shows (∑ i < succ(n), u(i):R) ≤ (∑ i < n, v(i):R)
+proof
+  induction n
+  | zero =>
+    have zeroValue := RealSequence.value at u, (0:N) with uSequence
+    rw [realPartialSum.succ, realPartialSum.zero, realPartialSum.zero]
+    linarith
+  | succ(m) using ih =>
+    have mIn : m ∈ ℕ by typecheck
+    have atM := dominated with m, mIn
+    have shiftIndex := add.right_one at m
+    rw [realPartialSum.succ, (realPartialSum.succ at v, m)]
+    rw shiftIndex at atM
+    have firstReal := realPartialSum.real at u, succ(m) with uSequence
+    have secondReal := realPartialSum.real at v, m with vSequence
+    have uValue := RealSequence.value at u, succ(m) with uSequence
+    have vValue := RealSequence.value at v, m with vSequence
+    linarith
+
+-- A bound O(x^E), 0 ≤ E < 1, on the count makes Σ_{p ≡ a} Λ(p)/p converge
+-- (ZeroFreeTwist.lean, exists_entireL_quadTwist_ne_zero: the steps
+-- LSeriesSummable_of_sum_norm_bigO at 1 − η/4 and
+-- LSeriesSummable_logMul_of_lt_re at 1).
+theorem tkNprimeResidue.summable_of_count (N : Nat, a : Set, E : Real)
+  requires nonneg : (0:R) ≤ E
+  requires belowOne : E < (1:R)
+  requires bound : ∃ C ∈ ℝ, ∃ M ∈ ℕ, ∀ x ∈ ℕ, M ≤ x →
+    realNat(cardinality(tkNprimesUpTo(N, a, x))) ≤
+      R[C * realRpow(realNat(x), E)]
+  shows Summable(primeResidueTerms(N, a))
+proof
+  obtain ⟨C, cIn, M, mIn, boundM⟩ := bound
+  have indicator := tkNclassIndicator.function at N, a
+  have values : FunctionBetween(realCoefficients(tkNclassIndicator(N, a)), ℕ,
+      complexCarrier)
+    apply realCoefficients.maps
+    intros n nIn
+    have value := FunctionBetween.apply_closed with indicator, nIn
+    typecheck
+  -- the summatory function of the indicator is O(x^E)
+  have summatoryBound : ∃ C ∈ ℝ, ∃ M ∈ ℕ, ∀ n ∈ ℕ, M ≤ n →
+      summatoryAbs(realCoefficients(tkNclassIndicator(N, a)), n) ≤
+        R[C * realRpow(realNat(n), E)]
+    refine ⟨C, cIn, M, mIn, ?_⟩
+    intros n nIn large
+    have nNat := nat.omega.backward with nIn
+    rw (tkNclassIndicator.summatory at N, a, n)
+    exact boundM with n, nIn, large
+  -- absolute convergence at some real Y with E < Y < 1
+  obtain ⟨q, qIn, low, high⟩ := rationalCut.between with belowOne
+  have yReal : rationalCut(q) ∈ ℝ by typecheck
+  have sY : complexOfReal(rationalCut(q)) ∈ ℂ by typecheck
+  have reY := complexOfReal.re at rationalCut(q)
+  have halfPlane : E < complexRe(complexOfReal(rationalCut(q))) by
+    rw reY
+    exact low
+  have summableY := LSeriesSummable.of_summatory_bound at
+    realCoefficients(tkNclassIndicator(N, a)), complexOfReal(rationalCut(q)),
+    E with values, sY, nonneg, summatoryBound, halfPlane
+  -- so log(n) 1_a(n) n^(−1) converges absolutely
+  have one : complexOne ∈ ℂ by typecheck
+  have reOne := complexRe.one
+  have below : rationalCut(q) < complexRe(complexOne) by
+    rw reOne
+    exact high
+  have abscissa : AbscissaBelow(realCoefficients(tkNclassIndicator(N, a)),
+      complexOne)
+    exact ⟨rationalCut(q), yReal, below, summableY⟩
+  have logSummable := LSeriesSummable.logMul with values, one, abscissa
+  obtain ⟨termSequence, absSummable⟩ := logSummable
+  obtain ⟨W, wIn, sums⟩ := absSummable
+  have logValues : FunctionBetween(logMulCoefficients(realCoefficients(
+      tkNclassIndicator(N, a))), ℕ, complexCarrier)
+    apply logMulCoefficients.maps
+    intros n nIn
+    have value := FunctionBetween.apply_closed with values, nIn
+    typecheck
+  have wSequence := complexAbsSequence.function with termSequence
+  have wSeq : RealSequence(complexAbsSequence(lseriesTerms(
+      logMulCoefficients(realCoefficients(tkNclassIndicator(N, a))),
+      complexOne))) by exact wSequence
+  have wNonneg : NonnegativeTerms(complexAbsSequence(lseriesTerms(
+      logMulCoefficients(realCoefficients(tkNclassIndicator(N, a))),
+      complexOne)))
+    intros k kIn
+    have kNat := nat.omega.backward with kIn
+    have term := FunctionBetween.apply_closed with termSequence, kIn
+    have absNonneg := complexAbs.nonnegative with term
+    apply realLe.characterization.forward
+    rw (complexAbsSequence.value with termSequence, kIn)
+    exact absNonneg
+  -- Λ_a(n)/n at n = k + 1 is at most the k-th term
+  have prtSequence := primeResidueTerms.function at N, a
+  have prtSeq : RealSequence(primeResidueTerms(N, a)) by exact prtSequence
+  have prtNonneg : ∀ n ∈ ℕ, (0:R) ≤ primeResidueTerms(N, a)(n)
+    intros n nIn
+    have nNat := nat.omega.backward with nIn
+    rw (primeResidueTerms.value at N, a, n with nIn)
+    by_cases prime : Prime(n)
+    . rw (cldDprimeResidueValue.prime with prime)
+      have classNonneg := residueClass.nonneg at N, a, n
+      have nPositive := Prime.greater_than_one with prime
+      have atLeast : 1 ≤ n by arith
+      have nReal := realNat.one_le with atLeast
+      have classReal := residueClass.real at N, a, n
+      rw realDiv.eq_mul_inv
+      have nPos : (0:R) < realNat(n) by linarith
+      have inverse := realInvValue.positive with nPos
+      have inverseReal := realInvValue.real at realNat(n)
+      have inverseNonneg : (0:R) ≤ realInvValue(realNat(n)) by linarith
+      exact realMulValue.nonnegative with classNonneg, inverseNonneg
+    . rw (cldDprimeResidueValue.not_prime with prime)
+      linarith
+  have prtTerms : NonnegativeTerms(primeResidueTerms(N, a))
+    intros n nIn
+    have atN := prtNonneg with n, nIn
+    exact realLe.characterization.forward with atN
+  have zeroTerm : primeResidueTerms(N, a)((0:N)) = R[0]
+    have zeroIn : (0:N) ∈ ℕ by typecheck
+    have notPrime : ¬Prime((0:N))
+      intro prime
+      have greater := Prime.greater_than_one with prime
+      arith
+    rw [(primeResidueTerms.value at N, a, (0:N) with zeroIn),
+      (cldDprimeResidueValue.not_prime with notPrime)]
+  have dominated : ∀ k ∈ ℕ, primeResidueTerms(N, a)(k + 1) ≤
+      complexAbsSequence(lseriesTerms(logMulCoefficients(realCoefficients(
+        tkNclassIndicator(N, a))), complexOne))(k)
+    intros k kIn
+    have kNat := nat.omega.backward with kIn
+    have next : k + 1 ∈ ℕ by typecheck
+    have atLeast : 1 ≤ k + 1 by arith
+    have nReal := realNat.one_le with atLeast
+    have nPos : (0:R) < realNat(k + 1) by linarith
+    have term := FunctionBetween.apply_closed with termSequence, kIn
+    have absNonneg := complexAbs.nonnegative with term
+    rw (complexAbsSequence.value with termSequence, kIn)
+    by_cases inside : Prime(k + 1) ∧ InResidueClass(N, k + 1, a)
+    . obtain ⟨prime, inClass⟩ := inside
+      rw [(primeResidueTerms.value at N, a, k + 1 with next),
+        (cldDprimeResidueValue.prime with prime),
+        (residueClass.apply_mem with inClass), (vonMangoldt.prime with prime),
+        (lseriesTerms.abs with logValues, one),
+        (logMulCoefficients.eval with next), (realCoefficients.eval with next),
+        (tkNclassIndicator.inside with prime, inClass), reOne]
+      have logNonneg := realLog.nonnegative with nReal
+      have logReal : realLog(realNat(k + 1)) ∈ ℝ by typecheck
+      have logC : complexOfReal(realLog(realNat(k + 1))) ∈ ℂ by typecheck
+      have oneC : complexOfReal(R[1]) ∈ ℂ by typecheck
+      have oneNonneg : (0:R) ≤ (1:R) by linarith
+      have oneReal : R[1] ∈ ℝ by typecheck
+      rw [(complexAbs.mul with logC, oneC), complexAbs.of_real,
+        complexAbs.of_real, (abs.of_nonnegative with logNonneg),
+        (abs.of_nonnegative with oneNonneg), (realRpow.neg with nPos),
+        (realRpow.one with nPos), realDiv.eq_mul_inv, realDiv.eq_mul_inv]
+      have inverse := realInvValue.real at realNat(k + 1)
+      have same : R[realLog(realNat(k + 1)) * realInvValue(realNat(k + 1))] =
+          R[realLog(realNat(k + 1)) * 1 * (1 * realInvValue(realNat(k + 1)))]
+        by ring
+      linarith
+    . have zero : primeResidueTerms(N, a)(k + 1) = R[0]
+        rw (primeResidueTerms.value at N, a, k + 1 with next)
+        by_cases prime : Prime(k + 1)
+        . have notInClass : ¬InResidueClass(N, k + 1, a)
+            intro inClass
+            exact inside with ⟨prime, inClass⟩
+          rw [(cldDprimeResidueValue.prime with prime),
+            (residueClass.apply_not_mem with notInClass), realDiv.eq_mul_inv]
+          have inverse := realInvValue.real at realNat(k + 1)
+          ring
+        . exact cldDprimeResidueValue.not_prime with prime
+      rw zero
+      exact absNonneg
+  -- partial sums: Σ_{i ≤ n} Λ_a(i)/i ≤ Σ_{i < n} w(i) ≤ W
+  have zeroLe : primeResidueTerms(N, a)((0:N)) ≤ R[0]
+    rw zeroTerm
+    linarith
+  have partialBound : ∀ n ∈ ℕ, (∑ i < n, primeResidueTerms(N, a)(i):R) ≤ W
+    intros n nIn
+    have nNat := nat.omega.backward with nIn
+    have order : n ≤ succ(n) by arith
+    have mono := tkKpartial.mono at primeResidueTerms(N, a), n, succ(n) with
+      prtSeq, prtTerms, order
+    have atN := tkNpartial.shift_le at primeResidueTerms(N, a),
+      complexAbsSequence(lseriesTerms(logMulCoefficients(realCoefficients(
+      tkNclassIndicator(N, a))), complexOne)), n with prtSeq, wSeq, zeroLe,
+      dominated
+    have total := SumsTo.partial_le at complexAbsSequence(lseriesTerms(
+      logMulCoefficients(realCoefficients(tkNclassIndicator(N, a))),
+      complexOne)), W, n with sums, wNonneg
+    linarith
+  exact tkKSummable.of_partial_bound with prtSeq, prtTerms, partialBound
+
+-- With Dirichlet's theorem: for a unit a modulo N no bound O(x^E),
+-- E < 1, holds for the primes p ≤ x, p ≡ a (mod N).
+theorem tkNprimesUpTo.no_count_bound (N : Nat, a : Set, E : Real)
+  requires positive : 1 ≤ N
+  requires integer : a ∈ ℤ
+  requires unit : IntegerCoprime(a, integerOfNat(N))
+  requires nonneg : (0:R) ≤ E
+  requires belowOne : E < (1:R)
+  shows ¬(∃ C ∈ ℝ, ∃ M ∈ ℕ, ∀ x ∈ ℕ, M ≤ x →
+    realNat(cardinality(tkNprimesUpTo(N, a, x))) ≤
+      R[C * realRpow(realNat(x), E)])
+proof
+  intro bound
+  have summable := tkNprimeResidue.summable_of_count with nonneg, belowOne,
+    bound
+  exact residueClass.not_summable_prime_div with positive, integer, unit,
+    summable
+
+end PrimeCount

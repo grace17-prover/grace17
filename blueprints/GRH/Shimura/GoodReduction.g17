@@ -1,0 +1,277 @@
+-- Good reduction and families from points: the tangent bound for
+-- deformations of PEL objects, hermitian actions of an order on a
+-- polarised torus, their multipliers and multiplication kernels, Gauss
+-- sums and Poincaré series means, peak contraction and multiplicativity
+-- of sup norms from expanding endomorphisms; theta families on a reduced
+-- base from complex points carrying theta tori, and good reduction of
+-- theta tori at places good for the PEL datum.
+-- Source: grh-compact/src/Lib/Shimura/Deformation/TangentBound.lean
+-- (tangent_bound), GoodReduction/HermitianAction.lean
+-- (IsHermitianAction, multiplier, divLattice, MulKernel,
+-- isAppellHumbert, multiplier_eq_exp, card_mulKernel),
+-- GoodReduction/PeakContraction.lean (isAmpleType,
+-- hasMultiplicativeNorm_of_expanding), ThetaModuli/FamilyFromPoints.lean
+-- (exists_thetaFamily_of_points),
+-- GoodReduction/ArcReduction.lean
+-- (ThetaTorus.hasGoodReduction_and_val_card_eq_one).
+-- Encoding. An order R with involution acting on ℂ^ι is a commutative ring
+-- R with a ring involution star and a ring homomorphism F : R → complex
+-- ι × ι matrices; R a domain, finite over ℤ. The source's M →ₗ[k] k-valued
+-- deformations over k ⊕ M* are stated for the k-vector space M with the
+-- square-zero ring k ⊕ M* replaced by the condition on the k-points (the
+-- deformation is nontrivial in every direction l ∈ M).
+-- Not stated: the instances and the auxiliary lemmas of HermitianAction
+-- (normShift, action_comm, action_injective, riemannPhase_eq_one, nsmul,
+-- normShift_sum_eq_char_smul), all of GaussUnfolding
+-- (gauss_sum_pow_four_real, isSelfAdjoint_quotMean_pow and their lemmas,
+-- which need the quotient mean of Lib/General/Analysis/FundamentalDomain)
+-- and the descent steps of PeakContraction (torsionAction, normShift_comm,
+-- multiplier_sq, sizeAt_add, exists_sum_normShift_eq_smul,
+-- hasShiftBound_one_of_ker, hasShiftBound_descent,
+-- eventually_hasShiftBound, hasMultiplicativeNorm_of_frequently), all
+-- steps of the proof of hasMultiplicativeNorm_of_expanding;
+-- FamilyFromPoints' exists_isAbelianScheme (a step of
+-- exists_thetaFamily_of_points); and
+-- TangentBound's square-zero constructions (sqZeroMap, toSqZeroSpec,
+-- exists_point_lift, sqZeroSpecMap, isInfinitesimal_of_comp_eq_zero).
+-- Part of the GRH blueprint (layer 4, Lib/Shimura, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Shimura.GoodReduction
+import GRH.Shimura.TorusModels
+
+section GoodReduction
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+def intCombinationTerms (Rr c b : Set) : Set := { (k, call2(Ring.mul(Rr), intCastMap(Rr)(c(k)), b(k))) | k ∈ domain(c) }
+
+-- Section: Hermitian actions
+-- An order with involution: a commutative domain Rr, finite over ℤ, with a
+-- ring involution st.
+predicate OrderWithInvolution (Rr st : Set) :=
+  CommRing(Rr) ∧ Ring.zero(Rr) ≠ Ring.one(Rr) ∧
+  (∀ a ∈ Ring.carrier(Rr), ∀ b ∈ Ring.carrier(Rr), call2(Ring.mul(Rr), a, b) = Ring.zero(Rr) →
+    a = Ring.zero(Rr) ∨ b = Ring.zero(Rr)) ∧
+  RingHom(st, Rr, Rr) ∧ (∀ a ∈ Ring.carrier(Rr), st(st(a)) = a) ∧
+  (∃ K, Finite(K) ∧ ∀ a ∈ Ring.carrier(Rr), ∃ c ∈ functionSpace(K, ℤ), ∃ b,
+    (b : K → Ring.carrier(Rr)) ∧ a = groupFiniteSum(Ring.additive(Rr), K, intCombinationTerms(Rr, c, b)))
+
+-- IsHermitianAction L B F β: the action F preserves L, B is hermitian
+-- positive definite with Riemann form integral on L, ā is adjoint to a,
+-- and β̄ = 1 − β.
+predicate IsHermitianAction (ι L B Rr st F β : Set) :=
+  OrderWithInvolution(Rr, st) ∧ FullRankLattice(ι, L) ∧ RealComplexForm(ι, B) ∧
+  RingHom(F, Rr, matrixRing(complexRing, ι)) ∧ β ∈ Ring.carrier(Rr) ∧
+  (∀ a ∈ Ring.carrier(Rr), ∀ l ∈ L, cvecApply(ι, ι, F(a), l) ∈ L) ∧
+  (∀ x ∈ cvecs(ι), ∀ y ∈ cvecs(ι), B((x, y)) = complexConj(B((y, x)))) ∧
+  (∀ x ∈ cvecs(ι), x ≠ cvecZero(ι) → realZero < complexRe(B((x, x)))) ∧
+  (∀ a ∈ Ring.carrier(Rr), ∀ x ∈ cvecs(ι), ∀ y ∈ cvecs(ι),
+    B((cvecApply(ι, ι, F(a), x), y)) = B((x, cvecApply(ι, ι, F(st(a)), y)))) ∧
+  (∀ l ∈ L, ∀ m ∈ L, ∃ n ∈ ℤ, riemannForm(B, l, m) = realInt(n)) ∧
+  st(β) = Ring.sub(Rr, Ring.one(Rr), β)
+
+-- multiplier: the canonical multiplier of F(β); divLattice a = a⁻¹L; and
+-- MulKernel a = a⁻¹L/L, the kernel of a on V/L.
+def hermMultiplier (ι B F β : Set) : Set := canonicalMultiplierMap(ι, B, F(β))
+
+def divLattice (ι L F a : Set) : Set := { y ∈ cvecs(ι) | cvecApply(ι, ι, F(a), y) ∈ L }
+
+def mulKernel (ι L F a : Set) : Set := divLattice(ι, L, F, a) ⧸ latticeCosetRelation(ι, L, divLattice(ι, L, F, a))
+
+section Hermitian
+variable (ι L B Rr st F β : Set)
+hypothesis action : IsHermitianAction(ι, L, B, Rr, st, F, β)
+
+-- isAppellHumbert and isAmpleType: (B, multiplier) is an ample type.
+theorem IsHermitianAction.ample
+  shows IsAppellHumbert(ι, L, B, hermMultiplier(ι, B, F, β)) ∧
+    IsAmpleType(ι, L, B, hermMultiplier(ι, B, F, β))
+proof
+  sorry
+
+-- multiplier_eq_exp: χ(x) = exp(B(x, β̄x) − B(x, x)/2).
+theorem IsHermitianAction.multiplier_exp (x : Set)
+  requires point : x ∈ cvecs(ι)
+  shows hermMultiplier(ι, B, F, β)(x) =
+    complexExp(ℂ[B((x, cvecApply(ι, ι, F(st(β)), x))) - B((x, x)) / 2])
+proof
+  sorry
+
+-- card_mulKernel: #(a⁻¹L/L) = det F(a) · conj det F(a) = |det F(a)|²
+-- (with relIndex_comap_lattice of AbelianScheme/ThetaFamily.lean).
+theorem IsHermitianAction.card_kernel (a : Set)
+  requires nonzero : a ∈ Ring.carrier(Rr) ∧ a ≠ Ring.zero(Rr)
+  shows complexOfReal(realNat(cardinality(mulKernel(ι, L, F, a)))) =
+    ℂ[matDet(complexRing, ι, F(a)) * complexConj(matDet(complexRing, ι, F(a)))]
+proof
+  sorry
+
+-- hasMultiplicativeNorm_of_expanding (good reduction, analytic form):
+-- with nL* ⊆ L, p ∤ n prime with v(p) < 1, if non-units c dividing a
+-- power of p, coprime to c̄, with v(det F(c̄)) = 1, have F(c)⁻¹
+-- arbitrarily small, then sup norms of sizes are multiplicative.
+theorem IsHermitianAction.multiplicative_norm (v : Set) (n p : Nat)
+  requires valuation : ComplexValuation(v)
+  requires coprime : ¬(∃ q ∈ ℕ, n = mul(p, q)) ∧ Prime(p)
+  requires dual : ∀ a ∈ dualLattice(ι, L, B), cvecScale(ι, complexOfReal(realNat(n)), a) ∈ L
+  requires small : v(complexOfReal(realNat(p))) < realOne
+  requires expanding : ∀ ε ∈ ℝ, realZero < ε → ∃ c ∈ Ring.carrier(Rr), ∃ k ∈ ℕ,
+    ¬RingUnit(Rr, c) ∧ c ≠ Ring.zero(Rr) ∧ ElementsCoprime(Rr, c, st(c)) ∧
+    (∃ q ∈ Ring.carrier(Rr), natCast(Rr, pow(p, k)) = call2(Ring.mul(Rr), c, q)) ∧
+    v(matDet(complexRing, ι, F(st(c)))) = realOne ∧
+    (∀ x ∈ cvecs(ι), cvecNorm(ι)(cvecApply(ι, ι, matInverse(complexRing, ι, F(c)), x)) ≤
+      R[ε * cvecNorm(ι)(x)])
+  shows HasMultiplicativeNorm(ι, L, v)
+proof
+  sorry
+
+end Hermitian
+
+def levelProductOpen (S E D c a : Set) : Set :=
+  { s ∈ RingedSpace.points(S) | ∀ ω ∈ levelTorsion(E, D), s ∈ csSHOpens(c(ω))(a(ω)) }
+
+def levelProductOpens (S E D c : Set) : Set :=
+  { (a, levelProductOpen(S, E, D, c, a)) | a ∈ functionSpace(levelTorsion(E, D), pelT(D)) }
+
+def levelTransFamily (c q : Set) : Set :=
+  { (ω, csSHTrans(c(ω), fst(q)(ω), snd(q)(ω))) | ω ∈ domain(c) }
+
+def levelProductTrans (S E D c : Set) : Set :=
+  { (q, csSHProdFn(S, levelTorsion(E, D), levelTransFamily(c, q))) |
+    q ∈ functionSpace(levelTorsion(E, D), pelT(D)) × functionSpace(levelTorsion(E, D), pelT(D)) }
+
+-- The tensor product over ω of the line bundles c_ω (LineBundle.pi c), and
+-- the coordinates z ↦ (θ_μ(z))_μ.
+def levelProductBundle (S E D c : Set) : Set :=
+  (levelProductOpens(S, E, D, c), levelProductTrans(S, E, D, c))
+
+def transposedCoords (ι T θ : Set) : Set := { (z, valuesAtPoint(T, θ, z)) | z ∈ cvecs(ι) }
+
+-- Section: Families from points
+-- exists_thetaFamily_of_points: let S be reduced and locally noetherian,
+-- π : S → Spec R with Spec R → Spec 𝓞_E a monomorphism (φ : 𝓞_E → R), the
+-- complex points η_i of S lying over σ₀, finitely many dense. If linear
+-- systems c_ω (ω ∈ (𝔸_f/Ô)ⁿ[𝔑]) give a projective embedding of S over R and
+-- have at η_i the theta coordinates of the level points of theta tori
+-- x_i, φ(β̄ − β) and |T| are units, IsCutOutAt holds at a geometric
+-- specialisation of every point, and the opens of the c_ω cover
+-- appropriately, then S carries a theta family with models on the x_i at
+-- the η_i, with theta coordinates those of the x_i.
+theorem exists_theta_family_of_points (E Φ σ0 D S Rr π φ κ η dense g ℓ ι x lift f0 c : Set)
+  requires pel : PEL(E, Φ, σ0, D)
+  requires base : Scheme(S) ∧ ReducedScheme(S) ∧ SchemeHom(π, S, Spec(Rr)) ∧
+    RingHom(φ, ringOfIntegersRing(E), Rr)
+  requires mono : ∀ T, ∀ a, ∀ b, SchemeHom(a, T, Spec(Rr)) → SchemeHom(b, T, Spec(Rr)) →
+    compositeHom(specMap(φ, ringOfIntegersRing(E), Rr), a) =
+      compositeHom(specMap(φ, ringOfIntegersRing(E), Rr), b) → a = b
+  requires points : ∀ i ∈ κ, η(i) ∈ schemePoints(S, complexRing) ∧
+    (∀ a ∈ ringOfIntegers(E), pointRingHom(ringOfIntegersRing(E), complexRing,
+      compositeHom(specMap(φ, ringOfIntegersRing(E), Rr), compositeHom(π, η(i))))(a) = σ0(a))
+  requires densePoints : dense ⊆ κ ∧ Finite(dense) ∧ csSHIsDenseFamily(dense, S, η)
+  requires tori : ∀ i ∈ κ, ThetaTorus(E, Φ, σ0, D, g(i), ℓ(i), ι, x(i)) ∧
+    TorsionLift(E, D, g(i), lift(i)) ∧ LagrangianGenerator(E, Φ, D, g(i), ι, x(i), f0(i))
+  requires systems : ∀ ω ∈ levelTorsion(E, D), csSHIsLinearSystem(S, pelT(D), c(ω))
+  requires embedding : csSHIsProjEmbedding(S, functionSpace(levelTorsion(E, D), pelT(D)),
+    levelProductBundle(S, E, D, c), π)
+  requires coords : ∀ i ∈ κ, ∀ ω ∈ levelTorsion(E, D),
+    csSHIsHomogCoords(S, pelT(D), c(ω), complexRing, η(i),
+      valuesAtPoint(pelT(D), thetaCoordFamily(E, Φ, D, ι, x(i), lift(i), f0(i)),
+        torsionLiftPoint(Φ, D, x(i), lift(i), ω)))
+  requires units : RingUnit(Rr, φ(Ring.sub(ringOfIntegersRing(E), cmConjugation(E)(pelBeta(D)),
+      pelBeta(D)))) ∧ RingUnit(Rr, natCast(Rr, cardinality(pelT(D))))
+  requires specialise : AllSpecializeTo(S, cutOutPoints(pelT(D), levelTorsion(E, D), S, pelR(D),
+    pelDegree(D), thetaRankMap(E, pelRank(D), pelT(D), pelR(D)), c))
+  requires cover : ∀ t ∈ ⋃(schemePointFamily(S)), ∀ s ∈ pelT(D), ∃ o ∈ pelT(D),
+    ∀ l ∈ pelT(D), ∀ k ∈ pelT(D),
+      torsionAdd(E, pelRank(D), l, k) ∈ {o, Module.neg(adelicTorsion(E, pelRank(D)))(o),
+        torsionAdd(E, pelRank(D), s, Module.neg(adelicTorsion(E, pelRank(D)))(o))} →
+      csSHLandsIn(t, csSHOpens(c(l))(k))
+  shows ∃ F, ThetaFamily(E, Φ, σ0, D, compositeHom(specMap(φ, ringOfIntegersRing(E), Rr), π), F) ∧
+    (∀ i ∈ κ, ∀ Gi, ∀ acti, ∀ pi, ObjectChange(E, F, η(i), Gi, acti, pi) →
+      (∃ m, TorusModel(E, Φ, σ0, D, compositeHom(specMap(φ, ringOfIntegersRing(E), Rr), π), F,
+        complexRing, identity(complexCarrier), η(i), Gi, acti, pi, g(i), ℓ(i), ι, x(i), lift(i), m) ∧
+        tmCoords(m) = transposedCoords(ι, pelT(D), thetaCoordFamily(E, Φ, D, ι, x(i), lift(i), f0(i)))))
+proof
+  sorry
+
+-- The prime {c | v(σ₀(c)) < 1} of 𝓞_E and the kernel of a ring map.
+def valuationPrime (E σ0 v : Set) : Set := { c ∈ ringOfIntegers(E) | v(σ0(c)) < realOne }
+
+def homKernel (A f k : Set) : Set := { c ∈ A | f(c) = Ring.zero(k) }
+
+-- ThetaTorus.hasGoodReduction_and_val_card_eq_one: if σ₀ maps 𝓞_E into the
+-- valuation ring of v and the kernel of 𝓞_E → residue field is good for D,
+-- the theta torus has good reduction at v and v(|T|) = 1.
+theorem ThetaTorus.good_reduction (E Φ σ0 D g ℓ ι x v : Set)
+  requires torus : ThetaTorus(E, Φ, σ0, D, g, ℓ, ι, x)
+  requires valuation : ComplexValuation(v) ∧ ∀ c ∈ ringOfIntegers(E), v(σ0(c)) ≤ realOne
+  requires good : PELGoodAt(E, D, valuationPrime(E, σ0, v))
+  shows HasGoodReduction(ι, tPeriodLattice(E, Φ, D, g, x), pmB(x), tMultiplier(E, Φ, D, ι, x), v,
+      pelR(D)) ∧
+    v(complexOfReal(realNat(cardinality(pelT(D))))) = realOne
+proof
+  sorry
+
+-- The square-zero ring k ⊕ M* (TrivSqZeroExt k (M →ₗ[k] k)) of the dual
+-- of M, on pairs (a, lam), with the projection to k and the evaluation at
+-- l ∈ M into k[ε].
+def linearFunctionals (M k : Set) : Set :=
+  { lam ∈ functionSpace(Module.carrier(M), Ring.carrier(k)) | LinearMap(lam, M, selfModule(k), k) }
+
+def sqZeroPlus (k M lam μ : Set) : Set := { (m, call2(Ring.add(k), lam(m), μ(m))) | m ∈ Module.carrier(M) }
+
+def sqZeroAdd (k M : Set) : Set :=
+  { (p, (call2(Ring.add(k), fst(fst(p)), fst(snd(p))), sqZeroPlus(k, M, snd(fst(p)), snd(snd(p))))) |
+    p ∈ (Ring.carrier(k) × linearFunctionals(M, k)) × (Ring.carrier(k) × linearFunctionals(M, k)) }
+
+def sqZeroScale (k M a lam : Set) : Set := { (m, call2(Ring.mul(k), a, lam(m))) | m ∈ Module.carrier(M) }
+
+def sqZeroNeg (k M : Set) : Set :=
+  { (a, (Ring.neg(k)(fst(a)), sqZeroScale(k, M, Ring.neg(k)(Ring.one(k)), snd(a)))) |
+    a ∈ Ring.carrier(k) × linearFunctionals(M, k) }
+
+def sqZeroMul (k M : Set) : Set :=
+  { (p, (call2(Ring.mul(k), fst(fst(p)), fst(snd(p))),
+      sqZeroPlus(k, M, sqZeroScale(k, M, fst(fst(p)), snd(snd(p))),
+        sqZeroScale(k, M, fst(snd(p)), snd(fst(p)))))) |
+    p ∈ (Ring.carrier(k) × linearFunctionals(M, k)) × (Ring.carrier(k) × linearFunctionals(M, k)) }
+
+predicate IsSquareZeroDual (k M Mdual : Set) :=
+  Field(k) ∧ Mdual = Ring.mk(Ring.carrier(k) × linearFunctionals(M, k),
+    sqZeroAdd(k, M), (Ring.zero(k), constantFunction(Module.carrier(M), Ring.carrier(k),
+      Ring.zero(k))), sqZeroNeg(k, M), sqZeroMul(k, M),
+    (Ring.one(k), constantFunction(Module.carrier(M), Ring.carrier(k), Ring.zero(k))))
+
+def squareZeroProjection (k Mdual : Set) : Set := { (a, fst(a)) | a ∈ Ring.carrier(Mdual) }
+
+def squareZeroEval (k M l : Set) : Set :=
+  { (a, (fst(a), snd(a)(l))) | a ∈ Ring.carrier(k) × linearFunctionals(M, k) }
+
+-- Section: The tangent bound
+-- tangent_bound: let x₀ over an algebraically closed field k be rigid,
+-- the reduction of a full object w over a valuation subring of ℂ at a
+-- place good for D, and x a deformation of x₀ over k ⊕ M* (M a k-vector
+-- space) nontrivial in every direction l ∈ M. Then dim_k M ≤ n − 1.
+theorem tangent_bound (E Φ σ0 D τ F k M Mk V ιV w Gw actw pw e χ x0 Mdual x : Set)
+  requires closed : AlgebraicallyClosed(k)
+  requires space : Module(M, k) ∧ FiniteDimensional(M, k)
+  requires good : PELGoodAt(E, D, homKernel(ringOfIntegers(E), objectBaseHom(E, τ, k, x0), k))
+  requires arc : ValuativeArc(V, ιV)
+  requires full : FullStructure(E, Φ, σ0, D, τ, F, V, w, Gw, actw, pw, e)
+  requires rigid : ObjectIsRigid(E, D, τ, F, k, x0)
+  requires reduction : RingHom(χ, V, k) ∧ x0 = compositeHom(w, specMap(χ, V, k))
+  requires deformation : IsSquareZeroDual(k, M, Mdual) ∧ SchemeHom(x, Spec(Mdual), homSource(τ)) ∧
+    compositeHom(x, specMap(squareZeroProjection(k, Mdual), Mdual, k)) = x0
+  requires nontrivial : ∀ l ∈ Module.carrier(M),
+    compositeHom(x, specMap(squareZeroEval(k, M, l), Mdual, dualNumbers(k))) =
+      compositeHom(x0, specMap(dualNumberProjection(k), dualNumbers(k), k)) →
+    l = Module.zero(M)
+  shows finrank(M, k) ≤ sub(pelRank(D), 1)
+proof
+  sorry
+
+end GoodReduction
