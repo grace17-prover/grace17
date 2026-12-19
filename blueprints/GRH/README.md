@@ -471,10 +471,8 @@ graph TD
 | GRH.Fourier.Torus | 21 | 0 | 21 |
 | GRH.FunctionalEquation | 493 | 493 | 0 |
 | GRH.GaloisRep.Attached | 13 | 7 | 6 |
-| GRH.GaloisRep.Hilbert90 | 49 | 48 | 1 |
-| GRH.GaloisRep.Hilbert90Finite | 53 | 53 | 0 |
-| GRH.GaloisRep.Hilbert90Frame | 53 | 53 | 0 |
-| GRH.GaloisRep.Hilbert90Limits | 25 | 25 | 0 |
+| GRH.GaloisRep.Hilbert90 | 51 | 49 | 2 |
+| GRH.GaloisRep.Hilbert90Limits | 25 | 24 | 1 |
 | GRH.GaloisRep.HodgeTate | 1 | 0 | 1 |
 | GRH.GaloisRep.Places | 13 | 3 | 10 |
 | GRH.GaloisRep.Pseudocharacter | 23 | 1 | 22 |
@@ -500,20 +498,25 @@ graph TD
 | GRH.General.Algebra.TangentNakayama | 2 | 0 | 2 |
 | GRH.General.Algebra.UfdMultiplicative | 29 | 29 | 0 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 1 | 27 |
+| GRH.General.AlgebraicCount | 27 | 27 | 0 |
 | GRH.General.Analysis.FundamentalDomain | 11 | 0 | 11 |
 | GRH.General.Analysis.HolomorphicIntegral | 10 | 0 | 10 |
 | GRH.General.Analysis.OstrowskiTaussky | 10 | 0 | 10 |
 | GRH.General.Analysis.RealComplexCast | 1 | 1 | 0 |
 | GRH.General.Analysis.ZpowSum | 8 | 0 | 8 |
+| GRH.General.ClosureCount | 6 | 6 | 0 |
 | GRH.General.ClosureTransport | 20 | 20 | 0 |
 | GRH.General.Combinatorics.Average | 7 | 0 | 7 |
 | GRH.General.Combinatorics.Behrend | 1 | 1 | 0 |
 | GRH.General.Combinatorics.BehrendSphere | 36 | 36 | 0 |
 | GRH.General.Combinatorics.IncreasingMaps | 3 | 3 | 0 |
 | GRH.General.ComplexEmbedding | 1 | 1 | 0 |
+| GRH.General.ComplexTranscendence | 4 | 4 | 0 |
+| GRH.General.ContinuumBound | 14 | 14 | 0 |
 | GRH.General.CpIndependence | 2 | 2 | 0 |
 | GRH.General.CpRoots | 4 | 4 | 0 |
 | GRH.General.CpTransport | 24 | 24 | 0 |
+| GRH.General.FractionMap | 14 | 14 | 0 |
 | GRH.General.Geometry.ConstantFunctions | 3 | 0 | 3 |
 | GRH.General.Geometry.Lefschetz | 7 | 0 | 7 |
 | GRH.General.Geometry.LocalTerms | 6 | 0 | 6 |
@@ -533,6 +536,7 @@ graph TD
 | GRH.General.Groups.ValuationPair | 22 | 1 | 21 |
 | GRH.General.Groups.VirtualCharacters | 155 | 144 | 11 |
 | GRH.General.LinearAlgebra.AdelicRingDefs | 37 | 20 | 17 |
+| GRH.General.LinearAlgebra.BlockCharpoly | 6 | 6 | 0 |
 | GRH.General.LinearAlgebra.BlockDeterminant | 96 | 96 | 0 |
 | GRH.General.LinearAlgebra.CharpolyTrace | 32 | 32 | 0 |
 | GRH.General.LinearAlgebra.CommonEigenvectors | 14 | 0 | 14 |
@@ -543,6 +547,7 @@ graph TD
 | GRH.General.LinearAlgebra.FiniteFieldModules | 3 | 3 | 0 |
 | GRH.General.LinearAlgebra.HaarUnique | 45 | 8 | 37 |
 | GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
+| GRH.General.LinearAlgebra.InvariantCharpoly | 15 | 15 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
 | GRH.General.LinearAlgebra.PairBasis | 10 | 10 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
@@ -550,6 +555,7 @@ graph TD
 | GRH.General.LinearAlgebra.RestrictScalars | 58 | 58 | 0 |
 | GRH.General.LinearAlgebra.UnitaryDensity | 69 | 69 | 0 |
 | GRH.General.LinearAlgebra.WeightNorms | 15 | 15 | 0 |
+| GRH.General.ListCount | 26 | 26 | 0 |
 | GRH.General.Measure.CutoffUnfolding | 45 | 45 | 0 |
 | GRH.General.Measure.DiscreteCutoff | 2 | 2 | 0 |
 | GRH.General.Measure.HaarModulus | 10 | 0 | 10 |
@@ -580,7 +586,8 @@ graph TD
 | GRH.General.NumberTheory.UpsilonValues | 5 | 0 | 5 |
 | GRH.General.NumberTheory.Valuation | 12 | 1 | 11 |
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
-| GRH.General.PadicPlace | 5 | 4 | 1 |
+| GRH.General.PadicContinuum | 22 | 22 | 0 |
+| GRH.General.PadicPlace | 5 | 5 | 0 |
 | GRH.General.StageRank | 9 | 9 | 0 |
 | GRH.General.TestRingTransport | 15 | 15 | 0 |
 | GRH.General.Topology.CoordinateGroup | 11 | 11 | 0 |
@@ -589,6 +596,7 @@ graph TD
 | GRH.General.Topology.MetricSecondCountable | 5 | 5 | 0 |
 | GRH.General.Topology.SecondCountable | 9 | 9 | 0 |
 | GRH.General.Topology.SecondCountableProducts | 32 | 32 | 0 |
+| GRH.General.TranscendenceBasis | 6 | 6 | 0 |
 | GRH.GLn.Branching | 37 | 36 | 1 |
 | GRH.GLn.BranchingSpan | 48 | 48 | 0 |
 | GRH.GLn.Commutant | 11 | 11 | 0 |
@@ -622,11 +630,12 @@ graph TD
 | GRH.Linear.Exterior | 187 | 181 | 6 |
 | GRH.Linear.Modules | 315 | 315 | 0 |
 | GRH.Linear.Tensor | 214 | 206 | 8 |
+| GRH.LocalGL.BrauerFrobenius | 15 | 15 | 0 |
 | GRH.LocalGL.Concentrated | 2 | 2 | 0 |
 | GRH.LocalGL.Cuspidal | 45 | 38 | 7 |
-| GRH.LocalGL.Green | 19 | 9 | 10 |
+| GRH.LocalGL.Green | 44 | 40 | 4 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
-| GRH.LocalGL.Hall | 41 | 39 | 2 |
+| GRH.LocalGL.Hall | 41 | 40 | 1 |
 | GRH.LocalGL.HallBlocks | 20 | 20 | 0 |
 | GRH.LocalGL.HallComm | 12 | 12 | 0 |
 | GRH.LocalGL.HallFlags | 17 | 17 | 0 |
@@ -639,7 +648,7 @@ graph TD
 | GRH.LocalGL.Mackey | 58 | 58 | 0 |
 | GRH.LocalGL.PadicGL | 3 | 0 | 3 |
 | GRH.LocalGL.Reciprocity | 76 | 76 | 0 |
-| GRH.LocalGL.Shintani | 47 | 32 | 15 |
+| GRH.LocalGL.Shintani | 47 | 33 | 14 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
 | GRH.Log | 108 | 108 | 0 |
 | GRH.LSeries.Completed | 101 | 79 | 22 |
@@ -703,7 +712,7 @@ graph TD
 | GRH.Padic.Cp.TkL2hNorm | 5 | 5 | 0 |
 | GRH.Padic.Cp.TkL2hShift | 11 | 11 | 0 |
 | GRH.Padic.Cp.TkL2mCharpoly | 24 | 24 | 0 |
-| GRH.Padic.Numbers | 114 | 85 | 29 |
+| GRH.Padic.Numbers | 114 | 86 | 28 |
 | GRH.Padic.Tilt | 39 | 9 | 30 |
 | GRH.Padic.tkL3Roots | 4 | 4 | 0 |
 | GRH.Padic.Valuation | 148 | 135 | 13 |
@@ -717,13 +726,17 @@ graph TD
 | GRH.Proof.Columns.ChainValuation | 17 | 13 | 4 |
 | GRH.Proof.Columns.ColumnDefs | 3 | 3 | 0 |
 | GRH.Proof.Columns.JetExponentBound | 48 | 46 | 2 |
+| GRH.Proof.Columns.LocalStatement | 31 | 26 | 5 |
 | GRH.Proof.Columns.MarkedPrimeType | 1 | 0 | 1 |
 | GRH.Proof.Columns.SizeEstimates | 46 | 45 | 1 |
 | GRH.Proof.Columns.tkC2BudgetArith | 18 | 18 | 0 |
 | GRH.Proof.Columns.tkE2ModuleIndex | 21 | 21 | 0 |
 | GRH.Proof.Columns.TkL2ahIntegral | 6 | 6 | 0 |
+| GRH.Proof.Columns.TkL2aoRestrict | 53 | 53 | 0 |
+| GRH.Proof.Columns.TkL2apChain | 5 | 3 | 2 |
 | GRH.Proof.Columns.TkL2aqIndex | 38 | 38 | 0 |
-| GRH.Proof.Columns.TkL2arServed | 8 | 6 | 2 |
+| GRH.Proof.Columns.TkL2arServed | 9 | 9 | 0 |
+| GRH.Proof.Columns.TkL2arTops | 13 | 13 | 0 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
 | GRH.Proof.Curve.ConjugateGenerator | 9 | 7 | 2 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
@@ -755,6 +768,8 @@ graph TD
 | GRH.Proof.Data.tkLScales | 35 | 35 | 0 |
 | GRH.Proof.Data.TwoAdic | 7 | 7 | 0 |
 | GRH.Proof.Endgame.CriterionTools | 17 | 17 | 0 |
+| GRH.Proof.Endgame.FamilyTools | 8 | 8 | 0 |
+| GRH.Proof.Endgame.LongForms | 8 | 8 | 0 |
 | GRH.Proof.Endgame.OneSidedCriterion | 1 | 1 | 0 |
 | GRH.Proof.Endgame.PolarLaplace | 44 | 44 | 0 |
 | GRH.Proof.Endgame.PolarLocal | 22 | 22 | 0 |
@@ -762,8 +777,13 @@ graph TD
 | GRH.Proof.Endgame.PolarReal | 33 | 33 | 0 |
 | GRH.Proof.Endgame.PolarTools | 74 | 74 | 0 |
 | GRH.Proof.Endgame.PrimeError | 17 | 17 | 0 |
+| GRH.Proof.Endgame.ShortAndEnough | 92 | 92 | 0 |
+| GRH.Proof.Endgame.tkA2Padic | 8 | 8 | 0 |
 | GRH.Proof.Endgame.tkA2Totient | 5 | 5 | 0 |
+| GRH.Proof.Endgame.tkAShortTools | 35 | 34 | 1 |
 | GRH.Proof.Endgame.tkE2Glue | 0 | 0 | 0 |
+| GRH.Proof.Endgame.tkE2ShortGlue | 0 | 0 | 0 |
+| GRH.Proof.Endgame.tkLStar | 3 | 3 | 0 |
 | GRH.Proof.Endgame.tkLWindow | 1 | 1 | 0 |
 | GRH.Proof.Endgame.tkMHBounds | 24 | 24 | 0 |
 | GRH.Proof.Exchange.DefiniteChain | 22 | 20 | 2 |
@@ -790,12 +810,19 @@ graph TD
 | GRH.Proof.Forward.Lifts | 0 | 0 | 0 |
 | GRH.Proof.Forward.Theta | 0 | 0 | 0 |
 | GRH.Proof.Forward.tkS4SeesawCongr | 77 | 77 | 0 |
+| GRH.Proof.Heights.Heights | 43 | 43 | 0 |
 | GRH.Proof.Heights.OneDeterminant | 7 | 7 | 0 |
 | GRH.Proof.Heights.tkH3FewTranslates | 7 | 7 | 0 |
+| GRH.Proof.Heights.TkL2aeAlgebraic | 50 | 48 | 2 |
+| GRH.Proof.Main | 13 | 13 | 0 |
+| GRH.Proof.Rows.LiftVolumeHeight | 1 | 0 | 1 |
 | GRH.Proof.Rows.p2yE0Integral | 2 | 2 | 0 |
 | GRH.Proof.Rows.p2yPlaceNorm | 10 | 10 | 0 |
 | GRH.Proof.Rows.p2zNormSq | 38 | 37 | 1 |
+| GRH.Proof.Rows.RowVolume | 16 | 12 | 4 |
+| GRH.Proof.Rows.tkE2MonomialVector | 17 | 16 | 1 |
 | GRH.Proof.Rows.tkE2RatioAlgebra | 7 | 7 | 0 |
+| GRH.Proof.Rows.tkE2VolumeHeights | 33 | 32 | 1 |
 | GRH.Proof.Seesaw.BesselGeneric | 35 | 35 | 0 |
 | GRH.Proof.Seesaw.CentralTranslate | 62 | 62 | 0 |
 | GRH.Proof.Seesaw.ColumnLevel | 17 | 17 | 0 |
@@ -809,12 +836,19 @@ graph TD
 | GRH.Proof.Seesaw.p1aiNeatLevel | 13 | 13 | 0 |
 | GRH.Proof.Seesaw.p1amSecondCountable | 9 | 9 | 0 |
 | GRH.Proof.Seesaw.p1anHaarBorel | 10 | 10 | 0 |
+| GRH.Proof.Seesaw.p1aoInfHaar | 6 | 6 | 0 |
+| GRH.Proof.Seesaw.p1aoPairHaar | 16 | 16 | 0 |
+| GRH.Proof.Seesaw.p1aoSpaceHaar | 1 | 1 | 0 |
 | GRH.Proof.Seesaw.RowLifts | 6 | 5 | 1 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
 | GRH.Proof.Seesaw.tkE2LiftTyping | 12 | 12 | 0 |
 | GRH.Proof.Seesaw.UnitaryTame | 7 | 7 | 0 |
 | GRH.Proof.Seesaw.UnitaryWeights | 5 | 5 | 0 |
+| GRH.Proof.Selmer.AuxPairs | 22 | 19 | 3 |
+| GRH.Proof.Selmer.FitFamily | 10 | 7 | 3 |
+| GRH.Proof.Selmer.FitTwistsExist | 1 | 0 | 1 |
+| GRH.Proof.Selmer.GoodLift | 24 | 22 | 2 |
 | GRH.Proof.Selmer.SignedSpace | 23 | 23 | 0 |
 | GRH.Proof.Trace.AlgFormIso | 2 | 1 | 1 |
 | GRH.Proof.Trace.GoodIdempotent | 145 | 143 | 2 |
@@ -888,13 +922,5 @@ graph TD
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Weil.Unramified.VacuumBasic | 19 | 19 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22513** | **19453** | **3060** |
-| GRH/Proof/Columns/TkL2aoRestrict.g17 | failed | | line 599: le2 proves relates(realLe, placeCpNorm(p, ι)(vᵢ), realZero), but application nee |
-| GRH/Proof/Columns/TkL2aoRestrict.g17 | failed | | line 2059: unknown proof tkL2ao.supNormCp.mulVec_le; the library declares it as tkL2ao.supN |
-| GRH/Proof/Columns/TkL2aoRestrict.g17 | failed | | line 2185: unknown proof tkL2ao.restrictToY.gauge_le; the library declares it as tkL2ao.res |
-| GRH/Proof/Columns/TkL2aoRestrict.g17 | failed | | line 3448: unknown proof tkL2ao.chainBmu.gauge_of_chain; the library declares it as tkL2ao. |
-| GRH/Proof/Heights/TkL2aeAlgebraic.g17 | failed | | line 1755: typecheck could not infer N(wₖ) : ℝ |
-| GRH/Proof/Heights/TkL2aeAlgebraic.g17 | failed | | line 1899: unknown proof tkL2aj.normedField.prod_le; the library declares it as tkL2aj.norm |
-| GRH/Proof/Heights/TkL2aeAlgebraic.g17 | failed | | line 2001: unknown proof tkL2aj.algebraic.norm_le_embeddings; the library declares it as tk |
-| GRH/Proof/Heights/TkL2aeAlgebraic.g17 | failed | | line 2121: unknown proof tkL2aj.algebraic.norm_le_embeddings; the library declares it as tk |
+| **total** | **23099** | **20023** | **3076** |
 <!-- /blueprint-status -->
