@@ -723,7 +723,10 @@ graph TD
 | GRH.Proof.Columns.TkL2aoRestrict | 53 | 53 | 0 |
 | GRH.Proof.Columns.TkL2apChain | 5 | 3 | 2 |
 | GRH.Proof.Columns.TkL2aqIndex | 38 | 38 | 0 |
-| GRH.Proof.Columns.TkL2arServed | 8 | 6 | 2 |
+| GRH.Proof.Columns.TkL2arMarkType | 19 | 19 | 0 |
+| GRH.Proof.Columns.TkL2arServed | 9 | 9 | 0 |
+| GRH.Proof.Columns.TkL2arTops | 13 | 13 | 0 |
+| GRH.Proof.Columns.TkL2atJetGauge | 5 | 5 | 0 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
 | GRH.Proof.Curve.ConjugateGenerator | 9 | 7 | 2 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
@@ -906,5 +909,5 @@ graph TD
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Weil.Unramified.VacuumBasic | 19 | 19 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **22858** | **19770** | **3088** |
+| **total** | **22896** | **19810** | **3086** |
 <!-- /blueprint-status -->
