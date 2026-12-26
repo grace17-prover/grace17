@@ -337,7 +337,7 @@ graph TD
 | GRH.Adelic.QuotientMeasure.Unimodular | 19 | 0 | 19 |
 | GRH.Adelic.Reduction.Defs | 65 | 61 | 4 |
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
-| GRH.Adelic.Reduction.MinkowskiSecond | 17 | 1 | 16 |
+| GRH.Adelic.Reduction.MinkowskiSecond | 28 | 13 | 15 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
 | GRH.Adelic.Unitary.CongruenceLevel | 55 | 41 | 14 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
@@ -471,8 +471,10 @@ graph TD
 | GRH.Fourier.Torus | 21 | 0 | 21 |
 | GRH.FunctionalEquation | 493 | 493 | 0 |
 | GRH.GaloisRep.Attached | 13 | 7 | 6 |
-| GRH.GaloisRep.Hilbert90 | 51 | 49 | 2 |
-| GRH.GaloisRep.Hilbert90Limits | 25 | 24 | 1 |
+| GRH.GaloisRep.Hilbert90 | 49 | 48 | 1 |
+| GRH.GaloisRep.Hilbert90Finite | 52 | 52 | 0 |
+| GRH.GaloisRep.Hilbert90Frame | 53 | 53 | 0 |
+| GRH.GaloisRep.Hilbert90Limits | 25 | 25 | 0 |
 | GRH.GaloisRep.HodgeTate | 1 | 0 | 1 |
 | GRH.GaloisRep.Places | 13 | 3 | 10 |
 | GRH.GaloisRep.Pseudocharacter | 23 | 1 | 22 |
@@ -922,5 +924,5 @@ graph TD
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Weil.Unramified.VacuumBasic | 19 | 19 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **23099** | **20023** | **3076** |
+| **total** | **23213** | **20140** | **3073** |
 <!-- /blueprint-status -->
