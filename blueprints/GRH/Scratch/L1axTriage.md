@@ -40,3 +40,37 @@ The vacuum part has fewer missing facts (no density/cluster-point argument,
 no |t|² computation), so it is the one to attack first once
 `complex_multiplication_theta` is stated (L4) and `frameSection.exists` is
 proved (L1).
+
+## Second l1ax session (Dec 26)
+
+Quick audit again: both entries are still leaves (`sorry` bodies), so the
+per-theorem audit of each lists only itself; `JetConjugateBound.exists`
+rests on exactly the two. The verdict above stands: no entry can be closed
+without `complex_multiplication_theta` (not stated; L4) and
+`frameSection.exists` (admitted, a deep CM/Weil fact).
+
+Proved this session (all sorry-free by per-theorem audit, none yet on the
+path, each a step of the source proof stated from premises so that using
+it adds no admitted lemma):
+
+| Step of exists_isJetConjugate_generator | Blueprint theorem | For |
+|---|---|---|
+| ‖t‖² = Ω⁻¹ (`convert congr(norm_gal_vacuumRoot * π / chowla_selberg σ)`) | `tkL1ax.conjugateScale.normSq` (ConjugateGenerator), with `tkL1ax.conjugateScale.algebra`, `tkL1ax.rootDiscE.pos` | generator |
+| N^{2fn}(e^M)^{kn} ≤ (e^{(C+4)N²})ⁿ (`le_exp_log`, `log_le_self`, `Nat.le_ceil`) | `tkL1ax.expPow.bound` (General/Analysis/ExpPowerBound) | vacuum |
+| `norm_sum_le`, `sum_le_card_nsmul` under σ | `tkL1ax.complexAutomorphism.sum_abs_le` (General/Analysis/ConjugateSumBound) | vacuum |
+| `norm_prod`, `prod_const` under σ | `tkL1ax.complexAutomorphism.prod_abs_le` (same) | vacuum |
+| `norm_mul` at a place, `‖(m:ℂ_p)‖ ≤ 1`, integrality of m·z | `tkL1ax.padicPlaceNorm.mul`, `.natural_le_one`, `.natMul_le_one` (General/PadicPlaceSum) | vacuum |
+
+`tkL1ax.conjugateScale.normSq` takes |σ(s₀)|² = rd_E/√d (the conclusion of
+`vacuumRoot.norm_gal`) and area(C^σ) = |Ω_σ|²√d/2 (part of
+`complex_multiplication_theta`) as premises.
+
+What the vacuum part still needs, beyond these: (1) `frameSection.exists`
+(F, its integral translate values and its vacuum expansion); (2) the
+bound M on |σ(U_y θ(0))| over y and σ (complex_multiplication_theta,
+`isAlgebraic_of_padic`, `isCompact_range_norm_thetaShift`); (3) the
+Weil-representation identities turning the vacuum expansion into
+c·vac(x) = Σ_j (translate values of F) (`spaceTheta.heis`,
+`dataInner_rho_of_vacElem`, `heisRep_right_rho`; L4). The generator part
+needs (1), (3), the density/local constancy of finite images, and
+`vacuumRoot.norm_gal`.
