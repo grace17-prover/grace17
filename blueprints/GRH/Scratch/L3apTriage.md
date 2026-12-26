@@ -82,6 +82,29 @@ congruence subgroup) and the cutoff computation of the volume of a class.
 Reduction theory (Weil's criterion, Borel 1963 §4–5); the largest of the
 four.
 
+## Pass l3as (branch grant/grh-cloud-audit-l3ar, second session)
+
+- GaloisRep exists_fixed_orthonormal_frame: re-audited on this branch
+  (GRH.GaloisRep.Hilbert90Frame.exists_fixed_orthonormal_frame): complete,
+  no sorry (choice: Zorn ultrafilter, global selector). AUDIT.md still lists
+  the old GaloisRep.Hilbert90 location because the branch's Hilbert90Frame
+  commits are not yet in grant/grh-blueprint.
+- The other three entries cannot be closed in one pass:
+  prod_pos is Hilbert reciprocity (global class field theory);
+  finite_classes needs Mahler's criterion (Reduction/MinkowskiSecond,
+  MahlerForms, 21 admitted, plus Transference/MassBasic), or the finite
+  volume route, which also needs the existence of a Haar measure and a
+  cutoff for the definite group (QuotientSetting is a premise of
+  weil_convergence, not available from AdelicSpace), a neat level
+  (torsion-freeness of 1 + p M_n(O_p), p ≥ 3) and the volume of a class;
+  weil_convergence is reduction theory.
+- Toward the Mahler route: dilationGroup.subgroup (MinkowskiSecond) is
+  proved (audit: no sorry, choice-free). dyadicDiag.inv_mem was not
+  provable as stated: x : n → ℕ was fed to twoPow, which reads its argument
+  through intCastMap(realRing) on ℤ (equivalence classes, so ℕ ⊄ ℤ); it is
+  corrected toward the source (dyadicDiag (x ·)): x ∈ intVectorsOf(n) with
+  natural values x(i) = integerOfNat(k).
+
 ## Note
 
 `quotMean.const` (QuotientMeasure) can only be derived from
