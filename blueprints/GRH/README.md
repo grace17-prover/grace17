@@ -867,11 +867,13 @@ graph TD
 | GRH.Scheme.Morphisms | 56 | 0 | 56 |
 | GRH.Scheme.Points | 27 | 0 | 27 |
 | GRH.Shimura.GoodReduction | 7 | 0 | 7 |
-| GRH.Shimura.GroupSchemes | 35 | 13 | 22 |
+| GRH.Shimura.GroupSchemes | 32 | 12 | 20 |
 | GRH.Shimura.IntegralModel | 19 | 10 | 9 |
 | GRH.Shimura.Model | 28 | 20 | 8 |
-| GRH.Shimura.NeatLevel | 34 | 26 | 8 |
+| GRH.Shimura.NeatLevel | 74 | 70 | 4 |
 | GRH.Shimura.NormalGeneration | 12 | 0 | 12 |
+| GRH.Shimura.p1aqIsometry | 27 | 27 | 0 |
+| GRH.Shimura.p1aqRoots | 13 | 13 | 0 |
 | GRH.Shimura.PEL | 69 | 49 | 20 |
 | GRH.Shimura.ThetaCoords | 22 | 4 | 18 |
 | GRH.Shimura.ThetaFunctions | 45 | 10 | 35 |
@@ -922,5 +924,5 @@ graph TD
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Weil.Unramified.VacuumBasic | 19 | 19 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **23099** | **20023** | **3076** |
+| **total** | **23176** | **20106** | **3070** |
 <!-- /blueprint-status -->
