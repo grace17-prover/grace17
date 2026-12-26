@@ -114,3 +114,10 @@ from `p2al.cyclic.charpoly`.) P2 sorry sites on the New.grh path at the start (A
     coordinates (`p2al.selfDual.transport`, `p2al.selfDual.of_coord`).
 - Not attempted: `labelIdem.orthogonal` (Labels.g17:680, 691) needs Green's theorem that the Ξ_c are
   irreducible and orthonormal; nothing toward it exists yet.
+
+End of the second p2al session: the audit of `p2ab.labelCharLaws.exists` (and of `labelCharMap.spec`) lists
+no sorry. P2 sorry sites on the New.grh path: 12 at the start, 11 at the end (the entry
+`sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists` is gone; nothing was added). Admitted theorems per
+module now: Hall 0 (was 1), CuspidalSupport 0 (was 1), HallComm 0, HallTranspose 0, LabelCharExistence 0,
+Green 3 (was 4; the moved entry), Cuspidal 2 (unused: greenCuspidal.mul_constOne, invertibleMatrices.card),
+Labels 15 (unchanged).
