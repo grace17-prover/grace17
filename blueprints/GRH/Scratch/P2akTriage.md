@@ -72,3 +72,16 @@ hereditary sorry list is:
 
 Order of work (deepest first): 2 (with 3 kept as the existing admitted lemma if needed), then 3, then 1.
 P2 sorry sites on the New.grh path at the start (AUDIT.md): 12.
+
+# Pass p2al, second session (2026-12-26)
+
+Start of this session (branch grant/grh-cloud-audit-p2al, head 23f8b4d0): `p2ab.labelCharLaws.exists`
+(LocalGL/Green.g17:2729) is a bare `sorry`; its intended proof `p2ad.labelCharLaws.exists_of_green`
+(LocalGL/LabelCharExistence.g17:551) rests hereditarily on exactly two sorries:
+
+1. `sorry.GRH.LocalGL.CuspidalSupport.p2al.cyclic.charpoly.1882.1` (the last step of the cyclic
+   subspace lemma: the characteristic polynomial of A on the Krylov span is P);
+2. `sorry.GRH.LocalGL.Hall.hallFunctions.transpose.636.1` (a matrix is similar to its transpose).
+
+(`IsCuspidal.primary_support` and `endCharpoly.nilpotent_power` were proved in the first p2al session,
+from `p2al.cyclic.charpoly`.) P2 sorry sites on the New.grh path at the start (AUDIT.md): 12.
