@@ -2842,6 +2842,696 @@ proof
 
 end p1apNorm
 
+section p1aqCore
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Helper (p1aq): a real function on a finite set is bounded by some C ≥ 0.
+theorem p1aq.finite.real_upper (V : Set)
+  requires finite : Finite(V)
+  shows ∀ f, (f : V → ℝ) → ∃ C ∈ ℝ, (0:R) ≤ C ∧ ∀ x ∈ V, (f(x):R) ≤ C
+proof
+  induction finite with H a
+  | empty =>
+    intros f _
+    have z : (0:R) ∈ ℝ by typecheck
+    refine ⟨(0:R), z, ?_, ?_⟩
+    . linarith
+    . intros x hx
+      exfalso
+      exact set.empty with hx
+  | insert using hSub, hFin, aMem, aFresh, ih =>
+    intros f ff
+    have same : insert(a, H) = H ∪ {a}
+      ext y
+      simp
+    rw ← same at ff
+    rw ← same
+    have sub : H ⊆ insert(a, H)
+      intros x hx
+      exact insert.contains with hx
+    have closed : ∀ x ∈ H, f(x) ∈ ℝ
+      intros x hx
+      exact FunctionBetween.apply_closed at f, insert(a, H), ℝ, x with ff, (sub with x, hx)
+    have fr := restrict.function at f, insert(a, H), ℝ, H, ℝ with ff, sub, closed
+    obtain ⟨C, CR, C0, Cb⟩ := ih with restrict(f, H), fr
+    have aIn : a ∈ insert(a, H) := insert.self at a, H
+    have fa := FunctionBetween.apply_closed at f, insert(a, H), ℝ, a with ff, aIn
+    have absNN := abs.nonnegative at f(a)
+    have up := abs.upper at f(a)
+    have DR : R[C + abs(f(a))] ∈ ℝ by typecheck
+    refine ⟨R[C + abs(f(a))], DR, ?_, ?_⟩
+    . linarith
+    . intros x hx
+      have hx2 := hx
+      rw insert.membership at hx2
+      cases hx2 with xa | xH
+      . rw xa
+        linarith
+      . have bx := Cb with x, xH
+        rw (restrict.apply at f, insert(a, H), ℝ, H, ℝ, x with ff, sub, closed, xH) at bx
+        linarith
+
+-- Helper (p1aq): 0 ≤ B < M gives B^(d+1) < M^(d+1).
+theorem p1aq.realPow.lt (B M : Set, d : Nat)
+  requires realB : B ∈ ℝ
+  requires realM : M ∈ ℝ
+  requires nonneg : (0:R) ≤ B
+  requires less : B < M
+  shows (0:R) ≤ R[B ^ succ(d)] ∧ R[B ^ succ(d)] < R[M ^ succ(d)]
+proof
+  induction d
+  | zero =>
+    rw [realRingPow.succ, realRingPow.succ, realRingPow.zero, realRingPow.zero]
+    refine ⟨?_, ?_⟩
+    . linarith
+    . linarith
+  | succ(k) using ih =>
+    obtain ⟨p0, plt⟩ := ih
+    rw (realRingPow.succ at B, succ(k))
+    rw (realRingPow.succ at M, succ(k))
+    have m1 := realLe.mul_left_of_nonnegative at (0:R), R[B ^ succ(k)], B with p0, nonneg
+    have le2 : R[B ^ succ(k)] ≤ R[M ^ succ(k)] by linarith
+    have m2 := realLe.mul_left_of_nonnegative at R[B ^ succ(k)], R[M ^ succ(k)], B with le2, nonneg
+    have mPos : (0:R) < R[M - B] by linarith
+    have yPos : (0:R) < R[M ^ succ(k)] by linarith
+    have m3 := realMulValue.positive at R[M - B], R[M ^ succ(k)] with mPos, yPos
+    have ex : R[(M - B) * M ^ succ(k)] = R[M * M ^ succ(k) - B * M ^ succ(k)] by ring
+    refine ⟨?_, ?_⟩
+    . linarith
+    . linarith
+
+-- Helper (p1aq): the product in 𝓞_E is the product in E.
+theorem p1aq.ringOfIntegers.mul (E x y : Set)
+  requires field : Field(E)
+  requires numberField : NumberField(E)
+  requires first : x ∈ ringOfIntegers(E)
+  requires second : y ∈ ringOfIntegers(E)
+  shows call2(Ring.mul(ringOfIntegersRing(E)), x, y) = call2(Ring.mul(E), x, y)
+proof
+  have commE := Field.to_comm_ring at E with field
+  have partsE := CommRing.parts with commE
+  have sub := ringOfIntegers.subring at E with field, numberField
+  obtain ⟨oSub, _⟩ := sub
+  have multiplication : IsMagma(Ring.carrier(E), Ring.mul(E)) by simp [IsCommRing, IsRing, IsMonoid, IsSemigroup]
+  have mulEq : Ring.mul(ringOfIntegersRing(E)) = restrict(Ring.mul(E), ringOfIntegers(E) × ringOfIntegers(E))
+    unfold ringOfIntegersRing
+    simp [subringRing, Ring.mk.mul]
+  rw mulEq
+  exact restrictBinary.value_on_subset at Ring.carrier(E), ringOfIntegers(E), Ring.mul(E), x, y with
+    multiplication, oSub, first, second
+
+-- Helper (p1aq) for p1aq.ratToFin.unit_sign: if the image of e ∈ E in
+-- 𝔸_f(E) comes from v ∈ Ẑ, then for every N ≥ 1 there is an integer z with
+-- e − z ∈ N 𝓞_E (approximate v by an integer modulo N Ẑ).
+theorem p1aq.ratToFin.nat_approx (E e v : Set, N : Nat)
+  requires numberField : NumberField(E)
+  requires member : e ∈ Ring.carrier(E)
+  requires integral : v ∈ finInt(rationalRing)
+  requires image : finOf(E, e) = ratToFin(E)(v)
+  requires nonzero : N ≠ 0
+  shows ∃ z ∈ ℤ, ∃ g ∈ ringOfIntegers(E),
+    Ring.sub(E, e, intCastMap(E)(z)) = call2(Ring.mul(E), natCast(E, N), g)
+proof
+  have nf2 := numberField
+  obtain ⟨fieldE, charE, _⟩ := nf2
+  have commE := Field.to_comm_ring at E with fieldE
+  have ringE := CommRing.to_ring with commE
+  have qnf := NumberField.rationals
+  obtain ⟨qf, _⟩ := rationalRing.field
+  have qc := Field.to_comm_ring at rationalRing with qf
+  obtain ⟨crQ, _⟩ := finiteAdeleRing.topological_ring at rationalRing with qf, qnf
+  obtain ⟨crA, _⟩ := finiteAdeleRing.topological_ring at E with fieldE, numberField
+  obtain ⟨homQE, _⟩ := finiteAdeleEmbedding.ring_hom at rationalRing with qf, qnf
+  obtain ⟨homE, _⟩ := finiteAdeleEmbedding.ring_hom at E with fieldE, numberField
+  have homRE := ratCastMap.ring_hom at E with fieldE, charE
+  obtain ⟨homρ, intρ⟩ := adeleMap.ring_hom at rationalRing, E, ratCastMap(E) with qnf, numberField, homRE
+  obtain ⟨_, _, mapLaw⟩ := adeleMap.selected at rationalRing, E, ratCastMap(E) with qnf, numberField, homRE
+  obtain ⟨subQ, _⟩ := integralFiniteAdeles.open_compact at rationalRing with qf, qnf
+  obtain ⟨subE, _⟩ := integralFiniteAdeles.open_compact at E with fieldE, numberField
+  have subE2 := subE
+  obtain ⟨boundE, _, _, negE, _⟩ := subE2
+  have subQ2 := subQ
+  obtain ⟨boundQ, _⟩ := subQ2
+  have ringA := CommRing.to_ring with crA
+  -- N ≠ 0 in 𝓞_ℚ
+  obtain ⟨castEqQ, castInQ⟩ := tkL1p.ringOfIntegers.natCast at rationalRing, N with qf, qnf
+  have rcQ := ringOfIntegersRing.carrier at rationalRing with qf, qnf
+  rw [castEqQ, rcQ] at castInQ
+  have czQ := rationalRing.char_zero
+  have nN : N ∈ ℕ by typecheck
+  have nzQ : natCast(rationalRing, N) ≠ Ring.zero(rationalRing)
+    exact czQ with N, nN, nonzero
+  obtain ⟨b, bO, y, yI, approx⟩ := finInt.exists_dvd_sub at rationalRing, natCast(rationalRing, N), v
+    with qnf, castInQ, nzQ, integral
+  have bO2 := bO
+  rw ringOfIntegers.rationals at bO2
+  unfold functionImage at bO2
+  obtain ⟨bQ, z, zZ, bEq⟩ := bO2
+  refine ⟨z, zZ, ?_⟩
+  -- carry the congruence to 𝔸_f(E)
+  have cQ : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
+  have bR : b ∈ Ring.carrier(rationalRing) by
+    rw cQ
+    exact bQ
+  have homρ2 := homρ
+  obtain ⟨_, _, ρFn, _⟩ := homρ2
+  have homQE2 := homQE
+  obtain ⟨_, _, φQFn, _⟩ := homQE2
+  have homE2 := homE
+  obtain ⟨_, _, φFn, _⟩ := homE2
+  have homRE2 := homRE
+  obtain ⟨_, _, rEFn, _⟩ := homRE2
+  have NQ : natCast(rationalRing, N) ∈ Ring.carrier(rationalRing) by
+    have oQ := ringOfIntegers.subring at rationalRing with qf, qnf
+    obtain ⟨oSub, _⟩ := oQ
+    exact oSub with natCast(rationalRing, N), castInQ
+  have yI2 := yI
+  unfold finInt at yI2
+  have vI2 := integral
+  unfold finInt at vI2
+  have yA := boundQ with y, yI2
+  have vA := boundQ with v, vI2
+  have φb := FunctionBetween.apply_closed with φQFn, bR
+  have φN := FunctionBetween.apply_closed with φQFn, NQ
+  have mapped : adeleMap(rationalRing, E, ratCastMap(E))(finAdd(rationalRing, finOf(rationalRing, b),
+      finNeg(rationalRing, v))) = adeleMap(rationalRing, E, ratCastMap(E))(finMul(rationalRing,
+        finOf(rationalRing, natCast(rationalRing, N)), y)) by
+    rw approx
+  unfold finAdd at mapped
+  unfold finNeg at mapped
+  unfold finMul at mapped
+  have negv := Ring.neg_mem at finiteAdeleRing(rationalRing), v with (CommRing.to_ring with crQ), vA
+  unfold finOf at mapped
+  unfold finOf at φb
+  unfold finOf at φN
+  rw (RingHom.map_add at adeleMap(rationalRing, E, ratCastMap(E)), finiteAdeleRing(rationalRing),
+    finiteAdeleRing(E), finiteAdeleEmbedding(rationalRing)(b),
+    apply(Ring.neg(finiteAdeleRing(rationalRing)), v) with homρ, φb, negv) at mapped
+  rw (RingHom.map_neg at adeleMap(rationalRing, E, ratCastMap(E)), finiteAdeleRing(rationalRing),
+    finiteAdeleRing(E), v with homρ, vA) at mapped
+  rw (RingHom.map_mul at adeleMap(rationalRing, E, ratCastMap(E)), finiteAdeleRing(rationalRing),
+    finiteAdeleRing(E), finiteAdeleEmbedding(rationalRing)(natCast(rationalRing, N)), y
+    with homρ, φN, yA) at mapped
+  have lawb := mapLaw with b, bR
+  have lawN := mapLaw with natCast(rationalRing, N), NQ
+  unfold finOf at lawb
+  unfold finOf at lawN
+  rw [lawb, lawN] at mapped
+  rw bEq at mapped
+  rw (ratCastMap.of_int at E, z with fieldE, charE, zZ) at mapped
+  have castN : ratCastMap(E)(natCast(rationalRing, N)) = natCast(E, N)
+    unfold natCast
+    exact RingHom.map_numeral at ratCastMap(E), rationalRing, E, N with qc, commE, homRE
+  rw castN at mapped
+  have img2 := image
+  unfold ratToFin at img2
+  unfold finOf at img2
+  rw ← img2 at mapped
+  -- mapped: φ(z) − φ(e) = φ(N) w, w = ρ(y) ∈ Ô
+  have wI := intρ with y, yI
+  unfold finInt at wI
+  have wA := boundE with adeleMap(rationalRing, E, ratCastMap(E))(y), wI
+  have zE : intCastMap(E)(z) ∈ Ring.carrier(E)
+    have ih := intCastMap.ring_hom at E with commE
+    obtain ⟨_, _, iFn, _⟩ := ih
+    have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+    have zI : z ∈ Ring.carrier(integerRing) by
+      rw cZ
+      exact zZ
+    exact FunctionBetween.apply_closed with iFn, zI
+  obtain ⟨NE0, NEin⟩ := tkL1p.ringOfIntegers.natCast at E, N with fieldE, numberField
+  have NE : natCast(E, N) ∈ Ring.carrier(E)
+    have oE := ringOfIntegers.subring at E with fieldE, numberField
+    obtain ⟨oSubE, _⟩ := oE
+    have rcE := ringOfIntegersRing.carrier at E with fieldE, numberField
+    rw [NE0, rcE] at NEin
+    exact oSubE with natCast(E, N), NEin
+  have nzE : natCast(E, N) ≠ Ring.zero(E)
+    exact charE with N, nN, nonzero
+  have fp := fieldE
+  obtain ⟨_, isF⟩ := fp
+  obtain ⟨_, _, invs⟩ := isF
+  obtain ⟨Ni, NiInv⟩ := invs with natCast(E, N), NE, nzE
+  obtain ⟨_, NiE, _, NNi⟩ := NiInv
+  have dE := Ring.sub_mem at E, e, intCastMap(E)(z) with ringE, member, zE
+  have gE := Ring.mul_mem at E, Ring.sub(E, e, intCastMap(E)(z)), Ni with ringE, dE, NiE
+  refine ⟨call2(Ring.mul(E), Ring.sub(E, e, intCastMap(E)(z)), Ni), ?_, ?_⟩
+  . have φg : finiteAdeleEmbedding(E)(call2(Ring.mul(E), Ring.sub(E, e, intCastMap(E)(z)), Ni)) =
+        apply(Ring.neg(finiteAdeleRing(E)), adeleMap(rationalRing, E, ratCastMap(E))(y))
+      rw (RingHom.map_mul at finiteAdeleEmbedding(E), E, finiteAdeleRing(E),
+        Ring.sub(E, e, intCastMap(E)(z)), Ni with homE, dE, NiE)
+      rw (RingHom.map_sub at finiteAdeleEmbedding(E), E, finiteAdeleRing(E), e, intCastMap(E)(z)
+        with homE, member, zE)
+      have φe := FunctionBetween.apply_closed with φFn, member
+      have φz := FunctionBetween.apply_closed with φFn, zE
+      have φNE := FunctionBetween.apply_closed with φFn, NE
+      have φNi := FunctionBetween.apply_closed with φFn, NiE
+      have one : call2(Ring.mul(finiteAdeleRing(E)), finiteAdeleEmbedding(E)(natCast(E, N)),
+          finiteAdeleEmbedding(E)(Ni)) = Ring.one(finiteAdeleRing(E))
+        rw ← (RingHom.map_mul at finiteAdeleEmbedding(E), E, finiteAdeleRing(E), natCast(E, N), Ni
+          with homE, NE, NiE)
+        rw NNi
+        exact RingHom.map_one at finiteAdeleEmbedding(E), E, finiteAdeleRing(E) with homE
+      have diff : Ring.sub(finiteAdeleRing(E), finiteAdeleEmbedding(E)(e),
+          finiteAdeleEmbedding(E)(intCastMap(E)(z))) =
+          apply(Ring.neg(finiteAdeleRing(E)), call2(Ring.mul(finiteAdeleRing(E)),
+            finiteAdeleEmbedding(E)(natCast(E, N)), adeleMap(rationalRing, E, ratCastMap(E))(y)))
+        rw ← mapped
+        unfold Ring.sub
+        ring
+      rw diff
+      have re : call2(Ring.mul(finiteAdeleRing(E)), apply(Ring.neg(finiteAdeleRing(E)),
+          call2(Ring.mul(finiteAdeleRing(E)), finiteAdeleEmbedding(E)(natCast(E, N)),
+            adeleMap(rationalRing, E, ratCastMap(E))(y))), finiteAdeleEmbedding(E)(Ni)) =
+          apply(Ring.neg(finiteAdeleRing(E)), call2(Ring.mul(finiteAdeleRing(E)),
+            adeleMap(rationalRing, E, ratCastMap(E))(y), call2(Ring.mul(finiteAdeleRing(E)),
+              finiteAdeleEmbedding(E)(natCast(E, N)), finiteAdeleEmbedding(E)(Ni)))) by ring
+      rw re
+      rw one
+      ring
+    have nw := negE with adeleMap(rationalRing, E, ratCastMap(E))(y), wI
+    rw ← φg at nw
+    exact (finiteAdeleEmbedding.integral_iff at E, call2(Ring.mul(E), Ring.sub(E, e,
+      intCastMap(E)(z)), Ni) with fieldE, numberField).forward with nw
+  . have re : call2(Ring.mul(E), natCast(E, N), call2(Ring.mul(E), Ring.sub(E, e, intCastMap(E)(z)), Ni)) =
+        call2(Ring.mul(E), Ring.sub(E, e, intCastMap(E)(z)), call2(Ring.mul(E), natCast(E, N), Ni)) by ring
+    rw re
+    rw NNi
+    ring
+
+-- Helper (p1aq), the norm argument for p1aq.ratToFin.unit_sign: if
+-- e − c ∈ N 𝓞_E, |σ(e)| ≤ C and |σ(c)| ≤ a at every complex embedding σ,
+-- with 2C + 2 < N and 2a ≤ N, then e = c (|N(e − c)| ≤ (C + a)^[E:ℚ] <
+-- N^[E:ℚ] = N(N 𝓞_E)).
+theorem p1aq.norm.eq_of_congr (E e c h C : Set, N a : Nat)
+  requires numberField : NumberField(E)
+  requires member : e ∈ Ring.carrier(E)
+  requires memberc : c ∈ Ring.carrier(E)
+  requires integer : h ∈ ringOfIntegers(E)
+  requires congr : Ring.sub(E, e, c) = call2(Ring.mul(E), natCast(E, N), h)
+  requires real : C ∈ ℝ
+  requires nonnegC : (0:R) ≤ C
+  requires boundE : ∀ σ ∈ complexEmbeddings(E), complexAbs(σ(e)) ≤ C
+  requires boundc : ∀ σ ∈ complexEmbeddings(E), complexAbs(σ(c)) ≤ realNat(a)
+  requires large : R[2 * C + 2] < realNat(N)
+  requires half : mul((2:N), a) ≤ N
+  shows e = c
+proof
+  have nf2 := numberField
+  obtain ⟨fieldE, _, _⟩ := nf2
+  have commE := Field.to_comm_ring at E with fieldE
+  have ringE := CommRing.to_ring with commE
+  have cr := complexRing.comm_ring
+  have sub := ringOfIntegers.subring at E with fieldE, numberField
+  have subCopy := sub
+  obtain ⟨oSub, _, _, _, _, oMul⟩ := subCopy
+  have sc := subringRing.comm_ring at E, ringOfIntegers(E) with commE, sub
+  have commO : CommRing(ringOfIntegersRing(E))
+    unfold ringOfIntegersRing
+    exact sc
+  have rc := ringOfIntegersRing.carrier at E with fieldE, numberField
+  obtain ⟨castEq, castIn⟩ := tkL1p.ringOfIntegers.natCast at E, N with fieldE, numberField
+  rw castEq at castIn
+  have castO := castIn
+  rw rc at castO
+  have idealI := ringMultiples.ideal at ringOfIntegersRing(E), natCast(E, N) with commO, castIn
+  have prodO := oMul with natCast(E, N), castO, h, integer
+  have dO : Ring.sub(E, e, c) ∈ ringOfIntegers(E)
+    rw congr
+    exact prodO
+  have dOR : Ring.sub(E, e, c) ∈ Ring.carrier(ringOfIntegersRing(E))
+    rw rc
+    exact dO
+  have hOR : h ∈ Ring.carrier(ringOfIntegersRing(E))
+    rw rc
+    exact integer
+  have mem : Ring.sub(E, e, c) ∈ ringMultiples(ringOfIntegersRing(E), natCast(E, N))
+    apply (ringMultiples.mem_iff at ringOfIntegersRing(E), natCast(E, N), Ring.sub(E, e, c) with
+      commO, castIn, dOR).backward
+    unfold RingDvd
+    refine ⟨castIn, dOR, h, hOR, ?_⟩
+    rw (p1aq.ringOfIntegers.mul at E, natCast(E, N), h with fieldE, numberField, castO, integer)
+    exact congr
+  have normEq := absNorm.span_natCast at E, N with fieldE, numberField
+  obtain ⟨degN, degPos⟩ := numberFieldDegree.pos at E with numberField
+  have zs := natural.zero_or_successor at numberFieldDegree(E)
+  cases zs with dz | ds
+  . exfalso
+    rw dz at degPos
+    arith
+  obtain ⟨d0, d0Nat, dEq⟩ := ds
+  have rA := realNat.nonnegative at a
+  have twoA := realNat.le_of_natural_le at mul((2:N), a), N with half
+  rw (realNat.mul at (2:N), a) at twoA
+  rw realNat.two at twoA
+  have bReal : R[C + realNat(a)] ∈ ℝ by typecheck
+  have nn : (0:R) ≤ R[C + realNat(a)] by linarith
+  have lessN : R[C + realNat(a)] < realNat(N) by linarith
+  have nR : realNat(N) ∈ ℝ by typecheck
+  obtain ⟨_, powLt⟩ := p1aq.realPow.lt at R[C + realNat(a)], realNat(N), d0 with bReal, nR, nn, lessN
+  have small : R[R[C + realNat(a)] ^ numberFieldDegree(E)] < realNat(absNorm(E,
+      ringMultiples(ringOfIntegersRing(E), natCast(E, N))))
+    rw normEq
+    rw (p1aq.realNat.pow at N, numberFieldDegree(E))
+    rw dEq
+    exact powLt
+  have bound : ∀ σ ∈ complexEmbeddings(E), complexAbs(σ(Ring.sub(E, e, c))) ≤ R[C + realNat(a)]
+    intros σ hσ
+    have emb2 := hσ
+    unfold complexEmbeddings at emb2
+    obtain ⟨_, homσ⟩ := emb2
+    have homσ2 := homσ
+    obtain ⟨_, _, σFn, _⟩ := homσ2
+    rw (RingHom.map_sub at σ, E, complexRing, e, c with homσ, member, memberc)
+    have se := FunctionBetween.apply_closed with σFn, member
+    have sc2 := FunctionBetween.apply_closed with σFn, memberc
+    rw complexRing.carrierOf at se
+    rw complexRing.carrierOf at sc2
+    unfold Ring.sub
+    rw [complexRing.addOf, complexRing.negOf]
+    have negIn : complexNeg(σ(c)) ∈ complexCarrier by
+      exact FunctionBetween.apply_closed with complexNeg.function, sc2
+    have tri := complexAbs.triangle with se, negIn
+    have ng := complexAbs.neg with sc2
+    have b1 := boundE with σ, hσ
+    have b2 := boundc with σ, hσ
+    linarith
+  have zero := p1ap.ideal.eq_zero_of_conjugates_le at E, ringMultiples(ringOfIntegersRing(E), natCast(E, N)),
+    Ring.sub(E, e, c), R[C + realNat(a)] with fieldE, numberField, idealI, mem, bReal, nn, bound, small
+  have back : e = call2(Ring.add(E), Ring.sub(E, e, c), c) by
+    unfold Ring.sub
+    ring
+  rw back
+  rw zero
+  ring
+
+-- Helper (p1aq): natCast(R, m + n) = natCast(R, m) + natCast(R, n).
+theorem p1aq.natCast.add (R : Set, m n : Nat)
+  requires ring : CommRing(R)
+  shows natCast(R, add(m, n)) = call2(Ring.add(R), natCast(R, m), natCast(R, n))
+proof
+  have parts := CommRing.parts with ring
+  have ringR := CommRing.to_ring with ring
+  have ordinary := IsCommRing.ring with parts
+  have mIn := IsRing.numeral_closed at Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+    Ring.mul(R), Ring.one(R), m with ordinary
+  induction n
+  | zero =>
+    have e : add(m, 0) = m by arith
+    rw e
+    unfold natCast
+    rw ringNat.zero
+    ring
+  | succ(k) using ih =>
+    have e : add(m, succ(k)) = succ(add(m, k)) by arith
+    rw e
+    have kIn := IsRing.numeral_closed at Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+      Ring.mul(R), Ring.one(R), k with ordinary
+    unfold natCast
+    unfold natCast at ih
+    rw [ringNat.succ, ringNat.succ, ih]
+    ring
+
+-- Helper (p1aq): natCast(R, m n) = natCast(R, m) natCast(R, n).
+theorem p1aq.natCast.mul (R : Set, m n : Nat)
+  requires ring : CommRing(R)
+  shows natCast(R, mul(m, n)) = call2(Ring.mul(R), natCast(R, m), natCast(R, n))
+proof
+  have parts := CommRing.parts with ring
+  have ordinary := IsCommRing.ring with parts
+  have mIn := IsRing.numeral_closed at Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+    Ring.mul(R), Ring.one(R), m with ordinary
+  induction n
+  | zero =>
+    have e : mul(m, 0) = 0 by arith
+    rw e
+    unfold natCast
+    rw [ringNat.zero, ringNat.zero]
+    ring
+  | succ(k) using ih =>
+    have e : mul(m, succ(k)) = add(mul(m, k), m) by ring
+    rw e
+    rw (p1aq.natCast.add at R, mul(m, k), m with ring)
+    rw ih
+    have kIn := IsRing.numeral_closed at Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+      Ring.mul(R), Ring.one(R), k with ordinary
+    unfold natCast
+    rw ringNat.succ
+    ring
+
+-- Helper (p1aq): |σ(±a)| = a for a natural a and a complex embedding σ.
+theorem p1aq.natCast.abs_embedding (E σ : Set, a : Nat)
+  requires field : Field(E)
+  requires embedding : σ ∈ complexEmbeddings(E)
+  shows complexAbs(σ(natCast(E, a))) = realNat(a) ∧
+    complexAbs(σ(apply(Ring.neg(E), natCast(E, a)))) = realNat(a)
+proof
+  have commE := Field.to_comm_ring at E with field
+  have parts := CommRing.parts with commE
+  have ordinary := IsCommRing.ring with parts
+  have cr := complexRing.comm_ring
+  have emb2 := embedding
+  unfold complexEmbeddings at emb2
+  obtain ⟨_, homσ⟩ := emb2
+  have aIn : natCast(E, a) ∈ Ring.carrier(E)
+    unfold natCast
+    exact IsRing.numeral_closed at Ring.carrier(E), Ring.add(E), Ring.zero(E), Ring.neg(E),
+      Ring.mul(E), Ring.one(E), a with ordinary
+  have val : σ(natCast(E, a)) = complexOfReal(realNat(a))
+    unfold natCast
+    rw (RingHom.map_numeral at E, complexRing, σ, a with commE, cr, homσ)
+    rw [complexRing.addOf, complexRing.zeroOf, complexRing.oneOf]
+    rw complexOfReal.nat
+  have nn := realNat.nonnegative at a
+  have absVal : complexAbs(σ(natCast(E, a))) = realNat(a)
+    rw val
+    rw complexAbs.of_real
+    exact abs.of_nonnegative at realNat(a) with nn
+  refine ⟨absVal, ?_⟩
+  rw (RingHom.map_neg at σ, E, complexRing, natCast(E, a) with homσ, aIn)
+  rw complexRing.negOf
+  have rIn : realNat(a) ∈ ℝ by typecheck
+  have vIn : σ(natCast(E, a)) ∈ complexCarrier by
+    rw val
+    exact FunctionBetween.apply_closed with complexOfReal.function, rIn
+  rw (complexAbs.neg with vIn)
+  exact absVal
+
+-- Helper (p1aq): intCast(−k) = −natCast(k).
+theorem p1aq.intCast.neg_nat (R : Set, k : Nat)
+  requires ring : CommRing(R)
+  shows intCastMap(R)(integerNegativeOfNat(k)) = apply(Ring.neg(R), natCast(R, k))
+proof
+  have hom := intCastMap.ring_hom at R with ring
+  have negEq : Ring.neg(integerRing) = integerNeg by simp [integerRing, Ring.mk.neg]
+  have kZ : integerOfNat(k) ∈ Ring.carrier(integerRing)
+    have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+    rw cZ
+    typecheck
+  have m := RingHom.map_neg at intCastMap(R), integerRing, R, integerOfNat(k) with hom, kZ
+  rw negEq at m
+  rw (integerOfNat.neg at k) at m
+  rw m
+  rw (intCastMap.of_nat at R, k with ring)
+
+-- Helper (p1aq) for p1aq.ratToFin.unit_sign: an element e of E whose
+-- image in 𝔸_f(E) comes from v ∈ Ẑ is ±a for a natural a (it is congruent
+-- to ±a with 2a ≤ N modulo N 𝓞_E for N > 2C + 2, C ≥ |σ(e)|, so equal).
+theorem p1aq.ratToFin.integer (E e v : Set)
+  requires numberField : NumberField(E)
+  requires member : e ∈ Ring.carrier(E)
+  requires integral : v ∈ finInt(rationalRing)
+  requires image : finOf(E, e) = ratToFin(E)(v)
+  shows ∃ a ∈ ℕ, e = natCast(E, a) ∨ e = apply(Ring.neg(E), natCast(E, a))
+proof
+  have nf2 := numberField
+  obtain ⟨fieldE, charE, _⟩ := nf2
+  have commE := Field.to_comm_ring at E with fieldE
+  have ringE := CommRing.to_ring with commE
+  have parts := CommRing.parts with commE
+  have ordinary := IsCommRing.ring with parts
+  have sub := ringOfIntegers.subring at E with fieldE, numberField
+  have subCopy := sub
+  obtain ⟨oSub, _, oOne, oNeg, oAdd, _⟩ := subCopy
+  obtain ⟨fnAbs, absVal⟩ := p1ap.embeddingAbsValues.function at E, e with member
+  have card := complexEmbeddings.card at E with fieldE, numberField
+  have finEmb := Finite.from_cardinality with card
+  have ub := p1aq.finite.real_upper at complexEmbeddings(E) with finEmb
+  obtain ⟨C, CR, C0, Cb⟩ := ub with embeddingAbsValues(E, e), fnAbs
+  have boundE : ∀ σ ∈ complexEmbeddings(E), complexAbs(σ(e)) ≤ C
+    intros σ hσ
+    have bσ := Cb with σ, hσ
+    rw (absVal with σ, hσ) at bσ
+    exact bσ
+  have flNat := realFloor.natural at R[2 * C + 2]
+  have flLt := realFloor.lt at R[2 * C + 2]
+  rw ← (realNat.successor at realFloor(R[2 * C + 2])) at flLt
+  have exN : ∃ N ∈ ℕ, N ≠ (0:N) ∧ R[2 * C + 2] < realNat(N)
+    have sN : succ(realFloor(R[2 * C + 2])) ∈ ℕ by typecheck
+    have nz : succ(realFloor(R[2 * C + 2])) ≠ (0:N) by arith
+    exact ⟨succ(realFloor(R[2 * C + 2])), sN, nz, flLt⟩
+  obtain ⟨N, NN, Nnz, NLarge⟩ := exN
+  have NNat := nat.omega.backward with NN
+  obtain ⟨z0, z0Z, g, gO, eqg⟩ := p1aq.ratToFin.nat_approx at E, e, v, N with numberField, member,
+    integral, image, Nnz
+  obtain ⟨k, kNat, zc⟩ := Integer.signed_natural at z0
+  obtain ⟨divPart, rlt⟩ := mod.division at N, k with Nnz
+  obtain ⟨q, qNat, kq⟩ := divPart
+  have numIn : ∀ m ∈ ℕ, natCast(E, m) ∈ ringOfIntegers(E)
+    intros m hm
+    have mNat := nat.omega.backward with hm
+    obtain ⟨cEq, cIn⟩ := tkL1p.ringOfIntegers.natCast at E, m with fieldE, numberField
+    have rc := ringOfIntegersRing.carrier at E with fieldE, numberField
+    rw [cEq, rc] at cIn
+    exact cIn
+  have qN : q ∈ ℕ by typecheck
+  have rN : mod(k, N) ∈ ℕ by typecheck
+  have qO := numIn with q, qN
+  have rO := numIn with mod(k, N), rN
+  have NO := numIn with N, NN
+  have qE := oSub with natCast(E, q), qO
+  have rE := oSub with natCast(E, mod(k, N)), rO
+  have NE := oSub with natCast(E, N), NO
+  have gE := oSub with g, gO
+  have kSplit : natCast(E, k) = call2(Ring.add(E), call2(Ring.mul(E), natCast(E, N), natCast(E, q)),
+      natCast(E, mod(k, N)))
+    have kq2 : k = add(mul(N, q), mod(k, N)) := kq
+    rw kq2
+    rw (p1aq.natCast.add at E, mul(N, q), mod(k, N) with commE)
+    rw (p1aq.natCast.mul at E, N, q with commE)
+  -- the signed approximation ±k
+  have approx : (e = call2(Ring.add(E), natCast(E, k), call2(Ring.mul(E), natCast(E, N), g))) ∨
+      (e = call2(Ring.add(E), apply(Ring.neg(E), natCast(E, k)), call2(Ring.mul(E), natCast(E, N), g)))
+    have kE : natCast(E, k) ∈ Ring.carrier(E)
+      unfold natCast
+      exact IsRing.numeral_closed at Ring.carrier(E), Ring.add(E), Ring.zero(E), Ring.neg(E),
+        Ring.mul(E), Ring.one(E), k with ordinary
+    cases zc with pos | neg
+    . left
+      rw pos at eqg
+      rw (intCastMap.of_nat at E, k with commE) at eqg
+      have back : e = call2(Ring.add(E), Ring.sub(E, e, natCast(E, k)), natCast(E, k)) by
+        unfold Ring.sub
+        ring
+      rw back
+      rw eqg
+      ring
+    . right
+      rw neg at eqg
+      rw (p1aq.intCast.neg_nat at E, k with commE) at eqg
+      have back : e = call2(Ring.add(E), Ring.sub(E, e, apply(Ring.neg(E), natCast(E, k))),
+          apply(Ring.neg(E), natCast(E, k))) by
+        unfold Ring.sub
+        ring
+      rw back
+      rw eqg
+      ring
+  have numBound : ∀ m ∈ ℕ, ∀ σ ∈ complexEmbeddings(E),
+      complexAbs(σ(natCast(E, m))) ≤ realNat(m) ∧
+        complexAbs(σ(apply(Ring.neg(E), natCast(E, m)))) ≤ realNat(m)
+    intros m hm σ hσ
+    have mNat := nat.omega.backward with hm
+    obtain ⟨v1, v2⟩ := p1aq.natCast.abs_embedding at E, σ, m with fieldE, hσ
+    rw [v1, v2]
+    refine ⟨?_, ?_⟩
+    . linarith
+    . linarith
+  have rNeg := Ring.neg_mem at E, natCast(E, mod(k, N)) with ringE, rE
+  by_cases small : mul((2:N), mod(k, N)) ≤ N
+  . refine ⟨mod(k, N), rN, ?_⟩
+    cases approx with ap | an
+    . left
+      have hO := oAdd with g, gO, natCast(E, q), qO
+      have eqc : Ring.sub(E, e, natCast(E, mod(k, N))) =
+          call2(Ring.mul(E), natCast(E, N), call2(Ring.add(E), g, natCast(E, q)))
+        rw ap
+        rw kSplit
+        unfold Ring.sub
+        ring
+      have bc : ∀ σ ∈ complexEmbeddings(E), complexAbs(σ(natCast(E, mod(k, N)))) ≤ realNat(mod(k, N))
+        intros σ hσ
+        have nb := numBound with mod(k, N), rN, σ, hσ
+        exact nb.left
+      exact p1aq.norm.eq_of_congr at E, e, natCast(E, mod(k, N)), call2(Ring.add(E), g, natCast(E, q)),
+        C, N, mod(k, N) with numberField, member, rE, hO, eqc, CR, C0, boundE, bc, NLarge, small
+    . right
+      have nq := oNeg with natCast(E, q), qO
+      have hO := oAdd with g, gO, apply(Ring.neg(E), natCast(E, q)), nq
+      have eqc : Ring.sub(E, e, apply(Ring.neg(E), natCast(E, mod(k, N)))) =
+          call2(Ring.mul(E), natCast(E, N), call2(Ring.add(E), g, apply(Ring.neg(E), natCast(E, q))))
+        rw an
+        rw kSplit
+        unfold Ring.sub
+        ring
+      have bc : ∀ σ ∈ complexEmbeddings(E),
+          complexAbs(σ(apply(Ring.neg(E), natCast(E, mod(k, N))))) ≤ realNat(mod(k, N))
+        intros σ hσ
+        have nb := numBound with mod(k, N), rN, σ, hσ
+        exact nb.right
+      exact p1aq.norm.eq_of_congr at E, e, apply(Ring.neg(E), natCast(E, mod(k, N))),
+        call2(Ring.add(E), g, apply(Ring.neg(E), natCast(E, q))), C, N, mod(k, N) with numberField,
+        member, rNeg, hO, eqc, CR, C0, boundE, bc, NLarge, small
+  . have aN : sub(N, mod(k, N)) ∈ ℕ by typecheck
+    have aSum : add(sub(N, mod(k, N)), mod(k, N)) = N by arith
+    have half : mul((2:N), sub(N, mod(k, N))) ≤ N by arith
+    have aO := numIn with sub(N, mod(k, N)), aN
+    have aE := oSub with natCast(E, sub(N, mod(k, N))), aO
+    have aNeg := Ring.neg_mem at E, natCast(E, sub(N, mod(k, N))) with ringE, aE
+    have aVal : natCast(E, sub(N, mod(k, N))) = Ring.sub(E, natCast(E, N), natCast(E, mod(k, N)))
+      have sumE : natCast(E, N) = call2(Ring.add(E), natCast(E, sub(N, mod(k, N))), natCast(E, mod(k, N)))
+        have s1 := p1aq.natCast.add at E, sub(N, mod(k, N)), mod(k, N) with commE
+        rw aSum at s1
+        exact s1
+      rw sumE
+      unfold Ring.sub
+      ring
+    refine ⟨sub(N, mod(k, N)), aN, ?_⟩
+    cases approx with ap | an
+    . right
+      have h1 := oAdd with g, gO, natCast(E, q), qO
+      have hO := oAdd with call2(Ring.add(E), g, natCast(E, q)), h1, Ring.one(E), oOne
+      have eqc : Ring.sub(E, e, apply(Ring.neg(E), natCast(E, sub(N, mod(k, N))))) =
+          call2(Ring.mul(E), natCast(E, N), call2(Ring.add(E), call2(Ring.add(E), g, natCast(E, q)),
+            Ring.one(E)))
+        rw ap
+        rw kSplit
+        rw aVal
+        unfold Ring.sub
+        ring
+      have bc : ∀ σ ∈ complexEmbeddings(E),
+          complexAbs(σ(apply(Ring.neg(E), natCast(E, sub(N, mod(k, N)))))) ≤ realNat(sub(N, mod(k, N)))
+        intros σ hσ
+        have nb := numBound with sub(N, mod(k, N)), aN, σ, hσ
+        exact nb.right
+      exact p1aq.norm.eq_of_congr at E, e, apply(Ring.neg(E), natCast(E, sub(N, mod(k, N)))),
+        call2(Ring.add(E), call2(Ring.add(E), g, natCast(E, q)), Ring.one(E)), C, N, sub(N, mod(k, N))
+        with numberField, member, aNeg, hO, eqc, CR, C0, boundE, bc, NLarge, half
+    . left
+      have nq := oNeg with natCast(E, q), qO
+      have h1 := oAdd with g, gO, apply(Ring.neg(E), natCast(E, q)), nq
+      have nOne := oNeg with Ring.one(E), oOne
+      have hO := oAdd with call2(Ring.add(E), g, apply(Ring.neg(E), natCast(E, q))), h1,
+        apply(Ring.neg(E), Ring.one(E)), nOne
+      have eqc : Ring.sub(E, e, natCast(E, sub(N, mod(k, N)))) =
+          call2(Ring.mul(E), natCast(E, N), call2(Ring.add(E), call2(Ring.add(E), g,
+            apply(Ring.neg(E), natCast(E, q))), apply(Ring.neg(E), Ring.one(E))))
+        rw an
+        rw kSplit
+        rw aVal
+        unfold Ring.sub
+        ring
+      have bc : ∀ σ ∈ complexEmbeddings(E),
+          complexAbs(σ(natCast(E, sub(N, mod(k, N))))) ≤ realNat(sub(N, mod(k, N)))
+        intros σ hσ
+        have nb := numBound with sub(N, mod(k, N)), aN, σ, hσ
+        exact nb.left
+      exact p1aq.norm.eq_of_congr at E, e, natCast(E, sub(N, mod(k, N))),
+        call2(Ring.add(E), call2(Ring.add(E), g, apply(Ring.neg(E), natCast(E, q))),
+          apply(Ring.neg(E), Ring.one(E))), C, N, sub(N, mod(k, N))
+        with numberField, member, aE, hO, eqc, CR, C0, boundE, bc, NLarge, half
+
+end p1aqCore
+
 section p1aqFrame
 
 -- Helper (p1aq; NeatLevel.lean, IsFrameFor.unique, from
@@ -3101,185 +3791,6 @@ proof
   rw m1 at p
   exact p
 
--- Helper (p1aq) for p1aq.ratToFin.unit_sign: if the image of e ∈ E in
--- 𝔸_f(E) comes from v ∈ Ẑ, then for every N ≥ 1 there is an integer z with
--- e − z ∈ N 𝓞_E (approximate v by an integer modulo N Ẑ).
-theorem p1aq.ratToFin.nat_approx (E e v : Set, N : Nat)
-  requires numberField : NumberField(E)
-  requires member : e ∈ Ring.carrier(E)
-  requires integral : v ∈ finInt(rationalRing)
-  requires image : finOf(E, e) = ratToFin(E)(v)
-  requires nonzero : N ≠ 0
-  shows ∃ z ∈ ℤ, ∃ g ∈ ringOfIntegers(E),
-    Ring.sub(E, e, intCastMap(E)(z)) = call2(Ring.mul(E), natCast(E, N), g)
-proof
-  have nf2 := numberField
-  obtain ⟨fieldE, charE, _⟩ := nf2
-  have commE := Field.to_comm_ring at E with fieldE
-  have ringE := CommRing.to_ring with commE
-  have qnf := NumberField.rationals
-  obtain ⟨qf, _⟩ := rationalRing.field
-  have qc := Field.to_comm_ring at rationalRing with qf
-  obtain ⟨crQ, _⟩ := finiteAdeleRing.topological_ring at rationalRing with qf, qnf
-  obtain ⟨crA, _⟩ := finiteAdeleRing.topological_ring at E with fieldE, numberField
-  obtain ⟨homQE, _⟩ := finiteAdeleEmbedding.ring_hom at rationalRing with qf, qnf
-  obtain ⟨homE, _⟩ := finiteAdeleEmbedding.ring_hom at E with fieldE, numberField
-  have homRE := ratCastMap.ring_hom at E with fieldE, charE
-  obtain ⟨homρ, intρ⟩ := adeleMap.ring_hom at rationalRing, E, ratCastMap(E) with qnf, numberField, homRE
-  obtain ⟨_, _, mapLaw⟩ := adeleMap.selected at rationalRing, E, ratCastMap(E) with qnf, numberField, homRE
-  obtain ⟨subQ, _⟩ := integralFiniteAdeles.open_compact at rationalRing with qf, qnf
-  obtain ⟨subE, _⟩ := integralFiniteAdeles.open_compact at E with fieldE, numberField
-  have subE2 := subE
-  obtain ⟨boundE, _, _, negE, _⟩ := subE2
-  have subQ2 := subQ
-  obtain ⟨boundQ, _⟩ := subQ2
-  have ringA := CommRing.to_ring with crA
-  -- N ≠ 0 in 𝓞_ℚ
-  obtain ⟨castEqQ, castInQ⟩ := tkL1p.ringOfIntegers.natCast at rationalRing, N with qf, qnf
-  have rcQ := ringOfIntegersRing.carrier at rationalRing with qf, qnf
-  rw [castEqQ, rcQ] at castInQ
-  have czQ := rationalRing.char_zero
-  have nN : N ∈ ℕ by typecheck
-  have nzQ : natCast(rationalRing, N) ≠ Ring.zero(rationalRing)
-    exact czQ with N, nN, nonzero
-  obtain ⟨b, bO, y, yI, approx⟩ := finInt.exists_dvd_sub at rationalRing, natCast(rationalRing, N), v
-    with qnf, castInQ, nzQ, integral
-  have bO2 := bO
-  rw ringOfIntegers.rationals at bO2
-  unfold functionImage at bO2
-  obtain ⟨bQ, z, zZ, bEq⟩ := bO2
-  refine ⟨z, zZ, ?_⟩
-  -- carry the congruence to 𝔸_f(E)
-  have cQ : Ring.carrier(rationalRing) = ℚ by simp [rationalRing, Ring.mk.carrier]
-  have bR : b ∈ Ring.carrier(rationalRing) by
-    rw cQ
-    exact bQ
-  have homρ2 := homρ
-  obtain ⟨_, _, ρFn, _⟩ := homρ2
-  have homQE2 := homQE
-  obtain ⟨_, _, φQFn, _⟩ := homQE2
-  have homE2 := homE
-  obtain ⟨_, _, φFn, _⟩ := homE2
-  have homRE2 := homRE
-  obtain ⟨_, _, rEFn, _⟩ := homRE2
-  have NQ : natCast(rationalRing, N) ∈ Ring.carrier(rationalRing) by
-    have oQ := ringOfIntegers.subring at rationalRing with qf, qnf
-    obtain ⟨oSub, _⟩ := oQ
-    exact oSub with natCast(rationalRing, N), castInQ
-  have yI2 := yI
-  unfold finInt at yI2
-  have vI2 := integral
-  unfold finInt at vI2
-  have yA := boundQ with y, yI2
-  have vA := boundQ with v, vI2
-  have φb := FunctionBetween.apply_closed with φQFn, bR
-  have φN := FunctionBetween.apply_closed with φQFn, NQ
-  have mapped : adeleMap(rationalRing, E, ratCastMap(E))(finAdd(rationalRing, finOf(rationalRing, b),
-      finNeg(rationalRing, v))) = adeleMap(rationalRing, E, ratCastMap(E))(finMul(rationalRing,
-        finOf(rationalRing, natCast(rationalRing, N)), y)) by
-    rw approx
-  unfold finAdd at mapped
-  unfold finNeg at mapped
-  unfold finMul at mapped
-  have negv := Ring.neg_mem at finiteAdeleRing(rationalRing), v with (CommRing.to_ring with crQ), vA
-  unfold finOf at mapped
-  unfold finOf at φb
-  unfold finOf at φN
-  rw (RingHom.map_add at adeleMap(rationalRing, E, ratCastMap(E)), finiteAdeleRing(rationalRing),
-    finiteAdeleRing(E), finiteAdeleEmbedding(rationalRing)(b),
-    apply(Ring.neg(finiteAdeleRing(rationalRing)), v) with homρ, φb, negv) at mapped
-  rw (RingHom.map_neg at adeleMap(rationalRing, E, ratCastMap(E)), finiteAdeleRing(rationalRing),
-    finiteAdeleRing(E), v with homρ, vA) at mapped
-  rw (RingHom.map_mul at adeleMap(rationalRing, E, ratCastMap(E)), finiteAdeleRing(rationalRing),
-    finiteAdeleRing(E), finiteAdeleEmbedding(rationalRing)(natCast(rationalRing, N)), y
-    with homρ, φN, yA) at mapped
-  have lawb := mapLaw with b, bR
-  have lawN := mapLaw with natCast(rationalRing, N), NQ
-  unfold finOf at lawb
-  unfold finOf at lawN
-  rw [lawb, lawN] at mapped
-  rw bEq at mapped
-  rw (ratCastMap.of_int at E, z with fieldE, charE, zZ) at mapped
-  have castN : ratCastMap(E)(natCast(rationalRing, N)) = natCast(E, N)
-    unfold natCast
-    exact RingHom.map_numeral at ratCastMap(E), rationalRing, E, N with qc, commE, homRE
-  rw castN at mapped
-  have img2 := image
-  unfold ratToFin at img2
-  unfold finOf at img2
-  rw ← img2 at mapped
-  -- mapped: φ(z) − φ(e) = φ(N) w, w = ρ(y) ∈ Ô
-  have wI := intρ with y, yI
-  unfold finInt at wI
-  have wA := boundE with adeleMap(rationalRing, E, ratCastMap(E))(y), wI
-  have zE : intCastMap(E)(z) ∈ Ring.carrier(E)
-    have ih := intCastMap.ring_hom at E with commE
-    obtain ⟨_, _, iFn, _⟩ := ih
-    have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
-    have zI : z ∈ Ring.carrier(integerRing) by
-      rw cZ
-      exact zZ
-    exact FunctionBetween.apply_closed with iFn, zI
-  obtain ⟨NE0, NEin⟩ := tkL1p.ringOfIntegers.natCast at E, N with fieldE, numberField
-  have NE : natCast(E, N) ∈ Ring.carrier(E)
-    have oE := ringOfIntegers.subring at E with fieldE, numberField
-    obtain ⟨oSubE, _⟩ := oE
-    have rcE := ringOfIntegersRing.carrier at E with fieldE, numberField
-    rw [NE0, rcE] at NEin
-    exact oSubE with natCast(E, N), NEin
-  have nzE : natCast(E, N) ≠ Ring.zero(E)
-    exact charE with N, nN, nonzero
-  have fp := fieldE
-  obtain ⟨_, isF⟩ := fp
-  obtain ⟨_, _, invs⟩ := isF
-  obtain ⟨Ni, NiInv⟩ := invs with natCast(E, N), NE, nzE
-  obtain ⟨_, NiE, _, NNi⟩ := NiInv
-  have dE := Ring.sub_mem at E, e, intCastMap(E)(z) with ringE, member, zE
-  have gE := Ring.mul_mem at E, Ring.sub(E, e, intCastMap(E)(z)), Ni with ringE, dE, NiE
-  refine ⟨call2(Ring.mul(E), Ring.sub(E, e, intCastMap(E)(z)), Ni), ?_, ?_⟩
-  . have φg : finiteAdeleEmbedding(E)(call2(Ring.mul(E), Ring.sub(E, e, intCastMap(E)(z)), Ni)) =
-        apply(Ring.neg(finiteAdeleRing(E)), adeleMap(rationalRing, E, ratCastMap(E))(y))
-      rw (RingHom.map_mul at finiteAdeleEmbedding(E), E, finiteAdeleRing(E),
-        Ring.sub(E, e, intCastMap(E)(z)), Ni with homE, dE, NiE)
-      rw (RingHom.map_sub at finiteAdeleEmbedding(E), E, finiteAdeleRing(E), e, intCastMap(E)(z)
-        with homE, member, zE)
-      have φe := FunctionBetween.apply_closed with φFn, member
-      have φz := FunctionBetween.apply_closed with φFn, zE
-      have φNE := FunctionBetween.apply_closed with φFn, NE
-      have φNi := FunctionBetween.apply_closed with φFn, NiE
-      have one : call2(Ring.mul(finiteAdeleRing(E)), finiteAdeleEmbedding(E)(natCast(E, N)),
-          finiteAdeleEmbedding(E)(Ni)) = Ring.one(finiteAdeleRing(E))
-        rw ← (RingHom.map_mul at finiteAdeleEmbedding(E), E, finiteAdeleRing(E), natCast(E, N), Ni
-          with homE, NE, NiE)
-        rw NNi
-        exact RingHom.map_one at finiteAdeleEmbedding(E), E, finiteAdeleRing(E) with homE
-      have diff : Ring.sub(finiteAdeleRing(E), finiteAdeleEmbedding(E)(e),
-          finiteAdeleEmbedding(E)(intCastMap(E)(z))) =
-          apply(Ring.neg(finiteAdeleRing(E)), call2(Ring.mul(finiteAdeleRing(E)),
-            finiteAdeleEmbedding(E)(natCast(E, N)), adeleMap(rationalRing, E, ratCastMap(E))(y)))
-        rw ← mapped
-        unfold Ring.sub
-        ring
-      rw diff
-      have re : call2(Ring.mul(finiteAdeleRing(E)), apply(Ring.neg(finiteAdeleRing(E)),
-          call2(Ring.mul(finiteAdeleRing(E)), finiteAdeleEmbedding(E)(natCast(E, N)),
-            adeleMap(rationalRing, E, ratCastMap(E))(y))), finiteAdeleEmbedding(E)(Ni)) =
-          apply(Ring.neg(finiteAdeleRing(E)), call2(Ring.mul(finiteAdeleRing(E)),
-            adeleMap(rationalRing, E, ratCastMap(E))(y), call2(Ring.mul(finiteAdeleRing(E)),
-              finiteAdeleEmbedding(E)(natCast(E, N)), finiteAdeleEmbedding(E)(Ni)))) by ring
-      rw re
-      rw one
-      ring
-    have nw := negE with adeleMap(rationalRing, E, ratCastMap(E))(y), wI
-    rw ← φg at nw
-    exact (finiteAdeleEmbedding.integral_iff at E, call2(Ring.mul(E), Ring.sub(E, e,
-      intCastMap(E)(z)), Ni) with fieldE, numberField).forward with nw
-  . have re : call2(Ring.mul(E), natCast(E, N), call2(Ring.mul(E), Ring.sub(E, e, intCastMap(E)(z)), Ni)) =
-        call2(Ring.mul(E), Ring.sub(E, e, intCastMap(E)(z)), call2(Ring.mul(E), natCast(E, N), Ni)) by ring
-    rw re
-    rw NNi
-    ring
-
 -- Helper (p1aq), the arithmetic core of NeatLevel.lean, IsFrameFor.unique
 -- (the step through adeleBasis and IsScalarFrame.eq_one_of_mem_levelGU):
 -- an element e of E whose image in 𝔸_f(E) is the image of a unit u of Ẑ is
@@ -3291,7 +3802,165 @@ theorem p1aq.ratToFin.unit_sign (E e u : Set)
   requires image : finOf(E, e) = ratToFin(E)(u)
   shows e = Ring.one(E) ∨ e = apply(Ring.neg(E), Ring.one(E))
 proof
-  sorry
+  have nf2 := numberField
+  obtain ⟨fieldE, charE, _⟩ := nf2
+  have commE := Field.to_comm_ring at E with fieldE
+  have ringE := CommRing.to_ring with commE
+  have cr := complexRing.comm_ring
+  obtain ⟨crA, _⟩ := finiteAdeleRing.topological_ring at E with fieldE, numberField
+  obtain ⟨homE, injE⟩ := finiteAdeleEmbedding.ring_hom at E with fieldE, numberField
+  have homE2 := homE
+  obtain ⟨_, _, φFn, _⟩ := homE2
+  have qnf := NumberField.rationals
+  have homRE := ratCastMap.ring_hom at E with fieldE, charE
+  obtain ⟨homρ, _⟩ := adeleMap.ring_hom at rationalRing, E, ratCastMap(E) with qnf, numberField, homRE
+  have homρ2 := homρ
+  obtain ⟨_, _, ρFn, _⟩ := homρ2
+  obtain ⟨qf, _⟩ := rationalRing.field
+  obtain ⟨subQ, _⟩ := integralFiniteAdeles.open_compact at rationalRing with qf, qnf
+  obtain ⟨boundQ, _⟩ := subQ
+  have uU := unit
+  unfold zhatUnits at uU
+  obtain ⟨uI, u2, u2I, uu2⟩ := uU
+  have uI2 := uI
+  unfold finInt at uI2
+  have u2I2 := u2I
+  unfold finInt at u2I2
+  have uA := boundQ with u, uI2
+  have u2A := boundQ with u2, u2I2
+  have ρu := FunctionBetween.apply_closed with ρFn, uA
+  have ρu2 := FunctionBetween.apply_closed with ρFn, u2A
+  have prodOne : call2(Ring.mul(finiteAdeleRing(E)), finiteAdeleEmbedding(E)(e),
+      adeleMap(rationalRing, E, ratCastMap(E))(u2)) = Ring.one(finiteAdeleRing(E))
+    have img2 := image
+    unfold finOf at img2
+    unfold ratToFin at img2
+    rw img2
+    rw ← (RingHom.map_mul at adeleMap(rationalRing, E, ratCastMap(E)), finiteAdeleRing(rationalRing),
+      finiteAdeleRing(E), u, u2 with homρ, uA, u2A)
+    unfold finMul at uu2
+    unfold finOne at uu2
+    rw uu2
+    exact RingHom.map_one at adeleMap(rationalRing, E, ratCastMap(E)), finiteAdeleRing(rationalRing),
+      finiteAdeleRing(E) with homρ
+  -- e ≠ 0
+  have zeroE := Ring.zero_mem at E with ringE
+  have oneE := Ring.one_mem at E with ringE
+  have ne0 : e ≠ Ring.zero(E)
+    intro e0
+    rw e0 at prodOne
+    rw (RingHom.map_zero at finiteAdeleEmbedding(E), E, finiteAdeleRing(E) with homE) at prodOne
+    have z1 : call2(Ring.mul(finiteAdeleRing(E)), Ring.zero(finiteAdeleRing(E)),
+        adeleMap(rationalRing, E, ratCastMap(E))(u2)) = Ring.zero(finiteAdeleRing(E)) by ring
+    rw z1 at prodOne
+    have φ1 := RingHom.map_one at finiteAdeleEmbedding(E), E, finiteAdeleRing(E) with homE
+    have φ0 := RingHom.map_zero at finiteAdeleEmbedding(E), E, finiteAdeleRing(E) with homE
+    rw ← prodOne at φ1
+    rw ← φ0 at φ1
+    have z := FunctionBetween.apply_closed with φFn, oneE
+    have rel1 := FunctionBetween.relates_apply with φFn, oneE
+    have rel2 := FunctionBetween.relates_apply with φFn, zeroE
+    rw φ1 at rel1
+    have same := Injective.cancel with injE, oneE, zeroE, (FunctionBetween.apply_closed with φFn, zeroE),
+      rel1, rel2
+    have fp := fieldE
+    obtain ⟨_, isF⟩ := fp
+    obtain ⟨_, nontrivial, _⟩ := isF
+    unfold Nontrivial at nontrivial
+    exact nontrivial with same
+  have fp := fieldE
+  obtain ⟨_, isF⟩ := fp
+  obtain ⟨_, _, invs⟩ := isF
+  obtain ⟨ti, tiInv⟩ := invs with e, member, ne0
+  obtain ⟨_, tiE, _, eti⟩ := tiInv
+  have φti := FunctionBetween.apply_closed with φFn, tiE
+  have φe := FunctionBetween.apply_closed with φFn, member
+  have imageTi : finOf(E, ti) = ratToFin(E)(u2)
+    unfold finOf
+    unfold ratToFin
+    have m1 : call2(Ring.mul(finiteAdeleRing(E)), finiteAdeleEmbedding(E)(e),
+        finiteAdeleEmbedding(E)(ti)) = Ring.one(finiteAdeleRing(E))
+      rw ← (RingHom.map_mul at finiteAdeleEmbedding(E), E, finiteAdeleRing(E), e, ti with homE, member, tiE)
+      rw eti
+      exact RingHom.map_one at finiteAdeleEmbedding(E), E, finiteAdeleRing(E) with homE
+    have t1 : finiteAdeleEmbedding(E)(ti) = call2(Ring.mul(finiteAdeleRing(E)), finiteAdeleEmbedding(E)(ti),
+        call2(Ring.mul(finiteAdeleRing(E)), finiteAdeleEmbedding(E)(e),
+          adeleMap(rationalRing, E, ratCastMap(E))(u2)))
+      rw prodOne
+      ring
+    rw t1
+    have t2 : call2(Ring.mul(finiteAdeleRing(E)), finiteAdeleEmbedding(E)(ti),
+        call2(Ring.mul(finiteAdeleRing(E)), finiteAdeleEmbedding(E)(e),
+          adeleMap(rationalRing, E, ratCastMap(E))(u2))) =
+        call2(Ring.mul(finiteAdeleRing(E)), call2(Ring.mul(finiteAdeleRing(E)), finiteAdeleEmbedding(E)(e),
+          finiteAdeleEmbedding(E)(ti)), adeleMap(rationalRing, E, ratCastMap(E))(u2)) by ring
+    rw t2
+    rw m1
+    ring
+  obtain ⟨a, aN, ea⟩ := p1aq.ratToFin.integer at E, e, u with numberField, member, uI, image
+  obtain ⟨b, bN, eb⟩ := p1aq.ratToFin.integer at E, ti, u2 with numberField, tiE, u2I, imageTi
+  -- |σ(e)| |σ(e⁻¹)| = 1 at an embedding σ
+  have card := complexEmbeddings.card at E with fieldE, numberField
+  have finEmb := Finite.from_cardinality with card
+  have cardEq := cardinality.eq_of_has with card
+  obtain ⟨_, degPos⟩ := numberFieldDegree.pos at E with numberField
+  have pos : 0 < cardinality(complexEmbeddings(E)) by
+    rw cardEq
+    exact degPos
+  obtain ⟨σ, hσ⟩ := cardinality.member_of_positive at complexEmbeddings(E) with finEmb, pos
+  have aNat := nat.omega.backward with aN
+  have bNat := nat.omega.backward with bN
+  have absA : complexAbs(σ(e)) = realNat(a)
+    obtain ⟨v1, v2⟩ := p1aq.natCast.abs_embedding at E, σ, a with fieldE, hσ
+    cases ea with p | n
+    . rw p
+      exact v1
+    . rw n
+      exact v2
+  have absB : complexAbs(σ(ti)) = realNat(b)
+    obtain ⟨v1, v2⟩ := p1aq.natCast.abs_embedding at E, σ, b with fieldE, hσ
+    cases eb with p | n
+    . rw p
+      exact v1
+    . rw n
+      exact v2
+  have emb2 := hσ
+  unfold complexEmbeddings at emb2
+  obtain ⟨_, homσ⟩ := emb2
+  have homσ2 := homσ
+  obtain ⟨_, _, σFn, _⟩ := homσ2
+  have se := FunctionBetween.apply_closed with σFn, member
+  have st := FunctionBetween.apply_closed with σFn, tiE
+  rw complexRing.carrierOf at se
+  rw complexRing.carrierOf at st
+  have prodσ : complexMul(σ(e), σ(ti)) = complexOne
+    rw ← complexRing.mulOf
+    rw ← (RingHom.map_mul at σ, E, complexRing, e, ti with homσ, member, tiE)
+    rw eti
+    rw ← complexRing.oneOf
+    exact RingHom.map_one at σ, E, complexRing with homσ
+  have am := complexAbs.mul with se, st
+  rw prodσ at am
+  rw [absA, absB] at am
+  have one1 : complexAbs(complexOne) = R[1]
+    rw ← complexOfReal.one
+    rw complexAbs.of_real
+    have o : (0:R) ≤ R[1] by linarith
+    exact abs.of_nonnegative at R[1] with o
+  rw one1 at am
+  have rm : realNat(mul(a, b)) = realNat(1)
+    rw (realNat.mul at a, b)
+    rw realNat.one
+    symm
+    exact am
+  have ab1 := realNat.injective at mul(a, b), 1 with rm
+  obtain ⟨a1, _⟩ := mul.eq_one at a, b with ab1
+  have n1 : natCast(E, 1) = Ring.one(E)
+    unfold natCast
+    rw [ringNat.succ, ringNat.zero]
+    ring
+  rw [a1, n1] at ea
+  exact ea
 
 end p1aqFrame
 
