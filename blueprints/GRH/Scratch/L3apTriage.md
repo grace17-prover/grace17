@@ -103,7 +103,9 @@ four.
   provable as stated: x : n → ℕ was fed to twoPow, which reads its argument
   through intCastMap(realRing) on ℤ (equivalence classes, so ℕ ⊄ ℤ); it is
   corrected toward the source (dyadicDiag (x ·)): x ∈ intVectorsOf(n) with
-  natural values x(i) = integerOfNat(k).
+  natural values x(i) = integerOfNat(k). Its proof is unfinished (left
+  admitted; the draft and the failing step are in
+  Scratch/tkL3asDyadicProof.md); its four helpers are proved.
 
 ## Note
 
