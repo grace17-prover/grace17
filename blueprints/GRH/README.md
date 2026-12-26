@@ -495,6 +495,7 @@ graph TD
 | GRH.General.Algebra.PolyReduction | 8 | 8 | 0 |
 | GRH.General.Algebra.QuotientIsomorphism | 1 | 1 | 0 |
 | GRH.General.Algebra.RingActions | 16 | 4 | 12 |
+| GRH.General.Algebra.RootMultiplicityProduct | 3 | 3 | 0 |
 | GRH.General.Algebra.TangentNakayama | 2 | 0 | 2 |
 | GRH.General.Algebra.UfdMultiplicative | 29 | 29 | 0 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 1 | 27 |
@@ -549,6 +550,8 @@ graph TD
 | GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
 | GRH.General.LinearAlgebra.InvariantCharpoly | 15 | 15 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
+| GRH.General.LinearAlgebra.MatrixRangeStable | 3 | 3 | 0 |
+| GRH.General.LinearAlgebra.MatrixSingularFactor | 12 | 12 | 0 |
 | GRH.General.LinearAlgebra.PairBasis | 10 | 10 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.LinearAlgebra.QuotientSection | 2 | 2 | 0 |
@@ -632,17 +635,20 @@ graph TD
 | GRH.Linear.Tensor | 214 | 206 | 8 |
 | GRH.LocalGL.BrauerFrobenius | 15 | 15 | 0 |
 | GRH.LocalGL.Concentrated | 2 | 2 | 0 |
-| GRH.LocalGL.Cuspidal | 45 | 38 | 7 |
-| GRH.LocalGL.Green | 44 | 40 | 4 |
+| GRH.LocalGL.Crapo | 10 | 10 | 0 |
+| GRH.LocalGL.Cuspidal | 72 | 70 | 2 |
+| GRH.LocalGL.CuspidalSupport | 41 | 41 | 0 |
+| GRH.LocalGL.Green | 42 | 39 | 3 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
-| GRH.LocalGL.Hall | 41 | 40 | 1 |
+| GRH.LocalGL.Hall | 40 | 40 | 0 |
 | GRH.LocalGL.HallBlocks | 20 | 20 | 0 |
-| GRH.LocalGL.HallComm | 12 | 12 | 0 |
+| GRH.LocalGL.HallComm | 13 | 13 | 0 |
 | GRH.LocalGL.HallFlags | 17 | 17 | 0 |
 | GRH.LocalGL.HallMoebius | 18 | 18 | 0 |
 | GRH.LocalGL.HallRing | 27 | 27 | 0 |
+| GRH.LocalGL.HallTranspose | 52 | 52 | 0 |
 | GRH.LocalGL.Iwahori | 19 | 3 | 16 |
-| GRH.LocalGL.LabelCharExistence | 17 | 17 | 0 |
+| GRH.LocalGL.LabelCharExistence | 19 | 19 | 0 |
 | GRH.LocalGL.LabelIdempotents | 3 | 3 | 0 |
 | GRH.LocalGL.Labels | 29 | 14 | 15 |
 | GRH.LocalGL.Mackey | 58 | 58 | 0 |
@@ -922,5 +928,5 @@ graph TD
 | GRH.Weil.Unramified.SphericalHecke | 23 | 0 | 23 |
 | GRH.Weil.Unramified.VacuumBasic | 19 | 19 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **23099** | **20023** | **3076** |
+| **total** | **23247** | **20178** | **3069** |
 <!-- /blueprint-status -->
