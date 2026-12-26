@@ -59,13 +59,19 @@ it adds no admitted lemma):
 | N^{2fn}(e^M)^{kn} ≤ (e^{(C+4)N²})ⁿ (`le_exp_log`, `log_le_self`, `Nat.le_ceil`) | `tkL1ax.expPow.bound` (General/Analysis/ExpPowerBound) | vacuum |
 | `norm_sum_le`, `sum_le_card_nsmul` under σ | `tkL1ax.complexAutomorphism.sum_abs_le` (General/Analysis/ConjugateSumBound) | vacuum |
 | `norm_prod`, `prod_const` under σ | `tkL1ax.complexAutomorphism.prod_abs_le` (same) | vacuum |
-| `norm_mul` at a place, `‖(m:ℂ_p)‖ ≤ 1`, integrality of m·z | `tkL1ax.padicPlaceNorm.mul`, `.natural_le_one`, `.natMul_le_one` (General/PadicPlaceSum) | vacuum |
+| `norm_mul` at a place, `‖(m:ℂ_p)‖ ≤ 1`, integrality of m·z and of Σ m·z_j | `tkL1ax.padicPlaceNorm.mul`, `.natural_le_one`, `.natMul_le_one`, `.natMulSum_le_one` (General/PadicPlaceSum) | vacuum |
+| `← numInfPlaces, card_infinitePlace_E, Nat.totient_le` (f ≤ N₁) | `tkL1ax.cmTypeE.card_le` (Proof/Curve/CmTypeCount) | vacuum |
+| the chain above assembled: \|σ(Σ_J Π_V w)\| ≤ (e^{(C+4)L²})ⁿ | `tkL1ax.complexAutomorphism.sumProd_le` (General/Analysis/ConjugateExpBound) | vacuum |
+| the last two goals of the vacuum part: c·vac(x) = Σ_J Π_I w gives VacuumScaleAt(P, C+4, s, V, c) | `tkL1ax.vacuumScale.of_sums` (Proof/Curve/VacuumScaleSteps) | vacuum |
 
 `tkL1ax.conjugateScale.normSq` takes |σ(s₀)|² = rd_E/√d (the conclusion of
 `vacuumRoot.norm_gal`) and area(C^σ) = |Ω_σ|²√d/2 (part of
 `complex_multiplication_theta`) as premises.
 
-What the vacuum part still needs, beyond these: (1) `frameSection.exists`
+With `tkL1ax.vacuumScale.of_sums` the vacuum entry reduces to producing,
+for each standard V, c ≠ 0 and the representation c·vac(x) = Σ_{j∈J}
+Π_{i∈I} w_x(j)(i) with integral products and conjugate bounds e^M, M
+independent of s and V. What the vacuum part still needs for that: (1) `frameSection.exists`
 (F, its integral translate values and its vacuum expansion); (2) the
 bound M on |σ(U_y θ(0))| over y and σ (complex_multiplication_theta,
 `isAlgebraic_of_padic`, `isCompact_range_norm_thetaShift`); (3) the
