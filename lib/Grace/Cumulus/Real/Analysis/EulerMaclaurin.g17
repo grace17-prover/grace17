@@ -1,0 +1,536 @@
+-- The Euler–Maclaurin summation formula: for f of class C^m on [0, M], m ≥ 1,
+-- Σ_{n<M} f(n) = ∫_0^M f + Σ_{k=1}^{m} Bₖ/k! (f^(k−1)(M) − f^(k−1)(0)) + (−1)^(m+1)/m! ∫_0^M P̃ₘ f^(m).
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Real.Analysis.EulerMaclaurin
+import NumberTheory.Bernoulli.Difference
+import EulerMaclaurin.Cells
+import Complex.Parts
+import TaylorPolynomial
+
+section EulerMaclaurin
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Integrals over adjacent intervals add, for integrable functions.
+theorem riemannIntegral.adjacent (f : Set) (A B C : Real)
+  requires left : RiemannIntegrable(f, A, B)
+  requires right : RiemannIntegrable(f, B, C)
+  shows RiemannIntegrable(f, A, C) ∧
+    riemannIntegral(f, A, C) = R[riemannIntegral(f, A, B) + riemannIntegral(f, B, C)]
+proof
+  have whole := RiemannIntegrable.adjacent with left, right
+  refine ⟨whole, ?_⟩
+  exact HasRiemannIntegral.adjacent_sum with
+    (riemannIntegral.integral with left), (riemannIntegral.integral with right),
+    (riemannIntegral.integral with whole)
+
+-- Over a single point every integral is 0.
+theorem riemannIntegral.point (f : Set) (A : Real)
+  requires function : f : ℝ → ℝ
+  shows riemannIntegral(f, A, A) = R[0]
+proof
+  exact riemannIntegral.eq_of_integral with
+    (HasRiemannIntegral.point with function)
+
+-- Splitting the hypotheses at the last cell.
+theorem DerivativeOn.last_cell (h dh : Set) (k : Nat)
+  requires derivative : DerivativeOn(h, dh, R[0], realNat(succ(k)))
+  shows DerivativeOn(h, dh, R[0], realNat(k)) ∧
+    DerivativeOn(h, dh, realNat(k), realNat(succ(k)))
+proof
+  have nonnegative := realNat.nonnegative at k
+  have step := realNat.successor at k
+  have reflexiveZero : R[0] ≤ R[0] by linarith
+  have before : realNat(k) ≤ realNat(succ(k)) by linarith
+  have reflexiveEnd : realNat(succ(k)) ≤ realNat(succ(k)) by linarith
+  constructor
+  . exact DerivativeOn.restrict with derivative, reflexiveZero, before
+  . exact DerivativeOn.restrict with derivative, nonnegative, reflexiveEnd
+
+-- Order one on [0, M]: ∫ f + ∫ P̃₁ f′ = Σ_{n<M} f(n) + (f(M) − f(0))/2.
+theorem eulerMaclaurin.prefix_one (f df : Set) (M : Nat)
+  shows DerivativeOn(f, df, R[0], realNat(M)) →
+    RiemannIntegrable(f, R[0], realNat(M)) ∧
+    RiemannIntegrable(pointwiseMul(periodicBernoulli(1), df), R[0],
+      realNat(M)) ∧
+    R[riemannIntegral(f, R[0], realNat(M)) +
+      riemannIntegral(pointwiseMul(periodicBernoulli(1), df), R[0],
+        realNat(M))] =
+      R[(∑ n < M, naturalValues(f)(n)) + (f(realNat(M)) - f(R[0])) / 2]
+proof
+  induction M
+  | zero =>
+    intro derivative
+    obtain ⟨functionF, functionD, _, _⟩ := derivative
+    have functionP := periodicBernoulli.function at (1:N)
+    have product := pointwiseMul.function at periodicBernoulli(1), df with
+      functionP, functionD
+    rw realNat.zero
+    refine ⟨(RiemannIntegrable.point with functionF),
+      (RiemannIntegrable.point with product), ?_⟩
+    rw [(riemannIntegral.point with functionF),
+      (riemannIntegral.point with product), realPartialSum.zero]
+    have zeroMember : R[0] ∈ ℝ by typecheck
+    have valueZero := FunctionBetween.apply_closed with functionF, zeroMember
+    have realZeroValue : Real(f(R[0])) by exact valueZero
+    ring
+  | succ(k) using ih =>
+    intro derivative
+    obtain ⟨prefix, cell⟩ := DerivativeOn.last_cell with derivative
+    obtain ⟨integrableF, integrableP, previous⟩ := ih with prefix
+    have cellIdentity := eulerMaclaurin.cell_one with cell
+    have continuousCell := DerivativeOn.continuous with cell
+    have derivativeCopy : DerivativeOn(f, df, realNat(k), realNat(succ(k)))
+      by exact cell
+    obtain ⟨functionF, functionD, _, continuousD⟩ := derivativeCopy
+    have step := realNat.successor at k
+    have before : realNat(k) ≤ realNat(succ(k)) by linarith
+    have cellF := ContinuousOn.integrable_interval with before, continuousCell
+    have cellP := periodicBernoulli.cell_integrable at (1:N), k, df with
+      continuousD
+    obtain ⟨wholeF, splitF⟩ := riemannIntegral.adjacent with integrableF, cellF
+    obtain ⟨wholeP, splitP⟩ := riemannIntegral.adjacent with integrableP, cellP
+    refine ⟨wholeF, wholeP, ?_⟩
+    have sequence : RealSequence(naturalValues(f))
+      unfold RealSequence
+      exact naturalValues.function with functionF
+    have sumReal := realPartialSum.real at naturalValues(f), k with sequence
+    have kNatural := nat.omega.forward at k with assumption
+    rw [splitF, splitP, realPartialSum.succ,
+      (naturalValues.value with functionF, kNatural)]
+    obtain ⟨first, _⟩ := riemannIntegral.selected at f, R[0], realNat(k)
+    obtain ⟨second, _⟩ := riemannIntegral.selected at f, realNat(k),
+      realNat(succ(k))
+    obtain ⟨third, _⟩ := riemannIntegral.selected at
+      pointwiseMul(periodicBernoulli(1), df), R[0], realNat(k)
+    obtain ⟨fourth, _⟩ := riemannIntegral.selected at
+      pointwiseMul(periodicBernoulli(1), df), realNat(k), realNat(succ(k))
+    have zeroMember : R[0] ∈ ℝ by typecheck
+    have kMember : realNat(k) ∈ ℝ by typecheck
+    have nextMember : realNat(succ(k)) ∈ ℝ by typecheck
+    have valueZero := FunctionBetween.apply_closed with functionF, zeroMember
+    have valueK := FunctionBetween.apply_closed with functionF, kMember
+    have valueNext := FunctionBetween.apply_closed with functionF, nextMember
+    linarith
+
+-- C^m on [0, M] gives a continuous derivative f^(k+1) of f^(k) for k < m.
+theorem ContinuouslyDifferentiableOn.derivative_on (f : Set) (m k : Nat)
+    (A B : Real)
+  requires smooth : ContinuouslyDifferentiableOn(f, m, A, B)
+  requires below : k < m
+  shows DerivativeOn(iteratedDerivative(f, k), iteratedDerivative(f, succ(k)),
+    A, B)
+proof
+  obtain ⟨function, differentiable, continuous⟩ := smooth
+  have functionK := iteratedDerivative.function at f, k with function
+  have functionNext := iteratedDerivative.function at f, succ(k) with function
+  have kNatural := nat.omega.forward at k with assumption
+  have pointwise : ∀ X ∈ closedInterval(A, B),
+      HasDerivativeAt(iteratedDerivative(f, k),
+        iteratedDerivative(f, succ(k))(X), X)
+    intros X inside
+    obtain ⟨xMember, _, _⟩ := closedInterval.membership.forward with inside
+    have xReal : Real(X) by exact xMember
+    have here := differentiable with k, kNatural, below, X, inside
+    have next := iteratedDerivative.succ at f, k
+    have same : k + 1 = succ(k) by arith
+    rw same at next
+    rw next
+    exact derivative.has_derivative_at with here
+  refine ⟨functionK, functionNext, pointwise, ?_⟩
+  by_cases last : succ(k) = m
+  . rw last
+    exact continuous
+  . have separated : m ≠ succ(k)
+      intro same
+      cc
+    have earlier := Less.successor_lower_of_ne with below, separated
+    have nextNatural := nat.omega.forward at succ(k) with assumption
+    have subset : closedInterval(A, B) ⊆ ℝ
+      intros X inside
+      obtain ⟨xMember, _, _⟩ := closedInterval.membership.forward with inside
+      exact xMember
+    apply ContinuousOn.of_differentiable with functionNext, subset
+    intros X inside
+    exact differentiable with succ(k), nextNatural, earlier, X, inside
+
+-- The step on [0, M]: for m ≥ 1,
+-- (m + 1) ∫ P̃ₘ h + ∫ P̃ₘ₊₁ h′ = Bₘ₊₁ (h(M) − h(0)).
+theorem eulerMaclaurin.prefix_step (m : Nat, h dh : Set) (M : Nat)
+  requires positive : 1 ≤ m
+  shows DerivativeOn(h, dh, R[0], realNat(M)) →
+    R[realNat(succ(m)) * riemannIntegral(pointwiseMul(periodicBernoulli(m), h),
+        R[0], realNat(M)) +
+      riemannIntegral(pointwiseMul(periodicBernoulli(succ(m)), dh), R[0],
+        realNat(M))] =
+      R[bernoulli(succ(m)) * (h(realNat(M)) - h(R[0]))]
+proof
+  induction M
+  | zero =>
+    intro derivative
+    obtain ⟨functionH, functionD, _, _⟩ := derivative
+    have functionP := periodicBernoulli.function at m
+    have functionNext := periodicBernoulli.function at succ(m)
+    have first := pointwiseMul.function at periodicBernoulli(m), h with
+      functionP, functionH
+    have second := pointwiseMul.function at periodicBernoulli(succ(m)), dh with
+      functionNext, functionD
+    rw [realNat.zero, (riemannIntegral.point with first),
+      (riemannIntegral.point with second)]
+    have scale := realNat.real at succ(m)
+    have number := bernoulli.real at succ(m)
+    have zeroMember : R[0] ∈ ℝ by typecheck
+    have valueZero := FunctionBetween.apply_closed with functionH, zeroMember
+    have realZeroValue : Real(h(R[0])) by exact valueZero
+    ring
+  | succ(k) using ih =>
+    intro derivative
+    obtain ⟨prefix, cell⟩ := DerivativeOn.last_cell with derivative
+    have previous := ih with prefix
+    have cellIdentity := eulerMaclaurin.cell_step with positive, cell
+    have continuousPrefix := DerivativeOn.continuous with prefix
+    have continuousCell := DerivativeOn.continuous with cell
+    have prefixCopy : DerivativeOn(h, dh, R[0], realNat(k)) by exact prefix
+    obtain ⟨_, _, _, continuousPrefixD⟩ := prefixCopy
+    have cellCopy : DerivativeOn(h, dh, realNat(k), realNat(succ(k)))
+      by exact cell
+    obtain ⟨functionH, _, _, continuousCellD⟩ := cellCopy
+    have firstPrefix := periodicBernoulli.prefix_integrable at m, h, k with
+      continuousPrefix
+    have secondPrefix := periodicBernoulli.prefix_integrable at succ(m), dh, k
+      with continuousPrefixD
+    have firstCell := periodicBernoulli.cell_integrable at m, k, h with
+      continuousCell
+    have secondCell := periodicBernoulli.cell_integrable at succ(m), k, dh with
+      continuousCellD
+    obtain ⟨_, splitFirst⟩ := riemannIntegral.adjacent with firstPrefix,
+      firstCell
+    obtain ⟨_, splitSecond⟩ := riemannIntegral.adjacent with secondPrefix,
+      secondCell
+    rw [splitFirst, splitSecond]
+    obtain ⟨a, _⟩ := riemannIntegral.selected at
+      pointwiseMul(periodicBernoulli(m), h), R[0], realNat(k)
+    obtain ⟨b, _⟩ := riemannIntegral.selected at
+      pointwiseMul(periodicBernoulli(m), h), realNat(k), realNat(succ(k))
+    obtain ⟨c, _⟩ := riemannIntegral.selected at
+      pointwiseMul(periodicBernoulli(succ(m)), dh), R[0], realNat(k)
+    obtain ⟨d, _⟩ := riemannIntegral.selected at
+      pointwiseMul(periodicBernoulli(succ(m)), dh), realNat(k), realNat(succ(k))
+    have zeroMember : R[0] ∈ ℝ by typecheck
+    have kMember : realNat(k) ∈ ℝ by typecheck
+    have nextMember : realNat(succ(k)) ∈ ℝ by typecheck
+    have valueZero := FunctionBetween.apply_closed with functionH, zeroMember
+    have valueK := FunctionBetween.apply_closed with functionH, kMember
+    have valueNext := FunctionBetween.apply_closed with functionH, nextMember
+    have expand : R[bernoulli(succ(m)) * (h(realNat(succ(k))) - h(R[0]))] =
+      R[bernoulli(succ(m)) * (h(realNat(k)) - h(R[0])) +
+        bernoulli(succ(m)) * (h(realNat(succ(k))) - h(realNat(k)))] by ring
+    have distribute : R[realNat(succ(m)) * (riemannIntegral(
+        pointwiseMul(periodicBernoulli(m), h), R[0], realNat(k)) +
+        riemannIntegral(pointwiseMul(periodicBernoulli(m), h), realNat(k),
+          realNat(succ(k))))] =
+      R[realNat(succ(m)) * riemannIntegral(pointwiseMul(periodicBernoulli(m), h),
+          R[0], realNat(k)) +
+        realNat(succ(m)) * riemannIntegral(pointwiseMul(periodicBernoulli(m), h),
+          realNat(k), realNat(succ(k)))] by ring
+    rw [expand, distribute]
+    linarith
+
+-- (−1)^(j+1) Bⱼ₊₁ = Bⱼ₊₁ for j ≥ 1: the odd Bernoulli numbers past B₁
+-- vanish.
+theorem bernoulli.sign_absorb (j : Nat)
+  requires positive : 1 ≤ j
+  shows R[(-1) ^ (j + 1) * bernoulli(j + 1)] = bernoulli(j + 1)
+proof
+  obtain even | odd := parity.exhaustive at j
+  . obtain ⟨q, qNatural, double⟩ := even
+    have typedQ := nat.omega.backward with qNatural
+    have qPositive : 1 ≤ q by arith
+    have back := sub.add_cancel_left with qPositive
+    have shape : j + 1 = 2 * sub(q, 1) + 3 by arith
+    rw [shape, bernoulli.odd]
+    ring
+  . obtain ⟨q, qNatural, double⟩ := odd
+    have typedQ := nat.omega.backward with qNatural
+    have shape : j + 1 = 2 * (q + 1) by arith
+    have even := realPow.neg_one_even at q + 1
+    have sign : R[(-1) ^ (j + 1)] = R[1]
+      rw shape
+      unfold realPow at even
+      exact even
+    rw sign
+    ring
+
+-- The coefficients of the formula from one order to the next: with
+-- (j + 1) Rⱼ + Rⱼ₊₁ = Bⱼ₊₁ D,
+-- (−1)^(j+1)/j! Rⱼ = Bⱼ₊₁/(j + 1)! D + (−1)^(j+2)/(j + 1)! Rⱼ₊₁.
+theorem eulerMaclaurin.coefficient_step (j : Nat) (Rj Rnext D : Real)
+  requires positive : 1 ≤ j
+  requires step : R[realNat(succ(j)) * Rj + Rnext] = R[bernoulli(succ(j)) * D]
+  shows R[(-1) ^ (j + 1) / realNat(j!) * Rj] =
+    R[bernoulli(j + 1) / realNat((j + 1)!) * D +
+      (-1) ^ (succ(j) + 1) / realNat(succ(j)!) * Rnext]
+proof
+  have sign := bernoulli.sign_absorb with positive
+  have same : j + 1 = succ(j) by arith
+  have twice : succ(j) + 1 = succ(succ(j)) by arith
+  rw same at sign
+  rw [same, twice]
+  have kReal := realNat.real at j
+  have succStep := realNat.successor at j
+  rw succStep at step
+  have factorialPositive := realNat.factorial_positive at j
+  have factorialReal := realNat.real at j!
+  have nextPositive := realNat.factorial_positive at succ(j)
+  have nextReal := realNat.real at succ(j)!
+  have factorialNonzero : realNat(j!) ≠ R[0]
+    intro zero
+    rw zero at factorialPositive
+    linarith
+  have nonnegative := realNat.nonnegative at j
+  have scaleNonzero : R[realNat(j) + 1] ≠ R[0]
+    intro zero
+    linarith
+  have number := bernoulli.real at succ(j)
+  have power := realPow.real at R[-1], succ(j)
+  unfold realPow at power
+  have powerStep := realPow.succ at R[-1], succ(j)
+  unfold realPow at powerStep
+  have inverseNext := realInvValue.real at realNat(succ(j)!)
+  have inverse : realInvValue(realNat(j!)) =
+      R[(realNat(j) + 1) * realInvValue(realNat(succ(j)!))]
+    have factorialStep : realNat(factorial(succ(j))) =
+        R[(realNat(j) + 1) * realNat(factorial(j))]
+      have unfolded : factorial(succ(j)) = mul(succ(j), factorial(j))
+        by rw factorial
+      rw [unfolded, realNat.mul, realNat.succ]
+      simp [realAddValue, call2]
+    rw [factorialStep, (realInvValue.mul with scaleNonzero, factorialNonzero)]
+    have cancel := realInvValue.mul_right with scaleNonzero
+    have inverseScale := realInvValue.real at R[realNat(j) + 1]
+    have inverseFactorial := realInvValue.real at realNat(j!)
+    have regroup : R[(realNat(j) + 1) * (realInvValue(R[realNat(j) + 1]) *
+        realInvValue(realNat(j!)))] =
+      R[((realNat(j) + 1) * realInvValue(R[realNat(j) + 1])) *
+        realInvValue(realNat(j!))] by ring
+    rw [regroup, cancel]
+    ring
+  have product : R[(realNat(j) + 1) * Rj] = R[bernoulli(succ(j)) * D - Rnext]
+    by linarith
+  rw [realDiv.eq_mul_inv, realDiv.eq_mul_inv, realDiv.eq_mul_inv, inverse,
+    powerStep]
+  have expand : R[(-1) ^ succ(j) * ((realNat(j) + 1) *
+      realInvValue(realNat(succ(j)!))) * Rj] =
+    R[realInvValue(realNat(succ(j)!)) * ((-1) ^ succ(j) *
+      ((realNat(j) + 1) * Rj))] by ring
+  rw [expand, product]
+  have regroup : R[realInvValue(realNat(succ(j)!)) * ((-1) ^ succ(j) *
+      (bernoulli(succ(j)) * D - Rnext))] =
+    R[((-1) ^ succ(j) * bernoulli(succ(j))) * realInvValue(realNat(succ(j)!)) *
+      D - (-1) ^ succ(j) * realInvValue(realNat(succ(j)!)) * Rnext] by ring
+  rw [regroup, sign]
+  ring
+
+-- C^m on [A, B] gives C^k there for every k ≤ m.
+theorem ContinuouslyDifferentiableOn.lower (f : Set) (m k : Nat) (A B : Real)
+  requires smooth : ContinuouslyDifferentiableOn(f, m, A, B)
+  requires bounded : k ≤ m
+  shows ContinuouslyDifferentiableOn(f, k, A, B)
+proof
+  obtain ⟨function, differentiable, continuous⟩ := smooth
+  have earlier : ∀ i ∈ ℕ, i < k → ∀ X ∈ closedInterval(A, B),
+      DifferentiableAt(iteratedDerivative(f, i), X)
+    intros i naturalI below X inside
+    have typedI := nat.omega.backward with naturalI
+    have belowM : i < m by arith
+    exact differentiable with i, naturalI, belowM, X, inside
+  refine ⟨function, earlier, ?_⟩
+  by_cases top : k = m
+  . rw top
+    exact continuous
+  . have below := Less.of_LessEqual_ne with bounded, top
+    have kNatural := nat.omega.forward at k with assumption
+    have functionK := iteratedDerivative.function at f, k with function
+    have subset : closedInterval(A, B) ⊆ ℝ
+      intros X inside
+      obtain ⟨xMember, _, _⟩ := closedInterval.membership.forward with inside
+      exact xMember
+    apply ContinuousOn.of_differentiable with functionK, subset
+    intros X inside
+    exact differentiable with k, kNatural, below, X, inside
+
+-- The formula of every order j with 1 ≤ j ≤ m, by induction on j.
+theorem eulerMaclaurin.up_to (f : Set) (m M j : Nat)
+  requires smooth : ContinuouslyDifferentiableOn(f, m, R[0], realNat(M))
+  shows 1 ≤ j → j ≤ m → (∑ n < M, naturalValues(f)(n)) =
+    R[riemannIntegral(f, R[0], realNat(M)) +
+      (∑ k < j, eulerMaclaurinTerms(f, R[0], realNat(M))(k)) +
+      (-1) ^ (j + 1) / realNat(j!) *
+        riemannIntegral(pointwiseMul(periodicBernoulli(j),
+          iteratedDerivative(f, j)), R[0], realNat(M))]
+proof
+  induction j
+  | zero =>
+    intro impossible
+    exfalso
+    have refuted : (0:N) < 0 by arith
+    exact Less.irreflexive at (0:N) with refuted
+  | succ(i) using ih =>
+    intros positive bounded
+    have smoothCopy : ContinuouslyDifferentiableOn(f, m, R[0], realNat(M))
+      by exact smooth
+    obtain ⟨function, _, _⟩ := smoothCopy
+    have sequence : RealSequence(eulerMaclaurinTerms(f, R[0], realNat(M)))
+      unfold RealSequence
+      exact eulerMaclaurinTerms.function with function
+    by_cases base : i = (0:N)
+    . rw base
+      rw base at bounded
+      have firstOrder := ContinuouslyDifferentiableOn.lower at f, m, (1:N), R[0],
+        realNat(M) with smooth, bounded
+      have below : (0:N) < (1:N) by arith
+      have derivative := ContinuouslyDifferentiableOn.derivative_on at f,
+        (1:N), (0:N), R[0], realNat(M) with firstOrder, below
+      rw iteratedDerivative.zero at derivative
+      obtain ⟨_, _, orderOne⟩ := eulerMaclaurin.prefix_one at f,
+        iteratedDerivative(f, (1:N)), M with derivative
+      have naturalSequence : RealSequence(naturalValues(f))
+        unfold RealSequence
+        exact naturalValues.function with function
+      have zeroNatural : (0:N) ∈ ℕ by typecheck
+      have firstTerm := eulerMaclaurinTerms.value at f, R[0], realNat(M), (0:N)
+        with function, zeroNatural
+      have indexOne : (0:N) + (1:N) = (1:N) by arith
+      have factorialOne : (1:N)! = (1:N) by compute
+      rw [indexOne, factorialOne, realNat.one, bernoulli.one,
+        iteratedDerivative.zero] at firstTerm
+      have even := realPow.neg_one_even at (1:N)
+      unfold realPow at even
+      have doubled : (1:N) + (1:N) = 2 * (1:N) by arith
+      rw [realPartialSum.succ, realPartialSum.zero, firstTerm, doubled, even,
+        factorialOne, realNat.one]
+      obtain ⟨integralReal, _⟩ := riemannIntegral.selected at f, R[0],
+        realNat(M)
+      obtain ⟨remainderReal, _⟩ := riemannIntegral.selected at
+        pointwiseMul(periodicBernoulli(1), iteratedDerivative(f, 1)), R[0],
+        realNat(M)
+      have zeroMember : R[0] ∈ ℝ by typecheck
+      have endMember : realNat(M) ∈ ℝ by typecheck
+      have valueZero := FunctionBetween.apply_closed with function, zeroMember
+      have valueEnd := FunctionBetween.apply_closed with function, endMember
+      have addShape := realAddValue.ring_form at R[0],
+        R[-(1:R) / (2:R) / 1 * (f(realNat(M)) - f(R[0]))]
+      rw addShape
+      have oneNonzero : R[1] ≠ R[0]
+        intro zero
+        have contradiction : R[1] ≤ R[0] by rw zero; linarith
+        linarith
+      have byOne := realDiv.mul_right at R[-(1:R) / (2:R)], R[1] with oneNonzero
+      have unitTimes : R[-(1:R) / (2:R) / 1 * 1] = R[-(1:R) / (2:R) / 1]
+        by ring
+      have dropOne : R[-(1:R) / (2:R) / 1] = R[-(1:R) / (2:R)] by linarith
+      rw dropOne
+      have shape : R[0 + -(1:R) / (2:R) * (f(realNat(M)) - f(R[0]))] =
+        R[-((f(realNat(M)) - f(R[0])) / 2)] by ring
+      rw [shape, (realDiv.self with oneNonzero)]
+      have finalShape : R[riemannIntegral(f, R[0], realNat(M)) -
+          (f(realNat(M)) - f(R[0])) / 2 + 1 * riemannIntegral(pointwiseMul(
+            periodicBernoulli(1), iteratedDerivative(f, 1)), R[0], realNat(M))] =
+        R[riemannIntegral(f, R[0], realNat(M)) + riemannIntegral(pointwiseMul(
+            periodicBernoulli(1), iteratedDerivative(f, 1)), R[0], realNat(M)) -
+          (f(realNat(M)) - f(R[0])) / 2] by ring
+      rw [finalShape, orderOne]
+      ring
+    . have positiveJ : 1 ≤ i by arith
+      have boundJ : i ≤ m by arith
+      have previous := ih with positiveJ, boundJ
+      have below : i < m by arith
+      have derivative := ContinuouslyDifferentiableOn.derivative_on at f, m, i,
+        R[0], realNat(M) with smooth, below
+      have stepIdentity := eulerMaclaurin.prefix_step at i,
+        iteratedDerivative(f, i), iteratedDerivative(f, succ(i)), M with
+        positiveJ
+      have stepHere := stepIdentity with derivative
+      have coefficient := eulerMaclaurin.coefficient_step with positiveJ,
+        stepHere
+      have iNatural := nat.omega.forward at i with assumption
+      rw [realPartialSum.succ,
+        (eulerMaclaurinTerms.value with function, iNatural)]
+      obtain ⟨integralReal, _⟩ := riemannIntegral.selected at f, R[0],
+        realNat(M)
+      obtain ⟨remainderReal, _⟩ := riemannIntegral.selected at
+        pointwiseMul(periodicBernoulli(i), iteratedDerivative(f, i)), R[0],
+        realNat(M)
+      obtain ⟨nextReal, _⟩ := riemannIntegral.selected at
+        pointwiseMul(periodicBernoulli(succ(i)), iteratedDerivative(f, succ(i))),
+        R[0], realNat(M)
+      have termReal := RealSequence.value at
+        eulerMaclaurinTerms(f, R[0], realNat(M)), i with sequence
+      rw (eulerMaclaurinTerms.value with function, iNatural) at termReal
+      have addShape := realAddValue.ring_form at
+        ∑ k < i, eulerMaclaurinTerms(f, R[0], realNat(M))(k),
+        R[bernoulli(i + 1) / realNat((i + 1)!) *
+          (iteratedDerivative(f, i)(realNat(M)) - iteratedDerivative(f, i)(R[0]))]
+      rw addShape
+      linarith
+
+-- Section: The formula
+-- The Euler–Maclaurin formula of order m ≥ 1 on [0, M].
+theorem eulerMaclaurin (f : Set) (m M : Nat)
+  requires positive : 1 ≤ m
+  requires smooth : ContinuouslyDifferentiableOn(f, m, R[0], realNat(M))
+  shows (∑ n < M, naturalValues(f)(n)) =
+    R[riemannIntegral(f, R[0], realNat(M)) +
+      (∑ k < m, eulerMaclaurinTerms(f, R[0], realNat(M))(k)) +
+      (-1) ^ (m + 1) / realNat(m!) *
+        riemannIntegral(pointwiseMul(periodicBernoulli(m),
+          iteratedDerivative(f, m)), R[0], realNat(M))]
+proof
+  have all := eulerMaclaurin.up_to with smooth
+  have reflexive : m ≤ m by arith
+  exact all with positive, reflexive
+
+-- The remainder term is integrable.
+theorem eulerMaclaurin.remainder_integrable (f : Set) (m M : Nat)
+  requires positive : 1 ≤ m
+  requires smooth : ContinuouslyDifferentiableOn(f, m, R[0], realNat(M))
+  shows RiemannIntegrable(pointwiseMul(periodicBernoulli(m),
+    iteratedDerivative(f, m)), R[0], realNat(M))
+proof
+  obtain ⟨_, _, continuous⟩ := smooth
+  exact periodicBernoulli.prefix_integrable with continuous
+
+-- Order 1: Σ_{n<M} f(n) = ∫_0^M f − (f(M) − f(0))/2 + ∫_0^M P̃₁ f′.
+theorem eulerMaclaurin.order_one (f : Set) (M : Nat)
+  requires smooth : ContinuouslyDifferentiableOn(f, 1, R[0], realNat(M))
+  shows (∑ n < M, naturalValues(f)(n)) =
+    R[riemannIntegral(f, R[0], realNat(M)) -
+      (f(realNat(M)) - f(R[0])) / 2 +
+      riemannIntegral(pointwiseMul(periodicBernoulli(1),
+        iteratedDerivative(f, 1)), R[0], realNat(M))]
+proof
+  have below : 0 < 1 by arith
+  have derivative := ContinuouslyDifferentiableOn.derivative_on with smooth, below
+  rw iteratedDerivative.zero at derivative
+  obtain ⟨_, _, identity⟩ := eulerMaclaurin.prefix_one with derivative
+  obtain ⟨function, _, _⟩ := smooth
+  have sequence : RealSequence(naturalValues(f))
+    unfold RealSequence
+    exact naturalValues.function with function
+  have sumReal := realPartialSum.real with sequence
+  obtain ⟨first, _⟩ := riemannIntegral.selected at f, R[0], realNat(M)
+  obtain ⟨second, _⟩ := riemannIntegral.selected at
+    pointwiseMul(periodicBernoulli(1), iteratedDerivative(f, 1)), R[0],
+    realNat(M)
+  have zeroMember : R[0] ∈ ℝ by typecheck
+  have endMember : realNat(M) ∈ ℝ by typecheck
+  have valueZero := FunctionBetween.apply_closed with function, zeroMember
+  have valueEnd := FunctionBetween.apply_closed with function, endMember
+  linarith
+
+end EulerMaclaurin
