@@ -17,7 +17,7 @@ summable_modelInner) rests on these sorries:
 |---|---|---|
 | (1)–(3) the series functional from a summable bound, and the summable bound from a period bound S | proved (l4ap) | proved |
 | (4) ratVectors.beta: β = 1 on pairs of rational vectors (Construction2, admitted, off path) | admitted | **proved**, moved unchanged to GRH.Weil.RatBeta; audit: no sorry (uses choice through the adele ring) |
-| (5) PeriodBound for the adelic vacuum over the rational vectors, sup_y Σ_{γ∈F} \|e(y − γ)\| ≤ S | not stated | first step proved (l4aq.vacuum.abs: \|e(x)\| = exp(−πΣ im σ(ȷ)\|x_iσ\|²) on αÔⁿ, 0 off it); the rest not stated |
+| (5) PeriodBound for the adelic vacuum over the rational vectors, sup_y Σ_{γ∈F} \|e(y − γ)\| ≤ S | not stated | steps (5a)–(5c) and half of (5d) proved (GRH.Weil.ThetaPeriod, all sorry-free): l4aq.vacuum.abs, l4aq.vacuumSupport.sub, l4aq.vecAtPoint.sub, l4aq.vecAtPoint.injective, l4aq.supportLattice.denominators, l4aq.gauss.lower; (5d) second half, (5e) and the glue not stated |
 
 New: l4aq.theta.series_functional_of_period (GRH.Weil.ThetaPeriod) is the
 exact conclusion of series_functional from PeriodBound alone (β discharged
@@ -39,13 +39,18 @@ How ratVectors.beta was proved (GRH.Weil.RatBeta, all sorry-free):
   adeleChar.of_field of GRH.Adelic.Adeles, L3, proved from
   tkL3ak.finChar.eq and tkL3ak.traceReal.eq_phi_sum); l4aq.halfJ.embedding.
 
-What (5) still needs (lattice geometry, none of it in the blueprint as
-proved facts): (5b) the support condition α⁻¹(y_f − x_f⁻¹a) ∈ Ôⁿ confines
-a to a coset of Λ = {c ∈ Eⁿ : x_f⁻¹c ∈ αÔⁿ}; (5c) NΛ ⊆ 𝓞_Eⁿ for some
-N ≥ 1 (bounded denominators of x_f α; Ô ∩ E = 𝓞_E is finOf.mem_int_iff);
-(5d) Σ im σ(ȷ)\|(x_∞⁻¹w)_iσ\|² ≥ c‖w‖²; (5e) Σ_{μ∈𝓞_Eⁿ} exp(−c‖v − μ‖²) is
-bounded uniformly in v (an integral basis of 𝓞_E, nonvanishing
-discriminant, a Gaussian sum over ℤ^D). The source uses
+The route for (5): (5a) \|e(x)\| = exp(−πΣ im σ(ȷ)\|x_iσ\|²) on the support,
+0 off it (l4aq.vacuum.abs, proved); (5b) the support αÔⁿ is a subgroup
+and x⁻¹a − x⁻¹b = x⁻¹(a − b), x⁻¹ injective on Eⁿ (l4aq.vacuumSupport.sub,
+l4aq.vecAtPoint.sub, l4aq.vecAtPoint.injective, proved), so the γ = x⁻¹a
+with e(y − γ) ≠ 0 differ by Λ = {c ∈ Eⁿ : x⁻¹c ∈ αÔⁿ}; (5c) NΛ ⊆ 𝓞_Eⁿ for
+some N ≥ 1 (l4aq.supportLattice.denominators, proved, from
+finAdele.exists_nat_mul_mem_int and finOf.mem_int_iff); (5d) the Gaussian
+weight dominates m Σ\|z_iσ\|², m > 0 (l4aq.gauss.lower, proved), and
+Σ\|(x_∞⁻¹w)_iσ\|² ≥ c Σ\|w_iσ\|² (not stated: Cauchy–Schwarz for the
+matrices x_σ); (5e) Σ_{μ∈𝓞_Eⁿ} exp(−c‖v − μ/N‖²) is bounded uniformly in
+v (not stated: an integral basis of 𝓞_E, nonvanishing discriminant, a
+Gaussian sum over ℤ^D), and the glue (reindex F by μ = N(a − a₀)). The source uses
 isCovolOneLattice_ratVectors.finite_preimage (cmRatAdeles.finite_compact
 of GRH.Adelic.Adeles.RationalPoints, L3, admitted, off path).
 
@@ -90,8 +95,10 @@ proved; no module used them). GRH.Weil.StdGram: failing at the start
 ## Modules of this pass
 
 - GRH.Weil.RatBeta (new): ratVectors.beta and its helpers (above).
-- GRH.Weil.ThetaPeriod (new): l4aq.theta.series_functional_of_period,
-  l4aq.vacuum.abs.
+- GRH.Weil.ThetaPeriod (new): l4aq.theta.series_functional_of_period and
+  steps (5a)–(5d) above, with helpers l4aq.scaledFamily.apply,
+  l4aq.vecOps.facts, l4aq.finite.pos_lower, l4aq.absSqTerms.apply,
+  l4aq.scaledReal.apply, l4aq.imParts.apply.
 - GRH.Weil.FinitePartVacuum (new): spaceFinitePart.vacuum,
   spaceFinitePart.heis; helpers l4aq.heisRep.zero, l4aq.weil.fin_facts,
   l4aq.semichar.zero, l4aq.semichar.unit, l4aq.zeroInfinite.eq_zero,
