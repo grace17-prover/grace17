@@ -1,0 +1,290 @@
+-- For a completely multiplicative u with values in {0, 1, −1}, the divisor sum
+-- Σ_{d ∣ n} u(d) is nonnegative, and at least 1 when n is a square
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.NumberTheory.SignCharacterSums
+import RealDivisorSums
+
+section SignCharacterSums
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- The recursion G(t, 0) = 1, G(t, k + 1) = 1 + t G(t, k): G(t, k) = 1 + t
+-- + ⋯ + t^k.
+def signGeometric (t : Set) (k : Nat) → Set
+  | t, zero => realOne
+  | t, succ(j) => R[1 + t * signGeometric(t, j)]
+
+theorem signGeometric.real (t : Real) (k : Nat)
+  shows Real(signGeometric(t, k))
+proof
+  induction k
+  | zero =>
+    rw signGeometric
+    typecheck
+  | succ(j) using ih =>
+    rw signGeometric
+    typecheck
+
+-- Σ_{d ∣ p^k m} u(d) = G(u(p), k) Σ_{d ∣ m} u(d) for p ∤ m.
+theorem divisorSumReal.prime_power (u : Set) (p m k : Nat)
+  requires sequence : RealSequence(u)
+  requires multiplicative : ∀ a ∈ ℕ, ∀ b ∈ ℕ, (u(a * b):R) = R[u(a) * u(b)]
+  requires prime : Prime(p)
+  requires positive : 1 ≤ m
+  requires coprime : ¬(p ∣ m)
+  shows divisorSumReal(u, mul(pow(p, k), m)) =
+    R[signGeometric(u(p), k) * divisorSumReal(u, m)]
+proof
+  have primeCopy := prime
+  obtain ⟨oneBelow, _⟩ := primeCopy
+  have two := Less.of_membership with oneBelow
+  have pPositive : 0 < p by arith
+  have pReal := RealSequence.value at u, p with sequence
+  have sumM := divisorSumReal.real at u, m with sequence
+  have restM := coprimeDivisorSet.of_coprime at u, p, m with sequence, coprime
+  induction k
+  | zero =>
+    have shape : mul(pow(p, (0:N)), m) = m
+      rw pow.zero
+      ring
+    rw [shape, signGeometric]
+    ring
+  | succ(j) using ih =>
+    have jNat : Nat(j) by typecheck
+    have power := pow.positive at p, j with pPositive
+    have productPositive : 1 ≤ mul(pow(p, j), m)
+      have scaled := LessEqual.mul_left at 1, m, pow(p, j) with positive
+      have unit : mul(pow(p, j), 1) = pow(p, j) by ring
+      rw unit at scaled
+      arith
+    have shape : mul(pow(p, succ(j)), m) = p * mul(pow(p, j), m)
+      have succ : succ(j) = j + 1 by arith
+      rw [succ, pow.add_one]
+      ring
+    have step := divisorSumReal.prime_step at u, p, mul(pow(p, j), m) with
+      sequence, multiplicative, prime, productPositive
+    have rest := coprimeDivisorSet.prime_power at u, p, m, succ(j) with
+      sequence, prime, positive
+    rw shape at rest
+    have geometric := signGeometric.real at u(p), j
+    rw [shape, step, rest, restM, ih, signGeometric]
+    ring
+
+-- For t ∈ {0, 1, −1}: G(t, k) ≥ 1 if t = 1 and G(t, k) ∈ {0, 1} otherwise;
+-- so G(t, k) ≥ 0, and G(t, 2j) ≥ 1.
+theorem signGeometric.cases (t : Real) (k : Nat)
+  requires values : t = R[0] ∨ t = R[1] ∨ t = R[-1]
+  shows (t = R[1] → R[1] ≤ signGeometric(t, k)) ∧
+    (¬(t = R[1]) → signGeometric(t, k) = R[0] ∨ signGeometric(t, k) = R[1])
+proof
+  induction k
+  | zero =>
+    rw signGeometric
+    constructor
+    . intro one
+      linarith
+    . intro notOne
+      right
+      rfl
+  | succ(j) using ih =>
+    obtain ⟨ifOne, ifOther⟩ := ih
+    have previous := signGeometric.real at t, j
+    rw signGeometric
+    constructor
+    . intro one
+      have atLeast := ifOne with one
+      have product : R[t * signGeometric(t, j)] = signGeometric(t, j)
+        by linear_combination signGeometric(t, j) * one
+      linarith
+    . intro notOne
+      have either := ifOther with notOne
+      cases values with zero | rest
+      . right
+        linear_combination signGeometric(t, j) * zero
+      . cases rest with one | minus
+        . exfalso
+          exact notOne with one
+        . cases either with low | high
+          . right
+            linear_combination t * low
+          . left
+            linear_combination minus + t * high
+
+theorem signGeometric.nonnegative (t : Real) (k : Nat)
+  requires values : t = R[0] ∨ t = R[1] ∨ t = R[-1]
+  shows R[0] ≤ signGeometric(t, k)
+proof
+  obtain ⟨ifOne, ifOther⟩ := signGeometric.cases with values
+  by_cases one : t = R[1]
+  . have atLeast := ifOne with one
+    linarith
+  . have either := ifOther with one
+    cases either with low | high
+    . rw low
+      linarith
+    . rw high
+      linarith
+
+theorem signGeometric.even (t : Real) (j : Nat)
+  requires values : t = R[0] ∨ t = R[1] ∨ t = R[-1]
+  shows R[1] ≤ signGeometric(t, mul(2, j))
+proof
+  induction j
+  | zero =>
+    have zero : mul(2, (0:N)) = (0:N) by arith
+    rw [zero, signGeometric]
+    linarith
+  | succ(i) using ih =>
+    have iNat : Nat(i) by typecheck
+    have shape : mul(2, succ(i)) = succ(succ(mul(2, i))) by arith
+    have previous := signGeometric.real at t, mul(2, i)
+    rw [shape, signGeometric, signGeometric]
+    cases values with zero | rest
+    . have same : R[1 + t * (1 + t * signGeometric(t, mul(2, i)))] = R[1]
+        linear_combination (1 + t * signGeometric(t, mul(2, i))) * zero
+      linarith
+    . cases rest with one | minus
+      . have same : R[1 + t * (1 + t * signGeometric(t, mul(2, i)))] =
+            R[2 + signGeometric(t, mul(2, i))]
+          linear_combination (1 + (t + 1) * signGeometric(t, mul(2, i))) *
+            one
+        linarith
+      . have same : R[1 + t * (1 + t * signGeometric(t, mul(2, i)))] =
+            signGeometric(t, mul(2, i))
+          linear_combination (1 + (t - 1) * signGeometric(t, mul(2, i))) *
+            minus
+        linarith
+
+-- A completely multiplicative real sequence with values in {0, 1, −1} and
+-- u(1) = 1: a real character on the naturals.
+predicate SignCharacter (u : Set) :=
+  RealSequence(u) ∧ (u((1:N)):R) = R[1] ∧
+  (∀ a ∈ ℕ, ∀ b ∈ ℕ, (u(a * b):R) = R[u(a) * u(b)]) ∧
+  (∀ n ∈ ℕ, (u(n):R) = R[0] ∨ (u(n):R) = R[1] ∨ (u(n):R) = R[-1])
+
+-- Σ_{d ∣ n} u(d) ≥ 0 for n ≥ 1, by induction on a bound for n.
+theorem divisorSumReal.nonnegative_bounded (u : Set) (B : Nat)
+  requires character : SignCharacter(u)
+  shows ∀ n ∈ ℕ, 1 ≤ n → n ≤ B → R[0] ≤ divisorSumReal(u, n)
+proof
+  obtain ⟨sequence, one, multiplicative, values⟩ := character
+  induction B
+  | zero =>
+    intros n nMember positive atMost
+    have nNat := nat.omega.backward with nMember
+    arith
+  | b + 1 using ih =>
+    intros n nMember positive atMost
+    have nNat := nat.omega.backward with nMember
+    by_cases unit : n = (1:N)
+    . rw [unit, (divisorSumReal.one with sequence), one]
+      linarith
+    . have aboveOne : 1 < n by arith
+      obtain ⟨p, prime, divides⟩ := natural.exists_prime_divisor with aboveOne
+      obtain ⟨oneBelow, _⟩ := prime
+      have two := Less.of_membership with oneBelow
+      have twoLe : 2 ≤ p by arith
+      obtain ⟨k, kNat, m, mNat, shape, coprime⟩ := natural.prime_part with
+        twoLe, positive
+      obtain ⟨kPositive, mPositive, smaller⟩ := natural.prime_part_smaller with
+        twoLe, positive, shape, divides, coprime
+      have mMember : m ∈ ℕ := nat.omega.forward at m with *
+      have mBelow : m ≤ b by arith
+      have previous := ih with m, mPositive, mBelow
+      have pMember : p ∈ ℕ := nat.omega.forward at p with *
+      have geometric := signGeometric.nonnegative at u(p), k with
+        (values with p, pMember)
+      rw [shape, (divisorSumReal.prime_power with sequence, multiplicative,
+        prime, mPositive, coprime)]
+      exact realMulValue.nonnegative with geometric, previous
+
+theorem divisorSumReal.nonnegative (u : Set) (n : Nat)
+  requires character : SignCharacter(u)
+  requires positive : 1 ≤ n
+  shows R[0] ≤ divisorSumReal(u, n)
+proof
+  have nMember : n ∈ ℕ := nat.omega.forward at n with *
+  have atMost : n ≤ n by arith
+  exact divisorSumReal.nonnegative_bounded at u, n with character, n, nMember,
+    positive, atMost
+
+-- Σ_{d ∣ m²} u(d) ≥ 1 for m ≥ 1.
+theorem divisorSumReal.square_bounded (u : Set) (B : Nat)
+  requires character : SignCharacter(u)
+  shows ∀ m ∈ ℕ, 1 ≤ m → m ≤ B → R[1] ≤ divisorSumReal(u, m * m)
+proof
+  obtain ⟨sequence, one, multiplicative, values⟩ := character
+  induction B
+  | zero =>
+    intros m mMember positive atMost
+    have mNat := nat.omega.backward with mMember
+    exfalso
+    arith
+  | b + 1 using ih =>
+    intros m mMember positive atMost
+    have mNat := nat.omega.backward with mMember
+    by_cases unit : m = (1:N)
+    . have square : m * m = (1:N)
+        rw unit
+        ring
+      rw [square, (divisorSumReal.one with sequence), one]
+      linarith
+    . have aboveOne : 1 < m by arith
+      obtain ⟨p, prime, divides⟩ := natural.exists_prime_divisor with aboveOne
+      obtain ⟨oneBelow, _⟩ := prime
+      have two := Less.of_membership with oneBelow
+      have twoLe : 2 ≤ p by arith
+      obtain ⟨k, kNat, r, rNat, shape, coprime⟩ := natural.prime_part with
+        twoLe, positive
+      obtain ⟨kPositive, rPositive, smaller⟩ := natural.prime_part_smaller with
+        twoLe, positive, shape, divides, coprime
+      have rMember : r ∈ ℕ := nat.omega.forward at r with *
+      have rBelow : r ≤ b by arith
+      have previous := ih with r, rPositive, rBelow
+      have pMember : p ∈ ℕ := nat.omega.forward at p with *
+      have geometric := signGeometric.even at u(p), k with
+        (values with p, pMember)
+      have squareShape : m * m = mul(pow(p, mul(2, k)), r * r)
+        have double : mul(2, k) = add(k, k) by arith
+        rw [shape, double, pow.add]
+        ring
+      have squareCoprime : ¬(p ∣ r * r)
+        intro both
+        have either := Prime.divides_mul with prime, both
+        cases either with left | right
+        . exact coprime with left
+        . exact coprime with right
+      have squarePositive : 1 ≤ r * r
+        have scaled := LessEqual.mul_left at 1, r, r with rPositive
+        have unitR : r * 1 = r by ring
+        rw unitR at scaled
+        arith
+      rw [squareShape, (divisorSumReal.prime_power with sequence,
+        multiplicative, prime, squarePositive, squareCoprime)]
+      have geometricReal := signGeometric.real at u(p), mul(2, k)
+      have sumReal := divisorSumReal.real at u, r * r with sequence
+      have excessG : R[0] ≤ R[signGeometric(u(p), mul(2, k)) - 1] by linarith
+      have sumNonnegative : R[0] ≤ divisorSumReal(u, r * r) by linarith
+      have product := realMulValue.nonnegative with excessG, sumNonnegative
+      have expand : R[(signGeometric(u(p), mul(2, k)) - 1) *
+          divisorSumReal(u, r * r)] =
+        R[signGeometric(u(p), mul(2, k)) * divisorSumReal(u, r * r) -
+          divisorSumReal(u, r * r)] by ring
+      linarith
+
+theorem divisorSumReal.square (u : Set) (m : Nat)
+  requires character : SignCharacter(u)
+  requires positive : 1 ≤ m
+  shows R[1] ≤ divisorSumReal(u, m * m)
+proof
+  have mMember : m ∈ ℕ := nat.omega.forward at m with *
+  have atMost : m ≤ m by arith
+  exact divisorSumReal.square_bounded at u, m with character, m, mMember,
+    positive, atMost
+
+end SignCharacterSums
