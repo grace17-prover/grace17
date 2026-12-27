@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 39 entries.
+Generated from the New.grh audit of the blueprint status commit; 38 entries.
 
 ## GRH.Adelic
 
@@ -22,8 +22,8 @@ Generated from the New.grh audit of the blueprint status commit; 39 entries.
 
 ## GRH.LocalGL
 
-- sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.680.1
-- sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.691.2
+- sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.618.1
+- sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.629.2
 
 ## GRH.Measure
 
@@ -80,8 +80,7 @@ Generated from the New.grh audit of the blueprint status commit; 39 entries.
 
 ## GRH.Weil
 
-- sorry.GRH.Weil.Construction2.l4ae.theta.hasSum.831.1
-- sorry.GRH.Weil.Construction2.l4ae.theta.series_functional.1292.1
-- sorry.GRH.Weil.Construction2.l4ae.theta.series_nonzero.1303.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.hasSum.832.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.series_functional.1293.1
 - sorry.GRH.Weil.QuadCycloWeil.l4ae.quadCycloField.rel_different.5455.1
 - sorry.GRH.Weil.Unramified.vacuumFn.vacuum.221.1
