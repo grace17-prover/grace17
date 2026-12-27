@@ -266,12 +266,13 @@ proof
     exact surjective
 ```
 
-A branch ends when its goal is closed. A step written after that in the
-same branch, such as an `exact` after a `simp` that already closed the
-goal, would be applied to the next goal; when it does not apply there, it
-is reported as `no goals remain in this case; line 8 (simp [pow.two])
-closed it`, naming the line that closed the branch, followed by the
-message the step produced on the next goal.
+A bullet's goal must be finished inside its branch. A step written after
+the goal is closed, such as an `exact` after a `simp` that already closed
+it, is reported as `no goals remain in this case; line 8 (simp [pow.two])
+closed it`, with the next goal, which belongs to a sibling bullet. A branch
+that ends with its goal still open is reported at the bullet that opened
+it, with the goal left. Errors stay at the branch where the proof went
+wrong, rather than surfacing several lines later on another goal.
 
 Introduced term variables and existential witnesses belong to one proof goal,
 like its assumptions and local facts. Sibling `have` proofs and sibling
