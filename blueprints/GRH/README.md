@@ -564,9 +564,11 @@ graph TD
 | GRH.General.Measure.MapInvariant | 1 | 1 | 0 |
 | GRH.General.Measure.PiBorel | 20 | 20 | 0 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
+| GRH.General.Measure.PiSigmaFinite | 15 | 15 | 0 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.ProductBorel | 9 | 9 | 0 |
 | GRH.General.Measure.ProductInvariant | 6 | 6 | 0 |
+| GRH.General.Measure.SigmaFiniteCover | 5 | 5 | 0 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
 | GRH.General.NumberTheory.ArithFrobenius | 36 | 36 | 0 |
 | GRH.General.NumberTheory.ClassPigeonhole | 7 | 7 | 0 |
@@ -846,6 +848,8 @@ graph TD
 | GRH.Proof.Seesaw.p1aoInfHaar | 6 | 6 | 0 |
 | GRH.Proof.Seesaw.p1aoPairHaar | 16 | 16 | 0 |
 | GRH.Proof.Seesaw.p1aoSpaceHaar | 1 | 1 | 0 |
+| GRH.Proof.Seesaw.p1arHaarFactors | 3 | 3 | 0 |
+| GRH.Proof.Seesaw.p1arSpaceHaar | 1 | 1 | 0 |
 | GRH.Proof.Seesaw.RowLifts | 6 | 5 | 1 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
@@ -874,11 +878,13 @@ graph TD
 | GRH.Scheme.Morphisms | 56 | 0 | 56 |
 | GRH.Scheme.Points | 27 | 0 | 27 |
 | GRH.Shimura.GoodReduction | 7 | 0 | 7 |
-| GRH.Shimura.GroupSchemes | 35 | 13 | 22 |
+| GRH.Shimura.GroupSchemes | 32 | 12 | 20 |
 | GRH.Shimura.IntegralModel | 19 | 10 | 9 |
 | GRH.Shimura.Model | 28 | 20 | 8 |
-| GRH.Shimura.NeatLevel | 57 | 50 | 7 |
+| GRH.Shimura.NeatLevel | 74 | 70 | 4 |
 | GRH.Shimura.NormalGeneration | 12 | 0 | 12 |
+| GRH.Shimura.p1aqIsometry | 27 | 27 | 0 |
+| GRH.Shimura.p1aqRoots | 13 | 13 | 0 |
 | GRH.Shimura.PEL | 69 | 49 | 20 |
 | GRH.Shimura.ThetaCoords | 22 | 4 | 18 |
 | GRH.Shimura.ThetaFunctions | 45 | 10 | 35 |
@@ -939,5 +945,5 @@ graph TD
 | GRH.Weil.Unramified.VacuumSetting | 22 | 22 | 0 |
 | GRH.Weil.Unramified.VacuumSplit | 49 | 49 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **23435** | **20388** | **3047** |
+| **total** | **23513** | **20471** | **3042** |
 <!-- /blueprint-status -->
