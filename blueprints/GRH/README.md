@@ -492,6 +492,7 @@ graph TD
 | GRH.General.Algebra.IntegralTrace | 6 | 6 | 0 |
 | GRH.General.Algebra.IntValued | 4 | 4 | 0 |
 | GRH.General.Algebra.IntValuedLaws | 9 | 9 | 0 |
+| GRH.General.Algebra.LinearFormSum | 3 | 3 | 0 |
 | GRH.General.Algebra.PolyReduction | 8 | 8 | 0 |
 | GRH.General.Algebra.ProductSums | 3 | 3 | 0 |
 | GRH.General.Algebra.QuotientIsomorphism | 1 | 1 | 0 |
@@ -501,6 +502,9 @@ graph TD
 | GRH.General.Algebra.UfdMultiplicative | 29 | 29 | 0 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 1 | 27 |
 | GRH.General.AlgebraicCount | 27 | 27 | 0 |
+| GRH.General.Analysis.ConjugateExpBound | 2 | 2 | 0 |
+| GRH.General.Analysis.ConjugateSumBound | 2 | 2 | 0 |
+| GRH.General.Analysis.ExpPowerBound | 3 | 3 | 0 |
 | GRH.General.Analysis.FundamentalDomain | 11 | 0 | 11 |
 | GRH.General.Analysis.HolomorphicIntegral | 10 | 0 | 10 |
 | GRH.General.Analysis.OstrowskiTaussky | 10 | 0 | 10 |
@@ -551,8 +555,6 @@ graph TD
 | GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
 | GRH.General.LinearAlgebra.InvariantCharpoly | 15 | 15 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
-| GRH.General.LinearAlgebra.MatrixRangeStable | 3 | 3 | 0 |
-| GRH.General.LinearAlgebra.MatrixSingularFactor | 12 | 12 | 0 |
 | GRH.General.LinearAlgebra.PairBasis | 10 | 10 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.LinearAlgebra.QuotientSection | 2 | 2 | 0 |
@@ -592,6 +594,8 @@ graph TD
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
 | GRH.General.PadicContinuum | 22 | 22 | 0 |
 | GRH.General.PadicPlace | 5 | 5 | 0 |
+| GRH.General.PadicPlaceProduct | 2 | 2 | 0 |
+| GRH.General.PadicPlaceSum | 8 | 8 | 0 |
 | GRH.General.StageRank | 9 | 9 | 0 |
 | GRH.General.TestRingTransport | 15 | 15 | 0 |
 | GRH.General.Topology.ClopenPiecewise | 2 | 2 | 0 |
@@ -639,22 +643,19 @@ graph TD
 | GRH.LocalGL.BrauerFrobenius | 15 | 15 | 0 |
 | GRH.LocalGL.Concentrated | 2 | 2 | 0 |
 | GRH.LocalGL.Crapo | 10 | 10 | 0 |
-| GRH.LocalGL.Cuspidal | 72 | 70 | 2 |
-| GRH.LocalGL.CuspidalSupport | 41 | 41 | 0 |
-| GRH.LocalGL.Green | 40 | 39 | 1 |
+| GRH.LocalGL.Cuspidal | 74 | 70 | 4 |
+| GRH.LocalGL.Green | 44 | 40 | 4 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
-| GRH.LocalGL.Hall | 40 | 40 | 0 |
+| GRH.LocalGL.Hall | 41 | 40 | 1 |
 | GRH.LocalGL.HallBlocks | 20 | 20 | 0 |
-| GRH.LocalGL.HallComm | 13 | 13 | 0 |
+| GRH.LocalGL.HallComm | 12 | 12 | 0 |
 | GRH.LocalGL.HallFlags | 17 | 17 | 0 |
 | GRH.LocalGL.HallMoebius | 18 | 18 | 0 |
 | GRH.LocalGL.HallRing | 27 | 27 | 0 |
-| GRH.LocalGL.HallTranspose | 52 | 52 | 0 |
 | GRH.LocalGL.Iwahori | 19 | 3 | 16 |
-| GRH.LocalGL.LabelCharExistence | 19 | 19 | 0 |
+| GRH.LocalGL.LabelCharExistence | 17 | 17 | 0 |
 | GRH.LocalGL.LabelIdempotents | 3 | 3 | 0 |
-| GRH.LocalGL.LabelOrthonormal | 57 | 56 | 1 |
-| GRH.LocalGL.Labels | 24 | 14 | 10 |
+| GRH.LocalGL.Labels | 29 | 14 | 15 |
 | GRH.LocalGL.Mackey | 58 | 58 | 0 |
 | GRH.LocalGL.PadicGL | 3 | 0 | 3 |
 | GRH.LocalGL.Reciprocity | 76 | 76 | 0 |
@@ -750,7 +751,8 @@ graph TD
 | GRH.Proof.Columns.TkL2arTops | 13 | 13 | 0 |
 | GRH.Proof.Columns.TkL2atJetGauge | 5 | 5 | 0 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
-| GRH.Proof.Curve.ConjugateGenerator | 9 | 7 | 2 |
+| GRH.Proof.Curve.CmTypeCount | 2 | 2 | 0 |
+| GRH.Proof.Curve.ConjugateGenerator | 12 | 10 | 2 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
 | GRH.Proof.Curve.DepthPairs | 8 | 7 | 1 |
 | GRH.Proof.Curve.EllipticLiouville | 6 | 6 | 0 |
@@ -770,6 +772,9 @@ graph TD
 | GRH.Proof.Curve.TightFrameExists | 15 | 11 | 4 |
 | GRH.Proof.Curve.tkS3KernelBase | 0 | 0 | 0 |
 | GRH.Proof.Curve.UnitLattice | 142 | 142 | 0 |
+| GRH.Proof.Curve.VacuumExpansionValues | 2 | 2 | 0 |
+| GRH.Proof.Curve.VacuumScaleExpansion | 1 | 1 | 0 |
+| GRH.Proof.Curve.VacuumScaleSteps | 1 | 1 | 0 |
 | GRH.Proof.Data.AdmissibleData | 31 | 31 | 0 |
 | GRH.Proof.Data.DataConstruct | 42 | 42 | 0 |
 | GRH.Proof.Data.DataExist | 2 | 2 | 0 |
@@ -944,5 +949,5 @@ graph TD
 | GRH.Weil.Unramified.VacuumSetting | 22 | 22 | 0 |
 | GRH.Weil.Unramified.VacuumSplit | 49 | 49 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **23591** | **20554** | **3037** |
+| **total** | **23464** | **20417** | **3047** |
 <!-- /blueprint-status -->
