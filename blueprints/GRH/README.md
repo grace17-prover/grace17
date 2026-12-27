@@ -337,7 +337,7 @@ graph TD
 | GRH.Adelic.QuotientMeasure.Unimodular | 19 | 0 | 19 |
 | GRH.Adelic.Reduction.Defs | 65 | 61 | 4 |
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
-| GRH.Adelic.Reduction.MinkowskiSecond | 28 | 13 | 15 |
+| GRH.Adelic.Reduction.MinkowskiSecond | 17 | 1 | 16 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
 | GRH.Adelic.Unitary.CongruenceLevel | 55 | 41 | 14 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
@@ -471,10 +471,8 @@ graph TD
 | GRH.Fourier.Torus | 21 | 0 | 21 |
 | GRH.FunctionalEquation | 493 | 493 | 0 |
 | GRH.GaloisRep.Attached | 13 | 7 | 6 |
-| GRH.GaloisRep.Hilbert90 | 49 | 48 | 1 |
-| GRH.GaloisRep.Hilbert90Finite | 52 | 52 | 0 |
-| GRH.GaloisRep.Hilbert90Frame | 53 | 53 | 0 |
-| GRH.GaloisRep.Hilbert90Limits | 25 | 25 | 0 |
+| GRH.GaloisRep.Hilbert90 | 51 | 49 | 2 |
+| GRH.GaloisRep.Hilbert90Limits | 25 | 24 | 1 |
 | GRH.GaloisRep.HodgeTate | 1 | 0 | 1 |
 | GRH.GaloisRep.Places | 13 | 3 | 10 |
 | GRH.GaloisRep.Pseudocharacter | 23 | 1 | 22 |
@@ -503,9 +501,6 @@ graph TD
 | GRH.General.Algebra.UfdMultiplicative | 29 | 29 | 0 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 1 | 27 |
 | GRH.General.AlgebraicCount | 27 | 27 | 0 |
-| GRH.General.Analysis.ConjugateExpBound | 2 | 2 | 0 |
-| GRH.General.Analysis.ConjugateSumBound | 2 | 2 | 0 |
-| GRH.General.Analysis.ExpPowerBound | 3 | 3 | 0 |
 | GRH.General.Analysis.FundamentalDomain | 11 | 0 | 11 |
 | GRH.General.Analysis.HolomorphicIntegral | 10 | 0 | 10 |
 | GRH.General.Analysis.OstrowskiTaussky | 10 | 0 | 10 |
@@ -556,8 +551,6 @@ graph TD
 | GRH.General.LinearAlgebra.Hadamard | 9 | 9 | 0 |
 | GRH.General.LinearAlgebra.InvariantCharpoly | 15 | 15 | 0 |
 | GRH.General.LinearAlgebra.LatticeIndex | 63 | 63 | 0 |
-| GRH.General.LinearAlgebra.MatrixRangeStable | 3 | 3 | 0 |
-| GRH.General.LinearAlgebra.MatrixSingularFactor | 12 | 12 | 0 |
 | GRH.General.LinearAlgebra.PairBasis | 10 | 10 | 0 |
 | GRH.General.LinearAlgebra.PartialDerivComm | 22 | 0 | 22 |
 | GRH.General.LinearAlgebra.QuotientSection | 2 | 2 | 0 |
@@ -571,10 +564,11 @@ graph TD
 | GRH.General.Measure.MapInvariant | 1 | 1 | 0 |
 | GRH.General.Measure.PiBorel | 20 | 20 | 0 |
 | GRH.General.Measure.PiMeasure | 1 | 0 | 1 |
+| GRH.General.Measure.PiSigmaFinite | 15 | 15 | 0 |
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.ProductBorel | 9 | 9 | 0 |
 | GRH.General.Measure.ProductInvariant | 6 | 6 | 0 |
-| GRH.General.Measure.RealFiniteSumIntegral | 14 | 14 | 0 |
+| GRH.General.Measure.SigmaFiniteCover | 5 | 5 | 0 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
 | GRH.General.NumberTheory.ArithFrobenius | 36 | 36 | 0 |
 | GRH.General.NumberTheory.ClassPigeonhole | 7 | 7 | 0 |
@@ -591,7 +585,6 @@ graph TD
 | GRH.General.NumberTheory.ReducedForms | 5 | 5 | 0 |
 | GRH.General.NumberTheory.SplitArith | 1 | 1 | 0 |
 | GRH.General.NumberTheory.StableLattice | 9 | 0 | 9 |
-| GRH.General.NumberTheory.TkL2auTwoOrder | 6 | 6 | 0 |
 | GRH.General.NumberTheory.TotientPrimeMul | 6 | 6 | 0 |
 | GRH.General.NumberTheory.UnitRootPrimitive | 6 | 6 | 0 |
 | GRH.General.NumberTheory.UpsilonValues | 5 | 0 | 5 |
@@ -599,7 +592,6 @@ graph TD
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
 | GRH.General.PadicContinuum | 22 | 22 | 0 |
 | GRH.General.PadicPlace | 5 | 5 | 0 |
-| GRH.General.PadicPlaceSum | 8 | 8 | 0 |
 | GRH.General.StageRank | 9 | 9 | 0 |
 | GRH.General.TestRingTransport | 15 | 15 | 0 |
 | GRH.General.Topology.ClopenPiecewise | 2 | 2 | 0 |
@@ -647,19 +639,17 @@ graph TD
 | GRH.LocalGL.BrauerFrobenius | 15 | 15 | 0 |
 | GRH.LocalGL.Concentrated | 2 | 2 | 0 |
 | GRH.LocalGL.Crapo | 10 | 10 | 0 |
-| GRH.LocalGL.Cuspidal | 72 | 70 | 2 |
-| GRH.LocalGL.CuspidalSupport | 41 | 41 | 0 |
-| GRH.LocalGL.Green | 42 | 39 | 3 |
+| GRH.LocalGL.Cuspidal | 74 | 70 | 4 |
+| GRH.LocalGL.Green | 44 | 40 | 4 |
 | GRH.LocalGL.GroupChars | 160 | 157 | 3 |
-| GRH.LocalGL.Hall | 40 | 40 | 0 |
+| GRH.LocalGL.Hall | 41 | 40 | 1 |
 | GRH.LocalGL.HallBlocks | 20 | 20 | 0 |
-| GRH.LocalGL.HallComm | 13 | 13 | 0 |
+| GRH.LocalGL.HallComm | 12 | 12 | 0 |
 | GRH.LocalGL.HallFlags | 17 | 17 | 0 |
 | GRH.LocalGL.HallMoebius | 18 | 18 | 0 |
 | GRH.LocalGL.HallRing | 27 | 27 | 0 |
-| GRH.LocalGL.HallTranspose | 52 | 52 | 0 |
 | GRH.LocalGL.Iwahori | 19 | 3 | 16 |
-| GRH.LocalGL.LabelCharExistence | 19 | 19 | 0 |
+| GRH.LocalGL.LabelCharExistence | 17 | 17 | 0 |
 | GRH.LocalGL.LabelIdempotents | 3 | 3 | 0 |
 | GRH.LocalGL.Labels | 29 | 14 | 15 |
 | GRH.LocalGL.Mackey | 58 | 58 | 0 |
@@ -668,7 +658,7 @@ graph TD
 | GRH.LocalGL.Shintani | 47 | 33 | 14 |
 | GRH.LocalGL.TraceFormula | 1 | 0 | 1 |
 | GRH.Log | 108 | 108 | 0 |
-| GRH.LSeries.Completed | 101 | 80 | 21 |
+| GRH.LSeries.Completed | 101 | 79 | 22 |
 | GRH.LSeries.Dirichlet | 262 | 262 | 0 |
 | GRH.LSeries.NonVanishing | 81 | 80 | 1 |
 | GRH.LSeries.TkL2abFourier | 61 | 61 | 0 |
@@ -679,7 +669,7 @@ graph TD
 | GRH.LSeries.TkL2uIntSums | 30 | 30 | 0 |
 | GRH.LSeries.TkL2vPoisson | 105 | 105 | 0 |
 | GRH.LSeries.TkL4Mellin | 1 | 1 | 0 |
-| GRH.LSeries.Values | 36 | 28 | 8 |
+| GRH.LSeries.Values | 33 | 19 | 14 |
 | GRH.LSeries.VonMangoldt | 150 | 148 | 2 |
 | GRH.Matrix.Basic | 239 | 239 | 0 |
 | GRH.Matrix.Determinant | 169 | 168 | 1 |
@@ -691,7 +681,7 @@ graph TD
 | GRH.Measure.Haar | 95 | 64 | 31 |
 | GRH.Measure.Lebesgue | 209 | 189 | 20 |
 | GRH.Measure.LIntegral | 234 | 228 | 6 |
-| GRH.Measure.Product | 45 | 10 | 35 |
+| GRH.Measure.Product | 45 | 8 | 37 |
 | GRH.Measure.Spaces | 380 | 379 | 1 |
 | GRH.Measure.TkL2bSubstitution | 53 | 53 | 0 |
 | GRH.Measure.TkL2gExpSubstitution | 7 | 7 | 0 |
@@ -701,7 +691,7 @@ graph TD
 | GRH.Measure.TkO2Rays | 11 | 11 | 0 |
 | GRH.Normed.Groups | 224 | 223 | 1 |
 | GRH.Normed.InnerProduct | 141 | 140 | 1 |
-| GRH.Normed.Spaces | 67 | 63 | 4 |
+| GRH.Normed.Spaces | 62 | 55 | 7 |
 | GRH.NumberField.Adeles | 90 | 78 | 12 |
 | GRH.NumberField.Basic | 147 | 142 | 5 |
 | GRH.NumberField.CM | 49 | 41 | 8 |
@@ -711,7 +701,7 @@ graph TD
 | GRH.NumberField.Discriminant | 55 | 49 | 6 |
 | GRH.NumberField.Places | 198 | 191 | 7 |
 | GRH.NumberField.QuadCyclotomicSplitting | 28 | 28 | 0 |
-| GRH.Padic.Cp | 64 | 54 | 10 |
+| GRH.Padic.Cp | 60 | 44 | 16 |
 | GRH.Padic.Cp.TkL2aaIntegral | 56 | 56 | 0 |
 | GRH.Padic.Cp.TkL2aaLimits | 4 | 4 | 0 |
 | GRH.Padic.Cp.TkL2afCardinals | 1 | 1 | 0 |
@@ -742,7 +732,7 @@ graph TD
 | GRH.Polynomial.Univariate | 154 | 154 | 0 |
 | GRH.Proof.Columns.ChainValuation | 17 | 13 | 4 |
 | GRH.Proof.Columns.ColumnDefs | 3 | 3 | 0 |
-| GRH.Proof.Columns.JetExponentBound | 49 | 48 | 1 |
+| GRH.Proof.Columns.JetExponentBound | 48 | 46 | 2 |
 | GRH.Proof.Columns.LocalStatement | 31 | 26 | 5 |
 | GRH.Proof.Columns.MarkedPrimeType | 1 | 0 | 1 |
 | GRH.Proof.Columns.SizeEstimates | 46 | 45 | 1 |
@@ -756,10 +746,8 @@ graph TD
 | GRH.Proof.Columns.TkL2arServed | 9 | 9 | 0 |
 | GRH.Proof.Columns.TkL2arTops | 13 | 13 | 0 |
 | GRH.Proof.Columns.TkL2atJetGauge | 5 | 5 | 0 |
-| GRH.Proof.Columns.TkL2auServed | 3 | 3 | 0 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
-| GRH.Proof.Curve.CmTypeCount | 2 | 2 | 0 |
-| GRH.Proof.Curve.ConjugateGenerator | 12 | 10 | 2 |
+| GRH.Proof.Curve.ConjugateGenerator | 9 | 7 | 2 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
 | GRH.Proof.Curve.DepthPairs | 8 | 7 | 1 |
 | GRH.Proof.Curve.EllipticLiouville | 6 | 6 | 0 |
@@ -779,7 +767,6 @@ graph TD
 | GRH.Proof.Curve.TightFrameExists | 15 | 11 | 4 |
 | GRH.Proof.Curve.tkS3KernelBase | 0 | 0 | 0 |
 | GRH.Proof.Curve.UnitLattice | 142 | 142 | 0 |
-| GRH.Proof.Curve.VacuumScaleSteps | 1 | 1 | 0 |
 | GRH.Proof.Data.AdmissibleData | 31 | 31 | 0 |
 | GRH.Proof.Data.DataConstruct | 42 | 42 | 0 |
 | GRH.Proof.Data.DataExist | 2 | 2 | 0 |
@@ -861,6 +848,8 @@ graph TD
 | GRH.Proof.Seesaw.p1aoInfHaar | 6 | 6 | 0 |
 | GRH.Proof.Seesaw.p1aoPairHaar | 16 | 16 | 0 |
 | GRH.Proof.Seesaw.p1aoSpaceHaar | 1 | 1 | 0 |
+| GRH.Proof.Seesaw.p1arHaarFactors | 3 | 3 | 0 |
+| GRH.Proof.Seesaw.p1arSpaceHaar | 1 | 1 | 0 |
 | GRH.Proof.Seesaw.RowLifts | 6 | 5 | 1 |
 | GRH.Proof.Seesaw.tkE2LevelExcess | 8 | 8 | 0 |
 | GRH.Proof.Seesaw.tkE2LevelSetting | 26 | 26 | 0 |
@@ -924,13 +913,12 @@ graph TD
 | GRH.Weil.Construction.FiniteHeisenberg | 16 | 15 | 1 |
 | GRH.Weil.Construction.Local | 28 | 14 | 14 |
 | GRH.Weil.Construction.ModelLaws | 2 | 0 | 2 |
-| GRH.Weil.Construction2 | 43 | 35 | 8 |
+| GRH.Weil.Construction2 | 46 | 32 | 14 |
 | GRH.Weil.DualPair.Flip | 4 | 0 | 4 |
 | GRH.Weil.DualPair.FourierCoefficient | 4 | 0 | 4 |
 | GRH.Weil.DualPair.Lift | 15 | 7 | 8 |
 | GRH.Weil.DualPair.PairSplitting | 24 | 11 | 13 |
 | GRH.Weil.DualPair.PairSumNegation | 11 | 0 | 11 |
-| GRH.Weil.FinitePartVacuum | 12 | 12 | 0 |
 | GRH.Weil.Fock | 34 | 11 | 23 |
 | GRH.Weil.Fock.RealVacBasic | 6 | 6 | 0 |
 | GRH.Weil.Fock.RealVacBeta | 5 | 5 | 0 |
@@ -947,13 +935,7 @@ graph TD
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
 | GRH.Weil.Projections | 8 | 2 | 6 |
 | GRH.Weil.QuadCycloWeil | 92 | 91 | 1 |
-| GRH.Weil.RatBeta | 14 | 14 | 0 |
 | GRH.Weil.RealData | 19 | 9 | 10 |
-| GRH.Weil.StdGram | 1 | 1 | 0 |
-| GRH.Weil.ThetaBound | 8 | 8 | 0 |
-| GRH.Weil.ThetaNonzero | 4 | 4 | 0 |
-| GRH.Weil.ThetaPeriod | 13 | 13 | 0 |
-| GRH.Weil.ThetaSeries | 16 | 16 | 0 |
 | GRH.Weil.ThetaSlot | 7 | 7 | 0 |
 | GRH.Weil.Unramified | 50 | 49 | 1 |
 | GRH.Weil.Unramified.AdelicBeta | 80 | 80 | 0 |
@@ -963,5 +945,5 @@ graph TD
 | GRH.Weil.Unramified.VacuumSetting | 22 | 22 | 0 |
 | GRH.Weil.Unramified.VacuumSplit | 49 | 49 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **23831** | **20821** | **3010** |
+| **total** | **23513** | **20471** | **3042** |
 <!-- /blueprint-status -->
