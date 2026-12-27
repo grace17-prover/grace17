@@ -76,14 +76,45 @@ them closes in a session:
 
 ## Proved this pass (no sorry; off the path)
 
-GRH.Proof.Columns.TkL2avRestrictLinear (imports TkL2aoRestrict): the
-linearity of B_μ reduced to that of the chain combination.
+GRH.Proof.Columns.TkL2avRestrictLinear (new, imports TkL2aoRestrict, no
+importers): the linearity of B_μ = restrictToY ∘ chainComb, reduced step by
+step to the class-integral laws of L3 (classIntegral.const_mul /
+classIntegral.add, ClassMean.g17:154/:362, taken as premises, not used) and
+the typing of the lifts. Every theorem checks; the audit of each pulls in
+only l4ae.quadCycloField.rel_different (through tkD.dataE_cmType, already an
+AUDIT entry), no new sorry.
+
 - tkL2av.restrictToY.apply: (restrictToY ψ)(h)_i = c · (br ψ(diag(h, 1)))_i;
-- tkL2av.formAt.smul, tkL2av.formAt.add: (cψ)(g) = c ψ(g), (ψ + χ)(g) =
-  ψ(g) + χ(g) as vectors;
-- tkL2av.restrictToY.smul_at, add_at: restrictToY is ℂ-linear pointwise
-  (Matrix.mulVec_smul, mulVec_add);
-- tkL2av.chainBmu.smul_at, add_at: B_μ(cv) = c B_μ v and
-  B_μ(a + b) = B_μ a + B_μ b pointwise, from the same laws for the chain
-  combination with values in the forms of stage m (the premises `additive`
-  and `scalar` of tkL2at.divisible_served.of_linear, TkL2atJetGauge.g17:169).
+- tkL2av.formAt.smul, formAt.add: (cψ)(g) = c ψ(g), (ψ + χ)(g) = ψ(g) + χ(g);
+- tkL2av.restrictToY.smul_at, add_at: restrictToY is ℂ-linear pointwise;
+- tkL2av.chainBmu.smul_at, add_at: B_μ is linear pointwise once the chain
+  combination is (the premises `scalar`, `additive` of
+  tkL2at.divisible_served.of_linear, TkL2atJetGauge.g17:169);
+- tkL2avScale, tkL2av.scale.hom: u ↦ c u as an additive endomorphism;
+- tkL2av.chainComb.smul, chainComb.add: the chain combination is linear
+  once its chains are (Finset.smul_sum, sum_add_distrib);
+- tkL2avSumSeq, tkL2avScaleSeq, tkL2avStaged,
+  tkL2av.definiteChainValue.add, definiteChainValue.smul: compUpTo of
+  additive (homogeneous) typed lifts is additive (homogeneous);
+- tkL2av.chainBmu.smul_of_lifts, add_of_lifts: B_μ(c v) = c B_μ v and
+  B_μ(a + b) = B_μ a + B_μ b pointwise, from the typing and linearity of the
+  definite lifts, the existence of the chains, and the finiteness of supp Ψ;
+- tkL2av.kernelJetMatrix.smul_at, add_at: the kernel jet matrix is linear
+  in its vector (Matrix.mulVec_smul / mulVec_add) when its entries are
+  complex;
+- tkL2av.definiteIntegrand.smul_at, add_at: so is the integrand of the lift;
+- tkL2av.definiteLiftForm.smul_at, add_at and tkL2av.definiteLift.smul,
+  definiteLift.add: the definite lift is linear, from classIntegral_const_mul
+  / classIntegral_add for its integrands (premises), the jet entries
+  complex and the lifts typed.
+
+What B_μ linearity still needs: the class-integral laws (L3, admitted:
+classIntegral.const_mul has mild premises; classIntegral.add needs
+smoothInvariants and HasFiniteType), the jet entries of the definite kernel
+in ℂ, the typing csNWDefiniteLift.mem (P1, admitted) and the existence of
+the chains (compUpTo, from the typing by recursion). With them,
+tkL2at.divisible_served.of_linear's `additive` and `scalar` premises follow
+from chainBmu.add_of_lifts / smul_of_lifts.
+
+Premises added: none to existing statements (all new helpers). Definitions
+changed: none. STANDINS unchanged (0 in the L2 area).
