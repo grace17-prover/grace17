@@ -313,7 +313,7 @@ proof
   assert.match(message, /named premise inSpace \(x ∈ A\) matches no requirement; requirement 1 is x ∈ A ∧ x ∉ B/u);
 });
 
-test("a step in a bullet whose goal is already closed names the line that closed it", () => {
+test("a step in a bullet whose goal is already closed names the line that closed it and the next goal", () => {
   const message = failure(`module Top100Ergonomics
 import Grace.Cumulus.Nat.PowLemmas
 
@@ -325,10 +325,10 @@ proof
     exact pow.two
   . rfl
 `);
-  assert.match(message, /line 9: no goals remain in this case; line 8 \(simp \[pow\.two\]\) closed it, and the step does not apply to the next goal: pow\.two/u);
-  // A step that does apply to the next goal still closes it, as library
-  // proofs rely on.
-  check(main + `
+  assert.match(message, /line 9: no goals remain in this case; line 8 \(simp \[pow\.two\]\) closed it; the next goal, a = a, belongs to a sibling bullet/u);
+  // Strict focusing: a step that would apply to the next goal is rejected
+  // too, since the bullet's branch is finished.
+  const fallthrough = failure(main + `
 theorem fallthrough (x : Set)
   requires h : x = x
   shows x = x ∧ x = x
@@ -337,4 +337,29 @@ proof
   . exact h
     exact h
 `);
+  assert.match(fallthrough, /no goals remain in this case; line \d+ \(exact h\) closed it/u);
+  // Closing the next goal after leaving the branch is fine.
+  check(main + `
+theorem dedented (x : Set)
+  requires h : x = x
+  shows x = x ∧ x = x
+proof
+  constructor
+  . exact h
+  exact h
+`);
+});
+
+test("a bullet whose branch ends with its goal open is reported at the bullet", () => {
+  const message = failure(main + `
+theorem unfinished (x : Set)
+  requires h : x = x
+  shows (x = x ∧ x = x) ∧ x = x
+proof
+  constructor
+  . constructor
+    exact h
+  . exact h
+`);
+  assert.match(message, /the branch opened at line \d+ \(constructor\) ends with 1 goal unproved; next is x = x/u);
 });
