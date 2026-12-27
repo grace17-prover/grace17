@@ -501,6 +501,7 @@ graph TD
 | GRH.General.Algebra.UfdMultiplicative | 29 | 29 | 0 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 1 | 27 |
 | GRH.General.AlgebraicCount | 27 | 27 | 0 |
+| GRH.General.Analysis.CircleAverage | 21 | 21 | 0 |
 | GRH.General.Analysis.FundamentalDomain | 11 | 0 | 11 |
 | GRH.General.Analysis.HolomorphicIntegral | 10 | 0 | 10 |
 | GRH.General.Analysis.OstrowskiTaussky | 10 | 0 | 10 |
@@ -567,6 +568,7 @@ graph TD
 | GRH.General.Measure.Place | 17 | 0 | 17 |
 | GRH.General.Measure.ProductBorel | 9 | 9 | 0 |
 | GRH.General.Measure.ProductInvariant | 6 | 6 | 0 |
+| GRH.General.Measure.RealFiniteSumIntegral | 14 | 14 | 0 |
 | GRH.General.Measure.SubgroupIntegral | 4 | 0 | 4 |
 | GRH.General.NumberTheory.ArithFrobenius | 36 | 36 | 0 |
 | GRH.General.NumberTheory.ClassPigeonhole | 7 | 7 | 0 |
@@ -907,12 +909,13 @@ graph TD
 | GRH.Weil.Construction.FiniteHeisenberg | 16 | 15 | 1 |
 | GRH.Weil.Construction.Local | 28 | 14 | 14 |
 | GRH.Weil.Construction.ModelLaws | 2 | 0 | 2 |
-| GRH.Weil.Construction2 | 46 | 32 | 14 |
+| GRH.Weil.Construction2 | 46 | 41 | 5 |
 | GRH.Weil.DualPair.Flip | 4 | 0 | 4 |
 | GRH.Weil.DualPair.FourierCoefficient | 4 | 0 | 4 |
 | GRH.Weil.DualPair.Lift | 15 | 7 | 8 |
 | GRH.Weil.DualPair.PairSplitting | 24 | 11 | 13 |
 | GRH.Weil.DualPair.PairSumNegation | 11 | 0 | 11 |
+| GRH.Weil.FinitePartVacuum | 12 | 12 | 0 |
 | GRH.Weil.Fock | 34 | 11 | 23 |
 | GRH.Weil.Fock.RealVacBasic | 6 | 6 | 0 |
 | GRH.Weil.Fock.RealVacBeta | 5 | 5 | 0 |
@@ -929,7 +932,14 @@ graph TD
 | GRH.Weil.Periods.UnfoldingStep | 1 | 0 | 1 |
 | GRH.Weil.Projections | 8 | 2 | 6 |
 | GRH.Weil.QuadCycloWeil | 92 | 91 | 1 |
+| GRH.Weil.RatBeta | 14 | 14 | 0 |
 | GRH.Weil.RealData | 19 | 9 | 10 |
+| GRH.Weil.StdGram | 1 | 1 | 0 |
+| GRH.Weil.ThetaAverage | 40 | 40 | 0 |
+| GRH.Weil.ThetaBound | 8 | 8 | 0 |
+| GRH.Weil.ThetaNonzero | 4 | 4 | 0 |
+| GRH.Weil.ThetaPeriod | 13 | 13 | 0 |
+| GRH.Weil.ThetaSeries | 16 | 16 | 0 |
 | GRH.Weil.ThetaSlot | 7 | 7 | 0 |
 | GRH.Weil.Unramified | 50 | 49 | 1 |
 | GRH.Weil.Unramified.AdelicBeta | 80 | 80 | 0 |
@@ -939,5 +949,5 @@ graph TD
 | GRH.Weil.Unramified.VacuumSetting | 22 | 22 | 0 |
 | GRH.Weil.Unramified.VacuumSplit | 49 | 49 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **23435** | **20388** | **3047** |
+| **total** | **23578** | **20540** | **3038** |
 <!-- /blueprint-status -->
