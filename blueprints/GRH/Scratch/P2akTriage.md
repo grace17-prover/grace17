@@ -149,13 +149,20 @@ Wiring it now would trade one admitted theorem for two (or three), so it was not
   `p2am.rankInner.greenCuspidal_constOne`. `greenTau.skew_constOne` rests on the torus formula alone
   (`p2am.theta.mean_zero`, the vanishing of the mean of conj θ_x over k(x)ˣ for x ≠ 1, is proved: |k(x)| = q^d,
   `p2aj.unitChar.onto` over the over-extension K/k(x), and reindexing by z ↦ wz).
-- Remaining leaves under `rankInner.labelChar`: the torus formula and `p2am.torus.brauer_sum` (the mean over
-  z ∈ k(x)ˣ of conj θ_x(z) β_{θ_y}(y ↦ zy) is [P = S]). Missing for brauer_sum: the characteristic polynomial of
-  multiplication by z on k(x) over k is minpoly(z)^(d/deg z), so β_{θ_y}(z·) = Σ_{i<d} θ_y(z^(q^i)); then
-  `p2aj.thetaChar.frobenius`, orthogonality of θ_x and θ_w on k(x)ˣ (generalize `p2am.theta.mean_zero` from
-  roots of P to any w ∈ k(x)ˣ, with `thetaChar.mul`) and Σ_i [x = y^(q^i)] = [P = S].
+- `p2am.torus.brauer_sum` is proved (orthogonality of θ_x and θ_v on k(x)ˣ: `p2am.theta.pair_zero`,
+  `p2am.theta.pair_one`; conjugates of y among the roots of P: `p2am.orbit.count`; the double sum swapped with
+  `p2ad.sum_swap`) from `p2am.brauer.mulLeft` (admitted): β_η(y ↦ zy) on k(x) is Σ_{i<d} η(z^(q^i)). Its missing
+  step: the characteristic polynomial of y ↦ zy on k(x) is minpoly(z)^(d/deg z) (`endCharpoly.nilpotent_power`
+  applies once matPolyEval of the matrix of y ↦ zy at minpoly(z) is shown to vanish; no lemma links matPolyEval of
+  linearToMatrix(g) with polynomial evaluation of g), then the roots z^(q^i) with multiplicity d/deg z.
+- Remaining leaves under `rankInner.labelChar` and `greenTau.orthonormal`: the torus formula
+  `rankInner.greenCuspidal_mulMu` (Green.g17) and `p2am.brauer.mulLeft`. Under `greenTau.skew_constOne` and
+  `rankInner.labelChar_mul_constOne`: the torus formula alone.
 - `skew.detChar_labelChar` additionally rests on `labelChar.linear` (needs the 1 × 1 values: μ = −1 and
   C_η = −β_η in dimension 1, det and characteristic polynomial of a 1 × 1 matrix).
+- For `labelIdem.orthogonal` the open inputs are now `IsLabel.irreducible_character`, the torus formula and
+  `p2am.brauer.mulLeft`; wiring it through `p2acL.labelIdem.orthogonal_of_irreducible` (LabelIdempotents.g17,
+  after moving labelIdem.orthogonal and its users behind LabelOrthonormal) still trades one admitted theorem for three.
 
 Labels.g17 now has 5 fewer admitted theorems (moved), Green.g17 2 fewer (moved); LabelOrthonormal has one
-admitted theorem (`p2am.torus.brauer_sum`).
+admitted theorem (`p2am.brauer.mulLeft`).
