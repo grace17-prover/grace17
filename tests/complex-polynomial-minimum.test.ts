@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createZfKernel, loadModuleSourceGraph, auditTheoremAxioms } from '../src/index.ts';
-const source = readFileSync('examples/ComplexPolynomialMinimum.g17', 'utf8');
+const source = readFileSync('tests/fixtures/ComplexPolynomialMinimum.g17', 'utf8');
 function load(source: string) {
   const kernel = createZfKernel();
   const modules = loadModuleSourceGraph(kernel, [{file:'Example.g17', source}], ['lib']);

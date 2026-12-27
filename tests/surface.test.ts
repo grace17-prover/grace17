@@ -1962,8 +1962,8 @@ test("CLI foundation selection is explicit and reflected in agent output", () =>
 
 test("loads modules, namespaces, imports, and open declarations deterministically", () => {
   const kernel = createZfgKernel();
-  const core = elaborateModule(kernel, readFileSync(fileURLToPath(new URL("../examples/CoreNat.g17", import.meta.url)), "utf8"));
-  const client = elaborateModule(kernel, readFileSync(fileURLToPath(new URL("../examples/ModuleCompute.g17", import.meta.url)), "utf8"));
+  const core = elaborateModule(kernel, readFileSync(fileURLToPath(new URL("./fixtures/CoreNat.g17", import.meta.url)), "utf8"));
+  const client = elaborateModule(kernel, readFileSync(fileURLToPath(new URL("./fixtures/ModuleCompute.g17", import.meta.url)), "utf8"));
   assert.deepEqual(core.definitions, ["Grace.Core.Nat.Rec.add"]);
   assert.deepEqual(core.theorems, ["Grace.Core.Nat.Rec.add.type", "Grace.Core.Nat.Rec.add.left_unit"]);
   assert.deepEqual(client.definitions, ["Grace.Examples.Compute.Demo.double"]);

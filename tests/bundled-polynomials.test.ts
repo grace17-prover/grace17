@@ -262,7 +262,7 @@ end Closed
 });
 
 test("the example file checks, with ring arithmetic on polynomials and evaluation through the homomorphism laws", () => {
-  const result = check(readFileSync("examples/BundledPolynomials.g17", "utf8"));
+  const result = check(readFileSync("tests/fixtures/BundledPolynomials.g17", "utf8"));
   assert.match(statement(result, "BundledPolynomials.difference_of_squares"), /\(p \+ q\) \* \(p - q\) = p \* p - q \* q$/u);
   assert.match(statement(result, "BundledPolynomials.evaluate_square_plus"), /= vⱼ \* vⱼ \+ a$/u);
 });

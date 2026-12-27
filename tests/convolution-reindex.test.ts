@@ -9,7 +9,7 @@ import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxi
 
 test("zero-extension, reindexing, and convolution commutativity have complete ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/ConvolutionReindex.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/ConvolutionReindex.g17"], ["lib"]);
   const prefixes = ["Grace.Cumulus.Algebra.Ring.SumSupport.", "Grace.Cumulus.Algebra.Ring.PushforwardTransport.", "Grace.Cumulus.Algebra.Polynomial.ConvolutionLaws.", "Grace.Cumulus.Cardinal.Product.swappedPair.", "Grace.Cumulus.Cardinal.Product.productSwap.", "ConvolutionReindex."];
   const names = [...kernel.theorems.keys()].filter(n => prefixes.some(p => n.startsWith(p)));
   assert.ok(names.length >= 24, `expected new theorem boundaries, got ${names.length}`);

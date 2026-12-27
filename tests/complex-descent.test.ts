@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createZfKernel, loadModuleSourceGraph, auditTheoremAxioms} from '../src/index.ts';
-const source = readFileSync('examples/ComplexDescent.g17', 'utf8');
+const source = readFileSync('tests/fixtures/ComplexDescent.g17', 'utf8');
 function load(text: string) {
   const kernel = createZfKernel();
   const modules = loadModuleSourceGraph(kernel, [{file: 'Example.g17', source: text}], ['lib']);

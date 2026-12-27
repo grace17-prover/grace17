@@ -9,7 +9,7 @@ import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxi
 
 test("finite-set interchange and arbitrary-fiber regrouping have complete ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/FiniteRegrouping.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/FiniteRegrouping.g17"], ["lib"]);
   const prefixes = ["Grace.Cumulus.Algebra.Ring.FiniteDoubleSum.", "Grace.Cumulus.Algebra.Ring.Regrouping.", "FiniteRegrouping."];
   const names = [...kernel.theorems.keys()].filter(n => prefixes.some(p => n.startsWith(p)));
   names.push("Grace.Cumulus.Algebra.Ring.SumSupport.finiteRingSum.singleton", "Grace.Cumulus.Algebra.Ring.SumSupport.finiteRingSum.single", "Grace.Cumulus.Cardinal.Finite.Finite.enumeration", "Grace.Cumulus.Cardinal.Product.productMap.apply");

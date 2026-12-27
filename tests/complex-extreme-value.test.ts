@@ -7,8 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createZfKernel, createZfgKernel, loadModuleSourceGraph, auditTheoremAxioms} from '../src/index.ts';
-const sequential = readFileSync('examples/ComplexSequentialContinuity.g17', 'utf8');
-const extreme = readFileSync('examples/ComplexPolynomialExtremeValue.g17', 'utf8');
+const sequential = readFileSync('tests/fixtures/ComplexSequentialContinuity.g17', 'utf8');
+const extreme = readFileSync('tests/fixtures/ComplexPolynomialExtremeValue.g17', 'utf8');
 function load(source: string, choice = false) {
   const kernel = choice ? createZfgKernel() : createZfKernel();
   const modules = loadModuleSourceGraph(kernel, [{file: 'Example.g17', source}], ['lib']);

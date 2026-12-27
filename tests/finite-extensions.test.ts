@@ -27,7 +27,7 @@ function load(body: string) {
 
 test("finite integral generation and finite module towers have hereditary ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/FiniteExtensions.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/FiniteExtensions.g17"], ["lib"]);
   const names = [...kernel.theorems.keys()].filter(name => /^(Grace.Cumulus.Algebra.(SpanProduct|FiniteSpan|IntegralFinite|LinearSpanMap|FiniteModuleTower)\.|FiniteExtensions\.)/.test(name));
   names.push("Grace.Cumulus.Algebra.MonicRelations.IntegralOver.of_square");
   assert.ok(names.length >= 26, `${names.length} boundaries`);

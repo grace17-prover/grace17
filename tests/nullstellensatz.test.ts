@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createZfgKernel, createZfKernel, loadModuleSourceGraph, auditTheoremAxioms } from "../src/index.ts";
 
-const algebra = readFileSync("examples/FiniteModuleIntegrality.g17", "utf8");
-const nullstellensatz = readFileSync("examples/Nullstellensatz.g17", "utf8");
+const algebra = readFileSync("tests/fixtures/FiniteModuleIntegrality.g17", "utf8");
+const nullstellensatz = readFileSync("tests/fixtures/Nullstellensatz.g17", "utf8");
 function load(source: string, choice = false) {
   const kernel = choice ? createZfgKernel() : createZfKernel();
   const modules = loadModuleSourceGraph(kernel, [{ file: "Application.g17", source }], ["lib"]);

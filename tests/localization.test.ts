@@ -25,7 +25,7 @@ function load(body: string) {
 
 test("localization, common denominators and principal localization have complete ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/Localization.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/Localization.g17"], ["lib"]);
   const names = [...kernel.theorems.keys()].filter(name => /^(Grace.Cumulus.Algebra.(Localization|ClearDenominators|Field.Localization|Field.PrincipalLocalization)\.|Localization\.)/.test(name));
   names.push("Grace.Cumulus.Algebra.Field.Construction.IsField.no_zero_divisors", "Grace.Cumulus.Algebra.Field.Construction.IsField.integral_domain");
   assert.ok(names.length >= 31, `${names.length} boundaries`);

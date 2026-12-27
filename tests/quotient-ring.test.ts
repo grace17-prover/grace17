@@ -31,7 +31,7 @@ test("quotient operations, rings, and the domain characterization have complete 
 
 test("Zorn gives a domain quotient above any proper ideal, with explicit ordinary AC", () => {
   const kernel = createSetTheoryKernel({ profile: "ZFC" });
-  loadModuleGraph(kernel, ["examples/ZornApplications.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/ZornApplications.g17"], ["lib"]);
   const audit = auditTheoremAxioms(kernel, "ZornApplications.exists_domain_quotient");
   assert.equal(audit.complete, true);
   assert.deepEqual(audit.hereditary.filter(a => /choice/i.test(a)), ["set.choice"]);

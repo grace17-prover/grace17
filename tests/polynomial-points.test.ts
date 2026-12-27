@@ -15,7 +15,7 @@ ${source}` }], ["lib"]), pattern);
 
 test("point ideals, residue rings, and generic maximal kernels have complete ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/PolynomialPoints.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/PolynomialPoints.g17"], ["lib"]);
   const names = [...kernel.theorems.keys()].filter(n => /^(Grace.Cumulus.Algebra.Field.Homomorphism\.|Grace.Cumulus.Algebra.Polynomial.PointIdeal\.|PolynomialPoints\.)/.test(n));
   assert.ok(names.length >= 19, `expected every new boundary, got ${names.length}`);
   for (const name of names) {

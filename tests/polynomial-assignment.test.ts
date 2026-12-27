@@ -15,7 +15,7 @@ ${source}` }], ["lib"]), pattern);
 
 test("finite products, arbitrary assignments, and common-zero certificates have complete ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/PolynomialAssignments.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/PolynomialAssignments.g17"], ["lib"]);
   const names = [...kernel.theorems.keys()].filter(n => /^(Grace.Cumulus.Algebra.Ring.FiniteProduct\.|Grace.Cumulus.Algebra.Polynomial.Assignment\.|PolynomialAssignments\.)/.test(n));
   assert.ok(names.length >= 57, `expected all new boundaries, got ${names.length}`);
   for (const name of names) {

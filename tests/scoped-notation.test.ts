@@ -71,7 +71,7 @@ test("completed and cached workbench goals show the same scoped structures", () 
 });
 
 test("rewritten polynomial point examples use scoped maximal-ideal statements", () => {
-  load(readFileSync("examples/PolynomialPoints.g17","utf8"));
+  load(readFileSync("tests/fixtures/PolynomialPoints.g17","utf8"));
 });
 
 test("goal rendering does not choose between indistinguishable structure aliases", async () => {

@@ -9,7 +9,7 @@ import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxi
 
 test("coefficient embedding, origin evaluation, and its quotient have complete ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/PolynomialOrigin.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/PolynomialOrigin.g17"], ["lib"]);
   const prefixes = ["Grace.Cumulus.Algebra.Polynomial.Constants.",
     "Grace.Cumulus.Algebra.Polynomial.Origin.", "PolynomialOrigin."];
   const names = [...kernel.theorems.keys()].filter(n => prefixes.some(p => n.startsWith(p)));

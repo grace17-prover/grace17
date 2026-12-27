@@ -9,7 +9,7 @@ import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxi
 
 test("single-index maps and canonical finite sums have complete Choice-free audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/FiniteSetSums.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/FiniteSetSums.g17"], ["lib"]);
   const prefixes = ["Grace.Cumulus.Algebra.CoefficientSingle.", "Grace.Cumulus.Algebra.Ring.IndexedSum.", "Grace.Cumulus.Algebra.Ring.FiniteSetSum.", "FiniteSetSums."];
   const names = [...kernel.theorems.keys()].filter(n => prefixes.some(p => n.startsWith(p)));
   assert.ok(names.length >= 48, `expected the new proofs, got ${names.length}`);

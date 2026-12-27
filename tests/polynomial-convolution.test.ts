@@ -9,7 +9,7 @@ import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxi
 
 test("finite convolution, grouped-sum linearity, and ideal absorption have complete ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/PolynomialConvolution.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/PolynomialConvolution.g17"], ["lib"]);
   const prefixes = ["Grace.Cumulus.Cardinal.FiniteImage.", "Grace.Cumulus.Algebra.Ring.Pushforward.", "Grace.Cumulus.Algebra.Polynomial.Convolution.", "Grace.Cumulus.Algebra.Polynomial.IdealSupport.", "PolynomialConvolution."];
   const names = [...kernel.theorems.keys()].filter(n => prefixes.some(p => n.startsWith(p)));
   assert.ok(names.length >= 41, `expected all new theorem boundaries, got ${names.length}`);

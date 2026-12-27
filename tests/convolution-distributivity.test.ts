@@ -9,7 +9,7 @@ import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxi
 
 test("grouped-map composition and both convolution distributive laws have complete ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/ConvolutionDistributivity.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/ConvolutionDistributivity.g17"], ["lib"]);
   const prefixes = ["Grace.Cumulus.Algebra.Ring.PushforwardComposition.", "Grace.Cumulus.Algebra.Polynomial.ConvolutionBounds.", "Grace.Cumulus.Algebra.Polynomial.Distributivity.", "ConvolutionDistributivity."];
   const names = [...kernel.theorems.keys()].filter(n => prefixes.some(p => n.startsWith(p)));
   names.push("Grace.Cumulus.Algebra.CoefficientSingle.singleValue.zero", "Grace.Cumulus.Algebra.CoefficientSingle.singleValue.iterated", "Grace.Cumulus.Algebra.Ring.SumSupport.finiteRingSum.select");

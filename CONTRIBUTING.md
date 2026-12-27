@@ -59,7 +59,7 @@ together. The [docs index](docs/README.md) lists everything else.
 | `src/` | Kernel, elaborator, tactics, proof machine, Workbench backend |
 | `lib/Grace/Cumulus/` | The mathematics library |
 | `lib/Grace/Core/`, `lib/Grace/Bootstrap/` | Computation bootstrap and ZF foundation layer |
-| `examples/` | Small checked files, one per subject |
+| `examples/` | Small checked files, one per subject, each published on the website |
 | `checkers/` | Independent Python, OCaml, and Rust checkers |
 | `conformance/` | Language-neutral accept and reject vectors for every proof rule |
 | `workbench/` | Browser proof assistant |
@@ -113,7 +113,10 @@ write, and add it to the line of a file you substantially extend:
 `Authors:` line is present.
 
 **Examples.** If you add a subject, add a short starter file in `examples/`
-that shows how to use it. These are the first thing new users read.
+that shows how to use it, and link it from the subject's line under Worked
+examples in `docs/cumulus.md`. These are the first thing new users read, and
+each gets a page on the website; `npm run check:examples` checks them all.
+A file that only a test reads belongs in `tests/fixtures/` instead.
 
 **Top 100.** If your work completes or extends an entry in the
 [Top 100 catalogue](docs/top-100.md), update `docs/top-100.json` and run

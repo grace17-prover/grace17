@@ -24,7 +24,7 @@ test("colon ideals, maximal implies prime, and the zero-ideal characterization a
 
 test("prime-ideal existence and extension inherit ordinary Choice through Zorn", () => {
   const kernel = createSetTheoryKernel({ profile: "ZFC" });
-  loadModuleGraph(kernel, ["examples/ZornApplications.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/ZornApplications.g17"], ["lib"]);
   for (const name of ["Grace.Cumulus.Algebra.Ring.MaximalIdeal.ProperIdeal.extends_prime",
     "Grace.Cumulus.Algebra.Ring.MaximalIdeal.PrimeIdeal.exists", "ZornApplications.extend_to_prime"]) {
     const audit = auditTheoremAxioms(kernel, name);

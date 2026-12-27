@@ -24,14 +24,14 @@ notation ring Q := P ⧸ J
 const end="end Rings\nend Contracts\n";
 
 test("field embeddings, polynomial uniqueness, residue reconstruction and criterion are checked in ZF",()=>{
- const k=createZfKernel();loadModuleGraph(k,["examples/PolynomialUniversal.g17"],["lib"]);
+ const k=createZfKernel();loadModuleGraph(k,["tests/fixtures/PolynomialUniversal.g17"],["lib"]);
  const names=[...k.theorems.keys()].filter(n=>/^(Grace.Cumulus.Algebra.(Ring.Equalizer|Field.Embedding|Polynomial.(Universal|Residue|ResidueCriterion))\.|PolynomialUniversal\.)/.test(n));
  assert.ok(names.length>=23,`${names.length} boundaries`);
  for(const name of names){const audit=auditTheoremAxioms(k,name);assert.equal(audit.complete,true,name);assert.deepEqual(audit.hereditary.filter(a=>/choice|sorry/i.test(a)),[],name);}
 });
 
 test("conditional Nullstellensatz reduction records Choice only for maximal ideal existence",()=>{
- const k=createSetTheoryKernel({profile:"ZFC"});loadModuleGraph(k,["examples/NullstellensatzReduction.g17"],["lib"]);
+ const k=createSetTheoryKernel({profile:"ZFC"});loadModuleGraph(k,["tests/fixtures/NullstellensatzReduction.g17"],["lib"]);
  const prefix="Grace.Cumulus.Algebra.Polynomial.NullstellensatzReduction.";
  for(const name of ["polynomialIdeal.common_zero_of_residue_surjectivity","polynomialIdeal.unit_iff_no_common_zero_of_residue_surjectivity","polynomialIdeal.unit_iff_no_common_zero_of_field_algebra_rigidity"]){
   const audit=auditTheoremAxioms(k,prefix+name);assert.equal(audit.complete,true);assert.deepEqual(audit.hereditary.filter(a=>/choice|sorry/i.test(a)),["set.choice"]);

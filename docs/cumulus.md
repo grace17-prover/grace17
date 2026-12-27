@@ -69,8 +69,33 @@ failure and skipped module at the end (add `--quiet` to print only those
 and the summary), with exit status 1 when anything
 failed. The command line and the Workbench find the library under `lib/` without a flag. The files in `examples/` are
 clients of the library: short, runnable developments that show a subject's
-public interface in use. How files, imports, namespaces, and sections fit
+public interface in use; [Worked examples](#worked-examples) lists them. How files, imports, namespaces, and sections fit
 together is described in [modules, namespaces, and sections](modules.md).
+
+## Worked examples
+
+Each file in `examples/` is a short client of the library: it imports a subject the
+way your own file would and uses its main theorems. Every one is checked by
+`npm run check:examples` and has its own page on the website, with a button
+that opens it in the Workbench.
+
+- **Sets, ordinals, and choice:** [HartogsStarter](../examples/HartogsStarter.g17) (Hartogs' theorem in ZF); [ZornStarter](../examples/ZornStarter.g17) (Zorn's lemma, maximal chains).
+- **Natural numbers and number theory:** [ParityStarter](../examples/ParityStarter.g17) (parity); [LeastNaturalStarter](../examples/LeastNaturalStarter.g17) (least-number selection); [ArithmeticSeriesStarter](../examples/ArithmeticSeriesStarter.g17) (arithmetic series); [DivisionStarter](../examples/DivisionStarter.g17) (executable division); [GCDStarter](../examples/GCDStarter.g17) (a Euclidean certificate); [ExtendedGCDStarter](../examples/ExtendedGCDStarter.g17) (Bézout coefficients by computation); [CoprimeStarter](../examples/CoprimeStarter.g17) (coprime cancellation, modular inverses); [FactorizationStarter](../examples/FactorizationStarter.g17) (unique factorization); [ChineseRemainderStarter](../examples/ChineseRemainderStarter.g17) (the Chinese remainder theorem); [Erdos397Starter](../examples/Erdos397Starter.g17) (Erdős problem 397); [ClassicalResultsStarter](../examples/ClassicalResultsStarter.g17) (induction, √2, the mean inequality, digit sums).
+- **Integers and rationals:** [IntegerRingStarter](../examples/IntegerRingStarter.g17) (integer ring arithmetic); [IntegerGCDStarter](../examples/IntegerGCDStarter.g17) (divisibility, GCD and Bézout over ℤ); [BezoutStarter](../examples/BezoutStarter.g17) (signed Bézout identities); [RationalComputeStarter](../examples/RationalComputeStarter.g17) (executable rationals).
+- **Real analysis:** [CumulusStarter](../examples/CumulusStarter.g17) (finite sums, geometric and telescoping series, integrals).
+- **Algebra:** [QuotientRingStarter](../examples/QuotientRingStarter.g17) (quotient rings and domains); [QuotientFieldStarter](../examples/QuotientFieldStarter.g17) (quotient fields); [PrimeIdealStarter](../examples/PrimeIdealStarter.g17) (prime and maximal ideals); [FirstIsomorphismStarter](../examples/FirstIsomorphismStarter.g17) (the first isomorphism theorem); [ImageRingStarter](../examples/ImageRingStarter.g17) (images and isomorphisms); [IdealCorrespondenceStarter](../examples/IdealCorrespondenceStarter.g17) (the ideal correspondence); [PrimeCorrespondenceStarter](../examples/PrimeCorrespondenceStarter.g17) (prime ideals under surjections); [PolynomialStarter](../examples/PolynomialStarter.g17) (monomials and coefficients).
+- **Linear algebra:** [LinearAlgebraStarter](../examples/LinearAlgebraStarter.g17) (dot products and matrices); [CauchySchwarzStarter](../examples/CauchySchwarzStarter.g17) (Cauchy–Schwarz); [ProjectionStarter](../examples/ProjectionStarter.g17) (orthogonal projection); [OrthogonalizationStarter](../examples/OrthogonalizationStarter.g17) (Gram–Schmidt steps).
+- **Geometry:** [GeometryStarter](../examples/GeometryStarter.g17) (base angles, Thales, midsegments, medians); [EuclideanDistance](../examples/EuclideanDistance.g17) (the triangle inequality, the law of cosines); [PythagorasStarter](../examples/PythagorasStarter.g17) (the Pythagorean theorem).
+- **Graph theory:** [GraphTheoryStarter](../examples/GraphTheoryStarter.g17) (simple graphs); [GraphCountingStarter](../examples/GraphCountingStarter.g17) (the handshaking lemma); [ConnectivityStarter](../examples/ConnectivityStarter.g17) (connected components); [KonigsbergStarter](../examples/KonigsbergStarter.g17) (the bridges of Königsberg); [MultigraphStarter](../examples/MultigraphStarter.g17) (multigraphs and Euler trails).
+
+The language itself is toured in [Introduction.g17](../examples/Introduction.g17),
+[Sets.g17](../examples/Sets.g17), [Arithmetic.g17](../examples/Arithmetic.g17),
+[Definitions.g17](../examples/Definitions.g17), [Compute.g17](../examples/Compute.g17),
+[Unicode.g17](../examples/Unicode.g17), [Hierarchy.g17](../examples/Hierarchy.g17),
+[TheoremSections.g17](../examples/TheoremSections.g17),
+[ScopedRingNotation.g17](../examples/ScopedRingNotation.g17),
+[BundledRings.g17](../examples/BundledRings.g17), and
+[DoubleSums.g17](../examples/DoubleSums.g17).
 
 ## Organization
 

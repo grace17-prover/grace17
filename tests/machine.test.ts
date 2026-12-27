@@ -126,8 +126,8 @@ test("numeric machine covers every theorem in the set-theory surface suite", () 
 
 test("qualified module theorems compile into a shared authenticated tape", () => {
   const kernel = createZfgKernel();
-  const core = readFileSync(fileURLToPath(new URL("../examples/CoreNat.g17", import.meta.url)), "utf8");
-  const client = readFileSync(fileURLToPath(new URL("../examples/ModuleCompute.g17", import.meta.url)), "utf8");
+  const core = readFileSync(fileURLToPath(new URL("./fixtures/CoreNat.g17", import.meta.url)), "utf8");
+  const client = readFileSync(fileURLToPath(new URL("./fixtures/ModuleCompute.g17", import.meta.url)), "utf8");
   const theoremNames = [...elaborateModule(kernel, core).theorems, ...elaborateModule(kernel, client).theorems];
   const program = compileProofModule(theoremNames.map(name => exportTheorem(kernel, name)));
   // Refined-result definitions also contribute their checked .type laws.

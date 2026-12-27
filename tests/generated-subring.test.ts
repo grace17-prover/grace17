@@ -9,7 +9,7 @@ import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxi
 
 test("generated subrings and their scoped examples have complete ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel,["examples/GeneratedSubrings.g17"],["lib"]);
+  loadModuleGraph(kernel,["tests/fixtures/GeneratedSubrings.g17"],["lib"]);
   const names=[...kernel.theorems.keys()].filter(n=> /^(Grace.Cumulus.Algebra.Ring.GeneratedSubring\.|GeneratedSubrings\.)/.test(n));
   assert.ok(names.length>=11);
   for(const name of names) {

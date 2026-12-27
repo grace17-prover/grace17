@@ -8,11 +8,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxioms } from "../src/index.ts";
 
-const source = readFileSync("examples/PolynomialLocalization.g17", "utf8");
+const source = readFileSync("tests/fixtures/PolynomialLocalization.g17", "utf8");
 
 test("evaluation and localization obstruction proofs have complete hereditary ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/PolynomialLocalization.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/PolynomialLocalization.g17"], ["lib"]);
   const names = [...kernel.theorems.keys()].filter(name =>
     /Grace.Cumulus.Algebra.(Field.(Powers|LocalizationObstruction)|Polynomial.LocalizationObstruction)\./.test(name)
     || name.endsWith("polynomialCoordinateDifference.nonzero")

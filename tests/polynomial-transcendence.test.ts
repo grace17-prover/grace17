@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createZfKernel, loadModuleSourceGraph, auditTheoremAxioms, formulaEquals, compileProofModule, exportTheoremForMachine, verifyProofMachine } from "../src/index.ts";
 import { checkWorkbenchFiles } from "../src/workbench.ts";
-const source = readFileSync("examples/PolynomialTranscendence.g17", "utf8");
+const source = readFileSync("tests/fixtures/PolynomialTranscendence.g17", "utf8");
 function load(text: string) {
   const kernel = createZfKernel();
   loadModuleSourceGraph(kernel, [{ file: "PolynomialTranscendence.g17", source: text }], ["lib"]);

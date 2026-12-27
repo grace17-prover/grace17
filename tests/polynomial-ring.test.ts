@@ -10,7 +10,7 @@ import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxi
 
 test("polynomial ring construction, induction, and worked ring proofs have complete ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/PolynomialRing.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/PolynomialRing.g17"], ["lib"]);
   const prefixes = [
     "Grace.Cumulus.Algebra.CoefficientInduction.",
     "Grace.Cumulus.Algebra.Polynomial.Unit.",
@@ -96,7 +96,7 @@ ${evidence ? "  have localRing := unpack with presentation\n" : ""}  ring
 });
 
 test("ring with the polynomial instance rejects a false identity", () => {
-  const source = readFileSync("examples/PolynomialRing.g17", "utf8").replace(
+  const source = readFileSync("tests/fixtures/PolynomialRing.g17", "utf8").replace(
     "p * p + p * q + p * q + q * q", "p * p + q * q");
   assert.throws(() => loadModuleSourceGraph(createZfKernel(), [
     { file: "PolynomialRing.g17", source },
