@@ -112,3 +112,31 @@ four.
 `quotMean.const` (QuotientMeasure) can only be derived from
 `haarMeasureNormalized.haar`, which asks for a Hausdorff quotient; the
 setting `CompactQuotient` does not ask B₀ to be closed.
+
+## Pass l3at (branch grant/grh-cloud-audit-l3at)
+
+- Admitted L3 entries on the New.grh path: 4 listed in AUDIT.md at the
+  start, of which GaloisRep.Hilbert90.exists_fixed_orthonormal_frame is
+  stale (closed in l3ar, now GRH.GaloisRep.Hilbert90Frame; audit
+  complete, no sorry), so 3 real: prod_pos, finite_classes,
+  weil_convergence. End: the same 3 (none added, none closed).
+- dyadicDiag.inv_mem (MinkowskiSecond) is proved (the l3as draft, through
+  realPow; Scratch/tkL3asDyadicProof.md removed).
+- Proved leaves on the Mahler route to finite_classes (all audited without
+  sorry): adeleBallInt.compact (box of discs times Ô, via
+  tkL3aj.restrictedBox.compact_off; the source's
+  isCompact_closedBall_prod_integral used by mahler_criterion),
+  normSqSum.isometry, eq_zero_of_norm_Φ (from phiAbsProduct.one_le).
+- Other L3 leaves proved: matDet.star (AdelicModulus),
+  principalMinor.eq_det and principalMinor.from_blocks
+  (DiscreteSeries/Basic), hermForm.symm (Witt/FrameAction).
+- What still blocks finite_classes on the Mahler route: firstMinimum.spec
+  (positivity of λ needs discreteness of the lattice),
+  hermForm.eq_zero_of_short and vecAtPoint.basic (bounded denominators of
+  finite adeles: N·a ∈ Ô), latticeBall.exists_short_basis (transference),
+  exists_compact_of_bounded_frame, MahlerForms (5).
+- cmIdeleAbs.det_laws needs the product formula (ideleAbs.of_field,
+  admitted in AdelicModulus, from finIdeleAbs.principal).
+- algHeckeChars.mul needs z^{a+b} = z^a z^b for integer exponents (no
+  lemma yet) and openness of a subgroup containing an open subgroup in the
+  units topology of the finite ideles.
