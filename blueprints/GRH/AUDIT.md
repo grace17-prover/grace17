@@ -85,12 +85,12 @@ Generated from the New.grh audit of the blueprint status commit; 42 entries.
 
 ## GRH.Shimura
 
-- sorry.GRH.Shimura.NeatLevel.classAut.eq_bot.2751.1
+- sorry.GRH.Shimura.NeatLevel.IsSignedFrameFor.eq_one_of_congr_large_norm.3464.1
 
 ## GRH.Weil
 
 - sorry.GRH.Weil.Construction2.l4ae.theta.hasSum.838.1
-- sorry.GRH.Weil.Construction2.l4ae.theta.series_functional.1296.1
-- sorry.GRH.Weil.Construction2.l4ae.theta.series_nonzero.1307.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.series_functional.1299.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.series_nonzero.1310.1
 - sorry.GRH.Weil.QuadCycloWeil.l4ae.quadCycloField.rel_different.5455.1
-- sorry.GRH.Weil.Unramified.vacuumFn.vacuum.227.1
+- sorry.GRH.Weil.Unramified.vacuumFn.vacuum.221.1
