@@ -1,6 +1,6 @@
 # Admitted theorems New.grh rests on
 
-Generated from the New.grh audit of the blueprint status commit; 42 entries.
+Generated from the New.grh audit of the blueprint status commit; 39 entries.
 
 ## GRH.Adelic
 
@@ -20,13 +20,8 @@ Generated from the New.grh audit of the blueprint status commit; 42 entries.
 - sorry.GRH.GLn.Branching.branchingMatrix.exists.2972.1
 - sorry.GRH.GLn.SchurModule.l4ab.semi.top_standard.4143.1
 
-## GRH.GaloisRep
-
-- sorry.GRH.GaloisRep.Hilbert90.exists_fixed_orthonormal_frame.2222.1
-
 ## GRH.LocalGL
 
-- sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists.2733.1
 - sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.680.1
 - sorry.GRH.LocalGL.Labels.labelIdem.orthogonal.691.2
 
@@ -45,8 +40,8 @@ Generated from the New.grh audit of the blueprint status commit; 42 entries.
 
 ## GRH.Proof.Curve
 
-- sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.generator.543.1
-- sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.vacuum.532.1
+- sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.generator.760.1
+- sorry.GRH.Proof.Curve.ConjugateGenerator.JetConjugateBound.vacuum.749.1
 
 ## GRH.Proof.Endgame
 
@@ -83,14 +78,10 @@ Generated from the New.grh audit of the blueprint status commit; 42 entries.
 - sorry.GRH.Proof.Trace.GoodIdempotent.dataE0.eq_e0Of.425.1
 - sorry.GRH.Proof.Trace.GoodIdempotent.p1ae.rowForms.finite_levelSpace.7633.1
 
-## GRH.Shimura
-
-- sorry.GRH.Shimura.NeatLevel.IsSignedFrameFor.eq_one_of_congr_large_norm.3464.1
-
 ## GRH.Weil
 
-- sorry.GRH.Weil.Construction2.l4ae.theta.hasSum.838.1
-- sorry.GRH.Weil.Construction2.l4ae.theta.series_functional.1299.1
-- sorry.GRH.Weil.Construction2.l4ae.theta.series_nonzero.1310.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.hasSum.831.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.series_functional.1292.1
+- sorry.GRH.Weil.Construction2.l4ae.theta.series_nonzero.1303.1
 - sorry.GRH.Weil.QuadCycloWeil.l4ae.quadCycloField.rel_different.5455.1
 - sorry.GRH.Weil.Unramified.vacuumFn.vacuum.221.1
