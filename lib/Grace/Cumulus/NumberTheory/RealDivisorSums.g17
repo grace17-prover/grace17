@@ -1,0 +1,487 @@
+-- Real divisor sums Σ_{d ∣ n} u(d), as partial sums of u masked by the
+-- divisors, and their factorisation at a prime for a completely multiplicative u
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.NumberTheory.RealDivisorSums
+import PrimePowerPart
+import Real.PartialSumBounds
+import CoprimeCancel
+
+section RealDivisorSums
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- The indicator of a set, and a real sequence masked by it.
+defunique setIndicator (S d : Set) (w ∈ ℝ) :=
+  (d ∈ S → w = R[1]) ∧ (¬(d ∈ S) → w = R[0])
+proof
+  by_cases inside : d ∈ S
+  . have one : R[1] ∈ ℝ by typecheck
+    witness R[1]
+    refine ⟨one, ?_, ?_⟩
+    . intro yes
+      rfl
+    . intro no
+      exfalso
+      exact no with inside
+  . have zero : R[0] ∈ ℝ by typecheck
+    witness R[0]
+    refine ⟨zero, ?_, ?_⟩
+    . intro yes
+      exfalso
+      exact inside with yes
+    . intro no
+      rfl
+uniqueness
+  intros w wMember wValue v vMember vValue
+  obtain ⟨wIn, wOut⟩ := wValue
+  obtain ⟨vIn, vOut⟩ := vValue
+  by_cases inside : d ∈ S
+  . rw [(wIn with inside), (vIn with inside)]
+  . rw [(wOut with inside), (vOut with inside)]
+
+defgraph maskedTerms (S u : Set) (d ∈ ℕ) : ℝ := R[setIndicator(S, d) * u(d)]
+requires sequence : RealSequence(u)
+proof
+  have dNat := nat.omega.backward with member
+  obtain ⟨indicator, _⟩ := setIndicator.selected at S, d
+  have value := RealSequence.value at u, d with sequence
+  typecheck
+
+theorem maskedTerms.sequence (S u : Set)
+  requires sequence : RealSequence(u)
+  shows RealSequence(maskedTerms(S, u))
+proof
+  unfold RealSequence
+  exact maskedTerms.function with sequence
+
+theorem maskedTerms.inside (S u : Set) (d : Nat)
+  requires sequence : RealSequence(u)
+  requires inside : d ∈ S
+  shows maskedTerms(S, u)(d) = u(d)
+proof
+  have member : d ∈ ℕ := nat.omega.forward at d with *
+  obtain ⟨_, yes, _⟩ := setIndicator.selected at S, d
+  have value := RealSequence.value with sequence
+  rw [(maskedTerms.value with sequence, member), (yes with inside)]
+  ring
+
+theorem maskedTerms.outside (S u : Set) (d : Nat)
+  requires sequence : RealSequence(u)
+  requires outside : ¬(d ∈ S)
+  shows maskedTerms(S, u)(d) = R[0]
+proof
+  have member : d ∈ ℕ := nat.omega.forward at d with *
+  obtain ⟨_, _, no⟩ := setIndicator.selected at S, d
+  have value := RealSequence.value with sequence
+  rw [(maskedTerms.value with sequence, member), (no with outside)]
+  ring
+
+-- Masks that agree below L give the same partial sum.
+theorem maskedTerms.congr (S T u : Set) (L : Nat)
+  requires sequence : RealSequence(u)
+  requires agree : ∀ d ∈ ℕ, d < L → (d ∈ S ↔ d ∈ T)
+  shows realPartialSum(maskedTerms(S, u), L) =
+    realPartialSum(maskedTerms(T, u), L)
+proof
+  have maskedS := maskedTerms.sequence at S, u with sequence
+  have maskedT := maskedTerms.sequence at T, u with sequence
+  apply realPartialSum.eq_prefix with maskedS, maskedT
+  intros d dMember below
+  have dNat := nat.omega.backward with dMember
+  have same := agree with d, dMember, below
+  by_cases inside : d ∈ S
+  . have insideT := same.forward with inside
+    rw [(maskedTerms.inside with sequence, inside),
+      (maskedTerms.inside with sequence, insideT)]
+  . have outsideT : ¬(d ∈ T)
+      intro insideT
+      exact inside with (same.backward with insideT)
+    rw [(maskedTerms.outside with sequence, inside),
+      (maskedTerms.outside with sequence, outsideT)]
+
+-- A mask that splits into two disjoint masks splits the sum.
+theorem maskedTerms.split (S E F u : Set) (L : Nat)
+  requires sequence : RealSequence(u)
+  shows (∀ d ∈ ℕ, d < L → ((d ∈ S ↔ d ∈ E ∨ d ∈ F) ∧ ¬(d ∈ E ∧ d ∈ F))) →
+    realPartialSum(maskedTerms(S, u), L) =
+      R[realPartialSum(maskedTerms(E, u), L) +
+        realPartialSum(maskedTerms(F, u), L)]
+proof
+  have maskedS := maskedTerms.sequence at S, u with sequence
+  have maskedE := maskedTerms.sequence at E, u with sequence
+  have maskedF := maskedTerms.sequence at F, u with sequence
+  induction L
+  | zero =>
+    intro cover
+    rw [realPartialSum.zero, realPartialSum.zero, realPartialSum.zero]
+    ring
+  | succ(m) using ih =>
+    intro cover
+    have earlier : ∀ d ∈ ℕ, d < m → ((d ∈ S ↔ d ∈ E ∨ d ∈ F) ∧
+        ¬(d ∈ E ∧ d ∈ F))
+      intros d dMember below
+      have wider : d < succ(m) by arith
+      exact cover with d, dMember, wider
+    have previous := ih with earlier
+    have mMember : m ∈ ℕ := nat.omega.forward at m with *
+    have last : m < succ(m) by arith
+    obtain ⟨same, disjoint⟩ := cover with m, mMember, last
+    have sumS := realPartialSum.real at maskedTerms(S, u), m with maskedS
+    have sumE := realPartialSum.real at maskedTerms(E, u), m with maskedE
+    have sumF := realPartialSum.real at maskedTerms(F, u), m with maskedF
+    have value := RealSequence.value at u, m with sequence
+    have step : maskedTerms(S, u)(m) =
+        R[maskedTerms(E, u)(m) + maskedTerms(F, u)(m)]
+      by_cases inE : m ∈ E
+      . have notF : ¬(m ∈ F)
+          intro inF
+          exact disjoint with ⟨inE, inF⟩
+        have either : m ∈ E ∨ m ∈ F
+          left
+          exact inE
+        have inS := same.backward with either
+        rw [(maskedTerms.inside with sequence, inS),
+          (maskedTerms.inside with sequence, inE),
+          (maskedTerms.outside with sequence, notF)]
+        ring
+      . by_cases inF : m ∈ F
+        . have either : m ∈ E ∨ m ∈ F
+            right
+            exact inF
+          have inS := same.backward with either
+          rw [(maskedTerms.inside with sequence, inS),
+            (maskedTerms.outside with sequence, inE),
+            (maskedTerms.inside with sequence, inF)]
+          ring
+        . have notS : ¬(m ∈ S)
+            intro inS
+            have either := same.forward with inS
+            cases either with left | right
+            . exact inE with left
+            . exact inF with right
+          rw [(maskedTerms.outside with sequence, notS),
+            (maskedTerms.outside with sequence, inE),
+            (maskedTerms.outside with sequence, inF)]
+          ring
+    rw [realPartialSum.succ, realPartialSum.succ, realPartialSum.succ,
+      previous, step]
+    ring
+
+-- A mask empty from L on adds nothing past L.
+theorem maskedTerms.range (S u : Set) (L k : Nat)
+  requires sequence : RealSequence(u)
+  requires beyond : ∀ d ∈ ℕ, L ≤ d → ¬(d ∈ S)
+  shows realPartialSum(maskedTerms(S, u), L + k) =
+    realPartialSum(maskedTerms(S, u), L)
+proof
+  induction k
+  | zero =>
+    have same : L + 0 = L by arith
+    rw same
+  | succ(m) using ih =>
+    have mNat : Nat(m) by typecheck
+    have shape : add(L, succ(m)) = succ(add(L, m)) by arith
+    have position : add(L, m) ∈ ℕ by typecheck
+    have later : L ≤ add(L, m) by arith
+    have outside := beyond with add(L, m), position, later
+    rw [shape, realPartialSum.succ, ih,
+      (maskedTerms.outside with sequence, outside)]
+    have masked := maskedTerms.sequence at S, u with sequence
+    have sum := realPartialSum.real at maskedTerms(S, u), L with masked
+    ring
+
+-- The divisors of x prime to p, and those divisible by p.
+def coprimeDivisorSet (x p : Nat) : Set := { d ∈ ℕ | d ∣ x ∧ ¬(p ∣ d) }
+def multipleDivisorSet (x p : Nat) : Set := { d ∈ ℕ | d ∣ x ∧ p ∣ d }
+
+-- Σ_{d ∣ x} u(d), over d ≤ x.
+def divisorSumReal (u : Set, x : Nat) : Set :=
+  realPartialSum(maskedTerms(divisorSet(x), u), succ(x))
+
+-- Σ_{d ∣ px} u(d) = Σ_{d ∣ px, p ∤ d} u(d) + u(p) Σ_{d ∣ x} u(d).
+theorem divisorSumReal.prime_step (u : Set) (p x : Nat)
+  requires sequence : RealSequence(u)
+  requires multiplicative : ∀ a ∈ ℕ, ∀ b ∈ ℕ, (u(a * b):R) = R[u(a) * u(b)]
+  requires prime : Prime(p)
+  requires positive : 1 ≤ x
+  shows divisorSumReal(u, p * x) =
+    R[realPartialSum(maskedTerms(coprimeDivisorSet(p * x, p), u),
+      succ(p * x)) + u(p) * divisorSumReal(u, x)]
+proof
+  obtain ⟨oneBelow, _⟩ := prime
+  have two := Less.of_membership with oneBelow
+  have pPositive : 1 ≤ p by arith
+  have pNonzero : p ≠ (0:N) by arith
+  obtain ⟨q, qNat, pShape⟩ := LessEqual.exists_add with pPositive
+  have productPositive : 1 ≤ p * x
+    have scaled := LessEqual.mul_left at 1, x, p with positive
+    arith
+  have total : add(succ(p * x), q) = mul(p, succ(x))
+    rw pShape
+    arith
+  have beyondD := divisorSet.beyond with productPositive
+  have maskedD := maskedTerms.sequence at divisorSet(p * x), u with sequence
+  have maskedE := maskedTerms.sequence at coprimeDivisorSet(p * x, p), u with
+    sequence
+  have maskedF := maskedTerms.sequence at multipleDivisorSet(p * x, p), u
+    with sequence
+  have maskedX := maskedTerms.sequence at divisorSet(x), u with sequence
+  -- Extend the range to p (x + 1).
+  have extendD := maskedTerms.range at divisorSet(p * x), u, succ(p * x), q
+    with sequence, beyondD
+  have beyondE : ∀ d ∈ ℕ, succ(p * x) ≤ d →
+      ¬(d ∈ coprimeDivisorSet(p * x, p))
+    intros d dMember later inside
+    obtain ⟨_, divides, _⟩ := coprimeDivisorSet.membership.forward with inside
+    have inD : d ∈ divisorSet(p * x) by exact divisorSet.membership.backward with ⟨dMember, divides⟩
+    exact beyondD with d, dMember, later, inD
+  have extendE := maskedTerms.range at coprimeDivisorSet(p * x, p), u,
+    succ(p * x), q with sequence, beyondE
+  rw total at extendD
+  rw total at extendE
+  -- Split the divisors by divisibility by p.
+  have split := maskedTerms.split at divisorSet(p * x),
+    coprimeDivisorSet(p * x, p), multipleDivisorSet(p * x, p), u,
+    mul(p, succ(x)) with sequence
+  have cover : ∀ d ∈ ℕ, d < mul(p, succ(x)) →
+      ((d ∈ divisorSet(p * x) ↔ d ∈ coprimeDivisorSet(p * x, p) ∨
+        d ∈ multipleDivisorSet(p * x, p)) ∧
+      ¬(d ∈ coprimeDivisorSet(p * x, p) ∧ d ∈ multipleDivisorSet(p * x, p)))
+    intros d dMember below
+    constructor
+    . constructor
+      . intro inD
+        obtain ⟨_, divides⟩ := divisorSet.membership.forward with inD
+        by_cases multiple : p ∣ d
+        . right
+          exact multipleDivisorSet.membership.backward with
+            ⟨dMember, divides, multiple⟩
+        . left
+          exact coprimeDivisorSet.membership.backward with
+            ⟨dMember, divides, multiple⟩
+      . intro either
+        cases either with inE | inF
+        . obtain ⟨_, divides, _⟩ := coprimeDivisorSet.membership.forward with
+            inE
+          exact divisorSet.membership.backward with ⟨dMember, divides⟩
+        . obtain ⟨_, divides, _⟩ := multipleDivisorSet.membership.forward
+            with inF
+          exact divisorSet.membership.backward with ⟨dMember, divides⟩
+    . intro both
+      obtain ⟨inE, inF⟩ := both
+      obtain ⟨_, _, notMultiple⟩ := coprimeDivisorSet.membership.forward with
+        inE
+      obtain ⟨_, _, multiple⟩ := multipleDivisorSet.membership.forward with inF
+      exact notMultiple with multiple
+  have splitSum := split with cover
+  -- The multiples of p are the dilation of the divisors of x.
+  have sparse : ∀ d ∈ ℕ, ¬(p ∣ d) →
+      (maskedTerms(multipleDivisorSet(p * x, p), u)(d):R) = R[0]
+    intros d dMember notMultiple
+    have dNat := nat.omega.backward with dMember
+    have outside : ¬(d ∈ multipleDivisorSet(p * x, p))
+      intro inside
+      obtain ⟨_, _, multiple⟩ := multipleDivisorSet.membership.forward with
+        inside
+      exact notMultiple with multiple
+    exact maskedTerms.outside with sequence, outside
+  have dilation := realPartialSum.multiples at
+    maskedTerms(multipleDivisorSet(p * x, p), u), p, succ(x) with maskedF,
+    pPositive, sparse
+  have dilated := dilatedTerms.function at
+    maskedTerms(multipleDivisorSet(p * x, p), u), p with maskedF
+  have dilatedSequence : RealSequence(dilatedTerms(
+    maskedTerms(multipleDivisorSet(p * x, p), u), p)) by exact dilated
+  have pReal := RealSequence.value at u, p with sequence
+  have scaled := realPartialSum.eq_scaled at dilatedTerms(
+    maskedTerms(multipleDivisorSet(p * x, p), u), p),
+    maskedTerms(divisorSet(x), u), u(p), succ(x) with dilatedSequence,
+    maskedX
+  have pointwise : ∀ j ∈ ℕ, j < succ(x) →
+      (dilatedTerms(maskedTerms(multipleDivisorSet(p * x, p), u), p)(j):R) =
+      R[u(p) * maskedTerms(divisorSet(x), u)(j)]
+    intros j jMember below
+    have jNat := nat.omega.backward with jMember
+    have pMember : p ∈ ℕ := nat.omega.forward at p with *
+    have productMember : p * j ∈ ℕ by typecheck
+    rw (dilatedTerms.value with maskedF, jMember)
+    by_cases divides : j ∣ x
+    . have scaledDivides := (divides.mul_cancel_left at p, j, x with
+        pNonzero).backward with divides
+      have multiple := divides.mul_left_self at p, j
+      have inF := multipleDivisorSet.membership.backward with
+        ⟨productMember, scaledDivides, multiple⟩
+      have inD := divisorSet.membership.backward with ⟨jMember, divides⟩
+      rw [(maskedTerms.inside with sequence, inF),
+        (maskedTerms.inside with sequence, inD),
+        (multiplicative with p, pMember, j, jMember)]
+    . have outF : ¬(p * j ∈ multipleDivisorSet(p * x, p))
+        intro inF
+        obtain ⟨_, scaledDivides, _⟩ := multipleDivisorSet.membership.forward
+          with inF
+        exact divides with ((divides.mul_cancel_left at p, j, x with
+          pNonzero).forward with scaledDivides)
+      have outD : ¬(j ∈ divisorSet(x))
+        intro inD
+        obtain ⟨_, again⟩ := divisorSet.membership.forward with inD
+        exact divides with again
+      rw [(maskedTerms.outside with sequence, outF),
+        (maskedTerms.outside with sequence, outD)]
+      ring
+  have dilatedSum := scaled with pointwise
+  unfold divisorSumReal
+  rw [← extendD, splitSum, extendE, dilation, dilatedSum]
+
+-- For p prime and y ≥ 1, the divisors of p y prime to p are those of y.
+theorem coprimeDivisorSet.prime_invariant (u : Set) (p y : Nat)
+  requires sequence : RealSequence(u)
+  requires prime : Prime(p)
+  requires positive : 1 ≤ y
+  shows realPartialSum(maskedTerms(coprimeDivisorSet(p * y, p), u),
+      succ(p * y)) =
+    realPartialSum(maskedTerms(coprimeDivisorSet(y, p), u), succ(y))
+proof
+  obtain ⟨oneBelow, _⟩ := prime
+  have two := Less.of_membership with oneBelow
+  have agree : ∀ d ∈ ℕ, d < succ(p * y) →
+      (d ∈ coprimeDivisorSet(p * y, p) ↔ d ∈ coprimeDivisorSet(y, p))
+    intros d dMember below
+    have dNat := nat.omega.backward with dMember
+    constructor
+    . intro inside
+      obtain ⟨_, divides, notMultiple⟩ :=
+        coprimeDivisorSet.membership.forward with inside
+      have certificate := Prime.coprime_of_not_divides with prime, notMultiple
+      have coprime := gcd.unique with certificate
+      have cancel := coprime.cancel with coprime, divides
+      exact coprimeDivisorSet.membership.backward with
+        ⟨dMember, cancel, notMultiple⟩
+    . intro inside
+      obtain ⟨_, divides, notMultiple⟩ :=
+        coprimeDivisorSet.membership.forward with inside
+      have multiple := divides.mul_right_self at y, p
+      have wider := divides.transitive with divides, multiple
+      exact coprimeDivisorSet.membership.backward with
+        ⟨dMember, wider, notMultiple⟩
+  have congruent := maskedTerms.congr with sequence, agree
+  have beyondD := divisorSet.beyond with positive
+  have beyond : ∀ d ∈ ℕ, succ(y) ≤ d → ¬(d ∈ coprimeDivisorSet(y, p))
+    intros d dMember later inside
+    obtain ⟨_, divides, _⟩ := coprimeDivisorSet.membership.forward with inside
+    have inD := divisorSet.membership.backward with ⟨dMember, divides⟩
+    exact beyondD with d, dMember, later, inD
+  have larger : succ(y) ≤ succ(p * y)
+    have onep : 1 ≤ p by arith
+    have scaled := LessEqual.mul_left at 1, p, y with onep
+    have commute : y * p = p * y by ring
+    have unit : y * 1 = y by ring
+    rw [commute, unit] at scaled
+    arith
+  obtain ⟨k, kNat, shape⟩ := LessEqual.exists_add with larger
+  have range := maskedTerms.range at coprimeDivisorSet(y, p), u, succ(y), k
+    with sequence, beyond
+  rw [congruent, shape, range]
+
+-- For p ∤ m every divisor of m is prime to p.
+theorem coprimeDivisorSet.of_coprime (u : Set) (p m : Nat)
+  requires sequence : RealSequence(u)
+  requires coprime : ¬(p ∣ m)
+  shows realPartialSum(maskedTerms(coprimeDivisorSet(m, p), u), succ(m)) =
+    divisorSumReal(u, m)
+proof
+  have agree : ∀ d ∈ ℕ, d < succ(m) →
+      (d ∈ coprimeDivisorSet(m, p) ↔ d ∈ divisorSet(m))
+    intros d dMember below
+    have dNat := nat.omega.backward with dMember
+    constructor
+    . intro inside
+      obtain ⟨_, divides, _⟩ := coprimeDivisorSet.membership.forward with inside
+      exact divisorSet.membership.backward with ⟨dMember, divides⟩
+    . intro inside
+      obtain ⟨_, divides⟩ := divisorSet.membership.forward with inside
+      have notMultiple : ¬(p ∣ d)
+        intro multiple
+        exact coprime with (divides.transitive with multiple, divides)
+      exact coprimeDivisorSet.membership.backward with
+        ⟨dMember, divides, notMultiple⟩
+  unfold divisorSumReal
+  exact maskedTerms.congr with sequence, agree
+
+-- The divisors of p^k m prime to p are those of m.
+theorem coprimeDivisorSet.prime_power (u : Set) (p m k : Nat)
+  requires sequence : RealSequence(u)
+  requires prime : Prime(p)
+  requires positive : 1 ≤ m
+  shows realPartialSum(maskedTerms(coprimeDivisorSet(mul(pow(p, k), m), p), u),
+      succ(mul(pow(p, k), m))) =
+    realPartialSum(maskedTerms(coprimeDivisorSet(m, p), u), succ(m))
+proof
+  have primeCopy := prime
+  obtain ⟨oneBelow, _⟩ := primeCopy
+  have two := Less.of_membership with oneBelow
+  have pPositive : 0 < p by arith
+  induction k
+  | zero =>
+    have shape : mul(pow(p, (0:N)), m) = m
+      rw pow.zero
+      ring
+    rw shape
+  | succ(j) using ih =>
+    have jNat : Nat(j) by typecheck
+    have power := pow.positive at p, j with pPositive
+    have productPositive : 1 ≤ mul(pow(p, j), m)
+      have scaled := LessEqual.mul_left at 1, m, pow(p, j) with positive
+      have unit : mul(pow(p, j), 1) = pow(p, j) by ring
+      rw unit at scaled
+      arith
+    have shape : mul(pow(p, succ(j)), m) = p * (mul(pow(p, j), m))
+      have succ : succ(j) = j + 1 by arith
+      rw [succ, pow.add_one]
+      ring
+    have step := coprimeDivisorSet.prime_invariant at u, p,
+      mul(pow(p, j), m) with sequence, prime, productPositive
+    rw [shape, step, ih]
+
+theorem divisorSumReal.real (u : Set) (x : Nat)
+  requires sequence : RealSequence(u)
+  shows Real(divisorSumReal(u, x))
+proof
+  have masked := maskedTerms.sequence at divisorSet(x), u with sequence
+  unfold divisorSumReal
+  exact realPartialSum.real with masked
+
+theorem divisorSumReal.one (u : Set)
+  requires sequence : RealSequence(u)
+  shows divisorSumReal(u, 1) = u((1:N))
+proof
+  have zeroOut : ¬((0:N) ∈ divisorSet(1))
+    intro inside
+    obtain ⟨_, divides⟩ := divisorSet.membership.forward with inside
+    obtain ⟨c, cNat, shape⟩ := divides
+    have product : mul((0:N), c) = (0:N) by arith
+    rw product at shape
+    arith
+  have oneMember : (1:N) ∈ ℕ := nat.omega.forward at (1:N) with *
+  have oneIn : (1:N) ∈ divisorSet(1)
+    have self := divides.reflexive at 1
+    exact divisorSet.membership.backward with ⟨oneMember, self⟩
+  have value := RealSequence.value at u, (1:N) with sequence
+  unfold divisorSumReal
+  rw [natural.one_succ, realPartialSum.succ, realPartialSum.succ,
+    realPartialSum.zero, (maskedTerms.outside with sequence, zeroOut),
+    ← natural.one_succ, (maskedTerms.inside with sequence, oneIn)]
+  ring
+
+-- n ↦ Σ_{d ∣ n} u(d) as a sequence.
+defgraph divisorSums (u : Set) (n ∈ ℕ) : ℝ := divisorSumReal(u, n)
+requires sequence : RealSequence(u)
+proof
+  have nNat := nat.omega.backward with member
+  exact divisorSumReal.real with sequence
+
+end RealDivisorSums
