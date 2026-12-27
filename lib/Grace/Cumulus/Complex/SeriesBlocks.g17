@@ -1,0 +1,249 @@
+-- Complex series by blocks: the sum of a summable series from its partial sums at
+-- multiples of N, and a series spread out with zeros between its terms.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Complex.SeriesBlocks
+import RealPowerBounds
+import ImproperIntegral
+
+section Zeta
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- A series whose terms after the first vanish sums to its first term.
+theorem complexPartialSum.first_only (u : Set) (n : Nat)
+  requires vanishing : ∀ k ∈ ℕ, (0:N) < k → u(k) = ℂ[0]
+  requires sequence : ComplexSequence(u)
+  shows (0:N) < n → complexPartialSum(u, n) = u((0:N))
+proof
+  have zeroMember : (0:N) ∈ ℕ := nat.omega.forward at (0:N) with *
+  have first := FunctionBetween.apply_closed with sequence, zeroMember
+  induction n
+  | zero =>
+    intro positiveN
+    exfalso
+    arith
+  | succ(k) using ih =>
+    intro positiveN
+    have kMember : k ∈ ℕ := nat.omega.forward at k with *
+    rw complexPartialSum.succ
+    by_cases zero : k = (0:N)
+    . rw [zero, complexPartialSum.zero]
+      ring
+    . have kPositive : (0:N) < k by arith
+      rw [(ih with kPositive), (vanishing with k, kMember, kPositive)]
+      ring
+
+theorem ComplexSumsTo.first_only (u : Set)
+  requires sequence : ComplexSequence(u)
+  requires vanishing : ∀ n ∈ ℕ, (0:N) < n → u(n) = ℂ[0]
+  shows ComplexSumsTo(u, u((0:N)))
+proof
+  have zeroMember : (0:N) ∈ ℕ := nat.omega.forward at (0:N) with *
+  have first := FunctionBetween.apply_closed with sequence, zeroMember
+  have prefixes := complexPrefixSums.function with sequence
+  have prefixSequence : ComplexSequence(complexPrefixSums(u)) by exact prefixes
+  refine ⟨sequence, ?_⟩
+  apply (ComplexConvergesTo.iff_abs with prefixSequence, first).backward
+  intros e eMember ePositive
+  have oneMember : (1:N) ∈ ℕ := nat.omega.forward at (1:N) with *
+  refine ⟨(1:N), oneMember, ?_⟩
+  intros n nMember later
+  have nNat := nat.omega.backward with nMember
+  have positiveN : (0:N) < n by arith
+  have constant := complexPartialSum.first_only with vanishing, sequence
+  rw [(complexPrefixSums.value with sequence), (constant with positiveN)]
+  have zero : ℂ[u((0:N)) - u((0:N))] = ℂ[0] by ring
+  rwa [zero, complexAbs.zero]
+
+-- Section: Series manipulations
+-- The terms u(A + j), j = 0, 1, …, of a block starting at A.
+defgraph complexBlock (u : Set, A : Nat) (j ∈ ℕ) : complexCarrier := u(A + j)
+requires sequence : ComplexSequence(u)
+proof
+  have jNat := nat.omega.backward with member
+  have index : A + j ∈ ℕ by typecheck
+  exact FunctionBetween.apply_closed with sequence, index
+
+-- Σ_{k<A+B} u(k) = Σ_{k<A} u(k) + Σ_{j<B} u(A + j).
+theorem complexPartialSum.block (u : Set) (A B : Nat)
+  requires sequence : ComplexSequence(u)
+  shows complexPartialSum(u, A + B) =
+    ℂ[complexPartialSum(u, A) + complexPartialSum(complexBlock(u, A), B)]
+proof
+  have function : u : ℕ → complexCarrier by exact sequence
+  have block := complexBlock.function at u, A with sequence
+  have blockSequence : ComplexSequence(complexBlock(u, A)) by exact block
+  have first := complexPartialSum.member at u, A with sequence
+  induction B
+  | zero =>
+    have same : A + 0 = A by arith
+    rw [same, complexPartialSum.zero]
+    ring
+  | succ(i) using ih =>
+    have succNat : Nat(succ(i)) by typecheck
+    have index : A + succ(i) = succ(A + i) by arith
+    have iMember : i ∈ ℕ := nat.omega.forward at i with *
+    have member : A + i ∈ ℕ by typecheck
+    have term := FunctionBetween.apply_closed with function, member
+    have rest := complexPartialSum.member at complexBlock(u, A), i with
+      blockSequence
+    rw [index, complexPartialSum.succ, ih, complexPartialSum.succ,
+      (complexBlock.value with sequence, iMember)]
+    ring
+
+-- The zero series sums to 0.
+theorem complexZeroSeries.sums
+  shows ComplexSumsTo(complexFunctionConst(ℂ[0], ℕ), ℂ[0])
+proof
+  have zero : ℂ[0] ∈ ℂ by typecheck
+  have function := complexFunctionConst.function at ℂ[0], ℕ with zero
+  have sequence : ComplexSequence(complexFunctionConst(ℂ[0], ℕ))
+    by exact function
+  have vanishing : ∀ n ∈ ℕ, (0:N) < n →
+      complexFunctionConst(ℂ[0], ℕ)(n) = ℂ[0]
+    intros n nMember positiveN
+    exact complexFunctionConst.value with nMember
+  have sums := ComplexSumsTo.first_only with sequence, vanishing
+  have zeroMember : (0:N) ∈ ℕ := nat.omega.forward at (0:N) with *
+  rwa (complexFunctionConst.value with zeroMember) at sums
+
+-- A summable series whose partial sums at the multiples of N tend to L
+-- sums to L.
+theorem ComplexSumsTo.of_blocks (v L : Set) (N : Nat)
+  requires summable : ComplexSummable(v)
+  requires positive : 1 ≤ N
+  requires hL : L ∈ ℂ
+  requires blocks : ∀ e ∈ ℝ, R[0] < e → ∃ M0 ∈ ℕ, ∀ M ∈ ℕ, M0 ≤ M →
+    complexAbs(ℂ[complexPartialSum(v, M * N) - L]) < e
+  shows ComplexSumsTo(v, L)
+proof
+  obtain ⟨S, sMember, sums⟩ := summable
+  have sameLimit : S = L
+    apply complex.eq_of_common_near with sMember, hL
+    intros e eMember ePositive
+    obtain ⟨sequence, convergesS⟩ := sums
+    have prefixes := complexPrefixSums.function with sequence
+    have prefixSequence : ComplexSequence(complexPrefixSums(v))
+      by exact prefixes
+    obtain ⟨K, kMember, nearS⟩ := (ComplexConvergesTo.iff_abs with
+      prefixSequence, sMember).forward with convergesS, e, eMember, ePositive
+    obtain ⟨M0, m0Member, nearL⟩ := blocks with e, eMember, ePositive
+    have kNat := nat.omega.backward with kMember
+    have m0Nat := nat.omega.backward with m0Member
+    obtain ⟨P, pNat, nSplit⟩ := LessEqual.exists_add with positive
+    have mMember : K + M0 ∈ ℕ by typecheck
+    have productMember : (K + M0) * N ∈ ℕ by typecheck
+    have laterL : M0 ≤ K + M0 by arith
+    have laterS : K ≤ (K + M0) * N
+      rw nSplit
+      have expand : (K + M0) * (1 + P) = K + M0 + (K + M0) * P by arith
+      rw expand
+      arith
+    have closeS := nearS with (K + M0) * N, laterS
+    have closeL := nearL with K + M0, laterL
+    rw (complexPrefixSums.value with sequence) at closeS
+    have partialMember := complexPartialSum.member at v, (K + M0) * N with
+      sequence
+    exact ⟨complexPartialSum(v, (K + M0) * N), partialMember, closeS, closeL⟩
+  rwa sameLimit at sums
+
+-- Inside a block, the terms before the last vanish.
+theorem complexPartialSum.spread_block (v : Set) (A r i : Nat)
+  requires sequence : ComplexSequence(v)
+  requires zero : ∀ k ∈ ℕ, k < r → v(A + k) = ℂ[0]
+  shows i ≤ r → complexPartialSum(complexBlock(v, A), i) = ℂ[0]
+proof
+  induction i
+  | zero =>
+    intro below
+    rw complexPartialSum.zero
+  | succ(k) using ih =>
+    intro below
+    have kMember : k ∈ ℕ := nat.omega.forward at k with *
+    have earlier : k ≤ r by arith
+    have strict : k < r by arith
+    rw [complexPartialSum.succ, (ih with earlier), (complexBlock.value with
+      sequence, kMember), (zero with k, kMember, strict)]
+    ring
+
+theorem complexPartialSum.spread (u v c : Set) (r M : Nat)
+  requires sequenceU : ComplexSequence(u)
+  requires sequenceV : ComplexSequence(v)
+  requires hc : c ∈ ℂ
+  requires placed : ∀ j ∈ ℕ, v((r + 1) * j + r) = ℂ[c * u(j)]
+  requires zero : ∀ M ∈ ℕ, ∀ k ∈ ℕ, k < r → v(M * (r + 1) + k) = ℂ[0]
+  shows complexPartialSum(v, M * (r + 1)) = ℂ[c * complexPartialSum(u, M)]
+proof
+  induction M
+  | zero =>
+    have index : (0:N) * (r + 1) = (0:N) by arith
+    rw [index, complexPartialSum.zero, complexPartialSum.zero]
+    ring
+  | succ(m) using ih =>
+    have succNat : Nat(succ(m)) by typecheck
+    have succR : Nat(succ(r)) by typecheck
+    have mMember : m ∈ ℕ := nat.omega.forward at m with *
+    have index : succ(m) * (r + 1) = m * (r + 1) + succ(r) by arith
+    have blockZero : ∀ k ∈ ℕ, k < r → v(m * (r + 1) + k) = ℂ[0]
+      intros k kMember below
+      exact zero with m, mMember, k, kMember, below
+    have reflexive : r ≤ r by arith
+    have inner := complexPartialSum.spread_block at v, m * (r + 1), r, r with
+      sequenceV, blockZero
+    have rMember : r ∈ ℕ := nat.omega.forward at r with *
+    have position : m * (r + 1) + r = (r + 1) * m + r by arith
+    have partialU := complexPartialSum.member at u, m with sequenceU
+    have uTerm := FunctionBetween.apply_closed with sequenceU, mMember
+    rw [index, (complexPartialSum.block with sequenceV), ih,
+      complexPartialSum.succ, (inner with reflexive),
+      (complexBlock.value with sequenceV, rMember), position,
+      (placed with m, mMember), complexPartialSum.succ]
+    ring
+
+-- Spreading a series: if v(qj + q − 1) = c u(j) and the other terms of v
+-- vanish, then Σ v = c Σ u (here q = r + 1).
+theorem ComplexSumsTo.spread (u v c U : Set) (r : Nat)
+  requires sums : ComplexSumsTo(u, U)
+  requires hc : c ∈ ℂ
+  requires summable : ComplexSummable(v)
+  requires sequenceV : ComplexSequence(v)
+  requires placed : ∀ j ∈ ℕ, v((r + 1) * j + r) = ℂ[c * u(j)]
+  requires zero : ∀ M ∈ ℕ, ∀ k ∈ ℕ, k < r → v(M * (r + 1) + k) = ℂ[0]
+  shows ComplexSumsTo(v, ℂ[c * U])
+proof
+  have sumsCopy := sums
+  obtain ⟨sequenceU, convergesU⟩ := sumsCopy
+  have uMember := ComplexSumsTo.member with sums
+  have prefixes := complexPrefixSums.function with sequenceU
+  have prefixSequence : ComplexSequence(complexPrefixSums(u)) by exact prefixes
+  have positive : 1 ≤ r + 1 by arith
+  have limit : ℂ[c * U] ∈ ℂ by typecheck
+  apply ComplexSumsTo.of_blocks with summable, positive, limit
+  intros e eMember ePositive
+  have cAbs := complexAbs.nonnegative with hc
+  obtain ⟨D, dReal, dPositive, dSmall⟩ := real.small_multiple with cAbs,
+    ePositive
+  obtain ⟨M0, m0Member, near⟩ := (ComplexConvergesTo.iff_abs with
+    prefixSequence, uMember).forward with convergesU, D, dReal, dPositive
+  refine ⟨M0, m0Member, ?_⟩
+  intros M mMember later
+  have mNat := nat.omega.backward with mMember
+  have close := near with M, mMember, later
+  rw (complexPrefixSums.value with sequenceU) at close
+  rw (complexPartialSum.spread at u, v, c, r, M with sequenceU, sequenceV, hc,
+    placed, zero)
+  have partialU := complexPartialSum.member at u, M with sequenceU
+  have difference : ℂ[complexPartialSum(u, M) - U] ∈ ℂ by typecheck
+  have shape : ℂ[c * complexPartialSum(u, M) - c * U] =
+    ℂ[c * (complexPartialSum(u, M) - U)] by ring
+  rw [shape, (complexAbs.mul with hc, difference)]
+  have scaled := realLe.mul_left_of_nonnegative with
+    (realLess.implies_le with close), cAbs
+  linarith
+
+end Zeta

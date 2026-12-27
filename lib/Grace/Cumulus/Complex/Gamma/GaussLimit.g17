@@ -1,0 +1,440 @@
+-- Gauss's sequence converges locally uniformly on ℂ, with holomorphic terms; its terms
+-- vanish exactly at the poles, and it satisfies the functional equation in the limit.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Complex.Gamma.GaussLimit
+import GaussSequence
+import HolomorphicFormula
+import HolomorphicLimit
+
+section Gamma
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- The terms of Gauss's sequence as functions of s, and their successive
+-- differences.
+defgraph gaussMap (n : Nat) (z ∈ complexCarrier) : complexCarrier :=
+    reciprocalGammaTerms(z)(n)
+proof
+  exact reciprocalGammaTerms.member at z, n with member
+
+defgraph gaussDifference (n : Nat) (z ∈ complexCarrier) : complexCarrier :=
+    ℂ[reciprocalGammaTerms(z)(n + 1) - reciprocalGammaTerms(z)(n)]
+proof
+  have next := reciprocalGammaTerms.member at z, n + 1 with member
+  have this := reciprocalGammaTerms.member at z, n with member
+  typecheck
+
+defgraph gaussDifferences (n ∈ ℕ) : 𝒫(complexCarrier × complexCarrier) :=
+    gaussDifference(n)
+proof
+  have nNat := nat.omega.backward with member
+  obtain ⟨relation, _⟩ := gaussDifference.function at n
+  exact powerset.membership_iff.backward with relation
+
+theorem gaussMap.holomorphic (n : Nat)
+  shows HolomorphicOn(gaussMap(n), complexCarrier)
+proof
+  have isOpen := ComplexOpen.whole
+  have inside := ComplexOpen.subset with isOpen
+  have zero : ℂ[0] ∈ ℂ by typecheck
+  have minusOne : ℂ[-1] ∈ ℂ by typecheck
+  have power := affinePower.holomorphic at realNat(n + 1), ℂ[0], ℂ[-1],
+    complexCarrier with zero, minusOne, isOpen, inside
+  have rising := risingMap.holomorphic at n + 2, complexCarrier with isOpen
+  have scale := complexOfReal.mem at R[1 / factorial(n + 1)]
+  have constant := HolomorphicOn.const with isOpen, scale
+  have product := HolomorphicOn.mul with power, rising
+  obtain ⟨_, valuesPower, _⟩ := power
+  obtain ⟨_, valuesRising, _⟩ := rising
+  obtain ⟨_, valuesConstant, _⟩ := constant
+  apply HolomorphicOn.mul_formula with product, constant
+  intros z hz
+  have nMember : n ∈ ℕ by typecheck
+  have exponent : ℂ[0 + -1 * z] = ℂ[-z] by ring
+  rw [(gaussMap.value with hz), (reciprocalGammaTerms.value with hz, nMember),
+    (complexFunctionMul.value with valuesPower, valuesRising, hz),
+    (affinePower.value with zero, minusOne, hz), (risingMap.value with hz),
+    (complexFunctionConst.value with scale, hz), exponent]
+
+theorem gaussDifference.holomorphic (n : Nat)
+  shows HolomorphicOn(gaussDifference(n), complexCarrier)
+proof
+  have next := gaussMap.holomorphic at n + 1
+  have this := gaussMap.holomorphic at n
+  have negated := HolomorphicOn.neg with this
+  obtain ⟨_, valuesThis, _⟩ := this
+  apply HolomorphicOn.add_formula with next, negated
+  intros z hz
+  rw [(gaussDifference.value with hz),
+    (complexFunctionNeg.value with valuesThis, hz), (gaussMap.value with hz),
+    (gaussMap.value with hz)]
+  have first := reciprocalGammaTerms.member with hz
+  have second := reciprocalGammaTerms.member with hz
+  ring
+
+-- 1/(n + 1) − 1/(n + 2) is at most the n-th triangular reciprocal
+-- 2/((n + 1)(n + 2)).
+theorem gaussGap.le_triangular (n : Nat)
+  shows R[1 / realNat(n + 1) - 1 / realNat(n + 2)] ≤
+    (triangularReciprocals(n):R)
+proof
+  have nMember : n ∈ ℕ by typecheck
+  obtain ⟨cPositive, ch, _, _, product⟩ := gaussGap.facts at n
+  have successor : realNat(n + 1) = R[realNat(n) + 1] by rw [realNat.add, realNat.one]
+  have zeroLe := realNat.zero_le at n
+  have aNonzero : R[realNat(n) + 1] ≠ R[0] by linarith
+  have bNonzero : R[realNat(n) + 2] ≠ R[0] by linarith
+  have triangular : (triangularReciprocals(n):R) =
+      R[2 * ((1 / realNat(n + 1)) * (1 / realNat(n + 2)))]
+    rw [(triangularReciprocals.value with nMember), successor, realNat.add_two,
+      realDiv.eq_mul_inv, realDiv.eq_mul_inv, realDiv.eq_mul_inv,
+      (realInvValue.mul with aNonzero, bNonzero)]
+    ring
+  rw [triangular, product]
+  linarith
+
+-- On a compact set the differences are dominated by a summable sequence.
+theorem gaussDifferences.dominated (K : Set)
+  requires inside : K ⊆ ℂ
+  requires compact : ComplexCompact(K)
+  shows ∃ M, Summable(M) ∧
+    (∀ n ∈ ℕ, ∀ z ∈ K, complexAbs(gaussDifferences(n)(z)) ≤ M(n))
+proof
+  have isOpen := ComplexOpen.whole
+  have whole := Subset.reflexive at complexCarrier
+  have identity := HolomorphicOn.id with isOpen
+  have continuous := HolomorphicOn.continuous with identity
+  have continuousK := ComplexContinuousOn.mono with continuous, inside
+  obtain ⟨B0, hB0, bound⟩ := ComplexContinuousOn.abs_bounded with
+    continuousK, compact
+  have absB0 := abs.upper at B0
+  have BNonnegative := abs.nonnegative at B0
+  have zBound : ∀ z ∈ K, complexAbs(z) ≤ abs(B0)
+    intros z hz
+    have zMember := inside with z, hz
+    have value := bound with z, hz
+    rw (complexFunctionId.value with whole, zMember) at value
+    linarith
+  have KNonnegative := gaussConstant.nonnegative with BNonnegative
+  have expPositive := realExp.positive at gaussConstant(abs(B0))
+  have BB : R[0] ≤ R[abs(B0) * (abs(B0) + 1)]
+    have shifted : R[0] ≤ R[abs(B0) + 1] by linarith
+    exact realMulValue.nonnegative with BNonnegative, shifted
+  have expNonnegative : R[0] ≤ realExp(gaussConstant(abs(B0))) by linarith
+  have BBE := realMulValue.nonnegative with BB, expNonnegative
+  have CNonnegative := realMulValue.nonnegative with BBE, KNonnegative
+  have CReal : R[abs(B0) * (abs(B0) + 1) * realExp(gaussConstant(abs(B0))) *
+    gaussConstant(abs(B0))] ∈ ℝ by typecheck
+  have triangularSummable := SumsTo.summable with
+    triangularReciprocals.sums_to
+  have summable := Summable.scale at triangularReciprocals,
+    R[abs(B0) * (abs(B0) + 1) * realExp(gaussConstant(abs(B0))) *
+    gaussConstant(abs(B0))] with triangularSummable
+  refine ⟨mulSequence(constantSequence(R[abs(B0) * (abs(B0) + 1) *
+    realExp(gaussConstant(abs(B0))) * gaussConstant(abs(B0))]),
+    triangularReciprocals), summable, ?_⟩
+  intros n hn z hz
+  have nNat := nat.omega.backward with hn
+  have zMember := inside with z, hz
+  have constantSeq := constantSequence.sequence at R[abs(B0) * (abs(B0) + 1) *
+    realExp(gaussConstant(abs(B0))) * gaussConstant(abs(B0))]
+  have triangularSeq := triangularReciprocals.sequence
+  have constantValue := constantSequence.value at R[abs(B0) * (abs(B0) + 1) *
+    realExp(gaussConstant(abs(B0))) * gaussConstant(abs(B0))], n
+  rw [(gaussDifferences.value with hn), (gaussDifference.value with zMember),
+    (mulSequence.value at constantSequence(R[abs(B0) * (abs(B0) + 1) *
+      realExp(gaussConstant(abs(B0))) * gaussConstant(abs(B0))]),
+      triangularReciprocals, n with constantSeq, triangularSeq), constantValue]
+  have zB := zBound with z, hz
+  have step := reciprocalGammaTerms.step_bound with zMember, zB
+  have termBound := reciprocalGammaTerms.bound with zMember, zB
+  obtain ⟨_, ch, _, _, _⟩ := gaussGap.facts at n
+  have gapNonnegative : R[0] ≤ R[1 / realNat(n + 1) - 1 / realNat(n + 2)] by
+    linarith
+  have xNonnegative := realMulValue.nonnegative with KNonnegative,
+    gapNonnegative
+  have scaled := realLe.mul_right_of_nonnegative with termBound, xNonnegative
+  have triangular := gaussGap.le_triangular at n
+  have widened := realLe.mul_left_of_nonnegative with triangular, CNonnegative
+  have regroup : R[(abs(B0) * (abs(B0) + 1) * realExp(gaussConstant(abs(B0))))
+      * (gaussConstant(abs(B0)) * (1 / realNat(n + 1) - 1 / realNat(n + 2)))] =
+      R[(abs(B0) * (abs(B0) + 1) * realExp(gaussConstant(abs(B0))) *
+      gaussConstant(abs(B0))) * (1 / realNat(n + 1) - 1 / realNat(n + 2))] by
+    ring
+  rw regroup at scaled
+  linarith
+
+-- The series of differences converges, locally uniformly, to a function
+-- holomorphic on ℂ.
+theorem gaussDifferences.series
+  shows (∀ z ∈ ℂ, ComplexSummable(complexValueSequence(gaussDifferences, z)))
+    ∧ HolomorphicOn(complexFunctionSeries(gaussDifferences, complexCarrier),
+      complexCarrier)
+proof
+  have holomorphic : ∀ n ∈ ℕ, HolomorphicOn(gaussDifferences(n), complexCarrier)
+    intros n hn
+    have nNat := nat.omega.backward with hn
+    rw (gaussDifferences.value with hn)
+    exact gaussDifference.holomorphic
+  have dominated : ∀ K, K ⊆ ℂ → ComplexCompact(K) →
+      (∃ M, Summable(M) ∧
+        (∀ n ∈ ℕ, ∀ z ∈ K, complexAbs(gaussDifferences(n)(z)) ≤ M(n)))
+    intros K inside compact
+    exact gaussDifferences.dominated with inside, compact
+  exact HolomorphicOn.series with holomorphic, dominated
+
+-- The partial sums of the differences telescope.
+theorem gaussDifferences.partial (z : Set) (n : Nat)
+  requires hz : z ∈ ℂ
+  shows complexPartialSum(complexValueSequence(gaussDifferences, z), n) =
+    ℂ[reciprocalGammaTerms(z)(n) - reciprocalGammaTerms(z)((0:N))]
+proof
+  induction n
+  | zero =>
+    have zero := reciprocalGammaTerms.member at z, (0:N) with hz
+    rw complexPartialSum.zero
+    ring
+  | succ(k) using ih =>
+    have values : ∀ m ∈ ℕ, gaussDifferences(m)(z) ∈ ℂ
+      intros m hm
+      have mNat := nat.omega.backward at m with hm
+      rw [(gaussDifferences.value with hm), (gaussDifference.value with hz)]
+      have next := reciprocalGammaTerms.member at z, m + 1 with hz
+      have this := reciprocalGammaTerms.member at z, m with hz
+      typecheck
+    have zero := reciprocalGammaTerms.member at z, (0:N) with hz
+    have kMember : k ∈ ℕ by typecheck
+    have e1 := add.right_one at k
+    rw [complexPartialSum.succ, ih, (complexValueSequence.value with values,
+      kMember), (gaussDifferences.value with kMember),
+      (gaussDifference.value with hz), e1]
+    have next := reciprocalGammaTerms.member at z, succ(k) with hz
+    have this := reciprocalGammaTerms.member at z, k with hz
+    ring
+
+-- Gauss's sequence converges to u(0) + Σ (u(n + 1) − u(n)).
+theorem reciprocalGammaTerms.converges (s : Set)
+  requires hs : s ∈ ℂ
+  shows ComplexConvergesTo(reciprocalGammaTerms(s),
+    ℂ[reciprocalGammaTerms(s)((0:N)) +
+      complexFunctionSeries(gaussDifferences, complexCarrier)(s)])
+proof
+  obtain ⟨summable, _⟩ := gaussDifferences.series
+  have summableS := summable with s, hs
+  have values : ∀ m ∈ ℕ, gaussDifferences(m)(s) ∈ ℂ
+    intros m hm
+    have mNat := nat.omega.backward with hm
+    rw [(gaussDifferences.value with hm), (gaussDifference.value with hs)]
+    have next := reciprocalGammaTerms.member with hs
+    have this := reciprocalGammaTerms.member with hs
+    typecheck
+  have sequenceV := complexValueSequence.function with values
+  rw (complexFunctionSeries.value with summable, hs)
+  obtain ⟨sumMember, sums⟩ := complexSeriesSum.selected with summableS
+  have close := (ComplexSumsTo.iff_partial with sequenceV, sumMember).forward
+    with sums
+  have zero := reciprocalGammaTerms.member at s, (0:N) with hs
+  have limitMember : ℂ[reciprocalGammaTerms(s)((0:N)) +
+    complexSeriesSum(complexValueSequence(gaussDifferences, s))] ∈ ℂ by
+    typecheck
+  have sequence : ComplexSequence(reciprocalGammaTerms(s)) by
+    exact reciprocalGammaTerms.function with hs
+  apply (ComplexConvergesTo.iff_abs with sequence, limitMember).backward
+  intros e he ePositive
+  obtain ⟨N, hN, after⟩ := close with e, he, ePositive
+  refine ⟨N, hN, ?_⟩
+  intros n hn le
+  have nNat := nat.omega.backward with hn
+  have near := after with n, hn, le
+  rw (gaussDifferences.partial at s, n with hs) at near
+  have term := reciprocalGammaTerms.member with hs
+  have same : ℂ[(reciprocalGammaTerms(s)(n) - reciprocalGammaTerms(s)((0:N))) -
+      complexSeriesSum(complexValueSequence(gaussDifferences, s))] =
+      ℂ[reciprocalGammaTerms(s)(n) - (reciprocalGammaTerms(s)((0:N)) +
+      complexSeriesSum(complexValueSequence(gaussDifferences, s)))] by ring
+  rwa same at near
+
+theorem complexOne.ne_zero
+  shows ℂ[1] ≠ ℂ[0]
+proof
+  intro same
+  have one := complexAbs.one
+  rw [same, complexAbs.zero] at one
+  have positive : R[0] < R[1] by linarith
+  linarith
+
+-- Off the poles the rising factorials do not vanish.
+theorem risingFactorial.nonzero (s : Set) (j : Nat)
+  requires hs : s ∈ ℂ
+  requires notPole : ¬(s ∈ gammaPoles)
+  shows risingFactorial(s, j) ≠ ℂ[0]
+proof
+  induction j
+  | zero =>
+    rw risingFactorial.zero
+    exact complexOne.ne_zero
+  | succ(k) using ih =>
+    rw risingFactorial.succ
+    have rising := risingFactorial.member at s, k with hs
+    have shifted : ℂ[s + complexOfReal(realNat(k))] ∈ ℂ by typecheck
+    have shiftedNonzero : ℂ[s + complexOfReal(realNat(k))] ≠ ℂ[0]
+      intro zero
+      apply notPole
+      have kMember : k ∈ ℕ by typecheck
+      apply gammaPoles.membership.backward
+      refine ⟨hs, k, kMember, ?_⟩
+      have same : s = ℂ[(s + complexOfReal(realNat(k))) -
+        complexOfReal(realNat(k))] by ring
+      rw [same, zero]
+      ring
+    exact complex.mul_nonzero with rising, shifted, ih, shiftedNonzero
+
+theorem reciprocalGammaTerms.nonzero (s : Set) (n : Nat)
+  requires hs : s ∈ ℂ
+  requires notPole : ¬(s ∈ gammaPoles)
+  shows reciprocalGammaTerms(s)(n) ≠ ℂ[0]
+proof
+  have nMember : n ∈ ℕ by typecheck
+  rw (reciprocalGammaTerms.value with hs, nMember)
+  have negative : ℂ[-s] ∈ ℂ by typecheck
+  have power := realCpow.member at realNat(n + 1), ℂ[-s] with negative
+  have powerNonzero := realCpow.nonzero at realNat(n + 1), ℂ[-s] with negative
+  have rising := risingFactorial.member at s, n + 2 with hs
+  have risingNonzero := risingFactorial.nonzero at s, n + 2 with hs, notPole
+  have factorialPositive := realNat.factorial_positive at n + 1
+  have coefficientPositive : R[0] < R[1 / realNat((n + 1)!)]
+    rw realDiv.eq_mul_inv
+    have inverse := realInvValue.positive with factorialPositive
+    have same : R[1 * realInvValue(realNat((n + 1)!))] =
+      realInvValue(realNat((n + 1)!)) by ring
+    rw same
+    exact inverse
+  have coefficient : complexOfReal(R[1 / realNat((n + 1)!)]) ∈ ℂ by typecheck
+  have coefficientNonzero : complexOfReal(R[1 / realNat((n + 1)!)]) ≠ ℂ[0]
+    intro zero
+    have absolute := complexAbs.of_real at R[1 / realNat((n + 1)!)]
+    rw [zero, complexAbs.zero] at absolute
+    have upper := abs.upper at R[1 / realNat((n + 1)!)]
+    linarith
+  have first := complex.mul_nonzero with power, rising, powerNonzero,
+    risingNonzero
+  have product : ℂ[realCpow(realNat(n + 1), ℂ[-s]) * risingFactorial(s, n + 2)]
+    ∈ ℂ by typecheck
+  exact complex.mul_nonzero with product, coefficient, first,
+    coefficientNonzero
+
+-- Section: The functional equation of Gauss's sequence
+-- C/(n + 1) is eventually below any e > 0.
+theorem realNat.scaled_inverse_eventually_small (C e : Real)
+  requires nonnegative : R[0] ≤ C
+  requires positive : R[0] < e
+  shows ∃ N ∈ ℕ, ∀ n ∈ ℕ, N ≤ n → R[C * (1 / realNat(n + 1))] < e
+proof
+  have eNonzero : e ≠ R[0] by linarith
+  have inverse := realInvValue.positive with positive
+  have cancelE := realInvValue.mul_right with eNonzero
+  obtain ⟨N, NNat, big⟩ := Real.below_natural at R[C * realInvValue(e)]
+  have NMember : N ∈ ℕ by typecheck
+  refine ⟨N, NMember, ?_⟩
+  intros n hn le
+  have nNat := nat.omega.backward with hn
+  have monotone := realNat.monotone with le
+  have successor : realNat(n + 1) = R[realNat(n) + 1] by rw [realNat.add, realNat.one]
+  have zeroLe := realNat.zero_le at n
+  have mPositive : R[0] < realNat(n + 1) by linarith
+  have mNonzero : realNat(n + 1) ≠ R[0] by linarith
+  have cancelM := realDiv.mul_left at R[1], realNat(n + 1) with mNonzero
+  obtain ⟨hPositive, ch, _, _, _⟩ := gaussGap.facts at n
+  have hPos : R[0] < R[1 / realNat(n + 1)] by linarith
+  have below : R[C * realInvValue(e)] < realNat(n + 1) by linarith
+  have scaledE := realLess.mul_right_of_positive with below, positive
+  have collapse : R[(C * realInvValue(e)) * e] = C
+    have regroup : R[(C * realInvValue(e)) * e] =
+      R[C * (e * realInvValue(e))] by ring
+    rw [regroup, cancelE]
+    ring
+  rw collapse at scaledE
+  have scaledH := realLess.mul_right_of_positive with scaledE, hPos
+  have collapse2 : R[(realNat(n + 1) * e) * (1 / realNat(n + 1))] = e
+    have regroup : R[(realNat(n + 1) * e) * (1 / realNat(n + 1))] =
+      R[e * (realNat(n + 1) * (1 / realNat(n + 1)))] by ring
+    rw [regroup, cancelM]
+    ring
+  rwa collapse2 at scaledH
+
+-- (s)_(j + 1) = s (s + 1)_j.
+theorem risingFactorial.shift (s : Set) (j : Nat)
+  requires hs : s ∈ ℂ
+  shows risingFactorial(s, succ(j)) = ℂ[s * risingFactorial(ℂ[s + 1], j)]
+proof
+  have shifted : ℂ[s + 1] ∈ ℂ by typecheck
+  induction j
+  | zero =>
+    rw [risingFactorial.succ, risingFactorial.zero, risingFactorial.zero,
+      realNat.zero, complexOfReal.zero]
+    ring
+  | succ(k) using ih =>
+    have cast : complexOfReal(realNat(k)) ∈ ℂ by typecheck
+    have rising := risingFactorial.member at ℂ[s + 1], k with shifted
+    have e1 := add.right_one at k
+    rw [risingFactorial.succ, ih, (risingFactorial.succ at ℂ[s + 1], k), ← e1,
+      realNat.add, realNat.one, complexOfReal.add, complexOfReal.one]
+    ring
+
+-- s u_(s+1)(n) = u_s(n) (1 + (s + 1)/(n + 1)).
+theorem reciprocalGammaTerms.shift (s : Set) (n : Nat)
+  requires hs : s ∈ ℂ
+  shows ℂ[s * reciprocalGammaTerms(ℂ[s + 1])(n)] =
+    ℂ[reciprocalGammaTerms(s)(n) + reciprocalGammaTerms(s)(n) *
+      ((s + 1) * complexOfReal(R[1 / realNat(n + 1)]))]
+proof
+  have nMember : n ∈ ℕ by typecheck
+  have shifted : ℂ[s + 1] ∈ ℂ by typecheck
+  rw [(reciprocalGammaTerms.value with shifted, nMember),
+    (reciprocalGammaTerms.value with hs, nMember)]
+  have argument : ℂ[-(s + 1)] = ℂ[-s + -1] by ring
+  have negative : ℂ[-s] ∈ ℂ by typecheck
+  have minusOne : ℂ[-1] ∈ ℂ by typecheck
+  have atLeast : (1:N) ≤ n + 1 by arith
+  have power := realCpow.nat_neg_nat at 1, n + 1 with atLeast
+  rw [realNat.one, complexOfReal.one] at power
+  have pow1 : R[realNat(n + 1) ^ 1] = realNat(n + 1) by ring
+  rw pow1 at power
+  rw [argument, (realCpow.add at realNat(n + 1), ℂ[-s], ℂ[-1] with negative,
+    minusOne), power]
+  have shiftRising := risingFactorial.shift at s, n + 2 with hs
+  rw risingFactorial.succ at shiftRising
+  have successor : realNat(n + 2) = R[realNat(n + 1) + 1]
+    rw [realNat.add_two, realNat.add, realNat.one]
+    ring
+  have zeroLe := realNat.zero_le at n
+  have mSuccessor : realNat(n + 1) = R[realNat(n) + 1]
+    rw [realNat.add, realNat.one]
+  have mNonzero : realNat(n + 1) ≠ R[0] by linarith
+  have cancelM := realDiv.mul_left at R[1], realNat(n + 1) with mNonzero
+  have scaleFact : ℂ[complexOfReal(realNat(n + 2)) *
+      complexOfReal(R[1 / realNat(n + 1)])] =
+      ℂ[1 + complexOfReal(R[1 / realNat(n + 1)])]
+    rw [← complexOfReal.mul, successor]
+    have realFact : R[(realNat(n + 1) + 1) * (1 / realNat(n + 1))] =
+        R[1 + 1 / realNat(n + 1)]
+      have expand : R[(realNat(n + 1) + 1) * (1 / realNat(n + 1))] =
+        R[realNat(n + 1) * (1 / realNat(n + 1)) + 1 / realNat(n + 1)] by ring
+      rw [expand, cancelM]
+    rw [realFact, complexOfReal.add, complexOfReal.one]
+  have P : realCpow(realNat(n + 1), ℂ[-s]) ∈ ℂ by
+    exact realCpow.member at realNat(n + 1), ℂ[-s] with negative
+  have R1 := risingFactorial.member at ℂ[s + 1], n + 2 with shifted
+  have R0 := risingFactorial.member at s, n + 2 with hs
+  linear_combination (realCpow(realNat(n + 1), ℂ[-s]) * risingFactorial(s, n + 2) *
+    complexOfReal(R[1 / realNat((n + 1)!)])) * scaleFact -
+    (realCpow(realNat(n + 1), ℂ[-s]) *
+    complexOfReal(R[1 / realNat(n + 1)]) *
+    complexOfReal(R[1 / realNat((n + 1)!)])) * shiftRising
+
+end Gamma
