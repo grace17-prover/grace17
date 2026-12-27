@@ -49,7 +49,23 @@ separating Γ); adelic form: l4ar.theta.series_nonzero_adelic (any
   only GRH.Weil.Unramified and CircleAverage, so the closure of
   Construction2 grows by these two modules): steps 1–4 above (all proved).
 - GRH.Weil.Construction2: import GRH.Weil.ThetaAverage;
-  l4ae.theta.series_nonzero proved. Admitted field 8 → 7.
+  l4ae.theta.series_nonzero proved; also (off the New.grh path)
+  ThetaFunctional.eq_smul (helpers l4ar.scaledInnerTerms.apply,
+  l4ar.theta.kernel: |ℓ(u)|² = c_ℓ |θ(u)|² from l4ae.theta.hasSum, so
+  ker θ ⊆ ker ℓ, then ℓ = (ℓ(v₀)/θ(v₀)) θ) and ThetaFunctional.injective
+  (helper l4ar.thetaFunctionOf.apply: for h = f − g every translate
+  ϱ(a)h has θ(ϱ(a)h) = 0, so by l4ae.theta.hasSum its theta series
+  sums to 0, and the averaging of step 3 gives ⟨h, h⟩ = 0,
+  l4ar.theta.self_zero_adelic). Both rest only on l4ae.theta.hasSum and
+  vacuumFn.vacuum. Admitted field 8 → 5.
+- GRH.Weil.ThetaAverage also holds l4ar.model.inner_translate
+  (⟨ϱ(a)h, ϱ(γ)ϱ(a)h⟩ = β(γ, a)² ⟨h, ϱ(γ)h⟩ for any h),
+  l4ar.heisRep.zero_apply, l4ar.modelInner.smul_second (a copy of
+  l4ap.modelInner.smul_second), l4ar.theta.self_zero_of_directions and
+  l4ar.theta.self_zero_adelic; it imports GRH.Weil.ModelNormed (for
+  l4ao.modelModule.pointwise), so the closure of Construction2 also
+  gains ModelNormed, ModelSubmodule and ModelNorm (no name clash: checked
+  against blueprints and lib).
 
 ## Remaining theta entries
 
