@@ -251,8 +251,9 @@ the written path.
 ### Branches and local scope
 
 For multi-step branches, put `.` at the branch boundary and indent the
-tactics. A semicolon gives the same sequential meaning on one line
-(`split; . rfl; . rfl`). Both are presentation only.
+tactics. A semicolon gives the same meaning on one line
+(`split; . rfl; . rfl`): the pieces after the first continue at its
+column, so `. left; arith` keeps `arith` in the bullet's branch.
 
 ```g17
 proof

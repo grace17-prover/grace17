@@ -213,6 +213,7 @@ Cumulus. Theorem names are dotted and descriptive (`Subset.transitive`,
 
 ## Pitfalls that cost time
 
+- A bullet's goal, with every subgoal its steps create, is finished inside its branch. "no goals remain in this case; line K (…) closed it; the next goal, G, belongs to a sibling bullet" means the step starts a new `. ` bullet one level out; "the branch opened at line N (…) ends with K goal(s) unproved" means the steps that finish it belong indented beneath the bullet. `. left; arith` keeps `arith` in the bullet's branch.
 - `rw` reaches under `∀` and at projections but not under an existential goal; `refine ⟨…, ?_⟩` first. `rw thm with *` rewrites every instance present and says "nothing left to rewrite" when none is; a guarded rule needs its guard (`List(ℝ, xs)`, a membership) in context or it reports "does not match".
 - A power or product in a section over `polynomialRing(K, n)` needs `CommRing(K)` in the section too, or the operand cannot be placed in a ring and the check says so; never a silent natural-number reading.
 - `simp [rules] at h` uses a context equation only when it is named; `unfold` never rewrites with local equalities.

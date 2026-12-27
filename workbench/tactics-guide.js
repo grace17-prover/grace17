@@ -350,7 +350,7 @@ const helpInferenceRules = new Map([
   ["linarith", rule(["linear facts in Γ", "linear certificate for P"], "Γ ⊢ P", "linarith", "the certificate is built from the carrier's order lemmas")],
 
   ["sorry", rule([], "Γ ⊢ P", "sorry", "a synthetic axiom is introduced and recorded")],
-  [". tactic", rule(["each focused goal is solved under Γ"], "Γ ⊢ every goal produced by the parent command", "branches")],
+  [". tactic", rule(["each focused goal, with the subgoals its branch creates, is solved within its branch under Γ"], "Γ ⊢ every goal produced by the parent command", "branches")],
   ["tactic1; . tactic2", rule(["tactic1 produces focused goals", "tactic2 solves the next selected goal under Γ"], "Γ ⊢ the composed tactic result", ";")],
   ["tactic solve(rule) := simp [$rule]", rule(["macro expands to built-in tactic commands", "expanded commands construct a derivation from Γ"], "Γ ⊢ P", "macro", "expansion happens before checking")],
 

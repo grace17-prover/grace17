@@ -1385,8 +1385,8 @@ constructor
 Rule schema:
 
 ```text
-each focused goal is solved under Γ
-─────────────────────────────────────────────  branches
+each focused goal, with the subgoals its branch creates, is solved within its branch under Γ
+────────────────────────────────────────────────────────────────────────────────────────────  branches
 Γ ⊢ every goal produced by the parent command
 ```
 
