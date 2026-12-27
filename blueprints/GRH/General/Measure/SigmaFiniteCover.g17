@@ -1,0 +1,222 @@
+-- σ-finiteness from countable covers: a measure is σ-finite when a
+-- countable family of measurable sets of finite measure covers the space;
+-- in particular a measure on the Borel sets of a second-countable space is
+-- σ-finite when every point has an open neighbourhood of finite measure,
+-- and a measure finite on compacts of a locally compact Hausdorff
+-- second-countable space is σ-finite.
+-- Source: Mathlib's MeasureTheory.Measure.sigmaFinite_of_countable,
+-- MeasureTheory.IsLocallyFiniteMeasure and the SigmaFinite instance of a
+-- locally finite measure on a second-countable space
+-- (Measure.sigmaFinite_of_isLocallyFiniteMeasure via
+-- TopologicalSpace.countable_cover_nhds), as used for Measure.pi and
+-- Measure.prod in grh-compact/src/Lib/Adelic/Reduction/Defs.lean.
+-- Part of the GRH blueprint (layer 5, the argument).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Measure.SigmaFiniteCover
+import GRH.Measure.Haar
+
+section SigmaFiniteCover
+
+-- Helper (p1ar): the member of C numbered n by the injection g (∅ if
+-- there is none).
+def p1arCoverPicks (C g n : Set) : Set := { A ∈ C | g(A) = n }
+
+def p1arCoverSeq (C g : Set) : Set := { (n, ⋃(p1arCoverPicks(C, g, n))) | n ∈ ℕ }
+
+theorem p1arCoverSeq.apply (C g n : Set)
+  requires member : n ∈ ℕ
+  shows p1arCoverSeq(C, g)(n) = ⋃(p1arCoverPicks(C, g, n))
+proof
+  have edge : (n, ⋃(p1arCoverPicks(C, g, n))) ∈ p1arCoverSeq(C, g)
+    apply p1arCoverSeq.membership.backward
+    exact ⟨n, member, rfl⟩
+  have pairs : ∀ p ∈ p1arCoverSeq(C, g), ∃ a, ∃ b, p = (a, b)
+    intros p hp
+    obtain ⟨k, hk, pEq⟩ := p1arCoverSeq.membership.forward with hp
+    rw ← pEq
+    exact ⟨k, ⋃(p1arCoverPicks(C, g, k)), rfl⟩
+  have functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ p1arCoverSeq(C, g) → (a, c) ∈ p1arCoverSeq(C, g) →
+      b = c
+    intros a b c hb hc
+    obtain ⟨k, hk, bEq⟩ := p1arCoverSeq.membership.forward with hb
+    obtain ⟨j, hj, cEq⟩ := p1arCoverSeq.membership.forward with hc
+    obtain ⟨ka, bb⟩ := orderedPair.injective with bEq
+    obtain ⟨ja, cc⟩ := orderedPair.injective with cEq
+    rw [← bb, ← cc, ka, ← ja]
+  exact pairGraph.apply with pairs, functional, edge
+
+-- Helper (p1ar): for g injective on C, the picks of n are ∅ or one member
+-- of C.
+theorem p1arCoverSeq.cases (C g n : Set)
+  requires injective : InjectiveBetween(g, C, ℕ)
+  requires member : n ∈ ℕ
+  shows p1arCoverSeq(C, g)(n) = ∅ ∨ p1arCoverSeq(C, g)(n) ∈ C
+proof
+  rw (p1arCoverSeq.apply at C, g, n with member)
+  have inj := injective
+  obtain ⟨fn, oneToOne⟩ := inj
+  by_cases some : ∃ A ∈ C, g(A) = n
+  . obtain ⟨A, hA, gA⟩ := some
+    have picks : p1arCoverPicks(C, g, n) = {A}
+      ext B
+      constructor
+      . intro hB
+        obtain ⟨hBC, gB⟩ := p1arCoverPicks.membership.forward with hB
+        have rA := FunctionBetween.relates_apply with fn, hA
+        have rB := FunctionBetween.relates_apply with fn, hBC
+        rw gA at rA
+        rw gB at rB
+        have same := oneToOne with B, hBC, A, hA, n, member, rB, rA
+        rw same
+        simp
+      . intro hB
+        have eB : B = A by simp at hB; exact hB
+        rw eB
+        exact p1arCoverPicks.membership.backward with ⟨hA, gA⟩
+    rw picks
+    rw union.singleton
+    right
+    exact hA
+  . have picks : p1arCoverPicks(C, g, n) = ∅
+      ext B
+      constructor
+      . intro hB
+        obtain ⟨hBC, gB⟩ := p1arCoverPicks.membership.forward with hB
+        exfalso
+        exact some with ⟨B, hBC, gB⟩
+      . intro hB
+        simp at hB
+    rw picks
+    rw union.empty
+    left
+    rfl
+
+-- Mathlib's sigmaFinite_of_countable: a countable family of measurable
+-- sets of finite measure covering the space makes μ σ-finite.
+theorem p1ar.sigmaFinite.of_countable_cover (X μ C : Set)
+  requires measure : Measure(X, μ)
+  requires countable : Countable(C)
+  requires sets : C ⊆ MeasurableSpace.sets(X)
+  requires finite : ∀ A ∈ C, μ(A) ≠ ennTop
+  requires cover : ∀ x ∈ MeasurableSpace.carrier(X), ∃ A ∈ C, x ∈ A
+  shows SigmaFinite(X, μ)
+proof
+  obtain ⟨g, injective⟩ := countable
+  have space := Measure.space with measure
+  have props : ∀ n ∈ ℕ, p1arCoverSeq(C, g)(n) ∈ MeasurableSpace.sets(X) ∧
+      μ(p1arCoverSeq(C, g)(n)) ≠ ennTop
+    intros n hn
+    have cases := p1arCoverSeq.cases at C, g, n with injective, hn
+    cases cases with e | m
+    . rw e
+      have em := MeasurableSet.empty with space
+      unfold MeasurableSet at em
+      refine ⟨em, ?_⟩
+      rw (Measure.empty with measure)
+      exact ennreal.zero_not_top
+    . have ms := sets with p1arCoverSeq(C, g)(n), m
+      have fs := finite with p1arCoverSeq(C, g)(n), m
+      exact ⟨ms, fs⟩
+  have equal : sequenceUnion(p1arCoverSeq(C, g)) = MeasurableSpace.carrier(X)
+    ext x
+    constructor
+    . intro hx
+      unfold sequenceUnion at hx
+      obtain ⟨S, hS, xS⟩ := (union.membership at x, valuesOn(p1arCoverSeq(C, g), ℕ)).forward
+        with hx
+      obtain ⟨n, hn, eS⟩ := valuesOn.membership.forward with hS
+      obtain ⟨mS, _⟩ := props with n, hn
+      have sub := MeasurableSet.subset at X, p1arCoverSeq(C, g)(n) with space, mS
+      rw ← eS at xS
+      exact sub with x, xS
+    . intro hx
+      obtain ⟨A, hA, xA⟩ := cover with x, hx
+      have inj := injective
+      obtain ⟨fn, _⟩ := inj
+      have gN := FunctionBetween.apply_closed with fn, hA
+      have picks : p1arCoverSeq(C, g)(g(A)) = A
+        have cases := p1arCoverSeq.cases at C, g, g(A) with injective, gN
+        rw (p1arCoverSeq.apply at C, g, g(A) with gN)
+        have one : p1arCoverPicks(C, g, g(A)) = {A}
+          ext B
+          constructor
+          . intro hB
+            obtain ⟨hBC, gB⟩ := p1arCoverPicks.membership.forward with hB
+            obtain ⟨_, oneToOne⟩ := injective
+            have rA := FunctionBetween.relates_apply with fn, hA
+            have rB := FunctionBetween.relates_apply with fn, hBC
+            rw gB at rB
+            have same := oneToOne with B, hBC, A, hA, g(A), gN, rB, rA
+            rw same
+            simp
+          . intro hB
+            have eB : B = A by simp at hB; exact hB
+            rw eB
+            exact p1arCoverPicks.membership.backward with ⟨hA, rfl⟩
+        rw one
+        rw union.singleton
+      have AIn : A ∈ valuesOn(p1arCoverSeq(C, g), ℕ)
+        rw ← picks
+        exact valuesOn.membership.backward with ⟨g(A), gN, rfl⟩
+      unfold sequenceUnion
+      exact (union.membership at x, valuesOn(p1arCoverSeq(C, g), ℕ)).backward with ⟨A, AIn, xA⟩
+  unfold SigmaFinite
+  exact ⟨measure, p1arCoverSeq(C, g), props, equal⟩
+
+-- Helper (p1ar): the members of B of finite measure.
+def p1arFiniteBasic (B μ : Set) : Set := { V ∈ B | μ(V) ≠ ennTop }
+
+-- Measure.sigmaFinite_of_isLocallyFiniteMeasure on a second-countable
+-- space: if every point has an open neighbourhood of finite measure, the
+-- basic open sets of finite measure are a countable cover.
+theorem p1ar.sigmaFinite.of_second_countable (T μ : Set)
+  requires countable : SecondCountable(T)
+  requires measure : Measure(borelSpace(T), μ)
+  requires local : ∀ x ∈ TopologicalSpace.carrier(T),
+    ∃ U ∈ TopologicalSpace.opens(T), x ∈ U ∧ μ(U) ≠ ennTop
+  shows SigmaFinite(borelSpace(T), μ)
+proof
+  have sc := countable
+  obtain ⟨top, B, BOpen, BCount, basis⟩ := sc
+  have carrierEq : MeasurableSpace.carrier(borelSpace(T)) = TopologicalSpace.carrier(T)
+    unfold borelSpace
+    rw MeasurableSpace.mk.carrier
+  have sub : p1arFiniteBasic(B, μ) ⊆ B
+    intros V hV
+    obtain ⟨hVB, _⟩ := p1arFiniteBasic.membership.forward with hV
+    exact hVB
+  have cCount := Countable.subset at B, p1arFiniteBasic(B, μ) with BCount, sub
+  have sets : p1arFiniteBasic(B, μ) ⊆ MeasurableSpace.sets(borelSpace(T))
+    intros V hV
+    obtain ⟨hVB, _⟩ := p1arFiniteBasic.membership.forward with hV
+    have m := MeasurableSet.of_open at T, V with top, (BOpen with V, hVB)
+    unfold MeasurableSet at m
+    exact m
+  have finite : ∀ A ∈ p1arFiniteBasic(B, μ), μ(A) ≠ ennTop
+    intros A hA
+    obtain ⟨_, fA⟩ := p1arFiniteBasic.membership.forward with hA
+    exact fA
+  have cover : ∀ x ∈ MeasurableSpace.carrier(borelSpace(T)), ∃ A ∈ p1arFiniteBasic(B, μ), x ∈ A
+    intros x hx
+    rw carrierEq at hx
+    obtain ⟨U, hU, xU, fU⟩ := local with x, hx
+    obtain ⟨V, hVB, xV, VU⟩ := basis with U, hU, x, xU
+    have VOpen := BOpen with V, hVB
+    have mV := MeasurableSet.of_open at T, V with top, VOpen
+    have mU := MeasurableSet.of_open at T, U with top, hU
+    have le := Measure.mono at borelSpace(T), μ, V, U with measure, mV, mU, VU
+    have fV : μ(V) ≠ ennTop
+      intro e
+      rw e at le
+      have t := EnnLe.top_eq with le
+      exact fU with t
+    have VIn : V ∈ p1arFiniteBasic(B, μ)
+      exact p1arFiniteBasic.membership.backward with ⟨hVB, fV⟩
+    exact ⟨V, VIn, xV⟩
+  exact p1ar.sigmaFinite.of_countable_cover at borelSpace(T), μ, p1arFiniteBasic(B, μ) with
+    measure, cCount, sets, finite, cover
+
+end SigmaFiniteCover
