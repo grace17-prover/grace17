@@ -80,3 +80,30 @@ c·vac(x) = Σ_j (translate values of F) (`spaceTheta.heis`,
 `dataInner_rho_of_vacElem`, `heisRep_right_rho`; L4). The generator part
 needs (1), (3), the density/local constancy of finite images, and
 `vacuumRoot.norm_gal`.
+
+## l1ay pass (Dec 27)
+
+Start: 2 L1 entries on the New.grh path (AUDIT.md: `JetConjugateBound.vacuum`,
+`JetConjugateBound.generator`), both leaves. The verdict above still
+stands: neither can be closed without `complex_multiplication_theta`
+(unstated, L4), `frameSection.exists` (admitted) and the Weil-representation
+identities (L4). End: 2 (unchanged; nothing was split).
+
+Proved this pass (sorry-free, off the path until the entries use them):
+
+| Step of exists_isJetConjugate_generator | Blueprint theorem | For |
+|---|---|---|
+| `map_sum`, `map_smul` for a ℂ-valued linear form | `tkL1ay.linearForm.map_sum`, `.map_smul` (General/Algebra/LinearFormSum) | vacuum |
+| application law of a set-builder graph | `tkL1ay.pairGraph.apply` (same) | — |
+| hc: θ applied to the vacuum expansion, Σ_j m ℓ(ϱ(x_j)vac) θ(ϱ(−x_j)F) = \|J\| ℓ(F) θ(vac) | `tkL1ay.vacuumExpansion.apply_form` (Proof/Curve/VacuumExpansionValues) | vacuum |
+| hc at θ = θ∘ϱ(αx): \|J\| ℓ(F) vac(x) = Σ_j (expansion values) | `tkL1ay.vacuumExpansion.scaled_vacValue` (same) | vacuum |
+| the vacuum part from a vacuum expansion: c = \|J\| ℓ(F) is a vacuum scale for ⌈M⌉+4 given the factorisation, integrality and conjugate bounds of the expansion values | `tkL1ay.vacuumScale.of_expansion` (Proof/Curve/VacuumScaleExpansion) | vacuum |
+
+With `of_expansion` the vacuum entry needs, at each standard V: a vacuum
+expansion of the frame section F (`frameSection.exists`, its
+`VacuumExpansionOf` clause), the linearity of θ∘ϱ(αx) and of ℓ on 𝒮(V)
+and the module structure of 𝒮(V) (Weil, L4), a linear form ℓ with
+ℓ(F) ≠ 0 (the source's dataInner(vacElem)∘ϱ(−x_{j₀}), hj), the factorisation
+θ(ϱ(αx)ϱ(−x_j)F) = Π_i (translate values) (`frameSection.exists` plus the
+Heisenberg composition law, L4), and the bound M on the conjugates of the
+monomial-section values (`complex_multiplication_theta`).
