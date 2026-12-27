@@ -363,3 +363,41 @@ proof
 `);
   assert.match(message, /the branch opened at line \d+ \(constructor\) ends with 1 goal unproved; next is x = x/u);
 });
+
+test("a fact rcases took apart or clear removed is named as removed, not as a missing import", () => {
+  const taken = failure(main + `
+theorem taken (x : Set)
+  requires both : x = x ∧ x = x
+  shows x = x ∧ x = x
+proof
+  rcases both with ⟨first, second⟩
+  exact both
+`);
+  assert.match(taken, /unknown proof both: line \d+ \(rcases both with ⟨first, second⟩\) took it apart into first, second, and rcases removes the fact it takes apart; use the parts, or write obtain ⟨…⟩ := both, which keeps it/u);
+  const cleared = failure(main + `
+theorem cleared (x : Set)
+  requires h : x = x
+  shows x = x
+proof
+  clear h
+  exact h
+`);
+  assert.match(cleared, /unknown proof h: line \d+ \(clear h\) removed it from the context/u);
+  // obtain keeps its source, and a name rcases removed may be bound again.
+  check(main + `
+theorem kept (x : Set)
+  requires both : x = x ∧ x = x
+  shows x = x ∧ x = x
+proof
+  obtain ⟨first, second⟩ := both
+  exact both
+
+theorem rebound (x : Set)
+  requires both : x = x ∧ x = x
+  shows x = x → x = x
+proof
+  rcases both with ⟨first, second⟩
+  intro both
+  exact both
+`);
+});

@@ -207,7 +207,8 @@ Cumulus. Theorem names are dotted and descriptive (`Subset.transitive`,
 - Equivalences: `h.forward`, `h.backward`; conjunctions: `h.left`, `h.right`
   (bind the fact first; `(theorem with …).left` is not allowed).
 - Destructure directly: `obtain ⟨k, hk, eq⟩ := le` sees through a defined
-  predicate; no `unfold` first.
+  predicate; no `unfold` first. `obtain` keeps `le` in context, so never
+  copy a fact before taking it apart; `rcases le with …` removes it.
 - Nested-binder facts apply one binder at a time: `have first := f with hx`
   then `exact first with hy, same`.
 

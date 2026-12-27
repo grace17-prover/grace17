@@ -6494,6 +6494,10 @@ function elaborateTacticTheorem(
   // the goals pending when its bullet was read, less its own, are all that
   // remain.
   const branchFrames: { readonly indent: number; readonly remaining: number; readonly opened: SourceLine; closedAt?: SourceLine }[] = [];
+  // Local facts a step removed from the context (`rcases` takes its source
+  // apart, `clear` drops it), so that a later use of the name is told why
+  // it is missing rather than offered an import.
+  const removedLocals = new Map<string, { readonly line: SourceLine; readonly how: string }>();
   // Strict focusing: a bullet's goal, with every subgoal it creates, must be
   // proved before the branch ends, and a closed branch takes no further steps.
   const unfinishedBranch = (frame: { readonly remaining: number; readonly opened: SourceLine }, at: number): SurfaceError =>
@@ -8656,6 +8660,11 @@ function elaborateTacticTheorem(
       const local = subjectProof(source);
       destructureProof(line, current, parseDestructurePattern(recursiveCases[2]!, line.number), local.formula, local.proof,
         current.locals.has(source) ? source : undefined, true);
+      if (current.locals.has(source)) {
+        const parts = [...recursiveCases[2]!.matchAll(/[\p{L}_][\p{L}\p{N}_'.]*/gu)].map(match => match[0])
+          .filter(part => part !== "_" && part !== "rfl" && part !== "with" && part !== source);
+        removedLocals.set(source, { line, how: `took it apart${parts.length ? ` into ${parts.join(", ")}` : ""}, and rcases removes the fact it takes apart; use the parts, or write obtain ⟨…⟩ := ${source}, which keeps it` });
+      }
       continue;
     }
     const casesConjunction = casesCommand?.[1] === "cases" && casesSubject && casesPattern
@@ -8680,6 +8689,7 @@ function elaborateTacticTheorem(
       if (!local) throw new SurfaceError(line.number, `unknown local proof ${clear[1]}`);
       const locals = new Map(current.locals);
       locals.delete(clear[1]!);
+      removedLocals.set(clear[1]!, { line, how: "removed it from the context" });
       const index = current.assumptions.findIndex(item => formulaEquals(item, local.formula));
       const assumptions = index < 0 ? current.assumptions : current.assumptions.filter((_, itemIndex) => itemIndex !== index);
       replaceWith(line, [{ goal: current.goal, assumptions, locals }], ([proof]) => proof!);
@@ -11725,7 +11735,11 @@ function elaborateTacticTheorem(
     } catch (error) {
       stepFailed = true;
       const message = (error instanceof Error ? error.message : String(error)).replace(/^line \d+: /u, "");
-      const failure = error instanceof SurfaceError ? error : new SurfaceError(line.number, message);
+      const unknown = /^unknown proof ([^\s;.]+)/u.exec(message);
+      const removed = unknown ? removedLocals.get(unknown[1]!) : undefined;
+      const failure = removed && removed.line.number < line.number
+        ? new SurfaceError(line.number, `unknown proof ${unknown![1]}: line ${removed.line.number} (${removed.line.text}) ${removed.how}`)
+        : error instanceof SurfaceError ? error : new SurfaceError(line.number, message);
       // `traceSteps` is retained by reference: the finally block
       // below appends the failing command and its unchanged/partial goal state.
       if (captureTrace) failure.partialTrace ??= { initial, steps: traceSteps, ...(narrative.length ? { narrative } : {}), ...(scopeEntries.length ? { scope: scopeEntries } : {}) };
