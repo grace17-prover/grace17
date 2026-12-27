@@ -121,3 +121,41 @@ no sorry. P2 sorry sites on the New.grh path: 12 at the start, 11 at the end (th
 module now: Hall 0 (was 1), CuspidalSupport 0 (was 1), HallComm 0, HallTranspose 0, LabelCharExistence 0,
 Green 3 (was 4; the moved entry), Cuspidal 2 (unused: greenCuspidal.mul_constOne, invertibleMatrices.card),
 Labels 15 (unchanged).
+
+# Pass p2am (2026-12-27)
+
+Start (branch grant/grh-cloud-audit-p2am, merged with grant/grh-blueprint): AUDIT.md still lists
+`sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists`, but that entry was closed by p2al; the audit of
+`p2ab.labelCharLaws.exists` (LocalGL/LabelCharExistence.g17) is complete with no sorry. P2 sorry sites on the
+New.grh path: 11 (10 theorems) at the start, 11 (10 theorems) at the end; nothing added, nothing removed.
+
+`labelIdem.orthogonal` (Labels.g17, two sites) cannot close in one pass: its proof
+`p2acL.labelIdem.orthogonal_of_irreducible` (LabelIdempotents.g17) needs Green's theorem
+`IsLabel.irreducible_character` (Wedderburn-level irreducibility criterion `virtualChars.irreducible_criterion`,
+`labelChar.degree_bounds`, the Brauer-lift/Shintani lifts) and the orthonormality `rankInner.labelChar`.
+Wiring it now would trade one admitted theorem for two (or three), so it was not done.
+
+## Done (new module GRH.LocalGL.LabelOrthonormal, off the New.grh path)
+
+- Induction on labels: `p2am.label.factor` (a label of positive degree has a monic irreducible factor) and
+  `p2am.label.quotient` (c = P c₀ with c₀ a label of degree r − deg P, P ∤ c₀, P a label of positive degree).
+- `rankInner.labelChar` (orthonormality of the Ξ_c), `skew.greenTau_labelChar`, `rankInner.labelChar_mul_constOne`,
+  `skew.detChar_labelChar`, `labelChar.rankPart`: moved from Labels.g17 (statements unchanged) and proved.
+  `labelChar.rankPart` audits complete (no sorry) via `p2am.hallMul.concentrated` (a product of functions
+  concentrated in dimensions a, b is concentrated in a + b).
+- `greenTau.orthonormal` and `greenTau.skew_constOne`: moved from Green.g17 (statements unchanged) and proved
+  from the torus formula `rankInner.greenCuspidal_mulMu` (Green.g17, admitted) through
+  `p2am.greenTau.inner_torus` (signs, rank parts, ⟨C_η, C_ζ⟩_d = ⟨C_η, β_ζ μ⟩_d, F = k(x)) and
+  `p2am.rankInner.greenCuspidal_constOne`. `greenTau.skew_constOne` rests on the torus formula alone
+  (`p2am.theta.mean_zero`, the vanishing of the mean of conj θ_x over k(x)ˣ for x ≠ 1, is proved: |k(x)| = q^d,
+  `p2aj.unitChar.onto` over the over-extension K/k(x), and reindexing by z ↦ wz).
+- Remaining leaves under `rankInner.labelChar`: the torus formula and `p2am.torus.brauer_sum` (the mean over
+  z ∈ k(x)ˣ of conj θ_x(z) β_{θ_y}(y ↦ zy) is [P = S]). Missing for brauer_sum: the characteristic polynomial of
+  multiplication by z on k(x) over k is minpoly(z)^(d/deg z), so β_{θ_y}(z·) = Σ_{i<d} θ_y(z^(q^i)); then
+  `p2aj.thetaChar.frobenius`, orthogonality of θ_x and θ_w on k(x)ˣ (generalize `p2am.theta.mean_zero` from
+  roots of P to any w ∈ k(x)ˣ, with `thetaChar.mul`) and Σ_i [x = y^(q^i)] = [P = S].
+- `skew.detChar_labelChar` additionally rests on `labelChar.linear` (needs the 1 × 1 values: μ = −1 and
+  C_η = −β_η in dimension 1, det and characteristic polynomial of a 1 × 1 matrix).
+
+Labels.g17 now has 5 fewer admitted theorems (moved), Green.g17 2 fewer (moved); LabelOrthonormal has one
+admitted theorem (`p2am.torus.brauer_sum`).
