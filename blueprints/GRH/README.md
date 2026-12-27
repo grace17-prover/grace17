@@ -307,14 +307,14 @@ graph TD
 |---|---:|---:|---:|
 | GRH.Adelic.Adeles | 99 | 92 | 7 |
 | GRH.Adelic.Adeles.AdditiveCharDefs | 73 | 70 | 3 |
-| GRH.Adelic.Adeles.AdelicModulus | 15 | 0 | 15 |
-| GRH.Adelic.Adeles.CoprimeValuation | 39 | 19 | 20 |
+| GRH.Adelic.Adeles.AdelicModulus | 15 | 1 | 14 |
+| GRH.Adelic.Adeles.CoprimeValuation | 39 | 21 | 18 |
 | GRH.Adelic.Adeles.FinCharTrace | 23 | 23 | 0 |
 | GRH.Adelic.Adeles.FinitePlaceDensity | 11 | 0 | 11 |
 | GRH.Adelic.Adeles.IdeleHilbert90 | 12 | 0 | 12 |
 | GRH.Adelic.Adeles.LocalComponents | 32 | 15 | 17 |
 | GRH.Adelic.Adeles.OneSidedPoisson | 5 | 0 | 5 |
-| GRH.Adelic.Adeles.RationalPoints | 21 | 4 | 17 |
+| GRH.Adelic.Adeles.RationalPoints | 23 | 10 | 13 |
 | GRH.Adelic.Cartan.ProjectiveModules | 5 | 0 | 5 |
 | GRH.Adelic.CuspForms | 97 | 92 | 5 |
 | GRH.Adelic.CuspForms.AlgebraicForms | 15 | 0 | 15 |
@@ -337,12 +337,12 @@ graph TD
 | GRH.Adelic.QuotientMeasure.Unimodular | 19 | 0 | 19 |
 | GRH.Adelic.Reduction.Defs | 65 | 61 | 4 |
 | GRH.Adelic.Reduction.MahlerForms | 5 | 0 | 5 |
-| GRH.Adelic.Reduction.MinkowskiSecond | 17 | 1 | 16 |
+| GRH.Adelic.Reduction.MinkowskiSecond | 30 | 19 | 11 |
 | GRH.Adelic.Transference.MassBasic | 11 | 0 | 11 |
 | GRH.Adelic.Unitary.CongruenceLevel | 55 | 41 | 14 |
 | GRH.Adelic.Unitary.SpaceBasic | 9 | 0 | 9 |
 | GRH.Adelic.Unitary.SpaceDefs | 52 | 46 | 6 |
-| GRH.Adelic.Witt.FrameAction | 13 | 0 | 13 |
+| GRH.Adelic.Witt.FrameAction | 13 | 1 | 12 |
 | GRH.Adelic.Witt.SpaceOperations | 17 | 10 | 7 |
 | GRH.Adelic.Witt.tkL3abBlockDiag | 2 | 2 | 0 |
 | GRH.Adelic.Witt.tkL3agOrthonormal | 11 | 11 | 0 |
@@ -443,7 +443,7 @@ graph TD
 | GRH.Cyclotomy.Fields | 43 | 39 | 4 |
 | GRH.Cyclotomy.RootsOfUnity | 110 | 109 | 1 |
 | GRH.DirichletCharacter | 188 | 188 | 0 |
-| GRH.DiscreteSeries.Basic | 10 | 2 | 8 |
+| GRH.DiscreteSeries.Basic | 13 | 7 | 6 |
 | GRH.DiscreteSeries.CayleyMeasure | 11 | 0 | 11 |
 | GRH.DiscreteSeries.Character | 13 | 0 | 13 |
 | GRH.DiscreteSeries.CuspKernel | 19 | 0 | 19 |
@@ -471,8 +471,10 @@ graph TD
 | GRH.Fourier.Torus | 21 | 0 | 21 |
 | GRH.FunctionalEquation | 493 | 493 | 0 |
 | GRH.GaloisRep.Attached | 13 | 7 | 6 |
-| GRH.GaloisRep.Hilbert90 | 51 | 49 | 2 |
-| GRH.GaloisRep.Hilbert90Limits | 25 | 24 | 1 |
+| GRH.GaloisRep.Hilbert90 | 49 | 48 | 1 |
+| GRH.GaloisRep.Hilbert90Finite | 52 | 52 | 0 |
+| GRH.GaloisRep.Hilbert90Frame | 53 | 53 | 0 |
+| GRH.GaloisRep.Hilbert90Limits | 25 | 25 | 0 |
 | GRH.GaloisRep.HodgeTate | 1 | 0 | 1 |
 | GRH.GaloisRep.Places | 13 | 3 | 10 |
 | GRH.GaloisRep.Pseudocharacter | 23 | 1 | 22 |
@@ -939,5 +941,5 @@ graph TD
 | GRH.Weil.Unramified.VacuumSetting | 22 | 22 | 0 |
 | GRH.Weil.Unramified.VacuumSplit | 49 | 49 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **23435** | **20388** | **3047** |
+| **total** | **23556** | **20526** | **3030** |
 <!-- /blueprint-status -->
