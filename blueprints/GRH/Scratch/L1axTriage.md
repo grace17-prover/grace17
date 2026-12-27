@@ -89,7 +89,7 @@ stands: neither can be closed without `complex_multiplication_theta`
 (unstated, L4), `frameSection.exists` (admitted) and the Weil-representation
 identities (L4). End: 2 (unchanged; nothing was split).
 
-Proved this pass (sorry-free, off the path until the entries use them):
+Proved this pass (sorry-free by per-theorem audit of `tkL1ay.vacuumScale.of_expansion` and `tkL1ay.padicPlaceNorm.natMulMul_le_one`, off the path until the entries use them):
 
 | Step of exists_isJetConjugate_generator | Blueprint theorem | For |
 |---|---|---|
@@ -97,6 +97,7 @@ Proved this pass (sorry-free, off the path until the entries use them):
 | application law of a set-builder graph | `tkL1ay.pairGraph.apply` (same) | — |
 | hc: θ applied to the vacuum expansion, Σ_j m ℓ(ϱ(x_j)vac) θ(ϱ(−x_j)F) = \|J\| ℓ(F) θ(vac) | `tkL1ay.vacuumExpansion.apply_form` (Proof/Curve/VacuumExpansionValues) | vacuum |
 | hc at θ = θ∘ϱ(αx): \|J\| ℓ(F) vac(x) = Σ_j (expansion values) | `tkL1ay.vacuumExpansion.scaled_vacValue` (same) | vacuum |
+| integrality of the terms m·z·w of the evaluated expansion | `tkL1ay.padicPlaceNorm.mul_le_one`, `.natMulMul_le_one` (General/PadicPlaceProduct) | vacuum |
 | the vacuum part from a vacuum expansion: c = \|J\| ℓ(F) is a vacuum scale for ⌈M⌉+4 given the factorisation, integrality and conjugate bounds of the expansion values | `tkL1ay.vacuumScale.of_expansion` (Proof/Curve/VacuumScaleExpansion) | vacuum |
 
 With `of_expansion` the vacuum entry needs, at each standard V: a vacuum
