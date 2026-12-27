@@ -158,8 +158,10 @@ Wiring it now would trade one admitted theorem for two (or three), so it was not
 - Remaining leaves under `rankInner.labelChar` and `greenTau.orthonormal`: the torus formula
   `rankInner.greenCuspidal_mulMu` (Green.g17) and `p2am.brauer.mulLeft`. Under `greenTau.skew_constOne` and
   `rankInner.labelChar_mul_constOne`: the torus formula alone.
-- `skew.detChar_labelChar` additionally rests on `labelChar.linear` (needs the 1 × 1 values: μ = −1 and
-  C_η = −β_η in dimension 1, det and characteristic polynomial of a 1 × 1 matrix).
+- `skew.detChar_labelChar` additionally rests on `labelChar.linear`. Proved toward it: μ = −1 in dimension 1
+  (`p2am.hallMoebius.dim_one`) and C_η = −β_η in dimension 1 (`p2am.greenCuspidal.dim_one`), through
+  `p2am.hallMul.vanish_one` (F, H vanishing in dimension 0 ⇒ F ∗ H vanishes in dimension 1). Still missing: the
+  determinant and the characteristic polynomial X − a of a 1 × 1 matrix (a), and rootSum at X − a.
 - For `labelIdem.orthogonal` the open inputs are now `IsLabel.irreducible_character`, the torus formula and
   `p2am.brauer.mulLeft`; wiring it through `p2acL.labelIdem.orthogonal_of_irreducible` (LabelIdempotents.g17,
   after moving labelIdem.orthogonal and its users behind LabelOrthonormal) still trades one admitted theorem for three.
