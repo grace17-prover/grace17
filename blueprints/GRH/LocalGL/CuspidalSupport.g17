@@ -1,0 +1,2434 @@
+-- The support of a cuspidal class function: over a finite field a cuspidal
+-- F vanishes at an endomorphism g unless the characteristic polynomial of g
+-- is a power of one irreducible polynomial. A stable subspace C such that
+-- every block triangular extension of (g|C, g on V/C) is conjugate to g
+-- (a Sylvester equation, solved by injectivity on the finite set of linear
+-- maps) gives a block average equal to F(g); for C the kernel of P(g)^N,
+-- P irreducible with P(g) singular and N where the ranges of P(g)^k
+-- stabilize, cuspidality forces C = V.
+-- Source: grh-compact/src/Lib/LocalGL/Green/CuspidalSupport.lean
+-- (Hall.IsCuspidal.exists_charpoly_eq_pow).
+-- Part of the GRH blueprint (layer 4, Lib/LocalGL, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.LocalGL.CuspidalSupport
+import GRH.LocalGL.Cuspidal
+import GRH.General.LinearAlgebra.MatrixSingularFactor
+import GRH.General.LinearAlgebra.MatrixRangeStable
+
+-- Section: Polynomials in commuting matrices (copied from
+-- GRH.General.LinearAlgebra.AdelicRingDefs, matPolyEval.semiconj, whose
+-- module is outside this closure)
+def p2alSemiconjAgree (R n m c x y : Set) : Set :=
+  { p ∈ polynomials({0}, R.carrier, R.zero) |
+    matMul(R, m, n, n, c, matPolyEval(R, n, x, p)) =
+      matMul(R, m, m, n, matPolyEval(R, m, y, p), c) }
+
+section P2alMatrixPolynomials
+variable (R n : Set)
+hypothesis ring : CommRing(R)
+hypothesis finite : Finite(n)
+
+-- Helper: cx = yc gives c xᵏ = yᵏ c.
+theorem p2al.matPow.semiconj (m c x y : Set) (k : Nat)
+  requires finiteM : Finite(m)
+  requires matrixC : c ∈ matrixSpace(R, m, n)
+  requires matrixX : x ∈ matrixSpace(R, n, n)
+  requires matrixY : y ∈ matrixSpace(R, m, m)
+  requires semiconj : matMul(R, m, n, n, c, x) = matMul(R, m, m, n, y, c)
+  shows matMul(R, m, n, n, c, matPow(R, n, x, k)) =
+    matMul(R, m, m, n, matPow(R, m, y, k), c)
+proof
+  induction k
+  | zero =>
+    rw [matPow, matPow]
+    rw (matMul.one_right at R, m, n, c with ring, finite, matrixC)
+    rw (matMul.one_left at R, m, n, c with ring, finiteM, matrixC)
+  | succ(j) using ih =>
+    rw [matPow, matPow]
+    have pj := matPow.mem at R, n, x, j with ring, finite, matrixX
+    have qj := matPow.mem at R, m, y, j with ring, finiteM, matrixY
+    rw ← (matMul.assoc at R, m, n, n, n, c, matPow(R, n, x, j), x with ring, finite, finite, matrixC, pj, matrixX)
+    rw ih
+    rw (matMul.assoc at R, m, m, n, n, matPow(R, m, y, j), c, x with ring, finiteM, finite, qj, matrixC, matrixX)
+    rw semiconj
+    rw ← (matMul.assoc at R, m, m, m, n, matPow(R, m, y, j), y, c with ring, finiteM, finiteM, qj, matrixY, matrixC)
+
+-- ValuedMatrix.lean, aeval_semiconj: cx = yc gives c q(x) = q(y) c.
+theorem p2al.matPolyEval.semiconj (m c x y q : Set)
+  requires finiteM : Finite(m)
+  requires matrixC : c ∈ matrixSpace(R, m, n)
+  requires matrixX : x ∈ matrixSpace(R, n, n)
+  requires matrixY : y ∈ matrixSpace(R, m, m)
+  requires semiconj : matMul(R, m, n, n, c, x) = matMul(R, m, m, n, y, c)
+  requires poly : q ∈ Ring.carrier(polynomialRing(R, {0}))
+  shows matMul(R, m, n, n, c, matPolyEval(R, n, x, q)) =
+    matMul(R, m, m, n, matPolyEval(R, m, y, q), c)
+proof
+  have parts := CommRing.parts with ring
+  have ringR := CommRing.to_ring with ring
+  have p0 := poly
+  rw polynomialRing.carrierOf at p0
+  have base : constantFunction(monomials({0}), R.carrier, R.zero) ∈ p2alSemiconjAgree(R, n, m, c, x, y)
+    have pr := CommRing.to_ring with (polynomialRing.comm_ring at R, {0} with ring)
+    have zp := Ring.zero_mem at polynomialRing(R, {0}) with pr
+    rw [polynomialRing.zeroOf, polynomialRing.carrierOf] at zp
+    apply p2alSemiconjAgree.membership.backward
+    refine ⟨zp, ?_⟩
+    rw (cldA.matPolyEval.zero at R, n, x with ring, finite, matrixX)
+    rw (cldA.matPolyEval.zero at R, m, y with ring, finiteM, matrixY)
+    rw (matMul.zero_right_of at R, m, n, n, c with ring, finite, matrixC)
+    rw (matMul.zero_left_of at R, m, m, n, c with ring, finiteM, matrixC)
+  have terms : ∀ a ∈ R.carrier, ∀ mono ∈ monomials({0}), polynomialTerm({0}, R.carrier, R.zero, a, mono) ∈ p2alSemiconjAgree(R, n, m, c, x, y)
+    intros a ha mono hm
+    obtain ⟨kNat, shape⟩ := cldA.monomial.shape at R, mono with ring, hm
+    have zeroR := Ring.zero_mem at R with ringR
+    have t0 := polynomialTerm.member at {0}, R.carrier, R.zero, a, mono with zeroR, ha
+    apply p2alSemiconjAgree.membership.backward
+    refine ⟨t0, ?_⟩
+    rw shape
+    rw (cldA.matPolyEval.term at R, n, x, a, mono(0) with ring, finite, matrixX, ha)
+    rw (cldA.matPolyEval.term at R, m, y, a, mono(0) with ring, finiteM, matrixY, ha)
+    have px := matPow.mem at R, n, x, mono(0) with ring, finite, matrixX
+    have py := matPow.mem at R, m, y, mono(0) with ring, finiteM, matrixY
+    rw (matMul.smul_right at R, m, n, n, a, c, matPow(R, n, x, mono(0)) with ring, finite, ha, matrixC, px)
+    rw (matMul.smul_left at R, m, m, n, a, matPow(R, m, y, mono(0)), c with ring, finiteM, ha, py, matrixC)
+    rw (p2al.matPow.semiconj at R, n, m, c, x, y, mono(0) with ring, finite, finiteM, matrixC, matrixX, matrixY, semiconj)
+  have sums : ∀ f ∈ p2alSemiconjAgree(R, n, m, c, x, y), ∀ g ∈ p2alSemiconjAgree(R, n, m, c, x, y), coefficientAdd(monomials({0}), R.carrier, R.add, R.zero, R.neg, R.mul, R.one, f, g) ∈ p2alSemiconjAgree(R, n, m, c, x, y)
+    intros f hf g hg
+    obtain ⟨f0, fe⟩ := p2alSemiconjAgree.membership.forward with hf
+    obtain ⟨g0, ge⟩ := p2alSemiconjAgree.membership.forward with hg
+    have s0 := polynomials.add at {0}, R.carrier, R.add, R.zero, R.neg, R.mul, R.one, f, g with parts, f0, g0
+    apply p2alSemiconjAgree.membership.backward
+    refine ⟨s0, ?_⟩
+    have fm : f ∈ Ring.carrier(polynomialRing(R, {0}))
+      rw polynomialRing.carrierOf
+      exact f0
+    have gm : g ∈ Ring.carrier(polynomialRing(R, {0}))
+      rw polynomialRing.carrierOf
+      exact g0
+    rw (cldA.matPolyEval.add at R, n, x, f, g with ring, finite, matrixX, fm, gm)
+    rw (cldA.matPolyEval.add at R, m, y, f, g with ring, finiteM, matrixY, fm, gm)
+    have mfx := cldA.matPolyEval.mem at R, n, x, f with ring, finite, matrixX, fm
+    have mgx := cldA.matPolyEval.mem at R, n, x, g with ring, finite, matrixX, gm
+    have mfy := cldA.matPolyEval.mem at R, m, y, f with ring, finiteM, matrixY, fm
+    have mgy := cldA.matPolyEval.mem at R, m, y, g with ring, finiteM, matrixY, gm
+    rw (matMul.add_right at R, m, n, n, c, matPolyEval(R, n, x, f), matPolyEval(R, n, x, g) with ring, finite, matrixC, mfx, mgx)
+    rw (matMul.add_left at R, m, m, n, matPolyEval(R, m, y, f), matPolyEval(R, m, y, g), c with ring, finiteM, mfy, mgy, matrixC)
+    rw [fe, ge]
+  have inS := polynomials.induction at {0}, R.carrier, R.add, R.zero, R.neg, R.mul, R.one, p2alSemiconjAgree(R, n, m, c, x, y), q with parts, p0, base, terms, sums
+  obtain ⟨_, result⟩ := p2alSemiconjAgree.membership.forward with inS
+  exact result
+
+end P2alMatrixPolynomials
+
+section P2alKrylovPoly
+variable (K : Set)
+hypothesis comm : CommRing(K)
+hypothesis polys : CommRing(polynomialRing(K, {0}))
+
+-- A monic P of degree d minus its leading term X^d has degree < d.
+theorem p2al.monic.low_part (P : polynomialRing(K, {0}))
+  requires monic : PolyMonic(K, P)
+  shows polynomialTerm({0}, K.carrier, K.zero, K.one, {(0, polyNatDegree(K, P))}) ∈ Ring.carrier(polynomialRing(K, {0})) ∧
+    polyDegrees(K, P - polynomialTerm({0}, K.carrier, K.zero, K.one, {(0, polyNatDegree(K, P))})) ⊆ polyNatDegree(K, P)
+proof
+  have ringK := CommRing.to_ring with comm
+  have zeroK := Ring.zero_mem at K with ringK
+  have oneK := Ring.one_mem at K with ringK
+  have dN : polyNatDegree(K, P) ∈ ℕ by typecheck
+  have tIn := polynomialTerm.member at {0}, K.carrier, K.zero, K.one, {(0, polyNatDegree(K, P))} with
+    zeroK, oneK
+  have tR : polynomialTerm({0}, K.carrier, K.zero, K.one, {(0, polyNatDegree(K, P))}) ∈ Ring.carrier(polynomialRing(K, {0}))
+    rw polynomialRing.carrierOf
+    exact tIn
+  refine ⟨tR, ?_⟩
+  intros k hk
+  obtain ⟨kN, nz⟩ := polyDegrees.membership.forward with hk
+  have kNat := nat.omega.backward with kN
+  have dNat := nat.omega.backward with dN
+  have sub := uni.coeff_sub at K, P, polynomialTerm({0}, K.carrier, K.zero, K.one, {(0, polyNatDegree(K, P))}), k with comm, polys
+  unfold polyCoeff at sub
+  rw sub at nz
+  by_contra notLess
+  by_cases same : k = polyNatDegree(K, P)
+  . have mon := monic
+    obtain ⟨_, lead⟩ := mon
+    unfold polyLeadingCoeff at lead
+    obtain ⟨tc, _⟩ := uni.term_coeff at K, K.one, polyNatDegree(K, P), k with comm, polys
+    have t1 := tc with same
+    unfold polyCoeff at t1
+    rw [t1, same, lead] at nz
+    apply nz
+    ring
+  . have notLt : ¬(k < polyNatDegree(K, P))
+      intro kl
+      have toMem := membership.of_Less at k, polyNatDegree(K, P) with kNat, dNat
+      exact notLess with (toMem with kl)
+    have lt : polyNatDegree(K, P) < k by arith
+    have c1 := polyNatDegree.coeff_zero_of_lt at K, P, k with comm, polys, lt
+    obtain ⟨_, tc⟩ := uni.term_coeff at K, K.one, polyNatDegree(K, P), k with comm, polys
+    have c2 := tc with same
+    unfold polyCoeff at c1
+    unfold polyCoeff at c2
+    rw [c1, c2] at nz
+    apply nz
+    ring
+
+-- P = (P − X^d) + X^d.
+theorem p2al.monic.split (P : polynomialRing(K, {0}))
+  requires tIn : polynomialTerm({0}, K.carrier, K.zero, K.one, {(0, polyNatDegree(K, P))}) ∈
+    polynomialRing(K, {0})
+  shows P = (P - polynomialTerm({0}, K.carrier, K.zero, K.one, {(0, polyNatDegree(K, P))})) +
+    polynomialTerm({0}, K.carrier, K.zero, K.one, {(0, polyNatDegree(K, P))})
+proof
+  ring
+
+theorem p2al.bezout.swap (Q y e P : polynomialRing(K, {0}))
+  requires eq : Q * y + e * P = polynomialRing(K, {0})[1]
+  shows y * Q + e * P = polynomialRing(K, {0})[1]
+proof
+  rw ← eq
+  ring
+-- Two monic polynomials, the first a multiple of the second and of no
+-- larger degree, are equal.
+theorem p2al.monic.eq_of_multiple (P Q e : polynomialRing(K, {0}))
+  requires nontrivial : Ring.zero(K) ≠ Ring.one(K)
+  requires monicP : PolyMonic(K, P)
+  requires monicQ : PolyMonic(K, Q)
+  requires deg : polyNatDegree(K, Q) ≤ polyNatDegree(K, P)
+  requires product : Q = e * P
+  shows Q = P
+proof
+  have ringK := CommRing.to_ring with comm
+  have mq := monicQ
+  obtain ⟨_, leadQ⟩ := mq
+  rw (uni.lead_eq at K, Q with comm, polys) at leadQ
+  have mp := monicP
+  obtain ⟨_, leadP⟩ := mp
+  rw (uni.lead_eq at K, P with comm, polys) at leadP
+  have qnz : Q ≠ Ring.zero(polynomialRing(K, {0}))
+    intro q0
+    have z := uni.zero_coeff at K, polyNatDegree(K, Q) with comm, polys
+    rw ← q0 at z
+    rw leadQ at z
+    apply nontrivial
+    rw z
+  have qpe : Q = P * e
+    rw product
+    ring
+  have le2 := uni.monic_dvd_le at K, P, e, Q with comm, polys, nontrivial, monicP, qpe, qnz
+  have same : polyNatDegree(K, Q) = polyNatDegree(K, P) by arith
+  have dN : polyNatDegree(K, P) ∈ ℕ by typecheck
+  have dNat := nat.omega.backward with dN
+  have rC : Q - P ∈ Ring.carrier(polynomialRing(K, {0})) by typecheck
+  have rIn : Q - P ∈ polyDegreeLT(K, polyNatDegree(K, P))
+    apply polyDegreeLT.membership.backward
+    refine ⟨rC, ?_⟩
+    intros k hk
+    obtain ⟨kN, nz⟩ := polyDegrees.membership.forward with hk
+    have kNat := nat.omega.backward with kN
+    have sub := uni.coeff_sub at K, Q, P, k with comm, polys
+    unfold polyCoeff at sub
+    rw sub at nz
+    by_contra notLess
+    by_cases eqk : k = polyNatDegree(K, P)
+    . have lq := leadQ
+      have lp := leadP
+      unfold polyCoeff at lq
+      unfold polyCoeff at lp
+      rw same at lq
+      rw ← eqk at lq
+      rw ← eqk at lp
+      rw [lq, lp] at nz
+      apply nz
+      ring
+    . have lt : polyNatDegree(K, P) < k by arith
+      have ltQ : polyNatDegree(K, Q) < k by arith
+      have c1 := polyNatDegree.coeff_zero_of_lt at K, P, k with comm, polys, lt
+      have c2 := polyNatDegree.coeff_zero_of_lt at K, Q, k with comm, polys, ltQ
+      unfold polyCoeff at c1
+      unfold polyCoeff at c2
+      rw [c1, c2] at nz
+      apply nz
+      ring
+  have zC : Ring.zero(polynomialRing(K, {0})) ∈ Ring.carrier(polynomialRing(K, {0})) by typecheck
+  have zIn : Ring.zero(polynomialRing(K, {0})) ∈ polyDegreeLT(K, polyNatDegree(K, P))
+    apply polyDegreeLT.membership.backward
+    refine ⟨zC, ?_⟩
+    intros k hk
+    obtain ⟨kN, nz⟩ := polyDegrees.membership.forward with hk
+    exfalso
+    have z := uni.zero_coeff at K, k with comm, polys
+    unfold polyCoeff at z
+    exact nz with z
+  have eq : e * P + Ring.zero(polynomialRing(K, {0})) = polynomialRing(K, {0})[1] * P + (Q - P)
+    rw ← product
+    ring
+  obtain ⟨_, r0⟩ := uni.div_unique at K, P, e, Ring.zero(polynomialRing(K, {0})), polynomialRing(K, {0})[1], Q - P with comm, polys, nontrivial, monicP, zIn, rIn, eq
+  have back : Q = (Q - P) + P by ring
+  rw back
+  rw ← r0
+  ring
+end P2alKrylovPoly
+
+section CuspidalSupport
+
+-- Section: The Sylvester map
+-- y ↦ y ∘ b − a ∘ y on the linear maps W → V.
+def p2alSylv (W V a b y : Set) : Set :=
+  pointwiseSum(Module.carrier(W), V, compose(y, b, Module.carrier(W), Module.carrier(W),
+    Module.carrier(V)), pointwiseNeg(Module.carrier(W), V, compose(a, y, Module.carrier(W),
+    Module.carrier(V), Module.carrier(V))))
+
+theorem p2al.sylv.facts (K V a W b y : Set)
+  requires ring : Ring(K)
+  requires ha : a ∈ linearMaps(V, K, V)
+  requires hb : b ∈ linearMaps(W, K, W)
+  requires hy : y ∈ linearMaps(W, K, V)
+  shows p2alSylv(W, V, a, b, y) ∈ linearMaps(W, K, V) ∧
+    ∀ w ∈ Module.carrier(W), p2alSylv(W, V, a, b, y)(w) =
+      call2(Module.add(V), y(b(w)), apply(Module.neg(V), a(y(w))))
+proof
+  have aLin := linearMaps.linear with ha
+  have bLin := linearMaps.linear with hb
+  have yLin := linearMaps.linear with hy
+  have moduleV := LinearMap.source_module with aLin
+  have moduleW := LinearMap.source_module with bLin
+  have aFn := LinearMap.function_of with aLin
+  have bFn := LinearMap.function_of with bLin
+  have yFn := LinearMap.function_of with yLin
+  have yb := LinearMap.compose_of with bLin, yLin
+  have ay := LinearMap.compose_of with yLin, aLin
+  have ybIn := linearMaps.of_linear with yb
+  have ayIn := linearMaps.of_linear with ay
+  have nIn := linearMaps.neg_closed with ayIn
+  have sIn := linearMaps.add_closed with ybIn, nIn
+  refine ⟨?_, ?_⟩
+  . unfold p2alSylv
+    exact sIn
+  . intros w hw
+    have ybS := linearMaps.space with ybIn
+    have nS := linearMaps.space with nIn
+    have ayS := linearMaps.space with ayIn
+    unfold p2alSylv
+    rw (pointwiseSum.at at K, Module.carrier(W), V, compose(y, b, Module.carrier(W),
+      Module.carrier(W), Module.carrier(V)), pointwiseNeg(Module.carrier(W), V, compose(a, y,
+      Module.carrier(W), Module.carrier(V), Module.carrier(V))), w with moduleV, ybS, nS, hw)
+    rw (pointwiseNeg.at at K, Module.carrier(W), V, compose(a, y, Module.carrier(W),
+      Module.carrier(V), Module.carrier(V)), w with moduleV, ayS, hw)
+    rw (compose.apply at y, b, Module.carrier(W), Module.carrier(W), Module.carrier(V), w with bFn,
+      yFn, hw)
+    rw (compose.apply at a, y, Module.carrier(W), Module.carrier(V), Module.carrier(V), w with yFn,
+      aFn, hw)
+
+-- u1 − a1 = u2 − a2 gives u1 − u2 = a1 − a2.
+theorem p2al.module.sub_swap (K M u1 a1 u2 a2 : Set)
+  requires ring : Ring(K)
+  requires moduleM : Module(M, K)
+  requires hu1 : u1 ∈ Module.carrier(M)
+  requires ha1 : a1 ∈ Module.carrier(M)
+  requires hu2 : u2 ∈ Module.carrier(M)
+  requires ha2 : a2 ∈ Module.carrier(M)
+  requires same : call2(Module.add(M), u1, apply(Module.neg(M), a1)) =
+    call2(Module.add(M), u2, apply(Module.neg(M), a2))
+  shows call2(Module.add(M), u1, apply(Module.neg(M), u2)) =
+    call2(Module.add(M), a1, apply(Module.neg(M), a2))
+proof
+  have na1 := Module.neg_mem at K, M, a1 with ring, moduleM, ha1
+  have na2 := Module.neg_mem at K, M, a2 with ring, moduleM, ha2
+  have nu2 := Module.neg_mem at K, M, u2 with ring, moduleM, hu2
+  have s1 := Module.add_mem at K, M, a1, apply(Module.neg(M), u2) with ring, moduleM, ha1, nu2
+  have left : call2(Module.add(M), call2(Module.add(M), u1, apply(Module.neg(M), a1)),
+      call2(Module.add(M), a1, apply(Module.neg(M), u2))) =
+      call2(Module.add(M), u1, apply(Module.neg(M), u2))
+    rw (Module.add_assoc at K, M, u1, apply(Module.neg(M), a1), call2(Module.add(M), a1,
+      apply(Module.neg(M), u2)) with ring, moduleM, hu1, na1, s1)
+    rw ← (Module.add_assoc at K, M, apply(Module.neg(M), a1), a1, apply(Module.neg(M), u2) with
+      ring, moduleM, na1, ha1, nu2)
+    rw (Module.neg_add at K, M, a1 with ring, moduleM, ha1)
+    rw (Module.zero_add at K, M, apply(Module.neg(M), u2) with ring, moduleM, nu2)
+  have right : call2(Module.add(M), call2(Module.add(M), u2, apply(Module.neg(M), a2)),
+      call2(Module.add(M), a1, apply(Module.neg(M), u2))) =
+      call2(Module.add(M), a1, apply(Module.neg(M), a2))
+    rw (Module.add_comm at K, M, a1, apply(Module.neg(M), u2) with ring, moduleM, ha1, nu2)
+    rw (Module.add_add_add_comm at K, M, u2, apply(Module.neg(M), a2), apply(Module.neg(M), u2),
+      a1 with ring, moduleM, hu2, na2, nu2, ha1)
+    rw (Module.add_neg at K, M, u2 with ring, moduleM, hu2)
+    have s2 := Module.add_mem at K, M, apply(Module.neg(M), a2), a1 with ring, moduleM, na2, ha1
+    rw (Module.zero_add at K, M, call2(Module.add(M), apply(Module.neg(M), a2), a1) with ring,
+      moduleM, s2)
+    rw (Module.add_comm at K, M, apply(Module.neg(M), a2), a1 with ring, moduleM, na2, ha1)
+  rw [← left, same, right]
+
+-- u − c = x gives u = x + c.
+theorem p2al.module.sub_eq (K M u c x : Set)
+  requires ring : Ring(K)
+  requires moduleM : Module(M, K)
+  requires hu : u ∈ Module.carrier(M)
+  requires hc : c ∈ Module.carrier(M)
+  requires same : call2(Module.add(M), u, apply(Module.neg(M), c)) = x
+  shows u = call2(Module.add(M), x, c)
+proof
+  have nc := Module.neg_mem at K, M, c with ring, moduleM, hc
+  rw ← same
+  rw (Module.add_assoc at K, M, u, apply(Module.neg(M), c), c with ring, moduleM, hu, nc, hc)
+  rw (Module.neg_add at K, M, c with ring, moduleM, hc)
+  rw (Module.add_zero at K, M, u with ring, moduleM, hu)
+
+defgraph p2alSylvMap (K W V a b : Set) (y ∈ linearMaps(W, K, V)) : linearMaps(W, K, V) :=
+  p2alSylv(W, V, a, b, y)
+requires ring : Ring(K)
+requires ha : a ∈ linearMaps(V, K, V)
+requires hb : b ∈ linearMaps(W, K, W)
+proof
+  exact (p2al.sylv.facts at K, V, a, W, b, y with ring, ha, hb, member).left
+
+-- Sylvester's equation y ∘ b = x + a ∘ y is solvable when only z = 0
+-- intertwines b and a (the map y ↦ y ∘ b − a ∘ y is injective on a finite
+-- set of linear maps, hence onto).
+theorem p2al.sylvester.solve (K V a W b x : Set)
+  requires field : FiniteField(K)
+  requires fdV : FiniteDimensional(V, K)
+  requires fdW : FiniteDimensional(W, K)
+  requires ha : a ∈ linearMaps(V, K, V)
+  requires hb : b ∈ linearMaps(W, K, W)
+  requires hx : x ∈ linearMaps(W, K, V)
+  requires rigid : ∀ z ∈ linearMaps(W, K, V), (∀ w ∈ Module.carrier(W), z(b(w)) = a(z(w))) →
+    ∀ w ∈ Module.carrier(W), z(w) = Module.zero(V)
+  shows ∃ y ∈ linearMaps(W, K, V), ∀ w ∈ Module.carrier(W),
+    y(b(w)) = call2(Module.add(V), x(w), a(y(w)))
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have aLin := linearMaps.linear with ha
+  have bLin := linearMaps.linear with hb
+  have moduleV := LinearMap.source_module with aLin
+  have moduleW := LinearMap.source_module with bLin
+  have aFn := LinearMap.function_of with aLin
+  have bFn := LinearMap.function_of with bLin
+  obtain ⟨finL, _⟩ := linearMaps.finite_of_finite_field at K, W, V with field, moduleW, moduleV,
+    fdW, fdV
+  have fn := p2alSylvMap.function at K, W, V, a, b with ringK, ha, hb
+  have inj : InjectiveBetween(p2alSylvMap(K, W, V, a, b), linearMaps(W, K, V), linearMaps(W, K, V))
+    apply Injective.of_pointwise with fn
+    intros y1 hy1 y2 hy2 eq
+    rw (p2alSylvMap.value at K, W, V, a, b, y1 with ringK, ha, hb, hy1) at eq
+    rw (p2alSylvMap.value at K, W, V, a, b, y2 with ringK, ha, hb, hy2) at eq
+    obtain ⟨_, v1⟩ := p2al.sylv.facts at K, V, a, W, b, y1 with ringK, ha, hb, hy1
+    obtain ⟨_, v2⟩ := p2al.sylv.facts at K, V, a, W, b, y2 with ringK, ha, hb, hy2
+    have y1Lin := linearMaps.linear with hy1
+    have y2Lin := linearMaps.linear with hy2
+    have y1Fn := LinearMap.function_of with y1Lin
+    have y2Fn := LinearMap.function_of with y2Lin
+    have y1S := linearMaps.space with hy1
+    have y2In := linearMaps.neg_closed with hy2
+    have nS := linearMaps.space with y2In
+    have zIn := linearMaps.add_closed with hy1, y2In
+    have zVal : ∀ w ∈ Module.carrier(W), pointwiseSum(Module.carrier(W), V, y1,
+        pointwiseNeg(Module.carrier(W), V, y2))(w) =
+        call2(Module.add(V), y1(w), apply(Module.neg(V), y2(w)))
+      intros w hw
+      rw (pointwiseSum.at at K, Module.carrier(W), V, y1, pointwiseNeg(Module.carrier(W), V, y2), w
+        with moduleV, y1S, nS, hw)
+      have y2S := linearMaps.space with hy2
+      rw (pointwiseNeg.at at K, Module.carrier(W), V, y2, w with moduleV, y2S, hw)
+    have commute : ∀ w ∈ Module.carrier(W), pointwiseSum(Module.carrier(W), V, y1,
+        pointwiseNeg(Module.carrier(W), V, y2))(b(w)) = a(pointwiseSum(Module.carrier(W), V, y1,
+        pointwiseNeg(Module.carrier(W), V, y2))(w))
+      intros w hw
+      have bw := FunctionBetween.apply_closed with bFn, hw
+      have y1w := FunctionBetween.apply_closed with y1Fn, hw
+      have y2w := FunctionBetween.apply_closed with y2Fn, hw
+      have y1bw := FunctionBetween.apply_closed with y1Fn, bw
+      have y2bw := FunctionBetween.apply_closed with y2Fn, bw
+      have ay1 := FunctionBetween.apply_closed with aFn, y1w
+      have ay2 := FunctionBetween.apply_closed with aFn, y2w
+      have ny2 := Module.neg_mem at K, V, y2(w) with ringK, moduleV, y2w
+      rw [(zVal with b(w), bw), (zVal with w, hw)]
+      rw (LinearMap.add_law at a, V, K, V, y1(w), apply(Module.neg(V), y2(w)) with aLin, y1w, ny2)
+      rw (LinearMap.neg_law at K, V, V, a, y2(w) with ringK, aLin, y2w)
+      have same : call2(Module.add(V), y1(b(w)), apply(Module.neg(V), a(y1(w)))) =
+          call2(Module.add(V), y2(b(w)), apply(Module.neg(V), a(y2(w))))
+        rw [← (v1 with w, hw), ← (v2 with w, hw), eq]
+      exact p2al.module.sub_swap at K, V, y1(b(w)), a(y1(w)), y2(b(w)), a(y2(w)) with ringK,
+        moduleV, y1bw, ay1, y2bw, ay2, same
+    have zero := rigid with pointwiseSum(Module.carrier(W), V, y1, pointwiseNeg(Module.carrier(W),
+      V, y2)), zIn, commute
+    apply LinearMap.ext at y1, y2, W, K, V with y1Lin, y2Lin
+    intros w hw
+    have z0 := zero with w, hw
+    rw (zVal with w, hw) at z0
+    have y1w := FunctionBetween.apply_closed with y1Fn, hw
+    have y2w := FunctionBetween.apply_closed with y2Fn, hw
+    exact (Module.sub_eq_zero_iff at K, V, y1(w), y2(w) with ringK, moduleV, y1w, y2w).forward with
+      z0
+  have onto := tkJ.finite_injective_onto at p2alSylvMap(K, W, V, a, b), linearMaps(W, K, V) with
+    finL, inj
+  obtain ⟨_, hit⟩ := onto
+  obtain ⟨y, hy, yx0⟩ := hit with x, hx
+  have yx := FunctionBetween.apply_value with fn, hy, yx0
+  rw (p2alSylvMap.value at K, W, V, a, b, y with ringK, ha, hb, hy) at yx
+  obtain ⟨_, vy⟩ := p2al.sylv.facts at K, V, a, W, b, y with ringK, ha, hb, hy
+  refine ⟨y, hy, ?_⟩
+  intros w hw
+  have yLin := linearMaps.linear with hy
+  have yFn := LinearMap.function_of with yLin
+  have bw := FunctionBetween.apply_closed with bFn, hw
+  have yw := FunctionBetween.apply_closed with yFn, hw
+  have ybw := FunctionBetween.apply_closed with yFn, bw
+  have ayw := FunctionBetween.apply_closed with aFn, yw
+  have at := vy with w, hw
+  rw yx at at
+  symm at at
+  exact p2al.module.sub_eq at K, V, y(b(w)), a(y(w)), x(w) with ringK, moduleV, ybw, ayw, at
+
+-- The shear by a solution y of y ∘ b = x + a ∘ y conjugates the block
+-- triangular map with off-diagonal block x to the block diagonal one.
+theorem p2al.shear.block_split (K B V a W b x y : Set)
+  requires field : Field(K)
+  requires fdP : FiniteDimensional(productModule(W, K, V), K)
+  requires hB : B ∈ hallFunctions(K)
+  requires ha : a ∈ linearMaps(V, K, V)
+  requires hb : b ∈ linearMaps(W, K, W)
+  requires hx : x ∈ linearMaps(W, K, V)
+  requires hy : y ∈ linearMaps(W, K, V)
+  requires twist : ∀ w ∈ Module.carrier(W), y(b(w)) = call2(Module.add(V), x(w), a(y(w)))
+  shows hallAt(K, B, productModule(W, K, V), blockTriangularEnd(V, a, W, b, x)) =
+    hallAt(K, B, productModule(W, K, V), blockTriangularEnd(V, a, W, b, zeroMap(W, V)))
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have aLin := linearMaps.linear with ha
+  have bLin := linearMaps.linear with hb
+  have xLin := linearMaps.linear with hx
+  have moduleV := LinearMap.source_module with aLin
+  have moduleW := LinearMap.source_module with bLin
+  have moduleP := productModule.module at K, W, V with ringK, moduleW, moduleV
+  have carrierP := productModule.carrier_eq at W, K, V
+  have zeroLin : zeroMap(W, V) ∈ linearMaps(W, K, V)
+    unfold zeroMap
+    exact linearMaps.zero_mem at W, K, V with moduleW, moduleV
+  have eLin := p2ad.blockEnd.linear at K, V, a, W, b, x with ringK, ha, hb, hx
+  have e0Lin := p2ad.blockEnd.linear at K, V, a, W, b, zeroMap(W, V) with ringK, ha, hb, zeroLin
+  have eIn := linearMaps.of_linear with eLin
+  have e0In := linearMaps.of_linear with e0Lin
+  have yLin := linearMaps.linear with hy
+  obtain ⟨equiv, shearApply⟩ := p2ak.shear.equiv at K, V, W, y with ringK, yLin
+  have yFn := LinearMap.function_of with yLin
+  have aFn := LinearMap.function_of with aLin
+  have bFn := LinearMap.function_of with bLin
+  have xFn := LinearMap.function_of with xLin
+  symm
+  apply hallAt.equiv at K, B, productModule(W, K, V), blockTriangularEnd(V, a, W, b, zeroMap(W, V)),
+    productModule(W, K, V), blockTriangularEnd(V, a, W, b, x), p2akShear(W, V, y) with field, fdP,
+    hB, e0In, eIn, equiv
+  intros u hu
+  rw carrierP at hu
+  obtain ⟨_, w, wW, v, vV, shape⟩ := product.membership.forward with hu
+  rw shape
+  have pIn := product.pair at w, v, Module.carrier(W), Module.carrier(V) with wW, vV
+  have e0 := p2ad.blockEnd.apply at V, a, W, b, zeroMap(W, V), (w, v) with pIn
+  rw [fst.pair, snd.pair] at e0
+  have zw : zeroMap(W, V)(w) = Module.zero(V)
+    unfold zeroMap
+    have zV := Module.zero_mem at K, V with ringK, moduleV
+    exact constantFunction.apply at Module.carrier(W), Module.carrier(V), w, Module.zero(V) with wW,
+      zV
+  have avV := FunctionBetween.apply_closed with aFn, vV
+  have bwW := FunctionBetween.apply_closed with bFn, wW
+  have cwV := FunctionBetween.apply_closed with yFn, wW
+  have xwV := FunctionBetween.apply_closed with xFn, wW
+  rw [zw, (Module.zero_add at K, V, a(v) with ringK, moduleV, avV)] at e0
+  rw e0
+  rw (shearApply with b(w), bwW, a(v), avV)
+  rw (shearApply with w, wW, v, vV)
+  have sV := Module.add_mem at K, V, y(w), v with ringK, moduleV, cwV, vV
+  have sIn := product.pair at w, call2(Module.add(V), y(w), v), Module.carrier(W), Module.carrier(V)
+    with wW, sV
+  rw (p2ad.blockEnd.apply at V, a, W, b, x, (w, call2(Module.add(V), y(w), v)) with sIn)
+  rw [fst.pair, snd.pair]
+  rw (twist with w, wW)
+  rw (LinearMap.add_law at a, V, K, V, y(w), v with aLin, cwV, vV)
+  have acwV := FunctionBetween.apply_closed with aFn, cwV
+  rw (Module.add_assoc at K, V, x(w), a(y(w)), a(v) with ringK, moduleV, xwV, acwV, avV)
+
+
+-- Section: g as a block triangular map
+-- For a stable C and a splitting (s, π) of V → V/C, ψ(q, w) = s(q) + w
+-- conjugates the block triangular map of (g|C, g on V/C, π ∘ g ∘ s) to g.
+theorem p2al.split.hallAt (K F V g C s π : Set)
+  requires field : Field(K)
+  requires finite : FiniteDimensional(V, K)
+  requires hF : F ∈ hallFunctions(K)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires hC : C ∈ stableSubspaces(K, V, g)
+  requires split : P2agSplit(K, V, C, s, π)
+  shows p2agOffBlock(K, V, C, s, π, g) ∈ linearMaps(quotModuleOf(K, V, C), K, subModuleOf(K, V, C)) ∧
+    FiniteDimensional(productModule(quotModuleOf(K, V, C), K, subModuleOf(K, V, C)), K) ∧
+    hallAt(K, F, productModule(quotModuleOf(K, V, C), K, subModuleOf(K, V, C)),
+      blockTriangularEnd(subModuleOf(K, V, C), endOnSub(C, g), quotModuleOf(K, V, C),
+        endOnQuot(V, C, g), p2agOffBlock(K, V, C, s, π, g))) = hallAt(K, F, V, g)
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have split0 := split
+  obtain ⟨moduleV, sub, sLin, sq, πLin, πW, sumLaw, πs⟩ := split0
+  obtain ⟨ψEquiv, _⟩ := p2ag.split.equiv at K, V, C, s, π with comm, moduleV, sub, sLin, sq, πLin,
+    πW, sumLaw, πs
+  have subEq : subModuleOf(K, V, C) = submoduleModule(V, K, C) by
+    unfold subModuleOf
+    rfl
+  have quotEq : quotModuleOf(K, V, C) = quotientModule(V, K, C) by
+    unfold quotModuleOf
+    rfl
+  have aLin := p2ad.endOnSub.linear at K, V, C, g with ringK, hg, hC
+  obtain ⟨bLin, bVal⟩ := p2ad.endOnQuot.linear at K, V, C, g with ringK, hg, hC
+  rw subEq at aLin
+  rw quotEq at bLin
+  have gLin := linearMaps.linear with hg
+  have gF := LinearMap.function_of with gLin
+  have sF := LinearMap.function_of with sLin
+  have πF := LinearMap.function_of with πLin
+  have aF := LinearMap.function_of with aLin
+  have bF := LinearMap.function_of with bLin
+  have carrierW := submoduleModule.carrier_eq at V, K, C
+  have gs := LinearMap.compose_of with sLin, gLin
+  have xLin := LinearMap.compose_of with gs, πLin
+  have xEq : p2agOffBlock(K, V, C, s, π, g) = compose(π, compose(g, s,
+      Module.carrier(quotientModule(V, K, C)), Module.carrier(V), Module.carrier(V)),
+      Module.carrier(quotientModule(V, K, C)), Module.carrier(V),
+      Module.carrier(submoduleModule(V, K, C))) by
+    unfold p2agOffBlock
+    rfl
+  rw ← xEq at xLin
+  have xIn := linearMaps.of_linear with xLin
+  have xF := LinearMap.function_of with xLin
+  rw [subEq, quotEq]
+  have aIn := linearMaps.of_linear with aLin
+  have bIn := linearMaps.of_linear with bLin
+  have hLin := p2ad.blockEnd.linear at K, submoduleModule(V, K, C), endOnSub(C, g),
+    quotientModule(V, K, C), endOnQuot(V, C, g), p2agOffBlock(K, V, C, s, π, g) with ringK, aIn,
+    bIn, xIn
+  have hIn := linearMaps.of_linear with hLin
+  have invEquiv := LinearEquiv.inverse at p2agSplit(K, V, C, s), productModule(quotientModule(V, K,
+    C), K, submoduleModule(V, K, C)), K, V with ψEquiv
+  obtain ⟨invLin, invBij⟩ := invEquiv
+  have invSurj := Bijective.surjective with invBij
+  have fdP := LinearMap.surjective_finite_dimensional at K, V, productModule(quotientModule(V, K,
+    C), K, submoduleModule(V, K, C)), converse(p2agSplit(K, V, C, s), Module.carrier(productModule(
+    quotientModule(V, K, C), K, submoduleModule(V, K, C))), Module.carrier(V)) with field, finite,
+    invLin, invSurj
+  refine ⟨xIn, fdP, ?_⟩
+  apply hallAt.equiv at K, F, productModule(quotientModule(V, K, C), K, submoduleModule(V, K, C)),
+    blockTriangularEnd(submoduleModule(V, K, C), endOnSub(C, g), quotientModule(V, K, C),
+    endOnQuot(V, C, g), p2agOffBlock(K, V, C, s, π, g)), V, g, p2agSplit(K, V, C, s) with field,
+    fdP, hF, hIn, hg, ψEquiv
+  intros u hu
+  have carrierP := productModule.carrier_eq at quotientModule(V, K, C), K, submoduleModule(V, K, C)
+  rw [carrierP, carrierW] at hu
+  obtain ⟨_, q, hq, w, hw, shape⟩ := product.membership.forward with hu
+  rw shape
+  have sub0 := sub
+  obtain ⟨_, Csub, _, _, _⟩ := sub0
+  have wV := Csub with w, hw
+  have pIn2 : (q, w) ∈ Module.carrier(quotientModule(V, K, C)) ×
+      Module.carrier(submoduleModule(V, K, C)) by
+    rw carrierW
+    exact product.pair at q, w, Module.carrier(quotientModule(V, K, C)), C with hq, hw
+  rw (p2ad.blockEnd.apply at submoduleModule(V, K, C), endOnSub(C, g), quotientModule(V, K, C),
+    endOnQuot(V, C, g), p2agOffBlock(K, V, C, s, π, g), (q, w) with pIn2)
+  rw [fst.pair, snd.pair]
+  have aw := (p2ad.endOnSub.apply at K, V, C, g, w with hg, hC, hw).left
+  rw aw
+  have sqV := FunctionBetween.apply_closed with sF, hq
+  have gsq := FunctionBetween.apply_closed with gF, sqV
+  have πgsq := FunctionBetween.apply_closed with πF, gsq
+  rw carrierW at πgsq
+  have xq : p2agOffBlock(K, V, C, s, π, g)(q) = π(g(s(q))) by
+    rw xEq
+    have gsF := LinearMap.function_of with gs
+    rw (compose.apply at π, compose(g, s, Module.carrier(quotientModule(V, K, C)), Module.carrier(V),
+      Module.carrier(V)), Module.carrier(quotientModule(V, K, C)), Module.carrier(V),
+      Module.carrier(submoduleModule(V, K, C)), q with gsF, πF, hq)
+    rw (compose.apply at g, s, Module.carrier(quotientModule(V, K, C)), Module.carrier(V),
+      Module.carrier(V), q with sF, gF, hq)
+  rw xq
+  have gwC := (stableSubspaces.membership.forward with hC).right.right with w, hw
+  rw (submoduleModule.add_value at V, K, C, π(g(s(q))), g(w) with sub, πgsq, gwC)
+  have bq := FunctionBetween.apply_closed with bF, hq
+  obtain ⟨_, _, _, addC, _⟩ := sub
+  have sumC := addC with π(g(s(q))), πgsq, g(w), gwC
+  rw (p2ag.split.apply at K, V, C, s, endOnQuot(V, C, g)(q), call2(Module.add(V), π(g(s(q))), g(w))
+    with bq, sumC)
+  rw (p2ag.split.apply at K, V, C, s, q, w with hq, hw)
+  rw (LinearMap.add_law at g, V, K, V, s(q), w with gLin, sqV, wV)
+  have sbq := FunctionBetween.apply_closed with sF, bq
+  have πgsqV := Csub with π(g(s(q))), πgsq
+  have gwV := FunctionBetween.apply_closed with gF, wV
+  rw ← (Module.add_assoc at K, V, s(endOnQuot(V, C, g)(q)), π(g(s(q))), g(w) with ringK, moduleV,
+    sbq, πgsqV, gwV)
+  have classOf := p2ad.quotMap.apply at K, V, C, s(q) with ringK, moduleV, sub, sqV
+  have classOf2 := p2ad.quotMap.apply at K, V, C, g(s(q)) with ringK, moduleV, sub, gsq
+  have back := sq with q, hq
+  rw classOf at back
+  have bOf := bVal with s(q), sqV
+  rw back at bOf
+  rw ← classOf2 at bOf
+  have law := sumLaw with g(s(q)), gsq
+  rw ← bOf at law
+  rw (Module.add_comm at K, V, s(endOnQuot(V, C, g)(q)), π(g(s(q))) with ringK, moduleV, sbq,
+    πgsqV)
+  rw law
+
+-- Section: Rigid stable subspaces
+-- If only z = 0 intertwines g on V/C with g|C, every block triangular map
+-- with diagonal blocks (g|C, g on V/C) has the value of g.
+theorem p2al.rigid.hallAt (K F V g C x : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(V, K)
+  requires hF : F ∈ hallFunctions(K)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires hC : C ∈ stableSubspaces(K, V, g)
+  requires rigid : ∀ z ∈ linearMaps(quotModuleOf(K, V, C), K, subModuleOf(K, V, C)),
+    (∀ w ∈ Module.carrier(quotModuleOf(K, V, C)), z(endOnQuot(V, C, g)(w)) =
+      endOnSub(C, g)(z(w))) →
+    ∀ w ∈ Module.carrier(quotModuleOf(K, V, C)), z(w) = Module.zero(V)
+  requires hx : x ∈ linearMaps(quotModuleOf(K, V, C), K, subModuleOf(K, V, C))
+  shows hallAt(K, F, productModule(quotModuleOf(K, V, C), K, subModuleOf(K, V, C)),
+      blockTriangularEnd(subModuleOf(K, V, C), endOnSub(C, g), quotModuleOf(K, V, C),
+        endOnQuot(V, C, g), x)) = hallAt(K, F, V, g)
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have moduleV := LinearMap.source_module with (linearMaps.linear with hg)
+  obtain ⟨_, sub, _⟩ := stableSubspaces.membership.forward with hC
+  obtain ⟨s, π, split⟩ := p2ag.split.exists at K, V, C with finite, moduleV, sub
+  obtain ⟨x0In, fdP, gVal⟩ := p2al.split.hallAt at K, F, V, g, C, s, π with fieldK, finite, hF, hg,
+    hC, split
+  have aLin := p2ad.endOnSub.linear at K, V, C, g with ringK, hg, hC
+  obtain ⟨bLin, _⟩ := p2ad.endOnQuot.linear at K, V, C, g with ringK, hg, hC
+  have aIn := linearMaps.of_linear with aLin
+  have bIn := linearMaps.of_linear with bLin
+  obtain ⟨fdC, _⟩ := SubmoduleOf.finite_dimensional at K, V, C with fieldK, moduleV, finite, sub
+  have qLin := SubmoduleOf.quotient_map_linear at K, V, C with ringK, moduleV, sub
+  have qSurj := SubmoduleOf.quotient_map_surjective at K, V, C with ringK, moduleV, sub
+  have fdQ := LinearMap.surjective_finite_dimensional at K, V, quotientModule(V, K, C),
+    quotientModuleMap(V, C) with fieldK, moduleV, finite, qLin, qSurj
+  have zeroEq := submoduleModule.zero_eq at V, K, C
+  have subEq : subModuleOf(K, V, C) = submoduleModule(V, K, C) by
+    unfold subModuleOf
+    rfl
+  have quotEq : quotModuleOf(K, V, C) = quotientModule(V, K, C) by
+    unfold quotModuleOf
+    rfl
+  rw ← subEq at fdC
+  rw ← quotEq at fdQ
+  have rigid2 : ∀ z ∈ linearMaps(quotModuleOf(K, V, C), K, subModuleOf(K, V, C)),
+      (∀ w ∈ Module.carrier(quotModuleOf(K, V, C)), z(endOnQuot(V, C, g)(w)) =
+        endOnSub(C, g)(z(w))) →
+      ∀ w ∈ Module.carrier(quotModuleOf(K, V, C)), z(w) = Module.zero(subModuleOf(K, V, C))
+    intros z hz commute w hw
+    have r := rigid with z, hz, commute, w, hw
+    rw [r, subEq, zeroEq]
+  obtain ⟨y, hy, twist⟩ := p2al.sylvester.solve at K, subModuleOf(K, V, C), endOnSub(C, g),
+    quotModuleOf(K, V, C), endOnQuot(V, C, g), x with field, fdC, fdQ, aIn, bIn, hx, rigid2
+  obtain ⟨y0, hy0, twist0⟩ := p2al.sylvester.solve at K, subModuleOf(K, V, C), endOnSub(C, g),
+    quotModuleOf(K, V, C), endOnQuot(V, C, g), p2agOffBlock(K, V, C, s, π, g) with field, fdC, fdQ,
+    aIn, bIn, x0In, rigid2
+  have e1 := p2al.shear.block_split at K, F, subModuleOf(K, V, C), endOnSub(C, g),
+    quotModuleOf(K, V, C), endOnQuot(V, C, g), x, y with fieldK, fdP, hF, aIn, bIn, hx, hy, twist
+  have e2 := p2al.shear.block_split at K, F, subModuleOf(K, V, C), endOnSub(C, g),
+    quotModuleOf(K, V, C), endOnQuot(V, C, g), p2agOffBlock(K, V, C, s, π, g), y0 with fieldK, fdP,
+    hF, aIn, bIn, x0In, hy0, twist0
+  rw [e1, ← e2, gVal]
+
+-- Section: Coordinates
+-- The coordinate isomorphism V → Kᵐ of a basis intertwines a with its
+-- matrix.
+theorem p2al.coord.equiv (K V a : Set)
+  requires field : Field(K)
+  requires finiteV : FiniteDimensional(V, K)
+  requires ha : a ∈ linearMaps(V, K, V)
+  shows ∃ A ∈ matrixSpace(K, finrank(V, K), finrank(V, K)), ∃ κ,
+    LinearEquiv(κ, V, K, coordinateModule(K, finrank(V, K))) ∧
+    (∀ v ∈ Module.carrier(V), κ(a(v)) = mulVecMap(K, finrank(V, K), finrank(V, K), A)(κ(v))) ∧
+    mulVecMap(K, finrank(V, K), finrank(V, K), A) ∈ linearMaps(coordinateModule(K, finrank(V, K)),
+      K, coordinateModule(K, finrank(V, K))) ∧
+    FiniteDimensional(coordinateModule(K, finrank(V, K)), K)
+proof
+  have fieldK := field
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have parts := Field.parts with fieldK
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have aLin := linearMaps.linear with ha
+  have moduleV := LinearMap.source_module with aLin
+  have aFn := LinearMap.function_of with aLin
+  have free := FiniteDimensional.finite_free at K, V with fieldK, moduleV, finiteV
+  obtain ⟨β, basis⟩ := finrank.basis_exists at K, V with comm, nontrivial, moduleV, free
+  have hm := FiniteDimensional.finrank_member at K, V with fieldK, moduleV, finiteV
+  have finiteM := Finite.natural at finrank(V, K)
+  have Min := linearToMatrix.mem at K, V, V, finrank(V, K), β, finrank(V, K), β, a with comm, finiteM,
+    finiteM, basis, basis, aLin
+  have comb := ModuleBasis.combination_map_equiv at K, V, finrank(V, K), β with comm, moduleV, finiteM,
+    basis
+  have κEquiv := LinearEquiv.inverse at combinationMap(V, K, finrank(V, K), β),
+    coordinateModule(K, finrank(V, K)), K, V with comb
+  have mLin := mulVecMap.linear at K, finrank(V, K), finrank(V, K), linearToMatrix(V, K, V,
+    finrank(V, K), β, finrank(V, K), β, a) with comm, finiteM, Min
+  have mFn := LinearMap.function_of with mLin
+  have mIn : mulVecMap(K, finrank(V, K), finrank(V, K), linearToMatrix(V, K, V, finrank(V, K), β,
+      finrank(V, K), β, a)) ∈ linearMaps(coordinateModule(K, finrank(V, K)), K,
+        coordinateModule(K, finrank(V, K)))
+    apply linearMaps.membership.backward
+    exact ⟨(functionSpace.mem_iff.backward with mFn), mLin⟩
+  have inter : ∀ v ∈ Module.carrier(V), converse(combinationMap(V, K, finrank(V, K), β),
+      Module.carrier(coordinateModule(K, finrank(V, K))), Module.carrier(V))(a(v)) =
+        mulVecMap(K, finrank(V, K), finrank(V, K), linearToMatrix(V, K, V, finrank(V, K), β,
+          finrank(V, K), β, a))(converse(combinationMap(V, K, finrank(V, K), β),
+            Module.carrier(coordinateModule(K, finrank(V, K))), Module.carrier(V))(v))
+    intros v hv
+    have av := FunctionBetween.apply_closed with aFn, hv
+    rw [(ModuleBasis.coordinates_inverse at K, V, finrank(V, K), β, a(v) with comm, moduleV, finiteM,
+      basis, av), (ModuleBasis.coordinates_inverse at K, V, finrank(V, K), β, v with comm, moduleV,
+      finiteM, basis, hv)]
+    rw (linearToMatrix.coordinates at K, V, V, finrank(V, K), β, finrank(V, K), β, a, v with comm,
+      finiteM, finiteM, basis, basis, aLin, hv)
+    obtain ⟨cIn, _⟩ := basisCoordinates.selected at V, K, finrank(V, K), β, v with basis, finiteM, hv
+    have values : ∀ w ∈ functionSpace(finrank(V, K), Ring.carrier(K)),
+        mulVec(K, finrank(V, K), finrank(V, K), linearToMatrix(V, K, V, finrank(V, K), β,
+          finrank(V, K), β, a), w) ∈ functionSpace(finrank(V, K), Ring.carrier(K))
+      intros w hw
+      exact mulVec.mem at K, finrank(V, K), finrank(V, K), linearToMatrix(V, K, V, finrank(V, K), β,
+        finrank(V, K), β, a), w with comm, finiteM, Min, hw
+    rw (mulVecMap.graph_apply at K, finrank(V, K), finrank(V, K), linearToMatrix(V, K, V,
+      finrank(V, K), β, finrank(V, K), β, a), basisCoordinates(V, K, finrank(V, K), β, v) with values,
+      cIn)
+  have moduleC := coordinateModule.module at K, finrank(V, K) with ringK
+  have basisC := standardBasis.basis at K, finrank(V, K) with comm, finiteM
+  have freeC : FiniteFreeModule(coordinateModule(K, finrank(V, K)), K)
+    unfold FiniteFreeModule
+    exact ⟨finrank(V, K), standardBasis(K, finrank(V, K)), finiteM, basisC⟩
+  have fdC := FiniteDimensional.of_finite_free at K, coordinateModule(K, finrank(V, K)) with fieldK,
+    moduleC, freeC
+  exact ⟨linearToMatrix(V, K, V, finrank(V, K), β, finrank(V, K), β, a), Min,
+    converse(combinationMap(V, K, finrank(V, K), β), Module.carrier(coordinateModule(K, finrank(V, K))),
+    Module.carrier(V)), κEquiv, inter, mIn, fdC⟩
+
+-- A block average over abstract modules is one over coordinate pairs of
+-- the same dimensions.
+theorem p2al.blockAverage.coords (K F V a W b : Set)
+  requires field : FiniteField(K)
+  requires finiteV : FiniteDimensional(V, K)
+  requires finiteW : FiniteDimensional(W, K)
+  requires hF : F ∈ hallFunctions(K)
+  requires ha : a ∈ linearMaps(V, K, V)
+  requires hb : b ∈ linearMaps(W, K, W)
+  shows ∃ p ∈ squareMatrixPairs(K), ∃ q ∈ squareMatrixPairs(K), fst(p) = finrank(V, K) ∧
+    fst(q) = finrank(W, K) ∧ blockAverage(K, F, p, q) = blockAverageAt(K, F, V, a, W, b)
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have moduleV := LinearMap.source_module with (linearMaps.linear with ha)
+  have moduleW := LinearMap.source_module with (linearMaps.linear with hb)
+  obtain ⟨A, hA, κ, κEquiv, κInter, mA, fdA⟩ := p2al.coord.equiv at K, V, a with fieldK, finiteV, ha
+  obtain ⟨B, hB, λ, λEquiv, λInter, mB, fdB⟩ := p2al.coord.equiv at K, W, b with fieldK, finiteW, hb
+  have moduleA := coordinateModule.module at K, finrank(V, K) with ringK
+  have moduleB := coordinateModule.module at K, finrank(W, K) with ringK
+  obtain ⟨finMaps1, _⟩ := linearMaps.finite_of_finite_field at K, W, V with field, moduleW, moduleV,
+    finiteW, finiteV
+  obtain ⟨finMaps2, _⟩ := linearMaps.finite_of_finite_field at K, W, coordinateModule(K,
+    finrank(V, K)) with field, moduleW, moduleA, finiteW, fdA
+  obtain ⟨fdP1, _⟩ := FiniteDimensional.product at K, W, V with fieldK, moduleW, moduleV, finiteW,
+    finiteV
+  obtain ⟨fdP2, _⟩ := FiniteDimensional.product at K, W, coordinateModule(K, finrank(V, K)) with
+    fieldK, moduleW, moduleA, finiteW, fdA
+  obtain ⟨fdP3, _⟩ := FiniteDimensional.product at K, coordinateModule(K, finrank(W, K)),
+    coordinateModule(K, finrank(V, K)) with fieldK, moduleB, moduleA, fdB, fdA
+  have e1 := p2ae.blockAverageAt.transportR at K, F, V, a, coordinateModule(K, finrank(V, K)),
+    mulVecMap(K, finrank(V, K), finrank(V, K), A), W, b, κ with fieldK, hF, ha, mA, hb, κEquiv,
+    κInter, finMaps1, fdP1, fdP2
+  have e2 := p2ae.blockAverageAt.transport at K, F, coordinateModule(K, finrank(V, K)),
+    mulVecMap(K, finrank(V, K), finrank(V, K), A), W, b, coordinateModule(K, finrank(W, K)),
+    mulVecMap(K, finrank(W, K), finrank(W, K), B), λ with fieldK, hF, mA, hb, mB, λEquiv, λInter,
+    finMaps2, fdP2, fdP3
+  have hm := FiniteDimensional.finrank_member at K, V with fieldK, moduleV, finiteV
+  have hn := FiniteDimensional.finrank_member at K, W with fieldK, moduleW, finiteW
+  have pIn := (p2aa.squarePairs_cover at K, finrank(V, K) with hm) with A, hA
+  have qIn := (p2aa.squarePairs_cover at K, finrank(W, K) with hn) with B, hB
+  refine ⟨(finrank(V, K), A), pIn, (finrank(W, K), B), qIn, fst.pair, fst.pair, ?_⟩
+  unfold blockAverage
+  unfold coordSpace
+  unfold matEnd
+  rw [fst.pair, snd.pair, fst.pair, snd.pair, e1, e2]
+
+-- Section: The kernel of a matrix commuting with A
+def p2alKer (K n M : Set) : Set :=
+  linearKernel(mulVecMap(K, n, n, M), coordinateModule(K, n), coordinateModule(K, n))
+
+-- A linear endomorphism of Kⁿ is v ↦ (its standard matrix) v.
+theorem p2al.linearToMatrix.apply (K n f v : Set)
+  requires comm : CommRing(K)
+  requires finite : Finite(n)
+  requires linear : LinearMap(f, coordinateModule(K, n), K, coordinateModule(K, n))
+  requires hv : v ∈ functionSpace(n, Ring.carrier(K))
+  shows f(v) = mulVec(K, n, n, linearToMatrix(coordinateModule(K, n), K, coordinateModule(K, n), n,
+    standardBasis(K, n), n, standardBasis(K, n), f), v)
+proof
+  have basis := standardBasis.basis at K, n with comm, finite
+  have carrierV := coordinateModule.carrier_of at K, n
+  have hv2 := hv
+  rw ← carrierV at hv2
+  have fFn := LinearMap.function_of with linear
+  have fv := FunctionBetween.apply_closed with fFn, hv2
+  rw carrierV at fv
+  have c := linearToMatrix.coordinates at K, coordinateModule(K, n), coordinateModule(K, n), n,
+    standardBasis(K, n), n, standardBasis(K, n), f, v with comm, finite, finite, basis, basis,
+    linear, hv2
+  rw [(standardBasis.coordinates at K, n, f(v) with comm, finite, fv),
+    (standardBasis.coordinates at K, n, v with comm, finite, hv)] at c
+  exact c
+
+-- mulVecMap(M) v = M v on Kⁿ.
+theorem p2al.mulVecMap.apply (K n M v : Set)
+  requires comm : CommRing(K)
+  requires finite : Finite(n)
+  requires hM : M ∈ matrixSpace(K, n, n)
+  requires hv : v ∈ functionSpace(n, Ring.carrier(K))
+  shows mulVecMap(K, n, n, M)(v) = mulVec(K, n, n, M, v)
+proof
+  have values : ∀ w ∈ functionSpace(n, Ring.carrier(K)), mulVec(K, n, n, M, w) ∈
+      functionSpace(n, Ring.carrier(K))
+    intros w hw
+    exact mulVec.mem at K, n, n, M, w with comm, finite, hM, hw
+  exact mulVecMap.graph_apply at K, n, n, M, v with values, hv
+
+-- The kernel of M is stable under A when AM = MA.
+theorem p2al.kernel.stable (K n A M : Set)
+  requires comm : CommRing(K)
+  requires finite : Finite(n)
+  requires hA : A ∈ matrixSpace(K, n, n)
+  requires hM : M ∈ matrixSpace(K, n, n)
+  requires commutes : matMul(K, n, n, n, A, M) = matMul(K, n, n, n, M, A)
+  shows p2alKer(K, n, M) ∈ stableSubspaces(K, coordinateModule(K, n), mulVecMap(K, n, n, A))
+proof
+  have ringK := CommRing.to_ring with comm
+  have mLin := mulVecMap.linear at K, n, n, M with comm, finite, hM
+  have aLin := mulVecMap.linear at K, n, n, A with comm, finite, hA
+  have aFn := LinearMap.function_of with aLin
+  have sub := LinearMap.kernel_submodule at K, coordinateModule(K, n), coordinateModule(K, n),
+    mulVecMap(K, n, n, M) with ringK, mLin
+  have carrierV := coordinateModule.carrier_of at K, n
+  have moduleV := LinearMap.source_module with mLin
+  unfold p2alKer
+  apply stableSubspaces.membership.backward
+  have subset := SubmoduleOf.subset at K, coordinateModule(K, n), linearKernel(mulVecMap(K, n, n, M),
+    coordinateModule(K, n), coordinateModule(K, n)) with ringK, moduleV, sub
+  have pw := powerset.membership.backward with subset
+  refine ⟨pw, sub, ?_⟩
+  intros x hx
+  obtain ⟨xV, kx⟩ := linearKernel.membership.forward with hx
+  have ax := FunctionBetween.apply_closed with aFn, xV
+  apply linearKernel.membership.backward
+  refine ⟨ax, ?_⟩
+  have xS := xV
+  rw carrierV at xS
+  rw (p2al.mulVecMap.apply at K, n, A, x with comm, finite, hA, xS)
+  have axS := mulVec.mem at K, n, n, A, x with comm, finite, hA, xS
+  rw (p2al.mulVecMap.apply at K, n, M, mulVec(K, n, n, A, x) with comm, finite, hM, axS)
+  rw (p2al.mulVecMap.apply at K, n, M, x with comm, finite, hM, xS) at kx
+  rw (mulVec.mulVec at K, n, n, n, M, A, x with comm, finite, finite, hM, hA, xS)
+  rw ← commutes
+  rw ← (mulVec.mulVec at K, n, n, n, A, M, x with comm, finite, finite, hA, hM, xS)
+  rw kx
+  have z0 := Module.zero_mem at K, coordinateModule(K, n) with ringK, moduleV
+  rw carrierV at z0
+  rw ← (p2al.mulVecMap.apply at K, n, A, Module.zero(coordinateModule(K, n)) with comm, finite, hA,
+    z0)
+  exact LinearMap.map_zero at K, coordinateModule(K, n), coordinateModule(K, n), mulVecMap(K, n, n, A)
+    with ringK, moduleV, moduleV, aLin
+
+-- The kernel C of M is rigid when M commutes with every matrix commuting
+-- with A and M v ∈ M(M Kⁿ) for all v: if z : V/C → C intertwines A on
+-- V/C with A|C, then Y(v) = z([v]) commutes with A, hence with M, and
+-- z([v]) = z([M s]) = M(Y s) = 0.
+theorem p2al.kernel.rigid (K n A M z : Set)
+  requires comm : CommRing(K)
+  requires finite : Finite(n)
+  requires hA : A ∈ matrixSpace(K, n, n)
+  requires hM : M ∈ matrixSpace(K, n, n)
+  requires commutes : ∀ Y ∈ matrixSpace(K, n, n), matMul(K, n, n, n, Y, A) =
+    matMul(K, n, n, n, A, Y) → matMul(K, n, n, n, Y, M) = matMul(K, n, n, n, M, Y)
+  requires ranges : ∀ v ∈ Module.carrier(coordinateModule(K, n)),
+    ∃ s ∈ Module.carrier(coordinateModule(K, n)),
+      mulVec(K, n, n, M, v) = mulVec(K, n, n, M, mulVec(K, n, n, M, s))
+  requires hC : p2alKer(K, n, M) ∈ stableSubspaces(K, coordinateModule(K, n), mulVecMap(K, n, n, A))
+  requires hz : z ∈ linearMaps(quotModuleOf(K, coordinateModule(K, n), p2alKer(K, n, M)), K,
+    subModuleOf(K, coordinateModule(K, n), p2alKer(K, n, M)))
+  requires intertwines : ∀ w ∈ Module.carrier(quotModuleOf(K, coordinateModule(K, n),
+    p2alKer(K, n, M))), z(endOnQuot(coordinateModule(K, n), p2alKer(K, n, M),
+    mulVecMap(K, n, n, A))(w)) = endOnSub(p2alKer(K, n, M), mulVecMap(K, n, n, A))(z(w))
+  shows ∀ w ∈ Module.carrier(quotModuleOf(K, coordinateModule(K, n), p2alKer(K, n, M))),
+    z(w) = Module.zero(coordinateModule(K, n))
+proof
+  have ringK := CommRing.to_ring with comm
+  have carrierV := coordinateModule.carrier_of at K, n
+  have aLin := mulVecMap.linear at K, n, n, A with comm, finite, hA
+  have mLin := mulVecMap.linear at K, n, n, M with comm, finite, hM
+  have moduleV := LinearMap.source_module with aLin
+  have aIn := linearMaps.of_linear with aLin
+  obtain ⟨_, sub, stab⟩ := stableSubspaces.membership.forward with hC
+  have subset := SubmoduleOf.subset at K, coordinateModule(K, n), p2alKer(K, n, M) with ringK,
+    moduleV, sub
+  have qLin := SubmoduleOf.quotient_map_linear at K, coordinateModule(K, n), p2alKer(K, n, M) with
+    ringK, moduleV, sub
+  have qSurj := SubmoduleOf.quotient_map_surjective at K, coordinateModule(K, n), p2alKer(K, n, M)
+    with ringK, moduleV, sub
+  have incLin := SubmoduleOf.inclusion_linear at K, coordinateModule(K, n), p2alKer(K, n, M) with
+    ringK, moduleV, sub
+  have zLin := linearMaps.linear with hz
+  have subEq : subModuleOf(K, coordinateModule(K, n), p2alKer(K, n, M)) =
+      submoduleModule(coordinateModule(K, n), K, p2alKer(K, n, M)) by
+    unfold subModuleOf
+    rfl
+  have quotEq : quotModuleOf(K, coordinateModule(K, n), p2alKer(K, n, M)) =
+      quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M)) by
+    unfold quotModuleOf
+    rfl
+  rw [subEq, quotEq] at zLin
+  have carrierC := submoduleModule.carrier_eq at coordinateModule(K, n), K, p2alKer(K, n, M)
+  have zFn := LinearMap.function_of with zLin
+  rw carrierC at zFn
+  have qFn := LinearMap.function_of with qLin
+  have z1 := LinearMap.compose_of with qLin, zLin
+  have yLin := LinearMap.compose_of with z1, incLin
+  rw carrierC at yLin
+  have z1Fn := LinearMap.function_of with z1
+  rw carrierC at z1Fn
+  have idFn := identity.function at p2alKer(K, n, M)
+  -- Y(v) = z([v])
+  have yVal : ∀ v ∈ Module.carrier(coordinateModule(K, n)), compose(identity(p2alKer(K, n, M)),
+      compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)),
+      Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K,
+      p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)),
+      p2alKer(K, n, M), Module.carrier(coordinateModule(K, n)))(v) =
+      z(quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M))(v))
+    intros v hv
+    have idInto := identity.inclusion with subset
+    have zv := FunctionBetween.apply_closed with z1Fn, hv
+    rw (compose.apply at identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n)), v with
+      z1Fn, idInto, hv)
+    rw (identity.apply at compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M))(v), p2alKer(K, n, M) with zv)
+    exact compose.apply at z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M), v with qFn, zFn, hv
+  have yFn := LinearMap.function_of with yLin
+  have gFn := LinearMap.function_of with aLin
+  have basis := standardBasis.basis at K, n with comm, finite
+  obtain ⟨_, bVal⟩ := p2ad.endOnQuot.linear at K, coordinateModule(K, n), p2alKer(K, n, M), mulVecMap(K, n, n, A) with ringK, aIn, hC
+  have swap : compose(compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n))), mulVecMap(K, n, n, A), Module.carrier(coordinateModule(K, n)), Module.carrier(coordinateModule(K, n)), Module.carrier(coordinateModule(K, n))) =
+      compose(mulVecMap(K, n, n, A), compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n))), Module.carrier(coordinateModule(K, n)), Module.carrier(coordinateModule(K, n)), Module.carrier(coordinateModule(K, n)))
+    have f1 := compose.function at mulVecMap(K, n, n, A), compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n))), Module.carrier(coordinateModule(K, n)), Module.carrier(coordinateModule(K, n)),
+      Module.carrier(coordinateModule(K, n)) with gFn, yFn
+    have f2 := compose.function at compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n))), mulVecMap(K, n, n, A), Module.carrier(coordinateModule(K, n)), Module.carrier(coordinateModule(K, n)),
+      Module.carrier(coordinateModule(K, n)) with yFn, gFn
+    apply FunctionBetween.ext with f1, f2
+    intros v hv
+    have gv := FunctionBetween.apply_closed with gFn, hv
+    rw (compose.apply at mulVecMap(K, n, n, A), compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n))), Module.carrier(coordinateModule(K, n)), Module.carrier(coordinateModule(K, n)), Module.carrier(coordinateModule(K, n)), v
+      with gFn, yFn, hv)
+    rw (compose.apply at compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n))), mulVecMap(K, n, n, A), Module.carrier(coordinateModule(K, n)), Module.carrier(coordinateModule(K, n)), Module.carrier(coordinateModule(K, n)), v
+      with yFn, gFn, hv)
+    rw [(yVal with mulVecMap(K, n, n, A)(v), gv), (yVal with v, hv)]
+    have qv := FunctionBetween.apply_closed with qFn, hv
+    rw [(p2ad.quotMap.apply at K, coordinateModule(K, n), p2alKer(K, n, M), mulVecMap(K, n, n, A)(v) with ringK, moduleV, sub, gv),
+      ← (bVal with v, hv), ← (p2ad.quotMap.apply at K, coordinateModule(K, n), p2alKer(K, n, M), v with ringK, moduleV, sub, hv)]
+    rw ← quotEq at qv
+    rw (intertwines with quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M))(v), qv)
+    rw quotEq at qv
+    have zq := FunctionBetween.apply_closed with zFn, qv
+    exact (p2ad.endOnSub.apply at K, coordinateModule(K, n), p2alKer(K, n, M), mulVecMap(K, n, n, A), z(quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M))(v)) with aIn, hC, zq).left
+  have stdA := linearToMatrix.standard at K, n, n, A with comm, finite, finite, hA
+  have c1 := linearToMatrix.compose at K, coordinateModule(K, n), coordinateModule(K, n), coordinateModule(K, n), n, standardBasis(K, n), n, standardBasis(K, n), n, standardBasis(K, n), mulVecMap(K, n, n, A), compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n))) with
+    comm, finite, finite, finite, basis, basis, basis, aLin, yLin
+  have c2 := linearToMatrix.compose at K, coordinateModule(K, n), coordinateModule(K, n), coordinateModule(K, n), n, standardBasis(K, n), n, standardBasis(K, n), n, standardBasis(K, n), compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n))), mulVecMap(K, n, n, A) with
+    comm, finite, finite, finite, basis, basis, basis, yLin, aLin
+  rw stdA at c1
+  rw stdA at c2
+  rw swap at c1
+  rw c1 at c2
+  have yM := linearToMatrix.mem at K, coordinateModule(K, n), coordinateModule(K, n), n, standardBasis(K, n), n, standardBasis(K, n), compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n))) with comm, finite, finite,
+    basis, basis, yLin
+  have comm2 := commutes with linearToMatrix(coordinateModule(K, n), K, coordinateModule(K, n), n, standardBasis(K, n), n, standardBasis(K, n), compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n)))), yM, c2
+  intros w hw
+  rw quotEq at hw
+  obtain ⟨_, hit⟩ := qSurj
+  obtain ⟨v, hv, qv0⟩ := hit with w, hw
+  have qv := FunctionBetween.apply_value with qFn, hv, qv0
+  obtain ⟨s, hs, ms⟩ := ranges with v, hv
+  have hsS := hs
+  rw carrierV at hsS
+  have hvS := hv
+  rw carrierV at hvS
+  have msS := mulVec.mem at K, n, n, M, s with comm, finite, hM, hsS
+  have msV := msS
+  rw ← carrierV at msV
+  have same : quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M))(v) = quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M))(mulVec(K, n, n, M, s))
+    rw [(p2ad.quotMap.apply at K, coordinateModule(K, n), p2alKer(K, n, M), v with ringK, moduleV, sub, hv),
+      (p2ad.quotMap.apply at K, coordinateModule(K, n), p2alKer(K, n, M), mulVec(K, n, n, M, s) with ringK, moduleV, sub, msV)]
+    apply (submoduleRelation.class_eq_iff at K, coordinateModule(K, n), p2alKer(K, n, M), v, mulVec(K, n, n, M, s) with ringK,
+      moduleV, sub, hv, msV).backward
+    have nm := Module.neg_mem at K, coordinateModule(K, n), mulVec(K, n, n, M, s) with ringK, moduleV, msV
+    have dIn := Module.add_mem at K, coordinateModule(K, n), v, apply(Module.neg(coordinateModule(K, n)), mulVec(K, n, n, M, s)) with ringK,
+      moduleV, hv, nm
+    unfold p2alKer
+    apply linearKernel.membership.backward
+    refine ⟨dIn, ?_⟩
+    rw (LinearMap.add_law at mulVecMap(K, n, n, M), coordinateModule(K, n), K, coordinateModule(K, n), v, apply(Module.neg(coordinateModule(K, n)),
+      mulVec(K, n, n, M, s)) with mLin, hv, nm)
+    rw (LinearMap.neg_law at K, coordinateModule(K, n), coordinateModule(K, n), mulVecMap(K, n, n, M), mulVec(K, n, n, M, s) with ringK, mLin,
+      msV)
+    rw [(p2al.mulVecMap.apply at K, n, M, v with comm, finite, hM, hvS),
+      (p2al.mulVecMap.apply at K, n, M, mulVec(K, n, n, M, s) with comm, finite, hM, msS)]
+    have mv := mulVec.mem at K, n, n, M, v with comm, finite, hM, hvS
+    have mmv := mulVec.mem at K, n, n, M, mulVec(K, n, n, M, s) with comm, finite, hM, msS
+    rw ← carrierV at mv
+    rw ← carrierV at mmv
+    exact (Module.sub_eq_zero_iff at K, coordinateModule(K, n), mulVec(K, n, n, M, v), mulVec(K, n, n, M,
+      mulVec(K, n, n, M, s)) with ringK, moduleV, mv, mmv).backward with ms
+  rw [← qv, same, ← (yVal with mulVec(K, n, n, M, s), msV)]
+  rw (p2al.linearToMatrix.apply at K, n, compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n))), mulVec(K, n, n, M, s) with comm, finite, yLin, msS)
+  rw (mulVec.mulVec at K, n, n, n, linearToMatrix(coordinateModule(K, n), K, coordinateModule(K, n), n, standardBasis(K, n), n, standardBasis(K, n), compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n)))), M, s with comm, finite, finite, yM, hM, hsS)
+  rw comm2
+  rw ← (mulVec.mulVec at K, n, n, n, M, linearToMatrix(coordinateModule(K, n), K, coordinateModule(K, n), n, standardBasis(K, n), n, standardBasis(K, n), compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n)))), s with comm, finite, finite, hM, yM, hsS)
+  rw ← (p2al.linearToMatrix.apply at K, n, compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n))), s with comm, finite, yLin, hsS)
+  have ys := FunctionBetween.apply_closed with yFn, hs
+  have ysC : compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n)))(s) ∈ p2alKer(K, n, M)
+    rw (yVal with s, hs)
+    have qs := FunctionBetween.apply_closed with qFn, hs
+    exact FunctionBetween.apply_closed with zFn, qs
+  have ysS : compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n)))(s) ∈ functionSpace(n, Ring.carrier(K))
+    rw ← carrierV
+    exact ys
+  rw ← (p2al.mulVecMap.apply at K, n, M, compose(identity(p2alKer(K, n, M)), compose(z, quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, M))), p2alKer(K, n, M)), Module.carrier(coordinateModule(K, n)), p2alKer(K, n, M), Module.carrier(coordinateModule(K, n)))(s) with comm, finite, hM, ysS)
+  have memK : ∀ u ∈ p2alKer(K, n, M), mulVecMap(K, n, n, M)(u) = Module.zero(coordinateModule(K, n))
+    intros u hu
+    unfold p2alKer at hu
+    obtain ⟨_, k⟩ := linearKernel.membership.forward with hu
+    exact k
+  exact memK with ysC
+
+-- Section: The support of a cuspidal function
+-- If F is cuspidal and F(A) ≠ 0 (A of positive size), then P(A) is
+-- nilpotent for a monic irreducible P.
+theorem p2al.cuspidal.nilpotent (K F n A : Set)
+  requires field : FiniteField(K)
+  requires hF : F ∈ hallFunctions(K)
+  requires cuspidal : IsCuspidal(K, F)
+  requires natural : n ∈ ℕ
+  requires positive : n ≠ (0:N)
+  requires hA : A ∈ matrixSpace(K, n, n)
+  requires nonzero : F((n, A)) ≠ complexZero
+  shows ∃ P ∈ uniPolys(K), PolyMonic(K, P) ∧ RingIrreducible(polynomialRing(K, {0}), P) ∧
+    (∃ N ∈ ℕ, matPow(K, n, matPolyEval(K, n, A, P), N) = matZero(K, n, n))
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have ringK := CommRing.to_ring with comm
+  have finite := Finite.natural at n
+  have carrierV := coordinateModule.carrier_of at K, n
+  obtain ⟨P, Pu, monic, irr, v0, v0In, v0nz, v0ker⟩ := p2al.matPolyEval.singular_irreducible at K,
+    n, A with fieldK, natural, positive, hA
+  have Pin : P ∈ Ring.carrier(polynomialRing(K, {0}))
+    unfold uniPolys at Pu
+    exact Pu
+  have hB := cldA.matPolyEval.mem at K, n, A, P with comm, finite, hA, Pin
+  obtain ⟨N, NN, Nnz, ranges⟩ := p2al.matPow.range_stable at K, n, matPolyEval(K, n, A, P) with field, natural, hB
+  have hM := matPow.mem at K, n, matPolyEval(K, n, A, P), N with comm, finite, hB
+  have commutes : ∀ Y ∈ matrixSpace(K, n, n), matMul(K, n, n, n, Y, A) = matMul(K, n, n, n, A, Y) →
+      matMul(K, n, n, n, Y, matPow(K, n, matPolyEval(K, n, A, P), N)) = matMul(K, n, n, n, matPow(K, n, matPolyEval(K, n, A, P), N), Y)
+    intros Y hY YA
+    have YB := p2al.matPolyEval.semiconj at K, n, n, Y, A, A, P with comm, finite, finite, hY, hA,
+      hA, YA, Pin
+    exact p2al.matPow.semiconj at K, n, n, Y, matPolyEval(K, n, A, P), matPolyEval(K, n, A, P), N with comm, finite, finite, hY, hB, hB, YB
+  have AM := commutes with A, hA, rfl
+  have hC := p2al.kernel.stable at K, n, A, matPow(K, n, matPolyEval(K, n, A, P), N) with comm, finite, hA, hM, AM
+  obtain ⟨_, gIn, fdV, stableFacts⟩ := p2ad.coordStable.facts at K, n, A with field, natural, hA
+  obtain ⟨fdC, aLin, fdQ, bLin⟩ := stableFacts with p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)), hC
+  have aIn := linearMaps.of_linear with aLin
+  have bIn := linearMaps.of_linear with bLin
+  have rigid : ∀ z ∈ linearMaps(quotModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))), K, subModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)))), (∀ w ∈ Module.carrier(quotModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)))),
+      z(endOnQuot(coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)), mulVecMap(K, n, n, A))(w)) = endOnSub(p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)), mulVecMap(K, n, n, A))(z(w))) →
+      ∀ w ∈ Module.carrier(quotModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)))), z(w) = Module.zero(coordinateModule(K, n))
+    intros z hz inter
+    exact p2al.kernel.rigid at K, n, A, matPow(K, n, matPolyEval(K, n, A, P), N), z with comm, finite, hA, hM, commutes, ranges, hC, hz,
+      inter
+  have hp := (p2aa.squarePairs_cover at K, n with natural) with A, hA
+  have value := hallAt.matrix at K, F, (n, A) with fieldK, hF, hp
+  have same : hallAt(K, F, coordinateModule(K, n), mulVecMap(K, n, n, A)) = F((n, A))
+    rw ← value
+    unfold coordSpace
+    unfold matEnd
+    rw [fst.pair, snd.pair]
+  have cIn := (p2ad.hallFunctions.value at K, F, (n, A) with hF, hp).left
+  have allX : ∀ x ∈ linearMaps(quotModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))), K, subModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)))), hallAt(K, F, productModule(quotModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))), K, subModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)))),
+      blockTriangularEnd(subModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))), endOnSub(p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)), mulVecMap(K, n, n, A)), quotModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))), endOnQuot(coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)), mulVecMap(K, n, n, A)), x)) = F((n, A))
+    intros x hx
+    rw ← same
+    exact p2al.rigid.hallAt at K, F, coordinateModule(K, n), mulVecMap(K, n, n, A), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)), x with field, fdV, hF, gIn, hC, rigid, hx
+  have avg := p2ak.blockAverageAt.const at K, F, subModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))), endOnSub(p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)), mulVecMap(K, n, n, A)), quotModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))),
+    endOnQuot(coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)), mulVecMap(K, n, n, A)), F((n, A)) with field, fdC, fdQ, aIn, bIn, cIn, allX
+  obtain ⟨p, hp2, q, hq2, pDim, qDim, pq⟩ := p2al.blockAverage.coords at K, F, subModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))),
+    endOnSub(p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)), mulVecMap(K, n, n, A)), quotModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))), endOnQuot(coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)), mulVecMap(K, n, n, A)) with field, fdC, fdQ, hF, aIn, bIn
+  have parts := Field.parts with fieldK
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have mLin := mulVecMap.linear at K, n, n, matPow(K, n, matPolyEval(K, n, A, P), N) with comm, finite, hM
+  have moduleV := LinearMap.source_module with mLin
+  have zeroV := coordinateModule.zero_space at K, n
+  -- v0 lies in the kernel of P(A)^N
+  have Nnat := nat.omega.backward with NN
+  have pos : 0 < N by arith
+  have pa := predecessor.add_one_of_positive at N with pos
+  have v0S := v0In
+  rw carrierV at v0S
+  have mv0 : mulVec(K, n, n, matPow(K, n, matPolyEval(K, n, A, P), N), v0) = Module.zero(coordinateModule(K, n))
+    rw ← pa
+    rw (p2al.mulVec.matPow_add at K, n, matPolyEval(K, n, A, P), v0, predecessor(N), 1 with comm, finite, hB, v0S)
+    have one : matPow(K, n, matPolyEval(K, n, A, P), 1) = matPolyEval(K, n, A, P)
+      rw [matPow, matPow]
+      exact matMul.one_left at K, n, n, matPolyEval(K, n, A, P) with comm, finite, hB
+    rw [one, v0ker, zeroV]
+    have pM := matPow.mem at K, n, matPolyEval(K, n, A, P), predecessor(N) with comm, finite, hB
+    exact p2al.mulVec.zero_vector at K, n, matPow(K, n, matPolyEval(K, n, A, P), predecessor(N)) with comm, finite, pM
+  have v0C : v0 ∈ p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))
+    unfold p2alKer
+    apply linearKernel.membership.backward
+    refine ⟨v0In, ?_⟩
+    rw (p2al.mulVecMap.apply at K, n, matPow(K, n, matPolyEval(K, n, A, P), N), v0 with comm, finite, hM, v0S)
+    exact mv0
+  obtain ⟨_, sub, _⟩ := stableSubspaces.membership.forward with hC
+  have subEq : subModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))) = submoduleModule(coordinateModule(K, n), K, p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))) by
+    unfold subModuleOf
+    rfl
+  have quotEq : quotModuleOf(K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))) = quotientModule(coordinateModule(K, n), K, p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))) by
+    unfold quotModuleOf
+    rfl
+  have moduleS := SubmoduleOf.submodule_module at K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)) with ringK, moduleV, sub
+  have qLin := SubmoduleOf.quotient_map_linear at K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)) with ringK, moduleV, sub
+  have moduleQ := LinearMap.target_module with qLin
+  have fdC2 := fdC
+  rw subEq at fdC2
+  have fdQ2 := fdQ
+  rw quotEq at fdQ2
+  have subPos : fst(p) ≠ (0:N)
+    rw pDim
+    rw subEq
+    intro h0
+    have free := FiniteDimensional.finite_free at K, submoduleModule(coordinateModule(K, n), K, p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))) with fieldK, moduleS, fdC2
+    have triv := (finrank.zero_iff at K, submoduleModule(coordinateModule(K, n), K, p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))) with comm, nontrivial, moduleS, free).forward with h0
+    rw [(submoduleModule.carrier_eq at coordinateModule(K, n), K, p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))), (submoduleModule.zero_eq at coordinateModule(K, n), K, p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)))] at triv
+    rw triv at v0C
+    have e := singleton.membership.forward with v0C
+    exact v0nz with e
+  have quotZero : finrank(quotientModule(coordinateModule(K, n), K, p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))), K) = (0:N)
+    by_contra h0
+    have qPos : fst(q) ≠ (0:N)
+      rw [qDim, quotEq]
+      exact h0
+    have vanish := cuspidal with p, hp2, q, hq2, subPos, qPos
+    rw [pq, avg] at vanish
+    exact nonzero with vanish
+  have freeQ := FiniteDimensional.finite_free at K, quotientModule(coordinateModule(K, n), K, p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))) with fieldK, moduleQ, fdQ2
+  have trivQ := (finrank.zero_iff at K, quotientModule(coordinateModule(K, n), K, p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))) with comm, nontrivial, moduleQ, freeQ).forward with
+    quotZero
+  have qFn := LinearMap.function_of with qLin
+  have z0 := Module.zero_mem at K, coordinateModule(K, n) with ringK, moduleV
+  have q0 := LinearMap.map_zero at K, coordinateModule(K, n), quotientModule(coordinateModule(K, n), K, p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))), quotientModuleMap(coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N))) with ringK, moduleV,
+    moduleQ, qLin
+  have allKer : ∀ v ∈ Module.carrier(coordinateModule(K, n)), mulVecMap(K, n, n, matPow(K, n, matPolyEval(K, n, A, P), N))(v) = Module.zero(coordinateModule(K, n))
+    intros v hv
+    have qv := FunctionBetween.apply_closed with qFn, hv
+    rw trivQ at qv
+    have qvz := singleton.membership.forward with qv
+    rw ← q0 at qvz
+    rw [(p2ad.quotMap.apply at K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)), v with ringK, moduleV, sub, hv),
+      (p2ad.quotMap.apply at K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)), Module.zero(coordinateModule(K, n)) with ringK, moduleV, sub, z0)] at qvz
+    have diff := (submoduleRelation.class_eq_iff at K, coordinateModule(K, n), p2alKer(K, n, matPow(K, n, matPolyEval(K, n, A, P), N)), v, Module.zero(coordinateModule(K, n)) with ringK,
+      moduleV, sub, hv, z0).forward with qvz
+    rw [(Module.neg_zero at K, coordinateModule(K, n) with ringK, moduleV), (Module.add_zero at K, coordinateModule(K, n), v with ringK,
+      moduleV, hv)] at diff
+    unfold p2alKer at diff
+    obtain ⟨_, k⟩ := linearKernel.membership.forward with diff
+    exact k
+  have Z := matZero.mem_of at K, n, n with comm
+  have zLin := mulVecMap.linear at K, n, n, matZero(K, n, n) with comm, finite, Z
+  have maps : mulVecMap(K, n, n, matPow(K, n, matPolyEval(K, n, A, P), N)) = mulVecMap(K, n, n, matZero(K, n, n))
+    apply LinearMap.ext at mulVecMap(K, n, n, matPow(K, n, matPolyEval(K, n, A, P), N)), mulVecMap(K, n, n, matZero(K, n, n)), coordinateModule(K, n), K, coordinateModule(K, n)
+      with mLin, zLin
+    intros v hv
+    rw (allKer with v, hv)
+    have vS := hv
+    rw carrierV at vS
+    rw [(p2al.mulVecMap.apply at K, n, matZero(K, n, n), v with comm, finite, Z, vS),
+      (p2al.mulVec.zero_matrix at K, n, v with comm, finite, vS), zeroV]
+  have s1 := linearToMatrix.standard at K, n, n, matPow(K, n, matPolyEval(K, n, A, P), N) with comm, finite, finite, hM
+  have s2 := linearToMatrix.standard at K, n, n, matZero(K, n, n) with comm, finite, finite, Z
+  rw maps at s1
+  rw s2 at s1
+  symm at s1
+  exact ⟨P, Pu, monic, irr, N, NN, s1⟩
+
+-- Section: Cyclic subspaces
+-- (aA)v = a(Av) (copied from GRH.GLn.Branching, l4af.mulVec.matSmul).
+theorem p2al.mulVec.matSmul (R m n a A v : Set)
+  requires ring : CommRing(R)
+  requires finite : Finite(n)
+  requires scalar : a ∈ Ring.carrier(R)
+  requires matrix : A ∈ matrixSpace(R, m, n)
+  requires vector : v ∈ functionSpace(n, Ring.carrier(R))
+  shows mulVec(R, m, n, matSmul(R, m, n, a, A), v) = vecSmul(R, m, a, mulVec(R, m, n, A, v))
+proof
+  have aA := matSmul.mem_of at R, m, n, a, A with ring, scalar, matrix
+  have left := mulVec.mem at R, m, n, matSmul(R, m, n, a, A), v with ring, finite, aA, vector
+  have av := mulVec.mem at R, m, n, A, v with ring, finite, matrix, vector
+  have right := vecSmul.space at R, m, a, mulVec(R, m, n, A, v) with ring, scalar, av
+  have fl := functionSpace.mem_iff.forward with left
+  have fr := functionSpace.mem_iff.forward with right
+  apply FunctionBetween.ext with fl, fr
+  intros i hi
+  rw [(mulVec.apply at R, m, n, matSmul(R, m, n, a, A), v, i with ring, finite, aA, vector, hi),
+    (vecSmul.at at R, m, a, mulVec(R, m, n, A, v), i with ring, scalar, av, hi),
+    (mulVec.apply at R, m, n, A, v, i with ring, finite, matrix, vector, hi)]
+  have r1 := matRow.space at R, m, n, matSmul(R, m, n, a, A), i with ring, aA, hi
+  have r2 := matRow.space at R, m, n, A, i with ring, matrix, hi
+  apply vecDot.scale_of at R, n, matRow(R, n, matSmul(R, m, n, a, A), i), v, a, matRow(R, n, A, i), v
+    with ring, finite, scalar, r1, vector, r2, vector
+  intros j hj
+  rw [(matRow.at at R, m, n, matSmul(R, m, n, a, A), i, j with ring, aA, hi, hj),
+    (matRow.at at R, m, n, A, i, j with ring, matrix, hi, hj),
+    (matSmul.at at R, m, n, a, A, i, j with ring, scalar, matrix, hi, hj)]
+  have e := matrixSpace.entry_mem with matrix, hi, hj
+  have vf := functionSpace.mem_iff.forward with vector
+  have vj := FunctionBetween.apply_closed with vf, hj
+  ring
+
+-- The matrices M with Mc in a submodule W form a submodule.
+def p2alVecPre (K n c W : Set) : Set :=
+  { M ∈ matrixSpace(K, n, n) | mulVec(K, n, n, M, c) ∈ W }
+
+theorem p2al.vecPre.submodule (K n c W : Set)
+  requires comm : CommRing(K)
+  requires finite : Finite(n)
+  requires hc : c ∈ functionSpace(n, Ring.carrier(K))
+  requires sub : SubmoduleOf(W, coordinateModule(K, n), K)
+  shows SubmoduleOf(p2alVecPre(K, n, c, W), matrixModule(K, n, n), K)
+proof
+  have ringK := CommRing.to_ring with comm
+  have moduleM := matrixModule.module at K, n, n with comm
+  have carrierM := cldA.matrixModule.carrier at K, n, n
+  have zeroV := coordinateModule.zero_space at K, n
+  have sub0 := sub
+  obtain ⟨_, _, zeroW, addW, smulW⟩ := sub0
+  have Z := matZero.mem_of at K, n, n with comm
+  unfold SubmoduleOf
+  refine ⟨moduleM, ?_, ?_, ?_, ?_⟩
+  . intros M hM
+    obtain ⟨hM2, _⟩ := p2alVecPre.membership.forward with hM
+    rw carrierM
+    exact hM2
+  . apply p2alVecPre.membership.backward
+    have z := Module.zero_mem at K, matrixModule(K, n, n) with ringK, moduleM
+    rw carrierM at z
+    refine ⟨z, ?_⟩
+    have mz : Module.zero(matrixModule(K, n, n)) = matZero(K, n, n) by
+      unfold matrixModule
+      rw (coordinateModule.zero_space at K, n × n)
+      unfold matZero
+      rfl
+    rw mz
+    rw (p2al.mulVec.zero_matrix at K, n, c with comm, finite, hc)
+    rw ← zeroV
+    exact zeroW
+  . intros M hM N hN
+    obtain ⟨hM2, mW⟩ := p2alVecPre.membership.forward with hM
+    obtain ⟨hN2, nW⟩ := p2alVecPre.membership.forward with hN
+    obtain ⟨addEq, _⟩ := matrixModule.operations at K, n, n, M, N, Ring.one(K) with comm, hM2, hN2,
+      (Ring.one_mem at K with ringK)
+    rw addEq
+    apply p2alVecPre.membership.backward
+    have sumM := matAdd.mem_of at K, n, n, M, N with comm, hM2, hN2
+    refine ⟨sumM, ?_⟩
+    rw (mulVec.add_matrix at K, n, n, M, N, c with comm, finite, hM2, hN2, hc)
+    have mc := mulVec.mem at K, n, n, M, c with comm, finite, hM2, hc
+    have nc := mulVec.mem at K, n, n, N, c with comm, finite, hN2, hc
+    rw ← (coordinateModule.add_of at K, n, mulVec(K, n, n, M, c), mulVec(K, n, n, N, c) with comm, mc,
+      nc)
+    exact addW with mulVec(K, n, n, M, c), mW, mulVec(K, n, n, N, c), nW
+  . intros a ha M hM
+    obtain ⟨hM2, mW⟩ := p2alVecPre.membership.forward with hM
+    obtain ⟨_, smulEq⟩ := matrixModule.operations at K, n, n, M, M, a with comm, hM2, hM2, ha
+    rw smulEq
+    apply p2alVecPre.membership.backward
+    have sm := matSmul.mem_of at K, n, n, a, M with comm, ha, hM2
+    refine ⟨sm, ?_⟩
+    rw (p2al.mulVec.matSmul at K, n, n, a, M, c with comm, finite, ha, hM2, hc)
+    have mc := mulVec.mem at K, n, n, M, c with comm, finite, hM2, hc
+    rw ← (coordinateModule.smul_of at K, n, a, mulVec(K, n, n, M, c) with comm, ha, mc)
+    exact smulW with a, ha, mulVec(K, n, n, M, c), mW
+
+-- The Krylov vectors A^i c, i < d.
+def p2alKrylov (K n A c d : Set) : Set :=
+  { v ∈ functionSpace(n, Ring.carrier(K)) | ∃ i ∈ d, v = mulVec(K, n, n, matPow(K, n, A, i), c) }
+
+-- q(A) c lies in the span of the A^i c, i < d, when q has degree < d.
+theorem p2al.krylov.low (K n A c d q : Set)
+  requires comm : CommRing(K)
+  requires finite : Finite(n)
+  requires hA : A ∈ matrixSpace(K, n, n)
+  requires hc : c ∈ functionSpace(n, Ring.carrier(K))
+  requires hd : d ∈ ℕ
+  requires poly : q ∈ Ring.carrier(polynomialRing(K, {0}))
+  requires low : polyDegrees(K, q) ⊆ d
+  shows mulVec(K, n, n, matPolyEval(K, n, A, q), c) ∈ moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, d))
+proof
+  have ringK := CommRing.to_ring with comm
+  have moduleV := coordinateModule.module at K, n with ringK
+  have moduleM := matrixModule.module at K, n, n with comm
+  have carrierV := coordinateModule.carrier_of at K, n
+  have krSub : p2alKrylov(K, n, A, c, d) ⊆ Module.carrier(coordinateModule(K, n))
+    intros v hv
+    obtain ⟨vS, _⟩ := p2alKrylov.membership.forward with hv
+    rw carrierV
+    exact vS
+  have subW := moduleSpan.submodule_of at K, coordinateModule(K, n), p2alKrylov(K, n, A, c, d) with ringK, moduleV
+  have inW := moduleSpan.subset_of at K, coordinateModule(K, n), p2alKrylov(K, n, A, c, d) with ringK, moduleV, krSub
+  have preSub := p2al.vecPre.submodule at K, n, c, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, d)) with comm, finite, hc, subW
+  obtain ⟨finD, natD⟩ := cldA.polyDegrees.finite at K, q with comm, poly
+  have terms := cldA.matPolyTerms.function at K, n, A, q with comm, finite, hA, poly
+  have restricted := restrict.domain_function with terms, natD
+  have values : ∀ k ∈ polyDegrees(K, q), restrict(matPolyTerms(K, n, A, q), polyDegrees(K, q))(k) ∈
+      p2alVecPre(K, n, c, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, d)))
+    intros k hk
+    have closed : ∀ x ∈ polyDegrees(K, q), matPolyTerms(K, n, A, q)(x) ∈ matrixSpace(K, n, n)
+      intros x hx
+      exact FunctionBetween.apply_closed with terms, (natD with x, hx)
+    rw (restrict.apply at matPolyTerms(K, n, A, q), ℕ, matrixSpace(K, n, n), polyDegrees(K, q),
+      matrixSpace(K, n, n), k with terms, natD, closed, hk)
+    have kN := natD with k, hk
+    rw (cldA.matPolyTerms.apply at K, n, A, q, k with comm, finite, hA, poly)
+    have coeff := cldA.polyCoeff.mem at K, q, k with comm, poly
+    have pk := matPow.mem at K, n, A, k with comm, finite, hA
+    obtain ⟨_, smulEq⟩ := matrixModule.operations at K, n, n, matPow(K, n, A, k), matPow(K, n, A, k),
+      q({(0, k)}) with comm, pk, pk, coeff
+    rw ← smulEq
+    have preSub0 := preSub
+    obtain ⟨_, _, _, _, smulPre⟩ := preSub0
+    have pkc := mulVec.mem at K, n, n, matPow(K, n, A, k), c with comm, finite, pk, hc
+    have krIn : mulVec(K, n, n, matPow(K, n, A, k), c) ∈ p2alKrylov(K, n, A, c, d)
+      apply p2alKrylov.membership.backward
+      exact ⟨pkc, k, (low with k, hk), rfl⟩
+    have pkPre : matPow(K, n, A, k) ∈ p2alVecPre(K, n, c, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, d)))
+      apply p2alVecPre.membership.backward
+      exact ⟨pk, (inW with mulVec(K, n, n, matPow(K, n, A, k), c), krIn)⟩
+    exact smulPre with q({(0, k)}), coeff, matPow(K, n, A, k), pkPre
+  have vals := FunctionBetween.codomain_of_values with restricted, values
+  have sum := SubmoduleOf.sum_mem at K, matrixModule(K, n, n), p2alVecPre(K, n, c, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, d))),
+    polyDegrees(K, q), restrict(matPolyTerms(K, n, A, q), polyDegrees(K, q)) with ringK, moduleM,
+    preSub, finD, vals
+  unfold matPolyEval
+  obtain ⟨_, result⟩ := p2alVecPre.membership.forward with sum
+  exact result
+
+-- For monic P with P(A) c = 0, A^d c (d = deg P) lies in the span of the
+-- A^i c, i < d.
+theorem p2al.krylov.top (K n A c P : Set)
+  requires comm : CommRing(K)
+  requires finite : Finite(n)
+  requires hA : A ∈ matrixSpace(K, n, n)
+  requires hc : c ∈ functionSpace(n, Ring.carrier(K))
+  requires monic : PolyMonic(K, P)
+  requires kills : mulVec(K, n, n, matPolyEval(K, n, A, P), c) = Module.zero(coordinateModule(K, n))
+  shows mulVec(K, n, n, matPow(K, n, A, polyNatDegree(K, P)), c) ∈ moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))
+proof
+  have ringK := CommRing.to_ring with comm
+  have prComm := polynomialRing.comm_ring at K, {0} with comm
+  have prRing := CommRing.to_ring with prComm
+  have mon := monic
+  obtain ⟨Pin, _⟩ := mon
+  obtain ⟨tR, low⟩ := p2al.monic.low_part at K, P with comm, prComm, monic
+  have split := p2al.monic.split at K, P with comm, prComm, tR
+  have dIn : Ring.sub(polynomialRing(K, {0}), P, polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))})) ∈ Ring.carrier(polynomialRing(K, {0})) by typecheck
+  have parts := CommRing.parts with comm
+  have dP := dIn
+  rw polynomialRing.carrierOf at dP
+  have tP := tR
+  rw polynomialRing.carrierOf at tP
+  rw [polynomialRing.addOf, (polynomialAdd.apply at {0}, Ring.carrier(K), Ring.add(K), Ring.zero(K),
+    Ring.neg(K), Ring.mul(K), Ring.one(K), Ring.sub(polynomialRing(K, {0}), P, polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))})), polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))}) with parts, dP, tP)] at split
+  rw split at kills
+  have finiteN := finite
+  rw (cldA.matPolyEval.add at K, n, A, Ring.sub(polynomialRing(K, {0}), P, polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))})), polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))}) with comm, finiteN, hA, dIn, tR) at kills
+  have mD := cldA.matPolyEval.mem at K, n, A, Ring.sub(polynomialRing(K, {0}), P, polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))})) with comm, finite, hA, dIn
+  have mT := cldA.matPolyEval.mem at K, n, A, polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))}) with comm, finite, hA, tR
+  rw (mulVec.add_matrix at K, n, n, matPolyEval(K, n, A, Ring.sub(polynomialRing(K, {0}), P, polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))}))), matPolyEval(K, n, A, polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))})), c with comm,
+    finite, mD, mT, hc) at kills
+  have oneK := Ring.one_mem at K with ringK
+  rw (cldA.matPolyEval.term at K, n, A, Ring.one(K), polyNatDegree(K, P) with comm, finite, hA, oneK) at kills
+  have pd := matPow.mem at K, n, A, polyNatDegree(K, P) with comm, finite, hA
+  rw (p2al.mulVec.matSmul at K, n, n, Ring.one(K), matPow(K, n, A, polyNatDegree(K, P)), c with comm, finite, oneK, pd,
+    hc) at kills
+  have pdc := mulVec.mem at K, n, n, matPow(K, n, A, polyNatDegree(K, P)), c with comm, finite, pd, hc
+  have moduleV := coordinateModule.module at K, n with ringK
+  rw ← (coordinateModule.smul_of at K, n, Ring.one(K), mulVec(K, n, n, matPow(K, n, A, polyNatDegree(K, P)), c) with
+    comm, oneK, pdc) at kills
+  have pdcV := pdc
+  rw ← (coordinateModule.carrier_of at K, n) at pdcV
+  rw (one_smul at K, coordinateModule(K, n), mulVec(K, n, n, matPow(K, n, A, polyNatDegree(K, P)), c) with ringK, moduleV, pdcV) at kills
+  have dc := mulVec.mem at K, n, n, matPolyEval(K, n, A, Ring.sub(polynomialRing(K, {0}), P, polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))}))), c with comm, finite, mD, hc
+  rw ← (coordinateModule.add_of at K, n, mulVec(K, n, n, matPolyEval(K, n, A, Ring.sub(polynomialRing(K, {0}), P, polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))}))), c),
+    mulVec(K, n, n, matPow(K, n, A, polyNatDegree(K, P)), c) with comm, dc, pdc) at kills
+  have dcV := dc
+  rw ← (coordinateModule.carrier_of at K, n) at dcV
+  rw (Module.add_comm at K, coordinateModule(K, n), mulVec(K, n, n, matPolyEval(K, n, A, Ring.sub(polynomialRing(K, {0}), P, polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))}))), c),
+    mulVec(K, n, n, matPow(K, n, A, polyNatDegree(K, P)), c) with ringK, moduleV, dcV, pdcV) at kills
+  have eq := Module.eq_neg_of_add_eq_zero at K, coordinateModule(K, n), mulVec(K, n, n, matPow(K, n, A, polyNatDegree(K, P)), c),
+    mulVec(K, n, n, matPolyEval(K, n, A, Ring.sub(polynomialRing(K, {0}), P, polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))}))), c) with ringK, moduleV, pdcV, dcV, kills
+  rw eq
+  have dN : polyNatDegree(K, P) ∈ ℕ by typecheck
+  have inW := p2al.krylov.low at K, n, A, c, polyNatDegree(K, P), Ring.sub(polynomialRing(K, {0}), P, polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))})) with comm, finite, hA, hc, dN, dIn, low
+  have subW := moduleSpan.submodule_of at K, coordinateModule(K, n), p2alKrylov(K, n, A, c, polyNatDegree(K, P)) with ringK, moduleV
+  exact SubmoduleOf.neg_mem at K, coordinateModule(K, n), moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVec(K, n, n, matPolyEval(K, n, A, Ring.sub(polynomialRing(K, {0}), P, polynomialTerm({0}, Ring.carrier(K), Ring.zero(K), Ring.one(K), {(0, polyNatDegree(K, P))}))), c) with ringK,
+    moduleV, subW, inW
+
+-- If an irreducible P and a polynomial Q both kill c ≠ 0 at A, P divides
+-- Q (otherwise yQ + eP = 1 in the principal ideal domain K[X]).
+theorem p2al.annihilator.dvd (K n A P Q c : Set)
+  requires field : Field(K)
+  requires finite : Finite(n)
+  requires hA : A ∈ matrixSpace(K, n, n)
+  requires irreducible : RingIrreducible(polynomialRing(K, {0}), P)
+  requires hQ : Q ∈ Ring.carrier(polynomialRing(K, {0}))
+  requires hc : c ∈ functionSpace(n, Ring.carrier(K))
+  requires nonzero : c ≠ Module.zero(coordinateModule(K, n))
+  requires killsP : mulVec(K, n, n, matPolyEval(K, n, A, P), c) = Module.zero(coordinateModule(K, n))
+  requires killsQ : mulVec(K, n, n, matPolyEval(K, n, A, Q), c) = Module.zero(coordinateModule(K, n))
+  shows Q ∈ ringMultiples(polynomialRing(K, {0}), P)
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have prComm := polynomialRing.comm_ring at K, {0} with comm
+  have prRing := CommRing.to_ring with prComm
+  have irr0 := irreducible
+  obtain ⟨Pin, _, _⟩ := irr0
+  by_contra out
+  have pid := tkJ.gal_poly_pid at K with field
+  have max := PrincipalIdealDomain.irreducible_maximal at polynomialRing(K, {0}), P with pid, irreducible
+  obtain ⟨y, hy, m, hm, eq⟩ := MaximalIdeal.exists_inverse at polynomialRing(K, {0}), ringMultiples(polynomialRing(K, {0}), P), Q with
+    prComm, max, hQ, out
+  obtain ⟨_, e, he, mEq⟩ := ringMultiples.membership.forward with hm
+  rw mEq at eq
+  have eq2 := p2al.bezout.swap at K, Q, y, e, P with comm, prComm, eq
+  have yQ : call2(Ring.mul(polynomialRing(K, {0})), y, Q) ∈ Ring.carrier(polynomialRing(K, {0})) by typecheck
+  have eP : call2(Ring.mul(polynomialRing(K, {0})), e, P) ∈ Ring.carrier(polynomialRing(K, {0})) by typecheck
+  have parts := CommRing.parts with comm
+  have yQP := yQ
+  rw polynomialRing.carrierOf at yQP
+  have ePP := eP
+  rw polynomialRing.carrierOf at ePP
+  rw [polynomialRing.addOf, (polynomialAdd.apply at {0}, Ring.carrier(K), Ring.add(K), Ring.zero(K),
+    Ring.neg(K), Ring.mul(K), Ring.one(K), call2(Ring.mul(polynomialRing(K, {0})), y, Q), call2(Ring.mul(polynomialRing(K, {0})), e, P) with parts, yQP, ePP)] at eq2
+  have ev : matPolyEval(K, n, A, coefficientAdd(monomials({0}), Ring.carrier(K), Ring.add(K),
+      Ring.zero(K), Ring.neg(K), Ring.mul(K), Ring.one(K), call2(Ring.mul(polynomialRing(K, {0})), y, Q), call2(Ring.mul(polynomialRing(K, {0})), e, P))) =
+      matPolyEval(K, n, A, Ring.one(polynomialRing(K, {0})))
+    rw eq2
+  rw (cldA.matPolyEval.add at K, n, A, call2(Ring.mul(polynomialRing(K, {0})), y, Q), call2(Ring.mul(polynomialRing(K, {0})), e, P) with comm, finite, hA, yQ, eP) at ev
+  rw [(cldA.matPolyEval.mul at K, n, A, y, Q with comm, finite, hA, hy, hQ),
+    (cldA.matPolyEval.mul at K, n, A, e, P with comm, finite, hA, he, Pin)] at ev
+  rw (p2al.matPolyEval.one at K, n, A with comm, finite, hA) at ev
+  have my := cldA.matPolyEval.mem at K, n, A, y with comm, finite, hA, hy
+  have mQ := cldA.matPolyEval.mem at K, n, A, Q with comm, finite, hA, hQ
+  have me := cldA.matPolyEval.mem at K, n, A, e with comm, finite, hA, he
+  have mP := cldA.matPolyEval.mem at K, n, A, P with comm, finite, hA, Pin
+  have m1 := matMul.mem at K, n, n, n, matPolyEval(K, n, A, y), matPolyEval(K, n, A, Q) with comm,
+    finite, my, mQ
+  have m2 := matMul.mem at K, n, n, n, matPolyEval(K, n, A, e), matPolyEval(K, n, A, P) with comm,
+    finite, me, mP
+  have onC : mulVec(K, n, n, matOne(K, n), c) = c := mulVec.one at K, n, c with comm, finite, hc
+  rw ← ev at onC
+  rw (mulVec.add_matrix at K, n, n, matMul(K, n, n, n, matPolyEval(K, n, A, y), matPolyEval(K, n, A, Q)),
+    matMul(K, n, n, n, matPolyEval(K, n, A, e), matPolyEval(K, n, A, P)), c with comm, finite, m1, m2,
+    hc) at onC
+  rw [← (mulVec.mulVec at K, n, n, n, matPolyEval(K, n, A, y), matPolyEval(K, n, A, Q), c with comm,
+    finite, finite, my, mQ, hc), ← (mulVec.mulVec at K, n, n, n, matPolyEval(K, n, A, e),
+    matPolyEval(K, n, A, P), c with comm, finite, finite, me, mP, hc)] at onC
+  rw [killsQ, killsP, (coordinateModule.zero_space at K, n)] at onC
+  rw [(p2al.mulVec.zero_vector at K, n, matPolyEval(K, n, A, y) with comm, finite, my),
+    (p2al.mulVec.zero_vector at K, n, matPolyEval(K, n, A, e) with comm, finite, me)] at onC
+  have moduleV := coordinateModule.module at K, n with ringK
+  have zV := Module.zero_mem at K, coordinateModule(K, n) with ringK, moduleV
+  have zS := zV
+  rw [(coordinateModule.carrier_of at K, n), (coordinateModule.zero_space at K, n)] at zS
+  rw ← (coordinateModule.add_of at K, n, constantFunction(n, Ring.carrier(K), Ring.zero(K)), constantFunction(n, Ring.carrier(K), Ring.zero(K)) with comm, zS, zS) at onC
+  rw ← (coordinateModule.zero_space at K, n) at onC
+  rw (Module.add_zero at K, coordinateModule(K, n), Module.zero(coordinateModule(K, n)) with ringK, moduleV, zV) at onC
+  symm at onC
+  exact nonzero with onC
+
+-- The characteristic polynomial of an n × n matrix has degree n (copied
+-- from GRH.LocalGL.Green, p2aj.matCharpoly.degree, which imports this module).
+theorem p2al.matCharpoly.degree (K n A : Set)
+  requires field : Field(K)
+  requires natural : n ∈ ℕ
+  requires matrix : A ∈ matrixSpace(K, n, n)
+  shows polyNatDegree(K, matCharpoly(K, n, A)) = n
+proof
+  have comm := Field.to_comm_ring with field
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have finiteN := Finite.natural at n
+  have card := cardinality.natural at n
+  obtain ⟨leading, above⟩ := matCharpoly.monic at K, n, A with comm, finiteN, matrix
+  rw card at leading
+  have cIn := matCharpoly.mem at K, n, A with comm, finiteN, matrix
+  have sel := polyNatDegree.selected at K, matCharpoly(K, n, A) with comm, cIn
+  obtain ⟨dNat, cases⟩ := sel
+  have nDeg : n ∈ polyDegrees(K, matCharpoly(K, n, A))
+    apply polyDegrees.membership.backward
+    refine ⟨natural, ?_⟩
+    have l := leading
+    unfold polyCoeff at l
+    rw l
+    intro bad
+    apply nontrivial
+    cc [bad]
+  cases cases with none | some
+  . obtain ⟨empty, _⟩ := none
+    rw empty at nDeg
+    exfalso
+    exact empty.membership at n with nDeg
+  . obtain ⟨dIn, bound⟩ := some
+    have le1 := bound with n, nDeg
+    obtain ⟨_, dNz⟩ := polyDegrees.membership.forward with dIn
+    have dN := nat.omega.backward with dNat
+    have nN := nat.omega.backward with natural
+    by_cases lt : n < polyNatDegree(K, matCharpoly(K, n, A))
+    . exfalso
+      rw card at above
+      have z := above with polyNatDegree(K, matCharpoly(K, n, A)), dNat, lt
+      unfold polyCoeff at z
+      exact dNz with z
+    . arith
+
+-- The span of d vectors has dimension at most d.
+theorem p2al.span.finrank_le (K M d v : Set)
+  requires field : Field(K)
+  requires moduleM : Module(M, K)
+  requires natural : d ∈ ℕ
+  requires family : v : d → Module.carrier(M)
+  shows finrank(submoduleModule(M, K, moduleSpan(M, K, functionImage(v, d, Module.carrier(M)))), K) ≤ d
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have finiteD := Finite.natural at d
+  have fLin := combinationMap.linear at K, M, d, v with comm, moduleM, finiteD, family
+  have moduleD := coordinateModule.module at K, d with ringK
+  have stdB := standardBasis.basis at K, d with comm, finiteD
+  have freeD : FiniteFreeModule(coordinateModule(K, d), K)
+    unfold FiniteFreeModule
+    exact ⟨d, standardBasis(K, d), finiteD, stdB⟩
+  have fdD := FiniteDimensional.of_finite_free at K, coordinateModule(K, d) with field, moduleD, freeD
+  have rn := LinearMap.rank_nullity at K, coordinateModule(K, d), M, combinationMap(M, K, d, v) with field, moduleD, fdD, fLin
+  have fr := finrank.coordinate at K, coordinateModule(K, d), d with comm, nontrivial, moduleD,
+    finiteD
+  rw [fr, (cardinality.natural at d)] at rn
+  have spanEq := moduleSpan.range_family_of at K, M, d, v with ringK, moduleM, finiteD, family
+  have rangeEq : moduleSpan(M, K, functionImage(v, d, Module.carrier(M))) = linearRange(combinationMap(M, K, d, v), coordinateModule(K, d), M)
+    rw spanEq
+    have carrierD := coordinateModule.carrier_of at K, d
+    have values : ∀ c ∈ functionSpace(d, Ring.carrier(K)), moduleCombination(M, K, d, c, v) ∈
+        Module.carrier(M)
+      intros c hc
+      have cF := functionSpace.mem_iff.forward with hc
+      exact moduleCombination.mem_of at K, M, d, c, v with ringK, moduleM, finiteD, cF, family
+    ext w
+    constructor
+    . intro hw
+      obtain ⟨wM, c, cF, wEq⟩ := familyCombinations.membership.forward with hw
+      apply linearRange.membership.backward
+      have cS := functionSpace.mem_iff.backward with cF
+      have cD := cS
+      rw ← carrierD at cD
+      refine ⟨wM, c, cD, ?_⟩
+      rw [(combinationMap.graph_apply at M, K, d, v, c with values, cS), wEq]
+    . intro hw
+      obtain ⟨wM, c, cD, wEq⟩ := linearRange.membership.forward with hw
+      rw carrierD at cD
+      rw (combinationMap.graph_apply at M, K, d, v, c with values, cD) at wEq
+      apply familyCombinations.membership.backward
+      have cF := functionSpace.mem_iff.forward with cD
+      refine ⟨wM, c, cF, ?_⟩
+      symm
+      exact wEq
+  rw rangeEq
+  have kerSub := LinearMap.kernel_submodule at K, coordinateModule(K, d), M, combinationMap(M, K, d, v) with ringK, moduleD,
+    moduleM, fLin
+  obtain ⟨fdK, _⟩ := SubmoduleOf.finite_dimensional at K, coordinateModule(K, d), linearKernel(combinationMap(M, K, d, v), coordinateModule(K, d), M) with field,
+    moduleD, fdD, kerSub
+  have kM := LinearMap.source_module with fLin
+  have moduleKer := SubmoduleOf.submodule_module at K, coordinateModule(K, d), linearKernel(combinationMap(M, K, d, v), coordinateModule(K, d), M) with ringK, moduleD,
+    kerSub
+  have kN := FiniteDimensional.finrank_member at K, submoduleModule(coordinateModule(K, d), K, linearKernel(combinationMap(M, K, d, v), coordinateModule(K, d), M)) with
+    field, moduleKer, fdK
+  have rangeSub := LinearMap.range_submodule at K, coordinateModule(K, d), M, combinationMap(M, K, d, v) with ringK, moduleD,
+    moduleM, fLin
+  have fFn := LinearMap.function_of with fLin
+  have values : ∀ x ∈ Module.carrier(coordinateModule(K, d)), combinationMap(M, K, d, v)(x) ∈ linearRange(combinationMap(M, K, d, v), coordinateModule(K, d), M)
+    intros x hx
+    apply linearRange.membership.backward
+    exact ⟨(FunctionBetween.apply_closed with fFn, hx), x, hx, rfl⟩
+  have coLin := p2aa.linear_corestrict at combinationMap(M, K, d, v), coordinateModule(K, d), K, M, linearRange(combinationMap(M, K, d, v), coordinateModule(K, d), M) with ringK, fLin,
+    rangeSub, values
+  have coSurj : SurjectiveBetween(combinationMap(M, K, d, v), Module.carrier(coordinateModule(K, d)),
+      Module.carrier(submoduleModule(M, K, linearRange(combinationMap(M, K, d, v), coordinateModule(K, d), M))))
+    have coFn := LinearMap.function_of with coLin
+    unfold SurjectiveBetween
+    refine ⟨coFn, ?_⟩
+    intros w hw
+    rw (submoduleModule.carrier_eq at M, K, linearRange(combinationMap(M, K, d, v), coordinateModule(K, d), M)) at hw
+    obtain ⟨_, x, hx, fx⟩ := linearRange.membership.forward with hw
+    refine ⟨x, hx, ?_⟩
+    rw ← fx
+    exact FunctionBetween.relates_apply with fFn, hx
+  have fdR := LinearMap.surjective_finite_dimensional at K, coordinateModule(K, d), submoduleModule(M, K,
+    linearRange(combinationMap(M, K, d, v), coordinateModule(K, d), M)), combinationMap(M, K, d, v) with field, moduleD, fdD, coLin, coSurj
+  have moduleR := LinearMap.target_module with coLin
+  have rN := FiniteDimensional.finrank_member at K, submoduleModule(M, K, linearRange(combinationMap(M, K, d, v), coordinateModule(K, d), M)) with field, moduleR, fdR
+  have kNat := nat.omega.backward with kN
+  have rNat := nat.omega.backward with rN
+  have dNat := nat.omega.backward with natural
+  arith
+
+-- The Krylov family i ↦ A^i c on d, and its image.
+def p2alKrylovFam (K n A c d : Set) : Set :=
+  { (i, mulVec(K, n, n, matPow(K, n, A, i), c)) | i ∈ d }
+
+theorem p2al.krylovFam.facts (K n A c d : Set)
+  requires comm : CommRing(K)
+  requires finite : Finite(n)
+  requires hA : A ∈ matrixSpace(K, n, n)
+  requires hc : c ∈ functionSpace(n, Ring.carrier(K))
+  requires hd : d ∈ ℕ
+  shows (p2alKrylovFam(K, n, A, c, d) : d → Module.carrier(coordinateModule(K, n))) ∧
+    p2alKrylov(K, n, A, c, d) = functionImage(p2alKrylovFam(K, n, A, c, d), d, Module.carrier(coordinateModule(K, n)))
+proof
+  have carrierV := coordinateModule.carrier_of at K, n
+  have vals : ∀ i ∈ d, mulVec(K, n, n, matPow(K, n, A, i), c) ∈ Module.carrier(coordinateModule(K, n))
+    intros i hi
+    have iN := natural.member at d, i with hi
+    have pk := matPow.mem at K, n, A, i with comm, finite, hA
+    rw carrierV
+    exact mulVec.mem at K, n, n, matPow(K, n, A, i), c with comm, finite, pk, hc
+  have fn : p2alKrylovFam(K, n, A, c, d) : d → Module.carrier(coordinateModule(K, n))
+    apply tkJ.fin_graph_function
+    . intros u hu
+      simp [p2alKrylovFam] at hu
+      obtain ⟨i, hi, eq⟩ := hu
+      rw ← eq
+      exact product.pair at i, mulVec(K, n, n, matPow(K, n, A, i), c), d, Module.carrier(coordinateModule(K, n)) with hi,
+        (vals with i, hi)
+    . intros x y z xy xz
+      simp [p2alKrylovFam] at xy
+      simp [p2alKrylovFam] at xz
+      obtain ⟨i, _, e1⟩ := xy
+      obtain ⟨j, _, e2⟩ := xz
+      obtain ⟨a1, b1⟩ := orderedPair.injective with e1
+      obtain ⟨a2, b2⟩ := orderedPair.injective with e2
+      cc
+    . intros x hx
+      refine ⟨mulVec(K, n, n, matPow(K, n, A, x), c), (vals with x, hx), ?_⟩
+      simp [p2alKrylovFam]
+  have app : ∀ i ∈ d, p2alKrylovFam(K, n, A, c, d)(i) = mulVec(K, n, n, matPow(K, n, A, i), c)
+    intros i hi
+    have rel : (i, mulVec(K, n, n, matPow(K, n, A, i), c)) ∈ p2alKrylovFam(K, n, A, c, d)
+      simp [p2alKrylovFam]
+    exact FunctionBetween.apply_value with fn, hi, rel
+  refine ⟨fn, ?_⟩
+  ext v
+  constructor
+  . intro hv
+    obtain ⟨vS, i, hi, vEq⟩ := p2alKrylov.membership.forward with hv
+    apply functionImage.membership.backward
+    have vV := vS
+    rw ← carrierV at vV
+    refine ⟨vV, i, hi, ?_⟩
+    rw [(app with i, hi), vEq]
+  . intro hv
+    obtain ⟨vV, i, hi, vEq⟩ := functionImage.membership.forward with hv
+    apply p2alKrylov.membership.backward
+    have vS := vV
+    rw carrierV at vS
+    refine ⟨vS, i, hi, ?_⟩
+    rw [vEq, (app with i, hi)]
+
+-- Section: Nilpotent P(A)
+-- M 0 = 0 for a rectangular M.
+theorem p2al.mulVec.zero_rect (R m n M : Set)
+  requires ring : CommRing(R)
+  requires finite : Finite(n)
+  requires matrix : M ∈ matrixSpace(R, m, n)
+  shows mulVec(R, m, n, M, constantFunction(n, Ring.carrier(R), Ring.zero(R))) =
+    constantFunction(m, Ring.carrier(R), Ring.zero(R))
+proof
+  have ringR := CommRing.to_ring with ring
+  have zeroR := Ring.zero_mem at R with ringR
+  have zF := constantFunction.function at n, Ring.carrier(R), Ring.zero(R) with zeroR
+  have zS := functionSpace.mem_iff.backward with zF
+  have Mz := mulVec.mem at R, m, n, M, constantFunction(n, Ring.carrier(R), Ring.zero(R)) with ring,
+    finite, matrix, zS
+  rw ← (p2al.vecSmul.zero at R, n, constantFunction(n, Ring.carrier(R), Ring.zero(R)) with ring, zS)
+  rw (mulVec.smul at R, m, n, M, Ring.zero(R), constantFunction(n, Ring.carrier(R), Ring.zero(R))
+    with ring, finite, matrix, zeroR, zS)
+  rw (p2al.vecSmul.zero at R, m, mulVec(R, m, n, M, constantFunction(n, Ring.carrier(R),
+    Ring.zero(R))) with ring, Mz)
+
+-- The cyclic subspace of a vector killed by P(A), P monic irreducible: an
+-- A-stable subspace containing c of dimension deg P on which A has
+-- characteristic polynomial P.
+theorem p2al.cyclic.charpoly (K n A P c : Set)
+  requires field : Field(K)
+  requires natural : n ∈ ℕ
+  requires hA : A ∈ matrixSpace(K, n, n)
+  requires irreducible : RingIrreducible(polynomialRing(K, {0}), P)
+  requires monic : PolyMonic(K, P)
+  requires hc : c ∈ Module.carrier(coordinateModule(K, n))
+  requires nonzero : c ≠ Module.zero(coordinateModule(K, n))
+  requires kills : mulVec(K, n, n, matPolyEval(K, n, A, P), c) = Module.zero(coordinateModule(K, n))
+  shows ∃ U ∈ stableSubspaces(K, coordinateModule(K, n), mulVecMap(K, n, n, A)), c ∈ U ∧
+    finrank(subModuleOf(K, coordinateModule(K, n), U), K) = polyNatDegree(K, P) ∧
+    endCharpoly(K, subModuleOf(K, coordinateModule(K, n), U), endOnSub(U, mulVecMap(K, n, n, A))) = P
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have finite := Finite.natural at n
+  have carrierV := coordinateModule.carrier_of at K, n
+  have moduleV := coordinateModule.module at K, n with ringK
+  have hcS := hc
+  rw carrierV at hcS
+  have krSub : p2alKrylov(K, n, A, c, polyNatDegree(K, P)) ⊆ Module.carrier(coordinateModule(K, n))
+    intros v hv
+    obtain ⟨vS, _⟩ := p2alKrylov.membership.forward with hv
+    rw carrierV
+    exact vS
+  have subW := moduleSpan.submodule_of at K, coordinateModule(K, n), p2alKrylov(K, n, A, c, polyNatDegree(K, P)) with ringK, moduleV
+  have inW := moduleSpan.subset_of at K, coordinateModule(K, n), p2alKrylov(K, n, A, c, polyNatDegree(K, P)) with ringK, moduleV, krSub
+  have top := p2al.krylov.top at K, n, A, c, P with comm, finite, hA, hcS, monic, kills
+  have irr0 := irreducible
+  obtain ⟨Pin, _, _⟩ := irr0
+  have dN := (polyNatDegree.selected at K, P with comm, Pin).left
+  have dNat := nat.omega.backward with dN
+  have p0 : mulVec(K, n, n, matPow(K, n, A, (0:N)), c) = c
+    rw matPow
+    exact mulVec.one at K, n, c with comm, finite, hcS
+  have dNz : polyNatDegree(K, P) ≠ (0:N)
+    intro d0
+    rw [d0, p0] at top
+    have zSub := SubmoduleOf.zero_submodule at K, coordinateModule(K, n) with ringK, moduleV
+    have emptyKr : p2alKrylov(K, n, A, c, (0:N)) ⊆ {Module.zero(coordinateModule(K, n))}
+      intros v hv
+      obtain ⟨_, i, hi, _⟩ := p2alKrylov.membership.forward with hv
+      have iN := hi
+      rw nat.zero at iN
+      exfalso
+      exact empty.membership at i with iN
+    have krSub0 : p2alKrylov(K, n, A, c, (0:N)) ⊆ Module.carrier(coordinateModule(K, n))
+      intros v hv
+      obtain ⟨vS, _⟩ := p2alKrylov.membership.forward with hv
+      rw carrierV
+      exact vS
+    have least := (moduleSpan.least_of at K, coordinateModule(K, n), p2alKrylov(K, n, A, c, (0:N)), {Module.zero(coordinateModule(K, n))} with
+      ringK, moduleV, krSub0, zSub).backward with emptyKr
+    have cz := least with c, top
+    have e := singleton.membership.forward with cz
+    exact nonzero with e
+  have zeroIn : (0:N) ∈ polyNatDegree(K, P)
+    have lt : (0:N) < polyNatDegree(K, P) by arith
+    exact (membership.of_Less at (0:N), polyNatDegree(K, P) with *) with lt
+  have cKr : c ∈ p2alKrylov(K, n, A, c, polyNatDegree(K, P))
+    apply p2alKrylov.membership.backward
+    have p1 := p0
+    symm at p1
+    exact ⟨hcS, (0:N), zeroIn, p1⟩
+  have cU := inW with c, cKr
+  have gLin := mulVecMap.linear at K, n, n, A with comm, finite, hA
+  have pre := LinearMap.preimage_submodule at K, coordinateModule(K, n), coordinateModule(K, n), mulVecMap(K, n, n, A), moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))) with ringK, moduleV, moduleV, gLin,
+    subW
+  have one : matPow(K, n, A, 1) = A
+    rw [matPow, matPow]
+    exact matMul.one_left at K, n, n, A with comm, finite, hA
+  have gens : p2alKrylov(K, n, A, c, polyNatDegree(K, P)) ⊆ submodulePreimage(mulVecMap(K, n, n, A), coordinateModule(K, n), moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))
+    intros v hv
+    obtain ⟨vS, i, hi, vEq⟩ := p2alKrylov.membership.forward with hv
+    have iN := natural.member at polyNatDegree(K, P), i with hi
+    have iNat := nat.omega.backward with iN
+    have iLt := (Less.of_membership at i, polyNatDegree(K, P) with *) with hi
+    have vV := vS
+    rw ← carrierV at vV
+    apply submodulePreimage.membership.backward
+    refine ⟨vV, ?_⟩
+    rw (p2al.mulVecMap.apply at K, n, A, v with comm, finite, hA, vS)
+    rw vEq
+    have e1 := p2al.mulVec.matPow_add at K, n, A, c, 1, i with comm, finite, hA, hcS
+    rw one at e1
+    rw ← e1
+    by_cases next : 1 + i < polyNatDegree(K, P)
+    . have mem := (membership.of_Less at 1 + i, polyNatDegree(K, P) with *) with next
+      have pk := matPow.mem at K, n, A, 1 + i with comm, finite, hA
+      have pkc := mulVec.mem at K, n, n, matPow(K, n, A, 1 + i), c with comm, finite, pk, hcS
+      have kr : mulVec(K, n, n, matPow(K, n, A, 1 + i), c) ∈ p2alKrylov(K, n, A, c, polyNatDegree(K, P))
+        apply p2alKrylov.membership.backward
+        exact ⟨pkc, 1 + i, mem, rfl⟩
+      exact inW with mulVec(K, n, n, matPow(K, n, A, 1 + i), c), kr
+    . have eqd : 1 + i = polyNatDegree(K, P) by arith
+      rw eqd
+      exact top
+  have within := (moduleSpan.least_of at K, coordinateModule(K, n), p2alKrylov(K, n, A, c, polyNatDegree(K, P)), submodulePreimage(mulVecMap(K, n, n, A), coordinateModule(K, n), moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))) with ringK,
+    moduleV, krSub, pre).backward with gens
+  have subsetW := SubmoduleOf.subset at K, coordinateModule(K, n), moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))) with ringK, moduleV, subW
+  have hU : moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))) ∈ stableSubspaces(K, coordinateModule(K, n), mulVecMap(K, n, n, A))
+    apply stableSubspaces.membership.backward
+    have pw := powerset.membership.backward with subsetW
+    refine ⟨pw, subW, ?_⟩
+    intros x hx
+    obtain ⟨_, gx⟩ := submodulePreimage.membership.forward with (within with x, hx)
+    exact gx
+  obtain ⟨famFn, krEq⟩ := p2al.krylovFam.facts at K, n, A, c, polyNatDegree(K, P) with comm, finite, hA, hcS, dN
+  have bound := p2al.span.finrank_le at K, coordinateModule(K, n), polyNatDegree(K, P), p2alKrylovFam(K, n, A, c, polyNatDegree(K, P)) with field, moduleV,
+    dN, famFn
+  rw ← krEq at bound
+  -- the matrix C of A on W and the inclusion matrix S, with S C = A S
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have gIn := linearMaps.of_linear with gLin
+  have stdB := standardBasis.basis at K, n with comm, finite
+  have freeV : FiniteFreeModule(coordinateModule(K, n), K)
+    unfold FiniteFreeModule
+    exact ⟨n, standardBasis(K, n), finite, stdB⟩
+  have fdV := FiniteDimensional.of_finite_free at K, coordinateModule(K, n) with field, moduleV, freeV
+  obtain ⟨fdW, _⟩ := SubmoduleOf.finite_dimensional at K, coordinateModule(K, n), moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))) with field, moduleV, fdV, subW
+  have moduleW := SubmoduleOf.submodule_module at K, coordinateModule(K, n), moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))) with ringK, moduleV, subW
+  have freeW := FiniteDimensional.finite_free at K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))) with field, moduleW, fdW
+  obtain ⟨β, basisW⟩ := finrank.basis_exists at K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))) with comm, nontrivial, moduleW, freeW
+  have kN := FiniteDimensional.finrank_member at K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))) with field, moduleW, fdW
+  have finiteK := Finite.natural at finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K)
+  have subEq : subModuleOf(K, coordinateModule(K, n), moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))) = submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))) by
+    unfold subModuleOf
+    rfl
+  have aLin := p2ad.endOnSub.linear at K, coordinateModule(K, n), moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A) with ringK, gIn, hU
+  rw subEq at aLin
+  have aIn := linearMaps.of_linear with aLin
+  have hC := linearToMatrix.mem at K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A)) with comm, finiteK, finiteK,
+    basisW, basisW, aLin
+  have incLin := SubmoduleOf.inclusion_linear at K, coordinateModule(K, n), moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))) with ringK, moduleV, subW
+  have hS := linearToMatrix.mem at K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), coordinateModule(K, n), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, n, standardBasis(K, n), identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))) with comm,
+    finiteK, finite, basisW, stdB, incLin
+  have aFn := LinearMap.function_of with aLin
+  have incFn := LinearMap.function_of with incLin
+  have gFn := LinearMap.function_of with gLin
+  have carrierW := submoduleModule.carrier_eq at coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))
+  have swap : compose(identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A)), Module.carrier(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))), Module.carrier(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))),
+      Module.carrier(coordinateModule(K, n))) = compose(mulVecMap(K, n, n, A), identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), Module.carrier(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))), Module.carrier(coordinateModule(K, n)),
+      Module.carrier(coordinateModule(K, n)))
+    have f1 := compose.function at identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A)), Module.carrier(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))), Module.carrier(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))),
+      Module.carrier(coordinateModule(K, n)) with aFn, incFn
+    have f2 := compose.function at mulVecMap(K, n, n, A), identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), Module.carrier(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))), Module.carrier(coordinateModule(K, n)),
+      Module.carrier(coordinateModule(K, n)) with incFn, gFn
+    apply FunctionBetween.ext with f1, f2
+    intros x hx
+    rw (compose.apply at identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A)), Module.carrier(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))), Module.carrier(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))),
+      Module.carrier(coordinateModule(K, n)), x with aFn, incFn, hx)
+    rw (compose.apply at mulVecMap(K, n, n, A), identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), Module.carrier(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))), Module.carrier(coordinateModule(K, n)),
+      Module.carrier(coordinateModule(K, n)), x with incFn, gFn, hx)
+    rw carrierW at hx
+    obtain ⟨ax, _⟩ := p2ad.endOnSub.apply at K, coordinateModule(K, n), moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A), x with gIn, hU, hx
+    have axW := (stableSubspaces.membership.forward with hU).right.right with x, hx
+    rw [ax, (identity.apply at mulVecMap(K, n, n, A)(x), moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))) with axW), (identity.apply at x, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))) with hx)]
+  have c1 := linearToMatrix.compose at K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), coordinateModule(K, n), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, n, standardBasis(K, n), endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A)),
+    identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))) with comm, finiteK, finiteK, finite, basisW, basisW, stdB, aLin, incLin
+  have c2 := linearToMatrix.compose at K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), coordinateModule(K, n), coordinateModule(K, n), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, n, standardBasis(K, n), n,
+    standardBasis(K, n), identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), mulVecMap(K, n, n, A) with comm, finiteK, finite, finite, basisW, stdB, stdB,
+    incLin, gLin
+  rw (linearToMatrix.standard at K, n, n, A with comm, finite, finite, hA) at c2
+  rw swap at c1
+  rw c1 at c2
+  have chiIn := matCharpoly.mem at K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A))) with comm, finiteK, hC
+  have semi := p2al.matPolyEval.semiconj at K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), n, linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, coordinateModule(K, n), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, n, standardBasis(K, n), identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A))), A, matCharpoly(K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A)))) with comm, finiteK, finite,
+    hS, hC, hA, c2, chiIn
+  rw (matCharpoly.cayley_hamilton at K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A))) with comm, finiteK, hC) at semi
+  have zK := matZero.mem_of at K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K) with comm
+  have cWS := inW with c, cKr
+  have cWM : c ∈ Module.carrier(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))))
+    rw carrierW
+    exact cWS
+  have yF := basisCoordinates.function_of at K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, c with comm, moduleW, finiteK, basisW, cWM
+  have yS := functionSpace.mem_iff.backward with yF
+  have coords := linearToMatrix.coordinates at K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), coordinateModule(K, n), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, n, standardBasis(K, n), identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), c with comm, finiteK, finite, basisW, stdB, incLin, cWM
+  rw (identity.apply at c, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))) with cWS) at coords
+  rw (standardBasis.coordinates at K, n, c with comm, finite, hcS) at coords
+  have CAm := cldA.matPolyEval.mem at K, n, A, matCharpoly(K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A)))) with comm, finite, hA, chiIn
+  have e1 := mulVec.mulVec at K, n, n, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), matPolyEval(K, n, A, matCharpoly(K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A))))), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, coordinateModule(K, n), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, n, standardBasis(K, n), identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))), basisCoordinates(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, c) with comm, finite, finiteK, CAm, hS, yS
+  rw ← semi at e1
+  have e2 := mulVec.mulVec at K, n, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, coordinateModule(K, n), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, n, standardBasis(K, n), identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))), matZero(K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K)), basisCoordinates(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, c) with comm, finiteK, finiteK, hS, zK, yS
+  rw ← e2 at e1
+  rw (p2al.mulVec.zero_matrix at K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), basisCoordinates(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, c) with comm, finiteK, yS) at e1
+  rw (p2al.mulVec.zero_rect at K, n, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, coordinateModule(K, n), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, n, standardBasis(K, n), identity(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))))) with comm, finiteK, hS) at e1
+  rw ← coords at e1
+  have killsCH : mulVec(K, n, n, matPolyEval(K, n, A, matCharpoly(K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A))))), c) = Module.zero(coordinateModule(K, n))
+    rw (coordinateModule.zero_space at K, n)
+    exact e1
+  have dvd := p2al.annihilator.dvd at K, n, A, P, matCharpoly(K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A)))), c with field, finite, hA, irreducible, chiIn, hcS, nonzero, kills, killsCH
+  obtain ⟨_, e, he, chEq⟩ := ringMultiples.membership.forward with dvd
+  have polys := polynomialRing.comm_ring at K, {0} with comm
+  have endEq := endCharpoly.basis at K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A)), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β with field, aIn, kN, basisW
+  have monicE := p2ak.endCharpoly.monic at K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A)) with field, fdW, aIn
+  rw endEq at monicE
+  have degCH := p2al.matCharpoly.degree at K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A))) with field, kN, hC
+  have degLe : polyNatDegree(K, matCharpoly(K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A))))) ≤ polyNatDegree(K, P)
+    rw degCH
+    exact bound
+  have chP := p2al.monic.eq_of_multiple at K, P, matCharpoly(K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A)))), e with comm, polys, nontrivial, monic, monicE, degLe, chEq
+  have dd : polyNatDegree(K, matCharpoly(K, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), linearToMatrix(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K, submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, finrank(submoduleModule(coordinateModule(K, n), K, moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P)))), K), β, endOnSub(moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), mulVecMap(K, n, n, A))))) = polyNatDegree(K, P)
+    rw chP
+  rw degCH at dd
+  refine ⟨moduleSpan(coordinateModule(K, n), K, p2alKrylov(K, n, A, c, polyNatDegree(K, P))), hU, cWS, ?_, ?_⟩
+  . rw subEq
+    exact dd
+  . rw subEq
+    rw endEq
+    exact chP
+
+-- Powers of a matrix with trivial kernel have trivial kernel.
+theorem p2al.matPow.nonzero (K n B : Set) (i : Nat)
+  requires comm : CommRing(K)
+  requires finite : Finite(n)
+  requires hB : B ∈ matrixSpace(K, n, n)
+  requires trivial : ∀ c ∈ functionSpace(n, Ring.carrier(K)), c ≠ Module.zero(coordinateModule(K, n)) →
+    mulVec(K, n, n, B, c) ≠ Module.zero(coordinateModule(K, n))
+  shows ∀ c ∈ functionSpace(n, Ring.carrier(K)), c ≠ Module.zero(coordinateModule(K, n)) →
+    mulVec(K, n, n, matPow(K, n, B, i), c) ≠ Module.zero(coordinateModule(K, n))
+proof
+  induction i
+  | zero =>
+    intros c hc nz
+    rw matPow
+    rw (mulVec.one at K, n, c with comm, finite, hc)
+    exact nz
+  | succ(j) using ih =>
+    intros c hc nz
+    rw matPow
+    have pj := matPow.mem at K, n, B, j with comm, finite, hB
+    rw ← (mulVec.mulVec at K, n, n, n, matPow(K, n, B, j), B, c with comm, finite, finite, pj, hB, hc)
+    have bc := mulVec.mem at K, n, n, B, c with comm, finite, hB, hc
+    exact ih with mulVec(K, n, n, B, c), bc, (trivial with c, hc, nz)
+
+-- A nilpotent matrix of positive size kills a nonzero vector.
+theorem p2al.nilpotent.kernel (K n B m : Set)
+  requires comm : CommRing(K)
+  requires nontrivial : Ring.zero(K) ≠ Ring.one(K)
+  requires natural : n ∈ ℕ
+  requires positive : n ≠ (0:N)
+  requires hB : B ∈ matrixSpace(K, n, n)
+  requires hm : m ∈ ℕ
+  requires nilpotent : matPow(K, n, B, m) = matZero(K, n, n)
+  shows ∃ c ∈ Module.carrier(coordinateModule(K, n)), c ≠ Module.zero(coordinateModule(K, n)) ∧
+    mulVec(K, n, n, B, c) = Module.zero(coordinateModule(K, n))
+proof
+  have ringK := CommRing.to_ring with comm
+  have finite := Finite.natural at n
+  have carrierV := coordinateModule.carrier_of at K, n
+  have zeroV := coordinateModule.zero_space at K, n
+  by_contra none
+  have trivial : ∀ c ∈ functionSpace(n, Ring.carrier(K)), c ≠ Module.zero(coordinateModule(K, n)) →
+      mulVec(K, n, n, B, c) ≠ Module.zero(coordinateModule(K, n))
+    intros c hc nz z
+    have hc2 := hc
+    rw ← carrierV at hc2
+    exact none with ⟨c, hc2, nz, z⟩
+  have oneK := Ring.one_mem at K with ringK
+  have zeroK := Ring.zero_mem at K with ringK
+  have oF := constantFunction.function at n, Ring.carrier(K), Ring.one(K) with oneK
+  have oS := functionSpace.mem_iff.backward with oF
+  have lt : (0:N) < n by arith
+  have zeroIn := (membership.of_Less at (0:N), n with *) with lt
+  have oneNz : constantFunction(n, Ring.carrier(K), Ring.one(K)) ≠ Module.zero(coordinateModule(K, n))
+    rw zeroV
+    intro same
+    have at0 : apply(constantFunction(n, Ring.carrier(K), Ring.one(K)), (0:N)) =
+        apply(constantFunction(n, Ring.carrier(K), Ring.zero(K)), (0:N))
+      rw same
+    rw (constantFunction.apply at n, Ring.carrier(K), (0:N), Ring.one(K) with zeroIn, oneK) at at0
+    rw (constantFunction.apply at n, Ring.carrier(K), (0:N), Ring.zero(K) with zeroIn, zeroK) at at0
+    symm at at0
+    exact nontrivial with at0
+  have big := p2al.matPow.nonzero at K, n, B, m with comm, finite, hB, trivial
+  have bad := big with constantFunction(n, Ring.carrier(K), Ring.one(K)), oS, oneNz
+  rw nilpotent at bad
+  rw (p2al.mulVec.zero_matrix at K, n, constantFunction(n, Ring.carrier(K), Ring.one(K)) with comm,
+    finite, oS) at bad
+  rw zeroV at bad
+  exact bad with rfl
+
+-- The characteristic polynomial of v ↦ Mv on Kⁿ is that of M.
+theorem p2al.endCharpoly.coord (K n M : Set)
+  requires field : Field(K)
+  requires natural : n ∈ ℕ
+  requires hM : M ∈ matrixSpace(K, n, n)
+  shows endCharpoly(K, coordinateModule(K, n), mulVecMap(K, n, n, M)) = matCharpoly(K, n, M)
+proof
+  have comm := Field.to_comm_ring with field
+  have finite := Finite.natural at n
+  have basis := standardBasis.basis at K, n with comm, finite
+  have mLin := mulVecMap.linear at K, n, n, M with comm, finite, hM
+  have mIn := linearMaps.of_linear with mLin
+  rw (endCharpoly.basis at K, coordinateModule(K, n), mulVecMap(K, n, n, M), n, standardBasis(K, n) with field, mIn, natural, basis)
+  rw (linearToMatrix.standard at K, n, n, M with comm, finite, finite, hM)
+
+-- If P(A) is nilpotent and U is A-stable, P is nilpotent at the matrix of
+-- A on Kⁿ/U (the quotient map semiconjugates, and has a linear section).
+theorem p2al.quotient.nilpotent (K n A P U r β m : Set)
+  requires field : Field(K)
+  requires natural : n ∈ ℕ
+  requires hA : A ∈ matrixSpace(K, n, n)
+  requires poly : P ∈ Ring.carrier(polynomialRing(K, {0}))
+  requires hU : U ∈ stableSubspaces(K, coordinateModule(K, n), mulVecMap(K, n, n, A))
+  requires hr : r ∈ ℕ
+  requires basis : ModuleBasis(quotientModule(coordinateModule(K, n), K, U), K, r, β)
+  requires hm : m ∈ ℕ
+  requires nilpotent : matPow(K, n, matPolyEval(K, n, A, P), m) = matZero(K, n, n)
+  shows matPow(K, r, matPolyEval(K, r, linearToMatrix(quotientModule(coordinateModule(K, n), K, U), K, quotientModule(coordinateModule(K, n), K, U), r, β, r, β, endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A))), P), m) = matZero(K, r, r)
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have finite := Finite.natural at n
+  have finiteR := Finite.natural at r
+  have stdB := standardBasis.basis at K, n with comm, finite
+  have gLin := mulVecMap.linear at K, n, n, A with comm, finite, hA
+  have gIn := linearMaps.of_linear with gLin
+  have moduleV := LinearMap.source_module with gLin
+  obtain ⟨_, sub, _⟩ := stableSubspaces.membership.forward with hU
+  have qLin := SubmoduleOf.quotient_map_linear at K, coordinateModule(K, n), U with ringK, moduleV, sub
+  obtain ⟨gqLin, gqVal⟩ := p2ad.endOnQuot.linear at K, coordinateModule(K, n), U, mulVecMap(K, n, n, A) with ringK, gIn, hU
+  have quotEq : quotModuleOf(K, coordinateModule(K, n), U) = quotientModule(coordinateModule(K, n), K, U) by
+    unfold quotModuleOf
+    rfl
+  rw quotEq at gqLin
+  have hBp := linearToMatrix.mem at K, quotientModule(coordinateModule(K, n), K, U), quotientModule(coordinateModule(K, n), K, U), r, β, r, β, endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A)) with comm, finiteR, finiteR, basis,
+    basis, gqLin
+  have hT := linearToMatrix.mem at K, coordinateModule(K, n), quotientModule(coordinateModule(K, n), K, U), n, standardBasis(K, n), r, β, quotientModuleMap(coordinateModule(K, n), U) with comm,
+    finite, finiteR, stdB, basis, qLin
+  have qFn := LinearMap.function_of with qLin
+  have gFn := LinearMap.function_of with gLin
+  have gqFn := LinearMap.function_of with gqLin
+  have swap : compose(quotientModuleMap(coordinateModule(K, n), U), mulVecMap(K, n, n, A), Module.carrier(coordinateModule(K, n)), Module.carrier(coordinateModule(K, n)),
+      Module.carrier(quotientModule(coordinateModule(K, n), K, U))) = compose(endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A)), quotientModuleMap(coordinateModule(K, n), U), Module.carrier(coordinateModule(K, n)),
+      Module.carrier(quotientModule(coordinateModule(K, n), K, U)), Module.carrier(quotientModule(coordinateModule(K, n), K, U)))
+    have f1 := compose.function at quotientModuleMap(coordinateModule(K, n), U), mulVecMap(K, n, n, A), Module.carrier(coordinateModule(K, n)),
+      Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, U)) with gFn, qFn
+    have f2 := compose.function at endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A)), quotientModuleMap(coordinateModule(K, n), U), Module.carrier(coordinateModule(K, n)),
+      Module.carrier(quotientModule(coordinateModule(K, n), K, U)), Module.carrier(quotientModule(coordinateModule(K, n), K, U)) with qFn, gqFn
+    apply FunctionBetween.ext with f1, f2
+    intros v hv
+    have gv := FunctionBetween.apply_closed with gFn, hv
+    rw (compose.apply at quotientModuleMap(coordinateModule(K, n), U), mulVecMap(K, n, n, A), Module.carrier(coordinateModule(K, n)), Module.carrier(coordinateModule(K, n)),
+      Module.carrier(quotientModule(coordinateModule(K, n), K, U)), v with gFn, qFn, hv)
+    rw (compose.apply at endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A)), quotientModuleMap(coordinateModule(K, n), U), Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, U)),
+      Module.carrier(quotientModule(coordinateModule(K, n), K, U)), v with qFn, gqFn, hv)
+    rw [(p2ad.quotMap.apply at K, coordinateModule(K, n), U, mulVecMap(K, n, n, A)(v) with ringK, moduleV, sub, gv),
+      (p2ad.quotMap.apply at K, coordinateModule(K, n), U, v with ringK, moduleV, sub, hv)]
+    symm
+    exact gqVal with v, hv
+  have c1 := linearToMatrix.compose at K, coordinateModule(K, n), coordinateModule(K, n), quotientModule(coordinateModule(K, n), K, U), n, standardBasis(K, n), n, standardBasis(K, n), r, β, mulVecMap(K, n, n, A),
+    quotientModuleMap(coordinateModule(K, n), U) with comm, finite, finite, finiteR, stdB, stdB, basis, gLin, qLin
+  have c2 := linearToMatrix.compose at K, coordinateModule(K, n), quotientModule(coordinateModule(K, n), K, U), quotientModule(coordinateModule(K, n), K, U), n, standardBasis(K, n), r, β, r, β,
+    quotientModuleMap(coordinateModule(K, n), U), endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A)) with comm, finite, finiteR, finiteR, stdB, basis, basis, qLin,
+    gqLin
+  rw (linearToMatrix.standard at K, n, n, A with comm, finite, finite, hA) at c1
+  rw swap at c1
+  rw c1 at c2
+  have Pin := poly
+  have semi := p2al.matPolyEval.semiconj at K, n, r, linearToMatrix(coordinateModule(K, n), K, quotientModule(coordinateModule(K, n), K, U), n, standardBasis(K, n), r, β, quotientModuleMap(coordinateModule(K, n), U)), A, linearToMatrix(quotientModule(coordinateModule(K, n), K, U), K, quotientModule(coordinateModule(K, n), K, U), r, β, r, β, endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A))), P with comm, finite, finiteR, hT,
+    hA, hBp, c2, Pin
+  have hPA := cldA.matPolyEval.mem at K, n, A, P with comm, finite, hA, Pin
+  have hPB := cldA.matPolyEval.mem at K, r, linearToMatrix(quotientModule(coordinateModule(K, n), K, U), K, quotientModule(coordinateModule(K, n), K, U), r, β, r, β, endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A))), P with comm, finiteR, hBp, Pin
+  have semiPow := p2al.matPow.semiconj at K, n, r, linearToMatrix(coordinateModule(K, n), K, quotientModule(coordinateModule(K, n), K, U), n, standardBasis(K, n), r, β, quotientModuleMap(coordinateModule(K, n), U)), matPolyEval(K, n, A, P),
+    matPolyEval(K, r, linearToMatrix(quotientModule(coordinateModule(K, n), K, U), K, quotientModule(coordinateModule(K, n), K, U), r, β, r, β, endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A))), P), m with comm, finite, finiteR, hT, hPA, hPB, semi
+  rw nilpotent at semiPow
+  rw (matMul.zero_right_of at K, r, n, n, linearToMatrix(coordinateModule(K, n), K, quotientModule(coordinateModule(K, n), K, U), n, standardBasis(K, n), r, β, quotientModuleMap(coordinateModule(K, n), U)) with comm, finite, hT) at semiPow
+  have moduleN := coordinateModule.module at K, n with ringK
+  have freeV : FiniteFreeModule(coordinateModule(K, n), K)
+    unfold FiniteFreeModule
+    exact ⟨n, standardBasis(K, n), finite, stdB⟩
+  have fdV := FiniteDimensional.of_finite_free at K, coordinateModule(K, n) with field, moduleN, freeV
+  obtain ⟨s, π, split⟩ := p2ag.split.exists at K, coordinateModule(K, n), U with fdV, moduleV, sub
+  obtain ⟨_, _, sLin, sq, _⟩ := split
+  have sFn := LinearMap.function_of with sLin
+  have idEq : compose(quotientModuleMap(coordinateModule(K, n), U), s, Module.carrier(quotientModule(coordinateModule(K, n), K, U)), Module.carrier(coordinateModule(K, n)),
+      Module.carrier(quotientModule(coordinateModule(K, n), K, U))) = identity(Module.carrier(quotientModule(coordinateModule(K, n), K, U)))
+    have f1 := compose.function at quotientModuleMap(coordinateModule(K, n), U), s, Module.carrier(quotientModule(coordinateModule(K, n), K, U)),
+      Module.carrier(coordinateModule(K, n)), Module.carrier(quotientModule(coordinateModule(K, n), K, U)) with sFn, qFn
+    have f2 := identity.function at Module.carrier(quotientModule(coordinateModule(K, n), K, U))
+    apply FunctionBetween.ext with f1, f2
+    intros y hy
+    rw (compose.apply at quotientModuleMap(coordinateModule(K, n), U), s, Module.carrier(quotientModule(coordinateModule(K, n), K, U)), Module.carrier(coordinateModule(K, n)),
+      Module.carrier(quotientModule(coordinateModule(K, n), K, U)), y with sFn, qFn, hy)
+    rw (identity.apply at y, Module.carrier(quotientModule(coordinateModule(K, n), K, U)) with hy)
+    exact sq with y, hy
+  have c3 := linearToMatrix.compose at K, quotientModule(coordinateModule(K, n), K, U), coordinateModule(K, n), quotientModule(coordinateModule(K, n), K, U), r, β, n, standardBasis(K, n), r, β, s,
+    quotientModuleMap(coordinateModule(K, n), U) with comm, finiteR, finite, finiteR, basis, stdB, basis, sLin, qLin
+  rw [idEq, (linearToMatrix.identity at K, quotientModule(coordinateModule(K, n), K, U), r, β with comm, finiteR, basis)] at c3
+  have hS := linearToMatrix.mem at K, quotientModule(coordinateModule(K, n), K, U), coordinateModule(K, n), r, β, n, standardBasis(K, n), s with comm, finiteR, finite, basis,
+    stdB, sLin
+  have hX := matPow.mem at K, r, matPolyEval(K, r, linearToMatrix(quotientModule(coordinateModule(K, n), K, U), K, quotientModule(coordinateModule(K, n), K, U), r, β, r, β, endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A))), P), m with comm, finiteR, hPB
+  rw ← (matMul.one_right at K, r, r, matPow(K, r, matPolyEval(K, r, linearToMatrix(quotientModule(coordinateModule(K, n), K, U), K, quotientModule(coordinateModule(K, n), K, U), r, β, r, β, endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A))), P), m) with comm, finiteR, hX)
+  rw c3
+  rw ← (matMul.assoc at K, r, r, n, r, matPow(K, r, matPolyEval(K, r, linearToMatrix(quotientModule(coordinateModule(K, n), K, U), K, quotientModule(coordinateModule(K, n), K, U), r, β, r, β, endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A))), P), m), linearToMatrix(coordinateModule(K, n), K, quotientModule(coordinateModule(K, n), K, U), n, standardBasis(K, n), r, β, quotientModuleMap(coordinateModule(K, n), U)), linearToMatrix(quotientModule(coordinateModule(K, n), K, U), K, coordinateModule(K, n), r, β, n, standardBasis(K, n), s) with comm, finiteR, finite, hX, hT, hS)
+  rw ← semiPow
+  exact matMul.zero_left_of at K, r, n, r, linearToMatrix(quotientModule(coordinateModule(K, n), K, U), K, coordinateModule(K, n), r, β, n, standardBasis(K, n), s) with comm, finite, hS
+
+-- The characteristic polynomial of a matrix A with P(A) nilpotent (P monic
+-- irreducible) is a power of P, by induction on the size: split off the
+-- cyclic subspace of a vector killed by P(A).
+theorem p2al.nilpotent.charpoly (K P : Set) (k : Nat)
+  requires field : Field(K)
+  requires irreducible : RingIrreducible(polynomialRing(K, {0}), P)
+  requires monic : PolyMonic(K, P)
+  shows ∀ n ∈ ℕ, n ≤ k → ∀ A ∈ matrixSpace(K, n, n),
+    (∃ m ∈ ℕ, matPow(K, n, matPolyEval(K, n, A, P), m) = matZero(K, n, n)) →
+    ∃ j ∈ ℕ, mul(j, polyNatDegree(K, P)) = n ∧ endCharpoly(K, coordinateModule(K, n), mulVecMap(K, n, n, A)) = Ring.pow(polynomialRing(K, {0}), P, j)
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have prComm := polynomialRing.comm_ring at K, {0} with comm
+  have prRing := CommRing.to_ring with prComm
+  have irr0 := irreducible
+  obtain ⟨Pin, _, _⟩ := irr0
+  have zeroCase : ∀ n ∈ ℕ, n = (0:N) → ∀ A ∈ matrixSpace(K, n, n),
+      ∃ j ∈ ℕ, mul(j, polyNatDegree(K, P)) = n ∧ endCharpoly(K, coordinateModule(K, n), mulVecMap(K, n, n, A)) = Ring.pow(polynomialRing(K, {0}), P, j)
+    intros n hn zero A hA
+    have zeroN : (0:N) ∈ ℕ by typecheck
+    refine ⟨(0:N), zeroN, ?_, ?_⟩
+    . rw zero
+      simp [mul]
+    . rw (p2al.endCharpoly.coord at K, n, A with field, hn, hA)
+      have emptyEq : (0:N) = ∅ := nat.zero
+      have space : matrixSpace(K, (0:N), (0:N)) = {∅}
+        unfold matrixSpace
+        rw emptyEq
+        rw (product.left_empty at ∅)
+        exact functionSpace.empty_domain at Ring.carrier(K)
+      rw zero at hA
+      rw space at hA
+      have e := singleton.membership.forward with hA
+      rw [zero, e, (p2ad.matCharpoly.dim_zero at K with comm)]
+      symm
+      exact Ring.pow_zero at polynomialRing(K, {0}), P with prRing, Pin
+  induction k
+  | zero =>
+    intros n hn le A hA nil
+    have nN := nat.omega.backward with hn
+    have z : n = (0:N) by arith
+    exact zeroCase with n, hn, z, A, hA
+  | succ(k0) using ih =>
+    intros n hn le A hA nil
+    by_cases z : n = (0:N)
+    . exact zeroCase with n, hn, z, A, hA
+    have finite := Finite.natural at n
+    obtain ⟨m, hm, nilEq⟩ := nil
+    have hB := cldA.matPolyEval.mem at K, n, A, P with comm, finite, hA, Pin
+    obtain ⟨c, hc, cnz, ckill⟩ := p2al.nilpotent.kernel at K, n, matPolyEval(K, n, A, P), m with comm,
+      nontrivial, hn, z, hB, hm, nilEq
+    obtain ⟨U, hU, cU, dimU, χU⟩ := p2al.cyclic.charpoly at K, n, A, P, c with field, hn, hA,
+      irreducible, monic, hc, cnz, ckill
+    have gLin := mulVecMap.linear at K, n, n, A with comm, finite, hA
+    have gIn := linearMaps.of_linear with gLin
+    have moduleV := LinearMap.source_module with gLin
+    obtain ⟨_, sub, _⟩ := stableSubspaces.membership.forward with hU
+    have stdB := standardBasis.basis at K, n with comm, finite
+    have freeV : FiniteFreeModule(coordinateModule(K, n), K)
+      unfold FiniteFreeModule
+      exact ⟨n, standardBasis(K, n), finite, stdB⟩
+    have fdV := FiniteDimensional.of_finite_free at K, coordinateModule(K, n) with field, moduleV, freeV
+    have qLin := SubmoduleOf.quotient_map_linear at K, coordinateModule(K, n), U with ringK, moduleV, sub
+    have qSurj := SubmoduleOf.quotient_map_surjective at K, coordinateModule(K, n), U with ringK, moduleV, sub
+    have fdQ := LinearMap.surjective_finite_dimensional at K, coordinateModule(K, n), quotientModule(coordinateModule(K, n), K, U), quotientModuleMap(coordinateModule(K, n), U) with
+      field, moduleV, fdV, qLin, qSurj
+    have moduleQ := LinearMap.target_module with qLin
+    have freeQ := FiniteDimensional.finite_free at K, quotientModule(coordinateModule(K, n), K, U) with field, moduleQ, fdQ
+    obtain ⟨β, basisQ⟩ := finrank.basis_exists at K, quotientModule(coordinateModule(K, n), K, U) with comm, nontrivial, moduleQ, freeQ
+    have hr := FiniteDimensional.finrank_member at K, quotientModule(coordinateModule(K, n), K, U) with field, moduleQ, fdQ
+    have dims := SubmoduleOf.finrank_quotient at K, coordinateModule(K, n), U with field, moduleV, fdV, sub
+    have fr := finrank.coordinate at K, coordinateModule(K, n), n with comm, nontrivial, moduleV, finite
+    rw [fr, (cardinality.natural at n)] at dims
+    have subEq : subModuleOf(K, coordinateModule(K, n), U) = submoduleModule(coordinateModule(K, n), K, U) by
+      unfold subModuleOf
+      rfl
+    rw subEq at dimU
+    rw dimU at dims
+    have dNz : polyNatDegree(K, P) ≠ (0:N)
+      intro d0
+      rw ← dimU at d0
+      have moduleS := SubmoduleOf.submodule_module at K, coordinateModule(K, n), U with ringK, moduleV, sub
+      obtain ⟨fdS, _⟩ := SubmoduleOf.finite_dimensional at K, coordinateModule(K, n), U with field, moduleV, fdV, sub
+      have freeS := FiniteDimensional.finite_free at K, submoduleModule(coordinateModule(K, n), K, U) with field, moduleS, fdS
+      have triv := (finrank.zero_iff at K, submoduleModule(coordinateModule(K, n), K, U) with comm, nontrivial, moduleS, freeS).forward with d0
+      rw [(submoduleModule.carrier_eq at coordinateModule(K, n), K, U), (submoduleModule.zero_eq at coordinateModule(K, n), K, U)] at triv
+      rw triv at cU
+      have e := singleton.membership.forward with cU
+      exact cnz with e
+    have rN := nat.omega.backward with hr
+    have nN := nat.omega.backward with hn
+    have rle : finrank(quotientModule(coordinateModule(K, n), K, U), K) ≤ k0 by arith
+    have qNil := p2al.quotient.nilpotent at K, n, A, P, U, finrank(quotientModule(coordinateModule(K, n), K, U), K), β, m with field, hn, hA, Pin, hU, hr,
+      basisQ, hm, nilEq
+    obtain ⟨gqLin, _⟩ := p2ad.endOnQuot.linear at K, coordinateModule(K, n), U, mulVecMap(K, n, n, A) with ringK, gIn, hU
+    have quotEq : quotModuleOf(K, coordinateModule(K, n), U) = quotientModule(coordinateModule(K, n), K, U) by
+      unfold quotModuleOf
+      rfl
+    rw quotEq at gqLin
+    have finiteR := Finite.natural at finrank(quotientModule(coordinateModule(K, n), K, U), K)
+    have hBp := linearToMatrix.mem at K, quotientModule(coordinateModule(K, n), K, U), quotientModule(coordinateModule(K, n), K, U), finrank(quotientModule(coordinateModule(K, n), K, U), K), β, finrank(quotientModule(coordinateModule(K, n), K, U), K), β, endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A)) with comm, finiteR, finiteR,
+      basisQ, basisQ, gqLin
+    obtain ⟨j0, hj0, mulEq, χQ⟩ := ih with finrank(quotientModule(coordinateModule(K, n), K, U), K), hr, rle, linearToMatrix(quotientModule(coordinateModule(K, n), K, U), K, quotientModule(coordinateModule(K, n), K, U), finrank(quotientModule(coordinateModule(K, n), K, U), K), β, finrank(quotientModule(coordinateModule(K, n), K, U), K), β, endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A))), hBp, ⟨m, hm, qNil⟩
+    rw (p2al.endCharpoly.coord at K, finrank(quotientModule(coordinateModule(K, n), K, U), K), linearToMatrix(quotientModule(coordinateModule(K, n), K, U), K, quotientModule(coordinateModule(K, n), K, U), finrank(quotientModule(coordinateModule(K, n), K, U), K), β, finrank(quotientModule(coordinateModule(K, n), K, U), K), β, endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A))) with field, hr, hBp) at χQ
+    have gqIn := linearMaps.of_linear with gqLin
+    rw ← (endCharpoly.basis at K, quotientModule(coordinateModule(K, n), K, U), endOnQuot(coordinateModule(K, n), U, mulVecMap(K, n, n, A)), finrank(quotientModule(coordinateModule(K, n), K, U), K), β with field, gqIn, hr, basisQ) at χQ
+    have splitχ := endCharpoly.sub_mul_quot at K, coordinateModule(K, n), mulVecMap(K, n, n, A), U with field, fdV, gIn, hU
+    rw quotEq at splitχ
+    rw [χU, χQ] at splitχ
+    have j0N := nat.omega.backward with hj0
+    have sN : succ(j0) ∈ ℕ by typecheck
+    refine ⟨succ(j0), sN, ?_, ?_⟩
+    . rw (mul.succ_left at j0, polyNatDegree(K, P))
+      rw mulEq
+      arith
+    . rw ← splitχ
+      symm
+      have ps := Ring.pow_succ_left at polynomialRing(K, {0}), P, j0 with prRing, Pin
+      have e : j0 + 1 = succ(j0) by arith
+      rw e at ps
+      exact ps
+
+
+-- Section: Support of cuspidal functions
+-- charpoly_eq_pow_of_isNilpotent: if P is monic irreducible and P(g) is
+-- nilpotent (read on the matrix of g in a basis), then
+-- χ_g = P^j with j deg P = dim V.
+theorem endCharpoly.nilpotent_power (K V g P n b : Set)
+  requires field : Field(K)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires natural : n ∈ ℕ
+  requires basis : ModuleBasis(V, K, n, b)
+  requires irreducible : RingIrreducible(polynomialRing(K, {0}), P)
+  requires monic : PolyMonic(K, P)
+  requires nilpotent : ∃ m ∈ ℕ,
+    matPow(K, n, matPolyEval(K, n, linearToMatrix(V, K, V, n, b, n, b, g), P), m) =
+      matZero(K, n, n)
+  shows ∃ j ∈ ℕ, mul(j, polyNatDegree(K, P)) = n ∧
+    endCharpoly(K, V, g) = Ring.pow(polynomialRing(K, {0}), P, j)
+proof
+  have comm := Field.to_comm_ring with field
+  have finite := Finite.natural at n
+  have gLin := linearMaps.linear with hg
+  have hM := linearToMatrix.mem at K, V, V, n, b, n, b, g with comm, finite, finite, basis, basis, gLin
+  have all := p2al.nilpotent.charpoly at K, P, n with field, irreducible, monic
+  have nN := nat.omega.backward with natural
+  have le : n ≤ n by arith
+  obtain ⟨j, hj, mulEq, eq⟩ := all with n, natural, le, linearToMatrix(V, K, V, n, b, n, b, g), hM,
+    nilpotent
+  rw (p2al.endCharpoly.coord at K, n, linearToMatrix(V, K, V, n, b, n, b, g) with field, natural, hM)
+    at eq
+  rw ← (endCharpoly.basis at K, V, g, n, b with field, hg, natural, basis) at eq
+  exact ⟨j, hj, mulEq, eq⟩
+
+-- CuspidalSupport.lean, Hall.IsCuspidal.exists_charpoly_eq_pow: over a
+-- finite field a cuspidal F vanishes at g unless the characteristic
+-- polynomial of g is a power of an irreducible polynomial. (Moved here
+-- from GRH.LocalGL.Cuspidal, statement unchanged.)
+theorem IsCuspidal.primary_support (K F V g : Set)
+  requires field : FiniteField(K)
+  requires finite : FiniteDimensional(V, K)
+  requires hF : F ∈ hallFunctions(K)
+  requires cuspidal : IsCuspidal(K, F)
+  requires hg : g ∈ linearMaps(V, K, V)
+  requires nonzero : hallAt(K, F, V, g) ≠ complexZero
+  shows ∃ P ∈ uniPolys(K), ∃ j ∈ ℕ, RingIrreducible(polynomialRing(K, {0}), P) ∧
+    endCharpoly(K, V, g) = Ring.pow(polynomialRing(K, {0}), P, j)
+proof
+  have field0 := field
+  obtain ⟨fieldK, _⟩ := field0
+  have comm := Field.to_comm_ring with fieldK
+  have parts := Field.parts with fieldK
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have gLin := linearMaps.linear with hg
+  have moduleV := LinearMap.source_module with gLin
+  have free := FiniteDimensional.finite_free at K, V with fieldK, moduleV, finite
+  obtain ⟨b, basis⟩ := finrank.basis_exists at K, V with comm, nontrivial, moduleV, free
+  have hn := FiniteDimensional.finrank_member at K, V with fieldK, moduleV, finite
+  have finiteN := Finite.natural at finrank(V, K)
+  have hA := linearToMatrix.mem at K, V, V, finrank(V, K), b, finrank(V, K), b, g with comm, finiteN,
+    finiteN, basis, basis, gLin
+  rw (hallAt.basis at K, F, V, g, finrank(V, K), b with fieldK, hF, hg, hn, basis) at nonzero
+  have found : ∃ P ∈ uniPolys(K), PolyMonic(K, P) ∧ RingIrreducible(polynomialRing(K, {0}), P) ∧
+      (∃ N ∈ ℕ, matPow(K, finrank(V, K), matPolyEval(K, finrank(V, K), linearToMatrix(V, K, V, finrank(V, K), b, finrank(V, K), b, g), P), N) =
+        matZero(K, finrank(V, K), finrank(V, K)))
+    by_cases zero : finrank(V, K) = (0:N)
+    . have one : (1:N) ∈ ℕ by typecheck
+      have oneNz : (1:N) ≠ (0:N) by arith
+      have Z1 := matZero.mem_of at K, (1:N), (1:N) with comm
+      obtain ⟨P, Pu, monic, irr, _⟩ := p2al.matPolyEval.singular_irreducible at K, (1:N),
+        matZero(K, (1:N), (1:N)) with fieldK, one, oneNz, Z1
+      have zeroN : (0:N) ∈ ℕ by typecheck
+      refine ⟨P, Pu, monic, irr, (0:N), zeroN, ?_⟩
+      rw [matPow]
+      have emptyEq : (0:N) = ∅ := nat.zero
+      have space : matrixSpace(K, (0:N), (0:N)) = {∅}
+        unfold matrixSpace
+        rw emptyEq
+        rw (product.left_empty at ∅)
+        exact functionSpace.empty_domain at Ring.carrier(K)
+      have o1 := matOne.mem_of at K, finrank(V, K) with comm
+      have z1 := matZero.mem_of at K, finrank(V, K), finrank(V, K) with comm
+      rw zero at o1
+      rw zero at z1
+      rw space at o1
+      rw space at z1
+      have e1 := singleton.membership.forward with o1
+      have e2 := singleton.membership.forward with z1
+      rw zero
+      rw [e1, e2]
+    . exact p2al.cuspidal.nilpotent at K, F, finrank(V, K), linearToMatrix(V, K, V, finrank(V, K), b, finrank(V, K), b, g) with field, hF, cuspidal, hn, zero,
+        hA, nonzero
+  obtain ⟨P, Pu, monic, irr, nil⟩ := found
+  obtain ⟨j, hj, _, eq⟩ := endCharpoly.nilpotent_power at K, V, g, P, finrank(V, K), b with fieldK,
+    hg, hn, basis, irr, monic, nil
+  exact ⟨P, Pu, j, hj, irr, eq⟩
+
+end CuspidalSupport

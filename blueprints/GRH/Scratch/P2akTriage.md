@@ -57,3 +57,67 @@ Rewiring p2ab through exists_of_green now would replace one entry by these two, 
 ## Off-path false statement (unchanged from p2ai)
 
 `normDetSq.eq_of_basis` (Proof/Rows/RowVolume.g17:60) has no premise that u is linear.
+
+# Pass p2al (2026-12-19): hereditary sorry list of `p2ab.labelCharLaws.exists`
+
+At the start of p2al `p2ab.labelCharLaws.exists` (LocalGL/Green.g17:2728) is itself a bare `sorry`, so its
+audit is the single entry `sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists`. Its intended proof is
+`p2ad.labelCharLaws.exists_of_green` (LocalGL/LabelCharExistence.g17:551, which imports Green), whose
+hereditary sorry list is:
+
+1. `hallFunctions.transpose` (LocalGL/Hall.g17:629): a matrix is similar to its transpose (needs the
+   cyclic decomposition / rational canonical form; nothing in Cumulus or the blueprint).
+2. `IsCuspidal.primary_support` (LocalGL/Cuspidal.g17:4952), whose planned proof also uses
+   3. `endCharpoly.nilpotent_power` (LocalGL/Cuspidal.g17:4935).
+
+Order of work (deepest first): 2 (with 3 kept as the existing admitted lemma if needed), then 3, then 1.
+P2 sorry sites on the New.grh path at the start (AUDIT.md): 12.
+
+# Pass p2al, second session (2026-12-26)
+
+Start of this session (branch grant/grh-cloud-audit-p2al, head 23f8b4d0): `p2ab.labelCharLaws.exists`
+(LocalGL/Green.g17:2729) is a bare `sorry`; its intended proof `p2ad.labelCharLaws.exists_of_green`
+(LocalGL/LabelCharExistence.g17:551) rests hereditarily on exactly two sorries:
+
+1. `sorry.GRH.LocalGL.CuspidalSupport.p2al.cyclic.charpoly.1882.1` (the last step of the cyclic
+   subspace lemma: the characteristic polynomial of A on the Krylov span is P);
+2. `sorry.GRH.LocalGL.Hall.hallFunctions.transpose.636.1` (a matrix is similar to its transpose).
+
+(`IsCuspidal.primary_support` and `endCharpoly.nilpotent_power` were proved in the first p2al session,
+from `p2al.cyclic.charpoly`.) P2 sorry sites on the New.grh path at the start (AUDIT.md): 12.
+
+## Second p2al session: what was done
+
+- `p2al.cyclic.charpoly` (LocalGL/CuspidalSupport.g17) proved: the characteristic polynomial of A on the
+  Krylov span of c is a monic multiple of P of degree ≤ deg P, hence P (new helpers
+  `p2al.monic.eq_of_multiple`, `p2al.mulVec.zero_rect`). CuspidalSupport now has no admitted theorem.
+- `p2ab.labelCharLaws.exists` is now proved from `p2ad.labelCharLaws.exists_of_green`; it moved with
+  `labelCharMap.spec` from LocalGL/Green.g17 to the end of LocalGL/LabelCharExistence.g17 (statements
+  unchanged; LabelCharExistence imports Green, so the proof could not live in Green). LocalGL/Labels.g17
+  now imports GRH.LocalGL.LabelCharExistence instead of GRH.LocalGL.Green (this adds HallComm,
+  LabelCharExistence and UfdMultiplicative to the New.grh closure; no theorem or definition name of
+  those three modules collides with a name elsewhere in the closure).
+- `hallFunctions.transpose` is proved. It moved from LocalGL/Hall.g17 to LocalGL/HallComm.g17 (after
+  `p2ad.dualMatrix`) and gained the premise `finiteK : FiniteField(K)`: the source states
+  simClassOf_eq_dualMap under `variable [Finite k]` (MackeyFormula.lean:139). The premise is threaded
+  through `p2ad.hallAt.dual`, `p2ad.hallAt.ann_quot`, `p2ad.hallAt.ann_sub` (HallComm helpers, all
+  called only under FiniteField). HallComm imports the new module GRH.LocalGL.HallTranspose.
+- GRH.LocalGL.HallTranspose (new, nothing admitted): every endomorphism of a finite-dimensional space
+  over a finite field is self-dual (`P2alSelfDual`: a linear isomorphism V → V* intertwining g with
+  φ ↦ φ ∘ g), by strong induction on the dimension (`p2al.selfDual.upTo`):
+  - cyclic case (`p2al.selfDual.cyclic`): ψ(A^i c) = f ∘ A^i for the dual form f of the Krylov basis;
+  - Fitting split by an irreducible factor P of the characteristic polynomial (`p2al.fitting.split`);
+  - primary case: c with P(A)^k c ≠ 0 = P(A)^(k+1) c has a Krylov span of dimension (k+1) deg P
+    (`p2al.primary.indep`, `p2al.krylov.finrank`) with an A-stable complement, the kernel of
+    w ↦ (f(A^j w))_j (`p2al.krylov.split`);
+  - direct sums of self-dual pieces are self-dual (`p2al.selfDual.directSum`), transport along
+    coordinates (`p2al.selfDual.transport`, `p2al.selfDual.of_coord`).
+- Not attempted: `labelIdem.orthogonal` (Labels.g17:680, 691) needs Green's theorem that the Ξ_c are
+  irreducible and orthonormal; nothing toward it exists yet.
+
+End of the second p2al session: the audit of `p2ab.labelCharLaws.exists` (and of `labelCharMap.spec`) lists
+no sorry. P2 sorry sites on the New.grh path: 12 at the start, 11 at the end (the entry
+`sorry.GRH.LocalGL.Green.p2ab.labelCharLaws.exists` is gone; nothing was added). Admitted theorems per
+module now: Hall 0 (was 1), CuspidalSupport 0 (was 1), HallComm 0, HallTranspose 0, LabelCharExistence 0,
+Green 3 (was 4; the moved entry), Cuspidal 2 (unused: greenCuspidal.mul_constOne, invertibleMatrices.card),
+Labels 15 (unchanged).
