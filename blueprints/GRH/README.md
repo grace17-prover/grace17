@@ -492,6 +492,7 @@ graph TD
 | GRH.General.Algebra.IntegralTrace | 6 | 6 | 0 |
 | GRH.General.Algebra.IntValued | 4 | 4 | 0 |
 | GRH.General.Algebra.IntValuedLaws | 9 | 9 | 0 |
+| GRH.General.Algebra.LinearFormSum | 3 | 3 | 0 |
 | GRH.General.Algebra.PolyReduction | 8 | 8 | 0 |
 | GRH.General.Algebra.ProductSums | 3 | 3 | 0 |
 | GRH.General.Algebra.QuotientIsomorphism | 1 | 1 | 0 |
@@ -501,6 +502,9 @@ graph TD
 | GRH.General.Algebra.UfdMultiplicative | 29 | 29 | 0 |
 | GRH.General.Algebra.ZerosCostDegree | 28 | 1 | 27 |
 | GRH.General.AlgebraicCount | 27 | 27 | 0 |
+| GRH.General.Analysis.ConjugateExpBound | 2 | 2 | 0 |
+| GRH.General.Analysis.ConjugateSumBound | 2 | 2 | 0 |
+| GRH.General.Analysis.ExpPowerBound | 3 | 3 | 0 |
 | GRH.General.Analysis.FundamentalDomain | 11 | 0 | 11 |
 | GRH.General.Analysis.HolomorphicIntegral | 10 | 0 | 10 |
 | GRH.General.Analysis.OstrowskiTaussky | 10 | 0 | 10 |
@@ -590,6 +594,8 @@ graph TD
 | GRH.General.NumberTheory.ZeroSymmetry | 2 | 0 | 2 |
 | GRH.General.PadicContinuum | 22 | 22 | 0 |
 | GRH.General.PadicPlace | 5 | 5 | 0 |
+| GRH.General.PadicPlaceProduct | 2 | 2 | 0 |
+| GRH.General.PadicPlaceSum | 8 | 8 | 0 |
 | GRH.General.StageRank | 9 | 9 | 0 |
 | GRH.General.TestRingTransport | 15 | 15 | 0 |
 | GRH.General.Topology.ClopenPiecewise | 2 | 2 | 0 |
@@ -745,7 +751,8 @@ graph TD
 | GRH.Proof.Columns.TkL2arTops | 13 | 13 | 0 |
 | GRH.Proof.Columns.TkL2atJetGauge | 5 | 5 | 0 |
 | GRH.Proof.Columns.TwistedHeckeType | 0 | 0 | 0 |
-| GRH.Proof.Curve.ConjugateGenerator | 9 | 7 | 2 |
+| GRH.Proof.Curve.CmTypeCount | 2 | 2 | 0 |
+| GRH.Proof.Curve.ConjugateGenerator | 12 | 10 | 2 |
 | GRH.Proof.Curve.ConjugatesOfJets | 4 | 0 | 4 |
 | GRH.Proof.Curve.DepthPairs | 8 | 7 | 1 |
 | GRH.Proof.Curve.EllipticLiouville | 6 | 6 | 0 |
@@ -765,6 +772,9 @@ graph TD
 | GRH.Proof.Curve.TightFrameExists | 15 | 11 | 4 |
 | GRH.Proof.Curve.tkS3KernelBase | 0 | 0 | 0 |
 | GRH.Proof.Curve.UnitLattice | 142 | 142 | 0 |
+| GRH.Proof.Curve.VacuumExpansionValues | 2 | 2 | 0 |
+| GRH.Proof.Curve.VacuumScaleExpansion | 1 | 1 | 0 |
+| GRH.Proof.Curve.VacuumScaleSteps | 1 | 1 | 0 |
 | GRH.Proof.Data.AdmissibleData | 31 | 31 | 0 |
 | GRH.Proof.Data.DataConstruct | 42 | 42 | 0 |
 | GRH.Proof.Data.DataExist | 2 | 2 | 0 |
@@ -939,5 +949,5 @@ graph TD
 | GRH.Weil.Unramified.VacuumSetting | 22 | 22 | 0 |
 | GRH.Weil.Unramified.VacuumSplit | 49 | 49 | 0 |
 | GRH.Zeta | 97 | 97 | 0 |
-| **total** | **23435** | **20388** | **3047** |
+| **total** | **23464** | **20417** | **3047** |
 <!-- /blueprint-status -->
