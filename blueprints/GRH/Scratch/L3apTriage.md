@@ -127,9 +127,12 @@ setting `CompactQuotient` does not ask B₀ to be closed.
   tkL3aj.restrictedBox.compact_off; the source's
   isCompact_closedBall_prod_integral used by mahler_criterion),
   normSqSum.isometry, eq_zero_of_norm_Φ (from phiAbsProduct.one_le).
-- Other L3 leaves proved: matDet.star (AdelicModulus),
-  principalMinor.eq_det and principalMinor.from_blocks
-  (DiscreteSeries/Basic), hermForm.symm (Witt/FrameAction).
+- Other L3 leaves proved (all audited without sorry): matDet.star
+  (AdelicModulus), principalMinor.eq_det and principalMinor.from_blocks
+  (DiscreteSeries/Basic), hermForm.symm (Witt/FrameAction),
+  ratAdeleVectors.mem_iff, ratMatrices.mem_iff, finAdeles.nontrivial,
+  maximalRealSubfield.mem_iff_conj (Adeles/RationalPoints),
+  cmConjugation.comm, cmAdeleStar.of_field (Adeles/CoprimeValuation).
 - What still blocks finite_classes on the Mahler route: firstMinimum.spec
   (positivity of λ needs discreteness of the lattice),
   hermForm.eq_zero_of_short and vecAtPoint.basic (bounded denominators of
