@@ -296,7 +296,9 @@ commutative-ring instance supports direct `ring` proofs, and executable
 signed fractions give rational computation with checked bridges to the
 quotient. On ℤ the library adds the order with its compatibility laws,
 minimum and maximum, signs, parity, natural powers, and the absolute value
-against the order.
+against the order. `linarith` and `omega` decide linear arithmetic over ℤ,
+and `omega` over ℕ by way of ℤ; the [arithmetic guide](arithmetic.md) shows
+which tactic to use when.
 
 The reals are where most of the library's analysis and geometry live.
 `Grace.Cumulus.Real` proves the least-upper-bound property directly from the
