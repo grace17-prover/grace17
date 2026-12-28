@@ -512,7 +512,7 @@ test("check with continue goes past a failing module of a served workspace and r
     // An active file reports its theorems alone; the others are still checked.
     const active = ok<Record<string, any>>(handleMachineRequest({ id: 92, method: "check", params: { ...params, activeFile: d } }));
     assert.equal(active.status, "failed");
-    assert.deepEqual(active.theorems.map((theorem: { name: string }) => theorem.name), ["D.d.refl", "B.b.admitted", "B.b.broken"]);
+    assert.deepEqual(active.theorems.map((theorem: { name: string }) => theorem.name), ["D.d.refl", "B.b.broken", "B.b.admitted"]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
