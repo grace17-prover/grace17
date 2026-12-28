@@ -203,7 +203,7 @@ def count (xs : List(ℕ)) → Nat
   assert.ok(kernel.definitions.has("Placement.count"));
 });
 
-test("a missing typed numeral names the declaring module when it is loaded, and says so when none is", () => {
+test("a missing typed numeral names the declaring module when it is loaded, and the module to import when none is", () => {
   const unloaded = failure(`module Placement
 import Grace.Cumulus.Real.Order
 
@@ -212,7 +212,7 @@ theorem zero (x : Real)
 proof
   sorry
 `);
-  assert.match(unloaded, /no Real numeral notation for 0 is in scope: no imported module declares one/);
+  assert.match(unloaded, /no Real numeral notation for 0 is in scope: import Grace\.Cumulus\.Real\.Natural, which declares the Real numerals/);
   const kernel = createZfgKernel();
   assert.throws(() => loadModuleSourceGraph(kernel, [
     { file: "Numerals.g17", source: "module Numerals\nimport Grace.Cumulus.Real.Natural\n" },
