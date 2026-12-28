@@ -234,9 +234,13 @@ export function proveRealLinearArithmetic(context: RealLinearArithmeticContext):
 
   // Certificate: scale each used hypothesis by its multiplier through
   // repeated checked addition, add the results, and normalize both sides.
-  const { call2, addGraph } = context.symbols;
-  if (!call2 || !addGraph) { debug("no graph addition symbol"); return undefined; }
-  const addTerm = (left: Term, right: Term): Term => app(call2, addGraph, left, right);
+  // Sums are built as the order laws state them: through the addition graph
+  // for the reals, or with the addition function itself, as for ℤ.
+  const { call2, addGraph, add } = context.symbols;
+  const graphAdd = call2 && addGraph ? (left: Term, right: Term): Term => app(call2, addGraph, left, right) : undefined;
+  const functionAdd = add ? (left: Term, right: Term): Term => app(add, left, right) : undefined;
+  const addTerm = graphAdd ?? functionAdd;
+  if (!addTerm) { debug("no addition symbol"); return undefined; }
   const combine = (first: Comparison, second: Comparison): Comparison | undefined => {
     const left = addTerm(first.left, second.left);
     const right = addTerm(first.right, second.right);

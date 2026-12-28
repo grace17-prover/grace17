@@ -10047,6 +10047,135 @@ function elaborateTacticTheorem(
             [...current.locals.values()].map(item => item.formula), { less: app(lessName), le: app(leName) }));
         }
       }
+      // Integer linear arithmetic: the elimination of the reals over the
+      // order of ℤ, with the order laws of Grace.Cumulus.Int.Linarith. The
+      // integers are discrete: a strict fact a < b also enters as
+      // a + 1 ≤ b, and a comparison goal the facts do not give rationally
+      // is argued by contradiction, its negation b < a read as b + 1 ≤ a.
+      if (command === "linarith") {
+        const integerPredicate = resolveOptional("Integer", scope, candidate => kernel.predicates.has(candidate));
+        const leName = resolveOptional("integerLe", scope, candidate => kernel.predicates.get(candidate) === 2);
+        const lessName = resolveOptional("integerLess", scope, candidate => kernel.predicates.get(candidate) === 2);
+        const stepName = resolveOptional("integerLess.iff_add_one_le", scope, candidate => kernel.theorems.has(candidate));
+        const lawsLoaded = resolveOptional("integerLinarith.le_add", scope, candidate => kernel.theorems.has(candidate));
+        if (integerPredicate && leName && lessName && stepName && lawsLoaded) {
+          const symbol = (name: string): string | undefined =>
+            resolveOptional(name, scope, candidate => kernel.functions.has(candidate));
+          const extraAssumptions: Formula[] = [];
+          const activeAssumptions = (): Formula[] => [...current.assumptions, ...extraAssumptions];
+          const dischargeInteger = (proof: Proof): Proof | undefined => {
+            let result = proof;
+            while (true) {
+              const formula = kernel.checkProof(result, activeAssumptions());
+              if (formula.tag !== "imp" || formula.left.tag !== "pred" || formula.left.args.length !== 1 ||
+                  formula.left.pred !== integerPredicate) return result;
+              const evidence = refinements.prove(formula.left.args[0]!, formula.left.pred);
+              if (!evidence) return undefined;
+              result = impElim(result, evidence);
+            }
+          };
+          const ruleName = (name: string): string =>
+            name === "realZero.lt_one" ? "integerLinarith.zero_less_one"
+              : name.replace(/^realLe\./u, "integerLinarith.le_").replace(/^realLess\./u, "integerLinarith.less_");
+          const rule = (name: string, terms: readonly Term[], premises: readonly Proof[]): Proof | undefined => {
+            const resolved = resolveOptional(ruleName(name), scope, candidate => kernel.theorems.has(candidate));
+            if (!resolved) return undefined;
+            try {
+              let proof: Proof | undefined = at(theorem(resolved), ...terms);
+              for (const premise of premises) {
+                proof = dischargeInteger(proof);
+                if (!proof) return undefined;
+                proof = impElim(proof, premise);
+              }
+              return dischargeInteger(proof);
+            } catch { return undefined; }
+          };
+          const localProofs = [...current.locals.values()].map(item => item.proof);
+          const ringEquality = (left: Term, right: Term): Proof | undefined => {
+            try {
+              const ring = prepareCommutativeRing(kernel, [left, right], current.assumptions, localProofs, scope, line.number);
+              const normalized = ring?.normalize([left, right]);
+              if (!normalized || !termEquals(normalized[0]!.term, normalized[1]!.term)) return undefined;
+              return calc(normalized[0]!.proof, symm(normalized[1]!.proof));
+            } catch { return undefined; }
+          };
+          const addName = symbol("integerAdd");
+          const zeroName = symbol("integerZero");
+          const oneName = symbol("integerOne");
+          const integerNumeral = (term: Term): bigint | undefined => {
+            const template = (visibleInfixNotationGroups(kernel, scope, line.number, "function", "numeral").get("_") ?? [])
+              .find(item => item.operandType === integerPredicate);
+            if (template && term.tag === "app" && term.fn === template.target) {
+              const leading = template.leadingArguments ?? [];
+              if (term.args.length === leading.length + 1 && leading.every((arg, i) => termEquals(arg, term.args[i]!))) {
+                const value = naturalValue(term.args.at(-1)!);
+                if (value !== undefined) return value;
+              }
+            }
+            return addName && zeroName && oneName
+              ? ringNumeralValue(term, { add: app(addName), zero: app(zeroName), one: app(oneName) })
+              : undefined;
+          };
+          const comparison = {
+            build: (strict: boolean, left: Term, right: Term): Formula => pred(strict ? lessName : leName, left, right),
+            parse: (formula: Formula) => formula.tag === "pred" && formula.args.length === 2 &&
+              (formula.pred === leName || formula.pred === lessName)
+              ? { strict: formula.pred === lessName, left: formula.args[0]!, right: formula.args[1]! } : undefined,
+          };
+          const one = oneName ? app(oneName) : undefined;
+          const addValue = symbol("integerAddValue");
+          // a < b gives a + 1 ≤ b.
+          const discrete = (formula: Formula, proof: Proof): LocalProof | undefined => {
+            if (!one || !addValue || formula.tag !== "pred" || formula.pred !== lessName) return undefined;
+            try {
+              const law = dischargeInteger(at(theorem(stepName), formula.args[0]!, formula.args[1]!));
+              if (!law) return undefined;
+              const step = impElim(iffElimLeft(law), proof);
+              return { formula: kernel.checkProof(step, activeAssumptions()), proof: step };
+            } catch { return undefined; }
+          };
+          const run = (goal: Formula, facts: readonly LocalProof[]): Proof | undefined => {
+            const strengthened = facts.flatMap(item => {
+              const step = discrete(item.formula, item.proof);
+              return step ? [item, step] : [item];
+            });
+            return proveRealLinearArithmetic({
+              goal, facts: strengthened,
+              symbols: { add: addValue, sub: symbol("integerSubValue"), neg: symbol("integerNegValue"),
+                zero: zeroName, one: oneName, mul: symbol("integerMulValue") },
+              comparison,
+              numeral: integerNumeral,
+              rule,
+              theoremFact: name => {
+                const resolved = resolveOptional(ruleName(name), scope, candidate => kernel.theorems.has(candidate));
+                return resolved ? theorem(resolved) : undefined;
+              },
+              isReal: term => refinements.prove(term, integerPredicate) !== undefined,
+              ringEquality,
+              check: proof => kernel.checkProof(proof, activeAssumptions()),
+              extraAssumptions,
+            });
+          };
+          const facts = [...current.locals.values()];
+          let integerProof = run(current.goal, facts);
+          const goalComparison = comparison.parse(current.goal);
+          if (!integerProof && goalComparison) {
+            // By contradiction: ¬goal gives the opposite comparison, which
+            // the discreteness step strengthens by one.
+            const negated = not(current.goal);
+            extraAssumptions.push(negated);
+            const opposite = goalComparison.strict
+              ? rule("realLe.of_not_less", [goalComparison.right, goalComparison.left], [assume(negated)])
+              : rule("realLess.of_not_le", [goalComparison.left, goalComparison.right], [assume(negated)]);
+            const absurd = opposite
+              ? run(bottom, [...facts, { formula: kernel.checkProof(opposite, activeAssumptions()), proof: opposite }])
+              : undefined;
+            extraAssumptions.pop();
+            if (absurd) integerProof = dne(current.goal, impIntro(negated, absurd));
+          }
+          if (integerProof) { close(line, integerProof); continue; }
+        }
+      }
       // Rational linear arithmetic: the same elimination over the strict
       // rational order, with equalities as the non-strict comparisons and
       // trichotomy settling comparison and equality goals.
