@@ -11957,8 +11957,8 @@ function elaborateTacticTheorem(
       if (current.goal.tag !== "eq") {
         const tactic = command === "linarith" ? "linarith" : "arith";
         throw new SurfaceError(line.number, `${tactic} cannot read ${formatFormula(current.goal)} as linear arithmetic it decides: ` +
-          "arith decides equalities and comparisons of naturals, and linarith comparisons over ℝ and ℚ with the operands' sorts in context; " +
-          "comparisons of integers are not decided yet");
+          "arith decides equalities and comparisons of naturals, and linarith comparisons over ℝ, ℚ, and ℤ with the operands' sorts in context; " +
+          "for case splits over ℤ and ℕ, try omega");
       }
       const goalVariables = freeFormulaVariables(current.goal);
       const relevantEqualities = [...current.locals.values()].filter(item =>
