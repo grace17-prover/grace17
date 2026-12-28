@@ -13,6 +13,7 @@ developments in Cumulus.
 - [Notation](notation.md): mathematical notation, Unicode and ASCII, `notation` declarations, and the `register` declarations that tell the elaborator how a structure's elements are read
 - [Proving theorems](proving.md): writing statements and proofs, applying theorems, and using the automation
 - [Arithmetic](arithmetic.md): numerals in their sort, and `ring`, `linear_combination`, `linarith`, and `omega`, with what each needs and cannot yet do
+- [Functions](functions.md): `f : A → B`, `g ∘ f`, injections and surjections, proofs that read as on paper, and `register unfold` for laws of your own
 - [Tactic reference](tactics.md): every tactic, organized as in the Workbench Help, with examples and rule schemas
 - [Modules, namespaces, and sections](modules.md): how files, imports, names, and shared hypotheses organize a development
 
