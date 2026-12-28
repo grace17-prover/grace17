@@ -3,7 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
-// exact, have, and change meet a goal through the fields of structures and call2.
+// exact, have, change, and rw meet a goal through the fields of structures and call2.
 
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -80,4 +80,43 @@ proof
   change Y ∈ X
   exact h
 `), /change cannot replace the goal Y ∈ Order\.points\(boxOrder\(X\)\) by Y ∈ X/u);
+});
+
+test("rw matches a rule and its target through fields, on either side, under the rule's binders, and at a fact", () => {
+  const result = check(`
+theorem field_in_goal (X : Set)
+  requires rule : ∀ Z, 𝒫(Z) = Z
+  shows points(boxOrder(X)) = X
+proof
+  rw rule
+
+theorem field_in_rule (X : Set)
+  requires rule : ∀ Z, Order.points(boxOrder(Z)) = Z
+  shows 𝒫(X) = X
+proof
+  rw rule
+
+theorem call_in_rule (f x : Set)
+  requires rule : ∀ a, call2(f, a, a) = a
+  shows f((x, x)) = x
+proof
+  rw rule
+
+theorem field_at_fact (X Y : Set)
+  requires h : points(boxOrder(X)) = Y
+  requires rule : ∀ Z, 𝒫(Z) = Z
+  shows X = Y
+proof
+  rw rule at h
+  exact h
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.throws(() => check(`
+theorem unrelated (X Y : Set)
+  requires rule : ∀ Z, 𝒫(𝒫(Z)) = Y
+  shows points(boxOrder(X)) = X
+proof
+  rw rule
+  sorry
+`), /rewrite rule rule .* does not match the goal/u);
 });
