@@ -22,7 +22,7 @@ function load(source: string) {
 
 test("polynomial evaluation and worked examples have complete choice-free audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/PolynomialEvaluation.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/PolynomialEvaluation.g17"], ["lib"]);
   const names = [...kernel.theorems.keys()].filter(n => /^(Grace.Cumulus.Algebra.Polynomial.Evaluation(Hom)?\.|PolynomialEvaluation\.)/.test(n));
   assert.ok(names.length >= 27, `expected the evaluation proofs, got ${names.length}`);
   for (const name of names) {

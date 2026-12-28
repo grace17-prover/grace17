@@ -8,11 +8,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxioms } from "../src/index.ts";
 import { checkWorkbenchFiles } from "../src/workbench.ts";
-const source = readFileSync("examples/PolynomialRoots.g17", "utf8");
+const source = readFileSync("tests/fixtures/PolynomialRoots.g17", "utf8");
 
 test("synthetic division, finite roots, and nonvanishing have complete hereditary ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/PolynomialRoots.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/PolynomialRoots.g17"], ["lib"]);
   const names = [...kernel.theorems.keys()].filter(n =>
     /^Grace.Cumulus.Algebra.Polynomial.(Horner|HornerRoots)\./.test(n)
     || n === "Grace.Core.List.List.cases" || n.startsWith("PolynomialRoots."));

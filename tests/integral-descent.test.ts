@@ -29,7 +29,7 @@ function load(body: string) {
 
 test("integral inverse and field descent have complete hereditary ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/IntegralDescent.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/IntegralDescent.g17"], ["lib"]);
   const names = [...kernel.theorems.keys()].filter(name => /^(Grace.Cumulus.Algebra.(IntegralInverse|Field.IntegralDescent)\.|IntegralDescent\.)/.test(name));
   assert.ok(names.length >= 6, `${names.length} boundaries`);
   for (const name of names) {
@@ -58,7 +58,7 @@ proof
 });
 
 test("goal-directed exact proofs retain completed and cached goal histories", () => {
-  const source = readFileSync("examples/IntegralDescent.g17", "utf8");
+  const source = readFileSync("tests/fixtures/IntegralDescent.g17", "utf8");
   for (let i = 0; i < 2; i++) {
     const result = checkWorkbenchFiles([{ name: "IntegralDescent.g17", source }], "ZF", ["IntegralDescent.g17"]);
     const theorem = result.theorems.find(t => t.name === "IntegralDescent.field_descends");

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxioms, formulaEquals, exportTheoremForMachine, compileProofModule, verifyProofMachine } from "../src/index.ts";
 import { checkWorkbenchFiles } from "../src/workbench.ts";
-const source = readFileSync("examples/PolynomialVariableCoefficients.g17", "utf8");
+const source = readFileSync("tests/fixtures/PolynomialVariableCoefficients.g17", "utf8");
 const prefix = "module PolynomialVariableCoefficients\nnamespace PolynomialVariableCoefficients\nimport Grace.Cumulus.Algebra.Polynomial.VariableExpansion\n";
 const suffix = "\nend PolynomialVariableCoefficients\n";
 function load(text: string) {
@@ -19,7 +19,7 @@ function load(text: string) {
 
 test("variable coefficient extraction and finite expansion have complete hereditary ZF audits", () => {
   const k = createZfKernel();
-  loadModuleGraph(k, ["examples/PolynomialVariableCoefficients.g17"], ["lib"]);
+  loadModuleGraph(k, ["tests/fixtures/PolynomialVariableCoefficients.g17"], ["lib"]);
   const names = [...k.theorems.keys()].filter(n =>
     /^Grace.Cumulus.Algebra.Polynomial.Variable(Coefficients|Expansion)\./.test(n)
     || n.startsWith("PolynomialVariableCoefficients."));

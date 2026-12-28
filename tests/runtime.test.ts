@@ -35,8 +35,8 @@ test("native execution reports reductions and preserves uninterpreted set applic
 
 test("direct native calls execute large primitive recursions without a unary input tree", () => {
   const kernel = createZfgKernel();
-  elaborateModule(kernel, readFileSync(fileURLToPath(new URL("../examples/CoreNat.g17", import.meta.url)), "utf8"));
-  elaborateModule(kernel, readFileSync(fileURLToPath(new URL("../examples/ModuleCompute.g17", import.meta.url)), "utf8"));
+  elaborateModule(kernel, readFileSync(fileURLToPath(new URL("./fixtures/CoreNat.g17", import.meta.url)), "utf8"));
+  elaborateModule(kernel, readFileSync(fileURLToPath(new URL("./fixtures/ModuleCompute.g17", import.meta.url)), "utf8"));
   assert.equal(callNativeNat(kernel, "Grace.Examples.Compute.Demo.double", [20_000n]), 40_000n);
 });
 

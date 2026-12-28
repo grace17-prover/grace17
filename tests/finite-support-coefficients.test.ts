@@ -9,7 +9,7 @@ import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxi
 
 test("finite supports, coefficient operations, and their example have complete ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["lib/Grace/Cumulus/Cardinal.g17", "examples/FiniteSupportCoefficients.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["lib/Grace/Cumulus/Cardinal.g17", "tests/fixtures/FiniteSupportCoefficients.g17"], ["lib"]);
   const prefixes = ["Grace.Cumulus.Cardinal.ListSupport.", "Grace.Cumulus.Algebra.Coefficients.", "FiniteSupportCoefficients."];
   const names = [...kernel.theorems.keys()].filter(n => prefixes.some(p => n.startsWith(p)));
   assert.ok(names.length >= 52, `expected the new public proofs, got ${names.length}`);

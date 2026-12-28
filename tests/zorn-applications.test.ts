@@ -9,7 +9,7 @@ import { createSetTheoryKernel, createZfKernel, loadModuleGraph, loadModuleSourc
 
 test("maximal extensions and maximal ideals have complete ordinary-AC audits", () => {
   const kernel = createSetTheoryKernel({ profile: "ZFC" });
-  loadModuleGraph(kernel, ["examples/ZornApplications.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/ZornApplications.g17"], ["lib"]);
   for (const name of [
     "Grace.Cumulus.Set.MaximalPrinciple.maximal_extension",
     "Grace.Cumulus.Set.MaximalPrinciple.Chain.extends_maximal",

@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createZfKernel, createZfgKernel, loadModuleSourceGraph, auditTheoremAxioms} from '../src/index.ts';
-const source = readFileSync('examples/ComplexFundamentalTheorem.g17', 'utf8');
+const source = readFileSync('tests/fixtures/ComplexFundamentalTheorem.g17', 'utf8');
 test('FTA, square roots and concrete Nullstellensatz have no inherited admissions', t => {
   const kernel = createZfgKernel();
   const modules = loadModuleSourceGraph(kernel, [{file:'Example.g17', source}], ['lib']);

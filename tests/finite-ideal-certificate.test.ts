@@ -9,7 +9,7 @@ import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxi
 
 test("arbitrary finite sums and generated-ideal certificates are public and choice-free", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/FiniteIdealCertificate.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/FiniteIdealCertificate.g17"], ["lib"]);
   const names = [
     ...["ringScale.closed", "ringSum.nil", "ringSum.cons", "IsIdeal.sum_mem", "ringSum.closed", "ringSum.append", "ringSum.scale", "IsRingHom.sum"]
       .map(n => `Grace.Cumulus.Algebra.Ring.FiniteSum.${n}`),

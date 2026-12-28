@@ -25,7 +25,7 @@ function load(body: string) {
 
 test("integral and algebraic adjoining proofs have complete hereditary ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/IntegralAdjoin.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/IntegralAdjoin.g17"], ["lib"]);
   const names = [...kernel.theorems.keys()].filter(name => /^(Grace.Cumulus.Algebra.(LinearSpan|LinearSpanMultiplication|MonicRelations|IntegralAdjoin|Field.Algebraic)\.|IntegralAdjoin\.)/.test(name));
   assert.ok(names.length >= 44, `${names.length} boundaries`);
   for (const name of names) {

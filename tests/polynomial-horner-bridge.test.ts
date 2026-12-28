@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxioms, formulaEquals, exportTheoremForMachine, compileProofModule, verifyProofMachine } from "../src/index.ts";
 import { checkWorkbenchFiles } from "../src/workbench.ts";
-const source = readFileSync("examples/PolynomialHornerBridge.g17", "utf8");
+const source = readFileSync("tests/fixtures/PolynomialHornerBridge.g17", "utf8");
 function load(text: string) {
   const k = createZfKernel();
   loadModuleSourceGraph(k, [{ file: "PolynomialHornerBridge.g17", source: text }], ["lib"]);
@@ -17,7 +17,7 @@ function load(text: string) {
 
 test("Horner sparse bridge, finite variable dependence, and examples have hereditary ZF audits", () => {
   const kernel = createZfKernel();
-  loadModuleGraph(kernel, ["examples/PolynomialHornerBridge.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/PolynomialHornerBridge.g17"], ["lib"]);
   const names = [...kernel.theorems.keys()].filter(n =>
     /^Grace.Cumulus.Algebra.Polynomial.(HornerPolynomial|HornerLocalization|Variables)\./.test(n)
     || n.startsWith("Grace.Cumulus.Cardinal.FiniteUnion.") || n.startsWith("PolynomialHornerBridge."));

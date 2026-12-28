@@ -22,7 +22,7 @@ function load(source:string) {
 }
 
 test("monomial induction, polynomial generation and examples check in ZF with complete audits",()=>{
- const kernel=createZfKernel();loadModuleGraph(kernel,["examples/PolynomialGeneration.g17"],["lib"]);
+ const kernel=createZfKernel();loadModuleGraph(kernel,["tests/fixtures/PolynomialGeneration.g17"],["lib"]);
  const names=[...kernel.theorems.keys()].filter(n=>/^(Grace.Cumulus.Algebra.Polynomial.(MonomialGeneration|Generation|FiniteGeneration)\.|PolynomialGeneration\.)/.test(n));
  assert.ok(names.length>=26,`${names.length} boundaries`);
  for(const name of names) {

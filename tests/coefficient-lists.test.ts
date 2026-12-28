@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createZfKernel, loadModuleGraph, loadModuleSourceGraph, auditTheoremAxioms, formulaEquals, compileProofModule, exportTheoremForMachine, verifyProofMachine } from "../src/index.ts";
 import { checkWorkbenchFiles } from "../src/workbench.ts";
-const source = readFileSync("examples/PolynomialCoefficientLists.g17", "utf8");
+const source = readFileSync("tests/fixtures/PolynomialCoefficientLists.g17", "utf8");
 const prefix = "module PolynomialCoefficientLists\nnamespace PolynomialCoefficientLists\nimport Grace.Cumulus.Algebra.Polynomial.CoefficientHorner\n";
 const suffix = "\nend PolynomialCoefficientLists\n";
 function load(text: string) {
@@ -19,7 +19,7 @@ function load(text: string) {
 
 test("finite coefficient lists and the Horner homomorphism bridge have complete ZF audits", () => {
   const k = createZfKernel();
-  loadModuleGraph(k, ["examples/PolynomialCoefficientLists.g17"], ["lib"]);
+  loadModuleGraph(k, ["tests/fixtures/PolynomialCoefficientLists.g17"], ["lib"]);
   const names = [...k.theorems.keys()].filter(n =>
     n.startsWith("Grace.Cumulus.Algebra.CoefficientLists.")
     || /^Grace.Cumulus.Algebra.Polynomial.(HornerHom|CoefficientHorner)\./.test(n)

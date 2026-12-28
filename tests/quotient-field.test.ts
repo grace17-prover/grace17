@@ -27,7 +27,7 @@ test("canonical inverses and maximal quotient characterization are exposed in th
 
 test("field quotient existence above a proper ideal inherits ordinary AC", () => {
   const kernel = createSetTheoryKernel({ profile: "ZFC" });
-  loadModuleGraph(kernel, ["examples/ZornApplications.g17"], ["lib"]);
+  loadModuleGraph(kernel, ["tests/fixtures/ZornApplications.g17"], ["lib"]);
   const audit = auditTheoremAxioms(kernel, "ZornApplications.exists_field_quotient");
   assert.equal(audit.complete, true);
   assert.deepEqual(audit.hereditary.filter(a => /choice/i.test(a)), ["set.choice"]);

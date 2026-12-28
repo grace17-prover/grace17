@@ -65,7 +65,7 @@ test("nested term notation survives completed and cached workbench goal renderin
 });
 
 test("adjunction library and examples have complete hereditary ZF audits",()=>{
- const k=createZfKernel();loadModuleGraph(k,["examples/AlgebraAdjoin.g17"],["lib"]);
+ const k=createZfKernel();loadModuleGraph(k,["tests/fixtures/AlgebraAdjoin.g17"],["lib"]);
  const names=[...k.theorems.keys()].filter(n=>/^(Grace.Cumulus.Algebra.Adjoin\.|AlgebraAdjoin\.)/.test(n));
  assert.ok(names.length>=20);
  for(const name of names) {

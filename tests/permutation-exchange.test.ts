@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createZfKernel, loadModuleSourceGraph, auditTheoremAxioms } from "../src/index.ts";
 
-const source = readFileSync("examples/PermutationExchange.g17", "utf8");
+const source = readFileSync("tests/fixtures/PermutationExchange.g17", "utf8");
 function load(text: string) {
   const kernel = createZfKernel();
   loadModuleSourceGraph(kernel, [{ file: "PermutationExchange.g17", source: text }], ["lib"]);
