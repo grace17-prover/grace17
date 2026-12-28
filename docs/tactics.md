@@ -39,7 +39,7 @@ ends with the natural-deduction rule schema its proof term reduces to, with
 | Section | Commands |
 |---|---|
 | [The first moves](#the-first-moves) | [`intro h`](#intro-h), [`intros x hx y hy`](#intros-x-hx-y-hy), [`exact fact`](#exact-fact), [`show P := fact`](#show-p-fact), [`assumption`](#assumption), [`rfl  /  reflexivity`](#rfl-reflexivity), [`apply fact`](#apply-fact), [`have h := fact with premises`](#have-h-fact-with-premises), [`fact with ⟨a, b⟩`](#fact-with-a-b), [`fact at terms with *`](#fact-at-terms-with), [`fact at terms with *{n}`](#fact-at-terms-with-n), [`have h : P := fact with *`](#have-h-p-fact-with), [`have h : P`](#have-h-p), [`have h : P by tactic`](#have-h-p-by-tactic), [`calc`](#calc), [`specialize h with x, hx`](#specialize-h-with-x-hx) |
-| [Logic and witnesses](#logic-and-witnesses) | [`constructor  /  split`](#constructor-split), [`refine ⟨a, ha, b, hb, _⟩`](#refine-a-ha-b-hb), [`left  /  right`](#left-right), [`witness t  /  use t`](#witness-t-use-t), [`rcases h with ⟨h₁, h₂, h₃⟩`](#rcases-h-with-h1-h2-h3), [`obtain ⟨x, hx, rfl⟩ := fact`](#obtain-x-hx-rfl-fact), [`cases h with hp \| hq`](#cases-h-with-hp-hq), [`rcases h with hp \| hq \| hr`](#rcases-h-with-hp-hq-hr), [`obtain ⟨x, hx, y, hy⟩ := fact`](#obtain-x-hx-y-hy-fact), [`exfalso`](#exfalso), [`by_contra h`](#bycontra-h), [`by_cases h : P`](#bycases-h-p), [`contradiction`](#contradiction), [`tauto`](#tauto) |
+| [Logic and witnesses](#logic-and-witnesses) | [`constructor  /  split`](#constructor-split), [`split  /  split_ifs`](#split-splitifs), [`refine ⟨a, ha, b, hb, _⟩`](#refine-a-ha-b-hb), [`left  /  right`](#left-right), [`witness t  /  use t`](#witness-t-use-t), [`rcases h with ⟨h₁, h₂, h₃⟩`](#rcases-h-with-h1-h2-h3), [`obtain ⟨x, hx, rfl⟩ := fact`](#obtain-x-hx-rfl-fact), [`cases h with hp \| hq`](#cases-h-with-hp-hq), [`rcases h with hp \| hq \| hr`](#rcases-h-with-hp-hq-hr), [`obtain ⟨x, hx, y, hy⟩ := fact`](#obtain-x-hx-y-hy-fact), [`exfalso`](#exfalso), [`by_contra h`](#bycontra-h), [`by_cases h : P`](#bycases-h-p), [`contradiction`](#contradiction), [`tauto`](#tauto) |
 | [Changing the view](#changing-the-view) | [`symm  /  symm at h`](#symm-symm-at-h), [`rw h  /  rewrite h  /  rw ← h`](#rw-h-rewrite-h-rw-h), [`rw [h₁, h₂] / rwa h`](#rw-h1-h2-rwa-h), [`rw under h at fact`](#rw-under-h-at-fact), [`simp [rules]`](#simp-rules), [`simpa [rules] using fact`](#simpa-rules-using-fact), [`unfold name`](#unfold-name), [`change P`](#change-p), [`ext x`](#ext-x), [`clear h`](#clear-h), [`rename h => betterName`](#rename-h-bettername), [`revert h`](#revert-h), [`set x := t with h`](#set-x-t-with-h) |
 | [Search and automation](#search-and-automation) | [`exact?`](#exact), [`apply?`](#apply), [`rw?`](#rw), [`settle with rules`](#settle-with-rules), [`typecheck`](#typecheck), [`synthesize`](#synthesize), [`cc  /  congruence  /  cc [facts]`](#cc-congruence-cc-facts), [`decide`](#decide), [`compute`](#compute) |
 | [Arithmetic](#arithmetic) | [`ring`](#ring), [`ring [h₁, h₂]`](#ring-h1-h2), [`ring (monomials := N)`](#ring-monomials-n), [`ring_nf`](#ringnf), [`linear_combination 2 * h1 - h2`](#linearcombination-2-h1---h2), [`arith`](#arith), [`linarith`](#linarith), [`omega`](#omega) |
@@ -429,6 +429,26 @@ Rule schema:
 ──────────────  ∧I
 Γ ⊢ P ∧ Q
 For P ↔ Q, the premises are Γ ⊢ P → Q and Γ ⊢ Q → P
+```
+
+### `split  /  split_ifs`
+
+**Prove a goal with if c then a else b by cases on c.** The first case has h : c and reads the term as a; the second has h : ¬c and reads it as b. The condition is shown as the definition wrote it, x ≤ y, x = y, or x ∈ S. split splits a conjunction or an equivalence first when the goal is one; split_ifs always splits an if. When c or ¬c is already a fact, simp reads the if without a split.
+
+```g17
+-- goal: length((if x ≤ y then x :: y :: rest else y :: ins(x, rest))) = …
+split
+. simp [length]
+. simp [length, ih]
+```
+
+Rule schema:
+
+```text
+Γ, c ⊢ P[a]    Γ, ¬c ⊢ P[b]
+───────────────────────────  ∨E
+Γ ⊢ P[if c then a else b]
+excluded middle on c, and the laws of the Boolean choice in each case
 ```
 
 ### `refine ⟨a, ha, b, hb, _⟩`

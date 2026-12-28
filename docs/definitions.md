@@ -293,6 +293,24 @@ parameter and the decreasing one.
 The complete examples include a two-parameter recursion with one fixed Set
 parameter and one decreasing natural argument.
 
+A clause may choose its value by cases. Insertion into a sorted list reads
+as on paper:
+
+```g17 fragment
+def ins (x : Nat, xs : List(ℕ)) -> List(ℕ)
+  | x, [] => [x]
+  | x, y :: rest => if x ≤ y then x :: y :: rest else y :: ins(x, rest)
+```
+
+The condition is a comparison of naturals, an equation, or a membership, or a
+combination of these by `¬`, `∧`, and `∨`; import `Grace.Cumulus.List.IfThenElse`
+for its laws. The declared result type is proved with the definition, since
+both branches are lists of naturals. In a proof, `simp [ins]` reads the `if`
+when its condition or the negation is a fact in context, and `split` proves a
+goal that contains it by cases on the condition, as written. A goal shows the
+term as `if x ≤ y then … else …`; underneath it is the Boolean choice on the
+membership test `x ∈ succ(y)`.
+
 ## Noncomputable recursion
 
 These forms define set constructions; none of them traverses an infinite

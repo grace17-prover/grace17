@@ -5560,7 +5560,7 @@ function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], scope: S
     !line.text.startsWith("cases ") && !line.text.startsWith("rcases ") && !line.text.startsWith("clear ") &&
     !line.text.startsWith("rename ") && !line.text.startsWith("revert ") && !line.text.startsWith("symm at ") && !line.text.startsWith("set ") && !line.text.startsWith("change ") &&
     !/^(?:cc|congruence)\s*\[/u.test(line.text) &&
-    !["left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "reflexivity", "rfl", "symm", "compute", "decide", "ring", "arith", "linarith", "omega", "tauto", "cc", "congruence", "sorry"].includes(line.text) &&
+    !["left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "reflexivity", "rfl", "symm", "compute", "decide", "ring", "arith", "linarith", "omega", "split_ifs", "tauto", "cc", "congruence", "sorry"].includes(line.text) &&
     !isUserTacticInvocation(kernel, line.text, scope));
   if (stray) {
     throw new SurfaceError(stray.number,
@@ -8692,6 +8692,24 @@ function elaborateTacticTheorem(
       replaceWith(line, [{ goal: chooseLeft ? target.left : target.right }], ([proof]) =>
         chooseLeft ? orIntroLeft(proof!, target.right) : orIntroRight(target.left, proof!));
       continue;
+    }
+    // split on a goal with if c then a else b: by cases on c, the first case
+    // with h : c and the term read as a, the second with h : ¬c and b.
+    if (command === "split" || command === "split_ifs") {
+      const conditional = splitConditional(kernel, scope, line.number, current, visibility);
+      if (conditional) {
+        const name = ["h", "h'", "h''", "h'''"].find(item => !current.locals.has(item)) ?? "h_split";
+        const branch = (formula: Formula, goal: Formula) => {
+          const locals = new Map(current.locals);
+          locals.set(name, { formula, proof: assume(formula) });
+          return { goal, assumptions: [...current.assumptions, formula], locals };
+        };
+        replaceWith(line, [branch(conditional.condition, conditional.yes.goal), branch(not(conditional.condition), conditional.no.goal)],
+          ([positive, negative]) => orElim(excludedMiddle(conditional.condition),
+            conditional.yes.lift(positive!), conditional.no.lift(negative!)));
+        continue;
+      }
+      if (command === "split_ifs") throw new SurfaceError(line.number, "split_ifs found no if … then … else … in the goal");
     }
     if (command === "constructor" || command === "split") {
       const target = goalThroughDefinition(["and", "iff"]).goal;
@@ -22200,7 +22218,155 @@ function annotationLabel(type: string): string {
  */
 let wholeTermAnnotation: string | undefined;
 
+/**
+ * The first if c then a else b in a goal, with c as it was written and the
+ * goal read in each case: in the case c the term is a, proved equal to it
+ * by the laws of Grace.Cumulus.List.IfThenElse under the assumption c, and
+ * in the case ¬c it is b.
+ */
+function splitConditional(
+  kernel: Kernel, scope: SurfaceScope, line: number,
+  current: { readonly goal: Formula; readonly assumptions: readonly Formula[]; readonly locals: ReadonlyMap<string, LocalProof> },
+  visibility: ScopeVisibility | undefined,
+): { condition: Formula; yes: { goal: Formula; lift: (proof: Proof) => Proof }; no: { goal: Formula; lift: (proof: Proof) => Proof } } | undefined {
+  const fn = (name: string, arity: number): string | undefined =>
+    resolveOptional(name, scope, candidate => kernel.functions.get(candidate) === arity);
+  const choice = fn("boolChoice", 3), test = fn("memberTest", 2);
+  const singleton = fn("singleton", 1) ?? fn("Set.singleton", 1);
+  if (!choice || !test) return undefined;
+  let found: (Term & { tag: "app" }) | undefined;
+  const visitTerm = (term: Term): void => {
+    if (found || term.tag !== "app") return;
+    if (term.fn === choice && term.args.length === 3 && term.args[0]!.tag === "app" && term.args[0]!.fn === test) { found = term; return; }
+    term.args.forEach(visitTerm);
+  };
+  const visit = (formula: Formula): void => {
+    if (found) return;
+    switch (formula.tag) {
+      case "eq": visitTerm(formula.left); visitTerm(formula.right); return;
+      case "pred": formula.args.forEach(visitTerm); return;
+      case "bottom": case "forall": case "exists": return;
+      default: visit(formula.left); visit(formula.right);
+    }
+  };
+  visit(current.goal);
+  if (!found) return undefined;
+  const conditional = found;
+  const [set, element] = (conditional.args[0] as Term & { tag: "app" }).args as [Term, Term];
+  const [yesTerm, noTerm] = [conditional.args[1]!, conditional.args[2]!];
+  const lessEqual = resolveOptional("LessEqual", scope, candidate => kernel.predicates.get(candidate) === 2);
+  const less = resolveOptional("Less", scope, candidate => kernel.predicates.get(candidate) === 2);
+  const natural = resolveOptional("Nat", scope, candidate => kernel.predicates.get(candidate) === 1);
+  const facts = [...current.locals.values()].map(item => item.proof);
+  const isNatural = (term: Term): boolean => natural !== undefined &&
+    proveRefinement(kernel, term, natural, [], current.assumptions, facts, visibility) !== undefined;
+  let condition: Formula, kind: string, lawArguments: Term[];
+  if (set.tag === "app" && set.fn === "succ" && lessEqual) {
+    condition = pred(lessEqual, element, set.args[0]!); kind = "le"; lawArguments = [element, set.args[0]!];
+  } else if (set.tag === "app" && set.fn === singleton) {
+    condition = eq(element, set.args[0]!); kind = "eq"; lawArguments = [element, set.args[0]!];
+  } else if (less && isNatural(element) && isNatural(set)) {
+    condition = pred(less, element, set); kind = "lt"; lawArguments = [element, set];
+  } else {
+    condition = pred("in", element, set); kind = "mem"; lawArguments = [set, element];
+  }
+  const law = (name: string): string => {
+    const resolved = resolveOptional(name, scope, candidate => kernel.theorems.has(candidate));
+    if (!resolved) throw new SurfaceError(line, `split on if … then … else … needs ${name}: import Grace.Cumulus.List.IfThenElse`);
+    return resolved;
+  };
+  // The law instance with its premise the case assumption and its guards
+  // proved by typing.
+  const instance = (name: string, premise: Formula): Proof => {
+    const context = [...current.assumptions, premise];
+    let proof: Proof = at(theorem(law(name)), ...lawArguments);
+    for (let step = 0; step < 6; step += 1) {
+      const formula = kernel.checkProof(proof, context);
+      if (formula.tag !== "imp") break;
+      if (formulaEquals(formula.left, premise)) { proof = impElim(proof, assume(premise)); continue; }
+      const guard = formula.left;
+      const evidence = guard.tag === "pred" && guard.args.length > 0
+        ? proveRefinement(kernel, guard.args.at(-1)!, guard.pred, guard.args.slice(0, -1), context, facts, visibility) : undefined;
+      if (!evidence) throw new SurfaceError(line, `split could not establish ${formatFormula(guard)} for the condition ${formatFormula(condition)}`);
+      proof = impElim(proof, evidence);
+    }
+    return proof;
+  };
+  const variable = freshSurfaceVariable("__branch", new Set([...freeFormulaVariables(current.goal)]));
+  const motive = replaceTermInFormula(current.goal, conditional, v(variable));
+  const side = (truth: boolean): { goal: Formula; lift: (proof: Proof) => Proof } => {
+    const premise = truth ? condition : not(condition);
+    const value = truth ? yesTerm : noTerm;
+    const testValue = instance(`ifThenElse.${kind}_${truth ? "true" : "false"}`, premise);
+    const reduce = at(theorem(law(truth ? "ifThenElse.then" : "ifThenElse.else")), yesTerm, noTerm);
+    const equality = trans(congr(choice, testValue, refl(yesTerm), refl(noTerm)), reduce);
+    const goal = replaceTermInFormula(current.goal, conditional, value);
+    return { goal, lift: proof => eqElim(equality, variable, motive, proof, true) };
+  };
+  return { condition, yes: side(true), no: side(false) };
+}
+
+/** A formula with every occurrence of a term replaced. */
+function replaceTermInFormula(formula: Formula, source: Term, target: Term): Formula {
+  const term = (item: Term): Term => termEquals(item, source) ? target : item.tag === "app" ? app(item.fn, ...item.args.map(term)) : item;
+  switch (formula.tag) {
+    case "bottom": return formula;
+    case "eq": return eq(term(formula.left), term(formula.right));
+    case "pred": return pred(formula.pred, ...formula.args.map(term));
+    case "forall": case "exists":
+      return freeTermVariables(source).has(formula.variable) ? formula : { ...formula, body: replaceTermInFormula(formula.body, source, target) };
+    default: return { ...formula, left: replaceTermInFormula(formula.left, source, target), right: replaceTermInFormula(formula.right, source, target) };
+  }
+}
+
+/** The index of the parenthesis that closes the one opening the text, or -1. */
+function matchingParenthesis(text: string): number {
+  let depth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] === "(") depth += 1;
+    else if (text[index] === ")") { depth -= 1; if (depth === 0) return index; }
+  }
+  return -1;
+}
+
+/**
+ * `if c then a else b` as a term, whole or in parentheses: the Boolean
+ * choice on the membership test that c is. x ≤ y is x ∈ succ(y), x < y is
+ * x ∈ y, x = y is x ∈ {y}, and x ∈ S is itself; ¬c swaps the branches, and
+ * c ∧ d and c ∨ d nest. split proves a goal with such a term by cases on c.
+ */
+function conditionalTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>, line: number, scope: SurfaceScope): Term | undefined {
+  let source = text.trim();
+  while (source.startsWith("(") && source.endsWith(")") && matchingParenthesis(source) === source.length - 1) source = source.slice(1, -1).trim();
+  if (!/^if\s/u.test(source)) return undefined;
+  const thenAt = findTopLevelWord(source, "then");
+  const elseAt = thenAt < 0 ? -1 : findTopLevelWord(source.slice(thenAt + 4), "else");
+  if (thenAt < 0 || elseAt < 0) throw new SurfaceError(line, "a conditional term is written if c then a else b");
+  const condition = parseFormula(source.slice(2, thenAt).trim(), kernel, variables, line, scope);
+  const yes = parseTerm(source.slice(thenAt + 4, thenAt + 4 + elseAt), kernel, variables, line, scope);
+  const no = parseTerm(source.slice(thenAt + 4 + elseAt + 4), kernel, variables, line, scope);
+  const fn = (name: string, arity: number): string | undefined =>
+    resolveOptional(name, scope, candidate => kernel.functions.get(candidate) === arity);
+  const choice = fn("boolChoice", 3), test = fn("memberTest", 2), singleton = fn("singleton", 1) ?? fn("Set.singleton", 1);
+  if (!choice || !test) throw new SurfaceError(line, "if … then … else … needs its laws: import Grace.Cumulus.List.IfThenElse");
+  const lessEqual = resolveOptional("LessEqual", scope, candidate => kernel.predicates.get(candidate) === 2);
+  const less = resolveOptional("Less", scope, candidate => kernel.predicates.get(candidate) === 2);
+  const build = (formula: Formula, a: Term, b: Term): Term => {
+    if (formula.tag === "imp" && formula.right.tag === "bottom") return build(formula.left, b, a);
+    if (formula.tag === "and") return build(formula.left, build(formula.right, a, b), b);
+    if (formula.tag === "or") return build(formula.left, a, build(formula.right, a, b));
+    if (formula.tag === "pred" && formula.pred === "in" && formula.args.length === 2) return app(choice, app(test, formula.args[1]!, formula.args[0]!), a, b);
+    if (formula.tag === "pred" && formula.pred === lessEqual) return app(choice, app(test, app("succ", formula.args[1]!), formula.args[0]!), a, b);
+    if (formula.tag === "pred" && formula.pred === less) return app(choice, app(test, formula.args[1]!, formula.args[0]!), a, b);
+    if (formula.tag === "eq" && singleton) return app(choice, app(test, app(singleton, formula.right), formula.left), a, b);
+    throw new SurfaceError(line, `the condition of if … then … else … is a comparison of naturals, an equation, or a membership, or a combination of these by ¬, ∧, and ∨; ${formatFormula(formula)} is none`);
+  };
+  return build(condition, yes, no);
+}
+
 function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>, line: number, scope: SurfaceScope): Term {
+  const conditional = conditionalTerm(text, kernel, variables, line, scope);
+  if (conditional) return conditional;
   // The index of a big operator is a natural number in its body: its sort
   // and the fact Nat(k) are in scope while the body is read.
   const boundTypes = new Map(scope.binderTypes ?? []);

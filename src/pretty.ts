@@ -467,6 +467,23 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
       if (op) return wrap(`${infixOperand(term.args[1]!, shape, "left", options)} ${op} ${infixOperand(right, shape, "right", options)}`);
     }
   }
+  // if c then a else b, written as it was: the Boolean choice on the
+  // membership test its condition is. A reparsable rendering keeps the
+  // applied form, since the term grammar reads if only at the top of a term.
+  const lastName = (name: string): string => name.slice(name.lastIndexOf(".") + 1);
+  if (!options?.reparse && term.tag === "app" && lastName(term.fn) === "boolChoice" && term.args.length === 3) {
+    const test = term.args[0]!;
+    if (test.tag === "app" && lastName(test.fn) === "memberTest" && test.args.length === 2) {
+      const [set, element] = test.args as [Term, Term];
+      const shown = (item: Term): string => formatTerm(item, options);
+      const condition = set.tag === "app" && set.fn === "succ" && set.args.length === 1
+        ? `${shown(element)} ≤ ${shown(set.args[0]!)}`
+        : set.tag === "app" && lastName(set.fn) === "singleton" && set.args.length === 1
+          ? `${shown(element)} = ${shown(set.args[0]!)}`
+          : `${shown(element)} ∈ ${shown(set)}`;
+      return `(if ${condition} then ${shown(term.args[1]!)} else ${shown(term.args[2]!)})`;
+    }
+  }
   // Recover named constructed carriers before printing their internal arguments.
   // Keep atomic carrier names, and do not choose between competing aliases.
   if (term.tag === "app" && term.args.length > 0 && options?.rings?.length) {
