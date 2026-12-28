@@ -357,6 +357,10 @@ The checker's message is quoted for each so it can be matched.
   the bullet. Both point at the branch where the proof went wrong, so when
   a lemma gains or loses a premise, look at the bullet the message names
   rather than at a later goal.
+- **`obtain` keeps its source; `rcases` removes it.** Write
+  `obtain ⟨a, b⟩ := h` and use `h` afterwards as well; no `have copy := h`
+  is needed first. After `rcases h with ⟨a, b⟩`, a use of `h` fails with
+  "unknown proof h: line N (rcases …) took it apart into a, b".
 - **A contradiction branch starts with `exfalso`.** "proof establishes ⊥,
   but the goal is ∃ ..." means the goal was never changed to `⊥`.
 - **A near miss names where it misses.** When the established formula and

@@ -171,6 +171,13 @@ existential elimination separately. Destructuring follows transparent
 predicates, so there is no need to `unfold P at h` before
 `rcases h with ⟨…⟩`.
 
+The two differ in what they leave behind. `obtain ⟨…⟩ := h` keeps `h`
+beside its parts, so there is no need to copy a fact before taking it
+apart. `rcases h with ⟨…⟩` removes `h`, which frees the name for a later
+`intro h`; a later use of `h` is reported as `unknown proof h: line 7
+(rcases h with ⟨hp, hq⟩) took it apart into hp, hq`, with the advice to
+use the parts or to write `obtain` instead.
+
 An `rfl` entry in an `rcases` or `obtain` pattern is equality elimination. If
 packed data exposes `y = t` (or `t = y`), the pattern substitutes away the
 discovered variable and rewrites the goal and local facts, so representation

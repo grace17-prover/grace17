@@ -592,7 +592,7 @@ nested disjunction elimination discharges all three branch hypotheses
 
 ### `obtain ⟨x, hx, y, hy⟩ := fact`
 
-**Name all the witnesses and facts inside a packed result.** This is the expression form of recursive rcases. It opens alternating existentials and conjunctions from left to right and each ∃E freshness condition is checked. Alternatives nest inside a component as in rcases: obtain ⟨inA, same | path⟩ := reached opens one branch per alternative.
+**Name all the witnesses and facts inside a packed result.** This is the expression form of recursive rcases, and it keeps the fact beside its parts, so a fact needs no copy before obtain takes it apart; rcases h removes h, freeing the name, and a later use of h is reported with the line that took it apart. It opens alternating existentials and conjunctions from left to right and each ∃E freshness condition is checked. Alternatives nest inside a component as in rcases: obtain ⟨inA, same | path⟩ := reached opens one branch per alternative.
 
 The pattern grammar is the same as for `rcases`: flat right-associated entries, nested brackets, `_`, `rfl`, and alternatives inside a component. An outer witness remains in scope in nested proofs, so `obtain` rejects reusing its name there.
 
