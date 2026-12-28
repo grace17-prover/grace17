@@ -84,7 +84,7 @@ proof
 `), /unknown variable or constant R/);
 });
 test("ring notation neither provides membership nor ring laws", () => {
-  assert.throws(() => load(header.replace(/hypothesis source[^\n]*\n/, "") + body), /linear arithmetic requires Less|unknown proof Grace\.Cumulus\.Nat\.Order\.Less\.gap/);
+  assert.throws(() => load(header.replace(/hypothesis source[^\n]*\n/, "") + body), /ring found no commutative ring with the operations add, mul/);
 });
 test("completed and cached goal histories retain ring notation", () => {
   const files = [{ name: "Scoped.g17", source: header + body }];

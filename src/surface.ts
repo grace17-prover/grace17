@@ -2546,6 +2546,10 @@ function elaborateStructure(
       });
     }
   });
+  theorems.push(...inheritedParentInstances(kernel, scope, name, parameterNames, parents.map((parent, index) => ({
+    predicate: parent.predicate, structure: parent.structure, function: parentFunctions[index]!,
+    fields: parent.structure.projections.map((_, position) => substituteManyTerm(parent.args[position]!, projected)),
+  })), new Set(theorems.map(item => item.name))));
   for (const item of theorems) {
     try { kernel.addTheorem(item.name, item.statement, item.proof); }
     catch (error) { throw new SurfaceError(header.number, `structure ${shortName(name)}: ${error instanceof Error ? error.message : String(error)}`); }
@@ -2631,6 +2635,149 @@ function inheritParentNotations(
       registerNotationGuards(kernel, [inherited]);
     }
   });
+}
+
+/**
+ * The instances of a parent that apply to the child, restated at the
+ * child's own fields: `CommRing.parts`, `CommRing(R) → IsCommRing(R.carrier,
+ * R.add, …)`, becomes `OrderedRing.ring.parts`, `OrderedRing(self) →
+ * IsCommRing(self.carrier, self.add, …)`, so `ring`, `linarith`, and `with *`
+ * find under the child what they find under the parent. An instance whose
+ * one premise is the parent predicate, or a predicate it reaches through
+ * one-variable instances such as `CommRing.to_ring`, is inherited when its
+ * conclusion mentions the parent value only through projections. Each is a
+ * kernel proof: the parent instance at the parent value, then the generated
+ * equations that send each parent projection to the child's field. Nothing
+ * is searched at proof time; the child simply carries these instances.
+ */
+function inheritedParentInstances(
+  kernel: Kernel, scope: SurfaceScope, name: string, parameterNames: readonly string[],
+  parents: readonly { readonly predicate: string; readonly structure: SurfaceStructureRecord; readonly function: string; readonly fields: readonly Term[] }[],
+  taken: ReadonlySet<string>,
+): { name: string; statement: Formula; proof: Proof; parameters: Binder[]; requirementCount: number; instance: true }[] {
+  const self = "self";
+  const hypothesis = pred(name, v(self), ...parameterNames.map(v));
+  const instances = [...visibleInstanceNames(kernel, scope)];
+  // An instance `∀ R, ∀ x…, A₁ → … → Aₙ → C` with one premise Q(R) on its
+  // first variable alone: the variables after it, the premises, which one
+  // is Q(R), and C. `Ring.add_mem` is `∀ R, ∀ x y ∈ R.carrier, Ring(R) →
+  // R.add(x, y) ∈ R.carrier`.
+  const shapes = new Map<string, { variable: string; rest: readonly string[]; premise: string; position: number;
+    antecedents: readonly Formula[]; conclusion: Formula }>();
+  for (const instance of instances) {
+    let statement = kernel.theorems.get(instance);
+    if (!statement || statement.tag !== "forall") continue;
+    const variable = statement.variable;
+    const rest: string[] = [];
+    statement = statement.body;
+    while (statement.tag === "forall") { rest.push(statement.variable); statement = statement.body; }
+    if (rest.includes(self) || rest.some(item => parameterNames.includes(item))) continue;
+    const antecedents: Formula[] = [];
+    while (statement.tag === "imp") { antecedents.push(statement.left); statement = statement.right; }
+    const position = antecedents.findIndex(item => item.tag === "pred" && item.args.length === 1 && termEquals(item.args[0]!, v(variable)));
+    if (position < 0) continue;
+    shapes.set(instance, { variable, rest, premise: (antecedents[position] as { pred: string }).pred, position, antecedents, conclusion: statement });
+  }
+  const result: ReturnType<typeof inheritedParentInstances> = [];
+  const names = new Set(taken);
+  const statements: Formula[] = [];
+  parents.forEach(parent => {
+    const value = app(parent.function, v(self));
+    // The predicates the parent fact reaches at the parent value, each with
+    // its proof from the child hypothesis, by one-variable instances.
+    const reached = new Map<string, Proof>([[parent.predicate, impElim(
+      at(theorem(`${parent.function}.${snakeCaseName(shortName(parent.predicate))}`), v(self), ...parameterNames.map(v)),
+      assume(hypothesis))]]);
+    const queue = [parent.predicate];
+    while (queue.length && reached.size < 16) {
+      const current = queue.shift()!;
+      for (const [instance, shape] of shapes) {
+        const conclusion = shape.conclusion;
+        if (shape.premise !== current || shape.rest.length || shape.antecedents.length !== 1 || conclusion.tag !== "pred" || conclusion.args.length !== 1 ||
+            !termEquals(conclusion.args[0]!, v(shape.variable)) || reached.has(conclusion.pred)) continue;
+        reached.set(conclusion.pred, impElim(at(theorem(instance), value), reached.get(current)!));
+        queue.push(conclusion.pred);
+      }
+    }
+    for (const [instance, shape] of shapes) {
+      const premise = reached.get(shape.premise);
+      if (!premise) continue;
+      // The other premises stay premises; the structure premise is
+      // discharged from the child hypothesis.
+      const antecedents = shape.antecedents.map(item => substituteFormula(item, shape.variable, value));
+      const applied = antecedents.reduce<Proof>((proof, item, index) =>
+        impElim(proof, index === shape.position ? premise : assume(item)), at(theorem(instance), value, ...shape.rest.map(v)));
+      const others = antecedents.filter((_, index) => index !== shape.position);
+      let conclusion = others.reduceRight<Formula>((body, item) => imp(item, body), substituteFormula(shape.conclusion, shape.variable, value));
+      let proof = others.reduceRight<Proof>((body, item) => impIntro(item, body), applied);
+      parent.structure.projections.forEach((projection, position) => {
+        const source = app(projection, value);
+        const target = parent.fields[position]!;
+        const hole = freshSurfaceVariable("_field", new Set([...freeFormulaVariables(conclusion), ...boundFormulaVariables(conclusion), self, ...parameterNames]));
+        const motive = replaceFormulaSubterm(conclusion, source, v(hole));
+        if (formulaEquals(motive, conclusion)) return;
+        proof = eqElim(at(theorem(`${parent.function}.${parent.structure.fields[position]}`), v(self)), hole, motive, proof);
+        conclusion = substituteFormula(motive, hole, target);
+      });
+      if (formulaMentionsFunction(conclusion, parent.function)) continue;
+      if (statements.some(item => formulaEquals(item, conclusion))) continue;
+      statements.push(conclusion);
+      // Named after the instance's owner and its own name, so the name does
+      // not depend on the order instances were declared: CommRing.parts
+      // gives OrderedRing.ring.comm_ring_parts.
+      // An instance generated for a parent, such as the inherited
+      // OrderedRing.ring.ring_add_mem, already carries its owner in its last
+      // segment, and its owner, OrderedRing.ring, is a parent function; it
+      // keeps that segment: OrderedField.oring.ring_add_mem.
+      const segments = instance.split(".");
+      const owner = segments.slice(0, -1).join(".");
+      const generated = kernel.definitions.has(owner) && kernel.definitions.get(owner)!.kind !== "predicate" && segments.length > 2 &&
+        kernel.predicates.has(segments.slice(0, -2).join("."));
+      const local = `${parent.function}.${generated ? segments.at(-1) : `${snakeCaseName(segments.at(-2) ?? "")}_${segments.at(-1)}`}`;
+      if (names.has(local) || kernel.theorems.has(local)) continue;
+      names.add(local);
+      result.push({
+        name: local,
+        statement: foralls([self, ...parameterNames, ...shape.rest], imp(hypothesis, conclusion)),
+        proof: [self, ...parameterNames, ...shape.rest].reduceRight<Proof>((inner, variable) => forallIntro(variable, inner), impIntro(hypothesis, proof)),
+        parameters: [self, ...parameterNames, ...shape.rest].map(name => ({ name, type: "Set" })),
+        requirementCount: shape.antecedents.length, instance: true,
+      });
+    }
+  });
+  return result;
+}
+
+/** The operation graphs a formula applies with `call2`, such as `R.add` in `call2(R.add, x, y)`. */
+function goalOperationGraphs(formula: Formula): Term[] {
+  const found: Term[] = [];
+  const visit = (term: Term): void => {
+    if (term.tag !== "app") return;
+    if (term.fn.endsWith(".Algebra.call2") && term.args[0] && !found.some(item => termEquals(item, term.args[0]!))) found.push(term.args[0]);
+    term.args.forEach(visit);
+  };
+  const walk = (current: Formula): void => {
+    switch (current.tag) {
+      case "bottom": return;
+      case "eq": visit(current.left); visit(current.right); return;
+      case "pred": current.args.forEach(visit); return;
+      case "imp": case "and": case "or": case "iff": walk(current.left); walk(current.right); return;
+      case "forall": case "exists": walk(current.body); return;
+    }
+  };
+  walk(formula);
+  return found;
+}
+
+function formulaMentionsFunction(formula: Formula, fn: string): boolean {
+  const inTerm = (term: Term): boolean => term.tag === "app" && (term.fn === fn || term.args.some(inTerm));
+  switch (formula.tag) {
+    case "bottom": return false;
+    case "eq": return inTerm(formula.left) || inTerm(formula.right);
+    case "pred": return formula.args.some(inTerm);
+    case "imp": case "and": case "or": case "iff": return formulaMentionsFunction(formula.left, fn) || formulaMentionsFunction(formula.right, fn);
+    case "forall": case "exists": return formulaMentionsFunction(formula.body, fn);
+  }
 }
 
 /** The variables a formula binds anywhere. */
@@ -9404,8 +9551,21 @@ function elaborateTacticTheorem(
         continue;
       }
       if (current.goal.tag !== "eq") throw new SurfaceError(line.number, "ring requires an equality goal");
-      const goalLeft = normalizeNaturalSemiring(kernel, current.goal.left, line.number, scope, current.assumptions, polynomialRefinements);
-      const goalRight = normalizeNaturalSemiring(kernel, current.goal.right, line.number, scope, current.assumptions, polynomialRefinements);
+      // No commutative ring has the goal's operations, so ring falls back to
+      // natural arithmetic. When the goal is written with structure
+      // operations, a failure there is about the missing ring, not about the
+      // natural-number lemmas the fallback would use.
+      const structureOperations = [...new Set(goalOperationGraphs(current.goal).map(term => formatTerm(term)))];
+      let goalLeft: { term: Term; proof: Proof };
+      let goalRight: { term: Term; proof: Proof };
+      try {
+        goalLeft = normalizeNaturalSemiring(kernel, current.goal.left, line.number, scope, current.assumptions, polynomialRefinements);
+        goalRight = normalizeNaturalSemiring(kernel, current.goal.right, line.number, scope, current.assumptions, polynomialRefinements);
+      } catch (error) {
+        if (!structureOperations.length || !(error instanceof SurfaceError)) throw error;
+        throw new SurfaceError(line.number, `ring found no commutative ring with the operations ${structureOperations.slice(0, 3).join(", ")}; ` +
+          "add a hypothesis such as CommRing(R), or one of a structure that extends it, so that an instance supplies IsCommRing for them");
+      }
       if (termEquals(goalLeft.term, goalRight.term)) {
         close(line, calc(goalLeft.proof, symm(goalRight.proof)));
         continue;
