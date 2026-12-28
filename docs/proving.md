@@ -276,7 +276,7 @@ wrong, with the goal in question, instead of several lines later on an
 unrelated goal. Two messages report the mistakes it catches. The first is a
 step written after its branch's goal is already closed:
 
-```g17
+```g17 fragment
 theorem closed_branch (a b : Set)
   requires same : a = b
   shows a = b ∧ b = a
@@ -302,7 +302,7 @@ The steps meant for `b = a` belong to a second bullet, `. symm` with
 its goal still open, often because the step that finishes it is written
 one level too far out:
 
-```g17
+```g17 fragment
 theorem open_branch (a b : Set)
   requires same : a = b
   shows a = b ∧ b = a
