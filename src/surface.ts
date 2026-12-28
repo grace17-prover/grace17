@@ -12998,7 +12998,8 @@ function bridgeDefinition(
  * r))` beside `A`; a projection of a named value whose field equation the
  * library has, `Order.points(powersetLattice(X))` beside `𝒫(X)`; or a
  * binary operation applied through `call2` beside the same graph applied to
- * the pair. Both sides are rewritten to the field and the bare application,
+ * the pair; or a definition that only chains fields, `algebraCarrier(A)`
+ * beside `Ring.carrier(Algebra.ring(A))`. Both sides are rewritten to the field and the bare application,
  * the fact forward and the goal backward, and meet when they agree; every
  * step is an equation the kernel checks.
  */
@@ -13014,6 +13015,24 @@ function bridgeProjections(
     structure.projections.forEach((projection, index) =>
       fields.set(projection, { constructor: structure.constructor, field: structure.fields[index]! }));
   }
+  // A definition whose body only reaches through fields, such as
+  // algebraCarrier(A) := Ring.carrier(Algebra.ring(A)), is read through.
+  const chains = new Map<string, boolean>();
+  const projectionChain = (name: string): boolean => {
+    const known = chains.get(name);
+    if (known !== undefined) return known;
+    let equation = fields.has(name) ? undefined : kernel.definitions.get(name)?.properties.get("equation");
+    while (equation?.tag === "forall") equation = equation.body;
+    let body = equation?.tag === "eq" && equation.left.tag === "app" && equation.left.fn === name ? equation.right : undefined;
+    let result = body?.tag === "app";
+    while (result && body?.tag === "app") {
+      result = body.args.length === 1 && fields.has(body.fn);
+      body = body.args[0];
+    }
+    result = result && body?.tag === "var";
+    chains.set(name, result);
+    return result;
+  };
   const rulesFor = (formulas: readonly Formula[]): Proof[] => {
     const rules = new Map<string, Proof>();
     const visit = (term: Term): void => {
@@ -13023,6 +13042,7 @@ function bridgeProjections(
         rules.set(term.fn, definition(term.fn, "equation"));
         return;
       }
+      if (!rules.has(term.fn) && projectionChain(term.fn)) { rules.set(term.fn, definition(term.fn, "equation")); return; }
       const field = term.args.length === 1 ? fields.get(term.fn) : undefined;
       const inner = term.args[0];
       if (!field || inner?.tag !== "app") return;
