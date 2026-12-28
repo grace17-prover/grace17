@@ -18525,7 +18525,13 @@ function visibleInfixNotationGroups(
     const aligned = unique.every(item => item.precedence === unique[0]!.precedence &&
       item.associativity === unique[0]!.associativity && item.kind === unique[0]!.kind &&
       item.reversed === unique[0]!.reversed);
-    const overload = unique.length > 1 && aligned && (rivals.length <= 1 || (rivals.every(overloadable) &&
+    // One plain declaration may stand beside forms a hypothesis supplies,
+    // as the composite g ∘ f of functions stands beside the composition of
+    // a category: the hypothesis forms apply where their hypothesis is in
+    // scope, and the plain one elsewhere.
+    const plain = rivals.filter(item => !overloadable(item));
+    const besideHypotheses = plain.length === 1 && rivals.filter(overloadable).every(item => item.hypothesis !== undefined);
+    const overload = unique.length > 1 && aligned && (rivals.length <= 1 || ((rivals.every(overloadable) || besideHypotheses) &&
       new Set(typedUnique.map(notationTypeKey)).size === typedUnique.length));
     if (unique.length > 1 && !overload) {
       throw new SurfaceError(line, `ambiguous notation ${token}; visible declarations target ${unique.map(item => item.target).join(", ")}`);
