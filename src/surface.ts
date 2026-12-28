@@ -5527,7 +5527,7 @@ function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], scope: S
     !line.text.startsWith("ext ") &&
     !line.text.startsWith("simp") && !line.text.startsWith("ring") && !line.text.startsWith("linear_combination ") && !line.text.startsWith("rewrite ") && !line.text.startsWith("rw ") && !line.text.startsWith("rwa ") &&
     !line.text.startsWith("cases ") && !line.text.startsWith("rcases ") && !line.text.startsWith("clear ") &&
-    !line.text.startsWith("rename ") && !line.text.startsWith("revert ") && !line.text.startsWith("symm at ") && !line.text.startsWith("set ") &&
+    !line.text.startsWith("rename ") && !line.text.startsWith("revert ") && !line.text.startsWith("symm at ") && !line.text.startsWith("set ") && !line.text.startsWith("change ") &&
     !/^(?:cc|congruence)\s*\[/u.test(line.text) &&
     !["left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "reflexivity", "rfl", "symm", "compute", "decide", "ring", "arith", "linarith", "tauto", "cc", "congruence", "sorry"].includes(line.text) &&
     !isUserTacticInvocation(kernel, line.text, scope));
@@ -6438,14 +6438,14 @@ const CONTINUATION_OPERATORS =
  */
 const CONTINUATION_OPERATOR_START = new RegExp(`^(?:${CONTINUATION_OPERATORS})[\\p{S}\\p{P}\\p{Lm}\\p{M}]*\\s`, "u");
 /** Steps whose argument may run on, since nothing indented beneath them is a block of theirs. */
-const BLOCKLESS_STEP = /^(?:exact|apply|witness|use|refine|specialize|obtain|rewrite|rw|rwa|unfold|intro|intros|symm|settle)\b/u;
+const BLOCKLESS_STEP = /^(?:exact|apply|witness|use|refine|specialize|obtain|rewrite|rw|rwa|unfold|intro|intros|symm|settle|change)\b/u;
 /** A line that begins a step of its own, never a continuation. */
 const STEP_KEYWORD_START = new RegExp("^(?:" + [
   "exact", "apply", "witness", "use", "refine", "show", "specialize", "obtain", "rewrite", "rw", "rwa", "unfold", "intro",
   "intros", "symm", "settle", "have", "calc", "simp", "simpa", "ring", "ring_nf", "linarith", "arith", "tauto", "cc",
   "congruence", "left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "by_cases",
   "reflexivity", "rfl", "compute", "decide", "sorry", "cases", "rcases", "clear", "rename", "revert", "set", "induction", "ext",
-  "linear_combination", "typecheck", "synthesize", "exact\\?", "apply\\?", "rw\\?",
+  "linear_combination", "change", "typecheck", "synthesize", "exact\\?", "apply\\?", "rw\\?",
 ].join("|") + ")(?:\\s|$)", "u");
 
 /** `have h : P` and `have h : P by` own the indented block beneath them. */
@@ -9093,6 +9093,35 @@ function elaborateTacticTheorem(
         : openedGuardFacts(kernel, current.assumptions, current.locals.values(), visibility).find(item => formulaEquals(item.formula, current.goal));
       if (!local && !formula && !opened) throw new SurfaceError(line.number, `no assumption proves ${formatFormula(current.goal)}`);
       close(line, local?.proof ?? opened?.proof ?? assume(formula!));
+      continue;
+    }
+    // `change P` replaces the goal by P, and `change P at h` restates the
+    // fact h as P, when the two differ only through definitions and the
+    // fields of structures: the bridges `exact` uses, checked once here.
+    const change = /^change\s+(.+?)(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_]*))?$/u.exec(command);
+    if (change) {
+      const stated = parseFormula(change[1]!, kernel, variables, line.number, scope);
+      const name = change[2];
+      if (name) {
+        const local = current.locals.get(name);
+        if (!local) throw new SurfaceError(line.number, `unknown local proof ${name}`);
+        const proof = formulaEquals(local.formula, stated) ? local.proof
+          : bridgeDefinition(kernel, scope, line.number, local.proof, local.formula, stated, current.assumptions, current.locals);
+        if (!proof) {
+          throw new SurfaceError(line.number, `change cannot restate ${name} : ${formatFormula(local.formula)} as ${formatFormula(stated)}; ` +
+            "the two must differ only through definitions and the fields of structures");
+        }
+        current.locals.set(name, { proof, formula: stated });
+        continue;
+      }
+      const hypothesis = [...current.assumptions, stated];
+      const lifted = formulaEquals(stated, current.goal) ? assume(stated)
+        : bridgeDefinition(kernel, scope, line.number, assume(stated), stated, current.goal, hypothesis, current.locals);
+      if (!lifted) {
+        throw new SurfaceError(line.number, `change cannot replace the goal ${formatFormula(current.goal)} by ${formatFormula(stated)}; ` +
+          "the two must differ only through definitions and the fields of structures");
+      }
+      replaceWith(line, [{ goal: stated }], ([proof]) => impElim(impIntro(stated, lifted), proof!));
       continue;
     }
     const symmAt = /^symm at ([\p{L}_][\p{L}\p{M}\p{N}_]*)$/u.exec(command);
@@ -12960,7 +12989,107 @@ function bridgeDefinition(
   if (openedActual) return openedActual.forward(proof);
   const openedWanted = opened(wanted, actual);
   if (openedWanted) return openedWanted.backward(proof);
-  return undefined;
+  return bridgeProjections(kernel, proof, actual, wanted, assumptions);
+}
+
+/**
+ * A fact and a goal that differ only in how a structure's fields are
+ * reached: a projection of a constructed value, `Order.points(Order.mk(A,
+ * r))` beside `A`; a projection of a named value whose field equation the
+ * library has, `Order.points(powersetLattice(X))` beside `𝒫(X)`; or a
+ * binary operation applied through `call2` beside the same graph applied to
+ * the pair; or a definition that only chains fields, `algebraCarrier(A)`
+ * beside `Ring.carrier(Algebra.ring(A))`. Both sides are rewritten to the field and the bare application,
+ * the fact forward and the goal backward, and meet when they agree; every
+ * step is an equation the kernel checks.
+ */
+function bridgeProjections(
+  kernel: Kernel, proof: Proof, actual: Formula, wanted: Formula, assumptions: readonly Formula[],
+): Proof | undefined {
+  const environment = surfaceEnvironments.get(kernel);
+  if (!environment) return undefined;
+  const fields = new Map<string, { readonly constructor: string; readonly field: string }>();
+  for (const record of environment.datatypes.values()) {
+    const structure = record.structure;
+    if (!structure) continue;
+    structure.projections.forEach((projection, index) =>
+      fields.set(projection, { constructor: structure.constructor, field: structure.fields[index]! }));
+  }
+  // A definition whose body only reaches through fields, such as
+  // algebraCarrier(A) := Ring.carrier(Algebra.ring(A)), is read through.
+  const chains = new Map<string, boolean>();
+  const projectionChain = (name: string): boolean => {
+    const known = chains.get(name);
+    if (known !== undefined) return known;
+    let equation = fields.has(name) ? undefined : kernel.definitions.get(name)?.properties.get("equation");
+    while (equation?.tag === "forall") equation = equation.body;
+    let body = equation?.tag === "eq" && equation.left.tag === "app" && equation.left.fn === name ? equation.right : undefined;
+    let result = body?.tag === "app";
+    while (result && body?.tag === "app") {
+      result = body.args.length === 1 && fields.has(body.fn);
+      body = body.args[0];
+    }
+    result = result && body?.tag === "var";
+    chains.set(name, result);
+    return result;
+  };
+  const rulesFor = (formulas: readonly Formula[]): Proof[] => {
+    const rules = new Map<string, Proof>();
+    const visit = (term: Term): void => {
+      if (term.tag !== "app") return;
+      term.args.forEach(visit);
+      if (term.args.length === 3 && shortName(term.fn) === "call2" && kernel.definitions.get(term.fn)?.properties.has("equation")) {
+        rules.set(term.fn, definition(term.fn, "equation"));
+        return;
+      }
+      if (!rules.has(term.fn) && projectionChain(term.fn)) { rules.set(term.fn, definition(term.fn, "equation")); return; }
+      const field = term.args.length === 1 ? fields.get(term.fn) : undefined;
+      const inner = term.args[0];
+      if (!field || inner?.tag !== "app") return;
+      if (inner.fn === field.constructor) { rules.set(`${term.fn}`, definition(term.fn, "equation.0")); return; }
+      const name = `${inner.fn}.${field.field}`;
+      let statement = kernel.theorems.get(name);
+      if (!statement) return;
+      while (statement.tag === "forall") statement = statement.body;
+      if (statement.tag === "eq" && statement.left.tag === "app" && statement.left.fn === term.fn &&
+          statement.left.args[0]?.tag === "app" && statement.left.args[0].fn === inner.fn) rules.set(name, theorem(name));
+    };
+    const walk = (formula: Formula): void => {
+      switch (formula.tag) {
+        case "bottom": return;
+        case "eq": visit(formula.left); visit(formula.right); return;
+        case "pred": formula.args.forEach(visit); return;
+        case "forall": case "exists": walk(formula.body); return;
+        default: walk(formula.left); walk(formula.right);
+      }
+    };
+    formulas.forEach(walk);
+    return [...rules.values()];
+  };
+  if (!rulesFor([actual, wanted]).length) return undefined;
+  let fact = { formula: actual, proof };
+  let goal = { formula: wanted, lift: (item: Proof): Proof => item };
+  for (let step = 0; step < 64 && !formulaEquals(fact.formula, goal.formula); step += 1) {
+    let changed = false;
+    for (const rule of rulesFor([fact.formula])) {
+      try {
+        const rewritten = rewriteFact(kernel, fact.proof, rule, assumptions, [], false, true);
+        if (formulaEquals(rewritten.formula, fact.formula)) continue;
+        fact = rewritten; changed = true;
+      } catch {}
+    }
+    for (const rule of rulesFor([goal.formula])) {
+      try {
+        const rewritten = rewriteGoal(kernel, goal.formula, rule, assumptions, [], false, true);
+        if (formulaEquals(rewritten.goal, goal.formula)) continue;
+        const previous = goal.lift;
+        goal = { formula: rewritten.goal, lift: item => previous(rewritten.lift(item)) };
+        changed = true;
+      } catch {}
+    }
+    if (!changed) break;
+  }
+  return formulaEquals(fact.formula, goal.formula) ? goal.lift(fact.proof) : undefined;
 }
 
 /**
