@@ -417,6 +417,72 @@ proof
     "∀ carrier, ∀ point, ∀ extra, Settled(Pointed.mk(carrier, point)) → Rich(Rich.mk(carrier, point, extra))");
 });
 
+test("a parent's instances pass to the child at its own fields, so ring and typecheck work under it", () => {
+  const result = check(`module Structures
+import Grace.Cumulus.Algebra.Ring
+import Grace.Cumulus.Lattice.Order
+
+structure OrderedRing extends
+    CommRing as ring,
+    Order as order (points := carrier)
+
+structure OrderedField extends OrderedRing as oring
+  | inv : carrier → carrier
+
+section Ordered
+variable (R : Set)
+hypothesis ordered : OrderedRing(R)
+
+theorem ring_under_child (x y : R)
+  shows x * y + x = x + y * x
+proof
+  ring
+
+theorem typecheck_under_child (x y : R)
+  shows x * y + -x ∈ R.carrier
+proof
+  typecheck
+end
+
+section Field
+variable (K : Set)
+hypothesis field : OrderedField(K)
+
+theorem ring_two_levels (x y : K)
+  shows (x + y) * (x + y) = x * x + x * y + y * x + y * y
+proof
+  ring
+end
+`);
+  assert.equal(statement(result, "Structures.OrderedRing.ring.comm_ring_parts"),
+    "∀ self, OrderedRing(self) → IsCommRing(self.carrier, self.add, self.zero, self.neg, self.mul, self.one)");
+  assert.equal(statement(result, "Structures.OrderedRing.ring.ring_add_mem"),
+    "∀ self, ∀ x, ∀ y, OrderedRing(self) → x ∈ self.carrier → y ∈ self.carrier → self.add(x, y) ∈ self.carrier");
+  assert.ok(result.theorems.some(item => item.name === "Structures.OrderedField.oring.ring_add_mem"));
+  // check() asserts the module checked, so each proof below was accepted.
+  for (const name of ["ring_under_child", "typecheck_under_child", "ring_two_levels"]) {
+    assert.ok(result.theorems.some(item => item.name === `Structures.${name}`), name);
+  }
+});
+
+test("ring names the missing ring when the goal's operations belong to no commutative ring", () => {
+  assert.throws(() => checkWorkbenchFiles([{ name: "Structures.g17", source: `module Structures
+import Grace.Cumulus.Algebra.Ring
+
+section Data
+variable (R : Set)
+hypothesis data : Ring.Data(R)
+
+theorem no_ring (x y : Set)
+  requires hx : x ∈ R.carrier
+  requires hy : y ∈ R.carrier
+  shows call2(R.add, x, y) = call2(R.add, y, x)
+proof
+  ring
+end
+` }]), /ring found no commutative ring with the operations R\.add; add a hypothesis such as CommRing\(R\)/u);
+});
+
 test("a soft-typed structure parameter is a typing conjunct before the fields", () => {
   const result = check(header + pointed + `
 structure Over (P : Pointed)

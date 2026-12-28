@@ -419,6 +419,24 @@ template mentions a renamed or fixed field, or whose carrier is not a
 projection of the child, is not inherited; where a template names the
 parent itself, the parent value stands.
 
+The instances of a parent pass to the child in the same way, so the tactics
+find under the child what they find under the parent. An instance whose
+premises include the parent predicate, or a predicate the parent reaches
+through instances such as `CommRing.to_ring`, is restated at the child's own
+fields: from `CommRing.parts : CommRing(R) → IsCommRing(R.carrier, R.add, …)`
+a structure `OrderedRing extends CommRing as ring, …` gets
+`OrderedRing.ring.comm_ring_parts : OrderedRing(R) → IsCommRing(R.carrier,
+R.add, …)`, and from `Ring.add_mem` it gets `OrderedRing.ring.ring_add_mem`,
+`x + y ∈ R.carrier`. So under the hypothesis `OrderedRing(R)` the step `ring`
+proves `x * y + x = x + y * x` and `typecheck` proves `x * y + x ∈
+R.carrier`, with no bridge written by hand. Each inherited instance is a
+kernel proof: the parent instance at `R.ring`, then the equations `S.p.f`
+that send each parent projection to the child's field. One whose conclusion
+would still mention the parent value is not inherited; the instance
+`S.p.<parent>` already covers it. An instance inherited this way passes on
+again to a structure that extends the child, under the same last segment:
+`OrderedField.oring.ring_add_mem`.
+
 The groups and rings of Cumulus are structures too, `structure Group` with
 `carrier : Set`, `mul : carrier × carrier → carrier`, `one : carrier`, and
 `inv : carrier → carrier` as its fields and the group laws as `where`
