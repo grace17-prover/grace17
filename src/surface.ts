@@ -181,7 +181,7 @@ export interface SurfaceNotationRecord {
  * the registration changes no statement and no proof.
  */
 export interface SurfaceRegistrationRecord {
-  readonly form: "kinds" | "application" | "facts" | "simp" | "ring" | "largecardinal";
+  readonly form: "kinds" | "application" | "facts" | "simp" | "unfold" | "ring" | "largecardinal";
   /** `largecardinal`: what the hypothesis says, in words. */
   readonly label?: string;
   /**
@@ -1009,7 +1009,7 @@ function surfaceIndexContentsMalformed(value: Record<string, unknown>): boolean 
           typeof item.hypothesis.predicate !== "string" || !Number.isSafeInteger(item.hypothesis.arity) ||
           !Array.isArray(item.hypothesis.names) || !Array.isArray(item.hypothesis.carriers)))) ||
       (value.registrations !== undefined && (!Array.isArray(value.registrations) ||
-        value.registrations.some(item => !surfaceIndexRecord(item) || !["kinds", "application", "facts", "simp", "ring", "largecardinal"].includes(item.form as string) ||
+        value.registrations.some(item => !surfaceIndexRecord(item) || !["kinds", "application", "facts", "simp", "unfold", "ring", "largecardinal"].includes(item.form as string) ||
           (item.label !== undefined && typeof item.label !== "string") ||
           typeof item.predicate !== "string" || !Number.isSafeInteger(item.arity) ||
           (item.kinds !== undefined && (!Array.isArray(item.kinds) || item.kinds.some(kind =>
@@ -3819,6 +3819,8 @@ function elaborateRegistration(
   if (largeCardinal) { elaborateLargeCardinalRegistration(kernel, line, scope, environment, largeCardinal[1]!, largeCardinal[2]!); return; }
   const simp = /^register\s+simp\s+(\S+)$/u.exec(line.text);
   if (simp) { elaborateSimpRegistration(kernel, line, scope, environment, simp[1]!); return; }
+  const unfold = /^register\s+unfold\s+(\S+)$/u.exec(line.text);
+  if (unfold) { elaborateUnfoldRegistration(kernel, line, scope, environment, unfold[1]!); return; }
   const ring = /^register\s+ring\s+\(([^()]*)\)\s*(?:\[\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\]|([^\s\p{L}\p{N}_(\[]+)\s*([\p{L}_][\p{L}\p{M}\p{N}_']*))\s*:=\s*(.+)$/u.exec(line.text);
   if (ring) {
     elaborateRingRegistration(kernel, line, scope, environment, ring[1]!, ring[2] === undefined ? ring[3]! : "[]", ring[2] ?? ring[4]!, ring[5]!);
@@ -3873,6 +3875,35 @@ function elaborateSimpRegistration(
   registrationDeclared(environment, scope, line, "simp", predicate, rawName);
   environment.registrations.push({
     form: "simp", predicate, arity: 0, rules, ...(scope.moduleName ? { module: scope.moduleName } : {}),
+  });
+}
+
+/**
+ * `register unfold composite.apply`: an equation, under ∀ and guards, whose
+ * left side matching may read as its right side, as (g ∘ f)(x) is read as
+ * g(f(x)). exact, have, with, and change meet a goal through it the way
+ * they meet one through the fields of structures; its guards are
+ * discharged from the context when it is used.
+ */
+function elaborateUnfoldRegistration(
+  kernel: Kernel, line: SourceLine, scope: SurfaceScope, environment: SurfaceEnvironment, rawName: string,
+): void {
+  let rules: Proof[];
+  try { rules = resolveRules(kernel, [rawName], line.number, scope); }
+  catch (error) {
+    if (!(error instanceof SurfaceError)) throw error;
+    throw new SurfaceError(line.number, `an unfold registration names a theorem; ${error.message.replace(/^line \d+: /u, "")}`);
+  }
+  let statement = kernel.checkProof(rules[0]!, []);
+  while (statement.tag === "forall") statement = statement.body;
+  while (statement.tag === "imp") statement = statement.right;
+  if (statement.tag !== "eq" || statement.left.tag !== "app") {
+    throw new SurfaceError(line.number, `an unfold registration names an equation whose left side is an application; ${rawName} states ${formatFormula(statement)}`);
+  }
+  const predicate = (rules[0] as { readonly name?: string }).name ?? rawName;
+  registrationDeclared(environment, scope, line, "unfold", predicate, rawName);
+  environment.registrations.push({
+    form: "unfold", predicate, arity: 0, rules, ...(scope.moduleName ? { module: scope.moduleName } : {}),
   });
 }
 
@@ -13331,7 +13362,7 @@ function bridgeDefinition(
   if (openedActual) return openedActual.forward(proof);
   const openedWanted = opened(wanted, actual);
   if (openedWanted) return openedWanted.backward(proof);
-  return bridgeProjections(kernel, proof, actual, wanted, assumptions);
+  return bridgeProjections(kernel, proof, actual, wanted, assumptions, [...locals.values()].map(item => item.proof));
 }
 
 /**
@@ -13347,11 +13378,12 @@ function bridgeDefinition(
  */
 function bridgeProjections(
   kernel: Kernel, proof: Proof, actual: Formula, wanted: Formula, assumptions: readonly Formula[],
+  facts: readonly Proof[] = [],
 ): Proof | undefined {
   const rulesFor = fieldReadingRules(kernel);
   if (!rulesFor || !rulesFor([actual, wanted]).length) return undefined;
-  const fact = readFieldsInFact(kernel, { formula: actual, proof }, assumptions, rulesFor);
-  const goal = readFieldsInGoal(kernel, wanted, assumptions, rulesFor);
+  const fact = readFieldsInFact(kernel, { formula: actual, proof }, assumptions, rulesFor, facts);
+  const goal = readFieldsInGoal(kernel, wanted, assumptions, rulesFor, facts);
   const lift = goal?.lift ?? ((item: Proof): Proof => item);
   return formulaEquals(fact.formula, goal?.goal ?? wanted) ? lift(fact.proof) : undefined;
 }
@@ -13390,11 +13422,29 @@ function fieldReadingRules(kernel: Kernel): ((formulas: readonly Formula[]) => P
     chains.set(name, result);
     return result;
   };
+  // Registered unfold laws, keyed by the head of their left side: the
+  // function applied, or apply and the head of the function value.
+  const headKey = (term: Term): string | undefined => term.tag !== "app" ? undefined
+    : term.fn === "apply" && term.args[0]?.tag === "app" ? `apply:${term.args[0].fn}` : term.fn;
+  const unfoldLaws = new Map<string, Proof[]>();
+  for (const record of environment.registrations) {
+    if (record.form !== "unfold") continue;
+    for (const rule of record.rules ?? []) {
+      let statement: Formula;
+      try { statement = kernel.checkProof(rule, []); } catch { continue; }
+      while (statement.tag === "forall") statement = statement.body;
+      while (statement.tag === "imp") statement = statement.right;
+      const key = statement.tag === "eq" ? headKey(statement.left) : undefined;
+      if (key) unfoldLaws.set(key, [...(unfoldLaws.get(key) ?? []), rule]);
+    }
+  }
   const rulesFor = (formulas: readonly Formula[]): Proof[] => {
     const rules = new Map<string, Proof>();
     const visit = (term: Term): void => {
       if (term.tag !== "app") return;
       term.args.forEach(visit);
+      const key = headKey(term);
+      (key ? unfoldLaws.get(key) : undefined)?.forEach((law, index) => rules.set(`unfold:${key}:${index}`, law));
       if (term.args.length === 3 && shortName(term.fn) === "call2" && kernel.definitions.get(term.fn)?.properties.has("equation")) {
         rules.set(term.fn, definition(term.fn, "equation"));
         return;
@@ -13429,13 +13479,13 @@ function fieldReadingRules(kernel: Kernel): ((formulas: readonly Formula[]) => P
 /** A fact with the fields of structures in it read through, as far as they go. */
 function readFieldsInFact(
   kernel: Kernel, fact: LocalProof, assumptions: readonly Formula[],
-  rulesFor = fieldReadingRules(kernel),
+  rulesFor = fieldReadingRules(kernel), facts: readonly Proof[] = [],
 ): LocalProof {
   for (let step = 0; rulesFor && step < 64; step += 1) {
     let changed = false;
     for (const rule of rulesFor([fact.formula])) {
       try {
-        const rewritten = rewriteFact(kernel, fact.proof, rule, assumptions, [], false, true);
+        const rewritten = rewriteFact(kernel, fact.proof, rule, assumptions, facts, false, true);
         if (formulaEquals(rewritten.formula, fact.formula)) continue;
         fact = rewritten; changed = true;
       } catch { /* the rule does not apply here */ }
@@ -13486,7 +13536,7 @@ function readFieldsInRule(
 /** A goal with the fields of structures in it read through; undefined when nothing changes. */
 function readFieldsInGoal(
   kernel: Kernel, goal: Formula, assumptions: readonly Formula[],
-  rulesFor = fieldReadingRules(kernel),
+  rulesFor = fieldReadingRules(kernel), facts: readonly Proof[] = [],
 ): GoalRewrite | undefined {
   let result: GoalRewrite | undefined;
   for (let step = 0; rulesFor && step < 64; step += 1) {
@@ -13494,7 +13544,7 @@ function readFieldsInGoal(
     for (const rule of rulesFor([result?.goal ?? goal])) {
       try {
         const previous = result;
-        const rewritten = rewriteGoal(kernel, previous?.goal ?? goal, rule, assumptions, [], false, true);
+        const rewritten = rewriteGoal(kernel, previous?.goal ?? goal, rule, assumptions, facts, false, true);
         if (formulaEquals(rewritten.goal, previous?.goal ?? goal)) continue;
         result = previous ? { goal: rewritten.goal, lift: item => previous.lift(rewritten.lift(item)) } : rewritten;
         changed = true;
@@ -14668,8 +14718,22 @@ function parseProofExpression(
         const openedStatement = openedOnce(statement);
         if (openedStatement && attempt(target, openedStatement)) return true;
         const openedTarget = openedOnce(target);
-        return openedTarget !== undefined && attempt(openedTarget, statement);
+        if (openedTarget !== undefined && attempt(openedTarget, statement)) return true;
+        // An entry read through the fields of structures and the registered
+        // unfold laws, h : (g ∘ f)(x) = (g ∘ f)(y) for g(a) = g(b); the
+        // evidence is bridged the same way when the application is built.
+        const read = readThrough(statement);
+        return read !== undefined && attempt(target, read);
       };
+      function readThrough(formula: Formula): Formula | undefined {
+        const rulesFor = fieldReadingRules(kernel);
+        if (!rulesFor || !rulesFor([formula]).length) return undefined;
+        try {
+          const read = readFieldsInFact(kernel, { formula, proof: assume(formula) }, [...current.assumptions, formula], rulesFor,
+            [...current.locals.values()].map(item => item.proof));
+          return formulaEquals(read.formula, formula) ? undefined : read.formula;
+        } catch { return undefined; }
+      }
       function instantiateAgainst(statement: Formula, target: Formula, bindings: ReadonlyMap<string, Term>): Formula | undefined {
         const open = new Set([...names].filter(parameter => !bindings.has(parameter)));
         const expected = substituteManySurface(target, bindings);

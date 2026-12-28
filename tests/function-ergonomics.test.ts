@@ -15,7 +15,7 @@ import { checkWorkbenchFiles } from "../src/workbench.ts";
 const check = (name: string, body: string) =>
   checkWorkbenchFiles([{ name: `${name}.g17`, source: `module ${name}\nimport Grace.Cumulus.Set.Function.Composite\n${body}` }]);
 
-test("the composite of injections is injective in three lines", () => {
+test("the composite of injections is injective in two lines", () => {
   // Injectivity by application, written with an arrow as the library
   // writes its function predicates, which makes it a guard that typing
   // reads through; declared in one module and used from another.
@@ -40,8 +40,16 @@ theorem composite.injection (f g A B C : Set)
   shows g ∘ f : A ⇉ C
 proof
   intros x hx y hy same
-  rw [composite.apply, composite.apply] at same
   exact hf with hx, hy, (hg with same)
+
+theorem composite.value (f g A B C x : Set)
+  requires hf : f : A ⇉ B
+  requires hg : g : B ⇉ C
+  requires hx : x ∈ A
+  requires known : g(f(x)) ∈ C
+  shows (g ∘ f)(x) ∈ C
+proof
+  exact known
 `;
   const result = checkWorkbenchFiles([{ name: "Injections.g17", source: definition }, { name: "UseInjections.g17", source: use }]);
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
