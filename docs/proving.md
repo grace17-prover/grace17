@@ -1520,7 +1520,9 @@ membership in the selected carrier. This applies to `ring`, `ring_nf`, and
 Grace17 is one-sorted set theory: every kernel variable ranges over sets. A
 soft type is a predicate the surface language uses to make those set-theoretic
 guards readable. It introduces no typing judgment and grants no unchecked
-fact.
+fact. Functions are the soft type you will meet most; the
+[functions guide](functions.md) shows how `f : A → B`, `g ∘ f`, and the
+injection arrows work in proofs.
 
 For example, a theorem binder
 

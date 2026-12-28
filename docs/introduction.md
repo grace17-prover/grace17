@@ -109,7 +109,9 @@ hypothesis when a library theorem needs it, `synthesize` builds facts such
 as "the composite of `f : A → B` and `g : B → C` is a function `A → C`" from
 the declared instances for composition, identity, and constant functions,
 and `unfold FunctionBetween` exposes the set of pairs whenever a proof wants
-to reason about it directly.
+to reason about it directly. The [functions guide](functions.md) goes
+further, with `g ∘ f`, injections, and proofs that read as they would on
+paper.
 
 ```g17
 theorem value_in_codomain (A B x : Set) (f : A → B)
@@ -772,6 +774,7 @@ statements and assumptions.
 - [Workbench guide](workbench.md): editor and project workflows.
 - [Notation guide](notation.md): mathematical notation and input.
 - [Arithmetic](arithmetic.md): `ring`, `linarith`, and `omega` over ℕ, ℤ, and ℝ.
+- [Functions](functions.md): composition, injections, and proofs that read as on paper.
 
 Grace17 is still developing. Cumulus is much smaller than the mature libraries,
 and some constructions still need more carrier and operation information than I

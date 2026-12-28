@@ -209,8 +209,9 @@ Cumulus. Theorem names are dotted and descriptive (`Subset.transitive`,
 - Destructure directly: `obtain ⟨k, hk, eq⟩ := le` sees through a defined
   predicate; no `unfold` first. `obtain` keeps `le` in context, so never
   copy a fact before taking it apart; `rcases le with …` removes it.
-- Nested-binder facts apply one binder at a time: `have first := f with hx`
-  then `exact first with hy, same`.
+- A fact with nested binders takes its premises in one list:
+  `exact hf with hx, hy, same` for `hf : ∀ x ∈ A, ∀ y ∈ A, f(x) = f(y) → x = y`,
+  and `hf with same` alone when the memberships follow by typing.
 
 ## Pitfalls that cost time
 

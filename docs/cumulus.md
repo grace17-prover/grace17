@@ -140,6 +140,8 @@ algebra, classes as predicates with a distinguished element variable,
 relations and equivalence relations with their quotients, set-theoretic
 function graphs with identity, composition, and bijections, and the
 consequences of Foundation, from membership induction to the rank function.
+The [functions guide](functions.md) shows how to write `g ∘ f`, injections,
+and surjections as on paper.
 `Relation.TransitiveClosure` builds the least transitive relation containing
 a relation, and `Relation.TransitiveReduction` the pairs with no point
 between them, the least relation with the same closure when the relation is

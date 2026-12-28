@@ -1225,6 +1225,37 @@ pair to `h : x = a ∨ x = b ∨ x = c`. A set operation of your own joins the
 defaults the same way, by a `register simp` line after its membership law;
 without one, `simp at h` leaves `h : x ∈ both(A, B)` as it is.
 
+`register unfold composite.apply` names an equation, under ∀ and guards,
+whose left side is an application, and says that matching may read that
+side as the other. With
+
+```g17 fragment
+theorem composite.apply (g f A B C x : Set)
+  requires hf : f : A → B
+  requires hg : g : B → C
+  requires hx : x ∈ A
+  shows (g ∘ f)(x) = g(f(x))
+register unfold composite.apply
+```
+
+`exact`, `have`, `with`, and `change` meet `(g ∘ f)(x)` as `g(f(x))`
+wherever `x ∈ A` and the typings of `f` and `g` follow from the context, as
+they meet a projection of a structure through its field equation. The
+guards are discharged from the facts in context, by typing, and a carrier
+that only a guard mentions, `B` above, is read off a fact. So the composite
+of two injections is injective in two lines, with nothing rewritten:
+
+```g17 fragment
+intros x hx y hy h
+exact hf with hx, hy, (hg with h)
+```
+
+Here `h : (g ∘ f)(x) = (g ∘ f)(y)` fills the premise `g(a) = g(b)` of `hg`.
+I chose this over a default `simp` rule: the law is read only where a match
+needs it, and the goal and the facts stay as written. The
+[functions guide](functions.md#teaching-grace17-a-law) walks through a law of
+your own.
+
 `register ring (A, add, zero, neg, mul, one) ⧸ I := (…)` declares a form of
 the [ring scopes](#scoped-ring-operations): inside a section,
 `notation ring Q := R ⧸ J` is the six terms on the right at the pieces of
