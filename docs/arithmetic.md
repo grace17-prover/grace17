@@ -12,6 +12,7 @@ them does yet. Every example on the page is checked.
 | an equation that is a sum of multiples of hypotheses | any commutative ring | `linear_combination` |
 | a linear inequality or equation from others | ℝ, ℚ, ℤ | `linarith` |
 | a linear fact over the integers or naturals, with cases | ℤ, ℕ | `omega` |
+| that a real expression is positive, nonnegative, or nonzero | ℝ | `positivity` |
 
 Import `Grace.Cumulus.Int` for the integer tactics and numerals, and
 `Grace.Cumulus.Real.Natural` for the real numerals.
@@ -184,6 +185,26 @@ When `omega` cannot finish, it says which goal it was left with:
 ```text
 omega could not prove ⊥ from the linear facts about integers in context
 ```
+
+## `positivity`: signs from the shape of an expression
+
+`positivity` proves `0 < e`, `0 ≤ e`, or `e ≠ 0` for a real `e` by reading its
+shape: a sum is positive when one side is and the other is nonnegative, a
+product or a quotient of positives is positive, squares, absolute values,
+even powers, and square roots are nonnegative, and `exp` is positive. A
+variable or a numeral takes its sign from a fact in context, or from
+`linarith`.
+
+```g17
+theorem quotient (x y : Real)
+  requires hx : 0 < x
+  requires hy : 0 < y
+  shows 0 < x / (y + 1)
+proof
+  positivity
+```
+
+Import `Grace.Cumulus.Real.Positivity` for it.
 
 ## What these tactics do not do yet
 

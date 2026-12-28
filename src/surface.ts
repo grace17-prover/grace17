@@ -5560,7 +5560,7 @@ function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], scope: S
     !line.text.startsWith("cases ") && !line.text.startsWith("rcases ") && !line.text.startsWith("clear ") &&
     !line.text.startsWith("rename ") && !line.text.startsWith("revert ") && !line.text.startsWith("symm at ") && !line.text.startsWith("set ") && !line.text.startsWith("change ") &&
     !/^(?:cc|congruence)\s*\[/u.test(line.text) &&
-    !["left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "reflexivity", "rfl", "symm", "compute", "decide", "ring", "arith", "linarith", "omega", "split_ifs", "tauto", "cc", "congruence", "sorry"].includes(line.text) &&
+    !["left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "reflexivity", "rfl", "symm", "compute", "decide", "ring", "arith", "linarith", "omega", "positivity", "split_ifs", "tauto", "cc", "congruence", "sorry"].includes(line.text) &&
     !isUserTacticInvocation(kernel, line.text, scope));
   if (stray) {
     throw new SurfaceError(stray.number,
@@ -6492,7 +6492,7 @@ const STEP_KEYWORD_START = new RegExp("^(?:" + [
   "intros", "symm", "settle", "have", "calc", "simp", "simpa", "ring", "ring_nf", "linarith", "omega", "arith", "tauto", "cc",
   "congruence", "left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "by_cases",
   "reflexivity", "rfl", "compute", "decide", "sorry", "cases", "rcases", "clear", "rename", "revert", "set", "induction", "ext",
-  "linear_combination", "change", "try", "all_goals", "typecheck", "synthesize", "exact\\?", "apply\\?", "rw\\?",
+  "linear_combination", "change", "try", "all_goals", "positivity", "typecheck", "synthesize", "exact\\?", "apply\\?", "rw\\?",
 ].join("|") + ")(?:\\s|$)", "u");
 
 /** `have h : P` and `have h : P by` own the indented block beneath them. */
@@ -9227,6 +9227,15 @@ function elaborateTacticTheorem(
       };
       replaceWith(line, [branch(proposition), branch(not(proposition))],
         ([positive, negative]) => orElim(excludedMiddle(proposition), positive!, negative!));
+      continue;
+    }
+    if (command === "positivity") {
+      const proof = provePositivity(kernel, scope, line, current, visibility);
+      if (!proof) {
+        throw new SurfaceError(line.number, `positivity could not prove ${formatFormula(current.goal)}; it proves 0 < e, 0 ≤ e, and e ≠ 0 ` +
+          "for a real e built from sums, products, quotients, powers, absolute values, square roots, exp, and terms whose sign is a fact in context");
+      }
+      close(line, proof);
       continue;
     }
     if (command === "contradiction") {
@@ -22494,6 +22503,151 @@ function conditionSet(kernel: Kernel, scope: SurfaceScope, line: number, formula
     const index = names.indexOf(parameter);
     return index >= 0 ? calls[index]! : v(parameter);
   }));
+}
+
+/**
+ * positivity: a proof of 0 < e, 0 ≤ e, or e ≠ 0 for a real e, built along
+ * the shape of e with the sign laws of Grace.Cumulus.Real.Positivity. A sum
+ * is positive when one side is and the other is nonnegative, a product or
+ * a quotient of positives is positive, a square, an absolute value, or an
+ * even power is nonnegative, and exp is positive; a leaf, a variable or a
+ * numeral, takes its sign from a fact in context or from linarith.
+ */
+function provePositivity(
+  kernel: Kernel, scope: SurfaceScope, line: SourceLine,
+  current: { readonly goal: Formula; readonly assumptions: readonly Formula[]; readonly locals: ReadonlyMap<string, LocalProof>; readonly variables: Set<string> },
+  visibility: ScopeVisibility | undefined,
+): Proof | undefined {
+  const fn = (name: string): string | undefined => resolveOptional(name, scope, candidate => kernel.functions.has(candidate));
+  const lessName = fn("realLess"), leName = fn("realLe"), zeroName = fn("realZero");
+  const call2 = fn("call2") ?? [...kernel.functions.keys()].find(candidate => candidate.endsWith(".Algebra.call2"));
+  const realPredicate = resolveOptional("Real", scope, candidate => kernel.predicates.get(candidate) === 1);
+  if (!lessName || !leName || !zeroName || !call2 || !realPredicate) return undefined;
+  const lawName = (name: string): string | undefined => resolveOptional(`positivity.${name}`, scope, candidate => kernel.theorems.has(candidate));
+  if (!lawName("weaken")) throw new SurfaceError(line.number, "positivity needs its sign laws: import Grace.Cumulus.Real.Positivity");
+  const zero = app(zeroName);
+  const strict = (term: Term): Formula => pred("relates", app(lessName), zero, term);
+  const weak = (term: Term): Formula => pred("relates", app(leName), zero, term);
+  const facts = [...current.locals.values()];
+  const factProofs = facts.map(item => item.proof);
+  const graph = (name: string): string | undefined => fn(name);
+  const [addGraph, mulGraph, divGraph] = [graph("realAdd"), graph("realMul"), graph("realDiv")];
+  const [powName, absName, sqrtName, invName, expGraph] = [fn("realPow"), fn("abs"), fn("realSqrt"), fn("realInvValue"), fn("realExp")];
+  // A law applied to terms, its Real guards proved by typing and its
+  // premises given.
+  const law = (name: string, terms: readonly Term[], premises: readonly Proof[]): Proof | undefined => {
+    const resolved = lawName(name);
+    if (!resolved) return undefined;
+    try {
+      let proof: Proof = at(theorem(resolved), ...terms);
+      let remaining = [...premises];
+      for (let step = 0; step < 8; step += 1) {
+        const formula = kernel.checkProof(proof, current.assumptions);
+        if (formula.tag !== "imp") break;
+        const guard = formula.left;
+        if (guard.tag === "pred" && guard.args.length === 1 && guard.pred === realPredicate) {
+          const evidence = proveRefinement(kernel, guard.args[0]!, guard.pred, [], current.assumptions, factProofs, visibility);
+          if (!evidence) return undefined;
+          proof = impElim(proof, evidence);
+          continue;
+        }
+        // With the premises given, an implication left is the conclusion,
+        // as A ≠ 0 is.
+        const next = remaining.shift();
+        if (!next) break;
+        proof = impElim(proof, next);
+      }
+      return proof;
+    } catch { return undefined; }
+  };
+  const fromContext = (formula: Formula): Proof | undefined =>
+    facts.find(item => formulaEquals(item.formula, formula))?.proof ??
+    (current.assumptions.some(item => formulaEquals(item, formula)) ? assume(formula) : undefined);
+  const byLinarith = (formula: Formula): Proof | undefined => {
+    try {
+      const lines = [{ number: line.number, text: "linarith", indent: line.indent + 2 }].flatMap(splitTacticLine);
+      return elaborateTacticTheorem(kernel, "", [], [], [], formula, lines, scope,
+        { assumptions: current.assumptions, locals: new Map(current.locals), variables: current.variables })?.proof;
+    } catch { return undefined; }
+  };
+  const memo = new Map<string, Proof | null>();
+  const sign = (term: Term, positive: boolean, depth = 0): Proof | undefined => {
+    const key = `${positive ? "+" : "0"}${termCanonical(term)}`;
+    if (memo.has(key)) return memo.get(key) ?? undefined;
+    memo.set(key, null);
+    const result = signOf(term, positive, depth);
+    memo.set(key, result ?? null);
+    return result;
+  };
+  const signOf = (term: Term, positive: boolean, depth: number): Proof | undefined => {
+    if (depth > 24) return undefined;
+    const known = fromContext(positive ? strict(term) : weak(term));
+    if (known) return known;
+    if (!positive) {
+      const strictProof = fromContext(strict(term));
+      if (strictProof) return law("weaken", [term], [strictProof]);
+    }
+    const binary = term.tag === "app" && term.fn === call2 && term.args.length === 3 && term.args[0]!.tag === "app"
+      ? { op: (term.args[0] as Term & { tag: "app" }).fn, left: term.args[1]!, right: term.args[2]! } : undefined;
+    let built: Proof | undefined;
+    if (binary && binary.op === addGraph) {
+      const { left, right } = binary;
+      built = positive
+        ? (() => {
+            const lp = sign(left, true, depth + 1), rn = lp && sign(right, false, depth + 1);
+            if (lp && rn) return law("add_pos_nonneg", [left, right], [lp, rn]);
+            const ln = sign(left, false, depth + 1), rp = ln && sign(right, true, depth + 1);
+            return ln && rp ? law("add_nonneg_pos", [left, right], [ln, rp]) : undefined;
+          })()
+        : (() => {
+            const ln = sign(left, false, depth + 1), rn = ln && sign(right, false, depth + 1);
+            return ln && rn ? law("add_nonneg_nonneg", [left, right], [ln, rn]) : undefined;
+          })();
+    } else if (binary && binary.op === mulGraph) {
+      const { left, right } = binary;
+      if (!positive && termEquals(left, right)) built = law("square", [left], []);
+      if (!built) {
+        const lp = sign(left, positive, depth + 1), rp = lp && sign(right, positive, depth + 1);
+        built = lp && rp ? law(positive ? "mul_pos_pos" : "mul_nonneg_nonneg", [left, right], [lp, rp]) : undefined;
+      }
+    } else if (binary && binary.op === divGraph) {
+      const { left, right } = binary;
+      const rp = sign(right, true, depth + 1), lp = rp && sign(left, positive, depth + 1);
+      built = rp && lp ? law(positive ? "div_pos_pos" : "div_nonneg_pos", [left, right], [lp, rp]) : undefined;
+    } else if (term.tag === "app" && term.fn === powName && term.args.length === 2 && !positive) {
+      const base = sign(term.args[0]!, false, depth + 1);
+      built = base ? law("pow_nonneg", [term.args[0]!, term.args[1]!], [base]) : undefined;
+    } else if (term.tag === "app" && term.fn === absName && !positive) {
+      built = law("abs", [term.args[0]!], []);
+    } else if (term.tag === "app" && term.fn === sqrtName && !positive) {
+      const inner = sign(term.args[0]!, false, depth + 1);
+      built = inner ? law("sqrt", [term.args[0]!], [inner]) : undefined;
+    } else if (term.tag === "app" && term.fn === invName && positive) {
+      const inner = sign(term.args[0]!, true, depth + 1);
+      built = inner ? law("inv_pos", [term.args[0]!], [inner]) : undefined;
+    } else if (term.tag === "app" && term.fn === "apply" && term.args.length === 2 && expGraph &&
+        termEquals(term.args[0]!, app(expGraph))) {
+      built = law("exp", [term.args[1]!], []);
+      if (built && !positive) built = law("weaken", [term], [built]);
+    }
+    if (built) return built;
+    // A nonnegative goal also follows from a positive one.
+    if (!positive) {
+      const strictProof = signOf(term, true, depth + 1);
+      if (strictProof) return law("weaken", [term], [strictProof]);
+    }
+    return byLinarith(positive ? strict(term) : weak(term));
+  };
+  const goal = current.goal;
+  if (goal.tag === "pred" && goal.pred === "relates" && goal.args.length === 3 && termEquals(goal.args[1]!, zero)) {
+    if (termEquals(goal.args[0]!, app(lessName))) return sign(goal.args[2]!, true);
+    if (termEquals(goal.args[0]!, app(leName))) return sign(goal.args[2]!, false);
+  }
+  if (goal.tag === "imp" && goal.right.tag === "bottom" && goal.left.tag === "eq" && termEquals(goal.left.right, zero)) {
+    const positiveProof = sign(goal.left.left, true);
+    return positiveProof ? law("nonzero", [goal.left.left], [positiveProof]) : undefined;
+  }
+  return undefined;
 }
 
 /** The index of the parenthesis that closes the one opening the text, or -1. */
