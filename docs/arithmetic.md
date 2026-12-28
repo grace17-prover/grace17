@@ -2,9 +2,9 @@
 
 Most proofs end in a calculation: an identity in a ring, an inequality that
 follows from others, or a fact about integers that holds by cases. In
-Grace17 these steps are one tactic each. This page shows which tactic does
-which job, what each one needs from the context, and what it cannot do
-yet. Every example below is checked.
+Grace17 each of these is one step. This page is my guide to choosing the
+tactic for the job, what each one needs from the context, and what none of
+them does yet. Every example on the page is checked.
 
 | You want to prove | Over | Use |
 |---|---|---|
@@ -13,14 +13,14 @@ yet. Every example below is checked.
 | a linear inequality or equation from others | ℝ, ℚ, ℤ | `linarith` |
 | a linear fact over the integers or naturals, with cases | ℤ, ℕ | `omega` |
 
-Import `Grace.Cumulus.Int` for the integer tactics and the integer
-numerals. The reals need `Grace.Cumulus.Real.Natural` for their numerals.
+Import `Grace.Cumulus.Int` for the integer tactics and numerals, and
+`Grace.Cumulus.Real.Natural` for the real numerals.
 
 ## Numbers mean what they say
 
-A literal takes the sort of the place it stands in. Beside an integer, `3`
-is the integer three; beside a real it is the real three; as an exponent it
-is a natural number. In
+A literal takes its sort from where it stands. Next to an integer, `3` is
+the integer three; next to a real it is the real three; as an exponent it is
+a natural number. In
 
 ```g17
 theorem solve (x y : Integer)
@@ -31,9 +31,10 @@ proof
   linarith
 ```
 
-every literal is an integer, and so is the `3` in the conclusion. I made a
-literal that has no numeral in its sort an error rather than a guess: without
-the real numerals imported, `4 * x` for a real `x` is rejected with
+every literal is an integer, including the `3` in the conclusion. When a
+literal has no numeral in its sort, I made that an error rather than a
+guess. Without the real numerals imported, `4 * x` for a real `x` is
+rejected with
 
 ```text
 the literal 4 stands where a Real is expected, but no Real numeral notation
@@ -41,16 +42,16 @@ for 4 is in scope: import Grace.Cumulus.Real.Natural, which declares the
 Real numerals; it is not read as the natural number 4
 ```
 
-It is never quietly the natural number 4 multiplied by a real, which would
-make a later step fail for a reason you cannot see. When the place does not
-decide the sort, annotate the literal: `(2:R)` is the real two and `(2:N)`
-the natural two. A function defined over ℝ reads its argument in ℝ, so
-`realExp(1)` is the exponential at the real one.
+It is never quietly the natural number 4 times a real, which would only
+make some later step fail for a reason you cannot see. Where the context
+does not decide the sort, annotate the literal: `(2:R)` is the real two and
+`(2:N)` the natural two. A function defined over ℝ reads its argument in ℝ,
+so `realExp(1)` is the exponential of the real one.
 
 ## `ring`: identities
 
-`ring` proves an equation that holds in every commutative ring by
-normalizing both sides to polynomials.
+`ring` proves an equation that holds in every commutative ring. It
+normalizes both sides as polynomials and compares them.
 
 ```g17
 theorem difference_of_squares (x : Integer)
@@ -59,14 +60,14 @@ proof
   ring
 ```
 
-It reads numerals as coefficients in their ring, so `2 * x` and `x + x`
-normalize alike. It proves equalities only; for an equation that depends on
-hypotheses, use `linear_combination`.
+Numerals are coefficients, so `2 * x` and `x + x` are the same
+polynomial. `ring` uses no hypotheses; when the equation depends on them,
+use `linear_combination`.
 
 ## `linear_combination`: equations from equations
 
-When the goal is a sum of multiples of hypotheses, name the combination and
-`linear_combination` checks it with `ring`:
+When the goal is a sum of multiples of hypotheses, write the combination
+down and `linear_combination` checks it with `ring`:
 
 ```g17
 theorem scaled (x y : Integer)
@@ -77,14 +78,14 @@ proof
   linear_combination first + 2 * second
 ```
 
-The goal minus the combination must be an identity. The coefficients may be
-any terms of the ring, not only numerals.
+What is left after subtracting the combination from the goal must be an
+identity. The coefficients can be any terms of the ring, not only numerals.
 
 ## `linarith`: linear inequalities
 
 `linarith` proves a linear comparison or equation from the linear facts in
-context, or finds them contradictory. It works over the reals, the
-rationals, and the integers.
+context, or shows that those facts contradict each other. It works over the
+reals, the rationals, and the integers.
 
 ```g17
 theorem chain (a b c : Real)
@@ -96,14 +97,14 @@ proof
 ```
 
 The proof it builds is a certificate: a nonnegative combination of the
-hypotheses that gives a contradiction with the negated goal, checked with
-the order laws of the carrier. Products of two variables are atoms to it,
-so `x * y` is one unknown; it does not multiply hypotheses together.
+hypotheses that contradicts the negation of the goal, checked with the
+order laws of ℝ, ℚ, or ℤ. A product of two variables is a single unknown to
+`linarith`, and it never multiplies hypotheses together.
 
-Over the integers it also knows that there is nothing strictly between `n`
-and `n + 1`. A strict fact `a < b` is used as `a + 1 ≤ b`, and a goal that
-does not follow over the rationals is argued by contradiction with that
-strengthening. So it proves facts that are false for fractions:
+Over the integers it also knows that nothing lies strictly between `n`
+and `n + 1`. It uses a strict fact `a < b` as `a + 1 ≤ b`, and when a goal
+does not follow over the rationals, it argues by contradiction with that
+strengthening. So it proves facts that fail for fractions:
 
 ```g17
 theorem between (x : Integer)
@@ -117,7 +118,7 @@ proof
 ## `omega`: integers and naturals, by cases
 
 `omega` decides linear arithmetic over ℤ and ℕ, including the case analysis
-that a human does without thinking. It takes the goal and the local facts
+a person does without a second thought. It takes the goal and the local facts
 apart:
 
 - a disjunction among the facts is split into its cases;
@@ -137,10 +138,10 @@ proof
   omega
 ```
 
-Natural numbers are moved to the integers, as Lean's `omega` does: each
-natural becomes an integer that is at least 0, sums and products of
-naturals become sums and products of integers, and the goal is proved over
-ℤ and moved back.
+For natural numbers, `omega` works in the integers, as Lean's `omega`
+does. Each natural becomes an integer that is at least 0, sums and products
+of naturals become sums and products of integers, and the goal is proved in
+ℤ and carried back.
 
 ```g17
 theorem budget (a b c : Nat)
@@ -158,7 +159,7 @@ proof
   omega
 ```
 
-Subtraction of naturals stops at zero, `3 − 5 = 0`, and `omega` handles it
+Subtraction of naturals stops at zero, so `3 − 5 = 0`. `omega` handles it
 by cases: when `b ≤ a`, `a − b` is the integer difference, and otherwise it
 is 0.
 
@@ -169,7 +170,7 @@ proof
   omega
 ```
 
-A remainder by a literal, `n % k`, brings `0 ≤ n % k < k` and
+A remainder by a literal, `n % k`, comes with `0 ≤ n % k < k` and
 `n = k * q + n % k` for a new quotient `q`:
 
 ```g17
@@ -179,7 +180,7 @@ proof
   omega
 ```
 
-When `omega` fails, it says which goal it could not prove:
+When `omega` cannot finish, it says which goal it was left with:
 
 ```text
 omega could not prove ⊥ from the linear facts about integers in context
@@ -187,19 +188,24 @@ omega could not prove ⊥ from the linear facts about integers in context
 
 ## What these tactics do not do yet
 
-- **Divisibility.** `2x = 2y + 1` has no integer solutions, because the left
-  side is even and the right side odd. Seeing that needs the gcd of the
-  coefficients, which `omega` does not use yet; it fails on this goal.
-- **Products of hypotheses.** `0 ≤ x` and `0 ≤ y` give `0 ≤ x * y`, but
-  `linarith` treats `x * y` as an unknown. Prove the product fact first, with
-  the ordered-ring lemmas, and give it to `linarith`. A `nlinarith` that
-  tries such products is planned.
-- **Fields.** Clearing denominators, as Lean's `field_simp` does, is
-  planned; today `ring` handles division by a literal only.
+- **Divisibility.** `2x = 2y + 1` has no integer solutions, since the left
+  side is even and the right side odd. Seeing that takes the gcd of the
+  coefficients, which `omega` does not use yet, so it fails on this goal.
+  This is the next thing I am adding to it.
+- **Products of hypotheses.** From `0 ≤ x` and `0 ≤ y` follows
+  `0 ≤ x * y`, but `linarith` treats `x * y` as an unknown. Prove the
+  product fact first with the ordered-ring lemmas and pass it along. I plan
+  an `nlinarith` that tries such products itself.
+- **Fields.** `ring` divides only by literals. I plan a `field_simp` that
+  clears denominators, as Lean's does.
 
 ## Every step is checked
 
-None of these tactics is trusted. Each one builds a proof from the axioms,
-from the order laws of ℤ and ℝ, the ring laws, and natural deduction for
-the case splits, and the kernel checks it like any other proof. A bug in a
-tactic can make it fail; it cannot make a false theorem check.
+None of these tactics is trusted. Each builds a proof from the order laws
+of ℤ and ℝ, the ring laws, and natural deduction for the case splits, all
+proved from the axioms, and the kernel checks it like any other proof. A bug
+in a tactic can make it fail. It cannot make a false theorem check.
+
+The [tactic reference](tactics.md#arithmetic) lists every option of these
+tactics, and [Proving theorems](proving.md#arithmetic-automation) covers
+`ring_nf`, `ring at h`, and arithmetic in ideals and quotients.

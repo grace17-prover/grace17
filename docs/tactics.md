@@ -1198,7 +1198,7 @@ the kernel reruns the evaluation
 
 ## Arithmetic
 
-These tactics do the algebraic bookkeeping so the proof can stay about its idea.
+These tactics do the algebraic bookkeeping so the proof can stay about its idea. See the arithmetic guide (docs/arithmetic.md) for choosing among ring, linear_combination, linarith, and omega, with checked examples.
 
 ### `ring`
 
