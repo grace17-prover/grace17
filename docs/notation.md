@@ -186,9 +186,13 @@ stays natural, as a goal prints it. An annotation that agrees
 with the context is accepted and changes nothing, and one on a term the
 context places nowhere selects the reading, as above. A refinement such
 as `IntReal(x)` in a requirement leaves `(x:R)` allowed. An unavailable
-typed numeral is rejected; the message for a
+typed numeral is rejected, written or not: a bare `4` beside a real operand,
+`4 * x`, with no real numerals in scope is an error, never the natural
+number 4 inside a real product. The message for a
 missing numeral names the module that declares it when that module is
-loaded, and says that no imported module declares one otherwise.
+loaded, and says that no imported module declares one otherwise. A literal
+applied to a graph reads in the graph's domain, so `realExp(1)` with
+`realExp` defined over ℝ is the exponential at the real one.
 
 The annotation also reaches a prefix or infix notation inside the
 parentheses: `(-1:Z)` is the integer negation of the integer one, and
@@ -383,6 +387,9 @@ declare a template the same way, with a `<function>.numeral` bridge when its
 ring should understand the coefficients. A scoped ring without a template,
 such as ℂ, spells `3` as `ringNat(complexAdd, complexZero, complexOne, 3)`
 directly; `complexNumeral.pair` identifies it with the pair `(3, 0)`.
+The integers and the rationals declare templates as the reals do,
+`integerNumeral` and `rationalNumeral`, so `3 * x + 2 * y = 7` over ℤ is
+read with integer coefficients and `ring` and `linear_combination` use them.
 
 ### Big operators
 
