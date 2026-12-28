@@ -1160,6 +1160,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
   const sorryStart = surfaceSorries.get(kernel)?.length ?? 0;
   const warnings: SurfaceWarning[] = [];
   const sourceLines = source.split(/\r?\n/);
+  const moduleTheoremNames = declaredTheoremNames(source);
   const lines = sourceLines.map((raw, index) => {
     const narrative = /^([ \t]*)(\.\s*)?--([!|])(?:\s+(.*)|\s*)$/.exec(raw);
     if (narrative) {
@@ -1595,6 +1596,11 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
         : elaborateExplicitDefinition(kernel, declaration, scope());
       definitions.push(name);
       recordDefinitionType(name, line, block, marker);
+      if (!equationStyle) {
+        const fieldEquations = structureValueEquations(kernel, environment, scope(), name, line, moduleTheoremNames);
+        theorems.push(...fieldEquations);
+        theoremLocations.push(...fieldEquations.map(item => ({ name: item, lineStart: line.number, lineEnd: line.number })));
+      }
     }
     else if (line.text.startsWith("define ")) {
       const marker = block.findIndex(item => item.text === "proof");
@@ -2746,6 +2752,60 @@ function inheritedParentInstances(
     }
   });
   return result;
+}
+
+/**
+ * The field equations of a named structure value. A definition whose body is
+ * a structure's constructor, `def powersetLattice (X : Set) : Set :=
+ * Order.mk(𝒫(X), powersetOrder(X))`, gets one theorem per field,
+ * `powersetLattice.points : ∀ X, points(powersetLattice(X)) = 𝒫(X)`, proved
+ * from the definition's equation and the constructor's projection law, so
+ * `rw powersetLattice.points` reaches the field without unfolding the
+ * definition. They are not default `simp` rules: unfolding every named
+ * structure would unbundle it wherever it occurs, as `complexRing` into
+ * `complexAdd` and `complexMul`, under `ring` and goal matching. A name
+ * already taken, or one the module declares a theorem under, such as the
+ * value law `identityFunctor.obj : obj(identityFunctor(C))(a) = a`, is left
+ * to that declaration.
+ */
+function structureValueEquations(
+  kernel: Kernel, environment: SurfaceEnvironment, scope: SurfaceScope, name: string, line: SourceLine,
+  declared: ReadonlySet<string>,
+): string[] {
+  const record = kernel.definitions.get(name);
+  let equation = record?.properties.get("equation");
+  if (!equation) return [];
+  const parameters: string[] = [];
+  while (equation.tag === "forall") { parameters.push(equation.variable); equation = equation.body; }
+  if (equation.tag !== "eq" || equation.right.tag !== "app") return [];
+  const made = equation.right;
+  const structure = [...environment.datatypes.values()].find(item => item.structure?.constructor === made.fn)?.structure;
+  if (!structure || structure.projections.length !== made.args.length) return [];
+  const value = equation.left;
+  const result: string[] = [];
+  structure.projections.forEach((projection, index) => {
+    const theoremName = `${name}.${structure.fields[index]}`;
+    if (kernel.theorems.has(theoremName) || kernel.definitions.has(theoremName) || kernel.functions.has(theoremName)) return;
+    if ([...declared].some(written => theoremName === written || theoremName.endsWith(`.${written}`))) return;
+    const statement = foralls(parameters, eq(app(projection, value), made.args[index]!));
+    const proof = parameters.reduceRight<Proof>((inner, variable) => forallIntro(variable, inner), trans(
+      congr(projection, at(definition(name, "equation"), ...parameters.map(v))),
+      at(definition(projection, "equation.0"), ...made.args),
+    ));
+    try { kernel.addTheorem(theoremName, statement, proof); }
+    catch (error) { throw new SurfaceError(line.number, `the field equation ${shortName(theoremName)}: ${error instanceof Error ? error.message : String(error)}`); }
+    environment.signatures.set(theoremName, {
+      kind: "theorem", parameters: parameters.map(parameter => ({ name: parameter, type: "Set" })), requirementCount: 0,
+    });
+    scope.resolution?.register(theoremName, scope.moduleName);
+    result.push(theoremName);
+  });
+  return result;
+}
+
+/** The theorem and instance names a module's source declares, as written. */
+function declaredTheoremNames(source: string): ReadonlySet<string> {
+  return new Set([...source.matchAll(/^[ \t]*(?:theorem|lemma|instance)\s+([^\s(]+)/gmu)].map(match => match[1]!));
 }
 
 /** The operation graphs a formula applies with `call2`, such as `R.add` in `call2(R.add, x, y)`. */

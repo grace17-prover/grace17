@@ -483,6 +483,38 @@ end
 ` }]), /ring found no commutative ring with the operations R\.add; add a hypothesis such as CommRing\(R\)/u);
 });
 
+test("a definition whose body is a structure's constructor gets its field equations", () => {
+  const result = check(`module Structures
+import Grace.Cumulus.Lattice.CompleteLattice
+
+def boxOrder (X : Set) : Set := Order.mk(𝒫(X), powersetOrder(X))
+def plainOrder (X : Set) : Set := Order.mk(X, powersetOrder(X))
+
+theorem plainOrder.points (X Y : Set)
+  requires hY : Y ∈ X
+  shows Y ∈ points(plainOrder(X))
+proof
+  simp [plainOrder, Order.mk.points, hY]
+
+theorem by_name (X : Set)
+  shows points(boxOrder(X)) = 𝒫(X)
+proof
+  exact boxOrder.points at X
+
+theorem through_rw (X Y : Set)
+  requires hY : Y ∈ 𝒫(X)
+  shows Y ∈ points(boxOrder(X))
+proof
+  rw boxOrder.points
+  exact hY
+`);
+  assert.equal(statement(result, "Structures.boxOrder.points"), "∀ X, Order.points(boxOrder(X)) = 𝒫(X)");
+  assert.equal(statement(result, "Structures.boxOrder.le"), "∀ X, Order.le(boxOrder(X)) = powersetOrder(X)");
+  // A theorem the module declares under a field's name keeps the name.
+  assert.equal(statement(result, "Structures.plainOrder.points"), "∀ X, ∀ Y ∈ X, Y ∈ Order.points(plainOrder(X))");
+  assert.ok(result.theorems.some(item => item.name === "Structures.plainOrder.le"));
+});
+
 test("a soft-typed structure parameter is a typing conjunct before the fields", () => {
   const result = check(header + pointed + `
 structure Over (P : Pointed)
