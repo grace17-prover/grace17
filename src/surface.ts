@@ -7821,6 +7821,34 @@ function elaborateTacticTheorem(
             }
           }
         }
+        // A rule and a target that differ only through the fields of
+        // structures, `complexAdd(…)` against `Ring.add(complexRing)(…)`,
+        // meet once both are read through those fields.
+        if (!rewritten && lastError instanceof RewriteMismatch && !everyCandidate && candidates.length === 1) {
+          const rulesFor = fieldReadingRules(kernel);
+          const ruleFormula = rulesFor ? kernel.checkProof(candidates[0]!, current.assumptions) : undefined;
+          const target = location ? current.locals.get(location)!.formula : current.goal;
+          if (rulesFor && ruleFormula && rulesFor([ruleFormula, target]).length) {
+            const readRule = readFieldsInRule(kernel, { formula: ruleFormula, proof: candidates[0]! }, current.assumptions, rulesFor);
+            const others = (before?: LocalProof) =>
+              [...current.locals.values()].filter(item => item !== before).map(item => item.proof);
+            try {
+              if (location) {
+                const before = current.locals.get(location)!;
+                const readFact = readFieldsInFact(kernel, before, current.assumptions, rulesFor);
+                const transformed = attempt(underBinders => rewriteFact(kernel, readFact.proof, readRule.proof, current.assumptions,
+                  others(before), reverse, underBinders, undefined, visibility));
+                current.locals.set(location, transformed);
+                rewritten = { goal: current.goal, lift: proof => proof };
+              } else {
+                const readGoal = readFieldsInGoal(kernel, current.goal, current.assumptions, rulesFor);
+                const step = attempt(underBinders => rewriteGoal(kernel, readGoal?.goal ?? current.goal, readRule.proof,
+                  current.assumptions, others(), reverse, underBinders, undefined, visibility));
+                rewritten = readGoal ? { goal: step.goal, lift: proof => readGoal.lift(step.lift(proof)) } : step;
+              }
+            } catch { /* the error below reports the rule as written */ }
+          }
+        }
         // A closed numeral equation, `1 + 1 = 2`, that has nothing to
         // rewrite leaves its target as it is: an instantiated statement
         // already holds the numeral the equation computes.
@@ -13006,6 +13034,21 @@ function bridgeDefinition(
 function bridgeProjections(
   kernel: Kernel, proof: Proof, actual: Formula, wanted: Formula, assumptions: readonly Formula[],
 ): Proof | undefined {
+  const rulesFor = fieldReadingRules(kernel);
+  if (!rulesFor || !rulesFor([actual, wanted]).length) return undefined;
+  const fact = readFieldsInFact(kernel, { formula: actual, proof }, assumptions, rulesFor);
+  const goal = readFieldsInGoal(kernel, wanted, assumptions, rulesFor);
+  const lift = goal?.lift ?? ((item: Proof): Proof => item);
+  return formulaEquals(fact.formula, goal?.goal ?? wanted) ? lift(fact.proof) : undefined;
+}
+
+/**
+ * The rules that read the fields of structures through: a projection of a
+ * constructor by its law, a projection of a named value by its field
+ * equation, a definition that only chains fields, and `call2`. Given some
+ * formulas, it answers the rules that apply somewhere in them.
+ */
+function fieldReadingRules(kernel: Kernel): ((formulas: readonly Formula[]) => Proof[]) | undefined {
   const environment = surfaceEnvironments.get(kernel);
   if (!environment) return undefined;
   const fields = new Map<string, { readonly constructor: string; readonly field: string }>();
@@ -13066,30 +13109,86 @@ function bridgeProjections(
     formulas.forEach(walk);
     return [...rules.values()];
   };
-  if (!rulesFor([actual, wanted]).length) return undefined;
-  let fact = { formula: actual, proof };
-  let goal = { formula: wanted, lift: (item: Proof): Proof => item };
-  for (let step = 0; step < 64 && !formulaEquals(fact.formula, goal.formula); step += 1) {
+  return rulesFor;
+}
+
+/** A fact with the fields of structures in it read through, as far as they go. */
+function readFieldsInFact(
+  kernel: Kernel, fact: LocalProof, assumptions: readonly Formula[],
+  rulesFor = fieldReadingRules(kernel),
+): LocalProof {
+  for (let step = 0; rulesFor && step < 64; step += 1) {
     let changed = false;
     for (const rule of rulesFor([fact.formula])) {
       try {
         const rewritten = rewriteFact(kernel, fact.proof, rule, assumptions, [], false, true);
         if (formulaEquals(rewritten.formula, fact.formula)) continue;
         fact = rewritten; changed = true;
-      } catch {}
-    }
-    for (const rule of rulesFor([goal.formula])) {
-      try {
-        const rewritten = rewriteGoal(kernel, goal.formula, rule, assumptions, [], false, true);
-        if (formulaEquals(rewritten.goal, goal.formula)) continue;
-        const previous = goal.lift;
-        goal = { formula: rewritten.goal, lift: item => previous(rewritten.lift(item)) };
-        changed = true;
-      } catch {}
+      } catch { /* the rule does not apply here */ }
     }
     if (!changed) break;
   }
-  return formulaEquals(fact.formula, goal.formula) ? goal.lift(fact.proof) : undefined;
+  return fact;
+}
+
+/**
+ * A rewrite rule with the fields of structures in its statement read
+ * through. Its variables and premises are opened first, since a term that
+ * mentions a bound variable cannot be rewritten under its binder; the
+ * premises stay as written.
+ */
+function readFieldsInRule(
+  kernel: Kernel, rule: LocalProof, assumptions: readonly Formula[],
+  rulesFor = fieldReadingRules(kernel),
+): LocalProof {
+  let schema = rule.formula;
+  const variables: string[] = [];
+  while (schema.tag === "forall") { variables.push(schema.variable); schema = schema.body; }
+  const conditions: Formula[] = [];
+  while (schema.tag === "imp") { conditions.push(schema.left); schema = schema.right; }
+  // The rule's variables are opened under names the assumptions leave free.
+  const taken = new Set([...variables, ...[...assumptions, rule.formula].flatMap(formula => [...freeFormulaVariables(formula)])]);
+  const free = new Set(assumptions.flatMap(formula => [...freeFormulaVariables(formula)]));
+  const fresh = variables.map(name => {
+    if (!free.has(name)) return name;
+    let renamed = name;
+    while (taken.has(renamed)) renamed += "'";
+    taken.add(renamed);
+    return renamed;
+  });
+  const rename = (formula: Formula): Formula =>
+    variables.reduce((item, name, index) => name === fresh[index] ? item : substituteFormula(item, name, v(fresh[index]!)), formula);
+  schema = rename(schema);
+  for (let index = 0; index < conditions.length; index += 1) conditions[index] = rename(conditions[index]!);
+  const opened = conditions.reduce<Proof>((proof, condition) => impElim(proof, assume(condition)),
+    variables.length ? at(rule.proof, ...fresh.map(name => v(name))) : rule.proof);
+  const read = readFieldsInFact(kernel, { formula: schema, proof: opened }, [...assumptions, ...conditions], rulesFor);
+  if (formulaEquals(read.formula, schema)) return rule;
+  const proof = fresh.reduceRight<Proof>((inner, name) => forallIntro(name, inner),
+    conditions.reduceRight<Proof>((inner, condition) => impIntro(condition, inner), read.proof));
+  return { formula: kernel.checkProof(proof, assumptions), proof };
+}
+
+/** A goal with the fields of structures in it read through; undefined when nothing changes. */
+function readFieldsInGoal(
+  kernel: Kernel, goal: Formula, assumptions: readonly Formula[],
+  rulesFor = fieldReadingRules(kernel),
+): GoalRewrite | undefined {
+  let result: GoalRewrite | undefined;
+  for (let step = 0; rulesFor && step < 64; step += 1) {
+    let changed = false;
+    for (const rule of rulesFor([result?.goal ?? goal])) {
+      try {
+        const previous = result;
+        const rewritten = rewriteGoal(kernel, previous?.goal ?? goal, rule, assumptions, [], false, true);
+        if (formulaEquals(rewritten.goal, previous?.goal ?? goal)) continue;
+        result = previous ? { goal: rewritten.goal, lift: item => previous.lift(rewritten.lift(item)) } : rewritten;
+        changed = true;
+      } catch { /* the rule does not apply here */ }
+    }
+    if (!changed) break;
+  }
+  return result;
 }
 
 /**
