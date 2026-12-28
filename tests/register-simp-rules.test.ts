@@ -162,7 +162,7 @@ test("a ring registration of the module's own defines a scope form, read as the 
 test("a wrong simp or ring registration is reported at its line", () => {
   const declare = (text: string) => load([{ file: "Registered.g17", source: header + law + text + "\n" }]);
   assert.throws(() => declare("register simp nope"),
-    /line 10: a simp registration names a theorem, an axiom, a definition, or a definition property; unknown settle rule nope/u);
+    /line 10: a simp registration names a theorem, an axiom, a definition, or a definition property; unknown rule nope/u);
   assert.throws(() => declare(registration + registration), /register simp both.membership is already declared in this module/u);
   assert.throws(() => declare("register ring (A, add) ⧸ I := (A, add, zero, neg, mul, one)"),
     /a ring registration names the six pieces of the base scope and the operand as distinct pattern variables/u);

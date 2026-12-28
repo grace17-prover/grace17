@@ -495,11 +495,11 @@ proof
   assert.ok(!items.some(item => /union\.singleton|intersection\.idempotent|union2\.idempotent/u.test(item)), items.join("; "));
 });
 
-test("an unknown settle rule names the nearest declared one", () => {
+test("an unknown rule names the nearest declared one", () => {
   assert.throws(() => load(section(`
 theorem unit_square
   shows G.one * G.one = G.one
 proof
   simp [mul.right_one]
-`)), /unknown settle rule mul\.right_one; did you mean mul_one\?/u);
+`)), /unknown rule mul\.right_one; did you mean mul_one\?/u);
 });

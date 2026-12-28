@@ -224,7 +224,7 @@ test("settle reports a membership goal that is false", () => {
   assert.throws(() => check("GroundFalse", `theorem probe (A B : Set)
   shows A ∪ B ⊆ A
 proof
-  settle`, ["Grace.Cumulus.Set.Finite", "Grace.Cumulus.Set.Core"]), /settle did not close/);
+  settle`, ["Grace.Cumulus.Set.Finite", "Grace.Cumulus.Set.Core"]), /simplification did not close/);
 });
 
 // rwa rewrites and then closes from the context, on the goal or on a fact.

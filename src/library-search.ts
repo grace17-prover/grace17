@@ -210,7 +210,7 @@ export function parseDeclarationHeader(record: Pick<SearchDeclaration, "kind" | 
   parameters.push(...own.parameters);
   let conclusion = own.rest;
   for (const clause of clauses.slice(1)) {
-    const requirement = /^requires\s+(?:([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*:\s*)?(.+)$/u.exec(clause);
+    const requirement = /^requires\s+(?:([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*)?(.+)$/u.exec(clause);
     const shows = /^shows\s+(.*)$/.exec(clause);
     if (requirement) premises.push({ ...(requirement[1] ? { name: requirement[1] } : {}), formula: requirement[2]!.trim(), source: "declaration" });
     else if (shows) conclusion = shows[1]!.trim();

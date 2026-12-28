@@ -1551,7 +1551,7 @@ proof
   ring
 
 end User.FalseRing
-` }], [library]), /settle did not close this goal/);
+` }], [library]), /simplification did not close this goal/);
 
   assert.throws(() => loadModuleSourceGraph(createZfgKernel(), [{ file: "FalseArith.g17", source: `
 module User.FalseArith

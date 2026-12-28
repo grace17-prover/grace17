@@ -765,7 +765,7 @@ export function settle(kernel: Kernel, goal: Formula, options: SimpOptions): Pro
   const left = normalize(kernel, goal.left, rewrites, assumptions, facts, factIndex, refinements, relieve, budget, stats);
   const right = normalize(kernel, goal.right, rewrites, assumptions, facts, factIndex, refinements, relieve, budget, stats);
   if (!termEquals(left.value, right.value)) {
-    throw new Error(`settle did not close this goal; rewriting leaves ${formatTerm(left.value)} ≠ ${formatTerm(right.value)}`);
+    throw new Error(`simplification did not close this goal; rewriting leaves ${formatTerm(left.value)} ≠ ${formatTerm(right.value)}`);
   }
   const result = calc(left.proof, symm(right.proof));
   const checked = kernel.checkProof(result, assumptions);
@@ -1356,7 +1356,7 @@ function settleLogical(
     } finally {
       active.delete(key);
     }
-    throw new Error(`settle did not close the logical goal ${formatFormula(wanted)}`);
+    throw new Error(`simplification did not close the logical goal ${formatFormula(wanted)}`);
   };
   try { return solve(goal, assumptions, facts); }
   finally {
@@ -1641,7 +1641,7 @@ function normalize(
   rewritePath: ReadonlySet<string> = new Set(),
   depth = 0,
 ): { readonly value: Term; readonly proof: Proof } {
-  if (depth > 512) throw new Error("settle exceeded its normalization depth");
+  if (depth > 512) throw new Error("simplification exceeded its normalization depth");
   if (budget.remaining-- <= 0) throw new Error(`simp stopped after ${budget.fuel} rewrite steps; raise the budget with simp (steps := ${budget.fuel * 4}) [rules], or give fewer rules`);
   if (stats) stats.termsVisited += 1;
 

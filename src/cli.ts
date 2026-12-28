@@ -28,7 +28,7 @@ import { buildModuleStore, createStoreKernel, declaredModule, loadModuleStore } 
 import { scanModule, type ModuleGraphOptions } from "./module-source-loader.ts";
 import { describeSettings, loadCliSettings } from "./cli-settings.ts";
 import { getHeapStatistics } from "node:v8";
-import { setDefaultModuleRoots } from "./machine-interface.ts";
+import { mergeContinuedTheorems, setDefaultModuleRoots } from "./machine-interface.ts";
 
 type Kernel = ReturnType<typeof createSetTheoryKernel>;
 
@@ -257,13 +257,13 @@ export function runCli(args: readonly string[]): void {
           const failed = failures.map(item => machineCheckFailure(item.error, [{ name: item.file, source: item.source }], roots));
           // --no-states leaves out the proof states of the theorems that did
           // not fail: the checked theorems are rendered without them.
-          const theorems = [...presented.theorems, ...failed.flatMap(item => item.theorems)];
+          const theorems = mergeContinuedTheorems([...presented.theorems, ...failed.flatMap(item => item.theorems)]);
           const result = {
             ok: failures.length === 0, version: MACHINE_PROTOCOL_VERSION, operation: command, ...presented,
             ...(failures.length ? { status: "failed" as const } : {}),
             diagnostics: [...failed.flatMap(item => item.diagnostics), ...presented.diagnostics],
             theorems: states ? theorems : withoutProofStates(theorems),
-            admitted: [...presented.admitted, ...failed.flatMap(item => item.admitted)],
+            admitted: mergeContinuedTheorems([...presented.admitted, ...failed.flatMap(item => item.admitted)]),
             ...(continued ? {
               failures: failures.map((item, index) => ({ module: item.module, file: item.file, ...failed[index]!.diagnostics[0]! })),
               skipped,

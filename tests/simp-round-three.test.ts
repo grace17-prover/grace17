@@ -117,7 +117,7 @@ theorem residue.none (F e u : Set)
   shows Linked(F, e, u) ↔ Linked(F, u, e)
 proof
   simp [other]
-`), /settle did not close the logical goal/);
+`), /simplification did not close the logical goal/);
 });
 
 test("a fact in the rule list rewrites its atom to ⊤ inside opened bodies and under binders", () => {
