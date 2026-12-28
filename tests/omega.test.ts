@@ -75,6 +75,12 @@ theorem remainder (n : Nat)
   shows n % 2 = 0 ∨ n % 2 = 1
 proof
   omega
+
+theorem literal_difference (a : Nat)
+  requires big : 3 ≤ a
+  shows a - 3 + 3 = a ∧ a - 1 ≤ a
+proof
+  omega
 `);
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
 });
