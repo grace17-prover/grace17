@@ -354,6 +354,26 @@ proof
   exact Pointed.intro with xIn
 ```
 
+A named value of a structure gets its field equations too. When a
+definition's body is the structure's constructor, as in
+
+```g17 fragment
+def powersetLattice (X : Set) : Set := Order.mk(𝒫(X), powersetOrder(X))
+```
+
+Grace17 adds one theorem per field, `powersetLattice.points :
+∀ X, Order.points(powersetLattice(X)) = 𝒫(X)` and `powersetLattice.le`,
+each proved from the definition's equation and `Order.mk.points` or
+`Order.mk.le`. So `rw powersetLattice.points` reaches the field without
+unfolding the definition and naming the constructor's law, and nobody
+writes these lemmas by hand any more. I chose not to make them default
+`simp` rules: that would unbundle every named structure wherever it
+occurs, `complexRing` into `complexAdd` and `complexMul`, which is rarely
+what a proof about the ring wants. When a module declares a theorem
+under a field's name itself, such as the value law
+`identityFunctor.obj : obj(identityFunctor(C))(a) = a`, its own theorem
+keeps the name and that field's equation is not generated.
+
 ### Extending a structure
 
 A structure may extend others, naming each parent with `as`:
