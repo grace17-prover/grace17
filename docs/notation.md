@@ -1252,7 +1252,9 @@ exact hf with hx, hy, (hg with h)
 
 Here `h : (g ∘ f)(x) = (g ∘ f)(y)` fills the premise `g(a) = g(b)` of `hg`.
 I chose this over a default `simp` rule: the law is read only where a match
-needs it, and the goal and the facts stay as written.
+needs it, and the goal and the facts stay as written. The
+[functions guide](functions.md#teaching-grace17-a-law) walks through a law of
+your own.
 
 `register ring (A, add, zero, neg, mul, one) ⧸ I := (…)` declares a form of
 the [ring scopes](#scoped-ring-operations): inside a section,

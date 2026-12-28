@@ -1,20 +1,19 @@
 # Functions
 
-In set theory a function is a set of ordered pairs, and Grace17 keeps it
-that way: no separate function type stands between you and the
-mathematics. This page shows how to state and prove facts about functions
-the way you would on paper: `f : A → B`, `f(x)`, `g ∘ f`, injections and
-surjections. It also shows how the proof tools let you work with them
-without bookkeeping. Every example is checked. The composite and the arrows
-live in `Grace.Cumulus.Set.Function.Composite`.
+In set theory a function is a set of ordered pairs, and I kept it that way
+in Grace17: there is no separate function type between you and the
+mathematics. This page shows how to state and prove facts about functions as
+you would on paper, with `f : A → B`, `f(x)`, `g ∘ f`, injections, and
+surjections, and how the proof tools keep the bookkeeping out of your way.
+Every example on the page is checked. The composite and the arrows are in
+`Grace.Cumulus.Set.Function.Composite`.
 
 ## A function from A to B
 
 `f : A → B` says that `f` is a function from `A` to `B`: a set of pairs
-`(x, y)` with `x ∈ A` and `y ∈ B`, exactly one pair for each `x ∈ A`. The
-value at `x` is written `f(x)`. Where the typing of `f` and the membership
-of `x` are known, the membership of the value is routine, and `typecheck`
-supplies it:
+`(x, y)` with `x ∈ A` and `y ∈ B`, with exactly one pair for each `x ∈ A`.
+Its value at `x` is `f(x)`. Once you know `f : A → B` and `x ∈ A`, the fact
+`f(x) ∈ B` is routine, and `typecheck` supplies it:
 
 ```g17
 theorem value (f A B x : Set)
@@ -25,14 +24,14 @@ proof
   typecheck
 ```
 
-You rarely write even this step. A premise such as `f(x) ∈ B` in a theorem
-you apply is discharged on its own when the typings are in context.
+Usually you do not even write that step: when a theorem you apply needs
+`f(x) ∈ B`, Grace17 discharges it from the typings in context.
 
 ## Composition
 
-`g ∘ f` is the composite, written without naming the sets in between. For
-`f : A → B` and `g : B → C` it is a function from `A` to `C`, and
-`(g ∘ f)(x) = g(f(x))`:
+`g ∘ f` is the composite, and you write it without naming the sets in
+between. For `f : A → B` and `g : B → C` it is a function from `A` to `C`,
+and `(g ∘ f)(x) = g(f(x))`:
 
 ```g17
 theorem composed.value (f g A B C x : Set)
@@ -51,14 +50,14 @@ proof
   typecheck
 ```
 
-The library defines `g ∘ f` as the composition of the graphs over the
-domain of `f`, so it needs no carriers. The older `compose(g, f, A, B, C)`,
-which names all three sets, has the same value at every `x ∈ A`.
+I defined `g ∘ f` as the composition of the graphs over the domain of `f`,
+so it needs no carriers. It has the same values as the older
+`compose(g, f, A, B, C)`, which names all three sets.
 
-You will seldom cite `composite.apply` at all. The library registers it,
-and when a proof step needs `g(f(x))` but you have `(g ∘ f)(x)`, Grace17
-reads one as the other (see [Teaching Grace17 a law](#teaching-grace17-a-law)
-below).
+In practice you will seldom cite `composite.apply`. It is registered as an
+unfold law, so wherever a step needs `g(f(x))` and you have `(g ∘ f)(x)`,
+Grace17 reads one as the other. [Teaching Grace17 a law](#teaching-grace17-a-law)
+below explains how.
 
 ## Injections, surjections, bijections
 
@@ -83,8 +82,9 @@ proof
   exact InjectiveBetween.apply_cancel with hf, hx, hy, same
 ```
 
-To prove one, give the function and the cancellation to
-`InjectiveBetween.of_apply`. Here is the composite of two injections:
+To prove that a function is injective, give `InjectiveBetween.of_apply`
+the function and its cancellation. Here is the composite of two
+injections:
 
 ```g17
 theorem composite.injective_again (f g A B C : Set)
@@ -98,17 +98,17 @@ proof
   exact InjectiveBetween.of_apply with (composite.function with *), cancel
 ```
 
-Look at what is missing. `same` says `(g ∘ f)(x) = (g ∘ f)(y)`, and
-cancelling `g` needs `g(a) = g(b)`. No rewrite connects them, because
-`(g ∘ f)(x)` is read as `g(f(x))` when the step is matched. The premises
-`f(x) ∈ B` and `f(y) ∈ B` of the inner cancellation are not written either:
-they follow from the typings.
+Notice what the proof does not say. `same` is `(g ∘ f)(x) = (g ∘ f)(y)`,
+while cancelling `g` needs `g(a) = g(b)`, yet no rewrite connects them:
+`(g ∘ f)(x)` is read as `g(f(x))` when the step is matched. Nor does the
+inner cancellation mention `f(x) ∈ B` and `f(y) ∈ B`; they follow from the
+typings.
 
 ## A definition by application, as on paper
 
-When a notion is defined by application, a proof about it reads like the
-textbook proof. Here is injectivity defined that way, with an arrow of its
-own:
+Proofs read best when a notion is defined by application, the way a
+textbook defines it. Here is injectivity defined that way, with an arrow of
+its own:
 
 ```g17
 predicate Injective (f A B : Set) := FunctionBetween(f, A, B) ∧ (∀ x ∈ A, ∀ y ∈ A, f(x) = f(y) → x = y)
@@ -129,24 +129,27 @@ proof
   exact hf with hx, hy, (hg with same)
 ```
 
-The proof is the one a mathematician gives: let `x, y ∈ A` with
-`g(f(x)) = g(f(y))`; cancel `g`, then cancel `f`. Each line does one thing:
+This is the proof a mathematician gives: let `x, y ∈ A` with
+`g(f(x)) = g(f(y))`; cancel `g`, then cancel `f`. Each line does one
+thing:
 
-- **`intros x hx y hy same`.** The goal `g ∘ f : A ⇉ C` is a typing fact
-  (`g ∘ f` is a function from `A` to `C`) and a statement. `intros` proves
-  the typing fact as `typecheck` would and introduces the statement's
-  variables and premises.
-- **`hf with hx, hy, …`.** A fact with several binders takes its premises in
-  one list, in order, across all of them.
-- **`hg with same`.** One entry may fill a premise under a later binder: here
-  `same` fills `g(a) = g(b)`, and `a` and `b` are read off it as `f(x)` and
-  `f(y)`. Their memberships in `B` follow from the typings.
+- **`intros x hx y hy same`.** The goal `g ∘ f : A ⇉ C` has two parts: that
+  `g ∘ f` is a function from `A` to `C`, and that it cancels. `intros`
+  proves the first as `typecheck` would and introduces the variables and
+  premises of the second.
+- **`hf with hx, hy, …`.** A fact with several binders takes all its
+  premises in one list, in order.
+- **`hg with same`.** An entry can fill a premise under a later binder:
+  `same` fills `g(a) = g(b)`, which fixes `a` and `b` as `f(x)` and `f(y)`.
+  Their memberships in `B` follow from the typings.
 
-The arrow notation matters. Declaring `Injective` with a mixfix arrow makes
-it a typing predicate that `typecheck` can see through, so the instance
-`Injective.function` is found wherever a function is needed. The library's
-`↪` will move to this definition by application; until then, use
-`InjectiveBetween.apply_cancel` and `InjectiveBetween.of_apply` as above.
+The arrow is not decoration. A predicate written with a mixfix arrow is
+treated as a typing, like `f : A → B`, so `typecheck` uses the instance
+`Injective.function` wherever it needs `f` to be a function. The library's
+own `↪` is still defined through the pairs of `f` rather than by
+application. I will move it to the definition above; until then, use
+`InjectiveBetween.apply_cancel` and `InjectiveBetween.of_apply` as in the
+previous section.
 
 ## Teaching Grace17 a law
 
@@ -156,8 +159,8 @@ it a typing predicate that `typecheck` can see through, so the instance
 register unfold composite.apply
 ```
 
-after proving the law. A construction of your own can do the same. Here
-`twice(f)` is `f ∘ f`:
+right after proving the law. A construction of your own can do the same.
+Here `twice(f)` is `f ∘ f`:
 
 ```g17
 def twice (f : Set) : Set := f ∘ f
@@ -183,20 +186,27 @@ proof
 
 An unfold law is an equation whose left side is an application, under
 whatever premises it needs. When `exact`, `have`, `with`, or `change`
-compare a fact with what is wanted and they differ, the left side of a
-registered law is read as its right side, on either side of the
-comparison. The law's premises are discharged from the context, by typing,
+compares a fact with what is wanted and finds them different, it reads the
+left side of a registered law as its right side, on either side of the
+comparison. The law's premises are discharged from the context by typing,
 and a set that only a premise mentions, such as `A` above, is read off a
-fact. I chose this over making the law a default `simp` rule. The law is
-used only where a comparison needs it; your goals and facts stay as you
-wrote them, and no proof breaks because a rewrite fired somewhere
-unexpected.
+fact.
+
+I chose this over making such laws default `simp` rules. A law is used only
+where a comparison needs it, so your goals and facts stay as you wrote them,
+and no proof breaks because a rewrite fired somewhere you did not expect.
+The [notation guide](notation.md#registrations) lists the other
+registrations.
 
 ## Compared with Lean
 
-In Lean, `(g ∘ f) x` is `g (f x)` by definition, so the composite of
-injections is the term `fun _ _ h => hf (hg h)`. Grace17 cannot make that
-step definitional: a function is a set, and `(g ∘ f)(x) = g(f(x))` holds
-only for `x` in the domain. The unfold law and the typing of the context
-recover the same reading. The proof is two lines, and each line says what
-the mathematics says.
+In Lean, `(g ∘ f) x` is `g (f x)` by definition, so the composite of two
+injections is injective by the term `fun _ _ h => hf (hg h)`. Grace17
+cannot make that step definitional: a function is a set, and
+`(g ∘ f)(x) = g(f(x))` holds only for `x` in the domain. The unfold law and
+the typings in context give back the same reading. The proof is two lines,
+and each says what the mathematics says.
+
+For how typings such as `f : A → B` work in general, see
+[Types and instances](types.md); for the tactics used here, the
+[tactic reference](tactics.md).
