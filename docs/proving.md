@@ -1301,6 +1301,10 @@ proof
 
 ## Arithmetic automation
 
+For a guide to choosing among `ring`, `linear_combination`, `linarith`, and
+`omega`, with worked examples over ℕ, ℤ, and ℝ, see [Arithmetic](arithmetic.md).
+This section is the reference.
+
 `ring` proves polynomial equalities by normalizing with semiring or
 commutative-ring theorems from the current import environment. The Nat rule set
 covers zero and one, successor as `n + 1`, additive rearrangement,
