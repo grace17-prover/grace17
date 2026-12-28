@@ -5555,7 +5555,7 @@ function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], scope: S
     !["exact?", "apply?", "rw?", "typecheck", "synthesize"].includes(line.text) &&
     !line.text.startsWith("specialize ") &&
     !line.text.startsWith("intro") && !line.text.startsWith("by_contra ") && !line.text.startsWith("by_cases ") && !line.text.startsWith("obtain ") && !line.text.startsWith("unfold ") &&
-    !line.text.startsWith("ext ") &&
+    !line.text.startsWith("ext ") && !line.text.startsWith("try ") && !line.text.startsWith("all_goals ") && !line.text.includes("<;>") &&
     !line.text.startsWith("simp") && !line.text.startsWith("ring") && !line.text.startsWith("linear_combination ") && !line.text.startsWith("rewrite ") && !line.text.startsWith("rw ") && !line.text.startsWith("rwa ") &&
     !line.text.startsWith("cases ") && !line.text.startsWith("rcases ") && !line.text.startsWith("clear ") &&
     !line.text.startsWith("rename ") && !line.text.startsWith("revert ") && !line.text.startsWith("symm at ") && !line.text.startsWith("set ") && !line.text.startsWith("change ") &&
@@ -5702,6 +5702,15 @@ function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], scope: S
     }
   }
   if (declarationKind === "instance") validateInstanceDeclaration(kernel, goal, requirements, binders, header.number, scopeVisibility(kernel, scope));
+  // induction xs <;> t: every constructor case runs t, as if each case
+  // header were written with t after its arrow.
+  let inductionTail: string | undefined;
+  block = block.map(line => {
+    const chained = /^(induction\s.+?)\s*<;>\s*(.+)$/u.exec(line.text);
+    if (!chained) return line;
+    inductionTail = chained[2]!;
+    return { ...line, text: chained[1]! };
+  });
   const inductionPattern = /^induction\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)(?:\s+generalizing\s+((?!with(?:\s|$))[\p{L}_][\p{L}\p{M}\p{N}_']*(?:\s+(?!with(?:\s|$))[\p{L}_][\p{L}\p{M}\p{N}_']*)*))?(?:\s+with)?$/u;
   const inductionLines = block.filter(line => inductionPattern.test(line.text));
   if (inductionLines.length > 1) throw new SurfaceError(inductionLines[1]!.number, "duplicate induction clause");
@@ -5916,7 +5925,12 @@ function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], scope: S
     line: inductionLine.number, columnStart: inductionLine.columnStart, columnEnd: inductionLine.columnEnd,
     command: inductionLine.text, before: initial, after: { goals: suggestedGoals },
   };
-  const caseLines = block.filter(line => line.number > inductionLine.number && line.text.startsWith("|"));
+  let caseLines = block.filter(line => line.number > inductionLine.number && line.text.startsWith("|"));
+  if (caseLines.length === 0 && inductionTail !== undefined) {
+    const generated = suggestedCases.map(item => ({ ...inductionLine, text: `${item.replace(/\s*=>\s*$/u, "")} => ${inductionTail}` }));
+    block = [...block, ...generated];
+    caseLines = generated;
+  }
   if (caseLines.length === 0) {
     throw new SurfaceError(inductionLine.number,
       `induction on ${shortName(inductionDatatype.predicate)} has ${suggestedCases.length} constructor cases: ${suggestedCases.map(item => `\`${item}\``).join(", ")}`,
@@ -6344,7 +6358,9 @@ function splitTacticLine(line: SourceLine): readonly SourceLine[] {
     if (character === "(" || character === "[" || character === "{") depth += 1;
     else if (character === ")" || character === "]" || character === "}") depth = Math.max(0, depth - 1);
     if (depth === 0 && !owned && tacticByAt(line.text, index)) owned = true;
-    if (index === line.text.length || (character === ";" && depth === 0 && !owned)) {
+    // The ; of the combinator t <;> u is no separator.
+    const combinator = character === ";" && line.text[index - 1] === "<" && line.text[index + 1] === ">";
+    if (index === line.text.length || (character === ";" && depth === 0 && !owned && !combinator)) {
       const raw = line.text.slice(start, index);
       const leading = raw.match(/^\s*/)![0].length;
       const trailing = raw.match(/\s*$/)![0].length;
@@ -6476,7 +6492,7 @@ const STEP_KEYWORD_START = new RegExp("^(?:" + [
   "intros", "symm", "settle", "have", "calc", "simp", "simpa", "ring", "ring_nf", "linarith", "omega", "arith", "tauto", "cc",
   "congruence", "left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "by_cases",
   "reflexivity", "rfl", "compute", "decide", "sorry", "cases", "rcases", "clear", "rename", "revert", "set", "induction", "ext",
-  "linear_combination", "change", "typecheck", "synthesize", "exact\\?", "apply\\?", "rw\\?",
+  "linear_combination", "change", "try", "all_goals", "typecheck", "synthesize", "exact\\?", "apply\\?", "rw\\?",
 ].join("|") + ")(?:\\s|$)", "u");
 
 /** `have h : P` and `have h : P by` own the indented block beneath them. */
@@ -6676,12 +6692,15 @@ function elaborateTacticTheorem(
   requirements: readonly Formula[],
   requirementNames: readonly (string | undefined)[],
   goal: Formula,
-  lines: readonly SourceLine[],
+  inputLines: readonly SourceLine[],
   outerScope: SurfaceScope,
   seed?: TacticScriptSeed,
   narrative: readonly ProofNarrativeEntry[] = [],
   scopeEntries: readonly TacticScopeEntry[] = [],
 ): TacticScriptResult | void {
+  // The script is copied so that the combinators can splice the steps
+  // they run: t <;> u, all_goals t, and try t.
+  const lines: SourceLine[] = [...inputLines];
   const captureTrace = surfaceEnvironments.get(kernel)?.captureTacticTraces ?? true;
   const assumptions = seed ? [...seed.assumptions] : [...binderAssumptions(binders), ...requirements];
   const namedRequirements = requirementNames.filter((item): item is string => item !== undefined);
@@ -7132,7 +7151,56 @@ function elaborateTacticTheorem(
     return { branches, combine };
   }
 
+  // Combinator bookkeeping: the goals each spliced step applies to, and the
+  // steps that may fail without failing the proof.
+  const combinatorTargets = new Map<number, { tactic: string; before?: Set<TacticGoal>; goals?: TacticGoal[] }>();
+  const tolerantLines = new Set<SourceLine>();
+  let combinatorCount = 0;
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    {
+      const raw = lines[lineIndex]!;
+      const inner = (text: string): SourceLine => ({ ...raw, text, bullet: undefined, indent: raw.bullet ? raw.indent + 2 : raw.indent });
+      const directive = /^__(each|all|focus) (\d+)(?: (\d+))?$/u.exec(raw.text);
+      if (directive) {
+        const record = combinatorTargets.get(Number(directive[2]))!;
+        if (directive[1] === "focus") {
+          const target = record.goals![Number(directive[3])]!;
+          const index = pending.indexOf(target);
+          // A goal an earlier step closed has nothing left to apply to.
+          if (index < 0) { lines.splice(lineIndex + 1, 1); continue; }
+          pending.splice(index, 1);
+          pending.unshift(target);
+          continue;
+        }
+        record.goals = directive[1] === "all" ? [...pending] : pending.filter(goal => !record.before!.has(goal));
+        lines.splice(lineIndex + 1, 0, ...record.goals.flatMap((_, index) =>
+          [inner(`__focus ${directive[2]} ${index}`), inner(record.tactic)]));
+        continue;
+      }
+      // t <;> u: run t, then u on each goal t leaves.
+      const chained = findTopLevel(raw.text, "<;>");
+      if (chained > 0) {
+        const id = combinatorCount++;
+        combinatorTargets.set(id, { tactic: raw.text.slice(chained + 3).trim(), before: new Set(pending.slice(1)) });
+        lines[lineIndex] = { ...raw, text: raw.text.slice(0, chained).trim() };
+        lines.splice(lineIndex + 1, 0, inner(`__each ${id}`));
+      }
+      // all_goals t: t on every goal pending.
+      const every = /^all_goals\s+(.+)$/u.exec(lines[lineIndex]!.text);
+      if (every) {
+        const id = combinatorCount++;
+        combinatorTargets.set(id, { tactic: every[1]! });
+        lines[lineIndex] = { ...lines[lineIndex]!, text: `__all ${id}` };
+        lineIndex -= 1;
+        continue;
+      }
+      // try t: t, or nothing when t fails.
+      const attempt = /^try\s+(.+)$/u.exec(lines[lineIndex]!.text);
+      if (attempt) {
+        lines[lineIndex] = { ...lines[lineIndex]!, text: attempt[1]! };
+        tolerantLines.add(lines[lineIndex]!);
+      }
+    }
     const line = lines[lineIndex]!;
     resolutionLine = line.number;
     const tacticProfileStart = globalThis.performance?.now();
@@ -7172,7 +7240,12 @@ function elaborateTacticTheorem(
     if (line.bullet === true) branchFrames.push({ indent: line.indent, remaining: pending.length - 1, opened: line });
     const before = snapshot();
     let stepInfo: TacticTraceStep["info"];
+    // try t with no goal left does nothing.
+    if (tolerantLines.has(line) && !pending.length) continue;
     let stepFailed = false;
+    const tolerated = tolerantLines.has(line) && pending.length ? {
+      pending: [...pending], top: pending[0]!, locals: new Map(pending[0]!.locals), variables: new Set(pending[0]!.variables),
+    } : undefined;
     try {
     let command = expandUserTactic(kernel, line.text, scope, line.number);
     // Explicit bounds are required; omission never enables recursive relief.
@@ -7183,6 +7256,22 @@ function elaborateTacticTheorem(
     const steps = simpSettings.steps;
     if (simpConfig) command = simpConfig[1]! + simpConfig[3]!;
     const current = focused(line);
+    // simp [rules, *] uses every local fact that rewrites: each local
+    // equation, equivalence, or universally quantified one, as Lean's
+    // simp [*] does.
+    {
+      const listed = /^(simpa?\s*\[)(.*?)(\].*)$/u.exec(command);
+      if (listed && splitTopLevel(listed[2]!, ",").some(item => item.trim() === "*")) {
+        const rewrites = [...current.locals.entries()].filter(([, fact]) => {
+          let formula = fact.formula;
+          while (formula.tag === "forall") formula = formula.body;
+          while (formula.tag === "imp") formula = formula.right;
+          return formula.tag === "eq" || formula.tag === "iff";
+        }).map(([name]) => name);
+        const entries = splitTopLevel(listed[2]!, ",").map(item => item.trim()).flatMap(item => item === "*" ? rewrites : [item]);
+        command = `${listed[1]}${entries.join(", ")}${listed[3]}`;
+      }
+    }
     // The instance search of the scope, prepared the first time a guard
     // of a rewrite rule needs it in this step.
     let scopeInstances: RefinementProver | undefined | null = null;
@@ -12355,6 +12444,15 @@ function elaborateTacticTheorem(
     }
     throw new SurfaceError(line.number, "unknown tactic");
     } catch (error) {
+      if (tolerated) {
+        // try t: the step failed, so the goals stand as they were.
+        pending.splice(0, pending.length, ...tolerated.pending);
+        tolerated.top.locals.clear();
+        for (const [key, value] of tolerated.locals) tolerated.top.locals.set(key, value);
+        tolerated.top.variables.clear();
+        for (const item of tolerated.variables) tolerated.top.variables.add(item);
+        continue;
+      }
       stepFailed = true;
       const message = (error instanceof Error ? error.message : String(error)).replace(/^line \d+: /u, "");
       const unknown = /^unknown proof ([^\s;.]+)/u.exec(message);
