@@ -241,8 +241,8 @@ export const tacticGuideSections = [
     intro: "These forms mark unfinished work and lay out finished work.",
     entries: [
       { syntax: "sorry", summary: "Admit the current goal.", detail: "The goal becomes a named axiom, with its source line recorded. The theorem shows amber, the admitted state.", example: "theorem future_result (x y : Set)\n  shows x = y\nproof\n  sorry" },
-      { syntax: ". tactic", summary: "Start the next focused subgoal branch.", detail: "Indent the following steps beneath the dot. Branches make the proof's shape visible. A step written in a branch whose goal an earlier step already closed, and that does not apply to the next goal, is reported as no goals remain in this case, naming the line that closed the branch.", example: "constructor\n. exact hP\n. exact hQ" },
-      { syntax: "tactic1; . tactic2", summary: "Sequence compact moves on one line.", detail: "Semicolons preserve the same focused-goal order as the multiline form.", example: "constructor; . assumption; . rfl" },
+      { syntax: ". tactic", summary: "Start the next focused subgoal branch, and finish it there.", detail: "Indent the following steps beneath the dot. A bullet focuses the first open goal, and that goal, with every subgoal its steps create, must be proved before the branch ends; the sibling goals become available only after it. A step written in a branch whose goal an earlier step already closed is reported as no goals remain in this case, naming the line that closed the branch and the next goal, which belongs to a sibling bullet. A branch that ends, by a dedent or a sibling bullet, with its goal still open is reported at the bullet, with the goal left. So a change to a lemma that adds or removes a premise is reported at the bullet that proves it.", example: "constructor\n. exact hP\n. exact hQ" },
+      { syntax: "tactic1; . tactic2", summary: "Sequence compact moves on one line.", detail: "Semicolons preserve the same focused-goal order as the multiline form: the pieces after the first continue at its column, so `. left; arith` keeps `arith` in the bullet's branch and `. rcases h with a | b; . cc; . cc` nests both `. cc` beneath the first bullet.", example: "constructor; . assumption; . rfl" },
       { forms: ["tactic"], syntax: "tactic solve(rule) := simp [$rule]", summary: "Declare a small module-scoped tactic macro.", detail: "A macro is shorthand. It expands, with bounded depth, to built-in tactics before checking. Cumulus declares its rewrite sets this way: group_simp, lattice_simp, topology_simp, metric_simp, category_simp, and functor_simp are simp with the laws of the area, each applied where its operands lie in the carrier.", example: "tactic finish(rule) := settle with $rule\n\nproof\n  finish(pair.membership)" },
     ],
   },
@@ -350,7 +350,7 @@ const helpInferenceRules = new Map([
   ["linarith", rule(["linear facts in Γ", "linear certificate for P"], "Γ ⊢ P", "linarith", "the certificate is built from the carrier's order lemmas")],
 
   ["sorry", rule([], "Γ ⊢ P", "sorry", "a synthetic axiom is introduced and recorded")],
-  [". tactic", rule(["each focused goal is solved under Γ"], "Γ ⊢ every goal produced by the parent command", "branches")],
+  [". tactic", rule(["each focused goal, with the subgoals its branch creates, is solved within its branch under Γ"], "Γ ⊢ every goal produced by the parent command", "branches")],
   ["tactic1; . tactic2", rule(["tactic1 produces focused goals", "tactic2 solves the next selected goal under Γ"], "Γ ⊢ the composed tactic result", ";")],
   ["tactic solve(rule) := simp [$rule]", rule(["macro expands to built-in tactic commands", "expanded commands construct a derivation from Γ"], "Γ ⊢ P", "macro", "expansion happens before checking")],
 

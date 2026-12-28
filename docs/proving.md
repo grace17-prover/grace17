@@ -248,11 +248,11 @@ proof expressions and as the source of `rcases` and `cases`. Exact local names t
 rooted in a local fact is resolved locally before global names, following only
 the written path.
 
-### Branches and local scope
+### Branches and bullets
 
-For multi-step branches, put `.` at the branch boundary and indent the
-tactics. A semicolon gives the same sequential meaning on one line
-(`split; . rfl; . rfl`). Both are presentation only.
+When a step leaves several goals, as `constructor` does for a conjunction,
+each goal gets a branch. A bullet `.` opens the branch for the first open
+goal, and the steps that prove it are indented beneath the bullet:
 
 ```g17
 proof
@@ -266,12 +266,74 @@ proof
     exact surjective
 ```
 
-A branch ends when its goal is closed. A step written after that in the
-same branch, such as an `exact` after a `simp` that already closed the
-goal, would be applied to the next goal; when it does not apply there, it
-is reported as `no goals remain in this case; line 8 (simp [pow.two])
-closed it`, naming the line that closed the branch, followed by the
-message the step produced on the next goal.
+Bullets focus strictly. The goal a bullet focuses, together with every
+subgoal its steps create, must be proved inside the branch, and the
+sibling goals become available only after the branch ends. A branch ends at
+the next bullet of its level or where the indentation drops below it.
+
+Strict focusing makes an error appear at the branch where the proof went
+wrong, with the goal in question, instead of several lines later on an
+unrelated goal. Two messages report the mistakes it catches. The first is a
+step written after its branch's goal is already closed:
+
+```g17
+theorem closed_branch (a b : Set)
+  requires same : a = b
+  shows a = b ∧ b = a
+proof
+  constructor
+  . exact same
+    symm
+    exact same
+```
+
+`exact same` proves `a = b`, so the branch is finished and `symm` has
+nothing to act on. With the theorem at line 3 of its file, the message
+reads:
+
+```text
+line 9: no goals remain in this case; line 8 (exact same) closed it;
+the next goal, b = a, belongs to a sibling bullet: start this step with
+". " one level out
+```
+
+The steps meant for `b = a` belong to a second bullet, `. symm` with
+`exact same` beneath it. The second message is a branch that ends with
+its goal still open, often because the step that finishes it is written
+one level too far out:
+
+```g17
+theorem open_branch (a b : Set)
+  requires same : a = b
+  shows a = b ∧ b = a
+proof
+  constructor
+  . symm
+  exact same
+  . symm
+    exact same
+```
+
+With this theorem at line 12, it is reported where the branch ends:
+
+```text
+line 18: the branch opened at line 17 (symm) ends with 1 goal unproved;
+next is b = a; prove it inside the branch, indented beneath the bullet
+```
+
+Indenting `exact same` beneath `. symm` fixes it. Without strict focusing,
+both proofs would go on silently to the next goal and fail, if at all,
+somewhere else. The difference matters most when a library lemma gains or
+loses a premise: the proof that used it now fails at the bullet that
+proves that premise, not at the end of the theorem.
+
+A semicolon puts the same steps on one line (`split; . rfl; . rfl`). The
+pieces after the first continue at its column, so `. left; arith` keeps
+`arith` in the bullet's branch, and `. rcases h with a | b; . cc; . cc`
+nests both `. cc` beneath the first bullet. A block can start right after
+a bullet, as in `. have h : P` with its proof indented beneath it.
+
+### Local scope
 
 Introduced term variables and existential witnesses belong to one proof goal,
 like its assumptions and local facts. Sibling `have` proofs and sibling

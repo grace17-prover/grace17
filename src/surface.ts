@@ -6127,8 +6127,13 @@ function splitTacticLine(line: SourceLine): readonly SourceLine[] {
       }
       // The command following a bullet begins inside that branch. Preserve
       // its effective indentation for nested `have` and `calc` bodies.
+      // The pieces after the first continue at its column: `. left; arith`
+      // keeps `arith` in the bullet's branch, and `. rcases h with a | b;
+      // . cc; . cc` nests both `. cc` beneath the first bullet, as their
+      // own lines would be indented.
       if (text) pieces.push({ text, start: start + leading, end: index - trailing,
-        indent: line.indent + bulletWidth, bullet: bulletWidth > 0 });
+        indent: (pieces.length ? pieces[0]!.indent : line.indent) + bulletWidth,
+        bullet: bulletWidth > 0 });
       start = index + 1;
     }
   }
@@ -6488,7 +6493,15 @@ function elaborateTacticTheorem(
   // reported with the line that closed the branch. A branch is closed once
   // the goals pending when its bullet was read, less its own, are all that
   // remain.
-  const branchFrames: { readonly indent: number; readonly remaining: number; closedAt?: SourceLine }[] = [];
+  const branchFrames: { readonly indent: number; readonly remaining: number; readonly opened: SourceLine; closedAt?: SourceLine }[] = [];
+  // Strict focusing: a bullet's goal, with every subgoal it creates, must be
+  // proved before the branch ends, and a closed branch takes no further steps.
+  const unfinishedBranch = (frame: { readonly remaining: number; readonly opened: SourceLine }, at: number): SurfaceError =>
+    new SurfaceError(at,
+      `the branch opened at line ${frame.opened.number} (${frame.opened.text}) ends with ` +
+      `${pending.length - frame.remaining} ${pending.length - frame.remaining === 1 ? "goal" : "goals"} unproved; ` +
+      `next is ${formatFormula(pending[0]!.goal)}; prove it inside the branch, indented beneath the bullet`,
+      captureTrace ? { initial, steps: traceSteps, ...(narrative.length ? { narrative } : {}), ...(scopeEntries.length ? { scope: scopeEntries } : {}) } : undefined);
 
   interface CalculationRelation {
     readonly key: string;
@@ -6901,10 +6914,20 @@ function elaborateTacticTheorem(
         captureTrace ? { initial, steps: traceSteps, ...(narrative.length ? { narrative } : {}), ...(scopeEntries.length ? { scope: scopeEntries } : {}) } : undefined);
     }
     while (branchFrames.length && (line.indent < branchFrames.at(-1)!.indent ||
-      (line.bullet === true && line.indent <= branchFrames.at(-1)!.indent))) branchFrames.pop();
+      (line.bullet === true && line.indent <= branchFrames.at(-1)!.indent))) {
+      const frame = branchFrames.pop()!;
+      if (pending.length > frame.remaining) throw unfinishedBranch(frame, line.number);
+    }
     const closedBranch = line.bullet !== true && branchFrames.at(-1)?.indent === line.indent
       ? branchFrames.at(-1)!.closedAt : undefined;
-    if (line.bullet === true) branchFrames.push({ indent: line.indent, remaining: pending.length - 1 });
+    if (closedBranch) {
+      const nextGoal = pending.length ? `; the next goal, ${formatFormula(pending[0]!.goal)}, belongs to a sibling bullet: ` +
+        `start this step with \". \" one level out` : "";
+      throw new SurfaceError(line.number,
+        `no goals remain in this case; line ${closedBranch.number} (${closedBranch.text}) closed it${nextGoal}`,
+        captureTrace ? { initial, steps: traceSteps, ...(narrative.length ? { narrative } : {}), ...(scopeEntries.length ? { scope: scopeEntries } : {}) } : undefined);
+    }
+    if (line.bullet === true) branchFrames.push({ indent: line.indent, remaining: pending.length - 1, opened: line });
     const before = snapshot();
     let stepInfo: TacticTraceStep["info"];
     let stepFailed = false;
@@ -11702,11 +11725,7 @@ function elaborateTacticTheorem(
     } catch (error) {
       stepFailed = true;
       const message = (error instanceof Error ? error.message : String(error)).replace(/^line \d+: /u, "");
-      const failure = closedBranch
-        ? new SurfaceError(line.number,
-          `no goals remain in this case; line ${closedBranch.number} (${closedBranch.text}) closed it, ` +
-          `and the step does not apply to the next goal: ${message}`)
-        : error instanceof SurfaceError ? error : new SurfaceError(line.number, message);
+      const failure = error instanceof SurfaceError ? error : new SurfaceError(line.number, message);
       // `traceSteps` is retained by reference: the finally block
       // below appends the failing command and its unchanged/partial goal state.
       if (captureTrace) failure.partialTrace ??= { initial, steps: traceSteps, ...(narrative.length ? { narrative } : {}), ...(scopeEntries.length ? { scope: scopeEntries } : {}) };
@@ -11729,6 +11748,10 @@ function elaborateTacticTheorem(
         command: line.text, ...(stepInfo ? { info: stepInfo } : {}), before, after: snapshot(),
       });
     }
+  }
+
+  for (const frame of [...branchFrames].reverse()) {
+    if (pending.length > frame.remaining) throw unfinishedBranch(frame, lines.at(-1)!.number);
   }
 
   if (calculation) {

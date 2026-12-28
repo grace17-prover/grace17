@@ -1372,7 +1372,7 @@ a synthetic axiom is introduced and recorded
 
 ### `. tactic`
 
-**Start the next focused subgoal branch.** Indent the following steps beneath the dot. Branches make the proof's shape visible. A step written in a branch whose goal an earlier step already closed, and that does not apply to the next goal, is reported as no goals remain in this case, naming the line that closed the branch.
+**Start the next focused subgoal branch, and finish it there.** Indent the following steps beneath the dot. A bullet focuses the first open goal, and that goal, with every subgoal its steps create, must be proved before the branch ends; the sibling goals become available only after it. A step written in a branch whose goal an earlier step already closed is reported as no goals remain in this case, naming the line that closed the branch and the next goal, which belongs to a sibling bullet. A branch that ends, by a dedent or a sibling bullet, with its goal still open is reported at the bullet, with the goal left. So a change to a lemma that adds or removes a premise is reported at the bullet that proves it.
 
 For multi-step branches, put `.` at the branch boundary and indent the tactics beneath it; a `have` block may begin right after the bullet.
 
@@ -1385,14 +1385,14 @@ constructor
 Rule schema:
 
 ```text
-each focused goal is solved under Γ
-─────────────────────────────────────────────  branches
+each focused goal, with the subgoals its branch creates, is solved within its branch under Γ
+────────────────────────────────────────────────────────────────────────────────────────────  branches
 Γ ⊢ every goal produced by the parent command
 ```
 
 ### `tactic1; . tactic2`
 
-**Sequence compact moves on one line.** Semicolons preserve the same focused-goal order as the multiline form.
+**Sequence compact moves on one line.** Semicolons preserve the same focused-goal order as the multiline form: the pieces after the first continue at its column, so `. left; arith` keeps `arith` in the bullet's branch and `. rcases h with a | b; . cc; . cc` nests both `. cc` beneath the first bullet.
 
 Tactics normally occupy one line; a semicolon gives the same sequence on one line.
 

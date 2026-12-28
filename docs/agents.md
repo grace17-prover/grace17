@@ -348,6 +348,15 @@ The checker's message is quoted for each so it can be matched.
   with *` establishes `¬(B < A)` but the goal is `⊥`: list the contradicting
   fact after the premises, `with *{2}, le, lt`. The message is "proof
   establishes ¬..., but the goal is ⊥".
+- **A bullet's goal is finished inside its branch.** A step written after
+  its branch's goal was closed fails with "no goals remain in this case;
+  line K (…) closed it; the next goal, G, belongs to a sibling bullet":
+  start that step with `. ` one level out. A branch that ends with its goal
+  open fails with "the branch opened at line N (…) ends with 1 goal
+  unproved; next is G": the steps that finish G belong indented beneath
+  the bullet. Both point at the branch where the proof went wrong, so when
+  a lemma gains or loses a premise, look at the bullet the message names
+  rather than at a later goal.
 - **A contradiction branch starts with `exfalso`.** "proof establishes ⊥,
   but the goal is ∃ ..." means the goal was never changed to `⊥`.
 - **A near miss names where it misses.** When the established formula and
