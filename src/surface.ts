@@ -8757,7 +8757,7 @@ function elaborateTacticTheorem(
               "refine cannot infer an existential witness; write the witness explicitly");
           }
           cursor += 1;
-          const witness = parseTerm(entry, kernel, variables, line.number, scope);
+          const witness = existentialWitness(kernel, scope, line.number, formula, parseTerm(entry, kernel, variables, line.number, scope));
           const instance = substituteFormula(formula.body, formula.variable, witness);
           const evidence = build(instance);
           return proofs => existsIntro(formula.variable, formula.body, witness, evidence(proofs));
@@ -9188,7 +9188,7 @@ function elaborateTacticTheorem(
     if (witness) {
       const target = goalThroughDefinition(["exists"]).goal;
       if (target.tag !== "exists") throw new SurfaceError(line.number, "witness requires an existential goal");
-      const term = parseTerm(witness[1]!, kernel, variables, line.number, scope);
+      const term = existentialWitness(kernel, scope, line.number, target, parseTerm(witness[1]!, kernel, variables, line.number, scope));
       const instance = substituteFormula(target.body, target.variable, term);
       // A carrier guard conjunct on the witness, such as the `Nat(k)` of
       // `∃ k, Nat(k) ∧ …`, is routine: it is discharged from the context or
@@ -14061,9 +14061,16 @@ function naturalTransport(
       if (subLaw && natSub && term.tag === "app" && term.fn === natSub && term.args.length === 2) {
         const cases = instance(subLaw, term.args[0]!, term.args[1]!);
         if (cases) facts.push({ formula: kernel.checkProof(cases, [...assumptions()]), proof: cases });
-        // The operands of a difference are naturals too.
+        // The operands of a difference are naturals too. A literal operand
+        // is a numeral of ℤ: its cast, which the law leaves as written, is
+        // equated with the numeral the other facts use.
         for (const operand of term.args) {
-          if (atoms.has(termCanonical(operand)) || naturalValue(operand) !== undefined) continue;
+          if (naturalValue(operand) !== undefined) {
+            const numeral = instance(laws.numeral!, operand);
+            if (numeral) facts.push({ formula: kernel.checkProof(numeral, [...assumptions()]), proof: numeral });
+            continue;
+          }
+          if (atoms.has(termCanonical(operand))) continue;
           const operandNonneg = instance(laws.nonneg!, operand);
           if (operandNonneg) facts.push({ formula: kernel.checkProof(operandNonneg, [...assumptions()]), proof: operandNonneg });
         }
@@ -14624,7 +14631,15 @@ function parseProofExpression(
       const extra: Formula[] = [];
       // A local fact whose nested binders were brought forward offers all
       // its premises to the named entries.
-      const allowance = prenexed || (expressionContext.applicationGoal && supplied.length === 0)
+      // So does a local fact whose named entry fits none of the premises
+      // it would otherwise reach but fits a later one: close with far, for
+      // close : ∀ n ∈ ℕ, N ≤ n → n ∈ P and far : N ≤ m.
+      const leadingPremises: Formula[] = [];
+      for (let probe = pattern; probe.tag === "imp"; probe = probe.right) leadingPremises.push(probe.left);
+      const reachesLater = metadataFree && namedEvidence.some(item => item !== null && item !== undefined &&
+        !leadingPremises.slice(0, namedPrefix.length).some(premise => matchFormula(premise, item, names, new Map())) &&
+        leadingPremises.slice(namedPrefix.length).some(premise => matchFormula(premise, item, names, new Map())));
+      const allowance = prenexed || reachesLater || (expressionContext.applicationGoal && supplied.length === 0)
         ? Infinity : namedPrefix.length + trailingEvidence;
       if (goal) {
         let conclusion = pattern;
@@ -19657,6 +19672,26 @@ function classMembershipFormula(
  * elaboration metadata only: the kernel receives the bounded
  * quantifier expansion using membership.
  */
+/**
+ * A literal witness of an existential bounded in a number system,
+ * ∃ δ ∈ ℝ, … or ∃ δ, Real(δ) ∧ …, is that system's numeral: refine ⟨1, …⟩
+ * gives the real one, never the natural number.
+ */
+function existentialWitness(kernel: Kernel, scope: SurfaceScope, line: number, existential: Formula, witness: Term): Term {
+  if (existential.tag !== "exists" || witness.tag !== "nat" || notationResultTypes.has(witness)) return witness;
+  const guard = existential.body.tag === "and" ? existential.body.left : existential.body;
+  const bound = (formula: Formula): string | undefined => {
+    if (formula.tag !== "pred") return undefined;
+    const variable = (term: Term | undefined): boolean => term?.tag === "var" && term.name === existential.variable;
+    if (formula.pred === "in" && formula.args.length === 2 && variable(formula.args[0])) return boundedCarrierType(kernel, formula.args[1]!);
+    if (formula.args.length === 1 && variable(formula.args[0])) return formula.pred;
+    return undefined;
+  };
+  const sort = bound(guard);
+  if (!sort || sort === "Set" || sort === "Nat" || shortName(sort) === "Nat") return witness;
+  return typedNumeral(kernel, scope, line, witness, sort) ?? requiredTypedNumeral(kernel, scope, line, witness, sort) ?? witness;
+}
+
 function boundedCarrierType(
   kernel: Kernel, bound: Term,
 ): string | undefined {
@@ -21140,6 +21175,34 @@ function ringNumeral(kernel: Kernel, scope: SurfaceScope, term: Term, ring: Ring
   if (!symbol) throw new SurfaceError(line,
     `the scoped ring numeral ${n} needs ringNat from Grace.Cumulus.Algebra.Ring.Numeral; import Grace.Cumulus.Algebra.Ring`);
   return app(symbol, ring.add, ring.zero, ring.one, nat(n));
+}
+
+/**
+ * A bare literal beside an element of a structure a hypothesis supplies,
+ * 2 * a under CommRing(R) with a in R.carrier, is the structure's numeral:
+ * R.zero, R.one, or R[k], the k-fold sum of one, as in a ring scope. It is
+ * never the natural number. An operation whose right operand is a natural,
+ * the power a ^ 2, keeps its literal.
+ */
+function structureNumeral(
+  kernel: Kernel, scope: SurfaceScope, line: number, operation: HypothesisOperation, term: Term,
+): Term {
+  if (term.tag !== "nat" || naturalValue(term) === undefined || notationResultTypes.has(term)) return term;
+  const target = operation.notation.target;
+  if (shortName(target) === "pow") return term;
+  const op = operation.operation;
+  const [structureValue, prefix] = op.tag === "app" && op.args.length === 1
+    ? [op.args[0]!, op.fn.slice(0, op.fn.lastIndexOf(".") + 1)]
+    : [op, target.slice(0, target.lastIndexOf(".") + 1)];
+  const [zero, one, add] = ["zero", "one", "add"].map(field => `${prefix}${field}`);
+  if (![zero, one, add].every(name => kernel.functions.get(name!) === 1)) return term;
+  const value = naturalValue(term)!;
+  if (value === 0n) return app(zero!, structureValue);
+  if (value === 1n) return app(one!, structureValue);
+  const ringNat = ringNatSymbol(kernel, scope);
+  if (!ringNat) throw new SurfaceError(line,
+    `the literal ${value} beside an element of ${formatTerm(structureValue)} is its numeral, which needs ringNat; import Grace.Cumulus.Algebra.Ring`);
+  return app(ringNat, app(add!, structureValue), app(zero!, structureValue), app(one!, structureValue), nat(value));
 }
 
 interface HypothesisOperation {
@@ -22870,7 +22933,8 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         const operation = selectHypothesisOperation(kernel, scope, hypothesisCandidates, [left, right], line,
           hypothesisCandidates.length < candidates.length - structureCandidates.length);
         if (operation) {
-          left = app(operation.notation.target, operation.operation, left, right);
+          left = app(operation.notation.target, operation.operation,
+            structureNumeral(kernel, scope, line, operation, left), structureNumeral(kernel, scope, line, operation, right));
           continue;
         }
       }

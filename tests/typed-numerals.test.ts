@@ -67,3 +67,35 @@ proof
   sorry
 `), /the literal 4 stands where a Real is expected, but no Real numeral notation for 4 is in scope: import Grace\.Cumulus\.Real\.Natural/u);
 });
+
+test("a literal beside an element of a bundled ring is the ring's numeral, and a power keeps a natural exponent", () => {
+  const result = check("BundledNumerals", `import Grace.Cumulus.Algebra.Ring.Pow
+
+theorem square.add (R : Set) (a b : R)
+  requires comm : CommRing(R)
+  shows (a + b) ^ 2 = a ^ 2 + 2 * a * b + b ^ 2
+proof
+  ring
+
+theorem successor (R : Set) (a : R)
+  requires comm : CommRing(R)
+  shows a + 1 - 1 = a
+proof
+  ring
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+});
+
+test("a literal witness of an existential over ℝ is the real numeral", () => {
+  const result = check("RealWitness", `import Grace.Cumulus.Real.Natural
+import Grace.Cumulus.Real.Squares
+
+theorem positive
+  shows ∃ δ ∈ ℝ, 0 < δ
+proof
+  refine ⟨1, ?_, ?_⟩
+  . typecheck
+  . linarith
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+});

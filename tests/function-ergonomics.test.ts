@@ -88,6 +88,13 @@ theorem both (A : Set, P : Set)
 proof
   exact h with a, b, p
 
+theorem later_premise (m : Nat) (P Q : Set)
+  requires close : ∀ n ∈ ℕ, n ∈ Q → n ∈ P
+  requires far : m ∈ Q
+  shows m ∈ P
+proof
+  exact close with far
+
 theorem only_last (A : Set, P : Set)
   requires h : ∀ x ∈ A, ∀ y ∈ A, (x, y) ∈ P → (y, x) ∈ P
   requires a : 0 ∈ A
