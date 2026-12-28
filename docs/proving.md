@@ -1050,6 +1050,19 @@ mathematical structure:
 
 ### Structural induction on a datatype
 
+When every case falls to the same step, write it once after `<;>`:
+
+```g17 fragment
+theorem app.nil {A : Set} (xs : List(A))
+  shows app(xs, []) = xs
+proof
+  induction xs <;> simp [app, *]
+```
+
+Each constructor case runs the step, as if its header were written with the
+step after the arrow, and `simp [*]` brings in the induction hypothesis. When
+the cases differ, write them out as below.
+
 Place `induction n` at the start of the proof block, below the `proof`
 keyword. Steps written before it run first, against the theorem's premises:
 each fact they prove that mentions neither `n` nor a generalized variable is

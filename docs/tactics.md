@@ -43,7 +43,7 @@ ends with the natural-deduction rule schema its proof term reduces to, with
 | [Changing the view](#changing-the-view) | [`symm  /  symm at h`](#symm-symm-at-h), [`rw h  /  rewrite h  /  rw ← h`](#rw-h-rewrite-h-rw-h), [`rw [h₁, h₂] / rwa h`](#rw-h1-h2-rwa-h), [`rw under h at fact`](#rw-under-h-at-fact), [`simp [rules]`](#simp-rules), [`simpa [rules] using fact`](#simpa-rules-using-fact), [`unfold name`](#unfold-name), [`change P`](#change-p), [`ext x`](#ext-x), [`clear h`](#clear-h), [`rename h => betterName`](#rename-h-bettername), [`revert h`](#revert-h), [`set x := t with h`](#set-x-t-with-h) |
 | [Search and automation](#search-and-automation) | [`exact?`](#exact), [`apply?`](#apply), [`rw?`](#rw), [`settle with rules`](#settle-with-rules), [`typecheck`](#typecheck), [`synthesize`](#synthesize), [`cc  /  congruence  /  cc [facts]`](#cc-congruence-cc-facts), [`decide`](#decide), [`compute`](#compute) |
 | [Arithmetic](#arithmetic) | [`ring`](#ring), [`ring [h₁, h₂]`](#ring-h1-h2), [`ring (monomials := N)`](#ring-monomials-n), [`ring_nf`](#ringnf), [`linear_combination 2 * h1 - h2`](#linearcombination-2-h1---h2), [`arith`](#arith), [`linarith`](#linarith), [`omega`](#omega) |
-| [Shaping a development](#shaping-a-development) | [`sorry`](#sorry), [`. tactic`](#tactic), [`tactic1; . tactic2`](#tactic1-tactic2), [`tactic solve(rule) := simp [$rule]`](#tactic-solverule-simp-rule) |
+| [Shaping a development](#shaping-a-development) | [`sorry`](#sorry), [`. tactic`](#tactic), [`t <;> u`](#t-u), [`all_goals t`](#allgoals-t), [`try t`](#try-t), [`tactic1; . tactic2`](#tactic1-tactic2), [`tactic solve(rule) := simp [$rule]`](#tactic-solverule-simp-rule) |
 | [Induction](#induction) | [`induction n [generalizing s ...] [with]`](#induction-n-generalizing-s-with), [`induction finite with G a`](#induction-finite-with-g-a), [`induction x using membership`](#induction-x-using-membership), [`induction x over A ordered by r certified by founded`](#induction-x-over-a-ordered-by-r-certified-by-founded) |
 
 ## The first moves
@@ -804,7 +804,7 @@ x occurs free in neither s nor t; ∀ and reverse rewriting are analogous
 
 ### `simp [rules]`
 
-**Normalize, decide membership, and close with the logical search.** A rule that is an equivalence, such as a membership law, is opened at every instance of a fact under simp […] at h, inside binders included, as unfold opens it; the law x ∉ ∅ and any rule stating a negation rewrite the atom to ⊥, which is absorbed: ⊥ ∧ P is ⊥, ⊥ ∨ P is P, and P ↔ ⊥ is ¬P. A residue the rewrites leave is closed when it is a propositional consequence of the context or a closed numeral computation, as 1 + 1 = 2 is. simp with rules is equivalent. It closes the goal when normalization, ground reasoning, or the logical search suffice; otherwise a checked proposition equivalence may replace the focused goal so simplification can continue incrementally. Membership in compound sets needs no rules: the laws of ∪, ∩, ∖, {a}, {a, b}, △, and ∅ are applied by default, in a goal and under simp at h alike, so x ∈ A ∖ {a} opens to x ∈ A ∧ x ≠ a everywhere; the visible membership characterizations and the Subset definition are instantiated where the goal's atoms match them, universal hypotheses are instantiated at the terms in play, and the result is decided by case analysis with congruence closure, so ext y then simp proves insert(x, V ∖ {x}) = V from x ∈ V, and C ∖ {f} ⊆ (T ∖ {f}) ∪ {e} follows by simp from C ⊆ T ∪ {e} and f ≠ e. Other definitions are named, as in simp [pow]. A predicate definition among the rules, simp [EvenSet] or simp [EvenSet] at h, is opened wherever the goal or fact mentions it, as unfold opens it. Inside a logical goal the named equalities are applied to a bounded fixed point, so simp [fst.pair, snd.pair] reduces every layer of fst(fst(((a, b), c))) ∈ A and leaves a ∈ A for the next tactic, or closes the goal when the context settles it. Add at h to simplify a proved proposition in place, or at h, k to simplify several in turn. Conditional rewrite hypotheses use context and soft typing by default; opt into recursive relief with simp (backchain := 2, work := 128) [rules]. Relief shares its work allowance and never splits cases. In a disjunction, the incremental pass may use negated sibling literals, discharging them in the reconstructed proof. A fact among the rules settles its atom everywhere, inside opened bodies and under binders, ⊤ for the fact and ⊥ for its negation; closed numerals are evaluated in any subformula; the truth values are absorbed; and the residue stays as the next goal whenever a rule made progress. A fact brought to ⊥ by simp […] at h closes the goal, and so does a residue the other facts of the context refute, x ∉ A beside hA : x ∈ A; a residue the context does not refute stands as the rules left it. An equation between distinct closed literals, 0 = 1, and an equation of ordered pairs with a distinct literal coordinate, (0, e) = (1, k), are ⊥ in every position, in a goal, inside a residue, and in a fact, so simp at h with h : 0 = 1 closes the goal. The Subset definition is instantiated with or without named rules. In the logical search a conjunction, an implication, and a universal goal are decomposed before any hypothesis is split, so the cost depends on the goal and the rules rather than on the number of unrelated hypotheses.
+**Normalize, decide membership, and close with the logical search.** A rule that is an equivalence, such as a membership law, is opened at every instance of a fact under simp […] at h, inside binders included, as unfold opens it; the law x ∉ ∅ and any rule stating a negation rewrite the atom to ⊥, which is absorbed: ⊥ ∧ P is ⊥, ⊥ ∨ P is P, and P ↔ ⊥ is ¬P. A residue the rewrites leave is closed when it is a propositional consequence of the context or a closed numeral computation, as 1 + 1 = 2 is. simp with rules is equivalent. It closes the goal when normalization, ground reasoning, or the logical search suffice; otherwise a checked proposition equivalence may replace the focused goal so simplification can continue incrementally. Membership in compound sets needs no rules: the laws of ∪, ∩, ∖, {a}, {a, b}, △, and ∅ are applied by default, in a goal and under simp at h alike, so x ∈ A ∖ {a} opens to x ∈ A ∧ x ≠ a everywhere; the visible membership characterizations and the Subset definition are instantiated where the goal's atoms match them, universal hypotheses are instantiated at the terms in play, and the result is decided by case analysis with congruence closure, so ext y then simp proves insert(x, V ∖ {x}) = V from x ∈ V, and C ∖ {f} ⊆ (T ∖ {f}) ∪ {e} follows by simp from C ⊆ T ∪ {e} and f ≠ e. Other definitions are named, as in simp [pow]; simp [*] adds every local equation, equivalence, or universally quantified fact, as in induction xs <;> simp [app, *], where it brings in the induction hypothesis. A predicate definition among the rules, simp [EvenSet] or simp [EvenSet] at h, is opened wherever the goal or fact mentions it, as unfold opens it. Inside a logical goal the named equalities are applied to a bounded fixed point, so simp [fst.pair, snd.pair] reduces every layer of fst(fst(((a, b), c))) ∈ A and leaves a ∈ A for the next tactic, or closes the goal when the context settles it. Add at h to simplify a proved proposition in place, or at h, k to simplify several in turn. Conditional rewrite hypotheses use context and soft typing by default; opt into recursive relief with simp (backchain := 2, work := 128) [rules]. Relief shares its work allowance and never splits cases. In a disjunction, the incremental pass may use negated sibling literals, discharging them in the reconstructed proof. A fact among the rules settles its atom everywhere, inside opened bodies and under binders, ⊤ for the fact and ⊥ for its negation; closed numerals are evaluated in any subformula; the truth values are absorbed; and the residue stays as the next goal whenever a rule made progress. A fact brought to ⊥ by simp […] at h closes the goal, and so does a residue the other facts of the context refute, x ∉ A beside hA : x ∈ A; a residue the context does not refute stands as the rules left it. An equation between distinct closed literals, 0 = 1, and an equation of ordered pairs with a distinct literal coordinate, (0, e) = (1, k), are ⊥ in every position, in a goal, inside a residue, and in a fact, so simp at h with h : 0 = 1 closes the goal. The Subset definition is instantiated with or without named rules. In the logical search a conjunction, an implication, and a universal goal are decomposed before any hypothesis is split, so the cost depends on the goal and the rules rather than on the number of unrelated hypotheses.
 
 `simp` normalizes with checked definitions, equalities, ground computation, and routine logical assembly. It evaluates closed `Bool` expressions and discharges many constructive propositional tautologies; for complete classical propositional reasoning use `tauto`.
 
@@ -1423,6 +1423,58 @@ Rule schema:
 each focused goal, with the subgoals its branch creates, is solved within its branch under Γ
 ────────────────────────────────────────────────────────────────────────────────────────────  branches
 Γ ⊢ every goal produced by the parent command
+```
+
+### `t <;> u`
+
+**Run u on every goal t leaves.** induction xs <;> simp [defs, *] proves a list law in one line: each constructor case runs the simp, as if every case header carried it after its arrow. constructor <;> omega proves both sides of a conjunction. u runs on the goals t produced, in order, and the goals it leaves stay open for the steps that follow.
+
+```g17
+induction xs <;> simp [app, *]
+```
+
+Rule schema:
+
+```text
+Γ ⊢ P via t gives Γᵢ ⊢ Pᵢ    u on each Γᵢ ⊢ Pᵢ
+──────────────────────────────────────────────  <;>
+Γ ⊢ P
+the proofs u builds close the goals t left
+```
+
+### `all_goals t`
+
+**Run t on every open goal.** The goals are taken in order; a goal t leaves open stays for the next step.
+
+```g17
+constructor
+all_goals omega
+```
+
+Rule schema:
+
+```text
+t on each open goal
+───────────────────  all_goals
+Γᵢ ⊢ Pᵢ for every i
+each goal is closed or replaced as t does it
+```
+
+### `try t`
+
+**Run t, and do nothing if it fails.** When t fails, the goal and the local facts stand as they were before it. With no goal left, try t does nothing. A goal that try did not prove still has to be proved by the steps that follow.
+
+```g17
+try omega
+```
+
+Rule schema:
+
+```text
+t, when it succeeds
+───────────────────  try
+Γ ⊢ P
+a failed t leaves the goal unchanged
 ```
 
 ### `tactic1; . tactic2`
