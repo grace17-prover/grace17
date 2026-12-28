@@ -19491,8 +19491,10 @@ function parseFormula(
           `cannot resolve notation ${token} for operand types ${display(leftTypes)}, ${display(rightTypes)}; candidates are ${candidates.map(notationTypeLabel).join("; ")}`);
       }
       const [leftType, rightType] = notationOperandTypes(notation);
-      const typedLeft = leftType ? typedNumeral(kernel, scope, line, left, leftType) ?? coerced(left, leftTypes, leftType) ?? left : left;
-      const typedRight = rightType ? typedNumeral(kernel, scope, line, right, rightType) ?? coerced(right, rightTypes, rightType) ?? right : right;
+      const typedLeft = leftType ? typedNumeral(kernel, scope, line, left, leftType) ?? coerced(left, leftTypes, leftType) ??
+        requiredTypedNumeral(kernel, scope, line, left, leftType) ?? left : left;
+      const typedRight = rightType ? typedNumeral(kernel, scope, line, right, rightType) ?? coerced(right, rightTypes, rightType) ??
+        requiredTypedNumeral(kernel, scope, line, right, rightType) ?? right : right;
       return pred(notation.target, ...(notation.leadingArguments ?? []),
         ...(notation.reversed ? [typedRight, typedLeft] : [typedLeft, typedRight]));
     }
@@ -19979,6 +19981,27 @@ function typedNumeral(
 }
 
 /**
+ * A bare literal in a position whose sort has numerals, an operand of a
+ * real or an integer operation: the sort's numeral for it, or an error
+ * that names the module declaring it. The literal is never left as the
+ * natural number, which would silently mean something else.
+ */
+function requiredTypedNumeral(
+  kernel: Kernel, scope: SurfaceScope, line: number, term: Term, type: string,
+): Term | undefined {
+  const typed = typedNumeral(kernel, scope, line, term, type);
+  if (typed || type === "Nat" || notationResultTypes.has(term)) return typed;
+  const value = naturalValue(term);
+  if (value === undefined || term.tag !== "nat") return undefined;
+  const numeric = (surfaceEnvironments.get(kernel)?.notations ?? [])
+    .some(item => item.kind === "function" && item.fixity === "numeral" && item.operandType === type);
+  if (!numeric) return undefined;
+  const label = type.split(".").at(-1)!;
+  throw new SurfaceError(line, `the literal ${value} stands where ${/^[AEIOU]/u.test(label) ? "an" : "a"} ${label} is expected, but ` +
+    missingNumeralAdvice(kernel, label, type, value) + `; it is not read as the natural number ${value}`);
+}
+
+/**
  * An equation between a term of a sort a coercion reads from and a term of
  * the sort it reads into, k! = X with X real, takes the coercion on the
  * first: realNat(k!) = X. A numeral keeps its typed declaration.
@@ -20290,6 +20313,7 @@ function harmonizeTypedNumerals(
       .map(type => typedNumeral(kernel, scope, line, numeral, type))
       .filter((term): term is Term => term !== undefined);
     if (conversions.length === 1) return conversions[0]!;
+    if (known.length === 1 && !conversions.length) return requiredTypedNumeral(kernel, scope, line, numeral, known[0]!) ?? numeral;
     if (known.length || conversions.length) return numeral;
     // With no sort on the other side, the certified typing rules decide,
     // so that f′(X) = 0 reads the zero of the carrier f′(X) is proved to
@@ -21459,6 +21483,14 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
   const numeralFor = (term: Term, type: string): Term | undefined => {
     return typedNumeral(kernel, scope, line, term, type);
   };
+  const strictNumeral = (term: Term, type: string): Term | undefined =>
+    requiredTypedNumeral(kernel, scope, line, term, type);
+  // A literal applied to a graph reads in the graph's domain: realExp(1)
+  // with realExp defined over ℝ is the exponential at the real one.
+  const graphArgument = (graph: Term, argument: Term): Term => {
+    const sort = graph.tag === "app" ? surfaceEnvironments.get(kernel)?.signatures.get(graph.fn)?.indexSort : undefined;
+    return sort && sort !== "Set" && sort !== "Class" ? numeralFor(argument, sort) ?? strictNumeral(argument, sort) ?? argument : argument;
+  };
   // The sort the position of a term fixes for it, when one does: the
   // parameter an argument fills, the other operand of an infix, or an
   // annotation around it. It decides a numeral under an overloaded prefix
@@ -21595,7 +21627,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
           `cannot resolve notation ${shape.token} for operand type ${actual}; candidates are ${sortList(prefixCandidates).join(", ")}`);
       }
       const result = app(selected.target, ...(selected.leadingArguments ?? []),
-        selected.operandType ? numeralFor(operand, selected.operandType) ?? operand : operand);
+        selected.operandType ? strictNumeral(operand, selected.operandType) ?? operand : operand);
       if (selected.operandType) notationResultTypes.set(result, selected.operandType);
       return result;
     }
@@ -21939,7 +21971,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
           const applySymbol = resolveExisting("apply", scope,
             candidate => kernel.functions.get(candidate) === 2, line, "function application");
           rejectAnnotatedArguments(kernel, scope, line, applySymbol, [graph, args[0]!], [undefined, argumentAnnotations[0]]);
-          return app(applySymbol, graph, args[0]!);
+          return app(applySymbol, graph, graphArgument(graph, args[0]!));
         }
       }
       if (!kernel.functions.has(symbol) && !kernel.predicates.has(symbol) && symbol !== scope.pendingFunction &&
@@ -22027,7 +22059,8 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         const symbol = resolveExisting("apply", scope,
           candidate => kernel.functions.get(candidate) === 2, line, "function application");
         rejectAnnotatedArguments(kernel, scope, line, symbol, [result, argument], [undefined, annotated]);
-        result = registeredApplication(kernel, scope, result, argument, line) ?? app(symbol, result, argument);
+        const typedArgument = graphArgument(result, argument);
+        result = registeredApplication(kernel, scope, result, typedArgument, line) ?? app(symbol, result, typedArgument);
         continue;
       }
       take("[");
@@ -22046,7 +22079,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
       const symbol = resolveExisting("apply", scope,
         candidate => kernel.functions.get(candidate) === 2, line, "function application");
       if (argument === index) rejectAnnotatedArguments(kernel, scope, line, symbol, [result, argument], [undefined, annotated]);
-      result = app(symbol, result, argument);
+      result = app(symbol, result, argument === index ? graphArgument(result, argument) : argument);
     }
     return result;
   };
@@ -22100,7 +22133,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
             `cannot resolve notation ${shape.token} for operand type ${actual}; candidates are ${postfixCandidates.map(item => item.operandType ?? "untyped").join(", ")}`);
         }
         left = app(selected.target, ...(selected.leadingArguments ?? []),
-          selected.operandType ? numeralFor(left, selected.operandType) ?? left : left);
+          selected.operandType ? strictNumeral(left, selected.operandType) ?? left : left);
         if (selected.operandType) notationResultTypes.set(left, selected.operandType);
         left = applied(left);
         continue;
@@ -22260,8 +22293,8 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
           `cannot resolve notation ${shape.token} for operand types ${actual}; candidates are ${[...new Set(candidates.map(notationTypeLabel))].join("; ")}`);
       }
       const [leftType, rightType] = notationOperandTypes(selected);
-      if (leftType) left = numeralFor(left, leftType) ?? coerced(left, leftTypes, leftType) ?? left;
-      if (rightType) right = numeralFor(right, rightType) ?? coerced(right, rightTypes, rightType) ?? right;
+      if (leftType) left = numeralFor(left, leftType) ?? coerced(left, leftTypes, leftType) ?? strictNumeral(left, leftType) ?? left;
+      if (rightType) right = numeralFor(right, rightType) ?? coerced(right, rightTypes, rightType) ?? strictNumeral(right, rightType) ?? right;
       left = app(selected.target, ...(selected.leadingArguments ?? []), left, right);
       if (selected.operandType) notationResultTypes.set(left, selected.operandType);
     }
