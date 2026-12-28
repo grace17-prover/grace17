@@ -771,6 +771,7 @@ statements and assumptions.
 - [Library search](library-search.md): finding results and exploring their statements.
 - [Workbench guide](workbench.md): editor and project workflows.
 - [Notation guide](notation.md): mathematical notation and input.
+- [Arithmetic](arithmetic.md): `ring`, `linarith`, and `omega` over ℕ, ℤ, and ℝ.
 
 Grace17 is still developing. Cumulus is much smaller than the mature libraries,
 and some constructions still need more carrier and operation information than I

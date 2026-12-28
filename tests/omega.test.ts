@@ -1,0 +1,90 @@
+// Part of the Grace17 proof assistant for mathematics based on set theory.
+// Copyright (c) 2026 Grant Passmore.
+// Released under the Apache License 2.0. See LICENSE in the repository root.
+// Authors: Grant Passmore
+
+// linarith over ℤ and omega over ℤ and ℕ: the discreteness of the integers,
+// case splits, truncated subtraction, and remainders by literals.
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import { checkWorkbenchFiles } from "../src/workbench.ts";
+
+const check = (name: string, body: string) =>
+  checkWorkbenchFiles([{ name: `${name}.g17`, source: `module ${name}\nimport Grace.Cumulus.Int\n${body}` }]);
+
+test("linarith decides linear arithmetic over ℤ, using that the integers are discrete", () => {
+  const result = check("IntegerLinarith", `
+theorem solve (x y : Integer)
+  requires first : 3 * x + 2 * y = 7
+  requires second : x - y = 4
+  shows x = 3
+proof
+  linarith
+
+theorem between (x : Integer)
+  requires low : 1 < x
+  requires high : x < 3
+  shows x = 2
+proof
+  linarith
+
+theorem rounding (x : Integer)
+  requires h : 0 < 2 * x
+  shows 1 ≤ x
+proof
+  linarith
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+});
+
+test("omega splits cases and moves facts about naturals to ℤ", () => {
+  const result = check("Omega", `
+theorem split (x : Integer)
+  requires a : x ≠ 0
+  requires b : 0 ≤ x
+  shows 1 ≤ x
+proof
+  omega
+
+theorem either (x : Integer)
+  requires h : x = 1 ∨ x = 2
+  shows 0 < x ∧ x < 3
+proof
+  omega
+
+theorem naturals (a b c : Nat)
+  requires sum : a + b = 10
+  requires small : b ≤ 3
+  requires double : c = 2 * a
+  shows 14 ≤ c
+proof
+  omega
+
+theorem successor (n : Nat)
+  shows n + 1 ≠ 0 ∧ n + 1 = succ(n)
+proof
+  omega
+
+theorem truncated (a b : Nat)
+  shows a - b ≤ a
+proof
+  omega
+
+theorem remainder (n : Nat)
+  shows n % 2 = 0 ∨ n % 2 = 1
+proof
+  omega
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+});
+
+test("omega says what it could not prove", () => {
+  assert.throws(() => check("OmegaFails", `
+theorem wrong (x : Integer)
+  requires h : 0 ≤ x
+  shows 1 ≤ x
+proof
+  omega
+`), /omega could not prove 1 ≤ x from the linear facts about integers in context/u);
+});

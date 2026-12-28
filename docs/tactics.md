@@ -42,7 +42,7 @@ ends with the natural-deduction rule schema its proof term reduces to, with
 | [Logic and witnesses](#logic-and-witnesses) | [`constructor  /  split`](#constructor-split), [`refine ⟨a, ha, b, hb, _⟩`](#refine-a-ha-b-hb), [`left  /  right`](#left-right), [`witness t  /  use t`](#witness-t-use-t), [`rcases h with ⟨h₁, h₂, h₃⟩`](#rcases-h-with-h1-h2-h3), [`obtain ⟨x, hx, rfl⟩ := fact`](#obtain-x-hx-rfl-fact), [`cases h with hp \| hq`](#cases-h-with-hp-hq), [`rcases h with hp \| hq \| hr`](#rcases-h-with-hp-hq-hr), [`obtain ⟨x, hx, y, hy⟩ := fact`](#obtain-x-hx-y-hy-fact), [`exfalso`](#exfalso), [`by_contra h`](#bycontra-h), [`by_cases h : P`](#bycases-h-p), [`contradiction`](#contradiction), [`tauto`](#tauto) |
 | [Changing the view](#changing-the-view) | [`symm  /  symm at h`](#symm-symm-at-h), [`rw h  /  rewrite h  /  rw ← h`](#rw-h-rewrite-h-rw-h), [`rw [h₁, h₂] / rwa h`](#rw-h1-h2-rwa-h), [`rw under h at fact`](#rw-under-h-at-fact), [`simp [rules]`](#simp-rules), [`simpa [rules] using fact`](#simpa-rules-using-fact), [`unfold name`](#unfold-name), [`change P`](#change-p), [`ext x`](#ext-x), [`clear h`](#clear-h), [`rename h => betterName`](#rename-h-bettername), [`revert h`](#revert-h), [`set x := t with h`](#set-x-t-with-h) |
 | [Search and automation](#search-and-automation) | [`exact?`](#exact), [`apply?`](#apply), [`rw?`](#rw), [`settle with rules`](#settle-with-rules), [`typecheck`](#typecheck), [`synthesize`](#synthesize), [`cc  /  congruence  /  cc [facts]`](#cc-congruence-cc-facts), [`decide`](#decide), [`compute`](#compute) |
-| [Arithmetic](#arithmetic) | [`ring`](#ring), [`ring [h₁, h₂]`](#ring-h1-h2), [`ring (monomials := N)`](#ring-monomials-n), [`ring_nf`](#ringnf), [`linear_combination 2 * h1 - h2`](#linearcombination-2-h1---h2), [`arith`](#arith), [`linarith`](#linarith) |
+| [Arithmetic](#arithmetic) | [`ring`](#ring), [`ring [h₁, h₂]`](#ring-h1-h2), [`ring (monomials := N)`](#ring-monomials-n), [`ring_nf`](#ringnf), [`linear_combination 2 * h1 - h2`](#linearcombination-2-h1---h2), [`arith`](#arith), [`linarith`](#linarith), [`omega`](#omega) |
 | [Shaping a development](#shaping-a-development) | [`sorry`](#sorry), [`. tactic`](#tactic), [`tactic1; . tactic2`](#tactic1-tactic2), [`tactic solve(rule) := simp [$rule]`](#tactic-solverule-simp-rule) |
 | [Induction](#induction) | [`induction n [generalizing s ...] [with]`](#induction-n-generalizing-s-with), [`induction finite with G a`](#induction-finite-with-g-a), [`induction x using membership`](#induction-x-using-membership), [`induction x over A ordered by r certified by founded`](#induction-x-over-a-ordered-by-r-certified-by-founded) |
 
@@ -1198,7 +1198,7 @@ the kernel reruns the evaluation
 
 ## Arithmetic
 
-These tactics do the algebraic bookkeeping so the proof can stay about its idea.
+These tactics do the algebraic bookkeeping so the proof can stay about its idea. See the arithmetic guide (docs/arithmetic.md) for choosing among ring, linear_combination, linarith, and omega, with checked examples.
 
 ### `ring`
 
@@ -1359,6 +1359,24 @@ linear facts in Γ    linear certificate for P
 ─────────────────────────────────────────────  linarith
 Γ ⊢ P
 the certificate is built from the carrier's order lemmas
+```
+
+### `omega`
+
+**Decide linear arithmetic over ℤ and ℕ, with the case splits it needs.** omega proves a goal of linear equalities, comparisons, and disequalities over the integers and the naturals, and their conjunctions, disjunctions, negations, and implications, from the facts in context. Facts about naturals move to ℤ through the cast, which is pushed through +, *, succ, and numerals, each natural atom being at least 0; a truncated difference a - b splits into the case b ≤ a, where it is a minus b, and the case a < b, where it is 0; a remainder n % k by a literal k brings n % k < k and n = k * q + n % k for a fresh quotient q. A disjunction fact is split into its cases, a disequality into its two strict sides, and a conjunction taken apart; a negated or disjunctive goal is argued by contradiction. Each case is decided by linear arithmetic over ℤ, which uses that the integers are discrete: a < b gives a + 1 ≤ b. It needs Grace.Cumulus.Int. Divisibility that is not linear, 2 * x = 2 * y + 1 being impossible, is not yet decided.
+
+```g17
+-- sum : a + b = 10, small : b ≤ 3, ne : a ≠ 7
+omega   -- proves 8 ≤ a
+```
+
+Rule schema:
+
+```text
+linear facts over ℤ and ℕ in Γ    a certificate in each case of the splits
+──────────────────────────────────────────────────────────────────────────  omega
+Γ ⊢ P
+facts about naturals move to ℤ through the cast; each case is a linear certificate from the order laws of ℤ
 ```
 
 ## Shaping a development
