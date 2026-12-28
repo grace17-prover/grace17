@@ -672,9 +672,22 @@ export function rewriteFact(
   if (schema.tag !== "eq") throw new Error(`rewrite needs an equality or an equivalence, under ∀ and premises; the rule states ${formatFormula(schema)}`);
   const pattern = reverse ? schema.right : schema.left;
   const failure: RewriteFailure = {};
+  const variableSet = new Set(variables);
+  // A variable the pattern leaves unbound, such as the carriers of a law
+  // (g ∘ f)(x) = g(f(x)) guarded by f : A → B, is bound by matching a
+  // condition against a fact, as rewriting the goal does.
+  const available = conditions.length && variables.length ? expandFacts(kernel, [
+    ...assumptions.map(formula => ({ formula, proof: assume(formula) })),
+    ...facts.map(proof => ({ formula: kernel.checkProof(proof, assumptions), proof })),
+  ], visibility) : [];
+  let refinements: RefinementProver | undefined;
+  const prover = (): RefinementProver | undefined => {
+    try { return refinements ??= prepareRefinementProver(kernel, assumptions, facts, visibility); } catch { return undefined; }
+  };
   for (const candidate of rewriteCandidates(original, underBinders)) {
-    const substitution = new Map<string, Term>();
-    if (!match(pattern, candidate, new Set(variables), substitution) || variables.some(name => !substitution.has(name))) continue;
+    const matched = new Map<string, Term>();
+    if (!match(pattern, candidate, variableSet, matched)) continue;
+    for (const substitution of bindConditionVariables(variables, conditions, matched, variableSet, available, prover)) {
     const instantiated = instantiateRule(kernel, ruleProof, variables, substitution, conditions, assumptions, facts, relief, visibility, failure);
     if (!instantiated || instantiated.formula.tag !== "eq") continue;
     const equality = instantiated.proof;
@@ -691,6 +704,7 @@ export function rewriteFact(
     const proof = eqElim(equality, variable, motive, factProof, reverse);
     if (!formulaEquals(kernel.checkProof(proof, assumptions), formula)) throw new Error("rewrite at produced the wrong fact");
     return { formula, proof };
+    }
   }
   throw new RewriteMismatch(orientedRule(schema, reverse), original, failure.unrelieved);
 }

@@ -8281,9 +8281,26 @@ function elaborateTacticTheorem(
     // through its definition when that is a universal or an implication, as
     // an `intro` on a reducible head does.
     const introduceThroughDefinition = (goal: TacticGoal, at: SourceLine): boolean => {
-      const unfolded = unfoldPredicateGoal(kernel, scope, at.number, goal.goal, goal.assumptions, goal.locals, ["forall", "imp"]);
+      const unfolded = unfoldPredicateGoal(kernel, scope, at.number, goal.goal, goal.assumptions, goal.locals, ["forall", "imp", "and"]);
       if (!unfolded) return false;
-      replaceWith(at, [{ goal: unfolded.formula }], ([proof]) => unfolded.fold(proof!));
+      if (unfolded.formula.tag !== "and") {
+        replaceWith(at, [{ goal: unfolded.formula }], ([proof]) => unfolded.fold(proof!));
+        return true;
+      }
+      // A definition that is a routine typing fact and a statement, as
+      // f : A ↪ B is f : A → B and its injectivity: the typing conjunct is
+      // proved as typecheck proves it, and intros continues into the rest.
+      const { left: routine, right: rest } = unfolded.formula;
+      if (rest.tag !== "forall" && rest.tag !== "imp") return false;
+      if (routine.tag !== "pred" || routine.args.length === 0) return false;
+      const facts = [...goal.locals.values()].map(item => item.proof);
+      let evidence: Proof | undefined;
+      try {
+        evidence = proveRefinement(kernel, routine.args.at(-1)!, routine.pred, routine.args.slice(0, -1),
+          goal.assumptions, facts, visibility);
+      } catch { evidence = undefined; }
+      if (!evidence) return false;
+      replaceWith(at, [{ goal: rest }], ([proof]) => unfolded.fold(andIntro(evidence!, proof!)));
       return true;
     };
     // `induction finite with G a`: the goal P(F), F the finite set of the
@@ -14252,13 +14269,66 @@ function parseProofExpression(
   // A local fact that is a transparent predicate application, such as
   // subset : A ⊆ B, applies to arguments through its definition: the body
   // is exposed once, as unfold … at would, when arguments are supplied.
-  const throughDefinition = (fact: LocalProof): Proof | undefined => {
+  // ∀ x, P → ∀ y, Q → R as ∀ x, ∀ y, P → Q → R, when more entries are named
+  // than the leading premises take: the binders then all come first, as a
+  // theorem's do, and hf with hx, hy, same reads across them. A binder
+  // whose name occurs free in an earlier premise is left in place.
+  const prenexLocalFact = (base: Proof, formula: Formula, named: number, evidence: readonly Formula[] = []): { proof: Proof; formula: Formula } | undefined => {
+    let body = formula;
+    const outer = new Set<string>();
+    while (body.tag === "forall") { outer.add(body.variable); body = body.body; }
+    const leadingPremises: Formula[] = [];
+    let probe = body;
+    while (probe.tag === "imp") { leadingPremises.push(probe.left); probe = probe.right; }
+    // An entry that fits none of the leading premises is meant for a
+    // premise under a nested binder.
+    const fitsLeading = (item: Formula): boolean =>
+      leadingPremises.some(premise => matchFormula(premise, item, outer, new Map()));
+    if (probe.tag !== "forall" || (named <= leadingPremises.length && evidence.every(fitsLeading))) return undefined;
+    // The binders are renamed apart from every name in scope, so that the
+    // generalization over them is sound whatever the context calls its
+    // variables.
+    const taken = new Set<string>([...variables, ...current.assumptions.flatMap(item => [...freeFormulaVariables(item)]),
+      ...[...current.locals.values()].flatMap(item => [...freeFormulaVariables(item.formula)]), ...freeFormulaVariables(formula)]);
+    const binders: string[] = [];
+    const premises: Formula[] = [];
+    let inner = base;
+    let walk = formula;
+    while (walk.tag === "forall" || walk.tag === "imp") {
+      if (walk.tag === "forall") {
+        let fresh = walk.variable;
+        while (taken.has(fresh)) fresh += "'";
+        taken.add(fresh);
+        binders.push(fresh);
+        inner = at(inner, v(fresh));
+        walk = substituteFormula(walk.body, walk.variable, v(fresh));
+      } else {
+        premises.push(walk.left);
+        inner = impElim(inner, assume(walk.left));
+        walk = walk.right;
+      }
+    }
+    let proofOut = inner;
+    for (const premise of [...premises].reverse()) proofOut = impIntro(premise, proofOut);
+    for (const variable of [...binders].reverse()) proofOut = forallIntro(variable, proofOut);
+    try {
+      return { proof: proofOut, formula: kernel.checkProof(proofOut, current.assumptions) };
+    } catch { return undefined; }
+  };
+  const throughDefinition = (fact: LocalProof, pastTyping = true): Proof | undefined => {
     if (fact.formula.tag !== "pred") return undefined;
     try {
       const rule = resolveProof(kernel, fact.formula.pred, line, scope);
       let unfolded = unfoldFormula(kernel, rule, fact, current.assumptions, line);
       const generatedGuards = predicateSoftGuardCount(fact.formula.pred, kernel, scope);
       for (let index = 0; index < generatedGuards && unfolded.formula.tag === "and"; index += 1) {
+        unfolded = { formula: unfolded.formula.right, proof: andElimRight(unfolded.proof) };
+      }
+      // A definition that is typing facts and then a statement, as
+      // f : A ↪ B is f : A → B and its injectivity, applies through the
+      // statement: hf with hx, hy, same.
+      while (pastTyping && unfolded.formula.tag === "and" && unfolded.formula.left.tag === "pred" &&
+          (unfolded.formula.right.tag === "forall" || unfolded.formula.right.tag === "imp" || unfolded.formula.right.tag === "and")) {
         unfolded = { formula: unfolded.formula.right, proof: andElimRight(unfolded.proof) };
       }
       if (unfolded.formula.tag === "forall" || unfolded.formula.tag === "imp") return unfolded.proof;
@@ -14458,8 +14528,16 @@ function parseProofExpression(
     if (!(goal && namedPrefix.length === 0 && formulaEquals(statement, goal))) {
       const inferenceMode = expressionContext.applicationGoal && supplied.length === 0 ? "apply" : "application";
       let pattern = statement;
+      let prenexed = false;
       const names = new Set<string>();
+      // A local fact with nested binders, ∀ x ∈ A, ∀ y ∈ A, f(x) = f(y) → x = y,
+      // takes its named premises across all of them, as the binders of a
+      // theorem are: hf with hx, hy, same. The nested binders join the
+      // parameters and their premises the requirements.
       if (metadataFree) {
+        const prenex = prenexLocalFact(proof, statement, namedPrefix.length,
+          namedEvidence.filter((item): item is Formula => item !== null && item !== undefined));
+        if (prenex) { proof = prenex.proof; pattern = prenex.formula; prenexed = true; }
         while (pattern.tag === "forall") { names.add(pattern.variable); pattern = pattern.body; }
       } else {
         for (let i = 0; i < parameters.length; i++) {
@@ -14494,7 +14572,10 @@ function parseProofExpression(
       // inside the conclusion, so the goal may sit beneath some of them; a
       // bare apply leaves any such implication as a subgoal.
       const extra: Formula[] = [];
-      const allowance = expressionContext.applicationGoal && supplied.length === 0 ? Infinity : namedPrefix.length + trailingEvidence;
+      // A local fact whose nested binders were brought forward offers all
+      // its premises to the named entries.
+      const allowance = prenexed || (expressionContext.applicationGoal && supplied.length === 0)
+        ? Infinity : namedPrefix.length + trailingEvidence;
       if (goal) {
         let conclusion = pattern;
         let matched = false;
@@ -15219,7 +15300,9 @@ function parseProofExpression(
     }
     // A derived predicate fact, such as the b ⊆ y that a transitivity
     // fact yields, takes further arguments through its definition too.
-    const unfolded = throughDefinition({ formula, proof });
+    // An entry that is already evidence for a discharged guard stays
+    // redundant rather than opening a typed definition to absorb it.
+    const unfolded = throughDefinition({ formula, proof }, !redundant(argument));
     if (unfolded) {
       proof = unfolded;
       remainingPremises = undefined;
