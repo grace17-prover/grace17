@@ -65,5 +65,5 @@ theorem bare (x : Real)
   shows 4 * x = x
 proof
   sorry
-`), /the literal 4 stands where a Real is expected, but no Real numeral notation for 4 is in scope/u);
+`), /the literal 4 stands where a Real is expected, but no Real numeral notation for 4 is in scope: import Grace\.Cumulus\.Real\.Natural/u);
 });

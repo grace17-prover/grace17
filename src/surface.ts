@@ -20270,6 +20270,11 @@ function naturalizeRingNumerals(
  * Why an annotated numeral has no notation in its sort: the declaring
  * modules are loaded but not imported here, or none is loaded at all.
  */
+/** The modules that declare the numerals of the number systems, for advice when none is loaded. */
+const NUMERAL_MODULES: Readonly<Record<string, string>> = {
+  Real: "Grace.Cumulus.Real.Natural", Integer: "Grace.Cumulus.Int.Ring", Rational: "Grace.Cumulus.Rat.Operations",
+};
+
 function missingNumeralAdvice(kernel: Kernel, label: string, type: string, value: bigint): string {
   const declaring = [...new Set((surfaceEnvironments.get(kernel)?.notations ?? [])
     .filter(item => item.kind === "function" && item.fixity === "numeral" && item.operandType === type &&
@@ -20278,8 +20283,10 @@ function missingNumeralAdvice(kernel: Kernel, label: string, type: string, value
   return declaring.length
     ? `no ${label} numeral notation for ${value} is in scope: it is declared in ${declaring.join(" and ")}; ` +
       (declaring.length === 1 ? "import that module" : "import one of them")
-    : `no ${label} numeral notation for ${value} is in scope: no imported module declares one; ` +
-      `import the module that declares the ${label} numerals, or declare the notation`;
+    : NUMERAL_MODULES[label]
+      ? `no ${label} numeral notation for ${value} is in scope: import ${NUMERAL_MODULES[label]}, which declares the ${label} numerals`
+      : `no ${label} numeral notation for ${value} is in scope: no imported module declares one; ` +
+        `import the module that declares the ${label} numerals, or declare the notation`;
 }
 
 function harmonizeTypedNumerals(
