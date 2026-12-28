@@ -433,7 +433,7 @@ For P ↔ Q, the premises are Γ ⊢ P → Q and Γ ⊢ Q → P
 
 ### `split  /  split_ifs`
 
-**Prove a goal with if c then a else b by cases on c.** The first case has h : c and reads the term as a; the second has h : ¬c and reads it as b. The condition is shown as the definition wrote it, x ≤ y, x = y, or x ∈ S. split splits a conjunction or an equivalence first when the goal is one; split_ifs always splits an if. When c or ¬c is already a fact, simp reads the if without a split.
+**Prove a goal with if c then a else b by cases on c.** The first case has h : c and reads the term as a; the second has h : ¬c and reads it as b. The condition is shown as the definition wrote it, x ≤ y, Even(n), or ∀ y ∈ A, y ∈ x; a Boolean term t is split as t = Bool.true and its negation. split splits a conjunction or an equivalence first when the goal is one; split_ifs always splits an if. When c or ¬c is already a fact, simp reads the if without a split.
 
 ```g17
 -- goal: length((if x ≤ y then x :: y :: rest else y :: ins(x, rest))) = …

@@ -302,14 +302,20 @@ def ins (x : Nat, xs : List(ℕ)) -> List(ℕ)
   | x, y :: rest => if x ≤ y then x :: y :: rest else y :: ins(x, rest)
 ```
 
-The condition is a comparison of naturals, an equation, or a membership, or a
-combination of these by `¬`, `∧`, and `∨`; import `Grace.Cumulus.List.IfThenElse`
-for its laws. The declared result type is proved with the definition, since
+The condition can be any proposition: a comparison, an equation, a
+membership, a predicate such as `Even(n)`, a quantified statement such as
+`∀ y ∈ A, y ∈ x`, or a combination of these by `¬`, `∧`, and `∨`. It may
+mention the function being defined, as `length(f(rest)) = 0` does in a
+clause of `f`. A Boolean term `t` can stand there too, `if t then a else b`.
+Import `Grace.Cumulus.List.IfThenElse` for the laws. The declared result type is proved with the definition, since
 both branches are lists of naturals. In a proof, `simp [ins]` reads the `if`
 when its condition or the negation is a fact in context, and `split` proves a
 goal that contains it by cases on the condition, as written. A goal shows the
-term as `if x ≤ y then … else …`; underneath it is the Boolean choice on the
-membership test `x ∈ succ(y)`.
+term as `if x ≤ y then … else …`. Underneath, it is the Boolean choice on a
+membership test: `x ≤ y` is `x ∈ succ(y)`, and a proposition `P` that is
+not a comparison, an equation, or a membership is `∅ ∈ {z ∈ {∅} | P}`, a
+set defined for the condition with its two laws for `simp`. Nothing new is
+trusted.
 
 ## Noncomputable recursion
 

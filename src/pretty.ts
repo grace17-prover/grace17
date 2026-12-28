@@ -3,7 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
-import { freeTermVariables, naturalValue, substituteTerm, termCanonical, termEquals, type Formula, type Term } from "./ast.ts";
+import { freeTermVariables, naturalValue, substituteFormula, substituteTerm, termCanonical, termEquals, type Formula, type Term } from "./ast.ts";
 
 /** The pieces a ring scope names: `R.carrier`, `R.add`, `R.zero`, `R.neg`, `R.mul`, `R.one`. */
 export type RingPiece = "carrier" | "add" | "zero" | "neg" | "mul" | "one";
@@ -443,6 +443,29 @@ function formatScopedForm(symbol: string, notation: PrettyNotation, terms: reado
   return `${head}(${args.join(", ")})`;
 }
 
+/**
+ * The conditions of if c then a else b that are written as the membership
+ * of ∅ in a set defined for them: the set's parameters and the condition,
+ * so a goal shows the condition as written.
+ */
+const conditionDisplays = new Map<string, { readonly parameters: readonly string[]; readonly formula: Formula }>();
+
+export function registerConditionDisplay(name: string, parameters: readonly string[], formula: Formula): void {
+  conditionDisplays.set(name, { parameters, formula });
+}
+
+/** The condition a set registered for an if stands for, at its arguments. */
+export function conditionDisplay(set: Term): Formula | undefined {
+  if (set.tag !== "app") return undefined;
+  const record = conditionDisplays.get(set.fn);
+  if (!record || record.parameters.length !== set.args.length) return undefined;
+  // The parameters are renamed apart first, so an argument that shares a
+  // parameter's name is not substituted twice.
+  const renamed = record.parameters.reduce((formula, parameter, index) =>
+    substituteFormula(formula, parameter, { tag: "var", name: `__condition${index}` } as Term), record.formula);
+  return record.parameters.reduce((formula, _, index) => substituteFormula(formula, `__condition${index}`, set.args[index]!), renamed);
+}
+
 export function formatTerm(term: Term, options?: PrettyOptions): string {
   if (options && options.ambiguous === undefined && (options.notations?.length || options.operations?.length)) {
     options = { ...options, ambiguous: ambiguousNotations([term], options) };
@@ -476,7 +499,9 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
     if (test.tag === "app" && lastName(test.fn) === "memberTest" && test.args.length === 2) {
       const [set, element] = test.args as [Term, Term];
       const shown = (item: Term): string => formatTerm(item, options);
-      const condition = set.tag === "app" && set.fn === "succ" && set.args.length === 1
+      const general = set.tag === "app" && element.tag === "app" && element.fn === "empty" ? conditionDisplay(set) : undefined;
+      const condition = general ? formatFormula(general, options)
+        : set.tag === "app" && set.fn === "succ" && set.args.length === 1
         ? `${shown(element)} ≤ ${shown(set.args[0]!)}`
         : set.tag === "app" && lastName(set.fn) === "singleton" && set.args.length === 1
           ? `${shown(element)} = ${shown(set.args[0]!)}`

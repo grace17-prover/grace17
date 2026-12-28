@@ -56,3 +56,47 @@ proof
   assert.match(steps, /if x ≤ y then x :: y :: rest else y :: ins\(x, rest\)/u);
   assert.match(steps, /"h","formula":"x ≤ y"|x ≤ y/u);
 });
+
+test("any proposition, a Boolean term, or a condition on the recursion itself can decide an if", () => {
+  const result = checkWorkbenchFiles([{ name: "General.g17", source: `module General
+import Grace.Cumulus.List.IfThenElse
+import Grace.Cumulus.Nat.Parity
+
+def bound (x A : Set) : Set := if ∀ y ∈ A, y ∈ x then x else A
+
+theorem bound.when (x A : Set)
+  requires all : ∀ y ∈ A, y ∈ x
+  shows bound(x, A) = x
+proof
+  unfold bound
+  split
+  . rfl
+  . contradiction
+
+def halve (n : Nat) : Set := if Even(n) then 0 else 1
+
+theorem halve.even (n : Nat)
+  requires even : Even(n)
+  shows halve(n) = 0
+proof
+  simp [halve, even]
+
+def pick (t : Bool) (a b : Set) : Set := if t then a else b
+
+theorem pick.true (a b : Set)
+  shows pick(Bool.true, a, b) = a
+proof
+  unfold pick
+  split
+  . rfl
+  . exfalso
+    exact h with rfl
+
+def keepIfLong (xs : List(ℕ)) -> List(ℕ)
+  | [] => []
+  | x :: rest => if length(keepIfLong(rest)) = 0 then [x] else x :: keepIfLong(rest)
+` }]);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  const shown = JSON.stringify(result.theorems.find(item => item.name.endsWith("bound.when")));
+  assert.match(shown, /if ∀ y ∈ A, y ∈ x then x else A/u);
+});
