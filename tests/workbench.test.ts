@@ -571,7 +571,7 @@ end FailedInductionWorkbenchTest
   catch (error) { failure = workbenchFailure(error); }
   assert.equal(failure?.ok, false);
   assert.equal(failure?.line, 12);
-  assert.match(failure?.message ?? "", /^settle did not close this goal/);
+  assert.match(failure?.message ?? "", /^simplification did not close this goal/);
   assert.doesNotMatch(failure?.message ?? "", /\{"(?:args|tag)"/);
   assert.equal(failure?.trace.steps.length, 5);
   const failed = failure?.trace.steps.at(-1);
@@ -593,7 +593,7 @@ end FailedDirectWorkbenchTest
   let failure: ReturnType<typeof workbenchFailure> | undefined;
   try { checkWorkbenchSource(broken); }
   catch (error) { failure = workbenchFailure(error); }
-  assert.match(failure?.message ?? "", /^settle did not close this goal/);
+  assert.match(failure?.message ?? "", /^simplification did not close this goal/);
   assert.deepEqual(failure?.trace.steps[0]!.after.goals.map(goal => goal.goal), ["x = y"]);
 });
 

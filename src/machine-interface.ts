@@ -644,6 +644,27 @@ function check(params: Params): MachineCheckResult | MachineContinuedCheckResult
  * client that reads statuses: a failed theorem keeps its partial trace.
  * The states are still captured, so `goal` answers as before.
  */
+
+/**
+ * The theorems of a continued check, each once: a module checked again after
+ * a failure reports the theorems it proved before that failure again, so an
+ * entry is kept per file and name, the failed one when there is one, in the
+ * order of the source.
+ */
+export function mergeContinuedTheorems<T extends { readonly name: string; readonly file?: string; readonly status?: string; readonly lineStart?: number }>(
+  items: readonly T[],
+): T[] {
+  const kept = new Map<string, T>();
+  for (const item of items) {
+    const key = `${item.file ?? ""}\u0000${item.name}`;
+    const previous = kept.get(key);
+    if (!previous || (item.status === "failed" && previous.status !== "failed")) kept.set(key, item);
+  }
+  const files = [...new Set(items.map(item => item.file ?? ""))];
+  return [...kept.values()].sort((left, right) =>
+    files.indexOf(left.file ?? "") - files.indexOf(right.file ?? "") || (left.lineStart ?? 0) - (right.lineStart ?? 0));
+}
+
 export function withoutProofStates<Theorem extends { readonly status: string }>(theorems: readonly Theorem[]): Theorem[] {
   return theorems.map(theorem => {
     if (theorem.status === "failed") return theorem;
@@ -718,8 +739,8 @@ function continuedCheck(workspace: Workspace, options: CheckOptions & { readonly
     status: continued.failures.length ? "failed" as const : "checked" as const,
     files: presented.files.map(file => failedFiles.has(file.name) ? { ...file, status: "failed" as const }
       : skippedFiles.has(file.name) ? { ...file, status: "skipped" as const } : file),
-    theorems: [...presented.theorems, ...failed.flatMap(item => item.theorems)],
-    admitted: [...presented.admitted, ...failed.flatMap(item => item.admitted)],
+    theorems: mergeContinuedTheorems([...presented.theorems, ...failed.flatMap(item => item.theorems)]),
+    admitted: mergeContinuedTheorems([...presented.admitted, ...failed.flatMap(item => item.admitted)]),
     diagnostics: [...failed.flatMap(item => item.diagnostics), ...presented.diagnostics],
     failures: continued.failures.map((item, index) => ({ module: item.module, file: item.file, ...failed[index]!.diagnostics[0]! })),
     skipped: continued.skipped,
@@ -1563,7 +1584,7 @@ function elaborate(params: Params) {
   const failure = last!.raw.failure;
   // A comprehension is the body of a `def`, where it becomes a Separation
   // definition, and no term of a formula; the probe cannot read it.
-  const comprehension = /\{\s*[\p{L}_][\p{L}\p{M}\p{N}_]*\s*(?:∈|in\s)[^{}|]*\|/u.test(text)
+  const comprehension = /\{\s*[\p{L}_][\p{L}\p{M}\p{N}_']*\s*(?:∈|in\s)[^{}|]*\|/u.test(text)
     ? "; a comprehension { x ∈ A | … } is a definition body, not a term: define it, `def name : Set := { … }`, and elaborate the name"
     : "";
   throw new MachineError("elaboration_failed", `${text} does not elaborate as a ${requested === "auto" ? "formula or term" : last!.kind}: ${failure.message}${comprehension}`, {

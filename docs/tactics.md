@@ -81,7 +81,7 @@ a is fresh and does not occur free in Γ
 
 ### `intros x hx y hy`
 
-**Introduce several leading variables and premises in one move.** Names are consumed from left to right across leading ∀ binders and implications. Use spaces, commas, or both. A defined predicate goal such as A ⊆ B is introduced through its definition, so no unfold is needed first. If the goal runs out of binders or premises, the error names where it stopped. The proof term is the same as for several intro lines.
+**Introduce several leading variables and premises in one move.** Names are consumed from left to right across leading ∀ binders and implications. Use spaces, commas, or both. A bare intros introduces every leading ∀ and premise: each variable keeps its bound name, primed when that name is taken, and the premises are named h, h', h'', and so on. A name the goal already mentions as a variable is refused, with a primed name suggested; names may carry primes, x' and h''. A defined predicate goal such as A ⊆ B is introduced through its definition, so no unfold is needed first. If the goal runs out of binders or premises, the error names where it stopped. The proof term is the same as for several intro lines.
 
 `intros` is the compact form of consecutive `intro` commands. The elaborator nests the same checked ∀I and →I steps and stops with a diagnostic if the goal runs out of leading binders or premises.
 
@@ -677,7 +677,7 @@ on P ∨ ¬P by classical double-negation elimination; the branch hypotheses h a
 
 ### `contradiction`
 
-**Finish from contradictory local facts.** A short search finds the clash and builds the proof.
+**Finish from contradictory local facts.** A fact together with its negation, a fact ⊥, or a fact t ≠ t closes the goal at once; otherwise a short search derives ⊥ from the facts and builds the proof. When neither finds a clash, the message says so and suggests deriving the contradicting fact first.
 
 ```g17
 -- hP : P, hnP : ¬P

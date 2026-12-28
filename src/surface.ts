@@ -1091,11 +1091,11 @@ interface Binder {
   readonly guard?: Formula;
 }
 
-const SIMPLE_IDENTIFIER = /^[\p{L}_][\p{L}\p{M}\p{N}_]*$/u;
-const QUALIFIED_IDENTIFIER = /^[\p{L}_][\p{L}\p{M}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{M}\p{N}_]*)*$/u;
+const SIMPLE_IDENTIFIER = /^[\p{L}_][\p{L}\p{M}\p{N}_']*$/u;
+const QUALIFIED_IDENTIFIER = /^[\p{L}_][\p{L}\p{M}\p{N}_']*(?:\.[\p{L}_][\p{L}\p{M}\p{N}_']*)*$/u;
 
 function malformedIdentifier(kind: string, name: string): string {
-  if (/[\p{L}\p{M}\p{N}_]-[\p{L}\p{M}\p{N}_]|-[\p{L}\p{N}_]/u.test(name)) {
+  if (/[\p{L}\p{M}\p{N}_']-[\p{L}\p{M}\p{N}_']|-[\p{L}\p{N}_]/u.test(name)) {
     return `hyphens are not permitted in ${kind} identifiers; use ${name.replaceAll("-", "_")}`;
   }
   return `malformed ${kind} name`;
@@ -1345,7 +1345,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
     }
     if (line.text.startsWith("notation ring ")) {
       if (!sections.length) throw new SurfaceError(line.number, "ring notation requires an open theorem section");
-      const match = /^notation ring ([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*:=\s*(.+)$/u.exec(line.text);
+      const match = /^notation ring ([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:=\s*(.+)$/u.exec(line.text);
       // The forms beside the explicit six-tuple, `P := R[I]`, `Q := R ⧸ J`,
       // and `S := R ↾ T`, are the `register ring` declarations in scope.
       const ringForms = registrationTables(kernel, scope()).rings;
@@ -1356,9 +1356,9 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       if (binders.some(b => b.name === match[1]) || scope().rings?.some(r => r.name === match[1]))
         throw new SurfaceError(line.number, `ring notation name ${match[1]} is already in scope`);
       const variables = new Set(binders.map(b => b.name));
-      const bracket = /^([\p{L}_][\p{L}\p{M}\p{N}_]*)\[(.+)\]$/u.exec(match[2]!);
+      const bracket = /^([\p{L}_][\p{L}\p{M}\p{N}_']*)\[(.+)\]$/u.exec(match[2]!);
       const infix = bracket || match[2]!.startsWith("(") ? undefined
-        : /^([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*([^\s\p{L}\p{N}_(\[]+)\s*(.+)$/u.exec(match[2]!);
+        : /^([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*([^\s\p{L}\p{N}_(\[]+)\s*(.+)$/u.exec(match[2]!);
       const written = bracket ?? infix;
       let terms: Term[];
       if (written) {
@@ -1403,7 +1403,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       cursor += clauseSpan;
       continue;
     }
-    const hypothesisMatch = /^hypothesis\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*:\s*(.+)$/u.exec(line.text);
+    const hypothesisMatch = /^hypothesis\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*(.+)$/u.exec(line.text);
     if (hypothesisMatch) {
       if (!sections.length) throw new SurfaceError(line.number, "hypothesis requires an open theorem section");
       const binders = parseBinderGroups(sectionVariables().join(" "), line.number).binders;
@@ -1853,7 +1853,7 @@ function elaborateWellFoundedSetDefinition(kernel: Kernel, block: readonly Sourc
   if (!order) throw new SurfaceError(over.number, "expected `over domain ordered by relation`");
   const certificateName = /^certified\s+by\s+(\S+)$/u.exec(certified.text)?.[1];
   if (!certificateName) throw new SurfaceError(certified.number, "expected `certified by theorem`");
-  const clause = /^\|\s*([\p{L}_][\p{L}\p{M}\p{N}_]*)\s+using\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*(?:=>|⇒)\s*(.+)$/u.exec(clauses[0]!.text);
+  const clause = /^\|\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s+using\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*(?:=>|⇒)\s*(.+)$/u.exec(clauses[0]!.text);
   if (!clause) throw new SurfaceError(clauses[0]!.number, "expected `| x using history => step`");
   const clauseIndex = clause[1]!;
   const history = clause[2]!;
@@ -1946,7 +1946,7 @@ function elaborateMembershipRecursiveDefinition(kernel: Kernel, block: readonly 
   if (block.length !== 2) {
     throw new SurfaceError(header.number, "a foundation-recursive definition needs exactly one member-history clause");
   }
-  const clause = /^\|\s*([\p{L}_][\p{L}\p{M}\p{N}_]*)\s+using\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*(?:=>|⇒)\s*(.+)$/u.exec(block[1]!.text);
+  const clause = /^\|\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s+using\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*(?:=>|⇒)\s*(.+)$/u.exec(block[1]!.text);
   if (!clause) {
     throw new SurfaceError(block[1]!.number, "expected `| x using history => step`");
   }
@@ -1992,8 +1992,8 @@ function elaborateTransfiniteDefinition(kernel: Kernel, block: readonly SourceLi
     return { line, pattern: equation[1]!.trim(), body: equation[2]!.trim() };
   });
   const zeroClause = parsed.find(item => item.pattern === "0");
-  const successorClause = parsed.find(item => /^succ\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)$/u.test(item.pattern));
-  const limitClause = parsed.find(item => /^limit\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)$/u.test(item.pattern));
+  const successorClause = parsed.find(item => /^succ\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.test(item.pattern));
+  const limitClause = parsed.find(item => /^limit\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.test(item.pattern));
   if (!zeroClause || !successorClause || !limitClause || new Set([zeroClause, successorClause, limitClause]).size !== 3) {
     throw new SurfaceError(header.number, "expected one clause each for `0`, `succ β`, and `limit λ`");
   }
@@ -2189,7 +2189,7 @@ function elaborateStructure(
   const inherited: { readonly name: string; readonly type: string; readonly from: string }[] = [];
   const parentClauses = match[3] ? splitTopLevel(match[3], ",").map(piece => piece.trim()).filter(Boolean) : [];
   for (const clause of parentClauses) {
-    const parsed = /^(\S+)(?:\s+as\s+([\p{L}_][\p{L}\p{M}\p{N}_]*))?\s*(?:\((.*)\))?$/u.exec(clause);
+    const parsed = /^(\S+)(?:\s+as\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?\s*(?:\((.*)\))?$/u.exec(clause);
     if (!parsed) throw new SurfaceError(header.number, "a parent is written `extends Group as group` or `extends Group as group (mul := add)`");
     const written = parsed[1]!;
     if (!parsed[2]) throw new SurfaceError(header.number, `name the parent ${written} with \`as\`, as in \`extends ${written} as base\``);
@@ -2203,7 +2203,7 @@ function elaborateStructure(
     if (!structure.fieldTypes) throw new SurfaceError(header.number, `parent ${written} was built without field types; rebuild its module`);
     const assignments = new Map<string, string>();
     for (const piece of parsed[3] ? splitTopLevel(parsed[3], ",").map(item => item.trim()).filter(Boolean) : []) {
-      const assignment = /^([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*:=\s*(.+)$/u.exec(piece);
+      const assignment = /^([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:=\s*(.+)$/u.exec(piece);
       if (!assignment) throw new SurfaceError(header.number, `a parent field is renamed or fixed as \`mul := add\` or \`inv := ∅\`, not ${piece}`);
       if (!structure.fields.includes(assignment[1]!)) {
         throw new SurfaceError(header.number, `${assignment[1]} is not a field of ${shortName(structure.predicate)}`);
@@ -2228,7 +2228,7 @@ function elaborateStructure(
     structure.fields.forEach((field, index) => {
       const target = map[index];
       if (!target) return;
-      const type = structure.fieldTypes![index]!.replace(/[\p{L}_][\p{L}\p{M}\p{N}_]*/gu, token => {
+      const type = structure.fieldTypes![index]!.replace(/[\p{L}_][\p{L}\p{M}\p{N}_']*/gu, token => {
         if (structure.fields.includes(token) && !rename.has(token)) {
           throw new SurfaceError(header.number, `the type of ${field} in ${written} mentions ${token}, which is fixed`);
         }
@@ -2280,7 +2280,7 @@ function elaborateStructure(
   if (reservedNames.includes("self")) throw new SurfaceError(header.number, "`self` names the structure value in its laws and is not a field");
   const laws: { name: string; text: string; line: SourceLine }[] = [];
   for (const line of whereIndex < 0 ? [] : block.slice(whereIndex + 1)) {
-    const law = /^([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*:\s*(.+)$/u.exec(line.text);
+    const law = /^([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*(.+)$/u.exec(line.text);
     const previous = laws.at(-1);
     if (law && (!previous || line.indent <= previous.line.indent)) laws.push({ name: law[1]!, text: law[2]!, line });
     else if (previous) previous.text = `${previous.text} ${line.text}`;
@@ -3086,12 +3086,12 @@ function dottedFieldsOf(block: readonly SourceLine[]): ReadonlyMap<string, Recei
   const fields = new Map<string, Set<string>>();
   const applications = new Map<string, { symbol: string; index: number }[]>();
   const text = block.map(line => line.text).join("\n");
-  for (const match of text.matchAll(/(?<![\p{L}\p{M}\p{N}_.])([\p{L}_][\p{L}\p{M}\p{N}_]*)\.([\p{L}_][\p{L}\p{M}\p{N}_]*)/gu)) {
+  for (const match of text.matchAll(/(?<![\p{L}\p{M}\p{N}_.'])([\p{L}_][\p{L}\p{M}\p{N}_']*)\.([\p{L}_][\p{L}\p{M}\p{N}_']*)/gu)) {
     let set = fields.get(match[1]!);
     if (!set) { set = new Set(); fields.set(match[1]!, set); }
     set.add(match[2]!);
   }
-  for (const match of text.matchAll(/(?<![\p{L}\p{M}\p{N}_])([\p{L}_][\p{L}\p{M}\p{N}_.]*)\(/gu)) {
+  for (const match of text.matchAll(/(?<![\p{L}\p{M}\p{N}_'])([\p{L}_][\p{L}\p{M}\p{N}_.']*)\(/gu)) {
     const open = match.index! + match[0].length - 1;
     let depth = 0;
     let close = -1;
@@ -3235,7 +3235,7 @@ function elaborateNotation(
   // A unary operator declaration, normalized to the prefix capture layout.
   const prefix = prefixOrPostfix ? [prefixOrPostfix[0], prefixOrPostfix[2], prefixOrPostfix[3], prefixOrPostfix[4], prefixOrPostfix[5]] as unknown as RegExpExecArray : null;
   const unaryFixity: "prefix" | "postfix" = prefixOrPostfix?.[1] === "postfix" ? "postfix" : "prefix";
-  const alias = /^notation\s+alias\s+"([\p{L}_][\p{L}\p{M}\p{N}_]*)"\s*(?:=>|⇒)\s*(\S+)$/u.exec(line.text);
+  const alias = /^notation\s+alias\s+"([\p{L}_][\p{L}\p{M}\p{N}_']*)"\s*(?:=>|⇒)\s*(\S+)$/u.exec(line.text);
   if (alias) { elaborateAliasNotation(kernel, line, scope, environment, alias[1]!, alias[2]!); return; }
   // `notation binder "∑" => realPartialSum for Real`: the big operator
   // `∑ k < n, uₖ` is realPartialSum(u, n), and prints that way again.
@@ -3267,7 +3267,7 @@ function elaborateNotation(
   if (mixfix) { elaborateMixfixNotation(kernel, line, scope, environment, mixfix[2]!, mixfix[3]!, mixfix[1] === "guard"); return; }
   // `notation scoped IsIdeal(R, I) => IsIdeal(R.carrier, R.add, R.zero, R.neg, R.mul, I)`:
   // under a ring scope the written form names the scope in place of its pieces.
-  const scoped = /^notation\s+scoped\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)\((.*?)\)\s*(?:=>|⇒)\s*(\S+?)\((.*)\)$/u.exec(line.text);
+  const scoped = /^notation\s+scoped\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\((.*?)\)\s*(?:=>|⇒)\s*(\S+?)\((.*)\)$/u.exec(line.text);
   if (scoped) { elaborateScopedNotation(kernel, line, scope, environment, scoped[1]!, scoped[2]!, scoped[3]!, scoped[4]!); return; }
   const numeral = /^notation\s+numeral\s+"(\d+)"\s*(?:=>|⇒)\s*(\S+?)\s+for\s+(\S+)$/u.exec(line.text);
   // `notation infixr 70 "∘" => call2 via hypothesis Category(O, M, dom, cod, _, id) for M`:
@@ -3278,7 +3278,7 @@ function elaborateNotation(
   // `notation function "ker(f)" => ringKernel(f, R, S[0]) via hypothesis RingHom(f, R, S)`:
   // a function written with an identifier; the parameters in the token are
   // its written arguments, and the hypothesis supplies the rest.
-  const functionVia = /^notation\s+function\s+"([\p{L}_][\p{L}\p{M}\p{N}_]*)\(([^)]*)\)"\s*(?:=>|⇒)\s*(.+?)\s+via\s+hypothesis\s+(\S+?)\((.*?)\)(?:\s+for\s+(.+))?$/u.exec(line.text);
+  const functionVia = /^notation\s+function\s+"([\p{L}_][\p{L}\p{M}\p{N}_']*)\(([^)]*)\)"\s*(?:=>|⇒)\s*(.+?)\s+via\s+hypothesis\s+(\S+?)\((.*?)\)(?:\s+for\s+(.+))?$/u.exec(line.text);
   if (functionVia) {
     elaborateFunctionHypothesisNotation(kernel, line, scope, environment, functionVia[1]!, functionVia[2]!,
       functionVia[3]!, functionVia[4]!, functionVia[5]!, functionVia[6]);
@@ -3328,7 +3328,7 @@ function elaborateNotation(
   }
   // An infix operator may also be a word, as in `n choose k`; it is read
   // only between two operands, so it never shadows a name.
-  const wordToken = /^[\p{L}_][\p{L}\p{M}\p{N}_]*$/u.test(token!);
+  const wordToken = /^[\p{L}_][\p{L}\p{M}\p{N}_']*$/u.test(token!);
   // An indexed postfix token, `⁽_⁾`, writes its index between the two
   // halves in superscript: f⁽ᵏ⁾ is iteratedDerivative(f, k).
   const indexedToken = fixity === "postfix" && /^[^\p{L}\p{M}\p{N}\s_(),."]+_[^\p{L}\p{M}\p{N}\s_(),."]+$/u.test(token!);
@@ -3679,7 +3679,7 @@ function elaborateScopedNotation(
   }
   const pieces = rawArguments.trim() ? splitTopLevel(rawArguments, ",").map(piece => piece.trim()) : [];
   const expansion: ScopedArgument[] = pieces.map(piece => {
-    const dotted = /^([\p{L}_][\p{L}\p{M}\p{N}_]*)\.(carrier|add|zero|neg|mul|one)$/u.exec(piece);
+    const dotted = /^([\p{L}_][\p{L}\p{M}\p{N}_']*)\.(carrier|add|zero|neg|mul|one)$/u.exec(piece);
     if (dotted) {
       if (!parameters.includes(dotted[1]!)) throw new SurfaceError(line.number, `${piece} is not a piece of a parameter of ${head}`);
       return { parameter: dotted[1]!, piece: dotted[2] as RingPiece };
@@ -3819,7 +3819,7 @@ function elaborateRegistration(
   if (largeCardinal) { elaborateLargeCardinalRegistration(kernel, line, scope, environment, largeCardinal[1]!, largeCardinal[2]!); return; }
   const simp = /^register\s+simp\s+(\S+)$/u.exec(line.text);
   if (simp) { elaborateSimpRegistration(kernel, line, scope, environment, simp[1]!); return; }
-  const ring = /^register\s+ring\s+\(([^()]*)\)\s*(?:\[\s*([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*\]|([^\s\p{L}\p{N}_(\[]+)\s*([\p{L}_][\p{L}\p{M}\p{N}_]*))\s*:=\s*(.+)$/u.exec(line.text);
+  const ring = /^register\s+ring\s+\(([^()]*)\)\s*(?:\[\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\]|([^\s\p{L}\p{N}_(\[]+)\s*([\p{L}_][\p{L}\p{M}\p{N}_']*))\s*:=\s*(.+)$/u.exec(line.text);
   if (ring) {
     elaborateRingRegistration(kernel, line, scope, environment, ring[1]!, ring[2] === undefined ? ring[3]! : "[]", ring[2] ?? ring[4]!, ring[5]!);
     return;
@@ -4026,7 +4026,7 @@ function elaborateFactsRegistration(
   kernel: Kernel, line: SourceLine, scope: SurfaceScope, environment: SurfaceEnvironment,
   rawPattern: string, rawWith: string | undefined, rawGives: string,
 ): void {
-  const identifiers = (text: string): string[] => [...new Set(text.match(/[\p{L}_][\p{L}\p{M}\p{N}_]*/gu) ?? [])];
+  const identifiers = (text: string): string[] => [...new Set(text.match(/[\p{L}_][\p{L}\p{M}\p{N}_']*/gu) ?? [])];
   const declared = (name: string): boolean => resolveOptional(surfaceSymbol(name), scope,
     candidate => kernel.functions.has(candidate) || kernel.predicates.has(candidate)) !== undefined;
   const patternVariables = identifiers(rawPattern).filter(name => !declared(name));
@@ -4455,7 +4455,7 @@ function elaborateClassDefinition(
   const name = qualifyDeclaration(surfaceSymbol(match[1]!), scope);
   const headerBinders = match[2]?.trim() ? parseBinders(match[2], header.number) : [];
   const rhs = match[3]!.trim();
-  const comprehension = /^\{\s*([\p{L}_][\p{L}\p{M}\p{N}_]*)(?:\s*:\s*(\S+))?\s*\|\s*(.+)\s*\}$/u.exec(rhs);
+  const comprehension = /^\{\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)(?:\s*:\s*(\S+))?\s*\|\s*(.+)\s*\}$/u.exec(rhs);
   let binders = headerBinders;
   let bodySource = rhs;
   if (comprehension) {
@@ -4773,7 +4773,7 @@ function elaborateChosenDefinition(
   if (uniqueMode && uniqueMarker <= proofMarker) throw new SurfaceError(header.number, "uniqueness must follow the existence proof");
   const headerEnd = block.findIndex(line => line.text.startsWith("requires ") || line.text === "proof");
   const heading = joinDeclarationLines(block.slice(0, headerEnd));
-  const match = /^(?:defchoose|defunique)\s+(\S+)\s+(.+?)\s+\(([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*∈\s*(.+)\)\s*:=\s*(.+)$/u.exec(heading);
+  const match = /^(?:defchoose|defunique)\s+(\S+)\s+(.+?)\s+\(([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*∈\s*(.+)\)\s*:=\s*(.+)$/u.exec(heading);
   if (!match || !QUALIFIED_IDENTIFIER.test(match[1]!)) throw new SurfaceError(header.number,
     `expected \`${kind} f (parameters) (x ∈ A) := predicate\` followed by an existence proof`);
   const [, name, parameterSource, variable, domain, condition] = match;
@@ -4789,7 +4789,7 @@ function elaborateChosenDefinition(
   const requirementLines = joinTheoremClauseContinuations(block.slice(headerEnd, proofMarker))
     .filter(line => line.text && !line.narrative);
   const requirements = requirementLines.map(line => {
-    const parsed = /^requires\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*:\s*(.+)$/u.exec(line.text);
+    const parsed = /^requires\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*(.+)$/u.exec(line.text);
     if (!parsed) throw new SurfaceError(line.number, "expected `requires name : proposition`");
     return { name: parsed[1]!, source: line.text };
   });
@@ -4844,7 +4844,7 @@ ${required}
     };
     const exists = authored(existsSource, block[proofMarker]!, body, "existence");
     if (uniqueMode) {
-      const occupied = new Set(block.flatMap(line => line.text.match(/[\p{L}_][\p{L}\p{M}\p{N}_]*/gu) ?? []));
+      const occupied = new Set(block.flatMap(line => line.text.match(/[\p{L}_][\p{L}\p{M}\p{N}_']*/gu) ?? []));
       let other = "uniqueOther";
       while (occupied.has(other)) other += "Next";
       const replaceValue = (value: string): string => condition!.replace(
@@ -4946,7 +4946,7 @@ function elaborateGraphDefinition(
     return elaborateBoundedGraphDefinition(kernel, block, scope);
   }
   const declaration = joinDeclarationLines(block);
-  const match = /^defgraph\s+(\S+)\s+\(([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*:\s*(Nat|Real)\)\s*:\s*(Nat|Real)\s*:=\s*(.+)$/u.exec(declaration);
+  const match = /^defgraph\s+(\S+)\s+\(([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*(Nat|Real)\)\s*:\s*(Nat|Real)\s*:=\s*(.+)$/u.exec(declaration);
   if (!match || !QUALIFIED_IDENTIFIER.test(match[1]!)) throw new SurfaceError(header.number,
     "expected `defgraph f (n : Nat) : Real := expression` (Nat and Real carriers are supported)");
   const [, name, index, inputType, outputType, value] = match;
@@ -5065,7 +5065,7 @@ function elaborateBoundedGraphDefinition(
   const header = block[0]!;
   const headerEnd = block.findIndex(line => line.text.startsWith("requires ") || line.text === "proof");
   const heading = joinDeclarationLines(block.slice(0, headerEnd < 0 ? block.length : headerEnd));
-  const match = /^defgraph\s+(\S+)\s+(.*?)\(([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*∈\s*(.+)\)\s*:\s*(.+?)\s*:=\s*(.+)$/u.exec(heading);
+  const match = /^defgraph\s+(\S+)\s+(.*?)\(([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*∈\s*(.+)\)\s*:\s*(.+?)\s*:=\s*(.+)$/u.exec(heading);
   if (!match || !QUALIFIED_IDENTIFIER.test(match[1]!)) throw new SurfaceError(header.number,
     "expected `defgraph f (A : Set) (x ∈ A) : B := expression` followed by a closure proof");
   const [, name, parameterSource, index, domain, codomain, value] = match;
@@ -5080,7 +5080,7 @@ function elaborateBoundedGraphDefinition(
   const requirementLines = joinTheoremClauseContinuations(block.slice(headerEnd, proofMarker))
     .filter(line => line.text && !line.narrative);
   const requirements = requirementLines.map(line => {
-    const parsed = /^requires\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*:\s*(.+)$/u.exec(line.text);
+    const parsed = /^requires\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*(.+)$/u.exec(line.text);
     if (!parsed) throw new SurfaceError(line.number, "expected `requires name : proposition`");
     return { name: parsed[1]!, source: line.text };
   });
@@ -5122,7 +5122,7 @@ function elaborateBoundedGraphDefinition(
   const parameterNames = new Set(arguments_);
   const valueFacts: Formula[] = [];
   for (const item of requirements) {
-    const text = /^requires\s+[\p{L}_][\p{L}\p{M}\p{N}_]*\s*:\s*(.+)$/u.exec(item.source)![1]!;
+    const text = /^requires\s+[\p{L}_][\p{L}\p{M}\p{N}_']*\s*:\s*(.+)$/u.exec(item.source)![1]!;
     try {
       valueFacts.push(parseFormula(text, kernel, parameterNames, header.number,
         { ...parameterScope, localFormulas: () => [...(scope.localFormulas?.() ?? []), ...valueFacts] }));
@@ -5671,7 +5671,7 @@ function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], scope: S
     }
   }
   if (declarationKind === "instance") validateInstanceDeclaration(kernel, goal, requirements, binders, header.number, scopeVisibility(kernel, scope));
-  const inductionPattern = /^induction\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)(?:\s+generalizing\s+((?!with(?:\s|$))[\p{L}_][\p{L}\p{M}\p{N}_]*(?:\s+(?!with(?:\s|$))[\p{L}_][\p{L}\p{M}\p{N}_]*)*))?(?:\s+with)?$/u;
+  const inductionPattern = /^induction\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)(?:\s+generalizing\s+((?!with(?:\s|$))[\p{L}_][\p{L}\p{M}\p{N}_']*(?:\s+(?!with(?:\s|$))[\p{L}_][\p{L}\p{M}\p{N}_']*)*))?(?:\s+with)?$/u;
   const inductionLines = block.filter(line => inductionPattern.test(line.text));
   if (inductionLines.length > 1) throw new SurfaceError(inductionLines[1]!.number, "duplicate induction clause");
   const inductionLine = inductionLines[0];
@@ -6211,7 +6211,7 @@ function parseRequirement(
   variables: ReadonlySet<string>,
   scope: SurfaceScope,
 ): ParsedRequirement {
-  const match = /^requires\s+(?:([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*:\s*)?(.+)$/u.exec(line.text);
+  const match = /^requires\s+(?:([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*)?(.+)$/u.exec(line.text);
   if (!match) throw new SurfaceError(line.number, "malformed requirement");
   return {
     name: match[1],
@@ -6462,7 +6462,7 @@ function tacticLineNeedsContinuation(text: string): boolean {
   // `have h :` with nothing after the colon takes its proposition from the
   // next, more indented line; `by_cases h :` reads its proposition the
   // same way, so a long case split need not be wrapped in parentheses.
-  if (/^have\s+[\p{L}_][\p{L}\p{M}\p{N}_]*\s*:$/u.test(text)) return true;
+  if (/^have\s+[\p{L}_][\p{L}\p{M}\p{N}_']*\s*:$/u.test(text)) return true;
   if (/^by_cases\s+[\p{L}_][\p{L}\p{M}\p{N}_']*\s*:$/u.test(text)) return true;
   // A guard's typing colon at the end of the line, `have h : f :`, takes
   // the guard's type from the next line.
@@ -6488,7 +6488,7 @@ function parseInductionBranch(
   if (!match) throw new SurfaceError(line.number, "expected a constructor case such as `| C(x) =>` or `| C(x) => simp`");
   // `| k + 1 =>` is the successor case written as arithmetic; the case is
   // the constructor's, and its goal is presented with k + 1.
-  const successorSugar = /^([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*\+\s*1$/u.exec(match[1]!);
+  const successorSugar = /^([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\+\s*1$/u.exec(match[1]!);
   const successor = successorSugar ? datatype.constructors.find(item => item.name.split(".").at(-1) === "succ" && item.recursiveFields.length === 1) : undefined;
   if (successorSugar && !successor) throw new SurfaceError(line.number, `${datatype.predicate} has no successor constructor for the case ${match[1]}`);
   const pattern = successor ? { tag: "ctor" as const, name: successor.name, args: [{ tag: "bind" as const, name: successorSugar![1]! }] } : parsePattern(match[1]!, kernel, scope, line.number);
@@ -6593,7 +6593,7 @@ function inductionCaseState(
 /** Elaborate a sequential tactic script into an ordinary primitive proof term. */
 /** A case header of an induction over a finite set, with its inline tactic. */
 const FINITE_INDUCTION_CASE_HEADER =
-  /^(\|\s*(?:empty|insert\s+using\s+[\p{L}_][\p{L}\p{M}\p{N}_]*(?:\s*,\s*[\p{L}_][\p{L}\p{M}\p{N}_]*)*)\s*=>)\s*(.*)$/u;
+  /^(\|\s*(?:empty|insert\s+using\s+[\p{L}_][\p{L}\p{M}\p{N}_']*(?:\s*,\s*[\p{L}_][\p{L}\p{M}\p{N}_']*)*)\s*=>)\s*(.*)$/u;
 
 /** The case a goal opened by `induction finite with G a` stands for. */
 const finiteInductionCases = new WeakMap<TacticGoal, {
@@ -7362,7 +7362,7 @@ function elaborateTacticTheorem(
       }
       continue;
     }
-    const ext = /^ext\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)$/u.exec(command);
+    const ext = /^ext\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.exec(command);
     if (ext) {
       const variable = ext[1]!;
       if (current.goal.tag !== "eq") throw new SurfaceError(line.number, "ext requires a set equality goal");
@@ -7431,7 +7431,7 @@ function elaborateTacticTheorem(
       close(line, proof);
       continue;
     }
-    const simpAt = /^simp(?:\s+with\s+(.+?)|\s*\[(.*?)\])?\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)$/u.exec(command);
+    const simpAt = /^simp(?:\s+with\s+(.+?)|\s*\[(.*?)\])?\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.exec(command);
     if (simpAt) {
       const localName = simpAt[3]!;
       const local = current.locals.get(localName);
@@ -7678,7 +7678,7 @@ function elaborateTacticTheorem(
       if (underBinders) payload = payload.slice(6).trim();
       let target: string | undefined;
       // A location is a local fact, or a projection of one, `h.right.left`.
-      const targetMatch = /^(.*?)\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_]*(?:\.(?:left|right))*(?:\s*,\s*[\p{L}_][\p{L}\p{M}\p{N}_]*(?:\.(?:left|right))*)*)$/u.exec(payload);
+      const targetMatch = /^(.*?)\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_']*(?:\.(?:left|right))*(?:\s*,\s*[\p{L}_][\p{L}\p{M}\p{N}_']*(?:\.(?:left|right))*)*)$/u.exec(payload);
       if (targetMatch) { payload = targetMatch[1]!.trim(); target = targetMatch[2]!; }
       if (payload.startsWith("[") && payload.endsWith("]")) payload = payload.slice(1, -1).trim();
       const direction = /^(←|<-)\s*(.+)$/u.exec(payload);
@@ -7749,7 +7749,7 @@ function elaborateTacticTheorem(
           } catch (error) {
             // A variable or fact where a rule is expected is often an entry
             // of a list whose own at or with list the commas split.
-            if (error instanceof SurfaceError && error.message.startsWith("unknown settle rule") &&
+            if (error instanceof SurfaceError && error.message.startsWith("unknown rule") &&
                 (variables.has(reference) || current.locals.has(reference))) {
               throw new SurfaceError(line.number, `${error.message.replace(/; did you mean .*$/u, "")}; ` +
                 `${reference} is a ${variables.has(reference) ? "variable" : "local fact"}, not a rule; ` +
@@ -7913,7 +7913,7 @@ function elaborateTacticTheorem(
       replaceWith(line, [{ goal: rewritten.goal }], ([proof]) => rewritten!.lift(proof!));
       continue;
     }
-    const unfold = /^unfold\s+(\S+)(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_]*))?$/u.exec(command);
+    const unfold = /^unfold\s+(\S+)(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?$/u.exec(command);
     if (unfold) {
       const targetFormula = unfold[2] ? current.locals.get(unfold[2]!)?.formula : current.goal;
       const notationCandidates = visibleInfixNotationGroups(kernel, scope, line.number).get(unfold[1]!);
@@ -8007,7 +8007,7 @@ function elaborateTacticTheorem(
       }
       continue;
     }
-    const relationInduction = /^induction\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)\s+over\s+(.+?)\s+ordered\s+by\s+(.+?)\s+certified\s+by\s+(.+)$/u.exec(command);
+    const relationInduction = /^induction\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s+over\s+(.+?)\s+ordered\s+by\s+(.+?)\s+certified\s+by\s+(.+)$/u.exec(command);
     if (relationInduction) {
       const targetName = relationInduction[1]!;
       if (variables.has(targetName)) {
@@ -8053,7 +8053,7 @@ function elaborateTacticTheorem(
       ));
       continue;
     }
-    const membershipInduction = /^induction\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)\s+using\s+membership$/u.exec(command);
+    const membershipInduction = /^induction\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s+using\s+membership$/u.exec(command);
     if (membershipInduction) {
       const targetName = membershipInduction[1]!;
       if (!variables.has(targetName)) throw new SurfaceError(line.number, `unknown induction variable ${targetName}`);
@@ -8140,7 +8140,7 @@ function elaborateTacticTheorem(
     // an assignment outside all delimiters starts the local proof expression.
     const haveAssignment = /^have\s/u.test(command) ? findTopLevel(command, ":=") : -1;
     const have = haveAssignment < 0 ? null
-      : /^have\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)(?:\s*:\s*(.+))?\s*$/u.exec(command.slice(0, haveAssignment));
+      : /^have\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)(?:\s*:\s*(.+))?\s*$/u.exec(command.slice(0, haveAssignment));
     if (have) {
       if (current.locals.has(have[1]!)) throw new SurfaceError(line.number, `local proof ${have[1]} already exists`);
       const stated = have[2] ? parseFormula(have[2], kernel, variables, line.number, scope) : undefined;
@@ -8170,7 +8170,7 @@ function elaborateTacticTheorem(
       current.locals.set(have[1]!, { proof, formula: actual });
       continue;
     }
-    const localHave = /^have\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)\s*:\s*(.+)$/u.exec(command);
+    const localHave = /^have\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*(.+)$/u.exec(command);
     // `have h : P by tactic` runs the one tactic on P in a nested script and
     // keeps the result as a local proof, like a one-line indented body.
     const byClause = localHave ? findTopLevelWord(localHave[2]!, "by") : -1;
@@ -8224,7 +8224,7 @@ function elaborateTacticTheorem(
       localProofFrames.push({ indent: line.indent, name: localName, continuation });
       continue;
     }
-    const specialize = /^specialize\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)\s+with\s+(.+)$/u.exec(command);
+    const specialize = /^specialize\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s+with\s+(.+)$/u.exec(command);
     if (specialize) {
       const name = specialize[1]!;
       const local = current.locals.get(name);
@@ -8292,7 +8292,7 @@ function elaborateTacticTheorem(
     // or F itself. The family is a separation helper `name.family` defined
     // per use; its membership law unpacks `G ∈ family` to `P(G)`, so the
     // two goals are `P(∅)` and the step over `G ∪ {a}`.
-    const finiteInduction = /^induction\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)\s+with\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)\s+([\p{L}_][\p{L}\p{M}\p{N}_]*)$/u.exec(command);
+    const finiteInduction = /^induction\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s+with\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.exec(command);
     if (finiteInduction) {
       const [, hypothesisName, memberName, pointName] = finiteInduction as unknown as [string, string, string, string];
       const shape = finiteInductionShape(kernel, line.number, scope);
@@ -8447,6 +8447,29 @@ function elaborateTacticTheorem(
       }
       command = `intros ${opened.member} ${names[0]} ${names[1]} ${opened.point} ${names[2]} ${names[3]} ${names[4]}`;
     }
+    // A bare `intros` introduces every leading ∀ and premise of the goal:
+    // each variable keeps its bound name, made fresh, and each premise is
+    // named h, h', h'', … as a mathematician names them.
+    if (command === "intros") {
+      const taken = new Set([...variables, ...current.locals.keys()]);
+      const names: string[] = [];
+      let goal: Formula = current.goal;
+      while (goal.tag === "forall" || goal.tag === "imp") {
+        let name: string;
+        if (goal.tag === "forall") {
+          name = goal.variable;
+          while (taken.has(name)) name += "'";
+        } else {
+          name = "h";
+          while (taken.has(name)) name += "'";
+        }
+        taken.add(name);
+        names.push(name);
+        goal = goal.tag === "forall" ? substituteFormula(goal.body, goal.variable, v(name)) : goal.right;
+      }
+      if (!names.length) throw new SurfaceError(line.number, `intros found no ∀ or premise to introduce in the goal ${formatFormula(current.goal)}`);
+      command = `intros ${names.join(" ")}`;
+    }
     const intros = /^intros\s+(.+)$/u.exec(command);
     if (intros) {
       const names = intros[1]!.split(/[\s,]+/u).filter(Boolean);
@@ -8457,6 +8480,10 @@ function elaborateTacticTheorem(
         let goal = focused(line);
         if (goal.goal.tag === "pred" && introduceThroughDefinition(goal, line)) goal = focused(line);
         if (goal.goal.tag === "forall") {
+          if (variables.has(name) && freeFormulaVariables(goal.goal).has(name)) {
+            throw new SurfaceError(line.number,
+              `intros cannot name the new variable ${name}: ${name} is already a variable the goal mentions; choose another name, such as ${name}'`);
+          }
           variables.add(name);
           const body = substituteFormula(goal.goal.body, goal.goal.variable, v(name));
           replaceWith(line, [{ goal: body }], ([proof]) => forallIntro(name, proof!));
@@ -8477,7 +8504,7 @@ function elaborateTacticTheorem(
       }
       continue;
     }
-    const intro = /^intro(?:\s+([\p{L}_][\p{L}\p{M}\p{N}_]*))?(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_]*))?$/u.exec(command);
+    const intro = /^intro(?:\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?$/u.exec(command);
     if (intro) {
       if (intro[2]) {
         const local = current.locals.get(intro[2]!);
@@ -8653,7 +8680,7 @@ function elaborateTacticTheorem(
         // only when the entry is not such a fact.
         const existentialFact = (entry: string | undefined): boolean => {
           if (!entry || variables.has(entry)) return false;
-          if (/^[\p{L}_][\p{L}\p{M}\p{N}_.]*$/u.test(entry)) {
+          if (/^[\p{L}_][\p{L}\p{M}\p{N}_.']*$/u.test(entry)) {
             return resolveLocalProof(current.locals, entry, line.number, { kernel, scope, assumptions: current.assumptions }) !== undefined;
           }
           return findTopLevelWord(entry, "with") >= 0 || findTopLevelWord(entry, "at") >= 0;
@@ -8802,7 +8829,7 @@ function elaborateTacticTheorem(
     const subjectProof = (text: string): LocalProof => {
       const named = resolveLocalProof(current.locals, text, line.number, { kernel, scope, assumptions: current.assumptions });
       if (named) return named;
-      if (/^[\p{L}_][\p{L}\p{M}\p{N}_.]*$/u.test(text) && !current.locals.has(text.split(".")[0]!)) {
+      if (/^[\p{L}_][\p{L}\p{M}\p{N}_.']*$/u.test(text) && !current.locals.has(text.split(".")[0]!)) {
         try { resolveProof(kernel, text, line.number, scope); } catch {
           throw new SurfaceError(line.number, `unknown local proof ${text}`);
         }
@@ -9023,9 +9050,31 @@ function elaborateTacticTheorem(
       continue;
     }
     if (command === "contradiction") {
-      const absurdity = settle(kernel, bottom, {
-        using: [], assumptions: current.assumptions, facts: [...current.locals.values()].map(item => item.proof), visibility,
-      });
+      // A fact and its negation, or a fact ⊥, close the goal at once; the
+      // search below is for contradictions that take reasoning.
+      const facts: LocalProof[] = [
+        ...current.assumptions.map(formula => ({ formula, proof: assume(formula) })),
+        ...current.locals.values(),
+      ];
+      let absurdity: Proof | undefined = facts.find(item => item.formula.tag === "bottom")?.proof;
+      for (const negation of absurdity ? [] : facts) {
+        if (negation.formula.tag !== "imp" || negation.formula.right.tag !== "bottom") continue;
+        const negated = negation.formula.left;
+        const positive = facts.find(item => formulaEquals(item.formula, negated));
+        if (positive) { absurdity = impElim(negation.proof, positive.proof); break; }
+        if (negated.tag === "eq" && termEquals(negated.left, negated.right)) { absurdity = impElim(negation.proof, refl(negated.left)); break; }
+      }
+      if (!absurdity) {
+        try {
+          absurdity = settle(kernel, bottom, {
+            using: [], assumptions: current.assumptions, facts: [...current.locals.values()].map(item => item.proof), visibility,
+          });
+        } catch {
+          throw new SurfaceError(line.number,
+            "contradiction found no fact together with its negation, no fact ⊥, and no t ≠ t among the facts, and the search " +
+            "could not derive ⊥ from them; derive the contradicting fact with have first, or use exact h with k for ¬P and P");
+        }
+      }
       close(line, falseElim(current.goal, absurdity));
       continue;
     }
@@ -9076,7 +9125,7 @@ function elaborateTacticTheorem(
         let proof: Proof;
         try { proof = parseProofExpression(kernel, entry, current, variables, line.number, scope, {}); }
         catch (error) {
-          if (error instanceof SurfaceError && /^[\p{L}_][\p{L}\p{M}\p{N}_.]*$/u.test(entry)) {
+          if (error instanceof SurfaceError && /^[\p{L}_][\p{L}\p{M}\p{N}_.']*$/u.test(entry)) {
             throw new SurfaceError(line.number, `${command.split(/[\s[]/)[0]}: ${entry} is neither a local fact nor a theorem`);
           }
           throw error;
@@ -9126,7 +9175,7 @@ function elaborateTacticTheorem(
     // `change P` replaces the goal by P, and `change P at h` restates the
     // fact h as P, when the two differ only through definitions and the
     // fields of structures: the bridges `exact` uses, checked once here.
-    const change = /^change\s+(.+?)(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_]*))?$/u.exec(command);
+    const change = /^change\s+(.+?)(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?$/u.exec(command);
     if (change) {
       const stated = parseFormula(change[1]!, kernel, variables, line.number, scope);
       const name = change[2];
@@ -9152,7 +9201,7 @@ function elaborateTacticTheorem(
       replaceWith(line, [{ goal: stated }], ([proof]) => impElim(impIntro(stated, lifted), proof!));
       continue;
     }
-    const symmAt = /^symm at ([\p{L}_][\p{L}\p{M}\p{N}_]*)$/u.exec(command);
+    const symmAt = /^symm at ([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.exec(command);
     if (symmAt) {
       const name = symmAt[1]!;
       const local = current.locals.get(name);
@@ -9247,7 +9296,7 @@ function elaborateTacticTheorem(
       // Resolve the carrier from the goal and the named equations.
       // All algebra below produces congruence and ring-law proofs.
       const equationTerms = pieces.flatMap(piece => {
-        const match = /^(?:(.+?)\s*\*\s*)?([\p{L}_][\p{L}\p{M}\p{N}_]*)$/u.exec(piece.text);
+        const match = /^(?:(.+?)\s*\*\s*)?([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.exec(piece.text);
         const local = match && current.locals.get(match[2]!);
         return local?.formula.tag === "eq" ? [local.formula.left, local.formula.right] : [];
       });
@@ -9258,7 +9307,7 @@ function elaborateTacticTheorem(
         const plus = (a: Term, b: Term) => app(ops.call2, ops.add, a, b);
         const minus = (a: Term) => app(ops.call1, ops.neg, a);
         const scaled = pieces.map(piece => {
-          const match = /^(?:(.+?)\s*\*\s*)?([\p{L}_][\p{L}\p{M}\p{N}_]*)$/u.exec(piece.text);
+          const match = /^(?:(.+?)\s*\*\s*)?([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.exec(piece.text);
           if (!match) throw new SurfaceError(line.number, `malformed linear combination term ${piece.text}`);
           const local = current.locals.get(match[2]!);
           if (!local) throw new SurfaceError(line.number, `unknown local proof ${match[2]}`);
@@ -9310,7 +9359,7 @@ function elaborateTacticTheorem(
         continue;
       }
       const scaled: Proof[] = pieces.map(piece => {
-        const match = /^(?:(.+?)\s*\*\s*)?([\p{L}_][\p{L}\p{M}\p{N}_]*)$/u.exec(piece.text);
+        const match = /^(?:(.+?)\s*\*\s*)?([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.exec(piece.text);
         if (!match) throw new SurfaceError(line.number, `malformed linear combination term ${piece.text}`);
         const local = current.locals.get(match[2]!);
         if (!local) throw new SurfaceError(line.number, `unknown local proof ${match[2]}`);
@@ -9523,7 +9572,7 @@ function elaborateTacticTheorem(
       close(line, calc(left.proof, leftForm.proof, symm(rightForm.proof), symm(right.proof)));
       continue;
     }
-    const ringNormalForm = /^ring_nf(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_]*))?$/u.exec(command);
+    const ringNormalForm = /^ring_nf(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?$/u.exec(command);
     if (ringNormalForm) {
       const normalizeTerms = (terms: readonly Term[]) =>
         normalizeCommutativeRing(kernel, terms, current.assumptions,
@@ -9607,7 +9656,7 @@ function elaborateTacticTheorem(
     const ringConfig = /^ring\s+\(monomials\s*:=\s*(\d+)\)(.*)$/u.exec(command);
     const ringOptions: RingOptions = ringConfig ? { monomials: Number(ringConfig[1]) } : defaultRingOptions;
     if (ringConfig) command = "ring" + ringConfig[2]!;
-    const ring = /^ring(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_]*))?$/u.exec(command);
+    const ring = /^ring(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?$/u.exec(command);
     if (ring) {
       if (!ring[1] && current.goal.tag === "eq") {
         const session = prepareCommutativeRing(kernel, [current.goal.left, current.goal.right],
@@ -11662,7 +11711,12 @@ function elaborateTacticTheorem(
         close(line, dne(current.goal, impIntro(not(current.goal), absurdity)));
         continue;
       }
-      if (current.goal.tag !== "eq") throw new SurfaceError(line.number, "arith requires a linear equality or comparison goal");
+      if (current.goal.tag !== "eq") {
+        const tactic = command === "linarith" ? "linarith" : "arith";
+        throw new SurfaceError(line.number, `${tactic} cannot read ${formatFormula(current.goal)} as linear arithmetic it decides: ` +
+          "arith decides equalities and comparisons of naturals, and linarith comparisons over ℝ and ℚ with the operands' sorts in context; " +
+          "comparisons of integers are not decided yet");
+      }
       const goalVariables = freeFormulaVariables(current.goal);
       const relevantEqualities = [...current.locals.values()].filter(item =>
         item.formula.tag === "eq" && !termEquals(item.formula.left, item.formula.right) &&
@@ -13704,7 +13758,7 @@ function parseProofExpression(
   const referenceMatch = /^([^\s{]+)(?:\{(.*)\})?$/.exec(undirected);
   if (!referenceMatch) throw new SurfaceError(line, `malformed proof reference ${reference}`);
   const baseName = referenceMatch[1]!;
-  if (!QUALIFIED_IDENTIFIER.test(baseName) && /[\p{L}\p{M}\p{N}_]-[\p{L}\p{M}\p{N}_]|-[\p{L}\p{N}_]/u.test(baseName)) {
+  if (!QUALIFIED_IDENTIFIER.test(baseName) && /[\p{L}\p{M}\p{N}_']-[\p{L}\p{M}\p{N}_']|-[\p{L}\p{N}_]/u.test(baseName)) {
     throw new SurfaceError(line, malformedIdentifier("proof", baseName));
   }
   const localReference = resolveLocalProof(current.locals, baseName, line, { kernel, scope, assumptions: current.assumptions });
@@ -13801,7 +13855,7 @@ function parseProofExpression(
     }
     const local = resolveLocalProof(current.locals, name, line, { kernel, scope, assumptions: current.assumptions });
     if (local) return local.formula;
-    if (!/^[\p{L}_][\p{L}\p{M}\p{N}_.]*$/u.test(name) || variables.has(name) ||
+    if (!/^[\p{L}_][\p{L}\p{M}\p{N}_.']*$/u.test(name) || variables.has(name) ||
         resolveLocalProof(current.locals, name.split(".")[0]!, line, { kernel, scope, assumptions: current.assumptions })) return undefined;
     // A name that also denotes a term, such as a constant, stays a term.
     try { parseTerm(name, kernel, variables, line, scope); return undefined; } catch { /* not a term */ }
@@ -17505,7 +17559,23 @@ function naturalLinearArithmeticPresentation(
     if (!resolved) throw new SurfaceError(line, `linear arithmetic requires ${name}`);
     return resolved;
   };
-  presentation = Object.freeze({
+  // The order lemmas live in Grace.Cumulus.Nat.Order; a module that has
+  // not imported it is told which import arith needs.
+  try {
+    presentation = naturalPresentationParts(kernel, line, scope, symbol);
+  } catch (error) {
+    if (!(error instanceof SurfaceError)) throw error;
+    throw new SurfaceError(line, "arithmetic on naturals needs the order of ℕ: add import Grace.Cumulus.Nat.Order " +
+      `(or import Grace.Cumulus.Nat); ${error.message.replace(/^line \d+:\s*/u, "")}`);
+  }
+  linearArithmeticPresentations.set(kernel, presentation);
+  return presentation;
+}
+
+function naturalPresentationParts(
+  kernel: Kernel, line: number, scope: SurfaceScope, symbol: (name: string, kind: "function" | "predicate") => string,
+): LinearArithmeticPresentation {
+  return Object.freeze({
     carrier: "Nat",
     add: symbol("add", "function"),
     mul: symbol("mul", "function"),
@@ -17527,8 +17597,6 @@ function naturalLinearArithmeticPresentation(
     addLessEqualLess: resolveProof(kernel, "Grace.Cumulus.Nat.Order.LessEqual.add_Less", line, scope),
     addLessEqualLessEqual: resolveProof(kernel, "Grace.Cumulus.Nat.Order.LessEqual.add", line, scope),
   });
-  linearArithmeticPresentations.set(kernel, presentation);
-  return presentation;
 }
 
 function resolveRules(kernel: Kernel, names: readonly string[], line: number, scope: SurfaceScope): Proof[] {
@@ -17540,7 +17608,7 @@ function resolveRules(kernel: Kernel, names: readonly string[], line: number, sc
       Boolean(definitionProperty(kernel, candidate)), true);
     if (!name) {
       const nearest = nearestName([...kernel.theorems.keys(), ...kernel.definitions.keys()], rawName);
-      throw new SurfaceError(line, `unknown settle rule ${rawName}${nearest ? `; did you mean ${nearest}?` : ""}`);
+      throw new SurfaceError(line, `unknown rule ${rawName}${nearest ? `; did you mean ${nearest}?` : ""}`);
     }
     const property = definitionProperty(kernel, name);
     if (!kernel.definitions.has(name) && !kernel.theorems.has(name) && !kernel.axioms.has(name) && property) {
@@ -17557,7 +17625,7 @@ function resolveRules(kernel: Kernel, names: readonly string[], line: number, sc
     } else if (kernel.axioms.has(name)) {
       rules.push(axiom(name));
     } else {
-      throw new SurfaceError(line, `unknown settle rule ${name}`);
+      throw new SurfaceError(line, `unknown rule ${name}`);
     }
   }
   return rules;
@@ -17609,7 +17677,7 @@ function defaultGroundRules(kernel: Kernel, line: number, scope: SurfaceScope): 
 function defaultSettleRules(kernel: Kernel, line: number, scope: SurfaceScope): Proof[] {
   try { return resolveRules(kernel, ["Subset"], line, scope); }
   catch (error) {
-    if (error instanceof SurfaceError && error.message.includes("unknown settle rule")) return [];
+    if (error instanceof SurfaceError && error.message.includes("unknown rule")) return [];
     throw error;
   }
 }
@@ -18227,7 +18295,7 @@ function carrierBinderGuard(
   } else {
     // A binder typed by a structure value, `(p : polynomialRing(R, I))`,
     // whose structure an instance supplies under the facts in scope.
-    if (!/^[\p{L}_][\p{L}\p{M}\p{N}_.]*\(.*\)$/u.test(binder.type)) return undefined;
+    if (!/^[\p{L}_][\p{L}\p{M}\p{N}_.']*\(.*\)$/u.test(binder.type)) return undefined;
     let term: Term;
     try { term = parseTerm(binder.type, kernel, variables, line, scope); }
     catch (error) {
@@ -19091,7 +19159,7 @@ function parseFormula(
   }
   // `∀ k ≤ n, φ` and `∀ k < n, φ` bind natural numbers below a bound:
   // `∀ k, Nat(k) → k ≤ n → φ`, with Nat(k) in scope for φ.
-  const orderedPrefix = /^(forall|exists|∀|∃)\s*((?:[\p{L}_][\p{L}\p{M}\p{N}_]*\s+)*[\p{L}_][\p{L}\p{M}\p{N}_]*)\s*(≤|<)\s*(.+)$/u.exec(source);
+  const orderedPrefix = /^(forall|exists|∀|∃)\s*((?:[\p{L}_][\p{L}\p{M}\p{N}_']*\s+)*[\p{L}_][\p{L}\p{M}\p{N}_']*)\s*(≤|<)\s*(.+)$/u.exec(source);
   if (orderedPrefix) {
     const names = orderedPrefix[2]!.trim().split(/\s+/);
     const comma = findTopLevel(orderedPrefix[4]!, ",");
@@ -19210,7 +19278,8 @@ function parseFormula(
   }
   if (source.startsWith("not ")) return not(parseFormula(source.slice(4), kernel, variables, line, scope, classParameters));
   if (source.startsWith("¬")) return not(parseFormula(source.slice(1), kernel, variables, line, scope, classParameters));
-  if (source === "false" || source === "⊥") return bottom;
+  if (source === "false" || source === "False" || source === "⊥") return bottom;
+  if (source === "true" || source === "True") return imp(bottom, bottom);
   const classEquality = findTopLevel(source, "=");
   if (classEquality >= 0) {
     const leftSource = source.slice(0, classEquality).trim();
@@ -19641,7 +19710,7 @@ function findTopLevel(text: string, operator: string): number {
   for (let index = 0; index <= text.length - operator.length; index += 1) {
     // The `<` in a big-operator header, as in `∑ k < n, uₖ`, bounds the
     // index and is not a comparison of the formula.
-    const binderHeader = /^[∑∏⋃⋂]\s*[\p{L}_][\p{L}\p{M}\p{N}_]*\s*(?:<|≤)/u.exec(text.slice(index));
+    const binderHeader = /^[∑∏⋃⋂]\s*[\p{L}_][\p{L}\p{M}\p{N}_']*\s*(?:<|≤)/u.exec(text.slice(index));
     if (binderHeader) { index += binderHeader[0].length - 1; continue; }
     if (text[index] === "(" || text[index] === "{" || text[index] === "[" || text[index] === "⟨") depth += 1;
     else if (text[index] === ")" || text[index] === "}" || text[index] === "]" || text[index] === "⟩") depth -= 1;
@@ -21329,7 +21398,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
   const boundVariables = new Set<string>();
   // Word operators are ordinary identifier tokens; only punctuation, and a
   // modifier letter such as ᶜ, is declared to the tokenizer.
-  const tokens = tokenize(text, line, [...new Set([...notationGroups.keys(), ...prefixGroups.keys(), ...postfixGroups.keys(),
+  const tokens = tokenizeWithAdvice(kernel, text, line, [...new Set([...notationGroups.keys(), ...prefixGroups.keys(), ...postfixGroups.keys(),
     ...constantGroups.keys(), ...binderGroups.keys(), ...(binderGroups.size ? ["<", "≤"] : [])])]
     .filter(token => !/^[\p{L}_]/u.test(token) || /^\p{Lm}+$/u.test(token)));
   // An indexed postfix form, f⁽ᵏ⁾, is keyed by its opening half.
@@ -22207,6 +22276,34 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
 /** A doubled or tripled prime is that many primes: f″ is f′′, the second derivative. */
 const PRIME_MULTIPLES: Readonly<Record<string, number>> = Object.freeze({ "″": 2, "‴": 3, "⁗": 4 });
 
+/**
+ * The modules that declare the common operators, for the advice when one is
+ * written with no notation for it in scope. A loaded module that declares
+ * the token is named first.
+ */
+const OPERATOR_MODULES: Readonly<Record<string, readonly string[]>> = {
+  "^": ["Grace.Cumulus.Algebra.Ring.Pow (rings)", "Grace.Cumulus.Real.Power (ℝ)", "Grace.Cumulus.Nat.Pow (ℕ)",
+    "Grace.Cumulus.Algebra.Group.Pow (groups)"],
+  "/": ["Grace.Cumulus.Real.Inverse (ℝ)"],
+  "∑": ["Grace.Cumulus.Real.FiniteSum (ℝ)"],
+};
+
+function tokenizeWithAdvice(kernel: Kernel, text: string, line: number, operators: readonly string[]): Token[] {
+  try {
+    return tokenize(text, line, operators);
+  } catch (error) {
+    const character = error instanceof SurfaceError ? /unexpected character "(.+)"$/u.exec(error.message)?.[1] : undefined;
+    if (!character || /[\p{L}\p{N}]/u.test(character)) throw error;
+    const loaded = [...new Set((surfaceEnvironments.get(kernel)?.notations ?? [])
+      .filter(item => item.token === character && item.module !== undefined).map(item => item.module!))];
+    const known = OPERATOR_MODULES[character] ?? [];
+    const where = loaded.length ? `it is declared in ${loaded.join(", ")}; import the one you mean`
+      : known.length ? `import the module that declares it, such as ${known.join(", ")}`
+      : "import the module that declares it, or declare the notation";
+    throw new SurfaceError(line, `no notation for ${character} is in scope here; ${where}`);
+  }
+}
+
 function tokenize(text: string, line: number, operators: readonly string[] = []): Token[] {
   const result: Token[] = [];
   const longestOperators = [...operators].filter(item => !item.includes("_"))
@@ -22235,7 +22332,7 @@ function tokenize(text: string, line: number, operators: readonly string[] = [])
       offset += 1;
       continue;
     }
-    const match = /^[\p{L}_][\p{L}\p{M}\p{N}_.]*|^\d+|^:=|^[∅⋃∫⟦⟧]|^[(),:{}\[\]]/u.exec(source);
+    const match = /^[\p{L}_][\p{L}\p{M}\p{N}_.']*|^\d+|^:=|^[∅⋃∫⟦⟧]|^[(),:{}\[\]]/u.exec(source);
     const operator = longestOperators.find(item => source.startsWith(item));
     if (operator && (!match || operator.length >= match[0].length || /^\p{Lm}/u.test(operator))) {
       result.push({ text: operator, offset });
@@ -22277,7 +22374,7 @@ function splitUnicodeSubscript(identifier: string): { readonly base: string; rea
   if (start === identifier.length || start === 0) return undefined;
   const base = identifier.slice(0, start);
   const index = [...identifier.slice(start)].map(character => UNICODE_SUBSCRIPT_VALUES.get(character)!).join("");
-  if (!/^\d+$|^[\p{L}_][\p{L}\p{M}\p{N}_]*$/u.test(index)) return undefined;
+  if (!/^\d+$|^[\p{L}_][\p{L}\p{M}\p{N}_']*$/u.test(index)) return undefined;
   return { base, index };
 }
 
@@ -22290,7 +22387,7 @@ function splitTopLevel(text: string, separator: string): string[] {
   let binderCommas = 0;
   for (let index = 0; index < text.length; index += 1) {
     if (separator === ",") {
-      const binderHeader = /^[∑∏⋃⋂]\s*[\p{L}_][\p{L}\p{M}\p{N}_]*\s*(?:<|≤)/u.exec(text.slice(index));
+      const binderHeader = /^[∑∏⋃⋂]\s*[\p{L}_][\p{L}\p{M}\p{N}_']*\s*(?:<|≤)/u.exec(text.slice(index));
       if (binderHeader) { binderCommas += 1; index += binderHeader[0].length - 1; continue; }
     }
     if (text[index] === "(" || text[index] === "{" || text[index] === "[" || text[index] === "⟨") depth += 1;

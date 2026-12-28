@@ -246,7 +246,7 @@ proof
 `);
   assert.match(message, /^line 10: rw takes a fact or rule, optionally applied with `at terms` and `with facts`/u);
   assert.match(message, /`rw moves with p, zzz` rewrites with moves applied to p, zzz, which failed: /u);
-  assert.doesNotMatch(message, /unknown settle rule/u);
+  assert.doesNotMatch(message, /unknown rule/u);
 });
 
 test("simp with projection lemmas reduces nested projections to a fixed point", () => {
