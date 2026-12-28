@@ -118,7 +118,7 @@ proof
 ## `omega`: integers and naturals, by cases
 
 `omega` decides linear arithmetic over ℤ and ℕ, including the case analysis
-we all do without thinking. It takes the goal and the local facts apart:
+we usually do in our heads. It takes the goal and the local facts apart:
 
 - a disjunction among the facts is split into its cases;
 - a fact `a ≠ b` is split into `a < b` and `b < a`;
