@@ -1093,7 +1093,7 @@ end User.BadAnnotation
 
 test("Heine-Cantor accepts a graph whose domain is exactly the interval", () => {
   const kernel = createZfgKernel();
-  const file = new URL("../examples/DomainHeineErgo.g17", import.meta.url);
+  const file = new URL("./fixtures/DomainHeineErgo.g17", import.meta.url);
   const source = readFileSync(file, "utf8");
   const loaded = loadModuleSourceGraph(kernel, [{ file: "DomainHeineErgo.g17", source }], [library]);
   assert.deepEqual(loaded.at(-1)?.theorems, ["DomainHeineErgo.constant_interval_uniform"]);
