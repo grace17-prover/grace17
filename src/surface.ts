@@ -14173,7 +14173,7 @@ function naturalTransport(
       const visitTerm = (term: Term): void => {
         if (term.tag !== "app") return;
         term.args.forEach(visitTerm);
-        if (term.fn === natMod && term.args.length === 2 && (naturalValue(term.args[1]!) ?? 0n) > 0n) found.set(termCanonical(term), term);
+        if (term.fn === natMod && term.args.length === 2 && naturalValue(term.args[1]!) !== 0n) found.set(termCanonical(term), term);
       };
       const visit = (formula: Formula): void => {
         switch (formula.tag) {
@@ -14188,6 +14188,21 @@ function naturalTransport(
       const facts: LocalProof[] = [];
       for (const term of found.values()) {
         const [n, k] = term.args as [Term, Term];
+        if (naturalValue(k) === undefined) {
+          // A divisor that is not a literal: either it is 0, or the
+          // remainder is below it. The search splits the disjunction.
+          if (!modLess || !isNatural(k)) continue;
+          try {
+            const guarded = discharge(at(theorem(modLess), n, k));
+            if (!guarded) continue;
+            const zero = eq(k, nat0());
+            const below = impElim(guarded, assume(not(zero)));
+            const less = kernel.checkProof(below, [...assumptions(), not(zero)]);
+            const proof = orElim(excludedMiddle(zero), orIntroLeft(assume(zero), less), orIntroRight(zero, below));
+            facts.push({ formula: kernel.checkProof(proof, [...assumptions()]), proof });
+          } catch { /* the law does not apply here */ }
+          continue;
+        }
         let nonzero: Proof | undefined;
         try { nonzero = proveLiteralDisequality(kernel, k, nat0()); } catch { nonzero = undefined; }
         if (!nonzero || !modLess || !modEquation) continue;
@@ -22308,7 +22323,6 @@ function splitConditional(
   if (!found) return undefined;
   const conditional = found;
   const testTerm = conditional.args[0]!;
-  const [yesTerm, noTerm] = [conditional.args[1]!, conditional.args[2]!];
   const facts = [...current.locals.values()].map(item => item.proof);
   const law = (name: string): string => {
     const resolved = resolveOptional(name, scope, candidate => kernel.theorems.has(candidate));
@@ -22335,15 +22349,15 @@ function splitConditional(
   const isTest = testTerm.tag === "app" && testTerm.fn === test && testTerm.args.length === 2;
   let condition: Formula;
   // For each case, the equation of the choice with its branch.
-  let equation: (truth: boolean) => Proof;
-  const reduceWith = (truth: boolean, testValue: Proof): Proof =>
+  let equation: (truth: boolean, yesTerm: Term, noTerm: Term) => Proof;
+  const reduceWith = (truth: boolean, testValue: Proof, yesTerm: Term, noTerm: Term): Proof =>
     trans(congr(choice, testValue, refl(yesTerm), refl(noTerm)),
       at(theorem(law(truth ? "ifThenElse.then" : "ifThenElse.else")), yesTerm, noTerm));
   if (!isTest) {
     const trueName = fn("Bool.true", 0);
     if (!trueName) throw new SurfaceError(line, "split on a Boolean condition needs Bool.true in scope");
     condition = eq(testTerm, app(trueName));
-    equation = truth => {
+    equation = (truth, yesTerm, noTerm) => {
       const premise = truth ? condition : not(condition);
       return instance(truth ? "ifThenElse.bool_then" : "ifThenElse.bool_else", [testTerm, yesTerm, noTerm], premise, assume(premise),
         [...current.assumptions, premise]);
@@ -22358,7 +22372,7 @@ function splitConditional(
       const singletonLaw = resolveOptional("singleton.membership", scope, candidate => kernel.theorems.has(candidate));
       if (!singletonLaw) throw new SurfaceError(line, "split on this condition needs singleton.membership: import Grace.Cumulus.Set");
       const emptyInSingleton = impElim(iffElimRight(at(theorem(singletonLaw), element, element)), refl(element));
-      equation = truth => {
+      equation = (truth, yesTerm, noTerm) => {
         const premise = truth ? condition : not(condition);
         const context = [...current.assumptions, premise];
         const proofOfMember = truth
@@ -22366,7 +22380,7 @@ function splitConditional(
           : impIntro(member, impElim(assume(premise), andElimRight(impElim(iffElimLeft(membership), assume(member)))));
         const testValue = instance(truth ? "ifThenElse.mem_true" : "ifThenElse.mem_false", [set, element],
           truth ? member : not(member), proofOfMember, context);
-        return reduceWith(truth, testValue);
+        return reduceWith(truth, testValue, yesTerm, noTerm);
       };
     } else {
       const lessEqual = resolveOptional("LessEqual", scope, candidate => kernel.predicates.get(candidate) === 2);
@@ -22384,20 +22398,44 @@ function splitConditional(
       } else {
         condition = pred("in", element, set); kind = "mem"; lawArguments = [set, element];
       }
-      equation = truth => {
+      equation = (truth, yesTerm, noTerm) => {
         const premise = truth ? condition : not(condition);
         const testValue = instance(`ifThenElse.${kind}_${truth ? "true" : "false"}`, lawArguments, premise, assume(premise),
           [...current.assumptions, premise]);
-        return reduceWith(truth, testValue);
+        return reduceWith(truth, testValue, yesTerm, noTerm);
       };
     }
   }
-  const variable = freshSurfaceVariable("__branch", new Set([...freeFormulaVariables(current.goal)]));
-  const motive = replaceTermInFormula(current.goal, conditional, v(variable));
-  const side = (truth: boolean): { goal: Formula; lift: (proof: Proof) => Proof } => ({
-    goal: replaceTermInFormula(current.goal, conditional, truth ? yesTerm : noTerm),
-    lift: proof => eqElim(equation(truth), variable, motive, proof, true),
-  });
+  // Every if on the same condition reads the same way in a case, so each
+  // occurrence is replaced by its branch, the outermost first.
+  const sameTest = (term: Term): (Term & { tag: "app" }) | undefined => {
+    if (term.tag !== "app") return undefined;
+    if (term.fn === choice && term.args.length === 3 && termEquals(term.args[0]!, testTerm)) return term;
+    for (const item of term.args) { const inner = sameTest(item); if (inner) return inner; }
+    return undefined;
+  };
+  const firstIn = (formula: Formula): (Term & { tag: "app" }) | undefined => {
+    switch (formula.tag) {
+      case "eq": return sameTest(formula.left) ?? sameTest(formula.right);
+      case "pred": for (const item of formula.args) { const inner = sameTest(item); if (inner) return inner; } return undefined;
+      case "bottom": case "forall": case "exists": return undefined;
+      default: return firstIn(formula.left) ?? firstIn(formula.right);
+    }
+  };
+  const side = (truth: boolean): { goal: Formula; lift: (proof: Proof) => Proof } => {
+    const steps: { motive: Formula; variable: string; equation: Proof }[] = [];
+    let goal = current.goal;
+    for (let count = 0; count < 64; count += 1) {
+      const occurrence = firstIn(goal);
+      if (!occurrence) break;
+      const variable = freshSurfaceVariable("__branch", new Set([...freeFormulaVariables(goal)]));
+      steps.push({ motive: replaceTermInFormula(goal, occurrence, v(variable)), variable,
+        equation: equation(truth, occurrence.args[1]!, occurrence.args[2]!) });
+      goal = replaceTermInFormula(goal, occurrence, truth ? occurrence.args[1]! : occurrence.args[2]!);
+    }
+    return { goal, lift: proof => steps.reduceRight((inner, step) =>
+      eqElim(step.equation, step.variable, step.motive, inner, true), proof) };
+  };
   return { condition, yes: side(true), no: side(false) };
 }
 
