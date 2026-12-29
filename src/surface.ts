@@ -2039,7 +2039,29 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   const projections = (variable: string, count: number): string[] =>
     count === 1 ? [variable] : [`fst(${variable})`, ...projections(`snd(${variable})`, count - 1)];
   const at = (values: readonly string[]): Map<string, string> => new Map(parameters.map((item, index) => [item, values[index]!]));
-  const measureAt = (values: readonly string[]): string => measuredSubstitute(measure, at(values.map(item => `(${item})`)));
+  // A pair (m, n) of naturals measures lexicographically, by the ordinal
+  // ω·m + n: its decreases are m' < m ∨ (m' = m ∧ n' < n).
+  const lexicographic = (() => {
+    const text = measure.trim();
+    if (!text.startsWith("(") || measuredUnwrap(text) === text) return undefined;
+    const inner = measuredUnwrap(text);
+    const parts: string[] = [];
+    let depth = 0, from = 0;
+    for (let index = 0; index < inner.length; index += 1) {
+      const char = inner[index]!;
+      if (MEASURED_OPEN.includes(char)) depth += 1;
+      else if (MEASURED_CLOSE.includes(char)) depth -= 1;
+      else if (char === "," && depth === 0) { parts.push(inner.slice(from, index).trim()); from = index + 1; }
+    }
+    parts.push(inner.slice(from).trim());
+    if (parts.length === 1) return undefined;
+    if (parts.length !== 2) throw new SurfaceError(clause.number, "a lexicographic measure is currently a pair (m, n) of naturals");
+    return parts as [string, string];
+  })();
+  const partAt = (part: string, values: readonly string[]): string => measuredSubstitute(part, at(values.map(item => `(${item})`)));
+  const measureAt = (values: readonly string[]): string => lexicographic
+    ? `lexMeasure(${partAt(lexicographic[0], values)}, ${partAt(lexicographic[1], values)})`
+    : measuredSubstitute(measure, at(values.map(item => `(${item})`)));
   const point = nest(parameters);
   // Membership of a tuple of naturals in the domain.
   const member = (values: readonly string[]): string =>
@@ -2050,10 +2072,18 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   try {
     const natPredicate = resolveOptional("Nat", scope, candidate => kernel.predicates.get(candidate) === 1);
     const typings = natPredicate ? parameters.map(item => pred(natPredicate, v(item))) : [];
-    const measureTerm = parseTerm(measure, kernel, new Set(parameters), clause.number,
-      { ...scope, localFormulas: () => [...(scope.localFormulas?.() ?? []), ...typings] });
-    natural = natPredicate !== undefined && proveRefinement(kernel, measureTerm, natPredicate, [],
-      parameters.map(item => pred(natPredicate, v(item)))) !== undefined;
+    const isNatural = (text: string): boolean => {
+      const term = parseTerm(text, kernel, new Set(parameters), clause.number,
+        { ...scope, localFormulas: () => [...(scope.localFormulas?.() ?? []), ...typings] });
+      return natPredicate !== undefined && proveRefinement(kernel, term, natPredicate, [], typings) !== undefined;
+    };
+    if (lexicographic) {
+      const notNatural = lexicographic.find(part => !isNatural(part));
+      if (notNatural) throw new SurfaceError(clause.number, `each component of a lexicographic measure is a natural number; ${notNatural} is not`);
+      if (!resolveOptional("lexMeasure", scope, candidate => kernel.functions.has(candidate))) {
+        throw new SurfaceError(clause.number, "a lexicographic measure needs lexMeasure: import Grace.Cumulus.Set.Ordinal.Lexicographic");
+      }
+    } else natural = isNatural(measure);
   } catch (error) {
     if (error instanceof SurfaceError) throw new SurfaceError(clause.number, `the measure ${measure} does not read: ${error.message.replace(/^line \d+: /u, "")}`);
     throw error;
@@ -2092,7 +2122,7 @@ proof
 proof
   rw ${name}.measure.value with member
 ${opening.join("\n")}
-  ${natural ? `exact Ordinal.natural at ${measureOnPieces}` : "typecheck"}`);
+  ${lexicographic ? "exact lexMeasure.ordinal with *" : natural ? `exact Ordinal.natural at ${measureOnPieces}` : "typecheck"}`);
   emit(`theorem ${name}.measure.wellFounded
   shows wellFoundedOn(measureOrder(${domain}, ${name}.measure), ${domain})
 proof
@@ -2139,7 +2169,12 @@ proof
     bullets ? bullets[index]! : shared ?? [{ ...clause, text: "omega", indent: 2 }]);
   calls.forEach((call, index) => {
     const requires = call.conditions.map((condition, offset) => `  requires h${offset + 1} : ${condition}`);
-    const shows = natural ? `${measureAt(call.args)} < ${measureAt(parameters)}` : `${measureAt(call.args)} ∈ ${measureAt(parameters)}`;
+    const shows = lexicographic
+      ? (() => {
+        const [first, second] = lexicographic.map(part => [partAt(part, call.args), partAt(part, parameters)] as const);
+        return `${first![0]} < ${first![1]} ∨ (${first![0]} = ${first![1]} ∧ ${second![0]} < ${second![1]})`;
+      })()
+      : natural ? `${measureAt(call.args)} < ${measureAt(parameters)}` : `${measureAt(call.args)} ∈ ${measureAt(parameters)}`;
     emit(`theorem ${name}.decreasing_${index + 1} ${binderText}\n${requires.length ? `${requires.join("\n")}\n` : ""}  shows ${shows}\nproof`);
     lines.push(`\u0000decrease:${index}`);
   });
@@ -2164,7 +2199,7 @@ proof
       script.push(`${indent}have before${index + 1} : ${name}.measure(${nest(call.args.map(item => `(${item})`))}) ∈ ${name}.measure(${here})`);
       script.push(`${indent}  rw [${name}.measure.value with ${next}, ${name}.measure.value with point]`);
       if (parameters.length > 1) script.push(`${indent}  try simp [fst.pair, snd.pair]`);
-      script.push(`${indent}  exact ${natural ? `membership.of_Less with smaller${index + 1}` : `smaller${index + 1}`}`);
+      script.push(`${indent}  exact ${lexicographic ? `lexMeasure.less with smaller${index + 1}` : natural ? `membership.of_Less with smaller${index + 1}` : `smaller${index + 1}`}`);
       if (typed) {
         script.push(`${indent}have earlier${index + 1} := below with ${nest(call.args.map(item => `(${item})`))}, ${next}, before${index + 1}`);
         script.push(`${indent}simp [${name}.typed] at earlier${index + 1}`);
@@ -10938,6 +10973,13 @@ function elaborateTacticTheorem(
               const left = branch(formula.left);
               const right = left && branch(formula.right);
               return left && right ? orElim(fact.proof, left, right) : undefined;
+            }
+            if (formula.tag === "imp" && formula.right.tag === "bottom" && formula.left.tag === "and") {
+              // ¬(A ∧ B) is ¬A ∨ ¬B, by cases on A.
+              const [a, b] = [formula.left.left, formula.left.right];
+              const notB = impIntro(b, impElim(fact.proof, andIntro(assume(a), assume(b))));
+              const cases = orElim(excludedMiddle(a), orIntroRight(not(a), notB), orIntroLeft(assume(not(a)), not(b)));
+              return search(goal, [...rest, { formula: or(not(a), not(b)), proof: cases }]);
             }
             if (formula.tag === "imp" && formula.right.tag === "bottom" && formula.left.tag === "eq" &&
                 core.isInteger(formula.left.left) && core.isInteger(formula.left.right)) {
