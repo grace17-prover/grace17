@@ -51,7 +51,7 @@ proper classes above honest.
 | A selected witness | `defchoose` | A proof of bounded existence; selection retains the hypotheses |
 | Finite constructor data | `datatype` | Validated set encodings and inductive-definition laws |
 | Executable structural recursion | Equation-style `def`, or legacy `define` | Checked clauses, coverage, and structural decrease |
-| Recursion on any smaller argument | `def` with `measure μ by tactic` after the body | A proved decrease of an ordinal measure at every recursive call |
+| Well-founded recursion | `def`, with `measure μ by tactic` after the body when it is not inferred | A proved decrease of an ordinal-valued measure at every recursive call |
 | Recursion along ordinals | `noncomputable transfinite def` | Checked zero, successor, and limit schema |
 | Recursion along membership | `noncomputable foundation def` | Foundation and a member-history graph |
 | Recursion along a certified set relation | `noncomputable well-founded def` | A checked `wellFoundedOn` certificate and predecessor history |
@@ -322,12 +322,14 @@ replay all of it from the axioms. A recursive call in a condition is held to
 the same rules as any other: it must be on a structurally smaller argument,
 and it may not depend on a variable the condition binds.
 
-## Recursion by a measure
+## Well-founded recursion
 
 Structural recursion covers the definitions whose calls peel a constructor.
 Many do not: Euclid's algorithm calls itself on `a % b`, which is no
-constructor of anything. For these I give the measure that decreases, after
-the body, the way a mathematician says why a definition makes sense:
+constructor of anything. For these Grace17 has well-founded recursion, with
+termination proved by a decreasing ordinal-valued measure: after the body, I
+say what gets smaller at every recursive call, the way a mathematician says
+why a definition makes sense.
 
 ```g17 fragment
 import Grace.Cumulus.Set.Ordinal.Recursion
@@ -341,7 +343,8 @@ measure b by omega
 every recursive call. Each call is proved under the conditions of the
 branches above it, so the obligation here is `¬(b = 0) ⊢ a % b < b`.
 When the calls need different arguments, I write `measure μ` and then a
-`proof` with one bullet per recursive call, in the order the calls appear:
+`proof` with one bullet per recursive call, in the order the calls appear,
+an outer call before the calls inside its arguments:
 
 ```g17 fragment
 def countdown (m n : Nat) : Nat :=
@@ -352,25 +355,28 @@ proof
 . omega
 ```
 
-A measure is a natural number or a pair of them. A pair `(m, n)` decreases
-lexicographically: `m` gets smaller, whatever happens to `n`, or `m` stays
-and `n` gets smaller. So the second argument may grow when the first
-shrinks, as in
+A measure is any ordinal-valued term. Most are natural numbers. A pair
+`(m, n)` of naturals is the ordinal ω·m + n, smaller when `m` gets smaller,
+whatever happens to `n`, or when `m` stays and `n` gets smaller, and its
+decrease is stated as `m' < m ∨ (m' = m ∧ n' < n)`, which `omega` decides.
+Any other ordinal can be written out, `measure ordinalAdd(ordinalMul(ω, m),
+n)`, and its decreases are then memberships, the order of the ordinals.
+
+Often I need not write the measure at all. Without one, Grace17 tries each
+natural parameter and then each pair of them, and takes the first whose
+decrease `omega` proves at every call. Ackermann's function checks as
+written, with a call inside a call:
 
 ```g17 fragment
-def drain (m n : Nat) : Nat :=
-  if n = 0 then (if m = 0 then 0 else drain(m - 1, m * m)) else drain(m, n - 1)
-measure (m, n) by omega
+def ack (m n : Nat) : Nat :=
+  if m = 0 then n + 1
+  else if n = 0 then ack(m - 1, 1)
+  else ack(m - 1, ack(m, n - 1))
 ```
 
-The decrease for a pair is stated as `m' < m ∨ (m' = m ∧ n' < n)`, which
-`omega` decides. Often I need not write the measure at all: without one,
-Grace17 tries each parameter and then each pair of parameters, and takes
-the first whose decrease `omega` proves at every call. `gcd` and `drain`
-check as written without their last lines. A definition for which nothing
-decreases, such as `loop(n) := if n = 0 then 0 else loop(n + 1)`, is
-refused, and a decrease that fails is reported with the call and its
-conditions:
+The measure found is `(m, n)`. A definition for which nothing decreases,
+such as `loop(n) := if n = 0 then 0 else loop(n + 1)`, is refused, and a
+decrease that fails is reported with the call and its conditions:
 
 ```text
 the recursive call gcd(b, a % b), where ¬(b = 0), must have a smaller
@@ -383,16 +389,90 @@ states `gcd(a, b) = if b = 0 then a else gcd(b, a % b)`, `unfold gcd` and
 is proved, so `typecheck` knows `Nat(gcd(a, b))`. Each decrease is a
 theorem of its own, `gcd.decreasing_1`.
 
-Underneath, the definition is the well-founded recursion described below,
-over the tuple of the parameters and ordered by their measure. A measure's
-values are ordinals, a pair `(m, n)` being `ω·m + n`, and the order of
-smaller measure is well-founded because the ordinals are. That is proved
-once, as `measureOrder.wellFounded`, not for each definition. Every piece,
-from the order to the equation and the result type, is a definition or a
-theorem the kernel checks, and the independent checkers replay them from
-the axioms. Parameters are currently natural numbers, the body's `if`s
-stand at the top of it or in its branches, and a recursive call may not
-appear inside another call's arguments or in a condition.
+### What the results ensure
+
+Sometimes a call decreases only because of what an inner call returns.
+McCarthy's 91 function is the classic case:
+
+```g17 fragment
+def f91 (n : Nat) : Nat :=
+  if 100 < n then n - 10 else f91(f91(n + 11))
+measure 101 - n
+ensures n < f91(n) + 11
+```
+
+The outer call is on `f91(n + 11)`, and `101 - f91(n + 11) < 101 - n`
+holds only because `f91(n + 11)` is larger than `n`. That is a fact about
+the function being defined. `ensures P` states it of every result; it is
+proved, and each decrease may assume it of the values of the calls inside
+its arguments. It stays afterwards as the theorem `f91.ensures`.
+
+Using the function's own values to justify its definition looks circular,
+and I want to be precise about why it is not. The function is constructed
+first, and nothing about it is assumed:
+
+1. **The construction assumes nothing.** `f91` is defined by the kernel's
+   well-founded recursion along the order of smaller measure. That order
+   is well-founded because the measure's values are ordinals, which is
+   proved once, as `measureOrder.wellFounded`. The recursion's step never
+   mentions `f91`: each recursive call reads `history`, the graph of the
+   function's values at the points of strictly smaller measure, which the
+   kernel's recursion theorem supplies. Reading `history` at any point is
+   some set, so the step is a total operation, and the function exists and
+   is unique whether or not any decrease holds and whether or not `P` is
+   true. No decrease and no `ensures` is an axiom or a premise of the
+   definition.
+2. **The invariant is proved by induction along the measure.** The theorem
+   `f91.invariant` states that every result has the declared type and
+   satisfies `P`. It is proved by `measureOrder.induction`: at a point x I
+   may assume the invariant at every point of smaller measure. The step at
+   x reads `history` at its calls, the innermost first. The inner call's
+   point is shown smaller by its decrease theorem, so there `history`
+   agrees with the function, and the induction hypothesis gives its value's
+   type and `P`. Only then is the outer call's decrease used, and the `P` it
+   assumes of the inner value is the one just obtained from the induction
+   hypothesis. Its point is smaller too, so the hypothesis covers it as
+   well. What remains is the branch's own obligation, to show the invariant
+   at x, which I prove with `by tactic` or `omega` by default.
+3. **The equation is proved last.** With the invariant proved everywhere,
+   the equation `f91(n) = if 100 < n then n - 10 else f91(f91(n + 11))`
+   follows: each `history` lookup is at a smaller point and so equals the
+   function there.
+
+So `P` is assumed only of values at smaller points, where the induction
+hypothesis already establishes it, and `P` itself is proved. An `ensures`
+that is false makes the proof of the invariant fail and the definition is
+refused, with nothing admitted. Isabelle's function package treats nested
+recursion in the same spirit, with a property of the function's values,
+proved by induction over its domain, justifying the outer calls. Here the
+argument is carried out by the kernel, event by event, so the independent
+checkers replay it from the axioms.
+
+### Parameters
+
+A parameter that changes from call to call ranges over a set: its type is
+`Nat`, `Integer`, or `Real`, ranging over ℕ, ℤ, or ℝ. The recursion runs on
+the tuple of these. A parameter that every call passes along unchanged may
+have any type at all; it is a parameter of the whole construction. So the
+n-th powerset of an arbitrary set is
+
+```g17 fragment
+def tower (A : Set) (n : Nat) : Set :=
+  if n = 0 then A else 𝒫(tower(A, n - 1))
+```
+
+The body's `if`s stand at the top of it or in its branches, and a recursive
+call may not appear in a condition. Lists as a changing parameter need the
+set of all lists over A, which the library does not have yet.
+
+### Underneath
+
+The construction is the explicit form described next: a
+`noncomputable well-founded def` over the tuple of changing parameters,
+ordered by the order of smaller measure, `measureOrder`, and certified by
+`measureOrder.wellFounded`. Every piece, from that order to the equation
+and the result type, is a definition or a theorem the kernel checks, and
+the independent checkers replay them from the axioms.
 
 ## Noncomputable recursion
 
