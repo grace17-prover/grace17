@@ -97,8 +97,8 @@ interface, and guarded transfinite clauses are all checked again.
 statement, after its leading universal quantifiers `x̄` and its chain of
 implications `G₁ → … → Gₘ →`, is either an equation `f(p̄) = B` or a predicate
 `P(q̄)`. Reject the event unless the variables `x̄` are distinct, the patterns
-(`p̄`, or `q̄`) mention every one of them, and every guard `Gᵢ` is a predicate
-whose last argument is a variable. An equation is a **computation rule** of
+(`p̄`, or `q̄`) mention every one of them, also after they are normalized
+as section 7 of the kernel format says, and every guard `Gᵢ` is a predicate. An equation is a **computation rule** of
 `f`: reject it when `f` is undeclared, `zero`, `succ`, or a datatype
 constructor. A predicate conclusion is a **typing rule** of `P`. Reject a
 theorem already registered. Append the rule to `f`'s (or `P`'s) list; the

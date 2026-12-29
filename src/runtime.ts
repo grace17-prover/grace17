@@ -4,7 +4,7 @@
 // Authors: Grant Passmore
 
 import type { Pattern, RecursiveFunctionRecord, Kernel } from "./kernel.ts";
-import { app, nat, naturalValue, termEquals, v, type Term } from "./ast.ts";
+import { app, freeTermVariables, nat, naturalValue, termEquals, v, type Term } from "./ast.ts";
 import { KernelError } from "./errors.ts";
 
 export type NativeValue = bigint | NativeApplication;
@@ -76,6 +76,25 @@ export function evaluateNative(
   };
   const value = evaluate(kernel, term, new Map(), state);
   return nativeResult(value, state);
+}
+
+/**
+ * A rule's pattern in normal form: evaluated with each variable an opaque
+ * value, so the pattern meets values as evaluation leaves them, as (a, b)
+ * becomes {{a, a}, {a, b}}. Nothing is recorded and no allow-list applies.
+ */
+export function normalizeNativePattern(kernel: Kernel, term: Term, fuel = 1_000_000): Term {
+  const opaque = "\u0000pattern:";
+  const environment = new Map<string, NativeValue>([...freeTermVariables(term)].map(name =>
+    [name, { tag: "app", fn: `${opaque}${name}`, args: [] } as NativeApplication]));
+  const state: RuntimeState = {
+    remaining: fuel, calls: 0, reductions: 0, cacheHits: 0,
+    memo: new Map(), prefixes: new Map(), valueKeys: new WeakMap(), naturalSpecializations: new Map(), decisionSpecializations: new Map(), shortcutSpecializations: new Map(), usedDefinitions: new Set(),
+  };
+  const restore = (value: Term): Term => value.tag !== "app" ? value
+    : value.fn.startsWith(opaque) && !value.args.length ? v(value.fn.slice(opaque.length))
+      : app(value.fn, ...value.args.map(restore));
+  return restore(nativeValueToTerm(evaluate(kernel, term, environment, state)));
 }
 
 export function evaluateNativeNat(kernel: Kernel, term: Term, fuel = 10_000_000): bigint {

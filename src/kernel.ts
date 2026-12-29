@@ -11,7 +11,7 @@ import {
 } from "./ast.ts";
 import { compute, congr, definition as definitionProof, forallElim, refl, trans, type Proof } from "./proof.ts";
 import { formatTerm } from "./pretty.ts";
-import { evaluateNative, nativeValueEquals, nativeValueToTerm, type NativeValue } from "./runtime.ts";
+import { evaluateNative, nativeValueEquals, nativeValueToTerm, normalizeNativePattern, type NativeValue } from "./runtime.ts";
 import { KernelError } from "./errors.ts";
 import type { TacticTrace } from "./tactic-trace.ts";
 import { deepFreeze, isDeeplyFrozen } from "./freeze.ts";
@@ -261,6 +261,8 @@ export class Kernel {
   readonly computationTheorems = new Set<string>();
   /** Typing rules by predicate, in registration order. */
   readonly typingRules = new Map<string, TypingRule[]>();
+  /** Every rule theorem, computation or typing, in registration order. */
+  readonly ruleOrder: string[] = [];
   readonly capabilities: FoundationCapabilities;
   /** Successful closed checks survive incremental rechecks in this monotone environment. */
   private readonly closedProofCache = new WeakMap<object, Formula>();
@@ -1934,6 +1936,9 @@ export class Kernel {
         typingRules: [...this.typingRules].map(([name, rules]) =>
           [name, rules.map(rule => rule.theorem)] as [string, string[]]).sort(byName),
       } : {}),
+      // Every rule theorem in registration order, which normalizing a rule's
+      // patterns depends on: the rules before it apply.
+      ...(this.ruleOrder.length ? { ruleOrder: [...this.ruleOrder] } : {}),
     };
   }
 
@@ -1959,10 +1964,12 @@ export class Kernel {
     if (new Set(variables).size !== variables.length) throw new KernelError(`Computation rule ${theorem} rebinds a variable`);
     const checkGuards = (): void => {
       for (const guard of guards) {
-        const atVariable = guard.tag === "pred" && guard.args.length > 0 && guard.args.at(-1)!.tag === "var";
-        if (!atVariable) throw new KernelError(`Computation rule ${theorem} has a guard that is not a predicate at a variable`);
+        if (guard.tag !== "pred") throw new KernelError(`Computation rule ${theorem} has a guard that is not a predicate`);
       }
     };
+    // Patterns meet values as evaluation leaves them: each is normalized
+    // once, its variables opaque, so (a, b) is matched as {{a, a}, {a, b}}.
+    const normalized = (term: Term): Term => normalizeNativePattern(this, term);
     const bindsAll = (patterns: readonly Term[]): boolean => {
       const bound = new Set<string>();
       const visit = (term: Term): void => {
@@ -1976,10 +1983,13 @@ export class Kernel {
     if (body.tag === "pred" && body.args.length > 0) {
       if (!bindsAll(body.args)) throw new KernelError(`Typing rule ${theorem} must bind every variable in its conclusion`);
       checkGuards();
-      const typing: TypingRule = { theorem, variables, guards, predicate: body.pred, patterns: body.args };
+      const patterns = body.args.map(normalized);
+      if (!bindsAll(patterns)) throw new KernelError(`Typing rule ${theorem} loses a variable when its patterns are evaluated`);
+      const typing: TypingRule = { theorem, variables, guards, predicate: body.pred, patterns };
       deepFreeze(typing);
       this.typingRules.set(body.pred, [...(this.typingRules.get(body.pred) ?? []), typing]);
       this.computationTheorems.add(theorem);
+      this.ruleOrder.push(theorem);
       this.cachedDigest = undefined;
       this.recordAdmission("registerComputationRule", { theorem });
       return;
@@ -1993,10 +2003,13 @@ export class Kernel {
     }
     if (!bindsAll(left.args)) throw new KernelError(`Computation rule ${theorem} must bind every variable in its left side`);
     checkGuards();
-    const rule: ComputationRule = { theorem, variables, guards, left, right: body.right };
+    const leftArgs = left.args.map(normalized);
+    if (!bindsAll(leftArgs)) throw new KernelError(`Computation rule ${theorem} loses a variable when its patterns are evaluated`);
+    const rule: ComputationRule = { theorem, variables, guards, left: app(left.fn, ...leftArgs) as Term & { tag: "app" }, right: body.right };
     deepFreeze(rule);
     this.computationRules.set(left.fn, [...(this.computationRules.get(left.fn) ?? []), rule]);
     this.computationTheorems.add(theorem);
+    this.ruleOrder.push(theorem);
     this.cachedDigest = undefined;
     this.recordAdmission("registerComputationRule", { theorem });
   }

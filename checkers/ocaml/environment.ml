@@ -22,6 +22,8 @@ type t =
   ; computation_rules: (string, string list) Hashtbl.t
   ; typing_rules: (string, string list) Hashtbl.t
   ; computation_theorems: (string, unit) Hashtbl.t
+  ; rule_patterns: table
+  ; mutable rule_order: string list (* registration order, newest first *)
   ; receipts: (string, string) Hashtbl.t
   ; mutable digest: string
   ; mutable foundation: string }
@@ -47,6 +49,8 @@ let create profile =
   ; computation_rules= Hashtbl.create 8
   ; typing_rules= Hashtbl.create 8
   ; computation_theorems= Hashtbl.create 8
+  ; rule_patterns= table ()
+  ; rule_order= []
   ; receipts= Hashtbl.create 8
   ; digest= ""
   ; foundation= "" }
@@ -84,7 +88,18 @@ let snapshot e =
       ; ("recursiveFunctions", associations (entries e.recursive))
       ; ("functionBodies", associations (entries e.bodies)) ]
     @ rule_field "computationRules" e.computation_rules
-    @ rule_field "typingRules" e.typing_rules )
+    @ rule_field "typingRules" e.typing_rules
+    @
+    if e.rule_order = [] then []
+    else [("ruleOrder", strings (List.rev e.rule_order))] )
+
+(* The snapshot that proof checking reads: the digest snapshot with each
+   rule's patterns as normalized at registration, which the digest omits. *)
+let checking_snapshot e =
+  match snapshot e with
+  | Obj fields when Hashtbl.length e.rule_patterns > 0 ->
+      Obj (fields @ [("normalizedPatterns", associations (entries e.rule_patterns))])
+  | s -> s
 
 let refresh e = e.digest <- Sha256.digest (canonical (snapshot e))
 

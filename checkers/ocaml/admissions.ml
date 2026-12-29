@@ -976,13 +976,8 @@ let register_computation_rule e theorem =
   let check_guards () =
     List.iter
       (fun g ->
-        require
-          ( tag g = "pred"
-          &&
-          match List.rev (arr (get g "args")) with
-          | last :: _ -> tag last = "var"
-          | [] -> false )
-          ("computation rule guard is not a predicate at a variable " ^ theorem) )
+        require (tag g = "pred")
+          ("computation rule guard is not a predicate " ^ theorem) )
       guards
   in
   let binds_all patterns =
@@ -990,6 +985,15 @@ let register_computation_rule e theorem =
       List.fold_left (fun acc p -> Names.union acc (free_term p)) Names.empty patterns
     in
     List.for_all (fun x -> Names.mem x bound) variables
+  in
+  (* Patterns meet values as evaluation leaves them: each is normalized once,
+     its variables opaque, under the rules registered before it. *)
+  let normalized patterns =
+    let env = checking_snapshot e in
+    let ps = List.map (Compute.normalize_pattern env) patterns in
+    require (binds_all ps)
+      ("computation rule loses a variable when its patterns are evaluated " ^ theorem) ;
+    Hashtbl.replace e.rule_patterns theorem (Arr ps)
   in
   let append table key =
     let previous = Option.value (Hashtbl.find_opt table key) ~default:[] in
@@ -1000,6 +1004,7 @@ let register_computation_rule e theorem =
       require (binds_all (arr (get body "args")))
         ("typing rule must bind every variable in its conclusion " ^ theorem) ;
       check_guards () ;
+      normalized (arr (get body "args")) ;
       append e.typing_rules (str (get body "pred"))
   | "eq" when tag (get body "left") = "app" ->
       let left = get body "left" in
@@ -1015,12 +1020,14 @@ let register_computation_rule e theorem =
       require (binds_all (arr (get left "args")))
         ("computation rule must bind every variable in its left side " ^ theorem) ;
       check_guards () ;
+      normalized (arr (get left "args")) ;
       append e.computation_rules fn
   | _ ->
       fail
         ( "computation rule must conclude f(patterns) = term or a predicate "
         ^ theorem ) ) ;
-  Hashtbl.replace e.computation_theorems theorem ()
+  Hashtbl.replace e.computation_theorems theorem () ;
+  e.rule_order <- theorem :: e.rule_order
 
 let replay e event =
   let operation = str (get event "operation") and p = get event "payload" in

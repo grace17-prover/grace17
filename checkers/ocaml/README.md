@@ -60,7 +60,8 @@ supported natural decision operations, and the natural predecessor, truncated
 subtraction, remainder, and quotient use shortcuts only after matching
 their defining equations. Other definitions use bounded equation evaluation.
 A selector such as `boolChoice` evaluates its test and then only the chosen
-argument. Registered computation rules are tried before a definition, with
+argument. Registered computation rules, their patterns normalized once at
+registration, are tried before a definition, with
 their guards decided on values (naturals, membership in `omega`, datatype
 predicates, and typing rules); a function with rules computes by them alone,
 and each rule applied is recorded by its theorem name.

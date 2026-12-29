@@ -76,6 +76,12 @@ pub struct Environment {
     pub computation_rules: BTreeMap<String, Vec<String>>,
     /// Theorems registered as typing rules, by predicate, in registration order.
     pub typing_rules: BTreeMap<String, Vec<String>>,
+    /// The patterns of each registered rule, normalized at registration:
+    /// a computation rule's left-side arguments or a typing rule's
+    /// conclusion arguments. Not part of the snapshot.
+    pub rule_patterns: BTreeMap<String, Vec<Term>>,
+    /// Every rule theorem, computation or typing, in registration order.
+    pub rule_order: Vec<String>,
     /// Module receipts of a compiled-module replay: module name to content digest.
     pub receipts: BTreeMap<String, String>,
 }
@@ -284,7 +290,7 @@ impl Environment {
     /// predicate whose last argument is a variable, and a computation rule's
     /// function declared and neither `zero`, `succ`, nor a constructor.
     /// Returns whether it is a typing rule, and the function or predicate.
-    pub fn classify_rule(&self, theorem: &str) -> Result<(bool, String)> {
+    pub fn classify_rule(&self, theorem: &str) -> Result<(bool, String, Vec<Term>)> {
         let statement = match self.theorems.get(theorem) {
             Some(statement) => statement,
             None => return fail(format!("unknown theorem for a computation rule: {theorem}")),
@@ -299,7 +305,7 @@ impl Environment {
             patterns.iter().for_each(|pattern| term_variables(pattern, &mut bound));
             shape.variables.iter().all(|name| bound.contains(name))
         };
-        let guards_ok = shape.guards.iter().all(|guard| matches!(guard, Formula::Pred(_, args) if matches!(args.last(), Some(Term::Var(_)))));
+        let guards_ok = shape.guards.iter().all(|guard| matches!(guard, Formula::Pred(..)));
         let (typing, name, patterns) = match shape.conclusion {
             Some(RuleConclusion::Typing(name, patterns)) => (true, name, patterns),
             Some(RuleConclusion::Equation(name, patterns, _)) => {
@@ -314,9 +320,15 @@ impl Environment {
             return fail(format!("computation rule {theorem} must bind every variable in its patterns"));
         }
         if !guards_ok {
-            return fail(format!("computation rule {theorem} has a guard that is not a predicate at a variable"));
+            return fail(format!("computation rule {theorem} has a guard that is not a predicate"));
         }
-        Ok((typing, name.to_string()))
+        // Patterns meet values as evaluation leaves them: each is normalized
+        // once, its variables opaque, under the rules registered so far.
+        let normalized = patterns.iter().map(|pattern| crate::compute::normalize_pattern(self, pattern)).collect::<Result<Vec<_>>>()?;
+        if !binds_all(&normalized) {
+            return fail(format!("computation rule {theorem} loses a variable when its patterns are evaluated"));
+        }
+        Ok((typing, name.to_string(), normalized))
     }
 
     /// The `registerComputationRule` admission: append the theorem to the
@@ -328,9 +340,11 @@ impl Environment {
         if self.is_rule_theorem(theorem) {
             return fail(format!("duplicate computation rule: {theorem}"));
         }
-        let (typing, name) = self.classify_rule(theorem)?;
+        let (typing, name, patterns) = self.classify_rule(theorem)?;
         let table = if typing { &mut self.typing_rules } else { &mut self.computation_rules };
         table.entry(name).or_default().push(theorem.to_string());
+        self.rule_patterns.insert(theorem.to_string(), patterns);
+        self.rule_order.push(theorem.to_string());
         Ok(())
     }
 
@@ -360,6 +374,8 @@ impl Environment {
             bodies: BTreeMap::new(),
             computation_rules: BTreeMap::new(),
             typing_rules: BTreeMap::new(),
+            rule_patterns: BTreeMap::new(),
+            rule_order: Vec::new(),
             receipts: BTreeMap::new(),
         };
         for (name, arity) in pairs(snapshot, "functions")? {
@@ -397,25 +413,54 @@ impl Environment {
             let body = Term::from_json(record.get("body").unwrap_or(&Value::Null))?;
             result.bodies.insert(name.to_string(), Body { parameters, body });
         }
-        // Rule tables are present only when some rule is registered; each
-        // listed theorem must have the shape of a rule of its key.
+        // Rule tables are present only when some rule is registered. Each
+        // listed theorem appears exactly once in `ruleOrder`, and the rules
+        // are installed in that order, each normalized under those before it.
+        let mut listed: BTreeMap<String, (bool, String)> = BTreeMap::new();
+        let mut expected: [BTreeMap<String, Vec<String>>; 2] = [BTreeMap::new(), BTreeMap::new()];
         for (key, typing) in [("computationRules", false), ("typingRules", true)] {
             if snapshot.get(key).is_none() {
                 continue;
             }
             for (name, list) in pairs(snapshot, key)? {
                 let theorems = string_list(list, "rule list")?;
-                if theorems.is_empty() {
+                if theorems.is_empty() || expected[typing as usize].contains_key(name) {
                     return fail("malformed environment snapshot");
                 }
-                for theorem in theorems {
-                    if result.is_rule_theorem(&theorem) || result.classify_rule(&theorem)? != (typing, name.to_string()) {
-                        return fail(format!("malformed rule {theorem} in the environment snapshot"));
+                for theorem in &theorems {
+                    if listed.insert(theorem.clone(), (typing, name.to_string())).is_some() {
+                        return fail(format!("rule {theorem} is listed twice in the environment snapshot"));
                     }
-                    let table = if typing { &mut result.typing_rules } else { &mut result.computation_rules };
-                    table.entry(name.to_string()).or_default().push(theorem);
                 }
+                expected[typing as usize].insert(name.to_string(), theorems);
             }
+        }
+        let order = match snapshot.get("ruleOrder") {
+            Some(value) => {
+                let order = string_list(value, "rule order")?;
+                if order.is_empty() {
+                    return fail("malformed environment snapshot");
+                }
+                order
+            }
+            None => Vec::new(),
+        };
+        let distinct: std::collections::BTreeSet<&String> = order.iter().collect();
+        if distinct.len() != order.len() || order.len() != listed.len() || order.iter().any(|item| !listed.contains_key(item)) {
+            return fail("environment rule order does not list every rule exactly once");
+        }
+        for theorem in order {
+            let (kind, key, patterns) = result.classify_rule(&theorem)?;
+            if Some(&(kind, key.clone())) != listed.get(&theorem) {
+                return fail(format!("malformed rule {theorem} in the environment snapshot"));
+            }
+            let table = if kind { &mut result.typing_rules } else { &mut result.computation_rules };
+            table.entry(key).or_default().push(theorem.clone());
+            result.rule_patterns.insert(theorem.clone(), patterns);
+            result.rule_order.push(theorem);
+        }
+        if result.computation_rules != expected[0] || result.typing_rules != expected[1] {
+            return fail("environment rule lists disagree with the rule order");
         }
         Ok(result)
     }
@@ -451,6 +496,8 @@ impl Environment {
             bodies: BTreeMap::new(),
             computation_rules: BTreeMap::new(),
             typing_rules: BTreeMap::new(),
+            rule_patterns: BTreeMap::new(),
+            rule_order: Vec::new(),
             receipts: BTreeMap::new(),
         })
     }
@@ -560,6 +607,11 @@ impl Environment {
         if !self.typing_rules.is_empty() {
             snapshot.insert("typingRules".into(), rule_pairs(&self.typing_rules));
         }
+        // Every rule theorem in registration order, which normalizing a
+        // rule's patterns depends on.
+        if !self.rule_order.is_empty() {
+            snapshot.insert("ruleOrder".into(), Value::Array(self.rule_order.iter().map(|item| Value::String(item.clone())).collect()));
+        }
         Value::Object(snapshot)
     }
 
@@ -592,6 +644,14 @@ impl Environment {
             bodies: added(&self.bodies, &base.bodies, |a, b| a.parameters == b.parameters && a.body == b.body, "function body")?,
             computation_rules: added_rules(&self.computation_rules, &base.computation_rules)?,
             typing_rules: added_rules(&self.typing_rules, &base.typing_rules)?,
+            rule_patterns: self.rule_patterns.iter().filter(|(name, _)| !base.rule_patterns.contains_key(*name)).map(|(k, v)| (k.clone(), v.clone())).collect(),
+            rule_order: {
+                let prefix = base.rule_order.len();
+                if self.rule_order.len() < prefix || self.rule_order[..prefix] != base.rule_order[..] {
+                    return fail("replay changed the earlier rule order");
+                }
+                self.rule_order[prefix..].to_vec()
+            },
             receipts: BTreeMap::new(),
         })
     }
@@ -637,6 +697,8 @@ impl Environment {
         self.bodies.extend(extension.bodies.iter().map(|(k, v)| (k.clone(), v.clone())));
         // Rules append in merge order, which is replay order; a theorem is
         // registered at most once.
+        self.rule_patterns.extend(extension.rule_patterns.iter().map(|(k, v)| (k.clone(), v.clone())));
+        self.rule_order.extend(extension.rule_order.iter().cloned());
         for (table, added) in [(&mut self.computation_rules, &extension.computation_rules), (&mut self.typing_rules, &extension.typing_rules)] {
             for (name, rules) in added {
                 table.entry(name.clone()).or_default().extend(rules.iter().cloned());

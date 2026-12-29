@@ -425,9 +425,10 @@ defineTransfiniteFunction(…)
                             history-membership and defining-equation properties
 
 registerComputationRule(T)  thm(T) = ∀ x̄, G₁ → … → Gₘ → C with x̄ distinct and
-                            every guard a predicate at a variable; C is f(p̄) = B
+                            every guard a predicate; C is f(p̄) = B
                             with f declared and not zero, succ, or a constructor,
-                            or a predicate P(q̄); the patterns mention all of x̄;
+                            or a predicate P(q̄); the patterns, normalized with their
+                            variables opaque, mention all of x̄;
                             T not already registered
                             E′: T appended to the computation rules of f, or the
                                 typing rules of P, used by ground computation (section 4)

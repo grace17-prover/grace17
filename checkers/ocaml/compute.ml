@@ -70,36 +70,6 @@ let parse_rule theorem statement =
       ; right= term_json [] (get body "right") }
   | _ -> fail "malformed computation rule"
 
-(* The rules of an environment by function and by predicate, in registration
-   order. Parsed once per environment snapshot. *)
-let rule_cache = ref None
-
-let environment_rules env =
-  match !rule_cache with
-  | Some (e, rules) when e == env -> rules
-  | _ ->
-      let computation = pairs (optional env "computationRules" (Arr []))
-      and typing = pairs (optional env "typingRules" (Arr [])) in
-      let rules = Hashtbl.create 16 and typings = Hashtbl.create 16 in
-      ( if computation <> [] || typing <> [] then
-        let theorems = Hashtbl.create 4096 in
-        List.iter (fun (n, f) -> Hashtbl.replace theorems n f) (pairs (get env "theorems")) ;
-        let load table (name, names) =
-          Hashtbl.replace table name
-            (List.map
-               (fun j ->
-                 let t = str j in
-                 match Hashtbl.find_opt theorems t with
-                 | Some f -> parse_rule t f
-                 | None -> fail ("unknown computation rule theorem " ^ t) )
-               (arr names))
-        in
-        List.iter (load rules) computation ;
-        List.iter (load typings) typing ) ;
-      let result = (rules, typings) in
-      rule_cache := Some (env, result) ;
-      result
-
 (* Every theorem registered as a computation or typing rule. *)
 let rule_theorems env =
   List.concat_map
@@ -110,10 +80,11 @@ let rule_theorems env =
 (* Steps of ground evaluation one computation may spend; `--fuel` sets it. *)
 let default_fuel = ref 1000000
 
-let evaluator env allowed =
+(* The evaluator over the given rule tables; `permitted` is the allow-list,
+   or every name when a pattern is normalized. *)
+let evaluator_with (computation_rules, typing_rules) env permitted =
   let recursive = pairs (get env "recursiveFunctions")
   and bodies = pairs (get env "functionBodies") in
-  let computation_rules, typing_rules = environment_rules env in
   let rules_of table name = Option.value (Hashtbl.find_opt table name) ~default:[] in
   let datatypes = lazy (List.map snd (pairs (get env "datatypes"))) in
   let used = Hashtbl.create 16
@@ -127,7 +98,7 @@ let evaluator env allowed =
   in
   let note names = List.iter (fun n -> Hashtbl.replace used n ()) names in
   let exact_at decreasing name params equations =
-    List.mem name allowed
+    permitted name
     &&
     match List.assoc_opt name recursive with
     | None -> false
@@ -143,7 +114,7 @@ let evaluator env allowed =
   let exact name params equations = exact_at 0 name params equations in
   (* An explicit (non-recursive) definition admitted with exactly this body. *)
   let exact_body name params body =
-    List.mem name allowed
+    permitted name
     &&
     match List.assoc_opt name bodies with
     | None -> false
@@ -232,7 +203,7 @@ let evaluator env allowed =
         in
         let result =
           match operation with
-          | Some (op, deps) when List.for_all (fun d -> List.mem d allowed) deps ->
+          | Some (op, deps) when List.for_all permitted deps ->
               let zero = ctor "zero" [] and s n = ctor "succ" [bind n] in
               let call n xs = App (n, xs) and v n = V n in
               let predecessor_exact =
@@ -286,7 +257,7 @@ let evaluator env allowed =
     match Hashtbl.find_opt classifications name with
     | Some c -> c
     | None ->
-        if List.mem name visiting || not (List.mem name allowed) then None
+        if List.mem name visiting || not (permitted name) then None
         else
           let result =
             match List.assoc_opt name recursive with
@@ -473,7 +444,7 @@ let evaluator env allowed =
       | Some v -> v
       | None -> fail ("free variable in ground computation " ^ n) )
     | B _ -> fail "bound index in ground computation"
-    | App (fn, first :: rest) when List.mem fn allowed && selector fn <> None -> (
+    | App (fn, first :: rest) when permitted fn && selector fn <> None -> (
         let equations = Option.get (selector fn) in
         let test = evaluate bindings override first in
         match
@@ -571,7 +542,7 @@ let evaluator env allowed =
           (* The first permitted rule whose patterns match and whose guards
              hold; a function with rules computes by them alone. *)
           let applies r =
-            List.mem r.theorem allowed
+            permitted r.theorem
             && List.length r.patterns = List.length args
             &&
             let b = ref [] in
@@ -590,7 +561,7 @@ let evaluator env allowed =
             App (fn, args) )
       | None ->
           let recdef =
-            if List.mem fn allowed then List.assoc_opt fn recursive else None
+            if permitted fn then List.assoc_opt fn recursive else None
           in
           let result =
             match recdef with
@@ -725,7 +696,7 @@ let evaluator env allowed =
                           evaluate b override (term_json [] (get e "body"))
                       | None -> App (fn, args) ) ) )
             | None -> (
-              match if List.mem fn allowed then List.assoc_opt fn bodies else None with
+              match if permitted fn then List.assoc_opt fn bodies else None with
               | Some body ->
                   let params = List.map str (arr (get body "parameters")) in
                   require (List.length params = List.length args) "function body arity" ;
@@ -737,8 +708,152 @@ let evaluator env allowed =
           Hashtbl.replace memo key result ;
           result )
   in
-  ( (fun term -> evaluate [] None term)
+  ( (fun bindings term -> evaluate bindings None term)
   , fun () -> sorted (Hashtbl.fold (fun n () acc -> n :: acc) used []) )
+
+(* A rule pattern normalized once, as evaluation leaves values: every name
+   permitted, nothing recorded, each variable an opaque value that no rule or
+   definition applies to, then the variables restored. *)
+let opaque = "\000pattern:"
+
+let normalize_with rules env term =
+  let evaluate, _ = evaluator_with rules env (fun _ -> true) in
+  let rec variables acc = function
+    | V n -> if List.mem n acc then acc else n :: acc
+    | App (_, ts) -> List.fold_left variables acc ts
+    | _ -> acc
+  in
+  let bindings = List.map (fun n -> (n, App (opaque ^ n, []))) (variables [] term) in
+  let prefix = String.length opaque in
+  let rec restore = function
+    | App (f, []) when String.length f >= prefix && String.sub f 0 prefix = opaque ->
+        V (String.sub f prefix (String.length f - prefix))
+    | App (f, ts) -> App (f, List.map restore ts)
+    | t -> t
+  in
+  restore (evaluate bindings term)
+
+let rec term_to_json = function
+  | V n -> Obj [("tag", Str "var"); ("name", Str n)]
+  | N n -> Obj [("tag", Str "nat"); ("value", Str (Z.to_string n))]
+  | App (f, ts) -> Obj [("tag", Str "app"); ("fn", Str f); ("args", Arr (List.map term_to_json ts))]
+  | B _ -> fail "bound index in a rule pattern"
+
+(* The rules of an environment by function and by predicate, parsed once per
+   environment snapshot. They are installed in `ruleOrder`, each normalized
+   under the rules before it unless the checking snapshot carries its patterns
+   as normalized at registration (`normalizedPatterns`). Every theorem in
+   `computationRules` and `typingRules` appears exactly once in `ruleOrder`,
+   and conversely, with the conclusion its list requires and the lists in
+   that order. *)
+let rule_cache = ref None
+
+let environment_rules env =
+  match !rule_cache with
+  | Some (e, rules) when e == env -> rules
+  | _ ->
+      let computation = pairs (optional env "computationRules" (Arr []))
+      and typing = pairs (optional env "typingRules" (Arr []))
+      and order = List.map str (arr (optional env "ruleOrder" (Arr [])))
+      and stored = pairs (optional env "normalizedPatterns" (Arr [])) in
+      let rules = Hashtbl.create 16 and typings = Hashtbl.create 16 in
+      let owners = Hashtbl.create 16 in
+      let own kind (name, names) =
+        List.iter
+          (fun j ->
+            let t = str j in
+            require (not (Hashtbl.mem owners t)) ("rule listed twice " ^ t) ;
+            Hashtbl.replace owners t (kind, name) )
+          (arr names)
+      in
+      List.iter (own true) computation ;
+      List.iter (own false) typing ;
+      Logic.unique order ;
+      require
+        ( List.length order = Hashtbl.length owners
+        && List.for_all (Hashtbl.mem owners) order )
+        "ruleOrder must list every rule theorem exactly once" ;
+      ( if order <> [] then
+        let theorems = Hashtbl.create 4096 in
+        List.iter (fun (n, f) -> Hashtbl.replace theorems n f) (pairs (get env "theorems")) ;
+        let functions = pairs (get env "functions") in
+        let constructors =
+          List.concat_map
+            (fun (_, d) -> List.map (fun c -> str (get c "name")) (arr (get d "constructors")))
+            (pairs (get env "datatypes"))
+        in
+        List.iter
+          (fun t ->
+            let computes, name = Hashtbl.find owners t in
+            let statement =
+              match Hashtbl.find_opt theorems t with
+              | Some f -> f
+              | None -> fail ("unknown computation rule theorem " ^ t)
+            in
+            let rec conclusion f =
+              match str (get f "tag") with
+              | "forall" -> conclusion (get f "body")
+              | "imp" -> conclusion (get f "right")
+              | _ -> f
+            in
+            let c = conclusion statement in
+            require
+              ( if computes then
+                str (get c "tag") = "eq"
+                && str (get (get c "left") "tag") = "app"
+                && str (get (get c "left") "fn") = name
+                && name <> "zero" && name <> "succ"
+                && List.mem_assoc name functions
+                && not (List.mem name constructors)
+              else
+                str (get c "tag") = "pred"
+                && str (get c "pred") = name
+                && arr (get c "args") <> [] )
+              ("rule theorem does not conclude as its list requires " ^ t) ;
+            let rule = parse_rule t statement in
+            let table = if computes then rules else typings in
+            let patterns =
+              match List.assoc_opt t stored with
+              | Some ps -> List.map (term_json []) (arr ps)
+              | None -> List.map (normalize_with (rules, typings) env) rule.patterns
+            in
+            let rec quantified acc f =
+              if str (get f "tag") = "forall" then
+                quantified (str (get f "variable") :: acc) (get f "body")
+              else acc
+            in
+            let rec mentions x = function
+              | V n -> n = x
+              | App (_, ts) -> List.exists (mentions x) ts
+              | _ -> false
+            in
+            require
+              (List.for_all
+                 (fun x -> List.exists (mentions x) patterns)
+                 (quantified [] statement))
+              ("rule loses a variable when its patterns are evaluated " ^ t) ;
+            let previous = Option.value (Hashtbl.find_opt table name) ~default:[] in
+            Hashtbl.replace table name (previous @ [{rule with patterns}]) )
+          order ;
+        (* Each list is its rules in registration order. *)
+        let ordered table (name, names) =
+          require
+            ( List.map (fun r -> r.theorem) (Hashtbl.find table name)
+            = List.map str (arr names) )
+            ("rules of " ^ name ^ " out of registration order")
+        in
+        List.iter (ordered rules) computation ;
+        List.iter (ordered typings) typing ) ;
+      let result = (rules, typings) in
+      rule_cache := Some (env, result) ;
+      result
+
+(* Normalize a registered rule's pattern (named JSON) in this environment. *)
+let normalize_pattern env pattern =
+  term_to_json (normalize_with (environment_rules env) env (term_json [] pattern))
+
+let evaluator env allowed =
+  evaluator_with (environment_rules env) env (fun n -> List.mem n allowed)
 
 let check env formula definitions =
   require
@@ -757,7 +872,7 @@ let check env formula definitions =
   in
   let ev1, used1 = evaluator env definitions
   and ev2, used2 = evaluator env definitions in
-  let a = ev1 left and b = ev2 right in
+  let a = ev1 [] left and b = ev2 [] right in
   require (a = b) "different computed normal forms" ;
   require
     (sorted (used1 () @ used2 ()) = definitions)

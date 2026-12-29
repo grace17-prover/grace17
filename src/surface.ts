@@ -2205,7 +2205,26 @@ function measuredUnwrap(text: string): string {
 }
 
 /** The if … then … else … structure of a body, its branches down to the expressions without one. */
-function measuredTree(text: string, line: number): MeasuredTree {
+/** Whether a name in scope is a predicate, for reading a condition. */
+function measuredPredicate(kernel: Kernel, scope: SurfaceScope): (name: string) => boolean {
+  return name => resolveOptional(name, scope, candidate => kernel.predicates.has(candidate)) !== undefined;
+}
+
+/**
+ * A condition as a formula: a Boolean term t, as in `if le((x, y)) then`, is
+ * the formula t = true; a comparison, a connective, or a predicate such as
+ * Even(n) is already one.
+ */
+function measuredCondition(text: string, isPredicate?: (name: string) => boolean): string {
+  if (!isPredicate) return text;
+  const relations = ["=", "≠", "<", "≤", ">", "≥", "∈", "∉", "⊆", "∧", "∨", "¬", "→", "↔", "∀", "∃"];
+  if (relations.some(token => findTopLevel(text, token) >= 0)) return text;
+  const head = /^([\p{L}_][\p{L}\p{M}\p{N}_.']*)\s*\(/u.exec(text)?.[1];
+  if (head && isPredicate(head)) return text;
+  return `${text} = Grace.Core.Data.Bool.true`;
+}
+
+function measuredTree(text: string, line: number, isPredicate?: (name: string) => boolean): MeasuredTree {
   const body = measuredUnwrap(text);
   const keywords = measuredKeywords(body);
   if (keywords[0]?.word !== "if" || keywords[0].index !== 0) {
@@ -2227,8 +2246,8 @@ function measuredTree(text: string, line: number): MeasuredTree {
   }
   if (thenAt < 0 || elseAt < 0) throw new SurfaceError(line, "expected if … then … else …");
   return {
-    kind: "if", condition: body.slice(2, thenAt).trim(),
-    yes: measuredTree(body.slice(thenAt + 4, elseAt), line), no: measuredTree(body.slice(elseAt + 4), line),
+    kind: "if", condition: measuredCondition(body.slice(2, thenAt).trim(), isPredicate),
+    yes: measuredTree(body.slice(thenAt + 4, elseAt), line, isPredicate), no: measuredTree(body.slice(elseAt + 4), line, isPredicate),
   };
 }
 
@@ -2340,7 +2359,7 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   }
 
   // The recursive calls, each with the conditions of the branches above it.
-  const tree = measuredTree(body, header.number);
+  const tree = measuredTree(body, header.number, measuredPredicate(kernel, scope));
   const calls: { readonly args: string[]; readonly placed: string[]; readonly inner: string[]; readonly innerArgs: string[][]; readonly conditions: string[] }[] = [];
   const shortName = name.split(".").at(-1)!;
   const callsIn = (text: string) => measuredCalls(text, name).length ? measuredCalls(text, name) : name !== shortName ? measuredCalls(text, shortName) : [];
@@ -2618,7 +2637,7 @@ proof
         }
         for (const call of deepCalls(node.text)) userCalls.push({ leaf: leafIndex, args: call.args, conditions });
       };
-      visit(measuredTree(leaf.rhs, header.number), []);
+      visit(measuredTree(leaf.rhs, header.number, measuredPredicate(kernel, scope)), []);
     });
     if (userCalls.length !== calls.length) throw new SurfaceError(header.number, `the clauses of ${name} make ${userCalls.length} recursive calls, but their compiled body makes ${calls.length}`);
     userCalls.forEach((call, index) => {
@@ -2938,11 +2957,9 @@ emit(`theorem ${name}.boolean${column + 1}_${tested.name.split(".").at(-1)} ${fi
     emit(`register equation ${name}.equation${typedResult ? ` : ${result}` : ""}`);
   }
   // The kernel computes the function by its equation wherever the values
-  // meet its typings: naturals, data, integers by their typing rule. A
-  // typing that is not a predicate of the parameter, le : A × A → 𝔹, is not
-  // decided on values, so such a definition is for reasoning, not running.
-  const decidable = groups.binders.every(binder => !/[→∈⟶↪]/u.test(binder.type));
-  if (decidable) emit(`register computation ${name}.equation`);
+  // meet its typings: naturals and data directly, integers and a comparison
+  // le : A × A → 𝔹 by the typing rules registered for them.
+  emit(`register computation ${name}.equation`);
 
   // Generated lines follow the definition in numbering, which only their
   // order uses; the incremental cache keys them on the definition's source.
@@ -3017,7 +3034,7 @@ function measuredDefinitionText(kernel: Kernel, scope: SurfaceScope, block: read
     // precisely what it allows there.
     const inCondition = (node: MeasuredTree): boolean => node.kind === "if" &&
       (measuredCalls(node.condition, shortName).length > 0 || inCondition(node.yes) || inCondition(node.no));
-    if (rows.some(row => inCondition(measuredTree(row.rhs, block[0]!.number)))) return undefined;
+    if (rows.some(row => inCondition(measuredTree(row.rhs, block[0]!.number, measuredPredicate(kernel, scope))))) return undefined;
     const compiled = compileMeasuredClauses(kernel, scope, groups.binders, clauseLines, block[0]!.number);
     return `${headText} := ${compiled.body}`;
   } catch { return undefined; }
@@ -3069,7 +3086,7 @@ function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: Surfa
     }
     for (const call of deep(node.text)) calls.push({ args: call.args, conditions });
   };
-  collect(measuredTree(body, header.number), []);
+  collect(measuredTree(body, header.number, measuredPredicate(kernel, scope)), []);
   if (calls.some(call => call.args.length !== parameters.length)) return undefined;
   // A parameter every call passes along unchanged may have any type; the
   // others range over the carriers of theirs.

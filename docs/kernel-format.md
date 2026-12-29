@@ -122,6 +122,7 @@ The `kernel` object has these fields:
 | `functionBodies` | sorted `[name, {parameters, body}]` pairs |
 | `computationRules` | sorted `[function-name, [theorem-name...]]` pairs, the theorems in registration order; the field is present only when some rule is registered |
 | `typingRules` | sorted `[predicate-name, [theorem-name...]]` pairs, likewise; present only when some typing rule is registered |
+| `ruleOrder` | every rule theorem, computation or typing, in registration order; present only when some rule is registered. A checker loading an environment document installs the rules in this order, each normalized under the rules before it |
 
 Formula AST tags are `bottom`, `eq`, `pred`, `imp`, `forall`, `and`, `or`,
 `iff`, and `exists`. Term AST tags are `var`, `app`, and `nat`. Pattern tags
@@ -383,14 +384,21 @@ An application `f(a₁, …, aₙ)` normalizes in this order:
    constructor patterns. `zero` matches 0; `succ(p)` matches a positive natural
    and binds against one less; other constructors match `Application` values.
 
-**Rule patterns.** A variable binds the value; a variable bound twice must meet
+**Rule patterns.** When a rule is registered, each argument of its left side
+(each argument of a typing rule's conclusion) is normalized once by this
+relation, with no allow-list and nothing recorded, each variable standing for
+an opaque value `x` that no definition or rule applies to; the result, with
+the variables back in place, is the pattern. So `fst((a, b))` is matched as
+`fst({{a, a}, {a, b}})`, as evaluation leaves pairs. The rules registered
+before it apply during this normalization. Registration fails when a variable
+of the rule does not survive in its normalized patterns. Matching is then
+syntactic: a variable binds the value; a variable bound twice must meet
 structurally equal values. A natural literal matches that natural. `zero()`
 matches 0, and `succ(p)` matches a positive natural with `p` against one less.
 Any other application `g(p₁, …, pₖ)` matches an `Application` value with head
 `g` and `k` arguments matching `pᵢ`.
 
-**Guards.** A guard is a predicate `P(t₁, …, tₖ)` whose last argument is a
-variable. Substitute the bindings and normalize each argument (recording what
+**Guards.** A guard is any predicate `P(t₁, …, tₖ)`. Substitute the bindings and normalize each argument (recording what
 is unfolded). The guard holds when:
 
 - `P` is `Nat` and the value is a natural;
@@ -411,16 +419,18 @@ for `Nat`, a natural first and then typing rules for `Nat`; for `in`, the
 natural-in-`omega` case first and then typing rules for `in`; for any other
 predicate, typing rules first (in registration order) and then the datatype
 case. A typing rule's guards are decided with its bindings substituted and
-each argument normalized again. Since a guard's last argument is a
-variable, a membership `x ∈ ω` is decided only as a datatype field typed by
-a parameter or through a typing rule, never as a guard of its own.
+each argument normalized again. A guard
+`x ∈ S` is decided by the `in` cases above.
 
 A guard that does not hold makes the rule not apply. Guard decision is
 bounded by a depth of 10,000 nested typing rules. A function with any
 registered rule is never unfolded by its own definition, whether or not its
-rules are in the allow-list. An environment document's `computationRules`
-and `typingRules` are checked like the events that made them: each listed
-theorem must be in the environment and have the shape its list requires.
+rules are in the allow-list. An environment document's `computationRules`,
+`typingRules`, and `ruleOrder` are checked like the events that made them:
+each listed theorem must be in the environment, have the shape its list
+requires, and appear exactly once in `ruleOrder`, and the rules are
+installed in `ruleOrder`. Replaying compiled modules reproduces the history
+that made them, so their patterns normalize the same way.
 
 Record every definition unfolded, and every computation rule applied by its
 theorem name; the allow-list names both. After normalizing both sides:

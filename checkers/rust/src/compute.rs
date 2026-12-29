@@ -80,7 +80,7 @@ fn exact_body(env: &Environment, name: &str, parameters: &[&str], expected: &Ter
 
 /// The natural decision procedures (equality, order, truncated subtraction)
 /// recognized exactly from their admitted equations and helper equations.
-pub fn decision_equations(env: &Environment, name: &str, allowed: &BTreeSet<String>) -> Option<(String, Vec<String>)> {
+pub fn decision_equations(env: &Environment, name: &str, allowed: Option<&BTreeSet<String>>) -> Option<(String, Vec<String>)> {
     let decision = if name == format!("{NAT_MOD}equalNat") {
         "equal"
     } else if name == format!("{RAT_OPS}less") {
@@ -96,7 +96,7 @@ pub fn decision_equations(env: &Environment, name: &str, allowed: &BTreeSet<Stri
     } else {
         [shared, vec![format!("{BOOL_OPS}not"), format!("{BOOL_OPS}and"), name.to_string()]].concat()
     };
-    if !dependencies.iter().all(|item| allowed.contains(item)) {
+    if !dependencies.iter().all(|item| allowed.map_or(true, |allowed| allowed.contains(item))) {
         return None;
     }
     let zero = ctor("zero", vec![]);
@@ -183,7 +183,7 @@ fn mod_definitions() -> Vec<String> {
 /// remainder, quotient) recognized exactly from their admitted equations and
 /// helper equations, each with a fixed dependency list recorded whatever the
 /// arguments are.
-pub fn shortcut_equations(env: &Environment, name: &str, allowed: &BTreeSet<String>) -> Option<(String, Vec<String>)> {
+pub fn shortcut_equations(env: &Environment, name: &str, allowed: Option<&BTreeSet<String>>) -> Option<(String, Vec<String>)> {
     let shortcut = if name == format!("{NAT_REC}predecessor") {
         "predecessor"
     } else if name == format!("{NAT_SUB}sub") {
@@ -201,7 +201,7 @@ pub fn shortcut_equations(env: &Environment, name: &str, allowed: &BTreeSet<Stri
         "mod" => mod_definitions(),
         _ => [vec![format!("{NAT_DIV}quotientNat")], mod_definitions()].concat(),
     };
-    if !dependencies.iter().all(|item| allowed.contains(item)) {
+    if !dependencies.iter().all(|item| allowed.map_or(true, |allowed| allowed.contains(item))) {
         return None;
     }
     let zero = ctor("zero", vec![]);
@@ -395,6 +395,37 @@ pub fn match_rule(pattern: &Term, value: &Val, bindings: &mut HashMap<String, Va
     }
 }
 
+/// The reserved head of the opaque value a rule variable stands for while
+/// its patterns are normalized; no rule or definition applies to it.
+const OPAQUE: &str = "\u{0}pattern:";
+
+/// Normalize a rule pattern once with the ground evaluator: no allow-list,
+/// nothing recorded, each variable an opaque value, then the variables
+/// substituted back in.
+pub fn normalize_pattern(env: &Environment, term: &Term) -> Result<Term> {
+    fn variables(term: &Term, bindings: &mut HashMap<String, Val>) {
+        match term {
+            Term::Var(name) => {
+                bindings.insert(name.clone(), Val::App(format!("{OPAQUE}{name}"), vec![]));
+            }
+            Term::App(_, args) => args.iter().for_each(|arg| variables(arg, bindings)),
+            Term::Nat(_) => {}
+        }
+    }
+    fn restore(value: Val) -> Term {
+        match value {
+            Val::Nat(number) => Term::Nat(number),
+            Val::App(head, args) if args.is_empty() && head.starts_with(OPAQUE) => Term::Var(head[OPAQUE.len()..].to_string()),
+            Val::App(head, args) => Term::App(head, args.into_iter().map(restore).collect()),
+        }
+    }
+    let mut bindings = HashMap::new();
+    variables(term, &mut bindings);
+    let mut evaluator = Evaluator::with_allowed(env, None);
+    evaluator.fuel = 1_000_000;
+    Ok(restore(evaluator.evaluate(term, &bindings, None)?))
+}
+
 /// The parameter a selector equation returns: the position, after the first,
 /// of the binder its body names.
 fn selector_choice(equation: &Equation) -> Option<usize> {
@@ -467,7 +498,8 @@ fn is_successor_of(term: &Term, variable: Option<&str>) -> bool {
 
 pub struct Evaluator<'a> {
     env: &'a Environment,
-    allowed: BTreeSet<String>,
+    /// The allow-list; `None` permits every definition and rule.
+    allowed: Option<BTreeSet<String>>,
     fuel: i64,
     pub used: BTreeSet<String>,
     memo: HashMap<(String, Vec<Val>), Val>,
@@ -482,6 +514,10 @@ type Override = (String, Vec<Val>, Val);
 
 impl<'a> Evaluator<'a> {
     pub fn new(env: &'a Environment, allowed: BTreeSet<String>) -> Self {
+        Self::with_allowed(env, Some(allowed))
+    }
+
+    fn with_allowed(env: &'a Environment, allowed: Option<BTreeSet<String>>) -> Self {
         Evaluator {
             env,
             allowed,
@@ -494,6 +530,10 @@ impl<'a> Evaluator<'a> {
             shortcuts: HashMap::new(),
             selectors: HashMap::new(),
         }
+    }
+
+    fn permits(&self, name: &str) -> bool {
+        self.allowed.as_ref().map_or(true, |allowed| allowed.contains(name))
     }
 
     fn spend(&mut self) -> Result<()> {
@@ -515,7 +555,7 @@ impl<'a> Evaluator<'a> {
             Term::App(fn_name, args) => {
                 // A selector, boolChoice(test, yes, no): its first argument,
                 // then only the argument its equation chooses.
-                if self.allowed.contains(fn_name) && self.is_selector(fn_name) {
+                if self.permits(fn_name) && self.is_selector(fn_name) {
                     let env = self.env;
                     let record = env.recursive.get(fn_name).expect("selector");
                     let first = self.evaluate(&args[0], bindings, override_)?;
@@ -572,16 +612,20 @@ impl<'a> Evaluator<'a> {
         let env = self.env;
         if let Some(rules) = env.computation_rules.get(fn_name) {
             for theorem in rules {
-                if !self.allowed.contains(theorem) {
+                if !self.permits(theorem) {
                     continue;
                 }
                 let shape = match env.theorems.get(theorem) {
                     Some(statement) => rule_shape(statement),
                     None => return fail(format!("missing computation rule theorem {theorem}")),
                 };
-                let (patterns, right) = match shape.conclusion {
-                    Some(RuleConclusion::Equation(_, patterns, right)) => (patterns, right),
+                let right = match shape.conclusion {
+                    Some(RuleConclusion::Equation(_, _, right)) => right,
                     _ => return fail(format!("malformed computation rule {theorem}")),
+                };
+                let patterns = match env.rule_patterns.get(theorem) {
+                    Some(patterns) => patterns,
+                    None => return fail(format!("computation rule {theorem} has no normalized patterns")),
                 };
                 let mut found = HashMap::new();
                 if patterns.len() != args.len() || !patterns.iter().zip(&args).all(|(pattern, arg)| match_rule(pattern, arg, &mut found)) {
@@ -601,10 +645,10 @@ impl<'a> Evaluator<'a> {
             self.memo.insert(key, result.clone());
             return Ok(result);
         }
-        if self.allowed.contains(fn_name) {
+        if self.permits(fn_name) {
             if let Some(recursive) = self.env.recursive.get(fn_name) {
                 if !self.decisions.contains_key(fn_name) {
-                    let decision = decision_equations(self.env, fn_name, &self.allowed);
+                    let decision = decision_equations(self.env, fn_name, self.allowed.as_ref());
                     self.decisions.insert(fn_name.to_string(), decision);
                 }
                 let decision = self.decisions.get(fn_name).cloned().flatten();
@@ -622,7 +666,7 @@ impl<'a> Evaluator<'a> {
                     }
                 }
                 if !self.shortcuts.contains_key(fn_name) {
-                    let shortcut = shortcut_equations(self.env, fn_name, &self.allowed);
+                    let shortcut = shortcut_equations(self.env, fn_name, self.allowed.as_ref());
                     self.shortcuts.insert(fn_name.to_string(), shortcut);
                 }
                 let shortcut = self.shortcuts.get(fn_name).cloned().flatten();
@@ -813,9 +857,12 @@ impl<'a> Evaluator<'a> {
                 Some(statement) => rule_shape(statement),
                 None => return fail(format!("missing typing rule theorem {theorem}")),
             };
-            let patterns = match shape.conclusion {
-                Some(RuleConclusion::Typing(_, patterns)) => patterns,
-                _ => return fail(format!("malformed typing rule {theorem}")),
+            if !matches!(shape.conclusion, Some(RuleConclusion::Typing(..))) {
+                return fail(format!("malformed typing rule {theorem}"));
+            }
+            let patterns = match env.rule_patterns.get(theorem) {
+                Some(patterns) => patterns,
+                None => return fail(format!("typing rule {theorem} has no normalized patterns")),
             };
             if patterns.len() != values.len() {
                 continue;
@@ -885,7 +932,7 @@ impl<'a> Evaluator<'a> {
         if let Some(cached) = self.classifications.get(name) {
             return cached.clone();
         }
-        if !self.allowed.contains(name) || visiting.contains(name) || !self.env.recursive.contains_key(name) {
+        if !self.permits(name) || visiting.contains(name) || !self.env.recursive.contains_key(name) {
             return None;
         }
         visiting.insert(name.to_string());
@@ -1104,14 +1151,33 @@ mod tests {
         assert!(env.register_computation_rule("missing").is_err());
         env.theorems.insert("unbound".into(), forall("x", eq(app("g", vec![nat(1)]), v("x"))));
         assert!(env.register_computation_rule("unbound").is_err());
-        env.theorems.insert("bad.guard".into(), forall("x", imp(pred("Nat", vec![nat(1)]), eq(app("g", vec![v("x")]), v("x")))));
-        assert!(env.register_computation_rule("bad.guard").is_err());
+        // Any predicate is a guard, at a variable or not.
+        env.theorems.insert("any.guard".into(), forall("x", imp(pred("Nat", vec![nat(1)]), eq(app("g", vec![v("x")]), v("x")))));
+        assert!(env.register_computation_rule("any.guard").is_ok());
+        env.theorems.insert("not.pred".into(), forall("x", imp(Formula::Bottom, eq(app("g", vec![v("x")]), v("x")))));
+        assert!(env.register_computation_rule("not.pred").is_err());
         env.theorems.insert("succ.rule".into(), forall("x", eq(app("succ", vec![v("x")]), v("x"))));
         assert!(env.register_computation_rule("succ.rule").is_err());
         let snapshot = env.snapshot();
-        assert_eq!(snapshot["computationRules"], json!([["f", ["f.same", "f.step"]]]));
+        assert_eq!(snapshot["computationRules"], json!([["f", ["f.same", "f.step"]], ["g", ["any.guard"]]]));
         assert_eq!(snapshot["typingRules"], json!([["Good", ["g.good"]]]));
+        assert_eq!(snapshot["ruleOrder"], json!(["f.same", "f.step", "g.good", "any.guard"]));
         assert!(environment().snapshot().get("computationRules").is_none());
+        assert!(environment().snapshot().get("ruleOrder").is_none());
+        // An environment document installs its rules in ruleOrder.
+        let document = |kernel: serde_json::Value| {
+            let digest = crate::support::sha256_hex(crate::support::canonical(&kernel).unwrap().as_bytes());
+            json!({"format": "grace17.environment", "version": 1, "kernel": kernel, "digest": digest})
+        };
+        let loaded = Environment::from_document(&document(snapshot.clone())).unwrap();
+        assert_eq!(loaded.rule_order, env.rule_order);
+        assert_eq!(loaded.rule_patterns, env.rule_patterns);
+        let mut broken = snapshot.clone();
+        broken["ruleOrder"] = json!(["f.same", "f.step", "g.good"]);
+        assert!(Environment::from_document(&document(broken)).is_err());
+        let mut swapped = snapshot;
+        swapped["ruleOrder"] = json!(["f.step", "f.same", "g.good", "any.guard"]);
+        assert!(Environment::from_document(&document(swapped)).is_err());
     }
 
     #[test]
@@ -1183,6 +1249,25 @@ mod tests {
     }
 
     #[test]
+    fn patterns_are_normalized_at_registration() {
+        let mut env = environment();
+        env.functions.insert("h".into(), 1);
+        env.functions.insert("k".into(), 1);
+        env.bodies.insert("h".into(), crate::environment::Body { parameters: vec!["x".into()], body: app("g", vec![app("g", vec![v("x")])]) });
+        env.bodies.insert("k".into(), crate::environment::Body { parameters: vec!["x".into()], body: nat(0) });
+        env.theorems.insert("f.h".into(), forall("x", eq(app("f", vec![app("h", vec![v("x")]), app("zero", vec![])]), v("x"))));
+        env.register_computation_rule("f.h").unwrap();
+        assert_eq!(env.rule_patterns["f.h"], vec![app("g", vec![app("g", vec![v("x")])]), nat(0)]);
+        // Matching uses the normalized pattern: h(5) evaluates to g(g(5)).
+        let (value, used) = evaluate(&env, &["f.h", "h"], &app("f", vec![app("h", vec![nat(5)]), nat(0)])).unwrap();
+        assert_eq!(value, Val::Nat(BigUint::from(5u32)));
+        assert_eq!(used, vec!["f.h".to_string(), "h".to_string()]);
+        // A pattern that loses its variable when evaluated is rejected.
+        env.theorems.insert("f.k".into(), forall("x", eq(app("f", vec![app("k", vec![v("x")]), nat(1)]), nat(1))));
+        assert!(env.register_computation_rule("f.k").is_err());
+    }
+
+    #[test]
     fn extensions_carry_rules_in_order() {
         let base = environment();
         let mut first = base.clone();
@@ -1193,6 +1278,7 @@ mod tests {
         merged.merge_extension(&first.extension_of(&base).unwrap()).unwrap();
         merged.merge_extension(&second.extension_of(&first).unwrap()).unwrap();
         assert_eq!(merged.computation_rules, second.computation_rules);
+        assert_eq!(merged.rule_order, second.rule_order);
         assert!(merged.merge_extension(&second.extension_of(&first).unwrap()).is_err());
     }
 }

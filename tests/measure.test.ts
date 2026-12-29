@@ -401,7 +401,7 @@ import Grace.Cumulus.Set.Booleans
 def merge (A : Set) (le : A × A → 𝔹) (xs ys : List(A)) : List(A)
   | [], ys => ys
   | x :: xt, [] => x :: xt
-  | x :: xt, y :: yt => if le((x, y)) = Bool.true then x :: merge(A, le, xt, y :: yt) else y :: merge(A, le, x :: xt, yt)
+  | x :: xt, y :: yt => if le((x, y)) then x :: merge(A, le, xt, y :: yt) else y :: merge(A, le, x :: xt, yt)
 
 def msort (A : Set) (le : A × A → 𝔹) (xs : List(A)) : List(A) :=
   if length(xs) < 2 then xs
@@ -411,6 +411,19 @@ theorem msort.typed (A : Set) (le : A × A → 𝔹) (xs : List(A))
   shows List(A, msort(A, le, xs))
 proof
   typecheck
+
+-- Instantiated with a comparison whose value law and function law are
+-- registered, the generic sort computes.
+defgraph natLe (p ∈ ℕ × ℕ) : 𝔹 := memberTest(succ(snd(p)), fst(p))
+proof
+  typecheck
+
+register computation natLe.value
+register computation natLe.function
+
+eval msort(ℕ, natLe, [5, 3, 9, 1, 4, 1, 8])
 ` }]);
   assert.equal(result.ok, true, JSON.stringify(result).slice(0, 2000));
+  const values = (result as unknown as { evaluations: { value: string }[] }).evaluations.map(item => item.value);
+  assert.deepEqual(values, ["[1, 1, 3, 4, 5, 8, 9]"]);
 });
