@@ -2014,9 +2014,23 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
 
   // The recursive calls, each with the conditions of the branches above it.
   const tree = measuredTree(body, header.number);
-  const calls: { readonly args: string[]; readonly conditions: string[] }[] = [];
+  const calls: { readonly args: string[]; readonly placed: string[]; readonly inner: string[]; readonly conditions: string[] }[] = [];
   const shortName = name.split(".").at(-1)!;
   const callsIn = (text: string) => measuredCalls(text, name).length ? measuredCalls(text, name) : name !== shortName ? measuredCalls(text, shortName) : [];
+  // Every call, those in another call's arguments too, outer first.
+  const deepCalls = (text: string): { readonly args: string[] }[] =>
+    callsIn(text).flatMap(call => [call, ...call.args.flatMap(deepCalls)]);
+  // A call's value, read before its result type is proved, is placed in
+  // that type, as a parameter is.
+  const placement = ({ Nat: "N", Int: "Z", Real: "R" } as Readonly<Record<string, string>>)[result];
+  const placeCalls = (text: string): string => {
+    let placed = text;
+    for (const call of [...callsIn(placed)].reverse()) {
+      const inner = `${placed.slice(call.start, call.end).slice(0, placed.slice(call.start, call.end).indexOf("("))}(${call.args.map(placeCalls).join(", ")})`;
+      placed = `${placed.slice(0, call.start)}${placement ? `(${inner}:${placement})` : inner}${placed.slice(call.end)}`;
+    }
+    return placed;
+  };
   const collect = (node: MeasuredTree, conditions: string[]): void => {
     if (node.kind === "if") {
       if (callsIn(node.condition).length) {
@@ -2026,14 +2040,12 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
       collect(node.no, [...conditions, `¬(${node.condition})`]);
       return;
     }
-    for (const call of callsIn(node.text)) {
+    for (const call of deepCalls(node.text)) {
       if (call.args.length !== parameters.length) {
         throw new SurfaceError(header.number, `${name} takes ${parameters.length} arguments, but a recursive call gives ${call.args.length}`);
       }
-      if (call.args.some(item => callsIn(item).length)) {
-        throw new SurfaceError(clause.number, `a definition by a measure does not yet take a recursive call inside another: ${node.text}`);
-      }
-      calls.push({ args: call.args, conditions });
+      const inner = call.args.flatMap(deepCalls).map(item => `${shortName}(${item.args.map(placeCalls).join(", ")})`);
+      calls.push({ args: call.args, placed: call.args.map(placeCalls), inner, conditions });
     }
   };
   collect(tree, []);
@@ -2108,14 +2120,15 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   // Each projection is placed in ℕ, as its parameter is, so the measure and
   // the body read their arithmetic on it as they do on the parameter.
   const inputPieces = projections(input, parameters.length).map(item => `(${item}:N)`);
-  const step = (() => {
-    let text = body;
-    const found = callsIn(text);
-    // A call reads in the result type, as the function's value does.
-    const placed = (call: string): string => resultCarrier ? `(${call}:N)` : call;
-    for (const call of [...found].reverse()) text = `${text.slice(0, call.start)}${placed(`${history}(${nest(call.args.map(item => `(${item})`))})`)}${text.slice(call.end)}`;
-    return measuredSubstitute(text, at(inputPieces));
-  })();
+  const throughHistory = (source: string): string => {
+    let text = source;
+    for (const call of [...callsIn(text)].reverse()) {
+      const read = `${history}(${nest(call.args.map(item => `(${throughHistory(item)})`))})`;
+      text = `${text.slice(0, call.start)}${placement ? `(${read}:${placement})` : read}${text.slice(call.end)}`;
+    }
+    return text;
+  };
+  const step = measuredSubstitute(throughHistory(body), at(inputPieces));
   const pieces = parameters.map(item => `${item}Piece`);
   const lines: string[] = [];
   const emit = (text: string): void => { lines.push(...text.split("\n")); };
@@ -2184,78 +2197,71 @@ proof
   const decreaseScripts: SourceLine[][] = calls.map((_, index) =>
     bullets ? bullets[index]! : shared ?? [{ ...clause, text: "omega", indent: 2 }]);
   calls.forEach((call, index) => {
-    const requires = call.conditions.map((condition, offset) => `  requires h${offset + 1} : ${condition}`);
+    const requires = [...call.conditions.map((condition, offset) => `  requires h${offset + 1} : ${condition}`),
+      ...call.inner.map((value, offset) => `  requires typed${offset + 1} : ${result}(${value})`)];
     const shows = lexicographic
       ? (() => {
-        const [first, second] = lexicographic.map(part => [partAt(part, call.args), partAt(part, parameters)] as const);
+        const [first, second] = lexicographic.map(part => [partAt(part, call.placed), partAt(part, parameters)] as const);
         return `${first![0]} < ${first![1]} ∨ (${first![0]} = ${first![1]} ∧ ${second![0]} < ${second![1]})`;
       })()
-      : natural ? `${measureAt(call.args)} < ${measureAt(parameters)}` : `${measureAt(call.args)} ∈ ${measureAt(parameters)}`;
+      : natural ? `${measureAt(call.placed)} < ${measureAt(parameters)}` : `${measureAt(call.placed)} ∈ ${measureAt(parameters)}`;
     emit(`theorem ${name}.decreasing_${index + 1} ${binderText}\n${requires.length ? `${requires.join("\n")}\n` : ""}  shows ${shows}\nproof`);
     lines.push(`\u0000decrease:${index}`);
   });
 
-  // The equation as written, from the step of the recursion. Its calls are
-  // placed in the result type, which is proved only after it.
-  const stated = (() => {
-    let text = body;
-    if (resultCarrier) for (const call of [...callsIn(text)].reverse()) text = `${text.slice(0, call.start)}(${text.slice(call.start, call.end)}:N)${text.slice(call.end)}`;
-    return text;
-  })();
+  // The equation as written, its calls placed in the result type.
+  const stated = placeCalls(body);
+  const typedResult = result !== "Set";
   const script: string[] = [];
-  const leafScript = (text: string, indent: string, typed: boolean, names: readonly string[]): void => {
+  // A leaf of the step: each call, innermost first, is read from the
+  // history at a point of smaller measure and folded back to the function.
+  // In the proof of the result type each value read is typed by induction.
+  const leafScript = (text: string, indent: string, typed: boolean, names: readonly string[], rename: ReadonlyMap<string, string>): void => {
     const here = nest(names);
-    const found = callsIn(text);
-    if (!found.length) { script.push(`${indent}${typed ? "typecheck" : "rfl"}`); return; }
-    found.forEach(call => {
-      const index = calls.findIndex(item => item.args.join("\u0001") === call.args.join("\u0001"));
-      const next = `next${index + 1}`;
-      script.push(`${indent}have ${next} : ${nest(call.args.map(item => `(${item})`))} ∈ ${domain} by exact ${member(call.args)}`);
-      script.push(`${indent}have smaller${index + 1} := ${name}.decreasing_${index + 1} at ${names.join(", ")} with *`);
-      script.push(`${indent}have before${index + 1} : ${name}.measure(${nest(call.args.map(item => `(${item})`))}) ∈ ${name}.measure(${here})`);
-      script.push(`${indent}  rw [${name}.measure.value with ${next}, ${name}.measure.value with point]`);
+    const found = deepCalls(text);
+    [...found].reverse().forEach((call, order) => {
+      const placedArgs = call.args.map(placeCalls);
+      const index = calls.findIndex(item => item.placed.map(piece => measuredSubstitute(piece, rename)).join("\u0001") === placedArgs.join("\u0001"));
+      const k = `${order + 1}`;
+      const target = nest(placedArgs.map(item => `(${item})`));
+      script.push(`${indent}have next${k} : ${target} ∈ ${domain} by exact ${member(call.args)}`);
+      script.push(`${indent}have smaller${k} := ${name}.decreasing_${index + 1} at ${names.join(", ")} with *`);
+      script.push(`${indent}have before${k} : ${name}.measure(${target}) ∈ ${name}.measure(${here})`);
+      script.push(`${indent}  rw [${name}.measure.value with next${k}, ${name}.measure.value with point]`);
       if (parameters.length > 1) script.push(`${indent}  try simp [fst.pair, snd.pair]`);
-      script.push(`${indent}  exact ${lexicographic ? `lexMeasure.less with smaller${index + 1}` : natural ? `membership.of_Less with smaller${index + 1}` : `smaller${index + 1}`}`);
+      script.push(`${indent}  exact ${lexicographic ? `lexMeasure.less with smaller${k}` : natural ? `membership.of_Less with smaller${k}` : `smaller${k}`}`);
+      script.push(`${indent}rw ${name}.call with point, next${k}, before${k}`);
+      script.push(`${indent}have same${k} : ${name}.measured(${target}) = ${name}(${placedArgs.map(item => `(${item})`).join(", ")}) by unfold ${name}; rfl`);
+      script.push(`${indent}rw same${k}`);
       if (typed) {
-        script.push(`${indent}have earlier${index + 1} := below with ${nest(call.args.map(item => `(${item})`))}, ${next}, before${index + 1}`);
-        script.push(`${indent}simp [${name}.typed] at earlier${index + 1}`);
-        script.push(`${indent}have same${index + 1} : ${name}.measured(${nest(call.args.map(item => `(${item})`))}) = ${name}(${call.args.map(item => `(${item})`).join(", ")}) by unfold ${name}; rfl`);
-        script.push(`${indent}rw same${index + 1} at earlier${index + 1}`);
-        script.push(`${indent}have typed${index + 1} := nat.omega.backward with earlier${index + 1}.right`);
-      } else {
-        script.push(`${indent}rw ${name}.call with point, ${next}, before${index + 1}`);
+        script.push(`${indent}have earlier${k} := below with ${target}, next${k}, before${k}`);
+        script.push(`${indent}simp [${name}.typed] at earlier${k}`);
+        script.push(`${indent}rw same${k} at earlier${k}`);
+        script.push(`${indent}have typed${k} := earlier${k}.right`);
       }
     });
     if (typed) script.push(`${indent}typecheck`);
+    else if (!found.length) script.push(`${indent}rfl`);
   };
-  const treeScript = (node: MeasuredTree, indent: string, typed: boolean, names: readonly string[]): void => {
-    if (node.kind === "leaf") { leafScript(node.text, indent, typed, names); return; }
+  const treeScript = (node: MeasuredTree, indent: string, typed: boolean, names: readonly string[], rename: ReadonlyMap<string, string>): void => {
+    if (node.kind === "leaf") { leafScript(node.text, indent, typed, names, rename); return; }
     script.push(`${indent}split`);
     const start = script.length;
-    treeScript(node.yes, `${indent}  `, typed, names);
+    treeScript(node.yes, `${indent}  `, typed, names, rename);
     script[start] = `${indent}. ${script[start]!.trimStart()}`;
     const middle = script.length;
-    treeScript(node.no, `${indent}  `, typed, names);
+    treeScript(node.no, `${indent}  `, typed, names, rename);
     script[middle] = `${indent}. ${script[middle]!.trimStart()}`;
   };
-  script.push(`  have point : ${point} ∈ ${domain} by exact ${member(parameters)}`);
-  script.push(`  unfold ${name}`);
-  script.push(`  rw ${name}.measured.equation.direct with point`);
-  if (parameters.length > 1) script.push(`  try simp [fst.pair, snd.pair]`);
-  treeScript(tree, "  ", false, parameters);
-  emit(`theorem ${name}.equation ${binderText}\n  shows ${name}(${parameters.join(", ")}) = (${stated})\nproof\n${script.join("\n")}`);
 
-  // The result type, by induction along the measure.
-  if (resultCarrier) {
-    script.length = 0;
+  // The result type, by induction along the measure, from the step of the
+  // recursion: the equation needs it where a call is inside another.
+  if (typedResult) {
     const renamed = parameters.map(item => `${item}'`);
-    const prime = at(renamed);
+    const rename = at(renamed);
     const primedTree = (node: MeasuredTree): MeasuredTree => node.kind === "leaf"
-      ? { kind: "leaf", text: measuredSubstitute(node.text, prime) }
-      : { kind: "if", condition: measuredSubstitute(node.condition, prime), yes: primedTree(node.yes), no: primedTree(node.no) };
-    const callsBefore = calls.slice();
-    calls.length = 0;
-    callsBefore.forEach(call => calls.push({ args: call.args.map(item => measuredSubstitute(item, prime)), conditions: call.conditions }));
+      ? { kind: "leaf", text: measuredSubstitute(node.text, rename) }
+      : { kind: "if", condition: measuredSubstitute(node.condition, rename), yes: primedTree(node.yes), no: primedTree(node.no) };
     const primedPoint = nest(renamed);
     script.push(`  have step : ∀ ${input} ∈ ${domain}, (∀ ${other} ∈ ${domain}, ${name}.measure(${other}) ∈ ${name}.measure(${input}) → ${other} ∈ ${name}.typed) → ${input} ∈ ${name}.typed`);
     script.push(`    intros ${parameters.length === 1 ? renamed[0] : input} inputMember below`);
@@ -2271,22 +2277,30 @@ proof
       script.push(`    rw shape`, `    rw shape at below`);
       script.push(`    have point : ${primedPoint} ∈ ${domain} by exact product.pair with *`);
     }
-    script.push(`    have value : ${name}.measured(${primedPoint}) = ${name}(${renamed.join(", ")}) by unfold ${name}; rfl`);
-    script.push(`    simp [${name}.typed, point, value]`);
-    script.push(`    rw ${name}.equation`);
-    treeScript(primedTree(tree), "    ", true, renamed);
+    script.push(`    simp [${name}.typed, point]`);
+    script.push(`    rw ${name}.measured.equation.direct with point`);
+    if (parameters.length > 1) script.push(`    try simp [fst.pair, snd.pair]`);
+    treeScript(primedTree(tree), "    ", true, renamed, rename);
     script.push(`  have all := measureOrder.induction with ${name}.measure.function, ${name}.measure.ordinal, step`);
     script.push(`  have point : ${point} ∈ ${domain} by exact ${member(parameters)}`);
     script.push(`  have typed := all with ${point}, point`);
     script.push(`  simp [${name}.typed] at typed`);
     script.push(`  have same : ${name}.measured(${point}) = ${name}(${parameters.join(", ")}) by unfold ${name}; rfl`);
     script.push(`  rw same at typed`);
-    script.push(`  exact nat.omega.backward with typed.right`);
-    emit(`def ${name}.typed : Set := { ${input} ∈ ${domain} | ${name}.measured(${input}) ∈ ${resultCarrier} }`);
-    emit(`instance ${name}.natural ${binderText}\n  shows ${result}(${name}(${parameters.join(", ")}))\nproof\n${script.join("\n")}`);
-    calls.length = 0;
-    callsBefore.forEach(call => calls.push(call));
+    script.push(`  exact typed.right`);
+    emit(`def ${name}.typed : Set := { ${input} ∈ ${domain} | ${result}(${name}.measured(${input})) }`);
+    emit(`instance ${name}.${result === "Nat" ? "natural" : "typed_value"} ${binderText}\n  shows ${result}(${name}(${parameters.join(", ")}))\nproof\n${script.join("\n")}`);
   }
+
+  // The equation as written, from the step of the recursion.
+  script.length = 0;
+  script.push(`  have point : ${point} ∈ ${domain} by exact ${member(parameters)}`);
+  script.push(`  have value : ${name}(${parameters.join(", ")}) = ${name}.measured(${point}) by unfold ${name}; rfl`);
+  script.push(`  rw value`);
+  script.push(`  rw ${name}.measured.equation.direct with point`);
+  if (parameters.length > 1) script.push(`  try simp [fst.pair, snd.pair]`);
+  treeScript(tree, "  ", false, parameters, new Map(parameters.map(item => [item, item])));
+  emit(`theorem ${name}.equation ${binderText}\n  shows ${name}(${parameters.join(", ")}) = (${stated})\nproof\n${script.join("\n")}`);
 
   // Generated lines report at the end of the definition; a decrease proof
   // reports at the lines of its tactic, so its failure is located there.
@@ -2341,21 +2355,35 @@ function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: Surfa
   if (!groups.binders.length || groups.binders.some(item => !MEASURED_CARRIERS[item.type])) return undefined;
   const parameters = groups.binders.map(item => item.name);
   const calls: { readonly args: string[]; readonly conditions: string[] }[] = [];
+  // A call inside another call's arguments stands there as an arbitrary
+  // natural number, as its value is one whatever it is.
+  const inner: string[] = [];
+  const opaque = (text: string): string => {
+    let result = text;
+    for (const call of [...callsIn(result)].reverse()) {
+      const value = `inner${inner.length + 1}`;
+      inner.push(value);
+      result = `${result.slice(0, call.start)}${value}${result.slice(call.end)}`;
+    }
+    return result;
+  };
+  const deep = (text: string): { readonly args: string[] }[] =>
+    callsIn(text).flatMap(call => [{ args: call.args.map(opaque) }, ...call.args.flatMap(deep)]);
   const collect = (node: MeasuredTree, conditions: string[]): void => {
     if (node.kind === "if") {
       collect(node.yes, [...conditions, node.condition]);
       collect(node.no, [...conditions, `¬(${node.condition})`]);
       return;
     }
-    for (const call of callsIn(node.text)) calls.push({ args: call.args, conditions });
+    for (const call of deep(node.text)) calls.push({ args: call.args, conditions });
   };
   collect(measuredTree(body, header.number), []);
   if (calls.some(call => call.args.length !== parameters.length)) return undefined;
   const natPredicate = resolveOptional("Nat", scope, candidate => kernel.predicates.get(candidate) === 1);
   if (!natPredicate) return undefined;
-  const typings = parameters.map(item => pred(natPredicate, v(item)));
+  const typings = [...parameters, ...inner].map(item => pred(natPredicate, v(item)));
   const typedScope: SurfaceScope = { ...scope, localFormulas: () => [...(scope.localFormulas?.() ?? []), ...typings] };
-  const variables = new Set(parameters);
+  const variables = new Set([...parameters, ...inner]);
   const proves = (goalText: string, conditions: readonly string[]): boolean => {
     try {
       const goal = parseFormula(goalText, kernel, variables, header.number, typedScope);

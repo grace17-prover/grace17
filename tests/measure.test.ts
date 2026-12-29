@@ -117,3 +117,24 @@ def loop (n : Nat) : Nat :=
   if n = 0 then 0 else loop(n + 1)
 `), /loop calls itself, and no parameter decreases at every call by omega/);
 });
+
+test("Ackermann's function, with a call inside a call, is found its lexicographic measure", () => {
+  const result = check(`
+def ack (m n : Nat) : Nat :=
+  if m = 0 then n + 1
+  else if n = 0 then ack(m - 1, 1)
+  else ack(m - 1, ack(m, n - 1))
+
+theorem ack.zero (n : Nat)
+  shows ack(0, n) = n + 1
+proof
+  unfold ack
+  simp
+
+theorem ack.typed (m n : Nat)
+  shows Nat(ack(ack(m, n), n))
+proof
+  typecheck
+`);
+  assert.equal(result.ok, true, messages(result));
+});
