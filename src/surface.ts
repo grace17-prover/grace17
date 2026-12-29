@@ -1977,17 +1977,11 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   if (!result) throw new SurfaceError(header.number, "a definition by a measure states its result type, `: Nat`");
   const parameters = groups.binders.map(item => item.name);
   if (!parameters.length) throw new SurfaceError(header.number, "a definition by a measure takes parameters");
-  for (const binder of groups.binders) {
-    if (!MEASURED_CARRIERS[binder.type]) {
-      throw new SurfaceError(header.number, `a definition by a measure takes parameters that range over a set, of type ${Object.keys(MEASURED_CARRIERS).join(", ")}; ${binder.name} has type ${binder.type}`);
-    }
-  }
   for (const needed of ["measureOrder.wellFounded", "measureOrder.induction", "Functional.apply_of_mem", "fst.pair", "ifThenElse.then", "Ordinal.natural"]) {
     if (!resolveOptional(needed, scope, candidate => kernel.theorems.has(candidate))) {
       throw new SurfaceError(header.number, `a definition by a measure is built from ${needed} and the rest of Grace.Cumulus.Set.Ordinal.Recursion; import it`);
     }
   }
-  const carriers = groups.binders.map(item => MEASURED_CARRIERS[item.type]!);
   const resultCarrier = MEASURED_CARRIERS[result];
   const body = definition.slice(assign + 2).trim();
   const binderText = groups.binders.map(item => `(${item.name} : ${item.type})`).join(" ");
@@ -2064,6 +2058,31 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
     throw new SurfaceError(clause.number, `${name} makes ${calls.length} recursive call${calls.length === 1 ? "" : "s"}, so the proof needs ${calls.length} bullet${calls.length === 1 ? "" : "s"}, one per call in order; it has ${bullets.length}`);
   }
 
+  // A parameter every call passes along unchanged is fixed: it is a
+  // parameter of the whole construction and may have any type. The others
+  // move, and range over the carriers of their types.
+  const fixedNames = new Set(parameters.filter((item, index) => calls.every(call => call.args[index]!.trim() === item)));
+  if (fixedNames.size === parameters.length) fixedNames.clear();
+  const movingIndex = parameters.map((_, index) => index).filter(index => !fixedNames.has(parameters[index]!));
+  const pick = <T,>(items: readonly T[]): T[] => movingIndex.map(index => items[index]!);
+  const moving = pick(parameters);
+  const movingBinders = pick(groups.binders);
+  for (const binder of movingBinders) {
+    if (!MEASURED_CARRIERS[binder.type]) {
+      throw new SurfaceError(header.number, `${binder.name} changes from call to call, so it ranges over a set: its type is one of ${Object.keys(MEASURED_CARRIERS).join(", ")}; it has type ${binder.type}. A parameter every call passes along unchanged may have any type`);
+    }
+  }
+  const carriers = movingBinders.map(item => MEASURED_CARRIERS[item.type]!);
+  const fixed = parameters.filter(item => fixedNames.has(item));
+  const fixedAt = fixed.map(item => `${item}, `).join("");
+  const fixedBinders = fixed.length ? `(${fixed.join(" ")} : Set) ` : "";
+  const fixedArgs = fixed.length ? ` at ${fixed.join(", ")}` : "";
+  const graphOf = fixed.length ? `${name}.measure(${fixed.join(", ")})` : `${name}.measure`;
+  const measuresOf = fixed.length ? `${name}.measures(${fixed.join(", ")})` : `${name}.measures`;
+  const typedOf = fixed.length ? `${name}.typed(${fixed.join(", ")})` : `${name}.typed`;
+  // Values for the moving parameters spread over all of them, fixed ones as themselves.
+  const spread = (values: readonly string[]): string[] => parameters.map(item => fixedNames.has(item) ? item : values[moving.indexOf(item)]!);
+
   // Names that stand for the tuple of parameters and its pieces.
   const taken = new Set(parameters);
   const fresh = (base: string): string => { let candidate = base, index = 2; while (taken.has(candidate)) candidate = `${base}${index++}`; taken.add(candidate); return candidate; };
@@ -2076,7 +2095,12 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   const domainParen = carriers.length === 1 ? domain : `(${domain})`;
   const projections = (variable: string, count: number): string[] =>
     count === 1 ? [variable] : [`fst(${variable})`, ...projections(`snd(${variable})`, count - 1)];
-  const at = (values: readonly string[]): Map<string, string> => new Map(parameters.map((item, index) => [item, values[index]!]));
+  // Moving parameters take the values given; a fixed parameter of a type
+  // with a placement is placed in it, so the construction reads it as the
+  // definition does.
+  const fixedPlaced = groups.binders.filter(item => fixedNames.has(item.name) && MEASURED_PLACEMENTS[item.type])
+    .map(item => [item.name, `(${item.name}:${MEASURED_PLACEMENTS[item.type]})`] as const);
+  const at = (values: readonly string[]): Map<string, string> => new Map([...fixedPlaced, ...moving.map((item, index) => [item, values[index]!] as const)]);
   // A pair (m, n) of naturals measures lexicographically, by the ordinal
   // ω·m + n: its decreases are m' < m ∨ (m' = m ∧ n' < n).
   const lexicographic = (() => {
@@ -2100,7 +2124,7 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   const measureAt = (values: readonly string[]): string => lexicographic
     ? `lexMeasure(${partAt(lexicographic[0], values)}, ${partAt(lexicographic[1], values)})`
     : measuredSubstitute(measure, at(values.map(item => `(${item})`)));
-  const point = nest(parameters);
+  const point = nest(moving);
   const resultName = fresh("result");
   const ensuresBase = (() => {
     if (!ensuresMatch) return undefined;
@@ -2148,70 +2172,70 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
 
   // Each projection is placed in its parameter's type, so the measure and
   // the body read their arithmetic on it as they do on the parameter.
-  const inputPieces = projections(input, parameters.length).map((item, index) => `(${item}:${MEASURED_PLACEMENTS[groups.binders[index]!.type]})`);
+  const inputPieces = projections(input, moving.length).map((item, index) => `(${item}:${MEASURED_PLACEMENTS[movingBinders[index]!.type]})`);
   const throughHistory = (source: string): string => {
     let text = source;
     for (const call of [...callsIn(text)].reverse()) {
-      const read = `${history}(${nest(call.args.map(item => `(${throughHistory(item)})`))})`;
+      const read = `${history}(${nest(pick(call.args).map(item => `(${throughHistory(item)})`))})`;
       text = `${text.slice(0, call.start)}${placement ? `(${read}:${placement})` : read}${text.slice(call.end)}`;
     }
     return text;
   };
   const step = measuredSubstitute(throughHistory(body), at(inputPieces));
-  const pieces = parameters.map(item => `${item}Piece`);
+  const pieces = moving.map(item => `${item}Piece`);
   const lines: string[] = [];
   const emit = (text: string): void => { lines.push(...text.split("\n")); };
 
-  emit(`def ${name}.measures : Set := { ${measureAt(inputPieces)} | ${input} ∈ ${domain} }`);
-  emit(`defgraph ${name}.measure (${input} ∈ ${domain}) : ${name}.measures := ${measureAt(inputPieces)}
+  emit(`def ${name}.measures ${fixedBinders}: Set := { ${measureAt(inputPieces)} | ${input} ∈ ${domain} }`);
+  emit(`defgraph ${name}.measure ${fixedBinders}(${input} ∈ ${domain}) : ${measuresOf} := ${measureAt(inputPieces)}
 proof
   simp [${name}.measures]`);
   // The measure's values are ordinals.
-  const opening = parameters.length === 1
-    ? [`  have inputTyped : ${groups.binders[0]!.type}(${input}) by typecheck`]
+  const opening = moving.length === 1
+    ? [`  have inputTyped : ${movingBinders[0]!.type}(${input}) by typecheck`]
     : [`  obtain ⟨_, ${pieces[0]}, ${pieces[0]}Member, ${pieces.length === 2 ? pieces[1] : "restPiece"}, ${pieces.length === 2 ? pieces[1] : "restPiece"}Member, shape⟩ := product.membership.forward with member`,
       ...(pieces.length > 2 ? [`  obtain ⟨_, ${pieces[1]}, ${pieces[1]}Member, ${pieces[2]}, ${pieces[2]}Member, restShape⟩ := product.membership.forward with restPieceMember`, `  rw restShape at shape`] : []),
       `  rw shape`, `  try simp [fst.pair, snd.pair]`];
-  if (parameters.length > 3) throw new SurfaceError(header.number, "a definition by a measure currently takes at most three parameters");
-  const measureOnPieces = parameters.length === 1 ? measureAt([input]) : measureAt(pieces);
-  emit(`theorem ${name}.measure.ordinal (${input} : Set)
+  if (moving.length > 3) throw new SurfaceError(header.number, "a definition by a measure currently takes at most three parameters");
+  const measureOnPieces = moving.length === 1 ? measureAt([input]) : measureAt(pieces);
+  emit(`theorem ${name}.measure.ordinal ${fixedBinders}(${input} : Set)
   requires member : ${input} ∈ ${domain}
-  shows ${name}.measure(${input}) ∈ Ordinal
+  shows ${graphOf}(${input}) ∈ Ordinal
 proof
-  rw ${name}.measure.value with member
+  rw ${name}.measure.value at ${fixedAt}${input} with member
 ${opening.join("\n")}
   ${lexicographic ? "exact lexMeasure.ordinal with *" : natural ? `exact Ordinal.natural at ${measureOnPieces}` : "typecheck"}`);
-  emit(`theorem ${name}.measure.wellFounded
-  shows wellFoundedOn(measureOrder(${domain}, ${name}.measure), ${domain})
+  emit(`theorem ${name}.measure.wellFounded ${fixedBinders}
+  shows wellFoundedOn(measureOrder(${domain}, ${graphOf}), ${domain})
 proof
-  exact measureOrder.wellFounded with ${name}.measure.function, ${name}.measure.ordinal`);
-  emit(`noncomputable well-founded def ${name}.measured (${input} : Set) : Set
-  over ${domain} ordered by measureOrder(${domain}, ${name}.measure)
+  exact measureOrder.wellFounded with (${name}.measure.function${fixedArgs}), (${name}.measure.ordinal${fixedArgs})`);
+  emit(`noncomputable well-founded def ${name}.measured (${fixedAt.replaceAll(",", "")}${input} : Set) : Set
+  over ${domain} ordered by measureOrder(${domain}, ${graphOf})
   certified by ${name}.measure.wellFounded
   | ${input} using ${history} => ${step}`);
-  emit(`theorem ${name}.call (${input} ${other} : Set)
+  emit(`theorem ${name}.call ${fixedBinders}(${input} ${other} : Set)
   requires inputMember : ${input} ∈ ${domain}
   requires otherMember : ${other} ∈ ${domain}
-  requires before : ${name}.measure(${other}) ∈ ${name}.measure(${input})
-  shows ${name}.measured.history(${input})(${other}) = ${name}.measured(${other})
+  requires before : ${graphOf}(${other}) ∈ ${graphOf}(${input})
+  shows ${name}.measured.history(${fixedAt}${input})(${other}) = ${name}.measured(${fixedAt}${other})
 proof
-  have order := measureOrder.relates at ${domainParen}, ${name}.measure, ${other}, ${input} with otherMember, inputMember
+  have order := measureOrder.relates at ${domainParen}, ${graphOf}, ${other}, ${input} with otherMember, inputMember
   have related := order.backward with before
-  have member : (${other}, ${name}.measured(${other})) ∈ ${name}.measured.history(${input})
+  have member : (${other}, ${name}.measured(${fixedAt}${other})) ∈ ${name}.measured.history(${fixedAt}${input})
     apply ${name}.measured.history.membership.backward
     exact ⟨${other}, otherMember, related, rfl⟩
-  have bounded : ${name}.measured.history(${input}) ⊆ ${domainParen} × ⋃ ⋃ ${name}.measured.history(${input})
+  have bounded : ${name}.measured.history(${fixedAt}${input}) ⊆ ${domainParen} × ⋃ ⋃ ${name}.measured.history(${fixedAt}${input})
     intros pair pairMember
     obtain ⟨earlier, earlierMember, _, same⟩ := ${name}.measured.history.membership.forward with pairMember
     rw same
     apply product.pair
     . exact earlierMember
-    . have inner := orderedPair.second_in_union at earlier, ${name}.measured(earlier)
+    . have inner := orderedPair.second_in_union at earlier, ${name}.measured(${fixedAt}earlier)
       rw ← same at inner
       have sub := union.subset_of_member with pairMember
       have mono := union.monotone with sub
       exact mono with inner
-  have functional : Functional(${name}.measured.history(${input}))
+  have functional : Functional(${name}.measured.history(${fixedAt}${input}))
     intros first firstValue firstRelated secondValue secondRelated
     unfold relates at firstRelated
     unfold relates at secondRelated
@@ -2221,7 +2245,7 @@ proof
     obtain ⟨secondLeft, secondRight⟩ := orderedPair.injective with secondSame
     cc
   exact Functional.apply_of_mem with bounded, functional, member`);
-  emit(`def ${name} ${binderText} : Set := ${name}.measured(${point})`);
+  emit(`def ${name} ${binderText} : Set := ${name}.measured(${fixedAt}${point})`);
   // One theorem per recursive call: its measure is below the definition's.
   const decreaseScripts: SourceLine[][] = calls.map((_, index) =>
     bullets ? bullets[index]! : shared ?? [{ ...clause, text: "omega", indent: 2 }]);
@@ -2231,10 +2255,10 @@ proof
       ...(ensuresBase ? call.innerArgs.map((items, offset) => `  requires ensured${offset + 1} : ${ensuresWith(items, placedValue(items))}`) : [])];
     const shows = lexicographic
       ? (() => {
-        const [first, second] = lexicographic.map(part => [partAt(part, call.placed), partAt(part, parameters)] as const);
+        const [first, second] = lexicographic.map(part => [partAt(part, pick(call.placed)), partAt(part, moving)] as const);
         return `${first![0]} < ${first![1]} ∨ (${first![0]} = ${first![1]} ∧ ${second![0]} < ${second![1]})`;
       })()
-      : natural ? `${measureAt(call.placed)} < ${measureAt(parameters)}` : `${measureAt(call.placed)} ∈ ${measureAt(parameters)}`;
+      : natural ? `${measureAt(pick(call.placed))} < ${measureAt(moving)}` : `${measureAt(pick(call.placed))} ∈ ${measureAt(moving)}`;
     emit(`theorem ${name}.decreasing_${index + 1} ${binderText}\n${requires.length ? `${requires.join("\n")}\n` : ""}  shows ${shows}\nproof`);
     lines.push(`\u0000decrease:${index}`);
   });
@@ -2247,26 +2271,26 @@ proof
   // history at a point of smaller measure and folded back to the function.
   // In the proof of the result type each value read is typed by induction.
   const leafScript = (text: string, indent: string, typed: boolean, names: readonly string[], rename: ReadonlyMap<string, string>): void => {
-    const here = nest(names);
+    const here = nest(pick(names));
     const found = deepCalls(text);
     [...found].reverse().forEach((call, order) => {
       const placedArgs = call.args.map(placeCalls);
       const index = calls.findIndex(item => item.placed.map(piece => measuredSubstitute(piece, rename)).join("\u0001") === placedArgs.join("\u0001"));
       const k = `${order + 1}`;
-      const target = nest(placedArgs.map(item => `(${item})`));
-      script.push(`${indent}have next${k} : ${target} ∈ ${domain} by ${member(call.args)}`);
+      const target = nest(pick(placedArgs).map(item => `(${item})`));
+      script.push(`${indent}have next${k} : ${target} ∈ ${domain} by ${member(pick(call.args))}`);
       script.push(`${indent}have smaller${k} := ${name}.decreasing_${index + 1} at ${names.join(", ")} with *`);
-      script.push(`${indent}have before${k} : ${name}.measure(${target}) ∈ ${name}.measure(${here})`);
-      script.push(`${indent}  rw [${name}.measure.value with next${k}, ${name}.measure.value with point]`);
+      script.push(`${indent}have before${k} : ${graphOf}(${target}) ∈ ${graphOf}(${here})`);
+      script.push(`${indent}  rw [(${name}.measure.value at ${fixedAt}${target} with next${k}), (${name}.measure.value at ${fixedAt}${here} with point)]`);
       if (!lexicographic && !natural) {
         // The decrease is the goal itself once the projections are read.
-        script.push(parameters.length > 1 ? `${indent}  simp [fst.pair, snd.pair, smaller${k}]` : `${indent}  exact smaller${k}`);
+        script.push(moving.length > 1 ? `${indent}  simp [fst.pair, snd.pair, smaller${k}]` : `${indent}  exact smaller${k}`);
       } else {
-        if (parameters.length > 1) script.push(`${indent}  try simp [fst.pair, snd.pair]`);
+        if (moving.length > 1) script.push(`${indent}  try simp [fst.pair, snd.pair]`);
         script.push(`${indent}  exact ${lexicographic ? `lexMeasure.less with smaller${k}` : `membership.of_Less with smaller${k}`}`);
       }
-      script.push(`${indent}rw ${name}.call with point, next${k}, before${k}`);
-      script.push(`${indent}have same${k} : ${name}.measured(${target}) = ${name}(${placedArgs.map(item => `(${item})`).join(", ")}) by unfold ${name}; rfl`);
+      script.push(`${indent}rw ${name}.call at ${fixedAt}${here}, ${target} with point, next${k}, before${k}`);
+      script.push(`${indent}have same${k} : ${name}.measured(${fixedAt}${target}) = ${name}(${placedArgs.map(item => `(${item})`).join(", ")}) by unfold ${name}; rfl`);
       script.push(`${indent}rw same${k}`);
       if (typed) {
         script.push(`${indent}have earlier${k} := below with ${target}, next${k}, before${k}`);
@@ -2301,40 +2325,41 @@ proof
   // The result type, by induction along the measure, from the step of the
   // recursion: the equation needs it where a call is inside another.
   if (typedResult) {
-    const renamed = parameters.map(item => `${item}'`);
-    const rename = at(renamed);
+    const renamed = parameters.map(item => fixedNames.has(item) ? item : `${item}'`);
+    const movingRenamed = pick(renamed);
+    const rename = at(movingRenamed);
     const primedTree = (node: MeasuredTree): MeasuredTree => node.kind === "leaf"
       ? { kind: "leaf", text: measuredSubstitute(node.text, rename) }
       : { kind: "if", condition: measuredSubstitute(node.condition, rename), yes: primedTree(node.yes), no: primedTree(node.no) };
-    const primedPoint = nest(renamed);
-    script.push(`  have step : ∀ ${input} ∈ ${domain}, (∀ ${other} ∈ ${domain}, ${name}.measure(${other}) ∈ ${name}.measure(${input}) → ${other} ∈ ${name}.typed) → ${input} ∈ ${name}.typed`);
-    script.push(`    intros ${parameters.length === 1 ? renamed[0] : input} inputMember below`);
-    if (parameters.length === 1) {
-      script.push(`    have ${renamed[0]}Typed : ${groups.binders[0]!.type}(${renamed[0]}) by typecheck`);
-      script.push(`    have point : ${renamed[0]} ∈ ${domain} := inputMember`);
+    const primedPoint = nest(movingRenamed);
+    script.push(`  have step : ∀ ${input} ∈ ${domain}, (∀ ${other} ∈ ${domain}, ${graphOf}(${other}) ∈ ${graphOf}(${input}) → ${other} ∈ ${typedOf}) → ${input} ∈ ${typedOf}`);
+    script.push(`    intros ${moving.length === 1 ? movingRenamed[0] : input} inputMember below`);
+    if (moving.length === 1) {
+      script.push(`    have ${movingRenamed[0]}Typed : ${movingBinders[0]!.type}(${movingRenamed[0]}) by typecheck`);
+      script.push(`    have point : ${movingRenamed[0]} ∈ ${domain} := inputMember`);
     } else {
-      script.push(`    obtain ⟨_, ${renamed[0]}, ${renamed[0]}Member, ${parameters.length === 2 ? renamed[1] : "restPiece"}, ${parameters.length === 2 ? renamed[1] : "restPiece"}Member, shape⟩ := product.membership.forward with inputMember`);
-      if (parameters.length > 2) {
-        script.push(`    obtain ⟨_, ${renamed[1]}, ${renamed[1]}Member, ${renamed[2]}, ${renamed[2]}Member, restShape⟩ := product.membership.forward with restPieceMember`);
+      script.push(`    obtain ⟨_, ${movingRenamed[0]}, ${movingRenamed[0]}Member, ${moving.length === 2 ? movingRenamed[1] : "restPiece"}, ${moving.length === 2 ? movingRenamed[1] : "restPiece"}Member, shape⟩ := product.membership.forward with inputMember`);
+      if (moving.length > 2) {
+        script.push(`    obtain ⟨_, ${movingRenamed[1]}, ${movingRenamed[1]}Member, ${movingRenamed[2]}, ${movingRenamed[2]}Member, restShape⟩ := product.membership.forward with restPieceMember`);
         script.push(`    rw restShape at shape`);
       }
       script.push(`    rw shape`, `    rw shape at below`);
       script.push(`    have point : ${primedPoint} ∈ ${domain} by exact product.pair with *`);
     }
     script.push(`    simp [${name}.typed, point]`);
-    script.push(`    rw ${name}.measured.equation.direct with point`);
-    if (parameters.length > 1) script.push(`    try simp [fst.pair, snd.pair]`);
+    script.push(`    rw ${name}.measured.equation.direct at ${fixedAt}${primedPoint} with point`);
+    if (moving.length > 1) script.push(`    try simp [fst.pair, snd.pair]`);
     treeScript(primedTree(tree), "    ", true, renamed, rename);
-    script.push(`  have all := measureOrder.induction with ${name}.measure.function, ${name}.measure.ordinal, step`);
-    script.push(`  have point : ${point} ∈ ${domain} by ${member(parameters)}`);
+    script.push(`  have all := measureOrder.induction with (${name}.measure.function${fixedArgs}), (${name}.measure.ordinal${fixedArgs}), step`);
+    script.push(`  have point : ${point} ∈ ${domain} by ${member(moving)}`);
     script.push(`  have typed := all with ${point}, point`);
     script.push(`  simp [${name}.typed] at typed`);
-    script.push(`  have same : ${name}.measured(${point}) = ${name}(${parameters.join(", ")}) by unfold ${name}; rfl`);
+    script.push(`  have same : ${name}.measured(${fixedAt}${point}) = ${name}(${parameters.join(", ")}) by unfold ${name}; rfl`);
     script.push(`  rw same at typed`);
     script.push(`  exact typed.right`);
     const typeName = `${name}.${result === "Nat" ? "natural" : "typed_value"}`;
-    const measuredValue = placement ? `(${name}.measured(${input}):${placement})` : `${name}.measured(${input})`;
-    emit(`def ${name}.typed : Set := { ${input} ∈ ${domain} | ${result}(${name}.measured(${input}))${ensuresBase ? ` ∧ ${ensuresWith(inputPieces, measuredValue)}` : ""} }`);
+    const measuredValue = placement ? `(${name}.measured(${fixedAt}${input}):${placement})` : `${name}.measured(${fixedAt}${input})`;
+    emit(`def ${name}.typed ${fixedBinders}: Set := { ${input} ∈ ${domain} | ${result}(${name}.measured(${fixedAt}${input}))${ensuresBase ? ` ∧ ${ensuresWith(spread(inputPieces), measuredValue)}` : ""} }`);
     if (ensuresBase) {
       emit(`theorem ${name}.invariant ${binderText}\n  shows ${result}(${name}(${parameters.join(", ")})) ∧ ${ensuresWith(parameters, placedValue(parameters))}\nproof\n${script.join("\n")}`);
       emit(`instance ${typeName} ${binderText}\n  shows ${result}(${name}(${parameters.join(", ")}))\nproof\n  have both := ${name}.invariant at ${parameters.join(", ")}\n  exact both.left`);
@@ -2346,12 +2371,12 @@ proof
 
   // The equation as written, from the step of the recursion.
   script.length = 0;
-  script.push(`  have point : ${point} ∈ ${domain} by ${member(parameters)}`);
-  script.push(`  have value : ${name}(${parameters.join(", ")}) = ${name}.measured(${point}) by unfold ${name}; rfl`);
+  script.push(`  have point : ${point} ∈ ${domain} by ${member(moving)}`);
+  script.push(`  have value : ${name}(${parameters.join(", ")}) = ${name}.measured(${fixedAt}${point}) by unfold ${name}; rfl`);
   script.push(`  rw value`);
-  script.push(`  rw ${name}.measured.equation.direct with point`);
-  if (parameters.length > 1) script.push(`  try simp [fst.pair, snd.pair]`);
-  treeScript(tree, "  ", false, parameters, new Map(parameters.map(item => [item, item])));
+  script.push(`  rw ${name}.measured.equation.direct at ${fixedAt}${point} with point`);
+  if (moving.length > 1) script.push(`  try simp [fst.pair, snd.pair]`);
+  treeScript(tree, "  ", false, parameters, new Map(moving.map(item => [item, item])));
   emit(`theorem ${name}.equation ${binderText}\n  shows ${name}(${parameters.join(", ")}) = (${stated})\nproof\n${script.join("\n")}`);
 
   // Generated lines report at the end of the definition; a decrease proof
@@ -2404,7 +2429,7 @@ function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: Surfa
   if (!callsIn(body).length) return undefined;
   let groups: ReturnType<typeof parseBinderGroups>;
   try { groups = parseBinderGroups(head[2]!, header.number); } catch { return undefined; }
-  if (!groups.binders.length || groups.binders.some(item => !MEASURED_CARRIERS[item.type])) return undefined;
+  if (!groups.binders.length) return undefined;
   const parameters = groups.binders.map(item => item.name);
   const calls: { readonly args: string[]; readonly conditions: string[] }[] = [];
   // A call inside another call's arguments stands there as an arbitrary
@@ -2431,6 +2456,10 @@ function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: Surfa
   };
   collect(measuredTree(body, header.number), []);
   if (calls.some(call => call.args.length !== parameters.length)) return undefined;
+  // A parameter every call passes along unchanged may have any type; the
+  // others range over the carriers of theirs.
+  const fixed = new Set(parameters.filter((item, index) => calls.every(call => call.args[index]!.trim() === item)));
+  if (groups.binders.some(item => !fixed.has(item.name) && !MEASURED_CARRIERS[item.type])) return undefined;
   const natPredicate = resolveOptional("Nat", scope, candidate => kernel.predicates.get(candidate) === 1);
   if (!natPredicate) return undefined;
   const typings = [

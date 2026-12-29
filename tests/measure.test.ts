@@ -171,3 +171,54 @@ proof
 `);
   assert.equal(result.ok, true, messages(result));
 });
+
+test("a measure may be any ordinal, its decreases proved as memberships", () => {
+  const result = check(`
+def drain (m n : Nat) : Nat :=
+  if n = 0 then (if m = 0 then 0 else drain(m - 1, m * m)) else drain(m, n - 1)
+measure ordinalAdd(ordinalMul(ω, m), n)
+proof
+. have order : m - 1 < m ∨ (m - 1 = m ∧ m * m < n) by omega
+  have smaller := lexMeasure.less with order
+  unfold lexMeasure at smaller
+  exact smaller
+. have order : m < m ∨ (m = m ∧ n - 1 < n) by omega
+  have smaller := lexMeasure.less with order
+  unfold lexMeasure at smaller
+  exact smaller
+`);
+  assert.equal(result.ok, true, messages(result));
+});
+
+test("parameters that change range over ℤ or ℝ, and a parameter passed along unchanged may have any type", () => {
+  const result = check(`
+def climb (z : Integer) (n : Nat) : Integer :=
+  if n = 0 then z else climb(z + 1, n - 1)
+
+def tower (A : Set) (n : Nat) : Set :=
+  if n = 0 then A else 𝒫(tower(A, n - 1))
+
+def times (k : Nat) (n : Nat) : Nat :=
+  if n = 0 then 0 else k + times(k, n - 1)
+
+theorem tower.zero (A : Set)
+  shows tower(A, 0) = A
+proof
+  unfold tower
+  simp
+
+theorem climb.typed (z : Integer) (n : Nat)
+  shows Integer(climb(z, n))
+proof
+  typecheck
+`);
+  assert.equal(result.ok, true, messages(result));
+});
+
+test("a parameter that changes must range over a set", () => {
+  assert.throws(() => check(`
+def wander (x : Set) (n : Nat) : Set :=
+  if n = 0 then x else wander(𝒫(x), n - 1)
+measure n by omega
+`), /x changes from call to call, so it ranges over a set/);
+});
