@@ -233,3 +233,56 @@ def climb (z : Integer) (n : Nat) : Integer :=
 `);
   assert.equal(result.ok, true, messages(result));
 });
+
+test("merge sort: merge by the sum of the lengths, and msort by the length, splitting the list in half", () => {
+  const result = check(`import Grace.Cumulus.List.Lists
+import Grace.Cumulus.List.TakeDrop
+import Grace.Cumulus.Nat.Division
+
+def merge (xs ys : List(ℕ)) : List(ℕ) :=
+  if xs = [] then ys
+  else if ys = [] then xs
+  else if listHeadOr(0, xs) ≤ listHeadOr(0, ys) then listHeadOr(0, xs) :: merge(listTail(xs), ys)
+  else listHeadOr(0, ys) :: merge(xs, listTail(ys))
+measure length(xs) + length(ys)
+proof
+. have shorter := listTail.length at ℕ, xs with h1
+  omega
+. have shorter := listTail.length at ℕ, ys with h2
+  omega
+
+def msort (xs : List(ℕ)) : List(ℕ) :=
+  if length(xs) < 2 then xs
+  else merge(msort(listTake(quotientNat(length(xs), 2), xs)), msort(listDrop(quotientNat(length(xs), 2), xs)))
+measure length(xs)
+proof
+. have bound : quotientNat(length(xs), 2) ≤ length(xs)
+    have half := quotientNat.equation at 2, length(xs)
+    omega
+  have taken := listTake.length at ℕ, xs, quotientNat(length(xs), 2) with bound
+  rw taken
+  have half := quotientNat.equation at 2, length(xs)
+  omega
+. have bound : quotientNat(length(xs), 2) ≤ length(xs)
+    have half := quotientNat.equation at 2, length(xs)
+    omega
+  have positive : 1 ≤ quotientNat(length(xs), 2)
+    have half := quotientNat.equation at 2, length(xs)
+    omega
+  have dropped := listDrop.length at ℕ, xs, quotientNat(length(xs), 2) with bound
+  omega
+
+theorem msort.typed (xs : List(ℕ))
+  shows List(ℕ, msort(xs))
+proof
+  typecheck
+
+theorem merge.nil_left (ys : List(ℕ))
+  shows merge([], ys) = ys
+proof
+  have empty : List(ℕ, []) by typecheck
+  unfold merge
+  simp
+`);
+  assert.equal(result.ok, true, messages(result));
+});

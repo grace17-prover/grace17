@@ -451,8 +451,9 @@ checkers replay it from the axioms.
 ### Parameters
 
 A parameter that changes from call to call ranges over a set: its type is
-`Nat`, `Integer`, or `Real`, ranging over ℕ, ℤ, or ℝ. The recursion runs on
-the tuple of these. A parameter that every call passes along unchanged may
+`Nat`, `Integer`, `Real`, or `List(A)`, ranging over ℕ, ℤ, ℝ, or `lists(A)`,
+the set of all lists with entries in A. The recursion runs on the tuple of
+these. A parameter that every call passes along unchanged may
 have any type at all; it is a parameter of the whole construction. So the
 n-th powerset of an arbitrary set is
 
@@ -461,9 +462,57 @@ def tower (A : Set) (n : Nat) : Set :=
   if n = 0 then A else 𝒫(tower(A, n - 1))
 ```
 
+Merge sort recurses on lists. Merging decreases the sum of the two lengths,
+and sorting the length, since both halves of a list of length at least 2 are
+shorter:
+
+```g17 fragment
+import Grace.Cumulus.List.Lists
+import Grace.Cumulus.List.TakeDrop
+import Grace.Cumulus.Nat.Division
+
+def merge (xs ys : List(ℕ)) : List(ℕ) :=
+  if xs = [] then ys
+  else if ys = [] then xs
+  else if listHeadOr(0, xs) ≤ listHeadOr(0, ys) then listHeadOr(0, xs) :: merge(listTail(xs), ys)
+  else listHeadOr(0, ys) :: merge(xs, listTail(ys))
+measure length(xs) + length(ys)
+proof
+. have shorter := listTail.length at ℕ, xs with h1
+  omega
+. have shorter := listTail.length at ℕ, ys with h2
+  omega
+
+def msort (xs : List(ℕ)) : List(ℕ) :=
+  if length(xs) < 2 then xs
+  else merge(msort(listTake(quotientNat(length(xs), 2), xs)),
+             msort(listDrop(quotientNat(length(xs), 2), xs)))
+measure length(xs)
+proof
+. have bound : quotientNat(length(xs), 2) ≤ length(xs)
+    have half := quotientNat.equation at 2, length(xs)
+    omega
+  have taken := listTake.length at ℕ, xs, quotientNat(length(xs), 2) with bound
+  rw taken
+  have half := quotientNat.equation at 2, length(xs)
+  omega
+. have bound : quotientNat(length(xs), 2) ≤ length(xs)
+    have half := quotientNat.equation at 2, length(xs)
+    omega
+  have positive : 1 ≤ quotientNat(length(xs), 2)
+    have half := quotientNat.equation at 2, length(xs)
+    omega
+  have dropped := listDrop.length at ℕ, xs, quotientNat(length(xs), 2) with bound
+  omega
+```
+
+The decreases name the branch conditions `h1`, `h2`, … in order, as the
+bullets above use them. `typecheck` then knows `List(ℕ, msort(xs))`. The set
+`lists(A)` is itself built by this recursion: `listsUpTo(A, n)`, the lists of
+length at most n, recurses on n with A fixed, and `lists(A)` is their union.
+
 The body's `if`s stand at the top of it or in its branches, and a recursive
-call may not appear in a condition. Lists as a changing parameter need the
-set of all lists over A, which the library does not have yet.
+call may not appear in a condition.
 
 ### Underneath
 

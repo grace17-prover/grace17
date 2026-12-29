@@ -1,0 +1,146 @@
+-- The set of all lists with entries in A, built as the lists of length at
+-- most n for each n, so a definition by a measure can recurse on a list
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.List.Lists
+import Basic
+import Set.Ordinal.Recursion
+
+-- Each list of S with each entry of A prepended.
+def consImages (A S : Set) : Set := { consImage(a, S) | a ∈ A }
+
+def consAll (A S : Set) : Set := ⋃ consImages(A, S)
+
+theorem consAll.membership (A S z : Set)
+  shows z ∈ consAll(A, S) ↔ ∃ a ∈ A, ∃ ys ∈ S, z = a :: ys
+proof
+  constructor
+  . intro member
+    unfold consAll at member
+    obtain ⟨image, inImages, inImage⟩ := union.membership.forward with member
+    simp [consImages] at inImages
+    obtain ⟨a, ha, same⟩ := inImages
+    rw ← same at inImage
+    obtain ⟨ys, hys, shape⟩ := consImage.membership.forward with inImage
+    symm at shape
+    exact ⟨a, ha, ys, hys, shape⟩
+  . intro found
+    obtain ⟨a, ha, ys, hys, shape⟩ := found
+    have inImage : z ∈ consImage(a, S)
+      apply consImage.membership.backward
+      symm at shape
+      exact ⟨ys, hys, shape⟩
+    unfold consAll
+    apply union.membership.backward
+    have listed : consImage(a, S) ∈ consImages(A, S)
+      simp [consImages]
+      exact ⟨a, ha, rfl⟩
+    exact ⟨consImage(a, S), listed, inImage⟩
+
+-- The lists of length at most n: by recursion on n, with A fixed.
+def listsUpTo (A : Set) (n : Nat) : Set :=
+  if n = 0 then {List.nil} else listsUpTo(A, n - 1) ∪ consAll(A, listsUpTo(A, n - 1))
+
+theorem listsUpTo.list (A : Set) (n : Nat)
+  shows ∀ xs ∈ listsUpTo(A, n), List(A, xs)
+proof
+  induction n
+  | zero =>
+    intros xs hx
+    rw listsUpTo at hx
+    simp at hx
+    rw hx
+    typecheck
+  | succ(k) using ih =>
+    intros xs hx
+    rw listsUpTo at hx
+    have previous : succ(k) - 1 = k by omega
+    have nonzero : ¬(succ(k) = 0) by omega
+    simp [previous, nonzero] at hx
+    cases hx with earlier | longer
+    . exact ih with xs, earlier
+    . obtain ⟨a, ha, ys, hys, shape⟩ := consAll.membership.forward with longer
+      have tail := ih with ys, hys
+      rw shape
+      typecheck
+
+theorem listsUpTo.contains (A : Set) (xs : List(A))
+  shows ∃ n, Nat(n) ∧ xs ∈ listsUpTo(A, n)
+proof
+  induction xs
+  | List.nil =>
+    have empty : [] ∈ listsUpTo(A, 0)
+      rw listsUpTo
+      simp
+    refine ⟨0, _, empty⟩
+  | List.cons(a, rest) using ih =>
+    obtain ⟨n, nNat, hn⟩ := ih
+    have longer : a :: rest ∈ listsUpTo(A, succ(n))
+      rw listsUpTo
+      have previous : succ(n) - 1 = n by omega
+      have nonzero : ¬(succ(n) = 0) by omega
+      simp [previous, nonzero]
+      right
+      apply consAll.membership.backward
+      exact ⟨a, assumption, rest, hn, rfl⟩
+    refine ⟨succ(n), _, longer⟩
+
+-- Every list with entries in A, and nothing else.
+def listStages (A : Set) : Set := { listsUpTo(A, n) | n ∈ ℕ }
+
+def lists (A : Set) : Set := ⋃ listStages(A)
+
+theorem lists.membership (A xs : Set)
+  shows xs ∈ lists(A) ↔ List(A, xs)
+proof
+  constructor
+  . intro member
+    unfold lists at member
+    obtain ⟨stage, inStages, inStage⟩ := union.membership.forward with member
+    simp [listStages] at inStages
+    obtain ⟨n, hn, same⟩ := inStages
+    rw ← same at inStage
+    have nNat := nat.omega.backward with hn
+    exact listsUpTo.list at A, n with inStage
+  . intro list
+    obtain ⟨n, nNat, hn⟩ := listsUpTo.contains at A, xs with list
+    unfold lists
+    apply union.membership.backward
+    have nMember := nat.omega.forward with nNat
+    have staged : listsUpTo(A, n) ∈ listStages(A) by simp [listStages, nMember]
+    exact ⟨listsUpTo(A, n), staged, hn⟩
+
+-- typecheck moves between a list and its membership in lists(A), as it
+-- does between Nat(n) and n ∈ ℕ.
+instance lists.member (A : Set) (xs : List(A))
+  shows xs ∈ lists(A)
+proof
+  exact lists.membership.backward with *
+
+instance lists.list (A xs : Set)
+  requires member : xs ∈ lists(A)
+  shows List(A, xs)
+proof
+  exact lists.membership.forward with member
+
+-- A set read as a list over A: itself when it is one, and [] otherwise.
+-- A definition by a measure reads a list parameter through it, so a list
+-- function applied to the parameter finds the element set A.
+def listIn {A : Set} (t : Set) : List(A) := if t ∈ lists(A) then t else []
+proof
+  unfold listIn
+  split
+  . typecheck
+  . typecheck
+
+theorem listIn.list_self (A : Set) (xs : List(A))
+  shows listIn{A}(xs) = xs
+proof
+  unfold listIn
+  have member := lists.member at A, xs
+  simp [member]
+
+register simp listIn.list_self
