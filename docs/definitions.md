@@ -51,6 +51,7 @@ proper classes above honest.
 | A selected witness | `defchoose` | A proof of bounded existence; selection retains the hypotheses |
 | Finite constructor data | `datatype` | Validated set encodings and inductive-definition laws |
 | Executable structural recursion | Equation-style `def`, or legacy `define` | Checked clauses, coverage, and structural decrease |
+| Well-founded recursion | `def`, with `measure μ by tactic` after the body when it is not inferred | A proved decrease of an ordinal-valued measure at every recursive call |
 | Recursion along ordinals | `noncomputable transfinite def` | Checked zero, successor, and limit schema |
 | Recursion along membership | `noncomputable foundation def` | Foundation and a member-history graph |
 | Recursion along a certified set relation | `noncomputable well-founded def` | A checked `wellFoundedOn` certificate and predecessor history |
@@ -320,6 +321,200 @@ trusted: the set is a separation, its laws are theorems, and `split` and
 replay all of it from the axioms. A recursive call in a condition is held to
 the same rules as any other: it must be on a structurally smaller argument,
 and it may not depend on a variable the condition binds.
+
+## Well-founded recursion
+
+Structural recursion covers the definitions whose calls peel a constructor.
+Many do not: Euclid's algorithm calls itself on `a % b`, which is no
+constructor of anything. For these Grace17 has well-founded recursion, with
+termination proved by a decreasing ordinal-valued measure: after the body, I
+say what gets smaller at every recursive call, the way a mathematician says
+why a definition makes sense.
+
+```g17 fragment
+import Grace.Cumulus.Set.Ordinal.Recursion
+
+def gcd (a b : Nat) : Nat :=
+  if b = 0 then a else gcd(b, a % b)
+measure b by omega
+```
+
+`measure b` names the measure and `by omega` proves that it decreases at
+every recursive call. Each call is proved under the conditions of the
+branches above it, so the obligation here is `¬(b = 0) ⊢ a % b < b`.
+When the calls need different arguments, I write `measure μ` and then a
+`proof` with one bullet per recursive call, in the order the calls appear,
+an outer call before the calls inside its arguments:
+
+```g17 fragment
+def countdown (m n : Nat) : Nat :=
+  if n = 0 then (if m = 0 then 0 else countdown(m - 1, 5)) else countdown(m, n - 1)
+measure 6 * m + n
+proof
+. omega
+. omega
+```
+
+A measure is any ordinal-valued term. Most are natural numbers. A pair
+`(m, n)` of naturals is the ordinal ω·m + n, smaller when `m` gets smaller,
+whatever happens to `n`, or when `m` stays and `n` gets smaller, and its
+decrease is stated as `m' < m ∨ (m' = m ∧ n' < n)`, which `omega` decides.
+Any other ordinal can be written out, `measure ordinalAdd(ordinalMul(ω, m),
+n)`, and its decreases are then memberships, the order of the ordinals.
+
+Often I need not write the measure at all. Without one, Grace17 tries each
+natural parameter and then each pair of them, and takes the first whose
+decrease `omega` proves at every call. Ackermann's function checks as
+written, with a call inside a call:
+
+```g17 fragment
+def ack (m n : Nat) : Nat :=
+  if m = 0 then n + 1
+  else if n = 0 then ack(m - 1, 1)
+  else ack(m - 1, ack(m, n - 1))
+```
+
+The measure found is `(m, n)`. A definition for which nothing decreases,
+such as `loop(n) := if n = 0 then 0 else loop(n + 1)`, is refused, and a
+decrease that fails is reported with the call and its conditions:
+
+```text
+the recursive call gcd(b, a % b), where ¬(b = 0), must have a smaller
+measure than gcd(a, b): omega could not prove b < a
+```
+
+What comes out is the function as written: the theorem `gcd.equation`
+states `gcd(a, b) = if b = 0 then a else gcd(b, a % b)`, `unfold gcd` and
+`rw gcd` open that equation once at each call, and the declared result type
+is proved, so `typecheck` knows `Nat(gcd(a, b))`. Each decrease is a
+theorem of its own, `gcd.decreasing_1`.
+
+### What the results ensure
+
+Sometimes a call decreases only because of what an inner call returns.
+McCarthy's 91 function is the classic case:
+
+```g17 fragment
+def f91 (n : Nat) : Nat :=
+  if 100 < n then n - 10 else f91(f91(n + 11))
+measure 101 - n
+ensures n < f91(n) + 11
+```
+
+The outer call is on `f91(n + 11)`, and `101 - f91(n + 11) < 101 - n`
+holds only because `f91(n + 11)` is larger than `n`. That is a fact about
+the function being defined. `ensures P` states it of every result; it is
+proved, and each decrease may assume it of the values of the calls inside
+its arguments. It stays afterwards as the theorem `f91.ensures`.
+
+Using the function's own values to justify its definition looks circular,
+and I want to be precise about why it is not. The function is constructed
+first, and nothing about it is assumed:
+
+1. **The construction assumes nothing.** `f91` is defined by the kernel's
+   well-founded recursion along the order of smaller measure. That order
+   is well-founded because the measure's values are ordinals, which is
+   proved once, as `measureOrder.wellFounded`. The recursion's step never
+   mentions `f91`: each recursive call reads `history`, the graph of the
+   function's values at the points of strictly smaller measure, which the
+   kernel's recursion theorem supplies. Reading `history` at any point is
+   some set, so the step is a total operation, and the function exists and
+   is unique whether or not any decrease holds and whether or not `P` is
+   true. No decrease and no `ensures` is an axiom or a premise of the
+   definition.
+2. **The invariant is proved by induction along the measure.** The theorem
+   `f91.invariant` states that every result has the declared type and
+   satisfies `P`. It is proved by `measureOrder.induction`: at a point x I
+   may assume the invariant at every point of smaller measure. The step at
+   x reads `history` at its calls, the innermost first. The inner call's
+   point is shown smaller by its decrease theorem, so there `history`
+   agrees with the function, and the induction hypothesis gives its value's
+   type and `P`. Only then is the outer call's decrease used, and the `P` it
+   assumes of the inner value is the one just obtained from the induction
+   hypothesis. Its point is smaller too, so the hypothesis covers it as
+   well. What remains is the branch's own obligation, to show the invariant
+   at x, which I prove with `by tactic` or `omega` by default.
+3. **The equation is proved last.** With the invariant proved everywhere,
+   the equation `f91(n) = if 100 < n then n - 10 else f91(f91(n + 11))`
+   follows: each `history` lookup is at a smaller point and so equals the
+   function there.
+
+So `P` is assumed only of values at smaller points, where the induction
+hypothesis already establishes it, and `P` itself is proved. An `ensures`
+that is false makes the proof of the invariant fail and the definition is
+refused, with nothing admitted. Isabelle's function package treats nested
+recursion in the same spirit, with a property of the function's values,
+proved by induction over its domain, justifying the outer calls. Here the
+argument is carried out by the kernel, event by event, so the independent
+checkers replay it from the axioms.
+
+### Parameters
+
+A parameter that changes from call to call ranges over a set: its type is
+`Nat`, `Integer`, `Real`, or `List(A)`, ranging over ℕ, ℤ, ℝ, or `lists(A)`,
+the set of all lists with entries in A. The recursion runs on the tuple of
+these. A parameter that every call passes along unchanged may
+have any type at all; it is a parameter of the whole construction. So the
+n-th powerset of an arbitrary set is
+
+```g17 fragment
+def tower (A : Set) (n : Nat) : Set :=
+  if n = 0 then A else 𝒫(tower(A, n - 1))
+```
+
+Merge sort recurses on lists, and reads as it does on paper:
+
+```g17 fragment
+import Grace.Cumulus.List.Halves
+
+def merge (xs ys : List(ℕ)) : List(ℕ)
+  | [], ys => ys
+  | x :: xt, [] => x :: xt
+  | x :: xt, y :: yt => if x ≤ y then x :: merge(xt, y :: yt) else y :: merge(x :: xt, yt)
+
+def msort (xs : List(ℕ)) : List(ℕ) :=
+  if length(xs) < 2 then xs
+  else merge(msort(listTake(length(xs) / 2, xs)), msort(listDrop(length(xs) / 2, xs)))
+```
+
+Neither needs a measure or a proof. For `merge` Grace17 finds
+`length(xs) + length(ys)`, and for `msort` it finds `length(xs)`; each
+decrease is proved by `omega`, after `simp` with the length of a cons and
+the laws `listTake.half_shorter` and `listDrop.half_shorter`, which say
+that both halves of a list of length at least 2 are shorter. `typecheck`
+knows `List(ℕ, msort(xs))`, and `n / d` is the quotient of naturals,
+rounded down.
+
+A definition by clauses gives a pattern for each parameter: a variable or
+`_`, `[]` or `x :: xs` for a list, `0` or `succ(k)` or `k + 1` for a
+natural. The first clause that matches applies, and the clauses must cover
+every case: a missing one is reported, `the clauses do not cover the case
+xs = _ :: _, ys = []`. Each clause becomes an equation, `merge.equation_3`
+states `merge(x :: xt, y :: yt) = if x ≤ y then …`, and `simp [merge]`,
+`rw merge`, and `unfold merge` use them. A decrease is stated over the
+clause's own variables, `length(xt) + length(y :: yt) < length(x :: xt) +
+length(y :: yt)`, and when it needs a proof the `proof` bullets name the
+conditions of the clause's `if`s `h1`, `h2`, …. Underneath, the clauses are
+compiled to tests of `xs = []` and destructors, which the equations and
+decreases never show. A definition by clauses whose recursion is
+structural, on the tail of a pattern at every call, is still the
+equation-style definition described above.
+
+The set `lists(A)` that a list parameter ranges over is itself built by
+this recursion: `listsUpTo(A, n)`, the lists of length at most n, recurses
+on n with A fixed, and `lists(A)` is their union.
+
+The body's `if`s stand at the top of it or in its branches, and a recursive
+call may not appear in a condition.
+
+### Underneath
+
+The construction is the explicit form described next: a
+`noncomputable well-founded def` over the tuple of changing parameters,
+ordered by the order of smaller measure, `measureOrder`, and certified by
+`measureOrder.wellFounded`. Every piece, from that order to the equation
+and the result type, is a definition or a theorem the kernel checks, and
+the independent checkers replay them from the axioms.
 
 ## Noncomputable recursion
 

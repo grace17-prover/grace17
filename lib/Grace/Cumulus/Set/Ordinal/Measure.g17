@@ -1,0 +1,112 @@
+-- Ordering a set by an ordinal measure, and the well-foundedness that lets
+-- a function recurse on any argument of smaller measure
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Set.Ordinal.Measure
+import Basic
+import Set.FunctionalGraph
+import List.IfThenElse
+
+-- A measure on A is a graph ρ with an ordinal value at each point of A.
+-- x comes before y when its measure is smaller, ρ(x) ∈ ρ(y). A definition
+-- that ends with `measure μ` recurses along this
+-- order, with ρ the graph of μ.
+def measureOrder (A ρ : Set) : Set := { p ∈ A × A | ∃ x ∈ A, ∃ y ∈ A, ρ(x) ∈ ρ(y) ∧ p = (x, y) }
+
+theorem measureOrder.relates (A ρ x y : Set)
+  requires hx : x ∈ A
+  requires hy : y ∈ A
+  shows relates(measureOrder(A, ρ), x, y) ↔ ρ(x) ∈ ρ(y)
+proof
+  unfold relates
+  constructor
+  . intro inOrder
+    simp [measureOrder] at inOrder
+    obtain ⟨_, x', hx', y', hy', smaller, same⟩ := inOrder
+    obtain ⟨xs, ys⟩ := orderedPair.injective with same
+    rw [xs, ys]
+    exact smaller
+  . intro smaller
+    simp [measureOrder]
+    refine ⟨(product.pair with hx, hy), x, hx, y, hy, smaller, rfl⟩
+
+-- The measures of a set of points, as a set: the values of ρ on s.
+def measureOrder.values (ρ B s : Set) : Set := { β ∈ B | ∃ x ∈ s, β = ρ(x) }
+
+theorem measureOrder.wellFounded (A B ρ : Set)
+  requires function : ρ : A → B
+  requires ordinal : ∀ x ∈ A, ρ(x) ∈ Ordinal
+  shows wellFoundedOn(measureOrder(A, ρ), A)
+proof
+  unfold wellFoundedOn
+  intros s hs
+  obtain ⟨inside, nonempty⟩ := hs
+  -- The least measure among the points of s, and a point that has it.
+  have values : ∀ β ∈ measureOrder.values(ρ, B, s), β ∈ Ordinal
+    intros β hβ
+    simp [measureOrder.values] at hβ
+    obtain ⟨_, x, hxs, same⟩ := hβ
+    rw same
+    exact ordinal with (inside with hxs)
+  have occupied : measureOrder.values(ρ, B, s) ≠ ∅
+    intro none
+    obtain ⟨x, hxs⟩ := Nonempty.of_ne_empty with nonempty
+    have inRange := FunctionBetween.apply_closed with function, (inside with hxs)
+    have member : ρ(x) ∈ measureOrder.values(ρ, B, s) by simp [measureOrder.values, inRange, hxs]
+    rw none at member
+    simp at member
+  obtain ⟨least, leastIn, lowest⟩ := Ordinal.least with values, occupied
+  simp [measureOrder.values] at leastIn
+  obtain ⟨_, m, hm, isLeast⟩ := leastIn
+  refine ⟨m, hm, _⟩
+  intros y hy before
+  have order := measureOrder.relates at A, ρ, y, m with (inside with hy), (inside with hm)
+  have smaller := order.forward with before
+  have inRange := FunctionBetween.apply_closed with function, (inside with hy)
+  have member : ρ(y) ∈ measureOrder.values(ρ, B, s)
+    simp [measureOrder.values, inRange]
+    exact ⟨y, hy, rfl⟩
+  have below := lowest with ρ(y), member
+  rw ← isLeast at smaller
+  have loop := below with smaller
+  exact membership.irreflexive with loop
+
+-- The points of A that S misses.
+def measureOrder.outside (A S : Set) : Set := { z ∈ A | z ∉ S }
+
+-- Induction along a measure: a set S that contains each point of A whose
+-- points of smaller measure it contains holds all of A.
+theorem measureOrder.induction (A B ρ S : Set)
+  requires function : ρ : A → B
+  requires ordinal : ∀ x ∈ A, ρ(x) ∈ Ordinal
+  requires step : ∀ x ∈ A, (∀ y ∈ A, ρ(y) ∈ ρ(x) → y ∈ S) → x ∈ S
+  shows ∀ x ∈ A, x ∈ S
+proof
+  intros x hx
+  by_contra outside
+  have founded := measureOrder.wellFounded with function, ordinal
+  unfold wellFoundedOn at founded
+  have inside : subset(measureOrder.outside(A, S), A)
+    unfold subset
+    intros z hz
+    simp [measureOrder.outside] at hz
+    exact hz.left
+  have occupied : measureOrder.outside(A, S) ≠ ∅
+    intro none
+    have member : x ∈ measureOrder.outside(A, S) by simp [measureOrder.outside, hx, outside]
+    rw none at member
+    simp at member
+  obtain ⟨m, hm, least⟩ := founded with measureOrder.outside(A, S), ⟨inside, occupied⟩
+  simp [measureOrder.outside] at hm
+  obtain ⟨hmA, hmS⟩ := hm
+  have below : ∀ y ∈ A, ρ(y) ∈ ρ(m) → y ∈ S
+    intros y hy smaller
+    by_contra missing
+    have order := measureOrder.relates at A, ρ, y, m with hy, hmA
+    have related := order.backward with smaller
+    have member : y ∈ measureOrder.outside(A, S) by simp [measureOrder.outside, hy, missing]
+    exact least with y, member, related
+  exact hmS with (step with m, hmA, below)

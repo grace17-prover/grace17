@@ -262,7 +262,14 @@ export function isBindingPredicate(kernel: Kernel, predicate: string, visibility
  */
 export function tauRelievable(kernel: Kernel, formula: Formula, visibility?: ScopeVisibility): boolean {
   return formula.tag === "pred" && formula.args.length >= 1 &&
-    (formula.args.length === 1 || formula.pred === "in" || isBindingPredicate(kernel, formula.pred, visibility));
+    (formula.args.length === 1 || formula.pred === "in" || isBindingPredicate(kernel, formula.pred, visibility) ||
+      datatypePredicate(kernel, formula.pred));
+}
+
+/** A datatype's typing predicate, List(A, xs): a premise of it is a typing, which typecheck proves. */
+function datatypePredicate(kernel: Kernel, name: string): boolean {
+  for (const data of kernel.datatypes.values()) if ((data as { readonly predicate?: string }).predicate === name) return true;
+  return false;
 }
 
 export interface GuardFact { readonly formula: Formula; readonly proof: Proof }

@@ -181,7 +181,7 @@ export interface SurfaceNotationRecord {
  * the registration changes no statement and no proof.
  */
 export interface SurfaceRegistrationRecord {
-  readonly form: "kinds" | "application" | "facts" | "simp" | "unfold" | "ring" | "largecardinal";
+  readonly form: "kinds" | "application" | "facts" | "simp" | "unfold" | "equation" | "ring" | "largecardinal";
   /** `largecardinal`: what the hypothesis says, in words. */
   readonly label?: string;
   /**
@@ -1009,7 +1009,7 @@ function surfaceIndexContentsMalformed(value: Record<string, unknown>): boolean 
           typeof item.hypothesis.predicate !== "string" || !Number.isSafeInteger(item.hypothesis.arity) ||
           !Array.isArray(item.hypothesis.names) || !Array.isArray(item.hypothesis.carriers)))) ||
       (value.registrations !== undefined && (!Array.isArray(value.registrations) ||
-        value.registrations.some(item => !surfaceIndexRecord(item) || !["kinds", "application", "facts", "simp", "unfold", "ring", "largecardinal"].includes(item.form as string) ||
+        value.registrations.some(item => !surfaceIndexRecord(item) || !["kinds", "application", "facts", "simp", "unfold", "equation", "ring", "largecardinal"].includes(item.form as string) ||
           (item.label !== undefined && typeof item.label !== "string") ||
           typeof item.predicate !== "string" || !Number.isSafeInteger(item.arity) ||
           (item.kinds !== undefined && (!Array.isArray(item.kinds) || item.kinds.some(kind =>
@@ -1070,6 +1070,10 @@ function surfaceIndexFreeze<T>(value: T, seen = new WeakSet<object>()): T {
 }
 
 interface SourceLine {
+  /** A line a definition by a measure generated: the last source line of that definition. */
+  readonly origin?: number;
+  /** What a generated theorem stands for, which a failure of its proof is reported with. */
+  readonly failureContext?: string;
   readonly parsedFormula?: Formula;
   /** A generated theorem header's binders, resolved already. */
   readonly parsedBinders?: readonly Binder[];
@@ -1543,6 +1547,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       block = [{ ...line, text: `${theoremHeader[1]} ${theoremHeader[2]} ${binders}` }, ...sectionHypotheses(), ...block.slice(1)];
     }
     const definitionStart = definitions.length, theoremStart = theorems.length;
+    let inferredMeasure: string | undefined;
     if (line.text.startsWith("noncomputable transfinite def ")) definitions.push(elaborateTransfiniteDefinition(kernel, block, scope()));
     else if (line.text.startsWith("noncomputable foundation def ")) definitions.push(elaborateMembershipRecursiveDefinition(kernel, block, scope()));
     else if (line.text.startsWith("noncomputable well-founded def ")) definitions.push(elaborateWellFoundedSetDefinition(kernel, block, scope()));
@@ -1583,6 +1588,21 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
           chosen.definitions.find(name => !name.endsWith(".candidates")) ?? chosen.definitions[0]!,
           chosen.theorems.filter(name => name.endsWith(".exists") || name.endsWith(".unique")), sectionHypotheses(), line.number));
       }
+    }
+    else if (line.text.startsWith("def ") && (measuredClauseIndex(block) > 0 ||
+        block.every(item => item.text !== "proof") && (inferredMeasure = inferMeasure(kernel, block, scope())) !== undefined)) {
+      // A definition by a measure stands for the declarations that build it.
+      // Without a measure line, the one inferMeasure finds is written in.
+      const inferred = measuredClauseIndex(block) > 0 ? undefined : inferredMeasure;
+      const last = block.findLast(item => item.text)!;
+      const measured = inferred ? [...block, { ...last, text: `measure ${inferred}`, indent: 0 }] : block;
+      const expandedMeasured = expandMeasuredDefinition(kernel, measured, scope());
+      // GRACE_DEBUG_MEASURED=1 prints the declarations a definition stands for.
+      if ((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GRACE_DEBUG_MEASURED) {
+        console.error(expandedMeasured.map(item => `${item.number}: ${" ".repeat(item.indent)}${item.text}`).join("\n"));
+      }
+      lines.splice(cursor, end - cursor, ...expandedMeasured);
+      continue;
     }
     else if (line.text.startsWith("def ")) {
       const marker = block.findIndex(item => item.text === "proof");
@@ -1630,7 +1650,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       // final (often largest) theorem needlessly re-elaborate.  Narrative
       // comments have nonempty `text`, so proof presentation edits still
       // invalidate the declaration as intended.
-      const cacheLineEnd = block.findLast(item => item.text.length > 0)?.number ?? line.number;
+      const cacheLineEnd = line.origin ?? block.findLast(item => item.text.length > 0)?.number ?? line.number;
       const lineEnd = cacheLineEnd;
       // Chain declaration-sized hashes instead of hashing the entire source
       // prefix for every theorem.  The chain still invalidates every
@@ -1700,6 +1720,9 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
                 ...(carriers.length ? { carriers } : {}),
                 ...(functions.length ? { functions } : {}) };
             }
+          }
+          if (line.failureContext && error instanceof SurfaceError) {
+            error = new SurfaceError(error.line, `${line.failureContext}: ${error.message.replace(/^line \d+: /u, "")}`, error.partialTrace);
           }
           if (options.onTheoremFailure && (error instanceof SurfaceError || error instanceof KernelError)) {
             options.onTheoremFailure({ line: line.number, error });
@@ -1822,6 +1845,1041 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
  * theorem; this declaration feeds its checked proof to the kernel's
  * conservative Replacement-backed recursion schema.
  */
+/** The witnesses a proof opens existentials under, which a new opening around it must not reuse. */
+const proofWitnessCache = new WeakMap<object, ReadonlySet<string>>();
+function proofWitnesses(proof: Proof): ReadonlySet<string> {
+  const cached = proofWitnessCache.get(proof as object);
+  if (cached) return cached;
+  const names = new Set<string>();
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) { node.forEach(visit); return; }
+    const record = node as Record<string, unknown>;
+    if (record.rule === "existsElim" && typeof record.witness === "string") names.add(record.witness);
+    for (const value of Object.values(record)) if (value && typeof value === "object") {
+      const inner = proofWitnessCache.get(value as object);
+      if (inner) inner.forEach(name => names.add(name)); else visit(value);
+    }
+  };
+  visit(proof);
+  proofWitnessCache.set(proof as object, names);
+  return names;
+}
+
+type MeasuredPattern =
+  | { readonly kind: "var"; readonly name: string }
+  | { readonly kind: "nil" }
+  | { readonly kind: "cons"; readonly head: string; readonly tail: string }
+  | { readonly kind: "zero" }
+  | { readonly kind: "succ"; readonly predecessor: string; readonly text: string };
+
+/** One clause pattern: a variable or `_`, `[]`, `x :: xs`, `0`, `succ(k)`, or `k + 1`. */
+function measuredPattern(source: string, line: number): MeasuredPattern {
+  const text = measuredUnwrap(source.trim());
+  const identifier = /^[\p{L}_][\p{L}\p{M}\p{N}_']*$/u;
+  if (text === "[]" || text === "List.nil") return { kind: "nil" };
+  if (text === "0" || text === "zero") return { kind: "zero" };
+  if (identifier.test(text)) return { kind: "var", name: text };
+  const successor = /^succ\(\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\)$/u.exec(text) ?? /^([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\+\s*1$/u.exec(text);
+  if (successor) return { kind: "succ", predecessor: successor[1]!, text };
+  const cons = /^List\.cons\(\s*(\S+?)\s*,\s*(\S+?)\s*\)$/u.exec(text);
+  const split = findTopLevel(text, "::");
+  const [head, tail] = cons ? [cons[1]!, cons[2]!] : split >= 0 ? [text.slice(0, split).trim(), text.slice(split + 2).trim()] : [];
+  if (head !== undefined && tail !== undefined) {
+    if (!identifier.test(head) || !identifier.test(tail)) {
+      throw new SurfaceError(line, `a clause pattern takes a list apart one constructor at a time: write x :: xs with variables, not ${text}`);
+    }
+    return { kind: "cons", head, tail };
+  }
+  throw new SurfaceError(line, `expected a clause pattern: a variable, _, [], x :: xs, 0, or succ(k); got ${text}`);
+}
+
+interface MeasuredLeaf {
+  /** The clause chosen at this leaf. */
+  readonly row: number;
+  /** The constructor of each parameter the path to the leaf tested. */
+  readonly tested: ReadonlyMap<number, "nil" | "cons" | "zero" | "succ">;
+}
+
+interface MeasuredClauses {
+  /** The body as an if … then … else … tree, with destructors for the pattern variables. */
+  readonly body: string;
+  /** Per leaf of the tree, in order: what the user sees of it. */
+  readonly leaves: readonly {
+    readonly binders: string;
+    readonly requires: readonly string[];
+    readonly instances: readonly string[];
+    readonly patterns: readonly string[];
+    readonly rhs: string;
+    /** Each destructured parameter with the term the pattern stands for, in destructors. */
+    readonly shapes: readonly { readonly parameter: string; readonly list?: string; readonly nat?: string }[];
+  }[];
+}
+
+/**
+ * Clauses `| p₁, …, pₙ => rhs`, first match first, as an if … then … else …
+ * tree that tests `p = []` or `p = 0` and reads a pattern's variables through
+ * listHeadOr, listTail, and p - 1; and per leaf, the pattern form that the
+ * clause's equation and its decreases are stated in.
+ */
+function compileMeasuredClauses(
+  binders: readonly Binder[], clauses: readonly SourceLine[], line: number,
+): MeasuredClauses {
+  const parameters = binders.map(item => item.name);
+  const rows = clauses.map(clause => {
+    const text = clause.text.replace(/^\|\s*/u, "");
+    const arrow = findTopLevel(text, "=>") >= 0 ? findTopLevel(text, "=>") : findTopLevel(text, "⇒");
+    if (arrow < 0) throw new SurfaceError(clause.number, "expected `| patterns => value`");
+    const patternText = text.slice(0, arrow);
+    const pieces: string[] = [];
+    let depth = 0, from = 0;
+    for (let index = 0; index < patternText.length; index += 1) {
+      const char = patternText[index]!;
+      if (MEASURED_OPEN.includes(char)) depth += 1;
+      else if (MEASURED_CLOSE.includes(char)) depth -= 1;
+      else if (char === "," && depth === 0) { pieces.push(patternText.slice(from, index)); from = index + 1; }
+    }
+    pieces.push(patternText.slice(from));
+    if (pieces.length !== parameters.length) {
+      throw new SurfaceError(clause.number, `a clause gives a pattern for each of the ${parameters.length} parameters; this one gives ${pieces.length}`);
+    }
+    return { patterns: pieces.map(item => measuredPattern(item, clause.number)), rhs: text.slice(arrow + 2).trim(), line: clause.number };
+  });
+  const listOf = (index: number): boolean => /^List\(/u.test(binders[index]!.type);
+  for (const row of rows) row.patterns.forEach((pattern, index) => {
+    if ((pattern.kind === "nil" || pattern.kind === "cons") && !listOf(index)) {
+      throw new SurfaceError(row.line, `${parameters[index]} is not a list, so it is not matched by [] or ::`);
+    }
+    if ((pattern.kind === "zero" || pattern.kind === "succ") && binders[index]!.type !== "Nat") {
+      throw new SurfaceError(row.line, `${parameters[index]} is not a natural number, so it is not matched by 0 or succ`);
+    }
+  });
+  // The decision tree: test the first column the first remaining clause
+  // takes apart, then continue with the clauses each answer allows.
+  type Tree = { readonly kind: "leaf"; readonly row: number; readonly tested: ReadonlyMap<number, string> } |
+    { readonly kind: "test"; readonly column: number; readonly yes: Tree; readonly no: Tree };
+  const compile = (remaining: readonly number[], tested: ReadonlyMap<number, string>): Tree => {
+    if (!remaining.length) {
+      const where = [...tested].map(([column, shape]) => `${parameters[column]} ${shape === "nil" ? "= []" : shape === "cons" ? "= _ :: _" : shape === "zero" ? "= 0" : "= succ(_)"}`).join(", ");
+      throw new SurfaceError(line, `the clauses do not cover the case ${where || "of every argument"}; add a clause for it`);
+    }
+    const first = rows[remaining[0]!]!;
+    const column = first.patterns.findIndex((pattern, index) => pattern.kind !== "var" && !tested.has(index));
+    if (column < 0) return { kind: "leaf", row: remaining[0]!, tested };
+    const list = listOf(column);
+    const [empty, full] = list ? ["nil", "cons"] : ["zero", "succ"];
+    const keep = (shape: string): number[] => remaining.filter(index => {
+      const pattern = rows[index]!.patterns[column]!;
+      return pattern.kind === "var" || pattern.kind === shape;
+    });
+    const yes = compile(keep(empty!), new Map([...tested, [column, empty!]]));
+    const no = compile(keep(full!), new Map([...tested, [column, full!]]));
+    // A test both of whose answers choose the same clause is not needed.
+    if (yes.kind === "leaf" && no.kind === "leaf" && yes.row === no.row && rows[yes.row]!.patterns[column]!.kind === "var") {
+      return compile([yes.row, ...remaining.filter(index => index !== yes.row)], new Map([...tested, [column, "any"]]));
+    }
+    return { kind: "test", column, yes, no };
+  };
+  const tree = compile(rows.map((_, index) => index), new Map());
+  const used = new Set<number>();
+  const leaves: MeasuredClauses["leaves"][number][] = [];
+  const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const leafText = (row: number, tested: ReadonlyMap<number, string>): string => {
+    used.add(row);
+    const { patterns, rhs } = rows[row]!;
+    let text = rhs;
+    // A pattern written again in the value is the argument itself.
+    patterns.forEach((pattern, index) => {
+      const reconstruction = pattern.kind === "cons" ? `${escape(pattern.head)}\\s*::\\s*${escape(pattern.tail)}`
+        : pattern.kind === "succ" ? escape(pattern.text).replace(/\\ /gu, "\\s*") : undefined;
+      if (reconstruction) text = text.replace(new RegExp(`\\(\\s*${reconstruction}\\s*\\)|(?<![\\p{L}\\p{N}_'.])${reconstruction}(?![\\p{L}\\p{N}_'])`, "gu"), parameters[index]!);
+    });
+    const values = new Map<string, string>();
+    const binderTexts: string[] = [], instances: string[] = [], patternTexts: string[] = [], requires: string[] = [];
+    const shapes: { parameter: string; list?: string; nat?: string }[] = [];
+    patterns.forEach((pattern, index) => {
+      const parameter = parameters[index]!;
+      const type = binders[index]!.type;
+      const element = /^List\((.+)\)$/u.exec(type)?.[1];
+      if (pattern.kind === "var") {
+        const name = pattern.name === "_" ? parameter : pattern.name;
+        if (name !== parameter) values.set(name, parameter);
+        binderTexts.push(`(${name} : ${type})`); instances.push(parameter); patternTexts.push(name);
+        const shape = tested.get(index);
+        if (shape === "nil") requires.push(`${name} = []`);
+        else if (shape === "cons") requires.push(`¬(${name} = [])`);
+        else if (shape === "zero") requires.push(`${name} = 0`);
+        else if (shape === "succ") requires.push(`¬(${name} = 0)`);
+      } else if (pattern.kind === "nil") {
+        patternTexts.push("[]");
+      } else if (pattern.kind === "zero") {
+        patternTexts.push("0");
+      } else if (pattern.kind === "cons") {
+        const head = `listHeadOr(∅, ${parameter})`, tail = `listTail(${parameter})`;
+        values.set(pattern.head, head); values.set(pattern.tail, tail);
+        if (element === "ℕ") binderTexts.push(`(${pattern.head} : Nat)`);
+        else { binderTexts.push(`(${pattern.head} : Set)`); requires.unshift(`${pattern.head} ∈ ${element}`); }
+        binderTexts.push(`(${pattern.tail} : ${type})`);
+        instances.push(head, tail);
+        patternTexts.push(`${pattern.head} :: ${pattern.tail}`);
+        shapes.push({ parameter, list: element! });
+      } else {
+        values.set(pattern.predecessor, `(${parameter} - 1)`);
+        binderTexts.push(`(${pattern.predecessor} : Nat)`);
+        instances.push(`(${parameter} - 1)`);
+        patternTexts.push(pattern.text);
+        shapes.push({ parameter, nat: measuredSubstitute(pattern.text, new Map([[pattern.predecessor, `(${parameter} - 1)`]])) });
+      }
+    });
+    leaves.push({ binders: binderTexts.join(" "), requires, instances, patterns: patternTexts, rhs, shapes });
+    return measuredSubstitute(text, values);
+  };
+  const render = (node: Tree): string => node.kind === "leaf" ? leafText(node.row, node.tested)
+    : `if ${parameters[node.column]} = ${listOf(node.column) ? "[]" : "0"} then (${render(node.yes)}) else (${render(node.no)})`;
+  const body = render(tree);
+  const unused = rows.findIndex((_, index) => !used.has(index));
+  if (unused >= 0) throw new SurfaceError(rows[unused]!.line, "this clause is never reached: the clauses before it cover every case it matches");
+  return { body, leaves };
+}
+
+/** The line of a definition's termination argument, `measure μ by tactic` or `measure μ`. */
+function measuredClauseIndex(block: readonly SourceLine[]): number {
+  return block.findIndex((item, index) => index > 0 && /^measure\s/u.test(item.text));
+}
+
+/** The carriers of the parameter types a definition by a measure takes. */
+const MEASURED_CARRIERS: Readonly<Record<string, string>> = { Nat: "ℕ", Integer: "ℤ", Real: "ℝ" };
+/** The carrier of a parameter type: ℕ, ℤ, ℝ, or lists(A) for List(A). */
+function measuredCarrier(type: string): string | undefined {
+  const list = /^List\((.+)\)$/u.exec(type);
+  return MEASURED_CARRIERS[type] ?? (list ? `lists(${list[1]})` : undefined);
+}
+
+/** A type applied to a term: Nat(n), or List(A, xs) for List(A). */
+function measuredTyping(type: string, term: string): string {
+  const applied = /^([^()\s]+)\((.+)\)$/u.exec(type);
+  return applied ? `${applied[1]}(${applied[2]}, ${term})` : `${type}(${term})`;
+}
+
+/** The placement `(t:N)` that reads a term in each of those types. */
+const MEASURED_PLACEMENTS: Readonly<Record<string, string>> = { Nat: "N", Integer: "Z", Real: "R" };
+
+type MeasuredTree =
+  | { readonly kind: "if"; readonly condition: string; readonly yes: MeasuredTree; readonly no: MeasuredTree }
+  | { readonly kind: "leaf"; readonly text: string };
+
+const MEASURED_OPEN = "([{⟨";
+const MEASURED_CLOSE = ")]}⟩";
+const MEASURED_IDENTIFIER = /[\p{L}\p{M}\p{N}_'.]/u;
+
+/** The keywords if, then, and else of a body, outside brackets, with their offsets. */
+function measuredKeywords(text: string): { readonly word: string; readonly index: number }[] {
+  const found: { word: string; index: number }[] = [];
+  let depth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]!;
+    if (MEASURED_OPEN.includes(char)) { depth += 1; continue; }
+    if (MEASURED_CLOSE.includes(char)) { depth -= 1; continue; }
+    if (depth !== 0 || (index > 0 && MEASURED_IDENTIFIER.test(text[index - 1]!))) continue;
+    for (const word of ["if", "then", "else"]) {
+      const after = text[index + word.length];
+      if (text.startsWith(word, index) && (after === undefined || !MEASURED_IDENTIFIER.test(after))) found.push({ word, index });
+    }
+  }
+  return found;
+}
+
+/** The text without the brackets that enclose all of it. */
+function measuredUnwrap(text: string): string {
+  let current = text.trim();
+  while (current.startsWith("(") && current.endsWith(")")) {
+    let depth = 0, closes = -1;
+    for (let index = 0; index < current.length; index += 1) {
+      if (MEASURED_OPEN.includes(current[index]!)) depth += 1;
+      else if (MEASURED_CLOSE.includes(current[index]!)) { depth -= 1; if (depth === 0) { closes = index; break; } }
+    }
+    if (closes !== current.length - 1) break;
+    current = current.slice(1, -1).trim();
+  }
+  return current;
+}
+
+/** The if … then … else … structure of a body, its branches down to the expressions without one. */
+function measuredTree(text: string, line: number): MeasuredTree {
+  const body = measuredUnwrap(text);
+  const keywords = measuredKeywords(body);
+  if (keywords[0]?.word !== "if" || keywords[0].index !== 0) {
+    if (keywords.length) throw new SurfaceError(line, "a definition by a measure takes if … then … else … as its whole body or as a branch of one");
+    return { kind: "leaf", text: body };
+  }
+  let pending = 0, thenAt = -1, elseAt = -1;
+  for (const keyword of keywords.slice(1)) {
+    if (keyword.word === "if") { pending += 1; continue; }
+    if (thenAt < 0) {
+      if (keyword.word === "then" && pending === 0) thenAt = keyword.index;
+      else if (keyword.word === "else" && pending > 0) pending -= 1;
+      continue;
+    }
+    if (keyword.word === "else") {
+      if (pending === 0) { elseAt = keyword.index; break; }
+      pending -= 1;
+    }
+  }
+  if (thenAt < 0 || elseAt < 0) throw new SurfaceError(line, "expected if … then … else …");
+  return {
+    kind: "if", condition: body.slice(2, thenAt).trim(),
+    yes: measuredTree(body.slice(thenAt + 4, elseAt), line), no: measuredTree(body.slice(elseAt + 4), line),
+  };
+}
+
+/** The calls of `name` in a text, with their offsets and argument texts. */
+function measuredCalls(text: string, name: string): { readonly start: number; readonly end: number; readonly args: string[] }[] {
+  const calls: { start: number; end: number; args: string[] }[] = [];
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf(name, from);
+    if (start < 0) return calls;
+    from = start + name.length;
+    if (start > 0 && MEASURED_IDENTIFIER.test(text[start - 1]!)) continue;
+    let open = from;
+    while (text[open] === " ") open += 1;
+    if (text[open] !== "(") continue;
+    let depth = 0, close = -1;
+    const commas: number[] = [];
+    for (let index = open; index < text.length; index += 1) {
+      const char = text[index]!;
+      if (MEASURED_OPEN.includes(char)) depth += 1;
+      else if (MEASURED_CLOSE.includes(char)) { depth -= 1; if (depth === 0) { close = index; break; } }
+      else if (char === "," && depth === 1) commas.push(index);
+    }
+    if (close < 0) return calls;
+    const bounds = [open, ...commas, close];
+    calls.push({ start, end: close + 1, args: bounds.slice(0, -1).map((at, index) => text.slice(at + 1, bounds[index + 1]).trim()) });
+    from = close + 1;
+  }
+}
+
+/** The text with each parameter, as a whole identifier, replaced by its value. */
+function measuredSubstitute(text: string, values: ReadonlyMap<string, string>): string {
+  return text.replace(/[\p{L}_][\p{L}\p{M}\p{N}_'.]*/gu, (word, offset: number) =>
+    offset > 0 && MEASURED_IDENTIFIER.test(text[offset - 1]!) ? word : values.get(word) ?? word);
+}
+
+/**
+ * A definition whose recursion ends with `measure μ by tactic`, or with
+ * `measure μ` and a `proof` of one bullet per recursive call, as the
+ * declarations that construct it: the measure as a graph on the tuple of
+ * parameters, the order of smaller measure (well-founded, by
+ * measureOrder.wellFounded), the function by well-founded recursion along
+ * it, one decrease theorem per recursive call under the conditions of its
+ * branches, the stated equation as a theorem, and the result type by
+ * induction along the measure. Each is an ordinary declaration the kernel
+ * checks; the lines replace the definition's own in the module.
+ */
+function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], scope: SurfaceScope): SourceLine[] {
+  const header = block[0]!;
+  const clauseAt = measuredClauseIndex(block);
+  const clause = block[clauseAt]!;
+  // Clauses `| patterns => value` after the header compile to a body.
+  const clauseLines = joinDefinitionClauseContinuations(block.slice(0, clauseAt)).slice(1).filter(item => item.text.startsWith("|"));
+  let clauses: MeasuredClauses | undefined;
+  let definition = joinDeclarationLines(block.slice(0, clauseAt));
+  if (clauseLines.length) {
+    const headText = joinDeclarationLines(block.slice(0, block.findIndex(item => item.text.startsWith("|")))).replace(/\s*(?:→|->)\s*(\S+)$/u, " : $1");
+    const clauseHead = /^def\s+(\S+)\s*(.*)$/u.exec(headText);
+    if (!clauseHead) throw new SurfaceError(header.number, "expected `def f (xs : List(A)) : B` and then its clauses");
+    const clauseGroups = parseBinderGroups(clauseHead[2]!, header.number);
+    clauses = compileMeasuredClauses(clauseGroups.binders, clauseLines, header.number);
+    definition = `${headText} := ${clauses.body}`;
+  }
+  const assign = findTopLevel(definition, ":=");
+  const head = /^def\s+(\S+)\s*(.*)$/u.exec(assign < 0 ? "" : definition.slice(0, assign).trim());
+  if (!head) throw new SurfaceError(header.number, "a definition by a measure is written `def f (a b : Nat) : Nat := body`, then `measure μ by tactic`");
+  const name = head[1]!;
+  const groups = parseBinderGroups(head[2]!, header.number);
+  const result = /^:\s*(\S+)$/u.exec(groups.rest.trim())?.[1];
+  if (!result) throw new SurfaceError(header.number, "a definition by a measure states its result type, `: Nat`");
+  const parameters = groups.binders.map(item => item.name);
+  if (!parameters.length) throw new SurfaceError(header.number, "a definition by a measure takes parameters");
+  for (const needed of ["measureOrder.wellFounded", "measureOrder.induction", "Functional.apply_of_mem", "fst.pair", "ifThenElse.then", "Ordinal.natural"]) {
+    if (!resolveOptional(needed, scope, candidate => kernel.theorems.has(candidate))) {
+      throw new SurfaceError(header.number, `a definition by a measure is built from ${needed} and the rest of Grace.Cumulus.Set.Ordinal.Recursion; import it`);
+    }
+  }
+  const resultCarrier = MEASURED_CARRIERS[result];
+  const body = definition.slice(assign + 2).trim();
+  const binderText = groups.binders.map(item => `(${item.name} : ${item.type})`).join(" ");
+
+  // The termination argument: the measure, and the proof of each decrease.
+  let measure: string;
+  let shared: SourceLine[] | undefined;
+  let bullets: SourceLine[][] | undefined;
+  let after = block.slice(clauseAt + 1).filter(item => item.text);
+  // `ensures P [by tactic]`: a property of every result, proved along the
+  // same induction as the result type; a decrease may assume it of the
+  // value of a call inside another.
+  const ensuresLine = after.find(item => /^ensures\s/u.test(item.text));
+  after = after.filter(item => item !== ensuresLine);
+  const ensuresMatch = ensuresLine ? /^ensures\s+(.+?)(?:\s+by\s+(.+))?$/u.exec(ensuresLine.text)! : undefined;
+  const ensuresTactic = ensuresMatch?.[2] ?? "omega";
+  const sentence = /^measure\s+(.+?)(?:\s+by\s+(.+))?$/u.exec(clause.text)!;
+  measure = sentence[1]!;
+  if (sentence[2]) {
+    shared = [{ ...clause, text: sentence[2], indent: 2 }, ...after.map(item => ({ ...item, indent: item.indent + 2 }))];
+  } else {
+    if (after.length) {
+      if (after[0]!.text !== "proof") throw new SurfaceError(after[0]!.number, "after the measure comes `by tactic` on its line, or `proof` and one bullet per recursive call");
+      bullets = [];
+      for (const item of after.slice(1)) {
+        const bullet = /^[.·]\s+(.*)$/u.exec(item.text);
+        if (bullet) bullets.push([{ ...item, text: bullet[1]!, indent: 2 }]);
+        else if (bullets.length) bullets.at(-1)!.push({ ...item, indent: 2 + item.indent - (after[1]!.indent + 2) });
+        else throw new SurfaceError(item.number, "each decrease proof is a bullet `. tactic`, one per recursive call in the order they appear");
+      }
+    }
+  }
+
+  // The recursive calls, each with the conditions of the branches above it.
+  const tree = measuredTree(body, header.number);
+  const calls: { readonly args: string[]; readonly placed: string[]; readonly inner: string[]; readonly innerArgs: string[][]; readonly conditions: string[] }[] = [];
+  const shortName = name.split(".").at(-1)!;
+  const callsIn = (text: string) => measuredCalls(text, name).length ? measuredCalls(text, name) : name !== shortName ? measuredCalls(text, shortName) : [];
+  // Every call, those in another call's arguments too, outer first.
+  const deepCalls = (text: string): { readonly args: string[] }[] =>
+    callsIn(text).flatMap(call => [call, ...call.args.flatMap(deepCalls)]);
+  // A call's value, read before its result type is proved, is placed in
+  // that type, as a parameter is.
+  const placement = MEASURED_PLACEMENTS[result];
+  const placeCalls = (text: string): string => {
+    let placed = text;
+    for (const call of [...callsIn(placed)].reverse()) {
+      const inner = `${placed.slice(call.start, call.end).slice(0, placed.slice(call.start, call.end).indexOf("("))}(${call.args.map(placeCalls).join(", ")})`;
+      placed = `${placed.slice(0, call.start)}${placement ? `(${inner}:${placement})` : inner}${placed.slice(call.end)}`;
+    }
+    return placed;
+  };
+  const collect = (node: MeasuredTree, conditions: string[]): void => {
+    if (node.kind === "if") {
+      if (callsIn(node.condition).length) {
+        throw new SurfaceError(clause.number, `a definition by a measure does not yet take a recursive call in the condition of an if: ${node.condition}`);
+      }
+      collect(node.yes, [...conditions, node.condition]);
+      collect(node.no, [...conditions, `¬(${node.condition})`]);
+      return;
+    }
+    for (const call of deepCalls(node.text)) {
+      if (call.args.length !== parameters.length) {
+        throw new SurfaceError(header.number, `${name} takes ${parameters.length} arguments, but a recursive call gives ${call.args.length}`);
+      }
+      const innerArgs = call.args.flatMap(deepCalls).map(item => item.args.map(placeCalls));
+      const inner = innerArgs.map(items => `${shortName}(${items.join(", ")})`);
+      calls.push({ args: call.args, placed: call.args.map(placeCalls), inner, innerArgs, conditions });
+    }
+  };
+  collect(tree, []);
+  if (!calls.length) throw new SurfaceError(clause.number, `${name} makes no recursive call, so it needs no measure; write it as a plain def`);
+  if (bullets && bullets.length !== calls.length) {
+    throw new SurfaceError(clause.number, `${name} makes ${calls.length} recursive call${calls.length === 1 ? "" : "s"}, so the proof needs ${calls.length} bullet${calls.length === 1 ? "" : "s"}, one per call in order; it has ${bullets.length}`);
+  }
+
+  // A parameter every call passes along unchanged is fixed: it is a
+  // parameter of the whole construction and may have any type. The others
+  // move, and range over the carriers of their types.
+  const fixedNames = new Set(parameters.filter((item, index) => calls.every(call => call.args[index]!.trim() === item)));
+  if (fixedNames.size === parameters.length) fixedNames.clear();
+  const movingIndex = parameters.map((_, index) => index).filter(index => !fixedNames.has(parameters[index]!));
+  const pick = <T,>(items: readonly T[]): T[] => movingIndex.map(index => items[index]!);
+  const moving = pick(parameters);
+  const movingBinders = pick(groups.binders);
+  for (const binder of movingBinders) {
+    if (!measuredCarrier(binder.type)) {
+      throw new SurfaceError(header.number, `${binder.name} changes from call to call, so it ranges over a set: its type is one of ${Object.keys(MEASURED_CARRIERS).join(", ")}, or List(A); it has type ${binder.type}. A parameter every call passes along unchanged may have any type`);
+    }
+  }
+  const carriers = movingBinders.map(item => measuredCarrier(item.type)!);
+  const fixed = parameters.filter(item => fixedNames.has(item));
+  const fixedAt = fixed.map(item => `${item}, `).join("");
+  const fixedBinders = fixed.length ? `(${fixed.join(" ")} : Set) ` : "";
+  const fixedArgs = fixed.length ? ` at ${fixed.join(", ")}` : "";
+  const graphOf = fixed.length ? `${name}.measure(${fixed.join(", ")})` : `${name}.measure`;
+  const measuresOf = fixed.length ? `${name}.measures(${fixed.join(", ")})` : `${name}.measures`;
+  const typedOf = fixed.length ? `${name}.typed(${fixed.join(", ")})` : `${name}.typed`;
+  // Values for the moving parameters spread over all of them, fixed ones as themselves.
+  const spread = (values: readonly string[]): string[] => parameters.map(item => fixedNames.has(item) ? item : values[moving.indexOf(item)]!);
+
+  // Names that stand for the tuple of parameters and its pieces.
+  const taken = new Set(parameters);
+  const fresh = (base: string): string => { let candidate = base, index = 2; while (taken.has(candidate)) candidate = `${base}${index++}`; taken.add(candidate); return candidate; };
+  // Named after the definition: a placement such as (fst(input):N) made in
+  // a definition stays with its term in the module, so the next one's
+  // tuple must be a different term.
+  const input = fresh(`${shortName}Input`), other = fresh(`${shortName}Other`), history = fresh("history");
+  const nest = (items: readonly string[]): string =>
+    items.length === 1 ? items[0]! : items.length === 2 ? `(${items[0]}, ${items[1]})` : `(${items[0]}, ${nest(items.slice(1))})`;
+  const domainOf = (items: readonly string[]): string =>
+    items.length === 1 ? items[0]! : items.length === 2 ? `${items[0]} × ${items[1]}` : `${items[0]} × (${domainOf(items.slice(1))})`;
+  const domain = domainOf(carriers);
+  const domainParen = carriers.length === 1 ? domain : `(${domain})`;
+  const projections = (variable: string, count: number): string[] =>
+    count === 1 ? [variable] : [`fst(${variable})`, ...projections(`snd(${variable})`, count - 1)];
+  // Moving parameters take the values given; a fixed parameter of a type
+  // with a placement is placed in it, so the construction reads it as the
+  // definition does.
+  const fixedPlaced = groups.binders.filter(item => fixedNames.has(item.name) && MEASURED_PLACEMENTS[item.type])
+    .map(item => [item.name, `(${item.name}:${MEASURED_PLACEMENTS[item.type]})`] as const);
+  const at = (values: readonly string[]): Map<string, string> => new Map([...fixedPlaced, ...moving.map((item, index) => [item, values[index]!] as const)]);
+  // A pair (m, n) of naturals measures lexicographically, by the ordinal
+  // ω·m + n: its decreases are m' < m ∨ (m' = m ∧ n' < n).
+  const lexicographic = (() => {
+    const text = measure.trim();
+    if (!text.startsWith("(") || measuredUnwrap(text) === text) return undefined;
+    const inner = measuredUnwrap(text);
+    const parts: string[] = [];
+    let depth = 0, from = 0;
+    for (let index = 0; index < inner.length; index += 1) {
+      const char = inner[index]!;
+      if (MEASURED_OPEN.includes(char)) depth += 1;
+      else if (MEASURED_CLOSE.includes(char)) depth -= 1;
+      else if (char === "," && depth === 0) { parts.push(inner.slice(from, index).trim()); from = index + 1; }
+    }
+    parts.push(inner.slice(from).trim());
+    if (parts.length === 1) return undefined;
+    if (parts.length !== 2) throw new SurfaceError(clause.number, "a lexicographic measure is currently a pair (m, n) of naturals");
+    return parts as [string, string];
+  })();
+  const partAt = (part: string, values: readonly string[]): string => measuredSubstitute(part, at(values.map(item => `(${item})`)));
+  const measureAt = (values: readonly string[]): string => lexicographic
+    ? `lexMeasure(${partAt(lexicographic[0], values)}, ${partAt(lexicographic[1], values)})`
+    : measuredSubstitute(measure, at(values.map(item => `(${item})`)));
+  const point = nest(moving);
+  const resultName = fresh("result");
+  const ensuresBase = (() => {
+    if (!ensuresMatch) return undefined;
+    let text = ensuresMatch[1]!;
+    for (const call of [...callsIn(text)].reverse()) {
+      if (call.args.join(",") !== parameters.join(",")) {
+        throw new SurfaceError(ensuresLine!.number, `ensures speaks of the result ${shortName}(${parameters.join(", ")}); it has ${text.slice(call.start, call.end)}`);
+      }
+      text = `${text.slice(0, call.start)}${resultName}${text.slice(call.end)}`;
+    }
+    return text;
+  })();
+  const ensuresWith = (values: readonly string[], value: string): string => measuredSubstitute(ensuresBase!,
+    new Map([...parameters.map((item, index) => [item, `(${values[index]})`] as const), [resultName, `(${value})`]]));
+  const placedValue = (values: readonly string[]): string => placeCalls(`${shortName}(${values.join(", ")})`);
+  // Membership of a tuple of naturals in the domain.
+  const member = (values: readonly string[]): string =>
+    values.length === 1 ? "typecheck" : "exact product.pair with *";
+
+  // Is the measure a natural number? Its decreases are then `<` of naturals.
+  let natural = false;
+  try {
+    const natPredicate = resolveOptional("Nat", scope, candidate => kernel.predicates.get(candidate) === 1);
+    // Each parameter has its own type: Nat(n), Integer(z), Real(x).
+    const typings = groups.binders.flatMap(item => {
+      if (item.type === "Set") return [];
+      try { return [parseFormula(measuredTyping(item.type, item.name), kernel, new Set(parameters), clause.number, scope)]; }
+      catch { return []; }
+    });
+    const isNatural = (text: string): boolean => {
+      const term = parseTerm(text, kernel, new Set(parameters), clause.number,
+        { ...scope, localFormulas: () => [...(scope.localFormulas?.() ?? []), ...typings] });
+      return natPredicate !== undefined && proveRefinement(kernel, term, natPredicate, [], typings) !== undefined;
+    };
+    if (lexicographic) {
+      const notNatural = lexicographic.find(part => !isNatural(part));
+      if (notNatural) throw new SurfaceError(clause.number, `each component of a lexicographic measure is a natural number; ${notNatural} is not`);
+      if (!resolveOptional("lexMeasure", scope, candidate => kernel.functions.has(candidate))) {
+        throw new SurfaceError(clause.number, "a lexicographic measure needs lexMeasure: import Grace.Cumulus.Set.Ordinal.Recursion");
+      }
+    } else natural = isNatural(measure);
+  } catch (error) {
+    if (error instanceof SurfaceError) throw new SurfaceError(clause.number, `the measure ${measure} does not read: ${error.message.replace(/^line \d+: /u, "")}`);
+    throw error;
+  }
+
+  // Each projection is placed in its parameter's type, so the measure and
+  // the body read their arithmetic on it as they do on the parameter.
+  // A projection is placed in its parameter's type, (fst(input):N), or for
+  // a list read through listIn{A}, whose result type is List(A), so a list
+  // function finds the element set.
+  const inputPieces = projections(input, moving.length).map((item, index) => {
+    const type = movingBinders[index]!.type;
+    const letter = MEASURED_PLACEMENTS[type];
+    const list = /^List\((.+)\)$/u.exec(type);
+    return letter ? `(${item}:${letter})` : list ? `listIn{${list[1]}}(${item})` : item;
+  });
+  const hasList = movingBinders.some(item => /^List\(/u.test(item.type));
+  // The rules that read the projections back as the parameters.
+  const readBack = [...(moving.length > 1 ? ["fst.pair", "snd.pair"] : []), ...(hasList ? ["listIn.list_self"] : [])];
+  const throughHistory = (source: string): string => {
+    let text = source;
+    for (const call of [...callsIn(text)].reverse()) {
+      const read = `${history}(${nest(pick(call.args).map(item => `(${throughHistory(item)})`))})`;
+      text = `${text.slice(0, call.start)}${placement ? `(${read}:${placement})` : read}${text.slice(call.end)}`;
+    }
+    return text;
+  };
+  const step = measuredSubstitute(throughHistory(body), at(inputPieces));
+  const pieces = moving.map(item => `${item}Piece`);
+  const lines: string[] = [];
+  const emit = (text: string): void => { lines.push(...text.split("\n")); };
+
+  emit(`def ${name}.measures ${fixedBinders}: Set := { ${measureAt(inputPieces)} | ${input} ∈ ${domain} }`);
+  emit(`defgraph ${name}.measure ${fixedBinders}(${input} ∈ ${domain}) : ${measuresOf} := ${measureAt(inputPieces)}
+proof
+  simp [${name}.measures]`);
+  // The measure's values are ordinals.
+  const opening = moving.length === 1
+    ? [`  have inputTyped : ${measuredTyping(movingBinders[0]!.type, input)} by typecheck`,
+      ...(readBack.length ? [`  try simp [${readBack.join(", ")}]`] : [])]
+    : [`  obtain ⟨_, ${pieces[0]}, ${pieces[0]}Member, ${pieces.length === 2 ? pieces[1] : "restPiece"}, ${pieces.length === 2 ? pieces[1] : "restPiece"}Member, shape⟩ := product.membership.forward with member`,
+      ...(pieces.length > 2 ? [`  obtain ⟨_, ${pieces[1]}, ${pieces[1]}Member, ${pieces[2]}, ${pieces[2]}Member, restShape⟩ := product.membership.forward with restPieceMember`, `  rw restShape at shape`] : []),
+      `  rw shape`,
+      ...movingBinders.map((binder, index) => `  have ${pieces[index]}Typed : ${measuredTyping(binder.type, pieces[index]!)} by typecheck`),
+      ...(readBack.length ? [`  try simp [${readBack.join(", ")}]`] : [])];
+  if (moving.length > 3) throw new SurfaceError(header.number, "a definition by a measure currently takes at most three parameters");
+  const measureOnPieces = moving.length === 1 ? measureAt([input]) : measureAt(pieces);
+  emit(`theorem ${name}.measure.ordinal ${fixedBinders}(${input} : Set)
+  requires member : ${input} ∈ ${domain}
+  shows ${graphOf}(${input}) ∈ Ordinal
+proof
+  rw ${name}.measure.value at ${fixedAt}${input} with member
+${opening.join("\n")}
+  ${lexicographic ? "exact lexMeasure.ordinal with *" : natural ? `exact Ordinal.natural at ${measureOnPieces}` : "typecheck"}`);
+  emit(`theorem ${name}.measure.wellFounded ${fixedBinders}
+  shows wellFoundedOn(measureOrder(${domain}, ${graphOf}), ${domain})
+proof
+  exact measureOrder.wellFounded with (${name}.measure.function${fixedArgs}), (${name}.measure.ordinal${fixedArgs})`);
+  emit(`noncomputable well-founded def ${name}.measured (${fixedAt.replaceAll(",", "")}${input} : Set) : Set
+  over ${domain} ordered by measureOrder(${domain}, ${graphOf})
+  certified by ${name}.measure.wellFounded
+  | ${input} using ${history} => ${step}`);
+  emit(`theorem ${name}.call ${fixedBinders}(${input} ${other} : Set)
+  requires inputMember : ${input} ∈ ${domain}
+  requires otherMember : ${other} ∈ ${domain}
+  requires before : ${graphOf}(${other}) ∈ ${graphOf}(${input})
+  shows ${name}.measured.history(${fixedAt}${input})(${other}) = ${name}.measured(${fixedAt}${other})
+proof
+  have order := measureOrder.relates at ${domainParen}, ${graphOf}, ${other}, ${input} with otherMember, inputMember
+  have related := order.backward with before
+  have member : (${other}, ${name}.measured(${fixedAt}${other})) ∈ ${name}.measured.history(${fixedAt}${input})
+    apply ${name}.measured.history.membership.backward
+    exact ⟨${other}, otherMember, related, rfl⟩
+  have bounded : ${name}.measured.history(${fixedAt}${input}) ⊆ ${domainParen} × ⋃ ⋃ ${name}.measured.history(${fixedAt}${input})
+    intros pair pairMember
+    obtain ⟨earlier, earlierMember, _, same⟩ := ${name}.measured.history.membership.forward with pairMember
+    rw same
+    apply product.pair
+    . exact earlierMember
+    . have inner := orderedPair.second_in_union at earlier, ${name}.measured(${fixedAt}earlier)
+      rw ← same at inner
+      have sub := union.subset_of_member with pairMember
+      have mono := union.monotone with sub
+      exact mono with inner
+  have functional : Functional(${name}.measured.history(${fixedAt}${input}))
+    intros first firstValue firstRelated secondValue secondRelated
+    unfold relates at firstRelated
+    unfold relates at secondRelated
+    obtain ⟨firstPoint, _, _, firstSame⟩ := ${name}.measured.history.membership.forward with firstRelated
+    obtain ⟨secondPoint, _, _, secondSame⟩ := ${name}.measured.history.membership.forward with secondRelated
+    obtain ⟨firstLeft, firstRight⟩ := orderedPair.injective with firstSame
+    obtain ⟨secondLeft, secondRight⟩ := orderedPair.injective with secondSame
+    cc
+  exact Functional.apply_of_mem with bounded, functional, member`);
+  emit(`def ${name} ${binderText} : Set := ${name}.measured(${fixedAt}${point})`);
+  // One theorem per recursive call: its measure is below the definition's.
+  const decreasing = clauses ? `${name}.step_decreasing` : `${name}.decreasing`;
+  // The default proof of a decrease: omega, and over lists first simp with
+  // the length of a cons and the registered laws, such as the halves'.
+  const defaultTactic = (): SourceLine[] => hasList || clauses
+    ? ["try omega", "try simp [length.cons]", "try omega"].map(text => ({ ...clause, text, indent: 2 }))
+    : [{ ...clause, text: "omega", indent: 2 }];
+  const userScripts: SourceLine[][] = calls.map((_, index) => bullets ? bullets[index]! : shared ?? defaultTactic());
+  // A decrease: the measure at the call's arguments below the measure at the target.
+  const decreaseShows = (args: readonly string[], targets: readonly string[]): string => lexicographic
+    ? (() => {
+      const [first, second] = lexicographic.map(part => [partAt(part, pick(args)), partAt(part, pick(targets))] as const);
+      return `${first![0]} < ${first![1]} ∨ (${first![0]} = ${first![1]} ∧ ${second![0]} < ${second![1]})`;
+    })()
+    : natural ? `${measureAt(pick(args))} < ${measureAt(pick(targets))}` : `${measureAt(pick(args))} ∈ ${measureAt(pick(targets))}`;
+  // For clauses, the decreases are stated as the clauses are, over their
+  // pattern variables, and proved by the user; the construction's own,
+  // over destructors, follow from them, as each destructured argument is
+  // the pattern at its head and tail.
+  const userCalls: { readonly leaf: number; readonly args: string[]; readonly conditions: string[] }[] = [];
+  if (clauses) {
+    clauses.leaves.forEach((leaf, leafIndex) => {
+      const visit = (node: MeasuredTree, conditions: string[]): void => {
+        if (node.kind === "if") {
+          visit(node.yes, [...conditions, node.condition]);
+          visit(node.no, [...conditions, `¬(${node.condition})`]);
+          return;
+        }
+        for (const call of deepCalls(node.text)) userCalls.push({ leaf: leafIndex, args: call.args, conditions });
+      };
+      visit(measuredTree(leaf.rhs, header.number), []);
+    });
+    if (userCalls.length !== calls.length) throw new SurfaceError(header.number, `the clauses of ${name} make ${userCalls.length} recursive calls, but their compiled body makes ${calls.length}`);
+    userCalls.forEach((call, index) => {
+      const leaf = clauses!.leaves[call.leaf]!;
+      const requires = [...leaf.requires.map((condition, offset) => `  requires given${offset + 1} : ${condition}`),
+        ...call.conditions.map((condition, offset) => `  requires h${offset + 1} : ${condition}`)];
+      emit(`theorem ${name}.decreasing_${index + 1} ${leaf.binders}\n${requires.length ? `${requires.join("\n")}\n` : ""}  shows ${decreaseShows(call.args.map(placeCalls), leaf.patterns)}\nproof`);
+      lines.push(`\u0000user:${index}`);
+    });
+  }
+  calls.forEach((call, index) => {
+    const requires = [...call.conditions.map((condition, offset) => `  requires h${offset + 1} : ${condition}`),
+      ...call.inner.map((value, offset) => `  requires typed${offset + 1} : ${measuredTyping(result, value)}`),
+      ...(ensuresBase ? call.innerArgs.map((items, offset) => `  requires ensured${offset + 1} : ${ensuresWith(items, placedValue(items))}`) : [])];
+    const shows = decreaseShows(call.placed, parameters);
+    emit(`theorem ${decreasing}_${index + 1} ${binderText}\n${requires.length ? `${requires.join("\n")}\n` : ""}  shows ${shows}\nproof`);
+    if (!clauses) { lines.push(`\u0000decrease:${index}`); return; }
+    // From the clause's decrease, at the destructors, with each destructured
+    // argument folded back from its head and tail.
+    const leaf = clauses.leaves[userCalls[index]!.leaf]!;
+    const proof: string[] = [];
+    leaf.shapes.forEach((shape, offset) => {
+      if (shape.list) proof.push(`  have head${offset + 1} := listHeadOr.member at ${shape.list}, ∅, ${shape.parameter} with *`);
+    });
+    proof.push(`  have smaller := ${name}.decreasing_${index + 1} at ${leaf.instances.join(", ")} with *`);
+    leaf.shapes.forEach((shape, offset) => {
+      proof.push(shape.list ? `  have shape${offset + 1} := List.head_tail at ${shape.list}, ∅, ${shape.parameter} with *`
+        : `  have shape${offset + 1} : ${shape.parameter} = ${shape.nat} by omega`);
+      proof.push(`  try rw ← shape${offset + 1} at smaller`);
+    });
+    proof.push("  exact smaller");
+    emit(proof.join("\n"));
+  });
+
+  // The equation as written, its calls placed in the result type.
+  const stated = placeCalls(body);
+  const typedResult = result !== "Set";
+  const script: string[] = [];
+  // A leaf of the step: each call, innermost first, is read from the
+  // history at a point of smaller measure and folded back to the function.
+  // In the proof of the result type each value read is typed by induction.
+  const leafScript = (text: string, indent: string, typed: boolean, names: readonly string[], rename: ReadonlyMap<string, string>): void => {
+    const here = nest(pick(names));
+    const found = deepCalls(text);
+    // A call that occurs twice is read once: rw rewrites every occurrence.
+    const seen = new Set<string>();
+    [...found].reverse().forEach((call, order) => {
+      const placedArgs = call.args.map(placeCalls);
+      const key = placedArgs.join("\u0001");
+      if (seen.has(key)) return;
+      seen.add(key);
+      const index = calls.findIndex(item => item.placed.map(piece => measuredSubstitute(piece, rename)).join("\u0001") === placedArgs.join("\u0001"));
+      const k = `${order + 1}`;
+      const target = nest(pick(placedArgs).map(item => `(${item})`));
+      script.push(`${indent}have next${k} : ${target} ∈ ${domain} by ${member(pick(call.args))}`);
+      script.push(`${indent}have smaller${k} := ${decreasing}_${index + 1} at ${names.join(", ")} with *`);
+      script.push(`${indent}have before${k} : ${graphOf}(${target}) ∈ ${graphOf}(${here})`);
+      script.push(`${indent}  rw [(${name}.measure.value at ${fixedAt}${target} with next${k}), (${name}.measure.value at ${fixedAt}${here} with point)]`);
+      if (!lexicographic && !natural) {
+        // The decrease is the goal itself once the projections are read.
+        script.push(readBack.length ? `${indent}  simp [${readBack.join(", ")}, smaller${k}]` : `${indent}  exact smaller${k}`);
+      } else {
+        if (readBack.length) script.push(`${indent}  try simp [${readBack.join(", ")}]`);
+        script.push(`${indent}  exact ${lexicographic ? `lexMeasure.less with smaller${k}` : `membership.of_Less with smaller${k}`}`);
+      }
+      script.push(`${indent}rw ${name}.call at ${fixedAt}${here}, ${target} with point, next${k}, before${k}`);
+      script.push(`${indent}have same${k} : ${name}.measured(${fixedAt}${target}) = ${name}(${placedArgs.map(item => `(${item})`).join(", ")}) by unfold ${name}; rfl`);
+      script.push(`${indent}rw same${k}`);
+      if (typed) {
+        script.push(`${indent}have earlier${k} := below with ${target}, next${k}, before${k}`);
+        script.push(`${indent}simp [${name}.typed] at earlier${k}`);
+        script.push(`${indent}rw same${k} at earlier${k}`);
+        if (ensuresBase) {
+          script.push(`${indent}have typed${k} := earlier${k}.right.left`);
+          script.push(`${indent}have ensured${k} := earlier${k}.right.right`);
+        } else script.push(`${indent}have typed${k} := earlier${k}.right`);
+      } else if (ensuresBase) {
+        script.push(`${indent}have ensured${k} := ${name}.ensures at ${placedArgs.map(item => `(${item})`).join(", ")}`);
+      }
+    });
+    if (typed && ensuresBase) {
+      script.push(`${indent}constructor`);
+      script.push(`${indent}. typecheck`);
+      script.push(`${indent}. ${ensuresTactic}`);
+    } else if (typed) script.push(`${indent}typecheck`);
+    else script.push(`${indent}${found.length ? "try rfl" : "rfl"}`);
+  };
+  const treeScript = (node: MeasuredTree, indent: string, typed: boolean, names: readonly string[], rename: ReadonlyMap<string, string>): void => {
+    if (node.kind === "leaf") { leafScript(node.text, indent, typed, names, rename); return; }
+    script.push(`${indent}split`);
+    const start = script.length;
+    treeScript(node.yes, `${indent}  `, typed, names, rename);
+    script[start] = `${indent}. ${script[start]!.trimStart()}`;
+    const middle = script.length;
+    treeScript(node.no, `${indent}  `, typed, names, rename);
+    script[middle] = `${indent}. ${script[middle]!.trimStart()}`;
+  };
+
+  // The result type, by induction along the measure, from the step of the
+  // recursion: the equation needs it where a call is inside another.
+  if (typedResult) {
+    const renamed = parameters.map(item => fixedNames.has(item) ? item : `${item}'`);
+    const movingRenamed = pick(renamed);
+    const rename = at(movingRenamed);
+    const primedTree = (node: MeasuredTree): MeasuredTree => node.kind === "leaf"
+      ? { kind: "leaf", text: measuredSubstitute(node.text, rename) }
+      : { kind: "if", condition: measuredSubstitute(node.condition, rename), yes: primedTree(node.yes), no: primedTree(node.no) };
+    const primedPoint = nest(movingRenamed);
+    script.push(`  have step : ∀ ${input} ∈ ${domain}, (∀ ${other} ∈ ${domain}, ${graphOf}(${other}) ∈ ${graphOf}(${input}) → ${other} ∈ ${typedOf}) → ${input} ∈ ${typedOf}`);
+    script.push(`    intros ${moving.length === 1 ? movingRenamed[0] : input} inputMember below`);
+    if (moving.length === 1) {
+      script.push(`    have ${movingRenamed[0]}Typed : ${measuredTyping(movingBinders[0]!.type, movingRenamed[0]!)} by typecheck`);
+      script.push(`    have point : ${movingRenamed[0]} ∈ ${domain} := inputMember`);
+    } else {
+      script.push(`    obtain ⟨_, ${movingRenamed[0]}, ${movingRenamed[0]}Member, ${moving.length === 2 ? movingRenamed[1] : "restPiece"}, ${moving.length === 2 ? movingRenamed[1] : "restPiece"}Member, shape⟩ := product.membership.forward with inputMember`);
+      if (moving.length > 2) {
+        script.push(`    obtain ⟨_, ${movingRenamed[1]}, ${movingRenamed[1]}Member, ${movingRenamed[2]}, ${movingRenamed[2]}Member, restShape⟩ := product.membership.forward with restPieceMember`);
+        script.push(`    rw restShape at shape`);
+      }
+      script.push(`    rw shape`, `    rw shape at below`);
+      movingBinders.forEach((binder, index) => script.push(`    have ${movingRenamed[index]}Typed : ${measuredTyping(binder.type, movingRenamed[index]!)} by typecheck`));
+      script.push(`    have point : ${primedPoint} ∈ ${domain} by exact product.pair with *`);
+    }
+    script.push(`    simp [${name}.typed, point]`);
+    script.push(`    rw ${name}.measured.equation.direct at ${fixedAt}${primedPoint} with point`);
+    if (readBack.length) script.push(`    try simp [${readBack.join(", ")}]`);
+    treeScript(primedTree(tree), "    ", true, renamed, rename);
+    script.push(`  have all := measureOrder.induction with (${name}.measure.function${fixedArgs}), (${name}.measure.ordinal${fixedArgs}), step`);
+    script.push(`  have point : ${point} ∈ ${domain} by ${member(moving)}`);
+    script.push(`  have typed := all with ${point}, point`);
+    script.push(`  simp [${name}.typed] at typed`);
+    script.push(`  have same : ${name}.measured(${fixedAt}${point}) = ${name}(${parameters.join(", ")}) by unfold ${name}; rfl`);
+    script.push(`  rw same at typed`);
+    script.push(`  exact typed.right`);
+    const typeName = `${name}.${result === "Nat" ? "natural" : "typed_value"}`;
+    const measuredValue = placement ? `(${name}.measured(${fixedAt}${input}):${placement})` : `${name}.measured(${fixedAt}${input})`;
+    emit(`def ${name}.typed ${fixedBinders}: Set := { ${input} ∈ ${domain} | ${measuredTyping(result, `${name}.measured(${fixedAt}${input})`)}${ensuresBase ? ` ∧ ${ensuresWith(spread(inputPieces), measuredValue)}` : ""} }`);
+    if (ensuresBase) {
+      emit(`theorem ${name}.invariant ${binderText}\n  shows ${measuredTyping(result, `${name}(${parameters.join(", ")})`)} ∧ ${ensuresWith(parameters, placedValue(parameters))}\nproof\n${script.join("\n")}`);
+      emit(`instance ${typeName} ${binderText}\n  shows ${measuredTyping(result, `${name}(${parameters.join(", ")})`)}\nproof\n  have both := ${name}.invariant at ${parameters.join(", ")}\n  exact both.left`);
+      emit(`theorem ${name}.ensures ${binderText}\n  shows ${ensuresWith(parameters, placedValue(parameters))}\nproof\n  have both := ${name}.invariant at ${parameters.join(", ")}\n  exact both.right`);
+    } else {
+      emit(`instance ${typeName} ${binderText}\n  shows ${measuredTyping(result, `${name}(${parameters.join(", ")})`)}\nproof\n${script.join("\n")}`);
+    }
+  }
+
+  // The equation as written, from the step of the recursion.
+  script.length = 0;
+  script.push(`  have point : ${point} ∈ ${domain} by ${member(moving)}`);
+  script.push(`  have value : ${name}(${parameters.join(", ")}) = ${name}.measured(${fixedAt}${point}) by unfold ${name}; rfl`);
+  script.push(`  rw value`);
+  script.push(`  rw ${name}.measured.equation.direct at ${fixedAt}${point} with point`);
+  if (readBack.length) script.push(`  try simp [${readBack.join(", ")}]`);
+  treeScript(tree, "  ", false, parameters, new Map(moving.map(item => [item, item])));
+  emit(`theorem ${name}.equation ${binderText}\n  shows ${name}(${parameters.join(", ")}) = (${stated})\nproof\n${script.join("\n")}`);
+
+  // Generated lines report at the end of the definition; a decrease proof
+  // reports at the lines of its tactic, so its failure is located there.
+  if (clauses) {
+    // One equation per clause, as written, from the compiled one: each
+    // destructor at a pattern reads back the pattern's variable.
+    clauses.leaves.forEach((leaf, index) => {
+      const proof: string[] = [];
+      leaf.patterns.forEach((pattern, column) => {
+        if (pattern === "[]") proof.push(`  have empty${column + 1} : ${measuredTyping(groups.binders[column]!.type, "[]")} by typecheck`);
+      });
+      proof.push(`  rw ${name}.equation`);
+      const facts = leaf.requires.map((_, offset) => `given${offset + 1}`);
+      leaf.shapes.forEach((shape, offset) => {
+        const column = parameters.indexOf(shape.parameter);
+        const pattern = leaf.patterns[column]!;
+        if (shape.list) {
+          const [headName, tailName] = pattern.split("::").map(item => item.trim());
+          proof.push(`  have nonempty${offset + 1} := List.cons_ne_nil at ${shape.list}, ${headName}, ${tailName} with *`);
+          facts.push(`nonempty${offset + 1}`);
+        } else {
+          const predecessor = pattern.replace(/^succ\(\s*|\s*\)$|\s*\+\s*1$/gu, "");
+          proof.push(`  have positive${offset + 1} : ¬(${pattern} = 0) by omega`);
+          proof.push(`  have back${offset + 1} : ${pattern} - 1 = ${predecessor} by omega`);
+          facts.push(`positive${offset + 1}`, `back${offset + 1}`);
+        }
+      });
+      proof.push(`  simp [${[...facts, "listHeadOr.cons", "listTail.cons"].join(", ")}]`);
+      const requires = leaf.requires.map((condition, offset) => `  requires given${offset + 1} : ${condition}`);
+      emit(`theorem ${name}.equation_${index + 1} ${leaf.binders}\n${requires.length ? `${requires.join("\n")}\n` : ""}  shows ${shortName}(${leaf.patterns.join(", ")}) = (${placeCalls(leaf.rhs)})\nproof\n${proof.join("\n")}`);
+    });
+    clauses.leaves.forEach((_, index) => emit(`register equation ${name}.equation_${index + 1}${typedResult ? ` : ${result}` : ""}`));
+  } else {
+    emit(`register equation ${name}.equation${typedResult ? ` : ${result}` : ""}`);
+  }
+
+  // Generated lines follow the definition in numbering, which only their
+  // order uses; the incremental cache keys them on the definition's source.
+  // A decrease theorem keeps the lines of its tactic, so a failure there is
+  // reported where it is written; its statement stands just before them.
+  const last = block.findLast(item => item.text)!.number;
+  const output: SourceLine[] = [];
+  let pendingStatement: SourceLine[] = [];
+  lines.forEach((raw, offset) => {
+    const decrease = /^\u0000(decrease|user):(\d+)$/u.exec(raw);
+    if (decrease) {
+      const tactic = userScripts[Number(decrease[2])]!;
+      const before = Math.max(header.number, tactic[0]!.number - 1);
+      const userCall = decrease[1] === "user" ? userCalls[Number(decrease[2])]! : undefined;
+      const call = userCall ?? calls[Number(decrease[2])]!;
+      const target = userCall ? clauses!.leaves[userCall.leaf]!.patterns : parameters;
+      const failureContext = `the recursive call ${shortName}(${call.args.join(", ")})${call.conditions.length ? `, where ${call.conditions.join(" and ")},` : ""} must have a smaller measure than ${shortName}(${target.join(", ")})`;
+      output.push(...pendingStatement.map((item, index) => ({ ...item, number: before, ...(index === 0 ? { failureContext } : {}) })),
+        ...tactic.map(item => ({ ...item, origin: last })));
+      pendingStatement = [];
+      return;
+    }
+    const generated: SourceLine = { number: last + offset + 1, text: raw.trim(), indent: raw.length - raw.trimStart().length, origin: last };
+    if (/^theorem\s+\S+\.decreasing_\d+\s/u.test(generated.text) || pendingStatement.length) pendingStatement.push(generated);
+    else output.push(generated);
+  });
+  return output;
+}
+
+/**
+ * A definition's header and body as `def f (…) : B := body`; clauses
+ * `| patterns => value` are compiled to their body first. Undefined for a
+ * definition by clauses that is structural: some position takes a
+ * pattern's tail or predecessor at every recursive call, which the
+ * equation-style definition already checks, or the patterns are of a kind
+ * the clause compiler does not read.
+ */
+function measuredDefinitionText(block: readonly SourceLine[]): string | undefined {
+  const lines = joinDefinitionClauseContinuations(block);
+  const clauseLines = lines.slice(1).filter(item => item.text.startsWith("|"));
+  if (!clauseLines.length) return joinDeclarationLines(block);
+  if (block.some(item => /^descends\s/u.test(item.text))) return undefined;
+  const headText = joinDeclarationLines(block.slice(0, block.findIndex(item => item.text.startsWith("|")))).replace(/\s*(?:→|->)\s*(\S+)$/u, " : $1");
+  const head = /^def\s+(\S+)\s*(.*)$/u.exec(headText);
+  if (!head) return undefined;
+  try {
+    const groups = parseBinderGroups(head[2]!, block[0]!.number);
+    const shortName = head[1]!.split(".").at(-1)!;
+    const rows = clauseLines.map(item => {
+      const text = item.text.replace(/^\|\s*/u, "");
+      const arrow = findTopLevel(text, "=>");
+      return { patterns: text.slice(0, arrow).split(",").map(piece => measuredPattern(piece, item.number)), rhs: text.slice(arrow + 2) };
+    });
+    // Structural: a position whose argument is a pattern's tail or predecessor in every call.
+    const structural = groups.binders.some((_, column) => rows.every(row => {
+      const pattern = row.patterns[column];
+      const field = pattern?.kind === "cons" ? pattern.tail : pattern?.kind === "succ" ? pattern.predecessor : undefined;
+      return measuredCalls(row.rhs, shortName).every(call => field !== undefined && call.args[column]?.trim() === field);
+    }));
+    if (structural) return undefined;
+    // A call in a condition is for the structural checker, which says
+    // precisely what it allows there.
+    const inCondition = (node: MeasuredTree): boolean => node.kind === "if" &&
+      (measuredCalls(node.condition, shortName).length > 0 || inCondition(node.yes) || inCondition(node.no));
+    if (rows.some(row => inCondition(measuredTree(row.rhs, block[0]!.number)))) return undefined;
+    const compiled = compileMeasuredClauses(groups.binders, clauseLines, block[0]!.number);
+    return `${headText} := ${compiled.body}`;
+  } catch { return undefined; }
+}
+
+/**
+ * The measure of a recursive definition written without one: a parameter,
+ * or a pair of parameters in lexicographic order, whose decrease omega
+ * proves at every recursive call under the conditions of its branches.
+ * Undefined when the definition does not call itself; an error when it
+ * does and no such measure is found.
+ */
+function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: SurfaceScope): string | undefined {
+  const header = block[0]!;
+  const definition = measuredDefinitionText(block);
+  if (definition === undefined) return undefined;
+  const assign = findTopLevel(definition, ":=");
+  const head = /^def\s+(\S+)\s*(.*)$/u.exec(assign < 0 ? "" : definition.slice(0, assign).trim());
+  if (!head) return undefined;
+  const name = head[1]!;
+  const body = definition.slice(assign + 2).trim();
+  const shortName = name.split(".").at(-1)!;
+  const callsIn = (text: string) => measuredCalls(text, name).length ? measuredCalls(text, name) : name !== shortName ? measuredCalls(text, shortName) : [];
+  if (!callsIn(body).length) return undefined;
+  let groups: ReturnType<typeof parseBinderGroups>;
+  try { groups = parseBinderGroups(head[2]!, header.number); } catch { return undefined; }
+  if (!groups.binders.length) return undefined;
+  const parameters = groups.binders.map(item => item.name);
+  const calls: { readonly args: string[]; readonly conditions: string[] }[] = [];
+  // A call inside another call's arguments stands there as an arbitrary
+  // natural number, as its value is one whatever it is.
+  const inner: string[] = [];
+  const opaque = (text: string): string => {
+    let result = text;
+    for (const call of [...callsIn(result)].reverse()) {
+      const value = `inner${inner.length + 1}`;
+      inner.push(value);
+      result = `${result.slice(0, call.start)}${value}${result.slice(call.end)}`;
+    }
+    return result;
+  };
+  const deep = (text: string): { readonly args: string[] }[] =>
+    callsIn(text).flatMap(call => [{ args: call.args.map(opaque) }, ...call.args.flatMap(deep)]);
+  const collect = (node: MeasuredTree, conditions: string[]): void => {
+    if (node.kind === "if") {
+      collect(node.yes, [...conditions, node.condition]);
+      collect(node.no, [...conditions, `¬(${node.condition})`]);
+      return;
+    }
+    for (const call of deep(node.text)) calls.push({ args: call.args, conditions });
+  };
+  collect(measuredTree(body, header.number), []);
+  if (calls.some(call => call.args.length !== parameters.length)) return undefined;
+  // A parameter every call passes along unchanged may have any type; the
+  // others range over the carriers of theirs.
+  const fixed = new Set(parameters.filter((item, index) => calls.every(call => call.args[index]!.trim() === item)));
+  if (groups.binders.some(item => !fixed.has(item.name) && !measuredCarrier(item.type))) return undefined;
+  const natPredicate = resolveOptional("Nat", scope, candidate => kernel.predicates.get(candidate) === 1);
+  if (!natPredicate) return undefined;
+  const typings = [
+    ...groups.binders.flatMap(item => {
+      if (item.type === "Set") return [];
+      try { return [parseFormula(measuredTyping(item.type, item.name), kernel, new Set(parameters), header.number, scope)]; }
+      catch { return []; }
+    }),
+    ...inner.map(item => pred(natPredicate, v(item))),
+  ];
+  const typedScope: SurfaceScope = { ...scope, localFormulas: () => [...(scope.localFormulas?.() ?? []), ...typings] };
+  const variables = new Set([...parameters, ...inner]);
+  const proves = (goalText: string, conditions: readonly string[]): boolean => {
+    try {
+      const goal = parseFormula(goalText, kernel, variables, header.number, typedScope);
+      // A nonempty list's tail is one shorter, which the trial may use.
+      const tails = conditions.flatMap(item => {
+        const nonempty = /^¬\((\S+) = \[\]\)$/u.exec(item);
+        return nonempty && lists.includes(nonempty[1]!) ? [`succ(length(listTail(${nonempty[1]}))) = length(${nonempty[1]})`] : [];
+      });
+      const facts = [...conditions, ...tails].map(item => parseFormula(item, kernel, variables, header.number, typedScope));
+      const locals = new Map(facts.map((formula, index) => [`h${index + 1}`, { formula, proof: assume(formula) }]));
+      const tactic = lists.length ? ["try omega", "try simp [length.cons]", "try omega"] : ["omega"];
+      elaborateTacticTheorem(kernel, "", [], [], [], goal, tactic.map(text => ({ number: header.number, text, indent: 2 })), scope,
+        { assumptions: [...typings, ...facts], locals, variables });
+      return true;
+    } catch { return false; }
+  };
+  const at = (call: { readonly args: string[] }, text: string): string =>
+    measuredSubstitute(text, new Map(parameters.map((item, index) => [item, `(${call.args[index]})`])));
+  // The natural parameters are the candidate measures, alone or in pairs.
+  const naturals = groups.binders.filter(item => item.type === "Nat").map(item => item.name);
+  const lists = groups.binders.filter(item => /^List\(/u.test(item.type) && !fixed.has(item.name)).map(item => item.name);
+  const candidates: string[] = [...naturals, ...lists.map(item => `length(${item})`),
+    ...(lists.length > 1 ? [lists.map(item => `length(${item})`).join(" + ")] : [])];
+  if (resolveOptional("lexMeasure", scope, candidate => kernel.functions.has(candidate))) {
+    for (const first of naturals) for (const second of naturals) if (first !== second) candidates.push(`(${first}, ${second})`);
+  }
+  for (const candidate of candidates) {
+    const pair = /^\((\S+), (\S+)\)$/u.exec(candidate);
+    const holds = calls.every(call => proves(pair
+      ? `${at(call, pair[1]!)} < ${pair[1]} ∨ (${at(call, pair[1]!)} = ${pair[1]} ∧ ${at(call, pair[2]!)} < ${pair[2]})`
+      : `${at(call, candidate)} < ${candidate}`, call.conditions));
+    if (holds) return candidate;
+  }
+  throw new SurfaceError(header.number, `${name} calls itself, and no parameter${parameters.length > 1 ? " or pair of parameters" : ""} decreases at every call by omega; ` +
+    "write its measure after the body, `measure μ by tactic`, or `measure μ` and a proof of one bullet per call");
+}
+
 function elaborateWellFoundedSetDefinition(kernel: Kernel, block: readonly SourceLine[], scope: SurfaceScope): string {
   const header = block[0]!;
   block = joinDefinitionClauseContinuations(block);
@@ -3821,6 +4879,8 @@ function elaborateRegistration(
   if (simp) { elaborateSimpRegistration(kernel, line, scope, environment, simp[1]!); return; }
   const unfold = /^register\s+unfold\s+(\S+)$/u.exec(line.text);
   if (unfold) { elaborateUnfoldRegistration(kernel, line, scope, environment, unfold[1]!); return; }
+  const recursive = /^register\s+equation\s+(\S+)(?:\s*:\s*(\S+))?$/u.exec(line.text);
+  if (recursive) { elaborateEquationRegistration(kernel, line, scope, environment, recursive[1]!, recursive[2]); return; }
   const ring = /^register\s+ring\s+\(([^()]*)\)\s*(?:\[\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\]|([^\s\p{L}\p{N}_(\[]+)\s*([\p{L}_][\p{L}\p{M}\p{N}_']*))\s*:=\s*(.+)$/u.exec(line.text);
   if (ring) {
     elaborateRingRegistration(kernel, line, scope, environment, ring[1]!, ring[2] === undefined ? ring[3]! : "[]", ring[2] ?? ring[4]!, ring[5]!);
@@ -3885,6 +4945,31 @@ function elaborateSimpRegistration(
  * they meet one through the fields of structures; its guards are
  * discharged from the context when it is used.
  */
+/**
+ * `register equation f.equation`, which a definition by a measure writes
+ * after its equation: `unfold f`, `rw f`, and `simp [f]` open `f` by that
+ * equation, once, rather than by the construction that defines it.
+ */
+function elaborateEquationRegistration(
+  kernel: Kernel, line: SourceLine, scope: SurfaceScope, environment: SurfaceEnvironment, rawName: string, resultType?: string,
+): void {
+  const name = resolveOptional(surfaceSymbol(rawName), scope, candidate => kernel.theorems.has(candidate));
+  if (!name) throw new SurfaceError(line.number, `an equation registration names a theorem; ${rawName} is not one in scope`);
+  let statement = kernel.theorems.get(name)!;
+  while (statement.tag === "forall") statement = statement.body;
+  while (statement.tag === "imp") statement = statement.right;
+  if (statement.tag !== "eq" || statement.left.tag !== "app") {
+    throw new SurfaceError(line.number, `an equation registration names an equation whose left side is an application; ${rawName} states ${formatFormula(statement)}`);
+  }
+  environment.registrations.push({
+    form: "equation", predicate: statement.left.fn, arity: 0, rules: [theorem(name)], ...(scope.moduleName ? { module: scope.moduleName } : {}),
+  });
+  // The result type, once proved, is the function's declared one, so its
+  // applications read in that type as any function's do.
+  const signature = environment.signatures.get(statement.left.fn);
+  if (resultType && signature?.kind === "function") environment.signatures.set(statement.left.fn, { ...signature, resultType });
+}
+
 function elaborateUnfoldRegistration(
   kernel: Kernel, line: SourceLine, scope: SurfaceScope, environment: SurfaceEnvironment, rawName: string,
 ): void {
@@ -4109,10 +5194,12 @@ interface RegistrationTables {
   readonly simp: readonly Proof[];
   /** The `ring` registrations by token, `⧸`, `↾`, or `[]`. */
   readonly rings: ReadonlyMap<string, readonly SurfaceRegistrationRecord[]>;
+  /** The equations that `unfold`, `rw`, and `simp` open a measured function with, by function: one, or one per clause. */
+  readonly equations: ReadonlyMap<string, readonly Proof[]>;
 }
 
 const EMPTY_REGISTRATION_TABLES: RegistrationTables = {
-  kinds: [], kindsByPredicate: new Map(), applications: new Map(), applicationKinds: new Map(), facts: new Map(), simp: [], rings: new Map(),
+  kinds: [], kindsByPredicate: new Map(), applications: new Map(), applicationKinds: new Map(), facts: new Map(), simp: [], rings: new Map(), equations: new Map(),
 };
 
 /** The key a fact is looked up under among the `facts` registrations. */
@@ -4172,7 +5259,9 @@ function registrationTables(kernel: Kernel, scope: SurfaceScope): RegistrationTa
     const list = rings.get(item.predicate);
     if (list) list.push(item); else rings.set(item.predicate, [item]);
   }
-  const tables: RegistrationTables = { kinds, kindsByPredicate, applications, applicationKinds, facts, simp, rings };
+  const equations = new Map<string, Proof[]>();
+  for (const item of visible) if (item.form === "equation") equations.set(item.predicate, [...(equations.get(item.predicate) ?? []), ...item.rules!]);
+  const tables: RegistrationTables = { kinds, kindsByPredicate, applications, applicationKinds, facts, simp, rings, equations };
   cache.registrations.set(key, tables);
   return tables;
 }
@@ -5099,7 +6188,11 @@ function elaborateBoundedGraphDefinition(
   const match = /^defgraph\s+(\S+)\s+(.*?)\(([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*∈\s*(.+)\)\s*:\s*(.+?)\s*:=\s*(.+)$/u.exec(heading);
   if (!match || !QUALIFIED_IDENTIFIER.test(match[1]!)) throw new SurfaceError(header.number,
     "expected `defgraph f (A : Set) (x ∈ A) : B := expression` followed by a closure proof");
-  const [, name, parameterSource, index, domain, codomain, value] = match;
+  const [, name, parameterSource, index, domain, codomain, written] = match;
+  // A value into ℝ, ℚ, or ℤ is read in that sort, so a quotient in it,
+  // (1 + 1 / n) ^ n : ℝ, is the division there and not the naturals'.
+  const codomainLabel = ({ "ℝ": "R", "ℚ": "Q", "ℤ": "Z" } as Record<string, string>)[codomain!.trim()];
+  const value = codomainLabel && written!.includes("/") ? `(${written} : ${codomainLabel})` : written;
   const parameters = parseBinderGroups(parameterSource!, header.number);
   if (parameters.rest || parameters.binders.some(binder =>
     !["Set", "Nat", "Real"].includes(binder.type) || binder.implicit) ||
@@ -7177,6 +8270,27 @@ function elaborateTacticTheorem(
           [inner(`__focus ${directive[2]} ${index}`), inner(record.tactic)]));
         continue;
       }
+      // simp [f] for f defined by well-founded recursion: its equation
+      // f(x, y) = … f(…) … matches its own right side, so simp would unfold
+      // it without end. Each call present unfolds once, as unfold f does,
+      // and simp then works with the other rules.
+      const simpCall = /^simp\s*\[(.*)\](\s+at\s+(\S+))?$/u.exec(raw.text);
+      if (simpCall && pending[0]) {
+        const names = splitTopLevel(simpCall[1]!, ",").map(item => item.trim()).filter(Boolean);
+        const target = simpCall[3] ? pending[0].locals.get(simpCall[3])?.formula : pending[0].goal;
+        const unfolding = target ? names.filter(name => {
+          const resolved = resolveOptional(surfaceSymbol(name), scope, candidate => kernel.definitions.has(candidate));
+          return resolved !== undefined && selfMatchingEquation(kernel, scope, resolved) &&
+            formulaMentionsFunction(target, resolved);
+        }) : [];
+        if (unfolding.length) {
+          const at = simpCall[2] ?? "";
+          const rest = names.filter(name => !unfolding.includes(name));
+          lines[lineIndex] = { ...raw, text: `unfold ${unfolding[0]}${at}` };
+          lines.splice(lineIndex + 1, 0, ...unfolding.slice(1).map(name => inner(`unfold ${name}${at}`)),
+            inner(rest.length ? `simp [${rest.join(", ")}]${at}` : `simp${at}`));
+        }
+      }
       // t <;> u: run t, then u on each goal t leaves.
       const chained = findTopLevel(raw.text, "<;>");
       if (chained > 0) {
@@ -7612,6 +8726,9 @@ function elaborateTacticTheorem(
       const decided = decideTruthValues(kernel, result.formula,
         [...defaults, ...externalRules, ...localRules], current.assumptions, variables, compute);
       if (decided) result = { formula: decided.formula, proof: decided.forward(result.proof) };
+      // Two different constructors are never equal: false = true is ⊥.
+      const clash = constructorClash(kernel, result.formula, result.proof);
+      if (clash) result = { formula: bottom, proof: clash };
       if (result.formula.tag === "bottom") { close(line, falseElim(current.goal, result.proof)); continue; }
       // A residue the other facts of the context refute, x ∉ A beside
       // hA : x ∈ A, closes the goal too; otherwise the residue stands as
@@ -8058,7 +9175,34 @@ function elaborateTacticTheorem(
       // the rest reaches every remaining instance. Local facts discharge a
       // rule's premises only; they never rewrite, so the result does not
       // depend on which equalities are in context.
-      const rules = definitionEquations(kernel, rule);
+      // A measured function's equations mention the function again, so they
+      // open the calls the formula has, once each, and not the new ones.
+      const recursiveName = (rule as { readonly name?: string }).name;
+      const recursiveEntry = recursiveName ? [...registrationTables(kernel, scope).equations]
+        .find(([, items]) => items.some(item => (item as { readonly name?: string }).name === recursiveName)) : undefined;
+      const recursiveFunction = recursiveEntry?.[0];
+      const rules = recursiveEntry ? recursiveEntry[1] : definitionEquations(kernel, rule);
+      const callCount = (formula: Formula | undefined): number => {
+        if (!recursiveFunction || !formula) return 256;
+        const seen = new Set<string>();
+        const visitTerm = (term: Term): void => {
+          if (term.tag !== "app") return;
+          if (term.fn === recursiveFunction) seen.add(termCanonical(term));
+          term.args.forEach(visitTerm);
+        };
+        const visit = (item: Formula): void => {
+          switch (item.tag) {
+            case "eq": visitTerm(item.left); visitTerm(item.right); return;
+            case "pred": item.args.forEach(visitTerm); return;
+            case "bottom": return;
+            case "forall": case "exists": visit(item.body); return;
+            default: visit(item.left); visit(item.right);
+          }
+        };
+        visit(formula);
+        return seen.size;
+      };
+      const unfoldLimit = callCount(targetFormula);
       const otherFacts = (except?: LocalProof): Proof[] =>
         [...current.locals.values()].filter(item => item !== except).map(item => item.proof);
       if (unfold[2]) {
@@ -8077,7 +9221,7 @@ function elaborateTacticTheorem(
         } catch { head = undefined; }
         const start = head ?? local;
         const rest = unfoldThroughout(kernel, start.formula, rules, current.assumptions,
-          otherFacts(local), visibility, variables);
+          otherFacts(local), visibility, variables, head && recursiveFunction ? unfoldLimit - 1 : unfoldLimit);
         if (!head && !rest) {
           throw new SurfaceError(line.number,
             `unfold ${unfold[1]} finds nothing to unfold in ${unfold[2]} : ${formatFormula(local.formula)}` +
@@ -8113,7 +9257,7 @@ function elaborateTacticTheorem(
         }
         const start = head?.formula ?? current.goal;
         const rest = unfoldThroughout(kernel, start, rules, current.assumptions,
-          otherFacts(), visibility, variables);
+          otherFacts(), visibility, variables, head && recursiveFunction ? unfoldLimit - 1 : unfoldLimit);
         if (!head && !rest) {
           throw new SurfaceError(line.number,
             `unfold ${unfold[1]} finds nothing to unfold in the goal ${formatFormula(current.goal)}` +
@@ -8774,6 +9918,30 @@ function elaborateTacticTheorem(
       let cursor = 0;
       const holes: Formula[] = [];
       const witnessGuards = new Set<string>();
+      // Whether an entry is evidence for a formula: a hole, a keyword, a
+      // nested constructor, or a proof expression that proves it.
+      const provesEntry = (entry: string, formula: Formula): boolean => {
+        if (entry === "_" || entry === "?_" || entry === "assumption" || entry === "rfl" || entry.startsWith("⟨")) return true;
+        // A script is evidence where it proves the formula; any other proof
+        // expression is evidence wherever it stands, as it always was.
+        const script = /^\(?\s*by\s/u.test(entry);
+        try {
+          const proof = parseProofExpression(kernel, entry, current, variables, line.number, scope, { expectedConclusion: formula });
+          return !script || formulaEquals(kernel.checkProof(proof, current.assumptions), formula);
+        } catch { return false; }
+      };
+      // A bound proved by a fact in context or by typing.
+      const routineBound = (formula: Formula): Proof | undefined => {
+        const local = [...current.locals.values()].find(item => formulaEquals(item.formula, formula));
+        const assumed = current.assumptions.find(item => formulaEquals(item, formula));
+        if (local) return local.proof;
+        if (assumed) return assume(assumed);
+        if (formula.tag !== "pred" || !formula.args.length) return undefined;
+        try {
+          return proveRefinement(kernel, formula.args.at(-1)!, formula.pred, formula.args.slice(0, -1), current.assumptions,
+            [...current.locals.values()].map(item => item.proof), visibility);
+        } catch { return undefined; }
+      };
       const build = (formula: Formula, entryPosition = true): ((proofs: readonly Proof[]) => Proof) => {
         const next = entries[cursor];
         // A hole at a conjunction with entries still to come stands for the
@@ -8869,6 +10037,19 @@ function elaborateTacticTheorem(
           const instance = substituteFormula(formula.body, formula.variable, witness);
           // The bound of the witness, a ∈ ℕ in ∃ a ∈ ℕ, …, is routine.
           if (instance.tag === "and") witnessGuards.add(formulaCanonical(instance.left));
+          // A bound need not be written: an entry where the bound stands
+          // that does not prove it, or the conjunction it opens, stands for
+          // what follows, and the bound is proved by a fact or by typing.
+          // So ⟨1, 1, (by omega)⟩ proves ∃ a ∈ ℕ, ∃ b ∈ ℕ, n = 3 * a + 5 * b,
+          // as Lean's ⟨1, 1, by omega⟩ proves its typed existentials.
+          if (instance.tag === "and" && cursor < entries.length && !provesEntry(entries[cursor]!, instance.left) &&
+              !provesEntry(entries[cursor]!, instance)) {
+            const routine = routineBound(instance.left);
+            if (routine) {
+              const evidence = build(instance.right);
+              return proofs => existsIntro(formula.variable, formula.body, witness, andIntro(routine, evidence(proofs)));
+            }
+          }
           const evidence = build(instance);
           return proofs => existsIntro(formula.variable, formula.body, witness, evidence(proofs));
         }
@@ -10405,6 +11586,12 @@ function elaborateTacticTheorem(
             const right = left && search(goal.right, facts);
             return left && right ? andIntro(left, right) : undefined;
           }
+          if (goal.tag === "exists" || goal.tag === "forall") {
+            // A goal outside linear arithmetic holds when the facts are
+            // contradictory, as in the base case 8 ≤ 0 → ∃ a ∈ ℕ, ….
+            const absurd = search(bottom, facts);
+            return absurd ? falseElim(goal, absurd) : undefined;
+          }
           if (goal.tag === "or") {
             // A ∨ B by contradiction: ¬(A ∨ B) gives ¬A and ¬B.
             const negated = not(goal);
@@ -10429,6 +11616,10 @@ function elaborateTacticTheorem(
               // fresh witness.
               const taken = new Set([...freeFormulaVariables(goal), ...facts.flatMap(item => [...freeFormulaVariables(item.formula)]),
                 ...current.assumptions.flatMap(item => [...freeFormulaVariables(item)]), ...core.extraAssumptions.flatMap(item => [...freeFormulaVariables(item)])]);
+              // A name used by no other opening: a fact's proof may open an
+              // existential of its own, and the kernel refuses a witness
+              // that is free in an assumption around it.
+              for (const item of facts) proofWitnesses(item.proof).forEach(name => taken.add(name));
               let witness = `${formula.variable}_omega`;
               while (taken.has(witness)) witness += "'";
               const instance = substituteFormula(formula.body, formula.variable, v(witness));
@@ -10443,6 +11634,27 @@ function elaborateTacticTheorem(
               const left = branch(formula.left);
               const right = left && branch(formula.right);
               return left && right ? orElim(fact.proof, left, right) : undefined;
+            }
+            if (formula.tag === "imp" && formula.right.tag === "bottom" && formula.left.tag === "or") {
+              // ¬(A ∨ B) is ¬A and ¬B, so a goal of three cases or more
+              // gives every case's denial.
+              const [a, b] = [formula.left.left, formula.left.right];
+              const notA = impIntro(a, impElim(fact.proof, orIntroLeft(assume(a), b)));
+              const notB = impIntro(b, impElim(fact.proof, orIntroRight(a, assume(b))));
+              return search(goal, [...rest, ...lifted({ formula: not(a), proof: notA }), ...lifted({ formula: not(b), proof: notB })]);
+            }
+            if (formula.tag === "imp" && formula.right.tag === "bottom" &&
+                formula.left.tag === "imp" && formula.left.right.tag === "bottom") {
+              // ¬¬A is A.
+              const inner = formula.left.left;
+              return search(goal, [...rest, ...lifted({ formula: inner, proof: dne(inner, fact.proof) })]);
+            }
+            if (formula.tag === "imp" && formula.right.tag === "bottom" && formula.left.tag === "and") {
+              // ¬(A ∧ B) is ¬A ∨ ¬B, by cases on A.
+              const [a, b] = [formula.left.left, formula.left.right];
+              const notB = impIntro(b, impElim(fact.proof, andIntro(assume(a), assume(b))));
+              const cases = orElim(excludedMiddle(a), orIntroRight(not(a), notB), orIntroLeft(assume(not(a)), not(b)));
+              return search(goal, [...rest, { formula: or(not(a), not(b)), proof: cases }]);
             }
             if (formula.tag === "imp" && formula.right.tag === "bottom" && formula.left.tag === "eq" &&
                 core.isInteger(formula.left.left) && core.isInteger(formula.left.right)) {
@@ -12613,7 +13825,9 @@ function unfoldThroughout(
   kernel: Kernel, formula: Formula, rules: readonly Proof[],
   assumptions: readonly Formula[], facts: readonly Proof[],
   visibility: ScopeVisibility | undefined, taken: ReadonlySet<string>,
+  limit = 256,
 ): UnfoldTransport | undefined {
+  let remaining = limit;
   const identity = (item: Formula): UnfoldTransport =>
     ({ formula: item, forward: proof => proof, backward: proof => proof });
   const compose = (
@@ -12651,7 +13865,7 @@ function unfoldThroughout(
   // distinct instances, well above any formula met in practice.
   const flat = (start: Formula): UnfoldTransport | undefined => {
     let result: UnfoldTransport | undefined;
-    for (let round = 0; round < 256; round += 1) {
+    for (let round = 0; round < 256 && remaining > 0; round += 1) {
       const current = result?.formula ?? start;
       let step: UnfoldTransport | undefined;
       for (const rule of rules) {
@@ -12659,6 +13873,7 @@ function unfoldThroughout(
         if (step) break;
       }
       if (!step) break;
+      remaining -= 1;
       result = compose(result, step);
     }
     return result;
@@ -14017,6 +15232,8 @@ function naturalTransport(
   const natMod = fn("mod", 2);
   const modLess = law("mod.less");
   const modEquation = law("mod.equation");
+  const natQuotient = fn("quotientNat", 2);
+  const quotientEquation = law("quotientNat.equation");
   if (!natPredicate || !natLe || !natLess || !cast || !intLe || !intLess || Object.values(laws).some(item => !item)) return undefined;
   // Naturals the search assumed, such as an opened quotient, with their facts.
   const known = new Map<string, Proof>();
@@ -14168,12 +15385,20 @@ function naturalTransport(
     // A remainder by a nonzero literal, n % k, brings n % k < k and
     // ∃ q, Nat(q) ∧ n = k * q + n % k, as facts about naturals for the
     // search to move and open.
+    // A quotient, n / k, brings n = k * (n / k) + n % k, and its remainder
+    // then brings its own facts.
     remainders: (formulas: readonly Formula[]) => {
       const found = new Map<string, Term>();
+      const quotients = new Map<string, Term>();
       const visitTerm = (term: Term): void => {
         if (term.tag !== "app") return;
         term.args.forEach(visitTerm);
-        if (term.fn === natMod && term.args.length === 2 && (naturalValue(term.args[1]!) ?? 0n) > 0n) found.set(termCanonical(term), term);
+        if (term.fn === natMod && term.args.length === 2 && naturalValue(term.args[1]!) !== 0n) found.set(termCanonical(term), term);
+        if (natQuotient && natMod && quotientEquation && term.fn === natQuotient && term.args.length === 2) {
+          quotients.set(termCanonical(term), term);
+          const remainder = app(natMod, term.args[0]!, term.args[1]!);
+          if (naturalValue(term.args[1]!) !== 0n) found.set(termCanonical(remainder), remainder);
+        }
       };
       const visit = (formula: Formula): void => {
         switch (formula.tag) {
@@ -14186,8 +15411,30 @@ function naturalTransport(
       };
       formulas.forEach(visit);
       const facts: LocalProof[] = [];
+      for (const term of quotients.values()) {
+        const [n, k] = term.args as [Term, Term];
+        try {
+          const proof = discharge(at(theorem(quotientEquation!), k, n));
+          if (proof) facts.push({ formula: kernel.checkProof(proof, [...assumptions()]), proof });
+        } catch { /* the law does not apply here */ }
+      }
       for (const term of found.values()) {
         const [n, k] = term.args as [Term, Term];
+        if (naturalValue(k) === undefined) {
+          // A divisor that is not a literal: either it is 0, or the
+          // remainder is below it. The search splits the disjunction.
+          if (!modLess || !isNatural(k)) continue;
+          try {
+            const guarded = discharge(at(theorem(modLess), n, k));
+            if (!guarded) continue;
+            const zero = eq(k, nat0());
+            const below = impElim(guarded, assume(not(zero)));
+            const less = kernel.checkProof(below, [...assumptions(), not(zero)]);
+            const proof = orElim(excludedMiddle(zero), orIntroLeft(assume(zero), less), orIntroRight(zero, below));
+            facts.push({ formula: kernel.checkProof(proof, [...assumptions()]), proof });
+          } catch { /* the law does not apply here */ }
+          continue;
+        }
         let nonzero: Proof | undefined;
         try { nonzero = proveLiteralDisequality(kernel, k, nat0()); } catch { nonzero = undefined; }
         if (!nonzero || !modLess || !modEquation) continue;
@@ -14219,6 +15466,12 @@ function naturalTransport(
             const numeral = instance(laws.numeral!, operand);
             if (numeral) facts.push({ formula: kernel.checkProof(numeral, [...assumptions()]), proof: numeral });
             continue;
+          }
+          // A compound operand, n + 11, has its cast pushed through as
+          // elsewhere: ↑(n + 11) = ↑n + 11 relates it to the other atoms.
+          const pushed = push(operand, new Map(atoms));
+          if (pushed && !termEquals(pushed.term, app(cast!, operand))) {
+            try { facts.push({ formula: kernel.checkProof(pushed.equation, [...assumptions()]), proof: pushed.equation }); } catch { /* left as an atom */ }
           }
           if (atoms.has(termCanonical(operand))) continue;
           const operandNonneg = instance(laws.nonneg!, operand);
@@ -15645,6 +16898,8 @@ function resolveProof(kernel: Kernel, rawName: string, line: number, scope: Surf
   if (name) {
     if (kernel.theorems.has(name)) return theorem(name);
     if (kernel.axioms.has(name)) return axiom(name);
+    const recursive = kernel.definitions.has(name) ? registrationTables(kernel, scope).equations.get(name) : undefined;
+    if (recursive) return recursive[0]!;
     if (kernel.definitions.has(name)) return preferredDefinitionProof(name, kernel.definitions.get(name)!);
     const property = definitionProperty(kernel, name);
     if (property) return definition(property.definition, property.property);
@@ -18433,6 +19688,11 @@ function resolveRules(kernel: Kernel, names: readonly string[], line: number, sc
       continue;
     }
     const record = kernel.definitions.get(name);
+    const recursive = record ? registrationTables(kernel, scope).equations.get(name) : undefined;
+    if (recursive) {
+      rules.push(...recursive);
+      continue;
+    }
     if (record) {
       const equations = [...record.properties.keys()].filter(key => key.startsWith("equation.")).sort();
       if (equations.length === 0) rules.push(preferredDefinitionProof(name, record));
@@ -20153,8 +21413,13 @@ function parseFormula(
   for (const operator of [" in ", "∈"] as const) {
     const index = findTopLevel(source, operator);
     if (index >= 0) {
-      const element = parseTerm(source.slice(0, index), kernel, variables, line, scope);
+      let element = parseTerm(source.slice(0, index), kernel, variables, line, scope);
       const container = source.slice(index + operator.length).trim();
+      // A quotient of naturals asserted to lie in ℝ, ℚ, or ℤ is read there.
+      const numberSort = ({ "ℝ": "Real", "ℚ": "Rational", "ℤ": "Integer" } as Record<string, string>)[container];
+      const sortName = numberSort && containsFunction(element, QUOTIENT_NAT)
+        ? resolveOptional(numberSort, scope, candidate => kernel.predicates.get(candidate) === 1) : undefined;
+      if (sortName) element = parseTerm(source.slice(0, index), kernel, variables, line, scope, sortName);
       const environment = surfaceEnvironments.get(kernel);
       if (environment && explicitClassExpression(container, kernel, scope, classParameters)) {
         return classMembershipFormula(
@@ -20175,8 +21440,16 @@ function parseFormula(
         const term = parseTerm(text, kernel, variables, line, scope);
         return setRelation ? structureCarrier(kernel, scope, term) : term;
       };
-      const [left, right] = naturalizeRingNumerals(kernel, scope,
-        operand(source.slice(0, index)), operand(source.slice(index + token.length)));
+      let [leftOperand, rightOperand] = [operand(source.slice(0, index)), operand(source.slice(index + token.length))];
+      // A quotient of naturals compared with a term of another sort is read
+      // in that sort: 1 / n < ε with ε real is 1 / (n:R) < ε.
+      [leftOperand, rightOperand] = [
+        rereadQuotient(kernel, scope, leftOperand, rightOperand, sort =>
+          parseTerm(source.slice(0, index), kernel, variables, line, scope, sort)),
+        rereadQuotient(kernel, scope, rightOperand, leftOperand, sort =>
+          parseTerm(source.slice(index + token.length), kernel, variables, line, scope, sort)),
+      ];
+      const [left, right] = naturalizeRingNumerals(kernel, scope, leftOperand, rightOperand);
       rejectUnplacedRingComparison(kernel, scope, left, right, token, line);
       rejectAnnotationAgainstOperand(kernel, scope, line, left, right, token);
       rejectConflictingMembership(kernel, scope, line, left);
@@ -20345,7 +21618,11 @@ function parseFormula(
   const equality = findTopLevel(source, "=");
   if (equality >= 0) {
     const left = parseTerm(source.slice(0, equality), kernel, variables, line, scope);
-    const right = parseTerm(source.slice(equality + 1), kernel, variables, line, scope);
+    // A quotient of naturals beside a term of another sort is read in that
+    // sort, as on paper: x = 1 / n with x real is x = 1 / (n:R), not the
+    // natural quotient rounded and then cast.
+    const right = rereadQuotient(kernel, scope, parseTerm(source.slice(equality + 1), kernel, variables, line, scope), left,
+      sort => parseTerm(source.slice(equality + 1), kernel, variables, line, scope, sort));
     rejectAnnotationAgainstOperand(kernel, scope, line, left, right, "=");
     let operands = harmonizeTypedNumerals(kernel, scope, line, ...naturalizeRingNumerals(kernel, scope, left, right));
     operands = [
@@ -20636,7 +21913,18 @@ function termTypeDescriptor(kernel: Kernel, term: Term, scope: SurfaceScope): Bi
   if (naturalValue(term) !== undefined) return { name: "_", type: "Nat" };
   if (term.tag === "var") return scope.binderTypes?.get(term.name);
   const signature = surfaceEnvironments.get(kernel)?.signatures.get(term.fn);
-  if (!signature?.resultType) return undefined;
+  if (!signature?.resultType) {
+    // A constructor with a field of its own type, x :: xs, has the type of
+    // that field: a cons of a List(A) is a List(A).
+    for (const data of kernel.datatypes.values()) {
+      const constructor = data.constructors.find(item => item.name === term.fn);
+      if (constructor) {
+        const field = constructor.recursiveFields[0];
+        return field === undefined || !term.args[field] ? undefined : termTypeDescriptor(kernel, term.args[field]!, scope);
+      }
+    }
+    return undefined;
+  }
   const listCarrier = listLiteralCarriers.get(term);
   if (listCarrier) return { name: "_", type: signature.resultType, typeArguments: [listCarrier] };
   const substitution = new Map(signature.parameters.map((parameter, index) => [parameter.name, term.args[index]!]));
@@ -20842,6 +22130,67 @@ function requiredTypedNumeral(
   const label = type.split(".").at(-1)!;
   throw new SurfaceError(line, `the literal ${value} stands where ${/^[AEIOU]/u.test(label) ? "an" : "a"} ${label} is expected, but ` +
     missingNumeralAdvice(kernel, label, type, value) + `; it is not read as the natural number ${value}`);
+}
+
+const QUOTIENT_NAT = "Grace.Cumulus.Nat.Division.quotientNat";
+
+/**
+ * Whether a definition's registered equation matches its own right side:
+ * f(x, y) = … f(…) … with distinct variables on the left, as a definition
+ * by well-founded recursion states it.
+ */
+function selfMatchingEquation(kernel: Kernel, scope: SurfaceScope, name: string): boolean {
+  const rules = registrationTables(kernel, scope).equations.get(name);
+  if (!rules) return false;
+  return rules.some(rule => {
+    let formula: Formula;
+    try { formula = kernel.checkProof(rule, []); } catch { return false; }
+    while (formula.tag === "forall" || formula.tag === "imp") formula = formula.tag === "forall" ? formula.body : formula.right;
+    if (formula.tag !== "eq" || formula.left.tag !== "app" || formula.left.fn !== name) return false;
+    const args = formula.left.args;
+    const general = args.every(arg => arg.tag === "var") && new Set(args.map(arg => arg.tag === "var" ? arg.name : "")).size === args.length;
+    return general && containsFunction(formula.right, name);
+  });
+}
+
+
+/**
+ * A proof of ⊥ from a proof of an equation between two different
+ * constructors of one datatype without parameters, Bool.false = Bool.true,
+ * by the datatype's disjointness law.
+ */
+function constructorClash(kernel: Kernel, formula: Formula, proof: Proof): Proof | undefined {
+  if (formula.tag !== "eq" || formula.left.tag !== "app" || formula.right.tag !== "app") return undefined;
+  const [left, right] = [formula.left, formula.right];
+  if (left.fn === right.fn) return undefined;
+  for (const record of kernel.datatypes.values()) {
+    if (record.parameters?.length) continue;
+    const names = record.constructors.map(item => item.name);
+    const [i, j] = [names.indexOf(left.fn), names.indexOf(right.fn)];
+    if (i < 0 || j < 0) continue;
+    const local = (name: string): string => name.slice(name.lastIndexOf(".") + 1);
+    const [first, second] = i < j ? [left, right] : [right, left];
+    const property = `disjoint.${local(first.fn)}.${local(second.fn)}`;
+    if (!kernel.definitions.get(record.name)?.properties.has(property)) return undefined;
+    try {
+      const disjoint = at(definition(record.name, property), ...first.args, ...second.args);
+      return impElim(disjoint, i < j ? proof : symm(proof));
+    } catch { return undefined; }
+  }
+  return undefined;
+}
+
+/**
+ * A term holding a quotient of naturals, read again in the one number sort
+ * of the term beside it when that sort is not ℕ: the quotient is then the
+ * division of that sort with its natural operands cast, as on paper.
+ */
+function rereadQuotient(
+  kernel: Kernel, scope: SurfaceScope, term: Term, beside: Term, reread: (sort: string) => Term,
+): Term {
+  if (!containsFunction(term, QUOTIENT_NAT) || containsFunction(beside, QUOTIENT_NAT)) return term;
+  const sorts = [...termTypeNames(kernel, beside, scope)].filter(item => item !== "Set" && item !== "Nat");
+  return sorts.length === 1 ? reread(sorts[0]!) : term;
 }
 
 /**
@@ -22308,7 +23657,6 @@ function splitConditional(
   if (!found) return undefined;
   const conditional = found;
   const testTerm = conditional.args[0]!;
-  const [yesTerm, noTerm] = [conditional.args[1]!, conditional.args[2]!];
   const facts = [...current.locals.values()].map(item => item.proof);
   const law = (name: string): string => {
     const resolved = resolveOptional(name, scope, candidate => kernel.theorems.has(candidate));
@@ -22335,15 +23683,15 @@ function splitConditional(
   const isTest = testTerm.tag === "app" && testTerm.fn === test && testTerm.args.length === 2;
   let condition: Formula;
   // For each case, the equation of the choice with its branch.
-  let equation: (truth: boolean) => Proof;
-  const reduceWith = (truth: boolean, testValue: Proof): Proof =>
+  let equation: (truth: boolean, yesTerm: Term, noTerm: Term) => Proof;
+  const reduceWith = (truth: boolean, testValue: Proof, yesTerm: Term, noTerm: Term): Proof =>
     trans(congr(choice, testValue, refl(yesTerm), refl(noTerm)),
       at(theorem(law(truth ? "ifThenElse.then" : "ifThenElse.else")), yesTerm, noTerm));
   if (!isTest) {
     const trueName = fn("Bool.true", 0);
     if (!trueName) throw new SurfaceError(line, "split on a Boolean condition needs Bool.true in scope");
     condition = eq(testTerm, app(trueName));
-    equation = truth => {
+    equation = (truth, yesTerm, noTerm) => {
       const premise = truth ? condition : not(condition);
       return instance(truth ? "ifThenElse.bool_then" : "ifThenElse.bool_else", [testTerm, yesTerm, noTerm], premise, assume(premise),
         [...current.assumptions, premise]);
@@ -22358,7 +23706,7 @@ function splitConditional(
       const singletonLaw = resolveOptional("singleton.membership", scope, candidate => kernel.theorems.has(candidate));
       if (!singletonLaw) throw new SurfaceError(line, "split on this condition needs singleton.membership: import Grace.Cumulus.Set");
       const emptyInSingleton = impElim(iffElimRight(at(theorem(singletonLaw), element, element)), refl(element));
-      equation = truth => {
+      equation = (truth, yesTerm, noTerm) => {
         const premise = truth ? condition : not(condition);
         const context = [...current.assumptions, premise];
         const proofOfMember = truth
@@ -22366,7 +23714,7 @@ function splitConditional(
           : impIntro(member, impElim(assume(premise), andElimRight(impElim(iffElimLeft(membership), assume(member)))));
         const testValue = instance(truth ? "ifThenElse.mem_true" : "ifThenElse.mem_false", [set, element],
           truth ? member : not(member), proofOfMember, context);
-        return reduceWith(truth, testValue);
+        return reduceWith(truth, testValue, yesTerm, noTerm);
       };
     } else {
       const lessEqual = resolveOptional("LessEqual", scope, candidate => kernel.predicates.get(candidate) === 2);
@@ -22384,20 +23732,44 @@ function splitConditional(
       } else {
         condition = pred("in", element, set); kind = "mem"; lawArguments = [set, element];
       }
-      equation = truth => {
+      equation = (truth, yesTerm, noTerm) => {
         const premise = truth ? condition : not(condition);
         const testValue = instance(`ifThenElse.${kind}_${truth ? "true" : "false"}`, lawArguments, premise, assume(premise),
           [...current.assumptions, premise]);
-        return reduceWith(truth, testValue);
+        return reduceWith(truth, testValue, yesTerm, noTerm);
       };
     }
   }
-  const variable = freshSurfaceVariable("__branch", new Set([...freeFormulaVariables(current.goal)]));
-  const motive = replaceTermInFormula(current.goal, conditional, v(variable));
-  const side = (truth: boolean): { goal: Formula; lift: (proof: Proof) => Proof } => ({
-    goal: replaceTermInFormula(current.goal, conditional, truth ? yesTerm : noTerm),
-    lift: proof => eqElim(equation(truth), variable, motive, proof, true),
-  });
+  // Every if on the same condition reads the same way in a case, so each
+  // occurrence is replaced by its branch, the outermost first.
+  const sameTest = (term: Term): (Term & { tag: "app" }) | undefined => {
+    if (term.tag !== "app") return undefined;
+    if (term.fn === choice && term.args.length === 3 && termEquals(term.args[0]!, testTerm)) return term;
+    for (const item of term.args) { const inner = sameTest(item); if (inner) return inner; }
+    return undefined;
+  };
+  const firstIn = (formula: Formula): (Term & { tag: "app" }) | undefined => {
+    switch (formula.tag) {
+      case "eq": return sameTest(formula.left) ?? sameTest(formula.right);
+      case "pred": for (const item of formula.args) { const inner = sameTest(item); if (inner) return inner; } return undefined;
+      case "bottom": case "forall": case "exists": return undefined;
+      default: return firstIn(formula.left) ?? firstIn(formula.right);
+    }
+  };
+  const side = (truth: boolean): { goal: Formula; lift: (proof: Proof) => Proof } => {
+    const steps: { motive: Formula; variable: string; equation: Proof }[] = [];
+    let goal = current.goal;
+    for (let count = 0; count < 64; count += 1) {
+      const occurrence = firstIn(goal);
+      if (!occurrence) break;
+      const variable = freshSurfaceVariable("__branch", new Set([...freeFormulaVariables(goal)]));
+      steps.push({ motive: replaceTermInFormula(goal, occurrence, v(variable)), variable,
+        equation: equation(truth, occurrence.args[1]!, occurrence.args[2]!) });
+      goal = replaceTermInFormula(goal, occurrence, truth ? occurrence.args[1]! : occurrence.args[2]!);
+    }
+    return { goal, lift: proof => steps.reduceRight((inner, step) =>
+      eqElim(step.equation, step.variable, step.motive, inner, true), proof) };
+  };
   return { condition, yes: side(true), no: side(false) };
 }
 
@@ -22710,7 +24082,9 @@ function conditionalTerm(text: string, kernel: Kernel, variables: ReadonlySet<st
   return build(condition, yes, no);
 }
 
-function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>, line: number, scope: SurfaceScope): Term {
+function parseTerm(
+  text: string, kernel: Kernel, variables: ReadonlySet<string>, line: number, scope: SurfaceScope, expectedSort?: string,
+): Term {
   const conditional = conditionalTerm(text, kernel, variables, line, scope);
   if (conditional) return conditional;
   // The index of a big operator is a natural number in its body: its sort
@@ -23457,7 +24831,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         left = applied(left);
         continue;
       }
-      const candidates = (exponentDepth ? baseGroups : notationGroups).get(peek() ?? "");
+      let candidates = (exponentDepth ? baseGroups : notationGroups).get(peek() ?? "");
       const shape = candidates?.[0];
       if (!candidates || !shape || shape.precedence < minimumPrecedence) break;
       take(shape.token);
@@ -23482,8 +24856,12 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         !item.leftOperandType && !item.rightOperandType) : undefined;
       const naturalSort = naturalDeclaration?.operandType;
       const leftNatural = naturalSort !== undefined && placementSorts(kernel, scope, left, [naturalSort]).length > 0;
+      // A bare literal on the left takes the sort its position expects, so
+      // 1 + 1 / n read as a real reads the quotient as a real too.
+      const literalExpected = naturalValue(left) !== undefined && expected !== undefined &&
+        candidates.some(item => notationOperandTypes(item)[0] === expected);
       let right = expression(shape.associativity === "left" ? shape.precedence + 1 : shape.precedence,
-        leftNatural ? naturalSort : leftSorts.length === 1 ? leftSorts[0] : expected);
+        leftNatural ? naturalSort : literalExpected ? expected : leftSorts.length === 1 ? leftSorts[0] : expected);
       rejectAnnotationAgainstOperand(kernel, scope, line, left, right, shape.token);
       rejectConflictingMembership(kernel, scope, line, left);
       rejectConflictingMembership(kernel, scope, line, right);
@@ -23513,7 +24891,21 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         left = app(ring.call2, shape.token === "*" ? ring.mul : ring.add, left, right);
         continue;
       }
+      // A quotient of two numerals is the real one, 1 / 2, whenever a
+      // division other than the naturals' is in scope: the natural quotient
+      // of numerals rounds, so it is read only where it is the one division.
+      // Otherwise the naturals' quotient is read only between naturals, so
+      // X ^ n / n! with X real stays the real quotient.
       const rightTypes = termTypeNames(kernel, right, scope);
+      if (shape.token === "/") {
+        const numerals = naturalValue(left) !== undefined && naturalValue(right) !== undefined;
+        const naturals = leftTypes.has("Nat") && (rightTypes.has("Nat") || naturalValue(right) !== undefined);
+        const others = candidates.filter(item => notationOperandTypes(item)[0] !== "Nat");
+        // A position that expects another sort with a division, ℝ in
+        // (1 + 1 / n) ^ n : ℝ, reads the quotient there, casting n.
+        const expectedOther = expected !== undefined && others.some(item => notationOperandTypes(item)[0] === expected);
+        if ((numerals || !naturals || expectedOther) && others.length && others.length < candidates.length) candidates = others;
+      }
       const exactTyped = candidates.filter(item => {
         const [leftType, rightType] = notationOperandTypes(item);
         return leftType && rightType && leftTypes.has(leftType) && rightTypes.has(rightType);
@@ -23620,7 +25012,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
     }
     return left;
   };
-  const result = expression(0);
+  const result = expression(0, expectedSort);
   if (cursor !== tokens.length) throw new SurfaceError(line, `unexpected token ${tokens[cursor]!.text}`);
   wholeTermAnnotation = annotationSpans.get(`0 ${tokens.length}`);
   return result;

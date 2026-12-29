@@ -1000,6 +1000,14 @@ export interface WorkbenchShadowedProperty {
  * the definition `rationalCut` with its `membership` property): a name that
  * then resolves to the theorem and hides the property.
  */
+/** A function defined by a measure: its own equation applies its construction, `f.measured`, and its stated equation is the theorem `f.equation`. */
+function measuredConstruction(equation: Formula, definition: string): boolean {
+  let body = equation;
+  while (body.tag === "forall") body = body.body;
+  while (body.tag === "imp") body = body.right;
+  return body.tag === "eq" && body.right.tag === "app" && body.right.fn === `${definition}.measured`;
+}
+
 export function shadowedProperties(kernel: ReturnType<typeof createSetTheoryKernel>, loaded: readonly LoadedModule[]): WorkbenchShadowedProperty[] {
   const result: WorkbenchShadowedProperty[] = [];
   for (const item of loaded) {
@@ -1009,6 +1017,7 @@ export function shadowedProperties(kernel: ReturnType<typeof createSetTheoryKern
         const definition = theorem.slice(0, cut);
         const property = theorem.slice(cut + 1);
         if (!kernel.definitions.get(definition)?.properties.has(property)) continue;
+        if (property === "equation" && measuredConstruction(kernel.definitions.get(definition)!.properties.get(property)!, definition)) break;
         result.push({ theorem, definition, property, ...(item.module ? { module: item.module } : {}), file: item.file, line: lines.get(theorem) ?? 1 });
         break;
       }
