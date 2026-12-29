@@ -1980,6 +1980,11 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
       throw new SurfaceError(header.number, `a definition by a measure currently takes natural-number parameters; ${binder.name} has type ${binder.type}`);
     }
   }
+  for (const needed of ["measureOrder.wellFounded", "measureOrder.induction", "Functional.apply_of_mem", "fst.pair", "ifThenElse.then", "Ordinal.natural"]) {
+    if (!resolveOptional(needed, scope, candidate => kernel.theorems.has(candidate))) {
+      throw new SurfaceError(header.number, `a definition by a measure is built from ${needed} and the rest of Grace.Cumulus.Set.Ordinal.Recursion; import it`);
+    }
+  }
   const carriers = groups.binders.map(item => MEASURED_CARRIERS[item.type]!);
   const resultCarrier = MEASURED_CARRIERS[result];
   const body = definition.slice(assign + 2).trim();
@@ -2092,7 +2097,7 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
       const notNatural = lexicographic.find(part => !isNatural(part));
       if (notNatural) throw new SurfaceError(clause.number, `each component of a lexicographic measure is a natural number; ${notNatural} is not`);
       if (!resolveOptional("lexMeasure", scope, candidate => kernel.functions.has(candidate))) {
-        throw new SurfaceError(clause.number, "a lexicographic measure needs lexMeasure: import Grace.Cumulus.Set.Ordinal.Lexicographic");
+        throw new SurfaceError(clause.number, "a lexicographic measure needs lexMeasure: import Grace.Cumulus.Set.Ordinal.Recursion");
       }
     } else natural = isNatural(measure);
   } catch (error) {

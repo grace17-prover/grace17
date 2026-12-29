@@ -1,0 +1,119 @@
+// Part of the Grace17 proof assistant for mathematics based on set theory.
+// Copyright (c) 2026 Grant Passmore.
+// Released under the Apache License 2.0. See LICENSE in the repository root.
+// Authors: Grant Passmore
+
+// Recursion justified by a measure: `measure μ by tactic` after the body,
+// `measure μ` with a proof of one bullet per recursive call, lexicographic
+// pairs, a measure inferred when none is written, and the failures.
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import { checkWorkbenchFiles } from "../src/workbench.ts";
+
+const check = (body: string) => checkWorkbenchFiles([{ name: "Measured.g17", source: `module Measured
+import Grace.Cumulus.Set.Ordinal.Recursion
+${body}` }]);
+const messages = (result: ReturnType<typeof check>): string => JSON.stringify(result).slice(0, 2000);
+
+test("measure μ by tactic defines the function, states its equation, and types its result", () => {
+  const result = check(`
+def gcd (a b : Nat) : Nat :=
+  if b = 0 then a else gcd(b, a % b)
+measure b by omega
+
+theorem gcd.zero_right (a : Nat)
+  shows gcd(a, 0) = a
+proof
+  unfold gcd
+  simp
+
+theorem gcd.step (a b : Nat)
+  requires nonzero : b ≠ 0
+  shows gcd(a, b) = gcd(b, a % b)
+proof
+  rw gcd.equation
+  simp [nonzero]
+
+theorem gcd.typed (a b : Nat)
+  shows Nat(gcd(a, b))
+proof
+  typecheck
+`);
+  assert.equal(result.ok, true, messages(result));
+});
+
+test("measure μ with a proof takes one bullet per recursive call, under the conditions of its branches", () => {
+  const result = check(`
+def halving (n : Nat) : Nat :=
+  if n < 2 then 0 else halving(n - 2) + 1
+measure n
+proof
+. omega
+
+def countdown (m n : Nat) : Nat :=
+  if n = 0 then (if m = 0 then 0 else countdown(m - 1, 5)) else countdown(m, n - 1)
+measure 6 * m + n
+proof
+. omega
+. omega
+
+theorem countdown.zero
+  shows countdown(0, 0) = 0
+proof
+  unfold countdown
+  simp
+`);
+  assert.equal(result.ok, true, messages(result));
+});
+
+test("a pair of naturals measures lexicographically, so the second argument may grow", () => {
+  const result = check(`
+def drain (m n : Nat) : Nat :=
+  if n = 0 then (if m = 0 then 0 else drain(m - 1, m * m)) else drain(m, n - 1)
+measure (m, n) by omega
+`);
+  assert.equal(result.ok, true, messages(result));
+});
+
+test("without a measure, a parameter or a pair that decreases at every call is found", () => {
+  const result = check(`
+def gcd (a b : Nat) : Nat :=
+  if b = 0 then a else gcd(b, a % b)
+
+def drain (m n : Nat) : Nat :=
+  if n = 0 then (if m = 0 then 0 else drain(m - 1, m * m)) else drain(m, n - 1)
+
+theorem gcd.zero_right (a : Nat)
+  shows gcd(a, 0) = a
+proof
+  unfold gcd
+  simp
+`);
+  assert.equal(result.ok, true, messages(result));
+});
+
+test("a decrease that fails names the call, its conditions, and the goal", () => {
+  assert.throws(() => check(`
+def gcd (a b : Nat) : Nat :=
+  if b = 0 then a else gcd(b, a % b)
+measure a by omega
+`), /the recursive call gcd\(b, a % b\), where ¬\(b = 0\), must have a smaller measure than gcd\(a, b\): omega could not prove b < a/);
+});
+
+test("the proof has one bullet per recursive call", () => {
+  assert.throws(() => check(`
+def countdown (m n : Nat) : Nat :=
+  if n = 0 then (if m = 0 then 0 else countdown(m - 1, 5)) else countdown(m, n - 1)
+measure 6 * m + n
+proof
+. omega
+`), /countdown makes 2 recursive calls, so the proof needs 2 bullets, one per call in order; it has 1/);
+});
+
+test("a definition that never decreases is refused", () => {
+  assert.throws(() => check(`
+def loop (n : Nat) : Nat :=
+  if n = 0 then 0 else loop(n + 1)
+`), /loop calls itself, and no parameter decreases at every call by omega/);
+});
