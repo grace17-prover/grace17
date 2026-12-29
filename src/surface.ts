@@ -8872,7 +8872,10 @@ function elaborateTacticTheorem(
           const evidence = build(instance);
           return proofs => existsIntro(formula.variable, formula.body, witness, evidence(proofs));
         }
-        if ((formula.tag === "and" || formula.tag === "iff") && entries[cursor] !== "_" &&
+        // A (by …) entry proves the component it stands for, never the whole
+        // conjunction its tactic might also prove.
+        const scripted = /^\(?\s*by\s/u.test(entries[cursor] ?? "");
+        if ((formula.tag === "and" || formula.tag === "iff") && entries[cursor] !== "_" && !scripted &&
           !(descends && entries[cursor]?.startsWith("⟨"))) {
           try {
             const proof = parseProofExpression(kernel, entries[cursor]!, current, variables, line.number, scope,
@@ -14383,6 +14386,21 @@ function parseProofExpression(
   // A parenthesized proof expression groups an application, as inside the
   // components of refine ⟨…⟩ where commas separate components.
   while (outerParenthesized(text.trim())) text = text.trim().slice(1, -1);
+  // (by tactics): a proof of the proposition the position expects, by a
+  // script run here, as in ⟨y, yIn, (by contradiction)⟩ or
+  // thm with (by omega).
+  const inlineScript = /^by\s+(.+)$/su.exec(text.trim());
+  if (inlineScript) {
+    const wanted = expressionContext.expectedConclusion;
+    if (!wanted) {
+      throw new SurfaceError(line, "a proof (by …) here has no proposition to prove; state it with have h : P by …, or place it where the proposition is known");
+    }
+    const scriptLines = [{ number: line, text: inlineScript[1]!.trim(), indent: 2 }].flatMap(splitTacticLine);
+    const nested = elaborateTacticTheorem(kernel, "", [], [], [], wanted, scriptLines, scope,
+      { assumptions: current.assumptions, locals: current.locals, variables: current.variables });
+    if (!nested) throw new SurfaceError(line, `(by ${inlineScript[1]!.trim()}) did not prove ${formatFormula(wanted)}`);
+    return nested.proof;
+  }
   // A parenthesised application takes projections: `(thm with h).left`,
   // `.right`, `.forward`, and `.backward` elaborate the application and
   // project its statement, through a predicate definition whose body is
@@ -14777,7 +14795,11 @@ function parseProofExpression(
       const reachesLater = metadataFree && namedEvidence.some(item => item !== null && item !== undefined &&
         !leadingPremises.slice(0, namedPrefix.length).some(premise => matchFormula(premise, item, names, new Map())) &&
         leadingPremises.slice(namedPrefix.length).some(premise => matchFormula(premise, item, names, new Map())));
-      const allowance = prenexed || reachesLater || (expressionContext.applicationGoal && supplied.length === 0)
+      // A (by …) entry has no statement until its premise is known; with
+      // the goal fixing the parameters, every premise is on offer to it.
+      const scriptedEntry = metadataFree && expressionContext.expectedConclusion !== undefined &&
+        namedPrefix.some(item => /^\(?\s*by\s/u.test(item));
+      const allowance = prenexed || reachesLater || scriptedEntry || (expressionContext.applicationGoal && supplied.length === 0)
         ? Infinity : namedPrefix.length + trailingEvidence;
       if (goal) {
         let conclusion = pattern;
