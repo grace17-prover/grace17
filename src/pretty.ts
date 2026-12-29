@@ -3,7 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
-import { freeTermVariables, naturalValue, substituteFormula, substituteTerm, termCanonical, termEquals, type Formula, type Term } from "./ast.ts";
+import { freeTermVariables, naturalValue, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "./ast.ts";
 
 /** The pieces a ring scope names: `R.carrier`, `R.add`, `R.zero`, `R.neg`, `R.mul`, `R.one`. */
 export type RingPiece = "carrier" | "add" | "zero" | "neg" | "mul" | "one";
@@ -466,6 +466,39 @@ export function conditionDisplay(set: Term): Formula | undefined {
   return record.parameters.reduce((formula, _, index) => substituteFormula(formula, `__condition${index}`, set.args[index]!), renamed);
 }
 
+/**
+ * Lifted lambdas by name: their parameters, input, domain, and body. A
+ * lifted name is the digest of this content, so one table serves every
+ * kernel. A lambda prints as it is written, (x ∈ A ↦ e), and that text reads
+ * back to the same lifted term.
+ */
+const lambdaDisplays = new Map<string, {
+  readonly parameters: readonly string[]; readonly input: string; readonly domain: Term; readonly body: Term;
+}>();
+
+export function registerLambdaDisplay(name: string, parameters: readonly string[], input: string, domain: Term, body: Term): void {
+  lambdaDisplays.set(name, { parameters, input, domain, body });
+}
+
+/** The lambda a lifted term denotes, its parameters replaced by the term's arguments. */
+export function lambdaDisplay(term: Term): { readonly variable: string; readonly domain: Term; readonly body: Term } | undefined {
+  if (term.tag !== "app") return undefined;
+  const record = lambdaDisplays.get(term.fn);
+  if (!record || record.parameters.length !== term.args.length) return undefined;
+  const taken = new Set<string>();
+  for (const argument of term.args) for (const name of freeTermVariables(argument)) taken.add(name);
+  const base = record.domain.tag === "app" && record.domain.fn === "omega" ? "k" : "x";
+  let variable = base;
+  for (let index = 1; taken.has(variable); index += 1) variable = `${base}${index}`;
+  let domain = record.domain, body = record.body;
+  body = substituteTerm(body, record.input, v(variable));
+  record.parameters.forEach((parameter, index) => {
+    domain = substituteTerm(domain, parameter, term.args[index]!);
+    body = substituteTerm(body, parameter, term.args[index]!);
+  });
+  return { variable, domain, body };
+}
+
 export function formatTerm(term: Term, options?: PrettyOptions): string {
   if (options && options.ambiguous === undefined && (options.notations?.length || options.operations?.length)) {
     options = { ...options, ambiguous: ambiguousNotations([term], options) };
@@ -490,6 +523,8 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
       if (op) return wrap(`${infixOperand(term.args[1]!, shape, "left", options)} ${op} ${infixOperand(right, shape, "right", options)}`);
     }
   }
+  const lambda = lambdaDisplay(term);
+  if (lambda) return `(${lambda.variable} ∈ ${formatTerm(lambda.domain, options)} ↦ ${formatTerm(lambda.body, options)})`;
   // if c then a else b, written as it was: the Boolean choice on the
   // membership test its condition is. A reparsable rendering keeps the
   // applied form, since the term grammar reads if only at the top of a term.
@@ -634,6 +669,18 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
     if (sequence && graph.tag === "app") {
       bodyTerm = substituteTerm(sequence.template!, sequence.index!, { tag: "var", name: index });
       sequence.parameters!.forEach((parameter, position) => { bodyTerm = substituteTerm(bodyTerm, parameter, graph.args[position]!); });
+    }
+    // A lambda over the naturals prints by its body: ∑ k < n, X ^ k.
+    const lambda = sequence ? undefined : lambdaDisplay(graph);
+    if (lambda && lambda.domain.tag === "app" && lambda.domain.fn === "omega" && !used.has(lambda.variable)) {
+      const lambdaIndex = lambda.variable;
+      const lambdaBody = unaryOperand(lambda.body, { precedence: 60, associativity: "none" }, options);
+      const lambdaBound = term.args[1]!;
+      const lambdaInclusive = lambdaBound.tag === "app" && lambdaBound.args.length === 2 && leafName(lambdaBound.fn) === "add" &&
+        naturalValue(lambdaBound.args[1]!) === 1n ? lambdaBound.args[0]! : undefined;
+      return lambdaInclusive
+        ? `${binder.token} ${lambdaIndex} ≤ ${formatTerm(lambdaInclusive, options)}, ${lambdaBody}`
+        : `${binder.token} ${lambdaIndex} < ${formatTerm(lambdaBound, options)}, ${lambdaBody}`;
     }
     const body = unaryOperand(bodyTerm, { precedence: 60, associativity: "none" }, options);
     // A bound written n + 1 is the inclusive bound ∑ k ≤ n.

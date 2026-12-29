@@ -7,7 +7,8 @@ import { NameResolutionIndex, AmbiguousNameError } from "./name-resolution.ts";
 import { resolveImportName } from "./module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "./ast.ts";
 import { sha256Hex } from "./hash.ts";
-import { bind, ctor, Kernel, KernelError, type ConstructorSpec, type DatatypeRecord, type DefinitionRecord, type EvaluationStats, type KernelAdmissionEvent, type Pattern, type RecursiveEquation } from "./kernel.ts";
+import { lambdasAvailable, liftLambda } from "./lambda.ts";
+import { bind, ctor, isLiftedSymbol, Kernel, KernelError, type ConstructorSpec, type DatatypeRecord, type DefinitionRecord, type EvaluationStats, type KernelAdmissionEvent, type Pattern, type RecursiveEquation } from "./kernel.ts";
 import { compute,
   andElimLeft, andElimRight, andIntro, assume, at, axiom, calc, congr, definition, dne, eqElim, existsElim, existsIntro,
   falseElim, forallElim, forallIntro, iffIntro, iffElimLeft, iffElimRight, impElim, impIntro, induction, orElim,
@@ -8901,7 +8902,8 @@ function elaborateTacticTheorem(
       // proof search generalizes to P(parameters..., term); it is
       // independent of mathematical `class` syntax and future type classes.
       const facts = [...current.locals.values()].map(item => item.proof);
-      const evidence = proveRefinement(kernel, current.goal.args.at(-1)!, current.goal.pred,
+      const evidence = proveLambdaTyping(kernel, current.goal, current.assumptions, facts, visibility) ??
+        proveRefinement(kernel, current.goal.args.at(-1)!, current.goal.pred,
         current.goal.args.slice(0, -1), current.assumptions, facts, visibility) ??
         proveRingConstantMembership(kernel, current.goal, current.assumptions, facts) ??
         proveNumeralMembership(kernel, current.goal, current, line, scope);
@@ -8959,7 +8961,7 @@ function elaborateTacticTheorem(
       const localRules = [...selectedLocals.values()].flatMap(item => item ? [item.proof] : []);
       const external = names.filter(item => !selectedLocals.get(item));
       const sourceProof = parseProofExpression(kernel, simpa[3]!, current, variables, line.number, scope);
-      const rules = [...defaultSimpRules(kernel, scope),
+      const rules = [...defaultSimpRules(kernel, scope, [current.goal, kernel.checkProof(sourceProof, current.assumptions)]),
         ...resolveRules(kernel, external, line.number, scope), ...localRules];
       const options = createSimpSession({
         backchain, visibility, compute, instances: instanceSearch,
@@ -9012,7 +9014,7 @@ function elaborateTacticTheorem(
       const external = names.filter(item => !selectedLocals.get(item));
       const externalRules = withNegationEquivalences(kernel,
         resolveRules(kernel, external, line.number, scope), current.assumptions);
-      const defaults = withNegationEquivalences(kernel, defaultSimpRules(kernel, scope), current.assumptions);
+      const defaults = withNegationEquivalences(kernel, defaultSimpRules(kernel, scope, [local.formula]), current.assumptions);
       const otherFacts = [...current.locals.values()].filter(item => item !== local).map(item => item.proof);
       // A predicate definition or an equivalence named among the rules is
       // opened wherever the fact mentions it, under binders included, as
@@ -9084,7 +9086,7 @@ function elaborateTacticTheorem(
       const localRules = [...selectedLocals.values()].flatMap(item => item ? [item.proof] : []);
       const external = names.filter(item => !selectedLocals.get(item));
       const rules = withNegationEquivalences(kernel,
-        [...defaultSimpRules(kernel, scope), ...resolveRules(kernel, external, line.number, scope), ...localRules],
+        [...defaultSimpRules(kernel, scope, [current.goal]), ...resolveRules(kernel, external, line.number, scope), ...localRules],
         current.assumptions);
       if (current.goal.tag !== "eq") {
         const options = createSimpSession({
@@ -20104,8 +20106,74 @@ function defaultSettleRules(kernel: Kernel, line: number, scope: SurfaceScope): 
  * declarations in scope name, the membership laws of the library's set
  * operations among them, indexed once per visibility by `registrationTables`.
  */
-function defaultSimpRules(kernel: Kernel, scope: SurfaceScope): readonly Proof[] {
-  return registrationTables(kernel, scope).simp;
+function defaultSimpRules(kernel: Kernel, scope: SurfaceScope, mentioned: readonly Formula[] = []): readonly Proof[] {
+  const lambdas = lambdaValueRules(kernel, mentioned);
+  return lambdas.length ? [...registrationTables(kernel, scope).simp, ...lambdas] : registrationTables(kernel, scope).simp;
+}
+
+/**
+ * The typing of a lambda, FunctionBetween((x ∈ A ↦ e), A, B), or a predicate
+ * whose definition is such a statement, RealSequence(u) being
+ * FunctionBetween(u, ℕ, ℝ): by the lambda's function_between law, from
+ * e[t] ∈ B for a fresh t ∈ A, which the refinement prover shows.
+ */
+function proveLambdaTyping(kernel: Kernel, goal: Formula, assumptions: readonly Formula[], facts: readonly Proof[],
+  visibility: ScopeVisibility | undefined): Proof | undefined {
+  // Free for every other goal: only a lambda argument is looked at further.
+  if (goal.tag !== "pred" || !goal.args.some(argument => argument.tag === "app" && isLiftedSymbol(argument.fn))) return undefined;
+  const direct = (formula: Formula): Proof | undefined => {
+    if (formula.tag !== "pred" || shortName(formula.pred) !== "FunctionBetween" || formula.args.length !== 3) return undefined;
+    const [graph, domain, codomain] = formula.args as [Term, Term, Term];
+    if (graph.tag !== "app" || !isLiftedSymbol(graph.fn) || !kernel.theorems.has(`${graph.fn}.function_between`)) return undefined;
+    const law = at(theorem(`${graph.fn}.function_between`), ...graph.args, codomain);
+    const statement = kernel.checkProof(law, []);
+    if (statement.tag !== "imp" || !formulaEquals(statement.right, formula)) return undefined;
+    const values = statement.left;
+    if (values.tag !== "forall" || values.body.tag !== "imp") return undefined;
+    const point = "λt";
+    const inDomain = substituteFormula(values.body.left, values.variable, v(point));
+    const member = substituteFormula(values.body.right, values.variable, v(point));
+    if (inDomain.tag !== "pred" || !termEquals(inDomain.args[1]!, domain) || member.tag !== "pred") return undefined;
+    const inner = [...assumptions, inDomain];
+    const evidence = proveRefinement(kernel, member.args.at(-1)!, member.pred, member.args.slice(0, -1), inner, facts, visibility);
+    if (!evidence) return undefined;
+    return impElim(law, forallIntro(values.variable === point ? point : point,
+      impIntro(inDomain, evidence)));
+  };
+  const proof = direct(goal);
+  if (proof) return proof;
+  // A predicate defined as a lambda's typing, unfolded once.
+  const record = kernel.definitions.get(goal.pred);
+  if (!record?.properties.has("equation")) return undefined;
+  const equation = kernel.checkProof(at(definition(goal.pred), ...goal.args), []);
+  if (equation.tag !== "iff") return undefined;
+  const unfolded = direct(equation.right);
+  return unfolded ? impElim(iffElimRight(at(definition(goal.pred), ...goal.args)), unfolded) : undefined;
+}
+
+/**
+ * β for the lambdas the formulas mention: each lifted lambda's value law,
+ * t ∈ A → (x ∈ A ↦ e)(t) = e[t], joins the rewrite set only where its
+ * lambda occurs, so the set does not grow with the library's lambdas.
+ */
+function lambdaValueRules(kernel: Kernel, formulas: readonly Formula[]): Proof[] {
+  const names = new Set<string>();
+  const visitTerm = (term: Term): void => {
+    if (term.tag !== "app") return;
+    if (isLiftedSymbol(term.fn)) names.add(term.fn);
+    term.args.forEach(visitTerm);
+  };
+  const visit = (formula: Formula): void => {
+    switch (formula.tag) {
+      case "bottom": return;
+      case "eq": visitTerm(formula.left); visitTerm(formula.right); return;
+      case "pred": formula.args.forEach(visitTerm); return;
+      case "forall": case "exists": visit(formula.body); return;
+      default: visit(formula.left); visit(formula.right);
+    }
+  };
+  formulas.forEach(visit);
+  return [...names].filter(name => kernel.theorems.has(`${name}.value`)).map(name => theorem(`${name}.value`));
 }
 
 function preferredDefinitionProof(name: string, record: DefinitionRecord): Proof {
@@ -24495,7 +24563,9 @@ function parseTerm(
   // Word operators are ordinary identifier tokens; only punctuation, and a
   // modifier letter such as ᶜ, is declared to the tokenizer.
   const tokens = tokenizeWithAdvice(kernel, text, line, [...new Set([...notationGroups.keys(), ...prefixGroups.keys(), ...postfixGroups.keys(),
-    ...constantGroups.keys(), ...binderGroups.keys(), ...(binderGroups.size ? ["<", "≤"] : [])])]
+    ...constantGroups.keys(), ...binderGroups.keys(), ...(binderGroups.size ? ["<", "≤"] : []),
+    // The binder of a lambda, (x ∈ A ↦ e).
+    ...(/∈[^]*↦/u.test(text) ? ["∈", "↦"] : [])])]
     .filter(token => !/^[\p{L}_]/u.test(token) || /^\p{Lm}+$/u.test(token)));
   // An indexed postfix form, f⁽ᵏ⁾, is keyed by its opening half.
   const indexedPostfix = new Map([...postfixGroups].filter(([token]) => token.includes("_"))
@@ -24532,6 +24602,46 @@ function parseTerm(
     }
     cursor += 1;
     return token;
+  };
+  // A lambda, (x ∈ A ↦ e): the group opens with a fresh variable and ∈,
+  // and ↦ separates the domain from the body at the top level of the group.
+  // The domain and body are read as terms of their own, the body with x in
+  // scope as a member of A, and the lambda is lifted to the set of pairs
+  // {(x, e) | x ∈ A} named by its content (see lambda.ts).
+  const lambdaAhead = (): Term | undefined => {
+    const variable = tokens[cursor + 1]?.text;
+    if (tokens[cursor + 2]?.text !== "∈" || !variable || !SIMPLE_IDENTIFIER.test(variable)) return undefined;
+    let depth = 0, arrow = -1, close = -1;
+    for (let index = cursor + 3; index < tokens.length; index += 1) {
+      const item = tokens[index]!.text;
+      if (item === "(" || item === "[" || item === "{" || item === "⟦") depth += 1;
+      else if (item === ")" || item === "]" || item === "}" || item === "⟧") {
+        if (depth === 0) { close = index; break; }
+        depth -= 1;
+      } else if (item === "↦" && depth === 0 && arrow < 0) arrow = index;
+    }
+    if (arrow < 0 || close < 0) return undefined;
+    if (variables.has(variable) || boundVariables.has(variable)) {
+      throw new SurfaceError(line, `a lambda binds a fresh variable; ${variable} is already in scope`);
+    }
+    const domainText = text.slice(tokens[cursor + 3]!.offset, tokens[arrow]!.offset);
+    const bodyText = text.slice(tokens[arrow + 1]!.offset, tokens[close]!.offset);
+    const domain = parseTerm(domainText, kernel, variables, line, scope);
+    const indexType = domain.tag === "app" && domain.args.length === 0
+      ? domain.fn === "omega" ? "Nat" : shortName(domain.fn) === "ℝ" || shortName(domain.fn) === "reals" ? "Real" : "Set" : "Set";
+    const inner = new Set(variables); inner.add(variable);
+    const innerTypes = new Map(scope.binderTypes ?? []);
+    innerTypes.set(variable, { name: variable, type: indexType });
+    const facts: Formula[] = [pred("in", v(variable), domain), ...(indexType === "Set" ? [] : [pred(indexType, v(variable))])];
+    const outer = scope.localFormulas;
+    const body = parseTerm(bodyText, kernel, inner, line,
+      { ...scope, binderTypes: innerTypes, localFormulas: () => [...(outer?.() ?? []), ...facts] });
+    cursor = close + 1;
+    try { return liftLambda(kernel, variable, domain, body).term; }
+    catch (error) {
+      if (error instanceof KernelError) throw new SurfaceError(line, error.message);
+      throw error;
+    }
   };
   // The sort an annotation names after the group opening at the cursor,
   // (-1:Z) or (x - 1 : R), read ahead of the group so that it reaches the
@@ -24643,8 +24753,14 @@ function parseTerm(
           if (sequence) break;
         }
       }
+      // Any other body is the value of a lambda over the naturals,
+      // (k ∈ ℕ ↦ body), lifted to the graph the operator sums.
+      if (!sequence && lambdasAvailable(kernel)) {
+        try { sequence = liftLambda(kernel, index.text, app("omega"), body).term; }
+        catch (error) { if (!(error instanceof KernelError)) throw error; }
+      }
       if (!sequence) throw new SurfaceError(line,
-        `the body of ${notation.token} ${index.text} ${comparison.text} …, … must apply a sequence to ${index.text}, as in u(${index.text}), or be the value of a graph declared as a sequence`);
+        `the body of ${notation.token} ${index.text} ${comparison.text} …, … must apply a sequence to ${index.text}, as in u(${index.text}), be the value of a graph declared as a sequence, or be any term with ${index.text} once Grace.Cumulus.Set.Lambda is imported`);
       return app(notation.target, sequence, bound);
     }
     // A constant a hypothesis supplies, such as ⊥ under BoundedLattice(P).
@@ -24772,6 +24888,8 @@ function parseTerm(
       return finiteSet(elements);
     }
     if (peek() === "(") {
+      const lifted = lambdaAhead();
+      if (lifted) return lifted;
       const open = cursor;
       take("(");
       // An explicit numeral type takes precedence over the lexical ring scope.

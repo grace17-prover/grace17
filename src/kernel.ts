@@ -31,6 +31,22 @@ export interface DefinitionRecord {
   readonly properties: ReadonlyMap<string, Formula>;
 }
 
+/**
+ * The names of lifted lambdas: λ followed by sixteen hexadecimal digits of
+ * the digest of the lambda's content. Only these may be admitted again, and
+ * only identically.
+ */
+export const isLiftedSymbol = (name: string): boolean => /^λ[0-9a-f]{16}$/u.test(name);
+
+/**
+ * Told of every lifted lambda a kernel admits, fresh or replayed, so its
+ * display can be recorded; it has no say in what is admitted.
+ */
+export const liftedDefinitionListeners: ((record: {
+  readonly name: string; readonly parameters: readonly string[]; readonly domain: Term;
+  readonly input: string; readonly relation: Formula;
+}) => void)[] = [];
+
 export interface FoundationCapabilities {
   readonly separation: boolean;
   readonly replacement: boolean;
@@ -436,13 +452,17 @@ export class Kernel {
   }
 
   addTheorem(name: string, statement: Formula, proof: Proof): void {
-    if (this.axioms.has(name) || this.theorems.has(name)) throw new KernelError(`Duplicate proposition name: ${name}`);
+    const again = this.liftedTheoremAgain(name, statement);
+    if (!again && (this.axioms.has(name) || this.theorems.has(name))) throw new KernelError(`Duplicate proposition name: ${name}`);
     this.checkFormula(statement);
     this.ensureClosed(statement, `Theorem ${name}`);
     const actual = this.checkProof(proof);
     if (!formulaEquals(actual, statement)) {
       throw new KernelError(`Proof of ${name} derives ${canonical(actual)}, expected ${canonical(statement)}`);
     }
+    // A law of a lifted lambda proved again, with the statement it already
+    // has, adds nothing.
+    if (again) return;
     deepFreeze(statement);
     this.theorems.set(name, statement);
     this.theoremProofs.set(name, proof);
@@ -459,7 +479,8 @@ export class Kernel {
     if (entries.length === 0) throw new KernelError("Cannot admit an empty theorem batch");
     const names = new Set<string>();
     for (const entry of entries) {
-      if (!entry.name || names.has(entry.name) || this.axioms.has(entry.name) || this.theorems.has(entry.name)) {
+      if (!entry.name || names.has(entry.name) || this.axioms.has(entry.name) ||
+          (this.theorems.has(entry.name) && !this.liftedTheoremAgain(entry.name, entry.statement))) {
         throw new KernelError(`Duplicate proposition name: ${entry.name}`);
       }
       names.add(entry.name);
@@ -478,6 +499,7 @@ export class Kernel {
         : Object.freeze({ program, root }));
     }
     for (const entry of entries) {
+      if (this.theorems.has(entry.name)) continue;
       deepFreeze(entry.statement);
       this.theorems.set(entry.name, entry.statement);
     }
@@ -1073,7 +1095,11 @@ export class Kernel {
     if (input === output || parameters.includes(input) || parameters.includes(output)) {
       throw new KernelError(`Replacement variables for ${name} must be distinct from its parameters`);
     }
-    this.ensureFresh(name);
+    // A lifted lambda is named by its content, so two modules that do not
+    // import each other may each define it. Admitting the same definition
+    // again would add only the axioms already present, so it is a no-op.
+    const existing = isLiftedSymbol(name) ? this.definitions.get(name) : undefined;
+    if (!existing) this.ensureFresh(name);
     if (formulaContainsSymbol(relation, name) || this.termContainsFunction(domain, name)) {
       throw new KernelError(`Impredicative self-reference in Replacement definition ${name}`);
     }
@@ -1096,13 +1122,21 @@ export class Kernel {
       throw new KernelError(`Functionality proof for ${name} has the wrong conclusion`);
     }
 
-    this.functions.set(name, parameters.length);
     const member = this.freshVariable("member", new Set([...parameters, input, output, ...freeFormulaVariables(relation)]));
     const relationAtMember = substituteFormula(relation, output, v(member));
     const membership = foralls([...parameters, member], iff(
       pred("in", v(member), app(name, ...parameters.map(v))),
       exists(input, and(pred("in", v(input), domain), relationAtMember)),
     ));
+    if (existing) {
+      const same = existing.kind === "replacement" && existing.parameters.length === parameters.length &&
+        existing.properties.size === 2 &&
+        formulaEquals(existing.properties.get("functionality")!, expectedFunctionality) &&
+        formulaEquals(existing.properties.get("membership")!, membership);
+      if (!same) throw new KernelError(`Symbol already declared: ${name}`);
+      return existing;
+    }
+    this.functions.set(name, parameters.length);
     const record = this.recordDefinition(name, "replacement", parameters, new Map([
       ["functionality", expectedFunctionality],
       ["membership", membership],
@@ -1110,6 +1144,7 @@ export class Kernel {
     this.recordAdmission("defineReplacement", { options: {
       name, parameters: [...parameters], domain, input, output, relation, functionality,
     } });
+    if (isLiftedSymbol(name)) for (const listener of liftedDefinitionListeners) listener({ name, parameters, domain, input, relation });
     return record;
   }
 
@@ -2470,6 +2505,12 @@ export class Kernel {
   private expectEquality(formula: Formula): Extract<Formula, { tag: "eq" }> {
     if (formula.tag !== "eq") throw new KernelError("Expected an equality proof");
     return formula;
+  }
+
+  /** A law of a lifted lambda already admitted with this statement. */
+  private liftedTheoremAgain(name: string, statement: Formula): boolean {
+    const existing = this.theorems.get(name);
+    return existing !== undefined && isLiftedSymbol(name.split(".")[0]!) && formulaEquals(existing, statement);
   }
 
   private ensureFresh(name: string): void {
