@@ -306,6 +306,10 @@ export class Kernel {
     for (const [name, value] of this.datatypes) result.datatypes.set(name, value);
     for (const [name, value] of this.recursiveFunctions) result.recursiveFunctions.set(name, value);
     for (const [name, value] of this.functionBodies) result.functionBodies.set(name, value);
+    for (const [name, rules] of this.computationRules) result.computationRules.set(name, [...rules]);
+    for (const [name, rules] of this.typingRules) result.typingRules.set(name, [...rules]);
+    for (const theorem of this.computationTheorems) result.computationTheorems.add(theorem);
+    result.ruleOrder.push(...this.ruleOrder);
     result.admissions.push(...this.admissions);
     result.releaseCursor = this.releaseCursor;
     for (const [name, digest] of this.checkedModules) result.checkedModules.set(name, digest);

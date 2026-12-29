@@ -505,3 +505,20 @@ test("checks induction over a certified well-founded relation", () => {
   ));
   assert.deepEqual(kernel.theorems.get("e0.reflexive.by_induction"), statement);
 });
+
+test("a fork keeps the registered computation rules and their digest", () => {
+  const kernel = createZfgKernel();
+  kernel.defineFunction("twice", ["x"], app("pair", v("x"), v("x")));
+  const equation = kernel.checkProof(definition("twice"));
+  kernel.addTheorem("twice.equation", equation, definition("twice"));
+  kernel.registerComputationRule("twice.equation");
+  const fork = kernel.fork();
+  assert.deepEqual(fork.ruleOrder, kernel.ruleOrder);
+  assert.deepEqual([...fork.computationTheorems], [...kernel.computationTheorems]);
+  // The same later admission leaves both at the same environment, so the
+  // fork's digest is computed from the rules rather than a cached value.
+  const later = forall("y", eq(v("y"), v("y")));
+  kernel.addTheorem("later", later, forallIntro("y", refl(v("y"))));
+  fork.addTheorem("later", later, forallIntro("y", refl(v("y"))));
+  assert.equal(fork.digest(), kernel.digest());
+});
