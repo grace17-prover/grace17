@@ -1868,43 +1868,97 @@ function proofWitnesses(proof: Proof): ReadonlySet<string> {
   return names;
 }
 
-type MeasuredPattern =
-  | { readonly kind: "var"; readonly name: string }
-  | { readonly kind: "nil" }
-  | { readonly kind: "cons"; readonly head: string; readonly tail: string }
-  | { readonly kind: "zero" }
-  | { readonly kind: "succ"; readonly predecessor: string; readonly text: string };
-
-/** One clause pattern: a variable or `_`, `[]`, `x :: xs`, `0`, `succ(k)`, or `k + 1`. */
-function measuredPattern(source: string, line: number): MeasuredPattern {
-  const text = measuredUnwrap(source.trim());
-  const identifier = /^[\p{L}_][\p{L}\p{M}\p{N}_']*$/u;
-  if (text === "[]" || text === "List.nil") return { kind: "nil" };
-  if (text === "0" || text === "zero") return { kind: "zero" };
-  if (identifier.test(text)) return { kind: "var", name: text };
-  const successor = /^succ\(\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\)$/u.exec(text) ?? /^([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\+\s*1$/u.exec(text);
-  if (successor) return { kind: "succ", predecessor: successor[1]!, text };
-  const cons = /^List\.cons\(\s*(\S+?)\s*,\s*(\S+?)\s*\)$/u.exec(text);
-  const split = findTopLevel(text, "::");
-  const [head, tail] = cons ? [cons[1]!, cons[2]!] : split >= 0 ? [text.slice(0, split).trim(), text.slice(split + 2).trim()] : [];
-  if (head !== undefined && tail !== undefined) {
-    if (!identifier.test(head) || !identifier.test(tail)) {
-      throw new SurfaceError(line, `a clause pattern takes a list apart one constructor at a time: write x :: xs with variables, not ${text}`);
-    }
-    return { kind: "cons", head, tail };
-  }
-  throw new SurfaceError(line, `expected a clause pattern: a variable, _, [], x :: xs, 0, or succ(k); got ${text}`);
+/** The datatype a clause column matches on: ℕ by 0 and succ, or the constructors of a datatype. */
+interface MeasuredColumn {
+  readonly kind: "nat" | "data" | "other";
+  /** The column's type as written, List(ℕ). */
+  readonly type: string;
+  /** The datatype's predicate, for a data column. */
+  readonly predicate?: string;
+  /** The constructors in declaration order, with their fields. */
+  readonly constructors: readonly { readonly name: string; readonly fields: readonly { readonly name: string; readonly type: string }[] }[];
+  /** The datatype's parameter names, A for List(A). */
+  readonly datatypeParameters: readonly string[];
+  /** The type's arguments as written, ℕ for List(ℕ). */
+  readonly arguments: readonly string[];
 }
 
-interface MeasuredLeaf {
-  /** The clause chosen at this leaf. */
-  readonly row: number;
-  /** The constructor of each parameter the path to the leaf tested. */
-  readonly tested: ReadonlyMap<number, "nil" | "cons" | "zero" | "succ">;
+function measuredColumn(kernel: Kernel, scope: SurfaceScope, type: string): MeasuredColumn {
+  if (type === "Nat") {
+    return { kind: "nat", type, constructors: [{ name: "zero", fields: [] }, { name: "succ", fields: [{ name: "predecessor", type: "self" }] }],
+      datatypeParameters: [], arguments: [] };
+  }
+  const applied = /^([\p{L}_][\p{L}\p{M}\p{N}_.']*)(?:\((.*)\))?$/u.exec(type.trim());
+  const record = kernelDatatypeOf(kernel, scope, type);
+  const surface = record ? surfaceEnvironments.get(kernel)?.datatypes.get(record.predicate) : undefined;
+  if (!applied || !record || !surface) return { kind: "other", type, constructors: [], datatypeParameters: [], arguments: [] };
+  return {
+    kind: "data", type, predicate: record.predicate, constructors: surface.constructors,
+    datatypeParameters: surface.parameters, arguments: applied[2] ? splitTopLevel(applied[2], ",").map(item => item.trim()) : [],
+  };
+}
+
+/** A constructor's name as a pattern shows it: [] and _ :: _ for lists, its last segment otherwise. */
+function measuredConstructorShown(name: string, arity: number): string {
+  if (name === "zero") return "0";
+  if (name === "succ") return "succ(_)";
+  if (/\.List\.nil$/u.test(name)) return "[]";
+  if (/\.List\.cons$/u.test(name)) return "_ :: _";
+  const short = name.split(".").slice(-2).join(".");
+  return arity ? `${short}(${Array.from({ length: arity }, () => "_").join(", ")})` : short;
+}
+
+type MeasuredPattern =
+  | { readonly kind: "var"; readonly name: string }
+  | { readonly kind: "ctor"; readonly ctor: string; readonly fields: readonly string[]; readonly text: string };
+
+/**
+ * One clause pattern for a column: a variable or `_`, or one constructor of
+ * the column's datatype applied to variables, as its notation writes it:
+ * `[]`, `x :: xs`, `Tree.node(l, r)`, `none`; for ℕ, `0`, `succ(k)`, `k + 1`.
+ */
+function measuredPattern(kernel: Kernel, scope: SurfaceScope, source: string, line: number, column: MeasuredColumn): MeasuredPattern {
+  const text = measuredUnwrap(source.trim());
+  const identifier = /^[\p{L}_][\p{L}\p{M}\p{N}_']*$/u;
+  if (column.kind === "nat") {
+    if (text === "0" || text === "zero") return { kind: "ctor", ctor: "zero", fields: [], text };
+    const successor = /^succ\(\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\)$/u.exec(text) ?? /^([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\+\s*1$/u.exec(text);
+    if (successor) return { kind: "ctor", ctor: "succ", fields: [successor[1]!], text };
+    if (identifier.test(text)) return { kind: "var", name: text };
+    throw new SurfaceError(line, `expected a pattern for a natural number: a variable, _, 0, succ(k), or k + 1; got ${text}`);
+  }
+  const constructors = column.constructors.map(item => item.name);
+  const nullary = (name: string): string | undefined => {
+    const resolved = resolveOptional(name, scope, candidate => kernel.functions.get(candidate) === 0);
+    return resolved && constructors.includes(resolved) ? resolved : undefined;
+  };
+  if (identifier.test(text) && !nullary(text)) return { kind: "var", name: text };
+  if (column.kind !== "data") {
+    throw new SurfaceError(line, `${text} takes apart a value of ${column.type}, which is not a datatype; match it with a variable`);
+  }
+  // The pattern's variables are its identifiers that are not applied and do
+  // not name a constructor without fields.
+  const names = new Set([...text.matchAll(/(?<![\p{L}\p{M}\p{N}_'.])([\p{L}_][\p{L}\p{M}\p{N}_']*)(?![\p{L}\p{M}\p{N}_'.(])/gu)]
+    .map(match => match[1]!).filter(name => !nullary(name)));
+  let term: Term;
+  try { term = parseTerm(text, kernel, names, line, scope); }
+  catch (error) {
+    throw new SurfaceError(line, `expected a pattern for ${column.type}: a variable, _, or one of its constructors applied to variables; ` +
+      `${text} does not read: ${error instanceof Error ? error.message.replace(/^line \d+: /u, "") : String(error)}`);
+  }
+  if (term.tag !== "app" || !constructors.includes(term.fn)) {
+    throw new SurfaceError(line, `${text} is not a constructor of ${column.type}: its constructors are ` +
+      column.constructors.map(item => measuredConstructorShown(item.name, item.fields.length)).join(", "));
+  }
+  const fields = term.args.map(arg => arg.tag === "var" ? arg.name : undefined);
+  if (fields.some(item => item === undefined) || new Set(fields).size !== fields.length && !fields.every(item => item === "_")) {
+    throw new SurfaceError(line, `a clause pattern takes a value apart one constructor at a time, with distinct variables: not ${text}`);
+  }
+  return { kind: "ctor", ctor: term.fn, fields: fields as string[], text };
 }
 
 interface MeasuredClauses {
-  /** The body as an if … then … else … tree, with destructors for the pattern variables. */
+  /** The body as an if … then … else … tree, with projections for the pattern variables. */
   readonly body: string;
   /** Per leaf of the tree, in order: what the user sees of it. */
   readonly leaves: readonly {
@@ -1913,21 +1967,38 @@ interface MeasuredClauses {
     readonly instances: readonly string[];
     readonly patterns: readonly string[];
     readonly rhs: string;
-    /** Each destructured parameter with the term the pattern stands for, in destructors. */
-    readonly shapes: readonly { readonly parameter: string; readonly list?: string; readonly nat?: string }[];
+    /** Each parameter a constructor pattern takes apart, with that constructor and its field variables. */
+    readonly shapes: readonly { readonly parameter: string; readonly column: number; readonly ctor: string; readonly fields: readonly string[] }[];
   }[];
+  /** The column of each parameter. */
+  readonly columns: readonly MeasuredColumn[];
+}
+
+/** The test that a value was built by a constructor: p = 0 for ℕ, C.is(p) = true for a datatype. */
+function measuredTest(column: MeasuredColumn, ctor: string, parameter: string): string {
+  return column.kind === "nat" ? `${parameter} = 0` : `${ctor}.is(${parameter}) = Grace.Core.Data.Bool.true`;
+}
+
+/** The term a constructor pattern's field stands for: p - 1 under succ, C.f(p) otherwise. */
+function measuredField(column: MeasuredColumn, ctor: string, index: number, parameter: string): string {
+  if (column.kind === "nat") return `(${parameter} - 1)`;
+  const field = column.constructors.find(item => item.name === ctor)!.fields[index]!;
+  return `${ctor}.${field.name}(${parameter})`;
 }
 
 /**
  * Clauses `| p₁, …, pₙ => rhs`, first match first, as an if … then … else …
- * tree that tests `p = []` or `p = 0` and reads a pattern's variables through
- * listHeadOr, listTail, and p - 1; and per leaf, the pattern form that the
- * clause's equation and its decreases are stated in.
+ * tree that tests each column's constructors in declaration order, the last
+ * by elimination, by its recognizer (p = 0 for ℕ), and reads a pattern's
+ * variables through the constructor's projections (p - 1 for ℕ); and per
+ * leaf, the pattern form that the clause's equation and its decreases are
+ * stated in.
  */
 function compileMeasuredClauses(
-  binders: readonly Binder[], clauses: readonly SourceLine[], line: number,
+  kernel: Kernel, scope: SurfaceScope, binders: readonly Binder[], clauses: readonly SourceLine[], line: number,
 ): MeasuredClauses {
   const parameters = binders.map(item => item.name);
+  const columns = binders.map(binder => measuredColumn(kernel, scope, binder.type));
   const rows = clauses.map(clause => {
     const text = clause.text.replace(/^\|\s*/u, "");
     const arrow = findTopLevel(text, "=>") >= 0 ? findTopLevel(text, "=>") : findTopLevel(text, "⇒");
@@ -1942,106 +2013,133 @@ function compileMeasuredClauses(
       else if (char === "," && depth === 0) { pieces.push(patternText.slice(from, index)); from = index + 1; }
     }
     pieces.push(patternText.slice(from));
+    // Patterns for the last parameters only: the leading ones, such as an
+    // element set and its order passed along, are matched by their names.
+    if (pieces.length < parameters.length) pieces.unshift(...parameters.slice(0, parameters.length - pieces.length));
     if (pieces.length !== parameters.length) {
-      throw new SurfaceError(clause.number, `a clause gives a pattern for each of the ${parameters.length} parameters; this one gives ${pieces.length}`);
+      throw new SurfaceError(clause.number, `a clause gives a pattern for each of the ${parameters.length} parameters, or for the last of them; this one gives ${pieces.length}`);
     }
-    return { patterns: pieces.map(item => measuredPattern(item, clause.number)), rhs: text.slice(arrow + 2).trim(), line: clause.number };
-  });
-  const listOf = (index: number): boolean => /^List\(/u.test(binders[index]!.type);
-  for (const row of rows) row.patterns.forEach((pattern, index) => {
-    if ((pattern.kind === "nil" || pattern.kind === "cons") && !listOf(index)) {
-      throw new SurfaceError(row.line, `${parameters[index]} is not a list, so it is not matched by [] or ::`);
-    }
-    if ((pattern.kind === "zero" || pattern.kind === "succ") && binders[index]!.type !== "Nat") {
-      throw new SurfaceError(row.line, `${parameters[index]} is not a natural number, so it is not matched by 0 or succ`);
-    }
+    return { patterns: pieces.map((item, index) => measuredPattern(kernel, scope, item, clause.number, columns[index]!)),
+      rhs: text.slice(arrow + 2).trim(), line: clause.number };
   });
   // The decision tree: test the first column the first remaining clause
-  // takes apart, then continue with the clauses each answer allows.
-  type Tree = { readonly kind: "leaf"; readonly row: number; readonly tested: ReadonlyMap<number, string> } |
-    { readonly kind: "test"; readonly column: number; readonly yes: Tree; readonly no: Tree };
-  const compile = (remaining: readonly number[], tested: ReadonlyMap<number, string>): Tree => {
+  // takes apart, constructor by constructor, and continue with the clauses
+  // each answer allows. `tested` records each column's answers in order.
+  type Decision = { readonly ctor: string; readonly holds: boolean };
+  type Tree = { readonly kind: "leaf"; readonly row: number; readonly tested: ReadonlyMap<number, readonly Decision[]> } |
+    { readonly kind: "test"; readonly column: number; readonly ctor: string; readonly yes: Tree; readonly no: Tree };
+  const shapeOf = (decisions: readonly Decision[] | undefined): string | undefined =>
+    decisions?.find(item => item.holds)?.ctor;
+  const compile = (remaining: readonly number[], tested: ReadonlyMap<number, readonly Decision[]>): Tree => {
     if (!remaining.length) {
-      const where = [...tested].map(([column, shape]) => `${parameters[column]} ${shape === "nil" ? "= []" : shape === "cons" ? "= _ :: _" : shape === "zero" ? "= 0" : "= succ(_)"}`).join(", ");
+      const where = [...tested].flatMap(([column, decisions]) => {
+        const shape = shapeOf(decisions);
+        if (!shape) return [];
+        const arity = columns[column]!.constructors.find(item => item.name === shape)?.fields.length ?? 0;
+        return [`${parameters[column]} = ${measuredConstructorShown(shape, arity)}`];
+      }).join(", ");
       throw new SurfaceError(line, `the clauses do not cover the case ${where || "of every argument"}; add a clause for it`);
     }
     const first = rows[remaining[0]!]!;
-    const column = first.patterns.findIndex((pattern, index) => pattern.kind !== "var" && !tested.has(index));
+    const column = first.patterns.findIndex((pattern, index) => pattern.kind !== "var" && !shapeOf(tested.get(index)));
     if (column < 0) return { kind: "leaf", row: remaining[0]!, tested };
-    const list = listOf(column);
-    const [empty, full] = list ? ["nil", "cons"] : ["zero", "succ"];
-    const keep = (shape: string): number[] => remaining.filter(index => {
+    const constructors = columns[column]!.constructors.map(item => item.name);
+    const keep = (ctor: string): number[] => remaining.filter(index => {
       const pattern = rows[index]!.patterns[column]!;
-      return pattern.kind === "var" || pattern.kind === shape;
+      return pattern.kind === "var" || pattern.ctor === ctor;
     });
-    const yes = compile(keep(empty!), new Map([...tested, [column, empty!]]));
-    const no = compile(keep(full!), new Map([...tested, [column, full!]]));
-    // A test both of whose answers choose the same clause is not needed.
-    if (yes.kind === "leaf" && no.kind === "leaf" && yes.row === no.row && rows[yes.row]!.patterns[column]!.kind === "var") {
-      return compile([yes.row, ...remaining.filter(index => index !== yes.row)], new Map([...tested, [column, "any"]]));
+    const chain = (position: number, decisions: readonly Decision[]): Tree => {
+      const ctor = constructors[position]!;
+      const last = position === constructors.length - 1;
+      const answered = (holds: boolean): ReadonlyMap<number, readonly Decision[]> =>
+        new Map([...tested, [column, [...decisions, { ctor, holds }]]]);
+      // The last constructor is what remains when the others are ruled out.
+      if (last) return compile(keep(ctor), new Map([...tested, [column, [...decisions, { ctor, holds: true }]]]));
+      return { kind: "test", column, ctor, yes: compile(keep(ctor), answered(true)), no: chain(position + 1, [...decisions, { ctor, holds: false }]) };
+    };
+    const tree = chain(0, tested.get(column) ?? []);
+    // A test every answer of which chooses the same clause, with a variable
+    // in this column, is not needed.
+    const leaves = (node: Tree): number[] => node.kind === "leaf" ? [node.row] : [...leaves(node.yes), ...leaves(node.no)];
+    const chosen = new Set(leaves(tree));
+    if (chosen.size === 1) {
+      const row = [...chosen][0]!;
+      if (rows[row]!.patterns[column]!.kind === "var") {
+        return compile([row, ...remaining.filter(index => index !== row)], new Map([...tested, [column, [{ ctor: "", holds: true }]]]));
+      }
     }
-    return { kind: "test", column, yes, no };
+    return tree;
   };
   const tree = compile(rows.map((_, index) => index), new Map());
   const used = new Set<number>();
   const leaves: MeasuredClauses["leaves"][number][] = [];
   const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  const leafText = (row: number, tested: ReadonlyMap<number, string>): string => {
+  const leafText = (row: number, tested: ReadonlyMap<number, readonly Decision[]>): string => {
     used.add(row);
     const { patterns, rhs } = rows[row]!;
     let text = rhs;
     // A pattern written again in the value is the argument itself.
     patterns.forEach((pattern, index) => {
-      const reconstruction = pattern.kind === "cons" ? `${escape(pattern.head)}\\s*::\\s*${escape(pattern.tail)}`
-        : pattern.kind === "succ" ? escape(pattern.text).replace(/\\ /gu, "\\s*") : undefined;
-      if (reconstruction) text = text.replace(new RegExp(`\\(\\s*${reconstruction}\\s*\\)|(?<![\\p{L}\\p{N}_'.])${reconstruction}(?![\\p{L}\\p{N}_'])`, "gu"), parameters[index]!);
+      if (pattern.kind !== "ctor" || !pattern.fields.length) return;
+      const reconstruction = escape(pattern.text).replace(/(?:\\ )+|\s+/gu, "\\s*");
+      // Parentheses around the pattern go with it only in pairs.
+      text = text.replace(new RegExp(`\\(\\s*${reconstruction}\\s*\\)|(?<![\\p{L}\\p{N}_'.])${reconstruction}(?![\\p{L}\\p{N}_'])`, "gu"), parameters[index]!);
     });
     const values = new Map<string, string>();
     const binderTexts: string[] = [], instances: string[] = [], patternTexts: string[] = [], requires: string[] = [];
-    const shapes: { parameter: string; list?: string; nat?: string }[] = [];
+    const shapes: { parameter: string; column: number; ctor: string; fields: readonly string[] }[] = [];
     patterns.forEach((pattern, index) => {
       const parameter = parameters[index]!;
+      const column = columns[index]!;
       const type = binders[index]!.type;
-      const element = /^List\((.+)\)$/u.exec(type)?.[1];
       if (pattern.kind === "var") {
         const name = pattern.name === "_" ? parameter : pattern.name;
         if (name !== parameter) values.set(name, parameter);
         binderTexts.push(`(${name} : ${type})`); instances.push(parameter); patternTexts.push(name);
-        const shape = tested.get(index);
-        if (shape === "nil") requires.push(`${name} = []`);
-        else if (shape === "cons") requires.push(`¬(${name} = [])`);
-        else if (shape === "zero") requires.push(`${name} = 0`);
-        else if (shape === "succ") requires.push(`¬(${name} = 0)`);
-      } else if (pattern.kind === "nil") {
-        patternTexts.push("[]");
-      } else if (pattern.kind === "zero") {
-        patternTexts.push("0");
-      } else if (pattern.kind === "cons") {
-        const head = `listHeadOr(∅, ${parameter})`, tail = `listTail(${parameter})`;
-        values.set(pattern.head, head); values.set(pattern.tail, tail);
-        if (element === "ℕ") binderTexts.push(`(${pattern.head} : Nat)`);
-        else { binderTexts.push(`(${pattern.head} : Set)`); requires.unshift(`${pattern.head} ∈ ${element}`); }
-        binderTexts.push(`(${pattern.tail} : ${type})`);
-        instances.push(head, tail);
-        patternTexts.push(`${pattern.head} :: ${pattern.tail}`);
-        shapes.push({ parameter, list: element! });
-      } else {
-        values.set(pattern.predecessor, `(${parameter} - 1)`);
-        binderTexts.push(`(${pattern.predecessor} : Nat)`);
-        instances.push(`(${parameter} - 1)`);
-        patternTexts.push(pattern.text);
-        shapes.push({ parameter, nat: measuredSubstitute(pattern.text, new Map([[pattern.predecessor, `(${parameter} - 1)`]])) });
+        for (const decision of tested.get(index) ?? []) {
+          if (!decision.ctor) continue;
+          // The last constructor holds by elimination: its tests are the others' negations.
+          const tests = column.constructors.map(item => item.name);
+          if (decision.holds && decision.ctor === tests.at(-1) && tests.length > 1) continue;
+          const test = measuredTest(column, decision.ctor, name);
+          requires.push(decision.holds ? test : `¬(${test})`);
+        }
+        return;
       }
+      patternTexts.push(pattern.text);
+      if (!pattern.fields.length) return;
+      const ctorRecord = column.constructors.find(item => item.name === pattern.ctor)!;
+      pattern.fields.forEach((field, fieldIndex) => {
+        const term = measuredField(column, pattern.ctor, fieldIndex, parameter);
+        const fieldType = ctorRecord.fields[fieldIndex]!.type;
+        // A field whose element set is ℕ, ℤ, or ℝ is placed there, so the
+        // arithmetic and order around it read in that sort.
+        const elementIndex = column.datatypeParameters.indexOf(fieldType);
+        const letter = ({ "ℕ": "N", "ℤ": "Z", "ℝ": "R" } as Record<string, string>)[column.arguments[elementIndex] ?? ""];
+        values.set(field, letter ? `(${term}:${letter})` : term);
+        instances.push(term);
+        if (column.kind === "nat" || fieldType === "self") binderTexts.push(`(${field} : ${type})`);
+        else {
+          const parameterIndex = column.datatypeParameters.indexOf(fieldType);
+          const element = parameterIndex >= 0 ? column.arguments[parameterIndex] : undefined;
+          if (element === "ℕ") binderTexts.push(`(${field} : Nat)`);
+          else {
+            binderTexts.push(`(${field} : Set)`);
+            if (element !== undefined) requires.unshift(`${field} ∈ ${element}`);
+          }
+        }
+      });
+      shapes.push({ parameter, column: index, ctor: pattern.ctor, fields: pattern.fields });
     });
     leaves.push({ binders: binderTexts.join(" "), requires, instances, patterns: patternTexts, rhs, shapes });
     return measuredSubstitute(text, values);
   };
   const render = (node: Tree): string => node.kind === "leaf" ? leafText(node.row, node.tested)
-    : `if ${parameters[node.column]} = ${listOf(node.column) ? "[]" : "0"} then (${render(node.yes)}) else (${render(node.no)})`;
+    : `if ${measuredTest(columns[node.column]!, node.ctor, parameters[node.column]!)} then (${render(node.yes)}) else (${render(node.no)})`;
   const body = render(tree);
   const unused = rows.findIndex((_, index) => !used.has(index));
   if (unused >= 0) throw new SurfaceError(rows[unused]!.line, "this clause is never reached: the clauses before it cover every case it matches");
-  return { body, leaves };
+  return { body, leaves, columns };
 }
 
 /** The line of a definition's termination argument, `measure μ by tactic` or `measure μ`. */
@@ -2191,7 +2289,7 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
     const clauseHead = /^def\s+(\S+)\s*(.*)$/u.exec(headText);
     if (!clauseHead) throw new SurfaceError(header.number, "expected `def f (xs : List(A)) : B` and then its clauses");
     const clauseGroups = parseBinderGroups(clauseHead[2]!, header.number);
-    clauses = compileMeasuredClauses(clauseGroups.binders, clauseLines, header.number);
+    clauses = compileMeasuredClauses(kernel, scope, clauseGroups.binders, clauseLines, header.number);
     definition = `${headText} := ${clauses.body}`;
   }
   const assign = findTopLevel(definition, ":=");
@@ -2531,6 +2629,91 @@ proof
       lines.push(`\u0000user:${index}`);
     });
   }
+  // For each constructor a clause takes apart, by induction on the
+  // datatype: that a value passing its test was built by it, the typing of
+  // each field read by its projection, and the value as the constructor at
+  // its projections.
+  const shapeLemmas = new Map<string, { readonly built?: string; readonly fields: readonly (string | undefined)[]; readonly shape: string }>();
+  for (const leaf of clauses?.leaves ?? []) for (const shape of leaf.shapes) {
+    const column = clauses!.columns[shape.column]!;
+    const key = `${shape.column}:${shape.ctor}`;
+    if (column.kind !== "data" || shapeLemmas.has(key)) continue;
+    const constructors = column.constructors;
+    const position = constructors.findIndex(item => item.name === shape.ctor);
+    const record = constructors[position]!;
+    const lemma = `${name}.shape${shape.column + 1}_${shape.ctor.split(".").at(-1)}`;
+    const p = parameters[shape.column]!;
+    const truth = "Grace.Core.Data.Bool.true";
+    const header = `${fixedBinders}(${p} : ${column.type})`;
+    const branches = (premises: number, close: (other: typeof record) => string[]): string =>
+      constructors.map(other => {
+        const fieldNames = other.fields.map((_, index) => `z${index + 1}`);
+        const recursive = other.fields.flatMap((field, index) => field.type === "self" ? [`ih${index + 1}`] : []);
+        const intros = Array.from({ length: premises }, (_, index) => `premise${index + 1}`);
+        return `  | ${other.name}${fieldNames.length ? `(${fieldNames.join(", ")})` : ""}${recursive.length ? ` using ${recursive.join(", ")}` : ""} =>
+` +
+          `${intros.length ? `    intros ${intros.join(" ")}
+` : ""}${close(other).map(item => `    ${item}
+`).join("")}`;
+      }).join("").trimEnd();
+    let built: string | undefined;
+    if (position === constructors.length - 1 && constructors.length > 1) {
+      built = `${lemma}.built`;
+      const others = constructors.slice(0, -1);
+      emit(`theorem ${built} ${header}
+${others.map((other, index) => `  requires premise${index + 1} : ¬(${other.name}.is(${p}) = ${truth})`).join("\n")}
+` +
+        `  shows ${record.name}.is(${p}) = ${truth}
+proof
+  induction ${p}
+${branches(others.length, other => other === record
+          ? [`simp [${record.name}.is]`]
+          : [`simp [${other.name}.is] at premise${others.indexOf(other) + 1}`])}`);
+    }
+    const fields = record.fields.map((field, fieldIndex) => {
+      if (field.type === "Set") return undefined;
+      const parameterIndex = column.datatypeParameters.indexOf(field.type);
+      const projected = `${record.name}.${field.name}(${p})`;
+      const typing = field.type === "self" ? measuredTyping(column.type, projected)
+        : parameterIndex >= 0 ? `${projected} ∈ ${column.arguments[parameterIndex]}` : undefined;
+      if (!typing) return undefined;
+      const fieldLemma = `${lemma}.field${fieldIndex + 1}`;
+      emit(`theorem ${fieldLemma} ${header}
+  requires premise1 : ${record.name}.is(${p}) = ${truth}
+  shows ${typing}
+proof
+  induction ${p}
+` +
+        branches(1, other => other === record ? [`simp [${record.name}.${field.name}]`] : [`simp [${other.name === record.name ? "" : `${record.name}.is`}] at premise1`]));
+      return fieldLemma;
+    });
+    const rebuilt = `${record.name}(${record.fields.map(field => `${record.name}.${field.name}(${p})`).join(", ")})`;
+    const shapeLemma = `${lemma}.shape`;
+    emit(`theorem ${shapeLemma} ${header}
+  requires premise1 : ${record.name}.is(${p}) = ${truth}
+  shows ${p} = ${rebuilt}
+proof
+  induction ${p}
+` +
+      branches(1, other => other === record ? [`simp [${record.fields.map(field => `${record.name}.${field.name}`).join(", ")}]`] : [`simp [${record.name}.is] at premise1`]));
+    shapeLemmas.set(key, { built, fields, shape: shapeLemma });
+  }
+  // Each recognizer a clause tests is a Boolean on the column's type, so
+  // split reads the test.
+  for (const [column, info] of (clauses?.columns ?? []).entries()) {
+    if (info.kind !== "data") continue;
+    const p = parameters[column]!;
+    for (const tested of info.constructors.slice(0, -1)) {
+      const branches = info.constructors.map(other => {
+        const fieldNames = other.fields.map((_, index) => `z${index + 1}`);
+        const recursive = other.fields.flatMap((field, index) => field.type === "self" ? [`ih${index + 1}`] : []);
+        return `  | ${other.name}${fieldNames.length ? `(${fieldNames.join(", ")})` : ""}${recursive.length ? ` using ${recursive.join(", ")}` : ""} =>\n` +
+          `    simp [${tested.name}.is]\n    try typecheck`;
+      }).join("\n");
+emit(`theorem ${name}.boolean${column + 1}_${tested.name.split(".").at(-1)} ${fixedBinders}(${p} : ${info.type})\n` +
+        `  shows Grace.Core.Data.Bool(${tested.name}.is(${p}))\nproof\n  induction ${p}\n${branches}`);
+    }
+  }
   calls.forEach((call, index) => {
     const requires = [...call.conditions.map((condition, offset) => `  requires h${offset + 1} : ${condition}`),
       ...call.inner.map((value, offset) => `  requires typed${offset + 1} : ${measuredTyping(result, value)}`),
@@ -2542,13 +2725,25 @@ proof
     // argument folded back from its head and tail.
     const leaf = clauses.leaves[userCalls[index]!.leaf]!;
     const proof: string[] = [];
+    const truth = "Grace.Core.Data.Bool.true";
+    // Each constructor taken apart: that it built the argument, and the
+    // typing of the fields its projections read.
     leaf.shapes.forEach((shape, offset) => {
-      if (shape.list) proof.push(`  have head${offset + 1} := listHeadOr.member at ${shape.list}, ∅, ${shape.parameter} with *`);
+      const lemmas = shapeLemmas.get(`${shape.column}:${shape.ctor}`);
+      if (!lemmas) return;
+      const at = `${fixedAt}${shape.parameter}`;
+      proof.push(lemmas.built ? `  have built${offset + 1} := ${lemmas.built} at ${at} with *`
+        : `  have built${offset + 1} : ${shape.ctor}.is(${shape.parameter}) = ${truth} by assumption`);
+      lemmas.fields.forEach((field, fieldIndex) => {
+        if (field) proof.push(`  have field${offset + 1}_${fieldIndex + 1} := ${field} at ${at} with built${offset + 1}`);
+      });
     });
     proof.push(`  have smaller := ${name}.decreasing_${index + 1} at ${leaf.instances.join(", ")} with *`);
     leaf.shapes.forEach((shape, offset) => {
-      proof.push(shape.list ? `  have shape${offset + 1} := List.head_tail at ${shape.list}, ∅, ${shape.parameter} with *`
-        : `  have shape${offset + 1} : ${shape.parameter} = ${shape.nat} by omega`);
+      const lemmas = shapeLemmas.get(`${shape.column}:${shape.ctor}`);
+      const pattern = leaf.patterns[shape.column]!;
+      if (lemmas) proof.push(`  have shape${offset + 1} := ${lemmas.shape} at ${fixedAt}${shape.parameter} with built${offset + 1}`);
+      else proof.push(`  have shape${offset + 1} : ${shape.parameter} = ${measuredSubstitute(pattern, new Map(shape.fields.map(field => [field, `(${shape.parameter} - 1)`])))} by omega`);
       proof.push(`  try rw ← shape${offset + 1} at smaller`);
     });
     proof.push("  exact smaller");
@@ -2608,13 +2803,42 @@ proof
     } else if (typed) script.push(`${indent}typecheck`);
     else script.push(`${indent}${found.length ? "try rfl" : "rfl"}`);
   };
+  // After a split on a constructor test, the branch where a constructor
+  // built the value types the fields its projections read; reaching the
+  // last constructor by elimination first proves that it built the value.
+  const constructorFacts = (condition: string, holds: boolean, names: readonly string[], indent: string): string[] => {
+    const test = /^(\S+)\.is\((\S+)\) = Grace\.Core\.Data\.Bool\.true$/u.exec(condition);
+    if (!test || !clauses) return [];
+    const [, tested, value] = test;
+    const column = names.indexOf(value!);
+    if (column < 0) return [];
+    const constructors = clauses.columns[column]?.constructors.map(item => item.name) ?? [];
+    const position = constructors.indexOf(tested!);
+    const ctor = holds ? tested! : position === constructors.length - 2 ? constructors.at(-1)! : undefined;
+    const lemmas = ctor ? shapeLemmas.get(`${column}:${ctor}`) : undefined;
+    if (!lemmas) return [];
+    const at = `${fixedAt}${value}`;
+    const tag = `${column + 1}_${ctor!.split(".").at(-1)}`;
+    return [
+      ...(holds || !lemmas.built ? [] : [`${indent}have built${tag} := ${lemmas.built} at ${at} with *`]),
+      ...lemmas.fields.flatMap((field, index) => field ? [`${indent}have field${tag}_${index + 1} := ${field} at ${at} with *`] : []),
+    ];
+  };
   const treeScript = (node: MeasuredTree, indent: string, typed: boolean, names: readonly string[], rename: ReadonlyMap<string, string>): void => {
     if (node.kind === "leaf") { leafScript(node.text, indent, typed, names, rename); return; }
+    // A constructor test is a Boolean, for split to read it.
+    const test = clauses ? /^(\S+)\.is\((\S+)\) = Grace\.Core\.Data\.Bool\.true$/u.exec(node.condition) : null;
+    const testColumn = test ? names.indexOf(test[2]!) : -1;
+    if (test && testColumn >= 0 && clauses!.columns[testColumn]?.kind === "data") {
+      script.push(`${indent}have boolean${testColumn + 1}_${test[1]!.split(".").at(-1)} := ${name}.boolean${testColumn + 1}_${test[1]!.split(".").at(-1)} at ${fixedAt}${test[2]} with *`);
+    }
     script.push(`${indent}split`);
     const start = script.length;
+    script.push(...constructorFacts(node.condition, true, names, `${indent}  `));
     treeScript(node.yes, `${indent}  `, typed, names, rename);
     script[start] = `${indent}. ${script[start]!.trimStart()}`;
     const middle = script.length;
+    script.push(...constructorFacts(node.condition, false, names, `${indent}  `));
     treeScript(node.no, `${indent}  `, typed, names, rename);
     script[middle] = `${indent}. ${script[middle]!.trimStart()}`;
   };
@@ -2684,26 +2908,28 @@ proof
     // destructor at a pattern reads back the pattern's variable.
     clauses.leaves.forEach((leaf, index) => {
       const proof: string[] = [];
+      // A constructor without fields is typed for the equation's guards.
       leaf.patterns.forEach((pattern, column) => {
-        if (pattern === "[]") proof.push(`  have empty${column + 1} : ${measuredTyping(groups.binders[column]!.type, "[]")} by typecheck`);
+        const columnInfo = clauses.columns[column]!;
+        const nullary = columnInfo.kind === "data" && !leaf.shapes.some(shape => shape.column === column) &&
+          !/^[\p{L}_][\p{L}\p{M}\p{N}_']*$/u.test(pattern);
+        if (nullary) proof.push(`  have empty${column + 1} : ${measuredTyping(groups.binders[column]!.type, pattern)} by typecheck`);
       });
       proof.push(`  rw ${name}.equation`);
       const facts = leaf.requires.map((_, offset) => `given${offset + 1}`);
       leaf.shapes.forEach((shape, offset) => {
-        const column = parameters.indexOf(shape.parameter);
-        const pattern = leaf.patterns[column]!;
-        if (shape.list) {
-          const [headName, tailName] = pattern.split("::").map(item => item.trim());
-          proof.push(`  have nonempty${offset + 1} := List.cons_ne_nil at ${shape.list}, ${headName}, ${tailName} with *`);
-          facts.push(`nonempty${offset + 1}`);
-        } else {
-          const predecessor = pattern.replace(/^succ\(\s*|\s*\)$|\s*\+\s*1$/gu, "");
-          proof.push(`  have positive${offset + 1} : ¬(${pattern} = 0) by omega`);
-          proof.push(`  have back${offset + 1} : ${pattern} - 1 = ${predecessor} by omega`);
-          facts.push(`positive${offset + 1}`, `back${offset + 1}`);
-        }
+        if (clauses.columns[shape.column]!.kind !== "nat") return;
+        const pattern = leaf.patterns[shape.column]!;
+        const predecessor = shape.fields[0]!;
+        proof.push(`  have positive${offset + 1} : ¬(${pattern} = 0) by omega`);
+        proof.push(`  have back${offset + 1} : ${pattern} - 1 = ${predecessor} by omega`);
+        facts.push(`positive${offset + 1}`, `back${offset + 1}`);
       });
-      proof.push(`  simp [${[...facts, "listHeadOr.cons", "listTail.cons"].join(", ")}]`);
+      // The recognizers and projections of every datatype matched on.
+      const laws = [...new Set(clauses.columns.flatMap(column => column.kind !== "data" ? [] :
+        column.constructors.flatMap(ctor => [`${ctor.name}.is`, ...ctor.fields.map(field => `${ctor.name}.${field.name}`)])))];
+      // boolChoice chooses once a recognizer has computed its test.
+      proof.push(`  simp [${[...facts, ...laws, ...(laws.length ? ["boolChoice"] : [])].join(", ")}]`);
       const requires = leaf.requires.map((condition, offset) => `  requires given${offset + 1} : ${condition}`);
       emit(`theorem ${name}.equation_${index + 1} ${leaf.binders}\n${requires.length ? `${requires.join("\n")}\n` : ""}  shows ${shortName}(${leaf.patterns.join(", ")}) = (${placeCalls(leaf.rhs)})\nproof\n${proof.join("\n")}`);
     });
@@ -2751,7 +2977,7 @@ proof
  * equation-style definition already checks, or the patterns are of a kind
  * the clause compiler does not read.
  */
-function measuredDefinitionText(block: readonly SourceLine[]): string | undefined {
+function measuredDefinitionText(kernel: Kernel, scope: SurfaceScope, block: readonly SourceLine[]): string | undefined {
   const lines = joinDefinitionClauseContinuations(block);
   const clauseLines = lines.slice(1).filter(item => item.text.startsWith("|"));
   if (!clauseLines.length) return joinDeclarationLines(block);
@@ -2762,16 +2988,26 @@ function measuredDefinitionText(block: readonly SourceLine[]): string | undefine
   try {
     const groups = parseBinderGroups(head[2]!, block[0]!.number);
     const shortName = head[1]!.split(".").at(-1)!;
+    const columns = groups.binders.map(binder => measuredColumn(kernel, scope, binder.type));
     const rows = clauseLines.map(item => {
       const text = item.text.replace(/^\|\s*/u, "");
       const arrow = findTopLevel(text, "=>");
-      return { patterns: text.slice(0, arrow).split(",").map(piece => measuredPattern(piece, item.number)), rhs: text.slice(arrow + 2) };
+      const written = splitTopLevel(text.slice(0, arrow), ",");
+      const names = groups.binders.map(binder => binder.name);
+      const pieces = written.length < names.length ? [...names.slice(0, names.length - written.length), ...written] : written;
+      return { patterns: pieces.map((piece, index) =>
+        measuredPattern(kernel, scope, piece, item.number, columns[index] ?? measuredColumn(kernel, scope, "Set"))), rhs: text.slice(arrow + 2) };
     });
-    // Structural: a position whose argument is a pattern's tail or predecessor in every call.
+    // Structural: a position whose argument is a recursive field of its
+    // pattern, the tail of x :: xs or k in succ(k), in every call.
+    const recursiveFields = (column: number, pattern: MeasuredPattern | undefined): string[] => {
+      if (pattern?.kind !== "ctor") return [];
+      const record = columns[column]!.constructors.find(item => item.name === pattern.ctor);
+      return pattern.fields.filter((_, index) => record?.fields[index]?.type === "self");
+    };
     const structural = groups.binders.some((_, column) => rows.every(row => {
-      const pattern = row.patterns[column];
-      const field = pattern?.kind === "cons" ? pattern.tail : pattern?.kind === "succ" ? pattern.predecessor : undefined;
-      return measuredCalls(row.rhs, shortName).every(call => field !== undefined && call.args[column]?.trim() === field);
+      const fields = recursiveFields(column, row.patterns[column]);
+      return measuredCalls(row.rhs, shortName).every(call => fields.includes(call.args[column]?.trim() ?? ""));
     }));
     if (structural) return undefined;
     // A call in a condition is for the structural checker, which says
@@ -2779,7 +3015,7 @@ function measuredDefinitionText(block: readonly SourceLine[]): string | undefine
     const inCondition = (node: MeasuredTree): boolean => node.kind === "if" &&
       (measuredCalls(node.condition, shortName).length > 0 || inCondition(node.yes) || inCondition(node.no));
     if (rows.some(row => inCondition(measuredTree(row.rhs, block[0]!.number)))) return undefined;
-    const compiled = compileMeasuredClauses(groups.binders, clauseLines, block[0]!.number);
+    const compiled = compileMeasuredClauses(kernel, scope, groups.binders, clauseLines, block[0]!.number);
     return `${headText} := ${compiled.body}`;
   } catch { return undefined; }
 }
@@ -2793,7 +3029,7 @@ function measuredDefinitionText(block: readonly SourceLine[]): string | undefine
  */
 function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: SurfaceScope): string | undefined {
   const header = block[0]!;
-  const definition = measuredDefinitionText(block);
+  const definition = measuredDefinitionText(kernel, scope, block);
   if (definition === undefined) return undefined;
   const assign = findTopLevel(definition, ":=");
   const head = /^def\s+(\S+)\s*(.*)$/u.exec(assign < 0 ? "" : definition.slice(0, assign).trim());
@@ -2846,15 +3082,23 @@ function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: Surfa
     }),
     ...inner.map(item => pred(natPredicate, v(item))),
   ];
-  const typedScope: SurfaceScope = { ...scope, localFormulas: () => [...(scope.localFormulas?.() ?? []), ...typings] };
+  // The parameters' types are in scope, so List.cons.tail(xs) is read as a
+  // List(ℕ) where length needs its element set.
+  let resolved: Binder[] = [];
+  try { resolved = resolveBinderTypes(groups.binders, kernel, { ...scope, line: header.number }, header.number); } catch { resolved = []; }
+  const typedScope: SurfaceScope = { ...scope, binderTypes: new Map([...(scope.binderTypes ?? []), ...resolved.map(item => [item.name, item] as const)]),
+    localFormulas: () => [...(scope.localFormulas?.() ?? []), ...typings] };
   const variables = new Set([...parameters, ...inner]);
   const proves = (goalText: string, conditions: readonly string[]): boolean => {
     try {
       const goal = parseFormula(goalText, kernel, variables, header.number, typedScope);
       // A nonempty list's tail is one shorter, which the trial may use.
       const tails = conditions.flatMap(item => {
-        const nonempty = /^¬\((\S+) = \[\]\)$/u.exec(item);
-        return nonempty && lists.includes(nonempty[1]!) ? [`succ(length(listTail(${nonempty[1]}))) = length(${nonempty[1]})`] : [];
+        const nonempty = /^¬\(Grace\.Core\.Data\.List\.nil\.is\((\S+)\) = Grace\.Core\.Data\.Bool\.true\)$/u.exec(item);
+        const type = groups.binders.find(binder => binder.name === nonempty?.[1])?.type;
+        return nonempty && type && lists.includes(nonempty[1]!)
+          ? [measuredTyping(type, `Grace.Core.Data.List.cons.tail(${nonempty[1]})`),
+            `succ(length(Grace.Core.Data.List.cons.tail(${nonempty[1]}))) = length(${nonempty[1]})`] : [];
       });
       const facts = [...conditions, ...tails].map(item => parseFormula(item, kernel, variables, header.number, typedScope));
       const locals = new Map(facts.map((formula, index) => [`h${index + 1}`, { formula, proof: assume(formula) }]));
@@ -3200,6 +3444,28 @@ function elaborateDatatype(
         scope.resolution?.register(projection, scope.moduleName);
         environment.signatures.set(projection, { kind: "function", parameters: [{ name: "self", type: "Set" }] });
       });
+    }
+    // Each constructor has a recognizer, `List.nil.is`, the Boolean that its
+    // constructor built the value, by structural recursion, so a test on a
+    // constructor computes.
+    const truth = "Grace.Core.Data.Bool.true", falsity = "Grace.Core.Data.Bool.false";
+    const booleans = kernel.functions.get(truth) === 0 && kernel.functions.get(falsity) === 0;
+    for (const constructor of booleans ? constructors : []) {
+      const recognizer = `${constructor.name}.is`;
+      if (kernel.functions.has(recognizer) || kernel.definitions.has(recognizer)) continue;
+      try {
+        kernel.defineStructuralFunction({
+          name: recognizer, parameters: ["self"], datatype: name, decreasingParameter: 0,
+          equations: constructors.map(other => ({
+            patterns: [ctor(other.name, ...other.fields.map((_, index) => bind(`field${index}`)))],
+            body: app(other === constructor ? truth : falsity),
+          })),
+        });
+      } catch (error) {
+        throw new SurfaceError(header.number, error instanceof Error ? error.message : String(error));
+      }
+      scope.resolution?.register(recognizer, scope.moduleName);
+      environment.signatures.set(recognizer, { kind: "function", parameters: [{ name: "self", type: "Set" }] });
     }
   }
   environment.datatypes.set(predicate, { name, predicate, parameters, constructors });
@@ -21977,6 +22243,17 @@ function termTypeDescriptor(kernel: Kernel, term: Term, scope: SurfaceScope): Bi
         return field === undefined || !term.args[field] ? undefined : termTypeDescriptor(kernel, term.args[field]!, scope);
       }
     }
+    // The projection of a field of its own type, List.cons.tail(xs), has the
+    // type of the value projected: the tail of a List(A) is a List(A).
+    if (term.args.length === 1) {
+      for (const data of surfaceEnvironments.get(kernel)?.datatypes.values() ?? []) {
+        for (const constructor of data.constructors) {
+          if (constructor.fields.some(field => field.type === "self" && `${constructor.name}.${field.name}` === term.fn)) {
+            return termTypeDescriptor(kernel, term.args[0]!, scope);
+          }
+        }
+      }
+    }
     return undefined;
   }
   const listCarrier = listLiteralCarriers.get(term);
@@ -24148,6 +24425,12 @@ function conditionalTerm(text: string, kernel: Kernel, variables: ReadonlySet<st
     if (formula.tag === "pred" && formula.pred === "in" && formula.args.length === 2) return app(choice, app(test, formula.args[1]!, formula.args[0]!), a, b);
     if (formula.tag === "pred" && formula.pred === lessEqual) return app(choice, app(test, app("succ", formula.args[1]!), formula.args[0]!), a, b);
     if (formula.tag === "pred" && formula.pred === less) return app(choice, app(test, formula.args[1]!, formula.args[0]!), a, b);
+    // t = true for a Boolean t is the choice on t itself, as a constructor
+    // test C.is(p) = true is, so it computes and split reads it back.
+    const truth = resolveOptional("Bool.true", scope, candidate => kernel.functions.get(candidate) === 0);
+    if (formula.tag === "eq" && truth && formula.right.tag === "app" && formula.right.fn === truth && !formula.right.args.length) {
+      return app(choice, formula.left, a, b);
+    }
     if (formula.tag === "eq" && singleton) return app(choice, app(test, app(singleton, formula.right), formula.left), a, b);
     // Any other proposition P is the membership of ∅ in {z ∈ {∅} | P}, a
     // set defined here over the free variables of P; a call of the

@@ -361,3 +361,33 @@ proof
 ` }]);
   assert.equal(result.ok, true, JSON.stringify(result).slice(0, 2000));
 });
+
+test("merge sort computes: clauses test constructors by their recognizers, and eval runs the proved equations", () => {
+  const result = checkWorkbenchFiles([{ name: "Running.g17", source: `module Running
+import Grace.Cumulus.List.Halves
+import Grace.Cumulus.List.IfThenElse
+
+def merge (xs ys : List(ℕ)) : List(ℕ)
+  | [], ys => ys
+  | x :: xt, [] => x :: xt
+  | x :: xt, y :: yt => if x ≤ y then x :: merge(xt, y :: yt) else y :: merge(x :: xt, yt)
+
+def msort (xs : List(ℕ)) : List(ℕ) :=
+  if length(xs) < 2 then xs
+  else merge(msort(listTake(length(xs) / 2, xs)), msort(listDrop(length(xs) / 2, xs)))
+
+def gcd (a b : Nat) : Nat :=
+  if b = 0 then a else gcd(b, a % b)
+
+eval msort([5, 3, 9, 1, 4, 1, 8])
+eval gcd(1071, 462)
+
+theorem gcd.example
+  shows gcd(12, 18) = 6
+proof
+  compute
+` }]);
+  assert.equal(result.ok, true, JSON.stringify(result).slice(0, 2000));
+  const values = (result as unknown as { evaluations: { value: string }[] }).evaluations.map(item => item.value);
+  assert.deepEqual(values, ["[1, 1, 3, 4, 5, 8, 9]", "21"]);
+});
