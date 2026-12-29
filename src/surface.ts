@@ -1072,6 +1072,8 @@ function surfaceIndexFreeze<T>(value: T, seen = new WeakSet<object>()): T {
 interface SourceLine {
   /** A line a definition by a measure generated: the last source line of that definition. */
   readonly origin?: number;
+  /** What a generated theorem stands for, which a failure of its proof is reported with. */
+  readonly failureContext?: string;
   readonly parsedFormula?: Formula;
   /** A generated theorem header's binders, resolved already. */
   readonly parsedBinders?: readonly Binder[];
@@ -1545,6 +1547,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       block = [{ ...line, text: `${theoremHeader[1]} ${theoremHeader[2]} ${binders}` }, ...sectionHypotheses(), ...block.slice(1)];
     }
     const definitionStart = definitions.length, theoremStart = theorems.length;
+    let inferredMeasure: string | undefined;
     if (line.text.startsWith("noncomputable transfinite def ")) definitions.push(elaborateTransfiniteDefinition(kernel, block, scope()));
     else if (line.text.startsWith("noncomputable foundation def ")) definitions.push(elaborateMembershipRecursiveDefinition(kernel, block, scope()));
     else if (line.text.startsWith("noncomputable well-founded def ")) definitions.push(elaborateWellFoundedSetDefinition(kernel, block, scope()));
@@ -1586,9 +1589,14 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
           chosen.theorems.filter(name => name.endsWith(".exists") || name.endsWith(".unique")), sectionHypotheses(), line.number));
       }
     }
-    else if (line.text.startsWith("def ") && measuredClauseIndex(block) > 0) {
+    else if (line.text.startsWith("def ") && (measuredClauseIndex(block) > 0 || (line.text.includes(":=") || block.some(item => item.text.includes(":="))) &&
+        !block.slice(1).some(item => item.text.startsWith("|")) && block.every(item => item.text !== "proof") && (inferredMeasure = inferMeasure(kernel, block, scope())) !== undefined)) {
       // A definition by a measure stands for the declarations that build it.
-      const expandedMeasured = expandMeasuredDefinition(kernel, block, scope());
+      // Without a measure line, the one inferMeasure finds is written in.
+      const inferred = measuredClauseIndex(block) > 0 ? undefined : inferredMeasure;
+      const last = block.findLast(item => item.text)!;
+      const measured = inferred ? [...block, { ...last, text: `measure ${inferred} by omega`, indent: 0 }] : block;
+      const expandedMeasured = expandMeasuredDefinition(kernel, measured, scope());
       lines.splice(cursor, end - cursor, ...expandedMeasured);
       continue;
     }
@@ -1708,6 +1716,9 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
                 ...(carriers.length ? { carriers } : {}),
                 ...(functions.length ? { functions } : {}) };
             }
+          }
+          if (line.failureContext && error instanceof SurfaceError) {
+            error = new SurfaceError(error.line, `${line.failureContext}: ${error.message.replace(/^line \d+: /u, "")}`, error.partialTrace);
           }
           if (options.onTheoremFailure && (error instanceof SurfaceError || error instanceof KernelError)) {
             options.onTheoremFailure({ line: line.number, error });
@@ -2288,7 +2299,10 @@ proof
     if (decrease) {
       const tactic = decreaseScripts[Number(decrease[1])]!;
       const before = Math.max(header.number, tactic[0]!.number - 1);
-      output.push(...pendingStatement.map(item => ({ ...item, number: before })), ...tactic.map(item => ({ ...item, origin: last })));
+      const call = calls[Number(decrease[1])]!;
+      const failureContext = `the recursive call ${name}(${call.args.join(", ")})${call.conditions.length ? `, where ${call.conditions.join(" and ")},` : ""} must have a smaller measure than ${name}(${parameters.join(", ")})`;
+      output.push(...pendingStatement.map((item, index) => ({ ...item, number: before, ...(index === 0 ? { failureContext } : {}) })),
+        ...tactic.map(item => ({ ...item, origin: last })));
       pendingStatement = [];
       return;
     }
@@ -2297,6 +2311,71 @@ proof
     else output.push(generated);
   });
   return output;
+}
+
+/**
+ * The measure of a recursive definition written without one: a parameter,
+ * or a pair of parameters in lexicographic order, whose decrease omega
+ * proves at every recursive call under the conditions of its branches.
+ * Undefined when the definition does not call itself; an error when it
+ * does and no such measure is found.
+ */
+function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: SurfaceScope): string | undefined {
+  const header = block[0]!;
+  const definition = joinDeclarationLines(block);
+  const assign = findTopLevel(definition, ":=");
+  const head = /^def\s+(\S+)\s*(.*)$/u.exec(assign < 0 ? "" : definition.slice(0, assign).trim());
+  if (!head) return undefined;
+  const name = head[1]!;
+  const body = definition.slice(assign + 2).trim();
+  const shortName = name.split(".").at(-1)!;
+  const callsIn = (text: string) => measuredCalls(text, name).length ? measuredCalls(text, name) : name !== shortName ? measuredCalls(text, shortName) : [];
+  if (!callsIn(body).length) return undefined;
+  let groups: ReturnType<typeof parseBinderGroups>;
+  try { groups = parseBinderGroups(head[2]!, header.number); } catch { return undefined; }
+  if (!groups.binders.length || groups.binders.some(item => !MEASURED_CARRIERS[item.type])) return undefined;
+  const parameters = groups.binders.map(item => item.name);
+  const calls: { readonly args: string[]; readonly conditions: string[] }[] = [];
+  const collect = (node: MeasuredTree, conditions: string[]): void => {
+    if (node.kind === "if") {
+      collect(node.yes, [...conditions, node.condition]);
+      collect(node.no, [...conditions, `¬(${node.condition})`]);
+      return;
+    }
+    for (const call of callsIn(node.text)) calls.push({ args: call.args, conditions });
+  };
+  collect(measuredTree(body, header.number), []);
+  if (calls.some(call => call.args.length !== parameters.length)) return undefined;
+  const natPredicate = resolveOptional("Nat", scope, candidate => kernel.predicates.get(candidate) === 1);
+  if (!natPredicate) return undefined;
+  const typings = parameters.map(item => pred(natPredicate, v(item)));
+  const typedScope: SurfaceScope = { ...scope, localFormulas: () => [...(scope.localFormulas?.() ?? []), ...typings] };
+  const variables = new Set(parameters);
+  const proves = (goalText: string, conditions: readonly string[]): boolean => {
+    try {
+      const goal = parseFormula(goalText, kernel, variables, header.number, typedScope);
+      const facts = conditions.map(item => parseFormula(item, kernel, variables, header.number, typedScope));
+      const locals = new Map(facts.map((formula, index) => [`h${index + 1}`, { formula, proof: assume(formula) }]));
+      elaborateTacticTheorem(kernel, "", [], [], [], goal, [{ number: header.number, text: "omega", indent: 2 }], scope,
+        { assumptions: [...typings, ...facts], locals, variables });
+      return true;
+    } catch { return false; }
+  };
+  const at = (call: { readonly args: string[] }, text: string): string =>
+    measuredSubstitute(text, new Map(parameters.map((item, index) => [item, `(${call.args[index]})`])));
+  const candidates: string[] = [...parameters];
+  if (resolveOptional("lexMeasure", scope, candidate => kernel.functions.has(candidate))) {
+    for (const first of parameters) for (const second of parameters) if (first !== second) candidates.push(`(${first}, ${second})`);
+  }
+  for (const candidate of candidates) {
+    const pair = /^\((\S+), (\S+)\)$/u.exec(candidate);
+    const holds = calls.every(call => proves(pair
+      ? `${at(call, pair[1]!)} < ${pair[1]} ∨ (${at(call, pair[1]!)} = ${pair[1]} ∧ ${at(call, pair[2]!)} < ${pair[2]})`
+      : `${at(call, candidate)} < ${candidate}`, call.conditions));
+    if (holds) return candidate;
+  }
+  throw new SurfaceError(header.number, `${name} calls itself, and no parameter${parameters.length > 1 ? " or pair of parameters" : ""} decreases at every call by omega; ` +
+    "write its measure after the body, `measure μ by tactic`, or `measure μ` and a proof of one bullet per call");
 }
 
 function elaborateWellFoundedSetDefinition(kernel: Kernel, block: readonly SourceLine[], scope: SurfaceScope): string {
