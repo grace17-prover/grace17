@@ -258,6 +258,7 @@ class KernelEnvironment(machine.Environment):
         result.datatypes = {}
         result.recursive = {}
         result.bodies = {}
+        result.load_rules({})
         result.receipts = {}
         result.results = {}
         return result
@@ -462,6 +463,50 @@ class KernelEnvironment(machine.Environment):
                 {"name": "succ", "arity": 1, "recursiveFields": [0]},
             ],
         }
+
+    def register_computation_rule(self, payload: dict[str, Any]) -> None:
+        """Register a proved ∀ x̄, G₁ → … → Gₘ → f(p̄) = B as a computation rule of f, or P(q̄) as a typing rule of P."""
+        theorem = payload.get("theorem")
+        if not isinstance(theorem, str) or theorem not in self.theorems:
+            fail(f"unknown theorem for a computation rule: {theorem}")
+        if theorem in self.computation_theorems:
+            fail(f"duplicate computation rule: {theorem}")
+        rule = self.rule(theorem)
+        variables, guards, body = rule["variables"], rule["guards"], rule["conclusion"]
+        if len(set(variables)) != len(variables):
+            fail(f"computation rule {theorem} rebinds a variable")
+
+        def binds_all(patterns: list[dict[str, Any]]) -> bool:
+            bound: set[str] = set()
+
+            def visit(term: dict[str, Any]) -> None:
+                if term["tag"] == "var": bound.add(term["name"])
+                elif term["tag"] == "app":
+                    for argument in term["args"]: visit(argument)
+            for pattern in patterns: visit(pattern)
+            return all(name in bound for name in variables)
+
+        def check_guards() -> None:
+            for guard in guards:
+                if guard["tag"] != "pred" or not guard["args"] or guard["args"][-1]["tag"] != "var":
+                    fail(f"computation rule {theorem} has a guard that is not a predicate at a variable")
+
+        if body["tag"] == "pred" and body["args"]:
+            if not binds_all(body["args"]): fail(f"typing rule {theorem} must bind every variable in its conclusion")
+            check_guards()
+            self.typing_rules.setdefault(body["pred"], []).append(theorem)
+            self.computation_theorems.add(theorem)
+            return
+        if body["tag"] != "eq" or body["left"]["tag"] != "app":
+            fail(f"computation rule {theorem} must conclude f(patterns) = term or a predicate")
+        fn = body["left"]["fn"]
+        constructor = any(ctor["name"] == fn for datatype in self.datatypes.values() for ctor in datatype["constructors"])
+        if fn in ("zero", "succ") or constructor or fn not in self.functions:
+            fail(f"computation rule {theorem} must rewrite a declared function that is not a constructor")
+        if not binds_all(body["left"]["args"]): fail(f"computation rule {theorem} must bind every variable in its left side")
+        check_guards()
+        self.computation_rules.setdefault(fn, []).append(theorem)
+        self.computation_theorems.add(theorem)
 
     def define_structural(self, options: dict[str, Any]) -> None:
         name, parameters = options["name"], options["parameters"]
@@ -1235,6 +1280,7 @@ def replay_admission(env: KernelEnvironment, event: dict[str, Any]) -> None:
     elif operation == "defineMembershipRecursiveFunction": env.define_membership_recursion(payload["options"])
     elif operation == "defineWellFoundedSetFunction": env.define_well_founded_set_function(payload["options"])
     elif operation == "defineTransfiniteFunction": env.define_transfinite(payload["options"])
+    elif operation == "registerComputationRule": env.register_computation_rule(payload)
     else:
         fail(f"unsupported G17C admission operation: {operation}")
 

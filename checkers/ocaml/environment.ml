@@ -19,6 +19,9 @@ type t =
   ; datatypes: table
   ; recursive: table
   ; bodies: table
+  ; computation_rules: (string, string list) Hashtbl.t
+  ; typing_rules: (string, string list) Hashtbl.t
+  ; computation_theorems: (string, unit) Hashtbl.t
   ; receipts: (string, string) Hashtbl.t
   ; mutable digest: string
   ; mutable foundation: string }
@@ -41,6 +44,9 @@ let create profile =
   ; datatypes= table ()
   ; recursive= table ()
   ; bodies= table ()
+  ; computation_rules= Hashtbl.create 8
+  ; typing_rules= Hashtbl.create 8
+  ; computation_theorems= Hashtbl.create 8
   ; receipts= Hashtbl.create 8
   ; digest= ""
   ; foundation= "" }
@@ -56,17 +62,29 @@ let entries table =
 
 let associations pairs = Arr (List.map (fun (k, v) -> Arr [Str k; v]) pairs)
 
+(* Rules by function or predicate, sorted by name, each list of theorem names
+   in registration order; the field is present only when nonempty, so
+   environments without rules keep their digests. *)
+let rule_field key rules =
+  if Hashtbl.length rules = 0 then []
+  else
+    [ ( key
+      , associations
+          (List.map (fun (k, names) -> (k, strings names)) (entries rules)) ) ]
+
 let snapshot e =
   Obj
-    [ ("capabilities", e.capabilities)
-    ; ("functions", associations (entries e.functions))
-    ; ("predicates", associations (entries e.predicates))
-    ; ("axioms", associations (entries e.axioms))
-    ; ("theorems", associations (entries e.theorems))
-    ; ("definitions", associations (entries e.definitions))
-    ; ("datatypes", associations (entries e.datatypes))
-    ; ("recursiveFunctions", associations (entries e.recursive))
-    ; ("functionBodies", associations (entries e.bodies)) ]
+    ( [ ("capabilities", e.capabilities)
+      ; ("functions", associations (entries e.functions))
+      ; ("predicates", associations (entries e.predicates))
+      ; ("axioms", associations (entries e.axioms))
+      ; ("theorems", associations (entries e.theorems))
+      ; ("definitions", associations (entries e.definitions))
+      ; ("datatypes", associations (entries e.datatypes))
+      ; ("recursiveFunctions", associations (entries e.recursive))
+      ; ("functionBodies", associations (entries e.bodies)) ]
+    @ rule_field "computationRules" e.computation_rules
+    @ rule_field "typingRules" e.typing_rules )
 
 let refresh e = e.digest <- Sha256.digest (canonical (snapshot e))
 

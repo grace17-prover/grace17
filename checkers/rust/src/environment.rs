@@ -71,6 +71,11 @@ pub struct Environment {
     pub datatypes: BTreeMap<String, Datatype>,
     pub recursive: BTreeMap<String, Recursive>,
     pub bodies: BTreeMap<String, Body>,
+    /// Theorems registered as computation rules, by the function each
+    /// rewrites, in registration order.
+    pub computation_rules: BTreeMap<String, Vec<String>>,
+    /// Theorems registered as typing rules, by predicate, in registration order.
+    pub typing_rules: BTreeMap<String, Vec<String>>,
     /// Module receipts of a compiled-module replay: module name to content digest.
     pub receipts: BTreeMap<String, String>,
 }
@@ -201,7 +206,134 @@ fn added<T: Clone>(result: &BTreeMap<String, T>, base: &BTreeMap<String, T>, sam
     Ok(result.iter().filter(|(name, _)| !base.contains_key(*name)).map(|(name, item)| (name.clone(), item.clone())).collect())
 }
 
+/// The rules `result` registers beyond `base`, after checking that every
+/// rule list of `base` is a prefix of the same list in `result`.
+fn added_rules(result: &BTreeMap<String, Vec<String>>, base: &BTreeMap<String, Vec<String>>) -> Result<BTreeMap<String, Vec<String>>> {
+    for (name, rules) in base {
+        match result.get(name) {
+            Some(replayed) if replayed.len() >= rules.len() && replayed[..rules.len()] == rules[..] => {}
+            _ => return fail(format!("replay changed the earlier rules of {name}")),
+        }
+    }
+    Ok(result
+        .iter()
+        .filter_map(|(name, rules)| {
+            let start = base.get(name).map(Vec::len).unwrap_or(0);
+            (rules.len() > start).then(|| (name.clone(), rules[start..].to_vec()))
+        })
+        .collect())
+}
+
+/// What a registered rule's statement `∀ x̄, G₁ → … → Gₘ → C` concludes.
+pub enum RuleConclusion<'a> {
+    /// A computation rule `f(p̄) = B`.
+    Equation(&'a str, &'a [Term], &'a Term),
+    /// A typing rule `P(q̄)`.
+    Typing(&'a str, &'a [Term]),
+}
+
+/// A rule statement split into its variables, guards, and conclusion.
+pub struct RuleShape<'a> {
+    pub variables: Vec<&'a str>,
+    pub guards: Vec<&'a Formula>,
+    pub conclusion: Option<RuleConclusion<'a>>,
+}
+
+/// Strip the leading universal quantifiers, then the chain of implications.
+pub fn rule_shape(statement: &Formula) -> RuleShape<'_> {
+    let mut body = statement;
+    let mut variables = Vec::new();
+    while let Formula::Forall(variable, inner) = body {
+        variables.push(variable.as_str());
+        body = inner;
+    }
+    let mut guards = Vec::new();
+    while let Formula::Imp(left, right) = body {
+        guards.push(left.as_ref());
+        body = right;
+    }
+    let conclusion = match body {
+        Formula::Pred(name, args) if !args.is_empty() => Some(RuleConclusion::Typing(name.as_str(), args.as_slice())),
+        Formula::Eq(left, right) => match left.as_ref() {
+            Term::App(name, args) => Some(RuleConclusion::Equation(name.as_str(), args.as_slice(), right.as_ref())),
+            _ => None,
+        },
+        _ => None,
+    };
+    RuleShape { variables, guards, conclusion }
+}
+
+fn term_variables<'a>(term: &'a Term, into: &mut std::collections::BTreeSet<&'a str>) {
+    match term {
+        Term::Var(name) => {
+            into.insert(name.as_str());
+        }
+        Term::App(_, args) => args.iter().for_each(|arg| term_variables(arg, into)),
+        Term::Nat(_) => {}
+    }
+}
+
 impl Environment {
+    /// Whether a theorem is registered as a computation or typing rule.
+    pub fn is_rule_theorem(&self, theorem: &str) -> bool {
+        self.computation_rules.values().chain(self.typing_rules.values()).any(|rules| rules.iter().any(|item| item == theorem))
+    }
+
+    /// Check that a theorem has the shape of a computation or typing rule:
+    /// distinct variables, every one mentioned by the patterns, every guard a
+    /// predicate whose last argument is a variable, and a computation rule's
+    /// function declared and neither `zero`, `succ`, nor a constructor.
+    /// Returns whether it is a typing rule, and the function or predicate.
+    pub fn classify_rule(&self, theorem: &str) -> Result<(bool, String)> {
+        let statement = match self.theorems.get(theorem) {
+            Some(statement) => statement,
+            None => return fail(format!("unknown theorem for a computation rule: {theorem}")),
+        };
+        let shape = rule_shape(statement);
+        let distinct: std::collections::BTreeSet<&str> = shape.variables.iter().copied().collect();
+        if distinct.len() != shape.variables.len() {
+            return fail(format!("computation rule {theorem} rebinds a variable"));
+        }
+        let binds_all = |patterns: &[Term]| {
+            let mut bound = std::collections::BTreeSet::new();
+            patterns.iter().for_each(|pattern| term_variables(pattern, &mut bound));
+            shape.variables.iter().all(|name| bound.contains(name))
+        };
+        let guards_ok = shape.guards.iter().all(|guard| matches!(guard, Formula::Pred(_, args) if matches!(args.last(), Some(Term::Var(_)))));
+        let (typing, name, patterns) = match shape.conclusion {
+            Some(RuleConclusion::Typing(name, patterns)) => (true, name, patterns),
+            Some(RuleConclusion::Equation(name, patterns, _)) => {
+                if name == "zero" || name == "succ" || self.is_constructor(name) || !self.functions.contains_key(name) {
+                    return fail(format!("computation rule {theorem} must rewrite a declared function that is not a constructor"));
+                }
+                (false, name, patterns)
+            }
+            None => return fail(format!("computation rule {theorem} must conclude f(patterns) = term or a predicate")),
+        };
+        if !binds_all(patterns) {
+            return fail(format!("computation rule {theorem} must bind every variable in its patterns"));
+        }
+        if !guards_ok {
+            return fail(format!("computation rule {theorem} has a guard that is not a predicate at a variable"));
+        }
+        Ok((typing, name.to_string()))
+    }
+
+    /// The `registerComputationRule` admission: append the theorem to the
+    /// rules of its function, or to the typing rules of its predicate.
+    pub fn register_computation_rule(&mut self, theorem: &str) -> Result<()> {
+        if !self.theorems.contains_key(theorem) {
+            return fail(format!("unknown theorem for a computation rule: {theorem}"));
+        }
+        if self.is_rule_theorem(theorem) {
+            return fail(format!("duplicate computation rule: {theorem}"));
+        }
+        let (typing, name) = self.classify_rule(theorem)?;
+        let table = if typing { &mut self.typing_rules } else { &mut self.computation_rules };
+        table.entry(name).or_default().push(theorem.to_string());
+        Ok(())
+    }
+
     /// An environment whose digest is computed from the given snapshot JSON,
     /// which must match the document's digest.
     pub fn from_document(document: &Value) -> Result<Environment> {
@@ -226,6 +358,8 @@ impl Environment {
             datatypes: BTreeMap::new(),
             recursive: BTreeMap::new(),
             bodies: BTreeMap::new(),
+            computation_rules: BTreeMap::new(),
+            typing_rules: BTreeMap::new(),
             receipts: BTreeMap::new(),
         };
         for (name, arity) in pairs(snapshot, "functions")? {
@@ -263,6 +397,26 @@ impl Environment {
             let body = Term::from_json(record.get("body").unwrap_or(&Value::Null))?;
             result.bodies.insert(name.to_string(), Body { parameters, body });
         }
+        // Rule tables are present only when some rule is registered; each
+        // listed theorem must have the shape of a rule of its key.
+        for (key, typing) in [("computationRules", false), ("typingRules", true)] {
+            if snapshot.get(key).is_none() {
+                continue;
+            }
+            for (name, list) in pairs(snapshot, key)? {
+                let theorems = string_list(list, "rule list")?;
+                if theorems.is_empty() {
+                    return fail("malformed environment snapshot");
+                }
+                for theorem in theorems {
+                    if result.is_rule_theorem(&theorem) || result.classify_rule(&theorem)? != (typing, name.to_string()) {
+                        return fail(format!("malformed rule {theorem} in the environment snapshot"));
+                    }
+                    let table = if typing { &mut result.typing_rules } else { &mut result.computation_rules };
+                    table.entry(name.to_string()).or_default().push(theorem);
+                }
+            }
+        }
         Ok(result)
     }
 
@@ -295,6 +449,8 @@ impl Environment {
             datatypes: BTreeMap::new(),
             recursive: BTreeMap::new(),
             bodies: BTreeMap::new(),
+            computation_rules: BTreeMap::new(),
+            typing_rules: BTreeMap::new(),
             receipts: BTreeMap::new(),
         })
     }
@@ -386,6 +542,24 @@ impl Environment {
         snapshot.insert("datatypes".into(), datatypes);
         snapshot.insert("recursiveFunctions".into(), recursive);
         snapshot.insert("functionBodies".into(), bodies);
+        // Present only when some rule is registered, so environments without
+        // rules keep their digests.
+        let rule_pairs = |map: &BTreeMap<String, Vec<String>>| {
+            Value::Array(
+                Self::sorted(map)
+                    .into_iter()
+                    .map(|(name, rules)| {
+                        Value::Array(vec![Value::String(name.clone()), Value::Array(rules.iter().map(|item| Value::String(item.clone())).collect())])
+                    })
+                    .collect(),
+            )
+        };
+        if !self.computation_rules.is_empty() {
+            snapshot.insert("computationRules".into(), rule_pairs(&self.computation_rules));
+        }
+        if !self.typing_rules.is_empty() {
+            snapshot.insert("typingRules".into(), rule_pairs(&self.typing_rules));
+        }
         Value::Object(snapshot)
     }
 
@@ -416,6 +590,8 @@ impl Environment {
             datatypes: added(&self.datatypes, &base.datatypes, |a, b| a.raw == b.raw, "datatype")?,
             recursive: added(&self.recursive, &base.recursive, |a, b| a.raw == b.raw, "recursive function")?,
             bodies: added(&self.bodies, &base.bodies, |a, b| a.parameters == b.parameters && a.body == b.body, "function body")?,
+            computation_rules: added_rules(&self.computation_rules, &base.computation_rules)?,
+            typing_rules: added_rules(&self.typing_rules, &base.typing_rules)?,
             receipts: BTreeMap::new(),
         })
     }
@@ -446,6 +622,11 @@ impl Environment {
         if let Some((what, Some(name))) = clashes.into_iter().find(|(_, name)| name.is_some()) {
             return fail(format!("duplicate {what}: {name}"));
         }
+        for theorem in extension.computation_rules.values().chain(extension.typing_rules.values()).flatten() {
+            if self.is_rule_theorem(theorem) {
+                return fail(format!("duplicate computation rule: {theorem}"));
+            }
+        }
         self.functions.extend(extension.functions.iter().map(|(k, v)| (k.clone(), *v)));
         self.predicates.extend(extension.predicates.iter().map(|(k, v)| (k.clone(), *v)));
         self.axioms.extend(extension.axioms.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -454,6 +635,13 @@ impl Environment {
         self.datatypes.extend(extension.datatypes.iter().map(|(k, v)| (k.clone(), v.clone())));
         self.recursive.extend(extension.recursive.iter().map(|(k, v)| (k.clone(), v.clone())));
         self.bodies.extend(extension.bodies.iter().map(|(k, v)| (k.clone(), v.clone())));
+        // Rules append in merge order, which is replay order; a theorem is
+        // registered at most once.
+        for (table, added) in [(&mut self.computation_rules, &extension.computation_rules), (&mut self.typing_rules, &extension.typing_rules)] {
+            for (name, rules) in added {
+                table.entry(name.clone()).or_default().extend(rules.iter().cloned());
+            }
+        }
         Ok(())
     }
 

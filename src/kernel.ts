@@ -1941,10 +1941,11 @@ export class Kernel {
    * Register a proved theorem ∀ x̄, G₁ → … → Gₘ → f(p̄) = B as a computation
    * rule of f. The patterns p̄ are built from the variables, natural
    * literals, and applications, and bind every variable; a variable bound
-   * twice matches equal values. Each guard is Nat(x), x ∈ S, or a datatype
-   * predicate D(params, x) at a variable x, decided on values when the rule
-   * is tried. f is not a constructor. Rules of f are tried in registration
-   * order, before f's own definition.
+   * twice matches equal values. Each guard is a predicate whose last
+   * argument is a variable, decided on values when the rule is tried: Nat,
+   * membership in ω, a datatype predicate, or a registered typing rule. f
+   * is not a constructor. Rules of f are tried in registration order,
+   * before f's own definition.
    */
   registerComputationRule(theorem: string): void {
     const statement = this.theorems.get(theorem);

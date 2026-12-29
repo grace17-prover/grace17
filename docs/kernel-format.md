@@ -405,8 +405,22 @@ is unfolded). The guard holds when:
   patterns `qᵢ` match the values and whose own guards hold, decided the same
   way. Typing rules are not recorded in the allow-list.
 
+The cases are tried in a fixed order, because normalizing a typing rule's
+guard arguments may unfold definitions, and every unfolding is recorded:
+for `Nat`, a natural first and then typing rules for `Nat`; for `in`, the
+natural-in-`omega` case first and then typing rules for `in`; for any other
+predicate, typing rules first (in registration order) and then the datatype
+case. A typing rule's guards are decided with its bindings substituted and
+each argument normalized again. Since a guard's last argument is a
+variable, a membership `x ∈ ω` is decided only as a datatype field typed by
+a parameter or through a typing rule, never as a guard of its own.
+
 A guard that does not hold makes the rule not apply. Guard decision is
-bounded by a depth of 10,000 nested typing rules.
+bounded by a depth of 10,000 nested typing rules. A function with any
+registered rule is never unfolded by its own definition, whether or not its
+rules are in the allow-list. An environment document's `computationRules`
+and `typingRules` are checked like the events that made them: each listed
+theorem must be in the environment and have the shape its list requires.
 
 Record every definition unfolded, and every computation rule applied by its
 theorem name; the allow-list names both. After normalizing both sides:

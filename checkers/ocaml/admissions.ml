@@ -946,6 +946,82 @@ let define_well_founded e o =
         (fun i f -> ("termination.decrease." ^ string_of_int i, f))
         !obligations )
 
+(* A proved theorem ∀ x̄, G₁ → … → Gₘ → C registered for ground computation:
+   C is f(p̄) = B, a computation rule of the declared non-constructor f, or a
+   predicate P(q̄), a typing rule of P. The variables are distinct, the
+   patterns mention every one of them, and each guard is a predicate whose
+   last argument is a variable. *)
+let register_computation_rule e theorem =
+  let statement =
+    match Hashtbl.find_opt e.theorems theorem with
+    | Some f -> f
+    | None -> fail ("unknown theorem for a computation rule " ^ theorem)
+  in
+  require
+    (not (Hashtbl.mem e.computation_theorems theorem))
+    ("duplicate computation rule " ^ theorem) ;
+  let rec quantifiers acc f =
+    if tag f = "forall" then quantifiers (str (get f "variable") :: acc) (get f "body")
+    else (List.rev acc, f)
+  in
+  let variables, body = quantifiers [] statement in
+  let rec premises acc f =
+    if tag f = "imp" then premises (get f "left" :: acc) (get f "right")
+    else (List.rev acc, f)
+  in
+  let guards, body = premises [] body in
+  require
+    (List.length (List.sort_uniq compare variables) = List.length variables)
+    ("computation rule rebinds a variable " ^ theorem) ;
+  let check_guards () =
+    List.iter
+      (fun g ->
+        require
+          ( tag g = "pred"
+          &&
+          match List.rev (arr (get g "args")) with
+          | last :: _ -> tag last = "var"
+          | [] -> false )
+          ("computation rule guard is not a predicate at a variable " ^ theorem) )
+      guards
+  in
+  let binds_all patterns =
+    let bound =
+      List.fold_left (fun acc p -> Names.union acc (free_term p)) Names.empty patterns
+    in
+    List.for_all (fun x -> Names.mem x bound) variables
+  in
+  let append table key =
+    let previous = Option.value (Hashtbl.find_opt table key) ~default:[] in
+    Hashtbl.replace table key (previous @ [theorem])
+  in
+  ( match tag body with
+  | "pred" when arr (get body "args") <> [] ->
+      require (binds_all (arr (get body "args")))
+        ("typing rule must bind every variable in its conclusion " ^ theorem) ;
+      check_guards () ;
+      append e.typing_rules (str (get body "pred"))
+  | "eq" when tag (get body "left") = "app" ->
+      let left = get body "left" in
+      let fn = str (get left "fn") in
+      let is_constructor =
+        try ignore (constructor e fn) ; true with Reject _ -> false
+      in
+      require
+        ( fn <> "zero" && fn <> "succ" && (not is_constructor)
+        && Hashtbl.mem e.functions fn )
+        ( "computation rule must rewrite a declared function that is not a \
+           constructor " ^ theorem ) ;
+      require (binds_all (arr (get left "args")))
+        ("computation rule must bind every variable in its left side " ^ theorem) ;
+      check_guards () ;
+      append e.computation_rules fn
+  | _ ->
+      fail
+        ( "computation rule must conclude f(patterns) = term or a predicate "
+        ^ theorem ) ) ;
+  Hashtbl.replace e.computation_theorems theorem ()
+
 let replay e event =
   let operation = str (get event "operation") and p = get event "payload" in
   ignore (obj p) ;
@@ -967,6 +1043,7 @@ let replay e event =
   | "defineWellFoundedFunction" -> define_well_founded e (get p "options")
   | "reifyUnaryOperation" -> reify_unary e (get p "options")
   | "defineUniqueFunction" -> define_unique e (get p "options")
+  | "registerComputationRule" -> register_computation_rule e (s "theorem")
   | "addTheorem" ->
       let name = s "name" and statement = get p "statement" in
       require

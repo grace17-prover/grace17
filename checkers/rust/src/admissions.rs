@@ -1621,6 +1621,7 @@ fn replay_admission(env: &mut Environment, event: &Value) -> Result<()> {
         "defineMembershipRecursiveFunction" => define_membership_recursion(env, options()?),
         "defineWellFoundedSetFunction" => define_well_founded_set_function(env, options()?),
         "defineTransfiniteFunction" => define_transfinite(env, options()?),
+        "registerComputationRule" => env.register_computation_rule(&get_str(payload, "theorem")?),
         other => fail(format!("unsupported G17C admission operation: {other}")),
     }
 }

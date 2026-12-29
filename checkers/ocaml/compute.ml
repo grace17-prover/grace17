@@ -34,12 +34,88 @@ let matches_equation actual (patterns, body) =
   canonical (get actual "patterns") = canonical (Arr patterns)
   && term_json [] (get actual "body") = body
 
+(* A registered computation or typing rule, read from its theorem
+   ∀ x̄, G₁ → … → Gₘ → C: its guards, the patterns of its conclusion (the
+   left side's arguments, or the predicate's arguments), and for a
+   computation rule its right side. *)
+type rule =
+  { theorem: string
+  ; guards: (string * term list) list
+  ; patterns: term list
+  ; right: term }
+
+let parse_rule theorem statement =
+  let rec quantifiers f =
+    match str (get f "tag") with "forall" -> quantifiers (get f "body") | _ -> f
+  in
+  let rec premises acc f =
+    match str (get f "tag") with
+    | "imp" ->
+        let g = get f "left" in
+        require (str (get g "tag") = "pred") "computation rule guard" ;
+        premises
+          ((str (get g "pred"), List.map (term_json []) (arr (get g "args"))) :: acc)
+          (get f "right")
+    | _ -> (List.rev acc, f)
+  in
+  let guards, body = premises [] (quantifiers statement) in
+  match str (get body "tag") with
+  | "pred" ->
+      {theorem; guards; patterns= List.map (term_json []) (arr (get body "args")); right= N Z.zero}
+  | "eq" ->
+      let left = get body "left" in
+      { theorem
+      ; guards
+      ; patterns= List.map (term_json []) (arr (get left "args"))
+      ; right= term_json [] (get body "right") }
+  | _ -> fail "malformed computation rule"
+
+(* The rules of an environment by function and by predicate, in registration
+   order. Parsed once per environment snapshot. *)
+let rule_cache = ref None
+
+let environment_rules env =
+  match !rule_cache with
+  | Some (e, rules) when e == env -> rules
+  | _ ->
+      let computation = pairs (optional env "computationRules" (Arr []))
+      and typing = pairs (optional env "typingRules" (Arr [])) in
+      let rules = Hashtbl.create 16 and typings = Hashtbl.create 16 in
+      ( if computation <> [] || typing <> [] then
+        let theorems = Hashtbl.create 4096 in
+        List.iter (fun (n, f) -> Hashtbl.replace theorems n f) (pairs (get env "theorems")) ;
+        let load table (name, names) =
+          Hashtbl.replace table name
+            (List.map
+               (fun j ->
+                 let t = str j in
+                 match Hashtbl.find_opt theorems t with
+                 | Some f -> parse_rule t f
+                 | None -> fail ("unknown computation rule theorem " ^ t) )
+               (arr names))
+        in
+        List.iter (load rules) computation ;
+        List.iter (load typings) typing ) ;
+      let result = (rules, typings) in
+      rule_cache := Some (env, result) ;
+      result
+
+(* Every theorem registered as a computation or typing rule. *)
+let rule_theorems env =
+  List.concat_map
+    (fun (_, names) -> List.map str (arr names))
+    ( pairs (optional env "computationRules" (Arr []))
+    @ pairs (optional env "typingRules" (Arr [])) )
+
 (* Steps of ground evaluation one computation may spend; `--fuel` sets it. *)
 let default_fuel = ref 1000000
 
 let evaluator env allowed =
   let recursive = pairs (get env "recursiveFunctions")
   and bodies = pairs (get env "functionBodies") in
+  let computation_rules, typing_rules = environment_rules env in
+  let rules_of table name = Option.value (Hashtbl.find_opt table name) ~default:[] in
+  let datatypes = lazy (List.map snd (pairs (get env "datatypes"))) in
   let used = Hashtbl.create 16
   and memo = Hashtbl.create 128
   and classifications = Hashtbl.create 16
@@ -317,6 +393,77 @@ let evaluator env allowed =
         | _ -> false )
     | _ -> fail "bad computation pattern"
   in
+  (* A selector, as boolChoice(test, yes, no): a recursive definition on its
+     first argument, with at least two parameters, whose equations bind every
+     later pattern and return one of those binders. *)
+  let selectors = Hashtbl.create 16 in
+  let selector fn =
+    match Hashtbl.find_opt selectors fn with
+    | Some s -> s
+    | None ->
+        let result =
+          match List.assoc_opt fn recursive with
+          | None -> None
+          | Some r ->
+              (* Each equation's first pattern, with the position of the
+                 binder its body names, when every later pattern binds. *)
+              let shape e =
+                let body = get e "body" and ps = arr (get e "patterns") in
+                let rec index i = function
+                  | [] -> None
+                  | p :: rest ->
+                      if
+                        optional p "tag" Null = Str "bind"
+                        && optional p "name" Null = optional body "name" Null
+                      then Some i
+                      else index (i + 1) rest
+                in
+                match (str (get body "tag"), index 0 ps) with
+                | "var", Some i
+                  when i > 0
+                       && List.for_all
+                            (fun p -> optional p "tag" Null = Str "bind")
+                            (List.tl ps) ->
+                    Some (List.hd ps, i)
+                | _ -> None
+              in
+              let shapes = List.map shape (arr (get r "equations")) in
+              if
+                num (get r "decreasingParameter") = 0
+                && List.length (arr (get r "parameters")) >= 2
+                && List.for_all (fun s -> s <> None) shapes
+              then Some (List.map Option.get shapes)
+              else None
+        in
+        Hashtbl.replace selectors fn result ;
+        result
+  in
+  (* A rule pattern against a value: a variable bound twice meets equal
+     values; succ(p) matches a positive natural with p against one less. *)
+  let rec match_rule bindings pat value =
+    match (pat, value) with
+    | V n, _ -> (
+      match List.assoc_opt n !bindings with
+      | Some old -> term_equal old value
+      | None ->
+          bindings := (n, value) :: !bindings ;
+          true )
+    | N k, _ -> ( match value with N n -> Z.equal k n | _ -> false )
+    | App ("succ", [p]), N n when Z.sign n > 0 -> match_rule bindings p (N (Z.pred n))
+    | App (f, ps), App (g, vs) when f = g && List.length ps = List.length vs ->
+        List.for_all2 (match_rule bindings) ps vs
+    | _ -> false
+  in
+  (* The closed term of a selector's unchosen arguments, as written. *)
+  let rec close bindings = function
+    | N _ as t -> t
+    | V n -> (
+      match List.assoc_opt n bindings with
+      | Some v -> v
+      | None -> fail ("free variable in ground computation " ^ n) )
+    | B _ -> fail "bound index in ground computation"
+    | App (f, ts) -> App (f, List.map (close bindings) ts)
+  in
   let rec evaluate bindings override term =
     spend () ;
     match term with
@@ -326,7 +473,90 @@ let evaluator env allowed =
       | Some v -> v
       | None -> fail ("free variable in ground computation " ^ n) )
     | B _ -> fail "bound index in ground computation"
+    | App (fn, first :: rest) when List.mem fn allowed && selector fn <> None -> (
+        let equations = Option.get (selector fn) in
+        let test = evaluate bindings override first in
+        match
+          List.find_opt
+            (fun (p, _) -> pattern (ref []) p test)
+            equations
+        with
+        | Some (_, chosen) ->
+            spend () ;
+            note [fn] ;
+            evaluate bindings override (nth (first :: rest) chosen)
+        | None ->
+            (* A test that is not a constructor leaves the choice standing,
+               its branches as written, so a stuck test never evaluates both. *)
+            spend () ;
+            App (fn, test :: List.map (close bindings) rest) )
     | App (fn, args) -> invoke override fn (List.map (evaluate bindings override) args)
+  (* Decide a rule guard on values: Nat at a natural, membership in ω of a
+     natural, a datatype predicate by its constructor tree, or a typing
+     rule whose patterns match and whose own guards hold. *)
+  and decide override depth predicate values =
+    depth <= 10000
+    &&
+    let typed target values =
+      List.exists
+        (fun r ->
+          List.length r.patterns = List.length values
+          &&
+          let b = ref [] in
+          List.for_all2 (match_rule b) r.patterns values
+          && List.for_all
+               (fun (q, ts) ->
+                 decide override (depth + 1) q (List.map (evaluate !b override) ts) )
+               r.guards )
+        (rules_of typing_rules target)
+    in
+    let member element set =
+      (match (set, element) with App ("omega", []), N _ -> true | _ -> false)
+      || typed "in" [element; set]
+    in
+    match (predicate, values) with
+    | "Nat", [x] -> (match x with N _ -> true | _ -> false) || typed predicate values
+    | "in", [x; s] -> member x s
+    | _ -> (
+        typed predicate values
+        ||
+        let count = List.length values in
+        match
+          List.find_opt
+            (fun d ->
+              get d "predicate" = Str predicate
+              && List.length (arr (optional d "parameters" (Arr []))) + 1 = count )
+            (Lazy.force datatypes)
+        with
+        | None -> false
+        | Some d ->
+            let parameters = List.filteri (fun i _ -> i < count - 1) values in
+            let constructors = arr (get d "constructors") in
+            let rec holds = function
+              | App (fn, fields) -> (
+                match
+                  List.find_opt
+                    (fun c ->
+                      get c "name" = Str fn && num (get c "arity") = List.length fields )
+                    constructors
+                with
+                | None -> false
+                | Some c ->
+                    let recursive = arr (get c "recursiveFields")
+                    and typed_fields = arr (optional c "parameterFields" (Arr [])) in
+                    List.for_all
+                      (fun (i, field) ->
+                        if List.mem (Num i) recursive then holds field
+                        else
+                          match
+                            List.find_opt (fun f -> get f "field" = Num i) typed_fields
+                          with
+                          | Some f -> member field (nth parameters (num (get f "parameter")))
+                          | None -> true )
+                      (List.mapi (fun i x -> (i, x)) fields) )
+              | _ -> false
+            in
+            holds (nth values (count - 1)) )
   and invoke override fn args =
     spend () ;
     let key = (fn, args) in
@@ -337,6 +567,27 @@ let evaluator env allowed =
     | _ -> (
       match Hashtbl.find_opt memo key with
       | Some v -> v
+      | None when Hashtbl.mem computation_rules fn ->
+          (* The first permitted rule whose patterns match and whose guards
+             hold; a function with rules computes by them alone. *)
+          let applies r =
+            List.mem r.theorem allowed
+            && List.length r.patterns = List.length args
+            &&
+            let b = ref [] in
+            List.for_all2 (match_rule b) r.patterns args
+            && List.for_all
+                 (fun (p, ts) -> decide override 0 p (List.map (evaluate !b override) ts))
+                 r.guards
+            && ( note [r.theorem] ;
+                 let result = evaluate !b override r.right in
+                 Hashtbl.replace memo key result ;
+                 true )
+          in
+          if List.exists applies (rules_of computation_rules fn) then Hashtbl.find memo key
+          else (
+            Hashtbl.replace memo key (App (fn, args)) ;
+            App (fn, args) )
       | None ->
           let recdef =
             if List.mem fn allowed then List.assoc_opt fn recursive else None
@@ -495,8 +746,10 @@ let check env formula definitions =
     "computation dependencies must be sorted and unique" ;
   let known =
     pairs (get env "functionBodies") @ pairs (get env "recursiveFunctions")
-  in
-  List.iter (fun n -> ignore (lookup known n)) definitions ;
+  and rules = rule_theorems env in
+  List.iter
+    (fun n -> if not (List.mem n rules) then ignore (lookup known n))
+    definitions ;
   let left, right =
     match formula with
     | Eq (a, b) -> (a, b)
