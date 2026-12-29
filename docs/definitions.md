@@ -293,6 +293,34 @@ parameter and the decreasing one.
 The complete examples include a two-parameter recursion with one fixed Set
 parameter and one decreasing natural argument.
 
+A clause may choose its value by cases. Insertion into a sorted list reads
+as on paper:
+
+```g17 fragment
+def ins (x : Nat, xs : List(ℕ)) -> List(ℕ)
+  | x, [] => [x]
+  | x, y :: rest => if x ≤ y then x :: y :: rest else y :: ins(x, rest)
+```
+
+The condition can be any proposition: a comparison, an equation, a
+membership, a predicate such as `Even(n)`, a quantified statement such as
+`∀ y ∈ A, y ∈ x`, or a combination of these by `¬`, `∧`, and `∨`. It may
+mention the function being defined, as `length(f(rest)) = 0` does in a
+clause of `f`. A Boolean term `t` can stand there too, `if t then a else b`.
+Import `Grace.Cumulus.List.IfThenElse` for the laws. The declared result type is proved with the definition, since
+both branches are lists of naturals. In a proof, `simp [ins]` reads the `if`
+when its condition or the negation is a fact in context, and `split` proves a
+goal that contains it by cases on the condition, as written. A goal shows the
+term as `if x ≤ y then … else …`. Underneath, it is the Boolean choice on a
+membership test: `x ≤ y` is `x ∈ succ(y)`, and a proposition `P` that is
+not a comparison, an equation, or a membership is `∅ ∈ {z ∈ {∅} | P}`, a
+set defined for the condition with its two laws for `simp`. Nothing new is
+trusted: the set is a separation, its laws are theorems, and `split` and
+`simp` build natural-deduction proofs from them, so the independent checkers
+replay all of it from the axioms. A recursive call in a condition is held to
+the same rules as any other: it must be on a structurally smaller argument,
+and it may not depend on a variable the condition binds.
+
 ## Noncomputable recursion
 
 These forms define set constructions; none of them traverses an infinite
