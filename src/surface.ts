@@ -2252,8 +2252,13 @@ proof
       script.push(`${indent}have smaller${k} := ${name}.decreasing_${index + 1} at ${names.join(", ")} with *`);
       script.push(`${indent}have before${k} : ${name}.measure(${target}) ∈ ${name}.measure(${here})`);
       script.push(`${indent}  rw [${name}.measure.value with next${k}, ${name}.measure.value with point]`);
-      if (parameters.length > 1) script.push(`${indent}  try simp [fst.pair, snd.pair]`);
-      script.push(`${indent}  exact ${lexicographic ? `lexMeasure.less with smaller${k}` : natural ? `membership.of_Less with smaller${k}` : `smaller${k}`}`);
+      if (!lexicographic && !natural) {
+        // The decrease is the goal itself once the projections are read.
+        script.push(parameters.length > 1 ? `${indent}  simp [fst.pair, snd.pair, smaller${k}]` : `${indent}  exact smaller${k}`);
+      } else {
+        if (parameters.length > 1) script.push(`${indent}  try simp [fst.pair, snd.pair]`);
+        script.push(`${indent}  exact ${lexicographic ? `lexMeasure.less with smaller${k}` : `membership.of_Less with smaller${k}`}`);
+      }
       script.push(`${indent}rw ${name}.call with point, next${k}, before${k}`);
       script.push(`${indent}have same${k} : ${name}.measured(${target}) = ${name}(${placedArgs.map(item => `(${item})`).join(", ")}) by unfold ${name}; rfl`);
       script.push(`${indent}rw same${k}`);
