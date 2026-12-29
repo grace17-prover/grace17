@@ -286,3 +286,45 @@ proof
 `);
   assert.equal(result.ok, true, messages(result));
 });
+
+test("merge sort by clauses and /, with its measures and decreases found", () => {
+  const result = checkWorkbenchFiles([{ name: "Sorting.g17", source: `module Sorting
+import Grace.Cumulus.List.Halves
+
+def merge (xs ys : List(ℕ)) : List(ℕ)
+  | [], ys => ys
+  | x :: xt, [] => x :: xt
+  | x :: xt, y :: yt => if x ≤ y then x :: merge(xt, y :: yt) else y :: merge(x :: xt, yt)
+
+def msort (xs : List(ℕ)) : List(ℕ) :=
+  if length(xs) < 2 then xs
+  else merge(msort(listTake(length(xs) / 2, xs)), msort(listDrop(length(xs) / 2, xs)))
+
+theorem merge.nil_left (ys : List(ℕ))
+  shows merge([], ys) = ys
+proof
+  simp [merge]
+
+theorem merge.cons_cons (x y : Nat) (xt yt : List(ℕ))
+  requires le : x ≤ y
+  shows merge(x :: xt, y :: yt) = x :: merge(xt, y :: yt)
+proof
+  simp [merge, le]
+
+theorem msort.typed (xs : List(ℕ))
+  shows List(ℕ, msort(xs))
+proof
+  typecheck
+` }]);
+  assert.equal(result.ok, true, JSON.stringify(result).slice(0, 2000));
+});
+
+test("clauses must cover every case", () => {
+  assert.throws(() => check(`import Grace.Cumulus.List.Lists
+
+def firsts (xs ys : List(ℕ)) : List(ℕ)
+  | [], ys => ys
+  | x :: xt, y :: yt => x :: firsts(xt, yt)
+measure length(xs)
+`), /the clauses do not cover the case xs = _ :: _, ys = \[\]/);
+});

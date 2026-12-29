@@ -462,54 +462,47 @@ def tower (A : Set) (n : Nat) : Set :=
   if n = 0 then A else 𝒫(tower(A, n - 1))
 ```
 
-Merge sort recurses on lists. Merging decreases the sum of the two lengths,
-and sorting the length, since both halves of a list of length at least 2 are
-shorter:
+Merge sort recurses on lists, and reads as it does on paper:
 
 ```g17 fragment
-import Grace.Cumulus.List.Lists
-import Grace.Cumulus.List.TakeDrop
-import Grace.Cumulus.Nat.Division
+import Grace.Cumulus.List.Halves
 
-def merge (xs ys : List(ℕ)) : List(ℕ) :=
-  if xs = [] then ys
-  else if ys = [] then xs
-  else if listHeadOr(0, xs) ≤ listHeadOr(0, ys) then listHeadOr(0, xs) :: merge(listTail(xs), ys)
-  else listHeadOr(0, ys) :: merge(xs, listTail(ys))
-measure length(xs) + length(ys)
-proof
-. have shorter := listTail.length at ℕ, xs with h1
-  omega
-. have shorter := listTail.length at ℕ, ys with h2
-  omega
+def merge (xs ys : List(ℕ)) : List(ℕ)
+  | [], ys => ys
+  | x :: xt, [] => x :: xt
+  | x :: xt, y :: yt => if x ≤ y then x :: merge(xt, y :: yt) else y :: merge(x :: xt, yt)
 
 def msort (xs : List(ℕ)) : List(ℕ) :=
   if length(xs) < 2 then xs
-  else merge(msort(listTake(quotientNat(length(xs), 2), xs)),
-             msort(listDrop(quotientNat(length(xs), 2), xs)))
-measure length(xs)
-proof
-. have bound : quotientNat(length(xs), 2) ≤ length(xs)
-    have half := quotientNat.equation at 2, length(xs)
-    omega
-  have taken := listTake.length at ℕ, xs, quotientNat(length(xs), 2) with bound
-  rw taken
-  have half := quotientNat.equation at 2, length(xs)
-  omega
-. have bound : quotientNat(length(xs), 2) ≤ length(xs)
-    have half := quotientNat.equation at 2, length(xs)
-    omega
-  have positive : 1 ≤ quotientNat(length(xs), 2)
-    have half := quotientNat.equation at 2, length(xs)
-    omega
-  have dropped := listDrop.length at ℕ, xs, quotientNat(length(xs), 2) with bound
-  omega
+  else merge(msort(listTake(length(xs) / 2, xs)), msort(listDrop(length(xs) / 2, xs)))
 ```
 
-The decreases name the branch conditions `h1`, `h2`, … in order, as the
-bullets above use them. `typecheck` then knows `List(ℕ, msort(xs))`. The set
-`lists(A)` is itself built by this recursion: `listsUpTo(A, n)`, the lists of
-length at most n, recurses on n with A fixed, and `lists(A)` is their union.
+Neither needs a measure or a proof. For `merge` Grace17 finds
+`length(xs) + length(ys)`, and for `msort` it finds `length(xs)`; each
+decrease is proved by `omega`, after `simp` with the length of a cons and
+the laws `listTake.half_shorter` and `listDrop.half_shorter`, which say
+that both halves of a list of length at least 2 are shorter. `typecheck`
+knows `List(ℕ, msort(xs))`, and `n / d` is the quotient of naturals,
+rounded down.
+
+A definition by clauses gives a pattern for each parameter: a variable or
+`_`, `[]` or `x :: xs` for a list, `0` or `succ(k)` or `k + 1` for a
+natural. The first clause that matches applies, and the clauses must cover
+every case: a missing one is reported, `the clauses do not cover the case
+xs = _ :: _, ys = []`. Each clause becomes an equation, `merge.equation_3`
+states `merge(x :: xt, y :: yt) = if x ≤ y then …`, and `simp [merge]`,
+`rw merge`, and `unfold merge` use them. A decrease is stated over the
+clause's own variables, `length(xt) + length(y :: yt) < length(x :: xt) +
+length(y :: yt)`, and when it needs a proof the `proof` bullets name the
+conditions of the clause's `if`s `h1`, `h2`, …. Underneath, the clauses are
+compiled to tests of `xs = []` and destructors, which the equations and
+decreases never show. A definition by clauses whose recursion is
+structural, on the tail of a pattern at every call, is still the
+equation-style definition described above.
+
+The set `lists(A)` that a list parameter ranges over is itself built by
+this recursion: `listsUpTo(A, n)`, the lists of length at most n, recurses
+on n with A fixed, and `lists(A)` is their union.
 
 The body's `if`s stand at the top of it or in its branches, and a recursive
 call may not appear in a condition.

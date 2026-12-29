@@ -1589,14 +1589,18 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
           chosen.theorems.filter(name => name.endsWith(".exists") || name.endsWith(".unique")), sectionHypotheses(), line.number));
       }
     }
-    else if (line.text.startsWith("def ") && (measuredClauseIndex(block) > 0 || (line.text.includes(":=") || block.some(item => item.text.includes(":="))) &&
-        !block.slice(1).some(item => item.text.startsWith("|")) && block.every(item => item.text !== "proof") && (inferredMeasure = inferMeasure(kernel, block, scope())) !== undefined)) {
+    else if (line.text.startsWith("def ") && (measuredClauseIndex(block) > 0 ||
+        block.every(item => item.text !== "proof") && (inferredMeasure = inferMeasure(kernel, block, scope())) !== undefined)) {
       // A definition by a measure stands for the declarations that build it.
       // Without a measure line, the one inferMeasure finds is written in.
       const inferred = measuredClauseIndex(block) > 0 ? undefined : inferredMeasure;
       const last = block.findLast(item => item.text)!;
-      const measured = inferred ? [...block, { ...last, text: `measure ${inferred} by omega`, indent: 0 }] : block;
+      const measured = inferred ? [...block, { ...last, text: `measure ${inferred}`, indent: 0 }] : block;
       const expandedMeasured = expandMeasuredDefinition(kernel, measured, scope());
+      // GRACE_DEBUG_MEASURED=1 prints the declarations a definition stands for.
+      if ((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GRACE_DEBUG_MEASURED) {
+        console.error(expandedMeasured.map(item => `${item.number}: ${" ".repeat(item.indent)}${item.text}`).join("\n"));
+      }
       lines.splice(cursor, end - cursor, ...expandedMeasured);
       continue;
     }
@@ -1862,6 +1866,182 @@ function proofWitnesses(proof: Proof): ReadonlySet<string> {
   return names;
 }
 
+type MeasuredPattern =
+  | { readonly kind: "var"; readonly name: string }
+  | { readonly kind: "nil" }
+  | { readonly kind: "cons"; readonly head: string; readonly tail: string }
+  | { readonly kind: "zero" }
+  | { readonly kind: "succ"; readonly predecessor: string; readonly text: string };
+
+/** One clause pattern: a variable or `_`, `[]`, `x :: xs`, `0`, `succ(k)`, or `k + 1`. */
+function measuredPattern(source: string, line: number): MeasuredPattern {
+  const text = measuredUnwrap(source.trim());
+  const identifier = /^[\p{L}_][\p{L}\p{M}\p{N}_']*$/u;
+  if (text === "[]" || text === "List.nil") return { kind: "nil" };
+  if (text === "0" || text === "zero") return { kind: "zero" };
+  if (identifier.test(text)) return { kind: "var", name: text };
+  const successor = /^succ\(\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\)$/u.exec(text) ?? /^([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\+\s*1$/u.exec(text);
+  if (successor) return { kind: "succ", predecessor: successor[1]!, text };
+  const cons = /^List\.cons\(\s*(\S+?)\s*,\s*(\S+?)\s*\)$/u.exec(text);
+  const split = findTopLevel(text, "::");
+  const [head, tail] = cons ? [cons[1]!, cons[2]!] : split >= 0 ? [text.slice(0, split).trim(), text.slice(split + 2).trim()] : [];
+  if (head !== undefined && tail !== undefined) {
+    if (!identifier.test(head) || !identifier.test(tail)) {
+      throw new SurfaceError(line, `a clause pattern takes a list apart one constructor at a time: write x :: xs with variables, not ${text}`);
+    }
+    return { kind: "cons", head, tail };
+  }
+  throw new SurfaceError(line, `expected a clause pattern: a variable, _, [], x :: xs, 0, or succ(k); got ${text}`);
+}
+
+interface MeasuredLeaf {
+  /** The clause chosen at this leaf. */
+  readonly row: number;
+  /** The constructor of each parameter the path to the leaf tested. */
+  readonly tested: ReadonlyMap<number, "nil" | "cons" | "zero" | "succ">;
+}
+
+interface MeasuredClauses {
+  /** The body as an if … then … else … tree, with destructors for the pattern variables. */
+  readonly body: string;
+  /** Per leaf of the tree, in order: what the user sees of it. */
+  readonly leaves: readonly {
+    readonly binders: string;
+    readonly requires: readonly string[];
+    readonly instances: readonly string[];
+    readonly patterns: readonly string[];
+    readonly rhs: string;
+    /** Each destructured parameter with the term the pattern stands for, in destructors. */
+    readonly shapes: readonly { readonly parameter: string; readonly list?: string; readonly nat?: string }[];
+  }[];
+}
+
+/**
+ * Clauses `| p₁, …, pₙ => rhs`, first match first, as an if … then … else …
+ * tree that tests `p = []` or `p = 0` and reads a pattern's variables through
+ * listHeadOr, listTail, and p - 1; and per leaf, the pattern form that the
+ * clause's equation and its decreases are stated in.
+ */
+function compileMeasuredClauses(
+  binders: readonly Binder[], clauses: readonly SourceLine[], line: number,
+): MeasuredClauses {
+  const parameters = binders.map(item => item.name);
+  const rows = clauses.map(clause => {
+    const text = clause.text.replace(/^\|\s*/u, "");
+    const arrow = findTopLevel(text, "=>") >= 0 ? findTopLevel(text, "=>") : findTopLevel(text, "⇒");
+    if (arrow < 0) throw new SurfaceError(clause.number, "expected `| patterns => value`");
+    const patternText = text.slice(0, arrow);
+    const pieces: string[] = [];
+    let depth = 0, from = 0;
+    for (let index = 0; index < patternText.length; index += 1) {
+      const char = patternText[index]!;
+      if (MEASURED_OPEN.includes(char)) depth += 1;
+      else if (MEASURED_CLOSE.includes(char)) depth -= 1;
+      else if (char === "," && depth === 0) { pieces.push(patternText.slice(from, index)); from = index + 1; }
+    }
+    pieces.push(patternText.slice(from));
+    if (pieces.length !== parameters.length) {
+      throw new SurfaceError(clause.number, `a clause gives a pattern for each of the ${parameters.length} parameters; this one gives ${pieces.length}`);
+    }
+    return { patterns: pieces.map(item => measuredPattern(item, clause.number)), rhs: text.slice(arrow + 2).trim(), line: clause.number };
+  });
+  const listOf = (index: number): boolean => /^List\(/u.test(binders[index]!.type);
+  for (const row of rows) row.patterns.forEach((pattern, index) => {
+    if ((pattern.kind === "nil" || pattern.kind === "cons") && !listOf(index)) {
+      throw new SurfaceError(row.line, `${parameters[index]} is not a list, so it is not matched by [] or ::`);
+    }
+    if ((pattern.kind === "zero" || pattern.kind === "succ") && binders[index]!.type !== "Nat") {
+      throw new SurfaceError(row.line, `${parameters[index]} is not a natural number, so it is not matched by 0 or succ`);
+    }
+  });
+  // The decision tree: test the first column the first remaining clause
+  // takes apart, then continue with the clauses each answer allows.
+  type Tree = { readonly kind: "leaf"; readonly row: number; readonly tested: ReadonlyMap<number, string> } |
+    { readonly kind: "test"; readonly column: number; readonly yes: Tree; readonly no: Tree };
+  const compile = (remaining: readonly number[], tested: ReadonlyMap<number, string>): Tree => {
+    if (!remaining.length) {
+      const where = [...tested].map(([column, shape]) => `${parameters[column]} ${shape === "nil" ? "= []" : shape === "cons" ? "= _ :: _" : shape === "zero" ? "= 0" : "= succ(_)"}`).join(", ");
+      throw new SurfaceError(line, `the clauses do not cover the case ${where || "of every argument"}; add a clause for it`);
+    }
+    const first = rows[remaining[0]!]!;
+    const column = first.patterns.findIndex((pattern, index) => pattern.kind !== "var" && !tested.has(index));
+    if (column < 0) return { kind: "leaf", row: remaining[0]!, tested };
+    const list = listOf(column);
+    const [empty, full] = list ? ["nil", "cons"] : ["zero", "succ"];
+    const keep = (shape: string): number[] => remaining.filter(index => {
+      const pattern = rows[index]!.patterns[column]!;
+      return pattern.kind === "var" || pattern.kind === shape;
+    });
+    const yes = compile(keep(empty!), new Map([...tested, [column, empty!]]));
+    const no = compile(keep(full!), new Map([...tested, [column, full!]]));
+    // A test both of whose answers choose the same clause is not needed.
+    if (yes.kind === "leaf" && no.kind === "leaf" && yes.row === no.row && rows[yes.row]!.patterns[column]!.kind === "var") {
+      return compile([yes.row, ...remaining.filter(index => index !== yes.row)], new Map([...tested, [column, "any"]]));
+    }
+    return { kind: "test", column, yes, no };
+  };
+  const tree = compile(rows.map((_, index) => index), new Map());
+  const used = new Set<number>();
+  const leaves: MeasuredClauses["leaves"][number][] = [];
+  const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const leafText = (row: number, tested: ReadonlyMap<number, string>): string => {
+    used.add(row);
+    const { patterns, rhs } = rows[row]!;
+    let text = rhs;
+    // A pattern written again in the value is the argument itself.
+    patterns.forEach((pattern, index) => {
+      const reconstruction = pattern.kind === "cons" ? `${escape(pattern.head)}\\s*::\\s*${escape(pattern.tail)}`
+        : pattern.kind === "succ" ? escape(pattern.text).replace(/\\ /gu, "\\s*") : undefined;
+      if (reconstruction) text = text.replace(new RegExp(`\\(\\s*${reconstruction}\\s*\\)|(?<![\\p{L}\\p{N}_'.])${reconstruction}(?![\\p{L}\\p{N}_'])`, "gu"), parameters[index]!);
+    });
+    const values = new Map<string, string>();
+    const binderTexts: string[] = [], instances: string[] = [], patternTexts: string[] = [], requires: string[] = [];
+    const shapes: { parameter: string; list?: string; nat?: string }[] = [];
+    patterns.forEach((pattern, index) => {
+      const parameter = parameters[index]!;
+      const type = binders[index]!.type;
+      const element = /^List\((.+)\)$/u.exec(type)?.[1];
+      if (pattern.kind === "var") {
+        const name = pattern.name === "_" ? parameter : pattern.name;
+        if (name !== parameter) values.set(name, parameter);
+        binderTexts.push(`(${name} : ${type})`); instances.push(parameter); patternTexts.push(name);
+        const shape = tested.get(index);
+        if (shape === "nil") requires.push(`${name} = []`);
+        else if (shape === "cons") requires.push(`¬(${name} = [])`);
+        else if (shape === "zero") requires.push(`${name} = 0`);
+        else if (shape === "succ") requires.push(`¬(${name} = 0)`);
+      } else if (pattern.kind === "nil") {
+        patternTexts.push("[]");
+      } else if (pattern.kind === "zero") {
+        patternTexts.push("0");
+      } else if (pattern.kind === "cons") {
+        const head = `listHeadOr(∅, ${parameter})`, tail = `listTail(${parameter})`;
+        values.set(pattern.head, head); values.set(pattern.tail, tail);
+        if (element === "ℕ") binderTexts.push(`(${pattern.head} : Nat)`);
+        else { binderTexts.push(`(${pattern.head} : Set)`); requires.unshift(`${pattern.head} ∈ ${element}`); }
+        binderTexts.push(`(${pattern.tail} : ${type})`);
+        instances.push(head, tail);
+        patternTexts.push(`${pattern.head} :: ${pattern.tail}`);
+        shapes.push({ parameter, list: element! });
+      } else {
+        values.set(pattern.predecessor, `(${parameter} - 1)`);
+        binderTexts.push(`(${pattern.predecessor} : Nat)`);
+        instances.push(`(${parameter} - 1)`);
+        patternTexts.push(pattern.text);
+        shapes.push({ parameter, nat: measuredSubstitute(pattern.text, new Map([[pattern.predecessor, `(${parameter} - 1)`]])) });
+      }
+    });
+    leaves.push({ binders: binderTexts.join(" "), requires, instances, patterns: patternTexts, rhs, shapes });
+    return measuredSubstitute(text, values);
+  };
+  const render = (node: Tree): string => node.kind === "leaf" ? leafText(node.row, node.tested)
+    : `if ${parameters[node.column]} = ${listOf(node.column) ? "[]" : "0"} then (${render(node.yes)}) else (${render(node.no)})`;
+  const body = render(tree);
+  const unused = rows.findIndex((_, index) => !used.has(index));
+  if (unused >= 0) throw new SurfaceError(rows[unused]!.line, "this clause is never reached: the clauses before it cover every case it matches");
+  return { body, leaves };
+}
+
 /** The line of a definition's termination argument, `measure μ by tactic` or `measure μ`. */
 function measuredClauseIndex(block: readonly SourceLine[]): number {
   return block.findIndex((item, index) => index > 0 && /^measure\s/u.test(item.text));
@@ -2000,7 +2180,18 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   const header = block[0]!;
   const clauseAt = measuredClauseIndex(block);
   const clause = block[clauseAt]!;
-  const definition = joinDeclarationLines(block.slice(0, clauseAt));
+  // Clauses `| patterns => value` after the header compile to a body.
+  const clauseLines = joinDefinitionClauseContinuations(block.slice(0, clauseAt)).slice(1).filter(item => item.text.startsWith("|"));
+  let clauses: MeasuredClauses | undefined;
+  let definition = joinDeclarationLines(block.slice(0, clauseAt));
+  if (clauseLines.length) {
+    const headText = joinDeclarationLines(block.slice(0, block.findIndex(item => item.text.startsWith("|")))).replace(/\s*(?:→|->)\s*(\S+)$/u, " : $1");
+    const clauseHead = /^def\s+(\S+)\s*(.*)$/u.exec(headText);
+    if (!clauseHead) throw new SurfaceError(header.number, "expected `def f (xs : List(A)) : B` and then its clauses");
+    const clauseGroups = parseBinderGroups(clauseHead[2]!, header.number);
+    clauses = compileMeasuredClauses(clauseGroups.binders, clauseLines, header.number);
+    definition = `${headText} := ${clauses.body}`;
+  }
   const assign = findTopLevel(definition, ":=");
   const head = /^def\s+(\S+)\s*(.*)$/u.exec(assign < 0 ? "" : definition.slice(0, assign).trim());
   if (!head) throw new SurfaceError(header.number, "a definition by a measure is written `def f (a b : Nat) : Nat := body`, then `measure μ by tactic`");
@@ -2298,20 +2489,68 @@ proof
   exact Functional.apply_of_mem with bounded, functional, member`);
   emit(`def ${name} ${binderText} : Set := ${name}.measured(${fixedAt}${point})`);
   // One theorem per recursive call: its measure is below the definition's.
-  const decreaseScripts: SourceLine[][] = calls.map((_, index) =>
-    bullets ? bullets[index]! : shared ?? [{ ...clause, text: "omega", indent: 2 }]);
+  const decreasing = clauses ? `${name}.step_decreasing` : `${name}.decreasing`;
+  // The default proof of a decrease: omega, and over lists first simp with
+  // the length of a cons and the registered laws, such as the halves'.
+  const defaultTactic = (): SourceLine[] => hasList || clauses
+    ? ["try omega", "try simp [length.cons]", "try omega"].map(text => ({ ...clause, text, indent: 2 }))
+    : [{ ...clause, text: "omega", indent: 2 }];
+  const userScripts: SourceLine[][] = calls.map((_, index) => bullets ? bullets[index]! : shared ?? defaultTactic());
+  // A decrease: the measure at the call's arguments below the measure at the target.
+  const decreaseShows = (args: readonly string[], targets: readonly string[]): string => lexicographic
+    ? (() => {
+      const [first, second] = lexicographic.map(part => [partAt(part, pick(args)), partAt(part, pick(targets))] as const);
+      return `${first![0]} < ${first![1]} ∨ (${first![0]} = ${first![1]} ∧ ${second![0]} < ${second![1]})`;
+    })()
+    : natural ? `${measureAt(pick(args))} < ${measureAt(pick(targets))}` : `${measureAt(pick(args))} ∈ ${measureAt(pick(targets))}`;
+  // For clauses, the decreases are stated as the clauses are, over their
+  // pattern variables, and proved by the user; the construction's own,
+  // over destructors, follow from them, as each destructured argument is
+  // the pattern at its head and tail.
+  const userCalls: { readonly leaf: number; readonly args: string[]; readonly conditions: string[] }[] = [];
+  if (clauses) {
+    clauses.leaves.forEach((leaf, leafIndex) => {
+      const visit = (node: MeasuredTree, conditions: string[]): void => {
+        if (node.kind === "if") {
+          visit(node.yes, [...conditions, node.condition]);
+          visit(node.no, [...conditions, `¬(${node.condition})`]);
+          return;
+        }
+        for (const call of deepCalls(node.text)) userCalls.push({ leaf: leafIndex, args: call.args, conditions });
+      };
+      visit(measuredTree(leaf.rhs, header.number), []);
+    });
+    if (userCalls.length !== calls.length) throw new SurfaceError(header.number, `the clauses of ${name} make ${userCalls.length} recursive calls, but their compiled body makes ${calls.length}`);
+    userCalls.forEach((call, index) => {
+      const leaf = clauses!.leaves[call.leaf]!;
+      const requires = [...leaf.requires.map((condition, offset) => `  requires given${offset + 1} : ${condition}`),
+        ...call.conditions.map((condition, offset) => `  requires h${offset + 1} : ${condition}`)];
+      emit(`theorem ${name}.decreasing_${index + 1} ${leaf.binders}\n${requires.length ? `${requires.join("\n")}\n` : ""}  shows ${decreaseShows(call.args.map(placeCalls), leaf.patterns)}\nproof`);
+      lines.push(`\u0000user:${index}`);
+    });
+  }
   calls.forEach((call, index) => {
     const requires = [...call.conditions.map((condition, offset) => `  requires h${offset + 1} : ${condition}`),
       ...call.inner.map((value, offset) => `  requires typed${offset + 1} : ${measuredTyping(result, value)}`),
       ...(ensuresBase ? call.innerArgs.map((items, offset) => `  requires ensured${offset + 1} : ${ensuresWith(items, placedValue(items))}`) : [])];
-    const shows = lexicographic
-      ? (() => {
-        const [first, second] = lexicographic.map(part => [partAt(part, pick(call.placed)), partAt(part, moving)] as const);
-        return `${first![0]} < ${first![1]} ∨ (${first![0]} = ${first![1]} ∧ ${second![0]} < ${second![1]})`;
-      })()
-      : natural ? `${measureAt(pick(call.placed))} < ${measureAt(moving)}` : `${measureAt(pick(call.placed))} ∈ ${measureAt(moving)}`;
-    emit(`theorem ${name}.decreasing_${index + 1} ${binderText}\n${requires.length ? `${requires.join("\n")}\n` : ""}  shows ${shows}\nproof`);
-    lines.push(`\u0000decrease:${index}`);
+    const shows = decreaseShows(call.placed, parameters);
+    emit(`theorem ${decreasing}_${index + 1} ${binderText}\n${requires.length ? `${requires.join("\n")}\n` : ""}  shows ${shows}\nproof`);
+    if (!clauses) { lines.push(`\u0000decrease:${index}`); return; }
+    // From the clause's decrease, at the destructors, with each destructured
+    // argument folded back from its head and tail.
+    const leaf = clauses.leaves[userCalls[index]!.leaf]!;
+    const proof: string[] = [];
+    leaf.shapes.forEach((shape, offset) => {
+      if (shape.list) proof.push(`  have head${offset + 1} := listHeadOr.member at ${shape.list}, ∅, ${shape.parameter} with *`);
+    });
+    proof.push(`  have smaller := ${name}.decreasing_${index + 1} at ${leaf.instances.join(", ")} with *`);
+    leaf.shapes.forEach((shape, offset) => {
+      proof.push(shape.list ? `  have shape${offset + 1} := List.head_tail at ${shape.list}, ∅, ${shape.parameter} with *`
+        : `  have shape${offset + 1} : ${shape.parameter} = ${shape.nat} by omega`);
+      proof.push(`  try rw ← shape${offset + 1} at smaller`);
+    });
+    proof.push("  exact smaller");
+    emit(proof.join("\n"));
   });
 
   // The equation as written, its calls placed in the result type.
@@ -2335,7 +2574,7 @@ proof
       const k = `${order + 1}`;
       const target = nest(pick(placedArgs).map(item => `(${item})`));
       script.push(`${indent}have next${k} : ${target} ∈ ${domain} by ${member(pick(call.args))}`);
-      script.push(`${indent}have smaller${k} := ${name}.decreasing_${index + 1} at ${names.join(", ")} with *`);
+      script.push(`${indent}have smaller${k} := ${decreasing}_${index + 1} at ${names.join(", ")} with *`);
       script.push(`${indent}have before${k} : ${graphOf}(${target}) ∈ ${graphOf}(${here})`);
       script.push(`${indent}  rw [(${name}.measure.value at ${fixedAt}${target} with next${k}), (${name}.measure.value at ${fixedAt}${here} with point)]`);
       if (!lexicographic && !natural) {
@@ -2438,7 +2677,38 @@ proof
 
   // Generated lines report at the end of the definition; a decrease proof
   // reports at the lines of its tactic, so its failure is located there.
-  emit(`register equation ${name}.equation${typedResult ? ` : ${result}` : ""}`);
+  if (clauses) {
+    // One equation per clause, as written, from the compiled one: each
+    // destructor at a pattern reads back the pattern's variable.
+    clauses.leaves.forEach((leaf, index) => {
+      const proof: string[] = [];
+      leaf.patterns.forEach((pattern, column) => {
+        if (pattern === "[]") proof.push(`  have empty${column + 1} : ${measuredTyping(groups.binders[column]!.type, "[]")} by typecheck`);
+      });
+      proof.push(`  rw ${name}.equation`);
+      const facts = leaf.requires.map((_, offset) => `given${offset + 1}`);
+      leaf.shapes.forEach((shape, offset) => {
+        const column = parameters.indexOf(shape.parameter);
+        const pattern = leaf.patterns[column]!;
+        if (shape.list) {
+          const [headName, tailName] = pattern.split("::").map(item => item.trim());
+          proof.push(`  have nonempty${offset + 1} := List.cons_ne_nil at ${shape.list}, ${headName}, ${tailName} with *`);
+          facts.push(`nonempty${offset + 1}`);
+        } else {
+          const predecessor = pattern.replace(/^succ\(\s*|\s*\)$|\s*\+\s*1$/gu, "");
+          proof.push(`  have positive${offset + 1} : ¬(${pattern} = 0) by omega`);
+          proof.push(`  have back${offset + 1} : ${pattern} - 1 = ${predecessor} by omega`);
+          facts.push(`positive${offset + 1}`, `back${offset + 1}`);
+        }
+      });
+      proof.push(`  simp [${[...facts, "listHeadOr.cons", "listTail.cons"].join(", ")}]`);
+      const requires = leaf.requires.map((condition, offset) => `  requires given${offset + 1} : ${condition}`);
+      emit(`theorem ${name}.equation_${index + 1} ${leaf.binders}\n${requires.length ? `${requires.join("\n")}\n` : ""}  shows ${shortName}(${leaf.patterns.join(", ")}) = (${placeCalls(leaf.rhs)})\nproof\n${proof.join("\n")}`);
+    });
+    clauses.leaves.forEach((_, index) => emit(`register equation ${name}.equation_${index + 1}${typedResult ? ` : ${result}` : ""}`));
+  } else {
+    emit(`register equation ${name}.equation${typedResult ? ` : ${result}` : ""}`);
+  }
 
   // Generated lines follow the definition in numbering, which only their
   // order uses; the incremental cache keys them on the definition's source.
@@ -2448,12 +2718,14 @@ proof
   const output: SourceLine[] = [];
   let pendingStatement: SourceLine[] = [];
   lines.forEach((raw, offset) => {
-    const decrease = /^\u0000decrease:(\d+)$/u.exec(raw);
+    const decrease = /^\u0000(decrease|user):(\d+)$/u.exec(raw);
     if (decrease) {
-      const tactic = decreaseScripts[Number(decrease[1])]!;
+      const tactic = userScripts[Number(decrease[2])]!;
       const before = Math.max(header.number, tactic[0]!.number - 1);
-      const call = calls[Number(decrease[1])]!;
-      const failureContext = `the recursive call ${name}(${call.args.join(", ")})${call.conditions.length ? `, where ${call.conditions.join(" and ")},` : ""} must have a smaller measure than ${name}(${parameters.join(", ")})`;
+      const userCall = decrease[1] === "user" ? userCalls[Number(decrease[2])]! : undefined;
+      const call = userCall ?? calls[Number(decrease[2])]!;
+      const target = userCall ? clauses!.leaves[userCall.leaf]!.patterns : parameters;
+      const failureContext = `the recursive call ${shortName}(${call.args.join(", ")})${call.conditions.length ? `, where ${call.conditions.join(" and ")},` : ""} must have a smaller measure than ${shortName}(${target.join(", ")})`;
       output.push(...pendingStatement.map((item, index) => ({ ...item, number: before, ...(index === 0 ? { failureContext } : {}) })),
         ...tactic.map(item => ({ ...item, origin: last })));
       pendingStatement = [];
@@ -2467,6 +2739,47 @@ proof
 }
 
 /**
+ * A definition's header and body as `def f (…) : B := body`; clauses
+ * `| patterns => value` are compiled to their body first. Undefined for a
+ * definition by clauses that is structural: some position takes a
+ * pattern's tail or predecessor at every recursive call, which the
+ * equation-style definition already checks, or the patterns are of a kind
+ * the clause compiler does not read.
+ */
+function measuredDefinitionText(block: readonly SourceLine[]): string | undefined {
+  const lines = joinDefinitionClauseContinuations(block);
+  const clauseLines = lines.slice(1).filter(item => item.text.startsWith("|"));
+  if (!clauseLines.length) return joinDeclarationLines(block);
+  if (block.some(item => /^descends\s/u.test(item.text))) return undefined;
+  const headText = joinDeclarationLines(block.slice(0, block.findIndex(item => item.text.startsWith("|")))).replace(/\s*(?:→|->)\s*(\S+)$/u, " : $1");
+  const head = /^def\s+(\S+)\s*(.*)$/u.exec(headText);
+  if (!head) return undefined;
+  try {
+    const groups = parseBinderGroups(head[2]!, block[0]!.number);
+    const shortName = head[1]!.split(".").at(-1)!;
+    const rows = clauseLines.map(item => {
+      const text = item.text.replace(/^\|\s*/u, "");
+      const arrow = findTopLevel(text, "=>");
+      return { patterns: text.slice(0, arrow).split(",").map(piece => measuredPattern(piece, item.number)), rhs: text.slice(arrow + 2) };
+    });
+    // Structural: a position whose argument is a pattern's tail or predecessor in every call.
+    const structural = groups.binders.some((_, column) => rows.every(row => {
+      const pattern = row.patterns[column];
+      const field = pattern?.kind === "cons" ? pattern.tail : pattern?.kind === "succ" ? pattern.predecessor : undefined;
+      return measuredCalls(row.rhs, shortName).every(call => field !== undefined && call.args[column]?.trim() === field);
+    }));
+    if (structural) return undefined;
+    // A call in a condition is for the structural checker, which says
+    // precisely what it allows there.
+    const inCondition = (node: MeasuredTree): boolean => node.kind === "if" &&
+      (measuredCalls(node.condition, shortName).length > 0 || inCondition(node.yes) || inCondition(node.no));
+    if (rows.some(row => inCondition(measuredTree(row.rhs, block[0]!.number)))) return undefined;
+    const compiled = compileMeasuredClauses(groups.binders, clauseLines, block[0]!.number);
+    return `${headText} := ${compiled.body}`;
+  } catch { return undefined; }
+}
+
+/**
  * The measure of a recursive definition written without one: a parameter,
  * or a pair of parameters in lexicographic order, whose decrease omega
  * proves at every recursive call under the conditions of its branches.
@@ -2475,7 +2788,8 @@ proof
  */
 function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: SurfaceScope): string | undefined {
   const header = block[0]!;
-  const definition = joinDeclarationLines(block);
+  const definition = measuredDefinitionText(block);
+  if (definition === undefined) return undefined;
   const assign = findTopLevel(definition, ":=");
   const head = /^def\s+(\S+)\s*(.*)$/u.exec(assign < 0 ? "" : definition.slice(0, assign).trim());
   if (!head) return undefined;
@@ -2532,9 +2846,15 @@ function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: Surfa
   const proves = (goalText: string, conditions: readonly string[]): boolean => {
     try {
       const goal = parseFormula(goalText, kernel, variables, header.number, typedScope);
-      const facts = conditions.map(item => parseFormula(item, kernel, variables, header.number, typedScope));
+      // A nonempty list's tail is one shorter, which the trial may use.
+      const tails = conditions.flatMap(item => {
+        const nonempty = /^¬\((\S+) = \[\]\)$/u.exec(item);
+        return nonempty && lists.includes(nonempty[1]!) ? [`succ(length(listTail(${nonempty[1]}))) = length(${nonempty[1]})`] : [];
+      });
+      const facts = [...conditions, ...tails].map(item => parseFormula(item, kernel, variables, header.number, typedScope));
       const locals = new Map(facts.map((formula, index) => [`h${index + 1}`, { formula, proof: assume(formula) }]));
-      elaborateTacticTheorem(kernel, "", [], [], [], goal, [{ number: header.number, text: "omega", indent: 2 }], scope,
+      const tactic = lists.length ? ["try omega", "try simp [length.cons]", "try omega"] : ["omega"];
+      elaborateTacticTheorem(kernel, "", [], [], [], goal, tactic.map(text => ({ number: header.number, text, indent: 2 })), scope,
         { assumptions: [...typings, ...facts], locals, variables });
       return true;
     } catch { return false; }
@@ -2543,7 +2863,9 @@ function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: Surfa
     measuredSubstitute(text, new Map(parameters.map((item, index) => [item, `(${call.args[index]})`])));
   // The natural parameters are the candidate measures, alone or in pairs.
   const naturals = groups.binders.filter(item => item.type === "Nat").map(item => item.name);
-  const candidates: string[] = [...naturals];
+  const lists = groups.binders.filter(item => /^List\(/u.test(item.type) && !fixed.has(item.name)).map(item => item.name);
+  const candidates: string[] = [...naturals, ...lists.map(item => `length(${item})`),
+    ...(lists.length > 1 ? [lists.map(item => `length(${item})`).join(" + ")] : [])];
   if (resolveOptional("lexMeasure", scope, candidate => kernel.functions.has(candidate))) {
     for (const first of naturals) for (const second of naturals) if (first !== second) candidates.push(`(${first}, ${second})`);
   }
@@ -4872,8 +5194,8 @@ interface RegistrationTables {
   readonly simp: readonly Proof[];
   /** The `ring` registrations by token, `⧸`, `↾`, or `[]`. */
   readonly rings: ReadonlyMap<string, readonly SurfaceRegistrationRecord[]>;
-  /** The recursive equation that `unfold`, `rw`, and `simp` open a measured function with, by function. */
-  readonly equations: ReadonlyMap<string, Proof>;
+  /** The equations that `unfold`, `rw`, and `simp` open a measured function with, by function: one, or one per clause. */
+  readonly equations: ReadonlyMap<string, readonly Proof[]>;
 }
 
 const EMPTY_REGISTRATION_TABLES: RegistrationTables = {
@@ -4937,8 +5259,8 @@ function registrationTables(kernel: Kernel, scope: SurfaceScope): RegistrationTa
     const list = rings.get(item.predicate);
     if (list) list.push(item); else rings.set(item.predicate, [item]);
   }
-  const equations = new Map<string, Proof>();
-  for (const item of visible) if (item.form === "equation") equations.set(item.predicate, item.rules![0]!);
+  const equations = new Map<string, Proof[]>();
+  for (const item of visible) if (item.form === "equation") equations.set(item.predicate, [...(equations.get(item.predicate) ?? []), ...item.rules!]);
   const tables: RegistrationTables = { kinds, kindsByPredicate, applications, applicationKinds, facts, simp, rings, equations };
   cache.registrations.set(key, tables);
   return tables;
@@ -8825,12 +9147,13 @@ function elaborateTacticTheorem(
       // the rest reaches every remaining instance. Local facts discharge a
       // rule's premises only; they never rewrite, so the result does not
       // depend on which equalities are in context.
-      const rules = definitionEquations(kernel, rule);
-      // A measured function's equation mentions the function again, so it
-      // opens the calls the formula has, once each, and not the new ones.
+      // A measured function's equations mention the function again, so they
+      // open the calls the formula has, once each, and not the new ones.
       const recursiveName = (rule as { readonly name?: string }).name;
-      const recursiveFunction = recursiveName && [...registrationTables(kernel, scope).equations]
-        .find(([, item]) => (item as { readonly name?: string }).name === recursiveName)?.[0];
+      const recursiveEntry = recursiveName ? [...registrationTables(kernel, scope).equations]
+        .find(([, items]) => items.some(item => (item as { readonly name?: string }).name === recursiveName)) : undefined;
+      const recursiveFunction = recursiveEntry?.[0];
+      const rules = recursiveEntry ? recursiveEntry[1] : definitionEquations(kernel, rule);
       const callCount = (formula: Formula | undefined): number => {
         if (!recursiveFunction || !formula) return 256;
         const seen = new Set<string>();
@@ -16474,7 +16797,7 @@ function resolveProof(kernel: Kernel, rawName: string, line: number, scope: Surf
     if (kernel.theorems.has(name)) return theorem(name);
     if (kernel.axioms.has(name)) return axiom(name);
     const recursive = kernel.definitions.has(name) ? registrationTables(kernel, scope).equations.get(name) : undefined;
-    if (recursive) return recursive;
+    if (recursive) return recursive[0]!;
     if (kernel.definitions.has(name)) return preferredDefinitionProof(name, kernel.definitions.get(name)!);
     const property = definitionProperty(kernel, name);
     if (property) return definition(property.definition, property.property);
@@ -19265,7 +19588,7 @@ function resolveRules(kernel: Kernel, names: readonly string[], line: number, sc
     const record = kernel.definitions.get(name);
     const recursive = record ? registrationTables(kernel, scope).equations.get(name) : undefined;
     if (recursive) {
-      rules.push(recursive);
+      rules.push(...recursive);
       continue;
     }
     if (record) {
@@ -21471,7 +21794,18 @@ function termTypeDescriptor(kernel: Kernel, term: Term, scope: SurfaceScope): Bi
   if (naturalValue(term) !== undefined) return { name: "_", type: "Nat" };
   if (term.tag === "var") return scope.binderTypes?.get(term.name);
   const signature = surfaceEnvironments.get(kernel)?.signatures.get(term.fn);
-  if (!signature?.resultType) return undefined;
+  if (!signature?.resultType) {
+    // A constructor with a field of its own type, x :: xs, has the type of
+    // that field: a cons of a List(A) is a List(A).
+    for (const data of kernel.datatypes.values()) {
+      const constructor = data.constructors.find(item => item.name === term.fn);
+      if (constructor) {
+        const field = constructor.recursiveFields[0];
+        return field === undefined || !term.args[field] ? undefined : termTypeDescriptor(kernel, term.args[field]!, scope);
+      }
+    }
+    return undefined;
+  }
   const listCarrier = listLiteralCarriers.get(term);
   if (listCarrier) return { name: "_", type: signature.resultType, typeArguments: [listCarrier] };
   const substitution = new Map(signature.parameters.map((parameter, index) => [parameter.name, term.args[index]!]));
@@ -24315,7 +24649,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         left = applied(left);
         continue;
       }
-      const candidates = (exponentDepth ? baseGroups : notationGroups).get(peek() ?? "");
+      let candidates = (exponentDepth ? baseGroups : notationGroups).get(peek() ?? "");
       const shape = candidates?.[0];
       if (!candidates || !shape || shape.precedence < minimumPrecedence) break;
       take(shape.token);
@@ -24371,7 +24705,18 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         left = app(ring.call2, shape.token === "*" ? ring.mul : ring.add, left, right);
         continue;
       }
+      // A quotient of two numerals is the real one, 1 / 2, whenever a
+      // division other than the naturals' is in scope: the natural quotient
+      // of numerals rounds, so it is read only where it is the one division.
+      // Otherwise the naturals' quotient is read only between naturals, so
+      // X ^ n / n! with X real stays the real quotient.
       const rightTypes = termTypeNames(kernel, right, scope);
+      if (shape.token === "/") {
+        const numerals = naturalValue(left) !== undefined && naturalValue(right) !== undefined;
+        const naturals = leftTypes.has("Nat") && (rightTypes.has("Nat") || naturalValue(right) !== undefined);
+        const others = candidates.filter(item => notationOperandTypes(item)[0] !== "Nat");
+        if ((numerals || !naturals) && others.length && others.length < candidates.length) candidates = others;
+      }
       const exactTyped = candidates.filter(item => {
         const [leftType, rightType] = notationOperandTypes(item);
         return leftType && rightType && leftTypes.has(leftType) && rightTypes.has(rightType);
