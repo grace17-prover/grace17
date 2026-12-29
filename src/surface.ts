@@ -2345,7 +2345,7 @@ proof
 
   // Generated lines report at the end of the definition; a decrease proof
   // reports at the lines of its tactic, so its failure is located there.
-  emit(`register equation ${name}.equation`);
+  emit(`register equation ${name}.equation${typedResult ? ` : ${result}` : ""}`);
 
   // Generated lines follow the definition in numbering, which only their
   // order uses; the incremental cache keys them on the definition's source.
@@ -4451,8 +4451,8 @@ function elaborateRegistration(
   if (simp) { elaborateSimpRegistration(kernel, line, scope, environment, simp[1]!); return; }
   const unfold = /^register\s+unfold\s+(\S+)$/u.exec(line.text);
   if (unfold) { elaborateUnfoldRegistration(kernel, line, scope, environment, unfold[1]!); return; }
-  const recursive = /^register\s+equation\s+(\S+)$/u.exec(line.text);
-  if (recursive) { elaborateEquationRegistration(kernel, line, scope, environment, recursive[1]!); return; }
+  const recursive = /^register\s+equation\s+(\S+)(?:\s*:\s*(\S+))?$/u.exec(line.text);
+  if (recursive) { elaborateEquationRegistration(kernel, line, scope, environment, recursive[1]!, recursive[2]); return; }
   const ring = /^register\s+ring\s+\(([^()]*)\)\s*(?:\[\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\]|([^\s\p{L}\p{N}_(\[]+)\s*([\p{L}_][\p{L}\p{M}\p{N}_']*))\s*:=\s*(.+)$/u.exec(line.text);
   if (ring) {
     elaborateRingRegistration(kernel, line, scope, environment, ring[1]!, ring[2] === undefined ? ring[3]! : "[]", ring[2] ?? ring[4]!, ring[5]!);
@@ -4523,7 +4523,7 @@ function elaborateSimpRegistration(
  * equation, once, rather than by the construction that defines it.
  */
 function elaborateEquationRegistration(
-  kernel: Kernel, line: SourceLine, scope: SurfaceScope, environment: SurfaceEnvironment, rawName: string,
+  kernel: Kernel, line: SourceLine, scope: SurfaceScope, environment: SurfaceEnvironment, rawName: string, resultType?: string,
 ): void {
   const name = resolveOptional(surfaceSymbol(rawName), scope, candidate => kernel.theorems.has(candidate));
   if (!name) throw new SurfaceError(line.number, `an equation registration names a theorem; ${rawName} is not one in scope`);
@@ -4536,6 +4536,10 @@ function elaborateEquationRegistration(
   environment.registrations.push({
     form: "equation", predicate: statement.left.fn, arity: 0, rules: [theorem(name)], ...(scope.moduleName ? { module: scope.moduleName } : {}),
   });
+  // The result type, once proved, is the function's declared one, so its
+  // applications read in that type as any function's do.
+  const signature = environment.signatures.get(statement.left.fn);
+  if (resultType && signature?.kind === "function") environment.signatures.set(statement.left.fn, { ...signature, resultType });
 }
 
 function elaborateUnfoldRegistration(
