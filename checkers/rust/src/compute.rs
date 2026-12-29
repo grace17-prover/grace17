@@ -610,7 +610,9 @@ impl<'a> Evaluator<'a> {
         // A computation rule in the allow-list whose patterns match and whose
         // guards hold, in registration order.
         let env = self.env;
-        if let Some(rules) = env.computation_rules.get(fn_name) {
+        // Only the permitted rules of a function make it compute by rules alone.
+        let ruled = env.computation_rules.get(fn_name).filter(|rules| rules.iter().any(|theorem| self.permits(theorem)));
+        if let Some(rules) = ruled {
             for theorem in rules {
                 if !self.permits(theorem) {
                     continue;
@@ -843,9 +845,9 @@ impl<'a> Evaluator<'a> {
         self.typed("in", &[element.clone(), set.clone()], override_, depth)
     }
 
-    /// A registered typing rule of the predicate, in registration order,
-    /// whose patterns match the values and whose own guards hold. Typing
-    /// rules are not recorded.
+    /// A permitted typing rule of the predicate, in registration order,
+    /// whose patterns match the values and whose own guards hold. The rule
+    /// that decides the guard is recorded.
     fn typed(&mut self, predicate: &str, values: &[Val], override_: Option<&Override>, depth: usize) -> Result<bool> {
         let env = self.env;
         let rules = match env.typing_rules.get(predicate) {
@@ -853,6 +855,9 @@ impl<'a> Evaluator<'a> {
             None => return Ok(false),
         };
         for theorem in rules {
+            if !self.permits(theorem) {
+                continue;
+            }
             let shape = match env.theorems.get(theorem) {
                 Some(statement) => rule_shape(statement),
                 None => return fail(format!("missing typing rule theorem {theorem}")),
@@ -872,6 +877,7 @@ impl<'a> Evaluator<'a> {
                 continue;
             }
             if self.guards_hold(&shape.guards, &found, override_, depth + 1)? {
+                self.used.insert(theorem.clone());
                 return Ok(true);
             }
         }
@@ -1204,18 +1210,22 @@ mod tests {
         let (value, used) = evaluate(&env, &["f.same", "f.step"], &app("f", vec![nat(3), nat(3)])).unwrap();
         assert_eq!(value, Val::Nat(BigUint::zero()));
         assert_eq!(used, vec!["f.same".to_string()]);
-        // succ pattern, guard by a typing rule with its own guard.
+        // succ pattern, guard by a typing rule with its own guard; the
+        // typing rule is allowed and recorded like the rule.
         let term = app("f", vec![nat(3), app("g", vec![nat(4)])]);
-        let (value, used) = evaluate(&env, &["f.same", "f.step"], &term).unwrap();
+        let (value, used) = evaluate(&env, &["f.same", "f.step", "g.good"], &term).unwrap();
         assert_eq!(value, Val::App("g".into(), vec![Val::Nat(BigUint::from(2u32))]));
-        assert_eq!(used, vec!["f.step".to_string()]);
+        assert_eq!(used, vec!["f.step".to_string(), "g.good".to_string()]);
+        // Without the typing rule allowed, the guard is not decided.
+        let (value, _) = evaluate(&env, &["f.same", "f.step"], &term).unwrap();
+        assert!(matches!(value, Val::App(head, _) if head == "f"));
         // A rule outside the allow-list is skipped; no rule applies, so f is a value.
         let (value, used) = evaluate(&env, &["f.same"], &term).unwrap();
         assert_eq!(value, Val::App("f".into(), vec![Val::Nat(BigUint::from(3u32)), Val::App("g".into(), vec![Val::Nat(BigUint::from(4u32))])]));
         assert!(used.is_empty());
         // A failing guard: g(T) is not Good, since T is not a natural.
         let term = app("f", vec![nat(3), app("g", vec![app("T", vec![])])]);
-        let (value, _) = evaluate(&env, &["f.same", "f.step"], &term).unwrap();
+        let (value, _) = evaluate(&env, &["f.same", "f.step", "g.good"], &term).unwrap();
         assert!(matches!(value, Val::App(head, _) if head == "f"));
         // Certificates may name rule theorems.
         assert!(check_computation(&env, &app("f", vec![nat(2), nat(2)]), &nat(0), &["f.same".to_string()], true).is_ok());

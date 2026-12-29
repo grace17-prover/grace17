@@ -226,7 +226,8 @@ function invoke(
     if (!rule.left.args.every((pattern, index) => matchRule(pattern, args[index]!, bindings))) continue;
     const normalize = (item: Term): Term => nativeValueToTerm(evaluate(kernel, item, new Map(), state, override));
     if (!rule.guards.every(guard => guard.tag === "pred" && kernel.decideComputationGuard(guard.pred,
-      guard.args.map(item => nativeValueToTerm(evaluate(kernel, item, bindings, state, override))), normalize))) continue;
+      guard.args.map(item => nativeValueToTerm(evaluate(kernel, item, bindings, state, override))), normalize, 0,
+      state.allowedDefinitions, state.usedDefinitions))) continue;
     state.reductions += 1;
     state.usedDefinitions.add(rule.theorem);
     const value = evaluate(kernel, rule.right, bindings, state, override);
@@ -234,8 +235,11 @@ function invoke(
     return value;
   }
   // A function with rules computes by them alone: when none applies, the
-  // application is a value, as integerClass(5, 0) is.
-  if (kernel.computationRules.has(fn)) {
+  // application is a value, as integerClass(5, 0) is. Under an allow-list
+  // only its allowed rules count, so a certificate made where the function
+  // had no rules still unfolds it where rules were added since.
+  const ruled = kernel.computationRules.get(fn);
+  if (ruled && (state.allowedDefinitions === undefined || ruled.some(rule => state.allowedDefinitions!.has(rule.theorem)))) {
     const value: NativeApplication = { tag: "app", fn, args };
     state.memo.set(memoKey, value);
     return value;

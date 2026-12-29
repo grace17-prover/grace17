@@ -2042,16 +2042,23 @@ export class Kernel {
    * built by its constructors, each field typed by a parameter a member of
    * it and each recursive field again of the datatype. Anything else fails.
    */
-  decideComputationGuard(predicate: string, args: readonly Term[], normalize: (term: Term) => Term, depth = 0): boolean {
+  decideComputationGuard(predicate: string, args: readonly Term[], normalize: (term: Term) => Term, depth = 0,
+    allowed?: ReadonlySet<string>, used?: Set<string>): boolean {
     if (depth > 10_000) return false;
-    // A registered typing rule whose patterns match and whose own guards hold.
+    // A registered typing rule whose patterns match and whose own guards
+    // hold. Under an allow-list only the rules it names are tried, and the
+    // first that decides the guard is recorded, so a certificate decides its
+    // guards the same way in any environment that holds its rules.
     const typed = (target: string, values: readonly Term[]): boolean =>
       (this.typingRules.get(target) ?? []).some(rule => {
+        if (allowed !== undefined && !allowed.has(rule.theorem)) return false;
         if (rule.patterns.length !== values.length) return false;
         const bindings = new Map<string, Term>();
         if (!rule.patterns.every((pattern, index) => this.matchComputationPattern(pattern, values[index]!, bindings))) return false;
-        return rule.guards.every(guard => guard.tag === "pred" && this.decideComputationGuard(guard.pred,
-          guard.args.map(item => normalize(this.substituteMany(item, bindings))), normalize, depth + 1));
+        const holds = rule.guards.every(guard => guard.tag === "pred" && this.decideComputationGuard(guard.pred,
+          guard.args.map(item => normalize(this.substituteMany(item, bindings))), normalize, depth + 1, allowed, used));
+        if (holds) used?.add(rule.theorem);
+        return holds;
       });
     const member = (element: Term, set: Term): boolean =>
       (set.tag === "app" && set.fn === "omega" && set.args.length === 0 && naturalValue(element) !== undefined) ||
@@ -2352,7 +2359,8 @@ export class Kernel {
       if (!rule.left.args.every((pattern, index) => this.matchComputationPattern(pattern, args[index]!, bindings))) continue;
       const normalize = (item: Term): Term => this.evaluateFastInternal(item, state);
       if (!rule.guards.every(guard => guard.tag === "pred" && this.decideComputationGuard(guard.pred,
-        guard.args.map(item => normalize(this.substituteMany(item, bindings))), normalize))) continue;
+        guard.args.map(item => normalize(this.substituteMany(item, bindings))), normalize, 0,
+        state.allowedDefinitions, state.usedDefinitions))) continue;
       state.reductions += 1;
       state.usedDefinitions?.add(rule.theorem);
       const value = this.evaluateFastInternal(this.substituteMany(rule.right, bindings), state);
@@ -2360,8 +2368,13 @@ export class Kernel {
       return value;
     }
     // A function with rules computes by them alone: when none applies, the
-    // application is a value, as integerClass(5, 0) is.
-    if (this.computationRules.has(term.fn)) { state.memo.set(term, normalized); return normalized; }
+    // application is a value, as integerClass(5, 0) is. Under an allow-list
+    // only its allowed rules count, so a certificate made where the
+    // function had no rules still unfolds it where rules were added since.
+    const ruled = this.computationRules.get(term.fn);
+    if (ruled && (state.allowedDefinitions === undefined || ruled.some(rule => state.allowedDefinitions!.has(rule.theorem)))) {
+      state.memo.set(term, normalized); return normalized;
+    }
     const recursive = permitted ? this.recursiveFunctions.get(term.fn) : undefined;
     if (recursive) {
       for (const equation of recursive.equations) {

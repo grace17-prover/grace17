@@ -268,9 +268,11 @@ no equation matches, the application is a value with its other arguments as
 written. Every other application normalizes its arguments first. If `E`
 registers computation rules for `f`, the first rule in the allow-list whose
 patterns match and whose guards hold rewrites the application, and is
-recorded by its theorem name; a function with rules is otherwise a value.
-Guards are decided on values: naturals, membership in `ω`, datatype
-predicates by the constructor tree, and registered typing rules. The kernel
+recorded by its theorem name; a function with a rule in the allow-list is
+otherwise a value, and a function none of whose rules is allowed unfolds as
+if it had none. Guards are decided on values: naturals, membership in `ω`,
+datatype predicates by the constructor tree, and typing rules in the
+allow-list, the one that decides a guard recorded by its theorem name. The kernel
 format states every condition. Otherwise an application `f(v₁ … vₙ)` unfolds
 only when `f` is in the instruction's allow-list and `f` has an explicit or
 recursive definition in `E`:

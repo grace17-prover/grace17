@@ -471,14 +471,18 @@ let evaluator_with (computation_rules, typing_rules) env permitted =
     let typed target values =
       List.exists
         (fun r ->
-          List.length r.patterns = List.length values
+          (* Only permitted typing rules decide a guard; the one that does
+             is noted. *)
+          permitted r.theorem
+          && List.length r.patterns = List.length values
           &&
           let b = ref [] in
           List.for_all2 (match_rule b) r.patterns values
           && List.for_all
                (fun (q, ts) ->
                  decide override (depth + 1) q (List.map (evaluate !b override) ts) )
-               r.guards )
+               r.guards
+          && (note [r.theorem] ; true) )
         (rules_of typing_rules target)
     in
     let member element set =
@@ -538,7 +542,10 @@ let evaluator_with (computation_rules, typing_rules) env permitted =
     | _ -> (
       match Hashtbl.find_opt memo key with
       | Some v -> v
-      | None when Hashtbl.mem computation_rules fn ->
+      | None
+        when List.exists (fun r -> permitted r.theorem) (rules_of computation_rules fn) ->
+          (* Only the permitted rules of a function make it compute by
+             rules alone. *)
           (* The first permitted rule whose patterns match and whose guards
              hold; a function with rules computes by them alone. *)
           let applies r =

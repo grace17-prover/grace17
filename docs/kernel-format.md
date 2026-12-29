@@ -376,9 +376,11 @@ An application `f(a₁, …, aₙ)` normalizes in this order:
    name is in the allow-list. It applies when its left-side patterns match the
    normalized arguments and every guard holds (below). The first that applies
    is recorded by its theorem name, and the value is its right side,
-   normalized, under the pattern bindings. If `f` has rules and none applies,
-   the value is `Application(f, v₁, …, vₙ)`; `f`'s own definition is not
-   unfolded.
+   normalized, under the pattern bindings. If any of `f`'s rules is in the
+   allow-list and none applies, the value is `Application(f, v₁, …, vₙ)`;
+   `f`'s own definition is not unfolded. If none of `f`'s rules is in the
+   allow-list, `f` is treated as if it had no rules, so a certificate made
+   before rules for `f` were registered means the same afterwards.
 4. For an explicit definition, bind parameters to the normalized arguments and
    evaluate its body. For a recursive definition, match its admitted
    constructor patterns. `zero` matches 0; `succ(p)` matches a positive natural
@@ -409,9 +411,12 @@ is unfolded). The guard holds when:
   parameters, and each field typed by parameter `j` a member of parameter `j`
   in the sense of the previous item or of a typing rule for `in`;
 - or a **typing rule** for `P` applies: a registered theorem
-  `∀ x̄, G₁ → … → Gₘ → P(q₁, …, qₖ)`, tried in registration order, whose
-  patterns `qᵢ` match the values and whose own guards hold, decided the same
-  way. Typing rules are not recorded in the allow-list.
+  `∀ x̄, G₁ → … → Gₘ → P(q₁, …, qₖ)` whose theorem name is in the
+  allow-list, tried in registration order, whose patterns `qᵢ` match the
+  values and whose own guards hold, decided the same way. The first typing
+  rule that decides a guard is recorded by its theorem name, like a
+  computation rule, so the rules a certificate may use are exactly the ones
+  it names, whatever else its environment registers.
 
 The cases are tried in a fixed order, because normalizing a typing rule's
 guard arguments may unfold definitions, and every unfolding is recorded:
@@ -423,9 +428,8 @@ each argument normalized again. A guard
 `x ∈ S` is decided by the `in` cases above.
 
 A guard that does not hold makes the rule not apply. Guard decision is
-bounded by a depth of 10,000 nested typing rules. A function with any
-registered rule is never unfolded by its own definition, whether or not its
-rules are in the allow-list. An environment document's `computationRules`,
+bounded by a depth of 10,000 nested typing rules. A function with a rule in
+the allow-list is never unfolded by its own definition. An environment document's `computationRules`,
 `typingRules`, and `ruleOrder` are checked like the events that made them:
 each listed theorem must be in the environment, have the shape its list
 requires, and appear exactly once in `ruleOrder`, and the rules are

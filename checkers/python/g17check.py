@@ -901,7 +901,8 @@ class Evaluator:
         # A computation rule in the allow-list whose patterns match and whose
         # guards hold, in registration order.
         rules = self.env.computation_rules.get(fn)
-        if rules is not None:
+        # Only the allowed rules of a function make it compute by rules alone.
+        if rules is not None and any(theorem in self.allowed for theorem in rules):
             for theorem in rules:
                 if theorem not in self.allowed:
                     continue
@@ -992,6 +993,9 @@ class Evaluator:
 
         def typed(target: str, values: list[Value]) -> bool:
             for theorem in self.env.typing_rules.get(target, []):
+                # Only allowed typing rules decide a guard; the one that does is recorded.
+                if theorem not in self.allowed:
+                    continue
                 rule = self.env.rule(theorem)
                 patterns = rule["patterns"]
                 if len(patterns) != len(values):
@@ -1003,6 +1007,7 @@ class Evaluator:
                                          [self.evaluate(substitute_values(arg, found)) for arg in guard["args"]],
                                          depth + 1)
                        for guard in rule["guards"]):
+                    self.used.add(theorem)
                     return True
             return False
 
