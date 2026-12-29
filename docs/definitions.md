@@ -315,7 +315,11 @@ term as `if x ≤ y then … else …`. Underneath, it is the Boolean choice on 
 membership test: `x ≤ y` is `x ∈ succ(y)`, and a proposition `P` that is
 not a comparison, an equation, or a membership is `∅ ∈ {z ∈ {∅} | P}`, a
 set defined for the condition with its two laws for `simp`. Nothing new is
-trusted.
+trusted: the set is a separation, its laws are theorems, and `split` and
+`simp` build natural-deduction proofs from them, so the independent checkers
+replay all of it from the axioms. A recursive call in a condition is held to
+the same rules as any other: it must be on a structurally smaller argument,
+and it may not depend on a variable the condition binds.
 
 ## Noncomputable recursion
 

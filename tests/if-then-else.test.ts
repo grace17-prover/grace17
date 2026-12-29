@@ -100,3 +100,18 @@ def keepIfLong (xs : List(ℕ)) -> List(ℕ)
   const shown = JSON.stringify(result.theorems.find(item => item.name.endsWith("bound.when")));
   assert.match(shown, /if ∀ y ∈ A, y ∈ x then x else A/u);
 });
+
+test("a recursive call in a condition is held to the termination rules", () => {
+  const definition = (clause: string) => checkWorkbenchFiles([{ name: "Recursion.g17", source: `module Recursion
+import Grace.Cumulus.List.IfThenElse
+
+def f (xs : List(ℕ)) -> List(ℕ)
+  | [] => []
+  | x :: rest => ${clause}
+` }]);
+  assert.equal(definition("if length(f(rest)) = 0 then [x] else x :: f(rest)").ok, true);
+  assert.throws(() => definition("if length(f(x :: rest)) = 0 then [x] else rest"),
+    /Recursive call of Recursion\.f is not on a structurally smaller value/u);
+  assert.throws(() => definition("if ∀ ys ∈ 𝒫(rest), length(f(ys)) = 0 then [x] else rest"),
+    /a recursive call in the condition of if … then … else … cannot depend on ys, which the condition binds/u);
+});

@@ -22372,9 +22372,17 @@ function conditionSet(kernel: Kernel, scope: SurfaceScope, line: number, formula
   const calls: Term[] = [];
   const names: string[] = [];
   const taken = new Set([...freeFormulaVariables(formula), ...boundFormulaVariables(formula)]);
+  // Variables bound inside the condition, which a recursive call may not
+  // mention: the call is passed in from outside, where they do not exist.
+  const bound: string[] = [];
   const abstractTerm = (term: Term): Term => {
     if (term.tag !== "app") return term;
     if (scope.pendingFunction && term.fn === scope.pendingFunction) {
+      const escaping = [...freeTermVariables(term)].filter(item => bound.includes(item));
+      if (escaping.length) {
+        throw new SurfaceError(line, `a recursive call in the condition of if … then … else … cannot depend on ${escaping.join(", ")}, ` +
+          "which the condition binds; the call is evaluated outside the condition, on a structurally smaller argument");
+      }
       const index = calls.findIndex(item => termEquals(item, term));
       if (index >= 0) return v(names[index]!);
       let name = `value${calls.length + 1}`;
@@ -22391,7 +22399,10 @@ function conditionSet(kernel: Kernel, scope: SurfaceScope, line: number, formula
       case "bottom": return item;
       case "eq": return eq(abstractTerm(item.left), abstractTerm(item.right));
       case "pred": return pred(item.pred, ...item.args.map(abstractTerm));
-      case "forall": case "exists": return { ...item, body: abstractFormula(item.body) };
+      case "forall": case "exists": {
+        bound.push(item.variable);
+        try { return { ...item, body: abstractFormula(item.body) }; } finally { bound.pop(); }
+      }
       default: return { ...item, left: abstractFormula(item.left), right: abstractFormula(item.right) };
     }
   };
