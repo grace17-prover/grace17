@@ -1847,7 +1847,9 @@ function measuredClauseIndex(block: readonly SourceLine[]): number {
 }
 
 /** The carriers of the parameter types a definition by a measure takes. */
-const MEASURED_CARRIERS: Readonly<Record<string, string>> = { Nat: "ℕ" };
+const MEASURED_CARRIERS: Readonly<Record<string, string>> = { Nat: "ℕ", Integer: "ℤ", Real: "ℝ" };
+/** The placement `(t:N)` that reads a term in each of those types. */
+const MEASURED_PLACEMENTS: Readonly<Record<string, string>> = { Nat: "N", Integer: "Z", Real: "R" };
 
 type MeasuredTree =
   | { readonly kind: "if"; readonly condition: string; readonly yes: MeasuredTree; readonly no: MeasuredTree }
@@ -1977,7 +1979,7 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   if (!parameters.length) throw new SurfaceError(header.number, "a definition by a measure takes parameters");
   for (const binder of groups.binders) {
     if (!MEASURED_CARRIERS[binder.type]) {
-      throw new SurfaceError(header.number, `a definition by a measure currently takes natural-number parameters; ${binder.name} has type ${binder.type}`);
+      throw new SurfaceError(header.number, `a definition by a measure takes parameters that range over a set, of type ${Object.keys(MEASURED_CARRIERS).join(", ")}; ${binder.name} has type ${binder.type}`);
     }
   }
   for (const needed of ["measureOrder.wellFounded", "measureOrder.induction", "Functional.apply_of_mem", "fst.pair", "ifThenElse.then", "Ordinal.natural"]) {
@@ -2029,7 +2031,7 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
     callsIn(text).flatMap(call => [call, ...call.args.flatMap(deepCalls)]);
   // A call's value, read before its result type is proved, is placed in
   // that type, as a parameter is.
-  const placement = ({ Nat: "N", Int: "Z", Real: "R" } as Readonly<Record<string, string>>)[result];
+  const placement = MEASURED_PLACEMENTS[result];
   const placeCalls = (text: string): string => {
     let placed = text;
     for (const call of [...callsIn(placed)].reverse()) {
@@ -2116,13 +2118,17 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   const placedValue = (values: readonly string[]): string => placeCalls(`${shortName}(${values.join(", ")})`);
   // Membership of a tuple of naturals in the domain.
   const member = (values: readonly string[]): string =>
-    values.length === 1 ? `nat.omega.forward with *` : `product.pair with *`;
+    values.length === 1 ? "typecheck" : "exact product.pair with *";
 
   // Is the measure a natural number? Its decreases are then `<` of naturals.
   let natural = false;
   try {
     const natPredicate = resolveOptional("Nat", scope, candidate => kernel.predicates.get(candidate) === 1);
-    const typings = natPredicate ? parameters.map(item => pred(natPredicate, v(item))) : [];
+    // Each parameter has its own type: Nat(n), Integer(z), Real(x).
+    const typings = groups.binders.flatMap(item => {
+      const typePredicate = resolveOptional(item.type, scope, candidate => kernel.predicates.get(candidate) === 1);
+      return typePredicate ? [pred(typePredicate, v(item.name))] : [];
+    });
     const isNatural = (text: string): boolean => {
       const term = parseTerm(text, kernel, new Set(parameters), clause.number,
         { ...scope, localFormulas: () => [...(scope.localFormulas?.() ?? []), ...typings] });
@@ -2140,9 +2146,9 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
     throw error;
   }
 
-  // Each projection is placed in ℕ, as its parameter is, so the measure and
+  // Each projection is placed in its parameter's type, so the measure and
   // the body read their arithmetic on it as they do on the parameter.
-  const inputPieces = projections(input, parameters.length).map(item => `(${item}:N)`);
+  const inputPieces = projections(input, parameters.length).map((item, index) => `(${item}:${MEASURED_PLACEMENTS[groups.binders[index]!.type]})`);
   const throughHistory = (source: string): string => {
     let text = source;
     for (const call of [...callsIn(text)].reverse()) {
@@ -2162,7 +2168,7 @@ proof
   simp [${name}.measures]`);
   // The measure's values are ordinals.
   const opening = parameters.length === 1
-    ? [`  have inputTyped := nat.omega.backward with member`]
+    ? [`  have inputTyped : ${groups.binders[0]!.type}(${input}) by typecheck`]
     : [`  obtain ⟨_, ${pieces[0]}, ${pieces[0]}Member, ${pieces.length === 2 ? pieces[1] : "restPiece"}, ${pieces.length === 2 ? pieces[1] : "restPiece"}Member, shape⟩ := product.membership.forward with member`,
       ...(pieces.length > 2 ? [`  obtain ⟨_, ${pieces[1]}, ${pieces[1]}Member, ${pieces[2]}, ${pieces[2]}Member, restShape⟩ := product.membership.forward with restPieceMember`, `  rw restShape at shape`] : []),
       `  rw shape`, `  try simp [fst.pair, snd.pair]`];
@@ -2248,7 +2254,7 @@ proof
       const index = calls.findIndex(item => item.placed.map(piece => measuredSubstitute(piece, rename)).join("\u0001") === placedArgs.join("\u0001"));
       const k = `${order + 1}`;
       const target = nest(placedArgs.map(item => `(${item})`));
-      script.push(`${indent}have next${k} : ${target} ∈ ${domain} by exact ${member(call.args)}`);
+      script.push(`${indent}have next${k} : ${target} ∈ ${domain} by ${member(call.args)}`);
       script.push(`${indent}have smaller${k} := ${name}.decreasing_${index + 1} at ${names.join(", ")} with *`);
       script.push(`${indent}have before${k} : ${name}.measure(${target}) ∈ ${name}.measure(${here})`);
       script.push(`${indent}  rw [${name}.measure.value with next${k}, ${name}.measure.value with point]`);
@@ -2304,7 +2310,7 @@ proof
     script.push(`  have step : ∀ ${input} ∈ ${domain}, (∀ ${other} ∈ ${domain}, ${name}.measure(${other}) ∈ ${name}.measure(${input}) → ${other} ∈ ${name}.typed) → ${input} ∈ ${name}.typed`);
     script.push(`    intros ${parameters.length === 1 ? renamed[0] : input} inputMember below`);
     if (parameters.length === 1) {
-      script.push(`    have ${renamed[0]}Typed := nat.omega.backward with inputMember`);
+      script.push(`    have ${renamed[0]}Typed : ${groups.binders[0]!.type}(${renamed[0]}) by typecheck`);
       script.push(`    have point : ${renamed[0]} ∈ ${domain} := inputMember`);
     } else {
       script.push(`    obtain ⟨_, ${renamed[0]}, ${renamed[0]}Member, ${parameters.length === 2 ? renamed[1] : "restPiece"}, ${parameters.length === 2 ? renamed[1] : "restPiece"}Member, shape⟩ := product.membership.forward with inputMember`);
@@ -2320,7 +2326,7 @@ proof
     if (parameters.length > 1) script.push(`    try simp [fst.pair, snd.pair]`);
     treeScript(primedTree(tree), "    ", true, renamed, rename);
     script.push(`  have all := measureOrder.induction with ${name}.measure.function, ${name}.measure.ordinal, step`);
-    script.push(`  have point : ${point} ∈ ${domain} by exact ${member(parameters)}`);
+    script.push(`  have point : ${point} ∈ ${domain} by ${member(parameters)}`);
     script.push(`  have typed := all with ${point}, point`);
     script.push(`  simp [${name}.typed] at typed`);
     script.push(`  have same : ${name}.measured(${point}) = ${name}(${parameters.join(", ")}) by unfold ${name}; rfl`);
@@ -2340,7 +2346,7 @@ proof
 
   // The equation as written, from the step of the recursion.
   script.length = 0;
-  script.push(`  have point : ${point} ∈ ${domain} by exact ${member(parameters)}`);
+  script.push(`  have point : ${point} ∈ ${domain} by ${member(parameters)}`);
   script.push(`  have value : ${name}(${parameters.join(", ")}) = ${name}.measured(${point}) by unfold ${name}; rfl`);
   script.push(`  rw value`);
   script.push(`  rw ${name}.measured.equation.direct with point`);
@@ -2427,7 +2433,13 @@ function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: Surfa
   if (calls.some(call => call.args.length !== parameters.length)) return undefined;
   const natPredicate = resolveOptional("Nat", scope, candidate => kernel.predicates.get(candidate) === 1);
   if (!natPredicate) return undefined;
-  const typings = [...parameters, ...inner].map(item => pred(natPredicate, v(item)));
+  const typings = [
+    ...groups.binders.flatMap(item => {
+      const typePredicate = resolveOptional(item.type, scope, candidate => kernel.predicates.get(candidate) === 1);
+      return typePredicate ? [pred(typePredicate, v(item.name))] : [];
+    }),
+    ...inner.map(item => pred(natPredicate, v(item))),
+  ];
   const typedScope: SurfaceScope = { ...scope, localFormulas: () => [...(scope.localFormulas?.() ?? []), ...typings] };
   const variables = new Set([...parameters, ...inner]);
   const proves = (goalText: string, conditions: readonly string[]): boolean => {
@@ -2442,9 +2454,11 @@ function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: Surfa
   };
   const at = (call: { readonly args: string[] }, text: string): string =>
     measuredSubstitute(text, new Map(parameters.map((item, index) => [item, `(${call.args[index]})`])));
-  const candidates: string[] = [...parameters];
+  // The natural parameters are the candidate measures, alone or in pairs.
+  const naturals = groups.binders.filter(item => item.type === "Nat").map(item => item.name);
+  const candidates: string[] = [...naturals];
   if (resolveOptional("lexMeasure", scope, candidate => kernel.functions.has(candidate))) {
-    for (const first of parameters) for (const second of parameters) if (first !== second) candidates.push(`(${first}, ${second})`);
+    for (const first of naturals) for (const second of naturals) if (first !== second) candidates.push(`(${first}, ${second})`);
   }
   for (const candidate of candidates) {
     const pair = /^\((\S+), (\S+)\)$/u.exec(candidate);
