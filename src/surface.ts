@@ -1841,6 +1841,27 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
  * theorem; this declaration feeds its checked proof to the kernel's
  * conservative Replacement-backed recursion schema.
  */
+/** The witnesses a proof opens existentials under, which a new opening around it must not reuse. */
+const proofWitnessCache = new WeakMap<object, ReadonlySet<string>>();
+function proofWitnesses(proof: Proof): ReadonlySet<string> {
+  const cached = proofWitnessCache.get(proof as object);
+  if (cached) return cached;
+  const names = new Set<string>();
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) { node.forEach(visit); return; }
+    const record = node as Record<string, unknown>;
+    if (record.rule === "existsElim" && typeof record.witness === "string") names.add(record.witness);
+    for (const value of Object.values(record)) if (value && typeof value === "object") {
+      const inner = proofWitnessCache.get(value as object);
+      if (inner) inner.forEach(name => names.add(name)); else visit(value);
+    }
+  };
+  visit(proof);
+  proofWitnessCache.set(proof as object, names);
+  return names;
+}
+
 /** The line of a definition's termination argument, `measure μ by tactic` or `measure μ`. */
 function measuredClauseIndex(block: readonly SourceLine[]): number {
   return block.findIndex((item, index) => index > 0 && /^measure\s/u.test(item.text));
@@ -11201,6 +11222,10 @@ function elaborateTacticTheorem(
               // fresh witness.
               const taken = new Set([...freeFormulaVariables(goal), ...facts.flatMap(item => [...freeFormulaVariables(item.formula)]),
                 ...current.assumptions.flatMap(item => [...freeFormulaVariables(item)]), ...core.extraAssumptions.flatMap(item => [...freeFormulaVariables(item)])]);
+              // A name used by no other opening: a fact's proof may open an
+              // existential of its own, and the kernel refuses a witness
+              // that is free in an assumption around it.
+              for (const item of facts) proofWitnesses(item.proof).forEach(name => taken.add(name));
               let witness = `${formula.variable}_omega`;
               while (taken.has(witness)) witness += "'";
               const instance = substituteFormula(formula.body, formula.variable, v(witness));

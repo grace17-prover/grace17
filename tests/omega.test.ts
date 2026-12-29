@@ -94,3 +94,25 @@ proof
   omega
 `), /omega could not prove 1 ≤ x from the linear facts about integers in context/u);
 });
+
+test("omega opens a remainder's existential under a name no fact's proof uses", () => {
+  // bound is proved by omega, which opened the same existential inside its
+  // proof; dropped's proof carries that opening. The witness of the final
+  // call must differ from it, whatever the order of the facts.
+  const result = checkWorkbenchFiles([{ name: "Witness.g17", source: `module Witness
+import Grace.Cumulus.List.Lists
+import Grace.Cumulus.List.TakeDrop
+import Grace.Cumulus.Nat.Division
+
+theorem drop.half_shorter (xs : List(ℕ))
+  requires big : ¬(length(xs) < 2)
+  shows length(listDrop(quotientNat(length(xs), 2), xs)) < length(xs)
+proof
+  have half := quotientNat.equation at 2, length(xs)
+  have positive : 1 ≤ quotientNat(length(xs), 2) by omega
+  have bound : quotientNat(length(xs), 2) ≤ length(xs) by omega
+  have dropped := listDrop.length at ℕ, xs, quotientNat(length(xs), 2) with bound
+  omega
+` }]);
+  assert.equal(result.ok, true);
+});
