@@ -24994,7 +24994,20 @@ function parseTerm(
         const item = tokens[cursor]!;
         if (item.text === "[") depth++;
         if (item.text === "]") depth--;
-        if (!depth) return parseTerm(text.slice(start, take("]").offset), kernel, variables, line, { ...scope, ringAliases: scope.ringAliases ?? scope.rings, rings: [qualifier] });
+        if (!depth) {
+          const ringScope = { ...scope, ringAliases: scope.ringAliases ?? scope.rings, rings: [qualifier] };
+          const inner = parseTerm(text.slice(start, take("]").offset), kernel, variables, line, ringScope);
+          // A natural number that is not a literal, R[n choose k], is cast
+          // into the ring as its numeral, the n-fold sum of one, as a
+          // literal R[2] is; it is never left a natural inside the ring.
+          if (naturalValue(inner) === undefined && termHasType(kernel, inner, "Nat", ringScope)) {
+            const symbol = ringNatSymbol(kernel, scope);
+            if (!symbol) throw new SurfaceError(line,
+              `${qualifier.name}[…] of a natural number needs ringNat from Grace.Cumulus.Algebra.Ring.Numeral; import Grace.Cumulus.Algebra.Ring`);
+            return app(symbol, qualifier.add, qualifier.zero, qualifier.one, inner);
+          }
+          return inner;
+        }
         cursor++;
       }
       throw new SurfaceError(line, `unclosed ring expression ${qualifier.name}[...]`);
