@@ -138,3 +138,36 @@ proof
 `);
   assert.equal(result.ok, true, messages(result));
 });
+
+test("McCarthy's 91 function terminates by what its results ensure, proved along the same induction", () => {
+  const result = check(`
+def f91 (n : Nat) : Nat :=
+  if 100 < n then n - 10 else f91(f91(n + 11))
+measure 101 - n
+ensures n < f91(n) + 11
+
+theorem f91.large (n : Nat)
+  requires big : 100 < n
+  shows f91(n) = n - 10
+proof
+  rw f91
+  simp [big]
+
+theorem f91.above (n : Nat)
+  shows n < f91(n) + 11
+proof
+  exact f91.ensures at n
+`);
+  assert.equal(result.ok, true, messages(result));
+});
+
+test("omega relates a truncated difference whose operand is a sum", () => {
+  const result = check(`
+theorem shrink (n : Nat)
+  requires small : n ≤ 100
+  shows 101 - (n + 11) < 101 - n
+proof
+  omega
+`);
+  assert.equal(result.ok, true, messages(result));
+});

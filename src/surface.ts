@@ -1994,7 +1994,14 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   let measure: string;
   let shared: SourceLine[] | undefined;
   let bullets: SourceLine[][] | undefined;
-  const after = block.slice(clauseAt + 1).filter(item => item.text);
+  let after = block.slice(clauseAt + 1).filter(item => item.text);
+  // `ensures P [by tactic]`: a property of every result, proved along the
+  // same induction as the result type; a decrease may assume it of the
+  // value of a call inside another.
+  const ensuresLine = after.find(item => /^ensures\s/u.test(item.text));
+  after = after.filter(item => item !== ensuresLine);
+  const ensuresMatch = ensuresLine ? /^ensures\s+(.+?)(?:\s+by\s+(.+))?$/u.exec(ensuresLine.text)! : undefined;
+  const ensuresTactic = ensuresMatch?.[2] ?? "omega";
   const sentence = /^measure\s+(.+?)(?:\s+by\s+(.+))?$/u.exec(clause.text)!;
   measure = sentence[1]!;
   if (sentence[2]) {
@@ -2014,7 +2021,7 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
 
   // The recursive calls, each with the conditions of the branches above it.
   const tree = measuredTree(body, header.number);
-  const calls: { readonly args: string[]; readonly placed: string[]; readonly inner: string[]; readonly conditions: string[] }[] = [];
+  const calls: { readonly args: string[]; readonly placed: string[]; readonly inner: string[]; readonly innerArgs: string[][]; readonly conditions: string[] }[] = [];
   const shortName = name.split(".").at(-1)!;
   const callsIn = (text: string) => measuredCalls(text, name).length ? measuredCalls(text, name) : name !== shortName ? measuredCalls(text, shortName) : [];
   // Every call, those in another call's arguments too, outer first.
@@ -2044,8 +2051,9 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
       if (call.args.length !== parameters.length) {
         throw new SurfaceError(header.number, `${name} takes ${parameters.length} arguments, but a recursive call gives ${call.args.length}`);
       }
-      const inner = call.args.flatMap(deepCalls).map(item => `${shortName}(${item.args.map(placeCalls).join(", ")})`);
-      calls.push({ args: call.args, placed: call.args.map(placeCalls), inner, conditions });
+      const innerArgs = call.args.flatMap(deepCalls).map(item => item.args.map(placeCalls));
+      const inner = innerArgs.map(items => `${shortName}(${items.join(", ")})`);
+      calls.push({ args: call.args, placed: call.args.map(placeCalls), inner, innerArgs, conditions });
     }
   };
   collect(tree, []);
@@ -2091,6 +2099,21 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
     ? `lexMeasure(${partAt(lexicographic[0], values)}, ${partAt(lexicographic[1], values)})`
     : measuredSubstitute(measure, at(values.map(item => `(${item})`)));
   const point = nest(parameters);
+  const resultName = fresh("result");
+  const ensuresBase = (() => {
+    if (!ensuresMatch) return undefined;
+    let text = ensuresMatch[1]!;
+    for (const call of [...callsIn(text)].reverse()) {
+      if (call.args.join(",") !== parameters.join(",")) {
+        throw new SurfaceError(ensuresLine!.number, `ensures speaks of the result ${shortName}(${parameters.join(", ")}); it has ${text.slice(call.start, call.end)}`);
+      }
+      text = `${text.slice(0, call.start)}${resultName}${text.slice(call.end)}`;
+    }
+    return text;
+  })();
+  const ensuresWith = (values: readonly string[], value: string): string => measuredSubstitute(ensuresBase!,
+    new Map([...parameters.map((item, index) => [item, `(${values[index]})`] as const), [resultName, `(${value})`]]));
+  const placedValue = (values: readonly string[]): string => placeCalls(`${shortName}(${values.join(", ")})`);
   // Membership of a tuple of naturals in the domain.
   const member = (values: readonly string[]): string =>
     values.length === 1 ? `nat.omega.forward with *` : `product.pair with *`;
@@ -2198,7 +2221,8 @@ proof
     bullets ? bullets[index]! : shared ?? [{ ...clause, text: "omega", indent: 2 }]);
   calls.forEach((call, index) => {
     const requires = [...call.conditions.map((condition, offset) => `  requires h${offset + 1} : ${condition}`),
-      ...call.inner.map((value, offset) => `  requires typed${offset + 1} : ${result}(${value})`)];
+      ...call.inner.map((value, offset) => `  requires typed${offset + 1} : ${result}(${value})`),
+      ...(ensuresBase ? call.innerArgs.map((items, offset) => `  requires ensured${offset + 1} : ${ensuresWith(items, placedValue(items))}`) : [])];
     const shows = lexicographic
       ? (() => {
         const [first, second] = lexicographic.map(part => [partAt(part, call.placed), partAt(part, parameters)] as const);
@@ -2237,11 +2261,20 @@ proof
         script.push(`${indent}have earlier${k} := below with ${target}, next${k}, before${k}`);
         script.push(`${indent}simp [${name}.typed] at earlier${k}`);
         script.push(`${indent}rw same${k} at earlier${k}`);
-        script.push(`${indent}have typed${k} := earlier${k}.right`);
+        if (ensuresBase) {
+          script.push(`${indent}have typed${k} := earlier${k}.right.left`);
+          script.push(`${indent}have ensured${k} := earlier${k}.right.right`);
+        } else script.push(`${indent}have typed${k} := earlier${k}.right`);
+      } else if (ensuresBase) {
+        script.push(`${indent}have ensured${k} := ${name}.ensures at ${placedArgs.map(item => `(${item})`).join(", ")}`);
       }
     });
-    if (typed) script.push(`${indent}typecheck`);
-    else if (!found.length) script.push(`${indent}rfl`);
+    if (typed && ensuresBase) {
+      script.push(`${indent}constructor`);
+      script.push(`${indent}. typecheck`);
+      script.push(`${indent}. ${ensuresTactic}`);
+    } else if (typed) script.push(`${indent}typecheck`);
+    else script.push(`${indent}${found.length ? "try rfl" : "rfl"}`);
   };
   const treeScript = (node: MeasuredTree, indent: string, typed: boolean, names: readonly string[], rename: ReadonlyMap<string, string>): void => {
     if (node.kind === "leaf") { leafScript(node.text, indent, typed, names, rename); return; }
@@ -2288,8 +2321,16 @@ proof
     script.push(`  have same : ${name}.measured(${point}) = ${name}(${parameters.join(", ")}) by unfold ${name}; rfl`);
     script.push(`  rw same at typed`);
     script.push(`  exact typed.right`);
-    emit(`def ${name}.typed : Set := { ${input} ∈ ${domain} | ${result}(${name}.measured(${input})) }`);
-    emit(`instance ${name}.${result === "Nat" ? "natural" : "typed_value"} ${binderText}\n  shows ${result}(${name}(${parameters.join(", ")}))\nproof\n${script.join("\n")}`);
+    const typeName = `${name}.${result === "Nat" ? "natural" : "typed_value"}`;
+    const measuredValue = placement ? `(${name}.measured(${input}):${placement})` : `${name}.measured(${input})`;
+    emit(`def ${name}.typed : Set := { ${input} ∈ ${domain} | ${result}(${name}.measured(${input}))${ensuresBase ? ` ∧ ${ensuresWith(inputPieces, measuredValue)}` : ""} }`);
+    if (ensuresBase) {
+      emit(`theorem ${name}.invariant ${binderText}\n  shows ${result}(${name}(${parameters.join(", ")})) ∧ ${ensuresWith(parameters, placedValue(parameters))}\nproof\n${script.join("\n")}`);
+      emit(`instance ${typeName} ${binderText}\n  shows ${result}(${name}(${parameters.join(", ")}))\nproof\n  have both := ${name}.invariant at ${parameters.join(", ")}\n  exact both.left`);
+      emit(`theorem ${name}.ensures ${binderText}\n  shows ${ensuresWith(parameters, placedValue(parameters))}\nproof\n  have both := ${name}.invariant at ${parameters.join(", ")}\n  exact both.right`);
+    } else {
+      emit(`instance ${typeName} ${binderText}\n  shows ${result}(${name}(${parameters.join(", ")}))\nproof\n${script.join("\n")}`);
+    }
   }
 
   // The equation as written, from the step of the recursion.
@@ -14886,6 +14927,12 @@ function naturalTransport(
             const numeral = instance(laws.numeral!, operand);
             if (numeral) facts.push({ formula: kernel.checkProof(numeral, [...assumptions()]), proof: numeral });
             continue;
+          }
+          // A compound operand, n + 11, has its cast pushed through as
+          // elsewhere: ↑(n + 11) = ↑n + 11 relates it to the other atoms.
+          const pushed = push(operand, new Map(atoms));
+          if (pushed && !termEquals(pushed.term, app(cast!, operand))) {
+            try { facts.push({ formula: kernel.checkProof(pushed.equation, [...assumptions()]), proof: pushed.equation }); } catch { /* left as an atom */ }
           }
           if (atoms.has(termCanonical(operand))) continue;
           const operandNonneg = instance(laws.nonneg!, operand);
