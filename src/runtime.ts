@@ -205,11 +205,19 @@ function invoke(
     if (state.allowedDefinitions !== undefined && !state.allowedDefinitions.has(rule.theorem)) continue;
     const bindings = new Map<string, NativeValue>();
     if (!rule.left.args.every((pattern, index) => matchRule(pattern, args[index]!, bindings))) continue;
+    const normalize = (item: Term): Term => nativeValueToTerm(evaluate(kernel, item, new Map(), state, override));
     if (!rule.guards.every(guard => guard.tag === "pred" && kernel.decideComputationGuard(guard.pred,
-      guard.args.map(item => nativeValueToTerm(evaluate(kernel, item, bindings, state, override)))))) continue;
+      guard.args.map(item => nativeValueToTerm(evaluate(kernel, item, bindings, state, override))), normalize))) continue;
     state.reductions += 1;
     state.usedDefinitions.add(rule.theorem);
     const value = evaluate(kernel, rule.right, bindings, state, override);
+    state.memo.set(memoKey, value);
+    return value;
+  }
+  // A function with rules computes by them alone: when none applies, the
+  // application is a value, as integerClass(5, 0) is.
+  if (kernel.computationRules.has(fn)) {
+    const value: NativeApplication = { tag: "app", fn, args };
     state.memo.set(memoKey, value);
     return value;
   }

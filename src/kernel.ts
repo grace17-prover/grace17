@@ -216,6 +216,18 @@ export interface ComputationRule {
   readonly right: Term;
 }
 
+/**
+ * A proved typing ∀ x̄, G₁ → … → Gₘ → P(p̄) used to decide a guard P(v̄) on
+ * values: Integer(integerClass(a, b)) for naturals a and b.
+ */
+export interface TypingRule {
+  readonly theorem: string;
+  readonly variables: readonly string[];
+  readonly guards: readonly Formula[];
+  readonly predicate: string;
+  readonly patterns: readonly Term[];
+}
+
 export interface RecursiveFunctionRecord {
   readonly name: string;
   readonly parameters: readonly string[];
@@ -245,8 +257,10 @@ export class Kernel {
   readonly functionBodies = new Map<string, { readonly parameters: readonly string[]; readonly body: Term }>();
   /** Computation rules by function, in registration order. */
   readonly computationRules = new Map<string, ComputationRule[]>();
-  /** The theorems registered as computation rules. */
+  /** The theorems registered as computation rules or typing rules. */
   readonly computationTheorems = new Set<string>();
+  /** Typing rules by predicate, in registration order. */
+  readonly typingRules = new Map<string, TypingRule[]>();
   readonly capabilities: FoundationCapabilities;
   /** Successful closed checks survive incremental rechecks in this monotone environment. */
   private readonly closedProofCache = new WeakMap<object, Formula>();
@@ -1916,6 +1930,10 @@ export class Kernel {
         computationRules: [...this.computationRules].map(([name, rules]) =>
           [name, rules.map(rule => rule.theorem)] as [string, string[]]).sort(byName),
       } : {}),
+      ...(this.typingRules.size ? {
+        typingRules: [...this.typingRules].map(([name, rules]) =>
+          [name, rules.map(rule => rule.theorem)] as [string, string[]]).sort(byName),
+      } : {}),
     };
   }
 
@@ -1937,33 +1955,43 @@ export class Kernel {
     while (body.tag === "forall") { variables.push(body.variable); body = body.body; }
     const guards: Formula[] = [];
     while (body.tag === "imp") { guards.push(body.left); body = body.right; }
+    if (new Set(variables).size !== variables.length) throw new KernelError(`Computation rule ${theorem} rebinds a variable`);
+    const checkGuards = (): void => {
+      for (const guard of guards) {
+        const atVariable = guard.tag === "pred" && guard.args.length > 0 && guard.args.at(-1)!.tag === "var";
+        if (!atVariable) throw new KernelError(`Computation rule ${theorem} has a guard that is not a predicate at a variable`);
+      }
+    };
+    const bindsAll = (patterns: readonly Term[]): boolean => {
+      const bound = new Set<string>();
+      const visit = (term: Term): void => {
+        if (term.tag === "var") { bound.add(term.name); return; }
+        if (term.tag === "app") term.args.forEach(visit);
+      };
+      patterns.forEach(visit);
+      return variables.every(name => bound.has(name));
+    };
+    // A typing rule: its conclusion is a predicate at patterns.
+    if (body.tag === "pred" && body.args.length > 0) {
+      if (!bindsAll(body.args)) throw new KernelError(`Typing rule ${theorem} must bind every variable in its conclusion`);
+      checkGuards();
+      const typing: TypingRule = { theorem, variables, guards, predicate: body.pred, patterns: body.args };
+      deepFreeze(typing);
+      this.typingRules.set(body.pred, [...(this.typingRules.get(body.pred) ?? []), typing]);
+      this.computationTheorems.add(theorem);
+      this.cachedDigest = undefined;
+      this.recordAdmission("registerComputationRule", { theorem });
+      return;
+    }
     if (body.tag !== "eq" || body.left.tag !== "app") {
-      throw new KernelError(`Computation rule ${theorem} must conclude f(patterns) = term`);
+      throw new KernelError(`Computation rule ${theorem} must conclude f(patterns) = term or a predicate`);
     }
     const left = body.left;
     if (left.fn === "zero" || left.fn === "succ" || this.isDatatypeConstructor(left.fn) || !this.functions.has(left.fn)) {
       throw new KernelError(`Computation rule ${theorem} must rewrite a declared function that is not a constructor`);
     }
-    if (new Set(variables).size !== variables.length) throw new KernelError(`Computation rule ${theorem} rebinds a variable`);
-    const bound = new Set<string>();
-    const visit = (term: Term): void => {
-      if (term.tag === "var") { bound.add(term.name); return; }
-      if (term.tag === "app") term.args.forEach(visit);
-    };
-    left.args.forEach(visit);
-    if (variables.some(name => !bound.has(name))) {
-      throw new KernelError(`Computation rule ${theorem} must bind every variable in its left side`);
-    }
-    for (const guard of guards) {
-      const atVariable = guard.tag === "pred" && guard.args.length > 0 && guard.args.at(-1)!.tag === "var";
-      const natural = atVariable && guard.pred === "Nat" && guard.args.length === 1;
-      const member = atVariable && guard.pred === "in" && guard.args.length === 2 && guard.args[0]!.tag === "var";
-      const datatype = atVariable && [...this.datatypes.values()].some(item =>
-        item.predicate === guard.pred && (item.parameters?.length ?? 0) + 1 === guard.args.length);
-      if (!natural && !member && !datatype) {
-        throw new KernelError(`Computation rule ${theorem} has a guard that is not Nat(x), x ∈ S, or a datatype predicate at x`);
-      }
-    }
+    if (!bindsAll(left.args)) throw new KernelError(`Computation rule ${theorem} must bind every variable in its left side`);
+    checkGuards();
     const rule: ComputationRule = { theorem, variables, guards, left, right: body.right };
     deepFreeze(rule);
     this.computationRules.set(left.fn, [...(this.computationRules.get(left.fn) ?? []), rule]);
@@ -1996,11 +2024,23 @@ export class Kernel {
    * built by its constructors, each field typed by a parameter a member of
    * it and each recursive field again of the datatype. Anything else fails.
    */
-  decideComputationGuard(predicate: string, args: readonly Term[]): boolean {
+  decideComputationGuard(predicate: string, args: readonly Term[], normalize: (term: Term) => Term, depth = 0): boolean {
+    if (depth > 10_000) return false;
+    // A registered typing rule whose patterns match and whose own guards hold.
+    const typed = (target: string, values: readonly Term[]): boolean =>
+      (this.typingRules.get(target) ?? []).some(rule => {
+        if (rule.patterns.length !== values.length) return false;
+        const bindings = new Map<string, Term>();
+        if (!rule.patterns.every((pattern, index) => this.matchComputationPattern(pattern, values[index]!, bindings))) return false;
+        return rule.guards.every(guard => guard.tag === "pred" && this.decideComputationGuard(guard.pred,
+          guard.args.map(item => normalize(this.substituteMany(item, bindings))), normalize, depth + 1));
+      });
     const member = (element: Term, set: Term): boolean =>
-      set.tag === "app" && set.fn === "omega" && set.args.length === 0 && naturalValue(element) !== undefined;
-    if (predicate === "Nat" && args.length === 1) return naturalValue(args[0]!) !== undefined;
+      (set.tag === "app" && set.fn === "omega" && set.args.length === 0 && naturalValue(element) !== undefined) ||
+      typed("in", [element, set]);
+    if (predicate === "Nat" && args.length === 1) return naturalValue(args[0]!) !== undefined || typed(predicate, args);
     if (predicate === "in" && args.length === 2) return member(args[0]!, args[1]!);
+    if (typed(predicate, args)) return true;
     const datatype = [...this.datatypes.values()].find(item =>
       item.predicate === predicate && (item.parameters?.length ?? 0) + 1 === args.length);
     if (!datatype) return false;
@@ -2292,14 +2332,18 @@ export class Kernel {
       if (state.allowedDefinitions !== undefined && !state.allowedDefinitions.has(rule.theorem)) continue;
       const bindings = new Map<string, Term>();
       if (!rule.left.args.every((pattern, index) => this.matchComputationPattern(pattern, args[index]!, bindings))) continue;
+      const normalize = (item: Term): Term => this.evaluateFastInternal(item, state);
       if (!rule.guards.every(guard => guard.tag === "pred" && this.decideComputationGuard(guard.pred,
-        guard.args.map(item => this.evaluateFastInternal(this.substituteMany(item, bindings), state))))) continue;
+        guard.args.map(item => normalize(this.substituteMany(item, bindings))), normalize))) continue;
       state.reductions += 1;
       state.usedDefinitions?.add(rule.theorem);
       const value = this.evaluateFastInternal(this.substituteMany(rule.right, bindings), state);
       state.memo.set(term, value);
       return value;
     }
+    // A function with rules computes by them alone: when none applies, the
+    // application is a value, as integerClass(5, 0) is.
+    if (this.computationRules.has(term.fn)) { state.memo.set(term, normalized); return normalized; }
     const recursive = permitted ? this.recursiveFunctions.get(term.fn) : undefined;
     if (recursive) {
       for (const equation of recursive.equations) {

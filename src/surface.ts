@@ -88,6 +88,8 @@ export interface SurfaceEvaluation {
   readonly value: string;
   readonly stats: EvaluationStats;
   readonly kind: "term" | "proposition";
+  /** The computed value as the kernel holds it, when it is shown otherwise: integerClass(0, 63) for -63. */
+  readonly elaborated?: string;
 }
 
 export interface SurfaceModuleRecord {
@@ -2709,11 +2711,9 @@ proof
   } else {
     emit(`register equation ${name}.equation${typedResult ? ` : ${result}` : ""}`);
   }
-  // The kernel computes the function by its equation when each parameter's
-  // typing is decided on values: a natural, a set, or data of a datatype.
-  const computable = groups.binders.every(binder => binder.type === "Nat" || binder.type === "Set" ||
-    /^List\(/u.test(binder.type) || kernelDatatypeOf(kernel, scope, binder.type) !== undefined);
-  if (computable) emit(`register computation ${name}.equation`);
+  // The kernel computes the function by its equation wherever the values
+  // meet its typings: naturals, data, integers by their typing rule.
+  emit(`register computation ${name}.equation`);
 
   // Generated lines follow the definition in numbering, which only their
   // order uses; the incremental cache keys them on the definition's source.
@@ -5579,7 +5579,11 @@ function elaborateEvaluation(kernel: Kernel, block: readonly SourceLine[], scope
     }
     const term = parseTerm(expression, kernel, new Set(), line.number, scope);
     const evaluated = evaluateNative(kernel, term);
-    return { line: line.number, expression, value: formatTerm(nativeValueToTerm(evaluated.value)), stats: evaluated.stats, kind: "term" };
+    // The value as read, -63, and as the kernel holds it, integerClass(0, 63).
+    const computed = nativeValueToTerm(evaluated.value);
+    const value = formatTerm(integerValues(computed));
+    const elaborated = formatTerm(computed);
+    return { line: line.number, expression, value, ...(elaborated !== value ? { elaborated } : {}), stats: evaluated.stats, kind: "term" };
   } catch (error) {
     if (error instanceof SurfaceError) throw error;
     throw new SurfaceError(line.number, error instanceof Error ? error.message : String(error));
@@ -22183,6 +22187,21 @@ function requiredTypedNumeral(
 }
 
 const QUOTIENT_NAT = "Grace.Cumulus.Nat.Division.quotientNat";
+const INTEGER_CLASS = "Grace.Cumulus.Int.Core.integerClass";
+
+/**
+ * A computed value with each canonical integer, integerClass(n, 0) or
+ * integerClass(0, n), shown as the integer n or -n.
+ */
+function integerValues(term: Term): Term {
+  if (term.tag !== "app") return term;
+  if (term.fn === INTEGER_CLASS && term.args.length === 2) {
+    const [positive, negative] = term.args.map(naturalValue);
+    if (positive !== undefined && negative === 0n) return v(positive.toString());
+    if (negative !== undefined && positive === 0n) return v(`-${negative}`);
+  }
+  return app(term.fn, ...term.args.map(integerValues));
+}
 
 /** The kernel datatype a binder type such as Tree(A) or Shape names, if any. */
 function kernelDatatypeOf(kernel: Kernel, scope: SurfaceScope, type: string): DatatypeRecord | undefined {

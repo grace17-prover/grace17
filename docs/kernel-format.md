@@ -120,6 +120,8 @@ The `kernel` object has these fields:
 | `datatypes` | sorted `[name, datatype-record]` pairs; a record contains its predicate, Set parameters, constructors, recursive and parameter-field indices, and `setTheoreticEncoding` flag |
 | `recursiveFunctions` | sorted `[name, recursive-record]` pairs |
 | `functionBodies` | sorted `[name, {parameters, body}]` pairs |
+| `computationRules` | sorted `[function-name, [theorem-name...]]` pairs, the theorems in registration order; the field is present only when some rule is registered |
+| `typingRules` | sorted `[predicate-name, [theorem-name...]]` pairs, likewise; present only when some typing rule is registered |
 
 Formula AST tags are `bottom`, `eq`, `pred`, `imp`, `forall`, `and`, `or`,
 `iff`, and `exists`. Term AST tags are `var`, `app`, and `nat`. Pattern tags
@@ -351,17 +353,63 @@ Value = Natural(arbitrary-precision nonnegative integer)
       | Application(function-name, Value...)
 ```
 
-Normalize arguments before their application. Interpret `zero()` as natural
-0 and `succ(n)` as `n+1` when `n` is natural. Unfold an explicit or recursive
-definition only when its name occurs in the instruction's allow-list.
-Otherwise retain an `Application` value.
+Interpret `zero()` as natural 0 and `succ(n)` as `n+1` when `n` is natural.
+Unfold an explicit or recursive definition only when its name occurs in the
+instruction's allow-list. Otherwise retain an `Application` value.
 
-For an explicit definition, bind parameters to normalized arguments and
-evaluate its body. For a recursive definition, match its admitted constructor
-patterns. `zero` matches 0; `succ(p)` matches a positive natural and binds
-against one less; other constructors match `Application` values.
+An application `f(a₁, …, aₙ)` normalizes in this order:
 
-Record every definition unfolded. After normalizing both sides:
+1. **Selector.** If `f` is a permitted recursive definition whose decreasing
+   parameter is the first, with at least two parameters, every equation's
+   patterns after the first are binders, and every equation's body is one of
+   those binders (as `boolChoice(test, yes, no)` and `chooseNat`), normalize
+   `a₁` only. If an equation's first pattern matches it, record `f` and
+   normalize only the argument at the position of the binder that equation's
+   body names; that is the value. If none matches, the value is
+   `Application(f, v₁, a₂, …, aₙ)` with `v₁` the normalized first argument and
+   the other arguments as written (closed terms, not normalized), so a test
+   that is not a constructor never evaluates both branches.
+2. Otherwise normalize every argument, left to right.
+3. **Computation rules.** If the environment registers computation rules for
+   `f`, try them in registration order. A rule is skipped unless its theorem
+   name is in the allow-list. It applies when its left-side patterns match the
+   normalized arguments and every guard holds (below). The first that applies
+   is recorded by its theorem name, and the value is its right side,
+   normalized, under the pattern bindings. If `f` has rules and none applies,
+   the value is `Application(f, v₁, …, vₙ)`; `f`'s own definition is not
+   unfolded.
+4. For an explicit definition, bind parameters to the normalized arguments and
+   evaluate its body. For a recursive definition, match its admitted
+   constructor patterns. `zero` matches 0; `succ(p)` matches a positive natural
+   and binds against one less; other constructors match `Application` values.
+
+**Rule patterns.** A variable binds the value; a variable bound twice must meet
+structurally equal values. A natural literal matches that natural. `zero()`
+matches 0, and `succ(p)` matches a positive natural with `p` against one less.
+Any other application `g(p₁, …, pₖ)` matches an `Application` value with head
+`g` and `k` arguments matching `pᵢ`.
+
+**Guards.** A guard is a predicate `P(t₁, …, tₖ)` whose last argument is a
+variable. Substitute the bindings and normalize each argument (recording what
+is unfolded). The guard holds when:
+
+- `P` is `Nat` and the value is a natural;
+- `P` is `in`, the set is `Application(omega)`, and the element is a natural;
+- `P` is the predicate of a datatype with `k − 1` parameters and the last value
+  is an `Application` of one of its constructors with the constructor's arity,
+  each recursive field again satisfying the datatype predicate with the same
+  parameters, and each field typed by parameter `j` a member of parameter `j`
+  in the sense of the previous item or of a typing rule for `in`;
+- or a **typing rule** for `P` applies: a registered theorem
+  `∀ x̄, G₁ → … → Gₘ → P(q₁, …, qₖ)`, tried in registration order, whose
+  patterns `qᵢ` match the values and whose own guards hold, decided the same
+  way. Typing rules are not recorded in the allow-list.
+
+A guard that does not hold makes the rule not apply. Guard decision is
+bounded by a depth of 10,000 nested typing rules.
+
+Record every definition unfolded, and every computation rule applied by its
+theorem name; the allow-list names both. After normalizing both sides:
 
 1. their values must be structurally equal;
 2. the sorted set of definitions used must equal the supplied list.

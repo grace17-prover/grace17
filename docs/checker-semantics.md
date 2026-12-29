@@ -243,8 +243,10 @@ Here `x` and `y` are distinct symbols absent from `Γ`, `y` is not free in
 
 Rule 28 derives `s = t` for closed terms `s` and `t` whose normal forms, under
 the evaluation relation of section 4 restricted to unfolding exactly the
-definitions `f₁ … fₙ`, are identical, and where the set of definitions
-actually unfolded equals `{f₁ … fₙ}`. The names are distinct and sorted.
+definitions and computation rules `f₁ … fₙ`, are identical, and where the set
+of definitions unfolded and rules applied equals `{f₁ … fₙ}`. A computation
+rule is a theorem of `E`, so each step it takes is an instance of a proved
+equation whose guards were checked on the values. The names are distinct and sorted.
 Rule 29 derives an equation between two rational class constructors from
 the proved quotient criterion of the environment and an exact cross-product
 computation; its precise conditions are in the kernel format.
@@ -258,10 +260,20 @@ value domain
 v ::= n (an arbitrary-precision natural)  |  f(v₁, …, vₙ)
 ```
 
-Arguments normalize before the application. `zero()` is `0` and `succ(v)` is
-`v + 1` when `v` is a natural. An application `f(v₁ … vₙ)` unfolds only when
-`f` is in the instruction's allow-list and `f` has an explicit or recursive
-definition in `E`:
+`zero()` is `0` and `succ(v)` is `v + 1` when `v` is a natural. A
+**selector** (a recursive definition on its first argument whose equations
+each return one of its other parameters, as `boolChoice` does) normalizes its
+first argument and then only the argument the matching equation returns; if
+no equation matches, the application is a value with its other arguments as
+written. Every other application normalizes its arguments first. If `E`
+registers computation rules for `f`, the first rule in the allow-list whose
+patterns match and whose guards hold rewrites the application, and is
+recorded by its theorem name; a function with rules is otherwise a value.
+Guards are decided on values: naturals, membership in `ω`, datatype
+predicates by the constructor tree, and registered typing rules. The kernel
+format states every condition. Otherwise an application `f(v₁ … vₙ)` unfolds
+only when `f` is in the instruction's allow-list and `f` has an explicit or
+recursive definition in `E`:
 
 - an explicit definition binds its parameters to the normalized arguments and
   normalizes its body;
@@ -411,6 +423,14 @@ defineTransfiniteFunction(…)
                             recursion the canonical successor and ordinal interfaces;
                             each installs a non-executing function with its
                             history-membership and defining-equation properties
+
+registerComputationRule(T)  thm(T) = ∀ x̄, G₁ → … → Gₘ → C with x̄ distinct and
+                            every guard a predicate at a variable; C is f(p̄) = B
+                            with f declared and not zero, succ, or a constructor,
+                            or a predicate P(q̄); the patterns mention all of x̄;
+                            T not already registered
+                            E′: T appended to the computation rules of f, or the
+                                typing rules of P, used by ground computation (section 4)
 
 addTheorem(name, A, π)      A closed; π proves ∅ ⊢ A in E
                             E′: thm(name) = A
