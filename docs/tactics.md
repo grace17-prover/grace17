@@ -42,7 +42,7 @@ ends with the natural-deduction rule schema its proof term reduces to, with
 | [Logic and witnesses](#logic-and-witnesses) | [`constructor  /  split`](#constructor-split), [`split  /  split_ifs`](#split-splitifs), [`refine ⟨a, ha, b, hb, _⟩`](#refine-a-ha-b-hb), [`left  /  right`](#left-right), [`witness t  /  use t`](#witness-t-use-t), [`rcases h with ⟨h₁, h₂, h₃⟩`](#rcases-h-with-h1-h2-h3), [`obtain ⟨x, hx, rfl⟩ := fact`](#obtain-x-hx-rfl-fact), [`cases h with hp \| hq`](#cases-h-with-hp-hq), [`rcases h with hp \| hq \| hr`](#rcases-h-with-hp-hq-hr), [`obtain ⟨x, hx, y, hy⟩ := fact`](#obtain-x-hx-y-hy-fact), [`exfalso`](#exfalso), [`by_contra h`](#bycontra-h), [`by_cases h : P`](#bycases-h-p), [`contradiction`](#contradiction), [`tauto`](#tauto) |
 | [Changing the view](#changing-the-view) | [`symm  /  symm at h`](#symm-symm-at-h), [`rw h  /  rewrite h  /  rw ← h`](#rw-h-rewrite-h-rw-h), [`rw [h₁, h₂] / rwa h`](#rw-h1-h2-rwa-h), [`rw under h at fact`](#rw-under-h-at-fact), [`simp [rules]`](#simp-rules), [`simpa [rules] using fact`](#simpa-rules-using-fact), [`unfold name`](#unfold-name), [`change P`](#change-p), [`ext x`](#ext-x), [`clear h`](#clear-h), [`rename h => betterName`](#rename-h-bettername), [`revert h`](#revert-h), [`set x := t with h`](#set-x-t-with-h) |
 | [Search and automation](#search-and-automation) | [`exact?`](#exact), [`apply?`](#apply), [`rw?`](#rw), [`settle with rules`](#settle-with-rules), [`typecheck`](#typecheck), [`synthesize`](#synthesize), [`cc  /  congruence  /  cc [facts]`](#cc-congruence-cc-facts), [`decide`](#decide), [`compute`](#compute) |
-| [Arithmetic](#arithmetic) | [`ring`](#ring), [`ring [h₁, h₂]`](#ring-h1-h2), [`ring (monomials := N)`](#ring-monomials-n), [`ring_nf`](#ringnf), [`linear_combination 2 * h1 - h2`](#linearcombination-2-h1---h2), [`arith`](#arith), [`linarith`](#linarith), [`omega`](#omega) |
+| [Arithmetic](#arithmetic) | [`ring`](#ring), [`ring [h₁, h₂]`](#ring-h1-h2), [`ring (monomials := N)`](#ring-monomials-n), [`ring_nf`](#ringnf), [`linear_combination 2 * h1 - h2`](#linearcombination-2-h1---h2), [`arith`](#arith), [`linarith`](#linarith), [`positivity`](#positivity), [`omega`](#omega) |
 | [Shaping a development](#shaping-a-development) | [`sorry`](#sorry), [`. tactic`](#tactic), [`t <;> u`](#t-u), [`all_goals t`](#allgoals-t), [`try t`](#try-t), [`tactic1; . tactic2`](#tactic1-tactic2), [`tactic solve(rule) := simp [$rule]`](#tactic-solverule-simp-rule) |
 | [Induction](#induction) | [`induction n [generalizing s ...] [with]`](#induction-n-generalizing-s-with), [`induction finite with G a`](#induction-finite-with-g-a), [`induction x using membership`](#induction-x-using-membership), [`induction x over A ordered by r certified by founded`](#induction-x-over-a-ordered-by-r-certified-by-founded) |
 
@@ -1379,6 +1379,24 @@ linear facts in Γ    linear certificate for P
 ─────────────────────────────────────────────  linarith
 Γ ⊢ P
 the certificate is built from the carrier's order lemmas
+```
+
+### `positivity`
+
+**Prove 0 < e, 0 ≤ e, or e ≠ 0 for a real e from the shape of e.** A sum is positive when one side is and the other is nonnegative, a product or quotient of positives is positive, a square, an absolute value, an even power, and a square root of a nonnegative are nonnegative, exp is positive, and a variable or a numeral takes its sign from a fact in context or from linarith. It needs Grace.Cumulus.Real.Positivity.
+
+```g17
+-- hx : 0 < x
+positivity   -- proves x * realExp(x) + 2 ≠ 0
+```
+
+Rule schema:
+
+```text
+sign facts in Γ
+───────────────  positivity
+Γ ⊢ 0 < e
+the sign laws of Grace.Cumulus.Real.Positivity, along the shape of e
 ```
 
 ### `omega`
