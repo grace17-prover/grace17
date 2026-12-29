@@ -3169,6 +3169,34 @@ function elaborateDatatype(
   }
   scope.resolution?.register(name, scope.moduleName);
   for (const constructor of constructors) scope.resolution?.register(constructor.name, scope.moduleName);
+  // Each field of each constructor has a projection, `List.cons.tail`,
+  // defined by structural recursion: the field of a value that constructor
+  // built, and ∅ of a value another constructor built. Matching on a
+  // constructor reads its fields through them.
+  if (kernel.functions.get("empty") === 0) {
+    for (const constructor of constructors) {
+      constructor.fields.forEach((field, fieldIndex) => {
+        const projection = `${constructor.name}.${field.name}`;
+        if (kernel.functions.has(projection) || kernel.definitions.has(projection)) return;
+        try {
+          kernel.defineStructuralFunction({
+            name: projection, parameters: ["self"], datatype: name, decreasingParameter: 0,
+            equations: constructors.map(other => {
+              const binds = other.fields.map((_, index) => `field${index}`);
+              return {
+                patterns: [ctor(other.name, ...binds.map(bind))],
+                body: other === constructor ? v(binds[fieldIndex]!) : app("empty"),
+              };
+            }),
+          });
+        } catch (error) {
+          throw new SurfaceError(header.number, error instanceof Error ? error.message : String(error));
+        }
+        scope.resolution?.register(projection, scope.moduleName);
+        environment.signatures.set(projection, { kind: "function", parameters: [{ name: "self", type: "Set" }] });
+      });
+    }
+  }
   environment.datatypes.set(predicate, { name, predicate, parameters, constructors });
   environment.namespaces.add(predicate);
   return name;
@@ -14261,6 +14289,11 @@ function decideTruthValues(
   const valueOf = (atom: Formula): UnfoldTransport | undefined => {
     if (atom.tag !== "pred" && atom.tag !== "eq") return undefined;
     if (atom.tag === "eq" && termEquals(atom.left, atom.right)) return madeTrue(() => refl(atom.left));
+    // Two different constructors are never equal: cons(x, xs) = nil is ⊥.
+    if (atom.tag === "eq") {
+      const clash = constructorClash(kernel, atom, assume(atom));
+      if (clash) return madeFalse(atom, () => impIntro(atom, clash));
+    }
     for (const fact of atoms) {
       let instance: Proof;
       if (fact.variables.length === 0) {
@@ -22156,15 +22189,14 @@ function selfMatchingEquation(kernel: Kernel, scope: SurfaceScope, name: string)
 
 /**
  * A proof of ⊥ from a proof of an equation between two different
- * constructors of one datatype without parameters, Bool.false = Bool.true,
- * by the datatype's disjointness law.
+ * constructors of one datatype, Bool.false = Bool.true or x :: xs = [],
+ * by the datatype's disjointness law, which quantifies the fields alone.
  */
 function constructorClash(kernel: Kernel, formula: Formula, proof: Proof): Proof | undefined {
   if (formula.tag !== "eq" || formula.left.tag !== "app" || formula.right.tag !== "app") return undefined;
   const [left, right] = [formula.left, formula.right];
   if (left.fn === right.fn) return undefined;
   for (const record of kernel.datatypes.values()) {
-    if (record.parameters?.length) continue;
     const names = record.constructors.map(item => item.name);
     const [i, j] = [names.indexOf(left.fn), names.indexOf(right.fn)];
     if (i < 0 || j < 0) continue;

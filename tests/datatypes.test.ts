@@ -10,6 +10,7 @@ import {
   andElimLeft, app, axiom, callNative, callNativeNat, compileProofMachine, createZfgKernel, elaborateModule,
   exportTheorem, loadModuleGraph, proveRefinement, verifyProofMachine,
 } from "../src/index.ts";
+import { checkWorkbenchFiles } from "../src/workbench.ts";
 
 const root = fileURLToPath(new URL("../lib", import.meta.url));
 const data = fileURLToPath(new URL("../lib/Grace/Core/Data.g17", import.meta.url));
@@ -97,4 +98,47 @@ define loop (xs : Chain) -> Chain
   | Chain.done => Chain.done
   | Chain.next(rest) => loop(Chain.next(rest))
 `), /not on a structurally smaller value/);
+});
+
+test("every constructor field has a projection, and simp refutes an equation of different constructors", () => {
+  const result = checkWorkbenchFiles([{ name: "Shapes.g17", source: `module Shapes
+import Grace.Core.List
+
+datatype Shape(A : Set)
+  | circle(radius : A)
+  | rect(width : A, inner : self)
+
+theorem rect.width_value (w s : Set)
+  shows Shape.rect.width(Shape.rect(w, s)) = w
+proof
+  simp [Shape.rect.width]
+
+theorem circle.width_value (r : Set)
+  shows Shape.rect.width(Shape.circle(r)) = ∅
+proof
+  simp [Shape.rect.width]
+
+theorem tail_value (x : Set) (xs : List(ℕ))
+  shows List.cons.tail(x :: xs) = xs
+proof
+  simp [List.cons.tail]
+
+theorem width.member (A : Set) (p : Shape(A))
+  requires built : p = Shape.rect(Shape.rect.width(p), Shape.rect.inner(p))
+  shows Shape.rect.width(p) ∈ A
+proof
+  induction p
+  | Shape.circle(r) =>
+    intros built
+    simp at built
+  | Shape.rect(w, q) using ih =>
+    intros built
+    simp [Shape.rect.width]
+
+theorem distinct (x : Set) (xs : List(ℕ))
+  shows ¬(x :: xs = [])
+proof
+  simp
+` }]);
+  assert.equal(result.ok, true, JSON.stringify(result).slice(0, 2000));
 });
