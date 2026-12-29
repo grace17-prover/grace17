@@ -1830,9 +1830,9 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
  * theorem; this declaration feeds its checked proof to the kernel's
  * conservative Replacement-backed recursion schema.
  */
-/** The line of a definition's termination argument: `termination measure μ …` or `measure μ`. */
+/** The line of a definition's termination argument, `measure μ by tactic` or `measure μ`. */
 function measuredClauseIndex(block: readonly SourceLine[]): number {
-  return block.findIndex((item, index) => index > 0 && /^(?:termination\s+measure\s|measure\s)/u.test(item.text));
+  return block.findIndex((item, index) => index > 0 && /^measure\s/u.test(item.text));
 }
 
 /** The carriers of the parameter types a definition by a measure takes. */
@@ -1940,8 +1940,8 @@ function measuredSubstitute(text: string, values: ReadonlyMap<string, string>): 
 }
 
 /**
- * A definition whose recursion ends with `termination measure μ [by tactic]`
- * or `measure μ`, either with a `proof` of one bullet per recursive call, as the
+ * A definition whose recursion ends with `measure μ by tactic`, or with
+ * `measure μ` and a `proof` of one bullet per recursive call, as the
  * declarations that construct it: the measure as a graph on the tuple of
  * parameters, the order of smaller measure (well-founded, by
  * measureOrder.wellFounded), the function by well-founded recursion along
@@ -1957,7 +1957,7 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   const definition = joinDeclarationLines(block.slice(0, clauseAt));
   const assign = findTopLevel(definition, ":=");
   const head = /^def\s+(\S+)\s*(.*)$/u.exec(assign < 0 ? "" : definition.slice(0, assign).trim());
-  if (!head) throw new SurfaceError(header.number, "a definition by a measure is written `def f (a b : Nat) : Nat := body`, then `termination measure μ by tactic`");
+  if (!head) throw new SurfaceError(header.number, "a definition by a measure is written `def f (a b : Nat) : Nat := body`, then `measure μ by tactic`");
   const name = head[1]!;
   const groups = parseBinderGroups(head[2]!, header.number);
   const result = /^:\s*(\S+)$/u.exec(groups.rest.trim())?.[1];
@@ -1979,9 +1979,9 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   let shared: SourceLine[] | undefined;
   let bullets: SourceLine[][] | undefined;
   const after = block.slice(clauseAt + 1).filter(item => item.text);
-  const sentence = /^termination\s+measure\s+(.+?)(?:\s+by\s+(.+))?$/u.exec(clause.text);
-  measure = sentence ? sentence[1]! : /^measure\s+(.+)$/u.exec(clause.text)![1]!;
-  if (sentence?.[2]) {
+  const sentence = /^measure\s+(.+?)(?:\s+by\s+(.+))?$/u.exec(clause.text)!;
+  measure = sentence[1]!;
+  if (sentence[2]) {
     shared = [{ ...clause, text: sentence[2], indent: 2 }, ...after.map(item => ({ ...item, indent: item.indent + 2 }))];
   } else {
     if (after.length) {
