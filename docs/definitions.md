@@ -51,6 +51,7 @@ proper classes above honest.
 | A selected witness | `defchoose` | A proof of bounded existence; selection retains the hypotheses |
 | Finite constructor data | `datatype` | Validated set encodings and inductive-definition laws |
 | Executable structural recursion | Equation-style `def`, or legacy `define` | Checked clauses, coverage, and structural decrease |
+| Recursion on any smaller argument | `def` with `measure μ by tactic` after the body | A proved decrease of an ordinal measure at every recursive call |
 | Recursion along ordinals | `noncomputable transfinite def` | Checked zero, successor, and limit schema |
 | Recursion along membership | `noncomputable foundation def` | Foundation and a member-history graph |
 | Recursion along a certified set relation | `noncomputable well-founded def` | A checked `wellFoundedOn` certificate and predecessor history |
@@ -320,6 +321,78 @@ trusted: the set is a separation, its laws are theorems, and `split` and
 replay all of it from the axioms. A recursive call in a condition is held to
 the same rules as any other: it must be on a structurally smaller argument,
 and it may not depend on a variable the condition binds.
+
+## Recursion by a measure
+
+Structural recursion covers the definitions whose calls peel a constructor.
+Many do not: Euclid's algorithm calls itself on `a % b`, which is no
+constructor of anything. For these I give the measure that decreases, after
+the body, the way a mathematician says why a definition makes sense:
+
+```g17 fragment
+import Grace.Cumulus.Set.Ordinal.Recursion
+
+def gcd (a b : Nat) : Nat :=
+  if b = 0 then a else gcd(b, a % b)
+measure b by omega
+```
+
+`measure b` names the measure and `by omega` proves that it decreases at
+every recursive call. Each call is proved under the conditions of the
+branches above it, so the obligation here is `¬(b = 0) ⊢ a % b < b`.
+When the calls need different arguments, I write `measure μ` and then a
+`proof` with one bullet per recursive call, in the order the calls appear:
+
+```g17 fragment
+def countdown (m n : Nat) : Nat :=
+  if n = 0 then (if m = 0 then 0 else countdown(m - 1, 5)) else countdown(m, n - 1)
+measure 6 * m + n
+proof
+. omega
+. omega
+```
+
+A measure is a natural number or a pair of them. A pair `(m, n)` decreases
+lexicographically: `m` gets smaller, whatever happens to `n`, or `m` stays
+and `n` gets smaller. So the second argument may grow when the first
+shrinks, as in
+
+```g17 fragment
+def drain (m n : Nat) : Nat :=
+  if n = 0 then (if m = 0 then 0 else drain(m - 1, m * m)) else drain(m, n - 1)
+measure (m, n) by omega
+```
+
+The decrease for a pair is stated as `m' < m ∨ (m' = m ∧ n' < n)`, which
+`omega` decides. Often I need not write the measure at all: without one,
+Grace17 tries each parameter and then each pair of parameters, and takes
+the first whose decrease `omega` proves at every call. `gcd` and `drain`
+check as written without their last lines. A definition for which nothing
+decreases, such as `loop(n) := if n = 0 then 0 else loop(n + 1)`, is
+refused, and a decrease that fails is reported with the call and its
+conditions:
+
+```text
+the recursive call gcd(b, a % b), where ¬(b = 0), must have a smaller
+measure than gcd(a, b): omega could not prove b < a
+```
+
+What comes out is the function as written: the theorem `gcd.equation`
+states `gcd(a, b) = if b = 0 then a else gcd(b, a % b)`, `unfold gcd` and
+`rw gcd` open that equation once at each call, and the declared result type
+is proved, so `typecheck` knows `Nat(gcd(a, b))`. Each decrease is a
+theorem of its own, `gcd.decreasing_1`.
+
+Underneath, the definition is the well-founded recursion described below,
+over the tuple of the parameters and ordered by their measure. A measure's
+values are ordinals, a pair `(m, n)` being `ω·m + n`, and the order of
+smaller measure is well-founded because the ordinals are. That is proved
+once, as `measureOrder.wellFounded`, not for each definition. Every piece,
+from the order to the equation and the result type, is a definition or a
+theorem the kernel checks, and the independent checkers replay them from
+the axioms. Parameters are currently natural numbers, the body's `if`s
+stand at the top of it or in its branches, and a recursive call may not
+appear inside another call's arguments or in a condition.
 
 ## Noncomputable recursion
 

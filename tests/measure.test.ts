@@ -87,7 +87,7 @@ def drain (m n : Nat) : Nat :=
 theorem gcd.zero_right (a : Nat)
   shows gcd(a, 0) = a
 proof
-  unfold gcd
+  rw gcd
   simp
 `);
   assert.equal(result.ok, true, messages(result));
