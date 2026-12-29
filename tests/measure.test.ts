@@ -391,3 +391,26 @@ proof
   const values = (result as unknown as { evaluations: { value: string }[] }).evaluations.map(item => item.value);
   assert.deepEqual(values, ["[1, 1, 3, 4, 5, 8, 9]", "21"]);
 });
+
+test("merge sort over any set with a Boolean comparison le : A × A → 𝔹, the clauses leaving A and le out", () => {
+  const result = checkWorkbenchFiles([{ name: "Generic.g17", source: `module Generic
+import Grace.Cumulus.List.Halves
+import Grace.Cumulus.List.IfThenElse
+import Grace.Cumulus.Set.Booleans
+
+def merge (A : Set) (le : A × A → 𝔹) (xs ys : List(A)) : List(A)
+  | [], ys => ys
+  | x :: xt, [] => x :: xt
+  | x :: xt, y :: yt => if le((x, y)) = Bool.true then x :: merge(A, le, xt, y :: yt) else y :: merge(A, le, x :: xt, yt)
+
+def msort (A : Set) (le : A × A → 𝔹) (xs : List(A)) : List(A) :=
+  if length(xs) < 2 then xs
+  else merge(A, le, msort(A, le, listTake(length(xs) / 2, xs)), msort(A, le, listDrop(length(xs) / 2, xs)))
+
+theorem msort.typed (A : Set) (le : A × A → 𝔹) (xs : List(A))
+  shows List(A, msort(A, le, xs))
+proof
+  typecheck
+` }]);
+  assert.equal(result.ok, true, JSON.stringify(result).slice(0, 2000));
+});

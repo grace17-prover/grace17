@@ -2938,8 +2938,11 @@ emit(`theorem ${name}.boolean${column + 1}_${tested.name.split(".").at(-1)} ${fi
     emit(`register equation ${name}.equation${typedResult ? ` : ${result}` : ""}`);
   }
   // The kernel computes the function by its equation wherever the values
-  // meet its typings: naturals, data, integers by their typing rule.
-  emit(`register computation ${name}.equation`);
+  // meet its typings: naturals, data, integers by their typing rule. A
+  // typing that is not a predicate of the parameter, le : A × A → 𝔹, is not
+  // decided on values, so such a definition is for reasoning, not running.
+  const decidable = groups.binders.every(binder => !/[→∈⟶↪]/u.test(binder.type));
+  if (decidable) emit(`register computation ${name}.equation`);
 
   // Generated lines follow the definition in numbering, which only their
   // order uses; the incremental cache keys them on the definition's source.
