@@ -2709,6 +2709,11 @@ proof
   } else {
     emit(`register equation ${name}.equation${typedResult ? ` : ${result}` : ""}`);
   }
+  // The kernel computes the function by its equation when each parameter's
+  // typing is decided on values: a natural, a set, or data of a datatype.
+  const computable = groups.binders.every(binder => binder.type === "Nat" || binder.type === "Set" ||
+    /^List\(/u.test(binder.type) || kernelDatatypeOf(kernel, scope, binder.type) !== undefined);
+  if (computable) emit(`register computation ${name}.equation`);
 
   // Generated lines follow the definition in numbering, which only their
   // order uses; the incremental cache keys them on the definition's source.
@@ -4870,6 +4875,7 @@ function registerNotationGuards(kernel: Kernel, notations: readonly SurfaceNotat
 }
 
 const REGISTRATION_FORMS = "`register kinds Category object obj morphism mor`, " +
+  "`register computation gcd.equation`, " +
   "`register application Functor(F, C, D) over C object obj morphism map`, " +
   "`register facts Morphism(C, f, a, b) gives f ∈ C.mor ∧ a ∈ C.obj ∧ b ∈ C.obj`, " +
   "`register simp union2.membership`, " +
@@ -4907,6 +4913,17 @@ function elaborateRegistration(
   if (simp) { elaborateSimpRegistration(kernel, line, scope, environment, simp[1]!); return; }
   const unfold = /^register\s+unfold\s+(\S+)$/u.exec(line.text);
   if (unfold) { elaborateUnfoldRegistration(kernel, line, scope, environment, unfold[1]!); return; }
+  // `register computation f.equation`: the kernel rewrites closed calls
+  // by the proved equation when their values meet its guards, so `eval`
+  // and proofs by computation run the function.
+  const computation = /^register\s+computation\s+(\S+)$/u.exec(line.text);
+  if (computation) {
+    const theoremName = resolveExisting(surfaceSymbol(computation[1]!), scope,
+      candidate => kernel.theorems.has(candidate), line.number, "theorem for a computation rule");
+    try { kernel.registerComputationRule(theoremName); }
+    catch (error) { throw new SurfaceError(line.number, error instanceof Error ? error.message : String(error)); }
+    return;
+  }
   const recursive = /^register\s+equation\s+(\S+)(?:\s*:\s*(\S+))?$/u.exec(line.text);
   if (recursive) { elaborateEquationRegistration(kernel, line, scope, environment, recursive[1]!, recursive[2]); return; }
   const ring = /^register\s+ring\s+\(([^()]*)\)\s*(?:\[\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\]|([^\s\p{L}\p{N}_(\[]+)\s*([\p{L}_][\p{L}\p{M}\p{N}_']*))\s*:=\s*(.+)$/u.exec(line.text);
@@ -22166,6 +22183,14 @@ function requiredTypedNumeral(
 }
 
 const QUOTIENT_NAT = "Grace.Cumulus.Nat.Division.quotientNat";
+
+/** The kernel datatype a binder type such as Tree(A) or Shape names, if any. */
+function kernelDatatypeOf(kernel: Kernel, scope: SurfaceScope, type: string): DatatypeRecord | undefined {
+  const head = /^([\p{L}_][\p{L}\p{M}\p{N}_.']*)(?:\(|$)/u.exec(type.trim())?.[1];
+  if (!head) return undefined;
+  const predicate = resolveOptional(head, scope, candidate => kernel.predicates.has(candidate));
+  return predicate ? [...kernel.datatypes.values()].find(item => item.predicate === predicate) : undefined;
+}
 
 /**
  * Whether a definition's registered equation matches its own right side:

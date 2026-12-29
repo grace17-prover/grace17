@@ -76,7 +76,7 @@ export type KernelAdmissionOperation =
   | "defineStructuralFunction" | "defineWellFoundedFunction" | "defineSubset"
   | "reifyUnaryOperation" | "defineReplacement" | "defineUniqueFunction"
   | "defineWellFoundedSetFunction" | "defineMembershipRecursiveFunction"
-  | "defineTransfiniteFunction";
+  | "defineTransfiniteFunction" | "registerComputationRule";
 
 export interface KernelAdmissionCheckpoint {
   readonly eventCount: number;
@@ -203,6 +203,19 @@ export interface RecursiveEquation {
   readonly body: Term;
 }
 
+/**
+ * A proved equation used for ground computation: the theorem
+ * ∀ x̄, G₁ → … → Gₘ → f(p̄) = B rewrites a closed application of f whose
+ * normalized arguments match the patterns p̄ and satisfy the guards.
+ */
+export interface ComputationRule {
+  readonly theorem: string;
+  readonly variables: readonly string[];
+  readonly guards: readonly Formula[];
+  readonly left: Term & { readonly tag: "app" };
+  readonly right: Term;
+}
+
 export interface RecursiveFunctionRecord {
   readonly name: string;
   readonly parameters: readonly string[];
@@ -230,6 +243,10 @@ export class Kernel {
   readonly datatypes = new Map<string, DatatypeRecord>();
   readonly recursiveFunctions = new Map<string, RecursiveFunctionRecord>();
   readonly functionBodies = new Map<string, { readonly parameters: readonly string[]; readonly body: Term }>();
+  /** Computation rules by function, in registration order. */
+  readonly computationRules = new Map<string, ComputationRule[]>();
+  /** The theorems registered as computation rules. */
+  readonly computationTheorems = new Set<string>();
   readonly capabilities: FoundationCapabilities;
   /** Successful closed checks survive incremental rechecks in this monotone environment. */
   private readonly closedProofCache = new WeakMap<object, Formula>();
@@ -891,7 +908,7 @@ export class Kernel {
       throw new KernelError("Computation dependencies must be unique and sorted");
     }
     for (const name of definitions) {
-      if (!this.functionBodies.has(name) && !this.recursiveFunctions.has(name)) {
+      if (!this.functionBodies.has(name) && !this.recursiveFunctions.has(name) && !this.computationTheorems.has(name)) {
         throw new KernelError(`Unknown computational definition: ${name}`);
       }
     }
@@ -1893,7 +1910,138 @@ export class Kernel {
       datatypes: [...this.datatypes].sort(byName),
       recursiveFunctions: [...this.recursiveFunctions].sort(byName),
       functionBodies: [...this.functionBodies].sort(byName),
+      // Present only when some rule is registered, so environments without
+      // rules keep their digests.
+      ...(this.computationRules.size ? {
+        computationRules: [...this.computationRules].map(([name, rules]) =>
+          [name, rules.map(rule => rule.theorem)] as [string, string[]]).sort(byName),
+      } : {}),
     };
+  }
+
+  /**
+   * Register a proved theorem ∀ x̄, G₁ → … → Gₘ → f(p̄) = B as a computation
+   * rule of f. The patterns p̄ are built from the variables, natural
+   * literals, and applications, and bind every variable; a variable bound
+   * twice matches equal values. Each guard is Nat(x), x ∈ S, or a datatype
+   * predicate D(params, x) at a variable x, decided on values when the rule
+   * is tried. f is not a constructor. Rules of f are tried in registration
+   * order, before f's own definition.
+   */
+  registerComputationRule(theorem: string): void {
+    const statement = this.theorems.get(theorem);
+    if (!statement) throw new KernelError(`Unknown theorem for a computation rule: ${theorem}`);
+    if (this.computationTheorems.has(theorem)) throw new KernelError(`Duplicate computation rule: ${theorem}`);
+    const variables: string[] = [];
+    let body = statement;
+    while (body.tag === "forall") { variables.push(body.variable); body = body.body; }
+    const guards: Formula[] = [];
+    while (body.tag === "imp") { guards.push(body.left); body = body.right; }
+    if (body.tag !== "eq" || body.left.tag !== "app") {
+      throw new KernelError(`Computation rule ${theorem} must conclude f(patterns) = term`);
+    }
+    const left = body.left;
+    if (left.fn === "zero" || left.fn === "succ" || this.isDatatypeConstructor(left.fn) || !this.functions.has(left.fn)) {
+      throw new KernelError(`Computation rule ${theorem} must rewrite a declared function that is not a constructor`);
+    }
+    if (new Set(variables).size !== variables.length) throw new KernelError(`Computation rule ${theorem} rebinds a variable`);
+    const bound = new Set<string>();
+    const visit = (term: Term): void => {
+      if (term.tag === "var") { bound.add(term.name); return; }
+      if (term.tag === "app") term.args.forEach(visit);
+    };
+    left.args.forEach(visit);
+    if (variables.some(name => !bound.has(name))) {
+      throw new KernelError(`Computation rule ${theorem} must bind every variable in its left side`);
+    }
+    for (const guard of guards) {
+      const atVariable = guard.tag === "pred" && guard.args.length > 0 && guard.args.at(-1)!.tag === "var";
+      const natural = atVariable && guard.pred === "Nat" && guard.args.length === 1;
+      const member = atVariable && guard.pred === "in" && guard.args.length === 2 && guard.args[0]!.tag === "var";
+      const datatype = atVariable && [...this.datatypes.values()].some(item =>
+        item.predicate === guard.pred && (item.parameters?.length ?? 0) + 1 === guard.args.length);
+      if (!natural && !member && !datatype) {
+        throw new KernelError(`Computation rule ${theorem} has a guard that is not Nat(x), x ∈ S, or a datatype predicate at x`);
+      }
+    }
+    const rule: ComputationRule = { theorem, variables, guards, left, right: body.right };
+    deepFreeze(rule);
+    this.computationRules.set(left.fn, [...(this.computationRules.get(left.fn) ?? []), rule]);
+    this.computationTheorems.add(theorem);
+    this.cachedDigest = undefined;
+    this.recordAdmission("registerComputationRule", { theorem });
+  }
+
+  /** Match a rule pattern against a normalized value. */
+  matchComputationPattern(pattern: Term, value: Term, bindings: Map<string, Term>): boolean {
+    if (pattern.tag === "var") {
+      const previous = bindings.get(pattern.name);
+      if (previous) return termEquals(previous, value);
+      bindings.set(pattern.name, value);
+      return true;
+    }
+    const numeral = naturalValue(value);
+    if (pattern.tag === "nat") return numeral !== undefined && numeral === BigInt(pattern.value);
+    if (pattern.fn === "zero" && pattern.args.length === 0 && numeral === 0n) return true;
+    if (pattern.fn === "succ" && pattern.args.length === 1 && numeral !== undefined && numeral > 0n) {
+      return this.matchComputationPattern(pattern.args[0]!, nat(numeral - 1n), bindings);
+    }
+    if (value.tag !== "app" || value.fn !== pattern.fn || value.args.length !== pattern.args.length) return false;
+    return pattern.args.every((item, index) => this.matchComputationPattern(item, value.args[index]!, bindings));
+  }
+
+  /**
+   * Decide a rule guard whose arguments are normalized values: Nat(n) for a
+   * natural n; x ∈ ω for a natural x; and a datatype predicate for a value
+   * built by its constructors, each field typed by a parameter a member of
+   * it and each recursive field again of the datatype. Anything else fails.
+   */
+  decideComputationGuard(predicate: string, args: readonly Term[]): boolean {
+    const member = (element: Term, set: Term): boolean =>
+      set.tag === "app" && set.fn === "omega" && set.args.length === 0 && naturalValue(element) !== undefined;
+    if (predicate === "Nat" && args.length === 1) return naturalValue(args[0]!) !== undefined;
+    if (predicate === "in" && args.length === 2) return member(args[0]!, args[1]!);
+    const datatype = [...this.datatypes.values()].find(item =>
+      item.predicate === predicate && (item.parameters?.length ?? 0) + 1 === args.length);
+    if (!datatype) return false;
+    const parameters = args.slice(0, -1);
+    const holds = (value: Term): boolean => {
+      if (value.tag !== "app") return false;
+      const constructor = datatype.constructors.find(item => item.name === value.fn);
+      if (!constructor || constructor.arity !== value.args.length) return false;
+      return value.args.every((field, index) => {
+        if (constructor.recursiveFields.includes(index)) return holds(field);
+        const typed = constructor.parameterFields?.find(item => item.field === index);
+        return typed ? member(field, parameters[typed.parameter]!) : true;
+      });
+    };
+    return holds(args.at(-1)!);
+  }
+
+  /**
+   * Whether a recursive definition only selects: its decreasing parameter is
+   * the first, and each equation's body is another of its parameters, as in
+   * boolChoice. A selector evaluates its first argument and then only the
+   * argument chosen.
+   */
+  isSelector(name: string): boolean {
+    const known = this.selectors.get(name);
+    if (known !== undefined) return known;
+    const result = this.selectorShape(name);
+    if (this.recursiveFunctions.has(name)) this.selectors.set(name, result);
+    return result;
+  }
+
+  private readonly selectors = new Map<string, boolean>();
+
+  private selectorShape(name: string): boolean {
+    const record = this.recursiveFunctions.get(name);
+    if (!record || record.decreasingParameter !== 0 || record.parameters.length < 2) return false;
+    return record.equations.every(equation => {
+      if (equation.body.tag !== "var") return false;
+      const index = equation.patterns.findIndex(pattern => pattern.tag === "bind" && pattern.name === (equation.body as { name: string }).name);
+      return index > 0 && equation.patterns.slice(1).every(pattern => pattern.tag === "bind");
+    });
   }
 
   private recordDefinition(name: string, kind: DefinitionKind, parameters: readonly string[], properties: ReadonlyMap<string, Formula>): DefinitionRecord {
@@ -2115,9 +2263,43 @@ export class Kernel {
     const cached = state.memo.get(term);
     if (cached) { state.cacheHits += 1; return cached; }
 
+    const permitted = state.allowedDefinitions === undefined || state.allowedDefinitions.has(term.fn);
+    // A selector, boolChoice(test, yes, no): its first argument, then only
+    // the argument its equation chooses.
+    if (permitted && this.isSelector(term.fn)) {
+      const record = this.recursiveFunctions.get(term.fn)!;
+      const first = this.evaluateFastInternal(term.args[0]!, state);
+      for (const equation of record.equations) {
+        if (!this.matchPattern(equation.patterns[0]!, first, new Map())) continue;
+        const chosen = equation.patterns.findIndex(pattern =>
+          pattern.tag === "bind" && equation.body.tag === "var" && pattern.name === equation.body.name);
+        state.reductions += 1;
+        state.usedDefinitions?.add(term.fn);
+        const value = this.evaluateFastInternal(term.args[chosen]!, state);
+        state.memo.set(term, value);
+        return value;
+      }
+      // A test that is not a constructor leaves the choice standing, its
+      // branches as written, so a stuck test never evaluates both.
+      const stuck = first === term.args[0] ? term : app(term.fn, first, ...term.args.slice(1));
+      state.memo.set(term, stuck);
+      return stuck;
+    }
     const args = term.args.map(argument => this.evaluateFastInternal(argument, state));
     const normalized = args.every((argument, index) => argument === term.args[index]) ? term : app(term.fn, ...args);
-    const permitted = state.allowedDefinitions === undefined || state.allowedDefinitions.has(term.fn);
+    // A computation rule whose patterns match and whose guards hold.
+    for (const rule of this.computationRules.get(term.fn) ?? []) {
+      if (state.allowedDefinitions !== undefined && !state.allowedDefinitions.has(rule.theorem)) continue;
+      const bindings = new Map<string, Term>();
+      if (!rule.left.args.every((pattern, index) => this.matchComputationPattern(pattern, args[index]!, bindings))) continue;
+      if (!rule.guards.every(guard => guard.tag === "pred" && this.decideComputationGuard(guard.pred,
+        guard.args.map(item => this.evaluateFastInternal(this.substituteMany(item, bindings), state))))) continue;
+      state.reductions += 1;
+      state.usedDefinitions?.add(rule.theorem);
+      const value = this.evaluateFastInternal(this.substituteMany(rule.right, bindings), state);
+      state.memo.set(term, value);
+      return value;
+    }
     const recursive = permitted ? this.recursiveFunctions.get(term.fn) : undefined;
     if (recursive) {
       for (const equation of recursive.equations) {
