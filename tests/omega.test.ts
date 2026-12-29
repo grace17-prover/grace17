@@ -116,3 +116,36 @@ proof
 ` }]);
   assert.equal(result.ok, true);
 });
+
+test("omega knows a quotient by a literal, proves a case split of three, and closes ∃ from contradictory facts", () => {
+  const result = checkWorkbenchFiles([{ name: "Quotients.g17", source: `module Quotients
+import Grace.Cumulus.Int
+import Grace.Cumulus.Nat.Division
+
+theorem split (n : Nat)
+  shows n = 3 * (n / 3) + n % 3
+proof
+  omega
+
+theorem three (n : Nat)
+  shows n % 3 = 0 ∨ n % 3 = 1 ∨ n % 3 = 2
+proof
+  omega
+
+theorem coins (n : Nat)
+  requires big : 8 ≤ n
+  shows ∃ a ∈ ℕ, ∃ b ∈ ℕ, n = 3 * a + 5 * b
+proof
+  induction n
+  | 0 => omega
+  | k + 1 using ih =>
+    intro h
+    by_cases small : k < 8
+    . exact ⟨1, 1, (by omega)⟩
+    . obtain ⟨a, aNat, b, bNat, eq⟩ := ih with (by omega)
+      by_cases bZero : b = 0
+      . exact ⟨a - 3, 2, (by omega)⟩
+      . exact ⟨a + 2, b - 1, (by omega)⟩
+` }]);
+  assert.equal(result.ok, true, JSON.stringify(result).slice(0, 2000));
+});

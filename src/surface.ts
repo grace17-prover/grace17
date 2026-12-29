@@ -6188,7 +6188,11 @@ function elaborateBoundedGraphDefinition(
   const match = /^defgraph\s+(\S+)\s+(.*?)\(([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*∈\s*(.+)\)\s*:\s*(.+?)\s*:=\s*(.+)$/u.exec(heading);
   if (!match || !QUALIFIED_IDENTIFIER.test(match[1]!)) throw new SurfaceError(header.number,
     "expected `defgraph f (A : Set) (x ∈ A) : B := expression` followed by a closure proof");
-  const [, name, parameterSource, index, domain, codomain, value] = match;
+  const [, name, parameterSource, index, domain, codomain, written] = match;
+  // A value into ℝ, ℚ, or ℤ is read in that sort, so a quotient in it,
+  // (1 + 1 / n) ^ n : ℝ, is the division there and not the naturals'.
+  const codomainLabel = ({ "ℝ": "R", "ℚ": "Q", "ℤ": "Z" } as Record<string, string>)[codomain!.trim()];
+  const value = codomainLabel && written!.includes("/") ? `(${written} : ${codomainLabel})` : written;
   const parameters = parseBinderGroups(parameterSource!, header.number);
   if (parameters.rest || parameters.binders.some(binder =>
     !["Set", "Nat", "Real"].includes(binder.type) || binder.implicit) ||
@@ -8266,6 +8270,27 @@ function elaborateTacticTheorem(
           [inner(`__focus ${directive[2]} ${index}`), inner(record.tactic)]));
         continue;
       }
+      // simp [f] for f defined by well-founded recursion: its equation
+      // f(x, y) = … f(…) … matches its own right side, so simp would unfold
+      // it without end. Each call present unfolds once, as unfold f does,
+      // and simp then works with the other rules.
+      const simpCall = /^simp\s*\[(.*)\](\s+at\s+(\S+))?$/u.exec(raw.text);
+      if (simpCall && pending[0]) {
+        const names = splitTopLevel(simpCall[1]!, ",").map(item => item.trim()).filter(Boolean);
+        const target = simpCall[3] ? pending[0].locals.get(simpCall[3])?.formula : pending[0].goal;
+        const unfolding = target ? names.filter(name => {
+          const resolved = resolveOptional(surfaceSymbol(name), scope, candidate => kernel.definitions.has(candidate));
+          return resolved !== undefined && selfMatchingEquation(kernel, scope, resolved) &&
+            formulaMentionsFunction(target, resolved);
+        }) : [];
+        if (unfolding.length) {
+          const at = simpCall[2] ?? "";
+          const rest = names.filter(name => !unfolding.includes(name));
+          lines[lineIndex] = { ...raw, text: `unfold ${unfolding[0]}${at}` };
+          lines.splice(lineIndex + 1, 0, ...unfolding.slice(1).map(name => inner(`unfold ${name}${at}`)),
+            inner(rest.length ? `simp [${rest.join(", ")}]${at}` : `simp${at}`));
+        }
+      }
       // t <;> u: run t, then u on each goal t leaves.
       const chained = findTopLevel(raw.text, "<;>");
       if (chained > 0) {
@@ -8701,6 +8726,9 @@ function elaborateTacticTheorem(
       const decided = decideTruthValues(kernel, result.formula,
         [...defaults, ...externalRules, ...localRules], current.assumptions, variables, compute);
       if (decided) result = { formula: decided.formula, proof: decided.forward(result.proof) };
+      // Two different constructors are never equal: false = true is ⊥.
+      const clash = constructorClash(kernel, result.formula, result.proof);
+      if (clash) result = { formula: bottom, proof: clash };
       if (result.formula.tag === "bottom") { close(line, falseElim(current.goal, result.proof)); continue; }
       // A residue the other facts of the context refute, x ∉ A beside
       // hA : x ∈ A, closes the goal too; otherwise the residue stands as
@@ -9890,6 +9918,30 @@ function elaborateTacticTheorem(
       let cursor = 0;
       const holes: Formula[] = [];
       const witnessGuards = new Set<string>();
+      // Whether an entry is evidence for a formula: a hole, a keyword, a
+      // nested constructor, or a proof expression that proves it.
+      const provesEntry = (entry: string, formula: Formula): boolean => {
+        if (entry === "_" || entry === "?_" || entry === "assumption" || entry === "rfl" || entry.startsWith("⟨")) return true;
+        // A script is evidence where it proves the formula; any other proof
+        // expression is evidence wherever it stands, as it always was.
+        const script = /^\(?\s*by\s/u.test(entry);
+        try {
+          const proof = parseProofExpression(kernel, entry, current, variables, line.number, scope, { expectedConclusion: formula });
+          return !script || formulaEquals(kernel.checkProof(proof, current.assumptions), formula);
+        } catch { return false; }
+      };
+      // A bound proved by a fact in context or by typing.
+      const routineBound = (formula: Formula): Proof | undefined => {
+        const local = [...current.locals.values()].find(item => formulaEquals(item.formula, formula));
+        const assumed = current.assumptions.find(item => formulaEquals(item, formula));
+        if (local) return local.proof;
+        if (assumed) return assume(assumed);
+        if (formula.tag !== "pred" || !formula.args.length) return undefined;
+        try {
+          return proveRefinement(kernel, formula.args.at(-1)!, formula.pred, formula.args.slice(0, -1), current.assumptions,
+            [...current.locals.values()].map(item => item.proof), visibility);
+        } catch { return undefined; }
+      };
       const build = (formula: Formula, entryPosition = true): ((proofs: readonly Proof[]) => Proof) => {
         const next = entries[cursor];
         // A hole at a conjunction with entries still to come stands for the
@@ -9985,6 +10037,19 @@ function elaborateTacticTheorem(
           const instance = substituteFormula(formula.body, formula.variable, witness);
           // The bound of the witness, a ∈ ℕ in ∃ a ∈ ℕ, …, is routine.
           if (instance.tag === "and") witnessGuards.add(formulaCanonical(instance.left));
+          // A bound need not be written: an entry where the bound stands
+          // that does not prove it, or the conjunction it opens, stands for
+          // what follows, and the bound is proved by a fact or by typing.
+          // So ⟨1, 1, (by omega)⟩ proves ∃ a ∈ ℕ, ∃ b ∈ ℕ, n = 3 * a + 5 * b,
+          // as Lean's ⟨1, 1, by omega⟩ proves its typed existentials.
+          if (instance.tag === "and" && cursor < entries.length && !provesEntry(entries[cursor]!, instance.left) &&
+              !provesEntry(entries[cursor]!, instance)) {
+            const routine = routineBound(instance.left);
+            if (routine) {
+              const evidence = build(instance.right);
+              return proofs => existsIntro(formula.variable, formula.body, witness, andIntro(routine, evidence(proofs)));
+            }
+          }
           const evidence = build(instance);
           return proofs => existsIntro(formula.variable, formula.body, witness, evidence(proofs));
         }
@@ -11521,6 +11586,12 @@ function elaborateTacticTheorem(
             const right = left && search(goal.right, facts);
             return left && right ? andIntro(left, right) : undefined;
           }
+          if (goal.tag === "exists" || goal.tag === "forall") {
+            // A goal outside linear arithmetic holds when the facts are
+            // contradictory, as in the base case 8 ≤ 0 → ∃ a ∈ ℕ, ….
+            const absurd = search(bottom, facts);
+            return absurd ? falseElim(goal, absurd) : undefined;
+          }
           if (goal.tag === "or") {
             // A ∨ B by contradiction: ¬(A ∨ B) gives ¬A and ¬B.
             const negated = not(goal);
@@ -11563,6 +11634,20 @@ function elaborateTacticTheorem(
               const left = branch(formula.left);
               const right = left && branch(formula.right);
               return left && right ? orElim(fact.proof, left, right) : undefined;
+            }
+            if (formula.tag === "imp" && formula.right.tag === "bottom" && formula.left.tag === "or") {
+              // ¬(A ∨ B) is ¬A and ¬B, so a goal of three cases or more
+              // gives every case's denial.
+              const [a, b] = [formula.left.left, formula.left.right];
+              const notA = impIntro(a, impElim(fact.proof, orIntroLeft(assume(a), b)));
+              const notB = impIntro(b, impElim(fact.proof, orIntroRight(a, assume(b))));
+              return search(goal, [...rest, ...lifted({ formula: not(a), proof: notA }), ...lifted({ formula: not(b), proof: notB })]);
+            }
+            if (formula.tag === "imp" && formula.right.tag === "bottom" &&
+                formula.left.tag === "imp" && formula.left.right.tag === "bottom") {
+              // ¬¬A is A.
+              const inner = formula.left.left;
+              return search(goal, [...rest, ...lifted({ formula: inner, proof: dne(inner, fact.proof) })]);
             }
             if (formula.tag === "imp" && formula.right.tag === "bottom" && formula.left.tag === "and") {
               // ¬(A ∧ B) is ¬A ∨ ¬B, by cases on A.
@@ -15147,6 +15232,8 @@ function naturalTransport(
   const natMod = fn("mod", 2);
   const modLess = law("mod.less");
   const modEquation = law("mod.equation");
+  const natQuotient = fn("quotientNat", 2);
+  const quotientEquation = law("quotientNat.equation");
   if (!natPredicate || !natLe || !natLess || !cast || !intLe || !intLess || Object.values(laws).some(item => !item)) return undefined;
   // Naturals the search assumed, such as an opened quotient, with their facts.
   const known = new Map<string, Proof>();
@@ -15298,12 +15385,20 @@ function naturalTransport(
     // A remainder by a nonzero literal, n % k, brings n % k < k and
     // ∃ q, Nat(q) ∧ n = k * q + n % k, as facts about naturals for the
     // search to move and open.
+    // A quotient, n / k, brings n = k * (n / k) + n % k, and its remainder
+    // then brings its own facts.
     remainders: (formulas: readonly Formula[]) => {
       const found = new Map<string, Term>();
+      const quotients = new Map<string, Term>();
       const visitTerm = (term: Term): void => {
         if (term.tag !== "app") return;
         term.args.forEach(visitTerm);
         if (term.fn === natMod && term.args.length === 2 && naturalValue(term.args[1]!) !== 0n) found.set(termCanonical(term), term);
+        if (natQuotient && natMod && quotientEquation && term.fn === natQuotient && term.args.length === 2) {
+          quotients.set(termCanonical(term), term);
+          const remainder = app(natMod, term.args[0]!, term.args[1]!);
+          if (naturalValue(term.args[1]!) !== 0n) found.set(termCanonical(remainder), remainder);
+        }
       };
       const visit = (formula: Formula): void => {
         switch (formula.tag) {
@@ -15316,6 +15411,13 @@ function naturalTransport(
       };
       formulas.forEach(visit);
       const facts: LocalProof[] = [];
+      for (const term of quotients.values()) {
+        const [n, k] = term.args as [Term, Term];
+        try {
+          const proof = discharge(at(theorem(quotientEquation!), k, n));
+          if (proof) facts.push({ formula: kernel.checkProof(proof, [...assumptions()]), proof });
+        } catch { /* the law does not apply here */ }
+      }
       for (const term of found.values()) {
         const [n, k] = term.args as [Term, Term];
         if (naturalValue(k) === undefined) {
@@ -21311,8 +21413,13 @@ function parseFormula(
   for (const operator of [" in ", "∈"] as const) {
     const index = findTopLevel(source, operator);
     if (index >= 0) {
-      const element = parseTerm(source.slice(0, index), kernel, variables, line, scope);
+      let element = parseTerm(source.slice(0, index), kernel, variables, line, scope);
       const container = source.slice(index + operator.length).trim();
+      // A quotient of naturals asserted to lie in ℝ, ℚ, or ℤ is read there.
+      const numberSort = ({ "ℝ": "Real", "ℚ": "Rational", "ℤ": "Integer" } as Record<string, string>)[container];
+      const sortName = numberSort && containsFunction(element, QUOTIENT_NAT)
+        ? resolveOptional(numberSort, scope, candidate => kernel.predicates.get(candidate) === 1) : undefined;
+      if (sortName) element = parseTerm(source.slice(0, index), kernel, variables, line, scope, sortName);
       const environment = surfaceEnvironments.get(kernel);
       if (environment && explicitClassExpression(container, kernel, scope, classParameters)) {
         return classMembershipFormula(
@@ -21333,8 +21440,16 @@ function parseFormula(
         const term = parseTerm(text, kernel, variables, line, scope);
         return setRelation ? structureCarrier(kernel, scope, term) : term;
       };
-      const [left, right] = naturalizeRingNumerals(kernel, scope,
-        operand(source.slice(0, index)), operand(source.slice(index + token.length)));
+      let [leftOperand, rightOperand] = [operand(source.slice(0, index)), operand(source.slice(index + token.length))];
+      // A quotient of naturals compared with a term of another sort is read
+      // in that sort: 1 / n < ε with ε real is 1 / (n:R) < ε.
+      [leftOperand, rightOperand] = [
+        rereadQuotient(kernel, scope, leftOperand, rightOperand, sort =>
+          parseTerm(source.slice(0, index), kernel, variables, line, scope, sort)),
+        rereadQuotient(kernel, scope, rightOperand, leftOperand, sort =>
+          parseTerm(source.slice(index + token.length), kernel, variables, line, scope, sort)),
+      ];
+      const [left, right] = naturalizeRingNumerals(kernel, scope, leftOperand, rightOperand);
       rejectUnplacedRingComparison(kernel, scope, left, right, token, line);
       rejectAnnotationAgainstOperand(kernel, scope, line, left, right, token);
       rejectConflictingMembership(kernel, scope, line, left);
@@ -21503,7 +21618,11 @@ function parseFormula(
   const equality = findTopLevel(source, "=");
   if (equality >= 0) {
     const left = parseTerm(source.slice(0, equality), kernel, variables, line, scope);
-    const right = parseTerm(source.slice(equality + 1), kernel, variables, line, scope);
+    // A quotient of naturals beside a term of another sort is read in that
+    // sort, as on paper: x = 1 / n with x real is x = 1 / (n:R), not the
+    // natural quotient rounded and then cast.
+    const right = rereadQuotient(kernel, scope, parseTerm(source.slice(equality + 1), kernel, variables, line, scope), left,
+      sort => parseTerm(source.slice(equality + 1), kernel, variables, line, scope, sort));
     rejectAnnotationAgainstOperand(kernel, scope, line, left, right, "=");
     let operands = harmonizeTypedNumerals(kernel, scope, line, ...naturalizeRingNumerals(kernel, scope, left, right));
     operands = [
@@ -22011,6 +22130,67 @@ function requiredTypedNumeral(
   const label = type.split(".").at(-1)!;
   throw new SurfaceError(line, `the literal ${value} stands where ${/^[AEIOU]/u.test(label) ? "an" : "a"} ${label} is expected, but ` +
     missingNumeralAdvice(kernel, label, type, value) + `; it is not read as the natural number ${value}`);
+}
+
+const QUOTIENT_NAT = "Grace.Cumulus.Nat.Division.quotientNat";
+
+/**
+ * Whether a definition's registered equation matches its own right side:
+ * f(x, y) = … f(…) … with distinct variables on the left, as a definition
+ * by well-founded recursion states it.
+ */
+function selfMatchingEquation(kernel: Kernel, scope: SurfaceScope, name: string): boolean {
+  const rules = registrationTables(kernel, scope).equations.get(name);
+  if (!rules) return false;
+  return rules.some(rule => {
+    let formula: Formula;
+    try { formula = kernel.checkProof(rule, []); } catch { return false; }
+    while (formula.tag === "forall" || formula.tag === "imp") formula = formula.tag === "forall" ? formula.body : formula.right;
+    if (formula.tag !== "eq" || formula.left.tag !== "app" || formula.left.fn !== name) return false;
+    const args = formula.left.args;
+    const general = args.every(arg => arg.tag === "var") && new Set(args.map(arg => arg.tag === "var" ? arg.name : "")).size === args.length;
+    return general && containsFunction(formula.right, name);
+  });
+}
+
+
+/**
+ * A proof of ⊥ from a proof of an equation between two different
+ * constructors of one datatype without parameters, Bool.false = Bool.true,
+ * by the datatype's disjointness law.
+ */
+function constructorClash(kernel: Kernel, formula: Formula, proof: Proof): Proof | undefined {
+  if (formula.tag !== "eq" || formula.left.tag !== "app" || formula.right.tag !== "app") return undefined;
+  const [left, right] = [formula.left, formula.right];
+  if (left.fn === right.fn) return undefined;
+  for (const record of kernel.datatypes.values()) {
+    if (record.parameters?.length) continue;
+    const names = record.constructors.map(item => item.name);
+    const [i, j] = [names.indexOf(left.fn), names.indexOf(right.fn)];
+    if (i < 0 || j < 0) continue;
+    const local = (name: string): string => name.slice(name.lastIndexOf(".") + 1);
+    const [first, second] = i < j ? [left, right] : [right, left];
+    const property = `disjoint.${local(first.fn)}.${local(second.fn)}`;
+    if (!kernel.definitions.get(record.name)?.properties.has(property)) return undefined;
+    try {
+      const disjoint = at(definition(record.name, property), ...first.args, ...second.args);
+      return impElim(disjoint, i < j ? proof : symm(proof));
+    } catch { return undefined; }
+  }
+  return undefined;
+}
+
+/**
+ * A term holding a quotient of naturals, read again in the one number sort
+ * of the term beside it when that sort is not ℕ: the quotient is then the
+ * division of that sort with its natural operands cast, as on paper.
+ */
+function rereadQuotient(
+  kernel: Kernel, scope: SurfaceScope, term: Term, beside: Term, reread: (sort: string) => Term,
+): Term {
+  if (!containsFunction(term, QUOTIENT_NAT) || containsFunction(beside, QUOTIENT_NAT)) return term;
+  const sorts = [...termTypeNames(kernel, beside, scope)].filter(item => item !== "Set" && item !== "Nat");
+  return sorts.length === 1 ? reread(sorts[0]!) : term;
 }
 
 /**
@@ -23902,7 +24082,9 @@ function conditionalTerm(text: string, kernel: Kernel, variables: ReadonlySet<st
   return build(condition, yes, no);
 }
 
-function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>, line: number, scope: SurfaceScope): Term {
+function parseTerm(
+  text: string, kernel: Kernel, variables: ReadonlySet<string>, line: number, scope: SurfaceScope, expectedSort?: string,
+): Term {
   const conditional = conditionalTerm(text, kernel, variables, line, scope);
   if (conditional) return conditional;
   // The index of a big operator is a natural number in its body: its sort
@@ -24674,8 +24856,12 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         !item.leftOperandType && !item.rightOperandType) : undefined;
       const naturalSort = naturalDeclaration?.operandType;
       const leftNatural = naturalSort !== undefined && placementSorts(kernel, scope, left, [naturalSort]).length > 0;
+      // A bare literal on the left takes the sort its position expects, so
+      // 1 + 1 / n read as a real reads the quotient as a real too.
+      const literalExpected = naturalValue(left) !== undefined && expected !== undefined &&
+        candidates.some(item => notationOperandTypes(item)[0] === expected);
       let right = expression(shape.associativity === "left" ? shape.precedence + 1 : shape.precedence,
-        leftNatural ? naturalSort : leftSorts.length === 1 ? leftSorts[0] : expected);
+        leftNatural ? naturalSort : literalExpected ? expected : leftSorts.length === 1 ? leftSorts[0] : expected);
       rejectAnnotationAgainstOperand(kernel, scope, line, left, right, shape.token);
       rejectConflictingMembership(kernel, scope, line, left);
       rejectConflictingMembership(kernel, scope, line, right);
@@ -24715,7 +24901,10 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
         const numerals = naturalValue(left) !== undefined && naturalValue(right) !== undefined;
         const naturals = leftTypes.has("Nat") && (rightTypes.has("Nat") || naturalValue(right) !== undefined);
         const others = candidates.filter(item => notationOperandTypes(item)[0] !== "Nat");
-        if ((numerals || !naturals) && others.length && others.length < candidates.length) candidates = others;
+        // A position that expects another sort with a division, ℝ in
+        // (1 + 1 / n) ^ n : ℝ, reads the quotient there, casting n.
+        const expectedOther = expected !== undefined && others.some(item => notationOperandTypes(item)[0] === expected);
+        if ((numerals || !naturals || expectedOther) && others.length && others.length < candidates.length) candidates = others;
       }
       const exactTyped = candidates.filter(item => {
         const [leftType, rightType] = notationOperandTypes(item);
@@ -24823,7 +25012,7 @@ function parseTerm(text: string, kernel: Kernel, variables: ReadonlySet<string>,
     }
     return left;
   };
-  const result = expression(0);
+  const result = expression(0, expectedSort);
   if (cursor !== tokens.length) throw new SurfaceError(line, `unexpected token ${tokens[cursor]!.text}`);
   wholeTermAnnotation = annotationSpans.get(`0 ${tokens.length}`);
   return result;

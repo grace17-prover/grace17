@@ -328,3 +328,36 @@ def firsts (xs ys : List(ℕ)) : List(ℕ)
 measure length(xs)
 `), /the clauses do not cover the case xs = _ :: _, ys = \[\]/);
 });
+
+test("simp [f] unfolds a definition by well-founded recursion once per call", () => {
+  const result = check(`
+def gcd (a b : Nat) : Nat :=
+  if b = 0 then a else gcd(b, a % b)
+
+theorem gcd.zero_right (a : Nat)
+  shows gcd(a, 0) = a
+proof
+  simp [gcd]
+`);
+  assert.equal(result.ok, true, messages(result));
+});
+
+test("a quotient beside a real is real division, and between naturals the natural quotient", () => {
+  const result = checkWorkbenchFiles([{ name: "Quotient.g17", source: `module Quotient
+import Grace.Cumulus.Real.Exp
+import Grace.Cumulus.Nat.Division
+
+theorem real (n : Nat) (x : Real)
+  requires same : x = 1 / n
+  shows x = realDiv(realOne, realNat(n))
+proof
+  exact same
+
+theorem natural (n m : Nat)
+  requires same : m = n / 2
+  shows m = quotientNat(n, 2)
+proof
+  exact same
+` }]);
+  assert.equal(result.ok, true, JSON.stringify(result).slice(0, 2000));
+});
