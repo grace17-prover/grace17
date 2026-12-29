@@ -82,7 +82,7 @@ Wos, Michael Beeson, Yuri Gurevich, Nikolaj Bjorner, Denis Ignatovich, András
 Salamon, Christoph Wintersteiger, Simon Cruanes, Thomas Forster, Peter Koepke,
 Norm Megill, John Harrison, Mike Gordon, Magnus Myreen, Rob Arthan, Roger
 Bishop Jones, Robin Milner, Vladimir Lifschitz, Jay Misra, Tony Hoare, Alan
-Bundy, and many others. My design
+Bundy, Alan Smaill, and many others. My design
 decisions would not be the same without their work and ideas (though I must
 take credit for all decisions they would disagree with! :-)).
 
