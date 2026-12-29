@@ -8773,6 +8773,7 @@ function elaborateTacticTheorem(
       if (opened) ({ reduced: refineGoal, fold: foldRefinement } = opened);
       let cursor = 0;
       const holes: Formula[] = [];
+      const witnessGuards = new Set<string>();
       const build = (formula: Formula, entryPosition = true): ((proofs: readonly Proof[]) => Proof) => {
         const next = entries[cursor];
         // A hole at a conjunction with entries still to come stands for the
@@ -8866,6 +8867,8 @@ function elaborateTacticTheorem(
           cursor += 1;
           const witness = existentialWitness(kernel, scope, line.number, formula, parseTerm(entry, kernel, variables, line.number, scope));
           const instance = substituteFormula(formula.body, formula.variable, witness);
+          // The bound of the witness, a ∈ ℕ in ∃ a ∈ ℕ, …, is routine.
+          if (instance.tag === "and") witnessGuards.add(formulaCanonical(instance.left));
           const evidence = build(instance);
           return proofs => existsIntro(formula.variable, formula.body, witness, evidence(proofs));
         }
@@ -8928,6 +8931,25 @@ function elaborateTacticTheorem(
             `refine needs evidence for ${formatFormula(formula)}`);
         }
         cursor += 1;
+        // A `_` whose proposition is routine, a fact in context or a typing
+        // or membership typecheck proves, x ∈ ℕ for a witness x, is filled
+        // at once; otherwise it is a goal left to the next lines, as `?_`
+        // always is.
+        if (entry === "_" && witnessGuards.has(formulaCanonical(formula))) {
+          const local = [...current.locals.values()].find(item => formulaEquals(item.formula, formula));
+          const assumed = current.assumptions.find(item => formulaEquals(item, formula));
+          let routine: Proof | undefined = local?.proof ?? (assumed ? assume(assumed) : undefined);
+          if (!routine && formula.tag === "pred" && formula.args.length > 0) {
+            try {
+              routine = proveRefinement(kernel, formula.args.at(-1)!, formula.pred, formula.args.slice(0, -1), current.assumptions,
+                [...current.locals.values()].map(item => item.proof), visibility);
+            } catch { routine = undefined; }
+          }
+          if (routine) {
+            const filled = routine;
+            return () => filled;
+          }
+        }
         // A hole in any position, `_` or `?_`, is a goal left to the next lines.
         if (entry === "_" || entry === "?_") {
           const index = holes.length;
