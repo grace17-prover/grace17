@@ -222,3 +222,14 @@ def wander (x : Set) (n : Nat) : Set :=
 measure n by omega
 `), /x changes from call to call, so it ranges over a set/);
 });
+
+test("definitions by a measure over different types stand side by side in one module", () => {
+  const result = check(`
+def gcd (a b : Nat) : Nat :=
+  if b = 0 then a else gcd(b, a % b)
+
+def climb (z : Integer) (n : Nat) : Integer :=
+  if n = 0 then z else climb(z + 1, n - 1)
+`);
+  assert.equal(result.ok, true, messages(result));
+});

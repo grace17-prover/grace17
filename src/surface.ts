@@ -2086,7 +2086,10 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   // Names that stand for the tuple of parameters and its pieces.
   const taken = new Set(parameters);
   const fresh = (base: string): string => { let candidate = base, index = 2; while (taken.has(candidate)) candidate = `${base}${index++}`; taken.add(candidate); return candidate; };
-  const input = fresh("input"), other = fresh("other"), history = fresh("history");
+  // Named after the definition: a placement such as (fst(input):N) made in
+  // a definition stays with its term in the module, so the next one's
+  // tuple must be a different term.
+  const input = fresh(`${shortName}Input`), other = fresh(`${shortName}Other`), history = fresh("history");
   const nest = (items: readonly string[]): string =>
     items.length === 1 ? items[0]! : items.length === 2 ? `(${items[0]}, ${items[1]})` : `(${items[0]}, ${nest(items.slice(1))})`;
   const domainOf = (items: readonly string[]): string =>
