@@ -184,6 +184,14 @@ def substitute_term(term: dict[str, Any], variable: str, replacement: dict[str, 
     return app(term["fn"], *(substitute_term(arg, variable, replacement) for arg in term["args"]))
 
 
+LIFTED_SYMBOL = re.compile(r"^λ[0-9a-f]{16}$")
+
+
+def lifted_symbol(name: str) -> bool:
+    """The content-named symbol of a lifted lambda (kernel format, lifted lambdas)."""
+    return bool(LIFTED_SYMBOL.match(name))
+
+
 def fresh(base: str, forbidden: set[str]) -> str:
     if base not in forbidden:
         return base
@@ -610,7 +618,12 @@ class KernelEnvironment(machine.Environment):
         if not self.capabilities.get("replacement"): fail("foundation does not enable Replacement")
         name, parameters, domain = options["name"], options["parameters"], options["domain"]
         input_name, output, relation = options["input"], options["output"], options["relation"]
-        self.parameters(parameters); self.fresh_name(name); self.check_term(domain); self.check_formula(relation)
+        # A lifted lambda is named by its content; the same definition admitted
+        # again, by a module that does not import the first, adds nothing.
+        existing = self.definitions.get(name) if lifted_symbol(name) else None
+        self.parameters(parameters)
+        if existing is None: self.fresh_name(name)
+        self.check_term(domain); self.check_formula(relation)
         if input_name == output or input_name in parameters or output in parameters or name in functions_in_term(domain) or name in symbols_in_formula(relation):
             fail("malformed Replacement instance")
         if not free_term(domain) <= set(parameters) or not free_formula(relation) <= {*parameters, input_name, output}:
@@ -621,12 +634,18 @@ class KernelEnvironment(machine.Environment):
             exists(output, conjunction(relation, forall(unique, imp(at_unique, eq(v(unique), v(output)))))))))
         actual = check_proof(self, decode_proof_dag(options["functionality"]))
         if not same_formula(actual, expected): fail("wrong Replacement functionality proof")
-        self.functions[name] = len(parameters)
         member = fresh("member", {*parameters, input_name, output, *free_formula(relation)})
         at_member = substitute_formula(relation, output, v(member))
         membership = foralls([*parameters, member], iff(
             pred("in", v(member), app(name, *(v(x) for x in parameters))),
             exists(input_name, conjunction(pred("in", v(input_name), domain), at_member))))
+        if existing is not None:
+            properties = existing["properties"]
+            if (existing["kind"] != "replacement" or len(existing["parameters"]) != len(parameters) or len(properties) != 2 or
+                    not same_formula(properties["functionality"], expected) or not same_formula(properties["membership"], membership)):
+                fail(f"duplicate logical symbol: {name}")
+            return
+        self.functions[name] = len(parameters)
         self.record_definition(name, "replacement", parameters, {"functionality": expected, "membership": membership})
 
     def define_membership_recursion(self, options: dict[str, Any]) -> None:
@@ -1265,7 +1284,11 @@ def replay_module(env: KernelEnvironment, document: dict[str, Any]) -> None:
             expected: dict[str, dict[str, Any]] = {}
             for statement in statements:
                 name, formula = statement.get("name"), statement.get("statement")
-                if not isinstance(name, str) or not name or name in expected or name in env.axioms or name in env.theorems:
+                if not isinstance(name, str) or not name or name in expected or name in env.axioms:
+                    fail("duplicate theorem boundary")
+                # A law of a lifted lambda admitted again with the statement it has adds nothing.
+                if name in env.theorems and not (lifted_symbol(name.split(".")[0]) and
+                                                 isinstance(formula, dict) and same_formula(env.theorems[name], formula)):
                     fail("duplicate theorem boundary")
                 env.check_formula(formula)
                 if free_formula(formula): fail("theorem statement is not closed")

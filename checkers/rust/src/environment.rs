@@ -6,10 +6,28 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
-use crate::ast::{Formula, Pattern, Term};
+use crate::ast::{same_formula, Formula, Pattern, Term};
 use crate::support::{canonical, fail, natural_int, sha256_hex, utf16_compare, Result};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
+
+/// The content-named symbol of a lifted lambda: λ and sixteen lowercase
+/// hexadecimal digits. Only these may be admitted again, and only identically.
+pub fn lifted_symbol(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next() == Some('λ') && {
+        let rest: Vec<char> = chars.collect();
+        rest.len() == 16 && rest.iter().all(|c| c.is_ascii_digit() || ('a'..='f').contains(c))
+    }
+}
+
+/// Whether two definition records state the same laws.
+pub fn same_definition(left: &Definition, right: &Definition) -> bool {
+    left.kind == right.kind
+        && left.parameters.len() == right.parameters.len()
+        && left.properties.len() == right.properties.len()
+        && left.properties.iter().zip(&right.properties).all(|((a, f), (b, g))| a == b && same_formula(f, g))
+}
 
 #[derive(Debug, Clone)]
 pub struct Definition {
@@ -666,11 +684,28 @@ impl Environment {
         if extension.capabilities != self.capabilities {
             return fail("extension belongs to a different foundation");
         }
+        // A lifted lambda both sides define identically is one definition.
+        let shared = |name: &String| {
+            lifted_symbol(name)
+                && match (self.definitions.get(name), extension.definitions.get(name)) {
+                    (Some(left), Some(right)) => same_definition(left, right),
+                    _ => false,
+                }
+        };
         for name in extension.functions.keys().chain(extension.predicates.keys()).chain(extension.definitions.keys()) {
-            self.fresh_name(name)?;
+            if !shared(name) {
+                self.fresh_name(name)?;
+            }
         }
-        for name in extension.axioms.keys().chain(extension.theorems.keys()) {
+        for name in extension.axioms.keys() {
             if self.axioms.contains_key(name) || self.theorems.contains_key(name) {
+                return fail(format!("duplicate theorem or axiom: {name}"));
+            }
+        }
+        for (name, formula) in &extension.theorems {
+            let again = lifted_symbol(name.split('.').next().unwrap_or(""))
+                && self.theorems.get(name).is_some_and(|existing| same_formula(existing, formula));
+            if self.axioms.contains_key(name) || (self.theorems.contains_key(name) && !again) {
                 return fail(format!("duplicate theorem or axiom: {name}"));
             }
         }

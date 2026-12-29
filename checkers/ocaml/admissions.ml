@@ -316,6 +316,14 @@ let define_structural e o =
        ; ("admission", Str "structural") ]) ;
   record e name "recursive" ps properties
 
+(* A law of a lifted lambda already admitted with this statement. *)
+let lifted_law_again e name statement =
+  let first = List.hd (String.split_on_char '.' name) in
+  lifted_symbol first
+  && match Hashtbl.find_opt e.theorems name with
+     | Some existing -> same_formula existing statement
+     | None -> false
+
 let define_replacement e o =
   enabled e "replacement" ;
   let name = str (get o "name")
@@ -325,7 +333,12 @@ let define_replacement e o =
   and output = str (get o "output")
   and relation = get o "relation" in
   parameters ps ;
-  fresh_name e name ;
+  (* A lifted lambda is named by its content: the same definition admitted
+     again, by a module that does not import the first, adds nothing. *)
+  let existing =
+    if lifted_symbol name then Hashtbl.find_opt e.definitions name else None
+  in
+  if existing = None then fresh_name e name ;
   check_term e domain ;
   check_formula e relation ;
   require
@@ -351,7 +364,6 @@ let define_replacement e o =
                (conj relation (forall other (imp at_other (eq (v other) (v output))))))))
   in
   Ast_proof.expect e (get o "functionality") expected ;
-  Hashtbl.add e.functions name (Num (List.length ps)) ;
   let member = fresh "member" forbidden in
   let membership =
     foralls
@@ -363,8 +375,20 @@ let define_replacement e o =
                (pred "in" [v input; domain])
                (subst_formula relation output (v member)))))
   in
-  record e name "replacement" ps
-    [("functionality", expected); ("membership", membership)]
+  match existing with
+  | Some d ->
+      let properties = get d "properties" in
+      require
+        ( get d "kind" = Str "replacement"
+        && List.length (arr (get d "parameters")) = List.length ps
+        && List.length (pairs properties) = 2
+        && same_formula (get properties "functionality") expected
+        && same_formula (get properties "membership") membership )
+        ("duplicate logical symbol " ^ name)
+  | None ->
+      Hashtbl.add e.functions name (Num (List.length ps)) ;
+      record e name "replacement" ps
+        [("functionality", expected); ("membership", membership)]
 
 let require_recursion e =
   enabled e "separation" ;
@@ -1053,10 +1077,11 @@ let replay e event =
   | "registerComputationRule" -> register_computation_rule e (s "theorem")
   | "addTheorem" ->
       let name = s "name" and statement = get p "statement" in
+      let again = lifted_law_again e name statement in
       require
-        (name <> "" && not (Hashtbl.mem e.axioms name || Hashtbl.mem e.theorems name))
+        (name <> "" && not (Hashtbl.mem e.axioms name || (Hashtbl.mem e.theorems name && not again)))
         "duplicate theorem" ;
       closed e statement ;
       Ast_proof.expect e (get p "proof") statement ;
-      Hashtbl.add e.theorems name statement
+      if not again then Hashtbl.add e.theorems name statement
   | _ -> fail ("unsupported G17C admission operation " ^ operation)

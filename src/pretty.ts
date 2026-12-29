@@ -656,6 +656,11 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
     return `${infixOperand(term.args[0]!, SHAPE_MUL, "left", options)} * ${infixOperand(term.args[1]!, SHAPE_MUL, "right", options)}`;
   }
   // A big operator prints with a bound variable not free in its operands.
+  // A monoid sum, bigSum(add, unit, f, n), is the binder over its last two.
+  const monoidBinder = term.args.length === 4 ? options?.notations?.find(notation => notation.fixity === "binder" &&
+    notation.kind === "function" && notation.target === term.fn) : undefined;
+  if (monoidBinder) return formatTerm({ tag: "app", fn: `${term.fn}\u0000binder`, args: [term.args[2]!, term.args[3]!] },
+    { ...options, notations: [...(options?.notations ?? []), { ...monoidBinder, target: `${term.fn}\u0000binder` }] });
   const binder = term.args.length === 2 ? options?.notations?.find(notation => notation.fixity === "binder" &&
     notation.kind === "function" && notation.target === term.fn) : undefined;
   if (binder) {

@@ -11,7 +11,7 @@ use crate::ast::{
     substitute_term, symbols_in_formula, v, Formula, Pattern, Term,
 };
 use crate::compute;
-use crate::environment::{parse_datatype, parse_recursive, Body, Datatype, Environment};
+use crate::environment::{lifted_symbol, parse_datatype, parse_recursive, Body, Datatype, Environment};
 use crate::machine;
 use crate::support::{canonical, fail, is_digest, natural_int, sha256_hex, CheckError, Result};
 use serde_json::{json, Map, Value};
@@ -582,7 +582,12 @@ fn define_replacement(env: &mut Environment, options: &Value) -> Result<()> {
     let output = get_str(options, "output")?;
     let relation = get_formula(options, "relation")?;
     params(env, &parameters)?;
-    env.fresh_name(&name)?;
+    // A lifted lambda is named by its content: the same definition admitted
+    // again, by a module that does not import the first, adds nothing.
+    let existing = if lifted_symbol(&name) { env.definitions.get(&name).cloned() } else { None };
+    if existing.is_none() {
+        env.fresh_name(&name)?;
+    }
     env.check_term(&domain)?;
     env.check_formula(&relation)?;
     let mut domain_functions = BTreeSet::new();
@@ -615,13 +620,22 @@ fn define_replacement(env: &mut Environment, options: &Value) -> Result<()> {
     if !same_formula(&check_proof_value(env, get(options, "functionality")?)?, &expected) {
         return fail("wrong Replacement functionality proof");
     }
-    env.functions.insert(name.clone(), parameters.len());
     let member = fresh("member", &forbidden);
     let at_member = substitute_formula(&relation, &output, &v(&member));
     let membership = foralls(
         &[parameters.clone(), vec![member.clone()]].concat(),
         iff(pred("in", vec![v(&member), app(&name, vars(&parameters))]), exists(&input, and(pred("in", vec![v(&input), domain]), at_member))),
     );
+    if let Some(existing) = existing {
+        let property = |key: &str| existing.properties.iter().find(|(name, _)| name == key).map(|(_, formula)| formula);
+        let same = existing.kind == "replacement"
+            && existing.parameters.len() == parameters.len()
+            && existing.properties.len() == 2
+            && property("functionality").is_some_and(|formula| same_formula(formula, &expected))
+            && property("membership").is_some_and(|formula| same_formula(formula, &membership));
+        return if same { Ok(()) } else { fail(format!("duplicate logical symbol: {name}")) };
+    }
+    env.functions.insert(name.clone(), parameters.len());
     env.record_definition(&name, "replacement", &parameters, vec![("functionality".into(), expected), ("membership".into(), membership)])
 }
 
@@ -1643,10 +1657,13 @@ fn replay_events(env: &mut Environment, events: &[Value]) -> Result<()> {
                         Some(Value::String(name)) if !name.is_empty() => name.clone(),
                         _ => return fail("duplicate theorem boundary"),
                     };
-                    if expected.contains_key(&name) || env.axioms.contains_key(&name) || env.theorems.contains_key(&name) {
+                    let formula = get_formula(statement, "statement")?;
+                    // A law of a lifted lambda admitted again with the statement it has adds nothing.
+                    let again = lifted_symbol(name.split('.').next().unwrap_or(""))
+                        && env.theorems.get(&name).is_some_and(|existing| same_formula(existing, &formula));
+                    if expected.contains_key(&name) || env.axioms.contains_key(&name) || (env.theorems.contains_key(&name) && !again) {
                         return fail("duplicate theorem boundary");
                     }
-                    let formula = get_formula(statement, "statement")?;
                     env.check_formula(&formula)?;
                     if !free_formula(&formula).is_empty() {
                         return fail("theorem statement is not closed");

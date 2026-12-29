@@ -374,6 +374,9 @@ defineReplacement(F, x̄, d, u, w, A, π)
                             π proves ∀ x̄, ∀ u, u ∈ d → ∃ w, A ∧ ∀ w′, A[w := w′] → w′ = w
                             E′: fun(F) = |x̄|, def(F).functionality = that formula,
                                 def(F).membership = ∀ x̄ m, m ∈ F(x̄) ↔ ∃ u, u ∈ d ∧ A[w := m]
+                            If F is a lifted name (below) that E already defines
+                            with the same kind, arity, and α-equal properties,
+                            the event is checked as above and E′ = E.
 
 reifyUnaryOperation(G, g, d, c, x, π)
                             caps.replacement; fun(g) = 1; d and c closed;
@@ -449,6 +452,34 @@ reference kernel, and a checker must redo every check listed; copying a
 property from the file is never acceptable. An unknown event rejects. No
 event adds an axiom: foundational strength enters only through the
 foundation construction.
+
+### Lifted lambdas
+
+A lambda `(x ∈ A ↦ e)` in a statement or proof is a definitional extension:
+the elaborator abstracts the parts of `A` and `e` that do not mention `x` as
+parameters `x̄` and admits `defineReplacement(F, x̄, A, x, y, (x, e) = y, π)`,
+the set of pairs `{(x, e) | x ∈ A}`. `F` is named by the content: `λ`
+followed by the first sixteen hexadecimal digits of the SHA-256 digest of the
+abstracted domain and body. Two modules that do not import each other may
+therefore admit the same `F`, and a module importing both meets it twice. A
+**lifted name** is `λ` (U+03BB) followed by exactly sixteen characters
+`0-9a-f`. For a lifted name, and only for one:
+
+- `defineReplacement` of a name already defined is accepted as a no-op when
+  the existing definition is a replacement of the same arity whose
+  `functionality` and `membership` properties are α-equal to the ones the
+  event computes; any difference is rejected as a duplicate symbol;
+- a theorem, alone or in a batch, whose name's first dot-separated segment is
+  a lifted name and which is already in `E` with an α-equal statement, is
+  checked as usual and leaves `E` unchanged;
+- extensions checked separately and merged may both carry such a definition
+  or theorem when they agree in the same sense.
+
+No axiom is added by a repeated admission, so the environment is the one a
+single admission produces, and its digest is the same whichever module
+admitted the lambda first. The laws the elaborator proves for each lambda,
+`F.member`, `F.lambda`, `F.value`, and `F.function_between`, are ordinary
+theorems checked like any other.
 
 ### Modules
 

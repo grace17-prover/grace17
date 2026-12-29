@@ -107,6 +107,16 @@ let parameters ps =
   Logic.unique ps ;
   List.iter (fun p -> require (p <> "") "empty parameter") ps
 
+(* The content-named symbol of a lifted lambda: λ (UTF-8 CE BB) and sixteen
+   lowercase hexadecimal digits. Only these may be admitted again, and only
+   identically. *)
+let lifted_symbol n =
+  String.length n = 18
+  && String.sub n 0 2 = "\xce\xbb"
+  && String.for_all
+       (fun c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+       (String.sub n 2 16)
+
 let fresh_name e n =
   require
     ( n <> ""
