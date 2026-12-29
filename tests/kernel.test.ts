@@ -536,3 +536,10 @@ test("a computation certificate means the same after rules for its functions are
   // A copy, so the check is not answered from the cache of checked proofs.
   assert.deepEqual(kernel.checkProof(JSON.parse(JSON.stringify(certificate))), statement);
 });
+
+test("a rule pattern keeps succ, so a successor rule matches positive naturals", async () => {
+  const { normalizeNativePattern } = await import("../src/runtime.ts");
+  const kernel = createZfgKernel();
+  assert.deepEqual(normalizeNativePattern(kernel, app("succ", v("a"))), app("succ", v("a")));
+  assert.deepEqual(normalizeNativePattern(kernel, app("succ", app("succ", v("a")))), app("succ", app("succ", v("a"))));
+});

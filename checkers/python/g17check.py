@@ -817,7 +817,7 @@ OPAQUE = "\u0000pattern:"
 
 def normalize_pattern(environment: "Environment", term: dict[str, Any]) -> dict[str, Any]:
     """Normalize a rule pattern once: no allow-list, nothing recorded, each variable an opaque value."""
-    evaluator = Evaluator(environment, AllowAll(), FUEL_PATTERN)  # type: ignore[arg-type]
+    evaluator = Evaluator(environment, AllowAll(), FUEL_PATTERN, pattern=True)  # type: ignore[arg-type]
     bindings: dict[str, Value] = {name: (OPAQUE + name, ()) for name in free_variables(term)}
 
     def restore(value: Value) -> dict[str, Any]:
@@ -841,9 +841,11 @@ def free_variables(term: dict[str, Any], result: set[str] | None = None) -> set[
 
 
 class Evaluator:
-    def __init__(self, environment: Environment, allowed: set[str], fuel: int | None = None):
+    def __init__(self, environment: Environment, allowed: set[str], fuel: int | None = None, pattern: bool = False):
         self.env = environment
         self.allowed = allowed
+        # Normalizing a rule pattern: succ of a non-natural stays succ(...).
+        self.pattern = pattern
         self.fuel = FUEL if fuel is None else fuel
         self.used: set[str] = set()
         self.memo: dict[tuple[str, tuple[Value, ...]], Value] = {}
@@ -893,6 +895,8 @@ class Evaluator:
             return 0
         if fn == "succ" and len(args) == 1 and isinstance(args[0], int):
             return args[0] + 1
+        if self.pattern and fn == "succ" and len(args) == 1:
+            return (fn, args)
         if override is not None and fn == override[0] and args == override[1]:
             return override[2]
         key = (fn, args)

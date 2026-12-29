@@ -34,6 +34,8 @@ interface RuntimeState {
   readonly shortcutSpecializations: Map<string, NaturalShortcut | false>;
   readonly usedDefinitions: Set<string>;
   readonly allowedDefinitions?: ReadonlySet<string>;
+  /** Normalizing a rule pattern: succ of a non-natural stays succ(…). */
+  readonly pattern?: boolean;
 }
 
 type NaturalOperator = "add" | "mul" | "factorial";
@@ -90,6 +92,7 @@ export function normalizeNativePattern(kernel: Kernel, term: Term, fuel = 1_000_
   const state: RuntimeState = {
     remaining: fuel, calls: 0, reductions: 0, cacheHits: 0,
     memo: new Map(), prefixes: new Map(), valueKeys: new WeakMap(), naturalSpecializations: new Map(), decisionSpecializations: new Map(), shortcutSpecializations: new Map(), usedDefinitions: new Set(),
+    pattern: true,
   };
   const restore = (value: Term): Term => value.tag !== "app" ? value
     : value.fn.startsWith(opaque) && !value.args.length ? v(value.fn.slice(opaque.length))
@@ -213,6 +216,10 @@ function invoke(
   state.calls += 1;
   if (fn === "zero" && args.length === 0) return 0n;
   if (fn === "succ" && args.length === 1 && typeof args[0] === "bigint") return args[0] + 1n;
+  // In a rule pattern, succ(p) of a pattern p that is not a natural is the
+  // successor pattern, matched against a positive natural; its set-theoretic
+  // definition is not unfolded.
+  if (state.pattern && fn === "succ" && args.length === 1) return { tag: "app", fn, args };
   if (override && fn === override.fn && nativeArgsEqual(args, override.args)) return override.value;
 
   const memoKey = `${fn}(${args.map(value => valueKey(value, state.valueKeys)).join(",")})`;

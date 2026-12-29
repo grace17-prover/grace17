@@ -425,7 +425,7 @@ test("Cumulus loads over Core and every library theorem replays", () => {
     "Grace.Cumulus.Real.Natural.realNat.mul",
   ]) assert.equal(kernel.theorems.has(name), true, name);
   assert.deepEqual(loaded.filter(item => item.file.startsWith(library)).flatMap(item => item.evaluations.map(value => value.value)), [
-    "126", "3833759992447475122176", "true", "2", "3", "3", "2",
+    "126", "true", "2", "3", "3", "3833759992447475122176", "2", "-2", "21",
     "true", "[[fraction(1, 0, 1), fraction(1, 0, 1), fraction(3, 0, 1)], [fraction(1, 1, 2), fraction(2, 0, 2), fraction(3, 1, 2)]]",
     "[[fraction(3, 1, 2), fraction(2, 2, 2), fraction(7, 3, 2)], [fraction(1, 1, 2), fraction(2, 0, 2), fraction(3, 1, 2)]]",
     "[some(0), some(7), some(3), some(9), some(5), none]",

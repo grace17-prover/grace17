@@ -389,8 +389,10 @@ An application `f(a₁, …, aₙ)` normalizes in this order:
 **Rule patterns.** When a rule is registered, each argument of its left side
 (each argument of a typing rule's conclusion) is normalized once by this
 relation, with no allow-list and nothing recorded, each variable standing for
-an opaque value `x` that no definition or rule applies to; the result, with
-the variables back in place, is the pattern. So `fst((a, b))` is matched as
+an opaque value `x` that no definition or rule applies to, and `succ(v)` of a
+value `v` that is not a natural left as the application `succ(v)` rather than
+unfolded by the definition of `succ`; the result, with the variables back in
+place, is the pattern. So `fst((a, b))` is matched as
 `fst({{a, a}, {a, b}})`, as evaluation leaves pairs. The rules registered
 before it apply during this normalization. Registration fails when a variable
 of the rule does not survive in its normalized patterns. Matching is then

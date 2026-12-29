@@ -82,7 +82,7 @@ let default_fuel = ref 1000000
 
 (* The evaluator over the given rule tables; `permitted` is the allow-list,
    or every name when a pattern is normalized. *)
-let evaluator_with (computation_rules, typing_rules) env permitted =
+let evaluator_with ?(in_pattern = false) (computation_rules, typing_rules) env permitted =
   let recursive = pairs (get env "recursiveFunctions")
   and bodies = pairs (get env "functionBodies") in
   let rules_of table name = Option.value (Hashtbl.find_opt table name) ~default:[] in
@@ -538,6 +538,8 @@ let evaluator_with (computation_rules, typing_rules) env permitted =
     match (fn, args, override) with
     | "zero", [], _ -> N Z.zero
     | "succ", [N n], _ -> N (Z.succ n)
+    (* Normalizing a rule pattern: succ of a non-natural stays succ(...). *)
+    | "succ", [_], _ when in_pattern -> App (fn, args)
     | _, _, Some (k, v) when k = key -> v
     | _ -> (
       match Hashtbl.find_opt memo key with
@@ -724,7 +726,7 @@ let evaluator_with (computation_rules, typing_rules) env permitted =
 let opaque = "\000pattern:"
 
 let normalize_with rules env term =
-  let evaluate, _ = evaluator_with rules env (fun _ -> true) in
+  let evaluate, _ = evaluator_with ~in_pattern:true rules env (fun _ -> true) in
   let rec variables acc = function
     | V n -> if List.mem n acc then acc else n :: acc
     | App (_, ts) -> List.fold_left variables acc ts

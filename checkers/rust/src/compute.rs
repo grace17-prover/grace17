@@ -423,6 +423,7 @@ pub fn normalize_pattern(env: &Environment, term: &Term) -> Result<Term> {
     variables(term, &mut bindings);
     let mut evaluator = Evaluator::with_allowed(env, None);
     evaluator.fuel = 1_000_000;
+    evaluator.pattern = true;
     Ok(restore(evaluator.evaluate(term, &bindings, None)?))
 }
 
@@ -508,6 +509,8 @@ pub struct Evaluator<'a> {
     decisions: HashMap<String, Option<(String, Vec<String>)>>,
     shortcuts: HashMap<String, Option<(String, Vec<String>)>>,
     selectors: HashMap<String, bool>,
+    /// Normalizing a rule pattern: succ of a non-natural stays succ(...).
+    pattern: bool,
 }
 
 type Override = (String, Vec<Val>, Val);
@@ -529,6 +532,7 @@ impl<'a> Evaluator<'a> {
             decisions: HashMap::new(),
             shortcuts: HashMap::new(),
             selectors: HashMap::new(),
+            pattern: false,
         }
     }
 
@@ -596,6 +600,9 @@ impl<'a> Evaluator<'a> {
         if fn_name == "succ" && args.len() == 1 {
             if let Val::Nat(value) = &args[0] {
                 return Ok(Val::Nat(value + BigUint::one()));
+            }
+            if self.pattern {
+                return Ok(Val::App(fn_name.to_string(), args));
             }
         }
         if let Some((name, expected, value)) = override_ {
