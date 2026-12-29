@@ -1588,7 +1588,8 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
     }
     else if (line.text.startsWith("def ") && measuredClauseIndex(block) > 0) {
       // A definition by a measure stands for the declarations that build it.
-      lines.splice(cursor, end - cursor, ...expandMeasuredDefinition(kernel, block, scope()));
+      const expandedMeasured = expandMeasuredDefinition(kernel, block, scope());
+      lines.splice(cursor, end - cursor, ...expandedMeasured);
       continue;
     }
     else if (line.text.startsWith("def ")) {
@@ -1829,9 +1830,9 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
  * theorem; this declaration feeds its checked proof to the kernel's
  * conservative Replacement-backed recursion schema.
  */
-/** The line of a definition's termination argument: `terminates by μ …` or `measure μ`. */
+/** The line of a definition's termination argument: `termination measure μ …` or `measure μ`. */
 function measuredClauseIndex(block: readonly SourceLine[]): number {
-  return block.findIndex((item, index) => index > 0 && /^(?:terminates\s+by\s|measure\s)/u.test(item.text));
+  return block.findIndex((item, index) => index > 0 && /^(?:termination\s+measure\s|measure\s)/u.test(item.text));
 }
 
 /** The carriers of the parameter types a definition by a measure takes. */
@@ -1939,8 +1940,8 @@ function measuredSubstitute(text: string, values: ReadonlyMap<string, string>): 
 }
 
 /**
- * A definition whose recursion ends with `terminates by μ [since tactic]`
- * or `measure μ` and a `proof` of one bullet per recursive call, as the
+ * A definition whose recursion ends with `termination measure μ [by tactic]`
+ * or `measure μ`, either with a `proof` of one bullet per recursive call, as the
  * declarations that construct it: the measure as a graph on the tuple of
  * parameters, the order of smaller measure (well-founded, by
  * measureOrder.wellFounded), the function by well-founded recursion along
@@ -1956,7 +1957,7 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   const definition = joinDeclarationLines(block.slice(0, clauseAt));
   const assign = findTopLevel(definition, ":=");
   const head = /^def\s+(\S+)\s*(.*)$/u.exec(assign < 0 ? "" : definition.slice(0, assign).trim());
-  if (!head) throw new SurfaceError(header.number, "a definition by a measure is written `def f (a b : Nat) : Nat := body`, then `terminates by μ`");
+  if (!head) throw new SurfaceError(header.number, "a definition by a measure is written `def f (a b : Nat) : Nat := body`, then `termination measure μ by tactic`");
   const name = head[1]!;
   const groups = parseBinderGroups(head[2]!, header.number);
   const result = /^:\s*(\S+)$/u.exec(groups.rest.trim())?.[1];
@@ -1978,15 +1979,13 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   let shared: SourceLine[] | undefined;
   let bullets: SourceLine[][] | undefined;
   const after = block.slice(clauseAt + 1).filter(item => item.text);
-  const terminates = /^terminates\s+by\s+(.+?)(?:\s+since\s+(.+))?$/u.exec(clause.text);
-  if (terminates) {
-    measure = terminates[1]!;
-    if (terminates[2]) shared = [{ ...clause, text: terminates[2], indent: 2 }, ...after.map(item => ({ ...item, indent: item.indent + 2 }))];
-    else if (after.length) throw new SurfaceError(after[0]!.number, "write the decrease proof after since: `terminates by μ since tactic`");
+  const sentence = /^termination\s+measure\s+(.+?)(?:\s+by\s+(.+))?$/u.exec(clause.text);
+  measure = sentence ? sentence[1]! : /^measure\s+(.+)$/u.exec(clause.text)![1]!;
+  if (sentence?.[2]) {
+    shared = [{ ...clause, text: sentence[2], indent: 2 }, ...after.map(item => ({ ...item, indent: item.indent + 2 }))];
   } else {
-    measure = /^measure\s+(.+)$/u.exec(clause.text)![1]!;
     if (after.length) {
-      if (after[0]!.text !== "proof") throw new SurfaceError(after[0]!.number, "after measure μ comes `proof`, then one bullet per recursive call");
+      if (after[0]!.text !== "proof") throw new SurfaceError(after[0]!.number, "after the measure comes `by tactic` on its line, or `proof` and one bullet per recursive call");
       bullets = [];
       for (const item of after.slice(1)) {
         const bullet = /^[.·]\s+(.*)$/u.exec(item.text);
@@ -2049,8 +2048,10 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
   // Is the measure a natural number? Its decreases are then `<` of naturals.
   let natural = false;
   try {
-    const measureTerm = parseTerm(measure, kernel, new Set(parameters), clause.number, scope);
     const natPredicate = resolveOptional("Nat", scope, candidate => kernel.predicates.get(candidate) === 1);
+    const typings = natPredicate ? parameters.map(item => pred(natPredicate, v(item))) : [];
+    const measureTerm = parseTerm(measure, kernel, new Set(parameters), clause.number,
+      { ...scope, localFormulas: () => [...(scope.localFormulas?.() ?? []), ...typings] });
     natural = natPredicate !== undefined && proveRefinement(kernel, measureTerm, natPredicate, [],
       parameters.map(item => pred(natPredicate, v(item)))) !== undefined;
   } catch (error) {
@@ -2058,11 +2059,15 @@ function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceLine[], 
     throw error;
   }
 
-  const inputPieces = projections(input, parameters.length);
+  // Each projection is placed in ℕ, as its parameter is, so the measure and
+  // the body read their arithmetic on it as they do on the parameter.
+  const inputPieces = projections(input, parameters.length).map(item => `(${item}:N)`);
   const step = (() => {
     let text = body;
     const found = callsIn(text);
-    for (const call of [...found].reverse()) text = `${text.slice(0, call.start)}${history}(${nest(call.args.map(item => `(${item})`))})${text.slice(call.end)}`;
+    // A call reads in the result type, as the function's value does.
+    const placed = (call: string): string => resultCarrier ? `(${call}:N)` : call;
+    for (const call of [...found].reverse()) text = `${text.slice(0, call.start)}${placed(`${history}(${nest(call.args.map(item => `(${item})`))})`)}${text.slice(call.end)}`;
     return measuredSubstitute(text, at(inputPieces));
   })();
   const pieces = parameters.map(item => `${item}Piece`);
@@ -2139,7 +2144,13 @@ proof
     lines.push(`\u0000decrease:${index}`);
   });
 
-  // The equation as written, from the step of the recursion.
+  // The equation as written, from the step of the recursion. Its calls are
+  // placed in the result type, which is proved only after it.
+  const stated = (() => {
+    let text = body;
+    if (resultCarrier) for (const call of [...callsIn(text)].reverse()) text = `${text.slice(0, call.start)}(${text.slice(call.start, call.end)}:N)${text.slice(call.end)}`;
+    return text;
+  })();
   const script: string[] = [];
   const leafScript = (text: string, indent: string, typed: boolean, names: readonly string[]): void => {
     const here = nest(names);
@@ -2181,7 +2192,7 @@ proof
   script.push(`  rw ${name}.measured.equation.direct with point`);
   if (parameters.length > 1) script.push(`  try simp [fst.pair, snd.pair]`);
   treeScript(tree, "  ", false, parameters);
-  emit(`theorem ${name}.equation ${binderText}\n  shows ${name}(${parameters.join(", ")}) = ${body}\nproof\n${script.join("\n")}`);
+  emit(`theorem ${name}.equation ${binderText}\n  shows ${name}(${parameters.join(", ")}) = (${stated})\nproof\n${script.join("\n")}`);
 
   // The result type, by induction along the measure.
   if (resultCarrier) {
