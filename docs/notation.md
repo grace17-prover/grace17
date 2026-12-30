@@ -415,6 +415,14 @@ mentioning it, such as `arithmeticTerms(A, D)`, so
 arithmetic progression. The target of a binder notation is any function of
 two arguments, the sequence and the bound.
 
+How far the body reaches is part of the declaration: `notation binder 51
+"∑" => bigSum` makes the body extend over every operator that binds at
+least as tightly as 51, so that in that module `∑ k ≤ n, n choose k` sums
+`n choose k` (the word operator `choose` binds at 55, below `+`). Without a
+number the body extends over products and stops at `+`, precedence 61. A
+declaration in the module itself sets the precedence there; among imported
+declarations of one token the tightest applies.
+
 A sequence defined as a bounded graph may be written out by its value.
 Cumulus declares, after `defgraph taylorTerms (f : Set, X B : Real) (k ∈ ℕ) : ℝ
 := iteratedDerivative(f, k)(X) * (B - X) ^ k / k!`,

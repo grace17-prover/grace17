@@ -4617,8 +4617,14 @@ function elaborateNotation(
   if (alias) { elaborateAliasNotation(kernel, line, scope, environment, alias[1]!, alias[2]!); return; }
   // `notation binder "∑" => realPartialSum for Real`: the big operator
   // `∑ k < n, uₖ` is realPartialSum(u, n), and prints that way again.
-  const binder = /^notation\s+binder\s+"(\S+)"\s*(?:=>|⇒)\s*(\S+?)(?:\s+for\s+(\S+))?$/u.exec(line.text);
-  if (binder) { elaborateBinderNotation(kernel, line, scope, environment, binder[1]!, binder[2]!, binder[3]); return; }
+  // `notation binder 61 "∑" => bigSum`: the body of `∑ k < n, …` extends
+  // over the operators that bind at least as tightly as the precedence, 61
+  // (products, not sums) when none is written.
+  const binder = /^notation\s+binder\s+(?:(\d+)\s+)?"(\S+)"\s*(?:=>|⇒)\s*(\S+?)(?:\s+for\s+(\S+))?$/u.exec(line.text);
+  if (binder) {
+    elaborateBinderNotation(kernel, line, scope, environment, binder[2]!, binder[3]!, binder[4], binder[1] ? Number(binder[1]) : undefined);
+    return;
+  }
   // `notation sequence taylorTerms`: the graph is written in a big operator
   // by its value, `∑ k ≤ n, f⁽ᵏ⁾(A) * (B - A) ^ k / k!`, and prints that way.
   const sequence = /^notation\s+sequence\s+(\S+)$/u.exec(line.text);
@@ -5733,12 +5739,18 @@ function elaborateMixfixNotation(
   registerNotationGuards(kernel, [record]);
 }
 
+/** How far a binder's body extends when its declaration names no precedence: over products, not sums. */
+const BINDER_BODY_PRECEDENCE = 61;
+
 /** A big operator over an index below a bound: `∑ k < n, uₖ` for a two-argument function of the sequence and the bound. */
 function elaborateBinderNotation(
   kernel: Kernel, line: SourceLine, scope: SurfaceScope, environment: SurfaceEnvironment,
-  token: string, rawTarget: string, rawType: string | undefined,
+  token: string, rawTarget: string, rawType: string | undefined, bodyPrecedence?: number,
 ): void {
   if (/[\p{L}\p{N}_(),.\s"]/u.test(token)) throw new SurfaceError(line.number, "a binder token must be a symbol such as ∑");
+  if (bodyPrecedence !== undefined && !(Number.isSafeInteger(bodyPrecedence) && bodyPrecedence >= 0 && bodyPrecedence <= 1000)) {
+    throw new SurfaceError(line.number, "a binder's body precedence is a whole number from 0 to 1000");
+  }
   // A target of two arguments takes the sequence and the bound; one of four,
   // bigSum(add, unit, f, n), sums in the structure whose addition the body's
   // place selects, as + selects it.
@@ -5753,7 +5765,7 @@ function elaborateBinderNotation(
     throw new SurfaceError(line.number, `notation ${token} is already declared in this module`);
   }
   environment.notations.push({
-    token, precedence: 0, fixity: "binder", associativity: "none", kind: "function", reversed: false, target,
+    token, precedence: bodyPrecedence ?? BINDER_BODY_PRECEDENCE, fixity: "binder", associativity: "none", kind: "function", reversed: false, target,
     ...(operandType ? { operandType } : {}), ...(scope.moduleName ? { module: scope.moduleName } : {}),
   });
 }
@@ -20385,7 +20397,7 @@ function visibleInfixNotationGroups(
     // other declarations, which it falls back to.
     const rivals = unique.filter(item => !item.hypothesis?.structureOperand);
     const typedUnique = rivals.filter(notationIsTyped);
-    const aligned = unique.every(item => item.precedence === unique[0]!.precedence &&
+    const aligned = unique.every(item => (item.fixity === "binder" || item.precedence === unique[0]!.precedence) &&
       item.associativity === unique[0]!.associativity && item.kind === unique[0]!.kind &&
       item.reversed === unique[0]!.reversed);
     // One plain declaration may stand beside forms a hypothesis supplies,
@@ -24772,9 +24784,15 @@ function parseTerm(
       boundTypes.set(index.text, { name: index.text, type: "Nat" });
       boundFacts.push(pred("Nat", v(index.text)));
       let body: Term;
-      // The body extends over a product, so ∑ k ≤ n, uₖ * vₖ + w is the sum
-      // plus w; a sum used as a factor is parenthesized.
-      try { body = expression(61); } finally {
+      // The body extends as far as the declaration says: by default over a
+      // product, so ∑ k ≤ n, uₖ * vₖ + w is the sum plus w, and a sum used as
+      // a factor is parenthesized. Imported declarations of one token take
+      // the tightest of their precedences, so a body never reaches further
+      // than one of them allows; a declaration of the module itself decides.
+      // A declaration in this module sets it here.
+      const bodyPrecedence = binderCandidates.find(item => item.module !== undefined && item.module === scope.moduleName)?.precedence ||
+        Math.max(...binderCandidates.map(item => item.precedence || BINDER_BODY_PRECEDENCE));
+      try { body = expression(bodyPrecedence); } finally {
         boundVariables.delete(index.text);
         boundTypes.delete(index.text);
         boundFacts.pop();

@@ -679,7 +679,7 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
     const lambda = sequence ? undefined : lambdaDisplay(graph);
     if (lambda && lambda.domain.tag === "app" && lambda.domain.fn === "omega" && !used.has(lambda.variable)) {
       const lambdaIndex = lambda.variable;
-      const lambdaBody = unaryOperand(lambda.body, { precedence: 60, associativity: "none" }, options);
+      const lambdaBody = unaryOperand(lambda.body, { precedence: (binder.precedence || 61) - 1, associativity: "none" }, options);
       const lambdaBound = term.args[1]!;
       const lambdaInclusive = lambdaBound.tag === "app" && lambdaBound.args.length === 2 && leafName(lambdaBound.fn) === "add" &&
         naturalValue(lambdaBound.args[1]!) === 1n ? lambdaBound.args[0]! : undefined;
@@ -687,7 +687,7 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
         ? `${binder.token} ${lambdaIndex} ≤ ${formatTerm(lambdaInclusive, options)}, ${lambdaBody}`
         : `${binder.token} ${lambdaIndex} < ${formatTerm(lambdaBound, options)}, ${lambdaBody}`;
     }
-    const body = unaryOperand(bodyTerm, { precedence: 60, associativity: "none" }, options);
+    const body = unaryOperand(bodyTerm, { precedence: (binder.precedence || 61) - 1, associativity: "none" }, options);
     // A bound written n + 1 is the inclusive bound ∑ k ≤ n.
     const bound = term.args[1]!;
     const inclusive = bound.tag === "app" && bound.args.length === 2 && leafName(bound.fn) === "add" && naturalValue(bound.args[1]!) === 1n
