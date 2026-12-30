@@ -733,6 +733,17 @@ export function rewriteFact(
     return { formula, proof };
     }
   }
+  // n + 1 and succ(n) are one natural, as in a goal.
+  if (successorAlignment && !aligningSuccessors) {
+    for (const toSuccessor of [true, false]) {
+      const changed = successorForms(kernel, original, toSuccessor, assumptions, facts, visibility);
+      if (!changed) continue;
+      aligningSuccessors = true;
+      try {
+        return rewriteFact(kernel, changed.forward(factProof), ruleProof, assumptions, facts, reverse, underBinders, relief, visibility);
+      } catch { /* the other form, or the mismatch below */ } finally { aligningSuccessors = false; }
+    }
+  }
   throw new RewriteMismatch(orientedRule(schema, reverse), original, failure.unrelieved);
 }
 
@@ -1000,6 +1011,73 @@ export function simplifyEqualityFact(kernel: Kernel, proof: Proof, options: Simp
 
 /** Rewrite every occurrence selected by one checked equality rule. */
 let aligningLambdas = false;
+
+let aligningSuccessors = false;
+// Only the rw and rw … at tactics, written by the user, meet n + 1 with
+// succ(n); procedures that rewrite until a rule fails, simp among them, do not.
+let successorAlignment = false;
+
+/** Run f with rw's successor alignment on. */
+export function withSuccessorAlignment<T>(f: () => T): T {
+  const previous = successorAlignment;
+  successorAlignment = true;
+  try { return f(); } finally { successorAlignment = previous; }
+}
+const NATURAL_ADD = "Grace.Core.Nat.Rec.add";
+const ADD_RIGHT_ONE = "Grace.Core.Nat.Algebra.add.right_one";
+
+/**
+ * The goal with every natural t + 1 written succ(t) (toSuccessor), or every
+ * succ(t) of a non-literal t written t + 1, each step by add.right_one with
+ * Nat(t) from the refinement rules; undefined when nothing changes.
+ */
+function successorForms(kernel: Kernel, goal: Formula, toSuccessor: boolean, assumptions: readonly Formula[],
+  facts: readonly Proof[], visibility: ScopeVisibility | undefined): (GoalRewrite & { readonly forward: (proof: Proof) => Proof }) | undefined {
+  if (!kernel.theorems.has(ADD_RIGHT_ONE)) return undefined;
+  const isOne = (term: Term): boolean => naturalValue(term) === 1n;
+  const find = (term: Term): Term | undefined => {
+    if (term.tag !== "app") return undefined;
+    for (const argument of term.args) { const found = find(argument); if (found) return found; }
+    if (toSuccessor && term.fn === NATURAL_ADD && term.args.length === 2 && isOne(term.args[1]!)) return term;
+    if (!toSuccessor && term.fn === "succ" && term.args.length === 1 && naturalValue(term.args[0]!) === undefined) return term;
+    return undefined;
+  };
+  const inFormula = (formula: Formula): Term | undefined => {
+    switch (formula.tag) {
+      case "bottom": return undefined;
+      case "eq": return find(formula.left) ?? find(formula.right);
+      case "pred": { for (const argument of formula.args) { const found = find(argument); if (found) return found; } return undefined; }
+      case "forall": case "exists": return undefined;
+      default: return inFormula(formula.left) ?? inFormula(formula.right);
+    }
+  };
+  let current = goal;
+  const steps: { readonly equality: Proof; readonly hole: string; readonly motive: Formula }[] = [];
+  for (let round = 0; round < 32; round += 1) {
+    const target = inFormula(current);
+    if (!target || target.tag !== "app") break;
+    const operand = target.args[0]!;
+    const natural = proveRefinement(kernel, operand, "Nat", [], assumptions, facts, visibility);
+    if (!natural) break;
+    // add(t, 1) = succ(t)
+    const law = impElim(at(theorem(ADD_RIGHT_ONE), operand), natural);
+    const replacement = toSuccessor ? app("succ", operand) : app(NATURAL_ADD, operand, nat(1));
+    let hole = "__successor";
+    while (freeFormulaVariables(current).has(hole)) hole += "_";
+    const motive = replaceFormulaTerm(current, target, v(hole), false);
+    // The step back: from the formula with `replacement` to the one with `target`.
+    steps.push({ equality: law, hole, motive });
+    current = substituteFormula(motive, hole, replacement);
+  }
+  if (!steps.length) return undefined;
+  return {
+    goal: current,
+    // toSuccessor: law is t + 1 = succ(t); the goal had t + 1, now succ(t):
+    // back by eqElim reversed. Otherwise the goal had succ(t), now t + 1.
+    lift: proof => steps.reduceRight((inner, step) => eqElim(step.equality, step.hole, step.motive, inner, toSuccessor), proof),
+    forward: proof => steps.reduce((inner, step) => eqElim(step.equality, step.hole, step.motive, inner, !toSuccessor), proof),
+  };
+}
 
 let lambdaRewriteDepth = 0;
 
@@ -1275,6 +1353,19 @@ export function rewriteGoal(
   // fresh point, and replace the lambda by the lambda of the rewritten body.
   const inside = rewriteInsideLambdas(kernel, goal, ruleProof, assumptions, facts, reverse, relief, visibility);
   if (inside) return inside;
+  // n + 1 and succ(n) are one natural: a rule written with either meets a
+  // goal written with the other, the goal's form changed by add.right_one.
+  if (successorAlignment && !aligningSuccessors) {
+    for (const toSuccessor of [true, false]) {
+      const changed = successorForms(kernel, goal, toSuccessor, assumptions, facts, visibility);
+      if (!changed) continue;
+      aligningSuccessors = true;
+      try {
+        const step = rewriteGoal(kernel, changed.goal, ruleProof, assumptions, facts, reverse, underBinders, relief, visibility);
+        return { goal: step.goal, lift: proof => changed.lift(step.lift(proof)) };
+      } catch { /* the other form, or the mismatch below */ } finally { aligningSuccessors = false; }
+    }
+  }
   // Aligned once: the rewrite of the aligned goal is first-order.
   const aligned = aligningLambdas ? undefined : alignLambdas(kernel, pattern, variableSet, goal, assumptions);
   if (aligned && !formulaEquals(aligned.goal, goal)) {

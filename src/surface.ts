@@ -21,7 +21,7 @@ import { InstanceResolutionError, InstanceResolutionLimitError, instancePredicat
   functionValueSorts, isBindingPredicate, isTransparentPredicate, openGuardFact, proveClosedDisequality, proveLiteralDisequality, proveLiteralDistinctnessGoal, refuteLiteralEquation, registerGuardPredicate,
   type GuardFact, type ScopeVisibility,
 } from "./type-system.ts";
-import { closedNumeralEquation, matchFormula } from "./tactics.ts";
+import { closedNumeralEquation, matchFormula, withSuccessorAlignment } from "./tactics.ts";
 import { createSimpSession, prepareRewrites, rewriteFact, rewriteGoal, RewriteMismatch, settle, simplifyEqualityFact, simplifyEqualityGoal, simplifyFormulaFact, simplifyFormulaGoal, boundedComputation, unfoldedSize, withinComputeBudget, DEFAULT_COMPUTE_BUDGET, type BackchainOptions, type GoalRewrite, type PreparedRewrites, type SettleStats } from "./tactics.ts";
 import { excludedMiddle, proveCongruence, proveTautology } from "./decision-procedures.ts";
 import { proveRealLinearArithmetic, unplacedRealAtoms, type RealLinearArithmeticContext } from "./real-linarith.ts";
@@ -9364,8 +9364,11 @@ function elaborateTacticTheorem(
           try {
             return run(rewrite[4]);
           } catch (error) {
-            if (rewrite[4] || !(error instanceof RewriteMismatch)) throw error;
-            try { return run(true); } catch { throw error; }
+            if (!(error instanceof RewriteMismatch)) throw error;
+            if (!rewrite[4]) { try { return run(true); } catch { /* below */ } }
+            // Last, n + 1 meets succ(n): a rule stated with either rewrites
+            // a target written with the other.
+            try { return withSuccessorAlignment(() => run(rewrite[4])); } catch { throw error; }
           }
         };
         for (const candidate of candidates) {
