@@ -3,7 +3,8 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
-import { isIdentifier, splitAtFirstWord, splitAtToken, splitAtWord, tacticStep } from "./tactic-syntax.ts";
+import { requiresClause } from "./declaration-syntax.ts";
+import { bracketed, isIdentifier, splitAtFirstWord, splitAtToken, splitAtWord, tacticStep } from "./tactic-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -1286,7 +1287,7 @@ export function elaborateTacticTheorem(
     }
     // rwa h is rw h followed by closing the rewritten goal from the context;
     // rwa h at fact rewrites the fact and then uses it.
-    const rewriteAndClose = /^rwa\s+(.+)$/u.exec(command);
+    const rewriteAndClose = step.head === "rwa" && step.rest ? [command, step.rest] : null;
     if (rewriteAndClose) {
       // Several facts after `at` are each rewritten, and the goal closes
       // from whichever of them matches.
@@ -1300,7 +1301,7 @@ export function elaborateTacticTheorem(
       close(line, nested.proof);
       continue;
     }
-    const rewriteHead = /^(?:rewrite|rw)\s+(.+)$/u.exec(command);
+    const rewriteHead = (step.head === "rw" || step.head === "rewrite") && step.rest ? [command, step.rest] : null;
     let rewrite: readonly [string, string | undefined, string, string | undefined, boolean] | undefined;
     if (rewriteHead) {
       let payload = rewriteHead[1]!.trim();
@@ -1838,7 +1839,8 @@ export function elaborateTacticTheorem(
       });
       continue;
     }
-    const obtain = /^obtain\s+(.+?)\s*:=\s*(.+)$/u.exec(command);
+    const obtained = step.head === "obtain" ? splitAtToken(step.rest, ":=") : undefined;
+    const obtain = obtained?.before && obtained.after ? [command, obtained.before, obtained.after] : null;
     if (obtain) {
       const sourceProof = parseProofExpression(kernel, obtain[2]!, current, variables, line.number, scope);
       const sourceFormula = kernel.checkProof(sourceProof, current.assumptions);
@@ -2002,7 +2004,7 @@ export function elaborateTacticTheorem(
       current.locals.set(name, { proof, formula });
       continue;
     }
-    const applyMatch = /^apply\s+(.+)$/.exec(command);
+    const applyMatch = step.head === "apply" && step.rest ? [command, step.rest] : null;
     if (applyMatch) {
       let proof = parseProofExpression(kernel, applyMatch[1]!, current, variables, line.number, scope,
         { expectedConclusion: current.goal, applicationGoal: true });
@@ -2029,7 +2031,8 @@ export function elaborateTacticTheorem(
       });
       continue;
     }
-    const show = /^show\s+(.+?)\s*:=\s*(.+)$/u.exec(command);
+    const shown = step.head === "show" ? splitAtToken(step.rest, ":=") : undefined;
+    const show = shown?.before && shown.after ? [command, shown.before, shown.after] : null;
     if (show) {
       const stated = parseFormula(show[1]!, kernel, variables, line.number, scope);
       if (!formulaEquals(stated, current.goal)) {
@@ -2039,7 +2042,7 @@ export function elaborateTacticTheorem(
       close(line, parseProofExpression(kernel, show[2]!, current, variables, line.number, scope, { expectedConclusion: current.goal }));
       continue;
     }
-    const exact = /^exact\s+(?!⟨)(.+)$/u.exec(command);
+    const exact = step.head === "exact" && step.rest && !step.rest.startsWith("⟨") ? [command, step.rest] : null;
     if (exact) {
       let given: Proof;
       try {
@@ -2728,7 +2731,7 @@ export function elaborateTacticTheorem(
     // The subject of `cases` and `rcases` is a local fact, a projection of
     // one, or a proof expression: `(thm with h)` parenthesised, or
     // `thm with h` bare, the pattern following the last top-level `with`.
-    const casesCommand = /^(cases|rcases)\s+(.+)$/su.exec(command);
+    const casesCommand = (step.head === "cases" || step.head === "rcases") && step.rest ? [command, step.head, step.rest] : null;
     const casesWith = casesCommand ? lastTopLevelWord(casesCommand[2]!, "with") : -1;
     const casesSubject = casesWith > 0 ? casesCommand![2]!.slice(0, casesWith).trim() : undefined;
     const casesPattern = casesWith > 0 ? casesCommand![2]!.slice(casesWith + 4).trim() : undefined;
@@ -2945,7 +2948,8 @@ export function elaborateTacticTheorem(
     }
     // `by_cases h : P` splits on P by excluded middle: the first goal has
     // h : P, the second h : ¬P, with a bullet for each as after `cases`.
-    const byCases = /^by_cases\s+(?:([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*)?(.+)$/u.exec(command);
+    const caseClause = step.head === "by_cases" ? requiresClause(`requires ${step.rest}`) : undefined;
+    const byCases = caseClause?.formula ? [command, caseClause.name, caseClause.formula] : null;
     if (byCases) {
       const name = byCases[1] ?? "h";
       if (current.locals.has(name)) throw new SurfaceError(line.number, `local proof ${name} already exists`);
@@ -3096,7 +3100,10 @@ export function elaborateTacticTheorem(
         continue;
       }
     }
-    const congruence = /^(?:cc|congruence)(?:\s*\[(.*)\])?$/su.exec(command);
+    const congruenceName = ["congruence", "cc"].find(name => command.startsWith(name) && !/\w/u.test(command[name.length] ?? ""));
+    const congruenceRest = congruenceName ? command.slice(congruenceName.length).trim() : undefined;
+    const congruence = congruenceRest === undefined ? null : !congruenceRest ? [command, undefined]
+      : bracketed(congruenceRest, "[") !== undefined ? [command, bracketed(congruenceRest, "[")] : null;
     if (congruence) {
       const guards = openedGuardFacts(kernel, current.assumptions, current.locals.values(), visibility);
       if (congruence[1] === undefined) {
@@ -3126,7 +3133,7 @@ export function elaborateTacticTheorem(
         [...listed, ...guards].map(item => ({ formula: item.formula, proof: item.proof }))));
       continue;
     }
-    const witness = /^(?:witness|use)\s+(.+)$/.exec(command);
+    const witness = (step.head === "witness" || step.head === "use") && step.rest ? [command, step.rest] : null;
     if (witness) {
       const target = goalThroughDefinition(["exists"]).goal;
       if (target.tag !== "exists") throw new SurfaceError(line.number, "witness requires an existential goal");
@@ -3165,7 +3172,9 @@ export function elaborateTacticTheorem(
     // `change P` replaces the goal by P, and `change P at h` restates the
     // fact h as P, when the two differ only through definitions and the
     // fields of structures: the bridges `exact` uses, checked once here.
-    const change = /^change\s+(.+?)(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?$/u.exec(command);
+    const changedAt = step.head === "change" ? splitAtWord(step.rest, "at") : undefined;
+    const change = step.head !== "change" || !step.rest ? null
+      : changedAt?.before && isIdentifier(changedAt.after) ? [command, changedAt.before, changedAt.after] : [command, step.rest, undefined];
     if (change) {
       const stated = parseFormula(change[1]!, kernel, variables, line.number, scope);
       const name = change[2];
@@ -3277,7 +3286,7 @@ export function elaborateTacticTheorem(
       }
       continue;
     }
-    const linearCombination = /^linear_combination\s+(.+)$/.exec(command);
+    const linearCombination = step.head === "linear_combination" && step.rest ? [command, step.rest] : null;
     if (linearCombination) {
       if (current.goal.tag !== "eq") throw new SurfaceError(line.number, "linear_combination requires an equality goal");
       const expression = linearCombination[1]!.trim();

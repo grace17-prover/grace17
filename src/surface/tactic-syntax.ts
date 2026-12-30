@@ -70,3 +70,41 @@ export function bracketed(text: string, open: "[" | "(" | "⟨"): string | undef
   const end = closingBracket(text, 0);
   return end === text.length - 1 ? text.slice(1, -1) : undefined;
 }
+
+/** The identifier a text begins with, if any, and the text after it. */
+export function leadingIdentifier(text: string): { readonly name: string; readonly rest: string } | undefined {
+  const match = /^[\p{L}_][\p{L}\p{M}\p{N}_']*/u.exec(text);
+  return match ? { name: match[0], rest: text.slice(match[0].length).trim() } : undefined;
+}
+
+/**
+ * A step whose head is `name` written alone or followed directly by a
+ * bracket, `simp[f]` as `simp [f]`: the text after the name; undefined
+ * when the command has another head.
+ */
+export function afterHead(command: string, name: string): string | undefined {
+  if (!command.startsWith(name) || /[\p{L}\p{N}_'?]/u.test(command[name.length] ?? "")) return undefined;
+  return command.slice(name.length).trim();
+}
+
+/**
+ * The rule part of a simp step, `with rules` or `[rules]`, read off the
+ * front of the text: the rules (undefined when none are written) and
+ * the rest.
+ */
+export function simpRules(text: string): { readonly with?: string; readonly list?: string; readonly rest: string } | undefined {
+  if (text.startsWith("[")) {
+    const end = closingBracket(text, 0);
+    if (end < 0) return undefined;
+    return { list: text.slice(1, end), rest: text.slice(end + 1).trim() };
+  }
+  if (/^with\s/u.test(text)) {
+    const body = text.slice(4).trim();
+    for (const word of ["using", "at"]) {
+      const split = splitAtFirstWord(body, word);
+      if (split) return { with: split.before, rest: `${word} ${split.after}` };
+    }
+    return { with: body, rest: "" };
+  }
+  return { rest: text };
+}
