@@ -293,3 +293,40 @@ export function callShape(text: string): { readonly name: string; readonly args:
   const name = text.slice(0, open);
   return /^\S+$/u.test(name) ? { name, args: text.slice(open + 1, -1) } : undefined;
 }
+
+/**
+ * The keywords that begin a declaration or directive, the longer phrases
+ * first: a line beginning with one ends the block before it.
+ */
+const BLOCK_KEYWORDS: readonly string[] = [
+  "noncomputable transfinite def", "noncomputable foundation def", "noncomputable well-founded def",
+  "local register", "export open",
+  "private", "datatype", "structure", "class", "defgraph", "defchoose", "defunique", "define", "def", "predicate",
+  "theorem", "lemma", "instance", "eval", "notation", "register", "tactic", "module", "import", "namespace",
+  "section", "variable", "hypothesis", "open", "end",
+];
+
+/**
+ * The keyword phrase a line begins with, its words separated by any
+ * whitespace and the last ending at a word boundary, or followed by
+ * whitespace when `spaced`.
+ */
+export function leadingKeyword(text: string, spaced = false): string | undefined {
+  for (const phrase of BLOCK_KEYWORDS) {
+    let at = 0;
+    const words = phrase.split(" ");
+    let matched = true;
+    for (const [index, word] of words.entries()) {
+      if (!text.startsWith(word, at)) { matched = false; break; }
+      at += word.length;
+      const next = text[at];
+      const last = index === words.length - 1;
+      if (!last || spaced) {
+        if (next === undefined || !/\s/u.test(next)) { matched = false; break; }
+        if (!last) while (/\s/u.test(text[at] ?? "")) at += 1;
+      } else if (next !== undefined && /\w/u.test(next)) { matched = false; break; }
+    }
+    if (matched) return phrase;
+  }
+  return undefined;
+}

@@ -5,7 +5,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { callShape, parseDeclarationHeading, parseNotationDeclaration, requiresClause, topLevelIndex } from "../src/surface/declaration-syntax.ts";
+import { callShape, leadingKeyword, parseDeclarationHeading, parseNotationDeclaration, requiresClause, topLevelIndex } from "../src/surface/declaration-syntax.ts";
 
 test("a heading reads as keyword, name, binder groups, result type, and value", () => {
   const heading = "defgraph matrixSum (R n M N : Set) (p ∈ n × n) : Ring.carrier(R) := M(p) + N(p)";
@@ -62,4 +62,15 @@ test("a notation declaration reads as form, precedence, token, target, via, and 
   assert.deepEqual(parseNotationDeclaration("notation numeral _ => ringNat(R.add, R.zero, R.one, _) for R.carrier")?.underscore, true);
   assert.deepEqual(callShape("Morphism(M, dom, cod, _, _, _)"), { name: "Morphism", args: "M, dom, cod, _, _, _" });
   assert.equal(callShape("f(a)(b)"), undefined);
+});
+
+test("a line's leading keyword is the longest phrase it begins with", () => {
+  assert.equal(leadingKeyword("noncomputable   well-founded def f"), "noncomputable well-founded def");
+  assert.equal(leadingKeyword("local register simp h"), "local register");
+  assert.equal(leadingKeyword("define f"), "define");
+  assert.equal(leadingKeyword("defgraph f (x ∈ A) : B := x"), "defgraph");
+  assert.equal(leadingKeyword("definitely"), undefined);
+  assert.equal(leadingKeyword("end"), "end");
+  assert.equal(leadingKeyword("end", true), undefined);
+  assert.equal(leadingKeyword("theorem t", true), "theorem");
 });

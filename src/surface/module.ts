@@ -3,7 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
-import { requiresName } from "./declaration-syntax.ts";
+import { leadingKeyword, parseDeclarationHeading, requiresName } from "./declaration-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -425,36 +425,41 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       continue;
     }
     let end = cursor + 1;
-    while (end < lines.length && !/^(?:private|local\s+register|noncomputable\s+(?:transfinite|foundation|well-founded)\s+def|datatype|structure|class|defgraph|defchoose|defunique|def|define|predicate|theorem|lemma|instance|eval|notation|register|tactic|module|import|namespace|section|variable|hypothesis|export\s+open|open|end)\b/.test(lines[end]!.text)) end += 1;
+    while (end < lines.length && !leadingKeyword(lines[end]!.text)) end += 1;
     let block = clauseSpan > 1 ? [line, ...lines.slice(cursor + clauseSpan, end)] : lines.slice(cursor, end);
     if (privateMatch) block = [line, ...block.slice(1)];
     currentBlock = block;
     if (sections.length) {
-      const theoremHeader = /^(theorem|lemma|instance)\s+(\S+)(.*)$/.exec(line.text);
+      const heading = parseDeclarationHeading(line.text);
+      const headed = (keywords: readonly string[]) => keywords.includes(heading.keyword) && !heading.modifiers.length && heading.name &&
+        leadingKeyword(line.text, true) === heading.keyword
+        ? [line.text, heading.keyword, heading.name.text, line.text.slice(heading.name.end)] as const : undefined;
+      const theoremHeader = headed(["theorem", "lemma", "instance"]);
       // A definition in a section takes the section variables as its leading
       // parameters, in order, and is applied without them inside the section;
       // a form with proof obligations takes the section hypotheses as its
       // premises, as a theorem of the section does.
       const definitionHeader = theoremHeader ? undefined
-        : /^(def|define|predicate|class|structure|defgraph|defunique|defchoose)\s+(\S+)(?:\s+(.*))?$/.exec(line.text);
+        : headed(["def", "define", "predicate", "class", "structure", "defgraph", "defunique", "defchoose"]);
       if (definitionHeader) {
         const variables = parseBinderGroups(sectionVariables().join(" "), line.number).binders.map(item => item.name);
         const declared = qualifyDeclaration(surfaceSymbol(definitionHeader[2]!), scope());
-        block = sectionDefinitionBlock(block, definitionHeader[1]!, definitionHeader[2]!, definitionHeader[3] ?? "",
+        block = sectionDefinitionBlock(block, definitionHeader[1]!, definitionHeader[2]!, definitionHeader[3].trim(),
           sectionVariables(), sectionHypotheses());
         sections.at(-1)!.definitions.push({ name: declared, variables });
         if (definitionHeader[1] === "defunique" || definitionHeader[1] === "defchoose") {
           sections.at(-1)!.definitions.push({ name: `${declared}.candidates`, variables });
         }
-      } else if (!theoremHeader && !/^(?:local\s+)?register\s/u.test(line.text)) {
+      } else if (!theoremHeader && !["register", "local register"].includes(leadingKeyword(line.text, true) ?? "")) {
         throw new SurfaceError(line.number, "a theorem section holds variable, hypothesis, and notation ring clauses, register declarations, " +
           "theorem, lemma, and instance declarations, and the definition forms def, predicate, class, structure, " +
           "defgraph, defunique, and defchoose; datatype, noncomputable recursion, imports, namespaces, and other " +
           "notation belong outside sections");
       }
     }
-    if (sections.length && /^(theorem|lemma|instance)\s/.test(line.text)) {
-      const theoremHeader = /^(theorem|lemma|instance)\s+(\S+)(.*)$/.exec(line.text)!;
+    const sectionTheorem = sections.length ? parseDeclarationHeading(line.text) : undefined;
+    if (sectionTheorem && ["theorem", "lemma", "instance"].includes(leadingKeyword(line.text, true) ?? "") && sectionTheorem.name) {
+      const theoremHeader = [line.text, sectionTheorem.keyword, sectionTheorem.name.text, line.text.slice(sectionTheorem.name.end)] as const;
       const restated = restatedSectionVariable(theoremHeader[3]!.trim(), sectionVariables(), line.number);
       if (restated) {
         throw new SurfaceError(line.number, `the section already binds ${restated}; a ${theoremHeader[1]} in a section ` +
@@ -473,11 +478,13 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
     }
     const definitionStart = definitions.length, theoremStart = theorems.length;
     let inferredMeasure: string | undefined;
-    if (line.text.startsWith("noncomputable transfinite def ")) definitions.push(elaborateTransfiniteDefinition(kernel, block, scope()));
-    else if (line.text.startsWith("noncomputable foundation def ")) definitions.push(elaborateMembershipRecursiveDefinition(kernel, block, scope()));
-    else if (line.text.startsWith("noncomputable well-founded def ")) definitions.push(elaborateWellFoundedSetDefinition(kernel, block, scope()));
-    else if (line.text.startsWith("datatype ")) definitions.push(elaborateDatatype(kernel, block, scope(), environment));
-    else if (line.text.startsWith("structure ")) {
+    // The declaration keyword, followed by whitespace, selects the elaborator.
+    const keyword = leadingKeyword(line.text, true);
+    if (keyword === "noncomputable transfinite def") definitions.push(elaborateTransfiniteDefinition(kernel, block, scope()));
+    else if (keyword === "noncomputable foundation def") definitions.push(elaborateMembershipRecursiveDefinition(kernel, block, scope()));
+    else if (keyword === "noncomputable well-founded def") definitions.push(elaborateWellFoundedSetDefinition(kernel, block, scope()));
+    else if (keyword === "datatype") definitions.push(elaborateDatatype(kernel, block, scope(), environment));
+    else if (keyword === "structure") {
       const structure = elaborateStructure(kernel, block, scope(), environment);
       definitions.push(...structure.definitions);
       theorems.push(...structure.theorems);
@@ -485,7 +492,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
         name, lineStart: line.number, lineEnd: block.findLast(item => item.text)?.number ?? line.number,
       })));
     }
-    else if (line.text.startsWith("defgraph ")) {
+    else if (keyword === "defgraph") {
       const graph = elaborateGraphDefinition(kernel, block, scope());
       definitions.push(graph.definition);
       theorems.push(...graph.theorems);
@@ -497,7 +504,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
           graph.theorems.filter(name => name.endsWith(".closed")), sectionHypotheses(), line.number));
       }
     }
-    else if (line.text.startsWith("defchoose ") || line.text.startsWith("defunique ")) {
+    else if (keyword === "defchoose" || keyword === "defunique") {
       // The existence and uniqueness theorems it generates are theorems,
       // so an annotation in the declaration lasts for the declaration only.
       moduleLevelAnnotations = annotationsFor(kernel);
@@ -514,7 +521,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
           chosen.theorems.filter(name => name.endsWith(".exists") || name.endsWith(".unique")), sectionHypotheses(), line.number));
       }
     }
-    else if (line.text.startsWith("def ") && (measuredClauseIndex(block) > 0 ||
+    else if (keyword === "def" && (measuredClauseIndex(block) > 0 ||
         block.every(item => item.text !== "proof") && (inferredMeasure = inferMeasure(kernel, block, scope())) !== undefined)) {
       // A definition by a measure stands for the declarations that build it.
       // Without a measure line, the one inferMeasure finds is written in.
@@ -529,7 +536,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       lines.splice(cursor, end - cursor, ...expandedMeasured);
       continue;
     }
-    else if (line.text.startsWith("def ")) {
+    else if (keyword === "def") {
       const marker = block.findIndex(item => item.text === "proof");
       const declaration = marker < 0 ? block : block.slice(0, marker);
       // The arrow of a recursive header stands at top level; the one of a
@@ -547,15 +554,15 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
         theoremLocations.push(...fieldEquations.map(item => ({ name: item, lineStart: line.number, lineEnd: line.number })));
       }
     }
-    else if (line.text.startsWith("define ")) {
+    else if (keyword === "define") {
       const marker = block.findIndex(item => item.text === "proof");
       const name = elaborateDefinition(kernel, marker < 0 ? block : block.slice(0, marker), scope());
       definitions.push(name);
       recordDefinitionType(name, line, block, marker);
     }
-    else if (line.text.startsWith("predicate ")) definitions.push(elaboratePredicateDefinition(kernel, block, scope()));
-    else if (line.text.startsWith("class ")) definitions.push(elaborateClassDefinition(kernel, block, scope(), environment));
-    else if (line.text.startsWith("theorem ") || line.text.startsWith("lemma ") || line.text.startsWith("instance ")) {
+    else if (keyword === "predicate") definitions.push(elaboratePredicateDefinition(kernel, block, scope()));
+    else if (keyword === "class") definitions.push(elaborateClassDefinition(kernel, block, scope(), environment));
+    else if (keyword === "theorem" || keyword === "lemma" || keyword === "instance") {
       // An annotation written in a theorem's statement or proof belongs to
       // that theorem: it elaborates against a copy of the module's
       // annotations, which the next declaration sees unchanged.
@@ -677,7 +684,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
                 proof: kernel.theoremProofs.get(`${name}.generalized_induction_aux`)!,
               } } : {}),
             ...(kernel.theoremTacticTraces.get(name) ? { trace: kernel.theoremTacticTraces.get(name)! } : {}),
-            instance: line.text.startsWith("instance "),
+            instance: keyword === "instance",
             annotations: [...(kernelAnnotations.get(kernel) ?? [])].filter(([term]) => !annotationsBefore.has(term)),
           });
           while (declarationCache.size > maximumTheoremDeclarations) {
@@ -719,11 +726,11 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
         lineEnd,
       });
     }
-    else if (line.text.startsWith("eval ")) evaluations.push(elaborateEvaluation(kernel, block, scope()));
-    else if (line.text.startsWith("notation ")) {
+    else if (keyword === "eval") evaluations.push(elaborateEvaluation(kernel, block, scope()));
+    else if (keyword === "notation") {
       elaborateNotation(kernel, block, scope(), environment);
       notationDeclarations += 1;
-    } else if (line.text.startsWith("register ")) {
+    } else if (keyword === "register") {
       const before = environment.registrations.length;
       elaborateRegistration(kernel, block, scope(), environment);
       notationDeclarations += 1;
@@ -733,7 +740,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       if (leaked) {
         throw new SurfaceError(line.number, `${shortName(leaked.predicate)} is private, so its registration cannot be exported; write local register`);
       }
-    } else if (/^local\s+register\s/u.test(line.text)) {
+    } else if (keyword === "local register") {
       // `local register …` lasts to the end of the enclosing section, or of
       // the module: it is withdrawn there and never exported.
       const text = line.text.replace(/^local\s+/u, "");
@@ -747,7 +754,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       if (frame) (frame.locals ??= []).push(...added);
       else moduleLocals.push(...added);
       surfaceState.registrationEpoch += 1;
-    } else if (line.text.startsWith("tactic ")) elaborateTacticDeclaration(block, scope(), environment);
+    } else if (keyword === "tactic") elaborateTacticDeclaration(block, scope(), environment);
     else throw new SurfaceError(line.number, "expected a module directive, open/export open, datatype, structure, definition, class, theorem, lemma, instance, notation, register, tactic, recursive definition, or eval command");
     for (let i = definitionStart; i < definitions.length; i++) names.register(definitions[i]!, moduleName);
     for (let i = theoremStart; i < theorems.length; i++) names.register(theorems[i]!, moduleName);
