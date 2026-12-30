@@ -7,7 +7,7 @@ import { NameResolutionIndex, AmbiguousNameError } from "./name-resolution.ts";
 import { resolveImportName } from "./module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "./ast.ts";
 import { sha256Hex } from "./hash.ts";
-import { lambdasAvailable, liftLambda } from "./lambda.ts";
+import { lambdasAvailable, liftLambda, proveBoundedTyping } from "./lambda.ts";
 import { bind, ctor, isLiftedSymbol, Kernel, KernelError, type ConstructorSpec, type DatatypeRecord, type DefinitionRecord, type EvaluationStats, type KernelAdmissionEvent, type Pattern, type RecursiveEquation } from "./kernel.ts";
 import { compute,
   andElimLeft, andElimRight, andIntro, assume, at, axiom, calc, congr, definition, dne, eqElim, existsElim, existsIntro,
@@ -20120,116 +20120,6 @@ function defaultSettleRules(kernel: Kernel, line: number, scope: SurfaceScope): 
 function defaultSimpRules(kernel: Kernel, scope: SurfaceScope, mentioned: readonly Formula[] = []): readonly Proof[] {
   const lambdas = lambdaValueRules(kernel, mentioned);
   return lambdas.length ? [...registrationTables(kernel, scope).simp, ...lambdas] : registrationTables(kernel, scope).simp;
-}
-
-/**
- * A bounded typing goal, ∀ k ∈ S, P(…k…), such as the values of a summand
- * ∀ k ∈ n, (i ∈ ℕ ↦ e)(k) ∈ A: introduce k with k ∈ S (and Nat(k) when S
- * is a natural, so k ∈ ℕ), β-reduce each lambda applied to a term whose
- * membership in the lambda's domain the refinement rules prove, by the
- * lambda's value law, and prove what remains by the refinement rules. The
- * proof transports back through each β step by equality elimination.
- */
-function proveBoundedTyping(kernel: Kernel, goal: Formula, assumptions: readonly Formula[], facts: readonly Proof[],
-  visibility: ScopeVisibility | undefined): Proof | undefined {
-  if (goal.tag !== "forall" || goal.body.tag !== "imp" || goal.body.left.tag !== "pred" || goal.body.left.pred !== "in" ||
-      goal.body.left.args.length !== 2 || goal.body.left.args[0]!.tag !== "var" || goal.body.left.args[0]!.name !== goal.variable) return undefined;
-  const taken = new Set<string>();
-  for (const item of assumptions) for (const name of freeFormulaVariables(item)) taken.add(name);
-  for (const name of freeFormulaVariables(goal)) taken.add(name);
-  // A name of its own per use, so no fact of the context can mention it.
-  // A name of its own, from the goal, so that two such proofs nested in one
-  // tactic proof never share a variable, and the same goal always gets the
-  // same proof.
-  const point = freshSurfaceVariable(`λk${sha256Hex(formulaCanonical(goal)).slice(0, 8)}`, taken);
-  const bound = goal.body.left.args[1]!;
-  const membership = pred("in", v(point), bound);
-  let body = substituteFormula(goal.body.right, goal.variable, v(point));
-  const inner: Formula[] = [...assumptions, membership];
-  const innerFacts: Proof[] = [...facts];
-  // k ∈ n for a natural n makes k a natural.
-  const naturalMember = "Grace.Cumulus.Nat.Foundation.natural.member";
-  if (kernel.theorems.has(naturalMember)) {
-    const boundNatural = proveRefinement(kernel, bound, "Nat", [], assumptions, facts, visibility);
-    if (boundNatural) {
-      const law = kernel.checkProof(at(theorem(naturalMember), bound), []);
-      // natural.member (n : Nat) shows ∀ i ∈ n, Nat(i): Nat(n) → ∀ i, i ∈ n → Nat(i)
-      if (law.tag === "imp") {
-        const instance = forallElim(impElim(at(theorem(naturalMember), bound), boundNatural), v(point));
-        try {
-          const proof = impElim(instance, assume(membership));
-          if (kernel.checkProof(proof, inner).tag === "pred") innerFacts.push(proof);
-        } catch { /* not of that shape */ }
-      }
-    }
-  }
-  // β steps, outermost first, at most a few nested lambdas deep.
-  const steps: { readonly before: Formula; readonly equation: Proof; readonly target: Term }[] = [];
-  const findRedex = (formula: Formula): Term | undefined => {
-    let found: Term | undefined;
-    const visit = (term: Term): void => {
-      if (found || term.tag !== "app") return;
-      if (term.fn.split(".").at(-1) === "apply" && term.args.length === 2 && term.args[0]!.tag === "app" &&
-          isLiftedSymbol(term.args[0]!.fn) && kernel.theorems.has(`${term.args[0]!.fn}.value`)) { found = term; return; }
-      term.args.forEach(visit);
-    };
-    const walk = (item: Formula): void => {
-      if (found) return;
-      if (item.tag === "eq") { visit(item.left); visit(item.right); }
-      else if (item.tag === "pred") item.args.forEach(visit);
-      else if (item.tag === "imp" || item.tag === "and" || item.tag === "or" || item.tag === "iff") { walk(item.left); walk(item.right); }
-    };
-    walk(formula);
-    return found;
-  };
-  for (let round = 0; round < 8; round += 1) {
-    const redex = findRedex(body);
-    if (!redex || redex.tag !== "app") break;
-    const lambda = redex.args[0] as Extract<Term, { tag: "app" }>;
-    const argument = redex.args[1]!;
-    const law = at(theorem(`${lambda.fn}.value`), ...lambda.args, argument);
-    const statement = kernel.checkProof(law, []);
-    if (statement.tag !== "imp" || statement.left.tag !== "pred" || statement.right.tag !== "eq") break;
-    const guard = statement.left;
-    const evidence = proveRefinement(kernel, guard.args.at(-1)!, guard.pred, guard.args.slice(0, -1), inner, innerFacts, visibility);
-    if (!evidence) break;
-    const equation = impElim(law, evidence);
-    const hole = freshSurfaceVariable("λhole", new Set([...taken, point]));
-    const motive = replaceSubtermIn(body, redex, v(hole));
-    steps.push({ before: motive, equation, target: redex });
-    body = substituteFormula(motive, hole, statement.right.right);
-    void hole;
-  }
-  if (body.tag !== "pred" || body.args.length === 0) return undefined;
-  let proof = proveRefinement(kernel, body.args.at(-1)!, body.pred, body.args.slice(0, -1), inner, innerFacts, visibility);
-  if (!proof) return undefined;
-  // Back through the β steps: from P[e] to P[λ(t)] by λ(t) = e.
-  for (let index = steps.length - 1; index >= 0; index -= 1) {
-    const step = steps[index]!;
-    const hole = [...freeFormulaVariables(step.before)].find(name => name.startsWith("λhole"))!;
-    proof = eqElim(step.equation, hole, step.before, proof, true);
-  }
-  const result = forallIntro(point, impIntro(membership, proof));
-  try {
-    return formulaEquals(kernel.checkProof(result, assumptions), goal) ? result : undefined;
-  } catch { return undefined; }
-}
-
-/** The formula with every occurrence of a subterm replaced. */
-function replaceSubtermIn(formula: Formula, target: Term, replacement: Term): Formula {
-  const term = (item: Term): Term => termEquals(item, target) ? replacement
-    : item.tag === "app" ? app(item.fn, ...item.args.map(term)) : item;
-  switch (formula.tag) {
-    case "bottom": return formula;
-    case "eq": return eq(term(formula.left), term(formula.right));
-    case "pred": return pred(formula.pred, ...formula.args.map(term));
-    case "forall": return forall(formula.variable, replaceSubtermIn(formula.body, target, replacement));
-    case "exists": return exists(formula.variable, replaceSubtermIn(formula.body, target, replacement));
-    case "imp": return imp(replaceSubtermIn(formula.left, target, replacement), replaceSubtermIn(formula.right, target, replacement));
-    case "and": return and(replaceSubtermIn(formula.left, target, replacement), replaceSubtermIn(formula.right, target, replacement));
-    case "or": return or(replaceSubtermIn(formula.left, target, replacement), replaceSubtermIn(formula.right, target, replacement));
-    case "iff": return iff(replaceSubtermIn(formula.left, target, replacement), replaceSubtermIn(formula.right, target, replacement));
-  }
 }
 
 /**

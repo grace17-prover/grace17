@@ -23,7 +23,8 @@
  */
 
 import {
-  and, app, eq, forall, formulaEquals, freeTermVariables, imp, pred, substituteFormula, substituteTerm, v,
+  and, app, eq, exists, forall, formulaCanonical, formulaEquals, freeFormulaVariables, freeTermVariables, iff, imp, nat, or, pred,
+  substituteFormula, substituteTerm, termEquals, v,
   type Formula, type Term,
 } from "./ast.ts";
 import {
@@ -31,6 +32,7 @@ import {
   forallIntro, iffElimLeft, iffElimRight, impElim, impIntro, refl, symm, theorem, trans, type Proof,
 } from "./proof.ts";
 import { sha256Hex } from "./hash.ts";
+import { proveRefinement, type ScopeVisibility } from "./type-system.ts";
 import { isLiftedSymbol, KernelError, liftedDefinitionListeners, type Kernel } from "./kernel.ts";
 import { registerLambdaDisplay } from "./pretty.ts";
 
@@ -268,4 +270,430 @@ function defineLambda(kernel: Kernel, name: string, parameters: readonly string[
 function instantiateBounded(formula: Formula, variable: string): Formula {
   if (formula.tag !== "forall" || formula.body.tag !== "imp") throw new KernelError("expected a bounded universal");
   return substituteFormula(formula.body.right, formula.variable, v(variable));
+}
+
+/** A lifted lambda's parameters, bound input, domain, and body, read off its membership law. */
+export function lambdaContent(kernel: Kernel, name: string):
+  { readonly parameters: readonly string[]; readonly input: string; readonly domain: Term; readonly body: Term } | undefined {
+  if (!isLiftedSymbol(name)) return undefined;
+  const record = kernel.definitions.get(name);
+  const membership = record?.properties.get("membership");
+  if (!record || !membership) return undefined;
+  // ∀ ā, ∀ m, m ∈ F(ā) ↔ ∃ x, x ∈ D ∧ (x, e) = m
+  let formula = membership;
+  for (let index = 0; index <= record.parameters.length && formula.tag === "forall"; index += 1) formula = formula.body;
+  if (formula.tag !== "iff" || formula.right.tag !== "exists" || formula.right.body.tag !== "and") return undefined;
+  const input = formula.right.variable;
+  const inDomain = formula.right.body.left, shape = formula.right.body.right;
+  if (inDomain.tag !== "pred" || inDomain.pred !== "in" || shape.tag !== "eq" || shape.left.tag !== "app" ||
+      shape.left.fn !== "orderedPair") return undefined;
+  // Rebuilt through the interning constructors, so equal terms are the same node.
+  return { parameters: record.parameters, input, domain: rebuild(inDomain.args[1]!), body: rebuild(shape.left.args[1]!) };
+}
+
+/** A term rebuilt through app, v, and nat, so it shares the nodes of equal terms. */
+function rebuild(term: Term): Term {
+  if (term.tag === "var") return v(term.name);
+  if (term.tag === "nat") return nat(term.value);
+  return app(term.fn, ...term.args.map(rebuild));
+}
+
+const termMentionsName = (term: Term, name: string): boolean => freeTermVariables(term).has(name);
+
+/** Every lifted-lambda application in a term, outermost first. */
+function liftedTerms(term: Term, into: Term[] = []): Term[] {
+  if (term.tag !== "app") return into;
+  if (isLiftedSymbol(term.fn)) into.push(term);
+  for (const argument of term.args) liftedTerms(argument, into);
+  return into;
+}
+
+export function liftedInFormula(formula: Formula, into: Term[] = []): Term[] {
+  switch (formula.tag) {
+    case "bottom": return into;
+    case "eq": liftedTerms(formula.left, into); liftedTerms(formula.right, into); return into;
+    case "pred": formula.args.forEach(argument => liftedTerms(argument, into)); return into;
+    case "forall": case "exists": return liftedInFormula(formula.body, into);
+    default: liftedInFormula(formula.left, into); return liftedInFormula(formula.right, into);
+  }
+}
+
+/** The body of a lifted lambda term at a point: e[ā := args][x := point]. */
+export function bodyAt(content: NonNullable<ReturnType<typeof lambdaContent>>, args: readonly Term[], point: Term): Term {
+  let body = content.body;
+  content.parameters.forEach((parameter, index) => { body = substituteTerm(body, parameter, args[index]!); });
+  return substituteTerm(body, content.input, point);
+}
+
+export function domainOf(content: NonNullable<ReturnType<typeof lambdaContent>>, args: readonly Term[]): Term {
+  let domain = content.domain;
+  content.parameters.forEach((parameter, index) => { domain = substituteTerm(domain, parameter, args[index]!); });
+  return domain;
+}
+
+/**
+ * Higher-order matching of a rule pattern against a goal, for lambdas: a
+ * lambda in the pattern whose arguments hold rule variables is matched
+ * against a lambda of the goal on the same domain by their bodies at a fresh
+ * point b, where a rule variable applied to b, f(b), matches any term e[b]
+ * and binds f to the lambda (b ∈ A ↦ e[b]). The goal's lambda is then shown
+ * equal to the pattern's instance by extensionality, each value by the
+ * lambdas' value laws, and replaced by it, so that first-order rewriting
+ * applies the rule. Returns the aligned goal and the step back, or nothing.
+ */
+export function alignLambdas(
+  kernel: Kernel, pattern: Term, variables: ReadonlySet<string>, goal: Formula, assumptions: readonly Formula[],
+): { readonly goal: Formula; readonly lift: (proof: Proof) => Proof } | undefined {
+  if (!lambdasAvailable(kernel)) return undefined;
+  if (!liftedTerms(pattern).some(term => term.tag === "app" &&
+      term.args.some(argument => [...freeTermVariables(argument)].some(name => variables.has(name))))) return undefined;
+  // Every subterm of the goal, outermost first: the pattern is matched
+  // against each, first-order outside lambdas and by bodies inside them.
+  const subterms: Term[] = [];
+  const collect = (term: Term): void => { subterms.push(term); if (term.tag === "app") term.args.forEach(collect); };
+  const walk = (formula: Formula): void => {
+    switch (formula.tag) {
+      case "bottom": return;
+      case "eq": collect(formula.left); collect(formula.right); return;
+      case "pred": formula.args.forEach(collect); return;
+      case "forall": case "exists": walk(formula.body); return;
+      default: walk(formula.left); walk(formula.right);
+    }
+  };
+  walk(goal);
+  for (const subterm of subterms) {
+    const bound = new Map<string, Term>();
+    const pairs: { readonly goal: Term; readonly pattern: Term; readonly domain: Term }[] = [];
+    if (!matchWithLambdas(kernel, pattern, subterm, variables, bound, pairs)) continue;
+    if (!pairs.length) continue;
+    // Each goal lambda equals the pattern lambda's instance; replace it.
+    let current = goal;
+    const steps: { readonly equality: Proof; readonly motive: Formula }[] = [];
+    let complete = true;
+    for (const pair of pairs) {
+      // Every rule variable of the pattern lambda bound; the instance may
+      // mention goal variables that share a rule variable's name.
+      if (pair.pattern.tag !== "app" || pair.pattern.args.some(argument =>
+        [...freeTermVariables(argument)].some(name => variables.has(name) && !bound.has(name)))) { complete = false; break; }
+      const instance = substituteSimultaneous(pair.pattern, bound);
+      const equality = proveLambdaEquality(kernel, pair.goal, instance, pair.domain, assumptions);
+      if (!equality) { complete = false; break; }
+      const hole = "λhole";
+      const motive = replaceTermInFormula(current, pair.goal, v(hole));
+      steps.push({ equality, motive });
+      current = substituteFormula(motive, hole, instance);
+    }
+    if (!complete || formulaEquals(current, goal)) continue;
+    return {
+      goal: current,
+      lift: proof => steps.reduceRight((inner, step) => eqElim(step.equality, "λhole", step.motive, inner, true), proof),
+    };
+  }
+  return undefined;
+}
+
+/**
+ * The pattern against a goal term: rule variables bind first-order, and a
+ * lambda of the pattern holding rule variables meets a lambda of the goal on
+ * the same domain by their bodies at a fresh point, recording the pair.
+ */
+function matchWithLambdas(kernel: Kernel, pattern: Term, target: Term, variables: ReadonlySet<string>,
+  bound: Map<string, Term>, pairs: { goal: Term; pattern: Term; domain: Term }[]): boolean {
+  if (pattern.tag === "var" && variables.has(pattern.name)) {
+    const previous = bound.get(pattern.name);
+    if (previous) return termEqualsLocal(previous, target);
+    bound.set(pattern.name, target);
+    return true;
+  }
+  if (pattern.tag === "app" && isLiftedSymbol(pattern.fn) &&
+      pattern.args.some(argument => [...freeTermVariables(argument)].some(name => variables.has(name)))) {
+    if (target.tag !== "app" || !isLiftedSymbol(target.fn)) return false;
+    if (target.fn === pattern.fn) {
+      return pattern.args.every((argument, index) => matchWithLambdas(kernel, argument, target.args[index]!, variables, bound, pairs));
+    }
+    const patternContent = lambdaContent(kernel, pattern.fn), goalContent = lambdaContent(kernel, target.fn);
+    if (!patternContent || !goalContent) return false;
+    const goalDomain = domainOf(goalContent, target.args);
+    if (!matchWithLambdas(kernel, domainOf(patternContent, pattern.args), goalDomain, variables, bound, pairs)) return false;
+    const point = "λb";
+    const patternBody = substituteSimultaneous(bodyAt(patternContent, pattern.args, v(point)), bound);
+    if (!matchBodies(kernel, patternBody, bodyAt(goalContent, target.args, v(point)), variables, bound, point, goalDomain)) return false;
+    pairs.push({ goal: target, pattern, domain: goalDomain });
+    return true;
+  }
+  if (pattern.tag !== "app" || target.tag !== "app") return termEqualsLocal(pattern, target);
+  return pattern.fn === target.fn && pattern.args.length === target.args.length &&
+    pattern.args.every((argument, index) => matchWithLambdas(kernel, argument, target.args[index]!, variables, bound, pairs));
+}
+
+/** Every bound variable replaced at once, so a value mentioning a variable's name is not substituted again. */
+function substituteSimultaneous(term: Term, bindings: ReadonlyMap<string, Term>): Term {
+  if (term.tag === "var") return bindings.get(term.name) ?? term;
+  if (term.tag !== "app") return term;
+  return app(term.fn, ...term.args.map(argument => substituteSimultaneous(argument, bindings)));
+}
+
+function substituteMany(term: Term, bindings: ReadonlyMap<string, Term>): Term {
+  let result = term;
+  for (const [name, value] of bindings) result = substituteTerm(result, name, value);
+  return result;
+}
+
+function matchFirstOrder(pattern: Term, target: Term, variables: ReadonlySet<string>, bound: Map<string, Term>): boolean {
+  if (pattern.tag === "var" && variables.has(pattern.name)) {
+    const previous = bound.get(pattern.name);
+    if (previous) return termEqualsLocal(previous, target);
+    bound.set(pattern.name, target);
+    return true;
+  }
+  if (pattern.tag !== "app" || target.tag !== "app") return termEqualsLocal(pattern, target);
+  return pattern.fn === target.fn && pattern.args.length === target.args.length &&
+    pattern.args.every((argument, index) => matchFirstOrder(argument, target.args[index]!, variables, bound));
+}
+
+/** Bodies at the point b: f(b) for a rule variable f binds f to the lambda of what it meets. */
+function matchBodies(kernel: Kernel, pattern: Term, target: Term, variables: ReadonlySet<string>, bound: Map<string, Term>,
+  point: string, domain: Term): boolean {
+  if (pattern.tag === "app" && pattern.fn.split(".").at(-1) === "apply" && pattern.args.length === 2 &&
+      pattern.args[0]!.tag === "var" && variables.has(pattern.args[0]!.name) &&
+      pattern.args[1]!.tag === "var" && pattern.args[1]!.name === point) {
+    const name = pattern.args[0]!.name;
+    let value: Term;
+    try { value = liftLambda(kernel, point, domain, target).term; } catch { return false; }
+    const previous = bound.get(name);
+    if (previous) return termEqualsLocal(previous, value);
+    bound.set(name, value);
+    return true;
+  }
+  if (pattern.tag === "var" && variables.has(pattern.name)) {
+    if (termMentionsName(target, point)) return false;
+    const previous = bound.get(pattern.name);
+    if (previous) return termEqualsLocal(previous, target);
+    bound.set(pattern.name, target);
+    return true;
+  }
+  if (pattern.tag !== "app" || target.tag !== "app") return termEqualsLocal(pattern, target);
+  return pattern.fn === target.fn && pattern.args.length === target.args.length &&
+    pattern.args.every((argument, index) => matchBodies(kernel, argument, target.args[index]!, variables, bound, point, domain));
+}
+
+const termEqualsLocal = termEquals;
+
+/** The formula with every occurrence of a term replaced. */
+export function replaceTermInFormula(formula: Formula, target: Term, replacement: Term): Formula {
+  const term = (item: Term): Term => termEqualsLocal(item, target) ? replacement
+    : item.tag === "app" ? app(item.fn, ...item.args.map(term)) : item;
+  switch (formula.tag) {
+    case "bottom": return formula;
+    case "eq": return eq(term(formula.left), term(formula.right));
+    case "pred": return pred(formula.pred, ...formula.args.map(term));
+    case "forall": return forall(formula.variable, replaceTermInFormula(formula.body, target, replacement));
+    case "exists": return { tag: "exists", variable: formula.variable, body: replaceTermInFormula(formula.body, target, replacement) } as Formula;
+    case "imp": return imp(replaceTermInFormula(formula.left, target, replacement), replaceTermInFormula(formula.right, target, replacement));
+    default: return { ...formula, left: replaceTermInFormula(formula.left, target, replacement), right: replaceTermInFormula(formula.right, target, replacement) } as Formula;
+  }
+}
+
+/**
+ * T = P for two lambdas on the domain A, by LambdaOn.ext: both are lambdas
+ * on A, and at each x ∈ A both values reduce, by the value laws of every
+ * lambda applied to x, to the same term.
+ */
+function proveLambdaEquality(kernel: Kernel, left: Term, right: Term, domain: Term, assumptions: readonly Formula[]): Proof | undefined {
+  if (left.tag !== "app" || right.tag !== "app") return undefined;
+  const ext = `${LAMBDA_MODULE}.LambdaOn.ext`;
+  if (!kernel.theorems.has(ext)) return undefined;
+  const point = "λe";
+  const member = pred("in", v(point), domain);
+  // β-reduce a value: every application of a lifted lambda to the point.
+  const reduce = (term: Term): { readonly term: Term; readonly proof: Proof } | undefined => {
+    // Find an application apply(λ(ā), point) and its value law.
+    let current = term;
+    let proof: Proof = refl(term);
+    for (let round = 0; round < 16; round += 1) {
+      const redex = findRedex(current, point);
+      if (!redex) return { term: current, proof };
+      const lambda = redex.args[0] as Extract<Term, { tag: "app" }>;
+      const law = impElim(at(theorem(`${lambda.fn}.value`), ...lambda.args, v(point)), assume(member));
+      let statement: Formula;
+      try { statement = kernel.checkProof(law, [...assumptions, member]); } catch { return undefined; }
+      if (statement.tag !== "eq") return undefined;
+      const hole = "λh";
+      const motive = eq(term, replaceInTerm(current, redex, v(hole)));
+      // term = current, current[redex] = current[value]
+      proof = eqElim(law, hole, motive, proof);
+      current = replaceInTerm(current, redex, statement.right);
+    }
+    return undefined;
+  };
+  const applyLeft = app(applyName(kernel), left, v(point));
+  const applyRight = app(applyName(kernel), right, v(point));
+  const leftValue = reduce(applyLeft), rightValue = reduce(applyRight);
+  if (!leftValue || !rightValue || !termEqualsLocal(leftValue.term, rightValue.term)) return undefined;
+  const pointwise = forallIntro(point, impIntro(member, trans(leftValue.proof, symm(rightValue.proof))));
+  const leftLambda = at(theorem(`${left.fn}.lambda`), ...left.args);
+  const rightLambda = at(theorem(`${right.fn}.lambda`), ...right.args);
+  const proof = impElim(impElim(impElim(at(theorem(ext), left, right, domain), leftLambda), rightLambda), pointwise);
+  try {
+    const statement = kernel.checkProof(proof, assumptions);
+    return statement.tag === "eq" && termEqualsLocal(statement.left, left) && termEqualsLocal(statement.right, right) ? proof : undefined;
+  } catch { return undefined; }
+}
+
+function applyName(kernel: Kernel): string {
+  return kernel.functions.has("apply") ? "apply" : "apply";
+}
+
+function findRedex(term: Term, point: string): Extract<Term, { tag: "app" }> | undefined {
+  if (term.tag !== "app") return undefined;
+  if (term.fn.split(".").at(-1) === "apply" && term.args.length === 2 && term.args[0]!.tag === "app" &&
+      isLiftedSymbol(term.args[0]!.fn) && term.args[1]!.tag === "var" && term.args[1]!.name === point) return term;
+  for (const argument of term.args) {
+    const found = findRedex(argument, point);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function replaceInTerm(term: Term, target: Term, replacement: Term): Term {
+  if (termEqualsLocal(term, target)) return replacement;
+  return term.tag === "app" ? app(term.fn, ...term.args.map(argument => replaceInTerm(argument, target, replacement))) : term;
+}
+
+/**
+ * A bounded typing goal, ∀ k ∈ S, P(…k…), such as the values of a summand
+ * ∀ k ∈ n, (i ∈ ℕ ↦ e)(k) ∈ A: introduce k with k ∈ S (and Nat(k) when S
+ * is a natural, so k ∈ ℕ), β-reduce each lambda applied to a term whose
+ * membership in the lambda's domain the refinement rules prove, by the
+ * lambda's value law, and prove what remains by the refinement rules. The
+ * proof transports back through each β step by equality elimination.
+ */
+export function proveBoundedTyping(kernel: Kernel, goal: Formula, assumptions: readonly Formula[], facts: readonly Proof[],
+  visibility: ScopeVisibility | undefined): Proof | undefined {
+  if (goal.tag !== "forall" || goal.body.tag !== "imp" || goal.body.left.tag !== "pred" || goal.body.left.pred !== "in" ||
+      goal.body.left.args.length !== 2 || goal.body.left.args[0]!.tag !== "var" || goal.body.left.args[0]!.name !== goal.variable) return undefined;
+  const taken = new Set<string>();
+  for (const item of assumptions) for (const name of freeFormulaVariables(item)) taken.add(name);
+  for (const name of freeFormulaVariables(goal)) taken.add(name);
+  // A name of its own per use, so no fact of the context can mention it.
+  // A name of its own, from the goal, so that two such proofs nested in one
+  // tactic proof never share a variable, and the same goal always gets the
+  // same proof.
+  let point = `λk${sha256Hex(formulaCanonical(goal)).slice(0, 8)}`;
+  while (taken.has(point)) point += "'";
+  const bound = goal.body.left.args[1]!;
+  const membership = pred("in", v(point), bound);
+  let body = substituteFormula(goal.body.right, goal.variable, v(point));
+  const inner: Formula[] = [...assumptions, membership];
+  const innerFacts: Proof[] = [...facts];
+  // k ∈ n for a natural n makes k a natural.
+  const naturalMember = "Grace.Cumulus.Nat.Foundation.natural.member";
+  if (kernel.theorems.has(naturalMember)) {
+    const boundNatural = proveRefinement(kernel, bound, "Nat", [], assumptions, facts, visibility);
+    if (boundNatural) {
+      const law = kernel.checkProof(at(theorem(naturalMember), bound), []);
+      // natural.member (n : Nat) shows ∀ i ∈ n, Nat(i): Nat(n) → ∀ i, i ∈ n → Nat(i)
+      if (law.tag === "imp") {
+        const instance = forallElim(impElim(at(theorem(naturalMember), bound), boundNatural), v(point));
+        try {
+          const proof = impElim(instance, assume(membership));
+          if (kernel.checkProof(proof, inner).tag === "pred") innerFacts.push(proof);
+        } catch { /* not of that shape */ }
+      }
+    }
+  }
+  // β steps, outermost first, at most a few nested lambdas deep.
+  const steps: { readonly before: Formula; readonly equation: Proof; readonly target: Term }[] = [];
+  const findRedex = (formula: Formula): Term | undefined => {
+    let found: Term | undefined;
+    const visit = (term: Term): void => {
+      if (found || term.tag !== "app") return;
+      if (term.fn.split(".").at(-1) === "apply" && term.args.length === 2 && term.args[0]!.tag === "app" &&
+          isLiftedSymbol(term.args[0]!.fn) && kernel.theorems.has(`${term.args[0]!.fn}.value`)) { found = term; return; }
+      term.args.forEach(visit);
+    };
+    const walk = (item: Formula): void => {
+      if (found) return;
+      if (item.tag === "eq") { visit(item.left); visit(item.right); }
+      else if (item.tag === "pred") item.args.forEach(visit);
+      else if (item.tag === "imp" || item.tag === "and" || item.tag === "or" || item.tag === "iff") { walk(item.left); walk(item.right); }
+    };
+    walk(formula);
+    return found;
+  };
+  for (let round = 0; round < 8; round += 1) {
+    const redex = findRedex(body);
+    if (!redex || redex.tag !== "app") break;
+    const lambda = redex.args[0] as Extract<Term, { tag: "app" }>;
+    const argument = redex.args[1]!;
+    const law = at(theorem(`${lambda.fn}.value`), ...lambda.args, argument);
+    const statement = kernel.checkProof(law, []);
+    if (statement.tag !== "imp" || statement.left.tag !== "pred" || statement.right.tag !== "eq") break;
+    const guard = statement.left;
+    const evidence = proveRefinement(kernel, guard.args.at(-1)!, guard.pred, guard.args.slice(0, -1), inner, innerFacts, visibility);
+    if (!evidence) break;
+    const equation = impElim(law, evidence);
+    let hole = "λhole";
+    while (taken.has(hole) || hole === point) hole += "'";
+    const motive = replaceSubtermFormula(body, redex, v(hole));
+    steps.push({ before: motive, equation, target: redex });
+    body = substituteFormula(motive, hole, statement.right.right);
+    void hole;
+  }
+  if (body.tag !== "pred" || body.args.length === 0) return undefined;
+  let proof = proveRefinement(kernel, body.args.at(-1)!, body.pred, body.args.slice(0, -1), inner, innerFacts, visibility);
+  if (!proof) return undefined;
+  // Back through the β steps: from P[e] to P[λ(t)] by λ(t) = e.
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    const step = steps[index]!;
+    const hole = [...freeFormulaVariables(step.before)].find(name => name.startsWith("λhole"))!;
+    proof = eqElim(step.equation, hole, step.before, proof, true);
+  }
+  const result = forallIntro(point, impIntro(membership, proof));
+  try {
+    return formulaEquals(kernel.checkProof(result, assumptions), goal) ? result : undefined;
+  } catch { return undefined; }
+}
+
+/** The formula with every occurrence of a subterm replaced. */
+function replaceSubtermFormula(formula: Formula, target: Term, replacement: Term): Formula {
+  const term = (item: Term): Term => termEquals(item, target) ? replacement
+    : item.tag === "app" ? app(item.fn, ...item.args.map(term)) : item;
+  switch (formula.tag) {
+    case "bottom": return formula;
+    case "eq": return eq(term(formula.left), term(formula.right));
+    case "pred": return pred(formula.pred, ...formula.args.map(term));
+    case "forall": return forall(formula.variable, replaceSubtermFormula(formula.body, target, replacement));
+    case "exists": return exists(formula.variable, replaceSubtermFormula(formula.body, target, replacement));
+    case "imp": return imp(replaceSubtermFormula(formula.left, target, replacement), replaceSubtermFormula(formula.right, target, replacement));
+    case "and": return and(replaceSubtermFormula(formula.left, target, replacement), replaceSubtermFormula(formula.right, target, replacement));
+    case "or": return or(replaceSubtermFormula(formula.left, target, replacement), replaceSubtermFormula(formula.right, target, replacement));
+    case "iff": return iff(replaceSubtermFormula(formula.left, target, replacement), replaceSubtermFormula(formula.right, target, replacement));
+  }
+}
+
+
+/**
+ * left = right for two lambda terms on the domain A, by LambdaOn.ext, from a
+ * proof that left(p) = right(p) for a point p under p ∈ A.
+ */
+export function lambdaExtensionality(kernel: Kernel, left: Term, right: Term, domain: Term, point: string,
+  pointwise: Proof, assumptions: readonly Formula[]): Proof | undefined {
+  if (left.tag !== "app" || right.tag !== "app") return undefined;
+  const ext = `${LAMBDA_MODULE}.LambdaOn.ext`;
+  if (!kernel.theorems.has(ext) || !kernel.theorems.has(`${left.fn}.lambda`) || !kernel.theorems.has(`${right.fn}.lambda`)) return undefined;
+  const member = pred("in", v(point), domain);
+  const proof = impElim(impElim(impElim(at(theorem(ext), left, right, domain),
+    at(theorem(`${left.fn}.lambda`), ...left.args)), at(theorem(`${right.fn}.lambda`), ...right.args)),
+    forallIntro(point, impIntro(member, pointwise)));
+  try {
+    const statement = kernel.checkProof(proof, assumptions);
+    return statement.tag === "eq" && termEquals(statement.left, left) && termEquals(statement.right, right) ? proof : undefined;
+  } catch { return undefined; }
+}
+
+/** The value law of a lifted lambda term at a point, under the point's membership: F(ā)(p) = e[p]. */
+export function lambdaValueAt(term: Term, point: string, domain: Term): Proof | undefined {
+  if (term.tag !== "app" || !isLiftedSymbol(term.fn)) return undefined;
+  return impElim(at(theorem(`${term.fn}.value`), ...term.args, v(point)), assume(pred("in", v(point), domain)));
 }

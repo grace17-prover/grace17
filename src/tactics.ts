@@ -4,13 +4,14 @@
 // Authors: Grant Passmore
 
 import { app, not, or, formulaCanonical, formulaEquals, freeFormulaVariables, freeTermVariables, nat, naturalValue, pred, substituteFormula, termCanonical, termEquals, v, type Formula, type Term } from "./ast.ts";
-import type { Kernel } from "./kernel.ts";
+import { isLiftedSymbol, type Kernel } from "./kernel.ts";
 import { formatFormula, formatTerm } from "./pretty.ts";
 import { proveCongruence, proveGround } from "./decision-procedures.ts";
+import { alignLambdas, bodyAt, domainOf, lambdaContent, lambdaExtensionality, lambdasAvailable, lambdaValueAt, liftedInFormula, liftLambda, proveBoundedTyping, replaceTermInFormula } from "./lambda.ts";
 import { isTransparentPredicate, openGuardFact, prepareRefinementProver, proveLiteralDistinctnessGoal, proveRefinement, proveSoftType, refuteLiteralEquation, tauRelievable, type RefinementProver, type ScopeVisibility } from "./type-system.ts";
 import {
   andElimLeft, andElimRight, andIntro, assume, at, calc, congr, dne, eqElim, existsElim, existsIntro, falseElim, forallElim, forallIntro, iffElimLeft, iffElimRight,
-  iffIntro, impElim, impIntro, orElim, orIntroLeft, orIntroRight, refl, symm, type Proof,
+  iffIntro, impElim, impIntro, orElim, orIntroLeft, orIntroRight, refl, symm, theorem, trans, type Proof,
 } from "./proof.ts";
 
 export interface SimpOptions {
@@ -128,6 +129,11 @@ function relieveHypothesis(
   }
   const instance = instanceEvidence(state.instances, wanted);
   if (instance) { report("context"); return instance; }
+  // ∀ k ∈ n, f(k) ∈ A for a summand written as a lambda.
+  if (wanted.tag === "forall") {
+    const bounded = proveBoundedTyping(kernel, wanted, context, facts, state.visibility);
+    if (bounded) { report("context"); return bounded; }
+  }
   if (wanted.tag === "and") {
     const left = relieveHypothesis(kernel, wanted.left, rules, context, facts, state, depth, ceiling);
     if (!left) return undefined;
@@ -972,6 +978,192 @@ export function simplifyEqualityFact(kernel: Kernel, proof: Proof, options: Simp
 }
 
 /** Rewrite every occurrence selected by one checked equality rule. */
+let aligningLambdas = false;
+
+let lambdaRewriteDepth = 0;
+
+/**
+ * Lambdas kept β-normal: each application of a lifted lambda whose guard the
+ * refinement rules prove is reduced, and each lambda of the formula whose
+ * body has such applications is replaced, by extensionality, with the lambda
+ * of its reduced body. Returns the normal formula and the step back.
+ */
+export function normalizeLambdas(kernel: Kernel, goal: Formula, assumptions: readonly Formula[], facts: readonly Proof[],
+  visibility: ScopeVisibility | undefined): GoalRewrite | undefined {
+  if (!lambdasAvailable(kernel) || !liftedInFormula(goal).length) return undefined;
+  let current = goal;
+  const lifts: ((proof: Proof) => Proof)[] = [];
+  for (let round = 0; round < 32; round += 1) {
+    let changed = false;
+    // An application at the top: (k ∈ ℕ ↦ e)(0) is e[0].
+    const top = findTopRedex(current);
+    if (top) {
+      const lambda = top.args[0] as Extract<Term, { tag: "app" }>;
+      const content = lambdaContent(kernel, lambda.fn);
+      const domain = content ? domainOf(content, lambda.args) : undefined;
+      const guard = domain ? proveRefinement(kernel, domain, "in", [top.args[1]!], assumptions, facts, visibility) : undefined;
+      if (guard) {
+        const law = impElim(at(theorem(`${lambda.fn}.value`), ...lambda.args, top.args[1]!), guard);
+        const statement = kernel.checkProof(law, assumptions);
+        if (statement.tag === "eq") {
+          const hole = "λtop";
+          const motive = replaceTermInFormula(current, top, v(hole));
+          lifts.push(proof => eqElim(law, hole, motive, proof, true));
+          current = substituteFormula(motive, hole, statement.right);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) for (const lambda of liftedInFormula(current)) {
+      if (lambda.tag !== "app") continue;
+      const content = lambdaContent(kernel, lambda.fn);
+      if (!content) continue;
+      const domain = domainOf(content, lambda.args);
+      let point = "λn";
+      const taken = new Set([...freeFormulaVariables(current), ...assumptions.flatMap(item => [...freeFormulaVariables(item)])]);
+      while (taken.has(point)) point += "'";
+      const body = bodyAt(content, lambda.args, v(point));
+      if (!findLambdaRedex(body)) continue;
+      const inner = [...assumptions, pred("in", v(point), domain)];
+      const reduced = betaReduceTerm(kernel, body, inner, facts, visibility);
+      if (termEquals(reduced.term, body)) continue;
+      let lifted: Term;
+      try { lifted = liftLambda(kernel, point, domain, reduced.term).term; } catch { continue; }
+      const before = lambdaValueAt(lambda, point, domain), after = lambdaValueAt(lifted, point, domain);
+      if (!before || !after) continue;
+      const equality = lambdaExtensionality(kernel, lambda, lifted, domain, point,
+        trans(trans(before, reduced.proof), symm(after)), assumptions);
+      if (!equality) continue;
+      const hole = "λnormal";
+      const motive = replaceTermInFormula(current, lambda, v(hole));
+      lifts.push(proof => eqElim(equality, hole, motive, proof, true));
+      current = substituteFormula(motive, hole, lifted);
+      changed = true;
+      break;
+    }
+    if (!changed) break;
+  }
+  if (!lifts.length) return undefined;
+  return { goal: current, lift: proof => lifts.reduceRight((inner, step) => step(inner), proof) };
+}
+
+/** An application of a lifted lambda outside every lambda, innermost first. */
+function findTopRedex(formula: Formula): Extract<Term, { tag: "app" }> | undefined {
+  const inTerm = (term: Term): Extract<Term, { tag: "app" }> | undefined => {
+    if (term.tag !== "app" || isLiftedSymbol(term.fn)) return undefined;
+    for (const argument of term.args) { const found = inTerm(argument); if (found) return found; }
+    if (term.fn.split(".").at(-1) === "apply" && term.args.length === 2 && term.args[0]!.tag === "app" &&
+        isLiftedSymbol(term.args[0]!.fn)) return term;
+    return undefined;
+  };
+  switch (formula.tag) {
+    case "bottom": return undefined;
+    case "eq": return inTerm(formula.left) ?? inTerm(formula.right);
+    case "pred": { for (const argument of formula.args) { const found = inTerm(argument); if (found) return found; } return undefined; }
+    case "forall": case "exists": return undefined;
+    default: return findTopRedex(formula.left) ?? findTopRedex(formula.right);
+  }
+}
+
+/**
+ * A term with each application of a lifted lambda reduced by its value
+ * law, innermost redexes included, where the refinement rules prove the
+ * argument a member of the lambda's domain; and term = reduced.
+ */
+function betaReduceTerm(kernel: Kernel, term: Term, assumptions: readonly Formula[], facts: readonly Proof[],
+  visibility: ScopeVisibility | undefined): { readonly term: Term; readonly proof: Proof } {
+  let current = term;
+  let proof: Proof = refl(term);
+  for (let round = 0; round < 16; round += 1) {
+    const redex = findLambdaRedex(current);
+    if (!redex) break;
+    const lambda = redex.args[0] as Extract<Term, { tag: "app" }>;
+    const argument = redex.args[1]!;
+    const content = lambdaContent(kernel, lambda.fn);
+    if (!content) break;
+    const domain = domainOf(content, lambda.args);
+    const guard = proveRefinement(kernel, domain, "in", [argument], assumptions, facts, visibility);
+    if (!guard) break;
+    const law = impElim(at(theorem(`${lambda.fn}.value`), ...lambda.args, argument), guard);
+    let statement: Formula;
+    try { statement = kernel.checkProof(law, assumptions); } catch { break; }
+    if (statement.tag !== "eq") break;
+    const hole = "λβ";
+    const motive: Formula = { tag: "eq", left: term, right: replaceTermIn(current, redex, v(hole)) } as Formula;
+    proof = eqElim(law, hole, motive, proof);
+    current = replaceTermIn(current, redex, statement.right);
+  }
+  return { term: current, proof };
+}
+
+function findLambdaRedex(term: Term): Extract<Term, { tag: "app" }> | undefined {
+  if (term.tag !== "app") return undefined;
+  for (const argument of term.args) {
+    const found = findLambdaRedex(argument);
+    if (found) return found;
+  }
+  if (term.fn.split(".").at(-1) === "apply" && term.args.length === 2 && term.args[0]!.tag === "app" &&
+      isLiftedSymbol(term.args[0]!.fn)) return term;
+  return undefined;
+}
+
+function replaceTermIn(term: Term, target: Term, replacement: Term): Term {
+  if (termEquals(term, target)) return replacement;
+  return term.tag === "app" ? app(term.fn, ...term.args.map(argument => replaceTermIn(argument, target, replacement))) : term;
+}
+
+/**
+ * A rewrite inside the body of a lambda of the goal: the body e at a fresh
+ * point p with p ∈ A assumed is rewritten to e′ by the rule, e = e′ is read
+ * off the rewrite, the lambda of e′ is lifted, the two lambdas are equal by
+ * extensionality (F(p) = e = e′ = F′(p)), and the goal's lambda is replaced.
+ */
+function rewriteInsideLambdas(
+  kernel: Kernel, goal: Formula, ruleProof: Proof, assumptions: readonly Formula[], facts: readonly Proof[],
+  reverse: boolean, relief: { rules: readonly Proof[]; state: ReliefState } | undefined, visibility: ScopeVisibility | undefined,
+): GoalRewrite | undefined {
+  if (lambdaRewriteDepth > 4 || !lambdasAvailable(kernel)) return undefined;
+  for (const lambda of liftedInFormula(goal)) {
+    if (lambda.tag !== "app") continue;
+    const content = lambdaContent(kernel, lambda.fn);
+    if (!content) continue;
+    const domain = domainOf(content, lambda.args);
+    let point = "λp";
+    const taken = new Set([...freeFormulaVariables(goal), ...assumptions.flatMap(item => [...freeFormulaVariables(item)])]);
+    while (taken.has(point)) point += "'";
+    const sink = `${point}sink`;
+    const written = bodyAt(content, lambda.args, v(point));
+    const member = pred("in", v(point), domain);
+    const inner = [...assumptions, member];
+    // The body β-reduced first, (i ↦ g)(succ(p)) to g[succ(p)], each step
+    // by a value law whose guard the refinement rules prove.
+    const reduced = betaReduceTerm(kernel, written, inner, facts, visibility);
+    const body = reduced.term;
+    let step: GoalRewrite;
+    lambdaRewriteDepth += 1;
+    try {
+      step = rewriteGoal(kernel, { tag: "eq", left: body, right: v(sink) } as Formula, ruleProof, inner, facts, reverse, false, relief, visibility);
+    } catch { continue; } finally { lambdaRewriteDepth -= 1; }
+    if (step.goal.tag !== "eq" || step.goal.right.tag !== "var" || step.goal.right.name !== sink) continue;
+    const rewritten = step.goal.left;
+    if (termEquals(rewritten, body) || freeTermVariables(rewritten).has(sink)) continue;
+    // e = e′: from ∀ s, e′ = s → e = s at s := e′.
+    const bodyEquation = impElim(forallElim(forallIntro(sink, impIntro(step.goal, step.lift(assume(step.goal)))), rewritten), refl(rewritten));
+    let lifted: Term;
+    try { lifted = liftLambda(kernel, point, domain, rewritten).term; } catch { continue; }
+    const before = lambdaValueAt(lambda, point, domain), after = lambdaValueAt(lifted, point, domain);
+    if (!before || !after) continue;
+    // F(p) = e = e_β = e′ = F′(p)
+    const pointwise = trans(trans(trans(before, reduced.proof), bodyEquation), symm(after));
+    const equality = lambdaExtensionality(kernel, lambda, lifted, domain, point, pointwise, assumptions);
+    if (!equality) continue;
+    const hole = "λhole";
+    const motive = replaceTermInFormula(goal, lambda, v(hole));
+    return { goal: substituteFormula(motive, hole, lifted), lift: proof => eqElim(equality, hole, motive, proof, true) };
+  }
+  return undefined;
+}
+
 export function rewriteGoal(
   kernel: Kernel,
   goal: Formula,
@@ -1022,8 +1214,13 @@ export function rewriteGoal(
       let failed = false;
       for (const condition of conditions) {
         if (checked.tag !== "imp") { failed = true; break; }
-        const evidence = relieveHypothesis(kernel, checked.left, relief?.rules ?? [], assumptions, facts,
+        let evidence = relieveHypothesis(kernel, checked.left, relief?.rules ?? [], assumptions, facts,
           relief?.state ?? { policy: false, remaining: 0, active: new Set(), visibility });
+        // A structure premise an instance supplies, IsCommMonoid(R.carrier,
+        // R.add, R.zero) under CommRing(R), by the certified type rules.
+        if (!evidence && checked.left.tag === "pred" && checked.left.args.length > 1) {
+          evidence = prover()?.prove(checked.left.args.at(-1)!, checked.left.pred, checked.left.args.slice(0, -1));
+        }
         if (!evidence) { unrelieved ??= checked.left; failed = true; break; }
         equality = impElim(equality, evidence);
         checked = kernel.checkProof(equality, assumptions);
@@ -1038,11 +1235,28 @@ export function rewriteGoal(
       const motive = replaceFormulaTerm(goal, source, v(variable), underBinders);
       const rewritten = replaceFormulaTerm(goal, source, target, underBinders);
       if (formulaEquals(rewritten, goal)) continue;
-      return {
-        goal: rewritten,
-        lift: proof => eqElim(equality, variable, motive, proof, !reverse),
-      };
+      const back = (proof: Proof): Proof => eqElim(equality, variable, motive, proof, !reverse);
+      // Lambdas the rule brought in are kept β-normal.
+      const normal = normalizeLambdas(kernel, rewritten, assumptions, facts, visibility);
+      if (normal) return { goal: normal.goal, lift: proof => back(normal.lift(proof)) };
+      return { goal: rewritten, lift: back };
     }
+  }
+  // A pattern with a lambda of rule variables, ∑ k < n, (f(k) + g(k)), meets
+  // the goal's own lambdas by their bodies; the goal, with its lambda shown
+  // equal to the pattern's instance, is rewritten first-order.
+  // Inside a lambda: rewrite the body of a summand, (k ∈ ℕ ↦ e[k]), at a
+  // fresh point, and replace the lambda by the lambda of the rewritten body.
+  const inside = rewriteInsideLambdas(kernel, goal, ruleProof, assumptions, facts, reverse, relief, visibility);
+  if (inside) return inside;
+  // Aligned once: the rewrite of the aligned goal is first-order.
+  const aligned = aligningLambdas ? undefined : alignLambdas(kernel, pattern, variableSet, goal, assumptions);
+  if (aligned && !formulaEquals(aligned.goal, goal)) {
+    aligningLambdas = true;
+    try {
+      const step = rewriteGoal(kernel, aligned.goal, ruleProof, assumptions, facts, reverse, underBinders, relief, visibility);
+      return { goal: step.goal, lift: proof => aligned.lift(step.lift(proof)) };
+    } finally { aligningLambdas = false; }
   }
   throw new RewriteMismatch(orientedRule(schema, reverse), goal, unrelieved);
 }
