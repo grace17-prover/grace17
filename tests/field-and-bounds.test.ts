@@ -378,3 +378,19 @@ proof
 `);
   assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
 });
+
+test("ℝ⁺ names the positive reals, and members of a set of reals read as reals without casts", () => {
+  const result = check("PositiveReals", `import Grace.Cumulus.Real.Analysis.Intervals
+import Grace.Cumulus.Real.Positive
+
+predicate UniformlyContinuousOn (f : ℝ → ℝ) (S ∈ 𝒫(ℝ)) :=
+  ∀ ε ∈ ℝ⁺, ∃ δ ∈ ℝ⁺, ∀ x y ∈ S, abs(x - y) < δ → abs(f(x) - f(y)) < ε
+
+theorem half (ε : Set)
+  requires positive : ε ∈ ℝ⁺
+  shows 0 < ε / 2
+proof
+  linarith
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
+});

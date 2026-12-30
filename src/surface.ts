@@ -1107,7 +1107,9 @@ interface Binder {
 }
 
 const SIMPLE_IDENTIFIER = /^[\p{L}_][\p{L}\p{M}\p{N}_']*$/u;
-const QUALIFIED_IDENTIFIER = /^[\p{L}_][\p{L}\p{M}\p{N}_']*(?:\.[\p{L}_][\p{L}\p{M}\p{N}_']*)*$/u;
+// A name may end in ⁺ or ⁻ after a blackboard-bold letter alone, ℝ⁺ and
+// ℚ⁻, so that superscript arithmetic such as xⁿ⁺¹ is read as before.
+const QUALIFIED_IDENTIFIER = /^(?:[ℕℤℚℝℂ][⁺⁻]|[\p{L}_][\p{L}\p{M}\p{N}_']*(?:\.[\p{L}_][\p{L}\p{M}\p{N}_']*)*)$/u;
 
 function malformedIdentifier(kind: string, name: string): string {
   if (/[\p{L}\p{M}\p{N}_']-[\p{L}\p{M}\p{N}_']|-[\p{L}\p{N}_]/u.test(name)) {
@@ -9203,23 +9205,7 @@ function elaborateTacticTheorem(
       // independent of mathematical `class` syntax and future type classes.
       // A membership fact in a set-builder, x ∈ H ∩ K, gives the conjuncts
       // its definition states, x ∈ H and x ∈ K, as typing facts.
-      const openedFacts: Proof[] = [];
-      const conjuncts = (proof: Proof, formula: Formula): void => {
-        if (formula.tag === "and") {
-          conjuncts(andElimLeft(proof), formula.left);
-          conjuncts(andElimRight(proof), formula.right);
-        } else if (formula.tag === "pred") openedFacts.push(proof);
-      };
-      for (const local of current.locals.values()) {
-        if (local.formula.tag !== "pred" || local.formula.pred !== "in") continue;
-        const opening = atomOpeningRule(kernel, scope, line.number, local.formula);
-        if (!opening || opening.guards) continue;
-        try {
-          const law = kernel.checkProof(opening.rule, current.assumptions);
-          if (law.tag !== "iff" || !formulaEquals(law.left, local.formula) || law.right.tag !== "and") continue;
-          conjuncts(impElim(iffElimLeft(opening.rule), local.proof), law.right);
-        } catch { /* not a law at this fact */ }
-      }
+      const openedFacts = openedMembershipFacts(kernel, scope, line.number, current.locals, current.assumptions).map(item => item.proof);
       const facts = [...[...current.locals.values()].map(item => item.proof), ...openedFacts];
       const typed = (goal: Formula, depth = 0): Proof | undefined => {
         if (goal.tag !== "pred" || goal.args.length === 0) return undefined;
@@ -12004,6 +11990,17 @@ function elaborateTacticTheorem(
     // The facts the `arith` registrations give for the terms in play, 0 < n!
     // or 1 < p from Prime(p), join the context of the arithmetic tactics.
     if (["arith", "linarith", "nlinarith", "omega"].includes(command)) {
+      // So do the conjuncts of memberships in set-builders: ε ∈ ℝ⁺ gives
+      // ε ∈ ℝ and 0 < ε.
+      const known = new Set([...current.locals.values()].map(item => formulaCanonical(item.formula)));
+      openedMembershipFacts(kernel, scope, line.number, current.locals, current.assumptions)
+        .forEach((fact, index) => {
+          if (known.has(formulaCanonical(fact.formula))) return;
+          known.add(formulaCanonical(fact.formula));
+          let name = `__memberFact${index}`;
+          while (current.locals.has(name)) name += "'";
+          current.locals.set(name, fact);
+        });
       registeredArithmeticFacts(kernel, scope, current.goal, current.locals, current.assumptions, visibility)
         .forEach((fact, index) => {
           let name = `__arithFact${index}`;
@@ -18896,6 +18893,34 @@ function elaborateCase(
  * compound sets by the default laws; undefined when nothing opens. The
  * lift turns a proof of the opened goal into one of the goal.
  */
+/**
+ * The conjuncts a set-builder's definition states for each membership fact
+ * in it: x ∈ H ∩ K gives x ∈ H and x ∈ K, and ε ∈ ℝ⁺ gives ε ∈ ℝ and
+ * 0 < ε, each with its proof through the membership law.
+ */
+function openedMembershipFacts(
+  kernel: Kernel, scope: SurfaceScope, line: number, locals: ReadonlyMap<string, LocalProof>, assumptions: readonly Formula[],
+): LocalProof[] {
+  const opened: LocalProof[] = [];
+  const conjuncts = (proof: Proof, formula: Formula): void => {
+    if (formula.tag === "and") {
+      conjuncts(andElimLeft(proof), formula.left);
+      conjuncts(andElimRight(proof), formula.right);
+    } else if (formula.tag === "pred") opened.push({ formula, proof });
+  };
+  for (const local of locals.values()) {
+    if (local.formula.tag !== "pred" || local.formula.pred !== "in") continue;
+    const opening = atomOpeningRule(kernel, scope, line, local.formula);
+    if (!opening || opening.guards) continue;
+    try {
+      const law = kernel.checkProof(opening.rule, assumptions);
+      if (law.tag !== "iff" || !formulaEquals(law.left, local.formula) || law.right.tag !== "and") continue;
+      conjuncts(impElim(iffElimLeft(opening.rule), local.proof), law.right);
+    } catch { /* not a law at this fact */ }
+  }
+  return opened;
+}
+
 /** The predicate symbols the goal and the facts mention. */
 function predicatesInPlay(current: TacticGoal): Set<string> {
   const names = new Set<string>();
@@ -23824,6 +23849,19 @@ function termTypeNames(kernel: Kernel, term: Term, scope: SurfaceScope, annotati
         termEquals(formula.args[0]!, term)) {
       const sort = carrierSortName(kernel, scope, formula.args[1]!);
       if (sort) result.add(sort);
+      // A member of a set of reals is a real: x ∈ S with S ∈ 𝒫(ℝ) or S ⊆ ℝ
+      // in scope, as (S ∈ 𝒫(ℝ)) binds it.
+      else {
+        const set = formula.args[1]!;
+        for (const bound of [...(scope.localFormulas?.() ?? []), ...binderAssumptions([...(scope.binderTypes?.values() ?? [])])]) {
+          if (bound.tag !== "pred" || bound.args.length !== 2 || !termEquals(bound.args[0]!, set)) continue;
+          const carrier = bound.pred === "in" && bound.args[1]!.tag === "app" && shortName(bound.args[1]!.fn) === "powerset" &&
+              bound.args[1]!.args.length === 1 ? bound.args[1]!.args[0]!
+            : shortName(bound.pred) === "Subset" ? bound.args[1]! : undefined;
+          const placed = carrier && carrierSortName(kernel, scope, carrier);
+          if (placed) result.add(placed);
+        }
+      }
     }
     if (application && formula.tag === "pred" && formula.args.length === 3 && shortName(formula.pred) === "FunctionBetween" &&
         termEquals(formula.args[0]!, application)) {
@@ -27197,7 +27235,7 @@ function tokenize(text: string, line: number, operators: readonly string[] = [])
       offset += 1;
       continue;
     }
-    const match = /^[\p{L}_][\p{L}\p{M}\p{N}_.']*|^\d+|^:=|^[∅⋃∫⟦⟧]|^[(),:{}\[\]]/u.exec(source);
+    const match = /^[ℕℤℚℝℂ][⁺⁻](?![\p{N}⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ])|^[\p{L}_][\p{L}\p{M}\p{N}_.']*|^\d+|^:=|^[∅⋃∫⟦⟧]|^[(),:{}\[\]]/u.exec(source);
     const operator = longestOperators.find(item => source.startsWith(item));
     if (operator && (!match || operator.length >= match[0].length || /^\p{Lm}/u.test(operator))) {
       result.push({ text: operator, offset });
