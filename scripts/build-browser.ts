@@ -6,7 +6,7 @@
 
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
-import { basename, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stageMonacoAssets } from "./monaco-assets.ts";
 import { compileSeparateKernelModule, replaySeparateKernelModuleExact } from "../src/compiled-module.ts";
@@ -29,18 +29,22 @@ const monacoAssets = walk(join(output, "monaco"))
   .map(file => `/${relative(join(project, "workbench"), file).replaceAll("\\", "/")}`);
 writeFileSync(join(output, "monaco-assets.json"), JSON.stringify(monacoAssets, null, 2) + "\n");
 
-for (const name of readdirSync(join(project, "src"))) {
+for (const name of readdirSync(join(project, "src"), { recursive: true }).map(String)) {
   if (!name.endsWith(".ts")) continue;
   const source = readFileSync(join(project, "src", name), "utf8");
+  // A module in a subdirectory, src/surface/, reaches the shims one level further up.
+  const up = "../".repeat(name.split(/[\\/]/).length);
   // Strip mode keeps the source layout and comments and runs on every Node
   // release that has the function; transform mode is refused by Node 26.
   const javascript = stripTypeScriptTypes(source, { mode: "strip" })
     .replaceAll(/(from\s+["'][^"']+)\.ts(["'])/g, "$1.js$2")
-    .replaceAll('"node:fs"', '"../shims/fs.js"')
-    .replaceAll('"node:path"', '"../shims/path.js"')
-    .replaceAll('"node:url"', '"../shims/url.js"')
-    .replaceAll('"node:perf_hooks"', '"../shims/perf_hooks.js"');
-  writeFileSync(join(sourceOutput, `${basename(name, ".ts")}.js`), javascript);
+    .replaceAll('"node:fs"', `"${up}shims/fs.js"`)
+    .replaceAll('"node:path"', `"${up}shims/path.js"`)
+    .replaceAll('"node:url"', `"${up}shims/url.js"`)
+    .replaceAll('"node:perf_hooks"', `"${up}shims/perf_hooks.js"`);
+  const target = join(sourceOutput, `${name.slice(0, -".ts".length)}.js`);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, javascript);
 }
 
 const libraryFiles = walk(join(project, "lib"))

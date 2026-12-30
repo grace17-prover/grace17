@@ -50,14 +50,20 @@ test("the library registers the membership laws simp rewrites by default and the
   const result = checkWorkbenchFiles([{ name: "Registered.g17", source: "module Registered\nimport Grace.Cumulus.Algebra.Polynomial.Residue\n" }]);
   assert.equal(result.ok, true);
   const simp = result.registrations.filter(item => item.form === "simp");
-  assert.deepEqual(simp.map(item => [item.predicate, item.module]).sort(), [
+  // The listing names each default with its module; other modules add their
+  // own defaults (the group laws, append's laws), so these are a subset.
+  const listed = simp.map(item => JSON.stringify([item.predicate, item.module]));
+  for (const expected of [
     ["Grace.Cumulus.Set.Algebra.symmetricDifference.membership", "Grace.Cumulus.Set.Algebra"],
     ["Grace.Cumulus.Set.Finite.FiniteSet.singleton.membership", "Grace.Cumulus.Set.Finite"],
     ["Grace.Cumulus.Set.Finite.FiniteSet.union2.membership", "Grace.Cumulus.Set.Finite"],
     ["Grace.Cumulus.Set.Powerset.difference.singleton_membership", "Grace.Cumulus.Set.Powerset"],
+    ["Grace.Cumulus.Set.Core.powerset.membership_iff", "Grace.Cumulus.Set.Core"],
+    ["Grace.Cumulus.Algebra.Group.Basic.one_mul", "Grace.Cumulus.Algebra.Group.Basic"],
     ["pair.membership", undefined],
     ["set.empty", undefined],
-  ]);
+  ]) assert.ok(listed.includes(JSON.stringify(expected)), `${expected[0]} is listed`);
+  assert.ok(simp.every(item => item.module !== undefined || ["pair.membership", "set.empty"].includes(item.predicate)));
   assert.deepEqual(simp.find(item => item.predicate === "set.empty")!.rules, [{ rule: "axiom", name: "set.empty" }]);
   const rings = result.registrations.filter(item => item.form === "ring");
   assert.deepEqual(rings.map(item => [item.predicate, item.module, item.names]).sort(), [

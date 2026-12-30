@@ -27,7 +27,8 @@ const built = join(project, "build", "cli");
 const stampPath = join(built, "stamp.json");
 
 function currentStamp(): string {
-  return JSON.stringify(readdirSync(sources).filter(name => name.endsWith(".ts")).sort()
+  // The sources under src/, its subdirectories (src/surface/) included.
+  return JSON.stringify(readdirSync(sources, { recursive: true }).map(String).filter(name => name.endsWith(".ts")).sort()
     .map(name => [name, statSync(join(sources, name)).mtimeMs]));
 }
 
