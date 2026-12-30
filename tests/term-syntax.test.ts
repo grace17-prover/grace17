@@ -30,7 +30,7 @@ const show = (term: TermSyntax): string => {
     case "infix": return `(${show(term.left)} ${term.token} ${show(term.right)})`;
     case "prefix": return `(${term.token}${show(term.operand)})`;
     case "postfix": return `(${show(term.operand)}${term.token})`;
-    case "group": return term.second ? `⟨${show(term.first)}, ${show(term.second)}⟩` : term.annotation ? `${show(term.first)}:${term.annotation}` : show(term.first);
+    case "group": return term.second ? `⟨${show(term.head)}, ${show(term.second)}⟩` : term.annotation ? `${show(term.head)}:${term.annotation}` : show(term.head);
     case "call": return `${term.name}(${(term.args ?? []).map(show).join(", ")})`;
     case "apply": return `${show(term.fn)}@(${term.args.map(show).join(", ")})`;
     case "index": return `${show(term.base)}[${term.items.map(show).join(", ")}]`;

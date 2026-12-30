@@ -23,7 +23,9 @@ export type TermSyntax = TokenSpan & (
   | { readonly kind: "numeral"; readonly text: string }
   | { readonly kind: "empty" }
   /** `(t)`, `(a, b)`, and `(t : R)`. */
-  | { readonly kind: "group"; readonly first: TermSyntax; readonly second?: TermSyntax; readonly annotation?: string }
+  | { readonly kind: "group"; readonly head: TermSyntax; readonly second?: TermSyntax; readonly annotation?: string }
+  /** `if c then a else b`, read as a whole by the conditional reader. */
+  | { readonly kind: "conditional" }
   /** `(x ∈ A ↦ e)`. */
   | { readonly kind: "lambda"; readonly variable: string; readonly domain: TermSyntax; readonly body: TermSyntax }
   | { readonly kind: "list"; readonly items: readonly TermSyntax[] }
@@ -109,20 +111,6 @@ export function parseTermSyntax(tokens: readonly Token[], grammar: TermGrammar):
     }
     return false;
   };
-  // An annotation, (t : R), is a colon at the top level of the group.
-  const annotationAhead = (): boolean => {
-    let depth = 0;
-    for (let index = cursor; index < tokens.length; index += 1) {
-      const item = tokens[index]!.text;
-      if (item === "(" || item === "[" || item === "{" || item === "⟦") depth += 1;
-      else if (item === ")" || item === "]" || item === "}" || item === "⟧") {
-        if (depth === 0) return false;
-        depth -= 1;
-      } else if (item === "," && depth === 0) return false;
-      else if (item === ":" && depth === 0) return true;
-    }
-    return false;
-  };
   const primary = (stop?: string): TermSyntax => {
     const first = cursor;
     const token = peek();
@@ -138,6 +126,20 @@ export function parseTermSyntax(tokens: readonly Token[], grammar: TermGrammar):
       take(",");
       const body = expression(binderPrecedence, stop);
       return node(first, { kind: "binder", token, variable, relation, bound, body });
+    }
+    // A conditional extends to the end of the group it stands in.
+    if (token === "if") {
+      let depth = 0;
+      while (cursor < tokens.length) {
+        const item = tokens[cursor]!.text;
+        if (item === "(" || item === "[" || item === "{" || item === "⟦") depth += 1;
+        else if (item === ")" || item === "]" || item === "}" || item === "⟧" || (item === "," && depth === 0)) {
+          if (depth === 0) break;
+          depth -= 1;
+        }
+        cursor += 1;
+      }
+      return node(first, { kind: "conditional" });
     }
     if (grammar.constant(token)) { take(); return node(first, { kind: "constant", token }); }
     const prefix = grammar.prefix(token, exponentDepth > 0);
@@ -186,7 +188,6 @@ export function parseTermSyntax(tokens: readonly Token[], grammar: TermGrammar):
         return node(first, { kind: "lambda", variable, domain, body });
       }
       take("(");
-      const annotated = annotationAhead();
       const firstTerm = /^\d+$/u.test(peek() ?? "") && peek(1) === ":"
         ? (() => { const start = cursor; return node(start, { kind: "numeral" as const, text: take() }); })()
         : expression(0);
@@ -194,17 +195,16 @@ export function parseTermSyntax(tokens: readonly Token[], grammar: TermGrammar):
         take(",");
         const second = expression(0);
         take(")");
-        return node(first, { kind: "group", first: firstTerm, second });
+        return node(first, { kind: "group", head: firstTerm, second });
       }
       if (peek() === ":") {
         take(":");
         const annotation = take();
         take(")");
-        return node(first, { kind: "group", first: firstTerm, annotation });
+        return node(first, { kind: "group", head: firstTerm, annotation });
       }
-      void annotated;
       take(")");
-      return node(first, { kind: "group", first: firstTerm });
+      return node(first, { kind: "group", head: firstTerm });
     }
     take();
     if (token === "∅") return node(first, { kind: "empty" });

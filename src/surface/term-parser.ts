@@ -3,8 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
-import { appendFileSync } from "node:fs";
-import { parseTermSyntax, type TermGrammar } from "./term-syntax.ts";
+import { parseTermSyntax, TermSyntaxError, type TermGrammar, type TermSyntax } from "./term-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -105,85 +104,42 @@ export function parseTerm(
       candidate => kernel.functions.get(candidate) === 0));
     if (declared) tokens.splice(index, 4, { text: original, offset: tokens[index]!.offset });
   }
-  let cursor = 0;
   // The annotations written in this term by their token spans, so that an
   // application knows which of its arguments is itself annotated.
   const annotationSpans = new Map<string, string>();
-  const spanAnnotation = (start: number): string | undefined =>
-    annotationSpans.size ? annotationSpans.get(`${start} ${cursor}`) : undefined;
-  const peek = () => tokens[cursor]?.text;
-  const take = (expected?: string): Token => {
-    const token = tokens[cursor];
-    if (!token || (expected !== undefined && token.text !== expected)) {
-      throw new SurfaceError(line, expected ? `expected ${expected}` : "unexpected end of term");
-    }
-    cursor += 1;
-    return token;
+  // The tree of the term, read with the notation in scope: the tokens'
+  // fixities and precedences, never their sorts.
+  const grammar: TermGrammar = {
+    infix: (token, exponent) => {
+      const shape = (exponent ? baseGroups : notationGroups).get(token)?.[0];
+      return shape ? { precedence: shape.precedence, associativity: shape.associativity, ringPower: shape.target === "$ringPower" } : undefined;
+    },
+    prefix: (token, exponent) => (exponent ? basePrefixes : prefixGroups).get(token)?.[0]?.precedence,
+    postfix: token => postfixGroups.get(token)?.[0]?.precedence,
+    indexedPostfix: token => {
+      const shape = indexedPostfix.get(token)?.[0];
+      if (!shape) return undefined;
+      const [open, close] = shape.token.split("_");
+      return { open: open!, close: close!, precedence: shape.precedence };
+    },
+    constant: token => Boolean(constantGroups.get(token)?.length),
+    // A big operator's body extends as far as the declaration says: by
+    // default over a product, so ∑ k ≤ n, uₖ * vₖ + w is the sum plus w.
+    // Imported declarations of one token take the tightest of their
+    // precedences; a declaration of the module itself decides.
+    binder: token => {
+      const candidates = binderGroups.get(token);
+      if (!candidates?.length) return undefined;
+      return candidates.find(item => item.module !== undefined && item.module === scope.moduleName)?.precedence ||
+        Math.max(...candidates.map(item => item.precedence || BINDER_BODY_PRECEDENCE));
+    },
   };
-  // A lambda, (x ∈ A ↦ e): the group opens with a fresh variable and ∈,
-  // and ↦ separates the domain from the body at the top level of the group.
-  // The domain and body are read as terms of their own, the body with x in
-  // scope as a member of A, and the lambda is lifted to the set of pairs
-  // {(x, e) | x ∈ A} named by its content (see lambda.ts).
-  const lambdaAhead = (): Term | undefined => {
-    const variable = tokens[cursor + 1]?.text;
-    if (tokens[cursor + 2]?.text !== "∈" || !variable || !SIMPLE_IDENTIFIER.test(variable)) return undefined;
-    let depth = 0, arrow = -1, close = -1;
-    for (let index = cursor + 3; index < tokens.length; index += 1) {
-      const item = tokens[index]!.text;
-      if (item === "(" || item === "[" || item === "{" || item === "⟦") depth += 1;
-      else if (item === ")" || item === "]" || item === "}" || item === "⟧") {
-        if (depth === 0) { close = index; break; }
-        depth -= 1;
-      } else if (item === "↦" && depth === 0 && arrow < 0) arrow = index;
-    }
-    if (arrow < 0 || close < 0) return undefined;
-    if (variables.has(variable) || boundVariables.has(variable)) {
-      throw new SurfaceError(line, `a lambda binds a fresh variable; ${variable} is already in scope`);
-    }
-    const domainText = text.slice(tokens[cursor + 3]!.offset, tokens[arrow]!.offset);
-    const bodyText = text.slice(tokens[arrow + 1]!.offset, tokens[close]!.offset);
-    const outerVariables = boundVariables.size ? new Set([...variables, ...boundVariables]) : variables;
-    const domain = parseTerm(domainText, kernel, outerVariables, line, scope);
-    const indexType = domain.tag === "app" && domain.args.length === 0
-      ? domain.fn === "omega" ? "Nat" : shortName(domain.fn) === "ℝ" || shortName(domain.fn) === "reals" ? "Real" : "Set" : "Set";
-    const inner = new Set(outerVariables); inner.add(variable);
-    const innerTypes = new Map(scope.binderTypes ?? []);
-    innerTypes.set(variable, { name: variable, type: indexType });
-    const facts: Formula[] = [pred("in", v(variable), domain), ...(indexType === "Set" ? [] : [pred(indexType, v(variable))])];
-    const outer = scope.localFormulas;
-    // A codomain the position supplies reads the body in that sort, as an
-    // annotation (body : R) would; nested terms get none.
-    const codomain = scope.lambdaCodomain;
-    const body = parseTerm(bodyText, kernel, inner, line,
-      { ...scope, lambdaCodomain: undefined, binderTypes: innerTypes, localFormulas: () => [...(outer?.() ?? []), ...facts] },
-      codomain);
-    cursor = close + 1;
-    try { return liftLambda(kernel, variable, domain, body).term; }
-    catch (error) {
-      if (error instanceof KernelError) throw new SurfaceError(line, error.message);
-      throw error;
-    }
-  };
-  // The sort an annotation names after the group opening at the cursor,
-  // (-1:Z) or (x - 1 : R), read ahead of the group so that it reaches the
-  // notation inside; a label naming no sort, (1 : G), is left to the group.
-  const annotationAhead = (): string | undefined => {
-    let depth = 0;
-    for (let index = cursor; index < tokens.length; index += 1) {
-      const item = tokens[index]!.text;
-      if (item === "(" || item === "[" || item === "{" || item === "⟦") depth += 1;
-      else if (item === ")" || item === "]" || item === "}" || item === "⟧") {
-        if (depth === 0) return undefined;
-        depth -= 1;
-      } else if (item === "," && depth === 0) return undefined;
-      else if (item === ":" && depth === 0) {
-        const typeName = ANNOTATION_TYPE_NAMES[tokens[index + 1]?.text ?? ""];
-        return typeName ? resolveOptional(typeName, scope, candidate => kernel.predicates.get(candidate) === 1) : undefined;
-      }
-    }
-    return undefined;
-  };
+  let tree: TermSyntax;
+  try { tree = parseTermSyntax(tokens, grammar); }
+  catch (error) {
+    if (error instanceof TermSyntaxError) throw new SurfaceError(line, error.message);
+    throw error;
+  }
   const numeralFor = (term: Term, type: string): Term | undefined => {
     return typedNumeral(kernel, scope, line, term, type);
   };
@@ -208,7 +164,57 @@ export function parseTerm(
   // The sorts of a term for an ambiguity message, short, deduplicated, and in declaration order.
   const sortList = (items: readonly SurfaceNotationRecord[]): string[] =>
     [...new Set(items.map(item => item.operandType ? item.operandType.split(".").at(-1)! : "untyped"))];
-  const primary = (expected?: string): Term => {
+  // The sort an annotation label names, (t : R), if it names one.
+  const annotationSort = (label: string): string | undefined => {
+    const typeName = ANNOTATION_TYPE_NAMES[label];
+    return typeName ? resolveOptional(typeName, scope, candidate => kernel.predicates.get(candidate) === 1) : undefined;
+  };
+  // The annotation written around a node, (t : R), by its token span.
+  const spanAnnotationOf = (node: TermSyntax): string | undefined =>
+    annotationSpans.size ? annotationSpans.get(`${node.first} ${node.last}`) : undefined;
+  // A lambda, (x ∈ A ↦ e): the domain and body are read as terms of their
+  // own, the body with x in scope as a member of A, and the lambda is
+  // lifted to the set of pairs {(x, e) | x ∈ A} named by its content.
+  const lambdaTerm = (node: Extract<TermSyntax, { kind: "lambda" }>): Term => {
+    const variable = node.variable;
+    const arrow = node.domain.last, close = node.last - 1;
+    if (!SIMPLE_IDENTIFIER.test(variable)) throw new SurfaceError(line, `unexpected token ${variable}`);
+    if (variables.has(variable) || boundVariables.has(variable)) {
+      throw new SurfaceError(line, `a lambda binds a fresh variable; ${variable} is already in scope`);
+    }
+    const domainText = text.slice(tokens[node.domain.first]!.offset, tokens[arrow]!.offset);
+    const bodyText = text.slice(tokens[arrow + 1]!.offset, tokens[close]!.offset);
+    const outerVariables = boundVariables.size ? new Set([...variables, ...boundVariables]) : variables;
+    const domain = parseTerm(domainText, kernel, outerVariables, line, scope);
+    const indexType = domain.tag === "app" && domain.args.length === 0
+      ? domain.fn === "omega" ? "Nat" : shortName(domain.fn) === "ℝ" || shortName(domain.fn) === "reals" ? "Real" : "Set" : "Set";
+    const inner = new Set(outerVariables); inner.add(variable);
+    const innerTypes = new Map(scope.binderTypes ?? []);
+    innerTypes.set(variable, { name: variable, type: indexType });
+    const facts: Formula[] = [pred("in", v(variable), domain), ...(indexType === "Set" ? [] : [pred(indexType, v(variable))])];
+    const outer = scope.localFormulas;
+    // A codomain the position supplies reads the body in that sort, as an
+    // annotation (body : R) would; nested terms get none.
+    const codomain = scope.lambdaCodomain;
+    const body = parseTerm(bodyText, kernel, inner, line,
+      { ...scope, lambdaCodomain: undefined, binderTypes: innerTypes, localFormulas: () => [...(outer?.() ?? []), ...facts] },
+      codomain);
+    try { return liftLambda(kernel, variable, domain, body).term; }
+    catch (error) {
+      if (error instanceof KernelError) throw new SurfaceError(line, error.message);
+      throw error;
+    }
+  };
+  const elaborate = (node: TermSyntax, expected?: string): Term => {
+    switch (node.kind) {
+      case "infix": return infixTerm(node, expected);
+      case "postfix": return postfixTerm(node, expected);
+      case "apply": return applyTerm(node, expected);
+      case "index": return indexTerm(node, expected);
+      default: return primaryTerm(node, expected);
+    }
+  };
+  const primaryTerm = (node: TermSyntax, expected?: string, ringIndex?: { readonly qualifier: RingNotation; readonly open: number; readonly close: number }): Term => {
     const finiteSet = (elements: readonly Term[]): Term => {
       const functionName = (name: string, arity: number): string =>
         resolveOptional(name, scope, candidate => kernel.functions.get(candidate) === arity) ?? name;
@@ -224,17 +230,22 @@ export function parseTerm(
       }
       return result;
     };
-    const binderCandidates = binderGroups.get(peek() ?? "");
-    if (binderCandidates?.length) {
+    if (node.kind === "conditional") {
+      const source = text.slice(tokens[node.first]!.offset, tokens[node.last]?.offset ?? text.length);
+      const conditional = conditionalTerm(source, kernel, boundVariables.size ? new Set([...variables, ...boundVariables]) : variables, line, scope);
+      if (!conditional) throw new SurfaceError(line, "a conditional term is written if c then a else b");
+      return conditional;
+    }
+    const binderCandidates = node.kind === "binder" ? binderGroups.get(node.token) : undefined;
+    if (node.kind === "binder" && binderCandidates?.length) {
       const notation = binderCandidates[0]!;
-      take(notation.token);
-      const index = take();
+      const index = { text: node.variable };
       if (!SIMPLE_IDENTIFIER.test(index.text) || variables.has(index.text) || boundVariables.has(index.text)) {
         throw new SurfaceError(line, `${notation.token} binds a fresh variable, as in ${notation.token} k < n, uₖ`);
       }
-      const comparison = take();
+      const comparison = { text: node.relation };
       if (comparison.text !== "<" && comparison.text !== "≤") throw new SurfaceError(line, `expected < or ≤ after ${notation.token} ${index.text}`);
-      let bound = expression(0);
+      let bound = elaborate(node.bound);
       // An inclusive bound, ∑ k ≤ n, is the sum below n + 1.
       if (comparison.text === "≤") {
         const natural = baseGroups.get("+")?.find(item => item.operandType !== undefined && shortName(item.operandType) === "Nat" &&
@@ -244,20 +255,11 @@ export function parseTerm(
         bound = successorNormal(app(natural, bound, nat("1")));
         notationResultTypes.set(bound, "Nat");
       }
-      take(",");
       boundVariables.add(index.text);
       boundTypes.set(index.text, { name: index.text, type: "Nat" });
       boundFacts.push(pred("Nat", v(index.text)));
       let body: Term;
-      // The body extends as far as the declaration says: by default over a
-      // product, so ∑ k ≤ n, uₖ * vₖ + w is the sum plus w, and a sum used as
-      // a factor is parenthesized. Imported declarations of one token take
-      // the tightest of their precedences, so a body never reaches further
-      // than one of them allows; a declaration of the module itself decides.
-      // A declaration in this module sets it here.
-      const bodyPrecedence = binderCandidates.find(item => item.module !== undefined && item.module === scope.moduleName)?.precedence ||
-        Math.max(...binderCandidates.map(item => item.precedence || BINDER_BODY_PRECEDENCE));
-      try { body = expression(bodyPrecedence); } finally {
+      try { body = elaborate(node.body); } finally {
         boundVariables.delete(index.text);
         boundTypes.delete(index.text);
         boundFacts.pop();
@@ -322,18 +324,16 @@ export function parseTerm(
       return app(chosen.target, sequence, bound);
     }
     // A constant a hypothesis supplies, such as ⊥ under BoundedLattice(P).
-    const constantCandidates = constantGroups.get(peek() ?? "");
+    const constantCandidates = node.kind === "constant" ? constantGroups.get(node.token) : undefined;
     if (constantCandidates?.length) {
-      take(constantCandidates[0]!.token);
       return selectHypothesisOperation(kernel, scope, constantCandidates, [], line)!.operation;
     }
-    const prefixCandidates = (exponentDepth ? basePrefixes : prefixGroups).get(peek() ?? "");
-    if (prefixCandidates?.length) {
+    const prefixCandidates = node.kind === "prefix" ? (exponentDepth ? basePrefixes : prefixGroups).get(node.token) : undefined;
+    if (node.kind === "prefix" && prefixCandidates?.length) {
       const shape = prefixCandidates[0]!;
-      take(shape.token);
       // A prefix keeps the sort of its operand, so the operand sits in the
       // same position as the whole: integerPow(-1, k) reads -1 as an integer.
-      const operand = expression(shape.precedence, expected);
+      const operand = elaborate(node.operand, expected);
       if (shape.target === "$ring") {
         const ring = selectRing(kernel, scope, [operand], line, () => `${shape.token}${formatTerm(operand, { reparse: true })}`);
         if (termEquals(ring.neg, app(SEMIRING_NO_NEGATION))) throw new SurfaceError(line, `${ring.name} is a semiring: it has no negation`);
@@ -378,19 +378,14 @@ export function parseTerm(
       if (selected.operandType) notationResultTypes.set(result, selected.operandType);
       return result;
     }
-    if (peek() === "⋃") {
-      take("⋃");
+    if (node.kind === "union") {
       const symbol = resolveExisting("union", scope, candidate => kernel.functions.get(candidate) === 1, line, "union function");
-      return app(symbol, atom());
+      return app(symbol, elaborate(node.operand));
     }
-    if (peek() === "∫") {
-      take("∫");
-      take("[");
-      const lower = expression(0);
-      take(",");
-      const upper = expression(0);
-      take("]");
-      const integrand = expression(90);
+    if (node.kind === "integral") {
+      const lower = elaborate(node.lower);
+      const upper = elaborate(node.upper);
+      const integrand = elaborate(node.integrand);
       const symbol = resolveExisting("riemannIntegral", scope,
         candidate => kernel.functions.get(candidate) === 3, line, "Riemann integral function");
       const result = app(symbol, integrand, lower, upper);
@@ -400,30 +395,16 @@ export function parseTerm(
       notationResultTypes.set(result, real);
       return result;
     }
-    if (peek() === "⟦") {
-      take("⟦");
-      const representative = expression(0);
-      take("⟧");
-      take("[");
-      const carrier = expression(0);
-      take(",");
-      const relation = expression(0);
-      take("]");
+    if (node.kind === "equivalenceClass") {
+      const representative = elaborate(node.representative);
+      const carrier = elaborate(node.carrier);
+      const relation = elaborate(node.relation);
       const symbol = resolveExisting("equivalenceClass", scope,
         candidate => kernel.functions.get(candidate) === 3, line, "equivalence-class function");
       return app(symbol, carrier, relation, representative);
     }
-    if (peek() === "[") {
-      take("[");
-      const elements: Term[] = [];
-      if (peek() !== "]") {
-        for (;;) {
-          elements.push(expression(0));
-          if (peek() !== ",") break;
-          take(",");
-        }
-      }
-      take("]");
+    if (node.kind === "list") {
+      const elements: Term[] = node.items.map(item => elaborate(item));
       const carrier = finiteSet(elements);
       const nil = resolveExisting("Grace.Core.Data.List.nil", scope,
         candidate => kernel.functions.get(candidate) === 0, line, "List.nil constructor");
@@ -433,56 +414,40 @@ export function parseTerm(
       listLiteralCarriers.set(result, carrier);
       return result;
     }
-    if (peek() === "{") {
-      take("{");
-      const elements: Term[] = [];
-      if (peek() !== "}") {
-        for (;;) {
-          elements.push(expression(0));
-          if (peek() !== ",") break;
-          take(",");
-        }
-      }
-      take("}");
+    if (node.kind === "finiteSet") {
+      const elements: Term[] = node.items.map(item => elaborate(item));
       return finiteSet(elements);
     }
-    if (peek() === "(") {
-      const lifted = lambdaAhead();
-      if (lifted) return lifted;
-      const open = cursor;
-      take("(");
-      // An explicit numeral type takes precedence over the lexical ring scope.
-      // Delay its interpretation until the annotation below is resolved.
-      // An annotation on the group, (-1:Z), fixes the sort of what it
-      // encloses before that is read, so the prefix inside resolves to it.
-      const annotated = annotationAhead();
-      const first = /^\d+$/.test(peek() ?? "") && tokens[cursor + 1]?.text === ":"
-        ? nat(take().text) : expression(0, annotated ?? expected);
-      if (peek() === ",") {
-        take(",");
-        const second = expression(0);
-        take(")");
+    if (node.kind === "lambda") return lambdaTerm(node);
+    // An explicit numeral type takes precedence over the lexical ring scope.
+    // Delay its interpretation until the annotation below is resolved.
+    // An annotation on the group, (-1:Z), fixes the sort of what it
+    // encloses before that is read, so the prefix inside resolves to it.
+    if (node.kind === "group") {
+      const open = node.first;
+      const annotated = node.annotation !== undefined ? annotationSort(node.annotation) : undefined;
+      const first = node.annotation !== undefined && node.head.kind === "numeral" && node.head.last === node.head.first + 1
+        ? nat(node.head.text) : elaborate(node.head, annotated ?? expected);
+      if (node.second) {
+        const second = elaborate(node.second);
         const symbol = resolveOptional("orderedPair", scope,
           candidate => kernel.functions.get(candidate) === 2) ?? "orderedPair";
         return app(symbol, first, second);
       }
-      if (peek() === ":") {
-        take(":");
-        const label = take().text;
+      if (node.annotation !== undefined) {
+        const label = node.annotation;
         const typeName = ANNOTATION_TYPE_NAMES[label];
         if (!typeName) {
           // (1 : G) and (0 : G) under a hypothesis giving the structure
           // variable G a carrier are the structure's unit and zero.
           const constant = structureConstant(kernel, scope, first, label, variables, line);
           if (constant) {
-            take(")");
             return constant;
           }
           throw new SurfaceError(line, `unknown expression type annotation ${label}`);
         }
         const type = resolveExisting(typeName, scope,
           candidate => kernel.predicates.get(candidate) === 1, line, "unary soft type for annotation");
-        take(")");
         // A membership fact x ∈ ℝ in scope places x as a binder does, so
         // (x:N) beside it is an error naming the fact.
         const membership = membershipPlacements(kernel, scope, first).find(item => item.sort !== shortName(type));
@@ -522,13 +487,12 @@ export function parseTerm(
           return annotated;
         }
         annotationsFor(kernel).set(termCanonical(result), type);
-        annotationSpans.set(`${open} ${cursor}`, type);
+        annotationSpans.set(`${open} ${node.last}`, type);
         return result;
       }
-      take(")");
       return first;
     }
-    const token = take();
+    const token = { text: node.kind === "name" ? node.text : node.kind === "call" ? node.name : node.kind === "numeral" ? node.text : node.kind === "empty" ? "∅" : "" };
     if (token.text === "∅") {
       const symbol = resolveOptional("empty", scope, candidate => kernel.functions.get(candidate) === 0) ?? "empty";
       return app(symbol);
@@ -544,19 +508,13 @@ export function parseTerm(
       bareRingNumerals.set(numeral, BigInt(token.text));
       return numeral;
     }
-    const qualifier = (scope.ringAliases ?? scope.rings)?.find(ring => ring.name === token.text) ??
-      (peek() === "[" && SIMPLE_IDENTIFIER.test(token.text) ? bundledRingScope(kernel, scope, token.text, variables) : undefined);
-    if (qualifier && peek() === "[") {
-      const start = take("[").offset + 1;
-      let depth = 1;
-      while (cursor < tokens.length && depth) {
-        const item = tokens[cursor]!;
-        if (item.text === "[") depth++;
-        if (item.text === "]") depth--;
-        if (!depth) {
+    const qualifier = ringIndex?.qualifier ?? (scope.ringAliases ?? scope.rings)?.find(ring => ring.name === token.text);
+    if (qualifier && ringIndex) {
+      {
+        {
           const ringScope = { ...scope, ringAliases: scope.ringAliases ?? scope.rings, rings: [qualifier] };
           // The variables a big operator binds around it are in scope too.
-          const inner = parseTerm(text.slice(start, take("]").offset), kernel,
+          const inner = parseTerm(text.slice(tokens[ringIndex.open]!.offset + 1, tokens[ringIndex.close]!.offset), kernel,
             boundVariables.size ? new Set([...variables, ...boundVariables]) : variables, line, ringScope);
           // A natural number that is not a literal, R[n choose k], is cast
           // into the ring as its numeral, the n-fold sum of one, as a
@@ -569,13 +527,11 @@ export function parseTerm(
           }
           return inner;
         }
-        cursor++;
       }
-      throw new SurfaceError(line, `unclosed ring expression ${qualifier.name}[...]`);
     }
     // A scoped ring name also names its carrier set, so hypotheses can say
     // `p ∈ P`. This expands immediately and introduces no kernel symbol.
-    if (qualifier) return qualifier.carrier;
+    if (qualifier) return node.kind === "call" ? appliedTo(qualifier.carrier, node) : qualifier.carrier;
     if (!QUALIFIED_IDENTIFIER.test(token.text)) throw new SurfaceError(line, `unexpected token ${token.text}`);
     // `C.obj` on a variable in scope is the projection of a structure;
     // `F.src.obj` chains projections, and `C.dom(f)` applies the value.
@@ -594,7 +550,7 @@ export function parseTerm(
         if (!projection) throw new SurfaceError(line, `${field} is not a field of any structure in scope, so ${token.text} has no meaning`);
         receiver = projection;
       }
-      return receiver;
+      return node.kind === "call" ? appliedTo(receiver, node) : receiver;
     }
     const rawSymbol = surfaceSymbol(token.text);
     const environment = surfaceEnvironments.get(kernel);
@@ -605,24 +561,15 @@ export function parseTerm(
       throw new SurfaceError(line, `class ${token.text} is not a Set; use class membership or bounded realization`);
     }
     const overrides: ImplicitOverride[] = [];
-    if (peek() === "{") {
-      take("{");
-      if (peek() !== "}") {
-        for (;;) {
-          if (tokens[cursor + 1]?.text === ":=") {
-            const name = take().text;
-            if (!SIMPLE_IDENTIFIER.test(name)) throw new SurfaceError(line, `malformed implicit argument name ${name}`);
-            take(":=");
-            overrides.push({ name, value: expression(0) });
-          } else overrides.push({ value: expression(0) });
-          if (peek() !== ",") break;
-          take(",");
-        }
+    if (node.kind === "call" && node.implicit) {
+      for (const item of node.implicit) {
+        if (item.name !== undefined) {
+          if (!SIMPLE_IDENTIFIER.test(item.name)) throw new SurfaceError(line, `malformed implicit argument name ${item.name}`);
+          overrides.push({ name: item.name, value: elaborate(item.value) });
+        } else overrides.push({ value: elaborate(item.value) });
       }
-      take("}");
     }
-    if (peek() === "(") {
-      take("(");
+    if (node.kind === "call" && node.args) {
       const args: Term[] = [];
       const argumentSources: string[] = [];
       const argumentAnnotations: (string | undefined)[] = [];
@@ -648,18 +595,11 @@ export function parseTerm(
           .map(item => item?.type).filter(type => type !== undefined && type !== "Set" && type !== "Class"));
         return sorts.size === 1 ? [...sorts][0] : undefined;
       };
-      if (peek() !== ")") {
-        for (;;) {
-          const start = tokens[cursor]!.offset;
-          const first = cursor;
-          args.push(expression(0, parameterSort(args.length)));
-          argumentAnnotations.push(spanAnnotation(first));
-          argumentSources.push(text.slice(start, tokens[cursor]?.offset ?? text.length).trim());
-          if (peek() !== ",") break;
-          take(",");
-        }
+      for (const argument of node.args) {
+        args.push(elaborate(argument, parameterSort(args.length)));
+        argumentAnnotations.push(spanAnnotationOf(argument));
+        argumentSources.push(text.slice(tokens[argument.first]!.offset, tokens[argument.last]?.offset ?? text.length).trim());
       }
-      take(")");
       if (variables.has(token.text) || boundVariables.has(token.text)) {
         // A variable applied to two arguments is a binary operation graph,
         // op(a, b) = call2(op, a, b); applied to one argument it is function
@@ -779,102 +719,81 @@ export function parseTerm(
     if (symbol) return app(symbol, ...(scope.sectionDefinitions?.get(symbol) ?? []).map(name => v(name)));
     throw new SurfaceError(line, `unknown variable or constant ${token.text}`);
   };
-  const atom = (expected?: string): Term => {
-    let result = primary(expected);
-    // The numerals and scoped expressions of a constructed ring an instance
-    // supplies: polynomialRing(R, I)[2].
-    if (peek() === "[" && result.tag === "app" && result.args.length > 0) {
-      const ring = bundledRingScopeOfTerm(kernel, scope, result);
-      if (ring) {
-        take("[");
-        const start = tokens[cursor]!.offset;
-        let depth = 1;
-        while (cursor < tokens.length) {
-          const item = tokens[cursor]!;
-          if (item.text === "[") depth++;
-          if (item.text === "]") depth--;
-          if (!depth) {
-            result = parseTerm(text.slice(start, take("]").offset), kernel, variables, line,
-              { ...scope, ringAliases: scope.ringAliases ?? scope.rings, rings: [ring] });
-            break;
-          }
-          cursor++;
-        }
-        if (depth) throw new SurfaceError(line, `unclosed ring expression ${ring.name}[...]`);
-      }
-    }
-    return applied(result);
-  };
-  // The application suffixes of a term, f(x), op(a, b), u[n], and M[i, j],
-  // after an atom or after a postfix form such as f′ or f⁽ᵏ⁾.
-  const applied = (base: Term): Term => {
-    let result = base;
-    while (peek() === "[" || peek() === "(") {
-      if (peek() === "(") {
-        take("(");
-        const first = cursor;
-        const argument = expression(0);
-        const annotated = spanAnnotation(first);
-        if (peek() === ",") {
-          // A binary operation graph applied to two arguments: (expr)(a, b) = call2(expr, a, b).
-          take(",");
-          const second = expression(0);
-          take(")");
+  // `t(a)` and `t(a, b)` after a term that is not a name.
+  const applyTerm = (node: Extract<TermSyntax, { kind: "apply" }>, expected?: string): Term =>
+    applyWith(elaborate(node.fn, expected), node);
+  const applyWith = (result: Term, node: Extract<TermSyntax, { kind: "apply" }>): Term => {
+      {
+        // A binary operation graph applied to two arguments: (expr)(a, b) = call2(expr, a, b).
+        const argument = elaborate(node.args[0]!);
+        const annotated = spanAnnotationOf(node.args[0]!);
+        if (node.args[1]) {
+          const second = elaborate(node.args[1]);
           const call2 = resolveExisting("call2", scope,
             candidate => kernel.functions.get(candidate) === 3, line, "binary operation application");
-          result = app(call2, result, argument, second);
-          continue;
+          return app(call2, result, argument, second);
         }
-        take(")");
         const symbol = resolveExisting("apply", scope,
           candidate => kernel.functions.get(candidate) === 2, line, "function application");
         rejectAnnotatedArguments(kernel, scope, line, symbol, [result, argument], [undefined, annotated]);
         const typedArgument = graphArgument(result, argument);
-        result = registeredApplication(kernel, scope, result, typedArgument, line) ?? app(symbol, result, typedArgument);
-        continue;
+        return registeredApplication(kernel, scope, result, typedArgument, line) ?? app(symbol, result, typedArgument);
       }
-      take("[");
-      const first = cursor;
-      const index = expression(0);
-      const annotated = spanAnnotation(first);
+  };
+  // A ring name or a receiver applied to arguments, R(x), reads as the value applied.
+  const appliedTo = (value: Term, node: Extract<TermSyntax, { kind: "call" }>): Term => {
+    if (node.implicit) throw new SurfaceError(line, "unexpected token {");
+    const args = node.args ?? [];
+    if (args.length < 1 || args.length > 2) throw new SurfaceError(line, "expected )");
+    return applyWith(value, { kind: "apply", fn: node, args, first: node.first, last: node.last });
+  };
+  // `t[i]`: a ring numeral R[2] or R(x)[n] when a ring names or is the
+  // term before the bracket, otherwise the application at the index.
+  const primaryLevel = (node: TermSyntax): boolean => !["apply", "index", "postfix", "infix"].includes(node.kind);
+  const indexTerm = (node: Extract<TermSyntax, { kind: "index" }>, expected?: string): Term => {
+    const base = node.base;
+    if (base.kind === "name") {
+      const qualifier = (scope.ringAliases ?? scope.rings)?.find(ring => ring.name === base.text) ??
+        (SIMPLE_IDENTIFIER.test(base.text) ? bundledRingScope(kernel, scope, base.text, variables) : undefined);
+      if (qualifier) return primaryTerm(base, expected, { qualifier, open: base.last, close: node.last - 1 });
+    }
+    const result = elaborate(base, expected);
+    if (primaryLevel(base) && result.tag === "app" && result.args.length > 0) {
+      const ring = bundledRingScopeOfTerm(kernel, scope, result);
+      if (ring) {
+        return parseTerm(text.slice(tokens[base.last + 1]!.offset, tokens[node.last - 1]!.offset), kernel, variables, line,
+          { ...scope, ringAliases: scope.ringAliases ?? scope.rings, rings: [ring] });
+      }
+    }
+      const index = elaborate(node.items[0]!);
+      const annotated = spanAnnotationOf(node.items[0]!);
       let argument = index;
-      if (peek() === ",") {
-        take(",");
-        const column = expression(0);
+      if (node.items[1]) {
+        const column = elaborate(node.items[1]);
         const pairSymbol = resolveExisting("orderedPair", scope,
           candidate => kernel.functions.get(candidate) === 2, line, "ordered pair");
         argument = app(pairSymbol, index, column);
       }
-      take("]");
       const symbol = resolveExisting("apply", scope,
         candidate => kernel.functions.get(candidate) === 2, line, "function application");
       if (argument === index) rejectAnnotatedArguments(kernel, scope, line, symbol, [result, argument], [undefined, annotated]);
-      result = app(symbol, result, argument === index ? graphArgument(result, argument) : argument);
-    }
-    return result;
+      return app(symbol, result, argument === index ? graphArgument(result, argument) : argument);
   };
-  const expression = (minimumPrecedence: number, expected?: string): Term => {
-    let left = atom(expected);
-    for (;;) {
-      // An indexed postfix form, f⁽ᵏ⁾ for iteratedDerivative(f, k): the
-      // index between the halves of the token is a term, typed by the
-      // target's signature, and the form may be applied, f⁽ᵏ⁾(A).
-      const indexedCandidates = indexedPostfix.get(peek() ?? "");
-      if (indexedCandidates?.length && indexedCandidates[0]!.precedence >= minimumPrecedence) {
+  // A postfix operator, n! or f⁽ᵏ⁾, on the term before it.
+  const postfixTerm = (node: Extract<TermSyntax, { kind: "postfix" }>, expected?: string): Term => {
+    let left = elaborate(node.operand, expected);
+    {
+      const indexedCandidates = indexedPostfix.get(node.token);
+      if (node.index && indexedCandidates?.length) {
         const shape = indexedCandidates[0]!;
-        const [open, close] = shape.token.split("_");
-        take(open!);
-        const index = expression(0);
-        take(close!);
+        const index = elaborate(node.index);
         const indexType = surfaceEnvironments.get(kernel)?.signatures.get(shape.target)?.parameters[1]?.type;
         left = app(shape.target, left, indexType && indexType !== "Set" && indexType !== "Class" ? numeralFor(index, indexType) ?? index : index);
-        left = applied(left);
-        continue;
+        return left;
       }
-      const postfixCandidates = postfixGroups.get(peek() ?? "");
-      if (postfixCandidates?.length && postfixCandidates[0]!.precedence >= minimumPrecedence) {
+      const postfixCandidates = postfixGroups.get(node.token);
+      if (postfixCandidates?.length) {
         const shape = postfixCandidates[0]!;
-        take(shape.token);
         const operandTypes = termTypeNames(kernel, left, scope);
         const exactTyped = postfixCandidates.filter(item => item.operandType && operandTypes.has(item.operandType));
         // A unary operation a hypothesis supplies, such as a⁻¹ under
@@ -884,8 +803,7 @@ export function parseTerm(
           const operation = selectHypothesisOperation(kernel, scope, hypothesisPostfix, [left], line,
             hypothesisPostfix.length < postfixCandidates.length);
           if (operation) {
-            left = applied(app(operation.notation.target, operation.operation, left));
-            continue;
+            return app(operation.notation.target, operation.operation, left);
           }
         }
         const plainPostfix = postfixCandidates.filter(item => !item.hypothesis);
@@ -905,20 +823,24 @@ export function parseTerm(
         left = app(selected.target, ...(selected.leadingArguments ?? []),
           selected.operandType ? strictNumeral(left, selected.operandType) ?? left : left);
         if (selected.operandType) notationResultTypes.set(left, selected.operandType);
-        left = applied(left);
-        continue;
+        return left;
       }
-      let candidates = (exponentDepth ? baseGroups : notationGroups).get(peek() ?? "");
+    }
+    throw new SurfaceError(line, `unexpected token ${node.token}`);
+  };
+  // An infix operator between two terms, its declaration chosen by their sorts.
+  const infixTerm = (node: Extract<TermSyntax, { kind: "infix" }>, expected?: string): Term => {
+    let left = elaborate(node.left, expected);
+    {
+      let candidates = (exponentDepth ? baseGroups : notationGroups).get(node.token);
       const shape = candidates?.[0];
-      if (!candidates || !shape || shape.precedence < minimumPrecedence) break;
-      take(shape.token);
+      if (!candidates || !shape) throw new SurfaceError(line, `unexpected token ${node.token}`);
       if (shape.target === "$ringPower") {
         const ring = selectRing(kernel, scope, [left], line, () => `${formatTerm(left, { reparse: true })} ^ …`);
         exponentDepth++;
-        const exponent = expression(shape.precedence);
-        exponentDepth--;
-        left = app(powerTarget, ring.mul, ring.one, ringNumeral(kernel, scope, left, ring, line), exponent);
-        continue;
+        let exponent: Term;
+        try { exponent = elaborate(node.right); } finally { exponentDepth--; }
+        return app(powerTarget, ring.mul, ring.one, ringNumeral(kernel, scope, left, ring, line), exponent);
       }
       const leftTypes = termTypeNames(kernel, left, scope);
       // The sort of the left operand, when the token has a declaration for
@@ -937,7 +859,7 @@ export function parseTerm(
       // 1 + 1 / n read as a real reads the quotient as a real too.
       const literalExpected = naturalValue(left) !== undefined && expected !== undefined &&
         candidates.some(item => notationOperandTypes(item)[0] === expected);
-      let right = expression(shape.associativity === "left" ? shape.precedence + 1 : shape.precedence,
+      let right = elaborate(node.right,
         leftNatural ? naturalSort : literalExpected ? expected : leftSorts.length === 1 ? leftSorts[0] : expected);
       rejectAnnotationAgainstOperand(kernel, scope, line, left, right, shape.token);
       rejectConflictingMembership(kernel, scope, line, left);
@@ -957,7 +879,7 @@ export function parseTerm(
           if (annotated(leftRead) || annotated(rightRead) || (placed(leftRead) && placed(rightRead))) {
             left = successorNormal(app(naturalDeclaration.target, leftRead, rightRead));
             notationResultTypes.set(left, naturalSort!);
-            continue;
+            return left;
           }
         }
         const ring = selectRing(kernel, scope, [left, right], line,
@@ -967,7 +889,7 @@ export function parseTerm(
         if (shape.token === "-" && termEquals(ring.neg, app(SEMIRING_NO_NEGATION))) throw new SurfaceError(line, `${ring.name} is a semiring: it has no subtraction`);
         if (shape.token === "-") right = app(ring.call1, ring.neg, right);
         left = app(ring.call2, shape.token === "*" ? ring.mul : ring.add, left, right);
-        continue;
+        return left;
       }
       // A quotient of two numerals is the real one, 1 / 2, whenever a
       // division other than the naturals' is in scope: the natural quotient
@@ -1002,7 +924,7 @@ export function parseTerm(
         const structural = selectStructureOperation(kernel, scope, structureCandidates, left, line);
         if (structural) {
           left = successorNormal(app(structural.notation.target, left, right));
-          continue;
+          return left;
         }
       }
       const hypothesisCandidates = candidates.filter(item => item.hypothesis && !item.hypothesis.structureOperand);
@@ -1015,7 +937,7 @@ export function parseTerm(
         if (operation) {
           left = app(operation.notation.target, operation.operation,
             structureNumeral(kernel, scope, line, operation, left), structureNumeral(kernel, scope, line, operation, right));
-          continue;
+          return left;
         }
       }
       // With no supplying hypothesis the hypothesis declarations are out of
@@ -1090,42 +1012,12 @@ export function parseTerm(
     }
     return left;
   };
-  const result = expression(0, expectedSort);
-  if (cursor !== tokens.length) throw new SurfaceError(line, `unexpected token ${tokens[cursor]!.text}`);
+
+  const result = elaborate(tree, expectedSort);
   surfaceState.wholeTermAnnotation = annotationSpans.get(`0 ${tokens.length}`);
-  // Shadow reading: the syntax-only parser must read every term this one
-  // reads. Off unless G17_SHADOW_SYNTAX names a log file.
-  if (shadowSyntaxLog) {
-    const grammar: TermGrammar = {
-      infix: (token, exponent) => {
-        const shape = (exponent ? baseGroups : notationGroups).get(token)?.[0];
-        return shape ? { precedence: shape.precedence, associativity: shape.associativity, ringPower: shape.target === "$ringPower" } : undefined;
-      },
-      prefix: (token, exponent) => (exponent ? basePrefixes : prefixGroups).get(token)?.[0]?.precedence,
-      postfix: token => postfixGroups.get(token)?.[0]?.precedence,
-      indexedPostfix: token => {
-        const shape = indexedPostfix.get(token)?.[0];
-        if (!shape) return undefined;
-        const [open, close] = shape.token.split("_");
-        return { open: open!, close: close!, precedence: shape.precedence };
-      },
-      constant: token => Boolean(constantGroups.get(token)?.length),
-      binder: token => {
-        const candidates = binderGroups.get(token);
-        if (!candidates?.length) return undefined;
-        return candidates.find(item => item.module !== undefined && item.module === scope.moduleName)?.precedence ||
-          Math.max(...candidates.map(item => item.precedence || BINDER_BODY_PRECEDENCE));
-      },
-    };
-    try { parseTermSyntax(tokens, grammar); }
-    catch (error) {
-      appendFileSync(shadowSyntaxLog, `${JSON.stringify({ module: scope.moduleName, line, text, error: error instanceof Error ? error.message : String(error) })}\n`);
-    }
-  }
   return result;
 }
 
-const shadowSyntaxLog = typeof process !== "undefined" ? process.env?.G17_SHADOW_SYNTAX : undefined;
 
 /**
  * The natural t + 1 is succ(t): one term for the successor however it is
