@@ -132,6 +132,19 @@ export function liftLambda(kernel: Kernel, variable: string, domain: Term, body:
     domain: abstracted.domain, body: abstracted.body,
   };
   if (!kernel.functions.has(name)) defineLambda(kernel, name, parameters, abstracted.domain, abstracted.body);
+  else {
+    // The name is a 64-bit digest of the content: a symbol already holding
+    // it must be this lambda, which its member law, stating the domain and
+    // the body, confirms. A collision is reported, never reused.
+    const point = "λt";
+    const expected = parameters.reduceRight<Formula>((inner, parameter) => forall(parameter, inner),
+      forall(point, imp(pred("in", v(point), abstracted.domain),
+        pred("in", app("orderedPair", v(point), substituteTerm(abstracted.body, INPUT, v(point))), app(name, ...parameters.map(v))))));
+    const member = kernel.theorems.get(`${name}.member`);
+    if (member && !formulaEquals(member, expected)) {
+      throw new KernelError(`the lambda name ${name} already names a different lambda; its content digest collides`);
+    }
+  }
   return result;
 }
 

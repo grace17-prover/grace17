@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { ensureCheckerBuilt } from "./helpers/checker-build.ts";
 import {
   compileSeparateKernelModule, compileSetTheoryBootstrap, createZfgFoundationKernel, describeFoundation,
   forkSurfaceEnvironment, loadModuleGraph,
@@ -28,9 +29,7 @@ const tape = join(root, "build/rust/g17check");
 const modules = join(root, "build/rust/g17c_check");
 
 function ensureBuilt(): void {
-  if (existsSync(tape) && existsSync(modules)) return;
-  const build = spawnSync("bash", ["checkers/rust/build.sh"], { cwd: root, encoding: "utf8", timeout: 900_000 });
-  assert.equal(build.status, 0, build.stderr);
+  ensureCheckerBuilt("rust", [tape, modules]);
 }
 
 test("the Rust checkers build and pass the conformance corpus", { skip: !available && "cargo is not installed" }, () => {
