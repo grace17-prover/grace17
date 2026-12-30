@@ -3,6 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
+import { applicationSyntax, quantifierSyntax, type QuantifierForm } from "./formula-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -54,7 +55,10 @@ export function parseFormula(
   const source = stripOuterParentheses(text.trim());
   // `∀ (a b ∈ obj(C)) (f : a ⟶ b), φ`: binder groups as in a theorem header,
   // each guard in scope for the later binders and for the body.
-  const grouped = /^(forall|exists|∀|∃)\s*(\(.+)$/u.exec(source);
+  const quantified = quantifierSyntax(source);
+  const captured = (form: QuantifierForm, ...parts: (string | undefined)[]) => quantified?.form === form
+    ? [source, quantified.keyword, ...parts] : null;
+  const grouped = captured("groups", quantified?.rest);
   if (grouped) {
     const universal = grouped[1] === "forall" || grouped[1] === "∀";
     const groups = parseBinderGroups(grouped[2]!, line);
@@ -75,7 +79,7 @@ export function parseFormula(
   }
   // `∃ m n : ℕ, φ` and `∀ f : A → B, φ`: the typed binders of a theorem
   // header without their parentheses, read as the group `(m n : ℕ)`.
-  const typedPrefix = /^(forall|exists|∀|∃)\s*((?:[\p{L}_][\p{L}\p{M}\p{N}_']*\s+)*[\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*(.+)$/u.exec(source);
+  const typedPrefix = captured("typed", quantified?.names.join(" "), quantified?.rest);
   if (typedPrefix) {
     const comma = findTopLevel(typedPrefix[3]!, ",");
     if (comma < 0) throw new SurfaceError(line, "a typed quantifier needs a comma after its type");
@@ -87,7 +91,7 @@ export function parseFormula(
   }
   // `∀ k ≤ n, φ` and `∀ k < n, φ` bind natural numbers below a bound:
   // `∀ k, Nat(k) → k ≤ n → φ`, with Nat(k) in scope for φ.
-  const orderedPrefix = /^(forall|exists|∀|∃)\s*((?:[\p{L}_][\p{L}\p{M}\p{N}_']*\s+)*[\p{L}_][\p{L}\p{M}\p{N}_']*)\s*(≤|<)\s*(.+)$/u.exec(source);
+  const orderedPrefix = captured("ordered", quantified?.names.join(" "), quantified?.relation, quantified?.rest);
   if (orderedPrefix) {
     const names = orderedPrefix[2]!.trim().split(/\s+/);
     const comma = findTopLevel(orderedPrefix[4]!, ",");
@@ -114,7 +118,7 @@ export function parseFormula(
   }
   // `∀ X Y ⊆ V, φ` binds each variable as a subset of V, in scope for φ:
   // `∀ X, X ⊆ V → φ`, and `∃ X ⊆ V, φ` is `∃ X, X ⊆ V ∧ φ`.
-  const subsetPrefix = /^(forall|exists|∀|∃)\s*((?:[\p{L}_][\p{L}\p{M}\p{N}_']*\s+)*[\p{L}_][\p{L}\p{M}\p{N}_']*)\s*⊆\s*(.+)$/u.exec(source);
+  const subsetPrefix = captured("subset", quantified?.names.join(" "), quantified?.rest);
   if (subsetPrefix) {
     const names = subsetPrefix[2]!.trim().split(/\s+/);
     const comma = findTopLevel(subsetPrefix[3]!, ",");
@@ -139,7 +143,7 @@ export function parseFormula(
       : exists(name, and(bounds[index]!, result)), body);
   }
   // `∀ a b ∈ A, φ` binds each variable by membership in A, in scope for φ.
-  const boundedPrefix = /^(forall|exists|∀|∃)\s*([^,]+?)\s+(?:in\s+|∈\s*)(.+)$/u.exec(source);
+  const boundedPrefix = captured("member", quantified?.names.join(" "), quantified?.rest);
   if (boundedPrefix) {
     const names = boundedPrefix[2]!.trim().split(/\s+/);
     if (names.some(name => !SIMPLE_IDENTIFIER.test(name))) throw new SurfaceError(line, "malformed bounded quantified variable");
@@ -164,7 +168,7 @@ export function parseFormula(
       ? forall(name, imp(memberships[index]!, result))
       : exists(name, and(memberships[index]!, result)), body);
   }
-  const quantifier = /^(forall|exists|∀|∃)\s*([^\s,]+)\s*,\s*(.+)$/u.exec(source);
+  const quantifier = captured("plain", quantified?.names[0], quantified?.rest);
   if (quantifier) {
     if (!SIMPLE_IDENTIFIER.test(quantifier[2]!)) throw new SurfaceError(line, "malformed quantified variable");
     const nestedVariables = new Set(variables);
@@ -185,8 +189,8 @@ export function parseFormula(
   // connective after it belongs to its body: `P ∧ ∀ x, Q → R` is
   // `P ∧ ∀ x, (Q → R)`, and `(∀ x, Q) → R` needs its parentheses. The
   // connectives that split the formula are sought before the quantifier.
-  const quantified = findTopLevelQuantifier(source);
-  const head = quantified < 0 ? source : source.slice(0, quantified);
+  const quantifierAt = findTopLevelQuantifier(source);
+  const head = quantifierAt < 0 ? source : source.slice(0, quantifierAt);
   for (const [operator, build] of binary) {
     const index = findTopLevel(head, operator);
     if (index >= 0) {
@@ -467,7 +471,8 @@ export function parseFormula(
   }
   // Mathematical prose often leaves a space before an application, as in
   // `Finite (ω)`. Whitespace must not degrade that into "malformed formula".
-  const predicate = /^([^\s({]+)\s*(?:\{(.*)\})?\s*\((.*)\)$/u.exec(source);
+  const application = applicationSyntax(source);
+  const predicate = application ? [source, application.name, application.implicit, application.args] : null;
   const predicateName = predicate ? resolveOptional(surfaceSymbol(predicate[1]!), scope, candidate => {
     if (!kernel.predicates.has(candidate)) return false;
     const signature = surfaceEnvironments.get(kernel)?.signatures.get(candidate);
