@@ -3,6 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
+import { parseDeclarationHeading, requiresClause, requiresName } from "./declaration-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -73,9 +74,13 @@ export function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], s
       "apply, rw, simp, intro, obtain, cases, and calc; a proposition continued from the line above must " +
       "be more indented, after an operator or a comma, or begin with one");
   }
-  const match = /^(theorem|lemma|instance)\s+(\S+?)(?:\s+(.*))?$/.exec(header.text);
-  if (!match) throw new SurfaceError(header.number, "malformed theorem header");
-  const [, declarationKind, rawName, binderText] = match;
+  const heading = parseDeclarationHeading(header.text);
+  if (!["theorem", "lemma", "instance"].includes(heading.keyword) || heading.modifiers.length || !heading.name) {
+    throw new SurfaceError(header.number, "malformed theorem header");
+  }
+  const declarationKind = heading.keyword;
+  const rawName = heading.name.text;
+  const binderText = header.text.slice(heading.name.end).trim() || undefined;
   if (!QUALIFIED_IDENTIFIER.test(rawName!)) throw new SurfaceError(header.number, malformedIdentifier("theorem", rawName!));
   const name = qualifyDeclaration(surfaceSymbol(rawName!), scope);
   const parsedHeader = binderText === undefined ? { binders: [] as Binder[], rest: "" } : parseBinderGroups(binderText, header.number);
@@ -228,7 +233,7 @@ export function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], s
     ...binders.filter(binder => !sectionNames.has(binder.name))
       .map(binder => ({ name: binder.name, kind: "binder" as const, line: header.number, sort: binder.type })),
     ...block.filter(line => line.text.startsWith("requires ")).flatMap(line => {
-      const named = /^requires\s+(\S+)\s*:/u.exec(line.text)?.[1];
+      const named = requiresName(line.text);
       return named && !sectionNames.has(named) ? [{ name: named, kind: "premise" as const, line: line.number }] : [];
     }),
   ];
@@ -760,11 +765,11 @@ export function parseRequirement(
   variables: ReadonlySet<string>,
   scope: SurfaceScope,
 ): ParsedRequirement {
-  const match = /^requires\s+(?:([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*)?(.+)$/u.exec(line.text);
-  if (!match) throw new SurfaceError(line.number, "malformed requirement");
+  const clause = requiresClause(line.text);
+  if (!clause) throw new SurfaceError(line.number, "malformed requirement");
   return {
-    name: match[1],
-    formula: line.parsedFormula ?? parseFormula(match[2]!, kernel, variables, line.number, scope),
+    name: clause.name,
+    formula: line.parsedFormula ?? parseFormula(clause.formula, kernel, variables, line.number, scope),
   };
 }
 

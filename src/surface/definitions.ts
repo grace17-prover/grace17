@@ -3,6 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
+import { requiresClause, requiresName, parseDeclarationHeading } from "./declaration-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -437,10 +438,19 @@ export function elaborateChosenDefinition(
   if (uniqueMode && uniqueMarker <= proofMarker) throw new SurfaceError(header.number, "uniqueness must follow the existence proof");
   const headerEnd = block.findIndex(line => line.text.startsWith("requires ") || line.text === "proof");
   const heading = joinDeclarationLines(block.slice(0, headerEnd));
-  const match = /^(?:defchoose|defunique)\s+(\S+)\s+(.+?)\s+\(([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*∈\s*(.+)\)\s*:=\s*(.+)$/u.exec(heading);
-  if (!match || !QUALIFIED_IDENTIFIER.test(match[1]!)) throw new SurfaceError(header.number,
-    `expected \`${kind} f (parameters) (x ∈ A) := predicate\` followed by an existence proof`);
-  const [, name, parameterSource, variable, domain, condition] = match;
+  // `defunique f (parameters) (x ∈ A) := predicate`: the last group binds
+  // the value, the groups before it are the parameters.
+  const parsed = parseDeclarationHeading(heading);
+  const valueGroup = parsed.groups.at(-1);
+  if (!parsed.name || !QUALIFIED_IDENTIFIER.test(parsed.name.text) || valueGroup?.open !== "(" ||
+      valueGroup.member?.names.length !== 1 || parsed.groups.length < 2 || parsed.between || parsed.resultType || !parsed.value?.text) {
+    throw new SurfaceError(header.number, `expected \`${kind} f (parameters) (x ∈ A) := predicate\` followed by an existence proof`);
+  }
+  const name = parsed.name.text;
+  const parameterSource = heading.slice(parsed.name.end, valueGroup.whole.start).trim();
+  const variable = valueGroup.member.names[0]!;
+  const domain = valueGroup.member.domain.text;
+  const condition = parsed.value.text;
   const parameters = parseBinderGroups(parameterSource!, header.number);
   // A typed binder, `(cs : List(A))`, is a set parameter with its typing as
   // a premise of the laws, as it is for a theorem; an implicit binder has
@@ -453,9 +463,9 @@ export function elaborateChosenDefinition(
   const requirementLines = joinTheoremClauseContinuations(block.slice(headerEnd, proofMarker))
     .filter(line => line.text && !line.narrative);
   const requirements = requirementLines.map(line => {
-    const parsed = /^requires\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*(.+)$/u.exec(line.text);
-    if (!parsed) throw new SurfaceError(line.number, "expected `requires name : proposition`");
-    return { name: parsed[1]!, source: line.text };
+    const parsed = requiresClause(line.text);
+    if (!parsed?.name || !parsed.formula) throw new SurfaceError(line.number, "expected `requires name : proposition`");
+    return { name: parsed.name, source: line.text, formula: parsed.formula };
   });
   const body = block.slice(proofMarker + 1, uniqueMode ? uniqueMarker : undefined).filter(line => line.text);
   if (!body.length) throw new SurfaceError(header.number, `${kind} ${name} needs an existence proof body`);
@@ -606,16 +616,27 @@ export function elaborateGraphDefinition(
   const header = block[0]!;
   const headingEnd = block.findIndex(line => line.text.startsWith("requires ") || line.text === "proof");
   const heading = joinDeclarationLines(block.slice(0, headingEnd < 0 ? block.length : headingEnd));
-  if (heading.includes("∈") && heading.includes(":=")) {
+  const parsedHeading = parseDeclarationHeading(heading);
+  if (parsedHeading.value && parsedHeading.groups.some(group => group.member)) {
     const paired = pairedGraphHeading(heading);
     if (paired) return elaboratePairedGraphDefinition(kernel, block, scope, paired);
     return elaborateBoundedGraphDefinition(kernel, block, scope);
   }
-  const declaration = joinDeclarationLines(block);
-  const match = /^defgraph\s+(\S+)\s+\(([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*(Nat|Real)\)\s*:\s*(Nat|Real)\s*:=\s*(.+)$/u.exec(declaration);
-  if (!match || !QUALIFIED_IDENTIFIER.test(match[1]!)) throw new SurfaceError(header.number,
-    "expected `defgraph f (n : Nat) : Real := expression` (Nat and Real carriers are supported)");
-  const [, name, index, inputType, outputType, value] = match;
+  // The short form, `defgraph f (n : Nat) : Real := value`, has one typed
+  // index and no proof.
+  const declaration = parseDeclarationHeading(joinDeclarationLines(block));
+  const indexGroup = declaration.groups[0];
+  const sort = (text: string | undefined): "Nat" | "Real" | undefined => text === "Nat" || text === "Real" ? text : undefined;
+  if (!declaration.name || !QUALIFIED_IDENTIFIER.test(declaration.name.text) || declaration.groups.length !== 1 ||
+      indexGroup?.open !== "(" || indexGroup.typed?.names.length !== 1 || !sort(indexGroup.typed.type.text) ||
+      declaration.between || !sort(declaration.resultType?.text) || !declaration.value?.text) {
+    throw new SurfaceError(header.number, "expected `defgraph f (n : Nat) : Real := expression` (Nat and Real carriers are supported)");
+  }
+  const name = declaration.name.text;
+  const index = indexGroup.typed.names[0]!;
+  const inputType = sort(indexGroup.typed.type.text)!;
+  const outputType = sort(declaration.resultType!.text)!;
+  const value = declaration.value.text;
   const carrier = inputType === "Nat" ? "ℕ" : "ℝ";
   const codomain = outputType === "Nat" ? "ℕ" : "ℝ";
   const indexPattern = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])${index}(?![\\p{L}\\p{M}\\p{N}_])`, "gu");
@@ -769,39 +790,23 @@ export interface PairedGraphHeading {
  * binds two indices, or the last two groups bind one each.
  */
 export function pairedGraphHeading(heading: string): PairedGraphHeading | undefined {
-  const start = /^defgraph\s+(\S+)\s+/u.exec(heading);
-  if (!start) return undefined;
-  const groups: { readonly text: string; readonly start: number }[] = [];
-  let at = start[0].length;
-  while (heading[at] === "(") {
-    let depth = 0;
-    let end = at;
-    for (; end < heading.length; end += 1) {
-      const char = heading[end];
-      if (char === "(") depth += 1;
-      else if (char === ")") { depth -= 1; if (!depth) break; }
-    }
-    if (end >= heading.length) return undefined;
-    groups.push({ text: heading.slice(at + 1, end).trim(), start: at });
-    at = end + 1;
-    while (heading[at] === " ") at += 1;
+  const parsed = parseDeclarationHeading(heading);
+  if (parsed.keyword !== "defgraph" || !parsed.name || !parsed.resultType || !parsed.value || parsed.between) return undefined;
+  const groups = parsed.groups;
+  const last = groups.at(-1)?.member;
+  if (!last || last.names.length > 2) return undefined;
+  const parametersBefore = (count: number) => heading.slice(parsed.name!.end, groups.at(-count)!.whole.start).trim();
+  const result = (count: number, left: string, leftDomain: string, right: string, rightDomain: string): PairedGraphHeading => ({
+    name: parsed.name!.text, parameters: parametersBefore(count), left, leftDomain, right, rightDomain,
+    codomain: parsed.resultType!.text, value: parsed.value!.text,
+  });
+  if (last.names.length === 2) {
+    if (groups.slice(0, -1).some(group => group.member)) return undefined;
+    return result(1, last.names[0]!, last.domain.text, last.names[1]!, last.domain.text);
   }
-  const tail = /^:\s*(.+?)\s*:=\s*(.+)$/u.exec(heading.slice(at));
-  if (!tail || !groups.length) return undefined;
-  const identifier = "[\\p{L}_][\\p{L}\\p{M}\\p{N}_']*";
-  const bound = (text: string) => new RegExp(`^(${identifier})(?:\\s+(${identifier}))?\\s*∈\\s*(.+)$`, "u").exec(text);
-  const last = bound(groups.at(-1)!.text);
-  if (!last) return undefined;
-  const parametersBefore = (count: number) => heading.slice(start[0].length, groups.at(-count)!.start).trim();
-  if (last[2]) {
-    if (groups.slice(0, -1).some(group => bound(group.text))) return undefined;
-    return { name: start[1]!, parameters: parametersBefore(1), left: last[1]!, leftDomain: last[3]!.trim(),
-      right: last[2], rightDomain: last[3]!.trim(), codomain: tail[1]!, value: tail[2]! };
-  }
-  const previous = groups.length > 1 ? bound(groups.at(-2)!.text) : undefined;
-  if (!previous || previous[2] || groups.slice(0, -2).some(group => bound(group.text))) return undefined;
-  return { name: start[1]!, parameters: parametersBefore(2), left: previous[1]!, leftDomain: previous[3]!.trim(),
-    right: last[1]!, rightDomain: last[3]!.trim(), codomain: tail[1]!, value: tail[2]! };
+  const previous = groups.at(-2)?.member;
+  if (!previous || previous.names.length !== 1 || groups.slice(0, -2).some(group => group.member)) return undefined;
+  return result(2, previous.names[0]!, previous.domain.text, last.names[0]!, last.domain.text);
 }
 
 /**
@@ -825,7 +830,7 @@ export function elaboratePairedGraphDefinition(
   const requirementLines = joinTheoremClauseContinuations(block.slice(headerEnd, proofMarker))
     .filter(line => line.text && !line.narrative);
   const requirementNames = requirementLines.map(line =>
-    /^requires\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:/u.exec(line.text)?.[1] ?? "");
+    requiresName(line.text) ?? "");
   const body = block.slice(proofMarker + 1).filter(line => line.text);
   if (!body.length) throw new SurfaceError(header.number, `defgraph ${name} needs a codomain proof body`);
   const parameterBinders = parseBinderGroups(parameters, header.number).binders;
@@ -913,10 +918,20 @@ export function elaborateBoundedGraphDefinition(
   const header = block[0]!;
   const headerEnd = block.findIndex(line => line.text.startsWith("requires ") || line.text === "proof");
   const heading = joinDeclarationLines(block.slice(0, headerEnd < 0 ? block.length : headerEnd));
-  const match = /^defgraph\s+(\S+)\s+(.*?)\(([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*∈\s*(.+)\)\s*:\s*(.+?)\s*:=\s*(.+)$/u.exec(heading);
-  if (!match || !QUALIFIED_IDENTIFIER.test(match[1]!)) throw new SurfaceError(header.number,
-    "expected `defgraph f (A : Set) (x ∈ A) : B := expression` followed by a closure proof");
-  const [, name, parameterSource, index, domain, codomain, written] = match;
+  // `defgraph f (A : Set) (x ∈ A) : B := value`: the last group binds the
+  // index, the groups before it are the parameters.
+  const parsed = parseDeclarationHeading(heading);
+  const indexGroup = parsed.groups.at(-1);
+  if (!parsed.name || !QUALIFIED_IDENTIFIER.test(parsed.name.text) || indexGroup?.open !== "(" ||
+      indexGroup.member?.names.length !== 1 || parsed.between || !parsed.resultType?.text || !parsed.value?.text) {
+    throw new SurfaceError(header.number, "expected `defgraph f (A : Set) (x ∈ A) : B := expression` followed by a closure proof");
+  }
+  const name = parsed.name.text;
+  const parameterSource = heading.slice(parsed.name.end, indexGroup.whole.start).trim();
+  const index = indexGroup.member.names[0]!;
+  const domain = indexGroup.member.domain.text;
+  const codomain = parsed.resultType.text;
+  const written = parsed.value.text;
   // A value into ℝ, ℚ, or ℤ is read in that sort, so a quotient in it,
   // (1 + 1 / n) ^ n : ℝ, is the division there and not the naturals'.
   const codomainLabel = ({ "ℝ": "R", "ℚ": "Q", "ℤ": "Z" } as Record<string, string>)[codomain!.trim()];
@@ -932,9 +947,9 @@ export function elaborateBoundedGraphDefinition(
   const requirementLines = joinTheoremClauseContinuations(block.slice(headerEnd, proofMarker))
     .filter(line => line.text && !line.narrative);
   const requirements = requirementLines.map(line => {
-    const parsed = /^requires\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*(.+)$/u.exec(line.text);
-    if (!parsed) throw new SurfaceError(line.number, "expected `requires name : proposition`");
-    return { name: parsed[1]!, source: line.text };
+    const parsed = requiresClause(line.text);
+    if (!parsed?.name || !parsed.formula) throw new SurfaceError(line.number, "expected `requires name : proposition`");
+    return { name: parsed.name, source: line.text, formula: parsed.formula };
   });
   const body = block.slice(proofMarker + 1).filter(line => line.text);
   if (!body.length) throw new SurfaceError(header.number, `defgraph ${name} needs a codomain proof body`);
@@ -974,7 +989,7 @@ export function elaborateBoundedGraphDefinition(
   const parameterNames = new Set(arguments_);
   const valueFacts: Formula[] = [];
   for (const item of requirements) {
-    const text = /^requires\s+[\p{L}_][\p{L}\p{M}\p{N}_']*\s*:\s*(.+)$/u.exec(item.source)![1]!;
+    const text = item.formula;
     try {
       valueFacts.push(parseFormula(text, kernel, parameterNames, header.number,
         { ...parameterScope, localFormulas: () => [...(scope.localFormulas?.() ?? []), ...valueFacts] }));
@@ -1345,7 +1360,7 @@ export function unusedSectionHypothesisWarnings(
   for (const item of hypotheses) {
     const formula = item.parsedFormula;
     if (!formula || !premises.includes(formula) || used[formulas.indexOf(formula)]) continue;
-    const label = /^requires\s+(\S+)\s*:/.exec(item.text)?.[1] ?? formatFormula(formula);
+    const label = requiresName(item.text) ?? formatFormula(formula);
     const shared = [...freeFormulaVariables(formula)].some(variable => mentioned.has(variable));
     warnings.push({ theorem: name, line, message:
       `section hypothesis ${label} is a premise of ${written} that its proof does not use${shared ? "" : " and that shares no variable with its statement"}` });
@@ -1372,7 +1387,7 @@ export function unusedDefinitionHypothesisWarnings(
   return hypotheses.flatMap(item => {
     const formula = item.parsedFormula;
     if (!formula || used[formulas.indexOf(formula)]) return [];
-    const label = /^requires\s+(\S+)\s*:/.exec(item.text)?.[1] ?? formatFormula(formula);
+    const label = requiresName(item.text) ?? formatFormula(formula);
     return [{ theorem: definition, line, message:
       `section hypothesis ${label} is a premise of the laws of ${shortName(definition)} that its proofs do not use` }];
   });

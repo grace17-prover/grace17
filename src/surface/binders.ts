@@ -3,6 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
+import { requiresName } from "./declaration-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -180,7 +181,7 @@ export function sectionDefinitionBlock(
   // declaration's own requires clauses, and names must stay distinct.
   const used = new Set([...names, ...leadingBinderNames(tail, header.number)]);
   for (const item of [...hypotheses, ...block.slice(1).filter(item => item.text.startsWith("requires "))]) {
-    const premise = /^requires\s+(\S+)\s*:/.exec(item.text)?.[1];
+    const premise = requiresName(item.text);
     if (premise && used.has(premise)) {
       throw new SurfaceError(item.number, `duplicate section/definition binder or hypothesis ${premise}`);
     }

@@ -3,6 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
+import { requiresName } from "./declaration-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -318,7 +319,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       if (!sections.length) throw new SurfaceError(line.number, "variable requires an open theorem section");
       const parsed = parseBinderGroups([...sectionVariables(), variableMatch[1]!].join(" "), line.number);
       if (parsed.rest || !parsed.binders.length) throw new SurfaceError(line.number, "variable expects binder groups, for example (A x : Set)");
-      const hypothesisNames = new Set(sectionHypotheses().map(item => /^requires\s+(\S+)\s*:/.exec(item.text)?.[1]));
+      const hypothesisNames = new Set(sectionHypotheses().map(item => requiresName(item.text)));
       if (parsed.binders.some(item => hypothesisNames.has(item.name))) throw new SurfaceError(line.number, "section variables and hypotheses must have distinct names");
       if (parsed.binders.some(b => scope().rings?.some(r => r.name === b.name)))
         throw new SurfaceError(line.number, "section variable collides with a ring notation name");
@@ -334,7 +335,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       if (!sections.length) throw new SurfaceError(line.number, "hypothesis requires an open theorem section");
       const binders = parseBinderGroups(sectionVariables().join(" "), line.number).binders;
       if (binders.some(item => item.name === hypothesisMatch[1]) || sectionHypotheses().some(item =>
-          /^requires\s+(\S+)\s*:/.exec(item.text)?.[1] === hypothesisMatch[1]))
+          requiresName(item.text) === hypothesisMatch[1]))
         throw new SurfaceError(line.number, "section variables and hypotheses must have distinct names");
       const parsedFormula = parseFormula(hypothesisMatch[2]!, kernel, new Set(binders.map(item => item.name)), line.number, scopedBinders(scope(), binders));
       sections.at(-1)!.hypotheses.push({ ...line, parsedFormula, text: `requires ${hypothesisMatch[1]} : ${hypothesisMatch[2]}`, indent: 2 });
@@ -464,7 +465,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       if (parsed.rest) throw new SurfaceError(line.number, "malformed theorem section binders");
       const used = new Set(parsed.binders.map(item => item.name));
       for (const item of [...sectionHypotheses(), ...block.slice(1).filter(item => item.text.startsWith("requires "))]) {
-        const name = /^requires\s+(\S+)\s*:/.exec(item.text)?.[1];
+        const name = requiresName(item.text);
         if (name && used.has(name)) throw new SurfaceError(item.number, `duplicate section/theorem binder or hypothesis ${name}`);
         if (name) used.add(name);
       }
