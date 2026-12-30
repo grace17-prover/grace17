@@ -535,9 +535,10 @@ function runMachineCommand(
     return;
   }
   if (command === "search") {
-    const hits = result.results as readonly { name: string; kind: string; module: string; file: string; line: number }[];
+    const hits = result.results as readonly { name: string; kind: string; module: string; file: string; line: number; private?: boolean }[];
     console.log(`${result.total} results, ${result.indexed} declarations indexed`);
-    for (const hit of hits) console.log(`${hit.name}  ${hit.kind}  ${hit.module}  ${hit.file}:${hit.line}`);
+    if (result.privateMatches) console.log(`${result.privateMatches} private declarations match; add visibility:all to list them`);
+    for (const hit of hits) console.log(`${hit.name}  ${hit.private ? "private " : ""}${hit.kind}  ${hit.module}  ${hit.file}:${hit.line}`);
     return;
   }
   if (result.kind === "evaluation") { console.log(`evaluation at line ${result.line}`); return; }

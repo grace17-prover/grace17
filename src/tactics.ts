@@ -727,8 +727,30 @@ export function simplifyFormulaFact(
  */
 export function simplifyFactThroughLambdas(kernel: Kernel, factProof: Proof, options: SimpOptions): SimplifiedFact {
   const assumptions = options.assumptions ?? [];
-  const once = (proof: Proof): SimplifiedFact => kernel.checkProof(proof, assumptions).tag === "eq"
-    ? simplifyEqualityFact(kernel, proof, options) : simplifyFormulaFact(kernel, proof, options);
+  // An equation simplified as terms may then match an equivalence whose
+  // left side is an equation, `a = a * b ↔ b = 1`, as Lean's simp reads it:
+  // the fact becomes the right side, its guards relieved from the context.
+  const equationRules = Array.isArray(options.using) ? (options.using as readonly Proof[]).filter(rule => {
+    let schema = kernel.checkProof(rule, assumptions);
+    while (schema.tag === "forall") schema = schema.body;
+    while (schema.tag === "imp") schema = schema.right;
+    return schema.tag === "iff" && schema.left.tag === "eq";
+  }) : [];
+  const relief = Array.isArray(options.using) ? { rules: options.using as readonly Proof[], state: reliefState(options) } : undefined;
+  const once = (proof: Proof): SimplifiedFact => {
+    if (kernel.checkProof(proof, assumptions).tag !== "eq") return simplifyFormulaFact(kernel, proof, options);
+    let result = simplifyEqualityFact(kernel, proof, options);
+    for (let round = 0; round < 8 && result.formula.tag === "eq" && equationRules.length; round += 1) {
+      let rewritten: SimplifiedFact | undefined;
+      for (const rule of equationRules) {
+        try { rewritten = rewriteFact(kernel, result.proof, rule, assumptions, options.facts ?? [], false, false, relief); break; }
+        catch { rewritten = undefined; }
+      }
+      if (!rewritten || formulaEquals(rewritten.formula, result.formula)) break;
+      result = rewritten.formula.tag === "eq" ? simplifyEqualityFact(kernel, rewritten.proof, options) : rewritten;
+    }
+    return result;
+  };
   let result = once(factProof);
   for (let round = 0; round < 8 && liftedInFormula(result.formula).length; round += 1) {
     const simplified = simplifyInsideLambdas(kernel, result.formula, options);

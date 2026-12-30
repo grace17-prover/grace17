@@ -1279,6 +1279,18 @@ pair to `h : x = a ∨ x = b ∨ x = c`. A set operation of your own joins the
 defaults the same way, by a `register simp` line after its membership law;
 without one, `simp at h` leaves `h : x ∈ both(A, B)` as it is.
 
+`register arith factorial.positive` names a theorem whose conclusion is a
+comparison or a disequality, and says that `arith`, `linarith`,
+`nlinarith`, and `omega` add its instances for the terms they meet. Its
+variables are fixed by matching the conclusion's applications against the
+terms of the goal and the facts, `n!` for `0 < n!`, and its predicate
+premises against the facts, `Prime(p)` for `Prime.greater_than_one :
+Prime(p) → 1 < p`; an instance joins the context only when every premise
+is a fact, an assumption, or a typing the refinement rules prove. A
+premise that many facts match, a typing such as `Nat(n)`, selects no
+instances by itself. `Combinatorics.Binomial` registers `factorial.positive`
+and `NumberTheory.Prime` registers `Prime.greater_than_one`.
+
 `register unfold composite.apply` names an equation, under ∀ and guards,
 whose left side is an application, and says that matching may read that
 side as the other. With

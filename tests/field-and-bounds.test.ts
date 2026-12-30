@@ -1,0 +1,211 @@
+// Part of the Grace17 proof assistant for mathematics based on set theory.
+// Copyright (c) 2026 Grant Passmore.
+// Released under the Apache License 2.0. See LICENSE in the repository root.
+// Authors: Grant Passmore
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { checkWorkbenchFiles } from "../src/workbench.ts";
+
+const check = (name: string, source: string) =>
+  checkWorkbenchFiles([{ name: `${name}.g17`, source: `module ${name}\n${source}` }]) as { ok: boolean; error?: unknown; sorries?: unknown[] };
+
+/** The message a failing check reports, whether it throws or returns it. */
+const failure = (name: string, source: string): string => {
+  try {
+    const result = check(name, source);
+    return result.ok ? "" : JSON.stringify(result.error ?? result);
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
+test("ring and field clear denominators proved nonzero, and say which divisor or difference stands in the way", () => {
+  const imports = `import Grace.Cumulus.Real.Inverse
+import Grace.Cumulus.Real.Power
+import Grace.Cumulus.Real.Natural
+`;
+  const result = check("FieldClearing", imports + `
+theorem square.add_inverse (x : Real)
+  requires nonzero : x ≠ 0
+  shows (x + 1 / x) ^ 2 = x ^ 2 + 2 + 1 / x ^ 2
+proof
+  field
+
+theorem cancel (e k : Real)
+  requires positive : 0 < k
+  shows e / k * k = e
+proof
+  ring
+
+theorem product (x : Real)
+  requires nonzero : x ≠ 0
+  shows x / (x * x) = 1 / x
+proof
+  ring
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
+  assert.match(failure("FieldUnproved", imports + `
+theorem unknown (x y : Real)
+  shows x / y * y = x
+proof
+  ring
+`), /ring could not prove y ≠ 0/u);
+  assert.match(failure("FieldWrong", imports + `
+theorem wrong (x : Real)
+  requires nonzero : x ≠ 0
+  shows x / x = 2
+proof
+  ring
+`), /with the denominators cleared the difference is -x, not 0/u);
+});
+
+test("linarith reads min through its bounds and cases, positivity signs it, and nlinarith multiplies the bounds", () => {
+  const result = check("MinBounds", `import Grace.Cumulus.Real.Natural
+import Grace.Cumulus.Real.Power
+import Grace.Cumulus.Real.MinMax
+
+theorem below (x d : Real)
+  requires close : x < min(1, d)
+  shows x < 1
+proof
+  linarith
+
+theorem positive (d : Real)
+  requires dPositive : 0 < d
+  shows 0 < min(1, d)
+proof
+  linarith
+
+theorem signed (e k : Real)
+  requires ePositive : 0 < e
+  requires kPositive : 0 < k
+  shows 0 < min(1, e / k)
+proof
+  positivity
+
+theorem square.continuous (a : Real)
+  shows ∀ ε ∈ ℝ, 0 < ε → ∃ δ ∈ ℝ, 0 < δ ∧ ∀ x ∈ ℝ, abs(x - a) < δ → abs(x ^ 2 - a ^ 2) < ε
+proof
+  intros ε εIn positive
+  have kPositive : 0 < 1 + 2 * abs(a) by linarith
+  have cancel : ε / (1 + 2 * abs(a)) * (1 + 2 * abs(a)) = ε by field
+  refine ⟨min(1, ε / (1 + 2 * abs(a))), _, (by positivity), ?_⟩
+  intros x xIn close
+  have factor : x ^ 2 - a ^ 2 = (x - a) * (x + a) by ring
+  have sumBound : abs(x + a) ≤ 1 + 2 * abs(a) by linarith
+  rw [factor, abs.mul]
+  nlinarith
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
+});
+
+test("arith adds the facts register arith gives: 0 < n! and 1 < p from Prime(p)", () => {
+  const result = check("ArithFacts", `import Grace.Cumulus.NumberTheory.DivisibilityMore
+import Grace.Cumulus.NumberTheory.Divisors
+import Grace.Cumulus.Combinatorics.Binomial
+
+theorem prime.above (n : Nat)
+  shows ∃ p, Prime(p) ∧ n < p
+proof
+  have big : 1 < n! + 1 by arith
+  obtain ⟨p, prime, divides⟩ := natural.exists_prime_divisor with big
+  refine ⟨p, prime, _⟩
+  by_contra small
+  have factor := divides.factorial_of_le at p, n with (by arith), (by arith)
+  have one := divides.add_cancel_left with factor, divides
+  exact Prime.not_divides_one with prime, one
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
+});
+
+test("simp reads a ↔ rule whose left side is an equation, and a partial at list names the trailing parameters", () => {
+  const result = check("GroupUnit", `import Grace.Cumulus.Algebra.Group.Homomorphism
+
+theorem hom.map_one (f G H : Set)
+  requires hom : f : G →* H
+  shows f(G.one) = H.one
+proof
+  simpa using GroupHom.map_mul at G.one, G.one with hom
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
+});
+
+test("private declarations stay in their module, and local registrations end with their section", () => {
+  const library = `module ScopedLib
+import Grace.Cumulus.Nat.Order
+
+private theorem helper (n : Nat)
+  shows n + 0 = n
+proof
+  arith
+
+theorem main (n : Nat)
+  shows n + 0 + 0 = n
+proof
+  rw [helper, helper]
+
+section Scratch
+variable (m : Nat)
+
+theorem doubled
+  shows m + 0 = m
+proof
+  arith
+
+local register simp doubled
+
+theorem uses
+  shows m + 0 + 0 = m
+proof
+  simp
+end Scratch
+`;
+  const files = (user: string) => [{ name: "ScopedLib.g17", source: library }, { name: "ScopedUser.g17", source: `module ScopedUser\nimport ScopedLib\n${user}` }];
+  const run = (user: string): string => {
+    try {
+      const result = checkWorkbenchFiles(files(user)) as { ok: boolean; error?: unknown };
+      return result.ok ? "" : JSON.stringify(result.error ?? result);
+    } catch (error) { return error instanceof Error ? error.message : String(error); }
+  };
+  assert.equal(run(`
+theorem viaMain (n : Nat)
+  shows n + 0 + 0 = n
+proof
+  exact main
+`), "");
+  assert.match(run(`
+theorem viaHelper (n : Nat)
+  shows n + 0 = n
+proof
+  exact helper
+`), /private to its module/u);
+  assert.match(run(`
+theorem afterSection (k : Nat)
+  shows k + 0 + 0 = k
+proof
+  simp
+`), /goal remains/u);
+});
+
+test("search lists private declarations only when asked, and counts them when nothing else matches", async () => {
+  const { LibrarySearchIndex } = await import("../src/library-search.ts");
+  const index = new LibrarySearchIndex();
+  index.updateFile("Scoped.g17", `module Scoped
+private theorem helper (n : Nat)
+  shows n + 0 = n
+proof
+  arith
+
+theorem main (n : Nat)
+  shows n + 0 + 0 = n
+proof
+  rw [helper, helper]
+`);
+  const names = (query: string) => index.search(query, 10).results.map(item => `${item.name}${item.private ? " private" : ""}`);
+  assert.deepEqual(names("name:helper"), []);
+  assert.equal(index.search("name:helper", 10).privateMatches, 1);
+  assert.deepEqual(names("name:helper visibility:all"), ["helper private"]);
+  assert.deepEqual(names("name:main visibility:private"), []);
+  assert.deepEqual(names("name:main"), ["main"]);
+});

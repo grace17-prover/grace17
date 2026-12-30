@@ -264,6 +264,8 @@ A requirement an instance in scope can supply, such as a section hypothesis `Com
 
 For local proof values and declarations without a source boundary, `*` consumes the leading implication chain; use a count to preserve a remainder.
 
+A partial `at` list followed by facts seeds the leading parameters, the section variables of a section theorem, and the facts fix the rest. When that reading fails, the terms are read as the trailing parameters instead, once the facts have fixed the leading ones: with `hom : f : G →* H`, `GroupHom.map_mul at G.one, G.one with hom` names `a` and `b` of `f(a * b) = f(a) * f(b)`, and `hom` fixes `f`, `G` and `H`, as Lean's `hf 1 1` does.
+
 ```g17
 -- aNat : Nat(a), bNat : Nat(b), h : a = b
 have copied := equality.copy at a, b with *
@@ -872,6 +874,14 @@ every reduction is justified by a named fact or definition
 
 Binder-independent terms are rewritten beneath `∀` and `∃` without guessing witnesses; a rewrite that depends on a bound variable or would capture it is not performed. Logical normalization is cycle-checked and limited to 256 transport steps per side, equality normalization keeps its separate rewrite fuel, and the logical fallback stops at a 1,000-step budget or 64 nested search states.
 
+An equation that simplifies to a match for an equivalence whose left side is an equation, `a = a * b ↔ b = 1`, becomes that equivalence's right side, its guards relieved from the context, as Lean's simp does with `self_eq_mul_right`. The group laws `one_mul`, `mul_one`, `inv_one`, `inv_inv`, `Group.inv_mul`, `Group.mul_inv`, and the four equivalences `mul_right_eq_self`, `self_eq_mul_right`, `mul_left_eq_self`, `self_eq_mul_left` are default simp rules, so a homomorphism sends the unit to the unit in one line:
+
+```g17
+-- hom : f : G →* H
+simpa using GroupHom.map_mul at G.one, G.one with hom
+-- closes f(G.one) = H.one
+```
+
 ```g17
 -- shape : u = (a ↦ b), pairLess : R((a ↦ b), v)
 simpa [shape] using pairLess
@@ -1226,7 +1236,7 @@ These tactics do the algebraic bookkeeping so the proof can stay about its idea.
 
 ### `ring`
 
-**Prove Nat or commutative-ring polynomial identities.** For a registered CommRing or OrderedRing, ring builds checked certificates for signed sums, products, distributivity, cancellation, zero, and one. The carrier and operation graphs come from type-class evidence: under a bundled hypothesis CommRing(R) or Field(R), or a closed instance such as CommRing(integerRing), they are read off the projections through CommRing.parts, so (x : R) and R[2] need no further setup, and under a notation ring scope they are the scope's pieces. The registered quotient integers support signed arithmetic and subtraction directly. Checked .notation equations can connect value functions to the selected operation graphs; their carrier hypotheses must be proved. Nat has its own normalizer, in which numerals are coefficients: 2 * a and a + a share the normal form 2 * a, and coefficient arithmetic is a computation certificate. A power with a literal exponent, t ^ k for k ≤ 16, is expanded into its product over ℕ, ℤ, ℚ, ℝ, and bundled rings, with the certificate built from the power's defining equations, so (a + b) ^ 2 = a ^ 2 + 2 * a * b + b ^ 2 is ring alone; a larger exponent stays an atom. ring at h and ring_nf use the same certificates, and ring_nf closes an equality whose sides normalize to the same term. A quotient t / k is an atom, which ring says when the sides differ; use linarith for a linear goal, or rewrite with realDiv.eq_mul_inv or a named constant such as oneHalf.
+**Prove Nat or commutative-ring polynomial identities.** For a registered CommRing or OrderedRing, ring builds checked certificates for signed sums, products, distributivity, cancellation, zero, and one. The carrier and operation graphs come from type-class evidence: under a bundled hypothesis CommRing(R) or Field(R), or a closed instance such as CommRing(integerRing), they are read off the projections through CommRing.parts, so (x : R) and R[2] need no further setup, and under a notation ring scope they are the scope's pieces. The registered quotient integers support signed arithmetic and subtraction directly. Checked .notation equations can connect value functions to the selected operation graphs; their carrier hypotheses must be proved. Nat has its own normalizer, in which numerals are coefficients: 2 * a and a + a share the normal form 2 * a, and coefficient arithmetic is a computation certificate. A power with a literal exponent, t ^ k for k ≤ 16, is expanded into its product over ℕ, ℤ, ℚ, ℝ, and bundled rings, with the certificate built from the power's defining equations, so (a + b) ^ 2 = a ^ 2 + 2 * a * b + b ^ 2 is ring alone; a larger exponent stays an atom. ring at h and ring_nf use the same certificates, and ring_nf closes an equality whose sides normalize to the same term. A quotient t / k by a term proved nonzero is cleared, as Lean's field_simp then ring would; when the divisor is not proved nonzero, ring says which one, and you state it as a fact. `field` is the same tactic under the name a Lean user looks for.
 
 `ring` proves polynomial identities by normalizing with checked semiring or commutative-ring theorems from the import environment. The Nat rule set covers zero and one, successor as `n + 1`, additive rearrangement, multiplication, associativity, annihilation, and distributivity. For a registered `CommRing` or `OrderedRing` instance it builds certificates over that carrier's operation graphs, expands transparent wrappers such as real subtraction, and bounds polynomial expansion at 256 monomials. Opaque terms need checked membership in the selected carrier; polynomial atoms such as `x(a)` for a point `a` are typed through Tau.
 
@@ -1234,7 +1244,19 @@ When several ring structures are in scope, the shallowest visible operations acr
 
 In a commutative semiring, `CommSemiring(A, add, zero, mul, one)` from a hypothesis or an instance, `ring` builds the same certificates from the semiring's laws (`CommSemiring.add_comm`, `.mul_add`, `.zero_mul`, and the rest in `Algebra.Ring.Semiring`); a term with negation has no normal form there. A sum `∑ k < n, f(k)`, a numeral `R[n choose k]` at a natural that is not a literal, and a power `x ^ k` at a symbolic exponent are placed in the carrier by closure, so they enter a certificate as atoms with no membership fact written. The same closure proves `t ∈ A` and `∀ k ∈ n, t ∈ A` for `typecheck`, and the summand premise of a sum law under `rw`.
 
-In a field, a quotient by a nonzero numeral literal is multiplication by the literal's inverse: the division law `a / b = a * b⁻¹` and the cancellation law `b ≠ 0 → b * b⁻¹ = 1` are found in scope by their shape, the nonzero premise is proved by a local fact or by `linarith` and never assumed, and the sides are compared through a combination of the cancellation laws, scaled by the divisors when a coefficient does not divide, so `x / 2 + x / 2 = x` and `-(3:R) / (4:R) * x = -(6:R) / (8:R) * x` close; a quotient by `0`, or by a term that is not a literal, is an atom.
+In a field, a quotient by a nonzero numeral literal is multiplication by the literal's inverse: the division law `a / b = a * b⁻¹` and the cancellation law `b ≠ 0 → b * b⁻¹ = 1` are found in scope by their shape, the nonzero premise is proved by a local fact or by `linarith` and never assumed, and the sides are compared through a combination of the cancellation laws, scaled by the divisors when a coefficient does not divide, so `x / 2 + x / 2 = x` and `-(3:R) / (4:R) * x = -(6:R) / (8:R) * x` close.
+
+A quotient by a term is cleared the same way when the term is proved nonzero: by a fact `t ≠ 0` in context, by `linarith` from `0 < t` or `t < 0`, or, for a product or a literal power, from its factors through a law of the shape `a ≠ 0 → b ≠ 0 → a * b ≠ 0` found in scope (`realMulValue.nonzero`). An inverse written out, `realInvValue(t)`, counts as well. With `d` the difference of the sides, `u₁, …, uₖ` the inverses, and `t₁, …, tₖ` their divisors, `ring` multiplies `d` by the product of the `tᵢ` to the highest powers of the `uᵢ` in `d`, checks that the numerator so obtained is a ring identity, and proves the goal from the cancellation laws `tᵢ * uᵢ = 1` with polynomial cofactors that make the identity exact; nothing is assumed. So, with `x ≠ 0` in context,
+
+```g17
+theorem square.add_inverse (x : Real)
+  requires nonzero : x ≠ 0
+  shows (x + 1 / x) ^ 2 = x ^ 2 + 2 + 1 / x ^ 2
+proof
+  field
+```
+
+and `ε / k * k = ε` closes from `0 < k`. When a divisor is not proved nonzero, the error names it (`ring could not prove y ≠ 0, so it does not clear that division`); when the sides are not equal, it gives the cleared difference (`with the denominators cleared the difference is -x, not 0`).
 
 ```g17
 -- goal: succ(k) * n = k * n + n
@@ -1387,13 +1409,25 @@ linear facts in Γ    linear certificate for P
 the certificate is built from the carrier's order lemmas
 ```
 
-An absolute value `|t|` is read through its bounds `t ≤ |t|`, `-t ≤ |t|`, and `0 ≤ |t|`, and when they do not suffice by cases on the sign of `t`, `|t| = t` or `|t| = -t`, for up to four such atoms; each step is an instance of the laws of `Real.AbsoluteValue`, so `|x + y| ≤ |x| + |y|` and `|x| - |y| ≤ |x - y|` are `linarith` alone. Products and powers with a literal exponent are expanded into monomials when the facts are compared, so `y * x ≤ z` follows from `x * y ≤ z`, and `4 * x * y ≤ (x + y) ^ 2` from `0 ≤ (x - y) * (x - y)`; the certificate's final identity is checked by `ring`.
+An absolute value `|t|` is read through its bounds `t ≤ |t|`, `-t ≤ |t|`, and `0 ≤ |t|`, and when they do not suffice by cases on the sign of `t`, `|t| = t` or `|t| = -t`, for up to four such atoms; each step is an instance of the laws of `Real.AbsoluteValue`, so `|x + y| ≤ |x| + |y|` and `|x| - |y| ≤ |x - y|` are `linarith` alone. `min(a, b)` and `max(a, b)` of `Real.MinMax` are read the same way, through their bounds `min(a, b) ≤ a`, `min(a, b) ≤ b` and the cases `a ≤ b` or not, so `|x - a| < min(1, d)` gives `|x - a| < 1` and `0 < min(1, d)` follows from `0 < d`. Products and powers with a literal exponent are expanded into monomials when the facts are compared, so `y * x ≤ z` follows from `x * y ≤ z`, and `4 * x * y ≤ (x + y) ^ 2` from `0 ≤ (x - y) * (x - y)`; the certificate's final identity is checked by `ring`.
 
-`linarith [p, thm at t]` adds the listed proofs to the context for this call, as in Lean. `nlinarith` is `linarith` with the products of its hypotheses: every comparison `a ≤ b` or `a < b`, the negated goal among them, gives `0 ≤ b - a`, and every pair of them a product `0 ≤ (b - a) * (d - c)`, so `a * c ≤ b * d` follows from `0 ≤ a ≤ b` and `0 ≤ c ≤ d`, and `nlinarith [realMulValue.square_nonnegative at x - y]` proves the two-variable AM–GM inequality.
+`linarith [p, thm at t]` adds the listed proofs to the context for this call, as in Lean. `nlinarith` is `linarith` with the products of its hypotheses: every comparison `a ≤ b` or `a < b`, the negated goal among them, gives `0 ≤ b - a`, and every pair of them a product `0 ≤ (b - a) * (d - c)`, strict when both comparisons are; the bounds of `|t|`, `min` and `max` in the goal and the facts join the comparisons. So `a * c ≤ b * d` follows from `0 ≤ a ≤ b` and `0 ≤ c ≤ d`, and `nlinarith [realMulValue.square_nonnegative at x - y]` proves the two-variable AM–GM inequality. For the continuity of `x²` at `a`, with `δ = min(1, ε / k)` and `k = 1 + 2|a|`,
+
+```g17
+have cancel : ε / (1 + 2 * abs(a)) * (1 + 2 * abs(a)) = ε by field
+...
+have sumBound : abs(x + a) ≤ 1 + 2 * abs(a) by linarith
+rw [factor, abs.mul]
+nlinarith
+```
+
+closes `|x - a| * |x + a| < ε` from `|x - a| < min(1, ε / k)`.
+
+The arithmetic tactics `arith`, `linarith`, `nlinarith` and `omega` also add the facts that `register arith` declarations give for the terms they meet: a theorem whose conclusion is a comparison, such as `factorial.positive : 0 < n!` or `Prime.greater_than_one : Prime(p) → 1 < p`, is instantiated at each term of the goal and the facts its conclusion matches, and at each fact its predicate premises match, and the instance joins the context when all its premises are in hand. So `1 < n! + 1` is `arith`, and with `prime : Prime(p)` and `small : ¬(n < p)` in context, `0 < p` and `p ≤ n` are `arith`. A module declares its own with `register arith thm`.
 
 ### `positivity`
 
-**Prove 0 < e, 0 ≤ e, or e ≠ 0 for a real e from the shape of e.** A sum is positive when one side is and the other is nonnegative, a product or quotient of positives is positive, a square, an absolute value, an even power, and a square root of a nonnegative are nonnegative, exp is positive, and a variable or a numeral takes its sign from a fact in context or from linarith. It needs Grace.Cumulus.Real.Positivity.
+**Prove 0 < e, 0 ≤ e, or e ≠ 0 for a real e from the shape of e.** A sum is positive when one side is and the other is nonnegative, a product or quotient of positives is positive, a square, an absolute value, an even power, and a square root of a nonnegative are nonnegative, exp is positive, `min(a, b)` is positive when both are and `max(a, b)` when either is, and a variable or a numeral takes its sign from a fact in context or from linarith. The laws of the field operations are in Grace.Cumulus.Real.PositivityCore, which Real.MinMax imports; those of exp and the square root are in Grace.Cumulus.Real.Positivity.
 
 ```g17
 -- hx : 0 < x

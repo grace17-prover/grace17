@@ -101,6 +101,8 @@ export interface SurfaceModuleRecord {
   readonly namespaces?: readonly string[];
   readonly definitions: readonly string[];
   readonly theorems: readonly string[];
+  /** The declarations written `private`: usable in this module only. */
+  readonly privateDeclarations?: readonly string[];
 }
 
 export interface SurfaceClassRecord {
@@ -184,7 +186,7 @@ export interface SurfaceNotationRecord {
  * the registration changes no statement and no proof.
  */
 export interface SurfaceRegistrationRecord {
-  readonly form: "kinds" | "application" | "facts" | "simp" | "unfold" | "equation" | "ring" | "largecardinal";
+  readonly form: "kinds" | "application" | "facts" | "simp" | "unfold" | "equation" | "ring" | "largecardinal" | "arith";
   /** `largecardinal`: what the hypothesis says, in words. */
   readonly label?: string;
   /**
@@ -941,7 +943,10 @@ export function mergeSurfaceEnvironmentDelta(kernel: Kernel, delta: SurfaceEnvir
   let environment = surfaceEnvironments.get(kernel);
   if (!environment) { environment = emptySurfaceEnvironment(); surfaceEnvironments.set(kernel, environment); }
   if (environment.modules.has(delta.module)) throw new KernelError(`Surface delta for ${delta.module} is already merged`);
-  for (const item of delta.modules) environment.modules.set(item.name, item);
+  for (const item of delta.modules) {
+    environment.modules.set(item.name, item);
+    for (const name of item.privateDeclarations ?? []) privateDeclarations.set(name, item.name);
+  }
   for (const item of delta.namespaces) environment.namespaces.add(item);
   for (const item of delta.classes) environment.classes.set(item.name, item);
   for (const { name, ...definition } of delta.classDefinitions) environment.classDefinitions.set(name, definition);
@@ -994,7 +999,7 @@ function surfaceIndexContentsMalformed(value: Record<string, unknown>): boolean 
       !Array.isArray(value.instances) || !Array.isArray(value.datatypes) || !Array.isArray(value.signatures)) return true;
   return value.namespaces.some(item => typeof item !== "string") ||
       value.modules.some(item => !surfaceIndexRecord(item) || typeof item.name !== "string" ||
-        [item.imports, item.exportedOpens, item.definitions, item.theorems, item.namespaces ?? []].some(
+        [item.imports, item.exportedOpens, item.definitions, item.theorems, item.namespaces ?? [], item.privateDeclarations ?? []].some(
           names => !Array.isArray(names) || names.some(name => typeof name !== "string"))) ||
       value.classes.some(item => !surfaceIndexRecord(item) || typeof item.name !== "string") ||
       value.classDefinitions.some(item => !surfaceIndexRecord(item) || typeof item.name !== "string" || !surfaceIndexRecord(item.body)) ||
@@ -1014,7 +1019,7 @@ function surfaceIndexContentsMalformed(value: Record<string, unknown>): boolean 
           typeof item.hypothesis.predicate !== "string" || !Number.isSafeInteger(item.hypothesis.arity) ||
           !Array.isArray(item.hypothesis.names) || !Array.isArray(item.hypothesis.carriers)))) ||
       (value.registrations !== undefined && (!Array.isArray(value.registrations) ||
-        value.registrations.some(item => !surfaceIndexRecord(item) || !["kinds", "application", "facts", "simp", "unfold", "equation", "ring", "largecardinal"].includes(item.form as string) ||
+        value.registrations.some(item => !surfaceIndexRecord(item) || !["kinds", "application", "facts", "simp", "unfold", "equation", "ring", "largecardinal", "arith"].includes(item.form as string) ||
           (item.label !== undefined && typeof item.label !== "string") ||
           typeof item.predicate !== "string" || !Number.isSafeInteger(item.arity) ||
           (item.kinds !== undefined && (!Array.isArray(item.kinds) || item.kinds.some(kind =>
@@ -1208,7 +1213,21 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
   const sections: {
     name: string; line: number; variables: string[]; hypotheses: SourceLine[]; openCount: number; rings: RingNotation[];
     definitions: { name: string; variables: string[] }[]; bindings: TacticScopeEntry[];
+    /** The `local register` declarations of the section, withdrawn at its end. */
+    locals?: SurfaceRegistrationRecord[];
   }[] = [];
+  /** The declarations of this module written `private`. */
+  const modulePrivate: string[] = [];
+  /** The `local register` declarations outside any section, withdrawn at the end of the module. */
+  const moduleLocals: SurfaceRegistrationRecord[] = [];
+  const withdrawLocals = (records: readonly SurfaceRegistrationRecord[]): void => {
+    if (!records.length) return;
+    const withdrawn = new Set(records);
+    const kept = environment.registrations.filter(item => !withdrawn.has(item));
+    environment.registrations.length = 0;
+    environment.registrations.push(...kept);
+    registrationEpoch += 1;
+  };
   const sectionVariables = (): string[] => sections.flatMap(frame => frame.variables);
   const sectionHypotheses = (): SourceLine[] => sections.flatMap(frame => frame.hypotheses);
   const declaredNamespaces = new Set<string>();
@@ -1265,6 +1284,10 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
     // on the more indented lines beneath it.
     let clauseSpan = 1;
     let line = lines[cursor]!;
+    // `private theorem …`, `private def …`: the declaration is usable in this
+    // module only; importers cannot name it, and search does not list it.
+    const privateMatch = /^private\s+(?=(?:noncomputable|defgraph|defchoose|defunique|def|define|predicate|theorem|lemma)\b)/u.exec(line.text);
+    if (privateMatch) line = { ...line, text: line.text.slice(privateMatch[0].length) };
     // A theorem header whose binder list is still open, `theorem t (A B : Set,`,
     // continues on the more indented lines beneath it until it closes, and
     // onto a more indented line that begins a further binder group.
@@ -1469,6 +1492,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
         if (endMatch[1] && endMatch[1] !== frame.name) throw new SurfaceError(line.number, `expected end ${frame.name}`);
         sections.pop();
         opens.length = frame.openCount;
+        withdrawLocals(frame.locals ?? []);
         cursor += 1;
         continue;
       }
@@ -1510,8 +1534,9 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       continue;
     }
     let end = cursor + 1;
-    while (end < lines.length && !/^(?:noncomputable\s+(?:transfinite|foundation|well-founded)\s+def|datatype|structure|class|defgraph|defchoose|defunique|def|define|predicate|theorem|lemma|instance|eval|notation|register|tactic|module|import|namespace|section|variable|hypothesis|export\s+open|open|end)\b/.test(lines[end]!.text)) end += 1;
+    while (end < lines.length && !/^(?:private|local\s+register|noncomputable\s+(?:transfinite|foundation|well-founded)\s+def|datatype|structure|class|defgraph|defchoose|defunique|def|define|predicate|theorem|lemma|instance|eval|notation|register|tactic|module|import|namespace|section|variable|hypothesis|export\s+open|open|end)\b/.test(lines[end]!.text)) end += 1;
     let block = clauseSpan > 1 ? [line, ...lines.slice(cursor + clauseSpan, end)] : lines.slice(cursor, end);
+    if (privateMatch) block = [line, ...block.slice(1)];
     currentBlock = block;
     if (sections.length) {
       const theoremHeader = /^(theorem|lemma|instance)\s+(\S+)(.*)$/.exec(line.text);
@@ -1530,8 +1555,8 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
         if (definitionHeader[1] === "defunique" || definitionHeader[1] === "defchoose") {
           sections.at(-1)!.definitions.push({ name: `${declared}.candidates`, variables });
         }
-      } else if (!theoremHeader) {
-        throw new SurfaceError(line.number, "a theorem section holds variable, hypothesis, and notation ring clauses, " +
+      } else if (!theoremHeader && !/^(?:local\s+)?register\s/u.test(line.text)) {
+        throw new SurfaceError(line.number, "a theorem section holds variable, hypothesis, and notation ring clauses, register declarations, " +
           "theorem, lemma, and instance declarations, and the definition forms def, predicate, class, structure, " +
           "defgraph, defunique, and defchoose; datatype, noncomputable recursion, imports, namespaces, and other " +
           "notation belong outside sections");
@@ -1808,12 +1833,39 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       elaborateNotation(kernel, block, scope(), environment);
       notationDeclarations += 1;
     } else if (line.text.startsWith("register ")) {
+      const before = environment.registrations.length;
       elaborateRegistration(kernel, block, scope(), environment);
       notationDeclarations += 1;
+      // An exported registration would hand importers a declaration they
+      // cannot name.
+      const leaked = environment.registrations.slice(before).find(item => privateDeclarations.has(item.predicate));
+      if (leaked) {
+        throw new SurfaceError(line.number, `${shortName(leaked.predicate)} is private, so its registration cannot be exported; write local register`);
+      }
+    } else if (/^local\s+register\s/u.test(line.text)) {
+      // `local register …` lasts to the end of the enclosing section, or of
+      // the module: it is withdrawn there and never exported.
+      const text = line.text.replace(/^local\s+/u, "");
+      if (/^register\s+(?:computation|ring|largecardinal)\s/u.test(text)) {
+        throw new SurfaceError(line.number, "a computation rule, a ring form, or a large cardinal registration cannot be local");
+      }
+      const before = environment.registrations.length;
+      elaborateRegistration(kernel, [{ ...block[0]!, text }, ...block.slice(1)], scope(), environment);
+      const added = environment.registrations.slice(before);
+      const frame = sections.at(-1);
+      if (frame) (frame.locals ??= []).push(...added);
+      else moduleLocals.push(...added);
+      registrationEpoch += 1;
     } else if (line.text.startsWith("tactic ")) elaborateTacticDeclaration(block, scope(), environment);
     else throw new SurfaceError(line.number, "expected a module directive, open/export open, datatype, structure, definition, class, theorem, lemma, instance, notation, register, tactic, recursive definition, or eval command");
     for (let i = definitionStart; i < definitions.length; i++) names.register(definitions[i]!, moduleName);
     for (let i = theoremStart; i < theorems.length; i++) names.register(theorems[i]!, moduleName);
+    if (privateMatch && moduleName) {
+      for (const name of [...definitions.slice(definitionStart), ...theorems.slice(theoremStart)]) {
+        modulePrivate.push(name);
+        privateDeclarations.set(name, moduleName);
+      }
+    }
     cursor = end;
   }
   if (moduleLevelAnnotations) kernelAnnotations.set(kernel, moduleLevelAnnotations);
@@ -1842,8 +1894,10 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
     }
   }
   if (namespaces.length) throw new SurfaceError(lines.at(-1)?.number ?? 1, `namespace ${namespaces.at(-1)} is not closed`);
+  withdrawLocals(moduleLocals);
   if (moduleName) {
-    environment.modules.set(moduleName, { name: moduleName, imports, exportedOpens, definitions, theorems, namespaces: [...declaredNamespaces] });
+    environment.modules.set(moduleName, { name: moduleName, imports, exportedOpens, definitions, theorems, namespaces: [...declaredNamespaces],
+      ...(modulePrivate.length ? { privateDeclarations: modulePrivate } : {}) });
   }
   return { definitions, theorems, theoremLocations, evaluations, sorries: (surfaceSorries.get(kernel) ?? []).slice(sorryStart), warnings };
 }
@@ -5177,7 +5231,7 @@ const REGISTRATION_FORMS = "`register kinds Category object obj morphism mor`, "
   "`register computation gcd.equation`, " +
   "`register application Functor(F, C, D) over C object obj morphism map`, " +
   "`register facts Morphism(C, f, a, b) gives f ∈ C.mor ∧ a ∈ C.obj ∧ b ∈ C.obj`, " +
-  "`register simp union2.membership`, " +
+  "`register simp union2.membership`, `register arith factorial.positive`, " +
   "`register largecardinal TarskiGrothendieck \"every set lies in a Grothendieck universe\"`, or " +
   "`register ring (A, add, zero, neg, mul, one) ⧸ I := (…)`";
 
@@ -5208,6 +5262,8 @@ function elaborateRegistration(
   if (facts) { elaborateFactsRegistration(kernel, line, scope, environment, facts[1]!, facts[2], facts[3]!); return; }
   const largeCardinal = /^register\s+largecardinal\s+(\S+)\s+"([^"]+)"$/u.exec(line.text);
   if (largeCardinal) { elaborateLargeCardinalRegistration(kernel, line, scope, environment, largeCardinal[1]!, largeCardinal[2]!); return; }
+  const arith = /^register\s+arith\s+(\S+)$/u.exec(line.text);
+  if (arith) { elaborateArithRegistration(kernel, line, scope, environment, arith[1]!); return; }
   const simp = /^register\s+simp\s+(\S+)$/u.exec(line.text);
   if (simp) { elaborateSimpRegistration(kernel, line, scope, environment, simp[1]!); return; }
   const unfold = /^register\s+unfold\s+(\S+)$/u.exec(line.text);
@@ -5280,6 +5336,135 @@ function elaborateSimpRegistration(
   environment.registrations.push({
     form: "simp", predicate, arity: 0, rules, ...(scope.moduleName ? { module: scope.moduleName } : {}),
   });
+}
+
+/**
+ * `register arith factorial.positive`: a theorem whose conclusion is a
+ * comparison, 0 < n! or 1 < p, that `arith`, `linarith`, `omega` and
+ * `nlinarith` add for the terms they meet. Its variables are fixed by
+ * matching the conclusion's terms against the goal and the facts, and its
+ * premises, Prime(p), against the facts; the typing premises are proved by
+ * the refinement rules. Nothing is assumed: an instance whose premises are
+ * not all in hand is not added.
+ */
+function elaborateArithRegistration(
+  kernel: Kernel, line: SourceLine, scope: SurfaceScope, environment: SurfaceEnvironment, rawName: string,
+): void {
+  const name = resolveExisting(surfaceSymbol(rawName), scope, candidate => kernel.theorems.has(candidate), line.number, "theorem for an arith registration");
+  let conclusion = kernel.theorems.get(name)!;
+  while (conclusion.tag === "forall") conclusion = conclusion.body;
+  while (conclusion.tag === "imp" && conclusion.right.tag !== "bottom") conclusion = conclusion.right;
+  if (conclusion.tag !== "pred" && !(conclusion.tag === "imp" && conclusion.left.tag === "eq")) {
+    throw new SurfaceError(line.number, `an arith registration names a theorem whose conclusion is a comparison or a disequality; ${rawName} proves ${formatFormula(conclusion)}`);
+  }
+  registrationDeclared(environment, scope, line, "arith", name, rawName);
+  environment.registrations.push({ form: "arith", predicate: name, arity: 0, ...(scope.moduleName ? { module: scope.moduleName } : {}) });
+}
+
+/**
+ * The instances of the `arith` registrations for a goal and its facts:
+ * each registered theorem at the terms its conclusion's applications match
+ * among the goal's and the facts' subterms and at the arguments of the
+ * facts its predicate premises match, kept when every premise is a fact,
+ * an assumption, or a typing the refinement rules prove, and when the
+ * instance is not a fact already.
+ */
+function registeredArithmeticFacts(
+  kernel: Kernel, scope: SurfaceScope, goal: Formula, locals: ReadonlyMap<string, LocalProof>,
+  assumptions: readonly Formula[], visibility: ScopeVisibility | undefined,
+): { readonly formula: Formula; readonly proof: Proof }[] {
+  const names = registrationTables(kernel, scope).arith;
+  if (!names.length) return [];
+  const facts = [...locals.values()];
+  const subterms: Term[] = [];
+  const seen = new Set<string>();
+  const collect = (term: Term): void => {
+    if (term.tag !== "app") return;
+    const key = termCanonical(term);
+    if (seen.has(key)) return;
+    seen.add(key);
+    subterms.push(term);
+    term.args.forEach(collect);
+  };
+  const collectFormula = (formula: Formula): void => {
+    if (formula.tag === "eq") { collect(formula.left); collect(formula.right); }
+    else if (formula.tag === "pred") formula.args.forEach(collect);
+    else if (formula.tag === "imp" || formula.tag === "and" || formula.tag === "or" || formula.tag === "iff") {
+      collectFormula(formula.left); collectFormula(formula.right);
+    }
+  };
+  collectFormula(goal);
+  facts.forEach(item => collectFormula(item.formula));
+  const known = new Set([...facts.map(item => formulaCanonical(item.formula)), ...assumptions.map(formulaCanonical)]);
+  const refinements = prepareRefinementProver(kernel, assumptions, facts.map(item => item.proof), visibility);
+  const result: { formula: Formula; proof: Proof }[] = [];
+  for (const name of names) {
+    let statement = kernel.theorems.get(name);
+    if (!statement) continue;
+    const variables: string[] = [];
+    while (statement.tag === "forall") { variables.push(statement.variable); statement = statement.body; }
+    const variableSet = new Set(variables);
+    const premises: Formula[] = [];
+    let conclusion: Formula = statement;
+    while (conclusion.tag === "imp" && conclusion.right.tag !== "bottom") { premises.push(conclusion.left); conclusion = conclusion.right; }
+    // The patterns: the conclusion's applications that hold a variable,
+    // and the premises that are not typings.
+    const patterns: Term[] = [];
+    const patternsOf = (term: Term): void => {
+      if (term.tag !== "app") return;
+      if ([...freeTermVariables(term)].some(variable => variableSet.has(variable))) patterns.push(term);
+      term.args.forEach(patternsOf);
+    };
+    const conclusionTerms = conclusion.tag === "pred" ? conclusion.args : conclusion.tag === "imp" && conclusion.left.tag === "eq" ? [conclusion.left.left, conclusion.left.right] : [];
+    conclusionTerms.forEach(patternsOf);
+    const candidates: Map<string, Term>[] = [];
+    for (const pattern of patterns) {
+      for (const target of subterms) {
+        if (pattern.tag !== "app" || target.tag !== "app" || pattern.fn !== target.fn) continue;
+        const substitution = new Map<string, Term>();
+        if (matchImplicitTerm(pattern, target, variableSet, substitution)) candidates.push(substitution);
+      }
+    }
+    // A premise many facts match, a typing such as Nat(n), selects nothing.
+    for (const premise of premises) {
+      if (premise.tag !== "pred") continue;
+      const matches: Map<string, Term>[] = [];
+      for (const fact of facts) {
+        if (fact.formula.tag !== "pred" || fact.formula.pred !== premise.pred || fact.formula.args.length !== premise.args.length) continue;
+        const substitution = new Map<string, Term>();
+        if (premise.args.every((arg, index) => matchImplicitTerm(arg, (fact.formula as Extract<Formula, { tag: "pred" }>).args[index]!, variableSet, substitution))) {
+          matches.push(substitution);
+        }
+      }
+      if (matches.length <= 4) candidates.push(...matches);
+    }
+    for (const substitution of candidates.slice(0, 32)) {
+      if (variables.some(variable => !substitution.has(variable))) continue;
+      try {
+        let proof: Proof = at(theorem(name), ...variables.map(variable => substitution.get(variable)!));
+        for (;;) {
+          const formula = kernel.checkProof(proof, assumptions);
+          if (formula.tag !== "imp" || formula.right.tag === "bottom") break;
+          const premise = formula.left;
+          const evidence = facts.find(item => formulaEquals(item.formula, premise))?.proof ??
+            (assumptions.some(item => formulaEquals(item, premise)) ? assume(premise) : undefined) ??
+            (premise.tag === "pred" && premise.args.length > 0
+              ? refinements.prove(premise.args.at(-1)!, premise.pred, premise.args.slice(0, -1)) : undefined);
+          if (!evidence) throw new SurfaceError(0, "premise");
+          proof = impElim(proof, evidence);
+        }
+        const formula = kernel.checkProof(proof, assumptions);
+        const key = formulaCanonical(formula);
+        if (known.has(key)) continue;
+        known.add(key);
+        result.push({ formula, proof });
+      } catch (error) {
+        if (!(error instanceof SurfaceError) && !(error instanceof KernelError)) throw error;
+      }
+      if (result.length >= 16) return result;
+    }
+  }
+  return result;
 }
 
 /**
@@ -5540,10 +5725,12 @@ interface RegistrationTables {
   readonly rings: ReadonlyMap<string, readonly SurfaceRegistrationRecord[]>;
   /** The equations that `unfold`, `rw`, and `simp` open a measured function with, by function: one, or one per clause. */
   readonly equations: ReadonlyMap<string, readonly Proof[]>;
+  /** The theorems of the `arith` registrations: facts the arithmetic tactics add for the terms they meet. */
+  readonly arith: readonly string[];
 }
 
 const EMPTY_REGISTRATION_TABLES: RegistrationTables = {
-  kinds: [], kindsByPredicate: new Map(), applications: new Map(), applicationKinds: new Map(), facts: new Map(), simp: [], rings: new Map(), equations: new Map(),
+  kinds: [], kindsByPredicate: new Map(), applications: new Map(), applicationKinds: new Map(), facts: new Map(), simp: [], rings: new Map(), equations: new Map(), arith: [],
 };
 
 /** The key a fact is looked up under among the `facts` registrations. */
@@ -5605,7 +5792,8 @@ function registrationTables(kernel: Kernel, scope: SurfaceScope): RegistrationTa
   }
   const equations = new Map<string, Proof[]>();
   for (const item of visible) if (item.form === "equation") equations.set(item.predicate, [...(equations.get(item.predicate) ?? []), ...item.rules!]);
-  const tables: RegistrationTables = { kinds, kindsByPredicate, applications, applicationKinds, facts, simp, rings, equations };
+  const arith = visible.filter(item => item.form === "arith").map(item => item.predicate);
+  const tables: RegistrationTables = { kinds, kindsByPredicate, applications, applicationKinds, facts, simp, rings, equations, arith };
   cache.registrations.set(key, tables);
   return tables;
 }
@@ -7012,7 +7200,7 @@ function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], scope: S
     !line.text.startsWith("rename ") && !line.text.startsWith("revert ") && !line.text.startsWith("symm at ") && !line.text.startsWith("set ") && !line.text.startsWith("change ") &&
     !/^(?:cc|congruence)\s*\[/u.test(line.text) &&
     !/^(?:n?linarith|positivity)\s*\[/u.test(line.text) && line.text !== "nlinarith" &&
-    !["left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "reflexivity", "rfl", "symm", "compute", "decide", "ring", "arith", "linarith", "omega", "positivity", "split_ifs", "tauto", "cc", "congruence", "sorry"].includes(line.text) &&
+    !["left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "reflexivity", "rfl", "symm", "compute", "decide", "ring", "field", "arith", "linarith", "omega", "positivity", "split_ifs", "tauto", "cc", "congruence", "sorry"].includes(line.text) &&
     !isUserTacticInvocation(kernel, line.text, scope));
   if (stray) {
     throw new SurfaceError(stray.number,
@@ -7978,7 +8166,7 @@ const BLOCKLESS_STEP = /^(?:exact|apply|witness|use|refine|specialize|obtain|rew
 /** A line that begins a step of its own, never a continuation. */
 const STEP_KEYWORD_START = new RegExp("^(?:" + [
   "exact", "apply", "witness", "use", "refine", "show", "specialize", "obtain", "rewrite", "rw", "rwa", "unfold", "intro",
-  "intros", "symm", "settle", "have", "calc", "simp", "simpa", "ring", "ring_nf", "linarith", "nlinarith", "omega", "arith", "tauto", "cc",
+  "intros", "symm", "settle", "have", "calc", "simp", "simpa", "ring", "ring_nf", "field", "linarith", "nlinarith", "omega", "arith", "tauto", "cc",
   "congruence", "left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "by_cases",
   "reflexivity", "rfl", "compute", "decide", "sorry", "cases", "rcases", "clear", "rename", "revert", "set", "induction", "ext",
   "linear_combination", "change", "try", "all_goals", "positivity", "typecheck", "synthesize", "exact\\?", "apply\\?", "rw\\?",
@@ -11524,6 +11712,8 @@ function elaborateTacticTheorem(
     }
     // `ring (monomials := N)` raises the normalizer's expansion budget for
     // one call; the default keeps routine identities cheap.
+    // `field` is `ring`, which clears denominators proved nonzero.
+    if (command === "field" || command === "field_simp") command = "ring";
     const ringConfig = /^ring\s+\(monomials\s*:=\s*(\d+)\)(.*)$/u.exec(command);
     const ringOptions: RingOptions = ringConfig ? { monomials: Number(ringConfig[1]) } : defaultRingOptions;
     if (ringConfig) command = "ring" + ringConfig[2]!;
@@ -11563,8 +11753,11 @@ function elaborateTacticTheorem(
             if (matched) break;
           }
           if (!matched) {
+            // Division by a term proved nonzero: clear the denominators.
+            const cleared = closeByClearingDenominators(kernel, current, line, scope, ringOptions);
+            if (cleared.proof) { close(line, cleared.proof); continue; }
             throw new SurfaceError(line.number, `the two ring polynomials have different normal forms${
-              quotientAtomNote(kernel, current.goal, scope)}`);
+              cleared.note ?? quotientAtomNote(kernel, current.goal, scope)}`);
           }
           close(line, calc(generic[0]!.proof, matched, symm(generic[1]!.proof)));
           continue;
@@ -11641,6 +11834,16 @@ function elaborateTacticTheorem(
         useContextEqualities: false, fuel: 50_000,
       }));
       continue;
+    }
+    // The facts the `arith` registrations give for the terms in play, 0 < n!
+    // or 1 < p from Prime(p), join the context of the arithmetic tactics.
+    if (["arith", "linarith", "nlinarith", "omega"].includes(command)) {
+      registeredArithmeticFacts(kernel, scope, current.goal, current.locals, current.assumptions, visibility)
+        .forEach((fact, index) => {
+          let name = `__arithFact${index}`;
+          while (current.locals.has(name)) name += "'";
+          current.locals.set(name, fact);
+        });
     }
     // arith on ⊥ refutes the local comparisons: it proves 0 < 0 from them
     // and closes with irreflexivity.
@@ -11917,16 +12120,26 @@ function elaborateTacticTheorem(
           // |t| is read through its bounds t ≤ |t|, -t ≤ |t|, 0 ≤ |t|, and,
           // when they do not suffice, by cases on the sign of t, |t| = t or
           // |t| = -t: each step a checked instance of the absolute value's laws.
+          // min(a, b) and max(a, b) are read the same way: their bounds
+          // min(a, b) ≤ a, min(a, b) ≤ b, and the cases a ≤ b or not.
           const absName = resolveOptional("abs", scope, candidate => kernel.functions.get(candidate) === 1 &&
             candidate.endsWith(".AbsoluteValue.abs"));
+          const minName = resolveOptional("min", scope, candidate => kernel.functions.get(candidate) === 2 &&
+            candidate.endsWith(".Real.MinMax.min"));
+          const maxName = resolveOptional("max", scope, candidate => kernel.functions.get(candidate) === 2 &&
+            candidate.endsWith(".Real.MinMax.max"));
           const zeroTerm = symbol("realZero") ? app(symbol("realZero")!) : undefined;
-          const absoluteCases = (): Proof | undefined => {
-            if (!absName || !zeroTerm) return undefined;
-            const atoms: Term[] = [];
+          interface Piecewise { readonly kind: "abs" | "min" | "max"; readonly args: readonly Term[] }
+          const piecewiseAtoms = (): Piecewise[] => {
+            const atoms: Piecewise[] = [];
             const visit = (term: Term): void => {
               if (term.tag !== "app") return;
               term.args.forEach(visit);
-              if (term.fn === absName && term.args.length === 1 && !atoms.some(item => termEquals(item, term.args[0]!))) atoms.push(term.args[0]!);
+              const kind = term.fn === absName && term.args.length === 1 ? "abs"
+                : term.fn === minName && term.args.length === 2 ? "min"
+                : term.fn === maxName && term.args.length === 2 ? "max" : undefined;
+              if (kind && !atoms.some(item => item.kind === kind && item.args.every((arg, i) => termEquals(arg, term.args[i]!))))
+                atoms.push({ kind, args: term.args });
             };
             const visitFormula = (formula: Formula): void => {
               if (formula.tag === "eq") { visit(formula.left); visit(formula.right); }
@@ -11935,18 +12148,26 @@ function elaborateTacticTheorem(
             };
             visitFormula(current.goal);
             realContext.facts.forEach(fact => visitFormula(fact.formula));
-            if (!atoms.length || atoms.length > 4) return undefined;
-            const bounds = atoms.flatMap(atom => ["abs.upper", "abs.upper_neg", "abs.nonnegative"].flatMap(name => {
-              const proof = rule(name, [atom], []);
+            return atoms;
+          };
+          const boundNames = { abs: ["abs.upper", "abs.upper_neg", "abs.nonnegative"],
+            min: ["min.le_left", "min.le_right"], max: ["max.le_left", "max.le_right"] } as const;
+          const piecewiseBounds = (atoms: readonly Piecewise[]): { formula: Formula; proof: Proof }[] =>
+            atoms.flatMap(atom => boundNames[atom.kind].flatMap(name => {
+              const proof = rule(name, [...atom.args], []);
               if (!proof) return [];
               try { return [{ formula: kernel.checkProof(proof, activeAssumptions()), proof }]; } catch { return []; }
             }));
+          const absoluteCases = (): Proof | undefined => {
+            if (!zeroTerm) return undefined;
+            const atoms = piecewiseAtoms();
+            if (!atoms.length || atoms.length > 4) return undefined;
+            const bounds = piecewiseBounds(atoms);
             const le = (a: Term, b: Term): Formula => pred("relates", app(leName), a, b);
-            const attempt = (facts: readonly { formula: Formula; proof: Proof }[], remaining: readonly Term[]): Proof | undefined => {
+            const attempt = (facts: readonly { formula: Formula; proof: Proof }[], remaining: readonly Piecewise[]): Proof | undefined => {
               const direct = proveRealLinearArithmetic({ ...realContext, facts });
               if (direct || !remaining.length) return direct;
-              const [atom, ...rest] = remaining as [Term, ...Term[]];
-              const nonpositive = le(atom, zeroTerm);
+              const [atom, ...rest] = remaining as [Piecewise, ...Piecewise[]];
               const branch = (assumption: Formula, equation: () => Proof | undefined): Proof | undefined => {
                 extraAssumptions.push(assumption);
                 try {
@@ -11955,14 +12176,25 @@ function elaborateTacticTheorem(
                   return attempt([...facts, { formula: kernel.checkProof(law, activeAssumptions()), proof: law }], rest);
                 } catch { return undefined; } finally { extraAssumptions.splice(extraAssumptions.lastIndexOf(assumption), 1); }
               };
-              const negative = branch(nonpositive, () => rule("abs.of_nonpositive", [atom], [assume(nonpositive)]));
+              if (atom.kind !== "abs") {
+                const [a, b] = atom.args as [Term, Term];
+                const ordered = le(a, b);
+                const [whenLe, whenNot] = atom.kind === "min" ? ["min.of_le", "min.of_not_le"] : ["max.of_le", "max.of_not_le"];
+                const first = branch(ordered, () => rule(whenLe, [a, b], [assume(ordered)]));
+                if (!first) return undefined;
+                const second = branch(not(ordered), () => rule(whenNot, [a, b], [assume(not(ordered))]));
+                return second ? orElim(excludedMiddle(ordered), first, second) : undefined;
+              }
+              const term = atom.args[0]!;
+              const nonpositive = le(term, zeroTerm);
+              const negative = branch(nonpositive, () => rule("abs.of_nonpositive", [term], [assume(nonpositive)]));
               if (!negative) return undefined;
               const positive = branch(not(nonpositive), () => {
-                const strict = rule("realLess.of_not_le", [atom, zeroTerm], [assume(not(nonpositive))]);
+                const strict = rule("realLess.of_not_le", [term, zeroTerm], [assume(not(nonpositive))]);
                 if (!strict) return undefined;
-                const weak = proveRealLinearArithmetic({ ...realContext, goal: le(zeroTerm, atom),
+                const weak = proveRealLinearArithmetic({ ...realContext, goal: le(zeroTerm, term),
                   facts: [{ formula: kernel.checkProof(strict, activeAssumptions()), proof: strict }] });
-                return weak ? rule("abs.of_nonnegative", [atom], [weak]) : undefined;
+                return weak ? rule("abs.of_nonnegative", [term], [weak]) : undefined;
               });
               return positive ? orElim(excludedMiddle(nonpositive), negative, positive) : undefined;
             };
@@ -11994,19 +12226,31 @@ function elaborateTacticTheorem(
               negated = { formula: kernel.checkProof(flipped, activeAssumptions()), proof: flipped };
             } else if (goal.tag !== "bottom") return undefined;
             try {
-              const comparisons = [...realContext.facts, ...(negated ? [negated] : [])].flatMap(fact => {
+              // The bounds of |t|, min and max are comparisons too, after
+              // the hypotheses; a strict pair gives a strict product.
+              const bounds = piecewiseBounds(piecewiseAtoms());
+              // Of an absolute value's bounds only 0 ≤ |t| is multiplied.
+              const absUpper = (formula: Formula): boolean => formula.tag === "pred" && formula.args.length === 3 &&
+                formula.args[2]!.tag === "app" && formula.args[2]!.fn === absName && !(zeroTerm && termEquals(formula.args[1]!, zeroTerm));
+              const less = (a: Term, b: Term): Formula => pred("relates", app(lessName), a, b);
+              const comparisons = [...realContext.facts, ...(negated ? [negated] : []),
+                ...bounds.filter(bound => !absUpper(bound.formula))].flatMap(fact => {
                 const parsed = parse(fact.formula);
                 if (!parsed) return [];
                 const difference = app(subName, parsed.right, parsed.left);
+                const strict = termEquals((fact.formula as Extract<Formula, { tag: "pred" }>).args[0]!, app(lessName));
+                const positive = strict ? proveRealLinearArithmetic({ ...realContext, goal: less(zeroTerm, difference), facts: [fact] }) : undefined;
                 const nonnegative = proveRealLinearArithmetic({ ...realContext, goal: le(zeroTerm, difference), facts: [fact] });
-                return nonnegative ? [{ difference, proof: nonnegative }] : [];
-              }).slice(0, 8);
+                return nonnegative ? [{ difference, proof: nonnegative, positive }] : [];
+              }).slice(0, 12);
               const products = comparisons.flatMap((first, index) => comparisons.slice(index).flatMap(second => {
-                const proof = rule("realMulValue.nonnegative", [first.difference, second.difference], [first.proof, second.proof]);
+                const proof = first.positive && second.positive
+                  ? rule("realMulValue.positive", [first.difference, second.difference], [first.positive, second.positive])
+                  : rule("realMulValue.nonnegative", [first.difference, second.difference], [first.proof, second.proof]);
                 if (!proof) return [];
                 try { return [{ formula: kernel.checkProof(proof, activeAssumptions()), proof }]; } catch { return []; }
               }));
-              const facts = [...realContext.facts, ...(negated ? [negated] : []), ...products];
+              const facts = [...realContext.facts, ...(negated ? [negated] : []), ...bounds, ...products];
               const absurd = proveRealLinearArithmetic({ ...realContext, goal: bottom, facts });
               if (!absurd) return undefined;
               const proof = negated ? dne(goal, impIntro(not(goal), absurd)) : absurd;
@@ -15874,9 +16118,12 @@ interface ProofExpressionContext {
   /**
    * How a partial at list followed by facts is read: its terms seed the
    * inference of the rest ("inferred"), or fill the leading binders by
-   * position as a full list does ("positional"), the fallback.
+   * position as a full list does ("positional"), the fallback; or seed the
+   * trailing parameters ("trailing"), when the facts fix the leading ones,
+   * as `GroupHom.map_mul at G.one, G.one with hom` names a and b once hom
+   * has fixed f, G and H.
    */
-  partialAt?: "inferred" | "positional";
+  partialAt?: "inferred" | "positional" | "trailing";
 }
 
 /**
@@ -16828,14 +17075,18 @@ function parseProofExpression(
   const partialAt = !holes && atTerms.length > 0 && resolvedName !== undefined && !metadataFree &&
     atTerms.length < parameters.length && allLocal && !referenceMatch[2]?.trim() &&
     (namedPrefix.length > 0 || starIndex >= 0) && expressionContext.partialAt !== "positional";
-  if (partialAt && expressionContext.partialAt !== "inferred") {
+  if (partialAt && expressionContext.partialAt === undefined) {
     try {
       return parseProofExpression(kernel, text, current, variables, line, scope, { ...expressionContext, rewriteInstance, partialAt: "inferred" });
     } catch (error) {
       if (!(error instanceof SurfaceError)) throw error;
       try {
         return parseProofExpression(kernel, text, current, variables, line, scope, { ...expressionContext, rewriteInstance, partialAt: "positional" });
-      } catch { throw error; }
+      } catch {
+        try {
+          return parseProofExpression(kernel, text, current, variables, line, scope, { ...expressionContext, rewriteInstance, partialAt: "trailing" });
+        } catch { throw error; }
+      }
     }
   }
   const atList = holes || partialAt ? undefined : atMatch[2];
@@ -16891,8 +17142,9 @@ function parseProofExpression(
     }
   }
   for (const [name, value] of rewriteInstance ?? []) implicitSeed.set(name, value);
+  const atOffset = partialAt && expressionContext.partialAt === "trailing" ? parameters.length - atTerms.length : 0;
   if (holes || partialAt) atTerms.forEach((item, index) => {
-    if (item !== "_") implicitSeed.set(parameters[index]!.name, parseTerm(item, kernel, variables, line, scope));
+    if (item !== "_") implicitSeed.set(parameters[index + atOffset]!.name, parseTerm(item, kernel, variables, line, scope));
   });
 
   // Goal-directed inference. Without an `at` list, every parameter is found
@@ -17878,9 +18130,11 @@ function describeUnknownProof(kernel: Kernel, rawName: string, scope: SurfaceSco
   const later = scope.line === undefined ? undefined : [...(scope.laterDeclarations ?? [])]
     .find(([name, line]) => line > scope.line! && (name === symbol || name.endsWith(`.${symbol}`) || symbol.endsWith(`.${name}`)));
   if (later) return `${base}; it is declared later in this module (line ${later[1]}), and a proof uses only the declarations above it`;
+  const hidden = loaded.filter(item => hiddenPrivate(item.name, scope.moduleName));
+  if (hidden.length) return `${base}; ${listed(hidden)} is private to its module`;
   const outside = loaded.filter(item => !visible(item.module));
   if (outside.length) return `${base}; it is declared as ${listed(outside)}, which this module does not import`;
-  if (loaded.length) return `${base}; did you mean ${loaded.slice(0, 3).map(item => item.name).join(" or ")}?`;
+  if (loaded.length && loaded.some(item => !hiddenPrivate(item.name, scope.moduleName))) return `${base}; did you mean ${loaded.slice(0, 3).map(item => item.name).join(" or ")}?`;
   const library = (libraryDeclarationLocator?.(symbol) ?? []).filter(item => declared(item.name, item.module));
   if (library.length) return `${base}; the library declares it as ${listed(library)}, which this module does not import`;
   return `${base}; no local fact of this proof and no declaration in scope has this name`;
@@ -18761,6 +19015,8 @@ interface RingOptions {
   readonly monomials: number;
   /** A proof of a nonzero premise `¬(k = 0)` a field law needs, for a numeral divisor; absent, division stays an atom. */
   readonly nonzero?: (goal: Formula) => Proof | undefined;
+  /** Unfold division by any divisor, not only by a numeral, so that `ring` can cancel `t * t⁻¹` where `t ≠ 0` is proved. */
+  readonly everyDivisor?: boolean;
 }
 const defaultRingOptions: RingOptions = { monomials: 256 };
 
@@ -18834,6 +19090,34 @@ function fieldLawIndex(kernel: Kernel, call2: string): FieldLawIndex {
   const index = { division, cancellation };
   fieldLawIndices.set(kernel, { stamp: kernel.theorems.size, call2, index });
   return index;
+}
+
+/**
+ * The laws that a product of nonzero factors is nonzero, read off their
+ * statements: `… → ¬(x * y = 0)` with the product of two bound variables
+ * on the left, whatever the premises. Found by shape, as the field laws
+ * are; each use is checked by the kernel.
+ */
+const nonzeroLawIndices = new WeakMap<Kernel, { readonly stamp: number; readonly call2: string; readonly laws: readonly FieldLaw[] }>();
+function nonzeroLawIndex(kernel: Kernel, call2: string): readonly FieldLaw[] {
+  const cached = nonzeroLawIndices.get(kernel);
+  if (cached && cached.stamp === kernel.theorems.size && cached.call2 === call2) return cached.laws;
+  const laws: FieldLaw[] = [];
+  for (const [name, statement] of kernel.theorems) {
+    let formula: Formula = statement;
+    const variables: string[] = [];
+    while (formula.tag === "forall") { variables.push(formula.variable); formula = formula.body; }
+    while (formula.tag === "imp" && formula.right.tag !== "bottom") formula = formula.right;
+    if (formula.tag !== "imp" || formula.right.tag !== "bottom" || formula.left.tag !== "eq") continue;
+    const { left, right } = formula.left;
+    if (left.tag !== "app" || left.fn !== call2 || left.args.length !== 3) continue;
+    const [x, y] = [left.args[1]!, left.args[2]!];
+    if (x.tag !== "var" || y.tag !== "var" || x.name === y.name || !variables.includes(x.name) || !variables.includes(y.name)) continue;
+    if (freeTermVariables(right).size > 0) continue;
+    laws.push({ name, variables, variableSet: new Set(variables), left, right });
+  }
+  nonzeroLawIndices.set(kernel, { stamp: kernel.theorems.size, call2, laws });
+  return laws;
 }
 
 /**
@@ -18962,6 +19246,150 @@ function numeralInverseCombination(
     pieces.push(congr(ops.call2, refl(ops.mul), refl(coefficient), laws.get(value)!));
   }
   return pieces.reduce((a, b) => congr(ops.call2, refl(ops.add), a, b));
+}
+
+/**
+ * The combination of cancellation laws `tᵢ * uᵢ = 1`, uᵢ the inverse of a
+ * term tᵢ proved nonzero, under which `left = right` is a ring identity:
+ * the denominators are cleared. Write d = left − right, whose monomials are
+ * m · Π uᵢ^kᵢ with m free of the inverses, eᵢ the largest kᵢ, aᵢ = tᵢ · uᵢ,
+ * and P = Σ m · Π tᵢ^(eᵢ−kᵢ), the numerator d · Π tᵢ^eᵢ once every aᵢ is 1.
+ * With Gᵢ(k) = (Σ_{s<kᵢ} aᵢ^s) · Π_{j>i} aⱼ^kⱼ, so that Π aⱼ^kⱼ − 1 =
+ * Σᵢ Gᵢ(k) · (aᵢ − 1), the cofactors
+ * gᵢ = −d · Gᵢ(e) + Π uⱼ^eⱼ · Σ m · Π tⱼ^(eⱼ−kⱼ) · Gᵢ(k)
+ * make d − Σ gᵢ · (aᵢ − 1) = Π uⱼ^eⱼ · P, which the normalizer reads as 0
+ * exactly when P is 0. Returns the equation Σ gᵢ · aᵢ = Σ gᵢ · 1 for
+ * `closeByRingCombination`, or the numerator's normal form when it is not
+ * zero, or undefined when no inverse of a nonzero term occurs.
+ */
+/**
+ * `ring` across division by terms: a session that unfolds every division
+ * and proves each divisor nonzero (from a fact, by `linarith`, or by the
+ * product and power laws), then the cleared-denominator combination. The
+ * note says which divisor was not proved nonzero, or what the cleared
+ * difference is when it is not zero.
+ */
+function closeByClearingDenominators(
+  kernel: Kernel, current: TacticGoal, line: SourceLine, scope: SurfaceScope, options: RingOptions,
+): { readonly proof?: Proof; readonly note?: string } {
+  const goal = current.goal;
+  if (goal.tag !== "eq") return {};
+  let session: RingSession | undefined;
+  try {
+    session = prepareCommutativeRing(kernel, [goal.left, goal.right], current.assumptions,
+      [...current.locals.values()].map(item => item.proof), scope, line.number,
+      { ...options, monomials: Math.max(options.monomials, 4096), everyDivisor: true,
+        nonzero: numeralNonzeroProver(kernel, current, line, scope) });
+  } catch (error) {
+    if (error instanceof SurfaceError) return {};
+    throw error;
+  }
+  if (!session) return {};
+  try {
+    const sides = session.normalize([goal.left, goal.right]);
+    if (sides && termEquals(sides[0]!.term, sides[1]!.term)) return { proof: calc(sides[0]!.proof, symm(sides[1]!.proof)) };
+    const result = fieldCombination(session, goal.left, goal.right);
+    if (!result) return {};
+    if ("numerator" in result) {
+      const display = goalDisplayOptions(kernel, scope, [...current.locals.values()].map(item => item.formula), [goal]);
+      if (result.unproved.length) {
+        return { note: `; ring could not prove ${result.unproved.map(term => `${formatTerm(term, display)} ≠ 0`).join(", ")
+        }, so it does not clear that division (state it as a fact)` };
+      }
+      return { note: `; with the denominators cleared the difference is ${formatTerm(result.numerator, display)}, not 0` };
+    }
+    const closed = closeByRingCombination(kernel, session, goal.left, goal.right, result.combination, current.assumptions);
+    return closed ? { proof: closed } : {};
+  } catch (error) {
+    if (error instanceof SurfaceError) return {};
+    throw error;
+  }
+}
+
+function termOccurs(term: Term, sought: Term): boolean {
+  return termEquals(term, sought) || (term.tag === "app" && term.args.some(argument => termOccurs(argument, sought)));
+}
+
+function fieldCombination(
+  session: RingSession, left: Term, right: Term,
+): { readonly combination: Proof } | { readonly numerator: Term; readonly unproved: readonly Term[] } | undefined {
+  const ops = session.operations;
+  const inverses = session.numeralInverses;
+  const plus = (a: Term, b: Term): Term => app(ops.call2, ops.add, a, b);
+  const times = (a: Term, b: Term): Term => app(ops.call2, ops.mul, a, b);
+  const minus = (a: Term): Term => app(ops.call1, ops.neg, a);
+  const one = session.ring.one;
+  const sum = (terms: readonly Term[]): Term => terms.length ? terms.reduce((a, b) => plus(a, b)) : session.ring.zero;
+  const product = (terms: readonly Term[]): Term => terms.length ? terms.reduce((a, b) => times(a, b)) : one;
+  const power = (term: Term, exponent: number): Term[] => Array.from({ length: exponent }, () => term);
+  const difference = plus(left, minus(right));
+  let normalized: readonly { readonly items: readonly RingMonomial[] }[] | undefined;
+  try { normalized = session.normalize([difference]); } catch { return undefined; }
+  if (!normalized) return undefined;
+  interface Inverse { readonly atom: Term; readonly divisor: Term; readonly law: Proof; readonly unit: Term; exponent: number }
+  const found: Inverse[] = [];
+  const unproved: Term[] = [];
+  const indexOf = new Map<string, number>();
+  const seen = new Set<string>();
+  const monomials = normalized[0]!.items.map(item => {
+    const counts: number[] = [];
+    const rest: Term[] = [];
+    for (const factor of inverses.body(item)) {
+      const key = termCanonical(factor);
+      if (!seen.has(key)) {
+        seen.add(key);
+        const law = inverses.inverseLaw(factor);
+        if (law?.proof) {
+          indexOf.set(key, found.length);
+          found.push({ atom: factor, divisor: law.divisor, law: law.proof, unit: times(law.divisor, factor), exponent: 0 });
+        } else if (law) {
+          unproved.push(law.divisor);
+        }
+      }
+      const index = indexOf.get(key);
+      if (index === undefined) rest.push(factor);
+      else counts[index] = (counts[index] ?? 0) + 1;
+    }
+    return { term: inverses.monomial(inverses.coefficient(item), rest, item.negative), counts };
+  });
+  if (found.length === 0) return unproved.length ? { numerator: difference, unproved } : undefined;
+  // A divisor that itself holds an inverse is not cleared by this scaling.
+  if (found.some(item => found.some(other => termOccurs(item.divisor, other.atom)))) return undefined;
+  for (const monomial of monomials) {
+    found.forEach((item, index) => { item.exponent = Math.max(item.exponent, monomial.counts[index] ?? 0); });
+  }
+  const exponentOf = (counts: readonly number[], index: number): number => counts[index] ?? 0;
+  const numerator = sum(monomials.map(monomial => product([monomial.term,
+    ...found.flatMap((item, index) => power(item.divisor, item.exponent - exponentOf(monomial.counts, index)))])));
+  let numeratorNormal: readonly { readonly term: Term; readonly items: readonly RingMonomial[] }[] | undefined;
+  try { numeratorNormal = session.normalize([numerator]); } catch { return undefined; }
+  if (!numeratorNormal) return undefined;
+  if (numeratorNormal[0]!.items.length > 0) return { numerator: numeratorNormal[0]!.term, unproved };
+  const telescope = (counts: readonly number[], index: number): Term | undefined => {
+    const exponent = exponentOf(counts, index);
+    if (exponent === 0) return undefined;
+    const unit = found[index]!.unit;
+    const geometric = sum(Array.from({ length: exponent }, (_, step) => product(power(unit, step))));
+    return product([geometric, ...found.slice(index + 1).flatMap((item, later) => power(item.unit, exponentOf(counts, index + 1 + later)))]);
+  };
+  const exponents = found.map(item => item.exponent);
+  const inverseProduct = product(found.flatMap(item => power(item.atom, item.exponent)));
+  const pieces: Proof[] = [];
+  found.forEach((item, index) => {
+    const whole = telescope(exponents, index);
+    const parts = monomials.flatMap(monomial => {
+      const piece = telescope(monomial.counts, index);
+      return piece ? [product([monomial.term,
+        ...found.flatMap((other, at) => power(other.divisor, other.exponent - exponentOf(monomial.counts, at))), piece])] : [];
+    });
+    const terms: Term[] = [];
+    if (whole) terms.push(minus(times(difference, whole)));
+    if (parts.length) terms.push(times(inverseProduct, sum(parts)));
+    if (!terms.length) return;
+    pieces.push(congr(ops.call2, refl(ops.mul), refl(sum(terms)), item.law));
+  });
+  if (!pieces.length) return undefined;
+  return { combination: pieces.reduce((a, b) => congr(ops.call2, refl(ops.add), a, b)) };
 }
 
 /**
@@ -19842,10 +20270,44 @@ function prepareCommutativeRing(kernel: Kernel, terms: readonly Term[],
   // nonzero premise is proved by the caller's prover, never assumed.
   const fieldLaws = fieldLawIndex(kernel, call2);
   const lawVisible = (item: FieldLaw): boolean => visibility === undefined || visibility.declaration(item.name);
-  const relieveLawPremises = (proof: Proof): Proof | undefined => {
+  // A nonzero premise `t ≠ 0`: the caller's prover first; for division by
+  // a term, a literal power is its product and a product is nonzero by a
+  // law of that shape, `a ≠ 0 → b ≠ 0 → a * b ≠ 0`, found by its statement.
+  let nonzeroDepth = 0;
+  const nonzeroOf = (premise: Formula): Proof | undefined => {
+    const given = options.nonzero?.(premise);
+    if (given || !options.everyDivisor || nonzeroDepth > 4) return given;
+    if (premise.tag !== "imp" || premise.left.tag !== "eq" || premise.right.tag !== "bottom") return undefined;
+    const target = premise.left.left;
+    const nothing = premise.left.right;
+    nonzeroDepth += 1;
+    try {
+      const power = expandLiteralPower(kernel, target, assumptions, refinements);
+      if (power) {
+        const inner = nonzeroOf(imp(eq(power.term, nothing), bottom));
+        if (inner) {
+          const vanishes = eq(target, nothing);
+          return impIntro(vanishes, impElim(inner, calc(symm(power.proof), assume(vanishes))));
+        }
+      }
+      for (const item of nonzeroLawIndex(kernel, call2)) {
+        if (!lawVisible(item)) continue;
+        const substitution = new Map<string, Term>();
+        if (!matchImplicitTerm(item.left, target, item.variableSet, substitution) ||
+            item.variables.some(name => !substitution.has(name))) continue;
+        let proof: Proof | undefined;
+        try { proof = relieveLawPremises(at(theorem(item.name), ...item.variables.map(name => substitution.get(name)!)), true); } catch { proof = undefined; }
+        if (proof && formulaEquals(kernel.checkProof(proof, assumptions), premise)) return proof;
+      }
+      return undefined;
+    } finally {
+      nonzeroDepth -= 1;
+    }
+  };
+  const relieveLawPremises = (proof: Proof, negated = false): Proof | undefined => {
     for (;;) {
       const statement = kernel.checkProof(proof, assumptions);
-      if (statement.tag !== "imp") return proof;
+      if (statement.tag !== "imp" || (negated && statement.right.tag === "bottom")) return proof;
       const premise = statement.left;
       let evidence: Proof | undefined;
       const assumed = assumptions.find(item => formulaEquals(item, premise));
@@ -19854,7 +20316,7 @@ function prepareCommutativeRing(kernel: Kernel, terms: readonly Term[],
         evidence = refinements.prove(premise.args.at(-1)!, premise.pred, premise.args.slice(0, -1));
         if (!evidence) { try { evidence = instances.prove(premise.args.at(-1)!, premise.pred, premise.args.slice(0, -1)); } catch { evidence = undefined; } }
       } else if (premise.tag === "imp" && premise.right.tag === "bottom" && premise.left.tag === "eq") {
-        evidence = options.nonzero?.(premise);
+        evidence = nonzeroOf(premise);
       }
       if (!evidence) return undefined;
       proof = impElim(proof, evidence);
@@ -19871,13 +20333,15 @@ function prepareCommutativeRing(kernel: Kernel, terms: readonly Term[],
     return { proof, right: statement.right };
   };
   const inverseAtoms = new Map<number, bigint>();
+  // The divisors of the inverses that division by a term introduced.
+  const inverseDivisors = new Map<number, Term>();
   const divisorPairs = new Map<bigint, { readonly divisor: Term; readonly inverse: Term }>();
   const unfoldDivision = (term: Term): { term: Term; proof: Proof } | undefined => {
     if (term.tag !== "app" || term.fn !== call2 || term.args.length !== 3 || fieldLaws.division.length === 0) return undefined;
     const operation = term.args[0]!;
     if (termEquals(operation, add) || termEquals(operation, mul)) return undefined;
     const divisor = aliasValue(term.args[2]!) ?? numeralValue(term.args[2]!);
-    if (divisor === undefined || divisor === 0n) return undefined;
+    if ((divisor === undefined && !options.everyDivisor) || divisor === 0n) return undefined;
     for (const item of fieldLaws.division) {
       if (!lawVisible(item)) continue;
       const applied = applyFieldLaw(item, term);
@@ -19885,9 +20349,29 @@ function prepareCommutativeRing(kernel: Kernel, terms: readonly Term[],
       const value = applied.right;
       if (value.tag !== "app" || value.fn !== call2 || value.args.length !== 3 || !termEquals(value.args[0]!, mul) ||
           !termEquals(value.args[1]!, term.args[1]!)) continue;
+      if (divisor === undefined) {
+        inverseDivisors.set(termId(value.args[2]!), term.args[2]!);
+        return { term: value, proof: applied.proof };
+      }
       inverseAtoms.set(termId(value.args[2]!), divisor);
       if (!divisorPairs.has(divisor)) divisorPairs.set(divisor, { divisor: term.args[2]!, inverse: value.args[2]! });
       return { term: value, proof: applied.proof };
+    }
+    return undefined;
+  };
+  // The cancellation law `t * t⁻¹ = 1` of a divisor and its inverse, with
+  // its nonzero premise proved, in that order of the product.
+  const cancellationOf = (divisor: Term, inverse: Term): Proof | undefined => {
+    const forward = times(divisor, inverse);
+    const backward = times(inverse, divisor);
+    for (const item of fieldLaws.cancellation) {
+      if (!lawVisible(item)) continue;
+      const direct = applyFieldLaw(item, forward);
+      if (direct && termEquals(direct.right, one)) return direct.proof;
+      const swapped = applyFieldLaw(item, backward);
+      if (swapped && termEquals(swapped.right, one)) {
+        return chain(equation("IsCommRing.mul_comm", [divisor, inverse], forward, backward), swapped.proof);
+      }
     }
     return undefined;
   };
@@ -19897,20 +20381,46 @@ function prepareCommutativeRing(kernel: Kernel, terms: readonly Term[],
     cancellationCache.set(value, undefined);
     const pair = divisorPairs.get(value);
     if (!pair) return undefined;
-    const forward = times(pair.divisor, pair.inverse);
-    const backward = times(pair.inverse, pair.divisor);
-    for (const item of fieldLaws.cancellation) {
-      if (!lawVisible(item)) continue;
-      const direct = applyFieldLaw(item, forward);
-      if (direct && termEquals(direct.right, one)) { cancellationCache.set(value, direct.proof); return direct.proof; }
-      const swapped = applyFieldLaw(item, backward);
-      if (swapped && termEquals(swapped.right, one)) {
-        const proof = chain(equation("IsCommRing.mul_comm", [pair.divisor, pair.inverse], forward, backward), swapped.proof);
-        cancellationCache.set(value, proof);
-        return proof;
+    const proof = cancellationOf(pair.divisor, pair.inverse);
+    cancellationCache.set(value, proof);
+    return proof;
+  };
+  // An atom that is the inverse of a term: one that division introduced,
+  // or one a cancellation law's inverse matches, `realInvValue(t)` written
+  // out. Its cancellation law needs `t ≠ 0`, which the nonzero prover must
+  // establish; nothing is assumed.
+  const inverseLawCache = new Map<number, { readonly divisor: Term; readonly proof?: Proof } | undefined>();
+  const inverseLaw = (atom: Term): { readonly divisor: Term; readonly proof?: Proof } | undefined => {
+    const key = termId(atom);
+    if (inverseLawCache.has(key)) return inverseLawCache.get(key);
+    inverseLawCache.set(key, undefined);
+    const divisors: Term[] = [];
+    const introduced = inverseDivisors.get(key);
+    if (introduced) divisors.push(introduced);
+    else if (atom.tag === "app") {
+      for (const item of fieldLaws.cancellation) {
+        if (!lawVisible(item)) continue;
+        const [x, y] = [item.left.args[1]!, item.left.args[2]!];
+        const [pattern, base] = x.tag === "app" ? [x, y] : [y, x];
+        if (base.tag !== "var" || pattern.tag !== "app" || pattern.fn !== atom.fn) continue;
+        const substitution = new Map<string, Term>();
+        if (!matchImplicitTerm(pattern, atom, item.variableSet, substitution)) continue;
+        const divisor = substitution.get(base.name);
+        if (divisor && !divisors.some(other => termEquals(other, divisor))) divisors.push(divisor);
       }
     }
-    return undefined;
+    for (const divisor of divisors) {
+      const proof = cancellationOf(divisor, atom);
+      if (proof) {
+        const result = { divisor, proof };
+        inverseLawCache.set(key, result);
+        return result;
+      }
+    }
+    // An inverse whose divisor is not proved nonzero: named in the error.
+    const result = divisors.length ? { divisor: divisors[0]! } : undefined;
+    inverseLawCache.set(key, result);
+    return result;
   };
   const normalCache = new Map<number, { items: Mono[]; proof: Proof }>();
   const normalize = (term: Term): { items: Mono[]; proof: Proof } => {
@@ -20015,6 +20525,7 @@ function prepareCommutativeRing(kernel: Kernel, terms: readonly Term[],
       coefficient: (item: RingMonomial): bigint => coefficientOf(item),
       body: (item: RingMonomial): readonly Term[] => bodyOf(item),
       monomial: (coefficient: bigint, body: readonly Term[], negative: boolean): Term => monoTerm(scaled(coefficient, body, negative)),
+      inverseLaw,
     },
     normalize: (inputs: readonly Term[]): readonly { term: Term; proof: Proof; items: readonly RingMonomial[] }[] | undefined => {
       try {
@@ -20812,7 +21323,17 @@ function resolutionCandidates(name: string, scope: SurfaceScope): string[] {
   return [...new Set(candidates)];
 }
 
+/** Every `private` declaration loaded in this process, by name, with its module. */
+const privateDeclarations = new Map<string, string>();
+
+/** Whether a private declaration hides the name from the scope: its module is another. */
+function hiddenPrivate(name: string, moduleName: string | undefined): boolean {
+  const owner = privateDeclarations.get(name);
+  return owner !== undefined && owner !== moduleName;
+}
+
 function visibleDeclaration(name: string, scope: SurfaceScope): boolean {
+  if (hiddenPrivate(name, scope.moduleName)) return false;
   const owner = scope.resolution?.owner(name);
   return !owner || owner === scope.moduleName || Boolean(scope.visibleModules?.has(owner));
 }
@@ -20918,7 +21439,10 @@ function scopeVisibility(kernel: Kernel, scope: SurfaceScope): ScopeVisibility |
     module: visibleModule,
     declaration: name => {
       let visible = declarations.get(name);
-      if (visible === undefined) { visible = visibleModule(declarationOwner(resolution, name)); declarations.set(name, visible); }
+      if (visible === undefined) {
+        visible = !hiddenPrivate(name, moduleName) && visibleModule(declarationOwner(resolution, name));
+        declarations.set(name, visible);
+      }
       return visible;
     },
   };
@@ -21015,8 +21539,11 @@ function notationTypeLabel(item: SurfaceNotationRecord): string {
   return left === right ? short(left) : `${short(left)}, ${short(right)}`;
 }
 
+/** Bumped when a `local register` comes or goes, so the registration tables are rebuilt. */
+let registrationEpoch = 0;
+
 function surfaceVisibilityCache(kernel: Kernel, environment: SurfaceEnvironment): SurfaceVisibilityCache {
-  const stamp = `${environment.modules.size}:${environment.notations.length}:${environment.registrations.length}:${environment.instances.length}`;
+  const stamp = `${environment.modules.size}:${environment.notations.length}:${environment.registrations.length}:${environment.instances.length}:${registrationEpoch}`;
   const cached = surfaceVisibilityCaches.get(kernel);
   if (cached?.environment === environment && cached.stamp === stamp) return cached;
   const fresh: SurfaceVisibilityCache = {
@@ -25021,6 +25548,8 @@ function provePositivity(
   const graph = (name: string): string | undefined => fn(name);
   const [addGraph, mulGraph, divGraph] = [graph("realAdd"), graph("realMul"), graph("realDiv")];
   const [powName, absName, sqrtName, invName, expGraph] = [fn("realPow"), fn("abs"), fn("realSqrt"), fn("realInvValue"), fn("realExp")];
+  const minName = resolveOptional("min", scope, candidate => kernel.functions.get(candidate) === 2 && candidate.endsWith(".Real.MinMax.min"));
+  const maxName = resolveOptional("max", scope, candidate => kernel.functions.get(candidate) === 2 && candidate.endsWith(".Real.MinMax.max"));
   // A law applied to terms, its Real guards proved by typing and its
   // premises given.
   const law = (name: string, terms: readonly Term[], premises: readonly Proof[]): Proof | undefined => {
@@ -25107,6 +25636,20 @@ function provePositivity(
       built = base ? law("pow_nonneg", [term.args[0]!, term.args[1]!], [base]) : undefined;
     } else if (term.tag === "app" && term.fn === absName && !positive) {
       built = law("abs", [term.args[0]!], []);
+    } else if (term.tag === "app" && term.fn === minName && term.args.length === 2) {
+      const [left, right] = term.args as [Term, Term];
+      const lp = sign(left, positive, depth + 1), rp = lp && sign(right, positive, depth + 1);
+      built = lp && rp ? law(positive ? "min_pos" : "min_nonneg", [left, right], [lp, rp]) : undefined;
+    } else if (term.tag === "app" && term.fn === maxName && term.args.length === 2) {
+      const [left, right] = term.args as [Term, Term];
+      const lp = sign(left, positive, depth + 1);
+      built = lp ? law(positive ? "max_pos_left" : "max_nonneg_left", [left, right], [lp]) : undefined;
+      if (!built) {
+        const rp = sign(right, positive, depth + 1);
+        // max(a, b) = max(b, a) is not needed: max(a, b) ≥ b, so linarith
+        // closes it from the right side's sign.
+        built = rp ? byLinarith(positive ? strict(term) : weak(term)) : undefined;
+      }
     } else if (term.tag === "app" && term.fn === sqrtName && !positive) {
       const inner = sign(term.args[0]!, false, depth + 1);
       built = inner ? law("sqrt", [term.args[0]!], [inner]) : undefined;
