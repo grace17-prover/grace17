@@ -453,3 +453,110 @@ function eliminate(input: readonly Constraint[], limit: number): Constraint | un
   }
   return contradiction();
 }
+
+/**
+ * Integer splits the rational relaxation misses: an equality Σ cᵢ·xᵢ = d
+ * over integer atoms whose coefficients share a divisor g > 1 that does not
+ * divide d has no integer solution. With s = Σ (cᵢ/g)·xᵢ and q = ⌊d/g⌋, the
+ * split s ≤ q or q < s (so q + 1 ≤ s) leaves each side linearly
+ * contradictory: g·s = d lies strictly between g·q and g·(q + 1). The
+ * caller builds s from the returned coefficients and atoms.
+ */
+export function integerEqualitySplits(
+  context: Pick<RealLinearArithmeticContext, "symbols" | "numeral" | "isReal">,
+  facts: readonly { readonly formula: Formula }[],
+  /** Reads a comparison; an inequality Σ cᵢ·xᵢ ≤ d whose gcd does not divide d is tightened the same way. */
+  comparison?: (formula: Formula) => { strict: boolean; left: Term; right: Term } | undefined,
+): { readonly coefficients: readonly { readonly atom: Term; readonly coefficient: bigint }[]; readonly bound: bigint }[] {
+  if (!context.symbols.one) return [];
+  const oneKey = termCanonical(app(context.symbols.one));
+  const result: { coefficients: { atom: Term; coefficient: bigint }[]; bound: bigint }[] = [];
+  const equalities: Formula[] = [];
+  const collect = (formula: Formula): void => {
+    if (formula.tag === "and") { collect(formula.left); collect(formula.right); return; }
+    if (formula.tag === "eq" && context.isReal(formula.left) && context.isReal(formula.right)) equalities.push(formula);
+  };
+  facts.forEach(fact => collect(fact.formula));
+  // Each equality as Σ cᵢ·xᵢ - d = 0, over atoms shared by all of them.
+  const atoms = new Map<string, Term>();
+  const forms: LinearForm[] = [];
+  for (const equality of equalities) {
+    if (equality.tag !== "eq") continue;
+    const form = linearForm(context, equality.left, atoms);
+    for (const [key, value] of linearForm(context, equality.right, atoms)) {
+      const next = (form.get(key) ?? 0n) - value;
+      if (next === 0n) form.delete(key); else form.set(key, next);
+    }
+    forms.push(form);
+  }
+  // Exact elimination: an equation with a unit coefficient solves for that
+  // atom, which leaves the others; every derived equation is an integer
+  // combination of the given ones, so the rational core can confirm it.
+  const derived: LinearForm[] = [...forms];
+  // A pivot x = … (from an equation with x's coefficient ±1) removes x from
+  // another form by adding a multiple of its equation.
+  type Pivot = { form: LinearForm; key: string; coefficient: bigint };
+  const pivots: Pivot[] = [];
+  const substitute = (form: LinearForm, pivot: Pivot): LinearForm => {
+    const factor = (form.get(pivot.key) ?? 0n) * pivot.coefficient;
+    if (factor === 0n) return form;
+    const next = new Map(form);
+    for (const [key, c] of pivot.form) {
+      const value = (next.get(key) ?? 0n) - factor * c;
+      if (value === 0n) next.delete(key); else next.set(key, value);
+    }
+    return next;
+  };
+  let pending = forms.map(form => new Map(form));
+  for (let round = 0; round < 32 && pending.length > 0; round += 1) {
+    const pivotIndex = pending.findIndex(form => [...form].some(([key, c]) => key !== oneKey && (c === 1n || c === -1n)));
+    if (pivotIndex < 0) break;
+    const pivot = pending[pivotIndex]!;
+    const [pivotKey, pivotCoefficient] = [...pivot].find(([key, c]) => key !== oneKey && (c === 1n || c === -1n))!;
+    pivots.push({ form: pivot, key: pivotKey, coefficient: pivotCoefficient });
+    pending = pending.filter((_, index) => index !== pivotIndex).map(form => substitute(form, pivots.at(-1)!));
+    derived.push(...pending);
+  }
+  // Inequalities l ≤ r (and l < r, which over ℤ is l - r + 1 ≤ 0).
+  const inequalities: Formula[] = [];
+  const collectComparisons = (formula: Formula): void => {
+    if (formula.tag === "and") { collectComparisons(formula.left); collectComparisons(formula.right); return; }
+    if (comparison?.(formula)) inequalities.push(formula);
+  };
+  facts.forEach(fact => collectComparisons(fact.formula));
+  for (const formula of inequalities) {
+    const parsed = comparison!(formula)!;
+    const form = linearForm(context, parsed.left, atoms);
+    for (const [key, value] of linearForm(context, parsed.right, atoms)) {
+      const next = (form.get(key) ?? 0n) - value;
+      if (next === 0n) form.delete(key); else form.set(key, next);
+    }
+    if (parsed.strict) {
+      const next = (form.get(oneKey) ?? 0n) + 1n;
+      if (next === 0n) form.delete(oneKey); else form.set(oneKey, next);
+    }
+    derived.push(form);
+    // With the equations' pivots substituted, as omega eliminates them.
+    const substituted = pivots.reduce(substitute, form);
+    if (substituted !== form) derived.push(substituted);
+  }
+  const seen = new Set<string>();
+  for (const form of derived) {
+    // Σ cᵢ·xᵢ + c·1 = 0, so Σ cᵢ·xᵢ = d with d = -c.
+    const d = -(form.get(oneKey) ?? 0n);
+    const variables = [...form].filter(([key]) => key !== oneKey);
+    if (!variables.length) continue;
+    const g = variables.reduce((acc, [, c]) => gcd(acc, c < 0n ? -c : c), 0n);
+    if (g <= 1n || d % g === 0n) continue;
+    const quotient = d / g;
+    const floor = d < 0n && d % g !== 0n ? quotient - 1n : quotient;
+    const key = `${variables.map(([atom, c]) => `${c / g}:${atom}`).sort().join(",")}|${floor}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({
+      coefficients: variables.map(([atomKey, c]) => ({ atom: atoms.get(atomKey)!, coefficient: c / g })),
+      bound: floor,
+    });
+  }
+  return result;
+}

@@ -149,3 +149,73 @@ proof
 ` }]);
   assert.equal(result.ok, true, JSON.stringify(result).slice(0, 2000));
 });
+
+test("omega is exact over ℤ: divisibility of equations and tightened inequalities", () => {
+  const result = checkWorkbenchFiles([{ name: "Exact.g17", source: `module Exact
+import Grace.Cumulus.Int
+
+theorem parity_int (a b : Integer)
+  shows ¬(2 * a = 2 * b + 1)
+proof
+  omega
+
+theorem parity_nat (a b : Nat)
+  shows 2 * a ≠ 2 * b + 1
+proof
+  omega
+
+theorem three (x y : Integer)
+  requires h : 3 * x + 6 * y = 7
+  shows False
+proof
+  omega
+
+theorem two_equations (a k m : Integer)
+  requires even : a = 2 * k
+  requires odd : a = 2 * m + 1
+  shows False
+proof
+  omega
+
+theorem mod_three (x y : Nat)
+  requires h : x = 3 * y + 1
+  shows x ≠ 3 * y + 2 ∧ x ≠ 6
+proof
+  omega
+
+theorem bounded (x : Integer)
+  requires low : 0 < 2 * x
+  requires high : 2 * x < 2
+  shows False
+proof
+  omega
+` }]);
+  assert.equal(result.ok, true, JSON.stringify(result).slice(0, 2000));
+});
+
+test("omega relates a remainder to a quotient of a difference, as in the coin problem by cases", () => {
+  const result = checkWorkbenchFiles([{ name: "Coins.g17", source: `module Coins
+import Grace.Cumulus.Int
+import Grace.Cumulus.Nat.Division
+
+theorem coins (n : Nat)
+  requires big : 8 ≤ n
+  shows ∃ a ∈ ℕ, ∃ b ∈ ℕ, n = 3 * a + 5 * b
+proof
+  have cases : n % 3 = 0 ∨ n % 3 = 1 ∨ n % 3 = 2 by omega
+  rcases cases with r | r | r
+  . exact ⟨n / 3, 0, (by omega)⟩
+  . exact ⟨(n - 10) / 3, 2, (by omega)⟩
+  . exact ⟨(n - 5) / 3, 1, (by omega)⟩
+
+theorem pure_nat (n q p r : Nat)
+  requires big : 10 ≤ n
+  requires e1 : n = 3 * q + 1
+  requires e2 : n - 10 = 3 * p + r
+  requires high : r < 3
+  shows n = 3 * p + 10
+proof
+  omega
+` }]);
+  assert.equal(result.ok, true, JSON.stringify(result).slice(0, 2000));
+});

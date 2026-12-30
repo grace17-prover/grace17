@@ -24,7 +24,7 @@ import { InstanceResolutionError, InstanceResolutionLimitError, instancePredicat
 import { closedNumeralEquation, matchFormula, withSuccessorAlignment } from "./tactics.ts";
 import { createSimpSession, prepareRewrites, rewriteFact, rewriteGoal, RewriteMismatch, settle, simplifyEqualityFact, simplifyEqualityGoal, simplifyFormulaFact, simplifyFormulaGoal, boundedComputation, unfoldedSize, withinComputeBudget, DEFAULT_COMPUTE_BUDGET, type BackchainOptions, type GoalRewrite, type PreparedRewrites, type SettleStats } from "./tactics.ts";
 import { excludedMiddle, proveCongruence, proveTautology } from "./decision-procedures.ts";
-import { proveRealLinearArithmetic, unplacedRealAtoms, type RealLinearArithmeticContext } from "./real-linarith.ts";
+import { integerEqualitySplits, proveRealLinearArithmetic, unplacedRealAtoms, type RealLinearArithmeticContext } from "./real-linarith.ts";
 import { proveRationalLinearArithmetic } from "./rational-linarith.ts";
 import { decideFiniteSet, FiniteDecideError, type FiniteNames } from "./finite-decide.ts";
 import type { ProofNarrativeEntry, TacticScopeEntry, TacticStateSnapshot, TacticSuggestion, TacticTrace, TacticTraceStep } from "./tactic-trace.ts";
@@ -11617,6 +11617,7 @@ function elaborateTacticTheorem(
         ...orderTypingFacts(kernel, current.locals, current.assumptions, visibility, scope),
       ];
       const refinements = prepareRefinementProver(kernel, current.assumptions, refinementFacts, visibility);
+      const outerRefinements = refinements;
       // The atoms a failed real call could not place in ℝ, which its error names.
       let unplacedReal: (() => Term[]) | undefined;
       // Real linear arithmetic: Fourier-Motzkin elimination over the local
@@ -11789,6 +11790,7 @@ function elaborateTacticTheorem(
       // omega runs the same core on each case of its splits.
       const integerCore = (): { prove: (goal: Formula, facts: readonly LocalProof[]) => Proof | undefined;
         extraAssumptions: Formula[]; split: (left: Term, right: Term, different: Proof) => Proof | undefined;
+        splits: (facts: readonly LocalProof[]) => LocalProof[]; refinements: typeof refinements;
         isInteger: (term: Term) => boolean } | undefined => {
         const integerPredicate = resolveOptional("Integer", scope, candidate => kernel.predicates.has(candidate));
         const leName = resolveOptional("integerLe", scope, candidate => kernel.predicates.get(candidate) === 2);
@@ -11800,6 +11802,14 @@ function elaborateTacticTheorem(
             resolveOptional(name, scope, candidate => kernel.functions.has(candidate));
           const extraAssumptions: Formula[] = [];
           const activeAssumptions = (): Formula[] => [...current.assumptions, ...extraAssumptions];
+          // Typing that also sees what a search assumed, such as Nat(q) for
+          // an opened witness.
+          const refinements = {
+            prove: (term: Term, predicate: string): Proof | undefined => outerRefinements.prove(term, predicate) ??
+              (extraAssumptions.some(item => item.tag === "pred")
+                ? prepareRefinementProver(kernel, activeAssumptions(), refinementFacts, visibility).prove(term, predicate)
+                : undefined),
+          } as typeof outerRefinements;
           const dischargeInteger = (proof: Proof): Proof | undefined => {
             let result = proof;
             while (true) {
@@ -11828,13 +11838,21 @@ function elaborateTacticTheorem(
             } catch { return undefined; }
           };
           const localProofs = [...current.locals.values()].map(item => item.proof);
-          const ringEquality = (left: Term, right: Term): Proof | undefined => {
+          const ringEqualityUnder = (left: Term, right: Term, typing: readonly Proof[]): Proof | undefined => {
             try {
-              const ring = prepareCommutativeRing(kernel, [left, right], current.assumptions, localProofs, scope, line.number);
+              const ring = prepareCommutativeRing(kernel, [left, right], [...current.assumptions, ...typing.map(item => (item as { formula: Formula }).formula)], [...localProofs, ...typing], scope, line.number);
               const normalized = ring?.normalize([left, right]);
               if (!normalized || !termEquals(normalized[0]!.term, normalized[1]!.term)) return undefined;
-              return calc(normalized[0]!.proof, symm(normalized[1]!.proof));
+              const proof = calc(normalized[0]!.proof, symm(normalized[1]!.proof));
+              kernel.checkProof(proof, activeAssumptions());
+              return proof;
             } catch { return undefined; }
+          };
+          // Under the tactic's assumptions first; then also under what the
+          // search assumed, which types an opened witness.
+          const ringEquality = (left: Term, right: Term): Proof | undefined => {
+            const typing = extraAssumptions.filter(item => item.tag === "pred" && item.args.length === 1).map(assume);
+            return ringEqualityUnder(left, right, []) ?? (typing.length ? ringEqualityUnder(left, right, typing) : undefined);
           };
           const addName = symbol("integerAdd");
           const zeroName = symbol("integerZero");
@@ -11912,7 +11930,56 @@ function elaborateTacticTheorem(
           };
           const split = (left: Term, right: Term, different: Proof): Proof | undefined =>
             rule("integerLinarith.less_or_greater", [left, right], [different]);
-          return { prove, extraAssumptions, split, isInteger: term => refinements.prove(term, integerPredicate) !== undefined };
+          // Integer case splits the rational relaxation misses: for an
+          // equality whose coefficients share a divisor that does not divide
+          // its constant, s ≤ q ∨ q < s on the scaled-down combination s.
+          const negValue = symbol("integerNegValue");
+          const mulValue = symbol("integerMulValue");
+          const integerTerm = (value: bigint): Term | undefined => {
+            const magnitude = typedNumeral(kernel, scope, line.number, nat(value < 0n ? -value : value), integerPredicate);
+            if (!magnitude) return undefined;
+            return value < 0n ? (negValue ? app(negValue, magnitude) : undefined) : magnitude;
+          };
+          const splits = (facts: readonly LocalProof[]): LocalProof[] => {
+            if (!addValue || !mulValue) return [];
+            const found = integerEqualitySplits({
+              symbols: { add: addValue, sub: symbol("integerSubValue"), neg: negValue, zero: zeroName, one: oneName, mul: mulValue },
+              numeral: integerNumeral,
+              isReal: term => refinements.prove(term, integerPredicate) !== undefined,
+            }, facts, comparison.parse);
+            return found.flatMap(({ coefficients, bound }) => {
+              // s = Σ cᵢ·xᵢ, a negative coefficient written as a subtraction,
+              // so the linear reading sees each term as a numeral multiple.
+              const subValue = symbol("integerSubValue");
+              const parts = coefficients.map(({ atom, coefficient }) => {
+                const magnitude = coefficient < 0n ? -coefficient : coefficient;
+                const factor = magnitude === 1n ? atom : (() => {
+                  const numeral = integerTerm(magnitude);
+                  return numeral ? app(mulValue, numeral, atom) : undefined;
+                })();
+                return factor ? { term: factor, negative: coefficient < 0n } : undefined;
+              });
+              const limit = integerTerm(bound);
+              if (!limit || parts.some(part => !part) || (!subValue && parts.some(part => part!.negative))) return [];
+              const ordered = [...(parts as { term: Term; negative: boolean }[])].sort((x, y) => Number(x.negative) - Number(y.negative));
+              const first = ordered[0]!;
+              const combination = ordered.slice(1).reduce((sum, part) => app(part.negative ? subValue! : addValue, sum, part.term),
+                first.negative ? (negValue ? app(negValue, first.term) : first.term) : first.term);
+              const le = pred(leName, combination, limit);
+              const greater = pred(lessName, limit, combination);
+              extraAssumptions.push(not(le));
+              let flipped: Proof | undefined;
+              try { flipped = rule("integerLinarith.less_of_not_le", [combination, limit], [assume(not(le))]); }
+              finally { extraAssumptions.pop(); }
+              if (!flipped) return [];
+              const proof = orElim(excludedMiddle(le), orIntroLeft(assume(le), greater), orIntroRight(le, flipped));
+              try {
+                const formula = kernel.checkProof(proof, activeAssumptions());
+                return formula.tag === "or" ? [{ formula, proof }] : [];
+              } catch { return []; }
+            });
+          };
+          return { prove, extraAssumptions, split, splits, refinements, isInteger: term => refinements.prove(term, integerPredicate) !== undefined };
       };
       if (command === "linarith") {
         const core = integerCore();
@@ -11929,7 +11996,7 @@ function elaborateTacticTheorem(
         const core = integerCore();
         if (!core) throw new SurfaceError(line.number, "omega needs the integers and their order laws: import Grace.Cumulus.Int");
         let budget = 512;
-        const natural = naturalTransport(kernel, scope, refinements, () => [...current.assumptions, ...core.extraAssumptions]);
+        const natural = naturalTransport(kernel, scope, core.refinements, () => [...current.assumptions, ...core.extraAssumptions]);
         // A fact assumed during the search moves to ℤ as the root facts did.
         const lifted = (fact: LocalProof): LocalProof[] =>
           natural?.lift(bottom, [fact])?.facts ?? [fact];
@@ -11972,8 +12039,9 @@ function elaborateTacticTheorem(
             const rest = facts.filter((_, other) => other !== index);
             const formula = fact.formula;
             if (formula.tag === "and") {
-              const leftHalf = lifted({ formula: formula.left, proof: andElimLeft(fact.proof) });
-              return search(goal, [...rest, ...leftHalf, ...lifted({ formula: formula.right, proof: andElimRight(fact.proof) })]);
+              // Both halves move together, so a Nat(q) half makes q natural for the other.
+              const halves = [{ formula: formula.left, proof: andElimLeft(fact.proof) }, { formula: formula.right, proof: andElimRight(fact.proof) }];
+              return search(goal, [...rest, ...(natural?.lift(bottom, halves)?.facts ?? halves)]);
             }
             if (formula.tag === "exists") {
               // An existential, the quotient of a remainder, opens under a
@@ -11983,11 +12051,22 @@ function elaborateTacticTheorem(
               // A name used by no other opening: a fact's proof may open an
               // existential of its own, and the kernel refuses a witness
               // that is free in an assumption around it.
-              for (const item of facts) proofWitnesses(item.proof).forEach(name => taken.add(name));
+              for (const item of [...facts, ...current.locals.values()]) proofWitnesses(item.proof).forEach(name => taken.add(name));
               let witness = `${formula.variable}_omega`;
               while (taken.has(witness)) witness += "'";
               const instance = substituteFormula(formula.body, formula.variable, v(witness));
-              const inner = assuming(instance, () => search(goal, [...rest, { formula: instance, proof: assume(instance) }]));
+              if (instance.tag === "and") {
+                // ∃ q, A ∧ B opens as A and B, each its own assumption, so
+                // a typing fact A such as Nat(q) serves the other.
+                const [a, b] = [instance.left, instance.right];
+                const halves = [{ formula: a, proof: assume(a) }, { formula: b, proof: assume(b) }];
+                const inner = assuming(a, () => assuming(b, () =>
+                  search(goal, [...rest, ...(natural?.lift(bottom, halves)?.facts ?? halves)])));
+                if (!inner) return undefined;
+                const opened = impElim(impElim(impIntro(a, impIntro(b, inner)), andElimLeft(assume(instance))), andElimRight(assume(instance)));
+                return existsElim(fact.proof, witness, opened);
+              }
+              const inner = assuming(instance, () => search(goal, [...rest, ...lifted({ formula: instance, proof: assume(instance) })]));
               return inner ? existsElim(fact.proof, witness, inner) : undefined;
             }
             if (formula.tag === "or") {
@@ -12033,7 +12112,24 @@ function elaborateTacticTheorem(
             const lifted = core.prove(moved.goal, [...facts, ...moved.facts]);
             return lifted ? moved.back(lifted) : undefined;
           })() : core.prove(goal, facts);
-          if (!leaf) return undefined;
+          if (!leaf) {
+            // A comparison or equation goal by contradiction, so the splits
+            // below see its negation.
+            if (goal.tag === "pred" || goal.tag === "eq") {
+              const negated = not(goal);
+              const inner = assuming(negated, () => search(bottom, [...facts, ...lifted({ formula: negated, proof: assume(negated) })]));
+              return inner ? dne(goal, impIntro(negated, inner)) : undefined;
+            }
+            // An integer split the relaxation needs: tightening an equation or
+            // inequality whose coefficients share a divisor, once on each path.
+            for (const split of core.splits([...facts, ...(moved?.facts ?? [])])) {
+              const sides = split.formula.tag === "or" ? [split.formula, split.formula.left, split.formula.right] : [split.formula];
+              const present = new Set(facts.map(item => formulaCanonical(item.formula)));
+              if (sides.some(side => present.has(formulaCanonical(side)))) continue;
+              return search(goal, [...facts, split]);
+            }
+            return undefined;
+          }
           // The core may refute the facts outright; ⊥ then gives the goal.
           const proved = kernel.checkProof(leaf, [...current.assumptions, ...core.extraAssumptions]);
           if (formulaEquals(proved, goal)) return leaf;
@@ -15607,15 +15703,43 @@ function naturalTransport(
   // Naturals the search assumed, such as an opened quotient, with their facts.
   const known = new Map<string, Proof>();
   const nat0 = (): Term => nat(0);
+  // Sums, products, and successors of naturals are natural; this sees an
+  // assumed natural, such as an opened quotient, inside a sum.
   const isNatural = (term: Term): boolean =>
-    naturalValue(term) !== undefined || known.has(termCanonical(term)) || refinements.prove(term, natPredicate) !== undefined;
+    naturalValue(term) !== undefined || known.has(termCanonical(term)) ||
+    (term.tag === "app" && term.args.length === 2 && (term.fn === natAdd || term.fn === natMul) && term.args.every(isNatural)) ||
+    refinements.prove(term, natPredicate) !== undefined;
+  // Nat(t) for an assumed natural, or a sum or product of naturals by the
+  // closure laws, before the refinement rules.
+  const closure = { add: law("add.closed"), mul: law("mul.closed") };
+  const naturalEvidence = (term: Term): Proof | undefined => {
+    const assumed = known.get(termCanonical(term));
+    if (assumed) return assumed;
+    const refined = refinements.prove(term, natPredicate);
+    if (refined) return refined;
+    const closed = term.tag === "app" && term.args.length === 2
+      ? term.fn === natAdd ? closure.add : term.fn === natMul ? closure.mul : undefined : undefined;
+    if (!closed || term.tag !== "app") return undefined;
+    try {
+      let result: Proof = at(theorem(closed), term.args[1]!, term.args[0]!);
+      for (let step = 0; step < 4; step += 1) {
+        const formula = kernel.checkProof(result, [...assumptions()]);
+        if (formula.tag !== "imp") return formulaEquals(formula, pred(natPredicate, term)) ? result : undefined;
+        if (formula.left.tag !== "pred" || formula.left.pred !== natPredicate) return undefined;
+        const premise = naturalEvidence(formula.left.args[0]!);
+        if (!premise) return undefined;
+        result = impElim(result, premise);
+      }
+    } catch { /* not closed */ }
+    return undefined;
+  };
   const discharge = (proof: Proof): Proof | undefined => {
     let result = proof;
     for (let step = 0; step < 8; step += 1) {
       const formula = kernel.checkProof(result, [...assumptions()]);
       if (formula.tag !== "imp" || formula.left.tag !== "pred" || formula.left.args.length !== 1) return result;
-      const evidence = (formula.left.pred === natPredicate ? known.get(termCanonical(formula.left.args[0]!)) : undefined) ??
-        refinements.prove(formula.left.args[0]!, formula.left.pred);
+      const evidence = formula.left.pred === natPredicate ? naturalEvidence(formula.left.args[0]!)
+        : refinements.prove(formula.left.args[0]!, formula.left.pred);
       if (!evidence) return undefined;
       result = impElim(result, evidence);
     }
