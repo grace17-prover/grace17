@@ -7797,7 +7797,44 @@ function inductionCaseSuggestions(kernel: Kernel, datatype: DatatypeRecord, scop
 }
 
 /** Newlines are preferred, but semicolons permit compact sequential scripts. */
-function splitTacticLine(line: SourceLine): readonly SourceLine[] {
+// intros x ⟨hx, kx⟩ takes the second hypothesis apart as it introduces it,
+// as Lean's rintro does: a fresh name, then obtain on it.
+let introPatternNames = 0;
+function expandIntroPatterns(text: string): string {
+  const match = /^(\s*(?:\.\s*)?)(intros?)\s+(.*⟨.*)$/u.exec(text);
+  if (!match) return text;
+  // The intro itself ends at the first `;` outside brackets.
+  let cut = match[3]!.length;
+  for (let index = 0, level = 0; index < match[3]!.length; index += 1) {
+    const character = match[3]![index]!;
+    if ("⟨([{".includes(character)) level += 1;
+    if ("⟩)]}".includes(character)) level -= 1;
+    if (character === ";" && level === 0) { cut = index; break; }
+  }
+  const rest = match[3]!.slice(cut);
+  const tokens: string[] = [];
+  let depth = 0, current = "";
+  for (const character of match[3]!.slice(0, cut)) {
+    if (character === "⟨" || character === "(") depth += 1;
+    if (character === "⟩" || character === ")") depth -= 1;
+    if (/\s/u.test(character) && depth === 0) { if (current) tokens.push(current); current = ""; continue; }
+    current += character;
+  }
+  if (current) tokens.push(current);
+  if (depth !== 0 || !tokens.some(token => token.startsWith("⟨"))) return text;
+  const opened: string[] = [];
+  const names = tokens.map(token => {
+    if (!token.startsWith("⟨")) return token;
+    introPatternNames += 1;
+    const name = `intro_pattern${introPatternNames}`;
+    opened.push(`rcases ${name} with ${token}`);
+    return name;
+  });
+  return `${match[1]}${names.length > 1 ? "intros" : match[2]} ${names.join(" ")}; ${opened.join("; ")}${rest}`;
+}
+
+function splitTacticLine(original: SourceLine): readonly SourceLine[] {
+  const line = { ...original, text: expandIntroPatterns(original.text) };
   const pieces: { text: string; start: number; end: number; indent: number; bullet: boolean }[] = [];
   let start = 0;
   let depth = 0;
