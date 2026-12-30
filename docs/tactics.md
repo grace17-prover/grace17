@@ -1385,6 +1385,10 @@ linear facts in Γ    linear certificate for P
 the certificate is built from the carrier's order lemmas
 ```
 
+An absolute value `|t|` is read through its bounds `t ≤ |t|`, `-t ≤ |t|`, and `0 ≤ |t|`, and when they do not suffice by cases on the sign of `t`, `|t| = t` or `|t| = -t`, for up to four such atoms; each step is an instance of the laws of `Real.AbsoluteValue`, so `|x + y| ≤ |x| + |y|` and `|x| - |y| ≤ |x - y|` are `linarith` alone. Products and powers with a literal exponent are expanded into monomials when the facts are compared, so `y * x ≤ z` follows from `x * y ≤ z`, and `4 * x * y ≤ (x + y) ^ 2` from `0 ≤ (x - y) * (x - y)`; the certificate's final identity is checked by `ring`.
+
+`linarith [p, thm at t]` adds the listed proofs to the context for this call, as in Lean. `nlinarith` is `linarith` with the products of its hypotheses: every comparison `a ≤ b` or `a < b`, the negated goal among them, gives `0 ≤ b - a`, and every pair of them a product `0 ≤ (b - a) * (d - c)`, so `a * c ≤ b * d` follows from `0 ≤ a ≤ b` and `0 ≤ c ≤ d`, and `nlinarith [realMulValue.square_nonnegative at x - y]` proves the two-variable AM–GM inequality.
+
 ### `positivity`
 
 **Prove 0 < e, 0 ≤ e, or e ≠ 0 for a real e from the shape of e.** A sum is positive when one side is and the other is nonnegative, a product or quotient of positives is positive, a square, an absolute value, an even power, and a square root of a nonnegative are nonnegative, exp is positive, and a variable or a numeral takes its sign from a fact in context or from linarith. It needs Grace.Cumulus.Real.Positivity.

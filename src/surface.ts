@@ -7011,6 +7011,7 @@ function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], scope: S
     !line.text.startsWith("cases ") && !line.text.startsWith("rcases ") && !line.text.startsWith("clear ") &&
     !line.text.startsWith("rename ") && !line.text.startsWith("revert ") && !line.text.startsWith("symm at ") && !line.text.startsWith("set ") && !line.text.startsWith("change ") &&
     !/^(?:cc|congruence)\s*\[/u.test(line.text) &&
+    !/^(?:n?linarith|positivity)\s*\[/u.test(line.text) && line.text !== "nlinarith" &&
     !["left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "reflexivity", "rfl", "symm", "compute", "decide", "ring", "arith", "linarith", "omega", "positivity", "split_ifs", "tauto", "cc", "congruence", "sorry"].includes(line.text) &&
     !isUserTacticInvocation(kernel, line.text, scope));
   if (stray) {
@@ -7940,7 +7941,7 @@ const BLOCKLESS_STEP = /^(?:exact|apply|witness|use|refine|specialize|obtain|rew
 /** A line that begins a step of its own, never a continuation. */
 const STEP_KEYWORD_START = new RegExp("^(?:" + [
   "exact", "apply", "witness", "use", "refine", "show", "specialize", "obtain", "rewrite", "rw", "rwa", "unfold", "intro",
-  "intros", "symm", "settle", "have", "calc", "simp", "simpa", "ring", "ring_nf", "linarith", "omega", "arith", "tauto", "cc",
+  "intros", "symm", "settle", "have", "calc", "simp", "simpa", "ring", "ring_nf", "linarith", "nlinarith", "omega", "arith", "tauto", "cc",
   "congruence", "left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "by_cases",
   "reflexivity", "rfl", "compute", "decide", "sorry", "cases", "rcases", "clear", "rename", "revert", "set", "induction", "ext",
   "linear_combination", "change", "try", "all_goals", "positivity", "typecheck", "synthesize", "exact\\?", "apply\\?", "rw\\?",
@@ -8738,6 +8739,21 @@ function elaborateTacticTheorem(
     const steps = simpSettings.steps;
     if (simpConfig) command = simpConfig[1]! + simpConfig[3]!;
     const current = focused(line);
+    // linarith [h, thm at x] and the like: the listed proofs join the
+    // context for this call, as in Lean.
+    const arithmeticFacts = /^(n?linarith|positivity)\s*\[(.*)\]$/u.exec(command);
+    if (arithmeticFacts) {
+      for (const [index, item] of splitTopLevel(arithmeticFacts[2]!, ",").map(part => part.trim()).filter(Boolean).entries()) {
+        const proof = parseProofExpression(kernel, item, current, variables, line.number, scope);
+        let name = `__listed${index}`;
+        while (current.locals.has(name)) name += "'";
+        current.locals.set(name, { proof, formula: kernel.checkProof(proof, current.assumptions) });
+      }
+      command = arithmeticFacts[1]!;
+    }
+    // nlinarith is linarith with the products of its hypotheses.
+    const nonlinear = command === "nlinarith";
+    if (nonlinear) command = "linarith";
     // simp [rules, *] uses every local fact that rewrites: each local
     // equation, equivalence, or universally quantified one, as Lean's
     // simp [*] does.
@@ -11831,7 +11847,8 @@ function elaborateTacticTheorem(
               call2: symbol("call2") ?? [...kernel.functions.keys()].find(candidate => candidate.endsWith(".Algebra.call2")),
               addGraph: realAddName ? app(realAddName) : undefined,
               negGraph: realNegName ? app(realNegName) : undefined,
-              mul: symbol("realMulValue"), mulGraph: realMulName ? app(realMulName) : undefined },
+              mul: symbol("realMulValue"), mulGraph: realMulName ? app(realMulName) : undefined,
+              pow: resolveOptional("realPow", scope, candidate => kernel.functions.get(candidate) === 2) },
             // A numeral k of ℝ is k ones: the real numeral function declared by
             // a numeral template, or the ring embedding ringNat itself.
             numeral: term => {
@@ -11860,7 +11877,106 @@ function elaborateTacticTheorem(
             check: proof => kernel.checkProof(proof, activeAssumptions()),
             extraAssumptions,
           };
-          const realProof = proveRealLinearArithmetic(realContext);
+          // |t| is read through its bounds t ≤ |t|, -t ≤ |t|, 0 ≤ |t|, and,
+          // when they do not suffice, by cases on the sign of t, |t| = t or
+          // |t| = -t: each step a checked instance of the absolute value's laws.
+          const absName = resolveOptional("abs", scope, candidate => kernel.functions.get(candidate) === 1 &&
+            candidate.endsWith(".AbsoluteValue.abs"));
+          const zeroTerm = symbol("realZero") ? app(symbol("realZero")!) : undefined;
+          const absoluteCases = (): Proof | undefined => {
+            if (!absName || !zeroTerm) return undefined;
+            const atoms: Term[] = [];
+            const visit = (term: Term): void => {
+              if (term.tag !== "app") return;
+              term.args.forEach(visit);
+              if (term.fn === absName && term.args.length === 1 && !atoms.some(item => termEquals(item, term.args[0]!))) atoms.push(term.args[0]!);
+            };
+            const visitFormula = (formula: Formula): void => {
+              if (formula.tag === "eq") { visit(formula.left); visit(formula.right); }
+              else if (formula.tag === "pred") formula.args.forEach(visit);
+              else if (formula.tag === "imp" || formula.tag === "and" || formula.tag === "or" || formula.tag === "iff") { visitFormula(formula.left); visitFormula(formula.right); }
+            };
+            visitFormula(current.goal);
+            realContext.facts.forEach(fact => visitFormula(fact.formula));
+            if (!atoms.length || atoms.length > 4) return undefined;
+            const bounds = atoms.flatMap(atom => ["abs.upper", "abs.upper_neg", "abs.nonnegative"].flatMap(name => {
+              const proof = rule(name, [atom], []);
+              if (!proof) return [];
+              try { return [{ formula: kernel.checkProof(proof, activeAssumptions()), proof }]; } catch { return []; }
+            }));
+            const le = (a: Term, b: Term): Formula => pred("relates", app(leName), a, b);
+            const attempt = (facts: readonly { formula: Formula; proof: Proof }[], remaining: readonly Term[]): Proof | undefined => {
+              const direct = proveRealLinearArithmetic({ ...realContext, facts });
+              if (direct || !remaining.length) return direct;
+              const [atom, ...rest] = remaining as [Term, ...Term[]];
+              const nonpositive = le(atom, zeroTerm);
+              const branch = (assumption: Formula, equation: () => Proof | undefined): Proof | undefined => {
+                extraAssumptions.push(assumption);
+                try {
+                  const law = equation();
+                  if (!law) return undefined;
+                  return attempt([...facts, { formula: kernel.checkProof(law, activeAssumptions()), proof: law }], rest);
+                } catch { return undefined; } finally { extraAssumptions.splice(extraAssumptions.lastIndexOf(assumption), 1); }
+              };
+              const negative = branch(nonpositive, () => rule("abs.of_nonpositive", [atom], [assume(nonpositive)]));
+              if (!negative) return undefined;
+              const positive = branch(not(nonpositive), () => {
+                const strict = rule("realLess.of_not_le", [atom, zeroTerm], [assume(not(nonpositive))]);
+                if (!strict) return undefined;
+                const weak = proveRealLinearArithmetic({ ...realContext, goal: le(zeroTerm, atom),
+                  facts: [{ formula: kernel.checkProof(strict, activeAssumptions()), proof: strict }] });
+                return weak ? rule("abs.of_nonnegative", [atom], [weak]) : undefined;
+              });
+              return positive ? orElim(excludedMiddle(nonpositive), negative, positive) : undefined;
+            };
+            try {
+              const proof = attempt([...realContext.facts, ...bounds], atoms);
+              return proof && formulaEquals(kernel.checkProof(proof, current.assumptions), current.goal) ? proof : undefined;
+            } catch { return undefined; }
+          };
+          // nlinarith: the products of the hypotheses, as Lean's: each
+          // comparison a ≤ b or a < b, the negated goal among them, gives
+          // 0 ≤ b - a, and every pair gives 0 ≤ (b - a) * (d - c).
+          const withProducts = (): Proof | undefined => {
+            const subName = symbol("realSubValue");
+            if (!nonlinear || !subName || !zeroTerm) return undefined;
+            const le = (a: Term, b: Term): Formula => pred("relates", app(leName), a, b);
+            const parse = (formula: Formula): { left: Term; right: Term } | undefined =>
+              formula.tag === "pred" && formula.pred === "relates" && formula.args.length === 3 &&
+              (termEquals(formula.args[0]!, app(leName)) || termEquals(formula.args[0]!, app(lessName)))
+                ? { left: formula.args[1]!, right: formula.args[2]! } : undefined;
+            const goal = current.goal;
+            const target = parse(goal);
+            let negated: { formula: Formula; proof: Proof } | undefined;
+            if (target) {
+              const strict = goal.tag === "pred" && termEquals(goal.args[0]!, app(lessName));
+              extraAssumptions.push(not(goal));
+              const flipped = strict ? rule("realLe.of_not_less", [target.right, target.left], [assume(not(goal))])
+                : rule("realLess.of_not_le", [target.left, target.right], [assume(not(goal))]);
+              if (!flipped) { extraAssumptions.pop(); return undefined; }
+              negated = { formula: kernel.checkProof(flipped, activeAssumptions()), proof: flipped };
+            } else if (goal.tag !== "bottom") return undefined;
+            try {
+              const comparisons = [...realContext.facts, ...(negated ? [negated] : [])].flatMap(fact => {
+                const parsed = parse(fact.formula);
+                if (!parsed) return [];
+                const difference = app(subName, parsed.right, parsed.left);
+                const nonnegative = proveRealLinearArithmetic({ ...realContext, goal: le(zeroTerm, difference), facts: [fact] });
+                return nonnegative ? [{ difference, proof: nonnegative }] : [];
+              }).slice(0, 8);
+              const products = comparisons.flatMap((first, index) => comparisons.slice(index).flatMap(second => {
+                const proof = rule("realMulValue.nonnegative", [first.difference, second.difference], [first.proof, second.proof]);
+                if (!proof) return [];
+                try { return [{ formula: kernel.checkProof(proof, activeAssumptions()), proof }]; } catch { return []; }
+              }));
+              const facts = [...realContext.facts, ...(negated ? [negated] : []), ...products];
+              const absurd = proveRealLinearArithmetic({ ...realContext, goal: bottom, facts });
+              if (!absurd) return undefined;
+              const proof = negated ? dne(goal, impIntro(not(goal), absurd)) : absurd;
+              return formulaEquals(kernel.checkProof(proof, current.assumptions), goal) ? proof : undefined;
+            } catch { return undefined; } finally { if (negated) extraAssumptions.pop(); }
+          };
+          const realProof = proveRealLinearArithmetic(realContext) ?? absoluteCases() ?? withProducts();
           if (realProof) { close(line, realProof); continue; }
           unplacedReal = () => unplacedRealAtoms(realContext, realComparisonSides(current.goal,
             [...current.locals.values()].map(item => item.formula), { less: app(lessName), le: app(leName) }));

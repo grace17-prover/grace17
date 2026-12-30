@@ -4,7 +4,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
-import { app, formulaEquals, not, pred, termCanonical, termEquals, v, freeTermVariables, type Formula, type Term } from "./ast.ts";
+import { app, formulaEquals, naturalValue, not, pred, termCanonical, termEquals, v, freeTermVariables, type Formula, type Term } from "./ast.ts";
 import { andElimLeft, andElimRight, assume, dne, eqElim, impIntro, refl, type Proof } from "./proof.ts";
 
 /**
@@ -26,6 +26,8 @@ export interface RealLinearArithmeticContext {
     /** The negation graph term, when prefix minus is a graph application. */
     readonly negGraph?: Term;
     readonly mul?: string; readonly mulGraph?: Term;
+    /** A power with a natural exponent, pow(base, k), expanded for a literal k. */
+    readonly pow?: string;
   };
   /** The relation graphs for strict and non-strict comparison, as terms. */
   readonly graphs?: { readonly less: Term; readonly le: Term };
@@ -308,52 +310,95 @@ export function proveRealLinearArithmetic(context: RealLinearArithmeticContext):
  * every other term is an atom, recorded in `atoms` by its canonical key.
  */
 function linearForm(context: Pick<RealLinearArithmeticContext, "symbols" | "numeral">, term: Term, atoms: Map<string, Term>): LinearForm {
-  const result: LinearForm = new Map();
-  const accumulate = (current: Term, sign: bigint): void => {
-    const value = context.numeral?.(current);
-    if (value !== undefined && context.symbols.one) {
-      if (value !== 0n) accumulate(app(context.symbols.one), sign * value);
-      return;
+  // A polynomial over the atoms, each monomial keyed by its sorted atom
+  // keys ("" for the constant): products and powers with a literal exponent
+  // are expanded, so x * y and y * x, or (x + y) ^ 2 and its expansion, meet.
+  // The search only finds multipliers; the certificate's ring identity checks.
+  type Polynomial = Map<string, bigint>;
+  const SEPARATOR = "\u0002";
+  const LIMIT = 64;
+  const { symbols } = context;
+  const addInto = (target: Polynomial, key: string, value: bigint): void => {
+    const next = (target.get(key) ?? 0n) + value;
+    if (next === 0n) target.delete(key); else target.set(key, next);
+  };
+  const scale = (p: Polynomial, factor: bigint): Polynomial => {
+    const result: Polynomial = new Map();
+    if (factor !== 0n) for (const [key, value] of p) result.set(key, value * factor);
+    return result;
+  };
+  const sum = (a: Polynomial, b: Polynomial, sign = 1n): Polynomial => {
+    const result: Polynomial = new Map(a);
+    for (const [key, value] of b) addInto(result, key, sign * value);
+    return result;
+  };
+  const product = (a: Polynomial, b: Polynomial): Polynomial | undefined => {
+    if (a.size * b.size > LIMIT * 4) return undefined;
+    const result: Polynomial = new Map();
+    for (const [left, x] of a) for (const [right, y] of b) {
+      const parts = [...(left ? left.split(SEPARATOR) : []), ...(right ? right.split(SEPARATOR) : [])].sort();
+      addInto(result, parts.join(SEPARATOR), x * y);
     }
-    if (current.tag === "app") {
-      const { symbols } = context;
-      if (current.args.length === 0 && symbols.zero && current.fn === symbols.zero) return;
-      if (current.args.length === 2 && symbols.add && current.fn === symbols.add) {
-        accumulate(current.args[0]!, sign); accumulate(current.args[1]!, sign); return;
-      }
-      if (current.args.length === 2 && symbols.sub && current.fn === symbols.sub) {
-        accumulate(current.args[0]!, sign); accumulate(current.args[1]!, -sign); return;
-      }
-      if (current.args.length === 1 && symbols.neg && current.fn === symbols.neg) {
-        accumulate(current.args[0]!, -sign); return;
-      }
-      if (current.args.length === 3 && current.fn.endsWith(".Algebra.call2") && symbols.addGraph &&
-          termEquals(current.args[0]!, symbols.addGraph)) {
-        accumulate(current.args[1]!, sign); accumulate(current.args[2]!, sign); return;
-      }
-      if (current.args.length === 2 && current.fn === "apply" && symbols.negGraph &&
-          termEquals(current.args[0]!, symbols.negGraph)) {
-        accumulate(current.args[1]!, -sign); return;
-      }
-      // A product with a numeral factor is a scalar multiple, so k * t and
-      // t * k linearize to k times the form of t.
-      const factors = current.args.length === 2 && symbols.mul && current.fn === symbols.mul ? [current.args[0]!, current.args[1]!]
-        : current.args.length === 3 && current.fn.endsWith(".Algebra.call2") && symbols.mulGraph &&
-          termEquals(current.args[0]!, symbols.mulGraph) ? [current.args[1]!, current.args[2]!] : undefined;
-      if (factors && context.numeral) {
-        const [left, right] = factors;
-        const leftValue = context.numeral(left);
-        if (leftValue !== undefined) { if (leftValue !== 0n) accumulate(right, sign * leftValue); return; }
-        const rightValue = context.numeral(right);
-        if (rightValue !== undefined) { if (rightValue !== 0n) accumulate(left, sign * rightValue); return; }
-      }
-    }
+    return result.size > LIMIT ? undefined : result;
+  };
+  const atom = (current: Term): Polynomial => {
     const key = termCanonical(current);
     atoms.set(key, current);
-    const next = (result.get(key) ?? 0n) + sign;
-    if (next === 0n) result.delete(key); else result.set(key, next);
+    return new Map([[key, 1n]]);
   };
-  accumulate(term, 1n);
+  const factors = (current: Term): readonly [Term, Term] | undefined =>
+    current.tag !== "app" ? undefined
+      : current.args.length === 2 && symbols.mul && current.fn === symbols.mul ? [current.args[0]!, current.args[1]!]
+      : current.args.length === 3 && current.fn.endsWith(".Algebra.call2") && symbols.mulGraph &&
+        termEquals(current.args[0]!, symbols.mulGraph) ? [current.args[1]!, current.args[2]!] : undefined;
+  const poly = (current: Term): Polynomial => {
+    const value = context.numeral?.(current);
+    if (value !== undefined && symbols.one) return value === 0n ? new Map() : new Map([["", value]]);
+    if (current.tag === "app") {
+      if (current.args.length === 0 && symbols.zero && current.fn === symbols.zero) return new Map();
+      if (current.args.length === 2 && symbols.add && current.fn === symbols.add) return sum(poly(current.args[0]!), poly(current.args[1]!));
+      if (current.args.length === 2 && symbols.sub && current.fn === symbols.sub) return sum(poly(current.args[0]!), poly(current.args[1]!), -1n);
+      if (current.args.length === 1 && symbols.neg && current.fn === symbols.neg) return scale(poly(current.args[0]!), -1n);
+      if (current.args.length === 3 && current.fn.endsWith(".Algebra.call2") && symbols.addGraph &&
+          termEquals(current.args[0]!, symbols.addGraph)) return sum(poly(current.args[1]!), poly(current.args[2]!));
+      if (current.args.length === 2 && current.fn === "apply" && symbols.negGraph &&
+          termEquals(current.args[0]!, symbols.negGraph)) return scale(poly(current.args[1]!), -1n);
+      const pair = factors(current);
+      if (pair) {
+        const expanded = product(poly(pair[0]), poly(pair[1]));
+        if (expanded) return expanded;
+      }
+      // t ^ k for a literal k up to 8.
+      if (current.args.length === 2 && symbols.pow && current.fn === symbols.pow) {
+        const exponent = naturalValue(current.args[1]!);
+        if (exponent !== undefined && exponent <= 8n) {
+          const base = poly(current.args[0]!);
+          let result: Polynomial | undefined = new Map([["", 1n]]);
+          for (let index = 0n; index < exponent && result; index += 1n) result = product(result, base);
+          if (result) return result;
+        }
+      }
+    }
+    return atom(current);
+  };
+  const result: LinearForm = new Map();
+  const oneKey = symbols.one ? termCanonical(app(symbols.one)) : undefined;
+  for (const [key, value] of poly(term)) {
+    if (key === "") {
+      if (!oneKey) continue;
+      atoms.set(oneKey, app(symbols.one!));
+      addInto(result, oneKey, value);
+      continue;
+    }
+    if (key.includes(SEPARATOR) && !atoms.has(key)) {
+      // A monomial of several atoms stands for their product.
+      const parts = key.split(SEPARATOR).map(part => atoms.get(part)!);
+      const times = (a: Term, b: Term): Term => symbols.mul ? app(symbols.mul, a, b)
+        : symbols.mulGraph && symbols.call2 ? app(symbols.call2, symbols.mulGraph, a, b) : a;
+      atoms.set(key, parts.reduce(times));
+    }
+    addInto(result, key, value);
+  }
   return result;
 }
 

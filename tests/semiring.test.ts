@@ -61,3 +61,41 @@ proof
   assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
   assert.deepEqual(result.sorries ?? [], []);
 });
+
+test("linarith reads |t| by its bounds and signs, expands products, takes listed facts; nlinarith multiplies hypotheses", () => {
+  const result = check("RealArithmetic", `import Grace.Cumulus.Real.AbsoluteValue
+import Grace.Cumulus.Real.Power
+import Grace.Cumulus.Real.Natural
+
+theorem triangle (x y : Real)
+  shows abs(x + y) ≤ abs(x) + abs(y)
+proof
+  linarith
+
+theorem reverse (x y : Real)
+  shows abs(x) - abs(y) ≤ abs(x - y)
+proof
+  linarith
+
+theorem commute (x y z : Real)
+  requires h : x * y ≤ z
+  shows y * x ≤ z
+proof
+  linarith
+
+theorem amgm (x y : Real)
+  shows 4 * x * y ≤ (x + y) ^ 2
+proof
+  nlinarith [realMulValue.square_nonnegative at x - y]
+
+theorem product_bound (a b c d : Real)
+  requires ha : 0 ≤ a
+  requires hab : a ≤ b
+  requires hc : 0 ≤ c
+  requires hcd : c ≤ d
+  shows a * c ≤ b * d
+proof
+  nlinarith
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
+});
