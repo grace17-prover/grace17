@@ -469,6 +469,8 @@ interface SurfaceScope {
   /** How the current declaration's text uses each receiver: the fields written on it and the applications it is an argument of. */
   readonly dottedFields?: ReadonlyMap<string, ReceiverUses>;
   readonly binderTypes?: ReadonlyMap<string, Binder>;
+  /** The sort a lambda written here reads its body in: Real for an argument a predicate requires to be a real sequence. */
+  readonly lambdaCodomain?: string;
   /** Current checked proof-state formulas, used only to disambiguate surface notation. */
   readonly localFormulas?: () => readonly Formula[];
   /** The current goal, used only to disambiguate a short name among declarations of several arities. */
@@ -22119,8 +22121,12 @@ function parseFormula(
       });
     }
     const argumentAnnotations: (string | undefined)[] = [];
-    const args = predicate[3]!.trim() === "" ? [] : splitTopLevel(predicate[3]!, ",").map(item => {
-      const argument = parseTerm(item, kernel, variables, line, scope);
+    const args = predicate[3]!.trim() === "" ? [] : splitTopLevel(predicate[3]!, ",").map((item, position) => {
+      // A lambda where the predicate wants a function into a typed carrier,
+      // ConvergesTo((n ∈ ℕ ↦ (1 + 1 / n) ^ n), L), reads its body there.
+      const codomain = /^\s*\(\s*[\p{L}_][\p{L}\p{M}\p{N}_']*\s*∈/u.test(item)
+        ? argumentCodomain(kernel, predicateName, position) : undefined;
+      const argument = parseTerm(item, kernel, variables, line, codomain ? { ...scope, lambdaCodomain: codomain } : scope);
       argumentAnnotations.push(wholeTermAnnotation);
       return argument;
     });
@@ -23647,6 +23653,44 @@ function instanceCarrierOf(kernel: Kernel, scope: SurfaceScope, facts: readonly 
  * supplies + for, selected as + selects it for the body; its zero is the
  * same structure's zero, R.zero beside R.add.
  */
+/**
+ * The sort of the values a predicate requires of its argument at a position:
+ * Real when its definition says RealSequence(u) or FunctionBetween(u, A, ℝ),
+ * directly or through a predicate defined as one of those.
+ */
+function argumentCodomain(kernel: Kernel, predicate: string, position: number): string | undefined {
+  const record = kernel.definitions.get(predicate);
+  const parameter = record?.parameters[position];
+  if (!record?.properties.has("equation") || !parameter) return undefined;
+  let equation = record.properties.get("equation")!;
+  while (equation.tag === "forall") equation = equation.body;
+  if (equation.tag !== "iff") return undefined;
+  const codomainOf = (formula: Formula, depth: number): Term | undefined => {
+    switch (formula.tag) {
+      case "and": case "or": case "iff": case "imp":
+        return codomainOf(formula.left, depth) ?? codomainOf(formula.right, depth);
+      case "forall": case "exists": return formula.variable === parameter ? undefined : codomainOf(formula.body, depth);
+      case "pred": {
+        const first = formula.args[0];
+        if (!first || first.tag !== "var" || first.name !== parameter) return undefined;
+        if (shortName(formula.pred) === "FunctionBetween" && formula.args.length === 3) return formula.args[2];
+        if (depth > 0 || formula.args.length !== 1) return undefined;
+        // One level through a definition: RealSequence(u) := FunctionBetween(u, ℕ, ℝ).
+        const inner = kernel.definitions.get(formula.pred);
+        if (!inner?.properties.has("equation")) return undefined;
+        let body = inner.properties.get("equation")!;
+        while (body.tag === "forall") body = body.body;
+        if (body.tag !== "iff") return undefined;
+        const renamed = substituteFormula(body.right, inner.parameters[0]!, v(parameter));
+        return codomainOf(renamed, depth + 1);
+      }
+      default: return undefined;
+    }
+  };
+  const carrier = codomainOf(equation.right, 0);
+  return carrier ? boundedCarrierType(kernel, carrier) : undefined;
+}
+
 function sumStructure(kernel: Kernel, scope: SurfaceScope, groups: ReadonlyMap<string, readonly SurfaceNotationRecord[]>,
   body: Term, line: number): { readonly add: Term; readonly zero: Term; readonly carrier: Term } | undefined {
   const placed = scope.rings?.length ? placedRing(kernel, scope, [body]) : undefined;
@@ -24691,8 +24735,12 @@ function parseTerm(
     innerTypes.set(variable, { name: variable, type: indexType });
     const facts: Formula[] = [pred("in", v(variable), domain), ...(indexType === "Set" ? [] : [pred(indexType, v(variable))])];
     const outer = scope.localFormulas;
+    // A codomain the position supplies reads the body in that sort, as an
+    // annotation (body : R) would; nested terms get none.
+    const codomain = scope.lambdaCodomain;
     const body = parseTerm(bodyText, kernel, inner, line,
-      { ...scope, binderTypes: innerTypes, localFormulas: () => [...(outer?.() ?? []), ...facts] });
+      { ...scope, lambdaCodomain: undefined, binderTypes: innerTypes, localFormulas: () => [...(outer?.() ?? []), ...facts] },
+      codomain);
     cursor = close + 1;
     try { return liftLambda(kernel, variable, domain, body).term; }
     catch (error) {
