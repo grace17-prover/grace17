@@ -394,3 +394,15 @@ proof
 `);
   assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
 });
+
+test("a closed instance does not claim operands it is not known to hold: importing ℤ's ring changes no reading", () => {
+  const message = failure("ClosedInstance", `import Grace.Cumulus.Algebra.Ring.Integers
+
+theorem unplaced (a b : Set)
+  shows a + b = b + a
+proof
+  sorry
+`);
+  assert.doesNotMatch(message, /^$/u);
+  assert.doesNotMatch(message, /integerRing/u);
+});

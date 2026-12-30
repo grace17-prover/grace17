@@ -24872,10 +24872,19 @@ function typedOperandsOutsideHypothesis(
 ): boolean {
   const facts = expandedLocalFormulas(kernel, scope);
   let found = hypothesisOperations(facts, supplied);
+  // An operation that only a closed instance supplies, CommRing(integerRing)
+  // anywhere ℤ's ring is loaded, claims operands it is known to hold and
+  // no others: an import never changes how m(i) + n(i) reads.
+  const closedOnly = !found.length;
   if (!found.length) found = hypothesisOperations(closedInstanceFacts(kernel, scope), supplied);
   if (!found.length) return false;
   const composites = hypothesisOperations(facts, visibleHypothesisFunctionNotations(kernel, scope, line));
   if (operands.some(term => found.some(item => operandInCarrier(kernel, scope, facts, composites, term, item.carrier)))) return false;
+  if (closedOnly) {
+    const held = (term: Term): boolean => found.some(item => memberThroughDefinition(kernel, facts, term, item.carrier) ||
+      Boolean(proveRefinement(kernel, item.carrier, "in", [term], scope.localFormulas?.() ?? [], [], scopeVisibility(kernel, scope))));
+    return !operands.some(held);
+  }
   const sorts = [...new Set(typed.flatMap(item => notationOperandTypes(item).filter((type): type is string => type !== undefined)))];
   const sorted = (term: Term): boolean => naturalValue(term) !== undefined ||
     [...termTypeNames(kernel, term, scope)].some(type => sorts.includes(type));
