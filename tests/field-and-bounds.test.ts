@@ -362,3 +362,19 @@ end Degree
 `);
   assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
 });
+
+test("rank–nullity states itself with the library's linear algebra: ker(T), im(T), HasDim", () => {
+  const result = check("RankNullity", `import Grace.Cumulus.Algebra.Module.Linear
+
+theorem rank_nullity (K V W T : Set) (n : Nat)
+  requires field : Field(K)
+  requires moduleV : Module(V, K)
+  requires moduleW : Module(W, K)
+  requires linear : LinearMap(T, V, W, K)
+  requires finiteDim : HasDim(K, V, V.carrier, n)
+  shows ∃ a b ∈ ℕ, HasDim(K, V, ker(T), a) ∧ HasDim(K, W, im(T), b) ∧ n = a + b
+proof
+  sorry
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
+});
