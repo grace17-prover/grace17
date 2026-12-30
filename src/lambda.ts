@@ -32,7 +32,7 @@ import {
   forallIntro, iffElimLeft, iffElimRight, impElim, impIntro, refl, symm, theorem, trans, type Proof,
 } from "./proof.ts";
 import { sha256Hex } from "./hash.ts";
-import { proveRefinement, type ScopeVisibility } from "./type-system.ts";
+import { proveRefinement, refinementHooks, type ScopeVisibility } from "./type-system.ts";
 import { isLiftedSymbol, KernelError, liftedDefinitionListeners, type Kernel } from "./kernel.ts";
 import { registerLambdaDisplay } from "./pretty.ts";
 
@@ -459,7 +459,13 @@ function matchBodies(kernel: Kernel, pattern: Term, target: Term, variables: Rea
       pattern.args[1]!.tag === "var" && pattern.args[1]!.name === point) {
     const name = pattern.args[0]!.name;
     let value: Term;
-    try { value = liftLambda(kernel, point, domain, target).term; } catch { return false; }
+    // η: f(b) against t(b), t not mentioning b, binds f to t itself.
+    if (target.tag === "app" && target.fn.split(".").at(-1) === "apply" && target.args.length === 2 &&
+        target.args[1]!.tag === "var" && target.args[1]!.name === point && !termMentionsName(target.args[0]!, point)) {
+      value = target.args[0]!;
+    } else {
+      try { value = liftLambda(kernel, point, domain, target).term; } catch { return false; }
+    }
     const previous = bound.get(name);
     if (previous) return termEqualsLocal(previous, value);
     bound.set(name, value);
@@ -568,6 +574,8 @@ function replaceInTerm(term: Term, target: Term, replacement: Term): Term {
  * lambda's value law, and prove what remains by the refinement rules. The
  * proof transports back through each β step by equality elimination.
  */
+const boundedTypingCounts = new WeakMap<Kernel, number>();
+
 export function proveBoundedTyping(kernel: Kernel, goal: Formula, assumptions: readonly Formula[], facts: readonly Proof[],
   visibility: ScopeVisibility | undefined): Proof | undefined {
   if (goal.tag !== "forall" || goal.body.tag !== "imp" || goal.body.left.tag !== "pred" || goal.body.left.pred !== "in" ||
@@ -579,7 +587,12 @@ export function proveBoundedTyping(kernel: Kernel, goal: Formula, assumptions: r
   // A name of its own, from the goal, so that two such proofs nested in one
   // tactic proof never share a variable, and the same goal always gets the
   // same proof.
-  let point = `λk${sha256Hex(formulaCanonical(goal)).slice(0, 8)}`;
+  // A name of its own on this kernel: numbered in the order the module's
+  // proofs ask, so the same source gives the same proofs, and no proof
+  // reused inside another can meet its own variable there.
+  const count = (boundedTypingCounts.get(kernel) ?? 0) + 1;
+  boundedTypingCounts.set(kernel, count);
+  let point = `λk${count}`;
   while (taken.has(point)) point += "'";
   const bound = goal.body.left.args[1]!;
   const membership = pred("in", v(point), bound);
@@ -706,3 +719,85 @@ export function lambdaValueAt(term: Term, point: string, domain: Term): Proof | 
   if (term.tag !== "app" || !isLiftedSymbol(term.fn)) return undefined;
   return impElim(at(theorem(`${term.fn}.value`), ...term.args, v(point)), assume(pred("in", v(point), domain)));
 }
+
+/**
+ * bigSum(add, unit, f, n) ∈ A by bigSum.member: the monoid by the refinement
+ * rules (an instance such as natAddition.monoid or CommRing.additive_monoid),
+ * n a natural, and the values f(k) ∈ A by bounded typing.
+ */
+export function proveSumMembership(kernel: Kernel, term: Term, carrier: Term, assumptions: readonly Formula[],
+  facts: readonly Proof[], visibility: ScopeVisibility | undefined): Proof | undefined {
+  if (term.tag !== "app" || term.args.length !== 4 || term.fn.split(".").at(-1) !== "bigSum") return undefined;
+  const law = `${term.fn.slice(0, term.fn.length - "bigSum".length)}bigSum.member`;
+  if (!kernel.theorems.has(law)) return undefined;
+  let proof = at(theorem(law), carrier, term.args[0]!, term.args[1]!, term.args[2]!, term.args[3]!);
+  for (let premises = 0; premises < 6; premises += 1) {
+    let statement: Formula;
+    try { statement = kernel.checkProof(proof, assumptions); } catch { return undefined; }
+    if (statement.tag !== "imp") {
+      return statement.tag === "pred" && statement.pred === "in" && termEquals(statement.args[0]!, term) &&
+        termEquals(statement.args[1]!, carrier) ? proof : undefined;
+    }
+    const premise = statement.left;
+    const evidence = premise.tag === "forall" ? proveBoundedTyping(kernel, premise, assumptions, facts, visibility)
+      : premise.tag === "pred" && premise.args.length ? proveRefinement(kernel, premise.args.at(-1)!, premise.pred, premise.args.slice(0, -1), assumptions, facts, visibility)
+      : undefined;
+    if (!evidence) return undefined;
+    proof = impElim(proof, evidence);
+  }
+  return undefined;
+}
+
+/** Nat(s) or s ∈ A for a sum s, as proveSumMembership shows it. */
+export function proveSumTyping(kernel: Kernel, goal: Formula, assumptions: readonly Formula[], facts: readonly Proof[],
+  visibility: ScopeVisibility | undefined): Proof | undefined {
+  if (goal.tag !== "pred") return undefined;
+  if (goal.pred === "in" && goal.args.length === 2) return proveSumMembership(kernel, goal.args[0]!, goal.args[1]!, assumptions, facts, visibility);
+  if (goal.pred === "Nat" && goal.args.length === 1 && kernel.theorems.has("nat.omega")) {
+    const member = proveSumMembership(kernel, goal.args[0]!, app("omega"), assumptions, facts, visibility);
+    return member ? impElim(iffElimRight(at(theorem("nat.omega"), goal.args[0]!)), member) : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * The typing of a lambda, FunctionBetween((x ∈ A ↦ e), A, B), or a predicate
+ * whose definition is such a statement, RealSequence(u) being
+ * FunctionBetween(u, ℕ, ℝ): by the lambda's function_between law, from
+ * e[t] ∈ B for a fresh t ∈ A, which the refinement prover shows.
+ */
+export function proveLambdaTyping(kernel: Kernel, goal: Formula, assumptions: readonly Formula[], facts: readonly Proof[],
+  visibility: ScopeVisibility | undefined): Proof | undefined {
+  // Free for every other goal: only a lambda argument is looked at further.
+  if (goal.tag !== "pred" || !goal.args.some(argument => argument.tag === "app" && isLiftedSymbol(argument.fn))) return undefined;
+  const direct = (formula: Formula): Proof | undefined => {
+    if (formula.tag !== "pred" || formula.pred.split(".").at(-1)! !== "FunctionBetween" || formula.args.length !== 3) return undefined;
+    const [graph, domain, codomain] = formula.args as [Term, Term, Term];
+    if (graph.tag !== "app" || !isLiftedSymbol(graph.fn) || !kernel.theorems.has(`${graph.fn}.function_between`)) return undefined;
+    const law = at(theorem(`${graph.fn}.function_between`), ...graph.args, codomain);
+    const statement = kernel.checkProof(law, []);
+    if (statement.tag !== "imp" || !formulaEquals(statement.right, formula)) return undefined;
+    const values = statement.left;
+    if (values.tag !== "forall" || values.body.tag !== "imp") return undefined;
+    const inDomain = values.body.left;
+    if (inDomain.tag !== "pred" || !termEquals(inDomain.args[1]!, domain)) return undefined;
+    // ∀ t ∈ A, e[t] ∈ B, as typecheck proves bounded typing goals.
+    const evidence = proveBoundedTyping(kernel, values, assumptions, facts, visibility);
+    return evidence ? impElim(law, evidence) : undefined;
+  };
+  const proof = direct(goal);
+  if (proof) return proof;
+  // A predicate defined as a lambda's typing, unfolded once.
+  const record = kernel.definitions.get(goal.pred);
+  if (!record?.properties.has("equation")) return undefined;
+  const equation = kernel.checkProof(at(definition(goal.pred), ...goal.args), []);
+  if (equation.tag !== "iff") return undefined;
+  const unfolded = direct(equation.right);
+  return unfolded ? impElim(iffElimRight(at(definition(goal.pred), ...goal.args)), unfolded) : undefined;
+}
+
+// The refinement rules type sums and lambdas through these, wherever they occur.
+refinementHooks.push((kernel, predicate, args, assumptions, facts, visibility) => {
+  const goal = pred(predicate, ...args);
+  return proveSumTyping(kernel, goal, assumptions, facts, visibility) ?? proveLambdaTyping(kernel, goal, assumptions, facts, visibility);
+});

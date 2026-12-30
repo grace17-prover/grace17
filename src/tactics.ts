@@ -7,7 +7,7 @@ import { app, not, or, formulaCanonical, formulaEquals, freeFormulaVariables, fr
 import { isLiftedSymbol, type Kernel } from "./kernel.ts";
 import { formatFormula, formatTerm } from "./pretty.ts";
 import { proveCongruence, proveGround } from "./decision-procedures.ts";
-import { alignLambdas, bodyAt, domainOf, lambdaContent, lambdaExtensionality, lambdasAvailable, lambdaValueAt, liftedInFormula, liftLambda, proveBoundedTyping, replaceTermInFormula } from "./lambda.ts";
+import { alignLambdas, bodyAt, domainOf, lambdaContent, lambdaExtensionality, lambdasAvailable, lambdaValueAt, liftedInFormula, liftLambda, proveBoundedTyping, proveLambdaTyping, proveSumTyping, replaceTermInFormula } from "./lambda.ts";
 import { isTransparentPredicate, openGuardFact, prepareRefinementProver, proveLiteralDistinctnessGoal, proveRefinement, proveSoftType, refuteLiteralEquation, tauRelievable, type RefinementProver, type ScopeVisibility } from "./type-system.ts";
 import {
   andElimLeft, andElimRight, andIntro, assume, at, calc, congr, dne, eqElim, existsElim, existsIntro, falseElim, forallElim, forallIntro, iffElimLeft, iffElimRight,
@@ -129,6 +129,17 @@ function relieveHypothesis(
   }
   const instance = instanceEvidence(state.instances, wanted);
   if (instance) { report("context"); return instance; }
+  // A lambda's typing, f : A → B or a predicate such as RealSequence(f).
+  if (wanted.tag === "pred") {
+    const typed = proveLambdaTyping(kernel, wanted, context, facts, state.visibility);
+    if (typed) { report("context"); return typed; }
+  }
+  // A sum lies where its summands do: bigSum(add, unit, f, n) ∈ A, or Nat(…).
+  if (wanted.tag === "pred" && wanted.args.length && wanted.args[0]!.tag === "app" &&
+      wanted.args[0]!.fn.split(".").at(-1) === "bigSum") {
+    const sum = proveSumTyping(kernel, wanted, context, facts, state.visibility);
+    if (sum) { report("context"); return sum; }
+  }
   // ∀ k ∈ n, f(k) ∈ A for a summand written as a lambda.
   if (wanted.tag === "forall") {
     const bounded = proveBoundedTyping(kernel, wanted, context, facts, state.visibility);
@@ -550,8 +561,15 @@ function instantiateRule(
   let checked = kernel.checkProof(proof, assumptions);
   for (const _condition of conditions) {
     if (checked.tag !== "imp") return undefined;
-    const evidence = relieveHypothesis(kernel, checked.left, relief?.rules ?? [], assumptions, facts,
+    let evidence = relieveHypothesis(kernel, checked.left, relief?.rules ?? [], assumptions, facts,
       relief?.state ?? { policy: false, remaining: 0, active: new Set(), visibility });
+    // A structure premise an instance supplies, by the certified type rules.
+    if (!evidence && checked.left.tag === "pred" && checked.left.args.length > 1) {
+      try {
+        evidence = proveRefinement(kernel, checked.left.args.at(-1)!, checked.left.pred, checked.left.args.slice(0, -1),
+          assumptions, facts, visibility);
+      } catch { evidence = undefined; }
+    }
     if (!evidence) { if (failure) failure.unrelieved ??= checked.left; return undefined; }
     proof = impElim(proof, evidence);
     checked = kernel.checkProof(proof, assumptions);
@@ -709,6 +727,9 @@ export function rewriteFact(
     if (formulaEquals(formula, original)) continue;
     const proof = eqElim(equality, variable, motive, factProof, reverse);
     if (!formulaEquals(kernel.checkProof(proof, assumptions), formula)) throw new Error("rewrite at produced the wrong fact");
+    // Lambdas the rule brought in are kept β-normal, as in a goal.
+    const normal = normalizeLambdas(kernel, formula, assumptions, facts, visibility);
+    if (normal) return { formula: normal.goal, proof: normal.forward(proof) };
     return { formula, proof };
     }
   }
@@ -989,10 +1010,11 @@ let lambdaRewriteDepth = 0;
  * of its reduced body. Returns the normal formula and the step back.
  */
 export function normalizeLambdas(kernel: Kernel, goal: Formula, assumptions: readonly Formula[], facts: readonly Proof[],
-  visibility: ScopeVisibility | undefined): GoalRewrite | undefined {
+  visibility: ScopeVisibility | undefined): (GoalRewrite & { readonly forward: (proof: Proof) => Proof }) | undefined {
   if (!lambdasAvailable(kernel) || !liftedInFormula(goal).length) return undefined;
   let current = goal;
-  const lifts: ((proof: Proof) => Proof)[] = [];
+  // Each step an equality and its motive, usable in either direction.
+  const steps: { readonly equality: Proof; readonly hole: string; readonly motive: Formula }[] = [];
   for (let round = 0; round < 32; round += 1) {
     let changed = false;
     // An application at the top: (k ∈ ℕ ↦ e)(0) is e[0].
@@ -1008,7 +1030,7 @@ export function normalizeLambdas(kernel: Kernel, goal: Formula, assumptions: rea
         if (statement.tag === "eq") {
           const hole = "λtop";
           const motive = replaceTermInFormula(current, top, v(hole));
-          lifts.push(proof => eqElim(law, hole, motive, proof, true));
+          steps.push({ equality: law, hole, motive });
           current = substituteFormula(motive, hole, statement.right);
           changed = true;
         }
@@ -1036,15 +1058,19 @@ export function normalizeLambdas(kernel: Kernel, goal: Formula, assumptions: rea
       if (!equality) continue;
       const hole = "λnormal";
       const motive = replaceTermInFormula(current, lambda, v(hole));
-      lifts.push(proof => eqElim(equality, hole, motive, proof, true));
+      steps.push({ equality, hole, motive });
       current = substituteFormula(motive, hole, lifted);
       changed = true;
       break;
     }
     if (!changed) break;
   }
-  if (!lifts.length) return undefined;
-  return { goal: current, lift: proof => lifts.reduceRight((inner, step) => step(inner), proof) };
+  if (!steps.length) return undefined;
+  return {
+    goal: current,
+    lift: proof => steps.reduceRight((inner, step) => eqElim(step.equality, step.hole, step.motive, inner, true), proof),
+    forward: proof => steps.reduce((inner, step) => eqElim(step.equality, step.hole, step.motive, inner, false), proof),
+  };
 }
 
 /** An application of a lifted lambda outside every lambda, innermost first. */

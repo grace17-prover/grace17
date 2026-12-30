@@ -7,7 +7,7 @@ import { NameResolutionIndex, AmbiguousNameError } from "./name-resolution.ts";
 import { resolveImportName } from "./module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "./ast.ts";
 import { sha256Hex } from "./hash.ts";
-import { lambdasAvailable, liftLambda, proveBoundedTyping } from "./lambda.ts";
+import { lambdasAvailable, liftLambda, proveBoundedTyping, proveLambdaTyping, proveSumMembership, proveSumTyping } from "./lambda.ts";
 import { bind, ctor, isLiftedSymbol, Kernel, KernelError, type ConstructorSpec, type DatatypeRecord, type DefinitionRecord, type EvaluationStats, type KernelAdmissionEvent, type Pattern, type RecursiveEquation } from "./kernel.ts";
 import { compute,
   andElimLeft, andElimRight, andIntro, assume, at, axiom, calc, congr, definition, dne, eqElim, existsElim, existsIntro,
@@ -8926,6 +8926,7 @@ function elaborateTacticTheorem(
       // independent of mathematical `class` syntax and future type classes.
       const facts = [...current.locals.values()].map(item => item.proof);
       const evidence = proveLambdaTyping(kernel, current.goal, current.assumptions, facts, visibility) ??
+        proveSumTyping(kernel, current.goal, current.assumptions, facts, visibility) ??
         proveRefinement(kernel, current.goal.args.at(-1)!, current.goal.pred,
         current.goal.args.slice(0, -1), current.assumptions, facts, visibility) ??
         proveRingConstantMembership(kernel, current.goal, current.assumptions, facts) ??
@@ -18777,7 +18778,8 @@ function prepareCommutativeRing(kernel: Kernel, terms: readonly Term[],
       // The certified typing rules, as `typecheck` reads them: closure
       // instances such as Ring.pow_mem and the membership instances of
       // defined operands place a compound the structural cases above miss.
-      result = proveRefinement(kernel, carrier, "in", [term], assumptions, facts, visibility);
+      result = proveRefinement(kernel, carrier, "in", [term], assumptions, facts, visibility) ??
+        proveSumMembership(kernel, term, carrier, assumptions, facts, visibility);
     }
     if (!result) {
       try {
@@ -20136,41 +20138,6 @@ function defaultSimpRules(kernel: Kernel, scope: SurfaceScope, mentioned: readon
   return lambdas.length ? [...registrationTables(kernel, scope).simp, ...lambdas] : registrationTables(kernel, scope).simp;
 }
 
-/**
- * The typing of a lambda, FunctionBetween((x ∈ A ↦ e), A, B), or a predicate
- * whose definition is such a statement, RealSequence(u) being
- * FunctionBetween(u, ℕ, ℝ): by the lambda's function_between law, from
- * e[t] ∈ B for a fresh t ∈ A, which the refinement prover shows.
- */
-function proveLambdaTyping(kernel: Kernel, goal: Formula, assumptions: readonly Formula[], facts: readonly Proof[],
-  visibility: ScopeVisibility | undefined): Proof | undefined {
-  // Free for every other goal: only a lambda argument is looked at further.
-  if (goal.tag !== "pred" || !goal.args.some(argument => argument.tag === "app" && isLiftedSymbol(argument.fn))) return undefined;
-  const direct = (formula: Formula): Proof | undefined => {
-    if (formula.tag !== "pred" || shortName(formula.pred) !== "FunctionBetween" || formula.args.length !== 3) return undefined;
-    const [graph, domain, codomain] = formula.args as [Term, Term, Term];
-    if (graph.tag !== "app" || !isLiftedSymbol(graph.fn) || !kernel.theorems.has(`${graph.fn}.function_between`)) return undefined;
-    const law = at(theorem(`${graph.fn}.function_between`), ...graph.args, codomain);
-    const statement = kernel.checkProof(law, []);
-    if (statement.tag !== "imp" || !formulaEquals(statement.right, formula)) return undefined;
-    const values = statement.left;
-    if (values.tag !== "forall" || values.body.tag !== "imp") return undefined;
-    const inDomain = values.body.left;
-    if (inDomain.tag !== "pred" || !termEquals(inDomain.args[1]!, domain)) return undefined;
-    // ∀ t ∈ A, e[t] ∈ B, as typecheck proves bounded typing goals.
-    const evidence = proveBoundedTyping(kernel, values, assumptions, facts, visibility);
-    return evidence ? impElim(law, evidence) : undefined;
-  };
-  const proof = direct(goal);
-  if (proof) return proof;
-  // A predicate defined as a lambda's typing, unfolded once.
-  const record = kernel.definitions.get(goal.pred);
-  if (!record?.properties.has("equation")) return undefined;
-  const equation = kernel.checkProof(at(definition(goal.pred), ...goal.args), []);
-  if (equation.tag !== "iff") return undefined;
-  const unfolded = direct(equation.right);
-  return unfolded ? impElim(iffElimRight(at(definition(goal.pred), ...goal.args)), unfolded) : undefined;
-}
 
 /**
  * β for the lambdas the formulas mention: each lifted lambda's value law,

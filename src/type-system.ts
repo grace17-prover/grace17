@@ -682,6 +682,16 @@ function retrieveDiscriminationRules(root: DiscriminationNode, tokens: readonly 
   return result;
 }
 
+/**
+ * Provers for goals about terms the rules cannot take apart: a sum
+ * bigSum(…) and a lifted lambda λ…(…), registered by lambda.ts. Each returns
+ * a checked proof or nothing; the search treats it as a direct fact.
+ */
+export const refinementHooks: ((kernel: Kernel, predicate: string, args: readonly Term[], assumptions: readonly Formula[],
+  facts: readonly Proof[], visibility?: ScopeVisibility) => Proof | undefined)[] = [];
+
+const hookedHead = (term: Term): boolean => term.tag === "app" && (term.fn.startsWith("λ") || term.fn.endsWith(".bigSum"));
+
 function prepareRuleProver(
   kernel: Kernel,
   rulesByPredicate: ReadonlyMap<string, readonly TypeRule[]>,
@@ -861,6 +871,15 @@ function prepareRuleProver(
     if (cached === false || negatives.get(key)) { counters.memoHits += 1; return undefined; }
     const direct = directFacts.get(key);
     if (direct) { memo.set(key, direct); return direct; }
+    if (!rejectAmbiguity && refinementHooks.length && wantedArguments.some(hookedHead) && !active.get(key)) {
+      active.set(key, true);
+      try {
+        for (const hook of refinementHooks) {
+          const proof = hook(kernel, wantedPredicate, wantedArguments, assumptions, facts, visibility);
+          if (proof) { memo.set(key, proof); return proof; }
+        }
+      } finally { active.delete(key); }
+    }
     // `n ∈ ℕ` from `Nat(n)` by the library's `nat.omega`: a guard stated
     // either way is met by a fact stated the other way.
     if (!rejectAmbiguity && naturality?.omega && wantedPredicate === naturality.membership && wantedArguments.length === 2 &&
