@@ -37,12 +37,13 @@ proof
   assert.match(subscript.statement, /2 \* \(∑ k < n, sₖ\)/);
 });
 
-test("the body of a sum must apply a sequence to the bound variable", () => {
-  assert.throws(() => load(header + `theorem bad (s : Set) (n : Nat)
-  shows ∑ k < n, s = realPartialSum(s, n)
+test("a body that does not apply a sequence is the sum of its lambda", () => {
+  const kernel = load(header + `theorem constant (s : Set) (n : Nat)
+  shows ∑ k < n, s = realPartialSum((k ∈ ℕ ↦ s), n)
 proof
   rfl
-`), /must apply a sequence to k/);
+`);
+  assert.ok(kernel.theorems.has("Sums.constant"));
   assert.throws(() => load(header + `theorem shadow (k s : Set) (n : Nat)
   shows ∑ k < n, sₖ = realPartialSum(s, n)
 proof

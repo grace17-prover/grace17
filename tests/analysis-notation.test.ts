@@ -134,12 +134,13 @@ proof
   assert.equal(printed.get("summand"), "∀ u, ∀ n : ℕ, ∀ X : ℝ, ∑ k < n, uₖ + X = ∑ k < n, uₖ + X");
   assert.equal(printed.get("taylorSum"),
     "∀ (f : ℝ → ℝ), ∀ A B : ℝ, ∀ n : ℕ, ∑ k ≤ n, f⁽ᵏ⁾(A) * (B - A) ^ k / k! = ∑ k ≤ n, f⁽ᵏ⁾(A) * (B - A) ^ k / k!");
-  assert.throws(() => load(header + `
-theorem bad (n : Nat)
-  shows ∑ k < n, k! = realPartialSum(n, n)
+  // Any other body is the sum of its lambda.
+  assert.ok(load(header + `
+theorem factorials (n : Nat)
+  shows ∑ k < n, k! = realPartialSum((k ∈ ℕ ↦ k!), n)
 proof
   rfl
-`), (error: unknown) => error instanceof SurfaceError && /value of a graph declared as a sequence/u.test(error.message));
+`).theorems.size);
 });
 
 test("∀ k ≤ n binds a natural number below the bound and prints back in that form", () => {
