@@ -24,6 +24,7 @@ import { InstanceResolutionError, InstanceResolutionLimitError, instancePredicat
 import { asUserRewrite, betaReduceTerm, closedNumeralEquation, matchFormula, replaceFormulaTerm, withCarrierMembership, withSuccessorAlignment } from "./tactics.ts";
 import { createSimpSession, prepareRewrites, rewriteFact, simplifyFactThroughLambdas, rewriteGoal, RewriteMismatch, settle, simplifyEqualityFact, simplifyEqualityGoal, simplifyFormulaFact, simplifyFormulaGoal, boundedComputation, unfoldedSize, withinComputeBudget, DEFAULT_COMPUTE_BUDGET, type BackchainOptions, type GoalRewrite, type PreparedRewrites, type SettleStats } from "./tactics.ts";
 import { excludedMiddle, proveCongruence, proveTautology } from "./decision-procedures.ts";
+import { proveFirstOrder } from "./first-order.ts";
 import { integerEqualitySplits, proveRealLinearArithmetic, unplacedRealAtoms, type RealLinearArithmeticContext } from "./real-linarith.ts";
 import { proveRationalLinearArithmetic } from "./rational-linarith.ts";
 import { decideFiniteSet, FiniteDecideError, type FiniteNames } from "./finite-decide.ts";
@@ -8021,8 +8022,21 @@ function expandIntroPatterns(text: string): string {
   return `${match[1]}${names.length > 1 ? "intros" : match[2]} ${names.join(" ")}; ${opened.join("; ")}${rest}`;
 }
 
+// simp [rules] at h₁ h₂ ⊢ simplifies each named fact and, for ⊢, the goal,
+// as Lean's does: one simp step per target, the goal last.
+function expandSimpTargets(text: string): string {
+  const match = /^(\s*(?:\.\s*)?)(simp(?:\s*\[[^\]]*\])?)\s+at\s+([^;]+?)\s*$/u.exec(text);
+  if (!match) return text;
+  const targets = match[3]!.split(/\s+/u).filter(Boolean);
+  if (targets.length < 2 || !targets.every(target => target === "⊢" || /^[\p{L}_][\p{L}\p{M}\p{N}_']*$/u.test(target))) return text;
+  const facts = targets.filter(target => target !== "⊢");
+  const steps = facts.map(target => `${match[2]} at ${target}`);
+  if (targets.includes("⊢")) steps.push(match[2]!);
+  return `${match[1]}${steps.join("; ")}`;
+}
+
 function splitTacticLine(original: SourceLine): readonly SourceLine[] {
-  const line = { ...original, text: expandIntroPatterns(original.text) };
+  const line = { ...original, text: expandSimpTargets(expandIntroPatterns(original.text)) };
   const pieces: { text: string; start: number; end: number; indent: number; bullet: boolean }[] = [];
   let start = 0;
   let depth = 0;
@@ -11148,8 +11162,43 @@ function elaborateTacticTheorem(
         // and the facts, so the opened atom and `(r, c) ∈ A` are decided
         // together; a bounded existential the opening leaves is settled by
         // the logical search with those laws.
+        // Quantifiers: the first-order search opens existential facts at
+        // fresh witnesses and instantiates universal ones at the terms in
+        // play, the propositional search closing each branch. It runs after
+        // the set-builder opening, so what that settles is settled as before.
+        // The membership laws of the set-builders in play join the facts:
+        // the search instantiates one where its `x ∈ f(ā)` occurs.
+        // So do the definitions of the predicates in play, Subset for each
+        // `⊆`, and the default simp equivalences, `A ∈ 𝒫(B) ↔ A ⊆ B`: each
+        // fires where its left side occurs, so the facts need no unfolding.
+        const predicateLaws = [...predicatesInPlay(current)].flatMap(name =>
+          kernel.definitions.get(name)?.kind === "predicate" && kernel.definitions.get(name)!.properties.has("equation") &&
+            visibleDeclaration(name, scope) ? [definition(name, "equation")] : []);
+        const equivalenceLaws = registrationTables(kernel, scope).simp.filter(rule => {
+          try {
+            let schema = kernel.checkProof(rule, current.assumptions);
+            while (schema.tag === "forall") schema = schema.body;
+            return schema.tag === "iff" && schema.left.tag === "pred";
+          } catch { return false; }
+        });
+        const laws = [...[...setBuilderNames(kernel, current)].map(name => definition(name, "membership")), ...predicateLaws, ...equivalenceLaws];
+        const quantified = (): Proof | undefined => {
+          try { return proveFirstOrder(kernel, current.goal, current.assumptions, factProofs, undefined, laws); } catch { return undefined; }
+        };
+        const unproved = (): SurfaceError => {
+          const message = error instanceof Error ? error.message : String(error);
+          return new SurfaceError(line.number, /[∀∃]/u.test(message)
+            ? `${message.replace(/^tauto found a counterexample: /u, "tauto found no proof: with the quantified formulas as atoms, ")
+            } is consistent, and the first-order search, opening and instantiating the quantifiers, found no proof within its limits`
+            : message);
+        };
         const opened = tautologyOpening(kernel, current, line, scope, visibility);
-        if (!opened) throw error;
+        if (!opened) {
+          const proof = quantified();
+          if (!proof) throw unproved();
+          close(line, proof);
+          continue;
+        }
         let proof: Proof | undefined;
         try { proof = proveTautology(kernel, opened.goal, current.assumptions, opened.facts); } catch {}
         if (!proof) {
@@ -11160,7 +11209,11 @@ function elaborateTacticTheorem(
             });
           } catch {}
         }
-        if (!proof) throw error;
+        if (proof) { close(line, opened.lift(proof)); continue; }
+        const direct = quantified();
+        if (direct) { close(line, direct); continue; }
+        try { proof = proveFirstOrder(kernel, opened.goal, current.assumptions, opened.facts); } catch {}
+        if (!proof) throw unproved();
         close(line, opened.lift(proof));
         continue;
       }
@@ -14820,10 +14873,21 @@ function unfoldThroughout(
     }
     return result;
   };
+  // The proof a transport carries is applied outside every assumption the
+  // transport opens: it is built over the formula assumed, then applied to
+  // the given proof. A proof from an earlier transport, which generalizes
+  // the same internal binder names, is never checked inside this one's
+  // assumptions about them.
+  const hoisted = (from: Formula, transport: UnfoldTransport | undefined): UnfoldTransport | undefined => transport && {
+    formula: transport.formula,
+    forward: proof => impElim(impIntro(from, transport.forward(assume(from))), proof),
+    backward: proof => impElim(impIntro(transport.formula, transport.backward(assume(transport.formula))), proof),
+  };
   const descend = (item: Formula): UnfoldTransport | undefined => {
     const level = flat(item);
     return compose(level, under(level?.formula ?? item));
   };
+  const descendHoisted = (item: Formula): UnfoldTransport | undefined => hoisted(item, descend(item));
   const under = (item: Formula): UnfoldTransport | undefined => {
     switch (item.tag) {
       case "forall":
@@ -14891,7 +14955,7 @@ function unfoldThroughout(
         return undefined;
     }
   };
-  return descend(formula);
+  return descendHoisted(formula);
 }
 
 /**
@@ -15798,6 +15862,36 @@ function freshNameFor(formulas: readonly Formula[]): string {
   return name;
 }
 
+/**
+ * One step by a default simp equivalence at the root of a formula: when
+ * `formula` is an instance of the left side of a registered rule
+ * `∀ ā, P(ā) ↔ Q(ā)` with no premises, as `A ∈ 𝒫(B) ↔ A ⊆ B` is, the
+ * right side at that instance, with the implications each way. So a fact
+ * `X ⊆ U` meets a requirement `X ∈ 𝒫(U)` after simp has rewritten one of
+ * them.
+ */
+function defaultEquivalenceStep(
+  kernel: Kernel, scope: SurfaceScope, formula: Formula, assumptions: readonly Formula[],
+): { readonly formula: Formula; readonly forward: (proof: Proof) => Proof; readonly backward: (proof: Proof) => Proof } | undefined {
+  if (formula.tag !== "pred") return undefined;
+  for (const rule of registrationTables(kernel, scope).simp) {
+    let schema: Formula;
+    try { schema = kernel.checkProof(rule, assumptions); } catch { continue; }
+    const variables: string[] = [];
+    while (schema.tag === "forall") { variables.push(schema.variable); schema = schema.body; }
+    if (schema.tag !== "iff" || schema.left.tag !== "pred" || schema.left.pred !== formula.pred) continue;
+    const substitution = new Map<string, Term>();
+    if (!matchFormula(schema.left, formula, new Set(variables), substitution) || variables.some(name => !substitution.has(name))) continue;
+    const instance = at(rule, ...variables.map(name => substitution.get(name)!));
+    const equivalence = kernel.checkProof(instance, assumptions);
+    if (equivalence.tag !== "iff" || !formulaEquals(equivalence.left, formula)) continue;
+    return { formula: equivalence.right,
+      forward: proof => impElim(iffElimLeft(instance), proof),
+      backward: proof => impElim(iffElimRight(instance), proof) };
+  }
+  return undefined;
+}
+
 function bridgeDefinition(
   kernel: Kernel,
   scope: SurfaceScope,
@@ -15807,9 +15901,20 @@ function bridgeDefinition(
   wanted: Formula,
   assumptions: readonly Formula[],
   locals: ReadonlyMap<string, LocalProof>,
+  stepped = false,
 ): Proof | undefined {
   const successor = successorBridge(kernel, proof, actual, wanted, assumptions, locals);
   if (successor) return successor;
+  // A default simp equivalence between them, X ⊆ U for X ∈ 𝒫(U), then,
+  // once, the bridges below: X ∈ 𝒫(U) meets ∀ x ∈ X, x ∈ U through ⊆.
+  const actualStep = defaultEquivalenceStep(kernel, scope, actual, assumptions);
+  if (actualStep && formulaEquals(actualStep.formula, wanted)) return actualStep.forward(proof);
+  const wantedStep = defaultEquivalenceStep(kernel, scope, wanted, assumptions);
+  if (wantedStep && formulaEquals(wantedStep.formula, actual)) return wantedStep.backward(proof);
+  if (!stepped && actualStep) {
+    const onward = bridgeDefinition(kernel, scope, line, actualStep.forward(proof), actualStep.formula, wanted, assumptions, locals, true);
+    if (onward) return onward;
+  }
   const forward = unfoldPredicateFact(kernel, scope, line, { formula: actual, proof }, assumptions);
   if (forward && formulaEquals(forward.formula, wanted)) return forward.proof;
   const backward = unfoldPredicateGoal(kernel, scope, line, wanted, assumptions, locals);
@@ -17292,7 +17397,8 @@ function parseProofExpression(
       // requirement `(x, y) ∈ w`, and conversely, as the evidence check
       // bridges them once the parameters are known.
       const openedOnce = (formula: Formula): Formula | undefined => formula.tag === "pred"
-        ? unfoldPredicateGoal(kernel, scope, line, formula, current.assumptions, current.locals)?.formula
+        ? unfoldPredicateGoal(kernel, scope, line, formula, current.assumptions, current.locals)?.formula ??
+          defaultEquivalenceStep(kernel, scope, formula, current.assumptions)?.formula
         : undefined;
       // A fact matches a requirement structurally, or, when `bridge` is set,
       // with one of the two opened by a definition layer (`relates(w, x, y)`
@@ -18657,6 +18763,45 @@ function elaborateCase(
  * compound sets by the default laws; undefined when nothing opens. The
  * lift turns a proof of the opened goal into one of the goal.
  */
+/** The predicate symbols the goal and the facts mention. */
+function predicatesInPlay(current: TacticGoal): Set<string> {
+  const names = new Set<string>();
+  const scan = (formula: Formula): void => {
+    switch (formula.tag) {
+      case "pred": names.add(formula.pred); break;
+      case "and": case "or": case "imp": case "iff": scan(formula.left); scan(formula.right); break;
+      case "forall": case "exists": scan(formula.body); break;
+      default: break;
+    }
+  };
+  scan(current.goal);
+  for (const local of current.locals.values()) scan(local.formula);
+  return names;
+}
+
+/** The set-builder definitions with a membership law that the goal or a fact mentions. */
+function setBuilderNames(kernel: Kernel, current: TacticGoal): Set<string> {
+  const names = new Set<string>();
+  const scanTerm = (term: Term): void => {
+    if (term.tag !== "app") return;
+    const record = kernel.definitions.get(term.fn);
+    if (record?.kind === "separation" && record.properties.has("membership")) names.add(term.fn);
+    term.args.forEach(scanTerm);
+  };
+  const scanFormula = (formula: Formula): void => {
+    switch (formula.tag) {
+      case "pred": formula.args.forEach(scanTerm); break;
+      case "eq": scanTerm(formula.left); scanTerm(formula.right); break;
+      case "and": case "or": case "imp": case "iff": scanFormula(formula.left); scanFormula(formula.right); break;
+      case "forall": case "exists": scanFormula(formula.body); break;
+      default: break;
+    }
+  };
+  scanFormula(current.goal);
+  for (const local of current.locals.values()) scanFormula(local.formula);
+  return names;
+}
+
 function tautologyOpening(
   kernel: Kernel, current: TacticGoal, line: SourceLine, scope: SurfaceScope, visibility: ScopeVisibility | undefined,
 ): { readonly goal: Formula; readonly facts: Proof[]; readonly rules: Proof[]; readonly lift: (proof: Proof) => Proof } | undefined {

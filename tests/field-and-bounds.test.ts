@@ -209,3 +209,68 @@ proof
   assert.deepEqual(names("name:main visibility:private"), []);
   assert.deepEqual(names("name:main"), ["main"]);
 });
+
+test("tauto reasons in first-order logic, opening and instantiating quantifiers and definitions", () => {
+  const result = check("FirstOrderTauto", `import Grace.Cumulus.Set.Core
+
+theorem drinker (A D : Set)
+  requires nonempty : ∃ a, a ∈ A
+  shows ∃ x ∈ A, (x ∈ D → ∀ y ∈ A, y ∈ D)
+proof
+  tauto
+
+theorem swap (A B R : Set)
+  requires h : ∃ x ∈ A, ∀ y ∈ B, (x, y) ∈ R
+  shows ∀ y ∈ B, ∃ x ∈ A, (x, y) ∈ R
+proof
+  tauto
+
+theorem barber (B S : Set)
+  requires shaves : ∀ x, (x, B) ∈ S ↔ ¬((x, x) ∈ S)
+  shows False
+proof
+  tauto
+
+theorem transitive (A B C : Set)
+  requires ab : A ⊆ B
+  requires bc : B ⊆ C
+  shows A ⊆ C
+proof
+  tauto
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
+  assert.match(failure("FirstOrderWrong", `import Grace.Cumulus.Set.Core
+
+theorem wrong (A B R : Set)
+  requires h : ∀ y ∈ B, ∃ x ∈ A, (x, y) ∈ R
+  shows ∃ x ∈ A, ∀ y ∈ B, (x, y) ∈ R
+proof
+  tauto
+`), /the first-order search, opening and instantiating the quantifiers, found no proof within its limits/u);
+});
+
+test("simp at several facts and the goal, a powerset membership read as a subset, and nested bounded binders", () => {
+  const result = check("SimpTargets", `import Grace.Cumulus.Set.Function
+import Grace.Cumulus.Set.Core
+
+def diagonal (A f : Set) : Set := { y ∈ A | y ∉ f(y) }
+
+theorem cantor (A f : Set)
+  requires function : f : A → 𝒫(A)
+  shows ¬(∀ S ∈ 𝒫(A), ∃ x ∈ A, f(x) = S)
+proof
+  intro onto
+  obtain ⟨a, aIn, same⟩ := onto at diagonal(A, f) with (by simp [diagonal])
+  have iff : a ∈ f(a) ↔ a ∈ diagonal(A, f) by rw same
+  simpa [diagonal, aIn] using iff
+
+theorem opened (U F : Set)
+  requires m : ∀ X ∈ 𝒫(U), ∀ Y ∈ 𝒫(U), X ⊆ Y → F(X) ⊆ F(Y)
+  requires n : ∀ X ∈ 𝒫(U), X ⊆ U
+  shows U = U
+proof
+  simp [Subset] at m n
+  rfl
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
+});
