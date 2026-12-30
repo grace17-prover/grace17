@@ -299,3 +299,33 @@ proof
 `);
   assert.equal(ascribed.ok, true, JSON.stringify(ascribed.error ?? ascribed).slice(0, 2000));
 });
+
+test("have takes binders as a local lemma, and an induction case may leave its hypothesis unnamed", () => {
+  const result = check("LocalLemmas", `import Grace.Cumulus.Algebra.Group.Basic
+import Grace.Cumulus.List.IfThenElse
+
+section Squares
+variable (G : Set)
+hypothesis group : Group(G)
+
+theorem commutative_of_square_one (a b : G)
+  requires square : ∀ x ∈ G, x * x = G.one
+  shows a * b = b * a
+proof
+  have selfInverse (x : G) : x⁻¹ = x by exact inv_eq_of_mul_eq_one_right with (square with x, *)
+  rw [← selfInverse at a * b, mul_inv_rev, selfInverse, selfInverse]
+end Squares
+
+def double (xs : List(ℕ)) -> List(ℕ)
+  | [] => []
+  | x :: rest => x :: x :: double(rest)
+
+theorem double.nonempty (x : Nat) (xs : List(ℕ))
+  shows double(x :: xs) ≠ []
+proof
+  induction xs
+  | [] => simp [double]
+  | y :: rest => simp [double]
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
+});

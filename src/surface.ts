@@ -8236,7 +8236,11 @@ function parseInductionBranch(
   if (pattern.args.some(item => item.tag !== "bind")) throw new SurfaceError(line.number, "induction constructor fields must be distinct variables");
   const fields = pattern.args.map(item => (item as Extract<Pattern, { tag: "bind" }>).name);
   if (new Set(fields).size !== fields.length) throw new SurfaceError(line.number, "induction constructor fields must be distinct variables");
-  const hypotheses = match[2]?.trim() ? splitTopLevel(match[2]!, ",").map(item => item.trim()) : [];
+  // A case that names no hypotheses leaves them unnamed, as Lean's does: a
+  // proof that does not recur, sorted(ins(x, y :: rest)) by cases, need not
+  // name what it does not use.
+  const hypotheses = match[2]?.trim() ? splitTopLevel(match[2]!, ",").map(item => item.trim())
+    : constructor.recursiveFields.map((_, index) => `__unnamed_ih${index}`);
   if (hypotheses.length !== constructor.recursiveFields.length || hypotheses.some(item => !SIMPLE_IDENTIFIER.test(item))) {
     throw new SurfaceError(line.number,
       `case ${pattern.name} needs ${constructor.recursiveFields.length} induction ${constructor.recursiveFields.length === 1 ? "hypothesis" : "hypotheses"}`);
@@ -10163,6 +10167,48 @@ function elaborateTacticTheorem(
         actual = stated;
       }
       current.locals.set(have[1]!, { proof, formula: actual });
+      continue;
+    }
+    // `have h (x : G) (n : Nat) : P by tactic`: a local lemma with binders, as
+    // Lean's `have h (x : G) : P := …`. The binders are read as a theorem's
+    // are, each with its guard, P is closed over them, and the script runs
+    // after they are introduced.
+    const binderHave = /^have\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*(\(.*)$/u.exec(command);
+    if (binderHave) {
+      const localName = binderHave[1]!;
+      if (current.locals.has(localName)) throw new SurfaceError(line.number, `local proof ${localName} already exists`);
+      const parsed = parseBinderGroups(binderHave[2]!, line.number);
+      const statement = /^:\s*(.+)$/su.exec(parsed.rest.trim());
+      const byAt = statement ? findTopLevelWord(statement[1]!, "by") : -1;
+      if (!parsed.binders.length || !statement || byAt < 0) {
+        throw new SurfaceError(line.number, "a local lemma with binders is written have h (x : A) : P by tactic");
+      }
+      const binders = resolveBinderTypes(parsed.binders, kernel, scope, line.number, [], variables);
+      for (const binder of binders) {
+        if (variables.has(binder.name)) throw new SurfaceError(line.number, `${binder.name} is already in scope; name the binder of ${localName} afresh`);
+      }
+      const inner = new Set([...variables, ...binders.map(item => item.name)]);
+      let proposition = parseFormula(statement[1]!.slice(0, byAt).trim(), kernel, inner, line.number, scope);
+      const introductions: string[] = [];
+      const taken = new Set([...inner, ...current.locals.keys()]);
+      for (const binder of binders) {
+        introductions.push(binder.name);
+        for (const _guard of binderAssumptions([binder])) {
+          let guardName = `${binder.name}Guard`;
+          while (taken.has(guardName)) guardName += "'";
+          taken.add(guardName);
+          introductions.push(guardName);
+        }
+      }
+      for (const binder of [...binders].reverse()) {
+        for (const guard of [...binderAssumptions([binder])].reverse()) proposition = imp(guard, proposition);
+        proposition = forall(binder.name, proposition);
+      }
+      const script = `intros ${introductions.join(" ")}; ${statement[1]!.slice(byAt + 2).trim()}`;
+      const scriptLines = [{ number: line.number, text: script, indent: line.indent + 2 }].flatMap(splitTacticLine);
+      const nested = elaborateTacticTheorem(kernel, "", [], [], [], proposition, scriptLines, scope,
+        { assumptions: current.assumptions, locals: current.locals, variables: current.variables })!;
+      current.locals.set(localName, { proof: nested.proof, formula: proposition });
       continue;
     }
     const localHave = /^have\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*(.+)$/u.exec(command);
