@@ -4,7 +4,7 @@
 // Authors: Grant Passmore
 
 import { requiresClause } from "./declaration-syntax.ts";
-import { bracketed, isIdentifier, splitAtFirstWord, splitAtToken, splitAtWord, tacticStep } from "./tactic-syntax.ts";
+import { afterHead, bracketed, isIdentifier, leadingIdentifier, simpRules, splitAtFirstWord, splitAtToken, splitAtWord, tacticStep } from "./tactic-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -1007,7 +1007,9 @@ export function elaborateTacticTheorem(
         impElim(extensionality, forallIntro(variable, proof!)));
       continue;
     }
-    const simpa = /^simpa(?:\s+with\s+(.+?)|\s*\[(.*?)\])?\s+using\s+(.+)$/u.exec(command);
+    const simpaRules = afterHead(command, "simpa") !== undefined ? simpRules(afterHead(command, "simpa")!) : undefined;
+    const simpaUsing = simpaRules && /^using\s/u.test(simpaRules.rest) ? simpaRules.rest.slice(5).trim() : undefined;
+    const simpa = simpaUsing ? [command, simpaRules!.with, simpaRules!.list, simpaUsing] : null;
     if (simpa) {
       const ruleText = simpa[1] ?? simpa[2] ?? "";
       const names = ruleText.trim() ? splitTopLevel(ruleText, ",").map(item => item.trim()) : [];
@@ -1059,7 +1061,9 @@ export function elaborateTacticTheorem(
       close(line, proof);
       continue;
     }
-    const simpAt = /^simp(?:\s+with\s+(.+?)|\s*\[(.*?)\])?\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.exec(command);
+    const simpAtRules = afterHead(command, "simp") !== undefined ? simpRules(afterHead(command, "simp")!) : undefined;
+    const simpAtTarget = simpAtRules && /^at\s/u.test(simpAtRules.rest) ? simpAtRules.rest.slice(2).trim() : undefined;
+    const simpAt = isIdentifier(simpAtTarget) ? [command, simpAtRules!.with, simpAtRules!.list, simpAtTarget] : null;
     if (simpAt) {
       const localName = simpAt[3]!;
       const local = current.locals.get(localName);
@@ -1136,7 +1140,10 @@ export function elaborateTacticTheorem(
       continue;
     }
     const simp = command === "simp" ? "" :
-      (/^simp\s+with\s+(.+)$/.exec(command)?.[1] ?? /^simp\s*\[(.*)\]$/.exec(command)?.[1]);
+      (() => {
+        const rules = afterHead(command, "simp") !== undefined ? simpRules(afterHead(command, "simp")!) : undefined;
+        return rules && !rules.rest ? rules.with ?? rules.list : undefined;
+      })();
     if (simp !== undefined) {
       const names = simp.trim() ? splitTopLevel(simp, ",").map(item => item.trim()) : [];
       const selectedLocals = new Map(names.map(item => [item, resolveLocalProof(current.locals, item, line.number, { kernel, scope, assumptions: current.assumptions }) ?? applicationRule(kernel, item, current, variables, line.number, scope, current.goal)]));
@@ -1717,7 +1724,11 @@ export function elaborateTacticTheorem(
       }
       continue;
     }
-    const relationInduction = /^induction\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s+over\s+(.+?)\s+ordered\s+by\s+(.+?)\s+certified\s+by\s+(.+)$/u.exec(command);
+    const inducted = step.head === "induction" ? splitAtFirstWord(step.rest, "over") : undefined;
+    const ordered = inducted ? splitAtFirstWord(inducted.after, "ordered") : undefined;
+    const orderedBy = ordered && /^by\s/u.test(ordered.after) ? splitAtFirstWord(ordered.after.slice(2).trim(), "certified") : undefined;
+    const relationInduction = inducted && isIdentifier(inducted.before) && ordered?.before && orderedBy?.before && /^by\s/u.test(orderedBy.after)
+      ? [command, inducted.before, ordered.before, orderedBy.before, orderedBy.after.slice(2).trim()] : null;
     if (relationInduction) {
       const targetName = relationInduction[1]!;
       if (variables.has(targetName)) {
@@ -1763,7 +1774,9 @@ export function elaborateTacticTheorem(
       ));
       continue;
     }
-    const membershipInduction = /^induction\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s+using\s+membership$/u.exec(command);
+    const inductionUsing = step.head === "induction" ? splitAtFirstWord(step.rest, "using") : undefined;
+    const membershipInduction = inductionUsing && isIdentifier(inductionUsing.before) && inductionUsing.after === "membership"
+      ? [command, inductionUsing.before] : null;
     if (membershipInduction) {
       const targetName = membershipInduction[1]!;
       if (!variables.has(targetName)) throw new SurfaceError(line.number, `unknown induction variable ${targetName}`);
@@ -1851,7 +1864,12 @@ export function elaborateTacticTheorem(
     // an assignment outside all delimiters starts the local proof expression.
     const haveAssignment = /^have\s/u.test(command) ? findTopLevel(command, ":=") : -1;
     const have = haveAssignment < 0 ? null
-      : /^have\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)(?:\s*:\s*(.+))?\s*$/u.exec(command.slice(0, haveAssignment));
+      : (() => {
+        const stated = tacticStep(command.slice(0, haveAssignment).trim()).rest;
+        if (isIdentifier(stated)) return [command, stated, undefined];
+        const clause = requiresClause(`requires ${stated}`);
+        return clause?.name && clause.formula ? [command, clause.name, clause.formula] : null;
+      })();
     if (have) {
       if (current.locals.has(have[1]!)) throw new SurfaceError(line.number, `local proof ${have[1]} already exists`);
       const stated = have[2] ? parseFormula(have[2], kernel, variables, line.number, scope) : undefined;
@@ -1900,7 +1918,8 @@ export function elaborateTacticTheorem(
     // Lean's `have h (x : G) : P := …`. The binders are read as a theorem's
     // are, each with its guard, P is closed over them, and the script runs
     // after they are introduced.
-    const binderHave = /^have\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*(\(.*)$/u.exec(command);
+    const binderName = step.head === "have" ? leadingIdentifier(step.rest) : undefined;
+    const binderHave = binderName?.rest.startsWith("(") ? [command, binderName.name, binderName.rest] : null;
     if (binderHave) {
       const localName = binderHave[1]!;
       if (current.locals.has(localName)) throw new SurfaceError(line.number, `local proof ${localName} already exists`);
@@ -1938,7 +1957,8 @@ export function elaborateTacticTheorem(
       current.locals.set(localName, { proof: nested.proof, formula: proposition });
       continue;
     }
-    const localHave = /^have\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:\s*(.+)$/u.exec(command);
+    const localClause = step.head === "have" ? requiresClause(`requires ${step.rest}`) : undefined;
+    const localHave = localClause?.name && localClause.formula ? [command, localClause.name, localClause.formula] : null;
     // `have h : P by tactic` runs the one tactic on P in a nested script and
     // keeps the result as a local proof, like a one-line indented body.
     const byClause = localHave ? findTopLevelWord(localHave[2]!, "by") : -1;
@@ -2090,7 +2110,10 @@ export function elaborateTacticTheorem(
     // or F itself. The family is a separation helper `name.family` defined
     // per use; its membership law unpacks `G ∈ family` to `P(G)`, so the
     // two goals are `P(∅)` and the step over `G ∪ {a}`.
-    const finiteInduction = /^induction\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s+with\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.exec(command);
+    const inductionWith = step.head === "induction" ? splitAtFirstWord(step.rest, "with") : undefined;
+    const inductionNames = inductionWith ? inductionWith.after.split(/\s+/u) : [];
+    const finiteInduction = inductionWith && isIdentifier(inductionWith.before) && inductionNames.length === 2 && inductionNames.every(isIdentifier)
+      ? [command, inductionWith.before, inductionNames[0], inductionNames[1]] : null;
     if (finiteInduction) {
       const [, hypothesisName, memberName, pointName] = finiteInduction as unknown as [string, string, string, string];
       const shape = finiteInductionShape(kernel, line.number, scope);
@@ -2397,7 +2420,8 @@ export function elaborateTacticTheorem(
       continue;
     }
     // `exact ⟨a, b⟩` is `refine` with every component supplied.
-    const refine = /^(?:refine|exact)\s+⟨(.*)⟩$/u.exec(command);
+    const refine = (step.head === "refine" || step.head === "exact") && step.rest.startsWith("⟨") && step.rest.endsWith("⟩")
+      ? [command, step.rest.slice(1, -1)] : null;
     if (refine) {
       let entries = splitTopLevel(refine[1]!, ",").map(item => item.trim());
       if (entries.length === 0 || entries.some(item => item.length === 0)) {
@@ -3457,7 +3481,8 @@ export function elaborateTacticTheorem(
           current.locals.set(name, fact);
         });
     }
-    const ringWith = /^ring\s*\[(.*)\]$/u.exec(command);
+    const ringRules = afterHead(command, "ring");
+    const ringWith = ringRules?.startsWith("[") && ringRules.endsWith("]") ? [command, ringRules.slice(1, -1)] : null;
     if (ringWith) {
       if (current.goal.tag !== "eq") throw new SurfaceError(line.number, "ring [rules] requires an equality goal");
       const presentation = naturalLinearArithmeticPresentation(kernel, line.number, scope);
@@ -6632,7 +6657,9 @@ export function elaborateTacticTheorem(
       close(line, arithmeticProof);
       continue;
     }
-    const settleMatch = /^settle(?:\s+with\s+(.+))?$/.exec(command);
+    const settleStep = tacticStep(command);
+    const settleMatch = settleStep.head !== "settle" ? null : !settleStep.rest ? [command, undefined]
+      : /^with\s/u.test(settleStep.rest) && settleStep.rest.slice(4).trim() ? [command, settleStep.rest.slice(4).trim()] : null;
     if (settleMatch) {
       const names = settleMatch[1] ? splitTopLevel(settleMatch[1], ",").map(item => item.trim()) : [];
       const localRules = names.flatMap(item => current.locals.has(item) ? [current.locals.get(item)!.proof] : []);
