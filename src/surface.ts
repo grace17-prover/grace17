@@ -9197,13 +9197,52 @@ function elaborateTacticTheorem(
       // Unary predicate goals are Tau soft-type queries.  The same certified
       // proof search generalizes to P(parameters..., term); it is
       // independent of mathematical `class` syntax and future type classes.
-      const facts = [...current.locals.values()].map(item => item.proof);
-      const evidence = proveLambdaTyping(kernel, current.goal, current.assumptions, facts, visibility) ??
-        proveSumTyping(kernel, current.goal, current.assumptions, facts, visibility) ??
-        proveRefinement(kernel, current.goal.args.at(-1)!, current.goal.pred,
-        current.goal.args.slice(0, -1), current.assumptions, facts, visibility) ??
-        proveRingConstantMembership(kernel, current.goal, current.assumptions, facts) ??
-        proveNumeralMembership(kernel, current.goal, current, line, scope);
+      // A membership fact in a set-builder, x ∈ H ∩ K, gives the conjuncts
+      // its definition states, x ∈ H and x ∈ K, as typing facts.
+      const openedFacts: Proof[] = [];
+      const conjuncts = (proof: Proof, formula: Formula): void => {
+        if (formula.tag === "and") {
+          conjuncts(andElimLeft(proof), formula.left);
+          conjuncts(andElimRight(proof), formula.right);
+        } else if (formula.tag === "pred") openedFacts.push(proof);
+      };
+      for (const local of current.locals.values()) {
+        if (local.formula.tag !== "pred" || local.formula.pred !== "in") continue;
+        const opening = atomOpeningRule(kernel, scope, line.number, local.formula);
+        if (!opening || opening.guards) continue;
+        try {
+          const law = kernel.checkProof(opening.rule, current.assumptions);
+          if (law.tag !== "iff" || !formulaEquals(law.left, local.formula) || law.right.tag !== "and") continue;
+          conjuncts(impElim(iffElimLeft(opening.rule), local.proof), law.right);
+        } catch { /* not a law at this fact */ }
+      }
+      const facts = [...[...current.locals.values()].map(item => item.proof), ...openedFacts];
+      const typed = (goal: Formula, depth = 0): Proof | undefined => {
+        if (goal.tag !== "pred" || goal.args.length === 0) return undefined;
+        const direct = proveLambdaTyping(kernel, goal, current.assumptions, facts, visibility) ??
+          proveSumTyping(kernel, goal, current.assumptions, facts, visibility) ??
+          proveRefinement(kernel, goal.args.at(-1)!, goal.pred, goal.args.slice(0, -1), current.assumptions, facts, visibility) ??
+          proveRingConstantMembership(kernel, goal, current.assumptions, facts) ??
+          (depth === 0 ? proveNumeralMembership(kernel, goal, current, line, scope) : undefined);
+        if (direct || depth > 2 || goal.pred !== "in") return direct;
+        // A membership goal whose definition is a conjunction is typed part by part.
+        const opening = atomOpeningRule(kernel, scope, line.number, goal);
+        if (!opening || opening.guards) return undefined;
+        let law: Formula;
+        try { law = kernel.checkProof(opening.rule, current.assumptions); } catch { return undefined; }
+        if (law.tag !== "iff" || !formulaEquals(law.left, goal) || law.right.tag !== "and") return undefined;
+        const prove = (formula: Formula): Proof | undefined => {
+          if (formula.tag === "and") {
+            const left = prove(formula.left);
+            const right = left && prove(formula.right);
+            return left && right ? andIntro(left, right) : undefined;
+          }
+          return typed(formula, depth + 1);
+        };
+        const parts = prove(law.right);
+        return parts ? impElim(iffElimRight(opening.rule), parts) : undefined;
+      };
+      const evidence = typed(current.goal);
       if (!evidence) {
         const member = proveCarrierMembership(kernel, scope, line.number, current.goal, current.assumptions,
           [...current.locals.values()].map(item => item.proof));
@@ -10438,7 +10477,15 @@ function elaborateTacticTheorem(
       const taken = new Set([...variables, ...current.locals.keys()]);
       const names: string[] = [];
       let goal: Formula = current.goal;
-      while (goal.tag === "forall" || goal.tag === "imp") {
+      for (;;) {
+        // A defined predicate whose body begins with ∀ or →, `A ⊆ B`, is
+        // looked through, as the named form `intros x hx` does.
+        if (goal.tag === "pred") {
+          const opened = unfoldPredicateGoal(kernel, scope, line.number, goal, current.assumptions, current.locals, ["forall", "imp"]);
+          if (!opened) break;
+          goal = opened.formula;
+        }
+        if (goal.tag !== "forall" && goal.tag !== "imp") break;
         let name: string;
         if (goal.tag === "forall") {
           name = goal.variable;
@@ -10451,7 +10498,9 @@ function elaborateTacticTheorem(
         names.push(name);
         goal = goal.tag === "forall" ? substituteFormula(goal.body, goal.variable, v(name)) : goal.right;
       }
-      if (!names.length) throw new SurfaceError(line.number, `intros found no ∀ or premise to introduce in the goal ${formatFormula(current.goal)}`);
+      // Nothing to introduce is no error, as in Lean, so `t <;> intros <;> u`
+      // runs on goals with binders and goals without alike.
+      if (!names.length) continue;
       command = `intros ${names.join(" ")}`;
     }
     const intros = /^intros\s+(.+)$/u.exec(command);
@@ -16919,7 +16968,27 @@ function parseProofExpression(
   // thm with (by omega).
   const inlineScript = /^by\s+(.+)$/su.exec(text.trim());
   if (inlineScript) {
-    const wanted = expressionContext.expectedConclusion;
+    // (by tactics : P), as Lean writes it: the script proves the stated P,
+    // which a position with no expected proposition, rcases (by omega : …),
+    // needs. The proposition follows the last ` : ` outside brackets.
+    let ascribed: Formula | undefined;
+    {
+      const body = inlineScript[1]!;
+      let depth = 0, cut = -1;
+      for (let index = 0; index < body.length; index += 1) {
+        const character = body[index]!;
+        if ("([{⟨".includes(character)) depth += 1;
+        else if (")]}⟩".includes(character)) depth -= 1;
+        else if (depth === 0 && body.startsWith(" : ", index)) cut = index;
+      }
+      if (cut > 0) {
+        try {
+          ascribed = parseFormula(body.slice(cut + 3).trim(), kernel, variables, line, scope);
+          inlineScript[1] = body.slice(0, cut);
+        } catch (error) { if (!(error instanceof SurfaceError)) throw error; }
+      }
+    }
+    const wanted = ascribed ?? expressionContext.expectedConclusion;
     if (!wanted) {
       throw new SurfaceError(line, "a proof (by …) here has no proposition to prove; state it with have h : P by …, or place it where the proposition is known");
     }

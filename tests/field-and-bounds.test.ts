@@ -274,3 +274,28 @@ proof
 `);
   assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
 });
+
+test("intros looks through ⊆ and is a no-op without binders; typecheck reads memberships in set-builders; (by tactics : P)", () => {
+  const result = check("IntrosTypecheck", `import Grace.Cumulus.Algebra.Group.Subgroup
+
+theorem Subgroup.inter (H K G : Set)
+  requires subH : Subgroup(H, G)
+  requires subK : Subgroup(K, G)
+  shows Subgroup(H ∩ K, G)
+proof
+  refine ⟨(Subgroup.group with subH), _, _, _, _⟩ <;> intros <;> typecheck
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
+  const ascribed = check("AscribedScript", `import Grace.Cumulus.Int
+
+theorem residues (n : Nat)
+  shows n % 2 = 0 ∨ n % 2 = 1
+proof
+  rcases (by omega : n % 2 = 0 ∨ n % 2 = 1) with r | r
+  . left
+    exact r
+  . right
+    exact r
+`);
+  assert.equal(ascribed.ok, true, JSON.stringify(ascribed.error ?? ascribed).slice(0, 2000));
+});
