@@ -10826,12 +10826,30 @@ function elaborateTacticTheorem(
             throw new SurfaceError(line.number,
               `refine needs a witness for ${formatFormula(formula)}`);
           }
+          // `_` as the witness: the next entry, a proof, states the body at
+          // the witness (or its first conjunct when entries follow), and
+          // matching the two fixes it, as Lean's ⟨_, h⟩ does.
+          let inferred: Term | undefined;
           if (entry === "_") {
-            throw new SurfaceError(line.number,
-              "refine cannot infer an existential witness; write the witness explicitly");
+            const following = entries[cursor + 1];
+            if (following && following !== "_" && following !== "?_") {
+              try {
+                const evidence = parseProofExpression(kernel, following, current, variables, line.number, scope, {});
+                const stated = kernel.checkProof(evidence, current.assumptions);
+                const pattern = cursor + 1 < entries.length - 1 && formula.body.tag === "and" ? formula.body.left : formula.body;
+                const substitution = new Map<string, Term>();
+                if (matchFormula(pattern, stated, new Set([formula.variable]), substitution)) inferred = substitution.get(formula.variable);
+              } catch (error) {
+                if (!(error instanceof SurfaceError) && !(error instanceof KernelError)) throw error;
+              }
+            }
+            if (!inferred) {
+              throw new SurfaceError(line.number,
+                "refine cannot infer an existential witness; write the witness explicitly");
+            }
           }
           cursor += 1;
-          const witness = existentialWitness(kernel, scope, line.number, formula, parseTerm(entry, kernel, variables, line.number, scope));
+          const witness = inferred ?? existentialWitness(kernel, scope, line.number, formula, parseTerm(entry, kernel, variables, line.number, scope));
           const instance = substituteFormula(formula.body, formula.variable, witness);
           // The bound of the witness, a ∈ ℕ in ∃ a ∈ ℕ, …, is routine.
           if (instance.tag === "and") witnessGuards.add(formulaCanonical(instance.left));
@@ -25201,7 +25219,7 @@ function displayOperations(
  * `for`, and otherwise the error asks for the function by name.
  */
 function functionNotationApplication(
-  kernel: Kernel, scope: SurfaceScope, name: string, args: readonly Term[], line: number,
+  kernel: Kernel, scope: SurfaceScope, name: string, args: readonly Term[], line: number, loose = false,
 ): Term | undefined {
   const candidates = visibleInfixNotationGroups(kernel, scope, line, "function", "function").get(name)
     ?.filter(item => item.hypothesis?.parameters?.length === args.length);
@@ -25219,6 +25237,22 @@ function functionNotationApplication(
       if (!found.some(item => termEquals(item.term, instantiated))) found.push({ term: instantiated, ...(carrier ? { carrier } : {}) });
     }
   }
+  // A compound argument, det(A * B), takes the structure from a hypothesis
+  // about a term inside it, Matrix(A, R, n, n), as the operation A * B
+  // itself does: the other parameters of that hypothesis, R and n, are
+  // the argument's.
+  if (found.length === 0 && loose) {
+    for (const notation of candidates) {
+      const pattern = notation.hypothesis!;
+      for (const fact of facts) {
+        if (fact.tag !== "pred" || fact.pred !== pattern.predicate || fact.args.length !== pattern.arity) continue;
+        const instantiated = functionNotationTemplate(pattern, fact, args, true);
+        if (!instantiated) continue;
+        if (!found.some(item => termEquals(item.term, instantiated))) found.push({ term: instantiated });
+      }
+    }
+    if (found.length !== 1) return undefined;
+  }
   if (found.length === 0) return undefined;
   if (found.length === 1) return found[0]!.term;
   const composites = hypothesisOperations(facts, visibleHypothesisFunctionNotations(kernel, scope, line));
@@ -25228,6 +25262,11 @@ function functionNotationApplication(
   throw new SurfaceError(line, `ambiguous notation ${name}(${args.map(argument => formatTerm(argument)).join(", ")}); hypotheses in scope supply ${found.map(item => formatTerm(item.term)).join(" and ")}; write the function by name`);
 }
 
+/** Whether `sought` occurs as a proper subterm of `term`. */
+function termOccursIn(term: Term, sought: Term): boolean {
+  return term.tag === "app" && term.args.some(argument => termEquals(argument, sought) || termOccursIn(argument, sought));
+}
+
 /**
  * The template of a function form at a hypothesis and the written
  * arguments, or undefined when an argument tied to a pattern variable is
@@ -25235,12 +25274,18 @@ function functionNotationApplication(
  * parameters stay as the holes `$argument0`, `$argument1`, … for printing.
  */
 function functionNotationTemplate(
-  pattern: HypothesisPattern, fact: Extract<Formula, { readonly tag: "pred" }>, args?: readonly Term[],
+  pattern: HypothesisPattern, fact: Extract<Formula, { readonly tag: "pred" }>, args?: readonly Term[], inside = false,
 ): Term | undefined {
   let term = pattern.output!;
   for (const [index, parameter] of pattern.parameters!.entries()) {
     const position = pattern.names.indexOf(parameter);
     if (position >= 0) {
+      // Loosely, the hypothesis's term need only occur inside the argument,
+      // which then stands in its place.
+      if (args && inside && args[index]!.tag === "app" && termOccursIn(args[index]!, fact.args[position]!)) {
+        term = substituteTerm(term, parameter, v(`$argument${index}`));
+        continue;
+      }
       if (args && !termEquals(fact.args[position]!, args[index]!)) return undefined;
     } else term = substituteTerm(term, parameter, v(`$argument${index}`));
   }
@@ -26703,6 +26748,10 @@ function parseTerm(
         !resolveOptional(rawSymbol, scope, candidate => kernel.predicates.has(candidate))) {
         const forms = visibleInfixNotationGroups(kernel, scope, line, "function", "function").get(rawSymbol);
         if (forms?.length) {
+          // Only where nothing else gives the name a meaning: a hypothesis
+          // about a term inside the argument supplies the form.
+          const inside = !overrides.length ? functionNotationApplication(kernel, scope, rawSymbol, args, line, true) : undefined;
+          if (inside) return inside;
           const shapes = [...new Set(forms.map(item => shortName(item.hypothesis!.predicate)))].join(", ");
           throw new SurfaceError(line, `no hypothesis in scope supplies ${token.text}(${forms[0]!.hypothesis!.parameters!.join(", ")}); it needs one of ${shapes}`);
         }

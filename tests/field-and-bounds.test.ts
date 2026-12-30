@@ -329,3 +329,36 @@ proof
 `);
   assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
 });
+
+test("statements read as written: det(A * B), G ⧸ ker(φ) ≃* im(φ), ⟨_, proof⟩ infers its witness, IntegralDomain(R)", () => {
+  const result = check("Statements", `import Grace.Cumulus.Algebra.Ring.DeterminantProduct
+import Grace.Cumulus.Algebra.Ring.MatrixEntries
+import Grace.Cumulus.Algebra.Group.FirstIsomorphism
+import Grace.Cumulus.Algebra.Polynomial.Degree
+
+theorem determinant.mul (R : Set) (n : Nat) (A B : R ^ n × n)
+  requires comm : CommRing(R)
+  shows det(A * B) = det(A) * det(B)
+proof
+  exact Matrix.det_mul at R, n, A, B, A * B with comm, rfl
+
+theorem first_isomorphism (φ G H : Set)
+  requires hom : φ : G →* H
+  shows G ⧸ ker(φ) ≃* im(φ)
+proof
+  exact ⟨_, (GroupHom.first_isomorphism_range with hom)⟩
+
+section Degree
+variable (R : Set)
+hypothesis domain : IntegralDomain(R)
+
+theorem degree.mul (p q : polynomialRing(R, 1)) (a b : Nat)
+  requires degreeP : HasDegree(R, p, a)
+  requires degreeQ : HasDegree(R, q, b)
+  shows HasDegree(R, p * q, a + b)
+proof
+  sorry
+end Degree
+`);
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 2000));
+});
