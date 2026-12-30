@@ -3,6 +3,8 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
+import { appendFileSync } from "node:fs";
+import { parseTermSyntax, type TermGrammar } from "./term-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -1091,8 +1093,39 @@ export function parseTerm(
   const result = expression(0, expectedSort);
   if (cursor !== tokens.length) throw new SurfaceError(line, `unexpected token ${tokens[cursor]!.text}`);
   surfaceState.wholeTermAnnotation = annotationSpans.get(`0 ${tokens.length}`);
+  // Shadow reading: the syntax-only parser must read every term this one
+  // reads. Off unless G17_SHADOW_SYNTAX names a log file.
+  if (shadowSyntaxLog) {
+    const grammar: TermGrammar = {
+      infix: (token, exponent) => {
+        const shape = (exponent ? baseGroups : notationGroups).get(token)?.[0];
+        return shape ? { precedence: shape.precedence, associativity: shape.associativity, ringPower: shape.target === "$ringPower" } : undefined;
+      },
+      prefix: (token, exponent) => (exponent ? basePrefixes : prefixGroups).get(token)?.[0]?.precedence,
+      postfix: token => postfixGroups.get(token)?.[0]?.precedence,
+      indexedPostfix: token => {
+        const shape = indexedPostfix.get(token)?.[0];
+        if (!shape) return undefined;
+        const [open, close] = shape.token.split("_");
+        return { open: open!, close: close!, precedence: shape.precedence };
+      },
+      constant: token => Boolean(constantGroups.get(token)?.length),
+      binder: token => {
+        const candidates = binderGroups.get(token);
+        if (!candidates?.length) return undefined;
+        return candidates.find(item => item.module !== undefined && item.module === scope.moduleName)?.precedence ||
+          Math.max(...candidates.map(item => item.precedence || BINDER_BODY_PRECEDENCE));
+      },
+    };
+    try { parseTermSyntax(tokens, grammar); }
+    catch (error) {
+      appendFileSync(shadowSyntaxLog, `${JSON.stringify({ module: scope.moduleName, line, text, error: error instanceof Error ? error.message : String(error) })}\n`);
+    }
+  }
   return result;
 }
+
+const shadowSyntaxLog = typeof process !== "undefined" ? process.env?.G17_SHADOW_SYNTAX : undefined;
 
 /**
  * The natural t + 1 is succ(t): one term for the successor however it is
