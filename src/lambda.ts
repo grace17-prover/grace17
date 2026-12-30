@@ -602,6 +602,15 @@ export function proveBoundedTyping(kernel: Kernel, goal: Formula, assumptions: r
       }
     }
   }
+  // p ∈ A × B gives fst(p) ∈ A and snd(p) ∈ B.
+  if (bound.tag === "app" && bound.args.length === 2 && bound.fn.split(".").at(-1) === "product") {
+    for (const [coordinate, law] of [["fst", "Grace.Cumulus.Set.Tuple.fst.member"], ["snd", "Grace.Cumulus.Set.Tuple.snd.member"]] as const) {
+      if (!kernel.theorems.has(law)) continue;
+      const proof = impElim(at(theorem(law), v(point), bound.args[0]!, bound.args[1]!), assume(membership));
+      try { kernel.checkProof(proof, inner); innerFacts.push(proof); } catch { /* another product symbol */ }
+      void coordinate;
+    }
+  }
   // β steps, outermost first, at most a few nested lambdas deep.
   const steps: { readonly before: Formula; readonly equation: Proof; readonly target: Term }[] = [];
   const findRedex = (formula: Formula): Term | undefined => {

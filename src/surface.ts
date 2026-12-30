@@ -20141,15 +20141,11 @@ function proveLambdaTyping(kernel: Kernel, goal: Formula, assumptions: readonly 
     if (statement.tag !== "imp" || !formulaEquals(statement.right, formula)) return undefined;
     const values = statement.left;
     if (values.tag !== "forall" || values.body.tag !== "imp") return undefined;
-    const point = "λt";
-    const inDomain = substituteFormula(values.body.left, values.variable, v(point));
-    const member = substituteFormula(values.body.right, values.variable, v(point));
-    if (inDomain.tag !== "pred" || !termEquals(inDomain.args[1]!, domain) || member.tag !== "pred") return undefined;
-    const inner = [...assumptions, inDomain];
-    const evidence = proveRefinement(kernel, member.args.at(-1)!, member.pred, member.args.slice(0, -1), inner, facts, visibility);
-    if (!evidence) return undefined;
-    return impElim(law, forallIntro(values.variable === point ? point : point,
-      impIntro(inDomain, evidence)));
+    const inDomain = values.body.left;
+    if (inDomain.tag !== "pred" || !termEquals(inDomain.args[1]!, domain)) return undefined;
+    // ∀ t ∈ A, e[t] ∈ B, as typecheck proves bounded typing goals.
+    const evidence = proveBoundedTyping(kernel, values, assumptions, facts, visibility);
+    return evidence ? impElim(law, evidence) : undefined;
   };
   const proof = direct(goal);
   if (proof) return proof;
@@ -23643,6 +23639,11 @@ function sumStructure(kernel: Kernel, scope: SurfaceScope, groups: ReadonlyMap<s
   body: Term, line: number): { readonly add: Term; readonly zero: Term; readonly carrier: Term } | undefined {
   const placed = scope.rings?.length ? placedRing(kernel, scope, [body]) : undefined;
   if (placed) return { add: placed.add, zero: placed.zero, carrier: placed.carrier };
+  // A natural body sums in the naturals, under natAddition with 0.
+  const natAddition = "Grace.Cumulus.Nat.BigSum.natAddition";
+  if (kernel.functions.get(natAddition) === 0 && termHasType(kernel, body, "Nat", scope)) {
+    return { add: app(natAddition), zero: nat(0n), carrier: app("omega") };
+  }
   const plus = (groups.get("+") ?? []).filter(item => item.hypothesis);
   if (!plus.length) return undefined;
   const operation = selectHypothesisOperation(kernel, scope, plus, [body], line, true);
@@ -24807,11 +24808,23 @@ function parseTerm(
         `the body of ${notation.token} ${index.text} ${comparison.text} …, … must apply a sequence to ${index.text}, as in u(${index.text}), be the value of a graph declared as a sequence, or be any term with ${index.text} once Grace.Cumulus.Set.Lambda is imported`);
       // A sum in a structure: the declaration whose sort the body has, and
       // otherwise the monoid sum in the ring whose + the body selects.
-      const typed = binderCandidates.filter(item => kernel.functions.get(item.target) === 2 && item.operandType &&
-        termHasType(kernel, body, item.operandType, scope));
+      // The body's sort is read with the index typed, as it was read.
+      boundVariables.add(index.text);
+      boundTypes.set(index.text, { name: index.text, type: "Nat" });
+      boundFacts.push(pred("Nat", v(index.text)));
+      let typed: SurfaceNotationRecord[];
+      let structure: ReturnType<typeof sumStructure>;
       const monoidSums = binderCandidates.filter(item => kernel.functions.get(item.target) === 4);
+      try {
+        typed = binderCandidates.filter(item => kernel.functions.get(item.target) === 2 && item.operandType !== undefined &&
+          termHasType(kernel, body, item.operandType, scope));
+        structure = !typed.length && monoidSums.length ? sumStructure(kernel, scope, baseGroups, body, line) : undefined;
+      } finally {
+        boundVariables.delete(index.text);
+        boundTypes.delete(index.text);
+        boundFacts.pop();
+      }
       if (!typed.length && monoidSums.length) {
-        const structure = sumStructure(kernel, scope, baseGroups, body, line);
         // A ring whose carrier is a sort with its own ∑, ℝ with
         // realPartialSum, keeps that sort's declaration.
         const carrierSort = structure ? boundedCarrierType(kernel, structure.carrier) : undefined;
