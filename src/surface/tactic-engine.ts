@@ -3,7 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
-import { requiresClause } from "./declaration-syntax.ts";
+import { closingBracket, requiresClause } from "./declaration-syntax.ts";
 import { afterHead, bracketed, isIdentifier, leadingIdentifier, simpRules, splitAtFirstWord, splitAtToken, splitAtWord, tacticStep } from "./tactic-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
@@ -561,7 +561,12 @@ export function elaborateTacticTheorem(
       // f(x, y) = … f(…) … matches its own right side, so simp would unfold
       // it without end. Each call present unfolds once, as unfold f does,
       // and simp then works with the other rules.
-      const simpCall = /^simp\s*\[(.*)\](\s+at\s+(\S+))?$/u.exec(raw.text);
+      const simpCallRest = afterHead(raw.text, "simp");
+      const simpCallEnd = simpCallRest?.startsWith("[") ? closingBracket(simpCallRest, 0) : -1;
+      const simpCallTail = simpCallEnd > 0 ? simpCallRest!.slice(simpCallEnd + 1).trim() : undefined;
+      const simpCallTarget = simpCallTail && /^at\s+\S+$/u.test(simpCallTail) ? simpCallTail.slice(2).trim() : undefined;
+      const simpCall = simpCallTail !== undefined && (!simpCallTail || simpCallTarget)
+        ? [raw.text, simpCallRest!.slice(1, simpCallEnd), simpCallTarget ? ` at ${simpCallTarget}` : undefined, simpCallTarget] : null;
       if (simpCall && pending[0]) {
         const names = splitTopLevel(simpCall[1]!, ",").map(item => item.trim()).filter(Boolean);
         const target = simpCall[3] ? pending[0].locals.get(simpCall[3])?.formula : pending[0].goal;
@@ -587,7 +592,8 @@ export function elaborateTacticTheorem(
         lines.splice(lineIndex + 1, 0, inner(`__each ${id}`));
       }
       // all_goals t: t on every goal pending.
-      const every = /^all_goals\s+(.+)$/u.exec(lines[lineIndex]!.text);
+      const everyStep = tacticStep(lines[lineIndex]!.text);
+      const every = everyStep.head === "all_goals" && everyStep.rest ? [lines[lineIndex]!.text, everyStep.rest] : null;
       if (every) {
         const id = combinatorCount++;
         combinatorTargets.set(id, { tactic: every[1]! });
@@ -596,7 +602,8 @@ export function elaborateTacticTheorem(
         continue;
       }
       // try t: t, or nothing when t fails.
-      const attempt = /^try\s+(.+)$/u.exec(lines[lineIndex]!.text);
+      const attemptStep = tacticStep(lines[lineIndex]!.text);
+      const attempt = attemptStep.head === "try" && attemptStep.rest ? [lines[lineIndex]!.text, attemptStep.rest] : null;
       if (attempt) {
         lines[lineIndex] = { ...lines[lineIndex]!, text: attempt[1]! };
         tolerantLines.add(lines[lineIndex]!);
@@ -650,7 +657,11 @@ export function elaborateTacticTheorem(
     try {
     let command = expandUserTactic(kernel, line.text, scope, line.number);
     // Explicit bounds are required; omission never enables recursive relief.
-    const simpConfig = /^(simp|simpa)\s+\(([^)]*)\)(.*)$/u.exec(command);
+    const configured = ["simpa", "simp"].find(name => afterHead(command, name)?.startsWith("(") && /\s/u.test(command[name.length] ?? ""));
+    const configRest = configured ? afterHead(command, configured)! : "";
+    const configEnd = configured ? closingBracket(configRest, 0) : -1;
+    const simpConfig = configured && configEnd > 0 && !configRest.slice(1, configEnd).includes("(")
+      ? [command, configured, configRest.slice(1, configEnd), configRest.slice(configEnd + 1)] : null;
     const simpSettings = simpConfig ? parseSimpSettings(simpConfig[2]!, line.number) : {};
     const backchain = simpSettings.backchain ?? false;
     const compute = simpSettings.compute;
@@ -659,7 +670,9 @@ export function elaborateTacticTheorem(
     const current = focused(line);
     // linarith [h, thm at x] and the like: the listed proofs join the
     // context for this call, as in Lean.
-    const arithmeticFacts = /^(n?linarith|positivity)\s*\[(.*)\]$/u.exec(command);
+    const factTactic = ["nlinarith", "linarith", "positivity"].find(name => afterHead(command, name)?.startsWith("["));
+    const factList = factTactic ? afterHead(command, factTactic)! : "";
+    const arithmeticFacts = factTactic && factList.endsWith("]") ? [command, factTactic, factList.slice(1, -1)] : null;
     if (arithmeticFacts) {
       for (const [index, item] of splitTopLevel(arithmeticFacts[2]!, ",").map(part => part.trim()).filter(Boolean).entries()) {
         const proof = parseProofExpression(kernel, item, current, variables, line.number, scope);
@@ -676,7 +689,11 @@ export function elaborateTacticTheorem(
     // equation, equivalence, or universally quantified one, as Lean's
     // simp [*] does.
     {
-      const listed = /^(simpa?\s*\[)(.*?)(\].*)$/u.exec(command);
+      const listedHead = ["simpa", "simp"].find(name => afterHead(command, name)?.startsWith("["));
+      const listedStart = listedHead ? command.indexOf("[", listedHead.length) : -1;
+      const listedEnd = listedStart >= 0 ? closingBracket(command, listedStart) : -1;
+      const listed = listedEnd > 0
+        ? [command, command.slice(0, listedStart + 1), command.slice(listedStart + 1, listedEnd), command.slice(listedEnd)] : null;
       if (listed && splitTopLevel(listed[2]!, ",").some(item => item.trim() === "*")) {
         const rewrites = [...current.locals.entries()].filter(([, fact]) => {
           let formula = fact.formula;
@@ -1862,7 +1879,7 @@ export function elaborateTacticTheorem(
     }
     // Named implicit arguments may contain := inside the proposition. Only
     // an assignment outside all delimiters starts the local proof expression.
-    const haveAssignment = /^have\s/u.test(command) ? findTopLevel(command, ":=") : -1;
+    const haveAssignment = step.head === "have" ? findTopLevel(command, ":=") : -1;
     const have = haveAssignment < 0 ? null
       : (() => {
         const stated = tacticStep(command.slice(0, haveAssignment).trim()).rest;
@@ -2247,7 +2264,11 @@ export function elaborateTacticTheorem(
     // The case headers of an induction over a finite set: `| empty =>` names
     // nothing; `| insert using ih =>` introduces G, a, the hypothesis ih,
     // and the facts GSubset, GFinite, aMember, aFresh, or all five by name.
-    const finiteCase = /^\|\s*(empty|insert)(?:\s+using\s+(.+?))?\s*=>$/u.exec(command);
+    const caseBody = step.head === "|" && step.rest.endsWith("=>") ? step.rest.slice(0, -2).trim() : undefined;
+    const caseLabel = caseBody !== undefined ? leadingIdentifier(caseBody) : undefined;
+    const caseUsing = caseLabel?.rest && /^using\s/u.test(caseLabel.rest) ? caseLabel.rest.slice(5).trim() : undefined;
+    const finiteCase = caseLabel && (caseLabel.name === "empty" || caseLabel.name === "insert") && (!caseLabel.rest || caseUsing)
+      ? [command, caseLabel.name, caseUsing] : null;
     if (finiteCase) {
       const opened = finiteInductionCases.get(current);
       if (!opened) throw new SurfaceError(line.number, "a case header `| empty =>` or `| insert using ih =>` follows `induction finite with G a`");
@@ -2301,7 +2322,8 @@ export function elaborateTacticTheorem(
       if (!names.length) continue;
       command = `intros ${names.join(" ")}`;
     }
-    const intros = /^intros\s+(.+)$/u.exec(command);
+    const introduced = tacticStep(command);
+    const intros = introduced.head === "intros" && introduced.rest ? [command, introduced.rest] : null;
     if (intros) {
       const names = intros[1]!.split(/[\s,]+/u).filter(Boolean);
       if (names.length === 0 || names.some(item => !SIMPLE_IDENTIFIER.test(item))) {
@@ -3470,7 +3492,7 @@ export function elaborateTacticTheorem(
     // The ring tactics read the conjuncts of memberships in set-builders as
     // the arithmetic ones do: f ∈ functionSpace(X, B) gives f : X → B, so
     // that ring places f(x) in B.
-    if (/^(?:ring|field|field_simp|linear_combination)\b/u.test(command)) {
+    if (["ring", "field", "field_simp", "linear_combination"].some(name => command.startsWith(name) && !/\w/u.test(command[name.length] ?? ""))) {
       const known = new Set([...current.locals.values()].map(item => formulaCanonical(item.formula)));
       openedMembershipFacts(kernel, scope, line.number, current.locals, current.assumptions)
         .forEach((fact, index) => {
@@ -3696,7 +3718,11 @@ export function elaborateTacticTheorem(
     // one call; the default keeps routine identities cheap.
     // `field` is `ring`, which clears denominators proved nonzero.
     if (command === "field" || command === "field_simp") command = "ring";
-    const ringConfig = /^ring\s+\(monomials\s*:=\s*(\d+)\)(.*)$/u.exec(command);
+    const ringOptionText = afterHead(command, "ring");
+    const ringOptionEnd = ringOptionText?.startsWith("(") && /\s/u.test(command[4] ?? "") ? closingBracket(ringOptionText, 0) : -1;
+    const ringOption = ringOptionEnd > 0 ? splitAtToken(ringOptionText!.slice(1, ringOptionEnd), ":=") : undefined;
+    const ringConfig = ringOption?.before === "monomials" && /^\d+$/u.test(ringOption.after)
+      ? [command, ringOption.after, ringOptionText!.slice(ringOptionEnd + 1)] : null;
     const ringOptions: RingOptions = ringConfig ? { monomials: Number(ringConfig[1]) } : defaultRingOptions;
     if (ringConfig) command = "ring" + ringConfig[2]!;
     const ringStep = tacticStep(command);
