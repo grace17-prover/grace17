@@ -1383,7 +1383,10 @@ preserved. See [tactics](tactics.md).
 ## Scoped ring operations
 
 Inside a theorem section, write `notation ring R := (A, add, zero, neg, mul, one)`
-to use algebra syntax for those operation graphs. Several rings can coexist,
+to use algebra syntax for those operation graphs. Five pieces,
+`notation ring S := (A, add, zero, mul, one)`, are a semiring: everything
+reads as in a ring except negation and subtraction, which are errors that
+say so, and a natural `0 - 0` beside them is written `(0:N) - 0`. Several rings can coexist,
 with `R[expression]` to disambiguate, polynomial rings, quotients, and
 restrictions are named `R[I]`, `P ⧸ J`, and `R ↾ T`, and a scope name stands
 for its pieces in `IsField(R)`, `IsMaximalIdeal(P, M)`, or

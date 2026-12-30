@@ -104,6 +104,19 @@ function reliefState(options: SimpOptions): ReliefState {
   return { policy, remaining: policy ? policy.work : 0, active: new Set(), visibility: options.visibility, instances: options.instances };
 }
 
+// Membership in an algebraic carrier, t ∈ A or ∀ k ∈ n, t ∈ A, proved by
+// closure under the operations of a ring or semiring in scope; installed by
+// the elaborator, which knows the scope, around the tactics that relieve.
+type CarrierMembership = (wanted: Formula, context: readonly Formula[], facts: readonly Proof[]) => Proof | undefined;
+let carrierMembership: CarrierMembership | undefined;
+
+/** Run f with carrier membership proved by `hook` where a premise asks for it. */
+export function withCarrierMembership<T>(hook: CarrierMembership, f: () => T): T {
+  const previous = carrierMembership;
+  carrierMembership = hook;
+  try { return f(); } finally { carrierMembership = previous; }
+}
+
 /** No case splits, existential guesses, or calls into the general settle search. */
 function relieveHypothesis(
   kernel: Kernel, wanted: Formula, rules: readonly Proof[],
@@ -144,6 +157,10 @@ function relieveHypothesis(
   if (wanted.tag === "forall") {
     const bounded = proveBoundedTyping(kernel, wanted, context, facts, state.visibility);
     if (bounded) { report("context"); return bounded; }
+  }
+  if (carrierMembership && (wanted.tag === "forall" || (wanted.tag === "pred" && wanted.pred === "in"))) {
+    const member = carrierMembership(wanted, context, facts);
+    if (member) { report("context"); return member; }
   }
   if (wanted.tag === "and") {
     const left = relieveHypothesis(kernel, wanted.left, rules, context, facts, state, depth, ceiling);
@@ -389,6 +406,40 @@ export function withinComputeBudget(kernel: Kernel, left: Term, right: Term, bud
 export function boundedComputation(kernel: Kernel, left: Term, right: Term, budget = DEFAULT_COMPUTE_BUDGET): Proof | undefined {
   if (!withinComputeBudget(kernel, left, right, budget)) return undefined;
   try { return kernel.proveComputation(left, right, budget); } catch { return undefined; }
+}
+
+/**
+ * Closed natural arithmetic folded to its value, as Lean's simp reduces
+ * 1 + 1 to 2: an addition, product, truncated difference, power, or
+ * successor of literals, at any depth, each step a computation certificate.
+ */
+export function foldNumerals(kernel: Kernel, term: Term): { readonly term: Term; readonly proof: Proof } | undefined {
+  if (term.tag !== "app" || term.args.length === 0) return undefined;
+  const folded = term.args.map(argument => foldNumerals(kernel, argument));
+  let current: Term = term;
+  let proof: Proof | undefined;
+  if (folded.some(Boolean)) {
+    current = app(term.fn, ...term.args.map((argument, index) => folded[index]?.term ?? argument));
+    proof = congr(term.fn, ...term.args.map((argument, index) => folded[index]?.proof ?? refl(argument)));
+  }
+  const values = current.tag === "app" ? current.args.map(naturalValue) : [];
+  const leaf = term.fn.split(".").slice(-3).join(".");
+  let value: bigint | undefined;
+  if (values.length && values.every(item => item !== undefined)) {
+    const [a, b] = values as bigint[];
+    if (term.fn === "succ" && values.length === 1) value = a! + 1n;
+    else if (values.length === 2 && leaf.endsWith("Nat.Rec.add")) value = a! + b!;
+    else if (values.length === 2 && leaf.endsWith("Nat.Rec.mul")) value = a! * b!;
+    else if (values.length === 2 && leaf.endsWith("Subtraction.sub")) value = a! > b! ? a! - b! : 0n;
+    else if (values.length === 2 && leaf.endsWith("Nat.Pow.pow") && b! <= 256n && a! <= 1n << 64n) value = a! ** b!;
+  }
+  if (value !== undefined && (term.fn !== "succ" || naturalValue(term) === undefined)) {
+    try {
+      const computed = kernel.proveComputation(current, nat(value));
+      return { term: nat(value), proof: proof ? calc(proof, computed) : computed };
+    } catch { /* left as it is */ }
+  }
+  return proof ? { term: current, proof } : undefined;
 }
 
 /** An equation without variables that mentions a numeral under a function. */
@@ -669,6 +720,30 @@ export function simplifyFormulaFact(
   return { formula, proof };
 }
 
+/**
+ * Simplify a fact, and the bodies of the lambdas in it: the equality engine
+ * normalizes outside lambdas, and the rules are then applied inside them, as
+ * in the summand of a sum, until neither changes the fact.
+ */
+export function simplifyFactThroughLambdas(kernel: Kernel, factProof: Proof, options: SimpOptions): SimplifiedFact {
+  const assumptions = options.assumptions ?? [];
+  const once = (proof: Proof): SimplifiedFact => kernel.checkProof(proof, assumptions).tag === "eq"
+    ? simplifyEqualityFact(kernel, proof, options) : simplifyFormulaFact(kernel, proof, options);
+  let result = once(factProof);
+  for (let round = 0; round < 8 && liftedInFormula(result.formula).length; round += 1) {
+    const simplified = simplifyInsideLambdas(kernel, result.formula, options);
+    if (simplified && !formulaEquals(simplified.goal, result.formula)) {
+      result = once(simplified.forward(result.proof));
+      continue;
+    }
+    if (!Array.isArray(options.using)) break;
+    const inside = simplifyFormulaFact(kernel, result.proof, options);
+    if (formulaEquals(inside.formula, result.formula)) break;
+    result = once(inside.proof);
+  }
+  return result;
+}
+
 /** Rewrite a proved formula and retain evidence for the transformed fact. */
 export function rewriteFact(
   kernel: Kernel,
@@ -733,6 +808,12 @@ export function rewriteFact(
     if (normal) return { formula: normal.goal, proof: normal.forward(proof) };
     return { formula, proof };
     }
+  }
+  // Inside a lambda, as in a goal: the summand of a sum is rewritten.
+  const inside = rewriteInsideLambdas(kernel, original, ruleProof, assumptions, facts, reverse, relief, visibility);
+  if (inside) {
+    const proof = inside.forward(factProof);
+    if (formulaEquals(kernel.checkProof(proof, assumptions), inside.goal)) return { formula: inside.goal, proof };
   }
   // n + 1 and succ(n) are one natural, as in a goal.
   if (successorAlignment && !aligningSuccessors) {
@@ -855,9 +936,14 @@ export function simplifyEqualityGoal(kernel: Kernel, goal: Formula, options: Sim
   };
   const left = normalize(kernel, goal.left, rewrites, assumptions, facts, factIndex, refinements, relieve, budget, options.stats);
   const right = normalize(kernel, goal.right, rewrites, assumptions, facts, factIndex, refinements, relieve, budget, options.stats);
+  // Closed numeral arithmetic left by the rules is evaluated.
+  const leftFold = foldNumerals(kernel, left.value);
+  const rightFold = foldNumerals(kernel, right.value);
+  const leftProof = leftFold ? calc(left.proof, leftFold.proof) : left.proof;
+  const rightProof = rightFold ? calc(right.proof, rightFold.proof) : right.proof;
   return {
-    goal: { tag: "eq", left: left.value, right: right.value },
-    lift: proof => calc(left.proof, proof, symm(right.proof)),
+    goal: { tag: "eq", left: leftFold?.term ?? left.value, right: rightFold?.term ?? right.value },
+    lift: proof => calc(leftProof, proof, symm(rightProof)),
   };
 }
 
@@ -1004,8 +1090,12 @@ export function simplifyEqualityFact(kernel: Kernel, proof: Proof, options: Simp
   };
   const left = normalize(kernel, original.left, rewrites, assumptions, facts, factIndex, refinements, relieve, budget, options.stats);
   const right = normalize(kernel, original.right, rewrites, assumptions, facts, factIndex, refinements, relieve, budget, options.stats);
-  const formula = { tag: "eq", left: left.value, right: right.value } as const;
-  const simplified = calc(symm(left.proof), proof, right.proof);
+  const leftFold = foldNumerals(kernel, left.value);
+  const rightFold = foldNumerals(kernel, right.value);
+  const leftProof = leftFold ? calc(left.proof, leftFold.proof) : left.proof;
+  const rightProof = rightFold ? calc(right.proof, rightFold.proof) : right.proof;
+  const formula = { tag: "eq", left: leftFold?.term ?? left.value, right: rightFold?.term ?? right.value } as const;
+  const simplified = calc(symm(leftProof), proof, rightProof);
   if (!formulaEquals(kernel.checkProof(simplified, assumptions), formula)) throw new Error("simp at produced the wrong fact");
   return { formula, proof: simplified };
 }
@@ -1186,7 +1276,7 @@ function findTopRedex(formula: Formula): Extract<Term, { tag: "app" }> | undefin
  * law, innermost redexes included, where the refinement rules prove the
  * argument a member of the lambda's domain; and term = reduced.
  */
-function betaReduceTerm(kernel: Kernel, term: Term, assumptions: readonly Formula[], facts: readonly Proof[],
+export function betaReduceTerm(kernel: Kernel, term: Term, assumptions: readonly Formula[], facts: readonly Proof[],
   visibility: ScopeVisibility | undefined): { readonly term: Term; readonly proof: Proof } {
   let current = term;
   let proof: Proof = refl(term);
@@ -1237,7 +1327,26 @@ function replaceTermIn(term: Term, target: Term, replacement: Term): Term {
 function rewriteInsideLambdas(
   kernel: Kernel, goal: Formula, ruleProof: Proof, assumptions: readonly Formula[], facts: readonly Proof[],
   reverse: boolean, relief: { rules: readonly Proof[]; state: ReliefState } | undefined, visibility: ScopeVisibility | undefined,
-): GoalRewrite | undefined {
+): (GoalRewrite & { readonly forward: (proof: Proof) => Proof }) | undefined {
+  return transformInsideLambdas(kernel, goal, assumptions, facts, visibility, (equation, inner) =>
+    rewriteGoal(kernel, equation, ruleProof, inner, facts, reverse, false, relief, visibility));
+}
+
+/**
+ * Simplify the bodies of a formula's lambdas with the equality simplifier,
+ * as outside them: the summand (k ∈ ℕ ↦ c * 1 ^ k) becomes (k ∈ ℕ ↦ c).
+ */
+export function simplifyInsideLambdas(kernel: Kernel, goal: Formula, options: SimpOptions):
+    (GoalRewrite & { readonly forward: (proof: Proof) => Proof }) | undefined {
+  return transformInsideLambdas(kernel, goal, options.assumptions ?? [], options.facts ?? [], options.visibility, (equation, inner) =>
+    simplifyEqualityGoal(kernel, equation, { ...options, assumptions: inner }));
+}
+
+/** One lambda of the formula whose body `step` changes, replaced by extensionality. */
+function transformInsideLambdas(
+  kernel: Kernel, goal: Formula, assumptions: readonly Formula[], facts: readonly Proof[], visibility: ScopeVisibility | undefined,
+  transform: (equation: Formula, inner: readonly Formula[]) => GoalRewrite,
+): (GoalRewrite & { readonly forward: (proof: Proof) => Proof }) | undefined {
   if (lambdaRewriteDepth > 4 || !lambdasAvailable(kernel)) return undefined;
   for (const lambda of liftedInFormula(goal)) {
     if (lambda.tag !== "app") continue;
@@ -1258,7 +1367,7 @@ function rewriteInsideLambdas(
     let step: GoalRewrite;
     lambdaRewriteDepth += 1;
     try {
-      step = rewriteGoal(kernel, { tag: "eq", left: body, right: v(sink) } as Formula, ruleProof, inner, facts, reverse, false, relief, visibility);
+      step = transform({ tag: "eq", left: body, right: v(sink) } as Formula, inner);
     } catch { continue; } finally { lambdaRewriteDepth -= 1; }
     if (step.goal.tag !== "eq" || step.goal.right.tag !== "var" || step.goal.right.name !== sink) continue;
     const rewritten = step.goal.left;
@@ -1275,7 +1384,8 @@ function rewriteInsideLambdas(
     if (!equality) continue;
     const hole = "λhole";
     const motive = replaceTermInFormula(goal, lambda, v(hole));
-    return { goal: substituteFormula(motive, hole, lifted), lift: proof => eqElim(equality, hole, motive, proof, true) };
+    return { goal: substituteFormula(motive, hole, lifted), lift: proof => eqElim(equality, hole, motive, proof, true),
+      forward: proof => eqElim(equality, hole, motive, proof) };
   }
   return undefined;
 }

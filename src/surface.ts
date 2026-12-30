@@ -7,7 +7,7 @@ import { NameResolutionIndex, AmbiguousNameError } from "./name-resolution.ts";
 import { resolveImportName } from "./module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "./ast.ts";
 import { sha256Hex } from "./hash.ts";
-import { lambdasAvailable, liftLambda, proveBoundedTyping, proveLambdaTyping, proveSumMembership, proveSumTyping } from "./lambda.ts";
+import { lambdasAvailable, liftedInFormula, liftLambda, proveBoundedTyping, proveLambdaTyping, proveSumMembership, proveSumTyping } from "./lambda.ts";
 import { bind, ctor, isLiftedSymbol, Kernel, KernelError, type ConstructorSpec, type DatatypeRecord, type DefinitionRecord, type EvaluationStats, type KernelAdmissionEvent, type Pattern, type RecursiveEquation } from "./kernel.ts";
 import { compute,
   andElimLeft, andElimRight, andIntro, assume, at, axiom, calc, congr, definition, dne, eqElim, existsElim, existsIntro,
@@ -21,8 +21,8 @@ import { InstanceResolutionError, InstanceResolutionLimitError, instancePredicat
   functionValueSorts, isBindingPredicate, isTransparentPredicate, openGuardFact, proveClosedDisequality, proveLiteralDisequality, proveLiteralDistinctnessGoal, refuteLiteralEquation, registerGuardPredicate,
   type GuardFact, type ScopeVisibility,
 } from "./type-system.ts";
-import { asUserRewrite, closedNumeralEquation, matchFormula, replaceFormulaTerm, withSuccessorAlignment } from "./tactics.ts";
-import { createSimpSession, prepareRewrites, rewriteFact, rewriteGoal, RewriteMismatch, settle, simplifyEqualityFact, simplifyEqualityGoal, simplifyFormulaFact, simplifyFormulaGoal, boundedComputation, unfoldedSize, withinComputeBudget, DEFAULT_COMPUTE_BUDGET, type BackchainOptions, type GoalRewrite, type PreparedRewrites, type SettleStats } from "./tactics.ts";
+import { asUserRewrite, betaReduceTerm, closedNumeralEquation, matchFormula, replaceFormulaTerm, withCarrierMembership, withSuccessorAlignment } from "./tactics.ts";
+import { createSimpSession, prepareRewrites, rewriteFact, simplifyFactThroughLambdas, rewriteGoal, RewriteMismatch, settle, simplifyEqualityFact, simplifyEqualityGoal, simplifyFormulaFact, simplifyFormulaGoal, boundedComputation, unfoldedSize, withinComputeBudget, DEFAULT_COMPUTE_BUDGET, type BackchainOptions, type GoalRewrite, type PreparedRewrites, type SettleStats } from "./tactics.ts";
 import { excludedMiddle, proveCongruence, proveTautology } from "./decision-procedures.ts";
 import { integerEqualitySplits, proveRealLinearArithmetic, unplacedRealAtoms, type RealLinearArithmeticContext } from "./real-linarith.ts";
 import { proveRationalLinearArithmetic } from "./rational-linarith.ts";
@@ -1386,8 +1386,12 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
       } else {
         if (!match[2]!.startsWith("(") || !match[2]!.endsWith(")")) throw new SurfaceError(line.number, expectedRing());
         const parts = splitTopLevel(match[2]!.slice(1, -1), ",");
-        if (parts.length !== 6) throw new SurfaceError(line.number, "ring notation expects carrier, add, zero, neg, mul, one");
+        // Five pieces, (A, add, zero, mul, one), are a semiring: no negation.
+        if (parts.length !== 6 && parts.length !== 5) {
+          throw new SurfaceError(line.number, "ring notation expects carrier, add, zero, neg, mul, one, or a semiring's carrier, add, zero, mul, one");
+        }
         terms = parts.map(part => parseTerm(part, kernel, variables, line.number, { ...scope(), rings: [] }));
+        if (terms.length === 5) terms.splice(3, 0, app(SEMIRING_NO_NEGATION));
       }
       const [carrier, add, zero, neg, mul, one] = terms as [Term, Term, Term, Term, Term, Term];
       const call1 = resolveExisting("apply", scope(), name => kernel.functions.get(name) === 2, line.number, "function application");
@@ -8929,6 +8933,10 @@ function elaborateTacticTheorem(
         if (bounded) { close(line, bounded); continue; }
       }
       if (current.goal.tag !== "pred" || current.goal.args.length === 0) {
+        // t ∈ A for the carrier of a ring or semiring in scope.
+        const member = proveCarrierMembership(kernel, scope, line.number, current.goal, current.assumptions,
+          [...current.locals.values()].map(item => item.proof));
+        if (member) { close(line, member); continue; }
         throw new SurfaceError(line.number, "typecheck requires a soft-type or refinement goal, or ∀ k ∈ S, of one");
       }
       // Unary predicate goals are Tau soft-type queries.  The same certified
@@ -8942,6 +8950,9 @@ function elaborateTacticTheorem(
         proveRingConstantMembership(kernel, current.goal, current.assumptions, facts) ??
         proveNumeralMembership(kernel, current.goal, current, line, scope);
       if (!evidence) {
+        const member = proveCarrierMembership(kernel, scope, line.number, current.goal, current.assumptions,
+          [...current.locals.values()].map(item => item.proof));
+        if (member) { close(line, member); continue; }
         throw new SurfaceError(line.number, `typecheck could not infer ${formatFormula(current.goal)}`);
       }
       close(line, evidence);
@@ -9006,9 +9017,8 @@ function elaborateTacticTheorem(
         ground: defaultGroundRules(kernel, line.number, scope),
       });
       const sourceFormula = kernel.checkProof(sourceProof, current.assumptions);
-      const simplified = sourceFormula.tag === "eq"
-        ? simplifyEqualityFact(kernel, sourceProof, options)
-        : simplifyFormulaFact(kernel, sourceProof, options);
+      const simplified = simplifyFactThroughLambdas(kernel, sourceProof, options);
+      void sourceFormula;
       // Normalize the target before logical search. In particular a definition
       // beneath an existential must not trigger guesses for its witnesses.
       let target = current.goal;
@@ -9023,8 +9033,12 @@ function elaborateTacticTheorem(
           rewritten = target.tag === "eq"
             ? simplifyEqualityGoal(kernel, target, options)
             : simplifyFormulaGoal(kernel, target, options);
-        } catch { break; }
-        if (formulaEquals(rewritten.goal, target)) break;
+        } catch { rewritten = undefined; }
+        // Inside the lambdas of an equation, as the fact's are.
+        if ((!rewritten || formulaEquals(rewritten.goal, target)) && target.tag === "eq" && liftedInFormula(target).length) {
+          try { rewritten = simplifyFormulaGoal(kernel, target, options); } catch { rewritten = undefined; }
+        }
+        if (!rewritten || formulaEquals(rewritten.goal, target)) break;
         target = rewritten.goal;
         lifts.push(rewritten.lift);
       }
@@ -9078,7 +9092,7 @@ function elaborateTacticTheorem(
       // context allows; the opened fact stands otherwise.
       const outer = opened.formula.tag === "eq"
         ? ((): LocalProof => {
-            try { return simplifyEqualityFact(kernel, opened.proof, simplifyOptions); }
+            try { return simplifyFactThroughLambdas(kernel, opened.proof, simplifyOptions); }
             catch (error) { if (opened === local) throw error; return opened; }
           })()
         : simplifyFormulaFact(kernel, opened.proof, simplifyOptions);
@@ -9410,7 +9424,9 @@ function elaborateTacticTheorem(
         // A rule that matches nothing outside the binders is tried under
         // them, as `rw under` does, when the written form is plain `rw`.
         const attempt = <T>(plainRun: (underBinders: boolean) => T): T => {
-          const run = (underBinders: boolean): T => asUserRewrite(() => plainRun(underBinders));
+          const run = (underBinders: boolean): T => asUserRewrite(() => withCarrierMembership(
+            (wanted, context, facts) => proveCarrierMembership(kernel, scope, line.number, wanted, context, facts),
+            () => plainRun(underBinders)));
           try {
             return run(rewrite[4]);
           } catch (error) {
@@ -15220,6 +15236,94 @@ function unfoldPredicateGoal(
  * Returns undefined when no bridge applies.
  */
 /**
+ * t ∈ A, or ∀ k ∈ n, t ∈ A, where A is the carrier of a ring or semiring in
+ * scope: by closure under its operations, numerals, and powers, with atoms
+ * from the facts; a summand written as a lambda is β-reduced first.
+ */
+// Each opening of ∀ k ∈ n gets its own name: proofs cached by the ring
+// machinery may mention an earlier opening's assumption.
+let carrierMembershipNames = 0;
+
+function proveCarrierMembership(kernel: Kernel, scope: SurfaceScope, line: number,
+  wanted: Formula, context: readonly Formula[], facts: readonly Proof[]): Proof | undefined {
+  try {
+    if (wanted.tag === "pred" && wanted.pred === "in" && wanted.args.length === 2) {
+      const [element, carrier] = wanted.args as [Term, Term];
+      // A sum over a commutative monoid on the carrier lies in it when its
+      // summands do: bigSum.closed.
+      if (element.tag === "app" && element.fn.split(".").at(-1) === "bigSum" && element.args.length === 4) {
+        const [operation, unit, summand, count] = element.args as [Term, Term, Term, Term];
+        const closedName = [...kernel.theorems.keys()].find(item => item.endsWith(".bigSum.closed"));
+        const monoidWanted = pred([...kernel.predicates.keys()].find(item => item.endsWith(".IsCommMonoid")) ?? "IsCommMonoid",
+          carrier, operation, unit);
+        const monoid = facts.find(item => { try { return formulaEquals(kernel.checkProof(item, context), monoidWanted); } catch { return false; } }) ??
+          (context.some(item => formulaEquals(item, monoidWanted)) ? assume(monoidWanted) : undefined) ??
+          prepareInstanceProver(kernel, visibleInstanceNames(kernel, scope), context, facts, {}, scopeVisibility(kernel, scope))
+            .resolve(monoidWanted.pred, monoidWanted.args)?.proof;
+        const counted = prepareRefinementProver(kernel, context, facts).prove(count, "Nat");
+        if (closedName && monoid && counted) {
+          let proof: Proof = at(theorem(closedName), carrier, operation, unit, summand, count);
+          for (let step = 0; step < 4; step += 1) {
+            const statement = kernel.checkProof(proof, context);
+            if (statement.tag !== "imp") break;
+            const premise = statement.left;
+            const evidence = premise.tag === "pred" && premise.args.length === 1 ? counted
+              : premise.tag === "forall" ? proveCarrierMembership(kernel, scope, line, premise, context, facts) : monoid;
+            if (!evidence) return undefined;
+            proof = impElim(proof, evidence);
+          }
+          return formulaEquals(kernel.checkProof(proof, context), wanted) ? proof : undefined;
+        }
+      }
+      const ring = prepareCommutativeRing(kernel, [element], context, facts, scope, line);
+      if (!ring || !termEquals(ring.ring.carrier, carrier)) return undefined;
+      const proof = ring.member(element);
+      return proof && formulaEquals(kernel.checkProof(proof, context), wanted) ? proof : undefined;
+    }
+    if (wanted.tag !== "forall" || wanted.body.tag !== "imp") return undefined;
+    const guard = wanted.body.left;
+    const body = wanted.body.right;
+    if (guard.tag !== "pred" || guard.pred !== "in" || guard.args.length !== 2 ||
+        guard.args[0]!.tag !== "var" || guard.args[0]!.name !== wanted.variable) return undefined;
+    if (body.tag !== "pred" || body.pred !== "in" || body.args.length !== 2) return undefined;
+    const taken = new Set([...context.flatMap(item => [...freeFormulaVariables(item)]), ...freeFormulaVariables(wanted)]);
+    // A name of our own: the open assumptions of the facts' proofs are not
+    // all visible here, and the result is compared up to renaming.
+    carrierMembershipNames += 1;
+    let name = `${wanted.variable}_member${carrierMembershipNames}`;
+    while (taken.has(name)) name += "'";
+    const index = v(name);
+    const bound = guard.args[1]!;
+    const inBound = substituteFormula(guard, wanted.variable, index);
+    const inner = substituteFormula(body, wanted.variable, index) as Extract<Formula, { tag: "pred" }>;
+    const innerContext = [...context, inBound];
+    // k ∈ n with n natural makes k natural.
+    const extra: Proof[] = [];
+    const memberLaw = [...kernel.theorems.keys()].find(item => item.endsWith(".natural.member"));
+    const refinements = prepareRefinementProver(kernel, context, facts);
+    const boundNatural = refinements.prove(bound, "Nat");
+    if (memberLaw && boundNatural) {
+      try {
+        const natural = impElim(forallElim(impElim(at(theorem(memberLaw), bound), boundNatural), index), assume(inBound));
+        kernel.checkProof(natural, innerContext);
+        extra.push(natural);
+      } catch { /* the bound is not a natural */ }
+    }
+    const innerFacts = [...facts, ...extra];
+    const reduced = betaReduceTerm(kernel, inner.args[0]!, innerContext, innerFacts, scopeVisibility(kernel, scope));
+    const target = pred("in", reduced.term, inner.args[1]!);
+    const proved = proveCarrierMembership(kernel, scope, line, target, innerContext, innerFacts);
+    if (!proved) return undefined;
+    const hole = "__member";
+    const transported = termEquals(reduced.term, inner.args[0]!) ? proved
+      : eqElim(reduced.proof, hole, pred("in", v(hole), inner.args[1]!), proved, true);
+    const result = forallIntro(name, impIntro(inBound, transported));
+    const statement = kernel.checkProof(result, context);
+    return formulaEquals(statement, wanted) ? result : undefined;
+  } catch { return undefined; }
+}
+
+/**
  * A proof of `actual` as a proof of `wanted` when the two differ only in
  * spelling the successor add(t, 1) or succ(t), as an instance of a lemma
  * about n + c at c = 1 does: each add(t, 1) is rewritten to succ(t) by
@@ -18933,20 +19037,46 @@ function prepareCommutativeRing(kernel: Kernel, terms: readonly Term[],
       }
     }
   }
+  // A commutative semiring, ℕ among them, when no ring is: the same
+  // normal forms with the semiring's laws, and no negation.
+  let semiring = false;
+  if (!certificate) {
+    const semiringName = resolveOptional("CommSemiring", scope, candidate => kernel.predicates.get(candidate) === 5) ??
+      [...kernel.predicates.keys()].find(name => name.endsWith(".CommSemiring") && kernel.predicates.get(name) === 5);
+    if (semiringName) {
+      for (const operation of operations) {
+        for (const position of [1, 3]) {
+          const requested: Array<Term | undefined> = Array(5).fill(undefined);
+          requested[position] = operation;
+          try {
+            const found = instances.resolve(semiringName, requested);
+            if (found) { certificate = found.proof; break; }
+          } catch (error) { if (!(error instanceof InstanceResolutionError)) throw error; }
+        }
+        if (certificate) break;
+      }
+      semiring = Boolean(certificate);
+    }
+  }
   if (!certificate) return undefined;
   const formula = kernel.checkProof(certificate, assumptions);
-  if (formula.tag !== "pred" || formula.args.length !== 6) return undefined;
-  const [carrier, add, zero, neg, mul, one] = formula.args as [Term, Term, Term, Term, Term, Term];
+  if (formula.tag !== "pred" || formula.args.length !== (semiring ? 5 : 6)) return undefined;
+  const [carrier, add, zero, neg, mul, one] = semiring
+    ? [formula.args[0]!, formula.args[1]!, formula.args[2]!, app("__semiring_has_no_negation"), formula.args[3]!, formula.args[4]!]
+    : formula.args as [Term, Term, Term, Term, Term, Term];
   const ringTheoremCache = new Map<string, string | undefined>();
-  const ringTheorem = (name: string): string | undefined => {
+  const ringTheorem = (written: string): string | undefined => {
+    // In a semiring every law is the semiring's own: IsCommRing.add_comm
+    // and IsRing.mul_closed are CommSemiring.add_comm and .mul_closed.
+    const name = semiring ? written.replace(/^Is(?:Comm)?Ring\./u, "CommSemiring.") : written;
     if (!ringTheoremCache.has(name)) ringTheoremCache.set(name,
       resolveOptional(name, scope, item => kernel.theorems.has(item)) ??
       [...kernel.theorems.keys()].find(item => item.endsWith(`.${name}`)));
     return ringTheoremCache.get(name);
   };
-  const projection = ringTheorem("IsCommRing.ring");
-  if (!projection) return undefined;
-  const ordinary = impElim(at(theorem(projection), ...formula.args), certificate);
+  const projection = semiring ? undefined : ringTheorem("IsCommRing.ring");
+  if (!projection && !semiring) return undefined;
+  const ordinary = projection ? impElim(at(theorem(projection), ...formula.args), certificate) : certificate;
   const call2 = [...kernel.functions.keys()].find(name => name.endsWith(".Algebra.call2"));
   const call1 = "apply";
   if (!call2) return undefined;
@@ -19028,6 +19158,39 @@ function prepareCommutativeRing(kernel: Kernel, terms: readonly Term[],
     }
     if (!result && numeralValue(term) !== undefined && term.tag === "app") {
       result = numeralLaw("IsRing.numeral_closed", [term.args[3]!]);
+    }
+    // A sum of carrier elements under the ring's addition.
+    if (!result && term.tag === "app" && term.fn.split(".").at(-1) === "bigSum" && term.args.length === 4 &&
+        termEquals(term.args[0]!, add) && termEquals(term.args[1]!, zero)) {
+      result = proveCarrierMembership(kernel, scope, line, goal, assumptions, facts);
+    }
+    // x ^ n in the multiplicative monoid, n not a literal.
+    if (!result && term.tag === "app" && term.fn.endsWith(".monoidPow") && term.args.length === 4 &&
+        termEquals(term.args[0]!, mul) && termEquals(term.args[1]!, one)) {
+      const base = member(term.args[2]!);
+      const closedName = ringTheorem("monoidPow.closed");
+      const monoidName = ringTheorem("IsRing.multiplicative");
+      const natural = refinements.prove(term.args[3]!, "Nat");
+      if (base && closedName && monoidName && natural) {
+        try {
+          const monoid = impElim(at(theorem(monoidName), ...formula.args), ordinary);
+          let proof: Proof = at(theorem(closedName), carrier, mul, one, term.args[2]!, term.args[3]!);
+          for (let step = 0; step < 4; step += 1) {
+            const statement = kernel.checkProof(proof, assumptions);
+            if (statement.tag !== "imp") break;
+            const premise = statement.left;
+            const evidence = premise.tag === "pred" && premise.args.length === 1 ? natural
+              : premise.tag === "pred" && premise.pred === "in" ? base : monoid;
+            proof = impElim(proof, evidence);
+          }
+          if (formulaEquals(kernel.checkProof(proof, assumptions), pred("in", term, carrier))) result = proof;
+        } catch { /* left to the other routes */ }
+      }
+    }
+    // R[n] at a natural n that is not a literal, R[m choose k].
+    if (!result && term.tag === "app" && term.fn.endsWith(".ringNat") && term.args.length === 4 &&
+        termEquals(term.args[0]!, add) && termEquals(term.args[1]!, zero) && termEquals(term.args[2]!, one)) {
+      try { result = numeralLaw("IsRing.numeral_closed", [term.args[3]!]); } catch { /* not known natural */ }
     }
     if (!result) {
       const parts = sum(term) ?? product(term);
@@ -19152,7 +19315,7 @@ function prepareCommutativeRing(kernel: Kernel, terms: readonly Term[],
       const statement = kernel.checkProof(proof, assumptions);
       if (statement.tag !== "imp" || statement.left.tag !== "pred") return proof;
       const premise = statement.left;
-      if (premise.args.length === 6) { proof = impElim(proof, name.startsWith("IsRing.") ? ordinary : certificate!); continue; }
+      if (premise.args.length === formula.args.length && premise.args.length >= 5) { proof = impElim(proof, name.startsWith("IsRing.") ? ordinary : certificate!); continue; }
       if (premise.args.length !== 1) return proof;
       const evidence = refinements.prove(premise.args[0]!, premise.pred);
       if (!evidence) throw new Error(`ring could not establish ${formatFormula(premise)}`);
@@ -19678,6 +19841,7 @@ function prepareCommutativeRing(kernel: Kernel, terms: readonly Term[],
     return { items: [{ factors: [term], negative: false }], proof: identity(term) };
   };
   return {
+    member,
     operations: { call1, call2, add, neg, mul },
     // The ring as a notation scope, so that a coefficient written beside
     // the goal, `2 * h`, reads its numerals and operations in the carrier.
@@ -25177,6 +25341,7 @@ function parseTerm(
       const operand = expression(shape.precedence, expected);
       if (shape.target === "$ring") {
         const ring = selectRing(kernel, scope, [operand], line, () => `${shape.token}${formatTerm(operand, { reparse: true })}`);
+        if (termEquals(ring.neg, app(SEMIRING_NO_NEGATION))) throw new SurfaceError(line, `${ring.name} is a semiring: it has no negation`);
         return app(ring.call1, ring.neg, ringNumeral(kernel, scope, operand, ring, line));
       }
       const operandTypes = termTypeNames(kernel, operand, scope);
@@ -25798,6 +25963,7 @@ function parseTerm(
           () => `${formatTerm(left, { reparse: true })} ${shape.token} ${formatTerm(right, { reparse: true })}`);
         left = ringNumeral(kernel, scope, left, ring, line);
         right = ringNumeral(kernel, scope, right, ring, line);
+        if (shape.token === "-" && termEquals(ring.neg, app(SEMIRING_NO_NEGATION))) throw new SurfaceError(line, `${ring.name} is a semiring: it has no subtraction`);
         if (shape.token === "-") right = app(ring.call1, ring.neg, right);
         left = app(ring.call2, shape.token === "*" ? ring.mul : ring.add, left, right);
         continue;
@@ -25935,6 +26101,8 @@ function parseTerm(
  * state it. It prints as t + 1.
  */
 const NATURAL_ADDITION = "Grace.Core.Nat.Rec.add";
+// The negation of a semiring scope, which has none: any use is an error.
+const SEMIRING_NO_NEGATION = "__semiring_has_no_negation";
 /** The term with every add(t, 1), a literal t included, written succ(t). */
 function successorDeep(term: Term): Term {
   if (term.tag !== "app") return term;
