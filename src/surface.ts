@@ -7,7 +7,7 @@ import { NameResolutionIndex, AmbiguousNameError } from "./name-resolution.ts";
 import { resolveImportName } from "./module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "./ast.ts";
 import { sha256Hex } from "./hash.ts";
-import { lambdasAvailable, liftedInFormula, liftLambda, proveBoundedTyping, proveLambdaTyping, proveSumMembership, proveSumTyping } from "./lambda.ts";
+import { bodyAt, domainOf, lambdaContent, lambdaExtensionality, lambdasAvailable, lambdaValueAt, liftedInFormula, liftLambda, proveBoundedTyping, proveLambdaTyping, proveSumMembership, proveSumTyping } from "./lambda.ts";
 import { bind, ctor, isLiftedSymbol, Kernel, KernelError, type ConstructorSpec, type DatatypeRecord, type DefinitionRecord, type EvaluationStats, type KernelAdmissionEvent, type Pattern, type RecursiveEquation } from "./kernel.ts";
 import { compute,
   andElimLeft, andElimRight, andIntro, assume, at, axiom, calc, congr, definition, dne, eqElim, existsElim, existsIntro,
@@ -21,7 +21,7 @@ import { InstanceResolutionError, InstanceResolutionLimitError, instancePredicat
   functionValueSorts, isBindingPredicate, isTransparentPredicate, openGuardFact, proveClosedDisequality, proveLiteralDisequality, proveLiteralDistinctnessGoal, refuteLiteralEquation, registerGuardPredicate,
   type GuardFact, type ScopeVisibility,
 } from "./type-system.ts";
-import { asUserRewrite, betaReduceTerm, closedNumeralEquation, matchFormula, replaceFormulaTerm, withCarrierMembership, withSuccessorAlignment } from "./tactics.ts";
+import { asUserRewrite, betaReduceTerm, closedNumeralEquation, matchFormula, normalizeLambdas, replaceFormulaTerm, withCarrierMembership, withSuccessorAlignment } from "./tactics.ts";
 import { createSimpSession, prepareRewrites, rewriteFact, simplifyFactThroughLambdas, rewriteGoal, RewriteMismatch, settle, simplifyEqualityFact, simplifyEqualityGoal, simplifyFormulaFact, simplifyFormulaGoal, boundedComputation, unfoldedSize, withinComputeBudget, DEFAULT_COMPUTE_BUDGET, type BackchainOptions, type GoalRewrite, type PreparedRewrites, type SettleStats } from "./tactics.ts";
 import { excludedMiddle, proveCongruence, proveTautology } from "./decision-procedures.ts";
 import { proveFirstOrder } from "./first-order.ts";
@@ -476,6 +476,12 @@ interface SurfaceScope {
   readonly lambdaCodomain?: string;
   /** Current checked proof-state formulas, used only to disambiguate surface notation. */
   readonly localFormulas?: () => readonly Formula[];
+  /**
+   * Facts a generated theorem reads its statement under for the notation
+   * alone, beside its own binders and requirements: fst(p) ∈ A for the
+   * value of a graph of two arguments at the pair p.
+   */
+  readonly notationFacts?: readonly Formula[];
   /** The current goal, used only to disambiguate a short name among declarations of several arities. */
   readonly goal?: () => Formula | undefined;
   /** The hypotheses of the open sections, which a bare `apply` discharges among a theorem's requirements. */
@@ -4678,6 +4684,14 @@ function elaborateNotation(
   const unaryFixity: "prefix" | "postfix" = prefixOrPostfix?.[1] === "postfix" ? "postfix" : "prefix";
   const alias = /^notation\s+alias\s+"([\p{L}_][\p{L}\p{M}\p{N}_']*)"\s*(?:=>|⇒)\s*(\S+)$/u.exec(line.text);
   if (alias) { elaborateAliasNotation(kernel, line, scope, environment, alias[1]!, alias[2]!); return; }
+  // `notation alias "C(S, ℝ)" => continuousFunctions(S)`: a function written
+  // under another name with some arguments fixed, read where the written
+  // arguments match and printed back that way.
+  const patternAlias = /^notation\s+alias\s+"([\p{L}_][\p{L}\p{M}\p{N}_']*)\((.+)\)"\s*(?:=>|⇒)\s*([\p{L}_][\p{L}\p{M}\p{N}_'.]*)\((.*)\)$/u.exec(line.text);
+  if (patternAlias) {
+    elaboratePatternAliasNotation(kernel, line, scope, environment, patternAlias[1]!, patternAlias[2]!, patternAlias[3]!, patternAlias[4]!);
+    return;
+  }
   // `notation binder "∑" => realPartialSum for Real`: the big operator
   // `∑ k < n, uₖ` is realPartialSum(u, n), and prints that way again.
   // `notation binder 61 "∑" => bigSum`: the body of `∑ k < n, …` extends
@@ -6047,6 +6061,53 @@ function elaborateAliasNotation(
   });
 }
 
+/**
+ * `notation alias "C(S, ℝ)" => continuousFunctions(S)`: the written
+ * arguments are the target's parameters, identifiers, and fixed terms, ℝ,
+ * that an application must match. The target applies the parameters in
+ * order, so the form prints back as written.
+ */
+function elaboratePatternAliasNotation(
+  kernel: Kernel, line: SourceLine, scope: SurfaceScope, environment: SurfaceEnvironment,
+  token: string, rawPattern: string, rawTarget: string, rawParameters: string,
+): void {
+  const parameters = splitTopLevel(rawParameters, ",").map(item => item.trim());
+  const identifier = /^[\p{L}_][\p{L}\p{M}\p{N}_']*$/u;
+  if (!parameters.length || parameters.some(item => !identifier.test(item)) || new Set(parameters).size !== parameters.length) {
+    throw new SurfaceError(line.number, "a pattern alias names its target applied to distinct parameters, `C(S, ℝ) => f(S)`");
+  }
+  const target = resolveExisting(surfaceSymbol(rawTarget), scope, candidate => kernel.functions.get(candidate) === parameters.length,
+    line.number, "alias notation target");
+  const variables = new Set(parameters);
+  const written = splitTopLevel(rawPattern, ",").map(item => item.trim()).map(item =>
+    variables.has(item) ? v(item) : parseTerm(item, kernel, new Set(), line.number, scope));
+  if (parameters.some(name => !written.some(term => term.tag === "var" && term.name === name))) {
+    throw new SurfaceError(line.number, "every parameter of a pattern alias is one of its written arguments");
+  }
+  if (!written.some(term => freeTermVariables(term).size === 0)) {
+    throw new SurfaceError(line.number, "a pattern alias fixes at least one argument; write `notation alias \"C\" => f` otherwise");
+  }
+  environment.notations.push({
+    token, precedence: 1_000, fixity: "alias", associativity: "none", kind: "function", reversed: false, target,
+    parameters, leadingArguments: written,
+    ...(scope.moduleName ? { module: scope.moduleName } : {}),
+  });
+}
+
+/** The application a pattern alias reads, when the written arguments match its fixed ones. */
+function patternAliasApplication(notations: readonly SurfaceNotationRecord[] | undefined, args: readonly Term[]): Term | undefined {
+  for (const notation of notations ?? []) {
+    const pattern = notation.leadingArguments;
+    if (!notation.parameters || !pattern || pattern.length !== args.length) continue;
+    const bound = new Map<string, Term>();
+    if (!pattern.every((item, index) => item.tag === "var" && notation.parameters!.includes(item.name)
+      ? (bound.has(item.name) ? termEquals(bound.get(item.name)!, args[index]!) : (bound.set(item.name, args[index]!), true))
+      : termEquals(item, args[index]!))) continue;
+    return app(notation.target, ...notation.parameters.map(name => bound.get(name)!));
+  }
+  return undefined;
+}
+
 function elaborateEvaluation(kernel: Kernel, block: readonly SourceLine[], scope: SurfaceScope): SurfaceEvaluation {
   const line = block[0]!;
   if (block.length !== 1) throw new SurfaceError(block[1]!.number, "eval commands must fit on one line");
@@ -6612,6 +6673,8 @@ function elaborateGraphDefinition(
   const headingEnd = block.findIndex(line => line.text.startsWith("requires ") || line.text === "proof");
   const heading = joinDeclarationLines(block.slice(0, headingEnd < 0 ? block.length : headingEnd));
   if (heading.includes("∈") && heading.includes(":=")) {
+    const paired = pairedGraphHeading(heading);
+    if (paired) return elaboratePairedGraphDefinition(kernel, block, scope, paired);
     return elaborateBoundedGraphDefinition(kernel, block, scope);
   }
   const declaration = joinDeclarationLines(block);
@@ -6727,9 +6790,191 @@ proof
   }
 }
 
+/**
+ * The pointwise form of an equation between two lambdas on one domain: the
+ * equation of their bodies at the point, the point's membership, and the
+ * way back to the lambdas' equation.
+ */
+function lambdaPointwiseGoal(kernel: Kernel, left: Term, right: Term, point: string): {
+  readonly goal: Formula; readonly member: Formula;
+  readonly close: (proof: Proof, assumptions: readonly Formula[]) => Proof | undefined;
+} | undefined {
+  if (left.tag !== "app" || right.tag !== "app") return undefined;
+  const leftContent = lambdaContent(kernel, left.fn), rightContent = lambdaContent(kernel, right.fn);
+  if (!leftContent || !rightContent) return undefined;
+  const domain = domainOf(leftContent, left.args);
+  if (!termEquals(domain, domainOf(rightContent, right.args))) return undefined;
+  if (freeTermVariables(left).has(point) || freeTermVariables(right).has(point)) return undefined;
+  const leftBody = bodyAt(leftContent, left.args, v(point)), rightBody = bodyAt(rightContent, right.args, v(point));
+  const member = pred("in", v(point), domain);
+  return {
+    goal: eq(leftBody, rightBody), member,
+    close: (proof, assumptions) => {
+      const before = lambdaValueAt(left, point, domain), after = lambdaValueAt(right, point, domain);
+      if (!before || !after) return undefined;
+      // F(p) = e[p] = e′[p] = G(p), under p ∈ A
+      return lambdaExtensionality(kernel, left, right, domain, point, trans(trans(before, proof), symm(after)), assumptions);
+    },
+  };
+}
+
+interface PairedGraphHeading {
+  readonly name: string;
+  readonly parameters: string;
+  readonly left: string;
+  readonly leftDomain: string;
+  readonly right: string;
+  readonly rightDomain: string;
+  readonly codomain: string;
+  readonly value: string;
+}
+
+/**
+ * The heading of a graph of two arguments, `defgraph f (A : Set) (x y ∈ A) :
+ * B := value` or `… (x ∈ A) (y ∈ C) : B := value`: the last binder group
+ * binds two indices, or the last two groups bind one each.
+ */
+function pairedGraphHeading(heading: string): PairedGraphHeading | undefined {
+  const start = /^defgraph\s+(\S+)\s+/u.exec(heading);
+  if (!start) return undefined;
+  const groups: { readonly text: string; readonly start: number }[] = [];
+  let at = start[0].length;
+  while (heading[at] === "(") {
+    let depth = 0;
+    let end = at;
+    for (; end < heading.length; end += 1) {
+      const char = heading[end];
+      if (char === "(") depth += 1;
+      else if (char === ")") { depth -= 1; if (!depth) break; }
+    }
+    if (end >= heading.length) return undefined;
+    groups.push({ text: heading.slice(at + 1, end).trim(), start: at });
+    at = end + 1;
+    while (heading[at] === " ") at += 1;
+  }
+  const tail = /^:\s*(.+?)\s*:=\s*(.+)$/u.exec(heading.slice(at));
+  if (!tail || !groups.length) return undefined;
+  const identifier = "[\\p{L}_][\\p{L}\\p{M}\\p{N}_']*";
+  const bound = (text: string) => new RegExp(`^(${identifier})(?:\\s+(${identifier}))?\\s*∈\\s*(.+)$`, "u").exec(text);
+  const last = bound(groups.at(-1)!.text);
+  if (!last) return undefined;
+  const parametersBefore = (count: number) => heading.slice(start[0].length, groups.at(-count)!.start).trim();
+  if (last[2]) {
+    if (groups.slice(0, -1).some(group => bound(group.text))) return undefined;
+    return { name: start[1]!, parameters: parametersBefore(1), left: last[1]!, leftDomain: last[3]!.trim(),
+      right: last[2], rightDomain: last[3]!.trim(), codomain: tail[1]!, value: tail[2]! };
+  }
+  const previous = groups.length > 1 ? bound(groups.at(-2)!.text) : undefined;
+  if (!previous || previous[2] || groups.slice(0, -2).some(group => bound(group.text))) return undefined;
+  return { name: start[1]!, parameters: parametersBefore(2), left: previous[1]!, leftDomain: previous[3]!.trim(),
+    right: last[1]!, rightDomain: last[3]!.trim(), codomain: tail[1]!, value: tail[2]! };
+}
+
+/**
+ * A graph of two arguments is a graph on the product of their domains: the
+ * value at a pair reads its coordinates, the author's codomain proof sees the
+ * two indices with `leftMember` and `rightMember`, and `f.apply` states
+ * `f(x, y) = value` for members of the two domains.
+ */
+function elaboratePairedGraphDefinition(
+  kernel: Kernel, block: readonly SourceLine[], scope: SurfaceScope, paired: PairedGraphHeading,
+): { readonly definition: string; readonly theorems: readonly string[] } {
+  const header = block[0]!;
+  const { name, parameters, left, leftDomain, right, rightDomain, codomain, value } = paired;
+  if (left === right) throw new SurfaceError(header.number, `defgraph ${name} binds ${left} twice`);
+  if (!["fst", "snd"].every(symbol => resolveOptional(symbol, scope, candidate => kernel.definitions.has(candidate)))) throw new SurfaceError(header.number,
+    `defgraph ${name} of two arguments reads the coordinates of a pair: import Grace.Cumulus.Set.Tuple`);
+  const headerEnd = block.findIndex(line => line.text.startsWith("requires ") || line.text === "proof");
+  const proofMarker = block.findIndex(line => line.text === "proof");
+  if (headerEnd < 0 || proofMarker < 0) throw new SurfaceError(header.number,
+    `defgraph ${name} needs a proof that ${value} belongs to ${codomain}`);
+  const requirementLines = joinTheoremClauseContinuations(block.slice(headerEnd, proofMarker))
+    .filter(line => line.text && !line.narrative);
+  const requirementNames = requirementLines.map(line =>
+    /^requires\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:/u.exec(line.text)?.[1] ?? "");
+  const body = block.slice(proofMarker + 1).filter(line => line.text);
+  if (!body.length) throw new SurfaceError(header.number, `defgraph ${name} needs a codomain proof body`);
+  const parameterBinders = parseBinderGroups(parameters, header.number).binders;
+  const parameterNames = parameterBinders.map(binder => binder.name);
+  const taken = new Set([...parameterNames, left, right, ...requirementNames]);
+  const pair = freshSurfaceVariable("pair", taken);
+  const word = (variable: string) => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_'])${variable}(?![\\p{L}\\p{M}\\p{N}_'])`, "gu");
+  const usesLeft = word(left).test(value);
+  const usesRight = word(right).test(value);
+  const pairValue = value.replace(word(left), `fst(${pair})`).replace(word(right), `snd(${pair})`);
+  const factor = (text: string) => /^[^\s]+$/u.test(text) ? text : `(${text})`;
+  const domain = `${factor(leftDomain)} × ${factor(rightDomain)}`;
+  const indent = body[0]!.indent;
+  // The opening steps stand at the author's first proof line, after the marker.
+  const line = (text: string): SourceLine => ({ number: body[0]!.number, text, indent });
+  const coordinates = [usesLeft ? "fst.pair" : "", usesRight ? "snd.pair" : ""].filter(Boolean);
+  const opening = [
+    line(`obtain ⟨pairBound, ${left}, leftMember, ${right}, rightMember, pairShape⟩ := product.membership.forward with member`),
+    line("rw pairShape"),
+    ...(coordinates.length ? [line(`rw [${coordinates.join(", ")}]`)] : []),
+  ];
+  const inner: SourceLine[] = [
+    { ...header, text: `defgraph ${name} ${parameters} (${pair} ∈ ${domain}) : ${codomain} := ${pairValue}` },
+    ...block.slice(headerEnd, proofMarker),
+    block[proofMarker]!,
+    ...opening,
+    ...body,
+  ];
+  const graph = elaborateBoundedGraphDefinition(kernel, inner, scope, { left: leftDomain, right: rightDomain });
+  const environment = surfaceEnvironments.get(kernel)!;
+  const previousTraces = environment.captureTacticTraces;
+  environment.captureTacticTraces = false;
+  try {
+    const paramAt = parameterNames.join(", ");
+    const graphTerm = paramAt ? `${name}(${paramAt})` : name;
+    const guards = parameterBinders.filter(isGuardBinder).map(() => "assumption");
+    const inputs = [...guards, ...requirementNames, "pairMember"].join(", ");
+    const call = Boolean(resolveOptional("call2", scope, candidate => kernel.definitions.has(candidate)));
+    const application = call ? `${graphTerm}(${left}, ${right})` : `${graphTerm}[(${left}, ${right})]`;
+    const applySource = [
+      `theorem ${name}.apply ${parameters} (${left} ${right} : Set)`,
+      ...requirementLines.map(item => `  ${item.text}`),
+      `  requires leftMember : ${left} ∈ ${leftDomain}`,
+      `  requires rightMember : ${right} ∈ ${rightDomain}`,
+      `  shows ${application} = ${value}`,
+      "proof",
+      `  have pairMember := product.pair at ${left}, ${right}, ${leftDomain}, ${rightDomain} with leftMember, rightMember`,
+      `  have pairValue := ${name}.value at ${[paramAt, `(${left}, ${right})`].filter(Boolean).join(", ")} with ${inputs}`,
+      // Only the application is unfolded: the value may hold call2 itself.
+      ...(call ? [`  have pairApply : ${application} = ${graphTerm}((${left}, ${right}))`, "    unfold call2", "    rfl",
+        "  rw [pairApply, pairValue]"] : ["  rw pairValue"]),
+      ...(coordinates.length ? [`  rw [${coordinates.join(", ")}]`] : []),
+      "  rfl",
+    ];
+    const asLines = (source: readonly string[]): SourceLine[] => source.map((raw, offset) => ({
+      number: header.number + offset, text: raw.trim(), indent: raw.length - raw.trimStart().length,
+    }));
+    const apply = elaborateTheorem(kernel, asLines(applySource), scope);
+    // The value at two members lies in the codomain, an instance so that
+    // typecheck, simp, and `with *` place a compound application.
+    const closedSource = [
+      `instance ${name}.apply_closed ${parameters} (${left} ${right} : Set)`,
+      ...requirementLines.map(item => `  ${item.text}`),
+      `  requires leftMember : ${left} ∈ ${leftDomain}`,
+      `  requires rightMember : ${right} ∈ ${rightDomain}`,
+      `  shows ${application} ∈ ${codomain}`,
+      "proof",
+      `  have pairMember := product.pair at ${left}, ${right}, ${leftDomain}, ${rightDomain} with leftMember, rightMember`,
+      `  have function := ${name}.function${paramAt ? ` at ${paramAt}` : ""}${[...guards, ...requirementNames].length ? ` with ${[...guards, ...requirementNames].join(", ")}` : ""}`,
+      ...(call ? ["  unfold call2"] : []),
+      `  exact FunctionBetween.apply_closed with function, pairMember`,
+    ];
+    const applyClosed = elaborateTheorem(kernel, asLines(closedSource), scope);
+    return { definition: graph.definition, theorems: [...graph.theorems, apply, applyClosed] };
+  } finally {
+    environment.captureTacticTraces = previousTraces;
+  }
+}
+
 /** Bounded graph with an author supplied, checked codomain proof. */
 function elaborateBoundedGraphDefinition(
   kernel: Kernel, block: readonly SourceLine[], scope: SurfaceScope,
+  coordinates?: { readonly left: string; readonly right: string },
 ): { readonly definition: string; readonly theorems: readonly string[] } {
   const header = block[0]!;
   const headerEnd = block.findIndex(line => line.text.startsWith("requires ") || line.text === "proof");
@@ -6805,6 +7050,23 @@ function elaborateBoundedGraphDefinition(
   }
   try { valueFacts.push(pred("in", v(index!), parseTerm(domain!, kernel, parameterNames, header.number, parameterScope))); }
   catch (error) { if (!(error instanceof SurfaceError)) throw error; }
+  // A graph of two arguments reads its value at the coordinates of the
+  // pair, which lie in the two domains: fst(p) ∈ A and snd(p) ∈ B.
+  // The generated theorems read the value at the index and at the names
+  // their proofs use for it, so the coordinates' memberships are in their
+  // scope too, for the notation alone.
+  const coordinateFacts: Formula[] = [];
+  if (coordinates) {
+    for (const name of [index!, "sourceIndex", "firstIndex", "secondIndex"]) {
+      const indexed = new Set([...parameterNames, name]);
+      for (const [side, set] of [["fst", coordinates.left], ["snd", coordinates.right]] as const) {
+        try { coordinateFacts.push(parseFormula(`${side}(${name}) ∈ ${set}`, kernel, indexed, header.number, parameterScope)); }
+        catch (error) { if (!(error instanceof SurfaceError)) throw error; }
+      }
+    }
+    valueFacts.push(...coordinateFacts.slice(0, 2));
+  }
+  if (coordinateFacts.length) scope = { ...scope, notationFacts: [...(scope.notationFacts ?? []), ...coordinateFacts] };
   // The sorts of the parameters and of a natural or real index are in
   // scope for the value as well, so that f⁽ᵏ⁾(X) is a real under a real X.
   if (indexType !== "Set") valueFacts.push(pred(indexType, v(index!)));
@@ -7235,7 +7497,7 @@ function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], scope: S
     return block.filter(line => line.text.startsWith("requires "))
       .map(line => {
         const requirement = parseRequirement(line, kernel, variables, {
-          ...scope, localFormulas: () => [...binderAssumptions(binders), ...earlierRequirements],
+          ...scope, localFormulas: () => [...binderAssumptions(binders), ...earlierRequirements, ...(scope.notationFacts ?? [])],
         });
         earlierRequirements.push(requirement.formula);
         return requirement;
@@ -7257,7 +7519,7 @@ function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], scope: S
   });
   scope = {
     ...scope,
-    localFormulas: () => [...binderAssumptions(binders), ...requirements],
+    localFormulas: () => [...binderAssumptions(binders), ...requirements, ...(scope.notationFacts ?? [])],
   };
   const showsLines = block.filter(line => line.text.startsWith("shows "));
   if (showsLines.length > 1) throw new SurfaceError(showsLines[1]!.number, "duplicate shows clause");
@@ -7341,7 +7603,7 @@ function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], scope: S
       surfaceEnvironments.get(kernel)!.signatures.set(name, {
         kind: "theorem", parameters: binders, requirementCount: requirements.length,
       });
-      scope = { ...scopedBinders(scope, binders), localFormulas: () => [...binderAssumptions(binders), ...requirements] };
+      scope = { ...scopedBinders(scope, binders), localFormulas: () => [...binderAssumptions(binders), ...requirements, ...(scope.notationFacts ?? [])] };
     }
   }
   if (declarationKind === "instance") validateInstanceDeclaration(kernel, goal, requirements, binders, header.number, scopeVisibility(kernel, scope));
@@ -8421,7 +8683,7 @@ function elaborateTacticTheorem(
     localFormulas: () => {
       const current = pending[0];
       return current
-        ? [...current.assumptions, ...[...current.locals.values()].map(item => item.formula)]
+        ? [...current.assumptions, ...[...current.locals.values()].map(item => item.formula), ...(outerScope.notationFacts ?? [])]
         : [];
     },
     goal: () => pending[0]?.goal,
@@ -9262,7 +9524,7 @@ function elaborateTacticTheorem(
       }
       continue;
     }
-    const ext = /^ext\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.exec(command);
+    const ext = /^ext\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)(?:\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?$/u.exec(command);
     if (ext) {
       const variable = ext[1]!;
       if (current.goal.tag !== "eq") throw new SurfaceError(line.number, "ext requires a set equality goal");
@@ -9272,6 +9534,55 @@ function elaborateTacticTheorem(
       if (current.assumptions.some(item => freeFormulaVariables(item).has(variable))) {
         throw new SurfaceError(line.number, `${variable} occurs in an outer assumption; choose a fresh extensionality variable`);
       }
+      // Two lambdas on one domain are equal when their bodies agree at each
+      // point of it: the goal becomes the equation of the bodies at a point
+      // x, with x's membership as a local (named by the second word, or
+      // xMember).
+      // A side that is a function f : A → B, not a lambda, is first read as
+      // its own lambda (x ∈ A ↦ f(x)), by FunctionBetween.eta.
+      const etaOf = (term: Term, other: Term): { readonly lambda: Term; readonly proof: Proof } | undefined => {
+        if (term.tag === "app" && lambdaContent(kernel, term.fn)) return undefined;
+        if (other.tag !== "app") return undefined;
+        const content = lambdaContent(kernel, other.fn);
+        if (!content) return undefined;
+        const domain = domainOf(content, other.args);
+        const etaLaw = resolveOptional("FunctionBetween.eta", scope, candidate => kernel.theorems.has(candidate));
+        if (!etaLaw) return undefined;
+        const known = [...current.locals.values(),
+          ...openedMembershipFacts(kernel, scope, line.number, current.locals, current.assumptions)];
+        for (const fact of known) {
+          const formula = fact.formula;
+          if (formula.tag !== "pred" || formula.pred.split(".").at(-1) !== "FunctionBetween" || formula.args.length !== 3 ||
+              !termEquals(formula.args[0]!, term) || !termEquals(formula.args[1]!, domain)) continue;
+          try {
+            const proof = impElim(at(theorem(etaLaw), term, domain, formula.args[2]!), fact.proof);
+            const statement = kernel.checkProof(proof, current.assumptions);
+            if (statement.tag === "eq") return { lambda: statement.right, proof };
+          } catch { /* not this fact */ }
+        }
+        return undefined;
+      };
+      const etaLeft = etaOf(current.goal.left, current.goal.right);
+      const etaRight = etaLeft ? undefined : etaOf(current.goal.right, current.goal.left);
+      const pointwise = lambdaPointwiseGoal(kernel, etaLeft?.lambda ?? current.goal.left, etaRight?.lambda ?? current.goal.right, variable);
+      if (pointwise) {
+        const memberName = ext[2] ?? `${variable}Member`;
+        if (current.locals.has(memberName)) throw new SurfaceError(line.number, `local proof ${memberName} already exists`);
+        variables.add(variable);
+        const locals = new Map(current.locals);
+        locals.set(memberName, { formula: pointwise.member, proof: assume(pointwise.member) });
+        const outer = current.assumptions;
+        replaceWith(line, [{ goal: pointwise.goal, assumptions: [...outer, pointwise.member], locals }], ([proof]) => {
+          const equality = pointwise.close(proof!, outer);
+          if (!equality) throw new SurfaceError(line.number, "ext could not rebuild the equation of the two lambdas");
+          // f = (x ↦ f(x)) = g, or f = (x ↦ g(x)) = g.
+          if (etaLeft) return trans(etaLeft.proof, equality);
+          if (etaRight) return trans(equality, symm(etaRight.proof));
+          return equality;
+        });
+        continue;
+      }
+      if (ext[2]) throw new SurfaceError(line.number, "ext names a membership only for an equation of two lambdas on one domain");
       variables.add(variable);
       const membership = iff(
         pred("in", v(variable), current.goal.left),
@@ -9662,7 +9973,11 @@ function elaborateTacticTheorem(
         // applies; the instances of a rule's side that a with list leaves
         // open are each rewritten in turn.
         let everyCandidate = false;
-        if (applied) {
+        // `rw (by ring : a * b - a * c = a * (b - c))` rewrites with the
+        // equation the inline proof establishes, as Lean's `rw [show … by …]`.
+        if (/^by\s/u.test(reference)) {
+          candidates = [parseProofExpression(kernel, `(${reference})`, current, variables, line.number, scope)];
+        } else if (applied) {
           const withIndex = findTopLevelWord(reference, "with");
           const head = (withIndex >= 0 ? reference.slice(0, withIndex) : reference).trim();
           const ruleName = /^(.*?)(?:\s+at\s.*|\{.*)?$/u.exec(head)?.[1]?.trim() ?? head;
@@ -10151,6 +10466,14 @@ function elaborateTacticTheorem(
         }
         proof = bridged;
         actual = stated;
+      }
+      // An instance at closed arguments, ContinuousWithin.const at realZero,
+      // holds its lambdas in their canonical form, the form written anywhere.
+      if (!stated && liftedInFormula(actual).length) {
+        try {
+          const normal = normalizeLambdas(kernel, actual, current.assumptions, [...current.locals.values()].map(item => item.proof), visibility);
+          if (normal) { proof = normal.forward(proof); actual = normal.goal; }
+        } catch { /* kept as proved */ }
       }
       current.locals.set(have[1]!, { proof, formula: actual });
       continue;
@@ -11213,7 +11536,39 @@ function elaborateTacticTheorem(
       continue;
     }
     if (command === "positivity") {
-      const proof = provePositivity(kernel, scope, line, current, visibility);
+      // The conjuncts of memberships in set-builders join the facts, ε ∈ ℝ⁺
+      // giving 0 < ε, and a goal t ∈ ℝ⁺ is proved conjunct by conjunct:
+      // t ∈ ℝ by the typing rules, 0 < t by positivity.
+      const locals = new Map(current.locals);
+      openedMembershipFacts(kernel, scope, line.number, current.locals, current.assumptions).forEach((fact, index) => {
+        let name = `__memberFact${index}`;
+        while (locals.has(name)) name += "'";
+        locals.set(name, fact);
+      });
+      const opened: TacticGoal = { ...current, locals };
+      const facts = [...locals.values()].map(item => item.proof);
+      const conjunct = (goal: Formula): Proof | undefined => {
+        if (goal.tag === "and") {
+          const left = conjunct(goal.left), right = left && conjunct(goal.right);
+          return left && right ? andIntro(left, right) : undefined;
+        }
+        const positive = provePositivity(kernel, scope, line, { ...opened, goal }, visibility);
+        if (positive) return positive;
+        if (goal.tag !== "pred" || !goal.args.length) return undefined;
+        try { return proveRefinement(kernel, goal.args.at(-1)!, goal.pred, goal.args.slice(0, -1), current.assumptions, facts, visibility); }
+        catch { return undefined; }
+      };
+      let proof = provePositivity(kernel, scope, line, opened, visibility);
+      if (!proof && current.goal.tag === "pred" && current.goal.pred === "in") {
+        const opening = atomOpeningRule(kernel, scope, line.number, current.goal);
+        if (opening && !opening.guards) {
+          try {
+            const law = kernel.checkProof(opening.rule, current.assumptions);
+            const parts = law.tag === "iff" && formulaEquals(law.left, current.goal) ? conjunct(law.right) : undefined;
+            if (parts) proof = impElim(iffElimRight(opening.rule), parts);
+          } catch { /* not a law at this goal */ }
+        }
+      }
       if (!proof) {
         throw new SurfaceError(line.number, `positivity could not prove ${formatFormula(current.goal)}; it proves 0 < e, 0 ≤ e, and e ≠ 0 ` +
           "for a real e built from sums, products, quotients, powers, absolute values, square roots, exp, and terms whose sign is a fact in context");
@@ -11654,6 +12009,20 @@ function elaborateTacticTheorem(
     // normalized, a quotient monomial times a rule's normalized left side
     // that fits inside the normal form is exposed by ring and replaced by
     // the rule's right side, and this repeats until the sides agree by ring.
+    // The ring tactics read the conjuncts of memberships in set-builders as
+    // the arithmetic ones do: f ∈ functionSpace(X, B) gives f : X → B, so
+    // that ring places f(x) in B.
+    if (/^(?:ring|field|field_simp|linear_combination)\b/u.test(command)) {
+      const known = new Set([...current.locals.values()].map(item => formulaCanonical(item.formula)));
+      openedMembershipFacts(kernel, scope, line.number, current.locals, current.assumptions)
+        .forEach((fact, index) => {
+          if (known.has(formulaCanonical(fact.formula))) return;
+          known.add(formulaCanonical(fact.formula));
+          let name = `__memberFact${index}`;
+          while (current.locals.has(name)) name += "'";
+          current.locals.set(name, fact);
+        });
+    }
     const ringWith = /^ring\s*\[(.*)\]$/u.exec(command);
     if (ringWith) {
       if (current.goal.tag !== "eq") throw new SurfaceError(line.number, "ring [rules] requires an equality goal");
@@ -12323,7 +12692,33 @@ function elaborateTacticTheorem(
             }));
           const absoluteCases = (): Proof | undefined => {
             if (!zeroTerm) return undefined;
-            const atoms = piecewiseAtoms();
+            let atoms = piecewiseAtoms();
+            // Too many to split on: keep the atoms of the goal and of the
+            // facts that share an operand with it, so that abs(x - a) < δ
+            // beside |f(x) + g(x) - …| < ε does not count against the bound.
+            if (atoms.length > 4) {
+              const arithmetic = new Set([absName, minName, maxName].filter(Boolean));
+              const leaves = (term: Term, into: Set<string>): Set<string> => {
+                if (term.tag === "app" && (arithmetic.has(term.fn) || shortName(term.fn) === "call2" || shortName(term.fn) === "call1" ||
+                    /^(real|rational)(Add|Sub|Mul|Div|Neg|Inv)(Value)?$/u.test(shortName(term.fn)))) {
+                  term.args.forEach(argument => leaves(argument, into));
+                } else if (term.tag !== "nat" && freeTermVariables(term).size) into.add(termCanonical(term));
+                return into;
+              };
+              const formulaLeaves = (formula: Formula, into: Set<string>): Set<string> => {
+                if (formula.tag === "eq") { leaves(formula.left, into); leaves(formula.right, into); }
+                else if (formula.tag === "pred") formula.args.forEach(argument => leaves(argument, into));
+                else if (formula.tag === "imp" || formula.tag === "and" || formula.tag === "or" || formula.tag === "iff") {
+                  formulaLeaves(formula.left, into); formulaLeaves(formula.right, into);
+                }
+                return into;
+              };
+              const goalLeaves = formulaLeaves(current.goal, new Set());
+              const relevant = realContext.facts.filter(fact => [...formulaLeaves(fact.formula, new Set())].some(leaf => goalLeaves.has(leaf)));
+              const inTerms = (formulas: readonly Formula[]): Piecewise[] => atoms.filter(atom => formulas.some(formula =>
+                formulaLeaves(formula, new Set()).size && JSON.stringify(formula).includes(JSON.stringify(atom.args))));
+              atoms = inTerms([current.goal, ...relevant.map(fact => fact.formula)]);
+            }
             if (!atoms.length || atoms.length > 4) return undefined;
             const bounds = piecewiseBounds(atoms);
             const le = (a: Term, b: Term): Formula => pred("relates", app(leName), a, b);
@@ -18918,6 +19313,38 @@ function openedMembershipFacts(
       conjuncts(impElim(iffElimLeft(opening.rule), local.proof), law.right);
     } catch { /* not a law at this fact */ }
   }
+  // A member of a subset is a member of the larger set: x ∈ S under
+  // S ∈ 𝒫(ℝ) or S ⊆ ℝ gives x ∈ ℝ, as the notation reads x.
+  const known: LocalProof[] = [...locals.values(), ...assumptions.map(formula => ({ formula, proof: assume(formula) })), ...opened];
+  const powersetLaw = resolveOptional("powerset.membership_iff", scope, candidate => kernel.theorems.has(candidate));
+  const subsets: { readonly set: Term; readonly superset: Term; readonly proof: Proof }[] = [];
+  for (const fact of known) {
+    const formula = fact.formula;
+    if (formula.tag !== "pred" || formula.args.length !== 2) continue;
+    if (shortName(formula.pred) === "Subset") subsets.push({ set: formula.args[0]!, superset: formula.args[1]!, proof: fact.proof });
+    else if (powersetLaw && formula.pred === "in" && formula.args[1]!.tag === "app" && shortName(formula.args[1]!.fn) === "powerset" &&
+        formula.args[1]!.args.length === 1) {
+      try {
+        const proof = impElim(iffElimLeft(at(theorem(powersetLaw), formula.args[0]!, formula.args[1]!.args[0]!)), fact.proof);
+        subsets.push({ set: formula.args[0]!, superset: formula.args[1]!.args[0]!, proof });
+      } catch { /* not the library's powerset */ }
+    }
+  }
+  if (subsets.length) for (const fact of known) {
+    const formula = fact.formula;
+    if (formula.tag !== "pred" || formula.pred !== "in" || formula.args.length !== 2) continue;
+    for (const subset of subsets) {
+      if (!termEquals(subset.set, formula.args[1]!)) continue;
+      try {
+        const subsetFormula = kernel.checkProof(subset.proof, assumptions);
+        if (subsetFormula.tag !== "pred") continue;
+        const law = at(definition(subsetFormula.pred), ...subsetFormula.args);
+        const proof = impElim(forallElim(impElim(iffElimLeft(law), subset.proof), formula.args[0]!), fact.proof);
+        const result = kernel.checkProof(proof, assumptions);
+        if (result.tag === "pred" && result.pred === "in") opened.push({ formula: result, proof });
+      } catch { /* not the subset law */ }
+    }
+  }
   return opened;
 }
 
@@ -23869,6 +24296,17 @@ function termTypeNames(kernel: Kernel, term: Term, scope: SurfaceScope, annotati
       if (codomain) result.add(codomain);
     }
   }
+  // A registered consequence places the value too: under
+  // `register facts ContinuousWithin(f, T) gives f : T → ℝ`, a hypothesis
+  // ContinuousWithin(f, S) makes f(x) a real.
+  if (application && !result.size && registrationTables(kernel, scope).facts.size) {
+    for (const formula of expandedLocalFormulas(kernel, scope)) {
+      if (formula.tag !== "pred" || formula.args.length !== 3 || shortName(formula.pred) !== "FunctionBetween" ||
+          !termEquals(formula.args[0]!, application)) continue;
+      const codomain = carrierSortName(kernel, scope, formula.args[2]!);
+      if (codomain) result.add(codomain);
+    }
+  }
   return result;
 }
 
@@ -24845,6 +25283,11 @@ function operandInCarrier(
   const tables = registrationTables(kernel, scope);
   if (facts.some(fact => fact.tag === "pred" && fact.pred === "in" && fact.args.length === 2 &&
       termEquals(fact.args[0]!, term) && setInCarriers(tables, fact.args[1]!, [carrier]))) return true;
+  // A member of a subset of the carrier, v ∈ S under S ⊆ V.carrier, as a
+  // registration such as Submodule(K, V, S) gives it.
+  if (facts.some(fact => fact.tag === "pred" && fact.pred === "in" && fact.args.length === 2 && termEquals(fact.args[0]!, term) &&
+      facts.some(bound => bound.tag === "pred" && shortName(bound.pred) === "Subset" && bound.args.length === 2 &&
+        termEquals(bound.args[0]!, fact.args[1]!) && termEquals(bound.args[1]!, carrier)))) return true;
   if (composites.some(item => item.notation.fixity === "constant" && termEquals(item.operation, term) &&
       termEquals(item.carrier, carrier))) return true;
   if (term.tag !== "app") return false;
@@ -26738,7 +27181,9 @@ function parseTerm(
         if (supplied) return supplied;
       }
       // An alias stands for its function unless the name is a declared function itself.
-      const aliased = aliasGroups.get(rawSymbol)?.[0]?.target;
+      const patterned = !kernel.functions.has(rawSymbol) ? patternAliasApplication(aliasGroups.get(rawSymbol), args) : undefined;
+      if (patterned) return patterned;
+      const aliased = aliasGroups.get(rawSymbol)?.find(item => !item.parameters)?.target;
       if (aliased !== undefined && !kernel.functions.has(rawSymbol) && kernel.functions.get(aliased) === args.length) {
         return app(aliased, ...args);
       }

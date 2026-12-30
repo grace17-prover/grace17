@@ -963,10 +963,14 @@ export function simplifyEqualityGoal(kernel: Kernel, goal: Formula, options: Sim
   const rightFold = foldNumerals(kernel, right.value);
   const leftProof = leftFold ? calc(left.proof, leftFold.proof) : left.proof;
   const rightProof = rightFold ? calc(right.proof, rightFold.proof) : right.proof;
-  return {
-    goal: { tag: "eq", left: leftFold?.term ?? left.value, right: rightFold?.term ?? right.value },
-    lift: proof => calc(leftProof, proof, symm(rightProof)),
-  };
+  const simplified: Formula = { tag: "eq", left: leftFold?.term ?? left.value, right: rightFold?.term ?? right.value };
+  const lift = (proof: Proof): Proof => calc(leftProof, proof, symm(rightProof));
+  // Lambdas the rules brought in are kept β-normal: an application of a
+  // lambda inside another's body, (x ↦ (x ↦ f(x) + g(x))(x) + h(x)), reduces.
+  const normal = termEquals(simplified.left, goal.left) && termEquals(simplified.right, goal.right)
+    ? undefined : normalizeLambdas(kernel, simplified, assumptions, options.facts ?? [], options.visibility);
+  if (normal) return { goal: normal.goal, lift: proof => lift(normal.lift(proof)) };
+  return { goal: simplified, lift };
 }
 
 /**
@@ -1247,6 +1251,23 @@ export function normalizeLambdas(kernel: Kernel, goal: Formula, assumptions: rea
       const taken = new Set([...freeFormulaVariables(current), ...assumptions.flatMap(item => [...freeFormulaVariables(item)])]);
       while (taken.has(point)) point += "'";
       const body = bodyAt(content, lambda.args, v(point));
+      // A lambda an instantiation left off its canonical form, an argument
+      // now closed (R.add become realAdd) or two arguments now equal, is
+      // the lambda of its own body: the same lambda written anywhere else.
+      let canonical: Term | undefined;
+      try { canonical = liftLambda(kernel, point, domain, body).term; } catch { canonical = undefined; }
+      if (canonical && !termEquals(canonical, lambda)) {
+        const before = lambdaValueAt(lambda, point, domain), after = lambdaValueAt(canonical, point, domain);
+        const equality = before && after ? lambdaExtensionality(kernel, lambda, canonical, domain, point, trans(before, symm(after)), assumptions) : undefined;
+        if (equality) {
+          const hole = "λcanonical";
+          const motive = replaceTermInFormula(current, lambda, v(hole));
+          steps.push({ equality, hole, motive });
+          current = substituteFormula(motive, hole, canonical);
+          changed = true;
+          break;
+        }
+      }
       if (!findLambdaRedex(body)) continue;
       const inner = [...assumptions, pred("in", v(point), domain)];
       const reduced = betaReduceTerm(kernel, body, inner, facts, visibility);

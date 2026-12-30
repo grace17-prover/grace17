@@ -181,6 +181,22 @@ as a declared result sort does, so `g(X) + 1` is the real sum under
 then supplies. A graph over an infinite domain is not an executable table,
 and these laws say nothing about behavior outside its domain.
 
+A graph may take two arguments, `(x y ∈ A)` or `(x ∈ A) (y ∈ B)`, as a
+binary operation on a set does:
+
+```g17
+defgraph pairSum (R : Set) (x y ∈ Ring.carrier(R)) : Ring.carrier(R) := x + y
+requires ring : Ring(R)
+proof
+  exact Ring.add_mem with *
+```
+
+It is a graph on `A × B`. The codomain proof sees `leftMember : x ∈ A` and
+`rightMember : y ∈ B`. Besides the laws above, stated at the pair, it has
+`pairSum.apply`, `pairSum(R)(x, y) = x + y` for members of the domains, and
+the instance `pairSum.apply_closed`, which places `pairSum(R)(x, y)` in the
+codomain. A module needs `Grace.Cumulus.Set.Tuple` for this form.
+
 ## Unique values: `defunique`
 
 Use this for a canonical value described by a bounded predicate. It needs no

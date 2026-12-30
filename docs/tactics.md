@@ -791,7 +791,7 @@ the backward form exchanges s and t
 
 ### `rw [h₁, h₂] / rwa h`
 
-**Rewrite with several rules in turn, or rewrite and close from the context.** A rewrite that ends its bullet branch and leaves an equality or an equivalence between identical sides closes the goal. rw [a, b, ← c] performs the single rewrites in order, on the goal or at a fact; a rule that fails is reported by its own name and located at the rule in the list. An entry applied with its own at or with list is parenthesized, rw [(thm at a with h), (thm2 at b with k)], since the commas of the list separate its rules; the message for an unparenthesized entry says so. rwa h is rw h followed by closing the rewritten goal from a matching local fact; rwa h at fact rewrites the fact and then uses it to close the goal; rwa h at a, b rewrites every fact listed and closes from whichever matches.
+**Rewrite with several rules in turn, or rewrite and close from the context.** A rewrite that ends its bullet branch and leaves an equality or an equivalence between identical sides closes the goal. rw [a, b, ← c] performs the single rewrites in order, on the goal or at a fact; a rule that fails is reported by its own name and located at the rule in the list. An entry applied with its own at or with list is parenthesized, rw [(thm at a with h), (thm2 at b with k)], since the commas of the list separate its rules; the message for an unparenthesized entry says so. An entry may be an inline proof, `rw (by ring : c * a - c * b = c * (a - b))`, as Lean's `rw [show … by …]`. rwa h is rw h followed by closing the rewritten goal from a matching local fact; rwa h at fact rewrites the fact and then uses it to close the goal; rwa h at a, b rewrites every fact listed and closes from whichever matches.
 
 ```g17
 -- h1 : a = b, h2 : b = c, hc : Nat(c), goal: Nat(a)
@@ -938,6 +938,14 @@ Rule schema:
 ### `ext x`
 
 **Prove set equality one member at a time.** Grace17 introduces a fresh x and reduces A = B to x ∈ A ↔ x ∈ B using checked extensionality.
+
+An equation between two functions on one domain A is proved pointwise instead, as Lean's `funext`. Each side is a lambda `(x ∈ A ↦ e)`, or a function f with `f : A → B` or `f ∈ functionSpace(A, B)` in context, which is read as `(x ∈ A ↦ f(x))`. `ext x` leaves the equation of the two values at x, with `xMember : x ∈ A` in context; `ext x hx` names that fact hx.
+
+```g17
+-- hf : f ∈ functionSpace(X, R.carrier), goal: (x ∈ X ↦ R.zero + f(x)) = f
+ext x
+ring
+```
 
 ```g17
 -- goal: {a, a} = {a}
@@ -1427,7 +1435,7 @@ The arithmetic tactics `arith`, `linarith`, `nlinarith` and `omega` also add the
 
 ### `positivity`
 
-**Prove 0 < e, 0 ≤ e, or e ≠ 0 for a real e from the shape of e.** A sum is positive when one side is and the other is nonnegative, a product or quotient of positives is positive, a square, an absolute value, an even power, and a square root of a nonnegative are nonnegative, exp is positive, `min(a, b)` is positive when both are and `max(a, b)` when either is, and a variable or a numeral takes its sign from a fact in context or from linarith. The laws of the field operations are in Grace.Cumulus.Real.PositivityCore, which Real.MinMax imports; those of exp and the square root are in Grace.Cumulus.Real.Positivity.
+**Prove 0 < e, 0 ≤ e, or e ≠ 0 for a real e from the shape of e.** A sum is positive when one side is and the other is nonnegative, a product or quotient of positives is positive, a square, an absolute value, an even power, and a square root of a nonnegative are nonnegative, exp is positive, `min(a, b)` is positive when both are and `max(a, b)` when either is, and a variable or a numeral takes its sign from a fact in context or from linarith. A membership in a set-builder is read through its conjuncts, both as a fact and as a goal: under `ε ∈ ℝ⁺`, positivity proves `ε / 2 ∈ ℝ⁺` and `min(δ₁, δ₂) ∈ ℝ⁺`, typing the member and proving it positive. The laws of the field operations are in Grace.Cumulus.Real.PositivityCore, which Real.MinMax imports; those of exp and the square root are in Grace.Cumulus.Real.Positivity.
 
 ```g17
 -- hx : 0 < x

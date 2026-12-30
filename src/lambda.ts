@@ -42,6 +42,9 @@ const LAMBDA_ON = `${LAMBDA_MODULE}.LambdaOn`;
 const LAMBDA_APPLY = `${LAMBDA_MODULE}.LambdaOn.apply`;
 const LAMBDA_FUNCTION_BETWEEN = `${LAMBDA_MODULE}.LambdaOn.function_between`;
 const FUNCTIONAL = "Grace.Cumulus.Set.Relation.Functional";
+const FUNCTION_SPACE = "Grace.Cumulus.Set.Function.Space.functionSpace";
+const FUNCTION_BETWEEN = "Grace.Cumulus.Set.Relation.FunctionBetween";
+const FUNCTION_SPACE_MEMBERSHIP = "Grace.Cumulus.Set.Function.Space.functionSpace.mem_iff";
 const PAIR_INJECTIVE = "Grace.Cumulus.Set.Relation.orderedPair.injective";
 
 // Record how each lifted lambda reads, whether lifted here or replayed.
@@ -783,7 +786,7 @@ export function proveLambdaTyping(kernel: Kernel, goal: Formula, assumptions: re
   visibility: ScopeVisibility | undefined): Proof | undefined {
   // Free for every other goal: only a lambda argument is looked at further.
   if (goal.tag !== "pred" || !goal.args.some(argument => argument.tag === "app" && isLiftedSymbol(argument.fn))) return undefined;
-  const direct = (formula: Formula): Proof | undefined => {
+  const directWith = (formula: Formula, known: readonly Proof[]): Proof | undefined => {
     if (formula.tag !== "pred" || formula.pred.split(".").at(-1)! !== "FunctionBetween" || formula.args.length !== 3) return undefined;
     const [graph, domain, codomain] = formula.args as [Term, Term, Term];
     if (graph.tag !== "app" || !isLiftedSymbol(graph.fn) || !kernel.theorems.has(`${graph.fn}.function_between`)) return undefined;
@@ -795,11 +798,30 @@ export function proveLambdaTyping(kernel: Kernel, goal: Formula, assumptions: re
     const inDomain = values.body.left;
     if (inDomain.tag !== "pred" || !termEquals(inDomain.args[1]!, domain)) return undefined;
     // ∀ t ∈ A, e[t] ∈ B, as typecheck proves bounded typing goals.
-    const evidence = proveBoundedTyping(kernel, values, assumptions, facts, visibility);
+    const evidence = proveBoundedTyping(kernel, values, assumptions, known, visibility);
     return evidence ? impElim(law, evidence) : undefined;
   };
+  const direct = (formula: Formula): Proof | undefined => directWith(formula, facts);
   const proof = direct(goal);
   if (proof) return proof;
+  // Membership in the space of functions from A to B, through its law.
+  if (goal.pred === "in" && goal.args[1]!.tag === "app" && goal.args[1]!.fn === FUNCTION_SPACE &&
+      goal.args[1]!.args.length === 2 && kernel.theorems.has(FUNCTION_SPACE_MEMBERSHIP)) {
+    const [domain, codomain] = goal.args[1]!.args as [Term, Term];
+    // A function of the context given as a member of a function space is
+    // read as the function it is, so that its values are typed.
+    const opened = facts.flatMap(fact => {
+      const formula = kernel.checkProof(fact, assumptions);
+      if (formula.tag !== "pred" || formula.pred !== "in" || formula.args[1]!.tag !== "app" ||
+          formula.args[1]!.fn !== FUNCTION_SPACE || formula.args[1]!.args.length !== 2) return [];
+      const [space, target] = formula.args[1]!.args as [Term, Term];
+      return [impElim(iffElimLeft(at(theorem(FUNCTION_SPACE_MEMBERSHIP), formula.args[0]!, space, target)), fact)];
+    });
+    const typed = opened.length
+      ? directWith(pred(FUNCTION_BETWEEN, goal.args[0]!, domain, codomain), [...facts, ...opened])
+      : direct(pred(FUNCTION_BETWEEN, goal.args[0]!, domain, codomain));
+    return typed ? impElim(iffElimRight(at(theorem(FUNCTION_SPACE_MEMBERSHIP), goal.args[0]!, domain, codomain)), typed) : undefined;
+  }
   // A predicate defined as a lambda's typing, unfolded once.
   const record = kernel.definitions.get(goal.pred);
   if (!record?.properties.has("equation")) return undefined;

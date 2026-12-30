@@ -356,6 +356,8 @@ function linearForm(context: Pick<RealLinearArithmeticContext, "symbols" | "nume
     if (value !== undefined && symbols.one) return value === 0n ? new Map() : new Map([["", value]]);
     if (current.tag === "app") {
       if (current.args.length === 0 && symbols.zero && current.fn === symbols.zero) return new Map();
+      // One is the constant monomial, so (c + 1) * k expands to c·k + k.
+      if (current.args.length === 0 && symbols.one && current.fn === symbols.one) return new Map([["", 1n]]);
       if (current.args.length === 2 && symbols.add && current.fn === symbols.add) return sum(poly(current.args[0]!), poly(current.args[1]!));
       if (current.args.length === 2 && symbols.sub && current.fn === symbols.sub) return sum(poly(current.args[0]!), poly(current.args[1]!), -1n);
       if (current.args.length === 1 && symbols.neg && current.fn === symbols.neg) return scale(poly(current.args[0]!), -1n);

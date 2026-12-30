@@ -512,7 +512,11 @@ the operands extend past `+`, so `2 * n + 1 choose k` is the coefficient of
 that is a sum, `(2 * n + 1) choose k`, whatever the precedences allow.
 `notation alias "D" => f` lets a function be written and printed under another name, `D(x)`,
 without introducing a new symbol or an unfolding step; a variable of the
-same name in scope still denotes the variable.
+same name in scope still denotes the variable. An alias may fix some of its
+arguments: `notation alias "C(S, ℝ)" => continuousFunctions(S)` reads
+`C(closedInterval(0, 1), ℝ)` as `continuousFunctions(closedInterval(0, 1))`
+and prints it back as written. The written arguments that are parameters of
+the target pass through, and the others must be written exactly.
 
 ### Coercions
 

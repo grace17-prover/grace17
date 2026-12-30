@@ -769,7 +769,17 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
         (head.tag === "app" && head.args.length === 1 && structureMember(head.fn)?.role === "projection"))) {
     return `${formatTerm(head, options)}(${term.args.slice(1).map(argument => formatTerm(argument, options)).join(", ")})`;
   }
-  const alias = options?.notations?.find(notation => notation.fixity === "alias" && notation.kind === "function" && notation.target === term.fn);
+  // A pattern alias, C(S, ℝ) for continuousFunctions(S), prints its
+  // written arguments with the parameters in place.
+  const patterned = options?.notations?.find(notation => notation.fixity === "alias" && notation.kind === "function" &&
+    notation.target === term.fn && notation.parameters?.length === term.args.length && notation.leadingArguments);
+  if (patterned) {
+    const bound = new Map(patterned.parameters!.map((name, index) => [name, term.args[index]!] as const));
+    return `${patterned.token}(${patterned.leadingArguments!.map(item =>
+      formatTerm(item.tag === "var" && bound.has(item.name) ? bound.get(item.name)! : item, options)).join(", ")})`;
+  }
+  const alias = options?.notations?.find(notation => notation.fixity === "alias" && notation.kind === "function" &&
+    notation.target === term.fn && !notation.parameters);
   const name = alias?.token ?? displaySymbol(term.fn, options);
   if (CARRIER_ARGUMENT_FUNCTIONS.has(leaf)) return `${name}(${term.args.map(argument => formatCarrier(argument, options)).join(", ")})`;
   return term.args.length === 0 ? name : `${name}(${term.args.map(argument => formatTerm(argument, options)).join(", ")})`;
