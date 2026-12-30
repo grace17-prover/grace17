@@ -3,6 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
+import { isIdentifier, splitAtFirstWord, splitAtToken, splitAtWord, tacticStep } from "./tactic-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -686,6 +687,8 @@ export function elaborateTacticTheorem(
         command = `${listed[1]}${entries.join(", ")}${listed[3]}`;
       }
     }
+    // The step's head word and the rest, read once the command is settled.
+    const step = tacticStep(command);
     // The instance search of the scope, prepared the first time a guard
     // of a rewrite rule needs it in this step.
     let scopeInstances: RefinementProver | undefined | null = null;
@@ -933,7 +936,8 @@ export function elaborateTacticTheorem(
       }
       continue;
     }
-    const ext = /^ext\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)(?:\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?$/u.exec(command);
+    const extWords = step.head === "ext" ? step.rest.split(/\s+/u) : [];
+    const ext = extWords.length >= 1 && extWords.length <= 2 && extWords.every(isIdentifier) ? [command, extWords[0], extWords[1]] : null;
     if (ext) {
       const variable = ext[1]!;
       if (current.goal.tag !== "eq") throw new SurfaceError(line.number, "ext requires a set equality goal");
@@ -1588,7 +1592,10 @@ export function elaborateTacticTheorem(
       replaceWith(line, [{ goal: rewritten.goal }], ([proof]) => rewritten!.lift(proof!));
       continue;
     }
-    const unfold = /^unfold\s+(\S+)(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?$/u.exec(command);
+    const unfoldAt = step.head === "unfold" ? splitAtWord(step.rest, "at") : undefined;
+    const unfold = step.head !== "unfold" ? null
+      : unfoldAt ? (/^\S+$/u.test(unfoldAt.before) && isIdentifier(unfoldAt.after) ? [command, unfoldAt.before, unfoldAt.after] : null)
+      : /^\S+$/u.test(step.rest) ? [command, step.rest, undefined] : null;
     if (unfold) {
       const targetFormula = unfold[2] ? current.locals.get(unfold[2]!)?.formula : current.goal;
       const notationCandidates = visibleInfixNotationGroups(kernel, scope, line.number).get(unfold[1]!);
@@ -1983,7 +1990,8 @@ export function elaborateTacticTheorem(
       localProofFrames.push({ indent: line.indent, name: localName, continuation });
       continue;
     }
-    const specialize = /^specialize\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s+with\s+(.+)$/u.exec(command);
+    const specialized = step.head === "specialize" ? splitAtFirstWord(step.rest, "with") : undefined;
+    const specialize = specialized && isIdentifier(specialized.before) && specialized.after ? [command, specialized.before, specialized.after] : null;
     if (specialize) {
       const name = specialize[1]!;
       const local = current.locals.get(name);
@@ -2301,7 +2309,10 @@ export function elaborateTacticTheorem(
       }
       continue;
     }
-    const intro = /^intro(?:\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?$/u.exec(command);
+    const introAt = step.head === "intro" ? splitAtWord(step.rest, "at") : undefined;
+    const introName = introAt ? introAt.before : step.rest;
+    const intro = step.head === "intro" && (!introName || isIdentifier(introName)) && (!introAt || isIdentifier(introAt.after))
+      ? [command, introName || undefined, introAt?.after] : null;
     if (intro) {
       if (intro[2]) {
         const local = current.locals.get(intro[2]!);
@@ -2840,7 +2851,7 @@ export function elaborateTacticTheorem(
       replaceWith(line, [{ goal: current.goal, locals }], ([proof]) => proof!);
       continue;
     }
-    const clear = /^clear\s+(\S+)$/.exec(command);
+    const clear = step.head === "clear" && /^\S+$/u.test(step.rest) ? [command, step.rest] : null;
     if (clear) {
       const local = current.locals.get(clear[1]!);
       if (!local) throw new SurfaceError(line.number, `unknown local proof ${clear[1]}`);
@@ -2852,7 +2863,8 @@ export function elaborateTacticTheorem(
       replaceWith(line, [{ goal: current.goal, assumptions, locals }], ([proof]) => proof!);
       continue;
     }
-    const rename = /^rename\s+(\S+)\s*(?:=>|⇒)\s*(\S+)$/.exec(command);
+    const renamed = step.head === "rename" ? splitAtToken(step.rest, "=>") ?? splitAtToken(step.rest, "⇒") : undefined;
+    const rename = renamed && /^\S+$/u.test(renamed.before) && /^\S+$/u.test(renamed.after) ? [command, renamed.before, renamed.after] : null;
     if (rename) {
       const local = current.locals.get(rename[1]!);
       if (!local) throw new SurfaceError(line.number, `unknown local proof ${rename[1]}`);
@@ -2865,7 +2877,10 @@ export function elaborateTacticTheorem(
     // `set x := t with h` names the term t by a fresh variable x with the
     // equation h : x = t, and writes x for t in the goal. The proof of the
     // renamed goal under h is generalized over x and instantiated at t.
-    const setCommand = /^set\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*:=\s*(.+?)\s+with\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.exec(command);
+    const setDefinition = step.head === "set" ? splitAtToken(step.rest, ":=") : undefined;
+    const setNamed = setDefinition ? splitAtWord(setDefinition.after, "with") : undefined;
+    const setCommand = setDefinition && isIdentifier(setDefinition.before) && setNamed?.before && isIdentifier(setNamed.after)
+      ? [command, setDefinition.before, setNamed.before, setNamed.after] : null;
     if (setCommand) {
       const [, name, termText, equationName] = setCommand as unknown as [string, string, string, string];
       if (variables.has(name) || current.locals.has(name) || kernel.functions.has(name)) {
@@ -2883,7 +2898,7 @@ export function elaborateTacticTheorem(
       pending[0]!.variables.add(name);
       continue;
     }
-    const revert = /^revert\s+(\S+)$/.exec(command);
+    const revert = step.head === "revert" && /^\S+$/u.test(step.rest) ? [command, step.rest] : null;
     if (revert) {
       const local = current.locals.get(revert[1]!);
       if (!local) throw new SurfaceError(line.number, `unknown local proof ${revert[1]}`);
@@ -2916,7 +2931,7 @@ export function elaborateTacticTheorem(
     }
     // `by_contra` or `by_contra h` assumes the negation of the goal under
     // the given name, `this` by default, and asks for ⊥.
-    const byContra = /^by_contra(?:\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?$/u.exec(command);
+    const byContra = step.head === "by_contra" && (!step.rest || isIdentifier(step.rest)) ? [command, step.rest || undefined] : null;
     if (byContra) {
       const name = byContra[1] ?? "this";
       if (current.locals.has(name)) throw new SurfaceError(line.number, `local proof ${name} already exists`);
@@ -3176,7 +3191,8 @@ export function elaborateTacticTheorem(
       replaceWith(line, [{ goal: stated }], ([proof]) => impElim(impIntro(stated, lifted), proof!));
       continue;
     }
-    const symmAt = /^symm at ([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.exec(command);
+    const symmTarget = step.head === "symm" ? splitAtFirstWord(step.rest, "at") : undefined;
+    const symmAt = symmTarget && !symmTarget.before && isIdentifier(symmTarget.after) ? [command, symmTarget.after] : null;
     if (symmAt) {
       const name = symmAt[1]!;
       const local = current.locals.get(name);
@@ -3561,7 +3577,9 @@ export function elaborateTacticTheorem(
       close(line, calc(left.proof, leftForm.proof, symm(rightForm.proof), symm(right.proof)));
       continue;
     }
-    const ringNormalForm = /^ring_nf(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?$/u.exec(command);
+    const ringNormalTarget = step.head === "ring_nf" && step.rest ? splitAtFirstWord(step.rest, "at") : undefined;
+    const ringNormalForm = step.head !== "ring_nf" ? null : !step.rest ? [command, undefined]
+      : ringNormalTarget && !ringNormalTarget.before && isIdentifier(ringNormalTarget.after) ? [command, ringNormalTarget.after] : null;
     if (ringNormalForm) {
       const normalizeTerms = (terms: readonly Term[]) =>
         normalizeCommutativeRing(kernel, terms, current.assumptions,
@@ -3647,7 +3665,10 @@ export function elaborateTacticTheorem(
     const ringConfig = /^ring\s+\(monomials\s*:=\s*(\d+)\)(.*)$/u.exec(command);
     const ringOptions: RingOptions = ringConfig ? { monomials: Number(ringConfig[1]) } : defaultRingOptions;
     if (ringConfig) command = "ring" + ringConfig[2]!;
-    const ring = /^ring(?:\s+at\s+([\p{L}_][\p{L}\p{M}\p{N}_']*))?$/u.exec(command);
+    const ringStep = tacticStep(command);
+    const ringTarget = ringStep.head === "ring" && ringStep.rest ? splitAtFirstWord(ringStep.rest, "at") : undefined;
+    const ring = ringStep.head !== "ring" ? null : !ringStep.rest ? [command, undefined]
+      : ringTarget && !ringTarget.before && isIdentifier(ringTarget.after) ? [command, ringTarget.after] : null;
     if (ring) {
       if (!ring[1] && current.goal.tag === "eq") {
         const session = prepareCommutativeRing(kernel, [current.goal.left, current.goal.right],
