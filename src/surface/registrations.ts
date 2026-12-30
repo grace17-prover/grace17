@@ -3,6 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
+import { callShape, closingBracket, topLevelIndex, topLevelWord } from "./declaration-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -66,40 +67,83 @@ export function elaborateRegistration(
   if (continuation) throw new SurfaceError(continuation.number, "a register declaration continues on more indented lines only");
   const text = block.filter(item => !item.narrative).map(item => item.text).join(" ").replace(/\s+/gu, " ");
   const line: SourceLine = block.length === 1 ? first : { ...first, text };
-  const kinds = /^register\s+kinds\s+(\S+)((?:\s+\S+\s+\S+)+)$/u.exec(line.text);
-  if (kinds) { elaborateKindsRegistration(kernel, line, scope, environment, kinds[1]!, kinds[2]!); return; }
-  const application = /^register\s+application\s+(\S+?)\((.*?)\)\s+over\s+(\S+)((?:\s+\S+\s+\S+)+)$/u.exec(line.text);
-  if (application) {
-    elaborateApplicationRegistration(kernel, line, scope, environment, application[1]!, application[2]!, application[3]!, application[4]!);
+  // `register form rest`: the form names the shape of the rest.
+  const head = /^register\s+(\S+)\s*/u.exec(line.text);
+  const form = head?.[1];
+  const rest = head ? line.text.slice(head[0].length).trim() : "";
+  const words = rest ? rest.split(/\s+/u) : [];
+  // `register kinds Category object obj morphism mor`: a predicate, then kind and field pairs.
+  if (form === "kinds" && words.length >= 3 && words.length % 2 === 1) {
+    elaborateKindsRegistration(kernel, line, scope, environment, words[0]!, ` ${words.slice(1).join(" ")}`);
     return;
   }
-  const facts = /^register\s+facts\s+(.+?)(?:\s+with\s+(.+?))?\s+gives\s+(.+)$/u.exec(line.text);
-  if (facts) { elaborateFactsRegistration(kernel, line, scope, environment, facts[1]!, facts[2], facts[3]!); return; }
-  const largeCardinal = /^register\s+largecardinal\s+(\S+)\s+"([^"]+)"$/u.exec(line.text);
-  if (largeCardinal) { elaborateLargeCardinalRegistration(kernel, line, scope, environment, largeCardinal[1]!, largeCardinal[2]!); return; }
-  const arith = /^register\s+arith\s+(\S+)$/u.exec(line.text);
-  if (arith) { elaborateArithRegistration(kernel, line, scope, environment, arith[1]!); return; }
-  const simp = /^register\s+simp\s+(\S+)$/u.exec(line.text);
-  if (simp) { elaborateSimpRegistration(kernel, line, scope, environment, simp[1]!); return; }
-  const unfold = /^register\s+unfold\s+(\S+)$/u.exec(line.text);
-  if (unfold) { elaborateUnfoldRegistration(kernel, line, scope, environment, unfold[1]!); return; }
+  // `register application Functor(F, C, D) over C object obj morphism map`.
+  if (form === "application") {
+    const over = topLevelWord(` ${rest} `, "over") - 1;
+    const call = over > 0 ? callShape(rest.slice(0, over).trim()) : undefined;
+    const after = over > 0 ? rest.slice(over + "over".length).trim().split(/\s+/u) : [];
+    if (call && after.length >= 3 && after.length % 2 === 1) {
+      elaborateApplicationRegistration(kernel, line, scope, environment, call.name, call.args, after[0]!, ` ${after.slice(1).join(" ")}`);
+      return;
+    }
+  }
+  // `register facts pattern [with facts] gives consequences`.
+  if (form === "facts") {
+    const padded = ` ${rest} `;
+    const gives = topLevelWord(padded, "gives");
+    const withAt = gives >= 0 ? topLevelWord(padded.slice(0, gives + 1), "with") : -1;
+    const pattern = padded.slice(0, withAt >= 0 ? withAt : gives).trim();
+    if (gives >= 0 && pattern) {
+      const condition = withAt >= 0 ? padded.slice(withAt + "with".length, gives).trim() : undefined;
+      elaborateFactsRegistration(kernel, line, scope, environment, pattern, condition || undefined, padded.slice(gives + "gives".length).trim());
+      return;
+    }
+  }
+  // `register largecardinal Inaccessible "an inaccessible cardinal"`.
+  const described = /^(\S+)\s+"([^"]+)"$/u.exec(rest);
+  if (form === "largecardinal" && described) {
+    elaborateLargeCardinalRegistration(kernel, line, scope, environment, described[1]!, described[2]!);
+    return;
+  }
+  const one = words.length === 1 ? words[0]! : undefined;
+  if (form === "arith" && one) { elaborateArithRegistration(kernel, line, scope, environment, one); return; }
+  if (form === "simp" && one) { elaborateSimpRegistration(kernel, line, scope, environment, one); return; }
+  if (form === "unfold" && one) { elaborateUnfoldRegistration(kernel, line, scope, environment, one); return; }
   // `register computation f.equation`: the kernel rewrites closed calls
   // by the proved equation when their values meet its guards, so `eval`
   // and proofs by computation run the function.
-  const computation = /^register\s+computation\s+(\S+)$/u.exec(line.text);
-  if (computation) {
-    const theoremName = resolveExisting(surfaceSymbol(computation[1]!), scope,
+  if (form === "computation" && one) {
+    const theoremName = resolveExisting(surfaceSymbol(one), scope,
       candidate => kernel.theorems.has(candidate), line.number, "theorem for a computation rule");
     try { kernel.registerComputationRule(theoremName); }
     catch (error) { throw new SurfaceError(line.number, error instanceof Error ? error.message : String(error)); }
     return;
   }
-  const recursive = /^register\s+equation\s+(\S+)(?:\s*:\s*(\S+))?$/u.exec(line.text);
-  if (recursive) { elaborateEquationRegistration(kernel, line, scope, environment, recursive[1]!, recursive[2]); return; }
-  const ring = /^register\s+ring\s+\(([^()]*)\)\s*(?:\[\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\]|([^\s\p{L}\p{N}_(\[]+)\s*([\p{L}_][\p{L}\p{M}\p{N}_']*))\s*:=\s*(.+)$/u.exec(line.text);
-  if (ring) {
-    elaborateRingRegistration(kernel, line, scope, environment, ring[1]!, ring[2] === undefined ? ring[3]! : "[]", ring[2] ?? ring[4]!, ring[5]!);
-    return;
+  // `register equation f.equation` or `register equation f.equation : Sort`.
+  if (form === "equation") {
+    const colon = topLevelIndex(rest, ":");
+    const name = (colon >= 0 ? rest.slice(0, colon) : rest).trim();
+    const sort = colon >= 0 ? rest.slice(colon + 1).trim() : undefined;
+    if (/^\S+$/u.test(name) && (sort === undefined || /^\S+$/u.test(sort))) {
+      elaborateEquationRegistration(kernel, line, scope, environment, name, sort);
+      return;
+    }
+  }
+  // `register ring (A, add, zero, neg, mul, one) [I] := …` or `… ⧸ I := …`:
+  // the pieces, the form written after them, and its terms.
+  if (form === "ring" && rest.startsWith("(")) {
+    const close = closingBracket(rest, 0);
+    const define = topLevelIndex(rest, ":=");
+    const pieces = close > 0 ? rest.slice(1, close) : "";
+    const written = close > 0 && define > close ? rest.slice(close + 1, define).trim() : "";
+    const value = define >= 0 ? rest.slice(define + 2).trim() : "";
+    const bracketed = /^\[\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\]$/u.exec(written);
+    const operator = /^([^\s\p{L}\p{N}_(\[]+)\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)$/u.exec(written);
+    if (!pieces.includes("(") && value && (bracketed || operator)) {
+      elaborateRingRegistration(kernel, line, scope, environment, pieces, bracketed ? "[]" : operator![1]!,
+        bracketed ? bracketed[1]! : operator![2]!, value);
+      return;
+    }
   }
   throw new SurfaceError(line.number, `expected ${REGISTRATION_FORMS}`);
 }

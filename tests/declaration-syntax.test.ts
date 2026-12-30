@@ -5,7 +5,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseDeclarationHeading, requiresClause, topLevelIndex } from "../src/surface/declaration-syntax.ts";
+import { callShape, parseDeclarationHeading, parseNotationDeclaration, requiresClause, topLevelIndex } from "../src/surface/declaration-syntax.ts";
 
 test("a heading reads as keyword, name, binder groups, result type, and value", () => {
   const heading = "defgraph matrixSum (R n M N : Set) (p ∈ n × n) : Ring.carrier(R) := M(p) + N(p)";
@@ -46,4 +46,20 @@ test("a requires clause names its premise when an identifier and a colon lead", 
   assert.deepEqual(requiresClause("requires ring : CommRing(R)"), { name: "ring", formula: "CommRing(R)" });
   assert.deepEqual(requiresClause("requires CommRing(R)"), { formula: "CommRing(R)" });
   assert.equal(requiresClause("shows P"), undefined);
+});
+
+test("a notation declaration reads as form, precedence, token, target, via, and operands", () => {
+  assert.deepEqual(parseNotationDeclaration('notation infixl 60 "+" => call2(M.add, _, _) via hypothesis Module(M, R) for M.carrier'), {
+    form: "infixl", precedence: "60", token: "+", arrow: true, reverse: false, target: "call2(M.add, _, _)",
+    via: { hypothesis: true, pattern: "Module(M, R)" }, operands: "M.carrier",
+  });
+  assert.deepEqual(parseNotationDeclaration("notation scoped IsIdeal(R, I) => IsIdeal(R.carrier, I)"), {
+    form: "scoped", head: "IsIdeal(R, I)", arrow: true, reverse: false, target: "IsIdeal(R.carrier, I)",
+  });
+  assert.deepEqual(parseNotationDeclaration("notation coercion realNat for Nat, Real"), {
+    form: "coercion", head: "realNat", arrow: false, reverse: false, operands: "Nat, Real",
+  });
+  assert.deepEqual(parseNotationDeclaration("notation numeral _ => ringNat(R.add, R.zero, R.one, _) for R.carrier")?.underscore, true);
+  assert.deepEqual(callShape("Morphism(M, dom, cod, _, _, _)"), { name: "Morphism", args: "M, dom, cod, _, _, _" });
+  assert.equal(callShape("f(a)(b)"), undefined);
 });

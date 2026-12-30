@@ -191,3 +191,105 @@ export function requiresClause(text: string): RequiresClause | undefined {
 export function requiresName(text: string): string | undefined {
   return requiresClause(text)?.name;
 }
+
+/**
+ * A notation declaration: `notation form [precedence] "token" => target
+ * [via [hypothesis] pattern] [for operands]`, and the forms with a head in
+ * place of the token, `notation scoped IsIdeal(R, I) => …`, or a bare
+ * function, `notation sequence f`, `notation coercion f for A, B`.
+ */
+export interface NotationSyntax {
+  readonly form: string;
+  readonly precedence?: string;
+  /** The quoted token, without the quotes. */
+  readonly token?: string;
+  /** `notation numeral _ => …`. */
+  readonly underscore?: boolean;
+  /** A head written in place of the token, `IsIdeal(R, I)`, or a bare function name. */
+  readonly head?: string;
+  readonly arrow: boolean;
+  readonly reverse: boolean;
+  readonly target?: string;
+  readonly via?: { readonly hypothesis: boolean; readonly pattern: string };
+  readonly operands?: string;
+}
+
+/** The offset of a whole word at bracket depth zero, or -1. */
+export function topLevelWord(text: string, word: string, from = 0): number {
+  for (let index = from; index < text.length; index += 1) {
+    const char = text[index]!;
+    if (char === "\"") {
+      const end = text.indexOf("\"", index + 1);
+      if (end < 0) return -1;
+      index = end;
+      continue;
+    }
+    if (OPENING[char]) {
+      const end = closingBracket(text, index);
+      if (end < 0) return -1;
+      index = end;
+      continue;
+    }
+    if (text.startsWith(word, index) && /\s/u.test(text[index - 1] ?? "") && /\s/u.test(text[index + word.length] ?? "")) return index;
+  }
+  return -1;
+}
+
+export function parseNotationDeclaration(text: string): NotationSyntax | undefined {
+  const start = /^notation\s+(\S+)\s*/u.exec(text);
+  if (!start) return undefined;
+  const form = start[1]!;
+  let rest = text.slice(start[0].length);
+  const precedence = /^(\d+)(?:\s+|(?="))/u.exec(rest);
+  if (precedence) rest = rest.slice(precedence[0].length);
+  let token: string | undefined, underscore = false, head: string | undefined;
+  if (rest.startsWith("\"")) {
+    const end = rest.indexOf("\"", 1);
+    if (end < 0) return undefined;
+    token = rest.slice(1, end);
+    rest = rest.slice(end + 1).trimStart();
+  } else if (/^_(?=\s|=>|⇒)/u.test(rest)) {
+    underscore = true;
+    rest = rest.slice(1).trimStart();
+  } else {
+    // A head, `IsIdeal(R, I)`, or a bare name: the text up to the arrow, a
+    // top-level word, or the end.
+    const arrowAt = topLevelIndex(rest, "=>") >= 0 ? topLevelIndex(rest, "=>") : topLevelIndex(rest, "⇒");
+    const forAt = topLevelWord(` ${rest} `, "for") - 1;
+    const ends = [arrowAt, forAt, rest.length].filter(offset => offset >= 0);
+    const end = Math.min(...ends);
+    head = rest.slice(0, end).trim();
+    rest = rest.slice(end).trimStart();
+  }
+  let arrow = false;
+  if (rest.startsWith("=>")) { arrow = true; rest = rest.slice(2).trimStart(); }
+  else if (rest.startsWith("⇒")) { arrow = true; rest = rest.slice(1).trimStart(); }
+  let reverse = false;
+  if (/^reverse\s/u.test(rest)) { reverse = true; rest = rest.replace(/^reverse\s+/u, ""); }
+  const padded = ` ${rest} `;
+  const viaAt = topLevelWord(padded, "via");
+  const forAt = topLevelWord(padded, "for", viaAt >= 0 ? viaAt : 0);
+  const targetEnd = viaAt >= 0 ? viaAt : forAt >= 0 ? forAt : padded.length;
+  const target = padded.slice(0, targetEnd).trim();
+  let via: NotationSyntax["via"];
+  if (viaAt >= 0) {
+    let pattern = padded.slice(viaAt + 3, forAt >= 0 ? forAt : padded.length).trim();
+    const hypothesis = /^hypothesis\s/u.test(pattern);
+    if (hypothesis) pattern = pattern.replace(/^hypothesis\s+/u, "");
+    via = { hypothesis, pattern };
+  }
+  const operands = forAt >= 0 ? padded.slice(forAt + 3).trim() : undefined;
+  return {
+    form, ...(precedence ? { precedence: precedence[1]! } : {}),
+    ...(token !== undefined ? { token } : {}), ...(underscore ? { underscore } : {}), ...(head !== undefined ? { head } : {}),
+    arrow, reverse, ...(target ? { target } : {}), ...(via ? { via } : {}), ...(operands !== undefined ? { operands } : {}),
+  };
+}
+
+/** `name(arguments)` as its name and the text of its arguments, when it has that shape. */
+export function callShape(text: string): { readonly name: string; readonly args: string } | undefined {
+  const open = text.indexOf("(");
+  if (open <= 0 || !text.endsWith(")") || closingBracket(text, open) !== text.length - 1) return undefined;
+  const name = text.slice(0, open);
+  return /^\S+$/u.test(name) ? { name, args: text.slice(open + 1, -1) } : undefined;
+}

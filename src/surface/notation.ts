@@ -3,6 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
+import { callShape, parseNotationDeclaration } from "./declaration-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -50,19 +51,45 @@ export function elaborateNotation(
   if (block.length !== 1) {
     throw new SurfaceError(block[1]!.number, "a notation declaration continues on more indented lines only");
   }
-  const infix = /^notation\s+(infixl|infixr|infix)\s+(\d+)\s+"([^"]+)"\s*(?:=>|⇒)\s*(?:(reverse)\s+)?(\S+?)(?:\s+for\s+(\S+?)(?:\s*,\s*(\S+))?)?$/u.exec(line.text);
-  const prefixOrPostfix = /^notation\s+(prefix|postfix)\s+(\d+)\s+"([^"]+)"\s*(?:=>|⇒)\s*(\S+?)(?:\s+for\s+(\S+))?$/u.exec(line.text);
+  // The declaration's parts, read once; each form below takes the parts it
+  // has and the capture layout its elaborator expects.
+  const syntax = parseNotationDeclaration(line.text);
+  type Captures = (string | undefined)[] | null;
+  const single = (text: string | undefined): text is string => text !== undefined && /^\S+$/u.test(text);
+  const identifier = (text: string | undefined): boolean => text !== undefined && /^[\p{L}_][\p{L}\p{M}\p{N}_']*$/u.test(text);
+  const operandPair = (text: string | undefined): [string, string | undefined] | undefined => {
+    if (text === undefined) return undefined;
+    const parts = splitTopLevel(text, ",").map(part => part.trim());
+    return parts.length <= 2 && parts.every(single) ? [parts[0]!, parts[1]] : undefined;
+  };
+  const viaCall = (hypothesis: boolean) => syntax?.via?.hypothesis === hypothesis ? callShape(syntax.via.pattern) : undefined;
+  const INFIX = ["infixl", "infixr", "infix"];
+  const has = (...parts: (keyof NonNullable<typeof syntax>)[]): boolean => Boolean(syntax) &&
+    (["precedence", "token", "underscore", "head", "target", "via", "operands"] as const).every(part =>
+      parts.includes(part) || syntax![part] === undefined || syntax![part] === false);
+  const quoted = syntax?.token;
+  const infix: Captures = syntax && INFIX.includes(syntax.form) && has("precedence", "token", "target", "operands") &&
+    syntax.precedence && quoted && syntax.arrow && single(syntax.target) && (syntax.operands === undefined || operandPair(syntax.operands))
+    ? [line.text, syntax.form, syntax.precedence, quoted, syntax.reverse ? "reverse" : undefined, syntax.target,
+      ...(operandPair(syntax.operands) ?? [undefined, undefined])] : null;
+  const prefixOrPostfix: Captures = syntax && ["prefix", "postfix"].includes(syntax.form) && has("precedence", "token", "target", "operands") &&
+    syntax.precedence && quoted && syntax.arrow && !syntax.reverse && single(syntax.target) && (syntax.operands === undefined || single(syntax.operands))
+    ? [line.text, syntax.form, syntax.precedence, quoted, syntax.target, syntax.operands] : null;
   // A unary operator declaration, normalized to the prefix capture layout.
-  const prefix = prefixOrPostfix ? [prefixOrPostfix[0], prefixOrPostfix[2], prefixOrPostfix[3], prefixOrPostfix[4], prefixOrPostfix[5]] as unknown as RegExpExecArray : null;
+  const prefix = prefixOrPostfix ? [prefixOrPostfix[0], prefixOrPostfix[2], prefixOrPostfix[3], prefixOrPostfix[4], prefixOrPostfix[5]] : null;
   const unaryFixity: "prefix" | "postfix" = prefixOrPostfix?.[1] === "postfix" ? "postfix" : "prefix";
-  const alias = /^notation\s+alias\s+"([\p{L}_][\p{L}\p{M}\p{N}_']*)"\s*(?:=>|⇒)\s*(\S+)$/u.exec(line.text);
-  if (alias) { elaborateAliasNotation(kernel, line, scope, environment, alias[1]!, alias[2]!); return; }
+  if (syntax?.form === "alias" && has("token", "target") && identifier(quoted) && syntax.arrow && single(syntax.target)) {
+    elaborateAliasNotation(kernel, line, scope, environment, quoted!, syntax.target!);
+    return;
+  }
   // `notation alias "C(S, ℝ)" => continuousFunctions(S)`: a function written
   // under another name with some arguments fixed, read where the written
   // arguments match and printed back that way.
-  const patternAlias = /^notation\s+alias\s+"([\p{L}_][\p{L}\p{M}\p{N}_']*)\((.+)\)"\s*(?:=>|⇒)\s*([\p{L}_][\p{L}\p{M}\p{N}_'.]*)\((.*)\)$/u.exec(line.text);
-  if (patternAlias) {
-    elaboratePatternAliasNotation(kernel, line, scope, environment, patternAlias[1]!, patternAlias[2]!, patternAlias[3]!, patternAlias[4]!);
+  const aliasHead = syntax?.form === "alias" && quoted ? callShape(quoted) : undefined;
+  const aliasTarget = syntax?.target ? callShape(syntax.target) : undefined;
+  if (syntax?.form === "alias" && has("token", "target") && aliasHead && identifier(aliasHead.name) && aliasHead.args &&
+      syntax.arrow && aliasTarget && /^[\p{L}_][\p{L}\p{M}\p{N}_'.]*$/u.test(aliasTarget.name)) {
+    elaboratePatternAliasNotation(kernel, line, scope, environment, aliasHead.name, aliasHead.args, aliasTarget.name, aliasTarget.args);
     return;
   }
   // `notation binder "∑" => realPartialSum for Real`: the big operator
@@ -70,75 +97,98 @@ export function elaborateNotation(
   // `notation binder 61 "∑" => bigSum`: the body of `∑ k < n, …` extends
   // over the operators that bind at least as tightly as the precedence, 61
   // (products, not sums) when none is written.
-  const binder = /^notation\s+binder\s+(?:(\d+)\s+)?"(\S+)"\s*(?:=>|⇒)\s*(\S+?)(?:\s+for\s+(\S+))?$/u.exec(line.text);
-  if (binder) {
-    elaborateBinderNotation(kernel, line, scope, environment, binder[2]!, binder[3]!, binder[4], binder[1] ? Number(binder[1]) : undefined);
+  if (syntax?.form === "binder" && has("precedence", "token", "target", "operands") && single(quoted) && syntax.arrow &&
+      single(syntax.target) && (syntax.operands === undefined || single(syntax.operands))) {
+    elaborateBinderNotation(kernel, line, scope, environment, quoted, syntax.target, syntax.operands,
+      syntax.precedence ? Number(syntax.precedence) : undefined);
     return;
   }
   // `notation sequence taylorTerms`: the graph is written in a big operator
   // by its value, `∑ k ≤ n, f⁽ᵏ⁾(A) * (B - A) ^ k / k!`, and prints that way.
-  const sequence = /^notation\s+sequence\s+(\S+)$/u.exec(line.text);
-  if (sequence) { elaborateSequenceNotation(kernel, line, scope, environment, sequence[1]!); return; }
+  if (syntax?.form === "sequence" && has("head") && single(syntax.head) && !syntax.arrow) {
+    elaborateSequenceNotation(kernel, line, scope, environment, syntax.head);
+    return;
+  }
   // `notation coercion realNat for Nat, Real`: a natural number in a real
   // position is read as realNat(n) and prints without the cast.
-  const coercion = /^notation\s+coercion\s+(\S+)\s+for\s+(\S+?)\s*,\s*(\S+)$/u.exec(line.text);
-  if (coercion) { elaborateCoercionNotation(kernel, line, scope, environment, coercion[1]!, coercion[2]!, coercion[3]!); return; }
+  const coerced = operandPair(syntax?.operands);
+  if (syntax?.form === "coercion" && has("head", "operands") && single(syntax.head) && !syntax.arrow && coerced?.[1]) {
+    elaborateCoercionNotation(kernel, line, scope, environment, syntax.head, coerced[0], coerced[1]);
+    return;
+  }
   // `notation mixfix "_ : _ → _" => FunctionBetween`: a predicate written
   // with its arguments in the placeholders, around the literal tokens.
   // `notation mixfix "_ : _ ⟶ _" => Morphism(M, dom, cod, _, _, _) via hypothesis Category(O, M, dom, cod, comp, id) for O`:
   // the named target arguments are read off a matching hypothesis in scope,
   // the placeholders are written, and `for O` names the objects.
-  const mixfixVia = /^notation\s+mixfix\s+"([^"]+)"\s*(?:=>|⇒)\s*(\S+?)\((.*?)\)\s+via\s+hypothesis\s+(\S+?)\((.*?)\)(?:\s+for\s+(.+))?$/u.exec(line.text);
-  if (mixfixVia) {
-    elaborateMixfixHypothesisNotation(kernel, line, scope, environment, mixfixVia[1]!, mixfixVia[2]!, mixfixVia[3]!,
-      mixfixVia[4]!, mixfixVia[5]!, mixfixVia[6]);
+  const mixfixTarget = syntax?.target ? callShape(syntax.target) : undefined;
+  const hypothesisCall = viaCall(true);
+  if (syntax?.form === "mixfix" && has("token", "target", "via", "operands") && quoted && syntax.arrow && mixfixTarget && hypothesisCall) {
+    elaborateMixfixHypothesisNotation(kernel, line, scope, environment, quoted, mixfixTarget.name, mixfixTarget.args,
+      hypothesisCall.name, hypothesisCall.args, syntax.operands);
     return;
   }
   // `notation guard "_ : _ ⥤ _" => Functor`: a mixfix predicate form whose
   // predicate is a transparent guard, opened to its conjuncts wherever local
   // evidence is consulted.
-  const mixfix = /^notation\s+(mixfix|guard)\s+"([^"]+)"\s*(?:=>|⇒)\s*(\S+)$/u.exec(line.text);
-  if (mixfix) { elaborateMixfixNotation(kernel, line, scope, environment, mixfix[2]!, mixfix[3]!, mixfix[1] === "guard"); return; }
+  if ((syntax?.form === "mixfix" || syntax?.form === "guard") && has("token", "target") && quoted && syntax.arrow && single(syntax.target)) {
+    elaborateMixfixNotation(kernel, line, scope, environment, quoted, syntax.target, syntax.form === "guard");
+    return;
+  }
   // `notation scoped IsIdeal(R, I) => IsIdeal(R.carrier, R.add, R.zero, R.neg, R.mul, I)`:
   // under a ring scope the written form names the scope in place of its pieces.
-  const scoped = /^notation\s+scoped\s+([\p{L}_][\p{L}\p{M}\p{N}_']*)\((.*?)\)\s*(?:=>|⇒)\s*(\S+?)\((.*)\)$/u.exec(line.text);
-  if (scoped) { elaborateScopedNotation(kernel, line, scope, environment, scoped[1]!, scoped[2]!, scoped[3]!, scoped[4]!); return; }
-  const numeral = /^notation\s+numeral\s+"(\d+)"\s*(?:=>|⇒)\s*(\S+?)\s+for\s+(\S+)$/u.exec(line.text);
+  const scopedHead = syntax?.form === "scoped" && syntax.head ? callShape(syntax.head) : undefined;
+  if (scopedHead && identifier(scopedHead.name) && has("head", "target") && syntax!.arrow && mixfixTarget) {
+    elaborateScopedNotation(kernel, line, scope, environment, scopedHead.name, scopedHead.args, mixfixTarget.name, mixfixTarget.args);
+    return;
+  }
+  const digits = quoted !== undefined && /^\d+$/u.test(quoted);
+  const numeral: Captures = syntax?.form === "numeral" && has("token", "target", "operands") && digits && syntax.arrow &&
+    single(syntax.target) && single(syntax.operands) ? [line.text, quoted, syntax.target, syntax.operands] : null;
   // `notation infixr 70 "∘" => call2 via hypothesis Category(O, M, dom, cod, _, id) for M`:
   // the operation is the `_` argument of a matching hypothesis in scope, and
   // `for M` names the pattern variable whose members the operands are.
   // `notation postfix 90 "⁻¹" => apply(inv(G), _) via hypothesis Group(G) for carrier(G)`
   // reads a unary operation off the hypothesis the same way.
   // `notation function "ker(f)" => ringKernel(f, R, S[0]) via hypothesis RingHom(f, R, S)`:
-  // a function written with an identifier; the parameters in the token are
+  // a function written with an identifier; the parameters in the quoted are
   // its written arguments, and the hypothesis supplies the rest.
-  const functionVia = /^notation\s+function\s+"([\p{L}_][\p{L}\p{M}\p{N}_']*)\(([^)]*)\)"\s*(?:=>|⇒)\s*(.+?)\s+via\s+hypothesis\s+(\S+?)\((.*?)\)(?:\s+for\s+(.+))?$/u.exec(line.text);
-  if (functionVia) {
-    elaborateFunctionHypothesisNotation(kernel, line, scope, environment, functionVia[1]!, functionVia[2]!,
-      functionVia[3]!, functionVia[4]!, functionVia[5]!, functionVia[6]);
+  const functionToken = syntax?.form === "function" && quoted ? callShape(quoted) : undefined;
+  if (functionToken && identifier(functionToken.name) && !functionToken.args.includes(")") && has("token", "target", "via", "operands") &&
+      syntax!.arrow && syntax!.target && hypothesisCall) {
+    elaborateFunctionHypothesisNotation(kernel, line, scope, environment, functionToken.name, functionToken.args,
+      syntax!.target, hypothesisCall.name, hypothesisCall.args, syntax!.operands);
     return;
   }
-  const hypothesisVia = /^notation\s+(infixl|infixr|infix|prefix|postfix)\s+(\d+)\s+"([^"]+)"\s*(?:=>|⇒)\s*(.+?)\s+via\s+hypothesis\s+(\S+?)\((.*?)\)\s+for\s+(.+)$/u.exec(line.text);
-  if (hypothesisVia) {
-    elaborateHypothesisNotation(kernel, line, scope, environment, hypothesisVia[1]!, hypothesisVia[2]!, hypothesisVia[3]!,
-      hypothesisVia[4]!, hypothesisVia[5]!, hypothesisVia[6]!, hypothesisVia[7]!);
+  if (syntax && [...INFIX, "prefix", "postfix"].includes(syntax.form) && has("precedence", "token", "target", "via", "operands") &&
+      syntax.precedence && quoted && syntax.arrow && syntax.target && hypothesisCall && syntax.operands) {
+    elaborateHypothesisNotation(kernel, line, scope, environment, syntax.form, syntax.precedence, quoted,
+      syntax.target, hypothesisCall.name, hypothesisCall.args, syntax.operands);
     return;
   }
   // `notation constant "⊥" => bot(P) via hypothesis BoundedLattice(P) for P.points`:
   // a constant of the structure, a term over the pattern variables, read
-  // off the hypothesis in scope and printed back with the token.
-  const constantVia = /^notation\s+constant\s+"([^"]+)"\s*(?:=>|⇒)\s*(.+?)\s+via\s+hypothesis\s+(\S+?)\((.*?)\)\s+for\s+(.+)$/u.exec(line.text);
-  if (constantVia) {
-    elaborateHypothesisNotation(kernel, line, scope, environment, "constant", "1000", constantVia[1]!,
-      constantVia[2]!, constantVia[3]!, constantVia[4]!, constantVia[5]!);
+  // off the hypothesis in scope and printed back with the quoted.
+  if (syntax?.form === "constant" && has("token", "target", "via", "operands") && quoted && syntax.arrow && syntax.target &&
+      hypothesisCall && syntax.operands) {
+    elaborateHypothesisNotation(kernel, line, scope, environment, "constant", "1000", quoted,
+      syntax.target, hypothesisCall.name, hypothesisCall.args, syntax.operands);
     return;
   }
-  const infixVia = /^notation\s+(infixl|infixr|infix)\s+(\d+)\s+"([^"]+)"\s*(?:=>|⇒)\s*(\S+)\s+via\s+(\S+\(.*\))\s+for\s+(\S+?)(?:\s*,\s*(\S+))?$/u.exec(line.text);
-  const prefixVia = /^notation\s+prefix\s+(\d+)\s+"([^"]+)"\s*(?:=>|⇒)\s*(\S+)\s+via\s+(\S+\(.*\))\s+for\s+(\S+)$/u.exec(line.text);
-  const numeralVia = /^notation\s+numeral\s+"(\d+)"\s+via\s+(\S+\(.*\))\s+for\s+(\S+)$/u.exec(line.text);
+  const instanceVia = syntax?.via && !syntax.via.hypothesis && /^\S+\(.*\)$/u.test(syntax.via.pattern) ? syntax.via.pattern : undefined;
+  const infixVia: Captures = syntax && INFIX.includes(syntax.form) && has("precedence", "token", "target", "via", "operands") &&
+    syntax.precedence && quoted && syntax.arrow && single(syntax.target) && instanceVia && operandPair(syntax.operands)
+    ? [line.text, syntax.form, syntax.precedence, quoted, syntax.target, instanceVia, ...operandPair(syntax.operands)!] : null;
+  const prefixVia: Captures = syntax?.form === "prefix" && has("precedence", "token", "target", "via", "operands") &&
+    syntax.precedence && quoted && syntax.arrow && single(syntax.target) && instanceVia && single(syntax.operands)
+    ? [line.text, syntax.precedence, quoted, syntax.target, instanceVia, syntax.operands] : null;
+  const numeralVia: Captures = syntax?.form === "numeral" && has("token", "via", "operands") && digits && !syntax.arrow &&
+    instanceVia && single(syntax.operands) ? [line.text, quoted, instanceVia, syntax.operands] : null;
   // `notation numeral _ => f(a, b, _) for T`: every literal n of type T is
   // f(a, b, n), so one declaration covers all numerals.
-  const numeralTemplate = /^notation\s+numeral\s+_\s*(?:=>|⇒)\s*(\S+?)\((.*)\)\s+for\s+(\S+)$/u.exec(line.text);
+  const templateTarget = syntax?.underscore ? mixfixTarget : undefined;
+  const numeralTemplate: Captures = syntax?.form === "numeral" && has("underscore", "target", "operands") && syntax.arrow &&
+    templateTarget && single(syntax.operands) ? [line.text, templateTarget.name, templateTarget.args, syntax.operands] : null;
   if (!infix && !prefix && !numeral && !infixVia && !prefixVia && !numeralVia && !numeralTemplate) {
     throw new SurfaceError(line.number, 'expected infix, prefix, postfix, alias, or typed numeral notation');
   }
