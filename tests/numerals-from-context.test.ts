@@ -71,7 +71,7 @@ proof
     for (const name of ["next", "positive"]) {
       const text = statement(kernel, `${module}.${name}`);
       assert.doesNotMatch(text, /real|complex/i, `${module}.${name}`);
-      assert.match(text, /Nat\.Rec\.add"|LessEqual"/, `${module}.${name}`);
+      assert.match(text, /Nat\.Rec\.add"|"fn":"succ"|LessEqual"/, `${module}.${name}`);
     }
   }
 });
@@ -114,7 +114,7 @@ proof
   sorry
 `);
   const text = statement(kernel, "Result.counted");
-  assert.match(text, /Nat\.Rec\.add"/);
+  assert.match(text, /Nat\.Rec\.add"|"fn":"succ"/);
   assert.doesNotMatch(text, /real|complex/i);
 });
 
@@ -191,5 +191,5 @@ theorem disagreeing (k : Nat)
   shows (succ(k):R) + 1 = succ(succ(k))
 proof
   sorry
-`), /expression succ\(k\) annotated R \(Real\) already has type Nat from its context/);
+`), /expression (?:succ\(k\)|k \+ 1) annotated R \(Real\) already has type Nat from its context/);
 });

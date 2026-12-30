@@ -21,7 +21,7 @@ import { InstanceResolutionError, InstanceResolutionLimitError, instancePredicat
   functionValueSorts, isBindingPredicate, isTransparentPredicate, openGuardFact, proveClosedDisequality, proveLiteralDisequality, proveLiteralDistinctnessGoal, refuteLiteralEquation, registerGuardPredicate,
   type GuardFact, type ScopeVisibility,
 } from "./type-system.ts";
-import { closedNumeralEquation, matchFormula, withSuccessorAlignment } from "./tactics.ts";
+import { asUserRewrite, closedNumeralEquation, matchFormula, replaceFormulaTerm, withSuccessorAlignment } from "./tactics.ts";
 import { createSimpSession, prepareRewrites, rewriteFact, rewriteGoal, RewriteMismatch, settle, simplifyEqualityFact, simplifyEqualityGoal, simplifyFormulaFact, simplifyFormulaGoal, boundedComputation, unfoldedSize, withinComputeBudget, DEFAULT_COMPUTE_BUDGET, type BackchainOptions, type GoalRewrite, type PreparedRewrites, type SettleStats } from "./tactics.ts";
 import { excludedMiddle, proveCongruence, proveTautology } from "./decision-procedures.ts";
 import { integerEqualitySplits, proveRealLinearArithmetic, unplacedRealAtoms, type RealLinearArithmeticContext } from "./real-linarith.ts";
@@ -8018,9 +8018,9 @@ function successorCasePresentation(
   const rightOne = resolveOptional("add.right_one", scope, candidate => kernel.theorems.has(candidate)) ??
     (kernel.theorems.has("Grace.Core.Nat.Algebra.add.right_one") ? "Grace.Core.Nat.Algebra.add.right_one" : undefined);
   if (!rightOne) throw new SurfaceError(line, "a `| k + 1 =>` case needs add.right_one; import Grace.Core.Nat.Algebra");
-  const presented = substituteFormula(goal, inductionVariable, app(plus, v(field), nat(1)));
-  const equality = impElim(at(theorem(rightOne), v(field)), assume(pred(natPredicate, v(field))));
-  return { goal: presented, transport: proof => eqElim(equality, inductionVariable, goal, proof) };
+  // k + 1 is succ(k): the case's goal is the constructor case's goal.
+  void plus; void rightOne;
+  return { goal: substituteFormula(goal, inductionVariable, app("succ", v(field))), transport: proof => proof };
 }
 
 function inductionCaseState(
@@ -8336,6 +8336,16 @@ function elaborateTacticTheorem(
     return proof;
   };
 
+  // A cited proof whose statement, read on its own, says nothing once
+  // n + 1 is succ(n): add.right_one, or an instance of it.
+  const citesSuccessorLaw = (text: string): boolean => {
+    const current = pending[0];
+    if (!current) return false;
+    try {
+      const proof = parseProofExpression(kernel, text.replace(/\s+with\s+\*\s*$/u, ""), current, variables, 0, scope);
+      return successorTrivial(kernel.checkProof(proof, current.assumptions), true);
+    } catch { return false; }
+  };
   const focused = (line: SourceLine): TacticGoal => {
     const current = pending[0];
     if (!current) throw new SurfaceError(line.number, "no goals remain");
@@ -9297,6 +9307,45 @@ function elaborateTacticTheorem(
         findTopLevelWord(reference, "at") >= 0 || reference.endsWith("}"));
       // The facts named after `at` are rewritten in turn; the goal otherwise.
       const locations = rewrite[3] ? splitTopLevel(rewrite[3], ",").map(item => item.trim()) : [undefined];
+      // A rule that says nothing once n + 1 is succ(n), add.right_one or a
+      // fact n + 1 = succ(n), rewrites nothing: the step is a no-op.
+      // An instance that has become t = t, add.right_one at n, rewrites
+      // nothing wherever it is used.
+      if (applied) {
+        try {
+          const instance = kernel.checkProof(parseProofExpression(kernel, reference, current, variables, line.number, scope), current.assumptions);
+          if (instance.tag === "eq" && termEquals(instance.left, instance.right)) continue;
+          // Trivial up to the successor's spelling, with nothing of its
+          // source side left to rewrite: the normal form already holds.
+          if (instance.tag === "eq" && successorTrivial(instance)) {
+            const source = reverse ? instance.right : instance.left;
+            const targets = rewrite[3]
+              ? splitTopLevel(rewrite[3], ",").map(item => current.locals.get(item.trim())?.formula)
+              : [current.goal];
+            const key = JSON.stringify(source);
+            if (targets.every(item => item && !JSON.stringify(item).includes(key))) continue;
+          }
+        } catch { /* reported below */ }
+      }
+      if (!applied) {
+        try {
+          const rules = localRule ? [localRule.proof] : resolveRules(kernel, [reference], line.number, scope);
+          // Not where an add(t, 1) is written out: there the rule rewrites.
+          const target = rewrite[3] ? undefined : current.goal;
+          const spelled = target ? JSON.stringify(target).includes(`"fn":"${NATURAL_ADDITION}"`) : true;
+          const statements = rules.map(rule => kernel.checkProof(rule, current.assumptions));
+          const addFree = statements.every(item => !JSON.stringify(item).includes(`"fn":"${NATURAL_ADDITION}"`));
+          if ((!spelled || addFree) && rules.length && statements.every(successorTrivial)) {
+            // As a rewrite closes a goal it leaves reflexive, a goal equal
+            // up to the spelling of the successor is closed.
+            const goal = current.goal;
+            if (!rewrite[3] && goal.tag === "eq" && successorTrivial(goal)) {
+              try { close(line, refl(goal.left)); } catch { /* left open */ }
+            }
+            continue;
+          }
+        } catch { /* reported below */ }
+      }
       let rewritten: ReturnType<typeof rewriteGoal> | undefined;
       for (const location of locations) {
         // A projection as the location, `at h.right.right`, is bound under
@@ -9360,7 +9409,8 @@ function elaborateTacticTheorem(
         let lastError: unknown;
         // A rule that matches nothing outside the binders is tried under
         // them, as `rw under` does, when the written form is plain `rw`.
-        const attempt = <T>(run: (underBinders: boolean) => T): T => {
+        const attempt = <T>(plainRun: (underBinders: boolean) => T): T => {
+          const run = (underBinders: boolean): T => asUserRewrite(() => plainRun(underBinders));
           try {
             return run(rewrite[4]);
           } catch (error) {
@@ -9781,6 +9831,13 @@ function elaborateTacticTheorem(
           `\`have ${have[1]} := …\` takes a proof reference; a statement proved by a tactic is written ` +
           `\`have ${have[1]} : ${expression.slice(0, byAt).trim()} by ${expression.slice(byAt + 2).trim()}\``);
       }
+      // A stated t = t citing a law the normal form made trivial, as
+      // `have one : n + 1 = succ(n) := add.right_one` once n + 1 is succ(n),
+      // holds by reflexivity.
+      if (stated?.tag === "eq" && termEquals(stated.left, stated.right) && citesSuccessorLaw(expression)) {
+        current.locals.set(have[1]!, { proof: refl(stated.left), formula: stated });
+        continue;
+      }
       let proof = parseProofExpression(kernel, expression, current, variables, line.number, scope,
         { expectedConclusion: stated });
       let actual = kernel.checkProof(proof, current.assumptions);
@@ -9902,7 +9959,18 @@ function elaborateTacticTheorem(
     }
     const exact = /^exact\s+(?!⟨)(.+)$/u.exec(command);
     if (exact) {
-      close(line, parseProofExpression(kernel, exact[1]!, current, variables, line.number, scope, { expectedConclusion: current.goal }));
+      let given: Proof;
+      try {
+        given = parseProofExpression(kernel, exact[1]!, current, variables, line.number, scope, { expectedConclusion: current.goal });
+      } catch (error) {
+        // `exact add.right_one` on succ(k) = succ(k): the goal the normal
+        // form made reflexive holds by rfl.
+        const goal = current.goal;
+        if (!(error instanceof SurfaceError) || goal.tag !== "eq" || !termEquals(goal.left, goal.right) ||
+            !citesSuccessorLaw(exact[1]!)) throw error;
+        given = refl(goal.left);
+      }
+      close(line, given);
       continue;
     }
     // `intro` and `intros` on a defined predicate goal such as `A ⊆ B` work
@@ -13431,7 +13499,8 @@ function elaborateTacticTheorem(
         const strictToWeak = (left: Term, right: Term, proof: Proof): LinearComparison | undefined => {
           const gap = typed(presentation.strictGap, [left, right]);
           if (!gap) return undefined;
-          const gapLeft = app(presentation.add, left, nat(1));
+          // a + 1 as the lemma states it, succ(a), at whatever a.
+          const gapLeft = app(presentation.successor, left);
           return comparison(gapLeft, right, impElim(iffElimLeft(gap), proof));
         };
         const originals: LinearComparison[] = [];
@@ -13644,7 +13713,7 @@ function elaborateTacticTheorem(
             }
             const e = cL - cR - 1n;
             const eTerm = nat(e.toString());
-            const innerLeft = add(mul(k, Q), add(eTerm, nat(1)));
+            const innerLeft = add(mul(k, Q), app(presentation.successor, eTerm));
             const innerRight = mul(k, P);
             const constant = nat(cR.toString());
             const moved = transport(add(C, add(constant, innerLeft)), add(C, add(constant, innerRight)));
@@ -13656,8 +13725,8 @@ function elaborateTacticTheorem(
             const quotientValue = e / g;
             const computed = kernel.proveComputation(app(quotientName, eTerm, k), nat(quotientValue.toString()));
             const result = eqElim(computed, variable,
-              pred(presentation.lessEqual, add(Q, add(v(variable), nat(1))), P), bounded);
-            return comparison(add(Q, add(nat(quotientValue.toString()), nat(1))), P, result);
+              pred(presentation.lessEqual, add(Q, app(presentation.successor, v(variable))), P), bounded);
+            return comparison(add(Q, app(presentation.successor, nat(quotientValue.toString()))), P, result);
           } catch {
             return undefined;
           }
@@ -13793,7 +13862,7 @@ function elaborateTacticTheorem(
         const impossible = impElim(cancel, normalized);
         const smaller = rightForm.constant;
         const larger = leftForm.constant;
-        const gapStart = app(presentation.add, nat(smaller.toString()), nat(1));
+        const gapStart = app(presentation.successor, nat(smaller.toString()));
         const gap = larger - smaller - 1n;
         let groundLe = typed(presentation.lessEqualAddRight, [gapStart, nat(gap.toString())]);
         if (!groundLe) throw new SurfaceError(line.number, "arith could not type its ground witness");
@@ -15150,6 +15219,84 @@ function unfoldPredicateGoal(
  * bridges the two, so `x : ℚ` closes `x ∈ ℚ` and `x ∈ ℚ` closes `x : ℚ`.
  * Returns undefined when no bridge applies.
  */
+/**
+ * A proof of `actual` as a proof of `wanted` when the two differ only in
+ * spelling the successor add(t, 1) or succ(t), as an instance of a lemma
+ * about n + c at c = 1 does: each add(t, 1) is rewritten to succ(t) by
+ * add.right_one, on the proof's side forward and on the wanted side back.
+ */
+function successorBridge(
+  kernel: Kernel, proof: Proof, actual: Formula, wanted: Formula,
+  assumptions: readonly Formula[], locals: ReadonlyMap<string, LocalProof>,
+): Proof | undefined {
+  const rightOne = "Grace.Core.Nat.Algebra.add.right_one";
+  if (!kernel.theorems.has(rightOne)) return undefined;
+  // The innermost add(t, 1) of a formula, outside binders.
+  const innermost = (formula: Formula): Term | undefined => {
+    let found: Term | undefined;
+    const visit = (term: Term): void => {
+      if (found || term.tag !== "app") return;
+      term.args.forEach(visit);
+      if (!found && term.fn === NATURAL_ADDITION && term.args.length === 2 && naturalValue(term.args[1]!) === 1n) found = term;
+    };
+    const walk = (item: Formula): void => {
+      if (found) return;
+      if (item.tag === "eq") { visit(item.left); visit(item.right); }
+      else if (item.tag === "pred") item.args.forEach(visit);
+      else if (item.tag === "imp" || item.tag === "and" || item.tag === "or" || item.tag === "iff") { walk(item.left); walk(item.right); }
+    };
+    walk(formula);
+    return found;
+  };
+  // The successive formulas from f to its successor-normal form.
+  const steps = (formula: Formula): { from: Formula; term: Term; to: Formula }[] => {
+    const result: { from: Formula; term: Term; to: Formula }[] = [];
+    let current = formula;
+    for (let count = 0; count < 32; count += 1) {
+      const term = innermost(current);
+      if (!term || term.tag !== "app") break;
+      const next = replaceFormulaTerm(current, term, app("succ", term.args[0]!));
+      result.push({ from: current, term, to: next });
+      current = next;
+    }
+    return result;
+  };
+  const forward = steps(actual);
+  const backward = steps(wanted);
+  if (!forward.length && !backward.length) return undefined;
+  const normal = (list: typeof forward, start: Formula): Formula => list.at(-1)?.to ?? start;
+  if (!formulaEquals(normal(forward, actual), normal(backward, wanted))) return undefined;
+  const refinements = prepareRefinementProver(kernel, assumptions, [...locals.values()].map(item => item.proof));
+  const equation = (term: Term): Proof | undefined => {
+    if (term.tag !== "app") return undefined;
+    const operand = term.args[0]!;
+    const evidence = refinements.prove(operand, "Nat");
+    return evidence ? impElim(at(theorem(rightOne), operand), evidence) : undefined;
+  };
+  const variable = freshNameFor([actual, wanted]);
+  try {
+    let result = proof;
+    for (const step of forward) {
+      const law = equation(step.term);
+      if (!law) return undefined;
+      result = eqElim(law, variable, replaceFormulaTerm(step.from, step.term, v(variable)), result);
+    }
+    for (const step of [...backward].reverse()) {
+      const law = equation(step.term);
+      if (!law) return undefined;
+      result = eqElim(law, variable, replaceFormulaTerm(step.from, step.term, v(variable)), result, true);
+    }
+    return formulaEquals(kernel.checkProof(result, assumptions), wanted) ? result : undefined;
+  } catch { return undefined; }
+}
+
+function freshNameFor(formulas: readonly Formula[]): string {
+  const taken = new Set(formulas.flatMap(item => [...freeFormulaVariables(item), ...boundFormulaVariables(item)]));
+  let name = "__successor";
+  while (taken.has(name)) name += "'";
+  return name;
+}
+
 function bridgeDefinition(
   kernel: Kernel,
   scope: SurfaceScope,
@@ -15160,6 +15307,8 @@ function bridgeDefinition(
   assumptions: readonly Formula[],
   locals: ReadonlyMap<string, LocalProof>,
 ): Proof | undefined {
+  const successor = successorBridge(kernel, proof, actual, wanted, assumptions, locals);
+  if (successor) return successor;
   const forward = unfoldPredicateFact(kernel, scope, line, { formula: actual, proof }, assumptions);
   if (forward && formulaEquals(forward.formula, wanted)) return forward.proof;
   const backward = unfoldPredicateGoal(kernel, scope, line, wanted, assumptions, locals);
@@ -16029,7 +16178,8 @@ function matchNamedPremise(pattern: Formula, actual: Formula,
     if (left.tag === "var" && parameters.has(left.name)) {
       if ([...freeTermVariables(right)].some(name => bound.has(name))) return false;
       const previous = inferred.get(left.name);
-      if (previous) return termEquals(previous, right);
+      // Up to the spelling of a successor, which the application bridges.
+      if (previous) return termEquals(previous, right) || termEquals(successorDeep(previous), successorDeep(right));
       inferred.set(left.name, right);
       return true;
     }
@@ -16046,6 +16196,20 @@ function matchNamedPremise(pattern: Formula, actual: Formula,
         return term(nat(String(leftValue - 1n)), right.args[0]!);
       }
       if (leftValue !== undefined || rightValue !== undefined) return false;
+    }
+    // succ(t) is t + 1, so a premise about a + c meets it with c = 1; the
+    // application bridges the two spellings.
+    if (left.tag === "app" && left.fn === NATURAL_ADDITION && left.args.length === 2 &&
+        right.tag === "app" && right.fn === "succ" && right.args.length === 1) {
+      const saved = new Map(inferred);
+      if (term(left.args[1]!, nat(1)) && term(left.args[0]!, right.args[0]!)) return true;
+      inferred.clear();
+      for (const [key, value] of saved) inferred.set(key, value);
+      return false;
+    }
+    if (left.tag === "app" && left.fn === "succ" && left.args.length === 1 &&
+        right.tag === "app" && right.fn === NATURAL_ADDITION && right.args.length === 2 && naturalValue(right.args[1]!) === 1n) {
+      return term(left.args[0]!, right.args[0]!);
     }
     if (left.tag !== right.tag) return false;
     if (left.tag === "var" && right.tag === "var") return left.name === right.name;
@@ -24918,7 +25082,7 @@ function parseTerm(
           !item.leftOperandType && !item.rightOperandType)?.target ??
           resolveOptional("add", scope, candidate => kernel.functions.get(candidate) === 2);
         if (!natural) throw new SurfaceError(line, `${notation.token} ${index.text} ≤ … needs natural addition in scope`);
-        bound = app(natural, bound, nat("1"));
+        bound = successorNormal(app(natural, bound, nat("1")));
         notationResultTypes.set(bound, "Nat");
       }
       take(",");
@@ -25625,7 +25789,7 @@ function parseTerm(
           const annotated = (term: Term): boolean =>
             naturalValue(term) !== undefined && notationResultTypes.get(term) === naturalSort;
           if (annotated(leftRead) || annotated(rightRead) || (placed(leftRead) && placed(rightRead))) {
-            left = app(naturalDeclaration.target, leftRead, rightRead);
+            left = successorNormal(app(naturalDeclaration.target, leftRead, rightRead));
             notationResultTypes.set(left, naturalSort!);
             continue;
           }
@@ -25670,7 +25834,7 @@ function parseTerm(
       if (structureCandidates.length) {
         const structural = selectStructureOperation(kernel, scope, structureCandidates, left, line);
         if (structural) {
-          left = app(structural.notation.target, left, right);
+          left = successorNormal(app(structural.notation.target, left, right));
           continue;
         }
       }
@@ -25754,7 +25918,7 @@ function parseTerm(
       const [leftType, rightType] = notationOperandTypes(selected);
       if (leftType) left = numeralFor(left, leftType) ?? coerced(left, leftTypes, leftType) ?? strictNumeral(left, leftType) ?? left;
       if (rightType) right = numeralFor(right, rightType) ?? coerced(right, rightTypes, rightType) ?? strictNumeral(right, rightType) ?? right;
-      left = app(selected.target, ...(selected.leadingArguments ?? []), left, right);
+      left = successorNormal(app(selected.target, ...(selected.leadingArguments ?? []), left, right));
       if (selected.operandType) notationResultTypes.set(left, selected.operandType);
     }
     return left;
@@ -25763,6 +25927,42 @@ function parseTerm(
   if (cursor !== tokens.length) throw new SurfaceError(line, `unexpected token ${tokens[cursor]!.text}`);
   wholeTermAnnotation = annotationSpans.get(`0 ${tokens.length}`);
   return result;
+}
+
+/**
+ * The natural t + 1 is succ(t): one term for the successor however it is
+ * written, as the recursion equations, induction, and the library's laws
+ * state it. It prints as t + 1.
+ */
+const NATURAL_ADDITION = "Grace.Core.Nat.Rec.add";
+/** The term with every add(t, 1), a literal t included, written succ(t). */
+function successorDeep(term: Term): Term {
+  if (term.tag !== "app") return term;
+  const args = term.args.map(successorDeep);
+  if (term.fn === NATURAL_ADDITION && args.length === 2 && naturalValue(args[1]!) === 1n) return app("succ", args[0]!);
+  return app(term.fn, ...args);
+}
+
+/** An equation, under its binders and premises, whose sides agree once every t + 1 is succ(t). */
+function successorTrivial(formula: Formula, strict = false): boolean {
+  let body = formula;
+  while (body.tag === "forall" || body.tag === "imp") body = body.tag === "forall" ? body.body : body.right;
+  if (body.tag !== "eq") return false;
+  // strict: a law relating two spellings, not an equation t = t.
+  if (strict && termEquals(body.left, body.right)) return false;
+  const deep = (term: Term): Term => term.tag === "app" ? successorNormal(app(term.fn, ...term.args.map(deep))) : term;
+  return termEquals(deep(body.left), deep(body.right));
+}
+
+function successorNormal(term: Term): Term {
+  // Infix t + 1 on naturals, t not a literal, is succ(t); 1 + 1 stays a
+  // sum of numerals, and add(t, 1) written
+  // as a function application stays itself, so a law can relate the two.
+  if (term.tag === "app" && term.fn === NATURAL_ADDITION && term.args.length === 2 &&
+      naturalValue(term.args[1]!) === 1n && naturalValue(term.args[0]!) === undefined) {
+    return app("succ", term.args[0]!);
+  }
+  return term;
 }
 
 /** A doubled or tripled prime is that many primes: f″ is f′′, the second derivative. */

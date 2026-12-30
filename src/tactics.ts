@@ -724,6 +724,7 @@ export function rewriteFact(
     while (forbidden.has(variable)) variable += "_";
     const motive = replaceFormulaTerm(original, source, v(variable), underBinders);
     const formula = replaceFormulaTerm(original, source, target, underBinders);
+    if (userRewrite && termEquals(source, target) && !formulaEquals(motive, original)) return { formula: original, proof: factProof };
     if (formulaEquals(formula, original)) continue;
     const proof = eqElim(equality, variable, motive, factProof, reverse);
     if (!formulaEquals(kernel.checkProof(proof, assumptions), formula)) throw new Error("rewrite at produced the wrong fact");
@@ -1016,6 +1017,17 @@ let aligningSuccessors = false;
 // Only the rw and rw … at tactics, written by the user, meet n + 1 with
 // succ(n); procedures that rewrite until a rule fails, simp among them, do not.
 let successorAlignment = false;
+
+// In the user's rw, a rule whose matched instance is t = t (n + 1 = succ(n)
+// once n + 1 is succ(n)) is a step that changes nothing, not a mismatch.
+let userRewrite = false;
+
+/** Run f as the user's rw: a reflexive instance is accepted as a no-op. */
+export function asUserRewrite<T>(f: () => T): T {
+  const previous = userRewrite;
+  userRewrite = true;
+  try { return f(); } finally { userRewrite = previous; }
+}
 
 /** Run f with rw's successor alignment on. */
 export function withSuccessorAlignment<T>(f: () => T): T {
@@ -1338,6 +1350,7 @@ export function rewriteGoal(
       while (forbidden.has(variable)) variable += "_";
       const motive = replaceFormulaTerm(goal, source, v(variable), underBinders);
       const rewritten = replaceFormulaTerm(goal, source, target, underBinders);
+      if (userRewrite && termEquals(source, target) && formulaEquals(motive, goal) === false) return { goal, lift: proof => proof };
       if (formulaEquals(rewritten, goal)) continue;
       const back = (proof: Proof): Proof => eqElim(equality, variable, motive, proof, !reverse);
       // Lambdas the rule brought in are kept β-normal.
@@ -1356,6 +1369,19 @@ export function rewriteGoal(
   // n + 1 and succ(n) are one natural: a rule written with either meets a
   // goal written with the other, the goal's form changed by add.right_one.
   if (successorAlignment && !aligningSuccessors) {
+    // A closed rule, an instance such as mod.add at p, x, 1, is brought to
+    // the normal form succ(t) first, leaving the goal as it is.
+    let statement: Formula | undefined;
+    try { statement = kernel.checkProof(ruleProof, assumptions); } catch { statement = undefined; }
+    if (statement && statement.tag === "eq") {
+      const normalRule = successorForms(kernel, statement, true, assumptions, facts, visibility);
+      if (normalRule) {
+        aligningSuccessors = true;
+        try {
+          return rewriteGoal(kernel, goal, normalRule.forward(ruleProof), assumptions, facts, reverse, underBinders, relief, visibility);
+        } catch { /* the goal's forms below */ } finally { aligningSuccessors = false; }
+      }
+    }
     for (const toSuccessor of [true, false]) {
       const changed = successorForms(kernel, goal, toSuccessor, assumptions, facts, visibility);
       if (!changed) continue;
@@ -2165,7 +2191,7 @@ function rewriteCandidates(formula: Formula, underBinders = false): Term[] {
   return result;
 }
 
-function replaceFormulaTerm(formula: Formula, source: Term, target: Term, underBinders = false): Formula {
+export function replaceFormulaTerm(formula: Formula, source: Term, target: Term, underBinders = false): Formula {
   const replaceTerm = (term: Term): Term => {
     if (termEquals(term, source)) return target;
     if (term.tag !== "app") return term;

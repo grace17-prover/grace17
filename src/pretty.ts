@@ -320,7 +320,16 @@ export function ringNumeralValue(term: Term, ring: { readonly add: Term; readonl
 }
 
 /** The shape of a term's rendering, or undefined when it is atomic. */
+/** n for a bound n + 1 or succ(n): the inclusive bound of ∑ k ≤ n. */
+function inclusiveBound(bound: Term): Term | undefined {
+  if (bound.tag !== "app") return undefined;
+  if (bound.fn === "succ" && bound.args.length === 1) return bound.args[0]!;
+  return bound.args.length === 2 && leafName(bound.fn) === "add" && naturalValue(bound.args[1]!) === 1n ? bound.args[0]! : undefined;
+}
+
 function termShape(term: Term, options?: PrettyOptions): Shape | undefined {
+  // succ(t) prints as t + 1, a sum.
+  if (!options?.reparse && term.tag === "app" && term.fn === "succ" && term.args.length === 1) return SHAPE_ADD;
   for (const ring of options?.rings ?? []) {
     if (termEquals(term, ring.zero) || termEquals(term, ring.one)) return undefined;
     if (term.tag !== "app") continue;
@@ -523,6 +532,12 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
       if (op) return wrap(`${infixOperand(term.args[1]!, shape, "left", options)} ${op} ${infixOperand(right, shape, "right", options)}`);
     }
   }
+  // The successor of a natural that is not a literal prints as t + 1, as
+  // it is written; a reparsable rendering keeps succ(t), which reads back
+  // whatever the sort of t.
+  if (!options?.reparse && term.tag === "app" && term.fn === "succ" && term.args.length === 1) {
+    return `${infixOperand(term.args[0]!, SHAPE_ADD, "left", options)} + 1`;
+  }
   const lambda = lambdaDisplay(term);
   if (lambda) return `(${lambda.variable} ∈ ${formatTerm(lambda.domain, options)} ↦ ${formatTerm(lambda.body, options)})`;
   // if c then a else b, written as it was: the Boolean choice on the
@@ -681,8 +696,7 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
       const lambdaIndex = lambda.variable;
       const lambdaBody = unaryOperand(lambda.body, { precedence: (binder.precedence || 61) - 1, associativity: "none" }, options);
       const lambdaBound = term.args[1]!;
-      const lambdaInclusive = lambdaBound.tag === "app" && lambdaBound.args.length === 2 && leafName(lambdaBound.fn) === "add" &&
-        naturalValue(lambdaBound.args[1]!) === 1n ? lambdaBound.args[0]! : undefined;
+      const lambdaInclusive = inclusiveBound(lambdaBound);
       return lambdaInclusive
         ? `${binder.token} ${lambdaIndex} ≤ ${formatTerm(lambdaInclusive, options)}, ${lambdaBody}`
         : `${binder.token} ${lambdaIndex} < ${formatTerm(lambdaBound, options)}, ${lambdaBody}`;
@@ -690,8 +704,7 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
     const body = unaryOperand(bodyTerm, { precedence: (binder.precedence || 61) - 1, associativity: "none" }, options);
     // A bound written n + 1 is the inclusive bound ∑ k ≤ n.
     const bound = term.args[1]!;
-    const inclusive = bound.tag === "app" && bound.args.length === 2 && leafName(bound.fn) === "add" && naturalValue(bound.args[1]!) === 1n
-      ? bound.args[0]! : undefined;
+    const inclusive = inclusiveBound(bound);
     return inclusive
       ? `${binder.token} ${index} ≤ ${formatTerm(inclusive, options)}, ${body}`
       : `${binder.token} ${index} < ${formatTerm(bound, options)}, ${body}`;

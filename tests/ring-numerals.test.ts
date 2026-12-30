@@ -236,7 +236,7 @@ proof
   assert.match(inside, /"tag":"nat","value":"2"/);
   assert.match(inside, /"tag":"nat","value":"1"/);
   assert.match(inside, /LessEqual"/);
-  assert.match(inside, /Nat\.Rec\.add"/);
+  assert.match(inside, /Nat\.Rec\.add"|"fn":"succ"/);
   const outside = statement("outsideBound");
   assert.doesNotMatch(outside, /ringNat"/);
   assert.match(outside, /"tag":"nat","value":"2"/);
