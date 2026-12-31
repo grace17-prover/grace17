@@ -1771,6 +1771,21 @@ export function elaborateTacticTheorem(
         try { close(line, attempt([...normalizing, "__arith_direct"])); continue; }
         catch (error) { if (!(error instanceof SurfaceError)) throw error; }
       }
+      // Closed arithmetic on literals, 2 ^ 0 or 3 * 4, evaluated in the goal
+      // and the facts, so arith meets numerals rather than opaque terms.
+      const foldedGoal = foldGoalLiterals(kernel, current.goal, current.assumptions, true);
+      const foldedLocals = new Map([...current.locals].map(([name, local]) => [name, foldLiteralArithmetic(kernel, local.proof, current.assumptions, true)]));
+      const localsChanged = [...foldedLocals].some(([name, local]) => !formulaEquals(local.formula, current.locals.get(name)!.formula));
+      if (foldedGoal || localsChanged) {
+        try {
+          const goal = foldedGoal?.goal ?? current.goal;
+          const inner = elaborateTacticTheorem(kernel, "", [], [], [], goal,
+            ["__arith_direct"].map(text => ({ number: line.number, text, indent: line.indent + 2 })).flatMap(splitTacticLine), scope,
+            { assumptions: current.assumptions, locals: foldedLocals, variables: current.variables })!.proof;
+          close(line, foldedGoal ? foldedGoal.lift(inner) : inner);
+          continue;
+        } catch (error) { if (!(error instanceof SurfaceError)) throw error; }
+      }
       const products = nonlinear ? naturalProducts({ current, kernel, line, scope }) : undefined;
       if (products) { close(line, products); continue; }
       throw direct;
