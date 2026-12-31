@@ -63,7 +63,7 @@ test("a real annotation on a natural modulus does not make its power a real powe
   // With two rings in scope, M ^ k once took the real ring from (M:R)
   // although M ∈ ℕ placed it in neither.
   assert.throws(() => load("Modulus", `section Modulus
-notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+notation ring ℂ := (ℂ, complexAdd, complexZero, complexNeg,
   complexMul, complexOne)
 ${realRing}
 theorem modulus (M k : Set)

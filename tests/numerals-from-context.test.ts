@@ -14,7 +14,7 @@ import type { Kernel } from "../src/index.ts";
 // membership fact, or an annotation. The lexical ring scope decides only
 // for numerals beside nothing placed, and an ambiguity stays an error.
 
-const complexRing = "notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne)";
+const complexRing = "notation ring ℂ := (ℂ, complexAdd, complexZero, complexNeg, complexMul, complexOne)";
 const realRing = "notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)";
 
 const prefix = `import Grace.Cumulus.Complex.Field
@@ -22,10 +22,10 @@ const prefix = `import Grace.Cumulus.Complex.Field
 def re (z : Set) : Set := fst(z)
 
 theorem re.real (z : Set)
-  requires member : z ∈ complexCarrier
+  requires member : z ∈ ℂ
   shows re(z) ∈ ℝ
 proof
-  obtain ⟨a, aReal, b, bReal, shape⟩ := complexCarrier.cases with member
+  obtain ⟨a, aReal, b, bReal, shape⟩ := ℂ.cases with member
   unfold re
   rw [shape, fst.pair]
   exact aReal
@@ -80,19 +80,19 @@ test("a typing rule concluding membership in ℝ places a numeral beside the val
   for (const [module, rings] of [["Both", both], ["Real", [realRing]]] as const) {
     const kernel = load(module, rings, `
 theorem order (z : Set)
-  requires member : z ∈ complexCarrier
+  requires member : z ∈ ℂ
   shows 1 ≤ re(z)
 proof
   sorry
 
 theorem strict (z : Set)
-  requires member : z ∈ complexCarrier
+  requires member : z ∈ ℂ
   shows 0 < re(z)
 proof
   sorry
 
 theorem sum (z : Set)
-  requires member : z ∈ complexCarrier
+  requires member : z ∈ ℂ
   shows re(z) + 1 = re(z)
 proof
   sorry
@@ -126,7 +126,7 @@ proof
   sorry
 
 theorem complexSum (w : Set)
-  requires member : w ∈ complexCarrier
+  requires member : w ∈ ℂ
   shows w + 1 = 1 + w
 proof
   sorry
@@ -173,13 +173,13 @@ proof
   sorry
 
 theorem realPlain (z : Set)
-  requires member : z ∈ complexCarrier
+  requires member : z ∈ ℂ
   shows 1 ≤ re(z)
 proof
   sorry
 
 theorem realAnnotated (z : Set)
-  requires member : z ∈ complexCarrier
+  requires member : z ∈ ℂ
   shows (1:R) ≤ re(z)
 proof
   sorry

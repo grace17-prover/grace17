@@ -54,7 +54,6 @@ test("quotient multiplication identifies different representatives of the same n
 proof
   simp [integerMulValue.classes, integerClassMul]
   apply integerClass.eq at 1 * 8 + 3 * 5, 1 * 5 + 3 * 8, 4, 10 with *{4}
-  compute
 `;
   assert.equal(checkWorkbenchFiles([{ name: "BezoutRegression.g17", source }]).ok, true);
   assert.throws(() => checkWorkbenchFiles([{ name: "BezoutRegression.g17", source: source.replaceAll("4, 10", "10, 4") }]));

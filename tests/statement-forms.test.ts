@@ -187,7 +187,7 @@ test("in a ring scope a literal filling a Set parameter beside no ring element i
   assert.throws(() => checkWorkbenchFiles([{ name: "Forms.g17", source: `module Forms
 import Grace.Cumulus.Complex.FundamentalTheoremPolynomial
 section Complexes
-notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne)
+notation ring ℂ := (ℂ, complexAdd, complexZero, complexNeg, complexMul, complexOne)
 theorem t (p : polynomialRing(complexRing, 1))
   shows p = p
 proof
