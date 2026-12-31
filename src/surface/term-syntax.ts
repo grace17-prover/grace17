@@ -174,12 +174,15 @@ export function parseTermSyntax(tokens: readonly Token[], grammar: TermGrammar):
       take("]");
       return node(first, { kind: "equivalenceClass", representative, carrier, relation });
     }
-    // |t| is the absolute value abs(t), as on paper: the bars close at the
-    // next bar the term inside does not use.
+    // |t| is the absolute value, as on paper: the bars close at the next
+    // bar the term inside does not use. A library declares it per sort as
+    // the prefix notation "|·|", integerAbs for Integer and abs for Real;
+    // with no declaration in scope it is abs(t).
     if (token === "|") {
       take();
       const inner = expression(0, "|");
       take("|");
+      if (grammar.prefix("|·|", false) !== undefined) return node(first, { kind: "prefix", token: "|·|", operand: inner });
       return node(first, { kind: "call", name: "abs", args: [inner] });
     }
     if (token === "[") { take(); return node(first, { kind: "list", items: list("]") }); }

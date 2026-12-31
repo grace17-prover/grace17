@@ -32,8 +32,8 @@ theorem nested (x y : Real)
 proof
   sorry
 `);
-  assert.equal(read.get("bars"), "∀ x y e : ℝ, abs(x) < e → abs(y) < e → abs(x + y) < e + e");
-  assert.equal(read.get("nested"), "∀ x y : ℝ, abs(abs(x) - abs(y)) ≤ abs(x - y)");
+  assert.equal(read.get("bars"), "∀ x y e : ℝ, |x| < e → |y| < e → |x + y| < e + e");
+  assert.equal(read.get("nested"), "∀ x y : ℝ, ||x| - |y|| ≤ |x - y|");
 });
 
 test("a subset binder (S ⊆ A) is a set variable guarded by inclusion", () => {
