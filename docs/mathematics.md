@@ -21,6 +21,8 @@ covers the mathematics you care about.
    intersections, families, and power sets
 3. [The natural numbers](math-nat.md): arithmetic and order, induction,
    sums, strong induction, and primes
+4. [Integers and rationals](math-int.md): ring arithmetic, order, absolute
+   value, and the density of the rationals
 
 More chapters arrive as I go through each area of Cumulus: the real numbers
 and inequalities, sequences and limits, algebraic
