@@ -522,7 +522,7 @@ export function rejectAnnotationAgainstOperand(
 /**
  * The number sort each parameter of a declaration places its argument in,
  * by position: the soft type of `(n : Nat)` or `(x : Real)`, or the sort
- * whose carrier bounds `(r ∈ ℝ)` or `(z ∈ complexCarrier)`. A `Set`
+ * whose carrier bounds `(r ∈ ℝ)` or `(z ∈ ℂ)`. A `Set`
  * parameter, a refinement such as NonnegativeReal, and a bound that is no
  * carrier of a number sort place nothing. Read once per signature.
  */

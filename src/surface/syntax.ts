@@ -85,6 +85,7 @@ export function surfaceSymbol(name: string): string {
   if (name === "ℤ") return "integers";
   if (name === "ℚ") return "rationals";
   if (name === "ℝ") return "reals";
+  if (name === "ℂ") return "complexes";
   if (name === "ω") return "omega";
   if (name === "𝒫") return "powerset";
   if (name === "ε₀") return "epsilon0";

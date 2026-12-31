@@ -585,6 +585,7 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
   if (term.fn.endsWith("integers") && term.args.length === 0) return "ℤ";
   if (term.fn.endsWith("rationals") && term.args.length === 0) return "ℚ";
   if (term.fn.endsWith("reals") && term.args.length === 0) return "ℝ";
+  if (term.fn.endsWith("complexes") && term.args.length === 0) return "ℂ";
   if (term.fn === "epsilon0" && term.args.length === 0) return "ε₀";
   if (term.fn === "epsilon0.less" && term.args.length === 0) return "ε₀.less";
   const list = listElements(term);

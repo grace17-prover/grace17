@@ -60,7 +60,7 @@ export function notationReport(kernel: Kernel): readonly SurfaceNotationRecord[]
   if (powerset) builtins.push({
     token: "𝒫", precedence: 90, associativity: "none", kind: "function", reversed: false, target: powerset,
   });
-  for (const [token, target] of [["ℕ", "omega"], ["ℤ", "integers"], ["ℚ", "rationals"], ["ℝ", "reals"]] as const) {
+  for (const [token, target] of [["ℕ", "omega"], ["ℤ", "integers"], ["ℚ", "rationals"], ["ℝ", "reals"], ["ℂ", "complexes"]] as const) {
     const symbol = [...kernel.functions].find(([name, arity]) =>
       (name === target || name.endsWith(`.${target}`)) && arity === 0)?.[0];
     if (symbol) builtins.push({
