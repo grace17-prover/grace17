@@ -3,6 +3,8 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
+import { afterHead, isIdentifier, simpRules, tacticStep } from "./tactic-syntax.ts";
+import { closingBracket } from "./declaration-syntax.ts";
 import { parseDeclarationHeading, requiresClause, requiresName } from "./declaration-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
@@ -957,14 +959,14 @@ export function splitTacticLine(original: SourceLine): readonly SourceLine[] {
     };
     // `simp [rules] at a, b` and `unfold name at a, b` are the sequence of
     // single steps, one per fact.
-    const factList = /^((?:simp(?:\s+\([^)]*\))?(?:\s+with\s+.+?|\s*\[.*?\])?|unfold\s+\S+)\s+at\s+)([\p{L}_][\p{L}\p{M}\p{N}_']*(?:\s*,\s*[\p{L}_][\p{L}\p{M}\p{N}_']*)+)$/u.exec(piece.text);
+    const factList = factTargets(piece.text);
     if (factList) {
       return splitTopLevel(factList[2]!, ",").map((name, index) => ({
         ...base, ...(index > 0 ? { bullet: undefined } : {}), text: `${factList[1]}${name.trim()}`,
       }));
     }
     // rw [a, b, ← c] (at h) is the sequence of single rewrites.
-    const list = /^(rewrite|rw|rwa)\s+(under\s+)?\[(.*)\](\s+at\s+[\p{L}_][\p{L}\p{M}\p{N}_']*(?:\s*,\s*[\p{L}_][\p{L}\p{M}\p{N}_']*)*)?$/u.exec(piece.text);
+    const list = rewriteList(piece.text);
     const rules = list ? splitTopLevel(list[3]!, ",").map(item => item.trim()).filter(Boolean) : [];
     if (list && rules.length > 1) {
       // Only the first rewrite of the list begins the bullet; the rest
@@ -985,6 +987,59 @@ export function splitTacticLine(original: SourceLine): readonly SourceLine[] {
     }
     return [{ ...base, text: piece.text }];
   });
+}
+
+/** Names separated by commas at the top level, when there are at least `minimum` and each is an identifier. */
+function identifierList(text: string, minimum: number): string[] | undefined {
+  const names = splitTopLevel(text, ",").map(item => item.trim());
+  return names.length >= minimum && names.every(isIdentifier) ? names : undefined;
+}
+
+/**
+ * `simp [rules] at a, b` or `unfold name at a, b`, several facts: the step
+ * up to and including its `at`, and the fact list after it, in the layout
+ * of the pattern this replaces.
+ */
+function factTargets(text: string): [string, string, string] | undefined {
+  let rest: string | undefined;
+  const simp = afterHead(text, "simp");
+  if (simp !== undefined) {
+    rest = simp;
+    // A configuration, simp (steps := 4) …, comes first.
+    if (rest.startsWith("(") && /\s/u.test(text[4] ?? "")) {
+      const end = closingBracket(rest, 0);
+      if (end < 0 || rest.slice(1, end).includes(")")) return undefined;
+      rest = rest.slice(end + 1).trim();
+    }
+    rest = simpRules(rest)?.rest;
+  } else {
+    const step = tacticStep(text);
+    if (step.head !== "unfold") return undefined;
+    const name = /^\S+/u.exec(step.rest)?.[0];
+    rest = name ? step.rest.slice(name.length).trim() : undefined;
+  }
+  if (!rest || !/^at\s/u.test(rest)) return undefined;
+  const targets = rest.slice(2).trim();
+  if (!identifierList(targets, 2)) return undefined;
+  return [text, text.slice(0, text.length - targets.length), targets];
+}
+
+/**
+ * `rw [a, b, ← c] at h`: the head word, `under ` when written, the rules,
+ * and the ` at …` clause, in the layout of the pattern this replaces.
+ */
+function rewriteList(text: string): [string, string, string | undefined, string, string | undefined] | undefined {
+  const step = tacticStep(text);
+  if (!["rewrite", "rw", "rwa"].includes(step.head)) return undefined;
+  let rest = step.rest;
+  const under = /^under\s/u.test(rest) ? "under " : undefined;
+  if (under) rest = rest.slice(5).trim();
+  if (!rest.startsWith("[")) return undefined;
+  const end = closingBracket(rest, 0);
+  if (end < 0) return undefined;
+  const after = rest.slice(end + 1).trim();
+  if (after && !(/^at\s/u.test(after) && identifierList(after.slice(2).trim(), 1))) return undefined;
+  return [text, step.head, under, rest.slice(1, end), after ? ` ${after}` : undefined];
 }
 
 /** Whether the word `by` that introduces a tactic begins at `index`: the
