@@ -176,11 +176,11 @@ test("a numeral beside a term a typing rule places in a carrier is that structur
   const read = statements("import Grace.Cumulus.Complex.FundamentalTheoremPolynomial", `
 theorem root (p : polynomialRing(complexRing, 1))
   requires 0 < deg(complexRing, p)
-  shows ∃ z ∈ complexRing, eval(complexRing, p, z) = 0
+  shows ∃ z ∈ ℂ, eval(complexRing, p, z) = 0
 proof
   exact complexes.exists_root with *
 `);
-  assert.match(read.get("root")!, /0 < deg\(complexRing, p\) → ∃ z ∈ complexRing\.carrier, eval\(complexRing, p, z\) = complexRing\.zero/u);
+  assert.match(read.get("root")!, /0 < deg\(complexRing, p\) → ∃ z ∈ ℂ, eval\(complexRing, p, z\) = complexRing\.zero/u);
 });
 
 test("in a ring scope a literal filling a Set parameter beside no ring element is an error, not the ring's numeral", () => {

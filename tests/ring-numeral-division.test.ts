@@ -61,5 +61,6 @@ theorem wrong (x : Real)
 proof
   ring
 `);
-  assert.match(message, /the two ring polynomials have different normal forms; a quotient t \/ u by a term is an atom for ring, and t \/ k by a numeral literal is t \* k⁻¹/u);
+  // ring clears the numeral denominator and reports what is left.
+  assert.match(message, /the two ring polynomials have different normal forms; with the denominators cleared the difference is -x, not 0/u);
 });
