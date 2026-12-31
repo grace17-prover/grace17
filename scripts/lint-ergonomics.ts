@@ -100,6 +100,8 @@ export function lintSource(file: string, source: string, softTypes: ReadonlySet<
     for (const first of comparisons) {
       for (const second of comparisons) {
         if (first === second || first.parts![3]!.trim() !== second.parts![1]!.trim()) continue;
+        // a ≤ b and b ≤ a is antisymmetry, a cycle rather than a chain.
+        if (first.parts![1]!.trim() === second.parts![3]!.trim()) continue;
         add(first.item.offset, "chained-comparison",
           `requires ${first.parts![1]} ${first.parts![2]} ${first.parts![3]} ${second.parts![2]} ${second.parts![3]}`);
       }
