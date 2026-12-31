@@ -475,6 +475,9 @@ class KernelEnvironment(machine.Environment):
     def register_computation_rule(self, payload: dict[str, Any]) -> None:
         theorem = payload.get("theorem")
         if not isinstance(theorem, str): fail("malformed computation rule registration")
+        # A lifted lambda's law registered again, by a module that does not
+        # import the first, is the same rule and adds nothing.
+        if theorem in self.computation_theorems and lifted_symbol(theorem.split(".")[0]): return
         self.install_rule(theorem)
 
     def define_structural(self, options: dict[str, Any]) -> None:
