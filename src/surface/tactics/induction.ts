@@ -241,9 +241,27 @@ export function membershipInductionTactic(context: MembershipInductionTacticCont
   const plainHypothesis = forall(predecessorName, imp(memberPremise, predecessorMotive));
   const stepGoal = forall(currentName, imp(plainHypothesis, motive));
 
-  // The expansion names the Foundation library's declarations in full:
-  // a module whose closure also declares a `closure`, as the topology
-  // library does, must not make the short names ambiguous.
+  replaceWith(line, [{ goal: stepGoal }], ([userStep]) =>
+    membershipInductionProof(kernel, scope, line, target, currentName, predecessorName, motive, userStep!));
+}
+
+/**
+ * The proof of motive[target] by ∈-induction from a step
+ * ∀ current, (∀ predecessor, predecessor ∈ current → motive[predecessor]) → motive,
+ * the motive written in currentName: well-founded induction along membership
+ * restricted to the transitive closure of the target.
+ */
+export function membershipInductionProof(
+  kernel: Kernel, scope: SurfaceScope, line: SourceLine, target: Term,
+  currentName: string, predecessorName: string, motive: Formula, userStep: Proof,
+): Proof {
+  // The proof names the Foundation library's declarations in full: a module
+  // whose closure also declares a `closure`, as the topology library does,
+  // must not make the short names ambiguous.
+  const currentTerm = v(currentName);
+  const predecessor = v(predecessorName);
+  const predecessorMotive = substituteFormula(motive, currentName, predecessor);
+  const memberPremise = pred("in", predecessor, currentTerm);
   const foundation = "Grace.Cumulus.Set.Foundation";
   const foundationFunction = (short: string, kind: string): string =>
     kernel.functions.get(`${foundation}.${short}`) === 1
@@ -266,8 +284,7 @@ export function membershipInductionTactic(context: MembershipInductionTacticCont
   const restrictedHypothesis = forall(predecessorName, imp(
     and(inDomainPredecessor, relationPremise), predecessorMotive,
   ));
-
-  replaceWith(line, [{ goal: stepGoal }], ([userStep]) => {
+  {
     const currentInDomain = assume(inDomainCurrent);
     const predecessorInCurrent = assume(memberPremise);
     let predecessorInDomain: Proof = at(transitive, target, currentTerm);
@@ -283,7 +300,7 @@ export function membershipInductionTactic(context: MembershipInductionTacticCont
     let predecessorResult: Proof = forallElim(assume(restrictedHypothesis), predecessor);
     predecessorResult = impElim(predecessorResult, andIntro(predecessorInDomain, restrictedRelation));
     const plainProof = forallIntro(predecessorName, impIntro(memberPremise, predecessorResult));
-    const branch = impElim(forallElim(userStep!, currentTerm), plainProof);
+    const branch = impElim(forallElim(userStep, currentTerm), plainProof);
     const restrictedStep = forallIntro(currentName, impIntro(inDomainCurrent,
       impIntro(restrictedHypothesis, branch)));
     const certificate = at(wellFounded, domain);
@@ -292,7 +309,7 @@ export function membershipInductionTactic(context: MembershipInductionTacticCont
     );
     const atTarget = forallElim(induction, target);
     return impElim(atTarget, at(contains, target));
-  });
+  }
 }
 
 /** What relationInductionTactic reads of the tactic engine's state for the step it runs. */
@@ -353,4 +370,148 @@ export function relationInductionTactic(context: RelationInductionTacticContext)
   replaceWith(line, [{ goal: stepGoal }], ([step]) => wellFoundedInduction(
     relation, domain, targetName, predecessorName, motive, certificate, step!,
   ));
+}
+
+/** A proof with free occurrences of variables renamed to fresh ones that occur nowhere in it, so nothing is captured. */
+function renameProofVariables(proof: Proof, renaming: ReadonlyMap<string, Term>): Proof {
+  const formula = (item: Formula, live: ReadonlyMap<string, Term>): Formula => {
+    let result = item;
+    for (const [name, term] of live) result = substituteFormula(result, name, term);
+    return result;
+  };
+  const term = (item: Term, live: ReadonlyMap<string, Term>): Term => {
+    let result = item;
+    for (const [name, value] of live) result = substituteTerm(result, name, value);
+    return result;
+  };
+  const without = (live: ReadonlyMap<string, Term>, ...names: readonly string[]): ReadonlyMap<string, Term> => {
+    if (!names.some(name => live.has(name))) return live;
+    const next = new Map(live);
+    for (const name of names) next.delete(name);
+    return next;
+  };
+  const walk = (node: Proof, live: ReadonlyMap<string, Term>): Proof => {
+    if (live.size === 0) return node;
+    switch (node.rule) {
+      case "assumption": return { ...node, formula: formula(node.formula, live) };
+      case "axiom": case "theorem": case "definition": return node;
+      case "refl": return { ...node, term: term(node.term, live) };
+      case "compute": case "rationalClassCompute": return { ...node, left: term(node.left, live), right: term(node.right, live) };
+      case "symm": return { ...node, proof: walk(node.proof, live) };
+      case "trans": return { ...node, left: walk(node.left, live), right: walk(node.right, live) };
+      case "congr": return { ...node, proofs: node.proofs.map(item => walk(item, live)) };
+      case "eqElim": return { ...node, equality: walk(node.equality, live), motive: formula(node.motive, without(live, node.variable)), evidence: walk(node.evidence, live) };
+      case "impIntro": return { ...node, assumption: formula(node.assumption, live), body: walk(node.body, live) };
+      case "impElim": return { ...node, implication: walk(node.implication, live), argument: walk(node.argument, live) };
+      case "forallIntro": return { ...node, body: walk(node.body, without(live, node.variable)) };
+      case "forallElim": return { ...node, universal: walk(node.universal, live), term: term(node.term, live) };
+      case "andIntro": return { ...node, left: walk(node.left, live), right: walk(node.right, live) };
+      case "andElimLeft": case "andElimRight": return { ...node, conjunction: walk(node.conjunction, live) };
+      case "orIntroLeft": return { ...node, proof: walk(node.proof, live), right: formula(node.right, live) };
+      case "orIntroRight": return { ...node, left: formula(node.left, live), proof: walk(node.proof, live) };
+      case "orElim": return { ...node, disjunction: walk(node.disjunction, live), left: walk(node.left, live), right: walk(node.right, live) };
+      case "iffIntro": return { ...node, forward: walk(node.forward, live), backward: walk(node.backward, live) };
+      case "iffElimLeft": case "iffElimRight": return { ...node, equivalence: walk(node.equivalence, live) };
+      case "existsIntro": return { ...node, body: formula(node.body, without(live, node.variable)), witness: term(node.witness, live), evidence: walk(node.evidence, live) };
+      case "existsElim": return { ...node, existential: walk(node.existential, live), body: walk(node.body, without(live, node.witness)) };
+      case "falseElim": return { ...node, conclusion: formula(node.conclusion, live), absurdity: walk(node.absurdity, live) };
+      case "dne": return { ...node, proposition: formula(node.proposition, live), proof: walk(node.proof, live) };
+      case "induction": return {
+        ...node, parameters: node.parameters.map(item => term(item, live)), motive: formula(node.motive, without(live, node.variable)),
+        cases: node.cases.map(item => ({ ...item, proof: walk(item.proof, without(live, ...item.fields)) })),
+      };
+      case "wellFoundedInduction": return {
+        ...node, relation: term(node.relation, live), domain: term(node.domain, live),
+        motive: formula(node.motive, without(live, node.variable, node.predecessor)), wellFounded: walk(node.wellFounded, live), step: walk(node.step, live),
+      };
+    }
+  };
+  return walk(proof, renaming);
+}
+
+/** What strongInductionTactic reads of the tactic engine's state for the step it runs. */
+export interface StrongInductionTacticContext {
+  readonly current: TacticGoal;
+  readonly kernel: Kernel;
+  readonly line: SourceLine;
+  readonly replaceWith: (line: SourceLine, specifications: readonly { goal: Formula; assumptions?: readonly Formula[]; locals?: Map<string, LocalProof> }[], combine: (proofs: readonly Proof[]) => Proof) => void;
+  readonly scope: SurfaceScope;
+  readonly target: string;
+  readonly generalizing: readonly string[];
+  readonly hypothesisName: string;
+  readonly variables: Set<string>;
+}
+
+/**
+ * induction n using strong [generalizing x …] [with ih]: strong induction
+ * on a natural n. The goal stays as it is and ih : ∀ m, Nat(m) → m < n →
+ * ∀ x …, (the facts about m and x …) → (the goal at m). Underneath it is
+ * ∈-induction, m < n being m ∈ n for naturals, with the facts that mention
+ * n or the generalized variables carried in the motive.
+ */
+export function strongInductionTactic(context: StrongInductionTacticContext): void {
+  const { current, kernel, line, replaceWith, scope, target, generalizing, hypothesisName, variables } = context;
+  if (!variables.has(target)) throw new SurfaceError(line.number, `unknown induction variable ${target}`);
+  for (const name of generalizing) {
+    if (!variables.has(name)) throw new SurfaceError(line.number, `unknown generalized variable ${name}`);
+  }
+  if (current.locals.has(hypothesisName)) throw new SurfaceError(line.number, `local proof ${hypothesisName} already exists`);
+  const moving = new Set([target, ...generalizing]);
+  const mentions = (formula: Formula): boolean => [...freeFormulaVariables(formula)].some(name => moving.has(name));
+  const carried = current.assumptions.filter(mentions);
+  const natural = carried.find(item => item.tag === "pred" && item.args.length === 1 && shortName(item.pred) === "Nat" &&
+    item.args[0]!.tag === "var" && item.args[0]!.name === target);
+  if (!natural || natural.tag !== "pred") {
+    throw new SurfaceError(line.number, `strong induction on ${target} needs ${target} to be a natural, as a binder (${target} : Nat)`);
+  }
+  const ofLess = resolveOptional("membership.of_Less", scope, candidate => kernel.theorems.has(candidate));
+  if (!ofLess) throw new SurfaceError(line.number, "strong induction needs membership.of_Less: import Grace.Cumulus.Nat.Order");
+  const less = naturalLinearArithmeticPresentation(kernel, line.number, scope).less;
+  const others = carried.filter(item => item !== natural);
+  const forbidden = new Set<string>(variables);
+  for (const item of [current.goal, ...current.assumptions]) freeFormulaVariables(item).forEach(name => forbidden.add(name));
+  const fresh = (base: string): string => { const name = freshSurfaceVariable(base, forbidden); forbidden.add(name); return name; };
+  // The goal at x with the generalized variables and the carried facts
+  // quantified: ∀ x …, facts → goal.
+  const generalized = generalizing.reduceRight<Formula>((body, name) => forall(name, body),
+    others.reduceRight<Formula>((body, fact) => imp(fact, body), current.goal));
+  const naturalAt = (term: Term): Formula => pred(natural.pred, term);
+  const motive = (term: Term): Formula => imp(naturalAt(term), substituteFormula(generalized, target, term));
+  const smaller = fresh("m");
+  const hypothesisAt = (bound: Term): Formula => forall(smaller, imp(naturalAt(v(smaller)),
+    imp(pred(less, v(smaller), bound), substituteFormula(generalized, target, v(smaller)))));
+  const hypothesis = hypothesisAt(v(target));
+  const locals = new Map(current.locals);
+  locals.set(hypothesisName, { formula: hypothesis, proof: assume(hypothesis) });
+  replaceWith(line, [{ goal: current.goal, assumptions: [...current.assumptions, hypothesis], locals }], ([userProof]) => {
+    // The step is quantified over its own variable: the induction applies
+    // it under facts about the current set.
+    const currentName = fresh(`${target}Step`);
+    const inductionName = fresh(`${target}Current`);
+    const predecessorName = fresh(`${target}Smaller`);
+    const renamedGeneralized = generalizing.map(name => fresh(name));
+    const renaming = new Map<string, Term>([[target, v(currentName)], ...generalizing.map((name, index) => [name, v(renamedGeneralized[index]!)] as const)]);
+    const rename = (formula: Formula): Formula => {
+      let result = formula;
+      for (const [name, value] of renaming) result = substituteFormula(result, name, value);
+      return result;
+    };
+    const currentTerm = v(currentName);
+    const membershipHypothesis = forall(predecessorName, imp(pred("in", v(predecessorName), currentTerm), motive(v(predecessorName))));
+    // ih at the current set, from the ∈-hypothesis: m < current is m ∈ current.
+    const member = impElim(impElim(impElim(at(theorem(ofLess), v(smaller), currentTerm), assume(naturalAt(v(smaller)))),
+      assume(naturalAt(currentTerm))), assume(pred(less, v(smaller), currentTerm)));
+    const atSmaller = impElim(impElim(forallElim(assume(membershipHypothesis), v(smaller)), member), assume(naturalAt(v(smaller))));
+    const hypothesisProof = forallIntro(smaller, impIntro(naturalAt(v(smaller)), impIntro(pred(less, v(smaller), currentTerm), atSmaller)));
+    let body = impElim(impIntro(hypothesisAt(currentTerm), renameProofVariables(userProof!, renaming)), hypothesisProof);
+    for (const fact of [...others].reverse()) body = impIntro(rename(fact), body);
+    for (const name of [...renamedGeneralized].reverse()) body = forallIntro(name, body);
+    const motiveProof = impIntro(naturalAt(currentTerm), body);
+    const step = forallIntro(currentName, impIntro(membershipHypothesis, motiveProof));
+    let result = impElim(membershipInductionProof(kernel, scope, line, v(target), inductionName, predecessorName, motive(v(inductionName)), step),
+      assume(natural));
+    for (const name of generalizing) result = forallElim(result, v(name));
+    for (const fact of others) result = impElim(result, assume(fact));
+    return result;
+  });
 }

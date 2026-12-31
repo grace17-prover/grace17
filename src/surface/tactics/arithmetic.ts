@@ -97,7 +97,12 @@ export interface ArithmeticTacticContext {
 export function arithmeticTactic(context: ArithmeticTacticContext): void {
   try { arithmeticTacticCore(context); }
   catch (error) {
-    if (!(error instanceof SurfaceError) || context.command !== "linarith" || realSplitDepth >= 2) throw error;
+    if (!(error instanceof SurfaceError)) throw error;
+    if (context.nonlinear) {
+      const products = naturalProducts(context);
+      if (products) { context.close(context.line, products); return; }
+    }
+    if (context.command !== "linarith" || realSplitDepth >= 2) throw error;
     const split = realDisequalitySplit(context);
     if (!split) throw error;
     context.close(context.line, split);
@@ -105,6 +110,71 @@ export function arithmeticTactic(context: ArithmeticTacticContext): void {
 }
 
 let realSplitDepth = 0;
+let naturalProductDepth = 0;
+
+/**
+ * nlinarith over the naturals, as Lean's: the negated goal as a comparison,
+ * 0 < x for each fact x ≠ 0, and the products of each pair of comparisons
+ * (a ≤ b and c ≤ d give a * c ≤ b * d; 0 < x and 0 < y give 0 < x * y),
+ * then arith. Only when the call without them fails.
+ */
+export function naturalProducts(context: Pick<ArithmeticTacticContext, "current" | "kernel" | "line" | "scope">): Proof | undefined {
+  const { current, kernel, line, scope } = context;
+  if (naturalProductDepth > 0) return undefined;
+  const presentation = naturalLinearArithmeticPresentation(kernel, line.number, scope);
+  const monotone = resolveOptional("LessEqual.mul", scope, candidate => kernel.theorems.has(candidate));
+  const positive = resolveOptional("Less.mul_positive", scope, candidate => kernel.theorems.has(candidate));
+  if (!monotone || !positive) return undefined;
+  const comparison = (formula: Formula): { left: Term; right: Term; strict: boolean } | undefined =>
+    formula.tag === "pred" && formula.args.length === 2 && (formula.pred === presentation.less || formula.pred === presentation.lessEqual)
+      ? { left: formula.args[0]!, right: formula.args[1]!, strict: formula.pred === presentation.less } : undefined;
+  const text = (term: Term): string => `(${formatTerm(term)})`;
+  const goal = comparison(current.goal);
+  if (!goal && current.goal.tag !== "bottom" && !(current.goal.tag === "imp" && current.goal.right.tag === "bottom")) return undefined;
+  const pairs: { left: Term; right: Term }[] = [];
+  const positives: Term[] = [];
+  for (const local of current.locals.values()) {
+    const parsed = comparison(local.formula);
+    if (parsed) pairs.push(parsed);
+    const formula = local.formula;
+    if (formula.tag === "imp" && formula.right.tag === "bottom" && formula.left.tag === "eq" && naturalValue(formula.left.right) === 0n) {
+      positives.push(formula.left.left);
+    }
+  }
+  const script: string[] = [];
+  if (goal) {
+    script.push("by_contra __nlDenied");
+    pairs.push({ left: goal.right, right: goal.left });
+    script.push(`have __nlFlip : ${text(goal.right)} ${goal.strict ? "≤" : "<"} ${text(goal.left)} by arith`);
+  } else if (current.goal.tag === "imp") {
+    script.push("intro __nlAssumed");
+    const assumed = current.goal.left;
+    if (assumed.tag === "eq") pairs.push({ left: assumed.left, right: assumed.right }, { left: assumed.right, right: assumed.left });
+  }
+  for (const local of current.locals.values()) {
+    const formula = local.formula;
+    if (formula.tag === "pred" && formula.pred === presentation.less && naturalValue(formula.args[0]!) === 0n) positives.push(formula.args[1]!);
+  }
+  if (pairs.length > 6 || pairs.length + positives.length === 0) return undefined;
+  pairs.forEach((first, i) => pairs.slice(i).forEach((second, j) => {
+    script.push(`have __nlProduct${i}_${i + j} := LessEqual.mul at ${text(first.left)}, ${text(first.right)}, ${text(second.left)}, ${text(second.right)} with (by arith), (by arith)`);
+  }));
+  positives.forEach((first, i) => positives.slice(i).forEach((second, j) => {
+    script.push(`have __nlPositive${i}_${i + j} := Less.mul_positive at ${text(first)}, ${text(second)} with (by arith), (by arith)`);
+  }));
+  script.push("arith");
+  const scriptLines = script.map(item => ({ number: line.number, text: item, indent: line.indent + 2 })).flatMap(splitTacticLine);
+  naturalProductDepth += 1;
+  try {
+    return elaborateTacticTheorem(kernel, "", [], [], [], current.goal, scriptLines, scope,
+      { assumptions: current.assumptions, locals: current.locals, variables: current.variables })!.proof;
+  } catch (error) {
+    if (!(error instanceof SurfaceError)) throw error;
+    return undefined;
+  } finally {
+    naturalProductDepth -= 1;
+  }
+}
 
 function realDisequalitySplit(context: ArithmeticTacticContext): Proof | undefined {
   const { current, kernel, line, scope, visibility } = context;

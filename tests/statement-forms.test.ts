@@ -154,3 +154,22 @@ proof
 ` }]), /distance\(a, b\) is ℝ, but the only \^ in scope is Nat; import Grace\.Cumulus\.Real\.Power/u);
 });
 
+test("strong induction on a natural, generalizing, with nlinarith over the naturals", () => {
+  const read = statements("import Grace.Cumulus.NumberTheory.RootTwo\nimport Grace.Cumulus.Nat.OrderLemmas", `
+theorem root_two (p q : Nat)
+  requires q ≠ 0
+  shows p * p ≠ 2 * (q * q)
+proof
+  induction p using strong generalizing q
+  intro equation
+  have evenSquare : Even(p * p) := ⟨q * q, (by typecheck), (by rw equation; ring)⟩
+  obtain ⟨j, jNat, pShape⟩ := Even.of_square with evenSquare
+  have smaller : q < p by nlinarith
+  rw pShape at equation
+  have halved : q * q = 2 * (j * j) by ring_nf at equation; arith
+  have jPositive : j ≠ 0 by nlinarith
+  exact ih with q, smaller, j, jPositive, halved
+`);
+  assert.equal(read.size, 1);
+});
+

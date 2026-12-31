@@ -8,10 +8,10 @@ import { applyTactic, binderHaveTactic, changeTactic, exactTactic, extTactic, ha
 import { byCasesTactic, casesConjunctionTactic, disjunctionCasesTactic } from "./tactics/cases.ts";
 import { simpAtTactic, simpTactic, simpaTactic } from "./tactics/simp.ts";
 import { rewriteTactic, unfoldTactic } from "./tactics/rewrite.ts";
-import { finiteInductionTactic, membershipInductionTactic, relationInductionTactic } from "./tactics/induction.ts";
+import { finiteInductionTactic, membershipInductionTactic, relationInductionTactic, strongInductionTactic } from "./tactics/induction.ts";
 import { refineTactic } from "./tactics/refine.ts";
 import { ringNormalFormTactic, ringTactic, ringWithTactic } from "./tactics/ring.ts";
-import { arithmeticTactic } from "./tactics/arithmetic.ts";
+import { arithmeticTactic, naturalProducts } from "./tactics/arithmetic.ts";
 import { closingBracket, requiresClause } from "./declaration-syntax.ts";
 import { afterHead, bracketed, isIdentifier, leadingIdentifier, simpRules, splitAtFirstWord, splitAtToken, splitAtWord, tacticStep } from "./tactic-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
@@ -955,6 +955,17 @@ export function elaborateTacticTheorem(
       membershipInductionTactic({ current, goal, kernel, line, membershipInduction, replaceWith, scope, variables });
       continue;
     }
+    // induction n using strong [generalizing x …] [with ih]
+    const strongClause = inductionUsing && isIdentifier(inductionUsing.before) ? splitAtFirstWord(inductionUsing.after, "with") : undefined;
+    const strongHead = (strongClause ? strongClause.before : inductionUsing?.after ?? "").trim();
+    if (inductionUsing && isIdentifier(inductionUsing.before) && (strongHead === "strong" || strongHead.startsWith("strong generalizing "))) {
+      const generalizing = strongHead === "strong" ? [] : strongHead.slice("strong generalizing ".length).trim().split(/\s+/u);
+      const named = strongClause?.after?.trim();
+      if (named !== undefined && named !== "" && !isIdentifier(named)) throw new SurfaceError(line.number, "expected induction n using strong [generalizing x …] [with ih]");
+      strongInductionTactic({ current, kernel, line, replaceWith, scope, target: inductionUsing.before, generalizing,
+        hypothesisName: named || "ih", variables });
+      continue;
+    }
     const obtained = step.head === "obtain" ? splitAtToken(step.rest, ":=") : undefined;
     const obtain = obtained?.before && obtained.after ? [command, obtained.before, obtained.after] : null;
     if (obtain) {
@@ -1752,7 +1763,11 @@ export function elaborateTacticTheorem(
       // The denied goal stays in the context, so its atoms select the
       // disequalities the refutation may split on.
       try { close(line, attempt(["by_contra __arithDenied", "arith"])); continue; }
-      catch (error) { if (!(error instanceof SurfaceError)) throw error; throw direct; }
+      catch (error) { if (!(error instanceof SurfaceError)) throw error; }
+      // nlinarith over the naturals: the products of the comparisons.
+      const products = nonlinear ? naturalProducts({ current, kernel, line, scope }) : undefined;
+      if (products) { close(line, products); continue; }
+      throw direct;
     }
     // `__arith_refuteN` is the refutation beneath N further disequality
     // splits; `arith` and `linarith` on ⊥ start with three.
