@@ -294,3 +294,63 @@ export function membershipInductionTactic(context: MembershipInductionTacticCont
     return impElim(atTarget, at(contains, target));
   });
 }
+
+/** What relationInductionTactic reads of the tactic engine's state for the step it runs. */
+export interface RelationInductionTacticContext {
+  readonly current: TacticGoal;
+  readonly goal: Formula;
+  readonly kernel: Kernel;
+  readonly line: SourceLine;
+  readonly relationInduction: readonly (string | undefined)[] | null;
+  readonly replaceWith: (line: SourceLine, specifications: readonly { goal: Formula; assumptions?: readonly Formula[]; locals?: Map<string, LocalProof> }[], combine: (proofs: readonly Proof[]) => Proof) => void;
+  readonly scope: SurfaceScope;
+  readonly step: TacticStepSyntax;
+  readonly variables: Set<string>;
+}
+
+/** induction x over A ordered by R certified by w: well-founded induction along a relation. */
+export function relationInductionTactic(context: RelationInductionTacticContext): void {
+  const { current, goal, kernel, line, relationInduction, replaceWith, scope, step, variables } = context;
+  const targetName = relationInduction[1]!;
+  if (variables.has(targetName)) {
+    throw new SurfaceError(line.number,
+      `well-founded induction binder ${targetName} is already in scope; use it before introducing the quantified variable`);
+  }
+  const domain = parseTerm(relationInduction[2]!, kernel, variables, line.number, scope);
+  const relation = parseTerm(relationInduction[3]!, kernel, variables, line.number, scope);
+  const certificate = parseProofExpression(
+    kernel, relationInduction[4]!, current, variables, line.number, scope,
+  );
+  const expectedCertificate = pred("wellFoundedOn", relation, domain);
+  const actualCertificate = kernel.checkProof(certificate, current.assumptions);
+  if (!formulaEquals(actualCertificate, expectedCertificate)) {
+    throw new SurfaceError(line.number,
+      `induction certificate proves ${formatFormula(actualCertificate)}, expected ${formatFormula(expectedCertificate)}`);
+  }
+  if (current.goal.tag !== "forall" || current.goal.variable !== targetName ||
+      current.goal.body.tag !== "imp" ||
+      !formulaEquals(current.goal.body.left, pred("in", v(targetName), domain))) {
+    throw new SurfaceError(line.number,
+      `well-founded induction expects a goal of the form ∀ ${targetName}, ${targetName} ∈ ${formatTerm(domain)} → P(${targetName})`);
+  }
+  const motive = current.goal.body.right;
+  const forbidden = new Set<string>(variables);
+  freeFormulaVariables(current.goal).forEach(item => forbidden.add(item));
+  current.assumptions.forEach(item => freeFormulaVariables(item).forEach(variable => forbidden.add(variable)));
+  const predecessorName = freshSurfaceVariable(`${targetName}Predecessor`, forbidden);
+  const predecessorMotive = substituteFormula(motive, targetName, v(predecessorName));
+  const inductionHypothesis = forall(predecessorName, imp(
+    and(
+      pred("in", v(predecessorName), domain),
+      pred("relates", relation, v(predecessorName), v(targetName)),
+    ),
+    predecessorMotive,
+  ));
+  const stepGoal = forall(targetName, imp(
+    pred("in", v(targetName), domain),
+    imp(inductionHypothesis, motive),
+  ));
+  replaceWith(line, [{ goal: stepGoal }], ([step]) => wellFoundedInduction(
+    relation, domain, targetName, predecessorName, motive, certificate, step!,
+  ));
+}

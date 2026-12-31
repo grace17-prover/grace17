@@ -3,9 +3,12 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
+import { computeTactic, congruenceTactic, contradictionTactic, decideTactic, positivityTactic, synthesizeTactic, typecheckTactic } from "./tactics/decision.ts";
+import { applyTactic, binderHaveTactic, changeTactic, exactTactic, extTactic, haveTactic, introTactic, introsTactic, localHaveTactic, setTactic, witnessTactic } from "./tactics/hypotheses.ts";
+import { byCasesTactic, casesConjunctionTactic, disjunctionCasesTactic } from "./tactics/cases.ts";
 import { simpAtTactic, simpTactic, simpaTactic } from "./tactics/simp.ts";
 import { rewriteTactic, unfoldTactic } from "./tactics/rewrite.ts";
-import { finiteInductionTactic, membershipInductionTactic } from "./tactics/induction.ts";
+import { finiteInductionTactic, membershipInductionTactic, relationInductionTactic } from "./tactics/induction.ts";
 import { refineTactic } from "./tactics/refine.ts";
 import { ringNormalFormTactic, ringTactic, ringWithTactic } from "./tactics/ring.ts";
 import { arithmeticTactic } from "./tactics/arithmetic.ts";
@@ -854,180 +857,21 @@ export function elaborateTacticTheorem(
       continue;
     }
     if (command === "decide") {
-      // Closed statements about finite sets: evaluate, then certify with a
-      // generated script over the Cumulus membership lemmas.
-      const functionName = (name: string): string | undefined =>
-        resolveOptional(name, scope, candidate => kernel.functions.has(candidate));
-      const names: FiniteNames = {
-        empty: functionName("empty") ?? "empty", pair: functionName("pair") ?? "pair",
-        powerset: functionName("powerset") ?? "powerset", succ: functionName("succ") ?? "succ",
-        singleton: functionName("singleton"), union2: functionName("union2"), insert: functionName("insert"),
-        intersection: functionName("intersection"), difference: functionName("difference"),
-        subset: resolveOptional("Subset", scope, candidate => kernel.predicates.has(candidate)),
-        cardinality: functionName("cardinality"),
-      };
-      let script: string[];
-      try {
-        script = decideFiniteSet(current.goal, names, new Set([...current.variables, ...current.locals.keys()]));
-      } catch (error) {
-        if (error instanceof FiniteDecideError) throw new SurfaceError(line.number, `decide: ${error.message}`);
-        throw error;
-      }
-      if (typeof process !== "undefined" && process.env?.G17_DECIDE_DEBUG) console.error(script.join("\n"));
-      const scriptLines = script.map(text => ({
-        number: line.number, text: text.trim(), indent: line.indent + 2 + (text.length - text.trimStart().length),
-      })).flatMap(splitTacticLine);
-      const nested = elaborateTacticTheorem(kernel, "", [], [], [], current.goal, scriptLines, scope,
-        { assumptions: current.assumptions, locals: current.locals, variables: current.variables })!;
-      close(line, nested.proof);
+      decideTactic({ assumptions, close, command, current, kernel, line, name, scope, variables });
       continue;
     }
     if (command === "typecheck") {
-      // `m ≠ n` between distinct literals is a core refinement fact.
-      const distinctLiterals = proveLiteralDistinctnessGoal(kernel, current.goal);
-      if (distinctLiterals) { close(line, distinctLiterals); continue; }
-      if (current.goal.tag === "forall") {
-        const bounded = proveBoundedTyping(kernel, current.goal, current.assumptions,
-          [...current.locals.values()].map(item => item.proof), visibility);
-        if (bounded) { close(line, bounded); continue; }
-      }
-      if (current.goal.tag !== "pred" || current.goal.args.length === 0) {
-        // t ∈ A for the carrier of a ring or semiring in scope.
-        const member = proveCarrierMembership(kernel, scope, line.number, current.goal, current.assumptions,
-          [...current.locals.values()].map(item => item.proof));
-        if (member) { close(line, member); continue; }
-        throw new SurfaceError(line.number, "typecheck requires a soft-type or refinement goal, or ∀ k ∈ S, of one");
-      }
-      // Unary predicate goals are Tau soft-type queries.  The same certified
-      // proof search generalizes to P(parameters..., term); it is
-      // independent of mathematical `class` syntax and future type classes.
-      // A membership fact in a set-builder, x ∈ H ∩ K, gives the conjuncts
-      // its definition states, x ∈ H and x ∈ K, as typing facts.
-      const openedFacts = openedMembershipFacts(kernel, scope, line.number, current.locals, current.assumptions).map(item => item.proof);
-      const facts = [...[...current.locals.values()].map(item => item.proof), ...openedFacts];
-      const typed = (goal: Formula, depth = 0): Proof | undefined => {
-        if (goal.tag !== "pred" || goal.args.length === 0) return undefined;
-        const direct = proveLambdaTyping(kernel, goal, current.assumptions, facts, visibility) ??
-          proveSumTyping(kernel, goal, current.assumptions, facts, visibility) ??
-          proveRefinement(kernel, goal.args.at(-1)!, goal.pred, goal.args.slice(0, -1), current.assumptions, facts, visibility) ??
-          proveRingConstantMembership(kernel, goal, current.assumptions, facts) ??
-          (depth === 0 ? proveNumeralMembership(kernel, goal, current, line, scope) : undefined);
-        if (direct || depth > 2 || goal.pred !== "in") return direct;
-        // A membership goal whose definition is a conjunction is typed part by part.
-        const opening = atomOpeningRule(kernel, scope, line.number, goal);
-        if (!opening || opening.guards) return undefined;
-        let law: Formula;
-        try { law = kernel.checkProof(opening.rule, current.assumptions); } catch { return undefined; }
-        if (law.tag !== "iff" || !formulaEquals(law.left, goal) || law.right.tag !== "and") return undefined;
-        const prove = (formula: Formula): Proof | undefined => {
-          if (formula.tag === "and") {
-            const left = prove(formula.left);
-            const right = left && prove(formula.right);
-            return left && right ? andIntro(left, right) : undefined;
-          }
-          return typed(formula, depth + 1);
-        };
-        const parts = prove(law.right);
-        return parts ? impElim(iffElimRight(opening.rule), parts) : undefined;
-      };
-      const evidence = typed(current.goal);
-      if (!evidence) {
-        const member = proveCarrierMembership(kernel, scope, line.number, current.goal, current.assumptions,
-          [...current.locals.values()].map(item => item.proof));
-        if (member) { close(line, member); continue; }
-        throw new SurfaceError(line.number, `typecheck could not infer ${formatFormula(current.goal)}`);
-      }
-      close(line, evidence);
+      typecheckTactic({ close, command, current, goal, kernel, line, scope, visibility });
       continue;
     }
     if (command === "synthesize") {
-      if (current.goal.tag !== "pred" || current.goal.args.length === 0) {
-        throw new SurfaceError(line.number, "synthesize requires a predicate goal");
-      }
-      try {
-        const instances = prepareInstanceProver(kernel, visibleInstanceNames(kernel, scope),
-          current.assumptions, [...current.locals.values()].map(item => item.proof), {}, visibility);
-        const evidence = instances.prove(current.goal.args.at(-1)!, current.goal.pred,
-          current.goal.args.slice(0, -1));
-        if (!evidence) throw new SurfaceError(line.number,
-          `synthesize found no instance for ${formatFormula(current.goal)}`);
-        close(line, evidence);
-      } catch (error) {
-        if (error instanceof InstanceResolutionError || error instanceof InstanceResolutionLimitError) {
-          throw new SurfaceError(line.number, error.message);
-        }
-        throw error;
-      }
+      synthesizeTactic({ close, command, current, kernel, line, scope, visibility });
       continue;
     }
     const extWords = step.head === "ext" ? step.rest.split(/\s+/u) : [];
     const ext = extWords.length >= 1 && extWords.length <= 2 && extWords.every(isIdentifier) ? [command, extWords[0], extWords[1]] : null;
     if (ext) {
-      const variable = ext[1]!;
-      if (current.goal.tag !== "eq") throw new SurfaceError(line.number, "ext requires a set equality goal");
-      if (variables.has(variable) || current.locals.has(variable)) {
-        throw new SurfaceError(line.number, `${variable} is already in scope; choose a fresh extensionality variable`);
-      }
-      if (current.assumptions.some(item => freeFormulaVariables(item).has(variable))) {
-        throw new SurfaceError(line.number, `${variable} occurs in an outer assumption; choose a fresh extensionality variable`);
-      }
-      // Two lambdas on one domain are equal when their bodies agree at each
-      // point of it: the goal becomes the equation of the bodies at a point
-      // x, with x's membership as a local (named by the second word, or
-      // xMember).
-      // A side that is a function f : A → B, not a lambda, is first read as
-      // its own lambda (x ∈ A ↦ f(x)), by FunctionBetween.eta.
-      const etaOf = (term: Term, other: Term): { readonly lambda: Term; readonly proof: Proof } | undefined => {
-        if (term.tag === "app" && lambdaContent(kernel, term.fn)) return undefined;
-        if (other.tag !== "app") return undefined;
-        const content = lambdaContent(kernel, other.fn);
-        if (!content) return undefined;
-        const domain = domainOf(content, other.args);
-        const etaLaw = resolveOptional("FunctionBetween.eta", scope, candidate => kernel.theorems.has(candidate));
-        if (!etaLaw) return undefined;
-        const known = [...current.locals.values(),
-          ...openedMembershipFacts(kernel, scope, line.number, current.locals, current.assumptions)];
-        for (const fact of known) {
-          const formula = fact.formula;
-          if (formula.tag !== "pred" || formula.pred.split(".").at(-1) !== "FunctionBetween" || formula.args.length !== 3 ||
-              !termEquals(formula.args[0]!, term) || !termEquals(formula.args[1]!, domain)) continue;
-          try {
-            const proof = impElim(at(theorem(etaLaw), term, domain, formula.args[2]!), fact.proof);
-            const statement = kernel.checkProof(proof, current.assumptions);
-            if (statement.tag === "eq") return { lambda: statement.right, proof };
-          } catch { /* not this fact */ }
-        }
-        return undefined;
-      };
-      const etaLeft = etaOf(current.goal.left, current.goal.right);
-      const etaRight = etaLeft ? undefined : etaOf(current.goal.right, current.goal.left);
-      const pointwise = lambdaPointwiseGoal(kernel, etaLeft?.lambda ?? current.goal.left, etaRight?.lambda ?? current.goal.right, variable);
-      if (pointwise) {
-        const memberName = ext[2] ?? `${variable}Member`;
-        if (current.locals.has(memberName)) throw new SurfaceError(line.number, `local proof ${memberName} already exists`);
-        variables.add(variable);
-        const locals = new Map(current.locals);
-        locals.set(memberName, { formula: pointwise.member, proof: assume(pointwise.member) });
-        const outer = current.assumptions;
-        replaceWith(line, [{ goal: pointwise.goal, assumptions: [...outer, pointwise.member], locals }], ([proof]) => {
-          const equality = pointwise.close(proof!, outer);
-          if (!equality) throw new SurfaceError(line.number, "ext could not rebuild the equation of the two lambdas");
-          // f = (x ↦ f(x)) = g, or f = (x ↦ g(x)) = g.
-          if (etaLeft) return trans(etaLeft.proof, equality);
-          if (etaRight) return trans(equality, symm(etaRight.proof));
-          return equality;
-        });
-        continue;
-      }
-      if (ext[2]) throw new SurfaceError(line.number, "ext names a membership only for an equation of two lambdas on one domain");
-      variables.add(variable);
-      const membership = iff(
-        pred("in", v(variable), current.goal.left),
-        pred("in", v(variable), current.goal.right),
-      );
-      const extensionality = at(resolveProof(kernel, "set.extensionality", line.number, scope), current.goal.left, current.goal.right);
-      replaceWith(line, [{ goal: membership }], ([proof]) =>
-        impElim(extensionality, forallIntro(variable, proof!)));
+      extTactic({ assumptions, current, ext, goal, kernel, line, replaceWith, scope, variables });
       continue;
     }
     const simpaRules = afterHead(command, "simpa") !== undefined ? simpRules(afterHead(command, "simpa")!) : undefined;
@@ -1101,48 +945,7 @@ export function elaborateTacticTheorem(
     const relationInduction = inducted && isIdentifier(inducted.before) && ordered?.before && orderedBy?.before && /^by\s/u.test(orderedBy.after)
       ? [command, inducted.before, ordered.before, orderedBy.before, orderedBy.after.slice(2).trim()] : null;
     if (relationInduction) {
-      const targetName = relationInduction[1]!;
-      if (variables.has(targetName)) {
-        throw new SurfaceError(line.number,
-          `well-founded induction binder ${targetName} is already in scope; use it before introducing the quantified variable`);
-      }
-      const domain = parseTerm(relationInduction[2]!, kernel, variables, line.number, scope);
-      const relation = parseTerm(relationInduction[3]!, kernel, variables, line.number, scope);
-      const certificate = parseProofExpression(
-        kernel, relationInduction[4]!, current, variables, line.number, scope,
-      );
-      const expectedCertificate = pred("wellFoundedOn", relation, domain);
-      const actualCertificate = kernel.checkProof(certificate, current.assumptions);
-      if (!formulaEquals(actualCertificate, expectedCertificate)) {
-        throw new SurfaceError(line.number,
-          `induction certificate proves ${formatFormula(actualCertificate)}, expected ${formatFormula(expectedCertificate)}`);
-      }
-      if (current.goal.tag !== "forall" || current.goal.variable !== targetName ||
-          current.goal.body.tag !== "imp" ||
-          !formulaEquals(current.goal.body.left, pred("in", v(targetName), domain))) {
-        throw new SurfaceError(line.number,
-          `well-founded induction expects a goal of the form ∀ ${targetName}, ${targetName} ∈ ${formatTerm(domain)} → P(${targetName})`);
-      }
-      const motive = current.goal.body.right;
-      const forbidden = new Set<string>(variables);
-      freeFormulaVariables(current.goal).forEach(item => forbidden.add(item));
-      current.assumptions.forEach(item => freeFormulaVariables(item).forEach(variable => forbidden.add(variable)));
-      const predecessorName = freshSurfaceVariable(`${targetName}Predecessor`, forbidden);
-      const predecessorMotive = substituteFormula(motive, targetName, v(predecessorName));
-      const inductionHypothesis = forall(predecessorName, imp(
-        and(
-          pred("in", v(predecessorName), domain),
-          pred("relates", relation, v(predecessorName), v(targetName)),
-        ),
-        predecessorMotive,
-      ));
-      const stepGoal = forall(targetName, imp(
-        pred("in", v(targetName), domain),
-        imp(inductionHypothesis, motive),
-      ));
-      replaceWith(line, [{ goal: stepGoal }], ([step]) => wellFoundedInduction(
-        relation, domain, targetName, predecessorName, motive, certificate, step!,
-      ));
+      relationInductionTactic({ current, goal, kernel, line, relationInduction, replaceWith, scope, step, variables });
       continue;
     }
     const inductionUsing = step.head === "induction" ? splitAtFirstWord(step.rest, "using") : undefined;
@@ -1171,47 +974,7 @@ export function elaborateTacticTheorem(
         return clause?.name && clause.formula ? [command, clause.name, clause.formula] : null;
       })();
     if (have) {
-      if (current.locals.has(have[1]!)) throw new SurfaceError(line.number, `local proof ${have[1]} already exists`);
-      const stated = have[2] ? parseFormula(have[2], kernel, variables, line.number, scope) : undefined;
-      const expression = command.slice(haveAssignment + 2).trim();
-      // `have g := y = x by cc` wants the statement form: the text after
-      // := reads as a proposition and ends in a tactic.
-      const byAt = findTopLevelWord(expression, "by");
-      if (byAt > 0 && formulaLike(expression.slice(0, byAt).trim())) {
-        throw new SurfaceError(line.number,
-          `\`have ${have[1]} := …\` takes a proof reference; a statement proved by a tactic is written ` +
-          `\`have ${have[1]} : ${expression.slice(0, byAt).trim()} by ${expression.slice(byAt + 2).trim()}\``);
-      }
-      // A stated t = t citing a law the normal form made trivial, as
-      // `have one : n + 1 = succ(n) := add.right_one` once n + 1 is succ(n),
-      // holds by reflexivity.
-      if (stated?.tag === "eq" && termEquals(stated.left, stated.right) && citesSuccessorLaw(expression)) {
-        current.locals.set(have[1]!, { proof: refl(stated.left), formula: stated });
-        continue;
-      }
-      let proof = parseProofExpression(kernel, expression, current, variables, line.number, scope,
-        { expectedConclusion: stated });
-      let actual = kernel.checkProof(proof, current.assumptions);
-      if (stated && !formulaEquals(stated, actual)) {
-        // The stated form may be the proof's through a definition, as
-        // `have h : (x, y) ∈ r := related` restates `relates(r, x, y)`.
-        const bridged = bridgeDefinition(kernel, scope, line.number, proof, actual, stated, current.assumptions, current.locals);
-        if (!bridged) {
-          throw new SurfaceError(line.number,
-            `local proof ${have[1]} states ${formatFormula(stated)}, but its proof establishes ${formatFormula(actual)}`);
-        }
-        proof = bridged;
-        actual = stated;
-      }
-      // An instance at closed arguments, ContinuousWithin.const at realZero,
-      // holds its lambdas in their canonical form, the form written anywhere.
-      if (!stated && liftedInFormula(actual).length) {
-        try {
-          const normal = normalizeLambdas(kernel, actual, current.assumptions, [...current.locals.values()].map(item => item.proof), visibility);
-          if (normal) { proof = normal.forward(proof); actual = normal.goal; }
-        } catch { /* kept as proved */ }
-      }
-      current.locals.set(have[1]!, { proof, formula: actual });
+      haveTactic({ citesSuccessorLaw, command, current, have, haveAssignment, kernel, line, scope, variables, visibility });
       continue;
     }
     // `have h (x : G) (n : Nat) : P by tactic`: a local lemma with binders, as
@@ -1221,40 +984,7 @@ export function elaborateTacticTheorem(
     const binderName = step.head === "have" ? leadingIdentifier(step.rest) : undefined;
     const binderHave = binderName?.rest.startsWith("(") ? [command, binderName.name, binderName.rest] : null;
     if (binderHave) {
-      const localName = binderHave[1]!;
-      if (current.locals.has(localName)) throw new SurfaceError(line.number, `local proof ${localName} already exists`);
-      const parsed = parseBinderGroups(binderHave[2]!, line.number);
-      const statement = /^:\s*(.+)$/su.exec(parsed.rest.trim());
-      const byAt = statement ? findTopLevelWord(statement[1]!, "by") : -1;
-      if (!parsed.binders.length || !statement || byAt < 0) {
-        throw new SurfaceError(line.number, "a local lemma with binders is written have h (x : A) : P by tactic");
-      }
-      const binders = resolveBinderTypes(parsed.binders, kernel, scope, line.number, [], variables);
-      for (const binder of binders) {
-        if (variables.has(binder.name)) throw new SurfaceError(line.number, `${binder.name} is already in scope; name the binder of ${localName} afresh`);
-      }
-      const inner = new Set([...variables, ...binders.map(item => item.name)]);
-      let proposition = parseFormula(statement[1]!.slice(0, byAt).trim(), kernel, inner, line.number, scope);
-      const introductions: string[] = [];
-      const taken = new Set([...inner, ...current.locals.keys()]);
-      for (const binder of binders) {
-        introductions.push(binder.name);
-        for (const _guard of binderAssumptions([binder])) {
-          let guardName = `${binder.name}Guard`;
-          while (taken.has(guardName)) guardName += "'";
-          taken.add(guardName);
-          introductions.push(guardName);
-        }
-      }
-      for (const binder of [...binders].reverse()) {
-        for (const guard of [...binderAssumptions([binder])].reverse()) proposition = imp(guard, proposition);
-        proposition = forall(binder.name, proposition);
-      }
-      const script = `intros ${introductions.join(" ")}; ${statement[1]!.slice(byAt + 2).trim()}`;
-      const scriptLines = [{ number: line.number, text: script, indent: line.indent + 2 }].flatMap(splitTacticLine);
-      const nested = elaborateTacticTheorem(kernel, "", [], [], [], proposition, scriptLines, scope,
-        { assumptions: current.assumptions, locals: current.locals, variables: current.variables })!;
-      current.locals.set(localName, { proof: nested.proof, formula: proposition });
+      binderHaveTactic({ assumptions, binderHave, current, kernel, line, scope, variables });
       continue;
     }
     const localClause = step.head === "have" ? requiresClause(`requires ${step.rest}`) : undefined;
@@ -1276,40 +1006,7 @@ export function elaborateTacticTheorem(
       continue;
     }
     if (localHave) {
-      const localName = localHave[1]!;
-      if (current.locals.has(localName)) throw new SurfaceError(line.number, `local proof ${localName} already exists`);
-      const next = lines[lineIndex + 1];
-      if (!next || next.indent <= line.indent) {
-        throw new SurfaceError(line.number, `local proof ${localName} needs an indented tactic body`);
-      }
-      const proposition = parseFormula(propositionText, kernel, variables, line.number, scope);
-      const continuationLocals = new Map(current.locals);
-      let established: Proof | undefined;
-      const continuation: TacticGoal = {
-        variables: new Set(variables),
-        goal: current.goal,
-        assumptions: [...current.assumptions, proposition],
-        locals: continuationLocals,
-        close: proof => {
-          if (!established) throw new SurfaceError(line.number, `local proof ${localName} is incomplete`);
-          current.close(impElim(impIntro(proposition, proof), established));
-        },
-      };
-      const subgoal: TacticGoal = {
-        variables: new Set(variables),
-        goal: proposition,
-        assumptions: current.assumptions,
-        locals: new Map(current.locals),
-        close: proof => {
-          established = proof;
-          // A checked local lemma is a scoped cut. Its eigenvariables stay in
-          // its original scope.
-          continuationLocals.set(localName, { proof: assume(proposition), formula: proposition });
-        },
-      };
-      pending.shift();
-      pending.unshift(subgoal, continuation);
-      localProofFrames.push({ indent: line.indent, name: localName, continuation });
+      localHaveTactic({ assumptions, close, current, goal, kernel, line, lineIndex, lines, localHave, localProofFrames, name, pending, propositionText, scope, variables });
       continue;
     }
     const specialized = step.head === "specialize" ? splitAtFirstWord(step.rest, "with") : undefined;
@@ -1326,29 +1023,7 @@ export function elaborateTacticTheorem(
     }
     const applyMatch = step.head === "apply" && step.rest ? [command, step.rest] : null;
     if (applyMatch) {
-      let proof = parseProofExpression(kernel, applyMatch[1]!, current, variables, line.number, scope,
-        { expectedConclusion: current.goal, applicationGoal: true });
-      let formula = kernel.checkProof(proof, current.assumptions);
-      const premises: Formula[] = [];
-      while (formula.tag === "imp" && !formulaEquals(formula, current.goal)) {
-        premises.push(formula.left);
-        formula = formula.right;
-      }
-      // The residual conclusion may meet the goal through a definition, as
-      // `(x, y) ∈ w` meets `relates(w, x, y)`: the bridge is applied once
-      // the premises are supplied.
-      const residual = formula;
-      const bridge = formulaEquals(residual, current.goal) ? undefined
-        : (established: Proof): Proof | undefined =>
-          bridgeDefinition(kernel, scope, line.number, established, residual, current.goal, current.assumptions, current.locals);
-      if (bridge && !bridge(assume(residual))) {
-        throw new SurfaceError(line.number, `applied proof concludes ${formatFormula(formula)}, not ${formatFormula(current.goal)}`);
-      }
-      if (premises.length === 0) { close(line, proof); continue; }
-      replaceWith(line, premises.map(premise => ({ goal: premise })), arguments_ => {
-        arguments_.forEach(argument => { proof = impElim(proof, argument); });
-        return bridge ? bridge(proof) ?? proof : proof;
-      });
+      applyTactic({ applyMatch, close, current, goal, kernel, line, replaceWith, scope, variables });
       continue;
     }
     const shown = step.head === "show" ? splitAtToken(step.rest, ":=") : undefined;
@@ -1364,18 +1039,7 @@ export function elaborateTacticTheorem(
     }
     const exact = step.head === "exact" && step.rest && !step.rest.startsWith("⟨") ? [command, step.rest] : null;
     if (exact) {
-      let given: Proof;
-      try {
-        given = parseProofExpression(kernel, exact[1]!, current, variables, line.number, scope, { expectedConclusion: current.goal });
-      } catch (error) {
-        // `exact add.right_one` on succ(k) = succ(k): the goal the normal
-        // form made reflexive holds by rfl.
-        const goal = current.goal;
-        if (!(error instanceof SurfaceError) || goal.tag !== "eq" || !termEquals(goal.left, goal.right) ||
-            !citesSuccessorLaw(exact[1]!)) throw error;
-        given = refl(goal.left);
-      }
-      close(line, given);
+      exactTactic({ citesSuccessorLaw, close, current, exact, goal, kernel, line, scope, variables });
       continue;
     }
     // `intro` and `intros` on a defined predicate goal such as `A ⊆ B` work
@@ -1482,36 +1146,7 @@ export function elaborateTacticTheorem(
     const introduced = tacticStep(command);
     const intros = introduced.head === "intros" && introduced.rest ? [command, introduced.rest] : null;
     if (intros) {
-      const names = intros[1]!.split(/[\s,]+/u).filter(Boolean);
-      if (names.length === 0 || names.some(item => !SIMPLE_IDENTIFIER.test(item))) {
-        throw new SurfaceError(line.number, "intros expects names separated by spaces or commas");
-      }
-      for (const name of names) {
-        let goal = focused(line);
-        if (goal.goal.tag === "pred" && introduceThroughDefinition(goal, line)) goal = focused(line);
-        if (goal.goal.tag === "forall") {
-          if (variables.has(name) && freeFormulaVariables(goal.goal).has(name)) {
-            throw new SurfaceError(line.number,
-              `intros cannot name the new variable ${name}: ${name} is already a variable the goal mentions; choose another name, such as ${name}'`);
-          }
-          variables.add(name);
-          const body = substituteFormula(goal.goal.body, goal.goal.variable, v(name));
-          replaceWith(line, [{ goal: body }], ([proof]) => forallIntro(name, proof!));
-          continue;
-        }
-        if (goal.goal.tag !== "imp") {
-          throw new SurfaceError(line.number,
-            `intros reached ${formatFormula(goal.goal)} before it could introduce ${name}`);
-        }
-        if (goal.locals.has(name)) throw new SurfaceError(line.number, `local proof ${name} already exists`);
-        const locals = new Map(goal.locals);
-        locals.set(name, { formula: goal.goal.left, proof: assume(goal.goal.left) });
-        replaceWith(line, [{
-          goal: goal.goal.right,
-          assumptions: [...goal.assumptions, goal.goal.left],
-          locals,
-        }], ([body]) => impIntro(goal.goal.left, body!));
-      }
+      introsTactic({ assumptions, focused, goal, introduceThroughDefinition, intros, line, name, replaceWith, variables });
       continue;
     }
     const introAt = step.head === "intro" ? splitAtWord(step.rest, "at") : undefined;
@@ -1519,36 +1154,7 @@ export function elaborateTacticTheorem(
     const intro = step.head === "intro" && (!introName || isIdentifier(introName)) && (!introAt || isIdentifier(introAt.after))
       ? [command, introName || undefined, introAt?.after] : null;
     if (intro) {
-      if (intro[2]) {
-        const local = current.locals.get(intro[2]!);
-        if (!local) throw new SurfaceError(line.number, `unknown local proof ${intro[2]}`);
-        if (!intro[1]) throw new SurfaceError(line.number, `intro at ${intro[2]} needs an instantiating term`);
-        if (!variables.has(intro[1]!)) throw new SurfaceError(line.number, `${intro[1]} is not an in-scope term`);
-        if (local.formula.tag !== "forall") {
-          throw new SurfaceError(line.number, `intro at ${intro[2]} requires a universally quantified hypothesis`);
-        }
-        const term = v(intro[1]!);
-        current.locals.set(intro[2]!, {
-          proof: forallElim(local.proof, term),
-          formula: substituteFormula(local.formula.body, local.formula.variable, term),
-        });
-        continue;
-      }
-      if (current.goal.tag === "pred") introduceThroughDefinition(current, line);
-      if (current.goal.tag === "forall") {
-        const variable = intro[1] ?? current.goal.variable;
-        variables.add(variable);
-        const body = substituteFormula(current.goal.body, current.goal.variable, v(variable));
-        replaceWith(line, [{ goal: body }], ([proof]) => forallIntro(variable, proof!));
-        continue;
-      }
-      if (current.goal.tag !== "imp") throw new SurfaceError(line.number, "intro requires a universal or implication goal");
-      const localName = intro[1] ?? `assumption${current.assumptions.length + 1}`;
-      if (current.locals.has(localName)) throw new SurfaceError(line.number, `local proof ${localName} already exists`);
-      const locals = new Map(current.locals);
-      locals.set(localName, { formula: current.goal.left, proof: assume(current.goal.left) });
-      replaceWith(line, [{ goal: current.goal.right, assumptions: [...current.assumptions, current.goal.left], locals }],
-        ([body]) => impIntro(current.goal.left, body!));
+      introTactic({ assumptions, current, goal, intro, introduceThroughDefinition, line, replaceWith, variables });
       continue;
     }
     // A defined predicate goal whose body has the shape a tactic needs is
@@ -1630,75 +1236,7 @@ export function elaborateTacticTheorem(
     const alternativePatterns = disjunctionCases
       ? splitPatternItems(disjunctionCases[2]!, "|") : [];
     if (disjunctionCases && alternativePatterns.length >= 2) {
-      const source = disjunctionCases[1]!;
-      const patterns = alternativePatterns.map(item => {
-        try {
-          return parseDestructurePattern(item, line.number);
-        } catch {
-          throw new SurfaceError(line.number, "malformed disjunction case names");
-        }
-      });
-      const names = patterns.map(item => item.tag === "bind" ? item.name : "_");
-      let local = subjectProof(source);
-      // A defined predicate splits through its definition.
-      if (local.formula.tag === "pred") {
-        const unfolded = unfoldPredicateFact(kernel, scope, line.number, local, current.assumptions, ["or"]);
-        if (unfolded) local = unfolded;
-      }
-      const alternatives: Formula[] = [];
-      const collectAlternatives = (formula: Formula): void => {
-        if (formula.tag === "or") {
-          collectAlternatives(formula.left);
-          collectAlternatives(formula.right);
-        } else alternatives.push(formula);
-      };
-      if (names.length === 2 && local.formula.tag === "or") {
-        alternatives.push(local.formula.left, local.formula.right);
-      } else collectAlternatives(local.formula);
-      if (alternatives.length !== names.length) {
-        throw new SurfaceError(line.number,
-          `cases has ${names.length} names but ${source} has ${alternatives.length} alternatives`);
-      }
-      const combines: ((proofs: readonly Proof[]) => Proof)[] = [];
-      const counts: number[] = [];
-      const specifications = alternatives.flatMap((alternative, index) => {
-        const pattern = patterns[index]!;
-        const assumptions = [...current.assumptions, alternative];
-        if (pattern.tag === "bind") {
-          const locals = new Map(current.locals);
-          if (pattern.name !== "_") locals.set(pattern.name, { formula: alternative, proof: assume(alternative) });
-          combines.push(([proof]) => proof!);
-          counts.push(1);
-          return [{ goal: current.goal, assumptions, locals }];
-        }
-        const state = destructureState(line, { goal: current.goal, assumptions, locals: current.locals },
-          pattern, alternative, assume(alternative), undefined, true);
-        // A pattern with alternatives of its own opens further branches.
-        const expanded = expandSplits(line, state);
-        combines.push(expanded.combine);
-        counts.push(expanded.branches.length);
-        return expanded.branches.map(branch => ({ goal: branch.goal, assumptions: branch.assumptions, locals: branch.locals }));
-      });
-      replaceWith(line, specifications, branches => {
-        let offset = 0;
-        const proofs = combines.map((combine, index) => {
-          const slice = branches.slice(offset, offset + counts[index]!);
-          offset += counts[index]!;
-          return combine(slice);
-        });
-        if (names.length === 2) {
-          if (local.formula.tag !== "or") throw new Error("malformed disjunction");
-          return orElim(local.proof, proofs[0]!, proofs[1]!);
-        }
-        let cursor = 0;
-        const assemble = (formula: Formula, disjunction: Proof): Proof => {
-          if (formula.tag !== "or") return proofs[cursor++]!;
-          return orElim(disjunction,
-            assemble(formula.left, assume(formula.left)),
-            assemble(formula.right, assume(formula.right)));
-        };
-        return assemble(local.formula, local.proof);
-      });
+      disjunctionCasesTactic({ alternativePatterns, assumptions, current, destructureState, disjunctionCases, expandSplits, goal, kernel, line, replaceWith, scope, subjectProof });
       continue;
     }
     const recursiveCases = casesCommand?.[1] === "rcases" && casesSubject && casesPattern
@@ -1719,16 +1257,7 @@ export function elaborateTacticTheorem(
       ? /^(\S+)\s+(?:and|∧)\s+(\S+)$/u.exec(casesPattern) && [command, casesSubject, ...casesPattern.split(/\s+/u).filter((_, index) => index !== 1)]
       : undefined;
     if (casesConjunction) {
-      const source = casesConjunction[1]!;
-      const leftName = casesConjunction[2]!.trim();
-      const rightName = casesConjunction[3]!.trim();
-      if (![leftName, rightName].every(name => SIMPLE_IDENTIFIER.test(name))) throw new SurfaceError(line.number, "malformed conjunction case names");
-      const local = subjectProof(source);
-      if (local.formula.tag !== "and") throw new SurfaceError(line.number, `cases requires ${source} to prove a conjunction`);
-      const locals = new Map(current.locals);
-      locals.set(leftName, { formula: local.formula.left, proof: andElimLeft(local.proof) });
-      locals.set(rightName, { formula: local.formula.right, proof: andElimRight(local.proof) });
-      replaceWith(line, [{ goal: current.goal, locals }], ([proof]) => proof!);
+      casesConjunctionTactic({ casesConjunction, current, goal, line, name, replaceWith, subjectProof });
       continue;
     }
     const clear = step.head === "clear" && /^\S+$/u.test(step.rest) ? [command, step.rest] : null;
@@ -1762,20 +1291,7 @@ export function elaborateTacticTheorem(
     const setCommand = setDefinition && isIdentifier(setDefinition.before) && setNamed?.before && isIdentifier(setNamed.after)
       ? [command, setDefinition.before, setNamed.before, setNamed.after] : null;
     if (setCommand) {
-      const [, name, termText, equationName] = setCommand as unknown as [string, string, string, string];
-      if (variables.has(name) || current.locals.has(name) || kernel.functions.has(name)) {
-        throw new SurfaceError(line.number, `set cannot name ${name}: ${name} is already in scope`);
-      }
-      if (current.locals.has(equationName)) throw new SurfaceError(line.number, `local proof ${equationName} already exists`);
-      const term = parseTerm(termText, kernel, variables, line.number, scope);
-      const variable = v(name);
-      const equation = eq(variable, term);
-      const goal = replaceFormulaSubterm(current.goal, term, variable);
-      const locals = new Map(current.locals);
-      locals.set(equationName, { formula: equation, proof: assume(equation) });
-      replaceWith(line, [{ goal, assumptions: [...current.assumptions, equation], locals }],
-        ([body]) => impElim(forallElim(forallIntro(name, impIntro(equation, body!)), term), refl(term)));
-      pending[0]!.variables.add(name);
+      setTactic({ assumptions, current, kernel, line, pending, replaceWith, scope, setCommand, variables });
       continue;
     }
     const revert = step.head === "revert" && /^\S+$/u.test(step.rest) ? [command, step.rest] : null;
@@ -1828,86 +1344,15 @@ export function elaborateTacticTheorem(
     const caseClause = step.head === "by_cases" ? requiresClause(`requires ${step.rest}`) : undefined;
     const byCases = caseClause?.formula ? [command, caseClause.name, caseClause.formula] : null;
     if (byCases) {
-      const name = byCases[1] ?? "h";
-      if (current.locals.has(name)) throw new SurfaceError(line.number, `local proof ${name} already exists`);
-      const proposition = parseFormula(byCases[2]!, kernel, variables, line.number, scope);
-      const branch = (formula: Formula) => {
-        const locals = new Map(current.locals);
-        locals.set(name, { formula, proof: assume(formula) });
-        return { goal: current.goal, assumptions: [...current.assumptions, formula], locals };
-      };
-      replaceWith(line, [branch(proposition), branch(not(proposition))],
-        ([positive, negative]) => orElim(excludedMiddle(proposition), positive!, negative!));
+      byCasesTactic({ assumptions, byCases, current, goal, kernel, line, replaceWith, scope, variables });
       continue;
     }
     if (command === "positivity") {
-      // The conjuncts of memberships in set-builders join the facts, ε ∈ ℝ⁺
-      // giving 0 < ε, and a goal t ∈ ℝ⁺ is proved conjunct by conjunct:
-      // t ∈ ℝ by the typing rules, 0 < t by positivity.
-      const locals = new Map(current.locals);
-      openedMembershipFacts(kernel, scope, line.number, current.locals, current.assumptions).forEach((fact, index) => {
-        let name = `__memberFact${index}`;
-        while (locals.has(name)) name += "'";
-        locals.set(name, fact);
-      });
-      const opened: TacticGoal = { ...current, locals };
-      const facts = [...locals.values()].map(item => item.proof);
-      const conjunct = (goal: Formula): Proof | undefined => {
-        if (goal.tag === "and") {
-          const left = conjunct(goal.left), right = left && conjunct(goal.right);
-          return left && right ? andIntro(left, right) : undefined;
-        }
-        const positive = provePositivity(kernel, scope, line, { ...opened, goal }, visibility);
-        if (positive) return positive;
-        if (goal.tag !== "pred" || !goal.args.length) return undefined;
-        try { return proveRefinement(kernel, goal.args.at(-1)!, goal.pred, goal.args.slice(0, -1), current.assumptions, facts, visibility); }
-        catch { return undefined; }
-      };
-      let proof = provePositivity(kernel, scope, line, opened, visibility);
-      if (!proof && current.goal.tag === "pred" && current.goal.pred === "in") {
-        const opening = atomOpeningRule(kernel, scope, line.number, current.goal);
-        if (opening && !opening.guards) {
-          try {
-            const law = kernel.checkProof(opening.rule, current.assumptions);
-            const parts = law.tag === "iff" && formulaEquals(law.left, current.goal) ? conjunct(law.right) : undefined;
-            if (parts) proof = impElim(iffElimRight(opening.rule), parts);
-          } catch { /* not a law at this goal */ }
-        }
-      }
-      if (!proof) {
-        throw new SurfaceError(line.number, `positivity could not prove ${formatFormula(current.goal)}; it proves 0 < e, 0 ≤ e, and e ≠ 0 ` +
-          "for a real e built from sums, products, quotients, powers, absolute values, square roots, exp, and terms whose sign is a fact in context");
-      }
-      close(line, proof);
+      positivityTactic({ close, command, current, goal, kernel, line, name, scope, visibility });
       continue;
     }
     if (command === "contradiction") {
-      // A fact and its negation, or a fact ⊥, close the goal at once; the
-      // search below is for contradictions that take reasoning.
-      const facts: LocalProof[] = [
-        ...current.assumptions.map(formula => ({ formula, proof: assume(formula) })),
-        ...current.locals.values(),
-      ];
-      let absurdity: Proof | undefined = facts.find(item => item.formula.tag === "bottom")?.proof;
-      for (const negation of absurdity ? [] : facts) {
-        if (negation.formula.tag !== "imp" || negation.formula.right.tag !== "bottom") continue;
-        const negated = negation.formula.left;
-        const positive = facts.find(item => formulaEquals(item.formula, negated));
-        if (positive) { absurdity = impElim(negation.proof, positive.proof); break; }
-        if (negated.tag === "eq" && termEquals(negated.left, negated.right)) { absurdity = impElim(negation.proof, refl(negated.left)); break; }
-      }
-      if (!absurdity) {
-        try {
-          absurdity = settle(kernel, bottom, {
-            using: [], assumptions: current.assumptions, facts: [...current.locals.values()].map(item => item.proof), visibility,
-          });
-        } catch {
-          throw new SurfaceError(line.number,
-            "contradiction found no fact together with its negation, no fact ⊥, and no t ≠ t among the facts, and the search " +
-            "could not derive ⊥ from them; derive the contradicting fact with have first, or use exact h with k for ¬P and P");
-        }
-      }
-      close(line, falseElim(current.goal, absurdity));
+      contradictionTactic({ assumptions, close, command, current, kernel, line, visibility });
       continue;
     }
     if (command === "tauto") {
@@ -1982,59 +1427,12 @@ export function elaborateTacticTheorem(
     const congruence = congruenceRest === undefined ? null : !congruenceRest ? [command, undefined]
       : bracketed(congruenceRest, "[") !== undefined ? [command, bracketed(congruenceRest, "[")] : null;
     if (congruence) {
-      const guards = openedGuardFacts(kernel, current.assumptions, current.locals.values(), visibility);
-      if (congruence[1] === undefined) {
-        close(line, proveCongruence(kernel, current.goal, current.assumptions,
-          [...[...current.locals.values()].map(item => item.proof), ...guards.map(item => item.proof)]));
-        continue;
-      }
-      // `cc [h, k, thm at a with facts]`: the listed facts alone, with the
-      // opened guard facts, are the equalities the closure chains; a
-      // listed theorem is instantiated as a `rw` or `simp` entry is, and
-      // its statement joins them.
-      const entries = splitTopLevel(congruence[1], ",").map(item => item.trim()).filter(Boolean);
-      const listed = entries.map((entry): LocalProof => {
-        const local = resolveLocalProof(current.locals, entry, line.number, { kernel, scope, assumptions: current.assumptions });
-        if (local) return local;
-        let proof: Proof;
-        try { proof = parseProofExpression(kernel, entry, current, variables, line.number, scope, {}); }
-        catch (error) {
-          if (error instanceof SurfaceError && /^[\p{L}_][\p{L}\p{M}\p{N}_.']*$/u.test(entry)) {
-            throw new SurfaceError(line.number, `${command.split(/[\s[]/)[0]}: ${entry} is neither a local fact nor a theorem`);
-          }
-          throw error;
-        }
-        return { formula: kernel.checkProof(proof, current.assumptions), proof };
-      });
-      close(line, proveCongruence(kernel, current.goal, current.assumptions, [],
-        [...listed, ...guards].map(item => ({ formula: item.formula, proof: item.proof }))));
+      congruenceTactic({ assumptions, close, command, congruence, current, kernel, line, scope, variables, visibility });
       continue;
     }
     const witness = (step.head === "witness" || step.head === "use") && step.rest ? [command, step.rest] : null;
     if (witness) {
-      const target = goalThroughDefinition(["exists"]).goal;
-      if (target.tag !== "exists") throw new SurfaceError(line.number, "witness requires an existential goal");
-      const term = existentialWitness(kernel, scope, line.number, target, parseTerm(witness[1]!, kernel, variables, line.number, scope));
-      const instance = substituteFormula(target.body, target.variable, term);
-      // A carrier guard conjunct on the witness, such as the `Nat(k)` of
-      // `∃ k, Nat(k) ∧ …`, is routine: it is discharged from the context or
-      // by soft typing, and the proof continues with the mathematical part.
-      let remaining = instance;
-      let rebuild: (inner: Proof) => Proof = inner => inner;
-      while (remaining.tag === "and" && remaining.left.tag === "pred" && remaining.left.args.length > 0 &&
-          routineGuardPredicate(kernel, remaining.left.pred)) {
-        const guard = remaining.left;
-        const evidence = [...current.locals.values()].find(item => formulaEquals(item.formula, guard))?.proof
-          ?? (current.assumptions.some(item => formulaEquals(item, guard)) ? assume(guard) : undefined)
-          ?? proveRefinement(kernel, guard.args.at(-1)!, guard.pred, guard.args.slice(0, -1), current.assumptions,
-            [...current.locals.values()].map(item => item.proof), visibility);
-        if (!evidence) break;
-        const previous = rebuild;
-        rebuild = inner => previous(andIntro(evidence, inner));
-        remaining = remaining.right;
-      }
-      replaceWith(line, [{ goal: remaining }], ([evidence]) =>
-        existsIntro(target.variable, target.body, term, rebuild(evidence!)));
+      witnessTactic({ current, goal, goalThroughDefinition, kernel, line, replaceWith, scope, variables, visibility, witness });
       continue;
     }
     if (command === "assumption") {
@@ -2053,28 +1451,7 @@ export function elaborateTacticTheorem(
     const change = step.head !== "change" || !step.rest ? null
       : changedAt?.before && isIdentifier(changedAt.after) ? [command, changedAt.before, changedAt.after] : [command, step.rest, undefined];
     if (change) {
-      const stated = parseFormula(change[1]!, kernel, variables, line.number, scope);
-      const name = change[2];
-      if (name) {
-        const local = current.locals.get(name);
-        if (!local) throw new SurfaceError(line.number, `unknown local proof ${name}`);
-        const proof = formulaEquals(local.formula, stated) ? local.proof
-          : bridgeDefinition(kernel, scope, line.number, local.proof, local.formula, stated, current.assumptions, current.locals);
-        if (!proof) {
-          throw new SurfaceError(line.number, `change cannot restate ${name} : ${formatFormula(local.formula)} as ${formatFormula(stated)}; ` +
-            "the two must differ only through definitions and the fields of structures");
-        }
-        current.locals.set(name, { proof, formula: stated });
-        continue;
-      }
-      const hypothesis = [...current.assumptions, stated];
-      const lifted = formulaEquals(stated, current.goal) ? assume(stated)
-        : bridgeDefinition(kernel, scope, line.number, assume(stated), stated, current.goal, hypothesis, current.locals);
-      if (!lifted) {
-        throw new SurfaceError(line.number, `change cannot replace the goal ${formatFormula(current.goal)} by ${formatFormula(stated)}; ` +
-          "the two must differ only through definitions and the fields of structures");
-      }
-      replaceWith(line, [{ goal: stated }], ([proof]) => impElim(impIntro(stated, lifted), proof!));
+      changeTactic({ change, current, goal, kernel, line, replaceWith, scope, variables });
       continue;
     }
     const symmTarget = step.head === "symm" ? splitAtFirstWord(step.rest, "at") : undefined;
@@ -2099,68 +1476,7 @@ export function elaborateTacticTheorem(
       continue;
     }
     if (command === "compute") {
-      if (current.goal.tag !== "eq") {
-        // A closed order goal over ℕ: both sides are evaluated and the
-        // relation is certified through the order's definitions.
-        const order = closedNaturalOrder(kernel, current.goal, line.number, scope);
-        if (!order) {
-          throw new SurfaceError(line.number,
-            "compute requires an equality goal, or a closed natural-number order goal a < b, a ≤ b, or a ≠ b");
-        }
-        const nested = (goal: Formula, script: readonly string[]) => elaborateTacticTheorem(kernel, name, [], [], [], goal,
-          script.map(text => ({ number: line.number, text, indent: line.indent + 2 })), scope,
-          { assumptions: current.assumptions, locals: current.locals, variables })!.proof;
-        if (order.relation !== "notEqual") {
-          close(line, nested(current.goal, [`witness ${order.gap}`, "compute"]));
-          continue;
-        }
-        // a ≠ b: the smaller side is below the larger, so a = b would put a
-        // natural number below itself.
-        const irreflexive = resolveOptional("Less.irreflexive", scope, candidate => kernel.theorems.has(candidate)) ??
-          [...kernel.theorems.keys()].find(candidate => candidate.endsWith(".Less.irreflexive"));
-        if (!irreflexive) {
-          throw new SurfaceError(line.number,
-            "compute needs Less.irreflexive in scope for a ≠ b; import Grace.Cumulus.Nat.Order");
-        }
-        const [small, large] = order.leftSmaller ? [order.left, order.right] : [order.right, order.left];
-        const below = nested(pred(order.less, small, large), [`witness ${order.gap}`, "compute"]);
-        const equal = eq(order.left, order.right);
-        let variable = "__compute";
-        while (freeTermVariables(large).has(variable)) variable += "_";
-        // From small = large, the strict comparison becomes large < large.
-        const motive = pred(order.less, v(variable), large);
-        const reflexive = eqElim(order.leftSmaller ? assume(equal) : symm(assume(equal)), variable, motive, below);
-        let absurd: Proof = at(theorem(irreflexive), large);
-        for (;;) {
-          const statement = kernel.checkProof(absurd, [...current.assumptions, equal]);
-          if (statement.tag !== "imp") break;
-          if (formulaEquals(statement.left, pred(order.less, large, large))) { absurd = impElim(absurd, reflexive); break; }
-          const guard = statement.left.tag === "pred" && statement.left.args.length > 0
-            ? proveRefinement(kernel, statement.left.args.at(-1)!, statement.left.pred, statement.left.args.slice(0, -1),
-              current.assumptions, [...current.locals.values()].map(item => item.proof), visibility)
-            : undefined;
-          if (!guard) throw new SurfaceError(line.number, `compute could not establish ${formatFormula(statement.left)}`);
-          absurd = impElim(absurd, guard);
-        }
-        close(line, impIntro(equal, absurd));
-        continue;
-      }
-      const left = current.goal.left, right = current.goal.right;
-      if (left.tag === "app" && right.tag === "app" &&
-          left.fn === "Grace.Cumulus.Rat.Operations.rationalClass" && right.fn === left.fn) {
-        kernel.checkRationalClassEquality(left, right);
-        close(line, rationalClassCompute(left, right));
-      } else {
-        const certificate = cachedComputation(kernel, left, right);
-        try { close(line, certificate.proof); }
-        catch (error) {
-          // A certificate from an earlier check of this process whose
-          // definitions have changed since: rebuild it.
-          if (!certificate.reused) throw error;
-          computationCertificates.delete(certificate.key);
-          close(line, kernel.proveComputation(left, right));
-        }
-      }
+      computeTactic({ assumptions, close, command, current, goal, kernel, line, name, scope, variables, visibility });
       continue;
     }
     const linearCombination = step.head === "linear_combination" && step.rest ? [command, step.rest] : null;
