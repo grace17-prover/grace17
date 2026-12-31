@@ -1,0 +1,296 @@
+// Part of the Grace17 proof assistant for mathematics based on set theory.
+// Copyright (c) 2026 Grant Passmore.
+// Released under the Apache License 2.0. See LICENSE in the repository root.
+// Authors: Grant Passmore
+
+import { refineTactic } from "../tactics/refine.ts";
+import { ringNormalFormTactic, ringTactic, ringWithTactic } from "../tactics/ring.ts";
+import { arithmeticTactic } from "../tactics/arithmetic.ts";
+import { closingBracket, requiresClause } from "../declaration-syntax.ts";
+import { afterHead, bracketed, isIdentifier, leadingIdentifier, simpRules, splitAtFirstWord, splitAtToken, splitAtWord, tacticStep } from "../tactic-syntax.ts";
+import { NameResolutionIndex, AmbiguousNameError } from "../../name-resolution.ts";
+import { resolveImportName } from "../../module-names.ts";
+import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../../ast.ts";
+import { sha256Hex } from "../../hash.ts";
+import { bodyAt, domainOf, lambdaContent, lambdaExtensionality, lambdasAvailable, lambdaValueAt, liftedInFormula, liftLambda, proveBoundedTyping, proveLambdaTyping, proveSumMembership, proveSumTyping } from "../../lambda.ts";
+import { bind, ctor, isLiftedSymbol, Kernel, KernelError, type ConstructorSpec, type DatatypeRecord, type DefinitionRecord, type EvaluationStats, type KernelAdmissionEvent, type Pattern, type RecursiveEquation } from "../../kernel.ts";
+import { compute,
+  andElimLeft, andElimRight, andIntro, assume, at, axiom, calc, congr, definition, dne, eqElim, existsElim, existsIntro,
+  falseElim, forallElim, forallIntro, iffIntro, iffElimLeft, iffElimRight, impElim, impIntro, induction, orElim,
+  orIntroLeft, orIntroRight, rationalClassCompute, refl, symm, trans, wellFoundedInduction,
+  theorem, type Proof,
+} from "../../proof.ts";
+import { CARRIER_ARGUMENT_FUNCTIONS, conditionDisplay, formatFormula, formatTerm, registerConditionDisplay, fromSuperscript, registerStructureMember, ringNumeralValue, structureMember, structureProjection as structureFieldSymbol, type CarrierNotation, type FunctionNotation, type OperationNotation, type PredicateNotation, type PrettyOptions, type RingNotation, type RingPiece, type ScopedArgument } from "../../pretty.ts";
+import { evaluateNative, nativeValueToTerm } from "../../runtime.ts";
+import { InstanceResolutionError, InstanceResolutionLimitError, instancePredicates, prepareInstanceProver, prepareRefinementProver, proveRefinement, type InstanceProver, type InstanceSynthesisResult, type RefinementProver, forkTypeIndex, moveTypeIndex,
+  functionValueSorts, isBindingPredicate, isTransparentPredicate, openGuardFact, proveClosedDisequality, proveLiteralDisequality, proveLiteralDistinctnessGoal, refuteLiteralEquation, registerGuardPredicate,
+  type GuardFact, type ScopeVisibility,
+} from "../../type-system.ts";
+import { asUserRewrite, betaReduceTerm, closedNumeralEquation, matchFormula, normalizeLambdas, replaceFormulaTerm, withCarrierMembership, withSuccessorAlignment } from "../../tactics.ts";
+import { createSimpSession, prepareRewrites, rewriteFact, simplifyFactThroughLambdas, rewriteGoal, RewriteMismatch, settle, simplifyEqualityFact, simplifyEqualityGoal, simplifyFormulaFact, simplifyFormulaGoal, boundedComputation, unfoldedSize, withinComputeBudget, DEFAULT_COMPUTE_BUDGET, type BackchainOptions, type GoalRewrite, type PreparedRewrites, type SettleStats } from "../../tactics.ts";
+import { excludedMiddle, proveCongruence, proveTautology } from "../../decision-procedures.ts";
+import { proveFirstOrder } from "../../first-order.ts";
+import { integerEqualitySplits, proveRealLinearArithmetic, unplacedRealAtoms, type RealLinearArithmeticContext } from "../../real-linarith.ts";
+import { proveRationalLinearArithmetic } from "../../rational-linarith.ts";
+import { decideFiniteSet, FiniteDecideError, type FiniteNames } from "../../finite-decide.ts";
+import type { ProofNarrativeEntry, TacticScopeEntry, TacticStateSnapshot, TacticSuggestion, TacticTrace, TacticTraceStep } from "../../tactic-trace.ts";
+import { RewriteInstancesError, SurfaceError } from "../errors.ts";
+import type { SurfaceScope } from "../types.ts";
+import { arithmeticCancellation, surfaceEnvironments, surfaceState } from "../state.ts";
+import { SIMPLE_IDENTIFIER, surfaceSymbol } from "../syntax.ts";
+import type { Binder, SourceLine } from "../syntax.ts";
+import { proofWitnesses } from "../measured.ts";
+import { expandUserTactic, formulaMentionsFunction, goalOperationGraphs } from "../structures.ts";
+import { registeredArithmeticFacts, registrationTables } from "../registrations.ts";
+import { lambdaPointwiseGoal } from "../definitions.ts";
+import { admitSorry, finiteInductionCases, finiteInductionShape, parseDestructurePattern, shortName, splitPatternItems, splitTacticLine } from "../theorems.ts";
+import type { DestructurePattern, DestructureSplit, DestructuredState, LocalProof, TacticGoal, TacticScriptResult, TacticScriptSeed } from "../theorems.ts";
+import { absorbBottom, atomOpeningRule, bridgeDefinition, decideTruthValues, definitionEquations, fieldReadingRules, formulaHasBinder, goalDisplayOptions, isTruth, openedGuardFacts, parseSimpSettings, polynomialArgumentIndices, proveCarrierMembership, readFieldsInFact, readFieldsInGoal, readFieldsInRule, resolveLocalProof, routineGuardPredicate, setBuilderUnfoldHint, truth, truthProof, unfoldFormula, unfoldGoal, unfoldNamedPredicates, unfoldPredicateFact, unfoldPredicateGoal, unfoldThroughout, withNegationEquivalences } from "../tactic-support.ts";
+import { applySuggestions, closedLiteralEquation, describeSuggestion, exactSuggestions, foldGoalLiterals, foldLiteralArithmetic, naturalTransport, parseProofExpression, quotientAtomNote, resolveProof, rewriteSuggestions } from "../proof-expressions.ts";
+import { arithDisequalitySplit, arithmeticTypingFacts, openedMembershipFacts, orderTypingFacts, predicatesInPlay, replaceFormulaSubterm, replaceSubterm, setBuilderNames, tautologyOpening } from "../cases.ts";
+import { closeByClearingDenominators, closeByRingCombination, defaultRingOptions, linearCombinationPieces, normalizeCommutativeRing, numeralInverseCombination, numeralNonzeroProver, prepareCommutativeRing, preparedRingRules, proveNumeralMembership, proveRingConstantMembership } from "../ring.ts";
+import type { RingOptions, SemiringMonomial, SemiringNormalForm } from "../ring.ts";
+import { cachedComputation, closedNaturalOrder, computationCertificates, naturalLinearArithmeticPresentation, normalizeNaturalSemiring, realComparisonSides, unplacedAtomsClause } from "../natural-arithmetic.ts";
+import { defaultGroundRules, defaultSettleRules, defaultSimpRules, notationTypeLabel, qualifyDeclaration, resolveExisting, resolveOptional, resolveRules, scopeVisibility, visibleDeclaration, visibleInfixNotationGroups, visibleInstanceNames } from "../resolution.ts";
+import { binderAssumptions, existentialWitness, freshSurfaceVariable, parseBinderGroups, predicateSoftGuardCount, resolveBinderTypes } from "../binders.ts";
+import { applicationRule, findTopLevel, findTopLevelWord, formulaLike, lastTopLevelWord, outerParenthesized, parseFormula } from "../formula-parser.ts";
+import { constructorClash, ringNumeral, selfMatchingEquation, typedNumeral } from "../sorts.ts";
+import { provePositivity, splitConditional } from "../positivity.ts";
+import { NATURAL_ADDITION, parseTerm, splitTopLevel, successorTrivial } from "../term-parser.ts";
+import { elaborateTacticTheorem } from "../tactic-engine.ts";
+import type { TacticStepSyntax } from "../tactic-syntax.ts";
+
+/** What finiteInductionTactic reads of the tactic engine's state for the step it runs. */
+export interface FiniteInductionTacticContext {
+  readonly current: TacticGoal;
+  readonly finiteInduction: readonly (string | undefined)[] | null;
+  readonly goal: Formula;
+  readonly kernel: Kernel;
+  readonly line: SourceLine;
+  readonly name: string;
+  readonly pending: TacticGoal[];
+  readonly replaceWith: (line: SourceLine, specifications: readonly { goal: Formula; assumptions?: readonly Formula[]; locals?: Map<string, LocalProof> }[], combine: (proofs: readonly Proof[]) => Proof) => void;
+  readonly scope: SurfaceScope;
+  readonly variables: Set<string>;
+}
+
+/** induction S with G a: induction over a finite set, by its empty and insert cases. */
+export function finiteInductionTactic(context: FiniteInductionTacticContext): void {
+  const { current, finiteInduction, goal, kernel, line, name, pending, replaceWith, scope, variables } = context;
+  const [, hypothesisName, memberName, pointName] = finiteInduction as unknown as [string, string, string, string];
+  const shape = finiteInductionShape(kernel, line.number, scope);
+  const isFinite = (formula: Formula): formula is Formula & { tag: "pred" } =>
+    formula.tag === "pred" && formula.pred === shape.finite && formula.args.length === 1 && formula.args[0]!.tag === "var";
+  const named = current.locals.get(hypothesisName);
+  const fact = named ?? (variables.has(hypothesisName)
+    ? current.assumptions.flatMap(formula => isFinite(formula) && (formula.args[0] as { name: string }).name === hypothesisName
+      ? [{ formula, proof: assume(formula) }] : []).at(0)
+    : undefined);
+  if (!fact) throw new SurfaceError(line.number, `unknown hypothesis ${hypothesisName}; induction over a finite set expects a hypothesis Finite(F)`);
+  if (!isFinite(fact.formula)) {
+    throw new SurfaceError(line.number,
+      `induction over a finite set expects a hypothesis Finite(F) for a variable F; ${hypothesisName} proves ${formatFormula(fact.formula)}`);
+  }
+  const target = fact.formula.args[0] as Term & { tag: "var" };
+  const forbidden = new Set<string>(variables);
+  freeFormulaVariables(current.goal).forEach(item => forbidden.add(item));
+  current.assumptions.forEach(item => freeFormulaVariables(item).forEach(variable => forbidden.add(variable)));
+  if (memberName === pointName) throw new SurfaceError(line.number, "induction over a finite set needs two distinct fresh names after with");
+  for (const chosen of [memberName, pointName]) {
+    if (forbidden.has(chosen)) throw new SurfaceError(line.number, `induction name ${chosen} is already in scope; choose a fresh name`);
+  }
+  const isBound = (formula: Formula): formula is Formula & { tag: "pred" } =>
+    formula.tag === "pred" && formula.pred === shape.subset && formula.args.length === 2 && termEquals(formula.args[0]!, target);
+  const bound = [...current.locals.values()].find(item => isBound(item.formula))
+    ?? current.assumptions.flatMap(formula => isBound(formula) ? [{ formula, proof: assume(formula) }] : []).at(0);
+  const library = (full: string, short: string): Proof =>
+    kernel.theorems.has(full) ? theorem(full) : resolveProof(kernel, short, line.number, scope);
+  const ambient: Term = bound ? (bound.formula as Formula & { tag: "pred" }).args[1]! : target;
+  const boundProof: Proof = bound ? bound.proof
+    : at(library("Grace.Cumulus.Set.Basic.Set.Subset.reflexive", "Subset.reflexive"), target);
+  const powersetLaw = library("Grace.Cumulus.Set.Core.powerset.membership_iff", "powerset.membership_iff");
+  const powersetStatement = kernel.checkProof(powersetLaw, []);
+  const powersetName = powersetStatement.tag === "forall" && powersetStatement.body.tag === "forall" &&
+    powersetStatement.body.body.tag === "iff" && powersetStatement.body.body.left.tag === "pred" &&
+    powersetStatement.body.body.left.args[1]?.tag === "app" ? powersetStatement.body.body.left.args[1].fn : "powerset";
+  const emptySubset = library("Grace.Cumulus.Set.Core.empty.subset", "empty.subset");
+  const unionSubset = library("Grace.Cumulus.Set.Core.union2.subset", "union2.subset");
+  // The membership law of the singleton symbol Finite.induction uses:
+  // `∀ x, ∀ a, x ∈ {a} ↔ x = a`.
+  const singletonLawName = [
+    "Grace.Cumulus.Set.Basic.Set.singleton.membership", "Grace.Cumulus.Set.Finite.FiniteSet.singleton.membership",
+    "bootstrap.singleton.membership", ...kernel.theorems.keys(),
+  ].find(candidate => {
+    const statement = kernel.theorems.get(candidate);
+    return statement?.tag === "forall" && statement.body.tag === "forall" && statement.body.body.tag === "iff" &&
+      statement.body.body.left.tag === "pred" && statement.body.body.left.pred === "in" &&
+      statement.body.body.left.args[1]?.tag === "app" && statement.body.body.left.args[1].fn === shape.singleton &&
+      statement.body.body.left.args[1].args.length === 1 && statement.body.body.right.tag === "eq" &&
+      formulaEquals(statement.body.body.right, eq(statement.body.body.left.args[0]!, statement.body.body.left.args[1].args[0]!));
+  });
+  if (!singletonLawName) throw new SurfaceError(line.number, `no membership law for ${shape.singleton} is in scope`);
+  const singletonLaw = theorem(singletonLawName);
+  const member = v(memberName);
+  const point = v(pointName);
+  const motive = substituteFormula(current.goal, target.name, member);
+  const motiveAt = (term: Term): Formula => substituteFormula(motive, memberName, term);
+  const adjoined = app(shape.union2, member, app(shape.singleton, point));
+  const memberSubset = pred(shape.subset, member, ambient);
+  const memberFinite = pred(shape.finite, member);
+  const pointMember = pred("in", point, ambient);
+  const pointFresh = imp(pred("in", point, member), bottom);
+  const stepGoal = forall(memberName, imp(memberSubset, imp(memberFinite,
+    forall(pointName, imp(pointMember, imp(pointFresh, imp(motive, motiveAt(adjoined))))))));
+  const free = new Set([...freeFormulaVariables(motive), ...freeTermVariables(ambient)]);
+  const parameters = [...forbidden].filter(item => free.has(item) && item !== memberName);
+  const helperBase = `${name || qualifyDeclaration("finiteInduction", scope)}.family`;
+  let helper = helperBase;
+  for (let count = 2; kernel.functions.has(helper) || kernel.theorems.has(helper) || kernel.definitions.has(helper); count += 1) {
+    helper = `${helperBase}${count}`;
+  }
+  kernel.defineSubset(helper, parameters, memberName, app(powersetName, ambient), motive);
+  const family = app(helper, ...parameters.map(v));
+  const membership = (term: Term): Proof => at(definition(helper, "membership"), ...parameters.map(v), term);
+  const inPowerset = (term: Term, subsetProof: Proof): Proof =>
+    impElim(iffElimRight(at(powersetLaw, term, ambient)), subsetProof);
+  replaceWith(line, [{ goal: motiveAt(shape.empty) }, { goal: stepGoal }], ([baseProof, stepProof]) => {
+    const baseFamily = impElim(iffElimRight(membership(shape.empty)),
+      andIntro(inPowerset(shape.empty, at(emptySubset, ambient)), baseProof!));
+    // The step of Finite.induction is built over names distinct from the
+    // ones the branch generalized, so the branch proof is instantiated
+    // under assumptions it does not mention.
+    const taken = new Set([...forbidden, memberName, pointName]);
+    const stepMemberName = freshSurfaceVariable(`${memberName}Step`, taken);
+    taken.add(stepMemberName);
+    const stepPointName = freshSurfaceVariable(`${pointName}Step`, taken);
+    taken.add(stepPointName);
+    const stepMember = v(stepMemberName);
+    const stepPoint = v(stepPointName);
+    const stepAdjoined = app(shape.union2, stepMember, app(shape.singleton, stepPoint));
+    const stepSubset = pred(shape.subset, stepMember, ambient);
+    const stepFinite = pred(shape.finite, stepMember);
+    const stepPointMember = pred("in", stepPoint, ambient);
+    const stepPointFresh = imp(pred("in", stepPoint, stepMember), bottom);
+    const stepFamilyMember = pred("in", stepMember, family);
+    const motiveProof = andElimRight(impElim(iffElimLeft(membership(stepMember)), assume(stepFamilyMember)));
+    let advanced: Proof = forallElim(stepProof!, stepMember);
+    advanced = impElim(advanced, assume(stepSubset));
+    advanced = impElim(advanced, assume(stepFinite));
+    advanced = forallElim(advanced, stepPoint);
+    advanced = impElim(advanced, assume(stepPointMember));
+    advanced = impElim(advanced, assume(stepPointFresh));
+    advanced = impElim(advanced, motiveProof);
+    // {a} ⊆ E from a ∈ E, through the unfolded subset relation.
+    const singletonGoal = pred(shape.subset, app(shape.singleton, stepPoint), ambient);
+    const unfolded = unfoldPredicateGoal(kernel, scope, line.number, singletonGoal, [], new Map(), ["forall", "imp"]);
+    if (!unfolded || unfolded.formula.tag !== "forall" || unfolded.formula.body.tag !== "imp") {
+      throw new SurfaceError(line.number, `cannot unfold ${formatFormula(singletonGoal)} to a membership condition`);
+    }
+    const element = unfolded.formula.variable;
+    const elementMember = unfolded.formula.body.left;
+    const alias = freshSurfaceVariable("pointAlias", new Set([...taken, element]));
+    const elementEquation = impElim(iffElimLeft(at(singletonLaw, v(element), stepPoint)), assume(elementMember));
+    const elementIn = eqElim(elementEquation, alias, pred("in", v(alias), ambient), assume(stepPointMember), true);
+    const pointSubset = unfolded.fold(forallIntro(element, impIntro(elementMember, elementIn)));
+    const adjoinedSubset = impElim(impElim(at(unionSubset, stepMember, app(shape.singleton, stepPoint), ambient),
+      assume(stepSubset)), pointSubset);
+    const adjoinedFamily = impElim(iffElimRight(membership(stepAdjoined)),
+      andIntro(inPowerset(stepAdjoined, adjoinedSubset), advanced));
+    const stepFamily = forallIntro(stepMemberName, impIntro(stepSubset, impIntro(stepFinite,
+      forallIntro(stepPointName, impIntro(stepPointMember, impIntro(stepPointFresh, impIntro(stepFamilyMember, adjoinedFamily)))))));
+    const all = impElim(impElim(at(theorem(shape.induction), ambient, family), baseFamily), stepFamily);
+    const targetFamily = impElim(impElim(forallElim(all, target), boundProof), fact.proof);
+    return andElimRight(impElim(iffElimLeft(membership(target)), targetFamily));
+  });
+  finiteInductionCases.set(pending[0]!, { label: "empty", member: memberName, point: pointName });
+  finiteInductionCases.set(pending[1]!, { label: "insert", member: memberName, point: pointName });
+}
+
+/** What membershipInductionTactic reads of the tactic engine's state for the step it runs. */
+export interface MembershipInductionTacticContext {
+  readonly current: TacticGoal;
+  readonly goal: Formula;
+  readonly kernel: Kernel;
+  readonly line: SourceLine;
+  readonly membershipInduction: readonly (string | undefined)[] | null;
+  readonly replaceWith: (line: SourceLine, specifications: readonly { goal: Formula; assumptions?: readonly Formula[]; locals?: Map<string, LocalProof> }[], combine: (proofs: readonly Proof[]) => Proof) => void;
+  readonly scope: SurfaceScope;
+  readonly variables: Set<string>;
+}
+
+/** induction x using membership: ∈-induction. */
+export function membershipInductionTactic(context: MembershipInductionTacticContext): void {
+  const { current, goal, kernel, line, membershipInduction, replaceWith, scope, variables } = context;
+  const targetName = membershipInduction[1]!;
+  if (!variables.has(targetName)) throw new SurfaceError(line.number, `unknown induction variable ${targetName}`);
+  if (current.assumptions.some(item => freeFormulaVariables(item).has(targetName))) {
+    throw new SurfaceError(line.number,
+      `membership induction cannot keep an assumption depending on ${targetName}; revert it first`);
+  }
+  const forbidden = new Set<string>(variables);
+  freeFormulaVariables(current.goal).forEach(item => forbidden.add(item));
+  current.assumptions.forEach(item => freeFormulaVariables(item).forEach(variable => forbidden.add(variable)));
+  const currentName = freshSurfaceVariable(`${targetName}MemberSet`, forbidden); forbidden.add(currentName);
+  const predecessorName = freshSurfaceVariable(`${targetName}Member`, forbidden);
+  const target = v(targetName);
+  const currentTerm = v(currentName);
+  const predecessor = v(predecessorName);
+  const motive = substituteFormula(current.goal, targetName, currentTerm);
+  const predecessorMotive = substituteFormula(motive, currentName, predecessor);
+  const memberPremise = pred("in", predecessor, currentTerm);
+  const plainHypothesis = forall(predecessorName, imp(memberPremise, predecessorMotive));
+  const stepGoal = forall(currentName, imp(plainHypothesis, motive));
+
+  // The expansion names the Foundation library's declarations in full:
+  // a module whose closure also declares a `closure`, as the topology
+  // library does, must not make the short names ambiguous.
+  const foundation = "Grace.Cumulus.Set.Foundation";
+  const foundationFunction = (short: string, kind: string): string =>
+    kernel.functions.get(`${foundation}.${short}`) === 1
+      ? `${foundation}.${short}`
+      : resolveExisting(short, scope, candidate => kernel.functions.get(candidate) === 1, line.number, kind);
+  const foundationProof = (short: string): Proof => kernel.theorems.has(`${foundation}.${short}`)
+    ? theorem(`${foundation}.${short}`)
+    : resolveProof(kernel, short, line.number, scope);
+  const closureName = foundationFunction("closure", "transitive-closure function");
+  const membershipName = foundationFunction("membershipOn", "restricted-membership relation");
+  const contains = foundationProof("closure.contains");
+  const transitive = foundationProof("closure.transitive");
+  const relates = foundationProof("membershipOn.relates");
+  const wellFounded = foundationProof("membershipOn.wellFounded");
+  const domain = app(closureName, target);
+  const relation = app(membershipName, domain);
+  const inDomainCurrent = pred("in", currentTerm, domain);
+  const inDomainPredecessor = pred("in", predecessor, domain);
+  const relationPremise = pred("relates", relation, predecessor, currentTerm);
+  const restrictedHypothesis = forall(predecessorName, imp(
+    and(inDomainPredecessor, relationPremise), predecessorMotive,
+  ));
+
+  replaceWith(line, [{ goal: stepGoal }], ([userStep]) => {
+    const currentInDomain = assume(inDomainCurrent);
+    const predecessorInCurrent = assume(memberPremise);
+    let predecessorInDomain: Proof = at(transitive, target, currentTerm);
+    predecessorInDomain = impElim(predecessorInDomain, currentInDomain);
+    predecessorInDomain = forallElim(predecessorInDomain, predecessor);
+    predecessorInDomain = impElim(predecessorInDomain, predecessorInCurrent);
+
+    let restrictedRelation: Proof = at(relates, predecessor, currentTerm, domain);
+    restrictedRelation = impElim(restrictedRelation, predecessorInDomain);
+    restrictedRelation = impElim(restrictedRelation, currentInDomain);
+    restrictedRelation = impElim(iffElimRight(restrictedRelation), predecessorInCurrent);
+
+    let predecessorResult: Proof = forallElim(assume(restrictedHypothesis), predecessor);
+    predecessorResult = impElim(predecessorResult, andIntro(predecessorInDomain, restrictedRelation));
+    const plainProof = forallIntro(predecessorName, impIntro(memberPremise, predecessorResult));
+    const branch = impElim(forallElim(userStep!, currentTerm), plainProof);
+    const restrictedStep = forallIntro(currentName, impIntro(inDomainCurrent,
+      impIntro(restrictedHypothesis, branch)));
+    const certificate = at(wellFounded, domain);
+    const induction = wellFoundedInduction(
+      relation, domain, currentName, predecessorName, motive, certificate, restrictedStep,
+    );
+    const atTarget = forallElim(induction, target);
+    return impElim(atTarget, at(contains, target));
+  });
+}
