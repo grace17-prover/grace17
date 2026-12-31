@@ -1743,6 +1743,12 @@ export function elaborateTacticTheorem(
       let direct: unknown;
       try { close(line, attempt(["__arith_direct"])); continue; }
       catch (error) { if (!(error instanceof SurfaceError)) throw error; direct = error; }
+      // A disjunction, n = 0 ∨ n = 1 from ¬(1 < n), is a case split arith
+      // hands to omega.
+      if (command === "arith" && current.goal.tag === "or") {
+        try { close(line, attempt(["omega"])); continue; }
+        catch (error) { if (!(error instanceof SurfaceError)) throw error; }
+      }
       // The denied goal stays in the context, so its atoms select the
       // disequalities the refutation may split on.
       try { close(line, attempt(["by_contra __arithDenied", "arith"])); continue; }

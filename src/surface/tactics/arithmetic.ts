@@ -88,7 +88,73 @@ export interface ArithmeticTacticContext {
  * products of hypotheses, and the bounds of |t|, min, and max that the
  * certificates need.
  */
+/**
+ * The arithmetic tactics, and for linarith a real disequality a ≠ b among
+ * the facts when the facts alone decide nothing: the trichotomy
+ * a < b ∨ a = b ∨ b < a, the middle case closed by the disequality and the
+ * others by linarith beneath it, at most two splits deep.
+ */
 export function arithmeticTactic(context: ArithmeticTacticContext): void {
+  try { arithmeticTacticCore(context); }
+  catch (error) {
+    if (!(error instanceof SurfaceError) || context.command !== "linarith" || realSplitDepth >= 2) throw error;
+    const split = realDisequalitySplit(context);
+    if (!split) throw error;
+    context.close(context.line, split);
+  }
+}
+
+let realSplitDepth = 0;
+
+function realDisequalitySplit(context: ArithmeticTacticContext): Proof | undefined {
+  const { current, kernel, line, scope, visibility } = context;
+  const trichotomy = resolveOptional("realLess.trichotomy", scope, candidate => kernel.theorems.has(candidate));
+  if (!trichotomy) return undefined;
+  const refinements = prepareRefinementProver(kernel, current.assumptions, [
+    ...arithmeticTypingFacts(current.locals),
+    ...orderTypingFacts(kernel, current.locals, current.assumptions, visibility, scope),
+  ], visibility);
+  for (const [name, local] of current.locals) {
+    const formula = local.formula;
+    if (formula.tag !== "imp" || formula.right.tag !== "bottom" || formula.left.tag !== "eq") continue;
+    let instance: Proof = at(theorem(trichotomy), formula.left.left, formula.left.right);
+    let typed = true;
+    for (let premise = 0; premise < 2; premise += 1) {
+      const stated = kernel.checkProof(instance, current.assumptions);
+      if (stated.tag !== "imp" || stated.left.tag !== "pred" || stated.left.args.length !== 1) break;
+      const evidence = refinements.prove(stated.left.args[0]!, stated.left.pred);
+      if (!evidence) { typed = false; break; }
+      instance = impElim(instance, evidence);
+    }
+    if (!typed) continue;
+    const cases = kernel.checkProof(instance, current.assumptions);
+    if (cases.tag !== "or") continue;
+    const tag = `${realSplitDepth}_${name}`;
+    const locals = new Map(current.locals);
+    locals.set(`__realSplit${tag}`, { formula: cases, proof: instance });
+    const script = [
+      `rcases __realSplit${tag} with __realLess${tag} | __realEqual${tag} | __realGreater${tag}`,
+      ". linarith",
+      ". exfalso",
+      `  exact ${name} with __realEqual${tag}`,
+      ". linarith",
+    ];
+    const scriptLines = script.map(text => ({ number: line.number, text: text.trimStart(), indent: line.indent + 2 + (text.startsWith("  ") ? 2 : 0) }))
+      .flatMap(splitTacticLine);
+    realSplitDepth += 1;
+    try {
+      return elaborateTacticTheorem(kernel, "", [], [], [], current.goal, scriptLines, scope,
+        { assumptions: current.assumptions, locals, variables: current.variables })!.proof;
+    } catch (error) {
+      if (!(error instanceof SurfaceError)) throw error;
+    } finally {
+      realSplitDepth -= 1;
+    }
+  }
+  return undefined;
+}
+
+function arithmeticTacticCore(context: ArithmeticTacticContext): void {
   const { assumptions, close, command, congruence, current, exact, goal, kernel, line, name, nonlinear, ordered, ring, ringRules, scope, shown, step, steps, variables, visibility, witness } = context;
   const refinementFacts = [
     ...arithmeticTypingFacts(current.locals),

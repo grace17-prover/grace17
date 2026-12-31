@@ -109,3 +109,27 @@ proof
   assert.equal(read.get("chained"), "∀ x a b : ℝ, a ≤ x ∧ x < b → a < b");
 });
 
+test("linarith splits a real disequality, and arith hands a disjunction to omega", () => {
+  const read = statements("import Grace.Cumulus.Real.Positive\nimport Grace.Cumulus.Int", `
+theorem apart (x : Real)
+  requires x ≠ 1
+  shows 1 - x ≠ 0
+proof
+  linarith
+
+theorem above (x : Real)
+  requires x ≠ 1
+  requires 1 ≤ x
+  shows 1 < x
+proof
+  linarith
+
+theorem small (n : Nat)
+  requires ¬(1 < n)
+  shows n = 0 ∨ n = 1
+proof
+  arith
+`);
+  assert.equal(read.size, 3);
+});
+

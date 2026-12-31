@@ -107,7 +107,13 @@ export function unfoldTactic(context: UnfoldTacticContext): void {
   const recursiveEntry = recursiveName ? [...registrationTables(kernel, scope).equations]
     .find(([, items]) => items.some(item => (item as { readonly name?: string }).name === recursiveName)) : undefined;
   const recursiveFunction = recursiveEntry?.[0];
-  const rules = recursiveEntry ? recursiveEntry[1] : definitionEquations(kernel, rule);
+  // A function defined by its graph, defgraph f, is applied as f(…)(k):
+  // its value law opens those applications.
+  const valueLaw = rule.rule === "definition" ? `${rule.name}.value` : undefined;
+  const rules = recursiveEntry ? recursiveEntry[1] : [
+    ...definitionEquations(kernel, rule),
+    ...(valueLaw && kernel.theorems.has(valueLaw) ? [theorem(valueLaw)] : []),
+  ];
   const callCount = (formula: Formula | undefined): number => {
     if (!recursiveFunction || !formula) return 256;
     const seen = new Set<string>();
