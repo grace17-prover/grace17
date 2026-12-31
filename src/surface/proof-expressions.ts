@@ -1863,6 +1863,15 @@ export function parseProofExpression(
         (target && ruleSideOccurs(statement, target) && !ruleSideOccurs(folded.formula, target));
       if (!keepWritten) proof = folded.proof;
     }
+    // The expected statement written with its own closed arithmetic,
+    // g(A, 1 + 1) for the instance g(A, succ(1)): both fold to g(A, 2), and
+    // the proof is carried back to the statement as written.
+    const expected = expressionContext.expectedConclusion;
+    const reached = kernel.checkProof(proof, current.assumptions);
+    if (expected && !formulaEquals(reached, expected)) {
+      const goal = foldGoalLiterals(kernel, expected, current.assumptions);
+      if (goal && formulaEquals(goal.goal, reached)) proof = goal.lift(proof);
+    }
   }
   return proof;
 }
