@@ -16,6 +16,12 @@ thread, and a stream per subject keeps library discussions findable later.
 Introduce yourself, ask how to prove something, show a development, or propose
 a change to Cumulus.
 
+## Swag
+
+Grace17 swag is at
+[grace17-shop.fourthwall.com](https://grace17-shop.fourthwall.com/). Every
+purchase helps support the project.
+
 ## GitHub
 
 The source, the issue tracker, and pull requests live at
