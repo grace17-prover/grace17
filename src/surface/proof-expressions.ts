@@ -117,12 +117,12 @@ export function mentionsLiteral(term: Term): boolean {
  * is about and stays; a constant, a variable, or a term under a binder's
  * variable is never folded.
  */
-export function literalArithmeticTerms(formula: Formula): Term[] {
+export function literalArithmeticTerms(formula: Formula, includeWhole = false): Term[] {
   const found: Term[] = [];
   const visitTerm = (term: Term, whole = true): void => {
     if (term.tag !== "app" || naturalValue(term) !== undefined) return;
     if (literalLeaved(term)) {
-      if (!whole && !found.some(item => termEquals(item, term))) found.push(term);
+      if ((includeWhole || !whole) && !found.some(item => termEquals(item, term))) found.push(term);
       return;
     }
     for (const argument of term.args) visitTerm(argument, false);
@@ -463,9 +463,9 @@ export function naturalTransport(
   }
 }
 
-export function foldLiteralArithmetic(kernel: Kernel, proof: Proof, assumptions: readonly Formula[]): LocalProof {
+export function foldLiteralArithmetic(kernel: Kernel, proof: Proof, assumptions: readonly Formula[], includeWhole = false): LocalProof {
   let formula = kernel.checkProof(proof, assumptions);
-  for (const term of literalArithmeticTerms(formula)) {
+  for (const term of literalArithmeticTerms(formula, includeWhole)) {
     let value: Term;
     try { value = kernel.evaluate(term); } catch { continue; }
     if (naturalValue(value) === undefined || termEquals(value, term)) continue;
@@ -479,9 +479,9 @@ export function foldLiteralArithmetic(kernel: Kernel, proof: Proof, assumptions:
 }
 
 /** A goal with its closed arithmetic on literals folded, and the lift back to the goal as written; undefined when nothing folds. */
-export function foldGoalLiterals(kernel: Kernel, goal: Formula, assumptions: readonly Formula[]): GoalRewrite | undefined {
+export function foldGoalLiterals(kernel: Kernel, goal: Formula, assumptions: readonly Formula[], includeWhole = false): GoalRewrite | undefined {
   let result: GoalRewrite | undefined;
-  for (const term of literalArithmeticTerms(goal)) {
+  for (const term of literalArithmeticTerms(goal, includeWhole)) {
     let value: Term;
     try { value = kernel.evaluate(term); } catch { continue; }
     if (naturalValue(value) === undefined || termEquals(value, term)) continue;
