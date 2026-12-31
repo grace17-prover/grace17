@@ -85,6 +85,8 @@ a is fresh and does not occur free in Γ
 
 `intros` is the compact form of consecutive `intro` commands. The elaborator nests the same checked ∀I and →I steps and stops with a diagnostic if the goal runs out of leading binders or premises.
 
+A pattern in place of a name takes the hypothesis apart as it is introduced, as Lean's `rintro` does: `intros x ⟨hx, kx⟩ y ⟨hy, ky⟩` introduces a fresh name for each pattern and opens it with `rcases`, and a step after `;` on the same line runs next, so `. intros x ⟨hx, kx⟩; exact ⟨(hMul with hx), (kMul with kx)⟩` is one line.
+
 ```g17
 -- goal: ∀ x, P(x) → ∀ y, Q(y) → R(x, y)
 intros x, hx y hy
@@ -99,8 +101,6 @@ Rule schema:
 Γ ⊢ ∀ x, P(x) → ∀ y, Q(y) → R(x, y)
 x and y are fresh; hx and hy are discharged
 ```
-
-A pattern in place of a name takes the hypothesis apart as it is introduced, as Lean's `rintro` does: `intros x ⟨hx, kx⟩ y ⟨hy, ky⟩` introduces a fresh name for each pattern and opens it with `rcases`, and a step after `;` on the same line runs next, so `. intros x ⟨hx, kx⟩; exact ⟨(hMul with hx), (kMul with kx)⟩` is one line.
 
 ### `exact fact`
 
@@ -1402,21 +1402,6 @@ Over the reals, `linarith` accepts goals `s ≤ t`, `s < t`, `s = t` (by antisym
 
 Over `Nat`, `linarith` is the same checked affine elimination as `arith`. For an abstract carrier it queries the instance registry for `OrderedAdditiveGroup(A, add, zero, neg, le)`, projecting from an `OrderedRing` instance or hypothesis through a checked theorem; the carrier, operation graphs, and relation are read from that proof. On a natural bound in a natural context, `linarith` falls back to the refutation of the hypotheses with the denied goal among them, disequality splits included, as `arith` does.
 
-```g17
--- ab : a ≤ b, bound : c ≤ a - b
--- goal: c ≤ 0
-linarith
-```
-
-Rule schema:
-
-```text
-linear facts in Γ    linear certificate for P
-─────────────────────────────────────────────  linarith
-Γ ⊢ P
-the certificate is built from the carrier's order lemmas
-```
-
 An absolute value `|t|` is read through its bounds `t ≤ |t|`, `-t ≤ |t|`, and `0 ≤ |t|`, and when they do not suffice by cases on the sign of `t`, `|t| = t` or `|t| = -t`, for up to four such atoms; each step is an instance of the laws of `Real.AbsoluteValue`, so `|x + y| ≤ |x| + |y|` and `|x| - |y| ≤ |x - y|` are `linarith` alone. `min(a, b)` and `max(a, b)` of `Real.MinMax` are read the same way, through their bounds `min(a, b) ≤ a`, `min(a, b) ≤ b` and the cases `a ≤ b` or not, so `|x - a| < min(1, d)` gives `|x - a| < 1` and `0 < min(1, d)` follows from `0 < d`. Products and powers with a literal exponent are expanded into monomials when the facts are compared, so `y * x ≤ z` follows from `x * y ≤ z`, and `4 * x * y ≤ (x + y) ^ 2` from `0 ≤ (x - y) * (x - y)`; the certificate's final identity is checked by `ring`.
 
 `linarith [p, thm at t]` adds the listed proofs to the context for this call, as in Lean. `nlinarith` is `linarith` with the products of its hypotheses: every comparison `a ≤ b` or `a < b`, the negated goal among them, gives `0 ≤ b - a`, and every pair of them a product `0 ≤ (b - a) * (d - c)`, strict when both comparisons are; the bounds of `|t|`, `min` and `max` in the goal and the facts join the comparisons. So `a * c ≤ b * d` follows from `0 ≤ a ≤ b` and `0 ≤ c ≤ d`, and `nlinarith [realMulValue.square_nonnegative at x - y]` proves the two-variable AM–GM inequality. For the continuity of `x²` at `a`, with `δ = min(1, ε / k)` and `k = 1 + 2|a|`,
@@ -1432,6 +1417,21 @@ nlinarith
 closes `|x - a| * |x + a| < ε` from `|x - a| < min(1, ε / k)`.
 
 The arithmetic tactics `arith`, `linarith`, `nlinarith` and `omega` also add the facts that `register arith` declarations give for the terms they meet: a theorem whose conclusion is a comparison, such as `factorial.positive : 0 < n!` or `Prime.greater_than_one : Prime(p) → 1 < p`, is instantiated at each term of the goal and the facts its conclusion matches, and at each fact its predicate premises match, and the instance joins the context when all its premises are in hand. So `1 < n! + 1` is `arith`, and with `prime : Prime(p)` and `small : ¬(n < p)` in context, `0 < p` and `p ≤ n` are `arith`. A module declares its own with `register arith thm`.
+
+```g17
+-- ab : a ≤ b, bound : c ≤ a - b
+-- goal: c ≤ 0
+linarith
+```
+
+Rule schema:
+
+```text
+linear facts in Γ    linear certificate for P
+─────────────────────────────────────────────  linarith
+Γ ⊢ P
+the certificate is built from the carrier's order lemmas
+```
 
 ### `positivity`
 
