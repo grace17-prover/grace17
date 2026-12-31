@@ -18,7 +18,7 @@ import { compute,
 } from "../proof.ts";
 import { CARRIER_ARGUMENT_FUNCTIONS, conditionDisplay, formatFormula, formatTerm, registerConditionDisplay, fromSuperscript, registerStructureMember, ringNumeralValue, structureMember, structureProjection as structureFieldSymbol, type CarrierNotation, type FunctionNotation, type OperationNotation, type PredicateNotation, type PrettyOptions, type RingNotation, type RingPiece, type ScopedArgument } from "../pretty.ts";
 import { evaluateNative, nativeValueToTerm } from "../runtime.ts";
-import { InstanceResolutionError, InstanceResolutionLimitError, instancePredicates, prepareInstanceProver, prepareRefinementProver, proveRefinement, type InstanceProver, type InstanceSynthesisResult, type RefinementProver, forkTypeIndex, moveTypeIndex,
+import { separationInclusion, InstanceResolutionError, InstanceResolutionLimitError, instancePredicates, prepareInstanceProver, prepareRefinementProver, proveRefinement, type InstanceProver, type InstanceSynthesisResult, type RefinementProver, forkTypeIndex, moveTypeIndex,
   functionValueSorts, isBindingPredicate, isTransparentPredicate, openGuardFact, proveClosedDisequality, proveLiteralDisequality, proveLiteralDistinctnessGoal, refuteLiteralEquation, registerGuardPredicate,
   type GuardFact, type ScopeVisibility,
 } from "../type-system.ts";
@@ -1552,6 +1552,8 @@ export function parseProofExpression(
     // ∀ k ∈ n, f(k) ∈ A for a summand f written as a lambda.
     if (wanted.tag === "forall") return proveBoundedTyping(kernel, wanted, current.assumptions, localProofs(), visibility);
     if (wanted.tag !== "pred" || wanted.args.length === 0) return undefined;
+    const separated = separationInclusion(kernel, wanted, current.assumptions);
+    if (separated) return separated;
     try {
       const instance = instances().prove(wanted.args.at(-1)!, wanted.pred, wanted.args.slice(0, -1));
       if (instance) return instance;
@@ -2392,3 +2394,4 @@ export function matchSuggestionFormula(
         substituteFormula(pattern.body, pattern.variable, v(actual.variable)), actual.body, variables, substitution);
   }
 }
+

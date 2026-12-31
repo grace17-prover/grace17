@@ -41,7 +41,7 @@ import { parseProofExpression } from "./proof-expressions.ts";
 import { notationIsTyped, notationOperandTypes, notationTypeLabel, resolveExisting, resolveOptional, scopeVisibility, visibleInfixNotationGroups } from "./resolution.ts";
 import { binderAssumptions, boundedCarrierType, classExpressionFreeVariables, classMembershipFormula, explicitClassExpression, freshSurfaceVariable, parseBinderGroups, parseClassExpression, parseMixfixFormula, resolveBinderTypes, selectInfixPredicateShape, shapeApplication, structureCarrier } from "./binders.ts";
 import { QUOTIENT_NAT, elaborateApplicationArguments, harmonizeCoercedEquation, harmonizeProductPairNumerals, harmonizeTypedNumerals, membershipRuleSorter, naturalizeRingNumerals, naturallyPlaced, rejectAnnotatedArguments, rejectAnnotationAgainstOperand, rejectConflictingMembership, requiredTypedNumeral, rereadQuotient, termHasType, termTypeNames, typedNumeral } from "./sorts.ts";
-import { annotationLabel, argumentCodomain, rejectUnplacedRingComparison } from "./hypothesis-notation.ts";
+import { annotationLabel, argumentCodomain, harmonizeStructureNumerals, rejectUnplacedRingComparison } from "./hypothesis-notation.ts";
 import { parseTerm, splitTopLevel } from "./term-parser.ts";
 
 export function parseFormula(
@@ -459,6 +459,7 @@ export function parseFormula(
       harmonizeProductPairNumerals(kernel, scope, line, operands[1], operands[0]),
     ];
     operands = harmonizeCoercedEquation(kernel, scope, line, operands[0], operands[1]);
+    operands = harmonizeStructureNumerals(kernel, scope, line, operands[0], operands[1]);
     return eq(operands[0], operands[1]);
   }
   const inequality = findTopLevel(source, "≠");
@@ -466,7 +467,8 @@ export function parseFormula(
     const left = parseTerm(source.slice(0, inequality), kernel, variables, line, scope);
     const right = parseTerm(source.slice(inequality + 1), kernel, variables, line, scope);
     rejectAnnotationAgainstOperand(kernel, scope, line, left, right, "≠");
-    const operands = harmonizeTypedNumerals(kernel, scope, line, ...naturalizeRingNumerals(kernel, scope, left, right));
+    const typed = harmonizeTypedNumerals(kernel, scope, line, ...naturalizeRingNumerals(kernel, scope, left, right));
+    const operands = harmonizeStructureNumerals(kernel, scope, line, typed[0], typed[1]);
     return not(eq(operands[0], operands[1]));
   }
   // Mathematical prose often leaves a space before an application, as in

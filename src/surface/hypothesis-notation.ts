@@ -40,7 +40,7 @@ import { shortName } from "./theorems.ts";
 import { notationOperandTypes, resolveExisting, resolveOptional, scopeVisibility, scopeVisibilityKey, visibleInfixNotationGroups, visibleInstanceNames } from "./resolution.ts";
 import { binderAssumptions, boundedCarrierType, completedCarrier, derivedStructureFacts, expandedLocalFormulas, instanceStructureFacts, statementConclusion, structureCandidate, structureFactsOfTerm, structureValueOf } from "./binders.ts";
 import { substituteTerms } from "./formula-parser.ts";
-import { carrierSortName, matchImplicitTerm, placementSorts, termHasType, termTypeNames } from "./sorts.ts";
+import { carrierSortName, matchImplicitTerm, placementSorts, structureNumeral, termHasType, termTypeNames } from "./sorts.ts";
 import type { HypothesisOperation } from "./sorts.ts";
 import { parseTerm } from "./term-parser.ts";
 
@@ -626,7 +626,28 @@ export function selectHypothesisOperation(
     operations = distinct(found);
     composites = hypothesisOperations(facts, visibleHypothesisFunctionNotations(kernel, scope, line));
   }
-  if (operations.length === 1) return operations[0];
+  if (operations.length === 1) {
+    // The only supplier still does not take an operand a membership fact
+    // places in the carrier of another structure: p ∈ Ring.carrier(S)
+    // never reads p * q in R.
+    const only = operations[0]!;
+    // The structure the operation belongs to, R of Ring.mul(R).
+    const owner = only.operation.tag === "app" && only.operation.args.length === 1 ? only.operation.args[0]! : undefined;
+    // Only when every operand is placed elsewhere: a scalar r • x takes r
+    // from the ring of a module whose smul it is, and an operand with no
+    // membership fact, M.zero, does not stand in the way.
+    const placedElsewhere = (term: Term): boolean => !inCarrier(term, only.carrier) && facts.some(fact =>
+      fact.tag === "pred" && fact.pred === "in" && fact.args.length === 2 && termEquals(fact.args[0]!, term) &&
+      isStructureCarrier(kernel, fact.args[1]!) && !termEquals((fact.args[1] as Term & { tag: "app" }).args[0]!, owner!));
+    const elsewhere = owner && operands.length > 0 && operands.every(placedElsewhere) ? operands[0] : undefined;
+    if (!elsewhere) return only;
+    // Not optional even when the token has other declarations: an operand
+    // in a structure's carrier is not a natural number either.
+    const placed = facts.find(fact => fact.tag === "pred" && fact.pred === "in" && termEquals(fact.args[0]!, elsewhere) &&
+      isStructureCarrier(kernel, fact.args[1]!)) as Extract<Formula, { readonly tag: "pred" }>;
+    throw new SurfaceError(line, `${token} here is ${formatTerm(only.operation)}, on ${formatTerm(only.carrier)}, but ${formatTerm(elsewhere)} lies in ${formatTerm(placed.args[1]!)}; ` +
+      "add the hypothesis that supplies that structure's operations, or write the operation by name");
+  }
   // An operand selects a supplier when it lies in its carrier; an operand
   // with no evidence either way does not stand in the way.
   const select = (lies: (term: Term, carrier: Term) => boolean): HypothesisOperation[] => {
@@ -1045,3 +1066,37 @@ export function annotationLabel(type: string): string {
  * last call of parseTerm read, `Real` for `(x:R)`, or undefined; read by
  * the caller right after the call returns.
  */
+
+/** A carrier projection of a structure, Ring.carrier(S) or G.carrier. */
+function isStructureCarrier(kernel: Kernel, term: Term): boolean {
+  return term.tag === "app" && term.args.length === 1 && projectionOf(kernel, term.fn) !== undefined && shortName(term.fn) === "carrier";
+}
+
+/**
+ * An equation or disequation between a bare numeral and a term placed in
+ * the carrier of a structure whose + a hypothesis supplies reads the
+ * numeral in that structure, as `x + 0` does: `x ≠ 0` with x : R is
+ * x ≠ R.zero, never x ≠ ∅. Operands of any other kind are returned as given.
+ */
+export function harmonizeStructureNumerals(
+  kernel: Kernel, scope: SurfaceScope, line: number, left: Term, right: Term,
+): [Term, Term] {
+  const numeral = (term: Term): boolean => term.tag === "nat" && naturalValue(term) !== undefined;
+  if (numeral(left) === numeral(right)) return [left, right];
+  const [term, literal] = numeral(right) ? [left, right] : [right, left];
+  if (term.tag === "nat") return [left, right];
+  const plus = (visibleInfixNotationGroups(kernel, scope, line, "function").get("+") ?? []).filter(item => item.hypothesis);
+  if (!plus.length) return [left, right];
+  let operation: HypothesisOperation | undefined;
+  try { operation = selectHypothesisOperation(kernel, scope, plus, [term], line, true); }
+  catch (error) {
+    if (error instanceof SurfaceError) return [left, right];
+    throw error;
+  }
+  if (!operation) return [left, right];
+  const facts = expandedLocalFormulas(kernel, scope);
+  const composites = hypothesisOperations(facts, visibleHypothesisFunctionNotations(kernel, scope, line));
+  if (!operandInCarrier(kernel, scope, facts, composites, term, operation.carrier)) return [left, right];
+  const read = structureNumeral(kernel, scope, line, operation, literal);
+  return numeral(right) ? [left, read] : [read, right];
+}

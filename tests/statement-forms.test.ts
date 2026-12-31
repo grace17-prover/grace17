@@ -1,0 +1,99 @@
+// Part of the Grace17 proof assistant for mathematics based on set theory.
+// Copyright (c) 2026 Grant Passmore.
+// Released under the Apache License 2.0. See LICENSE in the repository root.
+// Authors: Grant Passmore
+
+// Statement forms: absolute-value bars, subset binders, binders typed by a
+// structure value over an earlier structure binder, numerals beside a
+// structure's elements in equations, and an operation refused for operands
+// that lie in another structure.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { checkWorkbenchFiles } from "../src/workbench.ts";
+
+const statements = (imports: string, body: string): Map<string, string> => {
+  const result = checkWorkbenchFiles([{ name: "Forms.g17", source: `module Forms\n${imports}\n${body}` }]);
+  assert.equal(result.ok, true);
+  return new Map(result.theorems.map(item => [item.name.replace(/^Forms\./u, ""), item.statement]));
+};
+
+test("bars read as the absolute value, nested ones included", () => {
+  const read = statements("import Grace.Cumulus.Real.Positive\nimport Grace.Cumulus.Real.PositivityCore", `
+theorem bars (x y e : Real)
+  requires |x| < e
+  requires |y| < e
+  shows |x + y| < e + e
+proof
+  linarith
+
+theorem nested (x y : Real)
+  shows ||x| - |y|| ≤ |x - y|
+proof
+  sorry
+`);
+  assert.equal(read.get("bars"), "∀ x y e : ℝ, abs(x) < e → abs(y) < e → abs(x + y) < e + e");
+  assert.equal(read.get("nested"), "∀ x y : ℝ, abs(abs(x) - abs(y)) ≤ abs(x - y)");
+});
+
+test("a subset binder (S ⊆ A) is a set variable guarded by inclusion", () => {
+  const read = statements("import Grace.Cumulus.Real.Positive", `
+predicate Bounded (S ⊆ ℝ) := ∃ M ∈ ℝ, ∀ x ∈ S, x ≤ M
+`);
+  assert.equal(read.size, 0);
+});
+
+test("a structure binder places later binders typed by a value built over it", () => {
+  const read = statements("import Grace.Cumulus.Algebra.Polynomial.Degree", `
+theorem commutes (R : CommRing) (p q : polynomialRing(R, 1))
+  shows p * q = q * p
+proof
+  sorry
+
+theorem domain (R : IntegralDomain) (p q : polynomialRing(R, 1))
+  requires p ≠ 0
+  shows deg(R, p * q) = deg(R, p) + deg(R, q)
+proof
+  sorry
+`);
+  assert.match(read.get("commutes")!, /p \* q = q \* p/u);
+  const domain = read.get("domain")!;
+  assert.match(domain, /Ring\.mul\(polynomialRing\(R, 1\)\)\(p, q\)/u);
+  assert.doesNotMatch(domain, /R\.mul/u);
+  assert.match(domain, /p ≠ Ring\.zero\(polynomialRing\(R, 1\)\)/u);
+});
+
+test("a numeral beside an element of a structure is that structure's numeral in = and ≠", () => {
+  const read = statements("import Grace.Cumulus.Algebra.Ring", `
+theorem nonzero (R : CommRing) (x : R)
+  requires x ≠ 0
+  requires x = 1
+  shows x = x
+proof
+  rfl
+`);
+  assert.equal(read.get("nonzero"), "∀ R, ∀ x, CommRing(R) → x ∈ R → x ≠ R.zero → x = R.one → x = x");
+});
+
+test("an operation is refused for operands that lie in another structure, never read in the naturals", () => {
+  assert.throws(() => checkWorkbenchFiles([{ name: "Forms.g17", source: `module Forms
+import Grace.Cumulus.Algebra.Ring
+theorem elsewhere (R S p : Set)
+  requires CommRing(R)
+  requires p ∈ Ring.carrier(S)
+  shows p * p = p
+proof
+  sorry
+` }]), /\* here is R\.mul, on R\.carrier, but p lies in S\.carrier/u);
+});
+
+test("linear maps, dimensions, and degrees state rank-nullity and the degree of a product", () => {
+  const read = statements("import Grace.Cumulus.Algebra.Module.Linear", `
+theorem rank_nullity (K : Field) (V W : Set) (T : V →ₗ[K] W)
+  requires FiniteDimensional(K, V)
+  shows dim(K, V) = dim(K, V, ker(T)) + dim(K, W, im(T))
+proof
+  sorry
+`);
+  assert.match(read.get("rank_nullity")!, /LinearMap\(T, V, K, W\) → FiniteDimensional\(K, V\) → dim\(K, V\) = dim\(K, V, ker\(T\)\) \+ dim\(K, W, im\(T\)\)/u);
+});

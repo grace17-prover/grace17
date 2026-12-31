@@ -1116,7 +1116,7 @@ export function tokenize(text: string, line: number, operators: readonly string[
       offset += 1;
       continue;
     }
-    const match = /^[ℕℤℚℝℂ][⁺⁻](?![\p{N}⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ])|^[\p{L}_][\p{L}\p{M}\p{N}_.']*|^\d+|^:=|^[∅⋃∫⟦⟧]|^[(),:{}\[\]]/u.exec(source);
+    const match = /^[ℕℤℚℝℂ][⁺⁻](?![\p{N}⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ])|^[\p{L}_][\p{L}\p{M}\p{N}_.']*|^\d+|^:=|^[∅⋃∫⟦⟧]|^[(),:{}\[\]|]/u.exec(source);
     const operator = longestOperators.find(item => source.startsWith(item));
     if (operator && (!match || operator.length >= match[0].length || /^\p{Lm}/u.test(operator))) {
       result.push({ text: operator, offset });

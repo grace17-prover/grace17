@@ -53,11 +53,13 @@ export function parseBinders(text: string, line: number, implicit = false): Bind
     // `(a b ∈ O)` binds set variables guarded by membership in O; the bound
     // is kept as text until the binder's variables are known.
     const bounded = /^\s*([^:]+?)\s+(?:∈|in)\s+(.+?)\s*$/u.exec(group);
-    const match = bounded ? null : /^\s*(.+?)\s*:\s*(.+?)\s*$/u.exec(group);
-    if (!match && !bounded) throw new SurfaceError(line, "expected binders such as `(x y : Nat)`, `(a ∈ O)`, or `(x : Set, n : Nat)`");
-    const names = (bounded ?? match)![1]!.trim().split(/\s+/);
+    // `(S ⊆ ℝ)` binds a set variable guarded by inclusion in ℝ.
+    const included = bounded ? null : /^\s*([^:]+?)\s+⊆\s+(.+?)\s*$/u.exec(group);
+    const match = bounded || included ? null : /^\s*(.+?)\s*:\s*(.+?)\s*$/u.exec(group);
+    if (!match && !bounded && !included) throw new SurfaceError(line, "expected binders such as `(x y : Nat)`, `(a ∈ O)`, `(S ⊆ A)`, or `(x : Set, n : Nat)`");
+    const names = (bounded ?? included ?? match)![1]!.trim().split(/\s+/);
     if (names.some(name => !SIMPLE_IDENTIFIER.test(name))) throw new SurfaceError(line, "malformed binder name");
-    const type = bounded ? `∈ ${bounded[2]!.trim()}` : surfaceType(match![2]!.trim());
+    const type = bounded ? `∈ ${bounded[2]!.trim()}` : included ? `⊆ ${included[2]!.trim()}` : surfaceType(match![2]!.trim());
     result.push(...names.map(name => ({ name, type, implicit })));
   }
   if (result.length === 0 || new Set(result.map(item => item.name)).size !== result.length) {
@@ -247,6 +249,14 @@ export function resolveBinderTypes(
       earlierGuards.push(guard);
       return { ...binder, type: "Set", guard };
     }
+    if (binder.type.startsWith("⊆ ")) {
+      const subset = resolveOptional("Subset", scope, candidate => kernel.predicates.get(candidate) === 2);
+      if (!subset) throw new SurfaceError(line, `a binder (${binder.name} ⊆ …) needs Subset in scope`);
+      const guard = pred(subset, v(binder.name),
+        structureCarrier(kernel, guardScope, parseTerm(binder.type.slice(2), kernel, variables, line, guardScope)));
+      earlierGuards.push(guard);
+      return { ...binder, type: "Set", guard };
+    }
     const guard = mixfixBinderGuard(binder, kernel, variables, line, guardScope) ??
       carrierBinderGuard(binder, kernel, variables, line, guardScope);
     if (guard) { earlierGuards.push(guard); return { ...binder, type: "Set", guard }; }
@@ -260,9 +270,12 @@ export function resolveBinderTypes(
     }
     const type = resolveOptional(application[1]!, scope, candidate => kernel.predicates.get(candidate) === arguments_.length + 1);
     if (!type) {
-      // A binder typed by a variable of the same header, (g : G), waits for
-      // the requires clauses that may supply G's carrier, Group(G).
-      if (deferred && SIMPLE_IDENTIFIER.test(binder.type) && variables.has(binder.type)) {
+      // A binder typed by a variable of the same header, (g : G), or by a
+      // term over one, (p : polynomialRing(R, 1)), waits for the requires
+      // clauses that may supply the carrier, Group(G) or CommRing(R).
+      const overHeader = SIMPLE_IDENTIFIER.test(binder.type) ? variables.has(binder.type)
+        : arguments_.some(argument => [...freeTermVariables(argument)].some(name => variables.has(name)));
+      if (deferred && overHeader) {
         deferred.add(binder.name);
         return { ...binder, type: "Set" };
       }
@@ -272,6 +285,9 @@ export function resolveBinderTypes(
         : "";
       throw new SurfaceError(line, `unknown soft type ${binder.type}${structure}`);
     }
+    // A soft type is a guard of later binders too: (R : CommRing) places
+    // polynomialRing(R, 1) for (p : polynomialRing(R, 1)).
+    earlierGuards.push(pred(type, ...arguments_, v(binder.name)));
     return { ...binder, type, typeArguments: arguments_ };
   });
 }
@@ -871,8 +887,12 @@ export function expandedLocalFormulas(kernel: Kernel, scope: SurfaceScope): Form
   const facts = scope.localFormulas?.() ?? [];
   const opened = facts.flatMap(formula => [formula,
     ...openGuardFact(kernel, { formula, proof: assume(formula) }, scopeVisibility(kernel, scope)).map(item => item.formula)]);
-  const all = [...opened, ...derivedStructureFacts(kernel, scope, opened)];
+  // The registered consequences come first, so that CommRing(R) from
+  // IntegralDomain(R) is among the facts the instances derive from, then
+  // those of the derived facts.
   const tables = registrationTables(kernel, scope);
+  const given = tables.facts.size ? [...opened, ...registeredConsequences(tables, opened)] : opened;
+  const all = [...given, ...derivedStructureFacts(kernel, scope, given)];
   return tables.facts.size ? [...all, ...registeredConsequences(tables, all)] : all;
 }
 
@@ -1126,6 +1146,20 @@ export const MIXFIX_ASCII: Readonly<Record<string, string>> = Object.freeze({ "�
 
 /** The first top-level occurrence of a literal token that is not part of a longer punctuation run. */
 export function findMixfixToken(source: string, token: string): { readonly index: number; readonly length: number } | undefined {
+  // A literal that closes a bracket the previous literal opened, the `]` of
+  // `_ →ₗ[_] _`, is the bracket matching that one.
+  if (/^[)\]}⟩]/u.test(token)) {
+    let depth = 0;
+    for (let index = 0; index < source.length; index += 1) {
+      const character = source[index]!;
+      if ("([{⟨".includes(character)) depth += 1;
+      else if (")]}⟩".includes(character)) {
+        if (depth === 0) return source.startsWith(token, index) ? { index, length: token.length } : undefined;
+        depth -= 1;
+      }
+    }
+    return undefined;
+  }
   for (const spelling of [token, MIXFIX_ASCII[token]].filter((item): item is string => item !== undefined)) {
     let from = 0;
     while (from <= source.length) {

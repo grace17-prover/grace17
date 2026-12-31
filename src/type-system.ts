@@ -3,8 +3,8 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
-import { pred, app, canonical, eq, formulaCanonical, freeFormulaVariables, freeTermVariables, nat, naturalValue, substituteFormula, termCanonical, v, type Formula, type Term } from "./ast.ts";
-import type { Kernel } from "./kernel.ts";
+import { pred, app, canonical, eq, formulaCanonical, formulaEquals, freeFormulaVariables, freeTermVariables, nat, naturalValue, substituteFormula, termCanonical, v, type Formula, type Term } from "./ast.ts";
+import { KernelError, type Kernel } from "./kernel.ts";
 import { eqElim, forallElim, forallIntro,
   andElimLeft, andElimRight, andIntro, assume, at, axiom, definition, iffElimLeft, iffElimRight, impElim, impIntro, symm, theorem,
   type Proof,
@@ -871,6 +871,10 @@ function prepareRuleProver(
   const subsetsActive = new Set<string>();
   const solve = (wantedArguments: readonly Term[], wantedPredicate: string, depth = 0): Proof | undefined => {
     const found = solveCore(wantedArguments, wantedPredicate, depth);
+    if (!found && wantedArguments.length === 2) {
+      const separated = separationInclusion(kernel, pred(wantedPredicate, ...wantedArguments), assumptions);
+      if (separated) return separated;
+    }
     if (found || !subsets.length || wantedPredicate !== "in" || wantedArguments.length !== 2 || depth > 8) return found;
     // Only into the carrier of a structure, V.carrier: number sets such as
     // ℚ keep their own typing, so a cut A ⊆ ℚ adds no readings.
@@ -1934,4 +1938,34 @@ export function refuteLiteralEquation(kernel: Kernel, facts: readonly { readonly
     if (distinct) return impElim(distinct, fact.proof);
   }
   return undefined;
+}
+
+/**
+ * Evidence for `{x ∈ A | P} ⊆ A`: an inclusion predicate, defined as
+ * `∀ x ∈ S, x ∈ T`, whose left side is a separation over the right side.
+ * The proof unfolds the inclusion and takes the bound from the
+ * separation's membership law; undefined when the shape does not fit.
+ */
+export function separationInclusion(kernel: Kernel, wanted: Formula, assumptions: readonly Formula[]): Proof | undefined {
+  if (wanted.tag !== "pred" || wanted.args.length !== 2) return undefined;
+  const [subset, bound] = wanted.args as [Term, Term];
+  if (subset.tag !== "app" || kernel.definitions.get(subset.fn)?.kind !== "separation") return undefined;
+  if (kernel.definitions.get(wanted.pred)?.kind !== "predicate") return undefined;
+  try {
+    const unfolding = at(definition(wanted.pred, "equation"), subset, bound);
+    const equivalence = kernel.checkProof(unfolding, assumptions);
+    if (equivalence.tag !== "iff") return undefined;
+    const body = equivalence.right;
+    if (body.tag !== "forall" || body.body.tag !== "imp") return undefined;
+    const element = body.variable;
+    if (assumptions.some(item => freeFormulaVariables(item).has(element))) return undefined;
+    const member = body.body.left;
+    const membership = at(definition(subset.fn, "membership"), ...subset.args, v(element));
+    const inside = andElimLeft(impElim(iffElimLeft(membership), assume(member)));
+    const proof = impElim(iffElimRight(unfolding), forallIntro(element, impIntro(member, inside)));
+    return formulaEquals(kernel.checkProof(proof, assumptions), wanted) ? proof : undefined;
+  } catch (error) {
+    if (error instanceof KernelError) return undefined;
+    throw error;
+  }
 }

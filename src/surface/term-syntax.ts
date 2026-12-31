@@ -174,6 +174,14 @@ export function parseTermSyntax(tokens: readonly Token[], grammar: TermGrammar):
       take("]");
       return node(first, { kind: "equivalenceClass", representative, carrier, relation });
     }
+    // |t| is the absolute value abs(t), as on paper: the bars close at the
+    // next bar the term inside does not use.
+    if (token === "|") {
+      take();
+      const inner = expression(0, "|");
+      take("|");
+      return node(first, { kind: "call", name: "abs", args: [inner] });
+    }
     if (token === "[") { take(); return node(first, { kind: "list", items: list("]") }); }
     if (token === "{") { take(); return node(first, { kind: "finiteSet", items: list("}") }); }
     if (token === "(") {
