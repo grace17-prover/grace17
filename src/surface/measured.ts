@@ -161,9 +161,17 @@ export function measuredPattern(kernel: Kernel, scope: SurfaceScope, source: str
   return { kind: "ctor", ctor: term.fn, fields: fields as string[], text };
 }
 
+/** A constructor test as data: the constructor and the parameter it tests. */
+export interface MeasuredTestShape {
+  readonly ctor: string;
+  readonly value: string;
+}
+
 export interface MeasuredClauses {
   /** The body as an if … then … else … tree, with projections for the pattern variables. */
   readonly body: string;
+  /** The constructor tests the body's conditions are, by their text. */
+  readonly tests: ReadonlyMap<string, MeasuredTestShape>;
   /** Per leaf of the tree, in order: what the user sees of it. */
   readonly leaves: readonly {
     readonly binders: string;
@@ -338,12 +346,17 @@ export function compileMeasuredClauses(
     leaves.push({ binders: binderTexts.join(" "), requires, instances, patterns: patternTexts, rhs, shapes });
     return measuredSubstitute(text, values);
   };
-  const render = (node: Tree): string => node.kind === "leaf" ? leafText(node.row, node.tested)
-    : `if ${measuredTest(columns[node.column]!, node.ctor, parameters[node.column]!)} then (${render(node.yes)}) else (${render(node.no)})`;
+  const tests = new Map<string, MeasuredTestShape>();
+  const render = (node: Tree): string => {
+    if (node.kind === "leaf") return leafText(node.row, node.tested);
+    const test = measuredTest(columns[node.column]!, node.ctor, parameters[node.column]!);
+    if (columns[node.column]!.kind !== "nat") tests.set(test, { ctor: node.ctor, value: parameters[node.column]! });
+    return `if ${test} then (${render(node.yes)}) else (${render(node.no)})`;
+  };
   const body = render(tree);
   const unused = rows.findIndex((_, index) => !used.has(index));
   if (unused >= 0) throw new SurfaceError(rows[unused]!.line, "this clause is never reached: the clauses before it cover every case it matches");
-  return { body, leaves, columns };
+  return { body, tests, leaves, columns };
 }
 
 /** The line of a definition's termination argument, `measure μ by tactic` or `measure μ`. */
@@ -369,7 +382,7 @@ export function measuredTyping(type: string, term: string): string {
 export const MEASURED_PLACEMENTS: Readonly<Record<string, string>> = { Nat: "N", Integer: "Z", Real: "R" };
 
 export type MeasuredTree =
-  | { readonly kind: "if"; readonly condition: string; readonly yes: MeasuredTree; readonly no: MeasuredTree }
+  | { readonly kind: "if"; readonly condition: string; readonly test?: MeasuredTestShape; readonly yes: MeasuredTree; readonly no: MeasuredTree }
   | { readonly kind: "leaf"; readonly text: string };
 
 export const MEASURED_OPEN = "([{⟨";
@@ -428,7 +441,8 @@ export function measuredCondition(text: string, isPredicate?: (name: string) => 
   return `${text} = Grace.Core.Data.Bool.true`;
 }
 
-export function measuredTree(text: string, line: number, isPredicate?: (name: string) => boolean): MeasuredTree {
+export function measuredTree(text: string, line: number, isPredicate?: (name: string) => boolean,
+  tests?: ReadonlyMap<string, MeasuredTestShape>): MeasuredTree {
   const body = measuredUnwrap(text);
   const keywords = measuredKeywords(body);
   if (keywords[0]?.word !== "if" || keywords[0].index !== 0) {
@@ -449,9 +463,12 @@ export function measuredTree(text: string, line: number, isPredicate?: (name: st
     }
   }
   if (thenAt < 0 || elseAt < 0) throw new SurfaceError(line, "expected if … then … else …");
+  const condition = measuredCondition(body.slice(2, thenAt).trim(), isPredicate);
+  const test = tests?.get(condition);
   return {
-    kind: "if", condition: measuredCondition(body.slice(2, thenAt).trim(), isPredicate),
-    yes: measuredTree(body.slice(thenAt + 4, elseAt), line, isPredicate), no: measuredTree(body.slice(elseAt + 4), line, isPredicate),
+    kind: "if", condition, ...(test ? { test } : {}),
+    yes: measuredTree(body.slice(thenAt + 4, elseAt), line, isPredicate, tests),
+    no: measuredTree(body.slice(elseAt + 4), line, isPredicate, tests),
   };
 }
 
@@ -563,7 +580,7 @@ export function expandMeasuredDefinition(kernel: Kernel, block: readonly SourceL
   }
 
   // The recursive calls, each with the conditions of the branches above it.
-  const tree = measuredTree(body, header.number, measuredPredicate(kernel, scope));
+  const tree = measuredTree(body, header.number, measuredPredicate(kernel, scope), clauses?.tests);
   const calls: { readonly args: string[]; readonly placed: string[]; readonly inner: string[]; readonly innerArgs: string[][]; readonly conditions: string[] }[] = [];
   const shortName = name.split(".").at(-1)!;
   const callsIn = (text: string) => measuredCalls(text, name).length ? measuredCalls(text, name) : name !== shortName ? measuredCalls(text, shortName) : [];
@@ -1029,10 +1046,9 @@ emit(`theorem ${name}.boolean${column + 1}_${tested.name.split(".").at(-1)} ${fi
   // After a split on a constructor test, the branch where a constructor
   // built the value types the fields its projections read; reaching the
   // last constructor by elimination first proves that it built the value.
-  const constructorFacts = (condition: string, holds: boolean, names: readonly string[], indent: string): string[] => {
-    const test = /^(\S+)\.is\((\S+)\) = Grace\.Core\.Data\.Bool\.true$/u.exec(condition);
-    if (!test || !clauses) return [];
-    const [, tested, value] = test;
+  const constructorFacts = (node: Extract<MeasuredTree, { kind: "if" }>, holds: boolean, names: readonly string[], indent: string): string[] => {
+    if (!node.test || !clauses) return [];
+    const { ctor: tested, value } = node.test;
     const column = names.indexOf(value!);
     if (column < 0) return [];
     const constructors = clauses.columns[column]?.constructors.map(item => item.name) ?? [];
@@ -1050,18 +1066,18 @@ emit(`theorem ${name}.boolean${column + 1}_${tested.name.split(".").at(-1)} ${fi
   const treeScript = (node: MeasuredTree, indent: string, typed: boolean, names: readonly string[], rename: ReadonlyMap<string, string>): void => {
     if (node.kind === "leaf") { leafScript(node.text, indent, typed, names, rename); return; }
     // A constructor test is a Boolean, for split to read it.
-    const test = clauses ? /^(\S+)\.is\((\S+)\) = Grace\.Core\.Data\.Bool\.true$/u.exec(node.condition) : null;
-    const testColumn = test ? names.indexOf(test[2]!) : -1;
+    const test = clauses ? node.test : undefined;
+    const testColumn = test ? names.indexOf(test.value) : -1;
     if (test && testColumn >= 0 && clauses!.columns[testColumn]?.kind === "data") {
-      script.push(`${indent}have boolean${testColumn + 1}_${test[1]!.split(".").at(-1)} := ${name}.boolean${testColumn + 1}_${test[1]!.split(".").at(-1)} at ${fixedAt}${test[2]} with *`);
+      script.push(`${indent}have boolean${testColumn + 1}_${test.ctor.split(".").at(-1)} := ${name}.boolean${testColumn + 1}_${test.ctor.split(".").at(-1)} at ${fixedAt}${test.value} with *`);
     }
     script.push(`${indent}split`);
     const start = script.length;
-    script.push(...constructorFacts(node.condition, true, names, `${indent}  `));
+    script.push(...constructorFacts(node, true, names, `${indent}  `));
     treeScript(node.yes, `${indent}  `, typed, names, rename);
     script[start] = `${indent}. ${script[start]!.trimStart()}`;
     const middle = script.length;
-    script.push(...constructorFacts(node.condition, false, names, `${indent}  `));
+    script.push(...constructorFacts(node, false, names, `${indent}  `));
     treeScript(node.no, `${indent}  `, typed, names, rename);
     script[middle] = `${indent}. ${script[middle]!.trimStart()}`;
   };
@@ -1074,7 +1090,9 @@ emit(`theorem ${name}.boolean${column + 1}_${tested.name.split(".").at(-1)} ${fi
     const rename = at(movingRenamed);
     const primedTree = (node: MeasuredTree): MeasuredTree => node.kind === "leaf"
       ? { kind: "leaf", text: measuredSubstitute(node.text, rename) }
-      : { kind: "if", condition: measuredSubstitute(node.condition, rename), yes: primedTree(node.yes), no: primedTree(node.no) };
+      : { kind: "if", condition: measuredSubstitute(node.condition, rename),
+          ...(node.test ? { test: { ctor: node.test.ctor, value: rename.get(node.test.value) ?? node.test.value } } : {}),
+          yes: primedTree(node.yes), no: primedTree(node.no) };
     const primedPoint = nest(movingRenamed);
     script.push(`  have step : ∀ ${input} ∈ ${domain}, (∀ ${other} ∈ ${domain}, ${graphOf}(${other}) ∈ ${graphOf}(${input}) → ${other} ∈ ${typedOf}) → ${input} ∈ ${typedOf}`);
     script.push(`    intros ${moving.length === 1 ? movingRenamed[0] : input} inputMember below`);
@@ -1202,9 +1220,15 @@ emit(`theorem ${name}.boolean${column + 1}_${tested.name.split(".").at(-1)} ${fi
  * the clause compiler does not read.
  */
 export function measuredDefinitionText(kernel: Kernel, scope: SurfaceScope, block: readonly SourceLine[]): string | undefined {
+  return measuredDefinition(kernel, scope, block)?.text;
+}
+
+/** The definition a measure is inferred for, and the constructor tests its compiled clauses make. */
+function measuredDefinition(kernel: Kernel, scope: SurfaceScope, block: readonly SourceLine[]):
+  { readonly text: string; readonly tests?: ReadonlyMap<string, MeasuredTestShape> } | undefined {
   const lines = joinDefinitionClauseContinuations(block);
   const clauseLines = lines.slice(1).filter(item => item.text.startsWith("|"));
-  if (!clauseLines.length) return joinDeclarationLines(block);
+  if (!clauseLines.length) return { text: joinDeclarationLines(block) };
   if (block.some(item => /^descends\s/u.test(item.text))) return undefined;
   const headText = joinDeclarationLines(block.slice(0, block.findIndex(item => item.text.startsWith("|")))).replace(/\s*(?:→|->)\s*(\S+)$/u, " : $1");
   const head = /^def\s+(\S+)\s*(.*)$/u.exec(headText);
@@ -1240,7 +1264,7 @@ export function measuredDefinitionText(kernel: Kernel, scope: SurfaceScope, bloc
       (measuredCalls(node.condition, shortName).length > 0 || inCondition(node.yes) || inCondition(node.no));
     if (rows.some(row => inCondition(measuredTree(row.rhs, block[0]!.number, measuredPredicate(kernel, scope))))) return undefined;
     const compiled = compileMeasuredClauses(kernel, scope, groups.binders, clauseLines, block[0]!.number);
-    return `${headText} := ${compiled.body}`;
+    return { text: `${headText} := ${compiled.body}`, tests: compiled.tests };
   } catch { return undefined; }
 }
 
@@ -1253,8 +1277,9 @@ export function measuredDefinitionText(kernel: Kernel, scope: SurfaceScope, bloc
  */
 export function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope: SurfaceScope): string | undefined {
   const header = block[0]!;
-  const definition = measuredDefinitionText(kernel, scope, block);
-  if (definition === undefined) return undefined;
+  const measured = measuredDefinition(kernel, scope, block);
+  if (measured === undefined) return undefined;
+  const definition = measured.text;
   const assign = findTopLevel(definition, ":=");
   const head = /^def\s+(\S+)\s*(.*)$/u.exec(assign < 0 ? "" : definition.slice(0, assign).trim());
   if (!head) return undefined;
@@ -1267,7 +1292,9 @@ export function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope
   try { groups = parseBinderGroups(head[2]!, header.number); } catch { return undefined; }
   if (!groups.binders.length) return undefined;
   const parameters = groups.binders.map(item => item.name);
-  const calls: { readonly args: string[]; readonly conditions: string[] }[] = [];
+  // A condition with the constructor test it is, when it is one, and whether it holds.
+  interface Condition { readonly text: string; readonly test?: MeasuredTestShape; readonly holds: boolean }
+  const calls: { readonly args: string[]; readonly conditions: Condition[] }[] = [];
   // A call inside another call's arguments stands there as an arbitrary
   // natural number, as its value is one whatever it is.
   const inner: string[] = [];
@@ -1282,15 +1309,15 @@ export function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope
   };
   const deep = (text: string): { readonly args: string[] }[] =>
     callsIn(text).flatMap(call => [{ args: call.args.map(opaque) }, ...call.args.flatMap(deep)]);
-  const collect = (node: MeasuredTree, conditions: string[]): void => {
+  const collect = (node: MeasuredTree, conditions: Condition[]): void => {
     if (node.kind === "if") {
-      collect(node.yes, [...conditions, node.condition]);
-      collect(node.no, [...conditions, `¬(${node.condition})`]);
+      collect(node.yes, [...conditions, { text: node.condition, ...(node.test ? { test: node.test } : {}), holds: true }]);
+      collect(node.no, [...conditions, { text: `¬(${node.condition})`, ...(node.test ? { test: node.test } : {}), holds: false }]);
       return;
     }
     for (const call of deep(node.text)) calls.push({ args: call.args, conditions });
   };
-  collect(measuredTree(body, header.number, measuredPredicate(kernel, scope)), []);
+  collect(measuredTree(body, header.number, measuredPredicate(kernel, scope), measured.tests), []);
   if (calls.some(call => call.args.length !== parameters.length)) return undefined;
   // A parameter every call passes along unchanged may have any type; the
   // others range over the carriers of theirs.
@@ -1313,18 +1340,18 @@ export function inferMeasure(kernel: Kernel, block: readonly SourceLine[], scope
   const typedScope: SurfaceScope = { ...scope, binderTypes: new Map([...(scope.binderTypes ?? []), ...resolved.map(item => [item.name, item] as const)]),
     localFormulas: () => [...(scope.localFormulas?.() ?? []), ...typings] };
   const variables = new Set([...parameters, ...inner]);
-  const proves = (goalText: string, conditions: readonly string[]): boolean => {
+  const proves = (goalText: string, conditions: readonly Condition[]): boolean => {
     try {
       const goal = parseFormula(goalText, kernel, variables, header.number, typedScope);
       // A nonempty list's tail is one shorter, which the trial may use.
       const tails = conditions.flatMap(item => {
-        const nonempty = /^¬\(Grace\.Core\.Data\.List\.nil\.is\((\S+)\) = Grace\.Core\.Data\.Bool\.true\)$/u.exec(item);
-        const type = groups.binders.find(binder => binder.name === nonempty?.[1])?.type;
-        return nonempty && type && lists.includes(nonempty[1]!)
-          ? [measuredTyping(type, `Grace.Core.Data.List.cons.tail(${nonempty[1]})`),
-            `succ(length(Grace.Core.Data.List.cons.tail(${nonempty[1]}))) = length(${nonempty[1]})`] : [];
+        const nonempty = !item.holds && item.test?.ctor === "Grace.Core.Data.List.nil" ? item.test.value : undefined;
+        const type = groups.binders.find(binder => binder.name === nonempty)?.type;
+        return nonempty && type && lists.includes(nonempty)
+          ? [measuredTyping(type, `Grace.Core.Data.List.cons.tail(${nonempty})`),
+            `succ(length(Grace.Core.Data.List.cons.tail(${nonempty}))) = length(${nonempty})`] : [];
       });
-      const facts = [...conditions, ...tails].map(item => parseFormula(item, kernel, variables, header.number, typedScope));
+      const facts = [...conditions.map(item => item.text), ...tails].map(item => parseFormula(item, kernel, variables, header.number, typedScope));
       const locals = new Map(facts.map((formula, index) => [`h${index + 1}`, { formula, proof: assume(formula) }]));
       const tactic = lists.length ? ["try omega", "try simp [length.cons]", "try omega"] : ["omega"];
       elaborateTacticTheorem(kernel, "", [], [], [], goal, tactic.map(text => ({ number: header.number, text, indent: 2 })), scope,
