@@ -95,6 +95,12 @@ export interface CarrierNotation {
 }
 
 export interface PrettyOptions {
+  /**
+   * The variables, free and bound, of the formula being printed: a
+   * set-builder's printed variable avoids them, so it never reads as one of
+   * them.
+   */
+  readonly names?: ReadonlySet<string>;
   readonly rings?: readonly RingNotation[];
   /** Operations supplied by hypotheses in scope, printed with their declared tokens. */
   readonly operations?: readonly OperationNotation[];
@@ -508,6 +514,66 @@ export function lambdaDisplay(term: Term): { readonly variable: string; readonly
   return { variable, domain, body };
 }
 
+/**
+ * Lifted separations by name: their parameters, element, bound, and
+ * condition. A lifted name is the digest of this content, so one table
+ * serves every kernel. A set-builder prints as it is written, {x ∈ A | P},
+ * and that text reads back to the same lifted term.
+ */
+const separationDisplays = new Map<string, {
+  readonly parameters: readonly string[]; readonly element: string; readonly bound: Term; readonly condition: Formula;
+}>();
+
+export function registerSeparationDisplay(name: string, parameters: readonly string[], element: string, bound: Term, condition: Formula): void {
+  separationDisplays.set(name, { parameters, element, bound, condition });
+}
+
+/** The set-builder a lifted term denotes, its parameters replaced by the term's arguments. */
+export function separationDisplay(term: Term, names?: ReadonlySet<string>):
+  { readonly variable: string; readonly bound: Term; readonly condition: Formula } | undefined {
+  if (term.tag !== "app") return undefined;
+  const record = separationDisplays.get(term.fn);
+  if (!record || record.parameters.length !== term.args.length) return undefined;
+  const taken = new Set<string>(names);
+  for (const argument of term.args) for (const name of freeTermVariables(argument)) taken.add(name);
+  const preferred = record.bound.tag === "app" && record.bound.fn === "omega" ? ["n", "m", "k", "i", "j"] : ["x", "y", "z", "w"];
+  let variable = preferred.find(name => !taken.has(name)) ?? preferred[0]!;
+  for (let index = 1; taken.has(variable); index += 1) variable = `${preferred[0]}${index}`;
+  taken.add(variable);
+  // The condition's own binders, named canonically in the definition, get
+  // readable names that no argument mentions.
+  const readable = (formula: Formula, outer: ReadonlySet<string>): Formula => {
+    switch (formula.tag) {
+      case "bottom": case "eq": case "pred": return formula;
+      case "forall": case "exists": {
+        let name = formula.variable;
+        if (name.startsWith("σ")) {
+          const candidates = ["y", "z", "w", "u", "t", "s"];
+          name = candidates.find(item => !outer.has(item)) ?? "y";
+          for (let index = 1; outer.has(name); index += 1) name = `y${index}`;
+        }
+        const inner = new Set(outer); inner.add(name);
+        const body = name === formula.variable ? formula.body : substituteFormula(formula.body, formula.variable, v(name));
+        return { ...formula, variable: name, body: readable(body, inner) };
+      }
+      default: return { ...formula, left: readable(formula.left, outer), right: readable(formula.right, outer) };
+    }
+  };
+  let condition = readable(substituteFormula(record.condition, record.element, v(variable)), taken);
+  let bound = record.bound;
+  // The parameters are renamed apart first, so an argument that shares a
+  // parameter's name is not substituted twice.
+  record.parameters.forEach((parameter, index) => {
+    condition = substituteFormula(condition, parameter, v(`__separation${index}`));
+    bound = substituteTerm(bound, parameter, v(`__separation${index}`));
+  });
+  record.parameters.forEach((_, index) => {
+    condition = substituteFormula(condition, `__separation${index}`, term.args[index]!);
+    bound = substituteTerm(bound, `__separation${index}`, term.args[index]!);
+  });
+  return { variable, bound, condition };
+}
+
 export function formatTerm(term: Term, options?: PrettyOptions): string {
   if (options && options.ambiguous === undefined && (options.notations?.length || options.operations?.length)) {
     options = { ...options, ambiguous: ambiguousNotations([term], options) };
@@ -537,6 +603,13 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
   // whatever the sort of t.
   if (!options?.reparse && term.tag === "app" && term.fn === "succ" && term.args.length === 1) {
     return `${infixOperand(term.args[0]!, SHAPE_ADD, "left", options)} + 1`;
+  }
+  const separation = separationDisplay(term, options?.names);
+  if (separation) {
+    // A set-builder inside this one, in its bound or condition, names its
+    // own variable apart from this one's and from the condition's binders.
+    const inner = { ...options, names: formulaNames(separation.condition, new Set([...(options?.names ?? []), separation.variable])) };
+    return `{${separation.variable} ∈ ${formatTerm(separation.bound, inner)} | ${formatFormula(separation.condition, inner)}}`;
   }
   const lambda = lambdaDisplay(term);
   if (lambda) return `(${lambda.variable} ∈ ${formatTerm(lambda.domain, options)} ↦ ${formatTerm(lambda.body, options)})`;
@@ -1160,7 +1233,21 @@ function typedGuardAscription(
   return { variable: subject.name, text };
 }
 
+/** Every variable of a formula, free or bound. */
+function formulaNames(formula: Formula, into = new Set<string>()): Set<string> {
+  switch (formula.tag) {
+    case "bottom": return into;
+    case "eq": for (const name of freeTermVariables(formula.left)) into.add(name);
+      for (const name of freeTermVariables(formula.right)) into.add(name); return into;
+    case "pred": for (const argument of formula.args) for (const name of freeTermVariables(argument)) into.add(name); return into;
+    case "forall": case "exists": into.add(formula.variable); return formulaNames(formula.body, into);
+    default: formulaNames(formula.left, into); return formulaNames(formula.right, into);
+  }
+}
+
 export function formatFormula(formula: Formula, options?: PrettyOptions): string {
+  // Only once a set-builder has been lifted can a formula hold one.
+  if (separationDisplays.size && !options?.names) options = { ...options, names: formulaNames(formula) };
   if (options && options.ambiguous === undefined && (options.notations?.length || options.operations?.length)) {
     options = { ...options, ambiguous: ambiguousNotations(formulaTermList(formula), options) };
   }

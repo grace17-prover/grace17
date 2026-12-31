@@ -44,12 +44,17 @@ import type { ImplicitOverride, Token } from "./formula-parser.ts";
 import { QUOTIENT_NAT, elaborateApplicationArguments, matchImplicitTerm, membershipPlacements, missingNumeralAdvice, naturalizeRingNumerals, placementSorts, rejectAnnotatedArguments, rejectAnnotationAgainstOperand, rejectConflictingMembership, requiredTypedNumeral, ringNatSymbol, ringNumeral, sortOrigin, structureNumeral, termHasType, termTypeNames, typedNumeral } from "./sorts.ts";
 import { ANNOTATION_SORTS, ANNOTATION_TYPE_NAMES, annotationLabel, annotationSorts, functionNotationApplication, nearestFunctionName, registeredApplication, selectHypothesisOperation, selectRing, selectStructureOperation, sumStructure, typedOperandsOutsideHypothesis } from "./hypothesis-notation.ts";
 import { conditionalTerm } from "./positivity.ts";
+import { liftSeparation } from "../separation.ts";
+import { parseFormula } from "./formula-parser.ts";
 
 export function parseTerm(
   text: string, kernel: Kernel, variables: ReadonlySet<string>, line: number, scope: SurfaceScope, expectedSort?: string,
 ): Term {
   const conditional = conditionalTerm(text, kernel, variables, line, scope);
   if (conditional) return conditional;
+  // Each set-builder {x ∈ A | P} stands as one placeholder name while the
+  // term around it is read; its condition is a formula, read on its own.
+  text = setBuilderPlaceholders(text);
   // The index of a big operator is a natural number in its body: its sort
   // and the fact Nat(k) are in scope while the body is read.
   const boundTypes = new Map(scope.binderTypes ?? []);
@@ -210,7 +215,36 @@ export function parseTerm(
       throw error;
     }
   };
+  // A set-builder, {x ∈ A | P}: the bound is read as a term of its own and
+  // the condition as a formula with x in scope as a member of A, and the set
+  // is lifted to a Separation definition named by its content.
+  const setBuilderTerm = (written: SetBuilderText): Term => {
+    const variable = written.variable;
+    if (variables.has(variable) || boundVariables.has(variable)) {
+      throw new SurfaceError(line, `a set-builder binds a fresh variable; ${variable} is already in scope`);
+    }
+    const outerVariables = boundVariables.size ? new Set([...variables, ...boundVariables]) : variables;
+    const bound = parseTerm(written.bound, kernel, outerVariables, line, scope);
+    const indexType = bound.tag === "app" && bound.args.length === 0
+      ? bound.fn === "omega" ? "Nat" : shortName(bound.fn) === "ℝ" || shortName(bound.fn) === "reals" ? "Real" : "Set" : "Set";
+    const inner = new Set(outerVariables); inner.add(variable);
+    const innerTypes = new Map(scope.binderTypes ?? []);
+    innerTypes.set(variable, { name: variable, type: indexType });
+    const facts: Formula[] = [pred("in", v(variable), bound), ...(indexType === "Set" ? [] : [pred(indexType, v(variable))])];
+    const outer = scope.localFormulas;
+    const condition = parseFormula(written.condition, kernel, inner, line,
+      { ...scope, lambdaCodomain: undefined, binderTypes: innerTypes, localFormulas: () => [...(outer?.() ?? []), ...facts] });
+    try { return liftSeparation(kernel, variable, bound, condition).term; }
+    catch (error) {
+      if (error instanceof KernelError) throw new SurfaceError(line, error.message);
+      throw error;
+    }
+  };
   const elaborate = (node: TermSyntax, expected?: string): Term => {
+    if (node.kind === "name") {
+      const written = setBuilderTexts.get(node.text);
+      if (written) return setBuilderTerm(written);
+    }
     switch (node.kind) {
       case "infix": return infixTerm(node, expected);
       case "postfix": return postfixTerm(node, expected);
@@ -1135,6 +1169,63 @@ export const OPERATOR_MODULES: Readonly<Record<string, readonly string[]>> = {
   "/": ["Grace.Cumulus.Real.Inverse (ℝ)"],
   "∑": ["Grace.Cumulus.Real.FiniteSum (ℝ)"],
 };
+
+/** A set-builder as written: its variable, and the text of its bound and condition. */
+interface SetBuilderText {
+  readonly variable: string;
+  readonly bound: string;
+  readonly condition: string;
+}
+
+/**
+ * The set-builders written in terms, by the placeholder name each stands as
+ * while the term around it is read. A placeholder is named by the digest of
+ * its text, so the same text is the same placeholder in every term.
+ */
+const setBuilderTexts = new Map<string, SetBuilderText>();
+
+/**
+ * The text with each outermost set-builder {x ∈ A | P} replaced by its
+ * placeholder name: a brace whose content is a name, ∈, a bound, and a bar
+ * at the top level of the braces, the condition following the bar. Inner
+ * set-builders are replaced when the bound or the condition is read.
+ */
+export function setBuilderPlaceholders(text: string): string {
+  if (!text.includes("{") || !text.includes("|")) return text;
+  const opening = "([{⟨", closing = ")]}⟩";
+  let result = "";
+  let index = 0;
+  while (index < text.length) {
+    const open = text.indexOf("{", index);
+    if (open < 0) break;
+    const header = /^\{\s*([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*∈/u.exec(text.slice(open));
+    let close = -1, bar = -1;
+    if (header) {
+      let depth = 0;
+      for (let at = open + header[0].length; at < text.length; at += 1) {
+        const character = text[at]!;
+        if (opening.includes(character)) depth += 1;
+        else if (closing.includes(character)) {
+          if (depth === 0) { if (character === "}") close = at; break; }
+          depth -= 1;
+        } else if (character === "|" && depth === 0 && bar < 0) bar = at;
+      }
+    }
+    if (!header || close < 0 || bar < 0) {
+      result += text.slice(index, open + 1);
+      index = open + 1;
+      continue;
+    }
+    const source = text.slice(open, close + 1);
+    const placeholder = `_setBuilder_${sha256Hex(source).slice(0, 16)}`;
+    setBuilderTexts.set(placeholder, {
+      variable: header[1]!, bound: text.slice(open + header[0].length, bar).trim(), condition: text.slice(bar + 1, close).trim(),
+    });
+    result += `${text.slice(index, open)} ${placeholder} `;
+    index = close + 1;
+  }
+  return result + text.slice(index);
+}
 
 export function tokenizeWithAdvice(kernel: Kernel, text: string, line: number, operators: readonly string[]): Token[] {
   try {

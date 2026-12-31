@@ -33,7 +33,9 @@ Mathematical objects come in a few kinds, and each has its own declaration:
 
 Sets built by Separation and Replacement are written as terms:
 `{x ∈ A | P(x)}` is a bounded subset, and `{term(x) | x ∈ A}` is an image,
-whose functionality certificate the elaborator constructs and checks. An
+whose functionality certificate the elaborator constructs and checks. A
+bounded subset may also be written inline, inside any statement or proof
+(see [set-builders inside statements and proofs](#set-builders-inside-statements-and-proofs)). An
 unbounded comprehension is never admitted as a set, which is what keeps the
 proper classes above honest.
 A lambda `(x ∈ A ↦ e)` written inside a statement or a proof is such an
@@ -292,6 +294,52 @@ mathematical `class` keyword has nothing to do with type-class registration.
 Subset and image definitions are bounded by an existing set. They generate
 membership characterizations usable in proofs. The predicate in a subset may
 be undecidable; an arbitrary unbounded comprehension is not admitted as a set.
+
+### Set-builders inside statements and proofs
+
+I need not name a bounded subset to use it. A set-builder `{x ∈ A | P(x)}`
+may stand anywhere a term may, in a statement or a proof:
+
+```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat
+theorem nonempty_members (A : Set)
+  shows {x ∈ A | Nonempty(x)} ⊆ A
+proof
+  intros y hy
+  obtain ⟨yA, ne⟩ := hy
+  exact yA
+
+theorem above (k : Nat)
+  shows k + 1 ∈ {n ∈ ℕ | k < n}
+proof
+  have member : k + 1 ∈ ℕ by typecheck
+  have below : k < k + 1 by arith
+  exact ⟨member, below⟩
+```
+
+ZFC has no binders in terms, so Grace17 reads a set-builder as a
+definitional extension, as it reads a lambda (see
+[notation](notation.md#lambdas)). The parts of `A` and `P` that mention
+neither `x` nor a variable `P` binds become parameters, here `k`, and the
+set is defined by Separation over them, under a name made from the digest
+of that content: `σ` and sixteen hexadecimal digits. The same set-builder is
+therefore the same term in every statement and module, whatever its bound
+variables are called, so `{x ∈ A | ∃ y, y ∈ x} ⊆ {z ∈ A | ∃ w, w ∈ z}` holds
+by `exact` from its own hypothesis. Its one law is the membership property
+every Separation definition has, `t ∈ {x ∈ A | P(x)} ↔ t ∈ A ∧ P(t)`, so
+`obtain`, `simp`, `ext`, `rcases`, and `unfold` treat it as they treat a
+named set-builder. It prints back as written, and its name never appears in
+search results or suggestions.
+
+Two modules that do not import each other may each use the same
+set-builder, and so each define it; a module importing both meets the
+definition twice. The kernel and the independent checkers accept an
+identical Separation definition of such a name again as a no-op, and reject
+any other repeated definition (see
+[checker semantics](checker-semantics.md#lifted-set-builders)).
+
+A `def` whose body is a set-builder still introduces a named symbol with
+its own membership law, which is the better choice for a set the library
+refers to by name.
 
 ## Datatypes and executable recursion
 
