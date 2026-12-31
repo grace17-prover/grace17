@@ -85,13 +85,13 @@ proof
   const spelled = header + `
 theorem product (X : Real, n : Nat)
   shows (realNat(n!):R) * X = X * (realNat(n!):R) ∧
-    (realNat(n + 1):R) * X = (realNat(n + 1):R) * X ∧
+    (realNat(succ(n)):R) * X = (realNat(succ(n)):R) * X ∧
     (realNat(n):R) < X ∧ realNat(n!) = X
 proof
   sorry
 
 theorem natural (n : Nat)
-  shows add(n, 1) = succ(n) ∧ factorial(n) = factorial(n)
+  shows succ(n) = succ(n) ∧ factorial(n) = factorial(n)
 proof
   sorry
 
@@ -107,9 +107,10 @@ proof
   }
   const printed = statements(source);
   assert.equal(printed.get("product"), "∀ X : ℝ, ∀ n : ℕ, n! * X = X * n! ∧ (n + 1) * X = (n + 1) * X ∧ n < X ∧ n! = X");
-  assert.equal(printed.get("natural"), "∀ n : ℕ, n + 1 = succ(n) ∧ n! = n!");
+  // n + 1 is succ(n), and succ(n) prints as n + 1.
+  assert.equal(printed.get("natural"), "∀ n : ℕ, n + 1 = n + 1 ∧ n! = n!");
   // Beside a numeral the cast stays, since `n + 1` would read back as a natural sum.
-  assert.equal(printed.get("cast"), "∀ n : ℕ, realNat(succ(n)) = realNat(n) + 1");
+  assert.equal(printed.get("cast"), "∀ n : ℕ, realNat(n + 1) = realNat(n) + 1");
 });
 
 test("∑ k ≤ n is the sum below n + 1, its body extends over a product, and a declared sequence is written out", () => {
@@ -134,12 +135,13 @@ proof
   assert.equal(printed.get("summand"), "∀ u, ∀ n : ℕ, ∀ X : ℝ, ∑ k < n, uₖ + X = ∑ k < n, uₖ + X");
   assert.equal(printed.get("taylorSum"),
     "∀ (f : ℝ → ℝ), ∀ A B : ℝ, ∀ n : ℕ, ∑ k ≤ n, f⁽ᵏ⁾(A) * (B - A) ^ k / k! = ∑ k ≤ n, f⁽ᵏ⁾(A) * (B - A) ^ k / k!");
-  assert.throws(() => load(header + `
-theorem bad (n : Nat)
-  shows ∑ k < n, k! = realPartialSum(n, n)
+  // Any other body is the sum of its lambda.
+  assert.ok(load(header + `
+theorem factorials (n : Nat)
+  shows ∑ k < n, k! = realPartialSum((k ∈ ℕ ↦ k!), n)
 proof
   rfl
-`), (error: unknown) => error instanceof SurfaceError && /value of a graph declared as a sequence/u.test(error.message));
+`).theorems.size);
 });
 
 test("∀ k ≤ n binds a natural number below the bound and prints back in that form", () => {

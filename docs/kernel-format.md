@@ -120,6 +120,9 @@ The `kernel` object has these fields:
 | `datatypes` | sorted `[name, datatype-record]` pairs; a record contains its predicate, Set parameters, constructors, recursive and parameter-field indices, and `setTheoreticEncoding` flag |
 | `recursiveFunctions` | sorted `[name, recursive-record]` pairs |
 | `functionBodies` | sorted `[name, {parameters, body}]` pairs |
+| `computationRules` | sorted `[function-name, [theorem-name...]]` pairs, the theorems in registration order; the field is present only when some rule is registered |
+| `typingRules` | sorted `[predicate-name, [theorem-name...]]` pairs, likewise; present only when some typing rule is registered |
+| `ruleOrder` | every rule theorem, computation or typing, in registration order; present only when some rule is registered. A checker loading an environment document installs the rules in this order, each normalized under the rules before it |
 
 Formula AST tags are `bottom`, `eq`, `pred`, `imp`, `forall`, `and`, `or`,
 `iff`, and `exists`. Term AST tags are `var`, `app`, and `nat`. Pattern tags
@@ -351,17 +354,92 @@ Value = Natural(arbitrary-precision nonnegative integer)
       | Application(function-name, Value...)
 ```
 
-Normalize arguments before their application. Interpret `zero()` as natural
-0 and `succ(n)` as `n+1` when `n` is natural. Unfold an explicit or recursive
-definition only when its name occurs in the instruction's allow-list.
-Otherwise retain an `Application` value.
+Interpret `zero()` as natural 0 and `succ(n)` as `n+1` when `n` is natural.
+Unfold an explicit or recursive definition only when its name occurs in the
+instruction's allow-list. Otherwise retain an `Application` value.
 
-For an explicit definition, bind parameters to normalized arguments and
-evaluate its body. For a recursive definition, match its admitted constructor
-patterns. `zero` matches 0; `succ(p)` matches a positive natural and binds
-against one less; other constructors match `Application` values.
+An application `f(a₁, …, aₙ)` normalizes in this order:
 
-Record every definition unfolded. After normalizing both sides:
+1. **Selector.** If `f` is a permitted recursive definition whose decreasing
+   parameter is the first, with at least two parameters, every equation's
+   patterns after the first are binders, and every equation's body is one of
+   those binders (as `boolChoice(test, yes, no)` and `chooseNat`), normalize
+   `a₁` only. If an equation's first pattern matches it, record `f` and
+   normalize only the argument at the position of the binder that equation's
+   body names; that is the value. If none matches, the value is
+   `Application(f, v₁, a₂, …, aₙ)` with `v₁` the normalized first argument and
+   the other arguments as written (closed terms, not normalized), so a test
+   that is not a constructor never evaluates both branches.
+2. Otherwise normalize every argument, left to right.
+3. **Computation rules.** If the environment registers computation rules for
+   `f`, try them in registration order. A rule is skipped unless its theorem
+   name is in the allow-list. It applies when its left-side patterns match the
+   normalized arguments and every guard holds (below). The first that applies
+   is recorded by its theorem name, and the value is its right side,
+   normalized, under the pattern bindings. If any of `f`'s rules is in the
+   allow-list and none applies, the value is `Application(f, v₁, …, vₙ)`;
+   `f`'s own definition is not unfolded. If none of `f`'s rules is in the
+   allow-list, `f` is treated as if it had no rules, so a certificate made
+   before rules for `f` were registered means the same afterwards.
+4. For an explicit definition, bind parameters to the normalized arguments and
+   evaluate its body. For a recursive definition, match its admitted
+   constructor patterns. `zero` matches 0; `succ(p)` matches a positive natural
+   and binds against one less; other constructors match `Application` values.
+
+**Rule patterns.** When a rule is registered, each argument of its left side
+(each argument of a typing rule's conclusion) is normalized once by this
+relation, with no allow-list and nothing recorded, each variable standing for
+an opaque value `x` that no definition or rule applies to, and `succ(v)` of a
+value `v` that is not a natural left as the application `succ(v)` rather than
+unfolded by the definition of `succ`; the result, with the variables back in
+place, is the pattern. So `fst((a, b))` is matched as
+`fst({{a, a}, {a, b}})`, as evaluation leaves pairs. The rules registered
+before it apply during this normalization. Registration fails when a variable
+of the rule does not survive in its normalized patterns. Matching is then
+syntactic: a variable binds the value; a variable bound twice must meet
+structurally equal values. A natural literal matches that natural. `zero()`
+matches 0, and `succ(p)` matches a positive natural with `p` against one less.
+Any other application `g(p₁, …, pₖ)` matches an `Application` value with head
+`g` and `k` arguments matching `pᵢ`.
+
+**Guards.** A guard is any predicate `P(t₁, …, tₖ)`. Substitute the bindings and normalize each argument (recording what
+is unfolded). The guard holds when:
+
+- `P` is `Nat` and the value is a natural;
+- `P` is `in`, the set is `Application(omega)`, and the element is a natural;
+- `P` is the predicate of a datatype with `k − 1` parameters and the last value
+  is an `Application` of one of its constructors with the constructor's arity,
+  each recursive field again satisfying the datatype predicate with the same
+  parameters, and each field typed by parameter `j` a member of parameter `j`
+  in the sense of the previous item or of a typing rule for `in`;
+- or a **typing rule** for `P` applies: a registered theorem
+  `∀ x̄, G₁ → … → Gₘ → P(q₁, …, qₖ)` whose theorem name is in the
+  allow-list, tried in registration order, whose patterns `qᵢ` match the
+  values and whose own guards hold, decided the same way. The first typing
+  rule that decides a guard is recorded by its theorem name, like a
+  computation rule, so the rules a certificate may use are exactly the ones
+  it names, whatever else its environment registers.
+
+The cases are tried in a fixed order, because normalizing a typing rule's
+guard arguments may unfold definitions, and every unfolding is recorded:
+for `Nat`, a natural first and then typing rules for `Nat`; for `in`, the
+natural-in-`omega` case first and then typing rules for `in`; for any other
+predicate, typing rules first (in registration order) and then the datatype
+case. A typing rule's guards are decided with its bindings substituted and
+each argument normalized again. A guard
+`x ∈ S` is decided by the `in` cases above.
+
+A guard that does not hold makes the rule not apply. Guard decision is
+bounded by a depth of 10,000 nested typing rules. A function with a rule in
+the allow-list is never unfolded by its own definition. An environment document's `computationRules`,
+`typingRules`, and `ruleOrder` are checked like the events that made them:
+each listed theorem must be in the environment, have the shape its list
+requires, and appear exactly once in `ruleOrder`, and the rules are
+installed in `ruleOrder`. Replaying compiled modules reproduces the history
+that made them, so their patterns normalize the same way.
+
+Record every definition unfolded, and every computation rule applied by its
+theorem name; the allow-list names both. After normalizing both sides:
 
 1. their values must be structurally equal;
 2. the sorted set of definitions used must equal the supplied list.

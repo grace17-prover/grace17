@@ -3,9 +3,9 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
-import { pred, app, canonical, eq, formulaCanonical, freeFormulaVariables, freeTermVariables, nat, naturalValue, termCanonical, v, type Formula, type Term } from "./ast.ts";
-import type { Kernel } from "./kernel.ts";
-import { eqElim,
+import { pred, app, canonical, eq, formulaCanonical, formulaEquals, freeFormulaVariables, freeTermVariables, nat, naturalValue, substituteFormula, termCanonical, v, type Formula, type Term } from "./ast.ts";
+import { KernelError, type Kernel } from "./kernel.ts";
+import { eqElim, forallElim, forallIntro,
   andElimLeft, andElimRight, andIntro, assume, at, axiom, definition, iffElimLeft, iffElimRight, impElim, impIntro, symm, theorem,
   type Proof,
 } from "./proof.ts";
@@ -682,6 +682,16 @@ function retrieveDiscriminationRules(root: DiscriminationNode, tokens: readonly 
   return result;
 }
 
+/**
+ * Provers for goals about terms the rules cannot take apart: a sum
+ * bigSum(…) and a lifted lambda λ…(…), registered by lambda.ts. Each returns
+ * a checked proof or nothing; the search treats it as a direct fact.
+ */
+export const refinementHooks: ((kernel: Kernel, predicate: string, args: readonly Term[], assumptions: readonly Formula[],
+  facts: readonly Proof[], visibility?: ScopeVisibility) => Proof | undefined)[] = [];
+
+const hookedHead = (term: Term): boolean => term.tag === "app" && (term.fn.startsWith("λ") || term.fn.endsWith(".bigSum"));
+
 function prepareRuleProver(
   kernel: Kernel,
   rulesByPredicate: ReadonlyMap<string, readonly TypeRule[]>,
@@ -854,13 +864,58 @@ function prepareRuleProver(
     byScope.set(scope, { length: rules.length, rules: ordered });
     return ordered;
   };
+  // A member of S is a member of C under S ⊆ C, as a last resort for a
+  // membership the rules do not place: v ∈ V.carrier from v ∈ S and a
+  // registered Submodule(K, V, S). Never in the ambiguity-checked search.
+  const subsets = rejectAmbiguity ? [] : subsetRules(kernel, available);
+  const subsetsActive = new Set<string>();
   const solve = (wantedArguments: readonly Term[], wantedPredicate: string, depth = 0): Proof | undefined => {
+    const found = solveCore(wantedArguments, wantedPredicate, depth);
+    if (!found && wantedArguments.length === 2) {
+      const separated = separationInclusion(kernel, pred(wantedPredicate, ...wantedArguments), assumptions);
+      if (separated) return separated;
+    }
+    if (found || !subsets.length || wantedPredicate !== "in" || wantedArguments.length !== 2 || depth > 8) return found;
+    // Only into the carrier of a structure, V.carrier: number sets such as
+    // ℚ keep their own typing, so a cut A ⊆ ℚ adds no readings.
+    const carrier = wantedArguments[1]!;
+    if (carrier.tag !== "app" || carrier.fn.split(".").at(-1) !== "carrier") return found;
+    const key = goalKeys(wantedPredicate, wantedArguments);
+    if (subsetsActive.has(key)) return undefined;
+    subsetsActive.add(key);
+    try {
+      for (const rule of subsets) {
+        const statement = rule.formula;
+        if (statement.tag !== "forall" || statement.body.tag !== "imp") continue;
+        const conclusion = substituteFormula(statement.body.right, statement.variable, wantedArguments[0]!);
+        if (conclusion.tag !== "pred" || conclusion.pred !== "in" || !sameTerms(conclusion.args, wantedArguments)) continue;
+        const premise = substituteFormula(statement.body.left, statement.variable, wantedArguments[0]!);
+        if (premise.tag !== "pred") continue;
+        const evidence = solve(premise.args, premise.pred, depth + 1);
+        if (!evidence) continue;
+        const proof = impElim(forallElim(rule.proof, wantedArguments[0]!), evidence);
+        memo.set(key, proof);
+        return proof;
+      }
+    } finally { subsetsActive.delete(key); }
+    return undefined;
+  };
+  const solveCore = (wantedArguments: readonly Term[], wantedPredicate: string, depth = 0): Proof | undefined => {
     const key = goalKeys(wantedPredicate, wantedArguments);
     const cached = memo.get(key);
     if (cached) { counters.memoHits += 1; return cached; }
     if (cached === false || negatives.get(key)) { counters.memoHits += 1; return undefined; }
     const direct = directFacts.get(key);
     if (direct) { memo.set(key, direct); return direct; }
+    if (!rejectAmbiguity && refinementHooks.length && wantedArguments.some(hookedHead) && !active.get(key)) {
+      active.set(key, true);
+      try {
+        for (const hook of refinementHooks) {
+          const proof = hook(kernel, wantedPredicate, wantedArguments, assumptions, facts, visibility);
+          if (proof) { memo.set(key, proof); return proof; }
+        }
+      } finally { active.delete(key); }
+    }
     // `n ∈ ℕ` from `Nat(n)` by the library's `nat.omega`: a guard stated
     // either way is met by a fact stated the other way.
     if (!rejectAmbiguity && naturality?.omega && wantedPredicate === naturality.membership && wantedArguments.length === 2 &&
@@ -1501,7 +1556,44 @@ function projectRuleConclusion(proof: Proof, rule: TypeRule): Proof {
  * A conjunct over bare variables alone, `x ∈ A ∧ …`, answers every goal of
  * its predicate and is not a rule.
  */
+/**
+ * A local fact whose quantifiers and premises alternate, ∀ u, u ∈ S → ∀ v,
+ * v ∈ S → u + v ∈ S, as its prenex form ∀ u, ∀ v, u ∈ S → v ∈ S → u + v ∈ S,
+ * with the proof of that form; undefined when it has no alternation.
+ */
+function prenexFact(kernel: Kernel, proof: Proof, assumptions: readonly Formula[]): Proof | undefined {
+  let formula = kernel.checkProof(proof, assumptions);
+  const steps: ({ readonly variable: string } | { readonly premise: Formula })[] = [];
+  const taken = new Set([...assumptions.flatMap(item => [...freeFormulaVariables(item)]), ...freeFormulaVariables(formula)]);
+  let alternates = false, sawPremise = false;
+  for (let index = 0; formula.tag === "forall" || formula.tag === "imp"; index += 1) {
+    if (formula.tag === "forall") {
+      if (sawPremise) alternates = true;
+      let fresh = `__rule${index}`;
+      while (taken.has(fresh)) fresh += "_";
+      taken.add(fresh);
+      steps.push({ variable: fresh });
+      formula = substituteFormula(formula.body, formula.variable, v(fresh));
+    } else {
+      sawPremise = true;
+      steps.push({ premise: formula.left });
+      formula = formula.right;
+    }
+  }
+  if (!alternates) return undefined;
+  let body = proof;
+  for (const step of steps) body = "variable" in step ? forallElim(body, v(step.variable)) : impElim(body, assume(step.premise));
+  const premises = steps.flatMap(step => "premise" in step ? [step.premise] : []);
+  const variables = steps.flatMap(step => "variable" in step ? [step.variable] : []);
+  body = premises.reduceRight<Proof>((inner, premise) => impIntro(premise, inner), body);
+  body = variables.reduceRight<Proof>((inner, variable) => forallIntro(variable, inner), body);
+  try { kernel.checkProof(body, assumptions); return body; } catch { return undefined; }
+}
+
 function compileTypeRules(kernel: Kernel, name: string, proof: Proof, assumptions: readonly Formula[] = []): TypeRule[] {
+  // A local fact is read in prenex form, so that a closure fact
+  // ∀ u ∈ S, ∀ v ∈ S, u + v ∈ S places sums of members of S.
+  if (name.startsWith("local_")) proof = prenexFact(kernel, proof, assumptions) ?? proof;
   let formula = kernel.checkProof(proof, assumptions);
   const variables: string[] = [];
   while (formula.tag === "forall") {
@@ -1618,6 +1710,24 @@ function sameTerms(left: readonly Term[], right: readonly Term[]): boolean {
 }
 
 interface AvailableFact { readonly formula: Formula; readonly proof: Proof }
+
+/**
+ * S ⊆ C read as its rule ∀ x, x ∈ S → x ∈ C, so that a member of S is a
+ * member of C wherever the subset fact is in scope.
+ */
+function subsetRules(kernel: Kernel, available: readonly AvailableFact[]): AvailableFact[] {
+  return available.flatMap(fact => {
+    const subset = fact.formula;
+    if (subset.tag !== "pred" || subset.args.length !== 2 || subset.pred.split(".").at(-1) !== "Subset" ||
+        !kernel.definitions.get(subset.pred)?.properties.has("equation")) return [];
+    try {
+      const law = at(definition(subset.pred), ...subset.args);
+      const statement = kernel.checkProof(law, []);
+      return statement.tag === "iff" && statement.right.tag === "forall"
+        ? [{ formula: statement.right, proof: impElim(iffElimLeft(law), fact.proof) }] : [];
+    } catch { return []; }
+  });
+}
 
 function expandFacts(
   kernel: Kernel, assumptions: readonly Formula[], proofs: readonly Proof[], visibility?: ScopeVisibility,
@@ -1828,4 +1938,34 @@ export function refuteLiteralEquation(kernel: Kernel, facts: readonly { readonly
     if (distinct) return impElim(distinct, fact.proof);
   }
   return undefined;
+}
+
+/**
+ * Evidence for `{x ∈ A | P} ⊆ A`: an inclusion predicate, defined as
+ * `∀ x ∈ S, x ∈ T`, whose left side is a separation over the right side.
+ * The proof unfolds the inclusion and takes the bound from the
+ * separation's membership law; undefined when the shape does not fit.
+ */
+export function separationInclusion(kernel: Kernel, wanted: Formula, assumptions: readonly Formula[]): Proof | undefined {
+  if (wanted.tag !== "pred" || wanted.args.length !== 2) return undefined;
+  const [subset, bound] = wanted.args as [Term, Term];
+  if (subset.tag !== "app" || kernel.definitions.get(subset.fn)?.kind !== "separation") return undefined;
+  if (kernel.definitions.get(wanted.pred)?.kind !== "predicate") return undefined;
+  try {
+    const unfolding = at(definition(wanted.pred, "equation"), subset, bound);
+    const equivalence = kernel.checkProof(unfolding, assumptions);
+    if (equivalence.tag !== "iff") return undefined;
+    const body = equivalence.right;
+    if (body.tag !== "forall" || body.body.tag !== "imp") return undefined;
+    const element = body.variable;
+    if (assumptions.some(item => freeFormulaVariables(item).has(element))) return undefined;
+    const member = body.body.left;
+    const membership = at(definition(subset.fn, "membership"), ...subset.args, v(element));
+    const inside = andElimLeft(impElim(iffElimLeft(membership), assume(member)));
+    const proof = impElim(iffElimRight(unfolding), forallIntro(element, impIntro(member, inside)));
+    return formulaEquals(kernel.checkProof(proof, assumptions), wanted) ? proof : undefined;
+  } catch (error) {
+    if (error instanceof KernelError) return undefined;
+    throw error;
+  }
 }

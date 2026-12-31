@@ -10,7 +10,7 @@
 const normalize = (value: string): string => value.normalize("NFKC").toLocaleLowerCase("en");
 const grams = (text: string): Set<string> => new Set(Array.from({ length: Math.max(0, text.length - 2) }, (_, i) => text.slice(i, i + 3)));
 const tokens = (text: string): string[] => text.match(/\?[\p{L}_][\p{L}\p{N}_.]*|[\p{L}\p{N}_][\p{L}\p{N}_.]*|[^\s]/gu) || [];
-const declaration = /^(?:(?:noncomputable|transfinite|foundation|well-founded)\s+)*(defgraph|defchoose|defunique|def|define|predicate|class|datatype|structure|theorem|lemma|instance)\s+([^\s({:]+)/u;
+const declaration = /^(private\s+)?(?:(?:noncomputable|transfinite|foundation|well-founded)\s+)*(defgraph|defchoose|defunique|def|define|predicate|class|datatype|structure|theorem|lemma|instance)\s+([^\s({:]+)/u;
 
 /** One source declaration as the search index records it. */
 export interface SearchDeclaration {
@@ -29,10 +29,12 @@ export interface SearchDeclaration {
   readonly documentation: string;
   /** Section variables and hypotheses in scope at the declaration. */
   readonly context: string;
+  /** A `private` declaration: usable in its module only, and listed only under `visibility:private` or `visibility:all`. */
+  readonly private?: true;
 }
 
 export interface SearchCriterion {
-  readonly field: "text" | "name" | "module" | "kind" | "symbol" | "conclusion" | "pattern";
+  readonly field: "text" | "name" | "module" | "kind" | "symbol" | "conclusion" | "pattern" | "visibility";
   readonly value: string;
   readonly exclude: boolean;
 }
@@ -44,6 +46,8 @@ export interface SearchResult {
   readonly cached: boolean;
   readonly milliseconds: number;
   readonly results: readonly SearchDeclaration[];
+  /** With no result under the default visibility, the private declarations the query matches; `visibility:all` lists them. */
+  readonly privateMatches?: number;
 }
 
 export interface SearchBudget { remaining: number }
@@ -103,9 +107,9 @@ export function scanSearchDeclarations(file: string, source: string): SearchDecl
       j++;
     }
     const signature = header.join("\n"), statement = /\bshows\s+([\s\S]*)/.exec(signature)?.[1] || signature;
-    found.push({ name: [...namespaces, match[2]!].join("."), short: match[2]!, kind: match[1]!,
+    found.push({ name: [...namespaces, match[3]!].join("."), short: match[3]!, kind: match[2]!,
       file, module, line: i + 1, signature, conclusion: statement,
-      documentation: comments.join("\n"), context: context.join("\n") });
+      documentation: comments.join("\n"), context: context.join("\n"), ...(match[1] ? { private: true as const } : {}) });
     comments = [];
   }
   return found;
@@ -264,7 +268,7 @@ export function parseSearchQuery(query: string): SearchCriterion[] {
     if (/\s/.test(query[pos]!)) { pos++; continue; }
     let exclude = false;
     if (query[pos] === "-") { exclude = true; pos++; }
-    const fieldMatch = /^(name|module|kind|symbol|conclusion|pattern):/u.exec(query.slice(pos));
+    const fieldMatch = /^(name|module|kind|symbol|conclusion|pattern|visibility):/u.exec(query.slice(pos));
     let field: SearchCriterion["field"] = "text";
     let spaced = false;
     if (fieldMatch) {
@@ -274,7 +278,7 @@ export function parseSearchQuery(query: string): SearchCriterion[] {
       // is one conclusion criterion.
       while (pos < query.length && /\s/.test(query[pos]!)) { pos++; spaced = true; }
     }
-    else if (/^\w+:/u.test(query.slice(pos))) throw new Error("Unknown filter. Use name:, module:, kind:, symbol:, conclusion:, or pattern:.");
+    else if (/^\w+:/u.test(query.slice(pos))) throw new Error("Unknown filter. Use name:, module:, kind:, symbol:, conclusion:, pattern:, or visibility:.");
     let value = "";
     if (query[pos] === '"') {
       pos++;
@@ -291,6 +295,9 @@ export function parseSearchQuery(query: string): SearchCriterion[] {
       while (pos < query.length && !/\s/.test(query[pos]!)) value += query[pos++];
     }
     if (!value) throw new Error("Give each filter a value.");
+    if (field === "visibility" && !["exported", "private", "all"].includes(normalize(value))) {
+      throw new Error("visibility: takes exported, private, or all.");
+    }
     criteria.push({ field, value: normalize(value), exclude });
   }
   if (criteria.length > 24) throw new Error("Use at most 24 search criteria.");
@@ -363,8 +370,11 @@ export class LibrarySearchIndex {
     // A conclusion criterion with wildcards is a pattern over the conclusion;
     // a name criterion matches its pieces, so `mul_eq_zero` finds `mul.eq_zero_iff`.
     const patterned = (c: SearchCriterion): boolean => c.field === "pattern" || (c.field === "conclusion" && tokens(c.value).some(isWildcard));
+    // Private declarations are listed only when the query asks for them.
+    const visibility = criteria.find(c => c.field === "visibility")?.value ?? "exported";
+    const shown = (r: SearchRecord): boolean => visibility === "all" || (visibility === "private") === Boolean(r.private);
     for (const c of criteria) {
-      if (c.exclude) continue;
+      if (c.exclude || c.field === "visibility") continue;
       const anchors = patterned(c) ? tokens(c.value).filter(t => !isWildcard(t)) : c.field === "name" ? namePieces(c.value) : [c.value];
       for (const value of anchors) for (const gram of grams(value)) lists.push(this.postings.get(gram) || new Set());
     }
@@ -375,8 +385,10 @@ export class LibrarySearchIndex {
     const shapeOf = (c: SearchCriterion): string => { if (!shapes.has(c.value)) shapes.set(c.value, conclusionShape(c.value)); return shapes.get(c.value)!; };
     for (const id of candidates) {
       const r = this.records.get(id)!;
+      if (!shown(r)) continue;
       let matches = true, score = 0;
       for (const c of criteria) {
+        if (c.field === "visibility") continue;
         const value = c.field === "conclusion" || c.field === "pattern" ? r.conclusion : c.field === "symbol" ? r.signature : c.field === "text" ? r.text : r[c.field];
         let found: boolean;
         if (patterned(c)) {
@@ -406,7 +418,10 @@ export class LibrarySearchIndex {
       if (matches) hits.push({ r, score });
     }
     hits.sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name) || a.r.file.localeCompare(b.r.file));
+    const privateMatches = hits.length === 0 && !criteria.some(c => c.field === "visibility")
+      ? this.search(`${query} visibility:private`, 1).total : 0;
     const result: SearchResult = { total: hits.length, indexed: this.records.size, candidates: candidates.length, cached: false,
+      ...(privateMatches ? { privateMatches } : {}),
       milliseconds: globalThis.performance.now() - started, results: hits.slice(0, Math.max(1, Math.min(200, limit))).map(({ r }) => {
         const { text, trigrams, conclusionTokens, ...item } = r; return item;
       }) };

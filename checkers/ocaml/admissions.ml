@@ -316,6 +316,14 @@ let define_structural e o =
        ; ("admission", Str "structural") ]) ;
   record e name "recursive" ps properties
 
+(* A law of a lifted lambda already admitted with this statement. *)
+let lifted_law_again e name statement =
+  let first = List.hd (String.split_on_char '.' name) in
+  lifted_symbol first
+  && match Hashtbl.find_opt e.theorems name with
+     | Some existing -> same_formula existing statement
+     | None -> false
+
 let define_replacement e o =
   enabled e "replacement" ;
   let name = str (get o "name")
@@ -325,7 +333,12 @@ let define_replacement e o =
   and output = str (get o "output")
   and relation = get o "relation" in
   parameters ps ;
-  fresh_name e name ;
+  (* A lifted lambda is named by its content: the same definition admitted
+     again, by a module that does not import the first, adds nothing. *)
+  let existing =
+    if lifted_symbol name then Hashtbl.find_opt e.definitions name else None
+  in
+  if existing = None then fresh_name e name ;
   check_term e domain ;
   check_formula e relation ;
   require
@@ -351,7 +364,6 @@ let define_replacement e o =
                (conj relation (forall other (imp at_other (eq (v other) (v output))))))))
   in
   Ast_proof.expect e (get o "functionality") expected ;
-  Hashtbl.add e.functions name (Num (List.length ps)) ;
   let member = fresh "member" forbidden in
   let membership =
     foralls
@@ -363,8 +375,20 @@ let define_replacement e o =
                (pred "in" [v input; domain])
                (subst_formula relation output (v member)))))
   in
-  record e name "replacement" ps
-    [("functionality", expected); ("membership", membership)]
+  match existing with
+  | Some d ->
+      let properties = get d "properties" in
+      require
+        ( get d "kind" = Str "replacement"
+        && List.length (arr (get d "parameters")) = List.length ps
+        && List.length (pairs properties) = 2
+        && same_formula (get properties "functionality") expected
+        && same_formula (get properties "membership") membership )
+        ("duplicate logical symbol " ^ name)
+  | None ->
+      Hashtbl.add e.functions name (Num (List.length ps)) ;
+      record e name "replacement" ps
+        [("functionality", expected); ("membership", membership)]
 
 let require_recursion e =
   enabled e "separation" ;
@@ -946,6 +970,89 @@ let define_well_founded e o =
         (fun i f -> ("termination.decrease." ^ string_of_int i, f))
         !obligations )
 
+(* A proved theorem ∀ x̄, G₁ → … → Gₘ → C registered for ground computation:
+   C is f(p̄) = B, a computation rule of the declared non-constructor f, or a
+   predicate P(q̄), a typing rule of P. The variables are distinct, the
+   patterns mention every one of them, and each guard is a predicate whose
+   last argument is a variable. *)
+let register_computation_rule e theorem =
+  let statement =
+    match Hashtbl.find_opt e.theorems theorem with
+    | Some f -> f
+    | None -> fail ("unknown theorem for a computation rule " ^ theorem)
+  in
+  require
+    (not (Hashtbl.mem e.computation_theorems theorem))
+    ("duplicate computation rule " ^ theorem) ;
+  let rec quantifiers acc f =
+    if tag f = "forall" then quantifiers (str (get f "variable") :: acc) (get f "body")
+    else (List.rev acc, f)
+  in
+  let variables, body = quantifiers [] statement in
+  let rec premises acc f =
+    if tag f = "imp" then premises (get f "left" :: acc) (get f "right")
+    else (List.rev acc, f)
+  in
+  let guards, body = premises [] body in
+  require
+    (List.length (List.sort_uniq compare variables) = List.length variables)
+    ("computation rule rebinds a variable " ^ theorem) ;
+  let check_guards () =
+    List.iter
+      (fun g ->
+        require (tag g = "pred")
+          ("computation rule guard is not a predicate " ^ theorem) )
+      guards
+  in
+  let binds_all patterns =
+    let bound =
+      List.fold_left (fun acc p -> Names.union acc (free_term p)) Names.empty patterns
+    in
+    List.for_all (fun x -> Names.mem x bound) variables
+  in
+  (* Patterns meet values as evaluation leaves them: each is normalized once,
+     its variables opaque, under the rules registered before it. *)
+  let normalized patterns =
+    let env = checking_snapshot e in
+    let ps = List.map (Compute.normalize_pattern env) patterns in
+    require (binds_all ps)
+      ("computation rule loses a variable when its patterns are evaluated " ^ theorem) ;
+    Hashtbl.replace e.rule_patterns theorem (Arr ps)
+  in
+  let append table key =
+    let previous = Option.value (Hashtbl.find_opt table key) ~default:[] in
+    Hashtbl.replace table key (previous @ [theorem])
+  in
+  ( match tag body with
+  | "pred" when arr (get body "args") <> [] ->
+      require (binds_all (arr (get body "args")))
+        ("typing rule must bind every variable in its conclusion " ^ theorem) ;
+      check_guards () ;
+      normalized (arr (get body "args")) ;
+      append e.typing_rules (str (get body "pred"))
+  | "eq" when tag (get body "left") = "app" ->
+      let left = get body "left" in
+      let fn = str (get left "fn") in
+      let is_constructor =
+        try ignore (constructor e fn) ; true with Reject _ -> false
+      in
+      require
+        ( fn <> "zero" && fn <> "succ" && (not is_constructor)
+        && Hashtbl.mem e.functions fn )
+        ( "computation rule must rewrite a declared function that is not a \
+           constructor " ^ theorem ) ;
+      require (binds_all (arr (get left "args")))
+        ("computation rule must bind every variable in its left side " ^ theorem) ;
+      check_guards () ;
+      normalized (arr (get left "args")) ;
+      append e.computation_rules fn
+  | _ ->
+      fail
+        ( "computation rule must conclude f(patterns) = term or a predicate "
+        ^ theorem ) ) ;
+  Hashtbl.replace e.computation_theorems theorem () ;
+  e.rule_order <- theorem :: e.rule_order
+
 let replay e event =
   let operation = str (get event "operation") and p = get event "payload" in
   ignore (obj p) ;
@@ -967,12 +1074,14 @@ let replay e event =
   | "defineWellFoundedFunction" -> define_well_founded e (get p "options")
   | "reifyUnaryOperation" -> reify_unary e (get p "options")
   | "defineUniqueFunction" -> define_unique e (get p "options")
+  | "registerComputationRule" -> register_computation_rule e (s "theorem")
   | "addTheorem" ->
       let name = s "name" and statement = get p "statement" in
+      let again = lifted_law_again e name statement in
       require
-        (name <> "" && not (Hashtbl.mem e.axioms name || Hashtbl.mem e.theorems name))
+        (name <> "" && not (Hashtbl.mem e.axioms name || (Hashtbl.mem e.theorems name && not again)))
         "duplicate theorem" ;
       closed e statement ;
       Ast_proof.expect e (get p "proof") statement ;
-      Hashtbl.add e.theorems name statement
+      if not again then Hashtbl.add e.theorems name statement
   | _ -> fail ("unsupported G17C admission operation " ^ operation)

@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { ensureCheckerBuilt } from "./helpers/checker-build.ts";
 import {
   app, compileProofModule, compute, createZfKernel, encodeProofMachineBinary, eq, evaluateNative,
   exportKernelEnvironment, exportTheorem, loadModuleSourceGraph, nat,
@@ -130,15 +131,11 @@ proof
 `;
 
 function ensureRust(): void {
-  if (existsSync(rust)) return;
-  const build = spawnSync("bash", ["checkers/rust/build.sh"], { cwd: root, encoding: "utf8", timeout: 900_000 });
-  assert.equal(build.status, 0, build.stderr);
+  ensureCheckerBuilt("rust", [rust]);
 }
 
 function ensureOcaml(): void {
-  if (existsSync(ocaml)) return;
-  const build = spawnSync("bash", ["checkers/ocaml/build.sh"], { cwd: root, encoding: "utf8", timeout: 900_000 });
-  assert.equal(build.status, 0, build.stderr);
+  ensureCheckerBuilt("ocaml", [ocaml]);
 }
 
 function runChecker(name: "python" | "rust" | "ocaml", machine: string, environment: string): void {

@@ -139,7 +139,7 @@ proof
 `);
 });
 
-test("ring reads a quotient by a numeral, and says that a quotient by a term is an atom", () => {
+test("ring reads a quotient by a numeral, and names a divisor it cannot prove nonzero", () => {
   check(real + `
 theorem halvesByRing (x : Real)
   shows x / 2 + x / 2 = x
@@ -152,8 +152,7 @@ theorem cancelByRing (x y : Real)
 proof
   ring
 `);
-  assert.match(message, /different normal forms; a quotient t \/ u by a term is an atom for ring/u);
-  assert.match(message, /realDiv\.eq_mul_inv or a named constant such as oneHalf/u);
+  assert.match(message, /different normal forms; ring could not prove y ≠ 0, so it does not clear that division/u);
 });
 
 test("a have proposition may begin on the next, more indented line", () => {

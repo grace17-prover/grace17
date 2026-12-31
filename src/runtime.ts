@@ -4,7 +4,7 @@
 // Authors: Grant Passmore
 
 import type { Pattern, RecursiveFunctionRecord, Kernel } from "./kernel.ts";
-import { app, nat, naturalValue, termEquals, v, type Term } from "./ast.ts";
+import { app, freeTermVariables, nat, naturalValue, termEquals, v, type Term } from "./ast.ts";
 import { KernelError } from "./errors.ts";
 
 export type NativeValue = bigint | NativeApplication;
@@ -34,6 +34,8 @@ interface RuntimeState {
   readonly shortcutSpecializations: Map<string, NaturalShortcut | false>;
   readonly usedDefinitions: Set<string>;
   readonly allowedDefinitions?: ReadonlySet<string>;
+  /** Normalizing a rule pattern: succ of a non-natural stays succ(…). */
+  readonly pattern?: boolean;
 }
 
 type NaturalOperator = "add" | "mul" | "factorial";
@@ -76,6 +78,26 @@ export function evaluateNative(
   };
   const value = evaluate(kernel, term, new Map(), state);
   return nativeResult(value, state);
+}
+
+/**
+ * A rule's pattern in normal form: evaluated with each variable an opaque
+ * value, so the pattern meets values as evaluation leaves them, as (a, b)
+ * becomes {{a, a}, {a, b}}. Nothing is recorded and no allow-list applies.
+ */
+export function normalizeNativePattern(kernel: Kernel, term: Term, fuel = 1_000_000): Term {
+  const opaque = "\u0000pattern:";
+  const environment = new Map<string, NativeValue>([...freeTermVariables(term)].map(name =>
+    [name, { tag: "app", fn: `${opaque}${name}`, args: [] } as NativeApplication]));
+  const state: RuntimeState = {
+    remaining: fuel, calls: 0, reductions: 0, cacheHits: 0,
+    memo: new Map(), prefixes: new Map(), valueKeys: new WeakMap(), naturalSpecializations: new Map(), decisionSpecializations: new Map(), shortcutSpecializations: new Map(), usedDefinitions: new Set(),
+    pattern: true,
+  };
+  const restore = (value: Term): Term => value.tag !== "app" ? value
+    : value.fn.startsWith(opaque) && !value.args.length ? v(value.fn.slice(opaque.length))
+      : app(value.fn, ...value.args.map(restore));
+  return restore(nativeValueToTerm(evaluate(kernel, term, environment, state)));
 }
 
 export function evaluateNativeNat(kernel: Kernel, term: Term, fuel = 10_000_000): bigint {
@@ -128,8 +150,59 @@ function evaluate(
     return value;
   }
 
+  // A selector, boolChoice(test, yes, no): its first argument, then only
+  // the argument its equation chooses.
+  const permitted = state.allowedDefinitions === undefined || state.allowedDefinitions.has(term.fn);
+  if (permitted && kernel.isSelector(term.fn)) {
+    const record = kernel.recursiveFunctions.get(term.fn)!;
+    const first = evaluate(kernel, term.args[0]!, environment, state, override);
+    for (const equation of record.equations) {
+      if (!match(equation.patterns[0]!, first, new Map())) continue;
+      const body = equation.body;
+      const chosen = equation.patterns.findIndex(pattern => pattern.tag === "bind" && body.tag === "var" && pattern.name === body.name);
+      if (state.remaining-- <= 0) throw new KernelError("Native evaluation exhausted its fuel");
+      state.calls += 1;
+      state.reductions += 1;
+      state.usedDefinitions.add(term.fn);
+      return evaluate(kernel, term.args[chosen]!, environment, state, override);
+    }
+    // A test that is not a constructor leaves the choice standing, its
+    // branches as written (closed under the environment), so a stuck test
+    // never evaluates both.
+    if (state.remaining-- <= 0) throw new KernelError("Native evaluation exhausted its fuel");
+    state.calls += 1;
+    return { tag: "app", fn: term.fn, args: [first, ...term.args.slice(1).map(item => closeNative(item, environment))] };
+  }
   const args = term.args.map(argument => evaluate(kernel, argument, environment, state, override));
   return invoke(kernel, term.fn, args, state, override);
+}
+
+/** A term with its variables replaced by their native values, as a native value of the same shape. */
+function closeNative(term: Term, environment: ReadonlyMap<string, NativeValue>): NativeValue {
+  if (term.tag === "nat") return BigInt(term.value);
+  if (term.tag === "var") {
+    const value = environment.get(term.name);
+    if (value === undefined) throw new KernelError(`Cannot natively evaluate free variable ${term.name}`);
+    return value;
+  }
+  return { tag: "app", fn: term.fn, args: term.args.map(item => closeNative(item, environment)) };
+}
+
+/** Match a computation rule's pattern against a native value. */
+function matchRule(pattern: Term, value: NativeValue, bindings: Map<string, NativeValue>): boolean {
+  if (pattern.tag === "var") {
+    const previous = bindings.get(pattern.name);
+    if (previous !== undefined) return nativeValueEquals(previous, value);
+    bindings.set(pattern.name, value);
+    return true;
+  }
+  if (pattern.tag === "nat") return typeof value === "bigint" && value === BigInt(pattern.value);
+  if (pattern.fn === "zero" && pattern.args.length === 0 && value === 0n) return true;
+  if (pattern.fn === "succ" && pattern.args.length === 1 && typeof value === "bigint" && value > 0n) {
+    return matchRule(pattern.args[0]!, value - 1n, bindings);
+  }
+  if (typeof value === "bigint" || value.fn !== pattern.fn || value.args.length !== pattern.args.length) return false;
+  return pattern.args.every((item, index) => matchRule(item, value.args[index]!, bindings));
 }
 
 function invoke(
@@ -143,11 +216,41 @@ function invoke(
   state.calls += 1;
   if (fn === "zero" && args.length === 0) return 0n;
   if (fn === "succ" && args.length === 1 && typeof args[0] === "bigint") return args[0] + 1n;
+  // In a rule pattern, succ(p) of a pattern p that is not a natural is the
+  // successor pattern, matched against a positive natural; its set-theoretic
+  // definition is not unfolded.
+  if (state.pattern && fn === "succ" && args.length === 1) return { tag: "app", fn, args };
   if (override && fn === override.fn && nativeArgsEqual(args, override.args)) return override.value;
 
   const memoKey = `${fn}(${args.map(value => valueKey(value, state.valueKeys)).join(",")})`;
   const cached = state.memo.get(memoKey);
   if (cached !== undefined) { state.cacheHits += 1; return cached; }
+
+  // A computation rule whose patterns match and whose guards hold.
+  for (const rule of kernel.computationRules.get(fn) ?? []) {
+    if (state.allowedDefinitions !== undefined && !state.allowedDefinitions.has(rule.theorem)) continue;
+    const bindings = new Map<string, NativeValue>();
+    if (!rule.left.args.every((pattern, index) => matchRule(pattern, args[index]!, bindings))) continue;
+    const normalize = (item: Term): Term => nativeValueToTerm(evaluate(kernel, item, new Map(), state, override));
+    if (!rule.guards.every(guard => guard.tag === "pred" && kernel.decideComputationGuard(guard.pred,
+      guard.args.map(item => nativeValueToTerm(evaluate(kernel, item, bindings, state, override))), normalize, 0,
+      state.allowedDefinitions, state.usedDefinitions))) continue;
+    state.reductions += 1;
+    state.usedDefinitions.add(rule.theorem);
+    const value = evaluate(kernel, rule.right, bindings, state, override);
+    state.memo.set(memoKey, value);
+    return value;
+  }
+  // A function with rules computes by them alone: when none applies, the
+  // application is a value, as integerClass(5, 0) is. Under an allow-list
+  // only its allowed rules count, so a certificate made where the function
+  // had no rules still unfolds it where rules were added since.
+  const ruled = kernel.computationRules.get(fn);
+  if (ruled && (state.allowedDefinitions === undefined || ruled.some(rule => state.allowedDefinitions!.has(rule.theorem)))) {
+    const value: NativeApplication = { tag: "app", fn, args };
+    state.memo.set(memoKey, value);
+    return value;
+  }
 
   const permitted = state.allowedDefinitions === undefined || state.allowedDefinitions.has(fn);
   const recursive = permitted ? kernel.recursiveFunctions.get(fn) : undefined;

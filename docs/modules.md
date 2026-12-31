@@ -316,10 +316,11 @@ namespace leaves that namespace active.
 | `end Name` | End the innermost section; the name must match. |
 | `end` | End the innermost section without repeating its name. |
 
-- Sections support `theorem`, `lemma`, and `instance` declarations and the
+- Sections support `theorem`, `lemma`, and `instance` declarations, the
   definition forms listed under [definitions in a
-  section](#definitions-in-a-section). Imports, namespace declarations, and
-  `export open` belong outside sections.
+  section](#definitions-in-a-section), and `register` and `local register`
+  declarations. Imports, namespace declarations, and `export open` belong
+  outside sections.
 - An instance takes only the section context its conclusion fixes: the
   section variables its conclusion, its own binders, and its own `requires`
   clauses mention, and of the section hypotheses those about these
@@ -346,6 +347,58 @@ namespace leaves that namespace active.
 The Workbench highlights these commands and provides declaration help on hover.
 Proof and goal-history locations retain their original source lines. Editing a
 shared hypothesis invalidates affected cached theorem checks.
+
+## What a module exports
+
+A module exports every declaration and every registration it makes, inside
+sections included, unless it says otherwise. The two ways to say otherwise
+differ because names and registrations reach an importer differently: a
+name acts only where someone writes it, while a registration such as
+`register simp` acts on every importer's proofs unasked.
+
+| Form | Reach |
+| --- | --- |
+| `theorem t`, `def f`, … | this module and every module that imports it |
+| `private theorem t`, `private def f`, … | this module only |
+| `register simp t`, `register arith t`, … | this module and every module that imports it |
+| `local register simp t`, … | to the end of the enclosing section, or of the module |
+
+A `private` declaration is checked like any other, and the exported
+theorems that use it keep their proofs; an importer cannot name it, is told
+that it is private when it tries, and `g17 search` does not list it. A
+registration of a private theorem must be `local`, since an exported one
+would hand importers a rule they cannot name. A `local register` is
+withdrawn at the `end` of its section, or at the end of the module, and is
+never exported, so the scaffolding of a long argument — lemmas and the
+simp rules that combine them — can stay inside it while its results
+leave:
+
+```g17 fragment
+private theorem helper (n : Nat)
+  shows n + 0 = n
+proof
+  arith
+
+section Scratch
+variable (m : Nat)
+
+theorem doubled
+  shows m + 0 = m
+proof
+  arith
+
+local register simp doubled
+
+theorem uses
+  shows m + 0 + 0 = m
+proof
+  simp
+end Scratch
+```
+
+Here `uses` and `doubled` are exported, `helper` is not, and `simp` no
+longer rewrites with `doubled` after `end Scratch`. A computation rule, a
+ring form, and a large cardinal registration cannot be local.
 
 ## Scoped ring operations
 

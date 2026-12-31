@@ -79,11 +79,12 @@ The admission operations and payloads are:
 | `defineWellFoundedFunction` | `{options}` including all termination proofs |
 | `defineSubset` | `{name, parameters, element, bound, condition}` |
 | `reifyUnaryOperation` | `{options}` including the closure proof |
-| `defineReplacement` | `{options}` including the functionality proof |
+| `defineReplacement` | `{options}` including the functionality proof; for a lifted lambda name already defined identically, a no-op (checker semantics, Lifted lambdas) |
 | `defineUniqueFunction` | `{options}` including the unique-existence proof |
 | `defineWellFoundedSetFunction` | `{options}` including well-foundedness |
 | `defineMembershipRecursiveFunction` | `{options}` |
 | `defineTransfiniteFunction` | `{options}` including its guarded interfaces |
+| `registerComputationRule` | `{theorem}` |
 
 The fields in each `options` object are the fields of the same-named public
 operation in `src/kernel.ts`. A checker must call that operation; it must not
@@ -91,6 +92,19 @@ copy the operation's resulting map entries from the file. In particular,
 datatype positivity and coverage, recursive descent, Separation, Replacement
 functionality, unique existence, well-foundedness, the canonical ordinal
 interface, and guarded transfinite clauses are all checked again.
+
+`registerComputationRule` names a theorem already in the environment. Its
+statement, after its leading universal quantifiers `x̄` and its chain of
+implications `G₁ → … → Gₘ →`, is either an equation `f(p̄) = B` or a predicate
+`P(q̄)`. Reject the event unless the variables `x̄` are distinct, the patterns
+(`p̄`, or `q̄`) mention every one of them, also after they are normalized
+as section 7 of the kernel format says, and every guard `Gᵢ` is a predicate. An equation is a **computation rule** of
+`f`: reject it when `f` is undeclared, `zero`, `succ`, or a datatype
+constructor. A predicate conclusion is a **typing rule** of `P`. Reject a
+theorem already registered. Append the rule to `f`'s (or `P`'s) list; the
+environment snapshot then has the `computationRules` or `typingRules` field
+of the kernel format. Ground computation uses the rules as that format's
+section 7 says.
 
 An implementation must reject unknown operations and unknown event kinds. It may validate structural
 fields before replay, but the kernel operation remains authoritative.

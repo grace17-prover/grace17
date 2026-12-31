@@ -50,7 +50,7 @@ end)
 
 let check e wrapper =
   let proof = decode wrapper and cache = Cache.create 128 in
-  let env = lazy (E.snapshot e) in
+  let env = lazy (E.checking_snapshot e) in
   let rec check assumptions proof =
     match Cache.find_opt cache (proof, assumptions) with
     | Some f -> f

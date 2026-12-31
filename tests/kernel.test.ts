@@ -505,3 +505,41 @@ test("checks induction over a certified well-founded relation", () => {
   ));
   assert.deepEqual(kernel.theorems.get("e0.reflexive.by_induction"), statement);
 });
+
+test("a fork keeps the registered computation rules and their digest", () => {
+  const kernel = createZfgKernel();
+  kernel.defineFunction("twice", ["x"], app("pair", v("x"), v("x")));
+  const equation = kernel.checkProof(definition("twice"));
+  kernel.addTheorem("twice.equation", equation, definition("twice"));
+  kernel.registerComputationRule("twice.equation");
+  const fork = kernel.fork();
+  assert.deepEqual(fork.ruleOrder, kernel.ruleOrder);
+  assert.deepEqual([...fork.computationTheorems], [...kernel.computationTheorems]);
+  // The same later admission leaves both at the same environment, so the
+  // fork's digest is computed from the rules rather than a cached value.
+  const later = forall("y", eq(v("y"), v("y")));
+  kernel.addTheorem("later", later, forallIntro("y", refl(v("y"))));
+  fork.addTheorem("later", later, forallIntro("y", refl(v("y"))));
+  assert.equal(fork.digest(), kernel.digest());
+});
+
+test("a computation certificate means the same after rules for its functions are registered", () => {
+  const kernel = createZfgKernel();
+  kernel.defineFunction("twice", ["x"], app("pair", v("x"), v("x")));
+  const certificate = kernel.proveComputation(app("twice", app("empty")), app("pair", app("empty"), app("empty")));
+  const statement = kernel.checkProof(certificate);
+  // A rule for twice, registered later (as another module would), is not on
+  // the certificate's list, so the certificate still unfolds twice.
+  const equation = kernel.checkProof(definition("twice"));
+  kernel.addTheorem("twice.equation", equation, definition("twice"));
+  kernel.registerComputationRule("twice.equation");
+  // A copy, so the check is not answered from the cache of checked proofs.
+  assert.deepEqual(kernel.checkProof(JSON.parse(JSON.stringify(certificate))), statement);
+});
+
+test("a rule pattern keeps succ, so a successor rule matches positive naturals", async () => {
+  const { normalizeNativePattern } = await import("../src/runtime.ts");
+  const kernel = createZfgKernel();
+  assert.deepEqual(normalizeNativePattern(kernel, app("succ", v("a"))), app("succ", v("a")));
+  assert.deepEqual(normalizeNativePattern(kernel, app("succ", app("succ", v("a")))), app("succ", app("succ", v("a"))));
+});

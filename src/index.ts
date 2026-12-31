@@ -32,3 +32,4 @@ export * from "./library-search.ts";
 export * from "./machine-interface.ts";
 
 export * from "./axiom-audit.ts";
+export * from "./lambda.ts";

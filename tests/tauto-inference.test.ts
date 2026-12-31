@@ -150,8 +150,8 @@ proof
 `);
 });
 
-test("a constructor whose component fits only through a definition keeps the old report", () => {
-  const message = failure(`
+test("a constructor component fits through a definition: S ⊆ A gives S ∈ 𝒫(A)", () => {
+  checks(`
 def inhabitedSubsets (A : Set) : Set := {S ∈ 𝒫(A) | Nonempty(S)}
 
 theorem viaDefinition (A S : Set)
@@ -162,7 +162,6 @@ proof
   have member := inhabitedSubsets.membership.backward with ⟨subset, nonempty⟩
   exact member
 `);
-  assert.match(message, /cannot uniquely infer parameters A, S/u);
 });
 
 test("by_cases reads its proposition from the next line after the colon", () => {

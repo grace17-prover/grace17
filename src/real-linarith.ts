@@ -4,7 +4,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
-import { app, formulaEquals, not, pred, termCanonical, termEquals, v, freeTermVariables, type Formula, type Term } from "./ast.ts";
+import { app, formulaEquals, naturalValue, not, pred, termCanonical, termEquals, v, freeTermVariables, type Formula, type Term } from "./ast.ts";
 import { andElimLeft, andElimRight, assume, dne, eqElim, impIntro, refl, type Proof } from "./proof.ts";
 
 /**
@@ -26,6 +26,8 @@ export interface RealLinearArithmeticContext {
     /** The negation graph term, when prefix minus is a graph application. */
     readonly negGraph?: Term;
     readonly mul?: string; readonly mulGraph?: Term;
+    /** A power with a natural exponent, pow(base, k), expanded for a literal k. */
+    readonly pow?: string;
   };
   /** The relation graphs for strict and non-strict comparison, as terms. */
   readonly graphs?: { readonly less: Term; readonly le: Term };
@@ -308,52 +310,97 @@ export function proveRealLinearArithmetic(context: RealLinearArithmeticContext):
  * every other term is an atom, recorded in `atoms` by its canonical key.
  */
 function linearForm(context: Pick<RealLinearArithmeticContext, "symbols" | "numeral">, term: Term, atoms: Map<string, Term>): LinearForm {
-  const result: LinearForm = new Map();
-  const accumulate = (current: Term, sign: bigint): void => {
-    const value = context.numeral?.(current);
-    if (value !== undefined && context.symbols.one) {
-      if (value !== 0n) accumulate(app(context.symbols.one), sign * value);
-      return;
+  // A polynomial over the atoms, each monomial keyed by its sorted atom
+  // keys ("" for the constant): products and powers with a literal exponent
+  // are expanded, so x * y and y * x, or (x + y) ^ 2 and its expansion, meet.
+  // The search only finds multipliers; the certificate's ring identity checks.
+  type Polynomial = Map<string, bigint>;
+  const SEPARATOR = "\u0002";
+  const LIMIT = 64;
+  const { symbols } = context;
+  const addInto = (target: Polynomial, key: string, value: bigint): void => {
+    const next = (target.get(key) ?? 0n) + value;
+    if (next === 0n) target.delete(key); else target.set(key, next);
+  };
+  const scale = (p: Polynomial, factor: bigint): Polynomial => {
+    const result: Polynomial = new Map();
+    if (factor !== 0n) for (const [key, value] of p) result.set(key, value * factor);
+    return result;
+  };
+  const sum = (a: Polynomial, b: Polynomial, sign = 1n): Polynomial => {
+    const result: Polynomial = new Map(a);
+    for (const [key, value] of b) addInto(result, key, sign * value);
+    return result;
+  };
+  const product = (a: Polynomial, b: Polynomial): Polynomial | undefined => {
+    if (a.size * b.size > LIMIT * 4) return undefined;
+    const result: Polynomial = new Map();
+    for (const [left, x] of a) for (const [right, y] of b) {
+      const parts = [...(left ? left.split(SEPARATOR) : []), ...(right ? right.split(SEPARATOR) : [])].sort();
+      addInto(result, parts.join(SEPARATOR), x * y);
     }
-    if (current.tag === "app") {
-      const { symbols } = context;
-      if (current.args.length === 0 && symbols.zero && current.fn === symbols.zero) return;
-      if (current.args.length === 2 && symbols.add && current.fn === symbols.add) {
-        accumulate(current.args[0]!, sign); accumulate(current.args[1]!, sign); return;
-      }
-      if (current.args.length === 2 && symbols.sub && current.fn === symbols.sub) {
-        accumulate(current.args[0]!, sign); accumulate(current.args[1]!, -sign); return;
-      }
-      if (current.args.length === 1 && symbols.neg && current.fn === symbols.neg) {
-        accumulate(current.args[0]!, -sign); return;
-      }
-      if (current.args.length === 3 && current.fn.endsWith(".Algebra.call2") && symbols.addGraph &&
-          termEquals(current.args[0]!, symbols.addGraph)) {
-        accumulate(current.args[1]!, sign); accumulate(current.args[2]!, sign); return;
-      }
-      if (current.args.length === 2 && current.fn === "apply" && symbols.negGraph &&
-          termEquals(current.args[0]!, symbols.negGraph)) {
-        accumulate(current.args[1]!, -sign); return;
-      }
-      // A product with a numeral factor is a scalar multiple, so k * t and
-      // t * k linearize to k times the form of t.
-      const factors = current.args.length === 2 && symbols.mul && current.fn === symbols.mul ? [current.args[0]!, current.args[1]!]
-        : current.args.length === 3 && current.fn.endsWith(".Algebra.call2") && symbols.mulGraph &&
-          termEquals(current.args[0]!, symbols.mulGraph) ? [current.args[1]!, current.args[2]!] : undefined;
-      if (factors && context.numeral) {
-        const [left, right] = factors;
-        const leftValue = context.numeral(left);
-        if (leftValue !== undefined) { if (leftValue !== 0n) accumulate(right, sign * leftValue); return; }
-        const rightValue = context.numeral(right);
-        if (rightValue !== undefined) { if (rightValue !== 0n) accumulate(left, sign * rightValue); return; }
-      }
-    }
+    return result.size > LIMIT ? undefined : result;
+  };
+  const atom = (current: Term): Polynomial => {
     const key = termCanonical(current);
     atoms.set(key, current);
-    const next = (result.get(key) ?? 0n) + sign;
-    if (next === 0n) result.delete(key); else result.set(key, next);
+    return new Map([[key, 1n]]);
   };
-  accumulate(term, 1n);
+  const factors = (current: Term): readonly [Term, Term] | undefined =>
+    current.tag !== "app" ? undefined
+      : current.args.length === 2 && symbols.mul && current.fn === symbols.mul ? [current.args[0]!, current.args[1]!]
+      : current.args.length === 3 && current.fn.endsWith(".Algebra.call2") && symbols.mulGraph &&
+        termEquals(current.args[0]!, symbols.mulGraph) ? [current.args[1]!, current.args[2]!] : undefined;
+  const poly = (current: Term): Polynomial => {
+    const value = context.numeral?.(current);
+    if (value !== undefined && symbols.one) return value === 0n ? new Map() : new Map([["", value]]);
+    if (current.tag === "app") {
+      if (current.args.length === 0 && symbols.zero && current.fn === symbols.zero) return new Map();
+      // One is the constant monomial, so (c + 1) * k expands to c·k + k.
+      if (current.args.length === 0 && symbols.one && current.fn === symbols.one) return new Map([["", 1n]]);
+      if (current.args.length === 2 && symbols.add && current.fn === symbols.add) return sum(poly(current.args[0]!), poly(current.args[1]!));
+      if (current.args.length === 2 && symbols.sub && current.fn === symbols.sub) return sum(poly(current.args[0]!), poly(current.args[1]!), -1n);
+      if (current.args.length === 1 && symbols.neg && current.fn === symbols.neg) return scale(poly(current.args[0]!), -1n);
+      if (current.args.length === 3 && current.fn.endsWith(".Algebra.call2") && symbols.addGraph &&
+          termEquals(current.args[0]!, symbols.addGraph)) return sum(poly(current.args[1]!), poly(current.args[2]!));
+      if (current.args.length === 2 && current.fn === "apply" && symbols.negGraph &&
+          termEquals(current.args[0]!, symbols.negGraph)) return scale(poly(current.args[1]!), -1n);
+      const pair = factors(current);
+      if (pair) {
+        const expanded = product(poly(pair[0]), poly(pair[1]));
+        if (expanded) return expanded;
+      }
+      // t ^ k for a literal k up to 8.
+      if (current.args.length === 2 && symbols.pow && current.fn === symbols.pow) {
+        const exponent = naturalValue(current.args[1]!);
+        if (exponent !== undefined && exponent <= 8n) {
+          const base = poly(current.args[0]!);
+          let result: Polynomial | undefined = new Map([["", 1n]]);
+          for (let index = 0n; index < exponent && result; index += 1n) result = product(result, base);
+          if (result) return result;
+        }
+      }
+    }
+    return atom(current);
+  };
+  const result: LinearForm = new Map();
+  const oneKey = symbols.one ? termCanonical(app(symbols.one)) : undefined;
+  for (const [key, value] of poly(term)) {
+    if (key === "") {
+      if (!oneKey) continue;
+      atoms.set(oneKey, app(symbols.one!));
+      addInto(result, oneKey, value);
+      continue;
+    }
+    if (key.includes(SEPARATOR) && !atoms.has(key)) {
+      // A monomial of several atoms stands for their product.
+      const parts = key.split(SEPARATOR).map(part => atoms.get(part)!);
+      const times = (a: Term, b: Term): Term => symbols.mul ? app(symbols.mul, a, b)
+        : symbols.mulGraph && symbols.call2 ? app(symbols.call2, symbols.mulGraph, a, b) : a;
+      atoms.set(key, parts.reduce(times));
+    }
+    addInto(result, key, value);
+  }
   return result;
 }
 
@@ -452,4 +499,111 @@ function eliminate(input: readonly Constraint[], limit: number): Constraint | un
     if (found) return found;
   }
   return contradiction();
+}
+
+/**
+ * Integer splits the rational relaxation misses: an equality Σ cᵢ·xᵢ = d
+ * over integer atoms whose coefficients share a divisor g > 1 that does not
+ * divide d has no integer solution. With s = Σ (cᵢ/g)·xᵢ and q = ⌊d/g⌋, the
+ * split s ≤ q or q < s (so q + 1 ≤ s) leaves each side linearly
+ * contradictory: g·s = d lies strictly between g·q and g·(q + 1). The
+ * caller builds s from the returned coefficients and atoms.
+ */
+export function integerEqualitySplits(
+  context: Pick<RealLinearArithmeticContext, "symbols" | "numeral" | "isReal">,
+  facts: readonly { readonly formula: Formula }[],
+  /** Reads a comparison; an inequality Σ cᵢ·xᵢ ≤ d whose gcd does not divide d is tightened the same way. */
+  comparison?: (formula: Formula) => { strict: boolean; left: Term; right: Term } | undefined,
+): { readonly coefficients: readonly { readonly atom: Term; readonly coefficient: bigint }[]; readonly bound: bigint }[] {
+  if (!context.symbols.one) return [];
+  const oneKey = termCanonical(app(context.symbols.one));
+  const result: { coefficients: { atom: Term; coefficient: bigint }[]; bound: bigint }[] = [];
+  const equalities: Formula[] = [];
+  const collect = (formula: Formula): void => {
+    if (formula.tag === "and") { collect(formula.left); collect(formula.right); return; }
+    if (formula.tag === "eq" && context.isReal(formula.left) && context.isReal(formula.right)) equalities.push(formula);
+  };
+  facts.forEach(fact => collect(fact.formula));
+  // Each equality as Σ cᵢ·xᵢ - d = 0, over atoms shared by all of them.
+  const atoms = new Map<string, Term>();
+  const forms: LinearForm[] = [];
+  for (const equality of equalities) {
+    if (equality.tag !== "eq") continue;
+    const form = linearForm(context, equality.left, atoms);
+    for (const [key, value] of linearForm(context, equality.right, atoms)) {
+      const next = (form.get(key) ?? 0n) - value;
+      if (next === 0n) form.delete(key); else form.set(key, next);
+    }
+    forms.push(form);
+  }
+  // Exact elimination: an equation with a unit coefficient solves for that
+  // atom, which leaves the others; every derived equation is an integer
+  // combination of the given ones, so the rational core can confirm it.
+  const derived: LinearForm[] = [...forms];
+  // A pivot x = … (from an equation with x's coefficient ±1) removes x from
+  // another form by adding a multiple of its equation.
+  type Pivot = { form: LinearForm; key: string; coefficient: bigint };
+  const pivots: Pivot[] = [];
+  const substitute = (form: LinearForm, pivot: Pivot): LinearForm => {
+    const factor = (form.get(pivot.key) ?? 0n) * pivot.coefficient;
+    if (factor === 0n) return form;
+    const next = new Map(form);
+    for (const [key, c] of pivot.form) {
+      const value = (next.get(key) ?? 0n) - factor * c;
+      if (value === 0n) next.delete(key); else next.set(key, value);
+    }
+    return next;
+  };
+  let pending = forms.map(form => new Map(form));
+  for (let round = 0; round < 32 && pending.length > 0; round += 1) {
+    const pivotIndex = pending.findIndex(form => [...form].some(([key, c]) => key !== oneKey && (c === 1n || c === -1n)));
+    if (pivotIndex < 0) break;
+    const pivot = pending[pivotIndex]!;
+    const [pivotKey, pivotCoefficient] = [...pivot].find(([key, c]) => key !== oneKey && (c === 1n || c === -1n))!;
+    pivots.push({ form: pivot, key: pivotKey, coefficient: pivotCoefficient });
+    pending = pending.filter((_, index) => index !== pivotIndex).map(form => substitute(form, pivots.at(-1)!));
+    derived.push(...pending);
+  }
+  // Inequalities l ≤ r (and l < r, which over ℤ is l - r + 1 ≤ 0).
+  const inequalities: Formula[] = [];
+  const collectComparisons = (formula: Formula): void => {
+    if (formula.tag === "and") { collectComparisons(formula.left); collectComparisons(formula.right); return; }
+    if (comparison?.(formula)) inequalities.push(formula);
+  };
+  facts.forEach(fact => collectComparisons(fact.formula));
+  for (const formula of inequalities) {
+    const parsed = comparison!(formula)!;
+    const form = linearForm(context, parsed.left, atoms);
+    for (const [key, value] of linearForm(context, parsed.right, atoms)) {
+      const next = (form.get(key) ?? 0n) - value;
+      if (next === 0n) form.delete(key); else form.set(key, next);
+    }
+    if (parsed.strict) {
+      const next = (form.get(oneKey) ?? 0n) + 1n;
+      if (next === 0n) form.delete(oneKey); else form.set(oneKey, next);
+    }
+    derived.push(form);
+    // With the equations' pivots substituted, as omega eliminates them.
+    const substituted = pivots.reduce(substitute, form);
+    if (substituted !== form) derived.push(substituted);
+  }
+  const seen = new Set<string>();
+  for (const form of derived) {
+    // Σ cᵢ·xᵢ + c·1 = 0, so Σ cᵢ·xᵢ = d with d = -c.
+    const d = -(form.get(oneKey) ?? 0n);
+    const variables = [...form].filter(([key]) => key !== oneKey);
+    if (!variables.length) continue;
+    const g = variables.reduce((acc, [, c]) => gcd(acc, c < 0n ? -c : c), 0n);
+    if (g <= 1n || d % g === 0n) continue;
+    const quotient = d / g;
+    const floor = d < 0n && d % g !== 0n ? quotient - 1n : quotient;
+    const key = `${variables.map(([atom, c]) => `${c / g}:${atom}`).sort().join(",")}|${floor}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({
+      coefficients: variables.map(([atomKey, c]) => ({ atom: atoms.get(atomKey)!, coefficient: c / g })),
+      bound: floor,
+    });
+  }
+  return result;
 }

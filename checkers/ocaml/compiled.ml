@@ -69,7 +69,10 @@ let replay e document =
                   let n = str (get s "name") and f = get s "statement" in
                   require
                     ( n <> ""
-                    && not (Hashtbl.mem e.axioms n || Hashtbl.mem e.theorems n) )
+                    && not
+                         ( Hashtbl.mem e.axioms n
+                         || Hashtbl.mem e.theorems n
+                            && not (Admissions.lifted_law_again e n f) ) )
                     "duplicate theorem" ;
                   E.closed e f ;
                   (n, f) )
@@ -84,8 +87,10 @@ let replay e document =
                      (fun (n, _) -> Logic.at program.symbols n)
                      program.boundaries) )
               "theorem boundary set mismatch" ;
-            ignore (Machine.verify_current ~statements:expected program (E.snapshot e)) ;
-            List.iter (fun (n, f) -> Hashtbl.add e.theorems n f) expected
+            ignore (Machine.verify_current ~statements:expected program (E.checking_snapshot e)) ;
+            List.iter
+              (fun (n, f) -> if not (Hashtbl.mem e.theorems n) then Hashtbl.add e.theorems n f)
+              expected
         | _ -> fail "unknown G17C event"
       with Reject msg -> fail (Printf.sprintf "event %d: %s" index msg) )
     (arr (get document "events")) ;

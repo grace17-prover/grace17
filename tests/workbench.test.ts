@@ -545,7 +545,7 @@ end PendingNatInduction
   catch (error) { failure = workbenchFailure(error); }
   assert.match(failure?.message ?? "", /induction on Nat has 2 constructor cases/);
   assert.deepEqual(failure?.trace.steps[0]?.after.goals.map(goal => goal.goal), [
-    "0 + 0 = 0", "succ(tail) + 0 = succ(tail)",
+    "0 + 0 = 0", "tail + 1 + 0 = tail + 1",
   ]);
   assert.equal(failure?.trace.steps[0]?.after.goals[1]?.locals.some(local => local.name === "ih"), true);
 });
@@ -576,7 +576,7 @@ end FailedInductionWorkbenchTest
   assert.equal(failure?.trace.steps.length, 5);
   const failed = failure?.trace.steps.at(-1);
   assert.equal(failed?.command, "settle with add");
-  assert.deepEqual(failed?.after.goals.map(goal => goal.goal), ["succ(k) + 0 = 0"]);
+  assert.deepEqual(failed?.after.goals.map(goal => goal.goal), ["k + 1 + 0 = 0"]);
   assert.deepEqual(failed?.after, failed?.before);
 });
 

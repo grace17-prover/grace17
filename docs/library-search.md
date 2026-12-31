@@ -25,6 +25,7 @@ Criteria are conjoined. Quotes preserve whitespace. Prefix a criterion with
 | `conclusion:"∃" -module:Core` | Existential conclusions outside Core |
 | `module:Polynomial name:translate` | Polynomial translation declarations |
 | `pattern:"distance(?x, ?x)"` | A repeated source expression in the conclusion |
+| `name:helper visibility:all` | Exported and `private` declarations named helper |
 
 A value may follow its field after whitespace. After `conclusion:` or
 `pattern:` such a value runs to the next filter or the end of the query,
@@ -37,6 +38,12 @@ whole value as a substring, or its pieces split at `_` in order, so
 `name:mul_eq_zero` finds `mul.eq_zero_iff` and `integerMulValue.eq_zero`
 while `name:complexPolynomial.continuous` stays a substring.
 A `conclusion:` value with a wildcard is matched as a pattern.
+`visibility:` takes `exported`, the default, `private`, or `all`: a
+`private` declaration is usable only in its own module, so search leaves
+it out unless asked, and marks it `private` when it lists it. A query that
+finds nothing exported but matches private declarations says how many
+(`privateMatches` in the JSON), so a lemma you would make public to use is
+still found.
 `pattern:` uses token sequences with nonempty balanced spans for `_` and
 named wildcards such as `?x`. Repeated named wildcards must bind identical token
 sequences. Wildcards are local to each pattern criterion. Matching is

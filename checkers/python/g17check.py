@@ -24,6 +24,10 @@ MAX_COUNT = 10_000_000
 MAX_VECTOR = 1_000_000
 # Steps of ground evaluation one computation instruction may spend; `--fuel` sets it.
 FUEL = 1_000_000
+# Guard decision is bounded by this depth of nested typing rules.
+GUARD_DEPTH = 10_000
+# Fuel for normalizing a rule pattern once at registration.
+FUEL_PATTERN = 1_000_000
 NAT = re.compile(r"(?:0|[1-9][0-9]*)\Z")
 
 
@@ -253,6 +257,7 @@ class Environment:
         self.datatypes = {name: value for name, value in snapshot["datatypes"]}
         self.recursive = {name: value for name, value in snapshot["recursiveFunctions"]}
         self.bodies = {name: value for name, value in snapshot["functionBodies"]}
+        self.load_rules(snapshot)
 
     @classmethod
     def from_document(cls, document: dict[str, Any]) -> "Environment":
@@ -273,6 +278,118 @@ class Environment:
         result.datatypes = {name: value for name, value in snapshot["datatypes"]}
         result.recursive = {name: value for name, value in snapshot["recursiveFunctions"]}
         result.bodies = {name: value for name, value in snapshot["functionBodies"]}
+        result.load_rules(snapshot)
+        return result
+
+    def load_rules(self, snapshot: dict[str, Any]) -> None:
+        """Computation rules by function and typing rules by predicate, in registration order.
+
+        A snapshot's tables are checked like the events that made them, and
+        its rules are installed in `ruleOrder`, each normalized under the
+        rules before it.
+        """
+        self.computation_rules: dict[str, list[str]] = {}
+        self.typing_rules: dict[str, list[str]] = {}
+        self.computation_theorems: set[str] = set()
+        self.rule_order: list[str] = []
+        self.parsed_rules: dict[str, dict[str, Any]] = {}
+        self.selectors: dict[str, bool] = {}
+        expected: dict[str, tuple[str, str]] = {}
+        tables: dict[str, dict[str, list[str]]] = {}
+        for field, kind in (("computationRules", "computation"), ("typingRules", "typing")):
+            entries = snapshot.get(field, [])
+            if field in snapshot and (not isinstance(entries, list) or not entries):
+                fail(f"malformed environment {field}")
+            tables[kind] = {}
+            for entry in entries:
+                if (not isinstance(entry, list) or len(entry) != 2 or not isinstance(entry[0], str) or
+                        entry[0] in tables[kind] or not isinstance(entry[1], list) or not entry[1]):
+                    fail(f"malformed environment {field}")
+                tables[kind][entry[0]] = entry[1]
+                for theorem in entry[1]:
+                    if not isinstance(theorem, str) or theorem in expected:
+                        fail(f"malformed environment {field}")
+                    expected[theorem] = (kind, entry[0])
+        order = snapshot.get("ruleOrder", [])
+        if ("ruleOrder" in snapshot and (not isinstance(order, list) or not order)) or \
+                len(set(order)) != len(order) or set(order) != set(expected):
+            fail("environment ruleOrder must list every rule theorem exactly once")
+        for theorem in order:
+            self.install_rule(theorem, expected[theorem])
+        if self.computation_rules != tables["computation"] or self.typing_rules != tables["typing"]:
+            fail("environment rule tables disagree with ruleOrder")
+
+    def install_rule(self, theorem: str, expected: tuple[str, str] | None = None) -> None:
+        """Register a proved ∀ x̄, G₁ → … → Gₘ → f(p̄) = B as a computation rule of f, or P(q̄) as a typing rule of P."""
+        if theorem not in self.theorems:
+            fail(f"unknown theorem for a computation rule: {theorem}")
+        if theorem in self.computation_theorems:
+            fail(f"duplicate computation rule: {theorem}")
+        body = self.theorems[theorem]
+        variables: list[str] = []
+        guards: list[dict[str, Any]] = []
+        while body["tag"] == "forall":
+            variables.append(body["variable"]); body = body["body"]
+        while body["tag"] == "imp":
+            guards.append(body["left"]); body = body["right"]
+        if len(set(variables)) != len(variables):
+            fail(f"computation rule {theorem} rebinds a variable")
+
+        def binds_all(patterns: list[dict[str, Any]]) -> bool:
+            bound: set[str] = set()
+
+            def visit(term: dict[str, Any]) -> None:
+                if term["tag"] == "var": bound.add(term["name"])
+                elif term["tag"] == "app":
+                    for argument in term["args"]: visit(argument)
+            for pattern in patterns: visit(pattern)
+            return all(name in bound for name in variables)
+
+        def check_guards() -> None:
+            if any(guard["tag"] != "pred" for guard in guards):
+                fail(f"computation rule {theorem} has a guard that is not a predicate")
+
+        if body["tag"] == "pred" and body["args"]:
+            kind, target, written = "typing", body["pred"], body["args"]
+            if not binds_all(written): fail(f"typing rule {theorem} must bind every variable in its conclusion")
+        else:
+            if body["tag"] != "eq" or body["left"]["tag"] != "app":
+                fail(f"computation rule {theorem} must conclude f(patterns) = term or a predicate")
+            kind, target, written = "computation", body["left"]["fn"], body["left"]["args"]
+            constructor = any(ctor["name"] == target for datatype in self.datatypes.values()
+                              for ctor in datatype["constructors"])
+            if target in ("zero", "succ") or constructor or target not in self.functions:
+                fail(f"computation rule {theorem} must rewrite a declared function that is not a constructor")
+            if not binds_all(written): fail(f"computation rule {theorem} must bind every variable in its left side")
+        check_guards()
+        if expected is not None and expected != (kind, target):
+            fail(f"environment lists {theorem} under the wrong rule table")
+        # Patterns meet values as evaluation leaves them: each is normalized
+        # once, its variables opaque, with the rules registered so far.
+        patterns = [normalize_pattern(self, pattern) for pattern in written]
+        if not binds_all(patterns):
+            fail(f"computation rule {theorem} loses a variable when its patterns are evaluated")
+        self.parsed_rules[theorem] = {"theorem": theorem, "variables": variables, "guards": guards,
+                                      "conclusion": body, "patterns": patterns}
+        (self.typing_rules if kind == "typing" else self.computation_rules).setdefault(target, []).append(theorem)
+        self.computation_theorems.add(theorem)
+        self.rule_order.append(theorem)
+
+    def rule(self, theorem: str) -> dict[str, Any]:
+        """A registered rule: variables, guards, conclusion, and its normalized patterns."""
+        return self.parsed_rules[theorem]
+
+    def is_selector(self, name: str) -> bool:
+        """A recursive definition on its first argument whose every equation returns another parameter."""
+        known = self.selectors.get(name)
+        if known is not None:
+            return known
+        record = self.recursive.get(name)
+        result = False
+        if record is not None and record["decreasingParameter"] == 0 and len(record["parameters"]) >= 2:
+            result = all(selector_choice(equation) is not None for equation in record["equations"])
+        if record is not None:
+            self.selectors[name] = result
         return result
 
     def snapshot(self) -> dict[str, Any]:
@@ -284,7 +401,7 @@ class Environment:
                 "parameters": item["parameters"],
                 "properties": ordered_code(dict(item["properties"])),
             }])
-        return {
+        result = {
             "capabilities": self.capabilities,
             "functions": ordered_code(self.functions),
             "predicates": ordered_code(self.predicates),
@@ -295,6 +412,15 @@ class Environment:
             "recursiveFunctions": ordered_code(self.recursive),
             "functionBodies": ordered_code(self.bodies),
         }
+        # Present only when some rule is registered, so environments without
+        # rules keep their digests.
+        if self.computation_rules:
+            result["computationRules"] = ordered_code(self.computation_rules)
+        if self.typing_rules:
+            result["typingRules"] = ordered_code(self.typing_rules)
+        if self.rule_order:
+            result["ruleOrder"] = list(self.rule_order)
+        return result
 
     def refresh_digest(self) -> str:
         self.digest = hashlib.sha256(canonical(self.snapshot()).encode("utf-8")).hexdigest()
@@ -677,10 +803,49 @@ def execute_shortcut(shortcut: str, first: int, second: int) -> int:
     return 0 if second == 0 else first // second
 
 
+class AllowAll:
+    """The absent allow-list: every definition and every rule may be used."""
+    def __contains__(self, name: object) -> bool:
+        return True
+
+    def __ge__(self, other: object) -> bool:
+        return True
+
+
+OPAQUE = "\u0000pattern:"
+
+
+def normalize_pattern(environment: "Environment", term: dict[str, Any]) -> dict[str, Any]:
+    """Normalize a rule pattern once: no allow-list, nothing recorded, each variable an opaque value."""
+    evaluator = Evaluator(environment, AllowAll(), FUEL_PATTERN, pattern=True)  # type: ignore[arg-type]
+    bindings: dict[str, Value] = {name: (OPAQUE + name, ()) for name in free_variables(term)}
+
+    def restore(value: Value) -> dict[str, Any]:
+        if isinstance(value, int):
+            return {"tag": "nat", "value": str(value)}
+        if value[0].startswith(OPAQUE) and not value[1]:
+            return {"tag": "var", "name": value[0][len(OPAQUE):]}
+        return {"tag": "app", "fn": value[0], "args": [restore(item) for item in value[1]]}
+
+    return restore(evaluator.evaluate(term, bindings))
+
+
+def free_variables(term: dict[str, Any], result: set[str] | None = None) -> set[str]:
+    result = set() if result is None else result
+    if term["tag"] == "var":
+        result.add(term["name"])
+    elif term["tag"] == "app":
+        for argument in term["args"]:
+            free_variables(argument, result)
+    return result
+
+
 class Evaluator:
-    def __init__(self, environment: Environment, allowed: set[str], fuel: int | None = None):
+    def __init__(self, environment: Environment, allowed: set[str], fuel: int | None = None, pattern: bool = False):
         self.env = environment
         self.allowed = allowed
+        # Normalizing a rule pattern: succ of a non-natural stays succ(...).
+        self.pattern = pattern
         self.fuel = FUEL if fuel is None else fuel
         self.used: set[str] = set()
         self.memo: dict[tuple[str, tuple[Value, ...]], Value] = {}
@@ -705,8 +870,23 @@ class Evaluator:
             if term["name"] not in bindings:
                 fail(f"ground computation contains free variable {term['name']}")
             return bindings[term["name"]]
+        fn = term["fn"]
+        # A selector, boolChoice(test, yes, no): its first argument, then only
+        # the argument its equation chooses.
+        if fn in self.allowed and self.env.is_selector(fn):
+            first = self.evaluate(term["args"][0], bindings, override)
+            for equation in self.env.recursive[fn]["equations"]:
+                if not match_pattern(equation["patterns"][0], first, {}):
+                    continue
+                self.spend()
+                self.used.add(fn)
+                return self.evaluate(term["args"][selector_choice(equation)], bindings, override)
+            # A test that is not a constructor leaves the choice standing, its
+            # other arguments as written (closed), so both branches never run.
+            self.spend()
+            return (fn, (first, *(close_value(arg, bindings) for arg in term["args"][1:])))
         args = tuple(self.evaluate(arg, bindings, override) for arg in term["args"])
-        return self.invoke(term["fn"], args, override)
+        return self.invoke(fn, args, override)
 
     def invoke(self, fn: str, args: tuple[Value, ...],
                override: tuple[str, tuple[Value, ...], Value] | None = None) -> Value:
@@ -715,11 +895,36 @@ class Evaluator:
             return 0
         if fn == "succ" and len(args) == 1 and isinstance(args[0], int):
             return args[0] + 1
+        if self.pattern and fn == "succ" and len(args) == 1:
+            return (fn, args)
         if override is not None and fn == override[0] and args == override[1]:
             return override[2]
         key = (fn, args)
         if key in self.memo:
             return self.memo[key]
+        # A computation rule in the allow-list whose patterns match and whose
+        # guards hold, in registration order.
+        rules = self.env.computation_rules.get(fn)
+        # Only the allowed rules of a function make it compute by rules alone.
+        if rules is not None and any(theorem in self.allowed for theorem in rules):
+            for theorem in rules:
+                if theorem not in self.allowed:
+                    continue
+                rule = self.env.rule(theorem)
+                found = {}
+                if not all(match_rule(pattern, args[index], found) for index, pattern in enumerate(rule["patterns"])):
+                    continue
+                if not all(self.decide_guard(guard["pred"], [self.evaluate(arg, found, override) for arg in guard["args"]])
+                           for guard in rule["guards"]):
+                    continue
+                self.used.add(theorem)
+                result = self.evaluate(rule["conclusion"]["right"], found, override)
+                self.memo[key] = result
+                return result
+            # A function with rules computes by them alone.
+            result = (fn, args)
+            self.memo[key] = result
+            return result
         recursive = self.env.recursive.get(fn) if fn in self.allowed else None
         if recursive is not None:
             if fn not in self.decisions:
@@ -784,6 +989,65 @@ class Evaluator:
         result = (fn, args)
         self.memo[key] = result
         return result
+
+    def decide_guard(self, predicate: str, args: list[Value], depth: int = 0) -> bool:
+        """Decide a rule guard on normalized values (kernel format, section 7)."""
+        if depth > GUARD_DEPTH:
+            return False
+
+        def typed(target: str, values: list[Value]) -> bool:
+            for theorem in self.env.typing_rules.get(target, []):
+                # Only allowed typing rules decide a guard; the one that does is recorded.
+                if theorem not in self.allowed:
+                    continue
+                rule = self.env.rule(theorem)
+                patterns = rule["patterns"]
+                if len(patterns) != len(values):
+                    continue
+                found: dict[str, Value] = {}
+                if not all(match_guard_pattern(pattern, values[index], found) for index, pattern in enumerate(patterns)):
+                    continue
+                if all(self.decide_guard(guard["pred"],
+                                         [self.evaluate(substitute_values(arg, found)) for arg in guard["args"]],
+                                         depth + 1)
+                       for guard in rule["guards"]):
+                    self.used.add(theorem)
+                    return True
+            return False
+
+        def member(element: Value, collection: Value) -> bool:
+            return ((collection == ("omega", ()) and value_natural(element) is not None) or
+                    typed("in", [element, collection]))
+
+        if predicate == "Nat" and len(args) == 1:
+            return value_natural(args[0]) is not None or typed(predicate, args)
+        if predicate == "in" and len(args) == 2:
+            return member(args[0], args[1])
+        if typed(predicate, args):
+            return True
+        datatype = next((item for item in self.env.datatypes.values() if item["predicate"] == predicate and
+                         len(item.get("parameters") or []) + 1 == len(args)), None)
+        if datatype is None:
+            return False
+        parameters = args[:-1]
+
+        def holds(value: Value) -> bool:
+            if isinstance(value, int):
+                return False
+            constructor = next((item for item in datatype["constructors"] if item["name"] == value[0]), None)
+            if constructor is None or constructor["arity"] != len(value[1]):
+                return False
+            for index, field in enumerate(value[1]):
+                if index in constructor["recursiveFields"]:
+                    if not holds(field):
+                        return False
+                    continue
+                parameter = next((item for item in constructor.get("parameterFields") or [] if item["field"] == index), None)
+                if parameter is not None and not member(field, parameters[parameter["parameter"]]):
+                    return False
+            return True
+
+        return holds(args[-1])
 
     def primitive(self, name: str, recursive: dict[str, Any], args: tuple[Value, ...]) -> Value | None:
         position = recursive["decreasingParameter"]
@@ -858,6 +1122,94 @@ class Evaluator:
         return result
 
 
+def selector_choice(equation: dict[str, Any]) -> int | None:
+    """The parameter a selector equation returns, or None if the equation is not of selector shape."""
+    body, patterns = equation["body"], equation["patterns"]
+    if body.get("tag") != "var":
+        return None
+    index = next((i for i, pattern in enumerate(patterns)
+                  if pattern.get("tag") == "bind" and pattern.get("name") == body["name"]), -1)
+    if index <= 0 or any(pattern.get("tag") != "bind" for pattern in patterns[1:]):
+        return None
+    return index
+
+
+def close_value(term: dict[str, Any], bindings: dict[str, Value]) -> Value:
+    """A term with its variables replaced by their values, unnormalized, as a value of the same shape."""
+    if term["tag"] == "nat":
+        return int(term["value"])
+    if term["tag"] == "var":
+        if term["name"] not in bindings:
+            fail(f"ground computation contains free variable {term['name']}")
+        return bindings[term["name"]]
+    return (term["fn"], tuple(close_value(arg, bindings) for arg in term["args"]))
+
+
+def match_rule(pattern: dict[str, Any], value: Value, bindings: dict[str, Value]) -> bool:
+    """Match a computation rule's left-side pattern (a term) against a value."""
+    if pattern["tag"] == "var":
+        if pattern["name"] in bindings:
+            return bindings[pattern["name"]] == value
+        bindings[pattern["name"]] = value
+        return True
+    if pattern["tag"] == "nat":
+        return isinstance(value, int) and value == int(pattern["value"])
+    if pattern["fn"] == "zero" and not pattern["args"] and value == 0:
+        return True
+    if pattern["fn"] == "succ" and len(pattern["args"]) == 1 and isinstance(value, int) and value > 0:
+        return match_rule(pattern["args"][0], value - 1, bindings)
+    if isinstance(value, int) or value[0] != pattern["fn"] or len(value[1]) != len(pattern["args"]):
+        return False
+    return all(match_rule(item, value[1][index], bindings) for index, item in enumerate(pattern["args"]))
+
+
+def value_natural(value: Value) -> int | None:
+    """The natural a value denotes as a term: a numeral, or succ applied to one, or zero()."""
+    count = 0
+    while not isinstance(value, int) and value[0] == "succ" and len(value[1]) == 1:
+        count += 1
+        value = value[1][0]
+    if isinstance(value, int):
+        return count + value
+    if value == ("zero", ()):
+        return count
+    return None
+
+
+def match_guard_pattern(pattern: dict[str, Any], value: Value, bindings: dict[str, Value]) -> bool:
+    """Match a typing rule's pattern against a value, reading the value as a term."""
+    if pattern["tag"] == "var":
+        if pattern["name"] in bindings:
+            return bindings[pattern["name"]] == value
+        bindings[pattern["name"]] = value
+        return True
+    numeral = value_natural(value)
+    if pattern["tag"] == "nat":
+        return numeral is not None and numeral == int(pattern["value"])
+    if pattern["fn"] == "zero" and not pattern["args"] and numeral == 0:
+        return True
+    if pattern["fn"] == "succ" and len(pattern["args"]) == 1 and numeral is not None and numeral > 0:
+        return match_guard_pattern(pattern["args"][0], numeral - 1, bindings)
+    if isinstance(value, int) or value[0] != pattern["fn"] or len(value[1]) != len(pattern["args"]):
+        return False
+    return all(match_guard_pattern(item, value[1][index], bindings) for index, item in enumerate(pattern["args"]))
+
+
+def value_term(value: Value) -> dict[str, Any]:
+    if isinstance(value, int):
+        return {"tag": "nat", "value": str(value)}
+    return {"tag": "app", "fn": value[0], "args": [value_term(item) for item in value[1]]}
+
+
+def substitute_values(term: dict[str, Any], bindings: dict[str, Value]) -> dict[str, Any]:
+    """A guard argument with its variables replaced by the terms of their values."""
+    if term["tag"] == "var":
+        return value_term(bindings[term["name"]]) if term["name"] in bindings else term
+    if term["tag"] == "nat":
+        return term
+    return {"tag": "app", "fn": term["fn"], "args": [substitute_values(arg, bindings) for arg in term["args"]]}
+
+
 def equation_for(recursive: dict[str, Any], constructor: str) -> dict[str, Any] | None:
     position = recursive["decreasingParameter"]
     for equation in recursive["equations"]:
@@ -919,7 +1271,8 @@ def is_successor_of(term: dict[str, Any], variable: str | None) -> bool:
 def check_computation(arena: Arena, environment: Environment, formula: int, definitions: list[str]) -> None:
     if definitions != sorted(set(definitions)):
         fail("computation dependencies must be unique and sorted")
-    if any(name not in environment.bodies and name not in environment.recursive for name in definitions):
+    if any(name not in environment.bodies and name not in environment.recursive and
+           name not in environment.computation_theorems for name in definitions):
         fail("unknown computational definition")
     node = arena.formulas[formula]
     if node[0] != 1:

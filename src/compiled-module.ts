@@ -562,6 +562,7 @@ function replayAdmission(kernel: Kernel, encoded: CompiledAdmissionEvent): void 
     case "defineWellFoundedSetFunction": kernel.defineWellFoundedSetFunction(recordField(payload, "options") as unknown as Parameters<Kernel["defineWellFoundedSetFunction"]>[0]); return;
     case "defineMembershipRecursiveFunction": kernel.defineMembershipRecursiveFunction(recordField(payload, "options") as unknown as Parameters<Kernel["defineMembershipRecursiveFunction"]>[0]); return;
     case "defineTransfiniteFunction": kernel.defineTransfiniteFunction(recordField(payload, "options") as unknown as Parameters<Kernel["defineTransfiniteFunction"]>[0]); return;
+    case "registerComputationRule": kernel.registerComputationRule(stringField(payload, "theorem")); return;
   }
 }
 
@@ -569,7 +570,7 @@ const admissionOperations = new Set<CompiledAdmissionOperation>([
   "declareFunction", "declarePredicate", "addTheorem", "defineFunction", "definePredicate",
   "declareDatatype", "registerNaturalDatatype", "defineStructuralFunction", "defineWellFoundedFunction", "defineSubset", "reifyUnaryOperation",
   "defineReplacement", "defineUniqueFunction", "defineWellFoundedSetFunction", "defineMembershipRecursiveFunction",
-  "defineTransfiniteFunction",
+  "defineTransfiniteFunction", "registerComputationRule",
 ]);
 
 function validateEnvelope(value: unknown): asserts value is CompiledKernelModule {

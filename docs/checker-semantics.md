@@ -243,8 +243,10 @@ Here `x` and `y` are distinct symbols absent from `Γ`, `y` is not free in
 
 Rule 28 derives `s = t` for closed terms `s` and `t` whose normal forms, under
 the evaluation relation of section 4 restricted to unfolding exactly the
-definitions `f₁ … fₙ`, are identical, and where the set of definitions
-actually unfolded equals `{f₁ … fₙ}`. The names are distinct and sorted.
+definitions and computation rules `f₁ … fₙ`, are identical, and where the set
+of definitions unfolded and rules applied equals `{f₁ … fₙ}`. A computation
+rule is a theorem of `E`, so each step it takes is an instance of a proved
+equation whose guards were checked on the values. The names are distinct and sorted.
 Rule 29 derives an equation between two rational class constructors from
 the proved quotient criterion of the environment and an exact cross-product
 computation; its precise conditions are in the kernel format.
@@ -258,10 +260,22 @@ value domain
 v ::= n (an arbitrary-precision natural)  |  f(v₁, …, vₙ)
 ```
 
-Arguments normalize before the application. `zero()` is `0` and `succ(v)` is
-`v + 1` when `v` is a natural. An application `f(v₁ … vₙ)` unfolds only when
-`f` is in the instruction's allow-list and `f` has an explicit or recursive
-definition in `E`:
+`zero()` is `0` and `succ(v)` is `v + 1` when `v` is a natural. A
+**selector** (a recursive definition on its first argument whose equations
+each return one of its other parameters, as `boolChoice` does) normalizes its
+first argument and then only the argument the matching equation returns; if
+no equation matches, the application is a value with its other arguments as
+written. Every other application normalizes its arguments first. If `E`
+registers computation rules for `f`, the first rule in the allow-list whose
+patterns match and whose guards hold rewrites the application, and is
+recorded by its theorem name; a function with a rule in the allow-list is
+otherwise a value, and a function none of whose rules is allowed unfolds as
+if it had none. Guards are decided on values: naturals, membership in `ω`,
+datatype predicates by the constructor tree, and typing rules in the
+allow-list, the one that decides a guard recorded by its theorem name. The kernel
+format states every condition. Otherwise an application `f(v₁ … vₙ)` unfolds
+only when `f` is in the instruction's allow-list and `f` has an explicit or
+recursive definition in `E`:
 
 - an explicit definition binds its parameters to the normalized arguments and
   normalizes its body;
@@ -360,6 +374,9 @@ defineReplacement(F, x̄, d, u, w, A, π)
                             π proves ∀ x̄, ∀ u, u ∈ d → ∃ w, A ∧ ∀ w′, A[w := w′] → w′ = w
                             E′: fun(F) = |x̄|, def(F).functionality = that formula,
                                 def(F).membership = ∀ x̄ m, m ∈ F(x̄) ↔ ∃ u, u ∈ d ∧ A[w := m]
+                            If F is a lifted name (below) that E already defines
+                            with the same kind, arity, and α-equal properties,
+                            the event is checked as above and E′ = E.
 
 reifyUnaryOperation(G, g, d, c, x, π)
                             caps.replacement; fun(g) = 1; d and c closed;
@@ -412,6 +429,15 @@ defineTransfiniteFunction(…)
                             each installs a non-executing function with its
                             history-membership and defining-equation properties
 
+registerComputationRule(T)  thm(T) = ∀ x̄, G₁ → … → Gₘ → C with x̄ distinct and
+                            every guard a predicate; C is f(p̄) = B
+                            with f declared and not zero, succ, or a constructor,
+                            or a predicate P(q̄); the patterns, normalized with their
+                            variables opaque, mention all of x̄;
+                            T not already registered
+                            E′: T appended to the computation rules of f, or the
+                                typing rules of P, used by ground computation (section 4)
+
 addTheorem(name, A, π)      A closed; π proves ∅ ⊢ A in E
                             E′: thm(name) = A
 
@@ -426,6 +452,34 @@ reference kernel, and a checker must redo every check listed; copying a
 property from the file is never acceptable. An unknown event rejects. No
 event adds an axiom: foundational strength enters only through the
 foundation construction.
+
+### Lifted lambdas
+
+A lambda `(x ∈ A ↦ e)` in a statement or proof is a definitional extension:
+the elaborator abstracts the parts of `A` and `e` that do not mention `x` as
+parameters `x̄` and admits `defineReplacement(F, x̄, A, x, y, (x, e) = y, π)`,
+the set of pairs `{(x, e) | x ∈ A}`. `F` is named by the content: `λ`
+followed by the first sixteen hexadecimal digits of the SHA-256 digest of the
+abstracted domain and body. Two modules that do not import each other may
+therefore admit the same `F`, and a module importing both meets it twice. A
+**lifted name** is `λ` (U+03BB) followed by exactly sixteen characters
+`0-9a-f`. For a lifted name, and only for one:
+
+- `defineReplacement` of a name already defined is accepted as a no-op when
+  the existing definition is a replacement of the same arity whose
+  `functionality` and `membership` properties are α-equal to the ones the
+  event computes; any difference is rejected as a duplicate symbol;
+- a theorem, alone or in a batch, whose name's first dot-separated segment is
+  a lifted name and which is already in `E` with an α-equal statement, is
+  checked as usual and leaves `E` unchanged;
+- extensions checked separately and merged may both carry such a definition
+  or theorem when they agree in the same sense.
+
+No axiom is added by a repeated admission, so the environment is the one a
+single admission produces, and its digest is the same whichever module
+admitted the lambda first. The laws the elaborator proves for each lambda,
+`F.member`, `F.lambda`, `F.value`, and `F.function_between`, are ordinary
+theorems checked like any other.
 
 ### Modules
 

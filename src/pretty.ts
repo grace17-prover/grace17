@@ -3,7 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
-import { freeTermVariables, naturalValue, substituteFormula, substituteTerm, termCanonical, termEquals, type Formula, type Term } from "./ast.ts";
+import { freeTermVariables, naturalValue, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "./ast.ts";
 
 /** The pieces a ring scope names: `R.carrier`, `R.add`, `R.zero`, `R.neg`, `R.mul`, `R.one`. */
 export type RingPiece = "carrier" | "add" | "zero" | "neg" | "mul" | "one";
@@ -320,7 +320,16 @@ export function ringNumeralValue(term: Term, ring: { readonly add: Term; readonl
 }
 
 /** The shape of a term's rendering, or undefined when it is atomic. */
+/** n for a bound n + 1 or succ(n): the inclusive bound of ∑ k ≤ n. */
+function inclusiveBound(bound: Term): Term | undefined {
+  if (bound.tag !== "app") return undefined;
+  if (bound.fn === "succ" && bound.args.length === 1) return bound.args[0]!;
+  return bound.args.length === 2 && leafName(bound.fn) === "add" && naturalValue(bound.args[1]!) === 1n ? bound.args[0]! : undefined;
+}
+
 function termShape(term: Term, options?: PrettyOptions): Shape | undefined {
+  // succ(t) prints as t + 1, a sum.
+  if (!options?.reparse && term.tag === "app" && term.fn === "succ" && term.args.length === 1) return SHAPE_ADD;
   for (const ring of options?.rings ?? []) {
     if (termEquals(term, ring.zero) || termEquals(term, ring.one)) return undefined;
     if (term.tag !== "app") continue;
@@ -466,6 +475,39 @@ export function conditionDisplay(set: Term): Formula | undefined {
   return record.parameters.reduce((formula, _, index) => substituteFormula(formula, `__condition${index}`, set.args[index]!), renamed);
 }
 
+/**
+ * Lifted lambdas by name: their parameters, input, domain, and body. A
+ * lifted name is the digest of this content, so one table serves every
+ * kernel. A lambda prints as it is written, (x ∈ A ↦ e), and that text reads
+ * back to the same lifted term.
+ */
+const lambdaDisplays = new Map<string, {
+  readonly parameters: readonly string[]; readonly input: string; readonly domain: Term; readonly body: Term;
+}>();
+
+export function registerLambdaDisplay(name: string, parameters: readonly string[], input: string, domain: Term, body: Term): void {
+  lambdaDisplays.set(name, { parameters, input, domain, body });
+}
+
+/** The lambda a lifted term denotes, its parameters replaced by the term's arguments. */
+export function lambdaDisplay(term: Term): { readonly variable: string; readonly domain: Term; readonly body: Term } | undefined {
+  if (term.tag !== "app") return undefined;
+  const record = lambdaDisplays.get(term.fn);
+  if (!record || record.parameters.length !== term.args.length) return undefined;
+  const taken = new Set<string>();
+  for (const argument of term.args) for (const name of freeTermVariables(argument)) taken.add(name);
+  const base = record.domain.tag === "app" && record.domain.fn === "omega" ? "k" : "x";
+  let variable = base;
+  for (let index = 1; taken.has(variable); index += 1) variable = `${base}${index}`;
+  let domain = record.domain, body = record.body;
+  body = substituteTerm(body, record.input, v(variable));
+  record.parameters.forEach((parameter, index) => {
+    domain = substituteTerm(domain, parameter, term.args[index]!);
+    body = substituteTerm(body, parameter, term.args[index]!);
+  });
+  return { variable, domain, body };
+}
+
 export function formatTerm(term: Term, options?: PrettyOptions): string {
   if (options && options.ambiguous === undefined && (options.notations?.length || options.operations?.length)) {
     options = { ...options, ambiguous: ambiguousNotations([term], options) };
@@ -490,6 +532,14 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
       if (op) return wrap(`${infixOperand(term.args[1]!, shape, "left", options)} ${op} ${infixOperand(right, shape, "right", options)}`);
     }
   }
+  // The successor of a natural that is not a literal prints as t + 1, as
+  // it is written; a reparsable rendering keeps succ(t), which reads back
+  // whatever the sort of t.
+  if (!options?.reparse && term.tag === "app" && term.fn === "succ" && term.args.length === 1) {
+    return `${infixOperand(term.args[0]!, SHAPE_ADD, "left", options)} + 1`;
+  }
+  const lambda = lambdaDisplay(term);
+  if (lambda) return `(${lambda.variable} ∈ ${formatTerm(lambda.domain, options)} ↦ ${formatTerm(lambda.body, options)})`;
   // if c then a else b, written as it was: the Boolean choice on the
   // membership test its condition is. A reparsable rendering keeps the
   // applied form, since the term grammar reads if only at the top of a term.
@@ -535,6 +585,7 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
   if (term.fn.endsWith("integers") && term.args.length === 0) return "ℤ";
   if (term.fn.endsWith("rationals") && term.args.length === 0) return "ℚ";
   if (term.fn.endsWith("reals") && term.args.length === 0) return "ℝ";
+  if (term.fn.endsWith("complexes") && term.args.length === 0) return "ℂ";
   if (term.fn === "epsilon0" && term.args.length === 0) return "ε₀";
   if (term.fn === "epsilon0.less" && term.args.length === 0) return "ε₀.less";
   const list = listElements(term);
@@ -621,6 +672,11 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
     return `${infixOperand(term.args[0]!, SHAPE_MUL, "left", options)} * ${infixOperand(term.args[1]!, SHAPE_MUL, "right", options)}`;
   }
   // A big operator prints with a bound variable not free in its operands.
+  // A monoid sum, bigSum(add, unit, f, n), is the binder over its last two.
+  const monoidBinder = term.args.length === 4 ? options?.notations?.find(notation => notation.fixity === "binder" &&
+    notation.kind === "function" && notation.target === term.fn) : undefined;
+  if (monoidBinder) return formatTerm({ tag: "app", fn: `${term.fn}\u0000binder`, args: [term.args[2]!, term.args[3]!] },
+    { ...options, notations: [...(options?.notations ?? []), { ...monoidBinder, target: `${term.fn}\u0000binder` }] });
   const binder = term.args.length === 2 ? options?.notations?.find(notation => notation.fixity === "binder" &&
     notation.kind === "function" && notation.target === term.fn) : undefined;
   if (binder) {
@@ -635,11 +691,21 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
       bodyTerm = substituteTerm(sequence.template!, sequence.index!, { tag: "var", name: index });
       sequence.parameters!.forEach((parameter, position) => { bodyTerm = substituteTerm(bodyTerm, parameter, graph.args[position]!); });
     }
-    const body = unaryOperand(bodyTerm, { precedence: 60, associativity: "none" }, options);
+    // A lambda over the naturals prints by its body: ∑ k < n, X ^ k.
+    const lambda = sequence ? undefined : lambdaDisplay(graph);
+    if (lambda && lambda.domain.tag === "app" && lambda.domain.fn === "omega" && !used.has(lambda.variable)) {
+      const lambdaIndex = lambda.variable;
+      const lambdaBody = unaryOperand(lambda.body, { precedence: (binder.precedence || 61) - 1, associativity: "none" }, options);
+      const lambdaBound = term.args[1]!;
+      const lambdaInclusive = inclusiveBound(lambdaBound);
+      return lambdaInclusive
+        ? `${binder.token} ${lambdaIndex} ≤ ${formatTerm(lambdaInclusive, options)}, ${lambdaBody}`
+        : `${binder.token} ${lambdaIndex} < ${formatTerm(lambdaBound, options)}, ${lambdaBody}`;
+    }
+    const body = unaryOperand(bodyTerm, { precedence: (binder.precedence || 61) - 1, associativity: "none" }, options);
     // A bound written n + 1 is the inclusive bound ∑ k ≤ n.
     const bound = term.args[1]!;
-    const inclusive = bound.tag === "app" && bound.args.length === 2 && leafName(bound.fn) === "add" && naturalValue(bound.args[1]!) === 1n
-      ? bound.args[0]! : undefined;
+    const inclusive = inclusiveBound(bound);
     return inclusive
       ? `${binder.token} ${index} ≤ ${formatTerm(inclusive, options)}, ${body}`
       : `${binder.token} ${index} < ${formatTerm(bound, options)}, ${body}`;
@@ -704,7 +770,17 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
         (head.tag === "app" && head.args.length === 1 && structureMember(head.fn)?.role === "projection"))) {
     return `${formatTerm(head, options)}(${term.args.slice(1).map(argument => formatTerm(argument, options)).join(", ")})`;
   }
-  const alias = options?.notations?.find(notation => notation.fixity === "alias" && notation.kind === "function" && notation.target === term.fn);
+  // A pattern alias, C(S, ℝ) for continuousFunctions(S), prints its
+  // written arguments with the parameters in place.
+  const patterned = options?.notations?.find(notation => notation.fixity === "alias" && notation.kind === "function" &&
+    notation.target === term.fn && notation.parameters?.length === term.args.length && notation.leadingArguments);
+  if (patterned) {
+    const bound = new Map(patterned.parameters!.map((name, index) => [name, term.args[index]!] as const));
+    return `${patterned.token}(${patterned.leadingArguments!.map(item =>
+      formatTerm(item.tag === "var" && bound.has(item.name) ? bound.get(item.name)! : item, options)).join(", ")})`;
+  }
+  const alias = options?.notations?.find(notation => notation.fixity === "alias" && notation.kind === "function" &&
+    notation.target === term.fn && !notation.parameters);
   const name = alias?.token ?? displaySymbol(term.fn, options);
   if (CARRIER_ARGUMENT_FUNCTIONS.has(leaf)) return `${name}(${term.args.map(argument => formatCarrier(argument, options)).join(", ")})`;
   return term.args.length === 0 ? name : `${name}(${term.args.map(argument => formatTerm(argument, options)).join(", ")})`;

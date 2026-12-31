@@ -415,6 +415,14 @@ mentioning it, such as `arithmeticTerms(A, D)`, so
 arithmetic progression. The target of a binder notation is any function of
 two arguments, the sequence and the bound.
 
+How far the body reaches is part of the declaration: `notation binder 51
+"∑" => bigSum` makes the body extend over every operator that binds at
+least as tightly as 51, so that in that module `∑ k ≤ n, n choose k` sums
+`n choose k` (the word operator `choose` binds at 55, below `+`). Without a
+number the body extends over products and stops at `+`, precedence 61. A
+declaration in the module itself sets the precedence there; among imported
+declarations of one token the tightest applies.
+
 A sequence defined as a bounded graph may be written out by its value.
 Cumulus declares, after `defgraph taylorTerms (f : Set, X B : Real) (k ∈ ℕ) : ℝ
 := iteratedDerivative(f, k)(X) * (B - X) ^ k / k!`,
@@ -428,9 +436,55 @@ with the parameters as pattern variables, is the sum of that sequence:
 `∑ k ≤ n, f⁽ᵏ⁾(A) * (B - A) ^ k / k!` is `∑ k ≤ n, taylorTerms(f, A, B)(k)`,
 the term `realPartialSum(taylorTerms(f, A, B), n + 1)`, and a sum of such a
 graph prints with the value written out. The value is read off the graph's
-membership law, so nothing is declared twice; a body that is neither an
-application of a sequence nor the value of a declared one is an error that
-says so.
+membership law, so nothing is declared twice.
+
+Any other body is a lambda: once `Grace.Cumulus.Set.Lambda` is imported,
+`∑ i < n, X ^ i` is the sum of the sequence `(i ∈ ℕ ↦ X ^ i)` (see
+Lambdas below), and prints back as written. A binder target may also take
+four arguments, an addition, its unit, the sequence, and the bound.
+Cumulus declares, next to `bigSum` in `Grace.Cumulus.Algebra.Ring.BigSum`,
+
+```g17 fragment
+notation binder "∑" => bigSum
+```
+
+so that a body in the carrier of a commutative ring sums in that ring:
+under `CommRing(R)` with `x y : R`, `∑ k ≤ n, R[n choose k] * x ^ k * y ^ (n - k)`
+is `bigSum(R.add, R.zero, (k ∈ ℕ ↦ …), n + 1)`. The ring is the one whose
+`+` the body selects, as `+` itself selects it; a real body keeps
+`realPartialSum`.
+
+`R[t]` reads `t` in the ring `R`: a literal is the ring's numeral, and a
+natural number that is not a literal, such as `n choose k` or `n`, is cast
+into the ring, `ringNat(R.add, R.zero, R.one, t)`, the `t`-fold sum of one.
+
+### Lambdas
+
+`(x ∈ A ↦ e)` is the function on `A` that sends `x` to `e`: the set of pairs
+`{(x, e) | x ∈ A}`. It may appear anywhere a term may, as an argument,
+`map((x ∈ ℕ ↦ 2 * x), xs)`, or as a sequence,
+`ConvergesTo((n ∈ ℕ ↦ 1 / (n + 1)), 0)`, and applying it is ordinary
+application, `(x ∈ A ↦ e)(t)`. ZFC has no binders in terms, so a lambda is
+a definitional extension: Grace17 abstracts the parts of `A` and `e` that do
+not mention `x` as parameters and defines, by Replacement, a symbol named by
+the digest of that content. The same lambda is therefore the same term in
+every statement and module, `(k ∈ ℕ ↦ (k, c)) = (j ∈ ℕ ↦ (j, c))` holds by
+`rfl`, and substituting into a lambda never captures a variable. Each lambda
+comes with four checked laws:
+
+- `t ∈ A → (x ∈ A ↦ e)(t) = e[t]`, which `simp` uses wherever the lambda
+  occurs, discharging `t ∈ A` from the context or the typing rules;
+- that it is a function on `A`;
+- that it is a function from `A` to `B` when every value lies in `B`, so
+  `typecheck` proves `RealSequence((k ∈ ℕ ↦ X ^ k))` from `X : Real`;
+- that each pair `(t, e[t])` belongs to it.
+
+`typecheck` also proves the bounded typing goals sums ask for, such as
+`∀ k ∈ n, (i ∈ ℕ ↦ R[n choose i] * x ^ i)(k) ∈ R.carrier`: it introduces
+`k`, reduces the lambda, and types the body. Lambdas print as they are
+written. The lemmas of `Grace.Cumulus.Set.Lambda` (`LambdaOn.apply`,
+`LambdaOn.function_between`, and extensionality, `LambdaOn.ext`) are the
+generic facts each lambda's laws are proved from.
 
 ### Postfix operators and aliases
 
@@ -458,7 +512,11 @@ the operands extend past `+`, so `2 * n + 1 choose k` is the coefficient of
 that is a sum, `(2 * n + 1) choose k`, whatever the precedences allow.
 `notation alias "D" => f` lets a function be written and printed under another name, `D(x)`,
 without introducing a new symbol or an unfolding step; a variable of the
-same name in scope still denotes the variable.
+same name in scope still denotes the variable. An alias may fix some of its
+arguments: `notation alias "C(S, ℝ)" => continuousFunctions(S)` reads
+`C(closedInterval(0, 1), ℝ)` as `continuousFunctions(closedInterval(0, 1))`
+and prints it back as written. The written arguments that are parameters of
+the target pass through, and the others must be written exactly.
 
 ### Coercions
 
@@ -1225,6 +1283,18 @@ pair to `h : x = a ∨ x = b ∨ x = c`. A set operation of your own joins the
 defaults the same way, by a `register simp` line after its membership law;
 without one, `simp at h` leaves `h : x ∈ both(A, B)` as it is.
 
+`register arith factorial.positive` names a theorem whose conclusion is a
+comparison or a disequality, and says that `arith`, `linarith`,
+`nlinarith`, and `omega` add its instances for the terms they meet. Its
+variables are fixed by matching the conclusion's applications against the
+terms of the goal and the facts, `n!` for `0 < n!`, and its predicate
+premises against the facts, `Prime(p)` for `Prime.greater_than_one :
+Prime(p) → 1 < p`; an instance joins the context only when every premise
+is a fact, an assumption, or a typing the refinement rules prove. A
+premise that many facts match, a typing such as `Nat(n)`, selects no
+instances by itself. `Combinatorics.Binomial` registers `factorial.positive`
+and `NumberTheory.Prime` registers `Prime.greater_than_one`.
+
 `register unfold composite.apply` names an equation, under ∀ and guards,
 whose left side is an application, and says that matching may read that
 side as the other. With
@@ -1329,7 +1399,10 @@ preserved. See [tactics](tactics.md).
 ## Scoped ring operations
 
 Inside a theorem section, write `notation ring R := (A, add, zero, neg, mul, one)`
-to use algebra syntax for those operation graphs. Several rings can coexist,
+to use algebra syntax for those operation graphs. Five pieces,
+`notation ring S := (A, add, zero, mul, one)`, are a semiring: everything
+reads as in a ring except negation and subtraction, which are errors that
+say so, and a natural `0 - 0` beside them is written `(0:N) - 0`. Several rings can coexist,
 with `R[expression]` to disambiguate, polynomial rings, quotients, and
 restrictions are named `R[I]`, `P ⧸ J`, and `R ↾ T`, and a scope name stands
 for its pieces in `IsField(R)`, `IsMaximalIdeal(P, M)`, or

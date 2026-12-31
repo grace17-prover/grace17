@@ -337,7 +337,19 @@ editor.addAction({ id: "grace17.axiomAudit", label: "Grace17: Axiom audit",
 monaco.languages.registerHoverProvider("grace17", {
   async provideHover(model, position, token) {
     const symbol = symbolAtOffset(model.getOffsetAt(position));
-    if (!symbol) return undefined;
+    if (!symbol) {
+      // On an eval line: the computed value, and its kernel form when it is
+      // shown otherwise, as an integer is.
+      const evaluation = result?.evaluations?.find(item => resultFileBelongsHere(item.file) && item.line === position.lineNumber);
+      if (!evaluation) return undefined;
+      return {
+        range: new monaco.Range(position.lineNumber, 1, position.lineNumber, model.getLineMaxColumn(position.lineNumber)),
+        contents: [
+          { value: `\`${escapeMarkdown(evaluation.expression)}\` ⇒ \`${escapeMarkdown(evaluation.value)}\`` },
+          ...(evaluation.elaborated ? [{ value: `In the kernel: \`${escapeMarkdown(evaluation.elaborated)}\`` }] : []),
+        ],
+      };
+    }
     const contents = symbol.written
       ? [
         { value: `**${escapeMarkdown(symbol.token.text)}** · ${escapeMarkdown(symbol.kind)}` },
@@ -1616,7 +1628,12 @@ function renderEvaluation(evaluation) {
   setProofHeading("Evaluation", `eval ${evaluation.expression}`);
   renderProofMap();
   renderInfo();
-  document.querySelector("#goalView").innerHTML = `<div class="evaluation-caption">Evaluated at <code>line ${evaluation.line}</code></div><div class="evaluation-card"><code>${escapeHtml(evaluation.expression)}</code><span>⇒</span><strong>${escapeHtml(evaluation.value)}</strong></div>`;
+  // A value shown in its own notation, -63, also names its kernel form,
+  // integerClass(0, 63), beneath it and on hover.
+  const kernelForm = evaluation.elaborated
+    ? `<div class="evaluation-caption">In the kernel: <code>${escapeHtml(evaluation.elaborated)}</code></div>` : "";
+  const title = evaluation.elaborated ? ` title="${escapeHtml(evaluation.elaborated)}"` : "";
+  document.querySelector("#goalView").innerHTML = `<div class="evaluation-caption">Evaluated at <code>line ${evaluation.line}</code></div><div class="evaluation-card"><code>${escapeHtml(evaluation.expression)}</code><span>⇒</span><strong${title}>${escapeHtml(evaluation.value)}</strong></div>${kernelForm}`;
   document.querySelector("#kernelSummary").textContent = "evaluation does not add a theorem";
   document.querySelector("#kernelView").innerHTML = "";
 }
