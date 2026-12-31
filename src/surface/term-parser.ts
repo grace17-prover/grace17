@@ -30,7 +30,7 @@ import { integerEqualitySplits, proveRealLinearArithmetic, unplacedRealAtoms, ty
 import { proveRationalLinearArithmetic } from "../rational-linarith.ts";
 import { decideFiniteSet, FiniteDecideError, type FiniteNames } from "../finite-decide.ts";
 import type { ProofNarrativeEntry, TacticScopeEntry, TacticStateSnapshot, TacticSuggestion, TacticTrace, TacticTraceStep } from "../tactic-trace.ts";
-import { SurfaceError } from "./errors.ts";
+import { SurfaceError, codedError } from "./errors.ts";
 import type { SurfaceNotationRecord, SurfaceScope } from "./types.ts";
 import { annotationsFor, bareRingNumerals, listLiteralCarriers, notationResultTypes, surfaceEnvironments, surfaceState } from "./state.ts";
 import { QUALIFIED_IDENTIFIER, SIMPLE_IDENTIFIER, surfaceSymbol } from "./syntax.ts";
@@ -584,7 +584,7 @@ export function parseTerm(
         } catch (error) {
           // Ambiguity is reported where the name is applied, with its arity.
           if (error instanceof AmbiguousNameError ||
-              (error instanceof SurfaceError && error.message.includes("ambiguous name"))) return undefined;
+              (error instanceof SurfaceError && error.code === "ambiguous-name")) return undefined;
           throw error;
         }
       })();
@@ -1076,7 +1076,7 @@ export function tokenizeWithAdvice(kernel: Kernel, text: string, line: number, o
   try {
     return tokenize(text, line, operators);
   } catch (error) {
-    const character = error instanceof SurfaceError ? /unexpected character "(.+)"$/u.exec(error.message)?.[1] : undefined;
+    const character = error instanceof SurfaceError && error.code === "unexpected-character" ? error.detail : undefined;
     if (!character || /[\p{L}\p{N}]/u.test(character)) throw error;
     const loaded = [...new Set((surfaceEnvironments.get(kernel)?.notations ?? [])
       .filter(item => item.token === character && item.module !== undefined).map(item => item.module!))];
@@ -1123,7 +1123,7 @@ export function tokenize(text: string, line: number, operators: readonly string[
       offset += operator.length;
       continue;
     }
-    if (!match) throw new SurfaceError(line, `unexpected character ${JSON.stringify(text[offset])}`);
+    if (!match) throw codedError(line, "unexpected-character", `unexpected character ${JSON.stringify(text[offset])}`, text[offset]);
     // A modifier-letter operator such as ᶜ ends the identifier it follows.
     let identifier = match[0];
     for (const item of longestOperators) {

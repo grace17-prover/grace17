@@ -29,7 +29,7 @@ import { integerEqualitySplits, proveRealLinearArithmetic, unplacedRealAtoms, ty
 import { proveRationalLinearArithmetic } from "../rational-linarith.ts";
 import { decideFiniteSet, FiniteDecideError, type FiniteNames } from "../finite-decide.ts";
 import type { ProofNarrativeEntry, TacticScopeEntry, TacticStateSnapshot, TacticSuggestion, TacticTrace, TacticTraceStep } from "../tactic-trace.ts";
-import { SurfaceError } from "./errors.ts";
+import { SurfaceError, codedError } from "./errors.ts";
 import type { SurfaceEnvironment, SurfaceNotationRecord, SurfaceScope } from "./types.ts";
 import { resolutionIndex, surfaceEnvironments, surfaceState, surfaceVisibilityCaches } from "./state.ts";
 import type { SurfaceVisibilityCache } from "./state.ts";
@@ -47,7 +47,7 @@ export function resolveRules(kernel: Kernel, names: readonly string[], line: num
       Boolean(definitionProperty(kernel, candidate)), true);
     if (!name) {
       const nearest = nearestName([...kernel.theorems.keys(), ...kernel.definitions.keys()], rawName);
-      throw new SurfaceError(line, `unknown rule ${rawName}${nearest ? `; did you mean ${nearest}?` : ""}`);
+      throw codedError(line, "unknown-rule", `unknown rule ${rawName}${nearest ? `; did you mean ${nearest}?` : ""}`);
     }
     const property = definitionProperty(kernel, name);
     if (!kernel.definitions.has(name) && !kernel.theorems.has(name) && !kernel.axioms.has(name) && property) {
@@ -69,7 +69,7 @@ export function resolveRules(kernel: Kernel, names: readonly string[], line: num
     } else if (kernel.axioms.has(name)) {
       rules.push(axiom(name));
     } else {
-      throw new SurfaceError(line, `unknown rule ${name}`);
+      throw codedError(line, "unknown-rule", `unknown rule ${name}`);
     }
   }
   return rules;
@@ -121,7 +121,7 @@ export function defaultGroundRules(kernel: Kernel, line: number, scope: SurfaceS
 export function defaultSettleRules(kernel: Kernel, line: number, scope: SurfaceScope): Proof[] {
   try { return resolveRules(kernel, ["Subset"], line, scope); }
   catch (error) {
-    if (error instanceof SurfaceError && error.message.includes("unknown rule")) return [];
+    if (error instanceof SurfaceError && error.code === "unknown-rule") return [];
     throw error;
   }
 }
@@ -275,7 +275,7 @@ export function resolveOptional(
         const owner = index.owner(candidate);
         return owner ? `${candidate} (module ${owner})` : candidate;
       });
-      throw new SurfaceError(scope.line ?? 1, `ambiguous name ${name}; qualify one of: ${candidates.join(", ")}`);
+      throw codedError(scope.line ?? 1, "ambiguous-name", `ambiguous name ${name}; qualify one of: ${candidates.join(", ")}`);
     }
     throw error;
   }

@@ -35,6 +35,10 @@ export class SurfaceError extends Error {
   readonly line: number;
   file?: string;
   partialTrace?: TacticTrace;
+  /** What kind of failure this is, for a caller that reacts to it; never read from the message. */
+  code?: "constructor-case" | "unknown-rule" | "ambiguous-name" | "match-limit" | "nothing-left" | "unexpected-character";
+  /** The piece of input the failure is about, such as the unexpected character. */
+  detail?: string;
 
   constructor(line: number, message: string | (() => string), partialTrace?: TacticTrace) {
     super(typeof message === "string" ? `line ${line}: ${message}` : "");
@@ -66,4 +70,12 @@ export class RewriteInstancesError extends SurfaceError {
     super(line, message);
     this.instances = instances;
   }
+}
+
+/** A surface error with the code a caller reacts to. */
+export function codedError(line: number, code: NonNullable<SurfaceError["code"]>, message: string, detail?: string): SurfaceError {
+  const error = new SurfaceError(line, message);
+  error.code = code;
+  if (detail !== undefined) error.detail = detail;
+  return error;
 }

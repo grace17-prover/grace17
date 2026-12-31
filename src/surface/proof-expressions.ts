@@ -30,7 +30,7 @@ import { integerEqualitySplits, proveRealLinearArithmetic, unplacedRealAtoms, ty
 import { proveRationalLinearArithmetic } from "../rational-linarith.ts";
 import { decideFiniteSet, FiniteDecideError, type FiniteNames } from "../finite-decide.ts";
 import type { ProofNarrativeEntry, TacticScopeEntry, TacticStateSnapshot, TacticSuggestion, TacticTrace, TacticTraceStep } from "../tactic-trace.ts";
-import { RewriteInstancesError, SurfaceError } from "./errors.ts";
+import { RewriteInstancesError, SurfaceError, codedError } from "./errors.ts";
 import type { SurfaceScope } from "./types.ts";
 import { surfaceEnvironments, surfaceState } from "./state.ts";
 import { QUALIFIED_IDENTIFIER, SIMPLE_IDENTIFIER, malformedIdentifier, surfaceSymbol } from "./syntax.ts";
@@ -1232,7 +1232,7 @@ export function parseProofExpression(
       let absentSide: RuleSide | undefined;
       const matchLimit = (): void => {
         if (++attempts > 2048)
-          throw new SurfaceError(line, `${baseName}: ${inferenceMode} parameter inference reached its 2048-match limit; supply an explicit at list`);
+          throw codedError(line, "match-limit", `${baseName}: ${inferenceMode} parameter inference reached its 2048-match limit; supply an explicit at list`);
       };
       /** The open requirements a fact fits, structurally first and through a definition layer otherwise. */
       const requirementOptions = (formula: Formula): [number, Map<string, Term>][] => {
@@ -1479,7 +1479,7 @@ export function parseProofExpression(
         let open: string[] | undefined;
         try { open = infer(decisions); }
         catch (error) {
-          if (!(error instanceof SurfaceError) || error.message.includes("2048-match limit")) throw error;
+          if (!(error instanceof SurfaceError) || error.code === "match-limit") throw error;
           if (attempt === 0) failure = error;
         }
         if (open && open.length === 0) { failure = undefined; break; }
@@ -1514,7 +1514,7 @@ export function parseProofExpression(
       if (missing.length && absentSide) {
         const shown = "term" in absentSide ? formatTerm(substituteNamedTerm(absentSide.term, inferred))
           : formatFormula(substituteManySurface(absentSide.formula, inferred));
-        throw new SurfaceError(line, `${baseName}: nothing left to rewrite: no instance of the rule's ${expressionContext.rewriteTarget!.reverse ? "right" : "left"} side ${shown} occurs in ${expressionContext.rewriteTarget!.name ?? "the goal"}`);
+        throw codedError(line, "nothing-left", `${baseName}: nothing left to rewrite: no instance of the rule's ${expressionContext.rewriteTarget!.reverse ? "right" : "left"} side ${shown} occurs in ${expressionContext.rewriteTarget!.name ?? "the goal"}`);
       }
       if (missing.length)
         throw new SurfaceError(line, `${baseName}: cannot uniquely infer parameters ${missing.join(", ")} from the goal and local premises; supply an explicit at list`);
@@ -2327,7 +2327,7 @@ export function surfaceReference(name: string, kernel: Kernel, scope: SurfaceSco
     try {
       if (resolveOptional(candidate, scope, item => hasNamedProof(kernel, item)) === name) return candidate;
     } catch (error) {
-      if (!(error instanceof SurfaceError && error.message.includes("ambiguous name"))) throw error;
+      if (!(error instanceof AmbiguousNameError || (error instanceof SurfaceError && error.code === "ambiguous-name"))) throw error;
     }
   }
   return `_root_.${name}`;

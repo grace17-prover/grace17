@@ -1433,7 +1433,7 @@ export function elaborateTacticTheorem(
             }
           } catch (error) {
             if (!(error instanceof SurfaceError)) throw error;
-            if (error.message.includes("nothing left to rewrite")) throw error;
+            if (error.code === "nothing-left") throw error;
             throw new SurfaceError(line.number,
               `rw takes a fact or rule, optionally applied with \`at terms\` and \`with facts\`, ` +
               `and \`at hypothesis\` after it names the hypothesis to rewrite; ` +
@@ -1447,7 +1447,7 @@ export function elaborateTacticTheorem(
           } catch (error) {
             // A variable or fact where a rule is expected is often an entry
             // of a list whose own at or with list the commas split.
-            if (error instanceof SurfaceError && error.message.startsWith("unknown rule") &&
+            if (error instanceof SurfaceError && error.code === "unknown-rule" &&
                 (variables.has(reference) || current.locals.has(reference))) {
               throw new SurfaceError(line.number, `${error.message.replace(/; did you mean .*$/u, "")}; ` +
                 `${reference} is a ${variables.has(reference) ? "variable" : "local fact"}, not a rule; ` +

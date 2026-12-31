@@ -461,7 +461,7 @@ export function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], s
   }); } catch (error) {
     const failure = error instanceof SurfaceError ? error : new SurfaceError(inductionLine.number, String(error));
     failure.partialTrace = { initial, steps: [inductionStep], ...(narrative.length ? { narrative } : {}) };
-    if (/expected a constructor case/.test(failure.message)) {
+    if (failure.code === "constructor-case") {
       failure.message = `line ${failure.line}: expected a ${shortName(inductionDatatype.predicate)} constructor case: ${suggestedCases.map(item => `\`${item}\``).join(" or ")}`;
     }
     throw failure;
@@ -1090,7 +1090,11 @@ export function parseInductionBranch(
   kernel: Kernel, line: SourceLine, datatype: DatatypeRecord, scope: SurfaceScope,
 ): ParsedInductionBranch {
   const match = /^\|\s*(.+?)(?:\s+using\s+(.+?))?\s*(?:=>|⇒)(?:\s*(.*))?$/.exec(line.text);
-  if (!match) throw new SurfaceError(line.number, "expected a constructor case such as `| C(x) =>` or `| C(x) => simp`");
+  if (!match) {
+    const error = new SurfaceError(line.number, "expected a constructor case such as `| C(x) =>` or `| C(x) => simp`");
+    error.code = "constructor-case";
+    throw error;
+  }
   // `| k + 1 =>` is the successor case written as arithmetic; the case is
   // the constructor's, and its goal is presented with k + 1.
   const successorSugar = /^([\p{L}_][\p{L}\p{M}\p{N}_']*)\s*\+\s*1$/u.exec(match[1]!);
