@@ -2216,12 +2216,16 @@ export function rewriteSuggestions(
     (goal.tag === "iff" && formulaEquals(goal.left, goal.right)) ||
     current.assumptions.some(item => formulaEquals(item, goal)) ||
     [...current.locals.values()].some(item => formulaEquals(item.formula, goal));
-  const scored: { command: string; rewrite: ReturnType<typeof rewriteGoal>; score: number; suggestion: TacticSuggestion }[] = [];
+  // Among rewrites that do equally well, the more specific rule first:
+  // fewer quantified variables and premises, one_mul before the general
+  // IsMonoid.left_identity that also matches through its operation.
+  const scored: { command: string; rewrite: ReturnType<typeof rewriteGoal>; score: number; generality: number; suggestion: TacticSuggestion }[] = [];
   for (const candidate of candidates) {
     let conclusion = candidate.formula;
     const bound = new Set<string>();
+    let premises = 0;
     while (conclusion.tag === "forall") { bound.add(conclusion.variable); conclusion = conclusion.body; }
-    while (conclusion.tag === "imp") conclusion = conclusion.right;
+    while (conclusion.tag === "imp") { conclusion = conclusion.right; premises += 1; }
     if (conclusion.tag !== "eq") continue;
     for (const reverse of [false, true]) {
       const pattern = reverse ? conclusion.right : conclusion.left;
@@ -2233,7 +2237,7 @@ export function rewriteSuggestions(
         const closed = closes(rewrite.goal);
         const score = closed ? 0 : 1 + formulaSize(rewrite.goal);
         const command = `rw ${reverse ? "← " : ""}${reference}`;
-        scored.push({ command, rewrite, score, suggestion: {
+        scored.push({ command, rewrite, score, generality: bound.size + premises, suggestion: {
           command, tactic: "rw", name: candidate.name, reference,
           source: candidate.local ? "local" : suggestionSource(kernel, candidate.name),
           arguments: [], premises: [], closes: closed, reverse, goal: rewrite.goal,
@@ -2243,7 +2247,7 @@ export function rewriteSuggestions(
     }
     if (scored.length >= 48) break;
   }
-  scored.sort((left, right) => left.score - right.score);
+  scored.sort((left, right) => left.score - right.score || left.generality - right.generality);
   for (const { command, rewrite, suggestion } of scored.slice(0, 8)) result.push({ command, rewrite, suggestion });
   return result;
 }
