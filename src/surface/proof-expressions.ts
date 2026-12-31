@@ -3,6 +3,7 @@
 // Released under the Apache License 2.0. See LICENSE in the repository root.
 // Authors: Grant Passmore
 
+import { parseProofSyntax } from "./proof-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
 import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
@@ -645,27 +646,18 @@ export function parseProofExpression(
   // (by tactics): a proof of the proposition the position expects, by a
   // script run here, as in ⟨y, yIn, (by contradiction)⟩ or
   // thm with (by omega).
-  const inlineScript = /^by\s+(.+)$/su.exec(text.trim());
-  if (inlineScript) {
+  const syntax = parseProofSyntax(text);
+  const inlineScript = syntax?.kind === "script" ? [text, syntax.body] : null;
+  if (syntax?.kind === "script" && inlineScript) {
     // (by tactics : P), as Lean writes it: the script proves the stated P,
     // which a position with no expected proposition, rcases (by omega : …),
     // needs. The proposition follows the last ` : ` outside brackets.
     let ascribed: Formula | undefined;
-    {
-      const body = inlineScript[1]!;
-      let depth = 0, cut = -1;
-      for (let index = 0; index < body.length; index += 1) {
-        const character = body[index]!;
-        if ("([{⟨".includes(character)) depth += 1;
-        else if (")]}⟩".includes(character)) depth -= 1;
-        else if (depth === 0 && body.startsWith(" : ", index)) cut = index;
-      }
-      if (cut > 0) {
-        try {
-          ascribed = parseFormula(body.slice(cut + 3).trim(), kernel, variables, line, scope);
-          inlineScript[1] = body.slice(0, cut);
-        } catch (error) { if (!(error instanceof SurfaceError)) throw error; }
-      }
+    if (syntax.ascription !== undefined) {
+      try {
+        ascribed = parseFormula(syntax.ascription, kernel, variables, line, scope);
+        inlineScript[1] = syntax.script;
+      } catch (error) { if (!(error instanceof SurfaceError)) throw error; }
     }
     const wanted = ascribed ?? expressionContext.expectedConclusion;
     if (!wanted) {
@@ -685,21 +677,8 @@ export function parseProofExpression(
   // further application: `(thm with h) with u, hu`.
   // The head is the balanced leading group: a later entry may be
   // parenthesised too, `(thm with h).forward with (lemma with k)`.
-  const projected = ((): [string, string, string, string | undefined] | undefined => {
-    const trimmed = text.trim();
-    if (!trimmed.startsWith("(")) return undefined;
-    let depth = 0;
-    let close = -1;
-    for (let index = 0; index < trimmed.length; index += 1) {
-      const char = trimmed[index];
-      if (char === "(") depth += 1;
-      else if (char === ")") { depth -= 1; if (depth === 0) { close = index; break; } }
-    }
-    if (close < 0) return undefined;
-    const rest = /^((?:\.(?:left|right|forward|backward))*)(\s+(?:with|at)\s+.+)?$/su.exec(trimmed.slice(close + 1));
-    if (!rest) return undefined;
-    return [trimmed, trimmed.slice(0, close + 1), rest[1]!, rest[2]];
-  })();
+  const projected = syntax?.kind === "projected"
+    ? [text.trim(), syntax.head, syntax.projections.map(part => `.${part}`).join(""), syntax.rest] as const : undefined;
   if (projected && (projected[2] || projected[3]) && outerParenthesized(projected[1]!)) {
     const { expectedConclusion: _expected, flexibleVariables: _flexible, applicationGoal: _apply, ...inner } = expressionContext;
     let proof = parseProofExpression(kernel, projected[1]!, current, variables, line, scope, inner);
@@ -738,17 +717,15 @@ export function parseProofExpression(
       { assumptions: current.assumptions, locals: current.locals, variables: current.variables })!;
     return nested.proof;
   }
-  const withMatch = /^(.*?)\s+with\s+(.+)$/u.exec(text.trim());
-  const applicationText = (withMatch?.[1] ?? text).trim();
-  const supplied = withMatch?.[2]
-    ? splitTopLevel(withMatch[2], ",").map(item => item.trim()).filter(Boolean)
+  // `thm{x := t}.forward at a, b with h, *`, its parts read by the proof syntax.
+  if (syntax?.kind !== "application") throw new SurfaceError(line, `malformed proof reference ${text.trim()}`);
+  const supplied = syntax.with
+    ? splitTopLevel(syntax.with, ",").map(item => item.trim()).filter(Boolean)
     : [];
-  const atMatch = /^(.+?)(?:\s+at\s+(.+))?$/.exec(applicationText)!;
-  const reference = atMatch[1]!.trim();
-  const direction = reference.endsWith(".forward") ? "forward" : reference.endsWith(".backward") ? "backward" : undefined;
-  const undirected = direction ? reference.slice(0, -(direction.length + 1)) : reference;
-  const referenceMatch = /^([^\s{]+)(?:\{(.*)\})?$/.exec(undirected);
-  if (!referenceMatch) throw new SurfaceError(line, `malformed proof reference ${reference}`);
+  const atMatch = [syntax.reference, syntax.reference, syntax.at] as const;
+  const reference = syntax.reference;
+  const direction = syntax.direction;
+  const referenceMatch = [reference, syntax.name, syntax.implicit] as const;
   const baseName = referenceMatch[1]!;
   if (!QUALIFIED_IDENTIFIER.test(baseName) && /[\p{L}\p{M}\p{N}_']-[\p{L}\p{M}\p{N}_']|-[\p{L}\p{N}_]/u.test(baseName)) {
     throw new SurfaceError(line, malformedIdentifier("proof", baseName));
