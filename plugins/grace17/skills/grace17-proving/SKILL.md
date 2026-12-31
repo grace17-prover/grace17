@@ -173,7 +173,7 @@ g17 check --json Probe.g17      # status checked, admitted
 g17 goal Probe.g17 --line 10    # goal: f(Xₖ) ∈ B
 g17 suggest Probe.g17 --line 10 --tactic 'exact?'
 #  suggestions[0].command =
-#  "exact FunctionBetween.apply_closed at f, A, B, Xₖ with fFunction, (inA at k with hk)"
+#  "exact FunctionBetween.apply_closed with fFunction, (inA at k with hk)"
 #  → replace the sorry line with it
 g17 check --json --audit Probe.g17   # status proved
 ```
