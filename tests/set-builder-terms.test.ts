@@ -69,6 +69,13 @@ proof
   ext x
   simp
 
+-- Before d, whose statement simp's search would otherwise find.
+theorem d_simp (k : Nat)
+  shows k + 1 ∈ {n ∈ ℕ | k < n}
+proof
+  simp
+  arith
+
 theorem d (k : Nat)
   shows k + 1 ∈ {n ∈ ℕ | k < n}
 proof
@@ -289,4 +296,28 @@ proof
     assert.equal(rejected.status, 1, `${name} accepted a σ name redefined with other content`);
     assert.match(rejected.stderr + rejected.stdout, /duplicate/iu, name);
   }
+});
+
+test("simp opens an inline set-builder by itself, and a named one only when it is named", () => {
+  const source = (proof: string) => `module Opening
+import Grace.Cumulus.Set
+import Grace.Cumulus.Nat
+
+def above (k : Nat) : Set := { n ∈ ℕ | k < n }
+
+theorem named (k : Nat)
+  shows k + 1 ∈ above(k)
+proof
+${proof}
+`;
+  const attempt = (proof: string): string => {
+    try {
+      loadModuleSourceGraph(createZfgKernel(), [{ file: "Opening.g17", source: source(proof) }], [library]);
+      return "";
+    } catch (error) { return (error as Error).message; }
+  };
+  // Plain simp leaves the named set closed; arith then has nothing to read.
+  assert.match(attempt("  simp\n  arith"), /above\(k\)/u);
+  // Named, it opens.
+  assert.equal(attempt("  simp [above]\n  exact ⟨by typecheck, by arith⟩"), "");
 });
