@@ -188,4 +188,4 @@ proof
     arith
 ```
 
-Previous: [Sets](math-sets.md).
+Previous: [Sets](math-sets.md). Next: [Integers and rationals](math-int.md).
