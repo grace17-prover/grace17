@@ -551,6 +551,19 @@ export function extTactic(context: ExtTacticContext): void {
     if (!etaLaw) return undefined;
     const known = [...current.locals.values(),
       ...openedMembershipFacts(kernel, scope, line.number, current.locals, current.assumptions)];
+    // A fact whose predicate is defined as a function type, RealSequence(u)
+    // := FunctionBetween(u, ℕ, ℝ), states that function type.
+    for (const fact of [...known]) {
+      const formula = fact.formula;
+      if (formula.tag !== "pred" || kernel.definitions.get(formula.pred)?.kind !== "predicate") continue;
+      try {
+        const unfolding = at(definition(formula.pred, "equation"), ...formula.args);
+        const equivalence = kernel.checkProof(unfolding, current.assumptions);
+        if (equivalence.tag === "iff" && equivalence.right.tag === "pred" && equivalence.right.pred.split(".").at(-1) === "FunctionBetween") {
+          known.push({ formula: equivalence.right, proof: impElim(iffElimLeft(unfolding), fact.proof) });
+        }
+      } catch (error) { if (!(error instanceof KernelError)) throw error; }
+    }
     for (const fact of known) {
       const formula = fact.formula;
       if (formula.tag !== "pred" || formula.pred.split(".").at(-1) !== "FunctionBetween" || formula.args.length !== 3 ||

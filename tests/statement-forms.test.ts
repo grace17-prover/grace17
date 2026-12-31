@@ -133,3 +133,24 @@ proof
   assert.equal(read.size, 3);
 });
 
+test("a sum in ℝ reads natural quotients in its body as reals, inside a lambda argument too", () => {
+  const read = statements("import Grace.Cumulus.Real.HarmonicSeries\nimport Grace.Cumulus.Real.Analysis.Sequences", `
+theorem harmonic (L : Real)
+  shows ConvergesTo((n ∈ ℕ ↦ ∑ k < n, 1 / (k + 1)), L)
+proof
+  sorry
+`);
+  assert.match(read.get("harmonic")!, /1 \/ realNat\(k \+ 1\)/u);
+  assert.doesNotMatch(read.get("harmonic")!, /quotientNat/u);
+});
+
+test("the only operator in scope is refused for an operand of another number sort", () => {
+  assert.throws(() => checkWorkbenchFiles([{ name: "Forms.g17", source: `module Forms
+import Grace.Cumulus.Geometry.Distance
+theorem squared (a b : Point)
+  shows distance(a, b) ^ 2 = distance(a, b) ^ 2
+proof
+  rfl
+` }]), /distance\(a, b\) is ℝ, but the only \^ in scope is Nat; import Grace\.Cumulus\.Real\.Power/u);
+});
+

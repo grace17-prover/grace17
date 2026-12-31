@@ -41,7 +41,7 @@ import { shortName } from "./theorems.ts";
 import { notationIsTyped, notationOperandTypes, notationTypeLabel, resolveExisting, resolveOptional, visibleInfixNotationGroups } from "./resolution.ts";
 import { boundedCarrierType, structureConstant } from "./binders.ts";
 import type { ImplicitOverride, Token } from "./formula-parser.ts";
-import { elaborateApplicationArguments, matchImplicitTerm, membershipPlacements, missingNumeralAdvice, naturalizeRingNumerals, placementSorts, rejectAnnotatedArguments, rejectAnnotationAgainstOperand, rejectConflictingMembership, requiredTypedNumeral, ringNatSymbol, ringNumeral, sortOrigin, structureNumeral, termHasType, termTypeNames, typedNumeral } from "./sorts.ts";
+import { QUOTIENT_NAT, elaborateApplicationArguments, matchImplicitTerm, membershipPlacements, missingNumeralAdvice, naturalizeRingNumerals, placementSorts, rejectAnnotatedArguments, rejectAnnotationAgainstOperand, rejectConflictingMembership, requiredTypedNumeral, ringNatSymbol, ringNumeral, sortOrigin, structureNumeral, termHasType, termTypeNames, typedNumeral } from "./sorts.ts";
 import { ANNOTATION_SORTS, ANNOTATION_TYPE_NAMES, annotationLabel, annotationSorts, functionNotationApplication, nearestFunctionName, registeredApplication, selectHypothesisOperation, selectRing, selectStructureOperation, sumStructure, typedOperandsOutsideHypothesis } from "./hypothesis-notation.ts";
 import { conditionalTerm } from "./positivity.ts";
 
@@ -259,7 +259,17 @@ export function parseTerm(
       boundTypes.set(index.text, { name: index.text, type: "Nat" });
       boundFacts.push(pred("Nat", v(index.text)));
       let body: Term;
-      try { body = elaborate(node.body); } finally {
+      try {
+        body = elaborate(node.body);
+        // A quotient of naturals in the body of a sum that has one sort, ∑ in
+        // ℝ, is read in that sort: ∑ k < n, 1 / (k + 1) sums reals 1/(k+1),
+        // never the natural quotients 1, 0, 0, ….
+        if (containsFunction(body, QUOTIENT_NAT)) {
+          const sorts = [...new Set(binderCandidates.filter(item => kernel.functions.get(item.target) === 2 && item.operandType !== undefined)
+            .map(item => item.operandType!))];
+          if (sorts.length === 1 && shortName(sorts[0]!) !== "Nat") body = elaborate(node.body, sorts[0]!);
+        }
+      } finally {
         boundVariables.delete(index.text);
         boundTypes.delete(index.text);
         boundFacts.pop();
@@ -989,6 +999,26 @@ export function parseTerm(
           `${formatTerm(valued)} could be ${orList(sorts.map(sort => `the ${sort} one`))}; annotate it, as in ` +
           orList(sorts.map(sort => `(${formatTerm(valued)}:${annotationLabel(sort)})`)));
       }
+      // The only declaration of the token in scope still does not take an
+      // operand whose number sort is another: distance(a, b) ^ 2 with
+      // distance real is never the natural power when ℝ's is not imported.
+      if (plain.length === 1) {
+        const operandTypes = notationOperandTypes(plain[0]!);
+        const misplaced = ([term, types, required]: readonly [Term, ReadonlySet<string>, string | undefined]): string | undefined => {
+          if (!required || naturalValue(term) !== undefined || numeralFor(term, required) !== undefined) return undefined;
+          const sorts = [...types].filter(type => NUMBER_SORTS.has(shortName(type)));
+          if (!sorts.length || sorts.includes(required) || coerced(term, types, required) !== undefined) return undefined;
+          return sorts[0];
+        };
+        for (const operand of [[left, leftTypes, operandTypes[0]], [right, rightTypes, operandTypes[1]]] as const) {
+          const sort = misplaced(operand);
+          if (!sort) continue;
+          const known = OPERATOR_MODULES[shape.token]?.filter(item => item.includes(`(${SORT_SYMBOLS[shortName(sort)] ?? ""})`)) ?? [];
+          throw new SurfaceError(line,
+            `${formatTerm(operand[0])} is ${SORT_SYMBOLS[shortName(sort)] ?? shortName(sort)}, but the only ${shape.token} in scope is ${notationTypeLabel(plain[0]!)}; ` +
+            (known.length ? `import ${known.join(", ")}` : `import the module that declares ${shape.token} on ${shortName(sort)}`));
+        }
+      }
       const selected = plain.length === 1 ? plain[0]
         : exactTyped.length === 1 ? exactTyped[0]
         : exactTyped.length === 0 && coercible.length === 1 ? coercible[0]
@@ -1065,6 +1095,9 @@ export const PRIME_MULTIPLES: Readonly<Record<string, number>> = Object.freeze({
  * written with no notation for it in scope. A loaded module that declares
  * the token is named first.
  */
+const NUMBER_SORTS: ReadonlySet<string> = new Set(["Nat", "Int", "Integer", "Rat", "Rational", "Real", "Complex"]);
+const SORT_SYMBOLS: Readonly<Record<string, string>> = { Nat: "ℕ", Int: "ℤ", Integer: "ℤ", Rat: "ℚ", Rational: "ℚ", Real: "ℝ", Complex: "ℂ" };
+
 export const OPERATOR_MODULES: Readonly<Record<string, readonly string[]>> = {
   "^": ["Grace.Cumulus.Algebra.Ring.Pow (rings)", "Grace.Cumulus.Real.Power (ℝ)", "Grace.Cumulus.Nat.Pow (ℕ)",
     "Grace.Cumulus.Algebra.Group.Pow (groups)"],
@@ -1167,10 +1200,11 @@ export function splitTopLevel(text: string, separator: string): string[] {
   let depth = 0;
   let start = 0;
   // The comma after a big-operator header, as in `∑ k < n, uₖ`, separates
-  // the bound from the body, not two arguments.
+  // the bound from the body, not two arguments; only a header standing at
+  // the top level owns a top-level comma.
   let binderCommas = 0;
   for (let index = 0; index < text.length; index += 1) {
-    if (separator === ",") {
+    if (separator === "," && depth === 0) {
       const binderHeader = /^[∑∏⋃⋂]\s*[\p{L}_][\p{L}\p{M}\p{N}_']*\s*(?:<|≤)/u.exec(text.slice(index));
       if (binderHeader) { binderCommas += 1; index += binderHeader[0].length - 1; continue; }
     }
