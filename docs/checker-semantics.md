@@ -366,8 +366,12 @@ defineFunction(f, x̄, t)     free(t) ⊆ x̄ and f ∉ t
 definePredicate(P, x̄, A)   free(A) ⊆ x̄ and P ∉ A
                             E′: pred(P) = |x̄|, def(P).equation = ∀ x̄, P(x̄) ↔ A
 
-defineSubset(S, x̄, y, b, C) caps.separation; free(b) ⊆ x̄; free(C) ⊆ x̄ ∪ {y}
+defineSubset(S, x̄, y, b, C) caps.separation; free(b) ⊆ x̄; free(C) ⊆ x̄ ∪ {y}; S ∉ b, C
                             E′: fun(S) = |x̄|, def(S).membership = ∀ x̄ y, y ∈ S(x̄) ↔ (y ∈ b ∧ C)
+                            If S is a lifted set-builder name (below) that E already
+                            defines with the same kind, arity, and an α-equal
+                            membership property, the event is checked as above
+                            and E′ = E.
 
 defineReplacement(F, x̄, d, u, w, A, π)
                             caps.replacement; free(d) ⊆ x̄; free(A) ⊆ x̄ ∪ {u, w};
@@ -490,6 +494,26 @@ theorems checked like any other. The elaborator registers `F.value`,
 `apply` by the ordinary `registerComputationRule` event, so β is a step of
 ground computation (section 4): `apply(F(v̄), v)` rewrites to `e[v]` only
 when the guard `v ∈ A[v̄]` is decided on values, and is a value otherwise.
+
+### Lifted set-builders
+
+A set-builder `{x ∈ A | P}` in a statement or proof is a definitional
+extension in the same way: the elaborator abstracts the maximal subterms of
+`A` and `P` that mention neither `x` nor a variable bound inside `P` as
+parameters `x̄`, renames the binders of `P` canonically by depth, and admits
+`defineSubset(S, x̄, x, A, P)`. `S` is named by the content: `σ` followed by
+the first sixteen hexadecimal digits of the SHA-256 digest of the abstracted
+bound and condition. A **lifted set-builder name** is `σ` (U+03C3) followed
+by exactly sixteen characters `0-9a-f`. For such a name, and only for one,
+`defineSubset` of a name already defined is accepted as a no-op when the
+existing definition is a separation of the same arity, with exactly one
+property, `membership`, α-equal to the one the event computes; any
+difference is rejected as a duplicate symbol. Extensions checked separately
+and merged may both carry such a definition when they agree in the same
+sense. A lifted set-builder has no laws besides its membership property, so
+no theorem or computation rule is re-admitted on its account, and a lifted
+lambda name is never re-admitted by `defineSubset`, nor a lifted
+set-builder name by `defineReplacement`.
 
 ### Modules
 
