@@ -199,4 +199,4 @@ proof
   exact AC with x, xA
 ```
 
-Previous: [Statements and proofs](math-statements.md).
+Previous: [Statements and proofs](math-statements.md). Next: [The natural numbers](math-nat.md).
