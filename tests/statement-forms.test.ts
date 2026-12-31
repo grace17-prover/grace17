@@ -97,3 +97,15 @@ proof
 `);
   assert.match(read.get("rank_nullity")!, /LinearMap\(T, V, K, W\) → FiniteDimensional\(K, V\) → dim\(K, V\) = dim\(K, V, ker\(T\)\) \+ dim\(K, W, im\(T\)\)/u);
 });
+
+test("a chained comparison is the conjunction of its links", () => {
+  const read = statements("import Grace.Cumulus.Real.Positive", `
+theorem chained (x a b : Real)
+  requires a ≤ x < b
+  shows a < b
+proof
+  linarith
+`);
+  assert.equal(read.get("chained"), "∀ x a b : ℝ, a ≤ x ∧ x < b → a < b");
+});
+

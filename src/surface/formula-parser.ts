@@ -257,6 +257,12 @@ export function parseFormula(
       return pred("in", element, structureCarrier(kernel, scope, parseTerm(container, kernel, variables, line, scope)));
     }
   }
+  // A chained comparison, a ≤ v < b, is the conjunction of its links,
+  // a ≤ v ∧ v < b, as on paper.
+  const chain = comparisonChain(source);
+  if (chain) {
+    return and(parseFormula(chain[0], kernel, variables, line, scope), parseFormula(chain[1], kernel, variables, line, scope));
+  }
   const relationNotationGroups = [...visibleInfixNotationGroups(kernel, scope, line, "predicate").entries()]
     .sort(([left], [right]) => right.length - left.length || left.localeCompare(right));
   for (const [token, visible] of relationNotationGroups) {
@@ -743,4 +749,34 @@ export function substituteTerms(term: Term, substitution: ReadonlyMap<string, Te
   let result = term;
   for (const [name, value] of substitution) result = substituteTerm(result, name, value);
   return result;
+}
+
+const CHAIN_COMPARISONS = ["≤", "≥", "<", ">"];
+
+/**
+ * The two links of a chained comparison `a ≤ v < b`: exactly two order
+ * comparisons at the top level, and no binder, comma, or other relation
+ * there that could own one of them, as ∑ k ≤ n does.
+ */
+export function comparisonChain(source: string): readonly [string, string] | undefined {
+  const found: { readonly index: number; readonly length: number }[] = [];
+  let depth = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index]!;
+    if ("([{⟨".includes(character)) { depth += 1; continue; }
+    if (")]}⟩".includes(character)) { depth -= 1; continue; }
+    if (depth !== 0) continue;
+    if (",∑∏∀∃⋃⋂∫↦=≠∈∉⊆:|".includes(character)) return undefined;
+    if (!CHAIN_COMPARISONS.includes(character)) continue;
+    // Not a piece of a longer operator such as <;> or ->.
+    const next = source[index + 1] ?? " ";
+    const previous = source[index - 1] ?? " ";
+    if (/[;=>\-]/u.test(next) || /[-<]/u.test(previous)) return undefined;
+    found.push({ index, length: 1 });
+  }
+  if (found.length !== 2) return undefined;
+  const [first, second] = found as [{ index: number; length: number }, { index: number; length: number }];
+  const middle = source.slice(first.index + first.length, second.index).trim();
+  if (!middle) return undefined;
+  return [source.slice(0, second.index).trim(), `${middle} ${source.slice(second.index).trim()}`];
 }
