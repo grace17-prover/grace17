@@ -605,10 +605,36 @@ export function parseTerm(
           .map(item => item?.type).filter(type => type !== undefined && type !== "Set" && type !== "Class"));
         return sorts.size === 1 ? [...sorts][0] : undefined;
       };
+      // A bare literal filling a parameter declared Set, in a ring scope:
+      // the ring's numeral only beside an element of the ring among the
+      // other arguments, complexDiv(1, s - 1); beside none it is ambiguous,
+      // as the 1 of polynomialRing(complexRing, 1) is, and an error.
+      const setLiterals: { readonly index: number; readonly text: string; readonly parameter: string }[] = [];
       for (const argument of node.args) {
+        const parameter = parameters?.filter(item => !item.implicit)[args.length];
+        if (argument.kind === "numeral" && parameter?.type === "Set" && !exponentDepth &&
+            scope.rings?.length === 1 && !scope.rings[0]!.plainLiterals) {
+          setLiterals.push({ index: args.length, text: argument.text, parameter: parameter.name });
+        }
         args.push(elaborate(argument, parameterSort(args.length)));
         argumentAnnotations.push(spanAnnotationOf(argument));
         argumentSources.push(text.slice(tokens[argument.first]!.offset, tokens[argument.last]?.offset ?? text.length).trim());
+      }
+      if (setLiterals.length) {
+        const ring = scope.rings![0]!;
+        const pieces = [ring.add, ring.zero, ring.neg, ring.mul, ring.one];
+        const mentions = (term: Term): boolean => pieces.some(piece => termEquals(piece, term)) ||
+          (term.tag === "app" && term.args.some(mentions));
+        const facts = scope.localFormulas?.() ?? [];
+        const element = (term: Term): boolean => mentions(term) || facts.some(fact =>
+          fact.tag === "pred" && fact.pred === "in" && termEquals(fact.args[0]!, term) && termEquals(fact.args[1]!, ring.carrier));
+        const others = args.filter((_, index) => !setLiterals.some(item => item.index === index));
+        if (!others.some(element)) {
+          const literal = setLiterals[0]!;
+          throw codedError(line, "ambiguous-literal",
+            `the literal ${literal.text} fills ${token.text}'s parameter ${literal.parameter} : Set beside no element of the ring ${ring.name}, ` +
+            `so neither reading is implied; write (${literal.text}:N) for the natural number or ${ring.name}[${literal.text}] for the ring's numeral`);
+        }
       }
       if (variables.has(token.text) || boundVariables.has(token.text)) {
         // A variable applied to two arguments is a binary operation graph,

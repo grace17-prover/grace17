@@ -359,7 +359,7 @@ export function carrierBinderGuard(
     let term: Term;
     try { term = parseTerm(binder.type, kernel, variables, line, scope); }
     catch (error) {
-      if (!(error instanceof SurfaceError)) throw error;
+      if (!(error instanceof SurfaceError) || error.code === "ambiguous-literal") throw error;
       return undefined;
     }
     if (!structureValueOf(kernel, scope, term)) return undefined;

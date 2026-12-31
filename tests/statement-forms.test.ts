@@ -183,3 +183,16 @@ proof
   assert.match(read.get("root")!, /0 < deg\(complexRing, p\) → ∃ z ∈ complexRing\.carrier, eval\(complexRing, p, z\) = complexRing\.zero/u);
 });
 
+test("in a ring scope a literal filling a Set parameter beside no ring element is an error, not the ring's numeral", () => {
+  assert.throws(() => checkWorkbenchFiles([{ name: "Forms.g17", source: `module Forms
+import Grace.Cumulus.Complex.FundamentalTheoremPolynomial
+section Complexes
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg, complexMul, complexOne)
+theorem t (p : polynomialRing(complexRing, 1))
+  shows p = p
+proof
+  rfl
+end Complexes
+` }]), /the literal 1 fills polynomialRing's parameter I : Set beside no element of the ring ℂ.*\(1:N\).*ℂ\[1\]/u);
+});
+

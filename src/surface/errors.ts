@@ -36,7 +36,7 @@ export class SurfaceError extends Error {
   file?: string;
   partialTrace?: TacticTrace;
   /** What kind of failure this is, for a caller that reacts to it; never read from the message. */
-  code?: "constructor-case" | "unknown-rule" | "ambiguous-name" | "match-limit" | "nothing-left" | "unexpected-character";
+  code?: "constructor-case" | "unknown-rule" | "ambiguous-name" | "match-limit" | "nothing-left" | "unexpected-character" | "ambiguous-literal";
   /** The piece of input the failure is about, such as the unexpected character. */
   detail?: string;
 
