@@ -722,6 +722,8 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
     const operands = term.args.slice(notation.leadingArguments?.length ?? 0);
     if (notation.fixity === "numeral") return notation.token === "_" ? String(naturalValue(term.args.at(-1)!)) : notation.token;
     const shape = termShape(term, options)!;
+    // The bars of an absolute value, |t|, enclose their operand.
+    if (notation.fixity === "prefix" && notation.token === "|·|") return `|${formatTerm(operands[0]!, options)}|`;
     if (notation.fixity === "prefix") {
       return `${notation.token}${SPACED_PREFIX.has(notation.token) ? " " : ""}${unaryOperand(operands[0]!, shape, options)}`;
     }
