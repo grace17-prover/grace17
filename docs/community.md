@@ -47,7 +47,18 @@ If Grace17 or Cumulus plays a part in your work, please cite it:
 ```
 
 The repository also carries this in `CITATION.cff`, which GitHub renders
-under "Cite this repository".
+under "Cite this repository". To cite the book
+[Mathematics in Grace17](mathematics.md):
+
+```bibtex
+@misc{passmore2027mathematicsgrace17,
+  author = {Passmore, Grant Olney},
+  title  = {Mathematics in {Grace17}},
+  year   = {2027},
+  url    = {https://grace17.org/docs/mathematics.html},
+  note   = {Source at \url{https://github.com/grace17-prover/grace17/tree/main/docs}}
+}
+```
 
 ## Contributing mathematics
 

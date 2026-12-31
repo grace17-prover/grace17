@@ -1,0 +1,49 @@
+# Mathematics in Grace17
+
+This book teaches how to do mathematics in Grace17, one subject at a time.
+Each chapter states theorems as they appear on paper, proves them with the
+steps a mathematician would take, and ends with exercises. Every example is
+checked by the Grace17 kernel when the documentation is built, and each one
+opens in the Workbench, so you can explore it interactively: step through
+the proof and watch the goals change, modify a step and see what the kernel
+says, and extend the example with your own theorems as you learn.
+
+The [tactic reference](tactics.md) and [Proving theorems](proving.md) are
+organized by tactic and by feature; this book is organized by mathematics. I
+suggest reading the first two chapters in order, and then whichever chapter
+covers the mathematics you care about.
+
+## Chapters
+
+1. [Statements and proofs](math-statements.md): how a theorem is written,
+   checked, and read, and the loop of writing a proof against the goals
+2. [Sets](math-sets.md): inclusion, equality by extensionality, unions,
+   intersections, families, and power sets
+
+More chapters arrive as I go through each area of Cumulus: the natural
+numbers, the real numbers and inequalities, sequences and limits, algebraic
+structures, linear algebra, number theory, and topology.
+
+## Conventions
+
+A code block that shows a complete theorem has a **Try in Workbench** button.
+It opens the theorem inside a small scratch module with the imports it
+needs. A block marked as an exercise ends in `sorry`: replace the `sorry`
+with a proof, and the Workbench tells you when the kernel accepts it.
+Solutions are at the end of each chapter.
+
+## Citing this book
+
+If the book helps your teaching or your work, please cite it:
+
+```bibtex
+@misc{passmore2027mathematicsgrace17,
+  author = {Passmore, Grant Olney},
+  title  = {Mathematics in {Grace17}},
+  year   = {2027},
+  url    = {https://grace17.org/docs/mathematics.html},
+  note   = {Source at \url{https://github.com/grace17-prover/grace17/tree/main/docs}}
+}
+```
+
+To cite Grace17 itself, see [Citing Grace17](community.md#citing-grace17).
