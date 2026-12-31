@@ -162,14 +162,24 @@ theorem root_two (p q : Nat)
 proof
   induction p using strong generalizing q
   intro equation
-  have evenSquare : Even(p * p) := ⟨q * q, (by typecheck), (by rw equation; ring)⟩
-  obtain ⟨j, jNat, pShape⟩ := Even.of_square with evenSquare
-  have smaller : q < p by nlinarith
-  rw pShape at equation
-  have halved : q * q = 2 * (j * j) by ring_nf at equation; arith
+  have evenSquare : Even(p * p) := ⟨q * q, by arith⟩
+  obtain ⟨j, jNat, rfl⟩ := Even.of_square with evenSquare
+  have smaller : q < j + j by nlinarith
+  have halved : q * q = 2 * (j * j) by arith
   have jPositive : j ≠ 0 by nlinarith
   exact ih with q, smaller, j, jPositive, halved
 `);
   assert.equal(read.size, 1);
+});
+
+test("a numeral beside a term a typing rule places in a carrier is that structure's numeral", () => {
+  const read = statements("import Grace.Cumulus.Complex.FundamentalTheoremPolynomial", `
+theorem root (p : polynomialRing(complexRing, 1))
+  requires 0 < deg(complexRing, p)
+  shows ∃ z ∈ complexRing, eval(complexRing, p, z) = 0
+proof
+  exact complexes.exists_root with *
+`);
+  assert.match(read.get("root")!, /0 < deg\(complexRing, p\) → ∃ z ∈ complexRing\.carrier, eval\(complexRing, p, z\) = complexRing\.zero/u);
 });
 

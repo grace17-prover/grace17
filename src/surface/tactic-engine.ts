@@ -11,7 +11,7 @@ import { rewriteTactic, unfoldTactic } from "./tactics/rewrite.ts";
 import { finiteInductionTactic, membershipInductionTactic, relationInductionTactic, strongInductionTactic } from "./tactics/induction.ts";
 import { refineTactic } from "./tactics/refine.ts";
 import { ringNormalFormTactic, ringTactic, ringWithTactic } from "./tactics/ring.ts";
-import { arithmeticTactic, naturalProducts } from "./tactics/arithmetic.ts";
+import { arithmeticTactic, naturalProducts, normalizationSteps } from "./tactics/arithmetic.ts";
 import { closingBracket, requiresClause } from "./declaration-syntax.ts";
 import { afterHead, bracketed, isIdentifier, leadingIdentifier, simpRules, splitAtFirstWord, splitAtToken, splitAtWord, tacticStep } from "./tactic-syntax.ts";
 import { NameResolutionIndex, AmbiguousNameError } from "../name-resolution.ts";
@@ -1765,6 +1765,12 @@ export function elaborateTacticTheorem(
       try { close(line, attempt(["by_contra __arithDenied", "arith"])); continue; }
       catch (error) { if (!(error instanceof SurfaceError)) throw error; }
       // nlinarith over the naturals: the products of the comparisons.
+      // Products of sums, (j + j) * (j + j), in polynomial normal form.
+      const normalizing = normalizationSteps(current);
+      if (normalizing.length) {
+        try { close(line, attempt([...normalizing, "__arith_direct"])); continue; }
+        catch (error) { if (!(error instanceof SurfaceError)) throw error; }
+      }
       const products = nonlinear ? naturalProducts({ current, kernel, line, scope }) : undefined;
       if (products) { close(line, products); continue; }
       throw direct;

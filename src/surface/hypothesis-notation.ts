@@ -1090,13 +1090,28 @@ export function harmonizeStructureNumerals(
   let operation: HypothesisOperation | undefined;
   try { operation = selectHypothesisOperation(kernel, scope, plus, [term], line, true); }
   catch (error) {
-    if (error instanceof SurfaceError) return [left, right];
-    throw error;
+    if (!(error instanceof SurfaceError)) throw error;
   }
-  if (!operation) return [left, right];
   const facts = expandedLocalFormulas(kernel, scope);
   const composites = hypothesisOperations(facts, visibleHypothesisFunctionNotations(kernel, scope, line));
-  if (!operandInCarrier(kernel, scope, facts, composites, term, operation.carrier)) return [left, right];
+  if (!operation || !operandInCarrier(kernel, scope, facts, composites, term, operation.carrier)) {
+    // No fact places the term: the typing rules may, eval(R, p, a) ∈ R by
+    // an instance, and the structure of that carrier supplies its +.
+    operation = undefined;
+    const carrier = term.tag === "app" ? instanceCarrierOf(kernel, scope, facts, term, line) : undefined;
+    const structure = carrier?.tag === "app" && carrier.args.length === 1 && projectionOf(kernel, carrier.fn) ? carrier.args[0]! : undefined;
+    if (carrier && structure) {
+      const supplied = distinctOperations(hypothesisOperations([...facts, ...structureFactsOfTerm(kernel, scope, structure, facts)], plus)
+        .filter(item => termEquals(item.carrier, carrier)));
+      if (supplied.length === 1) operation = supplied[0];
+    }
+  }
+  if (!operation) return [left, right];
   const read = structureNumeral(kernel, scope, line, operation, literal);
   return numeral(right) ? [left, read] : [read, right];
+}
+
+/** The operations of a list, each once. */
+function distinctOperations(items: readonly HypothesisOperation[]): HypothesisOperation[] {
+  return items.filter((item, index) => items.findIndex(other => termEquals(other.operation, item.operation)) === index);
 }

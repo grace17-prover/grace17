@@ -118,6 +118,29 @@ let naturalProductDepth = 0;
  * (a ≤ b and c ≤ d give a * c ≤ b * d; 0 < x and 0 < y give 0 < x * y),
  * then arith. Only when the call without them fails.
  */
+/**
+ * The ring_nf steps that put the facts and the goal in polynomial normal
+ * form when they multiply sums, (j + j) * (j + j), so that linear
+ * arithmetic sees the monomials j * j rather than one opaque product.
+ */
+export function normalizationSteps(current: TacticGoal): string[] {
+  const productOfSum = (term: Term): boolean => term.tag === "app" && (
+    (shortName(term.fn) === "mul" && term.args.some(argument => argument.tag === "app" && ["add", "succ"].includes(shortName(argument.fn)))) ||
+    term.args.some(productOfSum));
+  const mentions = (formula: Formula): boolean => {
+    switch (formula.tag) {
+      case "eq": return productOfSum(formula.left) || productOfSum(formula.right);
+      case "pred": return formula.args.some(productOfSum);
+      case "imp": return formula.right.tag === "bottom" && mentions(formula.left);
+      default: return false;
+    }
+  };
+  const steps = [...current.locals].filter(([name, local]) => !name.startsWith("__") && mentions(local.formula))
+    .map(([name]) => `try ring_nf at ${name}`);
+  if (mentions(current.goal)) steps.push("try ring_nf");
+  return steps;
+}
+
 export function naturalProducts(context: Pick<ArithmeticTacticContext, "current" | "kernel" | "line" | "scope">): Proof | undefined {
   const { current, kernel, line, scope } = context;
   if (naturalProductDepth > 0) return undefined;
@@ -130,7 +153,8 @@ export function naturalProducts(context: Pick<ArithmeticTacticContext, "current"
       ? { left: formula.args[0]!, right: formula.args[1]!, strict: formula.pred === presentation.less } : undefined;
   const text = (term: Term): string => `(${formatTerm(term)})`;
   const goal = comparison(current.goal);
-  if (!goal && current.goal.tag !== "bottom" && !(current.goal.tag === "imp" && current.goal.right.tag === "bottom")) return undefined;
+  const equation = current.goal.tag === "eq";
+  if (!goal && !equation && current.goal.tag !== "bottom" && !(current.goal.tag === "imp" && current.goal.right.tag === "bottom")) return undefined;
   const pairs: { left: Term; right: Term }[] = [];
   const positives: Term[] = [];
   for (const local of current.locals.values()) {
@@ -142,6 +166,7 @@ export function naturalProducts(context: Pick<ArithmeticTacticContext, "current"
     }
   }
   const script: string[] = [];
+  const normalizing = normalizationSteps(current);
   if (goal) {
     script.push("by_contra __nlDenied");
     pairs.push({ left: goal.right, right: goal.left });
@@ -155,10 +180,18 @@ export function naturalProducts(context: Pick<ArithmeticTacticContext, "current"
     const formula = local.formula;
     if (formula.tag === "pred" && formula.pred === presentation.less && naturalValue(formula.args[0]!) === 0n) positives.push(formula.args[1]!);
   }
-  if (pairs.length > 6 || pairs.length + positives.length === 0) return undefined;
+  if (pairs.length > 6 || (pairs.length + positives.length === 0 && normalizing.length === 0)) return undefined;
+  const productNames: string[] = [];
   pairs.forEach((first, i) => pairs.slice(i).forEach((second, j) => {
+    productNames.push(`__nlProduct${i}_${i + j}`);
     script.push(`have __nlProduct${i}_${i + j} := LessEqual.mul at ${text(first.left)}, ${text(first.right)}, ${text(second.left)}, ${text(second.right)} with (by arith), (by arith)`);
   }));
+  // The products and the facts in one polynomial normal form, so a product
+  // of sums meets the monomials of the facts.
+  if (normalizing.length) {
+    script.push(...normalizing.filter(item => item !== "try ring_nf"), ...productNames.map(name => `try ring_nf at ${name}`));
+    if (normalizing.includes("try ring_nf")) script.push("try ring_nf");
+  }
   positives.forEach((first, i) => positives.slice(i).forEach((second, j) => {
     script.push(`have __nlPositive${i}_${i + j} := Less.mul_positive at ${text(first)}, ${text(second)} with (by arith), (by arith)`);
   }));
