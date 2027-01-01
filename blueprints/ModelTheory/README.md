@@ -217,7 +217,8 @@ hyperreals with the ultrapower of the ordered field of reals are ZF.
   definition: `satisfies(M, φ)` is defined by structural recursion on φ,
   with each connective an operation on sets of assignments (complement,
   intersection, and the projection along a variable), and
-  `Satisfies(M, φ, s)` is `s ∈ satisfies(M, φ)`. `M ⊨ σ` is
+  `M ⊨ φ[s]`, the predicate `Satisfies(M, φ, s)`, is
+  `s ∈ satisfies(M, φ)`. `M ⊨ σ` is
   `satisfies(M, σ) = assignments(M)`; for a sentence this is equivalent
   to satisfaction at any one assignment (`Models.sentence_iff`).
 - **Ultraproducts act on representatives.** `ultraFunc` is the set of
@@ -356,7 +357,7 @@ theorem Satisfies.coincidence (L M φ s s' : Set)
   requires assignment : s ∈ assignments(M)
   requires assignment' : s' ∈ assignments(M)
   requires agree : ∀ i ∈ freeVars(φ), s(i) = s'(i)
-  shows Satisfies(M, φ, s) ↔ Satisfies(M, φ, s')
+  shows M ⊨ φ[s] ↔ M ⊨ φ[s']
 
 theorem Isomorphic.elementarily_equivalent (L M N : Set)
   requires isomorphic : Isomorphic(L, M, N)
@@ -365,8 +366,8 @@ theorem Isomorphic.elementarily_equivalent (L M N : Set)
 theorem TarskiVaught.test (L M N : Set)
   requires sub : Substructure(L, M, N)
   requires witnesses : ∀ φ ∈ formulas(L), ∀ x ∈ ℕ, ∀ s ∈ assignments(M),
-    (∃ b ∈ Structure.universe(N), Satisfies(N, φ, assign(s, x, b))) →
-      (∃ a ∈ Structure.universe(M), Satisfies(N, φ, assign(s, x, a)))
+    (∃ b ∈ Structure.universe(N), N ⊨ φ[assign(s, x, b)]) →
+      (∃ a ∈ Structure.universe(M), N ⊨ φ[assign(s, x, a)])
   shows ElementarySubstructure(L, M, N)
 
 theorem Nonprincipal.exists (I : Set)
@@ -377,7 +378,7 @@ theorem Nonprincipal.exists (I : Set)
 theorem Los.theorem (φ σ : Set)
   requires formula : φ ∈ formulas(L)
   requires representatives : σ ∈ functionSpace(ℕ, productUniverse(I, Ms))
-  shows Satisfies(ultraproduct(L, I, U, Ms), φ, classAssignment(I, U, Ms, σ)) ↔
+  shows ultraproduct(L, I, U, Ms) ⊨ φ[classAssignment(I, U, Ms, σ)] ↔
     truthSet(I, Ms, φ, σ) ∈ U
 
 theorem compactness (L T : Set)
@@ -463,8 +464,8 @@ theorem realClosedFields.quantifier_elimination (φ : Set)
   shows ∃ ψ ∈ formulas(orderedRingSignature), quantifierCount(ψ) = 0 ∧
     freeVars(ψ) ⊆ freeVars(φ) ∧
     (∀ R, ∀ lt, RealClosedField(R, lt) → ∀ s ∈ assignments(orderedRingStructure(R, lt)),
-      Satisfies(orderedRingStructure(R, lt), φ, s) ↔
-        Satisfies(orderedRingStructure(R, lt), ψ, s))
+      orderedRingStructure(R, lt) ⊨ φ[s] ↔
+        orderedRingStructure(R, lt) ⊨ ψ[s])
 
 theorem realClosedFields.complete
   shows Complete(orderedRingSignature, rcfAxioms)
