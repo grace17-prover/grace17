@@ -28,7 +28,7 @@ Every module elaborates on its own with the first command.
 
 ## The results
 
-The blueprint builds the theory and then spends it on five applications.
+The blueprint builds the theory and then spends it on its applications.
 
 1. **Łoś's theorem** (`Los.theorem`, `Los.sentence`). A formula holds in an
    ultraproduct ∏ Mᵢ / U at the classes of representatives exactly when the
@@ -48,18 +48,36 @@ The blueprint builds the theory and then spends it on five applications.
    product, and chain rules, continuity of composites, boundedness of
    convergent sequences, and the intermediate value theorem are then
    proved again with infinitesimals, for a side-by-side book chapter.
+   On top of this sits a calculus layer in the style of Keisler's
+   *Elementary Calculus*: `*f`, `x ≈ y`, `st(x)`, and `Δ(f, x, dx)` as
+   notation, the derivative as the standard part of Δy/Δx, worked
+   derivatives of x², x³, 1/x, and √x, hyperfinite sums, the integral as
+   the standard part of an infinite Riemann sum, and the fundamental
+   theorem of calculus (`InfinitesimalCalculus`).
 5. **Dense linear orders** (`dloAxioms.complete`,
    `rationals.reals_elementarily_equivalent`). Cantor's back-and-forth
    makes the theory of dense linear orders without endpoints categorical in
    ℵ₀, the Łoś–Vaught test makes it complete, and so (ℚ, <) and (ℝ, <)
    satisfy the same first-order sentences.
-6. **Pseudofinite fields and Ax–Grothendieck**
+6. **Real closed fields and Tarski's theorem**
+   (`hyperreals.non_archimedean_real_closed`, `realClosedFields.complete`,
+   `RealClosedField.transfer_to_reals`). *ℝ is a non-Archimedean real
+   closed field. The theory of real closed fields admits quantifier
+   elimination by Muchnik's method [Passmore 2011, §2.2.3], so it is
+   complete: a first-order statement about ordered fields true in some
+   real closed field, *ℝ included, is true in ℝ.
+7. **Algebraically closed fields of characteristic 0**
+   (`acf0.quantifier_elimination`, `acf0.complete`). The same method with
+   root diagrams in place of sign diagrams [Passmore 2011, §2.1.3].
+8. **Pseudofinite fields and Ax–Grothendieck**
    (`ultraRing.pseudofinite`, `complexes.ax_grothendieck`). A nonprincipal
    ultraproduct of finite fields of unbounded size is an infinite field
    satisfying every sentence true in all finite fields; and every injective
    polynomial map ℂⁿ → ℂⁿ is surjective, because it is so over finite
-   fields.
-7. **Ax–Kochen** (`AxKochen.artin_asymptotic`). For each degree d, all
+   fields: the property passes by Łoś to an ultraproduct of the algebraic
+   closures of the 𝔽ₚ, an algebraically closed field of characteristic 0,
+   and from there to ℂ by the completeness of ACF₀.
+9. **Ax–Kochen** (`AxKochen.artin_asymptotic`). For each degree d, all
    but finitely many ℚₚ have the property Artin conjectured: every form of
    degree d in more than d² variables has a nontrivial zero. This is a
    later stage; the p-adic and Laurent series fields and the
@@ -82,17 +100,29 @@ the blueprint places each use in one named theorem:
 | `Satisfiable.models_family` | a model for each finite part, chosen from a set of models of least rank (Scott's trick) | no |
 | `compactness` | the three uses above | compactness is equivalent to the ultrafilter lemma over ZF |
 | `LowenheimSkolem.downward` | Skolem witnesses | no, in general |
-| `Steinitz.isomorphic` | transcendence bases by Zorn | no |
+| `Steinitz.isomorphic` (optional route only) | transcendence bases by Zorn | no |
 
 Everything else is ZF: the syntax, satisfaction, the coincidence lemma,
 isomorphism invariance, the Tarski–Vaught test, the ultraproduct
 construction and its computation rules, Cantor's back-and-forth (the
 enumerations come from `Countable`), the algebraic closure of 𝔽ₚ (it is
 countable, built as a chain of finite fields with explicit enumerations),
-and all the algebra of Fields and FiniteFields. The applications inherit
-Choice from the ultrafilter: the nonstandard model of arithmetic, the
-hyperreals, pseudofinite fields, Ax–Grothendieck (twice: the ultrafilter
-and Steinitz), and Ax–Kochen. `g17 check --audit` on each promoted module
+all the algebra of Fields and FiniteFields, the real closed field
+definitions and `reals.real_closed`, and the whole of Muchnik's
+quantifier elimination: parametric polynomials, Muchnik closures, sign
+and root diagrams (both are defined canonically, the minimal sign diagram
+by `defunique` and the root diagram as a multiset of columns, so no
+sample point is ever chosen), lifting, `realClosedFields.complete`,
+`acf0.complete`, and `RealClosedField.transfer_to_reals`. The
+applications inherit Choice from the ultrafilter alone: the nonstandard
+model of arithmetic, the hyperreals and everything nonstandard (transfer
+and the existence of infinitesimals need the nonprincipal ultrafilter,
+and the calculus then runs in ZFC on top of it), pseudofinite fields,
+Ax–Grothendieck (the ultraproduct of the closures of the 𝔽ₚ; its transfer
+to ℂ by `ACF0.transfer` is ZF, where the earlier Steinitz route added a
+second use of Choice), and Ax–Kochen. The second proof of *ℝ ≡ ℝ as
+ordered fields (`hyperreals.elementarily_equivalent_reals_ordered_field`)
+uses Choice only to build *ℝ. `g17 check --audit` on each promoted module
 is the evidence.
 
 ## Design decisions
@@ -139,11 +169,11 @@ is the evidence.
   number them (0, 1, +, ·, − are 0, …, 4).
 - **Satisfaction is the set of satisfying assignments.** Grace17
   predicates do not recurse, and here that turns into Tarski's original
-  definition: `satisfying(M, φ)` is defined by structural recursion on φ,
+  definition: `satisfies(M, φ)` is defined by structural recursion on φ,
   with each connective an operation on sets of assignments (complement,
   intersection, and the projection along a variable), and
-  `Satisfies(M, φ, s)` is `s ∈ satisfying(M, φ)`. `M ⊨ σ` is
-  `satisfying(M, σ) = assignments(M)`; for a sentence this is equivalent
+  `Satisfies(M, φ, s)` is `s ∈ satisfies(M, φ)`. `M ⊨ σ` is
+  `satisfies(M, σ) = assignments(M)`; for a sentence this is equivalent
   to satisfaction at any one assignment (`Models.sentence_iff`).
 - **Ultraproducts act on representatives.** `ultraFunc` is the set of
   pairs (classes of a tuple of representatives, class of the pointwise
@@ -204,6 +234,59 @@ is the evidence.
   the derivative-free criterion: every Xⁿ + Xⁿ⁻¹ + aₙ₋₂Xⁿ⁻² + … + a₀ with
   the aᵢ in the maximal ideal has a root in O.
 
+- **Parametric polynomials are lists of terms.** Muchnik's procedure works
+  with polynomials in x over ℤ[ȳ] [Passmore 2011, §2.1.3.2]. I represent
+  one as a list of ordered-ring terms in which x does not occur, lowest
+  degree first (`parametricPolys(x)`). Then every operation of the
+  procedure is a term operation (tail, formal derivative, pseudo-remainder
+  built from `addT`, `mulT`, `negT`, `numeralT`), the sign conditions it
+  produces are atomic formulas on those terms (`signAtom`), and its
+  semantics is plain evaluation: `evalPoly(R, lt, s, p, ξ)` evaluates the
+  coefficients under s and the list at ξ by Horner's rule, which is
+  `hornerAt` of Cumulus on the Horner pair (leading coefficient, lower
+  coefficients), the same representation as the CAD blueprint
+  (`valueAt.horner`). Degree is formal, the length of the list minus one,
+  the empty list being the zero polynomial of degree −∞; a leading
+  coefficient that vanishes at the parameters is exactly Case I of the
+  lifting lemmas, handled by the tail. Using `polynomialRing(ℤ, n)` for
+  ℤ[ȳ] would give exact degrees, but the eliminated formula must be
+  written back as terms, and the lifting lemma reads only signs of
+  coefficients at the parameters, so terms are the shorter path.
+- **Diagrams are canonical sets.** The minimal sign diagram D*(β, s) of
+  [Lemma 2.2.13] is a `defunique` over lists of columns of the datatype
+  `Sign`, so the lifting lemma is a statement about a function of
+  diagrams: `signDiagram.lifting` says one function carries D*(β, s) to
+  D*(β p, s) in every real closed field and under every assignment. A root
+  diagram over an algebraically closed field is unique only up to
+  permutations and anti-solution columns [Obs. 2.1.14]; I take the
+  multiset of its columns, `rootDiagramOf(K, s, β)`, the number of roots
+  realizing each column pattern plus the one anti-solution column, which
+  is canonical and needs no labels.
+- **A correction to the real lifting lemma.** In Case II.b of [Lemma
+  2.2.17] the sign of p at a root ζ of q is copied from the
+  pseudo-remainder r, but γᵏ·p = h·q + r (γ the leading coefficient of q,
+  k the number of pseudo-division steps) gives p(ζ)·γᵏ = r(ζ), so the sign
+  of p is the sign of r times the sign of γᵏ; the nullity is as stated.
+  `lifting.root_column` states the corrected rule; the lifted diagram
+  reads sgn(γ) from the constant row of e!·γ, which the Muchnik sequence
+  contains.
+- **The nonstandard notation is declared by the library.** In
+  `InfinitesimalCalculus`, `x + y`, `x - y`, `x * y`, `x / y` read in *ℝ,
+  `*f` is the extension, `x ≈ y` is infinite closeness, `st(x)` the
+  standard part, and `Δ(f, x, dx)` Keisler's increment, each declared with
+  `via hypothesis Nonprincipal(ℕ, U)`, so they read wherever the
+  ultrafilter is in scope; the operands are placed in *ℝ by membership
+  facts, which instances supply (`Infinitesimal.hyperreal`,
+  `hypernaturals.hyperreal`, `star.hyperreal`,
+  `hyperfiniteSum.hyperreal`). Real operands keep the real operations, so
+  `star(U)(X + X) + dx` is the real sum X + X starred and then added in *ℝ.
+- **Hyperfinite sums are extensions of partial sums.** Σ_{k<N} u(k) for a
+  hypernatural N is `hyperfiniteSum(U, u, N)`, the extension of the
+  sequence of partial sums evaluated at N; the infinite Riemann sum is
+  the extension of the sequence of left Riemann sums with n equal steps,
+  evaluated at an infinite hypernatural. Transfer gives them the recursion
+  of finite sums (`hyperfiniteSum.succ`).
+
 ## Key statements
 
 ```g17
@@ -215,12 +298,12 @@ structure Structure (L : Signature)
       func(f) : tuples(universe, L.funArity(f)) → universe
     relTyped : ∀ r ∈ L.rels, rel(r) ⊆ tuples(universe, L.relArity(r))
 
-def satisfying (M : Set) (φ : Formula) -> Set
+def satisfies (M : Set) (φ : Formula) -> Set
   | M, Formula.eq(t, u) => equalizer(M, t, u)
   | M, Formula.rel(r, args) => relationHolds(M, r, args)
-  | M, Formula.neg(ψ) => assignments(M) ∖ satisfying(M, ψ)
-  | M, Formula.conj(ψ, χ) => satisfying(M, ψ) ∩ satisfying(M, χ)
-  | M, Formula.ex(x, ψ) => projection(M, x, satisfying(M, ψ))
+  | M, Formula.neg(ψ) => assignments(M) ∖ satisfies(M, ψ)
+  | M, Formula.conj(ψ, χ) => satisfies(M, ψ) ∩ satisfies(M, χ)
+  | M, Formula.ex(x, ψ) => projection(M, x, satisfies(M, ψ))
 
 theorem Satisfies.coincidence (L M φ s s' : Set)
   requires structure : Structure(M, L)
@@ -305,6 +388,69 @@ theorem AxKochen.artin_asymptotic (d : Nat)
   requires lang : ∀ p ∈ primes, QuasiClosed(Fpt(p), 2)
   requires positive : d ≠ 0
   shows Finite(artinExceptions(Qp, d))
+
+-- Real closed fields and Tarski's theorem
+predicate RealClosedField (R lt : Set) :=
+  OrderedField(R, lt) ∧
+  (∀ x ∈ Ring.carrier(R), (x = Ring.zero(R) ∨ relates(lt, Ring.zero(R), x)) →
+    ∃ y ∈ Ring.carrier(R), call2(Ring.mul(R), y, y) = x) ∧
+  (∀ cs, List(Ring.carrier(R), cs) → Odd(length{Ring.carrier(R)}(cs)) →
+    ∃ x ∈ Ring.carrier(R), monicValue{Ring.carrier(R)}(identity(Ring.carrier(R)),
+      Ring.add(R), Ring.mul(R), Ring.one(R), x, cs) = Ring.zero(R))
+
+theorem hyperreals.non_archimedean_real_closed   -- section: Nonprincipal(ℕ, U)
+  shows RealClosedField(hyperField(U), hyperLess(U)) ∧
+    ¬Archimedean(hyperField(U), hyperLess(U))
+
+theorem RealClosedField.iff_polynomial_ivp (R lt : Set)
+  requires field : OrderedField(R, lt)
+  shows RealClosedField(R, lt) ↔ PolynomialIVP(R, lt)
+
+theorem signDiagram.lifting (β p : Set)
+  requires sequence : MuchnikSequence(append{ringTerms}(p :: [], β))
+  requires nonconstant : 1 < polyLength(p)
+  shows ∃ lift, ∀ R, ∀ lt, ∀ s, RealClosedField(R, lt) →
+    s ∈ assignments(orderedRingStructure(R, lt)) →
+    lift(signDiagramOf(R, lt, s, β)) = signDiagramOf(R, lt, s, append{ringTerms}(p :: [], β))
+
+theorem realClosedFields.quantifier_elimination (φ : Set)
+  requires formula : φ ∈ formulas(orderedRingSignature)
+  shows ∃ ψ ∈ formulas(orderedRingSignature), quantifierCount(ψ) = 0 ∧
+    freeVars(ψ) ⊆ freeVars(φ) ∧
+    (∀ R, ∀ lt, RealClosedField(R, lt) → ∀ s ∈ assignments(orderedRingStructure(R, lt)),
+      Satisfies(orderedRingStructure(R, lt), φ, s) ↔
+        Satisfies(orderedRingStructure(R, lt), ψ, s))
+
+theorem realClosedFields.complete
+  shows Complete(orderedRingSignature, rcfAxioms)
+
+theorem RealClosedField.transfer_to_reals (σ R lt : Set)
+  requires sentence : σ ∈ sentences(orderedRingSignature)
+  requires closed : RealClosedField(R, lt)
+  requires holds : orderedRingStructure(R, lt) ⊨ σ
+  shows orderedRingStructure(realRing, realLess) ⊨ σ
+
+theorem acf0.complete
+  shows Complete(ringSignature, acf0Theory)
+
+-- Keisler's calculus, in section Keisler: Nonprincipal(ℕ, U)
+theorem derivative.standard_part (f : Set) (D X : Real)
+  requires function : f : ℝ → ℝ
+  requires derivative : HasDerivativeAt(f, D, X)
+  shows ∀ dx, Infinitesimal(U, dx) → dx ≠ star(U)(realZero) →
+    Limited(U, Δ(f, X, dx) / dx) ∧ st(Δ(f, X, dx) / dx) = D
+
+theorem increment.square (dx : Set) (X : Real)
+  requires small : dx ∈ hyperreals(U)
+  shows Δ(square, X, dx) = dx * (star(U)(X + X) + dx)
+
+theorem integral.standard_part (f : Set) (A B I : Real)
+  requires less : A < B
+  requires continuous : ContinuousOn(f, closedInterval(A, B))
+  requires integral : HasRiemannIntegral(f, A, B, I)
+  shows ∀ N, InfiniteHypernatural(U, N) →
+    Limited(U, starSequence(U, leftRiemannSums(f, A, B))(N)) ∧
+    st(starSequence(U, leftRiemannSums(f, A, B))(N)) = I
 ```
 
 ## The proofs
@@ -352,13 +498,58 @@ theorem AxKochen.artin_asymptotic (d : Nat)
   target point; `AxGrothendieckProperty.definable` and Łoś give the
   property in the ultraproduct of the closures of the 𝔽ₚ, an
   algebraically closed field of characteristic 0 (`acf0Theory`, whose
-  axioms each hold in all but finitely many factors) of the size of the
-  continuum (`ultraRing.continuum`); Steinitz makes it isomorphic to ℂ,
-  and isomorphism preserves the sentence. I chose this route over the
-  completeness of ACF₀: completeness by quantifier elimination is a large
-  separate development, and the Lefschetz principle through compactness
-  needs that completeness too, while the isomorphism route needs only
-  Steinitz, which is pure field theory and useful elsewhere.
+  axioms each hold in all but finitely many factors,
+  `algebraicClosures.ultraproduct_acf0`); ℂ is another
+  (`complexRing.acf0`), and `ACF0.transfer`, the completeness of ACF₀
+  from Muchnik's quantifier elimination, carries the sentence to ℂ. The
+  earlier route, Steinitz's isomorphism of the ultraproduct with ℂ by
+  cardinality (`Steinitz`, `ultraRing.continuum`,
+  `algebraicClosures.ultraproduct_complex`), stays in the blueprint as an
+  optional alternative; it needs transcendence bases and Choice, and the
+  completeness route needs neither.
+- **Muchnik's quantifier elimination** [Passmore 2011, §2.1.3 and
+  §2.2.3]. Collect the polynomials in x of a quantifier-free φ
+  (`toPoly`), close them under tail, derivative, and pseudo-remainder
+  (`muchnikClosure`, finite since each operation shortens the list,
+  `muchnikClosure.finite`), and list the closure by degree
+  (`MuchnikSequence.exists`). Its constant fragment comes first; the
+  diagram of the constants at the parameters is just their signs. Each
+  further member p is added by the lifting lemma: Case I, the leading
+  coefficient vanishes at the parameters, gives p the row of its tail
+  (`evalPoly.tail_of_leading_zero`); Case II.a, the outer columns, takes
+  the sign of the leading coefficient and the parity of the degree
+  (`OrderedField.eventual_domination`); Case II.b, a root of a lower q,
+  takes the row of the pseudo-remainder with the sign of γᵏ
+  (`prem.at_root`, `lifting.root_column`); Case II.c, between two roots,
+  uses Rolle and the intermediate value property
+  (`RealClosedField.polynomial_rolle`, `lifting.between_opposite`,
+  `lifting.between_same`). By the prefix lemma (`MuchnikSequence.prefix`)
+  the induction runs along the sequence (`signDiagram.from_constants`).
+  The eliminated formula is the disjunction, over the sign columns of the
+  constant fragment whose lifted diagram has a column satisfying φ, of the
+  sign conditions of that column; unrealizable candidates contribute
+  false disjuncts [Lemma 2.1.29]. Induction on φ gives full elimination,
+  and a quantifier-free sentence compares integer numerals, so every
+  ordered field decides it alike (`quantifierFree.sentence_uniform`):
+  the theory is complete. Over ACF₀ the same induction lifts root
+  diagrams, counting the new roots of p as its degree minus the
+  multiplicities already present (`ACF0.root_count`, multiplicities read
+  from the derivative rows, `rootMultiplicity`), every new root being
+  simple (`ACF0.simple_of_not_derivative_root`).
+- **Real closed hyperreals**: each axiom of `rcfAxioms` is a sentence
+  true in ℝ (`reals.real_closed`: square roots from `Real/Sqrt`, odd
+  degree roots by the intermediate value theorem), so true in *ℝ by
+  `hyperField.elementarily_equivalent`.
+- **Keisler's calculus**: the derivative of x² is the standard part of
+  Δy/Δx = 2x + Δx (`increment.square`), and the same algebra gives x³,
+  1/x, and √x once `derivative.of_standard_part` turns a standard part
+  into `HasDerivativeAt`. The integral theorem compares the left sums with
+  the ε–δ Riemann sums through `HasRiemannIntegral`; the infinite sum
+  theorem adds the N increments of an additive interval function and
+  bounds the error by (max |ε|)·(B − A), infinitesimal; the fundamental
+  theorem follows by the increment argument, the increment of the area
+  function over dx lying between the extreme values of *f on [x, x + dx]
+  times dx.
 - **Hyperreals**: `transfer` is `diagonal.elementary` for the full
   structure; the ordered field axioms transfer; ω is the class of
   (realNat(0), realNat(1), …), above realNat(n) on a cofinite set.
@@ -402,10 +593,19 @@ theorem AxKochen.artin_asymptotic (d : Nat)
 | Fields | 4 | Logic/Fields | 15 | large: the axiom sentences against `Field`, `OrderedField`, `IsAlgebraicallyClosed` |
 | Hyperreals | 4 | Real/Hyperreal | 17 | large: the full structure, transfer, the field |
 | Nonstandard | 4 | Real/Nonstandard | 25 | large: standard part, four characterizations, IVT |
+| InfinitesimalCalculus | 4 | Real/InfinitesimalCalculus | 22 | large: the worked derivatives are small; hyperfinite sums, the integral as a standard part, the infinite sum theorem, and FTC are each medium-large; EVT by a hyperfinite maximum is medium |
+| RealClosed | 4 | Algebra/OrderedField/RealClosed and Logic/RealClosed | 7 | medium: `reals.real_closed` from `Real/Sqrt` and the IVT; `rcfAxioms.models_iff` is unfolding; the F(√−1) characterization is large and later |
+| HyperrealsRealClosed | 4 | Real/Hyperreal | 3 | small, by Łoś |
+| ParametricPolynomials | 7 | Logic/RealClosed/Polynomials | 10 | medium-large: the term operations against evaluation, the pseudo-remainder identity |
+| RealClosedPolynomials | 7 | Algebra/OrderedField/RealClosedPolynomials | 5 | large: Rolle and monotonicity without analysis; RCF ⇔ polynomial IVP needs the classical odd-degree and square-root constructions |
+| Muchnik | 7 | Logic/RealClosed/Muchnik | 8 | medium: stage induction on lengths |
+| SignDiagrams | 7 | Logic/RealClosed/SignDiagrams | 8 | large: existence and uniqueness of the minimal diagram, the four lifting cases |
+| Tarski | 7 | Logic/RealClosed/Tarski | 8 | large: building ψ from the candidate columns, the induction on formulas, uniform decision of quantifier-free sentences |
+| RootDiagrams | 7 | Logic/AlgebraicallyClosed/RootDiagrams | 9 | large: the multiset diagram, root counting with multiplicities, lifting, QE, completeness |
 | FiniteFields | 5 | Algebra/Field/Finite | 8 | very large: fields of order pⁿ and the closure of 𝔽ₚ need splitting fields, not yet in Cumulus |
 | Pseudofinite | 5 | Logic/Pseudofinite | 9 | medium, given Los and Fields |
-| Steinitz | 5 | Algebra/Field/Steinitz | 3 | very large: transcendence bases and the extension of isomorphisms of algebraically closed fields |
-| AxGrothendieck | 5 | Logic/AxGrothendieck | 8 | large: the definability sentence, the continuum cardinality |
+| Steinitz (optional) | 5 | Algebra/Field/Steinitz | 5 | very large: transcendence bases; no longer on the Ax–Grothendieck path |
+| AxGrothendieck | 5 | Logic/AxGrothendieck | 8 | large: the definability sentence; the transfer to ℂ is one line from `ACF0.transfer` |
 | ValuedFields | 6 | Algebra/Valuation | 8 | medium: valuation rings, residue field, the sentence for forms |
 | AxKochen | 6 | Logic/AxKochen | 6 | large given the hypotheses: Łoś in three signatures, the residue and value group ultraproducts |
 
@@ -456,9 +656,22 @@ graph TD
   Fields --> FiniteFields
   Los --> Pseudofinite
   FiniteFields --> Pseudofinite
-  FiniteFields --> Steinitz
+  Pseudofinite --> Steinitz
   Pseudofinite --> AxGrothendieck
-  Steinitz --> AxGrothendieck
+  RootDiagrams --> AxGrothendieck
+  Fields --> RealClosed
+  RealClosed --> HyperrealsRealClosed
+  Hyperreals --> HyperrealsRealClosed
+  Fields --> ParametricPolynomials
+  ParametricPolynomials --> Muchnik
+  RealClosed --> RealClosedPolynomials
+  ParametricPolynomials --> RealClosedPolynomials
+  Muchnik --> SignDiagrams
+  RealClosedPolynomials --> SignDiagrams
+  SignDiagrams --> Tarski
+  HyperrealsRealClosed --> Tarski
+  Muchnik --> RootDiagrams
+  Nonstandard --> InfinitesimalCalculus
   Pseudofinite --> ValuedFields
   ValuedFields --> AxKochen
 ```
@@ -473,8 +686,15 @@ Library imports: `Syntax` takes `List.Lists`, `Set.Function.Space`, and
 takes `Algebra.Ring.Integers`, `Algebra.Ring.Subring`, and
 `Cardinal.Countable`; `Steinitz` takes `Complex.FundamentalTheorem`;
 `AxGrothendieck` and `ValuedFields` take
-`Algebra.Polynomial.BundledEvaluation` and `Cardinal.NaturalSum`, and
-`ValuedFields` also `Algebra.Ring.Quotient` and `Int.Order`; `Hyperreals`
+`Algebra.Polynomial.BundledEvaluation` and `Cardinal.NaturalSum`,
+`AxGrothendieck` also `Complex.Field`, and `ValuedFields` also
+`Algebra.Ring.Quotient` and `Int.Order`; `RealClosed` takes
+`Algebra.OrderedField.Defs`, `Nat.Parity`, `Real.Sqrt`, and `Real.Field`;
+`ParametricPolynomials` takes `List.TakeDrop`, `Cardinal.ListSupport`,
+and `Algebra.Polynomial.Horner`; `RootDiagrams` takes
+`Cardinal.NaturalSum`; `InfinitesimalCalculus` takes
+`Real.Analysis.Integration.IndefiniteIntegral`, `Real.Sqrt`, and
+`Real.Analysis.OpenIntervals`; `Hyperreals`
 takes `Real.Field` and `Real.Natural`; `Nonstandard` takes
 `Real.Analysis.ChainRule`, `Real.Analysis.IntermediateValue`, and
 `Real.Analysis.Sequences`. On promotion, modules over three imports
@@ -491,19 +711,102 @@ change rather than proving around it.
    `Finite.injective_surjective`).
 2. **Wave 2:** Semantics.
 3. **Wave 3:** Morphisms; Fields.
-4. **Wave 4:** Ultraproduct; LowenheimSkolem.
-5. **Wave 5:** Los, the heart; one strong agent.
+4. **Wave 4, in parallel:** Ultraproduct; LowenheimSkolem; RealClosed;
+   ParametricPolynomials. The Muchnik track needs only Fields and
+   Semantics, so it can run beside the ultraproduct track from here on.
+5. **Wave 5, in parallel:** Los, the heart, with one strong agent;
+   Muchnik; RealClosedPolynomials.
 6. **Wave 6, in parallel:** Compactness; Hyperreals; Pseudofinite;
-   DenseOrders; Steinitz (pure field theory, startable any time after
-   Fields).
+   DenseOrders; SignDiagrams (one agent for the diagram and its
+   uniqueness, one for the lifting cases); RootDiagrams.
 7. **Wave 7, in parallel:** Arithmetic; Nonstandard (one agent for the
    orders of magnitude and the standard part, one for the
-   characterizations, one for the showcase proofs); AxGrothendieck;
+   characterizations, one for the showcase proofs);
+   HyperrealsRealClosed; Tarski; AxGrothendieck (after RootDiagrams);
    ValuedFields.
-8. **Wave 8:** AxKochen, then the stage 6 library as its own campaign.
+8. **Wave 8, in parallel:** InfinitesimalCalculus (one agent for the
+   derivatives and limits, one for hyperfinite sums, the integral, and
+   FTC); AxKochen, then the stage 6 library as its own campaign.
 
 The remaining halves of FiniteFields (fields of order pⁿ, the closure of
-𝔽ₚ) need splitting fields and belong with Steinitz to one algebra agent.
+𝔽ₚ) need splitting fields and belong to one algebra agent; Steinitz,
+now optional, goes to the same agent if it is wanted.
+
+## Tarski's theorem: the route
+
+Three routes to the completeness of the theory of real closed fields were
+on the table, and the blueprint takes Muchnik's.
+
+- **Sturm and Thom over an arbitrary real closed field.** The CAD
+  blueprint proves Sturm's theorem and Thom's lemma over ℝ on Horner
+  pairs. Generalizing them would mean restating `RealSign`,
+  `SignVariations`, `RealHorner`, `RealConstantSign`, `RealRootOrder`,
+  `RealSquarefree`, `Sturm`, and `Thom` over the pieces of an ordered
+  field with a real-closedness hypothesis, replacing ℝ's intermediate
+  value theorem and derivative analysis by the polynomial facts of
+  `RealClosedPolynomials`; the `Horner*` modules are already generic.
+  Sturm counts roots, but quantifier elimination from it still needs a
+  parametric sign determination (Ben-Or–Kozen–Reif or Tarski's own), a
+  second large development.
+- **Robinson.** Model completeness by real closures and Artin–Schreier
+  theory, with the real algebraic numbers as the prime model. Cumulus
+  lacks ordered field extensions, real closures (existence needs Zorn,
+  so Choice), Artin–Schreier theory, algebraic field extensions with
+  degrees, and the algebraic numbers. It proves completeness without
+  elimination and without an algorithm.
+- **Muchnik** [Passmore 2011, §2.1.3, §2.2.3]. One elementary induction
+  on Muchnik sequences, with no root counting and no subresultants: the
+  only facts about the field are the intermediate value property and
+  Rolle's theorem for polynomials and eventual domination by the leading
+  term, and the same machinery, with root diagrams, gives ACF₀. It is
+  Choice-free and effective, it yields quantifier elimination, not only
+  completeness, and it reuses the ordered-field vocabulary of this
+  blueprint. This is the route I chose.
+
+The CAD blueprint keeps its own purpose: Muchnik's procedure suffices for
+completeness and decidability, while the geometric statements over ℝ,
+cell decomposition and the semialgebraic projection theorem, are CAD's.
+The two share the Horner-pair representation of a specialized polynomial
+(`valueAt.horner`), so the univariate facts proved there for ℝ
+(`RealRootOrder`, `RealConstantSign`) are the ℝ instances of the
+`RealClosedPolynomials` statements.
+
+## A book chapter: calculus with infinitesimals
+
+The `InfinitesimalCalculus` and `Nonstandard` modules are written to be
+read beside the ε–δ modules of `Real/Analysis`, for a chapter of
+*Mathematics in Grace17* in which the reader does calculus as Keisler's
+students do and then compares.
+
+1. **Hyperreals.** *ℝ as ℝ^ℕ/U; infinitesimals exist
+   (`Infinitesimal.exists`); `x ≈ y`; finite and infinite hyperreals; the
+   standard part (`standardPart.close`, `.add`, `.mul`). Try it: compute
+   *f at the class of (1, 1/2, 1/3, …) with `starFun.class`.
+2. **The derivative by increments.** Δy = *f(x + Δx) − f(x); f′(x) =
+   st(Δy/Δx) (`derivative.standard_part`, `derivative.of_standard_part`);
+   the worked derivatives of x², x³, 1/x, √x, each a few lines of algebra
+   on the increment. The ε–δ side: `HasDerivativeAt` and its proofs in
+   `Real/Analysis/Differentiation`.
+3. **The rules.** Sum, product, and chain rule (`nonstandard.sum_rule`,
+   `.product_rule`, `.chain_rule`) against `HasDerivativeAt.add`,
+   `.mul`, `.comp`: the nonstandard chain rule is the product
+   h(D + ε)(K + δ) = h(KD + η), where the ε–δ proof juggles two radii.
+4. **Limits and continuity.** `TendsToAt.iff_infinitesimal`,
+   `ContinuousAt.iff_nonstandard`; the intermediate and extreme value
+   theorems by hyperfinite partitions (`nonstandard.intermediate_value`,
+   `extreme_value.maximum`), against the supremum arguments of
+   `Real/Analysis/IntermediateValue` and `ExtremeValue`; the mean value
+   theorem from them.
+5. **The integral as an infinite sum.** Hyperfinite sums
+   (`hyperfiniteSum.succ`); ∫ₐᵇ f = st(Σ_{k<N} *f(a + kΔx)Δx)
+   (`integral.standard_part`) against `HasRiemannIntegral`; the infinite
+   sum theorem.
+6. **The fundamental theorem.** `fundamental_theorem.derivative` and
+   `.antiderivative` by the increment argument, against
+   `Real/Analysis/Integration/FTCFirst`.
+
+Each section ends with the Try-it exercises of the book: step through the
+nonstandard proof, change a function, and prove the next example.
 
 ## Grace17 gaps
 
@@ -569,6 +872,47 @@ accept the first form.
    of assignments); I record it because a recursive predicate would have
    been the first thing a newcomer tries.
 
+9. **An `if` is accepted only at the top of a clause body.** The clause
+   `| K, s, ξ, p :: rest => (if evalIn(K, s, p, ξ) = Ring.zero(K) then
+   Bool.false else Bool.true) :: nullityColumn(K, s, ξ, rest)` is refused
+   with `no notation for = is in scope here; import the module that
+   declares it, or declare the notation`, as are the comprehensions of
+   gaps 2–4. The documentation says so (the body's `if`s stand at the top
+   or in branches), but a conditional as an operand is ordinary
+   mathematics. Workaround: a helper `def` holding the `if` (`nullity`,
+   `status`).
+10. **A prefix notation supplied by a hypothesis needs a carrier.**
+    `notation prefix 95 "*" => starFun(U, _) via hypothesis
+    Nonprincipal(ℕ, U)` is refused with `expected infix, prefix, postfix,
+    alias, or typed numeral notation`; adding `for hyperreals(U)` makes it
+    work, and then `*f` reads as `starFun(U, f)` while a real `a * b`
+    stays real multiplication. The message should say that `for` is
+    missing.
+11. **Placement by hypothesis notations sees memberships only.** `x + dx`
+    with `Infinitesimal(U, dx)` in scope, or `N + 1` with `N ∈
+    hypernaturals(U)`, is refused with `cannot resolve notation + for
+    operand types Set, ?; candidates are untyped; Nat; Ordinal; Integer;
+    Rational; Real` until an instance proves `dx ∈ hyperreals(U)` from
+    the predicate. Instances do it (`Infinitesimal.hyperreal`,
+    `hypernaturals.hyperreal`), but an instance cannot go from `x ∈
+    starSet(U, S)` to `x ∈ hyperreals(U)`: `instance variables must occur
+    in its conclusion or in a hypothesis-shaped premise; unconstrained:
+    S`. A subset fact `starSet(U, S) ⊆ hyperreals(U)` should place the
+    members of the subset.
+
+## References
+
+- [Passmore 2011] Grant Olney Passmore, *Combined Decision Procedures for
+  Nonlinear Arithmetics, Real and Complex*, PhD thesis, University of
+  Edinburgh, 2011. Chapter 2: §2.1.2 (the ACF axioms, Def. 2.1.8), §2.1.3
+  (ACF₀ quantifier elimination: root diagrams, Defs. 2.1.10–2.1.15 and
+  Lemma 2.1.15; Muchnik sets and sequences, Defs. 2.1.16–2.1.25 and
+  Lemmas 2.1.24, 2.1.26; single-quantifier elimination, Thm. 2.1.30 and
+  Lemma 2.1.31), §2.2.2 (the RCF axioms, Def. 2.2.2), §2.2.3 (RCF
+  quantifier elimination: sign diagrams, Defs. 2.2.3–2.2.12 and Lemma
+  2.2.13; Thm. 2.2.16; the diagram lifting lemma 2.2.17).
+- H. Jerome Keisler, *Elementary Calculus: An Infinitesimal Approach*.
+
 ## Status
 
 <!-- blueprint-status -->
@@ -588,11 +932,20 @@ accept the first form.
 | Fields | 15 | 0 | 15 |
 | Hyperreals | 17 | 0 | 17 |
 | Nonstandard | 25 | 0 | 25 |
+| InfinitesimalCalculus | 22 | 0 | 22 |
+| RealClosed | 7 | 0 | 7 |
+| HyperrealsRealClosed | 3 | 0 | 3 |
+| ParametricPolynomials | 10 | 0 | 10 |
+| RealClosedPolynomials | 5 | 0 | 5 |
+| Muchnik | 8 | 0 | 8 |
+| SignDiagrams | 8 | 0 | 8 |
+| Tarski | 8 | 0 | 8 |
+| RootDiagrams | 9 | 0 | 9 |
 | FiniteFields | 8 | 0 | 8 |
 | Pseudofinite | 9 | 0 | 9 |
-| Steinitz | 3 | 0 | 3 |
+| Steinitz | 5 | 0 | 5 |
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **242** | **0** | **242** |
+| **total** | **324** | **0** | **324** |
 <!-- /blueprint-status -->
