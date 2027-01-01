@@ -684,7 +684,7 @@ export const unicodeInputMap = Object.freeze({
   nat: "ℕ", N: "ℕ", Z: "ℤ", rat: "ℚ", q: "ℚ", Q: "ℚ", real: "ℝ", R: "ℝ",
   mathbbN: "ℕ", mathbbZ: "ℤ", mathbbQ: "ℚ", mathbbR: "ℝ", bbN: "ℕ", bbZ: "ℤ", bbQ: "ℚ", bbR: "ℝ",
   subset: "⊆", subseteq: "⊆", psubset: "⊂",
-  simeq: "≃", preceq: "≼", prec: "≺", mapsto: "↦", bot: "⊥", false: "⊥", top: "⊤", times: "×", bigcup: "⋃", int: "∫", integral: "∫", powerset: "𝒫", quot: "⧸", restrict: "↾",
+  simeq: "≃", equiv: "≡", preceq: "≼", prec: "≺", mapsto: "↦", bot: "⊥", false: "⊥", top: "⊤", times: "×", bigcup: "⋃", int: "∫", integral: "∫", powerset: "𝒫", quot: "⧸", restrict: "↾",
   cup: "∪", union: "∪", cap: "∩", intersection: "∩", setminus: "∖", prod: "∏", sum: "∑", sqrt: "√",
   prime: "′", dprime: "″", tprime: "‴", lsup: "⁽", rsup: "⁾", supplus: "⁺", supminus: "⁻",
   sup0: "⁰", sup1: "¹", sup2: "²", sup3: "³", sup4: "⁴", sup5: "⁵", sup6: "⁶", sup7: "⁷", sup8: "⁸", sup9: "⁹",

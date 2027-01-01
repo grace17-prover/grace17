@@ -57,10 +57,10 @@ proof
   assert.throws(() => checkWorkbenchFiles([{ name: "MixfixAbsent.g17", source }]), /malformed|unknown|expected/i);
 });
 
-test("a mixfix pattern must alternate placeholders and punctuation and match the arity", () => {
+test("a mixfix pattern must separate its placeholders by literals and match the arity", () => {
   for (const declaration of [
     'notation mixfix "_ : _ → _" => Subset',
-    'notation mixfix "_ : _ to _" => FunctionBetween',
+    'notation mixfix "_ : _ _" => FunctionBetween',
     'notation mixfix ": _ → _" => FunctionBetween',
   ]) {
     const source = header + `\n${declaration}\n`;

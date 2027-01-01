@@ -37,14 +37,15 @@ import { notationResultTypes, surfaceEnvironments } from "./state.ts";
 import { SIMPLE_IDENTIFIER, surfaceSymbol, surfaceType } from "./syntax.ts";
 import type { Binder, SourceLine } from "./syntax.ts";
 import { definitionHeadSymbol, projectionOf, receiverParameters, visibleStructures } from "./structures.ts";
-import { mixfixLiterals, registeredConsequences, registrationTables, setInCarriers } from "./registrations.ts";
+import { registeredConsequences, registrationTables, setInCarriers } from "./registrations.ts";
+import { formatMixfixPattern, mixfixTargetArguments, parseMixfixPattern, type MixfixPattern, type MixfixToken } from "../mixfix-pattern.ts";
 import { shortName } from "./theorems.ts";
 import { formulaMentionsSymbol } from "./tactic-engine.ts";
 import { notationOperandTypes, resolveOptional, scopeVisibility, scopeVisibilityKey, visibleInfixNotationGroups, visibleInfixNotations, visibleInstanceNames } from "./resolution.ts";
 import { findTopLevel } from "./formula-parser.ts";
-import { requiredTypedNumeral, termTypeNames, typedNumeral } from "./sorts.ts";
+import { naturallyPlaced, requiredTypedNumeral, termHasType, termTypeNames, typedNumeral } from "./sorts.ts";
 import type { HypothesisOperation } from "./sorts.ts";
-import { closedInstanceFacts, hypothesisCodomains, hypothesisOperations, visibleHypothesisCarrierNotations, visibleHypothesisFunctionNotations } from "./hypothesis-notation.ts";
+import { annotationLabel, closedInstanceFacts, hypothesisCodomains, hypothesisOperations, visibleHypothesisCarrierNotations, visibleHypothesisFunctionNotations } from "./hypothesis-notation.ts";
 import { parseTerm, splitTopLevel } from "./term-parser.ts";
 
 export function parseBinders(text: string, line: number, implicit = false): Binder[] {
@@ -312,20 +313,13 @@ export function mixfixBinderGuard(
 ): Formula | undefined {
   const groups = visibleInfixNotationGroups(kernel, scope, line, "predicate", "mixfix");
   for (const candidates of groups.values()) {
-    const literals = mixfixLiterals(candidates[0]!.token);
-    if (literals[0] !== ":") continue;
-    const pieces: string[] = [];
-    let rest = binder.type;
-    let matched = true;
-    for (const literal of literals.slice(1)) {
-      const found = findMixfixToken(rest, literal);
-      if (!found || found.index === 0) { matched = false; break; }
-      pieces.push(rest.slice(0, found.index).trim());
-      rest = rest.slice(found.index + found.length);
-    }
-    if (!matched) continue;
-    pieces.push(rest.trim());
-    if (pieces.some(piece => !piece)) continue;
+    const pattern = parseMixfixPattern(candidates[0]!.token);
+    if (typeof pattern === "string" || pattern.runs[0]?.length !== 1 || pattern.runs[0][0]!.text !== ":") continue;
+    // The binder's name stands in the first placeholder; the rest of the
+    // pattern is matched against the written type.
+    const rest: MixfixPattern = { arity: pattern.arity - 1, runs: pattern.runs.slice(1) };
+    const pieces = matchMixfixPattern(binder.type, rest);
+    if (!pieces) continue;
     let operands: Term[];
     try {
       operands = [v(binder.name), ...pieces.map(piece => parseTerm(piece, kernel, variables, line, scope))];
@@ -631,14 +625,83 @@ export function mixfixApplication(
   const plain = candidates.find(item => !item.hypothesis);
   const shape = supplied.length ? selectHypothesisShape(kernel, scope, supplied, operands, line, plain !== undefined) : undefined;
   if (!shape) {
+    const notation = selectMixfixDeclaration(kernel, scope, candidates.filter(item => !item.hypothesis), operands, line);
+    // An operand of a declaration for a sort is read in that sort, so the
+    // numerals of `a ≡ 1 (mod 4)` over ℤ are integers.
+    const sort = notation.operandType;
+    const typed = sort ? operands.map(operand => typedNumeral(kernel, scope, line, operand, sort) ??
+      requiredTypedNumeral(kernel, scope, line, operand, sort) ?? operand) : operands;
     // A placeholder whose parameter the predicate's definition uses as a
     // set of elements, A and B in `f : A → B`, reads a structure there as
     // its carrier, as `x ∈ A` does.
-    const elementSets = elementSetParameters(kernel, plain!.target);
-    return pred(plain!.target, ...operands.map((operand, index) =>
+    const elementSets = elementSetParameters(kernel, notation.target);
+    return pred(notation.target, ...mixfixTargetArguments(typed, notation.order).map((operand, index) =>
       elementSets.has(index) ? structureCarrier(kernel, scope, operand) : operand));
   }
   return shapeApplication(shape, operands);
+}
+
+/**
+ * The plain declaration of a mixfix pattern that the operands select. One
+ * declaration with no sort is taken as it stands. Declarations for sorts,
+ * `_ ≡ _ (mod _)` for Nat and for Integer, are chosen as the typed
+ * declarations of an infix relation are: by the sort an operand carries,
+ * from its binder, a numeral notation, a result sort, or a refinement the
+ * search proves, and never against an operand's known sort; with no operand
+ * placed anywhere the natural declaration is read only when an operand is
+ * naturally placed (a numeral, or a term a fact or typing rule places in ℕ),
+ * and otherwise the form is an error naming the declarations.
+ */
+export function selectMixfixDeclaration(
+  kernel: Kernel, scope: SurfaceScope, plain: readonly SurfaceNotationRecord[], operands: readonly Term[], line: number,
+): SurfaceNotationRecord {
+  const token = plain[0]!.token;
+  const untyped = plain.filter(item => !item.operandType);
+  // Sorted by sort, so a message names them in one order whatever the imports.
+  const typed = plain.filter(item => item.operandType).sort((left, right) => left.operandType!.localeCompare(right.operandType!));
+  if (!typed.length) {
+    if (untyped.length === 1) return untyped[0]!;
+    throw new SurfaceError(line, `ambiguous notation ${token}; visible declarations target ${untyped.map(item => item.target).join(", ")}`);
+  }
+  const numeral = (term: Term): boolean => naturalValue(term) !== undefined;
+  const sorts = operands.map(term => numeral(term) ? new Set<string>()
+    : new Set([...termTypeNames(kernel, term, scope)].filter(type => type !== "Set")));
+  const short = (type: string): string => type.split(".").at(-1)!;
+  const symbol = (type: string): string =>
+    ({ Real: "ℝ", Rational: "ℚ", Integer: "ℤ", Nat: "ℕ", Complex: "ℂ" } as Record<string, string>)[short(type)] ?? short(type);
+  const labels = typed.map(item => short(item.operandType!));
+  const orList = (items: readonly string[]): string =>
+    items.length < 3 ? items.join(" or ") : `${items.slice(0, -1).join(", ")}, or ${items.at(-1)}`;
+  const display = formatMixfixPattern(
+    parseMixfixPattern(token) as MixfixPattern, operands.map(term => formatTerm(term)));
+  // An operand fits a sort when nothing places it, or it carries the sort,
+  // or the refinement search proves it there (Prime(p) for a natural p).
+  const fits = (sort: string): boolean => operands.every((term, index) =>
+    sorts[index]!.size === 0 || sorts[index]!.has(sort) || termHasType(kernel, term, sort, scope));
+  const carried = typed.filter(item => operands.some((_, index) => sorts[index]!.has(item.operandType!)) && fits(item.operandType!));
+  const refined = carried.length ? carried : typed.filter(item => fits(item.operandType!) &&
+    operands.some((term, index) => sorts[index]!.size > 0 && termHasType(kernel, term, item.operandType!, scope)));
+  if (refined.length === 1) return refined[0]!;
+  if (refined.length > 1) {
+    throw new SurfaceError(line, `cannot resolve notation ${token} in ${display}: the operands fit the declarations for ` +
+      `${orList(refined.map(item => short(item.operandType!)))}; annotate an operand, as in ` +
+      orList(refined.map(item => `(${formatTerm(operands[0]!)}:${annotationLabel(item.operandType!)})`)));
+  }
+  const known = [...new Set(sorts.flatMap(set => [...set]))];
+  if (known.length) {
+    if (untyped.length === 1) return untyped[0]!;
+    throw new SurfaceError(line, `no notation ${token} on ${known.map(symbol).join(" and ")} is in scope here; ` +
+      `the ones in scope are for ${orList(labels)}`);
+  }
+  if (untyped.length === 1) return untyped[0]!;
+  if (typed.length === 1) return typed[0]!;
+  const natural = typed.filter(item => item.operandType === "Nat");
+  if (natural.length === 1 && operands.some(term => naturallyPlaced(kernel, scope, term, term, "Nat"))) return natural[0]!;
+  const operand = operands.find(term => !numeral(term)) ?? operands[0]!;
+  throw new SurfaceError(line, `cannot read ${display}: its operands are placed in no sort, so the declaration of ${token} for ` +
+    `${orList(labels)} is not chosen; annotate an operand, as in ` +
+    `${orList(typed.map(item => `(${formatTerm(operand)}:${annotationLabel(item.operandType!)})`))}, ` +
+    "or place it by a fact, a result sort, or a typing rule");
 }
 
 export const elementSetParameterCache = new WeakMap<Kernel, Map<string, ReadonlySet<number>>>();
@@ -914,13 +977,15 @@ export function displayPredicates(kernel: Kernel, scope: SurfaceScope, facts: re
   const result: PredicateNotation[] = [];
   for (const shape of hypothesisShapes(facts, notations)) {
     const infix = shape.notation.fixity !== "mixfix";
-    const literals = infix ? [shape.notation.token] : mixfixLiterals(shape.notation.token);
-    const arity = shape.fixed.size + literals.length + 1;
+    const pattern = infix ? undefined : parseMixfixPattern(shape.notation.token);
+    if (typeof pattern === "string") continue;
+    const literals = infix ? [shape.notation.token] : pattern!.runs.flat().map(token => token.text);
+    const arity = shape.fixed.size + (pattern ? pattern.arity : 2);
     const fixed = Array.from({ length: arity }, (_, index) => shape.fixed.get(index));
     if (!result.some(item => item.predicate === shape.notation.target && item.fixed.length === fixed.length &&
         item.fixed.every((term, index) =>
           (term === undefined) === (fixed[index] === undefined) && (term === undefined || termEquals(term, fixed[index]!))))) {
-      result.push({ predicate: shape.notation.target, fixed, literals, ...(infix ? { infix: true } : {}) });
+      result.push({ predicate: shape.notation.target, fixed, literals, ...(infix ? { infix: true } : { pattern: shape.notation.token }) });
     }
   }
   return result;
@@ -1176,12 +1241,88 @@ export function findMixfixToken(source: string, token: string): { readonly index
   return undefined;
 }
 
+const MIXFIX_OPENERS = "([{⟨";
+const MIXFIX_CLOSERS = ")]}⟩";
+const MIXFIX_PUNCTUATION = /[^\p{L}\p{M}\p{N}\s_(),."]/u;
+const MIXFIX_NAME_CHARACTER = /[\p{L}\p{M}\p{N}_'.]/u;
+
+/** The length of a literal token written at a position of the source, or -1. */
+function mixfixTokenAt(source: string, at: number, token: MixfixToken): number {
+  switch (token.kind) {
+    case "open": case "close": return source[at] === token.text ? 1 : -1;
+    case "word": {
+      // A word is matched whole: a name never ends or begins inside it, and
+      // whitespace, a closing bracket, or the end follows it, so `mod(n, d)`
+      // and `modulus` are never the `mod` of a pattern.
+      if (!source.startsWith(token.text, at)) return -1;
+      const before = source[at - 1];
+      const after = source[at + token.text.length];
+      if (before !== undefined && MIXFIX_NAME_CHARACTER.test(before)) return -1;
+      if (after !== undefined && !/\s/u.test(after) && !MIXFIX_CLOSERS.includes(after)) return -1;
+      return token.text.length;
+    }
+    case "symbol": {
+      for (const spelling of [token.text, MIXFIX_ASCII[token.text]].filter((item): item is string => item !== undefined)) {
+        if (!source.startsWith(spelling, at)) continue;
+        const after = source[at + spelling.length] ?? " ";
+        if (!MIXFIX_PUNCTUATION.test(after)) return spelling.length;
+      }
+      return -1;
+    }
+  }
+}
+
 /**
- * A literal of a mixfix pattern: punctuation without whitespace, which may
- * continue with modifier letters, so that `→ₐ` and `≃ₐ` are tokens as `·ₐ`
- * and a postfix `ᵀ` are.
+ * The first top-level occurrence of a literal run: a lone punctuation token
+ * or closing bracket as before, and otherwise the tokens in sequence with
+ * only whitespace between them, the first outside every bracket, so the
+ * `(mod` of `_ ≡ _ (mod _)` is an opening parenthesis followed by the word.
  */
-export const mixfixLiteralToken = /^[^\p{L}\p{M}\p{N}\s_(),."](?:[^\p{L}\p{M}\p{Nd}\s_(),."]|\p{Lm})*$/u;
+export function findMixfixRun(source: string, run: readonly MixfixToken[]): { readonly index: number; readonly length: number } | undefined {
+  if (run.length === 1 && (run[0]!.kind === "symbol" || run[0]!.kind === "close")) return findMixfixToken(source, run[0]!.text);
+  let depth = 0;
+  for (let at = 0; at < source.length; at += 1) {
+    const character = source[at]!;
+    const before = source[at - 1] ?? " ";
+    if (depth === 0 && (run[0]!.kind !== "symbol" || !MIXFIX_PUNCTUATION.test(before))) {
+      let position = at;
+      let matched = true;
+      for (const [index, token] of run.entries()) {
+        if (index > 0) while (/\s/u.test(source[position] ?? "")) position += 1;
+        const length = mixfixTokenAt(source, position, token);
+        if (length < 0) { matched = false; break; }
+        position += length;
+      }
+      if (matched) return { index: at, length: position - at };
+    }
+    if (MIXFIX_OPENERS.includes(character)) depth += 1;
+    else if (MIXFIX_CLOSERS.includes(character)) {
+      if (depth === 0) return undefined;
+      depth -= 1;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The text in each placeholder of a mixfix pattern written in the source,
+ * or undefined when the source does not have the pattern's shape: every
+ * literal run found in order at the top level, a term's worth of text in
+ * every placeholder, and nothing after a closing literal run.
+ */
+export function matchMixfixPattern(source: string, pattern: MixfixPattern): string[] | undefined {
+  const pieces: string[] = [];
+  let rest = source;
+  for (const run of pattern.runs) {
+    if (!run.length) { pieces.push(rest.trim()); rest = ""; break; }
+    const found = findMixfixRun(rest, run);
+    if (!found || found.index === 0) return undefined;
+    pieces.push(rest.slice(0, found.index).trim());
+    rest = rest.slice(found.index + found.length);
+  }
+  if (rest.trim() || pieces.some(piece => !piece)) return undefined;
+  return pieces;
+}
 
 /** A formula written with a visible mixfix predicate notation, or undefined when the text has no such shape. */
 export function parseMixfixFormula(
@@ -1189,18 +1330,10 @@ export function parseMixfixFormula(
 ): Formula | undefined {
   const groups = visibleInfixNotationGroups(kernel, scope, line, "predicate", "mixfix");
   for (const candidates of groups.values()) {
-    const pieces: string[] = [];
-    let rest = source;
-    let matched = true;
-    for (const literal of mixfixLiterals(candidates[0]!.token)) {
-      const found = findMixfixToken(rest, literal);
-      if (!found || found.index === 0) { matched = false; break; }
-      pieces.push(rest.slice(0, found.index).trim());
-      rest = rest.slice(found.index + found.length);
-    }
-    if (!matched) continue;
-    pieces.push(rest.trim());
-    if (pieces.some(piece => !piece)) continue;
+    const pattern = parseMixfixPattern(candidates[0]!.token);
+    if (typeof pattern === "string") continue;
+    const pieces = matchMixfixPattern(source, pattern);
+    if (!pieces) continue;
     let operands: Term[];
     try {
       operands = pieces.map(piece => parseTerm(piece, kernel, variables, line, scope));

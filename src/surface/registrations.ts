@@ -756,7 +756,3 @@ export function setInCarriers(tables: RegistrationTables, set: Term, carriers: r
     registeredSupersets(tables, set).some(superset => carriers.some(carrier => termEquals(carrier, superset)));
 }
 
-/** The literal tokens of a mixfix pattern such as `_ : _ → _`, between its placeholders. */
-export function mixfixLiterals(pattern: string): string[] {
-  return pattern.split("_").slice(1, -1).map(piece => piece.trim());
-}
