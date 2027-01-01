@@ -437,6 +437,8 @@ registerComputationRule(T)  thm(T) = ∀ x̄, G₁ → … → Gₘ → C with x
                             T not already registered
                             E′: T appended to the computation rules of f, or the
                                 typing rules of P, used by ground computation (section 4)
+                            If T is the law of a lifted name (below) and is already
+                            registered, E′ = E.
 
 addTheorem(name, A, π)      A closed; π proves ∅ ⊢ A in E
                             E′: thm(name) = A
@@ -472,14 +474,22 @@ therefore admit the same `F`, and a module importing both meets it twice. A
 - a theorem, alone or in a batch, whose name's first dot-separated segment is
   a lifted name and which is already in `E` with an α-equal statement, is
   checked as usual and leaves `E` unchanged;
-- extensions checked separately and merged may both carry such a definition
-  or theorem when they agree in the same sense.
+- `registerComputationRule(T)` of such a theorem already registered leaves
+  `E` unchanged: `T` is in `E` once, with one statement, so the rule is the
+  one already registered;
+- extensions checked separately and merged may both carry such a definition,
+  theorem, or rule registration when they agree in the same sense; the merge
+  keeps the rule where it was first registered.
 
 No axiom is added by a repeated admission, so the environment is the one a
 single admission produces, and its digest is the same whichever module
 admitted the lambda first. The laws the elaborator proves for each lambda,
 `F.member`, `F.lambda`, `F.value`, and `F.function_between`, are ordinary
-theorems checked like any other.
+theorems checked like any other. The elaborator registers `F.value`,
+`∀ x̄, ∀ t, t ∈ A → apply(F(x̄), t) = e[t]`, as a computation rule of
+`apply` by the ordinary `registerComputationRule` event, so β is a step of
+ground computation (section 4): `apply(F(v̄), v)` rewrites to `e[v]` only
+when the guard `v ∈ A[v̄]` is decided on values, and is a value otherwise.
 
 ### Modules
 

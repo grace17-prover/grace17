@@ -473,11 +473,90 @@ every statement and module, `(k ∈ ℕ ↦ (k, c)) = (j ∈ ℕ ↦ (j, c))` ho
 comes with four checked laws:
 
 - `t ∈ A → (x ∈ A ↦ e)(t) = e[t]`, which `simp` uses wherever the lambda
-  occurs, discharging `t ∈ A` from the context or the typing rules;
+  occurs, discharging `t ∈ A` from the context or the typing rules, and
+  which is also a computation rule, so `compute` and `eval` reduce a closed
+  application whose argument is decided to lie in `A`, as in
+  `(k ∈ ℕ ↦ k)(0) = 0` and `∑ k ≤ 3, k = 6`;
 - that it is a function on `A`;
 - that it is a function from `A` to `B` when every value lies in `B`, so
   `typecheck` proves `RealSequence((k ∈ ℕ ↦ X ^ k))` from `X : Real`;
 - that each pair `(t, e[t])` belongs to it.
+
+The same lambda may be written `λ x ∈ A, e` or `fun x ∈ A => e` (or with
+`↦` in place of `=>`); all three spellings are one term. The body of `λ`
+and `fun` runs to the end of the enclosing parentheses, and since the comma
+of `λ x, e` also separates arguments, a `λ` inside an argument list is
+written in parentheses, `ConvergesTo((λ n, 1 / n), 0)`. Where the position
+fixes the domain, it may be left out: a predicate defined by a function
+type, as `ConvergesTo` and `RealSequence` take a function from `ℕ`, gives
+`fun n => (1 + 1 / n) ^ n` the domain `ℕ`, as it gives the body its
+codomain. Elsewhere a lambda without a domain is an error that asks for
+one. `(x ↦ y)` without `∈` remains the pair of a graph.
+
+#### How a lambda stays in first-order ZFC
+
+The kernel's language is first-order set theory: formulas built from `∈`,
+`=`, and defined predicates and function symbols, where the quantifiers are
+the only binders. A term never binds a variable. A lambda is surface syntax
+for a term that binds nothing, a defined function symbol applied to the
+lambda's free parts, so the kernel never sees a binder inside a term.
+
+When I write `(x ∈ A ↦ e)`, the elaborator does four things.
+
+1. **Abstract.** It replaces every largest subterm of `A` and `e` that does
+   not mention `x` and has free variables by a parameter `c₁, …, cₙ`.
+   Closed subterms stay as they are. For `(k ∈ ℕ ↦ k + f(y))`, the
+   parameter is `c₁ := f(y)`, the domain `ℕ`, and the body `k + c₁`.
+2. **Name.** The new symbol's name is `λ` followed by 16 hexadecimal digits
+   of the SHA-256 digest of that canonical content: the arity, the domain,
+   and the body, with the bound variable and the parameters in fixed
+   positions. The same lambda, up to its variable names, is therefore the
+   same symbol in every statement and module.
+3. **Define, by Replacement.** The kernel admits the symbol `F` of arity `n`
+   as a Replacement definition. The elaborator supplies a proof, which the
+   kernel checks, that each `x ∈ A` relates to exactly one set, the pair
+   `(x, e)`. The kernel then records the defining law
+
+   ```text
+   ∀ c₁ … cₙ, ∀ p, p ∈ F(c₁, …, cₙ) ↔ ∃ x, x ∈ A ∧ p = (x, e)
+   ```
+
+   This is an ordinary definitional extension. Replacement gives a set with
+   exactly these elements, and Extensionality makes it unique, so ZFC
+   proves `∀ c̄, ∃! S, ∀ p, p ∈ S ↔ ∃ x ∈ A, p = (x, e)`. Adding a function
+   symbol for such a provably unique object is conservative: it proves no
+   new theorem in the old language. It is also eliminable: any formula
+   mentioning `F(c̄)` can be rewritten as one that says "the unique `S` with
+   that property" in pure `∈`-language. The independent checkers verify the
+   same definition and the same functionality proof.
+4. **Use.** The lambda term in my statement becomes `F(t₁, …, tₙ)`, with
+   the actual subterms in place of the parameters. Applying it, `F(t̄)(u)`,
+   is the ordinary application of a graph.
+
+Some consequences of this design:
+
+- **β is a theorem, not a rule of the logic.** The law
+  `t ∈ A → (x ∈ A ↦ e)(t) = e[t]` is proved from the defining law. So are
+  the facts that the lambda is a function on `A` and lands in `B`. Outside
+  the domain, the law says nothing about `(x ∈ A ↦ e)(t)`.
+- **No capture.** A term contains no binder, so substitution never
+  renames anything and never captures a variable.
+- **The spellings are syntax.** `λ x ∈ A, e`, `fun x ∈ A => e`, and a domain
+  supplied by the position, as for `ConvergesTo`, are resolved by the
+  parser. They all produce the same `F(t̄)`.
+- **Repeats are no-ops.** Two modules may lift the same lambda without
+  importing each other. When a third module imports both, the second
+  admission of the same name adds nothing. The kernel and the checkers
+  accept it only if its functionality and membership laws are α-equal to
+  the ones already recorded. Any other definition under that name is
+  rejected, so the 64-bit digest is never trusted: a collision would be
+  reported, never conflated. See the lifted-lambda rule in
+  [checker-semantics.md](checker-semantics.md).
+
+This is also what separates Grace17 from higher-order logic and type theory.
+There, λ is part of the logic and β-conversion is built into equality. Here,
+a lambda abbreviates a set that ZFC already proves exists, and every fact
+about it is a checked theorem.
 
 `typecheck` also proves the bounded typing goals sums ask for, such as
 `∀ k ∈ n, (i ∈ ℕ ↦ R[n choose i] * x ^ i)(k) ∈ R.carrier`: it introduces

@@ -213,6 +213,19 @@ should be are among the most useful things you can send.
 }
 ```
 
+To cite the book [Mathematics in Grace17](docs/mathematics.md), which teaches
+proving in Grace17 by subject:
+
+```bibtex
+@misc{passmore2027mathematicsgrace17,
+  author = {Passmore, Grant Olney},
+  title  = {Mathematics in {Grace17}},
+  year   = {2027},
+  url    = {https://grace17.org/docs/mathematics.html},
+  note   = {Source at \url{https://github.com/grace17-prover/grace17/tree/main/docs}}
+}
+```
+
 ## License
 
 Copyright (c) 2026 Grant Passmore. The Cumulus library
