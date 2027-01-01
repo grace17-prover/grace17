@@ -518,13 +518,28 @@ export function instanceCarrierOf(kernel: Kernel, scope: SurfaceScope, facts: re
  * directly or through a predicate defined as one of those.
  */
 export function argumentCodomain(kernel: Kernel, predicate: string, position: number): string | undefined {
+  const carrier = argumentFunctionType(kernel, predicate, position)?.codomain;
+  return carrier ? boundedCarrierType(kernel, carrier) : undefined;
+}
+
+/** The domain a predicate requires of a function at an argument position: ℕ for RealSequence(u). */
+export function argumentDomain(kernel: Kernel, predicate: string, position: number): Term | undefined {
+  return argumentFunctionType(kernel, predicate, position)?.domain;
+}
+
+/**
+ * The function type FunctionBetween(u, A, B) a predicate's definition
+ * requires of its argument at a position, directly or through a predicate
+ * defined as one: RealSequence(u) := FunctionBetween(u, ℕ, ℝ).
+ */
+function argumentFunctionType(kernel: Kernel, predicate: string, position: number): { readonly domain: Term; readonly codomain: Term } | undefined {
   const record = kernel.definitions.get(predicate);
   const parameter = record?.parameters[position];
   if (!record?.properties.has("equation") || !parameter) return undefined;
   let equation = record.properties.get("equation")!;
   while (equation.tag === "forall") equation = equation.body;
   if (equation.tag !== "iff") return undefined;
-  const codomainOf = (formula: Formula, depth: number): Term | undefined => {
+  const codomainOf = (formula: Formula, depth: number): { readonly domain: Term; readonly codomain: Term } | undefined => {
     switch (formula.tag) {
       case "and": case "or": case "iff": case "imp":
         return codomainOf(formula.left, depth) ?? codomainOf(formula.right, depth);
@@ -532,7 +547,7 @@ export function argumentCodomain(kernel: Kernel, predicate: string, position: nu
       case "pred": {
         const first = formula.args[0];
         if (!first || first.tag !== "var" || first.name !== parameter) return undefined;
-        if (shortName(formula.pred) === "FunctionBetween" && formula.args.length === 3) return formula.args[2];
+        if (shortName(formula.pred) === "FunctionBetween" && formula.args.length === 3) return { domain: formula.args[1]!, codomain: formula.args[2]! };
         if (depth > 0 || formula.args.length !== 1) return undefined;
         // One level through a definition: RealSequence(u) := FunctionBetween(u, ℕ, ℝ).
         const inner = kernel.definitions.get(formula.pred);
@@ -546,8 +561,7 @@ export function argumentCodomain(kernel: Kernel, predicate: string, position: nu
       default: return undefined;
     }
   };
-  const carrier = codomainOf(equation.right, 0);
-  return carrier ? boundedCarrierType(kernel, carrier) : undefined;
+  return codomainOf(equation.right, 0);
 }
 
 export function sumStructure(kernel: Kernel, scope: SurfaceScope, groups: ReadonlyMap<string, readonly SurfaceNotationRecord[]>,

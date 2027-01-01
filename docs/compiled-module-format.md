@@ -84,7 +84,7 @@ The admission operations and payloads are:
 | `defineWellFoundedSetFunction` | `{options}` including well-foundedness |
 | `defineMembershipRecursiveFunction` | `{options}` |
 | `defineTransfiniteFunction` | `{options}` including its guarded interfaces |
-| `registerComputationRule` | `{theorem}` |
+| `registerComputationRule` | `{theorem}`; for a lifted lambda's law already registered, a no-op (checker semantics, Lifted lambdas) |
 
 The fields in each `options` object are the fields of the same-named public
 operation in `src/kernel.ts`. A checker must call that operation; it must not
@@ -101,7 +101,9 @@ implications `G₁ → … → Gₘ →`, is either an equation `f(p̄) = B` or 
 as section 7 of the kernel format says, and every guard `Gᵢ` is a predicate. An equation is a **computation rule** of
 `f`: reject it when `f` is undeclared, `zero`, `succ`, or a datatype
 constructor. A predicate conclusion is a **typing rule** of `P`. Reject a
-theorem already registered. Append the rule to `f`'s (or `P`'s) list; the
+theorem already registered, unless the first dot-separated segment of its
+name is a lifted lambda name: then the event is a no-op, since the theorem
+and so the rule are the ones already registered. Append the rule to `f`'s (or `P`'s) list; the
 environment snapshot then has the `computationRules` or `typingRules` field
 of the kernel format. Ground computation uses the rules as that format's
 section 7 says.

@@ -4,6 +4,10 @@ Start with the [introduction](introduction.md). It explains why Grace17 is
 built on set theory, walks through first proofs, and tours the larger
 developments in Cumulus.
 
+To learn to prove theorems by subject, read the book
+[Mathematics in Grace17](mathematics.md): statements and proofs, sets, and
+more chapters as they arrive, each with exercises and solutions.
+
 ## Language
 
 - [Definitions](definitions.md): `def`, `predicate`, `class`, recursion, and their proof obligations
