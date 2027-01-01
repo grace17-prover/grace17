@@ -17,7 +17,7 @@
  *
  *   λh.member  ∀ā ∀t, t ∈ A → (t, e[t]) ∈ λh(ā)
  *   λh.lambda  ∀ā, LambdaOn(λh(ā), A)
- *   λh.value   ∀ā ∀t, t ∈ A → λh(ā)(t) = e[t]
+ *   λh.value   ∀ā ∀t, t ∈ A → λh(ā)(t) = e[t], also a computation rule
  *   λh.function_between
  *              ∀ā ∀B, (∀ t ∈ A, e[t] ∈ B) → FunctionBetween(λh(ā), A, B)
  */
@@ -267,6 +267,9 @@ function defineLambda(kernel: Kernel, name: string, parameters: readonly string[
   const valueProof = (at_: Term, evidence: Proof): Proof =>
     impElim(impElim(at(theorem(LAMBDA_APPLY), lambda, domain, at_, valueAt(at_)), lambdaInstance), memberProof(at_, evidence));
   admit("value", forallIntro(point, impIntro(inDomain(v(point)), valueProof(v(point), assume(inDomain(v(point)))))));
+  // β as a computation rule: a closed application λ(ā)(t) computes to e[t]
+  // when evaluation decides the guard t ∈ A, and is a value otherwise.
+  kernel.registerComputationRule(`${name}.value`);
 
   // function_between: (∀ t ∈ A, e[t] ∈ B) → FunctionBetween(λ(ā), A, B)
   const codomain = "λB";

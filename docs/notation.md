@@ -473,7 +473,10 @@ every statement and module, `(k ∈ ℕ ↦ (k, c)) = (j ∈ ℕ ↦ (j, c))` ho
 comes with four checked laws:
 
 - `t ∈ A → (x ∈ A ↦ e)(t) = e[t]`, which `simp` uses wherever the lambda
-  occurs, discharging `t ∈ A` from the context or the typing rules;
+  occurs, discharging `t ∈ A` from the context or the typing rules, and
+  which is also a computation rule, so `compute` and `eval` reduce a closed
+  application whose argument is decided to lie in `A`, as in
+  `(k ∈ ℕ ↦ k)(0) = 0` and `∑ k ≤ 3, k = 6`;
 - that it is a function on `A`;
 - that it is a function from `A` to `B` when every value lies in `B`, so
   `typecheck` proves `RealSequence((k ∈ ℕ ↦ X ^ k))` from `X : Real`;
