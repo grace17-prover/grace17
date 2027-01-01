@@ -822,7 +822,7 @@ export function elaborateTacticTheorem(
       continue;
     }
     if (command === "exact?") {
-      const suggestions = exactSuggestions(kernel, current, scope);
+      const suggestions = exactSuggestions(kernel, current, scope, line.number);
       if (suggestions.length === 0) throw new SurfaceError(line.number, "exact? found no proof that closes this goal");
       stepInfo = { title: "exact?", items: suggestions.map(item => item.command), suggestions: suggestions.map(item => describeSuggestion(kernel, item, "exact")) };
       close(line, suggestions[0]!.proof);

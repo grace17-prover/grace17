@@ -565,6 +565,36 @@ proof
   assert.ok(kernel2.theorems.has("Search2.image_in") && kernel2.theorems.has("Search2.rooted"));
 });
 
+test("exact? leaves out the routine typing premises the application discharges, and every pasted command checks", () => {
+  const probe = (body: string): string => `module Routine
+import Grace.Cumulus.NumberTheory.Euclidean
+
+theorem divides_gcd (a b d : Nat)
+  requires da : d ∣ a
+  requires db : d ∣ b
+  shows d ∣ gcd(a, b)
+proof
+${body}
+`;
+  const kernel = createZfgKernel();
+  loadModuleSourceGraph(kernel, [{ file: "Routine.g17", source: probe("  exact?") }], ["lib"]);
+  const step = kernel.theoremTacticTraces.get("Routine.divides_gcd")!.steps[0]!.info!;
+  const items = step.items as string[];
+  // The naturals a, b, d are routine premises: the with list names the
+  // divisibility facts alone, not `assumption, assumption, assumption, da, db`.
+  assert.equal(items[0], "exact gcd.greatest with da, db");
+  const first = step.suggestions![0]!;
+  assert.deepEqual(first.premises.map(premise => premise.routine), [true, true, true, false, false]);
+  // A shortened command is emitted only when it checks; a result whose
+  // routine entries cannot be left out keeps them. Every item pastes.
+  assert.ok(items.some(item => item.includes("assumption")), items.join("; "));
+  for (const item of items) {
+    const pasted = createZfgKernel();
+    assert.doesNotThrow(() => loadModuleSourceGraph(pasted, [{ file: "Routine.g17", source: probe(`  ${item}`) }], ["lib"]), item);
+    assert.ok(pasted.theorems.has("Routine.divides_gcd"), item);
+  }
+});
+
 test("proof-search tactics return checked exact, apply, and rewrite suggestions", () => {
   const kernel = createZfgKernel();
   elaborateModule(kernel, `module SearchTactics

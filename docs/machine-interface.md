@@ -521,10 +521,15 @@ Each suggestion carries:
   `local`, `theorem`, `axiom`, `definition`;
 - `arguments`, the instantiation terms the command's `at` list shows;
 - `premises`, in order, each with its `formula` and, when the search
-  discharged it, the `evidence` as written in the command (a local fact by
-  name, a specialized fact in parentheses, or `assumption`) and whether
-  that evidence was `routine` typing; for `apply?` the premises stay as new
-  goals and carry no evidence;
+  discharged it, the `evidence` (a local fact by name, a specialized fact
+  in parentheses, or `assumption`) and whether that evidence was `routine`
+  typing; for `apply?` the premises stay as new goals and carry no
+  evidence. An `exact?` command leaves out the routine entries the
+  application discharges itself, `exact ConvergesTo.unique with hL, hM`
+  rather than `with assumption, assumption, hL, hM`, and drops the `with`
+  list when every entry is routine (or writes `with *`); the shortened
+  line is checked against the goal first, and when it does not close it
+  the command spells every entry, routine ones as `assumption`;
 - `closes`, whether the suggestion leaves no goal;
 - for `rw?`, `reverse` (the rule was used right to left) and `goal`, the
   goal the rewrite produces.
