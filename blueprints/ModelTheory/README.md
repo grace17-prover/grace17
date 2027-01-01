@@ -125,7 +125,10 @@ to ℂ by `ACF0.transfer` is ZF, where the earlier Steinitz route added a
 second use of Choice), and Ax–Kochen. The second proof of *ℝ ≡ ℝ as
 ordered fields (`hyperreals.elementarily_equivalent_reals_ordered_field`)
 uses Choice only to build *ℝ. `g17 check --audit` on each promoted module
-is the evidence.
+is the evidence. The audits of Syntax, Filters, BackAndForth, and the
+algebra of FiniteFields (`primeField.field`, `Subfield.field`,
+`Finite.injective_surjective`) confirm it: Choice appears in the four
+Filters theorems of the table and nowhere else.
 
 ## Design decisions
 
@@ -482,10 +485,14 @@ theorem integral.standard_part (f : Set) (A B I : Real)
   is above the numeral n.
 - **Back-and-forth**: enumerate A and B by the injections into ℕ, and
   build an increasing sequence of finite partial isomorphisms by recursion
-  on n, going forth at even steps with the least unused element of A and
-  back at odd steps with the least unused element of B
-  (`PartialIsomorphism.extend_forth` and its mirror). The union is the
-  isomorphism. No Choice: every step takes a least index.
+  on n: stage n + 1 takes the point of A of index n forth and then the
+  point of B of index n back (`PartialIsomorphism.extend_forth` and its
+  mirror), each image or preimage being the candidate of least index. A new
+  point goes where its cut puts it: the images of the smaller and of the
+  larger points of the domain are finite, so a point between them exists
+  by density. The union is the isomorphism. The same stages with B = ℚ
+  give `Cantor.embeds_in_rationals`, the back steps adding nothing when A
+  is not dense. No Choice: every step takes a least index.
 - **DLO complete**: no finite models (density and no endpoints give
   infinitely many elements), categorical in ℵ₀ by back-and-forth through
   `orderStructure.isomorphic_iff` and `orderStructure.of_structure`, so
@@ -683,7 +690,9 @@ Library imports: `Syntax` takes `List.Lists`, `Set.Function.Space`, and
 `Cardinal.Dominance`, and `Topology.CompactMore`; `Ultraproduct` takes
 `Relation.Quotient`; `LowenheimSkolem` takes `Cardinal.Countable` and
 `Cardinal.Dominance`; `BackAndForth` takes `Rat.Density`,
-`Rat.Countable`, `Cardinal.Dominance`, and `Real.Core`; `Fields` takes
+`Rat.Countable`, `Cardinal.Dominance`, `Real.Core`,
+`Combinatorics.Pigeonhole`, `List.IfThenElse`, and
+`Set.Ordinal.Recursion`; `Fields` takes
 `Algebra.Field.AlgebraicClosure` and `NumberTheory.Prime`; `FiniteFields`
 takes `Algebra.Ring.Integers`, `Algebra.Ring.Subring`,
 `Cardinal.Countable`, `Combinatorics.Pigeonhole`,
@@ -903,6 +912,39 @@ accept the first form.
     S`. A subset fact `starSet(U, S) ⊆ hyperreals(U)` should place the
     members of the subset.
 
+12. **A finite-set induction without its library names a theorem, not a
+    module.** `induction finite with G a` in a module that does not import
+    `Cardinal.Counting` is refused with `unknown finite-set induction
+    theorem Finite.induction`, where `if … then … else …` says `needs its
+    laws: import Grace.Cumulus.List.IfThenElse`. The message should name
+    the module to import.
+13. **An inferred measure without its library blames the definition.** A
+    recursive `def` on `n - 1` in a module that does not import
+    `Set.Ordinal.Recursion` is refused with `bfStage calls itself, and no
+    parameter or pair of parameters decreases at every call by omega; write
+    its measure after the body`, although `n` decreases; with `measure n by
+    omega` written, the message is the right one, `a definition by a
+    measure is built from measureOrder.wellFounded and the rest of
+    Grace.Cumulus.Set.Ordinal.Recursion; import it`. The inferred path
+    should say the same.
+14. **`rw` misses an occurrence under a quantifier in a later conjunct.**
+    With `same : twiceSet(t) = u`, the goal `Nonempty(twiceSet(t)) ∧ (∀ a
+    ∈ A, a ∈ twiceSet(t))` becomes `Nonempty(u) ∧ (∀ a ∈ A, a ∈
+    twiceSet(t))` after `rw same`; the goal `∀ a ∈ A, a ∈ twiceSet(t)`
+    alone is rewritten. Workaround: rewrite again after `refine`, or
+    rewrite the facts instead (`rw ← (bfStage.succ at …) at grows,
+    covers`).
+15. **A generalized variable used before it is introduced is reported at
+    the `induction` line.** In `induction n generalizing φ with`, a branch
+    that uses `φ` without `intros φ …` fails with `unknown variable or
+    constant φ` at the column of `φ` in the `induction` line, not at the
+    use.
+16. **A step after a goal `simp` closed is reported as a dedent.** `have
+    applied : t ∈ applications(…)` proved by `simp [applications]` and then
+    `exact ⟨ts, tuple, rfl⟩` fails with `dedent after completing local
+    proof applied`; the message should say that `simp` already closed the
+    goal.
+
 ## References
 
 - [Passmore 2011] Grant Olney Passmore, *Combined Decision Procedures for
@@ -929,7 +971,7 @@ accept the first form.
 | Los | 8 | 0 | 8 |
 | Compactness | 8 | 0 | 8 |
 | LowenheimSkolem | 5 | 0 | 5 |
-| BackAndForth | 6 | 0 | 6 |
+| BackAndForth | 47 | 47 | 0 |
 | DenseOrders | 12 | 0 | 12 |
 | Arithmetic | 9 | 0 | 9 |
 | Fields | 15 | 0 | 15 |
@@ -950,7 +992,7 @@ accept the first form.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **395** | **111** | **284** |
+| **total** | **436** | **158** | **278** |
 <!-- /blueprint-status -->
 
 Statements that are false as written stay admitted until they are
