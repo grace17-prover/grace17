@@ -61,6 +61,30 @@ predicate IntegerValued (t : Set) :=
   ∃ a ∈ ℕ, ∃ b ∈ ℕ, ∀ R, Field(R) → CharacteristicZero(R) →
     value(orderedRingStructure(R, ∅), zeroAssignment(R), t) = ringNat(R, a) + -ringNat(R, b)
 
+-- The terms whose vanishing decides a formula over ACF₀: the differences of
+-- the sides of its equations and, under ∃x, the coefficients of the
+-- constant members of the Muchnik closure of those terms read in x.
+def toPolys (x T : Set) : Set := {toPoly(x, t) | t ∈ T}
+def closureConstants (x T : Set) : Set :=
+  {leadingCoefficient(q) | q ∈ constantFragment(muchnikClosure(toPolys(x, T)))}
+
+def termsOf (φ : Formula) -> Set
+  | Formula.eq(t, u) => {addT(t, negT(u))}
+  | Formula.rel(r, args) => ∅
+  | Formula.neg(ψ) => termsOf(ψ)
+  | Formula.conj(ψ, χ) => termsOf(ψ) ∪ termsOf(χ)
+  | Formula.ex(x, ψ) => closureConstants(x, termsOf(ψ))
+
+predicate ZeroAgree (T K s K' s' : Set) :=
+  ∀ t ∈ T, (value(orderedRingStructure(K, ∅), s, t) = Ring.zero(K) ↔
+    value(orderedRingStructure(K', ∅), s', t) = Ring.zero(K'))
+
+-- Agreement on T carries φ from one field to the other.
+predicate Decides (T φ : Set) :=
+  ∀ K, ∀ K', ∀ s, ∀ s', ACF0(K) → ACF0(K') → s ∈ assignments(ringStructure(K)) →
+    s' ∈ assignments(ringStructure(K')) → ZeroAgree(T, K, s, K', s') →
+    ringStructure(K) ⊨ φ[s] → ringStructure(K') ⊨ φ[s']
+
 -- The root diagram D*(β, s) as a multiset: each column pattern with the
 -- number of roots realizing it, plus the one anti-solution column. It
 -- needs no labels and no choice of representatives.
@@ -411,6 +435,224 @@ proof
     have same := ringNat.injective at K', a, b with field', characteristic', equal
     rw same
     ring
+
+private theorem ZeroAgree.symm (T K s K' s' : Set)
+  requires agree : ZeroAgree(T, K, s, K', s')
+  shows ZeroAgree(T, K', s', K, s)
+proof
+  unfold ZeroAgree
+  unfold ZeroAgree at agree
+  intros t ht
+  have iff := agree with t, ht
+  constructor
+  . intro zero
+    exact iff.backward with zero
+  . intro zero
+    exact iff.forward with zero
+
+private theorem ZeroAgree.mono (T U K s K' s' : Set)
+  requires agree : ZeroAgree(T, K, s, K', s')
+  requires subset : U ⊆ T
+  shows ZeroAgree(U, K, s, K', s')
+proof
+  unfold ZeroAgree
+  unfold ZeroAgree at agree
+  intros t ht
+  exact agree with t, (subset with t, ht)
+
+-- The setting of a field for the evaluation lemmas.
+private theorem closed.setup (K s : Set)
+  requires closed : ACF0(K)
+  requires assignment : s ∈ assignments(ringStructure(K))
+  shows Field(K) ∧ CharacteristicZero(K) ∧ ∅ ⊆ Ring.carrier(K) × Ring.carrier(K) ∧
+    s ∈ assignments(orderedRingStructure(K, ∅)) ∧ Structure.universe(ringStructure(K)) = Ring.carrier(K)
+proof
+  obtain ⟨field, characteristic⟩ := ACF0.parts at K with closed
+  obtain ⟨_, universe, same⟩ := ringStructure.func_same at K
+  rw same at assignment
+  exact ⟨field, characteristic, (empty.subset at Ring.carrier(K) × Ring.carrier(K)), assignment,
+    universe⟩
+
+-- The terms read in x are polynomials in x, finitely many.
+private theorem toPolys.facts (x T K s : Set)
+  requires closed : ACF0(K)
+  requires assignment : s ∈ assignments(ringStructure(K))
+  requires xNat : x ∈ ℕ
+  requires finite : Finite(T)
+  requires terms : T ⊆ ringTerms
+  shows toPolys(x, T) ⊆ parametricPolys(x) ∧ Finite(toPolys(x, T))
+proof
+  obtain ⟨field, _, relation, assignmentO, _⟩ := closed.setup at K, s with closed, assignment
+  have polys : toPolys(x, T) ⊆ parametricPolys(x)
+    intros q hq
+    simp [toPolys] at hq
+    obtain ⟨t, ht, same⟩ := hq
+    rw ← same
+    exact (toPoly.value at K, ∅, s, x, t with field, relation, assignmentO, xNat,
+      (terms with t, ht)).left
+  refine ⟨polys, ?_⟩
+  have function : (u ∈ T ↦ toPoly(x, u)) : T → toPolys(x, T)
+    have values : ∀ t ∈ T, toPoly(x, t) ∈ toPolys(x, T)
+      intros t ht
+      simp [toPolys, ht]
+    typecheck
+  have covers : ∀ y ∈ toPolys(x, T), ∃ t ∈ T, y = (u ∈ T ↦ toPoly(x, u))(t)
+    intros y hy
+    simp [toPolys] at hy
+    obtain ⟨t, ht, same⟩ := hy
+    refine ⟨t, ht, ?_⟩
+    simp [ht, same]
+  exact Finite.covered at T, toPolys(x, T), (u ∈ T ↦ toPoly(x, u)) with finite, function, covers
+
+private theorem closureConstants.facts (x T K s : Set)
+  requires closed : ACF0(K)
+  requires assignment : s ∈ assignments(ringStructure(K))
+  requires xNat : x ∈ ℕ
+  requires finite : Finite(T)
+  requires terms : T ⊆ ringTerms
+  shows Finite(closureConstants(x, T)) ∧ closureConstants(x, T) ⊆ ringTerms
+proof
+  obtain ⟨polysS, finiteS⟩ := toPolys.facts at x, T, K, s with closed, assignment, xNat, finite, terms
+  obtain ⟨_, _, polysM⟩ := muchnikClosure.muchnik at x, toPolys(x, T) with polysS, finiteS
+  have finiteM := muchnikClosure.finite at x, toPolys(x, T) with polysS, finiteS
+  have fragmentSub : constantFragment(muchnikClosure(toPolys(x, T))) ⊆ muchnikClosure(toPolys(x, T))
+    intros q hq
+    simp [constantFragment] at hq
+    exact hq.left
+  have fragmentFinite := Finite.subset with finiteM, fragmentSub
+  have function : (u ∈ constantFragment(muchnikClosure(toPolys(x, T))) ↦ leadingCoefficient(u)) :
+      constantFragment(muchnikClosure(toPolys(x, T))) → closureConstants(x, T)
+    have values : ∀ q ∈ constantFragment(muchnikClosure(toPolys(x, T))),
+        leadingCoefficient(q) ∈ closureConstants(x, T)
+      intros q hq
+      simp [closureConstants, hq]
+    typecheck
+  have covers : ∀ y ∈ closureConstants(x, T), ∃ q ∈ constantFragment(muchnikClosure(toPolys(x, T))),
+      y = (u ∈ constantFragment(muchnikClosure(toPolys(x, T))) ↦ leadingCoefficient(u))(q)
+    intros y hy
+    simp [closureConstants] at hy
+    obtain ⟨q, hq, same⟩ := hy
+    refine ⟨q, hq, ?_⟩
+    simp [hq, same]
+  have constantsFinite := Finite.covered at constantFragment(muchnikClosure(toPolys(x, T))),
+    closureConstants(x, T),
+    (u ∈ constantFragment(muchnikClosure(toPolys(x, T))) ↦ leadingCoefficient(u)) with
+    fragmentFinite, function, covers
+  refine ⟨constantsFinite, ?_⟩
+  intros c hc
+  simp [closureConstants] at hc
+  obtain ⟨q, hq, same⟩ := hc
+  have qPoly := polysM with q, (fragmentSub with q, hq)
+  obtain ⟨_, qList, _⟩ := polyLength.value at x, q with qPoly
+  rw ← same
+  unfold leadingCoefficient
+  by_cases empty : q = []
+  . rw [empty, lastEntry]
+    have zeroNat : 0 ∈ ℕ by typecheck
+    have variable := terms.var at orderedRingSignature, 0 with zeroNat
+    obtain ⟨zeroTerm, _⟩ := terms.builders with variable, variable
+    unfold ringTerms
+    exact zeroTerm
+  . exact lastEntry.member at ringTerms, q with empty
+
+-- Reading t in x: its value at x := a is the value at a of its polynomial.
+private theorem toPoly.at_point (x t a K s : Set)
+  requires closed : ACF0(K)
+  requires assignment : s ∈ assignments(ringStructure(K))
+  requires xNat : x ∈ ℕ
+  requires term : t ∈ ringTerms
+  requires point : a ∈ Ring.carrier(K)
+  shows toPoly(x, t) ∈ parametricPolys(x) ∧
+    value(orderedRingStructure(K, ∅), assign(s, x, a), t) = polyAt(K, s, toPoly(x, t), a)
+proof
+  obtain ⟨field, _, relation, assignmentO, _⟩ := closed.setup at K, s with closed, assignment
+  obtain ⟨universe, _, _⟩ := orderedRingStructure.projections at K, ∅
+  have pointU : a ∈ Structure.universe(orderedRingStructure(K, ∅))
+    rw universe
+    exact point
+  have moved := assign.assignment at orderedRingStructure(K, ∅), s, x, a with assignmentO, xNat,
+    pointU
+  obtain ⟨poly, reading⟩ := toPoly.value at K, ∅, assign(s, x, a), x, t with field, relation, moved,
+    xNat, term
+  refine ⟨poly, ?_⟩
+  rw [reading, (assign.same at orderedRingStructure(K, ∅), s, x, a with assignmentO, xNat)]
+  obtain ⟨_, qTerms, coefficients⟩ := polyLength.value at x, toPoly(x, t) with poly
+  have same := specialize.assign at K, s, x, a, toPoly(x, t) with closed, assignmentO, coefficients
+  unfold polyAt
+  unfold evalPoly
+  rw same
+
+-- The step under ∃x: the Muchnik closure of the terms read in x has the
+-- same zero patterns in both fields.
+private theorem ex.step (x T ψ : Set)
+  requires xNat : x ∈ ℕ
+  requires fits : ∀ K, ∀ s, ACF0(K) → s ∈ assignments(ringStructure(K)) →
+    Finite(T) ∧ T ⊆ ringTerms
+  requires decides : Decides(T, ψ)
+  shows Decides(closureConstants(x, T), Formula.ex(x, ψ))
+proof
+  unfold Decides
+  intros K K' s s' closed closed' assignment assignment' agree satisfied
+  obtain ⟨finite, terms⟩ := fits with K, s, closed, assignment
+  obtain ⟨_, _, _, assignmentO, universe⟩ := closed.setup at K, s with closed, assignment
+  obtain ⟨_, _, _, assignmentO', universe'⟩ := closed.setup at K', s' with closed', assignment'
+  obtain ⟨polysS, finiteS⟩ := toPolys.facts at x, T, K, s with closed, assignment, xNat, finite,
+    terms
+  obtain ⟨muchnik, subsetS, polysM⟩ := muchnikClosure.muchnik at x, toPolys(x, T) with polysS,
+    finiteS
+  have constants : ConstantsAgree(K, s, K', s', muchnikClosure(toPolys(x, T)))
+    unfold ConstantsAgree
+    intros q hq small
+    have qPoly := polysM with q, hq
+    rw [(constant.vanishes_lead at K, s, x, q with closed, assignmentO, qPoly, small),
+      (constant.vanishes_lead at K', s', x, q with closed', assignmentO', qPoly, small)]
+    have inFragment : q ∈ constantFragment(muchnikClosure(toPolys(x, T)))
+      simp [constantFragment, hq, small]
+    have lcIn : leadingCoefficient(q) ∈ closureConstants(x, T)
+      simp [closureConstants]
+    unfold ZeroAgree at agree
+    exact agree with leadingCoefficient(q), lcIn
+  obtain ⟨a, aU, satisfiedA⟩ := (Satisfies.ex_iff at ringStructure(K), x, ψ, s with
+    assignment).forward with satisfied
+  have aIn : a ∈ Ring.carrier(K)
+    rw ← universe
+    exact aU
+  obtain ⟨a', a'In, patterns⟩ := pattern.transfer at K, s, K', s', x, muchnikClosure(toPolys(x, T)),
+    a with closed, assignmentO, closed', assignmentO', polysM, muchnik, constants, aIn
+  have agreeA : ZeroAgree(T, K, assign(s, x, a), K', assign(s', x, a'))
+    unfold ZeroAgree
+    intros t ht
+    have term := terms with t, ht
+    obtain ⟨poly, reading⟩ := toPoly.at_point at x, t, a, K, s with closed, assignment, xNat, term,
+      aIn
+    obtain ⟨_, reading'⟩ := toPoly.at_point at x, t, a', K', s' with closed', assignment', xNat, term,
+      a'In
+    rw [reading, reading']
+    have inS : toPoly(x, t) ∈ toPolys(x, T)
+      simp [toPolys]
+    have inM := subsetS with toPoly(x, t), inS
+    have iff := zeroPattern.member_iff at K, s, muchnikClosure(toPolys(x, T)), toPoly(x, t), a with
+      closed, assignmentO
+    have iff' := zeroPattern.member_iff at K', s', muchnikClosure(toPolys(x, T)), toPoly(x, t), a'
+      with closed', assignmentO'
+    rw patterns at iff'
+    constructor
+    . intro zero
+      have inPattern := iff.backward with ⟨inM, zero⟩
+      exact (iff'.forward with inPattern).right
+    . intro zero
+      have inPattern := iff'.backward with ⟨inM, zero⟩
+      exact (iff.forward with inPattern).right
+  have moved := assign.assignment at ringStructure(K), s, x, a with assignment, xNat, aU
+  have a'U : a' ∈ Structure.universe(ringStructure(K'))
+    rw universe'
+    exact a'In
+  have moved' := assign.assignment at ringStructure(K'), s', x, a' with assignment', xNat, a'U
+  unfold Decides at decides
+  have satisfiedA' := decides with K, K', assign(s, x, a), assign(s', x, a'), closed, closed', moved,
+    moved', agreeA, satisfiedA
+  exact (Satisfies.ex_iff at ringStructure(K'), x, ψ, s' with assignment').backward with
+    ⟨a', a'U, satisfiedA'⟩
 
 -- [Lemma 2.1.31] Root diagram lifting, uniformly over ACF₀ and the
 -- parameters.
