@@ -172,6 +172,16 @@ hyperreals with the ultrapower of the ordered field of reals are ZF.
 The audit of HyperrealsRealClosed shows Choice in all three of its
 theorems, each through `hyperField.elementarily_equivalent` (and so
 `Los.theorem`); only the private `ringNat.realNat` is ZF.
+The audit of Nonstandard shows Choice only where a sequence is chosen
+index by index (the private `choice.sequence`, through `SubsetChoice`):
+the backward directions of `ConvergesTo.iff_nonstandard`,
+`ContinuousAt.iff_nonstandard`, `UniformContinuousOn.iff_nonstandard`,
+and `HasDerivativeAt.iff_nonstandard`, the showcase theorems that read
+those characterizations (`sum_rule`, `product_rule`, `chain_rule`,
+`continuous_comp`), and `intermediate_value`, which chooses a crossing
+step for each partition. Everything else, the standard part and its laws
+included, is ZF given the ultrafilter: it is proved on representatives
+and never passes through `Los.theorem`, and `convergent_bounded` is ZF.
 
 ## Design decisions
 
@@ -627,18 +637,30 @@ theorem integral.standard_part (f : Set) (A B I : Real)
   rule over it is `monicSum` plus the leading power. A field of nonzero
   characteristic has a prime characteristic by strong induction through
   a prime divisor and `IsCommRing.numeral_mul`.
-- **Nonstandard analysis**: the standard part of a limited x is the
-  supremum of the reals r with *r < x (completeness of ℝ). Convergence:
-  forward by transfer of "∀ n ≥ N₀, |u(n) − L| < ε" to *ℕ; backward by
-  contradiction, the failure of the ε–N condition for a standard ε
-  producing, by transfer, an infinite N with |*u(N) − L| ≥ ε. Continuity,
-  uniform continuity, and the derivative follow the same pattern. The
-  showcase theorems are then algebra on infinitesimals: for the chain rule,
-  *f(A + h) − f(A) = h(D + ε) and *g(f(A) + k) − g(f(A)) = k(K + δ) with
-  k = h(D + ε) give the product h(D + ε)(K + δ) = h(KD + η). The
-  intermediate value theorem splits [A, B] into N equal steps for an
-  infinite hypernatural N, takes by transfer the last partition point with
-  *f below V, and shows f at its standard part is V.
+- **Nonstandard analysis**: every hyperreal is the class of a sequence
+  (`hyperreals.classes`), and the operations and the order of *ℝ act on
+  representatives index by index (`starFun.class`, `starOp.class`,
+  `starRel.class_iff`, `hyperClass.eq_iff` in Hyperreals). Nonstandard
+  is proved on that footing rather than by transferring formulas: x is
+  infinitesimal exactly when, for each standard r > 0, the indices where
+  |g(i)| < r form a set of U, and every arithmetic fact is a real
+  inequality on the meet of finitely many sets of U. The standard part of
+  a limited [g] is the supremum of the reals r with {i : r < g(i)} ∈ U.
+  Each characterization goes forward index by index from the ε–δ
+  definition, and backward by contradiction: the failure of the ε–δ
+  condition at a standard ε gives, by countable choice, a sequence of
+  witnesses within 1/(i + 1), whose class refutes the nonstandard
+  condition. The showcase theorems are algebra on infinitesimals as
+  planned: for the chain rule, *f(A + h) − f(A) = h(D + ε) and
+  *g(f(A) + k) − g(f(A)) = k(K + δ) with k = h(D + ε) give
+  h(KD + Dδ + εK + εδ); when the increment k of f vanishes on a set of U,
+  D is 0 and the error is 0. The intermediate value theorem takes, for
+  each n, a step of the partition of [A, B] into n + 1 parts where f
+  crosses V (one exists by induction along the partition), and C is the
+  standard part of the class of the left ends; the right ends are one
+  infinitesimal step away, so continuity at C within [A, B] puts f(C) on
+  both sides of V. That a convergent sequence is bounded is proved
+  directly, a bound on a prefix by induction plus the ε–N tail.
 - **Ax–Kochen**: for a nonprincipal U on the primes, both ultraproducts
   are Henselian (`Henselian.axiomatizable` and Łoś), with residue field
   the ultraproduct of the 𝔽ₚ (characteristic 0) and value group ℤ^U/U;
@@ -1228,8 +1250,8 @@ private to its module`) until a new session.
 | DenseOrders | 12 | 0 | 12 |
 | Arithmetic | 9 | 0 | 9 |
 | Fields | 122 | 122 | 0 |
-| Hyperreals | 67 | 67 | 0 |
-| Nonstandard | 25 | 0 | 25 |
+| Hyperreals | 69 | 69 | 0 |
+| Nonstandard | 89 | 89 | 0 |
 | InfinitesimalCalculus | 22 | 0 | 22 |
 | RealClosed | 44 | 43 | 1 |
 | HyperrealsRealClosed | 5 | 5 | 0 |
@@ -1245,8 +1267,18 @@ private to its module`) until a new session.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **812** | **667** | **145** |
+| **total** | **878** | **758** | **120** |
 <!-- /blueprint-status -->
+
+Changes to proved modules for Nonstandard: in Hyperreals, `star.apply`,
+`hyperClass.mem`, `starRel.class_iff`, and the definition
+`relatedIndices` are now public, and `starOp.class` (a binary extension
+acts index by index) and `hyperClass.eq_iff` (classes agree when their
+sequences agree on a set of U) are added. No statement of Nonstandard or
+HyperrealsRealClosed was changed; in Nonstandard the section was split
+in two (`Representatives`, then `Nonstandard`) so that the `defunique`
+of the standard part, which sits between them, can use the facts about
+representatives.
 
 Statements found false as first written, and restated:
 
