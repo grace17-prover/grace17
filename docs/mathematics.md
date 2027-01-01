@@ -150,15 +150,6 @@ about:
   [Counting and Combinatorics](math-combinatorics.md) (12). For
   [Finite Fields and Ax–Grothendieck](math-fields.md) (22), add chapters
   10, 13, 15, and 20 as the algebraist does.
-- **Coming from Lean, Isabelle or ACL2.** Chapter 1, whose last section sets
-  Grace17 beside the systems you know, and chapter 2, where functions are
-  sets of pairs. Then the Introduction's section
-  [Mathematics in sets](introduction.md#mathematics-in-sets) on soft types,
-  [Groups and Rings](math-groups.md) (13) for structures and their notation,
-  [Linear Algebra](math-linear.md) (14) for a second structure and the
-  notations of linear maps and matrices, the coordinate certificates of
-  [Geometry](math-geometry.md) (9), and Appendix B for the logic and the
-  kernel.
 
 When a theorem you need is not in a chapter, Appendix A,
 [Finding Your Way in Cumulus](math-library.md), shows how to find it in the
