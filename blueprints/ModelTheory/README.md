@@ -1016,7 +1016,12 @@ accept the first form.
     succ(length{ringTerms}(p) + j) = length{ringTerms}(p) + succ(j)` fails
     the same way, with `Nat(j)` in context, and `length{ringTerms}(p) + j +
     1 = length{ringTerms}(p) + (j + 1)` checks. Workarounds: `j + 1`, or
-    `add.successor_shift at start, j`. Gap 17 recurs here as well:
+    `add.successor_shift at start, j`. The reading depends on what else
+    is loaded: in `muchnikStage.new` of Muchnik, `have old : … ∨
+    polyLength(p) + succ(j) ≤ D` checks when Muchnik.g17 is checked
+    alone, in a `serve` session or by `g17 check`, and fails with the
+    message above in the whole-blueprint check of
+    `blueprint-model-theory.test.ts`. Gap 17 recurs here as well:
     failures in the private helpers of RealClosed and ParametricPolynomials
     are reported under the public theorem or definition before them.
 
