@@ -1,0 +1,304 @@
+-- Polynomial maps Kⁿ → Kⁿ of bounded degree, and the first-order sentence
+-- saying that every injective one is surjective. The sentence quantifies
+-- over the coefficients of the finitely many monomials of degree at most
+-- d, reads each polynomial as a ring term, and spells injectivity and
+-- surjectivity out over blocks of variables.
+-- Part of the ModelTheory blueprint.
+-- Planned home: Logic/AxGrothendieck.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module ModelTheory.PolynomialMaps
+import ParametricPolynomials
+import Grace.Cumulus.Algebra.Polynomial.BundledEvaluation
+import Grace.Cumulus.Cardinal.NaturalSumLaws
+
+-- Systems of n polynomials in n variables, and the map Kⁿ → Kⁿ they
+-- define.
+predicate PolynomialSystem (K P : Set) (n : Nat) :=
+  P : n → Ring.carrier(polynomialRing(K, n))
+
+def polyMap (K P : Set) (n : Nat) : Set :=
+  (v ∈ points(K, n) ↦ (i ∈ n ↦ evaluationAt(K, n, v)(P(i))))
+
+-- Total degree at most d: every monomial with a nonzero coefficient has
+-- exponents summing to at most d.
+predicate DegreeAtMost (K p : Set) (n d : Nat) :=
+  ∀ m ∈ monomials(n), p(m) ≠ Ring.zero(K) → natSum(n, m) ∈ succ(d)
+
+predicate AxGrothendieckProperty (K : Set) (n d : Nat) :=
+  ∀ P, PolynomialSystem(K, P, n) → (∀ i ∈ n, DegreeAtMost(K, P(i), n, d)) →
+    InjectiveBetween(polyMap(K, P, n), points(K, n), points(K, n)) →
+    SurjectiveBetween(polyMap(K, P, n), points(K, n), points(K, n))
+
+-- Blocks of quantifiers over the variables b, …, b + k − 1, and finite
+-- conjunctions.
+def allFrom (k b : Nat, φ : Set) → Set
+  | zero, b, φ => φ
+  | succ(j), b, φ => all(add(b, j), allFrom(j, b, φ))
+
+def exFrom (k b : Nat, φ : Set) → Set
+  | zero, b, φ => φ
+  | succ(j), b, φ => Formula.ex(add(b, j), exFrom(j, b, φ))
+
+def topF : Set := Formula.eq(Term.var(0), Term.var(0))
+
+def conjAll (G : Set, k : Nat) -> Set
+  | G, zero => topF
+  | G, succ(j) => Formula.conj(conjAll(G, j), G(j))
+
+-- Two assignments agree off the block b, …, b + k − 1.
+predicate AgreeOff (s t : Set) (b k : Nat) :=
+  ∀ i ∈ ℕ, (i < b ∨ b + k ≤ i) → t(i) = s(i)
+
+section Blocks
+variable (L M : Set)
+hypothesis structure : Structure(M, L)
+
+theorem allFrom.formula (φ : Set) (b k : Nat)
+  requires formula : φ ∈ formulas(L)
+  shows allFrom(k, b, φ) ∈ formulas(L) ∧ exFrom(k, b, φ) ∈ formulas(L) ∧
+    freeVars(allFrom(k, b, φ)) ⊆ freeVars(φ) ∧ freeVars(exFrom(k, b, φ)) ⊆ freeVars(φ)
+proof
+  have bNat : b ∈ ℕ by typecheck
+  induction k
+  | zero =>
+    rw [allFrom, exFrom]
+    have same : freeVars(φ) ⊆ freeVars(φ)
+      intros i hi
+      exact hi
+    exact ⟨formula, formula, same, same⟩
+  | succ(j) using ih =>
+    obtain ⟨innerAll, innerEx, varsAll, varsEx⟩ := ih
+    have index : add(b, j) ∈ ℕ by typecheck
+    rw [allFrom, exFrom]
+    refine ⟨(formulas.all_iff.backward with ⟨index, innerAll⟩),
+      (formulas.ex_iff.backward with ⟨index, innerEx⟩), ?_, ?_⟩
+    . rw freeVars.all
+      intros i hi
+      simp at hi
+      exact varsAll with i, hi.left
+    . rw freeVars
+      intros i hi
+      simp at hi
+      exact varsEx with i, hi.left
+
+theorem allFrom.iff (φ : Set) (b k : Nat)
+  requires formula : φ ∈ formulas(L)
+  shows ∀ s ∈ assignments(M), M ⊨ allFrom(k, b, φ)[s] ↔
+    (∀ t ∈ assignments(M), AgreeOff(s, t, b, k) → M ⊨ φ[t])
+proof
+  have bNat : b ∈ ℕ by typecheck
+  have naturals := (freeVars.finite with formula).right
+  induction k
+  | zero =>
+    intros s hs
+    rw allFrom
+    constructor
+    . intros holds t ht agree
+      have agreeVars : ∀ i ∈ freeVars(φ), s(i) = t(i)
+        intros i hi
+        have iNat := naturals with i, hi
+        unfold AgreeOff at agree
+        have iN : Nat(i) by typecheck
+        have bN : Nat(b) by typecheck
+        have side : i < b ∨ b + 0 ≤ i by omega
+        symm
+        exact agree with i, iNat, side
+      exact (Satisfies.coincidence with structure, formula, hs, ht, agreeVars).forward with holds
+    . intro every
+      have agree : AgreeOff(s, s, b, 0)
+        unfold AgreeOff
+        intros i hi side
+        rfl
+      exact every with s, hs, agree
+  | succ(j) using ih =>
+    intros s hs
+    obtain ⟨inner, _, _, _⟩ := allFrom.formula at L, M, φ, b, j with *
+    have index : add(b, j) ∈ ℕ by typecheck
+    have bN : Nat(b) by typecheck
+    rw allFrom
+    rw (Satisfies.all_iff with structure, inner, hs, index)
+    constructor
+    . intros every t ht agree
+      have function := assignments.mem_iff.forward with ht
+      have value := FunctionBetween.apply_closed with function, index
+      have moved := assign.assignment with hs, index, value
+      have holds := every with t(add(b, j)), value
+      have agreeMoved : AgreeOff(assign(s, add(b, j), t(add(b, j))), t, b, j)
+        unfold AgreeOff
+        unfold AgreeOff at agree
+        intros i hi side
+        by_cases same : i = add(b, j)
+        . rw [same, (assign.same with hs, index)]
+        . rw (assign.other at M, s, add(b, j), i, t(add(b, j)) with hs, hi, same)
+          have iN : Nat(i) by typecheck
+          have wider : i < b ∨ b + (j + 1) ≤ i by omega
+          exact agree with i, hi, wider
+      exact ((ih with assign(s, add(b, j), t(add(b, j))), moved).forward with holds) with t, ht, agreeMoved
+    . intros every a ha
+      have moved := assign.assignment with hs, index, ha
+      apply (ih with assign(s, add(b, j), a), moved).backward
+      intros t ht agree
+      have agreeWide : AgreeOff(s, t, b, j + 1)
+        unfold AgreeOff
+        unfold AgreeOff at agree
+        intros i hi side
+        have iN : Nat(i) by typecheck
+        have distinct : i ≠ add(b, j) by omega
+        have narrow : i < b ∨ add(b, j) ≤ i by omega
+        rw (agree with i, hi, narrow)
+        exact assign.other at M, s, add(b, j), i, a with hs, hi, distinct
+      exact every with t, ht, agreeWide
+
+theorem exFrom.iff (φ : Set) (b k : Nat)
+  requires formula : φ ∈ formulas(L)
+  shows ∀ s ∈ assignments(M), M ⊨ exFrom(k, b, φ)[s] ↔
+    (∃ t ∈ assignments(M), AgreeOff(s, t, b, k) ∧ M ⊨ φ[t])
+proof
+  have bNat : b ∈ ℕ by typecheck
+  have naturals := (freeVars.finite with formula).right
+  induction k
+  | zero =>
+    intros s hs
+    rw exFrom
+    constructor
+    . intro holds
+      have agree : AgreeOff(s, s, b, 0)
+        unfold AgreeOff
+        intros i hi side
+        rfl
+      exact ⟨s, hs, agree, holds⟩
+    . intro some
+      obtain ⟨t, ht, agree, holds⟩ := some
+      have agreeVars : ∀ i ∈ freeVars(φ), t(i) = s(i)
+        intros i hi
+        have iNat := naturals with i, hi
+        unfold AgreeOff at agree
+        have iN : Nat(i) by typecheck
+        have bN : Nat(b) by typecheck
+        have side : i < b ∨ b + 0 ≤ i by omega
+        exact agree with i, iNat, side
+      exact (Satisfies.coincidence with structure, formula, ht, hs, agreeVars).forward with holds
+  | succ(j) using ih =>
+    intros s hs
+    obtain ⟨_, inner, _, _⟩ := allFrom.formula at L, M, φ, b, j with *
+    have index : add(b, j) ∈ ℕ by typecheck
+    have bN : Nat(b) by typecheck
+    rw exFrom
+    rw (Satisfies.ex_iff at M, add(b, j), exFrom(j, b, φ), s with hs)
+    constructor
+    . intro some
+      obtain ⟨a, ha, holds⟩ := some
+      have moved := assign.assignment with hs, index, ha
+      obtain ⟨t, ht, agree, holdsT⟩ := (ih with assign(s, add(b, j), a), moved).forward with holds
+      have agreeWide : AgreeOff(s, t, b, j + 1)
+        unfold AgreeOff
+        unfold AgreeOff at agree
+        intros i hi side
+        have iN : Nat(i) by typecheck
+        have distinct : i ≠ add(b, j) by omega
+        have narrow : i < b ∨ add(b, j) ≤ i by omega
+        rw (agree with i, hi, narrow)
+        exact assign.other at M, s, add(b, j), i, a with hs, hi, distinct
+      exact ⟨t, ht, agreeWide, holdsT⟩
+    . intro some
+      obtain ⟨t, ht, agree, holds⟩ := some
+      have function := assignments.mem_iff.forward with ht
+      have value := FunctionBetween.apply_closed with function, index
+      have moved := assign.assignment with hs, index, value
+      have agreeMoved : AgreeOff(assign(s, add(b, j), t(add(b, j))), t, b, j)
+        unfold AgreeOff
+        unfold AgreeOff at agree
+        intros i hi side
+        by_cases same : i = add(b, j)
+        . rw [same, (assign.same with hs, index)]
+        . rw (assign.other at M, s, add(b, j), i, t(add(b, j)) with hs, hi, same)
+          have iN : Nat(i) by typecheck
+          have wider : i < b ∨ b + (j + 1) ≤ i by omega
+          exact agree with i, hi, wider
+      have inner' := (ih with assign(s, add(b, j), t(add(b, j))), moved).backward with ⟨t, ht, agreeMoved, holds⟩
+      exact ⟨t(add(b, j)), value, inner'⟩
+
+theorem conjAll.iff (G : Set) (k : Nat)
+  shows ∀ s ∈ assignments(M), M ⊨ conjAll(G, k)[s] ↔ (∀ i ∈ k, M ⊨ G(i)[s])
+proof
+  induction k
+  | zero =>
+    intros s hs
+    rw conjAll
+    unfold topF
+    rw (Satisfies.eq_iff at M, Term.var(0), Term.var(0), s with hs)
+    constructor
+    . intros same i hi
+      exfalso
+      rw nat.zero at hi
+      simp at hi
+    . intro every
+      rfl
+  | succ(j) using ih =>
+    intros s hs
+    rw conjAll
+    rw Satisfies.conj_iff
+    rw (ih with s, hs)
+    constructor
+    . intros both i hi
+      cases (membership.successor_forward with hi) with below | last
+      . exact both.left with i, below
+      . rw last
+        exact both.right
+    . intro every
+      constructor
+      . intros i hi
+        have wider : i ∈ succ(j)
+          apply membership.successor_backward
+          left
+          exact hi
+        exact every with i, wider
+      . exact every with j, (membership.self_successor at j)
+
+end Blocks
+
+theorem conjAll.formula (L G B : Set) (k : Nat)
+  requires signature : Signature(L)
+  requires parts : ∀ i ∈ k, G(i) ∈ formulas(L) ∧ freeVars(G(i)) ⊆ B
+  requires zeroIn : 0 ∈ B
+  shows conjAll(G, k) ∈ formulas(L) ∧ freeVars(conjAll(G, k)) ⊆ B
+proof
+  induction k
+  | zero =>
+    intro parts
+    rw conjAll
+    unfold topF
+    have zeroNat : 0 ∈ ℕ by typecheck
+    have variable := terms.var at L, 0 with zeroNat
+    refine ⟨(formulas.eq with variable, variable), ?_⟩
+    rw [freeVars, termVars]
+    intros i hi
+    have same : i = 0
+      simp at hi
+      cases hi with first | second
+      . exact first
+      . exact second
+    rw same
+    exact zeroIn
+  | succ(j) using ih =>
+    intro parts
+    have below : ∀ i ∈ j, G(i) ∈ formulas(L) ∧ freeVars(G(i)) ⊆ B
+      intros i hi
+      have wider : i ∈ succ(j)
+        apply membership.successor_backward
+        left
+        exact hi
+      exact parts with i, wider
+    obtain ⟨inner, innerVars⟩ := ih with below
+    obtain ⟨last, lastVars⟩ := parts with j, (membership.self_successor at j)
+    rw conjAll
+    refine ⟨(formulas.conj_iff.backward with ⟨inner, last⟩), ?_⟩
+    rw freeVars
+    intros i hi
+    simp at hi
+    cases hi with left | right
+    . exact innerVars with i, left
+    . exact lastVars with i, right
