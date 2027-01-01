@@ -50,7 +50,7 @@ export interface DeclarationLink {
  * definition inside a section, plus one for a structure's value.
  */
 export function declaredArity(kind: string, signature: string, context = ""): number | undefined {
-  if (!["def", "defgraph", "defchoose", "defunique", "define", "predicate", "class", "structure"].includes(kind)) return undefined;
+  if (!["def", "defgraph", "defchoose", "defunique", "defimage", "define", "predicate", "class", "structure"].includes(kind)) return undefined;
   const header = signature.split(/\s:=\s|\n\s*(?:where|\||requires|shows)\b/u)[0]!;
   const binders = [...header.matchAll(/\(([^():]+?)\s*(?::|∈)/gu)].flatMap(match => match[1]!.trim().split(/\s+/));
   const variables = [...context.matchAll(/^variable\s+(.*)$/gmu)]
@@ -122,7 +122,7 @@ const foundationSymbols = new Set(["empty", "pair", "union", "powerset", "omega"
 // Words of the language itself; inline code using them is not a reference.
 const reservedWords = new Set([
   "module", "import", "open", "export", "namespace", "section", "variable", "hypothesis", "end",
-  "def", "define", "defgraph", "defunique", "defchoose", "predicate", "class", "datatype", "structure", "theorem", "lemma",
+  "def", "define", "defgraph", "defunique", "defchoose", "defimage", "predicate", "class", "datatype", "structure", "theorem", "lemma",
   "instance", "notation", "register", "tactic", "noncomputable", "transfinite", "foundation", "well-founded",
   "requires", "shows", "proof", "uniqueness", "with", "at", "using", "by", "descends", "over", "ordered", "certified",
   "forall", "exists", "and", "or", "not", "in", "Set", "Class", "Prop", "self",
@@ -138,7 +138,7 @@ export function slugify(text: string): string {
   return unescapeEntities(text.replace(/<[^>]+>/g, "")).normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, "").trim().replace(/\s+/g, "-");
 }
 
-const declarationStart = /^\s*(module|import|namespace|theorem|lemma|def|predicate|class|datatype|structure|notation|register|eval|section|instance|variable|hypothesis|noncomputable|tactic|open|end|defgraph|defchoose|defunique|define|axiom)\b/m;
+const declarationStart = /^\s*(module|import|namespace|theorem|lemma|def|predicate|class|datatype|structure|notation|register|eval|section|instance|variable|hypothesis|noncomputable|tactic|open|end|defgraph|defchoose|defunique|defimage|define|axiom)\b/m;
 export function looksLikeGrace17(text: string): boolean {
   const first = text.split("\n").find(line => line.trim() && !line.trim().startsWith("--")) ?? "";
   return declarationStart.test(first) || /^proof$/m.test(text) || /^\s*\|\s.*=>/m.test(text);

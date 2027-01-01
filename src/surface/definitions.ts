@@ -606,6 +606,161 @@ proof
   }
 }
 
+/**
+ * `defimage F (parameters) := {y | x ∈ A, R(x, y)}`: the Replacement schema
+ * by a formula. The `proof` block shows that R is functional on A, at most
+ * one y for each x ∈ A, as the ZF schema asks:
+ *
+ *     ∀ x ∈ A, ∀ y, R(x, y) → ∀ y', R(x, y') → y = y'
+ *
+ * The kernel's Replacement event asks for exactly one value on its domain,
+ * so the image is taken over the inputs that have one, `F.domain`, a
+ * Separation of A: the functionality proof supplies uniqueness there and
+ * the Separation existence. `F.membership` states the membership law over
+ * A itself. No kernel rule is added: every law is a checked proof.
+ */
+export function elaborateImageDefinition(
+  kernel: Kernel, block: readonly SourceLine[], scope: SurfaceScope,
+): { readonly definitions: readonly string[]; readonly theorems: readonly string[] } {
+  const header = block[0]!;
+  const expected = "expected `defimage F (parameters) := {y | x ∈ A, R(x, y)}` followed by a functionality proof";
+  const proofMarker = block.findIndex(line => line.text === "proof");
+  const requirement = block.slice(0, proofMarker < 0 ? block.length : proofMarker).find(line => line.text.startsWith("requires "));
+  if (requirement) throw new SurfaceError(requirement.number, "a defimage takes no requires clauses: Replacement is " +
+    "admitted for every value of the parameters, so state a hypothesis inside the relation, as R(x, y) ∧ H");
+  if (proofMarker < 0) throw new SurfaceError(header.number, `${expected}; the proof block is missing`);
+  const heading = joinDeclarationLines(block.slice(0, proofMarker));
+  const match = /^defimage\s+(\S+)\s*(.*)$/u.exec(heading);
+  if (!match || !QUALIFIED_IDENTIFIER.test(match[1]!)) throw new SurfaceError(header.number, expected);
+  const rawName = match[1]!;
+  const parsedHeader = parseBinderGroups(match[2]!, header.number);
+  const value = /^(?::\s*Set\s*)?:=\s*\{(.*)\}\s*$/u.exec(parsedHeader.rest.trim());
+  if (!value) throw new SurfaceError(header.number, expected);
+  if (parsedHeader.binders.some(binder => binder.implicit || binder.type !== "Set")) {
+    throw new SurfaceError(header.number, "defimage parameters are sets, (x y : Set): Replacement is admitted for every " +
+      "value of the parameters, so a typing of one belongs inside the relation");
+  }
+  const bar = findTopLevel(value[1]!, "|");
+  const output = bar < 0 ? "" : value[1]!.slice(0, bar).trim();
+  const afterBar = bar < 0 ? "" : value[1]!.slice(bar + 1);
+  const comma = findTopLevel(afterBar, ",");
+  const binderSource = comma < 0 ? "" : afterBar.slice(0, comma);
+  const relationSource = comma < 0 ? "" : afterBar.slice(comma + 1).trim();
+  const membership = [" in ", "∈"].map(operator => [operator, findTopLevel(binderSource, operator)] as const)
+    .find(([, index]) => index >= 0);
+  if (!output || !membership || !relationSource) throw new SurfaceError(header.number, expected);
+  const input = binderSource.slice(0, membership[1]).trim();
+  const binders = resolveBinderTypes(parsedHeader.binders, kernel, scope, header.number);
+  const parameters = binders.map(item => item.name);
+  for (const variable of [input, output]) {
+    if (!SIMPLE_IDENTIFIER.test(variable) || parameters.includes(variable)) {
+      throw new SurfaceError(header.number, `the image variable ${variable} must be an identifier distinct from the parameters`);
+    }
+  }
+  if (input === output) throw new SurfaceError(header.number, "the input and the value of a defimage need distinct names");
+  const name = qualifyDeclaration(surfaceSymbol(rawName), scope, { kernel, kind: "function", arity: binders.length });
+  const domainName = qualifyDeclaration(surfaceSymbol(`${rawName}.domain`), scope, { kernel, kind: "function", arity: binders.length });
+  const innerScope = scopedBinders(scope, binders);
+  let bound: Term, relation: Formula;
+  try {
+    bound = parseTerm(binderSource.slice(membership[1] + membership[0].length), kernel, new Set(parameters), header.number, innerScope);
+    const boundMember = pred("in", v(input), bound);
+    relation = parseFormula(relationSource, kernel, new Set([...parameters, input, output]), header.number,
+      { ...innerScope, localFormulas: () => [...(innerScope.localFormulas?.() ?? []), boundMember] });
+  } catch (error) {
+    if (error instanceof SurfaceError) throw error;
+    throw new SurfaceError(header.number, error instanceof Error ? error.message : String(error));
+  }
+  const inputMember = pred("in", v(input), bound);
+  const occupied = new Set([...parameters, input, output, ...freeFormulaVariables(relation), ...freeTermVariables(bound),
+    ...(heading.match(/[\p{L}_][\p{L}\p{M}\p{N}_']*/gu) ?? [])]);
+  let other = `${output}'`;
+  while (occupied.has(other)) other += "'";
+  const relationAt = (term: Term): Formula => substituteFormula(relation, output, term);
+  // ∀ x ∈ A, ∀ y, R(x, y) → ∀ y', R(x, y') → y = y'
+  const functionalGoal = forall(input, imp(inputMember, forall(output, imp(relation,
+    forall(other, imp(relationAt(v(other)), eq(v(output), v(other))))))));
+  const environment = surfaceEnvironments.get(kernel)!;
+  const prefix = scope.namespaces.join(".");
+  const local = (qualified: string): string => prefix && qualified.startsWith(`${prefix}.`) ? qualified.slice(prefix.length + 1) : qualified;
+  const steps = block.slice(proofMarker + 1).filter(line => line.text);
+  if (!steps.length) throw new SurfaceError(block[proofMarker]!.number, `defimage ${rawName} needs a functionality proof body`);
+  let functional: string;
+  try {
+    functional = elaborateTheorem(kernel, [
+      { ...header, text: `theorem ${local(name)}.functional`, parsedBinders: binders },
+      { ...header, text: `shows ${formatFormula(functionalGoal)}`, parsedFormula: functionalGoal },
+      { ...block[proofMarker]!, text: "proof" }, ...steps,
+    ], scope);
+  } catch (error) {
+    if (!(error instanceof SurfaceError)) throw error;
+    throw new SurfaceError(error.line,
+      `defimage ${rawName} needs a checked functionality proof: ${error.message.replace(/^line \d+:\s*/, "")}`,
+      error.partialTrace);
+  }
+  const previousTraces = environment.captureTacticTraces;
+  environment.captureTacticTraces = false;
+  try {
+    const args = parameters.map(item => v(item));
+    const closeOver = (proof: Proof): Proof => parameters.reduceRight<Proof>((inner, parameter) => forallIntro(parameter, inner), proof);
+    const closeFormula = (formula: Formula): Formula => parameters.reduceRight<Formula>((inner, parameter) => forall(parameter, inner), formula);
+    if (!formulaEquals(kernel.theorems.get(functional)!, closeFormula(functionalGoal))) {
+      throw new SurfaceError(header.number, `defimage ${rawName}: ${functional} does not state the functionality of the relation`);
+    }
+    // The inputs with a value: F.domain = {x ∈ A | ∃ y, R(x, y)}.
+    kernel.defineSubset(domainName, parameters, input, bound, exists(output, relation));
+    const setSignature: SurfaceSignature = { kind: "function", parameters: binders, resultType: "Set", resultTypeArguments: undefined };
+    environment.signatures.set(domainName, setSignature);
+    const domain = app(domainName, ...args);
+    const domainMember = pred("in", v(input), domain);
+    const domainLaw = at(definition(domainName, "membership"), ...args, v(input));
+    // x ∈ F.domain → x ∈ A ∧ ∃ y, R(x, y)
+    const domainData = (evidence: Proof): Proof => impElim(iffElimLeft(domainLaw), evidence);
+    // From x ∈ A, R(x, y), and R(x, y'): y = y'.
+    const unique = (inputEvidence: Proof, first: Term, firstEvidence: Proof, second: Term, secondEvidence: Proof): Proof =>
+      impElim(forallElim(impElim(forallElim(impElim(at(theorem(functional), ...args, v(input)), inputEvidence), first), firstEvidence), second), secondEvidence);
+    // The kernel's certificate: each x ∈ F.domain has exactly one value.
+    const otherValue = freshSurfaceVariable(`${output}_other`, occupied);
+    const otherRelation = relationAt(v(otherValue));
+    const totality = closeOver(forallIntro(input, impIntro(domainMember, existsElim(
+      andElimRight(domainData(assume(domainMember))), output,
+      existsIntro(output, and(relation, forall(otherValue, imp(otherRelation, eq(v(otherValue), v(output))))), v(output),
+        andIntro(assume(relation), forallIntro(otherValue, impIntro(otherRelation, symm(
+          unique(andElimLeft(domainData(assume(domainMember))), v(output), assume(relation), v(otherValue), assume(otherRelation)))))))))));
+    kernel.defineReplacement({ name, parameters, domain, input, output, relation, functionality: totality });
+    environment.signatures.set(name, setSignature);
+    // F.membership: y ∈ F(ā) ↔ ∃ x, x ∈ A ∧ R(x, y).
+    const imageMember = pred("in", v(output), app(name, ...args));
+    const overA = exists(input, and(inputMember, relation));
+    const imageLaw = at(definition(name, "membership"), ...args, v(output));
+    const onDomain = and(domainMember, relation), onA = and(inputMember, relation);
+    const forward = impIntro(imageMember, existsElim(impElim(iffElimLeft(imageLaw), assume(imageMember)), input,
+      existsIntro(input, onA, v(input), andIntro(
+        andElimLeft(domainData(andElimLeft(assume(onDomain)))), andElimRight(assume(onDomain))))));
+    const backward = impIntro(overA, existsElim(assume(overA), input,
+      impElim(iffElimRight(imageLaw), existsIntro(input, onDomain, v(input), andIntro(
+        impElim(iffElimRight(domainLaw), andIntro(andElimLeft(assume(onA)),
+          existsIntro(output, relation, v(output), andElimRight(assume(onA))))),
+        andElimRight(assume(onA)))))));
+    const membershipName = qualifyDeclaration(`${local(name)}.membership`, scope);
+    kernel.addTheorem(membershipName, closeFormula(forall(output, iff(imageMember, overA))),
+      closeOver(forallIntro(output, iffIntro(forward, backward))));
+    environment.signatures.set(membershipName, {
+      kind: "theorem", parameters: [...binders, { name: output, type: "Set", implicit: false }], requirementCount: 0,
+    });
+    // `unfold F`, `rw F`, and `simp [F]` open F by the law over A.
+    environment.registrations.push({
+      form: "equation", predicate: name, arity: 0, rules: [theorem(membershipName)], ...(scope.moduleName ? { module: scope.moduleName } : {}),
+    });
+    return { definitions: [domainName, name], theorems: [functional, membershipName] };
+  } catch (error) {
+    if (error instanceof SurfaceError) throw error;
+    throw new SurfaceError(header.number, error instanceof Error ? error.message : String(error));
+  } finally {
+    environment.captureTacticTraces = previousTraces;
+  }
+}
+
 /** Expand a typed bounded graph into Replacement and ordinary checked laws.
  * The type of each value is a proof obligation, discharged by `typecheck`;
  * neither graph functionality nor application is added as a kernel rule.

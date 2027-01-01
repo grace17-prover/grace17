@@ -107,7 +107,7 @@ export function dependencyStampsCurrent(stamps: readonly DependencyStamp[]): boo
  * declaration outside its import closure is told which module declares it.
  * Built on first use per root list and kept for the process. */
 const declarationIndexes = new Map<string, Map<string, { readonly module: string; readonly name: string }[]>>();
-const DECLARATION_HEAD = /^(?:theorem|lemma|instance|def|predicate|class|defgraph|defunique|defchoose|structure|datatype|axiom)\s+([^\s(:]+)/u;
+const DECLARATION_HEAD = /^(?:theorem|lemma|instance|def|predicate|class|defgraph|defunique|defchoose|defimage|structure|datatype|axiom)\s+([^\s(:]+)/u;
 export function libraryDeclarationLocator(
   roots: readonly string[],
 ): (short: string) => readonly { readonly module: string; readonly name: string }[] {

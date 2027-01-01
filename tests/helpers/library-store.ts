@@ -15,7 +15,7 @@ import { installLibraryStore } from "../../src/module-store.ts";
 // absent, and source-level proof states. They load the library from source.
 const fromSource = new Set([
   "compiled-module.test.ts", "core-library.test.ts", "cumulus.test.ts", "evidence-checking.test.ts", "lambda-compute.test.ts",
-  "module-loader.test.ts", "ordinal-hierarchy.test.ts", "python-g17c.test.ts", "rust-checker.test.ts", "type-system.test.ts", "unique-definitions.test.ts",
+  "module-loader.test.ts", "ordinal-hierarchy.test.ts", "python-g17c.test.ts", "replacement-by-formula.test.ts", "rust-checker.test.ts", "type-system.test.ts", "unique-definitions.test.ts",
   "workbench.test.ts", "zf-library.test.ts",
 ]);
 const testFile = process.argv.find(argument => argument.endsWith(".test.ts"));

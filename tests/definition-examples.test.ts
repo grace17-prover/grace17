@@ -12,7 +12,7 @@ import { tacticGuideSections } from "../workbench/tactics-guide.js";
 test("definition Help examples are the checked examples, including generated interfaces", () => {
   const source = readFileSync("examples/Definitions.g17", "utf8");
   const entries = tacticGuideSections.flatMap(section => section.entries).filter(entry =>
-    entry.forms?.some(form => ["def", "defgraph", "defchoose", "defunique", "predicate", "def.recursive", "datatype",
+    entry.forms?.some(form => ["def", "defgraph", "defchoose", "defunique", "defimage", "predicate", "def.recursive", "datatype",
       "def.separation", "def.replacement", "transfinite", "foundation", "well-founded"].includes(form)));
   for (const entry of entries) assert.ok(source.includes(entry.example), entry.syntax);
   const kernel = createZfgKernel();
