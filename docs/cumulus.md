@@ -620,8 +620,15 @@ machines with a one-way tape: a machine is any list of naturals, a
 configuration a triple, and a run a recursion on time, and halting
 persists. `Computation.MachineCodes` numbers lists of naturals
 injectively, and `Computation.Halting` proves that no machine decides the
-set of numbers of machines that halt on their own number. Everything in
-the area is proved in ZF.
+set of numbers of machines that halt on their own number.
+`Computation.Domains` and `Computation.Kleene` prove Kleene's fixed point
+theorem: in a pointed directed-complete partial order a Scott continuous
+map has a least fixed point, the supremum of its iterates from the least
+element. `Computation.PartialFunctions` shows that the partial functions
+from A to B, ordered by inclusion, form such an order, and
+`Computation.FactorialSemantics` computes the least fixed point of the
+factorial program's functional as the graph of `factorial`, by Kleene and
+again by Knaster–Tarski. Everything in the area is proved in ZF.
 
 ## How the library grows
 
