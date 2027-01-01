@@ -42,7 +42,7 @@ ends with the natural-deduction rule schema its proof term reduces to, with
 | [Logic and witnesses](#logic-and-witnesses) | [`constructor  /  split`](#constructor-split), [`split  /  split_ifs`](#split-splitifs), [`refine ⟨a, ha, b, hb, _⟩`](#refine-a-ha-b-hb), [`left  /  right`](#left-right), [`witness t  /  use t`](#witness-t-use-t), [`rcases h with ⟨h₁, h₂, h₃⟩`](#rcases-h-with-h1-h2-h3), [`obtain ⟨x, hx, rfl⟩ := fact`](#obtain-x-hx-rfl-fact), [`cases h with hp \| hq`](#cases-h-with-hp-hq), [`rcases h with hp \| hq \| hr`](#rcases-h-with-hp-hq-hr), [`obtain ⟨x, hx, y, hy⟩ := fact`](#obtain-x-hx-y-hy-fact), [`exfalso`](#exfalso), [`by_contra h`](#bycontra-h), [`by_cases h : P`](#bycases-h-p), [`contradiction`](#contradiction), [`tauto`](#tauto) |
 | [Changing the view](#changing-the-view) | [`symm  /  symm at h`](#symm-symm-at-h), [`rw h  /  rewrite h  /  rw ← h`](#rw-h-rewrite-h-rw-h), [`rw [h₁, h₂] / rwa h`](#rw-h1-h2-rwa-h), [`rw under h at fact`](#rw-under-h-at-fact), [`simp [rules]`](#simp-rules), [`simpa [rules] using fact`](#simpa-rules-using-fact), [`unfold name`](#unfold-name), [`change P`](#change-p), [`ext x`](#ext-x), [`clear h`](#clear-h), [`rename h => betterName`](#rename-h-bettername), [`revert h`](#revert-h), [`set x := t with h`](#set-x-t-with-h) |
 | [Search and automation](#search-and-automation) | [`exact?`](#exact), [`apply?`](#apply), [`rw?`](#rw), [`settle with rules`](#settle-with-rules), [`typecheck`](#typecheck), [`synthesize`](#synthesize), [`cc  /  congruence  /  cc [facts]`](#cc-congruence-cc-facts), [`decide`](#decide), [`compute`](#compute) |
-| [Arithmetic](#arithmetic) | [`ring`](#ring), [`ring [h₁, h₂]`](#ring-h1-h2), [`ring (monomials := N)`](#ring-monomials-n), [`ring_nf`](#ringnf), [`linear_combination 2 * h1 - h2`](#linearcombination-2-h1---h2), [`arith`](#arith), [`linarith`](#linarith), [`positivity`](#positivity), [`omega`](#omega) |
+| [Arithmetic](#arithmetic) | [`ring`](#ring), [`ring [h₁, h₂]`](#ring-h1-h2), [`ring (monomials := N)`](#ring-monomials-n), [`ring_nf`](#ringnf), [`linear_combination 2 * h1 - h2`](#linearcombination-2-h1---h2), [`wu`](#wu), [`wu (nondegenerate := [h₁, h₂])`](#wu-nondegenerate-h1-h2), [`wu (order := [x₁, x₂])`](#wu-order-x1-x2), [`arith`](#arith), [`linarith`](#linarith), [`positivity`](#positivity), [`omega`](#omega) |
 | [Shaping a development](#shaping-a-development) | [`sorry`](#sorry), [`. tactic`](#tactic), [`t <;> u`](#t-u), [`all_goals t`](#allgoals-t), [`try t`](#try-t), [`tactic1; . tactic2`](#tactic1-tactic2), [`tactic solve(rule) := simp [$rule]`](#tactic-solverule-simp-rule) |
 | [Induction](#induction) | [`induction n [generalizing s ...] [with]`](#induction-n-generalizing-s-with), [`induction finite with G a`](#induction-finite-with-g-a), [`induction x using membership`](#induction-x-using-membership), [`induction x over A ordered by r certified by founded`](#induction-x-over-a-ordered-by-r-certified-by-founded) |
 
@@ -1362,6 +1362,65 @@ Rule schema:
 h₁ : p₁ = q₁ ∈ Γ    h₂ : p₂ = q₂ ∈ Γ
 ────────────────────────────────────  lincomb
 Γ ⊢ 2p₁ + q₂ = 2q₁ + p₂
+```
+
+### `wu`
+
+**Prove a polynomial equation from the polynomial equations in context, by Wu's method.** wu is the Wu–Ritt characteristic-set method, which Wen-Tsün Wu introduced in 1978 for proving theorems of elementary geometry, building on J. F. Ritt's characteristic sets. It reads the goal l = r and every local equation the ring normalizer reads as polynomials over their atoms, orders the atoms (free ones low, constructed ones high), triangulates the hypotheses by pseudo-division, and pseudo-divides the goal by the triangular set. A zero remainder gives c · (l − r) = q₁ · (l₁ − r₁) + ⋯ + qₙ · (lₙ − rₙ), where c is a product of powers of the initials, the leading coefficients of the triangular set. The search is untrusted: the identity is checked by ring as linear_combination checks its combination, and each factor f of c is cancelled by the field law f · f⁻¹ = 1, whose premise f ≠ 0 is a non-degeneracy condition. A condition is met by a local disequality ¬(a = b) whose difference divides the initial, by the numeral prover (a local fact or linarith), or else it becomes a new goal A ≠ B, printed with the coordinates. A goal side that applies a definition the hypotheses never mention, directionCross(a, g, a, m) after unfold Collinear, is opened by its definition, so the hypotheses can be left as the library states them, distanceSquared(o, a) = (x(a) - x(o)) * (x(a) - x(o)) + ⋯ among them. When the goal does not follow, wu says what it reduces to in the order it used. wu works in a commutative ring whose field laws are in scope, ℝ in particular, with integer coefficients.
+
+On paper, with the variables ordered u₁ < ⋯ < x₁ < ⋯ < xᵣ, triangulation leaves polynomials T₁, …, Tᵣ in which Tⱼ brings in xⱼ, with initial Iⱼ; the successive pseudo-remainder of g by Tᵣ, …, T₁ is 0 exactly when I₁^{k₁} ⋯ Iᵣ^{kᵣ} · g is a combination of the Tⱼ, and so of the hypotheses. For a construction linear in the dependent coordinates, wu also tries the triangular set reduced by fraction-free elimination, whose initials are the determinants Cramer's rule divides by, ¬Collinear(a, b, c) for the circumcentre and the orthocentre, rather than the pivots a first triangulation happened to divide by.
+
+A hypothesis with an atom that no other hypothesis and not the goal mentions only constructs that atom, as 3G = A + B + C does for a goal without G, and is left out. The certificate grows with the multiplier, and ring checks it term by term: the Euler line proved in one wu step multiplies by the square of the triangle's cross product, and takes about ten times as long as the same proof in three steps, x(h), then y(h), then the collinearity, each of which multiplies by the cross product at most once.
+
+```g17
+-- first : u * p = v, second : u * q = v, nonzero : u ≠ 0
+-- goal: p = q
+wu
+-- u * (p - q) = first - second, and nonzero cancels u
+```
+
+Rule schema:
+
+```text
+hᵢ : lᵢ = rᵢ ∈ Γ    ring certificate c · (l − r) = Σ qᵢ · (lᵢ − rᵢ)    Γ ⊢ f ≠ 0 for each factor f of c
+───────────────────────────────────────────────────────────────────────────────────────────────────────  wu
+Γ ⊢ l = r
+each f is cancelled by the field law f · f⁻¹ = 1
+```
+
+### `wu (nondegenerate := [h₁, h₂])`
+
+**Name the facts that discharge Wu's non-degeneracy conditions, and insist that they do.** Each named fact says ¬(a = b), or ¬P(…) for a predicate P defined by an equation, as ¬Collinear(a, b, c) is defined by directionCross(a, b, a, c) = 0; it is opened through its definitions until it is a polynomial disequality. A condition whose polynomial such a fact's difference divides, up to a numeral, is discharged by it. With the option given, a condition the facts do not discharge is an error, wu needs a non-degeneracy condition, naming it, rather than a new goal; (nondegenerate := []) makes every condition an error.
+
+```g17 fragment
+-- triangle : ¬Collinear(a, b, c); the circumcentre and two altitudes in context
+have eulerX : x(h) = x(a) + x(b) + x(c) - (x(o) + x(o)) by wu (nondegenerate := [triangle])
+```
+
+Rule schema:
+
+```text
+hᵢ : lᵢ = rᵢ ∈ Γ    ring certificate c · (l − r) = Σ qᵢ · (lᵢ − rᵢ)    hⱼ : ¬(aⱼ = bⱼ) ∈ Γ with aⱼ − bⱼ dividing each factor of c
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────  wu
+Γ ⊢ l = r
+a factor no named fact divides is an error, not a goal
+```
+
+### `wu (order := [x₁, x₂])`
+
+**Fix the dependent variables of Wu's method and their order.** The listed atoms are placed last, in the order written, so the last is eliminated first: list the coordinates of the constructed points in the order the construction introduces them. By default wu tries a few orders: atoms defined by a hypothesis t = p highest, then the atoms that occur in fewer hypotheses higher, as a constructed point's coordinates do, and it keeps the order that leaves the fewest conditions; when every order leaves one, it tries again without each hypothesis in turn. (monomials := N) sets the budget of the search and of the ring certificate, 4096 monomials by default.
+
+```g17 fragment
+wu (order := [x(o), y(o), x(h), y(h)])
+```
+
+Rule schema:
+
+```text
+hᵢ : lᵢ = rᵢ ∈ Γ    ring certificate c · (l − r) = Σ qᵢ · (lᵢ − rᵢ), triangulated with x₁ < x₂ last    Γ ⊢ f ≠ 0 for each factor f of c
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────  wu
+Γ ⊢ l = r
+only the search changes
 ```
 
 ### `arith`
