@@ -1498,6 +1498,23 @@ private to its module`) until a new session.
   2.2.13; Thm. 2.2.16; the diagram lifting lemma 2.2.17).
 - H. Jerome Keisler, *Elementary Calculus: An Infinitesimal Approach*.
 
+## Ax–Grothendieck status
+
+Interim note (2027-01-01). `complexes.ax_grothendieck` rests on two
+admissions: `ACF0.transfer` (RootDiagrams) and
+`AxGrothendieckProperty.definable`. I am taking the Muchnik route to
+`ACF0.transfer`, not Steinitz's: the Muchnik sequences, the
+pseudo-remainder, and the reading of terms as polynomials are proved, and
+the root adjunction of SplittingRoots is at hand, while Steinitz needs
+transcendence bases, the extension of isomorphisms to algebraic
+closures, and two continuum computations (ℂ and the ultraproduct), none
+of which exist. It is more than a day's work even so: the root counting
+(multiplicities read from derivatives, summing to the degree over an
+algebraically closed field of characteristic 0), the lifting of root
+diagrams, the reading of quantifier-free formulas through the Muchnik
+closure, the uniformity of quantifier-free sentences in characteristic
+0, and the definability encoding are each several hundred lines.
+
 ## Status
 
 <!-- blueprint-status -->
