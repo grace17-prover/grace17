@@ -1,0 +1,125 @@
+-- Kleene's fixed point theorem: in a pointed dcpo a Scott continuous map
+-- has a least fixed point, the supremum of its iterates from the least
+-- element, and it is below every prefixed point.
+-- Part of the Computation blueprint.
+-- Planned home: Computation/Kleene.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Computation.Kleene
+import Computation.Domains
+
+-- Every iterate is below any prefixed point.
+theorem kleeneChain.below_prefixed (P f x : Set) (n : Nat)
+  requires dcpo : PointedDCPO(P)
+  requires continuous : ScottContinuous(f, P)
+  requires hx : x ∈ points(P)
+  requires prefixed : relates(le(P), f(x), x)
+  shows relates(le(P), functionIterate(f, dbot(P), n), x)
+proof
+  have transitive := IsPartialOrder.transitive with (PointedDCPO.partial with dcpo)
+  have function := ScottContinuous.function with continuous
+  have image := FunctionBetween.apply_closed with function, hx
+  induction n
+  | zero =>
+    rw functionIterate.zero
+    exact dbot.least with dcpo, hx
+  | succ(k) using ih =>
+    have member := kleeneChain.iterate_member at P, f, k with dcpo, continuous
+    have imageK := FunctionBetween.apply_closed with function, member
+    have mono := ScottContinuous.monotone with continuous, member, hx, ih
+    rw functionIterate.succ
+    exact transitive with f(functionIterate(f, dbot(P), k)), imageK, f(x), image, x, hx, mono, prefixed
+
+theorem kleene.fixed (P f : Set)
+  requires dcpo : PointedDCPO(P)
+  requires continuous : ScottContinuous(f, P)
+  shows kleeneFix(P, f) ∈ points(P) ∧ f(kleeneFix(P, f)) = kleeneFix(P, f)
+proof
+  have order := PointedDCPO.partial with dcpo
+  have directed := kleeneChain.directed with dcpo, continuous
+  have lub := dsup.lub with dcpo, directed
+  unfold IsLUB at lub
+  have member := Supremum.member with lub
+  have fixMember : kleeneFix(P, f) ∈ points(P)
+    unfold kleeneFix
+    exact member
+  obtain ⟨function, monotone, preserves⟩ := continuous
+  have image := preserves with directed
+  unfold IsLUB at image
+  -- The image of the chain is the chain from its second term on, so it has
+  -- the same least upper bound.
+  have chainPoints := Supremum.subset with lub
+  have imageUpper : UpperBound(points(P), le(P), functionImage(f, kleeneChain(P, f), points(P)), kleeneFix(P, f))
+    have imageSubset := functionImage.subset at f, kleeneChain(P, f), points(P)
+    refine ⟨fixMember, imageSubset, ?_⟩
+    intros y hy
+    obtain ⟨yIn, x, hx, same⟩ := functionImage.membership.forward with hy
+    obtain ⟨n, nNat, xSame⟩ := kleeneChain.membership.forward with hx
+    have next : y ∈ kleeneChain(P, f)
+      rw [same, ← xSame, ← functionIterate.succ]
+      exact ⟨succ(n), _, rfl⟩
+    unfold kleeneFix
+    exact Supremum.above with lub, next
+  have imageLeast : ∀ b ∈ points(P), UpperBound(points(P), le(P), functionImage(f, kleeneChain(P, f), points(P)), b) →
+      relates(le(P), kleeneFix(P, f), b)
+    intros b hb bound
+    have chainBound : UpperBound(points(P), le(P), kleeneChain(P, f), b)
+      refine ⟨hb, chainPoints, ?_⟩
+      intros y hy
+      obtain ⟨n, nNat, ySame⟩ := kleeneChain.membership.forward with hy
+      rw ← ySame
+      have shape := natural.zero_or_successor at n with *
+      cases shape with zero | successor
+      . rw [zero, functionIterate.zero]
+        exact dbot.least with dcpo, hb
+      . obtain ⟨k, kNat, kSame⟩ := successor
+        have kMember := kleeneChain.iterate_member at P, f, k with dcpo, ⟨function, monotone, preserves⟩
+        have inChain : functionIterate(f, dbot(P), k) ∈ kleeneChain(P, f) by exact ⟨k, kNat, rfl⟩
+        have valueIn := FunctionBetween.apply_closed with function, kMember
+        have inImage : f(functionIterate(f, dbot(P), k)) ∈ functionImage(f, kleeneChain(P, f), points(P))
+          exact functionImage.membership.backward with ⟨valueIn, functionIterate(f, dbot(P), k), inChain, rfl⟩
+        rw [kSame, functionIterate.succ]
+        exact UpperBound.above with bound, inImage
+    unfold kleeneFix
+    exact Supremum.least with lub, hb, chainBound
+  have sameLub : Supremum(points(P), le(P), functionImage(f, kleeneChain(P, f), points(P)), kleeneFix(P, f)) by exact ⟨imageUpper, imageLeast⟩
+  unfold kleeneFix at sameLub
+  have equal := Supremum.unique with order, image, sameLub
+  unfold kleeneFix
+  exact ⟨member, equal⟩
+
+theorem kleene.least (P f x : Set)
+  requires dcpo : PointedDCPO(P)
+  requires continuous : ScottContinuous(f, P)
+  requires hx : x ∈ points(P)
+  requires prefixed : relates(le(P), f(x), x)
+  shows relates(le(P), kleeneFix(P, f), x)
+proof
+  have directed := kleeneChain.directed with dcpo, continuous
+  have lub := dsup.lub with dcpo, directed
+  unfold IsLUB at lub
+  have chainPoints := Supremum.subset with lub
+  have bound : UpperBound(points(P), le(P), kleeneChain(P, f), x)
+    refine ⟨hx, chainPoints, ?_⟩
+    intros y hy
+    obtain ⟨n, nNat, ySame⟩ := kleeneChain.membership.forward with hy
+    rw ← ySame
+    exact kleeneChain.below_prefixed at P, f, x, n with dcpo, continuous, hx, prefixed
+  unfold kleeneFix
+  exact Supremum.least with lub, hx, bound
+
+-- In particular the supremum of the iterates is below every fixed point.
+theorem kleene.least_fixed (P f x : Set)
+  requires dcpo : PointedDCPO(P)
+  requires continuous : ScottContinuous(f, P)
+  requires hx : x ∈ points(P)
+  requires fixed : f(x) = x
+  shows relates(le(P), kleeneFix(P, f), x)
+proof
+  have reflexive := IsPartialOrder.reflexive with (PointedDCPO.partial with dcpo)
+  have prefixed : relates(le(P), f(x), x)
+    rw fixed
+    exact reflexive with x, hx
+  exact kleene.least with dcpo, continuous, hx, prefixed

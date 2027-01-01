@@ -1,0 +1,196 @@
+-- Directed sets, pointed directed-complete partial orders, their least
+-- element and directed suprema, Scott continuity, and the Kleene chain of
+-- iterates from the least element.
+-- Part of the Computation blueprint.
+-- Planned home: Computation/Domains.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Computation.Domains
+import Grace.Cumulus.Lattice.Order
+import Grace.Cumulus.Nat.Iteration
+
+-- A directed set: nonempty, and any two members lie below a common member.
+predicate Directed (P D : Set) :=
+  D ⊆ points(P) ∧ Nonempty(D) ∧
+    ∀ x ∈ D, ∀ y ∈ D, ∃ z ∈ D, relates(le(P), x, z) ∧ relates(le(P), y, z)
+
+-- A pointed dcpo: a partial order with a least element in which every
+-- directed set has a least upper bound.
+predicate PointedDCPO (P : Set) :=
+  PartialOrder(P) ∧ (∃ b ∈ points(P), ∀ x ∈ points(P), relates(le(P), b, x)) ∧
+    ∀ D, Directed(P, D) → ∃ s, IsLUB(P, D, s)
+
+defunique dbot (P : Set) (b ∈ points(P)) := ∀ x ∈ points(P), relates(le(P), b, x)
+requires dcpo : PointedDCPO(P)
+proof
+  obtain ⟨order, bottom, complete⟩ := dcpo
+  exact bottom
+uniqueness
+  obtain ⟨order, bottom, complete⟩ := dcpo
+  have antisymmetric := IsPartialOrder.antisymmetric with (PartialOrder.unbundled with order)
+  intros x hx px y hy py
+  exact antisymmetric with x, hx, y, hy, (px with y, hy), (py with x, hx)
+
+defunique dsup (P D : Set) (s ∈ points(P)) := IsLUB(P, D, s)
+requires dcpo : PointedDCPO(P)
+requires directed : Directed(P, D)
+proof
+  obtain ⟨order, bottom, complete⟩ := dcpo
+  obtain ⟨s, lub⟩ := complete with directed
+  have member := IsLUB.member at P, D, s with order, lub
+  exact ⟨s, member, lub⟩
+uniqueness
+  obtain ⟨order, bottom, complete⟩ := dcpo
+  intros x hx px y hy py
+  exact IsLUB.unique at P, D, x, y with order, px, py
+
+-- Scott continuity: monotone, and the image of a directed set has the
+-- image of its supremum as its least upper bound.
+predicate ScottContinuous (f P : Set) :=
+  FunctionBetween(f, points(P), points(P)) ∧
+    (∀ x ∈ points(P), ∀ y ∈ points(P), relates(le(P), x, y) → relates(le(P), f(x), f(y))) ∧
+    ∀ D, Directed(P, D) → IsLUB(P, functionImage(f, D, points(P)), f(dsup(P, D)))
+
+-- The iterates of f from the least element, and their supremum.
+def kleeneChain (P f : Set) : Set := { functionIterate(f, dbot(P), n) | n ∈ ℕ }
+def kleeneFix (P f : Set) : Set := dsup(P, kleeneChain(P, f))
+
+theorem PointedDCPO.partial (P : Set)
+  requires dcpo : PointedDCPO(P)
+  shows IsPartialOrder(points(P), le(P))
+proof
+  obtain ⟨order, bottom, complete⟩ := dcpo
+  exact PartialOrder.unbundled with order
+
+theorem dbot.member (P : Set)
+  requires dcpo : PointedDCPO(P)
+  shows dbot(P) ∈ points(P)
+proof
+  obtain ⟨member, least⟩ := dbot.selected at P with dcpo
+  exact member
+
+theorem dbot.least (P x : Set)
+  requires dcpo : PointedDCPO(P)
+  requires hx : x ∈ points(P)
+  shows relates(le(P), dbot(P), x)
+proof
+  obtain ⟨member, least⟩ := dbot.selected at P with dcpo
+  exact least with x, hx
+
+theorem dsup.lub (P D : Set)
+  requires dcpo : PointedDCPO(P)
+  requires directed : Directed(P, D)
+  shows IsLUB(P, D, dsup(P, D))
+proof
+  obtain ⟨member, lub⟩ := dsup.selected at P, D with dcpo, directed
+  exact lub
+
+theorem ScottContinuous.function (f P : Set)
+  requires continuous : ScottContinuous(f, P)
+  shows f : points(P) → points(P)
+proof
+  obtain ⟨function, monotone, preserves⟩ := continuous
+  exact function
+
+theorem ScottContinuous.monotone (f P x y : Set)
+  requires continuous : ScottContinuous(f, P)
+  requires hx : x ∈ points(P)
+  requires hy : y ∈ points(P)
+  requires le : relates(le(P), x, y)
+  shows relates(le(P), f(x), f(y))
+proof
+  obtain ⟨function, monotone, preserves⟩ := continuous
+  exact monotone with x, hx, y, hy, le
+
+theorem kleeneChain.iterate_member (P f : Set) (n : Nat)
+  requires dcpo : PointedDCPO(P)
+  requires continuous : ScottContinuous(f, P)
+  shows functionIterate(f, dbot(P), n) ∈ points(P)
+proof
+  have function := ScottContinuous.function with continuous
+  have bottom := dbot.member with dcpo
+  exact functionIterate.closed at f, points(P), dbot(P), n with function, bottom
+
+theorem kleeneChain.increasing (P f : Set) (n : Nat)
+  requires dcpo : PointedDCPO(P)
+  requires continuous : ScottContinuous(f, P)
+  shows relates(le(P), functionIterate(f, dbot(P), n), functionIterate(f, dbot(P), succ(n)))
+proof
+  induction n
+  | zero =>
+    have next := kleeneChain.iterate_member at P, f, 1 with dcpo, continuous
+    rw [functionIterate.succ, functionIterate.zero]
+    rw [functionIterate.succ, functionIterate.zero] at next
+    exact dbot.least with dcpo, next
+  | succ(k) using ih =>
+    have here := kleeneChain.iterate_member at P, f, k with dcpo, continuous
+    have there := kleeneChain.iterate_member at P, f, succ(k) with dcpo, continuous
+    have mono := ScottContinuous.monotone at f, P, functionIterate(f, dbot(P), k), functionIterate(f, dbot(P), succ(k)) with continuous, here, there, ih
+    rw [← (functionIterate.succ at f, dbot(P), k), ← (functionIterate.succ at f, dbot(P), succ(k))] at mono
+    exact mono
+
+theorem kleeneChain.le (P f : Set) (m n : Nat)
+  requires dcpo : PointedDCPO(P)
+  requires continuous : ScottContinuous(f, P)
+  requires le : m ≤ n
+  shows relates(le(P), functionIterate(f, dbot(P), m), functionIterate(f, dbot(P), n))
+proof
+  have order := PointedDCPO.partial with dcpo
+  have reflexive := IsPartialOrder.reflexive with order
+  have transitive := IsPartialOrder.transitive with order
+  have mMember := kleeneChain.iterate_member at P, f, m with dcpo, continuous
+  induction n
+  | zero =>
+    intro below
+    have same : m = 0 by arith
+    rw ← same
+    exact reflexive with functionIterate(f, dbot(P), m), mMember
+  | succ(k) using ih =>
+    intro below
+    have split : m ≤ k ∨ ¬(m ≤ k) by tauto
+    cases split with earlier | equal
+    . have first := ih with earlier
+      have second := kleeneChain.increasing at P, f, k with dcpo, continuous
+      have kMember := kleeneChain.iterate_member at P, f, k with dcpo, continuous
+      have nextMember := kleeneChain.iterate_member at P, f, succ(k) with dcpo, continuous
+      exact transitive with functionIterate(f, dbot(P), m), mMember, functionIterate(f, dbot(P), k), kMember, functionIterate(f, dbot(P), succ(k)), nextMember, first, second
+    . have same : m = succ(k) by arith
+      rw ← same
+      exact reflexive with functionIterate(f, dbot(P), m), mMember
+
+theorem kleeneChain.directed (P f : Set)
+  requires dcpo : PointedDCPO(P)
+  requires continuous : ScottContinuous(f, P)
+  shows Directed(P, kleeneChain(P, f))
+proof
+  refine ⟨?_, ?_, ?_⟩
+  . intros x hx
+    simp [kleeneChain] at hx
+    obtain ⟨n, nNat, same⟩ := hx
+    rw ← same
+    exact kleeneChain.iterate_member at P, f, n with dcpo, continuous
+  . have first : functionIterate(f, dbot(P), 0) ∈ kleeneChain(P, f)
+      simp [kleeneChain]
+      exact ⟨0, _, rfl⟩
+    exact ⟨functionIterate(f, dbot(P), 0), first⟩
+  . intros x hx y hy
+    simp [kleeneChain] at hx
+    simp [kleeneChain] at hy
+    obtain ⟨m, mNat, xSame⟩ := hx
+    obtain ⟨n, nNat, ySame⟩ := hy
+    rw [← xSame, ← ySame]
+    have order := Less.or_LessEqual at m, n with *
+    cases order with before | after
+    . have inChain : functionIterate(f, dbot(P), n) ∈ kleeneChain(P, f) by exact ⟨n, nNat, rfl⟩
+      have mn : m ≤ n by arith
+      have up := kleeneChain.le at P, f, m, n with dcpo, continuous, mn
+      have nn : n ≤ n by arith
+      have self := kleeneChain.le at P, f, n, n with dcpo, continuous, nn
+      exact ⟨functionIterate(f, dbot(P), n), inChain, up, self⟩
+    . have inChain : functionIterate(f, dbot(P), m) ∈ kleeneChain(P, f) by exact ⟨m, mNat, rfl⟩
+      have up := kleeneChain.le at P, f, n, m with dcpo, continuous, after
+      have mm : m ≤ m by arith
+      have self := kleeneChain.le at P, f, m, m with dcpo, continuous, mm
+      exact ⟨functionIterate(f, dbot(P), m), inChain, self, up⟩
