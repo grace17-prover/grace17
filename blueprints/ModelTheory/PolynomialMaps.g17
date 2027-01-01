@@ -74,6 +74,30 @@ def coefficientAt (K t G i M m : Set) : Set := if m ∈ M then t(G((i, m))) else
 def coefficientPoly (K t G i M : Set) (n : Nat) : Set :=
   (m ∈ monomials(n) ↦ coefficientAt(K, t, G, i, M, m))
 
+-- The system of polynomials whose coefficients are read from t.
+def systemOf (K t G M : Set) (n : Nat) : Set := (i ∈ n ↦ coefficientPoly(K, t, G, i, M, n))
+
+-- The sentence: coefficient variables below L, a first point in the
+-- variables L, …, L + n − 1 and a second in L + n, …, L + 2n − 1.
+def eqPolys (n N L : Nat) (e G : Set) : Set :=
+  (i ∈ ℕ ↦ Formula.eq(polyT(n, N, L, e, G, i), polyT(n, N, add(L, n), e, G, i)))
+def eqPoints (n L : Nat) : Set :=
+  (k ∈ ℕ ↦ Formula.eq(Term.var(add(L, k)), Term.var(add(add(L, n), k))))
+def hitPoints (n N L : Nat) (e G : Set) : Set :=
+  (i ∈ ℕ ↦ Formula.eq(polyT(n, N, L, e, G, i), Term.var(add(add(L, n), i))))
+def injF (n N L : Nat) (e G : Set) : Set :=
+  allFrom(add(n, n), L, imp(conjAll(eqPolys(n, N, L, e, G), n), conjAll(eqPoints(n, L), n)))
+def surjF (n N L : Nat) (e G : Set) : Set :=
+  allFrom(n, add(L, n), exFrom(n, L, conjAll(hitPoints(n, N, L, e, G), n)))
+def bodyF (n N L : Nat) (e G : Set) : Set := imp(injF(n, N, L, e, G), surjF(n, N, L, e, G))
+def axSentence (n N L : Nat) (e G : Set) : Set := allBelow(add(L, add(n, n)), bodyF(n, N, L, e, G))
+
+-- An assignment with two points written into the blocks.
+def mergeAt (s v w : Set) (L n u : Nat) : Set :=
+  if u < L then s(u) else if u < add(L, n) then v(u - L)
+    else if u < add(add(L, n), n) then w(u - add(L, n)) else s(u)
+def merged (s v w : Set) (L n : Nat) : Set := (u ∈ ℕ ↦ mergeAt(s, v, w, L, n, u))
+
 -- Two assignments agree off the block b, …, b + k − 1.
 predicate AgreeOff (s t : Set) (b k : Nat) :=
   ∀ i ∈ ℕ, (i < b ∨ b + k ≤ i) → t(i) = s(i)
@@ -729,3 +753,90 @@ proof
   rw [onDomain, enumerated]
 
 end Values
+
+section Merge
+variable (K s : Set)
+hypothesis field : Field(K)
+hypothesis assignment : s ∈ assignments(orderedRingStructure(K, ∅))
+
+theorem merged.facts (v w : Set) (L n : Nat)
+  requires pointV : v ∈ points(K, n)
+  requires pointW : w ∈ points(K, n)
+  shows merged(s, v, w, L, n) ∈ assignments(orderedRingStructure(K, ∅)) ∧
+    AgreeOff(s, merged(s, v, w, L, n), L, add(n, n)) ∧
+    (∀ k ∈ n, merged(s, v, w, L, n)(add(L, k)) = v(k)) ∧
+    (∀ k ∈ n, merged(s, v, w, L, n)(add(add(L, n), k)) = w(k))
+proof
+  obtain ⟨universe, _, _⟩ := orderedRingStructure.projections at K, ∅
+  have function := assignments.mem_iff.forward with assignment
+  rw universe at function
+  unfold points at pointV
+  unfold points at pointW
+  have vFunction := (functionSpace.mem_iff at v, n, Ring.carrier(K)).forward with pointV
+  have wFunction := (functionSpace.mem_iff at w, n, Ring.carrier(K)).forward with pointW
+  have at_u : ∀ u ∈ ℕ, merged(s, v, w, L, n)(u) = mergeAt(s, v, w, L, n, u)
+    intros u hu
+    unfold merged
+    simp [hu]
+  have values : ∀ u ∈ ℕ, mergeAt(s, v, w, L, n, u) ∈ Ring.carrier(K)
+    intros u hu
+    have uN := nat.omega.backward with hu
+    unfold mergeAt
+    by_cases low : u < L
+    . have image := FunctionBetween.apply_closed with function, hu
+      simp [low, image]
+    . by_cases first : u < add(L, n)
+      . have index : u - L < n by omega
+        have indexIn := (membership.of_Less at u - L, n with *) with index
+        have image := FunctionBetween.apply_closed with vFunction, indexIn
+        simp [low, first, image]
+      . by_cases second : u < add(add(L, n), n)
+        . have index : u - add(L, n) < n by omega
+          have indexIn := (membership.of_Less at u - add(L, n), n with *) with index
+          have image := FunctionBetween.apply_closed with wFunction, indexIn
+          simp [low, first, second, image]
+        . have image := FunctionBetween.apply_closed with function, hu
+          simp [low, first, second, image]
+  have typed : merged(s, v, w, L, n) : ℕ → Ring.carrier(K)
+    unfold merged
+    typecheck
+  have member : merged(s, v, w, L, n) ∈ assignments(orderedRingStructure(K, ∅))
+    apply assignments.mem_iff.backward
+    rw universe
+    exact typed
+  have agree : AgreeOff(s, merged(s, v, w, L, n), L, add(n, n))
+    unfold AgreeOff
+    intros u hu side
+    have uN := nat.omega.backward with hu
+    rw (at_u with u, hu)
+    unfold mergeAt
+    cases side with low | high
+    . simp [low]
+    . have notLow : ¬(u < L) by omega
+      have notFirst : ¬(u < add(L, n)) by omega
+      have notSecond : ¬(u < add(add(L, n), n)) by omega
+      simp [notLow, notFirst, notSecond]
+  refine ⟨member, agree, ?_, ?_⟩
+  . intros k hk
+    have kN := (natural.member at n) with k, hk
+    have kLess := (Less.of_membership at k, n) with hk
+    have index : add(L, k) ∈ ℕ by typecheck
+    rw (at_u with add(L, k), index)
+    unfold mergeAt
+    have notLow : ¬(add(L, k) < L) by omega
+    have first : add(L, k) < add(L, n) by omega
+    have back : add(L, k) - L = k by omega
+    simp [notLow, first, back]
+  . intros k hk
+    have kN := (natural.member at n) with k, hk
+    have kLess := (Less.of_membership at k, n) with hk
+    have index : add(add(L, n), k) ∈ ℕ by typecheck
+    rw (at_u with add(add(L, n), k), index)
+    unfold mergeAt
+    have notLow : ¬(add(add(L, n), k) < L) by omega
+    have notFirst : ¬(add(add(L, n), k) < add(L, n)) by omega
+    have second : add(add(L, n), k) < add(add(L, n), n) by omega
+    have back : add(add(L, n), k) - add(L, n) = k by omega
+    simp [notLow, notFirst, second, back]
+
+end Merge
