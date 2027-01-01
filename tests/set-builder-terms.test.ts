@@ -103,7 +103,11 @@ const short = (name: string): string => name.slice(name.lastIndexOf(".") + 1);
 test("set-builders written in statements check and print back as set-builders", () => {
   const kernel = setBuilderModule();
   for (const name of ["a", "b", "c", "d", "e"]) assert.ok(kernel.theorems.has(`SetBuilders.${name}`), name);
-  const lifted = [...kernel.functions.keys()].filter(isLiftedSeparation);
+  // Count only the sets this module lifts, not those its imports lift.
+  const imported = createZfgKernel();
+  loadModuleSourceGraph(imported, [{ file: "Imports.g17", source: "module Imports\nimport Grace.Cumulus.Set\nimport Grace.Cumulus.Nat\n" }], [library]);
+  const before = new Set([...imported.functions.keys()].filter(isLiftedSeparation));
+  const lifted = [...kernel.functions.keys()].filter(isLiftedSeparation).filter(name => !before.has(name));
   // a and b share {x ∈ A | Nonempty(x)}, and e's two sides are α-variants: four sets.
   assert.equal(lifted.length, 4, lifted.join());
   for (const name of lifted) assert.equal(kernel.definitions.get(name)?.kind, "separation");
