@@ -1,0 +1,286 @@
+-- First-order syntax over a signature: terms and formulas as datatypes,
+-- the sets of L-terms, L-formulas, and L-sentences built in stages, free
+-- variables, and the derived connectives.
+-- Part of the ModelTheory blueprint.
+-- Planned home: Logic/Syntax.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module ModelTheory.Syntax
+import Grace.Cumulus.List.Lists
+import Grace.Cumulus.Set.Function.Space
+import Grace.Cumulus.Cardinal.Finite
+
+-- A signature: sets of function and relation symbols with their arities.
+-- Symbols are arbitrary sets; a constant is a function symbol of arity 0.
+structure Signature
+  | funs rels : Set
+  | funArity : funs → ℕ
+  | relArity : rels → ℕ
+
+-- Terms and their argument lists in one datatype, since a constructor field
+-- cannot be a list of the datatype itself: `app(f, args)` applies f to the
+-- argument list `args`, built from `nil` and `cons`. Variables are named by
+-- natural numbers, `var(i)` being vᵢ.
+datatype Term
+  | var(index : Set)
+  | app(symbol : Set, args : self)
+  | nil
+  | cons(head tail : self)
+
+-- Formulas over ¬, ∧, ∃; the other connectives are abbreviations below.
+-- An atom holds terms, which are values of the other datatype, so its
+-- fields are sets.
+datatype Formula
+  | eq(left right : Set)
+  | rel(symbol args : Set)
+  | neg(body : self)
+  | conj(left right : self)
+  | ex(variable : Set, body : self)
+
+-- The n-tuples over A are the lists of length n.
+def tuples (A : Set) (n : Nat) : Set := {xs ∈ lists(A) | length{A}(xs) = n}
+
+-- The argument list of a tuple of terms.
+def argList {A : Set} (ts : List(A)) -> Set
+  | [] => Term.nil
+  | t :: rest => Term.cons(t, argList(rest))
+
+-- The L-terms, built in stages: the variables, then each function symbol
+-- applied to tuples of earlier terms of its arity.
+def variableTerms : Set := {Term.var(i) | i ∈ ℕ}
+
+def applications (L T f : Set) : Set :=
+  {Term.app(f, argList{T}(ts)) | ts ∈ tuples(T, Signature.funArity(L)(f))}
+
+def applicationFamily (L T : Set) : Set :=
+  {applications(L, T, f) | f ∈ Signature.funs(L)}
+
+def termStep (L T : Set) : Set := T ∪ ⋃ applicationFamily(L, T)
+
+def termStage (L : Set) (n : Nat) : Set :=
+  if n = 0 then variableTerms else termStep(L, termStage(L, n - 1))
+
+def termStages (L : Set) : Set := {termStage(L, n) | n ∈ ℕ}
+def terms (L : Set) : Set := ⋃ termStages(L)
+
+-- The L-formulas, built the same way from the atomic ones.
+def equations (L : Set) : Set :=
+  {Formula.eq(fst(p), snd(p)) | p ∈ terms(L) × terms(L)}
+
+def relationAtoms (L r : Set) : Set :=
+  {Formula.rel(r, argList{terms(L)}(ts)) |
+    ts ∈ tuples(terms(L), Signature.relArity(L)(r))}
+
+def relationFamily (L : Set) : Set :=
+  {relationAtoms(L, r) | r ∈ Signature.rels(L)}
+
+def atomicFormulas (L : Set) : Set := equations(L) ∪ ⋃ relationFamily(L)
+
+def negations (T : Set) : Set := {Formula.neg(φ) | φ ∈ T}
+def conjunctions (T : Set) : Set := {Formula.conj(fst(p), snd(p)) | p ∈ T × T}
+def existentials (T : Set) : Set := {Formula.ex(fst(p), snd(p)) | p ∈ ℕ × T}
+
+def formulaStep (T : Set) : Set :=
+  T ∪ negations(T) ∪ conjunctions(T) ∪ existentials(T)
+
+def formulaStage (L : Set) (n : Nat) : Set :=
+  if n = 0 then atomicFormulas(L) else formulaStep(formulaStage(L, n - 1))
+
+def formulaStages (L : Set) : Set := {formulaStage(L, n) | n ∈ ℕ}
+def formulas (L : Set) : Set := ⋃ formulaStages(L)
+
+-- Free variables, by structural recursion.
+def termVars (t : Term) -> Set
+  | Term.var(i) => {i}
+  | Term.app(f, args) => termVars(args)
+  | Term.nil => ∅
+  | Term.cons(h, rest) => termVars(h) ∪ termVars(rest)
+
+def freeVars (φ : Formula) -> Set
+  | Formula.eq(t, u) => termVars(t) ∪ termVars(u)
+  | Formula.rel(r, args) => termVars(args)
+  | Formula.neg(ψ) => freeVars(ψ)
+  | Formula.conj(ψ, χ) => freeVars(ψ) ∪ freeVars(χ)
+  | Formula.ex(x, ψ) => freeVars(ψ) ∖ {x}
+
+-- Sentences are the formulas without free variables; a theory is a set of
+-- sentences.
+def sentences (L : Set) : Set := {φ ∈ formulas(L) | freeVars(φ) = ∅}
+predicate Theory (L T : Set) := T ⊆ sentences(L)
+
+-- The derived connectives.
+def disj (φ ψ : Set) : Set := Formula.neg(Formula.conj(Formula.neg(φ), Formula.neg(ψ)))
+def imp (φ ψ : Set) : Set := Formula.neg(Formula.conj(φ, Formula.neg(ψ)))
+def iff (φ ψ : Set) : Set := Formula.conj(imp(φ, ψ), imp(ψ, φ))
+def all (x φ : Set) : Set := Formula.neg(Formula.ex(x, Formula.neg(φ)))
+def verum : Set := all(0, Formula.eq(Term.var(0), Term.var(0)))
+
+-- Existential and universal closure over v₀, …, vₙ₋₁, innermost last.
+def exBelow (n : Nat, φ : Set) -> Set
+  | zero, φ => φ
+  | succ(k), φ => exBelow(k, Formula.ex(k, φ))
+
+def allBelow (n : Nat, φ : Set) -> Set
+  | zero, φ => φ
+  | succ(k), φ => allBelow(k, all(k, φ))
+
+-- Tuples and argument lists.
+
+theorem tuples.mem_iff (A xs : Set) (n : Nat)
+  shows xs ∈ tuples(A, n) ↔ List(A, xs) ∧ length{A}(xs) = n
+proof
+  sorry
+
+theorem tuples.mono (A B : Set) (n : Nat)
+  requires sub : A ⊆ B
+  shows tuples(A, n) ⊆ tuples(B, n)
+proof
+  sorry
+
+theorem argList.injective (A : Set) (ts us : List(A))
+  requires same : argList{A}(ts) = argList{A}(us)
+  shows ts = us
+proof
+  sorry
+
+-- Terms.
+
+theorem termStage.mono (L : Set) (m n : Nat)
+  requires le : m ≤ n
+  shows termStage(L, m) ⊆ termStage(L, n)
+proof
+  sorry
+
+theorem terms.var (L i : Set)
+  requires iNat : i ∈ ℕ
+  shows Term.var(i) ∈ terms(L)
+proof
+  sorry
+
+theorem terms.app (L f ts : Set)
+  requires signature : Signature(L)
+  requires symbol : f ∈ Signature.funs(L)
+  requires arguments : ts ∈ tuples(terms(L), Signature.funArity(L)(f))
+  shows Term.app(f, argList{terms(L)}(ts)) ∈ terms(L)
+proof
+  sorry
+
+-- Every term is a variable or a symbol applied to a tuple of terms: the
+-- inversion that, with `induction` on the datatype, gives structural
+-- induction over terms(L).
+theorem terms.cases (L t : Set)
+  requires signature : Signature(L)
+  requires term : t ∈ terms(L)
+  shows (∃ i ∈ ℕ, t = Term.var(i)) ∨
+    (∃ f ∈ Signature.funs(L), ∃ ts ∈ tuples(terms(L), Signature.funArity(L)(f)),
+      t = Term.app(f, argList{terms(L)}(ts)))
+proof
+  sorry
+
+theorem terms.datatype (L t : Set)
+  requires term : t ∈ terms(L)
+  shows Term(t)
+proof
+  sorry
+
+theorem termVars.finite (L t : Set)
+  requires term : t ∈ terms(L)
+  shows Finite(termVars(t)) ∧ termVars(t) ⊆ ℕ
+proof
+  sorry
+
+-- Formulas.
+
+theorem formulas.eq (L t u : Set)
+  requires left : t ∈ terms(L)
+  requires right : u ∈ terms(L)
+  shows Formula.eq(t, u) ∈ formulas(L)
+proof
+  sorry
+
+theorem formulas.rel (L r ts : Set)
+  requires signature : Signature(L)
+  requires symbol : r ∈ Signature.rels(L)
+  requires arguments : ts ∈ tuples(terms(L), Signature.relArity(L)(r))
+  shows Formula.rel(r, argList{terms(L)}(ts)) ∈ formulas(L)
+proof
+  sorry
+
+theorem formulas.neg_iff (L φ : Set)
+  shows Formula.neg(φ) ∈ formulas(L) ↔ φ ∈ formulas(L)
+proof
+  sorry
+
+theorem formulas.conj_iff (L φ ψ : Set)
+  shows Formula.conj(φ, ψ) ∈ formulas(L) ↔ φ ∈ formulas(L) ∧ ψ ∈ formulas(L)
+proof
+  sorry
+
+theorem formulas.ex_iff (L x φ : Set)
+  shows Formula.ex(x, φ) ∈ formulas(L) ↔ x ∈ ℕ ∧ φ ∈ formulas(L)
+proof
+  sorry
+
+theorem formulas.cases (L φ : Set)
+  requires signature : Signature(L)
+  requires formula : φ ∈ formulas(L)
+  shows (∃ t u ∈ terms(L), φ = Formula.eq(t, u)) ∨
+    (∃ r ∈ Signature.rels(L), ∃ ts ∈ tuples(terms(L), Signature.relArity(L)(r)),
+      φ = Formula.rel(r, argList{terms(L)}(ts))) ∨
+    (∃ ψ ∈ formulas(L), φ = Formula.neg(ψ)) ∨
+    (∃ ψ χ ∈ formulas(L), φ = Formula.conj(ψ, χ)) ∨
+    (∃ x ∈ ℕ, ∃ ψ ∈ formulas(L), φ = Formula.ex(x, ψ))
+proof
+  sorry
+
+theorem formulas.datatype (L φ : Set)
+  requires formula : φ ∈ formulas(L)
+  shows Formula(φ)
+proof
+  sorry
+
+theorem freeVars.finite (L φ : Set)
+  requires formula : φ ∈ formulas(L)
+  shows Finite(freeVars(φ)) ∧ freeVars(φ) ⊆ ℕ
+proof
+  sorry
+
+-- The derived connectives stay inside formulas(L) and sentences(L).
+
+theorem formulas.all_iff (L x φ : Set)
+  shows all(x, φ) ∈ formulas(L) ↔ x ∈ ℕ ∧ φ ∈ formulas(L)
+proof
+  sorry
+
+theorem freeVars.all (x φ : Set)
+  shows freeVars(all(x, φ)) = freeVars(φ) ∖ {x}
+proof
+  sorry
+
+theorem sentences.neg_iff (L φ : Set)
+  shows Formula.neg(φ) ∈ sentences(L) ↔ φ ∈ sentences(L)
+proof
+  sorry
+
+theorem sentences.conj (L φ ψ : Set)
+  requires left : φ ∈ sentences(L)
+  requires right : ψ ∈ sentences(L)
+  shows Formula.conj(φ, ψ) ∈ sentences(L)
+proof
+  sorry
+
+theorem verum.sentence (L : Set)
+  shows verum ∈ sentences(L)
+proof
+  sorry
+
+-- A formula whose free variables are among v₀, …, vₙ₋₁ closes to a
+-- sentence under n quantifiers.
+theorem allBelow.sentence (L φ : Set) (n : Nat)
+  requires formula : φ ∈ formulas(L)
+  requires bound : freeVars(φ) ⊆ n
+  shows allBelow(n, φ) ∈ sentences(L) ∧ exBelow(n, φ) ∈ sentences(L)
+proof
+  sorry
