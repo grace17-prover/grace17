@@ -358,4 +358,4 @@ proof
 The same `N` works, because `||uₙ| - |L|| ≤ |uₙ - L|`: the reverse
 triangle inequality, which `linarith` knows.
 
-Previous: [The real numbers and inequalities](math-reals.md).
+Previous: [The real numbers and inequalities](math-reals.md). Next: [Functions and cardinality](math-functions.md).
