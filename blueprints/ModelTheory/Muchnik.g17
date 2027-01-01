@@ -12,10 +12,13 @@
 
 module ModelTheory.Muchnik
 import ParametricPolynomials
+import Grace.Cumulus.Cardinal.FiniteImage
+import Grace.Cumulus.Cardinal.Product
 
-def polyLength (p : Set) : Nat := length{ringTerms}(p)
+def polyLength (p : Set) : Nat := length{ringTerms}(listIn{ringTerms}(p))
 proof
-  sorry
+  unfold polyLength
+  typecheck
 
 -- [Def. 2.1.19]
 predicate MuchnikSet (S : Set) :=
@@ -43,17 +46,553 @@ def constantFragment (S : Set) : Set := {p ∈ S | polyLength(p) ≤ 1}
 
 -- [Def. 2.1.25] A Muchnik sequence lists a Muchnik set by nondecreasing
 -- degree, so it begins with the zero polynomial.
-predicate MuchnikSequence (β : Set) :=
-  List(ringTerms, β) ∧ MuchnikSet(listSupport{ringTerms}(β)) ∧
-  (∀ i ∈ ℕ, succ(i) < length{ringTerms}(β) →
-    polyLength(listCoefficient{ringTerms}([], β, i)) ≤
-      polyLength(listCoefficient{ringTerms}([], β, succ(i))))
+predicate MuchnikSequence (x β : Set) :=
+  List(parametricPolys(x), β) ∧ MuchnikSet(listSupport{parametricPolys(x)}(β)) ∧
+  (∀ i ∈ ℕ, succ(i) < length{parametricPolys(x)}(β) →
+    polyLength(listCoefficient{parametricPolys(x)}([], β, i)) ≤
+      polyLength(listCoefficient{parametricPolys(x)}([], β, succ(i))))
 
-theorem MuchnikSet.zero (S : Set)
+-- The length of a parametric polynomial, and the facts its members carry.
+theorem polyLength.value (x p : Set)
+  requires poly : p ∈ parametricPolys(x)
+  shows polyLength(p) = length{ringTerms}(p) ∧ List(ringTerms, p) ∧
+    List(coefficientTerms(x), p)
+proof
+  unfold parametricPolys at poly
+  have coefficients := lists.membership.forward with poly
+  have subset : coefficientTerms(x) ⊆ ringTerms
+    intros c hc
+    exact (coefficientTerms.membership.forward with hc).left
+  have list := List.weaken with coefficients, subset
+  have self := listIn.list_self at ringTerms, p with list
+  unfold polyLength
+  rw self
+  exact ⟨rfl, list, coefficients⟩
+
+theorem emptyPoly.poly (x : Set)
+  shows [] ∈ parametricPolys(x) ∧ polyLength([]) = 0
+proof
+  have list : List(coefficientTerms(x), []) by typecheck
+  have poly : [] ∈ parametricPolys(x)
+    unfold parametricPolys
+    exact lists.membership.backward with list
+  obtain ⟨size, _⟩ := polyLength.value at x, [] with poly
+  rw length at size
+  exact ⟨poly, size⟩
+
+-- Tail and derivative never lengthen a polynomial, and the pseudo-remainder
+-- is shorter than the divisor.
+private theorem operations.shorter (x p : Set)
+  requires poly : p ∈ parametricPolys(x)
+  shows tail(p) ∈ parametricPolys(x) ∧ polyLength(tail(p)) ≤ polyLength(p) ∧
+    derivative(p) ∈ parametricPolys(x) ∧ polyLength(derivative(p)) ≤ polyLength(p)
+proof
+  obtain ⟨size, list, _⟩ := polyLength.value at x, p with poly
+  have lengthNat : Nat(length{ringTerms}(p)) by typecheck
+  by_cases empty : p = []
+  . obtain ⟨emptyPolyIn, emptyLength⟩ := emptyPoly.poly at x
+    have tailEmpty : tail(p) = []
+      unfold tail
+      rw [empty, dropLast]
+    have derivativeEmpty : derivative(p) = []
+      unfold derivative
+      rw [empty, listDrop.nil, derivativeFrom]
+    rw [tailEmpty, derivativeEmpty, emptyLength]
+    refine ⟨emptyPolyIn, ?_, emptyPolyIn, ?_⟩
+    . arith
+    . arith
+  . obtain ⟨tailPoly, tailShorter⟩ := tail.length at x, p with poly, empty
+    obtain ⟨derivativePoly, derivativeShorter⟩ := derivative.length at x, p with poly, empty
+    obtain ⟨tailSize, tailList, _⟩ := polyLength.value at x, tail(p) with tailPoly
+    obtain ⟨derivativeSize, derivativeList, _⟩ := polyLength.value at x, derivative(p) with
+      derivativePoly
+    have tailNat : Nat(length{ringTerms}(tail(p))) by typecheck
+    have derivativeNat : Nat(length{ringTerms}(derivative(p))) by typecheck
+    refine ⟨tailPoly, ?_, derivativePoly, ?_⟩
+    . arith
+    . arith
+
+private theorem prem.shorter (x p q : Set)
+  requires polyP : p ∈ parametricPolys(x)
+  requires polyQ : q ∈ parametricPolys(x)
+  requires nonempty : q ≠ []
+  requires degree : polyLength(q) ≤ polyLength(p)
+  shows prem(p, q) ∈ parametricPolys(x) ∧ polyLength(prem(p, q)) < polyLength(q)
+proof
+  obtain ⟨pSize, pList, _⟩ := polyLength.value at x, p with polyP
+  obtain ⟨qSize, qList, _⟩ := polyLength.value at x, q with polyQ
+  rw [pSize, qSize] at degree
+  obtain ⟨remainderPoly, shorter⟩ := prem.length at x, p, q with polyP, polyQ, nonempty, degree
+  obtain ⟨remainderSize, remainderList, _⟩ := polyLength.value at x, prem(p, q) with remainderPoly
+  rw [remainderSize, qSize]
+  exact ⟨remainderPoly, shorter⟩
+
+-- Taking tails reaches the zero polynomial from any member.
+private theorem tails.descent (x S : Set) (n : Nat)
+  requires polys : S ⊆ parametricPolys(x)
+  requires tails : ∀ p ∈ S, tail(p) ∈ S
+  shows ∀ q ∈ S, polyLength(q) ≤ n → [] ∈ S
+proof
+  induction n
+  | zero =>
+    intros q hq bound
+    obtain ⟨size, list, _⟩ := polyLength.value at x, q with (polys with q, hq)
+    have zero : length{ringTerms}(q) = 0 by arith
+    have empty := (length.nil_iff at ringTerms, q with list).forward with zero
+    rw ← empty
+    exact hq
+  | succ(k) using ih =>
+    intros q hq bound
+    by_cases empty : q = []
+    . rw ← empty
+      exact hq
+    . have poly := polys with q, hq
+      obtain ⟨tailPoly, shorter⟩ := tail.length at x, q with poly, empty
+      obtain ⟨size, list, _⟩ := polyLength.value at x, q with poly
+      obtain ⟨tailSize, tailList, _⟩ := polyLength.value at x, tail(q) with tailPoly
+      have lengthNat : Nat(length{ringTerms}(q)) by typecheck
+      have tailNat : Nat(length{ringTerms}(tail(q))) by typecheck
+      have smaller : polyLength(tail(q)) ≤ k by arith
+      exact ih with tail(q), (tails with q, hq), smaller
+
+theorem MuchnikSet.zero (x S : Set)
+  requires polys : S ⊆ parametricPolys(x)
   requires muchnik : MuchnikSet(S)
   shows [] ∈ S
 proof
-  sorry
+  obtain ⟨_, inhabited, tails, _⟩ := muchnik
+  obtain ⟨p, hp⟩ := inhabited
+  have bound : polyLength(p) ≤ polyLength(p) by arith
+  exact tails.descent at x, S, polyLength(p) with polys, tails, p, hp, bound
+
+-- The stages of the closure.
+private theorem muchnikStage.zero (S : Set)
+  shows muchnikStage(S, 0) = S ∪ {[]}
+proof
+  rw muchnikStage
+  simp
+
+private theorem muchnikStage.succ (S : Set) (k : Nat)
+  shows muchnikStage(S, succ(k)) = muchnikStep(muchnikStage(S, k))
+proof
+  rw muchnikStage
+  have previous : succ(k) - 1 = k by omega
+  have nonzero : ¬(succ(k) = 0) by omega
+  simp [previous, nonzero]
+
+private theorem muchnikStage.grows (S : Set) (k : Nat)
+  shows muchnikStage(S, k) ⊆ muchnikStage(S, succ(k))
+proof
+  rw muchnikStage.succ
+  unfold muchnikStep
+  intros y hy
+  simp [hy]
+
+private theorem muchnikStage.mono (S : Set) (m n : Nat)
+  requires le : m ≤ n
+  shows muchnikStage(S, m) ⊆ muchnikStage(S, n)
+proof
+  induction n
+  | zero =>
+    intro atMost
+    have same : m = 0 by arith
+    rw same
+    exact Subset.reflexive
+  | succ(k) using ih =>
+    intro atMost
+    have split : m = succ(k) ∨ m ≤ k by arith
+    cases split with same | below
+    . rw same
+      exact Subset.reflexive
+    . have earlier := ih with below
+      exact Subset.transitive with earlier, (muchnikStage.grows at S, k)
+
+private theorem muchnikClosure.stage_iff (S y : Set)
+  shows y ∈ muchnikClosure(S) ↔ ∃ n ∈ ℕ, y ∈ muchnikStage(S, n)
+proof
+  constructor
+  . intro member
+    unfold muchnikClosure at member
+    obtain ⟨stage, inStages, inStage⟩ := union.membership.forward with member
+    simp [muchnikStages] at inStages
+    obtain ⟨n, hn, same⟩ := inStages
+    rw ← same at inStage
+    exact ⟨n, hn, inStage⟩
+  . intro staged
+    obtain ⟨n, hn, inStage⟩ := staged
+    have nNat := nat.omega.backward with hn
+    unfold muchnikClosure
+    apply union.membership.backward
+    have listed : muchnikStage(S, n) ∈ muchnikStages(S) by simp [muchnikStages, hn]
+    exact ⟨muchnikStage(S, n), listed, inStage⟩
+
+-- What one step adds: a tail, a derivative, or a pseudo-remainder of
+-- members.
+private theorem muchnikStep.cases (T y : Set)
+  requires member : y ∈ muchnikStep(T)
+  shows y ∈ T ∨ (∃ p ∈ T, y = tail(p)) ∨ (∃ p ∈ T, y = derivative(p)) ∨
+    (∃ p ∈ T, ∃ q ∈ T, q ≠ [] ∧ polyLength(q) ≤ polyLength(p) ∧ y = prem(p, q))
+proof
+  unfold muchnikStep at member
+  simp at member
+  rcases member with old | tailed | derived | divided
+  . left
+    exact old
+  . right
+    left
+    simp [tails] at tailed
+    obtain ⟨p, hp, same⟩ := tailed
+    symm at same
+    exact ⟨p, hp, same⟩
+  . right
+    right
+    left
+    simp [derivatives] at derived
+    obtain ⟨p, hp, same⟩ := derived
+    symm at same
+    exact ⟨p, hp, same⟩
+  . right
+    right
+    right
+    simp [premImages] at divided
+    obtain ⟨pq, hpq, same⟩ := divided
+    simp [premPairs] at hpq
+    obtain ⟨pair, nonempty, degree⟩ := hpq
+    obtain ⟨_, p, hp, q, hq, shape⟩ := product.membership.forward with pair
+    rw [shape, fst.pair, snd.pair] at same
+    rw [shape, snd.pair] at nonempty
+    rw [shape, fst.pair, snd.pair] at degree
+    symm at same
+    exact ⟨p, hp, q, hq, nonempty, degree, same⟩
+
+private theorem muchnikStep.contains (T p q : Set)
+  requires left : p ∈ T
+  requires right : q ∈ T
+  shows tail(p) ∈ muchnikStep(T) ∧ derivative(p) ∈ muchnikStep(T) ∧
+    (q ≠ [] → polyLength(q) ≤ polyLength(p) → prem(p, q) ∈ muchnikStep(T))
+proof
+  have tailed : tail(p) ∈ tails(T) by simp [tails, left]
+  have derived : derivative(p) ∈ derivatives(T) by simp [derivatives, left]
+  unfold muchnikStep
+  refine ⟨?_, ?_, ?_⟩
+  . simp [tailed]
+  . simp [derived]
+  . intros nonempty degree
+    have pair := product.pair with left, right
+    have paired : (p, q) ∈ premPairs(T)
+      simp [premPairs, fst.pair, snd.pair, pair, nonempty, degree]
+    have divided : prem(p, q) ∈ premImages(T)
+      simp [premImages]
+      refine ⟨(p, q), paired, ?_⟩
+      rw [fst.pair, snd.pair]
+    simp [divided]
+
+-- The stages are finite sets of parametric polynomials.
+theorem Finite.covered (T C f : Set)
+  requires finite : Finite(T)
+  requires function : f : T → C
+  requires covers : ∀ y ∈ C, ∃ p ∈ T, y = f(p)
+  shows Finite(C)
+proof
+  have reflexive : T ⊆ T := Subset.reflexive
+  have image := Finite.function_image at T, C, f, T with function, finite, reflexive
+  have inside : C ⊆ functionImage(f, T, C)
+    intros y hy
+    obtain ⟨p, hp, same⟩ := covers with y, hy
+    apply functionImage.membership.backward
+    exact ⟨hy, p, hp, same⟩
+  exact Finite.subset with image, inside
+
+private theorem muchnikStep.finite (T : Set)
+  requires finite : Finite(T)
+  shows Finite(muchnikStep(T))
+proof
+  have tailsFunction : (u ∈ T ↦ tail(u)) : T → tails(T)
+    have values : ∀ p ∈ T, tail(p) ∈ tails(T)
+      intros p hp
+      simp [tails, hp]
+    typecheck
+  have tailsCover : ∀ y ∈ tails(T), ∃ p ∈ T, y = (u ∈ T ↦ tail(u))(p)
+    intros y hy
+    simp [tails] at hy
+    obtain ⟨p, hp, same⟩ := hy
+    refine ⟨p, hp, ?_⟩
+    simp [hp, same]
+  have derivativesFunction : (u ∈ T ↦ derivative(u)) : T → derivatives(T)
+    have values : ∀ p ∈ T, derivative(p) ∈ derivatives(T)
+      intros p hp
+      simp [derivatives, hp]
+    typecheck
+  have derivativesCover : ∀ y ∈ derivatives(T), ∃ p ∈ T, y = (u ∈ T ↦ derivative(u))(p)
+    intros y hy
+    simp [derivatives] at hy
+    obtain ⟨p, hp, same⟩ := hy
+    refine ⟨p, hp, ?_⟩
+    simp [hp, same]
+  have pairsSubset : premPairs(T) ⊆ T × T
+    intros pq hpq
+    exact (premPairs.membership.forward with hpq).left
+  have pairsFinite := Finite.subset with (Finite.product with finite, finite), pairsSubset
+  have premsFunction : (w ∈ premPairs(T) ↦ prem(fst(w), snd(w))) :
+      premPairs(T) → premImages(T)
+    have values : ∀ pq ∈ premPairs(T), prem(fst(pq), snd(pq)) ∈ premImages(T)
+      intros pq hpq
+      simp [premImages, hpq]
+    typecheck
+  have premsCover : ∀ y ∈ premImages(T), ∃ pq ∈ premPairs(T),
+      y = (w ∈ premPairs(T) ↦ prem(fst(w), snd(w)))(pq)
+    intros y hy
+    simp [premImages] at hy
+    obtain ⟨pq, hpq, same⟩ := hy
+    refine ⟨pq, hpq, ?_⟩
+    simp [hpq, same]
+  have tailsFinite := Finite.covered at T, tails(T), (u ∈ T ↦ tail(u)) with finite,
+    tailsFunction, tailsCover
+  have derivativesFinite := Finite.covered at T, derivatives(T), (u ∈ T ↦ derivative(u)) with
+    finite, derivativesFunction, derivativesCover
+  have premsFinite := Finite.covered at premPairs(T), premImages(T),
+    (w ∈ premPairs(T) ↦ prem(fst(w), snd(w))) with pairsFinite, premsFunction, premsCover
+  unfold muchnikStep
+  exact Finite.union with (Finite.union with (Finite.union with finite, tailsFinite),
+    derivativesFinite), premsFinite
+
+private theorem lengths.bounded (S : Set)
+  requires finite : Finite(S)
+  shows ∃ D ∈ ℕ, ∀ p ∈ S, polyLength(p) ≤ D
+proof
+  have function : (u ∈ S ↦ polyLength(u)) : S → ℕ by typecheck
+  have reflexive : S ⊆ S := Subset.reflexive
+  have image := Finite.function_image at S, ℕ, (u ∈ S ↦ polyLength(u)), S with function, finite,
+    reflexive
+  have naturals := functionImage.subset at (u ∈ S ↦ polyLength(u)), S, ℕ
+  obtain ⟨b, bNat, below⟩ := Finite.naturals_bounded with naturals, image
+  have bIn : b ∈ ℕ by typecheck
+  refine ⟨b, bIn, ?_⟩
+  intros p hp
+  have member := functionImage.value at (u ∈ S ↦ polyLength(u)), S, ℕ, p with function, hp
+  have inside := below with member
+  simp [hp] at inside
+  have lengthNat : Nat(polyLength(p)) by typecheck
+  cases (membership.successor_forward with inside) with smaller | equal
+  . have less := Less.of_membership at polyLength(p), b with smaller
+    arith
+  . arith
+
+theorem emptyPoly.operations
+  shows tail([]) = [] ∧ derivative([]) = []
+proof
+  unfold tail
+  unfold derivative
+  rw [dropLast, listDrop.nil, derivativeFrom]
+  exact ⟨rfl, rfl⟩
+
+private theorem muchnikStage.polys (x S : Set) (n : Nat)
+  requires polys : S ⊆ parametricPolys(x)
+  shows muchnikStage(S, n) ⊆ parametricPolys(x) ∧ [] ∈ muchnikStage(S, n)
+proof
+  obtain ⟨emptyIn, _⟩ := emptyPoly.poly at x
+  induction n
+  | zero =>
+    rw muchnikStage.zero
+    constructor
+    . intros y hy
+      cases (union2.membership.forward with hy) with inS | isEmpty
+      . exact polys with y, inS
+      . simp at isEmpty
+        rw isEmpty
+        exact emptyIn
+    . simp
+  | succ(k) using ih =>
+    obtain ⟨inside, zeroIn⟩ := ih
+    rw muchnikStage.succ
+    constructor
+    . intros y hy
+      rcases (muchnikStep.cases with hy) with old | tailed | derived | divided
+      . exact inside with y, old
+      . obtain ⟨p, hp, same⟩ := tailed
+        rw same
+        exact (operations.shorter at x, p with (inside with p, hp)).left
+      . obtain ⟨p, hp, same⟩ := derived
+        rw same
+        exact (operations.shorter at x, p with (inside with p, hp)).right.right.left
+      . obtain ⟨p, hp, q, hq, nonempty, degree, same⟩ := divided
+        rw same
+        exact (prem.shorter at x, p, q with (inside with p, hp), (inside with q, hq), nonempty,
+          degree).left
+    . unfold muchnikStep
+      simp [zeroIn]
+
+private theorem muchnikStage.finite (S : Set) (n : Nat)
+  requires finite : Finite(S)
+  shows Finite(muchnikStage(S, n))
+proof
+  induction n
+  | zero =>
+    rw muchnikStage.zero
+    exact Finite.union with finite, (Finite.singleton at [])
+  | succ(k) using ih =>
+    rw muchnikStage.succ
+    exact muchnikStep.finite with ih
+
+-- A member added by a step is shorter than the members it comes from, so
+-- what is new at stage k + 1 has length at most D − k − 1.
+private theorem muchnikStep.new (x T U D : Set) (m : Nat)
+  requires polys : U ⊆ parametricPolys(x)
+  requires zeroIn : [] ∈ U
+  requires stepped : muchnikStep(T) ⊆ U
+  requires old : ∀ p ∈ U, p ∈ T ∨ polyLength(p) + m ≤ D
+  requires dNat : D ∈ ℕ
+  shows ∀ p ∈ muchnikStep(U), p ∈ U ∨ polyLength(p) + m + 1 ≤ D
+proof
+  obtain ⟨emptyTail, emptyDerivative⟩ := emptyPoly.operations
+  intros y hy
+  rcases (muchnikStep.cases with hy) with kept | tailed | derived | divided
+  . left
+    exact kept
+  . obtain ⟨p, hp, same⟩ := tailed
+    rw same
+    cases (old with p, hp) with earlier | bound
+    . left
+      exact stepped with tail(p), (muchnikStep.contains with earlier, earlier).left
+    . by_cases empty : p = []
+      . left
+        rw [empty, emptyTail]
+        exact zeroIn
+      . right
+        have poly := polys with p, hp
+        obtain ⟨tailPoly, shorter⟩ := tail.length at x, p with poly, empty
+        obtain ⟨size, list, _⟩ := polyLength.value at x, p with poly
+        obtain ⟨tailSize, tailList, _⟩ := polyLength.value at x, tail(p) with tailPoly
+        have lengthNat : Nat(length{ringTerms}(p)) by typecheck
+        have tailNat : Nat(length{ringTerms}(tail(p))) by typecheck
+        arith
+  . obtain ⟨p, hp, same⟩ := derived
+    rw same
+    cases (old with p, hp) with earlier | bound
+    . left
+      exact stepped with derivative(p), (muchnikStep.contains with earlier, earlier).right.left
+    . by_cases empty : p = []
+      . left
+        rw [empty, emptyDerivative]
+        exact zeroIn
+      . right
+        have poly := polys with p, hp
+        obtain ⟨derivativePoly, shorter⟩ := derivative.length at x, p with poly, empty
+        obtain ⟨size, list, _⟩ := polyLength.value at x, p with poly
+        obtain ⟨derivativeSize, derivativeList, _⟩ := polyLength.value at x, derivative(p) with
+          derivativePoly
+        have lengthNat : Nat(length{ringTerms}(p)) by typecheck
+        have derivativeNat : Nat(length{ringTerms}(derivative(p))) by typecheck
+        arith
+  . obtain ⟨p, hp, q, hq, nonempty, degree, same⟩ := divided
+    rw same
+    obtain ⟨_, shorter⟩ := prem.shorter at x, p, q with (polys with p, hp), (polys with q, hq),
+      nonempty, degree
+    cases (old with p, hp) with pEarlier | pBound
+    . cases (old with q, hq) with qEarlier | qBound
+      . left
+        exact stepped with prem(p, q), ((muchnikStep.contains with pEarlier, qEarlier).right.right
+          with nonempty, degree)
+      . right
+        arith
+    . right
+      arith
+
+private theorem muchnikStage.new (x S D : Set) (k : Nat)
+  requires polys : S ⊆ parametricPolys(x)
+  requires bound : ∀ p ∈ S, polyLength(p) ≤ D
+  requires dNat : D ∈ ℕ
+  shows ∀ p ∈ muchnikStage(S, succ(k)), p ∈ muchnikStage(S, k) ∨ polyLength(p) + k + 1 ≤ D
+proof
+  induction k
+  | zero =>
+    obtain ⟨inside, zeroIn⟩ := muchnikStage.polys at x, S, 0 with polys
+    have stepped : muchnikStep(∅) ⊆ muchnikStage(S, 0)
+      intros y hy
+      exfalso
+      rcases (muchnikStep.cases with hy) with kept | tailed | derived | divided
+      . simp at kept
+      . obtain ⟨p, hp, _⟩ := tailed
+        simp at hp
+      . obtain ⟨p, hp, _⟩ := derived
+        simp at hp
+      . obtain ⟨p, hp, _⟩ := divided
+        simp at hp
+    have old : ∀ p ∈ muchnikStage(S, 0), p ∈ ∅ ∨ polyLength(p) + 0 ≤ D
+      intros p hp
+      right
+      rw muchnikStage.zero at hp
+      cases (union2.membership.forward with hp) with inS | isEmpty
+      . have small := bound with p, inS
+        arith
+      . simp at isEmpty
+        rw isEmpty
+        obtain ⟨_, emptyLength⟩ := emptyPoly.poly at x
+        rw emptyLength
+        arith
+    rw muchnikStage.succ
+    exact muchnikStep.new at x, ∅, muchnikStage(S, 0), D, 0 with inside, zeroIn, stepped, old,
+      dNat
+  | succ(j) using ih =>
+    obtain ⟨inside, zeroIn⟩ := muchnikStage.polys at x, S, succ(j) with polys
+    have stepped : muchnikStep(muchnikStage(S, j)) ⊆ muchnikStage(S, succ(j))
+      rw muchnikStage.succ
+      exact Subset.reflexive
+    have old : ∀ p ∈ muchnikStage(S, succ(j)), p ∈ muchnikStage(S, j) ∨
+        polyLength(p) + (j + 1) ≤ D
+      intros p hp
+      cases (ih with p, hp) with earlier | fresh
+      . left
+        exact earlier
+      . right
+        arith
+    have general := muchnikStep.new at x, muchnikStage(S, j), muchnikStage(S, succ(j)), D, j + 1
+      with inside, zeroIn, stepped, old, dNat
+    rw muchnikStage.succ
+    intros p hp
+    cases (general with p, hp) with kept | fresh
+    . left
+      exact kept
+    . right
+      arith
+
+-- So from stage D on nothing is new.
+private theorem muchnikStage.stable (x S D : Set) (n : Nat)
+  requires polys : S ⊆ parametricPolys(x)
+  requires bound : ∀ p ∈ S, polyLength(p) ≤ D
+  requires dNat : Nat(D)
+  shows muchnikStage(S, n) ⊆ muchnikStage(S, D)
+proof
+  have dIn : D ∈ ℕ by typecheck
+  induction n
+  | zero =>
+    have low : 0 ≤ D by arith
+    exact muchnikStage.mono at S, 0, D with low
+  | succ(k) using ih =>
+    by_cases early : k < D
+    . have low : succ(k) ≤ D by arith
+      exact muchnikStage.mono at S, succ(k), D with low
+    . intros y hy
+      cases (muchnikStage.new at x, S, D, k with polys, bound, dIn, y, hy) with earlier | fresh
+      . exact ih with y, earlier
+      . have yNat : Nat(polyLength(y)) by typecheck
+        exfalso
+        arith
+
+-- [Lemma 2.1.24] The closure is its stage D, D the greatest length in S.
+private theorem muchnikClosure.stops (x S : Set)
+  requires polys : S ⊆ parametricPolys(x)
+  requires finite : Finite(S)
+  shows Finite(muchnikClosure(S))
+proof
+  obtain ⟨D, hD, bound⟩ := lengths.bounded with finite
+  have dNat := nat.omega.backward with hD
+  have inside : muchnikClosure(S) ⊆ muchnikStage(S, D)
+    intros y hy
+    obtain ⟨n, hn, staged⟩ := (muchnikClosure.stage_iff at S, y).forward with hy
+    have nNat := nat.omega.backward with hn
+    exact muchnikStage.stable at x, S, D, n with polys, bound, dNat, y, staged
+  exact Finite.subset with (muchnikStage.finite at S, D with finite), inside
 
 theorem muchnikClosure.muchnik (x S : Set)
   requires polys : S ⊆ parametricPolys(x)
@@ -61,14 +600,104 @@ theorem muchnikClosure.muchnik (x S : Set)
   shows MuchnikSet(muchnikClosure(S)) ∧ S ⊆ muchnikClosure(S) ∧
     muchnikClosure(S) ⊆ parametricPolys(x)
 proof
-  sorry
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have initial : S ∪ {[]} ⊆ muchnikClosure(S)
+    intros y hy
+    rw ← (muchnikStage.zero at S) at hy
+    exact (muchnikClosure.stage_iff at S, y).backward with ⟨0, zeroNat, hy⟩
+  have emptyIn : [] ∈ muchnikClosure(S)
+    have member : [] ∈ S ∪ {[]} by simp
+    exact initial with [], member
+  have startIn : S ⊆ muchnikClosure(S)
+    intros y hy
+    have member : y ∈ S ∪ {[]} by simp [hy]
+    exact initial with y, member
+  have inside : muchnikClosure(S) ⊆ parametricPolys(x)
+    intros y hy
+    obtain ⟨n, hn, staged⟩ := (muchnikClosure.stage_iff at S, y).forward with hy
+    have nNat := nat.omega.backward with hn
+    exact (muchnikStage.polys at x, S, n with polys).left with y, staged
+  have next : ∀ p ∈ muchnikClosure(S), ∀ q ∈ muchnikClosure(S), ∃ n ∈ ℕ,
+      p ∈ muchnikStage(S, n) ∧ q ∈ muchnikStage(S, n)
+    intros p hp q hq
+    obtain ⟨m, hm, pStaged⟩ := (muchnikClosure.stage_iff at S, p).forward with hp
+    obtain ⟨n, hn, qStaged⟩ := (muchnikClosure.stage_iff at S, q).forward with hq
+    have mNat := nat.omega.backward with hm
+    have nNat := nat.omega.backward with hn
+    have sumIn : m + n ∈ ℕ by typecheck
+    have left : m ≤ m + n by arith
+    have right : n ≤ m + n by arith
+    exact ⟨m + n, sumIn, (muchnikStage.mono at S, m, m + n with left, p, pStaged),
+      (muchnikStage.mono at S, n, m + n with right, q, qStaged)⟩
+  have closed : ∀ p ∈ muchnikClosure(S), ∀ q ∈ muchnikClosure(S),
+      tail(p) ∈ muchnikClosure(S) ∧ derivative(p) ∈ muchnikClosure(S) ∧
+      (q ≠ [] → polyLength(q) ≤ polyLength(p) → prem(p, q) ∈ muchnikClosure(S))
+    intros p hp q hq
+    obtain ⟨n, hn, pStaged, qStaged⟩ := next with p, hp, q, hq
+    have nNat := nat.omega.backward with hn
+    have succIn : succ(n) ∈ ℕ by typecheck
+    obtain ⟨tailed, derived, divided⟩ := muchnikStep.contains with pStaged, qStaged
+    rw ← (muchnikStage.succ at S, n) at tailed
+    rw ← (muchnikStage.succ at S, n) at derived
+    refine ⟨((muchnikClosure.stage_iff at S, tail(p)).backward with ⟨succ(n), succIn, tailed⟩),
+      ((muchnikClosure.stage_iff at S, derivative(p)).backward with
+        ⟨succ(n), succIn, derived⟩), ?_⟩
+    intros nonempty degree
+    have remainder := divided with nonempty, degree
+    rw ← (muchnikStage.succ at S, n) at remainder
+    exact (muchnikClosure.stage_iff at S, prem(p, q)).backward with ⟨succ(n), succIn, remainder⟩
+  have finiteClosure := muchnikClosure.stops at x, S with polys, finite
+  unfold MuchnikSet
+  refine ⟨⟨finiteClosure, ⟨[], emptyIn⟩, ?_, ?_, ?_⟩, startIn, inside⟩
+  . intros p hp
+    exact (closed with p, hp, p, hp).left
+  . intros p hp
+    exact (closed with p, hp, p, hp).right.left
+  . intros p hp q hq nonempty degree
+    exact (closed with p, hp, q, hq).right.right with nonempty, degree
 
-theorem muchnikClosure.least (S T : Set)
+private theorem muchnikStage.least (x S T : Set) (n : Nat)
   requires sub : S ⊆ T
+  requires polys : T ⊆ parametricPolys(x)
+  requires muchnik : MuchnikSet(T)
+  shows muchnikStage(S, n) ⊆ T
+proof
+  have zero := MuchnikSet.zero with polys, muchnik
+  obtain ⟨_, _, tails, derivatives, prems⟩ := muchnik
+  induction n
+  | zero =>
+    rw muchnikStage.zero
+    intros y hy
+    cases (union2.membership.forward with hy) with inS | isZero
+    . exact sub with y, inS
+    . simp at isZero
+      rw isZero
+      exact zero
+  | succ(k) using ih =>
+    rw muchnikStage.succ
+    intros y hy
+    rcases (muchnikStep.cases with hy) with old | tailed | derived | divided
+    . exact ih with y, old
+    . obtain ⟨p, hp, same⟩ := tailed
+      rw same
+      exact tails with p, (ih with p, hp)
+    . obtain ⟨p, hp, same⟩ := derived
+      rw same
+      exact derivatives with p, (ih with p, hp)
+    . obtain ⟨p, hp, q, hq, nonempty, degree, same⟩ := divided
+      rw same
+      exact prems with p, (ih with p, hp), q, (ih with q, hq), nonempty, degree
+
+theorem muchnikClosure.least (x S T : Set)
+  requires sub : S ⊆ T
+  requires polys : T ⊆ parametricPolys(x)
   requires muchnik : MuchnikSet(T)
   shows muchnikClosure(S) ⊆ T
 proof
-  sorry
+  intros y hy
+  obtain ⟨n, hn, staged⟩ := (muchnikClosure.stage_iff at S, y).forward with hy
+  have nNat := nat.omega.backward with hn
+  exact muchnikStage.least at x, S, T, n with sub, polys, muchnik, y, staged
 
 -- [Lemma 2.1.24] The closure of a finite set is finite: all three
 -- operations strictly lower the degree, so the stages stop growing after
@@ -78,30 +707,433 @@ theorem muchnikClosure.finite (x S : Set)
   requires finite : Finite(S)
   shows Finite(muchnikClosure(S))
 proof
-  sorry
+  exact muchnikClosure.stops at x, S with polys, finite
 
-theorem constantFragment.muchnik (S : Set)
+theorem constantFragment.muchnik (x S : Set)
+  requires polys : S ⊆ parametricPolys(x)
   requires muchnik : MuchnikSet(S)
   shows MuchnikSet(constantFragment(S))
 proof
-  sorry
+  have zero := MuchnikSet.zero with polys, muchnik
+  obtain ⟨finite, _, tails, derivatives, prems⟩ := muchnik
+  obtain ⟨_, emptyLength⟩ := emptyPoly.poly at x
+  have subset : constantFragment(S) ⊆ S
+    intros p hp
+    exact (constantFragment.membership.forward with hp).left
+  have emptyIn : [] ∈ constantFragment(S)
+    apply constantFragment.membership.backward
+    refine ⟨zero, ?_⟩
+    rw emptyLength
+    arith
+  unfold MuchnikSet
+  refine ⟨(Finite.subset with finite, subset), ⟨[], emptyIn⟩, ?_, ?_, ?_⟩
+  . intros p hp
+    obtain ⟨inS, small⟩ := constantFragment.membership.forward with hp
+    obtain ⟨_, shorter, _⟩ := operations.shorter at x, p with (polys with p, inS)
+    apply constantFragment.membership.backward
+    refine ⟨(tails with p, inS), ?_⟩
+    arith
+  . intros p hp
+    obtain ⟨inS, small⟩ := constantFragment.membership.forward with hp
+    obtain ⟨_, _, _, shorter⟩ := operations.shorter at x, p with (polys with p, inS)
+    apply constantFragment.membership.backward
+    refine ⟨(derivatives with p, inS), ?_⟩
+    arith
+  . intros p hp q hq nonempty degree
+    obtain ⟨pIn, _⟩ := constantFragment.membership.forward with hp
+    obtain ⟨qIn, small⟩ := constantFragment.membership.forward with hq
+    obtain ⟨_, shorter⟩ := prem.shorter at x, p, q with (polys with p, pIn), (polys with q, qIn),
+      nonempty, degree
+    apply constantFragment.membership.backward
+    refine ⟨(prems with p, pIn, q, qIn, nonempty, degree), ?_⟩
+    arith
 
--- Every Muchnik set is listed by a Muchnik sequence.
+-- Every Muchnik set is listed by a Muchnik sequence: list it, then
+-- concatenate the members of each length in turn.
+def lengthBelow (S : Set) (n : Nat) : Set := {p ∈ S | polyLength(p) < n}
+def lengthAt (S : Set) (n : Nat) : Set := {p ∈ S | polyLength(p) = n}
+
+private theorem lengthLevels.list (x S xs : Set) (n : Nat)
+  requires list : List(parametricPolys(x), xs)
+  requires covers : S ⊆ listSupport{parametricPolys(x)}(xs)
+  shows ∃ β, List(parametricPolys(x), β) ∧
+    listSupport{parametricPolys(x)}(β) = lengthBelow(S, n) ∧
+    (∀ i ∈ ℕ, i < length{parametricPolys(x)}(β) →
+      polyLength(listCoefficient{parametricPolys(x)}([], β, i)) < n) ∧
+    (∀ i ∈ ℕ, succ(i) < length{parametricPolys(x)}(β) →
+      polyLength(listCoefficient{parametricPolys(x)}([], β, i)) ≤
+        polyLength(listCoefficient{parametricPolys(x)}([], β, succ(i))))
+proof
+  induction n
+  | zero =>
+    have empty : List(parametricPolys(x), []) by typecheck
+    refine ⟨[], empty, ?_, ?_, ?_⟩
+    . rw listSupport
+      ext p
+      simp [lengthBelow]
+      intro both
+      have pNat : Nat(polyLength(p)) by typecheck
+      have negative := both.right
+      arith
+    . intros i hi bound
+      rw length at bound
+      exfalso
+      arith
+    . intros i hi bound
+      rw length at bound
+      exfalso
+      arith
+  | succ(m) using ih =>
+    obtain ⟨β, listβ, supportβ, boundβ, adjacentβ⟩ := ih
+    have level := listFilter.closed at parametricPolys(x), lengthAt(S, m), xs with list
+    have whole := append.closed at parametricPolys(x), β,
+      listFilter{parametricPolys(x)}(lengthAt(S, m), xs) with listβ, level
+    have levelEntries : ∀ j ∈ ℕ,
+        j < length{parametricPolys(x)}(listFilter{parametricPolys(x)}(lengthAt(S, m), xs)) →
+        polyLength(listCoefficient{parametricPolys(x)}([],
+          listFilter{parametricPolys(x)}(lengthAt(S, m), xs), j)) = m
+      intros j hj bound
+      have jNat := nat.omega.backward with hj
+      have member := listCoefficient.mem_support at parametricPolys(x), [],
+        listFilter{parametricPolys(x)}(lengthAt(S, m), xs), j with level, bound
+      have filtered := (listFilter.mem_support at parametricPolys(x), lengthAt(S, m),
+        listCoefficient{parametricPolys(x)}([], listFilter{parametricPolys(x)}(lengthAt(S, m), xs),
+          j), xs with list, member).right
+      exact (lengthAt.membership.forward with filtered).right
+    have size := length.append at parametricPolys(x),
+      listFilter{parametricPolys(x)}(lengthAt(S, m), xs), β with level, listβ
+    have entries : ∀ i ∈ ℕ, i < length{parametricPolys(x)}(append{parametricPolys(x)}(
+        listFilter{parametricPolys(x)}(lengthAt(S, m), xs), β)) →
+        (i < length{parametricPolys(x)}(β) ∧
+          listCoefficient{parametricPolys(x)}([], append{parametricPolys(x)}(
+            listFilter{parametricPolys(x)}(lengthAt(S, m), xs), β), i) =
+          listCoefficient{parametricPolys(x)}([], β, i)) ∨
+        (i - length{parametricPolys(x)}(β) <
+            length{parametricPolys(x)}(listFilter{parametricPolys(x)}(lengthAt(S, m), xs)) ∧
+          listCoefficient{parametricPolys(x)}([], append{parametricPolys(x)}(
+            listFilter{parametricPolys(x)}(lengthAt(S, m), xs), β), i) =
+          listCoefficient{parametricPolys(x)}([],
+            listFilter{parametricPolys(x)}(lengthAt(S, m), xs), i - length{parametricPolys(x)}(β)))
+      intros i hi bound
+      have iNat := nat.omega.backward with hi
+      have βNat : Nat(length{parametricPolys(x)}(β)) by typecheck
+      have levelNat : Nat(length{parametricPolys(x)}(
+        listFilter{parametricPolys(x)}(lengthAt(S, m), xs))) by typecheck
+      rw size at bound
+      by_cases early : i < length{parametricPolys(x)}(β)
+      . left
+        exact ⟨early, (listCoefficient.append_left at parametricPolys(x), [], β,
+          listFilter{parametricPolys(x)}(lengthAt(S, m), xs), i with listβ, level, early)⟩
+      . right
+        have offset : (i - length{parametricPolys(x)}(β)) + length{parametricPolys(x)}(β) = i
+          by omega
+        have within : i - length{parametricPolys(x)}(β) <
+            length{parametricPolys(x)}(listFilter{parametricPolys(x)}(lengthAt(S, m), xs))
+          by omega
+        have shifted := listCoefficient.append_right at parametricPolys(x), [], β,
+          listFilter{parametricPolys(x)}(lengthAt(S, m), xs), i - length{parametricPolys(x)}(β)
+          with listβ, level
+        rw offset at shifted
+        exact ⟨within, shifted⟩
+    have supportAll : listSupport{parametricPolys(x)}(append{parametricPolys(x)}(
+        listFilter{parametricPolys(x)}(lengthAt(S, m), xs), β)) = lengthBelow(S, succ(m))
+      rw [(listSupport.append at parametricPolys(x),
+        listFilter{parametricPolys(x)}(lengthAt(S, m), xs), β with level, listβ), supportβ]
+      ext p
+      constructor
+      . intro member
+        apply lengthBelow.membership.backward
+        cases (union2.membership.forward with member) with below | levelled
+        . obtain ⟨inS, small⟩ := lengthBelow.membership.forward with below
+          refine ⟨inS, ?_⟩
+          arith
+        . have filtered := (listFilter.mem_support at parametricPolys(x), lengthAt(S, m), p, xs
+            with list, levelled).right
+          obtain ⟨inS, exact⟩ := lengthAt.membership.forward with filtered
+          refine ⟨inS, ?_⟩
+          arith
+      . intro member
+        obtain ⟨inS, small⟩ := lengthBelow.membership.forward with member
+        have pNat : Nat(polyLength(p)) by typecheck
+        by_cases lower : polyLength(p) < m
+        . apply union2.membership.backward
+          left
+          exact lengthBelow.membership.backward with ⟨inS, lower⟩
+        . apply union2.membership.backward
+          right
+          have exact : polyLength(p) = m by arith
+          have levelled := lengthAt.membership.backward with ⟨inS, exact⟩
+          exact (listFilter.mem_support_iff at parametricPolys(x), lengthAt(S, m), p, xs with
+            list).backward with ⟨(covers with p, inS), levelled⟩
+    refine ⟨append{parametricPolys(x)}(listFilter{parametricPolys(x)}(lengthAt(S, m), xs), β),
+      whole, supportAll, ?_, ?_⟩
+    . intros i hi bound
+      cases (entries with i, hi, bound) with early | late
+      . obtain ⟨iβ, same⟩ := early
+        rw same
+        have small := boundβ with i, hi, iβ
+        arith
+      . obtain ⟨iL, same⟩ := late
+        have iNat := nat.omega.backward with hi
+        have differenceIn : i - length{parametricPolys(x)}(β) ∈ ℕ by typecheck
+        rw same
+        have exact := levelEntries with i - length{parametricPolys(x)}(β), differenceIn, iL
+        arith
+    . intros i hi bound
+      have iNat := nat.omega.backward with hi
+      have nextIn : succ(i) ∈ ℕ by typecheck
+      have iBound : i < length{parametricPolys(x)}(append{parametricPolys(x)}(
+        listFilter{parametricPolys(x)}(lengthAt(S, m), xs), β)) by arith
+      have βNat : Nat(length{parametricPolys(x)}(β)) by typecheck
+      cases (entries with i, hi, iBound) with early | late
+      . obtain ⟨iβ, same⟩ := early
+        rw same
+        have small := boundβ with i, hi, iβ
+        cases (entries with succ(i), nextIn, bound) with nextEarly | nextLate
+        . obtain ⟨nextβ, nextSame⟩ := nextEarly
+          rw nextSame
+          exact adjacentβ with i, hi, nextβ
+        . obtain ⟨nextL, nextSame⟩ := nextLate
+          have differenceIn : succ(i) - length{parametricPolys(x)}(β) ∈ ℕ by typecheck
+          rw nextSame
+          have exact := levelEntries with succ(i) - length{parametricPolys(x)}(β), differenceIn,
+            nextL
+          arith
+      . obtain ⟨iL, same⟩ := late
+        have differenceIn : i - length{parametricPolys(x)}(β) ∈ ℕ by typecheck
+        rw same
+        have exact := levelEntries with i - length{parametricPolys(x)}(β), differenceIn, iL
+        cases (entries with succ(i), nextIn, bound) with nextEarly | nextLate
+        . obtain ⟨nextβ, _⟩ := nextEarly
+          exfalso
+          have iβ : i < length{parametricPolys(x)}(β) by arith
+          have front := listCoefficient.append_left at parametricPolys(x), [], β,
+            listFilter{parametricPolys(x)}(lengthAt(S, m), xs), i with listβ, level, iβ
+          have small := boundβ with i, hi, iβ
+          rw [← front, same] at small
+          arith
+        . obtain ⟨nextL, nextSame⟩ := nextLate
+          have nextDifferenceIn : succ(i) - length{parametricPolys(x)}(β) ∈ ℕ by typecheck
+          rw nextSame
+          have nextExact := levelEntries with succ(i) - length{parametricPolys(x)}(β),
+            nextDifferenceIn, nextL
+          arith
+
 theorem MuchnikSequence.exists (x S : Set)
   requires polys : S ⊆ parametricPolys(x)
   requires muchnik : MuchnikSet(S)
-  shows ∃ β, MuchnikSequence(β) ∧ listSupport{ringTerms}(β) = S
+  shows ∃ β, MuchnikSequence(x, β) ∧ listSupport{parametricPolys(x)}(β) = S
 proof
-  sorry
+  obtain ⟨D, hD, bound⟩ := lengths.bounded with muchnik.left
+  have dNat := nat.omega.backward with hD
+  obtain ⟨xs, list, coversP⟩ := Finite.cover_in at S, parametricPolys(x) with muchnik.left, polys
+  obtain ⟨β, listβ, supportβ, _, adjacent⟩ := lengthLevels.list at x, S, xs, succ(D) with list,
+    coversP
+  have all : lengthBelow(S, succ(D)) = S
+    ext p
+    constructor
+    . intro member
+      exact (lengthBelow.membership.forward with member).left
+    . intro member
+      have small := bound with p, member
+      apply lengthBelow.membership.backward
+      refine ⟨member, ?_⟩
+      arith
+  rw all at supportβ
+  have sequence : MuchnikSequence(x, β)
+    unfold MuchnikSequence
+    rw supportβ
+    exact ⟨listβ, muchnik, adjacent⟩
+  exact ⟨β, sequence, supportβ⟩
 
 -- [Lemma 2.1.26] Nonempty initial segments of a Muchnik sequence are
 -- Muchnik sequences.
-theorem MuchnikSequence.prefix (β : Set) (k : Nat)
-  requires sequence : MuchnikSequence(β)
-  requires positive : k ≠ 0
-  shows MuchnikSequence(listTake{ringTerms}(k, β))
+-- Along a Muchnik sequence lengths never decrease, between any two
+-- positions.
+private theorem MuchnikSequence.monotone (x β : Set) (j : Nat)
+  requires sequence : MuchnikSequence(x, β)
+  shows ∀ i ∈ ℕ, i ≤ j → j < length{parametricPolys(x)}(β) →
+    polyLength(listCoefficient{parametricPolys(x)}([], β, i)) ≤
+      polyLength(listCoefficient{parametricPolys(x)}([], β, j))
 proof
-  sorry
+  obtain ⟨_, _, adjacent⟩ := sequence
+  induction j
+  | zero =>
+    intros i hi below bound
+    have same : i = 0 by arith
+    rw same
+    arith
+  | succ(m) using ih =>
+    intros i hi below bound
+    have iNat := nat.omega.backward with hi
+    have mIn : m ∈ ℕ by typecheck
+    by_cases equal : i = succ(m)
+    . rw equal
+      arith
+    . have earlier : i ≤ m by arith
+      have shorter : m < length{parametricPolys(x)}(β) by arith
+      have step := adjacent with m, mIn, bound
+      have before := ih with i, hi, earlier, shorter
+      arith
+
+-- The positions of listTake(k, β) below k are those of β.
+private theorem listTake.position (A β : Set) (k j : Nat)
+  requires list : List(A, β)
+  requires belowK : j < k
+  requires belowLength : j < length{A}(β)
+  shows j < length{A}(listTake{A}(k, β)) ∧
+    listCoefficient{A}([], listTake{A}(k, β), j) = listCoefficient{A}([], β, j)
+proof
+  have entry := listTake.coefficient at A, [], β, k, j with list, belowK
+  refine ⟨?_, entry⟩
+  by_cases short : k ≤ length{A}(β)
+  . rw (listTake.length at A, β, k with list, short)
+    exact belowK
+  . have long : length{A}(β) ≤ k by arith
+    rw (listTake.all at A, β, k with list, long)
+    exact belowLength
+
+private theorem listTake.index (A β y : Set) (k : Nat)
+  requires list : List(A, β)
+  requires member : y ∈ listSupport{A}(listTake{A}(k, β))
+  shows ∃ i, Nat(i) ∧ i < k ∧ i < length{A}(β) ∧ listCoefficient{A}([], β, i) = y
+proof
+  have taken := listTake.closed at A, β, k with list
+  obtain ⟨i, iNat, bound, value⟩ := (listSupport.mem_iff_index at A, [], y,
+    listTake{A}(k, β) with taken).forward with member
+  have countBound := listTake.length_le_count at A, β, k with list
+  have lengthBound := listTake.length_le at A, β, k with list
+  have belowK : i < k by arith
+  have belowLength : i < length{A}(β) by arith
+  have entry := listTake.coefficient at A, [], β, k, i with list, belowK
+  rw entry at value
+  exact ⟨i, iNat, belowK, belowLength, value⟩
+
+-- A member of β shorter than an entry at position i < k sits before it.
+private theorem MuchnikSequence.earlier (x β y : Set) (k i : Nat)
+  requires sequence : MuchnikSequence(x, β)
+  requires member : y ∈ listSupport{parametricPolys(x)}(β)
+  requires belowK : i < k
+  requires belowLength : i < length{parametricPolys(x)}(β)
+  requires shorter : polyLength(y) < polyLength(listCoefficient{parametricPolys(x)}([], β, i))
+  shows y ∈ listSupport{parametricPolys(x)}(listTake{parametricPolys(x)}(k, β))
+proof
+  have copy := sequence
+  obtain ⟨list, _⟩ := copy
+  obtain ⟨j, jNat, jBound, value⟩ := (listSupport.mem_iff_index at parametricPolys(x), [], y, β
+    with list).forward with member
+  have before : j < i
+    by_contra after
+    have later : i ≤ j by arith
+    have iIn : i ∈ ℕ by typecheck
+    have ordered := MuchnikSequence.monotone at x, β, j with sequence, i, iIn, later, jBound
+    rw value at ordered
+    arith
+  have jBelowK : j < k by arith
+  obtain ⟨position, entry⟩ := listTake.position at parametricPolys(x), β, k, j with list, jBelowK,
+    jBound
+  rw value at entry
+  have taken := listTake.closed at parametricPolys(x), β, k with list
+  exact (listSupport.mem_iff_index at parametricPolys(x), [], y,
+    listTake{parametricPolys(x)}(k, β) with taken).backward with ⟨j, jNat, position, entry⟩
+
+theorem operations.strict (x p : Set)
+  requires poly : p ∈ parametricPolys(x)
+  requires nonempty : p ≠ []
+  shows polyLength(tail(p)) < polyLength(p) ∧ polyLength(derivative(p)) < polyLength(p)
+proof
+  obtain ⟨tailPoly, tailShorter⟩ := tail.length at x, p with poly, nonempty
+  obtain ⟨derivativePoly, derivativeShorter⟩ := derivative.length at x, p with poly, nonempty
+  obtain ⟨size, _⟩ := polyLength.value at x, p with poly
+  obtain ⟨tailSize, _⟩ := polyLength.value at x, tail(p) with tailPoly
+  obtain ⟨derivativeSize, _⟩ := polyLength.value at x, derivative(p) with derivativePoly
+  rw [size, tailSize, derivativeSize]
+  exact ⟨tailShorter, derivativeShorter⟩
+
+theorem MuchnikSequence.prefix (x β : Set) (k : Nat)
+  requires sequence : MuchnikSequence(x, β)
+  requires positive : k ≠ 0
+  shows MuchnikSequence(x, listTake{parametricPolys(x)}(k, β))
+proof
+  have copy := sequence
+  obtain ⟨list, muchnik, adjacent⟩ := copy
+  obtain ⟨_, inhabited, tails, derivatives, prems⟩ := muchnik
+  obtain ⟨emptyTail, emptyDerivative⟩ := emptyPoly.operations
+  have polys := listSupport.subset at parametricPolys(x), β with list
+  have taken := listTake.closed at parametricPolys(x), β, k with list
+  have subset := listTake.support_subset at parametricPolys(x), β, k with list
+  have countBound := listTake.length_le_count at parametricPolys(x), β, k with list
+  have lengthBound := listTake.length_le at parametricPolys(x), β, k with list
+  have nonemptyTaken : Nonempty(listSupport{parametricPolys(x)}(listTake{parametricPolys(x)}(k, β)))
+    obtain ⟨y, hy⟩ := inhabited
+    obtain ⟨j, jNat, jBound, _⟩ := (listSupport.mem_iff_index at parametricPolys(x), [], y, β
+      with list).forward with hy
+    have zeroNat : Nat(0) by typecheck
+    have zeroK : 0 < k by arith
+    have zeroLength : 0 < length{parametricPolys(x)}(β) by arith
+    obtain ⟨position, entry⟩ := listTake.position at parametricPolys(x), β, k, 0 with list,
+      zeroK, zeroLength
+    have member := (listSupport.mem_iff_index at parametricPolys(x), [],
+      listCoefficient{parametricPolys(x)}([], β, 0), listTake{parametricPolys(x)}(k, β) with
+      taken).backward with ⟨0, zeroNat, position, entry⟩
+    exact ⟨listCoefficient{parametricPolys(x)}([], β, 0), member⟩
+  have muchnikTaken : MuchnikSet(listSupport{parametricPolys(x)}(listTake{parametricPolys(x)}(k, β)))
+    unfold MuchnikSet
+    refine ⟨(listSupport.finite at parametricPolys(x), listTake{parametricPolys(x)}(k, β) with
+      taken), nonemptyTaken, ?_, ?_, ?_⟩
+    . intros p hp
+      obtain ⟨i, iNat, iK, iL, value⟩ := listTake.index at parametricPolys(x), β, p, k with list, hp
+      have pIn := subset with p, hp
+      by_cases empty : p = []
+      . rw [empty, emptyTail]
+        rw empty at hp
+        exact hp
+      . have strict := operations.strict at x, p with (polys with p, pIn), empty
+        have shorter : polyLength(tail(p)) <
+            polyLength(listCoefficient{parametricPolys(x)}([], β, i))
+          rw value
+          exact strict.left
+        exact MuchnikSequence.earlier at x, β, tail(p), k, i with sequence, (tails with p, pIn),
+          iK, iL, shorter
+    . intros p hp
+      obtain ⟨i, iNat, iK, iL, value⟩ := listTake.index at parametricPolys(x), β, p, k with list, hp
+      have pIn := subset with p, hp
+      by_cases empty : p = []
+      . rw [empty, emptyDerivative]
+        rw empty at hp
+        exact hp
+      . have strict := operations.strict at x, p with (polys with p, pIn), empty
+        have shorter : polyLength(derivative(p)) <
+            polyLength(listCoefficient{parametricPolys(x)}([], β, i))
+          rw value
+          exact strict.right
+        exact MuchnikSequence.earlier at x, β, derivative(p), k, i with sequence,
+          (derivatives with p, pIn), iK, iL, shorter
+    . intros p hp q hq nonempty degree
+      obtain ⟨l, lNat, lK, lL, value⟩ := listTake.index at parametricPolys(x), β, q, k with list, hq
+      have pIn := subset with p, hp
+      have qIn := subset with q, hq
+      have strict := prem.shorter at x, p, q with (polys with p, pIn), (polys with q, qIn),
+        nonempty, degree
+      have shorter : polyLength(prem(p, q)) <
+          polyLength(listCoefficient{parametricPolys(x)}([], β, l))
+        rw value
+        exact strict.right
+      exact MuchnikSequence.earlier at x, β, prem(p, q), k, l with sequence,
+        (prems with p, pIn, q, qIn, nonempty, degree), lK, lL, shorter
+  unfold MuchnikSequence
+  refine ⟨taken, muchnikTaken, ?_⟩
+  intros i hi bound
+  have iNat := nat.omega.backward with hi
+  have nextK : succ(i) < k by arith
+  have iK : i < k by arith
+  have nextL : succ(i) < length{parametricPolys(x)}(β) by arith
+  have iL : i < length{parametricPolys(x)}(β) by arith
+  obtain ⟨_, here⟩ := listTake.position at parametricPolys(x), β, k, i with list, iK, iL
+  obtain ⟨_, next⟩ := listTake.position at parametricPolys(x), β, k, succ(i) with list, nextK,
+    nextL
+  rw [here, next]
+  exact adjacent with i, hi, nextL
 
 -- The k-th formal derivative.
 def derivativeIterate (p : Set, k : Nat) -> Set
@@ -111,10 +1143,88 @@ def derivativeIterate (p : Set, k : Nat) -> Set
 -- The d-th derivative of a polynomial of degree d is the constant d!·α,
 -- α its leading coefficient, and it is an earlier member of any Muchnik
 -- sequence ending in p: the row the lifting lemmas read first.
-theorem MuchnikSequence.leading_row (β p : Set)
-  requires sequence : MuchnikSequence(append{ringTerms}(p :: [], β))
+private theorem append.last_member (A p : Set) (β : List(A))
+  requires whole : List(A, append(p :: [], β))
+  shows p ∈ A
+proof
+  induction β
+  | List.nil =>
+    intro whole
+    simp [append] at whole
+    exact (List.cons_parts with whole).left
+  | List.cons(c, rest) using ih =>
+    intro whole
+    simp [append] at whole
+    exact ih with (List.cons_parts with whole).right
+
+-- The derivatives of p stay in a Muchnik set and lose a degree each time.
+theorem derivativeIterate.shorter (x S p : Set) (k : Nat)
+  requires polys : S ⊆ parametricPolys(x)
+  requires muchnik : MuchnikSet(S)
+  requires member : p ∈ S
+  shows derivativeIterate(p, k) ∈ S ∧
+    polyLength(derivativeIterate(p, k)) ≤ polyLength(p) - k
+proof
+  obtain ⟨_, _, _, derivatives, _⟩ := muchnik
+  induction k
+  | zero =>
+    rw derivativeIterate
+    refine ⟨member, ?_⟩
+    omega
+  | succ(j) using ih =>
+    obtain ⟨inside, bound⟩ := ih
+    rw derivativeIterate
+    refine ⟨(derivatives with derivativeIterate(p, j), inside), ?_⟩
+    have poly := polys with derivativeIterate(p, j), inside
+    by_cases empty : derivativeIterate(p, j) = []
+    . obtain ⟨_, emptyDerivative⟩ := emptyPoly.operations
+      obtain ⟨_, emptyLength⟩ := emptyPoly.poly at x
+      rw [empty, emptyDerivative, emptyLength]
+      omega
+    . obtain ⟨derivativePoly, shorter⟩ := derivative.length at x, derivativeIterate(p, j) with
+        poly, empty
+      obtain ⟨size, list, _⟩ := polyLength.value at x, derivativeIterate(p, j) with poly
+      obtain ⟨derivativeSize, derivativeList, _⟩ := polyLength.value at x,
+        derivative(derivativeIterate(p, j)) with derivativePoly
+      rw derivativeSize
+      rw size at bound
+      omega
+
+theorem MuchnikSequence.leading_row (x β p : Set)
+  requires list : List(parametricPolys(x), β)
+  requires sequence : MuchnikSequence(x, append{parametricPolys(x)}(p :: [], β))
   requires nonconstant : 1 < polyLength(p)
-  shows derivativeIterate(p, polyLength(p) - 1) ∈ listSupport{ringTerms}(β) ∧
+  shows derivativeIterate(p, polyLength(p) - 1) ∈ listSupport{parametricPolys(x)}(β) ∧
     polyLength(derivativeIterate(p, polyLength(p) - 1)) ≤ 1
 proof
-  sorry
+  obtain ⟨whole, muchnik, _⟩ := sequence
+  have poly := append.last_member at parametricPolys(x), p, β with list, whole
+  have single : List(parametricPolys(x), p :: []) by typecheck
+  have polys := listSupport.subset at parametricPolys(x),
+    append{parametricPolys(x)}(p :: [], β) with whole
+  have pLast : p ∈ listSupport{parametricPolys(x)}(p :: [])
+    rw (listSupport.singleton with poly)
+    simp
+  have pIn := listSupport.mem_append_right at parametricPolys(x), p, β, p :: [] with list, single,
+    pLast
+  have stepsNat : Nat(polyLength(p) - 1) by typecheck
+  obtain ⟨inside, bound⟩ := derivativeIterate.shorter at x,
+    listSupport{parametricPolys(x)}(append{parametricPolys(x)}(p :: [], β)), p,
+    polyLength(p) - 1 with polys, muchnik, pIn
+  have pNat : Nat(polyLength(p)) by typecheck
+  have swapped : 1 + (polyLength(p) - 1) = polyLength(p) by omega
+  have one := sub.add_right at 1, polyLength(p) - 1
+  rw swapped at one
+  rw one at bound
+  have small := bound
+  refine ⟨?_, small⟩
+  cases ((listSupport.mem_append_iff at parametricPolys(x),
+      derivativeIterate(p, polyLength(p) - 1), β, p :: [] with list, single).forward with inside)
+    with early | last
+  . exact early
+  . exfalso
+    rw (listSupport.singleton with poly) at last
+    simp at last
+    rw last at small
+    arith
+

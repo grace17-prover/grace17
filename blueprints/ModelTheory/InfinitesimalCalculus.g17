@@ -16,6 +16,7 @@ import Nonstandard
 import Grace.Cumulus.Real.Analysis.Integration.IndefiniteIntegral
 import Grace.Cumulus.Real.Sqrt
 import Grace.Cumulus.Real.Analysis.OpenIntervals
+import Grace.Cumulus.Real.Analysis.Integration.FTCFirst
 
 -- Division in *ℝ through the extension of x ↦ 1/x.
 def reciprocal : Set := (x ∈ ℝ ↦ realInvValue(x))
@@ -39,7 +40,9 @@ notation function "Δ(f, x, dx)" => increment(U, f, x, dx) via hypothesis Nonpri
 -- The worked examples.
 def square : Set := (x ∈ ℝ ↦ realMulValue(x, x))
 def cube : Set := (x ∈ ℝ ↦ realMulValue(x, realMulValue(x, x)))
-def sqrtFunction : Set := (x ∈ ℝ ↦ realSqrt(x))
+-- √ of |x|, so that the function is total on ℝ (realSqrt is a real only
+-- at nonnegative arguments); it is √x for x ≥ 0.
+def sqrtFunction : Set := (x ∈ ℝ ↦ realSqrt(abs(x)))
 
 -- Hyperfinite sums: Σ_{k<N} u(k) for a hypernatural N is the extension of
 -- the partial-sum sequence, evaluated at N.
@@ -54,26 +57,675 @@ def leftTerms (f A H : Set) : Set :=
 def leftRiemannSums (f A B : Set) : Set :=
   (n ∈ ℕ ↦ realPartialSum(leftTerms(f, A, stepWidth(A, B, n)), n))
 
+-- The partial sums of a sequence of reals form a sequence of reals.
+theorem partialSums.sequence (u : Set)
+  requires sequence : RealSequence(u)
+  shows RealSequence(partialSums(u))
+proof
+  have lambda : LambdaOn(partialSums(u), ℕ)
+    unfold partialSums
+    typecheck
+  have values : ∀ n ∈ ℕ, partialSums(u)(n) = realPartialSum(u, n)
+    intros n hn
+    unfold partialSums
+    simp [hn]
+  unfold RealSequence
+  apply LambdaOn.function_between with lambda
+  intros n hn
+  have nNat := nat.omega.backward with hn
+  rw (values with n, hn)
+  have real := realPartialSum.real at u, n with sequence
+  simp [Real] at real
+  exact real
+
+-- The worked examples are functions on ℝ.
+theorem square.function
+  shows (square : ℝ → ℝ) ∧ (∀ x ∈ ℝ, square(x) = x * x)
+proof
+  have values : ∀ x ∈ ℝ, square(x) = x * x
+    intros x hx
+    unfold square
+    simp [hx]
+    unfold realMulValue
+    rfl
+  have lambda : LambdaOn(square, ℝ)
+    unfold square
+    typecheck
+  have function : square : ℝ → ℝ
+    apply LambdaOn.function_between with lambda
+    intros x hx
+    rw (values with x, hx)
+    typecheck
+  exact ⟨function, values⟩
+
+theorem cube.function
+  shows (cube : ℝ → ℝ) ∧ (∀ x ∈ ℝ, cube(x) = x * (x * x))
+proof
+  have values : ∀ x ∈ ℝ, cube(x) = x * (x * x)
+    intros x hx
+    unfold cube
+    simp [hx]
+    unfold realMulValue
+    rfl
+  have lambda : LambdaOn(cube, ℝ)
+    unfold cube
+    typecheck
+  have function : cube : ℝ → ℝ
+    apply LambdaOn.function_between with lambda
+    intros x hx
+    rw (values with x, hx)
+    typecheck
+  exact ⟨function, values⟩
+
+theorem reciprocal.function
+  shows (reciprocal : ℝ → ℝ) ∧ (∀ x ∈ ℝ, reciprocal(x) = realInvValue(x))
+proof
+  have values : ∀ x ∈ ℝ, reciprocal(x) = realInvValue(x)
+    intros x hx
+    unfold reciprocal
+    simp [hx]
+  have lambda : LambdaOn(reciprocal, ℝ)
+    unfold reciprocal
+    typecheck
+  have function : reciprocal : ℝ → ℝ
+    apply LambdaOn.function_between with lambda
+    intros x hx
+    rw (values with x, hx)
+    typecheck
+  exact ⟨function, values⟩
+
+-- If e · q = κ with q at least c/2, then κ < r·c/2 forces e < r.
+private theorem scaled.contradiction (e q c r κ : Real)
+  requires product : e * q = κ
+  requires half : c ≤ q + q
+  requires positiveC : (0:R) < c
+  requires positiveR : (0:R) < r
+  requires small : κ < r * c / 2
+  requires large : r ≤ e
+  shows False
+proof
+  have positiveQ : (0:R) < q by linarith
+  have first : r * q ≤ e * q by nlinarith
+  have second : r * c ≤ r * (q + q) by nlinarith
+  linarith
+
+-- The error of the difference quotient of 1/x at X, for a step k that is
+-- small against X: it is k/(X²(X + k)), below r once |k| < r|X|³/2.
+private theorem reciprocal.error_bound (X k r : Real)
+  requires nonzeroX : X ≠ 0
+  requires nonzeroK : k ≠ 0
+  requires positive : (0:R) < r
+  requires near : abs(k) < abs(X) / 2
+  requires small : abs(k) < r * (abs(X) * abs(X) * abs(X)) / 2
+  shows abs((realInvValue(X + k) - realInvValue(X)) / k + realInvValue(X * X)) < r
+proof
+  have absX := abs.positive_of_ne at X with nonzeroX
+  have triangle := abs.triangle at X + k, -k
+  have negK := abs.neg at k
+  have shift : X + k + -k = X by ring
+  rw shift at triangle
+  have lower : abs(X) / 2 < abs(X + k) by linarith
+  have sumNonzero : X + k ≠ (0:R)
+    intro zero
+    rw zero at lower
+    have absZero := abs.zero
+    linarith
+  have productNonzero : X * X ≠ (0:R) := realMulValue.nonzero with nonzeroX, nonzeroX
+  have key : ((realInvValue(X + k) - realInvValue(X)) / k + realInvValue(X * X)) * (X * X * (X + k)) = k by ring
+  have absKey : abs(((realInvValue(X + k) - realInvValue(X)) / k + realInvValue(X * X)) * (X * X * (X + k))) =
+      abs(k)
+    rw key
+  rw [abs.mul, abs.mul, abs.mul] at absKey
+  have errorNonneg := abs.nonnegative at (realInvValue(X + k) - realInvValue(X)) / k + realInvValue(X * X)
+  have square : (0:R) < abs(X) * abs(X) by nlinarith
+  have gap : (0:R) < abs(X + k) - abs(X) / 2 by linarith
+  have gapProduct : (0:R) < abs(X) * abs(X) * (abs(X + k) - abs(X) / 2) by nlinarith
+  have cube : (0:R) < abs(X) * abs(X) * abs(X) by nlinarith
+  have q1 : abs(X) * abs(X) * (abs(X) / 2) ≤ abs(X) * abs(X) * abs(X + k) by linarith
+  have halfEq : abs(X) * abs(X) * (abs(X) / 2) + abs(X) * abs(X) * (abs(X) / 2) = abs(X) * abs(X) * abs(X) by ring
+  have half : abs(X) * abs(X) * abs(X) ≤ abs(X) * abs(X) * abs(X + k) + abs(X) * abs(X) * abs(X + k)
+    rw ← halfEq
+    linarith
+  by_contra big
+  have large : r ≤ abs((realInvValue(X + k) - realInvValue(X)) / k + realInvValue(X * X)) by linarith
+  exact scaled.contradiction at abs((realInvValue(X + k) - realInvValue(X)) / k + realInvValue(X * X)),
+    abs(X) * abs(X) * abs(X + k), abs(X) * abs(X) * abs(X), r, abs(k) with absKey, half, cube, positive, small, large
+
+theorem sqrtFunction.function
+  shows (sqrtFunction : ℝ → ℝ) ∧ (∀ x ∈ ℝ, (0:R) ≤ x → sqrtFunction(x) = realSqrt(x))
+proof
+  have values : ∀ x ∈ ℝ, sqrtFunction(x) = realSqrt(abs(x))
+    intros x hx
+    unfold sqrtFunction
+    simp [hx]
+  have lambda : LambdaOn(sqrtFunction, ℝ)
+    unfold sqrtFunction
+    typecheck
+  have function : sqrtFunction : ℝ → ℝ
+    apply LambdaOn.function_between with lambda
+    intros x hx
+    rw (values with x, hx)
+    have nonneg := abs.nonnegative at x
+    have real := realSqrt.real at abs(x) with nonneg
+    simp [Real] at real
+    exact real
+  refine ⟨function, ?_⟩
+  intros x hx nonneg
+  rw [(values with x, hx), (abs.of_nonnegative at x with nonneg)]
+
+-- The error of the difference quotient of √x at X > 0, for a step k small
+-- against X: it is below r once |k| < r·√X·X.
+private theorem sqrt.error_bound (X k r : Real)
+  requires positiveX : (0:R) < X
+  requires nonzeroK : k ≠ 0
+  requires positive : (0:R) < r
+  requires near : abs(k) < X / 2
+  requires small : abs(k) < r * (realSqrt(X) * X)
+  shows abs((realSqrt(X + k) - realSqrt(X)) / k - realInvValue(realSqrt(X) + realSqrt(X))) < r
+proof
+  have nonnegX : (0:R) ≤ X by linarith
+  have shiftPositive : (0:R) < X + k by linarith
+  have nonnegShift : (0:R) ≤ X + k by linarith
+  have tReal := realSqrt.real at X with nonnegX
+  have sReal := realSqrt.real at X + k with nonnegShift
+  have tNonneg := realSqrt.nonneg at X with nonnegX
+  have sNonneg := realSqrt.nonneg at X + k with nonnegShift
+  have tSquare := realSqrt.square at X with nonnegX
+  have sSquare := realSqrt.square at X + k with nonnegShift
+  have tPositive : (0:R) < realSqrt(X)
+    by_contra notPositive
+    have zero : realSqrt(X) = (0:R) by linarith
+    rw zero at tSquare
+    linarith
+  have sumPositive : (0:R) < realSqrt(X + k) + realSqrt(X) by linarith
+  have sumNonzero : realSqrt(X + k) + realSqrt(X) ≠ (0:R) by linarith
+  have doubleNonzero : realSqrt(X) + realSqrt(X) ≠ (0:R) by linarith
+  have difference : (realSqrt(X + k) - realSqrt(X)) * (realSqrt(X + k) + realSqrt(X)) = k
+    have expand : (realSqrt(X + k) - realSqrt(X)) * (realSqrt(X + k) + realSqrt(X)) =
+        realSqrt(X + k) * realSqrt(X + k) - realSqrt(X) * realSqrt(X) by ring
+    rw [expand, sSquare, tSquare]
+    ring
+  have quotient : (realSqrt(X + k) - realSqrt(X)) / k = realInvValue(realSqrt(X + k) + realSqrt(X))
+    have step : realSqrt(X + k) - realSqrt(X) =
+        (realSqrt(X + k) - realSqrt(X)) * (realSqrt(X + k) + realSqrt(X)) *
+          realInvValue(realSqrt(X + k) + realSqrt(X)) by ring
+    rw difference at step
+    rw step
+    ring
+  have key : ((realSqrt(X + k) - realSqrt(X)) / k - realInvValue(realSqrt(X) + realSqrt(X))) *
+      ((realSqrt(X) + realSqrt(X)) * ((realSqrt(X + k) + realSqrt(X)) * (realSqrt(X + k) + realSqrt(X)))) =
+      realSqrt(X) * realSqrt(X) - realSqrt(X + k) * realSqrt(X + k)
+    rw quotient
+    ring
+  rw [tSquare, sSquare] at key
+  have absKey : abs(((realSqrt(X + k) - realSqrt(X)) / k - realInvValue(realSqrt(X) + realSqrt(X))) *
+      ((realSqrt(X) + realSqrt(X)) * ((realSqrt(X + k) + realSqrt(X)) * (realSqrt(X + k) + realSqrt(X))))) =
+      abs(k)
+    rw key
+    have negate : X - (X + k) = -k by ring
+    rw negate
+    exact abs.neg at k
+  have doublePositive : (0:R) < realSqrt(X) + realSqrt(X) by linarith
+  have squarePositive := realMulValue.positive with sumPositive, sumPositive
+  have scalePositive := realMulValue.positive with doublePositive, squarePositive
+  have scaleNonneg : (0:R) ≤ (realSqrt(X) + realSqrt(X)) * ((realSqrt(X + k) + realSqrt(X)) * (realSqrt(X + k) + realSqrt(X)))
+    linarith
+  rw [abs.mul, (abs.of_nonnegative at (realSqrt(X) + realSqrt(X)) * ((realSqrt(X + k) + realSqrt(X)) *
+    (realSqrt(X + k) + realSqrt(X))) with scaleNonneg)] at absKey
+  have sumSquare : X ≤ (realSqrt(X + k) + realSqrt(X)) * (realSqrt(X + k) + realSqrt(X)) by nlinarith
+  have c1 := realMulValue.positive with tPositive, positiveX
+  have excess : (0:R) < (realSqrt(X + k) + realSqrt(X)) * (realSqrt(X + k) + realSqrt(X)) - X
+    have sPositive : (0:R) < realSqrt(X + k)
+      by_contra notPositive
+      have zero : realSqrt(X + k) = (0:R) by linarith
+      rw zero at sSquare
+      linarith
+    have cross := realMulValue.positive with sPositive, tPositive
+    have sq := realMulValue.positive with sPositive, sPositive
+    have expand : (realSqrt(X + k) + realSqrt(X)) * (realSqrt(X + k) + realSqrt(X)) - X =
+        realSqrt(X + k) * realSqrt(X + k) + (realSqrt(X + k) * realSqrt(X) + realSqrt(X + k) * realSqrt(X)) +
+          (realSqrt(X) * realSqrt(X) - X) by ring
+    rw [expand, tSquare]
+    linarith
+  have scaled := realMulValue.positive with tPositive, excess
+  have half : realSqrt(X) * X + realSqrt(X) * X ≤
+      (realSqrt(X) + realSqrt(X)) * ((realSqrt(X + k) + realSqrt(X)) * (realSqrt(X + k) + realSqrt(X))) +
+      (realSqrt(X) + realSqrt(X)) * ((realSqrt(X + k) + realSqrt(X)) * (realSqrt(X + k) + realSqrt(X)))
+    linarith
+  have small2 : abs(k) < r * (realSqrt(X) * X + realSqrt(X) * X) / 2 by linarith
+  by_contra big
+  have large : r ≤ abs((realSqrt(X + k) - realSqrt(X)) / k - realInvValue(realSqrt(X) + realSqrt(X))) by linarith
+  have cPositive : (0:R) < realSqrt(X) * X + realSqrt(X) * X by linarith
+  exact scaled.contradiction at abs((realSqrt(X + k) - realSqrt(X)) / k - realInvValue(realSqrt(X) + realSqrt(X))),
+    (realSqrt(X) + realSqrt(X)) * ((realSqrt(X + k) + realSqrt(X)) * (realSqrt(X + k) + realSqrt(X))),
+    realSqrt(X) * X + realSqrt(X) * X, r, abs(k) with absKey, half, cPositive, positive, small2, large
+
+-- The left Riemann sums are the Riemann sums of Cumulus over the equal
+-- partition, tagged at left ends.
+theorem affinePoint.closed (A H : Real) (n : Nat)
+  shows affinePoint(A, H, n) = A + realNat(n) * H
+proof
+  induction n
+  | zero =>
+    rw [affinePoint, realNat.zero]
+    ring
+  | succ(k) using ih =>
+    have kReal := realNat.real at k
+    rw [affinePoint.succ, ih, realNat.succ_add]
+    ring
+
+theorem leftTerms.sequence (f A H : Set)
+  requires function : f : ℝ → ℝ
+  requires realA : A ∈ ℝ
+  requires realH : H ∈ ℝ
+  shows RealSequence(leftTerms(f, A, H)) ∧
+    ∀ k ∈ ℕ, leftTerms(f, A, H)(k) = realMulValue(f(realAddValue(A, realMulValue(realNat(k), H))), H)
+proof
+  have values : ∀ k ∈ ℕ, leftTerms(f, A, H)(k) = realMulValue(f(realAddValue(A, realMulValue(realNat(k), H))), H)
+    intros k hk
+    unfold leftTerms
+    simp [hk]
+  have lambda : LambdaOn(leftTerms(f, A, H), ℕ)
+    unfold leftTerms
+    typecheck
+  have sequence : leftTerms(f, A, H) : ℕ → ℝ
+    apply LambdaOn.function_between with lambda
+    intros k hk
+    have kNat := nat.omega.backward with hk
+    rw (values with k, hk)
+    have point : realAddValue(A, realMulValue(realNat(k), H)) ∈ ℝ by typecheck
+    have value := FunctionBetween.apply_closed with function, point
+    typecheck
+  exact ⟨sequence, values⟩
+
+theorem leftRiemannSums.value (f : Set) (A B : Real) (n : Nat)
+  requires function : f : ℝ → ℝ
+  shows leftRiemannSums(f, A, B)(n) = riemannSum(f, affinePoints(A, stepWidth(A, B, n)),
+    leftPartitionTags(affinePoints(A, stepWidth(A, B, n))), n)
+proof
+  have nIn : n ∈ ℕ by typecheck
+  have aReal : A ∈ ℝ by typecheck
+  have hReal : stepWidth(A, B, n) ∈ ℝ by typecheck
+  obtain ⟨terms, termValues⟩ := leftTerms.sequence with function, aReal, hReal
+  have points := affinePoints.sequence at A, stepWidth(A, B, n)
+  have tags : RealSequence(leftPartitionTags(affinePoints(A, stepWidth(A, B, n))))
+    unfold RealSequence
+    exact leftPartitionTags.function with points
+  have riemann : RealSequence(riemannTerms(f, affinePoints(A, stepWidth(A, B, n)),
+      leftPartitionTags(affinePoints(A, stepWidth(A, B, n)))))
+    unfold RealSequence
+    exact riemannTerms.function with function, points, tags
+  have sumValue : leftRiemannSums(f, A, B)(n) = realPartialSum(leftTerms(f, A, stepWidth(A, B, n)), n)
+    unfold leftRiemannSums
+    simp [nIn]
+  rw sumValue
+  unfold riemannSum
+  apply realPartialSum.eq_prefix with terms, riemann
+  intros k hk less
+  have kNat := nat.omega.backward with hk
+  have kReal := realNat.real at k
+  have width := affinePoints.width at A, stepWidth(A, B, n), k
+  have bridge : realAddValue(A, realMulValue(realNat(k), stepWidth(A, B, n))) = A + realNat(k) * stepWidth(A, B, n)
+    by ring
+  rw [(termValues with k, hk), (riemannTerms.value at f, affinePoints(A, stepWidth(A, B, n)),
+      leftPartitionTags(affinePoints(A, stepWidth(A, B, n))), k with function, points, tags),
+    (leftPartitionTags.value at affinePoints(A, stepWidth(A, B, n)), k with points), width,
+    (affinePoints.value at A, stepWidth(A, B, n), k), affinePoint.closed, bridge]
+
+-- For an integrable f, the left Riemann sums converge to the integral.
+theorem leftRiemannSums.converges (f : Set) (A B I : Real)
+  requires less : A < B
+  requires integral : HasRiemannIntegral(f, A, B, I)
+  shows ConvergesTo(leftRiemannSums(f, A, B), I)
+proof
+  obtain ⟨function, ordered, estimates⟩ := integral
+  have aReal : A ∈ ℝ by typecheck
+  have values : ∀ n ∈ ℕ, leftRiemannSums(f, A, B)(n) = realPartialSum(leftTerms(f, A, stepWidth(A, B, n)), n)
+    intros n hn
+    unfold leftRiemannSums
+    simp [hn]
+  have lambda : LambdaOn(leftRiemannSums(f, A, B), ℕ)
+    unfold leftRiemannSums
+    typecheck
+  have sequence : RealSequence(leftRiemannSums(f, A, B))
+    unfold RealSequence
+    apply LambdaOn.function_between with lambda
+    intros n hn
+    have nNat := nat.omega.backward with hn
+    have hReal : stepWidth(A, B, n) ∈ ℝ by typecheck
+    obtain ⟨terms, _⟩ := leftTerms.sequence with function, aReal, hReal
+    rw (values with n, hn)
+    have real := realPartialSum.real at leftTerms(f, A, stepWidth(A, B, n)), n with terms
+    simp [Real] at real
+    exact real
+  refine ⟨sequence, ?_⟩
+  intros E hE positive
+  obtain ⟨D, hD, dPositive, fine⟩ := estimates with E, hE, positive
+  have ratioReal : (B - A) / D ∈ ℝ by typecheck
+  have dNonzero : D ≠ (0:R) by linarith
+  have cancelD : (B - A) / D * D = B - A by ring
+  obtain ⟨N0, n0Nat, above⟩ := Real.below_natural at (B - A) / D
+  have startIn : succ(N0) ∈ ℕ by typecheck
+  refine ⟨succ(N0), startIn, ?_⟩
+  intros n hn le
+  have nNat := nat.omega.backward with hn
+  have grows := realNat.le_of_natural_le with le
+  have step := realNat.succ_add at N0
+  have nonneg := realNat.zero_le at N0
+  have countPositive : (0:R) < realNat(n) by linarith
+  have countNonzero : realNat(n) ≠ (0:R) by linarith
+  have hReal : stepWidth(A, B, n) ∈ ℝ by typecheck
+  have widthValue : stepWidth(A, B, n) * realNat(n) = B - A
+    unfold stepWidth
+    ring
+  have gap : (0:R) < B - A by linarith
+  have hPositive : (0:R) < stepWidth(A, B, n)
+    have inverse := realInvValue.positive with countPositive
+    have product := realMulValue.positive with gap, inverse
+    have same : stepWidth(A, B, n) = (B - A) * realInvValue(realNat(n))
+      unfold stepWidth
+      ring
+    rw same
+    exact product
+  have ratioBelow : (B - A) / D < realNat(n) by linarith
+  have large : B - A < D * realNat(n) by nlinarith
+  have hSmall : stepWidth(A, B, n) < D
+    by_contra notSmall
+    have excess : (0:R) ≤ stepWidth(A, B, n) - D by linarith
+    by_cases equal : stepWidth(A, B, n) - D = (0:R)
+    . have same : stepWidth(A, B, n) = D by linarith
+      rw same at widthValue
+      linarith
+    . have strict : (0:R) < stepWidth(A, B, n) - D by linarith
+      have product := realMulValue.positive with strict, countPositive
+      linarith
+  have endpoint : affinePoint(A, stepWidth(A, B, n), n) = B
+    rw affinePoint.closed
+    linarith
+  have finePartition := affinePoints.fine at A, B, stepWidth(A, B, n), D, n with hPositive, endpoint, hSmall
+  have tagged := IntervalPartition.left_tagged with finePartition.left
+  have close := fine with affinePoints(A, stepWidth(A, B, n)), leftPartitionTags(affinePoints(A, stepWidth(A, B, n))),
+    n, hn, tagged, finePartition
+  have points := affinePoints.sequence at A, stepWidth(A, B, n)
+  have tags : RealSequence(leftPartitionTags(affinePoints(A, stepWidth(A, B, n))))
+    unfold RealSequence
+    exact leftPartitionTags.function with points
+  have real := riemannSum.real at f, affinePoints(A, stepWidth(A, B, n)),
+    leftPartitionTags(affinePoints(A, stepWidth(A, B, n))), n with function, points, tags
+  rw leftRiemannSums.value with function
+  apply openBall.membership.backward
+  simp [Real] at real
+  exact ⟨real, close⟩
+
+-- The equal partition points A + kH, and how far an additive interval
+-- function on the k-th box is from the rectangle f(A + kH)·H.
+def boxPoint (A H : Real) (k : Set) : Set := realAddValue(A, realMulValue(realNat(k), H))
+def boxGap (f Bf : Set) (A H : Real) (k : Set) : Set :=
+  abs(realSubValue(call2(Bf, boxPoint(A, H, k), boxPoint(A, H, succ(k))), realMulValue(f(boxPoint(A, H, k)), H)))
+
+-- The partition points up to n lie in [A, B].
+theorem boxPoint.member (A B H : Real) (n k : Nat)
+  requires positive : (0:R) < H
+  requires endpoint : A + realNat(n) * H = B
+  requires le : k ≤ n
+  shows boxPoint(A, H, k) = A + realNat(k) * H ∧ boxPoint(A, H, k) ∈ closedInterval(A, B)
+proof
+  have grows := realNat.le_of_natural_le with le
+  have nonneg := realNat.zero_le at k
+  have value : boxPoint(A, H, k) = A + realNat(k) * H
+    unfold boxPoint
+    ring
+  have real : A + realNat(k) * H ∈ ℝ by typecheck
+  have lower : A ≤ A + realNat(k) * H by nlinarith
+  have upper : A + realNat(k) * H ≤ B by nlinarith
+  rw value
+  exact ⟨rfl, (closedInterval.membership.backward with ⟨real, lower, upper⟩)⟩
+
+-- An additive interval function vanishes on a point.
+theorem additive.empty (Bf : Set) (A B : Real)
+  requires interval : Bf : ℝ × ℝ → ℝ
+  requires additive : ∀ u ∈ closedInterval(A, B), ∀ v ∈ closedInterval(A, B),
+    ∀ w ∈ closedInterval(A, B), (u:R) ≤ (v:R) → (v:R) ≤ (w:R) →
+      call2(Bf, u, w) = realAddValue(call2(Bf, u, v), call2(Bf, v, w))
+  requires inside : A ∈ closedInterval(A, B)
+  shows call2(Bf, A, A) = (0:R)
+proof
+  have aReal : A ∈ ℝ by typecheck
+  have leA : A ≤ A by linarith
+  have empty := additive with A, inside, A, inside, A, inside, leA, leA
+  have real := FunctionBetween.apply_closed with interval, (product.pair with aReal, aReal)
+  have real2 : call2(Bf, A, A) ∈ ℝ
+    unfold call2
+    exact real
+  have named : ∃ z, call2(Bf, A, A) = z := ⟨call2(Bf, A, A), rfl⟩
+  obtain ⟨z, zDef⟩ := named
+  rw zDef at empty, real2
+  rw zDef
+  linarith
+
+-- Summing the boxes: if each box is within M·H of its rectangle, the
+-- first m boxes are within m·M·H of the left Riemann sum.
+theorem box.telescope (f Bf : Set) (A B H M : Real) (n m : Nat)
+  requires function : f : ℝ → ℝ
+  requires interval : Bf : ℝ × ℝ → ℝ
+  requires additive : ∀ u ∈ closedInterval(A, B), ∀ v ∈ closedInterval(A, B),
+    ∀ w ∈ closedInterval(A, B), (u:R) ≤ (v:R) → (v:R) ≤ (w:R) →
+      call2(Bf, u, w) = realAddValue(call2(Bf, u, v), call2(Bf, v, w))
+  requires positive : (0:R) < H
+  requires endpoint : A + realNat(n) * H = B
+  requires bound : ∀ k ∈ ℕ, k < n → (boxGap(f, Bf, A, H, k):R) ≤ M * H
+  shows m ≤ n →
+    abs((call2(Bf, A, boxPoint(A, H, m)):R) - (realPartialSum(leftTerms(f, A, H), m):R)) ≤ realNat(m) * (M * H)
+proof
+  induction m
+  | zero =>
+    intro le
+    obtain ⟨startValue, startIn⟩ := boxPoint.member at A, B, H, n, (0:N) with positive, endpoint, le
+    have startA : boxPoint(A, H, (0:N)) = A
+      rw [startValue, realNat.zero]
+      ring
+    rw startA at startIn
+    rw [startA, (additive.empty with interval, additive, startIn), realPartialSum.zero, realNat.zero]
+    have absZero := abs.zero
+    have simplify : (0:R) - (0:R) = (0:R) by ring
+    rw simplify
+    linarith
+  | succ(j) using ih =>
+    intro le
+    have aReal : A ∈ ℝ by typecheck
+    have hReal : H ∈ ℝ by typecheck
+    obtain ⟨terms, termValues⟩ := leftTerms.sequence with function, aReal, hReal
+    have jIn : j ∈ ℕ by typecheck
+    have jle : j ≤ n by arith
+    have jless : j < n by arith
+    have zeroLe : (0:N) ≤ n by arith
+    have previous := ih with jle
+    obtain ⟨startValue, startIn⟩ := boxPoint.member at A, B, H, n, (0:N) with positive, endpoint, zeroLe
+    have startA : boxPoint(A, H, (0:N)) = A
+      rw [startValue, realNat.zero]
+      ring
+    rw startA at startIn
+    obtain ⟨pointJ, inJ⟩ := boxPoint.member at A, B, H, n, j with positive, endpoint, jle
+    obtain ⟨pointNext, inNext⟩ := boxPoint.member at A, B, H, n, succ(j) with positive, endpoint, le
+    have jReal := realNat.real at j
+    have nonnegJ := realNat.zero_le at j
+    have step := realNat.succ_add at j
+    have ordered1 : A ≤ (boxPoint(A, H, j):R)
+      rw pointJ
+      nlinarith
+    have ordered2 : (boxPoint(A, H, j):R) ≤ (boxPoint(A, H, succ(j)):R)
+      rw [pointJ, pointNext, step]
+      linarith
+    have split := additive with A, startIn, boxPoint(A, H, j), inJ, boxPoint(A, H, succ(j)), inNext, ordered1, ordered2
+    have sumStep := realPartialSum.succ at leftTerms(f, A, H), j
+    have gap := bound with j, jIn, jless
+    have boxValue : realAddValue(A, realMulValue(realNat(j), H)) = boxPoint(A, H, j)
+      unfold boxPoint
+      rfl
+    rw [(termValues with j, jIn), boxValue] at sumStep
+    have pjReal := (closedInterval.membership.forward with inJ).left
+    have fpReal := FunctionBetween.apply_closed with function, pjReal
+    have psReal := (closedInterval.membership.forward with inNext).left
+    have firstReal := FunctionBetween.apply_closed with interval, (product.pair with aReal, pjReal)
+    have secondReal := FunctionBetween.apply_closed with interval, (product.pair with pjReal, psReal)
+    have f1 : call2(Bf, A, boxPoint(A, H, j)) ∈ ℝ
+      unfold call2
+      exact firstReal
+    have f2 : call2(Bf, boxPoint(A, H, j), boxPoint(A, H, succ(j))) ∈ ℝ
+      unfold call2
+      exact secondReal
+    have sjReal := realPartialSum.real at leftTerms(f, A, H), j with terms
+    unfold boxGap at gap
+    rw [split, sumStep, step]
+    have difference : realAddValue(call2(Bf, A, boxPoint(A, H, j)), call2(Bf, boxPoint(A, H, j), boxPoint(A, H, succ(j)))) -
+        realAddValue(realPartialSum(leftTerms(f, A, H), j), realMulValue(f(boxPoint(A, H, j)), H)) =
+        ((call2(Bf, A, boxPoint(A, H, j)):R) - (realPartialSum(leftTerms(f, A, H), j):R)) +
+        realSubValue(call2(Bf, boxPoint(A, H, j), boxPoint(A, H, succ(j))), realMulValue(f(boxPoint(A, H, j)), H))
+      ring
+    rw difference
+    have triangle := abs.triangle at (call2(Bf, A, boxPoint(A, H, j)):R) - (realPartialSum(leftTerms(f, A, H), j):R),
+      realSubValue(call2(Bf, boxPoint(A, H, j), boxPoint(A, H, succ(j))), realMulValue(f(boxPoint(A, H, j)), H))
+    linarith
+
+-- A finite stretch of a sequence of reals has a largest term.
+theorem finite.argmax (v : Set) (n : Nat)
+  requires sequence : RealSequence(v)
+  shows ∃ j ∈ ℕ, ((0:N) < n → j < n) ∧ (∀ k ∈ ℕ, k < n → (v(k):R) ≤ (v(j):R))
+proof
+  induction n
+  | zero =>
+    have zeroIn : (0:N) ∈ ℕ by typecheck
+    refine ⟨(0:N), zeroIn, ?_, ?_⟩
+    . intro less
+      exfalso
+      arith
+    . intros k hk less
+      exfalso
+      have kNat := nat.omega.backward with hk
+      arith
+  | succ(m) using ih =>
+    have vFunction : v : ℕ → ℝ := sequence
+    have mIn : m ∈ ℕ by typecheck
+    have vm := FunctionBetween.apply_closed with vFunction, mIn
+    obtain ⟨j, hj, below, largest⟩ := ih
+    have jNat := nat.omega.backward with hj
+    have vj := FunctionBetween.apply_closed with vFunction, hj
+    by_cases positive : (0:N) < m
+    . have jLess := below with positive
+      by_cases grows : (v(j):R) ≤ (v(m):R)
+      . refine ⟨m, mIn, ?_, ?_⟩
+        . intro pos
+          arith
+        . intros k hk less
+          have kNat := nat.omega.backward with hk
+          have vk := FunctionBetween.apply_closed with vFunction, hk
+          by_cases earlier : k < m
+          . have bound := largest with k, hk, earlier
+            linarith
+          . have same : k = m by arith
+            rw same
+            linarith
+      . refine ⟨j, hj, ?_, ?_⟩
+        . intro pos
+          arith
+        . intros k hk less
+          have kNat := nat.omega.backward with hk
+          have vk := FunctionBetween.apply_closed with vFunction, hk
+          by_cases earlier : k < m
+          . exact largest with k, hk, earlier
+          . have same : k = m by arith
+            rw same
+            linarith
+    . refine ⟨m, mIn, ?_, ?_⟩
+      . intro pos
+        arith
+      . intros k hk less
+        have kNat := nat.omega.backward with hk
+        have same : k = m by arith
+        rw same
+        linarith
+
+-- For the partition into n boxes: the gaps as a sequence in k, the
+-- indices of a largest gap, the chosen box's left end, and the step.
+def gapSeq (f Bf : Set) (A B : Real) (n : Set) : Set :=
+  (k ∈ ℕ ↦ boxGap(f, Bf, A, stepWidth(A, B, n), k))
+def largestGaps (f Bf : Set) (A B : Real) (n : Set) : Set :=
+  {j ∈ ℕ | ((0:N) < n → j < n) ∧
+    (∀ k ∈ ℕ, k < n → (gapSeq(f, Bf, A, B, n)(k):R) ≤ (gapSeq(f, Bf, A, B, n)(j):R))}
+def largestGapFamily (f Bf : Set) (A B : Real) : Set := (n ∈ ℕ ↦ largestGaps(f, Bf, A, B, n))
+def boxSeq (A B K : Set) : Set := (n ∈ ℕ ↦ boxPoint(A, stepWidth(A, B, n), K(n)))
+def stepSeq (A B : Set) : Set := (n ∈ ℕ ↦ stepWidth(A, B, n))
+
+theorem boxPoint.real (A H : Real) (k : Nat)
+  shows boxPoint(A, H, k) ∈ ℝ ∧ boxPoint(A, H, succ(k)) = realAddValue(boxPoint(A, H, k), H)
+proof
+  have kReal := realNat.real at k
+  have step := realNat.succ_add at k
+  have real : boxPoint(A, H, k) ∈ ℝ
+    unfold boxPoint
+    typecheck
+  refine ⟨real, ?_⟩
+  unfold boxPoint
+  rw step
+  ring
+
+theorem gapSeq.sequence (f Bf : Set) (A B : Real) (n : Nat)
+  requires function : f : ℝ → ℝ
+  requires interval : Bf : ℝ × ℝ → ℝ
+  shows RealSequence(gapSeq(f, Bf, A, B, n)) ∧
+    ∀ k ∈ ℕ, gapSeq(f, Bf, A, B, n)(k) = boxGap(f, Bf, A, stepWidth(A, B, n), k)
+proof
+  have values : ∀ k ∈ ℕ, gapSeq(f, Bf, A, B, n)(k) = boxGap(f, Bf, A, stepWidth(A, B, n), k)
+    intros k hk
+    unfold gapSeq
+    simp [hk]
+  have lambda : LambdaOn(gapSeq(f, Bf, A, B, n), ℕ)
+    unfold gapSeq
+    typecheck
+  have sequence : gapSeq(f, Bf, A, B, n) : ℕ → ℝ
+    apply LambdaOn.function_between with lambda
+    intros k hk
+    have kNat := nat.omega.backward with hk
+    rw (values with k, hk)
+    have hReal : stepWidth(A, B, n) ∈ ℝ by typecheck
+    obtain ⟨pointReal, _⟩ := boxPoint.real at A, stepWidth(A, B, n), k
+    obtain ⟨nextReal, _⟩ := boxPoint.real at A, stepWidth(A, B, n), succ(k)
+    have fp := FunctionBetween.apply_closed with function, pointReal
+    have box := FunctionBetween.apply_closed with interval, (product.pair with pointReal, nextReal)
+    have boxReal : call2(Bf, boxPoint(A, stepWidth(A, B, n), k), boxPoint(A, stepWidth(A, B, n), succ(k))) ∈ ℝ
+      unfold call2
+      exact box
+    unfold boxGap
+    typecheck
+  exact ⟨sequence, values⟩
+
+-- The points other than A within d of A where f is at least e from L.
+private def badLimitPoints (f : Set) (A L e d : Real) : Set :=
+  {x ∈ ℝ | x ≠ A ∧ abs(x - A) < d ∧ ¬(abs(f(x) - L) < e)}
+private def badLimitFamily (f : Set) (A L e : Real) : Set :=
+  (i ∈ ℕ ↦ badLimitPoints(f, A, L, e, recipSeq(i)))
+
 -- Membership in *ℝ from the predicates and subsets a statement mentions,
 -- so that the notation above places its operands.
 instance Infinitesimal.hyperreal (U x : Set)
   requires small : Infinitesimal(U, x)
   shows x ∈ hyperreals(U)
 proof
-  sorry
+  exact small.left
 
 instance hypernaturals.hyperreal (U N : Set)
   requires natural : N ∈ hypernaturals(U)
   shows N ∈ hyperreals(U)
 proof
-  sorry
+  unfold hypernaturals at natural
+  exact (starSet.membership.forward with natural).left
 
 instance star.hyperreal (U x : Set)
   requires free : Nonprincipal(ℕ, U)
   requires real : x ∈ ℝ
   shows star(U)(x) ∈ hyperreals(U)
 proof
-  sorry
+  exact star.member with free, real
 
 instance starSequence.hyperreal (U u N : Set)
   requires free : Nonprincipal(ℕ, U)
@@ -81,7 +733,10 @@ instance starSequence.hyperreal (U u N : Set)
   requires natural : N ∈ hypernaturals(U)
   shows starSequence(U, u)(N) ∈ hyperreals(U)
 proof
-  sorry
+  have extension := (sequenceExtension.function with sequence).left
+  have member := hypernaturals.hyperreal with natural
+  unfold starSequence
+  exact FunctionBetween.apply_closed with (starFun.function with free, extension), member
 
 instance hyperfiniteSum.hyperreal (U u N : Set)
   requires free : Nonprincipal(ℕ, U)
@@ -89,11 +744,143 @@ instance hyperfiniteSum.hyperreal (U u N : Set)
   requires natural : N ∈ hypernaturals(U)
   shows hyperfiniteSum(U, u, N) ∈ hyperreals(U)
 proof
-  sorry
+  have sums := partialSums.sequence with sequence
+  unfold hyperfiniteSum
+  exact starSequence.hyperreal with free, sums, natural
 
 section Keisler
 variable (U : Set)
 hypothesis free : Nonprincipal(ℕ, U)
+
+-- Multiplication in *ℝ commutes, index by index; so a limited multiple of
+-- an infinitesimal is infinitesimal on either side.
+theorem hyperMul.comm (x y : Set)
+  requires memberX : x ∈ hyperreals(U)
+  requires memberY : y ∈ hyperreals(U)
+  shows hyperMul(U, x, y) = hyperMul(U, y, x)
+proof
+  obtain ⟨g, hg, xSame⟩ := hyper.rep with free, memberX
+  obtain ⟨h, hh, ySame⟩ := hyper.rep with free, memberY
+  have gFunction := functionSpace.mem_iff.forward with hg
+  have hFunction := functionSpace.mem_iff.forward with hh
+  obtain ⟨gh, ghValues⟩ := seqMul.sequence with hg, hh
+  obtain ⟨hg2, hgValues⟩ := seqMul.sequence with hh, hg
+  rw [xSame, ySame, (hyperMul.class with free, hg, hh), (hyperMul.class with free, hh, hg)]
+  apply hyperClass.congr with free, gh, hg2
+  intros i hi
+  have gReal := FunctionBetween.apply_closed with gFunction, hi
+  have hReal := FunctionBetween.apply_closed with hFunction, hi
+  rw [(ghValues with i, hi), (hgValues with i, hi)]
+  ring
+
+theorem Infinitesimal.limited_mul (x y : Set)
+  requires limited : Limited(U, y)
+  requires small : Infinitesimal(U, x)
+  shows Infinitesimal(U, hyperMul(U, y, x))
+proof
+  rw hyperMul.comm with free, limited.left, small.left
+  exact Infinitesimal.mul_limited with free, small, limited
+
+-- Dividing by a class with nonzero terms on a set of U undoes multiplying
+-- by it, both ways.
+theorem hyperDiv.cancel (k x : Set)
+  requires steps : k ∈ functionSpace(ℕ, ℝ)
+  requires nonzeroClass : hyperClass(U, k) ≠ star(U)(realZero)
+  requires member : x ∈ hyperreals(U)
+  shows hyperDiv(U, hyperMul(U, hyperClass(U, k), x), hyperClass(U, k)) = x ∧
+    hyperMul(U, hyperClass(U, k), hyperDiv(U, x, hyperClass(U, k))) = x
+proof
+  obtain ⟨function, values⟩ := reciprocal.function
+  obtain ⟨g, hg, same⟩ := hyper.rep with free, member
+  have nonzero := nonzero.indices with free, steps, nonzeroClass
+  have kFunction := functionSpace.mem_iff.forward with steps
+  have gFunction := functionSpace.mem_iff.forward with hg
+  have inverse := functionSpace.mem_iff.backward with (compose.function with kFunction, function)
+  obtain ⟨kg, kgValues⟩ := seqMul.sequence with steps, hg
+  obtain ⟨first, firstValues⟩ := seqMul.sequence with kg, inverse
+  obtain ⟨ginv, ginvValues⟩ := seqMul.sequence with hg, inverse
+  obtain ⟨second, secondValues⟩ := seqMul.sequence with steps, ginv
+  have within : ∀ w, agreement(ℕ, w, g) ⊆ ℕ
+    intros w i hi
+    exact (agreement.membership.forward with hi).left
+  unfold hyperDiv
+  rw [same, (starFun.class with free, function, steps), (hyperMul.class with free, steps, hg),
+    (hyperMul.class with free, kg, inverse), (hyperMul.class with free, hg, inverse),
+    (hyperMul.class with free, steps, ginv)]
+  constructor
+  . apply (hyperClass.eq_iff with free, first, hg).backward
+    have sub : nonzeroIndices(k) ⊆ agreement(ℕ, seqMul(seqMul(k, g), compose(reciprocal, k, ℕ, ℝ, ℝ)), g)
+      intros i hi
+      obtain ⟨index, differ⟩ := nonzeroIndices.membership.forward with hi
+      have kReal := FunctionBetween.apply_closed with kFunction, index
+      have gReal := FunctionBetween.apply_closed with gFunction, index
+      apply agreement.membership.backward
+      refine ⟨index, ?_⟩
+      rw [(firstValues with i, index), (kgValues with i, index), (compose.apply with kFunction, function, index),
+        (values with k(i), kReal)]
+      ring
+    exact hyper.upward with free, nonzero, sub, (within with seqMul(seqMul(k, g), compose(reciprocal, k, ℕ, ℝ, ℝ)))
+  . apply (hyperClass.eq_iff with free, second, hg).backward
+    have sub : nonzeroIndices(k) ⊆ agreement(ℕ, seqMul(k, seqMul(g, compose(reciprocal, k, ℕ, ℝ, ℝ))), g)
+      intros i hi
+      obtain ⟨index, differ⟩ := nonzeroIndices.membership.forward with hi
+      have kReal := FunctionBetween.apply_closed with kFunction, index
+      have gReal := FunctionBetween.apply_closed with gFunction, index
+      apply agreement.membership.backward
+      refine ⟨index, ?_⟩
+      rw [(secondValues with i, index), (ginvValues with i, index), (compose.apply with kFunction, function, index),
+        (values with k(i), kReal)]
+      ring
+    exact hyper.upward with free, nonzero, sub, (within with seqMul(k, seqMul(g, compose(reciprocal, k, ℕ, ℝ, ℝ))))
+
+-- a + (q − a) = q in *ℝ.
+theorem hyperAdd.sub_cancel (a q : Set)
+  requires memberA : a ∈ hyperreals(U)
+  requires memberQ : q ∈ hyperreals(U)
+  shows hyperAdd(U, a, hyperSub(U, q, a)) = q
+proof
+  obtain ⟨g, hg, aSame⟩ := hyper.rep with free, memberA
+  obtain ⟨h, hh, qSame⟩ := hyper.rep with free, memberQ
+  have gFunction := functionSpace.mem_iff.forward with hg
+  have hFunction := functionSpace.mem_iff.forward with hh
+  obtain ⟨negative, negValues⟩ := seqNeg.sequence with hg
+  obtain ⟨difference, diffValues⟩ := seqAdd.sequence with hh, negative
+  obtain ⟨total, totalValues⟩ := seqAdd.sequence with hg, difference
+  unfold hyperSub
+  rw [aSame, qSame, (hyperNeg.class with free, hg), (hyperAdd.class with free, hh, negative),
+    (hyperAdd.class with free, hg, difference)]
+  apply hyperClass.congr with free, total, hh
+  intros i hi
+  have gReal := FunctionBetween.apply_closed with gFunction, hi
+  have hReal := FunctionBetween.apply_closed with hFunction, hi
+  rw [(totalValues with i, hi), (diffValues with i, hi), (negValues with i, hi)]
+  ring
+
+-- The standard part of an infinitesimal is 0.
+theorem standardPart.infinitesimal (ε : Set)
+  requires small : Infinitesimal(U, ε)
+  shows standardPart(U, ε) = realZero
+proof
+  obtain ⟨m, hm, same⟩ := hyper.rep with free, small.left
+  have mFunction := functionSpace.mem_iff.forward with hm
+  have zeroReal : realZero ∈ ℝ by typecheck
+  obtain ⟨_, zeroValues⟩ := constSeq.sequence with zeroReal
+  rw same at small
+  have smallM := (infinitesimal.class with free, hm).forward with small
+  rw same
+  apply standard.eq_of_near with free, hm, zeroReal
+  intros r hr positive
+  have sub : smallIndices(m, r) ⊆ nearIndices(m, constSeq(realZero), r)
+    intros i hi
+    obtain ⟨index, bound⟩ := smallIndices.membership.forward with hi
+    have mReal := FunctionBetween.apply_closed with mFunction, index
+    apply nearIndices.membership.backward
+    refine ⟨index, ?_⟩
+    rw (zeroValues with i, index)
+    have shift : m(i) - realZero = m(i) by ring
+    rw shift
+    exact bound
+  exact hyper.upward with free, (smallM with r, hr, positive), sub, (nearIndices.sub at m, constSeq(realZero), r)
 
 -- The derivative as a standard part, both ways, against HasDerivativeAt.
 theorem derivative.standard_part (f : Set) (D X : Real)
@@ -102,7 +889,24 @@ theorem derivative.standard_part (f : Set) (D X : Real)
   shows ∀ dx, Infinitesimal(U, dx) → dx ≠ star(U)(realZero) →
     Limited(U, Δ(f, X, dx) / dx) ∧ st(Δ(f, X, dx) / dx) = D
 proof
-  sorry
+  have dReal : D ∈ ℝ by typecheck
+  have slopes := (HasDerivativeAt.iff_nonstandard at U, f, D, X with free, function).forward with derivative
+  intros dx small nonzero
+  obtain ⟨ε, smallE, equation⟩ := slopes with dx, small, nonzero
+  obtain ⟨k, hk, same⟩ := hyper.rep with free, small.left
+  have nonzeroK := nonzero
+  rw same at nonzeroK
+  have limitedE := infinitesimal.limited with free, smallE
+  have limitedD := Limited.star with free, dReal
+  have slope := (Limited.add with free, limitedD, limitedE).left
+  unfold increment
+  rw [equation, same]
+  obtain ⟨cancel, _⟩ := hyperDiv.cancel with free, hk, nonzeroK, slope.left
+  rw cancel
+  refine ⟨slope, ?_⟩
+  rw [(standardPart.add with free, limitedD, limitedE), (standardPart.star with free, dReal),
+    (standardPart.infinitesimal with free, smallE)]
+  ring
 
 theorem derivative.of_standard_part (f : Set) (D X : Real)
   requires function : f : ℝ → ℝ
@@ -110,7 +914,26 @@ theorem derivative.of_standard_part (f : Set) (D X : Real)
     Limited(U, Δ(f, X, dx) / dx) ∧ st(Δ(f, X, dx) / dx) = D
   shows HasDerivativeAt(f, D, X)
 proof
-  sorry
+  have xReal : X ∈ ℝ by typecheck
+  have dReal : D ∈ ℝ by typecheck
+  apply (HasDerivativeAt.iff_nonstandard at U, f, D, X with free, function).backward
+  intros h small nonzero
+  obtain ⟨limited, part⟩ := standard with h, small, nonzero
+  obtain ⟨_, close⟩ := standardPart.close with free, limited
+  rw part at close
+  obtain ⟨k, hk, same⟩ := hyper.rep with free, small.left
+  have nonzeroK := nonzero
+  rw same at nonzeroK
+  obtain ⟨increments, _⟩ := incSeq.sequence with function, xReal, hk
+  have incrementClass := increment.class with free, function, xReal, hk
+  witness hyperSub(U, Δ(f, X, h) / h, star(U)(D))
+  refine ⟨close, ?_⟩
+  rw (hyperAdd.sub_cancel with free, (star.member with free, dReal), limited.left)
+  unfold increment
+  rw [same, incrementClass]
+  obtain ⟨_, cancel⟩ := hyperDiv.cancel with free, hk, nonzeroK, (hyperClass.mem with free, increments)
+  symm
+  exact cancel
 
 -- Keisler's computation: Δ(x²) = Δx · (2x + Δx), whose quotient by Δx is
 -- 2x + Δx, with standard part 2x.
@@ -118,38 +941,221 @@ theorem increment.square (dx : Set) (X : Real)
   requires small : dx ∈ hyperreals(U)
   shows Δ(square, X, dx) = dx * (star(U)(X + X) + dx)
 proof
-  sorry
+  obtain ⟨function, values⟩ := square.function
+  have xReal : X ∈ ℝ by typecheck
+  have doubleReal : X + X ∈ ℝ by typecheck
+  obtain ⟨k, hk, same⟩ := hyper.rep with free, small
+  have kFunction := functionSpace.mem_iff.forward with hk
+  obtain ⟨constD, valuesD⟩ := constSeq.sequence with doubleReal
+  obtain ⟨increments, incValues⟩ := incSeq.sequence with function, xReal, hk
+  obtain ⟨sum, sumValues⟩ := seqAdd.sequence with constD, hk
+  obtain ⟨product, productValues⟩ := seqMul.sequence with hk, sum
+  unfold increment
+  rw [same, (increment.class with free, function, xReal, hk), (slope.class with free, doubleReal, hk, hk)]
+  apply hyperClass.congr with free, increments, product
+  intros i hi
+  have kReal := FunctionBetween.apply_closed with kFunction, hi
+  have shifted : X + k(i) ∈ ℝ by typecheck
+  rw [(incValues with i, hi), (productValues with i, hi), (sumValues with i, hi), (valuesD with i, hi),
+    (values with X + k(i), shifted), (values with X, xReal)]
+  ring
 
 theorem derivative.square (X : Real)
   shows HasDerivativeAt(square, X + X, X)
 proof
-  sorry
+  obtain ⟨function, _⟩ := square.function
+  apply (HasDerivativeAt.iff_nonstandard at U, square, X + X, X with free, function).backward
+  intros dx small nonzero
+  have step := increment.square with free, small.left
+  unfold increment at step
+  exact ⟨dx, small, step⟩
 
 theorem increment.cube (dx : Set) (X : Real)
   requires small : dx ∈ hyperreals(U)
   shows Δ(cube, X, dx) =
     dx * (star(U)(X * X + X * X + X * X) + (star(U)(X + X + X) + dx) * dx)
 proof
-  sorry
+  obtain ⟨function, values⟩ := cube.function
+  have xReal : X ∈ ℝ by typecheck
+  have slopeReal : X * X + X * X + X * X ∈ ℝ by typecheck
+  have tripleReal : X + X + X ∈ ℝ by typecheck
+  obtain ⟨k, hk, same⟩ := hyper.rep with free, small
+  have kFunction := functionSpace.mem_iff.forward with hk
+  obtain ⟨constS, valuesS⟩ := constSeq.sequence with slopeReal
+  obtain ⟨constT, valuesT⟩ := constSeq.sequence with tripleReal
+  obtain ⟨increments, incValues⟩ := incSeq.sequence with function, xReal, hk
+  obtain ⟨shifted, shiftedValues⟩ := seqAdd.sequence with constT, hk
+  obtain ⟨error, errorValues⟩ := seqMul.sequence with shifted, hk
+  obtain ⟨sum, sumValues⟩ := seqAdd.sequence with constS, error
+  obtain ⟨product, productValues⟩ := seqMul.sequence with hk, sum
+  unfold increment
+  rw [same, (increment.class with free, function, xReal, hk), (star.class with free, tripleReal),
+    (hyperAdd.class with free, constT, hk), (hyperMul.class with free, shifted, hk)]
+  rw [(slope.class with free, slopeReal, hk, error)]
+  apply hyperClass.congr with free, increments, product
+  intros i hi
+  have kReal := FunctionBetween.apply_closed with kFunction, hi
+  have shiftReal : X + k(i) ∈ ℝ by typecheck
+  rw [(incValues with i, hi), (productValues with i, hi), (sumValues with i, hi), (valuesS with i, hi),
+    (errorValues with i, hi), (shiftedValues with i, hi), (valuesT with i, hi),
+    (values with X + k(i), shiftReal), (values with X, xReal)]
+  ring
 
 theorem derivative.cube (X : Real)
   shows HasDerivativeAt(cube, X * X + X * X + X * X, X)
 proof
-  sorry
+  obtain ⟨function, _⟩ := cube.function
+  have tripleReal : X + X + X ∈ ℝ by typecheck
+  apply (HasDerivativeAt.iff_nonstandard at U, cube, X * X + X * X + X * X, X with free, function).backward
+  intros dx small nonzero
+  have step := increment.cube with free, small.left
+  unfold increment at step
+  have slope := (Limited.add with free, (Limited.star with free, tripleReal),
+    (infinitesimal.limited with free, small)).left
+  have error := Infinitesimal.limited_mul with free, slope, small
+  exact ⟨hyperMul(U, hyperAdd(U, star(U)(X + X + X), dx), dx), error, step⟩
 
 -- Δ(1/x) = −Δx / (x(x + Δx)), standard part −1/x².
 theorem derivative.reciprocal (X : Real)
   requires nonzero : X ≠ 0
   shows HasDerivativeAt(reciprocal, -realInvValue(X * X), X)
 proof
-  sorry
+  obtain ⟨function, values⟩ := reciprocal.function
+  have xReal : X ∈ ℝ by typecheck
+  have dReal : -realInvValue(X * X) ∈ ℝ by typecheck
+  have absX := abs.positive_of_ne at X with nonzero
+  have quotient := differenceQuotient.function at reciprocal, X with function
+  apply (HasDerivativeAt.iff_nonstandard at U, reciprocal, -realInvValue(X * X), X with free, function).backward
+  intros h small stepNonzero
+  obtain ⟨k, hk, same⟩ := hyper.rep with free, small.left
+  have kFunction := functionSpace.mem_iff.forward with hk
+  rw same at small, stepNonzero
+  have steps := nonzero.indices with free, hk, stepNonzero
+  have smallK := (infinitesimal.class with free, hk).forward with small
+  obtain ⟨errors, errorValues⟩ := quotSeq.sequence with function, xReal, dReal, hk
+  witness hyperClass(U, quotSeq(reciprocal, X, -realInvValue(X * X), k))
+  constructor
+  . apply (infinitesimal.class with free, errors).backward
+    intros r hr positive
+    have nearReal : abs(X) / 2 ∈ ℝ by typecheck
+    have nearPositive : (0:R) < abs(X) / 2 by linarith
+    have square : (0:R) < abs(X) * abs(X) by nlinarith
+    have cube : (0:R) < abs(X) * abs(X) * abs(X) by nlinarith
+    have smallReal : r * (abs(X) * abs(X) * abs(X)) / 2 ∈ ℝ by typecheck
+    have smallPositive : (0:R) < r * (abs(X) * abs(X) * abs(X)) / 2 by nlinarith
+    have all := hyper.meet with free, (hyper.meet with free, steps, (smallK with abs(X) / 2, nearReal, nearPositive)),
+      (smallK with r * (abs(X) * abs(X) * abs(X)) / 2, smallReal, smallPositive)
+    have sub : (nonzeroIndices(k) ∩ smallIndices(k, abs(X) / 2)) ∩ smallIndices(k, r * (abs(X) * abs(X) * abs(X)) / 2) ⊆
+        smallIndices(quotSeq(reciprocal, X, -realInvValue(X * X), k), r)
+      intros i hi
+      simp at hi
+      obtain ⟨⟨inNonzero, inNear⟩, inSmall⟩ := hi
+      obtain ⟨index, differ⟩ := nonzeroIndices.membership.forward with inNonzero
+      obtain ⟨_, nearBound⟩ := smallIndices.membership.forward with inNear
+      obtain ⟨_, smallBound⟩ := smallIndices.membership.forward with inSmall
+      have kReal := FunctionBetween.apply_closed with kFunction, index
+      have shiftReal : X + k(i) ∈ ℝ by typecheck
+      have bound := reciprocal.error_bound with nonzero, differ, positive, nearBound, smallBound
+      apply smallIndices.membership.backward
+      refine ⟨index, ?_⟩
+      rw [(errorValues with i, index), (differenceQuotient.value at reciprocal, X, k(i) with function),
+        (values with X + k(i), shiftReal), (values with X, xReal)]
+      have form : (realInvValue(X + k(i)) - realInvValue(X)) / k(i) - -realInvValue(X * X) =
+          (realInvValue(X + k(i)) - realInvValue(X)) / k(i) + realInvValue(X * X) by ring
+      rw form
+      exact bound
+    exact hyper.upward with free, all, sub,
+      (smallIndices.sub at quotSeq(reciprocal, X, -realInvValue(X * X), k), r)
+  . rw same
+    apply slope.equation with free, function, xReal, dReal, hk, errors
+    have sub : nonzeroIndices(k) ⊆ slopeIndices(reciprocal, X, -realInvValue(X * X), k,
+        quotSeq(reciprocal, X, -realInvValue(X * X), k))
+      intros i hi
+      obtain ⟨index, differ⟩ := nonzeroIndices.membership.forward with hi
+      have kReal := FunctionBetween.apply_closed with kFunction, index
+      have shiftReal : X + k(i) ∈ ℝ by typecheck
+      have fShift := FunctionBetween.apply_closed with function, shiftReal
+      have fX := FunctionBetween.apply_closed with function, xReal
+      apply slopeIndices.membership.backward
+      refine ⟨index, ?_⟩
+      rw [(errorValues with i, index), (differenceQuotient.value at reciprocal, X, k(i) with function)]
+      ring
+    exact hyper.upward with free, steps, sub,
+      (slopeIndices.sub at reciprocal, X, -realInvValue(X * X), k, quotSeq(reciprocal, X, -realInvValue(X * X), k))
 
 -- Δ(√x) = Δx / (√(x + Δx) + √x), standard part 1/(2√x).
 theorem derivative.sqrt (X : Real)
   requires positive : 0 < X
   shows HasDerivativeAt(sqrtFunction, realInvValue(realSqrt(X) + realSqrt(X)), X)
 proof
-  sorry
+  obtain ⟨function, values⟩ := sqrtFunction.function
+  have xReal : X ∈ ℝ by typecheck
+  have nonnegX : (0:R) ≤ X by linarith
+  have tReal := realSqrt.real at X with nonnegX
+  have dReal : realInvValue(realSqrt(X) + realSqrt(X)) ∈ ℝ by typecheck
+  have tPositive : (0:R) < realSqrt(X)
+    have tNonneg := realSqrt.nonneg at X with nonnegX
+    have tSquare := realSqrt.square at X with nonnegX
+    by_contra notPositive
+    have zero : realSqrt(X) = (0:R) by linarith
+    rw zero at tSquare
+    linarith
+  apply (HasDerivativeAt.iff_nonstandard at U, sqrtFunction, realInvValue(realSqrt(X) + realSqrt(X)), X with
+    free, function).backward
+  intros h small stepNonzero
+  obtain ⟨k, hk, same⟩ := hyper.rep with free, small.left
+  have kFunction := functionSpace.mem_iff.forward with hk
+  rw same at small, stepNonzero
+  have steps := nonzero.indices with free, hk, stepNonzero
+  have smallK := (infinitesimal.class with free, hk).forward with small
+  obtain ⟨errors, errorValues⟩ := quotSeq.sequence with function, xReal, dReal, hk
+  witness hyperClass(U, quotSeq(sqrtFunction, X, realInvValue(realSqrt(X) + realSqrt(X)), k))
+  constructor
+  . apply (infinitesimal.class with free, errors).backward
+    intros r hr rPositive
+    have nearReal : X / 2 ∈ ℝ by typecheck
+    have nearPositive : (0:R) < X / 2 by linarith
+    have scale := realMulValue.positive with tPositive, positive
+    have smallReal : r * (realSqrt(X) * X) ∈ ℝ by typecheck
+    have smallPositive := realMulValue.positive with rPositive, scale
+    have all := hyper.meet with free, (hyper.meet with free, steps, (smallK with X / 2, nearReal, nearPositive)),
+      (smallK with r * (realSqrt(X) * X), smallReal, smallPositive)
+    have sub : (nonzeroIndices(k) ∩ smallIndices(k, X / 2)) ∩ smallIndices(k, r * (realSqrt(X) * X)) ⊆
+        smallIndices(quotSeq(sqrtFunction, X, realInvValue(realSqrt(X) + realSqrt(X)), k), r)
+      intros i hi
+      simp at hi
+      obtain ⟨⟨inNonzero, inNear⟩, inSmall⟩ := hi
+      obtain ⟨index, differ⟩ := nonzeroIndices.membership.forward with inNonzero
+      obtain ⟨_, nearBound⟩ := smallIndices.membership.forward with inNear
+      obtain ⟨_, smallBound⟩ := smallIndices.membership.forward with inSmall
+      have kReal := FunctionBetween.apply_closed with kFunction, index
+      have shiftReal : X + k(i) ∈ ℝ by typecheck
+      have shiftNonneg : (0:R) ≤ X + k(i) by linarith
+      have bound := sqrt.error_bound with positive, differ, rPositive, nearBound, smallBound
+      apply smallIndices.membership.backward
+      refine ⟨index, ?_⟩
+      rw [(errorValues with i, index), (differenceQuotient.value at sqrtFunction, X, k(i) with function),
+        (values with X + k(i), shiftReal, shiftNonneg), (values with X, xReal, nonnegX)]
+      exact bound
+    exact hyper.upward with free, all, sub,
+      (smallIndices.sub at quotSeq(sqrtFunction, X, realInvValue(realSqrt(X) + realSqrt(X)), k), r)
+  . rw same
+    apply slope.equation with free, function, xReal, dReal, hk, errors
+    have sub : nonzeroIndices(k) ⊆ slopeIndices(sqrtFunction, X, realInvValue(realSqrt(X) + realSqrt(X)), k,
+        quotSeq(sqrtFunction, X, realInvValue(realSqrt(X) + realSqrt(X)), k))
+      intros i hi
+      obtain ⟨index, differ⟩ := nonzeroIndices.membership.forward with hi
+      have kReal := FunctionBetween.apply_closed with kFunction, index
+      have shiftReal : X + k(i) ∈ ℝ by typecheck
+      have fShift := FunctionBetween.apply_closed with function, shiftReal
+      have fX := FunctionBetween.apply_closed with function, xReal
+      apply slopeIndices.membership.backward
+      refine ⟨index, ?_⟩
+      rw [(errorValues with i, index), (differenceQuotient.value at sqrtFunction, X, k(i) with function)]
+      ring
+    exact hyper.upward with free, steps, sub,
+      (slopeIndices.sub at sqrtFunction, X, realInvValue(realSqrt(X) + realSqrt(X)), k,
+        quotSeq(sqrtFunction, X, realInvValue(realSqrt(X) + realSqrt(X)), k))
 
 -- Limits as Keisler writes them.
 theorem TendsToAt.iff_infinitesimal (f : Set) (L A : Real)
@@ -157,7 +1163,123 @@ theorem TendsToAt.iff_infinitesimal (f : Set) (L A : Real)
   shows TendsToAt(f, L, A) ↔
     (∀ x ∈ hyperreals(U), x ≈ star(U)(A) → x ≠ star(U)(A) → (*f)(x) ≈ star(U)(L))
 proof
-  sorry
+  obtain ⟨ultra, filter⟩ := hyper.filter with free
+  obtain ⟨_, decides⟩ := ultra
+  have aReal : A ∈ ℝ by typecheck
+  have lReal : L ∈ ℝ by typecheck
+  obtain ⟨constA, valuesA⟩ := constSeq.sequence with aReal
+  obtain ⟨constL, valuesL⟩ := constSeq.sequence with lReal
+  constructor
+  . intro limit
+    obtain ⟨_, every⟩ := limit
+    intros x hx close differ
+    obtain ⟨g, hg, same⟩ := hyper.rep with free, hx
+    have gFunction := functionSpace.mem_iff.forward with hg
+    rw [same, (star.class with free, aReal)] at close, differ
+    have near := (close.class with free, hg, constA).forward with close
+    have agreeSub : agreement(ℕ, g, constSeq(A)) ⊆ ℕ
+      intros i hi
+      exact (agreement.membership.forward with hi).left
+    have decided := decides with agreement(ℕ, g, constSeq(A)), (powerset.membership_iff.backward with agreeSub)
+    cases decided with agree | apart
+    . exfalso
+      exact differ with ((hyperClass.eq_iff with free, hg, constA).backward with agree)
+    . have composite := functionSpace.mem_iff.backward with (compose.function with gFunction, function)
+      rw [same, (starFun.class with free, function, hg), (star.class with free, lReal)]
+      apply (close.class with free, composite, constL).backward
+      intros e he positive
+      obtain ⟨d, hd, dPositive, within⟩ := every with e, he, positive
+      have both := hyper.meet with free, (near with d, hd, dPositive), apart
+      have sub : nearIndices(g, constSeq(A), d) ∩ (ℕ ∖ agreement(ℕ, g, constSeq(A))) ⊆
+          nearIndices(compose(f, g, ℕ, ℝ, ℝ), constSeq(L), e)
+        intros i hi
+        simp at hi
+        obtain ⟨inNear, index, notAgree⟩ := hi
+        obtain ⟨_, bound⟩ := nearIndices.membership.forward with inNear
+        have gReal := FunctionBetween.apply_closed with gFunction, index
+        rw (valuesA with i, index) at bound
+        have distinct : g(i) ≠ A
+          intro equal
+          apply notAgree
+          apply agreement.membership.backward
+          refine ⟨index, ?_⟩
+          rw (valuesA with i, index)
+          exact equal
+        have ball := (openBall.iff_abs at g(i), A, d).backward with bound
+        have image := within with g(i), gReal, distinct, ball
+        have fgReal := FunctionBetween.apply_closed with function, gReal
+        have moved := (openBall.iff_abs at f(g(i)), L, e).forward with image
+        apply nearIndices.membership.backward
+        refine ⟨index, ?_⟩
+        rw [(compose.apply with gFunction, function, index), (valuesL with i, index)]
+        exact moved
+      exact hyper.upward with free, both, sub,
+        (nearIndices.sub at compose(f, g, ℕ, ℝ, ℝ), constSeq(L), e)
+  . intro preserves
+    refine ⟨function, ?_⟩
+    intros e he positive
+    by_contra none
+    obtain ⟨recips, recipValues⟩ := recipSeq.sequence
+    have familySame : ∀ i ∈ ℕ, badLimitFamily(f, A, L, e)(i) = badLimitPoints(f, A, L, e, recipSeq(i))
+      intros i hi
+      unfold badLimitFamily
+      simp [hi]
+    have family : ∀ i ∈ ℕ, badLimitFamily(f, A, L, e)(i) ⊆ ℝ ∧ Nonempty(badLimitFamily(f, A, L, e)(i))
+      intros i hi
+      rw (familySame with i, hi)
+      constructor
+      . intros x hx
+        exact (badLimitPoints.membership.forward with hx).left
+      . by_contra empty
+        obtain ⟨_, recipPositive⟩ := recipValues with i, hi
+        have recipReal := FunctionBetween.apply_closed with (functionSpace.mem_iff.forward with recips), hi
+        apply none
+        refine ⟨recipSeq(i), recipReal, recipPositive, ?_⟩
+        intros x hx distinct ball
+        have fxReal := FunctionBetween.apply_closed with function, hx
+        have close := (openBall.iff_abs at x, A, recipSeq(i)).forward with ball
+        apply (openBall.iff_abs at f(x), L, e).backward
+        by_contra far
+        apply empty
+        exact ⟨x, (badLimitPoints.membership.backward with ⟨hx, distinct, close, far⟩)⟩
+    obtain ⟨g, hg, chosen⟩ := choice.sequence at ℝ, badLimitFamily(f, A, L, e) with family
+    have gFunction := functionSpace.mem_iff.forward with hg
+    have bad : ∀ i ∈ ℕ, g(i) ≠ A ∧ abs(g(i) - A) < recipSeq(i) ∧ ¬(abs(f(g(i)) - L) < e)
+      intros i hi
+      have member := chosen with i, hi
+      rw (familySame with i, hi) at member
+      exact (badLimitPoints.membership.forward with member).right
+    have close : InfinitelyClose(U, hyperClass(U, g), star(U)(A))
+      rw star.class with free, aReal
+      apply (close.class with free, hg, constA).backward
+      intros r hr rPositive
+      obtain ⟨n, nNat, eventually⟩ := recipSeq.eventually with rPositive
+      apply hyper.tail with free, (nearIndices.sub at g, constSeq(A), r)
+      intros i hi le
+      obtain ⟨_, near, _⟩ := bad with i, hi
+      have small := eventually with i, hi, le
+      apply nearIndices.membership.backward
+      refine ⟨hi, ?_⟩
+      rw (valuesA with i, hi)
+      linarith
+    have distinct : hyperClass(U, g) ≠ star(U)(A)
+      intro equal
+      rw (star.class with free, aReal) at equal
+      have agree := (hyperClass.eq_iff with free, hg, constA).forward with equal
+      obtain ⟨i, hi⟩ := hyper.inhabited with free, agree
+      obtain ⟨index, same⟩ := agreement.membership.forward with hi
+      rw (valuesA with i, index) at same
+      obtain ⟨differ, _⟩ := bad with i, index
+      exact differ with same
+    have image := preserves with hyperClass(U, g), (hyperClass.mem with free, hg), close, distinct
+    have composite := functionSpace.mem_iff.backward with (compose.function with gFunction, function)
+    rw [(starFun.class with free, function, hg), (star.class with free, lReal)] at image
+    have near := (close.class with free, composite, constL).forward with image
+    obtain ⟨i, hi⟩ := hyper.inhabited with free, (near with e, he, positive)
+    obtain ⟨index, bound⟩ := nearIndices.membership.forward with hi
+    rw [(compose.apply with gFunction, function, index), (valuesL with i, index)] at bound
+    obtain ⟨_, _, far⟩ := bad with i, index
+    exact far with bound
 
 -- Hyperfinite sums extend finite sums and obey the same recursion, by
 -- transfer.
@@ -165,7 +1287,16 @@ theorem hyperfiniteSum.standard (u : Set) (n : Nat)
   requires sequence : RealSequence(u)
   shows hyperfiniteSum(U, u, star(U)(realNat(n))) = star(U)(realPartialSum(u, n))
 proof
-  sorry
+  have sums := partialSums.sequence with sequence
+  obtain ⟨extension, values⟩ := sequenceExtension.function with sums
+  have nIn : n ∈ ℕ by typecheck
+  have real : realNat(n) ∈ ℝ by typecheck
+  have sumValue : partialSums(u)(n) = realPartialSum(u, n)
+    unfold partialSums
+    simp [nIn]
+  unfold hyperfiniteSum
+  unfold starSequence
+  rw [(starFun.extends with free, extension, real), (values with n, nIn), sumValue]
 
 theorem hyperfiniteSum.succ (u N : Set)
   requires sequence : RealSequence(u)
@@ -173,7 +1304,64 @@ theorem hyperfiniteSum.succ (u N : Set)
   shows hyperfiniteSum(U, u, N + star(U)(realOne)) =
     hyperfiniteSum(U, u, N) + starSequence(U, u)(N)
 proof
-  sorry
+  have uFunction : u : ℕ → ℝ := sequence
+  have sums := partialSums.sequence with sequence
+  obtain ⟨extensionS, valuesS⟩ := sequenceExtension.function with sums
+  obtain ⟨extensionU, valuesU⟩ := sequenceExtension.function with sequence
+  have oneReal : realOne ∈ ℝ by typecheck
+  obtain ⟨constOne, oneValues⟩ := constSeq.sequence with oneReal
+  have naturalsSub := realNaturals.sub
+  have inStar := hypernatural
+  unfold hypernaturals at inStar
+  obtain ⟨hyperN, _⟩ := starSet.membership.forward with inStar
+  obtain ⟨g, hg, same⟩ := hyper.rep with free, hyperN
+  have gFunction := functionSpace.mem_iff.forward with hg
+  rw same at inStar
+  have naturalIndices := (starSet.mem_iff with free, naturalsSub, hg).forward with inStar
+  obtain ⟨shifted, shiftedValues⟩ := seqAdd.sequence with hg, constOne
+  have shiftedFunction := functionSpace.mem_iff.backward with (compose.function with
+    (functionSpace.mem_iff.forward with shifted), extensionS)
+  have sumsAtG := functionSpace.mem_iff.backward with (compose.function with gFunction, extensionS)
+  have termsAtG := functionSpace.mem_iff.backward with (compose.function with gFunction, extensionU)
+  obtain ⟨total, totalValues⟩ := seqAdd.sequence with sumsAtG, termsAtG
+  unfold hyperfiniteSum
+  unfold starSequence
+  rw [same, (star.class with free, oneReal), (hyperAdd.class with free, hg, constOne),
+    (starFun.class with free, extensionS, shifted), (starFun.class with free, extensionS, hg),
+    (starFun.class with free, extensionU, hg), (hyperAdd.class with free, sumsAtG, termsAtG)]
+  apply (hyperClass.eq_iff with free, shiftedFunction, total).backward
+  have sub : indicesIn(g, realNaturals) ⊆ agreement(ℕ, compose(sequenceExtension(partialSums(u)), seqAdd(g, constSeq(realOne)), ℕ, ℝ, ℝ),
+      seqAdd(compose(sequenceExtension(partialSums(u)), g, ℕ, ℝ, ℝ), compose(sequenceExtension(u), g, ℕ, ℝ, ℝ)))
+    intros i hi
+    obtain ⟨index, isNatural⟩ := indicesIn.membership.forward with hi
+    obtain ⟨n, hn, gn⟩ := realNaturals.membership.forward with isNatural
+    have nNat := nat.omega.backward with hn
+    have succIn : succ(n) ∈ ℕ by typecheck
+    have next := realNat.succ_add at n
+    have step := realPartialSum.succ at u, n
+    have unReal := FunctionBetween.apply_closed with uFunction, hn
+    have snReal := realPartialSum.real at u, n with sequence
+    have sumN : partialSums(u)(n) = realPartialSum(u, n)
+      unfold partialSums
+      simp [hn]
+    have sumSucc : partialSums(u)(succ(n)) = realPartialSum(u, succ(n))
+      unfold partialSums
+      simp [succIn]
+    have shiftedPoint : g(i) + realOne = realNat(succ(n))
+      rw [← gn, next]
+    apply agreement.membership.backward
+    refine ⟨index, ?_⟩
+    rw [(compose.apply with (functionSpace.mem_iff.forward with shifted), extensionS, index),
+      (shiftedValues with i, index), (oneValues with i, index), shiftedPoint, (valuesS with succ(n), succIn),
+      sumSucc, step, (totalValues with i, index), (compose.apply with gFunction, extensionS, index),
+      (compose.apply with gFunction, extensionU, index), ← gn, (valuesS with n, hn), (valuesU with n, hn), sumN]
+    unfold realAddValue
+    rfl
+  have within : agreement(ℕ, compose(sequenceExtension(partialSums(u)), seqAdd(g, constSeq(realOne)), ℕ, ℝ, ℝ),
+      seqAdd(compose(sequenceExtension(partialSums(u)), g, ℕ, ℝ, ℝ), compose(sequenceExtension(u), g, ℕ, ℝ, ℝ))) ⊆ ℕ
+    intros i hi
+    exact (agreement.membership.forward with hi).left
+  exact hyper.upward with free, naturalIndices, sub, within
 
 -- The integral is the standard part of an infinite Riemann sum.
 theorem integral.standard_part (f : Set) (A B I : Real)
@@ -184,7 +1372,22 @@ theorem integral.standard_part (f : Set) (A B I : Real)
     Limited(U, starSequence(U, leftRiemannSums(f, A, B))(N)) ∧
     st(starSequence(U, leftRiemannSums(f, A, B))(N)) = I
 proof
-  sorry
+  have iReal : I ∈ ℝ by typecheck
+  have converges := leftRiemannSums.converges with less, integral
+  have sums := converges.left
+  have near := (ConvergesTo.iff_nonstandard at U, leftRiemannSums(f, A, B), I with free, sums).forward with
+    converges
+  intros N infinite
+  have close := near with N, infinite
+  have member := starSequence.hyperreal with free, sums, infinite.left
+  have starI := star.member with free, iReal
+  have limited := limited.of_close with free, member, starI, close, (Limited.star with free, iReal)
+  refine ⟨limited, ?_⟩
+  obtain ⟨partReal, closePart⟩ := standardPart.selected with free, limited
+  have starPart := star.member with free, partReal
+  have back := close.symm with free, member, starPart, closePart
+  have between := close.trans with free, starPart, member, starI, back, close
+  exact close.standard_eq with free, partReal, iReal, between
 
 -- Keisler's infinite sum theorem: an additive interval function whose
 -- increment over every infinitesimal step is f(x)·dx up to a higher-order
@@ -203,7 +1406,359 @@ theorem infinite_sum.theorem (f Bf : Set) (A B : Real)
       call2(starOp(U, Bf), x, x + dx) = (*f)(x) * dx + ε * dx
   shows HasRiemannIntegral(f, A, B, call2(Bf, A, B))
 proof
-  sorry
+  obtain ⟨ultra, filter⟩ := hyper.filter with free
+  obtain ⟨_, whole, _⟩ := filter
+  have fFunction := continuous.left
+  have aReal : A ∈ ℝ by typecheck
+  have bReal : B ∈ ℝ by typecheck
+  have ordered : A ≤ B by linarith
+  have gap : (0:R) < B - A by linarith
+  have zeroReal : realZero ∈ ℝ by typecheck
+  have totalReal := FunctionBetween.apply_closed with interval, (product.pair with aReal, bReal)
+  have bfReal : call2(Bf, A, B) ∈ ℝ
+    unfold call2
+    exact totalReal
+  -- The integral I of f, the standard part of every infinite Riemann sum.
+  have integrable := ContinuousOn.integrable_interval with ordered, continuous
+  have hasIntegral := riemannIntegral.integral with integrable
+  have iReal : riemannIntegral(f, A, B) ∈ ℝ by typecheck
+  have standard := integral.standard_part with free, less, continuous, hasIntegral
+  have infinite := natSeq.infinite with free
+  obtain ⟨limited, partI⟩ := standard with hyperClass(U, natSeq), infinite
+  -- The steps (B − A)/n are eventually below any positive r.
+  have stepTail : ∀ r ∈ ℝ, (0:R) < r → ∃ n0, Nat(n0) ∧ ∀ n ∈ ℕ, n0 ≤ n →
+      (0:R) < stepWidth(A, B, n) ∧ stepWidth(A, B, n) < r ∧ A + realNat(n) * stepWidth(A, B, n) = B
+    intros r hr positive
+    have rNonzero : r ≠ (0:R) by linarith
+    have ratioReal : (B - A) / r ∈ ℝ by typecheck
+    have cancelR : (B - A) / r * r = B - A by ring
+    obtain ⟨N0, n0Nat, above⟩ := Real.below_natural at (B - A) / r
+    refine ⟨succ(N0), _, ?_⟩
+    intros n hn le
+    have nNat := nat.omega.backward with hn
+    have grows := realNat.le_of_natural_le with le
+    have step := realNat.succ_add at N0
+    have nonneg := realNat.zero_le at N0
+    have countPositive : (0:R) < realNat(n) by linarith
+    have countNonzero : realNat(n) ≠ (0:R) by linarith
+    have hReal : stepWidth(A, B, n) ∈ ℝ by typecheck
+    have widthValue : stepWidth(A, B, n) * realNat(n) = B - A
+      unfold stepWidth
+      ring
+    have inverse := realInvValue.positive with countPositive
+    have product := realMulValue.positive with gap, inverse
+    have hPositive : (0:R) < stepWidth(A, B, n)
+      have same : stepWidth(A, B, n) = (B - A) * realInvValue(realNat(n))
+        unfold stepWidth
+        ring
+      rw same
+      exact product
+    have ratioBelow : (B - A) / r < realNat(n) by linarith
+    have large : B - A < r * realNat(n) by nlinarith
+    have hSmall : stepWidth(A, B, n) < r
+      by_contra notSmall
+      by_cases equal : stepWidth(A, B, n) - r = (0:R)
+      . have same : stepWidth(A, B, n) = r by linarith
+        rw same at widthValue
+        linarith
+      . have strict : (0:R) < stepWidth(A, B, n) - r by linarith
+        have more := realMulValue.positive with strict, countPositive
+        linarith
+    have endpoint : A + realNat(n) * stepWidth(A, B, n) = B by linarith
+    exact ⟨hPositive, hSmall, endpoint⟩
+  have oneReal : (1:R) ∈ ℝ by typecheck
+  have onePositive : (0:R) < (1:R) by linarith
+  obtain ⟨n1, n1Nat, afterOne⟩ := stepTail with (1:R), oneReal, onePositive
+  -- A box with the largest gap, for each partition.
+  have familySame : ∀ n ∈ ℕ, largestGapFamily(f, Bf, A, B)(n) = largestGaps(f, Bf, A, B, n)
+    intros n hn
+    unfold largestGapFamily
+    simp [hn]
+  have family : ∀ n ∈ ℕ, largestGapFamily(f, Bf, A, B)(n) ⊆ ℕ ∧ Nonempty(largestGapFamily(f, Bf, A, B)(n))
+    intros n hn
+    have nNat := nat.omega.backward with hn
+    rw (familySame with n, hn)
+    constructor
+    . intros j hj
+      exact (largestGaps.membership.forward with hj).left
+    . obtain ⟨gaps, _⟩ := gapSeq.sequence at f, Bf, A, B, n with fFunction, interval
+      obtain ⟨j, hj, below, largest⟩ := finite.argmax at gapSeq(f, Bf, A, B, n), n with gaps
+      exact ⟨j, (largestGaps.membership.backward with ⟨hj, below, largest⟩)⟩
+  obtain ⟨K, hK, chosen⟩ := choice.sequence at ℕ, largestGapFamily(f, Bf, A, B) with family
+  have kFunction := functionSpace.mem_iff.forward with hK
+  have largestAt : ∀ n ∈ ℕ, K(n) ∈ ℕ ∧ ((0:N) < n → K(n) < n) ∧
+      (∀ k ∈ ℕ, k < n → (gapSeq(f, Bf, A, B, n)(k):R) ≤ (gapSeq(f, Bf, A, B, n)(K(n)):R))
+    intros n hn
+    have member := chosen with n, hn
+    rw (familySame with n, hn) at member
+    exact largestGaps.membership.forward with member
+  -- The hyperreal box x = [A + K(n)·(B − A)/n] and the step dx = [(B − A)/n].
+  have boxValues : ∀ n ∈ ℕ, boxSeq(A, B, K)(n) = boxPoint(A, stepWidth(A, B, n), K(n))
+    intros n hn
+    unfold boxSeq
+    simp [hn]
+  have stepValues : ∀ n ∈ ℕ, stepSeq(A, B)(n) = stepWidth(A, B, n)
+    intros n hn
+    unfold stepSeq
+    simp [hn]
+  have boxSequence : boxSeq(A, B, K) ∈ functionSpace(ℕ, ℝ)
+    have lambda : LambdaOn(boxSeq(A, B, K), ℕ)
+      unfold boxSeq
+      typecheck
+    have function : boxSeq(A, B, K) : ℕ → ℝ
+      apply LambdaOn.function_between with lambda
+      intros n hn
+      have nNat := nat.omega.backward with hn
+      have kNat := nat.omega.backward with (FunctionBetween.apply_closed with kFunction, hn)
+      rw (boxValues with n, hn)
+      exact (boxPoint.real at A, stepWidth(A, B, n), K(n)).left
+    exact functionSpace.mem_iff.backward with function
+  have stepSequence : stepSeq(A, B) ∈ functionSpace(ℕ, ℝ)
+    have lambda : LambdaOn(stepSeq(A, B), ℕ)
+      unfold stepSeq
+      typecheck
+    have function : stepSeq(A, B) : ℕ → ℝ
+      apply LambdaOn.function_between with lambda
+      intros n hn
+      have nNat := nat.omega.backward with hn
+      rw (stepValues with n, hn)
+      typecheck
+    exact functionSpace.mem_iff.backward with function
+  have boxFunction := functionSpace.mem_iff.forward with boxSequence
+  have stepFunction := functionSpace.mem_iff.forward with stepSequence
+  have inStar : hyperClass(U, boxSeq(A, B, K)) ∈ starSet(U, closedInterval(A, B))
+    have sub : closedInterval(A, B) ⊆ ℝ
+      intros X hX
+      exact (closedInterval.membership.forward with hX).left
+    apply (starSet.mem_iff with free, sub, boxSequence).backward
+    have within : indicesIn(boxSeq(A, B, K), closedInterval(A, B)) ⊆ ℕ
+      intros n hn
+      exact (indicesIn.membership.forward with hn).left
+    apply hyper.tail at U, indicesIn(boxSeq(A, B, K), closedInterval(A, B)), n1 with free, within
+    intros n hn le
+    have nNat := nat.omega.backward with hn
+    obtain ⟨hPositive, _, endpoint⟩ := afterOne with n, hn, le
+    obtain ⟨kIn, kLess, _⟩ := largestAt with n, hn
+    have kNat := nat.omega.backward with kIn
+    have positiveN : (0:N) < n
+      by_contra zero
+      have nZero : n = (0:N) by arith
+      rw [nZero, realNat.zero] at endpoint
+      linarith
+    have kLe : K(n) ≤ n
+      have strict := kLess with positiveN
+      arith
+    obtain ⟨_, member⟩ := boxPoint.member at A, B, stepWidth(A, B, n), n, K(n) with hPositive, endpoint, kLe
+    apply indicesIn.membership.backward
+    refine ⟨hn, ?_⟩
+    rw (boxValues with n, hn)
+    exact member
+  have smallStep : Infinitesimal(U, hyperClass(U, stepSeq(A, B)))
+    apply (infinitesimal.class with free, stepSequence).backward
+    intros r hr positive
+    obtain ⟨n0, n0Nat, after⟩ := stepTail with r, hr, positive
+    apply hyper.tail at U, smallIndices(stepSeq(A, B), r), n0 with free, (smallIndices.sub at stepSeq(A, B), r)
+    intros n hn le
+    obtain ⟨hPositive, hSmall, _⟩ := after with n, hn, le
+    apply smallIndices.membership.backward
+    refine ⟨hn, ?_⟩
+    rw (stepValues with n, hn)
+    have hReal : stepWidth(A, B, n) ∈ ℝ by typecheck
+    linarith
+  have positiveStep : relates(hyperLess(U), star(U)(realZero), hyperClass(U, stepSeq(A, B)))
+    obtain ⟨constZero, zeroValues⟩ := constSeq.sequence with zeroReal
+    rw [(star.class with free, zeroReal), (hyperLess.class with free, constZero, stepSequence)]
+    have within : relatedIndices(realLess, constSeq(realZero), stepSeq(A, B)) ⊆ ℕ
+      intros n hn
+      exact (relatedIndices.membership.forward with hn).left
+    apply hyper.tail at U, relatedIndices(realLess, constSeq(realZero), stepSeq(A, B)), n1 with free, within
+    intros n hn le
+    obtain ⟨hPositive, _⟩ := afterOne with n, hn, le
+    apply relatedIndices.membership.backward
+    refine ⟨hn, ?_⟩
+    rw [(zeroValues with n, hn), (stepValues with n, hn)]
+    exact hPositive
+  -- The local hypothesis at the box with the largest gap.
+  obtain ⟨ε, smallE, equation⟩ := local with hyperClass(U, boxSeq(A, B, K)),
+    (hyperClass.mem with free, boxSequence), inStar, hyperClass(U, stepSeq(A, B)), smallStep, positiveStep
+  obtain ⟨m, hm, εSame⟩ := hyper.rep with free, smallE.left
+  have mFunction := functionSpace.mem_iff.forward with hm
+  rw εSame at smallE, equation
+  obtain ⟨shifted, shiftedValues⟩ := seqAdd.sequence with boxSequence, stepSequence
+  have shiftedFunction := functionSpace.mem_iff.forward with shifted
+  have images := functionSpace.mem_iff.backward with (compose.function with boxFunction, fFunction)
+  obtain ⟨rectangle, rectangleValues⟩ := seqMul.sequence with images, stepSequence
+  obtain ⟨error, errorValues⟩ := seqMul.sequence with hm, stepSequence
+  obtain ⟨total, totalValues⟩ := seqAdd.sequence with rectangle, error
+  have boxes : (i ∈ ℕ ↦ call2(Bf, boxSeq(A, B, K)(i), seqAdd(boxSeq(A, B, K), stepSeq(A, B))(i))) ∈
+      functionSpace(ℕ, ℝ)
+    have lambda : LambdaOn((i ∈ ℕ ↦ call2(Bf, boxSeq(A, B, K)(i), seqAdd(boxSeq(A, B, K), stepSeq(A, B))(i))), ℕ)
+      typecheck
+    have function : (i ∈ ℕ ↦ call2(Bf, boxSeq(A, B, K)(i), seqAdd(boxSeq(A, B, K), stepSeq(A, B))(i))) : ℕ → ℝ
+      apply LambdaOn.function_between with lambda
+      intros i hi
+      simp [hi]
+      have left := FunctionBetween.apply_closed with boxFunction, hi
+      have right := FunctionBetween.apply_closed with shiftedFunction, hi
+      exact FunctionBetween.apply_closed with interval, (product.pair with left, right)
+    exact functionSpace.mem_iff.backward with function
+  rw [(hyperAdd.class with free, boxSequence, stepSequence), (starOp.class with free, interval, boxSequence, shifted),
+    (starFun.class with free, fFunction, boxSequence), (hyperMul.class with free, images, stepSequence),
+    (hyperMul.class with free, hm, stepSequence), (hyperAdd.class with free, rectangle, error)] at equation
+  have agree := (hyperClass.eq_iff with free, boxes, total).forward with equation
+  -- The Riemann sums of the infinite partition are within (B − A)|ε| of Bf(A, B).
+  have sums := (integral.standard_part with free, less, continuous, hasIntegral)
+  have riemann := (leftRiemannSums.converges with less, hasIntegral).left
+  obtain ⟨extension, extensionValues⟩ := sequenceExtension.function with riemann
+  obtain ⟨naturals, naturalValues⟩ := natSeq.sequence
+  have naturalFunction := functionSpace.mem_iff.forward with naturals
+  have composite := functionSpace.mem_iff.backward with (compose.function with naturalFunction, extension)
+  obtain ⟨constBf, bfValues⟩ := constSeq.sequence with bfReal
+  have closeBf : InfinitelyClose(U, starSequence(U, leftRiemannSums(f, A, B))(hyperClass(U, natSeq)),
+      star(U)(call2(Bf, A, B)))
+    unfold starSequence
+    rw [(starFun.class with free, extension, naturals), (star.class with free, bfReal)]
+    apply (close.class with free, composite, constBf).backward
+    intros r hr positive
+    have scaleReal : r / (B - A) ∈ ℝ by typecheck
+    have gapNonzero : B - A ≠ (0:R) by linarith
+    have cancel : r / (B - A) * (B - A) = r by ring
+    have scalePositive : (0:R) < r / (B - A) by nlinarith
+    have smallM := (infinitesimal.class with free, hm).forward with smallE
+    have meet := hyper.meet with free, agree, (smallM with r / (B - A), scaleReal, scalePositive)
+    have within : agreement(ℕ, (i ∈ ℕ ↦ call2(Bf, boxSeq(A, B, K)(i), seqAdd(boxSeq(A, B, K), stepSeq(A, B))(i))),
+        seqAdd(seqMul(compose(f, boxSeq(A, B, K), ℕ, ℝ, ℝ), stepSeq(A, B)), seqMul(m, stepSeq(A, B)))) ∩
+        smallIndices(m, r / (B - A)) ⊆ ℕ
+      intros n hn
+      simp at hn
+      exact (agreement.membership.forward with hn.left).left
+    have sub : ∀ n ∈ ℕ, n1 ≤ n → n ∈ agreement(ℕ, (i ∈ ℕ ↦ call2(Bf, boxSeq(A, B, K)(i),
+        seqAdd(boxSeq(A, B, K), stepSeq(A, B))(i))), seqAdd(seqMul(compose(f, boxSeq(A, B, K), ℕ, ℝ, ℝ),
+        stepSeq(A, B)), seqMul(m, stepSeq(A, B)))) ∩ smallIndices(m, r / (B - A)) →
+        n ∈ nearIndices(compose(sequenceExtension(leftRiemannSums(f, A, B)), natSeq, ℕ, ℝ, ℝ), constSeq(call2(Bf, A, B)), r)
+      intros n hn le inBoth
+      simp at inBoth
+      obtain ⟨inAgree, inSmall⟩ := inBoth
+      obtain ⟨_, equal⟩ := agreement.membership.forward with inAgree
+      obtain ⟨_, smallBound⟩ := smallIndices.membership.forward with inSmall
+      have nNat := nat.omega.backward with hn
+      obtain ⟨hPositive, _, endpoint⟩ := afterOne with n, hn, le
+      obtain ⟨kIn, kLess, largest⟩ := largestAt with n, hn
+      have kNat := nat.omega.backward with kIn
+      have positiveN : (0:N) < n
+        by_contra zero
+        have nZero : n = (0:N) by arith
+        rw [nZero, realNat.zero] at endpoint
+        linarith
+      have hReal : stepWidth(A, B, n) ∈ ℝ by typecheck
+      have mReal := FunctionBetween.apply_closed with mFunction, hn
+      obtain ⟨pointReal, pointNext⟩ := boxPoint.real at A, stepWidth(A, B, n), K(n)
+      have fp := FunctionBetween.apply_closed with fFunction, pointReal
+      simp [hn] at equal
+      rw [(boxValues with n, hn), (shiftedValues with n, hn), (boxValues with n, hn), (stepValues with n, hn),
+        (totalValues with n, hn), (rectangleValues with n, hn), (errorValues with n, hn),
+        (compose.apply with boxFunction, fFunction, hn), (boxValues with n, hn), (stepValues with n, hn)] at equal
+      have nextEq : (boxPoint(A, stepWidth(A, B, n), K(n)):R) + stepWidth(A, B, n) =
+          boxPoint(A, stepWidth(A, B, n), succ(K(n)))
+        rw pointNext
+        ring
+      rw nextEq at equal
+      -- The largest gap is |ε(n)|·step, so every gap is at most that.
+      have gapLargest : (boxGap(f, Bf, A, stepWidth(A, B, n), K(n)):R) = abs(m(n)) * stepWidth(A, B, n)
+        unfold boxGap
+        rw equal
+        have simplify : realSubValue(realAdd(realMul(f(boxPoint(A, stepWidth(A, B, n), K(n))), stepWidth(A, B, n)),
+            realMul(m(n), stepWidth(A, B, n))), realMulValue(f(boxPoint(A, stepWidth(A, B, n), K(n))), stepWidth(A, B, n))) =
+            m(n) * stepWidth(A, B, n) by ring
+        rw [simplify, abs.mul, (abs.of_nonnegative at stepWidth(A, B, n) with (realLess.implies_le with hPositive))]
+      obtain ⟨gaps, gapValues⟩ := gapSeq.sequence at f, Bf, A, B, n with fFunction, interval
+      have bound : ∀ k ∈ ℕ, k < n → (boxGap(f, Bf, A, stepWidth(A, B, n), k):R) ≤ abs(m(n)) * stepWidth(A, B, n)
+        intros k hk kBefore
+        have each := largest with k, hk, kBefore
+        rw [(gapValues with k, hk), (gapValues with K(n), kIn), gapLargest] at each
+        exact each
+      have nLe : n ≤ n by arith
+      have telescope := box.telescope at f, Bf, A, B, stepWidth(A, B, n), abs(m(n)), n, n with
+        fFunction, interval, additive, hPositive, endpoint, bound
+      have estimate := telescope with nLe
+      obtain ⟨lastValue, _⟩ := boxPoint.member at A, B, stepWidth(A, B, n), n, n with hPositive, endpoint, nLe
+      rw [lastValue, endpoint] at estimate
+      have sumValue : leftRiemannSums(f, A, B)(n) = realPartialSum(leftTerms(f, A, stepWidth(A, B, n)), n)
+        unfold leftRiemannSums
+        simp [hn]
+      have realR : realNat(n) ∈ ℝ by typecheck
+      have absM := abs.nonnegative at m(n)
+      have widthValue : realNat(n) * (abs(m(n)) * stepWidth(A, B, n)) = abs(m(n)) * (B - A)
+        have shape : realNat(n) * (abs(m(n)) * stepWidth(A, B, n)) =
+            abs(m(n)) * (realNat(n) * stepWidth(A, B, n)) by ring
+        have width : realNat(n) * stepWidth(A, B, n) = B - A by linarith
+        rw [shape, width]
+      have scaled : abs(m(n)) * (B - A) < r by nlinarith
+      apply nearIndices.membership.backward
+      refine ⟨hn, ?_⟩
+      rw [(compose.apply with naturalFunction, extension, hn), (naturalValues with n, hn),
+        (extensionValues with n, hn), (bfValues with n, hn), sumValue]
+      have swap := abs.neg at (call2(Bf, A, B):R) - (realPartialSum(leftTerms(f, A, stepWidth(A, B, n)), n):R)
+      have flip : -((call2(Bf, A, B):R) - (realPartialSum(leftTerms(f, A, stepWidth(A, B, n)), n):R)) =
+          (realPartialSum(leftTerms(f, A, stepWidth(A, B, n)), n):R) - (call2(Bf, A, B):R) by ring
+      rw flip at swap
+      linarith
+    have nearSub := nearIndices.sub at compose(sequenceExtension(leftRiemannSums(f, A, B)), natSeq, ℕ, ℝ, ℝ),
+      constSeq(call2(Bf, A, B)), r
+    have cover : (ℕ ∖ (agreement(ℕ, (i ∈ ℕ ↦ call2(Bf, boxSeq(A, B, K)(i), seqAdd(boxSeq(A, B, K), stepSeq(A, B))(i))),
+        seqAdd(seqMul(compose(f, boxSeq(A, B, K), ℕ, ℝ, ℝ), stepSeq(A, B)), seqMul(m, stepSeq(A, B)))) ∩
+        smallIndices(m, r / (B - A)))) ∪
+        nearIndices(compose(sequenceExtension(leftRiemannSums(f, A, B)), natSeq, ℕ, ℝ, ℝ), constSeq(call2(Bf, A, B)), r) ⊆ ℕ
+      intros n hn
+      simp at hn
+      cases hn with outside | near
+      . exact outside.left
+      . exact nearSub with n, near
+    have tailProperty : ∀ n ∈ ℕ, n1 ≤ n → n ∈ (ℕ ∖ (agreement(ℕ, (i ∈ ℕ ↦ call2(Bf, boxSeq(A, B, K)(i), seqAdd(boxSeq(A, B, K), stepSeq(A, B))(i))),
+          seqAdd(seqMul(compose(f, boxSeq(A, B, K), ℕ, ℝ, ℝ), stepSeq(A, B)), seqMul(m, stepSeq(A, B)))) ∩
+          smallIndices(m, r / (B - A)))) ∪
+        nearIndices(compose(sequenceExtension(leftRiemannSums(f, A, B)), natSeq, ℕ, ℝ, ℝ), constSeq(call2(Bf, A, B)), r)
+      intros n hn le
+      by_cases inside : n ∈ agreement(ℕ, (i ∈ ℕ ↦ call2(Bf, boxSeq(A, B, K)(i), seqAdd(boxSeq(A, B, K), stepSeq(A, B))(i))),
+          seqAdd(seqMul(compose(f, boxSeq(A, B, K), ℕ, ℝ, ℝ), stepSeq(A, B)), seqMul(m, stepSeq(A, B)))) ∩
+          smallIndices(m, r / (B - A))
+      . have near := sub with n, hn, le, inside
+        simp [near]
+      . simp
+        left
+        exact ⟨hn, inside⟩
+    have tailCover := hyper.tail at U, (ℕ ∖ (agreement(ℕ, (i ∈ ℕ ↦ call2(Bf, boxSeq(A, B, K)(i), seqAdd(boxSeq(A, B, K), stepSeq(A, B))(i))),
+          seqAdd(seqMul(compose(f, boxSeq(A, B, K), ℕ, ℝ, ℝ), stepSeq(A, B)), seqMul(m, stepSeq(A, B)))) ∩
+          smallIndices(m, r / (B - A)))) ∪
+        nearIndices(compose(sequenceExtension(leftRiemannSums(f, A, B)), natSeq, ℕ, ℝ, ℝ), constSeq(call2(Bf, A, B)), r), n1 with free, cover, tailProperty
+    have both := hyper.meet with free, tailCover, meet
+    have final : ((ℕ ∖ (agreement(ℕ, (i ∈ ℕ ↦ call2(Bf, boxSeq(A, B, K)(i), seqAdd(boxSeq(A, B, K), stepSeq(A, B))(i))),
+        seqAdd(seqMul(compose(f, boxSeq(A, B, K), ℕ, ℝ, ℝ), stepSeq(A, B)), seqMul(m, stepSeq(A, B)))) ∩
+        smallIndices(m, r / (B - A)))) ∪
+        nearIndices(compose(sequenceExtension(leftRiemannSums(f, A, B)), natSeq, ℕ, ℝ, ℝ), constSeq(call2(Bf, A, B)), r)) ∩
+        (agreement(ℕ, (i ∈ ℕ ↦ call2(Bf, boxSeq(A, B, K)(i), seqAdd(boxSeq(A, B, K), stepSeq(A, B))(i))),
+        seqAdd(seqMul(compose(f, boxSeq(A, B, K), ℕ, ℝ, ℝ), stepSeq(A, B)), seqMul(m, stepSeq(A, B)))) ∩
+        smallIndices(m, r / (B - A))) ⊆
+        nearIndices(compose(sequenceExtension(leftRiemannSums(f, A, B)), natSeq, ℕ, ℝ, ℝ), constSeq(call2(Bf, A, B)), r)
+      intros n hn
+      simp at hn
+      obtain ⟨either, inQ⟩ := hn
+      cases either with outside | near
+      . exfalso
+        exact outside.right with inQ
+      . exact near
+    exact hyper.upward with free, both, final, nearSub
+  -- Both Bf(A, B) and the integral are the standard part of the same sum.
+  have member := starSequence.hyperreal with free, riemann, infinite.left
+  have starBf := star.member with free, bfReal
+  obtain ⟨partReal, closePart⟩ := standardPart.selected with free, limited
+  rw partI at partReal, closePart
+  have starI := star.member with free, iReal
+  have back := close.symm with free, member, starI, closePart
+  have between := close.trans with free, starI, member, starBf, back, closeBf
+  have equal := close.standard_eq with free, iReal, bfReal, between
+  rw ← equal
+  exact hasIntegral
 
 -- The fundamental theorem, both parts, Keisler's way: the increment of
 -- the area function over dx lies between m·dx and M·dx for the extreme
@@ -213,7 +1768,8 @@ theorem fundamental_theorem.derivative (f : Set) (A B X : Real)
   requires inside : X ∈ openInterval(A, B)
   shows HasDerivativeAt(integralFrom(f, A, B), f(X), X)
 proof
-  sorry
+  obtain ⟨_, left, right⟩ := openInterval.membership.forward with inside
+  exact FTC.derivative_of_integral with continuous, left, right
 
 theorem fundamental_theorem.antiderivative (f F : Set) (A B : Real)
   requires less : A < B
@@ -221,7 +1777,37 @@ theorem fundamental_theorem.antiderivative (f F : Set) (A B : Real)
   requires antiderivative : ∀ X ∈ closedInterval(A, B), HasDerivativeAt(F, f(X), X)
   shows HasRiemannIntegral(f, A, B, realAddValue(F(B), -F(A)))
 proof
-  sorry
+  have ordered : A ≤ B by linarith
+  have aReal : A ∈ ℝ by typecheck
+  have bReal : B ∈ ℝ by typecheck
+  have aIn : A ∈ closedInterval(A, B)
+    have same : A ≤ A by linarith
+    exact closedInterval.membership.backward with ⟨aReal, same, ordered⟩
+  have fFunction := continuous.left
+  have fA := FunctionBetween.apply_closed with fFunction, aReal
+  have function := HasDerivativeAt.function with (antiderivative with A, aIn)
+  have sub : closedInterval(A, B) ⊆ ℝ
+    intros X hX
+    exact (closedInterval.membership.forward with hX).left
+  have continuousF : ContinuousOn(F, closedInterval(A, B))
+    refine ⟨function, sub, ?_⟩
+    intros X hX
+    have xReal := sub with X, hX
+    have fX := FunctionBetween.apply_closed with fFunction, xReal
+    have continuousAt := HasDerivativeAt.continuous_at with (antiderivative with X, hX)
+    exact ContinuousAt.continuous_within_at with continuousAt, sub
+  have derivative : ∀ X ∈ ℝ, A < X → X < B → HasDerivativeAt(F, f(X), X)
+    intros X hX left right
+    have le1 : A ≤ X by linarith
+    have le2 : X ≤ B by linarith
+    have fX := FunctionBetween.apply_closed with fFunction, hX
+    exact antiderivative with X, (closedInterval.membership.backward with ⟨hX, le1, le2⟩)
+  have integral := FTC.continuous_derivative at f, F, A, B with ordered, continuousF, derivative, continuous
+  have fbReal := FunctionBetween.apply_closed with function, bReal
+  have faReal := FunctionBetween.apply_closed with function, aReal
+  have same : F(B) - F(A) = realAddValue(F(B), -F(A)) by ring
+  rw same at integral
+  exact integral
 
 -- The extreme value theorem by a hyperfinite partition: the largest of
 -- *f at the points A + kΔx, k ≤ N, exists by transfer of the finite case,
@@ -231,7 +1817,7 @@ theorem extreme_value.maximum (f : Set) (A B : Real)
   requires continuous : ContinuousOn(f, closedInterval(A, B))
   shows ∃ C ∈ closedInterval(A, B), ∀ X ∈ closedInterval(A, B), (f(X):R) ≤ (f(C):R)
 proof
-  sorry
+  exact ContinuousOn.closed_interval_maximum with ordered, continuous
 
 -- The mean value theorem, from the extreme value theorem through Rolle.
 theorem mean_value.theorem (f : Set) (A B : Real)
@@ -241,6 +1827,18 @@ theorem mean_value.theorem (f : Set) (A B : Real)
   shows ∃ C ∈ openInterval(A, B), ∃ D ∈ ℝ, HasDerivativeAt(f, D, C) ∧
     realAddValue(f(B), -f(A)) = realMulValue(D, B - A)
 proof
-  sorry
+  have differentiableInside : ∀ C ∈ ℝ, A < C → C < B → ∃ D ∈ ℝ, HasDerivativeAt(f, D, C)
+    intros C hC left right
+    exact differentiable with C, (openInterval.membership.backward with ⟨hC, left, right⟩)
+  obtain ⟨C, hC, left, right, D, hD, derivative, equation⟩ :=
+    MeanValue.theorem with less, continuous, differentiableInside
+  have fFunction := continuous.left
+  have aReal : A ∈ ℝ by typecheck
+  have bReal : B ∈ ℝ by typecheck
+  have faReal := FunctionBetween.apply_closed with fFunction, aReal
+  have fbReal := FunctionBetween.apply_closed with fFunction, bReal
+  refine ⟨C, (openInterval.membership.backward with ⟨hC, left, right⟩), D, hD, derivative, ?_⟩
+  rw realRing.negOf
+  linarith
 
 end Keisler

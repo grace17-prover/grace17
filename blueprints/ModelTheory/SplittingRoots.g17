@@ -1,0 +1,1248 @@
+-- Splitting X^q − X, q = pⁿ, over a field of characteristic p: dividing
+-- out roots by synthetic division and adjoining a root of the quotient,
+-- until X^q − X is a product of q linear factors in every ring over the
+-- field. Its roots are distinct, since (X − r)² never divides X^q − X,
+-- so the field has exactly q roots of it.
+-- Part of the ModelTheory blueprint.
+-- Planned home: Algebra/Field/FiniteFieldExistence.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module ModelTheory.SplittingRoots
+import RootAdjunction
+import Frobenius
+import Grace.Cumulus.Cardinal.Combinations
+import Grace.Cumulus.Algebra.HornerRelations
+import Grace.Cumulus.Algebra.Field.Powers
+
+-- ∏ (x − f(r)) over a list of r, in the ring of x.
+def linearProduct {A : Set} (f plus minus times unit x : Set) (rs : List(A)) → Set
+  | f, plus, minus, times, unit, x, List.nil => unit
+  | f, plus, minus, times, unit, x, List.cons(r, tail) =>
+    times(plus(x, minus(f(r))), linearProduct(f, plus, minus, times, unit, x, tail))
+  descends rs
+
+-- m zeros.
+def zeroList (z : Set, m : Nat) -> Set
+  | z, zero => []
+  | z, succ(k) => z :: zeroList(z, k)
+
+-- X^(m + 2) − X as a monic coefficient list: 0, −1, then m zeros.
+def powerList (z negOne : Set) (m : Nat) : Set := z :: negOne :: zeroList(z, m)
+
+-- gs is the monic list of X^q − X: its value at every x of every
+-- commutative ring over the field is x^q − x.
+predicate PowerCoefficients (A add zero neg mul one gs : Set) (q : Nat) :=
+  List(A, gs) ∧
+  (∀ B, ∀ plus, ∀ o, ∀ minus, ∀ times, ∀ unit, ∀ f,
+    IsCommRing(B, plus, o, minus, times, unit) →
+    IsRingHom(f, A, add, zero, neg, mul, one, B, plus, o, minus, times, unit) →
+    ∀ x ∈ B, monicValue{A}(f, plus, times, unit, x, gs) =
+      call2(plus, monoidPow(times, unit, x, q), minus(x)))
+
+-- gs = (X − r₁)⋯(X − r_k)·hs, read in every commutative ring over the field.
+predicate SplitsAs (A add zero neg mul one gs rs hs : Set) :=
+  List(A, gs) ∧ List(A, rs) ∧ List(A, hs) ∧
+  (∀ B, ∀ plus, ∀ o, ∀ minus, ∀ times, ∀ unit, ∀ f,
+    IsCommRing(B, plus, o, minus, times, unit) →
+    IsRingHom(f, A, add, zero, neg, mul, one, B, plus, o, minus, times, unit) →
+    ∀ x ∈ B, monicValue{A}(f, plus, times, unit, x, gs) =
+      call2(times, linearProduct{A}(f, plus, minus, times, unit, x, rs),
+        monicValue{A}(f, plus, times, unit, x, hs)))
+
+section Products
+variable (A B plus o minus times unit f x : Set)
+notation ring S := (B, plus, o, minus, times, unit)
+hypothesis target : IsCommRing(S)
+hypothesis function : f : A → B
+hypothesis element : x ∈ S
+
+theorem linearProduct.closed (rs : List(A))
+  shows linearProduct{A}(f, plus, minus, times, unit, x, rs) ∈ S
+proof
+  induction rs
+  | List.nil =>
+    rw linearProduct
+    typecheck
+  | List.cons(r, tail) using ih =>
+    have rIn : r ∈ A by assumption
+    have image := FunctionBetween.apply_closed with function, rIn
+    rw linearProduct
+    typecheck
+
+end Products
+
+-- rs = (X − r)·us and rs = (X − r)²·us as products of linear factors, read
+-- in every commutative ring.
+predicate LinearFactor (A rs r us : Set) :=
+  ∀ B, ∀ plus, ∀ o, ∀ minus, ∀ times, ∀ unit, ∀ f,
+    IsCommRing(B, plus, o, minus, times, unit) → FunctionBetween(f, A, B) → ∀ x ∈ B,
+    linearProduct{A}(f, plus, minus, times, unit, x, rs) =
+      call2(times, call2(plus, x, minus(f(r))), linearProduct{A}(f, plus, minus, times, unit, x, us))
+
+predicate DoubleFactor (A rs r us : Set) :=
+  ∀ B, ∀ plus, ∀ o, ∀ minus, ∀ times, ∀ unit, ∀ f,
+    IsCommRing(B, plus, o, minus, times, unit) → FunctionBetween(f, A, B) → ∀ x ∈ B,
+    linearProduct{A}(f, plus, minus, times, unit, x, rs) =
+      call2(times, call2(plus, x, minus(f(r))), call2(times, call2(plus, x, minus(f(r))),
+        linearProduct{A}(f, plus, minus, times, unit, x, us)))
+
+-- A member r of the list gives a factor X − r, the rest of the list the
+-- cofactor.
+theorem linearProduct.factor (A r : Set) (rs : List(A))
+  requires member : r ∈ listSupport{A}(rs)
+  shows ∃ us, List(A, us) ∧ listSupport{A}(us) ⊆ listSupport{A}(rs) ∧ LinearFactor(A, rs, r, us)
+proof
+  induction rs
+  | List.nil =>
+    intro member
+    rw listSupport.nil at member
+    exfalso
+    simp at member
+  | List.cons(a, tail) using ih =>
+    intro member
+    have aIn : a ∈ A by assumption
+    have tailList : List(A, tail) by assumption
+    rw listSupport.cons at member
+    have cases := insert.membership.forward with member
+    cases cases with first | later
+    . refine ⟨tail, tailList, ?_, ?_⟩
+      . rw listSupport.cons
+        intros y hy
+        exact insert.contains with hy
+      . intros B plus o minus times unit f comm function x hx
+        rw [linearProduct, first]
+    . obtain ⟨us, usList, usSub, factored⟩ := ih with later
+      have rIn := listSupport.subset at A, tail with tailList, r, later
+      have longer : List(A, a :: us) by typecheck
+      refine ⟨a :: us, longer, ?_, ?_⟩
+      . rw [listSupport.cons, listSupport.cons]
+        intros y hy
+        cases (insert.membership.forward with hy) with same | inside
+        . rw same
+          exact insert.self at a, listSupport{A}(tail)
+        . exact insert.contains with (usSub with y, inside)
+      . intros B plus o minus times unit f comm function x hx
+        have aImage := FunctionBetween.apply_closed with function, aIn
+        have rImage := FunctionBetween.apply_closed with function, rIn
+        have tailIn := linearProduct.closed at A, B, plus, o, minus, times, unit, f, x, tail with *
+        have usIn := linearProduct.closed at A, B, plus, o, minus, times, unit, f, x, us with *
+        have equal := factored with B, plus, o, minus, times, unit, f, comm, function, x, hx
+        rw [linearProduct, linearProduct, equal]
+        ring
+
+-- A list with a repeated entry r gives the factor (X − r)².
+theorem linearProduct.repeated (A : Set) (rs : List(A))
+  requires repeated : ¬HasCardinality(listSupport{A}(rs), length{A}(rs))
+  shows ∃ r ∈ listSupport{A}(rs), ∃ us, List(A, us) ∧ DoubleFactor(A, rs, r, us)
+proof
+  induction rs
+  | List.nil =>
+    intro repeated
+    exfalso
+    rw [listSupport.nil, length.nil] at repeated
+    exact repeated with HasCardinality.empty_set
+  | List.cons(a, tail) using ih =>
+    intro repeated
+    have aIn : a ∈ A by assumption
+    have tailList : List(A, tail) by assumption
+    have aMember : a ∈ listSupport{A}(a :: tail)
+      rw listSupport.cons
+      exact insert.self at a, listSupport{A}(tail)
+    by_cases inTail : a ∈ listSupport{A}(tail)
+    . obtain ⟨us, usList, usSub, factored⟩ := linearProduct.factor at A, a, tail with inTail
+      refine ⟨a, aMember, us, usList, ?_⟩
+      intros B plus o minus times unit f comm function x hx
+      have equal := factored with B, plus, o, minus, times, unit, f, comm, function, x, hx
+      rw [linearProduct, equal]
+    . have shorter : ¬HasCardinality(listSupport{A}(tail), length{A}(tail))
+        intro counted
+        have fresh := HasCardinality.insert_fresh with counted, inTail
+        rw [listSupport.cons, length.cons] at repeated
+        exact repeated with fresh
+      obtain ⟨r, rMember, us, usList, factored⟩ := ih with shorter
+      have rIn := listSupport.subset at A, tail with tailList, r, rMember
+      have rAll : r ∈ listSupport{A}(a :: tail)
+        rw listSupport.cons
+        exact insert.contains with rMember
+      have longer : List(A, a :: us) by typecheck
+      refine ⟨r, rAll, a :: us, longer, ?_⟩
+      intros B plus o minus times unit f comm function x hx
+      have aImage := FunctionBetween.apply_closed with function, aIn
+      have rImage := FunctionBetween.apply_closed with function, rIn
+      have usIn := linearProduct.closed at A, B, plus, o, minus, times, unit, f, x, us with *
+      have equal := factored with B, plus, o, minus, times, unit, f, comm, function, x, hx
+      rw [linearProduct, linearProduct, equal]
+      ring
+
+section FieldProducts
+variable (A B plus o minus times unit f x : Set)
+notation ring S := (B, plus, o, minus, times, unit)
+hypothesis target : IsField(S)
+hypothesis function : f : A → B
+hypothesis element : x ∈ S
+
+-- In a field the product vanishes only at the image of a member.
+theorem linearProduct.zero_iff (rs : List(A))
+  shows linearProduct{A}(f, plus, minus, times, unit, x, rs) = S[0] ↔
+    ∃ r ∈ listSupport{A}(rs), x = f(r)
+proof
+  have comm := IsField.comm_ring with target
+  induction rs
+  | List.nil =>
+    have comm := IsField.comm_ring with target
+    have nontrivial := IsField.nontrivial with target
+    have distinct := Nontrivial.distinct with nontrivial
+    rw [linearProduct, listSupport.nil]
+    constructor
+    . intro equal
+      exfalso
+      symm at equal
+      exact distinct with equal
+    . intro found
+      obtain ⟨r, rIn, _⟩ := found
+      exfalso
+      simp at rIn
+  | List.cons(a, tail) using ih =>
+    have comm := IsField.comm_ring with target
+    have aIn : a ∈ A by assumption
+    have aImage := FunctionBetween.apply_closed with function, aIn
+    have tailIn := linearProduct.closed at A, B, plus, o, minus, times, unit, f, x, tail with *
+    have noZero := IsField.no_zero_divisors with target
+    rw [linearProduct, listSupport.cons]
+    constructor
+    . intro equal
+      have differenceIn : S[x - f(a)] ∈ S by typecheck
+      cases (noZero with S[x - f(a)], differenceIn, linearProduct{A}(f, plus, minus, times,
+        unit, x, tail), tailIn, equal) with first | rest
+      . have same : x = f(a)
+          have back : x = S[(x - f(a)) + f(a)] by ring
+          rw first at back
+          rw back
+          ring
+        exact ⟨a, (insert.self at a, listSupport{A}(tail)), same⟩
+      . obtain ⟨r, rIn, same⟩ := ih.forward with rest
+        exact ⟨r, (insert.contains with rIn), same⟩
+    . intro found
+      obtain ⟨r, rIn, same⟩ := found
+      cases (insert.membership.forward with rIn) with first | later
+      . rw [← first, ← same]
+        ring
+      . have vanishes := ih.backward with ⟨r, later, same⟩
+        rw vanishes
+        ring
+
+end FieldProducts
+
+section Lists
+variable (A add zero neg mul one : Set)
+notation ring R := (A, add, zero, neg, mul, one)
+hypothesis source : IsCommRing(R)
+
+theorem zeroList.list (m : Nat)
+  shows List(A, zeroList(zero, m))
+proof
+  induction m
+  | zero =>
+    rw zeroList
+    typecheck
+  | succ(k) using ih =>
+    have zeroIn : R[0] ∈ R by typecheck
+    rw zeroList
+    typecheck
+
+end Lists
+
+section Values
+variable (A add zero neg mul one B plus o minus times unit f : Set)
+notation ring R := (A, add, zero, neg, mul, one)
+notation ring S := (B, plus, o, minus, times, unit)
+hypothesis source : IsCommRing(R)
+hypothesis target : IsCommRing(S)
+hypothesis hom : IsRingHom(f, R, S)
+
+-- A homomorphism carries n · 1 to n · 1.
+theorem IsRingHom.numeral_parts (n : Nat)
+  shows f(ringNat(add, zero, one, n)) = ringNat(plus, o, unit, n)
+proof
+  induction n
+  | zero =>
+    rw [ringNat.zero, ringNat.zero]
+    exact IsRingHom.zero with hom
+  | succ(k) using ih =>
+    have numeral := IsRing.numeral_closed at A, add, zero, neg, mul, one, k
+      with (IsCommRing.ring with source)
+    have oneIn : R[1] ∈ R by typecheck
+    have sum := IsRingHom.add with hom, numeral, oneIn
+    have unitImage := IsRingHom.one with hom
+    rw [ringNat.succ, ringNat.succ, sum, ih, unitImage]
+
+theorem zeroList.value (x : Set) (m : Nat)
+  requires element : x ∈ S
+  shows monicValue{A}(f, plus, times, unit, x, zeroList(zero, m)) = monoidPow(times, unit, x, m)
+proof
+  induction m
+  | zero =>
+    rw [zeroList, monicValue, monoidPow.zero]
+  | succ(k) using ih =>
+    have zeroIn : R[0] ∈ R by typecheck
+    have rest := zeroList.list at A, add, zero, neg, mul, one, k with source
+    have step := hornerValue.cons at A, f, plus, times, unit, x, zero, zeroList(zero, k) with zeroIn
+    have image := IsRingHom.zero with hom
+    have power := monoidPow.closed at B, times, unit, x, k
+      with (IsRing.multiplicative with (IsCommRing.ring with target)), element
+    rw [zeroList, step, ih, image, monoidPow.succ]
+    ring
+
+theorem powerList.value (x : Set) (m : Nat)
+  requires element : x ∈ S
+  shows monicValue{A}(f, plus, times, unit, x, powerList(zero, R[-1], m)) =
+    S[monoidPow(times, unit, x, m + 2) - x]
+proof
+  have zeroIn : R[0] ∈ R by typecheck
+  have oneIn : R[1] ∈ R by typecheck
+  have negIn : R[-1] ∈ R by typecheck
+  have rest := zeroList.list at A, add, zero, neg, mul, one, m with source
+  have restValue := zeroList.value at A, add, zero, neg, mul, one, B, plus, o, minus, times, unit,
+    f, x, m with *
+  have inner : List(A, R[-1] :: zeroList(zero, m)) by typecheck
+  have first := hornerValue.cons at A, f, plus, times, unit, x, zero, R[-1] :: zeroList(zero, m)
+    with zeroIn
+  have second := hornerValue.cons at A, f, plus, times, unit, x, R[-1], zeroList(zero, m)
+    with negIn
+  have zeroImage := IsRingHom.zero with hom
+  have negImage := IsRingHom.neg with hom, oneIn
+  have oneImage := IsRingHom.one with hom
+  have power := monoidPow.closed at B, times, unit, x, m
+    with (IsRing.multiplicative with (IsCommRing.ring with target)), element
+  have shape : m + 2 = succ(succ(m)) by arith
+  unfold powerList
+  rw [first, second, restValue, zeroImage, negImage, oneImage, shape, monoidPow.succ,
+    monoidPow.succ]
+  ring
+
+end Values
+
+section Transport
+variable (A B C f k x : Set)
+
+-- The product over the images is the product through the composite.
+theorem linearProduct.map (plus minus times unit : Set) (rs : List(A))
+  requires first : f : A → B
+  requires second : k : B → C
+  shows linearProduct{A}(compose(k, f, A, B, C), plus, minus, times, unit, x, rs) =
+    linearProduct{B}(k, plus, minus, times, unit, x, listMap{A}(f, rs))
+proof
+  induction rs
+  | List.nil =>
+    rw [listMap.nil, linearProduct, linearProduct]
+  | List.cons(r, tail) using ih =>
+    have rIn : r ∈ A by assumption
+    have value := compose.apply at k, f, A, B, C, r with first, second, rIn
+    rw [listMap.cons, linearProduct, linearProduct, ih, value]
+
+end Transport
+
+section Splitting
+variable (A add zero neg mul one : Set)
+notation ring R := (A, add, zero, neg, mul, one)
+hypothesis ring : IsCommRing(R)
+
+theorem powerList.coefficients (m : Nat)
+  shows PowerCoefficients(A, add, zero, neg, mul, one, powerList(zero, R[-1], m), m + 2)
+proof
+  have zeroIn : R[0] ∈ R by typecheck
+  have negIn : R[-1] ∈ R by typecheck
+  have rest := zeroList.list at A, add, zero, neg, mul, one, m with ring
+  have list : List(A, powerList(zero, R[-1], m))
+    unfold powerList
+    typecheck
+  unfold PowerCoefficients
+  refine ⟨list, ?_⟩
+  intros B plus o minus times unit f comm hom x hx
+  exact powerList.value at A, add, zero, neg, mul, one, B, plus, o, minus, times, unit, f, x, m
+    with ring, comm, hom, hx
+
+theorem SplitsAs.start (gs : Set)
+  requires list : List(A, gs)
+  shows SplitsAs(A, add, zero, neg, mul, one, gs, [], gs)
+proof
+  have empty : List(A, []) by typecheck
+  unfold SplitsAs
+  refine ⟨list, empty, list, ?_⟩
+  intros B plus o minus times unit f comm hom x hx
+  have value := monicValue.closed at A, add, zero, neg, mul, one, B, plus, o, minus, times, unit,
+    f, x, gs with ring, comm, hom, hx, list
+  rw linearProduct
+  ring
+
+-- Synthetic division at a root r of c :: hs moves the factor X − r out.
+theorem SplitsAs.step (gs rs c r : Set) (hs : List(A))
+  requires splits : SplitsAs(A, add, zero, neg, mul, one, gs, rs, c :: hs)
+  requires center : r ∈ R
+  requires root : hornerAt{A}(add, mul, one, r, c :: hs) = R[0]
+  shows SplitsAs(A, add, zero, neg, mul, one, gs, r :: rs, hornerQuotient{A}(add, mul, one, r, hs))
+proof
+  obtain ⟨gsList, rsList, longList, values⟩ := splits
+  have parts := List.cons_parts with longList
+  have cIn : c ∈ A := parts.left
+  have oneIn : R[1] ∈ R by typecheck
+  have quotientList := hornerQuotient.closed at A, add, zero, neg, mul, one, R[1], r, hs with *
+  have longer : List(A, r :: rs) by typecheck
+  unfold SplitsAs
+  refine ⟨gsList, longer, quotientList, ?_⟩
+  intros B plus o minus times unit f comm hom x hx
+  have function := IsRingHom.function with hom
+  have rImage := FunctionBetween.apply_closed with function, center
+  have before := values with B, plus, o, minus, times, unit, f, comm, hom, x, hx
+  have division := hornerValue.synthetic_division at A, add, zero, neg, mul, one, B, plus, o, minus,
+    times, unit, f, R[1], r, x, c, hs with ring, comm, hom, oneIn, center, hx, cIn
+  have unitImage := IsRingHom.one with hom
+  have rootImage := IsRingHom.zero with hom
+  rw [unitImage, root, rootImage] at division
+  have product := linearProduct.closed at A, B, plus, o, minus, times, unit, f, x, rs with *
+  have quotientValue := monicValue.closed at A, add, zero, neg, mul, one, B, plus, o, minus, times,
+    unit, f, x, hornerQuotient{A}(add, mul, one, r, hs) with ring, comm, hom, hx, quotientList
+  rw [before, division, linearProduct]
+  ring
+
+end Splitting
+
+section Homomorphisms
+variable (A add zero neg mul one B plus o minus times unit f : Set)
+notation ring R := (A, add, zero, neg, mul, one)
+notation ring S := (B, plus, o, minus, times, unit)
+hypothesis source : IsCommRing(R)
+hypothesis target : IsCommRing(S)
+hypothesis hom : IsRingHom(f, R, S)
+
+theorem PowerCoefficients.transport (gs : Set) (q : Nat)
+  requires power : PowerCoefficients(A, add, zero, neg, mul, one, gs, q)
+  shows PowerCoefficients(B, plus, o, minus, times, unit, listMap{A}(f, gs), q)
+proof
+  obtain ⟨list, values⟩ := power
+  have function := IsRingHom.function with hom
+  have mapped := listMap.closed at A, B, f, gs with function
+  unfold PowerCoefficients
+  refine ⟨mapped, ?_⟩
+  intros C sum oc inverse product e k comm hom2 x hx
+  have composite := IsRingHom.compose with source, hom, hom2
+  have kFunction := IsRingHom.function with hom2
+  have value := values with C, sum, oc, inverse, product, e, compose(k, f, A, B, C), comm,
+    composite, x, hx
+  have agreement : ∀ a ∈ A, compose(k, f, A, B, C)(a) = k(f(a))
+    intros a ha
+    exact compose.apply at k, f, A, B, C, a with function, kFunction, ha
+  have change := monicValue.change_coefficients at A, B, sum, product, f, k,
+    compose(k, f, A, B, C), e, x, gs with function, agreement
+  rw ← change
+  exact value
+
+theorem SplitsAs.transport (gs rs hs : Set)
+  requires splits : SplitsAs(A, add, zero, neg, mul, one, gs, rs, hs)
+  shows SplitsAs(B, plus, o, minus, times, unit, listMap{A}(f, gs), listMap{A}(f, rs),
+    listMap{A}(f, hs))
+proof
+  obtain ⟨gsList, rsList, hsList, values⟩ := splits
+  have function := IsRingHom.function with hom
+  have gsMapped := listMap.closed at A, B, f, gs with function
+  have rsMapped := listMap.closed at A, B, f, rs with function
+  have hsMapped := listMap.closed at A, B, f, hs with function
+  unfold SplitsAs
+  refine ⟨gsMapped, rsMapped, hsMapped, ?_⟩
+  intros C sum oc inverse product e k comm hom2 x hx
+  have composite := IsRingHom.compose with source, hom, hom2
+  have kFunction := IsRingHom.function with hom2
+  have value := values with C, sum, oc, inverse, product, e, compose(k, f, A, B, C), comm,
+    composite, x, hx
+  have agreement : ∀ a ∈ A, compose(k, f, A, B, C)(a) = k(f(a))
+    intros a ha
+    exact compose.apply at k, f, A, B, C, a with function, kFunction, ha
+  have changeG := monicValue.change_coefficients at A, B, sum, product, f, k,
+    compose(k, f, A, B, C), e, x, gs with function, agreement
+  have changeH := monicValue.change_coefficients at A, B, sum, product, f, k,
+    compose(k, f, A, B, C), e, x, hs with function, agreement
+  have changeR := linearProduct.map at A, B, C, f, k, x, sum, inverse, product, e, rs
+    with function, kFunction
+  rw [← changeG, ← changeH, ← changeR]
+  exact value
+
+end Homomorphisms
+
+-- Natural-number steps of the stage count, outside the ring sections.
+private theorem stages.none_left (k q : Nat)
+  requires bound : k + 1 ≤ q
+  requires total : k + 0 = q
+  shows False
+proof
+  arith
+
+private theorem stages.below (k q : Nat)
+  requires bound : k + 1 ≤ q
+  shows k ≤ q
+proof
+  arith
+
+private theorem stages.shift (k n q : Nat)
+  requires total : k + succ(n) = q
+  shows (k + 1) + n = q
+proof
+  arith
+
+private theorem stages.start (q : Nat)
+  shows 0 + q = q
+proof
+  arith
+
+private theorem stages.reach (q : Nat)
+  shows q ≤ q
+proof
+  arith
+
+private theorem stages.rest (q m : Nat)
+  requires total : q + m = q
+  shows m = 0
+proof
+  arith
+
+section Extension
+variable (A add z neg mul one : Set)
+notation ring R := (A, add, z, neg, mul, one)
+hypothesis field : IsField(R)
+
+-- While the cofactor has positive degree, adjoin a root of it and divide
+-- it out: one more linear factor, in a field extension.
+theorem SplitsAs.extend (gs rs : Set) (hs : List(A)) (n : Nat)
+  requires splits : SplitsAs(A, add, z, neg, mul, one, gs, rs, hs)
+  requires size : length{A}(hs) = succ(n)
+  shows ∃ B, ∃ plus, ∃ o, ∃ minus, ∃ times, ∃ unit, ∃ f, ∃ us, ∃ ks,
+    IsField(B, plus, o, minus, times, unit) ∧
+    IsRingHom(f, A, add, z, neg, mul, one, B, plus, o, minus, times, unit) ∧
+    SplitsAs(B, plus, o, minus, times, unit, listMap{A}(f, gs), us, ks) ∧
+    length{B}(us) = succ(length{A}(rs)) ∧ length{B}(ks) = n
+proof
+  have comm := IsField.comm_ring with field
+  obtain ⟨gsList, rsList, hsList, values⟩ := splits
+  have shapes := List.cases at A, hs with hsList
+  cases shapes with empty | nonempty
+  . exfalso
+    rw [empty, length.nil] at size
+    exact Naturals.disjoint.zero.succ at n with size
+  . obtain ⟨c, cIn, tail, tailList, shape⟩ := nonempty
+    have nonconstant : hs ≠ []
+      rw shape
+      intro equal
+      have distinct := List.inductive.disjoint.nil.cons at c, tail
+      symm at equal
+      exact distinct with equal
+    obtain ⟨B, plus, o, minus, times, unit, f, y, fieldS, hom, yIn, root⟩ :=
+      IsField.adjoin_root at A, add, z, neg, mul, one, hs with field, nonconstant
+    have commS := IsField.comm_ring with fieldS
+    have function := IsRingHom.function with hom
+    have splitsR : SplitsAs(A, add, z, neg, mul, one, gs, rs, hs) :=
+      ⟨gsList, rsList, hsList, values⟩
+    have splitsS := SplitsAs.transport at A, add, z, neg, mul, one, B, plus, o, minus, times,
+      unit, f, gs, rs, hs with comm, commS, hom, splitsR
+    have mappedValue := monicValue.mapped_coefficients at A, B, plus, times, f, unit, y, hs
+      with function
+    rw mappedValue at root
+    have tailMapped := listMap.closed at A, B, f, tail with function
+    have cImage := FunctionBetween.apply_closed with function, cIn
+    rw [shape, listMap.cons] at splitsS
+    rw [shape, listMap.cons] at root
+    have stepped := SplitsAs.step at B, plus, o, minus, times, unit, listMap{A}(f, gs),
+      listMap{A}(f, rs), f(c), y, listMap{A}(f, tail) with commS, splitsS, yIn, root
+    have oneIn := IsMonoid.unit_in_carrier with
+      (IsRing.multiplicative with (IsCommRing.ring with commS))
+    have quotientLength := hornerQuotient.length at B, plus, o, minus, times, unit, unit, y,
+      listMap{A}(f, tail) with commS, oneIn, yIn
+    have rsMapped := listMap.closed at A, B, f, rs with function
+    have rsLength := listMap.length at A, B, f, rs with function
+    have tailLength := listMap.length at A, B, f, tail with function
+    refine ⟨B, plus, o, minus, times, unit, f, y :: listMap{A}(f, rs),
+      hornerQuotient{B}(plus, times, unit, y, listMap{A}(f, tail)), fieldS, hom, stepped, ?_, ?_⟩
+    . rw [length.cons, rsLength]
+    . rw [quotientLength, tailLength]
+      rw [shape, length.cons] at size
+      exact Naturals.injective.succ with size
+
+-- Repeating the extension k times, for k ≤ q.
+private theorem SplitsAs.stages (gs : List(A)) (q k : Nat)
+  requires size : length{A}(gs) = q
+  shows k ≤ q → ∃ B, ∃ plus, ∃ o, ∃ minus, ∃ times, ∃ unit, ∃ f, ∃ rs, ∃ hs,
+    IsField(B, plus, o, minus, times, unit) ∧
+    IsRingHom(f, A, add, z, neg, mul, one, B, plus, o, minus, times, unit) ∧
+    SplitsAs(B, plus, o, minus, times, unit, listMap{A}(f, gs), rs, hs) ∧
+    length{B}(rs) = k ∧ k + length{B}(hs) = q
+proof
+  induction k
+  | zero =>
+    intro bound
+    have comm := IsField.comm_ring with field
+    have gsList : List(A, gs) by assumption
+    have start := SplitsAs.start at A, add, z, neg, mul, one, gs with comm, gsList
+    have identityHom := IsRingHom.identity with comm
+    have same := listMap.identity at A, gs
+    have initial : SplitsAs(A, add, z, neg, mul, one, listMap{A}(identity(A), gs), [], gs)
+      rw same
+      exact start
+    refine ⟨A, add, z, neg, mul, one, identity(A), [], gs, field, identityHom, initial, ?_, ?_⟩
+    . rw length.nil
+    . rw size
+      exact stages.start at q
+  | succ(j) using ih =>
+    intro bound
+    have below := stages.below with bound
+    obtain ⟨B, plus, o, minus, times, unit, f, rs, hs, fieldS, hom, splits, rsLength, total⟩ :=
+      ih with below
+    obtain ⟨gsList, rsList, hsList, values⟩ := splits
+    have hsNat := length.closed at B, hs
+    have positive : ∃ n, Nat(n) ∧ length{B}(hs) = succ(n)
+      cases (natural.zero_or_successor at length{B}(hs)) with empty | successor
+      . exfalso
+        rw empty at total
+        exact stages.none_left with bound, total
+      . exact successor
+    obtain ⟨n, nNat, hsSize⟩ := positive
+    have splitsS : SplitsAs(B, plus, o, minus, times, unit, listMap{A}(f, gs), rs, hs) :=
+      ⟨gsList, rsList, hsList, values⟩
+    obtain ⟨C, sum, oc, inverse, product, e, k2, us, ks, fieldC, hom2, splitsC, usLength,
+      ksLength⟩ := SplitsAs.extend at B, plus, o, minus, times, unit, listMap{A}(f, gs), rs, hs, n
+      with fieldS, splitsS, hsSize
+    have comm := IsField.comm_ring with field
+    have composite := IsRingHom.compose with comm, hom, hom2
+    have function := IsRingHom.function with hom
+    have kFunction := IsRingHom.function with hom2
+    have composed := listMap.compose at A, B, C, f, k2, gs with function, kFunction
+    rw composed at splitsC
+    refine ⟨C, sum, oc, inverse, product, e, compose(k2, f, A, B, C), us, ks, fieldC, composite,
+      splitsC, ?_, ?_⟩
+    . rw [usLength, rsLength]
+    . rw [ksLength]
+      rw hsSize at total
+      exact stages.shift with total
+
+-- X^q − X becomes a product of q linear factors over a field extension.
+theorem SplitsAs.full (gs : List(A)) (q : Nat)
+  requires power : PowerCoefficients(A, add, z, neg, mul, one, gs, q)
+  requires size : length{A}(gs) = q
+  shows ∃ B, ∃ plus, ∃ o, ∃ minus, ∃ times, ∃ unit, ∃ f, ∃ rs,
+    IsField(B, plus, o, minus, times, unit) ∧
+    IsRingHom(f, A, add, z, neg, mul, one, B, plus, o, minus, times, unit) ∧
+    PowerCoefficients(B, plus, o, minus, times, unit, listMap{A}(f, gs), q) ∧
+    SplitsAs(B, plus, o, minus, times, unit, listMap{A}(f, gs), rs, []) ∧ length{B}(rs) = q
+proof
+  have reach := stages.reach at q
+  obtain ⟨B, plus, o, minus, times, unit, f, rs, hs, fieldS, hom, splits, rsLength, total⟩ :=
+    SplitsAs.stages at A, add, z, neg, mul, one, gs, q, q with field, size, reach
+  obtain ⟨gsList, rsList, hsList, values⟩ := splits
+  have noRest := stages.rest with total
+  have criterion := length.nil_iff at B, hs with hsList
+  have empty := criterion.forward with noRest
+  have comm := IsField.comm_ring with field
+  have commS := IsField.comm_ring with fieldS
+  have powerS := PowerCoefficients.transport at A, add, z, neg, mul, one, B, plus, o, minus,
+    times, unit, f, gs, q with comm, commS, hom, power
+  have splitsS : SplitsAs(B, plus, o, minus, times, unit, listMap{A}(f, gs), rs, hs) :=
+    ⟨gsList, rsList, hsList, values⟩
+  rw empty at splitsS
+  exact ⟨B, plus, o, minus, times, unit, f, rs, fieldS, hom, powerS, splitsS, rsLength⟩
+
+-- Splitting fields over an arbitrary field: every monic polynomial, as a
+-- coefficient list gs, becomes a product of linear factors
+-- (X − r₁)⋯(X − r_d), d its degree, over some field extension, read in
+-- every commutative ring over the extension (SplitsAs). Choice enters
+-- through the root adjunction.
+theorem IsField.splitting_field (gs : List(A))
+  shows ∃ B, ∃ plus, ∃ o, ∃ minus, ∃ times, ∃ unit, ∃ f, ∃ rs,
+    IsField(B, plus, o, minus, times, unit) ∧
+    IsRingHom(f, A, add, z, neg, mul, one, B, plus, o, minus, times, unit) ∧
+    SplitsAs(B, plus, o, minus, times, unit, listMap{A}(f, gs), rs, []) ∧
+    length{B}(rs) = length{A}(gs)
+proof
+  have lengthNat := length.closed at A, gs
+  have size : length{A}(gs) = length{A}(gs) by rfl
+  have reach := stages.reach at length{A}(gs)
+  obtain ⟨B, plus, o, minus, times, unit, f, rs, hs, fieldS, hom, splits, rsLength, total⟩ :=
+    SplitsAs.stages at A, add, z, neg, mul, one, gs, length{A}(gs), length{A}(gs)
+    with field, size, reach
+  obtain ⟨gsList, rsList, hsList, values⟩ := splits
+  have noRest := stages.rest with total
+  have criterion := length.nil_iff at B, hs with hsList
+  have empty := criterion.forward with noRest
+  have splitsS : SplitsAs(B, plus, o, minus, times, unit, listMap{A}(f, gs), rs, hs) :=
+    ⟨gsList, rsList, hsList, values⟩
+  rw empty at splitsS
+  exact ⟨B, plus, o, minus, times, unit, f, rs, fieldS, hom, splitsS, rsLength⟩
+
+-- Once X^q − X is a product of linear factors, its roots are the factors'.
+theorem SplitsAs.roots (gs rs : Set) (q : Nat) (a : Set)
+  requires power : PowerCoefficients(A, add, z, neg, mul, one, gs, q)
+  requires splits : SplitsAs(A, add, z, neg, mul, one, gs, rs, [])
+  requires member : a ∈ R
+  shows monoidPow(mul, one, a, q) = a ↔ a ∈ listSupport{A}(rs)
+proof
+  have comm := IsField.comm_ring with field
+  have identityHom := IsRingHom.identity with comm
+  have function := identity.function at A
+  obtain ⟨gsList, values⟩ := power
+  obtain ⟨_, rsList, emptyList, factors⟩ := splits
+  have first := values with A, add, z, neg, mul, one, identity(A), comm, identityHom, a, member
+  have second := factors with A, add, z, neg, mul, one, identity(A), comm, identityHom, a, member
+  rw [first, monicValue] at second
+  have product := linearProduct.closed at A, A, add, z, neg, mul, one, identity(A), a, rs with *
+  have powerIn := monoidPow.closed at A, mul, one, a, q
+    with (IsRing.multiplicative with (IsCommRing.ring with comm)), member
+  have criterion := linearProduct.zero_iff at A, A, add, z, neg, mul, one, identity(A), a, rs
+    with field, function, member
+  constructor
+  . intro fixed
+    have vanishes : linearProduct{A}(identity(A), add, neg, mul, one, a, rs) = R[0]
+      rw fixed at second
+      have cancel : R[a - a] = R[0] by ring
+      rw cancel at second
+      symm at second
+      rw ← second
+      ring
+    obtain ⟨r, rIn, same⟩ := criterion.forward with vanishes
+    have rA := listSupport.subset at A, rs with rsList, r, rIn
+    have value := identity.apply at r, A with rA
+    rw [same, value]
+    exact rIn
+  . intro inside
+    have value := identity.apply at a, A with member
+    symm at value
+    have vanishes := criterion.backward with ⟨a, inside, value⟩
+    rw vanishes at second
+    have back : monoidPow(mul, one, a, q) = R[(monoidPow(mul, one, a, q) - a) + a] by ring
+    rw [back, second]
+    ring
+
+end Extension
+
+private theorem stages.two (m : Nat)
+  shows m + 1 + 1 = m + 2
+proof
+  arith
+
+section Separable
+variable (I A add z neg mul one j : Set)
+notation ring R := (A, add, z, neg, mul, one)
+notation ring P := R[I]
+hypothesis field : IsField(R)
+hypothesis index : j ∈ I
+
+-- The coefficient of X·V at X is the constant coefficient of V, and X·V
+-- has no constant coefficient.
+private theorem variable_mul.shifted (V : Set)
+  requires member : V ∈ P
+  shows P[polynomialVariable(I, R, j) * V](monomialProduct(I, monomialVariable(I, j), monomialOne(I))) =
+    V(monomialOne(I))
+proof
+  have comm := IsField.comm_ring with field
+  have zeroIn : R[0] ∈ R by typecheck
+  have oneIn : R[1] ∈ R by typecheck
+  have variable := polynomialVariable.member at I, A, z, one, j with *
+  have applied := polynomialMul.apply at I, A, add, z, neg, mul, one,
+    polynomialVariable(I, A, z, one, j), V with comm, variable, member
+  have monomialX := monomialVariable.member at I, j with *
+  have unit := monomialOne.member at I
+  have shift := polynomialProduct.monomial_shift at I, A, add, z, neg, mul, one,
+    monomialVariable(I, j), monomialOne(I), V with comm, monomialX, unit, member
+  unfold polynomialVariable at applied
+  unfold polynomialVariable
+  rw applied
+  exact shift
+
+private theorem variable_mul.constant (V : Set)
+  requires member : V ∈ P
+  shows P[polynomialVariable(I, R, j) * V](monomialOne(I)) = R[0]
+proof
+  have comm := IsField.comm_ring with field
+  have zeroIn : R[0] ∈ R by typecheck
+  have oneIn : R[1] ∈ R by typecheck
+  have variable := polynomialVariable.member at I, A, z, one, j with *
+  have applied := polynomialMul.apply at I, A, add, z, neg, mul, one,
+    polynomialVariable(I, A, z, one, j), V with comm, variable, member
+  have unit := monomialOne.member at I
+  have absent : monomialOne(I)(j) = (0:N)
+    unfold monomialOne
+    exact constantFunction.apply with *
+  rw applied
+  exact polynomialProduct.variable_zero at I, A, add, z, neg, mul, one, j, monomialOne(I), V
+    with comm, index, unit, member, absent
+
+-- X^(m + 2) − X is not X²·W: compare the coefficients of X.
+private theorem powerPolynomial.not_double (m : Nat) (W : Set)
+  requires member : W ∈ P
+  requires equation : P[polynomialVariable(I, R, j) ^ (m + 2) - polynomialVariable(I, R, j)] =
+    P[polynomialVariable(I, R, j) * (polynomialVariable(I, R, j) * W)]
+  shows False
+proof
+  have comm := IsField.comm_ring with field
+  have polys := polynomials.comm_ring at I, A, add, z, neg, mul, one with comm
+  have zeroIn : R[0] ∈ R by typecheck
+  have oneIn : R[1] ∈ R by typecheck
+  have variable := polynomialVariable.member at I, A, z, one, j with *
+  have powerIn : P[polynomialVariable(I, R, j) ^ (m + 1)] ∈ P by typecheck
+  have powerM : P[polynomialVariable(I, R, j) ^ m] ∈ P by typecheck
+  have multiplicative := IsRing.multiplicative with (IsCommRing.ring with polys)
+  have step := monoidPow.succ_left at polynomials(I, A, z), polynomialMul(I, R), P[1],
+    polynomialVariable(I, R, j), m + 1 with multiplicative, variable
+  have stepM := monoidPow.succ_left at polynomials(I, A, z), polynomialMul(I, R), P[1],
+    polynomialVariable(I, R, j), m with multiplicative, variable
+  have shape := stages.two at m
+  rw shape at step
+  have factored : P[polynomialVariable(I, R, j) * (polynomialVariable(I, R, j) ^ (m + 1) - 1)] =
+      P[polynomialVariable(I, R, j) * (polynomialVariable(I, R, j) * W)]
+    rw ← equation
+    rw step
+    ring
+  have left := variable_mul.shifted at I, A, add, z, neg, mul, one, j,
+    P[polynomialVariable(I, R, j) ^ (m + 1) - 1] with *
+  have right := variable_mul.shifted at I, A, add, z, neg, mul, one, j,
+    P[polynomialVariable(I, R, j) * W] with *
+  rw [factored, right] at left
+  have vanishes := variable_mul.constant at I, A, add, z, neg, mul, one, j, W with *
+  rw vanishes at left
+  have unit := monomialOne.member at I
+  have oneP : P[1] ∈ P by typecheck
+  have negOne : P[-1] ∈ P by typecheck
+  have sum := polynomialAdd.apply at I, A, add, z, neg, mul, one,
+    P[polynomialVariable(I, R, j) ^ (m + 1)], P[-1] with comm, powerIn, negOne
+  have negated := polynomialNeg.apply at I, A, add, z, neg, mul, one, P[1] with comm, oneP
+  have powerFunction := polynomials.function with powerIn
+  have negFunction := polynomials.function with negOne
+  have oneFunction := polynomials.function with oneP
+  rw [sum, coefficientAdd.value, negated, coefficientNeg.value] at left
+  have topZero := variable_mul.constant at I, A, add, z, neg, mul, one, j,
+    P[polynomialVariable(I, R, j) ^ m] with *
+  rw ← stepM at topZero
+  have constantValue := polynomialConstant.value at I, A, z, one, monomialOne(I) with *
+  have same := singleValue.same at A, z, one, monomialOne(I), monomialOne(I) with zeroIn, oneIn
+  rw [topZero, constantValue, same] at left
+  have nontrivial := IsField.nontrivial with field
+  have distinct := Nontrivial.distinct with nontrivial
+  apply distinct
+  have back : R[1] = R[-(0 + -1)] by ring
+  rw [back, ← left]
+  ring
+
+-- The roots are distinct: a repeated r would make X^q − X = (X − r)²·W in
+-- K[X], and at X + r, by the Frobenius identity, X^q − X = X²·W'.
+private theorem SplitsAs.distinct_at (gs rs : Set) (p n m : Nat)
+  requires prime : Prime(p)
+  requires char : ringNat(add, z, one, p) = z
+  requires size : pow(p, n) = m + 2
+  requires power : PowerCoefficients(A, add, z, neg, mul, one, gs, pow(p, n))
+  requires splits : SplitsAs(A, add, z, neg, mul, one, gs, rs, [])
+  shows HasCardinality(listSupport{A}(rs), length{A}(rs))
+proof
+  have comm := IsField.comm_ring with field
+  have polys := polynomials.comm_ring at I, A, add, z, neg, mul, one with comm
+  have hom := polynomialCoefficients.hom at I, A, add, z, neg, mul, one with comm
+  have cFunction := IsRingHom.function with hom
+  obtain ⟨gsList, rsList, emptyList, factors⟩ := splits
+  obtain ⟨gsList', values⟩ := power
+  by_contra repeated
+  obtain ⟨r, rMember, us, usList, double⟩ := linearProduct.repeated at A, rs with repeated
+  have rIn := listSupport.subset at A, rs with rsList, r, rMember
+  have splitsR : SplitsAs(A, add, z, neg, mul, one, gs, rs, []) :=
+    ⟨gsList, rsList, emptyList, factors⟩
+  have powerR : PowerCoefficients(A, add, z, neg, mul, one, gs, pow(p, n)) := ⟨gsList', values⟩
+  have criterion := SplitsAs.roots at A, add, z, neg, mul, one, gs, rs, pow(p, n), r
+    with field, powerR, splitsR, rIn
+  have fixed := criterion.backward with rMember
+  have zeroIn : R[0] ∈ R by typecheck
+  have oneIn : R[1] ∈ R by typecheck
+  have variable := polynomialVariable.member at I, A, z, one, j with *
+  have crIn := FunctionBetween.apply_closed with cFunction, rIn
+  have xIn : P[polynomialCoefficients(I, R)(r) + polynomialVariable(I, R, j)] ∈ P by typecheck
+  have splitValue := factors with polynomials(I, A, z), polynomialAdd(I, R), P[0], polynomialNeg(I, R),
+    polynomialMul(I, R), P[1], polynomialCoefficients(I, R), polys, hom,
+    P[polynomialCoefficients(I, R)(r) + polynomialVariable(I, R, j)], xIn
+  have powerValue := values with polynomials(I, A, z), polynomialAdd(I, R), P[0], polynomialNeg(I, R),
+    polynomialMul(I, R), P[1], polynomialCoefficients(I, R), polys, hom,
+    P[polynomialCoefficients(I, R)(r) + polynomialVariable(I, R, j)], xIn
+  have doubleValue := double with polynomials(I, A, z), polynomialAdd(I, R), P[0],
+    polynomialNeg(I, R), polynomialMul(I, R), P[1], polynomialCoefficients(I, R), polys, cFunction,
+    P[polynomialCoefficients(I, R)(r) + polynomialVariable(I, R, j)], xIn
+  have numeral := IsRingHom.numeral_parts at A, add, z, neg, mul, one, polynomials(I, A, z),
+    polynomialAdd(I, R), P[0], polynomialNeg(I, R), polynomialMul(I, R), P[1],
+    polynomialCoefficients(I, R), p with comm, polys, hom
+  have mapsZero := IsRingHom.zero with hom
+  rw [char, mapsZero] at numeral
+  symm at numeral
+  have frobenius := frobenius.add_pow_parts at polynomials(I, A, z), polynomialAdd(I, R), P[0],
+    polynomialNeg(I, R), polynomialMul(I, R), P[1], p, polynomialCoefficients(I, R)(r),
+    polynomialVariable(I, R, j), n with polys, prime, numeral, crIn, variable
+  have powers := IsRingHom.power at A, add, z, neg, mul, one, polynomials(I, A, z),
+    polynomialAdd(I, R), P[0], polynomialNeg(I, R), polynomialMul(I, R), P[1],
+    polynomialCoefficients(I, R), r, pow(p, n) with comm, polys, hom, rIn
+  rw fixed at powers
+  rw ← powers at frobenius
+  have usIn := linearProduct.closed at A, polynomials(I, A, z), polynomialAdd(I, R), P[0],
+    polynomialNeg(I, R), polynomialMul(I, R), P[1], polynomialCoefficients(I, R),
+    P[polynomialCoefficients(I, R)(r) + polynomialVariable(I, R, j)], us with *
+  have powerX : P[polynomialVariable(I, R, j) ^ (pow(p, n))] ∈ P by typecheck
+  have equation : P[polynomialVariable(I, R, j) ^ (m + 2) - polynomialVariable(I, R, j)] =
+      P[polynomialVariable(I, R, j) * (polynomialVariable(I, R, j) *
+        (linearProduct{A}(polynomialCoefficients(I, R), polynomialAdd(I, R), polynomialNeg(I, R),
+          polynomialMul(I, R), P[1], P[polynomialCoefficients(I, R)(r) + polynomialVariable(I, R, j)],
+          us) * P[1]))]
+    rw ← size
+    rw [monicValue, powerValue, frobenius, doubleValue] at splitValue
+    have cleaned : P[polynomialCoefficients(I, R)(r) + polynomialVariable(I, R, j) -
+        polynomialCoefficients(I, R)(r)] = polynomialVariable(I, R, j) by ring
+    rw cleaned at splitValue
+    have shape : P[polynomialVariable(I, R, j) ^ (pow(p, n)) - polynomialVariable(I, R, j)] =
+        P[(polynomialCoefficients(I, R)(r) + polynomialVariable(I, R, j) ^ (pow(p, n))) -
+          (polynomialCoefficients(I, R)(r) + polynomialVariable(I, R, j))] by ring
+    rw [shape, splitValue]
+    ring
+  have wIn : P[linearProduct{A}(polynomialCoefficients(I, R), polynomialAdd(I, R),
+      polynomialNeg(I, R), polynomialMul(I, R), P[1],
+      P[polynomialCoefficients(I, R)(r) + polynomialVariable(I, R, j)], us) * P[1]] ∈ P by typecheck
+  exact powerPolynomial.not_double at I, A, add, z, neg, mul, one, j, m,
+    P[linearProduct{A}(polynomialCoefficients(I, R), polynomialAdd(I, R), polynomialNeg(I, R),
+      polynomialMul(I, R), P[1], P[polynomialCoefficients(I, R)(r) + polynomialVariable(I, R, j)],
+      us) * P[1]] with field, index, wIn, equation
+
+end Separable
+
+theorem zeroList.closed (A z : Set) (m : Nat)
+  requires zeroIn : z ∈ A
+  shows List(A, zeroList(z, m))
+proof
+  induction m
+  | zero =>
+    rw zeroList
+    typecheck
+  | succ(k) using ih =>
+    rw zeroList
+    typecheck
+
+theorem zeroList.length (A z : Set) (m : Nat)
+  requires zeroIn : z ∈ A
+  shows length{A}(zeroList(z, m)) = m
+proof
+  induction m
+  | zero =>
+    rw [zeroList, length.nil]
+  | succ(k) using ih =>
+    have rest := zeroList.closed at A, z, k with zeroIn
+    rw [zeroList, length.cons, ih]
+
+-- pⁿ ≥ 2 for p > 1 and n ≥ 1.
+theorem pow.at_least_two (p n : Nat)
+  requires above : 1 < p
+  requires positive : n ≠ 0
+  shows ∃ m, Nat(m) ∧ pow(p, n) = m + 2
+proof
+  cases (natural.zero_or_successor at n) with empty | successor
+  . exfalso
+    exact positive with empty
+  . obtain ⟨k, kNat, shape⟩ := successor
+    have big := pow.one_lt at p, k with above
+    have shape' : n = k + 1 by arith
+    rw ← shape' at big
+    obtain ⟨m, mNat, sum⟩ := big
+    refine ⟨m, mNat, ?_⟩
+    arith
+
+private theorem stages.length (m : Nat)
+  shows succ(succ(m)) = m + 2
+proof
+  arith
+
+theorem powerList.length (A z negOne : Set) (m : Nat)
+  requires zeroIn : z ∈ A
+  requires negIn : negOne ∈ A
+  shows length{A}(powerList(z, negOne, m)) = m + 2
+proof
+  have rest := zeroList.closed at A, z, m with zeroIn
+  have inner : List(A, negOne :: zeroList(z, m)) by typecheck
+  unfold powerList
+  rw [length.cons, length.cons, zeroList.length, stages.length]
+
+-- Over a field of characteristic p there is a field extension in which
+-- X^(pⁿ) − X has exactly pⁿ roots.
+theorem IsField.power_roots (A add zero neg mul one : Set) (p n : Nat)
+  requires field : IsField(A, add, zero, neg, mul, one)
+  requires prime : Prime(p)
+  requires char : ringNat(add, zero, one, p) = zero
+  requires positive : n ≠ 0
+  shows ∃ B, ∃ plus, ∃ o, ∃ minus, ∃ times, ∃ unit, ∃ f,
+    IsField(B, plus, o, minus, times, unit) ∧
+    IsRingHom(f, A, add, zero, neg, mul, one, B, plus, o, minus, times, unit) ∧
+    ringNat(plus, o, unit, p) = o ∧
+    HasCardinality({a ∈ B | monoidPow(times, unit, a, pow(p, n)) = a}, pow(p, n))
+proof
+  have comm := IsField.comm_ring with field
+  have aboveOne := Prime.greater_than_one with prime
+  obtain ⟨m, mNat, qShape⟩ := pow.at_least_two with aboveOne, positive
+  have coefficients := powerList.coefficients at A, add, zero, neg, mul, one, m with comm
+  rw ← qShape at coefficients
+  obtain ⟨gsList, _⟩ := coefficients
+  have zeroIn := IsRing.zero_in_carrier with (IsCommRing.ring with comm)
+  have gsLength : length{A}(powerList(zero, neg(one), m)) = pow(p, n)
+    have rest := zeroList.closed at A, zero, m with zeroIn
+    have oneIn := IsMonoid.unit_in_carrier with (IsRing.multiplicative with (IsCommRing.ring with comm))
+    have negIn := IsRing.neg_closed with (IsCommRing.ring with comm), oneIn
+    have inner : List(A, neg(one) :: zeroList(zero, m)) by typecheck
+    unfold powerList
+    rw [length.cons, length.cons, zeroList.length, stages.length, qShape]
+  have power := powerList.coefficients at A, add, zero, neg, mul, one, m with comm
+  rw ← qShape at power
+  obtain ⟨B, plus, o, minus, times, unit, f, rs, fieldS, hom, powerS, splitsS, rsLength⟩ :=
+    SplitsAs.full at A, add, zero, neg, mul, one, powerList(zero, neg(one), m), pow(p, n)
+    with field, power, gsLength
+  have commS := IsField.comm_ring with fieldS
+  have numeral := IsRingHom.numeral_parts at A, add, zero, neg, mul, one, B, plus, o, minus, times,
+    unit, f, p with comm, commS, hom
+  have mapsZero := IsRingHom.zero with hom
+  rw [char, mapsZero] at numeral
+  symm at numeral
+  have index : 0 ∈ 1
+    apply membership.one.backward
+    rfl
+  have distinct := SplitsAs.distinct_at at 1, B, plus, o, minus, times, unit, 0,
+    listMap{A}(f, powerList(zero, neg(one), m)), rs, p, n, m
+    with fieldS, index, prime, numeral, qShape, powerS, splitsS
+  rw rsLength at distinct
+  obtain ⟨_, rsList, _, _⟩ := splitsS
+  have same : {a ∈ B | monoidPow(times, unit, a, pow(p, n)) = a} = listSupport{B}(rs)
+    ext a
+    constructor
+    . intro member
+      obtain ⟨aIn, fixed⟩ := member
+      have criterion := SplitsAs.roots at B, plus, o, minus, times, unit,
+        listMap{A}(f, powerList(zero, neg(one), m)), rs, pow(p, n), a with fieldS, powerS, splitsS, aIn
+      exact criterion.forward with fixed
+    . intro member
+      have aIn := listSupport.subset at B, rs with rsList, a, member
+      have criterion := SplitsAs.roots at B, plus, o, minus, times, unit,
+        listMap{A}(f, powerList(zero, neg(one), m)), rs, pow(p, n), a with fieldS, powerS, splitsS, aIn
+      exact ⟨aIn, (criterion.backward with member)⟩
+  refine ⟨B, plus, o, minus, times, unit, f, fieldS, hom, numeral, ?_⟩
+  rw same
+  exact distinct
+
+-- An injection cancels (as `InjectiveBetween.apply_cancel` of
+-- `Set.Function.Composite`).
+theorem injective.cancel_apply (f A B x y : Set)
+  requires injective : InjectiveBetween(f, A, B)
+  requires hx : x ∈ A
+  requires hy : y ∈ A
+  requires same : f(x) = f(y)
+  shows x = y
+proof
+  have function := Injective.function with injective
+  have value := FunctionBetween.apply_closed with function, hy
+  have mappedX := FunctionBetween.relates_apply with function, hx
+  have mappedY := FunctionBetween.relates_apply with function, hy
+  rw same at mappedX
+  exact Injective.cancel with injective, hx, hy, value, mappedX, mappedY
+
+-- The list g(k − 1), …, g(0).
+def listOf (g : Set, k : Nat) -> Set
+  | g, zero => []
+  | g, succ(i) => g(i) :: listOf(g, i)
+
+theorem listOf.list (A g : Set) (k : Nat)
+  requires values : ∀ i ∈ k, g(i) ∈ A
+  shows List(A, listOf(g, k)) ∧ length{A}(listOf(g, k)) = k ∧
+    (∀ y ∈ listSupport{A}(listOf(g, k)), ∃ i ∈ k, y = g(i))
+proof
+  induction k
+  | zero =>
+    intro values
+    have empty : List(A, []) by typecheck
+    rw listOf
+    refine ⟨empty, length.nil at A, ?_⟩
+    intros y hy
+    rw [listOf, listSupport.nil] at hy
+    exfalso
+    simp at hy
+  | succ(i) using ih =>
+    intro values
+    have below : ∀ j ∈ i, g(j) ∈ A
+      intros j hj
+      have next : j ∈ succ(i)
+        apply membership.successor_backward
+        left
+        exact hj
+      exact values with j, next
+    have top := values with i, (membership.self_successor at i)
+    obtain ⟨list, size, support⟩ := ih with below
+    rw listOf
+    have longer : List(A, g(i) :: listOf(g, i)) by typecheck
+    refine ⟨longer, ?_, ?_⟩
+    . rw [length.cons, size]
+    . intros y hy
+      rw [listOf, listSupport.cons] at hy
+      cases (insert.membership.forward with hy) with first | later
+      . exact ⟨i, (membership.self_successor at i), first⟩
+      . obtain ⟨j, hj, same⟩ := support with y, later
+        have next : j ∈ succ(i)
+          apply membership.successor_backward
+          left
+          exact hj
+        exact ⟨j, next, same⟩
+
+private theorem stages.lower (k q : Nat)
+  requires bound : k + 1 ≤ q
+  shows k ≤ q
+proof
+  arith
+
+private theorem stages.positive_rest (k q m : Nat)
+  requires bound : k + 1 ≤ q
+  requires total : k + m = q
+  shows ∃ n, Nat(n) ∧ m = succ(n)
+proof
+  cases (natural.zero_or_successor at m) with empty | successor
+  . exfalso
+    rw empty at total
+    arith
+  . exact successor
+
+private theorem stages.next (k n q : Nat)
+  requires total : k + succ(n) = q
+  shows (k + 1) + n = q
+proof
+  arith
+
+section Distinct
+variable (A add z neg mul one : Set)
+notation ring R := (A, add, z, neg, mul, one)
+hypothesis field : IsField(R)
+
+private theorem SplitsAs.of_injective_stage (g : Set) (gs : List(A)) (q k : Nat)
+  requires power : PowerCoefficients(A, add, z, neg, mul, one, gs, q)
+  requires size : length{A}(gs) = q
+  requires injective : InjectiveBetween(g, q, A)
+  requires roots : ∀ i ∈ q, monoidPow(mul, one, g(i), q) = g(i)
+  shows k ≤ q → ∃ hs, List(A, hs) ∧
+    SplitsAs(A, add, z, neg, mul, one, gs, listOf(g, k), hs) ∧ k + length{A}(hs) = q
+proof
+  have comm := IsField.comm_ring with field
+  have function := Injective.function with injective
+  induction k
+  | zero =>
+    intro bound
+    have start := SplitsAs.start at A, add, z, neg, mul, one, gs with comm, (power.left)
+    rw listOf
+    refine ⟨gs, assumption, start, ?_⟩
+    rw size
+    exact stages.start at q
+  | succ(j) using ih =>
+    intro bound
+    have lower := stages.lower with bound
+    obtain ⟨hs, hsList, splits, total⟩ := ih with lower
+    obtain ⟨n, nNat, restSize⟩ := stages.positive_rest with bound, total
+    have shapes := List.cases at A, hs with hsList
+    cases shapes with empty | nonempty
+    . exfalso
+      rw [empty, length.nil] at restSize
+      exact Naturals.disjoint.zero.succ at n with restSize
+    . obtain ⟨c, cIn, tail, tailList, shape⟩ := nonempty
+      have jLess : j < q by arith
+      have jIn := (membership.of_Less at j, q with *) with jLess
+      have aIn := FunctionBetween.apply_closed with function, jIn
+      have fixed := roots with j, jIn
+      have identityHom := IsRingHom.identity with comm
+      have identityFunction := identity.function at A
+      obtain ⟨_, values⟩ := power
+      have value := values with A, add, z, neg, mul, one, identity(A), comm, identityHom, g(j), aIn
+      rw fixed at value
+      have cancel : R[g(j) - g(j)] = R[0] by ring
+      rw cancel at value
+      obtain ⟨gsList, rsList, restList, factors⟩ := splits
+      have split := factors with A, add, z, neg, mul, one, identity(A), comm, identityHom, g(j), aIn
+      rw value at split
+      have below : ∀ i ∈ j, g(i) ∈ A
+        intros i hi
+        have iLess := Less.of_membership at i, j with hi
+        have iq : i < q by arith
+        have iIn := (membership.of_Less at i, q with *) with iq
+        exact FunctionBetween.apply_closed with function, iIn
+      obtain ⟨prefixList, prefixSize, prefixSupport⟩ := listOf.list at A, g, j with below
+      have product := linearProduct.closed at A, A, add, z, neg, mul, one, identity(A), g(j),
+        listOf(g, j) with comm, identityFunction, aIn
+      have criterion := linearProduct.zero_iff at A, A, add, z, neg, mul, one, identity(A), g(j),
+        listOf(g, j) with field, identityFunction, aIn
+      have nonzeroProduct : linearProduct{A}(identity(A), add, neg, mul, one, g(j), listOf(g, j)) ≠
+          R[0]
+        intro vanishes
+        obtain ⟨r, rIn, same⟩ := criterion.forward with vanishes
+        obtain ⟨i, iIn, rShape⟩ := prefixSupport with r, rIn
+        have iLess := Less.of_membership at i, j with iIn
+        have iq : i < q by arith
+        have iInQ := (membership.of_Less at i, q with *) with iq
+        have rA := FunctionBetween.apply_closed with function, iInQ
+        rw ← rShape at rA
+        have idv := identity.apply at r, A with rA
+        rw [idv, rShape] at same
+        have equal := injective.cancel_apply with injective, jIn, iInQ, same
+        rw equal at iLess
+        exact Less.irreflexive with iLess
+      have restValue := monicValue.closed at A, add, z, neg, mul, one, A, add, z, neg, mul, one,
+        identity(A), g(j), hs with comm, comm, identityHom, aIn, hsList
+      have noZero := IsField.no_zero_divisors with field
+      symm at split
+      cases (noZero with linearProduct{A}(identity(A), add, neg, mul, one, g(j), listOf(g, j)),
+        product, monicValue{A}(identity(A), add, mul, one, g(j), hs), restValue, split)
+        with productZero | restZero
+      . exfalso
+        exact nonzeroProduct with productZero
+      . have root : hornerAt{A}(add, mul, one, g(j), c :: tail) = R[0]
+          unfold hornerAt
+          rw ← shape
+          exact restZero
+        have splitsC : SplitsAs(A, add, z, neg, mul, one, gs, listOf(g, j), c :: tail)
+          rw ← shape
+          exact ⟨gsList, rsList, restList, factors⟩
+        have stepped := SplitsAs.step at A, add, z, neg, mul, one, gs, listOf(g, j), c, g(j), tail
+          with comm, splitsC, aIn, root
+        have oneIn : R[1] ∈ R by typecheck
+        have quotientList := hornerQuotient.closed at A, add, z, neg, mul, one, R[1], g(j), tail
+          with comm, oneIn, aIn
+        have quotientLength := hornerQuotient.length at A, add, z, neg, mul, one, R[1], g(j), tail
+          with comm, oneIn, aIn
+        refine ⟨hornerQuotient{A}(add, mul, one, g(j), tail), quotientList, ?_, ?_⟩
+        . rw listOf
+          exact stepped
+        . rw quotientLength
+          rw [shape, length.cons] at restSize
+          have tailSize := Naturals.injective.succ with restSize
+          rw [shape, length.cons, tailSize] at total
+          rw tailSize
+          exact stages.next at j, n, q with total
+
+
+-- q distinct roots of X^q − X split it: divide them out one at a time.
+theorem SplitsAs.of_injective (g : Set) (gs : List(A)) (q : Nat)
+  requires power : PowerCoefficients(A, add, z, neg, mul, one, gs, q)
+  requires size : length{A}(gs) = q
+  requires injective : InjectiveBetween(g, q, A)
+  requires roots : ∀ i ∈ q, monoidPow(mul, one, g(i), q) = g(i)
+  shows SplitsAs(A, add, z, neg, mul, one, gs, listOf(g, q), [])
+proof
+  have comm := IsField.comm_ring with field
+  have stages : ∀ k ∈ ℕ, k ≤ q → ∃ hs, List(A, hs) ∧
+      SplitsAs(A, add, z, neg, mul, one, gs, listOf(g, k), hs) ∧ k + length{A}(hs) = q
+    intros k kIn
+    have kNat := nat.omega.backward with kIn
+    exact SplitsAs.of_injective_stage at A, add, z, neg, mul, one, g, gs, q, k
+      with field, power, size, injective, roots
+  have qIn := nat.omega.forward with *
+  obtain ⟨hs, hsList, splits, total⟩ := stages with q, qIn, (stages.reach at q)
+  have noRest := stages.rest with total
+  have criterion := length.nil_iff at A, hs with hsList
+  have empty := criterion.forward with noRest
+  rw empty at splits
+  exact splits
+
+end Distinct

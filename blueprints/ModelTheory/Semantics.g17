@@ -63,6 +63,7 @@ def satisfies (M : Set) (φ : Formula) -> Set
 predicate Satisfies (M φ s : Set) := s ∈ satisfies(M, φ)
 predicate Models (M σ : Set) := satisfies(M, σ) = assignments(M)
 notation mixfix "_ ⊨ _" => Models
+notation mixfix "_ ⊨ _[_]" => Satisfies
 
 predicate ModelOf (L M T : Set) := Structure(M, L) ∧ (∀ σ ∈ T, M ⊨ σ)
 predicate Satisfiable (L T : Set) := ∃ M, ModelOf(L, M, T)
@@ -83,22 +84,117 @@ theorem assignments.nonempty (L M : Set)
   requires structure : Structure(M, L)
   shows Nonempty(assignments(M))
 proof
-  sorry
+  obtain ⟨shape, signature, inhabited, funcTyped, relTyped⟩ := structure
+  unfold assignments
+  exact functionSpace.nonempty with inhabited
 
-theorem assign.assignment (M s x a : Set)
-  requires assignment : s ∈ assignments(M)
-  requires xNat : x ∈ ℕ
-  requires element : a ∈ Structure.universe(M)
-  shows assign(s, x, a) ∈ assignments(M)
+theorem assignments.mem_iff (M s : Set)
+  shows s ∈ assignments(M) ↔ s : ℕ → Structure.universe(M)
 proof
-  sorry
+  unfold assignments
+  exact functionSpace.mem_iff at s, ℕ, Structure.universe(M)
+
+-- The graph of assign(s, x, a): x goes to a, and every other variable
+-- where s sends it.
+private theorem assign.relates_iff (s x a y c : Set)
+  shows relates(assign(s, x, a), y, c) ↔
+    (y = x ∧ c = a) ∨ (y ≠ x ∧ relates(s, y, c))
+proof
+  unfold relates
+  unfold assign
+  constructor
+  . intro member
+    simp at member
+    cases member with kept | added
+    . obtain ⟨inS, avoid⟩ := assign.family.membership.forward with kept
+      right
+      refine ⟨?_, inS⟩
+      intro same
+      rw same at avoid
+      exact avoid with c, rfl
+    . left
+      exact orderedPair.injective with added
+  . intro h
+    simp
+    cases h with new | old
+    . right
+      obtain ⟨yx, ca⟩ := new
+      rw [yx, ca]
+    . left
+      obtain ⟨distinct, inS⟩ := old
+      apply assign.family.membership.backward
+      refine ⟨inS, ?_⟩
+      intros b same
+      exact distinct with (orderedPair.first with same)
+
+-- assign(s, x, a) is a function on ℕ ∪ {x} with values in the universe
+-- or a.
+private theorem assign.function (M s x a : Set)
+  requires assignment : s ∈ assignments(M)
+  shows assign(s, x, a) : ℕ ∪ {x} → Structure.universe(M) ∪ {a}
+proof
+  have function := assignments.mem_iff.forward with assignment
+  obtain ⟨relation, functional, total⟩ := function
+  refine ⟨?_, ?_, ?_⟩
+  . intros p hp
+    unfold assign at hp
+    simp at hp
+    cases hp with kept | added
+    . obtain ⟨inS, avoid⟩ := assign.family.membership.forward with kept
+      obtain ⟨i, hi, v, hv, shape, edge⟩ :=
+        FunctionBetween.member_shape with function, inS
+      have index : i ∈ ℕ ∪ {x} by simp [hi]
+      have value : v ∈ Structure.universe(M) ∪ {a} by simp [hv]
+      rw shape
+      exact product.pair with index, value
+    . have index : x ∈ ℕ ∪ {x} by simp
+      have value : a ∈ Structure.universe(M) ∪ {a} by simp
+      rw added
+      exact product.pair with index, value
+  . intros y c first d second
+    cases (assign.relates_iff.forward with first) with newC | oldC
+    . cases (assign.relates_iff.forward with second) with newD | oldD
+      . rw [newC.right, newD.right]
+      . exfalso
+        exact oldD.left with newC.left
+    . cases (assign.relates_iff.forward with second) with newD | oldD
+      . exfalso
+        exact oldC.left with newD.left
+      . exact functional with y, c, oldC.right, d, oldD.right
+  . intros y hy
+    by_cases same : y = x
+    . have value : a ∈ Structure.universe(M) ∪ {a} by simp
+      have edge : relates(assign(s, x, a), y, a)
+        apply assign.relates_iff.backward
+        left
+        exact ⟨same, rfl⟩
+      exact ⟨a, value, edge⟩
+    . have yNat : y ∈ ℕ
+        simp at hy
+        cases hy with natural | isX
+        . exact natural
+        . exfalso
+          exact same with isX
+      obtain ⟨c, hc, edge⟩ := total with y, yNat
+      have value : c ∈ Structure.universe(M) ∪ {a} by simp [hc]
+      have moved : relates(assign(s, x, a), y, c)
+        apply assign.relates_iff.backward
+        right
+        exact ⟨same, edge⟩
+      exact ⟨c, value, moved⟩
 
 theorem assign.same (M s x a : Set)
   requires assignment : s ∈ assignments(M)
   requires xNat : x ∈ ℕ
   shows assign(s, x, a)(x) = a
 proof
-  sorry
+  have function := assign.function at M, s, x, a with assignment
+  have index : x ∈ ℕ ∪ {x} by simp
+  have edge : relates(assign(s, x, a), x, a)
+    apply assign.relates_iff.backward
+    left
+    exact ⟨rfl, rfl⟩
+  exact FunctionBetween.apply_value with function, index, edge
 
 theorem assign.other (M s x y a : Set)
   requires assignment : s ∈ assignments(M)
@@ -106,21 +202,210 @@ theorem assign.other (M s x y a : Set)
   requires distinct : y ≠ x
   shows assign(s, x, a)(y) = s(y)
 proof
-  sorry
+  have function := assign.function at M, s, x, a with assignment
+  have original := assignments.mem_iff.forward with assignment
+  have index : y ∈ ℕ ∪ {x} by simp [yNat]
+  have edge : relates(assign(s, x, a), y, s(y))
+    apply assign.relates_iff.backward
+    right
+    exact ⟨distinct, (FunctionBetween.relates_apply with original, yNat)⟩
+  exact FunctionBetween.apply_value with function, index, edge
+
+theorem assign.assignment (M s x a : Set)
+  requires assignment : s ∈ assignments(M)
+  requires xNat : x ∈ ℕ
+  requires element : a ∈ Structure.universe(M)
+  shows assign(s, x, a) ∈ assignments(M)
+proof
+  have function := assign.function at M, s, x, a with assignment
+  have original := assignments.mem_iff.forward with assignment
+  have domain : ℕ ∪ {x} = ℕ
+    ext y
+    simp
+  rw domain at function
+  have values : ∀ y ∈ ℕ, assign(s, x, a)(y) ∈ Structure.universe(M)
+    intros y hy
+    by_cases same : y = x
+    . rw [same, (assign.same with assignment, xNat)]
+      exact element
+    . rw assign.other with assignment, hy, same
+      exact FunctionBetween.apply_closed with original, hy
+  apply assignments.mem_iff.backward
+  exact FunctionBetween.codomain_of_values with function, values
 
 -- Evaluation.
 
 theorem value.var (M s i : Set)
   shows value(M, s, Term.var(i)) = s(i)
 proof
-  sorry
+  rw value
+
+-- An argument list evaluates to the list of the values of its terms.
+private theorem value.argList (M s A : Set) (ts : List(A))
+  shows value(M, s, argList{A}(ts)) = listMap{A}((t ∈ A ↦ value(M, s, t)), ts)
+proof
+  induction ts
+  | List.nil =>
+    rw [argList, value, listMap.nil]
+  | List.cons(u, rest) using ih =>
+    rw [argList, value, ih, (listMap.cons with h_u)]
+    simp [h_u]
 
 theorem value.app (M s f ts : Set) (A : Set)
   requires list : List(A, ts)
   shows value(M, s, Term.app(f, argList{A}(ts))) =
     Structure.func(M)(f)(listMap{A}((t ∈ A ↦ value(M, s, t)), ts))
 proof
-  sorry
+  rw [value, (value.argList at M, s, A, ts)]
+
+-- The argument list of a tuple of terms is a value of Term.
+theorem argList.term (L : Set) (ts : List(terms(L)))
+  shows Term(argList{terms(L)}(ts))
+proof
+  induction ts
+  | List.nil =>
+    rw argList
+    typecheck
+  | List.cons(t, rest) using ih =>
+    have head := terms.datatype with h_t
+    rw argList
+    typecheck
+
+-- An argument list of n terms is empty with n = 0, or a term followed by
+-- an argument list of n - 1 terms.
+theorem argList.shape (L ts : Set) (n : Nat)
+  requires arguments : ts ∈ tuples(terms(L), n)
+  shows (argList{terms(L)}(ts) = Term.nil ∧ n = 0) ∨
+    (∃ m ∈ ℕ, ∃ h ∈ terms(L), ∃ rest ∈ tuples(terms(L), m),
+      argList{terms(L)}(ts) = Term.cons(h, argList{terms(L)}(rest)) ∧ n = succ(m))
+proof
+  obtain ⟨listed, size⟩ := tuples.mem_iff.forward with arguments
+  cases (List.cases at terms(L), ts with listed) with empty | cons
+  . left
+    rw [empty, length] at size
+    symm at size
+    rw [empty, argList]
+    exact ⟨rfl, size⟩
+  . right
+    obtain ⟨h, hh, rest, restList, split⟩ := cons
+    have restNat : length{terms(L)}(rest) ∈ ℕ by typecheck
+    have restTuple :=
+      tuples.mem_iff.backward at terms(L), rest, length{terms(L)}(rest) with ⟨restList, rfl⟩
+    rw [split, length] at size
+    refine ⟨length{terms(L)}(rest), restNat, h, hh, rest, restTuple, ?_, ?_⟩
+    . rw [split, argList]
+    . symm
+      exact size
+
+-- Terms evaluate to elements and argument lists of n terms to n-tuples,
+-- by one induction over the datatype, since the arguments of an
+-- application are an argument list and the head of an argument list is a
+-- term.
+private theorem value.wellFormed (L M s : Set) (t : Term)
+  requires structure : Structure(M, L)
+  requires assignment : s ∈ assignments(M)
+  shows (t ∈ terms(L) → value(M, s, t) ∈ Structure.universe(M)) ∧
+    (∀ n ∈ ℕ, ∀ ts ∈ tuples(terms(L), n), t = argList{terms(L)}(ts) →
+      value(M, s, t) ∈ tuples(Structure.universe(M), n))
+proof
+  obtain ⟨shape, signature, inhabited, funcTyped, relTyped⟩ := structure
+  obtain ⟨signatureShape, funTyped, relArityTyped⟩ := signature
+  have function := assignments.mem_iff.forward with assignment
+  induction t
+  | Term.var(i) =>
+    constructor
+    . intro term
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        have index := Term.inductive.injective.var with same
+        rw [value, index]
+        exact FunctionBetween.apply_closed with function, hj
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        exfalso
+        exact Term.inductive.disjoint.var.app with same
+    . intros n hn ts hts same
+      exfalso
+      cases (argList.shape with hts) with empty | cons
+      . rw empty.left at same
+        exact Term.inductive.disjoint.var.nil with same
+      . obtain ⟨m, hm, h, hh, rest, hrest, split, size⟩ := cons
+        rw split at same
+        exact Term.inductive.disjoint.var.cons with same
+  | Term.app(f, args) using ih =>
+    constructor
+    . intro term
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        exfalso
+        symm at same
+        exact Term.inductive.disjoint.var.app with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        obtain ⟨symbols, arguments⟩ := Term.inductive.injective.app with same
+        have arity := FunctionBetween.apply_closed with funTyped, hg
+        have values := ih.right with Signature.funArity(L)(g), arity, us, hus, arguments
+        rw [value, symbols]
+        exact FunctionBetween.apply_closed with (funcTyped with g, hg), values
+    . intros n hn ts hts same
+      exfalso
+      cases (argList.shape with hts) with empty | cons
+      . rw empty.left at same
+        exact Term.inductive.disjoint.app.nil with same
+      . obtain ⟨m, hm, h, hh, rest, hrest, split, size⟩ := cons
+        rw split at same
+        exact Term.inductive.disjoint.app.cons with same
+  | Term.nil =>
+    constructor
+    . intro term
+      exfalso
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        symm at same
+        exact Term.inductive.disjoint.var.nil with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        symm at same
+        exact Term.inductive.disjoint.app.nil with same
+    . intros n hn ts hts same
+      cases (argList.shape with hts) with empty | cons
+      . rw [value, empty.right]
+        apply tuples.mem_iff.backward
+        constructor
+        . typecheck
+        . rw length
+      . exfalso
+        obtain ⟨m, hm, h, hh, rest, hrest, split, size⟩ := cons
+        rw split at same
+        exact Term.inductive.disjoint.nil.cons with same
+  | Term.cons(h, rest) using ihHead, ihRest =>
+    constructor
+    . intro term
+      exfalso
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        symm at same
+        exact Term.inductive.disjoint.var.cons with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        symm at same
+        exact Term.inductive.disjoint.app.cons with same
+    . intros n hn ts hts same
+      cases (argList.shape with hts) with empty | cons
+      . exfalso
+        rw empty.left at same
+        symm at same
+        exact Term.inductive.disjoint.nil.cons with same
+      . obtain ⟨m, hm, h', hh', rest', hrest', split, size⟩ := cons
+        rw split at same
+        obtain ⟨heads, tails⟩ := Term.inductive.injective.cons with same
+        have headTerm : h ∈ terms(L)
+          rw heads
+          exact hh'
+        have headValue := ihHead.left with headTerm
+        have restValue := ihRest.right with m, hm, rest', hrest', tails
+        obtain ⟨restList, restSize⟩ := tuples.mem_iff.forward with restValue
+        rw [value, size]
+        apply tuples.mem_iff.backward
+        constructor
+        . typecheck
+        . rw [length, restSize]
 
 theorem value.mem (L M s t : Set)
   requires structure : Structure(M, L)
@@ -128,7 +413,9 @@ theorem value.mem (L M s t : Set)
   requires term : t ∈ terms(L)
   shows value(M, s, t) ∈ Structure.universe(M)
 proof
-  sorry
+  have datatype := terms.datatype with term
+  have both := value.wellFormed at L, M, s, t with structure, assignment
+  exact both.left with term
 
 theorem value.args (L M s ts : Set) (n : Nat)
   requires structure : Structure(M, L)
@@ -136,83 +423,347 @@ theorem value.args (L M s ts : Set) (n : Nat)
   requires arguments : ts ∈ tuples(terms(L), n)
   shows value(M, s, argList{terms(L)}(ts)) ∈ tuples(Structure.universe(M), n)
 proof
-  sorry
+  have listed := (tuples.mem_iff.forward with arguments).left
+  have datatype := argList.term at L, ts with listed
+  have nNat : n ∈ ℕ by typecheck
+  have both :=
+    value.wellFormed at L, M, s, argList{terms(L)}(ts) with structure, assignment
+  exact both.right with n, nNat, ts, arguments, rfl
 
 -- The value of a term depends only on its variables.
+private theorem value.agree (M s s' : Set) (t : Term)
+  requires agree : ∀ i ∈ termVars(t), s(i) = s'(i)
+  shows value(M, s, t) = value(M, s', t)
+proof
+  induction t
+  | Term.var(i) =>
+    intro agree
+    rw termVars at agree
+    rw [value, value]
+    exact agree with i, (singleton.self at i)
+  | Term.app(f, args) using ih =>
+    intro agree
+    rw termVars at agree
+    rw [value, value, (ih with agree)]
+  | Term.nil =>
+    intro agree
+    rw [value, value]
+  | Term.cons(h, rest) using ihHead, ihRest =>
+    intro agree
+    rw termVars at agree
+    have headAgree : ∀ i ∈ termVars(h), s(i) = s'(i)
+      intros i hi
+      exact agree with i, (union2.left at i, termVars(h), termVars(rest) with hi)
+    have restAgree : ∀ i ∈ termVars(rest), s(i) = s'(i)
+      intros i hi
+      have member : i ∈ termVars(h) ∪ termVars(rest) by simp [hi]
+      exact agree with i, member
+    rw [value, value, (ihHead with headAgree), (ihRest with restAgree)]
+
 theorem value.coincidence (L M s s' t : Set)
   requires term : t ∈ terms(L)
   requires agree : ∀ i ∈ termVars(t), s(i) = s'(i)
   shows value(M, s, t) = value(M, s', t)
 proof
-  sorry
+  have datatype := terms.datatype with term
+  exact value.agree at M, s, s', t with datatype, agree
 
 theorem closedValue.eq (L M s t : Set)
   requires term : t ∈ terms(L)
   requires closed : termVars(t) = ∅
   shows value(M, s, t) = closedValue(M, t)
 proof
-  sorry
+  have agree : ∀ i ∈ termVars(t), s(i) = ∅(i)
+    intros i hi
+    rw closed at hi
+    exfalso
+    simp at hi
+  unfold closedValue
+  exact value.coincidence with term, agree
 
 -- The satisfaction clauses, as a reader expects them.
+
+private theorem satisfies.assignments (M : Set) (φ : Formula)
+  shows satisfies(M, φ) ⊆ assignments(M)
+proof
+  induction φ
+  | Formula.eq(t, u) =>
+    rw satisfies
+    intros s hs
+    exact (equalizer.membership.forward with hs).left
+  | Formula.rel(r, args) =>
+    rw satisfies
+    intros s hs
+    exact (relationHolds.membership.forward with hs).left
+  | Formula.neg(ψ) using ih =>
+    rw satisfies
+    exact difference.subset_left at assignments(M), satisfies(M, ψ)
+  | Formula.conj(ψ, χ) using ihLeft, ihRight =>
+    rw satisfies
+    intros s hs
+    simp at hs
+    exact ihLeft with s, hs.left
+  | Formula.ex(x, ψ) using ih =>
+    rw satisfies
+    intros s hs
+    exact (projection.membership.forward with hs).left
 
 theorem satisfies.subset (M φ : Set)
   requires formula : Formula(φ)
   shows satisfies(M, φ) ⊆ assignments(M)
 proof
-  sorry
+  exact satisfies.assignments at M, φ with formula
 
 theorem Satisfies.eq_iff (M t u s : Set)
   requires assignment : s ∈ assignments(M)
-  shows Satisfies(M, Formula.eq(t, u), s) ↔ value(M, s, t) = value(M, s, u)
+  shows M ⊨ Formula.eq(t, u)[s] ↔ value(M, s, t) = value(M, s, u)
 proof
-  sorry
+  unfold Satisfies
+  rw satisfies
+  simp [equalizer.membership, assignment]
 
 theorem Satisfies.rel_iff (M r args s : Set)
   requires assignment : s ∈ assignments(M)
-  shows Satisfies(M, Formula.rel(r, args), s) ↔
+  shows M ⊨ Formula.rel(r, args)[s] ↔
     value(M, s, args) ∈ Structure.rel(M)(r)
 proof
-  sorry
+  unfold Satisfies
+  rw satisfies
+  simp [relationHolds.membership, assignment]
 
 theorem Satisfies.neg_iff (M φ s : Set)
   requires assignment : s ∈ assignments(M)
-  shows Satisfies(M, Formula.neg(φ), s) ↔ ¬Satisfies(M, φ, s)
+  shows M ⊨ Formula.neg(φ)[s] ↔ ¬(M ⊨ φ[s])
 proof
-  sorry
+  unfold Satisfies
+  rw satisfies
+  constructor
+  . intro member
+    simp at member
+    exact member.right
+  . intro outside
+    exact difference.membership.backward with ⟨assignment, outside⟩
 
 theorem Satisfies.conj_iff (M φ ψ s : Set)
-  shows Satisfies(M, Formula.conj(φ, ψ), s) ↔ Satisfies(M, φ, s) ∧ Satisfies(M, ψ, s)
+  shows M ⊨ Formula.conj(φ, ψ)[s] ↔ M ⊨ φ[s] ∧ M ⊨ ψ[s]
 proof
-  sorry
+  unfold Satisfies
+  rw satisfies
+  simp
 
 theorem Satisfies.ex_iff (M x φ s : Set)
   requires assignment : s ∈ assignments(M)
-  shows Satisfies(M, Formula.ex(x, φ), s) ↔
-    (∃ a ∈ Structure.universe(M), Satisfies(M, φ, assign(s, x, a)))
+  shows M ⊨ Formula.ex(x, φ)[s] ↔
+    (∃ a ∈ Structure.universe(M), M ⊨ φ[assign(s, x, a)])
 proof
-  sorry
+  unfold Satisfies
+  rw satisfies
+  simp [projection.membership, assignment]
 
 theorem Satisfies.disj_iff (M φ ψ s : Set)
   requires assignment : s ∈ assignments(M)
-  shows Satisfies(M, disj(φ, ψ), s) ↔ Satisfies(M, φ, s) ∨ Satisfies(M, ψ, s)
+  shows M ⊨ disj(φ, ψ)[s] ↔ M ⊨ φ[s] ∨ M ⊨ ψ[s]
 proof
-  sorry
+  unfold disj
+  have outer :=
+    Satisfies.neg_iff at M, Formula.conj(Formula.neg(φ), Formula.neg(ψ)), s with assignment
+  have left := Satisfies.neg_iff at M, φ, s with assignment
+  have right := Satisfies.neg_iff at M, ψ, s with assignment
+  rw [outer, Satisfies.conj_iff, left, right]
+  tauto
 
 theorem Satisfies.imp_iff (M φ ψ s : Set)
   requires assignment : s ∈ assignments(M)
-  shows Satisfies(M, imp(φ, ψ), s) ↔ (Satisfies(M, φ, s) → Satisfies(M, ψ, s))
+  shows M ⊨ imp(φ, ψ)[s] ↔ (M ⊨ φ[s] → M ⊨ ψ[s])
 proof
-  sorry
+  unfold imp
+  have outer := Satisfies.neg_iff at M, Formula.conj(φ, Formula.neg(ψ)), s with assignment
+  have right := Satisfies.neg_iff at M, ψ, s with assignment
+  rw [outer, Satisfies.conj_iff, right]
+  tauto
 
 theorem Satisfies.all_iff (L M x φ s : Set)
   requires structure : Structure(M, L)
   requires formula : φ ∈ formulas(L)
   requires assignment : s ∈ assignments(M)
   requires xNat : x ∈ ℕ
-  shows Satisfies(M, all(x, φ), s) ↔
-    (∀ a ∈ Structure.universe(M), Satisfies(M, φ, assign(s, x, a)))
+  shows M ⊨ all(x, φ)[s] ↔
+    (∀ a ∈ Structure.universe(M), M ⊨ φ[assign(s, x, a)])
 proof
-  sorry
+  unfold all
+  have outer := Satisfies.neg_iff at M, Formula.ex(x, Formula.neg(φ)), s with assignment
+  rw [outer, (Satisfies.ex_iff at M, x, Formula.neg(φ), s with assignment)]
+  constructor
+  . intros none a ha
+    by_contra fails
+    have moved := assign.assignment at M, s, x, a with assignment, xNat, ha
+    have negation := Satisfies.neg_iff at M, φ, assign(s, x, a) with moved
+    have negated := negation.backward with fails
+    exact none with ⟨a, ha, negated⟩
+  . intros every witness
+    obtain ⟨a, ha, negated⟩ := witness
+    have moved := assign.assignment at M, s, x, a with assignment, xNat, ha
+    have negation := Satisfies.neg_iff at M, φ, assign(s, x, a) with moved
+    have fails := negation.forward with negated
+    exact fails with (every with a, ha)
+
+-- Inversion for the atoms of formulas(L).
+theorem formulas.eq_terms (L t u : Set)
+  requires signature : Signature(L)
+  requires formula : Formula.eq(t, u) ∈ formulas(L)
+  shows t ∈ terms(L) ∧ u ∈ terms(L)
+proof
+  have shapes := formulas.cases with signature, formula
+  rcases shapes with equation | relation | negation | conjunction | existential
+  . obtain ⟨t', ht', u', hu', same⟩ := equation
+    obtain ⟨left, right⟩ := Formula.inductive.injective.eq with same
+    rw [left, right]
+    exact ⟨ht', hu'⟩
+  . obtain ⟨r, hr, ts, hts, same⟩ := relation
+    exfalso
+    exact Formula.inductive.disjoint.eq.rel with same
+  . obtain ⟨ψ, hψ, same⟩ := negation
+    exfalso
+    exact Formula.inductive.disjoint.eq.neg with same
+  . obtain ⟨ψ, hψ, χ, hχ, same⟩ := conjunction
+    exfalso
+    exact Formula.inductive.disjoint.eq.conj with same
+  . obtain ⟨x, hx, ψ, hψ, same⟩ := existential
+    exfalso
+    exact Formula.inductive.disjoint.eq.ex with same
+
+theorem formulas.rel_args (L r args : Set)
+  requires signature : Signature(L)
+  requires formula : Formula.rel(r, args) ∈ formulas(L)
+  shows r ∈ Signature.rels(L) ∧
+    (∃ ts ∈ tuples(terms(L), Signature.relArity(L)(r)), args = argList{terms(L)}(ts))
+proof
+  have shapes := formulas.cases with signature, formula
+  rcases shapes with equation | relation | negation | conjunction | existential
+  . obtain ⟨t, ht, u, hu, same⟩ := equation
+    exfalso
+    symm at same
+    exact Formula.inductive.disjoint.eq.rel with same
+  . obtain ⟨r', hr', ts, hts, same⟩ := relation
+    obtain ⟨symbols, arguments⟩ := Formula.inductive.injective.rel with same
+    rw ← symbols at hr'
+    rw ← symbols at hts
+    exact ⟨hr', ts, hts, arguments⟩
+  . obtain ⟨ψ, hψ, same⟩ := negation
+    exfalso
+    exact Formula.inductive.disjoint.rel.neg with same
+  . obtain ⟨ψ, hψ, χ, hχ, same⟩ := conjunction
+    exfalso
+    exact Formula.inductive.disjoint.rel.conj with same
+  . obtain ⟨x, hx, ψ, hψ, same⟩ := existential
+    exfalso
+    exact Formula.inductive.disjoint.rel.ex with same
+
+-- One direction of the coincidence lemma, by induction on φ with both
+-- assignments generalized: the ∃ step moves them to assign(s, x, a) and
+-- assign(s', x, a), and the ¬ step swaps them.
+private theorem Satisfies.agree (L M : Set) (φ : Formula) (s s' : Set)
+  requires signature : Signature(L)
+  requires formula : φ ∈ formulas(L)
+  requires assignment : s ∈ assignments(M)
+  requires assignment' : s' ∈ assignments(M)
+  requires agree : ∀ i ∈ freeVars(φ), s(i) = s'(i)
+  requires holds : M ⊨ φ[s]
+  shows M ⊨ φ[s']
+proof
+  induction φ generalizing s s' with
+  | Formula.eq(t, u) =>
+    intros s s' formula assignment assignment' agree holds
+    obtain ⟨termT, termU⟩ := formulas.eq_terms with signature, formula
+    rw freeVars at agree
+    have agreeT : ∀ i ∈ termVars(t), s(i) = s'(i)
+      intros i hi
+      have member : i ∈ termVars(t) ∪ termVars(u) by simp [hi]
+      exact agree with i, member
+    have agreeU : ∀ i ∈ termVars(u), s(i) = s'(i)
+      intros i hi
+      have member : i ∈ termVars(t) ∪ termVars(u) by simp [hi]
+      exact agree with i, member
+    have sameT := value.coincidence at L, M, s, s', t with termT, agreeT
+    have sameU := value.coincidence at L, M, s, s', u with termU, agreeU
+    have before := Satisfies.eq_iff at M, t, u, s with assignment
+    have after := Satisfies.eq_iff at M, t, u, s' with assignment'
+    have values := before.forward with holds
+    apply after.backward
+    rw [← sameT, ← sameU]
+    exact values
+  | Formula.rel(r, args) =>
+    intros s s' formula assignment assignment' agree holds
+    obtain ⟨hr, ts, hts, shape⟩ := formulas.rel_args with signature, formula
+    obtain ⟨signatureShape, funTyped, relTyped⟩ := signature
+    have arity := FunctionBetween.apply_closed with relTyped, hr
+    have listed := (tuples.mem_iff.forward with hts).left
+    have term := argList.term at L, ts with listed
+    rw freeVars at agree
+    have datatype : Term(args)
+      rw shape
+      exact term
+    have same := value.agree at M, s, s', args with datatype, agree
+    have before := Satisfies.rel_iff at M, r, args, s with assignment
+    have after := Satisfies.rel_iff at M, r, args, s' with assignment'
+    have values := before.forward with holds
+    apply after.backward
+    rw ← same
+    exact values
+  | Formula.neg(ψ) using ih =>
+    intros s s' formula assignment assignment' agree holds
+    have formulaψ := formulas.neg_iff.forward with formula
+    rw freeVars at agree
+    have before := Satisfies.neg_iff at M, ψ, s with assignment
+    have after := Satisfies.neg_iff at M, ψ, s' with assignment'
+    have fails := before.forward with holds
+    apply after.backward
+    intro holds'
+    have back : ∀ i ∈ freeVars(ψ), s'(i) = s(i)
+      intros i hi
+      symm
+      exact agree with i, hi
+    exact fails with (ih with s', s, formulaψ, assignment', assignment, back, holds')
+  | Formula.conj(ψ, χ) using ihLeft, ihRight =>
+    intros s s' formula assignment assignment' agree holds
+    obtain ⟨formulaψ, formulaχ⟩ := formulas.conj_iff.forward with formula
+    rw freeVars at agree
+    obtain ⟨left, right⟩ := Satisfies.conj_iff.forward with holds
+    have agreeLeft : ∀ i ∈ freeVars(ψ), s(i) = s'(i)
+      intros i hi
+      have member : i ∈ freeVars(ψ) ∪ freeVars(χ) by simp [hi]
+      exact agree with i, member
+    have agreeRight : ∀ i ∈ freeVars(χ), s(i) = s'(i)
+      intros i hi
+      have member : i ∈ freeVars(ψ) ∪ freeVars(χ) by simp [hi]
+      exact agree with i, member
+    have left' := ihLeft with s, s', formulaψ, assignment, assignment', agreeLeft, left
+    have right' := ihRight with s, s', formulaχ, assignment, assignment', agreeRight, right
+    exact Satisfies.conj_iff.backward with ⟨left', right'⟩
+  | Formula.ex(x, ψ) using ih =>
+    intros s s' formula assignment assignment' agree holds
+    obtain ⟨xNat, formulaψ⟩ := formulas.ex_iff.forward with formula
+    rw freeVars at agree
+    have before := Satisfies.ex_iff at M, x, ψ, s with assignment
+    have after := Satisfies.ex_iff at M, x, ψ, s' with assignment'
+    obtain ⟨a, ha, inner⟩ := before.forward with holds
+    have moved := assign.assignment at M, s, x, a with assignment, xNat, ha
+    have moved' := assign.assignment at M, s', x, a with assignment', xNat, ha
+    have naturals := (freeVars.finite with formulaψ).right
+    have agreeInner : ∀ i ∈ freeVars(ψ), assign(s, x, a)(i) = assign(s', x, a)(i)
+      intros i hi
+      by_cases same : i = x
+      . have first := assign.same at M, s, x, a with assignment, xNat
+        have second := assign.same at M, s', x, a with assignment', xNat
+        rw [same, first, second]
+      . have iNat := naturals with i, hi
+        have outside : i ∈ freeVars(ψ) ∖ {x} by simp [hi, same]
+        have first := assign.other at M, s, x, i, a with assignment, iNat, same
+        have second := assign.other at M, s', x, i, a with assignment', iNat, same
+        rw [first, second]
+        exact agree with i, outside
+    have inner' := ih with assign(s, x, a), assign(s', x, a), formulaψ, moved, moved', agreeInner, inner
+    exact after.backward with ⟨a, ha, inner'⟩
 
 -- The coincidence lemma: satisfaction depends only on the free variables.
 theorem Satisfies.coincidence (L M φ s s' : Set)
@@ -221,9 +772,19 @@ theorem Satisfies.coincidence (L M φ s s' : Set)
   requires assignment : s ∈ assignments(M)
   requires assignment' : s' ∈ assignments(M)
   requires agree : ∀ i ∈ freeVars(φ), s(i) = s'(i)
-  shows Satisfies(M, φ, s) ↔ Satisfies(M, φ, s')
+  shows M ⊨ φ[s] ↔ M ⊨ φ[s']
 proof
-  sorry
+  obtain ⟨shape, signature, inhabited, funcTyped, relTyped⟩ := structure
+  have datatype := formulas.datatype with formula
+  have back : ∀ i ∈ freeVars(φ), s'(i) = s(i)
+    intros i hi
+    symm
+    exact agree with i, hi
+  constructor
+  . intro holds
+    exact Satisfies.agree with signature, formula, assignment, assignment', agree, holds
+  . intro holds
+    exact Satisfies.agree with signature, formula, assignment', assignment, back, holds
 
 -- So a sentence is true under one assignment exactly when under all, and
 -- every sentence is true or false in M.
@@ -231,42 +792,140 @@ theorem Models.sentence_iff (L M σ s : Set)
   requires structure : Structure(M, L)
   requires sentence : σ ∈ sentences(L)
   requires assignment : s ∈ assignments(M)
-  shows M ⊨ σ ↔ Satisfies(M, σ, s)
+  shows M ⊨ σ ↔ M ⊨ σ[s]
 proof
-  sorry
+  obtain ⟨formula, closed⟩ := sentences.membership.forward with sentence
+  have datatype := formulas.datatype with formula
+  have sub := satisfies.subset at M, σ with datatype
+  unfold Models
+  constructor
+  . intro every
+    unfold Satisfies
+    rw every
+    exact assignment
+  . intro holds
+    ext s'
+    constructor
+    . intro member
+      exact sub with s', member
+    . intro other
+      have agree : ∀ i ∈ freeVars(σ), s(i) = s'(i)
+        intros i hi
+        rw closed at hi
+        exfalso
+        simp at hi
+      have same := Satisfies.coincidence with structure, formula, assignment, other, agree
+      have moved := same.forward with holds
+      unfold Satisfies at moved
+      exact moved
 
 theorem Models.neg_iff (L M σ : Set)
   requires structure : Structure(M, L)
   requires sentence : σ ∈ sentences(L)
   shows M ⊨ Formula.neg(σ) ↔ ¬(M ⊨ σ)
 proof
-  sorry
+  obtain ⟨s, hs⟩ := assignments.nonempty with structure
+  have negSentence := sentences.neg_iff.backward with sentence
+  have negated := Models.sentence_iff at L, M, Formula.neg(σ), s with structure, negSentence, hs
+  have plain := Models.sentence_iff at L, M, σ, s with structure, sentence, hs
+  rw [negated, plain]
+  exact Satisfies.neg_iff with hs
 
 theorem Models.conj_iff (L M σ τ : Set)
   requires structure : Structure(M, L)
+  requires left : Formula(σ)
+  requires right : Formula(τ)
   shows M ⊨ Formula.conj(σ, τ) ↔ (M ⊨ σ) ∧ (M ⊨ τ)
 proof
-  sorry
+  have leftInside := satisfies.subset at M, σ with left
+  have rightInside := satisfies.subset at M, τ with right
+  unfold Models
+  rw satisfies
+  constructor
+  . intro both
+    constructor
+    . ext s
+      constructor
+      . intro member
+        exact leftInside with s, member
+      . intro member
+        rw ← both at member
+        obtain ⟨inLeft, _⟩ := member
+        exact inLeft
+    . ext s
+      constructor
+      . intro member
+        exact rightInside with s, member
+      . intro member
+        rw ← both at member
+        obtain ⟨_, inRight⟩ := member
+        exact inRight
+  . intro pair
+    obtain ⟨leftAll, rightAll⟩ := pair
+    rw [leftAll, rightAll]
+    exact intersection.idempotent
 
 -- Theories of structures.
-
-theorem theoryOf.complete (L M : Set)
-  requires structure : Structure(M, L)
-  shows Complete(L, theoryOf(L, M))
-proof
-  sorry
 
 theorem theoryOf.model (L M : Set)
   requires structure : Structure(M, L)
   shows ModelOf(L, M, theoryOf(L, M))
 proof
-  sorry
+  refine ⟨structure, ?_⟩
+  intros σ hσ
+  exact (theoryOf.membership.forward with hσ).right
+
+theorem theoryOf.complete (L M : Set)
+  requires structure : Structure(M, L)
+  shows Complete(L, theoryOf(L, M))
+proof
+  refine ⟨?_, ?_, ?_⟩
+  . intros σ hσ
+    exact (theoryOf.membership.forward with hσ).left
+  . exact ⟨M, (theoryOf.model with structure)⟩
+  . intros σ hσ
+    by_cases holds : M ⊨ σ
+    . left
+      intros N model
+      obtain ⟨structureN, every⟩ := model
+      exact every with σ, (theoryOf.membership.backward with ⟨hσ, holds⟩)
+    . right
+      have negation := Models.neg_iff at L, M, σ with structure, hσ
+      have negHolds := negation.backward with holds
+      have negSentence := sentences.neg_iff.backward with hσ
+      intros N model
+      obtain ⟨structureN, every⟩ := model
+      have member : Formula.neg(σ) ∈ theoryOf(L, M) :=
+        theoryOf.membership.backward with ⟨negSentence, negHolds⟩
+      exact every with Formula.neg(σ), member
 
 theorem ElementarilyEquivalent.iff (L M N : Set)
   shows ElementarilyEquivalent(L, M, N) ↔
     (∀ σ ∈ sentences(L), (M ⊨ σ) ↔ (N ⊨ σ))
 proof
-  sorry
+  unfold ElementarilyEquivalent
+  constructor
+  . intros same σ hσ
+    constructor
+    . intro holds
+      have member : σ ∈ theoryOf(L, M) := theoryOf.membership.backward with ⟨hσ, holds⟩
+      rw same at member
+      exact (theoryOf.membership.forward with member).right
+    . intro holds
+      have member : σ ∈ theoryOf(L, N) := theoryOf.membership.backward with ⟨hσ, holds⟩
+      rw ← same at member
+      exact (theoryOf.membership.forward with member).right
+  . intro agree
+    ext σ
+    constructor
+    . intro member
+      obtain ⟨hσ, holds⟩ := theoryOf.membership.forward with member
+      have both := agree with σ, hσ
+      exact theoryOf.membership.backward with ⟨hσ, (both.forward with holds)⟩
+    . intro member
+      obtain ⟨hσ, holds⟩ := theoryOf.membership.forward with member
+      have both := agree with σ, hσ
+      exact theoryOf.membership.backward with ⟨hσ, (both.backward with holds)⟩
 
 theorem ElementarilyEquivalent.of_model (L M N : Set)
   requires structure : Structure(M, L)
@@ -274,20 +933,40 @@ theorem ElementarilyEquivalent.of_model (L M N : Set)
   requires model : ModelOf(L, N, theoryOf(L, M))
   shows ElementarilyEquivalent(L, M, N)
 proof
-  sorry
+  obtain ⟨structureN, every⟩ := model
+  apply ElementarilyEquivalent.iff.backward
+  intros σ hσ
+  constructor
+  . intro holds
+    exact every with σ, (theoryOf.membership.backward with ⟨hσ, holds⟩)
+  . intro holdsN
+    by_contra fails
+    have negationM := Models.neg_iff at L, M, σ with structure, hσ
+    have negHolds := negationM.backward with fails
+    have negSentence := sentences.neg_iff.backward with hσ
+    have member : Formula.neg(σ) ∈ theoryOf(L, M) :=
+      theoryOf.membership.backward with ⟨negSentence, negHolds⟩
+    have negN := every with Formula.neg(σ), member
+    have negationN := Models.neg_iff at L, N, σ with structure', hσ
+    exact (negationN.forward with negN) with holdsN
 
 theorem ElementarilyEquivalent.symmetric (L M N : Set)
   requires equivalent : ElementarilyEquivalent(L, M, N)
   shows ElementarilyEquivalent(L, N, M)
 proof
-  sorry
+  unfold ElementarilyEquivalent at equivalent
+  unfold ElementarilyEquivalent
+  rw equivalent
 
 theorem ElementarilyEquivalent.transitive (L M N P : Set)
   requires first : ElementarilyEquivalent(L, M, N)
   requires second : ElementarilyEquivalent(L, N, P)
   shows ElementarilyEquivalent(L, M, P)
 proof
-  sorry
+  unfold ElementarilyEquivalent at first
+  unfold ElementarilyEquivalent at second
+  unfold ElementarilyEquivalent
+  rw [first, second]
 
 -- Consequence.
 
@@ -295,21 +974,56 @@ theorem Entails.of_mem (L T σ : Set)
   requires member : σ ∈ T
   shows Entails(L, T, σ)
 proof
-  sorry
+  intros M model
+  obtain ⟨structure, every⟩ := model
+  exact every with σ, member
 
 theorem Entails.mono (L T T' σ : Set)
   requires sub : T ⊆ T'
   requires entails : Entails(L, T, σ)
   shows Entails(L, T', σ)
 proof
-  sorry
+  intros M model
+  obtain ⟨structure, every⟩ := model
+  have smaller : ModelOf(L, M, T)
+    refine ⟨structure, ?_⟩
+    intros τ hτ
+    exact every with τ, (sub with τ, hτ)
+  exact entails with M, smaller
 
 -- T ⊨ σ exactly when T ∪ {¬σ} has no model.
 theorem Entails.iff_unsatisfiable (L T σ : Set)
   requires sentence : σ ∈ sentences(L)
   shows Entails(L, T, σ) ↔ ¬Satisfiable(L, T ∪ {Formula.neg(σ)})
 proof
-  sorry
+  constructor
+  . intros entails satisfiable
+    obtain ⟨M, model⟩ := satisfiable
+    obtain ⟨structure, every⟩ := model
+    have modelT : ModelOf(L, M, T)
+      refine ⟨structure, ?_⟩
+      intros τ hτ
+      have member : τ ∈ T ∪ {Formula.neg(σ)} by simp [hτ]
+      exact every with τ, member
+    have holds := entails with M, modelT
+    have member : Formula.neg(σ) ∈ T ∪ {Formula.neg(σ)} by simp
+    have negHolds := every with Formula.neg(σ), member
+    have negation := Models.neg_iff at L, M, σ with structure, sentence
+    exact (negation.forward with negHolds) with holds
+  . intros none M model
+    by_contra fails
+    obtain ⟨structure, every⟩ := model
+    have negation := Models.neg_iff at L, M, σ with structure, sentence
+    have negHolds := negation.backward with fails
+    have larger : ModelOf(L, M, T ∪ {Formula.neg(σ)})
+      refine ⟨structure, ?_⟩
+      intros τ hτ
+      simp at hτ
+      cases hτ with inT | isNeg
+      . exact every with τ, inT
+      . rw isNeg
+        exact negHolds
+    exact none with ⟨M, larger⟩
 
 -- A satisfiable theory is complete exactly when its models are all
 -- elementarily equivalent.
@@ -320,4 +1034,51 @@ theorem Complete.iff_equivalent_models (L T : Set)
     (∀ M, ∀ N, ModelOf(L, M, T) → ModelOf(L, N, T) →
       ElementarilyEquivalent(L, M, N))
 proof
-  sorry
+  constructor
+  . intros complete M N modelM modelN
+    obtain ⟨theory', satisfiable', decides⟩ := complete
+    have structureM := modelM.left
+    have structureN := modelN.left
+    apply ElementarilyEquivalent.iff.backward
+    intros σ hσ
+    cases (decides with σ, hσ) with yes | no
+    . have inM := yes with M, modelM
+      have inN := yes with N, modelN
+      constructor
+      . intro holds
+        exact inN
+      . intro holds
+        exact inM
+    . have negM := no with M, modelM
+      have negN := no with N, modelN
+      have negationM := Models.neg_iff at L, M, σ with structureM, hσ
+      have negationN := Models.neg_iff at L, N, σ with structureN, hσ
+      constructor
+      . intro holds
+        exfalso
+        exact (negationM.forward with negM) with holds
+      . intro holds
+        exfalso
+        exact (negationN.forward with negN) with holds
+  . intro equivalent
+    refine ⟨theory, satisfiable, ?_⟩
+    intros σ hσ
+    obtain ⟨M, modelM⟩ := satisfiable
+    have structureM := modelM.left
+    by_cases holds : M ⊨ σ
+    . left
+      intros N modelN
+      have same := equivalent with M, N, modelM, modelN
+      have agree := ElementarilyEquivalent.iff.forward with same
+      have forSigma := agree with σ, hσ
+      exact forSigma.forward with holds
+    . right
+      intros N modelN
+      have negation := Models.neg_iff at L, M, σ with structureM, hσ
+      have negHolds := negation.backward with holds
+      have negSentence := sentences.neg_iff.backward with hσ
+      have same := equivalent with M, N, modelM, modelN
+      have agree := ElementarilyEquivalent.iff.forward with same
+      have forNegation := agree with Formula.neg(σ), negSentence
+      exact forNegation.forward with negHolds
+

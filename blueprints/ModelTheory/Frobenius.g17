@@ -1,0 +1,284 @@
+-- The Frobenius map in characteristic p: in a commutative ring with
+-- p · 1 = 0, x ↦ x^(pⁿ) is additive, multiplicative, and odd, and its
+-- fixed points are closed under the ring operations and inverses.
+-- Part of the ModelTheory blueprint.
+-- Planned home: Algebra/Ring/Frobenius.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module ModelTheory.Frobenius
+import Grace.Cumulus.Algebra.Ring.Binomial
+import Grace.Cumulus.Algebra.Group.PrimeBinomial
+import Grace.Cumulus.Algebra.Ring.SubringCore
+
+section Sums
+variable (R : Set)
+hypothesis ring : CommRing(R)
+
+-- A sum of zeros is zero.
+private theorem bigSum.vanishing (f : Set) (n : Nat)
+  shows (∀ k ∈ n, f(k) = R[0]) → bigSum(R.add, R.zero, f, n) = R[0]
+proof
+  induction n
+  | zero =>
+    intro zeros
+    rw bigSum.zero
+  | succ(k) using ih =>
+    intro zeros
+    have below : ∀ j ∈ k, f(j) = R[0]
+      intros j hj
+      have next : j ∈ succ(k)
+        apply membership.successor_backward
+        left
+        exact hj
+      exact zeros with j, next
+    have last := zeros with k, (membership.self_successor at k)
+    have earlier := ih with below
+    rw [bigSum.succ, earlier, last]
+    ring
+
+end Sums
+
+section Frobenius
+variable (R : Set)
+variable (p : Nat)
+hypothesis ring : CommRing(R)
+hypothesis prime : Prime(p)
+hypothesis char : R[p] = R[0]
+
+-- (x + y)ᵖ = xᵖ + yᵖ: the middle binomial coefficients are multiples of p.
+theorem frobenius.add (x y : R)
+  shows (x + y) ^ p = x ^ p + y ^ p
+proof
+  have expansion := binomial at R, x, y, p with *
+  rw expansion
+  have aboveOne := Prime.greater_than_one with prime
+  have pm : p = succ(p - 1) by omega
+  rw bigSum.shift
+  have last := bigSum.succ at R.add, R.zero,
+    (k ∈ ℕ ↦ R[p choose (k + 1)] * x ^ (k + 1) * y ^ (p - (k + 1))), p - 1
+  rw ← pm at last
+  rw last
+  have middle : ∀ j ∈ p - 1,
+      (k ∈ ℕ ↦ R[p choose (k + 1)] * x ^ (k + 1) * y ^ (p - (k + 1)))(j) = R[0]
+    intros j hj
+    have jNat := natural.member at p - 1 with hj
+    have positive : 0 < j + 1 by arith
+    have lt := Less.of_membership at j, p - 1 with hj
+    have below : j + 1 < p by omega
+    have divides := choose.prime_middle at p, j + 1 with prime, positive, below
+    obtain ⟨c, cNat, product⟩ := divides
+    simp
+    rw [← product, IsCommRing.numeral_mul, char]
+    ring
+  have vanish := bigSum.vanishing with middle
+  rw vanish
+  have diagonal := choose.diagonal at p
+  have first := choose.zero_right at p
+  have s0 : p - 0 = p by omega
+  have sp : p - p = 0 by omega
+  rw [first, diagonal, s0, sp, Ring.pow_zero, Ring.pow_zero]
+  ring
+
+theorem frobenius.add_pow (x y : R) (n : Nat)
+  shows (x + y) ^ (p ^ n) = x ^ (p ^ n) + y ^ (p ^ n)
+proof
+  induction n
+  | zero =>
+    rw [pow.zero, Ring.pow_one, Ring.pow_one, Ring.pow_one]
+  | succ(k) using ih =>
+    have shape : p ^ succ(k) = p ^ k * p
+      rw pow.succ
+      exact mul.commutative at p ^ k, p with *
+    rw [shape, Ring.pow_mul, Ring.pow_mul, Ring.pow_mul, ih]
+    exact frobenius.add at R, p, x ^ (p ^ k), y ^ (p ^ k) with *
+
+theorem frobenius.neg_pow (x : R) (n : Nat)
+  shows (-x) ^ (p ^ n) = -(x ^ (p ^ n))
+proof
+  have sum := frobenius.add_pow at R, p, x, -x, n with *
+  have positive := Prime.greater_than_one with prime
+  have exponent : p ^ n = (p ^ n - 1) + 1
+    have nonzero : p ^ n ≠ 0
+      have pNonzero : p ≠ 0 by arith
+      exact pow.ne_zero with pNonzero
+    omega
+  have cancel : x + -x = R[0] by ring
+  have zeroPow : R[0] ^ (p ^ n) = R[0]
+    rw [exponent, Ring.pow_succ_left]
+    have zq : R[0] ^ (p ^ n - 1) ∈ R := Ring.pow_mem at R, R[0], p ^ n - 1 with *
+    ring
+  rw [cancel, zeroPow] at sum
+  have xq : x ^ (p ^ n) ∈ R := Ring.pow_mem at R, x, p ^ n with *
+  have nq : (-x) ^ (p ^ n) ∈ R := Ring.pow_mem at R, -x, p ^ n with *
+  linear_combination (-1) * sum
+
+end Frobenius
+
+section Powers
+variable (R : Set)
+hypothesis ring : CommRing(R)
+
+theorem Ring.mul_pow (x y : R) (n : Nat)
+  shows (x * y) ^ n = x ^ n * y ^ n
+proof
+  induction n
+  | zero =>
+    rw [Ring.pow_zero, Ring.pow_zero, Ring.pow_zero]
+    ring
+  | succ(k) using ih =>
+    rw [Ring.pow_succ_succ, Ring.pow_succ_succ, Ring.pow_succ_succ, ih]
+    ring
+
+end Powers
+
+private theorem pow.predecessor_shape (p n : Nat)
+  requires positive : 1 < p
+  shows ∃ k, Nat(k) ∧ p ^ n = succ(k)
+proof
+  have nonzero : p ^ n ≠ 0
+    have pNonzero : p ≠ 0 by arith
+    exact pow.ne_zero with pNonzero
+  cases (natural.zero_or_successor at p ^ n) with empty | successor
+  . exfalso
+    exact nonzero with empty
+  . exact successor
+
+section PiecePowers
+variable (A add zero neg mul one : Set)
+notation ring R := (A, add, zero, neg, mul, one)
+hypothesis ring : IsCommRing(R)
+
+theorem Ring.mul_pow_parts (x y : Set) (n : Nat)
+  requires hx : x ∈ R
+  requires hy : y ∈ R
+  shows R[(x * y) ^ n] = R[x ^ n * y ^ n]
+proof
+  have bundled := CommRing.of_parts with ring
+  have xK : x ∈ Ring.carrier(Ring.mk(A, add, zero, neg, mul, one))
+    ring_projections
+  have yK : y ∈ Ring.carrier(Ring.mk(A, add, zero, neg, mul, one))
+    ring_projections
+  have law := Ring.mul_pow at Ring.mk(A, add, zero, neg, mul, one), x, y, n with bundled, xK, yK
+  rw [Ring.pow.value, Ring.pow.value, Ring.pow.value] at law
+  ring_projections at law
+  exact law
+
+end PiecePowers
+
+section Pieces
+variable (A add zero neg mul one : Set)
+variable (p : Nat)
+notation ring R := (A, add, zero, neg, mul, one)
+hypothesis ring : IsCommRing(R)
+hypothesis prime : Prime(p)
+hypothesis char : ringNat(add, zero, one, p) = zero
+
+-- The same over the separate pieces of a commutative ring.
+theorem frobenius.add_pow_parts (x y : Set) (n : Nat)
+  requires hx : x ∈ R
+  requires hy : y ∈ R
+  shows R[(x + y) ^ (p ^ n)] = R[x ^ (p ^ n) + y ^ (p ^ n)]
+proof
+  have bundled := CommRing.of_parts with ring
+  have charK : ringNat(Ring.add(Ring.mk(A, add, zero, neg, mul, one)),
+      Ring.zero(Ring.mk(A, add, zero, neg, mul, one)),
+      Ring.one(Ring.mk(A, add, zero, neg, mul, one)), p) =
+      Ring.zero(Ring.mk(A, add, zero, neg, mul, one))
+    ring_projections
+  have xK : x ∈ Ring.carrier(Ring.mk(A, add, zero, neg, mul, one))
+    ring_projections
+  have yK : y ∈ Ring.carrier(Ring.mk(A, add, zero, neg, mul, one))
+    ring_projections
+  have law := frobenius.add_pow at Ring.mk(A, add, zero, neg, mul, one), p, x, y, n
+    with bundled, prime, charK, xK, yK
+  rw [Ring.pow.value, Ring.pow.value, Ring.pow.value] at law
+  ring_projections at law
+  exact law
+
+theorem frobenius.neg_pow_parts (x : Set) (n : Nat)
+  requires hx : x ∈ R
+  shows R[(-x) ^ (p ^ n)] = R[-(x ^ (p ^ n))]
+proof
+  have bundled := CommRing.of_parts with ring
+  have charK : ringNat(Ring.add(Ring.mk(A, add, zero, neg, mul, one)),
+      Ring.zero(Ring.mk(A, add, zero, neg, mul, one)),
+      Ring.one(Ring.mk(A, add, zero, neg, mul, one)), p) =
+      Ring.zero(Ring.mk(A, add, zero, neg, mul, one))
+    ring_projections
+  have xK : x ∈ Ring.carrier(Ring.mk(A, add, zero, neg, mul, one))
+    ring_projections
+  have law := frobenius.neg_pow at Ring.mk(A, add, zero, neg, mul, one), p, x, n
+    with bundled, prime, charK, xK
+  rw [Ring.pow.value, Ring.pow.value] at law
+  ring_projections at law
+  exact law
+
+-- The fixed points of x ↦ x^(pⁿ) form a subring, closed under inverses.
+theorem frobenius.fixed_subring (n : Nat)
+  shows IsSubring(A, add, zero, neg, mul, one, {w ∈ A | R[w ^ (p ^ n)] = w})
+proof
+  have ordinary := IsCommRing.ring with ring
+  have monoid := IsRing.multiplicative with ordinary
+  have zeroIn := IsRing.zero_in_carrier with ordinary
+  have oneIn := IsMonoid.unit_in_carrier with monoid
+  have positive := Prime.greater_than_one with prime
+  obtain ⟨k, kNat, exponent⟩ := pow.predecessor_shape at p, n with positive
+  unfold IsSubring
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  . intros w hw
+    exact hw.left
+  . refine ⟨zeroIn, ?_⟩
+    rw [exponent, monoidPow.succ]
+    have rest := monoidPow.closed at A, mul, one, zero, k with monoid, zeroIn
+    ring
+  . exact ⟨oneIn, (monoidPow.unit at A, mul, one, pow(p, n) with monoid)⟩
+  . unfold ClosedUnary
+    intros w hw
+    obtain ⟨wIn, wFixed⟩ := hw
+    have negIn := IsRing.neg_closed with ordinary, wIn
+    refine ⟨negIn, ?_⟩
+    have law := frobenius.neg_pow_parts at A, add, zero, neg, mul, one, p, w, n with ring, prime,
+      char, wIn
+    rw [law, wFixed]
+  . unfold ClosedBinary
+    intros u hu w hw
+    obtain ⟨uIn, uFixed⟩ := hu
+    obtain ⟨wIn, wFixed⟩ := hw
+    have sumIn := IsRing.add_closed with ordinary, uIn, wIn
+    refine ⟨sumIn, ?_⟩
+    have law := frobenius.add_pow_parts at A, add, zero, neg, mul, one, p, u, w, n with ring, prime,
+      char, uIn, wIn
+    rw [law, uFixed, wFixed]
+  . unfold ClosedBinary
+    intros u hu w hw
+    obtain ⟨uIn, uFixed⟩ := hu
+    obtain ⟨wIn, wFixed⟩ := hw
+    have productIn := IsRing.mul_closed with ordinary, uIn, wIn
+    refine ⟨productIn, ?_⟩
+    have law := Ring.mul_pow_parts at A, add, zero, neg, mul, one, u, w, pow(p, n) with ring, uIn, wIn
+    rw [law, uFixed, wFixed]
+
+theorem frobenius.fixed_inverse (x y : Set) (n : Nat)
+  requires fixed : x ∈ {w ∈ A | R[w ^ (p ^ n)] = w}
+  requires hy : y ∈ R
+  requires inverse : R[x * y] = R[1]
+  shows y ∈ {w ∈ A | R[w ^ (p ^ n)] = w}
+proof
+  obtain ⟨xIn, xFixed⟩ := fixed
+  have monoid := IsRing.multiplicative with (IsCommRing.ring with ring)
+  have product := Ring.mul_pow_parts at A, add, zero, neg, mul, one, x, y, pow(p, n) with ring, xIn, hy
+  have unitPower := monoidPow.unit at A, mul, one, pow(p, n) with monoid
+  rw [inverse, unitPower, xFixed] at product
+  have yq := monoidPow.closed at A, mul, one, y, pow(p, n) with monoid, hy
+  refine ⟨hy, ?_⟩
+  have first : R[y ^ (p ^ n)] = R[y ^ (p ^ n) * (x * y)]
+    rw inverse
+    ring
+  have second : R[y ^ (p ^ n) * (x * y)] = R[(x * y ^ (p ^ n)) * y] by ring
+  rw [first, second, ← product]
+  ring
+
+end Pieces
+

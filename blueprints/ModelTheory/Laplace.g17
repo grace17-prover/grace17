@@ -1,0 +1,1820 @@
+-- Laplace's proof that R(√−1) is algebraically closed for a real closed
+-- field R, by induction on the power of 2 in the degree, and the converse:
+-- an ordered field whose R(√−1) is algebraically closed is real closed.
+-- Part of the ModelTheory blueprint.
+-- Planned home: Algebra/OrderedField/RealClosedAlgebraic.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module ModelTheory.Laplace
+import ImaginaryField
+import PowerSums
+import SplittingRoots
+import Grace.Cumulus.Nat.PowLemmas
+import Grace.Cumulus.Cardinal.FiniteUnion
+import Grace.Cumulus.Cardinal.FiniteImage
+
+-- The lower coefficients of the product of two monic polynomials:
+-- (c + X·P)·D = c·D + X·(P·D).
+def monicProduct {A : Set} (plus o times unit : Set) (cs ds : List(A)) → Set
+  | plus, o, times, unit, List.nil, ds => ds
+  | plus, o, times, unit, List.cons(c, rest), ds =>
+    hornerAdd{A}(plus, o, o :: monicProduct(plus, o, times, unit, rest, ds),
+      hornerScale{A}(times, c, append([unit], ds)))
+  descends cs
+
+
+private theorem nat.le_zero (m : Nat)
+  requires bound : m ≤ 0
+  shows m = 0
+proof
+  arith
+
+theorem listTail.length_le (A : Set) (b : List(A)) (n : Nat)
+  requires bound : length{A}(b) ≤ succ(n)
+  shows length{A}(listTail{A}(b)) ≤ n
+proof
+  have bList : List(A, b) by typecheck
+  have shape := List.cases at A, b with bList
+  cases shape with empty | nonempty
+  . rw [empty, listTail, length.nil]
+    arith
+  . obtain ⟨c, cIn, t, tList, bShape⟩ := nonempty
+    rw [bShape, listTail]
+    rw [bShape, (length.cons with cIn)] at bound
+    arith
+
+section Products
+variable (B plus o minus times unit : Set)
+notation ring L := (B, plus, o, minus, times, unit)
+hypothesis ring : IsCommRing(L)
+
+-- The coefficients of ∏ (X − wᵢ) evaluate to the product.
+theorem monicFactorCoefficients.value (x : Set) (w : List(B))
+  requires element : x ∈ L
+  shows hornerAt{B}(plus, times, unit, x, monicFactorCoefficients{B}(plus, o, minus, times, w)) =
+    linearProduct{B}(identity(B), plus, minus, times, unit, x, w)
+proof
+  induction w
+  | List.nil =>
+    rw [monicFactorCoefficients, hornerAt.nil, linearProduct]
+  | List.cons(r, rest) using ih =>
+    have rIn : r ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have inner := monicFactorCoefficients.closed at B, plus, o, minus, times, unit, rest with *
+    have value := hornerLinearProduct.value at B, plus, o, minus, times, unit, r, x, o,
+      monicFactorCoefficients{B}(plus, o, minus, times, rest) with *
+    have function := identity.function at B
+    have product := linearProduct.closed at B, B, plus, o, minus, times, unit, identity(B), x, rest with *
+    rw [monicFactorCoefficients, value, ih, linearProduct, (identity.apply with rIn)]
+    ring
+
+theorem shiftList.member (v c : Set) (w : List(B))
+  requires cIn : c ∈ L
+  requires member : v ∈ listSupport{B}(shiftList{B}(plus, c, w))
+  shows ∃ y ∈ listSupport{B}(w), v = L[y + c]
+proof
+  induction w
+  | List.nil =>
+    intro member
+    rw [shiftList, listSupport.nil] at member
+    exfalso
+    simp at member
+  | List.cons(y, rest) using ih =>
+    intro member
+    have yIn : y ∈ L by assumption
+    have shifted : L[y + c] ∈ L by typecheck
+    have restList := shiftList.closed at B, plus, o, minus, times, unit, c, rest with *
+    rw [shiftList, (listSupport.cons with shifted)] at member
+    rw (listSupport.cons with yIn)
+    have cases := insert.membership.forward with member
+    cases cases with here | later
+    . refine ⟨y, (insert.self at y, listSupport{B}(rest)), here⟩
+    . obtain ⟨u, uIn, shape⟩ := ih with later
+      refine ⟨u, (insert.contains at u, y, listSupport{B}(rest) with uIn), shape⟩
+
+theorem hornerAdd.closed (a b : List(B))
+  shows List(B, hornerAdd{B}(plus, o, a, b))
+proof
+  induction a generalizing b
+  | List.nil =>
+    intros b bList
+    rw hornerAdd
+    typecheck
+  | List.cons(c, t) using ih =>
+    intros b bList
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have head := listHeadOr.closed at B, o, b with zeroIn
+    have sum : L[c + listHeadOr{B}(o, b)] ∈ L by typecheck
+    have rest := ih with listTail{B}(b)
+    rw hornerAdd
+    typecheck
+
+theorem hornerAdd.length (a b : List(B))
+  shows length{B}(hornerAdd{B}(plus, o, a, b)) = length{B}(a)
+proof
+  induction a generalizing b
+  | List.nil =>
+    intros b bList
+    rw hornerAdd
+  | List.cons(c, t) using ih =>
+    intros b bList
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have head := listHeadOr.closed at B, o, b with zeroIn
+    have sum : L[c + listHeadOr{B}(o, b)] ∈ L by typecheck
+    have rest := hornerAdd.closed at B, plus, o, minus, times, unit, t, listTail{B}(b) with ring
+    have inner := ih with listTail{B}(b)
+    rw [hornerAdd, (length.cons with sum), (length.cons with cIn), inner]
+
+-- The full value of a list (leading coefficient 0) peels off its head.
+theorem hornerAt.head_tail (x : Set) (b : List(B))
+  requires element : x ∈ L
+  shows hornerAt{B}(plus, times, o, x, b) =
+    L[listHeadOr{B}(o, b) + x * hornerAt{B}(plus, times, o, x, listTail{B}(b))]
+proof
+  have bList : List(B, b) by typecheck
+  have shape := List.cases at B, b with bList
+  cases shape with empty | nonempty
+  . rw [empty, listHeadOr, listTail, hornerAt.nil]
+    ring
+  . obtain ⟨c, cIn, t, tList, bShape⟩ := nonempty
+    have zeroIn : L[0] ∈ L by typecheck
+    have rest := hornerAt.closed at B, plus, o, minus, times, unit, o, x, t with *
+    rw [bShape, listHeadOr, listTail, (hornerAt.cons at B, plus, times, o, x, c, t with cIn)]
+
+-- Adding a shorter list adds its full value.
+theorem hornerAdd.value (x leading : Set) (a b : List(B))
+  requires element : x ∈ L
+  requires initial : leading ∈ L
+  requires shorter : length{B}(b) ≤ length{B}(a)
+  shows hornerAt{B}(plus, times, leading, x, hornerAdd{B}(plus, o, a, b)) =
+    L[hornerAt{B}(plus, times, leading, x, a) + hornerAt{B}(plus, times, o, x, b)]
+proof
+  induction a generalizing b
+  | List.nil =>
+    intros b bList shorter
+    rw length.nil at shorter
+    have zeroLength := nat.le_zero at length{B}(b) with shorter
+    have empty := length.eq_zero at B, b with zeroLength
+    rw [empty, hornerAdd, hornerAt.nil, hornerAt.nil]
+    ring
+  | List.cons(c, t) using ih =>
+    intros b bList shorter
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have head := listHeadOr.closed at B, o, b with zeroIn
+    have sum : L[c + listHeadOr{B}(o, b)] ∈ L by typecheck
+    have tailList := listTail.closed at B, b
+    have rest := hornerAdd.closed at B, plus, o, minus, times, unit, t, listTail{B}(b) with ring
+    rw (length.cons with cIn) at shorter
+    have tailShorter := listTail.length_le at B, b, length{B}(t) with bList, shorter
+    have inner := ih with listTail{B}(b), tailShorter
+    have tValue := hornerAt.closed at B, plus, o, minus, times, unit, leading, x, t with *
+    have bTail := hornerAt.closed at B, plus, o, minus, times, unit, o, x, listTail{B}(b) with *
+    rw [hornerAdd, (hornerAt.cons at B, plus, times, leading, x, L[c + listHeadOr{B}(o, b)],
+      hornerAdd{B}(plus, o, t, listTail{B}(b)) with sum), inner,
+      (hornerAt.cons at B, plus, times, leading, x, c, t with cIn),
+      (hornerAt.head_tail at B, plus, o, minus, times, unit, x, b with ring, element)]
+    ring
+
+theorem hornerScale.full_value (x c : Set) (b : List(B))
+  requires element : x ∈ L
+  requires scalar : c ∈ L
+  shows hornerAt{B}(plus, times, o, x, hornerScale{B}(times, c, b)) = L[c * hornerAt{B}(plus, times, o, x, b)]
+proof
+  induction b
+  | List.nil =>
+    rw [hornerScale, hornerAt.nil]
+    ring
+  | List.cons(d, t) using ih =>
+    have dIn : d ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have product : L[c * d] ∈ L by typecheck
+    have scaled := hornerScale.data at B, plus, o, minus, times, unit, c, t with *
+    have scaledList := scaled.left
+    have tValue := hornerAt.closed at B, plus, o, minus, times, unit, o, x, t with *
+    rw [hornerScale, (hornerAt.cons at B, plus, times, o, x, L[c * d], hornerScale{B}(times, c, t) with product),
+      ih, (hornerAt.cons at B, plus, times, o, x, d, t with dIn)]
+    ring
+
+-- Appending the leading coefficient u: the full value is the value with leading u.
+theorem hornerAt.append_leading (x u : Set) (b : List(B))
+  requires element : x ∈ L
+  requires lead : u ∈ L
+  shows hornerAt{B}(plus, times, o, x, append{B}([u], b)) = hornerAt{B}(plus, times, u, x, b)
+proof
+  induction b
+  | List.nil =>
+    have zeroIn : L[0] ∈ L by typecheck
+    have empty : List(B, []) by typecheck
+    rw [append, (hornerAt.cons at B, plus, times, o, x, u, [] with lead), hornerAt.nil, hornerAt.nil]
+    ring
+  | List.cons(d, t) using ih =>
+    have dIn : d ∈ L by assumption
+    have single : List(B, [u]) by typecheck
+    have rest := append.closed at B, t, [u]
+    rw [append, (hornerAt.cons at B, plus, times, o, x, d, append{B}([u], t) with dIn), ih,
+      (hornerAt.cons at B, plus, times, u, x, d, t with dIn)]
+
+theorem monicProduct.closed (cs ds : List(B))
+  shows List(B, monicProduct{B}(plus, o, times, unit, cs, ds))
+proof
+  induction cs
+  | List.nil =>
+    rw monicProduct
+    typecheck
+  | List.cons(c, rest) using ih =>
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have unitIn : L[1] ∈ L by typecheck
+    have shifted : List(B, o :: monicProduct{B}(plus, o, times, unit, rest, ds)) by typecheck
+    have single : List(B, [unit]) by typecheck
+    have appended := append.closed at B, ds, [unit]
+    have scaled := hornerScale.data at B, plus, o, minus, times, unit, c, append{B}([unit], ds) with *
+    rw monicProduct
+    exact hornerAdd.closed at B, plus, o, minus, times, unit, o :: monicProduct{B}(plus, o, times, unit, rest, ds),
+      hornerScale{B}(times, c, append{B}([unit], ds)) with ring
+
+theorem monicProduct.length (cs ds : List(B))
+  shows length{B}(monicProduct{B}(plus, o, times, unit, cs, ds)) = length{B}(cs) + length{B}(ds)
+proof
+  induction cs
+  | List.nil =>
+    rw [monicProduct, length.nil]
+    arith
+  | List.cons(c, rest) using ih =>
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have inner := monicProduct.closed at B, plus, o, minus, times, unit, rest, ds with ring
+    have unitIn : L[1] ∈ L by typecheck
+    have single : List(B, [unit]) by typecheck
+    have appended := append.closed at B, ds, [unit]
+    have scaled := hornerScale.data at B, plus, o, minus, times, unit, c, append{B}([unit], ds) with *
+    rw [monicProduct, (hornerAdd.length at B, plus, o, minus, times, unit,
+      o :: monicProduct{B}(plus, o, times, unit, rest, ds), hornerScale{B}(times, c, append{B}([unit], ds)) with ring),
+      (length.cons with zeroIn), ih, (length.cons with cIn)]
+    arith
+
+-- The product list evaluates to the product.
+theorem monicProduct.value (x : Set) (cs ds : List(B))
+  requires element : x ∈ L
+  shows hornerAt{B}(plus, times, unit, x, monicProduct{B}(plus, o, times, unit, cs, ds)) =
+    L[hornerAt{B}(plus, times, unit, x, cs) * hornerAt{B}(plus, times, unit, x, ds)]
+proof
+  induction cs
+  | List.nil =>
+    have unitIn : L[1] ∈ L by typecheck
+    have dValue := hornerAt.closed at B, plus, o, minus, times, unit, unit, x, ds with *
+    rw [monicProduct, hornerAt.nil]
+    ring
+  | List.cons(c, rest) using ih =>
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have unitIn : L[1] ∈ L by typecheck
+    have inner := monicProduct.closed at B, plus, o, minus, times, unit, rest, ds with ring
+    have shifted : List(B, o :: monicProduct{B}(plus, o, times, unit, rest, ds)) by typecheck
+    have single : List(B, [unit]) by typecheck
+    have appended := append.closed at B, ds, [unit]
+    have scaled := hornerScale.data at B, plus, o, minus, times, unit, c, append{B}([unit], ds) with *
+    have scaledList := scaled.left
+    have shorter : length{B}(hornerScale{B}(times, c, append{B}([unit], ds))) ≤
+        length{B}(o :: monicProduct{B}(plus, o, times, unit, rest, ds))
+      rw [scaled.right, (length.append at B, [unit], ds), (length.cons with zeroIn),
+        (monicProduct.length at B, plus, o, minus, times, unit, rest, ds with ring), length.cons, length.nil]
+      arith
+    have restValue := hornerAt.closed at B, plus, o, minus, times, unit, unit, x, rest with *
+    have dValue := hornerAt.closed at B, plus, o, minus, times, unit, unit, x, ds with *
+    rw [monicProduct, (hornerAdd.value at B, plus, o, minus, times, unit, x, unit,
+      o :: monicProduct{B}(plus, o, times, unit, rest, ds), hornerScale{B}(times, c, append{B}([unit], ds))
+      with ring, element, unitIn, shorter),
+      (hornerAt.cons at B, plus, times, unit, x, o, monicProduct{B}(plus, o, times, unit, rest, ds) with zeroIn),
+      ih, (hornerScale.full_value at B, plus, o, minus, times, unit, x, c, append{B}([unit], ds) with ring, element, cIn),
+      (hornerAt.append_leading at B, plus, o, minus, times, unit, x, unit, ds with ring, element, unitIn),
+      (hornerAt.cons at B, plus, times, unit, x, c, rest with cIn)]
+    ring
+
+end Products
+
+section Splitting
+variable (B plus o minus times unit : Set)
+notation ring L := (B, plus, o, minus, times, unit)
+hypothesis field : IsField(L)
+
+-- Over an infinite field, a list split by rs is the list of coefficients
+-- of ∏ (X − r).
+theorem SplitsAs.factor_coefficients (gs rs : Set)
+  requires infinite : ¬Finite(B)
+  requires splits : SplitsAs(B, plus, o, minus, times, unit, gs, rs, [])
+  requires size : length{B}(rs) = length{B}(gs)
+  shows gs = monicFactorCoefficients{B}(plus, o, minus, times, rs)
+proof
+  have ring := IsField.comm_ring with field
+  obtain ⟨gsList, rsList, emptyList, values⟩ := splits
+  have identityHom := IsRingHom.identity with ring
+  have function := identity.function at B
+  have factorList := monicFactorCoefficients.closed at B, plus, o, minus, times, unit, rs with *
+  have factorLength := monicFactorCoefficients.length at B, plus, o, minus, times, unit, rs with *
+  have sameLength : length{B}(gs) = length{B}(monicFactorCoefficients{B}(plus, o, minus, times, rs))
+    rw [factorLength, size]
+  apply hornerAt.coefficients_unique at B, plus, o, minus, times, unit, gs,
+    monicFactorCoefficients{B}(plus, o, minus, times, rs) with field, infinite, sameLength
+  intros x xIn
+  have atX := values with B, plus, o, minus, times, unit, identity(B), ring, identityHom, x, xIn
+  have product := linearProduct.closed at B, B, plus, o, minus, times, unit, identity(B), x, rs with *
+  rw (monicFactorCoefficients.value at B, plus, o, minus, times, unit, x, rs with ring, xIn)
+  unfold hornerAt
+  rw [atX, monicValue]
+  ring
+
+end Splitting
+
+
+private theorem nat.zero_or_succ (m : Nat)
+  shows m = 0 ∨ ∃ k, Nat(k) ∧ m = succ(k)
+proof
+  induction m
+  | zero =>
+    left
+    rfl
+  | succ(k) using ih =>
+    right
+    have kNat : Nat(k) by assumption
+    exact ⟨k, kNat, rfl⟩
+
+-- The pairs of roots of a polynomial of degree n = 2ᵏ⁺¹·m number 2ᵏ·m′ with
+-- m′ = m(n − 1) odd.
+private theorem nat.pair_count (k m p n : Nat)
+  requires odd : Odd(m)
+  requires size : n = pow(2, succ(k)) * m
+  requires count : p + p + n = n * n
+  shows ∃ m', Nat(m') ∧ Odd(m') ∧ p = pow(2, k) * m'
+proof
+  obtain ⟨a, aIn, mShape⟩ := odd
+  have aNat : Nat(a) by typecheck
+  have powNat := pow.closed at 2, k
+  have twoPositive : 0 < 2 by arith
+  have positive := pow.positive at 2, k with twoPositive
+  have double : pow(2, succ(k)) = pow(2, k) + pow(2, k)
+    rw pow.succ
+    arith
+  have qPositive : 0 < pow(2, k) * m
+    rw mShape
+    arith
+  have qShape : ∃ r, Nat(r) ∧ pow(2, k) * m = succ(r)
+    have shape := nat.zero_or_succ at pow(2, k) * m
+    cases shape with zero | succeeds
+    . exfalso
+      rw zero at qPositive
+      arith
+    . exact succeeds
+  obtain ⟨r, rNat, qSucc⟩ := qShape
+  have qValue : pow(2, k) * m = r + 1 by arith
+  have nValue : n = (r + 1) + (r + 1)
+    rw [size, double]
+    have distribute : (pow(2, k) + pow(2, k)) * m = pow(2, k) * m + pow(2, k) * m by arith
+    rw [distribute, qValue]
+  rw nValue at count
+  have pValue : p = (r + 1) * (r + r + 1) by arith
+  have oddProduct : Odd(m * (r + r + 1))
+    have witnessNat : Nat(a * r + a * r + a + r) by typecheck
+    have witnessIn : a * r + a * r + a + r ∈ ℕ by typecheck
+    unfold Odd
+    refine ⟨a * r + a * r + a + r, witnessIn, ?_⟩
+    rw mShape
+    arith
+  have productNat : Nat(m * (r + r + 1)) by typecheck
+  refine ⟨m * (r + r + 1), productNat, oddProduct, ?_⟩
+  rw [pValue, ← qValue]
+  arith
+
+-- Every positive natural number is 2ᵏ·m with m odd.
+private theorem nat.two_adic_below (N : Nat)
+  shows ∀ n, Nat(n) → 0 < n → n ≤ N → ∃ k, Nat(k) ∧ ∃ m, Nat(m) ∧ Odd(m) ∧ n = pow(2, k) * m
+proof
+  induction N
+  | zero =>
+    intros n nNat positive bound
+    exfalso
+    arith
+  | succ(M) using ih =>
+    intros n nNat positive bound
+    have alternatives : n ≤ M ∨ n = succ(M)
+      have choice : n = succ(M) ∨ n ≠ succ(M) by tauto
+      cases choice with top | below
+      . right
+        exact top
+      . left
+        arith
+    cases alternatives with lower | top
+    . exact ih with n, nNat, positive, lower
+    . have parity := parity.exhaustive at n
+      cases parity with even | odd
+      . obtain ⟨j, jIn, nShape⟩ := even
+        have jNat : Nat(j) by typecheck
+        have jPositive : 0 < j by arith
+        have jBound : j ≤ M by arith
+        obtain ⟨k, kNat, m, mNat, mOdd, jShape⟩ := ih with j, jNat, jPositive, jBound
+        have kNext : Nat(succ(k)) by typecheck
+        refine ⟨succ(k), kNext, m, mNat, mOdd, ?_⟩
+        rw [nShape, jShape, pow.succ]
+        arith
+      . have zeroNat : Nat(0) by typecheck
+        have nNat2 : Nat(n) := nNat
+        refine ⟨0, zeroNat, n, nNat2, odd, ?_⟩
+        rw pow.zero
+        arith
+
+private theorem nat.less_succ_split (m n : Nat)
+  requires less : m < succ(n)
+  shows m < n ∨ m = n
+proof
+  have alternatives : m = n ∨ m ≠ n by tauto
+  cases alternatives with same | different
+  . right
+    exact same
+  . left
+    arith
+
+private theorem nat.two_nonzero
+  shows 2 ≠ 0
+proof
+  arith
+
+private theorem nat.not_less_zero (m : Nat)
+  requires less : m < 0
+  shows False
+proof
+  arith
+
+theorem functionImage.mem_iff (g A B y : Set)
+  shows y ∈ functionImage(g, A, B) ↔ y ∈ B ∧ ∃ x ∈ A, y = g(x)
+proof
+  simp [functionImage]
+
+
+-- A list fixed by a map has its entries fixed.
+theorem listMap.fixed_entries (A h : Set) (xs : List(A))
+  requires fixed : listMap{A}(h, xs) = xs
+  shows ∀ e ∈ listSupport{A}(xs), h(e) = e
+proof
+  induction xs
+  | List.nil =>
+    intros fixed e eIn
+    rw listSupport.nil at eIn
+    exfalso
+    simp at eIn
+  | List.cons(c, t) using ih =>
+    intros fixed e eIn
+    have cIn : c ∈ A by assumption
+    rw (listMap.cons at A, h, c, t with cIn) at fixed
+    have parts := List.inductive.injective.cons with fixed
+    rw (listSupport.cons with cIn) at eIn
+    have cases := insert.membership.forward with eIn
+    cases cases with here | later
+    . rw here
+      exact parts.left
+    . exact ih with parts.right, e, later
+
+-- The elements of D related to p ∈ S.
+def fiberOf (D rel p : Set) : Set := {d ∈ D | (d, p) ∈ rel}
+
+-- Infinitely many d over finitely many p: two distinct d share a p.
+theorem pigeonhole.infinite_fiber (D S rel : Set)
+  requires infinite : ¬Finite(D)
+  requires finite : Finite(S)
+  requires covers : ∀ d ∈ D, ∃ p ∈ S, (d, p) ∈ rel
+  shows ∃ d ∈ D, ∃ e ∈ D, d ≠ e ∧ ∃ p ∈ S, (d, p) ∈ rel ∧ (e, p) ∈ rel
+proof
+  by_contra none
+  have small : ∀ p ∈ S, Finite(fiberOf(D, rel, p))
+    intros p pIn
+    have occupied : (∃ d, d ∈ fiberOf(D, rel, p)) ∨ ¬(∃ d, d ∈ fiberOf(D, rel, p)) by tauto
+    cases occupied with some | empty
+    . obtain ⟨d, dIn⟩ := some
+      have dData := fiberOf.membership.forward with dIn
+      have inside : fiberOf(D, rel, p) ⊆ {d}
+        intros e eIn
+        have eData := fiberOf.membership.forward with eIn
+        have same : e = d
+          by_contra different
+          apply none
+          refine ⟨e, eData.left, d, dData.left, different, p, pIn, eData.right, dData.right⟩
+        rw same
+        simp
+      exact Finite.subset with (Finite.singleton at d), inside
+    . have inside : fiberOf(D, rel, p) ⊆ ∅
+        intros e eIn
+        exfalso
+        apply empty
+        exact ⟨e, eIn⟩
+      exact Finite.subset with Finite.empty, inside
+  have lambda : LambdaOn((x ∈ S ↦ fiberOf(D, rel, x)), S)
+    typecheck
+  have values : ∀ q ∈ S, (x ∈ S ↦ fiberOf(D, rel, x))(q) = fiberOf(D, rel, q)
+    intros q qIn
+    simp [qIn]
+  have function : (x ∈ S ↦ fiberOf(D, rel, x)) : S → 𝒫(D)
+    apply LambdaOn.function_between with lambda
+    intros q qIn
+    rw (values with q, qIn)
+    apply set.powerset.backward
+    intros d dIn
+    have dData := fiberOf.membership.forward with dIn
+    exact dData.left
+  have reflexive := Subset.reflexive at S
+  have family := Finite.function_image at S, 𝒫(D), (x ∈ S ↦ fiberOf(D, rel, x)), S with function, finite, reflexive
+  have members : ∀ T ∈ functionImage((x ∈ S ↦ fiberOf(D, rel, x)), S, 𝒫(D)), Finite(T)
+    intros T TIn
+    obtain ⟨TB, q, qIn, TShape⟩ := (functionImage.mem_iff at (x ∈ S ↦ fiberOf(D, rel, x)), S, 𝒫(D), T).forward
+      with TIn
+    rw TShape
+    exact small with q, qIn
+  have union := Finite.big_union with family, members
+  have cover : D ⊆ ⋃functionImage((x ∈ S ↦ fiberOf(D, rel, x)), S, 𝒫(D))
+    intros d dIn
+    obtain ⟨p, pIn, related⟩ := covers with d, dIn
+    have inFiber : d ∈ fiberOf(D, rel, p)
+      apply fiberOf.membership.backward
+      exact ⟨dIn, related⟩
+    have fiberMember := functionImage.value with function, pIn
+    apply union.membership.backward
+    exact ⟨fiberOf(D, rel, p), fiberMember, inFiber⟩
+  exact infinite with (Finite.subset with union, cover)
+
+-- Every real monic polynomial of degree 2ᵏ·m, m odd, has a root in R(√−1).
+predicate TwoAdicRoots (R k : Set) :=
+  ∀ hs, List(Ring.carrier(R), hs) → ∀ m ∈ ℕ, Odd(m) → length{Ring.carrier(R)}(hs) = pow(2, k) * m →
+    ∃ z ∈ complexPairs(R), monicValue{Ring.carrier(R)}(realEmbedding(R), imaginaryAdd(R), imaginaryMul(R),
+      (Ring.one(R), Ring.zero(R)), z, hs) = (Ring.zero(R), Ring.zero(R))
+
+-- The c ∈ R and pairs (y, y′) of elements of S with (y + c)(y′ + c) the
+-- image under f of an element of R(√−1).
+def laplaceRelation (R B plus times f S : Set) : Set :=
+  {q ∈ Ring.carrier(R) × (S × S) | ∃ z ∈ complexPairs(R),
+    f(z) = call2(times, call2(plus, fst(snd(q)), f(realEmbedding(R)(fst(q)))),
+      call2(plus, snd(snd(q)), f(realEmbedding(R)(fst(q)))))}
+
+theorem laplaceRelation.mem_iff (R B plus times f S c y y' : Set)
+  shows (c, (y, y')) ∈ laplaceRelation(R, B, plus, times, f, S) ↔
+    c ∈ Ring.carrier(R) ∧ y ∈ S ∧ y' ∈ S ∧ ∃ z ∈ complexPairs(R),
+      f(z) = call2(times, call2(plus, y, f(realEmbedding(R)(c))), call2(plus, y', f(realEmbedding(R)(c))))
+proof
+  simp [laplaceRelation, fst.pair, snd.pair, product.pair_membership]
+
+private theorem nat.not_odd_zero
+  requires odd : Odd(0)
+  shows False
+proof
+  exact (Odd.not_even at 0 with odd) with Even.zero
+
+private theorem nat.odd_drop_two (n : Nat)
+  requires odd : Odd(succ(succ(n)))
+  shows Odd(n)
+proof
+  obtain ⟨k, kIn, shape⟩ := odd
+  have kNat : Nat(k) by typecheck
+  have kPositive : ∃ j, Nat(j) ∧ k = succ(j)
+    have cases := nat.zero_or_succ at k
+    cases cases with zero | succeeds
+    . exfalso
+      rw zero at shape
+      arith
+    . exact succeeds
+  obtain ⟨j, jNat, kShape⟩ := kPositive
+  have jIn : j ∈ ℕ by typecheck
+  unfold Odd
+  refine ⟨j, jIn, ?_⟩
+  rw kShape at shape
+  arith
+
+private theorem nat.le_drop_two (n M : Nat)
+  requires bound : succ(succ(n)) ≤ succ(M)
+  shows n ≤ M
+proof
+  arith
+
+section Numerals
+variable (R lt : Set)
+hypothesis ordered : OrderedField(R, lt)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+
+theorem OrderedField.numeral_less (m n : Nat)
+  requires less : m < n
+  shows relates(lt, ringNat(R.add, R.zero, R.one, m), ringNat(R.add, R.zero, R.one, n))
+proof
+  have unbundled := OrderedField.unbundled with ordered
+  have comm := IsField.comm_ring with (ordered.left.right)
+  have ordinary := IsCommRing.ring with comm
+  induction n
+  | zero =>
+    intro less
+    exfalso
+    exact nat.not_less_zero with less
+  | succ(k) using ih =>
+    intro less
+    have unbundled := OrderedField.unbundled with ordered
+    have comm := IsField.comm_ring with (ordered.left.right)
+    have ordinary := IsCommRing.ring with comm
+    have kIn := IsRing.numeral_closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, k with ordinary
+    have mIn := IsRing.numeral_closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, m with ordinary
+    have nextIn : K[ringNat(R.add, R.zero, R.one, k) + 1] ∈ K by typecheck
+    have step : relates(lt, ringNat(R.add, R.zero, R.one, k), K[ringNat(R.add, R.zero, R.one, k) + 1])
+      apply (OrderedField.less_iff with ordered, kIn, nextIn).backward
+      have same : K[(ringNat(R.add, R.zero, R.one, k) + 1) - ringNat(R.add, R.zero, R.one, k)] = K[1] by ring
+      rw same
+      exact OrderedField.one_positive with ordered
+    rw ringNat.succ
+    have cases := nat.less_succ_split at m, k with less
+    cases cases with below | same
+    . have earlier := ih with below
+      exact IsOrderedField.transitive with unbundled, mIn, kIn, nextIn, earlier, step
+    . rw same
+      exact step
+
+-- An ordered field is infinite: the numerals are distinct.
+theorem OrderedField.infinite
+  shows ¬Finite(R.carrier)
+proof
+  have comm := IsField.comm_ring with (ordered.left.right)
+  have ordinary := IsCommRing.ring with comm
+  have lambda : LambdaOn((i ∈ ℕ ↦ ringNat(R.add, R.zero, R.one, i)), ℕ)
+    typecheck
+  have values : ∀ n ∈ ℕ, (i ∈ ℕ ↦ ringNat(R.add, R.zero, R.one, i))(n) = ringNat(R.add, R.zero, R.one, n)
+    intros n hn
+    simp [hn]
+  have function : (i ∈ ℕ ↦ ringNat(R.add, R.zero, R.one, i)) : ℕ → R.carrier
+    apply LambdaOn.function_between with lambda
+    intros n hn
+    rw (values with n, hn)
+    have nNat : Nat(n) by typecheck
+    exact IsRing.numeral_closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, n with ordinary
+  have injective : InjectiveBetween((i ∈ ℕ ↦ ringNat(R.add, R.zero, R.one, i)), ℕ, R.carrier)
+    apply Injective.of_pointwise with function
+    intros m hm n hn same
+    rw (values with m, hm) at same
+    have mNat : Nat(m) by typecheck
+    have nNat : Nat(n) by typecheck
+    have mIn := IsRing.numeral_closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, m with ordinary
+    have order := Less.trichotomy at m, n
+    rcases order with less | equal | greater
+    . exfalso
+      have strict := OrderedField.numeral_less with ordered, less
+      rw same at strict
+      have nIn := IsRing.numeral_closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, n with ordinary
+      exact (OrderedField.irreflexive with ordered, nIn) with strict
+    . exact equal
+    . exfalso
+      have strict := OrderedField.numeral_less with ordered, greater
+      rw same at strict
+      have nIn := IsRing.numeral_closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, n with ordinary
+      exact (OrderedField.irreflexive with ordered, nIn) with strict
+  intro finite
+  have dominated : ℕ ≼ R.carrier
+    exact ⟨(i ∈ ℕ ↦ ringNat(R.add, R.zero, R.one, i)), injective⟩
+  have naturals := Finite.of_dominated with finite, dominated
+  exact omega.infinite with naturals
+
+end Numerals
+
+section Image
+variable (R lt B plus o minus times unit g : Set)
+hypothesis ordered : OrderedField(R, lt)
+hypothesis target : IsField(B, plus, o, minus, times, unit)
+hypothesis hom : IsRingHom(g, R.carrier, R.add, R.zero, R.neg, R.mul, R.one, B, plus, o, minus, times, unit)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+notation ring L := (B, plus, o, minus, times, unit)
+
+-- The image of an ordered field is closed under the ring operations.
+theorem image.closed_part
+  shows ClosedPart(B, plus, o, minus, times, unit, functionImage(g, R.carrier, B))
+proof
+  have function := IsRingHom.function with hom
+  have zeroIn : K[0] ∈ K by typecheck
+  have oneIn : K[1] ∈ K by typecheck
+  unfold ClosedPart
+  refine ⟨(functionImage.subset at g, R.carrier, B), ?_, ?_, ?_, ?_, ?_⟩
+  . have value := functionImage.value with function, zeroIn
+    rwa (IsRingHom.zero with hom) at value
+  . have value := functionImage.value with function, oneIn
+    rwa (IsRingHom.one with hom) at value
+  . intros x hx y hy
+    obtain ⟨xB, a, aIn, xShape⟩ := (functionImage.mem_iff at g, R.carrier, B, x).forward with hx
+    obtain ⟨yB, b, bIn, yShape⟩ := (functionImage.mem_iff at g, R.carrier, B, y).forward with hy
+    have sum : K[a + b] ∈ K by typecheck
+    have value := functionImage.value with function, sum
+    rw (IsRingHom.add with hom, aIn, bIn) at value
+    rw [xShape, yShape]
+    exact value
+  . intros x hx
+    obtain ⟨xB, a, aIn, xShape⟩ := (functionImage.mem_iff at g, R.carrier, B, x).forward with hx
+    have negative : K[-a] ∈ K by typecheck
+    have value := functionImage.value with function, negative
+    rw (IsRingHom.neg with hom, aIn) at value
+    rw xShape
+    exact value
+  . intros x hx y hy
+    obtain ⟨xB, a, aIn, xShape⟩ := (functionImage.mem_iff at g, R.carrier, B, x).forward with hx
+    obtain ⟨yB, b, bIn, yShape⟩ := (functionImage.mem_iff at g, R.carrier, B, y).forward with hy
+    have product : K[a * b] ∈ K by typecheck
+    have value := functionImage.value with function, product
+    rw (IsRingHom.mul with hom, aIn, bIn) at value
+    rw [xShape, yShape]
+    exact value
+
+-- Division by a nonzero numeral stays in the image.
+theorem image.divisible (n : Nat)
+  requires nonzero : n ≠ 0
+  shows ∀ x ∈ B, call2(times, ringNat(plus, o, unit, n), x) ∈ functionImage(g, R.carrier, B) →
+    x ∈ functionImage(g, R.carrier, B)
+proof
+  intros x xIn scaled
+  have source := IsField.comm_ring with (ordered.left.right)
+  have comm := IsField.comm_ring with target
+  have function := IsRingHom.function with hom
+  have numeral := IsRingHom.numeral_parts at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, B, plus, o,
+    minus, times, unit, g, n with source, comm, hom
+  have ordinary := IsCommRing.ring with source
+  have nIn := IsRing.numeral_closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, n with ordinary
+  have positive : relates(lt, R.zero, ringNat(R.add, R.zero, R.one, n))
+    have less : 0 < n by arith
+    have strict := OrderedField.numeral_less at R, lt, 0, n with ordered, less
+    rwa ringNat.zero at strict
+  have nNonzero := OrderedField.positive_ne with ordered, nIn, positive
+  obtain ⟨u, inverse⟩ := IsField.inverse_exists with (ordered.left.right), nIn, nNonzero
+  obtain ⟨nIn2, uIn, left, right⟩ := inverse
+  obtain ⟨scaledB, a, aIn, aShape⟩ := (functionImage.mem_iff at g, R.carrier, B,
+    call2(times, ringNat(plus, o, unit, n), x)).forward with scaled
+  have product : K[u * a] ∈ K by typecheck
+  have value := functionImage.value with function, product
+  have gu := IsRingHom.closed with hom, uIn
+  have gn := IsRingHom.closed with hom, nIn
+  have unitValue : L[g(u) * g(ringNat(R.add, R.zero, R.one, n))] = L[1]
+    rw [← (IsRingHom.mul with hom, uIn, nIn), left, (IsRingHom.one with hom)]
+  rw [(IsRingHom.mul with hom, uIn, aIn), ← aShape, ← numeral] at value
+  have same : L[g(u) * (g(ringNat(R.add, R.zero, R.one, n)) * x)] = x
+    linear_combination x * unitValue
+  rwa same at value
+
+theorem image.half
+  shows ∀ x ∈ B, L[(1 + 1) * x] ∈ functionImage(g, R.carrier, B) → x ∈ functionImage(g, R.carrier, B)
+proof
+  intros x xIn scaled
+  have comm := IsField.comm_ring with target
+  have two : ringNat(plus, o, unit, (2:N)) = L[1 + 1]
+    rw [ringNat.succ, ringNat.succ, ringNat.zero]
+    ring
+  have twoNonzero := nat.two_nonzero
+  have divide := image.divisible at R, lt, B, plus, o, minus, times, unit, g, (2:N) with ordered, target, hom,
+    twoNonzero
+  rw ← two at scaled
+  exact divide with x, xIn, scaled
+
+-- Laplace's polynomial: when the roots rs of a real polynomial split it,
+-- ∏_{i<j} (X − (rᵢ + c)(rⱼ + c)) is again the image of a real polynomial.
+theorem laplace.pair_polynomial (c : Set) (cs : List(R.carrier)) (rs : List(B))
+  requires cIn : c ∈ K
+  requires factors : monicFactorCoefficients{B}(plus, o, minus, times, rs) = listMap{R.carrier}(g, cs)
+  shows ∃ hs, List(R.carrier, hs) ∧ listMap{R.carrier}(g, hs) =
+    monicFactorCoefficients{B}(plus, o, minus, times, pairProducts{B}(times, shiftList{B}(plus, g(c), rs)))
+proof
+  have comm := IsField.comm_ring with target
+  have closedF := image.closed_part with ordered, target, hom
+  have function := IsRingHom.function with hom
+  have factorList := monicFactorCoefficients.closed at B, plus, o, minus, times, unit, rs with comm
+  have sub : listSupport{B}(monicFactorCoefficients{B}(plus, o, minus, times, rs)) ⊆
+      functionImage(g, R.carrier, B)
+    rw factors
+    intros y hy
+    have image := listMap.support_subset at R.carrier, B, g, cs with function
+    have member := image with hy
+    obtain ⟨yB, x, xIn, yShape⟩ := (functionImage.mem_iff at g, listSupport{R.carrier}(cs), B, y).forward
+      with member
+    have xK := (listSupport.subset at R.carrier, cs) with xIn
+    apply (functionImage.mem_iff at g, R.carrier, B, y).backward
+    exact ⟨yB, x, xK, yShape⟩
+  have rootEntries := tailValue.entries at B, plus, o, minus, times, unit, functionImage(g, R.carrier, B),
+    monicFactorCoefficients{B}(plus, o, minus, times, rs) with comm
+  have rootCoefficients := rootEntries.backward with sub
+  rw (monicFactorCoefficients.length at B, plus, o, minus, times, unit, rs with comm) at rootCoefficients
+  have powers := coefficients.power_sums at B, plus, o, minus, times, unit, functionImage(g, R.carrier, B),
+    rs with comm, closedF, rootCoefficients
+  have gc := functionImage.value with function, cIn
+  have gcB := IsRingHom.closed with hom, cIn
+  have shifted := shiftList.closed at B, plus, o, minus, times, unit, g(c), rs with comm, gcB
+  have shiftPowers := shiftList.power_sums at B, plus, o, minus, times, unit, functionImage(g, R.carrier, B),
+    g(c), rs with comm, closedF, gc, powers
+  have half := image.half with ordered, target, hom
+  have pairPowers := pairProducts.power_sums at B, plus, o, minus, times, unit, functionImage(g, R.carrier, B),
+    shiftList{B}(plus, g(c), rs) with comm, closedF, half, shiftPowers
+  have pairs := pairProducts.closed at B, plus, o, minus, times, unit, shiftList{B}(plus, g(c), rs) with comm
+  have divisible : ∀ n, Nat(n) → n ≠ 0 → n ≤ length{B}(pairProducts{B}(times, shiftList{B}(plus, g(c), rs))) →
+      ∀ x ∈ B, call2(times, ringNat(plus, o, unit, n), x) ∈ functionImage(g, R.carrier, B) →
+        x ∈ functionImage(g, R.carrier, B)
+    intros n nNat nonzero bound
+    exact image.divisible at R, lt, B, plus, o, minus, times, unit, g, n with ordered, target, hom, nonzero
+  have pairCoefficients := power_sums.coefficients at B, plus, o, minus, times, unit,
+    functionImage(g, R.carrier, B), pairProducts{B}(times, shiftList{B}(plus, g(c), rs))
+    with comm, closedF, divisible, pairPowers
+  have pairFactors := monicFactorCoefficients.closed at B, plus, o, minus, times, unit,
+    pairProducts{B}(times, shiftList{B}(plus, g(c), rs)) with comm
+  have pairEntries := tailValue.entries at B, plus, o, minus, times, unit, functionImage(g, R.carrier, B),
+    monicFactorCoefficients{B}(plus, o, minus, times, pairProducts{B}(times, shiftList{B}(plus, g(c), rs)))
+    with comm
+  rw ← (monicFactorCoefficients.length at B, plus, o, minus, times, unit,
+    pairProducts{B}(times, shiftList{B}(plus, g(c), rs)) with comm) at pairCoefficients
+  have pairSupport := pairEntries.forward with pairCoefficients
+  have entries : ∀ y ∈ listSupport{B}(monicFactorCoefficients{B}(plus, o, minus, times,
+      pairProducts{B}(times, shiftList{B}(plus, g(c), rs)))), ∃ x ∈ R.carrier, y = g(x)
+    intros y hy
+    have inImage := pairSupport with hy
+    obtain ⟨yB, x, xIn, yShape⟩ := (functionImage.mem_iff at g, R.carrier, B, y).forward with inImage
+    exact ⟨x, xIn, yShape⟩
+  exact listMap.preimage at R.carrier, B, g, monicFactorCoefficients{B}(plus, o, minus, times,
+    pairProducts{B}(times, shiftList{B}(plus, g(c), rs))) with function, entries
+
+end Image
+
+section Tower
+variable (R lt B plus o minus times unit f : Set)
+hypothesis ordered : OrderedField(R, lt)
+hypothesis target : IsField(B, plus, o, minus, times, unit)
+hypothesis hom : IsRingHom(f, complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+  imaginaryMul(R), (R.one, R.zero), B, plus, o, minus, times, unit)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+notation ring C := (complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+  imaginaryMul(R), (R.one, R.zero))
+notation ring L := (B, plus, o, minus, times, unit)
+
+-- Evaluating a real polynomial in R(√−1) and then mapping to B is
+-- evaluating its image in B.
+theorem tower.transport (z : Set) (hs : List(R.carrier))
+  requires zIn : z ∈ C
+  shows f(monicValue{R.carrier}(realEmbedding(R), imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, hs)) =
+    hornerAt{B}(plus, times, unit, f(z),
+      listMap{R.carrier}(compose(f, realEmbedding(R), R.carrier, complexPairs(R), B), hs))
+proof
+  have embedding := realEmbedding.function with ordered
+  have comm := imaginary.comm_ring with ordered
+  have fFunction := IsRingHom.function with hom
+  have oneIn := imaginaryOne.member with ordered
+  have mapped := monicValue.mapped_coefficients at R.carrier, complexPairs(R), imaginaryAdd(R),
+    imaginaryMul(R), realEmbedding(R), (R.one, R.zero), z, hs with embedding
+  have list := listMap.closed at R.carrier, complexPairs(R), realEmbedding(R), hs with embedding
+  have image := hornerAt.map at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+    imaginaryMul(R), (R.one, R.zero), B, plus, o, minus, times, unit, f, (R.one, R.zero), z,
+    listMap{R.carrier}(realEmbedding(R), hs) with comm, hom, oneIn, zIn
+  rw [mapped, image, (IsRingHom.one with hom),
+    (listMap.compose at R.carrier, complexPairs(R), B, realEmbedding(R), f, hs with embedding, fFunction)]
+
+-- A root in R(√−1) of a real polynomial whose image is ∏ (X − s) maps to
+-- one of the s.
+theorem tower.root_factor (z : Set) (hs : List(R.carrier)) (ps : List(B))
+  requires zIn : z ∈ C
+  requires root : monicValue{R.carrier}(realEmbedding(R), imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero),
+    z, hs) = (R.zero, R.zero)
+  requires image : listMap{R.carrier}(compose(f, realEmbedding(R), R.carrier, complexPairs(R), B), hs) =
+    monicFactorCoefficients{B}(plus, o, minus, times, ps)
+  shows ∃ s ∈ listSupport{B}(ps), f(z) = s
+proof
+  have comm := IsField.comm_ring with target
+  have transport := tower.transport with ordered, target, hom, zIn
+  rw [root, (IsRingHom.zero with hom), image] at transport
+  have fz := IsRingHom.closed with hom, zIn
+  rw (monicFactorCoefficients.value at B, plus, o, minus, times, unit, f(z), ps with comm, fz) at transport
+  have identityFunction := identity.function at B
+  have vanish := linearProduct.zero_iff at B, B, plus, o, minus, times, unit, identity(B), f(z), ps
+    with target, identityFunction, fz
+  symm at transport
+  obtain ⟨s, sIn, value⟩ := vanish.forward with transport
+  have sB := (listSupport.subset at B, ps) with sIn
+  rw (identity.apply with sB) at value
+  exact ⟨s, sIn, value⟩
+
+-- Conversely, a point of R(√−1) mapping to a root of the image is a root.
+theorem tower.factor_root (z y : Set) (cs : List(R.carrier)) (rs : List(B))
+  requires zIn : z ∈ C
+  requires factors : monicFactorCoefficients{B}(plus, o, minus, times, rs) =
+    listMap{R.carrier}(compose(f, realEmbedding(R), R.carrier, complexPairs(R), B), cs)
+  requires member : y ∈ listSupport{B}(rs)
+  requires maps : f(z) = y
+  shows monicValue{R.carrier}(realEmbedding(R), imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, cs) =
+    (R.zero, R.zero)
+proof
+  have comm := IsField.comm_ring with target
+  have transport := tower.transport with ordered, target, hom, zIn
+  rw ← factors at transport
+  have fz := IsRingHom.closed with hom, zIn
+  rw (monicFactorCoefficients.value at B, plus, o, minus, times, unit, f(z), rs with comm, fz) at transport
+  have identityFunction := identity.function at B
+  have vanish := linearProduct.zero_iff at B, B, plus, o, minus, times, unit, identity(B), f(z), rs
+    with target, identityFunction, fz
+  have yB := (listSupport.subset at B, rs) with member
+  have atY : f(z) = identity(B)(y)
+    rw [(identity.apply with yB), maps]
+  have zero := vanish.backward with ⟨y, member, atY⟩
+  rw zero at transport
+  have cField := imaginary.field with ordered
+  have nontrivial := IsField.nontrivial with target
+  have embedding := realEmbedding.function with ordered
+  have source := IsField.comm_ring with (ordered.left.right)
+  have cComm := imaginary.comm_ring with ordered
+  have embeddingHom := realEmbedding.hom with ordered
+  have valueIn := monicValue.closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, complexPairs(R),
+    imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), realEmbedding(R), z, cs
+    with source, cComm, embeddingHom, zIn
+  exact IsRingHom.field_reflects_zero at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+    imaginaryMul(R), (R.one, R.zero), B, plus, o, minus, times, unit, f,
+    monicValue{R.carrier}(realEmbedding(R), imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, cs)
+    with cField, comm, nontrivial, hom, valueIn, transport
+
+end Tower
+
+section TowerSquares
+variable (R lt B plus o minus times unit f : Set)
+hypothesis ordered : OrderedField(R, lt)
+hypothesis squares : ∀ x ∈ R.carrier, (x = R.zero ∨ relates(lt, R.zero, x)) →
+  ∃ y ∈ R.carrier, call2(R.mul, y, y) = x
+hypothesis target : IsField(B, plus, o, minus, times, unit)
+hypothesis hom : IsRingHom(f, complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+  imaginaryMul(R), (R.one, R.zero), B, plus, o, minus, times, unit)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+notation ring C := (complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+  imaginaryMul(R), (R.one, R.zero))
+notation ring L := (B, plus, o, minus, times, unit)
+
+-- Two values c ≠ d with (y + c)(y′ + c) and (y + d)(y′ + d) in the image of
+-- R(√−1) put y + y′ and y·y′ there, and then y or y′ is the image of a root
+-- of the quadratic X² − (y + y′)X + y·y′.
+theorem tower.quadratic (c d y y' z₁ z₂ : Set)
+  requires cIn : c ∈ K
+  requires dIn : d ∈ K
+  requires distinct : c ≠ d
+  requires yIn : y ∈ L
+  requires y'In : y' ∈ L
+  requires z₁In : z₁ ∈ C
+  requires z₂In : z₂ ∈ C
+  requires first : f(z₁) = L[(y + f(realEmbedding(R)(c))) * (y' + f(realEmbedding(R)(c)))]
+  requires second : f(z₂) = L[(y + f(realEmbedding(R)(d))) * (y' + f(realEmbedding(R)(d)))]
+  shows ∃ z ∈ C, f(z) = y ∨ f(z) = y'
+proof
+  have comm := IsField.comm_ring with target
+  have embeddingHom := realEmbedding.hom with ordered
+  have difference : K[c - d] ∈ K by typecheck
+  have nonzero : K[c - d] ≠ K[0]
+    intro zero
+    apply distinct
+    linear_combination zero
+  obtain ⟨e, inverse⟩ := IsField.inverse_exists with (ordered.left.right), difference, nonzero
+  obtain ⟨difference2, eIn, left, right⟩ := inverse
+  have ιc := IsRingHom.closed with embeddingHom, cIn
+  have ιd := IsRingHom.closed with embeddingHom, dIn
+  have ιe := IsRingHom.closed with embeddingHom, eIn
+  have gc := IsRingHom.closed with hom, ιc
+  have gd := IsRingHom.closed with hom, ιd
+  have ge := IsRingHom.closed with hom, ιe
+  -- f∘ι(c − d)·f∘ι(e) = 1
+  have inverseLaw : L[(f(realEmbedding(R)(c)) - f(realEmbedding(R)(d))) * f(realEmbedding(R)(e))] = L[1]
+    have mapped : f(realEmbedding(R)(K[(c - d) * e])) = f(realEmbedding(R)(K[1]))
+      rw right
+    have oneIn : K[1] ∈ K by typecheck
+    rw [(IsRingHom.mul with embeddingHom, difference, eIn), (IsRingHom.sub with embeddingHom, cIn, dIn),
+      (IsRingHom.one with embeddingHom)] at mapped
+    have ιdiff : C[realEmbedding(R)(c) - realEmbedding(R)(d)] ∈ C by typecheck
+    rw [(IsRingHom.mul with hom, ιdiff, ιe), (IsRingHom.sub with hom, ιc, ιd), (IsRingHom.one with hom)] at mapped
+    exact mapped
+  -- σ ↦ y + y′ and π ↦ y·y′
+  have σIn : C[(z₁ - z₂ - (realEmbedding(R)(c) * realEmbedding(R)(c) - realEmbedding(R)(d) * realEmbedding(R)(d))) *
+      realEmbedding(R)(e)] ∈ C by typecheck
+  have σValue : f(C[(z₁ - z₂ - (realEmbedding(R)(c) * realEmbedding(R)(c) -
+      realEmbedding(R)(d) * realEmbedding(R)(d))) * realEmbedding(R)(e)]) = L[y + y']
+    have inner1 : C[z₁ - z₂] ∈ C by typecheck
+    have inner2 : C[realEmbedding(R)(c) * realEmbedding(R)(c)] ∈ C by typecheck
+    have inner3 : C[realEmbedding(R)(d) * realEmbedding(R)(d)] ∈ C by typecheck
+    have inner4 : C[realEmbedding(R)(c) * realEmbedding(R)(c) - realEmbedding(R)(d) * realEmbedding(R)(d)] ∈ C
+      by typecheck
+    have inner5 : C[z₁ - z₂ - (realEmbedding(R)(c) * realEmbedding(R)(c) -
+        realEmbedding(R)(d) * realEmbedding(R)(d))] ∈ C by typecheck
+    rw [(IsRingHom.mul with hom, inner5, ιe), (IsRingHom.sub with hom, inner1, inner4),
+      (IsRingHom.sub with hom, z₁In, z₂In), (IsRingHom.sub with hom, inner2, inner3),
+      (IsRingHom.mul with hom, ιc, ιc), (IsRingHom.mul with hom, ιd, ιd), first, second]
+    linear_combination (y + y') * inverseLaw
+  have σExists : ∃ σ ∈ C, f(σ) = L[y + y']
+    exact ⟨C[(z₁ - z₂ - (realEmbedding(R)(c) * realEmbedding(R)(c) - realEmbedding(R)(d) * realEmbedding(R)(d))) *
+      realEmbedding(R)(e)], σIn, σValue⟩
+  obtain ⟨σ, σC, σImage⟩ := σExists
+  have πIn : C[z₁ - realEmbedding(R)(c) * σ - realEmbedding(R)(c) * realEmbedding(R)(c)] ∈ C by typecheck
+  have πValue : f(C[z₁ - realEmbedding(R)(c) * σ - realEmbedding(R)(c) * realEmbedding(R)(c)]) = L[y * y']
+    have inner1 : C[realEmbedding(R)(c) * σ] ∈ C by typecheck
+    have inner2 : C[z₁ - realEmbedding(R)(c) * σ] ∈ C by typecheck
+    have inner3 : C[realEmbedding(R)(c) * realEmbedding(R)(c)] ∈ C by typecheck
+    rw [(IsRingHom.sub with hom, inner2, inner3), (IsRingHom.sub with hom, z₁In, inner1),
+      (IsRingHom.mul with hom, ιc, σC), (IsRingHom.mul with hom, ιc, ιc), first, σImage]
+    ring
+  have πExists : ∃ π ∈ C, f(π) = L[y * y']
+    exact ⟨C[z₁ - realEmbedding(R)(c) * σ - realEmbedding(R)(c) * realEmbedding(R)(c)], πIn, πValue⟩
+  obtain ⟨π, πC, πImage⟩ := πExists
+  have negσ : C[-σ] ∈ C by typecheck
+  obtain ⟨x, xC, root⟩ := imaginary.quadratic_root with ordered, squares, negσ, πC
+  have fx := IsRingHom.closed with hom, xC
+  have square : C[x * x] ∈ C by typecheck
+  have linear : C[-σ * x] ∈ C by typecheck
+  have partial : C[x * x + -σ * x] ∈ C by typecheck
+  have mapped : f(C[x * x + -σ * x + π]) = f(C[0])
+    rw root
+  rw [(IsRingHom.add with hom, partial, πC), (IsRingHom.add with hom, square, linear),
+    (IsRingHom.mul with hom, xC, xC), (IsRingHom.mul with hom, negσ, xC), (IsRingHom.neg with hom, σC),
+    σImage, πImage, (IsRingHom.zero with hom)] at mapped
+  have factored : L[(f(x) - y) * (f(x) - y')] = L[0]
+    linear_combination mapped
+  have leftIn : L[f(x) - y] ∈ L by typecheck
+  have rightIn : L[f(x) - y'] ∈ L by typecheck
+  have noZero := IsField.no_zero_divisors with target
+  have cases := noZero with L[f(x) - y], leftIn, L[f(x) - y'], rightIn, factored
+  refine ⟨x, xC, ?_⟩
+  cases cases with atY | atY'
+  . left
+    linear_combination atY
+  . right
+    linear_combination atY'
+
+-- Laplace's step: roots for degrees 2ᵏ·(odd) give roots for 2ᵏ⁺¹·(odd),
+-- once the polynomial splits over B ⊇ R(√−1).
+theorem tower.laplace_step (k m : Nat) (cs : List(R.carrier)) (rs : List(B))
+  requires below : TwoAdicRoots(R, k)
+  requires odd : Odd(m)
+  requires size : length{R.carrier}(cs) = pow(2, succ(k)) * m
+  requires rootsSize : length{B}(rs) = length{R.carrier}(cs)
+  requires infinite : ¬Finite(R.carrier)
+  requires factors : monicFactorCoefficients{B}(plus, o, minus, times, rs) =
+    listMap{R.carrier}(compose(f, realEmbedding(R), R.carrier, complexPairs(R), B), cs)
+  shows ∃ z ∈ C, monicValue{R.carrier}(realEmbedding(R), imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero),
+    z, cs) = (R.zero, R.zero)
+proof
+  have comm := IsField.comm_ring with target
+  have source := IsField.comm_ring with (ordered.left.right)
+  have embeddingHom := realEmbedding.hom with ordered
+  have embedding := realEmbedding.function with ordered
+  have fFunction := IsRingHom.function with hom
+  have gHom := IsRingHom.compose at realEmbedding(R), f, R.carrier, R.add, R.zero, R.neg, R.mul, R.one,
+    complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero),
+    B, plus, o, minus, times, unit with source, embeddingHom, hom
+  have covers : ∀ c ∈ R.carrier, ∃ p ∈ listSupport{B}(rs) × listSupport{B}(rs),
+      (c, p) ∈ laplaceRelation(R, B, plus, times, f, listSupport{B}(rs))
+    intros c cIn
+    have gc := compose.apply at f, realEmbedding(R), R.carrier, complexPairs(R), B, c with embedding, fFunction, cIn
+    have gcB := IsRingHom.closed with gHom, cIn
+    obtain ⟨hs, hsList, hsImage⟩ := laplace.pair_polynomial at R, lt, B, plus, o, minus, times, unit,
+      compose(f, realEmbedding(R), R.carrier, complexPairs(R), B), c, cs, rs with ordered, target, gHom, cIn, factors
+    have shifted := shiftList.closed at B, plus, o, minus, times, unit,
+      compose(f, realEmbedding(R), R.carrier, complexPairs(R), B)(c), rs with comm, gcB
+    have shiftSize := shiftList.length at B, plus, o, minus, times, unit,
+      compose(f, realEmbedding(R), R.carrier, complexPairs(R), B)(c), rs with comm, gcB
+    have pairs := pairProducts.closed at B, plus, o, minus, times, unit,
+      shiftList{B}(plus, compose(f, realEmbedding(R), R.carrier, complexPairs(R), B)(c), rs) with comm
+    have count := pairProducts.length at B, plus, o, minus, times, unit,
+      shiftList{B}(plus, compose(f, realEmbedding(R), R.carrier, complexPairs(R), B)(c), rs) with comm
+    rw [shiftSize, rootsSize] at count
+    have hsSize : length{R.carrier}(hs) = length{B}(pairProducts{B}(times,
+        shiftList{B}(plus, compose(f, realEmbedding(R), R.carrier, complexPairs(R), B)(c), rs)))
+      have gFunction := IsRingHom.function with gHom
+      rw [← (listMap.length at R.carrier, B, compose(f, realEmbedding(R), R.carrier, complexPairs(R), B), hs
+        with gFunction), hsImage,
+        (monicFactorCoefficients.length at B, plus, o, minus, times, unit, pairProducts{B}(times,
+        shiftList{B}(plus, compose(f, realEmbedding(R), R.carrier, complexPairs(R), B)(c), rs)) with comm)]
+    rw ← hsSize at count
+    obtain ⟨m', m'Nat, m'Odd, pairSize⟩ := nat.pair_count at k, m, length{R.carrier}(hs),
+      length{R.carrier}(cs) with odd, size, count
+    have m'In : m' ∈ ℕ by typecheck
+    obtain ⟨z, zIn, root⟩ := below with hs, hsList, m', m'In, m'Odd, pairSize
+    obtain ⟨s, sIn, sValue⟩ := tower.root_factor at R, lt, B, plus, o, minus, times, unit, f, z, hs,
+      pairProducts{B}(times, shiftList{B}(plus, compose(f, realEmbedding(R), R.carrier, complexPairs(R), B)(c), rs))
+      with ordered, target, hom, zIn, root, hsImage
+    obtain ⟨u, uIn, v, vIn, sShape⟩ := pairProducts.member at B, plus, o, minus, times, unit, s,
+      shiftList{B}(plus, compose(f, realEmbedding(R), R.carrier, complexPairs(R), B)(c), rs) with comm, sIn
+    obtain ⟨y, yIn, uShape⟩ := shiftList.member at B, plus, o, minus, times, unit, u,
+      compose(f, realEmbedding(R), R.carrier, complexPairs(R), B)(c), rs with comm, gcB, uIn
+    obtain ⟨y', y'In, vShape⟩ := shiftList.member at B, plus, o, minus, times, unit, v,
+      compose(f, realEmbedding(R), R.carrier, complexPairs(R), B)(c), rs with comm, gcB, vIn
+    have pairIn := product.pair with yIn, y'In
+    refine ⟨(y, y'), pairIn, ?_⟩
+    apply (laplaceRelation.mem_iff at R, B, plus, times, f, listSupport{B}(rs), c, y, y').backward
+    refine ⟨cIn, yIn, y'In, z, zIn, ?_⟩
+    rw [sValue, sShape, uShape, vShape, gc]
+  have finiteS := listSupport.finite at B, rs with *
+  have finitePairs := Finite.product with finiteS, finiteS
+  obtain ⟨c, cIn, d, dIn, distinct, p, pIn, cRelated, dRelated⟩ := pigeonhole.infinite_fiber at R.carrier,
+    listSupport{B}(rs) × listSupport{B}(rs), laplaceRelation(R, B, plus, times, f, listSupport{B}(rs))
+    with infinite, finitePairs, covers
+  obtain ⟨bound, y, yS, y', y'S, pShape⟩ := product.membership.forward with pIn
+  rw pShape at cRelated, dRelated
+  obtain ⟨cIn2, yS2, y'S2, z₁, z₁In, first⟩ := (laplaceRelation.mem_iff at R, B, plus, times, f,
+    listSupport{B}(rs), c, y, y').forward with cRelated
+  obtain ⟨dIn2, yS3, y'S3, z₂, z₂In, second⟩ := (laplaceRelation.mem_iff at R, B, plus, times, f,
+    listSupport{B}(rs), d, y, y').forward with dRelated
+  have yB := (listSupport.subset at B, rs) with yS
+  have y'B := (listSupport.subset at B, rs) with y'S
+  obtain ⟨z, zIn, which⟩ := tower.quadratic at R, lt, B, plus, o, minus, times, unit, f, c, d, y, y', z₁, z₂
+    with ordered, squares, target, hom, cIn, dIn, distinct, yB, y'B, z₁In, z₂In, first, second
+  refine ⟨z, zIn, ?_⟩
+  cases which with atY | atY'
+  . exact tower.factor_root at R, lt, B, plus, o, minus, times, unit, f, z, y, cs, rs
+      with ordered, target, hom, zIn, factors, yS, atY
+  . exact tower.factor_root at R, lt, B, plus, o, minus, times, unit, f, z, y', cs, rs
+      with ordered, target, hom, zIn, factors, y'S, atY'
+
+end TowerSquares
+
+private theorem nat.pow_zero_mul (m : Nat)
+  shows pow(2, 0) * m = m
+proof
+  rw pow.zero
+  arith
+
+private theorem nat.positive_of_ne (n : Nat)
+  requires nonzero : n ≠ 0
+  shows 0 < n
+proof
+  arith
+
+section Conjugate
+variable (R lt : Set)
+hypothesis ordered : OrderedField(R, lt)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+notation ring C := (complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+  imaginaryMul(R), (R.one, R.zero))
+
+theorem imaginary.infinite
+  shows ¬Finite(complexPairs(R))
+proof
+  have infinite := OrderedField.infinite with ordered
+  have cField := imaginary.field with ordered
+  have comm := imaginary.comm_ring with ordered
+  have nontrivial := IsField.nontrivial with cField
+  have embeddingHom := realEmbedding.hom with ordered
+  have injective := IsRingHom.field_injective at R.carrier, R.add, R.zero, R.neg, R.mul, R.one,
+    complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero),
+    realEmbedding(R) with (ordered.left.right), comm, nontrivial, embeddingHom
+  intro finite
+  have dominated : R.carrier ≼ complexPairs(R)
+    exact ⟨realEmbedding(R), injective⟩
+  exact infinite with (Finite.of_dominated with finite, dominated)
+
+theorem conjugation.twice (ps : List(complexPairs(R)))
+  shows listMap{complexPairs(R)}(conjugation(R), listMap{complexPairs(R)}(conjugation(R), ps)) = ps
+proof
+  have function := conjugation.function with ordered
+  induction ps
+  | List.nil =>
+    rw [listMap.nil, listMap.nil]
+  | List.cons(c, t) using ih =>
+    have function := conjugation.function with ordered
+    have cIn : c ∈ C by assumption
+    have image := FunctionBetween.apply_closed with function, cIn
+    have tailList := listMap.closed at complexPairs(R), complexPairs(R), conjugation(R), t with function
+    rw [(listMap.cons at complexPairs(R), conjugation(R), c, t with cIn),
+      (listMap.cons at complexPairs(R), conjugation(R), conjugation(R)(c),
+        listMap{complexPairs(R)}(conjugation(R), t) with image), ih,
+      (conjugation.involution with ordered, cIn)]
+
+-- The conjugate list evaluates to the conjugate of the value at the conjugate.
+theorem conjugation.value (x : Set) (ps : List(complexPairs(R)))
+  requires xIn : x ∈ C
+  shows hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x,
+      listMap{complexPairs(R)}(conjugation(R), ps)) =
+    conjugation(R)(hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero),
+      conjugation(R)(x), ps))
+proof
+  have comm := imaginary.comm_ring with ordered
+  have conjHom := conjugation.hom with ordered
+  have function := conjugation.function with ordered
+  have oneIn := imaginaryOne.member with ordered
+  have conjX := FunctionBetween.apply_closed with function, xIn
+  have image := hornerAt.map at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+    imaginaryMul(R), (R.one, R.zero), complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+    imaginaryMul(R), (R.one, R.zero), conjugation(R), (R.one, R.zero), conjugation(R)(x), ps
+    with comm, conjHom, oneIn, conjX
+  rw [(IsRingHom.one with conjHom), (conjugation.involution with ordered, xIn)] at image
+  symm at image
+  exact image
+
+-- A list fixed by conjugation is the image of a real list.
+theorem conjugation.fixed_list (ps : List(complexPairs(R)))
+  requires fixed : listMap{complexPairs(R)}(conjugation(R), ps) = ps
+  shows ∃ hs, List(R.carrier, hs) ∧ listMap{R.carrier}(realEmbedding(R), hs) = ps
+proof
+  have entries := listMap.fixed_entries at complexPairs(R), conjugation(R), ps with fixed
+  have embedding := realEmbedding.function with ordered
+  apply listMap.preimage at R.carrier, complexPairs(R), realEmbedding(R), ps with embedding
+  intros e eIn
+  have eC := (listSupport.subset at complexPairs(R), ps) with eIn
+  have same := entries with e, eIn
+  obtain ⟨a, aIn, shape⟩ := conjugation.fixed with ordered, eC, same
+  exact ⟨a, aIn, shape⟩
+
+-- The image of a real list is fixed by conjugation.
+theorem conjugation.real_list (cs : List(R.carrier))
+  shows listMap{complexPairs(R)}(conjugation(R), listMap{R.carrier}(realEmbedding(R), cs)) =
+    listMap{R.carrier}(realEmbedding(R), cs)
+proof
+  have embedding := realEmbedding.function with ordered
+  have conjFunction := conjugation.function with ordered
+  induction cs
+  | List.nil =>
+    rw [listMap.nil, listMap.nil]
+  | List.cons(c, t) using ih =>
+    have embedding := realEmbedding.function with ordered
+    have cIn : c ∈ K by assumption
+    have image := FunctionBetween.apply_closed with embedding, cIn
+    have tailList := listMap.closed at R.carrier, complexPairs(R), realEmbedding(R), t with embedding
+    rw [(listMap.cons at R.carrier, realEmbedding(R), c, t with cIn),
+      (listMap.cons at complexPairs(R), conjugation(R), realEmbedding(R)(c),
+        listMap{R.carrier}(realEmbedding(R), t) with image), ih, (conjugation.embedding with ordered, cIn)]
+
+-- A real point whose image is a root of the image is a root.
+theorem realEmbedding.root (a : Set) (cs : List(R.carrier))
+  requires aIn : a ∈ K
+  requires root : hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero),
+    realEmbedding(R)(a), listMap{R.carrier}(realEmbedding(R), cs)) = (R.zero, R.zero)
+  shows monicValue{R.carrier}(identity(R.carrier), R.add, R.mul, R.one, a, cs) = R.zero
+proof
+  have source := IsField.comm_ring with (ordered.left.right)
+  have embeddingHom := realEmbedding.hom with ordered
+  have oneIn : K[1] ∈ K by typecheck
+  have zeroIn : K[0] ∈ K by typecheck
+  have image := hornerAt.map at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, complexPairs(R),
+    imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), realEmbedding(R),
+    R.one, a, cs with source, embeddingHom, oneIn, aIn
+  rw [(IsRingHom.one with embeddingHom), root, ← (IsRingHom.zero with embeddingHom)] at image
+  have valueIn := hornerAt.closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, R.one, a, cs with *
+  have equal := realEmbedding.injective with ordered, valueIn, zeroIn, image
+  unfold hornerAt at equal
+  exact equal
+
+end Conjugate
+
+section Factor
+variable (R lt : Set)
+hypothesis ordered : OrderedField(R, lt)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+notation ring C := (complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+  imaginaryMul(R), (R.one, R.zero))
+
+-- A nonreal root z of a real polynomial splits off the real quadratic
+-- (X − z)(X − z̄), with a real cofactor.
+theorem conjugation.quadratic_factor (z : Set) (cs : List(R.carrier))
+  requires zIn : z ∈ C
+  requires different : conjugation(R)(z) ≠ z
+  requires root : hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, listMap{R.carrier}(realEmbedding(R), cs)) = (R.zero, R.zero)
+  shows ∃ h, List(R.carrier, h) ∧ length{R.carrier}(cs) = succ(succ(length{R.carrier}(h))) ∧
+    ∀ x ∈ complexPairs(R), hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, listMap{R.carrier}(realEmbedding(R), cs)) = C[(x - z) * ((x - conjugation(R)(z)) * hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, listMap{R.carrier}(realEmbedding(R), h)))]
+proof
+  have comm := imaginary.comm_ring with ordered
+  have cField := imaginary.field with ordered
+  have conjHom := conjugation.hom with ordered
+  have conjFunction := conjugation.function with ordered
+  have embedding := realEmbedding.function with ordered
+  have embeddingHom := realEmbedding.hom with ordered
+  have oneC := imaginaryOne.member with ordered
+  have csList : List(R.carrier, cs) by typecheck
+  have shape := List.cases at R.carrier, cs with csList
+  cases shape with empty | nonempty
+  . exfalso
+    rw [empty, listMap.nil, hornerAt.nil] at root
+    have nontrivial := imaginary.nontrivial with ordered
+    have distinct := Nontrivial.distinct with nontrivial
+    apply distinct
+    rw root
+  . obtain ⟨c, cIn, t, tList, csShape⟩ := nonempty
+    have c0 := FunctionBetween.apply_closed with embedding, cIn
+    have tMapped := listMap.closed at R.carrier, complexPairs(R), realEmbedding(R), t with embedding
+    have pShape : listMap{R.carrier}(realEmbedding(R), cs) = realEmbedding(R)(c) :: listMap{R.carrier}(realEmbedding(R), t)
+      rw [csShape, (listMap.cons at R.carrier, realEmbedding(R), c, t with cIn)]
+    have zBarIn := FunctionBetween.apply_closed with conjFunction, zIn
+    have rootBar : hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), listMap{R.carrier}(realEmbedding(R), cs)) = (R.zero, R.zero)
+      have value := conjugation.value at R, lt, conjugation(R)(z), listMap{R.carrier}(realEmbedding(R), cs) with ordered, zBarIn
+      rw [(conjugation.real_list at R, lt, cs with ordered), (conjugation.involution with ordered, zIn), root,
+        (IsRingHom.zero with conjHom)] at value
+      exact value
+    have quotient1 := hornerQuotient.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), z, listMap{R.carrier}(realEmbedding(R), t) with comm, oneC, zIn
+    have division1 : ∀ x ∈ complexPairs(R), hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, listMap{R.carrier}(realEmbedding(R), cs)) = C[(x - z) * hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, listMap{R.carrier}(realEmbedding(R), t)))]
+      intros x xIn
+      have synthetic := hornerAt.synthetic_division at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), z, x, realEmbedding(R)(c),
+        listMap{R.carrier}(realEmbedding(R), t) with comm, oneC, zIn, xIn, c0
+      rw ← pShape at synthetic
+      rw [synthetic, root]
+      have q1Value := hornerAt.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, listMap{R.carrier}(realEmbedding(R), t)) with comm, oneC, xIn
+      ring
+    have atBar := division1 with conjugation(R)(z), zBarIn
+    rw rootBar at atBar
+    have gap : C[conjugation(R)(z) - z] ∈ C by typecheck
+    have gapNonzero : C[conjugation(R)(z) - z] ≠ C[0]
+      intro zero
+      apply different
+      linear_combination zero
+    have q1Bar := hornerAt.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), conjugation(R)(z), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, listMap{R.carrier}(realEmbedding(R), t)) with comm, oneC, zBarIn
+    have noZero := IsField.no_zero_divisors with cField
+    symm at atBar
+    have factors := noZero with C[conjugation(R)(z) - z], gap, hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, listMap{R.carrier}(realEmbedding(R), t))), q1Bar, atBar
+    have q1Root : hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, listMap{R.carrier}(realEmbedding(R), t))) = (R.zero, R.zero)
+      cases factors with gapZero | valueZero
+      . exfalso
+        exact gapNonzero with gapZero
+      . exact valueZero
+    have q1Shape := List.cases at complexPairs(R), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, listMap{R.carrier}(realEmbedding(R), t)) with quotient1
+    cases q1Shape with q1Empty | q1Nonempty
+    . exfalso
+      rw [q1Empty, hornerAt.nil] at q1Root
+      have nontrivial := imaginary.nontrivial with ordered
+      have distinct := Nontrivial.distinct with nontrivial
+      apply distinct
+      rw q1Root
+    . obtain ⟨d, dIn, rest, restList, q1Cons⟩ := q1Nonempty
+      have quotient2 := hornerQuotient.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), conjugation(R)(z), rest with comm, oneC, zBarIn
+      have division2 : ∀ x ∈ complexPairs(R), hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, listMap{R.carrier}(realEmbedding(R), t))) = C[(x - conjugation(R)(z)) * hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest))]
+        intros x xIn
+        have synthetic := hornerAt.synthetic_division at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), conjugation(R)(z), x, d, rest
+          with comm, oneC, zBarIn, xIn, dIn
+        rw ← q1Cons at synthetic
+        rw [synthetic, q1Root]
+        have q2Value := hornerAt.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest) with comm, oneC, xIn
+        ring
+      have full : ∀ x ∈ complexPairs(R), hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, listMap{R.carrier}(realEmbedding(R), cs)) = C[(x - z) * ((x - conjugation(R)(z)) * hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest)))]
+        intros x xIn
+        rw [(division1 with x, xIn), (division2 with x, xIn)]
+      have finite : Finite(insert(z, {conjugation(R)(z)}))
+        exact Finite.insert with (Finite.singleton at conjugation(R)(z))
+      have infinite := imaginary.infinite with ordered
+      have conjList := listMap.closed at complexPairs(R), complexPairs(R), conjugation(R), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest) with conjFunction
+      have sameLength := listMap.length at complexPairs(R), complexPairs(R), conjugation(R), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest) with conjFunction
+      have values : ∀ x ∈ complexPairs(R), ¬(x ∈ insert(z, {conjugation(R)(z)})) → hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, listMap{complexPairs(R)}(conjugation(R), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest))) = hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest))
+        intros x xIn outside
+        have xz : x ≠ z
+          intro same
+          apply outside
+          rw same
+          exact insert.self at z, {conjugation(R)(z)}
+        have xzb : x ≠ conjugation(R)(z)
+          intro same
+          apply outside
+          rw same
+          apply insert.contains
+          simp
+        have conjX := FunctionBetween.apply_closed with conjFunction, xIn
+        have atConj := full with conjugation(R)(x), conjX
+        have lhs := conjugation.value at R, lt, x, listMap{R.carrier}(realEmbedding(R), cs) with ordered, xIn
+        rw (conjugation.real_list at R, lt, cs with ordered) at lhs
+        have q2Conj := hornerAt.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), conjugation(R)(x), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest) with comm, oneC, conjX
+        have first : C[conjugation(R)(x) - z] ∈ C by typecheck
+        have second : C[conjugation(R)(x) - conjugation(R)(z)] ∈ C by typecheck
+        have inner : C[(conjugation(R)(x) - conjugation(R)(z)) * hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(x), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest))] ∈ C by typecheck
+        have rhs : conjugation(R)(hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(x), listMap{R.carrier}(realEmbedding(R), cs))) =
+            conjugation(R)(C[(conjugation(R)(x) - z) * ((conjugation(R)(x) - conjugation(R)(z)) *
+              hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(x), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest)))])
+          rw atConj
+        rw [(IsRingHom.mul with conjHom, first, inner), (IsRingHom.mul with conjHom, second, q2Conj),
+          (IsRingHom.sub with conjHom, conjX, zIn), (IsRingHom.sub with conjHom, conjX, zBarIn),
+          (conjugation.involution with ordered, xIn), (conjugation.involution with ordered, zIn),
+          ← (conjugation.value at R, lt, x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest) with ordered, xIn), ← lhs, (full with x, xIn)] at rhs
+        have xMinusZ : C[x - z] ∈ C by typecheck
+        have xMinusZb : C[x - conjugation(R)(z)] ∈ C by typecheck
+        have q2x := hornerAt.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest) with comm, oneC, xIn
+        have sx := hornerAt.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), x, listMap{complexPairs(R)}(conjugation(R), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest)) with comm, oneC, xIn
+        have difference : C[hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest)) - hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, listMap{complexPairs(R)}(conjugation(R), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest)))] ∈ C by typecheck
+        have productIn : C[(x - conjugation(R)(z)) * (hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest)) - hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, listMap{complexPairs(R)}(conjugation(R), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest))))] ∈ C by typecheck
+        have combined : C[(x - z) * ((x - conjugation(R)(z)) * (hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest)) - hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, listMap{complexPairs(R)}(conjugation(R), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest)))))] = C[0]
+          linear_combination rhs
+        have zNonzero : C[x - z] ≠ C[0]
+          intro zero
+          apply xz
+          linear_combination zero
+        have zbNonzero : C[x - conjugation(R)(z)] ≠ C[0]
+          intro zero
+          apply xzb
+          linear_combination zero
+        have outer := noZero with C[x - z], xMinusZ, C[(x - conjugation(R)(z)) * (hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest)) - hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, listMap{complexPairs(R)}(conjugation(R), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest))))],
+          productIn, combined
+        cases outer with bad | good
+        . exfalso
+          exact zNonzero with bad
+        . have innerCases := noZero with C[x - conjugation(R)(z)], xMinusZb, C[hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest)) - hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, listMap{complexPairs(R)}(conjugation(R), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest)))], difference, good
+          cases innerCases with bad2 | good2
+          . exfalso
+            exact zbNonzero with bad2
+          . linear_combination -good2
+      have fixedQ2 := hornerAt.coefficients_unique_off at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), listMap{complexPairs(R)}(conjugation(R), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest)), hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest), insert(z, {conjugation(R)(z)})
+        with cField, infinite, finite, conjList, quotient2, sameLength, values
+      obtain ⟨h, hList, hImage⟩ := conjugation.fixed_list at R, lt, hornerQuotient{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), rest) with ordered, fixedQ2
+      have hLength := listMap.length at R.carrier, complexPairs(R), realEmbedding(R), h with embedding
+      rw hImage at hLength
+      have q2Length := hornerQuotient.length at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), conjugation(R)(z), rest with comm, oneC, zBarIn
+      have q1Length := hornerQuotient.length at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), z, listMap{R.carrier}(realEmbedding(R), t) with comm, oneC, zIn
+      rw [q1Cons, (length.cons with dIn), (listMap.length at R.carrier, complexPairs(R), realEmbedding(R), t
+        with embedding)] at q1Length
+        have cLength : length{R.carrier}(cs) = succ(succ(length{R.carrier}(h)))
+          rw [csShape, (length.cons with cIn), ← q1Length, ← q2Length, hLength]
+        refine ⟨h, hList, cLength, ?_⟩
+        intros x xIn
+        rw [(full with x, xIn), hImage]
+
+end Factor
+
+section Converse
+variable (R lt : Set)
+hypothesis ordered : OrderedField(R, lt)
+hypothesis closedC : IsAlgebraicallyClosed(complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+  imaginaryMul(R), (R.one, R.zero))
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+notation ring C := (complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+  imaginaryMul(R), (R.one, R.zero))
+
+-- A root w of X² − x in R(√−1) is real or purely imaginary, so a
+-- nonnegative x is a square in R.
+theorem converse.square_root (x : Set)
+  requires xIn : x ∈ K
+  requires nonneg : x = R.zero ∨ relates(lt, R.zero, x)
+  shows ∃ y ∈ K, call2(R.mul, y, y) = x
+proof
+  have comm := imaginary.comm_ring with ordered
+  have embeddingHom := realEmbedding.hom with ordered
+  have ιx := IsRingHom.closed with embeddingHom, xIn
+  have negative : C[-realEmbedding(R)(x)] ∈ C by typecheck
+  have zeroC : C[0] ∈ C by typecheck
+  have empty : List(complexPairs(R), []) by typecheck
+  have list : List(complexPairs(R), [C[-realEmbedding(R)(x)], C[0]]) by typecheck
+  have nonempty : [C[-realEmbedding(R)(x)], C[0]] ≠ []
+    intro same
+    exact List.cons_ne_nil at complexPairs(R), C[-realEmbedding(R)(x)], [C[0]] with same
+  obtain ⟨w, wIn, root⟩ := closedC.right with [C[-realEmbedding(R)(x)], C[0]], list, nonempty
+  have oneC := imaginaryOne.member with ordered
+  have single : List(complexPairs(R), [C[0]]) by typecheck
+  have asHorner : hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), w,
+      [C[-realEmbedding(R)(x)], C[0]]) = (R.zero, R.zero)
+    unfold hornerAt
+    exact root
+  rw [(hornerAt.cons at complexPairs(R), imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), w, C[-realEmbedding(R)(x)],
+    [C[0]] with negative), (hornerAt.cons at complexPairs(R), imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), w, C[0],
+    [] with zeroC), hornerAt.nil] at asHorner
+  have square : C[w * w] = realEmbedding(R)(x)
+    linear_combination asHorner
+  obtain ⟨a, aIn, b, bIn, wShape⟩ := complexPairs.cases with ordered, wIn
+  rw [wShape, (imaginaryMul.pair with ordered, aIn, bIn, aIn, bIn), (realEmbedding.apply with ordered, xIn)] at square
+  have parts := orderedPair.injective with square
+  have realPart := parts.left
+  have imaginaryPart := parts.right
+  have double : K[(1 + 1) * (a * b)] = K[0]
+    linear_combination imaginaryPart
+  have oneIn : K[1] ∈ K by typecheck
+  have onePositive := OrderedField.one_positive with ordered
+  have twoIn : K[1 + 1] ∈ K by typecheck
+  have twoPositive := OrderedField.positive_add with ordered, oneIn, oneIn, onePositive, onePositive
+  have twoNonzero := OrderedField.positive_ne with ordered, twoIn, twoPositive
+  have abIn : K[a * b] ∈ K by typecheck
+  have noZero := IsField.no_zero_divisors with (ordered.left.right)
+  have first := noZero with K[1 + 1], twoIn, K[a * b], abIn, double
+  cases first with twoZero | productZero
+  . exfalso
+    exact twoNonzero with twoZero
+  . have second := noZero with a, aIn, b, bIn, productZero
+    cases second with aZero | bZero
+    . cases nonneg with xZero | xPositive
+      . have zeroK : K[0] ∈ K by typecheck
+        refine ⟨K[0], zeroK, ?_⟩
+        rw xZero
+        ring
+      . exfalso
+        have bb : K[b * b] ∈ K by typecheck
+        have bbNonneg := OrderedField.square_nonnegative with ordered, bIn
+        have negated : K[-(b * b)] = x
+          rw aZero at realPart
+          linear_combination realPart
+        rw ← negated at xPositive
+        exact OrderedField.nonnegative_not_negative with ordered, bb, bbNonneg, xPositive
+    . refine ⟨a, aIn, ?_⟩
+      rw bZero at realPart
+      linear_combination realPart
+
+-- An odd-degree real polynomial has a real root: a nonreal root z gives
+-- the real factor (X − z)(X − z̄), and the cofactor is real of odd degree.
+theorem converse.odd_below (N : Nat)
+  shows ∀ cs, List(R.carrier, cs) → Odd(length{R.carrier}(cs)) → length{R.carrier}(cs) ≤ N →
+    ∃ x ∈ R.carrier, monicValue{R.carrier}(identity(R.carrier), R.add, R.mul, R.one, x, cs) = R.zero
+proof
+  induction N
+  | zero =>
+    intros cs csList odd bound
+    exfalso
+    have zero := nat.le_zero at length{R.carrier}(cs) with bound
+    rw zero at odd
+    exact nat.not_odd_zero with odd
+  | succ(M) using ih =>
+    intros cs csList odd bound
+    have comm := imaginary.comm_ring with ordered
+    have cField := imaginary.field with ordered
+    have conjHom := conjugation.hom with ordered
+    have conjFunction := conjugation.function with ordered
+    have embedding := realEmbedding.function with ordered
+    have embeddingHom := realEmbedding.hom with ordered
+    have oneC := imaginaryOne.member with ordered
+    have shape := List.cases at R.carrier, cs with csList
+    cases shape with empty | nonempty
+    . exfalso
+      rw [empty, length.nil] at odd
+      exact nat.not_odd_zero with odd
+    . obtain ⟨c, cIn, t, tList, csShape⟩ := nonempty
+      have pList := listMap.closed at R.carrier, complexPairs(R), realEmbedding(R), cs with embedding
+      have c0 := FunctionBetween.apply_closed with embedding, cIn
+      have tMapped := listMap.closed at R.carrier, complexPairs(R), realEmbedding(R), t with embedding
+      have pShape : listMap{R.carrier}(realEmbedding(R), cs) = realEmbedding(R)(c) :: listMap{R.carrier}(realEmbedding(R), t)
+        rw [csShape, (listMap.cons at R.carrier, realEmbedding(R), c, t with cIn)]
+      have pNonempty : listMap{R.carrier}(realEmbedding(R), cs) ≠ []
+        rw pShape
+        intro same
+        exact List.cons_ne_nil at complexPairs(R), realEmbedding(R)(c), listMap{R.carrier}(realEmbedding(R), t) with same
+      obtain ⟨z, zIn, rootM⟩ := closedC.right with listMap{R.carrier}(realEmbedding(R), cs), pList, pNonempty
+      have root : hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, listMap{R.carrier}(realEmbedding(R), cs)) = (R.zero, R.zero)
+        unfold hornerAt
+        exact rootM
+      obtain ⟨a, aIn, b, bIn, zShape⟩ := complexPairs.cases with ordered, zIn
+      have realCase : b = R.zero ∨ b ≠ R.zero by tauto
+      cases realCase with bZero | bNonzero
+      . rw [zShape, bZero, ← (realEmbedding.apply with ordered, aIn)] at root
+        refine ⟨a, aIn, ?_⟩
+        exact realEmbedding.root with ordered, aIn, root
+      . have different : conjugation(R)(z) ≠ z
+          intro same
+          obtain ⟨a', a'In, fixedShape⟩ := conjugation.fixed with ordered, zIn, same
+          rw [zShape, (realEmbedding.apply with ordered, a'In)] at fixedShape
+          have coordinates := orderedPair.injective with fixedShape
+          exact bNonzero with coordinates.right
+        obtain ⟨h, hList, hLength, full⟩ := conjugation.quadratic_factor at R, lt, z, cs
+          with ordered, zIn, different, root
+        rw hLength at odd
+        rw hLength at bound
+        have hOdd := nat.odd_drop_two at length{R.carrier}(h) with odd
+        have hBound := nat.le_drop_two at length{R.carrier}(h), M with bound
+        obtain ⟨r, rIn, hRoot⟩ := ih with h, hList, hOdd, hBound
+        have source := IsField.comm_ring with (ordered.left.right)
+        have oneK : K[1] ∈ K by typecheck
+        have image := hornerAt.map at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), realEmbedding(R),
+          R.one, r, h with source, embeddingHom, oneK, rIn
+        unfold hornerAt at image
+        rw [hRoot, (IsRingHom.zero with embeddingHom), (IsRingHom.one with embeddingHom)] at image
+        have ιr := FunctionBetween.apply_closed with embedding, rIn
+        have atR := full with realEmbedding(R)(r), ιr
+        unfold hornerAt at atR
+        rw ← image at atR
+        have zBarIn := FunctionBetween.apply_closed with conjFunction, zIn
+        refine ⟨r, rIn, ?_⟩
+        apply realEmbedding.root with ordered, rIn
+        unfold hornerAt
+        rw atR
+        ring
+
+end Converse
+
+section Laplace
+variable (R lt : Set)
+hypothesis closed : RealClosedField(R, lt)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+
+-- A root in R maps to a root in R(√−1).
+theorem laplace.embedded_root (x : Set) (hs : List(R.carrier))
+  requires xIn : x ∈ K
+  requires root : monicValue{R.carrier}(identity(R.carrier), R.add, R.mul, R.one, x, hs) = R.zero
+  shows monicValue{R.carrier}(realEmbedding(R), imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero),
+    realEmbedding(R)(x), hs) = (R.zero, R.zero)
+proof
+  have ordered := closed.left
+  have source := IsField.comm_ring with (ordered.left.right)
+  have embeddingHom := realEmbedding.hom with ordered
+  have embedding := realEmbedding.function with ordered
+  have oneIn : K[1] ∈ K by typecheck
+  have image := hornerAt.map at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, complexPairs(R),
+    imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), realEmbedding(R),
+    R.one, x, hs with source, embeddingHom, oneIn, xIn
+  unfold hornerAt at image
+  rw [root, (IsRingHom.zero with embeddingHom), (IsRingHom.one with embeddingHom)] at image
+  rw (monicValue.mapped_coefficients at R.carrier, complexPairs(R), imaginaryAdd(R), imaginaryMul(R),
+    realEmbedding(R), (R.one, R.zero), realEmbedding(R)(x), hs with embedding)
+  unfold hornerAt
+  rw ← image
+
+theorem laplace.base
+  shows TwoAdicRoots(R, (0:N))
+proof
+  have ordered := closed.left
+  unfold TwoAdicRoots
+  intros hs hsList m mIn odd size
+  have mNat : Nat(m) by typecheck
+  rw (nat.pow_zero_mul at m) at size
+  rw ← size at odd
+  obtain ⟨x, xIn, root⟩ := closed.right.right with hs, hsList, odd
+  have xImage := IsRingHom.closed with (realEmbedding.hom with ordered), xIn
+  refine ⟨realEmbedding(R)(x), xImage, ?_⟩
+  exact laplace.embedded_root with closed, xIn, root
+
+-- Every real polynomial of degree 2ᵏ·(odd) has a root in R(√−1).
+theorem laplace.two_adic (k : Nat)
+  shows TwoAdicRoots(R, k)
+proof
+  induction k
+  | zero =>
+    exact laplace.base with closed
+  | succ(j) using ih =>
+    have ordered := closed.left
+    have squares := closed.right.left
+    unfold TwoAdicRoots
+    intros cs csList m mIn odd size
+    have mNat : Nat(m) by typecheck
+    have cField := imaginary.field with ordered
+    have source := IsField.comm_ring with (ordered.left.right)
+    have embedding := realEmbedding.function with ordered
+    have embeddingHom := realEmbedding.hom with ordered
+    have csC := listMap.closed at R.carrier, complexPairs(R), realEmbedding(R), cs with embedding
+    obtain ⟨B, plus, o, minus, times, unit, f, rs, fieldB, homF, splits, rsLength⟩ := IsField.splitting_field
+      at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero),
+      listMap{R.carrier}(realEmbedding(R), cs) with cField
+    have infinite := OrderedField.infinite with ordered
+    have commB := IsField.comm_ring with fieldB
+    have nontrivialB := IsField.nontrivial with fieldB
+    have fFunction := IsRingHom.function with homF
+    have gHom := IsRingHom.compose at realEmbedding(R), f, R.carrier, R.add, R.zero, R.neg, R.mul, R.one,
+      complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero),
+      B, plus, o, minus, times, unit with source, embeddingHom, homF
+    have injective := IsRingHom.field_injective at R.carrier, R.add, R.zero, R.neg, R.mul, R.one,
+      B, plus, o, minus, times, unit, compose(f, realEmbedding(R), R.carrier, complexPairs(R), B)
+      with (ordered.left.right), commB, nontrivialB, gHom
+    have infiniteB : ¬Finite(B)
+      intro finiteB
+      have dominated : R.carrier ≼ B
+        exact ⟨compose(f, realEmbedding(R), R.carrier, complexPairs(R), B), injective⟩
+      exact infinite with (Finite.of_dominated with finiteB, dominated)
+    have composed := listMap.compose at R.carrier, complexPairs(R), B, realEmbedding(R), f, cs
+      with embedding, fFunction
+    rw composed at splits
+    have gFunction := IsRingHom.function with gHom
+    have csLength := listMap.length at R.carrier, complexPairs(R), realEmbedding(R), cs with embedding
+    have gsLength := listMap.length at R.carrier, B, compose(f, realEmbedding(R), R.carrier, complexPairs(R), B),
+      cs with gFunction
+    rw csLength at rsLength
+    have splitSize : length{B}(rs) = length{B}(listMap{R.carrier}(compose(f, realEmbedding(R), R.carrier,
+        complexPairs(R), B), cs))
+      rw [rsLength, gsLength]
+    have factors := SplitsAs.factor_coefficients at B, plus, o, minus, times, unit,
+      listMap{R.carrier}(compose(f, realEmbedding(R), R.carrier, complexPairs(R), B), cs), rs
+      with fieldB, infiniteB, splits, splitSize
+    symm at factors
+    have rsList : List(B, rs) := splits.right.left
+    exact tower.laplace_step at R, lt, B, plus, o, minus, times, unit, f, j, m, cs, rs
+      with ordered, squares, fieldB, homF, ih, odd, size, rsLength, infinite, factors
+
+-- Every nonconstant real monic polynomial has a root in R(√−1).
+theorem laplace.real_root (cs : List(R.carrier))
+  requires nonconstant : cs ≠ []
+  shows ∃ z ∈ complexPairs(R), monicValue{R.carrier}(realEmbedding(R), imaginaryAdd(R), imaginaryMul(R),
+    (R.one, R.zero), z, cs) = (R.zero, R.zero)
+proof
+  have lengthNat := length.closed at R.carrier, cs
+  have nonzero : length{R.carrier}(cs) ≠ 0
+    intro zero
+    apply nonconstant
+    exact length.eq_zero at R.carrier, cs with zero
+  have positive := nat.positive_of_ne at length{R.carrier}(cs) with nonzero
+  have reflexive := LessEqual.reflexive at length{R.carrier}(cs)
+  obtain ⟨k, kNat, m, mNat, odd, shape⟩ := nat.two_adic_below at length{R.carrier}(cs) with
+    length{R.carrier}(cs), lengthNat, positive, reflexive
+  have roots := laplace.two_adic at R, lt, k with closed
+  unfold TwoAdicRoots at roots
+  have mIn : m ∈ ℕ by typecheck
+  have csList : List(R.carrier, cs) by typecheck
+  have atCs := roots with cs, csList
+  exact atCs with m, mIn, odd, shape
+
+-- A polynomial over R(√−1) has a root: p·p̄ is real, and a root z of p·p̄
+-- is a root of p or z̄ is.
+theorem laplace.imaginary_root (ps : List(complexPairs(R)))
+  requires nonconstant : ps ≠ []
+  shows ∃ z ∈ complexPairs(R), hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero),
+    z, ps) = (R.zero, R.zero)
+proof
+  have ordered := closed.left
+  have cField := imaginary.field with ordered
+  have comm := imaginary.comm_ring with ordered
+  have conjHom := conjugation.hom with ordered
+  have conjFunction := conjugation.function with ordered
+  have oneIn := imaginaryOne.member with ordered
+  have bar := listMap.closed at complexPairs(R), complexPairs(R), conjugation(R), ps with conjFunction
+  have product := monicProduct.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+    imaginaryMul(R), (R.one, R.zero), ps, listMap{complexPairs(R)}(conjugation(R), ps) with comm
+  have conjProduct := listMap.closed at complexPairs(R), complexPairs(R), conjugation(R),
+    monicProduct{complexPairs(R)}(imaginaryAdd(R), (R.zero, R.zero), imaginaryMul(R), (R.one, R.zero), ps,
+      listMap{complexPairs(R)}(conjugation(R), ps)) with conjFunction
+  have sameLength := listMap.length at complexPairs(R), complexPairs(R), conjugation(R),
+    monicProduct{complexPairs(R)}(imaginaryAdd(R), (R.zero, R.zero), imaginaryMul(R), (R.one, R.zero), ps,
+      listMap{complexPairs(R)}(conjugation(R), ps)) with conjFunction
+  have fixed := hornerAt.coefficients_unique at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero),
+    imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero),
+    listMap{complexPairs(R)}(conjugation(R), monicProduct{complexPairs(R)}(imaginaryAdd(R), (R.zero, R.zero),
+      imaginaryMul(R), (R.one, R.zero), ps, listMap{complexPairs(R)}(conjugation(R), ps))),
+    monicProduct{complexPairs(R)}(imaginaryAdd(R), (R.zero, R.zero), imaginaryMul(R), (R.one, R.zero), ps,
+      listMap{complexPairs(R)}(conjugation(R), ps))
+    with cField, (imaginary.infinite with ordered), sameLength
+  have values : ∀ x ∈ complexPairs(R), hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, listMap{complexPairs(R)}(conjugation(R), monicProduct{complexPairs(R)}(imaginaryAdd(R), (R.zero, R.zero), imaginaryMul(R), (R.one, R.zero), ps, listMap{complexPairs(R)}(conjugation(R), ps)))) = hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), x, monicProduct{complexPairs(R)}(imaginaryAdd(R), (R.zero, R.zero), imaginaryMul(R), (R.one, R.zero), ps, listMap{complexPairs(R)}(conjugation(R), ps)))
+    intros x xIn
+    have conjX := FunctionBetween.apply_closed with conjFunction, xIn
+    have atP := hornerAt.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), conjugation(R)(x), ps with comm, oneIn, conjX
+    have atBar := hornerAt.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), conjugation(R)(x), listMap{complexPairs(R)}(conjugation(R), ps) with comm, oneIn, conjX
+    have first := conjugation.value at R, lt, x, ps with ordered, xIn
+    have second := conjugation.value at R, lt, x, listMap{complexPairs(R)}(conjugation(R), ps) with ordered, xIn
+    rw (conjugation.twice at R, lt, ps with ordered) at second
+    have atX := hornerAt.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), x, ps with comm, oneIn, xIn
+    have atXBar := hornerAt.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), x, listMap{complexPairs(R)}(conjugation(R), ps) with comm, oneIn, xIn
+    rw [(conjugation.value at R, lt, x, monicProduct{complexPairs(R)}(imaginaryAdd(R), (R.zero, R.zero), imaginaryMul(R), (R.one, R.zero), ps, listMap{complexPairs(R)}(conjugation(R), ps)) with ordered, xIn),
+      (monicProduct.value at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(x), ps, listMap{complexPairs(R)}(conjugation(R), ps) with comm, conjX),
+      (IsRingHom.mul with conjHom, atP, atBar), ← first, ← second,
+      (monicProduct.value at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), x, ps, listMap{complexPairs(R)}(conjugation(R), ps) with comm, xIn)]
+    ring
+  have fixedList := fixed with values
+  obtain ⟨hs, hsList, hsImage⟩ := conjugation.fixed_list at R, lt, monicProduct{complexPairs(R)}(imaginaryAdd(R), (R.zero, R.zero), imaginaryMul(R), (R.one, R.zero), ps, listMap{complexPairs(R)}(conjugation(R), ps)) with ordered, fixedList
+  have embedding := realEmbedding.function with ordered
+  have hsNonempty : hs ≠ []
+    intro empty
+    rw [empty, listMap.nil] at hsImage
+    have lengths := monicProduct.length at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), ps, listMap{complexPairs(R)}(conjugation(R), ps) with comm
+    rw ← hsImage at lengths
+    rw length.nil at lengths
+    apply nonconstant
+    have zero : length{complexPairs(R)}(ps) = 0 by arith
+    exact length.eq_zero at complexPairs(R), ps with zero
+  obtain ⟨z, zIn, root⟩ := laplace.real_root at R, lt, hs with closed, hsNonempty
+  rw [(monicValue.mapped_coefficients at R.carrier, complexPairs(R), imaginaryAdd(R), imaginaryMul(R),
+    realEmbedding(R), (R.one, R.zero), z, hs with embedding), hsImage,
+    (monicProduct.value at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), z, ps, listMap{complexPairs(R)}(conjugation(R), ps) with comm, zIn)] at root
+  have atZ := hornerAt.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), z, ps with comm, oneIn, zIn
+  have atZBar := hornerAt.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), z, listMap{complexPairs(R)}(conjugation(R), ps) with comm, oneIn, zIn
+  have noZero := IsField.no_zero_divisors with cField
+  have cases := noZero with hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, ps), atZ, hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z, listMap{complexPairs(R)}(conjugation(R), ps)), atZBar, root
+  cases cases with direct | conjugate
+  . exact ⟨z, zIn, direct⟩
+  . have conjZ := FunctionBetween.apply_closed with conjFunction, zIn
+    refine ⟨conjugation(R)(z), conjZ, ?_⟩
+    rw (conjugation.value at R, lt, z, ps with ordered, zIn) at conjugate
+    have atConj := hornerAt.closed at complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero), (R.one, R.zero), conjugation(R)(z), ps with comm, oneIn, conjZ
+    have back : conjugation(R)(conjugation(R)(hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), conjugation(R)(z), ps))) = conjugation(R)((R.zero, R.zero))
+      rw conjugate
+    rw [(conjugation.involution with ordered, atConj), (IsRingHom.zero with conjHom)] at back
+    exact back
+
+-- R(√−1) is algebraically closed.
+theorem laplace.algebraically_closed
+  shows IsAlgebraicallyClosed(complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+    imaginaryMul(R), (R.one, R.zero))
+proof
+  have ordered := closed.left
+  have cField := imaginary.field with ordered
+  unfold IsAlgebraicallyClosed
+  refine ⟨cField, ?_⟩
+  intros cs csList nonempty
+  obtain ⟨z, zIn, root⟩ := laplace.imaginary_root at R, lt, cs with closed, nonempty
+  unfold hornerAt at root
+  exact ⟨z, zIn, root⟩
+
+end Laplace
+
+-- The characterization: an ordered field is real closed exactly when
+-- R(√−1) is algebraically closed.
+theorem RealClosedField.iff_imaginary_closed (R lt : Set)
+  requires ordered : OrderedField(R, lt)
+  shows RealClosedField(R, lt) ↔
+    IsAlgebraicallyClosed(Ring.carrier(adjoinImaginary(R)), Ring.add(adjoinImaginary(R)),
+      Ring.zero(adjoinImaginary(R)), Ring.neg(adjoinImaginary(R)),
+      Ring.mul(adjoinImaginary(R)), Ring.one(adjoinImaginary(R)))
+proof
+  have carrier : Ring.carrier(adjoinImaginary(R)) = complexPairs(R)
+    simp [adjoinImaginary, Ring.mk.carrier]
+  have add : Ring.add(adjoinImaginary(R)) = imaginaryAdd(R)
+    simp [adjoinImaginary, Ring.mk.add]
+  have zero : Ring.zero(adjoinImaginary(R)) = (Ring.zero(R), Ring.zero(R))
+    simp [adjoinImaginary, Ring.mk.zero]
+  have neg : Ring.neg(adjoinImaginary(R)) = imaginaryNeg(R)
+    simp [adjoinImaginary, Ring.mk.neg]
+  have mul : Ring.mul(adjoinImaginary(R)) = imaginaryMul(R)
+    simp [adjoinImaginary, Ring.mk.mul]
+  have one : Ring.one(adjoinImaginary(R)) = (Ring.one(R), Ring.zero(R))
+    simp [adjoinImaginary, Ring.mk.one]
+  rw [carrier, add, zero, neg, mul, one]
+  constructor
+  . intro closed
+    exact laplace.algebraically_closed at R, lt with closed
+  . intro closedC
+    unfold RealClosedField
+    refine ⟨ordered, ?_, ?_⟩
+    . intros x xIn nonneg
+      exact converse.square_root at R, lt, x with ordered, closedC, xIn, nonneg
+    . intros cs csList odd
+      have bound := LessEqual.reflexive at length{Ring.carrier(R)}(cs)
+      have roots := converse.odd_below at R, lt, length{Ring.carrier(R)}(cs) with ordered, closedC
+      exact roots with cs, csList, odd, bound
