@@ -97,12 +97,98 @@ proof
 -- Scott's trick: the models of a set of sentences form a proper class, but
 -- those of least rank form a set, so a model of each finite part can be
 -- chosen from a set of models; the choice itself is the axiom of choice.
+-- Scott's trick. The models of Δ form a proper class, but the least α
+-- such that V(α) holds one is unique, so Replacement collects these ranks
+-- over the finite parts; the stages V(α) at those ranks hold a model of
+-- every satisfiable finite part, and their union is a set to choose from.
+private predicate HasModelIn (L Δ α : Set) := ∃ M ∈ V(α), ModelOf(L, M, Δ)
+private predicate LeastModelRank (L Δ α : Set) :=
+  α ∈ Ordinal ∧ HasModelIn(L, Δ, α) ∧
+  (∀ γ, γ ∈ Ordinal → HasModelIn(L, Δ, γ) → α ⊆ γ)
+
+defimage leastRanks (L T : Set) := {α | Δ ∈ finiteParts(T), LeastModelRank(L, Δ, α)}
+proof
+  intros Δ member α first α' second
+  obtain ⟨ordinal, holds, least⟩ := first
+  obtain ⟨ordinal', holds', least'⟩ := second
+  have forward := least with α', ordinal', holds'
+  have backward := least' with α, ordinal, holds
+  exact Subset.antisymmetric with forward, backward
+
+private def rankStages (L T : Set) : Set := {V(α) | α ∈ leastRanks(L, T)}
+private def modelsIn (L W Δ : Set) : Set := {M ∈ W | ModelOf(L, M, Δ)}
+private def ranksBelow (L Δ B : Set) : Set := {γ ∈ B | γ ∈ Ordinal ∧ HasModelIn(L, Δ, γ)}
+
+-- A structure with a model has a least rank holding one.
+private theorem LeastModelRank.exists (L Δ : Set)
+  requires satisfiable : Satisfiable(L, Δ)
+  shows ∃ α, LeastModelRank(L, Δ, α)
+proof
+  obtain ⟨M, model⟩ := satisfiable
+  have ρOrdinal := rank.ordinal at M
+  have inStage := rank.membership at M
+  have holdsρ : HasModelIn(L, Δ, rank(M)) := ⟨M, inStage, model⟩
+  have ρIn : rank(M) ∈ ranksBelow(L, Δ, next(rank(M)))
+    exact ranksBelow.membership.backward with ⟨(next.contains at rank(M)), ρOrdinal, holdsρ⟩
+  have ordinals : ∀ γ ∈ ranksBelow(L, Δ, next(rank(M))), γ ∈ Ordinal
+    intros γ hγ
+    exact (ranksBelow.membership.forward with hγ).right.left
+  have nonempty : ranksBelow(L, Δ, next(rank(M))) ≠ ∅
+    intro empty
+    rw empty at ρIn
+    simp at ρIn
+  obtain ⟨m, hm, least⟩ := Ordinal.least with ordinals, nonempty
+  obtain ⟨mBelow, mOrdinal, holdsM⟩ := ranksBelow.membership.forward with hm
+  refine ⟨m, mOrdinal, holdsM, ?_⟩
+  intros γ γOrdinal holdsγ
+  by_cases below : γ ∈ next(rank(M))
+  . exact least with γ, (ranksBelow.membership.backward with ⟨below, γOrdinal, holdsγ⟩)
+  . have mSub : m ⊆ rank(M)
+      cases (next.membership.forward with mBelow) with inside | same
+      . exact Ordinal.member_subset with ρOrdinal, inside
+      . rw same
+        exact Subset.reflexive at rank(M)
+    have ρSub : rank(M) ⊆ γ
+      cases (Ordinal.trichotomy at rank(M) with ρOrdinal, γ, γOrdinal) with inside | rest
+      . exact Ordinal.member_subset with γOrdinal, inside
+      . exfalso
+        apply below
+        apply next.membership.backward
+        cases rest with same | above
+        . right
+          symm at same
+          exact same
+        . left
+          exact above
+    exact Subset.transitive with mSub, ρSub
+
 theorem Satisfiable.models_family (L T : Set)
   requires theory : Theory(L, T)
   requires finitely : FinitelySatisfiable(L, T)
   shows ∃ Ms, ∀ Δ ∈ finiteParts(T), ModelOf(L, Ms(Δ), Δ)
 proof
-  sorry
+  have found : ∀ Δ ∈ finiteParts(T),
+      Nonempty(modelsIn(L, ⋃ rankStages(L, T), Δ))
+    intros Δ hΔ
+    obtain ⟨part, finite⟩ := finiteParts.membership.forward with hΔ
+    have satisfiable := finitely with Δ, (powerset.membership_iff.forward with part), finite
+    obtain ⟨α, least⟩ := LeastModelRank.exists with satisfiable
+    have ranked := leastRanks.membership.backward at L, T, α with ⟨Δ, hΔ, least⟩
+    obtain ⟨ordinal, holds, minimal⟩ := least
+    obtain ⟨M, hM, model⟩ := holds
+    have stage : V(α) ∈ rankStages(L, T)
+      exact rankStages.membership.backward with ⟨α, ranked, rfl⟩
+    have inUnion := (union.subset_of_member with stage) with M, hM
+    exact ⟨M, (modelsIn.membership.backward with ⟨inUnion, model⟩)⟩
+  obtain ⟨c, choice⟩ := SubsetChoice.exists at ⋃ rankStages(L, T)
+  refine ⟨(Δ ∈ finiteParts(T) ↦ c[modelsIn(L, ⋃ rankStages(L, T), Δ)]), ?_⟩
+  intros Δ hΔ
+  have sub : modelsIn(L, ⋃ rankStages(L, T), Δ) ⊆ ⋃ rankStages(L, T)
+    intros M hM
+    exact (modelsIn.membership.forward with hM).left
+  have chosen := SubsetChoice.member with choice, sub, (found with Δ, hΔ)
+  simp [hΔ]
+  exact (modelsIn.membership.forward with chosen).right
 
 -- The compactness theorem. Choice enters three times: the family of
 -- models, the ultrafilter containing every above(T, Δ), and the witnesses

@@ -148,10 +148,13 @@ any element elsewhere), and in the theorems built on it: `Los.theorem`,
 index (`Los.value`) and the class assignment of representatives
 (`classAssignment.assignment`) are ZF. The audit of Compactness shows Choice in
 `compactness` (the ultrafilter containing every `above(T, Δ)` and Łoś's
-theorem) and in the three theorems built on it; `Satisfiable.models_family`
-is still admitted, so its own use of Choice is not yet in the audit. The
-finite intersection property (`aboveFamily.finite_intersection`) and
-everything about `atLeast(n)` are ZF.
+theorem) and in the three theorems built on it, and in
+`Satisfiable.models_family`, where it enters only in the selection of a
+model of each finite part from the union of the stages V(α) at the least
+ranks (`SubsetChoice`). Scott's trick itself is ZF: the least ranks are
+collected by the `defimage` `leastRanks` and `LeastModelRank.exists` is
+Choice-free, as are the finite intersection property
+(`aboveFamily.finite_intersection`) and everything about `atLeast(n)`.
 
 ## Design decisions
 
@@ -1014,10 +1017,11 @@ accept the first form.
     that declares it, or declare the notation`, and a `defunique` needs a
     bounding set, `defunique leastModelRank (L Δ : Set) (α : Set) := …` being
     refused with ``expected `defunique f (parameters) (x ∈ A) := predicate`
-    followed by an existence proof``. No term bounds the least rank of a
-    model of Δ, so `Satisfiable.models_family` stays admitted. A relational
-    image `{y | x ∈ A, φ(x, y)}` with a functionality proof, or a
-    `defunique` over a class, would prove it.
+    followed by an existence proof``. Resolved by `defimage`, Replacement
+    by a formula with its functionality as the obligation:
+    `Satisfiable.models_family` collects the least ranks with `defimage
+    leastRanks (L T : Set) := {α | Δ ∈ finiteParts(T), LeastModelRank(L,
+    Δ, α)}` and chooses the models from the union of the stages V(α).
 22. **`rw` with an equation of a recursive definition is not uniform under
     a later conjunct.** In `differentFrom.formula`, `rw differentFrom` on
     the goal `differentFrom(j, 0) ∈ formulas(L) ∧ (∀ x ∈
@@ -1059,7 +1063,7 @@ accept the first form.
 | Filters | 20 | 20 | 0 |
 | Ultraproduct | 41 | 41 | 0 |
 | Los | 21 | 21 | 0 |
-| Compactness | 18 | 17 | 1 |
+| Compactness | 21 | 21 | 0 |
 | LowenheimSkolem | 5 | 0 | 5 |
 | BackAndForth | 47 | 47 | 0 |
 | DenseOrders | 12 | 0 | 12 |
@@ -1082,7 +1086,7 @@ accept the first form.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **518** | **313** | **205** |
+| **total** | **521** | **317** | **204** |
 <!-- /blueprint-status -->
 
 Statements found false as first written, and restated:
@@ -1090,12 +1094,6 @@ Statements found false as first written, and restated:
 - `Ultrafilter.inter_iff` now requires `A ⊆ I` and `B ⊆ I`, as
   `Ultrafilter.union_iff` does: with I = {0}, U = {{0}}, A = {0, 1} and
   B = {0}, A ∩ B is in U but A is not, since U holds only subsets of I.
-
-Statements left admitted:
-
-- `Satisfiable.models_family` (Compactness) is true in ZFC but needs
-  Replacement by a formula for Scott's trick (gap 21); the compactness
-  theorem and its consequences are proved from it.
 
 Statements that could not be proved as first written, and restated:
 
