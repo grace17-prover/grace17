@@ -1057,7 +1057,7 @@ accept the first form.
 | HyperrealsRealClosed | 3 | 0 | 3 |
 | ParametricPolynomials | 64 | 64 | 0 |
 | RealClosedPolynomials | 5 | 0 | 5 |
-| Muchnik | 8 | 0 | 8 |
+| Muchnik | 41 | 38 | 3 |
 | SignDiagrams | 8 | 0 | 8 |
 | Tarski | 8 | 0 | 8 |
 | RootDiagrams | 9 | 0 | 9 |
@@ -1076,7 +1076,32 @@ Statements found false as first written, and restated:
   `Ultrafilter.union_iff` does: with I = {0}, U = {{0}}, A = {0, 1} and
   B = {0}, A ∩ B is in U but A is not, since U holds only subsets of I.
 
+Statements still admitted because they cannot be proved as written:
+
+- `MuchnikSequence.exists`, `MuchnikSequence.prefix`, and
+  `MuchnikSequence.leading_row`. `MuchnikSequence(β)` asks
+  `List(ringTerms, β)`, that each entry of β be a term, but the entries
+  are polynomials, lists of terms; `exists` would need the members of a
+  Muchnik set to be terms, and `prefix` needs each entry to be a list, so
+  that tail, derivative, and pseudo-remainder shorten it and its images
+  fall before it in a sequence ordered by length. Proposed restatement:
+  `MuchnikSequence(x, β)` with `List(parametricPolys(x), β)` and the list
+  functions on β read over `parametricPolys(x)`
+  (`listSupport{parametricPolys(x)}(β)`, `listTake{parametricPolys(x)}`),
+  with the same change at its uses in SignDiagrams and RootDiagrams.
+
 Statements that could not be proved as first written, and restated:
+
+- `polyLength` reads the length of `listIn{ringTerms}(p)`, for the reason
+  given for `premSteps` below; on parametric polynomials it is the length
+  (`polyLength.value`).
+- `MuchnikSet.zero`, `muchnikClosure.least`, and
+  `constantFragment.muchnik` now require the set (for `least`, the
+  Muchnik set T) to lie in `parametricPolys(x)`, as `muchnikClosure.muchnik`
+  and `.finite` already did, and as [Passmore 2011, Def. 2.1.19] presumes
+  (M ⊂ A[x]). Observation 2.1.20, 0 ∈ M, is proved by taking tails down to
+  the zero polynomial, and `tail` of a set that is not a list is not
+  constrained by any law, so nothing reaches [] from such a member.
 
 - `premSteps` now reads the lengths of `listIn{ringTerms}(p)` and
   `listIn{ringTerms}(q)`: its declared type `Nat` is an obligation for
