@@ -621,6 +621,12 @@ configuration a triple, and a run a recursion on time, and halting
 persists. `Computation.MachineCodes` numbers lists of naturals
 injectively, and `Computation.Halting` proves that no machine decides the
 set of numbers of machines that halt on their own number.
+`Computation.PolyBounds`, `Computation.TapeBound`, `Computation.Sequence`
+and `Computation.Complexity` add a little complexity theory: polynomial
+bounds c·(n + 1)^k, the fact that a machine writes only near its input,
+sequential composition of machines, the classes P and NP (NP by
+verifiers), P ⊆ NP, and polynomial-time reductions, which compose and
+under which P is closed.
 `Computation.Domains` and `Computation.Kleene` prove Kleene's fixed point
 theorem: in a pointed directed-complete partial order a Scott continuous
 map has a least fixed point, the supremum of its iterates from the least
