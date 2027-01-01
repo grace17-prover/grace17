@@ -376,7 +376,7 @@ test("Cumulus loads over Core and every library theorem replays", () => {
     "Grace.Cumulus.Nat.Foundation.membership.successor",
     "Grace.Cumulus.Nat.Foundation.membership.two_in_five",
     "Grace.Cumulus.Nat.Foundation.membership.one",
-    "Grace.Cumulus.Nat.Foundation.natural.zero_one_or_above_one",
+    "Grace.Cumulus.Nat.Order.natural.zero_one_or_above_one",
     "Grace.Cumulus.Nat.Order.Less.trichotomy",
     "Grace.Cumulus.Nat.Order.membership.of_Less",
     "Grace.Cumulus.Nat.Core.factorial.closed",
