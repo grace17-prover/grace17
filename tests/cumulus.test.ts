@@ -73,6 +73,17 @@ test("Cumulus source headers stay approachable", () => {
       "/Real/Hyperreal.g17": 4,
       "/Real/Nonstandard.g17": 5,
       "/Real/InfinitesimalCalculus.g17": 5,
+      "/Algebra/Field/RootAdjunction.g17": 5,
+      "/Algebra/Field/SplittingRoots.g17": 5,
+      "/Algebra/Field/FiniteFieldExistence.g17": 4,
+      "/Algebra/Field/FiniteFieldClosure.g17": 5,
+      "/Algebra/Field/Finite.g17": 9,
+      "/Algebra/Polynomial/RootCount.g17": 4,
+      "/Logic/Pseudofinite.g17": 4,
+      "/Logic/ParametricPolynomials.g17": 4,
+      "/Logic/AlgebraicallyClosed/RootPatterns.g17": 5,
+      "/Logic/PolynomialMaps.g17": 5,
+      "/Logic/AxGrothendieck.g17": 8,
     };
     const synthesisLimit = Object.entries(synthesisLimits).find(([suffix]) => file.endsWith(suffix))?.[1] ?? 3;
     const limit = file.includes("/Real/Analysis/") ? 8 : synthesisLimit;

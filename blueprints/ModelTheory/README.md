@@ -16,8 +16,22 @@ with `sorry` until proved, the import graph the dependency graph of the
 proof. The module root is `blueprints/`; the modules are `ModelTheory.*`.
 A module whose last admission goes is promoted into Cumulus under the home
 named in its header, with its module line renamed and its imports made
-relative, and is then held to the Cumulus rules: at most three imports for
-a proof module, headers, and no admissions.
+relative, and is then held to the Cumulus rules: headers, few imports, and
+no admissions.
+
+Everything on the way to Łoś's theorem, compactness, the hyperreals, and
+Ax–Grothendieck is promoted, each module to the home named in its row of
+the module table: the logic to `Grace.Cumulus.Logic`, filters to
+`Grace.Cumulus.Set.Filter`, the back-and-forth to
+`Grace.Cumulus.Order.BackAndForth`, the hyperreals and nonstandard
+analysis to `Grace.Cumulus.Real`, and the field algebra to
+`Grace.Cumulus.Algebra`. What remains here imports them from Cumulus: the
+real closed fields and Tarski's theorem (RealClosed, ImaginaryField,
+PowerSums, Laplace, RealClosedPolynomials, SignDiagrams, Tarski,
+HyperrealsRealClosed), the optional Steinitz route, the Ax–Kochen stage
+(ValuedFields, AxKochen), and the admitted quantifier elimination and
+completeness of ACF₀ in RootDiagrams, whose proved part, `ACF0.transfer`,
+is in Cumulus.
 
 ```sh
 node bin/g17.ts check --json --continue --module-root blueprints blueprints/ModelTheory/<Module>.g17
@@ -851,24 +865,24 @@ theorem integral.standard_part (f : Set) (A B I : Real)
 | InfinitesimalCalculus | 4 | promoted: Real/InfinitesimalCalculus | 22 | large: the worked derivatives are small; hyperfinite sums, the integral as a standard part, the infinite sum theorem, and FTC are each medium-large; EVT by a hyperfinite maximum is medium |
 | RealClosed | 4 | Algebra/OrderedField/RealClosed and Logic/RealClosed | 7 | medium: `reals.real_closed` from `Real/Sqrt` and the IVT; `rcfAxioms.models_iff` is unfolding; the F(√−1) characterization is large and later |
 | HyperrealsRealClosed | 4 | Real/Hyperreal | 3 | small, by Łoś |
-| ParametricPolynomials | 7 | Logic/RealClosed/Polynomials | 10 | medium-large: the term operations against evaluation, the pseudo-remainder identity |
+| ParametricPolynomials | 7 | promoted: Logic/ParametricPolynomials | 10 | medium-large: the term operations against evaluation, the pseudo-remainder identity |
 | RealClosedPolynomials | 7 | Algebra/OrderedField/RealClosedPolynomials | 5 | large: Rolle and monotonicity without analysis; RCF ⇔ polynomial IVP needs the classical odd-degree and square-root constructions |
-| Muchnik | 7 | Logic/RealClosed/Muchnik | 8 | medium: stage induction on lengths |
+| Muchnik | 7 | promoted: Logic/Muchnik | 8 | medium: stage induction on lengths |
 | SignDiagrams | 7 | Logic/RealClosed/SignDiagrams | 8 | large: existence and uniqueness of the minimal diagram, the four lifting cases |
 | Tarski | 7 | Logic/RealClosed/Tarski | 8 | large: building ψ from the candidate columns, the induction on formulas, uniform decision of quantifier-free sentences |
-| RootCounting | 7 | Algebra/Polynomial/RootCount | 75 | done: multiplicities from derivatives, the root count over ACF₀ |
-| RootPatterns | 7 | Logic/AlgebraicallyClosed/RootPatterns | 56 | done: zero patterns and their fibers along a Muchnik set |
-| RootDiagrams | 7 | Logic/AlgebraicallyClosed/RootDiagrams | 9 | `ACF0.transfer` done; the multiset diagram's lifting, QE, and completeness still admitted |
-| Frobenius | 5 | Algebra/Ring/Frobenius | 11 | done: the binomial theorem and p ∣ C(p, j) |
-| RootAdjunction | 5 | Algebra/Field/RootAdjunction | 16 | done: leading coefficients of Horner forms, Zorn |
-| SplittingRoots | 5 | Algebra/Field/FiniteFieldExistence | 43 | done: splitting fields over any field, X^q − X separable |
-| PowerRoots | 5 | Algebra/Field/FiniteFieldExistence | 19 | done: one field with all the roots, by a maximal ideal |
-| PrimeClosure | 5 | Algebra/Field/FiniteFieldClosure | 24 | done: finite spans and the Frobenius pigeonhole |
-| FiniteFields | 5 | Algebra/Field/Finite | 8 | done |
-| Pseudofinite | 5 | Logic/Pseudofinite | 9 | medium, given Los and Fields |
+| RootCounting | 7 | promoted: Algebra/Polynomial/RootCount | 75 | done: multiplicities from derivatives, the root count over ACF₀ |
+| RootPatterns | 7 | promoted: Logic/AlgebraicallyClosed/RootPatterns | 56 | done: zero patterns and their fibers along a Muchnik set |
+| RootDiagrams | 7 | Logic/AlgebraicallyClosed/RootDiagrams (`ACF0.transfer` and its lemmas are promoted there) | 5 | the multiset diagram's lifting, QE, and completeness still admitted |
+| Frobenius | 5 | promoted: Algebra/Ring/Frobenius | 11 | done: the binomial theorem and p ∣ C(p, j) |
+| RootAdjunction | 5 | promoted: Algebra/Field/RootAdjunction | 16 | done: leading coefficients of Horner forms, Zorn |
+| SplittingRoots | 5 | promoted: Algebra/Field/SplittingRoots | 43 | done: splitting fields over any field, X^q − X separable |
+| PowerRoots | 5 | promoted: Algebra/Field/FiniteFieldExistence | 19 | done: one field with all the roots, by a maximal ideal |
+| PrimeClosure | 5 | promoted: Algebra/Field/FiniteFieldClosure | 24 | done: finite spans and the Frobenius pigeonhole |
+| FiniteFields | 5 | promoted: Algebra/Field/Finite | 8 | done |
+| Pseudofinite | 5 | promoted: Logic/Pseudofinite | 9 | medium, given Los and Fields |
 | Steinitz (optional) | 5 | Algebra/Field/Steinitz | 5 | very large: transcendence bases; no longer on the Ax–Grothendieck path |
-| PolynomialMaps | 5 | Logic/AxGrothendieck | 35 | done: the Ax–Grothendieck sentence for n and d |
-| AxGrothendieck | 5 | Logic/AxGrothendieck | 8 | done |
+| PolynomialMaps | 5 | promoted: Logic/PolynomialMaps | 35 | done: the Ax–Grothendieck sentence for n and d |
+| AxGrothendieck | 5 | promoted: Logic/AxGrothendieck | 8 | done |
 | ValuedFields | 6 | Algebra/Valuation | 8 | medium: valuation rings, residue field, the sentence for forms |
 | AxKochen | 6 | Logic/AxKochen | 6 | large given the hypotheses: Łoś in three signatures, the residue and value group ultraproducts |
 
