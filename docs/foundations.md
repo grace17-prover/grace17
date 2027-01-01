@@ -12,6 +12,8 @@ values have no separate foundational status.
 | `ZFC` | all of `ZF` | choice function for every set-sized family of nonempty sets |
 | `ZFG` | all of `ZFC` | additionally, a global selector `choose(A) ∈ A` for nonempty `A` |
 
+![The foundation as a tower: first-order logic, the ZF axioms, Choice and Global Choice, definitions, and Cumulus on top.](images/book/appB-axioms.svg "The foundation from the logic up. The axioms of ZF, Choice, and Global Choice rest on classical first-order logic, definitions add no axioms, and large cardinal hypotheses enter Cumulus only as premises.")
+
 The function symbols `empty`, `pair`, `union`, `powerset`, and `omega` choose
 the unique witnesses supplied by the corresponding textbook existence axioms.
 This Skolemized presentation is convenient for computation and theorem
