@@ -48,6 +48,18 @@ needs. A block marked as an exercise ends in `sorry`: replace the `sorry`
 with a proof, and the Workbench tells you when the kernel accepts it.
 Solutions are at the end of each chapter.
 
+## Copyright
+
+*Mathematics in Grace17* is © 2027 Grant Olney Passmore. It is free to
+read here, and you are warmly invited to link to it, share it, and quote it
+with attribution. The book's text and figures are not under the Apache
+License that covers Grace17's code, because I hope one day to publish a
+finished edition in print.
+
+The Grace17 code in the examples is a different matter: it is released
+under the Apache License 2.0, like the rest of Grace17, so copy it, adapt
+it, and build on it freely.
+
 ## Citing this book
 
 If the book helps your teaching or your work, please cite it:

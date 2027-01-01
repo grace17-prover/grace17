@@ -232,3 +232,9 @@ Copyright (c) 2026 Grant Passmore. The Cumulus library
 (`lib/Grace/Cumulus`) is copyright (c) 2026 Grant Passmore and the Cumulus
 contributors named in its files. Licensed under the
 [Apache License, Version 2.0](LICENSE).
+
+The exception is the book [Mathematics in Grace17](docs/mathematics.md)
+(`docs/mathematics.md`, `docs/math-*.md` and `docs/images/book/`), whose
+text and figures are copyright (c) 2027 Grant Olney Passmore, all rights
+reserved. The Grace17 code in its examples is Apache 2.0 like the rest of
+the repository.
