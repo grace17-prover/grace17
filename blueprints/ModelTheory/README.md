@@ -1006,15 +1006,19 @@ accept the first form.
     comparison: realOne is not known to be a natural number`. Workaround:
     `(1:R) ≤ …`. The statement should be refused, or the operand placed
     in ℝ from the carrier of `monicValue{ℝ}`.
-23. **`succ(j)` in a `have` inside an induction branch is not placed in
+23. **`succ(…)` in a `have` inside an induction branch is not placed in
     ℕ.** In `induction k generalizing start with | succ(j) using ih`,
     `have shift : succ(start) + j = start + succ(j) by …` fails with
     `cannot resolve notation + for operand types Nat, ?; candidates are
     Nat; untyped; Ordinal; Integer; Rational; Real`, while the same line
-    checks in `coefficientWindow.length_below` of `List/Sequence`.
-    Workaround: `add.successor_shift at start, j`. Gap 17 recurs here as
-    well: failures in the private helpers of RealClosed are reported under
-    the public theorem before them.
+    checks in `coefficientWindow.length_below` of `List/Sequence`; in
+    `shiftUp.shape` of ParametricPolynomials, `have sum :
+    succ(length{ringTerms}(p) + j) = length{ringTerms}(p) + succ(j)` fails
+    the same way, with `Nat(j)` in context, and `length{ringTerms}(p) + j +
+    1 = length{ringTerms}(p) + (j + 1)` checks. Workarounds: `j + 1`, or
+    `add.successor_shift at start, j`. Gap 17 recurs here as well:
+    failures in the private helpers of RealClosed and ParametricPolynomials
+    are reported under the public theorem or definition before them.
 
 ## References
 
@@ -1051,7 +1055,7 @@ accept the first form.
 | InfinitesimalCalculus | 22 | 0 | 22 |
 | RealClosed | 44 | 43 | 1 |
 | HyperrealsRealClosed | 3 | 0 | 3 |
-| ParametricPolynomials | 10 | 0 | 10 |
+| ParametricPolynomials | 64 | 64 | 0 |
 | RealClosedPolynomials | 5 | 0 | 5 |
 | Muchnik | 8 | 0 | 8 |
 | SignDiagrams | 8 | 0 | 8 |
@@ -1073,6 +1077,14 @@ Statements found false as first written, and restated:
   B = {0}, A ∩ B is in U but A is not, since U holds only subsets of I.
 
 Statements that could not be proved as first written, and restated:
+
+- `premSteps` now reads the lengths of `listIn{ringTerms}(p)` and
+  `listIn{ringTerms}(q)`: its declared type `Nat` is an obligation for
+  every p and q, and `length{ringTerms}(p)` is a natural number only for a
+  list p (`length.closed` needs `List(A, xs)`), while truncated
+  subtraction `sub(m, n)` is defined by recursion on a natural n. On lists
+  of terms, the only arguments it is used at, `listIn` is the identity
+  (`listIn.list_self`), so the count is unchanged (`premSteps.value`).
 
 - `RealClosedField.parts` now requires `Ring.Data(R)`: `OrderedField(R,
   lt)` contains `Field(R)`, whose first conjunct is `Ring.Data(R)`, that R
