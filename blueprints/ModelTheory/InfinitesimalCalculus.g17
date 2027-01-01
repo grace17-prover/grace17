@@ -132,6 +132,12 @@ proof
     typecheck
   exact ⟨function, values⟩
 
+-- The points other than A within d of A where f is at least e from L.
+private def badLimitPoints (f : Set) (A L e d : Real) : Set :=
+  {x ∈ ℝ | x ≠ A ∧ abs(x - A) < d ∧ ¬(abs(f(x) - L) < e)}
+private def badLimitFamily (f : Set) (A L e : Real) : Set :=
+  (i ∈ ℕ ↦ badLimitPoints(f, A, L, e, recipSeq(i)))
+
 -- Membership in *ℝ from the predicates and subsets a statement mentions,
 -- so that the notation above places its operands.
 instance Infinitesimal.hyperreal (U x : Set)
@@ -462,7 +468,123 @@ theorem TendsToAt.iff_infinitesimal (f : Set) (L A : Real)
   shows TendsToAt(f, L, A) ↔
     (∀ x ∈ hyperreals(U), x ≈ star(U)(A) → x ≠ star(U)(A) → (*f)(x) ≈ star(U)(L))
 proof
-  sorry
+  obtain ⟨ultra, filter⟩ := hyper.filter with free
+  obtain ⟨_, decides⟩ := ultra
+  have aReal : A ∈ ℝ by typecheck
+  have lReal : L ∈ ℝ by typecheck
+  obtain ⟨constA, valuesA⟩ := constSeq.sequence with aReal
+  obtain ⟨constL, valuesL⟩ := constSeq.sequence with lReal
+  constructor
+  . intro limit
+    obtain ⟨_, every⟩ := limit
+    intros x hx close differ
+    obtain ⟨g, hg, same⟩ := hyper.rep with free, hx
+    have gFunction := functionSpace.mem_iff.forward with hg
+    rw [same, (star.class with free, aReal)] at close, differ
+    have near := (close.class with free, hg, constA).forward with close
+    have agreeSub : agreement(ℕ, g, constSeq(A)) ⊆ ℕ
+      intros i hi
+      exact (agreement.membership.forward with hi).left
+    have decided := decides with agreement(ℕ, g, constSeq(A)), (powerset.membership_iff.backward with agreeSub)
+    cases decided with agree | apart
+    . exfalso
+      exact differ with ((hyperClass.eq_iff with free, hg, constA).backward with agree)
+    . have composite := functionSpace.mem_iff.backward with (compose.function with gFunction, function)
+      rw [same, (starFun.class with free, function, hg), (star.class with free, lReal)]
+      apply (close.class with free, composite, constL).backward
+      intros e he positive
+      obtain ⟨d, hd, dPositive, within⟩ := every with e, he, positive
+      have both := hyper.meet with free, (near with d, hd, dPositive), apart
+      have sub : nearIndices(g, constSeq(A), d) ∩ (ℕ ∖ agreement(ℕ, g, constSeq(A))) ⊆
+          nearIndices(compose(f, g, ℕ, ℝ, ℝ), constSeq(L), e)
+        intros i hi
+        simp at hi
+        obtain ⟨inNear, index, notAgree⟩ := hi
+        obtain ⟨_, bound⟩ := nearIndices.membership.forward with inNear
+        have gReal := FunctionBetween.apply_closed with gFunction, index
+        rw (valuesA with i, index) at bound
+        have distinct : g(i) ≠ A
+          intro equal
+          apply notAgree
+          apply agreement.membership.backward
+          refine ⟨index, ?_⟩
+          rw (valuesA with i, index)
+          exact equal
+        have ball := (openBall.iff_abs at g(i), A, d).backward with bound
+        have image := within with g(i), gReal, distinct, ball
+        have fgReal := FunctionBetween.apply_closed with function, gReal
+        have moved := (openBall.iff_abs at f(g(i)), L, e).forward with image
+        apply nearIndices.membership.backward
+        refine ⟨index, ?_⟩
+        rw [(compose.apply with gFunction, function, index), (valuesL with i, index)]
+        exact moved
+      exact hyper.upward with free, both, sub,
+        (nearIndices.sub at compose(f, g, ℕ, ℝ, ℝ), constSeq(L), e)
+  . intro preserves
+    refine ⟨function, ?_⟩
+    intros e he positive
+    by_contra none
+    obtain ⟨recips, recipValues⟩ := recipSeq.sequence
+    have familySame : ∀ i ∈ ℕ, badLimitFamily(f, A, L, e)(i) = badLimitPoints(f, A, L, e, recipSeq(i))
+      intros i hi
+      unfold badLimitFamily
+      simp [hi]
+    have family : ∀ i ∈ ℕ, badLimitFamily(f, A, L, e)(i) ⊆ ℝ ∧ Nonempty(badLimitFamily(f, A, L, e)(i))
+      intros i hi
+      rw (familySame with i, hi)
+      constructor
+      . intros x hx
+        exact (badLimitPoints.membership.forward with hx).left
+      . by_contra empty
+        obtain ⟨_, recipPositive⟩ := recipValues with i, hi
+        have recipReal := FunctionBetween.apply_closed with (functionSpace.mem_iff.forward with recips), hi
+        apply none
+        refine ⟨recipSeq(i), recipReal, recipPositive, ?_⟩
+        intros x hx distinct ball
+        have fxReal := FunctionBetween.apply_closed with function, hx
+        have close := (openBall.iff_abs at x, A, recipSeq(i)).forward with ball
+        apply (openBall.iff_abs at f(x), L, e).backward
+        by_contra far
+        apply empty
+        exact ⟨x, (badLimitPoints.membership.backward with ⟨hx, distinct, close, far⟩)⟩
+    obtain ⟨g, hg, chosen⟩ := choice.sequence at ℝ, badLimitFamily(f, A, L, e) with family
+    have gFunction := functionSpace.mem_iff.forward with hg
+    have bad : ∀ i ∈ ℕ, g(i) ≠ A ∧ abs(g(i) - A) < recipSeq(i) ∧ ¬(abs(f(g(i)) - L) < e)
+      intros i hi
+      have member := chosen with i, hi
+      rw (familySame with i, hi) at member
+      exact (badLimitPoints.membership.forward with member).right
+    have close : InfinitelyClose(U, hyperClass(U, g), star(U)(A))
+      rw star.class with free, aReal
+      apply (close.class with free, hg, constA).backward
+      intros r hr rPositive
+      obtain ⟨n, nNat, eventually⟩ := recipSeq.eventually with rPositive
+      apply hyper.tail with free, (nearIndices.sub at g, constSeq(A), r)
+      intros i hi le
+      obtain ⟨_, near, _⟩ := bad with i, hi
+      have small := eventually with i, hi, le
+      apply nearIndices.membership.backward
+      refine ⟨hi, ?_⟩
+      rw (valuesA with i, hi)
+      linarith
+    have distinct : hyperClass(U, g) ≠ star(U)(A)
+      intro equal
+      rw (star.class with free, aReal) at equal
+      have agree := (hyperClass.eq_iff with free, hg, constA).forward with equal
+      obtain ⟨i, hi⟩ := hyper.inhabited with free, agree
+      obtain ⟨index, same⟩ := agreement.membership.forward with hi
+      rw (valuesA with i, index) at same
+      obtain ⟨differ, _⟩ := bad with i, index
+      exact differ with same
+    have image := preserves with hyperClass(U, g), (hyperClass.mem with free, hg), close, distinct
+    have composite := functionSpace.mem_iff.backward with (compose.function with gFunction, function)
+    rw [(starFun.class with free, function, hg), (star.class with free, lReal)] at image
+    have near := (close.class with free, composite, constL).forward with image
+    obtain ⟨i, hi⟩ := hyper.inhabited with free, (near with e, he, positive)
+    obtain ⟨index, bound⟩ := nearIndices.membership.forward with hi
+    rw [(compose.apply with gFunction, function, index), (valuesL with i, index)] at bound
+    obtain ⟨_, _, far⟩ := bad with i, index
+    exact far with bound
 
 -- Hyperfinite sums extend finite sums and obey the same recursion, by
 -- transfer.
