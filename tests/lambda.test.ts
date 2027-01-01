@@ -124,16 +124,16 @@ proof
 import Grace.Cumulus.Real.Analysis.Sequences
 
 ${source}` }]) as { ok: boolean; error?: { message?: string } };
-      assert.equal(result.ok, false);
-      return result.error?.message ?? "";
+      return result.ok ? "" : result.error?.message ?? "failed";
     } catch (error) { return (error as Error).message; }
   };
-  assert.match(failure(`theorem bare (L : Real)
+  // λ n, e among the arguments: its head is joined with its body.
+  assert.equal(failure(`theorem bare (L : Real)
   requires ConvergesTo(λ n, n, L)
-  shows ConvergesTo(λ n, n, L)
+  shows ConvergesTo((n ∈ ℕ ↦ n), L)
 proof
   exact requirement1
-`), /write the lambda in parentheses, \(λ x, e\), or as fun x => e/u);
+`), "");
   assert.match(failure(`theorem nowhere
   shows (fun x => x) = (fun x => x)
 proof

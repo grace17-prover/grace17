@@ -23,10 +23,22 @@ covers the mathematics you care about.
    sums, strong induction, and primes
 4. [Integers and rationals](math-int.md): ring arithmetic, order, absolute
    value, and the density of the rationals
+5. [The real numbers and inequalities](math-reals.md): identities and
+   inequalities in the ordered field ℝ, squares, absolute value, minimum and
+   maximum, and square roots
+6. [Sequences and limits](math-limits.md): sequences as functions, the ε–N
+   definition of a limit, and the first theorems about limits proved from it
+7. [Functions and cardinality](math-functions.md): functions as sets of
+   pairs, lambdas, composition, injections and surjections, images, Cantor's
+   theorem, and countability
+8. [Elementary number theory](math-numbers.md): divisibility, gcd and
+   Bézout, Euclid's lemma, unique factorization, the Chinese remainder
+   theorem, and the theorems of Fermat and Wilson
 
-More chapters arrive as I go through each area of Cumulus: the real numbers
-and inequalities, sequences and limits, algebraic
-structures, linear algebra, number theory, and topology.
+More chapters arrive as I go through each area of Cumulus: counting and
+finite sets, groups and rings, linear algebra, topology, calculus and
+integration, logic and models (with the hyperreals and calculus done with
+infinitesimals), and set theory itself.
 
 ## Conventions
 

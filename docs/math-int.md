@@ -117,4 +117,4 @@ proof
 
 `exact?` finds both.
 
-Previous: [The natural numbers](math-nat.md).
+Previous: [The natural numbers](math-nat.md). Next: [The real numbers and inequalities](math-reals.md).

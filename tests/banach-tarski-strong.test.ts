@@ -43,7 +43,7 @@ const expected: Record<string, string> = {
     "functionImage(g, B ∖ functionImage(f, chain(f, g, A, B), B), A) = A ∖ chain(f, g, A, B)",
   "Grace.Cumulus.Algebra.Group.Paradox.SchroederBernstein.Equidecomposable.bijection":
     "∀ act, ∀ G, ∀ X, ∀ A, ∀ B, Action(act, G, X) → Equidecomposable(act, G, X, A, B) → " +
-    "∃ f, BijectiveBetween(f, A, B) ∧ PiecewiseMoved(act, G, X, A, f)",
+    "∃ (f : A ⤖ B), PiecewiseMoved(act, G, X, A, f)",
   "Grace.Cumulus.Algebra.Group.Paradox.SchroederBernstein.Equidecomposable.of_bijection":
     "∀ act, ∀ G, ∀ X, ∀ A, ∀ B, ∀ f, Action(act, G, X) → BijectiveBetween(f, A, B) → " +
     "PiecewiseMoved(act, G, X, A, f) → Equidecomposable(act, G, X, A, B)",

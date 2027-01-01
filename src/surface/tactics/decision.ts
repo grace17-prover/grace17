@@ -202,7 +202,9 @@ export function positivityTactic(context: PositivityTacticContext): void {
     }
   }
   if (!proof) {
-    throw new SurfaceError(line.number, `positivity could not prove ${formatFormula(current.goal)}; it proves 0 < e, 0 ≤ e, and e ≠ 0 ` +
+    const shown = formatFormula(current.goal, goalDisplayOptions(kernel, scope,
+      [...current.assumptions, ...[...current.locals.values()].map(item => item.formula)], [current.goal]));
+    throw new SurfaceError(line.number, `positivity could not prove ${shown}; it proves 0 < e, 0 ≤ e, and e ≠ 0 ` +
       "for a real e built from sums, products, quotients, powers, absolute values, square roots, exp, and terms whose sign is a fact in context");
   }
   close(line, proof);
