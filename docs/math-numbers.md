@@ -290,9 +290,33 @@ theorem) and `wilson.theorem`, and Wilson's converse too:
 `wilson.characterization` says that `n > 1` is prime exactly when
 `((n - 1)! + 1) % n = 0`.
 
-Fermat's theorem is often stated as `a ^ p ≡ a (mod p)`. That form follows
-from the library's: `a ^ p = a * a ^ (p - 1)`, and the remainder of a
-product is the remainder of the product of the remainders, `mod.mul`:
+Fermat's theorem is often stated as `a ^ p ≡ a (mod p)`, for every `a`.
+The library writes congruence modulo `n` on the naturals as
+`a ≡ b ⁽ᵐᵒᵈ⁾ n`, which stands for `CongruentMod(a, b, n)`, that is
+`a % n = b % n`; a notation's fixed symbols cannot contain letters, so the
+`mod` is a superscript. `CongruentMod.fermat_pow` is this form of the
+theorem:
+
+```g17 import=Grace.Cumulus.NumberTheory.ModularMore
+theorem fermat.congruence (a p : Nat)
+  requires prime : Prime(p)
+  shows a ^ p ≡ a ⁽ᵐᵒᵈ⁾ p
+proof
+  exact CongruentMod.fermat_pow with prime
+
+theorem fermat.congruence_seven
+  shows 3 ^ 7 ≡ 3 ⁽ᵐᵒᵈ⁾ 7
+proof
+  unfold CongruentMod
+  compute
+```
+
+`unfold CongruentMod` turns the congruence into the equation of remainders
+`3 ^ 7 % 7 = 3 % 7`, which `compute` evaluates.
+
+For `a` not divisible by `p` the congruence follows from the first form of
+the theorem: `a ^ p = a * a ^ (p - 1)`, and the remainder of a product is
+the remainder of the product of the remainders, `mod.mul`:
 
 ```g17 import=Grace.Cumulus.NumberTheory.Euler,Grace.Cumulus.Nat.SubtractionLemmas
 theorem fermat.power (a p : Nat)
