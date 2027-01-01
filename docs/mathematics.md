@@ -23,9 +23,13 @@ covers the mathematics you care about.
    sums, strong induction, and primes
 4. [Integers and rationals](math-int.md): ring arithmetic, order, absolute
    value, and the density of the rationals
+5. [The real numbers and inequalities](math-reals.md): identities and
+   inequalities in the ordered field ℝ, squares, absolute value, minimum and
+   maximum, and square roots
+6. [Sequences and limits](math-limits.md): sequences as functions, the ε–N
+   definition of a limit, and the first theorems about limits proved from it
 
-More chapters arrive as I go through each area of Cumulus: the real numbers
-and inequalities, sequences and limits, algebraic
+More chapters arrive as I go through each area of Cumulus: algebraic
 structures, linear algebra, number theory, and topology.
 
 ## Conventions

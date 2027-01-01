@@ -1,0 +1,361 @@
+# Sequences and limits
+
+*Chapter 6 of [Mathematics in Grace17](mathematics.md).*
+
+A sequence of reals is a function from ℕ to ℝ, and it converges to `L` when
+its terms are eventually within every positive distance of `L`. This
+chapter states that definition as the library does, proves the first
+theorems of analysis from it with the ε–N arguments of a first course, and
+then shows where the library already has them. Every example imports
+`Grace.Cumulus.Real`.
+
+## Sequences
+
+A sequence is written as a function of its index:
+
+```g17 import=Grace.Cumulus.Real
+theorem reciprocals
+  shows RealSequence(fun n => 1 / (n + 1))
+proof
+  typecheck
+```
+
+`fun n => 1 / (n + 1)` is the sequence 1, 1/2, 1/3, …. `RealSequence(u)`
+says that `u` is a function from ℕ to ℝ, so its argument fixes the domain
+of `n`, and the body is read in ℝ: `n + 1` is the natural number cast to a
+real. The same sequence can be written `(λ n, 1 / (n + 1))`, with
+parentheses because the comma would otherwise separate arguments, or with
+its domain, `(n ∈ ℕ ↦ 1 / (n + 1))`; all three are the same term. A
+sequence is a set of pairs like any function, and `typecheck` proves that
+this one takes its values in ℝ.
+
+The `n`-th term of a sequence `u` is `u(n)`, which Grace17 prints as `uₙ`.
+A binder `(u : RealSequence)` introduces a sequence of reals by name, as
+"let u be a real sequence" does on paper, and then `u(n)` is a real.
+
+## The definition of a limit
+
+Here is convergence as Cumulus defines it, in
+`Grace.Cumulus.Real.Analysis.Sequences`:
+
+```g17 fragment
+predicate ConvergesTo (u : Set) (L : Real) :=
+  RealSequence(u) ∧
+  (∀ E ∈ ℝ, 0 < E →
+    ∃ N ∈ ℕ, ∀ n ∈ ℕ, N ≤ n →
+      uₙ ∈ openBall(L, E))
+```
+
+It is the definition from the textbook, with the distance written as a
+ball: `openBall(L, E)` is the set of reals within distance `E` of `L`. Two
+library facts translate between the ball and the absolute value:
+`openBall.abs` turns `x ∈ openBall(L, E)` into `|x - L| < E`, and
+`openBall.of_abs` turns it back. A proof of convergence from the
+definition therefore has the shape of the paper proof: take ε > 0, choose
+N, let n ≥ N, and bound `|uₙ - L|`.
+
+## Constant sequences
+
+The first example is the sequence that never moves. Every term is already
+at the limit, so any `N` will do:
+
+```g17 import=Grace.Cumulus.Real
+theorem constant_converges (c : Real)
+  shows ConvergesTo(fun n => c, c)
+proof
+  constructor
+  . typecheck
+  . intros ε real positive
+    witness 0
+    constructor
+    . typecheck
+    . intros n natural after
+      apply openBall.of_abs
+      simp
+      linarith
+```
+
+`constructor` splits the definition into its two conjuncts: the sequence
+is a real sequence, which `typecheck` proves, and the ε–N condition.
+`intros ε real positive` takes ε, its membership in ℝ, and `0 < ε`;
+`witness 0` chooses `N = 0`, and `typecheck` proves `0 ∈ ℕ`. For `n ≥ 0`,
+`apply openBall.of_abs` leaves the goal `|(k ∈ ℕ ↦ c)(n) + (-c)| < ε`: the
+goal pane prints the lambda with its domain, and the difference as a sum
+with a negation. `simp` applies the lambda, and what remains,
+`|c + (-c)| < ε`, is `linarith` from `0 < ε`.
+
+*Try it.* Put the cursor on `simp` and then on `linarith`, and watch the
+goal change. Then delete `simp`: `linarith` fails, because it does not
+apply the lambda, and `(k ∈ ℕ ↦ c)(n)` is an unknown to it.
+
+## The reciprocals tend to zero
+
+The sequence 1/(n + 1) tends to 0 because the reals are Archimedean: for
+every ε > 0 there is a natural number `N` above 1/ε, and then every term
+from the `N`-th on is below ε. The library states the Archimedean property
+as `Real.below_natural`: every real `M` has a natural number `N` with
+`M < N`.
+
+```g17 import=Grace.Cumulus.Real
+theorem reciprocals_converge
+  shows ConvergesTo(fun n => 1 / (n + 1), (0:R))
+proof
+  constructor
+  . typecheck
+  . intros ε real positive
+    obtain ⟨N, natural, above⟩ := Real.below_natural at 1 / ε
+    witness N
+    constructor
+    . typecheck
+    . intros n naturalN after
+      apply openBall.of_abs
+      simp
+      have grow : realNat(N) ≤ realNat(n + 1) by
+        exact realNat.monotone with (by arith)
+      have inverse : 0 < 1 / ε by positivity
+      have denominator : 0 < realNat(n + 1) by linarith
+      have cancel : ε * (1 / ε) = 1 by field
+      have back : 1 / realNat(n + 1) * realNat(n + 1) = 1 by field
+      have small : 1 / realNat(n + 1) < ε by nlinarith
+      have termPositive : 0 < 1 / realNat(n + 1) by positivity
+      linarith
+```
+
+`realNat(n + 1)` is the natural number `n + 1` as a real, the cast that
+`(n + 1)` in the statement denotes. The argument, after `simp`, is the one
+on paper. The denominator is at least `N`, which is above 1/ε, so it is
+positive (`grow`, `inverse`, `denominator`). Then 1/(n + 1) < ε: multiply
+through by ε(n + 1), which is what `nlinarith` does with the two
+cancellation facts `cancel` and `back`. Finally the term is positive, so
+its absolute value is itself, and `linarith` closes
+`|1 / realNat(n + 1) + (-0)| < ε`.
+
+The limit is written `(0:R)`, the real zero. Written `0` alone it would
+be the natural number zero, which is a different set.
+
+*Try it.* Delete the line `have back …` and step onto `nlinarith`: it fails,
+because it no longer knows that `1 / realNat(n + 1)` is the inverse of the
+denominator. Then delete `with (by arith)` in `grow`: Grace17 answers that
+`realNat.monotone needs evidence for N ≤ n + 1`, the premise that `arith`
+proved from `N ≤ n`.
+
+## The limit of a sum
+
+If `u` tends to `L` and `v` tends to `M`, then `u + v` tends to `L + M`.
+The proof splits ε in half: from some point on `u` is within ε/2 of `L`, from
+some point on `v` is within ε/2 of `M`, and from the later of the two
+points on the sum is within ε of `L + M`.
+
+```g17 import=Grace.Cumulus.Real
+theorem sum_converges (u v : RealSequence) (L M : Real)
+  requires hu : ConvergesTo(u, L)
+  requires hv : ConvergesTo(v, M)
+  shows ConvergesTo(fun n => u(n) + v(n), L + M)
+proof
+  obtain ⟨_, closeU⟩ := hu
+  obtain ⟨_, closeV⟩ := hv
+  constructor
+  . typecheck
+  . intros ε real positive
+    have half : 0 < ε / 2 by positivity
+    obtain ⟨N₁, natural₁, afterU⟩ := closeU with ε / 2, half
+    obtain ⟨N₂, natural₂, afterV⟩ := closeV with ε / 2, half
+    witness N₁ + N₂
+    constructor
+    . typecheck
+    . intros n natural after
+      have nearU := afterU with n, natural, (by arith)
+      have nearV := afterV with n, natural, (by arith)
+      have boundU := openBall.abs with nearU
+      have boundV := openBall.abs with nearV
+      apply openBall.of_abs
+      simp
+      linarith
+```
+
+The binder `(u v : RealSequence)` says that `u` and `v` are real
+sequences, so their terms are reals wherever a step needs it.
+`obtain ⟨_, closeU⟩ := hu` takes the definition apart, keeping its second
+conjunct, and `closeU with ε / 2, half` is the ε–N condition for `u` at
+ε/2: it gives `N₁` and the fact that every later term is in the ball. The two
+`(by arith)` prove `N₁ ≤ n` and `N₂ ≤ n` from `N₁ + N₂ ≤ n`: taking
+`N₁ + N₂` in place of the larger of the two saves a case split and works
+just as well. At the end the goal is `|uₙ + vₙ + (-(L + M))| < ε`, and
+`linarith` proves it from `boundU : |uₙ + (-L)| < ε / 2` and
+`boundV : |vₙ + (-M)| < ε / 2`; the triangle inequality is inside
+`linarith`, as in the previous chapter.
+
+*Try it.* Replace both `ε / 2` in the `obtain` lines with `ε` (and `half`
+with `positive`). Every step still checks except the last: `linarith`
+cannot get below ε from two bounds of ε. Then adapt the proof to show that
+`fun n => u(n) - v(n)` tends to `L - M`.
+
+## Limits are unique
+
+A sequence cannot converge to two different limits. If `L ≠ M`, take ε to
+be half the distance between them: from some point on the terms are within
+ε of both, and the triangle inequality puts `L` and `M` closer than they
+are.
+
+```g17 import=Grace.Cumulus.Real
+theorem limit_unique (u : RealSequence) (L M : Real)
+  requires hL : ConvergesTo(u, L)
+  requires hM : ConvergesTo(u, M)
+  shows L = M
+proof
+  by_contra different
+  have gap : 0 < |L - M| / 2 by positivity
+  obtain ⟨_, closeL⟩ := hL
+  obtain ⟨_, closeM⟩ := hM
+  obtain ⟨N₁, natural₁, afterL⟩ := closeL with |L - M| / 2, gap
+  obtain ⟨N₂, natural₂, afterM⟩ := closeM with |L - M| / 2, gap
+  have nearL := afterL with N₁ + N₂, (by typecheck), (by arith)
+  have nearM := afterM with N₁ + N₂, (by typecheck), (by arith)
+  have boundL := openBall.abs with nearL
+  have boundM := openBall.abs with nearM
+  linarith
+```
+
+`by_contra different` assumes `¬(L = M)` and asks for a contradiction.
+`positivity` proves the radius positive from that assumption: an absolute
+value is positive when its argument is not zero. The rest is the sum
+proof's pattern at the single index `N₁ + N₂`. `linarith` finds the
+contradiction in
+`|L - M| ≤ |u(N₁ + N₂) - L| + |u(N₁ + N₂) - M| < |L - M|`.
+
+## Using the library
+
+The library proves these theorems and many more: products, quotients,
+powers, the squeeze theorem, and that a convergent sequence is bounded from
+some point on. `exact?` finds them when the statement matches:
+
+```g17 import=Grace.Cumulus.Real
+theorem limit_unique_again (u : RealSequence) (L M : Real)
+  requires hL : ConvergesTo(u, L)
+  requires hM : ConvergesTo(u, M)
+  shows L = M
+proof
+  exact ConvergesTo.unique with hL, hM
+```
+
+The library writes the sum of two sequences as a named sequence,
+`addSequence(u, v)`, and proves its law, `ConvergesTo.add`, for that name.
+To use it for the sequence written with a lambda, I show that the two
+sequences have the same terms, with `ConvergesTo.of_equal_terms`, and
+`addSequence.value` gives the terms of the named one:
+
+```g17 import=Grace.Cumulus.Real
+theorem sum_converges_again (u v : RealSequence) (L M : Real)
+  requires hu : ConvergesTo(u, L)
+  requires hv : ConvergesTo(v, M)
+  shows ConvergesTo(fun n => u(n) + v(n), L + M)
+proof
+  have sum := ConvergesTo.add with hu, hv
+  have sequence : RealSequence(fun n => u(n) + v(n)) by typecheck
+  apply ConvergesTo.of_equal_terms with sequence, sum
+  intros n natural
+  simp
+  rw addSequence.value
+```
+
+*Try it.* Replace the proof of `limit_unique_again` with `exact?` and read
+the suggestion: it names `ConvergesTo.unique` with every argument spelled
+out, where `with hL, hM` is enough. Then look up `ConvergesTo.mul` with
+`g17 search 'name:ConvergesTo'` or in the Workbench's library search, and
+state the law for the product of two sequences.
+
+## Exercises
+
+```g17 import=Grace.Cumulus.Real exercise
+theorem exercise.eventually_bounded (u : RealSequence) (L : Real)
+  requires hu : ConvergesTo(u, L)
+  shows ∃ N ∈ ℕ, ∀ n ∈ ℕ, N ≤ n → |u(n)| < |L| + 1
+proof
+  sorry
+```
+
+```g17 import=Grace.Cumulus.Real exercise
+theorem exercise.twice (u : RealSequence) (L : Real)
+  requires hu : ConvergesTo(u, L)
+  shows ConvergesTo(fun n => 2 * u(n), 2 * L)
+proof
+  sorry
+```
+
+```g17 import=Grace.Cumulus.Real exercise
+theorem exercise.absolute (u : RealSequence) (L : Real)
+  requires hu : ConvergesTo(u, L)
+  shows ConvergesTo(fun n => |u(n)|, |L|)
+proof
+  sorry
+```
+
+## Solutions
+
+```g17 import=Grace.Cumulus.Real
+theorem solution.eventually_bounded (u : RealSequence) (L : Real)
+  requires hu : ConvergesTo(u, L)
+  shows ∃ N ∈ ℕ, ∀ n ∈ ℕ, N ≤ n → |u(n)| < |L| + 1
+proof
+  obtain ⟨_, close⟩ := hu
+  obtain ⟨N, natural, after⟩ := close with (1:R), (by linarith)
+  witness N
+  constructor
+  . exact natural
+  . intros n naturalN later
+    have near := after with n, naturalN, later
+    have bound := openBall.abs with near
+    linarith
+```
+
+ε = 1 gives `|uₙ - L| < 1`, and the estimate `near_point` of the previous
+chapter does the rest. The radius is written `(1:R)`, the real one, for the
+same reason as the limit `(0:R)` above.
+
+```g17 import=Grace.Cumulus.Real
+theorem solution.twice (u : RealSequence) (L : Real)
+  requires hu : ConvergesTo(u, L)
+  shows ConvergesTo(fun n => 2 * u(n), 2 * L)
+proof
+  obtain ⟨_, close⟩ := hu
+  constructor
+  . typecheck
+  . intros ε real positive
+    have half : 0 < ε / 2 by positivity
+    obtain ⟨N, natural, after⟩ := close with ε / 2, half
+    witness N
+    constructor
+    . exact natural
+    . intros n naturalN later
+      have near := after with n, naturalN, later
+      have bound := openBall.abs with near
+      apply openBall.of_abs
+      simp
+      linarith
+```
+
+```g17 import=Grace.Cumulus.Real
+theorem solution.absolute (u : RealSequence) (L : Real)
+  requires hu : ConvergesTo(u, L)
+  shows ConvergesTo(fun n => |u(n)|, |L|)
+proof
+  obtain ⟨_, close⟩ := hu
+  constructor
+  . typecheck
+  . intros ε real positive
+    obtain ⟨N, natural, after⟩ := close with ε, positive
+    witness N
+    constructor
+    . exact natural
+    . intros n naturalN later
+      have near := after with n, naturalN, later
+      have bound := openBall.abs with near
+      apply openBall.of_abs
+      simp
+      linarith
+```
+
+The same `N` works, because `||uₙ| - |L|| ≤ |uₙ - L|`: the reverse
+triangle inequality, which `linarith` knows.
+
+Previous: [The real numbers and inequalities](math-reals.md).
