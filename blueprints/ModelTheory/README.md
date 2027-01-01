@@ -169,6 +169,9 @@ rules `starFun.class`, `starFun.extends`, `starSet.mem_iff`,
 `hyperreals.classes`, `hyperreals.non_archimedean`, and
 `star.not_surjective`, and the isomorphism of the ordered field of
 hyperreals with the ultrapower of the ordered field of reals are ZF.
+The audit of HyperrealsRealClosed shows Choice in all three of its
+theorems, each through `hyperField.elementarily_equivalent` (and so
+`Los.theorem`); only the private `ringNat.realNat` is ZF.
 
 ## Design decisions
 
@@ -1229,7 +1232,7 @@ private to its module`) until a new session.
 | Nonstandard | 25 | 0 | 25 |
 | InfinitesimalCalculus | 22 | 0 | 22 |
 | RealClosed | 44 | 43 | 1 |
-| HyperrealsRealClosed | 3 | 0 | 3 |
+| HyperrealsRealClosed | 5 | 5 | 0 |
 | ParametricPolynomials | 64 | 64 | 0 |
 | RealClosedPolynomials | 5 | 0 | 5 |
 | Muchnik | 49 | 49 | 0 |
@@ -1242,7 +1245,7 @@ private to its module`) until a new session.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **810** | **662** | **148** |
+| **total** | **812** | **667** | **145** |
 <!-- /blueprint-status -->
 
 Statements found false as first written, and restated:
