@@ -13,7 +13,9 @@
 module ModelTheory.PrimeClosure
 import PowerRoots
 import Grace.Cumulus.Algebra.SpanCoefficients
+import Grace.Cumulus.Algebra.IntegralAdjoin
 import Grace.Cumulus.Cardinal.CountableClosure
+import Grace.Cumulus.List.Lists
 
 -- The elements fixed by x ↦ x^(pᵐ), and those fixed by one such map.
 def fixedBy (B times unit : Set) (p m : Nat) : Set :=
@@ -52,6 +54,20 @@ private theorem closure.zero_exponent (p m : Nat)
 proof
   have zero : m * 0 = 0 := mul.right_zero at m
   rw [zero, pow.zero]
+
+private theorem closure.gap (i j : Nat)
+  requires below : i < j
+  shows ∃ d, Nat(d) ∧ d ≠ 0 ∧ j = add(d, i)
+proof
+  obtain ⟨k, kNat, sum⟩ := below
+  have dNat : Nat(succ(k)) by typecheck
+  refine ⟨succ(k), dNat, ?_, ?_⟩
+  . intro zero
+    have disjoint := Naturals.disjoint.zero.succ at k
+    symm at zero
+    exact disjoint with zero
+  . rw ← sum
+    arith
 
 section Powers
 variable (B plus o minus times unit : Set)
@@ -94,6 +110,150 @@ proof
   exact fixedBy.power_multiple with ring, xIn, xFixed
 
 end Powers
+
+-- The lists of length k over E; finitely many when E is finite.
+def listsOfLength (E : Set, k : Nat) : Set := {cs ∈ lists(E) | length{E}(cs) = k}
+
+theorem listsOfLength.finite (E : Set) (k : Nat)
+  requires finite : Finite(E)
+  shows Finite(listsOfLength(E, k))
+proof
+  induction k
+  | zero =>
+    have single := Finite.singleton at []
+    apply Finite.subset with single
+    intros cs hcs
+    obtain ⟨listMember, size⟩ := hcs
+    have list := (lists.membership at E, cs).forward with listMember
+    have criterion := length.nil_iff at E, cs with list
+    have empty := criterion.forward with size
+    rw empty
+    exact singleton.self at []
+  | succ(j) using ih =>
+    have pairs := Finite.product with finite, ih
+    have values : ∀ t ∈ E × listsOfLength(E, j), fst(t) :: snd(t) ∈ lists(E)
+      intros t ht
+      have head := fst.member at t, E, listsOfLength(E, j) with ht
+      have tail := snd.member at t, E, listsOfLength(E, j) with ht
+      obtain ⟨tailMember, _⟩ := tail
+      have tailList := (lists.membership at E, snd(t)).forward with tailMember
+      have longer : List(E, fst(t) :: snd(t)) by typecheck
+      exact (lists.membership at E, fst(t) :: snd(t)).backward with longer
+    have consFunction : (t ∈ E × listsOfLength(E, j) ↦ fst(t) :: snd(t)) :
+        E × listsOfLength(E, j) → lists(E) by typecheck
+    have image := Finite.function_image with consFunction, pairs,
+      (Subset.reflexive at E × listsOfLength(E, j))
+    apply Finite.subset with image
+    intros cs hcs
+    obtain ⟨listMember, size⟩ := hcs
+    have list := (lists.membership at E, cs).forward with listMember
+    have shapes := List.cases at E, cs with list
+    cases shapes with empty | nonempty
+    . exfalso
+      rw [empty, length.nil] at size
+      exact Naturals.disjoint.zero.succ at j with size
+    . obtain ⟨a, aIn, tail, tailList, shape⟩ := nonempty
+      rw [shape, length.cons] at size
+      have tailSize := Naturals.injective.succ with size
+      have tailMember := (lists.membership at E, tail).backward with tailList
+      have tailIn : tail ∈ listsOfLength(E, j) := ⟨tailMember, tailSize⟩
+      have pair := product.pair at a, tail, E, listsOfLength(E, j) with aIn, tailIn
+      apply functionImage.membership.backward
+      refine ⟨listMember, (a, tail), pair, ?_⟩
+      rw shape
+      simp [pair]
+      rw [fst.pair, snd.pair]
+
+-- A list whose entries lie in S is a list over S.
+theorem List.restrict_carrier (A S : Set) (xs : List(A))
+  requires inside : listSupport{A}(xs) ⊆ S
+  shows List(S, xs)
+proof
+  induction xs
+  | List.nil =>
+    intro inside
+    typecheck
+  | List.cons(a, tail) using ih =>
+    intro inside
+    have aIn : a ∈ A by assumption
+    rw listSupport.cons at inside
+    have head := inside with a, (insert.self at a, listSupport{A}(tail))
+    have rest : listSupport{A}(tail) ⊆ S
+      intros y hy
+      exact inside with y, (insert.contains with hy)
+    have tailList := ih with rest
+    typecheck
+
+-- Powers stay in a subring.
+theorem IsSubring.power_closed (A add zero neg mul one T x : Set) (n : Nat)
+  requires subring : IsSubring(A, add, zero, neg, mul, one, T)
+  requires member : x ∈ T
+  shows monoidPow(mul, one, x, n) ∈ T
+proof
+  induction n
+  | zero =>
+    rw monoidPow.zero
+    exact IsSubring.one_closed with subring
+  | succ(k) using ih =>
+    rw monoidPow.succ
+    have products := IsSubring.mul_closed with subring
+    exact products with x, member, monoidPow(mul, one, x, k), ih
+
+section RingFacts
+variable (C sum oc inverse product u : Set)
+notation ring L := (C, sum, oc, inverse, product, u)
+hypothesis ring : IsCommRing(L)
+
+private theorem unit_product.zero (x y : Set)
+  requires hx : x ∈ L
+  requires hy : y ∈ L
+  requires equal : L[x - x] = L[y * 1]
+  shows y = L[0]
+proof
+  have back : y = L[y * 1] by ring
+  rw [back, ← equal]
+  ring
+
+end RingFacts
+
+section FieldFrobenius
+variable (C sum oc inverse product e : Set)
+variable (p : Nat)
+notation ring L := (C, sum, oc, inverse, product, e)
+hypothesis field : IsField(L)
+hypothesis prime : Prime(p)
+hypothesis char : ringNat(sum, oc, e, p) = oc
+
+-- x ↦ x^(pⁿ) is injective on a field of characteristic p.
+theorem frobenius.injective_parts (x y : Set) (n : Nat)
+  requires hx : x ∈ L
+  requires hy : y ∈ L
+  requires equal : monoidPow(product, e, x, pow(p, n)) = monoidPow(product, e, y, pow(p, n))
+  shows x = y
+proof
+  have comm := IsField.comm_ring with field
+  have negY : L[-y] ∈ L by typecheck
+  have difference : L[x - y] ∈ L by typecheck
+  have sumPower := frobenius.add_pow_parts at C, sum, oc, inverse, product, e, p, x, L[-y], n
+    with comm, prime, char, hx, negY
+  have negPower := frobenius.neg_pow_parts at C, sum, oc, inverse, product, e, p, y, n
+    with comm, prime, char, hy
+  rw [negPower, equal] at sumPower
+  have xq : L[y ^ (p ^ n)] ∈ L by typecheck
+  have cancel : L[y ^ (p ^ n) + -(y ^ (p ^ n))] = L[0] by ring
+  rw cancel at sumPower
+  by_contra different
+  have nonzero : L[x - y] ≠ L[0]
+    intro vanish
+    apply different
+    have back : x = L[(x - y) + y] by ring
+    rw [back, vanish]
+    ring
+  have never := IsField.power_nonzero at C, sum, oc, inverse, product, e, L[x - y], pow(p, n)
+    with field, difference, nonzero
+  exact never with sumPower
+
+end FieldFrobenius
 
 section Closure
 variable (B plus o minus times unit e : Set)
@@ -350,6 +510,142 @@ proof
   apply functionImage.membership.backward
   exact ⟨aIn, (m, i), pair, same⟩
 
+-- A root α, in a field over Ω, of a monic polynomial with coefficients in
+-- the finite field fixedBy(N) is fixed by some x ↦ x^(pᴹ): the ring it
+-- generates over fixedBy(N) is finite, so two Frobenius powers of α agree.
+theorem fixedBy.adjoined_root (C sum oc inverse product u f α : Set) (N : Nat) (cs : List(B))
+  requires fieldL : IsField(C, sum, oc, inverse, product, u)
+  requires hom : IsRingHom(f, B, plus, o, minus, times, unit, C, sum, oc, inverse, product, u)
+  requires element : α ∈ C
+  requires nonzero : N ≠ 0
+  requires coefficients : listSupport{B}(cs) ⊆ fixedBy(B, times, unit, p, N)
+  requires root : monicValue{B}(f, sum, product, u, α, cs) = oc
+  shows ∃ M ∈ ℕ, M ≠ 0 ∧ monoidPow(product, u, α, pow(p, M)) = α
+proof
+  have comm := IsField.comm_ring with field
+  have commL := IsField.comm_ring with fieldL
+  have fFunction := IsRingHom.function with hom
+  -- E = fixedBy(N), a finite subring, and the algebra over it generated by α.
+  have sub := frobenius.fixed_subring at B, plus, o, minus, times, unit, p, N with comm, prime, char
+  rw (fixedBy.eq at B, plus, o, minus, times, unit, p, N with comm) at sub
+  obtain ⟨finiteE, _⟩ := fixedBy.finite_roots at B, plus, o, minus, times, unit, e, p, N
+    with field, prime, char, function, roots, nonzero
+  have commE := IsSubring.comm_ring with comm, sub
+  have inclusion := IsSubring.inclusion_hom with comm, sub
+  have homE := IsRingHom.compose with commE, inclusion, hom
+  have inclusionFunction := IsRingHom.function with inclusion
+  have csE := List.restrict_carrier at B, fixedBy(B, times, unit, p, N), cs with coefficients
+  have agreement : ∀ a ∈ fixedBy(B, times, unit, p, N),
+      compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C)(a) =
+      f(identity(fixedBy(B, times, unit, p, N))(a))
+    intros a ha
+    exact compose.apply with inclusionFunction, fFunction, ha
+  have change := monicValue.change_coefficients at fixedBy(B, times, unit, p, N), B, sum, product,
+    identity(fixedBy(B, times, unit, p, N)), f,
+    compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), u, α, cs
+    with inclusionFunction, agreement
+  have same := listMap.identity at fixedBy(B, times, unit, p, N), cs
+  rw [same, root] at change
+  have integral : IntegralOver(compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), fixedBy(B, times, unit, p, N), C, sum, oc, product, u, α) := ⟨element, cs, csE, change⟩
+  obtain ⟨G, finiteG, GSub, spans⟩ := IntegralOver.finite_adjoin at fixedBy(B, times, unit, p, N), restrict(plus, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), o, restrict(minus, fixedBy(B, times, unit, p, N)), restrict(times, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), unit,
+    C, sum, oc, inverse, product, u, compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), α with commE, commL, homE, element, integral
+  -- The algebra generated by α over E is finite.
+  have adjoinBound := algebraAdjoin.subset at fixedBy(B, times, unit, p, N), restrict(plus, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), o, restrict(minus, fixedBy(B, times, unit, p, N)), restrict(times, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), unit,
+    C, sum, oc, inverse, product, u, compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), {α} with commE, commL, homE
+  have GC := Subset.transitive with GSub, adjoinBound
+  obtain ⟨xs, xsList, covers⟩ := Finite.cover_in with finiteG, GC
+  have xsBound := listSupport.subset at C, xs with xsList
+  have spanMono := linearSpan.mono at fixedBy(B, times, unit, p, N), restrict(plus, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), o, restrict(minus, fixedBy(B, times, unit, p, N)), restrict(times, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), unit, C, sum, oc, inverse, product, u, compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), G,
+    listSupport{C}(xs) with commE, commL, homE, xsBound, covers
+  have coefficientsOf := linearSpan.list_coefficients at fixedBy(B, times, unit, p, N), restrict(plus, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), o, restrict(minus, fixedBy(B, times, unit, p, N)), restrict(times, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), unit, C, sum, oc, inverse, product, u,
+    compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), xs with commE, commL, homE
+  have combinationValues : ∀ ds ∈ listsOfLength(fixedBy(B, times, unit, p, N), length{C}(xs)),
+      linearCombination(fixedBy(B, times, unit, p, N), o, C, sum, oc, product, compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), xs, ds) ∈ C
+    intros ds hds
+    obtain ⟨dsMember, _⟩ := hds
+    have dsList := (lists.membership at fixedBy(B, times, unit, p, N), ds).forward with dsMember
+    exact linearCombination.closed at fixedBy(B, times, unit, p, N), restrict(plus, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), o, restrict(minus, fixedBy(B, times, unit, p, N)), restrict(times, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), unit, C, sum, oc, inverse, product, u, compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), xs, ds
+      with commE, commL, homE
+  have combinationFunction : (ds ∈ listsOfLength(fixedBy(B, times, unit, p, N), length{C}(xs)) ↦
+      linearCombination(fixedBy(B, times, unit, p, N), o, C, sum, oc, product, compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), xs, ds)) :
+      listsOfLength(fixedBy(B, times, unit, p, N), length{C}(xs)) → C by typecheck
+  have finiteLists := listsOfLength.finite at fixedBy(B, times, unit, p, N), length{C}(xs) with finiteE
+  have finiteImage := Finite.function_image with combinationFunction, finiteLists,
+    (Subset.reflexive at listsOfLength(fixedBy(B, times, unit, p, N), length{C}(xs)))
+  have adjoinInImage : algebraAdjoin(compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), fixedBy(B, times, unit, p, N), C, sum, oc, inverse, product, u, {α}) ⊆
+      functionImage((ds ∈ listsOfLength(fixedBy(B, times, unit, p, N), length{C}(xs)) ↦
+        linearCombination(fixedBy(B, times, unit, p, N), o, C, sum, oc, product, compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), xs, ds)),
+        listsOfLength(fixedBy(B, times, unit, p, N), length{C}(xs)), C)
+    intros y hy
+    have yC := adjoinBound with y, hy
+    rw ← spans at hy
+    have inSpan := spanMono with y, hy
+    obtain ⟨ds, dsList, dsLength, shape⟩ := coefficientsOf with y, inSpan
+    have dsMember := (lists.membership at fixedBy(B, times, unit, p, N), ds).backward with dsList
+    have dsIn : ds ∈ listsOfLength(fixedBy(B, times, unit, p, N), length{C}(xs)) := ⟨dsMember, dsLength⟩
+    apply functionImage.membership.backward
+    refine ⟨yC, ds, dsIn, ?_⟩
+    simp [dsIn]
+  have finiteAdjoin := Finite.subset with finiteImage, adjoinInImage
+  -- The Frobenius powers of α lie in it, so two of them agree.
+  have singletonBound : {α} ⊆ C
+    intros y hy
+    have isα := singleton.membership.forward with hy
+    rw isα
+    exact element
+  have subalgebra := algebraAdjoin.subalgebra at fixedBy(B, times, unit, p, N), restrict(plus, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), o, restrict(minus, fixedBy(B, times, unit, p, N)), restrict(times, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), unit, C, sum, oc, inverse, product, u, compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C),
+    {α} with commE, commL, homE, singletonBound
+  have subring := Subalgebra.subring with subalgebra
+  have contains := algebraAdjoin.contains at fixedBy(B, times, unit, p, N), restrict(plus, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), o, restrict(minus, fixedBy(B, times, unit, p, N)), restrict(times, fixedBy(B, times, unit, p, N) × fixedBy(B, times, unit, p, N)), unit, C, sum, oc, inverse, product, u, compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C),
+    {α} with commE, commL, homE, singletonBound
+  have αIn := contains with α, (singleton.self at α)
+  have powersIn : ∀ i ∈ ℕ, monoidPow(product, u, α, pow(p, i)) ∈ algebraAdjoin(compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), fixedBy(B, times, unit, p, N), C, sum, oc, inverse, product, u, {α})
+    intros i hi
+    exact IsSubring.power_closed with subring, αIn
+  have powersFunction : (i ∈ ℕ ↦ monoidPow(product, u, α, pow(p, i))) : ℕ → algebraAdjoin(compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), fixedBy(B, times, unit, p, N), C, sum, oc, inverse, product, u, {α}) by typecheck
+  have collision : ∃ i ∈ ℕ, ∃ j ∈ ℕ, i ≠ j ∧
+      monoidPow(product, u, α, pow(p, i)) = monoidPow(product, u, α, pow(p, j))
+    by_contra none
+    have injective : InjectiveBetween((i ∈ ℕ ↦ monoidPow(product, u, α, pow(p, i))), ℕ, algebraAdjoin(compose(f, identity(fixedBy(B, times, unit, p, N)), fixedBy(B, times, unit, p, N), B, C), fixedBy(B, times, unit, p, N), C, sum, oc, inverse, product, u, {α}))
+      apply Injective.of_pointwise with powersFunction
+      intros i hi j hj agree
+      by_contra different
+      apply none
+      simp [hi, hj] at agree
+      exact ⟨i, hi, j, hj, different, agree⟩
+    have finiteN := Injective.finite_domain with injective, finiteAdjoin
+    exact omega.infinite with finiteN
+  obtain ⟨i, hi, j, hj, different, agree⟩ := collision
+  have iNat := nat.omega.backward with hi
+  have jNat := nat.omega.backward with hj
+  have monoid := IsRing.multiplicative with (IsCommRing.ring with commL)
+  have charL := IsRingHom.numeral_parts at B, plus, o, minus, times, unit, C, sum, oc, inverse,
+    product, u, f, p with comm, commL, hom
+  have mapsZero := IsRingHom.zero with hom
+  rw [char, mapsZero] at charL
+  symm at charL
+  cases (Less.trichotomy at i, j with iNat, jNat) with below | rest
+  . obtain ⟨d, dNat, dNonzero, shape⟩ := closure.gap with below
+    have dIn : d ∈ ℕ by typecheck
+    rw [shape, pow.add, monoidPow.mul] at agree
+    have inner := monoidPow.closed at C, product, u, α, pow(p, d) with monoid, element
+    have fixed := frobenius.injective_parts at C, sum, oc, inverse, product, u, p, α,
+      monoidPow(product, u, α, pow(p, d)), i with fieldL, prime, charL, element, inner, agree
+    symm at fixed
+    exact ⟨d, dIn, dNonzero, fixed⟩
+  . cases rest with equal | above
+    . exfalso
+      exact different with equal
+    . obtain ⟨d, dNat, dNonzero, shape⟩ := closure.gap with above
+      have dIn : d ∈ ℕ by typecheck
+      symm at agree
+      rw [shape, pow.add, monoidPow.mul] at agree
+      have inner := monoidPow.closed at C, product, u, α, pow(p, d) with monoid, element
+      have fixed := frobenius.injective_parts at C, sum, oc, inverse, product, u, p, α,
+        monoidPow(product, u, α, pow(p, d)), j with fieldL, prime, charL, element, inner, agree
+      symm at fixed
+      exact ⟨d, dIn, dNonzero, fixed⟩
+
 -- Every monic polynomial over the closure has a root in it.
 theorem primeClosure.root (cs : List(B))
   requires coefficients : listSupport{B}(cs) ⊆ primeClosure(B, times, unit, p)
@@ -357,6 +653,66 @@ theorem primeClosure.root (cs : List(B))
   shows ∃ x ∈ primeClosure(B, times, unit, p),
     monicValue{B}(identity(B), plus, times, unit, x, cs) = o
 proof
-  sorry
+  have comm := IsField.comm_ring with field
+  have csK := List.restrict_carrier at B, primeClosure(B, times, unit, p), cs with coefficients
+  obtain ⟨N, NIn, Nnonzero, inside⟩ := primeClosure.list_common at B, plus, o, minus, times, unit, e,
+    p, cs with field, prime, char, function, roots
+  have NNat := nat.omega.backward with NIn
+  have closureSub : primeClosure(B, times, unit, p) ⊆ B
+    intros x hx
+    exact hx.left
+  have carriers := listSupport.change_carrier at primeClosure(B, times, unit, p), B, cs with closureSub
+  rw carriers at inside
+  obtain ⟨C, sum, oc, inverse, product, u, f, α, fieldL, hom, αIn, root⟩ :=
+    IsField.adjoin_root at B, plus, o, minus, times, unit, cs with field, nonconstant
+  obtain ⟨M, MIn, Mnonzero, fixed⟩ := fixedBy.adjoined_root at B, plus, o, minus, times, unit, e, p,
+    C, sum, oc, inverse, product, u, f, α, N, cs
+    with field, prime, char, function, roots, fieldL, hom, αIn, Nnonzero, inside, root
+  have MNat := nat.omega.backward with MIn
+  obtain ⟨gs, power, splits⟩ := primeClosure.splits at B, plus, o, minus, times, unit, e, p, M
+    with field, prime, char, function, roots, Mnonzero
+  have commL := IsField.comm_ring with fieldL
+  have nontrivialL := IsField.nontrivial with fieldL
+  have fFunction := IsRingHom.function with hom
+  obtain ⟨gsList, rsList, restList, factors⟩ := splits
+  obtain ⟨_, values⟩ := power
+  have factored := factors with C, sum, oc, inverse, product, u, f, commL, hom, α, αIn
+  have powered := values with C, sum, oc, inverse, product, u, f, commL, hom, α, αIn
+  rw [powered, fixed, monicValue] at factored
+  have product := linearProduct.closed at B, C, sum, oc, inverse, product, u, f, α,
+    listOf((w ∈ pow(p, M) ↦ e((M, w))), pow(p, M)) with commL, fFunction, αIn
+  have vanishes : linearProduct{B}(f, sum, inverse, product, u, α,
+      listOf((w ∈ pow(p, M) ↦ e((M, w))), pow(p, M))) = oc
+    exact unit_product.zero with commL, αIn, product, factored
+  have criterion := linearProduct.zero_iff at B, C, sum, oc, inverse, product, u, f, α,
+    listOf((w ∈ pow(p, M) ↦ e((M, w))), pow(p, M)) with fieldL, fFunction, αIn
+  obtain ⟨r, rMember, image⟩ := criterion.forward with vanishes
+  have rB := listSupport.subset at B, listOf((w ∈ pow(p, M) ↦ e((M, w))), pow(p, M))
+    with rsList, r, rMember
+  have splitsAgain : SplitsAs(B, plus, o, minus, times, unit, gs,
+      listOf((w ∈ pow(p, M) ↦ e((M, w))), pow(p, M)), []) := ⟨gsList, rsList, restList, factors⟩
+  have powerAgain : PowerCoefficients(B, plus, o, minus, times, unit, gs, pow(p, M)) :=
+    ⟨gsList, values⟩
+  have rootCriterion := SplitsAs.roots at B, plus, o, minus, times, unit, gs,
+    listOf((w ∈ pow(p, M) ↦ e((M, w))), pow(p, M)), pow(p, M), r with field, powerAgain,
+    splitsAgain, rB
+  have rFixed := rootCriterion.backward with rMember
+  have rBy : r ∈ fixedBy(B, times, unit, p, M) := fixedBy.membership.backward with ⟨rB, rFixed⟩
+  have rK := fixedBy.in_closure at B, plus, o, minus, times, unit, e, p, r, M
+    with field, prime, char, function, roots, Mnonzero, rBy
+  -- The value at r maps to the value at α = f(r), which is zero.
+  have unitIn : S[1] ∈ S by typecheck
+  have mapped := hornerAt.map at B, plus, o, minus, times, unit, C, sum, oc, inverse, product, u, f,
+    unit, r, cs with comm, hom, unitIn, rB
+  have unitImage := IsRingHom.one with hom
+  have coefficientsMapped := monicValue.mapped_coefficients at B, C, sum, product, f, u, f(r), cs
+    with fFunction
+  rw [unitImage, ← coefficientsMapped, ← image, root] at mapped
+  have valueIn := hornerAt.closed at B, plus, o, minus, times, unit, unit, r, cs with comm, unitIn, rB
+  have reflected := IsRingHom.field_reflects_zero at B, plus, o, minus, times, unit, C, sum, oc,
+    inverse, product, u, f, hornerAt{B}(plus, times, unit, r, cs)
+    with field, commL, nontrivialL, hom, valueIn, mapped
+  unfold hornerAt at reflected
+  exact ⟨r, rK, reflected⟩
 
 end Closure
