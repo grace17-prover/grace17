@@ -10,7 +10,7 @@
 const normalize = (value: string): string => value.normalize("NFKC").toLocaleLowerCase("en");
 const grams = (text: string): Set<string> => new Set(Array.from({ length: Math.max(0, text.length - 2) }, (_, i) => text.slice(i, i + 3)));
 const tokens = (text: string): string[] => text.match(/\?[\p{L}_][\p{L}\p{N}_.]*|[\p{L}\p{N}_][\p{L}\p{N}_.]*|[^\s]/gu) || [];
-const declaration = /^(private\s+)?(?:(?:noncomputable|transfinite|foundation|well-founded)\s+)*(defgraph|defchoose|defunique|def|define|predicate|class|datatype|structure|theorem|lemma|instance)\s+([^\s({:]+)/u;
+const declaration = /^(private\s+)?(?:(?:noncomputable|transfinite|foundation|well-founded)\s+)*(defgraph|defchoose|defunique|defimage|def|define|predicate|class|datatype|structure|theorem|lemma|instance)\s+([^\s({:]+)/u;
 
 /** One source declaration as the search index records it. */
 export interface SearchDeclaration {
