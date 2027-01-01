@@ -105,6 +105,8 @@ the blueprint places each use in one named theorem:
 | `compactness` | the three uses above; `compactness.iff`, `Entails.finite_part`, and `compactness.infinite_model` through it | compactness is equivalent to the ultrafilter lemma over ZF |
 | `LowenheimSkolem.downward` | Skolem witnesses | no, in general |
 | `Steinitz.isomorphic` (optional route only) | transcendence bases by Zorn | no |
+| `transfer`, `transfer.sentence`, `hyperField.elementarily_equivalent` | Łoś for an ultrapower of ℝ (`diagonal.elementary`, `ultrapower.elementarily_equivalent`) | no, in general |
+| `hyperField.ordered_field`, `star.ring_hom` | the ordered field axioms are read off `hyperField.elementarily_equivalent` | yes: each law can be checked index by index, the inverse taken pointwise by the real inverse |
 
 Everything else is ZF: the syntax, satisfaction, the coincidence lemma,
 isomorphism invariance, the Tarski–Vaught test, the ultraproduct
@@ -155,6 +157,18 @@ ranks (`SubsetChoice`). Scott's trick itself is ZF: the least ranks are
 collected by the `defimage` `leastRanks` and `LeastModelRank.exists` is
 Choice-free, as are the finite intersection property
 (`aboveFamily.finite_intersection`) and everything about `atLeast(n)`.
+The audit of Fields shows no Choice in any of its theorems. The audit of
+Hyperreals shows Choice in `transfer`, `transfer.sentence`, and
+`hyperField.elementarily_equivalent`, each through `Los.theorem` (the
+witness chosen by `SubsetChoice` at every index), and in
+`hyperField.ordered_field` and `star.ring_hom`, which read the ordered
+field axioms off that equivalence. The nonprincipal ultrafilter is the
+section hypothesis, so its existence is not among them. The computation
+rules `starFun.class`, `starFun.extends`, `starSet.mem_iff`,
+`starSet.standard`, and `star.order_iff`, the theorems
+`hyperreals.classes`, `hyperreals.non_archimedean`, and
+`star.not_surjective`, and the isomorphism of the ordered field of
+hyperreals with the ultrapower of the ordered field of reals are ZF.
 
 ## Design decisions
 
@@ -586,8 +600,29 @@ theorem integral.standard_part (f : Set) (A B I : Real)
   function over dx lying between the extreme values of *f on [x, x + dx]
   times dx.
 - **Hyperreals**: `transfer` is `diagonal.elementary` for the full
-  structure; the ordered field axioms transfer; ω is the class of
-  (realNat(0), realNat(1), …), above realNat(n) on a cofinite set.
+  structure. The ordered field of hyperreals is not reached by
+  translating sentences into the full signature: the identity of *ℝ is an
+  isomorphism from the ultrapower of (ℝ, 0, 1, +, ·, −, <) in the ordered
+  ring signature onto `orderedRingStructure(hyperField(U), hyperLess(U))`,
+  because the two ultrapowers have the same classes (both constant
+  families have the functions ℕ → ℝ as their product) and each ring symbol
+  acts on representatives as its full symbol does (`constSymbol`,
+  `opSymbol`, `funSymbol`, `relSymbol`). Łoś for that ultrapower gives
+  `hyperField.elementarily_equivalent`, and the ordered field axioms, true
+  in ℝ, come across through `orderedFieldAxioms.models_iff`. ω is the
+  class of (realNat(0), realNat(1), …), above realNat(n) on the cofinite
+  set of indices past n; it is no star, since a real equals realNat(i) for
+  at most one i and U holds no finite set.
+- **Fields**: each axiom is read in a structure by
+  `Models.allBelow_iff` (a universal closure holds when its body holds
+  under every assignment) and the values of the term builders in the
+  ring of the structure; the one-sided laws of the axioms give the
+  two-sided laws of `IsField` by commutativity. The monic root sentences
+  are read as the odd-degree ones of RealClosed: the coefficients
+  v₀, …, vₙ₋₁ of an assignment form a `coefficientWindow`, and Horner's
+  rule over it is `monicSum` plus the leading power. A field of nonzero
+  characteristic has a prime characteristic by strong induction through
+  a prime divisor and `IsCommRing.numeral_mul`.
 - **Nonstandard analysis**: the standard part of a limited x is the
   supremum of the reals r with *r < x (completeness of ℝ). Convergence:
   forward by transfer of "∀ n ≥ N₀, |u(n) − L| < ε" to *ℕ; backward by
@@ -1038,6 +1073,59 @@ accept the first form.
     line with `2 goals remain; next is ∀ f ∈ L.funs, …`, though the two
     bullets that follow prove them; `witness h` and then `refine
     ⟨⟨structureU, structureJ, injective, ?_, ?_⟩, surjective⟩` works.
+    The same holds without a witness: `refine ⟨⟨zero, ?_⟩, ⟨one, ?_⟩, ⟨add,
+    ?_⟩, ⟨mul, ?_⟩, ⟨neg, ?_⟩⟩` for five conjunctions fails with `1 goal
+    remains; next is termVars(negT(a)) ⊆ n`. Workaround: prove each part
+    with `have` and close with one anonymous constructor.
+25. **A lambda of a definition does not match the same lambda written in
+    a proof.** After `unfold star` and `unfold diagonal`, the goal
+    `(a ∈ Structure.universe(fullStructure(ℝ)) ↦ ultraClass(ℕ, U,
+    constantFamily(ℕ, fullStructure(ℝ)), (i ∈ ℕ ↦ a))) : … → hyperreals(U)`
+    is refused by `apply LambdaOn.function_between with lambda`, where
+    `lambda` states `LambdaOn` of the lambda as printed, with `named
+    premise lambda (LambdaOn((x ∈ Structure.universe(fullStructure(ℝ)) ↦
+    …))) matches no requirement; requirement 1 is LambdaOn(f, A)`, and by
+    `typecheck` with `typecheck could not infer FunctionBetween((x ∈
+    Structure.universe(fullStructure(ℝ)) ↦ …), …)`. The lifted lambda of
+    `diagonal` and the written one print alike but are different terms.
+    Workaround: the typing of `star(U)` from `diagonal.embedding`.
+26. **A rule applied `with` several facts inside a rewrite list is split
+    at its commas.** `rw [Satisfies.imp_iff with hs, lessF.satisfies_iff
+    with structure, hs, tX, tY]` fails with `rewrite needs an equality or
+    an equivalence, under ∀ and premises; the rule states s ∈
+    assignments(M)`, and `rw [closure, Models.allBelow_iff with structure,
+    body.left]` with `… but its premise eq(addT(vx, zeroT), vx) ∈
+    formulas(L) is not established`. Parenthesizing the entry works; the
+    message should say so, as the one for an `at` list does. A projection
+    of an applied theorem is refused as a rule, `unknown rule
+    (nullaryOp.function with constant).right`, though `exact` and `have`
+    accept it.
+27. **Rewriting several hypotheses needs every rule to match each.** `rw
+    [realRing.carrierOf, realRing.addOf, realRing.zeroOf] at i0, i2` fails
+    with `rewrite rule realRing.carrierOf (realRing.carrier = ℝ) does not
+    match i0 : ringInterpretation(realRing)(0) = nullaryOp(realRing.zero)`.
+    Rules that match nothing in one of the hypotheses could be skipped
+    there. Workaround: one `rw` per hypothesis.
+28. **A private theorem of a section takes the section hypotheses, and a
+    rewrite with it says only that it does not match.** In section
+    Hyperreals, `rw [relationSupport.mem_iff, …]` with a helper that does
+    not mention U fails with `rewrite rule relationSupport.mem_iff (i ∈
+    relationSupport(…) ↔ …) does not match the goal i ∈ relationSupport(ℕ,
+    constantFamily(ℕ, fullStructure(ℝ)), setSymbol(S), [g]) ↔ …`, although
+    the left side matches: the missing premise is the section hypothesis
+    `free`. Workaround: state such helpers before the section.
+29. **`unknown tactic` for a tactic given too many names.** `intro every
+    s hs` and `unfold relates ringArities at hy, hz` fail with `unknown
+    tactic` and nothing else; `intros every s hs` and one `unfold` per
+    name work. A dotted local name, `have single.value : …`, fails the
+    same way.
+
+Gaps 14 and 20 recur: `rw [universeP, universeQ]` on an `Isomorphism`
+goal rewrites the first conjuncts but not the universes inside the
+quantified `funcs` and `rels` conjuncts, and a `serve` session kept the
+private `tuples.one` of Fields after it was made public (`unknown proof
+tuples.one; ModelTheory.Fields.tuples.one in module ModelTheory.Fields is
+private to its module`) until a new session.
 
 ## References
 
@@ -1068,8 +1156,8 @@ accept the first form.
 | BackAndForth | 47 | 47 | 0 |
 | DenseOrders | 12 | 0 | 12 |
 | Arithmetic | 9 | 0 | 9 |
-| Fields | 15 | 0 | 15 |
-| Hyperreals | 17 | 0 | 17 |
+| Fields | 122 | 122 | 0 |
+| Hyperreals | 67 | 67 | 0 |
 | Nonstandard | 25 | 0 | 25 |
 | InfinitesimalCalculus | 22 | 0 | 22 |
 | RealClosed | 7 | 0 | 7 |
@@ -1086,7 +1174,7 @@ accept the first form.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **521** | **317** | **204** |
+| **total** | **678** | **506** | **172** |
 <!-- /blueprint-status -->
 
 Statements found false as first written, and restated:
