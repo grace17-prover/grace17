@@ -1003,7 +1003,7 @@ accept the first form.
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
 | Syntax | 77 | 77 | 0 |
-| Semantics | 51 | 50 | 1 |
+| Semantics | 51 | 51 | 0 |
 | Morphisms | 24 | 24 | 0 |
 | Filters | 20 | 20 | 0 |
 | Ultraproduct | 13 | 0 | 13 |
@@ -1031,7 +1031,7 @@ accept the first form.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **467** | **233** | **234** |
+| **total** | **467** | **234** | **233** |
 <!-- /blueprint-status -->
 
 Statements found false as first written, and restated:
@@ -1040,9 +1040,9 @@ Statements found false as first written, and restated:
   `Ultrafilter.union_iff` does: with I = {0}, U = {{0}}, A = {0, 1} and
   B = {0}, A ∩ B is in U but A is not, since U holds only subsets of I.
 
-Statements that cannot be proved as written, left admitted:
+Statements that could not be proved as first written, and restated:
 
-- `Models.conj_iff` needs `σ ∈ formulas(L)` and `τ ∈ formulas(L)`:
+- `Models.conj_iff` now requires `Formula(σ)` and `Formula(τ)`:
   satisfaction is defined by equations on the constructors of `Formula`
   only, so for a σ outside the datatype nothing bounds `satisfies(M, σ)`
   by `assignments(M)`, and `M ⊨ σ` does not follow from `M ⊨
