@@ -397,6 +397,22 @@ export function structureConstant(
   return field ? app(field, v(label)) : undefined;
 }
 
+/**
+ * The structure variable a hypothesis notation's carrier template names it
+ * by: the template is the variable itself, `H` under `Subgroup(H, G)`, or a
+ * structure projection of it, `G.carrier` under `Group(G)`. Only such a
+ * variable is read as its carrier where a set of elements is meant. A
+ * template that is any other operation on the variable, `hyperreals(U)`
+ * under `Nonprincipal(ℕ, U)`, places operands but leaves `x ∈ U` as
+ * written, since the members of `U` itself may be what is meant.
+ */
+export function carrierTemplateVariable(kernel: Kernel, template: Term): string | undefined {
+  if (template.tag === "var") return template.name;
+  if (template.tag === "app" && template.args.length === 1 && template.args[0]!.tag === "var" &&
+    projectionOf(kernel, template.fn)) return template.args[0]!.name;
+  return undefined;
+}
+
 export function hypothesisCarriersOfTerm(kernel: Kernel, scope: SurfaceScope, structure: Term, line: number): Term[] {
   const notations = visibleHypothesisCarrierNotations(kernel, scope, line);
   if (!notations.length) return [];
@@ -408,9 +424,9 @@ export function hypothesisCarriersOfTerm(kernel: Kernel, scope: SurfaceScope, st
     for (const fact of facts) {
       if (fact.tag !== "pred" || fact.pred !== pattern.predicate || fact.args.length !== pattern.arity) continue;
       for (const template of pattern.carriers) {
-        const free = [...freeTermVariables(template)];
-        if (free.length !== 1) continue;
-        const argument = fact.args[pattern.names.indexOf(free[0]!)];
+        const variable = carrierTemplateVariable(kernel, template);
+        if (variable === undefined) continue;
+        const argument = fact.args[pattern.names.indexOf(variable)];
         if (!argument || !termEquals(argument, structure)) continue;
         const carrier = instantiatePattern(template, pattern, fact);
         if (!carriers.some(item => termEquals(item, carrier))) carriers.push(carrier);
@@ -927,9 +943,9 @@ export function displayCarriers(
     for (const fact of all) {
       if (fact.tag !== "pred" || fact.pred !== pattern.predicate || fact.args.length !== pattern.arity) continue;
       for (const template of pattern.carriers) {
-        const free = [...freeTermVariables(template)];
-        if (free.length !== 1) continue;
-        const structure = fact.args[pattern.names.indexOf(free[0]!)];
+        const variable = carrierTemplateVariable(kernel, template);
+        if (variable === undefined) continue;
+        const structure = fact.args[pattern.names.indexOf(variable)];
         if (!structure || (structure.tag !== "var" && !structureValueOf(kernel, scope, structure))) continue;
         const carrier = instantiatePattern(template, pattern, fact);
         const name = structure.tag === "var" ? structure.name : formatTerm(structure);
