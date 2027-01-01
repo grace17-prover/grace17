@@ -481,9 +481,9 @@ comes with four checked laws:
 
 The same lambda may be written `λ x ∈ A, e` or `fun x ∈ A => e` (or with
 `↦` in place of `=>`); all three spellings are one term. The body of `λ`
-and `fun` runs to the end of the enclosing parentheses, and since the comma
-of `λ x, e` also separates arguments, a `λ` inside an argument list is
-written in parentheses, `ConvergesTo((λ n, 1 / n), 0)`. Where the position
+and `fun` runs to the end of the enclosing parentheses or argument: in
+`ConvergesTo(λ n, 1 / n, 0)` the comma after `λ n` belongs to the lambda,
+and the next one separates the arguments. Where the position
 fixes the domain, it may be left out: a predicate defined by a function
 type, as `ConvergesTo` and `RealSequence` take a function from `ℕ`, gives
 `fun n => (1 + 1 / n) ^ n` the domain `ℕ`, as it gives the body its

@@ -510,7 +510,7 @@ export function parseFormula(
   const predicateName = predicate ? resolveOptional(surfaceSymbol(predicate[1]!), scope, candidate => {
     if (!kernel.predicates.has(candidate)) return false;
     const signature = surfaceEnvironments.get(kernel)?.signatures.get(candidate);
-    const supplied = predicate[3]!.trim() ? splitTopLevel(predicate[3]!, ",").length : 0;
+    const supplied = splitArguments(predicate[3]!).length;
     const dropped = scope.sectionDefinitions?.get(candidate)?.length ?? 0;
     return !signature || supplied === signature.parameters.length ||
       supplied === signature.parameters.filter(item => !item.implicit).length ||
@@ -552,7 +552,7 @@ export function parseFormula(
       });
     }
     const argumentAnnotations: (string | undefined)[] = [];
-    const args = predicate[3]!.trim() === "" ? [] : splitTopLevel(predicate[3]!, ",").map((item, position) => {
+    const args = splitArguments(predicate[3]!).map((item, position) => {
       // A lambda where the predicate wants a function into a typed carrier,
       // ConvergesTo((n ∈ ℕ ↦ (1 + 1 / n) ^ n), L), reads its body there.
       // and a lambda written without a domain, (n ↦ e), takes the domain the
@@ -560,8 +560,17 @@ export function parseFormula(
       const lambda = /^\s*(?:\(\s*[\p{L}_][\p{L}\p{M}\p{N}_']*\s*∈|\(?\s*(?:λ|fun)\s)/u.test(item);
       const codomain = lambda ? argumentCodomain(kernel, predicateName, position) : undefined;
       const domain = lambda ? argumentDomain(kernel, predicateName, position) : undefined;
-      const argument = parseTerm(item, kernel, variables, line, codomain || domain
-        ? { ...scope, ...(codomain ? { lambdaCodomain: codomain } : {}), ...(domain ? { lambdaDomain: domain } : {}) } : scope);
+      // A closed numeral expression at a parameter declared in a number
+      // sort is read in that sort: the limit 0 of ConvergesTo(u, 0) is the
+      // real 0, since ConvergesTo declares (L : Real).
+      const parameterSort = /^[\s\d+*\/()-]+$/u.test(item) && /\d/u.test(item)
+        ? surfaceEnvironments.get(kernel)?.signatures.get(predicateName)?.parameters.filter(parameter => !parameter.implicit)[position]?.type
+        : undefined;
+      const sorted = parameterSort && ["Real", "Rational", "Integer", "Complex"].includes(shortName(parameterSort)) ? parameterSort : undefined;
+      const parsed = parseTerm(item, kernel, variables, line, codomain || domain
+        ? { ...scope, ...(codomain ? { lambdaCodomain: codomain } : {}), ...(domain ? { lambdaDomain: domain } : {}) } : scope, sorted);
+      const argument = sorted && naturalValue(parsed) !== undefined
+        ? typedNumeral(kernel, scope, line, parsed, sorted) ?? parsed : parsed;
       argumentAnnotations.push(surfaceState.wholeTermAnnotation);
       return argument;
     });
@@ -578,10 +587,6 @@ export function parseFormula(
     return pred(predicateName, ...elaborated);
   }
   if (predicate && QUALIFIED_IDENTIFIER.test(predicate[1]!)) {
-    // λ x, e among the arguments: its comma separates the arguments too.
-    if (/[(,]\s*λ\s+[\p{L}_][\p{L}\p{M}\p{N}_']*\s*(?:∈[^,]*)?,/u.test(String(predicate[0]))) {
-      throw new SurfaceError(line, `the comma of λ x, e also separates the arguments of ${predicate[1]}; write the lambda in parentheses, (λ x, e), or as fun x => e`);
-    }
     throw new SurfaceError(line,
       `unknown predicate ${predicate[1]}; it may be unavailable in the current imports`);
   }
@@ -830,4 +835,18 @@ export function comparisonChain(source: string): readonly [string, string] | und
   const middle = source.slice(first.index + first.length, second.index).trim();
   if (!middle) return undefined;
   return [source.slice(0, second.index).trim(), `${middle} ${source.slice(second.index).trim()}`];
+}
+
+/**
+ * The arguments of an application, split at its top-level commas. The comma
+ * of λ x, e splits too, but a piece that is only the head λ x (or λ x ∈ A)
+ * is never a whole argument, so it is joined with the body after it:
+ * ConvergesTo(λ n, 1 / n, 0) has two arguments.
+ */
+function splitArguments(text: string): string[] {
+  const pieces = text.trim() === "" ? [] : splitTopLevel(text, ",");
+  for (let index = 0; index < pieces.length - 1; index += 1) {
+    if (/^\s*λ\s+[\p{L}_][\p{L}\p{M}\p{N}_']*\s*(?:∈[^]*)?$/u.test(pieces[index]!)) pieces.splice(index, 2, `${pieces[index]},${pieces[index + 1]}`);
+  }
+  return pieces;
 }

@@ -328,6 +328,8 @@ export function provePositivity(
   const graph = (name: string): string | undefined => fn(name);
   const [addGraph, mulGraph, divGraph] = [graph("realAdd"), graph("realMul"), graph("realDiv")];
   const [powName, absName, sqrtName, invName, expGraph] = [fn("realPow"), fn("abs"), fn("realSqrt"), fn("realInvValue"), fn("realExp")];
+  // √x is sqrt(x), the notation's function over realSqrt.
+  const rootName = resolveOptional("sqrt", scope, candidate => kernel.functions.get(candidate) === 1 && candidate.endsWith(".Real.Sqrt.sqrt"));
   const minName = resolveOptional("min", scope, candidate => kernel.functions.get(candidate) === 2 && candidate.endsWith(".Real.MinMax.min"));
   const maxName = resolveOptional("max", scope, candidate => kernel.functions.get(candidate) === 2 && candidate.endsWith(".Real.MinMax.max"));
   // A law applied to terms, its Real guards proved by typing and its
@@ -412,8 +414,13 @@ export function provePositivity(
       const rp = sign(right, true, depth + 1), lp = rp && sign(left, positive, depth + 1);
       built = rp && lp ? law(positive ? "div_pos_pos" : "div_nonneg_pos", [left, right], [lp, rp]) : undefined;
     } else if (term.tag === "app" && term.fn === powName && term.args.length === 2 && !positive) {
-      const base = sign(term.args[0]!, false, depth + 1);
-      built = base ? law("pow_nonneg", [term.args[0]!, term.args[1]!], [base]) : undefined;
+      // A square is nonnegative whatever its base; another power needs a
+      // nonnegative base.
+      built = naturalValue(term.args[1]!) === 2n ? law("pow_two", [term.args[0]!], []) : undefined;
+      if (!built) {
+        const base = sign(term.args[0]!, false, depth + 1);
+        built = base ? law("pow_nonneg", [term.args[0]!, term.args[1]!], [base]) : undefined;
+      }
     } else if (term.tag === "app" && term.fn === absName && !positive) {
       built = law("abs", [term.args[0]!], []);
     } else if (term.tag === "app" && term.fn === minName && term.args.length === 2) {
@@ -430,6 +437,9 @@ export function provePositivity(
         // closes it from the right side's sign.
         built = rp ? byLinarith(positive ? strict(term) : weak(term)) : undefined;
       }
+    } else if (term.tag === "app" && rootName && term.fn === rootName && !positive) {
+      const inner = sign(term.args[0]!, false, depth + 1);
+      built = inner ? law("root", [term.args[0]!], [inner]) : undefined;
     } else if (term.tag === "app" && term.fn === sqrtName && !positive) {
       const inner = sign(term.args[0]!, false, depth + 1);
       built = inner ? law("sqrt", [term.args[0]!], [inner]) : undefined;
