@@ -230,19 +230,23 @@ proof
 
 ## Congruences and the Chinese remainder theorem
 
-`IntegerCongruent(m, a, b)` says that `a ≡ b (mod m)`: `m` divides
-`a - b`. The Chinese remainder theorem says that for coprime moduli any two
-residues are achieved together, `ChineseRemainder.exists`, and that the
-solution is unique modulo the product, `ChineseRemainder.unique`.
+On the integers, `a ≡ b (mod m)` says that `m` divides `a - b`; it is
+written as on paper and stands for `IntegerCongruent(m, a, b)`, the
+predicate taking the modulus first. The Chinese remainder theorem says that
+for coprime moduli any two residues are achieved together,
+`ChineseRemainder.exists`, and that the solution is unique modulo the
+product, `ChineseRemainder.unique`.
 
 To apply it to `3` and `5`, I need them coprime. A Bézout identity is a
 certificate of coprimality, `IntegerCoprime.of_bezout`, and
 `2 * 3 + (-1) * 5 = 1` is one. A numeral that should be an integer is
-written with its ring, `(3:Z)`:
+written with its ring, `(3:Z)`, where nothing else says so; in
+`x ≡ 2 (mod 3)` the integer `x` does, and the numerals are read as integers
+beside it:
 
 ```g17 import=Grace.Cumulus.NumberTheory.ChineseRemainder
 theorem crt.example
-  shows ∃ x, Integer(x) ∧ IntegerCongruent((3:Z), x, (2:Z)) ∧ IntegerCongruent((5:Z), x, (3:Z))
+  shows ∃ x, Integer(x) ∧ x ≡ 2 (mod 3) ∧ x ≡ 3 (mod 5)
 proof
   have coprime := IntegerCoprime.of_bezout at (3:Z), (5:Z), (2:Z), (-1:Z) with (by ring)
   exact ChineseRemainder.exists with coprime
@@ -254,7 +258,7 @@ directly. `8` leaves remainder `2` on division by `3` and `3` on division by
 
 ```g17 import=Grace.Cumulus.NumberTheory.ChineseRemainder
 theorem crt.eight
-  shows ∃ x, Integer(x) ∧ IntegerCongruent((3:Z), x, (2:Z)) ∧ IntegerCongruent((5:Z), x, (3:Z))
+  shows ∃ x, Integer(x) ∧ x ≡ 2 (mod 3) ∧ x ≡ 3 (mod 5)
 proof
   refine ⟨(8:Z), (by typecheck), ?_, ?_⟩
   . witness (2:Z)
@@ -291,21 +295,21 @@ theorem) and `wilson.theorem`, and Wilson's converse too:
 `((n - 1)! + 1) % n = 0`.
 
 Fermat's theorem is often stated as `a ^ p ≡ a (mod p)`, for every `a`.
-The library writes congruence modulo `n` on the naturals as
-`a ≡ b ⁽ᵐᵒᵈ⁾ n`, which stands for `CongruentMod(a, b, n)`, that is
-`a % n = b % n`; a notation's fixed symbols cannot contain letters, so the
-`mod` is a superscript. `CongruentMod.fermat_pow` is this form of the
-theorem:
+The library writes congruence modulo `n` on the naturals the same way:
+`a ≡ b (mod n)` stands for `CongruentMod(a, b, n)`, that is
+`a % n = b % n`. The same form on integers is `IntegerCongruent`, and the
+sort of the operands decides which is meant. `CongruentMod.fermat_pow` is
+this form of the theorem:
 
 ```g17 import=Grace.Cumulus.NumberTheory.ModularMore
 theorem fermat.congruence (a p : Nat)
   requires prime : Prime(p)
-  shows a ^ p ≡ a ⁽ᵐᵒᵈ⁾ p
+  shows a ^ p ≡ a (mod p)
 proof
   exact CongruentMod.fermat_pow with prime
 
 theorem fermat.congruence_seven
-  shows 3 ^ 7 ≡ 3 ⁽ᵐᵒᵈ⁾ 7
+  shows 3 ^ 7 ≡ 3 (mod 7)
 proof
   unfold CongruentMod
   compute
@@ -367,7 +371,7 @@ proof
 
 ```g17 import=Grace.Cumulus.NumberTheory.ChineseRemainder exercise
 theorem exercise.crt
-  shows ∃ x, Integer(x) ∧ IntegerCongruent((4:Z), x, (1:Z)) ∧ IntegerCongruent((9:Z), x, (2:Z))
+  shows ∃ x, Integer(x) ∧ x ≡ 1 (mod 4) ∧ x ≡ 2 (mod 9)
 proof
   sorry
 ```
@@ -403,7 +407,7 @@ proof
 
 ```g17 import=Grace.Cumulus.NumberTheory.ChineseRemainder
 theorem solution.crt
-  shows ∃ x, Integer(x) ∧ IntegerCongruent((4:Z), x, (1:Z)) ∧ IntegerCongruent((9:Z), x, (2:Z))
+  shows ∃ x, Integer(x) ∧ x ≡ 1 (mod 4) ∧ x ≡ 2 (mod 9)
 proof
   have coprime := IntegerCoprime.of_bezout at (4:Z), (9:Z), (-2:Z), (1:Z) with (by ring)
   exact ChineseRemainder.exists with coprime
