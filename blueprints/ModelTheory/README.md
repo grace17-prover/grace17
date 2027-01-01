@@ -685,8 +685,9 @@ Library imports: `Syntax` takes `List.Lists`, `Set.Function.Space`, and
 `Cardinal.Dominance`; `BackAndForth` takes `Rat.Density`,
 `Rat.Countable`, `Cardinal.Dominance`, and `Real.Core`; `Fields` takes
 `Algebra.Field.AlgebraicClosure` and `NumberTheory.Prime`; `FiniteFields`
-takes `Algebra.Ring.Integers`, `Algebra.Ring.Subring`, and
-`Cardinal.Countable`; `Steinitz` takes `Complex.FundamentalTheorem`;
+takes `Algebra.Ring.Integers`, `Algebra.Ring.Subring`,
+`Cardinal.Countable`, `Combinatorics.Pigeonhole`,
+`NumberTheory.IntegerRemainder`, and `NumberTheory.Euler`; `Steinitz` takes `Complex.FundamentalTheorem`;
 `AxGrothendieck` and `ValuedFields` take
 `Algebra.Polynomial.BundledEvaluation` and `Cardinal.NaturalSum`,
 `AxGrothendieck` also `Complex.Field`, and `ValuedFields` also
@@ -943,13 +944,13 @@ accept the first form.
 | SignDiagrams | 8 | 0 | 8 |
 | Tarski | 8 | 0 | 8 |
 | RootDiagrams | 9 | 0 | 9 |
-| FiniteFields | 8 | 0 | 8 |
+| FiniteFields | 20 | 15 | 5 |
 | Pseudofinite | 9 | 0 | 9 |
 | Steinitz | 5 | 0 | 5 |
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **329** | **19** | **310** |
+| **total** | **341** | **34** | **307** |
 <!-- /blueprint-status -->
 
 Statements that are false as written stay admitted until they are

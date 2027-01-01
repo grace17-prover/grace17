@@ -13,6 +13,9 @@ import Fields
 import Grace.Cumulus.Algebra.Ring.Integers
 import Grace.Cumulus.Algebra.Ring.Subring
 import Grace.Cumulus.Cardinal.Countable
+import Grace.Cumulus.Combinatorics.Pigeonhole
+import Grace.Cumulus.NumberTheory.IntegerRemainder
+import Grace.Cumulus.NumberTheory.Euler
 
 -- 𝔽ₚ is the residue ring ℤ/pℤ already in Cumulus.
 def primeField (p : Nat) : Set := integersMod(p)
@@ -29,11 +32,305 @@ predicate LocallyFinite (K : Set) :=
   Field(K) ∧
   (∀ S, S ⊆ Ring.carrier(K) → Finite(S) → ∃ F, Subfield(K, F) ∧ S ⊆ F ∧ Finite(F))
 
+-- The ring ℤ read off its pieces.
+private theorem integerRing.pieces
+  shows Ring.carrier(integerRing) = ℤ ∧ Ring.add(integerRing) = integerAdd ∧
+    Ring.zero(integerRing) = integerZero ∧ Ring.neg(integerRing) = integerNeg ∧
+    Ring.mul(integerRing) = integerMul ∧ Ring.one(integerRing) = integerOne
+proof
+  unfold integerRing
+  ring_projections
+
+-- The multiples of an integer m, an ideal of ℤ.
+private def integerMultiples (m : Set) : Set := {x ∈ ℤ | IntegerDivides(m, x)}
+
+private theorem integerMultiples.ideal (m : Set)
+  requires integer : m ∈ ℤ
+  shows Ideal(integerRing, integerMultiples(m))
+proof
+  obtain ⟨carrier, add, zero, neg, mul, one⟩ := integerRing.pieces
+  unfold Ideal
+  rw [carrier, add, zero, neg, mul]
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  . intros x hx
+    exact (integerMultiples.membership.forward with hx).left
+  . apply integerMultiples.membership.backward
+    exact ⟨integerZero.integer, (IntegerDivides.zero at m)⟩
+  . intros x hx y hy
+    obtain ⟨xInteger, divX⟩ := integerMultiples.membership.forward with hx
+    obtain ⟨yInteger, divY⟩ := integerMultiples.membership.forward with hy
+    rw integerAddValue.notation
+    have sum := IntegerDivides.add with divX, divY
+    exact integerMultiples.membership.backward with ⟨(integerAddValue.integer at x, y), sum⟩
+  . intros x hx
+    obtain ⟨xInteger, divX⟩ := integerMultiples.membership.forward with hx
+    rw integerNegValue.notation
+    have negation := IntegerDivides.neg_right with divX
+    exact integerMultiples.membership.backward with ⟨(integerNegValue.integer at x), negation⟩
+  . intros a ha x hx
+    rw carrier at ha
+    obtain ⟨xInteger, divX⟩ := integerMultiples.membership.forward with hx
+    rw [integerMulValue.notation, integerMulValue.notation]
+    have left := IntegerDivides.mul_left at m, x, a with divX
+    have right := IntegerDivides.mul_right at m, x, a with divX
+    constructor
+    . exact integerMultiples.membership.backward with ⟨(integerMulValue.integer at a, x), left⟩
+    . exact integerMultiples.membership.backward with ⟨(integerMulValue.integer at x, a), right⟩
+
+-- The ideal pℤ that 𝔽ₚ is the quotient by.
+private def primeIdeal (p : Nat) : Set := generatedIdeal(integerRing, {integerOfNat(p)})
+
+private theorem primeField.quotient (p : Nat)
+  shows primeField(p) = quotientRing(integerRing, primeIdeal(p))
+proof
+  unfold primeField
+  unfold integersMod
+  unfold primeIdeal
+  rfl
+
+private theorem primeIdeal.ideal (p : Nat)
+  shows Ideal(integerRing, primeIdeal(p))
+proof
+  unfold primeIdeal
+  exact generatedIdeal.ideal at integerRing, {integerOfNat(p)} with integerRing.comm_ring
+
+-- The members of pℤ are exactly the multiples of p.
+private theorem primeIdeal.member_iff (p : Nat) (x : Set)
+  shows x ∈ primeIdeal(p) ↔ x ∈ ℤ ∧ IntegerDivides(integerOfNat(p), x)
+proof
+  obtain ⟨carrier, add, zero, neg, mul, one⟩ := integerRing.pieces
+  have comm := integerRing.comm_ring
+  have pInteger := integerOfNat.integer at p
+  have generators : {integerOfNat(p)} ⊆ Ring.carrier(integerRing)
+    rw carrier
+    exact singleton.subset_iff.backward with pInteger
+  have generated := generatedIdeal.contains with comm, generators
+  have pIn : integerOfNat(p) ∈ primeIdeal(p)
+    unfold primeIdeal
+    exact generated with integerOfNat(p), (singleton.self at integerOfNat(p))
+  constructor
+  . intro member
+    have multiples := integerMultiples.ideal with pInteger
+    have pMultiple : {integerOfNat(p)} ⊆ integerMultiples(integerOfNat(p))
+      apply singleton.subset_iff.backward
+      exact integerMultiples.membership.backward with ⟨pInteger, (IntegerDivides.reflexive at integerOfNat(p))⟩
+    have least := generatedIdeal.least with comm, multiples, pMultiple
+    unfold primeIdeal at member
+    exact integerMultiples.membership.forward with (least with x, member)
+  . intro multiple
+    obtain ⟨xInteger, q, qInteger, product⟩ := multiple
+    obtain ⟨_, _, _, _, scaled⟩ := primeIdeal.ideal at p
+    have qIn : q ∈ Ring.carrier(integerRing)
+      rw carrier
+      exact qInteger
+    have both := scaled with q, qIn, integerOfNat(p), pIn
+    have right := both.right
+    rw [mul, integerMulValue.notation, product] at right
+    exact right
+
+-- Congruent integers have the same class in 𝔽ₚ.
+private theorem primeField.class_eq (p : Nat) (x y : Set)
+  requires xInteger : x ∈ ℤ
+  requires yInteger : y ∈ ℤ
+  requires congruent : IntegerCongruent(integerOfNat(p), x, y)
+  shows ⟦x⟧[Ring.carrier(integerRing), quotientRelation(integerRing, primeIdeal(p))] =
+    ⟦y⟧[Ring.carrier(integerRing), quotientRelation(integerRing, primeIdeal(p))]
+proof
+  obtain ⟨carrier, add, zero, neg, mul, one⟩ := integerRing.pieces
+  have comm := integerRing.comm_ring
+  have ideal := primeIdeal.ideal at p
+  have xR : x ∈ Ring.carrier(integerRing)
+    rw carrier
+    exact xInteger
+  have yR : y ∈ Ring.carrier(integerRing)
+    rw carrier
+    exact yInteger
+  have criterion := quotientRing.class_eq_iff at integerRing, primeIdeal(p), x, y with comm, ideal
+  apply criterion.backward
+  have difference : Ring.sub(integerRing, x, y) = integerSubValue(x, y)
+    unfold Ring.sub
+    unfold integerSubValue
+    rw [add, neg]
+  rw difference
+  have member := primeIdeal.member_iff at p, integerSubValue(x, y)
+  exact member.backward with ⟨(integerSubValue.integer at x, y), congruent⟩
+
+-- A commutative ring with 0 ≠ 1 and an inverse for every nonzero element
+-- is a field.
+private theorem Field.of_inverses (K : Set)
+  requires comm : CommRing(K)
+  requires distinct : Ring.zero(K) ≠ Ring.one(K)
+  requires inverses : ∀ x ∈ Ring.carrier(K), x ≠ Ring.zero(K) →
+    ∃ y ∈ Ring.carrier(K), call2(Ring.mul(K), x, y) = Ring.one(K)
+  shows Field(K)
+proof
+  have parts := CommRing.parts with comm
+  have ring := CommRing.to_ring with comm
+  obtain ⟨shape, _⟩ := ring
+  have zeroIn := Ring.zero_mem with ring
+  have oneIn := Ring.one_mem with ring
+  unfold Field
+  refine ⟨shape, ?_⟩
+  unfold IsField
+  refine ⟨parts, ?_, ?_⟩
+  . unfold Nontrivial
+    exact ⟨zeroIn, oneIn, distinct⟩
+  . intros x hx nonzero
+    obtain ⟨y, hy, product⟩ := inverses with x, hx, nonzero
+    have commutes := IsCommRing.mul_comm with parts, hx, hy
+    witness y
+    unfold IsInverse
+    refine ⟨hx, hy, ?_, ?_⟩
+    . rw ← commutes
+      exact product
+    . exact product
+
+-- The class of each residue below p, a map onto 𝔽ₚ.
+private defgraph residueClass (p : Nat) (r ∈ p) : Ring.carrier(primeField(p)) :=
+  ⟦integerOfNat(r)⟧[Ring.carrier(integerRing), quotientRelation(integerRing, primeIdeal(p))]
+proof
+  obtain ⟨carrier, _⟩ := integerRing.pieces
+  have rNat := natural.member at p with member
+  have rR : integerOfNat(r) ∈ Ring.carrier(integerRing)
+    rw carrier
+    exact integerOfNat.integer at r
+  have classIn := quotientRing.class_mem at integerRing, primeIdeal(p), integerOfNat(r)
+    with integerRing.comm_ring, (primeIdeal.ideal at p)
+  rwa ← (primeField.quotient at p) at classIn
+
+-- n · 1 in 𝔽ₚ is the class of n.
+private theorem primeField.ringNat (p n : Nat)
+  shows ringNat(primeField(p), n) =
+    ⟦integerOfNat(n)⟧[Ring.carrier(integerRing), quotientRelation(integerRing, primeIdeal(p))]
+proof
+  obtain ⟨carrier, add, zero, neg, mul, one⟩ := integerRing.pieces
+  have comm := integerRing.comm_ring
+  have ideal := primeIdeal.ideal at p
+  have quotient := primeField.quotient at p
+  induction n
+  | zero =>
+    rw [ringNat, quotient, quotientRing.zeroOf, zero, integerOfNat.zero]
+  | succ(k) using ih =>
+    have kR : integerOfNat(k) ∈ Ring.carrier(integerRing)
+      rw carrier
+      exact integerOfNat.integer at k
+    have oneR : integerOfNat(1) ∈ Ring.carrier(integerRing)
+      rw carrier
+      exact integerOfNat.integer at 1
+    have added := quotientRing.add_class at integerRing, primeIdeal(p), integerOfNat(k), integerOfNat(1)
+      with comm, ideal
+    rw [add, integerAddValue.notation, ← integerOfNat.add] at added
+    rw [ringNat, ih, quotient, quotientRing.oneOf, one]
+    unfold integerOne
+    exact added
+
 theorem primeField.field (p : Nat)
   requires prime : Prime(p)
   shows FiniteField(primeField(p)) ∧ HasCharacteristic(primeField(p), p)
 proof
-  sorry
+  obtain ⟨carrier, add, zero, neg, mul, one⟩ := integerRing.pieces
+  have comm := integerRing.comm_ring
+  have ideal := primeIdeal.ideal at p
+  have aboveOne := Prime.greater_than_one with prime
+  have positive : 0 < p by arith
+  have quotient := primeField.quotient at p
+  have commK := quotientRing.comm_ring at integerRing, primeIdeal(p) with comm, ideal
+  rw ← quotient at commK
+  have zeroK : Ring.zero(primeField(p)) =
+      ⟦integerZero⟧[Ring.carrier(integerRing), quotientRelation(integerRing, primeIdeal(p))]
+    rw [quotient, quotientRing.zeroOf, zero]
+  have oneK : Ring.one(primeField(p)) =
+      ⟦integerOne⟧[Ring.carrier(integerRing), quotientRelation(integerRing, primeIdeal(p))]
+    rw [quotient, quotientRing.oneOf, one]
+  have distinct : Ring.zero(primeField(p)) ≠ Ring.one(primeField(p))
+    intro equal
+    rw [zeroK, oneK] at equal
+    have oneR : integerOne ∈ Ring.carrier(integerRing)
+      rw carrier
+      exact integerOne.integer
+    have criterion := quotientRing.class_eq_zero_iff at integerRing, primeIdeal(p), integerOne with comm, ideal
+    rw zero at criterion
+    have flipped : ⟦integerOne⟧[Ring.carrier(integerRing), quotientRelation(integerRing, primeIdeal(p))] =
+        ⟦integerZero⟧[Ring.carrier(integerRing), quotientRelation(integerRing, primeIdeal(p))]
+      rw equal
+    have member := criterion.forward with flipped
+    have divides := ((primeIdeal.member_iff at p, integerOne).forward with member).right
+    unfold integerOne at divides
+    have natural := (IntegerDivides.ofNat_iff at p, 1).forward with divides
+    have isOne := divides.one_only with natural
+    arith
+  have inverses : ∀ x ∈ Ring.carrier(primeField(p)), x ≠ Ring.zero(primeField(p)) →
+      ∃ y ∈ Ring.carrier(primeField(p)), call2(Ring.mul(primeField(p)), x, y) = Ring.one(primeField(p))
+    intros X hX nonzero
+    rw quotient at hX
+    obtain ⟨x, xR, shape⟩ := quotientRing.representative at integerRing, primeIdeal(p), X with comm, ideal, hX
+    have xInteger : x ∈ ℤ
+      rw carrier at xR
+      exact xR
+    have rNat := integerMod.natural at x, p with positive
+    have rBelow := integerMod.below at x, p with positive
+    have reduced := integerMod.congruent at x, p with positive
+    have sameClass := primeField.class_eq with xInteger, (integerOfNat.integer at integerMod(x, p)), reduced
+    have rPositive : 0 < integerMod(x, p)
+      by_contra notPositive
+      have isZero : integerMod(x, p) = 0 by arith
+      rw [isZero, integerOfNat.zero] at sameClass
+      apply nonzero
+      rw [zeroK, shape, sameClass]
+    have coprime := prime.coprime_below with prime, rPositive, rBelow
+    obtain ⟨b, bNat, bBelow, inverse⟩ := coprime.inverse at integerMod(x, p), p with aboveOne, coprime
+    have productCongruent := integerMod.congruent at integerOfNat(integerMod(x, p) * b), p with positive
+    have reducedProduct := integerMod.ofNat at integerMod(x, p) * b, p with positive
+    rw [reducedProduct, inverse] at productCongruent
+    have productClass := primeField.class_eq with (integerOfNat.integer at integerMod(x, p) * b),
+      (integerOfNat.integer at 1), productCongruent
+    have bR : integerOfNat(b) ∈ Ring.carrier(integerRing)
+      rw carrier
+      exact integerOfNat.integer at b
+    have rR : integerOfNat(integerMod(x, p)) ∈ Ring.carrier(integerRing)
+      rw carrier
+      exact integerOfNat.integer at integerMod(x, p)
+    have inverseIn := quotientRing.class_mem at integerRing, primeIdeal(p), integerOfNat(b) with comm, ideal
+    rw ← quotient at inverseIn
+    witness ⟦integerOfNat(b)⟧[Ring.carrier(integerRing), quotientRelation(integerRing, primeIdeal(p))]
+    refine ⟨inverseIn, ?_⟩
+    have multiplied := quotientRing.mul_class at integerRing, primeIdeal(p), integerOfNat(integerMod(x, p)),
+      integerOfNat(b) with comm, ideal
+    rw [mul, integerMulValue.notation, ← integerOfNat.mul] at multiplied
+    rw [oneK, shape, sameClass, quotient, multiplied, productClass]
+    unfold integerOne
+    rfl
+  have field := Field.of_inverses with commK, distinct, inverses
+  have finite : Finite(Ring.carrier(primeField(p)))
+    have function := residueClass.function at p
+    have onto : SurjectiveBetween(residueClass(p), p, Ring.carrier(primeField(p)))
+      refine ⟨function, ?_⟩
+      intros X hX
+      rw quotient at hX
+      obtain ⟨x, xR, shape⟩ := quotientRing.representative at integerRing, primeIdeal(p), X with comm, ideal, hX
+      have xInteger : x ∈ ℤ
+        rw carrier at xR
+        exact xR
+      have rNat := integerMod.natural at x, p with positive
+      have rBelow := integerMod.below at x, p with positive
+      have rIn := membership.of_Less at integerMod(x, p), p with *, *, rBelow
+      have reduced := integerMod.congruent at x, p with positive
+      have sameClass := primeField.class_eq with xInteger, (integerOfNat.integer at integerMod(x, p)), reduced
+      have mapped := FunctionBetween.relates_apply with function, rIn
+      have value := residueClass.value at p, integerMod(x, p) with rIn
+      rw [value, ← sameClass, ← shape] at mapped
+      exact ⟨integerMod(x, p), rIn, mapped⟩
+    exact Surjective.finite_codomain with onto, (Finite.natural at p)
+  have characteristic : ringNat(primeField(p), p) = Ring.zero(primeField(p))
+    have pR : integerOfNat(p) ∈ Ring.carrier(integerRing)
+      rw carrier
+      exact integerOfNat.integer at p
+    have pIn := (primeIdeal.member_iff at p, integerOfNat(p)).backward with
+      ⟨(integerOfNat.integer at p), (IntegerDivides.reflexive at integerOfNat(p))⟩
+    have vanishes := (quotientRing.class_eq_zero_iff at integerRing, primeIdeal(p), integerOfNat(p)
+      with comm, ideal).backward with pIn
+    rw [(primeField.ringNat at p, p), vanishes, quotient, quotientRing.zeroOf]
+  exact ⟨⟨field, finite⟩, prime, characteristic⟩
 
 theorem FiniteField.characteristic (K : Set)
   requires finite : FiniteField(K)
@@ -46,7 +343,36 @@ theorem Subfield.field (K F : Set)
   requires sub : Subfield(K, F)
   shows Field(subringRing(K, F))
 proof
-  sorry
+  obtain ⟨subring, inverses⟩ := sub
+  have comm := Field.to_comm_ring with field
+  have parts := CommRing.parts with comm
+  have subParts := Subring.parts with subring
+  have commF := IsSubring.comm_ring with parts, subParts
+  have nontrivialK := IsField.nontrivial with (Field.parts with field)
+  obtain ⟨bounded, zeroIn, oneIn, _⟩ := subring
+  have multiplication : IsMagma(Ring.carrier(K), Ring.mul(K)) by simp [IsCommRing, IsRing, IsMonoid, IsSemigroup]
+  have nontrivialF : Nontrivial(F, Ring.zero(K), Ring.one(K))
+    unfold Nontrivial
+    exact ⟨zeroIn, oneIn, (Nontrivial.distinct with nontrivialK)⟩
+  have inverseF : ∀ x ∈ F, x ≠ Ring.zero(K) → ∃ y, IsInverse(F, restrict(Ring.mul(K), F × F), Ring.one(K), x, y)
+    intros x hx nonzero
+    obtain ⟨y, hy, product⟩ := inverses with x, hx, nonzero
+    have xK := bounded with x, hx
+    have yK := bounded with y, hy
+    have right := restrictBinary.value_on_subset with multiplication, bounded, hx, hy
+    have left := restrictBinary.value_on_subset with multiplication, bounded, hy, hx
+    have commutes := IsCommRing.mul_comm with parts, xK, yK
+    witness y
+    unfold IsInverse
+    refine ⟨hx, hy, ?_, ?_⟩
+    . rw [left, ← commutes]
+      exact product
+    . rw right
+      exact product
+  unfold subringRing
+  apply Field.of_parts
+  unfold IsField
+  exact ⟨commF, nontrivialF, inverseF⟩
 
 -- The pigeonhole principle for self-maps: on a finite set an injection is
 -- a surjection.
@@ -55,7 +381,8 @@ theorem Finite.injective_surjective (A f : Set)
   requires injective : InjectiveBetween(f, A, A)
   shows SurjectiveBetween(f, A, A)
 proof
-  sorry
+  have same : cardinality(A) = cardinality(A) by rfl
+  exact Finite.surjective_of_injective with injective, finite, same
 
 theorem FiniteField.locally_finite (K : Set)
   requires finite : FiniteField(K)
