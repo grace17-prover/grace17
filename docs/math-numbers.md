@@ -87,11 +87,10 @@ proof
   exact gcd.greatest with da, db
 ```
 
-*Try it.* Replace the proof with `exact?`. It suggests
-`exact gcd.greatest with assumption, assumption, assumption, da, db`: the
-three `assumption`s stand for the facts that `a`, `b`, and `d` are natural
-numbers, which the binders give and Grace17 supplies itself, so
-`with da, db` is all the line needs. Then change the statement of `gcd.example` to
+*Try it.* Replace the proof with `exact?`. Its first suggestion is the
+line above, `exact gcd.greatest with da, db`: the premises that `a`, `b`,
+and `d` are natural numbers come from the binders, and Grace17 supplies
+them itself. Then change the statement of `gcd.example` to
 `gcd(12, 18) = 4`: `compute` evaluates both sides and reports
 `Closed terms have different normal forms: 6 and 4`.
 

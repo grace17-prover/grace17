@@ -1,9 +1,9 @@
 # Mathematics in Grace17
 
-This book teaches how to do mathematics in Grace17, one subject at a time.
-Each chapter states theorems as they appear on paper, proves them with the
-steps a mathematician would take, and ends with exercises. Every example is
-checked by the Grace17 kernel when the documentation is built, and each one
+This book teaches you how to do mathematics in the Grace17 proof assistant.
+Each chapter states theorems as they appear on paper, proves them
+formally in Grace17, and ends with exercises. Every example is
+proved by the Grace17 kernel using the axioms of set theory, and each one
 opens in the Workbench, so you can explore it interactively: step through
 the proof and watch the goals change, modify a step and see what the kernel
 says, and extend the example with your own theorems as you learn.
@@ -47,6 +47,18 @@ It opens the theorem inside a small scratch module with the imports it
 needs. A block marked as an exercise ends in `sorry`: replace the `sorry`
 with a proof, and the Workbench tells you when the kernel accepts it.
 Solutions are at the end of each chapter.
+
+## Copyright
+
+*Mathematics in Grace17* is © 2027 Grant Olney Passmore. It is free to
+read here, and you are warmly invited to link to it, share it, and quote it
+with attribution. The book's text and figures are not under the Apache
+License that covers Grace17's code, because I hope one day to publish a
+finished edition in print.
+
+The Grace17 code in the examples is a different matter: it is released
+under the Apache License 2.0, like the rest of Grace17, so copy it, adapt
+it, and build on it freely.
 
 ## Citing this book
 
