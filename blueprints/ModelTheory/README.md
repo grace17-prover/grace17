@@ -106,15 +106,16 @@ the blueprint places each use in one named theorem:
 | `LowenheimSkolem.downward` | Skolem witnesses, picked by one choice function on the subsets of the universe; the countable union of the stages | no, in general |
 | `LowenheimSkolem.countable_model`, `LosVaught.test` | through `LowenheimSkolem.downward` | no, in general |
 | `Steinitz.isomorphic` (optional route only) | transcendence bases by Zorn | no |
+| `IsField.adjoin_root` (RootAdjunction), and through it `SplitsAs.extend`, `IsField.splitting_field`, `IsField.power_roots`, `FiniteField.exists_of_order` | a maximal ideal above (g) in K[X] (Zorn) | yes: an irreducible factor of g by induction on the degree, and (g) maximal by Bézout; Cumulus has no division algorithm yet |
+| `IsField.power_roots_all_at` (PowerRoots), `primeClosure.root`, `primeField.algebraic_closure` | the root adjunction at each stage, and a maximal ideal above all the relations in K[x(m, i), y(m, i, j)] | the closure of 𝔽ₚ is countable, so a ZF construction exists (a chain of finite fields with explicit enumerations), at the cost of embeddings between finite fields and a colimit |
+| `closures.family` (AxGrothendieck) | one closure of 𝔽ₚ for each p, from a set of least rank (Scott's trick) | no, in general |
 | `transfer`, `transfer.sentence`, `hyperField.elementarily_equivalent` | Łoś for an ultrapower of ℝ (`diagonal.elementary`, `ultrapower.elementarily_equivalent`) | no, in general |
 | `hyperField.ordered_field`, `star.ring_hom` | the ordered field axioms are read off `hyperField.elementarily_equivalent` | yes: each law can be checked index by index, the inverse taken pointwise by the real inverse |
 
 Everything else is ZF: the syntax, satisfaction, the coincidence lemma,
 isomorphism invariance, the Tarski–Vaught test, the ultraproduct
 construction and its computation rules, Cantor's back-and-forth (the
-enumerations come from `Countable`), the algebraic closure of 𝔽ₚ (it is
-countable, built as a chain of finite fields with explicit enumerations),
-all the algebra of Fields and FiniteFields, the real closed field
+enumerations come from `Countable`), all the algebra of Fields and FiniteFields, the real closed field
 definitions and `reals.real_closed`, and the whole of Muchnik's
 quantifier elimination: parametric polynomials, Muchnik closures, sign
 and root diagrams (both are defined canonically, the minimal sign diagram
@@ -782,10 +783,15 @@ theorem integral.standard_part (f : Set) (A B I : Real)
 | SignDiagrams | 7 | Logic/RealClosed/SignDiagrams | 8 | large: existence and uniqueness of the minimal diagram, the four lifting cases |
 | Tarski | 7 | Logic/RealClosed/Tarski | 8 | large: building ψ from the candidate columns, the induction on formulas, uniform decision of quantifier-free sentences |
 | RootDiagrams | 7 | Logic/AlgebraicallyClosed/RootDiagrams | 9 | large: the multiset diagram, root counting with multiplicities, lifting, QE, completeness |
-| FiniteFields | 5 | Algebra/Field/Finite | 8 | very large: fields of order pⁿ and the closure of 𝔽ₚ need splitting fields, not yet in Cumulus |
+| Frobenius | 5 | Algebra/Ring/Frobenius | 11 | done: the binomial theorem and p ∣ C(p, j) |
+| RootAdjunction | 5 | Algebra/Field/RootAdjunction | 16 | done: leading coefficients of Horner forms, Zorn |
+| SplittingRoots | 5 | Algebra/Field/FiniteFieldExistence | 43 | done: splitting fields over any field, X^q − X separable |
+| PowerRoots | 5 | Algebra/Field/FiniteFieldExistence | 19 | done: one field with all the roots, by a maximal ideal |
+| PrimeClosure | 5 | Algebra/Field/FiniteFieldClosure | 24 | done: finite spans and the Frobenius pigeonhole |
+| FiniteFields | 5 | Algebra/Field/Finite | 8 | done |
 | Pseudofinite | 5 | Logic/Pseudofinite | 9 | medium, given Los and Fields |
 | Steinitz (optional) | 5 | Algebra/Field/Steinitz | 5 | very large: transcendence bases; no longer on the Ax–Grothendieck path |
-| AxGrothendieck | 5 | Logic/AxGrothendieck | 8 | large: the definability sentence; the transfer to ℂ is one line from `ACF0.transfer` |
+| AxGrothendieck | 5 | Logic/AxGrothendieck | 8 | all but the definability sentence done; the transfer rests on it and on `ACF0.transfer` |
 | ValuedFields | 6 | Algebra/Valuation | 8 | medium: valuation rings, residue field, the sentence for forms |
 | AxKochen | 6 | Logic/AxKochen | 6 | large given the hypotheses: Łoś in three signatures, the residue and value group ultraproducts |
 
@@ -914,9 +920,7 @@ change rather than proving around it.
    derivatives and limits, one for hyperfinite sums, the integral, and
    FTC); AxKochen, then the stage 6 library as its own campaign.
 
-The remaining halves of FiniteFields (fields of order pⁿ, the closure of
-𝔽ₚ) need splitting fields and belong to one algebra agent; Steinitz,
-now optional, goes to the same agent if it is wanted.
+Steinitz, now optional, goes to an algebra agent if it is wanted.
 
 ## Finite fields of every order and the closure of 𝔽ₚ: the plan
 
@@ -1368,6 +1372,32 @@ private to its module`) until a new session.
     the notation (`hyperDiv.cancel` asks `hyperClass(U, k) ≠
     star(U)(realZero)` and derives the set of U inside).
 
+36. **A ring variable named like a natural-number constant shadows it in
+    `arith`.** In a section with `variable (A add zero neg mul one : Set)`
+    and `notation ring R := (A, add, zero, neg, mul, one)`, a natural fact
+    such as `k + 0 = q` fails in `arith` with "cannot read zero < zero":
+    the literal 0 is read as the ring's `zero`. Renaming the variable to
+    `z` does not help inside a `notation ring` section (the literal is then
+    the ring's numeral, "cannot read z < z"), and a bare `1` in an `at`
+    list becomes the ring's one ("application needs unit : ℕ"). Minimal
+    reproduction: the section above with `theorem t (k q : Nat) requires
+    h : k + 0 = q shows k = q proof arith`. Workaround: every natural
+    step in a private lemma outside the section, and `(1:N)` in `at`
+    lists; `omega` needs `Grace.Cumulus.Int` besides.
+37. **A literal index set in `notation ring P := R[1]` makes every later
+    literal ambiguous.** `polynomialVariable(1, R, 0)` inside `P[…]` is
+    refused ("the literal 1 fills polynomialVariable's parameter I beside
+    no element of the ring P"), and `(1:N)` then moves the complaint to the
+    next literal. Workaround: a section over a variable index set I and
+    index j with the hypothesis that every monomial is a power of X_j,
+    instantiated at 1 and 0 outside the section.
+38. **`monicValue{T}` with a list typed over a subset T cannot be compared
+    with `monicValue{A}` in a statement.** A theorem with `(cs : List(T))`
+    stating `monicValue{A}(…, cs)` is refused with "incompatible soft type
+    for argument cs of monicValue", even with `requires List(A, cs)`.
+    Workaround: state both sides with `{T}` and change the carrier inside
+    a proof through `monicValue.mapped_coefficients` and the inclusion.
+
 ## References
 
 - [Passmore 2011] Grant Olney Passmore, *Combined Decision Procedures for
@@ -1409,13 +1439,18 @@ private to its module`) until a new session.
 | SignDiagrams | 8 | 0 | 8 |
 | Tarski | 8 | 0 | 8 |
 | RootDiagrams | 9 | 0 | 9 |
-| FiniteFields | 22 | 20 | 2 |
+| Frobenius | 11 | 11 | 0 |
+| RootAdjunction | 16 | 16 | 0 |
+| SplittingRoots | 43 | 43 | 0 |
+| PowerRoots | 19 | 19 | 0 |
+| PrimeClosure | 24 | 24 | 0 |
+| FiniteFields | 24 | 24 | 0 |
 | Pseudofinite | 30 | 30 | 0 |
 | Steinitz | 5 | 0 | 5 |
-| AxGrothendieck | 8 | 0 | 8 |
+| AxGrothendieck | 24 | 23 | 1 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **1042** | **982** | **60** |
+| **total** | **1173** | **1122** | **51** |
 <!-- /blueprint-status -->
 
 Changes to proved modules for Nonstandard: in Hyperreals, `star.apply`,
@@ -1454,9 +1489,46 @@ algebraically closed field is infinite. It imports
 `Algebra.Field.Infinite` for that, which brings the Cumulus numeral
 `ringNat` into scope beside the one of Fields, so the two are named with
 their modules where both appear. `FiniteField.exists_of_order` and
-`primeField.algebraic_closure` remain admitted: they need splitting fields
-(adjoining roots by quotients of 𝔽ₚ[x], the Frobenius map, and counting
-the roots of x^(pⁿ) − x), which Cumulus does not have yet.
+`primeField.algebraic_closure` are proved below.
+
+FiniteFields now proves `FiniteField.exists_of_order` and
+`primeField.algebraic_closure`, on the new modules Frobenius,
+RootAdjunction, SplittingRoots, PowerRoots, and PrimeClosure (the plan
+above, with one change: the field Ω holding every root is not made by
+compactness but as K[x(m, i), y(m, i, j)] modulo a maximal ideal above the
+relations x(m, i)^(pᵐ) = x(m, i) and (x(m, i) − x(m, j))·y(m, i, j) = 1;
+the relations with m ≤ N vanish in a field of step N of the splitting
+construction, so the ideal is proper, and no sentences are needed). It
+imports PrimeClosure. No statement of FiniteFields changed; its comment on
+the closure claimed no Choice, which was wrong for this construction and
+is replaced.
+
+The splitting-field API is over an arbitrary field, for the later proof of
+`RealClosedField.iff_imaginary_closed` by Laplace's argument:
+`IsField.adjoin_root` (RootAdjunction) gives a root of any monic
+coefficient list of positive length in a field extension, and
+`IsField.splitting_field` (SplittingRoots) gives, for any monic list gs
+over a field K, a field L, a homomorphism f : K → L, and a list rs of
+length deg gs with `SplitsAs(L, listMap(f, gs), rs, [])`: gs = ∏ (X − r)
+read at every x of every commutative ring over L, in particular in L[X],
+so the coefficients of gs are the elementary symmetric functions of the
+roots. `SplitsAs.roots` and `linearProduct.zero_iff` identify the roots,
+`linearProduct.repeated` extracts a repeated root. The fundamental
+theorem on symmetric polynomials is not stated yet; Laplace needs it in
+the form "a polynomial expression in the roots, symmetric in them, with
+coefficients in K, lies in f(K)".
+
+AxGrothendieck proves everything but `AxGrothendieckProperty.definable`:
+pigeonhole for finite fields, a finite subfield holding the coefficients
+and the target for locally finite fields (a polynomial with coefficients
+in a subring takes values in it at its points, `polynomialAt.in_subring`),
+the ultraproduct of the closures as a model of ACF₀, ℂ as one
+(`complexes.algebraically_closed`, `complexNumeral.nonzero`), the degree
+bound, and the transfer; `AxGrothendieckProperty.complex` and
+`complexes.ax_grothendieck` rest on the admitted definability sentence and
+on `ACF0.transfer` (RootDiagrams). The closures are chosen one for each p
+by Scott's trick (`closures.family`). No statement of AxGrothendieck
+changed.
 
 Pseudofinite imports Compactness (for `atLeast`) and
 `NumberTheory.Infinitude` (the primes are infinite) beside Los and
