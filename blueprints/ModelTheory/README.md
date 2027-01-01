@@ -374,6 +374,17 @@ theorems are ZF.
   `lifting.root_column` states the corrected rule; the lifted diagram
   reads sgn(γ) from the constant row of e!·γ, which the Muchnik sequence
   contains.
+- **Real closed fields keep the classical axioms.** `RealClosedField`
+  is an ordered field in which every nonnegative element is a square and
+  every monic polynomial of odd degree has a root, as in [Passmore 2011,
+  Def. 2.2.2] and in `rcfAxioms`. I considered axiomatizing by the
+  intermediate value property for polynomials instead, since that is what
+  Muchnik's lifting lemma reads, and decided against it: the classical
+  axioms are the ones every text states and the ones ℝ and *ℝ are checked
+  against, and the intermediate value property, Rolle's theorem, and the
+  rest of `RealClosedPolynomials` are theorems derived from them through
+  the algebraic closedness of R(√−1) (`RealClosedField.iff_imaginary_closed`),
+  not assumptions.
 - **The nonstandard notation is declared by the library.** In
   `InfinitesimalCalculus`, `x + y`, `x - y`, `x * y`, `x / y` read in *ℝ,
   `*f` is the extension, `x ≈ y` is infinite closeness, `st(x)` the
@@ -1013,6 +1024,82 @@ The two share the Horner-pair representation of a specialized polynomial
 (`valueAt.horner`), so the univariate facts proved there for ℝ
 (`RealRootOrder`, `RealConstantSign`) are the ℝ instances of the
 `RealClosedPolynomials` statements.
+
+## Real closed fields: R(√−1) and the polynomial facts, the plan
+
+The polynomial facts that Muchnik's lifting lemma reads are derived from
+the classical axioms in three new modules and RealClosedPolynomials.
+
+1. **ImaginaryField.** R(√−1) is `adjoinImaginary(R)` of RealClosed, pairs
+   (a, b) with the usual operations (its operations are now written as
+   lambdas, the same sets, so that their values compute). For an ordered
+   field R it is a field (`imaginary.field`; a² + b² > 0 off the origin),
+   with the ring embedding a ↦ (a, 0) (`realEmbedding.hom`), conjugation
+   as a ring endomorphism that is an involution and fixes exactly the
+   embedded elements (`conjugation.hom`, `.involution`, `.fixed`). When
+   the nonnegative elements of R are squares every element of R(√−1) is a
+   square (`imaginary.square_root`: with ρ = √(a² + b²), x² = (ρ + a)/2,
+   y² = (ρ − a)/2, and 2xy = ±b), so every monic quadratic has a root
+   (`imaginary.quadratic_root`). Cumulus has no quadratic extension of an
+   abstract field (`Algebra/Field/QuadraticAdjoin` adjoins √d inside ℝ,
+   and ℂ is built over ℝ only), so this is built here.
+2. **PowerSums** (over any field L and any subset F of L closed under the
+   ring operations and under division by the numerals 1, …, N). This is
+   the symmetric-function step. The fundamental theorem on symmetric
+   polynomials would need multivariate polynomials, permutations, and a
+   leading-term induction; Laplace's argument only needs it for the
+   coefficients of one product over the roots, and Newton's identities
+   give that with lists and sums alone. For a list w of N elements of L,
+   let a = `monicFactorCoefficients(w)` (Cumulus: the lower coefficients
+   of ∏ (X − wᵢ)), Dₘ(x) the Horner value of the coefficients from m on
+   (so Dₘ(0) = aₘ, D_N = 1, and Dₘ(x) = aₘ + x·Dₘ₊₁(x)), Pⱼ = Σ wᵢʲ and
+   Sₘ⁽ʲ⁾ = Σ wᵢʲ·Dₘ(wᵢ). Then
+   - Newton: Sₘ⁽⁰⁾ = m·aₘ for m ≤ N, by induction on w (the new list's
+     Dₘ at x is aₘ₋₁ + (x − r)·Dₘ(x));
+   - Sₘ⁽ʲ⁾ = aₘ·Pⱼ + Sₘ₊₁⁽ʲ⁺¹⁾, S_N⁽ʲ⁾ = Pⱼ, and S₀⁽ʲ⁾ = 0 (each wᵢ is a
+     root), so (N − m)·aₘ = −Sₘ₊₁⁽¹⁾.
+   From these, by induction on N − m, all power sums in F give all aₘ in F
+   (`powerSums.coefficients`), and by strong induction on j all aₘ in F
+   give all power sums in F (`coefficients.power_sums`). Then for the list
+   of pairwise products w₍ᵢ₎w₍ⱼ₎, i < j (`pairProducts`), 2·Pⱼ(pairs) =
+   Pⱼ(w)² − P₂ⱼ(w), and for the shifted list wᵢ + c the power sums are
+   Σ wᵢʲ·h(wᵢ) for h = (X + c)ʲ with coefficients in F. So if the
+   coefficients of ∏ (X − wᵢ) lie in F, so do those of
+   ∏_{i<j} (X − (wᵢ + c)(wⱼ + c)), for every c ∈ F.
+   Two monic coefficient lists of one length with the same values on an
+   infinite field are equal (`monicValue.coefficients_unique`, from
+   `hornerAt.exists_nonzero_avoiding_of_coefficient`), which identifies
+   the coefficients of the split polynomial with those of the product.
+3. **Laplace.** Every monic polynomial over R of degree 2ᵏ·m, m odd, has
+   a root in R(√−1), by induction on k. For k = 0 it is the odd-degree
+   axiom. For k ≥ 1 take a splitting field L of the polynomial over
+   R(√−1) (`IsField.splitting_field`) with roots r₁, …, r_n in L. For
+   c = 0, 1, …, M (M the number of pairs) the polynomial
+   ∏_{i<j} (X − (rᵢ + c)(rⱼ + c)) has its coefficients in the image of R
+   (step 2), so it is the image of a real monic polynomial of degree
+   n(n − 1)/2 = 2ᵏ⁻¹·m(n − 1) with m(n − 1) odd; by induction it has a
+   root in R(√−1), which is one of the (rᵢ + c)(rⱼ + c). Two values of c
+   share a pair of roots (y, y′) (pigeonhole on the finite set of pairs of
+   roots), so y + y′ and y·y′ lie in the image of R(√−1), and y is a root
+   of a quadratic over R(√−1), which has its roots there (step 1): the
+   root of the polynomial lies in R(√−1). A monic polynomial p over
+   R(√−1) becomes real as p·p̄ (its coefficients are fixed by
+   conjugation), and a root z of p·p̄ is a root of p or z̄ is. Backward,
+   if R(√−1) is algebraically closed, square roots come from the roots of
+   X² − (x, 0), and an odd-degree real polynomial has a real root by
+   induction on the degree: a nonreal root z gives the real factor
+   (X − z)(X − z̄), and the quotient is real and of odd degree.
+   `RealClosedField.iff_imaginary_closed` moves from RealClosed to
+   Laplace, which imports the modules above, themselves importing
+   RealClosed; its statement is unchanged.
+4. **RealClosedPolynomials.** Over a real closed field a polynomial with
+   no root in [a, b] is a product of a constant, linear factors X − r with
+   r outside [a, b], and factors (X − u)² + v² that are positive
+   everywhere, so it keeps its sign on [a, b]: the intermediate value
+   property. Rolle's theorem follows by dividing out the multiplicities
+   of a and b at consecutive roots and applying the intermediate value
+   property to the cofactor of the derivative, and monotonicity from
+   Rolle.
 
 ## A book chapter: calculus with infinitesimals
 
