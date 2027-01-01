@@ -834,18 +834,18 @@ theorem integral.standard_part (f : Set) (A B I : Real)
 
 | module | stage | home in Cumulus (relative to `Grace.Cumulus`) | statements | difficulty |
 |---|---|---|---:|---|
-| Syntax | 1 | Logic/Syntax | 23 | medium: stage induction for the inversion lemmas |
-| Semantics | 1 | Logic/Semantics | 33 | medium-large: the coincidence lemma, sentences |
-| Morphisms | 1 | Logic/Morphisms | 11 | medium: isomorphism invariance, Tarski–Vaught |
-| Filters | 2 | Set/Filter | 15 | medium: Zorn on filters, the cofinite filter |
-| Ultraproduct | 2 | Logic/Ultraproduct | 13 | large: well-definedness on tuples of classes |
-| Los | 2 | Logic/Los | 8 | large: the induction with the Choice step |
-| Compactness | 2 | Logic/Compactness | 8 | medium-large: Scott's trick, FIP of `above` |
-| LowenheimSkolem | 2 | Logic/LowenheimSkolem | 5 | large: countable syntax, the ω-closure, Łoś–Vaught |
-| BackAndForth | 3 | Order/BackAndForth | 6 | large: the recursion of partial isomorphisms |
-| DenseOrders | 3 | Logic/DenseOrders | 12 | medium: unfolding six axioms, categoricity |
-| Arithmetic | 3 | Logic/Arithmetic | 9 | medium: numerals, the cofinite argument |
-| Fields | 4 | Logic/Fields | 15 | large: the axiom sentences against `Field`, `OrderedField`, `IsAlgebraicallyClosed` |
+| Syntax | 1 | promoted: Logic/Syntax | 23 | medium: stage induction for the inversion lemmas |
+| Semantics | 1 | promoted: Logic/Semantics | 33 | medium-large: the coincidence lemma, sentences |
+| Morphisms | 1 | promoted: Logic/Morphisms | 11 | medium: isomorphism invariance, Tarski–Vaught |
+| Filters | 2 | promoted: Set/Filter | 15 | medium: Zorn on filters, the cofinite filter |
+| Ultraproduct | 2 | promoted: Logic/Ultraproduct | 13 | large: well-definedness on tuples of classes |
+| Los | 2 | promoted: Logic/Los | 8 | large: the induction with the Choice step |
+| Compactness | 2 | promoted: Logic/Compactness | 8 | medium-large: Scott's trick, FIP of `above` |
+| LowenheimSkolem | 2 | promoted: Logic/LowenheimSkolem | 5 | large: countable syntax, the ω-closure, Łoś–Vaught |
+| BackAndForth | 3 | promoted: Order/BackAndForth | 6 | large: the recursion of partial isomorphisms |
+| DenseOrders | 3 | promoted: Logic/DenseOrders | 12 | medium: unfolding six axioms, categoricity |
+| Arithmetic | 3 | promoted: Logic/Arithmetic | 9 | medium: numerals, the cofinite argument |
+| Fields | 4 | promoted: Logic/Fields | 15 | large: the axiom sentences against `Field`, `OrderedField`, `IsAlgebraicallyClosed` |
 | Hyperreals | 4 | Real/Hyperreal | 17 | large: the full structure, transfer, the field |
 | Nonstandard | 4 | Real/Nonstandard | 25 | large: standard part, four characterizations, IVT |
 | InfinitesimalCalculus | 4 | Real/InfinitesimalCalculus | 22 | large: the worked derivatives are small; hyperfinite sums, the integral as a standard part, the infinite sum theorem, and FTC are each medium-large; EVT by a hyperfinite maximum is medium |

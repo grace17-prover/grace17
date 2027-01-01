@@ -61,9 +61,17 @@ test("Cumulus source headers stay approachable", () => {
     // them coherent instead of introducing import-only micro-modules.
     // The order of real powers is a ZF module: it gathers its facts from the
     // real modules below choice directly, rather than through Analysis.
-    const synthesisLimit = file.endsWith("/Algebra/MatrixAnnihilator.g17") ? 4
-      : file.endsWith("/Algebra/Polynomial/Nullstellensatz.g17") ? 8
-      : file.endsWith("/Real/PowerOrder.g17") ? 6 : 3;
+    // The model theory modules promoted from their blueprint join logic,
+    // cardinality, lists, and algebra, and import each directly.
+    const synthesisLimits: Readonly<Record<string, number>> = {
+      "/Algebra/MatrixAnnihilator.g17": 4,
+      "/Algebra/Polynomial/Nullstellensatz.g17": 8,
+      "/Real/PowerOrder.g17": 6,
+      "/Logic/Fields.g17": 4,
+      "/Logic/LowenheimSkolem.g17": 8,
+      "/Order/BackAndForth.g17": 7,
+    };
+    const synthesisLimit = Object.entries(synthesisLimits).find(([suffix]) => file.endsWith(suffix))?.[1] ?? 3;
     const limit = file.includes("/Real/Analysis/") ? 8 : synthesisLimit;
     // Subject entrypoints only aggregate modules: a top-level file, which the
     // separate root-file test keeps free of implementations, or a file that
