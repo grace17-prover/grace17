@@ -34,11 +34,10 @@ import { SurfaceError } from "./errors.ts";
 import type { HypothesisPattern, SurfaceEnvironment, SurfaceNotationRecord, SurfaceScope } from "./types.ts";
 import { SIMPLE_IDENTIFIER, surfaceSymbol } from "./syntax.ts";
 import type { SourceLine } from "./syntax.ts";
-import { mixfixLiterals } from "./registrations.ts";
+import { mixfixFirstLiteral, parseMixfixPattern } from "../mixfix-pattern.ts";
 import { elaborateAliasNotation, elaborateBinderNotation, elaborateCoercionNotation, elaborateMixfixNotation, elaboratePatternAliasNotation, elaborateSequenceNotation } from "./notation-forms.ts";
 import { shortName } from "./theorems.ts";
 import { resolveExisting, resolveOptional, scopeVisibility, visibleInfixNotationGroups, visibleInstanceNames } from "./resolution.ts";
-import { mixfixLiteralToken } from "./binders.ts";
 import { parseTerm, splitTopLevel } from "./term-parser.ts";
 
 export function elaborateNotation(
@@ -131,8 +130,12 @@ export function elaborateNotation(
   // `notation guard "_ : _ ⥤ _" => Functor`: a mixfix predicate form whose
   // predicate is a transparent guard, opened to its conjuncts wherever local
   // evidence is consulted.
-  if ((syntax?.form === "mixfix" || syntax?.form === "guard") && has("token", "target") && quoted && syntax.arrow && single(syntax.target)) {
-    elaborateMixfixNotation(kernel, line, scope, environment, quoted, syntax.target, syntax.form === "guard");
+  // `notation mixfix "_ ≡ _ (mod _)" => IntegerCongruent($3, $1, $2) for Integer`:
+  // the target takes the placeholders in the order it names, and `for`
+  // names the sort of the operands.
+  if ((syntax?.form === "mixfix" || syntax?.form === "guard") && has("token", "target", "operands") && quoted && syntax.arrow &&
+      syntax.target && (single(syntax.target) || mixfixTarget) && (syntax.operands === undefined || single(syntax.operands))) {
+    elaborateMixfixNotation(kernel, line, scope, environment, quoted, syntax.target, syntax.form === "guard", syntax.operands);
     return;
   }
   // `notation scoped IsIdeal(R, I) => IsIdeal(R.carrier, R.add, R.zero, R.neg, R.mul, I)`:
@@ -499,18 +502,18 @@ export function elaborateMixfixHypothesisNotation(
   pattern: string, rawTarget: string, rawTargetArguments: string, rawPredicate: string, rawArguments: string, carrierName: string | undefined,
 ): void {
   const trimmed = pattern.trim();
-  const literals = mixfixLiterals(trimmed);
-  if (!trimmed.startsWith("_") || !trimmed.endsWith("_") || literals.length < 1 ||
-      literals.some(literal => !mixfixLiteralToken.test(literal))) {
-    throw new SurfaceError(line.number, 'a mixfix pattern alternates placeholders and punctuation tokens, as in "_ : _ ⟶ _"');
+  const parsed = parseMixfixPattern(trimmed);
+  if (typeof parsed === "string") {
+    throw new SurfaceError(line.number, `${parsed}; a mixfix pattern puts literal tokens (punctuation, words, or brackets) between ` +
+      'its placeholders and may end with one, as in "_ : _ ⟶ _"');
   }
   const targetPieces = splitTopLevel(rawTargetArguments, ",").map(piece => piece.trim());
   const target = resolveExisting(surfaceSymbol(rawTarget), scope,
     candidate => kernel.predicates.get(candidate) === targetPieces.length, line.number,
     `mixfix notation target, a predicate of ${targetPieces.length} arguments`);
   const placeholders = targetPieces.flatMap((piece, index) => piece === "_" ? [index] : []);
-  if (placeholders.length !== literals.length + 1) {
-    throw new SurfaceError(line.number, `the target takes ${literals.length + 1} placeholder arguments \`_\`, one for each placeholder of the pattern`);
+  if (placeholders.length !== parsed.arity) {
+    throw new SurfaceError(line.number, `the target takes ${parsed.arity} placeholder arguments \`_\`, one for each placeholder of the pattern`);
   }
   const pieces = splitTopLevel(rawArguments, ",").map(piece => piece.trim());
   const predicate = resolveExisting(surfaceSymbol(rawPredicate), scope,
@@ -653,7 +656,9 @@ export function expandScopedArguments(
  */
 export function registerNotationGuards(kernel: Kernel, notations: readonly SurfaceNotationRecord[]): void {
   for (const notation of notations) {
-    if (notation.fixity === "mixfix" && !notation.hypothesis) {
+    // A plain mixfix form is a guard when it types a binder, as `f : A → B`
+    // does, or is declared one; a relation such as `a ≡ b (mod m)` is not.
+    if (notation.fixity === "mixfix" && !notation.hypothesis && (notation.transparent || mixfixFirstLiteral(notation.token) === ":")) {
       registerGuardPredicate(kernel, notation.target, notation.transparent ? "transparent" : "binding", notation.module);
     }
     if (!notation.hypothesis) continue;
