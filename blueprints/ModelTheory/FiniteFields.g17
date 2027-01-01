@@ -17,7 +17,7 @@ import Grace.Cumulus.Combinatorics.Pigeonhole
 import Grace.Cumulus.NumberTheory.IntegerRemainder
 import Grace.Cumulus.NumberTheory.Euler
 import Grace.Cumulus.Algebra.Field.Infinite
-import SplittingRoots
+import PrimeClosure
 
 -- 𝔽ₚ is the residue ring ℤ/pℤ already in Cumulus.
 def primeField (p : Nat) : Set := integersMod(p)
@@ -531,16 +531,214 @@ proof
   . rw subringRing.carrierOf
     exact equipotent
 
--- The algebraic closure of 𝔽ₚ: the union of a chain of finite fields
--- 𝔽_{p^{n!}}. Everything is countable and the chain is built by recursion
--- on n with explicit enumerations, so no Choice is needed.
+-- A monic value computed in a subring with the restricted operations is the
+-- value in the ring.
+private theorem monicValue.restricted (A add zero neg mul one T x : Set) (cs : List(T))
+  requires ring : IsCommRing(A, add, zero, neg, mul, one)
+  requires subring : IsSubring(A, add, zero, neg, mul, one, T)
+  requires element : x ∈ T
+  shows monicValue{T}(identity(T), restrict(add, T × T), restrict(mul, T × T), one, x, cs) =
+    monicValue{T}(identity(T), add, mul, one, x, cs)
+proof
+  induction cs
+  | List.nil =>
+    rw [monicValue, monicValue]
+  | List.cons(c, tail) using ih =>
+    have cT : c ∈ T by assumption
+    have tailList : List(T, tail) by assumption
+    have subset := IsSubring.subset_carrier with subring
+    have commT := IsSubring.comm_ring with ring, subring
+    have identityT := IsRingHom.identity with commT
+    have tailValue := monicValue.closed at T, restrict(add, T × T), zero, restrict(neg, T),
+      restrict(mul, T × T), one, T, restrict(add, T × T), zero, restrict(neg, T), restrict(mul, T × T),
+      one, identity(T), x, tail with commT, commT, identityT, element, tailList
+    have addition : IsMagma(A, add) by simp [IsCommRing, IsRing, IsAbelianGroup, IsGroup, IsMonoid, IsSemigroup]
+    have multiplication : IsMagma(A, mul) by simp [IsCommRing, IsRing, IsAbelianGroup, IsGroup, IsMonoid, IsSemigroup]
+    have products := IsSubring.mul_closed with subring
+    have productIn := products with x, element,
+      monicValue{T}(identity(T), restrict(add, T × T), restrict(mul, T × T), one, x, tail), tailValue
+    have mulValue := restrictBinary.value_on_subset at A, T, mul, x,
+      monicValue{T}(identity(T), restrict(add, T × T), restrict(mul, T × T), one, x, tail)
+      with multiplication, subset, element, tailValue
+    have identityTc := identity.apply at c, T with cT
+    have addValue := restrictBinary.value_on_subset at A, T, add, c,
+      mul(x, monicValue{T}(identity(T), restrict(add, T × T), restrict(mul, T × T), one, x, tail))
+      with addition, subset, cT, productIn
+    rw [(hornerValue.cons at T, identity(T), restrict(add, T × T), restrict(mul, T × T), one, x, c, tail
+      with cT), (hornerValue.cons at T, identity(T), add, mul, one, x, c, tail with cT), identityTc,
+      mulValue, addValue, ih]
+
+-- Finitely many elements of a subring T lie in a subring F ⊆ T of the ring
+-- exactly when they lie in it as a subring of T.
+private theorem IsSubring.restricted (A add zero neg mul one T F : Set)
+  requires ring : IsCommRing(A, add, zero, neg, mul, one)
+  requires subring : IsSubring(A, add, zero, neg, mul, one, T)
+  requires inner : IsSubring(A, add, zero, neg, mul, one, F)
+  requires inside : F ⊆ T
+  shows IsSubring(T, restrict(add, T × T), zero, restrict(neg, T), restrict(mul, T × T), one, F)
+proof
+  have subset := IsSubring.subset_carrier with subring
+  have addition : IsMagma(A, add) by simp [IsCommRing, IsRing, IsAbelianGroup, IsGroup, IsMonoid, IsSemigroup]
+  have multiplication : IsMagma(A, mul) by simp [IsCommRing, IsRing, IsAbelianGroup, IsGroup, IsMonoid, IsSemigroup]
+  have inverse : Inverse(A, add, zero, neg) by simp [IsCommRing, IsRing, IsAbelianGroup, IsGroup, IsMonoid, IsSemigroup]
+  have negation : neg : A → A by simp [Inverse]
+  have negClosedT := IsSubring.neg_closed with subring
+  unfold IsSubring
+  refine ⟨inside, (IsSubring.zero_closed with inner), (IsSubring.one_closed with inner), ?_, ?_, ?_⟩
+  . unfold ClosedUnary
+    intros x hx
+    have xT := inside with x, hx
+    have value := restrictUnary.value at A, T, neg, x with negation, subset, negClosedT, xT
+    rw value
+    exact (IsSubring.neg_closed with inner) with x, hx
+  . unfold ClosedBinary
+    intros x hx y hy
+    have xT := inside with x, hx
+    have yT := inside with y, hy
+    have value := restrictBinary.value_on_subset at A, T, add, x, y with addition, subset, xT, yT
+    rw value
+    exact (IsSubring.add_closed with inner) with x, hx, y, hy
+  . unfold ClosedBinary
+    intros x hx y hy
+    have xT := inside with x, hx
+    have yT := inside with y, hy
+    have value := restrictBinary.value_on_subset at A, T, mul, x, y with multiplication, subset, xT, yT
+    rw value
+    exact (IsSubring.mul_closed with inner) with x, hx, y, hy
+
+-- The algebraic closure of 𝔽ₚ: the elements fixed by some x ↦ x^(pᵐ) in a
+-- field over 𝔽ₚ with pᵐ distinct roots of X^(pᵐ) − X for every m (the
+-- quotient of a polynomial ring by a maximal ideal, so Choice enters).
 theorem primeField.algebraic_closure (p : Nat)
   requires prime : Prime(p)
   shows ∃ K, IsAlgebraicallyClosed(Ring.carrier(K), Ring.add(K), Ring.zero(K),
       Ring.neg(K), Ring.mul(K), Ring.one(K)) ∧
     HasCharacteristic(K, p) ∧ LocallyFinite(K) ∧ Countable(Ring.carrier(K))
 proof
-  sorry
+  obtain ⟨finite, characteristic⟩ := primeField.field with prime
+  obtain ⟨field, _⟩ := finite
+  have parts := Field.parts with field
+  obtain ⟨_, char⟩ := characteristic
+  rw ringNat.cumulus at char
+  have indices : ℕ × (ℕ × ℕ) = ℕ × (ℕ × ℕ) by rfl
+  obtain ⟨B, plus, o, minus, times, unit, f, e, fieldS, hom, charS, eFunction, roots⟩ :=
+    IsField.power_roots_all_at at ℕ × (ℕ × ℕ), Ring.carrier(primeField(p)), Ring.add(primeField(p)), Ring.zero(primeField(p)), Ring.neg(primeField(p)), Ring.mul(primeField(p)), Ring.one(primeField(p)), p with parts, indices, prime, char
+  have commS := IsField.comm_ring with fieldS
+  have subring := primeClosure.subring at B, plus, o, minus, times, unit, e, p
+    with fieldS, prime, charS, eFunction, roots
+  have fieldK := Field.of_parts with fieldS
+  have subringK := Subring.of_parts with subring
+  have inverses : ∀ x ∈ primeClosure(B, times, unit, p), x ≠ Ring.zero(Ring.mk(B, plus, o, minus, times, unit)) →
+      ∃ y ∈ primeClosure(B, times, unit, p), call2(Ring.mul(Ring.mk(B, plus, o, minus, times, unit)), x, y) = Ring.one(Ring.mk(B, plus, o, minus, times, unit))
+    intros x hx nonzero
+    have zeroShape : Ring.zero(Ring.mk(B, plus, o, minus, times, unit)) = o
+      ring_projections
+    rw zeroShape at nonzero
+    have xIn := hx.left
+    obtain ⟨y, inverse⟩ := IsField.inverse_exists with fieldS, xIn, nonzero
+    obtain ⟨_, yIn, left, right⟩ := inverse
+    have yK := primeClosure.inverse at B, plus, o, minus, times, unit, e, p, x, y
+      with fieldS, prime, charS, eFunction, roots, hx, yIn, right
+    have mulShape : Ring.mul(Ring.mk(B, plus, o, minus, times, unit)) = times
+      ring_projections
+    have oneShape : Ring.one(Ring.mk(B, plus, o, minus, times, unit)) = unit
+      ring_projections
+    rw [mulShape, oneShape]
+    exact ⟨y, yK, right⟩
+  have subfield : Subfield(Ring.mk(B, plus, o, minus, times, unit), primeClosure(B, times, unit, p)) := ⟨subringK, inverses⟩
+  have fieldKb := Subfield.field with fieldK, subfield
+  have shape : subringRing(Ring.mk(B, plus, o, minus, times, unit), primeClosure(B, times, unit, p)) = Ring.mk(primeClosure(B, times, unit, p), restrict(plus, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), o, restrict(minus, primeClosure(B, times, unit, p)), restrict(times, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), unit)
+    unfold subringRing
+    ring_projections
+  have closureSub : primeClosure(B, times, unit, p) ⊆ B
+    intros x hx
+    exact hx.left
+  have commK := IsSubring.comm_ring with commS, subring
+  rw shape at fieldKb
+  have fieldParts := Field.parts with fieldKb
+  ring_projections at fieldParts
+  refine ⟨subringRing(Ring.mk(B, plus, o, minus, times, unit), primeClosure(B, times, unit, p)), ?_, ?_, ?_, ?_⟩
+  . rw shape
+    ring_projections
+    unfold IsAlgebraicallyClosed
+    refine ⟨fieldParts, ?_⟩
+    intros cs csList nonconstant
+    have support := listSupport.subset at primeClosure(B, times, unit, p), cs with csList
+    have csB := List.restrict_carrier at primeClosure(B, times, unit, p), B, cs with (Subset.transitive with support, closureSub)
+    have carriers := listSupport.change_carrier at primeClosure(B, times, unit, p), B, cs with closureSub
+    rw carriers at support
+    obtain ⟨x, xK, root⟩ := primeClosure.root at B, plus, o, minus, times, unit, e, p, cs
+      with fieldS, prime, charS, eFunction, roots, support, nonconstant
+    have restricted := monicValue.restricted at B, plus, o, minus, times, unit,
+      primeClosure(B, times, unit, p), x, cs with commS, subring, xK
+    have inclusionFunction := IsSubring.inclusion_function with subring
+    have mapped := monicValue.mapped_coefficients at primeClosure(B, times, unit, p), B, plus, times,
+      identity(primeClosure(B, times, unit, p)), unit, x, cs with inclusionFunction
+    have same := listMap.identity at primeClosure(B, times, unit, p), cs
+    rw same at mapped
+    unfold hornerAt at mapped
+    refine ⟨x, xK, ?_⟩
+    rw [restricted, mapped]
+    exact root
+  . refine ⟨prime, ?_⟩
+    rw [ringNat.cumulus, shape]
+    ring_projections
+    have inclusion := IsSubring.inclusion_hom with commS, subring
+    have numeral := IsRingHom.numeral_parts at primeClosure(B, times, unit, p), restrict(plus, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), o, restrict(minus, primeClosure(B, times, unit, p)), restrict(times, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), unit, B, plus, o, minus, times, unit,
+      identity(primeClosure(B, times, unit, p)), p with commK, commS, inclusion
+    have numeralIn := IsRing.numeral_closed at primeClosure(B, times, unit, p), restrict(plus, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), o, restrict(minus, primeClosure(B, times, unit, p)), restrict(times, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), unit, p with (IsCommRing.ring with commK)
+    have identityValue := identity.apply at ringNat(restrict(plus, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), o, unit, p), primeClosure(B, times, unit, p)
+      with numeralIn
+    rw [identityValue, charS] at numeral
+    exact numeral
+  . rw shape
+    refine ⟨fieldKb, ?_⟩
+    intros T hT finiteT
+    have carrierShape : Ring.carrier(Ring.mk(primeClosure(B, times, unit, p), restrict(plus, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), o, restrict(minus, primeClosure(B, times, unit, p)), restrict(times, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), unit)) = primeClosure(B, times, unit, p)
+      ring_projections
+    rw carrierShape at hT
+    obtain ⟨m, mIn, mNonzero, covered, finiteF, insideK⟩ := primeClosure.locally_finite at B, plus, o,
+      minus, times, unit, e, p, T with fieldS, prime, charS, eFunction, roots, hT, finiteT
+    have mNat := nat.omega.backward with mIn
+    have subF := frobenius.fixed_subring at B, plus, o, minus, times, unit, p, m with commS, prime, charS
+    rw (fixedBy.eq at B, plus, o, minus, times, unit, p, m with commS) at subF
+    have restricted := IsSubring.restricted at B, plus, o, minus, times, unit, primeClosure(B, times, unit, p), fixedBy(B, times, unit, p, m)
+      with commS, subring, subF, insideK
+    have subringF := Subring.of_parts with restricted
+    have multiplication : IsMagma(B, times)
+      have ordinary := IsCommRing.ring with commS
+      simp [IsRing, IsAbelianGroup, IsGroup, IsMonoid, IsSemigroup] at ordinary
+      simp [ordinary]
+    have inversesF : ∀ x ∈ fixedBy(B, times, unit, p, m), x ≠ Ring.zero(Ring.mk(primeClosure(B, times, unit, p), restrict(plus, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), o, restrict(minus, primeClosure(B, times, unit, p)), restrict(times, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), unit)) →
+        ∃ y ∈ fixedBy(B, times, unit, p, m), call2(Ring.mul(Ring.mk(primeClosure(B, times, unit, p), restrict(plus, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), o, restrict(minus, primeClosure(B, times, unit, p)), restrict(times, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), unit)), x, y) = Ring.one(Ring.mk(primeClosure(B, times, unit, p), restrict(plus, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), o, restrict(minus, primeClosure(B, times, unit, p)), restrict(times, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), unit))
+      intros x hx nonzero
+      have zeroShape : Ring.zero(Ring.mk(primeClosure(B, times, unit, p), restrict(plus, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), o, restrict(minus, primeClosure(B, times, unit, p)), restrict(times, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), unit)) = o
+        ring_projections
+      rw zeroShape at nonzero
+      have xK := insideK with x, hx
+      have xB := xK.left
+      obtain ⟨y, inverse⟩ := IsField.inverse_exists with fieldS, xB, nonzero
+      obtain ⟨_, yB, left, right⟩ := inverse
+      have hxSet := hx
+      rw ← (fixedBy.eq at B, plus, o, minus, times, unit, p, m with commS) at hxSet
+      have yFixed := frobenius.fixed_inverse at B, plus, o, minus, times, unit, p, x, y, m
+        with commS, prime, charS, hxSet, yB, right
+      rw (fixedBy.eq at B, plus, o, minus, times, unit, p, m with commS) at yFixed
+      have yK := insideK with y, yFixed
+      have mulShape : Ring.mul(Ring.mk(primeClosure(B, times, unit, p), restrict(plus, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), o, restrict(minus, primeClosure(B, times, unit, p)), restrict(times, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), unit)) = restrict(times, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p))
+        ring_projections
+      have oneShape : Ring.one(Ring.mk(primeClosure(B, times, unit, p), restrict(plus, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), o, restrict(minus, primeClosure(B, times, unit, p)), restrict(times, primeClosure(B, times, unit, p) × primeClosure(B, times, unit, p)), unit)) = unit
+        ring_projections
+      have value := restrictBinary.value_on_subset at B, primeClosure(B, times, unit, p), times, x, y
+        with multiplication, closureSub, xK, yK
+      rw [mulShape, oneShape]
+      refine ⟨y, yFixed, ?_⟩
+      rw value
+      exact right
+    exact ⟨fixedBy(B, times, unit, p, m), ⟨subringF, inversesF⟩, covered, finiteF⟩
+  . rw subringRing.carrierOf
+    exact primeClosure.countable at B, plus, o, minus, times, unit, e, p
+      with fieldS, prime, charS, eFunction, roots
 
 theorem LocallyFinite.infinite_of_closed (K : Set)
   requires local : LocallyFinite(K)
