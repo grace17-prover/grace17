@@ -117,6 +117,16 @@ let lifted_symbol n =
        (fun c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
        (String.sub n 2 16)
 
+(* The content-named symbol of a lifted set-builder: σ (UTF-8 CF 83) and
+   sixteen lowercase hexadecimal digits. Only these may be defined by
+   Separation again, and only identically. *)
+let lifted_separation n =
+  String.length n = 18
+  && String.sub n 0 2 = "\xcf\x83"
+  && String.for_all
+       (fun c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+       (String.sub n 2 16)
+
 let fresh_name e n =
   require
     ( n <> ""

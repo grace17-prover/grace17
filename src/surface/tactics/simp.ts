@@ -15,7 +15,7 @@ import { resolveImportName } from "../../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../../ast.ts";
 import { sha256Hex } from "../../hash.ts";
 import { bodyAt, domainOf, lambdaContent, lambdaExtensionality, lambdasAvailable, lambdaValueAt, liftedInFormula, liftLambda, proveBoundedTyping, proveLambdaTyping, proveSumMembership, proveSumTyping } from "../../lambda.ts";
-import { bind, ctor, isLiftedSymbol, Kernel, KernelError, type ConstructorSpec, type DatatypeRecord, type DefinitionRecord, type EvaluationStats, type KernelAdmissionEvent, type Pattern, type RecursiveEquation } from "../../kernel.ts";
+import { bind, ctor, isLiftedSeparation, isLiftedSymbol, Kernel, KernelError, type ConstructorSpec, type DatatypeRecord, type DefinitionRecord, type EvaluationStats, type KernelAdmissionEvent, type Pattern, type RecursiveEquation } from "../../kernel.ts";
 import { compute,
   andElimLeft, andElimRight, andIntro, assume, at, axiom, calc, congr, definition, dne, eqElim, existsElim, existsIntro,
   falseElim, forallElim, forallIntro, iffIntro, iffElimLeft, iffElimRight, impElim, impIntro, induction, orElim,
@@ -151,8 +151,35 @@ export function simpTactic(context: SimpTacticContext): void {
       const seen = new Set<string>();
       // The atoms the rules settle become ⊤ or ⊥ wherever they occur,
       // closed numerals are evaluated, and the truth values are absorbed.
+      // An inline set-builder in the goal opens to its bound and its
+      // condition; the bound's membership, k + 1 ∈ ℕ, is settled by the
+      // certified typing rules, as typecheck would settle it. Goals
+      // without a set-builder keep the residue they always had.
+      const opensSetBuilder = formulaMentionsLiftedSeparation(current.goal);
+      const typingFacts = (): Proof[] => {
+        if (!opensSetBuilder) return [];
+        const found: Proof[] = [];
+        const facts = [...current.locals.values()].map(item => item.proof);
+        const visit = (formula: Formula): void => {
+          switch (formula.tag) {
+            case "and": case "or": case "iff": case "imp": visit(formula.left); visit(formula.right); return;
+            case "pred": {
+              const typing = formula.pred === "in" && formula.args.length === 2;
+              if (!typing) return;
+              try {
+                const proof = proveRefinement(kernel, formula.args.at(-1)!, formula.pred, formula.args.slice(0, -1), current.assumptions, facts, visibility);
+                if (proof) found.push(proof);
+              } catch {}
+              return;
+            }
+            default: return;
+          }
+        };
+        visit(target);
+        return found;
+      };
       const decide = (): void => {
-        const decided = decideTruthValues(kernel, target, rules, current.assumptions, variables, compute);
+        const decided = decideTruthValues(kernel, target, [...rules, ...typingFacts()], current.assumptions, variables, compute);
         if (decided) { target = decided.formula; lifts.push(decided.backward); }
       };
       decide();
@@ -394,4 +421,16 @@ export function simpaTactic(context: SimpaTacticContext): void {
   });
   for (let index = lifts.length - 1; index >= 0; index -= 1) proof = lifts[index]!(proof);
   close(line, proof);
+}
+
+/** Whether a formula mentions an inline set-builder, a lifted separation. */
+function formulaMentionsLiftedSeparation(formula: Formula): boolean {
+  const term = (item: Term): boolean => item.tag === "app" && (isLiftedSeparation(item.fn) || item.args.some(term));
+  switch (formula.tag) {
+    case "bottom": return false;
+    case "eq": return term(formula.left) || term(formula.right);
+    case "pred": return formula.args.some(term);
+    case "forall": case "exists": return formulaMentionsLiftedSeparation(formula.body);
+    default: return formulaMentionsLiftedSeparation(formula.left) || formulaMentionsLiftedSeparation(formula.right);
+  }
 }

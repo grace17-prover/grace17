@@ -565,6 +565,19 @@ written. The lemmas of `Grace.Cumulus.Set.Lambda` (`LambdaOn.apply`,
 `LambdaOn.function_between`, and extensionality, `LambdaOn.ext`) are the
 generic facts each lambda's laws are proved from.
 
+### Set-builders
+
+`{x ∈ A | P(x)}` is the subset of `A` whose members satisfy `P`, and like a
+lambda it may appear anywhere a term may: `{x ∈ A | x ∈ B} = A ∩ B`,
+`t ∈ {n ∈ ℕ | k < n}`. It is lifted the same way, to a Separation
+definition over the parts of `A` and `P` that mention neither `x` nor a
+variable `P` binds, named by the digest of that content, so the same
+set-builder is the same term everywhere, whatever its bound variables are
+called. Its membership law, `t ∈ {x ∈ A | P(x)} ↔ t ∈ A ∧ P(t)`, is the one
+every named set-builder has, and the tactics use it in the same way; it
+prints as written. See
+[definitions](definitions.md#set-builders-inside-statements-and-proofs).
+
 ### Postfix operators and aliases
 
 `notation postfix 90 "!" => factorial for Nat` makes `n!` the factorial,

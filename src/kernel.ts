@@ -39,6 +39,23 @@ export interface DefinitionRecord {
 export const isLiftedSymbol = (name: string): boolean => /^λ[0-9a-f]{16}$/u.test(name);
 
 /**
+ * The names of lifted separations, the set-builders `{x ∈ A | P}` written
+ * inside a statement or a proof: σ followed by sixteen hexadecimal digits of
+ * the digest of the set-builder's content. Only these may be defined by
+ * Separation again, and only identically.
+ */
+export const isLiftedSeparation = (name: string): boolean => /^σ[0-9a-f]{16}$/u.test(name);
+
+/**
+ * Told of every lifted separation a kernel admits, fresh or replayed, so its
+ * display can be recorded; it has no say in what is admitted.
+ */
+export const liftedSeparationListeners: ((record: {
+  readonly name: string; readonly parameters: readonly string[]; readonly element: string;
+  readonly bound: Term; readonly condition: Formula;
+}) => void)[] = [];
+
+/**
  * Told of every lifted lambda a kernel admits, fresh or replayed, so its
  * display can be recorded; it has no say in what is admitted.
  */
@@ -1007,7 +1024,11 @@ export class Kernel {
     if (!this.capabilities.separation) throw new KernelError("The foundation does not enable Separation");
     this.validateParameters(parameters);
     if (parameters.includes(element)) throw new KernelError(`Bound element ${element} also occurs as a parameter`);
-    this.ensureFresh(name);
+    // A lifted separation is named by its content, so two modules that do
+    // not import each other may each define it. Admitting the same
+    // definition again would add only the axiom already present: a no-op.
+    const existing = isLiftedSeparation(name) ? this.definitions.get(name) : undefined;
+    if (!existing) this.ensureFresh(name);
     if (formulaContainsSymbol(condition, name) || this.termContainsFunction(bound, name)) {
       throw new KernelError(`Impredicative self-reference in Separation definition ${name}`);
     }
@@ -1015,11 +1036,18 @@ export class Kernel {
     this.checkFormula(condition);
     this.ensureVariablesWithin(freeTermVariables(bound), parameters, `Bound of ${name}`);
     this.ensureVariablesWithin(freeFormulaVariables(condition), [...parameters, element], `Condition of ${name}`);
-    this.functions.set(name, parameters.length);
     const member = pred("in", v(element), app(name, ...parameters.map(v)));
     const characterization = foralls([...parameters, element], iff(member, and(pred("in", v(element), bound), condition)));
+    if (existing) {
+      const same = existing.kind === "separation" && existing.parameters.length === parameters.length &&
+        existing.properties.size === 1 && formulaEquals(existing.properties.get("membership")!, characterization);
+      if (!same) throw new KernelError(`Symbol already declared: ${name}`);
+      return existing;
+    }
+    this.functions.set(name, parameters.length);
     const record = this.recordDefinition(name, "separation", parameters, new Map([["membership", characterization]]));
     this.recordAdmission("defineSubset", { name, parameters: [...parameters], element, bound, condition });
+    if (isLiftedSeparation(name)) for (const listener of liftedSeparationListeners) listener({ name, parameters, element, bound, condition });
     return record;
   }
 

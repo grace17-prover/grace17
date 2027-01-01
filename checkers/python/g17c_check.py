@@ -192,6 +192,14 @@ def lifted_symbol(name: str) -> bool:
     return bool(LIFTED_SYMBOL.match(name))
 
 
+LIFTED_SEPARATION = re.compile(r"^σ[0-9a-f]{16}$")
+
+
+def lifted_separation(name: str) -> bool:
+    """The content-named symbol of a lifted set-builder (checker semantics, lifted set-builders)."""
+    return bool(LIFTED_SEPARATION.match(name))
+
+
 def fresh(base: str, forbidden: set[str]) -> str:
     if base not in forbidden:
         return base
@@ -344,13 +352,25 @@ class KernelEnvironment(machine.Environment):
         if not self.capabilities.get("separation"): fail("foundation does not enable Separation")
         name, parameters = payload["name"], payload["parameters"]
         element, bound, condition = payload["element"], payload["bound"], payload["condition"]
-        self.parameters(parameters); self.fresh_name(name); self.check_term(bound); self.check_formula(condition)
+        # A lifted set-builder is named by its content; the same definition
+        # admitted again, by a module that does not import the first, adds nothing.
+        existing = self.definitions.get(name) if lifted_separation(name) else None
+        self.parameters(parameters)
+        if existing is None: self.fresh_name(name)
+        self.check_term(bound); self.check_formula(condition)
         if not element or element in parameters or not free_term(bound) <= set(parameters) or not free_formula(condition) <= {*parameters, element}:
             fail("malformed Separation instance")
-        self.functions[name] = len(parameters)
+        if name in functions_in_term(bound) or name in symbols_in_formula(condition): fail("malformed Separation instance")
         membership = foralls([*parameters, element], iff(
             pred("in", v(element), app(name, *(v(x) for x in parameters))),
             conjunction(pred("in", v(element), bound), condition)))
+        if existing is not None:
+            properties = existing["properties"]
+            if (existing["kind"] != "separation" or len(existing["parameters"]) != len(parameters) or len(properties) != 1 or
+                    not same_formula(properties["membership"], membership)):
+                fail(f"duplicate logical symbol: {name}")
+            return
+        self.functions[name] = len(parameters)
         self.record_definition(name, "separation", parameters, {"membership": membership})
 
     def declare_datatype(self, spec: dict[str, Any]) -> None:
