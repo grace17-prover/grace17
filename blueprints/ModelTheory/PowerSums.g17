@@ -14,6 +14,7 @@ module ModelTheory.PowerSums
 import Grace.Cumulus.Algebra.Polynomial.MonicProducts
 import Grace.Cumulus.Algebra.Polynomial.HornerNormalization
 import Grace.Cumulus.List.TakeDrop
+import Grace.Cumulus.Algebra.Polynomial.HornerArithmetic
 
 -- The Horner value of the coefficients from index m on: for the lower
 -- coefficients a of a monic polynomial of degree N, tailValue at 0 is aₘ
@@ -114,6 +115,33 @@ proof
       refine ⟨d, dIn, ?_⟩
       rw [mShape, (listDrop.succ_cons with cIn)]
       exact dropped
+
+-- The products wᵢ·wⱼ for i < j, and the list of the wᵢ + c.
+def pairProducts {A : Set} (times : Set) (w : List(A)) → Set
+  | times, List.nil => []
+  | times, List.cons(y, rest) =>
+    append(pairProducts(times, rest), hornerScale{A}(times, y, rest))
+  descends w
+
+def shiftList {A : Set} (plus c : Set) (w : List(A)) → Set
+  | plus, c, List.nil => []
+  | plus, c, List.cons(y, rest) => call2(plus, y, c) :: shiftList(plus, c, rest)
+  descends w
+
+-- Σ yᵏ·(y + c)ʲ over the list.
+def mixedSum {A : Set} (plus o times unit c : Set) (k j : Nat) (w : List(A)) → Set
+  | plus, o, times, unit, c, k, j, List.nil => o
+  | plus, o, times, unit, c, k, j, List.cons(y, rest) =>
+    call2(plus, call2(times, monoidPow(times, unit, y, k), monoidPow(times, unit, call2(plus, y, c), j)),
+      mixedSum(plus, o, times, unit, c, k, j, rest))
+  descends w
+
+-- The coefficientwise difference of two lists (the second read by head and tail).
+def listDifference {A : Set} (plus o minus : Set) (a b : List(A)) → Set
+  | plus, o, minus, List.nil, b => []
+  | plus, o, minus, List.cons(c, t), b =>
+    call2(plus, c, minus(listHeadOr{A}(o, b))) :: listDifference(plus, o, minus, t, listTail{A}(b))
+  descends a
 
 -- F is closed under the ring operations of (B, plus, o, minus, times, unit).
 predicate ClosedPart (B plus o minus times unit F : Set) :=
@@ -236,6 +264,35 @@ proof
 
 private theorem nat.succ_zero
   shows succ(0) = 1
+proof
+  arith
+
+private theorem nat.pairs_step (p n : Nat)
+  requires count : p + p + n = n * n
+  shows (p + n) + (p + n) + succ(n) = succ(n) * succ(n)
+proof
+  arith
+
+private theorem nat.succ_injective (m n : Nat)
+  requires same : succ(m) = succ(n)
+  shows m = n
+proof
+  arith
+
+private theorem nat.succ_less_succ (m n : Nat)
+  requires less : m < n
+  shows succ(m) < succ(n)
+proof
+  arith
+
+private theorem nat.less_of_succ_less_succ (m n : Nat)
+  requires less : succ(m) < succ(n)
+  shows m < n
+proof
+  arith
+
+private theorem nat.zero_less_succ (n : Nat)
+  shows 0 < succ(n)
 proof
   arith
 
@@ -951,3 +1008,595 @@ proof
   exact result.right
 
 end Closure
+
+section Products
+variable (B plus o minus times unit : Set)
+notation ring L := (B, plus, o, minus, times, unit)
+hypothesis ring : IsCommRing(L)
+
+theorem monoidPow.product (x y : Set) (j : Nat)
+  requires xIn : x ∈ L
+  requires yIn : y ∈ L
+  shows monoidPow(times, unit, L[x * y], j) =
+    L[monoidPow(times, unit, x, j) * monoidPow(times, unit, y, j)]
+proof
+  have monoid := IsRing.multiplicative with (IsCommRing.ring with ring)
+  induction j
+  | zero =>
+    rw [monoidPow.zero, monoidPow.zero, monoidPow.zero]
+    ring
+  | succ(k) using ih =>
+    have monoid := IsRing.multiplicative with (IsCommRing.ring with ring)
+    have xk := monoidPow.closed at B, times, unit, x, k with *
+    have yk := monoidPow.closed at B, times, unit, y, k with *
+    rw [monoidPow.succ, monoidPow.succ, monoidPow.succ, ih]
+    ring
+
+theorem pairProducts.closed (w : List(B))
+  shows List(B, pairProducts{B}(times, w))
+proof
+  induction w
+  | List.nil =>
+    rw pairProducts
+    typecheck
+  | List.cons(y, rest) using ih =>
+    have yIn : y ∈ L by assumption
+    have scaled := hornerScale.data at B, plus, o, minus, times, unit, y, rest with *
+    have scaledList := scaled.left
+    rw pairProducts
+    exact append.closed at B, hornerScale{B}(times, y, rest), pairProducts{B}(times, rest) with scaledList, ih
+
+theorem powerSum.append (j : Nat) (xs ys : List(B))
+  shows powerSum{B}(plus, o, times, unit, j, append(ys, xs)) =
+    L[powerSum{B}(plus, o, times, unit, j, xs) + powerSum{B}(plus, o, times, unit, j, ys)]
+proof
+  induction xs
+  | List.nil =>
+    have inner := powerSum.closed at B, plus, o, minus, times, unit, j, ys with *
+    rw [append, powerSum]
+    ring
+  | List.cons(y, rest) using ih =>
+    have yIn : y ∈ L by assumption
+    have monoid := IsRing.multiplicative with (IsCommRing.ring with ring)
+    have power := monoidPow.closed at B, times, unit, y, j with *
+    have restSum := powerSum.closed at B, plus, o, minus, times, unit, j, rest with *
+    have other := powerSum.closed at B, plus, o, minus, times, unit, j, ys with *
+    rw [append, powerSum, powerSum, ih]
+    ring
+
+theorem powerSum.scale (j : Nat) (y : Set) (rest : List(B))
+  requires yIn : y ∈ L
+  shows powerSum{B}(plus, o, times, unit, j, hornerScale{B}(times, y, rest)) =
+    L[monoidPow(times, unit, y, j) * powerSum{B}(plus, o, times, unit, j, rest)]
+proof
+  induction rest
+  | List.nil =>
+    have monoid := IsRing.multiplicative with (IsCommRing.ring with ring)
+    have power := monoidPow.closed at B, times, unit, y, j with *
+    rw [hornerScale, powerSum]
+    ring
+  | List.cons(c, tail) using ih =>
+    have cIn : c ∈ L by assumption
+    have monoid := IsRing.multiplicative with (IsCommRing.ring with ring)
+    have power := monoidPow.closed at B, times, unit, y, j with *
+    have cPower := monoidPow.closed at B, times, unit, c, j with *
+    have tailSum := powerSum.closed at B, plus, o, minus, times, unit, j, tail with *
+    have product := monoidPow.product at B, plus, o, minus, times, unit, y, c, j with *
+    rw [hornerScale, powerSum, powerSum, ih, product]
+    ring
+
+-- 2·Pⱼ(pairs) = Pⱼ² − P₂ⱼ.
+theorem powerSum.pairs (j : Nat) (w : List(B))
+  shows L[(1 + 1) * powerSum{B}(plus, o, times, unit, j, pairProducts{B}(times, w))] =
+    L[powerSum{B}(plus, o, times, unit, j, w) * powerSum{B}(plus, o, times, unit, j, w) -
+      powerSum{B}(plus, o, times, unit, j + j, w)]
+proof
+  induction w
+  | List.nil =>
+    rw [pairProducts, powerSum, powerSum]
+    ring
+  | List.cons(y, rest) using ih =>
+    have yIn : y ∈ L by assumption
+    have monoid := IsRing.multiplicative with (IsCommRing.ring with ring)
+    have scaled := hornerScale.data at B, plus, o, minus, times, unit, y, rest with *
+    have scaledList := scaled.left
+    have inner := pairProducts.closed at B, plus, o, minus, times, unit, rest with *
+    have appended := powerSum.append at B, plus, o, minus, times, unit, j,
+      hornerScale{B}(times, y, rest), pairProducts{B}(times, rest) with *
+    have scaleSum := powerSum.scale at B, plus, o, minus, times, unit, j, y, rest with *
+    have double := monoidPow.add at B, times, unit, y, j, j with *
+    have power := monoidPow.closed at B, times, unit, y, j with *
+    have restSum := powerSum.closed at B, plus, o, minus, times, unit, j, rest with *
+    have restDouble := powerSum.closed at B, plus, o, minus, times, unit, j + j, rest with *
+    have restPairs := powerSum.closed at B, plus, o, minus, times, unit, j, pairProducts{B}(times, rest) with *
+    rw [pairProducts, appended, scaleSum, powerSum, powerSum, double]
+    linear_combination ih
+
+theorem mixedSum.closed (c : Set) (k j : Nat) (w : List(B))
+  requires cIn : c ∈ L
+  shows mixedSum{B}(plus, o, times, unit, c, k, j, w) ∈ L
+proof
+  induction w
+  | List.nil =>
+    rw mixedSum
+    typecheck
+  | List.cons(y, rest) using ih =>
+    have yIn : y ∈ L by assumption
+    have monoid := IsRing.multiplicative with (IsCommRing.ring with ring)
+    have power := monoidPow.closed at B, times, unit, y, k with *
+    have shifted : L[y + c] ∈ L by typecheck
+    have other := monoidPow.closed at B, times, unit, L[y + c], j with *
+    rw mixedSum
+    typecheck
+
+theorem mixedSum.zero (c : Set) (k : Nat) (w : List(B))
+  requires cIn : c ∈ L
+  shows mixedSum{B}(plus, o, times, unit, c, k, (0:N), w) = powerSum{B}(plus, o, times, unit, k, w)
+proof
+  induction w
+  | List.nil =>
+    rw [mixedSum, powerSum]
+  | List.cons(y, rest) using ih =>
+    have yIn : y ∈ L by assumption
+    have monoid := IsRing.multiplicative with (IsCommRing.ring with ring)
+    have power := monoidPow.closed at B, times, unit, y, k with *
+    have restSum := powerSum.closed at B, plus, o, minus, times, unit, k, rest with *
+    rw [mixedSum, powerSum, monoidPow.zero, ih]
+    ring
+
+theorem mixedSum.succ (c : Set) (k j : Nat) (w : List(B))
+  requires cIn : c ∈ L
+  shows mixedSum{B}(plus, o, times, unit, c, k, succ(j), w) =
+    L[mixedSum{B}(plus, o, times, unit, c, succ(k), j, w) + c * mixedSum{B}(plus, o, times, unit, c, k, j, w)]
+proof
+  induction w
+  | List.nil =>
+    rw [mixedSum, mixedSum, mixedSum]
+    ring
+  | List.cons(y, rest) using ih =>
+    have yIn : y ∈ L by assumption
+    have monoid := IsRing.multiplicative with (IsCommRing.ring with ring)
+    have power := monoidPow.closed at B, times, unit, y, k with *
+    have shifted : L[y + c] ∈ L by typecheck
+    have other := monoidPow.closed at B, times, unit, L[y + c], j with *
+    have first := mixedSum.closed at B, plus, o, minus, times, unit, c, succ(k), j, rest with *
+    have second := mixedSum.closed at B, plus, o, minus, times, unit, c, k, j, rest with *
+    rw [mixedSum, mixedSum, mixedSum, ih, monoidPow.succ, monoidPow.succ]
+    ring
+
+theorem shiftList.closed (c : Set) (w : List(B))
+  requires cIn : c ∈ L
+  shows List(B, shiftList{B}(plus, c, w))
+proof
+  induction w
+  | List.nil =>
+    rw shiftList
+    typecheck
+  | List.cons(y, rest) using ih =>
+    have yIn : y ∈ L by assumption
+    have shifted : L[y + c] ∈ L by typecheck
+    rw shiftList
+    have rest : List(B, shiftList{B}(plus, c, rest)) := ih
+    typecheck
+
+theorem shiftList.power_sum (c : Set) (j : Nat) (w : List(B))
+  requires cIn : c ∈ L
+  shows powerSum{B}(plus, o, times, unit, j, shiftList{B}(plus, c, w)) =
+    mixedSum{B}(plus, o, times, unit, c, (0:N), j, w)
+proof
+  induction w
+  | List.nil =>
+    rw [shiftList, powerSum, mixedSum]
+  | List.cons(y, rest) using ih =>
+    have yIn : y ∈ L by assumption
+    have shifted : L[y + c] ∈ L by typecheck
+    have monoid := IsRing.multiplicative with (IsCommRing.ring with ring)
+    have other := monoidPow.closed at B, times, unit, L[y + c], j with *
+    have restList := shiftList.closed at B, plus, o, minus, times, unit, c, rest with *
+    have restMixed := mixedSum.closed at B, plus, o, minus, times, unit, c, (0:N), j, rest with *
+    rw [shiftList, powerSum, mixedSum, ih, monoidPow.zero]
+    ring
+
+theorem shiftList.length (c : Set) (w : List(B))
+  requires cIn : c ∈ L
+  shows length{B}(shiftList{B}(plus, c, w)) = length{B}(w)
+proof
+  induction w
+  | List.nil =>
+    rw shiftList
+  | List.cons(y, rest) using ih =>
+    have yIn : y ∈ L by assumption
+    have shifted : L[y + c] ∈ L by typecheck
+    have restList := shiftList.closed at B, plus, o, minus, times, unit, c, rest with *
+    rw [shiftList, (length.cons with shifted), (length.cons with yIn), ih]
+
+theorem hornerScale.member (s y : Set) (rest : List(B))
+  requires yIn : y ∈ L
+  requires member : s ∈ listSupport{B}(hornerScale{B}(times, y, rest))
+  shows ∃ z ∈ listSupport{B}(rest), s = L[y * z]
+proof
+  induction rest
+  | List.nil =>
+    intro member
+    rw [hornerScale, listSupport.nil] at member
+    exfalso
+    simp at member
+  | List.cons(c, tail) using ih =>
+    intro member
+    have cIn : c ∈ L by assumption
+    have product : L[y * c] ∈ L by typecheck
+    have scaled := hornerScale.data at B, plus, o, minus, times, unit, y, tail with *
+    have scaledList := scaled.left
+    rw [hornerScale, (listSupport.cons with product)] at member
+    rw (listSupport.cons with cIn)
+    have cases := insert.membership.forward with member
+    cases cases with here | later
+    . refine ⟨c, (insert.self at c, listSupport{B}(tail)), here⟩
+    . obtain ⟨z, zIn, shape⟩ := ih with later
+      refine ⟨z, (insert.contains at z, c, listSupport{B}(tail) with zIn), shape⟩
+
+theorem pairProducts.member (s : Set) (w : List(B))
+  requires member : s ∈ listSupport{B}(pairProducts{B}(times, w))
+  shows ∃ y ∈ listSupport{B}(w), ∃ z ∈ listSupport{B}(w), s = L[y * z]
+proof
+  induction w
+  | List.nil =>
+    intro member
+    rw [pairProducts, listSupport.nil] at member
+    exfalso
+    simp at member
+  | List.cons(y, rest) using ih =>
+    intro member
+    have yIn : y ∈ L by assumption
+    have scaled := hornerScale.data at B, plus, o, minus, times, unit, y, rest with *
+    have scaledList := scaled.left
+    have inner := pairProducts.closed at B, plus, o, minus, times, unit, rest with *
+    rw [pairProducts, listSupport.append] at member
+    have support := listSupport.cons at B, y, rest with yIn
+    have cases := union2.membership.forward with member
+    cases cases with fromScale | fromPairs
+    . obtain ⟨z, zIn, shape⟩ := hornerScale.member at B, plus, o, minus, times, unit, s, y, rest with *
+      rw support
+      refine ⟨y, (insert.self at y, listSupport{B}(rest)), z,
+        (insert.contains at z, y, listSupport{B}(rest) with zIn), shape⟩
+    . obtain ⟨u, uIn, v, vIn, shape⟩ := ih with fromPairs
+      rw support
+      refine ⟨u, (insert.contains at u, y, listSupport{B}(rest) with uIn), v,
+        (insert.contains at v, y, listSupport{B}(rest) with vIn), shape⟩
+
+theorem pairProducts.length (w : List(B))
+  shows length{B}(pairProducts{B}(times, w)) + length{B}(pairProducts{B}(times, w)) + length{B}(w) =
+    length{B}(w) * length{B}(w)
+proof
+  induction w
+  | List.nil =>
+    rw [pairProducts, length.nil]
+    arith
+  | List.cons(y, rest) using ih =>
+    have yIn : y ∈ L by assumption
+    have scaled := hornerScale.data at B, plus, o, minus, times, unit, y, rest with *
+    have scaledList := scaled.left
+    have inner := pairProducts.closed at B, plus, o, minus, times, unit, rest with *
+    have appended := length.append at B, pairProducts{B}(times, rest), hornerScale{B}(times, y, rest)
+    rw [pairProducts, appended, scaled.right, (length.cons with yIn)]
+    have step := nat.pairs_step at length{B}(pairProducts{B}(times, rest)), length{B}(rest) with ih
+    have swap : length{B}(rest) + length{B}(pairProducts{B}(times, rest)) =
+        length{B}(pairProducts{B}(times, rest)) + length{B}(rest)
+      exact add.commutative at length{B}(pairProducts{B}(times, rest)), length{B}(rest)
+    rw swap
+    exact step
+
+end Products
+
+section ProductClosure
+variable (B plus o minus times unit F : Set)
+notation ring L := (B, plus, o, minus, times, unit)
+hypothesis ring : IsCommRing(L)
+hypothesis closed : ClosedPart(B, plus, o, minus, times, unit, F)
+
+theorem mixedSum.closed_part (c : Set) (w : List(B)) (j : Nat)
+  requires cIn : c ∈ F
+  requires powers : ∀ i, Nat(i) → powerSum{B}(plus, o, times, unit, i, w) ∈ F
+  shows ∀ k, Nat(k) → mixedSum{B}(plus, o, times, unit, c, k, j, w) ∈ F
+proof
+  obtain ⟨sub, zeroF, unitF, addIn, negIn, mulIn⟩ := closed
+  have cB := sub with cIn
+  induction j
+  | zero =>
+    intros k kNat
+    have cB := sub with cIn
+    rw (mixedSum.zero at B, plus, o, minus, times, unit, c, k, w with ring, cB)
+    exact powers with k, kNat
+  | succ(i) using ih =>
+    intros k kNat
+    have cB := sub with cIn
+    have first := ih with succ(k)
+    have second := ih with k, kNat
+    have product := mulIn with c, cIn, mixedSum{B}(plus, o, times, unit, c, k, i, w), second
+    rw (mixedSum.succ at B, plus, o, minus, times, unit, c, k, i, w with ring, cB)
+    exact addIn with mixedSum{B}(plus, o, times, unit, c, succ(k), i, w), first,
+      L[c * mixedSum{B}(plus, o, times, unit, c, k, i, w)], product
+
+theorem shiftList.power_sums (c : Set) (w : List(B))
+  requires cIn : c ∈ F
+  requires powers : ∀ i, Nat(i) → powerSum{B}(plus, o, times, unit, i, w) ∈ F
+  shows ∀ j, Nat(j) → powerSum{B}(plus, o, times, unit, j, shiftList{B}(plus, c, w)) ∈ F
+proof
+  intros j jNat
+  have cB := closed.left with cIn
+  have mixed := mixedSum.closed_part at B, plus, o, minus, times, unit, F, c, w, j with ring, closed, cIn, powers
+  rw (shiftList.power_sum at B, plus, o, minus, times, unit, c, j, w with ring, cB)
+  exact mixed with (0:N)
+
+theorem pairProducts.power_sums (w : List(B))
+  requires half : ∀ x ∈ B, L[(1 + 1) * x] ∈ F → x ∈ F
+  requires powers : ∀ i, Nat(i) → powerSum{B}(plus, o, times, unit, i, w) ∈ F
+  shows ∀ j, Nat(j) → powerSum{B}(plus, o, times, unit, j, pairProducts{B}(times, w)) ∈ F
+proof
+  intros j jNat
+  have pairs := pairProducts.closed at B, plus, o, minus, times, unit, w with ring
+  have sumIn := powerSum.closed at B, plus, o, minus, times, unit, j, pairProducts{B}(times, w) with *
+  have double := powerSum.pairs at B, plus, o, minus, times, unit, j, w with ring
+  obtain ⟨sub, zeroF, unitF, addIn, negIn, mulIn⟩ := closed
+  have single := powers with j, jNat
+  have twice := powers with j + j
+  have square := mulIn with powerSum{B}(plus, o, times, unit, j, w), single,
+    powerSum{B}(plus, o, times, unit, j, w), single
+  have difference := ClosedPart.sub at B, plus, o, minus, times, unit, F with ring, closed, square, twice
+  rw ← double at difference
+  exact half with powerSum{B}(plus, o, times, unit, j, pairProducts{B}(times, w)), sumIn, difference
+
+end ProductClosure
+
+-- Lists whose entries all lie in the image of f come from lists over A.
+theorem listMap.preimage (A B f : Set) (a : List(B))
+  requires function : f : A → B
+  requires entries : ∀ c ∈ listSupport{B}(a), ∃ x ∈ A, c = f(x)
+  shows ∃ hs, List(A, hs) ∧ listMap{A}(f, hs) = a
+proof
+  induction a
+  | List.nil =>
+    intro entries
+    have empty : List(A, []) by typecheck
+    refine ⟨[], empty, ?_⟩
+    rw listMap.nil
+  | List.cons(c, tail) using ih =>
+    intro entries
+    have cIn : c ∈ B by assumption
+    have support := listSupport.cons at B, c, tail with cIn
+    have here : c ∈ listSupport{B}(c :: tail)
+      rw support
+      exact insert.self at c, listSupport{B}(tail)
+    obtain ⟨x, xIn, cShape⟩ := entries with c, here
+    have later : ∀ d ∈ listSupport{B}(tail), ∃ x ∈ A, d = f(x)
+      intros d hd
+      have member : d ∈ listSupport{B}(c :: tail)
+        rw support
+        exact insert.contains at d, c, listSupport{B}(tail) with hd
+      exact entries with d, member
+    obtain ⟨hs, hsList, mapped⟩ := ih with later
+    have whole : List(A, x :: hs) by typecheck
+    refine ⟨x :: hs, whole, ?_⟩
+    rw [(listMap.cons at A, f, x, hs with xIn), mapped, cShape]
+
+section Entries
+variable (B plus o minus times unit F : Set)
+notation ring L := (B, plus, o, minus, times, unit)
+hypothesis ring : IsCommRing(L)
+
+-- The tail values at 0 below the length are the entries.
+theorem tailValue.entries (a : List(B))
+  shows (∀ m, Nat(m) → m < length{B}(a) → tailValue{B}(plus, times, unit, o, m, a) ∈ F) ↔
+    listSupport{B}(a) ⊆ F
+proof
+  induction a
+  | List.nil =>
+    rw [listSupport.nil, length.nil]
+    constructor
+    . intro values
+      intros x hx
+      exfalso
+      simp at hx
+    . intro empty
+      intros m mNat less
+      exfalso
+      exact nat.not_less_zero with less
+  | List.cons(c, tail) using ih =>
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have head : tailValue{B}(plus, times, unit, o, (0:N), c :: tail) = c
+      unfold tailValue
+      have atZero := hornerAt.cons at B, plus, times, unit, o, c, tail with cIn
+      have unitIn : L[1] ∈ L by typecheck
+      have restIn := hornerAt.closed at B, plus, o, minus, times, unit, unit, o, tail with *
+      rw [listDrop.zero, atZero]
+      ring
+    have shift : ∀ m, Nat(m) → tailValue{B}(plus, times, unit, o, succ(m), c :: tail) =
+        tailValue{B}(plus, times, unit, o, m, tail)
+      intros m mNat
+      unfold tailValue
+      rw (listDrop.succ_cons with cIn)
+    rw [(listSupport.cons with cIn), (length.cons with cIn)]
+    constructor
+    . intro values
+      have atHead := values with (0:N), (nat.zero_less_succ at length{B}(tail))
+      rw head at atHead
+      have restValues : ∀ m, Nat(m) → m < length{B}(tail) → tailValue{B}(plus, times, unit, o, m, tail) ∈ F
+        intros m mNat less
+        have shifted := values with succ(m), (nat.succ_less_succ at m, length{B}(tail) with less)
+        rwa (shift with m, mNat) at shifted
+      have restSub := ih.forward with restValues
+      intros x hx
+      have cases := insert.membership.forward with hx
+      cases cases with isHead | inTail
+      . rw isHead
+        exact atHead
+      . exact restSub with inTail
+    . intro sub
+      have headIn : c ∈ F
+        exact sub with (insert.self at c, listSupport{B}(tail))
+      have tailSub : listSupport{B}(tail) ⊆ F
+        intros x hx
+        exact sub with (insert.contains at x, c, listSupport{B}(tail) with hx)
+      have restValues := ih.backward with tailSub
+      intros m mNat less
+      have shape := nat.zero_or_succ at m
+      cases shape with mZero | positive
+      . rw [mZero, head]
+        exact headIn
+      . obtain ⟨k, kNat, mShape⟩ := positive
+        rw mShape at less
+        rw [mShape, (shift with k, kNat)]
+        exact restValues with k, kNat, (nat.less_of_succ_less_succ at k, length{B}(tail) with less)
+
+end Entries
+
+section Unique
+variable (B plus o minus times unit : Set)
+notation ring L := (B, plus, o, minus, times, unit)
+hypothesis field : IsField(L)
+
+theorem listDifference.closed (a b : List(B))
+  shows List(B, listDifference{B}(plus, o, minus, a, b))
+proof
+  have ring := IsField.comm_ring with field
+  induction a generalizing b
+  | List.nil =>
+    intros b bList
+    rw listDifference
+    typecheck
+  | List.cons(c, t) using ih =>
+    intros b bList
+    have ring := IsField.comm_ring with field
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have headIn := listHeadOr.closed at B, o, b with zeroIn
+    have rest := ih with listTail{B}(b)
+    have first : L[c + -listHeadOr{B}(o, b)] ∈ L by typecheck
+    rw listDifference
+    typecheck
+
+-- With equal lengths, the difference list takes the difference of the
+-- monic values, as a polynomial with leading coefficient 0.
+theorem listDifference.value (x : Set) (a b : List(B))
+  requires element : x ∈ L
+  requires sameLength : length{B}(a) = length{B}(b)
+  shows hornerAt{B}(plus, times, o, x, listDifference{B}(plus, o, minus, a, b)) =
+    L[hornerAt{B}(plus, times, unit, x, a) - hornerAt{B}(plus, times, unit, x, b)]
+proof
+  have ring := IsField.comm_ring with field
+  induction a generalizing b
+  | List.nil =>
+    intros b bList sameLength
+    have ring := IsField.comm_ring with field
+    rw length.nil at sameLength
+    have zeroLength : length{B}(b) = 0
+      rw ← sameLength
+    have empty := length.eq_zero at B, b with zeroLength
+    rw [empty, listDifference, hornerAt.nil, hornerAt.nil]
+    ring
+  | List.cons(c, t) using ih =>
+    intros b bList sameLength
+    have ring := IsField.comm_ring with field
+    have cIn : c ∈ L by assumption
+    rw (length.cons with cIn) at sameLength
+    have shape := List.cases at B, b with bList
+    cases shape with empty | nonempty
+    . exfalso
+      rw [empty, length.nil] at sameLength
+      exact nat.succ_nonzero at length{B}(t) with sameLength
+    . obtain ⟨d, dIn, u, uList, bShape⟩ := nonempty
+      rw bShape at sameLength
+      rw (length.cons with dIn) at sameLength
+      have lengths := nat.succ_injective at length{B}(t), length{B}(u) with sameLength
+      have inner := ih with u, uList, lengths
+      have zeroIn : L[0] ∈ L by typecheck
+      have headValue : listHeadOr{B}(o, d :: u) = d
+        rw listHeadOr
+      have tailValue : listTail{B}(d :: u) = u
+        rw listTail
+      have difference : L[c + -d] ∈ L by typecheck
+      have restList := listDifference.closed at B, plus, o, minus, times, unit, t, u with field
+      have restValue := hornerAt.closed at B, plus, o, minus, times, unit, o, x,
+        listDifference{B}(plus, o, minus, t, u) with *
+      have unitIn : L[1] ∈ L by typecheck
+      have tValue := hornerAt.closed at B, plus, o, minus, times, unit, unit, x, t with *
+      have uValue := hornerAt.closed at B, plus, o, minus, times, unit, unit, x, u with *
+      rw [bShape, listDifference, headValue, tailValue,
+        (hornerAt.cons at B, plus, times, o, x, L[c + -d], listDifference{B}(plus, o, minus, t, u) with difference),
+        (hornerAt.cons at B, plus, times, unit, x, c, t with cIn),
+        (hornerAt.cons at B, plus, times, unit, x, d, u with dIn), inner]
+      ring
+
+-- A difference list with all coefficients zero comes from equal lists.
+theorem listDifference.zero_equal (a b : List(B))
+  requires sameLength : length{B}(a) = length{B}(b)
+  requires zero : ∀ n, Nat(n) → listCoefficient{B}(o, listDifference{B}(plus, o, minus, a, b), n) = o
+  shows a = b
+proof
+  induction a generalizing b
+  | List.nil =>
+    intros b bList sameLength zero
+    rw length.nil at sameLength
+    have zeroLength : length{B}(b) = 0
+      rw ← sameLength
+    have empty := length.eq_zero at B, b with zeroLength
+    rw empty
+  | List.cons(c, t) using ih =>
+    intros b bList sameLength zero
+    have ring := IsField.comm_ring with field
+    have cIn : c ∈ L by assumption
+    rw (length.cons with cIn) at sameLength
+    have shape := List.cases at B, b with bList
+    cases shape with empty | nonempty
+    . exfalso
+      rw [empty, length.nil] at sameLength
+      exact nat.succ_nonzero at length{B}(t) with sameLength
+    . obtain ⟨e, eIn, u, uList, bShape⟩ := nonempty
+      rw bShape at sameLength
+      rw (length.cons with eIn) at sameLength
+      have lengths := nat.succ_injective at length{B}(t), length{B}(u) with sameLength
+      have headValue : listHeadOr{B}(o, e :: u) = e
+        rw listHeadOr
+      have tailValue : listTail{B}(e :: u) = u
+        rw listTail
+      have difference : L[c + -e] ∈ L by typecheck
+      have restList := listDifference.closed at B, plus, o, minus, times, unit, t, u with field
+      rw [bShape, listDifference, headValue, tailValue] at zero
+      have first := zero with (0:N)
+      rw (listCoefficient.zero at B, o, L[c + -e], listDifference{B}(plus, o, minus, t, u) with difference) at first
+      have heads : c = e
+        linear_combination first
+      have later : ∀ n, Nat(n) → listCoefficient{B}(o, listDifference{B}(plus, o, minus, t, u), n) = o
+        intros n nNat
+        have next := zero with succ(n)
+        rwa (listCoefficient.succ at B, o, L[c + -e], listDifference{B}(plus, o, minus, t, u), n with difference) at next
+      have tails := ih with u, uList, lengths, later
+      rw [bShape, heads, tails]
+
+-- Two monic coefficient lists of one length with the same values on an
+-- infinite field are equal.
+theorem hornerAt.coefficients_unique (a b : List(B))
+  requires infinite : ¬Finite(B)
+  requires sameLength : length{B}(a) = length{B}(b)
+  requires values : ∀ x ∈ B, hornerAt{B}(plus, times, unit, x, a) = hornerAt{B}(plus, times, unit, x, b)
+  shows a = b
+proof
+  have ring := IsField.comm_ring with field
+  have list := listDifference.closed at B, plus, o, minus, times, unit, a, b with field
+  have zero : ∀ n, Nat(n) → listCoefficient{B}(o, listDifference{B}(plus, o, minus, a, b), n) = o
+    intros n nNat
+    by_contra nonzero
+    have exists : ∃ n, Nat(n) ∧ listCoefficient{B}(o, listDifference{B}(plus, o, minus, a, b), n) ≠ o
+      exact ⟨n, nNat, nonzero⟩
+    obtain ⟨x, xIn, value⟩ := hornerAt.exists_nonzero_of_coefficient at B, plus, o, minus, times, unit,
+      listDifference{B}(plus, o, minus, a, b) with field, infinite, exists
+    apply value
+    rw (listDifference.value at B, plus, o, minus, times, unit, x, a, b with field, xIn, sameLength)
+    rw (values with x, xIn)
+    have unitIn : L[1] ∈ L by typecheck
+    have bValue := hornerAt.closed at B, plus, o, minus, times, unit, unit, x, b with *
+    ring
+  exact listDifference.zero_equal at B, plus, o, minus, times, unit, a, b with field, sameLength, zero
+
+end Unique
