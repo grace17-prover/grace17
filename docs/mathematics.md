@@ -3,7 +3,7 @@
 This book teaches you how to do mathematics in Grace17.
 Each chapter states theorems as they appear on paper, proves them
 formally in Grace17, and ends with exercises. Every example is
-checked by the Grace17 kernel when the documentation is built, and each one
+proved by the Grace17 kernel using the axioms of set theory, and each one
 opens in the Workbench, so you can explore it interactively: step through
 the proof and watch the goals change, modify a step and see what the kernel
 says, and extend the example with your own theorems as you learn.
