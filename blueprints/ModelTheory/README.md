@@ -166,6 +166,11 @@ countable union of the countable stages, `Countable.union`, in the private
 (`terms.countable`, `formulas.countable`) is ZF: terms, argument lists,
 and formulas are coded by explicit structural recursion into ℕ through
 the pairing of ℕ × ℕ, as are lists over a countable set.
+The audit of DenseOrders shows Choice in `dloAxioms.complete` and
+`rationals.reals_elementarily_equivalent` only, through `LosVaught.test`
+(the countable models of the Łoś–Vaught argument come from the downward
+Löwenheim–Skolem theorem); the axioms, the models ℚ and ℝ, the absence
+of finite models, and categoricity in ℵ₀ are ZF.
 The audit of Fields shows no Choice in any of its theorems. The audit of
 Hyperreals shows Choice in `transfer`, `transfer.sentence`, and
 `hyperField.elementarily_equivalent`, each through `Los.theorem` (the
@@ -586,11 +591,17 @@ theorem integral.standard_part (f : Set) (A B I : Real)
   by density. The union is the isomorphism. The same stages with B = ℚ
   give `Cantor.embeds_in_rationals`, the back steps adding nothing when A
   is not dense. No Choice: every step takes a least index.
-- **DLO complete**: no finite models (density and no endpoints give
-  infinitely many elements), categorical in ℵ₀ by back-and-forth through
-  `orderStructure.isomorphic_iff` and `orderStructure.of_structure`, so
-  complete by `LosVaught.test`; ℚ and ℝ are both models, hence
-  elementarily equivalent by `Complete.iff_equivalent_models`.
+- **DLO complete**: every structure of the order signature is, by the
+  identity, the order structure of its own universe under the relation it
+  holds of pairs (`structureLess`), so a model of the axioms is a dense
+  order without endpoints on its universe (`dloAxioms.models_iff`, one
+  axiom at a time through the universal closures). No finite models: a
+  finite nonempty strict linear order has a greatest element
+  (`StrictLinearOrder.greatest`, made public in BackAndForth), which no
+  greatest element forbids. Categorical in ℵ₀ by `Cantor.back_and_forth`
+  through `orderStructure.isomorphic_iff`, so complete by
+  `LosVaught.test`; ℚ and ℝ are both models, hence elementarily
+  equivalent by `Complete.iff_equivalent_models`.
 - **Pseudofinite**: the field axioms hold in every factor; "at least n
   elements" holds off `smallIndices(I, Ks, n)`, a finite set; each
   sentence of `finiteFieldTheory` holds everywhere. For the prime fields,
@@ -1297,7 +1308,7 @@ private to its module`) until a new session.
 | Compactness | 21 | 21 | 0 |
 | LowenheimSkolem | 53 | 53 | 0 |
 | BackAndForth | 47 | 47 | 0 |
-| DenseOrders | 12 | 0 | 12 |
+| DenseOrders | 49 | 49 | 0 |
 | Arithmetic | 9 | 0 | 9 |
 | Fields | 122 | 122 | 0 |
 | Hyperreals | 69 | 69 | 0 |
@@ -1317,7 +1328,7 @@ private to its module`) until a new session.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **952** | **859** | **93** |
+| **total** | **989** | **908** | **81** |
 <!-- /blueprint-status -->
 
 Changes to proved modules for Nonstandard: in Hyperreals, `star.apply`,
@@ -1348,6 +1359,11 @@ boxes against the Riemann sum (`box.telescope`). The fundamental theorem
 read from Cumulus (`FTC.derivative_of_integral`, `FTC.continuous_derivative`,
 `ContinuousOn.closed_interval_maximum`, `MeanValue.theorem`), not reproved
 with infinitesimals.
+
+For DenseOrders, the private `StrictLinearOrder.greatest` of
+BackAndForth (a finite nonempty part of a strict linear order has a
+greatest element) is now public, and DenseOrders imports Fields for the
+tuples of length two and `pairLists`. No statement of DenseOrders changed.
 
 Statements found false as first written, and restated:
 
