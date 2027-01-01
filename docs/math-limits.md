@@ -259,9 +259,9 @@ proof
 ```
 
 *Try it.* Replace the proof of `limit_unique_again` with `exact?` and read
-the suggestion: `exact ConvergesTo.unique with assumption, assumption, hL, hM`.
-The two `assumption`s stand for the premises that `L` and `M` are reals,
-which the binders already give, so `with hL, hM` is enough. Then look up `ConvergesTo.mul` with
+the suggestion: `exact ConvergesTo.unique with hL, hM`. The theorem also
+needs `L` and `M` to be reals; the binders say so, and Grace17 supplies
+those premises itself. Then look up `ConvergesTo.mul` with
 `g17 search 'name:ConvergesTo'` or in the Workbench's library search, and
 state the law for the product of two sequences.
 
