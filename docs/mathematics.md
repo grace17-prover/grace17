@@ -1,6 +1,6 @@
 # Mathematics in Grace17
 
-This book teaches you how to do mathematics in Grace17.
+This book teaches you how to do mathematics in the Grace17 proof assistant.
 Each chapter states theorems as they appear on paper, proves them
 formally in Grace17, and ends with exercises. Every example is
 proved by the Grace17 kernel using the axioms of set theory, and each one
