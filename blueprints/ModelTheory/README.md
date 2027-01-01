@@ -1627,47 +1627,19 @@ quantifier-free sentences; none of them is on the path.
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| ModelTheory.Arithmetic | 39 | 39 | 0 |
-| ModelTheory.AxGrothendieck | 24 | 24 | 0 |
 | ModelTheory.AxKochen | 6 | 0 | 6 |
-| ModelTheory.BackAndForth | 47 | 47 | 0 |
-| ModelTheory.Compactness | 21 | 21 | 0 |
-| ModelTheory.DenseOrders | 49 | 49 | 0 |
-| ModelTheory.Fields | 122 | 122 | 0 |
-| ModelTheory.Filters | 20 | 20 | 0 |
-| ModelTheory.FiniteFields | 24 | 24 | 0 |
-| ModelTheory.Frobenius | 11 | 11 | 0 |
-| ModelTheory.Hyperreals | 69 | 69 | 0 |
 | ModelTheory.HyperrealsRealClosed | 5 | 5 | 0 |
 | ModelTheory.ImaginaryField | 54 | 54 | 0 |
-| ModelTheory.InfinitesimalCalculus | 46 | 46 | 0 |
 | ModelTheory.Laplace | 56 | 56 | 0 |
-| ModelTheory.Los | 21 | 21 | 0 |
-| ModelTheory.LowenheimSkolem | 53 | 53 | 0 |
-| ModelTheory.Morphisms | 24 | 24 | 0 |
-| ModelTheory.Muchnik | 49 | 49 | 0 |
-| ModelTheory.Nonstandard | 90 | 90 | 0 |
-| ModelTheory.ParametricPolynomials | 71 | 71 | 0 |
-| ModelTheory.PolynomialMaps | 35 | 35 | 0 |
-| ModelTheory.PowerRoots | 19 | 19 | 0 |
 | ModelTheory.PowerSums | 75 | 75 | 0 |
-| ModelTheory.PrimeClosure | 24 | 24 | 0 |
-| ModelTheory.Pseudofinite | 30 | 30 | 0 |
 | ModelTheory.RealClosed | 44 | 44 | 0 |
 | ModelTheory.RealClosedPolynomials | 5 | 0 | 5 |
-| ModelTheory.RootAdjunction | 16 | 16 | 0 |
-| ModelTheory.RootCounting | 75 | 75 | 0 |
-| ModelTheory.RootDiagrams | 20 | 15 | 5 |
-| ModelTheory.RootPatterns | 56 | 56 | 0 |
-| ModelTheory.Semantics | 51 | 51 | 0 |
+| ModelTheory.RootDiagrams | 6 | 1 | 5 |
 | ModelTheory.SignDiagrams | 10 | 1 | 9 |
-| ModelTheory.SplittingRoots | 43 | 43 | 0 |
 | ModelTheory.Steinitz | 5 | 0 | 5 |
-| ModelTheory.Syntax | 77 | 77 | 0 |
 | ModelTheory.Tarski | 8 | 0 | 8 |
-| ModelTheory.Ultraproduct | 41 | 41 | 0 |
 | ModelTheory.ValuedFields | 25 | 17 | 8 |
-| **total** | **1560** | **1514** | **46** |
+| **total** | **299** | **253** | **46** |
 <!-- /blueprint-status -->
 
 Changes to proved modules for Nonstandard: in Hyperreals, `star.apply`,
