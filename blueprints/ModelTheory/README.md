@@ -179,6 +179,12 @@ without Choice), and in `trueArithmetic.nonstandard_model`, which also
 takes the ultrafilter from `Nonprincipal.exists`. The standard model, the
 numerals, `trueArithmetic.complete`, and `trueArithmetic.not_categorical`
 are ZF.
+The audit of Pseudofinite shows Choice in every public theorem:
+`ultraRing.structure` through `ultraproduct.structure` (a representative
+in the product), the transfer theorems through `Los.sentence`, and
+`Pseudofinite.exists` also through `Nonprincipal.exists`. The private
+algebra (operations read back from tuples, the numerals of a field of
+characteristic p, the size of 𝔽ₚ) is ZF.
 The audit of FiniteFields shows no Choice in any of its theorems: the
 characteristic of a finite field (`n ↦ n · 1` is not injective on ℕ), its
 local finiteness (the field itself is the finite subfield), and the
@@ -621,10 +627,19 @@ theorem integral.standard_part (f : Set) (A B I : Real)
   through `orderStructure.isomorphic_iff`, so complete by
   `LosVaught.test`; ℚ and ℝ are both models, hence elementarily
   equivalent by `Complete.iff_equivalent_models`.
-- **Pseudofinite**: the field axioms hold in every factor; "at least n
-  elements" holds off `smallIndices(I, Ks, n)`, a finite set; each
-  sentence of `finiteFieldTheory` holds everywhere. For the prime fields,
-  ¬(p · 1 = 0) fails only at p.
+- **Pseudofinite**: the ultraproduct structure of a family of fields is
+  the structure of its ring (`ultraRing.structure`: its operations are a
+  function on the five symbols, each read back from its ring operation,
+  and it has no relations), so Łoś transfers ring sentences. The field
+  axioms hold in every factor; "at least n elements" holds off
+  `smallIndices(I, Ks, n)`, a finite set; each sentence of
+  `finiteFieldTheory` holds everywhere. For characteristic zero, a field
+  has characteristic zero or a prime q (`Field.characteristic`), and
+  ¬(q · 1 = 0) fails only in the factor of characteristic q: in
+  characteristic p, m · 1 ≠ 0 whenever p ∤ m, since by Fermat
+  m · m^(p−2) = p·d + 1 and the two sides are 0 and 1. The same fact
+  makes 0, 1, …, p − 1 distinct in 𝔽ₚ, so 𝔽ₚ has at least n elements for
+  n ≤ p and the small indices of the prime fields lie below n.
 - **Ax–Grothendieck**: pigeonhole in Fⁿ for F finite; a locally finite
   field reduces to a finite subfield holding the coefficients and the
   target point; `AxGrothendieckProperty.definable` and Łoś give the
@@ -1342,12 +1357,12 @@ private to its module`) until a new session.
 | Tarski | 8 | 0 | 8 |
 | RootDiagrams | 9 | 0 | 9 |
 | FiniteFields | 22 | 20 | 2 |
-| Pseudofinite | 9 | 0 | 9 |
+| Pseudofinite | 30 | 30 | 0 |
 | Steinitz | 5 | 0 | 5 |
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **1021** | **952** | **69** |
+| **total** | **1042** | **982** | **60** |
 <!-- /blueprint-status -->
 
 Changes to proved modules for Nonstandard: in Hyperreals, `star.apply`,
@@ -1389,6 +1404,10 @@ their modules where both appear. `FiniteField.exists_of_order` and
 `primeField.algebraic_closure` remain admitted: they need splitting fields
 (adjoining roots by quotients of 𝔽ₚ[x], the Frobenius map, and counting
 the roots of x^(pⁿ) − x), which Cumulus does not have yet.
+
+Pseudofinite imports Compactness (for `atLeast`) and
+`NumberTheory.Infinitude` (the primes are infinite) beside Los and
+FiniteFields. No statement of Pseudofinite changed.
 
 For DenseOrders, the private `StrictLinearOrder.greatest` of
 BackAndForth (a finite nonempty part of a strict linear order has a
