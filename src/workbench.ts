@@ -1008,6 +1008,15 @@ function measuredConstruction(equation: Formula, definition: string): boolean {
   return body.tag === "eq" && body.right.tag === "app" && body.right.fn === `${definition}.measured`;
 }
 
+/** A defimage: its Replacement ranges over `f.domain`, and its stated membership law, over the bound itself, is the theorem `f.membership`. */
+function imageOverDomain(membership: Formula, definition: string): boolean {
+  let body = membership;
+  while (body.tag === "forall") body = body.body;
+  if (body.tag !== "iff" || body.right.tag !== "exists" || body.right.body.tag !== "and") return false;
+  const bound = body.right.body.left;
+  return bound.tag === "pred" && bound.pred === "in" && bound.args[1]?.tag === "app" && bound.args[1].fn === `${definition}.domain`;
+}
+
 export function shadowedProperties(kernel: ReturnType<typeof createSetTheoryKernel>, loaded: readonly LoadedModule[]): WorkbenchShadowedProperty[] {
   const result: WorkbenchShadowedProperty[] = [];
   for (const item of loaded) {
@@ -1018,6 +1027,7 @@ export function shadowedProperties(kernel: ReturnType<typeof createSetTheoryKern
         const property = theorem.slice(cut + 1);
         if (!kernel.definitions.get(definition)?.properties.has(property)) continue;
         if (property === "equation" && measuredConstruction(kernel.definitions.get(definition)!.properties.get(property)!, definition)) break;
+        if (property === "membership" && imageOverDomain(kernel.definitions.get(definition)!.properties.get(property)!, definition)) break;
         result.push({ theorem, definition, property, ...(item.module ? { module: item.module } : {}), file: item.file, line: lines.get(theorem) ?? 1 });
         break;
       }
@@ -1494,7 +1504,7 @@ function sourceSymbolLocations(file: string, text: string, roots: WorkspaceRoots
       return;
     }
     if (line) datatype = undefined;
-    const declaration = /^(?:(?:noncomputable|transfinite|foundation|well-founded)\s+)*(defgraph|defchoose|defunique|def|define|predicate|class|theorem|lemma|instance)\s+([^\s(]+)/.exec(line);
+    const declaration = /^(?:(?:noncomputable|transfinite|foundation|well-founded)\s+)*(defgraph|defchoose|defunique|defimage|def|define|predicate|class|theorem|lemma|instance)\s+([^\s(]+)/.exec(line);
     if (!declaration) return;
     // Mathematical carrier declarations use their surface glyph in source
     // but are stored under stable kernel identifiers.  Location metadata
@@ -1531,7 +1541,7 @@ export function declarationAtLine(
 }
 
 /** The declaration kinds whose source carries a checked proof block. */
-const PROOF_KINDS = new Set(["theorem", "lemma", "instance", "defgraph", "defunique", "defchoose", "def", "define"]);
+const PROOF_KINDS = new Set(["theorem", "lemma", "instance", "defgraph", "defunique", "defchoose", "defimage", "def", "define"]);
 
 /**
  * The theorems a declaration's proof blocks become, as the checker names
@@ -1545,6 +1555,7 @@ export function provedTheoremNames(name: string, kind: string): readonly string[
     case "defgraph": return [`${name}.closed`];
     case "defunique": return [`${name}.exists`, `${name}.unique`];
     case "defchoose": return [`${name}.exists`];
+    case "defimage": return [`${name}.functional`];
     case "def": case "define": return [`${name}.type`];
     default: return [];
   }
@@ -1552,9 +1563,10 @@ export function provedTheoremNames(name: string, kind: string): readonly string[
 
 /** The declaration a generated proof theorem belongs to: `ident.closed` is the defgraph `ident`. */
 function proofOwner(theorem: string): { readonly name: string; readonly kinds: readonly string[] } | undefined {
-  const suffix = /\.(closed|exists|unique|type)$/.exec(theorem);
+  const suffix = /\.(closed|exists|unique|type|functional)$/.exec(theorem);
   if (!suffix) return undefined;
   const kinds = suffix[1] === "closed" ? ["defgraph"] : suffix[1] === "type" ? ["def", "define"]
+    : suffix[1] === "functional" ? ["defimage"]
     : suffix[1] === "unique" ? ["defunique"] : ["defunique", "defchoose"];
   return { name: theorem.slice(0, -(suffix[1]!.length + 1)), kinds };
 }
@@ -1745,7 +1757,7 @@ export function proofRanges(source: string): readonly { lineStart: number; lineE
   return declarationRanges(source, true);
 }
 
-const DECLARATION_BOUNDARY = /^\s*(?:noncomputable\s+(?:transfinite|foundation|well-founded)\s+def|datatype|class|defgraph|defchoose|defunique|def|define|predicate|theorem|lemma|instance|eval|notation|register|tactic|module|import|namespace|section|variable|hypothesis|export\s+open|open|end)\b/;
+const DECLARATION_BOUNDARY = /^\s*(?:noncomputable\s+(?:transfinite|foundation|well-founded)\s+def|datatype|class|defgraph|defchoose|defunique|defimage|def|define|predicate|theorem|lemma|instance|eval|notation|register|tactic|module|import|namespace|section|variable|hypothesis|export\s+open|open|end)\b/;
 
 /** Whether a source line begins a declaration, a directive, or a section clause: the boundaries of `theoremRanges`. */
 export function declarationBoundary(text: string): boolean {
@@ -1759,7 +1771,7 @@ function declarationRanges(source: string, definitions: boolean): readonly { lin
   // source-order range table or every later proof is paired with its
   // predecessor's trace and appears permanently complete in the Workbench.
   const proof = /^\s*(?:theorem|lemma|instance)\s+\S+/;
-  const defined = /^\s*(?:defgraph|defchoose|defunique|def|define)\s+\S+/;
+  const defined = /^\s*(?:defgraph|defchoose|defunique|defimage|def|define)\s+\S+/;
   const boundary = DECLARATION_BOUNDARY;
   const ranges: { lineStart: number; lineEnd: number }[] = [];
   let nextBoundary = lines.length + 1;

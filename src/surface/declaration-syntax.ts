@@ -301,7 +301,7 @@ export function callShape(text: string): { readonly name: string; readonly args:
 const BLOCK_KEYWORDS: readonly string[] = [
   "noncomputable transfinite def", "noncomputable foundation def", "noncomputable well-founded def",
   "local register", "export open",
-  "private", "datatype", "structure", "class", "defgraph", "defchoose", "defunique", "define", "def", "predicate",
+  "private", "datatype", "structure", "class", "defgraph", "defchoose", "defunique", "defimage", "define", "def", "predicate",
   "theorem", "lemma", "instance", "eval", "notation", "register", "tactic", "module", "import", "namespace",
   "section", "variable", "hypothesis", "open", "end",
 ];
