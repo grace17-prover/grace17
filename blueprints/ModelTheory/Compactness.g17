@@ -30,11 +30,68 @@ def pairwiseDistinct (n : Nat) -> Set
 def atLeast (n : Nat) : Set := exBelow(n, pairwiseDistinct(n))
 def atLeastFamily : Set := {atLeast(n) | n ∈ ℕ}
 
+-- A finite part above Δ stays above Δ when it grows.
+private theorem above.grow (T Γ Γ' Δ : Set)
+  requires member : Γ ∈ above(T, Δ)
+  requires bigger : Γ' ∈ finiteParts(T)
+  requires sub : Γ ⊆ Γ'
+  shows Γ' ∈ above(T, Δ)
+proof
+  obtain ⟨part, below⟩ := above.membership.forward with member
+  exact above.membership.backward with ⟨bigger, (Subset.transitive with below, sub)⟩
+
 theorem aboveFamily.finite_intersection (T : Set)
   shows ∀ D, D ⊆ aboveFamily(T) → Finite(D) →
     Nonempty(finiteParts(T) ∩ ⋂(D ∪ {finiteParts(T)}))
 proof
-  sorry
+  intros D sub finite
+  have common : ∃ Γ ∈ finiteParts(T), ∀ A ∈ D, Γ ∈ A
+    induction finite with G a
+    | empty =>
+      have emptyPart : ∅ ∈ finiteParts(T)
+        have emptySub : ∅ ⊆ T
+          intros x hx
+          simp at hx
+        apply finiteParts.membership.backward
+        exact ⟨(powerset.membership_iff.backward with emptySub), Finite.empty⟩
+      refine ⟨∅, emptyPart, ?_⟩
+      intros A hA
+      simp at hA
+    | insert using ih =>
+      obtain ⟨Γ, hΓ, inAll⟩ := ih
+      obtain ⟨Δ, hΔ, aSame⟩ := aboveFamily.membership.forward with aMember
+      obtain ⟨ΓT, ΓFinite⟩ := finiteParts.membership.forward with hΓ
+      obtain ⟨ΔT, ΔFinite⟩ := finiteParts.membership.forward with hΔ
+      have ΓSub := powerset.membership_iff.forward with ΓT
+      have ΔSub := powerset.membership_iff.forward with ΔT
+      have bigger : Γ ∪ Δ ∈ finiteParts(T)
+        apply finiteParts.membership.backward
+        refine ⟨(powerset.membership_iff.backward with (union2.subset with ΓSub, ΔSub)), ?_⟩
+        exact Finite.union with ΓFinite, ΔFinite
+      refine ⟨Γ ∪ Δ, bigger, ?_⟩
+      intros A hA
+      simp at hA
+      cases hA with earlier | added
+      . have inA := inAll with A, earlier
+        obtain ⟨Δ', hΔ', same⟩ := aboveFamily.membership.forward with (GSubset with A, earlier)
+        rw ← same at inA
+        rw ← same
+        exact above.grow with inA, bigger, (union2.subset_left at Γ, Δ)
+      . rw [added, ← aSame]
+        exact above.membership.backward with ⟨bigger, (union2.subset_right at Γ, Δ)⟩
+  obtain ⟨Γ, hΓ, inAll⟩ := common
+  have nonempty : Nonempty(D ∪ {finiteParts(T)})
+    exact ⟨finiteParts(T), (by simp)⟩
+  refine ⟨Γ, ?_⟩
+  apply intersection.membership.backward
+  refine ⟨hΓ, ?_⟩
+  apply (familyIntersection.membership_of_nonempty at Γ, D ∪ {finiteParts(T)} with nonempty).backward
+  intros A hA
+  simp at hA
+  cases hA with inD | whole
+  . exact inAll with A, inD
+  . rw whole
+    exact hΓ
 
 -- Scott's trick: the models of a set of sentences form a proper class, but
 -- those of least rank form a set, so a model of each finite part can be
@@ -55,14 +112,71 @@ theorem compactness (L T : Set)
   requires finitely : FinitelySatisfiable(L, T)
   shows Satisfiable(L, T)
 proof
-  sorry
+  obtain ⟨Ms, models⟩ := Satisfiable.models_family with theory, finitely
+  have emptySub : ∅ ⊆ T
+    intros x hx
+    simp at hx
+  have emptyPart : ∅ ∈ finiteParts(T)
+    exact finiteParts.membership.backward with
+      ⟨(powerset.membership_iff.backward with emptySub), Finite.empty⟩
+  have inhabited : Nonempty(finiteParts(T)) := ⟨∅, emptyPart⟩
+  have within : aboveFamily(T) ⊆ 𝒫(finiteParts(T))
+    intros A hA
+    obtain ⟨Δ, hΔ, same⟩ := aboveFamily.membership.forward with hA
+    rw ← same
+    apply powerset.membership_iff.backward
+    intros Γ hΓ
+    exact (above.membership.forward with hΓ).left
+  have fip := aboveFamily.finite_intersection at T
+  obtain ⟨U, ultra, contains⟩ := Ultrafilter.exists_containing with inhabited, within, fip
+  have family : StructureFamily(L, finiteParts(T), Ms)
+    intros Δ hΔ
+    exact (models with Δ, hΔ).left
+  have structure := ultraproduct.structure with signature, family, ultra.left
+  refine ⟨ultraproduct(L, finiteParts(T), U, Ms), structure, ?_⟩
+  intros σ hσ
+  have closed := theory
+  unfold Theory at closed
+  have sentence := closed with σ, hσ
+  have single : {σ} ∈ finiteParts(T)
+    have singleSub : {σ} ⊆ T
+      intros x hx
+      simp at hx
+      rw hx
+      exact hσ
+    exact finiteParts.membership.backward with
+      ⟨(powerset.membership_iff.backward with singleSub), (Finite.singleton at σ)⟩
+  have large : above(T, {σ}) ∈ U
+    exact contains with above(T, {σ}), (aboveFamily.membership.backward with ⟨{σ}, single, rfl⟩)
+  have sub : above(T, {σ}) ⊆ modelIndices(finiteParts(T), Ms, σ)
+    intros Γ hΓ
+    obtain ⟨part, below⟩ := above.membership.forward with hΓ
+    have inΓ : σ ∈ Γ
+      exact below with σ, (by simp)
+    have model := (models with Γ, part).right
+    exact modelIndices.membership.backward with ⟨part, (model with σ, inΓ)⟩
+  have indices : modelIndices(finiteParts(T), Ms, σ) ⊆ finiteParts(T)
+    intros Γ hΓ
+    exact (modelIndices.membership.forward with hΓ).left
+  have holds := Filter.upward with ultra.left, large, sub, indices
+  exact (Los.sentence at L, finiteParts(T), U, Ms, σ with signature, family, ultra,
+    sentence).backward with holds
 
 theorem compactness.iff (L T : Set)
   requires signature : Signature(L)
   requires theory : Theory(L, T)
   shows Satisfiable(L, T) ↔ FinitelySatisfiable(L, T)
 proof
-  sorry
+  constructor
+  . intro satisfiable
+    obtain ⟨M, model⟩ := satisfiable
+    obtain ⟨structure, holds⟩ := model
+    intros Δ sub finite
+    refine ⟨M, structure, ?_⟩
+    intros σ hσ
+    exact holds with σ, (sub with σ, hσ)
+  . intro finitely
+    exact compactness with signature, theory, finitely
 
 -- Consequence is finitary.
 theorem Entails.finite_part (L T σ : Set)
@@ -72,7 +186,48 @@ theorem Entails.finite_part (L T σ : Set)
   requires entails : Entails(L, T, σ)
   shows ∃ Δ, Δ ⊆ T ∧ Finite(Δ) ∧ Entails(L, Δ, σ)
 proof
-  sorry
+  by_contra none
+  have negation := sentences.neg_iff.backward with sentence
+  have closed := theory
+  unfold Theory at closed
+  have theory' : Theory(L, T ∪ {Formula.neg(σ)})
+    intros x hx
+    simp at hx
+    cases hx with inT | isNegation
+    . exact closed with x, inT
+    . rw isNegation
+      exact negation
+  have finitely : FinitelySatisfiable(L, T ∪ {Formula.neg(σ)})
+    intros Δ' sub finite
+    have partSub : Δ' ∖ {Formula.neg(σ)} ⊆ T
+      intros x hx
+      simp at hx
+      obtain ⟨inΔ', other⟩ := hx
+      have inUnion := sub with x, inΔ'
+      simp at inUnion
+      cases inUnion with inT | isNegation
+      . exact inT
+      . exfalso
+        exact other with isNegation
+    have smaller : Δ' ∖ {Formula.neg(σ)} ⊆ Δ'
+      intros x hx
+      simp at hx
+      exact hx.left
+    have partFinite := Finite.subset with finite, smaller
+    have fails : ¬Entails(L, Δ' ∖ {Formula.neg(σ)}, σ)
+      intro entailed
+      exact none with ⟨Δ' ∖ {Formula.neg(σ)}, partSub, partFinite, entailed⟩
+    have equivalence := Entails.iff_unsatisfiable at L, Δ' ∖ {Formula.neg(σ)}, σ with sentence
+    have satisfiable : Satisfiable(L, (Δ' ∖ {Formula.neg(σ)}) ∪ {Formula.neg(σ)})
+      by_contra unsatisfiable
+      exact fails with (equivalence.backward with unsatisfiable)
+    obtain ⟨M, structure, holds⟩ := satisfiable
+    refine ⟨M, structure, ?_⟩
+    intros x hx
+    apply holds with x
+    simp
+  have satisfiable := compactness with signature, theory', finitely
+  exact (Entails.iff_unsatisfiable.forward with sentence, entails) with satisfiable
 
 theorem atLeast.sentence (L : Set) (n : Nat)
   shows atLeast(n) ∈ sentences(L)
