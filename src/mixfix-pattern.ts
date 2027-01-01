@@ -27,6 +27,11 @@ export interface MixfixPattern {
    * empty when the pattern ends with a placeholder.
    */
   readonly runs: readonly (readonly MixfixToken[])[];
+  /**
+   * For each run, whether the pattern writes it against the placeholder
+   * before it, as the [ of _ ⊨ _[_] is: it then prints with no space, φ[s].
+   */
+  readonly attached?: readonly boolean[];
 }
 
 /**
@@ -66,7 +71,9 @@ function readPattern(pattern: string): MixfixPattern | string {
   if (pieces[0]!.trim() !== "") return "a mixfix pattern starts with a placeholder";
   const arity = pieces.length - 1;
   const runs: MixfixToken[][] = [];
+  const attached: boolean[] = [];
   for (const piece of pieces.slice(1)) {
+    attached.push(piece.length > 0 && !/^\s/u.test(piece));
     const run: MixfixToken[] = [];
     for (const chunk of piece.split(/\s+/u).filter(Boolean)) {
       const parts = /^([([{⟨]*)(.*?)([)\]}⟩]*)$/u.exec(chunk)!;
@@ -98,7 +105,7 @@ function readPattern(pattern: string): MixfixPattern | string {
     }
   }
   if (stack.length) return "the brackets of a mixfix pattern must balance";
-  return { arity, runs };
+  return { arity, runs, ...(attached.some(Boolean) ? { attached } : {}) };
 }
 
 /** The literal tokens of a pattern, in order. */
@@ -134,7 +141,7 @@ export function formatMixfixPattern(pattern: MixfixPattern, operands: readonly s
   pattern.runs.forEach((run, index) => {
     text += operands[index] ?? "_";
     if (!run.length) return;
-    if (!closesGroup(run[0]!)) text += " ";
+    if (!closesGroup(run[0]!) && !pattern.attached?.[index]) text += " ";
     text += runText(run);
     if (index + 1 < pattern.arity && !opensGroup(run.at(-1)!)) text += " ";
   });
