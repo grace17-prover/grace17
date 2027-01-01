@@ -606,6 +606,17 @@ Choice enters through the ultrafilter lemma and through Łoś's theorem, and
 the axiom audit shows where; the syntax, satisfaction, and the algebra are
 ZF.
 
+## Computation
+
+`Grace.Cumulus.Computation` makes programs sets. `Computation.PrimRec`
+declares primitive recursive codes as one datatype, `PrimRec(ℕ)`, whose
+`denote(c)` is a total function from lists of naturals to lists of
+naturals, with codes for addition and multiplication.
+`Computation.Ackermann` defines Ackermann's function by the lexicographic
+measure and proves its growth laws, and `Computation.AckermannNotPrimRec`
+proves that every code is majorized by a row of `ack` and that `ack` is
+not primitive recursive. Everything in the area is proved in ZF.
+
 ## How the library grows
 
 The library grows by subject, and the [Top 100](top-100.md) records which of
