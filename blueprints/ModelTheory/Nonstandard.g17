@@ -260,6 +260,70 @@ proof
 
 -- Hyperreals index by index, and the facts about representatives the
 -- theorems below are proved from.
+-- The terms 1/(i + 1) fall below every positive real.
+private theorem recipSeq.eventually (r : Real)
+  requires positive : (0:R) < r
+  shows ∃ n, Nat(n) ∧ ∀ i ∈ ℕ, n ≤ i → recipSeq(i) < r
+proof
+  obtain ⟨sequence, values⟩ := recipSeq.sequence
+  have inverse : realInvValue(r) ∈ ℝ by typecheck
+  obtain ⟨n, nNat, above⟩ := Real.below_natural at realInvValue(r)
+  refine ⟨n, nNat, ?_⟩
+  intros i hi le
+  have iNat := nat.omega.backward with hi
+  obtain ⟨same, recipPositive⟩ := values with i, hi
+  have grows := realNat.le_of_natural_le with le
+  have step := realNat.succ_add at i
+  have nonneg := realNat.zero_le at i
+  have gap : realInvValue(r) < realNat(succ(i)) by linarith
+  have small := realInvValue.lt_of_inv_lt with positive, gap
+  rw same
+  exact small
+
+-- Countable choice: a sequence through nonempty sets W(0), W(1), ….
+private def chooseSeq (c W : Set) : Set := (i ∈ ℕ ↦ c(W(i)))
+
+-- The points within d of A where f moves by at least e.
+private def badPoints (f : Set) (A e d : Real) : Set :=
+  {x ∈ ℝ | abs(x - A) < d ∧ ¬(abs(f(x) - f(A)) < e)}
+private def badFamily (f : Set) (A e : Real) : Set := (i ∈ ℕ ↦ badPoints(f, A, e, recipSeq(i)))
+
+private theorem choice.sequence (T W : Set)
+  requires family : ∀ i ∈ ℕ, W(i) ⊆ T ∧ Nonempty(W(i))
+  shows ∃ g, g ∈ functionSpace(ℕ, T) ∧ ∀ i ∈ ℕ, g(i) ∈ W(i)
+proof
+  obtain ⟨c, choice⟩ := SubsetChoice.exists at T
+  have values : ∀ i ∈ ℕ, chooseSeq(c, W)(i) = c(W(i))
+    intros i hi
+    unfold chooseSeq
+    simp [hi]
+  have chosen : ∀ i ∈ ℕ, chooseSeq(c, W)(i) ∈ W(i)
+    intros i hi
+    obtain ⟨sub, nonempty⟩ := family with i, hi
+    rw (values with i, hi)
+    exact SubsetChoice.member with choice, sub, nonempty
+  have lambda : LambdaOn(chooseSeq(c, W), ℕ)
+    unfold chooseSeq
+    typecheck
+  have function : chooseSeq(c, W) : ℕ → T
+    apply LambdaOn.function_between with lambda
+    intros i hi
+    obtain ⟨sub, _⟩ := family with i, hi
+    exact sub with chooseSeq(c, W)(i), (chosen with i, hi)
+  exact ⟨chooseSeq(c, W), (functionSpace.mem_iff.backward with function), chosen⟩
+
+private theorem openBall.iff_abs (x c e : Real)
+  shows x ∈ openBall(c, e) ↔ abs(x - c) < e
+proof
+  have xReal : x ∈ ℝ by typecheck
+  rw openBall.membership
+  unfold dist
+  constructor
+  . intro inside
+    exact inside.right
+  . intro close
+    exact ⟨xReal, close⟩
+
 section Representatives
 variable (U : Set)
 hypothesis free : Nonprincipal(ℕ, U)
@@ -855,25 +919,11 @@ proof
   constructor
   . apply (infinitesimal.class with free, sequence).backward
     intros r hr positive
-    have inverse : realInvValue(r) ∈ ℝ by typecheck
-    obtain ⟨n, nNat, above⟩ := Real.below_natural at realInvValue(r)
+    obtain ⟨n, nNat, eventually⟩ := recipSeq.eventually with positive
     apply hyper.tail with free, (smallIndices.sub at recipSeq, r)
     intros i hi le
-    have iNat := nat.omega.backward with hi
-    obtain ⟨same, recipPositive⟩ := values with i, hi
-    have grows := realNat.le_of_natural_le with le
-    have step := realNat.succ_add at i
-    have cancelR : r * realInvValue(r) = (1:R)
-      have nonzero : r ≠ (0:R) by linarith
-      exact realInvValue.mul_right with nonzero
-    have succPositive := realNat.positive_succ at i
-    have cancelX : realNat(succ(i)) * realInvValue(realNat(succ(i))) = (1:R)
-      have nonzero : realNat(succ(i)) ≠ (0:R) by linarith
-      exact realInvValue.mul_right with nonzero
-    rw ← same at cancelX
-    have gap : realInvValue(r) < realNat(succ(i)) by linarith
-    have large : (1:R) < r * realNat(succ(i)) by nlinarith
-    have small : recipSeq(i) < r by nlinarith
+    obtain ⟨_, recipPositive⟩ := values with i, hi
+    have small := eventually with i, hi, le
     apply smallIndices.membership.backward
     refine ⟨hi, ?_⟩
     linarith
@@ -1429,7 +1479,96 @@ theorem ContinuousAt.iff_nonstandard (f : Set) (A : Real)
     (∀ x ∈ hyperreals(U), InfinitelyClose(U, x, star(U)(A)) →
       InfinitelyClose(U, starFun(U, f)(x), star(U)(f(A))))
 proof
-  sorry
+  have aReal : A ∈ ℝ by typecheck
+  have faReal := FunctionBetween.apply_closed with function, aReal
+  obtain ⟨constA, valuesA⟩ := constSeq.sequence with aReal
+  obtain ⟨constF, valuesF⟩ := constSeq.sequence with faReal
+  constructor
+  . intro continuous
+    obtain ⟨_, every⟩ := continuous
+    intros x hx close
+    obtain ⟨g, hg, same⟩ := hyper.rep with free, hx
+    have gFunction := functionSpace.mem_iff.forward with hg
+    rw [same, (star.class with free, aReal)] at close
+    have near := (close.class with free, hg, constA).forward with close
+    have composite := functionSpace.mem_iff.backward with (compose.function with gFunction, function)
+    rw [same, (starFun.class with free, function, hg), (star.class with free, faReal)]
+    apply (close.class with free, composite, constF).backward
+    intros e he positive
+    obtain ⟨d, hd, dPositive, within⟩ := every with e, he, positive
+    have sub : nearIndices(g, constSeq(A), d) ⊆ nearIndices(compose(f, g, ℕ, ℝ, ℝ), constSeq(f(A)), e)
+      intros i hi
+      obtain ⟨index, bound⟩ := nearIndices.membership.forward with hi
+      have gReal := FunctionBetween.apply_closed with gFunction, index
+      rw (valuesA with i, index) at bound
+      have ball := (openBall.iff_abs at g(i), A, d).backward with bound
+      have image := within with g(i), gReal, ball
+      have fgReal := FunctionBetween.apply_closed with function, gReal
+      have moved := (openBall.iff_abs at f(g(i)), f(A), e).forward with image
+      apply nearIndices.membership.backward
+      refine ⟨index, ?_⟩
+      rw [(compose.apply with gFunction, function, index), (valuesF with i, index)]
+      exact moved
+    exact hyper.upward with free, (near with d, hd, dPositive), sub,
+      (nearIndices.sub at compose(f, g, ℕ, ℝ, ℝ), constSeq(f(A)), e)
+  . intro preserves
+    refine ⟨function, ?_⟩
+    intros e he positive
+    by_contra none
+    obtain ⟨recips, recipValues⟩ := recipSeq.sequence
+    have family : ∀ i ∈ ℕ, badFamily(f, A, e)(i) ⊆ ℝ ∧ Nonempty(badFamily(f, A, e)(i))
+      intros i hi
+      have same : badFamily(f, A, e)(i) = badPoints(f, A, e, recipSeq(i))
+        unfold badFamily
+        simp [hi]
+      rw same
+      constructor
+      . intros x hx
+        exact (badPoints.membership.forward with hx).left
+      . by_contra empty
+        obtain ⟨_, recipPositive⟩ := recipValues with i, hi
+        have recipReal := FunctionBetween.apply_closed with (functionSpace.mem_iff.forward with recips), hi
+        apply none
+        refine ⟨recipSeq(i), recipReal, recipPositive, ?_⟩
+        intros x hx ball
+        have fxReal := FunctionBetween.apply_closed with function, hx
+        have close := (openBall.iff_abs at x, A, recipSeq(i)).forward with ball
+        apply (openBall.iff_abs at f(x), f(A), e).backward
+        by_contra moved
+        apply empty
+        exact ⟨x, (badPoints.membership.backward with ⟨hx, close, moved⟩)⟩
+    obtain ⟨g, hg, chosen⟩ := choice.sequence at ℝ, badFamily(f, A, e) with family
+    have gFunction := functionSpace.mem_iff.forward with hg
+    have bad : ∀ i ∈ ℕ, abs(g(i) - A) < recipSeq(i) ∧ ¬(abs(f(g(i)) - f(A)) < e)
+      intros i hi
+      have member := chosen with i, hi
+      have same : badFamily(f, A, e)(i) = badPoints(f, A, e, recipSeq(i))
+        unfold badFamily
+        simp [hi]
+      rw same at member
+      exact (badPoints.membership.forward with member).right
+    have close : InfinitelyClose(U, hyperClass(U, g), star(U)(A))
+      rw star.class with free, aReal
+      apply (close.class with free, hg, constA).backward
+      intros r hr rPositive
+      obtain ⟨n, nNat, eventually⟩ := recipSeq.eventually with rPositive
+      apply hyper.tail with free, (nearIndices.sub at g, constSeq(A), r)
+      intros i hi le
+      obtain ⟨near, _⟩ := bad with i, hi
+      have small := eventually with i, hi, le
+      apply nearIndices.membership.backward
+      refine ⟨hi, ?_⟩
+      rw (valuesA with i, hi)
+      linarith
+    have image := preserves with hyperClass(U, g), (hyperClass.mem with free, hg), close
+    have composite := functionSpace.mem_iff.backward with (compose.function with gFunction, function)
+    rw [(starFun.class with free, function, hg), (star.class with free, faReal)] at image
+    have near := (close.class with free, composite, constF).forward with image
+    obtain ⟨i, hi⟩ := hyper.inhabited with free, (near with e, he, positive)
+    obtain ⟨index, bound⟩ := nearIndices.membership.forward with hi
+    rw [(compose.apply with gFunction, function, index), (valuesF with i, index)] at bound
+    obtain ⟨_, moved⟩ := bad with i, index
+    exact moved with bound
 
 theorem UniformContinuousOn.iff_nonstandard (f S : Set)
   requires function : f : ℝ → ℝ
