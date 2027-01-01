@@ -1030,6 +1030,15 @@ accept the first form.
     `blueprint-model-theory.test.ts`. Gap 17 recurs here as well:
     failures in the private helpers of RealClosed and ParametricPolynomials
     are reported under the public theorem or definition before them.
+24. **`omega` misses a nested truncated difference.** In
+    `MuchnikSequence.leading_row`, with `pNat : Nat(polyLength(p))` and
+    `1 < polyLength(p)` in scope, `have one : polyLength(p) -
+    (polyLength(p) - 1) = 1 by omega` fails with `omega could not prove
+    polyLength(p) - (polyLength(p) - 1) = 1 from the linear facts about
+    integers in context`, and after writing polyLength(p) as `1 + 1 + d`
+    with `omega could not prove 1 + 1 + d - (1 + 1 + d - 1) = 1`; the
+    single difference `1 + (polyLength(p) - 1) = polyLength(p)` is proved.
+    Workaround: that fact and `sub.add_right at 1, polyLength(p) - 1`.
 
 ## References
 
