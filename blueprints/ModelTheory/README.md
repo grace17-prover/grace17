@@ -127,7 +127,6 @@ the blueprint places each use in one named theorem:
 | `IsField.adjoin_root` (RootAdjunction), and through it `SplitsAs.extend`, `IsField.splitting_field`, `IsField.power_roots`, `FiniteField.exists_of_order` | a maximal ideal above (g) in K[X] (Zorn) | yes: an irreducible factor of g by induction on the degree, and (g) maximal by Bézout; Cumulus has no division algorithm yet |
 | `IsField.power_roots_all_at` (PowerRoots), `primeClosure.root`, `primeField.algebraic_closure` | the root adjunction at each stage, and a maximal ideal above all the relations in K[x(m, i), y(m, i, j)] | the closure of 𝔽ₚ is countable, so a ZF construction exists (a chain of finite fields with explicit enumerations), at the cost of embeddings between finite fields and a colimit |
 | `closures.family` (AxGrothendieck) | one closure of 𝔽ₚ for each p, from a set of least rank (Scott's trick) | no, in general |
-| `complexRing.acf0` (AxGrothendieck) | the library's fundamental theorem of algebra (`Complex.FundamentalTheorem`), whose minimum of \|p\| on a disk is found through sequential compactness with a choice function (`SubsetChoice`) | yes: the fundamental theorem of algebra is a theorem of ZF |
 | `transfer`, `transfer.sentence`, `hyperField.elementarily_equivalent` | Łoś for an ultrapower of ℝ (`diagonal.elementary`, `ultrapower.elementarily_equivalent`) | no, in general |
 | `hyperField.ordered_field`, `star.ring_hom` | the ordered field axioms are read off `hyperField.elementarily_equivalent` | yes: each law can be checked index by index, the inverse taken pointwise by the real inverse |
 
@@ -1616,9 +1615,8 @@ dependencies. The two admissions it rested on are gone:
 `ACF0.transfer` is proved by the Muchnik method (RootCounting,
 RootPatterns, RootDiagrams), and `AxGrothendieckProperty.definable` by
 the sentence of PolynomialMaps. Choice enters through the nonprincipal
-ultrafilter and Łoś, `closures.family`, and the library's fundamental
-theorem of algebra behind `complexRing.acf0`; the transfer and the
-definability are ZF. RootDiagrams still admits the root diagram lifting,
+ultrafilter and Łoś and through `closures.family`; `complexRing.acf0`,
+the transfer, and the definability are ZF. RootDiagrams still admits the root diagram lifting,
 quantifier elimination, completeness of ACF₀, and the uniformity of
 quantifier-free sentences; none of them is on the path.
 
