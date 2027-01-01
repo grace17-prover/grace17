@@ -38,7 +38,7 @@ export interface Finding {
 }
 
 const DECLARATION = /^(?:private\s+)?(theorem|lemma|instance)\s+(\S+)/u;
-const TOP_LEVEL = /^(?:private\s+|local\s+)?(?:theorem|lemma|instance|def|defgraph|defunique|defchoose|predicate|structure|datatype|class|notation|register|section|end|variable|hypothesis|import|module|namespace|open|export|tactic|define)\b/u;
+const TOP_LEVEL = /^(?:private\s+|local\s+)?(?:theorem|lemma|instance|def|defgraph|defunique|defchoose|defimage|predicate|structure|datatype|class|notation|register|section|end|variable|hypothesis|import|module|namespace|open|export|tactic|define)\b/u;
 
 function sources(path: string): string[] {
   if (statSync(path).isFile()) return path.endsWith(".g17") ? [path] : [];

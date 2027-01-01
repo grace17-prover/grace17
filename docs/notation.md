@@ -474,7 +474,10 @@ every statement and module, `(k ∈ ℕ ↦ (k, c)) = (j ∈ ℕ ↦ (j, c))` ho
 comes with four checked laws:
 
 - `t ∈ A → (x ∈ A ↦ e)(t) = e[t]`, which `simp` uses wherever the lambda
-  occurs, discharging `t ∈ A` from the context or the typing rules;
+  occurs, discharging `t ∈ A` from the context or the typing rules, and
+  which is also a computation rule, so `compute` and `eval` reduce a closed
+  application whose argument is decided to lie in `A`, as in
+  `(k ∈ ℕ ↦ k)(0) = 0` and `∑ k ≤ 3, k = 6`;
 - that it is a function on `A`;
 - that it is a function from `A` to `B` when every value lies in `B`, so
   `typecheck` proves `RealSequence((k ∈ ℕ ↦ X ^ k))` from `X : Real`;
@@ -562,6 +565,19 @@ about it is a checked theorem.
 written. The lemmas of `Grace.Cumulus.Set.Lambda` (`LambdaOn.apply`,
 `LambdaOn.function_between`, and extensionality, `LambdaOn.ext`) are the
 generic facts each lambda's laws are proved from.
+
+### Set-builders
+
+`{x ∈ A | P(x)}` is the subset of `A` whose members satisfy `P`, and like a
+lambda it may appear anywhere a term may: `{x ∈ A | x ∈ B} = A ∩ B`,
+`t ∈ {n ∈ ℕ | k < n}`. It is lifted the same way, to a Separation
+definition over the parts of `A` and `P` that mention neither `x` nor a
+variable `P` binds, named by the digest of that content, so the same
+set-builder is the same term everywhere, whatever its bound variables are
+called. Its membership law, `t ∈ {x ∈ A | P(x)} ↔ t ∈ A ∧ P(t)`, is the one
+every named set-builder has, and the tactics use it in the same way; it
+prints as written. See
+[definitions](definitions.md#set-builders-inside-statements-and-proofs).
 
 ### Postfix operators and aliases
 
@@ -670,6 +686,19 @@ that asks for an annotation such as `(a:Z)`.
 
 A form that is not an ascription prints in parentheses inside a larger
 formula, `(a ≡ b (mod m)) ∧ (b ≡ c (mod m))`, and reads back the same.
+
+Two patterns may share their tokens, as satisfaction does in a logic text:
+
+```g17 fragment
+notation mixfix "_ ⊨ _" => Models
+notation mixfix "_ ⊨ _[_]" => Satisfies
+```
+
+I try the pattern with more literals first, so `M ⊨ φ[s]` is
+`Satisfies(M, φ, s)` and not `Models` applied to a term `φ[s]`. A literal
+written against the placeholder before it, with no space, as the `[` of
+`_[_]` is, prints there: `M ⊨ φ[s]`, where `a ≡ b (mod m)` keeps its
+space.
 
 A mixfix notation that starts with the colon also types a binder:
 `theorem value (A B : Set) (f : A → B) (x : Set)` makes `f` a set variable

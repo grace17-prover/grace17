@@ -40,7 +40,7 @@ import { elaborateMembershipRecursiveDefinition, elaborateTacticDeclaration, ela
 import { RING_STRUCTURE_FIELDS, declaredTheoremNames, dottedFieldsOf, elaborateDatatype, elaborateStructure, structureValueEquations } from "./structures.ts";
 import { elaborateNotation } from "./notation.ts";
 import { elaborateRegistration, instantiateRegistrationTerm, registrationTables, ringFormSpelling } from "./registrations.ts";
-import { elaborateChosenDefinition, elaborateClassDefinition, elaborateDefinition, elaborateDefinitionType, elaborateEvaluation, elaborateExplicitDefinition, elaborateGraphDefinition, elaboratePredicateDefinition, unusedDefinitionHypothesisWarnings, unusedSectionHypothesisWarnings } from "./definitions.ts";
+import { elaborateChosenDefinition, elaborateImageDefinition, elaborateClassDefinition, elaborateDefinition, elaborateDefinitionType, elaborateEvaluation, elaborateExplicitDefinition, elaborateGraphDefinition, elaboratePredicateDefinition, unusedDefinitionHypothesisWarnings, unusedSectionHypothesisWarnings } from "./definitions.ts";
 import { elaborateTheorem, registerInstanceDeclaration, shortName } from "./theorems.ts";
 import { privateDeclarations, qualifyDeclaration, reachableImports, resolveExisting, resolveNamespace, surfaceVisibilityCache } from "./resolution.ts";
 import { displayCarriers, displayPredicates, openParentheses, parseBinderGroups, restatedSectionVariable, scopedBinders, sectionDefinitionBlock, statementConclusion } from "./binders.ts";
@@ -177,7 +177,7 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
     let line = lines[cursor]!;
     // `private theorem …`, `private def …`: the declaration is usable in this
     // module only; importers cannot name it, and search does not list it.
-    const privateMatch = /^private\s+(?=(?:noncomputable|defgraph|defchoose|defunique|def|define|predicate|theorem|lemma)\b)/u.exec(line.text);
+    const privateMatch = /^private\s+(?=(?:noncomputable|defgraph|defchoose|defunique|defimage|def|define|predicate|theorem|lemma)\b)/u.exec(line.text);
     if (privateMatch) line = { ...line, text: line.text.slice(privateMatch[0].length) };
     // A theorem header whose binder list is still open, `theorem t (A B : Set,`,
     // continues on the more indented lines beneath it until it closes, and
@@ -520,6 +520,14 @@ export function elaborateModule(kernel: Kernel, source: string, options: Elabora
           chosen.definitions.find(name => !name.endsWith(".candidates")) ?? chosen.definitions[0]!,
           chosen.theorems.filter(name => name.endsWith(".exists") || name.endsWith(".unique")), sectionHypotheses(), line.number));
       }
+    }
+    else if (keyword === "defimage") {
+      const image = elaborateImageDefinition(kernel, block, scope());
+      definitions.push(...image.definitions);
+      theorems.push(...image.theorems);
+      theoremLocations.push(...image.theorems.map(name => ({
+        name, lineStart: line.number, lineEnd: block.findLast(item => item.text)?.number ?? line.number,
+      })));
     }
     else if (keyword === "def" && (measuredClauseIndex(block) > 0 ||
         block.every(item => item.text !== "proof") && (inferredMeasure = inferMeasure(kernel, block, scope())) !== undefined)) {

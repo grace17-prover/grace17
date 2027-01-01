@@ -238,6 +238,7 @@ test("declaration hovers distinguish construction mechanisms before checking", (
     ["defgraph g (A : Set) (x ∈ A) : A := x", "defgraph", "defgraph"],
     ["defchoose c (A : Set) (x ∈ A) := x = x", "defchoose", "defchoose"],
     ["defunique c (A : Set) (x ∈ A) := x = x", "defunique", "defunique"],
+    ["defimage F (A : Set) := {y | x ∈ A, y = x}", "defimage", "defimage"],
     ["predicate P (x : Set) := x = x", "predicate", "predicate"],
     ["class C (x : Set) := x = x", "class", "class"],
     ["datatype D(A : Set)\n  | leaf(value : A)", "datatype", "datatype"],

@@ -95,7 +95,7 @@ proof
 
 theorem int_numerals (a : Integer)
   requires h : a ≡ 1 (mod 4)
-  shows IntegerCongruent(4, a, 1)
+  shows IntegerCongruent((4:Z), a, (1:Z))
 proof
   exact h
 
@@ -225,4 +225,26 @@ proof
   exact h
 `);
   assert.equal(result.ok, true, JSON.stringify(result).slice(0, 600));
+});
+
+test("the longer of two patterns sharing a token wins, and a literal written against its placeholder prints there", () => {
+  const source = `module Satisfaction
+import Grace.Cumulus.Set
+
+predicate Holds (M σ : Set) := M = σ
+predicate HoldsAt (M φ s : Set) := M = φ ∧ s ∈ M
+notation mixfix "_ ⊨ _" => Holds
+notation mixfix "_ ⊨ _[_]" => HoldsAt
+
+theorem at_point (M φ s : Set)
+  requires holds : M ⊨ φ[s]
+  shows M ⊨ φ
+proof
+  obtain ⟨same, _⟩ := holds
+  exact same
+`;
+  const result = checkWorkbenchFiles([{ name: "Satisfaction.g17", source }]) as { ok: boolean; error?: unknown };
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? result).slice(0, 1500));
+  assert.equal(formatMixfixPattern(parseMixfixPattern("_ ⊨ _[_]") as MixfixPattern, ["M", "φ", "s"]), "M ⊨ φ[s]");
+  assert.equal(formatMixfixPattern(parseMixfixPattern("_ ≡ _ (mod _)") as MixfixPattern, ["a", "b", "m"]), "a ≡ b (mod m)");
 });

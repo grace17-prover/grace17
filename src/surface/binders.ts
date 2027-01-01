@@ -1329,7 +1329,15 @@ export function parseMixfixFormula(
   source: string, kernel: Kernel, variables: ReadonlySet<string>, line: number, scope: SurfaceScope,
 ): Formula | undefined {
   const groups = visibleInfixNotationGroups(kernel, scope, line, "predicate", "mixfix");
-  for (const candidates of groups.values()) {
+  // The pattern with more literal tokens is tried first, so M ⊨ φ[s] is the
+  // three-place form and not M ⊨ applied to the term φ[s].
+  const literalCount = (token: string): number => {
+    const pattern = parseMixfixPattern(token);
+    return typeof pattern === "string" ? -1 : pattern.runs.flat().length;
+  };
+  const ordered = [...groups.values()].sort((left, right) =>
+    literalCount(right[0]!.token) - literalCount(left[0]!.token));
+  for (const candidates of ordered) {
     const pattern = parseMixfixPattern(candidates[0]!.token);
     if (typeof pattern === "string") continue;
     const pieces = matchMixfixPattern(source, pattern);

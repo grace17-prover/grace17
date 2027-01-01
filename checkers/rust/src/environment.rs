@@ -21,6 +21,17 @@ pub fn lifted_symbol(name: &str) -> bool {
     }
 }
 
+/// The content-named symbol of a lifted set-builder: σ and sixteen lowercase
+/// hexadecimal digits. Only these may be defined by Separation again, and
+/// only identically.
+pub fn lifted_separation(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next() == Some('σ') && {
+        let rest: Vec<char> = chars.collect();
+        rest.len() == 16 && rest.iter().all(|c| c.is_ascii_digit() || ('a'..='f').contains(c))
+    }
+}
+
 /// A law of a lifted lambda: its name's first dot-separated segment is a
 /// lifted symbol.
 pub fn lifted_law(theorem: &str) -> bool {
@@ -695,9 +706,9 @@ impl Environment {
         if extension.capabilities != self.capabilities {
             return fail("extension belongs to a different foundation");
         }
-        // A lifted lambda both sides define identically is one definition.
+        // A lifted lambda or set-builder both sides define identically is one definition.
         let shared = |name: &String| {
-            lifted_symbol(name)
+            (lifted_symbol(name) || lifted_separation(name))
                 && match (self.definitions.get(name), extension.definitions.get(name)) {
                     (Some(left), Some(right)) => same_definition(left, right),
                     _ => false,

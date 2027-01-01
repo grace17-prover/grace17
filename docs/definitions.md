@@ -21,6 +21,9 @@ Mathematical objects come in a few kinds, and each has its own declaration:
   codomain. `defgraph` builds one from a displayed value and a proof that the
   value lies in the codomain, so the function can be quantified over, passed
   to theorems about `FunctionBetween`, and applied with `f(x)`.
+- **Sets collected by a relation** come from `defimage`, the Replacement
+  schema by a formula: it needs a proof that the relation has at most one
+  value for each element of the set it ranges over.
 - **Values determined by a property** come from `defunique`, which needs a
   proof of existence and uniqueness and no Choice, and from `defchoose`,
   which selects a witness of a bounded existence and retains its hypotheses.
@@ -33,7 +36,9 @@ Mathematical objects come in a few kinds, and each has its own declaration:
 
 Sets built by Separation and Replacement are written as terms:
 `{x ∈ A | P(x)}` is a bounded subset, and `{term(x) | x ∈ A}` is an image,
-whose functionality certificate the elaborator constructs and checks. An
+whose functionality certificate the elaborator constructs and checks. A
+bounded subset may also be written inline, inside any statement or proof
+(see [set-builders inside statements and proofs](#set-builders-inside-statements-and-proofs)). An
 unbounded comprehension is never admitted as a set, which is what keeps the
 proper classes above honest.
 A lambda `(x ∈ A ↦ e)` written inside a statement or a proof is such an
@@ -51,6 +56,7 @@ ZFC.
 | A mathematical collection, possibly a proper class | `class C (...) := formula` | A predicate, also usable as `x ∈ C` |
 | A bounded subset | `def S (...) : Set := {x ∈ A \| P(x)}` | Separation over the existing set A |
 | The image of a set | `def S (...) : Set := {term(x) \| x ∈ A}` | Replacement with a checked functionality certificate |
+| The values of a relation over a set | `defimage S (...) := {y \| x ∈ A, R(x, y)}` | Replacement with a proved functionality obligation |
 | A function represented by a set of pairs | `defgraph` | A codomain proof and generated function/value laws |
 | A uniquely determined value | `defunique` | Checked existence and uniqueness, using only ZF |
 | A selected witness | `defchoose` | A proof of bounded existence; selection retains the hypotheses |
@@ -172,7 +178,8 @@ proof
 
 The graph is a bounded Replacement image. Each output is a term, so its
 functionality certificate can be constructed from equality and checked. A
-relation does not become functional by being declared.
+relation does not become functional by being declared; `defimage` is the
+form whose functionality is proved.
 
 The shorter form `defgraph g (n : Nat) : Real := value` also supports Nat/Real
 input and output combinations. It uses `typecheck` to prove output closure,
@@ -250,6 +257,117 @@ natural magnitude use this mechanism. Finite cardinality, set indicators,
 Cartesian coordinates, matrix indices, and diagonal coefficients do too.
 Use their laws or `ring`; there is no need to unfold the set construction.
 
+## Images by a relation: `defimage`
+
+The Replacement schema of ZF says: if a formula R(x, y) has at most one y
+for each x in a set A, the values form a set. A term image
+`{term(x) | x ∈ A}` is the special case where R(x, y) is `y = term(x)`, and
+its functionality is immediate. `defimage` is the general case, where the
+value is described by a formula and its functionality is a proof.
+
+The term image `{x ∪ {x} | x ∈ A}` written this way:
+
+```g17
+defimage successors (A : Set) := {y | x ∈ A, y = x ∪ {x}}
+proof
+  intros x member y first y' second
+  rw first
+  rw second
+```
+
+The `proof` block proves the obligation
+
+```text
+∀ x ∈ A, ∀ y, y = x ∪ {x} → ∀ y', y' = x ∪ {x} → y = y'
+```
+
+that is, for R the relation after the comma,
+`∀ x ∈ A, ∀ y, R(x, y) → ∀ y', R(x, y') → y = y'`. Introduce the input,
+its membership, the two values, and their relations in that order. The
+second value is named by the first with a prime; the goal is stated in the
+proof state like any theorem's.
+
+A value given by a formula, and not by a term, is where the form earns its
+place. This one picks, for each x in A, the ⊆-least member of a family F
+that includes x:
+
+```g17
+defimage leastCovers (A F : Set) := {m | x ∈ A, m ∈ F ∧ x ⊆ m ∧ ∀ n ∈ F, x ⊆ n → m ⊆ n}
+proof
+  intros x member m first m' second
+  obtain ⟨mF, xm, mLeast⟩ := first
+  obtain ⟨m'F, xm', m'Least⟩ := second
+  have forward := mLeast at m' with m'F, xm'
+  have backward := m'Least at m with mF, xm
+  ext z
+  simp
+```
+
+Two least covers include each other, so they are equal. An x with no cover
+in F has no value and contributes nothing: the obligation is at most one
+value, not exactly one, as in the ZF schema.
+
+The declaration generates:
+
+| Name | Meaning |
+| --- | --- |
+| `S.membership` | `y ∈ S(…) ↔ ∃ x, x ∈ A ∧ R(x, y)`, for every y |
+| `S.functional` | The proved obligation |
+| `S.domain` | `{x ∈ A \| ∃ y, R(x, y)}`, the inputs that have a value |
+
+`unfold S`, `rw S`, and `simp [S]` open S by `S.membership`, and
+`obtain ⟨x, member, related⟩ := S.membership.forward with h` takes a
+member apart:
+
+```g17
+theorem leastCovers.subset (A F : Set)
+  shows leastCovers(A, F) ⊆ F
+proof
+  intros m member
+  obtain ⟨x, _, mF, _⟩ := leastCovers.membership.forward with member
+  exact mF
+```
+
+The parameters are sets, `(A F : Set)`, and there are no `requires`
+clauses: a Replacement instance is admitted for every value of the
+parameters, so a hypothesis or a typing belongs inside the relation, as
+`R(x, y) ∧ H`. The image binder names the value first and the input second,
+`{y | x ∈ A, …}`, and both must differ from the parameters.
+
+Underneath, the kernel's Replacement event asks for exactly one value at
+each point of its domain. I take its domain to be `S.domain`: there,
+existence is the Separation condition and uniqueness is `S.functional`, so
+the kernel's functionality certificate is assembled from the two, and
+`S.membership` is proved from the kernel's membership law over `S.domain`.
+The kernel gains no rule, and the independent checkers replay the
+Separation, the Replacement, and both theorems as they replay any other.
+
+### Scott's trick
+
+A proof of compactness collects, for each finite part Δ of a theory T, the
+least ordinal α such that Δ has a model of rank below α. The collection of
+models of Δ is a proper class, so the least rank cannot be selected by a
+bounded `defunique`: it has no set to be bounded by. The relation "α is the
+least such ordinal" is functional, though, since two least ordinals include
+each other, and that is all Replacement needs. So I define a predicate
+`LeastModelRank(L, Δ, α)` stating that α is an ordinal, that Δ has a model
+of rank below α, and that α is included in every ordinal with that property,
+and collect the ranks:
+
+```text
+defimage leastRanks (L T : Set) := {α | Δ ∈ finiteParts(T), LeastModelRank(L, Δ, α)}
+```
+
+Its obligation is proved as for `leastCovers`, by antisymmetry of ⊆. A Δ
+with no model has no least rank and drops out, so the definition needs no
+hypothesis that every Δ is satisfiable. The union of `leastRanks(L, T)` is
+an ordinal β that bounds every least rank, so every model the argument
+chooses lives in the set `V(β)`; from there a bounded `defunique` or
+`defchoose` over `V(β)` selects what the proof needs, and the union of their
+candidates is a set by Separation. I do not provide an unbounded
+`defunique`: its candidates would form a class, and a value selected from a
+class is exactly what `defimage` followed by a bounded selection replaces.
+
 ## Selected witnesses: `defchoose`
 
 ```g17
@@ -289,9 +407,65 @@ means `Nat(x) ∧ Q(x)`. Thus a proved P(x) can provide its domain information.
 is a view of a predicate and makes no claim that the collection is a set. The
 mathematical `class` keyword has nothing to do with type-class registration.
 
-Subset and image definitions are bounded by an existing set. They generate
-membership characterizations usable in proofs. The predicate in a subset may
+Subset and image definitions, `defimage` among them, are bounded by an
+existing set. They generate membership characterizations usable in proofs. The predicate in a subset may
 be undecidable; an arbitrary unbounded comprehension is not admitted as a set.
+
+### Set-builders inside statements and proofs
+
+I need not name a bounded subset to use it. A set-builder `{x ∈ A | P(x)}`
+may stand anywhere a term may, in a statement or a proof:
+
+```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat
+theorem nonempty_members (A : Set)
+  shows {x ∈ A | Nonempty(x)} ⊆ A
+proof
+  intros y hy
+  obtain ⟨yA, ne⟩ := hy
+  exact yA
+
+theorem above (k : Nat)
+  shows k + 1 ∈ {n ∈ ℕ | k < n}
+proof
+  simp
+  arith
+```
+
+`simp` opens the set-builder into `k + 1 ∈ ℕ ∧ k < k + 1`, settles the
+typing fact `k + 1 ∈ ℕ` itself, and leaves `k < k + 1` to `arith`.
+
+ZFC has no binders in terms, so Grace17 reads a set-builder as a
+definitional extension, as it reads a lambda (see
+[notation](notation.md#lambdas)). The parts of `A` and `P` that mention
+neither `x` nor a variable `P` binds become parameters, here `k`, and the
+set is defined by Separation over them, under a name made from the digest
+of that content: `σ` and sixteen hexadecimal digits. The same set-builder is
+therefore the same term in every statement and module, whatever its bound
+variables are called, so `{x ∈ A | ∃ y, y ∈ x} ⊆ {z ∈ A | ∃ w, w ∈ z}` holds
+by `exact` from its own hypothesis. Its one law is the membership property
+every Separation definition has, `t ∈ {x ∈ A | P(x)} ↔ t ∈ A ∧ P(t)`, so
+`obtain`, `ext`, `rcases`, and `unfold` treat it as they treat a named
+set-builder. `simp` opens it by itself, since it is notation rather than
+an abstraction I chose to name; a set named by `def` stays closed under
+plain `simp` and opens with `simp [name]`. It prints back as written, and
+its name never appears in search results or suggestions.
+
+This keeps the theory first-order ZFC for the reason a lambda does: ZFC
+proves, by Separation and Extensionality, that for all values of the
+parameters there is exactly one set with those elements, so a symbol for
+it is a conservative and eliminable definitional extension (see
+[how a lambda stays in first-order ZFC](notation.md#how-a-lambda-stays-in-first-order-zfc)).
+
+Two modules that do not import each other may each use the same
+set-builder, and so each define it; a module importing both meets the
+definition twice. The kernel and the independent checkers accept an
+identical Separation definition of such a name again as a no-op, and reject
+any other repeated definition (see
+[checker semantics](checker-semantics.md#lifted-set-builders)).
+
+A `def` whose body is a set-builder still introduces a named symbol with
+its own membership law, which is the better choice for a set the library
+refers to by name.
 
 ## Datatypes and executable recursion
 
