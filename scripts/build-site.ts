@@ -80,18 +80,21 @@ const editDates = new Map<string, string>();
 const today = new Date().toLocaleDateString("en-CA");
 function editedOn(...paths: string[]): string {
   const dates = paths.map(path => editDates.get(path) ?? today);
-  const latest = dates.sort().at(-1)!;
+  return editedOnDate(dates.sort().at(-1)!);
+}
+
+function editedOnDate(latest: string): string {
   const [year, month, day] = latest.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
 
-function page(title: string, body: string, prefix = "./", options: { sidebar?: string; wide?: boolean; description?: string; edited?: string } = {}): string {
+function page(title: string, body: string, prefix = "./", options: { sidebar?: string; wide?: boolean; description?: string; edited?: string; book?: boolean } = {}): string {
   const nav = navItems.map(([href, label]) => `<a href="${href.startsWith("http") ? href : prefix + href}"${href.startsWith("http") ? ' rel="noopener"' : ""}>${label}</a>`).join("");
   const description = options.description ?? "Grace17 is an open source proof assistant for mathematics based on set theory.";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · Grace17</title><meta name="description" content="${escape(description)}"><link rel="icon" type="image/svg+xml" href="${prefix}grace-icon.svg"><link rel="icon" type="image/png" sizes="32x32" href="${prefix}favicon-32.png"><link rel="apple-touch-icon" href="${prefix}favicon-180.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"><link rel="stylesheet" href="${prefix}site.css?v=${assetVersion}"></head><body>
 <header class="site-header"><a class="brand" href="${prefix}" aria-label="Grace17 home">${wordmark}</a><nav class="site-nav" aria-label="Site">${nav}</nav></header>
 <div class="layout${options.sidebar ? " with-sidebar" : ""}">${options.sidebar ?? ""}<main class="doc${options.wide ? " wide" : ""}">${body}</main></div>
-<footer class="site-footer"><span>Grace17 · an open source proof assistant for mathematics based on set theory</span><span>Last edited ${options.edited ?? editedOn("scripts/build-site.ts", "package.json")} by Grant Olney Passmore · Apache License 2.0</span></footer>
+<footer class="site-footer"><span>Grace17 · an open source proof assistant for mathematics based on set theory</span><span>Last edited ${options.edited ?? editedOn("scripts/build-site.ts", "package.json")} by Grant Olney Passmore · ${options.book ? '<a href="' + prefix + 'docs/mathematics.html#copyright"><em>Mathematics in Grace17</em> Book © Grant Olney Passmore 2027, all rights reserved · code and examples Apache License 2.0</a>' : "Apache License 2.0"}</span></footer>
 <script type="module" src="${prefix}site.js?v=${assetVersion}"></script>
 ${analytics}</body></html>`;
 }
@@ -110,12 +113,47 @@ writeFileSync(join(out, ".nojekyll"), "");
 
 // Documentation sidebar from docs/README.md, with the current page marked by site.js.
 const docsIndex = readFileSync(join(root, "docs/README.md"), "utf8");
-// The book's chapters, in order, from the numbered list under "## Chapters"
+// The book's chapters and appendices, in order, from the list under "## Chapters"
 // on its front page, so a new chapter joins the sidebar when it joins the book.
 const bookChapters = (/^## Chapters\n([\s\S]*?)(?=^## )/m.exec(readFileSync(join(root, "docs/mathematics.md"), "utf8"))?.[1] ?? "")
-  .split("\n").map(line => /^(\d+)\. \[([^\]]+)\]\(([^)]+\.md)\)/.exec(line)).filter(m => m !== null)
-  .map(m => ({ number: m[1]!, title: m[2]!, page: m[3]!.replace(/\.md$/, ".html") }));
+  .split("\n").map(line => /^(\d+\.|Appendix [A-Z]\.) \[([^\]]+)\]\(([^)]+\.md)\)/.exec(line)).filter(m => m !== null)
+  .map(m => ({ number: m[1]!.replace(/\.$/, ""), title: m[2]!, page: m[3]!.replace(/\.md$/, ".html") }));
 const bookPages = new Set(["mathematics.html", ...bookChapters.map(c => c.page)]);
+// The book's version and where to get it, from docs/book.json: "version" is
+// the edition number, which the author raises for a new edition, and "lulu",
+// when set, the address of the printed copy. The revision date is the latest
+// change to any of the book's pages or figures, which the build reads from
+// git. A book page writes {{book.version}}, {{book.revised}} (1 January 2027)
+// or {{book.get}} (the panel beside the cover: read online, the PDF, the
+// printed copy), and the build fills them
+// in. The citation stays the same across versions, so that citations of every
+// version count as one work.
+const bookInfo = JSON.parse(readFileSync(join(root, "docs/book.json"), "utf8")) as { version: string; lulu?: string };
+const bookPdf = "mathematics-in-grace17.pdf";
+const bookRevisedISO = [
+  ...[...bookPages].map(p => editDates.get(`docs/${p.replace(/\.html$/, ".md")}`) ?? today),
+  ...[...editDates].filter(([path]) => path.startsWith("docs/images/book/")).map(([, date]) => date),
+  editDates.get("docs/book.json") ?? today,
+].sort().at(-1)!;
+const bookFields: Record<string, string> = {
+  "{{book.version}}": bookInfo.version,
+  "{{book.revised}}": editedOnDate(bookRevisedISO),
+  "{{book.get}}": [
+    '<div class="book-get">',
+    '<p class="book-get-head">Read it free online</p>',
+    '<a class="book-button primary" href="math-statements.html">Start with chapter 1</a>',
+    '<p class="book-get-head">Download</p>',
+    `<a class="book-button" href="https://grace17.org/book/${bookPdf}">Download the PDF</a>`,
+    `<p class="book-note">Version ${bookInfo.version}, revised ${editedOnDate(bookRevisedISO)}</p>`,
+    '<p class="book-get-head">In print</p>',
+    bookInfo.lulu
+      ? `<a class="book-button" href="${bookInfo.lulu}" rel="noopener">Buy a printed copy</a><p class="book-note">Printed on demand by Lulu</p>`
+      : '<span class="book-button disabled" aria-disabled="true">Printed copy coming soon</span><p class="book-note">Printed on demand by Lulu</p>',
+    '</div>',
+  ].join(""),
+};
+const fillBookFields = (markdown: string): string =>
+  Object.entries(bookFields).reduce((text, [field, value]) => text.replaceAll(field, value), markdown);
 // One sidebar in two modes. On a documentation page ("docs") the documentation
 // groups come first, with the book's contents folded after "Start here"; on a
 // page of the book ("book") the book's contents come first, open, with the
@@ -125,7 +163,7 @@ const bookPages = new Set(["mathematics.html", ...bookChapters.map(c => c.page)]
 // sit beside pages outside docs/.
 function sidebar(toDocs = "", toRoot = "../", mode: "docs" | "book" = "docs"): string {
   const fix = (href: string) => href.startsWith("http") ? href : href.startsWith("../") ? toRoot + href.slice(3) : toDocs + href;
-  const contents = `<ul><li><a href="${toDocs}mathematics.html">About the book</a></li>${bookChapters.map(c => `<li><a href="${toDocs}${escape(c.page)}">${c.number}. ${escape(c.title)}</a></li>`).join("")}</ul>`;
+  const contents = `<ul><li><a href="${toDocs}mathematics.html">About the book</a></li>${bookChapters.map(c => `<li><a href="${toDocs}${escape(c.page)}">${c.number.startsWith("Appendix") ? c.number + ":" : c.number + "."} ${escape(c.title)}</a></li>`).join("")}</ul>`;
   let docs = `<h3>Start here</h3><ul><li><a href="${toDocs}introduction.html">Introduction</a></li><li><a href="${toRoot}install.html">Install</a></li><li><a href="${toRoot}workbench/game.html">The Set Theory Game</a></li><li><a href="${toDocs}contributing.html">Contributing</a></li></ul>`;
   if (mode === "docs") docs += `<details class="sidebar-group"><summary>Mathematics in Grace17</summary>${contents}</details>`;
   let inGroup = false;
@@ -164,15 +202,24 @@ function foldTacticSections(html: string): string {
   }).join("");
 }
 
-function renderDoc(markdown: string, outName: string, fallbackTitle: string, source: string): string {
+function renderDoc(sourceMarkdown: string, outName: string, fallbackTitle: string, source: string): string {
+  const markdown = bookPages.has(outName) ? fillBookFields(sourceMarkdown) : sourceMarkdown;
   const rendered = renderMarkdown(markdown, docsContext);
   const html = outName === "tactics.html" ? foldTacticSections(rendered.html) : rendered.html;
   const { title } = rendered;
   const name = title || fallbackTitle;
   const description = /^(?!#)([^\n]+)\n/m.exec(markdown.replace(/^# .*\n+/, ""))?.[1].replace(/[*_`\[\]]/g, "");
-  writeFileSync(join(out, "docs", outName), page(name, html, "../", { sidebar: bookPages.has(outName) ? bookSidebar : docsSidebar, description, edited: editedOn(source, "package.json") }));
+  writeFileSync(join(out, "docs", outName), page(name, html, "../", { sidebar: bookPages.has(outName) ? bookSidebar : docsSidebar, book: bookPages.has(outName), description, edited: editedOn(source, "package.json") }));
   return name;
 }
+// The PDF build (scripts/build-book-pdf.py) reads the book's version and
+// chapters from here.
+writeFileSync(join(out, "docs", "book.json"), JSON.stringify({
+  version: bookInfo.version, revised: bookFields["{{book.revised}}"], revisedISO: bookRevisedISO, pdf: bookPdf,
+  grace17: JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version,
+  commit: execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
+  chapters: [{ number: "", title: "", page: "mathematics.html" }, { number: "Introduction", title: "Introduction", page: "introduction.html" }, ...bookChapters],
+}, null, 2) + "\n");
 let docCount = 0;
 for (const file of readdirSync(join(root, "docs")).filter(f => f.endsWith(".md")).sort()) {
   const outName = file === "README.md" ? "index.html" : file.replace(/\.md$/, ".html");

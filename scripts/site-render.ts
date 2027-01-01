@@ -255,8 +255,12 @@ export function renderMarkdown(markdown: string, ctx: RenderContext): { html: st
     return `<code><a class="decl" href="${ctx.prefix}cumulus/${escape(link.href)}" data-module="${escape(link.module)}" data-signature="${escape(link.signature)}"${link.several ? ' data-several=""' : ""}>${escape(head)}</a>${escape(raw.slice(head.length))}</code>`;
   };
   // Illustrations live in docs/images and are copied beside the rendered pages.
+  // marked hands over the title and alt text already entity-escaped (an
+  // apostrophe arrives as &#39;), so decode them before escaping once.
+  const decoded = (value: string) => value.replace(/&(#39|quot|lt|gt|amp);/g, (_, name: string) =>
+    ({ "#39": "'", quot: '"', lt: "<", gt: ">", amp: "&" })[name]!);
   renderer.image = ({ href, text, title }) =>
-    `<figure class="illustration"><img src="${escape(rewriteHref(href, ctx))}" alt="${escape(text)}" loading="lazy">${title ? `<figcaption>${escape(title)}</figcaption>` : ""}</figure>`;
+    `<figure class="illustration"><img src="${escape(rewriteHref(href, ctx))}" alt="${escape(decoded(text))}" loading="lazy">${title ? `<figcaption>${escape(decoded(title))}</figcaption>` : ""}</figure>`;
   renderer.link = function ({ href, title, tokens }) {
     const inner = this.parser.parseInline(tokens);
     const target = rewriteHref(href, ctx);
