@@ -171,6 +171,14 @@ The audit of DenseOrders shows Choice in `dloAxioms.complete` and
 (the countable models of the Łoś–Vaught argument come from the downward
 Löwenheim–Skolem theorem); the axioms, the models ℚ and ℝ, the absence
 of finite models, and categoricity in ℵ₀ are ZF.
+The audit of Arithmetic shows Choice in `ultrapower.true_arithmetic`
+(through `ultrapower.elementarily_equivalent`), in
+`ultrapower.above_numerals` (through `Los.theorem`, applied to one atom;
+the relation rule `ultraproduct.rel_classes_iff` would give the same
+without Choice), and in `trueArithmetic.nonstandard_model`, which also
+takes the ultrafilter from `Nonprincipal.exists`. The standard model, the
+numerals, `trueArithmetic.complete`, and `trueArithmetic.not_categorical`
+are ZF.
 The audit of Fields shows no Choice in any of its theorems. The audit of
 Hyperreals shows Choice in `transfer`, `transfer.sentence`, and
 `hyperField.elementarily_equivalent`, each through `Los.theorem` (the
@@ -578,9 +586,15 @@ theorem integral.standard_part (f : Set) (A B I : Real)
   countable models of T ∪ {σ} and T ∪ {¬σ}, which categoricity makes
   isomorphic.
 - **Nonstandard arithmetic**: by `ultrapower.elementarily_equivalent`,
-  the ultrapower satisfies true arithmetic; {k | n < k} is cofinite, so by
-  `Nonprincipal.cofinite` and the relation rule the class of the identity
-  is above the numeral n.
+  the ultrapower satisfies true arithmetic. For the class of the identity,
+  Łoś's theorem is applied to the atom `lessF(numeralT(n), v₀)` under the
+  assignment whose every representative is the identity sequence: its
+  truth set is {k | n < k}, cofinite, so in U by `Nonprincipal.cofinite`.
+  The value of a numeral does not depend on the assignment
+  (`numeralT.value_any`), and in ℕ it is the number itself. ℕ has no
+  element above every numeral, and no structure with one is isomorphic to
+  ℕ: an isomorphism sends the numeral k to the numeral k of M
+  (`Embedding.value`), so the preimage k of c would satisfy k < k.
 - **Back-and-forth**: enumerate A and B by the injections into ℕ, and
   build an increasing sequence of finite partial isomorphisms by recursion
   on n: stage n + 1 takes the point of A of index n forth and then the
@@ -1309,7 +1323,7 @@ private to its module`) until a new session.
 | LowenheimSkolem | 53 | 53 | 0 |
 | BackAndForth | 47 | 47 | 0 |
 | DenseOrders | 49 | 49 | 0 |
-| Arithmetic | 9 | 0 | 9 |
+| Arithmetic | 39 | 39 | 0 |
 | Fields | 122 | 122 | 0 |
 | Hyperreals | 69 | 69 | 0 |
 | Nonstandard | 90 | 90 | 0 |
@@ -1328,7 +1342,7 @@ private to its module`) until a new session.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **989** | **908** | **81** |
+| **total** | **1019** | **947** | **72** |
 <!-- /blueprint-status -->
 
 Changes to proved modules for Nonstandard: in Hyperreals, `star.apply`,
