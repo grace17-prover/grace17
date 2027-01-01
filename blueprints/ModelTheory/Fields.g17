@@ -2512,21 +2512,343 @@ proof
   . intros law s hs
     exact (evaluate with s, hs).backward with law
 
+-- The monic root sentences: the coefficients v₀, …, vₙ₋₁ of an assignment
+-- form a list, grown at its top end as the sum monicSum grows, and Horner's
+-- rule over that list is the sum plus the leading power. (The same
+-- argument as for the odd-degree sentences of RealClosed, over any
+-- signature with the ring symbols.)
+private theorem powT.term (L t : Set) (k : Nat)
+  requires symbols : RingSymbols(L)
+  requires base : t ∈ terms(L)
+  shows powT(t, k) ∈ terms(L)
+proof
+  induction k with
+  | zero =>
+    rw powT
+    obtain ⟨add, mul, neg, zero, one⟩ := ringTerms.ops with symbols, base, base
+    exact one
+  | succ(i) using ih =>
+    rw powT
+    obtain ⟨add, mul, neg, zero, one⟩ := ringTerms.ops with symbols, ih, base
+    exact mul
+
+private theorem monicSum.term (L n : Set) (k : Nat)
+  requires symbols : RingSymbols(L)
+  requires nNat : n ∈ ℕ
+  shows monicSum(n, k) ∈ terms(L)
+proof
+  have top := terms.var at L, n with nNat
+  induction k with
+  | zero =>
+    rw monicSum
+    obtain ⟨add, mul, neg, zero, one⟩ := ringTerms.ops with symbols, top, top
+    exact zero
+  | succ(i) using ih =>
+    have iNat : i ∈ ℕ by typecheck
+    have coefficient := terms.var at L, i with iNat
+    have power := powT.term at L, Term.var(n), i with symbols, top
+    obtain ⟨addTerm, product, negTerm, zeroTerm, oneTerm⟩ := ringTerms.ops with symbols, coefficient, power
+    obtain ⟨sum, mulTerm, negAgain, zeroAgain, oneAgain⟩ := ringTerms.ops with symbols, ih, product
+    rw monicSum
+    exact sum
+
+private theorem coefficientWindow.snoc (A f : Set) (start k : Nat)
+  requires function : f : ℕ → A
+  shows coefficientWindow(f, start, succ(k)) =
+    append(f(start + k) :: [], coefficientWindow(f, start, k))
+proof
+  induction k generalizing start with
+  | zero =>
+    intros start startNat
+    rw [coefficientWindow, coefficientWindow, coefficientWindow, add.right_unit, append.nil]
+  | succ(j) using ih =>
+    intros start startNat
+    have startIn := nat.omega.forward at start with *
+    have head := FunctionBetween.apply_closed with function, startIn
+    have tail := coefficientWindow.closed at A, f, succ(start), j with function
+    have shift := add.successor_shift at start, j
+    have inner := ih with succ(start)
+    have left : coefficientWindow(f, start, succ(succ(j))) =
+        f(start) :: coefficientWindow(f, succ(start), succ(j)) by rw coefficientWindow
+    have right : coefficientWindow(f, start, succ(j)) =
+        f(start) :: coefficientWindow(f, succ(start), j) by rw coefficientWindow
+    rw [left, right, inner, shift, (append.cons with head)]
+
+private theorem monicValue.snoc (A f plus times t x c : Set) (cs : List(A))
+  requires element : c ∈ A
+  shows monicValue{A}(f, plus, times, t, x, append(c :: [], cs)) =
+    monicValue{A}(f, plus, times, plus(f(c), times(x, t)), x, cs)
+proof
+  induction cs
+  | List.nil =>
+    rw [append.nil, monicValue, monicValue, monicValue]
+  | List.cons(a, rest) using ih =>
+    rw [(append.cons with h_a), monicValue, monicValue, ih]
+
+private theorem monicSum.horner (L M R σ n : Set) (k : Nat)
+  requires structure : Structure(M, L)
+  requires symbols : RingSymbols(L)
+  requires ring : CommRing(R)
+  requires same : ringOfStructure(M) = R
+  requires assignment : σ ∈ assignments(M)
+  requires nNat : n ∈ ℕ
+  shows ∀ t ∈ Ring.carrier(R), monicValue{Ring.carrier(R)}(identity(Ring.carrier(R)), Ring.add(R),
+      Ring.mul(R), t, σ(n), coefficientWindow(σ, 0, k)) =
+    value(M, σ, monicSum(n, k)) + value(M, σ, powT(Term.var(n), k)) * t
+proof
+  have carrier : Ring.carrier(R) = Structure.universe(M)
+    rw ← same
+    unfold ringOfStructure
+    rw Ring.mk.carrier
+  have function := assignments.mem_iff.forward with assignment
+  rw ← carrier at function
+  have xTerm := terms.var at L, n with nNat
+  have xIn := FunctionBetween.apply_closed with function, nNat
+  induction k with
+  | zero =>
+    intros t top
+    obtain ⟨sumValue, productValue, negValue, zeroValue, oneValue⟩ := value.ring with structure, symbols, assignment, xTerm, xTerm
+    rw [same] at zeroValue
+    rw [same] at oneValue
+    rw [coefficientWindow, monicValue, monicSum, powT, zeroValue, oneValue]
+    ring
+  | succ(j) using ih =>
+    intros t top
+    have jNat : j ∈ ℕ by typecheck
+    have start : 0 + j = j
+      rw add.commutative
+      exact add.right_unit
+    have cIn := FunctionBetween.apply_closed with function, jNat
+    have yTerm := terms.var at L, j with jNat
+    have power := powT.term at L, Term.var(n), j with symbols, xTerm
+    have sum := monicSum.term at L, n, j with symbols, nNat
+    obtain ⟨addTerm, product, negTerm, zeroTerm, oneTerm⟩ := ringTerms.ops with symbols, yTerm, power
+    obtain ⟨powerSum, nextPower, powerNeg, powerZero, powerOne⟩ := value.ring with structure, symbols, assignment, power, xTerm
+    obtain ⟨termSum, term, termNeg, termZero, termOne⟩ := value.ring with structure, symbols, assignment, yTerm, power
+    obtain ⟨nextSum, sumProduct, sumNeg, sumZero, sumOne⟩ := value.ring with structure, symbols, assignment, sum, product
+    rw [(coefficientWindow.snoc with function), start, (monicValue.snoc with cIn),
+      (identity.apply with cIn)]
+    have inner : σ(j) + σ(n) * t ∈ Ring.carrier(R) by typecheck
+    rw [(ih with σ(j) + σ(n) * t, inner), monicSum, powT, nextSum, term, nextPower, same,
+      value.var, value.var]
+    have sumIn := value.mem with structure, assignment, sum
+    have powerIn := value.mem with structure, assignment, power
+    rw ← carrier at sumIn
+    rw ← carrier at powerIn
+    ring
+
+private theorem coefficientWindow.assign (M s x : Set) (n start k : Nat)
+  requires assignment : s ∈ assignments(M)
+  requires bound : start + k ≤ n
+  shows coefficientWindow(assign(s, n, x), start, k) = coefficientWindow(s, start, k)
+proof
+  have nNat : n ∈ ℕ by typecheck
+  induction k generalizing start with
+  | zero =>
+    intros start startNat bound
+    rw [coefficientWindow, coefficientWindow]
+  | succ(j) using ih =>
+    intros start startNat bound
+    have startIn : start ∈ ℕ by typecheck
+    have distinct : start ≠ n
+      have shift := add.successor_shift at start, j
+      rw shift at bound
+      arith
+    have next : succ(start) + j ≤ n
+      have shift := add.successor_shift at start, j
+      rwa shift at bound
+    have inner := ih with succ(start), next
+    rw [coefficientWindow, coefficientWindow, inner, (assign.other with assignment, startIn, distinct)]
+
+private theorem monicRootSentence.body_iff (L M R s : Set) (n : Nat)
+  requires structure : Structure(M, L)
+  requires symbols : RingSymbols(L)
+  requires ring : CommRing(R)
+  requires same : ringOfStructure(M) = R
+  requires assignment : s ∈ assignments(M)
+  shows Satisfies(M, Formula.ex(n, Formula.eq(addT(powT(Term.var(n), n), monicSum(n, n)),
+      zeroT)), s) ↔
+    (∃ x ∈ Ring.carrier(R), monicValue{Ring.carrier(R)}(identity(Ring.carrier(R)), Ring.add(R),
+      Ring.mul(R), Ring.one(R), x, coefficientWindow(s, 0, n)) = Ring.zero(R))
+proof
+  have carrier : Ring.carrier(R) = Structure.universe(M)
+    rw ← same
+    unfold ringOfStructure
+    rw Ring.mk.carrier
+  have nNat : n ∈ ℕ by typecheck
+  have xTerm := terms.var at L, n with nNat
+  have power := powT.term at L, Term.var(n), n with symbols, xTerm
+  have sum := monicSum.term at L, n, n with symbols, nNat
+  have bound : 0 + n ≤ n
+    rw add.commutative
+    rw add.right_unit
+    arith
+  have atPoint : ∀ a ∈ Ring.carrier(R),
+      Satisfies(M, Formula.eq(addT(powT(Term.var(n), n), monicSum(n, n)), zeroT),
+        assign(s, n, a)) ↔
+      monicValue{Ring.carrier(R)}(identity(Ring.carrier(R)), Ring.add(R), Ring.mul(R),
+        Ring.one(R), a, coefficientWindow(s, 0, n)) = Ring.zero(R)
+    intros a ha
+    have aU := ha
+    rw carrier at aU
+    have moved := assign.assignment with assignment, nNat, aU
+    obtain ⟨total, product, negValue, zeroValue, oneValue⟩ := value.ring with structure, symbols, moved, power, sum
+    rw same at zeroValue
+    rw same at total
+    have oneIn : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+    have horner := monicSum.horner at L, M, R, assign(s, n, a), n, n with structure, symbols, ring,
+      same, moved, nNat
+    have atOne := horner with Ring.one(R), oneIn
+    rw [(assign.same with assignment, nNat), (coefficientWindow.assign with assignment, bound)]
+      at atOne
+    have sumIn := value.mem with structure, moved, sum
+    have powerIn := value.mem with structure, moved, power
+    rw ← carrier at sumIn
+    rw ← carrier at powerIn
+    have swap : value(M, assign(s, n, a), monicSum(n, n)) +
+        value(M, assign(s, n, a), powT(Term.var(n), n)) * Ring.one(R) =
+      value(M, assign(s, n, a), powT(Term.var(n), n)) +
+        value(M, assign(s, n, a), monicSum(n, n)) by ring
+    rw [Satisfies.eq_iff with moved, total, zeroValue, atOne, swap]
+  rw Satisfies.ex_iff with assignment
+  rw ← carrier
+  constructor
+  . intro witness
+    obtain ⟨a, ha, holds⟩ := witness
+    exact ⟨a, ha, ((atPoint with a, ha).forward with holds)⟩
+  . intro witness
+    obtain ⟨a, ha, holds⟩ := witness
+    exact ⟨a, ha, ((atPoint with a, ha).backward with holds)⟩
+
+private theorem monicRootSentence.models_iff (L M R : Set) (n : Nat)
+  requires structure : Structure(M, L)
+  requires symbols : RingSymbols(L)
+  requires ring : CommRing(R)
+  requires same : ringOfStructure(M) = R
+  shows M ⊨ monicRootSentence(n) ↔
+    (∀ cs, List(Ring.carrier(R), cs) → length{Ring.carrier(R)}(cs) = n →
+      ∃ x ∈ Ring.carrier(R), monicValue{Ring.carrier(R)}(identity(Ring.carrier(R)),
+        Ring.add(R), Ring.mul(R), Ring.one(R), x, cs) = Ring.zero(R))
+proof
+  have carrier : Ring.carrier(R) = Structure.universe(M)
+    rw ← same
+    unfold ringOfStructure
+    rw Ring.mk.carrier
+  have top := within.var at L, n, succ(n) with (membership.self_successor at n)
+  have power := powT.within at L, Term.var(n), n, succ(n) with symbols, top
+  have all : n ⊆ succ(n)
+    intros j hj
+    apply membership.successor_backward
+    left
+    exact hj
+  have sumWithin := monicSum.within at L, n, n with symbols, all
+  obtain ⟨total, productWithin⟩ := within.ops with symbols, power, sumWithin
+  obtain ⟨zeroWithin, oneWithin⟩ := within.zero_one at L, succ(n) with symbols
+  have equation := within.eq with total, zeroWithin
+  have body := within.ex with equation
+  unfold monicRootSentence
+  unfold equalsF
+  rw Models.allBelow_iff with structure, (body.left).left
+  constructor
+  . intros every cs list size
+    have zeroIn : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+    have function : (i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R), cs, i)) :
+        ℕ → Ring.carrier(R) by typecheck
+    have assignment : (i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R), cs, i)) ∈
+        assignments(M)
+      apply assignments.mem_iff.backward
+      rw ← carrier
+      exact function
+    have holds := every with (i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R), cs, i)),
+      assignment
+    have window : coefficientWindow((i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R),
+        cs, i)), 0, n) = cs
+      have windowList := coefficientWindow.closed at Ring.carrier(R),
+        (i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R), cs, i)), 0, n with function
+      have windowSize := coefficientWindow.length at Ring.carrier(R),
+        (i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R), cs, i)), 0, n with function
+      have extensional := listCoefficient.ext_iff at Ring.carrier(R), Ring.zero(R),
+        coefficientWindow((i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R), cs, i)), 0, n),
+        cs with windowList, list
+      apply extensional.backward
+      rw [windowSize, size]
+      refine ⟨rfl, ?_⟩
+      intros k kNat bound
+      have start : 0 + k = k
+        rw add.commutative
+        exact add.right_unit
+      have kIn : k ∈ ℕ by typecheck
+      rw windowSize at bound
+      rw [(coefficientWindow.coefficient with function, bound), start]
+      simp [kIn]
+    rw [(monicRootSentence.body_iff with structure, symbols, ring, same, assignment), window] at holds
+    exact holds
+  . intros every s hs
+    apply (monicRootSentence.body_iff with structure, symbols, ring, same, hs).backward
+    have function := assignments.mem_iff.forward with hs
+    rw ← carrier at function
+    have list := coefficientWindow.closed at Ring.carrier(R), s, 0, n with function
+    have size := coefficientWindow.length at Ring.carrier(R), s, 0, n with function
+    exact every with coefficientWindow(s, 0, n), list, size
+
 theorem acfAxioms.models_iff (R : Set)
   requires ring : Ring(R)
   shows ModelOf(ringSignature, ringStructure(R), acfAxioms) ↔
     IsAlgebraicallyClosed(Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
       Ring.mul(R), Ring.one(R))
 proof
-  sorry
-
-theorem acf0Theory.models_iff (R : Set)
-  requires ring : Ring(R)
-  shows ModelOf(ringSignature, ringStructure(R), acf0Theory) ↔
-    IsAlgebraicallyClosed(Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
-      Ring.mul(R), Ring.one(R)) ∧ CharacteristicZero(R)
-proof
-  sorry
+  obtain ⟨symbols, orderedSymbols⟩ := ringSignature.symbols
+  have structureR := ringStructure.structure with ring
+  have back := ringOfStructure.ring_structure with ring
+  have holds := fieldAxioms.holds_iff with structureR, symbols
+  rw [back, ringStructure.universe] at holds
+  have fieldPart : fieldAxioms ⊆ acfAxioms
+    unfold acfAxioms
+    exact union2.subset_left at fieldAxioms, monicRootSentences
+  have monicPart : monicRootSentences ⊆ acfAxioms
+    unfold acfAxioms
+    exact union2.subset_right at fieldAxioms, monicRootSentences
+  constructor
+  . intro model
+    obtain ⟨structureAgain, every⟩ := model
+    have fieldLaws : ∀ σ ∈ fieldAxioms, ringStructure(R) ⊨ σ
+      intros σ hσ
+      exact every with σ, (fieldPart with σ, hσ)
+    have field := holds.forward with fieldLaws
+    have commRing : CommRing(R) := ⟨ring, (IsField.comm_ring with field).right⟩
+    refine ⟨field, ?_⟩
+    intros cs list nonempty
+    have nNat : length{Ring.carrier(R)}(cs) ∈ ℕ by typecheck
+    have positive : length{Ring.carrier(R)}(cs) ≠ 0
+      intro empty
+      exact nonempty with (length.eq_zero with empty)
+    have inPositive := positiveNats.membership.backward with ⟨nNat, positive⟩
+    have sentence := monicRootSentences.membership.backward at monicRootSentence(length{Ring.carrier(R)}(cs))
+      with ⟨length{Ring.carrier(R)}(cs), inPositive, rfl⟩
+    have satisfied := every with monicRootSentence(length{Ring.carrier(R)}(cs)), (monicPart with monicRootSentence(length{Ring.carrier(R)}(cs)), sentence)
+    have roots := (monicRootSentence.models_iff at ringSignature, ringStructure(R), R,
+      length{Ring.carrier(R)}(cs) with structureR, symbols, commRing, back).forward with satisfied
+    exact roots with cs, list, rfl
+  . intro closed
+    obtain ⟨field, roots⟩ := closed
+    have commRing : CommRing(R) := ⟨ring, (IsField.comm_ring with field).right⟩
+    refine ⟨structureR, ?_⟩
+    intros σ hσ
+    unfold acfAxioms at hσ
+    cases (union2.membership.forward with hσ) with inField | inMonic
+    . exact (holds.backward with field) with σ, inField
+    . obtain ⟨n, hn, same⟩ := monicRootSentences.membership.forward with inMonic
+      obtain ⟨nNat, positive⟩ := positiveNats.membership.forward with hn
+      rw ← same
+      apply (monicRootSentence.models_iff at ringSignature, ringStructure(R), R, n with structureR,
+        symbols, commRing, back).backward
+      intros cs list size
+      have nonempty : cs ≠ []
+        intro empty
+        rw [empty, length] at size
+        symm at size
+        exact positive with size
+      exact roots with cs, list, nonempty
 
 -- n · 1 as defined here is the numeral of Cumulus.
 private theorem ringNat.numeral (R : Set) (n : Nat)
@@ -2542,12 +2864,12 @@ proof
 -- In a field, a positive n with n · 1 = 0 has a prime factor p with
 -- p · 1 = 0.
 private theorem ringNat.prime_zero (R : Set) (n : Nat)
-  requires field : Field(R)
+  requires parts : IsField(Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R),
+    Ring.one(R))
   requires positive : n ≠ 0
   requires vanishes : ringNat(R, n) = Ring.zero(R)
   shows ∃ p ∈ primes, ringNat(R, p) = Ring.zero(R)
 proof
-  have parts := Field.parts with field
   have commRing := IsField.comm_ring with parts
   have noZeroDivisors := IsField.no_zero_divisors with parts
   obtain ⟨zeroIn, oneIn, distinct⟩ := IsField.nontrivial with parts
@@ -2591,6 +2913,64 @@ proof
     have kBelow : k < n by arith
     exact ih with k, kBelow, kPositive, atK
 
+theorem acf0Theory.models_iff (R : Set)
+  requires ring : Ring(R)
+  shows ModelOf(ringSignature, ringStructure(R), acf0Theory) ↔
+    IsAlgebraicallyClosed(Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
+      Ring.mul(R), Ring.one(R)) ∧ CharacteristicZero(R)
+proof
+  obtain ⟨symbols, orderedSymbols⟩ := ringSignature.symbols
+  have structureR := ringStructure.structure with ring
+  have closedIff := acfAxioms.models_iff with ring
+  have characteristic : ∀ p ∈ primes,
+      (ringStructure(R) ⊨ Formula.neg(charSentence(p)) ↔ ringNat(R, p) ≠ Ring.zero(R))
+    intros p hp
+    obtain ⟨pNat, prime⟩ := primes.membership.forward with hp
+    have numeral := numeralT.within at ringSignature, p, 0 with symbols
+    obtain ⟨zero, one⟩ := within.zero_one at ringSignature, 0 with symbols
+    have sentence : charSentence(p) ∈ sentences(ringSignature)
+      unfold charSentence
+      unfold equalsF
+      exact within.closed with (within.eq with numeral, zero)
+    rw [(Models.neg_iff with structureR, sentence), (charSentence.models_iff at R, p with ring)]
+  have acfPart : acfAxioms ⊆ acf0Theory
+    unfold acf0Theory
+    exact union2.subset_left at acfAxioms, notCharSentences
+  have charPart : notCharSentences ⊆ acf0Theory
+    unfold acf0Theory
+    exact union2.subset_right at acfAxioms, notCharSentences
+  constructor
+  . intro model
+    obtain ⟨structureAgain, every⟩ := model
+    have acfModel : ModelOf(ringSignature, ringStructure(R), acfAxioms)
+      refine ⟨structureR, ?_⟩
+      intros σ hσ
+      exact every with σ, (acfPart with σ, hσ)
+    have closed := closedIff.forward with acfModel
+    refine ⟨closed, ?_⟩
+    intros n hn positive vanishes
+    have nNat := nat.omega.backward with hn
+    obtain ⟨p, hp, atP⟩ := ringNat.prime_zero at R, n with closed.left, positive, vanishes
+    have member := notCharSentences.membership.backward at Formula.neg(charSentence(p)) with ⟨p, hp, rfl⟩
+    have satisfied := every with Formula.neg(charSentence(p)), (charPart with Formula.neg(charSentence(p)), member)
+    exact ((characteristic with p, hp).forward with satisfied) with atP
+  . intro both
+    obtain ⟨closed, zeroChar⟩ := both
+    obtain ⟨structureAgain, acfHolds⟩ := closedIff.backward with closed
+    refine ⟨structureR, ?_⟩
+    intros σ hσ
+    unfold acf0Theory at hσ
+    cases (union2.membership.forward with hσ) with inAcf | inChar
+    . exact acfHolds with σ, inAcf
+    . obtain ⟨p, hp, same⟩ := notCharSentences.membership.forward with inChar
+      obtain ⟨pNat, prime⟩ := primes.membership.forward with hp
+      have above := Prime.greater_than_one with prime
+      have positive : p ≠ 0 by arith
+      have pIn := nat.omega.forward at p with *
+      rw ← same
+      apply (characteristic with p, hp).backward
+      exact zeroChar with p, pIn, positive
+
 -- A field has characteristic zero or a prime characteristic.
 theorem Field.characteristic (R : Set)
   requires field : Field(R)
@@ -2604,7 +2984,7 @@ proof
     apply zeroChar
     intros n hn positive vanishes
     have nNat := nat.omega.backward with hn
-    obtain ⟨p, hp, atP⟩ := ringNat.prime_zero at R, n with field, positive, vanishes
+    obtain ⟨p, hp, atP⟩ := ringNat.prime_zero at R, n with (Field.parts with field), positive, vanishes
     obtain ⟨pNat, prime⟩ := primes.membership.forward with hp
     apply none
     exact ⟨p, hp, ⟨prime, atP⟩⟩
