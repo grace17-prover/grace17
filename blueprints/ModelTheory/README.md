@@ -100,6 +100,7 @@ the blueprint places each use in one named theorem:
 | `ultraproduct.structure`, `ultraproduct.principal` | the universe of a structure is nonempty, so both need an element of the product, from `productUniverse.nonempty` | for an ultrapower yes: `diagonal.embedding` builds the structure from a constant function and is ZF |
 | `classAssignment.surjective` | a representative for each of countably many variables | countable choice suffices |
 | `Los.theorem` (∃ step) | a witness in each factor of a set in U | no, in general |
+| `Los.sentence`, `Los.almost_all`, `diagonal.elementary`, `ultrapower.elementarily_equivalent` | through `Los.theorem`; `Los.sentence` also takes its representatives from `productUniverse.nonempty` | no, in general |
 | `Satisfiable.models_family` | a model for each finite part, chosen from a set of models of least rank (Scott's trick) | no |
 | `compactness` | the three uses above | compactness is equivalent to the ultrafilter lemma over ZF |
 | `LowenheimSkolem.downward` | Skolem witnesses | no, in general |
@@ -137,7 +138,15 @@ shows Choice in `productUniverse.nonempty`, `ultraproduct.structure`, and
 `ultraproduct.principal` only: the quotient, well-definedness
 (`ultraFunc.function`), the representatives of tuples of classes, the
 computation rules `func_classes` and `rel_classes_iff`, and the diagonal
-embedding into an ultrapower are ZF.
+embedding into an ultrapower are ZF. The audit of Los shows Choice in
+`classAssignment.surjective` (a representative for every variable, chosen
+by `SubsetChoice`), in the private induction behind `Los.theorem` (the
+backward ∃ step chooses a witness at every index of the truth set, and
+any element elsewhere), and in the theorems built on it: `Los.theorem`,
+`Los.sentence`, `Los.almost_all`, `diagonal.elementary`, and
+`ultrapower.elementarily_equivalent`. The evaluation of terms index by
+index (`Los.value`) and the class assignment of representatives
+(`classAssignment.assignment`) are ZF.
 
 ## Design decisions
 
@@ -1013,7 +1022,7 @@ accept the first form.
 | Morphisms | 24 | 24 | 0 |
 | Filters | 20 | 20 | 0 |
 | Ultraproduct | 41 | 41 | 0 |
-| Los | 8 | 0 | 8 |
+| Los | 21 | 21 | 0 |
 | Compactness | 8 | 0 | 8 |
 | LowenheimSkolem | 5 | 0 | 5 |
 | BackAndForth | 47 | 47 | 0 |
