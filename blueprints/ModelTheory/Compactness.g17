@@ -10,6 +10,7 @@
 
 module ModelTheory.Compactness
 import Los
+import Grace.Cumulus.Combinatorics.Pigeonhole
 
 -- The finite subsets of T, the index set of the ultraproduct, and the
 -- sets of indices above a given finite part.
@@ -532,10 +533,99 @@ proof
     exact holds
 
 -- A theory with arbitrarily large finite models has an infinite model.
+-- Two naturals lie below a common one.
+private theorem naturals.common_bound (N m : Set)
+  requires nNat : N ∈ ℕ
+  requires mNat : m ∈ ℕ
+  shows ∃ P ∈ ℕ, N ⊆ P ∧ m ⊆ P
+proof
+  have nOrdinal : N ∈ Ordinal by typecheck
+  have mOrdinal : m ∈ Ordinal by typecheck
+  cases (Ordinal.trichotomy at N with nOrdinal, m, mOrdinal) with below | rest
+  . exact ⟨m, mNat, (Ordinal.member_subset with mOrdinal, below), (Subset.reflexive at m)⟩
+  . cases rest with same | above
+    . rw same
+      exact ⟨m, mNat, (Subset.reflexive at m), (Subset.reflexive at m)⟩
+    . exact ⟨N, nNat, (Subset.reflexive at N), (Ordinal.member_subset with nOrdinal, above)⟩
+
 theorem compactness.infinite_model (L T : Set)
   requires signature : Signature(L)
   requires theory : Theory(L, T)
   requires large : ∀ n ∈ ℕ, ∃ M, ModelOf(L, M, T) ∧ n ≼ Structure.universe(M)
   shows ∃ M, ModelOf(L, M, T) ∧ Infinite(Structure.universe(M))
 proof
-  sorry
+  have closed := theory
+  unfold Theory at closed
+  have theory' : Theory(L, T ∪ atLeastFamily)
+    intros x hx
+    simp at hx
+    cases hx with inT | counted
+    . exact closed with x, inT
+    . obtain ⟨n, hn, same⟩ := atLeastFamily.membership.forward with counted
+      rw ← same
+      exact atLeast.sentence at L, n
+  have finitely : FinitelySatisfiable(L, T ∪ atLeastFamily)
+    intros Δ sub finite
+    have bounded : ∃ N ∈ ℕ, ∀ x ∈ Δ, x ∈ T ∨ (∃ k ∈ ℕ, k ⊆ N ∧ x = atLeast(k))
+      induction finite with G a
+      | empty =>
+        have zeroNat : 0 ∈ ℕ by typecheck
+        refine ⟨0, zeroNat, ?_⟩
+        intros x hx
+        simp at hx
+      | insert using ih =>
+        obtain ⟨N, hN, covers⟩ := ih
+        simp at aMember
+        cases aMember with inT | counted
+        . refine ⟨N, hN, ?_⟩
+          intros x hx
+          simp at hx
+          cases hx with old | new
+          . exact covers with x, old
+          . left
+            rw new
+            exact inT
+        . obtain ⟨m, hm, same⟩ := atLeastFamily.membership.forward with counted
+          obtain ⟨P, hP, nSub, mSub⟩ := naturals.common_bound with hN, hm
+          refine ⟨P, hP, ?_⟩
+          intros x hx
+          simp at hx
+          cases hx with old | new
+          . cases (covers with x, old) with inT | earlier
+            . left
+              exact inT
+            . obtain ⟨k, hk, kSub, shape⟩ := earlier
+              right
+              exact ⟨k, hk, (Subset.transitive with kSub, nSub), shape⟩
+          . right
+            rw [new, ← same]
+            exact ⟨m, hm, mSub, rfl⟩
+    obtain ⟨N, hN, covers⟩ := bounded
+    obtain ⟨M, model, dominated⟩ := large with N, hN
+    obtain ⟨structure, holds⟩ := model
+    refine ⟨M, structure, ?_⟩
+    intros x hx
+    cases (covers with x, hx) with inT | counted
+    . exact holds with x, inT
+    . obtain ⟨k, hk, kSub, same⟩ := counted
+      rw same
+      have kNat : Nat(k) by typecheck
+      have embeds := Dominated.transitive with (Dominated.of_subset with kSub), dominated
+      exact (atLeast.models_iff at L, M, k with structure).backward with embeds
+  obtain ⟨M, structure, holds⟩ := compactness with signature, theory', finitely
+  have modelT : ModelOf(L, M, T)
+    refine ⟨structure, ?_⟩
+    intros σ hσ
+    exact holds with σ, (by simp [hσ])
+  refine ⟨M, modelT, ?_⟩
+  unfold Infinite
+  intro finiteUniverse
+  obtain ⟨m, mNat, equipotent⟩ := finiteUniverse
+  have counted : atLeast(m + 1) ∈ T ∪ atLeastFamily
+    have nextNat : m + 1 ∈ ℕ by typecheck
+    have inFamily := atLeastFamily.membership.backward at atLeast(m + 1) with ⟨m + 1, nextNat, rfl⟩
+    simp [inFamily]
+  have embeds := (atLeast.models_iff at L, M, m + 1 with structure).forward with
+    (holds with atLeast(m + 1), counted)
+  have bounded := Dominated.of_equipotent with equipotent
+  exact (pigeonhole.not_dominated at m) with (Dominated.transitive with embeds, bounded)

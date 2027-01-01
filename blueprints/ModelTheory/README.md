@@ -102,7 +102,7 @@ the blueprint places each use in one named theorem:
 | `Los.theorem` (∃ step) | a witness in each factor of a set in U | no, in general |
 | `Los.sentence`, `Los.almost_all`, `diagonal.elementary`, `ultrapower.elementarily_equivalent` | through `Los.theorem`; `Los.sentence` also takes its representatives from `productUniverse.nonempty` | no, in general |
 | `Satisfiable.models_family` | a model for each finite part, chosen from a set of models of least rank (Scott's trick) | no |
-| `compactness` | the three uses above | compactness is equivalent to the ultrafilter lemma over ZF |
+| `compactness` | the three uses above; `compactness.iff`, `Entails.finite_part`, and `compactness.infinite_model` through it | compactness is equivalent to the ultrafilter lemma over ZF |
 | `LowenheimSkolem.downward` | Skolem witnesses | no, in general |
 | `Steinitz.isomorphic` (optional route only) | transcendence bases by Zorn | no |
 
@@ -146,7 +146,12 @@ any element elsewhere), and in the theorems built on it: `Los.theorem`,
 `Los.sentence`, `Los.almost_all`, `diagonal.elementary`, and
 `ultrapower.elementarily_equivalent`. The evaluation of terms index by
 index (`Los.value`) and the class assignment of representatives
-(`classAssignment.assignment`) are ZF.
+(`classAssignment.assignment`) are ZF. The audit of Compactness shows Choice in
+`compactness` (the ultrafilter containing every `above(T, Δ)` and Łoś's
+theorem) and in the three theorems built on it; `Satisfiable.models_family`
+is still admitted, so its own use of Choice is not yet in the audit. The
+finite intersection property (`aboveFamily.finite_intersection`) and
+everything about `atLeast(n)` are ZF.
 
 ## Design decisions
 
@@ -706,7 +711,7 @@ graph TD
 Library imports: `Syntax` takes `List.Lists`, `Set.Function.Space`, and
 `Cardinal.Finite`; `Morphisms` takes `Set.Function.Composite`; `Filters` takes `Set.MaximalPrinciple`,
 `Cardinal.Dominance`, and `Topology.CompactMore`; `Ultraproduct` takes
-`Relation.Quotient`; `LowenheimSkolem` takes `Cardinal.Countable` and
+`Relation.Quotient`; `Compactness` takes `Combinatorics.Pigeonhole`; `LowenheimSkolem` takes `Cardinal.Countable` and
 `Cardinal.Dominance`; `BackAndForth` takes `Rat.Density`,
 `Rat.Countable`, `Cardinal.Dominance`, `Real.Core`,
 `Combinatorics.Pigeonhole`, `List.IfThenElse`, and
@@ -998,6 +1003,37 @@ accept the first form.
     `exact ⟨ts, tuple, rfl⟩` fails with `dedent after completing local
     proof applied`; the message should say that `simp` already closed the
     goal.
+21. **No Replacement by a formula, and no unbounded definite
+    description.** Scott's trick needs the least ordinal α such that V(α)
+    holds a model of Δ, as a function of Δ, so that Replacement collects
+    those ordinals over the finite parts of T. The kernel's Replacement
+    event takes an arbitrary functional relation, but the surface admits
+    only images of terms: `def leastRanks (L T : Set) : Set := {α | Δ ∈
+    finiteParts(T), α ∈ Ordinal ∧ (∃ M ∈ V(α), ModelOf(L, M, Δ))}` is
+    refused with `no notation for ∈ is in scope here; import the module
+    that declares it, or declare the notation`, and a `defunique` needs a
+    bounding set, `defunique leastModelRank (L Δ : Set) (α : Set) := …` being
+    refused with ``expected `defunique f (parameters) (x ∈ A) := predicate`
+    followed by an existence proof``. No term bounds the least rank of a
+    model of Δ, so `Satisfiable.models_family` stays admitted. A relational
+    image `{y | x ∈ A, φ(x, y)}` with a functionality proof, or a
+    `defunique` over a class, would prove it.
+22. **`rw` with an equation of a recursive definition is not uniform under
+    a later conjunct.** In `differentFrom.formula`, `rw differentFrom` on
+    the goal `differentFrom(j, 0) ∈ formulas(L) ∧ (∀ x ∈
+    freeVars(differentFrom(j, 0)), …)` rewrote only the first conjunct (as
+    in gap 14), while the same step in `pairwiseDistinct.formula` rewrote
+    both. Workaround: `try rw differentFrom at hx` after `intros`.
+23. **`simp` does not refute a membership in the natural 0.** With `hi : i ∈
+    0` for the `Nat` zero, `simp at hi` leaves the goal open (`the branch
+    opened at line 385 (intro holds) ends with 1 goal unproved`); `rw
+    nat.zero at hi` first, giving `i ∈ ∅`, lets `simp at hi` close it.
+24. **A nested anonymous constructor after a witness leaves its holes
+    unfilled.** `refine ⟨h, ⟨⟨structureU, structureJ, injective, ?_, ?_⟩,
+    surjective⟩⟩` for `∃ h, Isomorphism(L, h, M, N)` fails at the `refine`
+    line with `2 goals remain; next is ∀ f ∈ L.funs, …`, though the two
+    bullets that follow prove them; `witness h` and then `refine
+    ⟨⟨structureU, structureJ, injective, ?_, ?_⟩, surjective⟩` works.
 
 ## References
 
@@ -1023,7 +1059,7 @@ accept the first form.
 | Filters | 20 | 20 | 0 |
 | Ultraproduct | 41 | 41 | 0 |
 | Los | 21 | 21 | 0 |
-| Compactness | 8 | 0 | 8 |
+| Compactness | 18 | 17 | 1 |
 | LowenheimSkolem | 5 | 0 | 5 |
 | BackAndForth | 47 | 47 | 0 |
 | DenseOrders | 12 | 0 | 12 |
@@ -1046,7 +1082,7 @@ accept the first form.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **467** | **234** | **233** |
+| **total** | **518** | **313** | **205** |
 <!-- /blueprint-status -->
 
 Statements found false as first written, and restated:
@@ -1054,6 +1090,12 @@ Statements found false as first written, and restated:
 - `Ultrafilter.inter_iff` now requires `A ⊆ I` and `B ⊆ I`, as
   `Ultrafilter.union_iff` does: with I = {0}, U = {{0}}, A = {0, 1} and
   B = {0}, A ∩ B is in U but A is not, since U holds only subsets of I.
+
+Statements left admitted:
+
+- `Satisfiable.models_family` (Compactness) is true in ZFC but needs
+  Replacement by a formula for Scott's trick (gap 21); the compactness
+  theorem and its consequences are proved from it.
 
 Statements that could not be proved as first written, and restated:
 
