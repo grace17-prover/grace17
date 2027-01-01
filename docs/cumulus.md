@@ -615,7 +615,13 @@ naturals, with codes for addition and multiplication.
 `Computation.Ackermann` defines Ackermann's function by the lexicographic
 measure and proves its growth laws, and `Computation.AckermannNotPrimRec`
 proves that every code is majorized by a row of `ack` and that `ack` is
-not primitive recursive. Everything in the area is proved in ZF.
+not primitive recursive. `Computation.Turing` defines Sipser's Turing
+machines with a one-way tape: a machine is any list of naturals, a
+configuration a triple, and a run a recursion on time, and halting
+persists. `Computation.MachineCodes` numbers lists of naturals
+injectively, and `Computation.Halting` proves that no machine decides the
+set of numbers of machines that halt on their own number. Everything in
+the area is proved in ZF.
 
 ## How the library grows
 
