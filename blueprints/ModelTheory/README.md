@@ -1068,7 +1068,7 @@ accept the first form.
 | HyperrealsRealClosed | 3 | 0 | 3 |
 | ParametricPolynomials | 64 | 64 | 0 |
 | RealClosedPolynomials | 5 | 0 | 5 |
-| Muchnik | 41 | 38 | 3 |
+| Muchnik | 49 | 49 | 0 |
 | SignDiagrams | 8 | 0 | 8 |
 | Tarski | 8 | 0 | 8 |
 | RootDiagrams | 9 | 0 | 9 |
@@ -1087,21 +1087,26 @@ Statements found false as first written, and restated:
   `Ultrafilter.union_iff` does: with I = {0}, U = {{0}}, A = {0, 1} and
   B = {0}, A ∩ B is in U but A is not, since U holds only subsets of I.
 
-Statements still admitted because they cannot be proved as written:
-
-- `MuchnikSequence.exists`, `MuchnikSequence.prefix`, and
-  `MuchnikSequence.leading_row`. `MuchnikSequence(β)` asks
-  `List(ringTerms, β)`, that each entry of β be a term, but the entries
-  are polynomials, lists of terms; `exists` would need the members of a
-  Muchnik set to be terms, and `prefix` needs each entry to be a list, so
-  that tail, derivative, and pseudo-remainder shorten it and its images
-  fall before it in a sequence ordered by length. Proposed restatement:
-  `MuchnikSequence(x, β)` with `List(parametricPolys(x), β)` and the list
-  functions on β read over `parametricPolys(x)`
-  (`listSupport{parametricPolys(x)}(β)`, `listTake{parametricPolys(x)}`),
-  with the same change at its uses in SignDiagrams and RootDiagrams.
-
 Statements that could not be proved as first written, and restated:
+
+- `MuchnikSequence` is now `MuchnikSequence(x, β)`, with
+  `List(parametricPolys(x), β)` and the list functions on β read over
+  `parametricPolys(x)`; `MuchnikSequence.exists`, `.prefix`,
+  `.leading_row`, `signDiagram.lifting`, `signDiagram.from_constants`, and
+  `rootDiagram.lifting` take x and read β the same way. As first written
+  it asked `List(ringTerms, β)`, that each entry be a term, while the
+  entries are polynomials, lists of terms: `exists` would need the members
+  of a Muchnik set to be terms, and `prefix` needs each entry to be a list,
+  so that tail, derivative, and pseudo-remainder shorten it and its images
+  fall before it in a sequence ordered by length. `leading_row` also
+  requires `List(parametricPolys(x), β)`: its sequence is
+  `append{parametricPolys(x)}(p :: [], β)`, and nothing about the
+  appended list tells that β is a list. The same reading of β as a list
+  of terms remains in SignDiagrams and RootDiagrams outside these
+  statements (`signDiagramOf` requires `List(ringTerms, β)`, and
+  `RootOf`, `RootIn`, `signColumn`, `columnPatterns` read β over
+  `ringTerms`); they need the same change before the lifting lemmas can be
+  proved.
 
 - `polyLength` reads the length of `listIn{ringTerms}(p)`, for the reason
   given for `premSteps` below; on parametric polynomials it is the length
