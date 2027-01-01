@@ -179,6 +179,11 @@ without Choice), and in `trueArithmetic.nonstandard_model`, which also
 takes the ultrafilter from `Nonprincipal.exists`. The standard model, the
 numerals, `trueArithmetic.complete`, and `trueArithmetic.not_categorical`
 are ZF.
+The audit of FiniteFields shows no Choice in any of its theorems: the
+characteristic of a finite field (`n ↦ n · 1` is not injective on ℕ), its
+local finiteness (the field itself is the finite subfield), and the
+infinitude of an algebraically closed field (`IsAlgebraicallyClosed.infinite`
+of Cumulus) are ZF.
 The audit of Fields shows no Choice in any of its theorems. The audit of
 Hyperreals shows Choice in `transfer`, `transfer.sentence`, and
 `hyperField.elementarily_equivalent`, each through `Los.theorem` (the
@@ -1336,13 +1341,13 @@ private to its module`) until a new session.
 | SignDiagrams | 8 | 0 | 8 |
 | Tarski | 8 | 0 | 8 |
 | RootDiagrams | 9 | 0 | 9 |
-| FiniteFields | 20 | 15 | 5 |
+| FiniteFields | 22 | 20 | 2 |
 | Pseudofinite | 9 | 0 | 9 |
 | Steinitz | 5 | 0 | 5 |
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **1019** | **947** | **72** |
+| **total** | **1021** | **952** | **69** |
 <!-- /blueprint-status -->
 
 Changes to proved modules for Nonstandard: in Hyperreals, `star.apply`,
@@ -1373,6 +1378,17 @@ boxes against the Riemann sum (`box.telescope`). The fundamental theorem
 read from Cumulus (`FTC.derivative_of_integral`, `FTC.continuous_derivative`,
 `ContinuousOn.closed_interval_maximum`, `MeanValue.theorem`), not reproved
 with infinitesimals.
+
+FiniteFields proves `FiniteField.characteristic`,
+`FiniteField.locally_finite`, and `LocallyFinite.infinite_of_closed`; the
+last needs no local finiteness, since Cumulus already proves that an
+algebraically closed field is infinite. It imports
+`Algebra.Field.Infinite` for that, which brings the Cumulus numeral
+`ringNat` into scope beside the one of Fields, so the two are named with
+their modules where both appear. `FiniteField.exists_of_order` and
+`primeField.algebraic_closure` remain admitted: they need splitting fields
+(adjoining roots by quotients of 𝔽ₚ[x], the Frobenius map, and counting
+the roots of x^(pⁿ) − x), which Cumulus does not have yet.
 
 For DenseOrders, the private `StrictLinearOrder.greatest` of
 BackAndForth (a finite nonempty part of a strict linear order has a

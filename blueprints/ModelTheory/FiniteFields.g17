@@ -16,6 +16,7 @@ import Grace.Cumulus.Cardinal.Countable
 import Grace.Cumulus.Combinatorics.Pigeonhole
 import Grace.Cumulus.NumberTheory.IntegerRemainder
 import Grace.Cumulus.NumberTheory.Euler
+import Grace.Cumulus.Algebra.Field.Infinite
 
 -- 𝔽ₚ is the residue ring ℤ/pℤ already in Cumulus.
 def primeField (p : Nat) : Set := integersMod(p)
@@ -332,11 +333,91 @@ proof
     rw [(primeField.ringNat at p, p), vanishes, quotient, quotientRing.zeroOf]
   exact ⟨⟨field, finite⟩, prime, characteristic⟩
 
+-- In a commutative ring, a + b = a forces b = 0.
+section Cancellation
+variable (A add zero neg mul one : Set)
+notation ring R := (A, add, zero, neg, mul, one)
+
+private theorem add.absorbs (a b : Set)
+  requires ring : IsCommRing(R)
+  requires ha : a ∈ A
+  requires hb : b ∈ A
+  requires same : R[a + b] = a
+  shows b = zero
+proof
+  have step : R[b] = R[(a + b) + -a] by ring
+  rw same at step
+  have zeroed : R[a + -a] = R[0] by ring
+  rw zeroed at step
+  exact step
+
+end Cancellation
+
+-- The numeral of the Fields module is the numeral of Cumulus.
+private theorem ringNat.cumulus (R : Set) (n : Nat)
+  shows ringNat(R, n) =
+    Grace.Cumulus.Algebra.Ring.Numeral.ringNat(Ring.add(R), Ring.zero(R), Ring.one(R), n)
+proof
+  induction n with
+  | zero =>
+    rw [ModelTheory.Fields.ringNat, Grace.Cumulus.Algebra.Ring.Numeral.ringNat.zero]
+  | succ(k) using ih =>
+    rw [ModelTheory.Fields.ringNat, Grace.Cumulus.Algebra.Ring.Numeral.ringNat.succ, ih]
+
+-- A finite field has a prime characteristic: n ↦ n · 1 cannot be
+-- injective on ℕ, and two naturals with the same image differ by a
+-- positive n with n · 1 = 0.
 theorem FiniteField.characteristic (K : Set)
   requires finite : FiniteField(K)
   shows ∃ p ∈ primes, HasCharacteristic(K, p)
 proof
-  sorry
+  obtain ⟨field, finiteK⟩ := finite
+  cases (Field.characteristic with field) with zeroChar | prime
+  . exfalso
+    have parts := Field.parts with field
+    have comm := IsField.comm_ring with parts
+    have ring := IsCommRing.ring with comm
+    have values : ∀ n ∈ ℕ, ringNat(K, n) ∈ Ring.carrier(K)
+      intros n hn
+      have nNat := nat.omega.backward with hn
+      rw ringNat.cumulus
+      exact IsRing.numeral_closed at Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K),
+        Ring.mul(K), Ring.one(K), n with ring
+    have function : (n ∈ ℕ ↦ ringNat(K, n)) : ℕ → Ring.carrier(K) by typecheck
+    have separated : ∀ m ∈ ℕ, ∀ n ∈ ℕ, m < n → ringNat(K, m) ≠ ringNat(K, n)
+      intros m hm n hn below same
+      have mNat := nat.omega.backward with hm
+      have nNat := nat.omega.backward with hn
+      have split : n = m + (n - m) by omega
+      have positive : n - m ≠ 0 by omega
+      have gapNat : n - m ∈ ℕ by typecheck
+      have sum := IsCommRing.numeral_add at Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K),
+        Ring.mul(K), Ring.one(K), m, n - m with comm
+      rw [← (ringNat.cumulus at K, m), ← (ringNat.cumulus at K, n - m), ← (ringNat.cumulus at K,
+        m + (n - m)), ← split, ← same] at sum
+      symm at sum
+      have vanishes := add.absorbs at Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K),
+        Ring.mul(K), Ring.one(K), ringNat(K, m), ringNat(K, n - m) with comm,
+        (values with m, hm), (values with n - m, gapNat), sum
+      exact (zeroChar with n - m, gapNat, positive) with vanishes
+    have injective : InjectiveBetween((n ∈ ℕ ↦ ringNat(K, n)), ℕ, Ring.carrier(K))
+      apply Injective.of_pointwise with function
+      intros m hm n hn same
+      simp [hm, hn] at same
+      have mNat := nat.omega.backward with hm
+      have nNat := nat.omega.backward with hn
+      have order : m < n ∨ m = n ∨ n < m by arith
+      rcases order with below | equal | above
+      . exfalso
+        exact (separated with m, hm, n, hn, below) with same
+      . exact equal
+      . exfalso
+        symm at same
+        exact (separated with n, hn, m, hm, above) with same
+    have dominated := Dominated.of_injective with injective
+    have naturals := Finite.of_dominated with finiteK, dominated
+    exact omega.infinite with naturals
+  . exact prime
 
 theorem Subfield.field (K F : Set)
   requires field : Field(K)
@@ -388,7 +469,20 @@ theorem FiniteField.locally_finite (K : Set)
   requires finite : FiniteField(K)
   shows LocallyFinite(K)
 proof
-  sorry
+  obtain ⟨field, finiteK⟩ := finite
+  have parts := Field.parts with field
+  have comm := Field.to_comm_ring with field
+  have ring := CommRing.to_ring with comm
+  have whole := Subring.whole at K with ring
+  have inverses : ∀ x ∈ Ring.carrier(K), x ≠ Ring.zero(K) →
+      ∃ y ∈ Ring.carrier(K), call2(Ring.mul(K), x, y) = Ring.one(K)
+    intros x hx nonzero
+    obtain ⟨y, inverse⟩ := IsField.inverse_exists with parts, hx, nonzero
+    obtain ⟨_, hy, left, right⟩ := inverse
+    exact ⟨y, hy, right⟩
+  refine ⟨field, ?_⟩
+  intros S hS finiteS
+  exact ⟨Ring.carrier(K), ⟨whole, inverses⟩, hS, finiteK⟩
 
 -- For every n ≥ 1 there is a field of pⁿ elements (a splitting field of
 -- x^(pⁿ) − x over 𝔽ₚ).
@@ -416,4 +510,5 @@ theorem LocallyFinite.infinite_of_closed (K : Set)
       Ring.neg(K), Ring.mul(K), Ring.one(K))
   shows ¬Finite(Ring.carrier(K))
 proof
-  sorry
+  exact IsAlgebraicallyClosed.infinite at Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K),
+    Ring.mul(K), Ring.one(K) with closed
