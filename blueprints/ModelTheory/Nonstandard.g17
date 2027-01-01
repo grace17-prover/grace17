@@ -304,6 +304,15 @@ private def badStepFamily (f : Set) (A D e : Real) : Set := (i ∈ ℕ ↦ badSt
 private def badTerms (u : Set) (L E : Real) (i : Nat) : Set := {n ∈ ℕ | i ≤ n ∧ ¬(u(n) ∈ openBall(L, E))}
 private def badTermFamily (u : Set) (L E : Real) : Set := (i ∈ ℕ ↦ badTerms(u, L, E, i))
 private def natImage (m : Set) : Set := (i ∈ ℕ ↦ realNat(m(i)))
+-- The partition of [A, B] into n + 1 equal steps, the steps where f
+-- crosses V, and the partition points at a chosen crossing K(n).
+private def gridPoint (A B : Real) (n k : Set) : Set :=
+  A + realNat(k) * ((B - A) * realInvValue(realNat(succ(n))))
+private def crossings (f : Set) (A B V : Real) (n : Set) : Set :=
+  {k ∈ ℕ | k ≤ n ∧ (f(gridPoint(A, B, n, k)):R) < V ∧ V ≤ (f(gridPoint(A, B, n, succ(k))):R)}
+private def crossingFamily (f : Set) (A B V : Real) : Set := (n ∈ ℕ ↦ crossings(f, A, B, V, n))
+private def lowSeq (A B K : Set) : Set := (n ∈ ℕ ↦ gridPoint(A, B, n, K(n)))
+private def highSeq (A B K : Set) : Set := (n ∈ ℕ ↦ gridPoint(A, B, n, succ(K(n))))
 -- Pairs of points of S within d where f moves by at least E.
 private def badLeft (f S : Set) (E d : Real) : Set :=
   {x ∈ S | ∃ y ∈ S, abs(realSubValue(x, y)) < d ∧ ¬(abs(realSubValue(f(x), f(y))) < E)}
@@ -503,6 +512,105 @@ proof
     have mNat := nat.omega.backward with (FunctionBetween.apply_closed with mFunction, hi)
     typecheck
   exact ⟨(functionSpace.mem_iff.backward with function), values⟩
+
+-- The partition points lie in [A, B], start at A, end at B, and are one
+-- step apart.
+private theorem gridPoint.bounds (A B : Real) (n k : Nat)
+  requires ordered : A ≤ B
+  requires le : k ≤ succ(n)
+  shows gridPoint(A, B, n, k) ∈ ℝ ∧ A ≤ gridPoint(A, B, n, k) ∧ gridPoint(A, B, n, k) ≤ B
+proof
+  have count := realNat.positive_succ at n
+  have inverse := realInvValue.positive with count
+  have cancel : realNat(succ(n)) * realInvValue(realNat(succ(n))) = (1:R)
+    have nonzero : realNat(succ(n)) ≠ (0:R) by linarith
+    exact realInvValue.mul_right with nonzero
+  have grows := realNat.le_of_natural_le with le
+  have nonneg := realNat.zero_le at k
+  have width : (0:R) ≤ (B - A) * realInvValue(realNat(succ(n))) by nlinarith
+  have partial : realNat(k) * ((B - A) * realInvValue(realNat(succ(n)))) ≤
+      realNat(succ(n)) * ((B - A) * realInvValue(realNat(succ(n)))) by nlinarith
+  have whole : realNat(succ(n)) * ((B - A) * realInvValue(realNat(succ(n)))) = B - A
+    linear_combination (B - A) * cancel
+  have start : (0:R) ≤ realNat(k) * ((B - A) * realInvValue(realNat(succ(n)))) by nlinarith
+  have real : gridPoint(A, B, n, k) ∈ ℝ
+    unfold gridPoint
+    typecheck
+  unfold gridPoint
+  unfold gridPoint at real
+  refine ⟨real, ?_, ?_⟩
+  . linarith
+  . linarith
+
+private theorem gridPoint.step (A B : Real) (n k : Nat)
+  shows gridPoint(A, B, n, succ(k)) = realAdd(gridPoint(A, B, n, k), (B - A) * realInvValue(realNat(succ(n))))
+proof
+  have succ := realNat.succ_add at k
+  have kReal := realNat.real at k
+  have inverse : realInvValue(realNat(succ(n))) ∈ ℝ by typecheck
+  unfold gridPoint
+  rw succ
+  ring
+
+private theorem gridPoint.ends (A B : Real) (n : Nat)
+  shows gridPoint(A, B, n, 0) = A ∧ gridPoint(A, B, n, succ(n)) = B
+proof
+  have count := realNat.positive_succ at n
+  have cancel : realNat(succ(n)) * realInvValue(realNat(succ(n))) = (1:R)
+    have nonzero : realNat(succ(n)) ≠ (0:R) by linarith
+    exact realInvValue.mul_right with nonzero
+  have inverse : realInvValue(realNat(succ(n))) ∈ ℝ by typecheck
+  have zero := realNat.zero
+  constructor
+  . unfold gridPoint
+    rw zero
+    ring
+  . unfold gridPoint
+    linear_combination (B - A) * cancel
+
+-- If f stays below V up to a crossing-free step k, it stays below at k.
+private theorem crossing.below (f : Set) (A B V : Real) (n k : Nat)
+  requires function : f : ℝ → ℝ
+  requires ordered : A ≤ B
+  requires below : (f(A):R) < V
+  requires none : ∀ j ∈ ℕ, ¬(j ∈ crossings(f, A, B, V, n))
+  shows k ≤ succ(n) → (f(gridPoint(A, B, n, k)):R) < V
+proof
+  induction k
+  | zero =>
+    intro le
+    obtain ⟨start, _⟩ := gridPoint.ends at A, B, n
+    rw start
+    exact below
+  | succ(j) using ih =>
+    intro le
+    have jle : j ≤ succ(n) by arith
+    have jn : j ≤ n by arith
+    have previous := ih with jle
+    obtain ⟨real, _, _⟩ := gridPoint.bounds at A, B, n, succ(j) with ordered, le
+    have value := FunctionBetween.apply_closed with function, real
+    by_contra notBelow
+    have above : V ≤ (f(gridPoint(A, B, n, succ(j))):R) by linarith
+    have jIn : j ∈ ℕ by typecheck
+    exact none with j, jIn, (crossings.membership.backward with ⟨jIn, jn, previous, above⟩)
+
+private theorem crossing.exists (f : Set) (A B V : Real) (n : Nat)
+  requires function : f : ℝ → ℝ
+  requires ordered : A ≤ B
+  requires below : (f(A):R) < V
+  requires above : V < (f(B):R)
+  shows Nonempty(crossings(f, A, B, V, n))
+proof
+  by_contra empty
+  have none : ∀ j ∈ ℕ, ¬(j ∈ crossings(f, A, B, V, n))
+    intros j hj member
+    exact empty with ⟨j, member⟩
+  have le : succ(n) ≤ succ(n) by arith
+  have last := crossing.below at f, A, B, V, n, succ(n) with function, ordered, below, none
+  have atEnd := last with le
+  obtain ⟨_, finish⟩ := gridPoint.ends at A, B, n
+  rw finish at atEnd
+  linarith
 
 section Representatives
 variable (U : Set)
@@ -2844,6 +2952,196 @@ theorem nonstandard.intermediate_value (f : Set) (A B V : Real)
   requires above : V < (f(B):R)
   shows ∃ C ∈ closedInterval(A, B), f(C) = V
 proof
-  sorry
+  obtain ⟨fFunction, intervalSub, within⟩ := continuous
+  have aReal : A ∈ ℝ by typecheck
+  have bReal : B ∈ ℝ by typecheck
+  have vReal : V ∈ ℝ by typecheck
+  -- For each n, a step of the partition into n + 1 parts where f crosses V.
+  have familySame : ∀ n ∈ ℕ, crossingFamily(f, A, B, V)(n) = crossings(f, A, B, V, n)
+    intros n hn
+    unfold crossingFamily
+    simp [hn]
+  have family : ∀ n ∈ ℕ, crossingFamily(f, A, B, V)(n) ⊆ ℕ ∧ Nonempty(crossingFamily(f, A, B, V)(n))
+    intros n hn
+    have nNat := nat.omega.backward with hn
+    rw (familySame with n, hn)
+    constructor
+    . intros k hk
+      exact (crossings.membership.forward with hk).left
+    . exact crossing.exists at f, A, B, V, n with fFunction, ordered, below, above
+  obtain ⟨K, hK, chosen⟩ := choice.sequence at ℕ, crossingFamily(f, A, B, V) with family
+  have crossing : ∀ n ∈ ℕ, K(n) ∈ ℕ ∧ K(n) ≤ n ∧ (f(gridPoint(A, B, n, K(n))):R) < V ∧
+      V ≤ (f(gridPoint(A, B, n, succ(K(n)))):R)
+    intros n hn
+    have member := chosen with n, hn
+    rw (familySame with n, hn) at member
+    exact crossings.membership.forward with member
+  -- The partition points on either side of the crossing.
+  have lowValues : ∀ n ∈ ℕ, lowSeq(A, B, K)(n) = gridPoint(A, B, n, K(n)) ∧
+      gridPoint(A, B, n, K(n)) ∈ ℝ ∧ A ≤ gridPoint(A, B, n, K(n)) ∧ gridPoint(A, B, n, K(n)) ≤ B
+    intros n hn
+    have nNat := nat.omega.backward with hn
+    obtain ⟨kIn, kle, _⟩ := crossing with n, hn
+    have kNat := nat.omega.backward with kIn
+    have le : K(n) ≤ succ(n) by arith
+    have value : lowSeq(A, B, K)(n) = gridPoint(A, B, n, K(n))
+      unfold lowSeq
+      simp [hn]
+    exact ⟨value, (gridPoint.bounds at A, B, n, K(n) with ordered, le)⟩
+  have highValues : ∀ n ∈ ℕ, highSeq(A, B, K)(n) = gridPoint(A, B, n, succ(K(n))) ∧
+      gridPoint(A, B, n, succ(K(n))) ∈ ℝ ∧ A ≤ gridPoint(A, B, n, succ(K(n))) ∧
+      gridPoint(A, B, n, succ(K(n))) ≤ B
+    intros n hn
+    have nNat := nat.omega.backward with hn
+    obtain ⟨kIn, kle, _⟩ := crossing with n, hn
+    have kNat := nat.omega.backward with kIn
+    have le : succ(K(n)) ≤ succ(n) by arith
+    have value : highSeq(A, B, K)(n) = gridPoint(A, B, n, succ(K(n)))
+      unfold highSeq
+      simp [hn]
+    exact ⟨value, (gridPoint.bounds at A, B, n, succ(K(n)) with ordered, le)⟩
+  have lowSequence : lowSeq(A, B, K) ∈ functionSpace(ℕ, ℝ)
+    have lambda : LambdaOn(lowSeq(A, B, K), ℕ)
+      unfold lowSeq
+      typecheck
+    have function : lowSeq(A, B, K) : ℕ → ℝ
+      apply LambdaOn.function_between with lambda
+      intros n hn
+      obtain ⟨value, real, _⟩ := lowValues with n, hn
+      rw value
+      exact real
+    exact functionSpace.mem_iff.backward with function
+  have highSequence : highSeq(A, B, K) ∈ functionSpace(ℕ, ℝ)
+    have lambda : LambdaOn(highSeq(A, B, K), ℕ)
+      unfold highSeq
+      typecheck
+    have function : highSeq(A, B, K) : ℕ → ℝ
+      apply LambdaOn.function_between with lambda
+      intros n hn
+      obtain ⟨value, real, _⟩ := highValues with n, hn
+      rw value
+      exact real
+    exact functionSpace.mem_iff.backward with function
+  -- The hyperreal at the crossing of an infinite partition is limited;
+  -- C is its standard part.
+  obtain ⟨ultra, filter⟩ := hyper.filter with free
+  obtain ⟨_, whole, _⟩ := filter
+  have absA := abs.nonnegative at A
+  have absB := abs.nonnegative at B
+  have boundReal : abs(A) + abs(B) + 1 ∈ ℝ by typecheck
+  have bounded : ℕ ⊆ smallIndices(lowSeq(A, B, K), abs(A) + abs(B) + 1)
+    intros n hn
+    obtain ⟨value, real, lower, upper⟩ := lowValues with n, hn
+    apply smallIndices.membership.backward
+    refine ⟨hn, ?_⟩
+    rw value
+    linarith
+  have limited := (limited.class with free, lowSequence).backward with
+    ⟨abs(A) + abs(B) + 1, boundReal,
+      (hyper.upward with free, whole, bounded, (smallIndices.sub at lowSeq(A, B, K), abs(A) + abs(B) + 1))⟩
+  obtain ⟨cReal, closeLow⟩ := standardPart.selected with free, limited
+  have cExists : ∃ c, standardPart(U, hyperClass(U, lowSeq(A, B, K))) = c :=
+    ⟨standardPart(U, hyperClass(U, lowSeq(A, B, K))), rfl⟩
+  obtain ⟨c, cDef⟩ := cExists
+  rw cDef at cReal, closeLow
+  obtain ⟨constC, valuesC⟩ := constSeq.sequence with cReal
+  have starC := star.member with free, cReal
+  -- The point above the crossing is one infinitesimal step away.
+  have steps : InfinitelyClose(U, hyperClass(U, highSeq(A, B, K)), hyperClass(U, lowSeq(A, B, K)))
+    apply (close.class with free, highSequence, lowSequence).backward
+    intros r hr positive
+    have widthReal : B - A + 1 ∈ ℝ by typecheck
+    have widthPositive : (0:R) < B - A + 1 by linarith
+    have widthNonzero : B - A + 1 ≠ (0:R) by linarith
+    have ratioReal : r / (B - A + 1) ∈ ℝ by typecheck
+    have cancel : r / (B - A + 1) * (B - A + 1) = r by ring
+    have ratioPositive : (0:R) < r / (B - A + 1) by nlinarith
+    obtain ⟨n0, n0Nat, eventually⟩ := recipSeq.eventually with ratioPositive
+    obtain ⟨_, recipValues⟩ := recipSeq.sequence
+    apply hyper.tail with free, (nearIndices.sub at highSeq(A, B, K), lowSeq(A, B, K), r)
+    intros n hn le
+    have nNat := nat.omega.backward with hn
+    obtain ⟨kIn, _⟩ := crossing with n, hn
+    have kNat := nat.omega.backward with kIn
+    obtain ⟨lowValue, lowReal, _⟩ := lowValues with n, hn
+    obtain ⟨highValue, highReal, _⟩ := highValues with n, hn
+    obtain ⟨recipValue, recipPositive⟩ := recipValues with n, hn
+    have small := eventually with n, hn, le
+    have step := gridPoint.step at A, B, n, K(n)
+    rw ← recipValue at step
+    have stepBound : (B - A) * recipSeq(n) < r by nlinarith
+    have stepNonneg : (0:R) ≤ (B - A) * recipSeq(n) by nlinarith
+    apply nearIndices.membership.backward
+    refine ⟨hn, ?_⟩
+    rw [lowValue, highValue, step]
+    linarith
+  have closeHigh := close.trans with free, (hyperClass.mem with free, highSequence),
+    (hyperClass.mem with free, lowSequence), starC, steps, closeLow
+  rw (star.class with free, cReal) at closeLow, closeHigh
+  have nearLow := (close.class with free, lowSequence, constC).forward with closeLow
+  have nearHigh := (close.class with free, highSequence, constC).forward with closeHigh
+  -- C lies in [A, B].
+  have lower : A ≤ c
+    by_contra outside
+    have gap : A - c ∈ ℝ by typecheck
+    have gapPositive : (0:R) < A - c by linarith
+    obtain ⟨i, hi⟩ := hyper.inhabited with free, (nearLow with A - c, gap, gapPositive)
+    obtain ⟨index, bound⟩ := nearIndices.membership.forward with hi
+    obtain ⟨value, real, atLeast, _⟩ := lowValues with i, index
+    rw [value, (valuesC with i, index)] at bound
+    linarith
+  have upper : c ≤ B
+    by_contra outside
+    have gap : c - B ∈ ℝ by typecheck
+    have gapPositive : (0:R) < c - B by linarith
+    obtain ⟨i, hi⟩ := hyper.inhabited with free, (nearLow with c - B, gap, gapPositive)
+    obtain ⟨index, bound⟩ := nearIndices.membership.forward with hi
+    obtain ⟨value, real, _, atMost⟩ := lowValues with i, index
+    rw [value, (valuesC with i, index)] at bound
+    linarith
+  have cIn : c ∈ closedInterval(A, B) := closedInterval.membership.backward with ⟨cReal, lower, upper⟩
+  refine ⟨c, cIn, ?_⟩
+  -- f(C) is neither above nor below V.
+  obtain ⟨_, _, continuity⟩ := within with c, cIn
+  have fcReal := FunctionBetween.apply_closed with fFunction, cReal
+  have notAbove : ¬(V < (f(c):R))
+    intro high
+    have gap : f(c) - V ∈ ℝ by typecheck
+    have gapPositive : (0:R) < f(c) - V by linarith
+    obtain ⟨D, hD, dPositive, near⟩ := continuity with f(c) - V, gap, gapPositive
+    obtain ⟨i, hi⟩ := hyper.inhabited with free, (nearLow with D, hD, dPositive)
+    obtain ⟨index, bound⟩ := nearIndices.membership.forward with hi
+    obtain ⟨value, real, atLeast, atMost⟩ := lowValues with i, index
+    obtain ⟨_, _, belowV, _⟩ := crossing with i, index
+    rw [value, (valuesC with i, index)] at bound
+    have inInterval : gridPoint(A, B, i, K(i)) ∈ closedInterval(A, B) :=
+      closedInterval.membership.backward with ⟨real, atLeast, atMost⟩
+    have ball := (openBall.iff_abs at gridPoint(A, B, i, K(i)), c, D).backward with bound
+    have image := near with gridPoint(A, B, i, K(i)), real, inInterval, ball
+    have valueReal := FunctionBetween.apply_closed with fFunction, real
+    have moved := (openBall.iff_abs at f(gridPoint(A, B, i, K(i))), f(c), f(c) - V).forward with image
+    have lowerAbs := abs.upper_neg at f(gridPoint(A, B, i, K(i))) - f(c)
+    have aboveV : V < (f(gridPoint(A, B, i, K(i))):R) by linarith
+    linarith
+  have notBelow : ¬((f(c):R) < V)
+    intro low
+    have gap : V - f(c) ∈ ℝ by typecheck
+    have gapPositive : (0:R) < V - f(c) by linarith
+    obtain ⟨D, hD, dPositive, near⟩ := continuity with V - f(c), gap, gapPositive
+    obtain ⟨i, hi⟩ := hyper.inhabited with free, (nearHigh with D, hD, dPositive)
+    obtain ⟨index, bound⟩ := nearIndices.membership.forward with hi
+    obtain ⟨value, real, atLeast, atMost⟩ := highValues with i, index
+    obtain ⟨_, _, _, aboveV⟩ := crossing with i, index
+    rw [value, (valuesC with i, index)] at bound
+    have inInterval : gridPoint(A, B, i, succ(K(i))) ∈ closedInterval(A, B) :=
+      closedInterval.membership.backward with ⟨real, atLeast, atMost⟩
+    have ball := (openBall.iff_abs at gridPoint(A, B, i, succ(K(i))), c, D).backward with bound
+    have image := near with gridPoint(A, B, i, succ(K(i))), real, inInterval, ball
+    have valueReal := FunctionBetween.apply_closed with fFunction, real
+    have moved := (openBall.iff_abs at f(gridPoint(A, B, i, succ(K(i)))), f(c), V - f(c)).forward with image
+    have upperAbs := abs.upper at f(gridPoint(A, B, i, succ(K(i)))) - f(c)
+    have belowV : (f(gridPoint(A, B, i, succ(K(i)))):R) < V by linarith
+    linarith
+  linarith
 
 end Nonstandard
