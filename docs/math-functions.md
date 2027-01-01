@@ -62,7 +62,7 @@ lambda, and reports the goal it could not close: `2 + 1 = 4`.
 For `f : A → B` and `g : B → C`, the composite `g ∘ f` is a function from
 `A` to `C`, and `(g ∘ f)(x) = g(f(x))` at each `x ∈ A`:
 
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Set.Function.Composite
+```g17 import=Grace.Cumulus.Set
 theorem compose.value (f g A B C x : Set)
   requires hf : f : A → B
   requires hg : g : B → C
@@ -77,7 +77,7 @@ Two functions on the same domain are equal when they agree at every point.
 values at an arbitrary `x`, once each side is known to be a function on that
 domain; a lambda always is, and `typecheck` shows that `g ∘ f` is:
 
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Set.Function.Composite
+```g17 import=Grace.Cumulus.Set
 theorem composite.as_lambda (f g A B C : Set)
   requires hf : f : A → B
   requires hg : g : B → C
@@ -85,8 +85,12 @@ theorem composite.as_lambda (f g A B C : Set)
 proof
   have composed : g ∘ f : A → C by typecheck
   ext x
-  exact composite.apply with *
+  simp
 ```
+
+After `ext x` the goal is `(g ∘ f)(x) = g(f(x))`, with the lambda on the
+right already applied, and `simp` closes it with `composite.apply`, which
+the library registers as a default rule of `simp`.
 
 *Try it.* Delete the `have composed` line. `ext x` no longer sees an
 equation between two functions on `A`, so it falls back to extensionality
@@ -102,7 +106,7 @@ from cancellation, `InjectiveBetween.of_apply`, and uses it by cancelling,
 of injections is an injection reads as on paper: if `g(f(x)) = g(f(y))`,
 then `f(x) = f(y)` because `g` is injective, and `x = y` because `f` is.
 
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Set.Function.Composite
+```g17 import=Grace.Cumulus.Set
 theorem injective.compose (f g A B C : Set)
   requires hf : f : A ↪ B
   requires hg : g : B ↪ C
@@ -129,7 +133,7 @@ it could introduce x`.
 A function with a left inverse is injective. The hypothesis says that `g`
 undoes `f`; nothing is required of `g` beyond that:
 
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Set.Function.Composite
+```g17 import=Grace.Cumulus.Set
 theorem injective.of_left_inverse (f g A B : Set)
   requires hf : f : A → B
   requires left : ∀ x ∈ A, g(f(x)) = x
@@ -147,7 +151,7 @@ The last line is the calculation `x = g(f(x)) = g(f(y)) = y`: it rewrites
 
 For a concrete function, the cancellation law is arithmetic:
 
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat,Grace.Cumulus.Set.Function.Composite
+```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat
 theorem double.injective
   shows (n ∈ ℕ ↦ 2 * n) : ℕ ↪ ℕ
 proof
@@ -164,58 +168,53 @@ and `arith` concludes `x = y`.
 ## Surjections
 
 `f : A ↠ B` says that `f` is a surjection: every point of `B` is a value.
-The library states surjectivity on the graph, so taking a surjection apart
-gives, for each `y ∈ B`, a point `x ∈ A` with `relates(f, x, y)`, that is
-`(x, y) ∈ f`. `FunctionBetween.apply_value` turns that into `f(x) = y`.
+`SurjectiveBetween.apply` takes a surjection apart: for `y ∈ B` it gives a
+point `x ∈ A` with `f(x) = y`. `SurjectiveBetween.of_apply` goes the other
+way, from a function `f : A → B` and that property for every `y ∈ B`.
 The successor function on ℕ is injective but not onto, because no natural
 number is sent to `0`:
 
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat,Grace.Cumulus.Set.Function.Composite
+```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat
 theorem successor.not_onto
   shows ¬((n ∈ ℕ ↦ n + 1) : ℕ ↠ ℕ)
 proof
   intro onto
-  obtain ⟨function, every⟩ := onto
-  obtain ⟨m, mN, related⟩ := every with 0, (by typecheck)
-  have value := FunctionBetween.apply_value with function, mN, related
+  have zero : 0 ∈ ℕ by typecheck
+  obtain ⟨m, mN, value⟩ := SurjectiveBetween.apply with onto, zero
+  simp at value
   arith
 ```
 
-`apply_value` gives `(n ∈ ℕ ↦ n + 1)(m) = 0`, and `have` states it with
-the lambda already applied, `value : m + 1 = 0`, from which `arith` finds
-the contradiction.
+`value` is `(n ∈ ℕ ↦ n + 1)(m) = 0`; `simp at value` applies the lambda,
+leaving `m + 1 = 0`, from which `arith` finds the contradiction.
 
-*Try it.* Change `0` to `5` in the second `obtain`. The proof now fails at
-the last step, `arith found no linear arithmetic contradiction`, because
-`m = 4` is a preimage of `5`.
+*Try it.* Change `0` to `5` in `zero`. The proof now fails at the last
+step, `arith found no linear arithmetic contradiction`, because `m = 4` is
+a preimage of `5`.
 
 A composite of surjections is a surjection. On paper: given `z ∈ C`, pick
 `y ∈ B` with `g(y) = z` and `x ∈ A` with `f(x) = y`; then
-`(g ∘ f)(x) = z`. In Grace17 the same steps pass through the graph form:
+`(g ∘ f)(x) = z`. In Grace17 the steps are the same:
 
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Set.Function.Composite
+```g17 import=Grace.Cumulus.Set
 theorem surjective.compose (f g A B C : Set)
   requires hf : f : A ↠ B
   requires hg : g : B ↠ C
   shows g ∘ f : A ↠ C
 proof
-  obtain ⟨fFunction, fOnto⟩ := hf
-  obtain ⟨gFunction, gOnto⟩ := hg
-  have composed : g ∘ f : A → C by typecheck
-  refine ⟨composed, ?_⟩
+  apply SurjectiveBetween.of_apply
+  . typecheck
   intros z hz
-  obtain ⟨y, hy, yz⟩ := gOnto with z, hz
-  obtain ⟨x, hx, xy⟩ := fOnto with y, hy
-  have fx := FunctionBetween.apply_value with fFunction, hx, xy
-  have gy := FunctionBetween.apply_value with gFunction, hy, yz
-  have related := FunctionBetween.relates_apply with composed, hx
-  have value := composite.apply with fFunction, gFunction, hx
-  rw [value, fx, gy] at related
-  exact ⟨x, hx, related⟩
+  obtain ⟨y, hy, gy⟩ := SurjectiveBetween.apply with hg, hz
+  obtain ⟨x, hx, fx⟩ := SurjectiveBetween.apply with hf, hy
+  witness x
+  refine ⟨hx, ?_⟩
+  rw [composite.apply with *, fx, gy]
 ```
 
-`related` starts as `relates(g ∘ f, x, (g ∘ f)(x))`, and the three
-rewrites turn its last entry into `g(f(x))`, then `g(y)`, then `z`.
+The goal after `refine` is `(g ∘ f)(x) = z`, and the three rewrites turn
+its left side into `g(f(x))`, then `g(y)`, then `z`. The library has this
+theorem as `composite.surjective`, and `exact?` finds it.
 
 ## Images and preimages
 
@@ -257,21 +256,19 @@ A set-builder such as `D` is written as a definition for now. I make it
 `private`: it is scaffolding for this proof, not part of what the module
 exports.
 
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Set.Function.Composite,Grace.Cumulus.Cardinal
+```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Cardinal
 private def diagonal (f A : Set) : Set := { x ∈ A | x ∉ f(x) }
 
 theorem cantor (f A : Set)
   shows ¬(f : A ↠ 𝒫(A))
 proof
   intro onto
-  obtain ⟨function, every⟩ := onto
   have inPower : diagonal(f, A) ∈ 𝒫(A)
     apply powerset.membership_iff.backward
     intros x hx
     obtain ⟨xA, _⟩ := hx
     exact xA
-  obtain ⟨d, dA, related⟩ := every with diagonal(f, A), inPower
-  have value := FunctionBetween.apply_value with function, dA, related
+  obtain ⟨d, dA, value⟩ := SurjectiveBetween.apply with onto, inPower
   by_cases inside : d ∈ diagonal(f, A)
   . have outside := inside
     obtain ⟨_, notIn⟩ := outside
@@ -330,8 +327,9 @@ proof
 
 The power set of ℕ is not countable. This is the other form of Cantor's
 theorem, `Cantor.powerset_not_dominated`: 𝒫(A) never injects into `A`.
-`Countable(X)` and `X ≼ ℕ` say the same thing in two predicates, so the
-proof unpacks the injection and hands it over:
+`Countable(X)` and `X ≼ ℕ` say the same thing in two predicates, and
+`Countable.dominated` passes from the first to the second
+(`Countable.iff_dominated` states both directions):
 
 ```g17 import=Grace.Cumulus.Cardinal
 theorem subsets.uncountable
@@ -339,8 +337,7 @@ theorem subsets.uncountable
 proof
   unfold Uncountable
   intro countable
-  obtain ⟨f, injective⟩ := countable
-  exact Cantor.powerset_not_dominated at ℕ with ⟨f, injective⟩
+  exact Cantor.powerset_not_dominated with (Countable.dominated with countable)
 ```
 
 The real numbers are uncountable too. The library proves it as
@@ -360,7 +357,7 @@ countable.
 
 ## Exercises
 
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Set.Function.Composite exercise
+```g17 import=Grace.Cumulus.Set exercise
 theorem exercise.first_injective (f g A B C : Set)
   requires hf : f : A → B
   requires hg : g : B → C
@@ -377,7 +374,7 @@ proof
   sorry
 ```
 
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat,Grace.Cumulus.Set.Function.Composite exercise
+```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat exercise
 theorem exercise.successor_injective
   shows (n ∈ ℕ ↦ n + 1) : ℕ ↪ ℕ
 proof
@@ -393,7 +390,7 @@ proof
 
 ## Solutions
 
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Set.Function.Composite
+```g17 import=Grace.Cumulus.Set
 theorem solution.first_injective (f g A B C : Set)
   requires hf : f : A → B
   requires hg : g : B → C
@@ -420,7 +417,7 @@ proof
   simp
 ```
 
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat,Grace.Cumulus.Set.Function.Composite
+```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat
 theorem solution.successor_injective
   shows (n ∈ ℕ ↦ n + 1) : ℕ ↪ ℕ
 proof
