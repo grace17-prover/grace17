@@ -1039,6 +1039,16 @@ accept the first form.
     with `omega could not prove 1 + 1 + d - (1 + 1 + d - 1) = 1`; the
     single difference `1 + (polyLength(p) - 1) = polyLength(p)` is proved.
     Workaround: that fact and `sub.add_right at 1, polyLength(p) - 1`.
+25. **`linarith` does not read an abstract ordered field.** Under
+    `OrderedField(R, lt)` with `a, b ∈ R.carrier` and `relates(lt, a, b)`,
+    the goal `relates(lt, a + a, b + b)` fails with `linarith cannot read
+    relates(lt, R.add(a, a), R.add(b, b)) as linear arithmetic it decides:
+    arith decides equalities and comparisons of naturals, and linarith
+    comparisons over ℝ, ℚ, and ℤ with the operands' sorts in context`.
+    RealClosedPolynomials argues about signs in an arbitrary ordered field
+    (the Cauchy bound of `eventual_domination`, the sign changes of
+    `iff_polynomial_ivp`), and every such step is then a chain of
+    `IsOrderedField` lemmas by hand.
 
 ## References
 
