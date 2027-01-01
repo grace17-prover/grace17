@@ -1812,7 +1812,13 @@ export function parseProofExpression(
       return;
     }
     if (redundant(argument)) return;
-    throw new SurfaceError(line, `${baseName} has no remaining argument at ${argument}`);
+    // Name what is left over and what the application already proves: a
+    // premise the context discharged may have taken the place the entry was
+    // meant for.
+    const given = evidenceFormula(argument);
+    throw new SurfaceError(line, given
+      ? `${argument}, which proves ${formatFormula(given)}, is left over: ${baseName} with the entries before it already proves ${formatFormula(formula)}, with no premise left for it`
+      : `${baseName} has no remaining argument at ${argument}: with the entries before it, it already proves ${formatFormula(formula)}`);
   };
 
   while (remaining.length) consume(remaining.shift()!);

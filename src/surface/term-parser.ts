@@ -1137,6 +1137,12 @@ export function tokenizeWithAdvice(kernel: Kernel, text: string, line: number, o
   } catch (error) {
     const character = error instanceof SurfaceError && error.code === "unexpected-character" ? error.detail : undefined;
     if (!character || /[\p{L}\p{N}]/u.test(character)) throw error;
+    // A set-builder written in place, { x ∈ A | P(x) }, is a definition's
+    // body: the term itself has no reading yet.
+    if ((character === "∈" || character === "∉") && /\{\s*[\p{L}_][\p{L}\p{N}_']*\s*∈[^{}]*\|/u.test(text)) {
+      throw new SurfaceError(line, "a set-builder { x ∈ A | … } cannot be written inside a statement or a proof yet; " +
+        "declare it as a definition, def name (parameters) : Set := { x ∈ A | … }, and write name(parameters) in its place");
+    }
     const loaded = [...new Set((surfaceEnvironments.get(kernel)?.notations ?? [])
       .filter(item => item.token === character && item.module !== undefined).map(item => item.module!))];
     const known = OPERATOR_MODULES[character] ?? [];
