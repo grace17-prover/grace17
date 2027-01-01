@@ -41,6 +41,15 @@ predicate SameDiagram (K s K' s' N : Set) :=
   (∀ Z, Z ≠ antiPattern(K, s, N) →
     cardinality(patternFiber(K, s, N, Z)) = cardinality(patternFiber(K', s', N, Z)))
 
+-- The degrees of the members vanishing at ξ but not everywhere.
+def patternLengths (K s N ξ : Set) : Set :=
+  {polyLength(q) | q ∈ zeroPattern(K, s, N, ξ) ∖ antiPattern(K, s, N)}
+
+-- The patterns at which p vanishes, read through a shortest member q
+-- vanishing there but not everywhere, by the pseudo-remainder of p by q.
+def premReads (N A p : Set) : Set :=
+  {W ∈ 𝒫(N) | ∃ q ∈ W ∖ A, (∀ r ∈ W ∖ A, polyLength(q) ≤ polyLength(r)) ∧ prem(p, q) ∈ W}
+
 predicate ConstantsAgree (K s K' s' M : Set) :=
   ∀ q ∈ M, polyLength(q) ≤ 1 → (Vanishes(K, s, q) ↔ Vanishes(K', s', q))
 
@@ -810,5 +819,239 @@ proof
   unfold polyAt
   exact evalPoly.tail_of_leading_zero at K, ∅, s, x, p, ξ with field, relation, assignment, poly,
     point, zeroLead
+
+theorem ringPower.nonzero (a : Set) (k : Nat)
+  requires element : a ∈ Ring.carrier(K)
+  requires nonzero : a ≠ Ring.zero(K)
+  shows ringPower(K, a, k) ∈ Ring.carrier(K) ∧ ringPower(K, a, k) ≠ Ring.zero(K)
+proof
+  obtain ⟨field, characteristic, _⟩ := pattern.setup at K, s with closed, assignment
+  induction k
+  | zero =>
+    rw ringPower
+    have oneIn : Ring.one(K) ∈ Ring.carrier(K) by typecheck
+    refine ⟨oneIn, ?_⟩
+    have nontrivial := IsField.nontrivial with field.right
+    unfold Nontrivial at nontrivial
+    obtain ⟨_, _, distinct⟩ := nontrivial
+    intro same
+    apply distinct
+    rw same
+  | succ(j) using ih =>
+    obtain ⟨inner, innerNonzero⟩ := ih
+    rw ringPower
+    have product : a * ringPower(K, a, j) ∈ Ring.carrier(K) by typecheck
+    refine ⟨product, ?_⟩
+    exact product.nonzero at K, a, ringPower(K, a, j) with field, characteristic, element, inner,
+      nonzero, innerNonzero
+
+section Reading
+variable (x M N p : Set)
+hypothesis polys : M ⊆ parametricPolys(x)
+hypothesis muchnik : MuchnikSet(M)
+hypothesis lower : N ⊆ M
+hypothesis member : p ∈ M
+hypothesis longest : ∀ q ∈ N, polyLength(q) ≤ polyLength(p)
+hypothesis shorter : ∀ r ∈ M, polyLength(r) < polyLength(p) → r ∈ N
+
+-- At a root ξ of a member q with nonzero leading coefficient, p vanishes
+-- exactly when its pseudo-remainder by q does, which is again a member.
+theorem prem.link (q ξ : Set)
+  requires inN : q ∈ N
+  requires nonempty : q ≠ []
+  requires leading : value(orderedRingStructure(K, ∅), s, leadingCoefficient(q)) ≠ Ring.zero(K)
+  requires point : ξ ∈ Ring.carrier(K)
+  requires root : polyAt(K, s, q, ξ) = Ring.zero(K)
+  shows prem(p, q) ∈ N ∧
+    (polyAt(K, s, p, ξ) = Ring.zero(K) ↔ polyAt(K, s, prem(p, q), ξ) = Ring.zero(K))
+proof
+  obtain ⟨field, characteristic, relation⟩ := pattern.setup at K, s with closed, assignment
+  obtain ⟨_, _, _, _, prems⟩ := muchnik
+  have qM := lower with q, inN
+  have pPoly := polys with p, member
+  have qPoly := polys with q, qM
+  have bound := longest with q, inN
+  have premM := prems with p, member, q, qM, nonempty, bound
+  obtain ⟨pSize, _⟩ := polyLength.value at x, p with pPoly
+  obtain ⟨qSize, _⟩ := polyLength.value at x, q with qPoly
+  obtain ⟨premPoly, premShorter⟩ := prem.length at x, p, q with pPoly, qPoly, nonempty,
+    (by rw [← pSize, ← qSize]; exact bound)
+  obtain ⟨premSize, _⟩ := polyLength.value at x, prem(p, q) with premPoly
+  have premBelow : polyLength(prem(p, q)) < polyLength(p)
+    rw [← premSize, ← qSize] at premShorter
+    arith
+  have premN := shorter with prem(p, q), premM, premBelow
+  refine ⟨premN, ?_⟩
+  have degree : length{ringTerms}(q) ≤ length{ringTerms}(p)
+    rw [← pSize, ← qSize]
+    exact bound
+  unfold polyAt at root
+  have atRoot := prem.at_root at K, ∅, s, x, p, q, ξ with field, relation, assignment, pPoly,
+    qPoly, nonempty, degree, point, root
+  have lcIn : value(orderedRingStructure(K, ∅), s, leadingCoefficient(q)) ∈ Ring.carrier(K)
+    obtain ⟨_, _, qList⟩ := polyLength.value at x, q with qPoly
+    have lcTerm : leadingCoefficient(q) ∈ ringTerms
+      unfold leadingCoefficient
+      have qTerms := List.weaken with qList, (coefficientTerms.subset at x)
+      exact lastEntry.member at ringTerms, q with nonempty
+    obtain ⟨_, _, _, _, _, inK⟩ := evaluation.builders at K, ∅, s, leadingCoefficient(q),
+      leadingCoefficient(q) with field, relation, assignment, lcTerm, lcTerm
+    exact inK
+  obtain ⟨powerIn, powerNonzero⟩ := ringPower.nonzero at K, s,
+    value(orderedRingStructure(K, ∅), s, leadingCoefficient(q)), premSteps(p, q) with closed,
+    assignment, lcIn, leading
+  have pValue := polyAt.mem at K, s, x, p, ξ with closed, assignment, pPoly, point
+  unfold polyAt
+  unfold polyAt at pValue
+  rw atRoot
+  constructor
+  . intro zero
+    rw zero
+    ring
+  . intro zero
+    by_contra nonzero
+    exact (product.nonzero at K, ringPower(K, value(orderedRingStructure(K, ∅), s,
+      leadingCoefficient(q)), premSteps(p, q)), evalPoly(K, ∅, s, p, ξ) with field, characteristic,
+      powerIn, pValue, powerNonzero, nonzero) with zero
+
+-- A shortest member vanishing at ξ but not everywhere has a nonzero
+-- leading coefficient: otherwise its tail would be a shorter one.
+theorem minimal.leading (q ξ : Set)
+  requires point : ξ ∈ Ring.carrier(K)
+  requires inside : q ∈ zeroPattern(K, s, N, ξ) ∖ antiPattern(K, s, N)
+  requires minimal : ∀ r ∈ zeroPattern(K, s, N, ξ) ∖ antiPattern(K, s, N),
+    polyLength(q) ≤ polyLength(r)
+  shows value(orderedRingStructure(K, ∅), s, leadingCoefficient(q)) ≠ Ring.zero(K)
+proof
+  obtain ⟨_, _, tails, _, _⟩ := muchnik
+  obtain ⟨qPattern, qNotAnti⟩ := difference.membership.forward with inside
+  obtain ⟨qN, qRoot⟩ := (zeroPattern.member_iff at K, s, N, q, ξ with closed, assignment).forward
+    with qPattern
+  have qM := lower with q, qN
+  have qPoly := polys with q, qM
+  have nonvanishing : ¬Vanishes(K, s, q)
+    intro vanishes
+    exact qNotAnti with ((antiPattern.member_iff at K, s, N, q with closed, assignment).backward
+      with ⟨qN, vanishes⟩)
+  have nonempty : q ≠ []
+    intro empty
+    rw empty at nonvanishing
+    exact nonvanishing with (empty.vanishes at K, s with closed, assignment)
+  intro zeroLead
+  have tailM := tails with q, qM
+  obtain ⟨tailShorter, _⟩ := operations.strict at x, q with qPoly, nonempty
+  have bound := longest with q, qN
+  have tailBelow : polyLength(tail(q)) < polyLength(p) by arith
+  have tailN := shorter with tail(q), tailM, tailBelow
+  have same : ∀ η ∈ Ring.carrier(K), polyAt(K, s, q, η) = polyAt(K, s, tail(q), η)
+    intros η hη
+    exact tail.same_values at K, s, x, q, η with closed, assignment, qPoly, hη, zeroLead
+  have tailPattern : tail(q) ∈ zeroPattern(K, s, N, ξ)
+    apply (zeroPattern.member_iff at K, s, N, tail(q), ξ with closed, assignment).backward
+    refine ⟨tailN, ?_⟩
+    rw ← (same with ξ, point)
+    exact qRoot
+  have tailNotAnti : tail(q) ∉ antiPattern(K, s, N)
+    intro anti
+    obtain ⟨_, tailVanishes⟩ := (antiPattern.member_iff at K, s, N, tail(q) with closed,
+      assignment).forward with anti
+    apply nonvanishing
+    unfold Vanishes
+    intros η hη
+    rw (same with η, hη)
+    unfold Vanishes at tailVanishes
+    exact tailVanishes with η, hη
+  have tailInside := difference.membership.backward with ⟨tailPattern, tailNotAnti⟩
+  have atLeast := minimal with tail(q), tailInside
+  arith
+
+-- Off the anti-pattern, the nullity of p is read from the pattern.
+theorem premReads.bit (ξ : Set)
+  requires point : ξ ∈ Ring.carrier(K)
+  requires root : zeroPattern(K, s, N, ξ) ≠ antiPattern(K, s, N)
+  shows polyAt(K, s, p, ξ) = Ring.zero(K) ↔
+    zeroPattern(K, s, N, ξ) ∈ premReads(N, antiPattern(K, s, N), p)
+proof
+  -- Shared facts about a shortest witness.
+  have witness : ∀ q ∈ zeroPattern(K, s, N, ξ) ∖ antiPattern(K, s, N),
+      (∀ r ∈ zeroPattern(K, s, N, ξ) ∖ antiPattern(K, s, N), polyLength(q) ≤ polyLength(r)) →
+      prem(p, q) ∈ N ∧
+        (polyAt(K, s, p, ξ) = Ring.zero(K) ↔ polyAt(K, s, prem(p, q), ξ) = Ring.zero(K))
+    intros q inside minimal
+    have leading := minimal.leading at K, s, x, M, N, p, q, ξ with closed, assignment, polys,
+      muchnik, lower, member, longest, shorter, point, inside, minimal
+    obtain ⟨qPattern, qNotAnti⟩ := difference.membership.forward with inside
+    obtain ⟨qN, qRoot⟩ := (zeroPattern.member_iff at K, s, N, q, ξ with closed,
+      assignment).forward with qPattern
+    have nonempty : q ≠ []
+      intro empty
+      apply qNotAnti
+      apply (antiPattern.member_iff at K, s, N, q with closed, assignment).backward
+      rw empty
+      rw empty at qN
+      exact ⟨qN, (empty.vanishes at K, s with closed, assignment)⟩
+    exact prem.link at K, s, x, M, N, p, q, ξ with closed, assignment, polys, muchnik, lower,
+      member, longest, shorter, qN, nonempty, leading, point, qRoot
+  have subset : zeroPattern(K, s, N, ξ) ⊆ N
+    intros q hq
+    exact ((zeroPattern.member_iff at K, s, N, q, ξ with closed, assignment).forward with hq).left
+  constructor
+  . intro zero
+    -- A shortest member of the pattern off the anti-pattern.
+    have inhabited : Nonempty(patternLengths(K, s, N, ξ))
+      have extra : ∃ q, q ∈ zeroPattern(K, s, N, ξ) ∖ antiPattern(K, s, N)
+        by_contra none
+        apply root
+        ext q
+        constructor
+        . intro hq
+          by_contra notAnti
+          exact none with ⟨q, (difference.membership.backward with ⟨hq, notAnti⟩)⟩
+        . intro hq
+          exact (zeroPattern.anti at K, s, N, ξ with closed, assignment, point) with q, hq
+      obtain ⟨q, hq⟩ := extra
+      have lengthIn : polyLength(q) ∈ patternLengths(K, s, N, ξ)
+        simp [patternLengths]
+      exact ⟨polyLength(q), lengthIn⟩
+    have naturals : patternLengths(K, s, N, ξ) ⊆ ℕ
+      intros n hn
+      simp [patternLengths] at hn
+      obtain ⟨q, _, same⟩ := hn
+      rw ← same
+      typecheck
+    obtain ⟨natural, chosen, least⟩ := leastNatural.selected at
+      patternLengths(K, s, N, ξ) with inhabited, naturals
+    simp [patternLengths] at chosen
+    obtain ⟨q, both⟩ := chosen
+    have inside : q ∈ zeroPattern(K, s, N, ξ) ∖ antiPattern(K, s, N) := both.left
+    have achieves : polyLength(q) = leastNatural(patternLengths(K, s, N, ξ)) := both.right
+    have minimal : ∀ r ∈ zeroPattern(K, s, N, ξ) ∖ antiPattern(K, s, N),
+        polyLength(q) ≤ polyLength(r)
+      intros r hr
+      by_contra longer
+      have below : polyLength(r) ∈ leastNatural(patternLengths(K, s, N, ξ))
+        rw ← achieves
+        have rNat : Nat(polyLength(r)) by typecheck
+        have qNat : Nat(polyLength(q)) by typecheck
+        have less : polyLength(r) < polyLength(q) by arith
+        exact membership.of_Less at polyLength(r), polyLength(q) with *, less
+      apply least with polyLength(r), below
+      simp [patternLengths]
+    obtain ⟨premN, link⟩ := witness at q with inside, minimal
+    have premRoot := link.forward with zero
+    have premPattern := (zeroPattern.member_iff at K, s, N, prem(p, q), ξ with closed,
+      assignment).backward with ⟨premN, premRoot⟩
+    simp [premReads]
+    refine ⟨subset, ?_⟩
+    exact ⟨q, inside, minimal, premPattern⟩
+  . intro reads
+    simp [premReads] at reads
+    obtain ⟨_, q, inside, minimal, premPattern⟩ := reads
+    obtain ⟨premN, link⟩ := witness at q with inside, minimal
+    obtain ⟨_, premRoot⟩ := (zeroPattern.member_iff at K, s, N, prem(p, q), ξ with closed,
+      assignment).forward with premPattern
+    exact link.backward with premRoot
+
+end Reading
 
 end Single
