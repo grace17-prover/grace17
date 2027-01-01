@@ -125,6 +125,12 @@ export interface SurfaceNotationRecord {
   /** A `notation guard` form: the target predicate is a transparent guard. */
   readonly transparent?: boolean;
   /**
+   * A mixfix form whose target names its own argument order,
+   * `IntegerCongruent($3, $1, $2)`: the placeholder (from 0) at each target
+   * position. Omitted when the placeholders are taken in order.
+   */
+  readonly order?: readonly number[];
+  /**
    * A `notation scoped` form: the target's arguments, each a written
    * parameter passed through or a piece of a parameter naming a ring scope.
    */

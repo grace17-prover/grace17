@@ -39,6 +39,7 @@ notation never changes what the kernel checks.
 | `n!` for a natural | `factorial(n)` | keyboard symbol |
 | `m - n` for naturals, truncated at 0 | `sub(m, n)` with `import Grace.Cumulus.Nat.Subtraction` | keyboard symbol |
 | `n % d` for naturals | `mod(n, d)` with `import Grace.Cumulus.Nat.Mod` | keyboard symbol |
+| `a ≡ b (mod n)` for naturals, for integers | `CongruentMod(a, b, n)` with `import Grace.Cumulus.NumberTheory.ModularMore`, `IntegerCongruent(n, a, b)` with `import Grace.Cumulus.NumberTheory.Coprime` | `\equiv` |
 | `x + y`, `x - y`, `x * y`, `-x` for rationals | `rationalAddValue(x, y)`, `rationalSubValue(x, y)`, `rationalMulValue(x, y)`, `rationalNegValue(x)` | keyboard symbols |
 | `A + B`, `A - B`, `A * B`, `-A` for reals | `realAddValue(A, B)`, `realSubValue(A, B)`, `realMulValue(A, B)`, `realNegValue(A)` | keyboard symbols |
 | `A ^ n` for a real and natural exponent | `realPow(A, n)` | keyboard symbol |
@@ -640,13 +641,64 @@ read back as a natural operation.
 `notation mixfix "_ : _ → _" => FunctionBetween` writes a predicate with its
 arguments in the placeholders around literal tokens: `f : A → B` is
 `FunctionBetween(f, A, B)`, and `->` is accepted for `→`. The pattern begins
-and ends with a placeholder, placeholders alternate with punctuation tokens,
-which may continue with modifier letters, as `→ₐ` and `≃ₐ` do, and the
-target takes as many arguments as there are placeholders. The form
+with a placeholder, a literal stands between every two placeholders, and
+the target takes as many arguments as there are placeholders. The form
 is read only when every placeholder holds a term, so `n : ℕ → n ∈ S` is still
 an implication. On its own line a statement or goal prints in this form;
 inside a larger formula the predicate keeps its spelling, as a sort
 ascription does.
+
+A literal is a run of tokens separated by spaces: punctuation, which may
+continue with modifier letters, as `→ₐ` and `≃ₐ` do; a word, such as `mod`;
+or a bracket. A pattern may end with a literal, and its brackets balance,
+so congruence is written as on paper:
+
+```g17 fragment
+notation mixfix "_ ≡ _ (mod _)" => CongruentMod for Nat
+notation mixfix "_ ≡ _ (mod _)" => IntegerCongruent($3, $1, $2) for Integer
+```
+
+The literals of `_ ≡ _ (mod _)` are `≡`, then `(` followed by the word
+`mod`, then `)`. I read `a ≡ b (mod m)` by finding `≡` outside every
+bracket, then an opening parenthesis outside every bracket followed by
+`mod`, then the parenthesis that closes it, with nothing after it. A word
+literal is matched whole, followed by a space or a closing bracket, and
+only inside a formula that has the whole shape, so `mod(a, n)`, `a % n`,
+and a variable named `mod` keep their meaning: `mod ≡ b (mod mod)` is
+`CongruentMod(mod, b, mod)`. The formula grammar's own words, `and`, `or`,
+`not`, `in`, `forall`, `exists`, `fun`, `by`, `true`, and `false`, cannot
+be literals.
+
+The target names the predicate alone, taking the placeholders in order, or
+applies it to `$1` to `$n`, each placeholder once by its position in the
+pattern, so `IntegerCongruent($3, $1, $2)` puts the modulus, written last,
+first, as the predicate takes it. `for Nat` names the sort of every operand.
+One pattern may be declared for several sorts, and the operands choose as
+they do for a typed infix relation: an operand whose binder, numeral
+notation, result sort, or refinement places it in one of the sorts selects
+that declaration, and the numerals beside it are read in that sort, so
+`x ≡ 2 (mod 3)` with `x : ℤ` is `IntegerCongruent(3, x, 2)` with integer
+numerals. An operand of a sort no declaration covers is an error naming the
+declarations in scope, never a reading in another sort. When no operand is
+placed anywhere, the natural declaration is read if an operand is a numeral
+or a term a fact or typing rule places in ℕ; otherwise the form is an error
+that asks for an annotation such as `(a:Z)`.
+
+A form that is not an ascription prints in parentheses inside a larger
+formula, `(a ≡ b (mod m)) ∧ (b ≡ c (mod m))`, and reads back the same.
+
+Two patterns may share their tokens, as satisfaction does in a logic text:
+
+```g17 fragment
+notation mixfix "_ ⊨ _" => Models
+notation mixfix "_ ⊨ _[_]" => Satisfies
+```
+
+I try the pattern with more literals first, so `M ⊨ φ[s]` is
+`Satisfies(M, φ, s)` and not `Models` applied to a term `φ[s]`. A literal
+written against the placeholder before it, with no space, as the `[` of
+`_[_]` is, prints there: `M ⊨ φ[s]`, where `a ≡ b (mod m)` keeps its
+space.
 
 A mixfix notation that starts with the colon also types a binder:
 `theorem value (A B : Set) (f : A → B) (x : Set)` makes `f` a set variable

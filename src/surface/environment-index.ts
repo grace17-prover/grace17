@@ -325,6 +325,7 @@ export function surfaceIndexContentsMalformed(value: Record<string, unknown>): b
         (item.leadingArguments !== undefined && (!Array.isArray(item.leadingArguments) ||
           item.leadingArguments.some(argument => !surfaceIndexTerm(argument)))) ||
         (item.transparent !== undefined && typeof item.transparent !== "boolean") ||
+        (item.order !== undefined && (!Array.isArray(item.order) || item.order.some(position => !Number.isSafeInteger(position)))) ||
         (item.resultType !== undefined && typeof item.resultType !== "string") ||
         (item.template !== undefined && !surfaceIndexTerm(item.template)) ||
         (item.index !== undefined && typeof item.index !== "string") ||
