@@ -15,6 +15,10 @@ import Grace.Cumulus.Real.Field
 import Grace.Cumulus.Algebra.OrderedField.Defs
 import Grace.Cumulus.Nat.Parity
 import Grace.Cumulus.Real.Sqrt
+import Grace.Cumulus.Real.Natural
+import Grace.Cumulus.Real.HarmonicSeries
+import Grace.Cumulus.Real.Analysis.IntermediateValue
+import Grace.Cumulus.Real.Analysis.Differentiation
 
 -- Over separate pieces, in the shape of IsOrderedField: the nonnegative
 -- elements are squares, and a monic polynomial x^n + c_(n−1)x^(n−1) + … + c₀
@@ -49,44 +53,1132 @@ def oddRootSentences : Set := {monicRootSentence(n) | n ∈ oddNats}
 def rcfAxioms : Set := orderedFieldAxioms ∪ {squareRoots} ∪ oddRootSentences
 
 theorem RealClosedField.parts (R lt inv : Set)
+  requires shape : Ring.Data(R)
   requires inverse : IsFieldWithInverse(Ring.carrier(R), Ring.add(R), Ring.zero(R),
     Ring.neg(R), Ring.mul(R), Ring.one(R), inv)
   shows RealClosedField(R, lt) ↔
     IsRealClosedField(Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R),
       Ring.mul(R), Ring.one(R), inv, lt)
 proof
-  sorry
+  unfold RealClosedField
+  unfold IsRealClosedField
+  constructor
+  . intro closed
+    obtain ⟨ordered, squares, roots⟩ := closed
+    obtain ⟨field, order, additive, positive⟩ := ordered
+    have unbundled : IsOrderedField(Ring.carrier(R), Ring.add(R), Ring.zero(R),
+        Ring.neg(R), Ring.mul(R), Ring.one(R), inv, lt)
+      unfold IsOrderedField
+      exact ⟨inverse, order, additive, positive⟩
+    exact ⟨unbundled, squares, roots⟩
+  . intro closed
+    obtain ⟨unbundled, squares, roots⟩ := closed
+    obtain ⟨withInverse, order, additive, positive⟩ := unbundled
+    have field : Field(R)
+      unfold Field
+      exact ⟨shape, (IsFieldWithInverse.is_field with withInverse)⟩
+    have ordered : OrderedField(R, lt)
+      unfold OrderedField
+      exact ⟨field, order, additive, positive⟩
+    exact ⟨ordered, squares, roots⟩
 
 -- Square roots from Real/Sqrt; odd-degree roots from the intermediate
 -- value theorem, since a monic polynomial of odd degree is negative far to
 -- the left and positive far to the right, and continuous.
+-- A monic real polynomial is at least 1 far to the right, and far to the
+-- left at least 1 or at most −1 as its degree is even or odd: beyond
+-- 1 + Σ|cᵢ|, the leading term outweighs the rest, one Horner step at a time.
+private theorem reals.monic_real (x : Real) (cs : List(ℝ))
+  shows monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, x, cs) ∈ ℝ
+proof
+  induction cs
+  | List.nil =>
+    rw monicValue
+    typecheck
+  | List.cons(c, rest) using ih =>
+    rw [monicValue, (identity.apply with h_c)]
+    typecheck
+
+private theorem reals.monic_bounds (cs : List(ℝ))
+  shows ∃ S ∈ ℝ, (0:R) ≤ S ∧
+    (∀ x ∈ ℝ, S + (1:R) ≤ x →
+      (1:R) ≤ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, x, cs)) ∧
+    (∀ x ∈ ℝ, x + S + (1:R) ≤ (0:R) →
+      (Even(length{ℝ}(cs)) →
+        (1:R) ≤ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, x, cs)) ∧
+      (Odd(length{ℝ}(cs)) →
+        monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, x, cs) ≤ -(1:R)))
+proof
+  induction cs
+  | List.nil =>
+    have zeroReal : (0:R) ∈ ℝ by typecheck
+    have oneLe := realLe.reflexive at realOne with *
+    refine ⟨(0:R), zeroReal, (realLe.reflexive at realZero with *), ?_, ?_⟩
+    . intros x hx bound
+      rw monicValue
+      exact oneLe
+    . intros x hx bound
+      rw [monicValue, length]
+      constructor
+      . intro even
+        exact oneLe
+      . intro odd
+        exfalso
+        exact (Odd.not_even at 0 with odd) with Even.zero
+  | List.cons(c, rest) using ih =>
+    obtain ⟨S, hS, nonnegative, right, left⟩ := ih
+    have cReal : Real(c) by typecheck
+    have absReal := abs.real at c
+    have absNonnegative := abs.nonnegative at c
+    have upper := abs.upper at c
+    have lower := abs.upper_neg at c
+    have boundReal : abs(c) + S ∈ ℝ by typecheck
+    refine ⟨abs(c) + S, boundReal, ?_, ?_, ?_⟩
+    . linarith
+    . intros x hx bound
+      have xReal : Real(x) by typecheck
+      have far : S + 1 ≤ x by linarith
+      have inner := right with x, hx, far
+      have innerReal := reals.monic_real at x, rest
+      rw [monicValue, (identity.apply with h_c)]
+      have xNonnegative : 0 ≤ x by linarith
+      have product : x ≤ x * monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, x, rest)
+        nlinarith
+      linarith
+    . intros x hx bound
+      have xReal : Real(x) by typecheck
+      have far : x + S + 1 ≤ 0 by linarith
+      obtain ⟨evenCase, oddCase⟩ := left with x, hx, far
+      have innerReal := reals.monic_real at x, rest
+      have xNonpositive : x ≤ 0 by linarith
+      have restNat : Nat(length{ℝ}(rest)) by typecheck
+      rw [monicValue, (identity.apply with h_c), length]
+      constructor
+      . intro even
+        have odd := (Even.succ_iff at length{ℝ}(rest)).forward with even
+        have inner := oddCase with odd
+        have product : 0 ≤ x * monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, x, rest) + x
+          nlinarith
+        linarith
+      . intro odd
+        have even := (Odd.succ_iff at length{ℝ}(rest)).forward with odd
+        have inner := evenCase with even
+        have product : x * monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, x, rest) ≤ x
+          nlinarith
+        linarith
+
+-- A monic real polynomial is continuous: a constant plus x times the
+-- polynomial of its higher coefficients.
+private theorem Continuous.of_pointwise (f g : Set)
+  requires continuous : Continuous(f)
+  requires function : g : ℝ → ℝ
+  requires equal : ∀ x ∈ ℝ, f(x) = g(x)
+  shows Continuous(g)
+proof
+  refine ⟨function, ?_⟩
+  intros A hA
+  have realA : Real(A) by typecheck
+  exact ContinuousAt.congr with (Continuous.at with continuous, realA), function, equal
+
+private theorem reals.monic_function (cs : List(ℝ))
+  shows (x ∈ ℝ ↦ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, x, cs)) : ℝ → ℝ
+proof
+  have values : ∀ x ∈ ℝ, monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, x, cs) ∈ ℝ
+    intros x hx
+    have xReal : Real(x) by typecheck
+    exact reals.monic_real at x, cs with *
+  typecheck
+
+private theorem reals.monic_continuous (cs : List(ℝ))
+  shows ∀ g, (g : ℝ → ℝ) →
+    (∀ x ∈ ℝ, g(x) = monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, x, cs)) →
+    Continuous(g)
+proof
+  induction cs
+  | List.nil =>
+    intros g function values
+    have oneReal : Real(realOne) by typecheck
+    have constant := constantRealFunction.continuous at realOne
+    have equal : ∀ x ∈ ℝ, constantRealFunction(realOne)(x) = g(x)
+      intros x hx
+      have xReal : Real(x) by typecheck
+      rw [(constantRealFunction.value at realOne, x), (values with x, hx), monicValue]
+    exact Continuous.of_pointwise with constant, function, equal
+  | List.cons(c, rest) using ih =>
+    intros g function values
+    have cReal : Real(c) by typecheck
+    have constantF := constantRealFunction.function at c
+    have identityF := identity.function at ℝ
+    have restF := reals.monic_function at rest with h_rest
+    have restValues : ∀ x ∈ ℝ,
+        (y ∈ ℝ ↦ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, y, rest))(x) =
+        monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, x, rest)
+      intros x hx
+      simp [hx]
+    have restContinuous := ih with
+      (y ∈ ℝ ↦ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, y, rest)), restF,
+      restValues
+    have productF := pointwiseMul.function with identityF, restF
+    have continuous := Continuous.add with (constantRealFunction.continuous at c),
+      (Continuous.mul with identity.continuous, restContinuous)
+    have equal : ∀ x ∈ ℝ, pointwiseAdd(constantRealFunction(c), pointwiseMul(identity(ℝ),
+        (y ∈ ℝ ↦ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, y, rest))))(x) = g(x)
+      intros x hx
+      have xReal : Real(x) by typecheck
+      have restReal := reals.monic_real at x, rest with h_rest
+      have identityX := identity.apply with hx
+      have restX := restValues with x, hx
+      have identityReal : Real(identity(ℝ)(x))
+        rw identityX
+        exact xReal
+      have restXIn := FunctionBetween.apply_closed with restF, hx
+      have restXReal : Real((y ∈ ℝ ↦ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, y,
+          rest))(x)) by typecheck
+      have product := pointwiseMul.value at identity(ℝ),
+        (y ∈ ℝ ↦ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, y, rest)), x with
+        identityF, restF, identityReal, restXReal
+      rw [identityX, restX] at product
+      have productReal : Real(pointwiseMul(identity(ℝ),
+          (y ∈ ℝ ↦ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, y, rest)))(x))
+        rw product
+        typecheck
+      have constantX := constantRealFunction.value at c, x
+      have constantReal : Real(constantRealFunction(c)(x))
+        rw constantX
+        exact cReal
+      have sum := pointwiseAdd.value at constantRealFunction(c), pointwiseMul(identity(ℝ),
+        (y ∈ ℝ ↦ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, y, rest))), x with
+        constantF, productF, constantReal, productReal
+      rw [sum, product, constantX, (values with x, hx), monicValue, (identity.apply with h_c)]
+      linarith
+    exact Continuous.of_pointwise with continuous, function, equal
+
+private theorem reals.odd_root (cs : Set)
+  requires list : List(ℝ, cs)
+  requires odd : Odd(length{ℝ}(cs))
+  shows ∃ x ∈ ℝ, monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, x, cs) = realZero
+proof
+  obtain ⟨S, hS, nonnegative, right, left⟩ := reals.monic_bounds at cs with list
+  have sReal : Real(S) by typecheck
+  have bReal : S + (1:R) ∈ ℝ by typecheck
+  have aReal : -(S + (1:R)) ∈ ℝ by typecheck
+  have bTyped : Real(S + (1:R)) by typecheck
+  have aTyped : Real(-(S + (1:R))) by typecheck
+  have ordered : -(S + (1:R)) ≤ S + (1:R) by linarith
+  have function := reals.monic_function at cs with list
+  have values : ∀ x ∈ ℝ,
+      (y ∈ ℝ ↦ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, y, cs))(x) =
+      monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, x, cs)
+    intros x hx
+    simp [hx]
+  have continuous := reals.monic_continuous at cs with list,
+    (y ∈ ℝ ↦ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, y, cs)), function, values
+  have subset := closedInterval.subset_reals at -(S + (1:R)), S + (1:R)
+  have onInterval := Continuous.continuous_on with continuous, subset
+  have atRight := right with S + (1:R), bReal, (realLe.reflexive at S + (1:R) with *)
+  have leftBound : -(S + (1:R)) + S + (1:R) ≤ (0:R) by linarith
+  have atLeft := (left with -(S + (1:R)), aReal, leftBound).right with odd
+  have leftReal := reals.monic_real at -(S + (1:R)), cs with list
+  have rightReal := reals.monic_real at S + (1:R), cs with list
+  have negative : ((y ∈ ℝ ↦ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, y,
+      cs))(-(S + (1:R))):R) < (0:R)
+    rw (values with -(S + (1:R)), aReal)
+    linarith
+  have positive : (0:R) < ((y ∈ ℝ ↦ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne, y,
+      cs))(S + (1:R)):R)
+    rw (values with S + (1:R), bReal)
+    linarith
+  obtain ⟨C, hC, root⟩ := closedInterval.zero_of_sign_change with ordered, onInterval, negative,
+    positive
+  have cReal := subset with C, hC
+  rw (values with C, cReal) at root
+  exact ⟨C, cReal, root⟩
+
 theorem reals.real_closed
   shows RealClosedField(realRing, realLess)
 proof
-  sorry
+  have ordered : OrderedField(realRing, realLess)
+    unfold realRing
+    exact OrderedField.of_parts with reals.ordered_field
+  unfold RealClosedField
+  rw [realRing.carrierOf, realRing.zeroOf, realRing.mulOf, realRing.addOf, realRing.oneOf]
+  refine ⟨ordered, ?_, ?_⟩
+  . intros x hx nonnegative
+    have xReal : Real(x) by typecheck
+    have le : (0:R) ≤ x
+      cases nonnegative with isZero | positive
+      . rw isZero
+        exact realLe.reflexive at realZero with *
+      . exact realLess.implies_le with *
+    have root := realSqrt.real with le
+    have square := realSqrt.square with le
+    exact ⟨realSqrt(x), root, square⟩
+  . intros cs list odd
+    exact reals.odd_root with list, odd
+
+private theorem ringNat.real (n : Nat)
+  shows ringNat(realRing, n) = realNat(n)
+proof
+  induction n
+  | zero =>
+    rw [ringNat, realNat, realRing.zeroOf]
+  | succ(k) using ih =>
+    rw [ringNat, realNat, ih, realRing.addOf, realRing.oneOf]
+    unfold realAddValue
+    rfl
 
 theorem reals.archimedean
   shows Archimedean(realRing, realLess)
 proof
-  sorry
+  unfold Archimedean
+  rw realRing.carrierOf
+  intros x hx
+  have xReal : Real(x) by typecheck
+  obtain ⟨n, nNat, below⟩ := Real.below_natural at x
+  witness n
+  rw ringNat.real
+  have member : n ∈ ℕ by typecheck
+  exact ⟨member, below⟩
+
+-- The syntax of the ordered ring signature: the symbols' arities, and the
+-- term builders of Fields stay inside the terms.
+private theorem orderedRing.symbol (f n : Set)
+  requires pair : (f, n) ∈ ringArities
+  shows f ∈ Signature.funs(orderedRingSignature) ∧
+    Signature.funArity(orderedRingSignature)(f) = n
+proof
+  have signature := (ringSignature.signature).right
+  obtain ⟨shape, funTyped, relTyped⟩ := signature
+  unfold orderedRingSignature at funTyped
+  rw [Signature.mk.funs, Signature.mk.funArity] at funTyped
+  unfold orderedRingSignature
+  rw [Signature.mk.funs, Signature.mk.funArity]
+  obtain ⟨relation, functional, total⟩ := funTyped
+  unfold RelationBetween at relation
+  have inProduct := relation with (f, n), pair
+  have bounds := product.pair_membership.forward with inProduct
+  have related : relates(ringArities, f, n)
+    unfold relates
+    exact pair
+  have value := FunctionBetween.apply_value at ringArities, 5, ℕ, f, n with
+    ⟨relation, functional, total⟩, bounds.left, related
+  exact ⟨bounds.left, value⟩
+
+private theorem terms.binary (f a b : Set)
+  requires pair : (f, 2) ∈ ringArities
+  requires left : a ∈ terms(orderedRingSignature)
+  requires right : b ∈ terms(orderedRingSignature)
+  shows Term.app(f, Term.cons(a, Term.cons(b, Term.nil))) ∈ terms(orderedRingSignature)
+proof
+  have signature := (ringSignature.signature).right
+  obtain ⟨symbol, arity⟩ := orderedRing.symbol with pair
+  have tuple : a :: b :: [] ∈ tuples(terms(orderedRingSignature), 2)
+    apply tuples.mem_iff.backward
+    have list : List(terms(orderedRingSignature), a :: b :: []) by typecheck
+    refine ⟨list, ?_⟩
+    rw [length, length, length]
+    rfl
+  rw ← arity at tuple
+  have term := terms.app with signature, symbol, tuple
+  rwa [argList, argList, argList] at term
+
+private theorem terms.builders (a b : Set)
+  requires left : a ∈ terms(orderedRingSignature)
+  requires right : b ∈ terms(orderedRingSignature)
+  shows zeroT ∈ terms(orderedRingSignature) ∧ oneT ∈ terms(orderedRingSignature) ∧
+    addT(a, b) ∈ terms(orderedRingSignature) ∧ mulT(a, b) ∈ terms(orderedRingSignature) ∧
+    negT(a) ∈ terms(orderedRingSignature)
+proof
+  have signature := (ringSignature.signature).right
+  have addPair : (2, 2) ∈ ringArities by simp [ringArities]
+  have mulPair : (3, 2) ∈ ringArities by simp [ringArities]
+  have zeroPair : (0, 0) ∈ ringArities by simp [ringArities]
+  have onePair : (1, 0) ∈ ringArities by simp [ringArities]
+  have negPair : (4, 1) ∈ ringArities by simp [ringArities]
+  have empty : [] ∈ tuples(terms(orderedRingSignature), 0)
+    apply tuples.mem_iff.backward
+    have list : List(terms(orderedRingSignature), []) by typecheck
+    refine ⟨list, ?_⟩
+    rw length
+  have single : a :: [] ∈ tuples(terms(orderedRingSignature), 1)
+    apply tuples.mem_iff.backward
+    have list : List(terms(orderedRingSignature), a :: []) by typecheck
+    refine ⟨list, ?_⟩
+    rw [length, length]
+    rfl
+  obtain ⟨zeroSymbol, zeroArity⟩ := orderedRing.symbol with zeroPair
+  obtain ⟨oneSymbol, oneArity⟩ := orderedRing.symbol with onePair
+  obtain ⟨negSymbol, negArity⟩ := orderedRing.symbol with negPair
+  have zeroTuple := empty
+  rw ← zeroArity at zeroTuple
+  have oneTuple := empty
+  rw ← oneArity at oneTuple
+  rw ← negArity at single
+  have zeroTerm := terms.app with signature, zeroSymbol, zeroTuple
+  have oneTerm := terms.app with signature, oneSymbol, oneTuple
+  have negTerm := terms.app with signature, negSymbol, single
+  rw argList at zeroTerm
+  rw argList at oneTerm
+  rw [argList, argList] at negTerm
+  have addTerm := terms.binary with addPair, left, right
+  have mulTerm := terms.binary with mulPair, left, right
+  unfold zeroT
+  unfold oneT
+  unfold addT
+  unfold mulT
+  unfold negT
+  exact ⟨zeroTerm, oneTerm, addTerm, mulTerm, negTerm⟩
+
+private theorem termVars.builders (a b : Set)
+  shows termVars(zeroT) = ∅ ∧ termVars(oneT) = ∅ ∧
+    termVars(addT(a, b)) = termVars(a) ∪ termVars(b) ∧
+    termVars(mulT(a, b)) = termVars(a) ∪ termVars(b) ∧ termVars(negT(a)) = termVars(a)
+proof
+  unfold zeroT
+  unfold oneT
+  unfold addT
+  unfold mulT
+  unfold negT
+  simp [termVars, union2.right_empty]
+
+private theorem powT.term (t : Set) (k : Nat)
+  requires term : t ∈ terms(orderedRingSignature)
+  shows powT(t, k) ∈ terms(orderedRingSignature) ∧ termVars(powT(t, k)) ⊆ termVars(t)
+proof
+  induction k
+  | zero =>
+    obtain ⟨_, one, _⟩ := terms.builders with term, term
+    obtain ⟨_, noVars, _⟩ := termVars.builders at t, t
+    rw [powT, noVars]
+    refine ⟨one, ?_⟩
+    intros y hy
+    simp at hy
+  | succ(j) using ih =>
+    obtain ⟨power, powerVars⟩ := ih
+    obtain ⟨_, _, _, product, _⟩ := terms.builders with power, term
+    obtain ⟨_, _, _, productVars, _⟩ := termVars.builders at powT(t, j), t
+    rw [powT, productVars]
+    refine ⟨product, ?_⟩
+    intros y hy
+    simp at hy
+    cases hy with inPower | inT
+    . exact powerVars with y, inPower
+    . exact inT
+
+private theorem monicSum.term (n : Set) (k : Nat)
+  requires nNat : n ∈ ℕ
+  shows monicSum(n, k) ∈ terms(orderedRingSignature) ∧
+    (∀ i ∈ termVars(monicSum(n, k)), i ∈ k ∨ i = n)
+proof
+  have xTerm := terms.var at orderedRingSignature, n with nNat
+  induction k
+  | zero =>
+    obtain ⟨zero, _⟩ := terms.builders with xTerm, xTerm
+    obtain ⟨noVars, _⟩ := termVars.builders at Term.var(n), Term.var(n)
+    have same : monicSum(n, 0) = zeroT by rw monicSum
+    rw same
+    refine ⟨zero, ?_⟩
+    intros i hi
+    rw [same, noVars] at hi
+    simp at hi
+  | succ(j) using ih =>
+    obtain ⟨sum, sumVars⟩ := ih
+    have jNat : j ∈ ℕ by typecheck
+    have iTerm := terms.var at orderedRingSignature, j with jNat
+    obtain ⟨power, powerVars⟩ := powT.term at Term.var(n), j with xTerm
+    obtain ⟨_, _, _, product, _⟩ := terms.builders with iTerm, power
+    obtain ⟨_, _, total, _⟩ := terms.builders with sum, product
+    obtain ⟨_, _, _, productVars, _⟩ := termVars.builders at Term.var(j), powT(Term.var(n), j)
+    obtain ⟨_, _, totalVars, _⟩ :=
+      termVars.builders at monicSum(n, j), mulT(Term.var(j), powT(Term.var(n), j))
+    have same : monicSum(n, succ(j)) =
+        addT(monicSum(n, j), mulT(Term.var(j), powT(Term.var(n), j))) by rw monicSum
+    rw same
+    refine ⟨total, ?_⟩
+    intros i hi
+    rw [same, totalVars, productVars] at hi
+    simp at hi
+    rcases hi with inSum | inVar | inPower
+    . cases (sumVars with i, inSum) with inJ | isN
+      . left
+        apply membership.successor_backward
+        left
+        exact inJ
+      . right
+        exact isN
+    . rw termVars at inVar
+      simp at inVar
+      left
+      rw inVar
+      exact membership.self_successor at j
+    . have inX := powerVars with i, inPower
+      rw termVars at inX
+      simp at inX
+      right
+      exact inX
+
+private theorem monicRootSentence.body (n : Nat)
+  shows Formula.ex(n, Formula.eq(addT(powT(Term.var(n), n), monicSum(n, n)), zeroT)) ∈
+      formulas(orderedRingSignature) ∧
+    freeVars(Formula.ex(n, Formula.eq(addT(powT(Term.var(n), n), monicSum(n, n)),
+      zeroT))) ⊆ n ∧
+    monicRootSentence(n) =
+      allBelow(n, Formula.ex(n, Formula.eq(addT(powT(Term.var(n), n), monicSum(n, n)), zeroT)))
+proof
+  have nNat : n ∈ ℕ by typecheck
+  have xTerm := terms.var at orderedRingSignature, n with nNat
+  obtain ⟨power, powerVars⟩ := powT.term at Term.var(n), n with xTerm
+  obtain ⟨sum, sumVars⟩ := monicSum.term at n, n with nNat
+  obtain ⟨zero, _, total, _⟩ := terms.builders with power, sum
+  obtain ⟨zeroVars, _, totalVars, _⟩ := termVars.builders at powT(Term.var(n), n), monicSum(n, n)
+  have equation := formulas.eq with total, zero
+  have existential := formulas.ex_iff.backward with ⟨nNat, equation⟩
+  have bound : freeVars(Formula.ex(n, Formula.eq(addT(powT(Term.var(n), n), monicSum(n, n)),
+      zeroT))) ⊆ n
+    rw [freeVars, freeVars, totalVars, zeroVars, union2.right_empty]
+    intros y hy
+    simp at hy
+    obtain ⟨inside, distinct⟩ := hy
+    cases (union2.membership.forward with inside) with inPower | inSum
+    . have inX := powerVars with y, inPower
+      rw termVars at inX
+      simp at inX
+    . cases (sumVars with y, inSum) with below | isN
+      . exact below
+      . exfalso
+        exact distinct with isN
+  refine ⟨existential, bound, ?_⟩
+  unfold monicRootSentence
+  unfold equalsF
+  rfl
+
+private theorem monicRootSentence.sentence (n : Nat)
+  shows monicRootSentence(n) ∈ sentences(orderedRingSignature)
+proof
+  obtain ⟨existential, bound, same⟩ := monicRootSentence.body at n
+  rw same
+  exact (allBelow.sentence with existential, bound).left
+
+private theorem lessF.formula (a b : Set)
+  requires left : a ∈ terms(orderedRingSignature)
+  requires right : b ∈ terms(orderedRingSignature)
+  shows lessF(a, b) ∈ formulas(orderedRingSignature)
+proof
+  have signature := (ringSignature.signature).right
+  obtain ⟨shape, funTyped, relTyped⟩ := signature
+  have symbol : 0 ∈ Signature.rels(orderedRingSignature)
+    unfold orderedRingSignature
+    simp [Signature.mk.rels]
+  have arity : Signature.relArity(orderedRingSignature)(0) = 2
+    unfold orderedRingSignature at relTyped
+    rw [Signature.mk.rels, Signature.mk.relArity] at relTyped
+    have inside : 0 ∈ {0} by simp
+    have related : relates({(0, 2)}, 0, 2) by simp [relates]
+    unfold orderedRingSignature
+    rw Signature.mk.relArity
+    exact FunctionBetween.apply_value with relTyped, inside, related
+  have tuple : a :: b :: [] ∈ tuples(terms(orderedRingSignature), 2)
+    apply tuples.mem_iff.backward
+    have list : List(terms(orderedRingSignature), a :: b :: []) by typecheck
+    refine ⟨list, ?_⟩
+    rw [length, length, length]
+    rfl
+  rw ← arity at tuple
+  have atom := formulas.rel with (ringSignature.signature).right, symbol, tuple
+  rw [argList, argList, argList] at atom
+  unfold lessF
+  exact atom
+
+private theorem squareRoots.body
+  shows imp(disj(lessF(zeroT, Term.var(0)), Formula.eq(Term.var(0), zeroT)),
+      Formula.ex(1, Formula.eq(mulT(Term.var(1), Term.var(1)), Term.var(0)))) ∈
+      formulas(orderedRingSignature) ∧
+    squareRoots = allBelow(1, imp(disj(lessF(zeroT, Term.var(0)),
+      Formula.eq(Term.var(0), zeroT)),
+      Formula.ex(1, Formula.eq(mulT(Term.var(1), Term.var(1)), Term.var(0)))))
+proof
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have oneNat : 1 ∈ ℕ by typecheck
+  have xTerm := terms.var at orderedRingSignature, 0 with zeroNat
+  have yTerm := terms.var at orderedRingSignature, 1 with oneNat
+  obtain ⟨zero, _⟩ := terms.builders with xTerm, xTerm
+  obtain ⟨_, _, _, product, _⟩ := terms.builders with yTerm, yTerm
+  have less := lessF.formula with zero, xTerm
+  have equal := formulas.eq with xTerm, zero
+  have square := formulas.eq with product, xTerm
+  have root := formulas.ex_iff.backward with ⟨oneNat, square⟩
+  have hypothesis : disj(lessF(zeroT, Term.var(0)), Formula.eq(Term.var(0), zeroT)) ∈
+      formulas(orderedRingSignature)
+    unfold disj
+    rw [formulas.neg_iff, formulas.conj_iff, formulas.neg_iff, formulas.neg_iff]
+    exact ⟨less, equal⟩
+  have body : imp(disj(lessF(zeroT, Term.var(0)), Formula.eq(Term.var(0), zeroT)),
+      Formula.ex(1, Formula.eq(mulT(Term.var(1), Term.var(1)), Term.var(0)))) ∈
+      formulas(orderedRingSignature)
+    unfold imp
+    rw [formulas.neg_iff, formulas.conj_iff, formulas.neg_iff]
+    exact ⟨hypothesis, root⟩
+  refine ⟨body, ?_⟩
+  rw [allBelow, allBelow]
+  unfold squareRoots
+  unfold vx
+  unfold vy
+  unfold equalsF
+  rfl
+
+private theorem squareRoots.sentence
+  shows squareRoots ∈ sentences(orderedRingSignature)
+proof
+  obtain ⟨body, same⟩ := squareRoots.body
+  have bound : freeVars(imp(disj(lessF(zeroT, Term.var(0)), Formula.eq(Term.var(0), zeroT)),
+      Formula.ex(1, Formula.eq(mulT(Term.var(1), Term.var(1)), Term.var(0))))) ⊆ 1
+    simp [imp, disj, lessF, freeVars, termVars, zeroT, mulT]
+    intros x hx
+    have zeroIn := membership.self_successor at 0
+    rcases hx with isZero | inner
+    . cases isZero with first | second
+      . rwa first
+      . rwa second
+    . obtain ⟨options, distinct⟩ := inner
+      rcases options with ones | isZero
+      . cases ones with first | second
+        . exfalso
+          exact distinct with first
+        . exfalso
+          exact distinct with second
+      . rwa isZero
+  have closed := (allBelow.sentence with body, bound).left
+  rw same
+  exact closed
 
 theorem rcfAxioms.theory
   shows Theory(orderedRingSignature, rcfAxioms)
 proof
-  sorry
+  have ordered := (fieldAxioms.theory).right.right.right
+  unfold Theory at ordered
+  unfold Theory
+  intros σ member
+  unfold rcfAxioms at member
+  simp at member
+  rcases member with inOrdered | isSquares | inOdd
+  . exact ordered with σ, inOrdered
+  . rw isSquares
+    exact squareRoots.sentence
+  . obtain ⟨n, nOdd, same⟩ := inOdd
+    have nNat := (oddNats.membership.forward with nOdd).left
+    rw ← same
+    exact monicRootSentence.sentence at n
+
+-- The semantics: a universal closure holds when its body holds under every
+-- assignment, and the operations of the ring of a structure are the
+-- structure's functions on two-element lists.
+private theorem allBelow.models_iff (L M ψ : Set) (n : Nat)
+  requires structure : Structure(M, L)
+  requires formula : ψ ∈ formulas(L)
+  shows M ⊨ allBelow(n, ψ) ↔ (∀ s ∈ assignments(M), Satisfies(M, ψ, s))
+proof
+  induction n generalizing ψ with
+  | zero =>
+    intros ψ formula
+    rw allBelow
+    have sub := satisfies.subset at M, ψ with (formulas.datatype with formula)
+    unfold Models
+    constructor
+    . intros equal s hs
+      unfold Satisfies
+      rw equal
+      exact hs
+    . intro every
+      ext s
+      constructor
+      . intro member
+        exact sub with s, member
+      . intro member
+        have holds := every with s, member
+        unfold Satisfies at holds
+        exact holds
+  | succ(k) using ih =>
+    intros ψ formula
+    have kNat : k ∈ ℕ by typecheck
+    have universal := formulas.all_iff.backward with ⟨kNat, formula⟩
+    rw [allBelow, (ih with all(k, ψ), universal)]
+    constructor
+    . intros every s hs
+      have atS := every with s, hs
+      have function := assignments.mem_iff.forward with hs
+      have inU := FunctionBetween.apply_closed with function, kNat
+      have moved := (Satisfies.all_iff with structure, formula, hs, kNat).forward with atS, s(k), inU
+      have back := assign.assignment with hs, kNat, inU
+      have agree : ∀ i ∈ freeVars(ψ), assign(s, k, s(k))(i) = s(i)
+        intros i hi
+        have iNat := (freeVars.finite with formula).right with i, hi
+        by_cases same : i = k
+        . rw [same, (assign.same with hs, kNat)]
+        . exact assign.other with hs, iNat, same
+      exact (Satisfies.coincidence with structure, formula, back, hs, agree).forward with moved
+    . intros every s hs
+      apply (Satisfies.all_iff with structure, formula, hs, kNat).backward
+      intros a ha
+      exact every with assign(s, k, a), (assign.assignment with hs, kNat, ha)
+
+private theorem binaryOf.apply (A G x y : Set)
+  requires left : x ∈ A
+  requires right : y ∈ A
+  shows call2(binaryOf(A, G), x, y) = G(x :: y :: [])
+proof
+  have lambda : LambdaOn(binaryOf(A, G), A × A)
+    unfold LambdaOn
+    refine ⟨?_, ?_, ?_⟩
+    . unfold Functional
+      intros p v hv w hw
+      unfold relates at hv
+      unfold relates at hw
+      simp [binaryOf] at hv
+      simp [binaryOf] at hw
+      obtain ⟨q, hq, first⟩ := hv
+      obtain ⟨r, hr, second⟩ := hw
+      obtain ⟨qp, vValue⟩ := orderedPair.injective with first
+      obtain ⟨rp, wValue⟩ := orderedPair.injective with second
+      rw [← vValue, ← wValue, qp, rp]
+    . intros e he
+      simp [binaryOf] at he
+      obtain ⟨q, hq, shape⟩ := he
+      rw ← shape
+      exact ⟨q, hq, G(fst(q) :: snd(q) :: []), rfl⟩
+    . intros p hp
+      witness G(fst(p) :: snd(p) :: [])
+      simp [binaryOf, hp]
+  have pair := product.pair with left, right
+  have member : ((x, y), G(x :: y :: [])) ∈ binaryOf(A, G)
+    simp [binaryOf]
+    refine ⟨(x, y), pair, ?_⟩
+    rw [fst.pair, snd.pair]
+  unfold call2
+  exact LambdaOn.apply with lambda, member
+
+private theorem ringOfStructure.value (M s a b : Set)
+  requires structure : Structure(M, orderedRingSignature)
+  requires assignment : s ∈ assignments(M)
+  requires left : a ∈ terms(orderedRingSignature)
+  requires right : b ∈ terms(orderedRingSignature)
+  shows value(M, s, zeroT) = Ring.zero(ringOfStructure(M)) ∧
+    value(M, s, oneT) = Ring.one(ringOfStructure(M)) ∧
+    value(M, s, addT(a, b)) =
+      call2(Ring.add(ringOfStructure(M)), value(M, s, a), value(M, s, b)) ∧
+    value(M, s, mulT(a, b)) =
+      call2(Ring.mul(ringOfStructure(M)), value(M, s, a), value(M, s, b))
+proof
+  have va := value.mem with structure, assignment, left
+  have vb := value.mem with structure, assignment, right
+  have sum := binaryOf.apply at Structure.universe(M), Structure.func(M)(2),
+    value(M, s, a), value(M, s, b) with va, vb
+  have product := binaryOf.apply at Structure.universe(M), Structure.func(M)(3),
+    value(M, s, a), value(M, s, b) with va, vb
+  unfold ringOfStructure
+  rw [Ring.mk.zero, Ring.mk.one, Ring.mk.add, Ring.mk.mul, sum, product]
+  unfold zeroT
+  unfold oneT
+  unfold addT
+  unfold mulT
+  simp [value]
+
+private theorem lessOfStructure.relates_iff (M x y : Set)
+  shows relates(lessOfStructure(M), x, y) ↔
+    x ∈ Structure.universe(M) ∧ y ∈ Structure.universe(M) ∧
+      x :: y :: [] ∈ Structure.rel(M)(0)
+proof
+  unfold relates
+  simp [lessOfStructure, fst.pair, snd.pair, product.pair_membership]
+
+private theorem lessF.satisfies_iff (M s a b : Set)
+  requires assignment : s ∈ assignments(M)
+  shows Satisfies(M, lessF(a, b), s) ↔
+    value(M, s, a) :: value(M, s, b) :: [] ∈ Structure.rel(M)(0)
+proof
+  unfold lessF
+  rw Satisfies.rel_iff with assignment
+  simp [value]
+
+private theorem squareRoots.body_iff (M s : Set)
+  requires structure : Structure(M, orderedRingSignature)
+  requires assignment : s ∈ assignments(M)
+  shows Satisfies(M, imp(disj(lessF(zeroT, Term.var(0)), Formula.eq(Term.var(0), zeroT)),
+      Formula.ex(1, Formula.eq(mulT(Term.var(1), Term.var(1)), Term.var(0)))), s) ↔
+    ((s(0) = Ring.zero(ringOfStructure(M)) ∨
+        relates(lessOfStructure(M), Ring.zero(ringOfStructure(M)), s(0))) →
+      ∃ y ∈ Structure.universe(M), call2(Ring.mul(ringOfStructure(M)), y, y) = s(0))
+proof
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have oneNat : 1 ∈ ℕ by typecheck
+  have xTerm := terms.var at orderedRingSignature, 0 with zeroNat
+  have yTerm := terms.var at orderedRingSignature, 1 with oneNat
+  have function := assignments.mem_iff.forward with assignment
+  have xIn := FunctionBetween.apply_closed with function, zeroNat
+  obtain ⟨zeroValue, _⟩ := ringOfStructure.value with structure, assignment, xTerm, xTerm
+  obtain ⟨zero, _⟩ := terms.builders with xTerm, xTerm
+  have zeroIn := value.mem with structure, assignment, zero
+  rw zeroValue at zeroIn
+  have less : Satisfies(M, lessF(zeroT, Term.var(0)), s) ↔
+      relates(lessOfStructure(M), Ring.zero(ringOfStructure(M)), s(0))
+    rw [lessF.satisfies_iff with assignment, zeroValue, value.var, lessOfStructure.relates_iff]
+    constructor
+    . intro member
+      exact ⟨zeroIn, xIn, member⟩
+    . intro both
+      exact both.right.right
+  have equal : Satisfies(M, Formula.eq(Term.var(0), zeroT), s) ↔
+      s(0) = Ring.zero(ringOfStructure(M))
+    rw [Satisfies.eq_iff with assignment, zeroValue, value.var]
+  have root : Satisfies(M, Formula.ex(1, Formula.eq(mulT(Term.var(1), Term.var(1)),
+      Term.var(0))), s) ↔
+      (∃ y ∈ Structure.universe(M), call2(Ring.mul(ringOfStructure(M)), y, y) = s(0))
+    rw Satisfies.ex_iff with assignment
+    have distinct : 0 ≠ 1 by arith
+    constructor
+    . intro witness
+      obtain ⟨a, ha, holds⟩ := witness
+      have moved := assign.assignment with assignment, oneNat, ha
+      obtain ⟨_, _, _, product⟩ := ringOfStructure.value with structure, moved, yTerm, yTerm
+      rw [Satisfies.eq_iff with moved, product, value.var, value.var,
+        (assign.same with assignment, oneNat), (assign.other with assignment, zeroNat, distinct)]
+        at holds
+      exact ⟨a, ha, holds⟩
+    . intro witness
+      obtain ⟨a, ha, holds⟩ := witness
+      have moved := assign.assignment with assignment, oneNat, ha
+      obtain ⟨_, _, _, product⟩ := ringOfStructure.value with structure, moved, yTerm, yTerm
+      refine ⟨a, ha, ?_⟩
+      rw [Satisfies.eq_iff with moved, product, value.var, value.var,
+        (assign.same with assignment, oneNat), (assign.other with assignment, zeroNat, distinct)]
+      exact holds
+  rw [Satisfies.imp_iff with assignment, Satisfies.disj_iff with assignment, less, equal, root]
+  tauto
+
+private theorem squareRoots.models_iff (M : Set)
+  requires structure : Structure(M, orderedRingSignature)
+  shows M ⊨ squareRoots ↔
+    (∀ x ∈ Ring.carrier(ringOfStructure(M)),
+      (x = Ring.zero(ringOfStructure(M)) ∨
+        relates(lessOfStructure(M), Ring.zero(ringOfStructure(M)), x)) →
+      ∃ y ∈ Ring.carrier(ringOfStructure(M)), call2(Ring.mul(ringOfStructure(M)), y, y) = x)
+proof
+  obtain ⟨body, same⟩ := squareRoots.body
+  have carrier : Ring.carrier(ringOfStructure(M)) = Structure.universe(M)
+    unfold ringOfStructure
+    rw Ring.mk.carrier
+  rw [same, (allBelow.models_iff with structure, body), carrier]
+  constructor
+  . intros every x hx nonnegative
+    obtain ⟨s, hs⟩ := assignments.nonempty with structure
+    have zeroNat : 0 ∈ ℕ by typecheck
+    have moved := assign.assignment with hs, zeroNat, hx
+    have holds := (squareRoots.body_iff with structure, moved).forward with (every with
+      assign(s, 0, x), moved)
+    have atZero := assign.same at M, s, 0, x with hs, zeroNat
+    rw ← atZero at nonnegative
+    obtain ⟨y, hy, square⟩ := holds with nonnegative
+    rw atZero at square
+    exact ⟨y, hy, square⟩
+  . intros every s hs
+    apply (squareRoots.body_iff with structure, hs).backward
+    have zeroNat : 0 ∈ ℕ by typecheck
+    have xIn := FunctionBetween.apply_closed with (assignments.mem_iff.forward with hs), zeroNat
+    exact every with s(0), xIn
+
+-- The monic root sentences: the coefficients v₀, …, vₙ₋₁ of an assignment
+-- form a list, grown at its top end as the sum monicSum grows, and Horner's
+-- rule over that list is the sum plus the leading power.
+private theorem coefficientWindow.snoc (A f : Set) (start k : Nat)
+  requires function : f : ℕ → A
+  shows coefficientWindow(f, start, succ(k)) =
+    append(f(start + k) :: [], coefficientWindow(f, start, k))
+proof
+  induction k generalizing start with
+  | zero =>
+    intros start startNat
+    rw [coefficientWindow, coefficientWindow, coefficientWindow, add.right_unit, append.nil]
+  | succ(j) using ih =>
+    intros start startNat
+    have startIn := nat.omega.forward at start with *
+    have head := FunctionBetween.apply_closed with function, startIn
+    have tail := coefficientWindow.closed at A, f, succ(start), j with function
+    have shift := add.successor_shift at start, j
+    have inner := ih with succ(start)
+    have left : coefficientWindow(f, start, succ(succ(j))) =
+        f(start) :: coefficientWindow(f, succ(start), succ(j)) by rw coefficientWindow
+    have right : coefficientWindow(f, start, succ(j)) =
+        f(start) :: coefficientWindow(f, succ(start), j) by rw coefficientWindow
+    rw [left, right, inner, shift, (append.cons with head)]
+
+private theorem monicValue.snoc (A f plus times t x c : Set) (cs : List(A))
+  requires element : c ∈ A
+  shows monicValue{A}(f, plus, times, t, x, append(c :: [], cs)) =
+    monicValue{A}(f, plus, times, plus(f(c), times(x, t)), x, cs)
+proof
+  induction cs
+  | List.nil =>
+    rw [append.nil, monicValue, monicValue, monicValue]
+  | List.cons(a, rest) using ih =>
+    rw [(append.cons with h_a), monicValue, monicValue, ih]
+
+private theorem monicSum.horner (M R σ n : Set) (k : Nat)
+  requires structure : Structure(M, orderedRingSignature)
+  requires ring : CommRing(R)
+  requires same : ringOfStructure(M) = R
+  requires assignment : σ ∈ assignments(M)
+  requires nNat : n ∈ ℕ
+  shows ∀ t ∈ Ring.carrier(R), monicValue{Ring.carrier(R)}(identity(Ring.carrier(R)), Ring.add(R),
+      Ring.mul(R), t, σ(n), coefficientWindow(σ, 0, k)) =
+    value(M, σ, monicSum(n, k)) + value(M, σ, powT(Term.var(n), k)) * t
+proof
+  have carrier : Ring.carrier(R) = Structure.universe(M)
+    rw ← same
+    unfold ringOfStructure
+    rw Ring.mk.carrier
+  have function := assignments.mem_iff.forward with assignment
+  rw ← carrier at function
+  have xTerm := terms.var at orderedRingSignature, n with nNat
+  have xIn := FunctionBetween.apply_closed with function, nNat
+  induction k with
+  | zero =>
+    intros t top
+    obtain ⟨zeroValue, oneValue, _⟩ := ringOfStructure.value with structure, assignment, xTerm, xTerm
+    rw [same] at zeroValue
+    rw [same] at oneValue
+    rw [coefficientWindow, monicValue, monicSum, powT, zeroValue, oneValue]
+    ring
+  | succ(j) using ih =>
+    intros t top
+    have jNat : j ∈ ℕ by typecheck
+    have start : 0 + j = j
+      rw add.commutative
+      exact add.right_unit
+    have cIn := FunctionBetween.apply_closed with function, jNat
+    have yTerm := terms.var at orderedRingSignature, j with jNat
+    obtain ⟨power, _⟩ := powT.term at Term.var(n), j with xTerm
+    obtain ⟨sum, _⟩ := monicSum.term at n, j with nNat
+    obtain ⟨_, _, _, product, _⟩ := terms.builders with yTerm, power
+    obtain ⟨_, _, _, nextPower⟩ := ringOfStructure.value with structure, assignment, power, xTerm
+    obtain ⟨_, _, _, term⟩ := ringOfStructure.value with structure, assignment, yTerm, power
+    obtain ⟨_, _, nextSum, _⟩ := ringOfStructure.value with structure, assignment, sum, product
+    rw [(coefficientWindow.snoc with function), start, (monicValue.snoc with cIn),
+      (identity.apply with cIn)]
+    have inner : σ(j) + σ(n) * t ∈ Ring.carrier(R) by typecheck
+    rw [(ih with σ(j) + σ(n) * t, inner), monicSum, powT, nextSum, term, nextPower, same,
+      value.var, value.var]
+    have sumIn := value.mem with structure, assignment, sum
+    have powerIn := value.mem with structure, assignment, power
+    rw ← carrier at sumIn
+    rw ← carrier at powerIn
+    ring
+
+private theorem coefficientWindow.assign (M s x : Set) (n start k : Nat)
+  requires assignment : s ∈ assignments(M)
+  requires bound : start + k ≤ n
+  shows coefficientWindow(assign(s, n, x), start, k) = coefficientWindow(s, start, k)
+proof
+  have nNat : n ∈ ℕ by typecheck
+  induction k generalizing start with
+  | zero =>
+    intros start startNat bound
+    rw [coefficientWindow, coefficientWindow]
+  | succ(j) using ih =>
+    intros start startNat bound
+    have startIn : start ∈ ℕ by typecheck
+    have distinct : start ≠ n
+      have shift := add.successor_shift at start, j
+      rw shift at bound
+      arith
+    have next : succ(start) + j ≤ n
+      have shift := add.successor_shift at start, j
+      rwa shift at bound
+    have inner := ih with succ(start), next
+    rw [coefficientWindow, coefficientWindow, inner, (assign.other with assignment, startIn, distinct)]
+
+private theorem monicRootSentence.body_iff (M R s : Set) (n : Nat)
+  requires structure : Structure(M, orderedRingSignature)
+  requires ring : CommRing(R)
+  requires same : ringOfStructure(M) = R
+  requires assignment : s ∈ assignments(M)
+  shows Satisfies(M, Formula.ex(n, Formula.eq(addT(powT(Term.var(n), n), monicSum(n, n)),
+      zeroT)), s) ↔
+    (∃ x ∈ Ring.carrier(R), monicValue{Ring.carrier(R)}(identity(Ring.carrier(R)), Ring.add(R),
+      Ring.mul(R), Ring.one(R), x, coefficientWindow(s, 0, n)) = Ring.zero(R))
+proof
+  have carrier : Ring.carrier(R) = Structure.universe(M)
+    rw ← same
+    unfold ringOfStructure
+    rw Ring.mk.carrier
+  have nNat : n ∈ ℕ by typecheck
+  have xTerm := terms.var at orderedRingSignature, n with nNat
+  obtain ⟨power, _⟩ := powT.term at Term.var(n), n with xTerm
+  obtain ⟨sum, _⟩ := monicSum.term at n, n with nNat
+  have bound : 0 + n ≤ n
+    rw add.commutative
+    rw add.right_unit
+    arith
+  have atPoint : ∀ a ∈ Ring.carrier(R),
+      Satisfies(M, Formula.eq(addT(powT(Term.var(n), n), monicSum(n, n)), zeroT),
+        assign(s, n, a)) ↔
+      monicValue{Ring.carrier(R)}(identity(Ring.carrier(R)), Ring.add(R), Ring.mul(R),
+        Ring.one(R), a, coefficientWindow(s, 0, n)) = Ring.zero(R)
+    intros a ha
+    have aU := ha
+    rw carrier at aU
+    have moved := assign.assignment with assignment, nNat, aU
+    obtain ⟨zeroValue, _, total, _⟩ := ringOfStructure.value with structure, moved, power, sum
+    rw same at zeroValue
+    rw same at total
+    have oneIn : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+    have horner := monicSum.horner at M, R, assign(s, n, a), n, n with structure, ring, same,
+      moved, nNat
+    have atOne := horner with Ring.one(R), oneIn
+    rw [(assign.same with assignment, nNat), (coefficientWindow.assign with assignment, bound)]
+      at atOne
+    have sumIn := value.mem with structure, moved, sum
+    have powerIn := value.mem with structure, moved, power
+    rw ← carrier at sumIn
+    rw ← carrier at powerIn
+    have swap : value(M, assign(s, n, a), monicSum(n, n)) +
+        value(M, assign(s, n, a), powT(Term.var(n), n)) * Ring.one(R) =
+      value(M, assign(s, n, a), powT(Term.var(n), n)) +
+        value(M, assign(s, n, a), monicSum(n, n)) by ring
+    rw [Satisfies.eq_iff with moved, total, zeroValue, atOne, swap]
+  rw Satisfies.ex_iff with assignment
+  rw ← carrier
+  constructor
+  . intro witness
+    obtain ⟨a, ha, holds⟩ := witness
+    exact ⟨a, ha, ((atPoint with a, ha).forward with holds)⟩
+  . intro witness
+    obtain ⟨a, ha, holds⟩ := witness
+    exact ⟨a, ha, ((atPoint with a, ha).backward with holds)⟩
+
+private theorem monicRootSentence.models_iff (M R : Set) (n : Nat)
+  requires structure : Structure(M, orderedRingSignature)
+  requires ring : CommRing(R)
+  requires same : ringOfStructure(M) = R
+  shows M ⊨ monicRootSentence(n) ↔
+    (∀ cs, List(Ring.carrier(R), cs) → length{Ring.carrier(R)}(cs) = n →
+      ∃ x ∈ Ring.carrier(R), monicValue{Ring.carrier(R)}(identity(Ring.carrier(R)),
+        Ring.add(R), Ring.mul(R), Ring.one(R), x, cs) = Ring.zero(R))
+proof
+  have carrier : Ring.carrier(R) = Structure.universe(M)
+    rw ← same
+    unfold ringOfStructure
+    rw Ring.mk.carrier
+  obtain ⟨existential, _, shape⟩ := monicRootSentence.body at n
+  rw [shape, (allBelow.models_iff with structure, existential)]
+  constructor
+  . intros every cs list size
+    have zeroIn : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+    have function : (i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R), cs, i)) :
+        ℕ → Ring.carrier(R) by typecheck
+    have assignment : (i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R), cs, i)) ∈
+        assignments(M)
+      apply assignments.mem_iff.backward
+      rw ← carrier
+      exact function
+    have holds := every with (i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R), cs, i)),
+      assignment
+    have window : coefficientWindow((i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R),
+        cs, i)), 0, n) = cs
+      have windowList := coefficientWindow.closed at Ring.carrier(R),
+        (i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R), cs, i)), 0, n with function
+      have windowSize := coefficientWindow.length at Ring.carrier(R),
+        (i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R), cs, i)), 0, n with function
+      have extensional := listCoefficient.ext_iff at Ring.carrier(R), Ring.zero(R),
+        coefficientWindow((i ∈ ℕ ↦ listCoefficient{Ring.carrier(R)}(Ring.zero(R), cs, i)), 0, n),
+        cs with windowList, list
+      apply extensional.backward
+      rw [windowSize, size]
+      refine ⟨rfl, ?_⟩
+      intros k kNat bound
+      have start : 0 + k = k
+        rw add.commutative
+        exact add.right_unit
+      have kIn : k ∈ ℕ by typecheck
+      rw windowSize at bound
+      rw [(coefficientWindow.coefficient with function, bound), start]
+      simp [kIn]
+    rw [(monicRootSentence.body_iff with structure, ring, same, assignment), window] at holds
+    exact holds
+  . intros every s hs
+    apply (monicRootSentence.body_iff with structure, ring, same, hs).backward
+    have function := assignments.mem_iff.forward with hs
+    rw ← carrier at function
+    have list := coefficientWindow.closed at Ring.carrier(R), s, 0, n with function
+    have size := coefficientWindow.length at Ring.carrier(R), s, 0, n with function
+    exact every with coefficientWindow(s, 0, n), list, size
 
 theorem rcfAxioms.models_iff (M : Set)
   requires structure : Structure(M, orderedRingSignature)
   shows ModelOf(orderedRingSignature, M, rcfAxioms) ↔
     RealClosedField(ringOfStructure(M), lessOfStructure(M))
 proof
-  sorry
+  have fieldIff := orderedFieldAxioms.models_iff with structure
+  have squaresIff := squareRoots.models_iff with structure
+  constructor
+  . intro model
+    obtain ⟨_, every⟩ := model
+    have orderedModel : ModelOf(orderedRingSignature, M, orderedFieldAxioms)
+      refine ⟨structure, ?_⟩
+      intros σ hσ
+      have member : σ ∈ rcfAxioms by simp [rcfAxioms, hσ]
+      exact every with σ, member
+    have ordered := fieldIff.forward with orderedModel
+    have ring : CommRing(ringOfStructure(M)) by typecheck
+    have squaresIn : squareRoots ∈ rcfAxioms by simp [rcfAxioms]
+    have squares := squaresIff.forward with (every with squareRoots, squaresIn)
+    unfold RealClosedField
+    refine ⟨ordered, squares, ?_⟩
+    intros cs list odd
+    have nNat : length{Ring.carrier(ringOfStructure(M))}(cs) ∈ ℕ by typecheck
+    have oddIn : length{Ring.carrier(ringOfStructure(M))}(cs) ∈ oddNats by simp [oddNats, nNat, odd]
+    have sentenceIn : monicRootSentence(length{Ring.carrier(ringOfStructure(M))}(cs)) ∈ rcfAxioms
+      simp [rcfAxioms, oddRootSentences, oddIn]
+    have roots := (monicRootSentence.models_iff at M, ringOfStructure(M),
+      length{Ring.carrier(ringOfStructure(M))}(cs) with structure, ring, rfl).forward with
+      (every with monicRootSentence(length{Ring.carrier(ringOfStructure(M))}(cs)), sentenceIn)
+    exact roots with cs, list, rfl
+  . intro closed
+    obtain ⟨ordered, squares, roots⟩ := closed
+    have ring : CommRing(ringOfStructure(M)) by typecheck
+    obtain ⟨_, orderedEvery⟩ := fieldIff.backward with ordered
+    have squaresHold := squaresIff.backward with squares
+    refine ⟨structure, ?_⟩
+    intros σ hσ
+    unfold rcfAxioms at hσ
+    simp at hσ
+    rcases hσ with inOrdered | isSquares | inOdd
+    . exact orderedEvery with σ, inOrdered
+    . rw isSquares
+      exact squaresHold
+    . obtain ⟨n, nOdd, same⟩ := inOdd
+      obtain ⟨nNat, odd⟩ := oddNats.membership.forward with nOdd
+      rw ← same
+      apply (monicRootSentence.models_iff at M, ringOfStructure(M), n with structure, ring,
+        rfl).backward
+      intros cs list size
+      rw ← size at odd
+      exact roots with cs, list, odd
 
 theorem rcfAxioms.real_closed (R lt : Set)
   requires closed : RealClosedField(R, lt)
   shows ModelOf(orderedRingSignature, orderedRingStructure(R, lt), rcfAxioms)
 proof
-  sorry
+  have copy := closed
+  obtain ⟨ordered, _⟩ := copy
+  have ring : Ring(R) by typecheck
+  obtain ⟨_, order, _⟩ := ordered
+  obtain ⟨strict, _⟩ := order
+  obtain ⟨relation, _⟩ := strict
+  unfold RelationBetween at relation
+  have structure := orderedRingStructure.structure with ring, relation
+  obtain ⟨sameRing, sameLess⟩ := lessOfStructure.ordered with ring, relation
+  apply (rcfAxioms.models_iff with structure).backward
+  rw [sameRing, sameLess]
+  exact closed
 
 -- The equivalent characterization, for later: F is real closed exactly
 -- when it is not algebraically closed but F(√−1) is.

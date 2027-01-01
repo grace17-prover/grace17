@@ -704,7 +704,10 @@ takes `Algebra.Ring.Integers`, `Algebra.Ring.Subring`,
 `Algebra.Polynomial.BundledEvaluation` and `Cardinal.NaturalSum`,
 `AxGrothendieck` also `Complex.Field`, and `ValuedFields` also
 `Algebra.Ring.Quotient` and `Int.Order`; `RealClosed` takes
-`Algebra.OrderedField.Defs`, `Nat.Parity`, `Real.Sqrt`, and `Real.Field`;
+`Algebra.OrderedField.Defs`, `Nat.Parity`, `Real.Sqrt`, `Real.Field`,
+`Real.Natural`, `Real.HarmonicSeries` (the Archimedean property),
+`Real.Analysis.IntermediateValue`, and `Real.Analysis.Differentiation`
+(constant functions are continuous);
 `ParametricPolynomials` takes `List.TakeDrop`, `Cardinal.ListSupport`,
 and `Algebra.Polynomial.Horner`; `RootDiagrams` takes
 `Cardinal.NaturalSum`; `InfinitesimalCalculus` takes
@@ -983,6 +986,35 @@ accept the first form.
     `exact ⟨ts, tuple, rfl⟩` fails with `dedent after completing local
     proof applied`; the message should say that `simp` already closed the
     goal.
+21. **A lambda in a goal after `induction` on a list is not the lambda
+    written with the same text.** In `reals.monic_continuous`, stated as
+    `Continuous((x ∈ ℝ ↦ monicValue{ℝ}(…, x, cs)))` with `(cs : List(ℝ))`,
+    the nil case proved `Continuous((y ∈ ℝ ↦ monicValue{ℝ}(…, y, [])))`
+    and `exact` answered `proof establishes Continuous((x ∈ ℝ ↦
+    monicValue(ℝ, identity(ℝ), realAdd, realMul, realOne, x, []))), but the
+    goal is Continuous((x ∈ ℝ ↦ monicValue(ℝ, identity(ℝ), realAdd,
+    realMul, realOne, x, [])))`; with the premises named instead,
+    `Continuous.of_pointwise: named premise function
+    (FunctionBetween((x ∈ ℝ ↦ …), ℝ, ℝ)) matches no requirement`. The two
+    terms print alike and are different lambdas. Workaround: state the
+    lemma for every g with `∀ x ∈ ℝ, g(x) = …` and instantiate it with a
+    lambda only outside the induction.
+22. **A comparison with an unplaced operand reads in ℕ without a word.**
+    `shows … 1 ≤ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne,
+    x, cs)` is accepted as the natural-number order, and the proof then
+    fails in `linarith` with `arith could not construct the negated
+    comparison: realOne is not known to be a natural number`. Workaround:
+    `(1:R) ≤ …`. The statement should be refused, or the operand placed
+    in ℝ from the carrier of `monicValue{ℝ}`.
+23. **`succ(j)` in a `have` inside an induction branch is not placed in
+    ℕ.** In `induction k generalizing start with | succ(j) using ih`,
+    `have shift : succ(start) + j = start + succ(j) by …` fails with
+    `cannot resolve notation + for operand types Nat, ?; candidates are
+    Nat; untyped; Ordinal; Integer; Rational; Real`, while the same line
+    checks in `coefficientWindow.length_below` of `List/Sequence`.
+    Workaround: `add.successor_shift at start, j`. Gap 17 recurs here as
+    well: failures in the private helpers of RealClosed are reported under
+    the public theorem before them.
 
 ## References
 
@@ -1017,7 +1049,7 @@ accept the first form.
 | Hyperreals | 17 | 0 | 17 |
 | Nonstandard | 25 | 0 | 25 |
 | InfinitesimalCalculus | 22 | 0 | 22 |
-| RealClosed | 7 | 0 | 7 |
+| RealClosed | 44 | 43 | 1 |
 | HyperrealsRealClosed | 3 | 0 | 3 |
 | ParametricPolynomials | 10 | 0 | 10 |
 | RealClosedPolynomials | 5 | 0 | 5 |
@@ -1041,6 +1073,14 @@ Statements found false as first written, and restated:
   B = {0}, A ∩ B is in U but A is not, since U holds only subsets of I.
 
 Statements that could not be proved as first written, and restated:
+
+- `RealClosedField.parts` now requires `Ring.Data(R)`: `OrderedField(R,
+  lt)` contains `Field(R)`, whose first conjunct is `Ring.Data(R)`, that R
+  is a value of the `Ring` structure; the projections of a set that is not
+  such a value are not constrained by any law, so the pieces satisfying
+  `IsRealClosedField` say nothing about the shape of R, and the backward
+  direction cannot be proved. With the requirement both directions are
+  proved.
 
 - `Models.conj_iff` now requires `Formula(σ)` and `Formula(τ)`:
   satisfaction is defined by equations on the constructors of `Formula`
