@@ -307,11 +307,229 @@ proof
   unfold atLeast
   exact (allBelow.sentence with formula, vars).right
 
+-- An assignment extending a map on n by a fixed element.
+private def extendBy (f n a i : Set) : Set := if i ∈ n then f(i) else a
+
+-- Satisfaction of the existential closure and of "pairwise distinct".
+private theorem assign.self (M s x : Set)
+  requires assignment : s ∈ assignments(M)
+  requires xNat : x ∈ ℕ
+  shows assign(s, x, s(x)) = s
+proof
+  have function := assignments.mem_iff.forward with assignment
+  have element := FunctionBetween.apply_closed with function, xNat
+  have moved := assignments.mem_iff.forward with (assign.assignment with assignment, xNat, element)
+  apply FunctionBetween.ext with moved, function
+  intros n hn
+  by_cases same : n = x
+  . rw [same, (assign.same with assignment, xNat)]
+  . exact assign.other with assignment, hn, same
+
+private theorem exBelow.of_body (M : Set) (n : Nat)
+  shows ∀ φ, ∀ s ∈ assignments(M), Satisfies(M, φ, s) → Satisfies(M, exBelow(n, φ), s)
+proof
+  induction n
+  | zero =>
+    intros φ s assignment holds
+    rw exBelow
+    exact holds
+  | succ(k) using ih =>
+    intros φ s assignment holds
+    have kNat : k ∈ ℕ by typecheck
+    have element := FunctionBetween.apply_closed with
+      (assignments.mem_iff.forward with assignment), kNat
+    have witnessed : Satisfies(M, Formula.ex(k, φ), s)
+      apply (Satisfies.ex_iff at M, k, φ, s with assignment).backward
+      rw ← (assign.self with assignment, kNat) at holds
+      exact ⟨s(k), element, holds⟩
+    rw exBelow
+    exact ih with Formula.ex(k, φ), s, assignment, witnessed
+
+private theorem exBelow.body (M : Set) (n : Nat)
+  shows ∀ φ, ∀ s ∈ assignments(M), Satisfies(M, exBelow(n, φ), s) →
+    ∃ t ∈ assignments(M), Satisfies(M, φ, t)
+proof
+  induction n
+  | zero =>
+    intros φ s assignment holds
+    rw exBelow at holds
+    exact ⟨s, assignment, holds⟩
+  | succ(k) using ih =>
+    intros φ s assignment holds
+    have kNat : k ∈ ℕ by typecheck
+    rw exBelow at holds
+    obtain ⟨t, ht, witnessed⟩ := ih with Formula.ex(k, φ), s, assignment, holds
+    obtain ⟨a, ha, inner⟩ := (Satisfies.ex_iff at M, k, φ, t with ht).forward with witnessed
+    exact ⟨assign(t, k, a), (assign.assignment with ht, kNat, ha), inner⟩
+
+private theorem verum.satisfied (L M s : Set)
+  requires structure : Structure(M, L)
+  requires assignment : s ∈ assignments(M)
+  shows Satisfies(M, verum, s)
+proof
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have variable := terms.var at L, 0 with zeroNat
+  have equation := formulas.eq with variable, variable
+  unfold verum
+  apply (Satisfies.all_iff with structure, equation, assignment, zeroNat).backward
+  intros a ha
+  have moved := assign.assignment with assignment, zeroNat, ha
+  exact (Satisfies.eq_iff at M, Term.var(0), Term.var(0), assign(s, 0, a) with moved).backward with rfl
+
+private theorem differentFrom.satisfies_iff (L M s j : Set) (k : Nat)
+  requires structure : Structure(M, L)
+  requires assignment : s ∈ assignments(M)
+  shows Satisfies(M, differentFrom(j, k), s) ↔ (∀ i ∈ k, s(i) ≠ s(j))
+proof
+  induction k
+  | zero =>
+    rw differentFrom
+    constructor
+    . intro holds
+      intros i hi
+      rw nat.zero at hi
+      simp at hi
+    . intro none
+      exact verum.satisfied with structure, assignment
+  | succ(i) using ih =>
+    rw [differentFrom, Satisfies.conj_iff, ih,
+      (Satisfies.neg_iff at M, Formula.eq(Term.var(i), Term.var(j)), s with assignment),
+      (Satisfies.eq_iff at M, Term.var(i), Term.var(j), s with assignment), value.var, value.var]
+    constructor
+    . intro both
+      obtain ⟨earlier, last⟩ := both
+      intros m hm
+      cases (membership.successor_forward with hm) with below | same
+      . exact earlier with m, below
+      . rw same
+        exact last
+    . intro all
+      refine ⟨?_, ?_⟩
+      . intros m hm
+        have either : m ∈ i ∨ m = i
+          left
+          exact hm
+        exact all with m, (membership.successor_backward with either)
+      . exact all with i, (membership.self_successor at i)
+
+private theorem pairwiseDistinct.satisfies_iff (L M s : Set) (n : Nat)
+  requires structure : Structure(M, L)
+  requires assignment : s ∈ assignments(M)
+  shows Satisfies(M, pairwiseDistinct(n), s) ↔ (∀ j ∈ n, ∀ i ∈ j, s(i) ≠ s(j))
+proof
+  induction n
+  | zero =>
+    rw pairwiseDistinct
+    constructor
+    . intro holds
+      intros j hj
+      rw nat.zero at hj
+      simp at hj
+    . intro none
+      exact verum.satisfied with structure, assignment
+  | succ(k) using ih =>
+    rw [pairwiseDistinct, Satisfies.conj_iff, ih,
+      (differentFrom.satisfies_iff at L, M, s, k, k with structure, assignment)]
+    constructor
+    . intro both
+      obtain ⟨earlier, last⟩ := both
+      intros j hj
+      cases (membership.successor_forward with hj) with below | same
+      . exact earlier with j, below
+      . rw same
+        exact last
+    . intro all
+      refine ⟨?_, ?_⟩
+      . intros j hj
+        have either : j ∈ k ∨ j = k
+          left
+          exact hj
+        exact all with j, (membership.successor_backward with either)
+      . exact all with k, (membership.self_successor at k)
+
 theorem atLeast.models_iff (L M : Set) (n : Nat)
   requires structure : Structure(M, L)
   shows M ⊨ atLeast(n) ↔ n ≼ Structure.universe(M)
 proof
-  sorry
+  have sentence := atLeast.sentence at L, n
+  have nSub : n ⊆ ℕ
+    intros i hi
+    have iNat := natural.member at n with i, hi
+    typecheck
+  constructor
+  . intro models
+    obtain ⟨s, assignment⟩ := assignments.nonempty with structure
+    have holds := (Models.sentence_iff with structure, sentence, assignment).forward with models
+    unfold atLeast at holds
+    have body := exBelow.body at M, n
+    obtain ⟨t, ht, distinct⟩ := body with pairwiseDistinct(n), s, assignment, holds
+    have separated := (pairwiseDistinct.satisfies_iff at L, M, t, n with structure, ht).forward
+      with distinct
+    have function := assignments.mem_iff.forward with ht
+    have restricted := restrict.domain_function with function, nSub
+    refine ⟨restrict(t, n), restricted, ?_⟩
+    intros x hx y hy z hz first second
+    have valueX := FunctionBetween.apply_value with restricted, hx, first
+    have valueY := FunctionBetween.apply_value with restricted, hy, second
+    rw restrict.domain_apply with function, nSub, hx at valueX
+    rw restrict.domain_apply with function, nSub, hy at valueY
+    rw ← valueY at valueX
+    have xNat := natural.member at n with x, hx
+    have yNat := natural.member at n with y, hy
+    have xOrdinal := Ordinal.natural at x
+    have yOrdinal := Ordinal.natural at y
+    cases (Ordinal.trichotomy at x with xOrdinal, y, yOrdinal) with below | rest
+    . exfalso
+      exact (separated with y, hy, x, below) with valueX
+    . cases rest with same | above
+      . exact same
+      . exfalso
+        symm at valueX
+        exact (separated with x, hx, y, above) with valueX
+  . intro dominated
+    obtain ⟨f, injective⟩ := dominated
+    have fFunction := injective.left
+    have keptStructure := structure
+    obtain ⟨shape, signature, inhabited, funcTyped, relTyped⟩ := keptStructure
+    obtain ⟨a, ha⟩ := inhabited
+    have values : ∀ i ∈ ℕ, extendBy(f, n, a, i) ∈ Structure.universe(M)
+      intros i hi
+      by_cases inside : i ∈ n
+      . have unfolded : extendBy(f, n, a, i) = f(i)
+          unfold extendBy
+          simp [inside]
+        rw unfolded
+        exact FunctionBetween.apply_closed with fFunction, inside
+      . have unfolded : extendBy(f, n, a, i) = a
+          unfold extendBy
+          simp [inside]
+        rw unfolded
+        exact ha
+    have extended : (k ∈ ℕ ↦ extendBy(f, n, a, k)) : ℕ → Structure.universe(M)
+      typecheck
+    have assignment := assignments.mem_iff.backward with extended
+    have agrees : ∀ i ∈ n, extendBy(f, n, a, i) = f(i)
+      intros i hi
+      unfold extendBy
+      simp [hi]
+    have separated : ∀ j ∈ n, ∀ i ∈ j,
+        (k ∈ ℕ ↦ extendBy(f, n, a, k))(i) ≠ (k ∈ ℕ ↦ extendBy(f, n, a, k))(j)
+      intros j hj i hi same
+      have transitive := Ordinal.transitive with (Ordinal.natural at n)
+      have iIn := transitive with j, hj, i, hi
+      simp [(nSub with i, iIn), (nSub with j, hj)] at same
+      rw [(agrees with i, iIn), (agrees with j, hj)] at same
+      have equal := InjectiveBetween.apply_cancel with injective, iIn, hj, same
+      rw equal at hi
+      exact (membership.irreflexive at j) with hi
+    have distinct := (pairwiseDistinct.satisfies_iff at L, M, (k ∈ ℕ ↦ extendBy(f, n, a, k)), n
+      with structure, assignment).backward with separated
+    have body := exBelow.of_body at M, n
+    have holds := body with pairwiseDistinct(n), (k ∈ ℕ ↦ extendBy(f, n, a, k)), assignment,
+      distinct
+    apply (Models.sentence_iff with structure, sentence, assignment).backward
+    unfold atLeast
+    exact holds
 
 -- A theory with arbitrarily large finite models has an infinite model.
 theorem compactness.infinite_model (L T : Set)
