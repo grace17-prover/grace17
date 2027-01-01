@@ -966,7 +966,7 @@ accept the first form.
 | Syntax | 77 | 77 | 0 |
 | Semantics | 33 | 0 | 33 |
 | Morphisms | 11 | 0 | 11 |
-| Filters | 20 | 19 | 1 |
+| Filters | 20 | 20 | 0 |
 | Ultraproduct | 13 | 0 | 13 |
 | Los | 8 | 0 | 8 |
 | Compactness | 8 | 0 | 8 |
@@ -992,12 +992,11 @@ accept the first form.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **436** | **158** | **278** |
+| **total** | **436** | **159** | **277** |
 <!-- /blueprint-status -->
 
-Statements that are false as written stay admitted until they are
-restated:
+Statements found false as first written, and restated:
 
-- `Ultrafilter.inter_iff` needs `A ⊆ I` and `B ⊆ I`, as
-  `Ultrafilter.union_iff` has: with I = {0}, U = {{0}}, A = {0, 1} and
+- `Ultrafilter.inter_iff` now requires `A ⊆ I` and `B ⊆ I`, as
+  `Ultrafilter.union_iff` does: with I = {0}, U = {{0}}, A = {0, 1} and
   B = {0}, A ∩ B is in U but A is not, since U holds only subsets of I.
