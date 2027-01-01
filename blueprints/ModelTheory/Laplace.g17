@@ -15,6 +15,36 @@ import Grace.Cumulus.Nat.PowLemmas
 import Grace.Cumulus.Cardinal.FiniteUnion
 import Grace.Cumulus.Cardinal.FiniteImage
 
+-- The lower coefficients of the product of two monic polynomials:
+-- (c + X·P)·D = c·D + X·(P·D).
+def monicProduct {A : Set} (plus o times unit : Set) (cs ds : List(A)) → Set
+  | plus, o, times, unit, List.nil, ds => ds
+  | plus, o, times, unit, List.cons(c, rest), ds =>
+    hornerAdd{A}(plus, o, o :: monicProduct(plus, o, times, unit, rest, ds),
+      hornerScale{A}(times, c, append([unit], ds)))
+  descends cs
+
+
+private theorem nat.le_zero (m : Nat)
+  requires bound : m ≤ 0
+  shows m = 0
+proof
+  arith
+
+theorem listTail.length_le (A : Set) (b : List(A)) (n : Nat)
+  requires bound : length{A}(b) ≤ succ(n)
+  shows length{A}(listTail{A}(b)) ≤ n
+proof
+  have bList : List(A, b) by typecheck
+  have shape := List.cases at A, b with bList
+  cases shape with empty | nonempty
+  . rw [empty, listTail, length.nil]
+    arith
+  . obtain ⟨c, cIn, t, tList, bShape⟩ := nonempty
+    rw [bShape, listTail]
+    rw [bShape, (length.cons with cIn)] at bound
+    arith
+
 section Products
 variable (B plus o minus times unit : Set)
 notation ring L := (B, plus, o, minus, times, unit)
@@ -64,6 +94,208 @@ proof
     . obtain ⟨u, uIn, shape⟩ := ih with later
       refine ⟨u, (insert.contains at u, y, listSupport{B}(rest) with uIn), shape⟩
 
+theorem hornerAdd.closed (a b : List(B))
+  shows List(B, hornerAdd{B}(plus, o, a, b))
+proof
+  induction a generalizing b
+  | List.nil =>
+    intros b bList
+    rw hornerAdd
+    typecheck
+  | List.cons(c, t) using ih =>
+    intros b bList
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have head := listHeadOr.closed at B, o, b with zeroIn
+    have sum : L[c + listHeadOr{B}(o, b)] ∈ L by typecheck
+    have rest := ih with listTail{B}(b)
+    rw hornerAdd
+    typecheck
+
+theorem hornerAdd.length (a b : List(B))
+  shows length{B}(hornerAdd{B}(plus, o, a, b)) = length{B}(a)
+proof
+  induction a generalizing b
+  | List.nil =>
+    intros b bList
+    rw hornerAdd
+  | List.cons(c, t) using ih =>
+    intros b bList
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have head := listHeadOr.closed at B, o, b with zeroIn
+    have sum : L[c + listHeadOr{B}(o, b)] ∈ L by typecheck
+    have rest := hornerAdd.closed at B, plus, o, minus, times, unit, t, listTail{B}(b) with ring
+    have inner := ih with listTail{B}(b)
+    rw [hornerAdd, (length.cons with sum), (length.cons with cIn), inner]
+
+-- The full value of a list (leading coefficient 0) peels off its head.
+theorem hornerAt.head_tail (x : Set) (b : List(B))
+  requires element : x ∈ L
+  shows hornerAt{B}(plus, times, o, x, b) =
+    L[listHeadOr{B}(o, b) + x * hornerAt{B}(plus, times, o, x, listTail{B}(b))]
+proof
+  have bList : List(B, b) by typecheck
+  have shape := List.cases at B, b with bList
+  cases shape with empty | nonempty
+  . rw [empty, listHeadOr, listTail, hornerAt.nil]
+    ring
+  . obtain ⟨c, cIn, t, tList, bShape⟩ := nonempty
+    have zeroIn : L[0] ∈ L by typecheck
+    have rest := hornerAt.closed at B, plus, o, minus, times, unit, o, x, t with *
+    rw [bShape, listHeadOr, listTail, (hornerAt.cons at B, plus, times, o, x, c, t with cIn)]
+
+-- Adding a shorter list adds its full value.
+theorem hornerAdd.value (x leading : Set) (a b : List(B))
+  requires element : x ∈ L
+  requires initial : leading ∈ L
+  requires shorter : length{B}(b) ≤ length{B}(a)
+  shows hornerAt{B}(plus, times, leading, x, hornerAdd{B}(plus, o, a, b)) =
+    L[hornerAt{B}(plus, times, leading, x, a) + hornerAt{B}(plus, times, o, x, b)]
+proof
+  induction a generalizing b
+  | List.nil =>
+    intros b bList shorter
+    rw length.nil at shorter
+    have zeroLength := nat.le_zero at length{B}(b) with shorter
+    have empty := length.eq_zero at B, b with zeroLength
+    rw [empty, hornerAdd, hornerAt.nil, hornerAt.nil]
+    ring
+  | List.cons(c, t) using ih =>
+    intros b bList shorter
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have head := listHeadOr.closed at B, o, b with zeroIn
+    have sum : L[c + listHeadOr{B}(o, b)] ∈ L by typecheck
+    have tailList := listTail.closed at B, b
+    have rest := hornerAdd.closed at B, plus, o, minus, times, unit, t, listTail{B}(b) with ring
+    rw (length.cons with cIn) at shorter
+    have tailShorter := listTail.length_le at B, b, length{B}(t) with bList, shorter
+    have inner := ih with listTail{B}(b), tailShorter
+    have tValue := hornerAt.closed at B, plus, o, minus, times, unit, leading, x, t with *
+    have bTail := hornerAt.closed at B, plus, o, minus, times, unit, o, x, listTail{B}(b) with *
+    rw [hornerAdd, (hornerAt.cons at B, plus, times, leading, x, L[c + listHeadOr{B}(o, b)],
+      hornerAdd{B}(plus, o, t, listTail{B}(b)) with sum), inner,
+      (hornerAt.cons at B, plus, times, leading, x, c, t with cIn),
+      (hornerAt.head_tail at B, plus, o, minus, times, unit, x, b with ring, element)]
+    ring
+
+theorem hornerScale.full_value (x c : Set) (b : List(B))
+  requires element : x ∈ L
+  requires scalar : c ∈ L
+  shows hornerAt{B}(plus, times, o, x, hornerScale{B}(times, c, b)) = L[c * hornerAt{B}(plus, times, o, x, b)]
+proof
+  induction b
+  | List.nil =>
+    rw [hornerScale, hornerAt.nil]
+    ring
+  | List.cons(d, t) using ih =>
+    have dIn : d ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have product : L[c * d] ∈ L by typecheck
+    have scaled := hornerScale.data at B, plus, o, minus, times, unit, c, t with *
+    have scaledList := scaled.left
+    have tValue := hornerAt.closed at B, plus, o, minus, times, unit, o, x, t with *
+    rw [hornerScale, (hornerAt.cons at B, plus, times, o, x, L[c * d], hornerScale{B}(times, c, t) with product),
+      ih, (hornerAt.cons at B, plus, times, o, x, d, t with dIn)]
+    ring
+
+-- Appending the leading coefficient u: the full value is the value with leading u.
+theorem hornerAt.append_leading (x u : Set) (b : List(B))
+  requires element : x ∈ L
+  requires lead : u ∈ L
+  shows hornerAt{B}(plus, times, o, x, append{B}([u], b)) = hornerAt{B}(plus, times, u, x, b)
+proof
+  induction b
+  | List.nil =>
+    have zeroIn : L[0] ∈ L by typecheck
+    have empty : List(B, []) by typecheck
+    rw [append, (hornerAt.cons at B, plus, times, o, x, u, [] with lead), hornerAt.nil, hornerAt.nil]
+    ring
+  | List.cons(d, t) using ih =>
+    have dIn : d ∈ L by assumption
+    have single : List(B, [u]) by typecheck
+    have rest := append.closed at B, t, [u]
+    rw [append, (hornerAt.cons at B, plus, times, o, x, d, append{B}([u], t) with dIn), ih,
+      (hornerAt.cons at B, plus, times, u, x, d, t with dIn)]
+
+theorem monicProduct.closed (cs ds : List(B))
+  shows List(B, monicProduct{B}(plus, o, times, unit, cs, ds))
+proof
+  induction cs
+  | List.nil =>
+    rw monicProduct
+    typecheck
+  | List.cons(c, rest) using ih =>
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have unitIn : L[1] ∈ L by typecheck
+    have shifted : List(B, o :: monicProduct{B}(plus, o, times, unit, rest, ds)) by typecheck
+    have single : List(B, [unit]) by typecheck
+    have appended := append.closed at B, ds, [unit]
+    have scaled := hornerScale.data at B, plus, o, minus, times, unit, c, append{B}([unit], ds) with *
+    rw monicProduct
+    exact hornerAdd.closed at B, plus, o, minus, times, unit, o :: monicProduct{B}(plus, o, times, unit, rest, ds),
+      hornerScale{B}(times, c, append{B}([unit], ds)) with ring
+
+theorem monicProduct.length (cs ds : List(B))
+  shows length{B}(monicProduct{B}(plus, o, times, unit, cs, ds)) = length{B}(cs) + length{B}(ds)
+proof
+  induction cs
+  | List.nil =>
+    rw [monicProduct, length.nil]
+    arith
+  | List.cons(c, rest) using ih =>
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have inner := monicProduct.closed at B, plus, o, minus, times, unit, rest, ds with ring
+    have unitIn : L[1] ∈ L by typecheck
+    have single : List(B, [unit]) by typecheck
+    have appended := append.closed at B, ds, [unit]
+    have scaled := hornerScale.data at B, plus, o, minus, times, unit, c, append{B}([unit], ds) with *
+    rw [monicProduct, (hornerAdd.length at B, plus, o, minus, times, unit,
+      o :: monicProduct{B}(plus, o, times, unit, rest, ds), hornerScale{B}(times, c, append{B}([unit], ds)) with ring),
+      (length.cons with zeroIn), ih, (length.cons with cIn)]
+    arith
+
+-- The product list evaluates to the product.
+theorem monicProduct.value (x : Set) (cs ds : List(B))
+  requires element : x ∈ L
+  shows hornerAt{B}(plus, times, unit, x, monicProduct{B}(plus, o, times, unit, cs, ds)) =
+    L[hornerAt{B}(plus, times, unit, x, cs) * hornerAt{B}(plus, times, unit, x, ds)]
+proof
+  induction cs
+  | List.nil =>
+    have unitIn : L[1] ∈ L by typecheck
+    have dValue := hornerAt.closed at B, plus, o, minus, times, unit, unit, x, ds with *
+    rw [monicProduct, hornerAt.nil]
+    ring
+  | List.cons(c, rest) using ih =>
+    have cIn : c ∈ L by assumption
+    have zeroIn : L[0] ∈ L by typecheck
+    have unitIn : L[1] ∈ L by typecheck
+    have inner := monicProduct.closed at B, plus, o, minus, times, unit, rest, ds with ring
+    have shifted : List(B, o :: monicProduct{B}(plus, o, times, unit, rest, ds)) by typecheck
+    have single : List(B, [unit]) by typecheck
+    have appended := append.closed at B, ds, [unit]
+    have scaled := hornerScale.data at B, plus, o, minus, times, unit, c, append{B}([unit], ds) with *
+    have scaledList := scaled.left
+    have shorter : length{B}(hornerScale{B}(times, c, append{B}([unit], ds))) ≤
+        length{B}(o :: monicProduct{B}(plus, o, times, unit, rest, ds))
+      rw [scaled.right, (length.append at B, [unit], ds), (length.cons with zeroIn),
+        (monicProduct.length at B, plus, o, minus, times, unit, rest, ds with ring), length.cons, length.nil]
+      arith
+    have restValue := hornerAt.closed at B, plus, o, minus, times, unit, unit, x, rest with *
+    have dValue := hornerAt.closed at B, plus, o, minus, times, unit, unit, x, ds with *
+    rw [monicProduct, (hornerAdd.value at B, plus, o, minus, times, unit, x, unit,
+      o :: monicProduct{B}(plus, o, times, unit, rest, ds), hornerScale{B}(times, c, append{B}([unit], ds))
+      with ring, element, unitIn, shorter),
+      (hornerAt.cons at B, plus, times, unit, x, o, monicProduct{B}(plus, o, times, unit, rest, ds) with zeroIn),
+      ih, (hornerScale.full_value at B, plus, o, minus, times, unit, x, c, append{B}([unit], ds) with ring, element, cIn),
+      (hornerAt.append_leading at B, plus, o, minus, times, unit, x, unit, ds with ring, element, unitIn),
+      (hornerAt.cons at B, plus, times, unit, x, c, rest with cIn)]
+    ring
+
 end Products
 
 section Splitting
@@ -98,6 +330,7 @@ proof
   ring
 
 end Splitting
+
 
 private theorem nat.zero_or_succ (m : Nat)
   shows m = 0 ∨ ∃ k, Nat(k) ∧ m = succ(k)
