@@ -203,7 +203,7 @@ test("suggest runs exact? at a position, returns structured suggestions, and the
   assert.deepEqual(result.inserted, { line: 10, text: "  exact?" });
   assert.equal(result.goal.goals[0].goal, "f(Xₖ) ∈ B");
   const [first] = result.suggestions;
-  assert.equal(first.command, "exact FunctionBetween.apply_closed at f, A, B, Xₖ with fFunction, (inA at k with hk)");
+  assert.equal(first.command, "exact FunctionBetween.apply_closed with fFunction, (inA at k with hk)");
   assert.equal(first.name, "Grace.Cumulus.Set.Function.FunctionBetween.apply_closed");
   assert.equal(first.reference, "FunctionBetween.apply_closed");
   assert.equal(first.source, "theorem");

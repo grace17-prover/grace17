@@ -9,7 +9,7 @@
 use crate::ast::{same_formula, Formula, Pattern, Term};
 use crate::support::{canonical, fail, natural_int, sha256_hex, utf16_compare, Result};
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The content-named symbol of a lifted lambda: λ and sixteen lowercase
 /// hexadecimal digits. Only these may be admitted again, and only identically.
@@ -19,6 +19,12 @@ pub fn lifted_symbol(name: &str) -> bool {
         let rest: Vec<char> = chars.collect();
         rest.len() == 16 && rest.iter().all(|c| c.is_ascii_digit() || ('a'..='f').contains(c))
     }
+}
+
+/// A law of a lifted lambda: its name's first dot-separated segment is a
+/// lifted symbol.
+pub fn lifted_law(theorem: &str) -> bool {
+    lifted_symbol(theorem.split('.').next().unwrap_or(""))
 }
 
 /// Whether two definition records state the same laws.
@@ -356,6 +362,11 @@ impl Environment {
             return fail(format!("unknown theorem for a computation rule: {theorem}"));
         }
         if self.is_rule_theorem(theorem) {
+            // A lifted lambda's law registered again, by a module that does
+            // not import the first, is the same rule and adds nothing.
+            if lifted_law(theorem) {
+                return Ok(());
+            }
             return fail(format!("duplicate computation rule: {theorem}"));
         }
         let (typing, name, patterns) = self.classify_rule(theorem)?;
@@ -717,10 +728,17 @@ impl Environment {
         if let Some((what, Some(name))) = clashes.into_iter().find(|(_, name)| name.is_some()) {
             return fail(format!("duplicate {what}: {name}"));
         }
-        for theorem in extension.computation_rules.values().chain(extension.typing_rules.values()).flatten() {
-            if self.is_rule_theorem(theorem) {
-                return fail(format!("duplicate computation rule: {theorem}"));
-            }
+        // A lifted lambda's rule both sides register is one rule.
+        let repeated: BTreeSet<String> = extension
+            .computation_rules
+            .values()
+            .chain(extension.typing_rules.values())
+            .flatten()
+            .filter(|theorem| self.is_rule_theorem(theorem))
+            .cloned()
+            .collect();
+        if let Some(theorem) = repeated.iter().find(|theorem| !lifted_law(theorem)) {
+            return fail(format!("duplicate computation rule: {theorem}"));
         }
         self.functions.extend(extension.functions.iter().map(|(k, v)| (k.clone(), *v)));
         self.predicates.extend(extension.predicates.iter().map(|(k, v)| (k.clone(), *v)));
@@ -732,11 +750,13 @@ impl Environment {
         self.bodies.extend(extension.bodies.iter().map(|(k, v)| (k.clone(), v.clone())));
         // Rules append in merge order, which is replay order; a theorem is
         // registered at most once.
-        self.rule_patterns.extend(extension.rule_patterns.iter().map(|(k, v)| (k.clone(), v.clone())));
-        self.rule_order.extend(extension.rule_order.iter().cloned());
+        self.rule_patterns.extend(
+            extension.rule_patterns.iter().filter(|(k, _)| !repeated.contains(*k)).map(|(k, v)| (k.clone(), v.clone())),
+        );
+        self.rule_order.extend(extension.rule_order.iter().filter(|theorem| !repeated.contains(*theorem)).cloned());
         for (table, added) in [(&mut self.computation_rules, &extension.computation_rules), (&mut self.typing_rules, &extension.typing_rules)] {
             for (name, rules) in added {
-                table.entry(name.clone()).or_default().extend(rules.iter().cloned());
+                table.entry(name.clone()).or_default().extend(rules.iter().filter(|theorem| !repeated.contains(*theorem)).cloned());
             }
         }
         Ok(())

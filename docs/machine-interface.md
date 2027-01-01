@@ -498,7 +498,7 @@ Result for a theorem whose goal is `f(X(k)) ∈ B`:
               {"name": "inA", "formula": "∀ k ∈ A, Xₖ ∈ A"},
               {"name": "hk", "formula": "k ∈ A"}]}]},
  "suggestions": [
-   {"command": "exact FunctionBetween.apply_closed at f, A, B, Xₖ with fFunction, (inA at k with hk)",
+   {"command": "exact FunctionBetween.apply_closed with fFunction, (inA at k with hk)",
     "tactic": "exact",
     "name": "Grace.Cumulus.Set.Function.FunctionBetween.apply_closed",
     "reference": "FunctionBetween.apply_closed", "source": "theorem",
@@ -507,7 +507,7 @@ Result for a theorem whose goal is `f(X(k)) ∈ B`:
       {"formula": "f : A → B", "evidence": "fFunction", "routine": false},
       {"formula": "Xₖ ∈ A", "evidence": "(inA at k with hk)", "routine": false}],
     "closes": true}],
- "items": ["exact FunctionBetween.apply_closed at f, A, B, Xₖ with fFunction, (inA at k with hk)"],
+ "items": ["exact FunctionBetween.apply_closed with fFunction, (inA at k with hk)"],
  "after": {"goals": []}}
 ```
 
@@ -1076,14 +1076,16 @@ Ask for suggestions at the same position:
   "line": 10, "tactic": "exact?"}}
 ```
 
-The first suggestion is `exact FunctionBetween.apply_closed at f, A, B, Xₖ
-with fFunction, (inA at k with hk)` and `closes` is true. Paste it over the
+The first suggestion is `exact FunctionBetween.apply_closed with fFunction,
+(inA at k with hk)` and `closes` is true. A suggestion leaves out the `at`
+list when the goal and the named facts fix every argument, and a `with`
+list when its premises are typing facts that `exact` discharges itself. Paste it over the
 `sorry`, at the `inserted` line with the `inserted` indentation, and check
 again, sending the edited source:
 
 ```json
 {"id": 4, "method": "check", "params": {"files": [{"name": "Probe.g17",
-  "source": "module Probe\n...\nproof\n  exact FunctionBetween.apply_closed at f, A, B, Xₖ with fFunction, (inA at k with hk)\n"}],
+  "source": "module Probe\n...\nproof\n  exact FunctionBetween.apply_closed with fFunction, (inA at k with hk)\n"}],
   "audit": true}}
 ```
 

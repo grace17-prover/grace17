@@ -103,7 +103,7 @@ proof
   exact nat.copy at m with ${entry}
 `;
   load("Redundant", source("hm"));
-  assert.match(failure("Stray", source("other")), /no remaining argument at other/u);
+  assert.match(failure("Stray", source("other")), /other, which proves m = m, is left over/u);
 });
 
 test("an existential fact fills its conjunct in any constructor position", () => {
