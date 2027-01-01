@@ -2014,6 +2014,8 @@ export interface SuggestedApplication {
   readonly premiseDetermines?: readonly boolean[];
   /** How exact? discharged each premise, parallel to the premises it closed. */
   readonly evidence?: readonly { readonly formula: Formula; readonly text: string; readonly routine: boolean }[];
+  /** Shorter exact commands to try, verified before one replaces `command`. */
+  readonly shorter?: readonly string[];
 }
 
 /** Where a named proof comes from, for a suggestion's structured record. */
@@ -2038,7 +2040,7 @@ export function describeSuggestion(kernel: Kernel, item: SuggestedApplication, t
   };
 }
 
-export function exactSuggestions(kernel: Kernel, current: TacticGoal, scope: SurfaceScope): readonly SuggestedApplication[] {
+export function exactSuggestions(kernel: Kernel, current: TacticGoal, scope: SurfaceScope, line = 0): readonly SuggestedApplication[] {
   const result: SuggestedApplication[] = [];
   for (const [name, local] of current.locals) {
     if (formulaEquals(local.formula, current.goal)) result.push({ command: `exact ${name}`, proof: local.proof, premises: [], name, reference: name, local: true, arguments: [] });
@@ -2069,17 +2071,25 @@ export function exactSuggestions(kernel: Kernel, current: TacticGoal, scope: Sur
       // list of routine typing facts alone is too: `exact integerAbs.triangle`.
       // An argument the conclusion leaves open, the B of A ⊆ B → B ⊆ C →
       // A ⊆ C, is fixed by a named fact for a premise that mentions it.
-      const routineOnly = discharged.every(item => item.routine);
       const open = application.arguments.length && !application.goalDetermined;
       const namedFix = open && application.premiseDetermines !== undefined && discharged.length === application.premiseDetermines.length &&
         application.premiseDetermines.some((fixes, index) => fixes && !discharged[index]!.routine) &&
         application.premiseDetermines.every((fixes, index) => !fixes || !discharged[index]!.routine);
-      const command = (application.goalDetermined || namedFix ? `exact ${application.reference}` : application.command.replace(/^apply /, "exact "))
-        + (spelled.length && !routineOnly ? ` with ${spelled.join(", ")}` : "");
+      const fullHead = application.command.replace(/^apply /, "exact ");
+      const head = application.goalDetermined || namedFix ? `exact ${application.reference}` : fullHead;
+      const command = head + (spelled.length ? ` with ${spelled.join(", ")}` : "");
+      // The shorter commands the pasted line may take: the routine entries
+      // left out, since the application discharges typing premises itself,
+      // with the head as chosen and then with its at list. When every entry
+      // is routine the list goes, or becomes `with *`.
+      const named = discharged.filter(item => !item.routine).map(item => item.text);
+      const shorter = named.length < spelled.length
+        ? [...new Set([head, fullHead])].flatMap(start => named.length ? [`${start} with ${named.join(", ")}`] : [start, `${start} with *`])
+        : [];
       // A result whose premises are the mathematics in scope ranks above one
       // the typing closes for it, and a short name above a _root_ one.
       result.push({ command, proof, premises: [], name: application.name, reference: application.reference, arguments: application.arguments,
-        evidence: discharged, rank: routine * 4 + spelled.length + (command.includes("_root_.") ? 16 : 0) });
+        evidence: discharged, rank: routine * 4 + spelled.length + (command.includes("_root_.") ? 16 : 0), shorter });
     }
     if (result.length >= 24) break;
   }
@@ -2088,7 +2098,24 @@ export function exactSuggestions(kernel: Kernel, current: TacticGoal, scope: Sur
   // module can name closes the goal.
   const ranked = result.sort((left, right) => (left.rank ?? 0) - (right.rank ?? 0));
   const reachable = ranked.filter(item => !item.command.includes("_root_."));
-  return (reachable.length ? reachable : ranked).slice(0, 8).map(({ rank: _rank, ...item }) => item);
+  return (reachable.length ? reachable : ranked).slice(0, 8).map(({ rank: _rank, shorter, ...item }) => {
+    // A shorter command is pasted only when it is checked here to close the
+    // goal as exact reads it; otherwise the full list stays, each routine
+    // premise spelled `assumption`.
+    const command = shorter?.find(candidate => exactCommandCloses(kernel, current, scope, line, candidate));
+    return command ? { ...item, command } : item;
+  });
+}
+
+/** Whether `exact …`, as the exact tactic reads it at this goal, closes it. */
+function exactCommandCloses(kernel: Kernel, current: TacticGoal, scope: SurfaceScope, line: number, command: string): boolean {
+  try {
+    const proof = parseProofExpression(kernel, command.replace(/^exact /, ""), current, current.variables, line, scope,
+      { expectedConclusion: current.goal });
+    return formulaEquals(kernel.checkProof(proof, current.assumptions), current.goal);
+  } catch {
+    return false;
+  }
 }
 
 /**
