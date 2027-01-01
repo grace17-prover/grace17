@@ -31,7 +31,7 @@ import { proveRationalLinearArithmetic } from "../rational-linarith.ts";
 import { decideFiniteSet, FiniteDecideError, type FiniteNames } from "../finite-decide.ts";
 import type { ProofNarrativeEntry, TacticScopeEntry, TacticStateSnapshot, TacticSuggestion, TacticTrace, TacticTraceStep } from "../tactic-trace.ts";
 import { SurfaceError } from "./errors.ts";
-import type { SurfaceScope } from "./types.ts";
+import type { SurfaceNotationRecord, SurfaceScope } from "./types.ts";
 import { surfaceEnvironments, surfaceState } from "./state.ts";
 import { QUALIFIED_IDENTIFIER, SIMPLE_IDENTIFIER, surfaceSymbol } from "./syntax.ts";
 import { expandScopedArguments, scopedNotationFor } from "./notation.ts";
@@ -263,6 +263,16 @@ export function parseFormula(
   if (chain) {
     return and(parseFormula(chain[0], kernel, variables, line, scope), parseFormula(chain[1], kernel, variables, line, scope));
   }
+  // a ≥ b is b ≤ a, and a > b is b < a, in every sort: the flipped
+  // comparison takes the ≤ or < its operands' sort declares, so a ≥ over ℚ
+  // is never read as the ≥ of another sort that happens to be in scope.
+  for (const [flipped, plain] of [["≥", "≤"], [">", "<"]] as const) {
+    const index = findTopLevel(source, flipped);
+    if (index >= 0 && visibleInfixNotationGroups(kernel, scope, line, "predicate").has(plain)) {
+      return parseFormula(`${source.slice(index + flipped.length).trim()} ${plain} ${source.slice(0, index).trim()}`,
+        kernel, variables, line, scope);
+    }
+  }
   const relationNotationGroups = [...visibleInfixNotationGroups(kernel, scope, line, "predicate").entries()]
     .sort(([left], [right]) => right.length - left.length || left.localeCompare(right));
   for (const [token, visible] of relationNotationGroups) {
@@ -408,6 +418,22 @@ export function parseFormula(
           `cannot resolve notation ${token} between ${formatTerm(left)} and ${formatTerm(right)}: ` +
           `${formatTerm(valued)} could be ${orList(sorts.map(sort => `the ${sort} one`))}; annotate it, as in ` +
           orList(sorts.map(sort => `(${formatTerm(valued)}:${annotationLabel(sort)})`)));
+      }
+      // A lone declaration is taken unless an operand's known sort
+      // contradicts it: with only the natural ≤ in scope, a ≤ b between
+      // reals is an error naming the missing order, never the natural one.
+      const contradicts = (item: SurfaceNotationRecord): boolean => {
+        const [leftType, rightType] = notationOperandTypes(item);
+        const against = (types: ReadonlySet<string>, term: Term, type: string | undefined): boolean =>
+          type !== undefined && types.size > 0 && !types.has(type) && naturalValue(term) === undefined &&
+          typedNumeral(kernel, scope, line, term, type) === undefined && !termHasType(kernel, term, type, scope);
+        return against(informativeLeft, left, leftType) || against(informativeRight, right, rightType);
+      };
+      if (candidates.length === 1 && exactTyped.length === 0 && coercible.length === 0 && contradicts(candidates[0]!)) {
+        const symbol = (sort: string): string => ({ R: "ℝ", Q: "ℚ", Z: "ℤ", N: "ℕ", C: "ℂ" } as Record<string, string>)[annotationLabel(sort)] ?? sort;
+        const sorts = [...new Set([...informativeLeft, ...informativeRight])].map(symbol).join(" and ");
+        throw new SurfaceError(line, `no notation for ${token} on ${sorts} is in scope here; the only ${token} in scope is ` +
+          `the one on ${symbol(notationTypeLabel(candidates[0]!))}; import the module that declares ${token} for ${sorts}`);
       }
       const notation = candidates.length === 1 ? candidates[0]
         : exactTyped.length === 1 ? exactTyped[0]

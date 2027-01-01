@@ -76,3 +76,37 @@ proof
   exact ⟨meanRational, mean⟩
 ` }]);
 });
+
+test("a ≥ b and a > b take the order of their operands' sort, and a lone order of another sort is never used", () => {
+  // Over ℚ, ≥ is the flipped rational ≤, not the natural one.
+  check([{ name: "Flipped.g17", source: `module Flipped
+import Grace.Cumulus.Rat
+
+theorem ge (a b : Rational)
+  requires a ≥ b
+  shows b ≤ a
+proof
+  exact requirement1
+
+theorem gt (a b : Rational)
+  requires a > b
+  shows b < a
+proof
+  exact requirement1
+` }]);
+  // With only the natural ≤ in scope, a ≤ b between reals names the missing order.
+  let message = "";
+  try {
+    const result = checkWorkbenchFiles([{ name: "Lone.g17", source: `module Lone
+import Grace.Cumulus.Real.Core
+
+theorem t (a b : Real)
+  requires a ≤ b
+  shows a ≤ b
+proof
+  exact requirement1
+` }]) as { ok: boolean; error?: { message?: string } };
+    message = result.ok ? "" : result.error?.message ?? "failed";
+  } catch (error) { message = (error as Error).message; }
+  assert.match(message, /no notation for ≤ on ℝ is in scope here; the only ≤ in scope is the one on ℕ/u);
+});
