@@ -1,0 +1,591 @@
+-- Adjoining a root: a monic polynomial of positive degree over a field has
+-- a root in some field extension, the quotient of K[X] by a maximal ideal
+-- containing it. The ideal it generates is proper by leading coefficients:
+-- g·h has the top coefficient of h in degree deg g + deg h.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Algebra.Field.RootAdjunction
+import Polynomial.HornerForms
+import Polynomial.Residue
+import Quotient
+import List.Basic
+import Ring.MaximalIdeal
+
+section Forms
+variable (I A add zero neg mul one j : Set)
+notation ring R := (A, add, zero, neg, mul, one)
+notation ring P := R[I]
+hypothesis ring : IsCommRing(R)
+
+-- One more coefficient, a zero on top: the same polynomial.
+private theorem polynomialFromHorner.pad (a : Set) (cs : List(A))
+  requires initial : a ∈ R
+  shows ∃ ds, List(A, ds) ∧ length{A}(ds) = succ(length{A}(cs)) ∧
+    polynomialFromHorner(I, R, j, R[0], ds) = polynomialFromHorner(I, R, j, a, cs)
+proof
+  induction cs
+  | List.nil =>
+    have zeroIn : R[0] ∈ R by typecheck
+    have oneIn : R[1] ∈ R by typecheck
+    have variable := polynomialVariable.member at I, A, zero, one, j with *
+    have constant := polynomialConstant.member at I, A, zero, a with *
+    have single : List(A, a :: []) by typecheck
+    refine ⟨a :: [], single, ?_, ?_⟩
+    . rw [length.cons, length.nil]
+    . rw [polynomialFromHorner.cons, polynomialFromHorner.nil, polynomialFromHorner.nil,
+        polynomialConstant.zero]
+      ring
+  | List.cons(c, tail) using ih =>
+    have cIn : c ∈ A by assumption
+    obtain ⟨ds, list, size, equal⟩ := ih
+    have longer : List(A, c :: ds) by typecheck
+    refine ⟨c :: ds, longer, ?_, ?_⟩
+    . rw [length.cons, length.cons, size]
+    . have zeroIn : R[0] ∈ R by typecheck
+      rw [polynomialFromHorner.cons, polynomialFromHorner.cons, equal]
+
+private theorem HornerForm.pad (p : Set) (n : Nat) (a : Set)
+  requires form : HornerForm(I, R, j, p, n, a)
+  shows HornerForm(I, R, j, p, succ(n), R[0])
+proof
+  obtain ⟨aIn, cs, list, size, equal⟩ := form
+  obtain ⟨ds, dsList, dsSize, same⟩ :=
+    polynomialFromHorner.pad at I, A, add, zero, neg, mul, one, j, a, cs with *
+  have zeroIn : R[0] ∈ R by typecheck
+  unfold HornerForm
+  refine ⟨zeroIn, ds, dsList, ?_, ?_⟩
+  . rw [dsSize, size]
+  . rw [equal, same]
+
+private theorem HornerForm.pad_many (p a : Set) (n k : Nat)
+  requires form : HornerForm(I, R, j, p, n, a)
+  shows HornerForm(I, R, j, p, n + (k + 1), R[0])
+proof
+  induction k
+  | zero =>
+    have shape : n + (0 + 1) = succ(n) by arith
+    rw shape
+    exact HornerForm.pad with *
+  | succ(m) using ih =>
+    have shape : n + (succ(m) + 1) = succ(n + (m + 1)) by arith
+    rw shape
+    exact HornerForm.pad at I, A, add, zero, neg, mul, one, j, p, n + (m + 1), R[0] with *
+
+-- A top coefficient of zero can be dropped.
+private theorem polynomialFromHorner.strip (cs : List(A)) (n : Nat)
+  requires size : length{A}(cs) = succ(n)
+  shows ∃ b ∈ R, ∃ ds, List(A, ds) ∧ length{A}(ds) = n ∧
+    polynomialFromHorner(I, R, j, R[0], cs) = polynomialFromHorner(I, R, j, b, ds)
+proof
+  induction cs generalizing n with
+  | List.nil =>
+    intros n nNat size
+    rw length.nil at size
+    exfalso
+    arith
+  | List.cons(c, tail) using ih =>
+    intros n nNat size
+    have cIn : c ∈ A by assumption
+    have zeroIn : R[0] ∈ R by typecheck
+    rw length.cons at size
+    have tailSize : length{A}(tail) = n by arith
+    cases (natural.zero_or_successor at n) with empty | successor
+    . have nilTail : tail = []
+        rw empty at tailSize
+        have tailList : List(A, tail) by assumption
+        have criterion := length.nil_iff at A, tail with tailList
+        exact criterion.forward with tailSize
+      have emptyList : List(A, []) by typecheck
+      refine ⟨c, cIn, [], emptyList, ?_, ?_⟩
+      . rw [length.nil, empty]
+      . have oneIn : R[1] ∈ R by typecheck
+        have variable := polynomialVariable.member at I, A, zero, one, j with *
+        have constant := polynomialConstant.member at I, A, zero, c with *
+        rw [nilTail, polynomialFromHorner.cons, polynomialFromHorner.nil, polynomialFromHorner.nil,
+          polynomialConstant.zero]
+        ring
+    . obtain ⟨k, kNat, shape⟩ := successor
+      have shorter : length{A}(tail) = succ(k) by cc
+      obtain ⟨b, bIn, ds, dsList, dsSize, equal⟩ := ih with k, kNat, shorter
+      have longer : List(A, c :: ds) by typecheck
+      refine ⟨b, bIn, c :: ds, longer, ?_, ?_⟩
+      . rw [length.cons, dsSize]
+        symm
+        exact shape
+      . rw [polynomialFromHorner.cons, polynomialFromHorner.cons, equal]
+
+private theorem HornerForm.strip (p : Set) (n : Nat)
+  requires form : HornerForm(I, R, j, p, succ(n), R[0])
+  shows ∃ b, HornerForm(I, R, j, p, n, b)
+proof
+  obtain ⟨zeroIn, cs, list, size, equal⟩ := form
+  obtain ⟨b, bIn, ds, dsList, dsSize, same⟩ :=
+    polynomialFromHorner.strip at I, A, add, zero, neg, mul, one, j, cs, n with *
+  refine ⟨b, ?_⟩
+  unfold HornerForm
+  refine ⟨bIn, ds, dsList, dsSize, ?_⟩
+  rw [equal, same]
+
+-- A monic form times a form: the lengths add, and the top coefficient is
+-- that of the second factor.
+private theorem HornerForm.monic_mul_list (g : Set) (d : Nat) (b : Set) (ds : List(A))
+  requires monic : HornerForm(I, R, j, g, d, R[1])
+  requires initial : b ∈ R
+  shows HornerForm(I, R, j, P[g * polynomialFromHorner(I, R, j, b, ds)], d + length{A}(ds), b)
+proof
+  induction ds
+  | List.nil =>
+    have gIn := HornerForm.member with monic
+    have oneIn : R[1] ∈ R by typecheck
+    have zeroIn : R[0] ∈ R by typecheck
+    have scaled := HornerForm.scale at I, A, add, zero, neg, mul, one, j, g, d, b, R[1]
+      with monic, initial
+    have value := polynomialCoefficients.value at I, A, zero, b with *
+    have constIn := polynomialConstant.member at I, A, zero, b with *
+    have top : R[b * 1] = b by ring
+    have swap : P[polynomialConstant(I, A, zero, b) * g] = P[g * polynomialConstant(I, A, zero, b)]
+      by ring
+    rw [value, top, swap] at scaled
+    have plusZero : d + 0 = d by arith
+    rw [polynomialFromHorner.nil, length.nil, plusZero]
+    exact scaled
+  | List.cons(e, tail) using ih =>
+    have eIn : e ∈ A by assumption
+    have gIn := HornerForm.member with monic
+    have oneIn : R[1] ∈ R by typecheck
+    have zeroIn : R[0] ∈ R by typecheck
+    have hIn := polynomialFromHorner.member at I, A, add, zero, neg, mul, one, j, b, tail with *
+    have variable := polynomialVariable.member at I, A, zero, one, j with *
+    have constE := polynomialConstant.member at I, A, zero, e with *
+    have shifted := HornerForm.affine_product at I, A, add, zero, neg, mul, one, j,
+      P[g * polynomialFromHorner(I, R, j, b, tail)], d + length{A}(tail), b, R[0], R[1]
+      with ih, zeroIn, oneIn
+    have v0 := polynomialCoefficients.value at I, A, zero, R[0] with *
+    have v1 := polynomialCoefficients.value at I, A, zero, R[1] with *
+    have top1 : R[1 * b] = b by ring
+    have shape : succ(d + length{A}(tail)) = d + (length{A}(tail) + 1) by arith
+    rw [v0, v1, polynomialConstant.zero, top1, shape] at shifted
+    have scaledE := HornerForm.scale at I, A, add, zero, neg, mul, one, j, g, d, e, R[1]
+      with monic, eIn
+    have valueE := polynomialCoefficients.value at I, A, zero, e with *
+    rw valueE at scaledE
+    have padded := HornerForm.pad_many at I, A, add, zero, neg, mul, one, j,
+      P[polynomialConstant(I, A, zero, e) * g], R[e * 1], d, length{A}(tail) with scaledE
+    have sum := HornerForm.add at I, A, add, zero, neg, mul, one, j,
+      P[polynomialConstant(I, A, zero, e) * g],
+      P[(P[0] + P[1] * polynomialVariable(I, R, j)) * (g * polynomialFromHorner(I, R, j, b, tail))],
+      d + (length{A}(tail) + 1), R[0], b with padded, shifted
+    have top0 : R[0 + b] = b by ring
+    have equation : P[polynomialConstant(I, A, zero, e) * g +
+        (P[0] + P[1] * polynomialVariable(I, R, j)) * (g * polynomialFromHorner(I, R, j, b, tail))] =
+        P[g * (polynomialConstant(I, R, e) + polynomialVariable(I, R, j) * polynomialFromHorner(I, R, j, b, tail))]
+      by ring
+    rw [top0, equation] at sum
+    have lengthShape : d + succ(length{A}(tail)) = d + (length{A}(tail) + 1) by arith
+    rw [polynomialFromHorner.cons, length.cons, lengthShape]
+    exact sum
+
+-- The term a·Xᵏ is a Horner form of length k with top coefficient a.
+private theorem polynomialTerm.form (a : Set) (k : Nat)
+  requires initial : a ∈ R
+  requires index : j ∈ I
+  shows HornerForm(I, R, j, polynomialTerm(I, A, zero, a, monomialShift(I, j, monomialOne(I), k)),
+    k, a)
+proof
+  induction k
+  | zero =>
+    have unit := monomialOne.member at I
+    have shifted := monomialShift.zero at I, j, monomialOne(I) with unit
+    have form := HornerForm.constant at I, A, add, zero, neg, mul, one, j, a with *
+    have zeroIn : R[0] ∈ R by typecheck
+    have value := polynomialCoefficients.value at I, A, zero, a with *
+    rw [value, polynomialConstant] at form
+    rw shifted
+    exact form
+  | succ(r) using ih =>
+    have unit := monomialOne.member at I
+    have zeroIn : R[0] ∈ R by typecheck
+    have oneIn : R[1] ∈ R by typecheck
+    have shiftIn := monomialShift.member at I, j, monomialOne(I), r with unit
+    have variableMonomial := monomialVariable.member at I, j with *
+    have step := monomialShift.succ at I, j, monomialOne(I), r with unit, index
+    have product := polynomialProduct.terms at I, A, add, zero, neg, mul, one, R[1], a,
+      monomialVariable(I, j), monomialShift(I, j, monomialOne(I), r) with *
+    have unitLeft : R[1 * a] = a by ring
+    rw unitLeft at product
+    have variableIn := polynomialVariable.member at I, A, zero, one, j with *
+    have termIn := polynomialTerm.member at I, A, zero, a, monomialShift(I, j, monomialOne(I), r)
+      with *
+    have applied := polynomialMul.apply at I, A, add, zero, neg, mul, one,
+      polynomialVariable(I, A, zero, one, j),
+      polynomialTerm(I, A, zero, a, monomialShift(I, j, monomialOne(I), r)) with *
+    unfold polynomialVariable at applied
+    have shifted := HornerForm.affine_product at I, A, add, zero, neg, mul, one, j,
+      polynomialTerm(I, A, zero, a, monomialShift(I, j, monomialOne(I), r)), r, a, R[0], R[1]
+      with ih, zeroIn, oneIn
+    have v0 := polynomialCoefficients.value at I, A, zero, R[0] with *
+    have v1 := polynomialCoefficients.value at I, A, zero, R[1] with *
+    rw [v0, v1, polynomialConstant.zero, unitLeft] at shifted
+    have equation : P[(P[0] + P[1] * polynomialVariable(I, A, zero, one, j)) *
+        polynomialTerm(I, A, zero, a, monomialShift(I, j, monomialOne(I), r))] =
+        P[polynomialVariable(I, A, zero, one, j) *
+        polynomialTerm(I, A, zero, a, monomialShift(I, j, monomialOne(I), r))] by ring
+    rw equation at shifted
+    rw [step, ← product]
+    unfold polynomialVariable at shifted
+    rw ← applied
+    exact shifted
+
+-- The polynomials with some Horner form.
+private def formed : Set :=
+  {q ∈ polynomials(I, A, zero) | ∃ n ∈ ℕ, ∃ a, HornerForm(I, R, j, q, n, a)}
+
+-- In one variable every polynomial has a Horner form: it is a sum of terms.
+private theorem HornerForm.exists (p : Set)
+  requires index : j ∈ I
+  requires single : ∀ m ∈ monomials(I), m = monomialShift(I, j, monomialOne(I), m(j))
+  requires member : p ∈ P
+  shows ∃ n ∈ ℕ, ∃ a, HornerForm(I, R, j, p, n, a)
+proof
+  have zeroIn : R[0] ∈ R by typecheck
+  have base : constantFunction(monomials(I), A, zero) ∈ formed(I, A, add, zero, neg, mul, one, j)
+    apply formed.membership.backward
+    have zeroPoly := polynomials.zero at I, A, add, zero, neg, mul, one with *
+    have form := HornerForm.zero at I, A, add, zero, neg, mul, one, j, 0 with *
+    refine ⟨zeroPoly, 0, ?_, R[0], form⟩
+    typecheck
+  have terms : ∀ a ∈ A, ∀ m ∈ monomials(I),
+      polynomialTerm(I, A, zero, a, m) ∈ formed(I, A, add, zero, neg, mul, one, j)
+    intros a ha m hm
+    have exponent := monomials.exponent at I, m, j with hm, index
+    have shape := single with m, hm
+    have form := polynomialTerm.form at I, A, add, zero, neg, mul, one, j, a, m(j) with *
+    rw ← shape at form
+    have termIn := polynomialTerm.member at I, A, zero, a, m with *
+    apply formed.membership.backward
+    refine ⟨termIn, m(j), ?_, a, form⟩
+    typecheck
+  have sums : ∀ f ∈ formed(I, A, add, zero, neg, mul, one, j),
+      ∀ g ∈ formed(I, A, add, zero, neg, mul, one, j),
+      coefficientAdd(monomials(I), A, add, zero, neg, mul, one, f, g) ∈
+        formed(I, A, add, zero, neg, mul, one, j)
+    intros f hf g hg
+    obtain ⟨fIn, n, nNat, a, fForm⟩ := formed.membership.forward with hf
+    obtain ⟨gIn, m, mNat, b, gForm⟩ := formed.membership.forward with hg
+    have fPad := HornerForm.pad_many at I, A, add, zero, neg, mul, one, j, f, a, n, m with fForm
+    have gPad := HornerForm.pad_many at I, A, add, zero, neg, mul, one, j, g, b, m, n with gForm
+    have same : m + (n + 1) = n + (m + 1) by arith
+    rw same at gPad
+    have sum := HornerForm.add at I, A, add, zero, neg, mul, one, j, f, g, n + (m + 1), R[0], R[0]
+      with fPad, gPad
+    have applied := polynomialAdd.apply at I, A, add, zero, neg, mul, one, f, g with *
+    rw applied at sum
+    have sumIn := HornerForm.member with sum
+    apply formed.membership.backward
+    refine ⟨sumIn, n + (m + 1), ?_, R[0 + 0], sum⟩
+    typecheck
+  have all := polynomials.induction at I, A, add, zero, neg, mul, one,
+    formed(I, A, add, zero, neg, mul, one, j), p with ring, member, base, terms, sums
+  obtain ⟨pIn, n, nNat, a, form⟩ := formed.membership.forward with all
+  exact ⟨n, nNat, a, form⟩
+
+-- A monic polynomial of positive degree is not a unit: g·h has a nonzero
+-- coefficient in degree deg g + deg h, and 1 has none there.
+private theorem HornerForm.top_not_unit (g h a : Set) (d n : Nat)
+  requires index : j ∈ I
+  requires monic : HornerForm(I, R, j, g, succ(d), R[1])
+  requires form : HornerForm(I, R, j, h, n, a)
+  requires nonzero : a ≠ R[0]
+  shows P[h * g] ≠ P[1]
+proof
+  obtain ⟨aIn, ds, list, size, hEq⟩ := form
+  have product := HornerForm.monic_mul_list at I, A, add, zero, neg, mul, one, j, g, succ(d), a, ds
+    with monic, aIn
+  rw [← hEq, size] at product
+  have leading := HornerForm.leading_coefficient with index, product
+  have gIn := HornerForm.member with monic
+  have hIn : h ∈ P
+    rw hEq
+    exact polynomialFromHorner.member with *
+  intro equal
+  have swap : P[g * h] = P[h * g] by ring
+  rw [swap, equal] at leading
+  have shape : succ(d) + n = succ(d + n) by arith
+  rw shape at leading
+  have oneIn : R[1] ∈ R by typecheck
+  have vanishes := polynomialConstant.shift_zero at I, A, add, zero, neg, mul, one, j, R[1], d + n
+    with *
+  rw vanishes at leading
+  symm at leading
+  exact nonzero with leading
+
+private theorem HornerForm.monic_not_unit_at (g : Set) (d n : Nat)
+  requires index : j ∈ I
+  requires nontrivial : R[0] ≠ R[1]
+  requires monic : HornerForm(I, R, j, g, succ(d), R[1])
+  shows ∀ h, ∀ a, HornerForm(I, R, j, h, n, a) → P[h * g] ≠ P[1]
+proof
+  induction n
+  | zero =>
+    intros h a form
+    by_cases top : a = R[0]
+    . intro equal
+      obtain ⟨aIn, cs, list, size, hEq⟩ := form
+      have empty : cs = []
+        have criterion := length.nil_iff at A, cs with list
+        exact criterion.forward with size
+      have zeroIn : R[0] ∈ R by typecheck
+      rw [empty, polynomialFromHorner.nil, top, polynomialConstant.zero] at hEq
+      have gIn := HornerForm.member with monic
+      have zeroPoly := polynomials.zero at I, A, add, zero, neg, mul, one with *
+      have killed : P[h * g] = P[0]
+        rw hEq
+        ring
+      rw killed at equal
+      have oneIn : R[1] ∈ R by typecheck
+      have v0 := polynomialConstant.zero at I, A, zero with zeroIn
+      rw ← v0 at equal
+      have same := polynomialConstant.injective with zeroIn, zeroIn, oneIn, equal
+      exact nontrivial with same
+    . exact HornerForm.top_not_unit at I, A, add, zero, neg, mul, one, j, g, h, a, d, 0 with *
+  | succ(m) using ih =>
+    intros h a form
+    by_cases top : a = R[0]
+    . rw top at form
+      obtain ⟨b, stripped⟩ := HornerForm.strip with form
+      exact ih with h, b, stripped
+    . exact HornerForm.top_not_unit at I, A, add, zero, neg, mul, one, j, g, h, a, d, succ(m) with *
+
+end Forms
+
+
+section Multiples
+variable (I A add zero neg mul one : Set)
+notation ring R := (A, add, zero, neg, mul, one)
+notation ring P := R[I]
+hypothesis ring : IsCommRing(R)
+
+-- The multiples of g, the ideal it generates.
+private def multiples (g : Set) : Set :=
+  {q ∈ polynomials(I, A, zero) | ∃ h ∈ polynomials(I, A, zero), q = P[h * g]}
+
+private theorem multiples.ideal (g : Set)
+  requires member : g ∈ P
+  shows IsIdeal(P, multiples(I, A, add, zero, neg, mul, one, g))
+proof
+  have polys := polynomials.comm_ring at I, A, add, zero, neg, mul, one with ring
+  have zeroPoly := polynomials.zero at I, A, add, zero, neg, mul, one with *
+  unfold IsIdeal
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  . intros q hq
+    exact (multiples.membership.forward with hq).left
+  . apply multiples.membership.backward
+    refine ⟨zeroPoly, P[0], zeroPoly, ?_⟩
+    ring
+  . intros x hx y hy
+    obtain ⟨xIn, h1, h1In, e1⟩ := multiples.membership.forward with hx
+    obtain ⟨yIn, h2, h2In, e2⟩ := multiples.membership.forward with hy
+    have sumIn : P[x + y] ∈ P by typecheck
+    have hSum : P[h1 + h2] ∈ P by typecheck
+    apply multiples.membership.backward
+    refine ⟨sumIn, P[h1 + h2], hSum, ?_⟩
+    rw [e1, e2]
+    ring
+  . intros x hx
+    obtain ⟨xIn, h1, h1In, e1⟩ := multiples.membership.forward with hx
+    have negIn : P[-x] ∈ P by typecheck
+    have hNeg : P[-h1] ∈ P by typecheck
+    apply multiples.membership.backward
+    refine ⟨negIn, P[-h1], hNeg, ?_⟩
+    rw e1
+    ring
+  . intros a ha x hx
+    obtain ⟨xIn, h1, h1In, e1⟩ := multiples.membership.forward with hx
+    have left : P[a * x] ∈ P by typecheck
+    have right : P[x * a] ∈ P by typecheck
+    have hLeft : P[a * h1] ∈ P by typecheck
+    have hRight : P[h1 * a] ∈ P by typecheck
+    constructor
+    . apply multiples.membership.backward
+      refine ⟨left, P[a * h1], hLeft, ?_⟩
+      rw e1
+      ring
+    . apply multiples.membership.backward
+      refine ⟨right, P[h1 * a], hRight, ?_⟩
+      rw e1
+      ring
+
+end Multiples
+
+section Projection
+variable (I A add zero neg mul one j J : Set)
+notation ring R := (A, add, zero, neg, mul, one)
+notation ring P := R[I]
+notation ring Q := P ⧸ J
+hypothesis ring : IsCommRing(R)
+hypothesis ideal : IsIdeal(P, J)
+
+-- The class of a monic Horner polynomial is its value at the class of X.
+private theorem polynomialFromHorner.project (cs : List(A))
+  shows quotientProjection(P, idealRelation(P, J))(polynomialFromHorner(I, R, j, R[1], cs)) =
+    monicValue{A}(polynomialResidueCoefficients(I, R, J),
+      quotientBinary(P, idealRelation(P, J), polynomialAdd(I, R)),
+      quotientBinary(P, idealRelation(P, J), polynomialMul(I, R)), Q[1],
+      quotientProjection(P, idealRelation(P, J))(polynomialVariable(I, R, j)), cs)
+proof
+  induction cs
+  | List.nil =>
+    have polys := polynomials.comm_ring at I, A, add, zero, neg, mul, one with ring
+    have projection := idealQuotient.projection_hom with polys, ideal
+    have unit := IsRingHom.one with projection
+    rw [polynomialFromHorner.nil, monicValue]
+    exact unit
+  | List.cons(c, tail) using ih =>
+    have cIn : c ∈ A by assumption
+    have polys := polynomials.comm_ring at I, A, add, zero, neg, mul, one with ring
+    have projection := idealQuotient.projection_hom with polys, ideal
+    have zeroIn : R[0] ∈ R by typecheck
+    have oneIn : R[1] ∈ R by typecheck
+    have constIn := polynomialConstant.member at I, A, zero, c with *
+    have variable := polynomialVariable.member at I, A, zero, one, j with *
+    have tailIn := polynomialFromHorner.member at I, A, add, zero, neg, mul, one, j, R[1], tail
+      with *
+    have productIn : P[polynomialVariable(I, R, j) * polynomialFromHorner(I, R, j, R[1], tail)] ∈ P
+      by typecheck
+    have sum := IsRingHom.add with projection, constIn, productIn
+    have product := IsRingHom.mul with projection, variable, tailIn
+    have residue := polynomialResidueCoefficients.value at I, A, add, zero, neg, mul, one, J, c
+      with *
+    have step := hornerValue.cons at A, polynomialResidueCoefficients(I, R, J),
+      quotientBinary(P, idealRelation(P, J), polynomialAdd(I, R)),
+      quotientBinary(P, idealRelation(P, J), polynomialMul(I, R)), Q[1],
+      quotientProjection(P, idealRelation(P, J))(polynomialVariable(I, R, j)), c, tail with cIn
+    rw [polynomialFromHorner.cons, sum, product, ih, step, residue]
+
+end Projection
+
+section Adjunction
+variable (I A add zero neg mul one j : Set)
+notation ring R := (A, add, zero, neg, mul, one)
+notation ring P := R[I]
+hypothesis field : IsField(R)
+hypothesis index : j ∈ I
+hypothesis single : ∀ m ∈ monomials(I), m = monomialShift(I, j, monomialOne(I), m(j))
+
+-- The root adjunction in the polynomial ring in the variables I, one of
+-- which, j, carries every monomial. Choice enters here, for the maximal
+-- ideal.
+private theorem IsField.adjoin_root_at (cs : List(A))
+  requires nonconstant : cs ≠ []
+  shows ∃ B, ∃ plus, ∃ o, ∃ minus, ∃ times, ∃ unit, ∃ f, ∃ x,
+    IsField(B, plus, o, minus, times, unit) ∧
+    IsRingHom(f, A, add, zero, neg, mul, one, B, plus, o, minus, times, unit) ∧
+    x ∈ B ∧ monicValue{A}(f, plus, times, unit, x, cs) = o
+proof
+  have comm := IsField.comm_ring with field
+  have polys := polynomials.comm_ring at I, A, add, zero, neg, mul, one with comm
+  have oneIn : R[1] ∈ R by typecheck
+  have gIn := polynomialFromHorner.member at I, A, add, zero, neg, mul, one, j, R[1], cs with *
+  have form := HornerForm.of_list at I, A, add, zero, neg, mul, one, j, R[1], cs with *
+  have lengthNat := length.closed at A, cs
+  have positive : ∃ d, Nat(d) ∧ length{A}(cs) = succ(d)
+    cases (natural.zero_or_successor at length{A}(cs)) with empty | successor
+    . exfalso
+      have criterion := length.nil_iff at A, cs with *
+      exact nonconstant with (criterion.forward with empty)
+    . exact successor
+  obtain ⟨d, dNat, size⟩ := positive
+  rw size at form
+  have nontrivialR := IsField.nontrivial with field
+  have distinct := Nontrivial.distinct with nontrivialR
+  have ideal := multiples.ideal at I, A, add, zero, neg, mul, one,
+    polynomialFromHorner(I, R, j, R[1], cs) with comm, gIn
+  have notOne : ¬(P[1] ∈ multiples(I, A, add, zero, neg, mul, one,
+      polynomialFromHorner(I, R, j, R[1], cs)))
+    intro member
+    obtain ⟨oneP, h, hIn, equal⟩ := multiples.membership.forward with member
+    obtain ⟨n, nNat, a, hForm⟩ := HornerForm.exists at I, A, add, zero, neg, mul, one, j, h
+      with comm, index, single, hIn
+    have never := HornerForm.monic_not_unit_at at I, A, add, zero, neg, mul, one, j,
+      polynomialFromHorner(I, R, j, R[1], cs), d, n with comm, index, distinct, form
+    have differ := never with h, a, hForm
+    symm at equal
+    exact differ with equal
+  have proper : IsProperIdeal(P, multiples(I, A, add, zero, neg, mul, one,
+      polynomialFromHorner(I, R, j, R[1], cs))) := ⟨ideal, notOne⟩
+  obtain ⟨M, maximal, contains⟩ := IsMaximalIdeal.exists_above with proper
+  have idealM : IsIdeal(P, M) := maximal.left.left
+  have fieldQ := idealQuotient.is_field_of_maximal with polys, maximal
+  have hom := polynomialResidueCoefficients.hom at I, A, add, zero, neg, mul, one, M with comm, idealM
+  have projection := idealQuotient.projection_hom with polys, idealM
+  have xIn := IsRingHom.closed with projection, (polynomialVariable.member at I, A, zero, one, j with *)
+  have value := polynomialFromHorner.project at I, A, add, zero, neg, mul, one, j, M, cs
+    with comm, idealM
+  have gMultiple : polynomialFromHorner(I, R, j, R[1], cs) ∈
+      multiples(I, A, add, zero, neg, mul, one, polynomialFromHorner(I, R, j, R[1], cs))
+    apply multiples.membership.backward
+    have onePoly : P[1] ∈ P by typecheck
+    refine ⟨gIn, P[1], onePoly, ?_⟩
+    ring
+  have gInM := contains with polynomialFromHorner(I, R, j, R[1], cs), gMultiple
+  have kernel := idealQuotient.kernel_eq with polys, idealM
+  rw ← kernel at gInM
+  obtain ⟨_, vanishes⟩ := ringKernel.membership.forward with gInM
+  refine ⟨(P ⧸ idealRelation(P, M)), quotientBinary(P, idealRelation(P, M), polynomialAdd(I, R)),
+    ⟦P[0]⟧[P, idealRelation(P, M)], quotientUnary(P, idealRelation(P, M), polynomialNeg(I, R)),
+    quotientBinary(P, idealRelation(P, M), polynomialMul(I, R)), ⟦P[1]⟧[P, idealRelation(P, M)],
+    polynomialResidueCoefficients(I, R, M),
+    quotientProjection(P, idealRelation(P, M))(polynomialVariable(I, R, j)),
+    fieldQ, hom, xIn, ?_⟩
+  rw ← value
+  exact vanishes
+
+end Adjunction
+
+private theorem zero.in_one
+  shows 0 ∈ 1
+proof
+  apply membership.one.backward
+  rfl
+
+-- A monomial in one variable is the power of the variable it carries (as
+-- `monomials.one_variable` of `Polynomial.OneVariable`).
+private theorem monomials.single (m : Set)
+  requires monomial : m ∈ monomials(1)
+  shows m = monomialShift(1, 0, monomialOne(1), m(0))
+proof
+  have function := monomials.function with monomial
+  have index := zero.in_one
+  have unit := monomialOne.member at 1
+  have absent : monomialOne(1)(0) = 0
+    unfold monomialOne
+    exact constantFunction.apply with *
+  have exponent := monomials.exponent at 1, m, 0 with monomial, index
+  have shifted := monomialShift.member at 1, 0, monomialOne(1), m(0) with *
+  have shiftFunction := monomials.function with shifted
+  have value := monomialShift.exponent at 1, 0, monomialOne(1), m(0) with *
+  apply FunctionBetween.ext with function, shiftFunction
+  intros i hi
+  have same := membership.one.forward with hi
+  rw same
+  cc
+
+-- A monic polynomial of positive degree over a field has a root in a field
+-- extension: the quotient of K[X] by a maximal ideal containing it.
+theorem IsField.adjoin_root (A add zero neg mul one : Set) (cs : List(A))
+  requires field : IsField(A, add, zero, neg, mul, one)
+  requires nonconstant : cs ≠ []
+  shows ∃ B, ∃ plus, ∃ o, ∃ minus, ∃ times, ∃ unit, ∃ f, ∃ x,
+    IsField(B, plus, o, minus, times, unit) ∧
+    IsRingHom(f, A, add, zero, neg, mul, one, B, plus, o, minus, times, unit) ∧
+    x ∈ B ∧ monicValue{A}(f, plus, times, unit, x, cs) = o
+proof
+  have index := zero.in_one
+  have single : ∀ m ∈ monomials(1), m = monomialShift(1, 0, monomialOne(1), m(0))
+    intros m hm
+    exact monomials.single with hm
+  exact IsField.adjoin_root_at
+    with field, index, single, nonconstant

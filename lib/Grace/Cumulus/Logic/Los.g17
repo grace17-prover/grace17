@@ -1,0 +1,819 @@
+-- Łoś's theorem: a formula holds in an ultraproduct at the classes of
+-- representatives exactly when it holds in U-almost every factor at the
+-- representatives' coordinates. Ultrapowers are elementary extensions.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Logic.Los
+import Ultraproduct
+
+-- An assignment into the product is a sequence of representatives; its
+-- classes give an assignment of the ultraproduct, and its coordinate at i
+-- an assignment of the factor Ms(i).
+def classAssignment (I U Ms σ : Set) : Set := (n ∈ ℕ ↦ ultraClass(I, U, Ms, σ(n)))
+def coordinate (σ i : Set) : Set := (n ∈ ℕ ↦ σ(n)(i))
+
+def truthSet (I Ms φ σ : Set) : Set :=
+  {i ∈ I | Ms(i) ⊨ φ[coordinate(σ, i)]}
+
+-- The indices whose factor satisfies the sentence φ.
+def modelIndices (I Ms φ : Set) : Set := {i ∈ I | Ms(i) ⊨ φ}
+
+-- The representative of the value of a term: its value in each factor.
+private def termFamily (I Ms σ t : Set) : Set := (i ∈ I ↦ value(Ms(i), coordinate(σ, i), t))
+private def termFamilies (L I Ms σ : Set) : Set := (t ∈ terms(L) ↦ termFamily(I, Ms, σ, t))
+
+private theorem termFamilies.apply (L I Ms σ t : Set)
+  requires term : t ∈ terms(L)
+  shows termFamilies(L, I, Ms, σ)(t) = termFamily(I, Ms, σ, t)
+proof
+  unfold termFamilies
+  simp [term]
+
+-- Changing one variable of the representatives: the product stands in for
+-- the universe of a structure with no operations, so the lemmas about
+-- assign apply.
+private theorem representatives.assign (I Ms σ x g : Set)
+  requires representatives : σ ∈ functionSpace(ℕ, productUniverse(I, Ms))
+  requires xNat : x ∈ ℕ
+  requires gIn : g ∈ productUniverse(I, Ms)
+  shows assign(σ, x, g) ∈ functionSpace(ℕ, productUniverse(I, Ms)) ∧
+    assign(σ, x, g)(x) = g ∧ (∀ y ∈ ℕ, y ≠ x → assign(σ, x, g)(y) = σ(y))
+proof
+  have universe : Structure.universe(Structure.mk(productUniverse(I, Ms), ∅, ∅)) =
+      productUniverse(I, Ms)
+    rw Structure.mk.universe
+  have same : assignments(Structure.mk(productUniverse(I, Ms), ∅, ∅)) =
+      functionSpace(ℕ, productUniverse(I, Ms))
+    unfold assignments
+    rw universe
+  rw ← same at representatives
+  rw ← universe at gIn
+  have moved := assign.assignment with representatives, xNat, gIn
+  rw same at moved
+  refine ⟨moved, (assign.same with representatives, xNat), ?_⟩
+  intros y hy distinct
+  exact assign.other with representatives, hy, distinct
+
+private theorem classAssignment.apply (I U Ms σ n : Set)
+  requires nNat : n ∈ ℕ
+  shows classAssignment(I, U, Ms, σ)(n) = ultraClass(I, U, Ms, σ(n))
+proof
+  unfold classAssignment
+  simp [nNat]
+
+private theorem coordinate.apply (σ i n : Set)
+  requires nNat : n ∈ ℕ
+  shows coordinate(σ, i)(n) = σ(n)(i)
+proof
+  unfold coordinate
+  simp [nNat]
+
+-- The witnesses of ∃x ψ in the factor at i, or the whole universe when
+-- there are none: a nonempty set to choose from at every index.
+private def witnesses (Ms σ x ψ i : Set) : Set :=
+  {b ∈ Structure.universe(Ms(i)) | Ms(i) ⊨ ψ[assign(coordinate(σ, i), x, b)]}
+private def witnessesOr (Ms σ x ψ i : Set) : Set :=
+  if Nonempty(witnesses(Ms, σ, x, ψ, i)) then witnesses(Ms, σ, x, ψ, i)
+  else Structure.universe(Ms(i))
+
+section Los
+variable (L I U Ms : Set)
+hypothesis signature : Signature(L)
+hypothesis family : StructureFamily(L, I, Ms)
+hypothesis ultra : Ultrafilter(I, U)
+
+theorem classAssignment.assignment (σ : Set)
+  requires representatives : σ ∈ functionSpace(ℕ, productUniverse(I, Ms))
+  shows classAssignment(I, U, Ms, σ) ∈ assignments(ultraproduct(L, I, U, Ms))
+proof
+  obtain ⟨filter, decides⟩ := ultra
+  have function := functionSpace.mem_iff.forward with representatives
+  have values : ∀ n ∈ ℕ, ultraClass(I, U, Ms, σ(n)) ∈ ultraUniverse(I, U, Ms)
+    intros n hn
+    exact ultraClass.mem with filter, (FunctionBetween.apply_closed with function, hn)
+  have classes : classAssignment(I, U, Ms, σ) : ℕ → ultraUniverse(I, U, Ms)
+    unfold classAssignment
+    typecheck
+  apply assignments.mem_iff.backward
+  rwa ultraproduct.universe
+
+-- Every assignment of the ultraproduct comes from representatives: one
+-- choice of a representative for each of countably many variables, so
+-- this uses Choice (countable choice suffices).
+theorem classAssignment.surjective (s : Set)
+  requires assignment : s ∈ assignments(ultraproduct(L, I, U, Ms))
+  shows ∃ σ ∈ functionSpace(ℕ, productUniverse(I, Ms)),
+    s = classAssignment(I, U, Ms, σ)
+proof
+  obtain ⟨filter, decides⟩ := ultra
+  have equivalence := ultraEquivalence.equivalence at I, U, Ms with filter
+  have function := assignments.mem_iff.forward with assignment
+  rw ultraproduct.universe at function
+  obtain ⟨c, choice⟩ := SubsetChoice.exists at productUniverse(I, Ms)
+  have picks : ∀ n ∈ ℕ, c[s(n)] ∈ s(n)
+    intros n hn
+    have classN := FunctionBetween.apply_closed with function, hn
+    unfold ultraUniverse at classN
+    have inhabited := quotient.member_nonempty with equivalence, classN
+    have powers := quotient.subset_powerset at productUniverse(I, Ms), ultraEquivalence(I, U, Ms)
+    have sub := powerset.membership_iff.forward with (powers with classN)
+    exact SubsetChoice.member with choice, sub, inhabited
+  have values : ∀ n ∈ ℕ, c[s(n)] ∈ productUniverse(I, Ms)
+    intros n hn
+    have classN := FunctionBetween.apply_closed with function, hn
+    unfold ultraUniverse at classN
+    have powers := quotient.subset_powerset at productUniverse(I, Ms), ultraEquivalence(I, U, Ms)
+    have sub := powerset.membership_iff.forward with (powers with classN)
+    exact sub with (picks with n, hn)
+  have chosen : (n ∈ ℕ ↦ c[s(n)]) : ℕ → productUniverse(I, Ms) by typecheck
+  refine ⟨(n ∈ ℕ ↦ c[s(n)]), (functionSpace.mem_iff.backward with chosen), ?_⟩
+  have classes : classAssignment(I, U, Ms, (n ∈ ℕ ↦ c[s(n)])) : ℕ → ultraUniverse(I, U, Ms)
+    have membership := classAssignment.assignment with
+      (functionSpace.mem_iff.backward with chosen)
+    have typed := assignments.mem_iff.forward with membership
+    rwa ultraproduct.universe at typed
+  apply FunctionBetween.ext with function, classes
+  intros n hn
+  have classN := FunctionBetween.apply_closed with function, hn
+  unfold ultraUniverse at classN
+  unfold classAssignment
+  simp [hn]
+  unfold ultraClass
+  exact quotient.class_of_member with equivalence, classN, (picks with n, hn)
+
+-- Terms are evaluated index by index.
+-- The coordinates of representatives are assignments of the factors, and
+-- the values of a term there form an element of the product.
+private theorem coordinate.assignment (σ i : Set)
+  requires representatives : σ ∈ functionSpace(ℕ, productUniverse(I, Ms))
+  requires index : i ∈ I
+  shows coordinate(σ, i) ∈ assignments(Ms(i))
+proof
+  have function := functionSpace.mem_iff.forward with representatives
+  have values : ∀ n ∈ ℕ, σ(n)(i) ∈ Structure.universe(Ms(i))
+    intros n hn
+    exact productUniverse.coordinate with (FunctionBetween.apply_closed with function, hn), index
+  have typed : coordinate(σ, i) : ℕ → Structure.universe(Ms(i))
+    unfold coordinate
+    typecheck
+  exact assignments.mem_iff.backward with typed
+
+private theorem termFamily.member (σ t : Set)
+  requires representatives : σ ∈ functionSpace(ℕ, productUniverse(I, Ms))
+  requires term : t ∈ terms(L)
+  shows termFamily(I, Ms, σ, t) ∈ productUniverse(I, Ms)
+proof
+  have values : ∀ i ∈ I, value(Ms(i), coordinate(σ, i), t) ∈ Structure.universe(Ms(i))
+    intros i hi
+    have assignment := coordinate.assignment with representatives, hi
+    exact value.mem with (family with i, hi), assignment, term
+  have covered : ∀ i ∈ I, value(Ms(i), coordinate(σ, i), t) ∈ ⋃ factorUniverses(I, Ms)
+    intros i hi
+    have factor : Structure.universe(Ms(i)) ∈ factorUniverses(I, Ms) by simp [factorUniverses]
+    have sub := union.subset_of_member with factor
+    exact sub with (values with i, hi)
+  have function : termFamily(I, Ms, σ, t) : I → ⋃ factorUniverses(I, Ms)
+    unfold termFamily
+    typecheck
+  apply productUniverse.membership.backward
+  refine ⟨(functionSpace.mem_iff.backward with function), ?_⟩
+  intros i hi
+  unfold termFamily
+  simp [hi]
+
+private theorem termFamilies.function (σ : Set)
+  requires representatives : σ ∈ functionSpace(ℕ, productUniverse(I, Ms))
+  shows termFamilies(L, I, Ms, σ) : terms(L) → productUniverse(I, Ms)
+proof
+  have values : ∀ t ∈ terms(L), termFamily(I, Ms, σ, t) ∈ productUniverse(I, Ms)
+    intros t ht
+    exact termFamily.member with representatives, ht
+  unfold termFamilies
+  typecheck
+
+-- Read at i, the representatives of the values of an argument list are
+-- the values in the factor at i.
+private theorem termFamilies.atIndex (σ i : Set) (ts : List(terms(L)))
+  requires representatives : σ ∈ functionSpace(ℕ, productUniverse(I, Ms))
+  requires index : i ∈ I
+  shows atIndex{productUniverse(I, Ms)}(i,
+      listMap{terms(L)}(termFamilies(L, I, Ms, σ), ts)) =
+    value(Ms(i), coordinate(σ, i), argList{terms(L)}(ts))
+proof
+  have function := termFamilies.function with representatives
+  induction ts
+  | List.nil =>
+    simp [listMap, atIndex, argList, value]
+  | List.cons(t, tail) using ih =>
+    have term : t ∈ terms(L) by assumption
+    have member := termFamily.member with representatives, term
+    have atT : termFamily(I, Ms, σ, t)(i) = value(Ms(i), coordinate(σ, i), t)
+      unfold termFamily
+      simp [index]
+    simp [listMap, atIndex, argList, value, ih, (termFamilies.apply at L, I, Ms, σ, t with term), atT]
+
+-- The induction behind `Los.value`, over terms and argument lists at once.
+private theorem Los.values (σ : Set) (t : Term)
+  requires representatives : σ ∈ functionSpace(ℕ, productUniverse(I, Ms))
+  shows (t ∈ terms(L) →
+      value(ultraproduct(L, I, U, Ms), classAssignment(I, U, Ms, σ), t) =
+        ultraClass(I, U, Ms, termFamily(I, Ms, σ, t))) ∧
+    (∀ n ∈ ℕ, ∀ ts ∈ tuples(terms(L), n), t = argList{terms(L)}(ts) →
+      value(ultraproduct(L, I, U, Ms), classAssignment(I, U, Ms, σ), t) =
+        classList{productUniverse(I, Ms)}(I, U, Ms,
+          listMap{terms(L)}(termFamilies(L, I, Ms, σ), ts)))
+proof
+  have filter := ultra.left
+  have function := functionSpace.mem_iff.forward with representatives
+  have families := termFamilies.function with representatives
+  induction t
+  | Term.var(i) =>
+    constructor
+    . intro term
+      have index : i ∈ ℕ
+        rcases (terms.cases with signature, term) with variable | application
+        . obtain ⟨j, hj, same⟩ := variable
+          have equal := Term.inductive.injective.var with same
+          rw equal
+          exact hj
+        . obtain ⟨g, hg, us, hus, same⟩ := application
+          exfalso
+          exact Term.inductive.disjoint.var.app with same
+      have representative := FunctionBetween.apply_closed with function, index
+      have member := termFamily.member with representatives, term
+      obtain ⟨space, coordinates⟩ := productUniverse.membership.forward with member
+      obtain ⟨space', coordinates'⟩ := productUniverse.membership.forward with representative
+      have agree : ∀ j ∈ I, termFamily(I, Ms, σ, Term.var(i))(j) = σ(i)(j)
+        intros j hj
+        unfold termFamily
+        simp [hj, value]
+        unfold coordinate
+        simp [index]
+      have eta := FunctionBetween.ext with (functionSpace.mem_iff.forward with space),
+        (functionSpace.mem_iff.forward with space'), agree
+      rw [eta, value]
+      unfold classAssignment
+      simp [index]
+    . intros n hn ts hts same
+      exfalso
+      cases (argList.shape with hts) with empty | cons
+      . rw empty.left at same
+        exact Term.inductive.disjoint.var.nil with same
+      . obtain ⟨m, hm, u, hu, rest, hrest, split, size⟩ := cons
+        rw split at same
+        exact Term.inductive.disjoint.var.cons with same
+  | Term.app(f, args) using ih =>
+    constructor
+    . intro term
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        exfalso
+        symm at same
+        exact Term.inductive.disjoint.var.app with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        obtain ⟨symbols, arguments⟩ := Term.inductive.injective.app with same
+        have keptSignature := signature
+        obtain ⟨signatureShape, funTyped, relTyped⟩ := keptSignature
+        have arity := FunctionBetween.apply_closed with funTyped, hg
+        have listed := ih.right with L.funArity(g), arity, us, hus, arguments
+        obtain ⟨usList, usSize⟩ := tuples.mem_iff.forward with hus
+        have repsList := listMap.closed at terms(L), productUniverse(I, Ms),
+          termFamilies(L, I, Ms, σ), us with families
+        have repsSize := listMap.length at terms(L), productUniverse(I, Ms),
+          termFamilies(L, I, Ms, σ), us with families
+        rw usSize at repsSize
+        have reps := tuples.mem_iff.backward with ⟨repsList, repsSize⟩
+        have pointwise : pointwiseOperation(I, Ms, g,
+            listMap{terms(L)}(termFamilies(L, I, Ms, σ), us)) =
+            termFamily(I, Ms, σ, Term.app(g, args))
+          unfold pointwiseOperation
+          unfold termFamily
+          ext i hi
+          rw [(termFamilies.atIndex at σ, i, us with usList, representatives, hi), value,
+            arguments]
+        rw [value, listed, symbols,
+          (ultraproduct.func_classes with signature, family, filter, hg, reps), pointwise]
+    . intros n hn ts hts same
+      exfalso
+      cases (argList.shape with hts) with empty | cons
+      . rw empty.left at same
+        exact Term.inductive.disjoint.app.nil with same
+      . obtain ⟨m, hm, u, hu, rest, hrest, split, size⟩ := cons
+        rw split at same
+        exact Term.inductive.disjoint.app.cons with same
+  | Term.nil =>
+    constructor
+    . intro term
+      exfalso
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        symm at same
+        exact Term.inductive.disjoint.var.nil with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        symm at same
+        exact Term.inductive.disjoint.app.nil with same
+    . intros n hn ts hts same
+      have tsList := (tuples.mem_iff.forward with hts).left
+      cases (List.cases at terms(L), ts with tsList) with empty | cons
+      . rw [empty, value, listMap.nil]
+        simp [classList]
+      . exfalso
+        obtain ⟨u, hu, rest, restList, split⟩ := cons
+        rw [split, argList] at same
+        exact Term.inductive.disjoint.nil.cons with same
+  | Term.cons(u, rest) using ihHead, ihRest =>
+    constructor
+    . intro term
+      exfalso
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        symm at same
+        exact Term.inductive.disjoint.var.cons with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        symm at same
+        exact Term.inductive.disjoint.app.cons with same
+    . intros n hn ts hts same
+      have tsList := (tuples.mem_iff.forward with hts).left
+      cases (List.cases at terms(L), ts with tsList) with empty | cons
+      . exfalso
+        rw [empty, argList] at same
+        symm at same
+        exact Term.inductive.disjoint.nil.cons with same
+      . obtain ⟨u', hu', rest', restList, split⟩ := cons
+        rw [split, argList] at same
+        obtain ⟨heads, tails⟩ := Term.inductive.injective.cons with same
+        have restSize := tuples.mem_iff.backward at terms(L), rest',
+          length{terms(L)}(rest') with ⟨restList, rfl⟩
+        have restNat : length{terms(L)}(rest') ∈ ℕ by typecheck
+        have restMapped := ihRest.right with restNat, restSize, tails
+        have headTerm : u ∈ terms(L)
+          rw heads
+          exact hu'
+        have headMapped := ihHead.left with headTerm
+        have member := termFamily.member with representatives, hu'
+        rw [split, value, headMapped, restMapped, heads]
+        simp [listMap, classList, (termFamilies.apply at L, I, Ms, σ, u' with hu')]
+
+theorem Los.value (σ t : Set)
+  requires representatives : σ ∈ functionSpace(ℕ, productUniverse(I, Ms))
+  requires term : t ∈ terms(L)
+  shows value(ultraproduct(L, I, U, Ms), classAssignment(I, U, Ms, σ), t) =
+    ultraClass(I, U, Ms, (i ∈ I ↦ value(Ms(i), coordinate(σ, i), t)))
+proof
+  have datatype := terms.datatype with term
+  have both := Los.values with representatives
+  have computed := both.left with term
+  unfold termFamily at computed
+  exact computed
+
+-- Łoś's theorem. By induction on φ: the atomic cases are the computation
+-- rules of the ultraproduct, ¬ is the ultrafilter property, ∧ is closure
+-- under intersections, and the ∃ case picks a witness in each factor of a
+-- set in U, which is where Choice enters.
+-- Changing a representative changes the class assignment and every
+-- coordinate at the same variable.
+private theorem classAssignment.assign (σ x g : Set)
+  requires representatives : σ ∈ functionSpace(ℕ, productUniverse(I, Ms))
+  requires xNat : x ∈ ℕ
+  requires gIn : g ∈ productUniverse(I, Ms)
+  shows classAssignment(I, U, Ms, assign(σ, x, g)) =
+    assign(classAssignment(I, U, Ms, σ), x, ultraClass(I, U, Ms, g))
+proof
+  have filter := ultra.left
+  obtain ⟨moved, atX, elsewhere⟩ := representatives.assign with representatives, xNat, gIn
+  have assignment := classAssignment.assignment with representatives
+  have element : ultraClass(I, U, Ms, g) ∈ Structure.universe(ultraproduct(L, I, U, Ms))
+    rw ultraproduct.universe
+    exact ultraClass.mem with filter, gIn
+  have left := assignments.mem_iff.forward with (classAssignment.assignment with moved)
+  have right := assignments.mem_iff.forward with
+    (assign.assignment with assignment, xNat, element)
+  apply FunctionBetween.ext with left, right
+  intros n hn
+  rw classAssignment.apply at I, U, Ms, assign(σ, x, g), n with hn
+  by_cases same : n = x
+  . rw [same, atX, (assign.same with assignment, xNat)]
+  . rw [(elsewhere with n, hn, same), (assign.other with assignment, hn, same),
+      (classAssignment.apply at I, U, Ms, σ, n with hn)]
+
+private theorem coordinate.assign (σ x g i : Set)
+  requires representatives : σ ∈ functionSpace(ℕ, productUniverse(I, Ms))
+  requires xNat : x ∈ ℕ
+  requires gIn : g ∈ productUniverse(I, Ms)
+  requires index : i ∈ I
+  shows coordinate(assign(σ, x, g), i) = assign(coordinate(σ, i), x, g(i))
+proof
+  obtain ⟨moved, atX, elsewhere⟩ := representatives.assign with representatives, xNat, gIn
+  have assignment := coordinate.assignment with representatives, index
+  have element := productUniverse.coordinate with gIn, index
+  have left := assignments.mem_iff.forward with (coordinate.assignment with moved, index)
+  have right := assignments.mem_iff.forward with
+    (assign.assignment with assignment, xNat, element)
+  apply FunctionBetween.ext with left, right
+  intros n hn
+  rw coordinate.apply at assign(σ, x, g), i, n with hn
+  by_cases same : n = x
+  . rw [same, atX, (assign.same with assignment, xNat)]
+  . rw [(elsewhere with n, hn, same), (assign.other with assignment, hn, same),
+      (coordinate.apply at σ, i, n with hn)]
+
+-- At every index there is something to choose, and where the factor has a
+-- witness the choice is one.
+private theorem witnessesOr.choosable (σ x ψ i : Set)
+  requires index : i ∈ I
+  shows Nonempty(witnessesOr(Ms, σ, x, ψ, i)) ∧
+    witnessesOr(Ms, σ, x, ψ, i) ⊆ Structure.universe(Ms(i)) ∧
+    (Nonempty(witnesses(Ms, σ, x, ψ, i)) →
+      witnessesOr(Ms, σ, x, ψ, i) = witnesses(Ms, σ, x, ψ, i))
+proof
+  obtain ⟨shape, signatureAgain, inhabited, funcTyped, relTyped⟩ := family with i, index
+  have within : witnesses(Ms, σ, x, ψ, i) ⊆ Structure.universe(Ms(i))
+    intros b hb
+    exact (witnesses.membership.forward with hb).left
+  by_cases some : Nonempty(witnesses(Ms, σ, x, ψ, i))
+  . have unfolded : witnessesOr(Ms, σ, x, ψ, i) = witnesses(Ms, σ, x, ψ, i)
+      unfold witnessesOr
+      simp [some]
+    rw unfolded
+    refine ⟨some, within, ?_⟩
+    intro again
+    rfl
+  . have unfolded : witnessesOr(Ms, σ, x, ψ, i) = Structure.universe(Ms(i))
+      unfold witnessesOr
+      simp [some]
+    rw unfolded
+    refine ⟨inhabited, (Subset.reflexive at Structure.universe(Ms(i))), ?_⟩
+    intro found
+    exfalso
+    exact some with found
+
+-- The induction behind Łoś's theorem.
+private theorem Los.induction (φ : Formula) (σ : Set)
+  requires formula : φ ∈ formulas(L)
+  requires representatives : σ ∈ functionSpace(ℕ, productUniverse(I, Ms))
+  shows ultraproduct(L, I, U, Ms) ⊨ φ[classAssignment(I, U, Ms, σ)] ↔
+    truthSet(I, Ms, φ, σ) ∈ U
+proof
+  have filter := ultra.left
+  induction φ generalizing σ with
+  | Formula.eq(t, u) =>
+    intros σ formula representatives
+    obtain ⟨termT, termU⟩ := formulas.eq_terms with signature, formula
+    have assignment := classAssignment.assignment with representatives
+    have datatypeT := terms.datatype with termT
+    have datatypeU := terms.datatype with termU
+    have valueT := (Los.values at σ, t with representatives).left with termT
+    have valueU := (Los.values at σ, u with representatives).left with termU
+    have memberT := termFamily.member with representatives, termT
+    have memberU := termFamily.member with representatives, termU
+    have same : agreement(I, termFamily(I, Ms, σ, t), termFamily(I, Ms, σ, u)) =
+        truthSet(I, Ms, Formula.eq(t, u), σ)
+      ext i
+      constructor
+      . intro hi
+        obtain ⟨index, equal⟩ := agreement.membership.forward with hi
+        apply truthSet.membership.backward
+        refine ⟨index, ?_⟩
+        have coordinates := coordinate.assignment with representatives, index
+        apply (Satisfies.eq_iff at Ms(i), t, u, coordinate(σ, i) with coordinates).backward
+        unfold termFamily at equal
+        simpa [index] using equal
+      . intro hi
+        obtain ⟨index, holds⟩ := truthSet.membership.forward with hi
+        have coordinates := coordinate.assignment with representatives, index
+        have equal := (Satisfies.eq_iff at Ms(i), t, u, coordinate(σ, i)
+          with coordinates).forward with holds
+        apply agreement.membership.backward
+        refine ⟨index, ?_⟩
+        unfold termFamily
+        simpa [index] using equal
+    rw [(Satisfies.eq_iff at ultraproduct(L, I, U, Ms), t, u,
+        classAssignment(I, U, Ms, σ) with assignment), valueT, valueU,
+      (ultraClass.eq_iff with filter, memberT, memberU), same]
+  | Formula.rel(r, args) =>
+    intros σ formula representatives
+    obtain ⟨hr, ts, hts, shape⟩ := formulas.rel_args with signature, formula
+    have assignment := classAssignment.assignment with representatives
+    obtain ⟨signatureShape, funTyped, relTyped⟩ := signature
+    have arity := FunctionBetween.apply_closed with relTyped, hr
+    obtain ⟨tsList, tsSize⟩ := tuples.mem_iff.forward with hts
+    have families := termFamilies.function with representatives
+    have repsList := listMap.closed with families
+    have repsSize := listMap.length with families
+    rw tsSize at repsSize
+    have reps := tuples.mem_iff.backward with ⟨repsList, repsSize⟩
+    have datatype := argList.term at L, ts
+    have listed := (Los.values at σ, argList{terms(L)}(ts) with representatives).right with
+      arity, hts, rfl
+    have same : relationSupport(I, Ms, r, listMap{terms(L)}(termFamilies(L, I, Ms, σ), ts)) =
+        truthSet(I, Ms, Formula.rel(r, argList{terms(L)}(ts)), σ)
+      ext i
+      constructor
+      . intro hi
+        obtain ⟨index, holds⟩ := relationSupport.membership.forward with hi
+        have coordinates := coordinate.assignment with representatives, index
+        rw termFamilies.atIndex at σ, i, ts with tsList, representatives, index at holds
+        apply truthSet.membership.backward
+        exact ⟨index, ((Satisfies.rel_iff at Ms(i), r, argList{terms(L)}(ts), coordinate(σ, i)
+          with coordinates).backward with holds)⟩
+      . intro hi
+        obtain ⟨index, holds⟩ := truthSet.membership.forward with hi
+        have coordinates := coordinate.assignment with representatives, index
+        have inside := (Satisfies.rel_iff at Ms(i), r, argList{terms(L)}(ts), coordinate(σ, i)
+          with coordinates).forward with holds
+        rw ← (termFamilies.atIndex at σ, i, ts with tsList, representatives, index) at inside
+        exact relationSupport.membership.backward with ⟨index, inside⟩
+    rw [shape, (Satisfies.rel_iff at ultraproduct(L, I, U, Ms), r, argList{terms(L)}(ts),
+      classAssignment(I, U, Ms, σ) with assignment), listed,
+      (ultraproduct.rel_classes_iff with signature, family, filter, hr, reps), same]
+  | Formula.neg(ψ) using ih =>
+    intros σ formula representatives
+    have formulaψ := formulas.neg_iff.forward with formula
+    have assignment := classAssignment.assignment with representatives
+    have inner := ih with σ, formulaψ, representatives
+    have sub : truthSet(I, Ms, ψ, σ) ⊆ I
+      intros i hi
+      exact (truthSet.membership.forward with hi).left
+    have complement := Ultrafilter.complement_iff with ultra, sub
+    have same : I ∖ truthSet(I, Ms, ψ, σ) = truthSet(I, Ms, Formula.neg(ψ), σ)
+      ext i
+      constructor
+      . intro hi
+        obtain ⟨index, outside⟩ := difference.membership.forward with hi
+        have coordinates := coordinate.assignment with representatives, index
+        have fails : ¬(Ms(i) ⊨ ψ[coordinate(σ, i)])
+          intro holds
+          exact outside with (truthSet.membership.backward with ⟨index, holds⟩)
+        apply truthSet.membership.backward
+        exact ⟨index, ((Satisfies.neg_iff at Ms(i), ψ, coordinate(σ, i)
+          with coordinates).backward with fails)⟩
+      . intro hi
+        obtain ⟨index, holds⟩ := truthSet.membership.forward with hi
+        have coordinates := coordinate.assignment with representatives, index
+        have fails := (Satisfies.neg_iff at Ms(i), ψ, coordinate(σ, i)
+          with coordinates).forward with holds
+        apply difference.membership.backward
+        refine ⟨index, ?_⟩
+        intro inside
+        exact fails with (truthSet.membership.forward with inside).right
+    rw [(Satisfies.neg_iff at ultraproduct(L, I, U, Ms), ψ,
+        classAssignment(I, U, Ms, σ) with assignment), inner, ← complement, same]
+  | Formula.conj(ψ, χ) using ihLeft, ihRight =>
+    intros σ formula representatives
+    obtain ⟨formulaψ, formulaχ⟩ := formulas.conj_iff.forward with formula
+    have left := ihLeft with σ, formulaψ, representatives
+    have right := ihRight with σ, formulaχ, representatives
+    have subψ : truthSet(I, Ms, ψ, σ) ⊆ I
+      intros i hi
+      exact (truthSet.membership.forward with hi).left
+    have subχ : truthSet(I, Ms, χ, σ) ⊆ I
+      intros i hi
+      exact (truthSet.membership.forward with hi).left
+    have both := Ultrafilter.inter_iff with ultra, subψ, subχ
+    have same : truthSet(I, Ms, ψ, σ) ∩ truthSet(I, Ms, χ, σ) =
+        truthSet(I, Ms, Formula.conj(ψ, χ), σ)
+      ext i
+      constructor
+      . intro hi
+        obtain ⟨inψ, inχ⟩ := intersection.membership.forward with hi
+        obtain ⟨index, holdsψ⟩ := truthSet.membership.forward with inψ
+        obtain ⟨index', holdsχ⟩ := truthSet.membership.forward with inχ
+        apply truthSet.membership.backward
+        exact ⟨index, (Satisfies.conj_iff.backward with ⟨holdsψ, holdsχ⟩)⟩
+      . intro hi
+        obtain ⟨index, holds⟩ := truthSet.membership.forward with hi
+        obtain ⟨holdsψ, holdsχ⟩ := Satisfies.conj_iff.forward with holds
+        apply intersection.membership.backward
+        exact ⟨(truthSet.membership.backward with ⟨index, holdsψ⟩),
+          (truthSet.membership.backward with ⟨index, holdsχ⟩)⟩
+    rw [Satisfies.conj_iff, left, right, ← both, same]
+  | Formula.ex(x, ψ) using ih =>
+    intros σ formula representatives
+    obtain ⟨xNat, formulaψ⟩ := formulas.ex_iff.forward with formula
+    have assignment := classAssignment.assignment with representatives
+    have within : truthSet(I, Ms, Formula.ex(x, ψ), σ) ⊆ I
+      intros i hi
+      exact (truthSet.membership.forward with hi).left
+    rw Satisfies.ex_iff at ultraproduct(L, I, U, Ms), x, ψ, classAssignment(I, U, Ms, σ)
+      with assignment
+    constructor
+    . intro witness
+      obtain ⟨a, ha, holds⟩ := witness
+      rw ultraproduct.universe at ha
+      obtain ⟨g, gIn, classG⟩ := ultraUniverse.representative with ha
+      have moved := (representatives.assign with representatives, xNat, gIn).left
+      rw [classG, ← (classAssignment.assign with representatives, xNat, gIn)] at holds
+      have inner := (ih with assign(σ, x, g), formulaψ, moved).forward with holds
+      have sub : truthSet(I, Ms, ψ, assign(σ, x, g)) ⊆ truthSet(I, Ms, Formula.ex(x, ψ), σ)
+        intros i hi
+        obtain ⟨index, satisfied⟩ := truthSet.membership.forward with hi
+        rw coordinate.assign with representatives, xNat, gIn, index at satisfied
+        have coordinates := coordinate.assignment with representatives, index
+        have element := productUniverse.coordinate with gIn, index
+        apply truthSet.membership.backward
+        refine ⟨index, ?_⟩
+        apply (Satisfies.ex_iff at Ms(i), x, ψ, coordinate(σ, i) with coordinates).backward
+        exact ⟨g(i), element, satisfied⟩
+      exact Filter.upward with filter, inner, sub, within
+    . intro large
+      obtain ⟨c, choice⟩ := SubsetChoice.exists at ⋃ factorUniverses(I, Ms)
+      have picks : ∀ i ∈ I, c[witnessesOr(Ms, σ, x, ψ, i)] ∈ witnessesOr(Ms, σ, x, ψ, i)
+        intros i hi
+        obtain ⟨inhabited, sub, found⟩ := witnessesOr.choosable at σ, x, ψ, i with hi
+        have factor : Structure.universe(Ms(i)) ∈ factorUniverses(I, Ms) by simp [factorUniverses]
+        have covered := Subset.transitive with sub, (union.subset_of_member with factor)
+        exact SubsetChoice.member with choice, covered, inhabited
+      have values : ∀ i ∈ I, c[witnessesOr(Ms, σ, x, ψ, i)] ∈ Structure.universe(Ms(i))
+        intros i hi
+        obtain ⟨inhabited, sub, found⟩ := witnessesOr.choosable at σ, x, ψ, i with hi
+        exact sub with (picks with i, hi)
+      have covered : ∀ i ∈ I, c[witnessesOr(Ms, σ, x, ψ, i)] ∈ ⋃ factorUniverses(I, Ms)
+        intros i hi
+        have factor : Structure.universe(Ms(i)) ∈ factorUniverses(I, Ms) by simp [factorUniverses]
+        exact (union.subset_of_member with factor) with (values with i, hi)
+      have function : (i ∈ I ↦ c[witnessesOr(Ms, σ, x, ψ, i)]) : I → ⋃ factorUniverses(I, Ms) by typecheck
+      have gIn : (i ∈ I ↦ c[witnessesOr(Ms, σ, x, ψ, i)]) ∈ productUniverse(I, Ms)
+        apply productUniverse.membership.backward
+        refine ⟨(functionSpace.mem_iff.backward with function), ?_⟩
+        intros i hi
+        simp [hi]
+      have moved := (representatives.assign with representatives, xNat, gIn).left
+      have sub : truthSet(I, Ms, Formula.ex(x, ψ), σ) ⊆
+          truthSet(I, Ms, ψ, assign(σ, x, (i ∈ I ↦ c[witnessesOr(Ms, σ, x, ψ, i)])))
+        intros i hi
+        obtain ⟨index, satisfied⟩ := truthSet.membership.forward with hi
+        have coordinates := coordinate.assignment with representatives, index
+        obtain ⟨b, hb, holds⟩ := (Satisfies.ex_iff at Ms(i), x, ψ, coordinate(σ, i)
+          with coordinates).forward with satisfied
+        have some : Nonempty(witnesses(Ms, σ, x, ψ, i)) by exact ⟨b, (witnesses.membership.backward with ⟨hb, holds⟩)⟩
+        obtain ⟨inhabited, inside, found⟩ := witnessesOr.choosable at σ, x, ψ, i with index
+        have chosen := picks with i, index
+        rw found with some at chosen
+        obtain ⟨element, witnessed⟩ := witnesses.membership.forward with chosen
+        apply truthSet.membership.backward
+        refine ⟨index, ?_⟩
+        rw coordinate.assign with representatives, xNat, gIn, index
+        simpa [index] using witnessed
+      have withinψ : truthSet(I, Ms, ψ,
+          assign(σ, x, (i ∈ I ↦ c[witnessesOr(Ms, σ, x, ψ, i)]))) ⊆ I
+        intros i hi
+        exact (truthSet.membership.forward with hi).left
+      have inner := Filter.upward with filter, large, sub, withinψ
+      have holds := (ih with assign(σ, x, (i ∈ I ↦ c[witnessesOr(Ms, σ, x, ψ, i)])),
+        formulaψ, moved).backward with inner
+      rw classAssignment.assign with representatives, xNat, gIn at holds
+      have element : ultraClass(I, U, Ms, (i ∈ I ↦ c[witnessesOr(Ms, σ, x, ψ, i)])) ∈
+          Structure.universe(ultraproduct(L, I, U, Ms))
+        rw ultraproduct.universe
+        exact ultraClass.mem with filter, gIn
+      exact ⟨ultraClass(I, U, Ms, (i ∈ I ↦ c[witnessesOr(Ms, σ, x, ψ, i)])), element, holds⟩
+
+theorem Los.theorem (φ σ : Set)
+  requires formula : φ ∈ formulas(L)
+  requires representatives : σ ∈ functionSpace(ℕ, productUniverse(I, Ms))
+  shows ultraproduct(L, I, U, Ms) ⊨ φ[classAssignment(I, U, Ms, σ)] ↔
+    truthSet(I, Ms, φ, σ) ∈ U
+proof
+  have datatype := formulas.datatype with formula
+  exact Los.induction with formula, representatives
+
+theorem Los.sentence (φ : Set)
+  requires sentence : φ ∈ sentences(L)
+  shows ultraproduct(L, I, U, Ms) ⊨ φ ↔ modelIndices(I, Ms, φ) ∈ U
+proof
+  obtain ⟨g, gIn⟩ := productUniverse.nonempty with family
+  have constant : (n ∈ ℕ ↦ g) : ℕ → productUniverse(I, Ms) by typecheck
+  have representatives := functionSpace.mem_iff.backward with constant
+  have structure := ultraproduct.structure with signature, family, ultra.left
+  have assignment := classAssignment.assignment with representatives
+  have formula := (sentences.membership.forward with sentence).left
+  have same : truthSet(I, Ms, φ, (n ∈ ℕ ↦ g)) = modelIndices(I, Ms, φ)
+    ext i
+    constructor
+    . intro hi
+      obtain ⟨index, holds⟩ := truthSet.membership.forward with hi
+      have coordinates := coordinate.assignment with representatives, index
+      have models := (Models.sentence_iff with (family with i, index), sentence,
+        coordinates).backward with holds
+      exact modelIndices.membership.backward with ⟨index, models⟩
+    . intro hi
+      obtain ⟨index, models⟩ := modelIndices.membership.forward with hi
+      have coordinates := coordinate.assignment with representatives, index
+      have holds := (Models.sentence_iff with (family with i, index), sentence,
+        coordinates).forward with models
+      exact truthSet.membership.backward with ⟨index, holds⟩
+  rw [(Models.sentence_iff with structure, sentence, assignment),
+    (Los.theorem with formula, representatives), same]
+
+-- A sentence true in every factor off a finite set of indices holds in
+-- every nonprincipal ultraproduct.
+theorem Los.almost_all (φ : Set)
+  requires free : Nonprincipal(I, U)
+  requires sentence : φ ∈ sentences(L)
+  requires cofinite : Finite(I ∖ modelIndices(I, Ms, φ))
+  shows ultraproduct(L, I, U, Ms) ⊨ φ
+proof
+  have sub : modelIndices(I, Ms, φ) ⊆ I
+    intros i hi
+    exact (modelIndices.membership.forward with hi).left
+  have large := Nonprincipal.cofinite with free, sub, cofinite
+  exact (Los.sentence with sentence).backward with large
+
+end Los
+
+section Ultrapower
+variable (L I U M : Set)
+hypothesis signature : Signature(L)
+hypothesis structure : Structure(M, L)
+hypothesis ultra : Ultrafilter(I, U)
+
+-- The diagonal embedding is elementary: M ≼ M^I / U.
+theorem diagonal.elementary
+  shows ElementaryEmbedding(L, diagonal(I, U, M), M, ultrapower(L, I, U, M))
+proof
+  have filter := ultra.left
+  have embedding := diagonal.embedding with signature, structure, filter
+  have family := constantFamily.family at L, I, M with structure
+  obtain ⟨structureM, power, injective, funcs, rels⟩ := embedding
+  have diagonalFunction := injective.left
+  refine ⟨embedding, ?_⟩
+  intros φ formula s assignment
+  have function := assignments.mem_iff.forward with assignment
+  have values : ∀ n ∈ ℕ, (i ∈ I ↦ s(n)) ∈ productUniverse(I, constantFamily(I, M))
+    intros n hn
+    exact constantFamily.constant_member with (FunctionBetween.apply_closed with function, hn)
+  have constants : (n ∈ ℕ ↦ (i ∈ I ↦ s(n))) : ℕ → productUniverse(I, constantFamily(I, M)) by typecheck
+  have representatives := functionSpace.mem_iff.backward with constants
+  have los := Los.theorem at L, I, U, constantFamily(I, M), φ, (n ∈ ℕ ↦ (i ∈ I ↦ s(n)))
+    with signature, family, ultra, formula, representatives
+  have classes := classAssignment.assignment with signature, family, ultra, representatives
+  have pushed : pushAssignment(diagonal(I, U, M), s, M, ultrapower(L, I, U, M)) =
+      classAssignment(I, U, constantFamily(I, M), (n ∈ ℕ ↦ (i ∈ I ↦ s(n))))
+    have left := assignments.mem_iff.forward with
+      (pushAssignment.assignment with embedding, assignment)
+    have right := assignments.mem_iff.forward with classes
+    unfold ultrapower at left
+    have mapped := diagonalFunction
+    unfold ultrapower at mapped
+    unfold ultrapower
+    apply FunctionBetween.ext with left, right
+    intros n hn
+    have element := FunctionBetween.apply_closed with function, hn
+    unfold pushAssignment
+    rw compose.apply with function, mapped, hn
+    unfold diagonal
+    unfold classAssignment
+    simp [hn, element]
+  have coordinates : ∀ j ∈ I, coordinate((n ∈ ℕ ↦ (i ∈ I ↦ s(n))), j) = s
+    intros j hj
+    unfold coordinate
+    ext n hn
+    simp [hn, hj]
+  rw pushed
+  unfold ultrapower
+  rw los
+  by_cases held : M ⊨ φ[s]
+  . have whole : truthSet(I, constantFamily(I, M), φ, (n ∈ ℕ ↦ (i ∈ I ↦ s(n)))) = I
+      ext i
+      constructor
+      . intro hi
+        exact (truthSet.membership.forward with hi).left
+      . intro hi
+        apply truthSet.membership.backward
+        rw [(constantFamily.apply with hi), (coordinates with i, hi)]
+        exact ⟨hi, held⟩
+    rw whole
+    constructor
+    . intro h
+      exact filter.right.left
+    . intro h
+      exact held
+  . have empty : truthSet(I, constantFamily(I, M), φ, (n ∈ ℕ ↦ (i ∈ I ↦ s(n)))) = ∅
+      ext i
+      constructor
+      . intro hi
+        obtain ⟨index, holds⟩ := truthSet.membership.forward with hi
+        rw [(constantFamily.apply with index), (coordinates with i, index)] at holds
+        exfalso
+        exact held with holds
+      . intro hi
+        simp at hi
+    rw empty
+    constructor
+    . intro h
+      exfalso
+      exact held with h
+    . intro h
+      exfalso
+      exact filter.right.right.left with h
+
+theorem ultrapower.elementarily_equivalent
+  shows ElementarilyEquivalent(L, M, ultrapower(L, I, U, M))
+proof
+  have elementary := diagonal.elementary with signature, structure, ultra
+  exact ElementaryEmbedding.elementarily_equivalent with elementary
+
+end Ultrapower

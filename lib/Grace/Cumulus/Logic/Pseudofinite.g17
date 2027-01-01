@@ -1,0 +1,792 @@
+-- Ultraproducts of fields and the first showcase of Łoś's theorem: a
+-- nonprincipal ultraproduct of finite fields is an infinite field
+-- satisfying every sentence true in all finite fields (it is
+-- pseudofinite) and every sentence true in all but finitely many factors;
+-- over the primes, with 𝔽ₚ as factors, it has characteristic zero.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Logic.Pseudofinite
+import Los
+import Algebra.Field.Finite
+import Compactness
+import NumberTheory.Infinitude
+
+-- A family of bundled rings as a family of structures, and the ring of
+-- its ultraproduct.
+def ringFamily (I Ks : Set) : Set := (i ∈ I ↦ ringStructure(Ks(i)))
+def ultraRing (I U Ks : Set) : Set :=
+  ringOfStructure(ultraproduct(ringSignature, I, U, ringFamily(I, Ks)))
+
+-- The sentences true in every finite field; the fields that satisfy them
+-- and are infinite are the pseudofinite fields.
+def finiteFieldTheory : Set :=
+  {σ ∈ sentences(ringSignature) | ∀ K, FiniteField(K) → ringStructure(K) ⊨ σ}
+
+predicate Pseudofinite (K : Set) :=
+  Field(K) ∧ ¬Finite(Ring.carrier(K)) ∧
+  ModelOf(ringSignature, ringStructure(K), finiteFieldTheory)
+
+-- The indices whose factor has fewer than n elements.
+def smallIndices (I Ks : Set) (n : Nat) : Set := {i ∈ I | ¬(n ≼ Ring.carrier(Ks(i)))}
+
+def primeFields : Set := (p ∈ primes ↦ primeField(p))
+
+-- Reading an operation on tuples back from its action on elements.
+private theorem tuples.one_iff (A xs : Set)
+  shows xs ∈ tuples(A, 1) ↔ ∃ x ∈ A, xs = x :: []
+proof
+  constructor
+  . intro member
+    obtain ⟨x, hx, rest, hrest, split⟩ := tuples.succ_iff.forward at A, xs, 0 with member
+    have empty := tuples.zero_iff.forward with hrest
+    rw [split, empty]
+    exact ⟨x, hx, rfl⟩
+  . intro shape
+    obtain ⟨x, hx, split⟩ := shape
+    rw split
+    exact tuples.one with hx
+
+private theorem tuples.two_iff (A xs : Set)
+  shows xs ∈ tuples(A, 2) ↔ ∃ x ∈ A, ∃ y ∈ A, xs = x :: y :: []
+proof
+  constructor
+  . intro member
+    obtain ⟨x, hx, rest, hrest, split⟩ := tuples.succ_iff.forward at A, xs, 1 with member
+    obtain ⟨y, hy, single⟩ := tuples.one_iff.forward with hrest
+    rw [split, single]
+    exact ⟨x, hx, y, hy, rfl⟩
+  . intro shape
+    obtain ⟨x, hx, y, hy, split⟩ := shape
+    rw split
+    exact tuples.two with hx, hy
+
+private theorem nullaryOp.of_function (A F : Set)
+  requires function : F : tuples(A, 0) → A
+  shows nullaryOp(F([])) = F
+proof
+  have empty := tuples.zero_iff.backward at A, [] with rfl
+  have value := FunctionBetween.apply_closed with function, empty
+  obtain ⟨graph, atEmpty⟩ := nullaryOp.function with value
+  apply FunctionBetween.ext with graph, function
+  intros xs hxs
+  have isEmpty := tuples.zero_iff.forward with hxs
+  rw [isEmpty, atEmpty]
+
+private theorem unaryOp.of_function (A F : Set)
+  requires function : F : tuples(A, 1) → A
+  shows unaryOp(A, unaryOf(A, F)) = F
+proof
+  obtain ⟨inner, innerValue⟩ := unaryOf.function with function
+  obtain ⟨graph, values⟩ := unaryOp.function with inner
+  apply FunctionBetween.ext with graph, function
+  intros xs hxs
+  obtain ⟨x, hx, split⟩ := tuples.one_iff.forward with hxs
+  rw [split, (values with x, hx), (innerValue with x, hx)]
+
+private theorem binaryOp.of_function (A F : Set)
+  requires function : F : tuples(A, 2) → A
+  shows binaryOp(A, binaryOf(A, F)) = F
+proof
+  obtain ⟨inner, innerValue⟩ := binaryOf.function with function
+  obtain ⟨graph, values⟩ := binaryOp.function with inner
+  apply FunctionBetween.ext with graph, function
+  intros xs hxs
+  obtain ⟨x, hx, y, hy, split⟩ := tuples.two_iff.forward with hxs
+  rw [split, (values with x, hx, y, hy), (innerValue with x, hx, y, hy)]
+
+-- A table of values on the keys 0, …, 4.
+private theorem pointGraph.function (a b B : Set)
+  requires hb : b ∈ B
+  shows ({(a, b)} : {a} → B) ∧ {(a, b)}(a) = b
+proof
+  have function : {(a, b)} : {a} → B
+    refine ⟨?_, ?_, ?_⟩
+    . intros p hp
+      have same := singleton.membership.forward with hp
+      rw same
+      exact product.pair with (singleton.self at a), hb
+    . intros x y hxy z hxz
+      unfold relates at hxy
+      unfold relates at hxz
+      have first := singleton.membership.forward with hxy
+      have second := singleton.membership.forward with hxz
+      have yb := (orderedPair.injective with first).right
+      have zb := (orderedPair.injective with second).right
+      rw [yb, zb]
+    . intros x hx
+      have xa := singleton.membership.forward with hx
+      refine ⟨b, hb, ?_⟩
+      unfold relates
+      rw xa
+      exact singleton.self at (a, b)
+  have value := FunctionBetween.apply_value with function, (singleton.self at a),
+    (singleton.self at (a, b))
+  exact ⟨function, value⟩
+
+private theorem graph.adjoin (f A B a b : Set)
+  requires hf : f : A → B
+  requires fresh : ¬a ∈ A
+  requires hb : b ∈ B
+  shows (f ∪ {(a, b)} : A ∪ {a} → B) ∧ (f ∪ {(a, b)})(a) = b ∧
+    (∀ x ∈ A, (f ∪ {(a, b)})(x) = f(x))
+proof
+  have single := (pointGraph.function at a, b, B with hb).left
+  have disjoint : Disjoint(A, {a})
+    apply Disjoint.iff.backward
+    intros x hx inA
+    have same := singleton.membership.forward with inA
+    rw same at hx
+    exact fresh with hx
+  have joined := FunctionBetween.union_disjoint with hf, single, disjoint
+  have atA := singleton.self at a
+  have atNew := FunctionBetween.union_apply_right with hf, single, disjoint, atA
+  have singleValue := (pointGraph.function at a, b, B with hb).right
+  have old : ∀ x ∈ A, (f ∪ {(a, b)})(x) = f(x)
+    intros x hx
+    exact FunctionBetween.union_apply_left with hf, single, disjoint, hx
+  refine ⟨?_, ?_, old⟩
+  . apply FunctionBetween.codomain_of_values with joined
+    intros x hx
+    cases (union2.membership.forward with hx) with inA | isA
+    . rw old with x, inA
+      exact FunctionBetween.apply_closed with hf, inA
+    . have same := singleton.membership.forward with isA
+      rw [same, atNew, singleValue]
+      exact hb
+  . rw [atNew, singleValue]
+
+private theorem five.eq
+  shows 5 = {0} ∪ {1} ∪ {2} ∪ {3} ∪ {4}
+proof
+  ext x
+  simp [membership.successor_set, nat.zero, union2.membership, singleton.membership]
+
+private theorem fiveTable.function (b0 b1 b2 b3 b4 B : Set)
+  requires h0 : b0 ∈ B
+  requires h1 : b1 ∈ B
+  requires h2 : b2 ∈ B
+  requires h3 : b3 ∈ B
+  requires h4 : b4 ∈ B
+  shows {(0, b0)} ∪ {(1, b1)} ∪ {(2, b2)} ∪ {(3, b3)} ∪ {(4, b4)} : 5 → B
+proof
+  obtain ⟨t0, v0⟩ := pointGraph.function at 0, b0, B with h0
+  have fresh1 : ¬1 ∈ {0} by simp [singleton.membership]
+  obtain ⟨t1, v1, old1⟩ := graph.adjoin with t0, fresh1, h1
+  have fresh2 : ¬2 ∈ {0} ∪ {1} by simp [union2.membership, singleton.membership]
+  obtain ⟨t2, v2, old2⟩ := graph.adjoin with t1, fresh2, h2
+  have fresh3 : ¬3 ∈ {0} ∪ {1} ∪ {2} by simp [union2.membership, singleton.membership]
+  obtain ⟨t3, v3, old3⟩ := graph.adjoin with t2, fresh3, h3
+  have fresh4 : ¬4 ∈ {0} ∪ {1} ∪ {2} ∪ {3} by simp [union2.membership, singleton.membership]
+  obtain ⟨t4, v4, old4⟩ := graph.adjoin with t3, fresh4, h4
+  rw ← five.eq at t4
+  exact t4
+
+-- A structure of the ring signature whose operations are a function on
+-- the five symbols and which has no relations is the structure of its
+-- ring.
+private theorem ringStructure.of_ring_structure (M : Set)
+  requires structure : Structure(M, ringSignature)
+  requires funcs : LambdaOn(Structure.func(M), 5)
+  requires rels : Structure.rel(M) = ∅
+  requires shape : M = Structure.mk(Structure.universe(M), Structure.func(M), Structure.rel(M))
+  shows ringStructure(ringOfStructure(M)) = M
+proof
+  obtain ⟨sigRing, sigOrdered⟩ := ringSignature.signature
+  obtain ⟨table, a0, a1, a2, a3, a4⟩ := ringArities.function
+  have kept := structure
+  obtain ⟨structureShape, signature, inhabited, funcTyped, relTyped⟩ := kept
+  have funs : Signature.funs(ringSignature) = 5
+    unfold ringSignature
+    rw Signature.mk.funs
+  have arities : Signature.funArity(ringSignature) = ringArities
+    unfold ringSignature
+    rw Signature.mk.funArity
+  rw [funs, arities] at funcTyped
+  have in0 : 0 ∈ 5 by typecheck
+  have in1 : 1 ∈ 5 by typecheck
+  have in2 : 2 ∈ 5 by typecheck
+  have in3 : 3 ∈ 5 by typecheck
+  have in4 : 4 ∈ 5 by typecheck
+  have f0 := funcTyped with 0, in0
+  have f1 := funcTyped with 1, in1
+  have f2 := funcTyped with 2, in2
+  have f3 := funcTyped with 3, in3
+  have f4 := funcTyped with 4, in4
+  rw a0 at f0
+  rw a1 at f1
+  rw a2 at f2
+  rw a3 at f3
+  rw a4 at f4
+  obtain ⟨carrier, add, zero, neg, mul, one⟩ := ringOfStructure.projections at M
+  obtain ⟨i0, i1, i2, i3, i4⟩ := ringInterpretation.apply at ringOfStructure(M)
+  rw [zero, (nullaryOp.of_function with f0)] at i0
+  rw [one, (nullaryOp.of_function with f1)] at i1
+  rw [carrier, add, (binaryOp.of_function with f2)] at i2
+  rw [carrier, mul, (binaryOp.of_function with f3)] at i3
+  rw [carrier, neg, (unaryOp.of_function with f4)] at i4
+  have e0 : Structure.func(M)(0) ∈ {Structure.func(M)(0), Structure.func(M)(1), Structure.func(M)(2),
+      Structure.func(M)(3), Structure.func(M)(4)} by simp
+  have e1 : Structure.func(M)(1) ∈ {Structure.func(M)(0), Structure.func(M)(1), Structure.func(M)(2),
+      Structure.func(M)(3), Structure.func(M)(4)} by simp
+  have e2 : Structure.func(M)(2) ∈ {Structure.func(M)(0), Structure.func(M)(1), Structure.func(M)(2),
+      Structure.func(M)(3), Structure.func(M)(4)} by simp
+  have e3 : Structure.func(M)(3) ∈ {Structure.func(M)(0), Structure.func(M)(1), Structure.func(M)(2),
+      Structure.func(M)(3), Structure.func(M)(4)} by simp
+  have e4 : Structure.func(M)(4) ∈ {Structure.func(M)(0), Structure.func(M)(1), Structure.func(M)(2),
+      Structure.func(M)(3), Structure.func(M)(4)} by simp
+  have interpretation : ringInterpretation(ringOfStructure(M)) : 5 →
+      {Structure.func(M)(0), Structure.func(M)(1), Structure.func(M)(2), Structure.func(M)(3),
+        Structure.func(M)(4)}
+    unfold ringInterpretation
+    rw [zero, one, carrier, add, mul, neg]
+    rw [(nullaryOp.of_function with f0), (nullaryOp.of_function with f1),
+      (binaryOp.of_function with f2), (binaryOp.of_function with f3), (unaryOp.of_function with f4)]
+    exact fiveTable.function with e0, e1, e2, e3, e4
+  have operations : Structure.func(M) : 5 →
+      {Structure.func(M)(0), Structure.func(M)(1), Structure.func(M)(2), Structure.func(M)(3),
+        Structure.func(M)(4)}
+    apply LambdaOn.function_between with funcs
+    intros f hf
+    rw five.eq at hf
+    simp [union2.membership, singleton.membership] at hf
+    rcases hf with is0 | is1 | is2 | is3 | is4
+    . rw is0
+      exact e0
+    . rw is1
+      exact e1
+    . rw is2
+      exact e2
+    . rw is3
+      exact e3
+    . rw is4
+      exact e4
+  have agree : ∀ f ∈ 5, ringInterpretation(ringOfStructure(M))(f) = Structure.func(M)(f)
+    intros f hf
+    rw five.eq at hf
+    simp [union2.membership, singleton.membership] at hf
+    rcases hf with is0 | is1 | is2 | is3 | is4
+    . rw [is0, i0]
+    . rw [is1, i1]
+    . rw [is2, i2]
+    . rw [is3, i3]
+    . rw [is4, i4]
+  have same := FunctionBetween.ext with interpretation, operations, agree
+  unfold ringStructure
+  rw [carrier, same, ← rels, ← shape]
+
+-- The factors of a family of fields.
+private theorem ringFamily.apply (I Ks i : Set)
+  requires index : i ∈ I
+  shows ringFamily(I, Ks)(i) = ringStructure(Ks(i))
+proof
+  unfold ringFamily
+  simp [index]
+
+private theorem ringFamily.family (I Ks : Set)
+  requires fields : ∀ i ∈ I, Field(Ks(i))
+  shows StructureFamily(ringSignature, I, ringFamily(I, Ks))
+proof
+  intros i hi
+  rw ringFamily.apply with hi
+  have ring := CommRing.to_ring with (Field.to_comm_ring with (fields with i, hi))
+  exact ringStructure.structure with ring
+
+private theorem ringStructure.universe (K : Set)
+  shows Structure.universe(ringStructure(K)) = Ring.carrier(K)
+proof
+  unfold ringStructure
+  rw Structure.mk.universe
+
+section Ultraproducts
+variable (I U Ks : Set)
+hypothesis ultra : Ultrafilter(I, U)
+hypothesis fields : ∀ i ∈ I, Field(Ks(i))
+
+-- The ultraproduct ring is read off the ultraproduct structure, and gives
+-- it back.
+theorem ultraRing.structure
+  shows ringStructure(ultraRing(I, U, Ks)) = ultraproduct(ringSignature, I, U, ringFamily(I, Ks))
+proof
+  obtain ⟨sigRing, sigOrdered⟩ := ringSignature.signature
+  have family := ringFamily.family with fields
+  have structure := ultraproduct.structure with sigRing, family, ultra.left
+  have funs : Signature.funs(ringSignature) = 5
+    unfold ringSignature
+    rw Signature.mk.funs
+  have rels : Signature.rels(ringSignature) = ∅
+    unfold ringSignature
+    rw Signature.mk.rels
+  have funcs : LambdaOn(Structure.func(ultraproduct(ringSignature, I, U, ringFamily(I, Ks))), 5)
+    unfold ultraproduct
+    rw Structure.mk.func
+    unfold ultraFuncs
+    have lambda : LambdaOn((f ∈ Signature.funs(ringSignature) ↦
+        ultraFunc(ringSignature, I, U, ringFamily(I, Ks), f)), Signature.funs(ringSignature))
+      typecheck
+    rwa funs at lambda
+  have noRelations : Structure.rel(ultraproduct(ringSignature, I, U, ringFamily(I, Ks))) = ∅
+    unfold ultraproduct
+    rw Structure.mk.rel
+    unfold ultraRels
+    have lambda : LambdaOn((r ∈ Signature.rels(ringSignature) ↦
+        ultraRel(ringSignature, I, U, ringFamily(I, Ks), r)), Signature.rels(ringSignature))
+      typecheck
+    rw rels at lambda
+    apply Subset.empty_iff.forward
+    intros q hq
+    obtain ⟨x, hx, y, shape⟩ := lambda.right.left with q, hq
+    exfalso
+    simp at hx
+  have shape : ultraproduct(ringSignature, I, U, ringFamily(I, Ks)) =
+      Structure.mk(Structure.universe(ultraproduct(ringSignature, I, U, ringFamily(I, Ks))),
+        Structure.func(ultraproduct(ringSignature, I, U, ringFamily(I, Ks))),
+        Structure.rel(ultraproduct(ringSignature, I, U, ringFamily(I, Ks))))
+    unfold ultraproduct
+    rw [Structure.mk.universe, Structure.mk.func, Structure.mk.rel]
+  unfold ultraRing
+  exact ringStructure.of_ring_structure with structure, funcs, noRelations, shape
+
+-- The field axioms are sentences true in every factor, so by Łoś the
+-- ultraproduct of fields is a field; its ring is the ultraproduct ring.
+theorem ultraRing.field
+  shows Field(ultraRing(I, U, Ks))
+proof
+  obtain ⟨sigRing, sigOrdered⟩ := ringSignature.signature
+  have family := ringFamily.family with fields
+  have filter := ultra.left
+  have structure := ultraproduct.structure with sigRing, family, filter
+  obtain ⟨fieldTheory, acf, acf0, ordered⟩ := fieldAxioms.theory
+  have sentences := fieldTheory
+  unfold Theory at sentences
+  have model : ModelOf(ringSignature, ultraproduct(ringSignature, I, U, ringFamily(I, Ks)),
+      fieldAxioms)
+    refine ⟨structure, ?_⟩
+    intros σ hσ
+    have sentence := sentences with σ, hσ
+    apply (Los.sentence at ringSignature, I, U, ringFamily(I, Ks), σ with sigRing, family, ultra,
+      sentence).backward
+    have every : I ⊆ modelIndices(I, ringFamily(I, Ks), σ)
+      intros i hi
+      apply modelIndices.membership.backward
+      refine ⟨hi, ?_⟩
+      rw ringFamily.apply with hi
+      exact (fieldAxioms.field with (fields with i, hi)).right with σ, hσ
+    have within : modelIndices(I, ringFamily(I, Ks), σ) ⊆ I
+      intros i hi
+      exact (modelIndices.membership.forward with hi).left
+    exact Filter.upward with filter, filter.right.left, every, within
+  unfold ultraRing
+  exact (fieldAxioms.models_iff with structure).forward with model
+
+theorem ultraRing.transfer (σ : Set)
+  requires sentence : σ ∈ sentences(ringSignature)
+  shows ringStructure(ultraRing(I, U, Ks)) ⊨ σ ↔
+    modelIndices(I, ringFamily(I, Ks), σ) ∈ U
+proof
+  obtain ⟨sigRing, sigOrdered⟩ := ringSignature.signature
+  have family := ringFamily.family with fields
+  rw ultraRing.structure with ultra, fields
+  exact Los.sentence with sigRing, family, ultra, sentence
+
+theorem ultraRing.almost_all (σ : Set)
+  requires free : Nonprincipal(I, U)
+  requires sentence : σ ∈ sentences(ringSignature)
+  requires cofinite : Finite(I ∖ modelIndices(I, ringFamily(I, Ks), σ))
+  shows ringStructure(ultraRing(I, U, Ks)) ⊨ σ
+proof
+  have within : modelIndices(I, ringFamily(I, Ks), σ) ⊆ I
+    intros i hi
+    exact (modelIndices.membership.forward with hi).left
+  have large := Nonprincipal.cofinite with free, within, cofinite
+  exact (ultraRing.transfer with ultra, fields, sentence).backward with large
+
+-- Finite factors of unbounded size give an infinite ultraproduct: for each
+-- n, "at least n elements" holds in all but finitely many factors.
+theorem ultraRing.infinite
+  requires free : Nonprincipal(I, U)
+  requires finite : ∀ i ∈ I, FiniteField(Ks(i))
+  requires unbounded : ∀ n ∈ ℕ, Finite(smallIndices(I, Ks, n))
+  shows ¬Finite(Ring.carrier(ultraRing(I, U, Ks)))
+proof
+  have field := ultraRing.field with ultra, fields
+  have ring := CommRing.to_ring with (Field.to_comm_ring with field)
+  have structure := ringStructure.structure with ring
+  have large : ∀ n ∈ ℕ, n ≼ Ring.carrier(ultraRing(I, U, Ks))
+    intros n hn
+    have nNat := nat.omega.backward with hn
+    have sentence := atLeast.sentence at ringSignature, n
+    have few : I ∖ modelIndices(I, ringFamily(I, Ks), atLeast(n)) ⊆ smallIndices(I, Ks, n)
+      intros i hi
+      simp [difference.membership] at hi
+      obtain ⟨index, missing⟩ := hi
+      apply smallIndices.membership.backward
+      refine ⟨index, ?_⟩
+      intro embeds
+      apply missing
+      apply modelIndices.membership.backward
+      refine ⟨index, ?_⟩
+      have ringI := CommRing.to_ring with (Field.to_comm_ring with (fields with i, index))
+      have structureI := ringStructure.structure with ringI
+      rw ringFamily.apply with index
+      apply (atLeast.models_iff at ringSignature, ringStructure(Ks(i)), n with structureI).backward
+      rwa ringStructure.universe
+    have cofinite := Finite.subset with (unbounded with n, hn), few
+    have holds := ultraRing.almost_all with ultra, fields, free, sentence, cofinite
+    have reading := atLeast.models_iff at ringSignature, ringStructure(ultraRing(I, U, Ks)), n
+      with structure
+    have embeds := reading.forward with holds
+    rwa ringStructure.universe at embeds
+  intro finiteUniverse
+  obtain ⟨m, mNat, equipotent⟩ := finiteUniverse
+  have nextNat : m + 1 ∈ ℕ by typecheck
+  have bounded := Dominated.of_equipotent with equipotent
+  exact (pigeonhole.not_dominated at m) with (Dominated.transitive with (large with m + 1, nextNat),
+    bounded)
+
+theorem ultraRing.pseudofinite
+  requires free : Nonprincipal(I, U)
+  requires finite : ∀ i ∈ I, FiniteField(Ks(i))
+  requires unbounded : ∀ n ∈ ℕ, Finite(smallIndices(I, Ks, n))
+  shows Pseudofinite(ultraRing(I, U, Ks))
+proof
+  have field := ultraRing.field with ultra, fields
+  have ring := CommRing.to_ring with (Field.to_comm_ring with field)
+  have structure := ringStructure.structure with ring
+  have infinite := ultraRing.infinite with ultra, fields, free, finite, unbounded
+  refine ⟨field, infinite, structure, ?_⟩
+  intros σ hσ
+  obtain ⟨sentence, every⟩ := finiteFieldTheory.membership.forward with hσ
+  have none : I ∖ modelIndices(I, ringFamily(I, Ks), σ) = ∅
+    apply Subset.empty_iff.forward
+    intros i hi
+    simp [difference.membership] at hi
+    obtain ⟨index, missing⟩ := hi
+    exfalso
+    apply missing
+    apply modelIndices.membership.backward
+    refine ⟨index, ?_⟩
+    rw ringFamily.apply with index
+    exact every with Ks(i), (finite with i, index)
+  have cofinite : Finite(I ∖ modelIndices(I, ringFamily(I, Ks), σ))
+    rw none
+    exact Finite.empty
+  exact ultraRing.almost_all with ultra, fields, free, sentence, cofinite
+
+end Ultraproducts
+
+-- Fermat's little theorem as an equation of naturals.
+private theorem fermat.split (p m : Nat)
+  requires prime : Prime(p)
+  requires notDivides : ¬(p ∣ m)
+  shows ∃ d, Nat(d) ∧ mul(m, pow(m, sub(p, 2))) = succ(mul(p, d))
+proof
+  have fermat := fermat.little at m, p with prime, notDivides
+  have aboveOne := Prime.greater_than_one with prime
+  have pPositive : p ≠ 0 by arith
+  obtain ⟨d, dNat, split⟩ := mod.equation at m ^ (p - 1), p with pPositive
+  rw fermat at split
+  have exponent : p - 1 = succ(p - 2) by omega
+  rw [exponent, pow.succ] at split
+  have shape : p * d + 1 = succ(mul(p, d)) by arith
+  rw shape at split
+  exact ⟨d, dNat, split⟩
+
+-- In characteristic p, m · 1 ≠ 0 for every m that p does not divide: by
+-- Fermat, m · m^(p−2) = p·d + 1, and the two sides are 0 and 1 in the
+-- field.
+section Numerals
+variable (A plus nought negate times unit : Set)
+notation ring R := (A, plus, nought, negate, times, unit)
+
+private theorem numeral.nonzero (p m : Nat)
+  requires field : IsField(R)
+  requires prime : Prime(p)
+  requires vanishes : Grace.Cumulus.Algebra.Ring.Numeral.ringNat(plus, nought, unit, p) = nought
+  requires notDivides : ¬(p ∣ m)
+  shows Grace.Cumulus.Algebra.Ring.Numeral.ringNat(plus, nought, unit, m) ≠ nought
+proof
+  intro zeroM
+  have comm := IsField.comm_ring with field
+  have ring := IsCommRing.ring with comm
+  obtain ⟨zeroIn, oneIn, distinct⟩ := IsField.nontrivial with field
+  obtain ⟨d, dNat, split⟩ := fermat.split at p, m with prime, notDivides
+  have left := IsCommRing.numeral_mul at A, plus, nought, negate, times, unit, m,
+    pow(m, sub(p, 2)) with comm
+  rw [split, zeroM, Grace.Cumulus.Algebra.Ring.Numeral.ringNat.succ] at left
+  have product := IsCommRing.numeral_mul at A, plus, nought, negate, times, unit, p, d with comm
+  rw [product, vanishes] at left
+  have powerIn := IsRing.numeral_closed at A, plus, nought, negate, times, unit,
+    pow(m, sub(p, 2)) with ring
+  have dIn := IsRing.numeral_closed at A, plus, nought, negate, times, unit, d with ring
+  have zeroTimes : R[0 * Grace.Cumulus.Algebra.Ring.Numeral.ringNat(plus, nought, unit, d) + 1] = R[1]
+    ring
+  have timesZero : R[0 * Grace.Cumulus.Algebra.Ring.Numeral.ringNat(plus, nought, unit,
+      pow(m, sub(p, 2)))] = R[0]
+    ring
+  rw [zeroTimes, timesZero] at left
+  symm at left
+  exact distinct with left
+
+private theorem add.absorbs (a b : Set)
+  requires ring : IsCommRing(R)
+  requires ha : a ∈ A
+  requires hb : b ∈ A
+  requires same : R[a + b] = a
+  shows b = nought
+proof
+  have step : R[b] = R[(a + b) + -a] by ring
+  rw same at step
+  have zeroed : R[a + -a] = R[0] by ring
+  rw zeroed at step
+  exact step
+
+end Numerals
+
+-- The numeral of the Fields module is the numeral of Cumulus.
+private theorem ringNat.cumulus (R : Set) (n : Nat)
+  shows Grace.Cumulus.Logic.Fields.ringNat(R, n) =
+    Grace.Cumulus.Algebra.Ring.Numeral.ringNat(Ring.add(R), Ring.zero(R), Ring.one(R), n)
+proof
+  induction n with
+  | zero =>
+    rw [Grace.Cumulus.Logic.Fields.ringNat, Grace.Cumulus.Algebra.Ring.Numeral.ringNat.zero]
+  | succ(k) using ih =>
+    rw [Grace.Cumulus.Logic.Fields.ringNat, Grace.Cumulus.Algebra.Ring.Numeral.ringNat.succ, ih]
+
+private theorem ringNat.nonzero (K p m : Set)
+  requires field : Field(K)
+  requires characteristic : HasCharacteristic(K, p)
+  requires mNat : m ∈ ℕ
+  requires notDivides : ¬(p ∣ m)
+  shows Grace.Cumulus.Logic.Fields.ringNat(K, m) ≠ Ring.zero(K)
+proof
+  obtain ⟨prime, vanishes⟩ := characteristic
+  have pNat := Prime.natural with prime
+  have mNatural := nat.omega.backward with mNat
+  rw ringNat.cumulus at vanishes
+  rw ringNat.cumulus
+  exact numeral.nonzero at Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K), Ring.mul(K),
+    Ring.one(K), p, m with (Field.parts with field), prime, vanishes, notDivides
+
+
+-- A prime p divides no m with 0 < m < p, and no other prime.
+private theorem prime.not_divides (p m : Set)
+  requires prime : Prime(p)
+  requires mNat : Nat(m)
+  requires positive : m ≠ 0
+  requires small : m < p ∨ Prime(m) ∧ m ≠ p
+  shows ¬(p ∣ m)
+proof
+  intro divides
+  have pNat := Prime.natural with prime
+  have above := Prime.greater_than_one with prime
+  have bounded := divides.le at p, m with divides, positive
+  cases small with below | other
+  . arith
+  . obtain ⟨mPrime, distinct⟩ := other
+    have strictly : p < m by arith
+    have member := membership.of_Less at p, m with pNat, mNat, strictly
+    have isOne := Prime.divisor at m, p with mPrime, pNat, member, divides
+    arith
+
+-- In characteristic p, the numerals below p are distinct.
+private theorem ringNat.injective_below (K p a b : Set)
+  requires field : Field(K)
+  requires characteristic : HasCharacteristic(K, p)
+  requires aNat : Nat(a)
+  requires bNat : Nat(b)
+  requires aBelow : a < p
+  requires bBelow : b < p
+  requires same : Grace.Cumulus.Logic.Fields.ringNat(K, a) = Grace.Cumulus.Logic.Fields.ringNat(K, b)
+  shows a = b
+proof
+  have prime := characteristic.left
+  have pNat := Prime.natural with prime
+  have comm := IsField.comm_ring with (Field.parts with field)
+  have ring := IsCommRing.ring with comm
+  have separated : ∀ x, Nat(x) → ∀ y, Nat(y) → x < y → y < p →
+      Grace.Cumulus.Logic.Fields.ringNat(K, x) ≠ Grace.Cumulus.Logic.Fields.ringNat(K, y)
+    intros x xNat y yNat below bounded equal
+    have split : y = x + (y - x) by omega
+    have positive : y - x ≠ 0 by omega
+    have gapBelow : y - x < p by omega
+    have gapNat : Nat(y - x) by typecheck
+    have gapMember : y - x ∈ ℕ by typecheck
+    have sum := IsCommRing.numeral_add at Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K),
+      Ring.mul(K), Ring.one(K), x, y - x with comm
+    rw [← (ringNat.cumulus at K, x), ← (ringNat.cumulus at K, y - x), ← (ringNat.cumulus at K,
+      x + (y - x)), ← split, ← equal] at sum
+    symm at sum
+    have xIn := IsRing.numeral_closed at Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K),
+      Ring.mul(K), Ring.one(K), x with ring
+    have gapIn := IsRing.numeral_closed at Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K),
+      Ring.mul(K), Ring.one(K), y - x with ring
+    rw ← (ringNat.cumulus at K, x) at xIn
+    rw ← (ringNat.cumulus at K, y - x) at gapIn
+    have vanishes := add.absorbs at Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K),
+      Ring.mul(K), Ring.one(K), Grace.Cumulus.Logic.Fields.ringNat(K, x), Grace.Cumulus.Logic.Fields.ringNat(K, y - x)
+      with comm, xIn, gapIn, sum
+    have notDivides := prime.not_divides at p, y - x with prime, gapNat, positive, (by left; exact gapBelow)
+    exact (ringNat.nonzero with field, characteristic, gapMember, notDivides) with vanishes
+  have order : a < b ∨ a = b ∨ b < a by arith
+  rcases order with below | equal | above
+  . exfalso
+    exact (separated with a, aNat, b, bNat, below, bBelow) with same
+  . exact equal
+  . exfalso
+    symm at same
+    exact (separated with b, bNat, a, aNat, above, aBelow) with same
+
+-- 𝔽ₚ has at least n elements for every n ≤ p.
+private theorem primeField.large (p n : Nat)
+  requires prime : Prime(p)
+  requires le : n ≤ p
+  shows n ≼ Ring.carrier(primeField(p))
+proof
+  obtain ⟨finite, characteristic⟩ := primeField.field at p with prime
+  have field := finite.left
+  have comm := IsField.comm_ring with (Field.parts with field)
+  have ring := IsCommRing.ring with comm
+  have values : ∀ k ∈ n, Grace.Cumulus.Logic.Fields.ringNat(primeField(p), k) ∈ Ring.carrier(primeField(p))
+    intros k hk
+    have kNat := natural.member at n with k, hk
+    rw ringNat.cumulus
+    exact IsRing.numeral_closed at Ring.carrier(primeField(p)), Ring.add(primeField(p)),
+      Ring.zero(primeField(p)), Ring.neg(primeField(p)), Ring.mul(primeField(p)),
+      Ring.one(primeField(p)), k with ring
+  have function : (k ∈ n ↦ Grace.Cumulus.Logic.Fields.ringNat(primeField(p), k)) : n →
+      Ring.carrier(primeField(p)) by typecheck
+  have injective : InjectiveBetween((k ∈ n ↦ Grace.Cumulus.Logic.Fields.ringNat(primeField(p), k)), n,
+      Ring.carrier(primeField(p)))
+    apply Injective.of_pointwise with function
+    intros a ha b hb same
+    simp [ha, hb] at same
+    have aNat := natural.member at n with a, ha
+    have bNat := natural.member at n with b, hb
+    have aLess := Less.of_membership at a, n with ha
+    have bLess := Less.of_membership at b, n with hb
+    have aBelow : a < p by arith
+    have bBelow : b < p by arith
+    exact ringNat.injective_below with field, characteristic, aNat, bNat, aBelow, bBelow, same
+  exact Dominated.of_injective with injective
+
+-- The same holds for any family of fields of the characteristics p.
+theorem ultraRing.characteristic_zero (U Ks : Set)
+  requires free : Nonprincipal(primes, U)
+  requires fields : ∀ p ∈ primes, Field(Ks(p))
+  requires characteristic : ∀ p ∈ primes, HasCharacteristic(Ks(p), p)
+  shows CharacteristicZero(ultraRing(primes, U, Ks))
+proof
+  have ultra := free.left
+  have field := ultraRing.field with ultra, fields
+  have ring := CommRing.to_ring with (Field.to_comm_ring with field)
+  have structure := ringStructure.structure with ring
+  obtain ⟨fieldTheory, acf, acf0, ordered⟩ := fieldAxioms.theory
+  have sentences := acf0
+  unfold Theory at sentences
+  cases (Field.characteristic with field) with zeroChar | prime
+  . exact zeroChar
+  . exfalso
+    obtain ⟨q, hq, charQ⟩ := prime
+    obtain ⟨qNat, qPrime⟩ := primes.membership.forward with hq
+    have listed := notCharSentences.membership.backward at Formula.neg(charSentence(q)) with
+      ⟨q, hq, rfl⟩
+    have inTheory : Formula.neg(charSentence(q)) ∈ acf0Theory
+      unfold acf0Theory
+      simp [listed]
+    have negSentence := sentences with Formula.neg(charSentence(q)), inTheory
+    have sentence := sentences.neg_iff.forward with negSentence
+    -- ¬(q · 1 = 0) holds in every factor but the one of characteristic q.
+    have few : primes ∖ modelIndices(primes, ringFamily(primes, Ks), Formula.neg(charSentence(q)))
+        ⊆ {q}
+      intros p hp
+      simp [difference.membership] at hp
+      obtain ⟨index, missing⟩ := hp
+      by_contra other
+      apply missing
+      apply modelIndices.membership.backward
+      refine ⟨index, ?_⟩
+      have fieldP := fields with p, index
+      have ringP := CommRing.to_ring with (Field.to_comm_ring with fieldP)
+      have structureP := ringStructure.structure with ringP
+      rw ringFamily.apply with index
+      apply (Models.neg_iff with structureP, sentence).backward
+      rw (charSentence.models_iff at Ks(p), q with ringP)
+      obtain ⟨pNat, pPrime⟩ := primes.membership.forward with index
+      have distinct : q ≠ p
+        intro equal
+        apply other
+        rw equal
+        simp
+      have qNatural := nat.omega.backward with qNat
+      have qPositive : q ≠ 0
+        have above := Prime.greater_than_one with qPrime
+        arith
+      have notDivides := prime.not_divides with
+        pPrime, qNatural, qPositive, (by right; exact ⟨qPrime, distinct⟩)
+      exact ringNat.nonzero with fieldP, (characteristic with p, index), qNat, notDivides
+    have cofinite := Finite.subset with (Finite.singleton at q), few
+    have holds := ultraRing.almost_all with ultra, fields, free, negSentence, cofinite
+    have fails := (Models.neg_iff with structure, sentence).forward with holds
+    apply fails
+    exact (charSentence.models_iff at ultraRing(primes, U, Ks), q with ring).backward with charQ.right
+
+-- Over the primes: p · 1 = 0 holds in the factor 𝔽_p alone, so its
+-- negation holds almost everywhere, and the ultraproduct of the prime
+-- fields is a pseudofinite field of characteristic zero.
+theorem primeFields.ultraproduct (U : Set)
+  requires free : Nonprincipal(primes, U)
+  shows Pseudofinite(ultraRing(primes, U, primeFields)) ∧
+    CharacteristicZero(ultraRing(primes, U, primeFields))
+proof
+  have ultra := free.left
+  have factors : ∀ p ∈ primes, primeFields(p) = primeField(p)
+    intros p hp
+    unfold primeFields
+    simp [hp]
+  have finite : ∀ p ∈ primes, FiniteField(primeFields(p))
+    intros p hp
+    obtain ⟨pNat, prime⟩ := primes.membership.forward with hp
+    have pNatural := nat.omega.backward with pNat
+    rw factors with p, hp
+    exact (primeField.field at p with prime).left
+  have fields : ∀ p ∈ primes, Field(primeFields(p))
+    intros p hp
+    exact (finite with p, hp).left
+  have characteristic : ∀ p ∈ primes, HasCharacteristic(primeFields(p), p)
+    intros p hp
+    obtain ⟨pNat, prime⟩ := primes.membership.forward with hp
+    have pNatural := nat.omega.backward with pNat
+    rw factors with p, hp
+    exact (primeField.field at p with prime).right
+  have unbounded : ∀ n ∈ ℕ, Finite(smallIndices(primes, primeFields, n))
+    intros n hn
+    have nNat := nat.omega.backward with hn
+    have below : smallIndices(primes, primeFields, n) ⊆ n
+      intros p hp
+      obtain ⟨index, small⟩ := smallIndices.membership.forward with hp
+      obtain ⟨pNat, prime⟩ := primes.membership.forward with index
+      have pNatural := nat.omega.backward with pNat
+      by_contra outside
+      apply small
+      rw factors with p, index
+      have notBelow : ¬(p < n)
+        intro less
+        exact outside with (membership.of_Less at p, n with pNatural, nNat, less)
+      have le : n ≤ p by arith
+      exact primeField.large with prime, le
+    exact Finite.subset with (Finite.natural at n), below
+  have pseudofinite := ultraRing.pseudofinite with ultra, fields, free, finite, unbounded
+  exact ⟨pseudofinite, (ultraRing.characteristic_zero at U, primeFields with free, fields,
+    characteristic)⟩
+
+theorem Pseudofinite.exists
+  shows ∃ K, Pseudofinite(K) ∧ CharacteristicZero(K)
+proof
+  have infinite : Infinite(primes)
+    exact primes.infinite
+  obtain ⟨U, free⟩ := Nonprincipal.exists with infinite
+  exact ⟨ultraRing(primes, U, primeFields), (primeFields.ultraproduct at U with free)⟩

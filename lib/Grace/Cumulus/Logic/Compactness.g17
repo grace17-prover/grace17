@@ -1,0 +1,705 @@
+-- The compactness theorem, proved by an ultraproduct of models of the
+-- finite parts over an ultrafilter on the finite subsets of the theory,
+-- with its first consequences: consequence is finitary, and a theory with
+-- arbitrarily large finite models has an infinite model.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Logic.Compactness
+import Los
+import Combinatorics.Pigeonhole
+
+-- The finite subsets of T, the index set of the ultraproduct, and the
+-- sets of indices above a given finite part.
+def finiteParts (T : Set) : Set := {Δ ∈ 𝒫(T) | Finite(Δ)}
+def above (T Δ : Set) : Set := {Γ ∈ finiteParts(T) | Δ ⊆ Γ}
+def aboveFamily (T : Set) : Set := {above(T, Δ) | Δ ∈ finiteParts(T)}
+
+-- "There are at least n elements": ∃v₀ … ∃vₙ₋₁ with vᵢ ≠ vⱼ for i < j.
+def differentFrom (j : Set, k : Nat) → Set
+  | j, zero => verum
+  | j, succ(i) => Formula.conj(differentFrom(j, i),
+      Formula.neg(Formula.eq(Term.var(i), Term.var(j))))
+
+def pairwiseDistinct (n : Nat) → Set
+  | zero => verum
+  | succ(k) => Formula.conj(pairwiseDistinct(k), differentFrom(k, k))
+
+def atLeast (n : Nat) : Set := exBelow(n, pairwiseDistinct(n))
+def atLeastFamily : Set := {atLeast(n) | n ∈ ℕ}
+
+-- A finite part above Δ stays above Δ when it grows.
+private theorem above.grow (T Γ Γ' Δ : Set)
+  requires member : Γ ∈ above(T, Δ)
+  requires bigger : Γ' ∈ finiteParts(T)
+  requires sub : Γ ⊆ Γ'
+  shows Γ' ∈ above(T, Δ)
+proof
+  obtain ⟨part, below⟩ := above.membership.forward with member
+  exact above.membership.backward with ⟨bigger, (Subset.transitive with below, sub)⟩
+
+theorem aboveFamily.finite_intersection (T : Set)
+  shows ∀ D, D ⊆ aboveFamily(T) → Finite(D) →
+    Nonempty(finiteParts(T) ∩ ⋂(D ∪ {finiteParts(T)}))
+proof
+  intros D sub finite
+  have common : ∃ Γ ∈ finiteParts(T), ∀ A ∈ D, Γ ∈ A
+    induction finite with G a
+    | empty =>
+      have emptyPart : ∅ ∈ finiteParts(T)
+        have emptySub : ∅ ⊆ T
+          intros x hx
+          simp at hx
+        apply finiteParts.membership.backward
+        exact ⟨(powerset.membership_iff.backward with emptySub), Finite.empty⟩
+      refine ⟨∅, emptyPart, ?_⟩
+      intros A hA
+      simp at hA
+    | insert using ih =>
+      obtain ⟨Γ, hΓ, inAll⟩ := ih
+      obtain ⟨Δ, hΔ, aSame⟩ := aboveFamily.membership.forward with aMember
+      obtain ⟨ΓT, ΓFinite⟩ := finiteParts.membership.forward with hΓ
+      obtain ⟨ΔT, ΔFinite⟩ := finiteParts.membership.forward with hΔ
+      have ΓSub := powerset.membership_iff.forward with ΓT
+      have ΔSub := powerset.membership_iff.forward with ΔT
+      have bigger : Γ ∪ Δ ∈ finiteParts(T)
+        apply finiteParts.membership.backward
+        refine ⟨(powerset.membership_iff.backward with (union2.subset with ΓSub, ΔSub)), ?_⟩
+        exact Finite.union with ΓFinite, ΔFinite
+      refine ⟨Γ ∪ Δ, bigger, ?_⟩
+      intros A hA
+      simp at hA
+      cases hA with earlier | added
+      . have inA := inAll with A, earlier
+        obtain ⟨Δ', hΔ', same⟩ := aboveFamily.membership.forward with (GSubset with A, earlier)
+        rw ← same at inA
+        rw ← same
+        exact above.grow with inA, bigger, (union2.subset_left at Γ, Δ)
+      . rw [added, ← aSame]
+        exact above.membership.backward with ⟨bigger, (union2.subset_right at Γ, Δ)⟩
+  obtain ⟨Γ, hΓ, inAll⟩ := common
+  have nonempty : Nonempty(D ∪ {finiteParts(T)}) by exact ⟨finiteParts(T), (by simp)⟩
+  refine ⟨Γ, ?_⟩
+  apply intersection.membership.backward
+  refine ⟨hΓ, ?_⟩
+  apply (familyIntersection.membership_of_nonempty at Γ, D ∪ {finiteParts(T)} with nonempty).backward
+  intros A hA
+  simp at hA
+  cases hA with inD | whole
+  . exact inAll with A, inD
+  . rw whole
+    exact hΓ
+
+-- Scott's trick: the models of a set of sentences form a proper class, but
+-- those of least rank form a set, so a model of each finite part can be
+-- chosen from a set of models; the choice itself is the axiom of choice.
+-- Scott's trick. The models of Δ form a proper class, but the least α
+-- such that V(α) holds one is unique, so Replacement collects these ranks
+-- over the finite parts; the stages V(α) at those ranks hold a model of
+-- every satisfiable finite part, and their union is a set to choose from.
+private predicate HasModelIn (L Δ α : Set) := ∃ M ∈ V(α), ModelOf(L, M, Δ)
+private predicate LeastModelRank (L Δ α : Set) :=
+  α ∈ Ordinal ∧ HasModelIn(L, Δ, α) ∧
+  (∀ γ, γ ∈ Ordinal → HasModelIn(L, Δ, γ) → α ⊆ γ)
+
+defimage leastRanks (L T : Set) := {α | Δ ∈ finiteParts(T), LeastModelRank(L, Δ, α)}
+proof
+  intros Δ member α first α' second
+  obtain ⟨ordinal, holds, least⟩ := first
+  obtain ⟨ordinal', holds', least'⟩ := second
+  have forward := least with α', ordinal', holds'
+  have backward := least' with α, ordinal, holds
+  exact Subset.antisymmetric with forward, backward
+
+private def rankStages (L T : Set) : Set := {V(α) | α ∈ leastRanks(L, T)}
+private def modelsIn (L W Δ : Set) : Set := {M ∈ W | ModelOf(L, M, Δ)}
+private def ranksBelow (L Δ B : Set) : Set := {γ ∈ B | γ ∈ Ordinal ∧ HasModelIn(L, Δ, γ)}
+
+-- A structure with a model has a least rank holding one.
+private theorem LeastModelRank.exists (L Δ : Set)
+  requires satisfiable : Satisfiable(L, Δ)
+  shows ∃ α, LeastModelRank(L, Δ, α)
+proof
+  obtain ⟨M, model⟩ := satisfiable
+  have ρOrdinal := rank.ordinal at M
+  have inStage := rank.membership at M
+  have holdsρ : HasModelIn(L, Δ, rank(M)) := ⟨M, inStage, model⟩
+  have ρIn : rank(M) ∈ ranksBelow(L, Δ, next(rank(M)))
+    exact ranksBelow.membership.backward with ⟨(next.contains at rank(M)), ρOrdinal, holdsρ⟩
+  have ordinals : ∀ γ ∈ ranksBelow(L, Δ, next(rank(M))), γ ∈ Ordinal
+    intros γ hγ
+    exact (ranksBelow.membership.forward with hγ).right.left
+  have nonempty : ranksBelow(L, Δ, next(rank(M))) ≠ ∅
+    intro empty
+    rw empty at ρIn
+    simp at ρIn
+  obtain ⟨m, hm, least⟩ := Ordinal.least with ordinals, nonempty
+  obtain ⟨mBelow, mOrdinal, holdsM⟩ := ranksBelow.membership.forward with hm
+  refine ⟨m, mOrdinal, holdsM, ?_⟩
+  intros γ γOrdinal holdsγ
+  by_cases below : γ ∈ next(rank(M))
+  . exact least with γ, (ranksBelow.membership.backward with ⟨below, γOrdinal, holdsγ⟩)
+  . have mSub : m ⊆ rank(M)
+      cases (next.membership.forward with mBelow) with inside | same
+      . exact Ordinal.member_subset with ρOrdinal, inside
+      . rw same
+        exact Subset.reflexive
+    have ρSub : rank(M) ⊆ γ
+      cases (Ordinal.trichotomy at rank(M) with ρOrdinal, γ, γOrdinal) with inside | rest
+      . exact Ordinal.member_subset with γOrdinal, inside
+      . exfalso
+        apply below
+        apply next.membership.backward
+        cases rest with same | above
+        . right
+          symm at same
+          exact same
+        . left
+          exact above
+    exact Subset.transitive with mSub, ρSub
+
+theorem Satisfiable.models_family (L T : Set)
+  requires theory : Theory(L, T)
+  requires finitely : FinitelySatisfiable(L, T)
+  shows ∃ Ms, ∀ Δ ∈ finiteParts(T), ModelOf(L, Ms(Δ), Δ)
+proof
+  have found : ∀ Δ ∈ finiteParts(T),
+      Nonempty(modelsIn(L, ⋃ rankStages(L, T), Δ))
+    intros Δ hΔ
+    obtain ⟨part, finite⟩ := finiteParts.membership.forward with hΔ
+    have satisfiable := finitely with Δ, (powerset.membership_iff.forward with part), finite
+    obtain ⟨α, least⟩ := LeastModelRank.exists with satisfiable
+    have ranked := leastRanks.membership.backward with ⟨Δ, hΔ, least⟩
+    obtain ⟨ordinal, holds, minimal⟩ := least
+    obtain ⟨M, hM, model⟩ := holds
+    have stage : V(α) ∈ rankStages(L, T) by exact rankStages.membership.backward with ⟨α, ranked, rfl⟩
+    have inUnion := (union.subset_of_member with stage) with M, hM
+    exact ⟨M, (modelsIn.membership.backward with ⟨inUnion, model⟩)⟩
+  obtain ⟨c, choice⟩ := SubsetChoice.exists at ⋃ rankStages(L, T)
+  refine ⟨(Δ ∈ finiteParts(T) ↦ c[modelsIn(L, ⋃ rankStages(L, T), Δ)]), ?_⟩
+  intros Δ hΔ
+  have sub : modelsIn(L, ⋃ rankStages(L, T), Δ) ⊆ ⋃ rankStages(L, T)
+    intros M hM
+    exact (modelsIn.membership.forward with hM).left
+  have chosen := SubsetChoice.member with choice, sub, (found with Δ, hΔ)
+  simp [hΔ]
+  exact (modelsIn.membership.forward with chosen).right
+
+-- The compactness theorem. Choice enters three times: the family of
+-- models, the ultrafilter containing every above(T, Δ), and the witnesses
+-- in the ∃ step of Łoś's theorem.
+theorem compactness (L T : Set)
+  requires signature : Signature(L)
+  requires theory : Theory(L, T)
+  requires finitely : FinitelySatisfiable(L, T)
+  shows Satisfiable(L, T)
+proof
+  obtain ⟨Ms, models⟩ := Satisfiable.models_family with theory, finitely
+  have emptySub : ∅ ⊆ T
+    intros x hx
+    simp at hx
+  have emptyPart : ∅ ∈ finiteParts(T)
+    exact finiteParts.membership.backward with
+      ⟨(powerset.membership_iff.backward with emptySub), Finite.empty⟩
+  have inhabited : Nonempty(finiteParts(T)) := ⟨∅, emptyPart⟩
+  have within : aboveFamily(T) ⊆ 𝒫(finiteParts(T))
+    intros A hA
+    obtain ⟨Δ, hΔ, same⟩ := aboveFamily.membership.forward with hA
+    rw ← same
+    apply powerset.membership_iff.backward
+    intros Γ hΓ
+    exact (above.membership.forward with hΓ).left
+  have fip := aboveFamily.finite_intersection at T
+  obtain ⟨U, ultra, contains⟩ := Ultrafilter.exists_containing with inhabited, within, fip
+  have family : StructureFamily(L, finiteParts(T), Ms)
+    intros Δ hΔ
+    exact (models with Δ, hΔ).left
+  have structure := ultraproduct.structure with signature, family, ultra.left
+  refine ⟨ultraproduct(L, finiteParts(T), U, Ms), structure, ?_⟩
+  intros σ hσ
+  have closed := theory
+  unfold Theory at closed
+  have sentence := closed with σ, hσ
+  have single : {σ} ∈ finiteParts(T)
+    have singleSub : {σ} ⊆ T
+      intros x hx
+      simp at hx
+      rwa hx
+    exact finiteParts.membership.backward with
+      ⟨(powerset.membership_iff.backward with singleSub), (Finite.singleton at σ)⟩
+  have large : above(T, {σ}) ∈ U
+    exact contains with above(T, {σ}), (aboveFamily.membership.backward with ⟨{σ}, single, rfl⟩)
+  have sub : above(T, {σ}) ⊆ modelIndices(finiteParts(T), Ms, σ)
+    intros Γ hΓ
+    obtain ⟨part, below⟩ := above.membership.forward with hΓ
+    have inΓ : σ ∈ Γ by exact below with σ, (by simp)
+    have model := (models with Γ, part).right
+    exact modelIndices.membership.backward with ⟨part, (model with σ, inΓ)⟩
+  have indices : modelIndices(finiteParts(T), Ms, σ) ⊆ finiteParts(T)
+    intros Γ hΓ
+    exact (modelIndices.membership.forward with hΓ).left
+  have holds := Filter.upward with ultra.left, large, sub, indices
+  exact (Los.sentence at L, finiteParts(T), U, Ms, σ with signature, family, ultra,
+    sentence).backward with holds
+
+theorem compactness.iff (L T : Set)
+  requires signature : Signature(L)
+  requires theory : Theory(L, T)
+  shows Satisfiable(L, T) ↔ FinitelySatisfiable(L, T)
+proof
+  constructor
+  . intro satisfiable
+    obtain ⟨M, model⟩ := satisfiable
+    obtain ⟨structure, holds⟩ := model
+    intros Δ sub finite
+    refine ⟨M, structure, ?_⟩
+    intros σ hσ
+    exact holds with σ, (sub with σ, hσ)
+  . intro finitely
+    exact compactness with signature, theory, finitely
+
+-- Consequence is finitary.
+theorem Entails.finite_part (L T σ : Set)
+  requires signature : Signature(L)
+  requires theory : Theory(L, T)
+  requires sentence : σ ∈ sentences(L)
+  requires entails : Entails(L, T, σ)
+  shows ∃ Δ, Δ ⊆ T ∧ Finite(Δ) ∧ Entails(L, Δ, σ)
+proof
+  by_contra none
+  have negation := sentences.neg_iff.backward with sentence
+  have closed := theory
+  unfold Theory at closed
+  have theory' : Theory(L, T ∪ {Formula.neg(σ)})
+    intros x hx
+    simp at hx
+    cases hx with inT | isNegation
+    . exact closed with x, inT
+    . rw isNegation
+      exact negation
+  have finitely : FinitelySatisfiable(L, T ∪ {Formula.neg(σ)})
+    intros Δ' sub finite
+    have partSub : Δ' ∖ {Formula.neg(σ)} ⊆ T
+      intros x hx
+      simp at hx
+      obtain ⟨inΔ', other⟩ := hx
+      have inUnion := sub with x, inΔ'
+      simp at inUnion
+      cases inUnion with inT | isNegation
+      . exact inT
+      . exfalso
+        exact other with isNegation
+    have smaller : Δ' ∖ {Formula.neg(σ)} ⊆ Δ'
+      intros x hx
+      simp at hx
+      exact hx.left
+    have partFinite := Finite.subset with finite, smaller
+    have fails : ¬Entails(L, Δ' ∖ {Formula.neg(σ)}, σ)
+      intro entailed
+      exact none with ⟨Δ' ∖ {Formula.neg(σ)}, partSub, partFinite, entailed⟩
+    have equivalence := Entails.iff_unsatisfiable at L, Δ' ∖ {Formula.neg(σ)}, σ with sentence
+    have satisfiable : Satisfiable(L, (Δ' ∖ {Formula.neg(σ)}) ∪ {Formula.neg(σ)})
+      by_contra unsatisfiable
+      exact fails with (equivalence.backward with unsatisfiable)
+    obtain ⟨M, structure, holds⟩ := satisfiable
+    refine ⟨M, structure, ?_⟩
+    intros x hx
+    apply holds with x
+    simp
+  have satisfiable := compactness with signature, theory', finitely
+  exact (Entails.iff_unsatisfiable.forward with sentence, entails) with satisfiable
+
+-- The formulas behind "at least n elements" and their free variables.
+private theorem differentFrom.formula (L j : Set) (k : Nat)
+  requires jNat : j ∈ ℕ
+  shows differentFrom(j, k) ∈ formulas(L) ∧
+    (∀ x ∈ freeVars(differentFrom(j, k)), x ∈ k ∨ x = j)
+proof
+  induction k
+  | zero =>
+    obtain ⟨formula, closed⟩ := sentences.membership.forward with (verum.sentence at L)
+    rw differentFrom
+    refine ⟨formula, ?_⟩
+    intros x hx
+    try rw differentFrom at hx
+    rw closed at hx
+    simp at hx
+  | i + 1 using ih =>
+    obtain ⟨formula, vars⟩ := ih
+    have iNat : i ∈ ℕ by typecheck
+    have atom := formulas.eq with (terms.var at L, i with iNat), (terms.var at L, j with jNat)
+    have negated := formulas.neg_iff.backward with atom
+    rw differentFrom
+    refine ⟨(formulas.conj_iff.backward with ⟨formula, negated⟩), ?_⟩
+    intros x hx
+    try rw differentFrom at hx
+    rw [freeVars, freeVars, freeVars, termVars, termVars] at hx
+    simp at hx
+    cases hx with earlier | atomic
+    . cases (vars with x, earlier) with below | same
+      . have either : x ∈ i ∨ x = i
+          left
+          exact below
+        left
+        exact membership.successor_backward with either
+      . right
+        exact same
+    . cases atomic with isI | isJ
+      . left
+        rw isI
+        exact membership.self_successor
+      . right
+        exact isJ
+
+private theorem pairwiseDistinct.formula (L : Set) (n : Nat)
+  shows pairwiseDistinct(n) ∈ formulas(L) ∧ freeVars(pairwiseDistinct(n)) ⊆ n
+proof
+  induction n
+  | zero =>
+    obtain ⟨formula, closed⟩ := sentences.membership.forward with (verum.sentence at L)
+    rw pairwiseDistinct
+    refine ⟨formula, ?_⟩
+    intros x hx
+    try rw pairwiseDistinct at hx
+    rw closed at hx
+    simp at hx
+  | k + 1 using ih =>
+    obtain ⟨formula, vars⟩ := ih
+    have kNat : k ∈ ℕ by typecheck
+    obtain ⟨different, differentVars⟩ := differentFrom.formula at L, k, k with kNat
+    rw pairwiseDistinct
+    refine ⟨(formulas.conj_iff.backward with ⟨formula, different⟩), ?_⟩
+    intros x hx
+    try rw pairwiseDistinct at hx
+    rw freeVars at hx
+    simp at hx
+    cases hx with earlier | last
+    . have either : x ∈ k ∨ x = k
+        left
+        exact vars with x, earlier
+      exact membership.successor_backward with either
+    . exact membership.successor_backward with (differentVars with x, last)
+
+theorem atLeast.sentence (L : Set) (n : Nat)
+  shows atLeast(n) ∈ sentences(L)
+proof
+  obtain ⟨formula, vars⟩ := pairwiseDistinct.formula at L, n
+  unfold atLeast
+  exact (allBelow.sentence with formula, vars).right
+
+-- An assignment extending a map on n by a fixed element.
+private def extendBy (f n a i : Set) : Set := if i ∈ n then f(i) else a
+
+-- Satisfaction of the existential closure and of "pairwise distinct".
+private theorem assign.self (M s x : Set)
+  requires assignment : s ∈ assignments(M)
+  requires xNat : x ∈ ℕ
+  shows assign(s, x, s(x)) = s
+proof
+  have function := assignments.mem_iff.forward with assignment
+  have element := FunctionBetween.apply_closed with function, xNat
+  have moved := assignments.mem_iff.forward with (assign.assignment with assignment, xNat, element)
+  apply FunctionBetween.ext with moved, function
+  intros n hn
+  by_cases same : n = x
+  . rw [same, (assign.same with assignment, xNat)]
+  . exact assign.other with assignment, hn, same
+
+private theorem exBelow.of_body (M : Set) (n : Nat)
+  shows ∀ φ, ∀ s ∈ assignments(M), M ⊨ φ[s] → M ⊨ exBelow(n, φ)[s]
+proof
+  induction n
+  | zero =>
+    intros φ s assignment holds
+    rwa exBelow
+  | k + 1 using ih =>
+    intros φ s assignment holds
+    have kNat : k ∈ ℕ by typecheck
+    have element := FunctionBetween.apply_closed with
+      (assignments.mem_iff.forward with assignment), kNat
+    have witnessed : M ⊨ Formula.ex(k, φ)[s]
+      apply (Satisfies.ex_iff at M, k, φ, s with assignment).backward
+      rw ← (assign.self with assignment, kNat) at holds
+      exact ⟨s(k), element, holds⟩
+    rw exBelow
+    exact ih with Formula.ex(k, φ), s, assignment, witnessed
+
+private theorem exBelow.body (M : Set) (n : Nat)
+  shows ∀ φ, ∀ s ∈ assignments(M), M ⊨ exBelow(n, φ)[s] →
+    ∃ t ∈ assignments(M), M ⊨ φ[t]
+proof
+  induction n
+  | zero =>
+    intros φ s assignment holds
+    rw exBelow at holds
+    exact ⟨s, assignment, holds⟩
+  | k + 1 using ih =>
+    intros φ s assignment holds
+    have kNat : k ∈ ℕ by typecheck
+    rw exBelow at holds
+    obtain ⟨t, ht, witnessed⟩ := ih with Formula.ex(k, φ), s, assignment, holds
+    obtain ⟨a, ha, inner⟩ := (Satisfies.ex_iff at M, k, φ, t with ht).forward with witnessed
+    exact ⟨assign(t, k, a), (assign.assignment with ht, ha), inner⟩
+
+private theorem verum.satisfied (L M s : Set)
+  requires structure : Structure(M, L)
+  requires assignment : s ∈ assignments(M)
+  shows M ⊨ verum[s]
+proof
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have variable := terms.var at L, 0 with zeroNat
+  have equation := formulas.eq with variable, variable
+  unfold verum
+  apply (Satisfies.all_iff with structure, equation, assignment, zeroNat).backward
+  intros a ha
+  have moved := assign.assignment with assignment, ha
+  exact (Satisfies.eq_iff at M, Term.var(0), Term.var(0), assign(s, 0, a) with moved).backward with rfl
+
+private theorem differentFrom.satisfies_iff (L M s j : Set) (k : Nat)
+  requires structure : Structure(M, L)
+  requires assignment : s ∈ assignments(M)
+  shows M ⊨ differentFrom(j, k)[s] ↔ (∀ i ∈ k, s(i) ≠ s(j))
+proof
+  induction k
+  | zero =>
+    rw differentFrom
+    constructor
+    . intros holds i hi
+      rw nat.zero at hi
+      simp at hi
+    . intro none
+      exact verum.satisfied with structure, assignment
+  | i + 1 using ih =>
+    rw [differentFrom, Satisfies.conj_iff, ih,
+      (Satisfies.neg_iff at M, Formula.eq(Term.var(i), Term.var(j)), s with assignment),
+      (Satisfies.eq_iff at M, Term.var(i), Term.var(j), s with assignment), value.var, value.var]
+    constructor
+    . intro both
+      obtain ⟨earlier, last⟩ := both
+      intros m hm
+      cases (membership.successor_forward with hm) with below | same
+      . exact earlier with m, below
+      . rw same
+        exact last
+    . intro all
+      refine ⟨?_, ?_⟩
+      . intros m hm
+        have either : m ∈ i ∨ m = i
+          left
+          exact hm
+        exact all with m, (membership.successor_backward with either)
+      . exact all with i, (membership.self_successor at i)
+
+private theorem pairwiseDistinct.satisfies_iff (L M s : Set) (n : Nat)
+  requires structure : Structure(M, L)
+  requires assignment : s ∈ assignments(M)
+  shows M ⊨ pairwiseDistinct(n)[s] ↔ (∀ j ∈ n, ∀ i ∈ j, s(i) ≠ s(j))
+proof
+  induction n
+  | zero =>
+    rw pairwiseDistinct
+    constructor
+    . intros holds j hj
+      rw nat.zero at hj
+      simp at hj
+    . intro none
+      exact verum.satisfied with structure, assignment
+  | k + 1 using ih =>
+    rw [pairwiseDistinct, Satisfies.conj_iff, ih,
+      (differentFrom.satisfies_iff at L, M, s, k, k with structure, assignment)]
+    constructor
+    . intro both
+      obtain ⟨earlier, last⟩ := both
+      intros j hj
+      cases (membership.successor_forward with hj) with below | same
+      . exact earlier with j, below
+      . rw same
+        exact last
+    . intro all
+      refine ⟨?_, ?_⟩
+      . intros j hj
+        have either : j ∈ k ∨ j = k
+          left
+          exact hj
+        exact all with j, (membership.successor_backward with either)
+      . exact all with k, (membership.self_successor at k)
+
+theorem atLeast.models_iff (L M : Set) (n : Nat)
+  requires structure : Structure(M, L)
+  shows M ⊨ atLeast(n) ↔ n ≼ Structure.universe(M)
+proof
+  have sentence := atLeast.sentence at L, n
+  have nSub : n ⊆ ℕ
+    intros i hi
+    have iNat := natural.member at n with i, hi
+    typecheck
+  constructor
+  . intro models
+    obtain ⟨s, assignment⟩ := assignments.nonempty with structure
+    have holds := (Models.sentence_iff with structure, sentence, assignment).forward with models
+    unfold atLeast at holds
+    have body := exBelow.body at M, n
+    obtain ⟨t, ht, distinct⟩ := body with pairwiseDistinct(n), s, assignment, holds
+    have separated := (pairwiseDistinct.satisfies_iff at L, M, t, n with structure, ht).forward
+      with distinct
+    have function := assignments.mem_iff.forward with ht
+    have restricted := restrict.domain_function with function, nSub
+    refine ⟨restrict(t, n), restricted, ?_⟩
+    intros x hx y hy z hz first second
+    have valueX := FunctionBetween.apply_value with restricted, hx, first
+    have valueY := FunctionBetween.apply_value with restricted, hy, second
+    rw restrict.domain_apply with function, nSub, hx at valueX
+    rw restrict.domain_apply with function, nSub, hy at valueY
+    rw ← valueY at valueX
+    have xNat := natural.member at n with x, hx
+    have yNat := natural.member at n with y, hy
+    have xOrdinal := Ordinal.natural at x
+    have yOrdinal := Ordinal.natural at y
+    cases (Ordinal.trichotomy at x with xOrdinal, y, yOrdinal) with below | rest
+    . exfalso
+      exact (separated with y, hy, x, below) with valueX
+    . cases rest with same | above
+      . exact same
+      . exfalso
+        symm at valueX
+        exact (separated with x, hx, y, above) with valueX
+  . intro dominated
+    obtain ⟨f, injective⟩ := dominated
+    have fFunction := injective.left
+    obtain ⟨shape, signature, inhabited, funcTyped, relTyped⟩ := structure
+    obtain ⟨a, ha⟩ := inhabited
+    have values : ∀ i ∈ ℕ, extendBy(f, n, a, i) ∈ Structure.universe(M)
+      intros i hi
+      by_cases inside : i ∈ n
+      . have unfolded : extendBy(f, n, a, i) = f(i)
+          unfold extendBy
+          simp [inside]
+        rw unfolded
+        exact FunctionBetween.apply_closed with fFunction, inside
+      . have unfolded : extendBy(f, n, a, i) = a
+          unfold extendBy
+          simp [inside]
+        rwa unfolded
+    have extended : (k ∈ ℕ ↦ extendBy(f, n, a, k)) : ℕ → Structure.universe(M) by typecheck
+    have assignment := assignments.mem_iff.backward with extended
+    have agrees : ∀ i ∈ n, extendBy(f, n, a, i) = f(i)
+      intros i hi
+      unfold extendBy
+      simp [hi]
+    have separated : ∀ j ∈ n, ∀ i ∈ j,
+        (k ∈ ℕ ↦ extendBy(f, n, a, k))(i) ≠ (k ∈ ℕ ↦ extendBy(f, n, a, k))(j)
+      intros j hj i hi same
+      have transitive := Ordinal.transitive with (Ordinal.natural at n)
+      have iIn := transitive with j, hj, i, hi
+      simp [(nSub with i, iIn), (nSub with j, hj)] at same
+      rw [(agrees with i, iIn), (agrees with j, hj)] at same
+      have equal := InjectiveBetween.apply_cancel with injective, iIn, hj, same
+      rw equal at hi
+      exact (membership.irreflexive at j) with hi
+    have distinct := (pairwiseDistinct.satisfies_iff at L, M, (k ∈ ℕ ↦ extendBy(f, n, a, k)), n
+      with structure, assignment).backward with separated
+    have body := exBelow.of_body at M, n
+    have holds := body with pairwiseDistinct(n), (k ∈ ℕ ↦ extendBy(f, n, a, k)), assignment,
+      distinct
+    apply (Models.sentence_iff with structure, sentence, assignment).backward
+    unfold atLeast
+    exact holds
+
+-- A theory with arbitrarily large finite models has an infinite model.
+-- Two naturals lie below a common one.
+private theorem naturals.common_bound (N m : Set)
+  requires nNat : N ∈ ℕ
+  requires mNat : m ∈ ℕ
+  shows ∃ P ∈ ℕ, N ⊆ P ∧ m ⊆ P
+proof
+  have nOrdinal : N ∈ Ordinal by typecheck
+  have mOrdinal : m ∈ Ordinal by typecheck
+  cases (Ordinal.trichotomy at N with nOrdinal, m, mOrdinal) with below | rest
+  . exact ⟨m, mNat, (Ordinal.member_subset with below), (Subset.reflexive at m)⟩
+  . cases rest with same | above
+    . rw same
+      exact ⟨m, mNat, (Subset.reflexive at m), (Subset.reflexive at m)⟩
+    . exact ⟨N, nNat, (Subset.reflexive at N), (Ordinal.member_subset with above)⟩
+
+theorem compactness.infinite_model (L T : Set)
+  requires signature : Signature(L)
+  requires theory : Theory(L, T)
+  requires large : ∀ n ∈ ℕ, ∃ M, ModelOf(L, M, T) ∧ n ≼ Structure.universe(M)
+  shows ∃ M, ModelOf(L, M, T) ∧ Infinite(Structure.universe(M))
+proof
+  have closed := theory
+  unfold Theory at closed
+  have theory' : Theory(L, T ∪ atLeastFamily)
+    intros x hx
+    simp at hx
+    cases hx with inT | counted
+    . exact closed with x, inT
+    . obtain ⟨n, hn, same⟩ := atLeastFamily.membership.forward with counted
+      rw ← same
+      exact atLeast.sentence
+  have finitely : FinitelySatisfiable(L, T ∪ atLeastFamily)
+    intros Δ sub finite
+    have bounded : ∃ N ∈ ℕ, ∀ x ∈ Δ, x ∈ T ∨ (∃ k ∈ ℕ, k ⊆ N ∧ x = atLeast(k))
+      induction finite with G a
+      | empty =>
+        have zeroNat : 0 ∈ ℕ by typecheck
+        refine ⟨0, zeroNat, ?_⟩
+        intros x hx
+        simp at hx
+      | insert using ih =>
+        obtain ⟨N, hN, covers⟩ := ih
+        simp at aMember
+        cases aMember with inT | counted
+        . refine ⟨N, hN, ?_⟩
+          intros x hx
+          simp at hx
+          cases hx with old | new
+          . exact covers with x, old
+          . left
+            rwa new
+        . obtain ⟨m, hm, same⟩ := atLeastFamily.membership.forward with counted
+          obtain ⟨P, hP, nSub, mSub⟩ := naturals.common_bound with hN, hm
+          refine ⟨P, hP, ?_⟩
+          intros x hx
+          simp at hx
+          cases hx with old | new
+          . cases (covers with x, old) with inT | earlier
+            . left
+              exact inT
+            . obtain ⟨k, hk, kSub, shape⟩ := earlier
+              right
+              exact ⟨k, hk, (Subset.transitive with kSub, nSub), shape⟩
+          . right
+            rw [new, ← same]
+            exact ⟨m, hm, mSub, rfl⟩
+    obtain ⟨N, hN, covers⟩ := bounded
+    obtain ⟨M, model, dominated⟩ := large with N, hN
+    obtain ⟨structure, holds⟩ := model
+    refine ⟨M, structure, ?_⟩
+    intros x hx
+    cases (covers with x, hx) with inT | counted
+    . exact holds with x, inT
+    . obtain ⟨k, hk, kSub, same⟩ := counted
+      rw same
+      have kNat : Nat(k) by typecheck
+      have embeds := Dominated.transitive with (Dominated.of_subset with kSub), dominated
+      exact (atLeast.models_iff at L, M, k with structure).backward with embeds
+  obtain ⟨M, structure, holds⟩ := compactness with signature, theory', finitely
+  have modelT : ModelOf(L, M, T)
+    refine ⟨structure, ?_⟩
+    intros σ hσ
+    exact holds with σ, (by simp [hσ])
+  refine ⟨M, modelT, ?_⟩
+  unfold Infinite
+  intro finiteUniverse
+  obtain ⟨m, mNat, equipotent⟩ := finiteUniverse
+  have counted : atLeast(m + 1) ∈ T ∪ atLeastFamily
+    have nextNat : m + 1 ∈ ℕ by typecheck
+    have inFamily := atLeastFamily.membership.backward at atLeast(m + 1) with ⟨m + 1, nextNat, rfl⟩
+    simp [inFamily]
+  have embeds := (atLeast.models_iff at L, M, m + 1 with structure).forward with
+    (holds with atLeast(m + 1), counted)
+  have bounded := Dominated.of_equipotent with equipotent
+  exact (pigeonhole.not_dominated at m) with (Dominated.transitive with embeds, bounded)

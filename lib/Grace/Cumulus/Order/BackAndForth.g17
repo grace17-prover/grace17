@@ -1,0 +1,1103 @@
+-- Cantor's back-and-forth theorem: any two countable dense linear orders
+-- without endpoints are isomorphic, and every countable linear order
+-- embeds in ℚ. Pure order theory; the enumerations come from
+-- countability, so no Choice is used.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Order.BackAndForth
+import Rat.Density
+import Rat.Countable
+import Cardinal.Dominance
+import Real.Core
+import Combinatorics.Pigeonhole
+import List.IfThenElse
+import Set.Ordinal.Recursion
+
+-- A dense linear order without endpoints, over a strict order lt on A.
+predicate DenseWithoutEndpoints (A lt : Set) :=
+  StrictLinearOrder(A, lt) ∧ Nonempty(A) ∧
+  (∀ x ∈ A, ∀ y ∈ A, relates(lt, x, y) → ∃ z ∈ A, relates(lt, x, z) ∧ relates(lt, z, y)) ∧
+  (∀ x ∈ A, ∃ y ∈ A, relates(lt, y, x)) ∧
+  (∀ x ∈ A, ∃ y ∈ A, relates(lt, x, y))
+
+-- A finite partial isomorphism, the stage of the back-and-forth.
+predicate PartialIsomorphism (p A lt B lt' : Set) :=
+  Finite(p) ∧ OrderEmbedding(p, Relation.domain(p), lt, B, lt') ∧
+  Relation.domain(p) ⊆ A
+
+-- The extension step: a finite partial isomorphism between dense orders
+-- without endpoints extends to any new point of A, and (by symmetry) to
+-- any new point of B.
+-- A finite nonempty part of a strict linear order has a greatest and a
+-- least element.
+theorem StrictLinearOrder.greatest (A lt S : Set)
+  requires order : StrictLinearOrder(A, lt)
+  requires sub : S ⊆ A
+  requires finite : Finite(S)
+  shows Nonempty(S) → ∃ m ∈ S, ∀ x ∈ S, x = m ∨ relates(lt, x, m)
+proof
+  induction finite with G a
+  | empty =>
+    intro nonempty
+    obtain ⟨x, hx⟩ := nonempty
+    simp at hx
+  | insert using ih =>
+    intro nonempty
+    have alternatives : Nonempty(G) ∨ ¬Nonempty(G) by tauto
+    cases alternatives with some | none
+    . obtain ⟨m, hm, top⟩ := ih with some
+      have mA := GSubset with m, hm
+      have distinct : a ≠ m
+        intro same
+        rw same at aFresh
+        exact aFresh with hm
+      have compared := (StrictLinearOrder.connected with order) with a, aMember, m, mA, distinct
+      cases compared with below | above
+      . refine ⟨m, (union2.left with hm), ?_⟩
+        intros x hx
+        cases (union2.membership.forward with hx) with inG | isA
+        . exact top with x, inG
+        . have same := singleton.membership.forward with isA
+          rw same
+          right
+          exact below
+      . refine ⟨a, (union2.right with (singleton.self at a)), ?_⟩
+        intros x hx
+        cases (union2.membership.forward with hx) with inG | isA
+        . right
+          have xA := GSubset with x, inG
+          cases (top with x, inG) with same | less
+          . rw same
+            exact above
+          . exact (StrictLinearOrder.transitive with order) with x, xA, m, mA, a, aMember, less, above
+        . left
+          exact singleton.membership.forward with isA
+    . refine ⟨a, (union2.right with (singleton.self at a)), ?_⟩
+      intros x hx
+      cases (union2.membership.forward with hx) with inG | isA
+      . exfalso
+        exact none with ⟨x, inG⟩
+      . left
+        exact singleton.membership.forward with isA
+
+private theorem StrictLinearOrder.least (A lt S : Set)
+  requires order : StrictLinearOrder(A, lt)
+  requires sub : S ⊆ A
+  requires finite : Finite(S)
+  shows Nonempty(S) → ∃ m ∈ S, ∀ x ∈ S, x = m ∨ relates(lt, m, x)
+proof
+  induction finite with G a
+  | empty =>
+    intro nonempty
+    obtain ⟨x, hx⟩ := nonempty
+    simp at hx
+  | insert using ih =>
+    intro nonempty
+    have alternatives : Nonempty(G) ∨ ¬Nonempty(G) by tauto
+    cases alternatives with some | none
+    . obtain ⟨m, hm, bottom⟩ := ih with some
+      have mA := GSubset with m, hm
+      have distinct : m ≠ a
+        intro same
+        rw ← same at aFresh
+        exact aFresh with hm
+      have compared := (StrictLinearOrder.connected with order) with m, mA, a, aMember, distinct
+      cases compared with below | above
+      . refine ⟨m, (union2.left with hm), ?_⟩
+        intros x hx
+        cases (union2.membership.forward with hx) with inG | isA
+        . exact bottom with x, inG
+        . have same := singleton.membership.forward with isA
+          rw same
+          right
+          exact below
+      . refine ⟨a, (union2.right with (singleton.self at a)), ?_⟩
+        intros x hx
+        cases (union2.membership.forward with hx) with inG | isA
+        . right
+          have xA := GSubset with x, inG
+          cases (bottom with x, inG) with same | less
+          . rw same
+            exact above
+          . exact (StrictLinearOrder.transitive with order) with a, aMember, m, mA, x, xA, above, less
+        . left
+          exact singleton.membership.forward with isA
+    . refine ⟨a, (union2.right with (singleton.self at a)), ?_⟩
+      intros x hx
+      cases (union2.membership.forward with hx) with inG | isA
+      . exfalso
+        exact none with ⟨x, inG⟩
+      . left
+        exact singleton.membership.forward with isA
+
+-- In a dense order without endpoints, a finite set below a finite set
+-- leaves room for a point between them.
+private theorem DenseWithoutEndpoints.interpolate (B lt Lo Hi : Set)
+  requires dense : DenseWithoutEndpoints(B, lt)
+  requires lowerSub : Lo ⊆ B
+  requires lowerFinite : Finite(Lo)
+  requires upperSub : Hi ⊆ B
+  requires upperFinite : Finite(Hi)
+  requires separated : ∀ l ∈ Lo, ∀ h ∈ Hi, relates(lt, l, h)
+  shows ∃ b ∈ B, (∀ l ∈ Lo, relates(lt, l, b)) ∧ (∀ h ∈ Hi, relates(lt, b, h))
+proof
+  obtain ⟨order, nonempty, between, belowAll, aboveAll⟩ := dense
+  have transitive := StrictLinearOrder.transitive with order
+  have greatest := StrictLinearOrder.greatest with order, lowerSub, lowerFinite
+  have least := StrictLinearOrder.least with order, upperSub, upperFinite
+  have lowerCases : Nonempty(Lo) ∨ ¬Nonempty(Lo) by tauto
+  have upperCases : Nonempty(Hi) ∨ ¬Nonempty(Hi) by tauto
+  cases lowerCases with someLower | noLower
+  . obtain ⟨m, hm, top⟩ := greatest with someLower
+    have mB := lowerSub with m, hm
+    have underM : ∀ b ∈ B, relates(lt, m, b) → ∀ l ∈ Lo, relates(lt, l, b)
+      intros b hb mb l hl
+      have lB := lowerSub with l, hl
+      cases (top with l, hl) with same | less
+      . rw same
+        exact mb
+      . exact transitive with l, lB, m, mB, b, hb, less, mb
+    cases upperCases with someUpper | noUpper
+    . obtain ⟨n, hn, bottom⟩ := least with someUpper
+      have nB := upperSub with n, hn
+      have overN : ∀ b ∈ B, relates(lt, b, n) → ∀ h ∈ Hi, relates(lt, b, h)
+        intros b hb bn h hh
+        have hB := upperSub with h, hh
+        cases (bottom with h, hh) with same | less
+        . rw same
+          exact bn
+        . exact transitive with b, hb, n, nB, h, hB, bn, less
+      obtain ⟨b, hb, mb, bn⟩ := between with m, mB, n, nB, (separated with m, hm, n, hn)
+      exact ⟨b, hb, (underM with b, hb, mb), (overN with b, hb, bn)⟩
+    . obtain ⟨b, hb, mb⟩ := aboveAll with m, mB
+      refine ⟨b, hb, (underM with b, hb, mb), ?_⟩
+      intros h hh
+      exfalso
+      exact noUpper with ⟨h, hh⟩
+  . cases upperCases with someUpper | noUpper
+    . obtain ⟨n, hn, bottom⟩ := least with someUpper
+      have nB := upperSub with n, hn
+      obtain ⟨b, hb, bn⟩ := belowAll with n, nB
+      refine ⟨b, hb, ?_, ?_⟩
+      . intros l hl
+        exfalso
+        exact noLower with ⟨l, hl⟩
+      . intros h hh
+        have hB := upperSub with h, hh
+        cases (bottom with h, hh) with same | less
+        . rw same
+          exact bn
+        . exact transitive with b, hb, n, nB, h, hB, bn, less
+    . obtain ⟨b, hb⟩ := nonempty
+      refine ⟨b, hb, ?_, ?_⟩
+      . intros l hl
+        exfalso
+        exact noLower with ⟨l, hl⟩
+      . intros h hh
+        exfalso
+        exact noUpper with ⟨h, hh⟩
+
+-- The first coordinate of a member of a relation, a map onto its domain;
+-- so a finite relation has a finite domain.
+private defgraph pairFirst (r C D : Set) (q ∈ r) : Relation.domain(r) := fst(q)
+requires relation : r ⊆ C × D
+proof
+  have inProduct := relation with q, member
+  obtain ⟨_, x, hx, y, hy, shape⟩ := product.membership.forward with inProduct
+  rw [shape, fst.pair]
+  rw shape at member
+  have related : relates(r, x, y) := member
+  exact domain.contains with related
+
+private theorem domain.finite (r C D : Set)
+  requires relation : r ⊆ C × D
+  requires finite : Finite(r)
+  shows Finite(Relation.domain(r))
+proof
+  have function := pairFirst.function with relation
+  have onto : SurjectiveBetween(pairFirst(r, C, D), r, Relation.domain(r))
+    refine ⟨function, ?_⟩
+    intros x hx
+    obtain ⟨y, related⟩ := domain.membership_iff.forward with hx
+    have pair : (x, y) ∈ r := related
+    have mapped := FunctionBetween.relates_apply with function, pair
+    have value := pairFirst.value with relation, pair
+    rw [value, fst.pair] at mapped
+    exact ⟨(x, y), pair, mapped⟩
+  exact Surjective.finite_codomain with onto, finite
+
+-- An order-preserving and order-reflecting map from part of a strict
+-- linear order into an irreflexive order is an embedding.
+private theorem OrderEmbedding.of_order (f D A lt B lt' : Set)
+  requires order : StrictLinearOrder(A, lt)
+  requires inside : D ⊆ A
+  requires irreflexive : IrreflexiveOn(B, lt')
+  requires function : f : D → B
+  requires preserves : ∀ x ∈ D, ∀ y ∈ D, ∀ u ∈ B, ∀ v ∈ B,
+    relates(f, x, u) → relates(f, y, v) → (relates(lt, x, y) ↔ relates(lt', u, v))
+  shows OrderEmbedding(f, D, lt, B, lt')
+proof
+  refine ⟨⟨function, ?_⟩, preserves⟩
+  intros x hx y hy z hz xz yz
+  by_contra distinct
+  have xA := inside with x, hx
+  have yA := inside with y, hy
+  have compared := (StrictLinearOrder.connected with order) with x, xA, y, yA, distinct
+  cases compared with less | greater
+  . have image := (preserves with x, hx, y, hy, z, hz, z, hz, xz, yz).forward with less
+    exact irreflexive with z, hz, image
+  . have image := (preserves with y, hy, x, hx, z, hz, z, hz, yz, xz).forward with greater
+    exact irreflexive with z, hz, image
+
+-- A pair of the relation with (a, b) adjoined is (a, b) or an old pair.
+private theorem adjoined.cases (p a b x u : Set)
+  requires related : relates(insert((a, b), p), x, u)
+  shows (x = a ∧ u = b) ∨ relates(p, x, u)
+proof
+  have member : (x, u) ∈ insert((a, b), p) := related
+  cases (insert.membership.forward with member) with new | old
+  . left
+    exact orderedPair.injective with new
+  . right
+    exact old
+
+-- The adjoined pair puts a in the domain and b in the range.
+private theorem adjoined.mem (p a b : Set)
+  shows a ∈ Relation.domain(insert((a, b), p)) ∧ relates(insert((a, b), p), a, b)
+proof
+  have member := insert.self at (a, b), p
+  have related : relates(insert((a, b), p), a, b) := member
+  exact ⟨(domain.contains with related), related⟩
+
+-- Adjoining a pair (a, b) that lies in the same cut on both sides keeps a
+-- partial isomorphism.
+private theorem PartialIsomorphism.adjoin (p A lt B lt' a b : Set)
+  requires order : StrictLinearOrder(A, lt)
+  requires order' : StrictLinearOrder(B, lt')
+  requires partial : PartialIsomorphism(p, A, lt, B, lt')
+  requires aA : a ∈ A
+  requires fresh : ¬(a ∈ Relation.domain(p))
+  requires bB : b ∈ B
+  requires cut : ∀ x ∈ Relation.domain(p), ∀ v ∈ B, relates(p, x, v) →
+    (relates(lt, x, a) ↔ relates(lt', v, b)) ∧ (relates(lt, a, x) ↔ relates(lt', b, v))
+  shows PartialIsomorphism(insert((a, b), p), A, lt, B, lt')
+proof
+  obtain ⟨finite, embedding, inside⟩ := partial
+  obtain ⟨injective, preserves⟩ := embedding
+  have function := injective.left
+  have adjoined := adjoinMap.function at _, _, _, _, b with function, fresh
+  have sameB : insert(b, B) = B
+    ext y
+    constructor
+    . intro hy
+      cases (insert.membership.forward with hy) with isB | inB
+      . rw isB
+        exact bB
+      . exact inB
+    . intro hy
+      exact insert.contains with hy
+  rw sameB at adjoined
+  unfold adjoinMap at adjoined
+  have domainNew := FunctionBetween.domain with adjoined
+  have insideNew : insert(a, Relation.domain(p)) ⊆ A
+    intros x hx
+    cases (insert.membership.forward with hx) with isA | old
+    . rw isA
+      exact aA
+    . exact inside with x, old
+  have irreflexive := StrictLinearOrder.irreflexive with order
+  have irreflexive' := StrictLinearOrder.irreflexive with order'
+  have bothFalse : relates(lt, a, a) ↔ relates(lt', b, b)
+    constructor
+    . intro loop
+      exfalso
+      exact irreflexive with a, aA, loop
+    . intro loop
+      exfalso
+      exact irreflexive' with b, bB, loop
+  refine ⟨(Finite.insert with finite), ?_, ?_⟩
+  . rw domainNew
+    apply OrderEmbedding.of_order with order, insideNew, irreflexive', adjoined
+    intros x hx y hy u hu v hv xu yv
+    cases (adjoined.cases with xu) with newX | oldX
+    . obtain ⟨xa, ub⟩ := newX
+      rw [xa, ub]
+      cases (adjoined.cases with yv) with newY | oldY
+      . obtain ⟨ya, vb⟩ := newY
+        rwa [ya, vb]
+      . have yDomain := domain.contains with oldY
+        exact (cut with y, yDomain, v, hv, oldY).right
+    . have xDomain := domain.contains with oldX
+      cases (adjoined.cases with yv) with newY | oldY
+      . obtain ⟨ya, vb⟩ := newY
+        rw [ya, vb]
+        exact (cut with x, xDomain, u, hu, oldX).left
+      . have yDomain := domain.contains with oldY
+        exact preserves with x, xDomain, y, yDomain, u, hu, v, hv, oldX, oldY
+  . rw domainNew
+    exact insideNew
+
+-- The images of the points of the domain below a, and above a.
+private def imagesBelow (p lt a B : Set) : Set :=
+  {v ∈ B | ∃ x ∈ Relation.domain(p), relates(p, x, v) ∧ relates(lt, x, a)}
+private def imagesAbove (p lt a B : Set) : Set :=
+  {v ∈ B | ∃ x ∈ Relation.domain(p), relates(p, x, v) ∧ relates(lt, a, x)}
+
+-- Going forth: a new point of A has an image, when B is dense without
+-- endpoints; A need only be linearly ordered.
+private theorem PartialIsomorphism.forth (p A lt B lt' a : Set)
+  requires order : StrictLinearOrder(A, lt)
+  requires dense' : DenseWithoutEndpoints(B, lt')
+  requires partial : PartialIsomorphism(p, A, lt, B, lt')
+  requires member : a ∈ A
+  shows ∃ b ∈ B, PartialIsomorphism(insert((a, b), p), A, lt, B, lt')
+proof
+  have order' := dense'.left
+  obtain ⟨finite, embedding, inside⟩ := partial
+  obtain ⟨injective, preserves⟩ := embedding
+  have function := injective.left
+  have alternatives : a ∈ Relation.domain(p) ∨ ¬(a ∈ Relation.domain(p)) by tauto
+  cases alternatives with old | fresh
+  . obtain ⟨b, hb, ab⟩ := FunctionBetween.exists_value with function, old
+    have pair : (a, b) ∈ p := ab
+    have same : insert((a, b), p) = p
+      ext q
+      constructor
+      . intro hq
+        cases (insert.membership.forward with hq) with new | present
+        . rw new
+          exact pair
+        . exact present
+      . intro hq
+        exact insert.contains with hq
+    refine ⟨b, hb, ?_⟩
+    rwa same
+  . have transitive := StrictLinearOrder.transitive with order
+    have transitive' := StrictLinearOrder.transitive with order'
+    have irreflexive' := StrictLinearOrder.irreflexive with order'
+    have connected := StrictLinearOrder.connected with order
+    have domainFinite := domain.finite with function.left, finite
+    have imageFinite := Finite.function_image with function, domainFinite, (Subset.reflexive at Relation.domain(p))
+    have belowImage : imagesBelow(p, lt, a, B) ⊆ functionImage(p, Relation.domain(p), B)
+      intros v hv
+      obtain ⟨vB, x, hx, xv, _⟩ := imagesBelow.membership.forward with hv
+      have value := FunctionBetween.apply_value with function, hx, xv
+      symm at value
+      exact functionImage.membership.backward with ⟨vB, x, hx, value⟩
+    have aboveImage : imagesAbove(p, lt, a, B) ⊆ functionImage(p, Relation.domain(p), B)
+      intros v hv
+      obtain ⟨vB, x, hx, xv, _⟩ := imagesAbove.membership.forward with hv
+      have value := FunctionBetween.apply_value with function, hx, xv
+      symm at value
+      exact functionImage.membership.backward with ⟨vB, x, hx, value⟩
+    have lowerSub : imagesBelow(p, lt, a, B) ⊆ B
+      intros v hv
+      exact (imagesBelow.membership.forward with hv).left
+    have upperSub : imagesAbove(p, lt, a, B) ⊆ B
+      intros v hv
+      exact (imagesAbove.membership.forward with hv).left
+    have separated : ∀ l ∈ imagesBelow(p, lt, a, B), ∀ h ∈ imagesAbove(p, lt, a, B), relates(lt', l, h)
+      intros l hl h hh
+      obtain ⟨lB, x, hx, xl, xa⟩ := imagesBelow.membership.forward with hl
+      obtain ⟨hB, y, hy, yh, ay⟩ := imagesAbove.membership.forward with hh
+      have xA := inside with x, hx
+      have yA := inside with y, hy
+      have xy := transitive with x, xA, a, member, y, yA, xa, ay
+      exact (preserves with x, hx, y, hy, l, lB, h, hB, xl, yh).forward with xy
+    obtain ⟨b, hb, overLower, underUpper⟩ := DenseWithoutEndpoints.interpolate with dense', lowerSub,
+      (Finite.subset with imageFinite, belowImage), upperSub, (Finite.subset with imageFinite, aboveImage), separated
+    have cut : ∀ x ∈ Relation.domain(p), ∀ v ∈ B, relates(p, x, v) →
+        (relates(lt, x, a) ↔ relates(lt', v, b)) ∧ (relates(lt, a, x) ↔ relates(lt', b, v))
+      intros x hx v hv xv
+      have xA := inside with x, hx
+      have distinct : x ≠ a
+        intro same
+        rw same at hx
+        exact fresh with hx
+      constructor
+      . constructor
+        . intro xa
+          exact overLower with v, (imagesBelow.membership.backward with ⟨hv, x, hx, xv, xa⟩)
+        . intro vb
+          by_contra notBelow
+          cases (connected with x, xA, a, member, distinct) with xa | ax
+          . exact notBelow with xa
+          . have bv := underUpper with v, (imagesAbove.membership.backward with ⟨hv, x, hx, xv, ax⟩)
+            exact irreflexive' with v, hv, (transitive' with v, hv, b, hb, v, hv, vb, bv)
+      . constructor
+        . intro ax
+          exact underUpper with v, (imagesAbove.membership.backward with ⟨hv, x, hx, xv, ax⟩)
+        . intro bv
+          by_contra notAbove
+          cases (connected with x, xA, a, member, distinct) with xa | ax
+          . have vb := overLower with v, (imagesBelow.membership.backward with ⟨hv, x, hx, xv, xa⟩)
+            exact irreflexive' with v, hv, (transitive' with v, hv, b, hb, v, hv, vb, bv)
+          . exact notAbove with ax
+    refine ⟨b, hb, ?_⟩
+    exact PartialIsomorphism.adjoin with order, order', partial, member, fresh, hb, cut
+
+theorem PartialIsomorphism.extend_forth (p A lt B lt' a : Set)
+  requires dense : DenseWithoutEndpoints(A, lt)
+  requires dense' : DenseWithoutEndpoints(B, lt')
+  requires partial : PartialIsomorphism(p, A, lt, B, lt')
+  requires member : a ∈ A
+  shows ∃ b ∈ B, PartialIsomorphism(insert((a, b), p), A, lt, B, lt')
+proof
+  exact PartialIsomorphism.forth with dense.left, dense', partial, member
+
+-- The points of the domain whose images lie below b, and above b.
+private def preimagesBelow (p lt' b B : Set) : Set :=
+  {x ∈ Relation.domain(p) | ∃ v ∈ B, relates(p, x, v) ∧ relates(lt', v, b)}
+private def preimagesAbove (p lt' b B : Set) : Set :=
+  {x ∈ Relation.domain(p) | ∃ v ∈ B, relates(p, x, v) ∧ relates(lt', b, v)}
+
+-- Going back: a new point of B has a preimage, when A is dense without
+-- endpoints.
+private theorem PartialIsomorphism.back (p A lt B lt' b : Set)
+  requires dense : DenseWithoutEndpoints(A, lt)
+  requires order' : StrictLinearOrder(B, lt')
+  requires partial : PartialIsomorphism(p, A, lt, B, lt')
+  requires member : b ∈ B
+  shows ∃ a ∈ A, PartialIsomorphism(insert((a, b), p), A, lt, B, lt')
+proof
+  have order := dense.left
+  obtain ⟨finite, embedding, inside⟩ := partial
+  obtain ⟨injective, preserves⟩ := embedding
+  have function := injective.left
+  have alternatives : (∃ x, relates(p, x, b)) ∨ ¬(∃ x, relates(p, x, b)) by tauto
+  cases alternatives with old | fresh
+  . obtain ⟨a, ab⟩ := old
+    have aDomain := domain.contains with ab
+    have pair : (a, b) ∈ p := ab
+    have same : insert((a, b), p) = p
+      ext q
+      constructor
+      . intro hq
+        cases (insert.membership.forward with hq) with new | present
+        . rw new
+          exact pair
+        . exact present
+      . intro hq
+        exact insert.contains with hq
+    refine ⟨a, (inside with a, aDomain), ?_⟩
+    rwa same
+  . have transitive := StrictLinearOrder.transitive with order
+    have transitive' := StrictLinearOrder.transitive with order'
+    have irreflexive := StrictLinearOrder.irreflexive with order
+    have connected' := StrictLinearOrder.connected with order'
+    have domainFinite := domain.finite with function.left, finite
+    have belowDomain : preimagesBelow(p, lt', b, B) ⊆ Relation.domain(p)
+      intros x hx
+      exact (preimagesBelow.membership.forward with hx).left
+    have aboveDomain : preimagesAbove(p, lt', b, B) ⊆ Relation.domain(p)
+      intros x hx
+      exact (preimagesAbove.membership.forward with hx).left
+    have separated : ∀ l ∈ preimagesBelow(p, lt', b, B), ∀ h ∈ preimagesAbove(p, lt', b, B), relates(lt, l, h)
+      intros x hx y hy
+      obtain ⟨xDomain, v, hv, xv, vb⟩ := preimagesBelow.membership.forward with hx
+      obtain ⟨yDomain, w, hw, yw, bw⟩ := preimagesAbove.membership.forward with hy
+      have vw := transitive' with v, hv, b, member, w, hw, vb, bw
+      exact (preserves with x, xDomain, y, yDomain, v, hv, w, hw, xv, yw).backward with vw
+    obtain ⟨a, ha, overLower, underUpper⟩ := DenseWithoutEndpoints.interpolate with dense,
+      (Subset.transitive with belowDomain, inside), (Finite.subset with domainFinite, belowDomain),
+      (Subset.transitive with aboveDomain, inside), (Finite.subset with domainFinite, aboveDomain), separated
+    have apart : ∀ x ∈ Relation.domain(p), ∀ v ∈ B, relates(p, x, v) → v ≠ b
+      intros x hx v hv xv same
+      rw same at xv
+      exact fresh with ⟨x, xv⟩
+    have notDomain : ¬(a ∈ Relation.domain(p))
+      intro aDomain
+      obtain ⟨v, hv, av⟩ := FunctionBetween.exists_value with function, aDomain
+      cases (connected' with v, hv, b, member, (apart with a, aDomain, v, hv, av)) with vb | bv
+      . have aa := overLower with a, (preimagesBelow.membership.backward with ⟨aDomain, v, hv, av, vb⟩)
+        exact irreflexive with a, ha, aa
+      . have aa := underUpper with a, (preimagesAbove.membership.backward with ⟨aDomain, v, hv, av, bv⟩)
+        exact irreflexive with a, ha, aa
+    have cut : ∀ x ∈ Relation.domain(p), ∀ v ∈ B, relates(p, x, v) →
+        (relates(lt, x, a) ↔ relates(lt', v, b)) ∧ (relates(lt, a, x) ↔ relates(lt', b, v))
+      intros x hx v hv xv
+      have xA := inside with x, hx
+      have distinct := apart with x, hx, v, hv, xv
+      constructor
+      . constructor
+        . intro xa
+          by_contra notBelow
+          cases (connected' with v, hv, b, member, distinct) with vb | bv
+          . exact notBelow with vb
+          . have ax := underUpper with x, (preimagesAbove.membership.backward with ⟨hx, v, hv, xv, bv⟩)
+            exact irreflexive with x, xA, (transitive with x, xA, a, ha, x, xA, xa, ax)
+        . intro vb
+          exact overLower with x, (preimagesBelow.membership.backward with ⟨hx, v, hv, xv, vb⟩)
+      . constructor
+        . intro ax
+          by_contra notAbove
+          cases (connected' with v, hv, b, member, distinct) with vb | bv
+          . have xa := overLower with x, (preimagesBelow.membership.backward with ⟨hx, v, hv, xv, vb⟩)
+            exact irreflexive with x, xA, (transitive with x, xA, a, ha, x, xA, xa, ax)
+          . exact notAbove with bv
+        . intro bv
+          exact underUpper with x, (preimagesAbove.membership.backward with ⟨hx, v, hv, xv, bv⟩)
+    refine ⟨a, ha, ?_⟩
+    exact PartialIsomorphism.adjoin with order, order', partial, ha, notDomain, member, cut
+
+-- A canonical member of a nonempty C ⊆ B, for an injection g of B into ℕ:
+-- the member of least index. Choosing it needs no Choice.
+private def indexSet (C g : Set) : Set := {n ∈ ℕ | ∃ c ∈ C, g(c) = n}
+private def leastIndexed (C g : Set) : Set := {c ∈ C | g(c) = leastNatural(indexSet(C, g))}
+private def selectBy (C g : Set) : Set := ⋃ leastIndexed(C, g)
+
+private theorem selectBy.member (B C g : Set)
+  requires injective : InjectiveBetween(g, B, ℕ)
+  requires sub : C ⊆ B
+  requires nonempty : Nonempty(C)
+  shows selectBy(C, g) ∈ C
+proof
+  have function := injective.left
+  obtain ⟨c0, hc0⟩ := nonempty
+  have index0 := FunctionBetween.apply_closed with function, (sub with c0, hc0)
+  have inIndex : g(c0) ∈ indexSet(C, g) by exact indexSet.membership.backward with ⟨index0, c0, hc0, rfl⟩
+  have naturals : indexSet(C, g) ⊆ ℕ
+    intros n hn
+    exact (indexSet.membership.forward with hn).left
+  have least := leastNatural.member with ⟨g(c0), inIndex⟩, naturals
+  obtain ⟨_, c, hc, value⟩ := indexSet.membership.forward with least
+  have single : leastIndexed(C, g) = {c}
+    ext x
+    constructor
+    . intro hx
+      obtain ⟨xC, xValue⟩ := leastIndexed.membership.forward with hx
+      have xB := sub with x, xC
+      have cB := sub with c, hc
+      have same : g(x) = g(c) by rw [xValue, value]
+      have xRelates := FunctionBetween.relates_apply with function, xB
+      have cRelates := FunctionBetween.relates_apply with function, cB
+      rw same at xRelates
+      have index := FunctionBetween.apply_closed with function, cB
+      have equal := injective.right with x, xB, c, cB, g(c), index, xRelates, cRelates
+      rw equal
+      exact singleton.self
+    . intro hx
+      have equal := singleton.membership.forward with hx
+      rw equal
+      exact leastIndexed.membership.backward with ⟨hc, value⟩
+  unfold selectBy
+  rwa [single, union.singleton]
+
+-- Equal values of an injection come from equal points.
+private theorem InjectiveBetween.values (g B C x y : Set)
+  requires injective : InjectiveBetween(g, B, C)
+  requires xB : x ∈ B
+  requires yB : y ∈ B
+  requires same : g(x) = g(y)
+  shows x = y
+proof
+  have function := injective.left
+  have xRelates := FunctionBetween.relates_apply with function, xB
+  have yRelates := FunctionBetween.relates_apply with function, yB
+  rw same at xRelates
+  have index := FunctionBetween.apply_closed with function, yB
+  exact injective.right with x, xB, y, yB, g(y), index, xRelates, yRelates
+
+-- The stages of the back-and-forth. At stage k + 1 the point of A of index
+-- k, if any, goes forth, and then the point of B of index k, if any, goes
+-- back when it can; each image or preimage is the candidate of least index.
+private def indexed (A f k : Set) : Set := {a ∈ A | f(a) = k}
+private def forthCandidates (p A lt B lt' a : Set) : Set :=
+  {b ∈ B | PartialIsomorphism(insert((a, b), p), A, lt, B, lt')}
+private def backCandidates (p A lt B lt' b : Set) : Set :=
+  {a ∈ A | PartialIsomorphism(insert((a, b), p), A, lt, B, lt')}
+
+private def forthStep (A lt B lt' f g p k : Set) : Set :=
+  if Nonempty(indexed(A, f, k)) then
+    insert((selectBy(indexed(A, f, k), f),
+      selectBy(forthCandidates(p, A, lt, B, lt', selectBy(indexed(A, f, k), f)), g)), p)
+  else p
+
+private def backStep (A lt B lt' f g p k : Set) : Set :=
+  if Nonempty(indexed(B, g, k)) ∧
+      Nonempty(backCandidates(p, A, lt, B, lt', selectBy(indexed(B, g, k), g))) then
+    insert((selectBy(backCandidates(p, A, lt, B, lt', selectBy(indexed(B, g, k), g)), f),
+      selectBy(indexed(B, g, k), g)), p)
+  else p
+
+private def bfStage (A lt B lt' f g : Set) (n : Nat) : Set :=
+  if n = 0 then ∅ else
+    backStep(A, lt, B, lt', f, g, forthStep(A, lt, B, lt', f, g, bfStage(A, lt, B, lt', f, g, n - 1), n - 1), n - 1)
+
+private theorem forthStep.spec (A lt B lt' f g p k : Set)
+  requires order : StrictLinearOrder(A, lt)
+  requires dense' : DenseWithoutEndpoints(B, lt')
+  requires countA : InjectiveBetween(f, A, ℕ)
+  requires countB : InjectiveBetween(g, B, ℕ)
+  requires partial : PartialIsomorphism(p, A, lt, B, lt')
+  shows PartialIsomorphism(forthStep(A, lt, B, lt', f, g, p, k), A, lt, B, lt') ∧
+    p ⊆ forthStep(A, lt, B, lt', f, g, p, k) ∧
+    (∀ a ∈ A, f(a) = k → a ∈ Relation.domain(forthStep(A, lt, B, lt', f, g, p, k)))
+proof
+  have alternatives : Nonempty(indexed(A, f, k)) ∨ ¬Nonempty(indexed(A, f, k)) by tauto
+  cases alternatives with some | none
+  . have pointSub : indexed(A, f, k) ⊆ A
+      intros a ha
+      exact (indexed.membership.forward with ha).left
+    have point := selectBy.member with countA, pointSub, some
+    obtain ⟨pointA, pointIndex⟩ := indexed.membership.forward with point
+    obtain ⟨b, hb, extended⟩ := PartialIsomorphism.forth with order, dense', partial, pointA
+    have candidatesSub : forthCandidates(p, A, lt, B, lt', selectBy(indexed(A, f, k), f)) ⊆ B
+      intros c hc
+      exact (forthCandidates.membership.forward with hc).left
+    have candidate := forthCandidates.membership.backward at p, A, lt, B, lt', selectBy(indexed(A, f, k), f), b with ⟨hb, extended⟩
+    have chosen := selectBy.member with countB, candidatesSub, ⟨b, candidate⟩
+    obtain ⟨_, partialNew⟩ := forthCandidates.membership.forward with chosen
+    have unfolded : forthStep(A, lt, B, lt', f, g, p, k) =
+        insert((selectBy(indexed(A, f, k), f),
+          selectBy(forthCandidates(p, A, lt, B, lt', selectBy(indexed(A, f, k), f)), g)), p)
+      unfold forthStep
+      simp [some]
+    rw unfolded
+    refine ⟨partialNew, ?_, ?_⟩
+    . intros q hq
+      exact insert.contains with hq
+    . intros a ha fa
+      have same : f(a) = f(selectBy(indexed(A, f, k), f)) by rw [fa, pointIndex]
+      have equal := InjectiveBetween.values with countA, ha, pointA, same
+      rw [equal, unfolded]
+      exact (adjoined.mem at p, selectBy(indexed(A, f, k), f),
+        selectBy(forthCandidates(p, A, lt, B, lt', selectBy(indexed(A, f, k), f)), g)).left
+  . have unfolded : forthStep(A, lt, B, lt', f, g, p, k) = p
+      unfold forthStep
+      simp [none]
+    rw unfolded
+    refine ⟨partial, (Subset.reflexive at p), ?_⟩
+    intros a ha fa
+    exfalso
+    exact none with ⟨a, (indexed.membership.backward with ⟨ha, fa⟩)⟩
+
+private theorem backStep.spec (A lt B lt' f g p k : Set)
+  requires countA : InjectiveBetween(f, A, ℕ)
+  requires partial : PartialIsomorphism(p, A, lt, B, lt')
+  shows PartialIsomorphism(backStep(A, lt, B, lt', f, g, p, k), A, lt, B, lt') ∧
+    p ⊆ backStep(A, lt, B, lt', f, g, p, k)
+proof
+  have alternatives : (Nonempty(indexed(B, g, k)) ∧
+      Nonempty(backCandidates(p, A, lt, B, lt', selectBy(indexed(B, g, k), g)))) ∨
+    ¬(Nonempty(indexed(B, g, k)) ∧
+      Nonempty(backCandidates(p, A, lt, B, lt', selectBy(indexed(B, g, k), g)))) by tauto
+  cases alternatives with both | neither
+  . have candidatesSub : backCandidates(p, A, lt, B, lt', selectBy(indexed(B, g, k), g)) ⊆ A
+      intros c hc
+      exact (backCandidates.membership.forward with hc).left
+    have chosen := selectBy.member with countA, candidatesSub, both.right
+    obtain ⟨_, partialNew⟩ := backCandidates.membership.forward with chosen
+    have unfolded : backStep(A, lt, B, lt', f, g, p, k) =
+        insert((selectBy(backCandidates(p, A, lt, B, lt', selectBy(indexed(B, g, k), g)), f),
+          selectBy(indexed(B, g, k), g)), p)
+      unfold backStep
+      simp [both]
+    rw unfolded
+    refine ⟨partialNew, ?_⟩
+    intros q hq
+    exact insert.contains with hq
+  . have unfolded : backStep(A, lt, B, lt', f, g, p, k) = p
+      unfold backStep
+      have first : Nonempty(indexed(B, g, k)) ∨ ¬Nonempty(indexed(B, g, k)) by tauto
+      cases first with some | none
+      . have noCandidates : ¬Nonempty(backCandidates(p, A, lt, B, lt', selectBy(indexed(B, g, k), g)))
+          intro candidates
+          exact neither with ⟨some, candidates⟩
+        simp [some, noCandidates]
+      . simp [none]
+    rw unfolded
+    exact ⟨partial, (Subset.reflexive at p)⟩
+
+-- When A is dense as well, the point of B of index k is reached.
+private theorem backStep.covers (A lt B lt' f g p k : Set)
+  requires dense : DenseWithoutEndpoints(A, lt)
+  requires order' : StrictLinearOrder(B, lt')
+  requires countA : InjectiveBetween(f, A, ℕ)
+  requires countB : InjectiveBetween(g, B, ℕ)
+  requires partial : PartialIsomorphism(p, A, lt, B, lt')
+  shows ∀ b ∈ B, g(b) = k → ∃ x, relates(backStep(A, lt, B, lt', f, g, p, k), x, b)
+proof
+  intros b hb gb
+  have some : Nonempty(indexed(B, g, k)) := ⟨b, (indexed.membership.backward with ⟨hb, gb⟩)⟩
+  have pointSub : indexed(B, g, k) ⊆ B
+    intros c hc
+    exact (indexed.membership.forward with hc).left
+  have point := selectBy.member with countB, pointSub, some
+  obtain ⟨pointB, pointIndex⟩ := indexed.membership.forward with point
+  have same : g(b) = g(selectBy(indexed(B, g, k), g)) by rw [gb, pointIndex]
+  have equal := InjectiveBetween.values with countB, hb, pointB, same
+  obtain ⟨a, ha, extended⟩ := PartialIsomorphism.back with dense, order', partial, pointB
+  have candidate := backCandidates.membership.backward at p, A, lt, B, lt', selectBy(indexed(B, g, k), g), a with ⟨ha, extended⟩
+  have both : Nonempty(indexed(B, g, k)) ∧
+      Nonempty(backCandidates(p, A, lt, B, lt', selectBy(indexed(B, g, k), g)))
+    exact ⟨some, ⟨a, candidate⟩⟩
+  have unfolded : backStep(A, lt, B, lt', f, g, p, k) =
+      insert((selectBy(backCandidates(p, A, lt, B, lt', selectBy(indexed(B, g, k), g)), f),
+        selectBy(indexed(B, g, k), g)), p)
+    unfold backStep
+    simp [both]
+  rw [unfolded, equal]
+  exact ⟨selectBy(backCandidates(p, A, lt, B, lt', selectBy(indexed(B, g, k), g)), f),
+    (adjoined.mem at p, selectBy(backCandidates(p, A, lt, B, lt', selectBy(indexed(B, g, k), g)), f),
+      selectBy(indexed(B, g, k), g)).right⟩
+
+private theorem PartialIsomorphism.empty (A lt B lt' : Set)
+  shows PartialIsomorphism(∅, A, lt, B, lt')
+proof
+  have function : ∅ : Relation.domain(∅) → B
+    rw domain.empty
+    exact FunctionBetween.empty
+  refine ⟨Finite.empty, ⟨⟨function, ?_⟩, ?_⟩, ?_⟩
+  . intros x hx
+    rw domain.empty at hx
+    simp at hx
+  . intros x hx
+    rw domain.empty at hx
+    simp at hx
+  . rw domain.empty
+    exact empty.subset
+
+private theorem bfStage.zero (A lt B lt' f g : Set)
+  shows bfStage(A, lt, B, lt', f, g, 0) = ∅
+proof
+  rw bfStage
+  simp
+
+private theorem bfStage.succ (A lt B lt' f g : Set) (k : Nat)
+  shows bfStage(A, lt, B, lt', f, g, succ(k)) =
+    backStep(A, lt, B, lt', f, g, forthStep(A, lt, B, lt', f, g, bfStage(A, lt, B, lt', f, g, k), k), k)
+proof
+  rw bfStage
+  have previous : succ(k) - 1 = k by omega
+  have nonzero : ¬(succ(k) = 0) by omega
+  simp [previous, nonzero]
+
+-- One step of the back-and-forth keeps a partial isomorphism, grows it,
+-- and puts the point of A of index n in its domain.
+private theorem bfStep.spec (A lt B lt' f g p : Set) (n : Nat)
+  requires order : StrictLinearOrder(A, lt)
+  requires dense' : DenseWithoutEndpoints(B, lt')
+  requires countA : InjectiveBetween(f, A, ℕ)
+  requires countB : InjectiveBetween(g, B, ℕ)
+  requires partial : PartialIsomorphism(p, A, lt, B, lt')
+  shows PartialIsomorphism(backStep(A, lt, B, lt', f, g, forthStep(A, lt, B, lt', f, g, p, n), n), A, lt, B, lt') ∧
+    p ⊆ backStep(A, lt, B, lt', f, g, forthStep(A, lt, B, lt', f, g, p, n), n) ∧
+    (∀ a ∈ A, f(a) = n → a ∈ Relation.domain(backStep(A, lt, B, lt', f, g, forthStep(A, lt, B, lt', f, g, p, n), n)))
+proof
+  obtain ⟨forthPartial, forthGrows, forthCovers⟩ := forthStep.spec at A, lt, B, lt', f, g, p, n with order, dense', countA, countB, partial
+  obtain ⟨backPartial, backGrows⟩ := backStep.spec at A, lt, B, lt', f, g, forthStep(A, lt, B, lt', f, g, p, n), n with countA, forthPartial
+  refine ⟨backPartial, (Subset.transitive with forthGrows, backGrows), ?_⟩
+  intros a ha fa
+  have inForth := forthCovers with a, ha, fa
+  exact domain.monotone with backGrows, a, inForth
+
+private theorem bfStage.partial (A lt B lt' f g : Set) (n : Nat)
+  requires order : StrictLinearOrder(A, lt)
+  requires dense' : DenseWithoutEndpoints(B, lt')
+  requires countA : InjectiveBetween(f, A, ℕ)
+  requires countB : InjectiveBetween(g, B, ℕ)
+  shows PartialIsomorphism(bfStage(A, lt, B, lt', f, g, n), A, lt, B, lt')
+proof
+  induction n
+  | zero =>
+    rw bfStage.zero
+    exact PartialIsomorphism.empty
+  | k + 1 using ih =>
+    rw bfStage.succ
+    exact (bfStep.spec at A, lt, B, lt', f, g, bfStage(A, lt, B, lt', f, g, k), k
+      with order, dense', countA, countB, ih).left
+
+private theorem bfStage.step (A lt B lt' f g : Set) (n : Nat)
+  requires order : StrictLinearOrder(A, lt)
+  requires dense' : DenseWithoutEndpoints(B, lt')
+  requires countA : InjectiveBetween(f, A, ℕ)
+  requires countB : InjectiveBetween(g, B, ℕ)
+  shows bfStage(A, lt, B, lt', f, g, n) ⊆ bfStage(A, lt, B, lt', f, g, succ(n)) ∧
+    (∀ a ∈ A, f(a) = n → a ∈ Relation.domain(bfStage(A, lt, B, lt', f, g, succ(n))))
+proof
+  have partial := bfStage.partial with order, dense', countA, countB
+  obtain ⟨_, grows, covers⟩ := bfStep.spec at A, lt, B, lt', f, g, bfStage(A, lt, B, lt', f, g, n), n
+    with order, dense', countA, countB, partial
+  rw ← (bfStage.succ at A, lt, B, lt', f, g, n) at grows, covers
+  exact ⟨grows, covers⟩
+
+-- When A is dense as well, the point of B of index n lies in the range of
+-- stage n + 1.
+private theorem bfStage.back (A lt B lt' f g : Set) (n : Nat)
+  requires dense : DenseWithoutEndpoints(A, lt)
+  requires dense' : DenseWithoutEndpoints(B, lt')
+  requires countA : InjectiveBetween(f, A, ℕ)
+  requires countB : InjectiveBetween(g, B, ℕ)
+  shows ∀ b ∈ B, g(b) = n → ∃ x, relates(bfStage(A, lt, B, lt', f, g, succ(n)), x, b)
+proof
+  have order := dense.left
+  have partial := bfStage.partial with order, dense', countA, countB
+  have forthPartial := (forthStep.spec at A, lt, B, lt', f, g, bfStage(A, lt, B, lt', f, g, n), n
+    with order, dense', countA, countB, partial).left
+  have covers := backStep.covers at A, lt, B, lt', f, g, forthStep(A, lt, B, lt', f, g, bfStage(A, lt, B, lt', f, g, n), n), n
+    with dense, dense'.left, countA, countB, forthPartial
+  rwa ← (bfStage.succ at A, lt, B, lt', f, g, n) at covers
+
+private theorem bfStage.mono (A lt B lt' f g : Set) (m n : Nat)
+  requires order : StrictLinearOrder(A, lt)
+  requires dense' : DenseWithoutEndpoints(B, lt')
+  requires countA : InjectiveBetween(f, A, ℕ)
+  requires countB : InjectiveBetween(g, B, ℕ)
+  requires le : m ≤ n
+  shows bfStage(A, lt, B, lt', f, g, m) ⊆ bfStage(A, lt, B, lt', f, g, n)
+proof
+  induction n
+  | zero =>
+    intro atMost
+    have same : m = 0 by arith
+    rw same
+    exact Subset.reflexive
+  | k + 1 using ih =>
+    intro atMost
+    have split : m = succ(k) ∨ m ≤ k by arith
+    cases split with same | below
+    . rw same
+      exact Subset.reflexive
+    . have earlier := ih with below
+      have grows := (bfStage.step at A, lt, B, lt', f, g, k with order, dense', countA, countB).left
+      exact Subset.transitive with earlier, grows
+
+-- The union of the stages.
+private def bfStages (A lt B lt' f g : Set) : Set := {bfStage(A, lt, B, lt', f, g, n) | n ∈ ℕ}
+private def bfUnion (A lt B lt' f g : Set) : Set := ⋃ bfStages(A, lt, B, lt', f, g)
+
+private theorem bfUnion.member_iff (A lt B lt' f g q : Set)
+  shows q ∈ bfUnion(A, lt, B, lt', f, g) ↔ ∃ n ∈ ℕ, q ∈ bfStage(A, lt, B, lt', f, g, n)
+proof
+  constructor
+  . intro member
+    unfold bfUnion at member
+    obtain ⟨stage, inStages, inStage⟩ := union.membership.forward with member
+    simp [bfStages] at inStages
+    obtain ⟨n, hn, same⟩ := inStages
+    rw ← same at inStage
+    exact ⟨n, hn, inStage⟩
+  . intro staged
+    obtain ⟨n, hn, inStage⟩ := staged
+    have nNat := nat.omega.backward with hn
+    unfold bfUnion
+    apply union.membership.backward
+    have listed : bfStage(A, lt, B, lt', f, g, n) ∈ bfStages(A, lt, B, lt', f, g) by simp [bfStages, hn]
+    exact ⟨bfStage(A, lt, B, lt', f, g, n), listed, inStage⟩
+
+-- Two pairs of the union lie in one stage.
+private theorem bfUnion.common (A lt B lt' f g x u y v : Set)
+  requires order : StrictLinearOrder(A, lt)
+  requires dense' : DenseWithoutEndpoints(B, lt')
+  requires countA : InjectiveBetween(f, A, ℕ)
+  requires countB : InjectiveBetween(g, B, ℕ)
+  requires first : relates(bfUnion(A, lt, B, lt', f, g), x, u)
+  requires second : relates(bfUnion(A, lt, B, lt', f, g), y, v)
+  shows ∃ n ∈ ℕ, relates(bfStage(A, lt, B, lt', f, g, n), x, u) ∧
+    relates(bfStage(A, lt, B, lt', f, g, n), y, v)
+proof
+  have firstMember : (x, u) ∈ bfUnion(A, lt, B, lt', f, g) := first
+  have secondMember : (y, v) ∈ bfUnion(A, lt, B, lt', f, g) := second
+  obtain ⟨m, hm, inM⟩ := bfUnion.member_iff.forward with firstMember
+  obtain ⟨n, hn, inN⟩ := bfUnion.member_iff.forward with secondMember
+  have mNat := nat.omega.backward with hm
+  have nNat := nat.omega.backward with hn
+  have leftBound : m ≤ m + n by arith
+  have rightBound : n ≤ m + n by arith
+  have sumMember : m + n ∈ ℕ by typecheck
+  have fromM := bfStage.mono with order, dense', countA, countB, leftBound
+  have fromN := bfStage.mono with order, dense', countA, countB, rightBound
+  exact ⟨m + n, sumMember, (fromM with (x, u), inM), (fromN with (y, v), inN)⟩
+
+-- The union is an order embedding of A into B.
+private theorem bfUnion.embedding (A lt B lt' f g : Set)
+  requires order : StrictLinearOrder(A, lt)
+  requires dense' : DenseWithoutEndpoints(B, lt')
+  requires countA : InjectiveBetween(f, A, ℕ)
+  requires countB : InjectiveBetween(g, B, ℕ)
+  shows OrderEmbedding(bfUnion(A, lt, B, lt', f, g), A, lt, B, lt')
+proof
+  have irreflexive' := StrictLinearOrder.irreflexive with dense'.left
+  have function : bfUnion(A, lt, B, lt', f, g) : A → B
+    refine ⟨?_, ?_, ?_⟩
+    . intros q hq
+      obtain ⟨n, hn, inStage⟩ := bfUnion.member_iff.forward with hq
+      have nNat := nat.omega.backward with hn
+      obtain ⟨_, ⟨injective, _⟩, inside⟩ := bfStage.partial at A, lt, B, lt', f, g, n with order, dense', countA, countB
+      have relation := FunctionBetween.relation with injective.left
+      unfold RelationBetween at relation
+      have inProduct := relation with q, inStage
+      have widened := product.monotone with inside, (Subset.reflexive at B)
+      exact widened with q, inProduct
+    . intros x u xu w xw
+      obtain ⟨n, hn, xuN, xwN⟩ := bfUnion.common with order, dense', countA, countB, xu, xw
+      have nNat := nat.omega.backward with hn
+      obtain ⟨_, ⟨injective, _⟩, _⟩ := bfStage.partial at A, lt, B, lt', f, g, n with order, dense', countA, countB
+      exact (FunctionBetween.functional with injective.left) with x, u, xuN, w, xwN
+    . intros x hx
+      have index := FunctionBetween.apply_closed with countA.left, hx
+      have indexNat := nat.omega.backward with index
+      have inDomain := (bfStage.step at A, lt, B, lt', f, g, f(x) with order, dense', countA, countB).right with x, hx, rfl
+      obtain ⟨_, ⟨injective, _⟩, _⟩ := bfStage.partial at A, lt, B, lt', f, g, succ(f(x)) with order, dense', countA, countB
+      obtain ⟨u, hu, xu⟩ := FunctionBetween.exists_value with injective.left, inDomain
+      have successor : succ(f(x)) ∈ ℕ by typecheck
+      have pair : (x, u) ∈ bfStage(A, lt, B, lt', f, g, succ(f(x))) := xu
+      have member := (bfUnion.member_iff at A, lt, B, lt', f, g, (x, u)).backward with ⟨succ(f(x)), successor, pair⟩
+      exact ⟨u, hu, member⟩
+  apply OrderEmbedding.of_order with order, (Subset.reflexive at A), irreflexive', function
+  intros x hx y hy u hu v hv xu yv
+  obtain ⟨n, hn, xuN, yvN⟩ := bfUnion.common with order, dense', countA, countB, xu, yv
+  have nNat := nat.omega.backward with hn
+  obtain ⟨_, ⟨_, preserves⟩, _⟩ := bfStage.partial at A, lt, B, lt', f, g, n with order, dense', countA, countB
+  exact preserves with x, (domain.contains with xuN), y, (domain.contains with yvN), u, hu, v, hv, xuN, yvN
+
+theorem rationals.dense_without_endpoints
+  shows DenseWithoutEndpoints(ℚ, rationalLess)
+proof
+  have zero := rationalZero.rational
+  have nonempty : Nonempty(ℚ) := ⟨rationalZero, zero⟩
+  refine ⟨rationalLess.strict_linear_order, nonempty, ?_, ?_, ?_⟩
+  . intros x hx y hy less
+    exact rationalLess.dense with hx, hy, less
+  . intros x hx
+    exact rationalLess.exists_below with hx
+  . intros x hx
+    obtain ⟨n, nNat, less⟩ := Rational.below_natural at x with hx
+    have one : 1 ≠ 0 by arith
+    have above := rationalClass.rational at n, 0, 1 with one
+    exact ⟨rationalClass(n, 0, 1), above, less⟩
+
+-- A rational cut below a member of a real lies below that real.
+private theorem rationalCut.below (A q : Set)
+  requires cut : DedekindCut(A)
+  requires member : q ∈ A
+  shows RealLess(rationalCut(q), A)
+proof
+  have subset := DedekindCut.subset_rationals with cut
+  have qRational := subset with q, member
+  have real := rationalCut.real with qRational
+  have realA : Real(A) := Real.characterization.backward with cut
+  refine ⟨real, realA, ?_⟩
+  constructor
+  . intros p hp
+    obtain ⟨pRational, less⟩ := rationalCut.membership.forward with hp
+    exact DedekindCut.downward with cut, member, pRational, less
+  . intro same
+    have inside : q ∈ rationalCut(q)
+      rwa same
+    obtain ⟨_, less⟩ := rationalCut.membership.forward with inside
+    exact rationalLess.irreflexive_on with q, qRational, less
+
+-- A real lies below the cut of a rational above one it omits.
+private theorem rationalCut.above (A u v : Set)
+  requires cut : DedekindCut(A)
+  requires uRational : u ∈ ℚ
+  requires missing : ¬(u ∈ A)
+  requires vRational : v ∈ ℚ
+  requires less : relates(rationalLess, u, v)
+  shows RealLess(A, rationalCut(v))
+proof
+  have real := rationalCut.real with vRational
+  have realA : Real(A) := Real.characterization.backward with cut
+  have subset := DedekindCut.subset_rationals with cut
+  have uBelow := rationalCut.membership.backward with ⟨uRational, less⟩
+  refine ⟨realA, real, ?_⟩
+  constructor
+  . intros a ha
+    have aRational := subset with a, ha
+    have first := DedekindCut.lt_missing with cut, ha, uRational, missing
+    have second := rationalLess.transitive_on with a, aRational, u, uRational, v, vRational, first, less
+    exact rationalCut.membership.backward with ⟨aRational, second⟩
+  . intro same
+    rw ← same at uBelow
+    exact missing with uBelow
+
+theorem reals.dense_without_endpoints
+  shows DenseWithoutEndpoints(ℝ, realLess)
+proof
+  have one : 1 ≠ 0 by arith
+  have zero := rationalZero.rational
+  have zeroReal := rationalCut.real with zero
+  have nonempty : Nonempty(ℝ) := ⟨rationalCut(rationalZero), zeroReal⟩
+  refine ⟨realLess.strict_linear_order, nonempty, ?_, ?_, ?_⟩
+  . intros x hx y hy less
+    have cutX := Real.characterization.forward with hx
+    have cutY := Real.characterization.forward with hy
+    obtain ⟨_, _, proper⟩ := realLess.characterization.forward with less
+    obtain ⟨q, qy, qx⟩ := ProperSubset.missing with proper
+    obtain ⟨_, _, _, _, rounded⟩ := cutY
+    obtain ⟨r, ry, qr⟩ := rounded with q, qy
+    have subsetY := DedekindCut.subset_rationals with cutY
+    have qRational := subsetY with q, qy
+    have rRational := subsetY with r, ry
+    have lower := rationalCut.above with cutX, qRational, qx, rRational, qr
+    have upper := rationalCut.below with cutY, ry
+    have between := rationalCut.real with rRational
+    exact ⟨rationalCut(r), between, (realLess.characterization.backward with lower),
+      (realLess.characterization.backward with upper)⟩
+  . intros x hx
+    have cutX := Real.characterization.forward with hx
+    obtain ⟨q, qx⟩ := DedekindCut.nonempty with cutX
+    have subsetX := DedekindCut.subset_rationals with cutX
+    have qRational := subsetX with q, qx
+    have lower := rationalCut.below with cutX, qx
+    exact ⟨rationalCut(q), (rationalCut.real with qRational), (realLess.characterization.backward with lower)⟩
+  . intros x hx
+    have cutX := Real.characterization.forward with hx
+    obtain ⟨u, uRational, missing⟩ := ProperSubset.missing with (DedekindCut.proper with cutX)
+    obtain ⟨n, nNat, less⟩ := Rational.below_natural at u with uRational
+    have above := rationalClass.rational at n, 0, 1 with one
+    have upper := rationalCut.above with cutX, uRational, missing, above, less
+    exact ⟨rationalCut(rationalClass(n, 0, 1)), (rationalCut.real with above),
+      (realLess.characterization.backward with upper)⟩
+
+-- Cantor's theorem.
+theorem Cantor.back_and_forth (A lt B lt' : Set)
+  requires dense : DenseWithoutEndpoints(A, lt)
+  requires dense' : DenseWithoutEndpoints(B, lt')
+  requires countable : Countable(A)
+  requires countable' : Countable(B)
+  shows ∃ f, OrderIsomorphism(f, A, lt, B, lt')
+proof
+  obtain ⟨f, countA⟩ := countable
+  obtain ⟨g, countB⟩ := countable'
+  have order := dense.left
+  obtain ⟨injective, preserves⟩ := bfUnion.embedding with order, dense', countA, countB
+  have onto : SurjectiveBetween(bfUnion(A, lt, B, lt', f, g), A, B)
+    refine ⟨injective.left, ?_⟩
+    intros b hb
+    have index := FunctionBetween.apply_closed with countB.left, hb
+    have indexNat := nat.omega.backward with index
+    obtain ⟨x, xb⟩ := bfStage.back at A, lt, B, lt', f, g, g(b) with dense, dense', countA, countB, b, hb, rfl
+    obtain ⟨_, ⟨stageInjective, _⟩, inside⟩ := bfStage.partial at A, lt, B, lt', f, g, succ(g(b))
+      with order, dense', countA, countB
+    have xDomain := (FunctionBetween.bounds with stageInjective.left, xb).left
+    have successor : succ(g(b)) ∈ ℕ by typecheck
+    have pair : (x, b) ∈ bfStage(A, lt, B, lt', f, g, succ(g(b))) := xb
+    have member := (bfUnion.member_iff at A, lt, B, lt', f, g, (x, b)).backward with ⟨succ(g(b)), successor, pair⟩
+    exact ⟨x, (inside with x, xDomain), member⟩
+  witness bfUnion(A, lt, B, lt', f, g)
+  have bijective : BijectiveBetween(bfUnion(A, lt, B, lt', f, g), A, B) := ⟨injective, onto⟩
+  exact ⟨bijective, preserves⟩
+
+theorem Cantor.rationals (A lt : Set)
+  requires dense : DenseWithoutEndpoints(A, lt)
+  requires countable : Countable(A)
+  shows ∃ f, OrderIsomorphism(f, A, lt, ℚ, rationalLess)
+proof
+  exact Cantor.back_and_forth with dense, rationals.dense_without_endpoints, countable, rationals.countable
+
+-- Going forth only: every countable strict linear order embeds in ℚ.
+theorem Cantor.embeds_in_rationals (A lt : Set)
+  requires order : StrictLinearOrder(A, lt)
+  requires countable : Countable(A)
+  shows ∃ f, OrderEmbedding(f, A, lt, ℚ, rationalLess)
+proof
+  obtain ⟨f, countA⟩ := countable
+  obtain ⟨g, countB⟩ := rationals.countable
+  exact ⟨bfUnion(A, lt, ℚ, rationalLess, f, g),
+    (bfUnion.embedding with order, rationals.dense_without_endpoints, countA, countB)⟩

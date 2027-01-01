@@ -1,0 +1,1909 @@
+-- Counting the roots of a polynomial over an algebraically closed field
+-- of characteristic 0: the multiplicity of a root is read from the
+-- derivatives (the least j with p⁽ʲ⁾(ξ) ≠ 0), and the multiplicities of
+-- the roots of a polynomial of degree d sum to d. This is the root count
+-- behind the lifting of root diagrams [Passmore 2011, Lemma 2.1.31].
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Algebra.Polynomial.RootCount
+import Logic.ParametricPolynomials
+import Cardinal.NaturalSumLaws
+import HornerRoots
+import Cardinal.Dominance
+
+-- Algebraically closed of characteristic 0.
+predicate ACF0 (K : Set) := AlgebraicallyClosedField(K) ∧ CharacteristicZero(K)
+
+-- The j-th derivative of a list of field elements.
+def valueDerivativeIterate (K cs : Set, j : Nat) → Set
+  | K, cs, zero => cs
+  | K, cs, succ(i) => valueDerivative(K, valueDerivativeIterate(K, cs, i))
+
+
+-- Coefficient lists over a ring: adding to the constant coefficient,
+-- multiplying by X − a, sums, scalar multiples, and the quotient by X − a.
+def addHead {A : Set} (K c : Set) (cs : List(A)) → Set
+  | K, c, [] => c :: []
+  | K, c, d :: rest => call2(Ring.add(K), c, d) :: rest
+
+def linearTimes {A : Set} (K a : Set) (cs : List(A)) → Set
+  | K, a, [] => []
+  | K, a, c :: rest =>
+    call2(Ring.mul(K), Ring.neg(K)(a), c) :: addHead{A}(K, c, linearTimes(K, a, rest))
+
+def listSum {A : Set} (K : Set) (us : List(A)) (vs : Set) → Set
+  | K, [], vs => vs
+  | K, u :: rest, vs => if vs = [] then u :: rest
+    else call2(Ring.add(K), u, listHeadOr{A}(Ring.zero(K), vs)) ::
+      listSum(K, rest, listTail{A}(vs))
+
+def listScale {A : Set} (K c : Set) (cs : List(A)) → Set
+  | K, c, [] => []
+  | K, c, d :: rest => call2(Ring.mul(K), c, d) :: listScale(K, c, rest)
+
+def quotientBy {A : Set} (K a : Set) (cs : List(A)) → Set
+  | K, a, [] => []
+  | K, a, c :: rest => if rest = [] then [] else valueAt(K, rest, a) :: quotientBy(K, a, rest)
+
+section Lists
+variable (K : Set)
+hypothesis field : Field(K)
+
+theorem valueAt.nil (b : Set)
+  shows valueAt(K, [], b) = Ring.zero(K)
+proof
+  unfold valueAt
+  rw polyValue
+
+theorem valueAt.cons (c rest b : Set)
+  requires head : c ∈ Ring.carrier(K)
+  requires list : List(Ring.carrier(K), rest)
+  shows valueAt(K, c :: rest, b) = c + b * valueAt(K, rest, b)
+proof
+  unfold valueAt
+  rw polyValue
+
+theorem valueAt.closed (b : Set) (cs : List(Ring.carrier(K)))
+  requires point : b ∈ Ring.carrier(K)
+  shows valueAt(K, cs, b) ∈ Ring.carrier(K)
+proof
+  induction cs
+  | List.nil =>
+    rw (valueAt.nil at K, b with field)
+    typecheck
+  | List.cons(c, rest) using ih =>
+    rw (valueAt.cons at K, c, rest, b with field, h_c, h_rest)
+    typecheck
+
+theorem listDrop.one_cons (c : Set) (rest : List(Ring.carrier(K)))
+  requires head : c ∈ Ring.carrier(K)
+  shows listDrop{Ring.carrier(K)}(1, c :: rest) = rest
+proof
+  simp [listDrop, isZero, predecessor, boolChoice, listDrop.zero]
+
+theorem addHead.closed (c : Set) (cs : List(Ring.carrier(K)))
+  requires head : c ∈ Ring.carrier(K)
+  shows List(Ring.carrier(K), addHead{Ring.carrier(K)}(K, c, cs))
+proof
+  induction cs
+  | List.nil =>
+    rw addHead
+    typecheck
+  | List.cons(d, rest) =>
+    rw addHead
+    typecheck
+
+theorem addHead.value (c b : Set) (cs : List(Ring.carrier(K)))
+  requires head : c ∈ Ring.carrier(K)
+  requires point : b ∈ Ring.carrier(K)
+  shows valueAt(K, addHead{Ring.carrier(K)}(K, c, cs), b) = c + valueAt(K, cs, b)
+proof
+  induction cs
+  | List.nil =>
+    have empty : List(Ring.carrier(K), []) by typecheck
+    rw [addHead, (valueAt.cons at K, c, [], b with field, head, empty),
+      (valueAt.nil at K, b with field)]
+    ring
+  | List.cons(d, rest) =>
+    have sum : c + d ∈ Ring.carrier(K) by typecheck
+    have restValue := valueAt.closed at K, b, rest with field, point
+    rw [addHead, (valueAt.cons at K, c + d, rest, b with field, sum, h_rest),
+      (valueAt.cons at K, d, rest, b with field, h_d, h_rest)]
+    ring
+
+theorem linearTimes.closed (a : Set) (cs : List(Ring.carrier(K)))
+  requires center : a ∈ Ring.carrier(K)
+  shows List(Ring.carrier(K), linearTimes{Ring.carrier(K)}(K, a, cs))
+proof
+  induction cs
+  | List.nil =>
+    rw linearTimes
+    typecheck
+  | List.cons(c, rest) using ih =>
+    rw linearTimes
+    typecheck
+
+theorem linearTimes.value (a b : Set) (cs : List(Ring.carrier(K)))
+  requires center : a ∈ Ring.carrier(K)
+  requires point : b ∈ Ring.carrier(K)
+  shows valueAt(K, linearTimes{Ring.carrier(K)}(K, a, cs), b) = (b - a) * valueAt(K, cs, b)
+proof
+  induction cs
+  | List.nil =>
+    rw [linearTimes, (valueAt.nil at K, b with field)]
+    ring
+  | List.cons(c, rest) using ih =>
+    have restList := linearTimes.closed at K, a, rest with field, center
+    have inner := addHead.closed at K, c, linearTimes{Ring.carrier(K)}(K, a, rest) with field, h_c,
+      restList
+    have first : -a * c ∈ Ring.carrier(K) by typecheck
+    have restValue := valueAt.closed at K, b, rest with field, point
+    rw [linearTimes, (valueAt.cons at K, -a * c,
+        addHead{Ring.carrier(K)}(K, c, linearTimes{Ring.carrier(K)}(K, a, rest)), b with field,
+        first, inner),
+      (addHead.value at K, c, b, linearTimes{Ring.carrier(K)}(K, a, rest) with field, h_c, point,
+        restList), ih, (valueAt.cons at K, c, rest, b with field, h_c, h_rest)]
+    ring
+
+theorem listSum.cons (u v : Set) (rest vs : List(Ring.carrier(K)))
+  requires left : u ∈ Ring.carrier(K)
+  requires right : v ∈ Ring.carrier(K)
+  shows listSum{Ring.carrier(K)}(K, u :: rest, v :: vs) =
+    (u + v) :: listSum{Ring.carrier(K)}(K, rest, vs)
+proof
+  have distinct : v :: vs ≠ [] := List.cons_ne_nil with right
+  rw listSum
+  simp [distinct, listHeadOr, listTail]
+
+theorem listSum.nil_right (us : List(Ring.carrier(K)))
+  shows listSum{Ring.carrier(K)}(K, us, []) = us
+proof
+  induction us
+  | List.nil => rw listSum
+  | List.cons(u, rest) =>
+    rw listSum
+    simp
+
+theorem listSum.closed (us : List(Ring.carrier(K)))
+  shows ∀ vs, List(Ring.carrier(K), vs) → List(Ring.carrier(K), listSum{Ring.carrier(K)}(K, us, vs))
+proof
+  induction us
+  | List.nil =>
+    intros vs list
+    rw listSum
+    exact list
+  | List.cons(u, rest) using ih =>
+    intros vs list
+    have shape := List.cases at Ring.carrier(K), vs with list
+    cases shape with isNil | isCons
+    . rw [isNil, (listSum.nil_right at K, u :: rest with field)]
+      typecheck
+    . obtain ⟨v, hv, vrest, vrestList, same⟩ := isCons
+      rw [same, (listSum.cons at K, u, v, rest, vrest with field, h_u, hv)]
+      have inner := ih with vrest, vrestList
+      typecheck
+
+theorem listSum.value (b : Set) (us : List(Ring.carrier(K)))
+  requires point : b ∈ Ring.carrier(K)
+  shows ∀ vs, List(Ring.carrier(K), vs) → valueAt(K, listSum{Ring.carrier(K)}(K, us, vs), b) =
+    valueAt(K, us, b) + valueAt(K, vs, b)
+proof
+  induction us
+  | List.nil =>
+    intros vs list
+    have vsValue := valueAt.closed at K, b, vs with field, point
+    rw [listSum, (valueAt.nil at K, b with field)]
+    ring
+  | List.cons(u, rest) using ih =>
+    intros vs list
+    have restValue := valueAt.closed at K, b, rest with field, point
+    have shape := List.cases at Ring.carrier(K), vs with list
+    cases shape with isNil | isCons
+    . rw [isNil, (listSum.nil_right at K, u :: rest with field), (valueAt.nil at K, b with field)]
+      have whole : List(Ring.carrier(K), u :: rest) by typecheck
+      have wholeValue := valueAt.closed at K, b, u :: rest with field, point
+      ring
+    . obtain ⟨v, hv, vrest, vrestList, same⟩ := isCons
+      have inner := listSum.closed at K, rest with field
+      have innerList := inner with vrest, vrestList
+      have sum : u + v ∈ Ring.carrier(K) by typecheck
+      have vrestValue := valueAt.closed at K, b, vrest with field, point
+      rw [same, (listSum.cons at K, u, v, rest, vrest with field, h_u, hv),
+        (valueAt.cons at K, u + v, listSum{Ring.carrier(K)}(K, rest, vrest), b with field, sum,
+          innerList), (ih with vrest, vrestList), (valueAt.cons at K, u, rest, b with field, h_u,
+          h_rest), (valueAt.cons at K, v, vrest, b with field, hv, vrestList)]
+      ring
+
+theorem listScale.closed (c : Set) (cs : List(Ring.carrier(K)))
+  requires scalar : c ∈ Ring.carrier(K)
+  shows List(Ring.carrier(K), listScale{Ring.carrier(K)}(K, c, cs))
+proof
+  induction cs
+  | List.nil =>
+    rw listScale
+    typecheck
+  | List.cons(d, rest) using ih =>
+    rw listScale
+    typecheck
+
+theorem listScale.value (c b : Set) (cs : List(Ring.carrier(K)))
+  requires scalar : c ∈ Ring.carrier(K)
+  requires point : b ∈ Ring.carrier(K)
+  shows valueAt(K, listScale{Ring.carrier(K)}(K, c, cs), b) = c * valueAt(K, cs, b)
+proof
+  induction cs
+  | List.nil =>
+    rw [listScale, (valueAt.nil at K, b with field)]
+    ring
+  | List.cons(d, rest) using ih =>
+    have restList := listScale.closed at K, c, rest with field, scalar
+    have product : c * d ∈ Ring.carrier(K) by typecheck
+    have restValue := valueAt.closed at K, b, rest with field, point
+    rw [listScale, (valueAt.cons at K, c * d, listScale{Ring.carrier(K)}(K, c, rest), b with field,
+      product, restList), ih, (valueAt.cons at K, d, rest, b with field, h_d, h_rest)]
+    ring
+
+theorem ringNat.closed (k : Nat)
+  shows ringNat(K, k) ∈ Ring.carrier(K)
+proof
+  induction k
+  | zero =>
+    rw ringNat
+    typecheck
+  | succ(j) using ih =>
+    rw ringNat
+    typecheck
+
+theorem ringNat.one
+  shows ringNat(K, 1) = Ring.one(K)
+proof
+  have same : 1 = succ(0) by arith
+  rw [same, ringNat, ringNat]
+  ring
+
+theorem derivativeFrom.closed (cs : List(Ring.carrier(K))) (k : Nat)
+  shows List(Ring.carrier(K), valueDerivativeFrom{Ring.carrier(K)}(K, k, cs))
+proof
+  induction cs generalizing k with
+  | List.nil =>
+    intros k kNat
+    rw valueDerivativeFrom
+    typecheck
+  | List.cons(c, rest) using ih =>
+    intros k kNat
+    have numeral := ringNat.closed at K, k with field
+    have inner := ih with succ(k)
+    rw valueDerivativeFrom
+    typecheck
+
+theorem derivative.closed (cs : List(Ring.carrier(K)))
+  shows List(Ring.carrier(K), valueDerivative(K, cs))
+proof
+  unfold valueDerivative
+  exact derivativeFrom.closed at K, listDrop{Ring.carrier(K)}(1, cs), 1 with field
+
+theorem derivative.cons (c : Set) (rest : List(Ring.carrier(K)))
+  requires head : c ∈ Ring.carrier(K)
+  shows valueDerivative(K, c :: rest) = valueDerivativeFrom{Ring.carrier(K)}(K, 1, rest)
+proof
+  unfold valueDerivative
+  rw (listDrop.one_cons at K, c, rest with field, head)
+
+theorem derivative.nil
+  shows valueDerivative(K, []) = []
+proof
+  unfold valueDerivative
+  rw [listDrop.nil, valueDerivativeFrom]
+
+theorem derivativeFrom.sum (us : List(Ring.carrier(K)))
+  shows ∀ k ∈ ℕ, ∀ vs, List(Ring.carrier(K), vs) →
+    valueDerivativeFrom{Ring.carrier(K)}(K, k, listSum{Ring.carrier(K)}(K, us, vs)) =
+      listSum{Ring.carrier(K)}(K, valueDerivativeFrom{Ring.carrier(K)}(K, k, us),
+        valueDerivativeFrom{Ring.carrier(K)}(K, k, vs))
+proof
+  induction us
+  | List.nil =>
+    intros k kNat vs list
+    rw [listSum, valueDerivativeFrom, listSum]
+  | List.cons(u, rest) using ih =>
+    intros k kNat vs list
+    have whole : List(Ring.carrier(K), u :: rest) by typecheck
+    have wholeD := derivativeFrom.closed at K, u :: rest, k with field
+    have shape := List.cases at Ring.carrier(K), vs with list
+    cases shape with isNil | isCons
+    . rw [isNil, (listSum.nil_right at K, u :: rest with field)]
+      rw valueDerivativeFrom
+      rw (listSum.nil_right at K, valueDerivativeFrom{Ring.carrier(K)}(K, k, u :: rest) with field,
+        wholeD)
+    . obtain ⟨v, hv, vrest, vrestList, same⟩ := isCons
+      have numeral := ringNat.closed at K, k with field
+      have sum : u + v ∈ Ring.carrier(K) by typecheck
+      have innerList := (listSum.closed at K, rest with field) with vrest, vrestList
+      have nextNat : succ(k) ∈ ℕ by typecheck
+      have restD := derivativeFrom.closed at K, rest, succ(k) with field
+      have vrestD := derivativeFrom.closed at K, vrest, succ(k) with field
+      have left : ringNat(K, k) * u ∈ Ring.carrier(K) by typecheck
+      have right : ringNat(K, k) * v ∈ Ring.carrier(K) by typecheck
+      have distribute : ringNat(K, k) * (u + v) = ringNat(K, k) * u + ringNat(K, k) * v by ring
+      rw [same, (listSum.cons at K, u, v, rest, vrest with field, h_u, hv), valueDerivativeFrom,
+        valueDerivativeFrom, valueDerivativeFrom,
+        (listSum.cons at K, ringNat(K, k) * u, ringNat(K, k) * v,
+          valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), rest),
+          valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), vrest) with field, left, right),
+        (ih with succ(k), vrest, vrestList), distribute]
+
+theorem derivative.sum (us vs : List(Ring.carrier(K)))
+  shows valueDerivative(K, listSum{Ring.carrier(K)}(K, us, vs)) =
+    listSum{Ring.carrier(K)}(K, valueDerivative(K, us), valueDerivative(K, vs))
+proof
+  have usShape := List.cases at Ring.carrier(K), us with *
+  cases usShape with usNil | usCons
+  . rw [usNil, listSum, (derivative.nil at K with field), listSum]
+  . obtain ⟨u, hu, rest, restList, usSame⟩ := usCons
+    have vsShape := List.cases at Ring.carrier(K), vs with *
+    cases vsShape with vsNil | vsCons
+    . have dList := derivative.closed at K, us with field
+      rw [vsNil, (listSum.nil_right at K, us with field), (derivative.nil at K with field),
+        (listSum.nil_right at K, valueDerivative(K, us) with field, dList)]
+    . obtain ⟨v, hv, vrest, vrestList, vsSame⟩ := vsCons
+      have sum : u + v ∈ Ring.carrier(K) by typecheck
+      have innerList := (listSum.closed at K, rest with field) with vrest, vrestList
+      have oneNat : 1 ∈ ℕ by typecheck
+      rw [usSame, vsSame, (listSum.cons at K, u, v, rest, vrest with field, hu, hv),
+        (derivative.cons at K, u + v, listSum{Ring.carrier(K)}(K, rest, vrest) with field, sum),
+        (derivative.cons at K, u, rest with field, hu), (derivative.cons at K, v, vrest with field,
+          hv)]
+      exact (derivativeFrom.sum at K, rest with field) with 1, vrest, vrestList
+
+theorem derivativeFrom.scale (c : Set) (us : List(Ring.carrier(K)))
+  requires scalar : c ∈ Ring.carrier(K)
+  shows ∀ k ∈ ℕ, valueDerivativeFrom{Ring.carrier(K)}(K, k, listScale{Ring.carrier(K)}(K, c, us)) =
+    listScale{Ring.carrier(K)}(K, c, valueDerivativeFrom{Ring.carrier(K)}(K, k, us))
+proof
+  induction us
+  | List.nil =>
+    intros k kNat
+    rw [listScale, valueDerivativeFrom, listScale]
+  | List.cons(u, rest) using ih =>
+    intros k kNat
+    have numeral := ringNat.closed at K, k with field
+    have swap : ringNat(K, k) * (c * u) = c * (ringNat(K, k) * u) by ring
+    rw [listScale, valueDerivativeFrom, valueDerivativeFrom, listScale, (ih with succ(k)),
+      swap]
+
+theorem derivative.scale (c : Set) (us : List(Ring.carrier(K)))
+  requires scalar : c ∈ Ring.carrier(K)
+  shows valueDerivative(K, listScale{Ring.carrier(K)}(K, c, us)) =
+    listScale{Ring.carrier(K)}(K, c, valueDerivative(K, us))
+proof
+  have shape := List.cases at Ring.carrier(K), us with *
+  cases shape with isNil | isCons
+  . rw [isNil, listScale, (derivative.nil at K with field), listScale]
+  . obtain ⟨u, hu, rest, restList, same⟩ := isCons
+    have product : c * u ∈ Ring.carrier(K) by typecheck
+    have oneNat : 1 ∈ ℕ by typecheck
+    rw [same, listScale, (derivative.cons at K, c * u, listScale{Ring.carrier(K)}(K, c, rest) with
+      field, product), (derivative.cons at K, u, rest with field, hu)]
+    exact (derivativeFrom.scale at K, c, rest with field, scalar) with 1, oneNat
+
+-- The value of the shifted derivative: Σ (k + i)cᵢbⁱ = k·p(b) + b·p′(b).
+theorem derivativeFrom.value (b : Set) (cs : List(Ring.carrier(K)))
+  requires point : b ∈ Ring.carrier(K)
+  shows ∀ k ∈ ℕ, valueAt(K, valueDerivativeFrom{Ring.carrier(K)}(K, k, cs), b) =
+    ringNat(K, k) * valueAt(K, cs, b) + b * valueAt(K, valueDerivative(K, cs), b)
+proof
+  induction cs
+  | List.nil =>
+    intros k kNat
+    have numeral := ringNat.closed at K, k with field
+    rw [valueDerivativeFrom, (derivative.nil at K with field), (valueAt.nil at K, b with field)]
+    ring
+  | List.cons(c, rest) using ih =>
+    intros k kNat
+    have numeral := ringNat.closed at K, k with field
+    have oneNat : 1 ∈ ℕ by typecheck
+    have nextNat : succ(k) ∈ ℕ by typecheck
+    have restValue := valueAt.closed at K, b, rest with field, point
+    have restD := derivative.closed at K, rest with field
+    have restDValue := valueAt.closed at K, b, valueDerivative(K, rest) with field, point, restD
+    have nextList := derivativeFrom.closed at K, rest, succ(k) with field
+    have product : ringNat(K, k) * c ∈ Ring.carrier(K) by typecheck
+    have next := ih with succ(k)
+    have first := ih with 1
+    have successor : ringNat(K, succ(k)) = ringNat(K, k) + Ring.one(K) by rw ringNat
+    rw [valueDerivativeFrom, (valueAt.cons at K, ringNat(K, k) * c,
+        valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), rest), b with field, product, nextList),
+      next, successor, (derivative.cons at K, c, rest with field, h_c), first,
+      (ringNat.one at K with field), (valueAt.cons at K, c, rest, b with field, h_c, h_rest)]
+    ring
+
+-- The product rule for X − a, one coefficient at a time.
+theorem derivativeFrom.linear (a b : Set) (rest : List(Ring.carrier(K)))
+  requires center : a ∈ Ring.carrier(K)
+  requires point : b ∈ Ring.carrier(K)
+  shows ∀ k ∈ ℕ, ∀ c ∈ Ring.carrier(K), valueAt(K, valueDerivativeFrom{Ring.carrier(K)}(K, k,
+      addHead{Ring.carrier(K)}(K, c, linearTimes{Ring.carrier(K)}(K, a, rest))), b) =
+    valueAt(K, valueDerivativeFrom{Ring.carrier(K)}(K, k, c :: rest), b) -
+      a * valueAt(K, valueDerivativeFrom{Ring.carrier(K)}(K, k, rest), b)
+proof
+  induction rest
+  | List.nil =>
+    intros k kNat c hc
+    have numeral := ringNat.closed at K, k with field
+    have product : ringNat(K, k) * c ∈ Ring.carrier(K) by typecheck
+    have nextNat : succ(k) ∈ ℕ by typecheck
+    have empty : List(Ring.carrier(K), []) by typecheck
+    rw [linearTimes, addHead, valueDerivativeFrom, valueDerivativeFrom, valueDerivativeFrom,
+      (valueAt.cons at K, ringNat(K, k) * c, [], b with field, product, empty),
+      (valueAt.nil at K, b with field)]
+    ring
+  | List.cons(r, later) using ih =>
+    intros k kNat c hc
+    have numeral := ringNat.closed at K, k with field
+    have nextNat : succ(k) ∈ ℕ by typecheck
+    have laterTimes := linearTimes.closed at K, a, later with field, center
+    have tailList := addHead.closed at K, r, linearTimes{Ring.carrier(K)}(K, a, later) with field,
+      h_r, laterTimes
+    have headIn : c + -a * r ∈ Ring.carrier(K) by typecheck
+    have headD : ringNat(K, k) * (c + -a * r) ∈ Ring.carrier(K) by typecheck
+    have cD : ringNat(K, k) * c ∈ Ring.carrier(K) by typecheck
+    have rD : ringNat(K, k) * r ∈ Ring.carrier(K) by typecheck
+    have whole : List(Ring.carrier(K), r :: later) by typecheck
+    have tailD := derivativeFrom.closed at K,
+      addHead{Ring.carrier(K)}(K, r, linearTimes{Ring.carrier(K)}(K, a, later)), succ(k) with field
+    have wholeD := derivativeFrom.closed at K, r :: later, succ(k) with field
+    have laterD := derivativeFrom.closed at K, later, succ(k) with field
+    have times : linearTimes{Ring.carrier(K)}(K, a, r :: later) =
+        -a * r :: addHead{Ring.carrier(K)}(K, r, linearTimes{Ring.carrier(K)}(K, a, later))
+      rw linearTimes
+    have added : addHead{Ring.carrier(K)}(K, c, -a * r :: addHead{Ring.carrier(K)}(K, r, linearTimes{Ring.carrier(K)}(K, a, later))) =
+        (c + -a * r) :: addHead{Ring.carrier(K)}(K, r, linearTimes{Ring.carrier(K)}(K, a, later))
+      rw addHead
+    have left : valueDerivativeFrom{Ring.carrier(K)}(K, k, (c + -a * r) ::
+          addHead{Ring.carrier(K)}(K, r, linearTimes{Ring.carrier(K)}(K, a, later))) =
+        ringNat(K, k) * (c + -a * r) :: valueDerivativeFrom{Ring.carrier(K)}(K, succ(k),
+          addHead{Ring.carrier(K)}(K, r, linearTimes{Ring.carrier(K)}(K, a, later)))
+      rw valueDerivativeFrom
+    have outer : valueDerivativeFrom{Ring.carrier(K)}(K, k, c :: r :: later) =
+        ringNat(K, k) * c :: valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), r :: later)
+      rw valueDerivativeFrom
+    have inner : valueDerivativeFrom{Ring.carrier(K)}(K, k, r :: later) =
+        ringNat(K, k) * r :: valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), later)
+      rw valueDerivativeFrom
+    rw [times, added, left, outer, inner]
+    rw [(valueAt.cons at K, ringNat(K, k) * (c + -a * r), valueDerivativeFrom{Ring.carrier(K)}(K, succ(k),
+        addHead{Ring.carrier(K)}(K, r, linearTimes{Ring.carrier(K)}(K, a, later))), b with field, headD, tailD),
+      (valueAt.cons at K, ringNat(K, k) * c, valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), r :: later), b
+        with field, cD, wholeD),
+      (valueAt.cons at K, ringNat(K, k) * r, valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), later), b with
+        field, rD, laterD),
+      (ih with succ(k), r, h_r)]
+    ring
+
+-- Adding z to the head of the second summand is adding it to the first.
+theorem listSum.add_head (y z : Set) (xs L : List(Ring.carrier(K)))
+  requires first : y ∈ Ring.carrier(K)
+  requires second : z ∈ Ring.carrier(K)
+  shows listSum{Ring.carrier(K)}(K, y :: xs, addHead{Ring.carrier(K)}(K, z, L)) = listSum{Ring.carrier(K)}(K, (y + z) :: xs, L)
+proof
+  have sum : y + z ∈ Ring.carrier(K) by typecheck
+  have shape := List.cases at Ring.carrier(K), L with *
+  cases shape with isNil | isCons
+  . rw [isNil, addHead, (listSum.nil_right at K, (y + z) :: xs with field)]
+    rw [(listSum.cons at K, y, z, xs, [] with field, first, second),
+      (listSum.nil_right at K, xs with field)]
+  . obtain ⟨l, hl, rest, restList, same⟩ := isCons
+    have inner : z + l ∈ Ring.carrier(K) by typecheck
+    rw [same, addHead, (listSum.cons at K, y, z + l, xs, rest with field, first, inner),
+      (listSum.cons at K, y + z, l, xs, rest with field, sum, hl)]
+    have regroup : y + (z + l) = y + z + l by ring
+    rw regroup
+
+-- The shifted derivative of (X − a)·q with c added at the head, as a list.
+theorem derivativeFrom.linear_list (a : Set) (rest : List(Ring.carrier(K)))
+  requires center : a ∈ Ring.carrier(K)
+  shows ∀ k ∈ ℕ, ∀ c ∈ Ring.carrier(K), valueDerivativeFrom{Ring.carrier(K)}(K, k,
+      addHead{Ring.carrier(K)}(K, c, linearTimes{Ring.carrier(K)}(K, a, rest))) =
+    listSum{Ring.carrier(K)}(K, (ringNat(K, k) * c) :: rest,
+      linearTimes{Ring.carrier(K)}(K, a, valueDerivativeFrom{Ring.carrier(K)}(K, k, rest)))
+proof
+  induction rest
+  | List.nil =>
+    intros k kNat c hc
+    rw [linearTimes, addHead, valueDerivativeFrom, valueDerivativeFrom, valueDerivativeFrom,
+      linearTimes]
+    have numeral := ringNat.closed at K, k with field
+    have product : ringNat(K, k) * c ∈ Ring.carrier(K) by typecheck
+    have empty : List(Ring.carrier(K), []) by typecheck
+    rw (listSum.nil_right at K, (ringNat(K, k) * c) :: [] with field)
+  | List.cons(r, later) using ih =>
+    intros k kNat c hc
+    have numeral := ringNat.closed at K, k with field
+    have nextNumeral := ringNat.closed at K, succ(k) with field
+    have nextNat : succ(k) ∈ ℕ by typecheck
+    have laterTimes := linearTimes.closed at K, a, later with field, center
+    have negProduct : -a * r ∈ Ring.carrier(K) by typecheck
+    have headIn : c + -a * r ∈ Ring.carrier(K) by typecheck
+    have kc : ringNat(K, k) * c ∈ Ring.carrier(K) by typecheck
+    have kr : ringNat(K, k) * r ∈ Ring.carrier(K) by typecheck
+    have laterD := derivativeFrom.closed at K, later, succ(k) with field
+    have laterDTimes := linearTimes.closed at K, a, valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), later) with
+      field, center
+    have negkr : -a * (ringNat(K, k) * r) ∈ Ring.carrier(K) by typecheck
+    have times : linearTimes{Ring.carrier(K)}(K, a, r :: later) =
+        -a * r :: addHead{Ring.carrier(K)}(K, r, linearTimes{Ring.carrier(K)}(K, a, later))
+      rw linearTimes
+    have added : addHead{Ring.carrier(K)}(K, c, -a * r :: addHead{Ring.carrier(K)}(K, r, linearTimes{Ring.carrier(K)}(K, a, later))) =
+        (c + -a * r) :: addHead{Ring.carrier(K)}(K, r, linearTimes{Ring.carrier(K)}(K, a, later))
+      rw addHead
+    have left : valueDerivativeFrom{Ring.carrier(K)}(K, k, (c + -a * r) ::
+          addHead{Ring.carrier(K)}(K, r, linearTimes{Ring.carrier(K)}(K, a, later))) =
+        ringNat(K, k) * (c + -a * r) :: valueDerivativeFrom{Ring.carrier(K)}(K, succ(k),
+          addHead{Ring.carrier(K)}(K, r, linearTimes{Ring.carrier(K)}(K, a, later)))
+      rw valueDerivativeFrom
+    have inner : valueDerivativeFrom{Ring.carrier(K)}(K, k, r :: later) =
+        ringNat(K, k) * r :: valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), later)
+      rw valueDerivativeFrom
+    have innerTimes : linearTimes{Ring.carrier(K)}(K, a, ringNat(K, k) * r ::
+          valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), later)) =
+        -a * (ringNat(K, k) * r) :: addHead{Ring.carrier(K)}(K, ringNat(K, k) * r,
+          linearTimes{Ring.carrier(K)}(K, a, valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), later)))
+      rw linearTimes
+    rw [times, added, left, inner, innerTimes,
+      (listSum.cons at K, ringNat(K, k) * c, -a * (ringNat(K, k) * r), r :: later,
+        addHead{Ring.carrier(K)}(K, ringNat(K, k) * r,
+          linearTimes{Ring.carrier(K)}(K, a, valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), later))) with field, kc, negkr),
+      (listSum.add_head at K, r, ringNat(K, k) * r, later,
+        linearTimes{Ring.carrier(K)}(K, a, valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), later)) with field, h_r, kr),
+      (ih with succ(k), r, h_r)]
+    have headSame : ringNat(K, k) * (c + -a * r) = ringNat(K, k) * c + -a * (ringNat(K, k) * r)
+      ring
+    have successor : ringNat(K, succ(k)) = ringNat(K, k) + Ring.one(K) by rw ringNat
+    have nextSame : ringNat(K, succ(k)) * r = r + ringNat(K, k) * r
+      rw successor
+      ring
+    rw [headSame, nextSame]
+
+-- The product rule for X − a: (X − a)·q has derivative q + (X − a)·q′.
+theorem linearTimes.derivative (a : Set) (q : List(Ring.carrier(K)))
+  requires center : a ∈ Ring.carrier(K)
+  shows valueDerivative(K, linearTimes{Ring.carrier(K)}(K, a, q)) =
+    listSum{Ring.carrier(K)}(K, q, linearTimes{Ring.carrier(K)}(K, a, valueDerivative(K, q)))
+proof
+  have shape := List.cases at Ring.carrier(K), q with *
+  cases shape with isNil | isCons
+  . rw [isNil, linearTimes, (derivative.nil at K with field), linearTimes, listSum]
+  . obtain ⟨c, hc, rest, restList, same⟩ := isCons
+    have restTimes := linearTimes.closed at K, a, rest with field, center
+    have tailList := addHead.closed at K, c, linearTimes{Ring.carrier(K)}(K, a, rest) with field, hc, restTimes
+    have negProduct : -a * c ∈ Ring.carrier(K) by typecheck
+    have oneNat : 1 ∈ ℕ by typecheck
+    have times : linearTimes{Ring.carrier(K)}(K, a, c :: rest) =
+        -a * c :: addHead{Ring.carrier(K)}(K, c, linearTimes{Ring.carrier(K)}(K, a, rest))
+      rw linearTimes
+    have unit : ringNat(K, 1) * c = c
+      rw (ringNat.one at K with field)
+      ring
+    rw [same, times, (derivative.cons at K, -a * c, addHead{Ring.carrier(K)}(K, c,
+        linearTimes{Ring.carrier(K)}(K, a, rest)) with field, negProduct),
+      ((derivativeFrom.linear_list at K, a, rest with field, center) with 1, oneNat, c, hc), unit,
+      (derivative.cons at K, c, rest with field, hc)]
+
+-- Dividing by X − a at a root: q with coefficients the values of the
+-- upper parts at a.
+theorem quotientBy.closed (a : Set) (cs : List(Ring.carrier(K)))
+  requires center : a ∈ Ring.carrier(K)
+  shows List(Ring.carrier(K), quotientBy{Ring.carrier(K)}(K, a, cs))
+proof
+  induction cs
+  | List.nil =>
+    rw quotientBy
+    typecheck
+  | List.cons(c, rest) using ih =>
+    have restValue := valueAt.closed at K, a, rest with field, center
+    rw quotientBy
+    by_cases empty : rest = []
+    . simp [empty]
+    . simp [empty]
+      typecheck
+
+theorem quotientBy.times (a c : Set) (rest : List(Ring.carrier(K)))
+  requires center : a ∈ Ring.carrier(K)
+  requires head : c ∈ Ring.carrier(K)
+  requires nonconstant : rest ≠ []
+  shows linearTimes{Ring.carrier(K)}(K, a, quotientBy{Ring.carrier(K)}(K, a, c :: rest)) =
+    (-a * valueAt(K, rest, a)) :: rest
+proof
+  induction rest generalizing c with
+  | List.nil =>
+    intros c head nonconstant
+    exfalso
+    exact nonconstant with rfl
+  | List.cons(r, later) using ih =>
+    intros c head nonconstant
+    have laterValue := valueAt.closed at K, a, later with field, center
+    have whole : List(Ring.carrier(K), r :: later) by typecheck
+    have wholeValue := valueAt.closed at K, a, r :: later with field, center
+    have distinct : r :: later ≠ [] := List.cons_ne_nil with h_r
+    have step : quotientBy{Ring.carrier(K)}(K, a, c :: r :: later) =
+        valueAt(K, r :: later, a) :: quotientBy{Ring.carrier(K)}(K, a, r :: later)
+      rw quotientBy
+      simp [distinct]
+    have expand := valueAt.cons at K, r, later, a with field, h_r, h_later
+    by_cases empty : later = []
+    . have last : quotientBy{Ring.carrier(K)}(K, a, r :: later) = []
+        rw quotientBy
+        simp [empty]
+      have rValue : valueAt(K, r :: later, a) = r
+        rw [expand, empty, (valueAt.nil at K, a with field)]
+        ring
+      rw [step, last, linearTimes, linearTimes, addHead, rValue, empty]
+    . have previous := ih with r, h_r, empty
+      have quotientList := quotientBy.closed at K, a, r :: later with field, center
+      rw [step, linearTimes, previous, addHead]
+      have headSame : valueAt(K, r :: later, a) + -a * valueAt(K, later, a) = r
+        rw expand
+        ring
+      rw headSame
+
+-- The factor theorem as a list identity: a root a gives p = (X − a)·q.
+theorem quotientBy.factor (a : Set) (cs : List(Ring.carrier(K)))
+  requires center : a ∈ Ring.carrier(K)
+  requires nonconstant : 1 < length{Ring.carrier(K)}(cs)
+  requires root : valueAt(K, cs, a) = Ring.zero(K)
+  shows linearTimes{Ring.carrier(K)}(K, a, quotientBy{Ring.carrier(K)}(K, a, cs)) = cs
+proof
+  have shape := List.cases at Ring.carrier(K), cs with *
+  cases shape with isNil | isCons
+  . rw [isNil, length] at nonconstant
+    exfalso
+    arith
+  . obtain ⟨c, hc, rest, restList, same⟩ := isCons
+    have restNonempty : rest ≠ []
+      intro empty
+      rw [same, empty, length, length] at nonconstant
+      arith
+    have restValue := valueAt.closed at K, a, rest with field, center
+    rw [same, (quotientBy.times at K, a, c, rest with field, center, hc, restNonempty)]
+    rw [same, (valueAt.cons at K, c, rest, a with field, hc, restList)] at root
+    have headSame : -a * valueAt(K, rest, a) = c
+      linear_combination -root
+    rw headSame
+
+theorem quotientBy.length (a : Set) (cs : List(Ring.carrier(K)))
+  requires center : a ∈ Ring.carrier(K)
+  shows length{Ring.carrier(K)}(quotientBy{Ring.carrier(K)}(K, a, cs)) = length{Ring.carrier(K)}(cs) - 1
+proof
+  induction cs
+  | List.nil =>
+    rw [quotientBy, length]
+    omega
+  | List.cons(c, rest) using ih =>
+    have restValue := valueAt.closed at K, a, rest with field, center
+    have quotientList := quotientBy.closed at K, a, rest with field, center
+    rw quotientBy
+    by_cases empty : rest = []
+    . simp [empty]
+      rw [length, length, length]
+      omega
+    . simp [empty]
+      rw [length, ih, length]
+      have positive : length{Ring.carrier(K)}(rest) ≠ 0
+        intro zero
+        have iff := length.nil_iff at Ring.carrier(K), rest with h_rest
+        have isNil := iff.forward with zero
+        exact empty with isNil
+      omega
+
+theorem quotientBy.last (a : Set) (cs : List(Ring.carrier(K)))
+  requires center : a ∈ Ring.carrier(K)
+  requires nonconstant : 1 < length{Ring.carrier(K)}(cs)
+  shows lastEntry{Ring.carrier(K)}(quotientBy{Ring.carrier(K)}(K, a, cs)) = lastEntry{Ring.carrier(K)}(cs)
+proof
+  induction cs
+  | List.nil =>
+    intro nonconstant
+    rw length at nonconstant
+    exfalso
+    arith
+  | List.cons(c, rest) using ih =>
+    intro nonconstant
+    have restNonempty : rest ≠ []
+      intro empty
+      rw [empty, length, length] at nonconstant
+      arith
+    have restValue := valueAt.closed at K, a, rest with field, center
+    have quotientList := quotientBy.closed at K, a, rest with field, center
+    have step : quotientBy{Ring.carrier(K)}(K, a, c :: rest) = valueAt(K, rest, a) :: quotientBy{Ring.carrier(K)}(K, a, rest)
+      rw quotientBy
+      simp [restNonempty]
+    have outer : lastEntry{Ring.carrier(K)}(c :: rest) = lastEntry{Ring.carrier(K)}(rest)
+      rw lastEntry
+      simp [restNonempty]
+    rw [step, outer]
+    have shape := List.cases at Ring.carrier(K), rest with *
+    cases shape with isNil | isCons
+    . exfalso
+      exact restNonempty with isNil
+    . obtain ⟨r, hr, later, laterList, same⟩ := isCons
+      by_cases empty : later = []
+      . have last : quotientBy{Ring.carrier(K)}(K, a, rest) = []
+          rw [same, quotientBy]
+          simp [empty]
+        have valueR : valueAt(K, r :: [], a) = r
+          rw [(valueAt.cons at K, r, [], a with field, hr), (valueAt.nil at K, a with field)]
+          ring
+        rw [last, same, empty, valueR]
+      . have longer : 1 < length{Ring.carrier(K)}(rest)
+          have lenLater : length{Ring.carrier(K)}(r :: later) = length{Ring.carrier(K)}(later) + 1
+            rw length
+          rw [same, lenLater]
+          have positive : length{Ring.carrier(K)}(later) ≠ 0
+            intro zero
+            have iff := length.nil_iff at Ring.carrier(K), later with laterList
+            have isNil := iff.forward with zero
+            exact empty with isNil
+          have laterNat : Nat(length{Ring.carrier(K)}(later)) by typecheck
+          omega
+        have quotientLength := quotientBy.length at K, a, rest with field, center
+        have quotientNonempty : quotientBy{Ring.carrier(K)}(K, a, rest) ≠ []
+          intro isNil
+          rw [isNil, length] at quotientLength
+          omega
+        have result := ih with longer
+        rw same at result
+        rw same at quotientNonempty
+        rw lastEntry
+        simp [quotientNonempty, result]
+
+theorem derivativeIterate.closed (cs : List(Ring.carrier(K))) (j : Nat)
+  shows List(Ring.carrier(K), valueDerivativeIterate(K, cs, j))
+proof
+  induction j
+  | zero =>
+    rw valueDerivativeIterate
+    typecheck
+  | succ(i) using ih =>
+    rw valueDerivativeIterate
+    exact derivative.closed at K, valueDerivativeIterate(K, cs, i) with field, ih
+
+theorem derivativeIterate.inner (cs : Set) (j : Nat)
+  shows valueDerivativeIterate(K, cs, succ(j)) =
+    valueDerivativeIterate(K, valueDerivative(K, cs), j)
+proof
+  induction j
+  | zero =>
+    rw [valueDerivativeIterate, valueDerivativeIterate, valueDerivativeIterate]
+  | succ(i) using ih =>
+    have outer : valueDerivativeIterate(K, cs, succ(succ(i))) =
+        valueDerivative(K, valueDerivativeIterate(K, cs, succ(i)))
+      rw valueDerivativeIterate
+    have outer2 : valueDerivativeIterate(K, valueDerivative(K, cs), succ(i)) =
+        valueDerivative(K, valueDerivativeIterate(K, valueDerivative(K, cs), i))
+      rw valueDerivativeIterate
+    rw [outer, outer2, ih]
+
+theorem derivativeIterate.sum (us vs : List(Ring.carrier(K))) (j : Nat)
+  shows valueDerivativeIterate(K, listSum{Ring.carrier(K)}(K, us, vs), j) =
+    listSum{Ring.carrier(K)}(K, valueDerivativeIterate(K, us, j), valueDerivativeIterate(K, vs, j))
+proof
+  induction j
+  | zero =>
+    rw [valueDerivativeIterate, valueDerivativeIterate, valueDerivativeIterate]
+  | succ(i) using ih =>
+    have usList := derivativeIterate.closed at K, us, i with field
+    have vsList := derivativeIterate.closed at K, vs, i with field
+    rw [valueDerivativeIterate, valueDerivativeIterate, valueDerivativeIterate, ih]
+    exact derivative.sum at K, valueDerivativeIterate(K, us, i), valueDerivativeIterate(K, vs, i)
+      with field, usList, vsList
+
+-- The derivatives of (X − a)·q: (X − a)·q⁽ʲ⁾ + j·q⁽ʲ⁻¹⁾.
+theorem linearTimes.derivative_iterate (a b : Set) (i : Nat)
+  requires center : a ∈ Ring.carrier(K)
+  requires point : b ∈ Ring.carrier(K)
+  shows ∀ q, List(Ring.carrier(K), q) →
+    valueAt(K, valueDerivativeIterate(K, linearTimes{Ring.carrier(K)}(K, a, q), succ(i)), b) =
+      (b - a) * valueAt(K, valueDerivativeIterate(K, q, succ(i)), b) +
+        ringNat(K, succ(i)) * valueAt(K, valueDerivativeIterate(K, q, i), b)
+proof
+  induction i
+  | zero =>
+    intros q list
+    have qD := derivative.closed at K, q with field, list
+    have qDTimes := linearTimes.closed at K, a, valueDerivative(K, q) with field, center, qD
+    have qValue := valueAt.closed at K, b, q with field, point, list
+    have qDValue := valueAt.closed at K, b, valueDerivative(K, q) with field, point, qD
+    have once : ∀ cs, valueDerivativeIterate(K, cs, succ(0)) = valueDerivative(K, cs)
+      intro cs
+      rw [valueDerivativeIterate, valueDerivativeIterate]
+    have none : valueDerivativeIterate(K, q, 0) = q by rw valueDerivativeIterate
+    have one : ringNat(K, succ(0)) = Ring.one(K)
+      rw [ringNat, ringNat]
+      ring
+    rw [(once with linearTimes{Ring.carrier(K)}(K, a, q)), (once with q), none, one,
+      (linearTimes.derivative at K, a, q with field, center),
+      ((listSum.value at K, b, q with field, point) with linearTimes{Ring.carrier(K)}(K, a, valueDerivative(K, q)),
+        qDTimes),
+      (linearTimes.value at K, a, b, valueDerivative(K, q) with field, center, point)]
+    ring
+  | succ(j) using ih =>
+    intros q list
+    have qD := derivative.closed at K, q with field, list
+    have qDTimes := linearTimes.closed at K, a, valueDerivative(K, q) with field, center, qD
+    have left := derivativeIterate.closed at K, q, succ(j) with field
+    have right := derivativeIterate.closed at K, linearTimes{Ring.carrier(K)}(K, a, valueDerivative(K, q)),
+      succ(j) with field
+    have shifted := derivativeIterate.inner at K, linearTimes{Ring.carrier(K)}(K, a, q), succ(j) with field
+    have shiftedQ := derivativeIterate.inner at K, q, succ(j) with field
+    have shiftedQ2 := derivativeIterate.inner at K, q, j with field
+    have previous := ih with valueDerivative(K, q), qD
+    have twoD := derivativeIterate.closed at K, q, succ(succ(j)) with field
+    have oneD := derivativeIterate.closed at K, q, succ(j) with field
+    have numeral := ringNat.closed at K, succ(j) with field
+    have successor : ringNat(K, succ(succ(j))) = ringNat(K, succ(j)) + Ring.one(K) by rw ringNat
+    rw [shifted, (linearTimes.derivative at K, a, q with field, center),
+      (derivativeIterate.sum at K, q, linearTimes{Ring.carrier(K)}(K, a, valueDerivative(K, q)), succ(j) with
+        field, qDTimes),
+      ((listSum.value at K, b, valueDerivativeIterate(K, q, succ(j)) with field, point) with
+        valueDerivativeIterate(K, linearTimes{Ring.carrier(K)}(K, a, valueDerivative(K, q)), succ(j)), right),
+      previous, ← shiftedQ, ← shiftedQ2, successor]
+    ring
+
+theorem derivativeFrom.length (cs : List(Ring.carrier(K))) (k : Nat)
+  shows length{Ring.carrier(K)}(valueDerivativeFrom{Ring.carrier(K)}(K, k, cs)) = length{Ring.carrier(K)}(cs)
+proof
+  induction cs generalizing k with
+  | List.nil =>
+    intros k kNat
+    rw valueDerivativeFrom
+  | List.cons(c, rest) using ih =>
+    intros k kNat
+    have numeral := ringNat.closed at K, k with field
+    have inner := derivativeFrom.closed at K, rest, succ(k) with field
+    rw [valueDerivativeFrom, length, length, (ih with succ(k))]
+
+theorem derivative.length (cs : List(Ring.carrier(K)))
+  shows length{Ring.carrier(K)}(valueDerivative(K, cs)) = length{Ring.carrier(K)}(cs) - 1
+proof
+  have shape := List.cases at Ring.carrier(K), cs with *
+  cases shape with isNil | isCons
+  . rw [isNil, (derivative.nil at K with field), length]
+    omega
+  . obtain ⟨c, hc, rest, restList, same⟩ := isCons
+    rw [same, (derivative.cons at K, c, rest with field, hc),
+      (derivativeFrom.length at K, rest, 1 with field), length]
+    omega
+
+theorem derivativeFrom.last (cs : List(Ring.carrier(K))) (k n : Nat)
+  requires size : length{Ring.carrier(K)}(cs) = succ(n)
+  shows lastEntry{Ring.carrier(K)}(valueDerivativeFrom{Ring.carrier(K)}(K, k, cs)) = ringNat(K, k + n) * lastEntry{Ring.carrier(K)}(cs)
+proof
+  induction cs generalizing k n with
+  | List.nil =>
+    intros k n kNat nNat size
+    rw length at size
+    exfalso
+    arith
+  | List.cons(c, rest) using ih =>
+    intros k n kNat nNat size
+    have numeral := ringNat.closed at K, k with field
+    have inner := derivativeFrom.closed at K, rest, succ(k) with field
+    have step : valueDerivativeFrom{Ring.carrier(K)}(K, k, c :: rest) =
+        ringNat(K, k) * c :: valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), rest)
+      rw valueDerivativeFrom
+    rw [step, lastEntry, lastEntry]
+    by_cases empty : rest = []
+    . have innerEmpty : valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), []) = []
+        rw valueDerivativeFrom
+      rw [empty, length, length] at size
+      have nZero : n = 0 by arith
+      have kSame : k + 0 = k by arith
+      rw [nZero, empty, kSame]
+      simp [innerEmpty]
+    . have shorter : ∃ m ∈ ℕ, length{Ring.carrier(K)}(rest) = succ(m)
+        rw length at size
+        have positive : length{Ring.carrier(K)}(rest) ≠ 0
+          intro zero
+          have iff := length.nil_iff at Ring.carrier(K), rest with h_rest
+          exact empty with (iff.forward with zero)
+        have restNat : Nat(length{Ring.carrier(K)}(rest)) by typecheck
+        witness length{Ring.carrier(K)}(rest) - 1
+        refine ⟨?_, ?_⟩
+        . typecheck
+        . omega
+      obtain ⟨m, mNat, restSize⟩ := shorter
+      have innerLength := derivativeFrom.length at K, rest, succ(k) with field
+      have innerNonempty : valueDerivativeFrom{Ring.carrier(K)}(K, succ(k), rest) ≠ []
+        intro isNil
+        rw [isNil, length, restSize] at innerLength
+        arith
+      rw [length, restSize] at size
+      have nSame : n = succ(m) by arith
+      have indices : succ(k) + m = k + n
+        rw nSame
+        arith
+      have previous := ih with succ(k), m, restSize
+      rw indices at previous
+      simp [innerNonempty, empty, previous]
+
+end Lists
+
+theorem lastEntry.member (A : Set) (cs : List(A))
+  requires nonempty : cs ≠ []
+  shows lastEntry{A}(cs) ∈ A
+proof
+  induction cs
+  | List.nil =>
+    intro nonempty
+    exfalso
+    exact nonempty with rfl
+  | List.cons(c, rest) using ih =>
+    intro nonempty
+    rw lastEntry
+    by_cases empty : rest = []
+    . simp [empty]
+    . have inner := ih with empty
+      simp [empty, inner]
+
+theorem dropLast.carrier (A : Set) (cs : List(A))
+  shows List(A, dropLast{A}(cs))
+proof
+  induction cs
+  | List.nil =>
+    rw dropLast
+    typecheck
+  | List.cons(c, rest) using ih =>
+    rw dropLast
+    by_cases empty : rest = []
+    . simp [empty]
+    . simp [empty]
+      typecheck
+
+theorem dropLast.nonempty (A c : Set) (rest : List(A))
+  requires head : c ∈ A
+  requires more : rest ≠ []
+  shows dropLast{A}(c :: rest) ≠ []
+proof
+  have restList := dropLast.carrier at A, rest
+  rw dropLast
+  simp [more]
+
+section Characteristic
+variable (K : Set)
+hypothesis field : Field(K)
+hypothesis characteristic : CharacteristicZero(K)
+
+theorem product.nonzero (x y : Set)
+  requires left : x ∈ Ring.carrier(K)
+  requires right : y ∈ Ring.carrier(K)
+  requires xNonzero : x ≠ Ring.zero(K)
+  requires yNonzero : y ≠ Ring.zero(K)
+  shows x * y ≠ Ring.zero(K)
+proof
+  have noZero := IsField.no_zero_divisors with field.right
+  intro zero
+  have alternatives := noZero with x, left, y, right, zero
+  cases alternatives with xZero | yZero
+  . exact xNonzero with xZero
+  . exact yNonzero with yZero
+
+theorem ringNat.nonzero (n : Nat)
+  requires positive : n ≠ 0
+  shows ringNat(K, n) ≠ Ring.zero(K)
+proof
+  have nIn : n ∈ ℕ by typecheck
+  exact characteristic with n, nIn, positive
+
+theorem derivative.last (cs : List(Ring.carrier(K))) (n : Nat)
+  requires size : length{Ring.carrier(K)}(cs) = succ(succ(n))
+  shows length{Ring.carrier(K)}(valueDerivative(K, cs)) = succ(n) ∧
+    lastEntry{Ring.carrier(K)}(valueDerivative(K, cs)) = ringNat(K, succ(n)) * lastEntry{Ring.carrier(K)}(cs)
+proof
+  have shape := List.cases at Ring.carrier(K), cs with *
+  cases shape with isNil | isCons
+  . rw [isNil, length] at size
+    exfalso
+    arith
+  . obtain ⟨c, hc, rest, restList, same⟩ := isCons
+    rw [same, length] at size
+    have restSize : length{Ring.carrier(K)}(rest) = succ(n) by arith
+    have restNonempty : rest ≠ []
+      intro empty
+      rw [empty, length] at restSize
+      arith
+    have outer : lastEntry{Ring.carrier(K)}(c :: rest) = lastEntry{Ring.carrier(K)}(rest)
+      rw lastEntry
+      simp [restNonempty]
+    have last := derivativeFrom.last at K, rest, 1, n with field, restSize
+    have index : 1 + n = succ(n) by arith
+    rw index at last
+    rw [same, (derivative.cons at K, c, rest with field, hc), outer,
+      (derivativeFrom.length at K, rest, 1 with field), restSize, last]
+    exact ⟨rfl, rfl⟩
+
+theorem lastEntry.closed (cs : List(Ring.carrier(K)))
+  requires nonempty : cs ≠ []
+  shows lastEntry{Ring.carrier(K)}(cs) ∈ Ring.carrier(K)
+proof
+  induction cs
+  | List.nil =>
+    intro nonempty
+    exfalso
+    exact nonempty with rfl
+  | List.cons(c, rest) using ih =>
+    intro nonempty
+    rw lastEntry
+    by_cases empty : rest = []
+    . simp [empty]
+    . have inner := ih with empty
+      simp [empty, inner]
+
+-- The derivatives of a polynomial of degree j + m keep a nonzero leading
+-- coefficient: the j-th has degree m.
+theorem derivativeIterate.leading (j : Nat)
+  shows ∀ cs, List(Ring.carrier(K), cs) → ∀ m ∈ ℕ, length{Ring.carrier(K)}(cs) = succ(j + m) →
+    lastEntry{Ring.carrier(K)}(cs) ≠ Ring.zero(K) →
+    length{Ring.carrier(K)}(valueDerivativeIterate(K, cs, j)) = succ(m) ∧
+      lastEntry{Ring.carrier(K)}(valueDerivativeIterate(K, cs, j)) ≠ Ring.zero(K)
+proof
+  induction j
+  | zero =>
+    intros cs list m mNat size leading
+    rw valueDerivativeIterate
+    rw (add.left_unit at m) at size
+    exact ⟨size, leading⟩
+  | succ(i) using ih =>
+    intros cs list m mNat size leading
+    have mN := nat.omega.backward with mNat
+    have sizeNext : length{Ring.carrier(K)}(cs) = succ(succ(i + m)) by arith
+    obtain ⟨dSize, dLast⟩ := derivative.last at K, cs, i + m with field, characteristic, sizeNext
+    have dList := derivative.closed at K, cs with field, list
+    have nonempty : cs ≠ []
+      intro empty
+      rw [empty, length] at sizeNext
+      arith
+    have lastIn := lastEntry.closed at K, cs with field, characteristic, nonempty
+    have numeral := ringNat.closed at K, succ(i + m) with field
+    have positive : succ(i + m) ≠ 0 by arith
+    have numeralNonzero := ringNat.nonzero at K, succ(i + m) with field, characteristic, positive
+    have dLeading : lastEntry{Ring.carrier(K)}(valueDerivative(K, cs)) ≠ Ring.zero(K)
+      rw dLast
+      exact product.nonzero at K, ringNat(K, succ(i + m)), lastEntry{Ring.carrier(K)}(cs) with field,
+        characteristic, numeral, lastIn, numeralNonzero, leading
+    rw (derivativeIterate.inner at K, cs, i with field)
+    exact ih with valueDerivative(K, cs), dList, m, mNat, dSize, dLeading
+
+theorem singleton.value (c b : Set)
+  requires head : c ∈ Ring.carrier(K)
+  requires point : b ∈ Ring.carrier(K)
+  shows valueAt(K, c :: [], b) = c
+proof
+  have empty : List(Ring.carrier(K), []) by typecheck
+  rw [(valueAt.cons at K, c, [], b with field, head, empty), (valueAt.nil at K, b with field)]
+  ring
+
+theorem short.value (cs : List(Ring.carrier(K))) (b : Set)
+  requires size : length{Ring.carrier(K)}(cs) = 1
+  requires point : b ∈ Ring.carrier(K)
+  shows valueAt(K, cs, b) = lastEntry{Ring.carrier(K)}(cs)
+proof
+  have shape := List.cases at Ring.carrier(K), cs with *
+  cases shape with isNil | isCons
+  . rw [isNil, length] at size
+    arith
+  . obtain ⟨c, hc, rest, restList, same⟩ := isCons
+    rw [same, length] at size
+    have restZero : length{Ring.carrier(K)}(rest) = 0 by arith
+    have iff := length.nil_iff at Ring.carrier(K), rest with restList
+    have empty := iff.forward with restZero
+    rw [same, empty, (singleton.value at K, c, b with field, characteristic, hc, point), lastEntry]
+    simp
+
+theorem derivativeIterate.last_zero (j : Nat)
+  shows ∀ cs, List(Ring.carrier(K), cs) → ∀ m ∈ ℕ, length{Ring.carrier(K)}(cs) = succ(j + m) →
+    length{Ring.carrier(K)}(valueDerivativeIterate(K, cs, j)) = succ(m) ∧
+      (lastEntry{Ring.carrier(K)}(valueDerivativeIterate(K, cs, j)) = Ring.zero(K) ↔
+        lastEntry{Ring.carrier(K)}(cs) = Ring.zero(K))
+proof
+  induction j
+  | zero =>
+    intros cs list m mNat size
+    rw valueDerivativeIterate
+    rw (add.left_unit at m) at size
+    refine ⟨size, ?_⟩
+    tauto
+  | succ(i) using ih =>
+    intros cs list m mNat size
+    have mN := nat.omega.backward with mNat
+    have sizeNext : length{Ring.carrier(K)}(cs) = succ(succ(i + m)) by arith
+    obtain ⟨dSize, dLast⟩ := derivative.last at K, cs, i + m with field, characteristic, sizeNext
+    have dList := derivative.closed at K, cs with field, list
+    have nonempty : cs ≠ []
+      intro empty
+      rw [empty, length] at sizeNext
+      arith
+    have lastIn := lastEntry.closed at K, cs with field, characteristic, nonempty
+    have numeral := ringNat.closed at K, succ(i + m) with field
+    have positive : succ(i + m) ≠ 0 by arith
+    have numeralNonzero := ringNat.nonzero at K, succ(i + m) with field, characteristic, positive
+    obtain ⟨innerSize, innerLast⟩ := ih with valueDerivative(K, cs), dList, m, mNat, dSize
+    rw (derivativeIterate.inner at K, cs, i with field)
+    refine ⟨innerSize, ?_⟩
+    rw innerLast
+    rw dLast
+    constructor
+    . intro zero
+      by_contra nonzero
+      exact (product.nonzero at K, ringNat(K, succ(i + m)), lastEntry{Ring.carrier(K)}(cs) with field,
+        characteristic, numeral, lastIn, numeralNonzero, nonzero) with zero
+    . intro zero
+      rw zero
+      ring
+
+theorem ringNat.add (a : Nat) (b : Nat)
+  shows ringNat(K, a + b) = ringNat(K, a) + ringNat(K, b)
+proof
+  induction b
+  | zero =>
+    have same : a + 0 = a by arith
+    have aIn := ringNat.closed at K, a with field
+    rw [same, ringNat]
+    ring
+  | succ(k) using ih =>
+    have same : a + (k + 1) = (a + k) + 1 by arith
+    have aIn := ringNat.closed at K, a with field
+    have kIn := ringNat.closed at K, k with field
+    rw [same, ringNat, ringNat, ih]
+    ring
+
+theorem ringNat.injective (a b : Nat)
+  requires equal : ringNat(K, a) = ringNat(K, b)
+  shows a = b
+proof
+  have comparison : a ≤ b ∨ b ≤ a by arith
+  cases comparison with below | above
+  . have differenceNat : Nat(b - a) by typecheck
+    have split : b = a + (b - a) by omega
+    have sum := ringNat.add at K, a, b - a with field, characteristic
+    rw ← split at sum
+    have aIn := ringNat.closed at K, a with field
+    have dIn := ringNat.closed at K, b - a with field
+    have zero : ringNat(K, b - a) = Ring.zero(K)
+      linear_combination -sum - equal
+    by_contra different
+    have positive : b - a ≠ 0 by omega
+    exact (ringNat.nonzero at K, b - a with field, characteristic, positive) with zero
+  . have differenceNat : Nat(a - b) by typecheck
+    have split : a = b + (a - b) by omega
+    have sum := ringNat.add at K, b, a - b with field, characteristic
+    rw ← split at sum
+    have bIn := ringNat.closed at K, b with field
+    have dIn := ringNat.closed at K, a - b with field
+    have zero : ringNat(K, a - b) = Ring.zero(K)
+      linear_combination -sum + equal
+    by_contra different
+    have positive : a - b ≠ 0 by omega
+    exact (ringNat.nonzero at K, a - b with field, characteristic, positive) with zero
+
+-- A field of characteristic 0 is infinite: n ↦ n·1 is injective.
+theorem characteristicZero.infinite
+  shows ¬Finite(Ring.carrier(K))
+proof
+  intro finite
+  have closedAll : ∀ n ∈ ℕ, ringNat(K, n) ∈ Ring.carrier(K)
+    intros n hn
+    have nNat := nat.omega.backward with hn
+    exact ringNat.closed with field
+  have function : (n ∈ ℕ ↦ ringNat(K, n)) : ℕ → Ring.carrier(K) by typecheck
+  have injective : InjectiveBetween((n ∈ ℕ ↦ ringNat(K, n)), ℕ, Ring.carrier(K))
+    apply Injective.of_pointwise with function
+    intros a ha b hb same
+    have aNat := nat.omega.backward with ha
+    have bNat := nat.omega.backward with hb
+    simp [ha, hb] at same
+    exact ringNat.injective with field, characteristic, same
+  have dominated : Dominated(ℕ, Ring.carrier(K))
+    unfold Dominated
+    exact ⟨(n ∈ ℕ ↦ ringNat(K, n)), injective⟩
+  exact omega.infinite with (Finite.of_dominated at ℕ, Ring.carrier(K) with finite, dominated)
+
+-- Outside any finite set there is a point.
+theorem characteristicZero.avoid (U : Set)
+  requires finite : Finite(U)
+  shows ∃ ξ ∈ Ring.carrier(K), ξ ∉ U
+proof
+  by_contra none
+  have inside : Ring.carrier(K) ⊆ U
+    intros ξ hξ
+    by_contra outside
+    exact none with ⟨ξ, hξ, outside⟩
+  exact (characteristicZero.infinite at K with field, characteristic) with
+    (Finite.subset at Ring.carrier(K), U with finite, inside)
+
+-- Dropping a zero leading coefficient keeps the value.
+theorem valueAt.drop_last (cs : List(Ring.carrier(K))) (ξ : Set)
+  requires point : ξ ∈ Ring.carrier(K)
+  requires zeroLead : lastEntry{Ring.carrier(K)}(cs) = Ring.zero(K)
+  shows valueAt(K, dropLast{Ring.carrier(K)}(cs), ξ) = valueAt(K, cs, ξ)
+proof
+  induction cs
+  | List.nil =>
+    intro zeroLead
+    rw dropLast
+  | List.cons(c, rest) using ih =>
+    intro zeroLead
+    have restList : List(Ring.carrier(K), rest) by assumption
+    by_cases empty : rest = []
+    . rw [lastEntry] at zeroLead
+      simp [empty] at zeroLead
+      rw [dropLast, empty]
+      simp
+      have emptyList : List(Ring.carrier(K), []) by typecheck
+      have zeroIn : Ring.zero(K) ∈ Ring.carrier(K) by typecheck
+      rw [(valueAt.cons at K, Ring.zero(K), [], ξ with field, zeroIn, emptyList),
+        (valueAt.nil at K, ξ with field)]
+      ring
+    . rw [lastEntry] at zeroLead
+      simp [empty] at zeroLead
+      have inner := ih with zeroLead
+      have droppedList := dropLast.carrier at Ring.carrier(K), rest
+      rw dropLast
+      simp [empty]
+      rw [(valueAt.cons at K, c, dropLast{Ring.carrier(K)}(rest), ξ with field, h_c),
+        (valueAt.cons at K, c, rest, ξ with field, h_c), inner]
+
+theorem dropLast.length_of (A : Set) (cs : List(A))
+  requires nonempty : cs ≠ []
+  shows length{A}(cs) = succ(length{A}(dropLast{A}(cs)))
+proof
+  induction cs
+  | List.nil =>
+    intro nonempty
+    exfalso
+    exact nonempty with rfl
+  | List.cons(c, rest) using ih =>
+    intro nonempty
+    by_cases empty : rest = []
+    . rw [dropLast, empty]
+      simp
+      rw [length, length, length]
+    . have inner := ih with empty
+      rw dropLast
+      simp [empty]
+      rw [length, length, inner]
+
+end Characteristic
+
+-- The multiplicity of a root: the least j with the j-th derivative
+-- nonzero there, in characteristic 0.
+defunique rootMultiplicity (K cs ξ : Set) (m ∈ ℕ) :=
+  valueAt(K, valueDerivativeIterate(K, cs, m), ξ) ≠ Ring.zero(K) ∧
+  (∀ j ∈ m, valueAt(K, valueDerivativeIterate(K, cs, j), ξ) = Ring.zero(K))
+requires field : Field(K)
+requires characteristic : CharacteristicZero(K)
+requires list : List(Ring.carrier(K), cs)
+requires nonempty : cs ≠ []
+requires leading : lastEntry{Ring.carrier(K)}(cs) ≠ Ring.zero(K)
+requires point : ξ ∈ Ring.carrier(K)
+proof
+  have positive : length{Ring.carrier(K)}(cs) ≠ 0
+    intro zero
+    have iff := length.nil_iff at Ring.carrier(K), cs with list
+    exact nonempty with (iff.forward with zero)
+  have lenNat : Nat(length{Ring.carrier(K)}(cs)) by typecheck
+  have topNat : Nat(length{Ring.carrier(K)}(cs) - 1) by typecheck
+  have size : length{Ring.carrier(K)}(cs) = succ(length{Ring.carrier(K)}(cs) - 1 + 0) by omega
+  have zeroIn : 0 ∈ ℕ by typecheck
+  have lead := derivativeIterate.leading at K, length{Ring.carrier(K)}(cs) - 1 with field, characteristic
+  obtain ⟨topSize, topLast⟩ := lead with cs, list, 0, zeroIn, size, leading
+  have topOne : length{Ring.carrier(K)}(valueDerivativeIterate(K, cs, length{Ring.carrier(K)}(cs) - 1)) = 1
+    rw topSize
+    arith
+  have topList := derivativeIterate.closed at K, cs, length{Ring.carrier(K)}(cs) - 1 with field
+  have topValue := short.value at K, valueDerivativeIterate(K, cs, length{Ring.carrier(K)}(cs) - 1), ξ with
+    field, characteristic, topList, topOne, point
+  have topIn : length{Ring.carrier(K)}(cs) - 1 ∈ ℕ by typecheck
+  have member : length{Ring.carrier(K)}(cs) - 1 ∈
+      {i ∈ ℕ | valueAt(K, valueDerivativeIterate(K, cs, i), ξ) ≠ Ring.zero(K)}
+    rw ← topValue at topLast
+    simp [topIn, topValue, topLast]
+  have inhabited : Nonempty({i ∈ ℕ | valueAt(K, valueDerivativeIterate(K, cs, i), ξ) ≠ Ring.zero(K)})
+    exact ⟨length{Ring.carrier(K)}(cs) - 1, member⟩
+  have naturals : {i ∈ ℕ | valueAt(K, valueDerivativeIterate(K, cs, i), ξ) ≠ Ring.zero(K)} ⊆ ℕ
+    intros i hi
+    simp at hi
+    exact hi.left
+  have selected := leastNatural.selected at
+    {i ∈ ℕ | valueAt(K, valueDerivativeIterate(K, cs, i), ξ) ≠ Ring.zero(K)} with inhabited,
+    naturals
+  obtain ⟨natural, chosen, minimal⟩ := selected
+  witness leastNatural({i ∈ ℕ | valueAt(K, valueDerivativeIterate(K, cs, i), ξ) ≠ Ring.zero(K)})
+  refine ⟨natural, ?_, ?_⟩
+  . simp at chosen
+    exact chosen.right
+  . intros j hj
+    have leastNat := nat.omega.backward with natural
+    have jNat := natural.member at
+      leastNatural({i ∈ ℕ | valueAt(K, valueDerivativeIterate(K, cs, i), ξ) ≠ Ring.zero(K)}) with
+      j, hj
+    have jIn := nat.omega.forward with jNat
+    by_contra nonzero
+    apply minimal with j, hj
+    simp [jIn, nonzero]
+uniqueness
+  intros m mNat mData k kNat kData
+  obtain ⟨mNonzero, mBelow⟩ := mData
+  obtain ⟨kNonzero, kBelow⟩ := kData
+  have mN := nat.omega.backward at m with mNat
+  have kN := nat.omega.backward at k with kNat
+  have comparison := Less.trichotomy at m, k with *
+  cases comparison with before | rest
+  . have inside := membership.of_Less at m, k with *, before
+    exfalso
+    exact mNonzero with (kBelow with m, inside)
+  . cases rest with same | after
+    . exact same
+    . have inside := membership.of_Less at k, m with *, after
+      exfalso
+      exact kNonzero with (mBelow with k, inside)
+
+
+def rootSetOf (K cs : Set) : Set := {ξ ∈ Ring.carrier(K) | valueAt(K, cs, ξ) = Ring.zero(K)}
+def multiplicities (K cs : Set) : Set := (ξ ∈ rootSetOf(K, cs) ↦ rootMultiplicity(K, cs, ξ))
+
+theorem multiplicities.apply (K cs ξ : Set)
+  requires member : ξ ∈ rootSetOf(K, cs)
+  shows multiplicities(K, cs)(ξ) = rootMultiplicity(K, cs, ξ)
+proof
+  unfold multiplicities
+  simp [member]
+
+section Multiplicities
+variable (K : Set)
+hypothesis field : Field(K)
+hypothesis characteristic : CharacteristicZero(K)
+
+-- The multiplicity is the m with p⁽ᵐ⁾(ξ) ≠ 0 and p⁽ʲ⁾(ξ) = 0 below m.
+theorem rootMultiplicity.eq (cs ξ : Set) (m : Nat)
+  requires list : List(Ring.carrier(K), cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{Ring.carrier(K)}(cs) ≠ Ring.zero(K)
+  requires point : ξ ∈ Ring.carrier(K)
+  requires top : valueAt(K, valueDerivativeIterate(K, cs, m), ξ) ≠ Ring.zero(K)
+  requires below : ∀ j ∈ m, valueAt(K, valueDerivativeIterate(K, cs, j), ξ) = Ring.zero(K)
+  shows rootMultiplicity(K, cs, ξ) = m
+proof
+  have selected := rootMultiplicity.selected with field, characteristic, list, nonempty, leading, point
+  obtain ⟨natural, selectedTop, selectedBelow⟩ := selected
+  have kN := nat.omega.backward with natural
+  have comparison := Less.trichotomy at rootMultiplicity(K, cs, ξ), m with *
+  cases comparison with before | rest
+  . have inside := membership.of_Less with *, before
+    exfalso
+    exact selectedTop with (below with rootMultiplicity(K, cs, ξ), inside)
+  . cases rest with same | after
+    . exact same
+    . have inside := membership.of_Less with *, after
+      exfalso
+      exact top with (selectedBelow with m, inside)
+
+theorem rootMultiplicity.natural (cs ξ : Set)
+  requires list : List(Ring.carrier(K), cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{Ring.carrier(K)}(cs) ≠ Ring.zero(K)
+  requires point : ξ ∈ Ring.carrier(K)
+  shows rootMultiplicity(K, cs, ξ) ∈ ℕ
+proof
+  have selected := rootMultiplicity.selected with field, characteristic, list, nonempty, leading, point
+  exact selected.left
+
+theorem rootMultiplicity.not_root (cs ξ : Set)
+  requires list : List(Ring.carrier(K), cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{Ring.carrier(K)}(cs) ≠ Ring.zero(K)
+  requires point : ξ ∈ Ring.carrier(K)
+  requires value : valueAt(K, cs, ξ) ≠ Ring.zero(K)
+  shows rootMultiplicity(K, cs, ξ) = 0
+proof
+  have top : valueAt(K, valueDerivativeIterate(K, cs, 0), ξ) ≠ Ring.zero(K)
+    rwa valueDerivativeIterate
+  have below : ∀ j ∈ 0, valueAt(K, valueDerivativeIterate(K, cs, j), ξ) = Ring.zero(K)
+    intros j hj
+    exfalso
+    rw nat.zero at hj
+    exact (empty.membership at j) with hj
+  exact rootMultiplicity.eq with field, characteristic, list, nonempty, leading, point, top, below
+
+-- j ∈ succ(m) is 0 or the successor of some i ∈ m.
+theorem successor.cases (j : Set) (m : Nat)
+  requires member : j ∈ succ(m)
+  shows j = 0 ∨ (∃ i ∈ m, j = succ(i))
+proof
+  have jNat := natural.member at succ(m) with j, member
+  have below := Less.of_membership with member
+  by_cases zero : j = 0
+  . left
+    exact zero
+  . right
+    have less : j - 1 < m by omega
+    have inside := membership.of_Less at j - 1, m with *, less
+    witness j - 1
+    refine ⟨inside, ?_⟩
+    omega
+
+-- At the root a of (X − a)·q the multiplicity goes up by one.
+theorem rootMultiplicity.factor_root (a q cs : Set)
+  requires qList : List(Ring.carrier(K), q)
+  requires qNonempty : q ≠ []
+  requires qLeading : lastEntry{Ring.carrier(K)}(q) ≠ Ring.zero(K)
+  requires list : List(Ring.carrier(K), cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{Ring.carrier(K)}(cs) ≠ Ring.zero(K)
+  requires center : a ∈ Ring.carrier(K)
+  requires factor : linearTimes{Ring.carrier(K)}(K, a, q) = cs
+  shows rootMultiplicity(K, cs, a) = succ(rootMultiplicity(K, q, a))
+proof
+  have selected := rootMultiplicity.selected with field, characteristic, qList, qNonempty, qLeading, center
+  obtain ⟨natural, qTop, qBelow⟩ := selected
+  have mN := nat.omega.backward with natural
+  have difference : a - a = Ring.zero(K) by ring
+  have top : valueAt(K, valueDerivativeIterate(K, cs, succ(rootMultiplicity(K, q, a))), a) ≠ Ring.zero(K)
+    have values := (linearTimes.derivative_iterate at K, a, a, rootMultiplicity(K, q, a) with field, center,
+      center) with q, qList
+    rw [factor, difference] at values
+    have upper := derivativeIterate.closed at K, q, succ(rootMultiplicity(K, q, a)) with field
+    have upperValue := valueAt.closed with field, center, upper
+    have lower := derivativeIterate.closed at K, q, rootMultiplicity(K, q, a) with field
+    have lowerValue := valueAt.closed with field, center, lower
+    have numeral := ringNat.closed at K, succ(rootMultiplicity(K, q, a)) with field
+    have positive : succ(rootMultiplicity(K, q, a)) ≠ 0 by arith
+    have numeralNonzero := ringNat.nonzero with field, characteristic, positive
+    have simplified : valueAt(K, valueDerivativeIterate(K, cs, succ(rootMultiplicity(K, q, a))), a) =
+        ringNat(K, succ(rootMultiplicity(K, q, a))) * valueAt(K, valueDerivativeIterate(K, q, rootMultiplicity(K, q, a)), a)
+      rw values
+      ring
+    rw simplified
+    exact product.nonzero with field, characteristic, numeral, lowerValue, numeralNonzero, qTop
+  have below : ∀ j ∈ succ(rootMultiplicity(K, q, a)), valueAt(K, valueDerivativeIterate(K, cs, j), a) = Ring.zero(K)
+    intros j hj
+    have alternatives := successor.cases with hj
+    cases alternatives with zero | later
+    . rw [zero, valueDerivativeIterate, ← factor,
+        (linearTimes.value at K, a, a, q with field, center, center), difference]
+      have qValue := valueAt.closed with field, center, qList
+      ring
+    . obtain ⟨i, hi, same⟩ := later
+      have iNat := natural.member at rootMultiplicity(K, q, a) with i, hi
+      have values := (linearTimes.derivative_iterate at K, a, a, i with field, center,
+      center) with q, qList
+      rw [factor, difference] at values
+      have vanishes := qBelow with i, hi
+      have upper := derivativeIterate.closed at K, q, succ(i) with field
+      have upperValue := valueAt.closed with field, center, upper
+      have numeral := ringNat.closed at K, succ(i) with field
+      rw [same, values, vanishes]
+      ring
+  exact rootMultiplicity.eq with field, characteristic, list, nonempty, leading, center, top, below
+
+-- Away from a, the factor X − a changes no multiplicity.
+theorem rootMultiplicity.factor_other (a b q cs : Set)
+  requires qList : List(Ring.carrier(K), q)
+  requires qNonempty : q ≠ []
+  requires qLeading : lastEntry{Ring.carrier(K)}(q) ≠ Ring.zero(K)
+  requires list : List(Ring.carrier(K), cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{Ring.carrier(K)}(cs) ≠ Ring.zero(K)
+  requires center : a ∈ Ring.carrier(K)
+  requires point : b ∈ Ring.carrier(K)
+  requires apart : b ≠ a
+  requires factor : linearTimes{Ring.carrier(K)}(K, a, q) = cs
+  shows rootMultiplicity(K, cs, b) = rootMultiplicity(K, q, b)
+proof
+  have selected := rootMultiplicity.selected with field, characteristic, qList, qNonempty, qLeading, point
+  obtain ⟨natural, qTop, qBelow⟩ := selected
+  have mN := nat.omega.backward with natural
+  have differenceIn : b - a ∈ Ring.carrier(K) by typecheck
+  have differenceNonzero : b - a ≠ Ring.zero(K)
+    intro zero
+    apply apart
+    linear_combination zero
+  have zeroValue : valueAt(K, valueDerivativeIterate(K, cs, 0), b) = (b - a) * valueAt(K, valueDerivativeIterate(K, q, 0), b)
+    rw [valueDerivativeIterate, valueDerivativeIterate, ← factor,
+      (linearTimes.value at K, a, b, q with field, center, point)]
+  have below : ∀ j ∈ rootMultiplicity(K, q, b), valueAt(K, valueDerivativeIterate(K, cs, j), b) = Ring.zero(K)
+    intros j hj
+    have jNat := natural.member at rootMultiplicity(K, q, b) with j, hj
+    have vanishes := qBelow with j, hj
+    have jShape : j = 0 ∨ j ≠ 0 by tauto
+    cases jShape with zero | positive
+    . rw zero at vanishes
+      rw [zero, zeroValue, vanishes]
+      ring
+    . have predecessorNat : Nat(j - 1) by typecheck
+      have successor : succ(j - 1) = j by omega
+      have jLess := Less.of_membership with hj
+      have less : j - 1 < rootMultiplicity(K, q, b) by omega
+      have inside := membership.of_Less at j - 1, rootMultiplicity(K, q, b) with *, less
+      have previous := qBelow with j - 1, inside
+      have values := (linearTimes.derivative_iterate at K, a, b, j - 1 with field, center,
+        point) with q, qList
+      rw [successor, factor] at values
+      have numeral := ringNat.closed at K, j with field
+      rw [values, vanishes, previous]
+      ring
+  have top : valueAt(K, valueDerivativeIterate(K, cs, rootMultiplicity(K, q, b)), b) ≠ Ring.zero(K)
+    have mShape : rootMultiplicity(K, q, b) = 0 ∨ rootMultiplicity(K, q, b) ≠ 0 by tauto
+    have topIn := derivativeIterate.closed at K, q, rootMultiplicity(K, q, b) with field
+    have topValue := valueAt.closed with field, point, topIn
+    cases mShape with zero | positive
+    . rw zero at qTop
+      rw [zero, zeroValue]
+      exact product.nonzero with
+        field, characteristic, differenceIn, (valueAt.closed at K, b, valueDerivativeIterate(K, q, 0) with field, point, (derivativeIterate.closed at K, q, 0 with field)), differenceNonzero, qTop
+    . have predecessorNat : Nat(rootMultiplicity(K, q, b) - 1) by typecheck
+      have successor : succ(rootMultiplicity(K, q, b) - 1) = rootMultiplicity(K, q, b) by omega
+      have less : rootMultiplicity(K, q, b) - 1 < rootMultiplicity(K, q, b) by omega
+      have inside := membership.of_Less at rootMultiplicity(K, q, b) - 1, rootMultiplicity(K, q, b)
+        with *, less
+      have previous := qBelow with rootMultiplicity(K, q, b) - 1, inside
+      have values := (linearTimes.derivative_iterate at K, a, b, rootMultiplicity(K, q, b) - 1 with field, center,
+        point) with q, qList
+      rw [successor, factor] at values
+      have numeral := ringNat.closed at K, rootMultiplicity(K, q, b) with field
+      have simplified : valueAt(K, valueDerivativeIterate(K, cs, rootMultiplicity(K, q, b)), b) =
+          (b - a) * valueAt(K, valueDerivativeIterate(K, q, rootMultiplicity(K, q, b)), b)
+        rw [values, previous]
+        ring
+      rw simplified
+      exact product.nonzero at K, b - a, valueAt(K, valueDerivativeIterate(K, q, rootMultiplicity(K, q, b)), b) with
+        field, characteristic, differenceIn, topValue, differenceNonzero, qTop
+  exact rootMultiplicity.eq with field, characteristic, list, nonempty, leading, point, top, below
+
+end Multiplicities
+
+section Closed
+variable (K : Set)
+hypothesis closed : ACF0(K)
+
+theorem ACF0.parts
+  shows Field(K) ∧ CharacteristicZero(K)
+proof
+  obtain ⟨algebraic, characteristic⟩ := closed
+  exact ⟨algebraic.left, characteristic⟩
+
+-- Every nonconstant polynomial has a root.
+theorem ACF0.root_exists (cs : List(Ring.carrier(K)))
+  requires nonconstant : 1 < length{Ring.carrier(K)}(cs)
+  requires leading : lastEntry{Ring.carrier(K)}(cs) ≠ Ring.zero(K)
+  shows ∃ a ∈ Ring.carrier(K), valueAt(K, cs, a) = Ring.zero(K)
+proof
+  obtain ⟨algebraic, characteristic⟩ := closed
+  obtain ⟨field, closedness⟩ := algebraic
+  have ring : Ring(K) by typecheck
+  have parts := field.right
+  have commRing := IsField.comm_ring with parts
+  have hom := IsRingHom.identity with commRing
+  have shape := List.cases with *
+  cases shape with isNil | isCons
+  . rw [isNil, length] at nonconstant
+    arith
+  . obtain ⟨c, hc, rest, restList, same⟩ := isCons
+    have restNonempty : rest ≠ []
+      intro empty
+      rw [same, empty, length, length] at nonconstant
+      arith
+    have nonempty : cs ≠ []
+      rw same
+      exact List.cons_ne_nil with hc
+    have lIn := lastEntry.closed with field, characteristic, nonempty
+    have lowerList := dropLast.carrier at Ring.carrier(K), cs
+    have lowerNonempty : dropLast{Ring.carrier(K)}(cs) ≠ []
+      rw same
+      exact dropLast.nonempty with hc, restNonempty
+    obtain ⟨v, inverse⟩ := IsField.inverse_exists with parts, leading
+    obtain ⟨_, vIn, cancels, _⟩ := inverse
+    have scaleClosed : ∀ y ∈ Ring.carrier(K), call2(Ring.mul(K), v, y) ∈ Ring.carrier(K)
+      intros y hy
+      typecheck
+    have scaled := ringScale.closed at Ring.carrier(K), Ring.mul(K), v, dropLast{Ring.carrier(K)}(cs) with scaleClosed
+    have scaledNonempty : ringScale{Ring.carrier(K)}(Ring.mul(K), v, dropLast{Ring.carrier(K)}(cs)) ≠ []
+      have lowerShape := List.cases at Ring.carrier(K), dropLast{Ring.carrier(K)}(cs) with *
+      cases lowerShape with lowerNil | lowerCons
+      . exfalso
+        exact lowerNonempty with lowerNil
+      . obtain ⟨d, hd, later, laterList, lowerSame⟩ := lowerCons
+        rw [lowerSame, ringScale]
+        have product : v * d ∈ Ring.carrier(K) by typecheck
+        have laterScaled := ringScale.closed at Ring.carrier(K), Ring.mul(K), v, later with scaleClosed
+        exact List.cons_ne_nil with product
+    obtain ⟨x, xIn, root⟩ := closedness.right with ringScale{Ring.carrier(K)}(Ring.mul(K), v, dropLast{Ring.carrier(K)}(cs)),
+      scaled, scaledNonempty
+    have scale := hornerValue.scale at Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K), Ring.mul(K),
+      Ring.one(K), Ring.carrier(K), Ring.add(K), Ring.zero(K), Ring.neg(K), Ring.mul(K), Ring.one(K),
+      identity(Ring.carrier(K)), x, v, lastEntry{Ring.carrier(K)}(cs), dropLast{Ring.carrier(K)}(cs) with commRing, commRing, hom, xIn,
+      vIn, lIn
+    have vSame := identity.apply with vIn
+    rw [vSame, cancels, root] at scale
+    have horner := valueAt.horner with ring, nonempty, xIn
+    have hornerValue : hornerAt{Ring.carrier(K)}(Ring.add(K), Ring.mul(K), lastEntry{Ring.carrier(K)}(cs), x,
+        dropLast{Ring.carrier(K)}(cs)) =
+      monicValue{Ring.carrier(K)}(identity(Ring.carrier(K)), Ring.add(K), Ring.mul(K), lastEntry{Ring.carrier(K)}(cs), x,
+        dropLast{Ring.carrier(K)}(cs))
+      unfold hornerAt
+      rfl
+    have valueIn := valueAt.closed at K, x, cs with field, xIn
+    rw [hornerValue] at horner
+    rw ← horner at scale
+    witness x
+    refine ⟨xIn, ?_⟩
+    have recovered : valueAt(K, cs, x) = lastEntry{Ring.carrier(K)}(cs) * (v * valueAt(K, cs, x))
+      have inverseOther : lastEntry{Ring.carrier(K)}(cs) * v = Ring.one(K) by linear_combination cancels
+      linear_combination -(valueAt(K, cs, x)) * inverseOther
+    rw [recovered, ← scale]
+    ring
+
+-- The fundamental theorem of algebra, counted.
+theorem ACF0.count (n : Nat)
+  shows ∀ cs, List(Ring.carrier(K), cs) → length{Ring.carrier(K)}(cs) = succ(n) → lastEntry{Ring.carrier(K)}(cs) ≠ Ring.zero(K) →
+    Finite(rootSetOf(K, cs)) ∧ natSum(rootSetOf(K, cs), multiplicities(K, cs)) = n
+proof
+  obtain ⟨field, characteristic⟩ := ACF0.parts with closed
+  induction n
+  | zero =>
+    intros cs list size leading
+    have one : length{Ring.carrier(K)}(cs) = 1
+      rw size
+      arith
+    have none : rootSetOf(K, cs) = ∅
+      ext ξ
+      constructor
+      . intro member
+        obtain ⟨ξIn, vanishes⟩ := rootSetOf.membership.forward with member
+        have value := short.value with field, characteristic, list, one, ξIn
+        rw value at vanishes
+        exfalso
+        exact leading with vanishes
+      . intro impossible
+        exfalso
+        exact (empty.membership at ξ) with impossible
+    rw [none, natSum.empty]
+    exact ⟨Finite.empty, rfl⟩
+  | m + 1 using ih =>
+    intros cs list size leading
+    have nonconstant : 1 < length{Ring.carrier(K)}(cs)
+      rw size
+      arith
+    have nonempty : cs ≠ []
+      intro empty
+      rw [empty, length] at size
+      arith
+    obtain ⟨a, aIn, root⟩ := ACF0.root_exists with closed, list, nonconstant, leading
+    have factor := quotientBy.factor with field, aIn, nonconstant, root
+    have qList := quotientBy.closed with field, aIn, list
+    have qSize : length{Ring.carrier(K)}(quotientBy{Ring.carrier(K)}(K, a, cs)) = succ(m)
+      rw [(quotientBy.length at K, a, cs with field, aIn), size]
+      arith
+    have qLast := quotientBy.last with field, aIn, nonconstant
+    have qLeading : lastEntry{Ring.carrier(K)}(quotientBy{Ring.carrier(K)}(K, a, cs)) ≠ Ring.zero(K)
+      rwa qLast
+    have qNonempty : quotientBy{Ring.carrier(K)}(K, a, cs) ≠ []
+      intro empty
+      rw [empty, length] at qSize
+      arith
+    obtain ⟨qFinite, qSum⟩ := ih with quotientBy{Ring.carrier(K)}(K, a, cs), qSize, qLeading
+    -- The roots of cs are a and the roots of the quotient.
+    have roots : rootSetOf(K, cs) = insert(a, rootSetOf(K, quotientBy{Ring.carrier(K)}(K, a, cs)))
+      ext ξ
+      constructor
+      . intro member
+        obtain ⟨ξIn, vanishes⟩ := rootSetOf.membership.forward with member
+        have value := linearTimes.value with field, aIn, ξIn, qList
+        rw factor at value
+        rw [value] at vanishes
+        have differenceIn : ξ - a ∈ Ring.carrier(K) by typecheck
+        have qValue := valueAt.closed with field, ξIn, qList
+        have noZero := IsField.no_zero_divisors with field.right
+        have alternatives := noZero with ξ - a, differenceIn, valueAt(K, quotientBy{Ring.carrier(K)}(K, a, cs), ξ),
+          qValue, vanishes
+        rw insert.membership
+        cases alternatives with same | later
+        . left
+          linear_combination same
+        . right
+          exact rootSetOf.membership.backward with ⟨ξIn, later⟩
+      . intro member
+        rw insert.membership at member
+        cases member with same | later
+        . rw same
+          exact rootSetOf.membership.backward with ⟨aIn, root⟩
+        . obtain ⟨ξIn, vanishes⟩ := rootSetOf.membership.forward with later
+          have value := linearTimes.value with field, aIn, ξIn, qList
+          rw [factor, vanishes] at value
+          have zero : valueAt(K, cs, ξ) = Ring.zero(K)
+            rw value
+            ring
+          exact rootSetOf.membership.backward with ⟨ξIn, zero⟩
+    have finite : Finite(rootSetOf(K, cs))
+      rw roots
+      exact Finite.insert with qFinite
+    refine ⟨finite, ?_⟩
+    have aRoot : a ∈ rootSetOf(K, cs) := rootSetOf.membership.backward with ⟨aIn, root⟩
+    have weights : ∀ v ∈ rootSetOf(K, cs), multiplicities(K, cs)(v) ∈ ℕ
+      intros v hv
+      obtain ⟨vIn, _⟩ := rootSetOf.membership.forward with hv
+      rw (multiplicities.apply at K, cs, v with hv)
+      exact rootMultiplicity.natural with field, characteristic, list, nonempty, leading, vIn
+    have aWeight := multiplicities.apply with aRoot
+    have aStep := rootMultiplicity.factor_root with
+      field, characteristic, qList, qNonempty, qLeading, list, nonempty, leading, aIn, factor
+    -- Away from a the two weightings agree.
+    have agree : ∀ x ∈ rootSetOf(K, cs) ∖ {a},
+        multiplicities(K, cs)(x) = multiplicities(K, quotientBy{Ring.carrier(K)}(K, a, cs))(x)
+      intros x hx
+      simp at hx
+      obtain ⟨xRoot, apart⟩ := hx
+      rw [roots, insert.membership] at xRoot
+      have xQ : x ∈ rootSetOf(K, quotientBy{Ring.carrier(K)}(K, a, cs))
+        cases xRoot with same | later
+        . exfalso
+          exact apart with same
+        . exact later
+      have xCs : x ∈ rootSetOf(K, cs)
+        rw [roots, insert.membership]
+        right
+        exact xQ
+      obtain ⟨xIn, _⟩ := rootSetOf.membership.forward with xQ
+      rw [(multiplicities.apply at K, cs, x with xCs),
+        (multiplicities.apply at K, quotientBy{Ring.carrier(K)}(K, a, cs), x with xQ)]
+      exact rootMultiplicity.factor_other with
+        field, characteristic, qList, qNonempty, qLeading, list, nonempty, leading, aIn, xIn, apart, factor
+    have removed := natSum.remove with finite, aRoot, weights
+    have congruent := natSum.congr with agree
+    rw [removed, congruent, aWeight, aStep]
+    -- Either a was already a root of the quotient, or it is a new, simple root.
+    by_cases old : a ∈ rootSetOf(K, quotientBy{Ring.carrier(K)}(K, a, cs))
+    . have same : rootSetOf(K, cs) ∖ {a} = rootSetOf(K, quotientBy{Ring.carrier(K)}(K, a, cs)) ∖ {a}
+        ext ξ
+        simp [roots, insert.membership]
+      have qWeights : ∀ v ∈ rootSetOf(K, quotientBy{Ring.carrier(K)}(K, a, cs)),
+          multiplicities(K, quotientBy{Ring.carrier(K)}(K, a, cs))(v) ∈ ℕ
+        intros v hv
+        obtain ⟨vIn, _⟩ := rootSetOf.membership.forward with hv
+        rw (multiplicities.apply at K, quotientBy{Ring.carrier(K)}(K, a, cs), v with hv)
+        exact rootMultiplicity.natural with field, characteristic, qList, qNonempty, qLeading, vIn
+      have qRemoved := natSum.remove with qFinite, old, qWeights
+      have qWeight := multiplicities.apply with old
+      rw [qRemoved, qWeight] at qSum
+      rw [same]
+      have restFinite := Finite.difference at rootSetOf(K, quotientBy{Ring.carrier(K)}(K, a, cs)), {a} with qFinite
+      have restWeights : ∀ v ∈ rootSetOf(K, quotientBy{Ring.carrier(K)}(K, a, cs)) ∖ {a}, multiplicities(K, quotientBy{Ring.carrier(K)}(K, a, cs))(v) ∈ ℕ
+        intros v hv
+        simp at hv
+        exact qWeights with v, hv.left
+      have restNat := natSum.natural at rootSetOf(K, quotientBy{Ring.carrier(K)}(K, a, cs)) ∖ {a}, multiplicities(K, quotientBy{Ring.carrier(K)}(K, a, cs)) with
+        restFinite, restWeights
+      have aNat := nat.omega.backward with
+        (rootMultiplicity.natural at K, quotientBy{Ring.carrier(K)}(K, a, cs), a with field, characteristic,
+          qList, qNonempty, qLeading, aIn)
+      omega
+    . have aValue : valueAt(K, quotientBy{Ring.carrier(K)}(K, a, cs), a) ≠ Ring.zero(K)
+        intro zero
+        exact old with (rootSetOf.membership.backward with ⟨aIn, zero⟩)
+      have simple := rootMultiplicity.not_root with
+        field, characteristic, qList, qNonempty, qLeading, aIn, aValue
+      have same : rootSetOf(K, cs) ∖ {a} = rootSetOf(K, quotientBy{Ring.carrier(K)}(K, a, cs))
+        ext ξ
+        simp [roots, insert.membership]
+      rw [same, qSum, simple]
+      arith
+
+
+-- The fundamental theorem of algebra, counted: the multiplicities of the
+-- roots of a polynomial of degree d sum to d.
+theorem ACF0.root_count (cs : Set)
+  requires list : List(Ring.carrier(K), cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{Ring.carrier(K)}(cs) ≠ Ring.zero(K)
+  shows Finite(rootSetOf(K, cs)) ∧
+    natSum(rootSetOf(K, cs), multiplicities(K, cs)) = length{Ring.carrier(K)}(cs) - 1
+proof
+  have positive : length{Ring.carrier(K)}(cs) ≠ 0
+    intro zero
+    have iff := length.nil_iff with list
+    exact nonempty with (iff.forward with zero)
+  have size : length{Ring.carrier(K)}(cs) = succ(length{Ring.carrier(K)}(cs) - 1) by omega
+  exact ACF0.count at K, length{Ring.carrier(K)}(cs) - 1 with closed, cs, list, size, leading
+
+-- A root not already a root of p′ is simple: the new roots added in case
+-- II.b of the lifting all have multiplicity 1.
+theorem ACF0.simple_of_not_derivative_root (cs ξ : Set)
+  requires list : List(Ring.carrier(K), cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{Ring.carrier(K)}(cs) ≠ Ring.zero(K)
+  requires point : ξ ∈ Ring.carrier(K)
+  requires root : valueAt(K, cs, ξ) = Ring.zero(K)
+  requires simple : valueAt(K, valueDerivative(K, cs), ξ) ≠ Ring.zero(K)
+  shows rootMultiplicity(K, cs, ξ) = 1
+proof
+  obtain ⟨field, characteristic⟩ := ACF0.parts with closed
+  have one : 1 = succ(0) by arith
+  have top : valueAt(K, valueDerivativeIterate(K, cs, 1), ξ) ≠ Ring.zero(K)
+    rwa [one, valueDerivativeIterate, valueDerivativeIterate]
+  have below : ∀ j ∈ 1, valueAt(K, valueDerivativeIterate(K, cs, j), ξ) = Ring.zero(K)
+    intros j hj
+    have alternatives := successor.cases with hj
+    cases alternatives with zero | later
+    . rw [zero, valueDerivativeIterate]
+      exact root
+    . obtain ⟨i, hi, _⟩ := later
+      rw nat.zero at hi
+      exfalso
+      exact (empty.membership at i) with hi
+  exact rootMultiplicity.eq with field, characteristic, list, nonempty, leading, point, top, below
+
+-- A polynomial that does not vanish everywhere has finitely many roots.
+theorem ACF0.roots_finite (n : Nat)
+  shows ∀ cs, List(Ring.carrier(K), cs) → length{Ring.carrier(K)}(cs) = n →
+    (∃ ξ ∈ Ring.carrier(K), valueAt(K, cs, ξ) ≠ Ring.zero(K)) → Finite(rootSetOf(K, cs))
+proof
+  obtain ⟨field, characteristic⟩ := ACF0.parts with closed
+  induction n
+  | zero =>
+    intros cs list size somewhere
+    have iff := length.nil_iff with list
+    have empty := iff.forward with size
+    obtain ⟨ξ, ξIn, nonzero⟩ := somewhere
+    rw [empty, (valueAt.nil at K, ξ with field)] at nonzero
+    exfalso
+    exact nonzero with rfl
+  | k + 1 using ih =>
+    intros cs list size somewhere
+    have nonempty : cs ≠ []
+      intro empty
+      rw [empty, length] at size
+      arith
+    by_cases zeroLead : lastEntry{Ring.carrier(K)}(cs) = Ring.zero(K)
+    . have droppedList := (dropLast.carrier at Ring.carrier(K), cs) with list
+      have droppedSize : length{Ring.carrier(K)}(dropLast{Ring.carrier(K)}(cs)) = k
+        have shape := dropLast.length_of with nonempty
+        rw size at shape
+        arith
+      have same : rootSetOf(K, dropLast{Ring.carrier(K)}(cs)) = rootSetOf(K, cs)
+        ext ξ
+        constructor
+        . intro member
+          obtain ⟨ξIn, vanishes⟩ := rootSetOf.membership.forward with member
+          rw (valueAt.drop_last at K, cs, ξ with field, characteristic, ξIn, zeroLead) at vanishes
+          exact rootSetOf.membership.backward with ⟨ξIn, vanishes⟩
+        . intro member
+          obtain ⟨ξIn, vanishes⟩ := rootSetOf.membership.forward with member
+          rw ← (valueAt.drop_last at K, cs, ξ with field, characteristic, ξIn, zeroLead) at vanishes
+          exact rootSetOf.membership.backward with ⟨ξIn, vanishes⟩
+      have droppedSomewhere : ∃ ξ ∈ Ring.carrier(K), valueAt(K, dropLast{Ring.carrier(K)}(cs), ξ) ≠ Ring.zero(K)
+        obtain ⟨ξ, ξIn, nonzero⟩ := somewhere
+        rw ← (valueAt.drop_last at K, cs, ξ with field, characteristic, ξIn, zeroLead) at nonzero
+        exact ⟨ξ, ξIn, nonzero⟩
+      rw ← same
+      exact ih with dropLast{Ring.carrier(K)}(cs), droppedList, droppedSize, droppedSomewhere
+    . have count := ACF0.root_count with closed, list, nonempty, zeroLead
+      exact count.left
+
+-- A polynomial with a nonzero leading coefficient does not vanish
+-- everywhere.
+theorem ACF0.somewhere_nonzero (cs : List(Ring.carrier(K)))
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{Ring.carrier(K)}(cs) ≠ Ring.zero(K)
+  shows ∃ ξ ∈ Ring.carrier(K), valueAt(K, cs, ξ) ≠ Ring.zero(K)
+proof
+  obtain ⟨field, characteristic⟩ := ACF0.parts with closed
+  have list : List(Ring.carrier(K), cs) by assumption
+  have count := ACF0.root_count with closed, list, nonempty, leading
+  obtain ⟨ξ, ξIn, outside⟩ := characteristicZero.avoid with field, characteristic, count.left
+  refine ⟨ξ, ξIn, ?_⟩
+  intro zero
+  exact outside with (rootSetOf.membership.backward with ⟨ξIn, zero⟩)
+
+end Closed

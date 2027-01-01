@@ -1,0 +1,1487 @@
+-- The downward Löwenheim–Skolem theorem for countable signatures: every
+-- countable subset of a structure lies in a countable elementary
+-- substructure. Skolem witnesses are chosen, so the theorem uses Choice.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Logic.LowenheimSkolem
+import Morphisms
+import Cardinal.Countable
+import Cardinal.Dominance
+import Cardinal.CountableClosure
+import Geometry.Absorption.CountableUnion
+import List.Sequence
+import List.IfThenElse
+import Set.Ordinal.Recursion
+
+predicate CountableSignature (L : Set) :=
+  Signature(L) ∧ Countable(Signature.funs(L)) ∧ Countable(Signature.rels(L))
+
+-- The syntax of a countable signature is countable: terms and formulas
+-- are coded by naturals through the pairing of ℕ × ℕ, by structural
+-- recursion, with a tag for each constructor. The codes are explicit, so
+-- this is a theorem of ZF.
+
+-- Two naturals coded as one.
+private theorem pairCode.natural (a b : Set)
+  requires aNat : a ∈ ℕ
+  requires bNat : b ∈ ℕ
+  shows naturalPairing((a, b)) ∈ ℕ
+proof
+  have pair := product.pair at a, b, ℕ, ℕ with aNat, bNat
+  exact FunctionBetween.apply_closed with naturalPairing.function, pair
+
+private theorem pairCode.cancel (a b x y : Set)
+  requires aNat : a ∈ ℕ
+  requires bNat : b ∈ ℕ
+  requires xNat : x ∈ ℕ
+  requires yNat : y ∈ ℕ
+  requires same : naturalPairing((a, b)) = naturalPairing((x, y))
+  shows a = x ∧ b = y
+proof
+  have first := product.pair at a, b, ℕ, ℕ with aNat, bNat
+  have second := product.pair at x, y, ℕ, ℕ with xNat, yNat
+  have pairs := Injective.apply_cancel with naturalPairing.injective, first, second, same
+  exact orderedPair.injective with pairs
+
+-- Terms and argument lists coded, given a code c of the function symbols.
+def termCode (c : Set) (t : Term) → Set
+  | c, Term.var(i) => naturalPairing((0, i))
+  | c, Term.app(f, args) => naturalPairing((1, naturalPairing((c(f), termCode(c, args)))))
+  | c, Term.nil => naturalPairing((2, 0))
+  | c, Term.cons(h, rest) =>
+    naturalPairing((3, naturalPairing((termCode(c, h), termCode(c, rest)))))
+
+-- The terms together with the argument lists of lists of terms.
+def argLists (L : Set) : Set := {argList{terms(L)}(ts) | ts ∈ lists(terms(L))}
+def termsAndArgs (L : Set) : Set := terms(L) ∪ argLists(L)
+
+private theorem termsAndArgs.term (L t : Set)
+  requires term : t ∈ terms(L)
+  shows t ∈ termsAndArgs(L)
+proof
+  unfold termsAndArgs
+  simp [term]
+
+private theorem termsAndArgs.args (L ts : Set)
+  requires list : List(terms(L), ts)
+  shows argList{terms(L)}(ts) ∈ termsAndArgs(L)
+proof
+  have member := lists.membership.backward with list
+  have inArgs : argList{terms(L)}(ts) ∈ argLists(L)
+    unfold argLists
+    simp
+  unfold termsAndArgs
+  simp [inArgs]
+
+private theorem termsAndArgs.datatype (L w : Set)
+  requires member : w ∈ termsAndArgs(L)
+  shows Term(w)
+proof
+  unfold termsAndArgs at member
+  simp at member
+  cases member with term | args
+  . exact terms.datatype with term
+  . unfold argLists at args
+    simp at args
+    obtain ⟨ts, hts, shape⟩ := args
+    have listed := lists.membership.forward with hts
+    rw ← shape
+    exact argList.term at L, ts with listed
+
+private theorem termsAndArgs.cases (L w : Set)
+  requires signature : Signature(L)
+  requires member : w ∈ termsAndArgs(L)
+  shows (∃ i ∈ ℕ, w = Term.var(i)) ∨
+    (∃ f ∈ Signature.funs(L), ∃ a ∈ termsAndArgs(L), w = Term.app(f, a)) ∨
+    w = Term.nil ∨
+    (∃ h ∈ termsAndArgs(L), ∃ r ∈ termsAndArgs(L), w = Term.cons(h, r))
+proof
+  unfold termsAndArgs at member
+  simp at member
+  cases member with term | args
+  . rcases (terms.cases with signature, term) with variable | application
+    . left
+      exact variable
+    . right
+      left
+      obtain ⟨f, hf, ts, hts, shape⟩ := application
+      have kept := signature
+      obtain ⟨signatureShape, funTyped, relTyped⟩ := kept
+      have arity := FunctionBetween.apply_closed with funTyped, hf
+      have listed := (tuples.mem_iff.forward with hts).left
+      exact ⟨f, hf, argList{terms(L)}(ts), (termsAndArgs.args with listed), shape⟩
+  . unfold argLists at args
+    simp at args
+    obtain ⟨ts, hts, shape⟩ := args
+    have listed := lists.membership.forward with hts
+    right
+    right
+    cases (List.cases at terms(L), ts with listed) with empty | cons
+    . left
+      rw [← shape, empty, argList]
+    . right
+      obtain ⟨h, hh, rest, restList, split⟩ := cons
+      refine ⟨h, (termsAndArgs.term with hh), argList{terms(L)}(rest),
+        (termsAndArgs.args with restList), ?_⟩
+      rw [← shape, split, argList]
+
+private theorem termsAndArgs.var_inv (L i : Set)
+  requires signature : Signature(L)
+  requires member : Term.var(i) ∈ termsAndArgs(L)
+  shows i ∈ ℕ
+proof
+  rcases (termsAndArgs.cases with signature, member) with variable | application | empty | cons
+  . obtain ⟨j, hj, same⟩ := variable
+    have index := Term.inductive.injective.var with same
+    rw index
+    exact hj
+  . obtain ⟨f, hf, a, ha, same⟩ := application
+    exfalso
+    exact Term.inductive.disjoint.var.app with same
+  . exfalso
+    exact Term.inductive.disjoint.var.nil with empty
+  . obtain ⟨h, hh, r, hr, same⟩ := cons
+    exfalso
+    exact Term.inductive.disjoint.var.cons with same
+
+private theorem termsAndArgs.app_inv (L f a : Set)
+  requires signature : Signature(L)
+  requires member : Term.app(f, a) ∈ termsAndArgs(L)
+  shows f ∈ Signature.funs(L) ∧ a ∈ termsAndArgs(L)
+proof
+  rcases (termsAndArgs.cases with signature, member) with variable | application | empty | cons
+  . obtain ⟨j, hj, same⟩ := variable
+    exfalso
+    symm at same
+    exact Term.inductive.disjoint.var.app with same
+  . obtain ⟨g, hg, b, hb, same⟩ := application
+    obtain ⟨symbols, arguments⟩ := Term.inductive.injective.app with same
+    rw [symbols, arguments]
+    exact ⟨hg, hb⟩
+  . exfalso
+    exact Term.inductive.disjoint.app.nil with empty
+  . obtain ⟨h, hh, r, hr, same⟩ := cons
+    exfalso
+    exact Term.inductive.disjoint.app.cons with same
+
+private theorem termsAndArgs.cons_inv (L h r : Set)
+  requires signature : Signature(L)
+  requires member : Term.cons(h, r) ∈ termsAndArgs(L)
+  shows h ∈ termsAndArgs(L) ∧ r ∈ termsAndArgs(L)
+proof
+  rcases (termsAndArgs.cases with signature, member) with variable | application | empty | cons
+  . obtain ⟨j, hj, same⟩ := variable
+    exfalso
+    symm at same
+    exact Term.inductive.disjoint.var.cons with same
+  . obtain ⟨g, hg, b, hb, same⟩ := application
+    exfalso
+    symm at same
+    exact Term.inductive.disjoint.app.cons with same
+  . exfalso
+    symm at empty
+    exact Term.inductive.disjoint.nil.cons with empty
+  . obtain ⟨h', hh', r', hr', same⟩ := cons
+    obtain ⟨heads, tails⟩ := Term.inductive.injective.cons with same
+    rw [heads, tails]
+    exact ⟨hh', hr'⟩
+
+private theorem termCode.natural_all (L c : Set) (t : Term)
+  requires signature : Signature(L)
+  requires code : c : Signature.funs(L) → ℕ
+  shows t ∈ termsAndArgs(L) → termCode(c, t) ∈ ℕ
+proof
+  induction t
+  | Term.var(i) =>
+    intro member
+    have iNat := termsAndArgs.var_inv with signature, member
+    rw termCode
+    exact pairCode.natural with iNat
+  | Term.app(f, args) using ih =>
+    intro member
+    obtain ⟨hf, inside⟩ := termsAndArgs.app_inv with signature, member
+    have symbol := FunctionBetween.apply_closed with code, hf
+    have inner := pairCode.natural with symbol, (ih with inside)
+    rw termCode
+    exact pairCode.natural with inner
+  | Term.nil =>
+    intro member
+    rw termCode
+    exact pairCode.natural at 2, 0 with *
+  | Term.cons(h, rest) using ihHead, ihRest =>
+    intro member
+    obtain ⟨headIn, restIn⟩ := termsAndArgs.cons_inv with signature, member
+    have inner := pairCode.natural with (ihHead with headIn), (ihRest with restIn)
+    rw termCode
+    exact pairCode.natural with inner
+
+-- The code of a term or argument list pairs a tag with the data of its
+-- constructor.
+private theorem termCode.shape (L c u : Set)
+  requires signature : Signature(L)
+  requires code : c : Signature.funs(L) → ℕ
+  requires member : u ∈ termsAndArgs(L)
+  shows ∃ k ∈ ℕ, ∃ y ∈ ℕ, termCode(c, u) = naturalPairing((k, y)) ∧
+    (k = 0 → ∃ i ∈ ℕ, u = Term.var(i) ∧ y = i) ∧
+    (k = 1 → ∃ f ∈ Signature.funs(L), ∃ a ∈ termsAndArgs(L),
+      u = Term.app(f, a) ∧ y = naturalPairing((c(f), termCode(c, a)))) ∧
+    (k = 2 → u = Term.nil) ∧
+    (k = 3 → ∃ h ∈ termsAndArgs(L), ∃ r ∈ termsAndArgs(L),
+      u = Term.cons(h, r) ∧ y = naturalPairing((termCode(c, h), termCode(c, r))))
+proof
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have oneNat : 1 ∈ ℕ by typecheck
+  have twoNat : 2 ∈ ℕ by typecheck
+  have threeNat : 3 ∈ ℕ by typecheck
+  rcases (termsAndArgs.cases with signature, member) with variable | application | empty | cons
+  . obtain ⟨i, hi, same⟩ := variable
+    refine ⟨0, zeroNat, i, hi, ?_, ?_, ?_, ?_, ?_⟩
+    . rw [same, termCode]
+    . intro tag
+      exact ⟨i, hi, same, rfl⟩
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+  . obtain ⟨f, hf, a, ha, same⟩ := application
+    have datatype := termsAndArgs.datatype with ha
+    have symbol := FunctionBetween.apply_closed with code, hf
+    have inner := pairCode.natural with symbol, (termCode.natural_all at L, c, a with signature, code, ha)
+    refine ⟨1, oneNat, naturalPairing((c(f), termCode(c, a))), inner, ?_, ?_, ?_, ?_, ?_⟩
+    . rw [same, termCode]
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exact ⟨f, hf, a, ha, same, rfl⟩
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+  . refine ⟨2, twoNat, 0, zeroNat, ?_, ?_, ?_, ?_, ?_⟩
+    . rw [empty, termCode]
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exact empty
+    . intro tag
+      exfalso
+      arith
+  . obtain ⟨h, hh, r, hr, same⟩ := cons
+    have headTerm := termsAndArgs.datatype with hh
+    have restTerm := termsAndArgs.datatype with hr
+    have inner := pairCode.natural with (termCode.natural_all at L, c, h with signature, code, hh),
+      (termCode.natural_all at L, c, r with signature, code, hr)
+    refine ⟨3, threeNat, naturalPairing((termCode(c, h), termCode(c, r))), inner,
+      ?_, ?_, ?_, ?_, ?_⟩
+    . rw [same, termCode]
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exact ⟨h, hh, r, hr, same, rfl⟩
+
+private theorem termCode.injective_all (L c : Set) (t : Term)
+  requires signature : Signature(L)
+  requires code : InjectiveBetween(c, Signature.funs(L), ℕ)
+  shows t ∈ termsAndArgs(L) →
+    (∀ u ∈ termsAndArgs(L), termCode(c, t) = termCode(c, u) → t = u)
+proof
+  have function := code.left
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have oneNat : 1 ∈ ℕ by typecheck
+  have twoNat : 2 ∈ ℕ by typecheck
+  have threeNat : 3 ∈ ℕ by typecheck
+  induction t
+  | Term.var(i) =>
+    intros member u hu same
+    have iNat := termsAndArgs.var_inv with signature, member
+    obtain ⟨k, hk, y, hy, value, var, app, nil, cons⟩ := termCode.shape with signature, function, hu
+    rw [termCode, value] at same
+    obtain ⟨tag, data⟩ := pairCode.cancel with zeroNat, iNat, hk, hy, same
+    symm at tag
+    obtain ⟨j, hj, shape, yj⟩ := var with tag
+    rw [shape, ← yj, data]
+  | Term.app(f, args) using ih =>
+    intros member u hu same
+    obtain ⟨hf, inside⟩ := termsAndArgs.app_inv with signature, member
+    have symbol := FunctionBetween.apply_closed with function, hf
+    have argsNat := termCode.natural_all at L, c, args with signature, function, inside
+    have inner := pairCode.natural with symbol, argsNat
+    obtain ⟨k, hk, y, hy, value, var, app, nil, cons⟩ := termCode.shape with signature, function, hu
+    rw [termCode, value] at same
+    obtain ⟨tag, data⟩ := pairCode.cancel with oneNat, inner, hk, hy, same
+    symm at tag
+    obtain ⟨g, hg, b, hb, shape, yb⟩ := app with tag
+    rw yb at data
+    have bTerm := termsAndArgs.datatype with hb
+    have bNat := termCode.natural_all at L, c, b with signature, function, hb
+    have symbolG := FunctionBetween.apply_closed with function, hg
+    obtain ⟨symbols, codes⟩ := pairCode.cancel with symbol, argsNat, symbolG, bNat, data
+    have sameSymbol := Injective.apply_cancel with code, hf, hg, symbols
+    have sameArgs := ih with inside, b, hb, codes
+    rw [shape, sameSymbol, sameArgs]
+  | Term.nil =>
+    intros member u hu same
+    obtain ⟨k, hk, y, hy, value, var, app, nil, cons⟩ := termCode.shape with signature, function, hu
+    rw [termCode, value] at same
+    obtain ⟨tag, data⟩ := pairCode.cancel with twoNat, zeroNat, hk, hy, same
+    symm at tag
+    rw (nil with tag)
+  | Term.cons(h, rest) using ihHead, ihRest =>
+    intros member u hu same
+    obtain ⟨headIn, restIn⟩ := termsAndArgs.cons_inv with signature, member
+    have headNat := termCode.natural_all at L, c, h with signature, function, headIn
+    have restNat := termCode.natural_all at L, c, rest with signature, function, restIn
+    have inner := pairCode.natural with headNat, restNat
+    obtain ⟨k, hk, y, hy, value, var, app, nil, cons⟩ := termCode.shape with signature, function, hu
+    rw [termCode, value] at same
+    obtain ⟨tag, data⟩ := pairCode.cancel with threeNat, inner, hk, hy, same
+    symm at tag
+    obtain ⟨h', hh', r', hr', shape, yhr⟩ := cons with tag
+    rw yhr at data
+    have h'Term := termsAndArgs.datatype with hh'
+    have r'Term := termsAndArgs.datatype with hr'
+    have h'Nat := termCode.natural_all at L, c, h' with signature, function, hh'
+    have r'Nat := termCode.natural_all at L, c, r' with signature, function, hr'
+    obtain ⟨heads, tails⟩ := pairCode.cancel with headNat, restNat, h'Nat, r'Nat, data
+    have sameHead := ihHead with headIn, h', hh', heads
+    have sameRest := ihRest with restIn, r', hr', tails
+    rw [shape, sameHead, sameRest]
+
+theorem terms.countable (L : Set)
+  requires countable : CountableSignature(L)
+  shows Countable(terms(L))
+proof
+  obtain ⟨signature, funsCountable, relsCountable⟩ := countable
+  obtain ⟨c, code⟩ := funsCountable
+  have values : ∀ t ∈ terms(L), termCode(c, t) ∈ ℕ
+    intros t ht
+    have datatype := terms.datatype with ht
+    have member := termsAndArgs.term with ht
+    exact termCode.natural_all at L, c, t with signature, code.left, member
+  have function : (t ∈ terms(L) ↦ termCode(c, t)) : terms(L) → ℕ by typecheck
+  witness (t ∈ terms(L) ↦ termCode(c, t))
+  apply Injective.of_pointwise with function
+  intros x hx y hy same
+  simp [hx, hy] at same
+  have datatype := terms.datatype with hx
+  have injective := termCode.injective_all with signature, code
+  exact injective with (termsAndArgs.term with hx), y, (termsAndArgs.term with hy), same
+
+-- Formulas coded, given codes c of the function and d of the relation
+-- symbols.
+def formulaCode (c d : Set) (φ : Formula) → Set
+  | c, d, Formula.eq(t, u) => naturalPairing((0, naturalPairing((termCode(c, t), termCode(c, u)))))
+  | c, d, Formula.rel(r, args) => naturalPairing((1, naturalPairing((d(r), termCode(c, args)))))
+  | c, d, Formula.neg(ψ) => naturalPairing((2, formulaCode(c, d, ψ)))
+  | c, d, Formula.conj(ψ, χ) =>
+    naturalPairing((3, naturalPairing((formulaCode(c, d, ψ), formulaCode(c, d, χ)))))
+  | c, d, Formula.ex(x, ψ) => naturalPairing((4, naturalPairing((x, formulaCode(c, d, ψ)))))
+
+-- The argument list of a relation atom of formulas(L).
+private theorem formulas.rel_inv (L r args : Set)
+  requires signature : Signature(L)
+  requires formula : Formula.rel(r, args) ∈ formulas(L)
+  shows r ∈ Signature.rels(L) ∧ args ∈ termsAndArgs(L)
+proof
+  obtain ⟨hr, ts, hts, shape⟩ := formulas.rel_args with signature, formula
+  have kept := signature
+  obtain ⟨signatureShape, funTyped, relTyped⟩ := kept
+  have arity := FunctionBetween.apply_closed with relTyped, hr
+  have listed := (tuples.mem_iff.forward with hts).left
+  rw shape
+  exact ⟨hr, (termsAndArgs.args with listed)⟩
+
+-- A term of formulas(L) has a natural code.
+private theorem termCode.term_natural (L c t : Set)
+  requires signature : Signature(L)
+  requires code : c : Signature.funs(L) → ℕ
+  requires term : t ∈ terms(L)
+  shows termCode(c, t) ∈ ℕ
+proof
+  have datatype := terms.datatype with term
+  exact termCode.natural_all at L, c, t with signature, code, (termsAndArgs.term with term)
+
+private theorem formulaCode.natural_all (L c d : Set) (φ : Formula)
+  requires signature : Signature(L)
+  requires code : c : Signature.funs(L) → ℕ
+  requires code' : d : Signature.rels(L) → ℕ
+  shows φ ∈ formulas(L) → formulaCode(c, d, φ) ∈ ℕ
+proof
+  induction φ
+  | Formula.eq(t, u) =>
+    intro member
+    obtain ⟨ht, hu⟩ := formulas.eq_terms with signature, member
+    have inner := pairCode.natural with (termCode.term_natural with signature, code, ht),
+      (termCode.term_natural with signature, code, hu)
+    rw formulaCode
+    exact pairCode.natural with inner
+  | Formula.rel(r, args) =>
+    intro member
+    obtain ⟨hr, inside⟩ := formulas.rel_inv with signature, member
+    have datatype := termsAndArgs.datatype with inside
+    have symbol := FunctionBetween.apply_closed with code', hr
+    have argsNat := termCode.natural_all at L, c, args with signature, code, inside
+    have inner := pairCode.natural with symbol, argsNat
+    rw formulaCode
+    exact pairCode.natural with inner
+  | Formula.neg(ψ) using ih =>
+    intro member
+    have inside := formulas.neg_iff.forward with member
+    rw formulaCode
+    exact pairCode.natural with (ih with inside)
+  | Formula.conj(ψ, χ) using ihLeft, ihRight =>
+    intro member
+    obtain ⟨left, right⟩ := formulas.conj_iff.forward with member
+    have inner := pairCode.natural with (ihLeft with left), (ihRight with right)
+    rw formulaCode
+    exact pairCode.natural with inner
+  | Formula.ex(x, ψ) using ih =>
+    intro member
+    obtain ⟨xNat, inside⟩ := formulas.ex_iff.forward with member
+    have inner := pairCode.natural with xNat, (ih with inside)
+    rw formulaCode
+    exact pairCode.natural with inner
+
+private theorem formulaCode.formula_natural (L c d φ : Set)
+  requires signature : Signature(L)
+  requires code : c : Signature.funs(L) → ℕ
+  requires code' : d : Signature.rels(L) → ℕ
+  requires formula : φ ∈ formulas(L)
+  shows formulaCode(c, d, φ) ∈ ℕ
+proof
+  have datatype := formulas.datatype with formula
+  exact formulaCode.natural_all at L, c, d, φ with signature, code, code', formula
+
+private theorem formulaCode.shape (L c d φ : Set)
+  requires signature : Signature(L)
+  requires code : c : Signature.funs(L) → ℕ
+  requires code' : d : Signature.rels(L) → ℕ
+  requires member : φ ∈ formulas(L)
+  shows ∃ k ∈ ℕ, ∃ y ∈ ℕ, formulaCode(c, d, φ) = naturalPairing((k, y)) ∧
+    (k = 0 → ∃ t ∈ terms(L), ∃ u ∈ terms(L),
+      φ = Formula.eq(t, u) ∧ y = naturalPairing((termCode(c, t), termCode(c, u)))) ∧
+    (k = 1 → ∃ r ∈ Signature.rels(L), ∃ a ∈ termsAndArgs(L),
+      φ = Formula.rel(r, a) ∧ y = naturalPairing((d(r), termCode(c, a)))) ∧
+    (k = 2 → ∃ ψ ∈ formulas(L), φ = Formula.neg(ψ) ∧ y = formulaCode(c, d, ψ)) ∧
+    (k = 3 → ∃ ψ ∈ formulas(L), ∃ χ ∈ formulas(L), φ = Formula.conj(ψ, χ) ∧
+      y = naturalPairing((formulaCode(c, d, ψ), formulaCode(c, d, χ)))) ∧
+    (k = 4 → ∃ x ∈ ℕ, ∃ ψ ∈ formulas(L), φ = Formula.ex(x, ψ) ∧
+      y = naturalPairing((x, formulaCode(c, d, ψ))))
+proof
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have oneNat : 1 ∈ ℕ by typecheck
+  have twoNat : 2 ∈ ℕ by typecheck
+  have threeNat : 3 ∈ ℕ by typecheck
+  have fourNat : 4 ∈ ℕ by typecheck
+  rcases (formulas.cases with signature, member) with equation | relation | negation | conjunction | existential
+  . obtain ⟨t, ht, u, hu, same⟩ := equation
+    have inner := pairCode.natural with (termCode.term_natural with signature, code, ht),
+      (termCode.term_natural with signature, code, hu)
+    refine ⟨0, zeroNat, naturalPairing((termCode(c, t), termCode(c, u))), inner, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    . rw [same, formulaCode]
+    . intro tag
+      exact ⟨t, ht, u, hu, same, rfl⟩
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+  . obtain ⟨r, hr, ts, hts, same⟩ := relation
+    rw same at member
+    obtain ⟨_, inside⟩ := formulas.rel_inv with signature, member
+    have datatype := termsAndArgs.datatype with inside
+    have symbol := FunctionBetween.apply_closed with code', hr
+    have argsNat := termCode.natural_all at L, c, argList{terms(L)}(ts) with signature, code, inside
+    have inner := pairCode.natural with symbol, argsNat
+    refine ⟨1, oneNat, naturalPairing((d(r), termCode(c, argList{terms(L)}(ts)))), inner,
+      ?_, ?_, ?_, ?_, ?_, ?_⟩
+    . rw [same, formulaCode]
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exact ⟨r, hr, argList{terms(L)}(ts), inside, same, rfl⟩
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+  . obtain ⟨ψ, hψ, same⟩ := negation
+    have inner := formulaCode.formula_natural with signature, code, code', hψ
+    refine ⟨2, twoNat, formulaCode(c, d, ψ), inner, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    . rw [same, formulaCode]
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exact ⟨ψ, hψ, same, rfl⟩
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+  . obtain ⟨ψ, hψ, χ, hχ, same⟩ := conjunction
+    have inner := pairCode.natural with (formulaCode.formula_natural with signature, code, code', hψ),
+      (formulaCode.formula_natural with signature, code, code', hχ)
+    refine ⟨3, threeNat, naturalPairing((formulaCode(c, d, ψ), formulaCode(c, d, χ))), inner,
+      ?_, ?_, ?_, ?_, ?_, ?_⟩
+    . rw [same, formulaCode]
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exact ⟨ψ, hψ, χ, hχ, same, rfl⟩
+    . intro tag
+      exfalso
+      arith
+  . obtain ⟨x, hx, ψ, hψ, same⟩ := existential
+    have inner := pairCode.natural with hx, (formulaCode.formula_natural with signature, code, code', hψ)
+    refine ⟨4, fourNat, naturalPairing((x, formulaCode(c, d, ψ))), inner, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    . rw [same, formulaCode]
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exfalso
+      arith
+    . intro tag
+      exact ⟨x, hx, ψ, hψ, same, rfl⟩
+
+private theorem formulaCode.injective_all (L c d : Set) (φ : Formula)
+  requires signature : Signature(L)
+  requires code : InjectiveBetween(c, Signature.funs(L), ℕ)
+  requires code' : InjectiveBetween(d, Signature.rels(L), ℕ)
+  shows φ ∈ formulas(L) →
+    (∀ θ ∈ formulas(L), formulaCode(c, d, φ) = formulaCode(c, d, θ) → φ = θ)
+proof
+  have function := code.left
+  have function' := code'.left
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have oneNat : 1 ∈ ℕ by typecheck
+  have twoNat : 2 ∈ ℕ by typecheck
+  have threeNat : 3 ∈ ℕ by typecheck
+  have fourNat : 4 ∈ ℕ by typecheck
+  induction φ
+  | Formula.eq(t, u) =>
+    intros member θ hθ same
+    obtain ⟨ht, hu⟩ := formulas.eq_terms with signature, member
+    have tNat := termCode.term_natural with signature, function, ht
+    have uNat := termCode.term_natural with signature, function, hu
+    have inner := pairCode.natural with tNat, uNat
+    obtain ⟨k, hk, y, hy, value, eq, rel, neg, conj, ex⟩ :=
+      formulaCode.shape with signature, function, function', hθ
+    rw [formulaCode, value] at same
+    obtain ⟨tag, data⟩ := pairCode.cancel with zeroNat, inner, hk, hy, same
+    symm at tag
+    obtain ⟨t', ht', u', hu', shape, yt⟩ := eq with tag
+    rw yt at data
+    have t'Nat := termCode.term_natural with signature, function, ht'
+    have u'Nat := termCode.term_natural with signature, function, hu'
+    obtain ⟨lefts, rights⟩ := pairCode.cancel with tNat, uNat, t'Nat, u'Nat, data
+    have tTerm := terms.datatype with ht
+    have uTerm := terms.datatype with hu
+    have sameLeft := termCode.injective_all at L, c, t with signature, code
+    have sameRight := termCode.injective_all at L, c, u with signature, code
+    have left := sameLeft with (termsAndArgs.term with ht), t', (termsAndArgs.term with ht'), lefts
+    have right := sameRight with (termsAndArgs.term with hu), u', (termsAndArgs.term with hu'), rights
+    rw [shape, left, right]
+  | Formula.rel(r, args) =>
+    intros member θ hθ same
+    obtain ⟨hr, inside⟩ := formulas.rel_inv with signature, member
+    have argsTerm := termsAndArgs.datatype with inside
+    have symbol := FunctionBetween.apply_closed with function', hr
+    have argsNat := termCode.natural_all at L, c, args with signature, function, inside
+    have inner := pairCode.natural with symbol, argsNat
+    obtain ⟨k, hk, y, hy, value, eq, rel, neg, conj, ex⟩ :=
+      formulaCode.shape with signature, function, function', hθ
+    rw [formulaCode, value] at same
+    obtain ⟨tag, data⟩ := pairCode.cancel with oneNat, inner, hk, hy, same
+    symm at tag
+    obtain ⟨r', hr', b, hb, shape, yb⟩ := rel with tag
+    rw yb at data
+    have bTerm := termsAndArgs.datatype with hb
+    have bNat := termCode.natural_all at L, c, b with signature, function, hb
+    have symbol' := FunctionBetween.apply_closed with function', hr'
+    obtain ⟨symbols, codes⟩ := pairCode.cancel with symbol, argsNat, symbol', bNat, data
+    have sameSymbol := Injective.apply_cancel with code', hr, hr', symbols
+    have injective := termCode.injective_all at L, c, args with signature, code
+    have sameArgs := injective with inside, b, hb, codes
+    rw [shape, sameSymbol, sameArgs]
+  | Formula.neg(ψ) using ih =>
+    intros member θ hθ same
+    have inside := formulas.neg_iff.forward with member
+    have inner := formulaCode.formula_natural with signature, function, function', inside
+    obtain ⟨k, hk, y, hy, value, eq, rel, neg, conj, ex⟩ :=
+      formulaCode.shape with signature, function, function', hθ
+    rw [formulaCode, value] at same
+    obtain ⟨tag, data⟩ := pairCode.cancel with twoNat, inner, hk, hy, same
+    symm at tag
+    obtain ⟨ψ', hψ', shape, yψ⟩ := neg with tag
+    rw yψ at data
+    rw [shape, (ih with inside, ψ', hψ', data)]
+  | Formula.conj(ψ, χ) using ihLeft, ihRight =>
+    intros member θ hθ same
+    obtain ⟨left, right⟩ := formulas.conj_iff.forward with member
+    have leftNat := formulaCode.formula_natural with signature, function, function', left
+    have rightNat := formulaCode.formula_natural with signature, function, function', right
+    have inner := pairCode.natural with leftNat, rightNat
+    obtain ⟨k, hk, y, hy, value, eq, rel, neg, conj, ex⟩ :=
+      formulaCode.shape with signature, function, function', hθ
+    rw [formulaCode, value] at same
+    obtain ⟨tag, data⟩ := pairCode.cancel with threeNat, inner, hk, hy, same
+    symm at tag
+    obtain ⟨ψ', hψ', χ', hχ', shape, yψ⟩ := conj with tag
+    rw yψ at data
+    have left'Nat := formulaCode.formula_natural with signature, function, function', hψ'
+    have right'Nat := formulaCode.formula_natural with signature, function, function', hχ'
+    obtain ⟨lefts, rights⟩ := pairCode.cancel with leftNat, rightNat, left'Nat, right'Nat, data
+    rw [shape, (ihLeft with left, ψ', hψ', lefts), (ihRight with right, χ', hχ', rights)]
+  | Formula.ex(x, ψ) using ih =>
+    intros member θ hθ same
+    obtain ⟨xNat, inside⟩ := formulas.ex_iff.forward with member
+    have bodyNat := formulaCode.formula_natural with signature, function, function', inside
+    have inner := pairCode.natural with xNat, bodyNat
+    obtain ⟨k, hk, y, hy, value, eq, rel, neg, conj, ex⟩ :=
+      formulaCode.shape with signature, function, function', hθ
+    rw [formulaCode, value] at same
+    obtain ⟨tag, data⟩ := pairCode.cancel with fourNat, inner, hk, hy, same
+    symm at tag
+    obtain ⟨x', hx', ψ', hψ', shape, yψ⟩ := ex with tag
+    rw yψ at data
+    have body'Nat := formulaCode.formula_natural with signature, function, function', hψ'
+    obtain ⟨variables, bodies⟩ := pairCode.cancel with xNat, bodyNat, hx', body'Nat, data
+    rw [shape, variables, (ih with inside, ψ', hψ', bodies)]
+
+theorem formulas.countable (L : Set)
+  requires countable : CountableSignature(L)
+  shows Countable(formulas(L))
+proof
+  obtain ⟨signature, funsCountable, relsCountable⟩ := countable
+  obtain ⟨c, code⟩ := funsCountable
+  obtain ⟨d, code'⟩ := relsCountable
+  have function : (φ ∈ formulas(L) ↦ formulaCode(c, d, φ)) : formulas(L) → ℕ by typecheck
+  witness (φ ∈ formulas(L) ↦ formulaCode(c, d, φ))
+  apply Injective.of_pointwise with function
+  intros φ hφ θ hθ same
+  simp [hφ, hθ] at same
+  have datatype := formulas.datatype with hφ
+  have injective := formulaCode.injective_all with signature, code, code'
+  exact injective with hφ, θ, hθ, same
+
+-- Lists over a countable set are countable: the empty list is 0, and an
+-- entry in front is paired with the code of the rest.
+def listCode {A : Set} (g : Set) (xs : List(A)) → Set
+  | g, [] => 0
+  | g, x :: xs => succ(naturalPairing((g(x), listCode(g, xs))))
+
+private theorem listCode.natural (A g : Set) (xs : List(A))
+  requires code : g : A → ℕ
+  shows listCode{A}(g, xs) ∈ ℕ
+proof
+  induction xs
+  | List.nil =>
+    rw listCode
+    typecheck
+  | List.cons(x, rest) using ih =>
+    have hx : x ∈ A by assumption
+    have symbol := FunctionBetween.apply_closed with code, hx
+    have inner := pairCode.natural with symbol, ih
+    rw listCode
+    exact omega.successor with inner
+
+private theorem listCode.injective (A g : Set) (xs : List(A))
+  requires code : InjectiveBetween(g, A, ℕ)
+  shows ∀ ys, List(A, ys) → listCode{A}(g, xs) = listCode{A}(g, ys) → xs = ys
+proof
+  have function := code.left
+  induction xs
+  | List.nil =>
+    intros ys listY same
+    cases (List.cases at A, ys with listY) with nil | cons
+    . rw nil
+      rfl
+    . obtain ⟨y, hy, rest, restList, equal⟩ := cons
+      exfalso
+      rw [equal, listCode, listCode] at same
+      exact Naturals.disjoint.zero.succ at naturalPairing((g(y), listCode{A}(g, rest)))
+        with same
+  | List.cons(x, rest) using ih =>
+    intros ys listY same
+    have hx : x ∈ A by assumption
+    cases (List.cases at A, ys with listY) with nil | cons
+    . exfalso
+      rw [nil, listCode, listCode] at same
+      symm at same
+      exact Naturals.disjoint.zero.succ at naturalPairing((g(x), listCode{A}(g, rest)))
+        with same
+    . obtain ⟨y, hy, rest', restList, equal⟩ := cons
+      rw [equal, listCode, listCode] at same
+      have codes := Naturals.injective.succ with same
+      have xCode := FunctionBetween.apply_closed with function, hx
+      have yCode := FunctionBetween.apply_closed with function, hy
+      have restCode := listCode.natural at A, g, rest with function
+      have rest'Code := listCode.natural at A, g, rest' with function
+      obtain ⟨heads, tails⟩ := pairCode.cancel with xCode, restCode, yCode, rest'Code, codes
+      have sameHead := Injective.apply_cancel with code, hx, hy, heads
+      have sameRest := ih with rest', restList, tails
+      rw [equal, sameHead, sameRest]
+
+private theorem lists.countable (A : Set)
+  requires countable : Countable(A)
+  shows Countable(lists(A))
+proof
+  obtain ⟨g, code⟩ := countable
+  have values : ∀ xs ∈ lists(A), listCode{A}(g, listIn{A}(xs)) ∈ ℕ
+    intros xs hxs
+    exact listCode.natural at A, g, listIn{A}(xs) with code.left
+  have function : (xs ∈ lists(A) ↦ listCode{A}(g, listIn{A}(xs))) : lists(A) → ℕ by typecheck
+  witness (xs ∈ lists(A) ↦ listCode{A}(g, listIn{A}(xs)))
+  apply Injective.of_pointwise with function
+  intros xs hxs ys hys same
+  simp [hxs, hys] at same
+  have listX := lists.membership.forward with hxs
+  have listY := lists.membership.forward with hys
+  exact listCode.injective at A, g, xs with code, ys, listY, same
+
+-- The Skolem hull. A list ps of parameters is read as the assignment
+-- sending vᵢ to its i-th entry (and to b₀ past its end); a query (φ, x, ps)
+-- is answered by an element b with N ⊨ φ[ps with x sent to b], chosen by
+-- ch, when there is one. Each stage adds the answers to the queries with
+-- parameters from the stage before and the values of the operations on
+-- it; the hull is the union of the stages.
+def paramAssignment (N b0 ps : Set) : Set :=
+  (i ∈ ℕ ↦ listCoefficient{Structure.universe(N)}(b0, listIn{Structure.universe(N)}(ps), i))
+
+def witnessSet (N φ x s : Set) : Set :=
+  {b ∈ Structure.universe(N) | N ⊨ φ[assign(s, x, b)]}
+
+def skolemWitness (N ch b0 φ x ps : Set) : Set :=
+  if Nonempty(witnessSet(N, φ, x, paramAssignment(N, b0, ps)))
+  then ch[witnessSet(N, φ, x, paramAssignment(N, b0, ps))] else b0
+
+def skolemQueries (L B : Set) : Set := formulas(L) × (ℕ × lists(B))
+def skolemWitnesses (L N ch b0 B : Set) : Set :=
+  {skolemWitness(N, ch, b0, fst(q), fst(snd(q)), snd(snd(q))) | q ∈ skolemQueries(L, B)}
+
+def funcQueries (L N B : Set) : Set :=
+  {q ∈ Signature.funs(L) × lists(B) |
+    snd(q) ∈ tuples(Structure.universe(N), Signature.funArity(L)(fst(q)))}
+def funcValues (L N B : Set) : Set :=
+  {Structure.func(N)(fst(q))(snd(q)) | q ∈ funcQueries(L, N, B)}
+
+def skolemStep (L N ch b0 B : Set) : Set :=
+  B ∪ skolemWitnesses(L, N, ch, b0, B) ∪ funcValues(L, N, B)
+
+def skolemStage (L N ch b0 A : Set) (n : Nat) : Set :=
+  if n = 0 then A ∪ {b0} else skolemStep(L, N, ch, b0, skolemStage(L, N, ch, b0, A, n - 1))
+
+def skolemStages (L N ch b0 A : Set) : Set := {skolemStage(L, N, ch, b0, A, n) | n ∈ ℕ}
+def skolemHull (L N ch b0 A : Set) : Set := ⋃ skolemStages(L, N, ch, b0, A)
+
+private theorem skolemStage.zero (L N ch b0 A : Set)
+  shows skolemStage(L, N, ch, b0, A, 0) = A ∪ {b0}
+proof
+  rw skolemStage
+  simp
+
+private theorem skolemStage.succ (L N ch b0 A : Set) (k : Nat)
+  shows skolemStage(L, N, ch, b0, A, succ(k)) =
+    skolemStep(L, N, ch, b0, skolemStage(L, N, ch, b0, A, k))
+proof
+  rw skolemStage
+  have previous : succ(k) - 1 = k by omega
+  have nonzero : ¬(succ(k) = 0) by omega
+  simp [previous, nonzero]
+
+private theorem skolemStage.grows (L N ch b0 A : Set) (k : Nat)
+  shows skolemStage(L, N, ch, b0, A, k) ⊆ skolemStage(L, N, ch, b0, A, succ(k))
+proof
+  rw skolemStage.succ
+  intros y hy
+  unfold skolemStep
+  simp [hy]
+
+private theorem skolemStage.mono (L N ch b0 A : Set) (m n : Nat)
+  requires le : m ≤ n
+  shows skolemStage(L, N, ch, b0, A, m) ⊆ skolemStage(L, N, ch, b0, A, n)
+proof
+  induction n
+  | zero =>
+    intro atMost
+    have same : m = 0 by arith
+    rw same
+    exact Subset.reflexive
+  | succ(k) using ih =>
+    intro atMost
+    have split : m = succ(k) ∨ m ≤ k by arith
+    cases split with same | below
+    . rw same
+      exact Subset.reflexive
+    . have earlier := ih with below
+      exact Subset.transitive with earlier, (skolemStage.grows at L, N, ch, b0, A, k)
+
+private theorem skolemHull.stage_iff (L N ch b0 A y : Set)
+  shows y ∈ skolemHull(L, N, ch, b0, A) ↔ ∃ n ∈ ℕ, y ∈ skolemStage(L, N, ch, b0, A, n)
+proof
+  constructor
+  . intro member
+    unfold skolemHull at member
+    obtain ⟨stage, inStages, inStage⟩ := union.membership.forward with member
+    simp [skolemStages] at inStages
+    obtain ⟨n, hn, same⟩ := inStages
+    rw ← same at inStage
+    exact ⟨n, hn, inStage⟩
+  . intro staged
+    obtain ⟨n, hn, inStage⟩ := staged
+    have nNat := nat.omega.backward with hn
+    unfold skolemHull
+    apply union.membership.backward
+    have listed : skolemStage(L, N, ch, b0, A, n) ∈ skolemStages(L, N, ch, b0, A)
+      simp [skolemStages, hn]
+    exact ⟨skolemStage(L, N, ch, b0, A, n), listed, inStage⟩
+
+private theorem paramAssignment.assignment (N b0 ps : Set)
+  requires base : b0 ∈ Structure.universe(N)
+  shows paramAssignment(N, b0, ps) ∈ assignments(N)
+proof
+  have values : ∀ i ∈ ℕ, listCoefficient{Structure.universe(N)}(b0,
+      listIn{Structure.universe(N)}(ps), i) ∈ Structure.universe(N)
+    intros i hi
+    have iNat := nat.omega.backward with hi
+    exact listCoefficient.closed with base
+  have function : paramAssignment(N, b0, ps) : ℕ → Structure.universe(N)
+    unfold paramAssignment
+    typecheck
+  exact assignments.mem_iff.backward with function
+
+private theorem witnessSet.subset (N φ x s : Set)
+  shows witnessSet(N, φ, x, s) ⊆ Structure.universe(N)
+proof
+  intros b hb
+  unfold witnessSet at hb
+  simp at hb
+  exact hb.left
+
+-- The chosen answer is an element of N, and a witness when there is one.
+private theorem skolemWitness.element (N ch b0 φ x ps : Set)
+  requires choice : SubsetChoice(ch, Structure.universe(N))
+  requires base : b0 ∈ Structure.universe(N)
+  shows skolemWitness(N, ch, b0, φ, x, ps) ∈ Structure.universe(N)
+proof
+  unfold skolemWitness
+  by_cases found : Nonempty(witnessSet(N, φ, x, paramAssignment(N, b0, ps)))
+  . simp [found]
+    have chosen := SubsetChoice.member with choice, (witnessSet.subset at N, φ, x,
+      paramAssignment(N, b0, ps)), found
+    exact (witnessSet.subset at N, φ, x, paramAssignment(N, b0, ps)) with
+      ch[witnessSet(N, φ, x, paramAssignment(N, b0, ps))], chosen
+  . simp [found]
+
+private theorem skolemWitness.witnesses (N ch b0 φ x ps b : Set)
+  requires choice : SubsetChoice(ch, Structure.universe(N))
+  requires element : b ∈ Structure.universe(N)
+  requires holds : N ⊨ φ[assign(paramAssignment(N, b0, ps), x, b)]
+  shows N ⊨ φ[assign(paramAssignment(N, b0, ps), x, skolemWitness(N, ch, b0, φ, x, ps))]
+proof
+  have inSet : b ∈ witnessSet(N, φ, x, paramAssignment(N, b0, ps))
+    unfold witnessSet
+    simp [element, holds]
+  have found : Nonempty(witnessSet(N, φ, x, paramAssignment(N, b0, ps))) := ⟨b, inSet⟩
+  have chosen := SubsetChoice.member with choice, (witnessSet.subset at N, φ, x,
+    paramAssignment(N, b0, ps)), found
+  unfold witnessSet at chosen
+  simp at chosen
+  unfold skolemWitness
+  simp [found]
+
+private theorem skolemStep.subset (L N ch b0 B : Set)
+  requires structure : Structure(N, L)
+  requires choice : SubsetChoice(ch, Structure.universe(N))
+  requires base : b0 ∈ Structure.universe(N)
+  requires inside : B ⊆ Structure.universe(N)
+  shows skolemStep(L, N, ch, b0, B) ⊆ Structure.universe(N)
+proof
+  obtain ⟨shape, signature, inhabited, funcTyped, relTyped⟩ := structure
+  intros y hy
+  unfold skolemStep at hy
+  simp at hy
+  rcases hy with old | answer | value
+  . exact inside with y, old
+  . unfold skolemWitnesses at answer
+    simp at answer
+    obtain ⟨q, hq, same⟩ := answer
+    rw ← same
+    exact skolemWitness.element with choice, base
+  . unfold funcValues at value
+    simp at value
+    obtain ⟨q, hq, same⟩ := value
+    unfold funcQueries at hq
+    simp at hq
+    obtain ⟨pair, arguments⟩ := hq
+    obtain ⟨bound, f, hf, xs, hxs, split⟩ := product.membership.forward with pair
+    rw [split, fst.pair, snd.pair] at arguments
+    rw [← same, split, fst.pair, snd.pair]
+    exact FunctionBetween.apply_closed with (funcTyped with f, hf), arguments
+
+private theorem skolemStage.subset (L N ch b0 A : Set) (n : Nat)
+  requires structure : Structure(N, L)
+  requires choice : SubsetChoice(ch, Structure.universe(N))
+  requires base : b0 ∈ Structure.universe(N)
+  requires sub : A ⊆ Structure.universe(N)
+  shows skolemStage(L, N, ch, b0, A, n) ⊆ Structure.universe(N)
+proof
+  induction n
+  | zero =>
+    rw skolemStage.zero
+    intros y hy
+    simp at hy
+    cases hy with old | new
+    . exact sub with y, old
+    . rw new
+      exact base
+  | succ(k) using ih =>
+    rw skolemStage.succ
+    exact skolemStep.subset with structure, choice, base, ih
+
+private theorem skolemStep.countable (L N ch b0 B : Set)
+  requires countable : CountableSignature(L)
+  requires structure : Structure(N, L)
+  requires choice : SubsetChoice(ch, Structure.universe(N))
+  requires base : b0 ∈ Structure.universe(N)
+  requires inside : B ⊆ Structure.universe(N)
+  requires small : Countable(B)
+  shows Countable(skolemStep(L, N, ch, b0, B))
+proof
+  have kept := countable
+  obtain ⟨signature, funsCountable, relsCountable⟩ := kept
+  have kept' := structure
+  obtain ⟨shape, signature', inhabited, funcTyped, relTyped⟩ := kept'
+  have listsCountable := lists.countable with small
+  have queriesCountable : Countable(skolemQueries(L, B))
+    unfold skolemQueries
+    have inner := Countable.product with naturals.countable, listsCountable
+    exact Countable.product with (formulas.countable with countable), inner
+  have answers : (q ∈ skolemQueries(L, B) ↦ skolemWitness(N, ch, b0, fst(q), fst(snd(q)),
+      snd(snd(q)))) : skolemQueries(L, B) → Structure.universe(N)
+    have values : ∀ q ∈ skolemQueries(L, B),
+        skolemWitness(N, ch, b0, fst(q), fst(snd(q)), snd(snd(q))) ∈ Structure.universe(N)
+      intros q hq
+      exact skolemWitness.element with choice, base
+    typecheck
+  have witnessesCountable : Countable(skolemWitnesses(L, N, ch, b0, B))
+    have image := Countable.image with answers, queriesCountable
+    apply Countable.subset with image
+    intros y hy
+    unfold skolemWitnesses at hy
+    simp at hy
+    obtain ⟨q, hq, same⟩ := hy
+    have element := skolemWitness.element at N, ch, b0, fst(q), fst(snd(q)), snd(snd(q))
+      with choice, base
+    unfold functionImage
+    rw ← same
+    simp [element]
+    refine ⟨q, hq, ?_⟩
+    simp [hq]
+  have funcQueriesCountable : Countable(funcQueries(L, N, B))
+    have whole := Countable.product with funsCountable, listsCountable
+    apply Countable.subset with whole
+    intros q hq
+    unfold funcQueries at hq
+    simp at hq
+    exact hq.left
+  have valuesOf : ∀ q ∈ funcQueries(L, N, B),
+      Structure.func(N)(fst(q))(snd(q)) ∈ Structure.universe(N)
+    intros q hq
+    unfold funcQueries at hq
+    simp at hq
+    obtain ⟨pair, arguments⟩ := hq
+    obtain ⟨bound, f, hf, xs, hxs, split⟩ := product.membership.forward with pair
+    rw [split, fst.pair, snd.pair] at arguments
+    rw [split, fst.pair, snd.pair]
+    exact FunctionBetween.apply_closed with (funcTyped with f, hf), arguments
+  have operations : (q ∈ funcQueries(L, N, B) ↦ Structure.func(N)(fst(q))(snd(q))) :
+      funcQueries(L, N, B) → Structure.universe(N)
+    typecheck
+  have valuesCountable : Countable(funcValues(L, N, B))
+    have image := Countable.image with operations, funcQueriesCountable
+    apply Countable.subset with image
+    intros y hy
+    unfold funcValues at hy
+    simp at hy
+    obtain ⟨q, hq, same⟩ := hy
+    have element := valuesOf with q, hq
+    unfold functionImage
+    rw ← same
+    simp [element]
+    refine ⟨q, hq, ?_⟩
+    simp [hq]
+  unfold skolemStep
+  have first := Countable.union2 with small, witnessesCountable
+  exact Countable.union2 with first, valuesCountable
+
+private theorem skolemStage.countable (L N ch b0 A : Set) (n : Nat)
+  requires countable : CountableSignature(L)
+  requires structure : Structure(N, L)
+  requires choice : SubsetChoice(ch, Structure.universe(N))
+  requires base : b0 ∈ Structure.universe(N)
+  requires sub : A ⊆ Structure.universe(N)
+  requires small : Countable(A)
+  shows Countable(skolemStage(L, N, ch, b0, A, n))
+proof
+  induction n
+  | zero =>
+    rw skolemStage.zero
+    have point := Countable.of_finite with (Finite.singleton at b0)
+    exact Countable.union2 with small, point
+  | succ(k) using ih =>
+    have inside := skolemStage.subset at L, N, ch, b0, A, k with structure, choice, base, sub
+    rw skolemStage.succ
+    exact skolemStep.countable with countable, structure, choice, base, inside, ih
+
+private theorem skolemHull.subset (L N ch b0 A : Set)
+  requires structure : Structure(N, L)
+  requires choice : SubsetChoice(ch, Structure.universe(N))
+  requires base : b0 ∈ Structure.universe(N)
+  requires sub : A ⊆ Structure.universe(N)
+  shows skolemHull(L, N, ch, b0, A) ⊆ Structure.universe(N)
+proof
+  intros y hy
+  obtain ⟨n, hn, inStage⟩ := skolemHull.stage_iff.forward with hy
+  have nNat := nat.omega.backward with hn
+  exact (skolemStage.subset at L, N, ch, b0, A, n with structure, choice, base, sub) with y, inStage
+
+private theorem skolemStage.in_hull (L N ch b0 A : Set) (n : Nat)
+  shows skolemStage(L, N, ch, b0, A, n) ⊆ skolemHull(L, N, ch, b0, A)
+proof
+  intros y hy
+  have nMember : n ∈ ℕ by typecheck
+  exact skolemHull.stage_iff.backward with ⟨n, nMember, hy⟩
+
+private theorem skolemHull.countable (L N ch b0 A : Set)
+  requires countable : CountableSignature(L)
+  requires structure : Structure(N, L)
+  requires choice : SubsetChoice(ch, Structure.universe(N))
+  requires base : b0 ∈ Structure.universe(N)
+  requires sub : A ⊆ Structure.universe(N)
+  requires small : Countable(A)
+  shows Countable(skolemHull(L, N, ch, b0, A))
+proof
+  have values : ∀ n ∈ ℕ, skolemStage(L, N, ch, b0, A, n) ∈ 𝒫(Structure.universe(N))
+    intros n hn
+    have nNat := nat.omega.backward with hn
+    apply set.powerset.backward
+    exact skolemStage.subset at L, N, ch, b0, A, n with structure, choice, base, sub
+  have stages : (n ∈ ℕ ↦ skolemStage(L, N, ch, b0, A, n)) : ℕ → 𝒫(Structure.universe(N))
+    typecheck
+  have family : Countable(skolemStages(L, N, ch, b0, A))
+    have image := Countable.image with stages, naturals.countable
+    apply Countable.subset with image
+    intros S hS
+    unfold skolemStages at hS
+    simp at hS
+    obtain ⟨n, hn, same⟩ := hS
+    have element := values with n, hn
+    unfold functionImage
+    rw ← same
+    simp [element]
+    refine ⟨n, hn, ?_⟩
+    simp [hn]
+  have members : ∀ S ∈ skolemStages(L, N, ch, b0, A), Countable(S)
+    intros S hS
+    unfold skolemStages at hS
+    simp at hS
+    obtain ⟨n, hn, same⟩ := hS
+    have nNat := nat.omega.backward with hn
+    rw ← same
+    exact skolemStage.countable with countable, structure, choice, base, sub, small
+  unfold skolemHull
+  exact Countable.union with family, members
+
+-- Finitely many points of the hull lie in one stage.
+private theorem skolemHull.prefix_in_stage (L N ch b0 A s : Set) (m : Nat)
+  requires hull : ∀ k, Nat(k) → k < m → s(k) ∈ skolemHull(L, N, ch, b0, A)
+  shows ∃ n ∈ ℕ, ∀ k, Nat(k) → k < m → s(k) ∈ skolemStage(L, N, ch, b0, A, n)
+proof
+  induction m
+  | zero =>
+    intro hull
+    have zeroMember : 0 ∈ ℕ by typecheck
+    refine ⟨0, zeroMember, ?_⟩
+    intros k kNat bound
+    exfalso
+    arith
+  | succ(j) using ih =>
+    intro hull
+    have earlier : ∀ k, Nat(k) → k < j → s(k) ∈ skolemHull(L, N, ch, b0, A)
+      intros k kNat bound
+      have wider : k < succ(j) by arith
+      exact hull with k, kNat, wider
+    obtain ⟨a, ha, below⟩ := ih with earlier
+    have last : j < succ(j) by arith
+    obtain ⟨b, hb, inStage⟩ := skolemHull.stage_iff.forward with (hull with j, last)
+    have aNat := nat.omega.backward with ha
+    have bNat := nat.omega.backward with hb
+    have leftBound : a ≤ a + b by arith
+    have rightBound : b ≤ a + b by arith
+    have sumMember : a + b ∈ ℕ by typecheck
+    refine ⟨a + b, sumMember, ?_⟩
+    intros k kNat bound
+    have split : k < j ∨ k = j by arith
+    cases split with before | same
+    . exact (skolemStage.mono at L, N, ch, b0, A, a, a + b with leftBound) with s(k),
+        (below with k, kNat, before)
+    . rw same
+      exact (skolemStage.mono at L, N, ch, b0, A, b, a + b with rightBound) with s(j), inStage
+
+-- A list over the hull is a list over one stage.
+private theorem skolemHull.list_in_stage (L N ch b0 A : Set) (xs : List(skolemHull(L, N, ch, b0, A)))
+  shows ∃ n ∈ ℕ, List(skolemStage(L, N, ch, b0, A, n), xs)
+proof
+  induction xs
+  | List.nil =>
+    have zeroMember : 0 ∈ ℕ by typecheck
+    refine ⟨0, zeroMember, ?_⟩
+    typecheck
+  | List.cons(y, rest) using ih =>
+    obtain ⟨a, ha, inStage⟩ := skolemHull.stage_iff.forward with assumption
+    obtain ⟨b, hb, restList⟩ := ih
+    have aNat := nat.omega.backward with ha
+    have bNat := nat.omega.backward with hb
+    have leftBound : a ≤ a + b by arith
+    have rightBound : b ≤ a + b by arith
+    have headIn := (skolemStage.mono at L, N, ch, b0, A, a, a + b with leftBound) with y, inStage
+    have restWeak := List.weaken at skolemStage(L, N, ch, b0, A, b),
+      skolemStage(L, N, ch, b0, A, a + b), rest with
+      (skolemStage.mono at L, N, ch, b0, A, b, a + b with rightBound)
+    have sumMember : a + b ∈ ℕ by typecheck
+    refine ⟨a + b, sumMember, ?_⟩
+    typecheck
+
+-- Closing a countable set under witnesses for every formula with
+-- parameters in it, ω times, gives a set that passes the Tarski–Vaught
+-- test and is closed under the operations.
+theorem LowenheimSkolem.downward (L N A : Set)
+  requires countable : CountableSignature(L)
+  requires structure : Structure(N, L)
+  requires sub : A ⊆ Structure.universe(N)
+  requires small : Countable(A)
+  shows ∃ M, ElementarySubstructure(L, M, N) ∧ A ⊆ Structure.universe(M) ∧
+    Countable(Structure.universe(M))
+proof
+  obtain ⟨shape, signature, inhabited, funcTyped, relTyped⟩ := structure
+  obtain ⟨b0, base⟩ := inhabited
+  obtain ⟨ch, choice⟩ := SubsetChoice.exists at Structure.universe(N)
+  have hullSub := skolemHull.subset with structure, choice, base, sub
+  have first := skolemStage.in_hull at L, N, ch, b0, A, 0
+  rw skolemStage.zero at first
+  have baseIn : b0 ∈ skolemHull(L, N, ch, b0, A)
+    have member : b0 ∈ A ∪ {b0} by simp
+    exact first with b0, member
+  have covers : A ⊆ skolemHull(L, N, ch, b0, A)
+    intros a ha
+    have member : a ∈ A ∪ {b0} by simp [ha]
+    exact first with a, member
+  -- The hull is closed under the operations of N.
+  have closed : ClosedUnder(L, N, skolemHull(L, N, ch, b0, A))
+    intros f hf xs hxs
+    have arity := FunctionBetween.apply_closed with (signature.right.left), hf
+    have listed := (tuples.mem_iff.forward with hxs).left
+    obtain ⟨n, hn, listN⟩ := skolemHull.list_in_stage with listed
+    have nNat := nat.omega.backward with hn
+    have wide := (tuples.mono at skolemHull(L, N, ch, b0, A), Structure.universe(N),
+      Signature.funArity(L)(f) with hullSub) with xs, hxs
+    have listMember := lists.membership.backward with listN
+    have pair := product.pair at f, xs, Signature.funs(L), lists(skolemStage(L, N, ch, b0, A, n))
+      with hf, listMember
+    have query : (f, xs) ∈ funcQueries(L, N, skolemStage(L, N, ch, b0, A, n))
+      unfold funcQueries
+      simp [pair]
+      rwa [fst.pair, snd.pair]
+    have evaluated : Structure.func(N)(fst((f, xs)))(snd((f, xs))) = Structure.func(N)(f)(xs)
+      rw [fst.pair, snd.pair]
+    have valued : Structure.func(N)(f)(xs) ∈ funcValues(L, N, skolemStage(L, N, ch, b0, A, n))
+      exact funcValues.membership.backward with ⟨(f, xs), query, evaluated⟩
+    have stepped : Structure.func(N)(f)(xs) ∈ skolemStage(L, N, ch, b0, A, succ(n))
+      rw skolemStage.succ
+      unfold skolemStep
+      simp [valued]
+    exact (skolemStage.in_hull at L, N, ch, b0, A, succ(n)) with Structure.func(N)(f)(xs), stepped
+  obtain ⟨substructure, universe⟩ := induced.substructure with structure, hullSub, ⟨b0, baseIn⟩, closed
+  -- The Tarski–Vaught test: a witness in N is answered in the hull.
+  have witnesses : ∀ φ ∈ formulas(L), ∀ x ∈ ℕ,
+      ∀ s ∈ assignments(induced(L, N, skolemHull(L, N, ch, b0, A))),
+      (∃ b ∈ Structure.universe(N), N ⊨ φ[assign(s, x, b)]) →
+        (∃ a ∈ Structure.universe(induced(L, N, skolemHull(L, N, ch, b0, A))),
+          N ⊨ φ[assign(s, x, a)])
+    intros φ hφ x hx s hs found
+    obtain ⟨b, hb, holds⟩ := found
+    have function := assignments.mem_iff.forward with hs
+    rw universe at function
+    have valuesN : ∀ i ∈ ℕ, s(i) ∈ Structure.universe(N)
+      intros i hi
+      exact hullSub with s(i), (FunctionBetween.apply_closed with function, hi)
+    have functionN := FunctionBetween.codomain_of_values with function, valuesN
+    have sN := assignments.mem_iff.backward with functionN
+    obtain ⟨finite, natural⟩ := freeVars.finite with hφ
+    obtain ⟨top, topNat, bounded⟩ := Finite.naturals_bounded with natural, finite
+    have shift : ∀ k, Nat(k) → 0 + k = k
+      intros k kNat
+      arith
+    have inHull : ∀ k, Nat(k) → k < succ(top) → s(k) ∈ skolemHull(L, N, ch, b0, A)
+      intros k kNat bound
+      have kMember : k ∈ ℕ by typecheck
+      exact FunctionBetween.apply_closed with function, kMember
+    obtain ⟨n, hn, inStage⟩ := skolemHull.prefix_in_stage at L, N, ch, b0, A, s, succ(top)
+      with inHull
+    have nNat := nat.omega.backward with hn
+    have valuesStage : ∀ k, Nat(k) → k < succ(top) →
+        s(0 + k) ∈ skolemStage(L, N, ch, b0, A, n)
+      intros k kNat bound
+      rw (shift with k, kNat)
+      exact inStage with k, kNat, bound
+    have windowN : ∀ k, Nat(k) → k < succ(top) → s(0 + k) ∈ Structure.universe(N)
+      intros k kNat bound
+      rw (shift with k, kNat)
+      exact hullSub with s(k), (inHull with k, kNat, bound)
+    have listStage := coefficientWindow.closed_below with valuesStage
+    have listN := coefficientWindow.closed_below at Structure.universe(N), s, 0, succ(top)
+      with windowN
+    have psMember := lists.membership.backward with listStage
+    have paAssignment := paramAssignment.assignment at N, b0, coefficientWindow(s, 0, succ(top))
+      with base
+    have agree : ∀ i ∈ freeVars(φ),
+        paramAssignment(N, b0, coefficientWindow(s, 0, succ(top)))(i) = s(i)
+      intros i hi
+      have iMember := natural with i, hi
+      have iNat := nat.omega.backward with iMember
+      have bound := Less.of_membership with (bounded with i, hi)
+      unfold paramAssignment
+      simp [iMember]
+      rw coefficientWindow.coefficient_below at Structure.universe(N), b0, s, 0, succ(top), i
+        with windowN, bound
+      rw (shift with i, iNat)
+    have agreeAt : ∀ c ∈ Structure.universe(N), ∀ i ∈ freeVars(φ),
+        assign(s, x, c)(i) = assign(paramAssignment(N, b0, coefficientWindow(s, 0, succ(top))), x, c)(i)
+      intros c hc i hi
+      have iMember := natural with i, hi
+      by_cases same : i = x
+      . rw [same, (assign.same with sN, hx), (assign.same with paAssignment, hx)]
+      . rw [(assign.other with sN, iMember, same), (assign.other with paAssignment, iMember, same)]
+        symm
+        exact agree with i, hi
+    have movedS := assign.assignment with sN, hx, hb
+    have movedP := assign.assignment with paAssignment, hx, hb
+    have transfer := Satisfies.coincidence with structure, hφ, movedS, movedP, (agreeAt with b, hb)
+    have holdsP := transfer.forward with holds
+    have answered := skolemWitness.witnesses with choice, hb, holdsP
+    have answer := skolemWitness.element at N, ch, b0, φ, x, coefficientWindow(s, 0, succ(top))
+      with choice, base
+    have inner := product.pair with hx, psMember
+    have query : (φ, (x, coefficientWindow(s, 0, succ(top)))) ∈
+        skolemQueries(L, skolemStage(L, N, ch, b0, A, n))
+      unfold skolemQueries
+      exact product.pair with hφ, inner
+    have listed : skolemWitness(N, ch, b0, φ, x, coefficientWindow(s, 0, succ(top))) ∈
+        skolemWitnesses(L, N, ch, b0, skolemStage(L, N, ch, b0, A, n))
+      have evaluated : skolemWitness(N, ch, b0, fst((φ, (x, coefficientWindow(s, 0, succ(top))))),
+          fst(snd((φ, (x, coefficientWindow(s, 0, succ(top)))))),
+          snd(snd((φ, (x, coefficientWindow(s, 0, succ(top))))))) =
+          skolemWitness(N, ch, b0, φ, x, coefficientWindow(s, 0, succ(top)))
+        rw [fst.pair, snd.pair, fst.pair, snd.pair]
+      exact skolemWitnesses.membership.backward with
+        ⟨(φ, (x, coefficientWindow(s, 0, succ(top)))), query, evaluated⟩
+    have stepped : skolemWitness(N, ch, b0, φ, x, coefficientWindow(s, 0, succ(top))) ∈
+        skolemStage(L, N, ch, b0, A, succ(n))
+      rw skolemStage.succ
+      unfold skolemStep
+      simp [listed]
+    have inM := (skolemStage.in_hull at L, N, ch, b0, A, succ(n)) with
+      skolemWitness(N, ch, b0, φ, x, coefficientWindow(s, 0, succ(top))), stepped
+    have movedS' := assign.assignment with sN, hx, answer
+    have movedP' := assign.assignment with paAssignment, hx, answer
+    have back := Satisfies.coincidence with structure, hφ, movedS', movedP', (agreeAt with
+      skolemWitness(N, ch, b0, φ, x, coefficientWindow(s, 0, succ(top))), answer)
+    rw universe
+    exact ⟨skolemWitness(N, ch, b0, φ, x, coefficientWindow(s, 0, succ(top))), inM,
+      (back.backward with answered)⟩
+  have elementary := TarskiVaught.test with substructure, witnesses
+  have small' := skolemHull.countable with countable, structure, choice, base, sub, small
+  refine ⟨induced(L, N, skolemHull(L, N, ch, b0, A)), elementary, ?_, ?_⟩
+  . rw universe
+    exact covers
+  . rw universe
+    exact small'
+
+-- Every satisfiable theory in a countable signature has a countable model:
+-- an elementary substructure satisfies the same sentences.
+theorem LowenheimSkolem.countable_model (L T : Set)
+  requires countable : CountableSignature(L)
+  requires theory : Theory(L, T)
+  requires satisfiable : Satisfiable(L, T)
+  shows ∃ M, ModelOf(L, M, T) ∧ Countable(Structure.universe(M))
+proof
+  obtain ⟨N, model⟩ := satisfiable
+  obtain ⟨structure, holds⟩ := model
+  have none := empty.subset at Structure.universe(N)
+  have small := Countable.of_finite with Finite.empty
+  obtain ⟨M, elementary, _, countableM⟩ := LowenheimSkolem.downward with countable, structure, none, small
+  have equivalent := ElementarySubstructure.elementarily_equivalent with elementary
+  have structureM := elementary.left.left
+  refine ⟨M, ⟨structureM, ?_⟩, countableM⟩
+  intros σ hσ
+  have sentences := theory
+  unfold Theory at sentences
+  have sentence := sentences with σ, hσ
+  have inN := theoryOf.membership.backward at L, N, σ with ⟨sentence, (holds with σ, hσ)⟩
+  unfold ElementarilyEquivalent at equivalent
+  rw ← equivalent at inN
+  exact (theoryOf.membership.forward with inN).right
+
+-- Categoricity in ℵ₀: any two countably infinite models are isomorphic.
+predicate CountablyCategorical (L T : Set) :=
+  ∀ M, ∀ N, ModelOf(L, M, T) → ModelOf(L, N, T) →
+    Countable(Structure.universe(M)) → Infinite(Structure.universe(M)) →
+    Countable(Structure.universe(N)) → Infinite(Structure.universe(N)) →
+    Isomorphic(L, M, N)
+
+predicate NoFiniteModels (L T : Set) :=
+  ∀ M, ModelOf(L, M, T) → Infinite(Structure.universe(M))
+
+-- The Łoś–Vaught test, in ℵ₀: a satisfiable theory in a countable
+-- signature, without finite models and categorical in ℵ₀, is complete.
+-- If T decided neither σ nor ¬σ, the countable models of T ∪ {σ} and of
+-- T ∪ {¬σ} would be isomorphic.
+theorem LosVaught.test (L T : Set)
+  requires countable : CountableSignature(L)
+  requires theory : Theory(L, T)
+  requires satisfiable : Satisfiable(L, T)
+  requires infinite : NoFiniteModels(L, T)
+  requires categorical : CountablyCategorical(L, T)
+  shows Complete(L, T)
+proof
+  refine ⟨theory, satisfiable, ?_⟩
+  have sentences := theory
+  unfold Theory at sentences
+  intros σ hσ
+  by_cases entails : Entails(L, T, σ)
+  . left
+    exact entails
+  . right
+    intros M modelM
+    have structureM := modelM.left
+    apply (Models.neg_iff with structureM, hσ).backward
+    intro holdsM
+    apply entails
+    intros N modelN
+    have structureN := modelN.left
+    by_contra failsN
+    -- M is a model of T ∪ {σ} and N of T ∪ {¬σ}; take countable models.
+    have negSentence := sentences.neg_iff.backward with hσ
+    have theoryWith : Theory(L, T ∪ {σ})
+      unfold Theory
+      intros τ hτ
+      simp at hτ
+      cases hτ with old | new
+      . exact sentences with τ, old
+      . rw new
+        exact hσ
+    have theoryWithout : Theory(L, T ∪ {Formula.neg(σ)})
+      intros τ hτ
+      simp at hτ
+      cases hτ with old | new
+      . exact sentences with τ, old
+      . rw new
+        exact negSentence
+    have negN := (Models.neg_iff with structureN, hσ).backward with failsN
+    have satisfiableWith : Satisfiable(L, T ∪ {σ})
+      refine ⟨M, structureM, ?_⟩
+      intros τ hτ
+      simp at hτ
+      cases hτ with old | new
+      . exact modelM.right with τ, old
+      . rw new
+        exact holdsM
+    have satisfiableWithout : Satisfiable(L, T ∪ {Formula.neg(σ)})
+      refine ⟨N, structureN, ?_⟩
+      intros τ hτ
+      simp at hτ
+      cases hτ with old | new
+      . exact modelN.right with τ, old
+      . rw new
+        exact negN
+    obtain ⟨M', modelM', countableM'⟩ := LowenheimSkolem.countable_model with countable,
+      theoryWith, satisfiableWith
+    obtain ⟨N', modelN', countableN'⟩ := LowenheimSkolem.countable_model with countable,
+      theoryWithout, satisfiableWithout
+    have inWith : σ ∈ T ∪ {σ} by simp
+    have inWithout : Formula.neg(σ) ∈ T ∪ {Formula.neg(σ)} by simp
+    have holdsM' := modelM'.right with σ, inWith
+    have negN' := modelN'.right with Formula.neg(σ), inWithout
+    have ofT : ∀ P, ∀ τ, ModelOf(L, P, T ∪ {τ}) → ModelOf(L, P, T)
+      intros P τ model
+      refine ⟨model.left, ?_⟩
+      intros ρ hρ
+      have inUnion : ρ ∈ T ∪ {τ} by simp [hρ]
+      exact model.right with ρ, inUnion
+    have modelTM' := ofT with M', σ, modelM'
+    have modelTN' := ofT with N', Formula.neg(σ), modelN'
+    have infiniteM' := infinite with M', modelTM'
+    have infiniteN' := infinite with N', modelTN'
+    have isomorphic := categorical with M', N', modelTM', modelTN', countableM', infiniteM',
+      countableN', infiniteN'
+    have equivalent := Isomorphic.elementarily_equivalent with isomorphic
+    have inM' := theoryOf.membership.backward at L, M', σ with ⟨hσ, holdsM'⟩
+    unfold ElementarilyEquivalent at equivalent
+    rw equivalent at inM'
+    have holdsN' := (theoryOf.membership.forward with inM').right
+    have failsN' := (Models.neg_iff with modelN'.left, hσ).forward with negN'
+    exact failsN' with holdsN'

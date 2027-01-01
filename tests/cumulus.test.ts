@@ -61,9 +61,31 @@ test("Cumulus source headers stay approachable", () => {
     // them coherent instead of introducing import-only micro-modules.
     // The order of real powers is a ZF module: it gathers its facts from the
     // real modules below choice directly, rather than through Analysis.
-    const synthesisLimit = file.endsWith("/Algebra/MatrixAnnihilator.g17") ? 4
-      : file.endsWith("/Algebra/Polynomial/Nullstellensatz.g17") ? 8
-      : file.endsWith("/Real/PowerOrder.g17") ? 6 : 3;
+    // The model theory modules promoted from their blueprint join logic,
+    // cardinality, lists, and algebra, and import each directly.
+    const synthesisLimits: Readonly<Record<string, number>> = {
+      "/Algebra/MatrixAnnihilator.g17": 4,
+      "/Algebra/Polynomial/Nullstellensatz.g17": 8,
+      "/Real/PowerOrder.g17": 6,
+      "/Logic/Fields.g17": 4,
+      "/Logic/LowenheimSkolem.g17": 8,
+      "/Order/BackAndForth.g17": 7,
+      "/Real/Hyperreal.g17": 4,
+      "/Real/Nonstandard.g17": 5,
+      "/Real/InfinitesimalCalculus.g17": 5,
+      "/Algebra/Field/RootAdjunction.g17": 5,
+      "/Algebra/Field/SplittingRoots.g17": 5,
+      "/Algebra/Field/FiniteFieldExistence.g17": 4,
+      "/Algebra/Field/FiniteFieldClosure.g17": 5,
+      "/Algebra/Field/Finite.g17": 9,
+      "/Algebra/Polynomial/RootCount.g17": 4,
+      "/Logic/Pseudofinite.g17": 4,
+      "/Logic/ParametricPolynomials.g17": 4,
+      "/Logic/AlgebraicallyClosed/RootPatterns.g17": 5,
+      "/Logic/PolynomialMaps.g17": 5,
+      "/Logic/AxGrothendieck.g17": 8,
+    };
+    const synthesisLimit = Object.entries(synthesisLimits).find(([suffix]) => file.endsWith(suffix))?.[1] ?? 3;
     const limit = file.includes("/Real/Analysis/") ? 8 : synthesisLimit;
     // Subject entrypoints only aggregate modules: a top-level file, which the
     // separate root-file test keeps free of implementations, or a file that

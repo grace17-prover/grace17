@@ -1,0 +1,690 @@
+-- A field of characteristic p in which X^(pᵐ) − X has pᵐ distinct roots
+-- for every m ≥ 1: the quotient of a polynomial ring in variables
+-- x(m, i) and y(m, i, i′) by a maximal ideal containing the relations
+-- x(m, i)^(pᵐ) = x(m, i) and (x(m, i) − x(m, i′))·y(m, i, i′) = 1. The
+-- relations with m ≤ N have a common zero in a field of step N of the
+-- splitting construction, so together they generate a proper ideal.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Algebra.Field.FiniteFieldExistence
+import SplittingRoots
+import Polynomial.EvaluationOver
+import Embedding
+import List.IfThenElse
+
+-- rr(m, i), i < pᵐ, are pᵐ distinct roots of X^(pᵐ) − X, for 1 ≤ m ≤ N.
+predicate PowerRootsUpTo (B times unit rr : Set) (p N : Nat) :=
+  ∀ m ∈ ℕ, m ≠ 0 → m ≤ N →
+    (∀ i ∈ pow(p, m), rr((m, i)) ∈ B ∧ monoidPow(times, unit, rr((m, i)), pow(p, m)) = rr((m, i))) ∧
+    (∀ i ∈ pow(p, m), ∀ j ∈ pow(p, m), rr((m, i)) = rr((m, j)) → i = j)
+
+-- The new roots at step N + 1 beside the images of the old ones.
+private def stepRoots (f rr b t : Set, p N : Nat) : Set :=
+  if fst(t) = succ(N) ∧ snd(t) ∈ pow(p, succ(N)) then b(snd(t)) else f(rr(t))
+
+private theorem stages.none (m : Nat)
+  requires nonzero : m ≠ 0
+  requires bound : m ≤ 0
+  shows False
+proof
+  arith
+
+private theorem stages.below_top (m N : Nat)
+  requires bound : m ≤ succ(N)
+  requires other : m ≠ succ(N)
+  shows m ≤ N
+proof
+  arith
+
+private theorem stages.succ_nonzero (N : Nat)
+  shows succ(N) ≠ 0
+proof
+  arith
+
+private theorem stepRoots.top (f rr b t : Set) (p N : Nat)
+  requires inside : fst(t) = succ(N) ∧ snd(t) ∈ pow(p, succ(N))
+  shows stepRoots(f, rr, b, t, p, N) = b(snd(t))
+proof
+  obtain ⟨first, second⟩ := inside
+  unfold stepRoots
+  simp [first, second]
+
+private theorem stepRoots.other (f rr b t : Set) (p N : Nat)
+  requires outside : ¬(fst(t) = succ(N) ∧ snd(t) ∈ pow(p, succ(N)))
+  shows stepRoots(f, rr, b, t, p, N) = f(rr(t))
+proof
+  unfold stepRoots
+  by_cases first : fst(t) = succ(N)
+  . by_cases second : snd(t) ∈ pow(p, succ(N))
+    . exfalso
+      exact outside with ⟨first, second⟩
+    . simp [first, second]
+  . simp [first]
+
+section Stages
+variable (A add z neg mul one : Set)
+variable (p : Nat)
+notation ring R := (A, add, z, neg, mul, one)
+hypothesis field : IsField(R)
+hypothesis prime : Prime(p)
+hypothesis char : ringNat(add, z, one, p) = z
+
+-- For every N a field over R with the roots for every m ≤ N.
+theorem PowerRootsUpTo.exists (N : Nat)
+  shows ∃ B, ∃ plus, ∃ o, ∃ minus, ∃ times, ∃ unit, ∃ f, ∃ rr,
+    IsField(B, plus, o, minus, times, unit) ∧
+    IsRingHom(f, A, add, z, neg, mul, one, B, plus, o, minus, times, unit) ∧
+    FunctionBetween(rr, ℕ × ℕ, B) ∧ PowerRootsUpTo(B, times, unit, rr, p, N)
+proof
+  induction N
+  | zero =>
+    have comm := IsField.comm_ring with field
+    have identityHom := IsRingHom.identity with comm
+    have zeroIn : R[0] ∈ R by typecheck
+    have constant := constantFunction.function at ℕ × ℕ, A, z with zeroIn
+    refine ⟨A, add, z, neg, mul, one, identity(A), constantFunction(ℕ × ℕ, A, z), field,
+      identityHom, constant, ?_⟩
+    intros m mIn nonzero bound
+    exfalso
+    have mNat := nat.omega.backward with mIn
+    exact stages.none with nonzero, bound
+  | K + 1 using ih =>
+    obtain ⟨B, plus, o, minus, times, unit, f, rr, fieldS, hom, rrFunction, roots⟩ := ih
+    have comm := IsField.comm_ring with field
+    have commS := IsField.comm_ring with fieldS
+    have numeral := IsRingHom.numeral_parts at A, add, z, neg, mul, one, B, plus, o, minus, times,
+      unit, f, p with comm, commS, hom
+    have mapsZero := IsRingHom.zero with hom
+    rw [char, mapsZero] at numeral
+    symm at numeral
+    have positive := stages.succ_nonzero at K
+    obtain ⟨C, sum, oc, inverse, product, e, g, fieldC, homC, charC, counted⟩ :=
+      IsField.power_roots at B, plus, o, minus, times, unit, p, succ(K)
+      with fieldS, prime, numeral, positive
+    have commC := IsField.comm_ring with fieldC
+    have nontrivialC := IsField.nontrivial with fieldC
+    obtain ⟨_, equip⟩ := counted
+    obtain ⟨b, bijective⟩ := Equipotent.symmetric with equip
+    have bInjective := bijective.left
+    have bFunction := bInjective.left
+    have gInjective := IsRingHom.field_injective with fieldS, commC, nontrivialC, homC
+    have gFunction := IsRingHom.function with homC
+    have composite := IsRingHom.compose with comm, hom, homC
+    have values : ∀ t ∈ ℕ × ℕ, stepRoots(g, rr, b, t, p, K) ∈ C
+      intros t ht
+      by_cases top : fst(t) = succ(K) ∧ snd(t) ∈ pow(p, succ(K))
+      . have unfolded := stepRoots.top at g, rr, b, t, p, K with top
+        rw unfolded
+        have image := FunctionBetween.apply_closed with bFunction, top.right
+        exact image.left
+      . have unfolded := stepRoots.other at g, rr, b, t, p, K with top
+        rw unfolded
+        have old := FunctionBetween.apply_closed with rrFunction, ht
+        exact FunctionBetween.apply_closed with gFunction, old
+    have stepFunction : (t ∈ ℕ × ℕ ↦ stepRoots(g, rr, b, t, p, K)) : ℕ × ℕ → C by typecheck
+    refine ⟨C, sum, oc, inverse, product, e, compose(g, f, A, B, C),
+      (t ∈ ℕ × ℕ ↦ stepRoots(g, rr, b, t, p, K)), fieldC, composite, stepFunction, ?_⟩
+    intros m mIn nonzero bound
+    have mNat := nat.omega.backward with mIn
+    have applied : ∀ i ∈ pow(p, m), (t ∈ ℕ × ℕ ↦ stepRoots(g, rr, b, t, p, K))((m, i)) =
+        stepRoots(g, rr, b, (m, i), p, K)
+      intros i hi
+      have iNat := natural.member at pow(p, m) with hi
+      have pair := product.pair with mIn, (nat.omega.forward with iNat)
+      simp [pair]
+    by_cases top : m = succ(K)
+    . have stepValue : ∀ i ∈ pow(p, m), stepRoots(g, rr, b, (m, i), p, K) = b(i)
+        intros i hi
+        have inside : fst((m, i)) = succ(K) ∧ snd((m, i)) ∈ pow(p, succ(K))
+          rw [fst.pair, snd.pair, ← top]
+          exact ⟨rfl, hi⟩
+        have value := stepRoots.top at g, rr, b, (m, i), p, K with inside
+        rwa snd.pair at value
+      constructor
+      . intros i hi
+        rw [(applied with i, hi), (stepValue with i, hi)]
+        rw top at hi
+        obtain ⟨bIn, bFixed⟩ := FunctionBetween.apply_closed with bFunction, hi
+        rw top
+        exact ⟨bIn, bFixed⟩
+      . intros i hi j hj same
+        rw [(applied with i, hi), (applied with j, hj), (stepValue with i, hi),
+          (stepValue with j, hj)] at same
+        rw top at hi
+        rw top at hj
+        exact injective.cancel_apply with bInjective, hi, hj, same
+    . have below := stages.below_top with bound, top
+      obtain ⟨oldValues, oldDistinct⟩ := roots with m, mIn, nonzero, below
+      have stepValue : ∀ i ∈ pow(p, m), stepRoots(g, rr, b, (m, i), p, K) = g(rr((m, i)))
+        intros i hi
+        have outside : ¬(fst((m, i)) = succ(K) ∧ snd((m, i)) ∈ pow(p, succ(K)))
+          intro both
+          have first := both.left
+          rw fst.pair at first
+          exact top with first
+        exact stepRoots.other with outside
+      constructor
+      . intros i hi
+        rw [(applied with i, hi), (stepValue with i, hi)]
+        obtain ⟨oldIn, oldFixed⟩ := oldValues with i, hi
+        have imageIn := FunctionBetween.apply_closed with gFunction, oldIn
+        have powers := IsRingHom.power at B, plus, o, minus, times, unit, C, sum, oc, inverse, product,
+          e, g, rr((m, i)), pow(p, m) with commS, commC, homC, oldIn
+        rw oldFixed at powers
+        symm at powers
+        exact ⟨imageIn, powers⟩
+      . intros i hi j hj same
+        rw [(applied with i, hi), (applied with j, hj), (stepValue with i, hi),
+          (stepValue with j, hj)] at same
+        obtain ⟨iIn, _⟩ := oldValues with i, hi
+        obtain ⟨jIn, _⟩ := oldValues with j, hj
+        have equal := injective.cancel_apply with gInjective, iIn, jIn, same
+        exact oldDistinct with i, hi, j, hj, equal
+
+end Stages
+
+-- The values of the relation polynomials under a homomorphism.
+section RelationValues
+variable (A add z neg mul one B plus o minus times unit f : Set)
+notation ring R := (A, add, z, neg, mul, one)
+notation ring S := (B, plus, o, minus, times, unit)
+hypothesis source : IsCommRing(R)
+hypothesis target : IsCommRing(S)
+hypothesis hom : IsRingHom(f, R, S)
+
+theorem IsRingHom.power_relation (x : Set) (n : Nat)
+  requires hx : x ∈ R
+  shows f(R[x ^ n - x]) = S[f(x) ^ n - f(x)]
+proof
+  have ordinary := IsCommRing.ring with source
+  have power := monoidPow.closed with (IsRing.multiplicative with ordinary), hx
+  have negIn := IsRing.neg_closed with ordinary, hx
+  have sum := IsRingHom.add with hom, power, negIn
+  have negated := IsRingHom.neg with hom, hx
+  have powers := IsRingHom.power with source, target, hom, hx
+  rw [sum, negated, powers]
+
+theorem IsRingHom.inverse_relation (x y w : Set)
+  requires hx : x ∈ R
+  requires hy : y ∈ R
+  requires hw : w ∈ R
+  shows f(R[(x - y) * w - 1]) = S[(f(x) - f(y)) * f(w) - 1]
+proof
+  have ordinary := IsCommRing.ring with source
+  have oneIn : R[1] ∈ R by typecheck
+  have negY := IsRing.neg_closed with ordinary, hy
+  have difference : R[x - y] ∈ R by typecheck
+  have product : R[(x - y) * w] ∈ R by typecheck
+  have negOne := IsRing.neg_closed with ordinary, oneIn
+  have sum := IsRingHom.add with hom, product, negOne
+  have times := IsRingHom.mul with hom, difference, hw
+  have inner := IsRingHom.add with hom, hx, negY
+  have negatedY := IsRingHom.neg with hom, hy
+  have negatedOne := IsRingHom.neg with hom, oneIn
+  have unitImage := IsRingHom.one with hom
+  rw [sum, times, inner, negatedY, negatedOne, unitImage]
+
+end RelationValues
+
+section FieldFacts
+variable (B plus o minus times unit : Set)
+notation ring S := (B, plus, o, minus, times, unit)
+hypothesis target : IsCommRing(S)
+
+private theorem sub_self.parts (x : Set)
+  requires hx : x ∈ S
+  shows S[x - x] = S[0]
+proof
+  ring
+
+private theorem inverse_sub.parts (x y : Set)
+  requires hx : x ∈ S
+  requires hy : y ∈ S
+  requires equal : S[x * y] = S[1]
+  shows S[x * y - 1] = S[0]
+proof
+  rw equal
+  ring
+
+private theorem sub_zero.parts (x y : Set)
+  requires hx : x ∈ S
+  requires hy : y ∈ S
+  requires zero : S[x - y] = S[0]
+  shows x = y
+proof
+  have back : x = S[(x - y) + y] by ring
+  rw [back, zero]
+  ring
+
+private theorem inverse_relation.distinct (x y w : Set)
+  requires hx : x ∈ S
+  requires hy : y ∈ S
+  requires hw : w ∈ S
+  requires nontrivial : S[0] ≠ S[1]
+  requires relation : S[(x - y) * w - 1] = S[0]
+  shows x ≠ y
+proof
+  intro same
+  rw same at relation
+  have value : S[(y - y) * w - 1] = S[-1] by ring
+  rw value at relation
+  apply nontrivial
+  have back : S[1] = S[-(-1)] by ring
+  rw [back, relation]
+  ring
+
+end FieldFacts
+
+-- The common zero of the relations with m ≤ N: x(m, i) goes to the i-th
+-- root of step m, y(m, i, j) to the inverse of the difference.
+private def rootAssignment (B plus o minus times unit rr t : Set) : Set :=
+  if fst(snd(t)) = snd(snd(t)) then rr((fst(t), fst(snd(t)))) else
+    (fieldInverse(B, plus, o, minus, times, unit))(plus(rr((fst(t), fst(snd(t)))),
+      minus(rr((fst(t), snd(snd(t)))))))
+
+private theorem rootAssignment.diagonal (B plus o minus times unit rr m i : Set)
+  shows rootAssignment(B, plus, o, minus, times, unit, rr, (m, (i, i))) = rr((m, i))
+proof
+  unfold rootAssignment
+  rw [snd.pair, fst.pair, snd.pair, fst.pair]
+  simp
+
+private theorem rootAssignment.off_diagonal (B plus o minus times unit rr m i j : Set)
+  requires different : i ≠ j
+  shows rootAssignment(B, plus, o, minus, times, unit, rr, (m, (i, j))) =
+    (fieldInverse(B, plus, o, minus, times, unit))(plus(rr((m, i)), minus(rr((m, j)))))
+proof
+  unfold rootAssignment
+  rw [snd.pair, fst.pair, snd.pair, fst.pair]
+  simp [different]
+
+-- The variable x(m, i) and the variable y(m, i, j).
+private def xVar (I A z one m i : Set) : Set := polynomialVariable(I, A, z, one, (m, (i, i)))
+private def yVar (I A z one m i j : Set) : Set := polynomialVariable(I, A, z, one, (m, (i, j)))
+
+section Relations
+variable (I A add z neg mul one : Set)
+variable (p : Nat)
+notation ring R := (A, add, z, neg, mul, one)
+notation ring P := R[I]
+hypothesis field : IsField(R)
+hypothesis indices : I = ℕ × (ℕ × ℕ)
+
+
+-- The relations for 1 ≤ m ≤ N: each x(m, i) is a root of X^(pᵐ) − X, and
+-- x(m, i) − x(m, j) has the inverse y(m, i, j) for i ≠ j.
+private def relations (N : Nat) : Set :=
+  {g ∈ polynomials(I, A, z) | ∃ m ∈ ℕ, m ≠ (0:N) ∧ m ≤ N ∧ (∃ i ∈ pow(p, m), ∃ j ∈ pow(p, m),
+    (i = j ∧ g = P[xVar(I, A, z, one, m, i) ^ pow(p, m) -
+      xVar(I, A, z, one, m, i)]) ∨
+    (i ≠ j ∧ g = P[(xVar(I, A, z, one, m, i) - xVar(I, A, z, one, m, j)) *
+      yVar(I, A, z, one, m, i, j) - 1]))}
+
+private def relationIdeals : Set :=
+  {idealSpan(P, relations(I, A, add, z, neg, mul, one, p, N)) | N ∈ ℕ}
+
+private theorem relations.subset (N : Nat)
+  shows relations(I, A, add, z, neg, mul, one, p, N) ⊆ P
+proof
+  intros g hg
+  exact hg.left
+
+private theorem relations.mono (N M : Nat)
+  requires bound : N ≤ M
+  shows relations(I, A, add, z, neg, mul, one, p, N) ⊆ relations(I, A, add, z, neg, mul, one, p, M)
+proof
+  intros g hg
+  obtain ⟨gIn, m, mIn, nonzero, below, rest⟩ := hg
+  have mNat := nat.omega.backward with mIn
+  have larger := LessEqual.transitive with below, bound
+  exact ⟨gIn, m, mIn, nonzero, larger, rest⟩
+
+-- The relations for m ≤ N generate a proper ideal.
+private theorem relations.proper (N : Nat)
+  requires prime : Prime(p)
+  requires char : ringNat(add, z, one, p) = z
+  shows P[1] ∉ idealSpan(P, relations(I, A, add, z, neg, mul, one, p, N))
+proof
+  have comm := IsField.comm_ring with field
+  have polys := polynomials.comm_ring at I, A, add, z, neg, mul, one with comm
+  obtain ⟨B, plus, o, minus, times, unit, f, rr, fieldF, hom, rrFunction, roots⟩ :=
+    PowerRootsUpTo.exists at A, add, z, neg, mul, one, p, N with field, prime, char
+  have commF := IsField.comm_ring with fieldF
+  have nontrivialF := IsField.nontrivial with fieldF
+  have inverseFunction : fieldInverse(B, plus, o, minus, times, unit) : B → B by typecheck
+  have ordinaryF := IsCommRing.ring with commF
+  have values : ∀ t ∈ I, rootAssignment(B, plus, o, minus, times, unit, rr, t) ∈ B
+    intros t ht
+    rw indices at ht
+    have first := fst.member at t, ℕ, ℕ × ℕ with ht
+    have rest := snd.member at t, ℕ, ℕ × ℕ with ht
+    have second := fst.member at snd(t), ℕ, ℕ with rest
+    have third := snd.member at snd(t), ℕ, ℕ with rest
+    have pairI := product.pair at fst(t), fst(snd(t)), ℕ, ℕ with first, second
+    have pairJ := product.pair at fst(t), snd(snd(t)), ℕ, ℕ with first, third
+    have rootI := FunctionBetween.apply_closed with rrFunction, pairI
+    have rootJ := FunctionBetween.apply_closed with rrFunction, pairJ
+    by_cases diagonal : fst(snd(t)) = snd(snd(t))
+    . have unfolded : rootAssignment(B, plus, o, minus, times, unit, rr, t) =
+          rr((fst(t), fst(snd(t))))
+        unfold rootAssignment
+        simp [diagonal]
+      rw unfolded
+      exact rootI
+    . have unfolded : rootAssignment(B, plus, o, minus, times, unit, rr, t) =
+          (fieldInverse(B, plus, o, minus, times, unit))(plus(rr((fst(t), fst(snd(t)))),
+            minus(rr((fst(t), snd(snd(t)))))))
+        unfold rootAssignment
+        simp [diagonal]
+      rw unfolded
+      have negJ := IsRing.neg_closed with ordinaryF, rootJ
+      have difference := IsRing.add_closed with ordinaryF, rootI, negJ
+      exact FunctionBetween.apply_closed with inverseFunction, difference
+  have vFunction : (t ∈ I ↦ rootAssignment(B, plus, o, minus, times, unit, rr, t)) : I → B
+    by typecheck
+  have evaluation := polynomialAtOver.hom at I, A, add, z, neg, mul, one, B, plus, o, minus, times,
+    unit, f, (t ∈ I ↦ rootAssignment(B, plus, o, minus, times, unit, rr, t)) with comm, commF, hom,
+    vFunction
+  have vanishes : ∀ g ∈ relations(I, A, add, z, neg, mul, one, p, N),
+      polynomialAtOver(I, A, add, z, neg, mul, one, B, plus, o, minus, times, unit, f,
+        (t ∈ I ↦ rootAssignment(B, plus, o, minus, times, unit, rr, t)))(g) = o
+    intros g hg
+    obtain ⟨gIn, m, mIn, nonzero, below, i, hi, j, hj, alternatives⟩ := hg
+    have mNat := nat.omega.backward with mIn
+    obtain ⟨rootValues, distinct⟩ := roots with m, mIn, nonzero, below
+    have iNat := natural.member at pow(p, m) with hi
+    have jNat := natural.member at pow(p, m) with hj
+    have iIn := nat.omega.forward with iNat
+    have jIn := nat.omega.forward with jNat
+    have pairII := product.pair at i, i, ℕ, ℕ with iIn, iIn
+    have pairJJ := product.pair at j, j, ℕ, ℕ with jIn, jIn
+    have pairIJ := product.pair at i, j, ℕ, ℕ with iIn, jIn
+    have indexII : (m, (i, i)) ∈ I
+      rw indices
+      exact product.pair at m, (i, i), ℕ, ℕ × ℕ with mIn, pairII
+    have indexJJ : (m, (j, j)) ∈ I
+      rw indices
+      exact product.pair at m, (j, j), ℕ, ℕ × ℕ with mIn, pairJJ
+    have indexIJ : (m, (i, j)) ∈ I
+      rw indices
+      exact product.pair at m, (i, j), ℕ, ℕ × ℕ with mIn, pairIJ
+    have zeroIn : R[0] ∈ R by typecheck
+    have oneIn : R[1] ∈ R by typecheck
+    have xI := polynomialVariable.member at I, A, z, one, (m, (i, i)) with *
+    have xJ := polynomialVariable.member at I, A, z, one, (m, (j, j)) with *
+    have yIJ := polynomialVariable.member at I, A, z, one, (m, (i, j)) with *
+    have valueI := polynomialAtOver.variable at I, A, add, z, neg, mul, one, B, plus, o, minus, times,
+      unit, f, (t ∈ I ↦ rootAssignment(B, plus, o, minus, times, unit, rr, t)), (m, (i, i))
+      with comm, commF, hom, vFunction, indexII
+    have valueJ := polynomialAtOver.variable at I, A, add, z, neg, mul, one, B, plus, o, minus, times,
+      unit, f, (t ∈ I ↦ rootAssignment(B, plus, o, minus, times, unit, rr, t)), (m, (j, j))
+      with comm, commF, hom, vFunction, indexJJ
+    have valueIJ := polynomialAtOver.variable at I, A, add, z, neg, mul, one, B, plus, o, minus, times,
+      unit, f, (t ∈ I ↦ rootAssignment(B, plus, o, minus, times, unit, rr, t)), (m, (i, j))
+      with comm, commF, hom, vFunction, indexIJ
+    have assignI := rootAssignment.diagonal at B, plus, o, minus, times, unit, rr, m, i
+    have assignJ := rootAssignment.diagonal at B, plus, o, minus, times, unit, rr, m, j
+    simp [indexII] at valueI
+    simp [indexJJ] at valueJ
+    simp [indexIJ] at valueIJ
+    rw assignI at valueI
+    rw assignJ at valueJ
+    obtain ⟨rootI, fixedI⟩ := rootValues with i, hi
+    obtain ⟨rootJ, fixedJ⟩ := rootValues with j, hj
+    cases alternatives with root | inverse
+    . obtain ⟨same, shape⟩ := root
+      rw shape
+      unfold xVar
+      have law := IsRingHom.power_relation at polynomials(I, A, z), polynomialAdd(I, R), P[0],
+        polynomialNeg(I, R), polynomialMul(I, R), P[1], B, plus, o, minus, times, unit,
+        polynomialAtOver(I, A, add, z, neg, mul, one, B, plus, o, minus, times, unit, f,
+          (t ∈ I ↦ rootAssignment(B, plus, o, minus, times, unit, rr, t))),
+        polynomialVariable(I, R, (m, (i, i))), pow(p, m) with polys, commF, evaluation, xI
+      rw [law, valueI, fixedI]
+      exact sub_self.parts at B, plus, o, minus, times, unit, rr((m, i)) with commF, rootI
+    . obtain ⟨different, shape⟩ := inverse
+      rw shape
+      unfold xVar
+      unfold yVar
+      have law := IsRingHom.inverse_relation at polynomials(I, A, z), polynomialAdd(I, R), P[0],
+        polynomialNeg(I, R), polynomialMul(I, R), P[1], B, plus, o, minus, times, unit,
+        polynomialAtOver(I, A, add, z, neg, mul, one, B, plus, o, minus, times, unit, f,
+          (t ∈ I ↦ rootAssignment(B, plus, o, minus, times, unit, rr, t))),
+        polynomialVariable(I, R, (m, (i, i))), polynomialVariable(I, R, (m, (j, j))),
+        polynomialVariable(I, R, (m, (i, j))) with polys, commF, evaluation, xI, xJ, yIJ
+      have assignIJ := rootAssignment.off_diagonal at B, plus, o, minus, times, unit, rr, m, i, j
+        with different
+      rw [law, valueI, valueJ, valueIJ, assignIJ]
+      have negJ := IsRing.neg_closed with ordinaryF, rootJ
+      have differenceIn := IsRing.add_closed with ordinaryF, rootI, negJ
+      have nonzeroDifference : plus(rr((m, i)), minus(rr((m, j)))) ≠ o
+        intro vanish
+        have equal := sub_zero.parts at B, plus, o, minus, times, unit, rr((m, i)), rr((m, j))
+          with commF, rootI, rootJ, vanish
+        exact different with (distinct with i, hi, j, hj, equal)
+      have inverseFact := fieldInverse.inverse at B, plus, o, minus, times, unit,
+        plus(rr((m, i)), minus(rr((m, j)))) with fieldF, differenceIn, nonzeroDifference
+      obtain ⟨_, inverseIn, left, right⟩ := inverseFact
+      exact inverse_sub.parts at B, plus, o, minus, times, unit, plus(rr((m, i)), minus(rr((m, j)))),
+        (fieldInverse(B, plus, o, minus, times, unit))(plus(rr((m, i)), minus(rr((m, j)))))
+        with commF, differenceIn, inverseIn, right
+  intro certificate
+  have bounded := relations.subset at I, A, add, z, neg, mul, one, p, N with field, indices
+  have obstructed := idealSpan.unit_obstructs_vanishing with polys, commF, evaluation, nontrivialF,
+    bounded, certificate
+  exact obstructed with vanishes
+
+-- All the relations together generate a proper ideal.
+private theorem relationIdeals.proper
+  requires prime : Prime(p)
+  requires char : ringNat(add, z, one, p) = z
+  shows IsProperIdeal(P, ⋃relationIdeals(I, A, add, z, neg, mul, one, p))
+proof
+  have comm := IsField.comm_ring with field
+  have polys := polynomials.comm_ring at I, A, add, z, neg, mul, one with comm
+  have zeroNat : 0 ∈ ℕ := nat.omega.forward with Naturals.constructor.zero
+  have inhabited : Nonempty(relationIdeals(I, A, add, z, neg, mul, one, p))
+    refine ⟨idealSpan(P, relations(I, A, add, z, neg, mul, one, p, 0)), ?_⟩
+    exact relationIdeals.membership.backward with ⟨0, zeroNat, rfl⟩
+  have ideals : ∀ J ∈ relationIdeals(I, A, add, z, neg, mul, one, p), IsIdeal(P, J)
+    intros J hJ
+    obtain ⟨N, NIn, same⟩ := relationIdeals.membership.forward with hJ
+    rw ← same
+    exact idealSpan.ideal at polynomials(I, A, z), polynomialAdd(I, R), P[0], polynomialNeg(I, R),
+      polynomialMul(I, R), P[1], relations(I, A, add, z, neg, mul, one, p, N) with polys
+  have nested : ∀ J ∈ relationIdeals(I, A, add, z, neg, mul, one, p),
+      ∀ K ∈ relationIdeals(I, A, add, z, neg, mul, one, p), J ⊆ K ∨ K ⊆ J
+    intros J hJ K hK
+    obtain ⟨N, NIn, sameJ⟩ := relationIdeals.membership.forward with hJ
+    obtain ⟨M, MIn, sameK⟩ := relationIdeals.membership.forward with hK
+    have NNat := nat.omega.backward with NIn
+    have MNat := nat.omega.backward with MIn
+    rw [← sameJ, ← sameK]
+    cases (LessEqual.total at N, M) with le | ge
+    . left
+      have inclusion := relations.mono at I, A, add, z, neg, mul, one, p, N, M with field, indices, le
+      exact idealSpan.mono at polynomials(I, A, z), polynomialAdd(I, R), P[0], polynomialNeg(I, R),
+        polynomialMul(I, R), P[1], relations(I, A, add, z, neg, mul, one, p, N),
+        relations(I, A, add, z, neg, mul, one, p, M) with polys, inclusion,
+        (relations.subset at I, A, add, z, neg, mul, one, p, M with field, indices)
+    . right
+      have inclusion := relations.mono at I, A, add, z, neg, mul, one, p, M, N with field, indices, ge
+      exact idealSpan.mono at polynomials(I, A, z), polynomialAdd(I, R), P[0], polynomialNeg(I, R),
+        polynomialMul(I, R), P[1], relations(I, A, add, z, neg, mul, one, p, M),
+        relations(I, A, add, z, neg, mul, one, p, N) with polys, inclusion,
+        (relations.subset at I, A, add, z, neg, mul, one, p, N with field, indices)
+  have union := IsIdeal.union_chain with inhabited, ideals, nested
+  refine ⟨union, ?_⟩
+  intro member
+  obtain ⟨J, hJ, inside⟩ := union.membership.forward with member
+  obtain ⟨N, NIn, same⟩ := relationIdeals.membership.forward with hJ
+  have NNat := nat.omega.backward with NIn
+  rw ← same at inside
+  exact relations.proper at I, A, add, z, neg, mul, one, p, N with field, indices, prime, char, inside
+
+-- A field of characteristic p over R in which, for every m ≥ 1, the
+-- elements e(m, i), i < pᵐ, are pᵐ distinct roots of X^(pᵐ) − X. Choice
+-- enters for the maximal ideal.
+theorem IsField.power_roots_all_at
+  requires prime : Prime(p)
+  requires char : ringNat(add, z, one, p) = z
+  shows ∃ B, ∃ plus, ∃ o, ∃ minus, ∃ times, ∃ unit, ∃ f, ∃ e,
+    IsField(B, plus, o, minus, times, unit) ∧
+    IsRingHom(f, A, add, z, neg, mul, one, B, plus, o, minus, times, unit) ∧
+    ringNat(plus, o, unit, p) = o ∧ FunctionBetween(e, ℕ × ℕ, B) ∧
+    (∀ N ∈ ℕ, PowerRootsUpTo(B, times, unit, e, p, N))
+proof
+  have comm := IsField.comm_ring with field
+  have polys := polynomials.comm_ring at I, A, add, z, neg, mul, one with comm
+  have proper := relationIdeals.proper with field, indices, prime, char
+  obtain ⟨M, maximal, contains⟩ := IsMaximalIdeal.exists_above with proper
+  have idealM : IsIdeal(P, M) := maximal.left.left
+  have fieldQ := idealQuotient.is_field_of_maximal with polys, maximal
+  have commQ := IsField.comm_ring with fieldQ
+  have nontrivialQ := IsField.nontrivial with fieldQ
+  have distinctQ := Nontrivial.distinct with nontrivialQ
+  have hom := polynomialResidueCoefficients.hom with comm, idealM
+  have projection := idealQuotient.projection_hom with polys, idealM
+  have projectionFunction := IsRingHom.function with projection
+  have kernel := idealQuotient.kernel_eq with polys, idealM
+  have numeral := IsRingHom.numeral_parts with comm, commQ, hom
+  have mapsZero := IsRingHom.zero with hom
+  rw [char, mapsZero] at numeral
+  symm at numeral
+  have zeroIn : R[0] ∈ R by typecheck
+  have oneIn : R[1] ∈ R by typecheck
+  -- Each relation lies in M, so its class vanishes.
+  have killed : ∀ N ∈ ℕ, ∀ g ∈ relations(I, A, add, z, neg, mul, one, p, N),
+      quotientProjection(P, idealRelation(P, M))(g) = ⟦P[0]⟧[P, idealRelation(P, M)]
+    intros N NIn g hg
+    have NNat := nat.omega.backward with NIn
+    have bounded := relations.subset at I, A, add, z, neg, mul, one, p, N with field, indices
+    have spanned := idealSpan.contains at polynomials(I, A, z), polynomialAdd(I, R), P[0],
+      polynomialNeg(I, R), polynomialMul(I, R), relations(I, A, add, z, neg, mul, one, p, N)
+      with bounded
+    have inSpan := spanned with g, hg
+    have family : idealSpan(P, relations(I, A, add, z, neg, mul, one, p, N)) ∈
+        relationIdeals(I, A, add, z, neg, mul, one, p)
+      exact relationIdeals.membership.backward with ⟨N, NIn, rfl⟩
+    have inUnion := (union.subset_of_member with family) with g, inSpan
+    have inM := contains with g, inUnion
+    rw ← kernel at inM
+    obtain ⟨_, vanishes⟩ := ringKernel.membership.forward with inM
+    exact vanishes
+  have indexOf : ∀ t ∈ ℕ × ℕ, (fst(t), (snd(t), snd(t))) ∈ I
+    intros t ht
+    have first := fst.member with ht
+    have second := snd.member with ht
+    rw indices
+    exact product.pair with first, (product.pair at snd(t), snd(t), ℕ, ℕ with second, second)
+  have values : ∀ t ∈ ℕ × ℕ,
+      quotientProjection(P, idealRelation(P, M))(polynomialVariable(I, R, (fst(t), (snd(t), snd(t))))) ∈
+        (P ⧸ idealRelation(P, M))
+    intros t ht
+    have index := indexOf with t, ht
+    have variable := polynomialVariable.member at I, A, z, one, (fst(t), (snd(t), snd(t))) with *
+    exact FunctionBetween.apply_closed with projectionFunction, variable
+  have eFunction : (t ∈ ℕ × ℕ ↦ quotientProjection(P, idealRelation(P, M))(
+      polynomialVariable(I, R, (fst(t), (snd(t), snd(t)))))) : ℕ × ℕ → (P ⧸ idealRelation(P, M))
+    by typecheck
+  refine ⟨(P ⧸ idealRelation(P, M)), quotientBinary(P, idealRelation(P, M), polynomialAdd(I, R)),
+    ⟦P[0]⟧[P, idealRelation(P, M)], quotientUnary(P, idealRelation(P, M), polynomialNeg(I, R)),
+    quotientBinary(P, idealRelation(P, M), polynomialMul(I, R)), ⟦P[1]⟧[P, idealRelation(P, M)],
+    polynomialResidueCoefficients(I, R, M),
+    (t ∈ ℕ × ℕ ↦ quotientProjection(P, idealRelation(P, M))(
+      polynomialVariable(I, R, (fst(t), (snd(t), snd(t)))))),
+    fieldQ, hom, numeral, eFunction, ?_⟩
+  intros N NIn m mIn nonzero bound
+  have NNat := nat.omega.backward with NIn
+  have mNat := nat.omega.backward with mIn
+  have eValue : ∀ i ∈ pow(p, m), (t ∈ ℕ × ℕ ↦ quotientProjection(P, idealRelation(P, M))(
+      polynomialVariable(I, R, (fst(t), (snd(t), snd(t))))))((m, i)) =
+      quotientProjection(P, idealRelation(P, M))(xVar(I, A, z, one, m, i))
+    intros i hi
+    have iNat := natural.member at pow(p, m) with hi
+    have pair := product.pair with mIn, (nat.omega.forward with iNat)
+    unfold xVar
+    simp [pair]
+    rw [fst.pair, snd.pair]
+  have xMember : ∀ i ∈ pow(p, m), xVar(I, A, z, one, m, i) ∈ P
+    intros i hi
+    have iNat := natural.member at pow(p, m) with hi
+    have iIn := nat.omega.forward with iNat
+    have index := indexOf with (m, i), (product.pair at m, i, ℕ, ℕ with mIn, iIn)
+    simp at index
+    unfold xVar
+    exact polynomialVariable.member with *
+  constructor
+  . intros i hi
+    rw (eValue with i, hi)
+    have xIn := xMember with i, hi
+    have relation : P[xVar(I, A, z, one, m, i) ^ pow(p, m) -
+        xVar(I, A, z, one, m, i)] ∈ relations(I, A, add, z, neg, mul, one, p, N)
+      have member : P[xVar(I, A, z, one, m, i) ^ pow(p, m) -
+          xVar(I, A, z, one, m, i)] ∈ P by typecheck
+      apply relations.membership.backward
+      refine ⟨member, m, mIn, nonzero, bound, i, hi, i, hi, ?_⟩
+      left
+      exact ⟨rfl, rfl⟩
+    have vanishes := killed with N, NIn, P[xVar(I, A, z, one, m, i) ^ pow(p, m) -
+      xVar(I, A, z, one, m, i)], relation
+    have law := IsRingHom.power_relation at polynomials(I, A, z), polynomialAdd(I, R), P[0],
+      polynomialNeg(I, R), polynomialMul(I, R), P[1], (P ⧸ idealRelation(P, M)),
+      quotientBinary(P, idealRelation(P, M), polynomialAdd(I, R)), ⟦P[0]⟧[P, idealRelation(P, M)],
+      quotientUnary(P, idealRelation(P, M), polynomialNeg(I, R)),
+      quotientBinary(P, idealRelation(P, M), polynomialMul(I, R)), ⟦P[1]⟧[P, idealRelation(P, M)],
+      quotientProjection(P, idealRelation(P, M)), xVar(I, A, z, one, m, i), pow(p, m)
+      with polys, commQ, projection, xIn
+    rw law at vanishes
+    have image := FunctionBetween.apply_closed with projectionFunction, xIn
+    have powerIn := monoidPow.closed at (P ⧸ idealRelation(P, M)),
+      quotientBinary(P, idealRelation(P, M), polynomialMul(I, R)), ⟦P[1]⟧[P, idealRelation(P, M)],
+      quotientProjection(P, idealRelation(P, M))(xVar(I, A, z, one, m, i)), pow(p, m)
+      with (IsRing.multiplicative with (IsCommRing.ring with commQ)), image
+    have fixed := sub_zero.parts with commQ, image, vanishes
+    exact ⟨image, fixed⟩
+  . intros i hi j hj same
+    rw [(eValue with i, hi), (eValue with j, hj)] at same
+    by_contra different
+    have xI := xMember with i, hi
+    have xJ := xMember with j, hj
+    have iNat := natural.member at pow(p, m) with hi
+    have jNat := natural.member at pow(p, m) with hj
+    have pairIJ := product.pair at i, j, ℕ, ℕ with (nat.omega.forward with iNat),
+      (nat.omega.forward with jNat)
+    have indexIJ : (m, (i, j)) ∈ I
+      rw indices
+      exact product.pair with mIn, pairIJ
+    have yIn : yVar(I, A, z, one, m, i, j) ∈ P
+      unfold yVar
+      exact polynomialVariable.member with *
+    have relation : P[(xVar(I, A, z, one, m, i) - xVar(I, A, z, one, m, j)) *
+        yVar(I, A, z, one, m, i, j) - 1] ∈ relations(I, A, add, z, neg, mul, one, p, N)
+      have member : P[(xVar(I, A, z, one, m, i) -
+          xVar(I, A, z, one, m, j)) * yVar(I, A, z, one, m, i, j) - 1] ∈ P
+        by typecheck
+      apply relations.membership.backward
+      refine ⟨member, m, mIn, nonzero, bound, i, hi, j, hj, ?_⟩
+      right
+      exact ⟨different, rfl⟩
+    have vanishes := killed with N, NIn, P[(xVar(I, A, z, one, m, i) -
+      xVar(I, A, z, one, m, j)) * yVar(I, A, z, one, m, i, j) - 1], relation
+    have law := IsRingHom.inverse_relation at polynomials(I, A, z), polynomialAdd(I, R), P[0],
+      polynomialNeg(I, R), polynomialMul(I, R), P[1], (P ⧸ idealRelation(P, M)),
+      quotientBinary(P, idealRelation(P, M), polynomialAdd(I, R)), ⟦P[0]⟧[P, idealRelation(P, M)],
+      quotientUnary(P, idealRelation(P, M), polynomialNeg(I, R)),
+      quotientBinary(P, idealRelation(P, M), polynomialMul(I, R)), ⟦P[1]⟧[P, idealRelation(P, M)],
+      quotientProjection(P, idealRelation(P, M)), xVar(I, A, z, one, m, i),
+      xVar(I, A, z, one, m, j), yVar(I, A, z, one, m, i, j)
+      with polys, commQ, projection, xI, xJ, yIn
+    rw law at vanishes
+    have imageI := FunctionBetween.apply_closed with projectionFunction, xI
+    have imageJ := FunctionBetween.apply_closed with projectionFunction, xJ
+    have imageY := FunctionBetween.apply_closed with projectionFunction, yIn
+    have apart := inverse_relation.distinct with commQ, imageI, imageJ, imageY, distinctQ, vanishes
+    exact apart with same
+
+end Relations

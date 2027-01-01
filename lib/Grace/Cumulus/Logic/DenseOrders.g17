@@ -1,0 +1,997 @@
+-- The theory of dense linear orders without endpoints: its axioms as
+-- sentences in the signature of one binary relation, ℚ and ℝ as models,
+-- categoricity in ℵ₀ by Cantor's back-and-forth, and completeness by the
+-- Łoś–Vaught test, so that (ℚ, <) and (ℝ, <) are elementarily equivalent.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Logic.DenseOrders
+import LowenheimSkolem
+import Order.BackAndForth
+import Fields
+
+-- One binary relation symbol, named 0, and no function symbols.
+def orderSignature : Set := Signature.mk(∅, {0}, ∅, {(0, 2)})
+
+-- vᵢ < vⱼ.
+def less (i j : Set) : Set :=
+  Formula.rel(0, Term.cons(Term.var(i), Term.cons(Term.var(j), Term.nil)))
+def same (i j : Set) : Set := Formula.eq(Term.var(i), Term.var(j))
+
+def irreflexivity : Set := all(0, Formula.neg(less(0, 0)))
+def transitivity : Set := allBelow(3, imp(Formula.conj(less(0, 1), less(1, 2)), less(0, 2)))
+def trichotomy : Set := allBelow(2, disj(less(0, 1), disj(same(0, 1), less(1, 0))))
+def density : Set := allBelow(2, imp(less(0, 1), Formula.ex(2, Formula.conj(less(0, 2), less(2, 1)))))
+def noLeast : Set := all(0, Formula.ex(1, less(1, 0)))
+def noGreatest : Set := all(0, Formula.ex(1, less(0, 1)))
+
+def dloAxioms : Set :=
+  {irreflexivity} ∪ {transitivity} ∪ {trichotomy} ∪ {density} ∪ {noLeast} ∪ {noGreatest}
+
+-- A strict order on A as an orderSignature-structure; lt holds pairs and
+-- the relation holds the corresponding two-element lists.
+def orderStructure (A lt : Set) : Set := Structure.mk(A, ∅, {(0, pairLists(lt))})
+
+-- A one-point graph is a function on the point.
+private theorem pointGraph.function (a b B : Set)
+  requires hb : b ∈ B
+  shows ({(a, b)} : {a} → B) ∧ {(a, b)}(a) = b
+proof
+  have function : {(a, b)} : {a} → B
+    refine ⟨?_, ?_, ?_⟩
+    . intros p hp
+      have same := singleton.membership.forward with hp
+      rw same
+      exact product.pair with (singleton.self at a), hb
+    . intros x y hxy z hxz
+      unfold relates at hxy
+      unfold relates at hxz
+      have first := singleton.membership.forward with hxy
+      have second := singleton.membership.forward with hxz
+      have yb := (orderedPair.injective with first).right
+      have zb := (orderedPair.injective with second).right
+      rw [yb, zb]
+    . intros x hx
+      have xa := singleton.membership.forward with hx
+      refine ⟨b, hb, ?_⟩
+      unfold relates
+      rw xa
+      exact singleton.self at (a, b)
+  have value := FunctionBetween.apply_value with function, (singleton.self at a),
+    (singleton.self at (a, b))
+  exact ⟨function, value⟩
+
+private theorem orderSignature.parts
+  shows Signature.funs(orderSignature) = ∅ ∧ Signature.rels(orderSignature) = {0} ∧
+    Signature.relArity(orderSignature)(0) = 2
+proof
+  have twoNat : 2 ∈ ℕ by typecheck
+  obtain ⟨order, arity⟩ := pointGraph.function at 0, 2, ℕ with twoNat
+  unfold orderSignature
+  rw [Signature.mk.funs, Signature.mk.rels, Signature.mk.relArity, arity]
+  exact ⟨rfl, rfl, rfl⟩
+
+theorem orderSignature.signature
+  shows Signature(orderSignature)
+proof
+  have twoNat : 2 ∈ ℕ by typecheck
+  obtain ⟨order, arity⟩ := pointGraph.function at 0, 2, ℕ with twoNat
+  have empty := FunctionBetween.empty at ℕ
+  unfold orderSignature
+  exact Signature.intro with empty, order
+
+-- Formulas of the order signature whose variables are among v₀, …, vₙ₋₁.
+private predicate Within (φ n : Set) := φ ∈ formulas(orderSignature) ∧ freeVars(φ) ⊆ n
+
+private theorem within.less (i j n : Set)
+  requires hi : i ∈ n
+  requires hj : j ∈ n
+  requires natural : n ∈ ℕ
+  shows Within(less(i, j), n) ∧ Within(same(i, j), n)
+proof
+  have signature := orderSignature.signature
+  obtain ⟨funs, rels, arity⟩ := orderSignature.parts
+  have nNat := nat.omega.backward with natural
+  have iNat := natural.member at n with i, hi
+  have jNat := natural.member at n with j, hj
+  have termI := terms.var at orderSignature, i with iNat
+  have termJ := terms.var at orderSignature, j with jNat
+  have symbol : 0 ∈ Signature.rels(orderSignature)
+    rw rels
+    exact singleton.self
+  have tuple : Term.var(i) :: Term.var(j) :: [] ∈
+      tuples(terms(orderSignature), Signature.relArity(orderSignature)(0))
+    rw arity
+    exact tuples.two with termI, termJ
+  have atom := formulas.rel with signature, symbol, tuple
+  rw [argList, argList, argList] at atom
+  have varsBelow : termVars(Term.var(i)) ∪ termVars(Term.var(j)) ⊆ n
+    rw [termVars, termVars]
+    intros k hk
+    simp at hk
+    cases hk with isI | isJ
+    . rw isI
+      exact hi
+    . rw isJ
+      exact hj
+  constructor
+  . unfold less
+    refine ⟨atom, ?_⟩
+    rw [freeVars, termVars, termVars, termVars, termVars, termVars]
+    intros k hk
+    simp at hk
+    cases hk with isI | isJ
+    . rw isI
+      exact hi
+    . rw isJ
+      exact hj
+  . unfold same
+    refine ⟨(formulas.eq with termI, termJ), ?_⟩
+    rwa freeVars
+
+private theorem within.neg (φ n : Set)
+  requires inner : Within(φ, n)
+  shows Within(Formula.neg(φ), n)
+proof
+  obtain ⟨formula, vars⟩ := inner
+  refine ⟨(formulas.neg_iff.backward with formula), ?_⟩
+  rwa freeVars
+
+private theorem within.conj (φ ψ n : Set)
+  requires left : Within(φ, n)
+  requires right : Within(ψ, n)
+  shows Within(Formula.conj(φ, ψ), n)
+proof
+  obtain ⟨formulaL, varsL⟩ := left
+  obtain ⟨formulaR, varsR⟩ := right
+  refine ⟨(formulas.conj_iff.backward with ⟨formulaL, formulaR⟩), ?_⟩
+  rw freeVars
+  intros i hi
+  simp at hi
+  cases hi with inL | inR
+  . exact varsL with i, inL
+  . exact varsR with i, inR
+
+private theorem within.imp (φ ψ n : Set)
+  requires left : Within(φ, n)
+  requires right : Within(ψ, n)
+  shows Within(imp(φ, ψ), n) ∧ Within(disj(φ, ψ), n)
+proof
+  have negL := within.neg with left
+  have negR := within.neg with right
+  unfold imp
+  unfold disj
+  exact ⟨(within.neg with (within.conj with left, negR)),
+    (within.neg with (within.conj with negL, negR))⟩
+
+private theorem within.ex (φ : Set) (k : Nat)
+  requires inner : Within(φ, succ(k))
+  shows Within(Formula.ex(k, φ), k) ∧ Within(all(k, φ), k)
+proof
+  obtain ⟨formula, vars⟩ := inner
+  have kNat : k ∈ ℕ by typecheck
+  have below : freeVars(φ) ∖ {k} ⊆ k
+    intros x hx
+    simp at hx
+    have inSuccessor := vars with x, hx.left
+    cases (membership.successor_forward with inSuccessor) with inK | isK
+    . exact inK
+    . exfalso
+      exact hx.right with isK
+  have existential := formulas.ex_iff.backward with ⟨kNat, formula⟩
+  have universal := formulas.all_iff.backward with ⟨kNat, formula⟩
+  have existentialVars : freeVars(Formula.ex(k, φ)) ⊆ k
+    rwa freeVars
+  have universalVars : freeVars(all(k, φ)) ⊆ k
+    rwa freeVars.all
+  exact ⟨⟨existential, existentialVars⟩, ⟨universal, universalVars⟩⟩
+
+private theorem within.sentence (φ : Set) (n : Nat)
+  requires inner : Within(φ, n)
+  shows allBelow(n, φ) ∈ sentences(orderSignature)
+proof
+  obtain ⟨formula, vars⟩ := inner
+  have both := allBelow.sentence with formula, vars
+  exact both.left
+
+-- The axioms as universal closures.
+private theorem dloAxioms.closures
+  shows irreflexivity = allBelow(1, Formula.neg(less(0, 0))) ∧
+    noLeast = allBelow(1, Formula.ex(1, less(1, 0))) ∧
+    noGreatest = allBelow(1, Formula.ex(1, less(0, 1)))
+proof
+  unfold irreflexivity
+  unfold noLeast
+  unfold noGreatest
+  rw [allBelow, allBelow, allBelow, allBelow, allBelow, allBelow]
+  exact ⟨rfl, rfl, rfl⟩
+
+private theorem dloAxioms.bodies
+  shows Within(Formula.neg(less(0, 0)), 1) ∧
+    Within(imp(Formula.conj(less(0, 1), less(1, 2)), less(0, 2)), 3) ∧
+    Within(disj(less(0, 1), disj(same(0, 1), less(1, 0))), 2) ∧
+    Within(imp(less(0, 1), Formula.ex(2, Formula.conj(less(0, 2), less(2, 1)))), 2) ∧
+    Within(Formula.ex(1, less(1, 0)), 1) ∧ Within(Formula.ex(1, less(0, 1)), 1)
+proof
+  have one : 1 ∈ ℕ by typecheck
+  have two : 2 ∈ ℕ by typecheck
+  have three : 3 ∈ ℕ by typecheck
+  have zeroIn1 : 0 ∈ 1 by typecheck
+  have zeroIn2 : 0 ∈ 2 by typecheck
+  have oneIn2 : 1 ∈ 2 by typecheck
+  have zeroIn3 : 0 ∈ 3 by typecheck
+  have oneIn3 : 1 ∈ 3 by typecheck
+  have twoIn3 : 2 ∈ 3 by typecheck
+  have irreflexive := within.neg with (within.less at 0, 0, 1 with one).left
+  have l01 := (within.less at 0, 1, 3 with three).left
+  have l12 := (within.less at 1, 2, 3 with three).left
+  have l02 := (within.less at 0, 2, 3 with three).left
+  have l21 := (within.less at 2, 1, 3 with three).left
+  have transitive := (within.imp with (within.conj with l01, l12), l02).left
+  obtain ⟨m01, s01⟩ := within.less with zeroIn2, oneIn2, two
+  have m10 := (within.less at 1, 0, 2 with two).left
+  have trichotomous := (within.imp with m01, (within.imp with s01, m10).right).right
+  have between := (within.ex at Formula.conj(less(0, 2), less(2, 1)), 2 with
+    (within.conj with l02, l21)).left
+  have dense := (within.imp with m01, between).left
+  have below := (within.ex at less(1, 0), 1 with m10).left
+  have above := (within.ex at less(0, 1), 1 with m01).left
+  exact ⟨irreflexive, transitive, trichotomous, dense, below, above⟩
+
+theorem dloAxioms.theory
+  shows Theory(orderSignature, dloAxioms)
+proof
+  obtain ⟨c1, c5, c6⟩ := dloAxioms.closures
+  obtain ⟨b1, b2, b3, b4, b5, b6⟩ := dloAxioms.bodies
+  have s1 := within.sentence with b1
+  have s2 := within.sentence with b2
+  have s3 := within.sentence with b3
+  have s4 := within.sentence with b4
+  have s5 := within.sentence with b5
+  have s6 := within.sentence with b6
+  rw ← c1 at s1
+  rw ← c5 at s5
+  rw ← c6 at s6
+  intros σ hσ
+  unfold dloAxioms at hσ
+  simp [union2.membership, singleton.membership] at hσ
+  rcases hσ with e1 | e2 | e3 | e4 | e5 | e6
+  . rw e1
+    exact s1
+  . rw e2
+    unfold transitivity
+    exact s2
+  . rw e3
+    unfold trichotomy
+    exact s3
+  . rw e4
+    unfold density
+    exact s4
+  . rw e5
+    exact s5
+  . rw e6
+    exact s6
+
+-- The projections of an order structure.
+private theorem orderStructure.parts (A lt : Set)
+  shows Structure.universe(orderStructure(A, lt)) = A ∧
+    Structure.func(orderStructure(A, lt)) = ∅ ∧
+    Structure.rel(orderStructure(A, lt))(0) = pairLists(lt)
+proof
+  obtain ⟨graph, value⟩ := pointGraph.function at 0, pairLists(lt), {pairLists(lt)} with
+    (singleton.self at pairLists(lt))
+  unfold orderStructure
+  rw [Structure.mk.universe, Structure.mk.func, Structure.mk.rel, value]
+  exact ⟨rfl, rfl, rfl⟩
+
+-- Two elements in the order relation, as a two-element list.
+private theorem pairLists.mem_iff (A lt x y : Set)
+  requires relation : lt ⊆ A × A
+  shows x :: y :: [] ∈ pairLists(lt) ↔ relates(lt, x, y)
+proof
+  unfold relates
+  constructor
+  . intro member
+    obtain ⟨p, hp, same⟩ := pairLists.membership.forward with member
+    obtain ⟨bound, a, ha, b, hb, split⟩ := product.membership.forward with (relation with p, hp)
+    rw [split, fst.pair, snd.pair] at same
+    obtain ⟨heads, tails⟩ := List.inductive.injective.cons with same
+    have seconds := (List.inductive.injective.cons with tails).left
+    rwa [← heads, ← seconds, ← split]
+  . intro member
+    exact pairLists.membership.backward with ⟨(x, y), member, (by rw [fst.pair, snd.pair])⟩
+
+theorem orderStructure.structure (A lt : Set)
+  requires nonempty : Nonempty(A)
+  requires relation : lt ⊆ A × A
+  shows Structure(orderStructure(A, lt), orderSignature)
+proof
+  have signature := orderSignature.signature
+  obtain ⟨funs, rels, arity⟩ := orderSignature.parts
+  obtain ⟨graph, value⟩ := pointGraph.function at 0, pairLists(lt), {pairLists(lt)} with
+    (singleton.self at pairLists(lt))
+  have operations : ∀ f ∈ Signature.funs(orderSignature),
+      ∅(f) : tuples(A, Signature.funArity(orderSignature)(f)) → A
+    intros f hf
+    rw funs at hf
+    exfalso
+    simp at hf
+  have relations : ∀ r ∈ Signature.rels(orderSignature),
+      {(0, pairLists(lt))}(r) ⊆ tuples(A, Signature.relArity(orderSignature)(r))
+    intros r hr
+    rw rels at hr
+    have r0 := singleton.membership.forward with hr
+    rw [r0, value, arity]
+    intros xs hxs
+    obtain ⟨p, hp, same⟩ := pairLists.membership.forward with hxs
+    obtain ⟨bound, a, ha, b, hb, split⟩ := product.membership.forward with (relation with p, hp)
+    rw [split, fst.pair, snd.pair] at same
+    rw ← same
+    exact tuples.two with ha, hb
+  unfold orderStructure
+  exact Structure.intro with signature, nonempty, operations, relations
+
+-- A pair is a two-element tuple.
+private theorem tuples.two_iff (A xs : Set)
+  shows xs ∈ tuples(A, 2) ↔ ∃ x ∈ A, ∃ y ∈ A, xs = x :: y :: []
+proof
+  constructor
+  . intro member
+    obtain ⟨x, hx, rest, hrest, split⟩ := tuples.succ_iff.forward with member
+    obtain ⟨y, hy, rest', hrest', split'⟩ := tuples.succ_iff.forward with hrest
+    have empty := tuples.zero_iff.forward with hrest'
+    rw [split, split', empty]
+    exact ⟨x, hx, y, hy, rfl⟩
+  . intro shape
+    obtain ⟨x, hx, y, hy, split⟩ := shape
+    rw split
+    exact tuples.two with hx, hy
+
+private theorem listMap.two (A h x y : Set)
+  requires hx : x ∈ A
+  requires hy : y ∈ A
+  shows listMap{A}(h, x :: y :: []) = h(x) :: h(y) :: []
+proof
+  rw [(listMap.cons at A, h, x, y :: [] with hx), (listMap.cons at A, h, y, [] with hy), listMap.nil]
+
+-- The order read off a structure of the order signature.
+def structureLess (M : Set) : Set :=
+  {p ∈ Structure.universe(M) × Structure.universe(M) | fst(p) :: snd(p) :: [] ∈ Structure.rel(M)(0)}
+
+private theorem structureLess.relation (M : Set)
+  shows structureLess(M) ⊆ Structure.universe(M) × Structure.universe(M)
+proof
+  intros p hp
+  unfold structureLess at hp
+  simp at hp
+  exact hp.left
+
+-- A structure of the order signature is its own order structure, by the
+-- identity.
+private theorem orderStructure.of_structure_self (M : Set)
+  requires structure : Structure(M, orderSignature)
+  shows Isomorphism(orderSignature, identity(Structure.universe(M)), M,
+    orderStructure(Structure.universe(M), structureLess(M)))
+proof
+  obtain ⟨funs, rels, arity⟩ := orderSignature.parts
+  have kept := structure
+  obtain ⟨shape, signature, inhabited, funcTyped, relTyped⟩ := kept
+  have relation := structureLess.relation at M
+  have target := orderStructure.structure with inhabited, relation
+  obtain ⟨universe, func, rel⟩ := orderStructure.parts at Structure.universe(M), structureLess(M)
+  have injective : InjectiveBetween(identity(Structure.universe(M)), Structure.universe(M),
+      Structure.universe(orderStructure(Structure.universe(M), structureLess(M))))
+    rw universe
+    exact identity.injective at Structure.universe(M)
+  have surjective : SurjectiveBetween(identity(Structure.universe(M)), Structure.universe(M),
+      Structure.universe(orderStructure(Structure.universe(M), structureLess(M))))
+    rw universe
+    exact identity.surjective at Structure.universe(M)
+  refine ⟨⟨structure, target, injective, ?_, ?_⟩, surjective⟩
+  . intros f hf
+    rw funs at hf
+    exfalso
+    simp at hf
+  . intros r hr xs hxs
+    rw rels at hr
+    have r0 := singleton.membership.forward with hr
+    rw r0 at hxs
+    rw arity at hxs
+    have listed := (tuples.mem_iff.forward with hxs).left
+    rw [r0, (listMap.identity at Structure.universe(M), xs), rel]
+    obtain ⟨x, hx, y, hy, split⟩ := tuples.two_iff.forward with hxs
+    rw split
+    rw pairLists.mem_iff at Structure.universe(M), structureLess(M), x, y with relation
+    unfold relates
+    unfold structureLess
+    simp [fst.pair, snd.pair]
+    have pair := product.pair with hx, hy
+    constructor
+    . intro holds
+      exact ⟨pair, holds⟩
+    . intro holds
+      exact holds.right
+
+-- Every orderSignature-structure is an order structure.
+theorem orderStructure.of_structure (M : Set)
+  requires structure : Structure(M, orderSignature)
+  shows ∃ A, ∃ lt, lt ⊆ A × A ∧ Isomorphic(orderSignature, M, orderStructure(A, lt))
+proof
+  have iso := orderStructure.of_structure_self with structure
+  exact ⟨Structure.universe(M), structureLess(M), (structureLess.relation at M),
+    ⟨identity(Structure.universe(M)), iso⟩⟩
+
+-- Reading the axioms in an order structure.
+
+-- A universal closure holds exactly when its body holds under every
+-- assignment.
+private theorem Models.allBelow_iff (L M φ : Set) (n : Nat)
+  requires structure : Structure(M, L)
+  requires formula : φ ∈ formulas(L)
+  shows M ⊨ allBelow(n, φ) ↔ (∀ s ∈ assignments(M), M ⊨ φ[s])
+proof
+  induction n generalizing φ with
+  | zero =>
+    intros φ formula
+    have datatype := formulas.datatype with formula
+    have sub := satisfies.subset at M, φ with datatype
+    rw allBelow
+    unfold Models
+    constructor
+    . intros every s hs
+      unfold Satisfies
+      rw every
+      exact hs
+    . intro every
+      ext s
+      constructor
+      . intro member
+        exact sub with s, member
+      . intro member
+        exact every with s, member
+  | succ(k) using ih =>
+    intros φ formula
+    have kNat : k ∈ ℕ by typecheck
+    have universal := formulas.all_iff.backward with ⟨kNat, formula⟩
+    rw allBelow
+    rw ih with all(k, φ), universal
+    constructor
+    . intros every s hs
+      have spread := (Satisfies.all_iff with structure, formula, hs, kNat).forward with (every with s, hs)
+      have function := assignments.mem_iff.forward with hs
+      have element := FunctionBetween.apply_closed with function, kNat
+      have moved := assign.assignment with hs, kNat, element
+      have movedFunction := assignments.mem_iff.forward with moved
+      have agree : ∀ i ∈ ℕ, assign(s, k, s(k))(i) = s(i)
+        intros i hi
+        by_cases same : i = k
+        . rw [same, (assign.same with hs, kNat)]
+        . exact assign.other at M, s, k, i, s(k) with hs, hi, same
+      have equal := FunctionBetween.ext with movedFunction, function, agree
+      have holds := spread with s(k), element
+      rw equal at holds
+      exact holds
+    . intros every s hs
+      apply (Satisfies.all_iff with structure, formula, hs, kNat).backward
+      intros a ha
+      exact every with assign(s, k, a), (assign.assignment with hs, kNat, ha)
+
+-- The values of an assignment into an order structure lie in A.
+private theorem orderAssignment.value (A lt s i : Set)
+  requires assignment : s ∈ assignments(orderStructure(A, lt))
+  requires iNat : i ∈ ℕ
+  shows s(i) ∈ A
+proof
+  obtain ⟨universe, func, rel⟩ := orderStructure.parts at A, lt
+  have function := assignments.mem_iff.forward with assignment
+  rw universe at function
+  exact FunctionBetween.apply_closed with function, iNat
+
+-- Updating an assignment at k.
+private theorem orderAssignment.assign (A lt s k a : Set)
+  requires assignment : s ∈ assignments(orderStructure(A, lt))
+  requires kNat : k ∈ ℕ
+  requires element : a ∈ A
+  shows assign(s, k, a) ∈ assignments(orderStructure(A, lt)) ∧ assign(s, k, a)(k) = a ∧
+    (∀ i ∈ ℕ, i ≠ k → assign(s, k, a)(i) = s(i))
+proof
+  obtain ⟨universe, func, rel⟩ := orderStructure.parts at A, lt
+  have inUniverse : a ∈ Structure.universe(orderStructure(A, lt))
+    rwa universe
+  refine ⟨(assign.assignment with assignment, kNat, inUniverse), (assign.same with assignment, kNat), ?_⟩
+  intros i hi distinct
+  exact assign.other with assignment, hi, distinct
+
+-- Three elements are the values of v₀, v₁, v₂ under some assignment.
+private theorem orderAssignment.three (A lt x y z : Set)
+  requires nonempty : Nonempty(A)
+  requires relation : lt ⊆ A × A
+  requires hx : x ∈ A
+  requires hy : y ∈ A
+  requires hz : z ∈ A
+  shows ∃ s ∈ assignments(orderStructure(A, lt)), s(0) = x ∧ s(1) = y ∧ s(2) = z
+proof
+  have structure := orderStructure.structure with nonempty, relation
+  obtain ⟨base, hbase⟩ := assignments.nonempty with structure
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have oneNat : 1 ∈ ℕ by typecheck
+  have twoNat : 2 ∈ ℕ by typecheck
+  obtain ⟨first, firstSame, firstOther⟩ := orderAssignment.assign with hbase, zeroNat, hx
+  obtain ⟨second, secondSame, secondOther⟩ := orderAssignment.assign with first, oneNat, hy
+  obtain ⟨third, thirdSame, thirdOther⟩ := orderAssignment.assign with second, twoNat, hz
+  refine ⟨assign(assign(assign(base, 0, x), 1, y), 2, z), third, ?_, ?_, thirdSame⟩
+  . have zeroTwo : 0 ≠ 2 by arith
+    have zeroOne : 0 ≠ 1 by arith
+    rw [(thirdOther with 0, zeroNat, zeroTwo), (secondOther with 0, zeroOne), firstSame]
+  . have oneTwo : 1 ≠ 2 by arith
+    rw [(thirdOther with 1, oneTwo), secondSame]
+
+private theorem less.satisfies_iff (A lt s i j : Set)
+  requires relation : lt ⊆ A × A
+  requires assignment : s ∈ assignments(orderStructure(A, lt))
+  shows orderStructure(A, lt) ⊨ less(i, j)[s] ↔ relates(lt, s(i), s(j))
+proof
+  obtain ⟨universe, func, rel⟩ := orderStructure.parts at A, lt
+  unfold less
+  rw [Satisfies.rel_iff with assignment, value, value, value, value, value, rel]
+  exact pairLists.mem_iff with relation
+
+private theorem same.satisfies_iff (A lt s i j : Set)
+  requires assignment : s ∈ assignments(orderStructure(A, lt))
+  shows orderStructure(A, lt) ⊨ same(i, j)[s] ↔ s(i) = s(j)
+proof
+  unfold same
+  rw [Satisfies.eq_iff with assignment, value, value]
+
+private theorem irreflexivity.models_iff (A lt : Set)
+  requires nonempty : Nonempty(A)
+  requires relation : lt ⊆ A × A
+  shows orderStructure(A, lt) ⊨ irreflexivity ↔ IrreflexiveOn(A, lt)
+proof
+  have structure := orderStructure.structure with nonempty, relation
+  obtain ⟨c1, c5, c6⟩ := dloAxioms.closures
+  obtain ⟨b1, b2, b3, b4, b5, b6⟩ := dloAxioms.bodies
+  have zeroNat : 0 ∈ ℕ by typecheck
+  rw c1
+  rw Models.allBelow_iff with structure, b1.left
+  constructor
+  . intros every x hx
+    obtain ⟨s, hs, s0, s1, s2⟩ := orderAssignment.three with nonempty, relation, hx, hx, hx
+    have holds := every with s, hs
+    rwa [Satisfies.neg_iff with hs, (less.satisfies_iff with relation, hs), s0] at holds
+  . intros law s hs
+    rw [Satisfies.neg_iff with hs, (less.satisfies_iff with relation, hs)]
+    exact law with s(0), (orderAssignment.value with hs, zeroNat)
+
+private theorem transitivity.models_iff (A lt : Set)
+  requires nonempty : Nonempty(A)
+  requires relation : lt ⊆ A × A
+  shows orderStructure(A, lt) ⊨ transitivity ↔ TransitiveOn(A, lt)
+proof
+  have structure := orderStructure.structure with nonempty, relation
+  obtain ⟨b1, b2, b3, b4, b5, b6⟩ := dloAxioms.bodies
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have oneNat : 1 ∈ ℕ by typecheck
+  have twoNat : 2 ∈ ℕ by typecheck
+  unfold transitivity
+  rw Models.allBelow_iff with structure, b2.left
+  have evaluate : ∀ s ∈ assignments(orderStructure(A, lt)),
+      (orderStructure(A, lt) ⊨ imp(Formula.conj(less(0, 1), less(1, 2)), less(0, 2))[s] ↔
+        (relates(lt, s(0), s(1)) ∧ relates(lt, s(1), s(2)) → relates(lt, s(0), s(2))))
+    intros s hs
+    rw [Satisfies.imp_iff with hs, Satisfies.conj_iff, (less.satisfies_iff at A, lt, s, 0, 1 with
+      relation, hs), (less.satisfies_iff at A, lt, s, 1, 2 with relation, hs),
+      (less.satisfies_iff at A, lt, s, 0, 2 with relation, hs)]
+  constructor
+  . intros every x hx y hy z hz first second
+    obtain ⟨s, hs, s0, s1, s2⟩ := orderAssignment.three with nonempty, relation, hx, hy, hz
+    have holds := (evaluate with s, hs).forward with (every with s, hs)
+    rw [s0, s1, s2] at holds
+    exact holds with ⟨first, second⟩
+  . intros law s hs
+    apply (evaluate with s, hs).backward
+    intro both
+    exact law with s(0), (orderAssignment.value with hs, zeroNat), s(1),
+      (orderAssignment.value with hs, oneNat), s(2), (orderAssignment.value with hs, twoNat),
+      both.left, both.right
+
+private theorem trichotomy.models_iff (A lt : Set)
+  requires nonempty : Nonempty(A)
+  requires relation : lt ⊆ A × A
+  shows orderStructure(A, lt) ⊨ trichotomy ↔ ConnectedOn(A, lt)
+proof
+  have structure := orderStructure.structure with nonempty, relation
+  obtain ⟨b1, b2, b3, b4, b5, b6⟩ := dloAxioms.bodies
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have oneNat : 1 ∈ ℕ by typecheck
+  unfold trichotomy
+  rw Models.allBelow_iff with structure, b3.left
+  have evaluate : ∀ s ∈ assignments(orderStructure(A, lt)),
+      (orderStructure(A, lt) ⊨ disj(less(0, 1), disj(same(0, 1), less(1, 0)))[s] ↔
+        (relates(lt, s(0), s(1)) ∨ (s(0) = s(1) ∨ relates(lt, s(1), s(0)))))
+    intros s hs
+    rw [Satisfies.disj_iff with hs, Satisfies.disj_iff with hs, (same.satisfies_iff with hs),
+      (less.satisfies_iff at A, lt, s, 0, 1 with relation, hs),
+      (less.satisfies_iff at A, lt, s, 1, 0 with relation, hs)]
+  constructor
+  . intros every x hx y hy distinct
+    obtain ⟨s, hs, s0, s1, s2⟩ := orderAssignment.three with nonempty, relation, hx, hy, hy
+    have holds := (evaluate with s, hs).forward with (every with s, hs)
+    rw [s0, s1] at holds
+    cases holds with smaller | rest
+    . left
+      exact smaller
+    . cases rest with equal | greater
+      . exfalso
+        exact distinct with equal
+      . right
+        exact greater
+  . intros law s hs
+    apply (evaluate with s, hs).backward
+    by_cases equal : s(0) = s(1)
+    . right
+      left
+      exact equal
+    . cases (law with s(0), (orderAssignment.value with hs, zeroNat), s(1),
+          (orderAssignment.value with hs, oneNat), equal) with smaller | greater
+      . left
+        exact smaller
+      . right
+        right
+        exact greater
+
+private theorem density.models_iff (A lt : Set)
+  requires nonempty : Nonempty(A)
+  requires relation : lt ⊆ A × A
+  shows orderStructure(A, lt) ⊨ density ↔
+    (∀ x ∈ A, ∀ y ∈ A, relates(lt, x, y) → ∃ z ∈ A, relates(lt, x, z) ∧ relates(lt, z, y))
+proof
+  have structure := orderStructure.structure with nonempty, relation
+  obtain ⟨universe, func, rel⟩ := orderStructure.parts at A, lt
+  obtain ⟨b1, b2, b3, b4, b5, b6⟩ := dloAxioms.bodies
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have oneNat : 1 ∈ ℕ by typecheck
+  have twoNat : 2 ∈ ℕ by typecheck
+  have zeroTwo : 0 ≠ 2 by arith
+  have oneTwo : 1 ≠ 2 by arith
+  unfold density
+  rw Models.allBelow_iff with structure, b4.left
+  have evaluate : ∀ s ∈ assignments(orderStructure(A, lt)),
+      (orderStructure(A, lt) ⊨ imp(less(0, 1), Formula.ex(2, Formula.conj(less(0, 2),
+        less(2, 1))))[s] ↔
+        (relates(lt, s(0), s(1)) → ∃ z ∈ A, relates(lt, s(0), z) ∧ relates(lt, z, s(1))))
+    intros s hs
+    rw [Satisfies.imp_iff with hs, Satisfies.ex_iff with hs, universe,
+      (less.satisfies_iff at A, lt, s, 0, 1 with relation, hs)]
+    have inner : ∀ z ∈ A, (orderStructure(A, lt) ⊨ Formula.conj(less(0, 2), less(2, 1))[assign(s, 2, z)] ↔
+        relates(lt, s(0), z) ∧ relates(lt, z, s(1)))
+      intros z hz
+      obtain ⟨moved, movedSame, movedOther⟩ := orderAssignment.assign with hs, twoNat, hz
+      rw [Satisfies.conj_iff, (less.satisfies_iff at A, lt, assign(s, 2, z), 0, 2 with relation, moved),
+        (less.satisfies_iff at A, lt, assign(s, 2, z), 2, 1 with relation, moved), movedSame,
+        (movedOther with 0, zeroNat, zeroTwo), (movedOther with 1, oneNat, oneTwo)]
+    constructor
+    . intros holds smaller
+      obtain ⟨z, hz, between⟩ := holds with smaller
+      exact ⟨z, hz, ((inner with z, hz).forward with between)⟩
+    . intros holds smaller
+      obtain ⟨z, hz, between⟩ := holds with smaller
+      exact ⟨z, hz, ((inner with z, hz).backward with between)⟩
+  constructor
+  . intros every x hx y hy smaller
+    obtain ⟨s, hs, s0, s1, s2⟩ := orderAssignment.three with nonempty, relation, hx, hy, hy
+    have holds := (evaluate with s, hs).forward with (every with s, hs)
+    rw [← s0, ← s1] at smaller
+    obtain ⟨z, hz, between⟩ := holds with smaller
+    rw [s0, s1] at between
+    exact ⟨z, hz, between⟩
+  . intros law s hs
+    apply (evaluate with s, hs).backward
+    intro smaller
+    exact law with s(0), (orderAssignment.value with hs, zeroNat), s(1),
+      (orderAssignment.value with hs, oneNat), smaller
+
+private theorem endpoints.models_iff (A lt : Set)
+  requires nonempty : Nonempty(A)
+  requires relation : lt ⊆ A × A
+  shows (orderStructure(A, lt) ⊨ noLeast ↔ (∀ x ∈ A, ∃ y ∈ A, relates(lt, y, x))) ∧
+    (orderStructure(A, lt) ⊨ noGreatest ↔ (∀ x ∈ A, ∃ y ∈ A, relates(lt, x, y)))
+proof
+  have structure := orderStructure.structure with nonempty, relation
+  obtain ⟨universe, func, rel⟩ := orderStructure.parts at A, lt
+  obtain ⟨c1, c5, c6⟩ := dloAxioms.closures
+  obtain ⟨b1, b2, b3, b4, b5, b6⟩ := dloAxioms.bodies
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have oneNat : 1 ∈ ℕ by typecheck
+  have zeroOne : 0 ≠ 1 by arith
+  have below : ∀ s ∈ assignments(orderStructure(A, lt)),
+      (orderStructure(A, lt) ⊨ Formula.ex(1, less(1, 0))[s] ↔ ∃ y ∈ A, relates(lt, y, s(0))) ∧
+      (orderStructure(A, lt) ⊨ Formula.ex(1, less(0, 1))[s] ↔ ∃ y ∈ A, relates(lt, s(0), y))
+    intros s hs
+    rw [(Satisfies.ex_iff at orderStructure(A, lt), 1, less(1, 0), s with hs),
+      (Satisfies.ex_iff at orderStructure(A, lt), 1, less(0, 1), s with hs), universe]
+    have inner : ∀ y ∈ A, (orderStructure(A, lt) ⊨ less(1, 0)[assign(s, 1, y)] ↔ relates(lt, y, s(0))) ∧
+        (orderStructure(A, lt) ⊨ less(0, 1)[assign(s, 1, y)] ↔ relates(lt, s(0), y))
+      intros y hy
+      obtain ⟨moved, movedSame, movedOther⟩ := orderAssignment.assign with hs, oneNat, hy
+      rw [(less.satisfies_iff at A, lt, assign(s, 1, y), 1, 0 with relation, moved),
+        (less.satisfies_iff at A, lt, assign(s, 1, y), 0, 1 with relation, moved), movedSame,
+        (movedOther with 0, zeroNat, zeroOne)]
+      tauto
+    constructor
+    . constructor
+      . intro holds
+        obtain ⟨y, hy, less⟩ := holds
+        exact ⟨y, hy, ((inner with y, hy).left.forward with less)⟩
+      . intro holds
+        obtain ⟨y, hy, less⟩ := holds
+        exact ⟨y, hy, ((inner with y, hy).left.backward with less)⟩
+    . constructor
+      . intro holds
+        obtain ⟨y, hy, less⟩ := holds
+        exact ⟨y, hy, ((inner with y, hy).right.forward with less)⟩
+      . intro holds
+        obtain ⟨y, hy, less⟩ := holds
+        exact ⟨y, hy, ((inner with y, hy).right.backward with less)⟩
+  rw [c5, c6]
+  rw [(Models.allBelow_iff with structure, b5.left), (Models.allBelow_iff with structure, b6.left)]
+  constructor
+  . constructor
+    . intros every x hx
+      obtain ⟨s, hs, s0, s1, s2⟩ := orderAssignment.three with nonempty, relation, hx, hx, hx
+      obtain ⟨y, hy, smaller⟩ := ((below with s, hs).left).forward with (every with s, hs)
+      rw s0 at smaller
+      exact ⟨y, hy, smaller⟩
+    . intros law s hs
+      apply ((below with s, hs).left).backward
+      exact law with s(0), (orderAssignment.value with hs, zeroNat)
+  . constructor
+    . intros every x hx
+      obtain ⟨s, hs, s0, s1, s2⟩ := orderAssignment.three with nonempty, relation, hx, hx, hx
+      obtain ⟨y, hy, greater⟩ := ((below with s, hs).right).forward with (every with s, hs)
+      rw s0 at greater
+      exact ⟨y, hy, greater⟩
+    . intros law s hs
+      apply ((below with s, hs).right).backward
+      exact law with s(0), (orderAssignment.value with hs, zeroNat)
+
+-- The axioms say what they should.
+theorem dloAxioms.models_iff (A lt : Set)
+  requires nonempty : Nonempty(A)
+  requires relation : lt ⊆ A × A
+  shows ModelOf(orderSignature, orderStructure(A, lt), dloAxioms) ↔
+    DenseWithoutEndpoints(A, lt)
+proof
+  have structure := orderStructure.structure with nonempty, relation
+  have i1 := irreflexivity.models_iff with nonempty, relation
+  have i2 := transitivity.models_iff with nonempty, relation
+  have i3 := trichotomy.models_iff with nonempty, relation
+  have i4 := density.models_iff with nonempty, relation
+  obtain ⟨i5, i6⟩ := endpoints.models_iff with nonempty, relation
+  have members : irreflexivity ∈ dloAxioms ∧ transitivity ∈ dloAxioms ∧
+      trichotomy ∈ dloAxioms ∧ density ∈ dloAxioms ∧ noLeast ∈ dloAxioms ∧
+      noGreatest ∈ dloAxioms
+    unfold dloAxioms
+    simp [union2.membership, singleton.membership]
+  obtain ⟨m1, m2, m3, m4, m5, m6⟩ := members
+  constructor
+  . intro model
+    obtain ⟨structureAgain, every⟩ := model
+    have irreflexive := i1.forward with (every with irreflexivity, m1)
+    have transitive := i2.forward with (every with transitivity, m2)
+    have connected := i3.forward with (every with trichotomy, m3)
+    have dense := i4.forward with (every with density, m4)
+    have least := i5.forward with (every with noLeast, m5)
+    have greatest := i6.forward with (every with noGreatest, m6)
+    exact ⟨⟨⟨relation, irreflexive, transitive⟩, connected⟩, nonempty, dense, least, greatest⟩
+  . intro dlo
+    obtain ⟨order, inhabited, dense, least, greatest⟩ := dlo
+    obtain ⟨strict, connected⟩ := order
+    obtain ⟨relationAgain, irreflexive, transitive⟩ := strict
+    refine ⟨structure, ?_⟩
+    intros σ hσ
+    unfold dloAxioms at hσ
+    simp [union2.membership, singleton.membership] at hσ
+    rcases hσ with e1 | e2 | e3 | e4 | e5 | e6
+    . rw e1
+      exact i1.backward with irreflexive
+    . rw e2
+      exact i2.backward with transitive
+    . rw e3
+      exact i3.backward with connected
+    . rw e4
+      exact i4.backward with dense
+    . rw e5
+      exact i5.backward with least
+    . rw e6
+      exact i6.backward with greatest
+
+-- Order isomorphisms are isomorphisms of the structures.
+theorem orderStructure.isomorphic_iff (A lt B lt' : Set)
+  requires relation : lt ⊆ A × A
+  requires relation' : lt' ⊆ B × B
+  requires nonempty : Nonempty(A)
+  requires nonempty' : Nonempty(B)
+  shows Isomorphic(orderSignature, orderStructure(A, lt), orderStructure(B, lt')) ↔
+    (∃ f, OrderIsomorphism(f, A, lt, B, lt'))
+proof
+  obtain ⟨funs, rels, arity⟩ := orderSignature.parts
+  obtain ⟨universeA, funcA, relA⟩ := orderStructure.parts at A, lt
+  obtain ⟨universeB, funcB, relB⟩ := orderStructure.parts at B, lt'
+  have zeroRel : 0 ∈ Signature.rels(orderSignature)
+    rw rels
+    exact singleton.self
+  constructor
+  . intro isomorphic
+    obtain ⟨h, iso⟩ := isomorphic
+    obtain ⟨embedding, surjective⟩ := iso
+    obtain ⟨structureA, structureB, injective, operations, relations⟩ := embedding
+    rw [universeA, universeB] at injective
+    rw [universeA, universeB] at surjective
+    have function := injective.left
+    witness h
+    have bijective : BijectiveBetween(h, A, B) := ⟨injective, surjective⟩
+    refine ⟨bijective, ?_⟩
+    intros x hx y hy u hu v hv hxu hyv
+    have valueX := FunctionBetween.apply_value with function, hx, hxu
+    have valueY := FunctionBetween.apply_value with function, hy, hyv
+    have tuple := tuples.two with hx, hy
+    rw [← arity, ← universeA] at tuple
+    have preserved := relations with 0, zeroRel, x :: y :: [], tuple
+    rw [relA, relB, (listMap.two at Structure.universe(orderStructure(A, lt)), h, x, y with
+      (by rw universeA; exact hx), (by rw universeA; exact hy)), valueX, valueY] at preserved
+    rw [(pairLists.mem_iff at A, lt, x, y with relation), (pairLists.mem_iff at B, lt', u, v with
+      relation')] at preserved
+    exact preserved
+  . intro ordered
+    obtain ⟨f, iso⟩ := ordered
+    obtain ⟨bijective, preserves⟩ := iso
+    obtain ⟨injective, surjective⟩ := bijective
+    have function := injective.left
+    have structureA := orderStructure.structure with nonempty, relation
+    have structureB := orderStructure.structure with nonempty', relation'
+    have injective' : InjectiveBetween(f, Structure.universe(orderStructure(A, lt)),
+        Structure.universe(orderStructure(B, lt')))
+      rwa [universeA, universeB]
+    have surjective' : SurjectiveBetween(f, Structure.universe(orderStructure(A, lt)),
+        Structure.universe(orderStructure(B, lt')))
+      rwa [universeA, universeB]
+    witness f
+    refine ⟨⟨structureA, structureB, injective', ?_, ?_⟩, surjective'⟩
+    . intros g hg
+      rw funs at hg
+      exfalso
+      simp at hg
+    . intros r hr xs hxs
+      rw rels at hr
+      have r0 := singleton.membership.forward with hr
+      rw r0 at hxs
+      rw [arity, universeA] at hxs
+      obtain ⟨x, hx, y, hy, split⟩ := tuples.two_iff.forward with hxs
+      rw [r0, split, relA, relB, universeA, (listMap.two at A, f, x, y with hx, hy)]
+      rw [(pairLists.mem_iff at A, lt, x, y with relation), (pairLists.mem_iff at B, lt', f(x), f(y)
+        with relation')]
+      have imageX := FunctionBetween.apply_closed with function, hx
+      have imageY := FunctionBetween.apply_closed with function, hy
+      have relatesX := FunctionBetween.relates_apply with function, hx
+      have relatesY := FunctionBetween.relates_apply with function, hy
+      exact preserves with x, hx, y, hy, f(x), imageX, f(y), imageY, relatesX, relatesY
+
+theorem rationals.dlo_model
+  shows ModelOf(orderSignature, orderStructure(ℚ, rationalLess), dloAxioms)
+proof
+  have dense := rationals.dense_without_endpoints
+  have relation := StrictLinearOrder.relation with dense.left
+  exact (dloAxioms.models_iff with dense.right.left, relation).backward with dense
+
+theorem reals.dlo_model
+  shows ModelOf(orderSignature, orderStructure(ℝ, realLess), dloAxioms)
+proof
+  have dense := reals.dense_without_endpoints
+  have relation := StrictLinearOrder.relation with dense.left
+  exact (dloAxioms.models_iff with dense.right.left, relation).backward with dense
+
+-- A model of a theory carries it to every elementarily equivalent
+-- structure.
+private theorem ModelOf.of_equivalent (L T M N : Set)
+  requires theory : Theory(L, T)
+  requires structure : Structure(N, L)
+  requires equivalent : ElementarilyEquivalent(L, M, N)
+  requires model : ModelOf(L, M, T)
+  shows ModelOf(L, N, T)
+proof
+  have agree := ElementarilyEquivalent.iff.forward with equivalent
+  have sentences := theory
+  unfold Theory at sentences
+  refine ⟨structure, ?_⟩
+  intros σ hσ
+  have both := agree with σ, (sentences with σ, hσ)
+  exact both.forward with (model.right with σ, hσ)
+
+-- A model of the axioms is, by the identity, a dense order without
+-- endpoints on its own universe.
+private theorem dloAxioms.model_order (M : Set)
+  requires model : ModelOf(orderSignature, M, dloAxioms)
+  shows DenseWithoutEndpoints(Structure.universe(M), structureLess(M)) ∧
+    Isomorphic(orderSignature, M, orderStructure(Structure.universe(M), structureLess(M)))
+proof
+  have structure := model.left
+  obtain ⟨shape, signature, inhabited, funcTyped, relTyped⟩ := structure
+  have relation := structureLess.relation at M
+  have iso := orderStructure.of_structure_self with structure
+  have isomorphic : Isomorphic(orderSignature, M,
+      orderStructure(Structure.universe(M), structureLess(M))) := ⟨identity(Structure.universe(M)), iso⟩
+  have equivalent := Isomorphic.elementarily_equivalent with isomorphic
+  have target := orderStructure.structure with inhabited, relation
+  have carried := ModelOf.of_equivalent with dloAxioms.theory, target, equivalent, model
+  exact ⟨((dloAxioms.models_iff with inhabited, relation).forward with carried), isomorphic⟩
+
+-- A dense order without endpoints is infinite: a finite one would have a
+-- greatest element.
+private theorem DenseWithoutEndpoints.infinite (A lt : Set)
+  requires dense : DenseWithoutEndpoints(A, lt)
+  shows Infinite(A)
+proof
+  obtain ⟨order, inhabited, between, least, greatest⟩ := dense
+  intro finite
+  obtain ⟨m, hm, top⟩ := StrictLinearOrder.greatest with order, (Subset.reflexive at A), finite,
+    inhabited
+  obtain ⟨y, hy, above⟩ := greatest with m, hm
+  have irreflexive := StrictLinearOrder.irreflexive with order
+  have transitive := StrictLinearOrder.transitive with order
+  cases (top with y, hy) with same | below
+  . rw same at above
+    exact irreflexive with m, hm, above
+  . have loop := transitive with m, hm, y, hy, m, hm, above, below
+    exact irreflexive with m, hm, loop
+
+theorem dloAxioms.no_finite_models
+  shows NoFiniteModels(orderSignature, dloAxioms)
+proof
+  intros M model
+  have dense := (dloAxioms.model_order with model).left
+  exact DenseWithoutEndpoints.infinite with dense
+
+theorem dloAxioms.countably_categorical
+  shows CountablyCategorical(orderSignature, dloAxioms)
+proof
+  intros M N modelM modelN countableM infiniteM countableN infiniteN
+  obtain ⟨denseM, isoM⟩ := dloAxioms.model_order with modelM
+  obtain ⟨denseN, isoN⟩ := dloAxioms.model_order with modelN
+  obtain ⟨f, ordered⟩ := Cantor.back_and_forth with denseM, denseN, countableM, countableN
+  have relationM := structureLess.relation at M
+  have relationN := structureLess.relation at N
+  have structures := (orderStructure.isomorphic_iff with relationM, relationN, denseM.right.left,
+    denseN.right.left).backward with ⟨f, ordered⟩
+  have first := Isomorphic.transitive with isoM, structures
+  exact Isomorphic.transitive with first, (Isomorphic.symmetric with isoN)
+
+theorem dloAxioms.complete
+  shows Complete(orderSignature, dloAxioms)
+proof
+  obtain ⟨funs, rels, arity⟩ := orderSignature.parts
+  have countable : CountableSignature(orderSignature)
+    refine ⟨orderSignature.signature, ?_, ?_⟩
+    . rw funs
+      exact Countable.of_finite with Finite.empty
+    . rw rels
+      exact Countable.of_finite with (Finite.singleton at 0)
+  have satisfiable : Satisfiable(orderSignature, dloAxioms) :=
+    ⟨orderStructure(ℚ, rationalLess), rationals.dlo_model⟩
+  exact LosVaught.test with countable, dloAxioms.theory, satisfiable,
+    dloAxioms.no_finite_models, dloAxioms.countably_categorical
+
+-- The countable and the uncountable model cannot be told apart by any
+-- first-order sentence about the order.
+theorem rationals.reals_elementarily_equivalent
+  shows ElementarilyEquivalent(orderSignature,
+    orderStructure(ℚ, rationalLess), orderStructure(ℝ, realLess))
+proof
+  have satisfiable : Satisfiable(orderSignature, dloAxioms) :=
+    ⟨orderStructure(ℚ, rationalLess), rationals.dlo_model⟩
+  have models := (Complete.iff_equivalent_models with dloAxioms.theory, satisfiable).forward
+    with dloAxioms.complete
+  exact models with orderStructure(ℚ, rationalLess), orderStructure(ℝ, realLess),
+    rationals.dlo_model, reals.dlo_model

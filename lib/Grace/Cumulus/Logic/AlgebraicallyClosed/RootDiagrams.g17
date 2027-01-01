@@ -1,0 +1,711 @@
+-- Transfer between algebraically closed fields of characteristic 0
+-- (`ACF0.transfer`) by the Muchnik method (Passmore variant) [Passmore
+-- 2011, §2.1.3]. The procedure follows my thesis, which worked out details
+-- Muchnik's paper left open. The lifting step of the method, read
+-- semantically (RootPatterns), shows that finitely many terms decide each
+-- formula over ACF₀, and in a sentence those terms are integers, which
+-- vanish alike in every field of characteristic 0.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Logic.AlgebraicallyClosed.RootDiagrams
+import RootPatterns
+
+-- Every variable at 0.
+def zeroAssignment (R : Set) : Set := (i ∈ ℕ ↦ Ring.zero(R))
+
+-- The value of t with every variable at 0 is an integer n·1 − m·1, the
+-- same integer in every field of characteristic 0.
+predicate IntegerValued (t : Set) :=
+  ∃ a ∈ ℕ, ∃ b ∈ ℕ, ∀ R, Field(R) → CharacteristicZero(R) →
+    value(orderedRingStructure(R, ∅), zeroAssignment(R), t) = ringNat(R, a) + -ringNat(R, b)
+
+-- The terms whose vanishing decides a formula over ACF₀: the differences of
+-- the sides of its equations and, under ∃x, the coefficients of the
+-- constant members of the Muchnik closure of those terms read in x.
+def toPolys (x T : Set) : Set := {toPoly(x, t) | t ∈ T}
+def closureConstants (x T : Set) : Set :=
+  {leadingCoefficient(q) | q ∈ constantFragment(muchnikClosure(toPolys(x, T)))}
+
+def termsOf (φ : Formula) → Set
+  | Formula.eq(t, u) => {addT(t, negT(u))}
+  | Formula.rel(r, args) => ∅
+  | Formula.neg(ψ) => termsOf(ψ)
+  | Formula.conj(ψ, χ) => termsOf(ψ) ∪ termsOf(χ)
+  | Formula.ex(x, ψ) => closureConstants(x, termsOf(ψ))
+
+predicate ZeroAgree (T K s K' s' : Set) :=
+  ∀ t ∈ T, (value(orderedRingStructure(K, ∅), s, t) = Ring.zero(K) ↔
+    value(orderedRingStructure(K', ∅), s', t) = Ring.zero(K'))
+
+-- Agreement on T carries φ from one field to the other.
+predicate Decides (T φ : Set) :=
+  ∀ K, ∀ K', ∀ s, ∀ s', ACF0(K) → ACF0(K') → s ∈ assignments(ringStructure(K)) →
+    s' ∈ assignments(ringStructure(K')) → ZeroAgree(T, K, s, K', s') →
+    ringStructure(K) ⊨ φ[s] → ringStructure(K') ⊨ φ[s']
+
+private theorem zeroAssignment.assignment (R : Set)
+  requires field : Field(R)
+  shows zeroAssignment(R) ∈ assignments(orderedRingStructure(R, ∅)) ∧
+    zeroAssignment(R) ∈ assignments(ringStructure(R))
+proof
+  obtain ⟨_, _, same⟩ := ringStructure.func_same at R
+  obtain ⟨universe, _, _⟩ := orderedRingStructure.projections at R, ∅
+  have zeroIn : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+  have function : zeroAssignment(R) : ℕ → Ring.carrier(R)
+    unfold zeroAssignment
+    typecheck
+  have member : zeroAssignment(R) ∈ assignments(orderedRingStructure(R, ∅))
+    apply assignments.mem_iff.backward
+    rw universe
+    exact function
+  refine ⟨member, ?_⟩
+  rw same
+  exact member
+
+private theorem zeroAssignment.value (R i : Set)
+  requires iNat : i ∈ ℕ
+  shows zeroAssignment(R)(i) = Ring.zero(R)
+proof
+  unfold zeroAssignment
+  simp [iNat]
+
+private theorem ringNat.mul_field (R : Set) (a b : Nat)
+  requires field : Field(R)
+  requires characteristic : CharacteristicZero(R)
+  shows ringNat(R, a * b) = ringNat(R, a) * ringNat(R, b)
+proof
+  induction b
+  | zero =>
+    have same : a * 0 = 0 by arith
+    have aIn := ringNat.closed at R, a with field
+    rw [same, ringNat]
+    ring
+  | succ(k) using ih =>
+    have same : a * (k + 1) = a * k + a by arith
+    have aIn := ringNat.closed at R, a with field
+    have kIn := ringNat.closed at R, k with field
+    have productNat : Nat(a * k) by typecheck
+    rw [same, (ringNat.add at R, a * k, a with field, characteristic), ih, ringNat]
+    ring
+
+-- Every ring term is integer valued.
+private theorem ringTerms.integer_valued
+  shows ∀ t ∈ ringTerms, IntegerValued(t)
+proof
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have oneNat : 1 ∈ ℕ by typecheck
+  have variable := terms.var at orderedRingSignature, 0 with zeroNat
+  obtain ⟨zeroTerm, oneTerm, _⟩ := terms.builders with variable, variable
+  have zeroRing : zeroT ∈ ringTerms
+    unfold ringTerms
+    exact zeroTerm
+  have oneRing : oneT ∈ ringTerms
+    unfold ringTerms
+    exact oneTerm
+  have vars : ∀ i ∈ ℕ, Term.var(i) ∈ {t ∈ ringTerms | IntegerValued(t)}
+    intros i hi
+    have term : Term.var(i) ∈ ringTerms
+      unfold ringTerms
+      exact terms.var with hi
+    have valued : IntegerValued(Term.var(i))
+      unfold IntegerValued
+      refine ⟨0, zeroNat, 0, zeroNat, ?_⟩
+      intros R field characteristic
+      rw [value.var, (zeroAssignment.value at R, i with hi), ringNat]
+      ring
+    simp [term, valued]
+  have zeroIn : zeroT ∈ {t ∈ ringTerms | IntegerValued(t)}
+    have valued : IntegerValued(zeroT)
+      unfold IntegerValued
+      refine ⟨0, zeroNat, 0, zeroNat, ?_⟩
+      intros R field characteristic
+      obtain ⟨assignment, _⟩ := zeroAssignment.assignment at R with field
+      have relation := empty.subset at Ring.carrier(R) × Ring.carrier(R)
+      obtain ⟨zeroValue, _⟩ := evaluation.builders at R, ∅, zeroAssignment(R), zeroT, zeroT with
+        field, relation, assignment, zeroRing, zeroRing
+      rw [zeroValue, ringNat]
+      ring
+    simp [zeroRing, valued]
+  have oneIn : oneT ∈ {t ∈ ringTerms | IntegerValued(t)}
+    have valued : IntegerValued(oneT)
+      unfold IntegerValued
+      refine ⟨1, oneNat, 0, zeroNat, ?_⟩
+      intros R field characteristic
+      obtain ⟨assignment, _⟩ := zeroAssignment.assignment at R with field
+      have relation := empty.subset at Ring.carrier(R) × Ring.carrier(R)
+      obtain ⟨_, oneValue, _⟩ := evaluation.builders at R, ∅, zeroAssignment(R), oneT, oneT with
+        field, relation, assignment, oneRing, oneRing
+      rw [oneValue, (ringNat.one at R with field), ringNat]
+      ring
+    simp [oneRing, valued]
+  have addIn : ∀ a ∈ {t ∈ ringTerms | IntegerValued(t)}, ∀ b ∈ {t ∈ ringTerms | IntegerValued(t)},
+      a ∈ ringTerms → b ∈ ringTerms → addT(a, b) ∈ {t ∈ ringTerms | IntegerValued(t)}
+    intros a ha b hb aTerm bTerm
+    simp at ha
+    simp at hb
+    obtain ⟨a1, a1Nat, b1, b1Nat, aValue⟩ := ha.right
+    obtain ⟨a2, a2Nat, b2, b2Nat, bValue⟩ := hb.right
+    have aT : a ∈ terms(orderedRingSignature)
+      unfold ringTerms at aTerm
+      exact aTerm
+    have bT : b ∈ terms(orderedRingSignature)
+      unfold ringTerms at bTerm
+      exact bTerm
+    obtain ⟨_, _, sumTerm, _, _⟩ := terms.builders with aT, bT
+    have term : addT(a, b) ∈ ringTerms
+      unfold ringTerms
+      exact sumTerm
+    have a1N := nat.omega.backward with a1Nat
+    have b1N := nat.omega.backward with b1Nat
+    have a2N := nat.omega.backward with a2Nat
+    have b2N := nat.omega.backward with b2Nat
+    have valued : IntegerValued(addT(a, b))
+      unfold IntegerValued
+      have firstNat : a1 + a2 ∈ ℕ by typecheck
+      have secondNat : b1 + b2 ∈ ℕ by typecheck
+      refine ⟨a1 + a2, firstNat, b1 + b2, secondNat, ?_⟩
+      intros R field characteristic
+      obtain ⟨assignment, _⟩ := zeroAssignment.assignment at R with field
+      have relation := empty.subset at Ring.carrier(R) × Ring.carrier(R)
+      obtain ⟨_, _, sum, _, _⟩ := evaluation.builders at R, ∅, zeroAssignment(R), a, b with
+        field, relation, assignment, aTerm, bTerm
+      have r1 := ringNat.closed at R, a1 with field
+      have r2 := ringNat.closed at R, b1 with field
+      have r3 := ringNat.closed at R, a2 with field
+      have r4 := ringNat.closed at R, b2 with field
+      rw [sum, (aValue with R, field, characteristic), (bValue with R, field, characteristic),
+        (ringNat.add at R, a1, a2 with field, characteristic),
+        (ringNat.add at R, b1, b2 with field, characteristic)]
+      ring
+    simp [term, valued]
+  have mulIn : ∀ a ∈ {t ∈ ringTerms | IntegerValued(t)}, ∀ b ∈ {t ∈ ringTerms | IntegerValued(t)},
+      a ∈ ringTerms → b ∈ ringTerms → mulT(a, b) ∈ {t ∈ ringTerms | IntegerValued(t)}
+    intros a ha b hb aTerm bTerm
+    simp at ha
+    simp at hb
+    obtain ⟨a1, a1Nat, b1, b1Nat, aValue⟩ := ha.right
+    obtain ⟨a2, a2Nat, b2, b2Nat, bValue⟩ := hb.right
+    have aT : a ∈ terms(orderedRingSignature)
+      unfold ringTerms at aTerm
+      exact aTerm
+    have bT : b ∈ terms(orderedRingSignature)
+      unfold ringTerms at bTerm
+      exact bTerm
+    obtain ⟨_, _, _, productTerm, _⟩ := terms.builders with aT, bT
+    have term : mulT(a, b) ∈ ringTerms
+      unfold ringTerms
+      exact productTerm
+    have a1N := nat.omega.backward with a1Nat
+    have b1N := nat.omega.backward with b1Nat
+    have a2N := nat.omega.backward with a2Nat
+    have b2N := nat.omega.backward with b2Nat
+    have valued : IntegerValued(mulT(a, b))
+      unfold IntegerValued
+      have firstNat : a1 * a2 + b1 * b2 ∈ ℕ by typecheck
+      have secondNat : a1 * b2 + b1 * a2 ∈ ℕ by typecheck
+      refine ⟨a1 * a2 + b1 * b2, firstNat, a1 * b2 + b1 * a2, secondNat, ?_⟩
+      intros R field characteristic
+      obtain ⟨assignment, _⟩ := zeroAssignment.assignment at R with field
+      have relation := empty.subset at Ring.carrier(R) × Ring.carrier(R)
+      obtain ⟨_, _, _, product, _⟩ := evaluation.builders at R, ∅, zeroAssignment(R), a, b with
+        field, relation, assignment, aTerm, bTerm
+      have r1 := ringNat.closed at R, a1 with field
+      have r2 := ringNat.closed at R, b1 with field
+      have r3 := ringNat.closed at R, a2 with field
+      have r4 := ringNat.closed at R, b2 with field
+      have p1 : Nat(a1 * a2) by typecheck
+      have p2 : Nat(b1 * b2) by typecheck
+      have p3 : Nat(a1 * b2) by typecheck
+      have p4 : Nat(b1 * a2) by typecheck
+      rw [product, (aValue with R, field, characteristic), (bValue with R, field, characteristic),
+        (ringNat.add at R, a1 * a2, b1 * b2 with field, characteristic),
+        (ringNat.add at R, a1 * b2, b1 * a2 with field, characteristic),
+        (ringNat.mul_field at R, a1, a2 with field, characteristic),
+        (ringNat.mul_field at R, b1, b2 with field, characteristic),
+        (ringNat.mul_field at R, a1, b2 with field, characteristic),
+        (ringNat.mul_field at R, b1, a2 with field, characteristic)]
+      ring
+    simp [term, valued]
+  have negIn : ∀ a ∈ {t ∈ ringTerms | IntegerValued(t)}, a ∈ ringTerms →
+      negT(a) ∈ {t ∈ ringTerms | IntegerValued(t)}
+    intros a ha aTerm
+    simp at ha
+    obtain ⟨a1, a1Nat, b1, b1Nat, aValue⟩ := ha.right
+    have aT : a ∈ terms(orderedRingSignature)
+      unfold ringTerms at aTerm
+      exact aTerm
+    obtain ⟨_, _, _, _, negationTerm⟩ := terms.builders with aT, aT
+    have term : negT(a) ∈ ringTerms
+      unfold ringTerms
+      exact negationTerm
+    have valued : IntegerValued(negT(a))
+      unfold IntegerValued
+      refine ⟨b1, b1Nat, a1, a1Nat, ?_⟩
+      intros R field characteristic
+      obtain ⟨assignment, _⟩ := zeroAssignment.assignment at R with field
+      have relation := empty.subset at Ring.carrier(R) × Ring.carrier(R)
+      obtain ⟨_, _, _, _, negation, _⟩ := evaluation.builders at R, ∅, zeroAssignment(R), a, a with
+        field, relation, assignment, aTerm, aTerm
+      have a1N := nat.omega.backward with a1Nat
+      have b1N := nat.omega.backward with b1Nat
+      have r1 := ringNat.closed at R, a1 with field
+      have r2 := ringNat.closed at R, b1 with field
+      rw [negation, (aValue with R, field, characteristic)]
+      ring
+    simp [term, valued]
+  have all := ringTerms.induction at {t ∈ ringTerms | IntegerValued(t)} with vars, zeroIn, oneIn,
+    addIn, mulIn, negIn
+  intros t ht
+  have inside := all with t, ht
+  simp at inside
+  exact inside.right
+
+-- So with every variable at 0 a term vanishes in one field of
+-- characteristic 0 exactly when it vanishes in another.
+private theorem ringTerms.zero_uniform (t K K' : Set)
+  requires term : t ∈ ringTerms
+  requires field : Field(K)
+  requires field' : Field(K')
+  requires characteristic : CharacteristicZero(K)
+  requires characteristic' : CharacteristicZero(K')
+  shows value(orderedRingStructure(K, ∅), zeroAssignment(K), t) = Ring.zero(K) ↔
+    value(orderedRingStructure(K', ∅), zeroAssignment(K'), t) = Ring.zero(K')
+proof
+  obtain ⟨a, aNat, b, bNat, values⟩ := (ringTerms.integer_valued with t, term)
+  have aN := nat.omega.backward with aNat
+  have bN := nat.omega.backward with bNat
+  have ra := ringNat.closed at K, a with field
+  have rb := ringNat.closed at K, b with field
+  have ra' := ringNat.closed at K', a with field'
+  have rb' := ringNat.closed at K', b with field'
+  rw [(values with K, field, characteristic), (values with K', field', characteristic')]
+  constructor
+  . intro zero
+    have equal : ringNat(K, a) = ringNat(K, b)
+      linear_combination zero
+    have same := ringNat.injective at K, a, b with field, characteristic, equal
+    rw same
+    ring
+  . intro zero
+    have equal : ringNat(K', a) = ringNat(K', b)
+      linear_combination zero
+    have same := ringNat.injective at K', a, b with field', characteristic', equal
+    rw same
+    ring
+
+private theorem ZeroAgree.symm (T K s K' s' : Set)
+  requires agree : ZeroAgree(T, K, s, K', s')
+  shows ZeroAgree(T, K', s', K, s)
+proof
+  unfold ZeroAgree
+  unfold ZeroAgree at agree
+  intros t ht
+  have iff := agree with t, ht
+  constructor
+  . intro zero
+    exact iff.backward with zero
+  . intro zero
+    exact iff.forward with zero
+
+private theorem ZeroAgree.mono (T U K s K' s' : Set)
+  requires agree : ZeroAgree(T, K, s, K', s')
+  requires subset : U ⊆ T
+  shows ZeroAgree(U, K, s, K', s')
+proof
+  unfold ZeroAgree
+  unfold ZeroAgree at agree
+  intros t ht
+  exact agree with t, (subset with t, ht)
+
+-- The setting of a field for the evaluation lemmas.
+private theorem closed.setup (K s : Set)
+  requires closed : ACF0(K)
+  requires assignment : s ∈ assignments(ringStructure(K))
+  shows Field(K) ∧ CharacteristicZero(K) ∧ ∅ ⊆ Ring.carrier(K) × Ring.carrier(K) ∧
+    s ∈ assignments(orderedRingStructure(K, ∅)) ∧ Structure.universe(ringStructure(K)) = Ring.carrier(K)
+proof
+  obtain ⟨field, characteristic⟩ := ACF0.parts at K with closed
+  obtain ⟨_, universe, same⟩ := ringStructure.func_same at K
+  rw same at assignment
+  exact ⟨field, characteristic, (empty.subset at Ring.carrier(K) × Ring.carrier(K)), assignment,
+    universe⟩
+
+-- The terms read in x are polynomials in x, finitely many.
+private theorem toPolys.facts (x T K s : Set)
+  requires closed : ACF0(K)
+  requires assignment : s ∈ assignments(ringStructure(K))
+  requires xNat : x ∈ ℕ
+  requires finite : Finite(T)
+  requires terms : T ⊆ ringTerms
+  shows toPolys(x, T) ⊆ parametricPolys(x) ∧ Finite(toPolys(x, T))
+proof
+  obtain ⟨field, _, relation, assignmentO, _⟩ := closed.setup at K, s with closed, assignment
+  have polys : toPolys(x, T) ⊆ parametricPolys(x)
+    intros q hq
+    simp [toPolys] at hq
+    obtain ⟨t, ht, same⟩ := hq
+    rw ← same
+    exact (toPoly.value at K, ∅, s, x, t with field, relation, assignmentO, xNat,
+      (terms with t, ht)).left
+  refine ⟨polys, ?_⟩
+  have function : (u ∈ T ↦ toPoly(x, u)) : T → toPolys(x, T)
+    have values : ∀ t ∈ T, toPoly(x, t) ∈ toPolys(x, T)
+      intros t ht
+      simp [toPolys, ht]
+    typecheck
+  have covers : ∀ y ∈ toPolys(x, T), ∃ t ∈ T, y = (u ∈ T ↦ toPoly(x, u))(t)
+    intros y hy
+    simp [toPolys] at hy
+    obtain ⟨t, ht, same⟩ := hy
+    refine ⟨t, ht, ?_⟩
+    simp [ht, same]
+  exact Finite.covered at T, toPolys(x, T), (u ∈ T ↦ toPoly(x, u)) with finite, function, covers
+
+private theorem closureConstants.facts (x T K s : Set)
+  requires closed : ACF0(K)
+  requires assignment : s ∈ assignments(ringStructure(K))
+  requires xNat : x ∈ ℕ
+  requires finite : Finite(T)
+  requires terms : T ⊆ ringTerms
+  shows Finite(closureConstants(x, T)) ∧ closureConstants(x, T) ⊆ ringTerms
+proof
+  obtain ⟨polysS, finiteS⟩ := toPolys.facts at x, T, K, s with closed, assignment, xNat, finite, terms
+  obtain ⟨_, _, polysM⟩ := muchnikClosure.muchnik at x, toPolys(x, T) with polysS, finiteS
+  have finiteM := muchnikClosure.finite at x, toPolys(x, T) with polysS, finiteS
+  have fragmentSub : constantFragment(muchnikClosure(toPolys(x, T))) ⊆ muchnikClosure(toPolys(x, T))
+    intros q hq
+    simp [constantFragment] at hq
+    exact hq.left
+  have fragmentFinite := Finite.subset with finiteM, fragmentSub
+  have function : (u ∈ constantFragment(muchnikClosure(toPolys(x, T))) ↦ leadingCoefficient(u)) :
+      constantFragment(muchnikClosure(toPolys(x, T))) → closureConstants(x, T)
+    have values : ∀ q ∈ constantFragment(muchnikClosure(toPolys(x, T))),
+        leadingCoefficient(q) ∈ closureConstants(x, T)
+      intros q hq
+      simp [closureConstants, hq]
+    typecheck
+  have covers : ∀ y ∈ closureConstants(x, T), ∃ q ∈ constantFragment(muchnikClosure(toPolys(x, T))),
+      y = (u ∈ constantFragment(muchnikClosure(toPolys(x, T))) ↦ leadingCoefficient(u))(q)
+    intros y hy
+    simp [closureConstants] at hy
+    obtain ⟨q, hq, same⟩ := hy
+    refine ⟨q, hq, ?_⟩
+    simp [hq, same]
+  have constantsFinite := Finite.covered at constantFragment(muchnikClosure(toPolys(x, T))),
+    closureConstants(x, T),
+    (u ∈ constantFragment(muchnikClosure(toPolys(x, T))) ↦ leadingCoefficient(u)) with
+    fragmentFinite, function, covers
+  refine ⟨constantsFinite, ?_⟩
+  intros c hc
+  simp [closureConstants] at hc
+  obtain ⟨q, hq, same⟩ := hc
+  have qPoly := polysM with q, (fragmentSub with q, hq)
+  obtain ⟨_, qList, _⟩ := polyLength.value at x, q with qPoly
+  rw ← same
+  unfold leadingCoefficient
+  by_cases empty : q = []
+  . rw [empty, lastEntry]
+    have zeroNat : 0 ∈ ℕ by typecheck
+    have variable := terms.var at orderedRingSignature, 0 with zeroNat
+    obtain ⟨zeroTerm, _⟩ := terms.builders with variable, variable
+    unfold ringTerms
+    exact zeroTerm
+  . exact lastEntry.member at ringTerms, q with empty
+
+-- Reading t in x: its value at x := a is the value at a of its polynomial.
+private theorem toPoly.at_point (x t a K s : Set)
+  requires closed : ACF0(K)
+  requires assignment : s ∈ assignments(ringStructure(K))
+  requires xNat : x ∈ ℕ
+  requires term : t ∈ ringTerms
+  requires point : a ∈ Ring.carrier(K)
+  shows toPoly(x, t) ∈ parametricPolys(x) ∧
+    value(orderedRingStructure(K, ∅), assign(s, x, a), t) = polyAt(K, s, toPoly(x, t), a)
+proof
+  obtain ⟨field, _, relation, assignmentO, _⟩ := closed.setup at K, s with closed, assignment
+  obtain ⟨universe, _, _⟩ := orderedRingStructure.projections at K, ∅
+  have pointU : a ∈ Structure.universe(orderedRingStructure(K, ∅))
+    rw universe
+    exact point
+  have moved := assign.assignment at orderedRingStructure(K, ∅), s, x, a with assignmentO, xNat,
+    pointU
+  obtain ⟨poly, reading⟩ := toPoly.value at K, ∅, assign(s, x, a), x, t with field, relation, moved,
+    xNat, term
+  refine ⟨poly, ?_⟩
+  rw [reading, (assign.same at orderedRingStructure(K, ∅), s, x, a with assignmentO, xNat)]
+  obtain ⟨_, qTerms, coefficients⟩ := polyLength.value at x, toPoly(x, t) with poly
+  have same := specialize.assign at K, s, x, a, toPoly(x, t) with closed, assignmentO, coefficients
+  unfold polyAt
+  unfold evalPoly
+  rw same
+
+-- The step under ∃x: the Muchnik closure of the terms read in x has the
+-- same zero patterns in both fields.
+private theorem ex.step (x T ψ : Set)
+  requires xNat : x ∈ ℕ
+  requires fits : ∀ K, ∀ s, ACF0(K) → s ∈ assignments(ringStructure(K)) →
+    Finite(T) ∧ T ⊆ ringTerms
+  requires decides : Decides(T, ψ)
+  shows Decides(closureConstants(x, T), Formula.ex(x, ψ))
+proof
+  unfold Decides
+  intros K K' s s' closed closed' assignment assignment' agree satisfied
+  obtain ⟨finite, terms⟩ := fits with K, s, closed, assignment
+  obtain ⟨_, _, _, assignmentO, universe⟩ := closed.setup at K, s with closed, assignment
+  obtain ⟨_, _, _, assignmentO', universe'⟩ := closed.setup at K', s' with closed', assignment'
+  obtain ⟨polysS, finiteS⟩ := toPolys.facts at x, T, K, s with closed, assignment, xNat, finite,
+    terms
+  obtain ⟨muchnik, subsetS, polysM⟩ := muchnikClosure.muchnik at x, toPolys(x, T) with polysS,
+    finiteS
+  have constants : ConstantsAgree(K, s, K', s', muchnikClosure(toPolys(x, T)))
+    unfold ConstantsAgree
+    intros q hq small
+    have qPoly := polysM with q, hq
+    rw [(constant.vanishes_lead at K, s, x, q with closed, assignmentO, qPoly, small),
+      (constant.vanishes_lead at K', s', x, q with closed', assignmentO', qPoly, small)]
+    have inFragment : q ∈ constantFragment(muchnikClosure(toPolys(x, T)))
+      simp [constantFragment, hq, small]
+    have lcIn : leadingCoefficient(q) ∈ closureConstants(x, T)
+      simp [closureConstants]
+    unfold ZeroAgree at agree
+    exact agree with leadingCoefficient(q), lcIn
+  obtain ⟨a, aU, satisfiedA⟩ := (Satisfies.ex_iff at ringStructure(K), x, ψ, s with
+    assignment).forward with satisfied
+  have aIn : a ∈ Ring.carrier(K)
+    rw ← universe
+    exact aU
+  obtain ⟨a', a'In, patterns⟩ := pattern.transfer at K, s, K', s', x, muchnikClosure(toPolys(x, T)),
+    a with closed, assignmentO, closed', assignmentO', polysM, muchnik, constants, aIn
+  have agreeA : ZeroAgree(T, K, assign(s, x, a), K', assign(s', x, a'))
+    unfold ZeroAgree
+    intros t ht
+    have term := terms with t, ht
+    obtain ⟨poly, reading⟩ := toPoly.at_point at x, t, a, K, s with closed, assignment, xNat, term,
+      aIn
+    obtain ⟨_, reading'⟩ := toPoly.at_point at x, t, a', K', s' with closed', assignment', xNat, term,
+      a'In
+    rw [reading, reading']
+    have inS : toPoly(x, t) ∈ toPolys(x, T)
+      simp [toPolys]
+    have inM := subsetS with toPoly(x, t), inS
+    have iff := zeroPattern.member_iff at K, s, muchnikClosure(toPolys(x, T)), toPoly(x, t), a with
+      closed, assignmentO
+    have iff' := zeroPattern.member_iff at K', s', muchnikClosure(toPolys(x, T)), toPoly(x, t), a'
+      with closed', assignmentO'
+    rw patterns at iff'
+    constructor
+    . intro zero
+      have inPattern := iff.backward with ⟨inM, zero⟩
+      exact (iff'.forward with inPattern).right
+    . intro zero
+      have inPattern := iff'.backward with ⟨inM, zero⟩
+      exact (iff.forward with inPattern).right
+  have moved := assign.assignment at ringStructure(K), s, x, a with assignment, xNat, aU
+  have a'U : a' ∈ Structure.universe(ringStructure(K'))
+    rw universe'
+    exact a'In
+  have moved' := assign.assignment at ringStructure(K'), s', x, a' with assignment', xNat, a'U
+  unfold Decides at decides
+  have satisfiedA' := decides with K, K', assign(s, x, a), assign(s', x, a'), closed, closed', moved,
+    moved', agreeA, satisfiedA
+  exact (Satisfies.ex_iff at ringStructure(K'), x, ψ, s' with assignment').backward with
+    ⟨a', a'U, satisfiedA'⟩
+
+-- The terms of a formula, by induction on it: finitely many ring terms
+-- whose vanishing decides the formula across ACF₀ fields.
+private theorem termsOf.decides (φ : Formula)
+  shows φ ∈ formulas(ringSignature) →
+    (∀ K, ∀ s, ACF0(K) → s ∈ assignments(ringStructure(K)) →
+      Finite(termsOf(φ)) ∧ termsOf(φ) ⊆ ringTerms) ∧
+    Decides(termsOf(φ), φ)
+proof
+  have signature := (ringSignature.signature).left
+  have sameTerms := ringSignature.terms
+  induction φ
+  | Formula.eq(t, u) =>
+    intro member
+    obtain ⟨termT, termU⟩ := formulas.eq_terms with signature, member
+    rw sameTerms at termT
+    rw sameTerms at termU
+    have tT : t ∈ terms(orderedRingSignature)
+      unfold ringTerms at termT
+      exact termT
+    have uT : u ∈ terms(orderedRingSignature)
+      unfold ringTerms at termU
+      exact termU
+    have tData := terms.datatype with tT
+    have uData := terms.datatype with uT
+    obtain ⟨_, _, _, _, negationTerm⟩ := terms.builders with uT, uT
+    have negRing : negT(u) ∈ ringTerms
+      unfold ringTerms
+      exact negationTerm
+    obtain ⟨_, _, sumTerm, _, _⟩ := terms.builders with tT, negationTerm
+    have differenceRing : addT(t, negT(u)) ∈ ringTerms
+      unfold ringTerms
+      exact sumTerm
+    have listed : termsOf(Formula.eq(t, u)) = {addT(t, negT(u))} by rw termsOf
+    rw listed
+    constructor
+    . intros K s closed assignment
+      rw listed
+      constructor
+      . exact Finite.singleton at addT(t, negT(u))
+      intros v hv
+      simp at hv
+      rw hv
+      exact differenceRing
+    . unfold Decides
+      intros K K' s s' closed closed' assignment assignment' agree satisfied
+      obtain ⟨field, _, relation, assignmentO, _⟩ := closed.setup at K, s with closed, assignment
+      obtain ⟨field', _, relation', assignmentO', _⟩ := closed.setup at K', s' with closed',
+        assignment'
+      have equal := (Satisfies.eq_iff at ringStructure(K), t, u, s with assignment).forward with
+        satisfied
+      rw [(value.bridge at K, s, t), (value.bridge at K, s, u)] at equal
+      apply (Satisfies.eq_iff at ringStructure(K'), t, u, s' with assignment').backward
+      rw [(value.bridge at K', s', t), (value.bridge at K', s', u)]
+      obtain ⟨_, _, sum, _, _⟩ := evaluation.builders at K, ∅, s, t, negT(u) with field, relation,
+        assignmentO, termT, negRing
+      obtain ⟨_, _, _, _, negation, _⟩ := evaluation.builders at K, ∅, s, u, u with field, relation,
+        assignmentO, termU, termU
+      obtain ⟨_, _, sum', _, _⟩ := evaluation.builders at K', ∅, s', t, negT(u) with field', relation',
+        assignmentO', termT, negRing
+      obtain ⟨_, _, _, _, negation', _⟩ := evaluation.builders at K', ∅, s', u, u with field',
+        relation', assignmentO', termU, termU
+      have inside : addT(t, negT(u)) ∈ {addT(t, negT(u))} by simp
+      unfold ZeroAgree at agree
+      have iff := agree with addT(t, negT(u)), inside
+      obtain ⟨universe, _, _⟩ := orderedRingStructure.projections at K, ∅
+      obtain ⟨universe', _, _⟩ := orderedRingStructure.projections at K', ∅
+      have ring : Ring(K) by typecheck
+      have ring' : Ring(K') by typecheck
+      have structure := orderedRingStructure.structure with ring, relation
+      have structure' := orderedRingStructure.structure with ring', relation'
+      have tValue := value.mem with structure, assignmentO, tT
+      have uValue := value.mem with structure, assignmentO, uT
+      have tValue' := value.mem with structure', assignmentO', tT
+      have uValue' := value.mem with structure', assignmentO', uT
+      rw universe at tValue
+      rw universe at uValue
+      rw universe' at tValue'
+      rw universe' at uValue'
+      have zero : value(orderedRingStructure(K, ∅), s, addT(t, negT(u))) = Ring.zero(K)
+        rw [sum, negation, equal]
+        ring
+      have zero' := iff.forward with zero
+      rw [sum', negation'] at zero'
+      linear_combination zero'
+  | Formula.rel(r, args) =>
+    intro member
+    obtain ⟨hr, _⟩ := formulas.rel_args with signature, member
+    have relsRing : Signature.rels(ringSignature) = ∅
+      unfold ringSignature
+      rw Signature.mk.rels
+    rw relsRing at hr
+    exfalso
+    simp at hr
+  | Formula.neg(ψ) using ih =>
+    intro member
+    have inside := formulas.neg_iff.forward with member
+    obtain ⟨fits, decides⟩ := ih with inside
+    have listed : termsOf(Formula.neg(ψ)) = termsOf(ψ) by rw termsOf
+    rw listed
+    constructor
+    . intros K s closed assignment
+      rw listed
+      exact fits with K, s, closed, assignment
+    unfold Decides
+    intros K K' s s' closed closed' assignment assignment' agree satisfied
+    have fails := (Satisfies.neg_iff at ringStructure(K), ψ, s with assignment).forward with satisfied
+    apply (Satisfies.neg_iff at ringStructure(K'), ψ, s' with assignment').backward
+    intro holds'
+    unfold Decides at decides
+    have back := ZeroAgree.symm at termsOf(ψ), K, s, K', s' with agree
+    exact fails with (decides with K', K, s', s, closed', closed, assignment', assignment, back,
+      holds')
+  | Formula.conj(ψ, χ) using ihLeft, ihRight =>
+    intro member
+    obtain ⟨left, right⟩ := formulas.conj_iff.forward with member
+    obtain ⟨fitsLeft, decidesLeft⟩ := ihLeft with left
+    obtain ⟨fitsRight, decidesRight⟩ := ihRight with right
+    have listed : termsOf(Formula.conj(ψ, χ)) = termsOf(ψ) ∪ termsOf(χ) by rw termsOf
+    rw listed
+    constructor
+    . intros K s closed assignment
+      rw listed
+      obtain ⟨finiteLeft, termsLeft⟩ := fitsLeft with K, s, closed, assignment
+      obtain ⟨finiteRight, termsRight⟩ := fitsRight with K, s, closed, assignment
+      refine ⟨(Finite.union with finiteLeft, finiteRight), ?_⟩
+      intros v hv
+      simp at hv
+      cases hv with inLeft | inRight
+      . exact termsLeft with v, inLeft
+      . exact termsRight with v, inRight
+    . unfold Decides
+      intros K K' s s' closed closed' assignment assignment' agree satisfied
+      obtain ⟨holdsLeft, holdsRight⟩ := Satisfies.conj_iff.forward with satisfied
+      have subLeft : termsOf(ψ) ⊆ termsOf(ψ) ∪ termsOf(χ)
+        intros v hv
+        simp [hv]
+      have subRight : termsOf(χ) ⊆ termsOf(ψ) ∪ termsOf(χ)
+        intros v hv
+        simp [hv]
+      have agreeLeft := ZeroAgree.mono with agree, subLeft
+      have agreeRight := ZeroAgree.mono with agree, subRight
+      unfold Decides at decidesLeft
+      unfold Decides at decidesRight
+      have left' := decidesLeft with K, K', s, s', closed, closed', assignment, assignment',
+        agreeLeft, holdsLeft
+      have right' := decidesRight with K, K', s, s', closed, closed', assignment, assignment',
+        agreeRight, holdsRight
+      exact Satisfies.conj_iff.backward with ⟨left', right'⟩
+  | Formula.ex(x, ψ) using ih =>
+    intro member
+    obtain ⟨xNat, inside⟩ := formulas.ex_iff.forward with member
+    obtain ⟨fits, decides⟩ := ih with inside
+    have listed : termsOf(Formula.ex(x, ψ)) = closureConstants(x, termsOf(ψ)) by rw termsOf
+    rw listed
+    constructor
+    . intros K s closed assignment
+      rw listed
+      obtain ⟨finite, terms⟩ := fits with K, s, closed, assignment
+      exact closureConstants.facts at x, termsOf(ψ), K, s with closed, assignment, xNat, finite, terms
+    . exact ex.step at x, termsOf(ψ), ψ with xNat, fits, decides
+
+theorem ACF0.transfer (σ K K' : Set)
+  requires sentence : σ ∈ sentences(ringSignature)
+  requires closed : ACF0(K)
+  requires closed' : ACF0(K')
+  shows ringStructure(K) ⊨ σ ↔ ringStructure(K') ⊨ σ
+proof
+  obtain ⟨formula, _⟩ := sentences.membership.forward with sentence
+  have datatype := formulas.datatype with formula
+  obtain ⟨field, characteristic⟩ := ACF0.parts with closed
+  obtain ⟨field', characteristic'⟩ := ACF0.parts with closed'
+  obtain ⟨_, assignment⟩ := zeroAssignment.assignment with field
+  obtain ⟨_, assignment'⟩ := zeroAssignment.assignment with field'
+  have ring : Ring(K) by typecheck
+  have ring' : Ring(K') by typecheck
+  have structure := ringStructure.structure with ring
+  have structure' := ringStructure.structure with ring'
+  obtain ⟨fits, decides⟩ := (termsOf.decides at σ with datatype) with formula
+  obtain ⟨_, terms⟩ := fits with K, zeroAssignment(K), closed, assignment
+  -- With every variable at 0 the terms of σ vanish alike in K and K'.
+  have agree : ZeroAgree(termsOf(σ), K, zeroAssignment(K), K', zeroAssignment(K'))
+    intros t ht
+    exact ringTerms.zero_uniform with (terms with t, ht), field, field', characteristic, characteristic'
+  have agree' := ZeroAgree.symm with agree
+  rw [(Models.sentence_iff at ringSignature, ringStructure(K), σ, zeroAssignment(K) with structure,
+    sentence, assignment),
+    (Models.sentence_iff at ringSignature, ringStructure(K'), σ, zeroAssignment(K') with structure',
+    sentence, assignment')]
+  constructor
+  . intro holds
+    exact decides with K, K', zeroAssignment(K), zeroAssignment(K'), closed, closed', assignment,
+      assignment', agree, holds
+  . intro holds
+    exact decides with K', K, zeroAssignment(K'), zeroAssignment(K), closed', closed, assignment',
+      assignment, agree', holds

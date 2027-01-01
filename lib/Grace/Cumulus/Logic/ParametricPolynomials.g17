@@ -1,0 +1,2395 @@
+-- Polynomials in one variable x whose coefficients are terms in the other
+-- variables, the ℤ[ȳ][x] of [Passmore 2011, §2.1.3.2], as lists of
+-- ordered-ring terms, lowest degree first: their values in an ordered
+-- ring under an assignment, formal degree (the empty list is the zero
+-- polynomial, of degree −∞), leading coefficient, tail, formal
+-- derivative, pseudo-remainder, and the reading of any term as a
+-- polynomial in x.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Logic.ParametricPolynomials
+import Fields
+import List.TakeDrop
+import Cardinal.ListSupport
+import Algebra.Polynomial.Horner
+
+-- The terms of the ordered ring signature, and the parametric polynomials
+-- in x: lists of terms in which x does not occur.
+def ringTerms : Set := terms(orderedRingSignature)
+def coefficientTerms (x : Set) : Set := {c ∈ ringTerms | ¬(x ∈ termVars(c))}
+def parametricPolys (x : Set) : Set := lists(coefficientTerms(x))
+
+-- Horner evaluation of a coefficient list, lowest degree first.
+def polyValue {A : Set} (add mul zero ξ : Set) (cs : List(A)) → Set
+  | add, mul, zero, ξ, [] => zero
+  | add, mul, zero, ξ, c :: rest => call2(add, c, call2(mul, ξ, polyValue(add, mul, zero, ξ, rest)))
+
+-- The coefficients' values under an assignment: specialization at ȳ.
+def coefficientValues {A : Set} (M s : Set) (cs : List(A)) → Set
+  | M, s, [] => []
+  | M, s, c :: rest => value(M, s, c) :: coefficientValues(M, s, rest)
+
+def specialize (R lt s p : Set) : Set :=
+  coefficientValues{ringTerms}(orderedRingStructure(R, lt), s, p)
+
+-- p(ȳ, ξ) in the ordered ring R, the parameters read from s.
+def evalPoly (R lt s p ξ : Set) : Set :=
+  polyValue{Ring.carrier(R)}(Ring.add(R), Ring.mul(R), Ring.zero(R), ξ, specialize(R, lt, s, p))
+
+-- Leading coefficient and tail τ(p): the last entry and the rest.
+def lastEntry {A : Set} (cs : List(A)) → Set
+  | [] => zeroT
+  | c :: rest => if rest = [] then c else lastEntry(rest)
+
+def dropLast {A : Set} (cs : List(A)) → Set
+  | [] => []
+  | c :: rest => if rest = [] then [] else c :: dropLast(rest)
+
+def leadingCoefficient (p : Set) : Set := lastEntry{ringTerms}(p)
+def tail (p : Set) : Set := dropLast{ringTerms}(p)
+
+-- Term-level arithmetic on coefficient lists.
+def polyAdd {A : Set} (cs : List(A)) (ds : Set) → Set
+  | [], ds => ds
+  | c :: rest, ds => if ds = [] then c :: rest
+    else addT(c, lastEntry{ringTerms}(listTake{ringTerms}(1, ds))) ::
+      polyAdd(rest, listDrop{ringTerms}(1, ds))
+
+def polyScale {A : Set} (a : Set) (cs : List(A)) → Set
+  | a, [] => []
+  | a, c :: rest => mulT(a, c) :: polyScale(a, rest)
+
+def polyNeg {A : Set} (cs : List(A)) → Set
+  | [] => []
+  | c :: rest => negT(c) :: polyNeg(rest)
+
+def shiftUp (p : Set, k : Nat) → Set
+  | p, zero => p
+  | p, succ(j) => zeroT :: shiftUp(p, j)
+
+def polyMul {A : Set} (cs : List(A)) (ds : Set) → Set
+  | [], ds => []
+  | c :: rest, ds => polyAdd{ringTerms}(polyScale{ringTerms}(c, ds), shiftUp(polyMul(rest, ds), 1))
+
+-- The formal derivative: [c₀, c₁, …, c_d] ↦ [1·c₁, 2·c₂, …, d·c_d].
+def derivativeFrom {A : Set} (k : Nat) (cs : List(A)) → Set
+  | k, [] => []
+  | k, c :: rest => mulT(numeralT(k), c) :: derivativeFrom(succ(k), rest)
+
+def derivative (p : Set) : Set :=
+  derivativeFrom{ringTerms}(1, listDrop{ringTerms}(1, p))
+
+-- Pseudo-remainder [Passmore 2011, Def. 2.1.18]: with γ the leading
+-- coefficient of q and e + 1 its length, each step replaces r by
+-- γ·r − lc(r)·x^(len r − len q)·q and drops the (now zero) top entry; after
+-- len p − len q + 1 steps, γ^(len p − len q + 1)·p = h·q + r with r shorter
+-- than q.
+def premStep (q r : Set) : Set :=
+  tail(polyAdd{ringTerms}(polyScale{ringTerms}(leadingCoefficient(q), r),
+    polyNeg{ringTerms}(polyScale{ringTerms}(leadingCoefficient(r),
+      shiftUp(q, length{ringTerms}(r) - length{ringTerms}(q))))))
+
+def premIterate (q r : Set, k : Nat) → Set
+  | q, r, zero => r
+  | q, r, succ(j) => premIterate(q, premStep(q, r), j)
+
+def premSteps (p q : Set) : Nat :=
+  (length{ringTerms}(listIn{ringTerms}(p)) + 1) - length{ringTerms}(listIn{ringTerms}(q))
+proof
+  unfold premSteps
+  typecheck
+def prem (p q : Set) : Set := premIterate(q, p, premSteps(p, q))
+
+-- Reading a term as a polynomial in x: x is [0, 1], another variable or a
+-- constant is itself, and the operations are the list operations.
+def applySymbol (f args : Set) : Set :=
+  if f = 0 then zeroT :: []
+  else if f = 1 then oneT :: []
+  else if f = 2 then polyAdd{ringTerms}(lastEntry{ringTerms}(listTake{ringTerms}(1, args)),
+    lastEntry{ringTerms}(args))
+  else if f = 3 then polyMul{ringTerms}(lastEntry{ringTerms}(listTake{ringTerms}(1, args)),
+    lastEntry{ringTerms}(args))
+  else polyNeg{ringTerms}(lastEntry{ringTerms}(args))
+
+def toPoly (x : Set) (t : Term) → Set
+  | x, Term.var(i) => if i = x then zeroT :: oneT :: [] else Term.var(i) :: []
+  | x, Term.app(f, args) => applySymbol(f, toPoly(x, args))
+  | x, Term.nil => []
+  | x, Term.cons(h, rest) => toPoly(x, h) :: toPoly(x, rest)
+
+-- The power γᵏ in a ring, for the pseudo-remainder identity.
+def ringPower (R a : Set, k : Nat) → Set
+  | R, a, zero => Ring.one(R)
+  | R, a, succ(j) => call2(Ring.mul(R), a, ringPower(R, a, j))
+
+-- The value at ξ of a list of elements of a ring R, lowest degree first.
+def valueAt (R cs ξ : Set) : Set :=
+  polyValue{Ring.carrier(R)}(Ring.add(R), Ring.mul(R), Ring.zero(R), ξ, cs)
+
+-- The derivative of a list of ring elements, for the semantic side.
+def valueDerivativeFrom {A : Set} (R : Set) (k : Nat) (cs : List(A)) → Set
+  | R, k, [] => []
+  | R, k, c :: rest => call2(Ring.mul(R), ringNat(R, k), c) :: valueDerivativeFrom(R, succ(k), rest)
+
+def valueDerivative (R cs : Set) : Set :=
+  valueDerivativeFrom{Ring.carrier(R)}(R, 1, listDrop{Ring.carrier(R)}(1, cs))
+
+-- The term builders stay inside the terms of the ordered ring signature,
+-- and inside the coefficient terms of x.
+private theorem orderedRing.symbol (f n : Set)
+  requires pair : (f, n) ∈ ringArities
+  shows f ∈ Signature.funs(orderedRingSignature) ∧
+    Signature.funArity(orderedRingSignature)(f) = n
+proof
+  have signature := (ringSignature.signature).right
+  obtain ⟨shape, funTyped, relTyped⟩ := signature
+  unfold orderedRingSignature at funTyped
+  rw [Signature.mk.funs, Signature.mk.funArity] at funTyped
+  unfold orderedRingSignature
+  rw [Signature.mk.funs, Signature.mk.funArity]
+  obtain ⟨relation, functional, total⟩ := funTyped
+  unfold RelationBetween at relation
+  have inProduct := relation with (f, n), pair
+  have bounds := product.pair_membership.forward with inProduct
+  have related : relates(ringArities, f, n)
+    unfold relates
+    exact pair
+  have value := FunctionBetween.apply_value at ringArities, 5, ℕ, f, n with
+    ⟨relation, functional, total⟩, bounds.left, related
+  exact ⟨bounds.left, value⟩
+
+private theorem terms.binary (f a b : Set)
+  requires pair : (f, 2) ∈ ringArities
+  requires left : a ∈ terms(orderedRingSignature)
+  requires right : b ∈ terms(orderedRingSignature)
+  shows Term.app(f, Term.cons(a, Term.cons(b, Term.nil))) ∈ terms(orderedRingSignature)
+proof
+  have signature := (ringSignature.signature).right
+  obtain ⟨symbol, arity⟩ := orderedRing.symbol with pair
+  have tuple : a :: b :: [] ∈ tuples(terms(orderedRingSignature), 2)
+    apply tuples.mem_iff.backward
+    have list : List(terms(orderedRingSignature), a :: b :: []) by typecheck
+    refine ⟨list, ?_⟩
+    rw [length, length, length]
+    rfl
+  rw ← arity at tuple
+  have term := terms.app with signature, symbol, tuple
+  rwa [argList, argList, argList] at term
+
+theorem terms.builders (a b : Set)
+  requires left : a ∈ terms(orderedRingSignature)
+  requires right : b ∈ terms(orderedRingSignature)
+  shows zeroT ∈ terms(orderedRingSignature) ∧ oneT ∈ terms(orderedRingSignature) ∧
+    addT(a, b) ∈ terms(orderedRingSignature) ∧ mulT(a, b) ∈ terms(orderedRingSignature) ∧
+    negT(a) ∈ terms(orderedRingSignature)
+proof
+  have signature := (ringSignature.signature).right
+  have addPair : (2, 2) ∈ ringArities by simp [ringArities]
+  have mulPair : (3, 2) ∈ ringArities by simp [ringArities]
+  have zeroPair : (0, 0) ∈ ringArities by simp [ringArities]
+  have onePair : (1, 0) ∈ ringArities by simp [ringArities]
+  have negPair : (4, 1) ∈ ringArities by simp [ringArities]
+  have empty : [] ∈ tuples(terms(orderedRingSignature), 0)
+    apply tuples.mem_iff.backward
+    have list : List(terms(orderedRingSignature), []) by typecheck
+    refine ⟨list, ?_⟩
+    rw length
+  have single : a :: [] ∈ tuples(terms(orderedRingSignature), 1)
+    apply tuples.mem_iff.backward
+    have list : List(terms(orderedRingSignature), a :: []) by typecheck
+    refine ⟨list, ?_⟩
+    rw [length, length]
+    rfl
+  obtain ⟨zeroSymbol, zeroArity⟩ := orderedRing.symbol with zeroPair
+  obtain ⟨oneSymbol, oneArity⟩ := orderedRing.symbol with onePair
+  obtain ⟨negSymbol, negArity⟩ := orderedRing.symbol with negPair
+  have zeroTuple := empty
+  rw ← zeroArity at zeroTuple
+  have oneTuple := empty
+  rw ← oneArity at oneTuple
+  rw ← negArity at single
+  have zeroTerm := terms.app with signature, zeroSymbol, zeroTuple
+  have oneTerm := terms.app with signature, oneSymbol, oneTuple
+  have negTerm := terms.app with signature, negSymbol, single
+  rw argList at zeroTerm
+  rw argList at oneTerm
+  rw [argList, argList] at negTerm
+  have addTerm := terms.binary with addPair, left, right
+  have mulTerm := terms.binary with mulPair, left, right
+  unfold zeroT
+  unfold oneT
+  unfold addT
+  unfold mulT
+  unfold negT
+  exact ⟨zeroTerm, oneTerm, addTerm, mulTerm, negTerm⟩
+
+theorem termVars.builders (a b : Set)
+  shows termVars(zeroT) = ∅ ∧ termVars(oneT) = ∅ ∧
+    termVars(addT(a, b)) = termVars(a) ∪ termVars(b) ∧
+    termVars(mulT(a, b)) = termVars(a) ∪ termVars(b) ∧ termVars(negT(a)) = termVars(a)
+proof
+  unfold zeroT
+  unfold oneT
+  unfold addT
+  unfold mulT
+  unfold negT
+  simp [termVars, union2.right_empty]
+
+theorem coefficientTerms.builders (x a b : Set)
+  requires left : a ∈ coefficientTerms(x)
+  requires right : b ∈ coefficientTerms(x)
+  shows zeroT ∈ coefficientTerms(x) ∧ oneT ∈ coefficientTerms(x) ∧
+    addT(a, b) ∈ coefficientTerms(x) ∧ mulT(a, b) ∈ coefficientTerms(x) ∧
+    negT(a) ∈ coefficientTerms(x)
+proof
+  obtain ⟨aTerm, aFree⟩ := coefficientTerms.membership.forward with left
+  obtain ⟨bTerm, bFree⟩ := coefficientTerms.membership.forward with right
+  unfold ringTerms at aTerm
+  unfold ringTerms at bTerm
+  obtain ⟨zero, one, sum, product, negation⟩ := terms.builders with aTerm, bTerm
+  obtain ⟨zeroVars, oneVars, sumVars, productVars, negationVars⟩ := termVars.builders at a, b
+  have outside : ¬(x ∈ termVars(a) ∪ termVars(b))
+    intro inside
+    cases (union2.membership.forward with inside) with inA | inB
+    . exact aFree with inA
+    . exact bFree with inB
+  unfold coefficientTerms
+  unfold ringTerms
+  simp [zero, one, sum, product, negation, zeroVars, oneVars, sumVars, productVars,
+    negationVars]
+
+theorem coefficientTerms.constants (x : Set)
+  shows zeroT ∈ coefficientTerms(x) ∧ oneT ∈ coefficientTerms(x)
+proof
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have variable := terms.var at orderedRingSignature, 0 with zeroNat
+  obtain ⟨zero, one, _⟩ := terms.builders with variable, variable
+  obtain ⟨zeroVars, oneVars, _⟩ := termVars.builders at Term.var(0), Term.var(0)
+  unfold coefficientTerms
+  unfold ringTerms
+  simp [zero, one, zeroVars, oneVars]
+
+private theorem numeralT.coefficient (x : Set) (k : Nat)
+  shows numeralT(k) ∈ coefficientTerms(x)
+proof
+  obtain ⟨zero, one⟩ := coefficientTerms.constants at x
+  induction k
+  | zero =>
+    rwa numeralT
+  | j + 1 using ih =>
+    rw numeralT
+    obtain ⟨_, _, sum, _⟩ := coefficientTerms.builders with ih, one
+    exact sum
+
+-- The list operations keep the coefficients in coefficientTerms(x), with
+-- the lengths the pseudo-division count reads.
+theorem coefficientTerms.subset (x : Set)
+  shows coefficientTerms(x) ⊆ ringTerms
+proof
+  intros c hc
+  exact (coefficientTerms.membership.forward with hc).left
+
+private theorem dropLast.shape (x : Set) (cs : List(ringTerms))
+  requires coefficients : List(coefficientTerms(x), cs)
+  requires nonempty : cs ≠ []
+  shows List(coefficientTerms(x), dropLast{ringTerms}(cs)) ∧
+    length{ringTerms}(cs) = succ(length{ringTerms}(dropLast{ringTerms}(cs))) ∧
+    lastEntry{ringTerms}(cs) ∈ coefficientTerms(x)
+proof
+  induction cs
+  | List.nil =>
+    intros coefficients nonempty
+    exfalso
+    exact nonempty with rfl
+  | List.cons(c, rest) using ih =>
+    intros coefficients nonempty
+    obtain ⟨head, tail⟩ := List.cons_parts with coefficients
+    by_cases empty : rest = []
+    . rw [dropLast, lastEntry, empty]
+      simp [head]
+      have list : List(coefficientTerms(x), []) by typecheck
+      refine ⟨list, ?_⟩
+      rw [length, length, length]
+    . obtain ⟨list, size, last⟩ := ih with tail, empty
+      rw [dropLast, lastEntry]
+      simp [empty]
+      have whole : List(coefficientTerms(x), c :: dropLast{ringTerms}(rest)) by typecheck
+      refine ⟨whole, ?_, last⟩
+      rw [length, length, size]
+
+private theorem derivativeFrom.shape (x : Set) (k : Nat) (cs : List(ringTerms))
+  requires coefficients : List(coefficientTerms(x), cs)
+  shows List(coefficientTerms(x), derivativeFrom{ringTerms}(k, cs)) ∧
+    length{ringTerms}(derivativeFrom{ringTerms}(k, cs)) = length{ringTerms}(cs)
+proof
+  induction cs generalizing k with
+  | List.nil =>
+    intros k kNat coefficients
+    rw [derivativeFrom, length]
+    have list : List(coefficientTerms(x), []) by typecheck
+    exact ⟨list, rfl⟩
+  | List.cons(c, rest) using ih =>
+    intros k kNat coefficients
+    obtain ⟨head, tail⟩ := List.cons_parts with coefficients
+    obtain ⟨list, size⟩ := ih with succ(k), tail
+    have numeral := numeralT.coefficient at x, k
+    obtain ⟨_, _, _, product, _⟩ := coefficientTerms.builders with numeral, head
+    rw [derivativeFrom, length, length, size]
+    refine ⟨?_, rfl⟩
+    typecheck
+
+private theorem sub.cancel (a b : Nat)
+  requires le : b ≤ a
+  shows (a - b) + b = a
+proof
+  omega
+
+private theorem powT.coefficient (x t : Set) (k : Nat)
+  requires coefficient : t ∈ coefficientTerms(x)
+  shows powT(t, k) ∈ coefficientTerms(x)
+proof
+  obtain ⟨_, one⟩ := coefficientTerms.constants at x
+  induction k
+  | zero =>
+    rw powT
+    exact one
+  | j + 1 using ih =>
+    rw powT
+    obtain ⟨_, _, _, product, _⟩ := coefficientTerms.builders with ih, coefficient
+    exact product
+
+private theorem polyScale.shape (x a : Set) (cs : List(ringTerms))
+  requires scalar : a ∈ coefficientTerms(x)
+  requires coefficients : List(coefficientTerms(x), cs)
+  shows List(coefficientTerms(x), polyScale{ringTerms}(a, cs)) ∧
+    length{ringTerms}(polyScale{ringTerms}(a, cs)) = length{ringTerms}(cs) ∧
+    (cs ≠ [] → lastEntry{ringTerms}(polyScale{ringTerms}(a, cs)) =
+      mulT(a, lastEntry{ringTerms}(cs)))
+proof
+  induction cs
+  | List.nil =>
+    intro coefficients
+    rw [polyScale, length]
+    have list : List(coefficientTerms(x), []) by typecheck
+    refine ⟨list, rfl, ?_⟩
+    intro nonempty
+    exfalso
+    exact nonempty with rfl
+  | List.cons(c, rest) using ih =>
+    intro coefficients
+    obtain ⟨head, tail⟩ := List.cons_parts with coefficients
+    obtain ⟨list, size, last⟩ := ih with tail
+    obtain ⟨_, _, _, product, _⟩ := coefficientTerms.builders with scalar, head
+    rw [polyScale, length, length, size]
+    have whole : List(coefficientTerms(x), mulT(a, c) :: polyScale{ringTerms}(a, rest)) by typecheck
+    refine ⟨whole, rfl, ?_⟩
+    intro nonempty
+    by_cases empty : rest = []
+    . have scaledEmpty : polyScale{ringTerms}(a, rest) = []
+        rw [empty, polyScale]
+      rw [lastEntry, lastEntry, scaledEmpty, empty]
+      simp
+    . have scaledNonempty : polyScale{ringTerms}(a, rest) ≠ []
+        intro isEmpty
+        have sizes := size
+        rw [isEmpty, length] at sizes
+        symm at sizes
+        have zeroLength := (length.nil_iff at ringTerms, rest with h_rest).forward with sizes
+        exact empty with zeroLength
+      rw [lastEntry, lastEntry]
+      simp [empty, scaledNonempty]
+      exact last with empty
+
+private theorem polyNeg.shape (x : Set) (cs : List(ringTerms))
+  requires coefficients : List(coefficientTerms(x), cs)
+  shows List(coefficientTerms(x), polyNeg{ringTerms}(cs)) ∧
+    length{ringTerms}(polyNeg{ringTerms}(cs)) = length{ringTerms}(cs) ∧
+    (cs ≠ [] → lastEntry{ringTerms}(polyNeg{ringTerms}(cs)) = negT(lastEntry{ringTerms}(cs)))
+proof
+  induction cs
+  | List.nil =>
+    intro coefficients
+    rw [polyNeg, length]
+    have list : List(coefficientTerms(x), []) by typecheck
+    refine ⟨list, rfl, ?_⟩
+    intro nonempty
+    exfalso
+    exact nonempty with rfl
+  | List.cons(c, rest) using ih =>
+    intro coefficients
+    obtain ⟨head, tail⟩ := List.cons_parts with coefficients
+    obtain ⟨list, size, last⟩ := ih with tail
+    obtain ⟨_, _, _, _, negation⟩ := coefficientTerms.builders with head, head
+    rw [polyNeg, length, length, size]
+    have whole : List(coefficientTerms(x), negT(c) :: polyNeg{ringTerms}(rest)) by typecheck
+    refine ⟨whole, rfl, ?_⟩
+    intro nonempty
+    by_cases empty : rest = []
+    . have negatedEmpty : polyNeg{ringTerms}(rest) = []
+        rw [empty, polyNeg]
+      rw [lastEntry, lastEntry, negatedEmpty, empty]
+      simp
+    . have negatedNonempty : polyNeg{ringTerms}(rest) ≠ []
+        intro isEmpty
+        have sizes := size
+        rw [isEmpty, length] at sizes
+        symm at sizes
+        have zeroLength := (length.nil_iff at ringTerms, rest with h_rest).forward with sizes
+        exact empty with zeroLength
+      rw [lastEntry, lastEntry]
+      simp [empty, negatedNonempty]
+      exact last with empty
+
+private theorem shiftUp.shape (x p : Set) (k : Nat)
+  requires coefficients : List(coefficientTerms(x), p)
+  shows List(coefficientTerms(x), shiftUp(p, k)) ∧
+    length{ringTerms}(shiftUp(p, k)) = length{ringTerms}(p) + k ∧
+    (p ≠ [] → lastEntry{ringTerms}(shiftUp(p, k)) = lastEntry{ringTerms}(p))
+proof
+  obtain ⟨zero, _⟩ := coefficientTerms.constants at x
+  have list := List.weaken with coefficients, (coefficientTerms.subset at x)
+  induction k
+  | zero =>
+    rw shiftUp
+    have sum : length{ringTerms}(p) + 0 = length{ringTerms}(p) by arith
+    rw sum
+    refine ⟨coefficients, rfl, ?_⟩
+    intro nonempty
+    rfl
+  | j + 1 using ih =>
+    obtain ⟨shifted, size, last⟩ := ih
+    rw [shiftUp, length, size]
+    have whole : List(coefficientTerms(x), zeroT :: shiftUp(p, j)) by typecheck
+    have sum : length{ringTerms}(p) + j + 1 = length{ringTerms}(p) + (j + 1) by arith
+    refine ⟨whole, sum, ?_⟩
+    intro nonempty
+    have shiftedNonempty : shiftUp(p, j) ≠ []
+      intro isEmpty
+      have shiftedTerms := List.weaken with shifted, (coefficientTerms.subset at x)
+      have sizes := size
+      rw [isEmpty, length] at sizes
+      have emptyP : length{ringTerms}(p) = 0 by arith
+      have zeroLength := (length.nil_iff at ringTerms, p with list).forward with emptyP
+      exact nonempty with zeroLength
+    rw lastEntry
+    simp [shiftedNonempty]
+    exact last with nonempty
+
+private theorem polyAdd.cons (c d rest ds : Set)
+  requires head : d ∈ ringTerms
+  requires list : List(ringTerms, ds)
+  shows polyAdd{ringTerms}(c :: rest, d :: ds) = addT(c, d) :: polyAdd{ringTerms}(rest, ds)
+proof
+  have distinct : d :: ds ≠ [] := List.cons_ne_nil with head
+  rw polyAdd
+  simp [distinct, listTake, isZero, predecessor, boolChoice, listTake.zero, listDrop,
+    listDrop.zero, lastEntry]
+
+private theorem polyAdd.shape (x : Set) (cs : List(ringTerms))
+  requires left : List(coefficientTerms(x), cs)
+  shows ∀ ds, List(coefficientTerms(x), ds) →
+    List(coefficientTerms(x), polyAdd{ringTerms}(cs, ds)) ∧
+    (length{ringTerms}(cs) = length{ringTerms}(ds) →
+      length{ringTerms}(polyAdd{ringTerms}(cs, ds)) = length{ringTerms}(cs) ∧
+      (cs ≠ [] → lastEntry{ringTerms}(polyAdd{ringTerms}(cs, ds)) =
+        addT(lastEntry{ringTerms}(cs), lastEntry{ringTerms}(ds))))
+proof
+  induction cs
+  | List.nil =>
+    intros left ds right
+    rw polyAdd
+    refine ⟨right, ?_⟩
+    intro sizes
+    rw ← sizes
+    refine ⟨rfl, ?_⟩
+    intro nonempty
+    exfalso
+    exact nonempty with rfl
+  | List.cons(c, rest) using ih =>
+    intros left ds right
+    obtain ⟨head, tail⟩ := List.cons_parts with left
+    have rightTerms := List.weaken with right, (coefficientTerms.subset at x)
+    have shape := List.cases with rightTerms
+    cases shape with isNil | isCons
+    . rw [isNil, polyAdd]
+      simp
+      refine ⟨left, ?_⟩
+      intro sizes
+      rw [length, length] at sizes
+      arith
+    . obtain ⟨d, hd, rest2, restList2, same⟩ := isCons
+      rw same at right
+      obtain ⟨dHead, dTail⟩ := List.cons_parts with right
+      obtain ⟨list, sized⟩ := ih with tail, rest2, dTail
+      obtain ⟨_, _, sum, _⟩ := coefficientTerms.builders with head, dHead
+      rw [same, (polyAdd.cons at c, d, rest, rest2 with hd, restList2)]
+      have whole : List(coefficientTerms(x), addT(c, d) :: polyAdd{ringTerms}(rest, rest2))
+        by typecheck
+      refine ⟨whole, ?_⟩
+      intro sizes
+      rw [length, length] at sizes
+      have equalLength : length{ringTerms}(rest) = length{ringTerms}(rest2) by arith
+      obtain ⟨sumLength, sumLast⟩ := sized with equalLength
+      rw [length, length, sumLength]
+      refine ⟨rfl, ?_⟩
+      intro nonempty
+      by_cases empty : rest = []
+      . have restZero := (length.nil_iff at ringTerms, rest with h_rest).backward with empty
+        rw restZero at equalLength
+        symm at equalLength
+        have rest2Empty := (length.nil_iff at ringTerms, rest2 with restList2).forward with
+          equalLength
+        have sumEmpty : polyAdd{ringTerms}(rest, rest2) = [] by rw [empty, polyAdd, rest2Empty]
+        rw [lastEntry, lastEntry, lastEntry, sumEmpty, empty, rest2Empty]
+        simp
+      . have restNonzero : length{ringTerms}(rest) ≠ 0
+          intro isZero
+          exact empty with ((length.nil_iff at ringTerms, rest with h_rest).forward with isZero)
+        have rest2Nonempty : rest2 ≠ []
+          intro isEmpty
+          have zero2 := (length.nil_iff at ringTerms, rest2 with restList2).backward with isEmpty
+          rw ← equalLength at zero2
+          exact restNonzero with zero2
+        have sumTerms := List.weaken with list, (coefficientTerms.subset at x)
+        have sumNonempty : polyAdd{ringTerms}(rest, rest2) ≠ []
+          intro isEmpty
+          have zeroSum := (length.nil_iff at ringTerms, polyAdd{ringTerms}(rest, rest2) with
+            sumTerms).backward with isEmpty
+          rw sumLength at zeroSum
+          exact restNonzero with zeroSum
+        rw [lastEntry, lastEntry, lastEntry]
+        simp [empty, rest2Nonempty, sumNonempty]
+        exact sumLast with empty
+
+-- One pseudo-division step: γ·r − lc(r)·x^m·q has the length of r and top
+-- coefficient γ·lc(r) − lc(r)·γ, and the step drops that entry.
+private theorem premStep.shape (x q r : Set)
+  requires qCoefficients : List(coefficientTerms(x), q)
+  requires rCoefficients : List(coefficientTerms(x), r)
+  requires nonempty : q ≠ []
+  requires degree : length{ringTerms}(q) ≤ length{ringTerms}(r)
+  shows List(coefficientTerms(x), premStep(q, r)) ∧
+    length{ringTerms}(premStep(q, r)) + 1 = length{ringTerms}(r) ∧
+    leadingCoefficient(q) ∈ coefficientTerms(x) ∧ leadingCoefficient(r) ∈ coefficientTerms(x) ∧
+    List(coefficientTerms(x), polyAdd{ringTerms}(polyScale{ringTerms}(leadingCoefficient(q), r),
+      polyNeg{ringTerms}(polyScale{ringTerms}(leadingCoefficient(r),
+        shiftUp(q, length{ringTerms}(r) - length{ringTerms}(q)))))) ∧
+    lastEntry{ringTerms}(polyAdd{ringTerms}(polyScale{ringTerms}(leadingCoefficient(q), r),
+      polyNeg{ringTerms}(polyScale{ringTerms}(leadingCoefficient(r),
+        shiftUp(q, length{ringTerms}(r) - length{ringTerms}(q)))))) =
+      addT(mulT(leadingCoefficient(q), leadingCoefficient(r)),
+        negT(mulT(leadingCoefficient(r), leadingCoefficient(q))))
+proof
+  have qTerms := List.weaken with qCoefficients, (coefficientTerms.subset at x)
+  have rTerms := List.weaken with rCoefficients, (coefficientTerms.subset at x)
+  have rNonempty : r ≠ []
+    intro isEmpty
+    have zero := (length.nil_iff at ringTerms, r with rTerms).backward with isEmpty
+    have qZero : length{ringTerms}(q) = 0 by arith
+    exact nonempty with ((length.nil_iff at ringTerms, q with qTerms).forward with qZero)
+  obtain ⟨_, _, qLead⟩ := dropLast.shape with qTerms, qCoefficients, nonempty
+  obtain ⟨_, _, rLead⟩ := dropLast.shape with rTerms, rCoefficients, rNonempty
+  have gap : (length{ringTerms}(r) - length{ringTerms}(q)) + length{ringTerms}(q) =
+      length{ringTerms}(r) := sub.cancel with degree
+  obtain ⟨shifted, shiftedLength, shiftedLast⟩ := shiftUp.shape at x, q,
+    length{ringTerms}(r) - length{ringTerms}(q) with qCoefficients
+  have shiftedSize : length{ringTerms}(shiftUp(q, length{ringTerms}(r) - length{ringTerms}(q))) =
+      length{ringTerms}(r)
+    rw shiftedLength
+    arith
+  have shiftedTerms := List.weaken with shifted, (coefficientTerms.subset at x)
+  have shiftedNonempty : shiftUp(q, length{ringTerms}(r) - length{ringTerms}(q)) ≠ []
+    intro isEmpty
+    have zero := (length.nil_iff at ringTerms, shiftUp(q, length{ringTerms}(r) -
+      length{ringTerms}(q)) with shiftedTerms).backward with isEmpty
+    rw shiftedSize at zero
+    exact rNonempty with ((length.nil_iff at ringTerms, r with rTerms).forward with zero)
+  unfold leadingCoefficient
+  obtain ⟨scaled, scaledLength, scaledLast⟩ := polyScale.shape with rTerms, qLead, rCoefficients
+  obtain ⟨other, otherLength, otherLast⟩ := polyScale.shape with shiftedTerms, rLead, shifted
+  have otherTerms := List.weaken with other, (coefficientTerms.subset at x)
+  obtain ⟨negated, negatedLength, negatedLast⟩ := polyNeg.shape with otherTerms, other
+  have scaledTerms := List.weaken with scaled, (coefficientTerms.subset at x)
+  have negatedTerms := List.weaken with negated, (coefficientTerms.subset at x)
+  have sums := polyAdd.shape with scaledTerms, scaled
+  obtain ⟨combination, sized⟩ := sums with polyNeg{ringTerms}(polyScale{ringTerms}(
+    lastEntry{ringTerms}(r), shiftUp(q, length{ringTerms}(r) - length{ringTerms}(q)))), negated
+  have equalLength : length{ringTerms}(polyScale{ringTerms}(lastEntry{ringTerms}(q), r)) =
+      length{ringTerms}(polyNeg{ringTerms}(polyScale{ringTerms}(lastEntry{ringTerms}(r),
+        shiftUp(q, length{ringTerms}(r) - length{ringTerms}(q)))))
+    rw [scaledLength, negatedLength, otherLength, shiftedSize]
+  obtain ⟨combinationLength, combinationLast⟩ := sized with equalLength
+  have scaledNonempty : polyScale{ringTerms}(lastEntry{ringTerms}(q), r) ≠ []
+    intro isEmpty
+    have zero := (length.nil_iff at ringTerms, polyScale{ringTerms}(lastEntry{ringTerms}(q), r)
+      with scaledTerms).backward with isEmpty
+    rw scaledLength at zero
+    exact rNonempty with ((length.nil_iff at ringTerms, r with rTerms).forward with zero)
+  have otherNonempty : polyScale{ringTerms}(lastEntry{ringTerms}(r),
+      shiftUp(q, length{ringTerms}(r) - length{ringTerms}(q))) ≠ []
+    intro isEmpty
+    have zero := (length.nil_iff at ringTerms, polyScale{ringTerms}(lastEntry{ringTerms}(r),
+      shiftUp(q, length{ringTerms}(r) - length{ringTerms}(q))) with otherTerms).backward with
+      isEmpty
+    rw [otherLength, shiftedSize] at zero
+    exact rNonempty with ((length.nil_iff at ringTerms, r with rTerms).forward with zero)
+  have top := combinationLast with scaledNonempty
+  rw [(scaledLast with rNonempty), (negatedLast with otherNonempty),
+    (otherLast with shiftedNonempty), (shiftedLast with nonempty)] at top
+  have combinationTerms := List.weaken with combination, (coefficientTerms.subset at x)
+  have combinationNonempty : polyAdd{ringTerms}(polyScale{ringTerms}(lastEntry{ringTerms}(q), r),
+      polyNeg{ringTerms}(polyScale{ringTerms}(lastEntry{ringTerms}(r),
+        shiftUp(q, length{ringTerms}(r) - length{ringTerms}(q))))) ≠ []
+    intro isEmpty
+    rw [isEmpty, length] at combinationLength
+    symm at combinationLength
+    exact scaledNonempty with ((length.nil_iff at ringTerms,
+      polyScale{ringTerms}(lastEntry{ringTerms}(q), r) with scaledTerms).forward with
+      combinationLength)
+  obtain ⟨dropped, droppedLength, _⟩ := dropLast.shape with combinationTerms, combination, combinationNonempty
+  rw [combinationLength, scaledLength] at droppedLength
+  unfold premStep
+  unfold tail
+  unfold leadingCoefficient
+  have droppedTerms := List.weaken with dropped, (coefficientTerms.subset at x)
+  refine ⟨dropped, ?_, qLead, rLead, combination, top⟩
+  rw droppedLength
+  arith
+
+private theorem premIterate.shape (x q : Set) (k : Nat)
+  requires qCoefficients : List(coefficientTerms(x), q)
+  requires nonempty : q ≠ []
+  shows ∀ r, List(coefficientTerms(x), r) →
+    k + length{ringTerms}(q) ≤ length{ringTerms}(r) + 1 →
+    List(coefficientTerms(x), premIterate(q, r, k)) ∧
+    length{ringTerms}(premIterate(q, r, k)) + k = length{ringTerms}(r)
+proof
+  induction k
+  | zero =>
+    intros r rCoefficients bound
+    rw premIterate
+    refine ⟨rCoefficients, ?_⟩
+    have rTerms := List.weaken with rCoefficients, (coefficientTerms.subset at x)
+    arith
+  | j + 1 using ih =>
+    intros r rCoefficients bound
+    have qTerms := List.weaken with qCoefficients, (coefficientTerms.subset at x)
+    have rTerms := List.weaken with rCoefficients, (coefficientTerms.subset at x)
+    have degree : length{ringTerms}(q) ≤ length{ringTerms}(r) by arith
+    obtain ⟨stepped, steppedLength, _⟩ := premStep.shape with qCoefficients, rCoefficients,
+      nonempty, degree
+    have steppedTerms := List.weaken with stepped, (coefficientTerms.subset at x)
+    have smaller : j + length{ringTerms}(q) ≤ length{ringTerms}(premStep(q, r)) + 1 by arith
+    obtain ⟨final, finalLength⟩ := ih with premStep(q, r), stepped, smaller
+    rw premIterate
+    refine ⟨final, ?_⟩
+    have finalTerms := List.weaken with final, (coefficientTerms.subset at x)
+    arith
+
+private theorem premSteps.value (p q : Set)
+  requires pList : List(ringTerms, p)
+  requires qList : List(ringTerms, q)
+  requires degree : length{ringTerms}(q) ≤ length{ringTerms}(p)
+  shows premSteps(p, q) + length{ringTerms}(q) = length{ringTerms}(p) + 1
+proof
+  have pSelf := listIn.list_self with pList
+  have qSelf := listIn.list_self with qList
+  have bound : length{ringTerms}(q) ≤ length{ringTerms}(p) + 1 by arith
+  unfold premSteps
+  rw [pSelf, qSelf]
+  exact sub.cancel with bound
+
+theorem powT.term (t : Set) (k : Nat)
+  requires term : t ∈ ringTerms
+  shows powT(t, k) ∈ ringTerms
+proof
+  induction k
+  | zero =>
+    obtain ⟨_, one⟩ := coefficientTerms.constants at 0
+    rw powT
+    exact coefficientTerms.subset at 0 with oneT, one
+  | j + 1 using ih =>
+    unfold ringTerms at term
+    unfold ringTerms at ih
+    obtain ⟨_, _, _, product, _⟩ := terms.builders with ih, term
+    rw powT
+    unfold ringTerms
+    exact product
+
+private theorem polyMul.shape (x : Set) (cs : List(ringTerms))
+  requires left : List(coefficientTerms(x), cs)
+  shows ∀ ds, List(coefficientTerms(x), ds) →
+    List(coefficientTerms(x), polyMul{ringTerms}(cs, ds))
+proof
+  induction cs
+  | List.nil =>
+    intros left ds right
+    rw polyMul
+    typecheck
+  | List.cons(c, rest) using ih =>
+    intros left ds right
+    obtain ⟨head, tail⟩ := List.cons_parts with left
+    have rightTerms := List.weaken with right, (coefficientTerms.subset at x)
+    have inner := ih with tail, ds, right
+    obtain ⟨scaled, _⟩ := polyScale.shape with rightTerms, head, right
+    have scaledTerms := List.weaken with scaled, (coefficientTerms.subset at x)
+    obtain ⟨shifted, _⟩ := shiftUp.shape at x, polyMul{ringTerms}(rest, ds), 1 with inner
+    have sums := polyAdd.shape with scaledTerms, scaled
+    obtain ⟨sum, _⟩ := sums with shiftUp(polyMul{ringTerms}(rest, ds), 1), shifted
+    rwa polyMul
+
+-- Reading a term as a polynomial, one function symbol at a time.
+private theorem five.cases (f : Set)
+  requires member : f ∈ 5
+  shows f = 0 ∨ f = 1 ∨ f = 2 ∨ f = 3 ∨ f = 4
+proof
+  cases (membership.successor_forward with member) with four | isFour
+  . cases (membership.successor_forward with four) with three | isThree
+    . cases (membership.successor_forward with three) with two | isTwo
+      . cases (membership.successor_forward with two) with one | isOne
+        . cases (membership.successor_forward with one) with zero | isZero
+          . rw nat.zero at zero
+            simp at zero
+          . tauto
+        . tauto
+      . tauto
+    . tauto
+  . tauto
+
+private theorem applySymbol.values (a b : Set)
+  shows applySymbol(0, []) = zeroT :: [] ∧ applySymbol(1, []) = oneT :: [] ∧
+    applySymbol(2, a :: b :: []) = polyAdd{ringTerms}(a, b) ∧
+    applySymbol(3, a :: b :: []) = polyMul{ringTerms}(a, b) ∧
+    applySymbol(4, a :: []) = polyNeg{ringTerms}(a)
+proof
+  have one : predecessor(1) = 0 := predecessor.succ
+  have distinct : b :: [] ≠ []
+    intro same
+    symm at same
+    exact List.inductive.disjoint.nil.cons with same
+  have one0 : 1 ≠ 0 by arith
+  have two0 : 2 ≠ 0 by arith
+  have two1 : 2 ≠ 1 by arith
+  have three0 : 3 ≠ 0 by arith
+  have three1 : 3 ≠ 1 by arith
+  have three2 : 3 ≠ 2 by arith
+  have four0 : 4 ≠ 0 by arith
+  have four1 : 4 ≠ 1 by arith
+  have four2 : 4 ≠ 2 by arith
+  have four3 : 4 ≠ 3 by arith
+  unfold applySymbol
+  simp [listTake, isZero, boolChoice, lastEntry, one, distinct, one0, two0, two1, three0, three1,
+    three2, four0, four1, four2, four3]
+
+private theorem argList.small (L us : Set)
+  shows (us ∈ tuples(terms(L), 0) → argList{terms(L)}(us) = Term.nil) ∧
+    (us ∈ tuples(terms(L), 1) →
+      ∃ a ∈ terms(L), argList{terms(L)}(us) = Term.cons(a, Term.nil)) ∧
+    (us ∈ tuples(terms(L), 2) → ∃ a ∈ terms(L), ∃ b ∈ terms(L),
+      argList{terms(L)}(us) = Term.cons(a, Term.cons(b, Term.nil)))
+proof
+  have zeroCase : ∀ vs ∈ tuples(terms(L), 0), argList{terms(L)}(vs) = Term.nil
+    intros vs hvs
+    cases (argList.shape at L, vs, 0 with hvs) with empty | cons
+    . exact empty.left
+    . obtain ⟨m, hm, _, _, _, _, _, size⟩ := cons
+      arith
+  have oneCase : ∀ vs ∈ tuples(terms(L), 1),
+      ∃ a ∈ terms(L), argList{terms(L)}(vs) = Term.cons(a, Term.nil)
+    intros vs hvs
+    cases (argList.shape at L, vs, 1 with hvs) with empty | cons
+    . exfalso
+      have size := empty.right
+      arith
+    . obtain ⟨m, hm, a, ha, rest, hrest, split, size⟩ := cons
+      have mZero : m = 0 by arith
+      rw mZero at hrest
+      rw (zeroCase with rest, hrest) at split
+      exact ⟨a, ha, split⟩
+  refine ⟨?_, ?_, ?_⟩
+  . intro member
+    exact zeroCase with us, member
+  . intro member
+    exact oneCase with us, member
+  . intro member
+    cases (argList.shape at L, us, 2 with member) with empty | cons
+    . exfalso
+      have size := empty.right
+      arith
+    . obtain ⟨m, hm, a, ha, rest, hrest, split, size⟩ := cons
+      have mOne : m = 1 by arith
+      rw mOne at hrest
+      obtain ⟨b, hb, tail⟩ := oneCase with rest, hrest
+      rw tail at split
+      exact ⟨a, ha, b, hb, split⟩
+
+-- The values of the term builders in a structure of the ordered ring
+-- signature are the operations of its ring.
+private theorem binaryOf.apply (A G x y : Set)
+  requires left : x ∈ A
+  requires right : y ∈ A
+  shows call2(binaryOf(A, G), x, y) = G(x :: y :: [])
+proof
+  have lambda : LambdaOn(binaryOf(A, G), A × A)
+    unfold LambdaOn
+    refine ⟨?_, ?_, ?_⟩
+      intros p v hv w hw
+      simp [binaryOf] at hv
+      simp [binaryOf] at hw
+      obtain ⟨q, hq, first⟩ := hv
+      obtain ⟨r, hr, second⟩ := hw
+      obtain ⟨qp, vValue⟩ := orderedPair.injective with first
+      obtain ⟨rp, wValue⟩ := orderedPair.injective with second
+      rw [← vValue, ← wValue, qp, rp]
+    . intros e he
+      simp [binaryOf] at he
+      obtain ⟨q, hq, shape⟩ := he
+      rw ← shape
+      exact ⟨q, hq, G(fst(q) :: snd(q) :: []), rfl⟩
+    . intros p hp
+      witness G(fst(p) :: snd(p) :: [])
+      simp [binaryOf, hp]
+  have pair := product.pair with left, right
+  have member : ((x, y), G(x :: y :: [])) ∈ binaryOf(A, G)
+    simp [binaryOf]
+    refine ⟨(x, y), pair, ?_⟩
+    rw [fst.pair, snd.pair]
+  unfold call2
+  exact LambdaOn.apply with lambda, member
+
+private theorem unaryOf.apply (A G x : Set)
+  requires element : x ∈ A
+  shows unaryOf(A, G)(x) = G(x :: [])
+proof
+  have lambda : LambdaOn(unaryOf(A, G), A)
+    unfold LambdaOn
+    refine ⟨?_, ?_, ?_⟩
+      intros p v hv w hw
+      simp [unaryOf] at hv
+      simp [unaryOf] at hw
+      obtain ⟨q, hq, first⟩ := hv
+      obtain ⟨r, hr, second⟩ := hw
+      obtain ⟨qp, vValue⟩ := orderedPair.injective with first
+      obtain ⟨rp, wValue⟩ := orderedPair.injective with second
+      rw [← vValue, ← wValue, qp, rp]
+    . intros e he
+      simp [unaryOf] at he
+      obtain ⟨q, hq, shape⟩ := he
+      rw ← shape
+      exact ⟨q, hq, G(q :: []), rfl⟩
+    . intros p hp
+      witness G(p :: [])
+      simp [unaryOf, hp]
+  have member : (x, G(x :: [])) ∈ unaryOf(A, G) by simp [unaryOf, element]
+  exact LambdaOn.apply with lambda, member
+
+private theorem ringOfStructure.value (M s a b : Set)
+  requires structure : Structure(M, orderedRingSignature)
+  requires assignment : s ∈ assignments(M)
+  requires left : a ∈ terms(orderedRingSignature)
+  requires right : b ∈ terms(orderedRingSignature)
+  shows value(M, s, zeroT) = Ring.zero(ringOfStructure(M)) ∧
+    value(M, s, oneT) = Ring.one(ringOfStructure(M)) ∧
+    value(M, s, addT(a, b)) =
+      call2(Ring.add(ringOfStructure(M)), value(M, s, a), value(M, s, b)) ∧
+    value(M, s, mulT(a, b)) =
+      call2(Ring.mul(ringOfStructure(M)), value(M, s, a), value(M, s, b)) ∧
+    value(M, s, negT(a)) = Ring.neg(ringOfStructure(M))(value(M, s, a))
+proof
+  have va := value.mem with structure, assignment, left
+  have vb := value.mem with structure, assignment, right
+  have sum := binaryOf.apply at Structure.universe(M), Structure.func(M)(2),
+    value(M, s, a), value(M, s, b) with va, vb
+  have product := binaryOf.apply at Structure.universe(M), Structure.func(M)(3),
+    value(M, s, a), value(M, s, b) with va, vb
+  have negation := unaryOf.apply at Structure.universe(M), Structure.func(M)(4),
+    value(M, s, a) with va
+  unfold ringOfStructure
+  rw [Ring.mk.zero, Ring.mk.one, Ring.mk.add, Ring.mk.mul, Ring.mk.neg, sum, product, negation]
+  unfold zeroT
+  unfold oneT
+  unfold addT
+  unfold mulT
+  unfold negT
+  simp [value]
+
+-- A term reads as a polynomial in x when its reading is parametric and
+-- evaluates, at the value of x, to the value of the term.
+private predicate ReadsAs (R lt s x u : Set) :=
+  toPoly(x, u) ∈ parametricPolys(x) ∧
+  value(orderedRingStructure(R, lt), s, u) = evalPoly(R, lt, s, toPoly(x, u), s(x))
+
+-- Evaluation needs a field and a relation on it, nothing of the order: an
+-- ordered field qualifies (`OrderedField.relation`), and so does any field
+-- with the empty relation, whose ordered-ring structure evaluates terms as
+-- its ring structure does.
+theorem OrderedField.relation (R lt : Set)
+  requires ordered : OrderedField(R, lt)
+  shows lt ⊆ Ring.carrier(R) × Ring.carrier(R)
+proof
+  obtain ⟨_, order, _⟩ := ordered
+  obtain ⟨strict, _⟩ := order
+  obtain ⟨relation, _⟩ := strict
+  exact relation
+
+section Evaluation
+variable (R lt s : Set)
+hypothesis field : Field(R)
+hypothesis relation : lt ⊆ Ring.carrier(R) × Ring.carrier(R)
+hypothesis assignment : s ∈ assignments(orderedRingStructure(R, lt))
+
+-- The ordered ring structure of R is a structure whose ring is R, so the
+-- term builders evaluate to the operations of R.
+private theorem evaluation.structure
+  shows Structure(orderedRingStructure(R, lt), orderedRingSignature) ∧
+    ringOfStructure(orderedRingStructure(R, lt)) = R
+proof
+  have ring : Ring(R) by typecheck
+  have structure := orderedRingStructure.structure with ring, relation
+  obtain ⟨sameRing, _⟩ := lessOfStructure.ordered with ring, relation
+  exact ⟨structure, sameRing⟩
+
+theorem evaluation.builders (a b : Set)
+  requires left : a ∈ ringTerms
+  requires right : b ∈ ringTerms
+  shows value(orderedRingStructure(R, lt), s, zeroT) = Ring.zero(R) ∧
+    value(orderedRingStructure(R, lt), s, oneT) = Ring.one(R) ∧
+    value(orderedRingStructure(R, lt), s, addT(a, b)) =
+      value(orderedRingStructure(R, lt), s, a) + value(orderedRingStructure(R, lt), s, b) ∧
+    value(orderedRingStructure(R, lt), s, mulT(a, b)) =
+      value(orderedRingStructure(R, lt), s, a) * value(orderedRingStructure(R, lt), s, b) ∧
+    value(orderedRingStructure(R, lt), s, negT(a)) = -value(orderedRingStructure(R, lt), s, a) ∧
+    value(orderedRingStructure(R, lt), s, a) ∈ Ring.carrier(R)
+proof
+  obtain ⟨structure, same⟩ := evaluation.structure with field, relation, assignment
+  unfold ringTerms at left
+  unfold ringTerms at right
+  have values := ringOfStructure.value with structure, assignment, left, right
+  rw same at values
+  have member := value.mem with structure, assignment, left
+  have carrier : Structure.universe(orderedRingStructure(R, lt)) = Ring.carrier(R)
+    unfold orderedRingStructure
+    rw Structure.mk.universe
+  rw carrier at member
+  obtain ⟨zero, one, sum, product, negation⟩ := values
+  exact ⟨zero, one, sum, product, negation, member⟩
+
+-- Horner evaluation of a list of terms, one coefficient at a time.
+private theorem evalPoly.nil (ξ : Set)
+  shows evalPoly(R, lt, s, [], ξ) = Ring.zero(R)
+proof
+  unfold evalPoly
+  unfold specialize
+  rw [coefficientValues, polyValue]
+
+private theorem evalPoly.cons (c rest ξ : Set)
+  shows evalPoly(R, lt, s, c :: rest, ξ) =
+    call2(Ring.add(R), value(orderedRingStructure(R, lt), s, c),
+      call2(Ring.mul(R), ξ, evalPoly(R, lt, s, rest, ξ)))
+proof
+  unfold evalPoly
+  unfold specialize
+  rw [coefficientValues, polyValue]
+
+private theorem evalPoly.closed (ξ : Set) (cs : List(ringTerms))
+  requires point : ξ ∈ Ring.carrier(R)
+  shows evalPoly(R, lt, s, cs, ξ) ∈ Ring.carrier(R)
+proof
+  induction cs
+  | List.nil =>
+    rw (evalPoly.nil at R, lt, s, ξ with field, relation, assignment)
+    typecheck
+  | List.cons(c, rest) using ih =>
+    obtain ⟨_, _, _, _, _, member⟩ := evaluation.builders with field, relation, assignment, h_c, h_c
+    rw (evalPoly.cons at R, lt, s, c, rest, ξ with field, relation, assignment)
+    typecheck
+
+theorem evalPoly.mem (x p ξ : Set)
+  requires poly : p ∈ parametricPolys(x)
+  requires point : ξ ∈ Ring.carrier(R)
+  shows evalPoly(R, lt, s, p, ξ) ∈ Ring.carrier(R)
+proof
+  unfold parametricPolys at poly
+  have coefficients := lists.membership.forward with poly
+  have list := List.weaken with coefficients, (coefficientTerms.subset at x)
+  exact evalPoly.closed with field, relation, assignment, point, list
+
+private theorem evalPoly.drop_zero_lead (ξ : Set) (cs : List(ringTerms))
+  requires point : ξ ∈ Ring.carrier(R)
+  requires zeroLead :
+    value(orderedRingStructure(R, lt), s, lastEntry{ringTerms}(cs)) = Ring.zero(R)
+  shows evalPoly(R, lt, s, cs, ξ) = evalPoly(R, lt, s, dropLast{ringTerms}(cs), ξ)
+proof
+  induction cs
+  | List.nil =>
+    intro zeroLead
+    rw dropLast
+  | List.cons(c, rest) using ih =>
+    intro zeroLead
+    obtain ⟨_, _, _, _, _, member⟩ := evaluation.builders with field, relation, assignment, h_c, h_c
+    by_cases empty : rest = []
+    . rw [lastEntry, empty] at zeroLead
+      simp at zeroLead
+      rw [dropLast, empty]
+      simp
+      rw [(evalPoly.cons at R, lt, s, c, [], ξ with field, relation, assignment),
+        (evalPoly.nil at R, lt, s, ξ with field, relation, assignment), zeroLead]
+      ring
+    . rw lastEntry at zeroLead
+      simp [empty] at zeroLead
+      have inner := ih with zeroLead
+      rw dropLast
+      simp [empty]
+      rw [(evalPoly.cons at R, lt, s, c, rest, ξ with field, relation, assignment),
+        (evalPoly.cons at R, lt, s, c, dropLast{ringTerms}(rest), ξ with field, relation, assignment), inner]
+
+-- The pieces of the algorithm commute with specialization.
+theorem evalPoly.tail_of_leading_zero (x p ξ : Set)
+  requires poly : p ∈ parametricPolys(x)
+  requires point : ξ ∈ Ring.carrier(R)
+  requires zeroLead : value(orderedRingStructure(R, lt), s, leadingCoefficient(p)) = Ring.zero(R)
+  shows evalPoly(R, lt, s, p, ξ) = evalPoly(R, lt, s, tail(p), ξ)
+proof
+  unfold parametricPolys at poly
+  have coefficients := lists.membership.forward with poly
+  have list := List.weaken with coefficients, (coefficientTerms.subset at x)
+  unfold tail
+  unfold leadingCoefficient at zeroLead
+  exact evalPoly.drop_zero_lead with field, relation, assignment, point, zeroLead, list
+
+theorem specialize.list (cs : List(ringTerms))
+  shows List(Ring.carrier(R), specialize(R, lt, s, cs))
+proof
+  induction cs
+  | List.nil =>
+    unfold specialize
+    rw coefficientValues
+    typecheck
+  | List.cons(c, rest) using ih =>
+    obtain ⟨_, _, _, _, _, member⟩ := evaluation.builders with field, relation, assignment, h_c, h_c
+    unfold specialize at ih
+    unfold specialize
+    rw coefficientValues
+    typecheck
+
+private theorem numeralT.value (k : Nat)
+  shows value(orderedRingStructure(R, lt), s, numeralT(k)) = ringNat(R, k)
+proof
+  obtain ⟨zero, one⟩ := coefficientTerms.constants at 0
+  have zeroTerm := coefficientTerms.subset at 0 with zeroT, zero
+  have oneTerm := coefficientTerms.subset at 0 with oneT, one
+  induction k
+  | zero =>
+    obtain ⟨zeroValue, _⟩ := evaluation.builders at R, lt, s, zeroT, zeroT with field, relation,
+      assignment, zeroTerm, zeroTerm
+    rw [numeralT, ringNat, zeroValue]
+  | succ(j) using ih =>
+    have numeral := coefficientTerms.subset at 0 with numeralT(j), (numeralT.coefficient at 0, j)
+    obtain ⟨_, oneValue, sum, _⟩ := evaluation.builders at R, lt, s, numeralT(j), oneT with
+      field, relation, assignment, numeral, oneTerm
+    rw [numeralT, ringNat, sum, ih, oneValue]
+
+private theorem specialize.derivativeFrom (k : Nat) (cs : List(ringTerms))
+  shows specialize(R, lt, s, derivativeFrom{ringTerms}(k, cs)) =
+    valueDerivativeFrom{Ring.carrier(R)}(R, k, specialize(R, lt, s, cs))
+proof
+  induction cs generalizing k with
+  | List.nil =>
+    intros k kNat
+    unfold specialize
+    rw [derivativeFrom, coefficientValues, valueDerivativeFrom]
+  | List.cons(c, rest) using ih =>
+    intros k kNat
+    have numeral := coefficientTerms.subset at 0 with numeralT(k), (numeralT.coefficient at 0, k)
+    obtain ⟨_, _, _, product, _⟩ := evaluation.builders with field, relation, assignment, numeral, h_c
+    have inner := ih with succ(k)
+    unfold specialize at inner
+    unfold specialize
+    rw [derivativeFrom, coefficientValues, coefficientValues, valueDerivativeFrom, product,
+      (numeralT.value at R, lt, s, k with field, relation, assignment), inner]
+
+theorem specialize.derivative (x p : Set)
+  requires poly : p ∈ parametricPolys(x)
+  shows specialize(R, lt, s, derivative(p)) = valueDerivative(R, specialize(R, lt, s, p))
+proof
+  unfold parametricPolys at poly
+  have coefficients := lists.membership.forward with poly
+  have list := List.weaken with coefficients, (coefficientTerms.subset at x)
+  have dropped : specialize(R, lt, s, listDrop{ringTerms}(1, p)) =
+      listDrop{Ring.carrier(R)}(1, specialize(R, lt, s, p))
+    have shape := List.cases with list
+    cases shape with isNil | isCons
+    . rw isNil
+      unfold specialize
+      rw [listDrop.nil, coefficientValues, listDrop.nil]
+    . obtain ⟨c, hc, rest, restList, same⟩ := isCons
+      have values := specialize.list with field, relation, assignment, restList
+      obtain ⟨_, _, _, _, _, member⟩ := evaluation.builders with field, relation, assignment, hc, hc
+      rw same
+      unfold specialize at values
+      unfold specialize
+      rw coefficientValues
+      simp [listDrop, isZero, predecessor, boolChoice, listDrop.zero]
+  have droppedList := listDrop.closed at ringTerms, p, 1 with list
+  unfold derivative
+  unfold valueDerivative
+  rw [(specialize.derivativeFrom at R, lt, s, 1, listDrop{ringTerms}(1, p) with field, relation,
+    assignment, droppedList), dropped]
+
+-- The list operations evaluate to the ring operations.
+private theorem ringPower.closed (a : Set) (k : Nat)
+  requires element : a ∈ Ring.carrier(R)
+  shows ringPower(R, a, k) ∈ Ring.carrier(R)
+proof
+  induction k
+  | zero =>
+    rw ringPower
+    typecheck
+  | j + 1 using ih =>
+    rw ringPower
+    typecheck
+
+private theorem evalPoly.scale (a ξ : Set) (cs : List(ringTerms))
+  requires scalar : a ∈ ringTerms
+  requires point : ξ ∈ Ring.carrier(R)
+  shows evalPoly(R, lt, s, polyScale{ringTerms}(a, cs), ξ) =
+    value(orderedRingStructure(R, lt), s, a) * evalPoly(R, lt, s, cs, ξ)
+proof
+  induction cs
+  | List.nil =>
+    obtain ⟨_, _, _, _, _, aIn⟩ := evaluation.builders with field, relation, assignment, scalar, scalar
+    rw [polyScale, (evalPoly.nil at R, lt, s, ξ with field, relation, assignment)]
+    ring
+  | List.cons(c, rest) using ih =>
+    obtain ⟨_, _, _, product, _, aIn⟩ := evaluation.builders with field, relation, assignment, scalar, h_c
+    obtain ⟨_, _, _, _, _, cIn⟩ := evaluation.builders with field, relation, assignment, h_c, h_c
+    rw [polyScale, (evalPoly.cons at R, lt, s, mulT(a, c), polyScale{ringTerms}(a, rest), ξ with
+      field, relation, assignment), (evalPoly.cons at R, lt, s, c, rest, ξ with field, relation, assignment),
+      product, ih]
+    ring
+
+private theorem evalPoly.neg (ξ : Set) (cs : List(ringTerms))
+  requires point : ξ ∈ Ring.carrier(R)
+  shows evalPoly(R, lt, s, polyNeg{ringTerms}(cs), ξ) = -evalPoly(R, lt, s, cs, ξ)
+proof
+  induction cs
+  | List.nil =>
+    rw [polyNeg, (evalPoly.nil at R, lt, s, ξ with field, relation, assignment)]
+    ring
+  | List.cons(c, rest) using ih =>
+    obtain ⟨_, _, _, _, negation, cIn⟩ := evaluation.builders with field, relation, assignment, h_c, h_c
+    rw [polyNeg, (evalPoly.cons at R, lt, s, negT(c), polyNeg{ringTerms}(rest), ξ with
+      field, relation, assignment), (evalPoly.cons at R, lt, s, c, rest, ξ with field, relation, assignment),
+      negation, ih]
+    ring
+
+private theorem evalPoly.shift (p ξ : Set) (k : Nat)
+  requires list : List(ringTerms, p)
+  requires point : ξ ∈ Ring.carrier(R)
+  shows evalPoly(R, lt, s, shiftUp(p, k), ξ) = ringPower(R, ξ, k) * evalPoly(R, lt, s, p, ξ)
+proof
+  induction k
+  | zero =>
+    have pIn := evalPoly.closed at R, lt, s, ξ, p with field, relation, assignment, point, list
+    rw [shiftUp, ringPower]
+    ring
+  | succ(j) using ih =>
+    have pIn := evalPoly.closed at R, lt, s, ξ, p with field, relation, assignment, point, list
+    obtain ⟨zero, _⟩ := coefficientTerms.constants at 0
+    have zeroTerm := coefficientTerms.subset at 0 with zeroT, zero
+    obtain ⟨zeroValue, _⟩ := evaluation.builders at R, lt, s, zeroT, zeroT with field, relation,
+      assignment, zeroTerm, zeroTerm
+    have powerIn := ringPower.closed at R, lt, s, ξ, j with field, relation, assignment, point
+    rw [shiftUp, (evalPoly.cons at R, lt, s, zeroT, shiftUp(p, j), ξ with field, relation, assignment),
+      zeroValue, ih, ringPower]
+    ring
+
+private theorem evalPoly.add (ξ : Set) (cs : List(ringTerms))
+  requires point : ξ ∈ Ring.carrier(R)
+  shows ∀ ds, List(ringTerms, ds) → evalPoly(R, lt, s, polyAdd{ringTerms}(cs, ds), ξ) =
+    evalPoly(R, lt, s, cs, ξ) + evalPoly(R, lt, s, ds, ξ)
+proof
+  induction cs
+  | List.nil =>
+    intros ds list
+    rw [polyAdd, (evalPoly.nil at R, lt, s, ξ with field, relation, assignment)]
+    ring
+  | List.cons(c, rest) using ih =>
+    intros ds list
+    have shape := List.cases with list
+    cases shape with isNil | isCons
+    . rw [isNil, polyAdd]
+      simp
+      rw (evalPoly.nil at R, lt, s, ξ with field, relation, assignment)
+      obtain ⟨_, _, _, _, _, cIn⟩ := evaluation.builders with field, relation, assignment, h_c, h_c
+      rw (evalPoly.cons at R, lt, s, c, rest, ξ with field, relation, assignment)
+      ring
+    . obtain ⟨d, hd, rest2, restList2, same⟩ := isCons
+      obtain ⟨_, _, sum, _, _, cIn⟩ := evaluation.builders with field, relation, assignment, h_c, hd
+      obtain ⟨_, _, _, _, _, dIn⟩ := evaluation.builders with field, relation, assignment, hd, hd
+      rw [same, (polyAdd.cons at c, d, rest, rest2 with hd, restList2),
+        (evalPoly.cons at R, lt, s, addT(c, d), polyAdd{ringTerms}(rest, rest2), ξ with field, relation,
+          assignment), (evalPoly.cons at R, lt, s, c, rest, ξ with field, relation, assignment),
+        (evalPoly.cons at R, lt, s, d, rest2, ξ with field, relation, assignment), sum,
+        (ih with rest2, restList2)]
+      ring
+
+theorem powT.value (t : Set) (k : Nat)
+  requires term : t ∈ ringTerms
+  shows value(orderedRingStructure(R, lt), s, powT(t, k)) =
+    ringPower(R, value(orderedRingStructure(R, lt), s, t), k)
+proof
+  induction k
+  | zero =>
+    obtain ⟨_, oneValue, _⟩ := evaluation.builders with field, relation, assignment, term, term
+    rw [powT, ringPower, oneValue]
+  | j + 1 using ih =>
+    have powerTerm := powT.term with term
+    obtain ⟨_, _, _, product, _, powerIn⟩ := evaluation.builders with
+      field, relation, assignment, powerTerm, term
+    obtain ⟨_, _, _, _, _, tIn⟩ := evaluation.builders with field, relation, assignment, term, term
+    have ringIn := ringPower.closed at R, lt, s, value(orderedRingStructure(R, lt), s, t), j with
+      field, relation, assignment, tIn
+    rw [powT, product, ih, ringPower]
+    ring
+
+-- One step of pseudo-division, evaluated: the top coefficient vanishes, so
+-- dropping it leaves γ·r − lc(r)·ξᵐ·q.
+private theorem premStep.value (x q r ξ : Set)
+  requires qCoefficients : List(coefficientTerms(x), q)
+  requires rCoefficients : List(coefficientTerms(x), r)
+  requires nonempty : q ≠ []
+  requires degree : length{ringTerms}(q) ≤ length{ringTerms}(r)
+  requires point : ξ ∈ Ring.carrier(R)
+  shows evalPoly(R, lt, s, premStep(q, r), ξ) =
+    value(orderedRingStructure(R, lt), s, leadingCoefficient(q)) * evalPoly(R, lt, s, r, ξ) +
+    -(value(orderedRingStructure(R, lt), s, leadingCoefficient(r)) *
+      (ringPower(R, ξ, length{ringTerms}(r) - length{ringTerms}(q)) *
+        evalPoly(R, lt, s, q, ξ)))
+proof
+  obtain ⟨_, _, qLead, rLead, combination, top⟩ := premStep.shape with qCoefficients,
+    rCoefficients, nonempty, degree
+  have qTerms := List.weaken with qCoefficients, (coefficientTerms.subset at x)
+  have rTerms := List.weaken with rCoefficients, (coefficientTerms.subset at x)
+  have qLeadTerm := coefficientTerms.subset at x with leadingCoefficient(q), qLead
+  have rLeadTerm := coefficientTerms.subset at x with leadingCoefficient(r), rLead
+  have combinationTerms := List.weaken with combination, (coefficientTerms.subset at x)
+  obtain ⟨_, _, _, forward, _, qLeadIn⟩ := evaluation.builders with
+    field, relation, assignment, qLeadTerm, rLeadTerm
+  obtain ⟨_, _, _, backward, _, rLeadIn⟩ := evaluation.builders with
+    field, relation, assignment, rLeadTerm, qLeadTerm
+  obtain ⟨_, _, _, forwardC, _⟩ := coefficientTerms.builders with qLead, rLead
+  obtain ⟨_, _, _, backwardC, _⟩ := coefficientTerms.builders with rLead, qLead
+  have forwardTerm := coefficientTerms.subset at x with
+    mulT(leadingCoefficient(q), leadingCoefficient(r)), forwardC
+  have backwardTerm := coefficientTerms.subset at x with
+    mulT(leadingCoefficient(r), leadingCoefficient(q)), backwardC
+  obtain ⟨_, _, _, _, negatedC⟩ := coefficientTerms.builders with backwardC, backwardC
+  have negatedTerm := coefficientTerms.subset at x with
+    negT(mulT(leadingCoefficient(r), leadingCoefficient(q))), negatedC
+  obtain ⟨_, _, topSum, _⟩ := evaluation.builders with field, relation, assignment, forwardTerm, negatedTerm
+  obtain ⟨_, _, _, _, topNeg, _⟩ := evaluation.builders with
+    field, relation, assignment, backwardTerm, backwardTerm
+  have zeroTop : value(orderedRingStructure(R, lt), s, lastEntry{ringTerms}(
+      polyAdd{ringTerms}(polyScale{ringTerms}(leadingCoefficient(q), r),
+        polyNeg{ringTerms}(polyScale{ringTerms}(leadingCoefficient(r),
+          shiftUp(q, length{ringTerms}(r) - length{ringTerms}(q))))))) = Ring.zero(R)
+    rw [top, topSum, topNeg, backward, forward]
+    ring
+  have dropped := evalPoly.drop_zero_lead with field, relation, assignment, point, zeroTop, combinationTerms
+  obtain ⟨scaled, _⟩ := polyScale.shape with rTerms, qLead, rCoefficients
+  obtain ⟨shifted, _⟩ := shiftUp.shape at x, q, length{ringTerms}(r) - length{ringTerms}(q) with
+    qCoefficients
+  have shiftedTerms := List.weaken with shifted, (coefficientTerms.subset at x)
+  obtain ⟨other, _⟩ := polyScale.shape with shiftedTerms, rLead, shifted
+  have otherTerms := List.weaken with other, (coefficientTerms.subset at x)
+  obtain ⟨negated, _⟩ := polyNeg.shape with otherTerms, other
+  have scaledTerms := List.weaken with scaled, (coefficientTerms.subset at x)
+  have negatedTerms := List.weaken with negated, (coefficientTerms.subset at x)
+  have addition := evalPoly.add at R, lt, s, ξ, polyScale{ringTerms}(leadingCoefficient(q), r)
+    with field, relation, assignment, point
+  have added := addition with negatedTerms
+  unfold premStep
+  unfold tail
+  rw [← dropped, added,
+    (evalPoly.scale at R, lt, s, leadingCoefficient(q), ξ, r with field, relation, assignment, qLeadTerm,
+      point, rTerms),
+    (evalPoly.neg at R, lt, s, ξ, polyScale{ringTerms}(leadingCoefficient(r),
+      shiftUp(q, length{ringTerms}(r) - length{ringTerms}(q))) with field, relation, assignment, point,
+      otherTerms),
+    (evalPoly.scale at R, lt, s, leadingCoefficient(r), ξ,
+      shiftUp(q, length{ringTerms}(r) - length{ringTerms}(q)) with field, relation, assignment, rLeadTerm,
+      point, shiftedTerms),
+    (evalPoly.shift at R, lt, s, q, ξ, length{ringTerms}(r) - length{ringTerms}(q) with field, relation,
+      assignment, qTerms, point)]
+-- k steps of pseudo-division: γᵏ·r = h·q + (the remainder after k steps),
+-- with h collecting γʲ·lc(r)·x^m from each step.
+private theorem premIterate.identity (x q : Set) (k : Nat)
+  requires qCoefficients : List(coefficientTerms(x), q)
+  requires nonempty : q ≠ []
+  shows ∀ r, List(coefficientTerms(x), r) →
+    k + length{ringTerms}(q) ≤ length{ringTerms}(r) + 1 →
+    (∃ h ∈ parametricPolys(x), ∀ ξ ∈ Ring.carrier(R),
+      ringPower(R, value(orderedRingStructure(R, lt), s, leadingCoefficient(q)), k) *
+        evalPoly(R, lt, s, r, ξ) =
+      evalPoly(R, lt, s, h, ξ) * evalPoly(R, lt, s, q, ξ) +
+        evalPoly(R, lt, s, premIterate(q, r, k), ξ))
+proof
+  induction k
+  | zero =>
+    intros r rCoefficients bound
+    have rTerms := List.weaken with rCoefficients, (coefficientTerms.subset at x)
+    have qTerms := List.weaken with qCoefficients, (coefficientTerms.subset at x)
+    have empty : List(coefficientTerms(x), []) by typecheck
+    have emptyPoly : [] ∈ parametricPolys(x)
+      unfold parametricPolys
+      exact lists.membership.backward with empty
+    refine ⟨[], emptyPoly, ?_⟩
+    intros ξ point
+    have rIn := evalPoly.closed at R, lt, s, ξ, r with field, relation, assignment, point, rTerms
+    have qIn := evalPoly.closed at R, lt, s, ξ, q with field, relation, assignment, point, qTerms
+    rw [ringPower, premIterate, (evalPoly.nil at R, lt, s, ξ with field, relation, assignment)]
+    ring
+  | succ(j) using ih =>
+    intros r rCoefficients bound
+    have rTerms := List.weaken with rCoefficients, (coefficientTerms.subset at x)
+    have qTerms := List.weaken with qCoefficients, (coefficientTerms.subset at x)
+    have degree : length{ringTerms}(q) ≤ length{ringTerms}(r) by arith
+    obtain ⟨stepped, steppedLength, qLead, rLead, _⟩ := premStep.shape with qCoefficients,
+      rCoefficients, nonempty, degree
+    have steppedTerms := List.weaken with stepped, (coefficientTerms.subset at x)
+    have smaller : j + length{ringTerms}(q) ≤ length{ringTerms}(premStep(q, r)) + 1 by arith
+    obtain ⟨h, hPoly, identity⟩ := ih with premStep(q, r), stepped, smaller
+    obtain ⟨final, _⟩ := premIterate.shape at x, q, j with qCoefficients, nonempty,
+      premStep(q, r), stepped, smaller
+    have finalTerms := List.weaken with final, (coefficientTerms.subset at x)
+    unfold parametricPolys at hPoly
+    have hCoefficients := lists.membership.forward with hPoly
+    have hTerms := List.weaken with hCoefficients, (coefficientTerms.subset at x)
+    have power := powT.coefficient at x, leadingCoefficient(q), j with qLead
+    obtain ⟨_, _, _, termC, _⟩ := coefficientTerms.builders with power, rLead
+    have single : List(coefficientTerms(x),
+        mulT(powT(leadingCoefficient(q), j), leadingCoefficient(r)) :: []) by typecheck
+    obtain ⟨shifted, _⟩ := shiftUp.shape at x,
+      mulT(powT(leadingCoefficient(q), j), leadingCoefficient(r)) :: [],
+      length{ringTerms}(r) - length{ringTerms}(q) with single
+    have shiftedTerms := List.weaken with shifted, (coefficientTerms.subset at x)
+    have sums := polyAdd.shape at x, h with hTerms, hCoefficients
+    obtain ⟨sum, _⟩ := sums with shiftUp(mulT(powT(leadingCoefficient(q), j),
+      leadingCoefficient(r)) :: [], length{ringTerms}(r) - length{ringTerms}(q)), shifted
+    have sumPoly : polyAdd{ringTerms}(h, shiftUp(mulT(powT(leadingCoefficient(q), j),
+        leadingCoefficient(r)) :: [], length{ringTerms}(r) - length{ringTerms}(q))) ∈
+        parametricPolys(x)
+      unfold parametricPolys
+      exact lists.membership.backward with sum
+    refine ⟨polyAdd{ringTerms}(h, shiftUp(mulT(powT(leadingCoefficient(q), j),
+      leadingCoefficient(r)) :: [], length{ringTerms}(r) - length{ringTerms}(q))), sumPoly, ?_⟩
+    intros ξ point
+    have qLeadTerm := coefficientTerms.subset at x with leadingCoefficient(q), qLead
+    have rLeadTerm := coefficientTerms.subset at x with leadingCoefficient(r), rLead
+    have powerTerm := powT.term at leadingCoefficient(q), j with qLeadTerm
+    obtain ⟨_, _, _, _, _, leadIn⟩ := evaluation.builders at R, lt, s, leadingCoefficient(q),
+      leadingCoefficient(q) with field, relation, assignment, qLeadTerm, qLeadTerm
+    obtain ⟨_, _, _, _, _, otherLeadIn⟩ := evaluation.builders at R, lt, s, leadingCoefficient(r),
+      leadingCoefficient(r) with field, relation, assignment, rLeadTerm, rLeadTerm
+    obtain ⟨_, _, _, termValue, _⟩ := evaluation.builders at R, lt, s,
+      powT(leadingCoefficient(q), j), leadingCoefficient(r) with field, relation, assignment, powerTerm,
+      rLeadTerm
+    have powerValue := powT.value at R, lt, s, leadingCoefficient(q), j with field, relation, assignment,
+      qLeadTerm
+    have leadPowerIn := ringPower.closed at R, lt, s,
+      value(orderedRingStructure(R, lt), s, leadingCoefficient(q)), j with field, relation, assignment,
+      leadIn
+    have pointPowerIn := ringPower.closed at R, lt, s, ξ,
+      length{ringTerms}(r) - length{ringTerms}(q) with field, relation, assignment, point
+    have rIn := evalPoly.closed at R, lt, s, ξ, r with field, relation, assignment, point, rTerms
+    have qIn := evalPoly.closed at R, lt, s, ξ, q with field, relation, assignment, point, qTerms
+    have hIn := evalPoly.closed at R, lt, s, ξ, h with field, relation, assignment, point, hTerms
+    have steppedIn := evalPoly.closed at R, lt, s, ξ, premStep(q, r) with field, relation, assignment,
+      point, steppedTerms
+    have finalIn := evalPoly.closed at R, lt, s, ξ, premIterate(q, premStep(q, r), j) with field, relation,
+      assignment, point, finalTerms
+    have before := identity with ξ, point
+    have step := premStep.value at R, lt, s, x, q, r, ξ with field, relation, assignment, qCoefficients,
+      rCoefficients, nonempty, degree, point
+    have finalValue : evalPoly(R, lt, s, premIterate(q, premStep(q, r), j), ξ) =
+        ringPower(R, value(orderedRingStructure(R, lt), s, leadingCoefficient(q)), j) *
+          evalPoly(R, lt, s, premStep(q, r), ξ) +
+        -(evalPoly(R, lt, s, h, ξ) * evalPoly(R, lt, s, q, ξ))
+      rw before
+      ring
+    have addition := evalPoly.add at R, lt, s, ξ, h with field, relation, assignment, point
+    have singleTerms := List.weaken with single, (coefficientTerms.subset at x)
+    rw [ringPower, premIterate, (addition with shiftedTerms),
+      (evalPoly.shift at R, lt, s, mulT(powT(leadingCoefficient(q), j), leadingCoefficient(r)) :: [],
+        ξ, length{ringTerms}(r) - length{ringTerms}(q) with field, relation, assignment, singleTerms, point),
+      (evalPoly.cons at R, lt, s, mulT(powT(leadingCoefficient(q), j), leadingCoefficient(r)), [],
+        ξ with field, relation, assignment), (evalPoly.nil at R, lt, s, ξ with field, relation, assignment),
+      termValue, powerValue, finalValue, step]
+    ring
+
+private theorem evalPoly.mul (x ξ : Set) (cs : List(ringTerms))
+  requires left : List(coefficientTerms(x), cs)
+  requires point : ξ ∈ Ring.carrier(R)
+  shows ∀ ds, List(coefficientTerms(x), ds) →
+    evalPoly(R, lt, s, polyMul{ringTerms}(cs, ds), ξ) =
+      evalPoly(R, lt, s, cs, ξ) * evalPoly(R, lt, s, ds, ξ)
+proof
+  induction cs
+  | List.nil =>
+    intros left ds right
+    have rightTerms := List.weaken with right, (coefficientTerms.subset at x)
+    have dsIn := evalPoly.closed with field, relation, assignment, point, rightTerms
+    rw [polyMul, (evalPoly.nil at R, lt, s, ξ with field, relation, assignment)]
+    ring
+  | List.cons(c, rest) using ih =>
+    intros left ds right
+    obtain ⟨head, tail⟩ := List.cons_parts with left
+    have rightTerms := List.weaken with right, (coefficientTerms.subset at x)
+    have restTerms := List.weaken with tail, (coefficientTerms.subset at x)
+    have inner := ih with tail, ds, right
+    have productC := polyMul.shape with restTerms, tail
+    have product := productC with ds, right
+    have productTerms := List.weaken with product, (coefficientTerms.subset at x)
+    obtain ⟨scaled, _⟩ := polyScale.shape with rightTerms, head, right
+    have scaledTerms := List.weaken with scaled, (coefficientTerms.subset at x)
+    obtain ⟨shifted, _⟩ := shiftUp.shape at x, polyMul{ringTerms}(rest, ds), 1 with product
+    have shiftedTerms := List.weaken with shifted, (coefficientTerms.subset at x)
+    have addition := evalPoly.add at R, lt, s, ξ, polyScale{ringTerms}(c, ds) with field, relation,
+      assignment, point
+    obtain ⟨_, _, _, _, _, cIn⟩ := evaluation.builders with field, relation, assignment, h_c, h_c
+    rw [polyMul, (addition with shiftedTerms),
+      (evalPoly.scale at R, lt, s, c, ξ, ds with field, relation, assignment, h_c, point, rightTerms),
+      (evalPoly.shift at R, lt, s, polyMul{ringTerms}(rest, ds), ξ, 1 with field, relation, assignment,
+        productTerms, point), inner,
+      (evalPoly.cons at R, lt, s, c, rest, ξ with field, relation, assignment)]
+    simp [ringPower]
+    ring
+
+-- The pseudo-remainder identity, and its consequence at a root of q:
+-- there p(ξ) = r(ξ) up to the factor γᵏ, so the sign of p there is the
+-- sign of r corrected by the sign of γᵏ.
+theorem prem.identity (x p q : Set)
+  requires polyP : p ∈ parametricPolys(x)
+  requires polyQ : q ∈ parametricPolys(x)
+  requires nonempty : q ≠ []
+  requires degree : length{ringTerms}(q) ≤ length{ringTerms}(p)
+  shows ∃ h ∈ parametricPolys(x), ∀ ξ ∈ Ring.carrier(R),
+    call2(Ring.mul(R), ringPower(R, value(orderedRingStructure(R, lt), s, leadingCoefficient(q)),
+        premSteps(p, q)), evalPoly(R, lt, s, p, ξ)) =
+      call2(Ring.add(R), call2(Ring.mul(R), evalPoly(R, lt, s, h, ξ), evalPoly(R, lt, s, q, ξ)),
+        evalPoly(R, lt, s, prem(p, q), ξ))
+proof
+  unfold parametricPolys at polyP
+  unfold parametricPolys at polyQ
+  have pCoefficients := lists.membership.forward with polyP
+  have qCoefficients := lists.membership.forward with polyQ
+  have pTerms := List.weaken with pCoefficients, (coefficientTerms.subset at x)
+  have qTerms := List.weaken with qCoefficients, (coefficientTerms.subset at x)
+  have steps := premSteps.value with pTerms, qTerms, degree
+  have bound : premSteps(p, q) + length{ringTerms}(q) ≤ length{ringTerms}(p) + 1 by arith
+  have iterated := premIterate.identity at R, lt, s, x, q, premSteps(p, q) with field, relation,
+    assignment, qCoefficients, nonempty
+  unfold prem
+  exact iterated with p, pCoefficients, bound
+
+theorem prem.at_root (x p q ξ : Set)
+  requires polyP : p ∈ parametricPolys(x)
+  requires polyQ : q ∈ parametricPolys(x)
+  requires nonempty : q ≠ []
+  requires degree : length{ringTerms}(q) ≤ length{ringTerms}(p)
+  requires point : ξ ∈ Ring.carrier(R)
+  requires root : evalPoly(R, lt, s, q, ξ) = Ring.zero(R)
+  shows evalPoly(R, lt, s, prem(p, q), ξ) =
+    call2(Ring.mul(R), ringPower(R, value(orderedRingStructure(R, lt), s, leadingCoefficient(q)),
+      premSteps(p, q)), evalPoly(R, lt, s, p, ξ))
+proof
+  obtain ⟨h, hPoly, identity⟩ := prem.identity with
+    field, relation, assignment, polyP, polyQ, nonempty, degree
+  have atPoint := identity with ξ, point
+  have hIn := evalPoly.mem with field, relation, assignment, hPoly, point
+  have pIn := evalPoly.mem with field, relation, assignment, polyP, point
+  have pPoly := polyP
+  have qPoly := polyQ
+  unfold parametricPolys at pPoly
+  unfold parametricPolys at qPoly
+  have pCoefficients := lists.membership.forward with pPoly
+  have qCoefficients := lists.membership.forward with qPoly
+  have pTerms := List.weaken with pCoefficients, (coefficientTerms.subset at x)
+  have qTerms := List.weaken with qCoefficients, (coefficientTerms.subset at x)
+  have steps := premSteps.value with pTerms, qTerms, degree
+  have bound : premSteps(p, q) + length{ringTerms}(q) ≤ length{ringTerms}(p) + 1 by arith
+  obtain ⟨remainder, _⟩ := premIterate.shape at x, q, premSteps(p, q) with qCoefficients,
+    nonempty, p, pCoefficients, bound
+  have remainderTerms := List.weaken with remainder, (coefficientTerms.subset at x)
+  have remainderIn := evalPoly.closed at R, lt, s, ξ, premIterate(q, p, premSteps(p, q)) with
+    field, relation, assignment, point, remainderTerms
+  unfold prem
+  have lead := (dropLast.shape at x, q with qTerms, qCoefficients, nonempty).right.right
+  have leadTerm := coefficientTerms.subset at x with lastEntry{ringTerms}(q), lead
+  have sameLead : leadingCoefficient(q) = lastEntry{ringTerms}(q)
+    unfold leadingCoefficient
+    rfl
+  rw ← sameLead at leadTerm
+  obtain ⟨_, _, _, _, _, leadIn⟩ := evaluation.builders with field, relation, assignment, leadTerm, leadTerm
+  unfold prem at atPoint
+  rw root at atPoint
+  rw atPoint
+  ring
+
+-- The applications of the five symbols read as the list operations.
+private theorem ReadsAs.point (x : Set)
+  requires xNat : x ∈ ℕ
+  shows s(x) ∈ Ring.carrier(R)
+proof
+  have function := assignments.mem_iff.forward with assignment
+  have universe : Structure.universe(orderedRingStructure(R, lt)) = Ring.carrier(R)
+    unfold orderedRingStructure
+    rw Structure.mk.universe
+  rw universe at function
+  exact FunctionBetween.apply_closed with function, xNat
+
+private theorem ReadsAs.constants (x : Set)
+  requires xNat : x ∈ ℕ
+  shows ReadsAs(R, lt, s, x, Term.app(0, Term.nil)) ∧ ReadsAs(R, lt, s, x, Term.app(1, Term.nil))
+proof
+  obtain ⟨zero, one⟩ := coefficientTerms.constants at x
+  have zeroTerm := coefficientTerms.subset at x with zeroT, zero
+  have oneTerm := coefficientTerms.subset at x with oneT, one
+  obtain ⟨zeroValue, oneValue, _⟩ := evaluation.builders at R, lt, s, zeroT, oneT with field, relation,
+    assignment, zeroTerm, oneTerm
+  obtain ⟨zeroReading, oneReading, _⟩ := applySymbol.values at zeroT, zeroT
+  have zeroList : List(coefficientTerms(x), zeroT :: []) by typecheck
+  have oneList : List(coefficientTerms(x), oneT :: []) by typecheck
+  have zeroSame : Term.app(0, Term.nil) = zeroT
+    unfold zeroT
+    rfl
+  have oneSame : Term.app(1, Term.nil) = oneT
+    unfold oneT
+    rfl
+  have xIn := ReadsAs.point at R, lt, s, x with field, relation, assignment, xNat
+  have zeroRead : toPoly(x, Term.app(0, Term.nil)) = zeroT :: []
+    rw [toPoly, toPoly]
+    exact zeroReading
+  have oneRead : toPoly(x, Term.app(1, Term.nil)) = oneT :: []
+    rw [toPoly, toPoly]
+    exact oneReading
+  have zeroPoly : zeroT :: [] ∈ parametricPolys(x)
+    unfold parametricPolys
+    exact lists.membership.backward with zeroList
+  have onePoly : oneT :: [] ∈ parametricPolys(x)
+    unfold parametricPolys
+    exact lists.membership.backward with oneList
+  unfold ReadsAs
+  rw [zeroRead, oneRead, zeroSame, oneSame]
+  rw [(evalPoly.cons at R, lt, s, zeroT, [], s(x) with field, relation, assignment),
+    (evalPoly.cons at R, lt, s, oneT, [], s(x) with field, relation, assignment),
+    (evalPoly.nil at R, lt, s, s(x) with field, relation, assignment), zeroValue, oneValue]
+  refine ⟨⟨zeroPoly, ?_⟩, ⟨onePoly, ?_⟩⟩
+  . ring
+  . ring
+
+private theorem ReadsAs.binary (x a b : Set)
+  requires xNat : x ∈ ℕ
+  requires left : a ∈ ringTerms
+  requires right : b ∈ ringTerms
+  requires aReads : ReadsAs(R, lt, s, x, a)
+  requires bReads : ReadsAs(R, lt, s, x, b)
+  shows ReadsAs(R, lt, s, x, Term.app(2, Term.cons(a, Term.cons(b, Term.nil)))) ∧
+    ReadsAs(R, lt, s, x, Term.app(3, Term.cons(a, Term.cons(b, Term.nil))))
+proof
+  obtain ⟨aPoly, aValue⟩ := aReads
+  obtain ⟨bPoly, bValue⟩ := bReads
+  have xIn := ReadsAs.point with field, relation, assignment, xNat
+  unfold parametricPolys at aPoly
+  unfold parametricPolys at bPoly
+  have aCoefficients := lists.membership.forward with aPoly
+  have bCoefficients := lists.membership.forward with bPoly
+  have aTerms := List.weaken with aCoefficients, (coefficientTerms.subset at x)
+  have bTerms := List.weaken with bCoefficients, (coefficientTerms.subset at x)
+  obtain ⟨_, _, sumReading, productReading, _⟩ := applySymbol.values at toPoly(x, a), toPoly(x, b)
+  obtain ⟨_, _, sumValue, productValue, _⟩ := evaluation.builders with
+    field, relation, assignment, left, right
+  have sums := polyAdd.shape with aTerms, aCoefficients
+  obtain ⟨sum, _⟩ := sums with toPoly(x, b), bCoefficients
+  have products := polyMul.shape with aTerms, aCoefficients
+  have product := products with toPoly(x, b), bCoefficients
+  have addition := evalPoly.add at R, lt, s, s(x), toPoly(x, a) with field, relation, assignment, xIn
+  have multiplied : evalPoly(R, lt, s, polyMul{ringTerms}(toPoly(x, a), toPoly(x, b)), s(x)) =
+      evalPoly(R, lt, s, toPoly(x, a), s(x)) * evalPoly(R, lt, s, toPoly(x, b), s(x))
+    have general := evalPoly.mul at R, lt, s, x, s(x), toPoly(x, a) with field, relation, assignment, xIn
+    exact general with bCoefficients
+  have sumSame : Term.app(2, Term.cons(a, Term.cons(b, Term.nil))) = addT(a, b)
+    unfold addT
+    rfl
+  have productSame : Term.app(3, Term.cons(a, Term.cons(b, Term.nil))) = mulT(a, b)
+    unfold mulT
+    rfl
+  have sumRead : toPoly(x, Term.app(2, Term.cons(a, Term.cons(b, Term.nil)))) =
+      polyAdd{ringTerms}(toPoly(x, a), toPoly(x, b))
+    rwa [toPoly, toPoly, toPoly, toPoly]
+  have productRead : toPoly(x, Term.app(3, Term.cons(a, Term.cons(b, Term.nil)))) =
+      polyMul{ringTerms}(toPoly(x, a), toPoly(x, b))
+    rwa [toPoly, toPoly, toPoly, toPoly]
+  unfold ReadsAs
+  unfold parametricPolys
+  rw [sumRead, productRead, sumSame, productSame, sumValue, productValue,
+    (addition with bTerms), multiplied, aValue, bValue]
+  exact ⟨⟨(lists.membership.backward with sum), rfl⟩, ⟨(lists.membership.backward with product),
+    rfl⟩⟩
+
+private theorem ReadsAs.negation (x a : Set)
+  requires xNat : x ∈ ℕ
+  requires term : a ∈ ringTerms
+  requires aReads : ReadsAs(R, lt, s, x, a)
+  shows ReadsAs(R, lt, s, x, Term.app(4, Term.cons(a, Term.nil)))
+proof
+  obtain ⟨aPoly, aValue⟩ := aReads
+  have xIn := ReadsAs.point with field, relation, assignment, xNat
+  unfold parametricPolys at aPoly
+  have aCoefficients := lists.membership.forward with aPoly
+  have aTerms := List.weaken with aCoefficients, (coefficientTerms.subset at x)
+  obtain ⟨_, _, _, _, negationReading⟩ := applySymbol.values at toPoly(x, a), toPoly(x, a)
+  obtain ⟨_, _, _, _, negationValue, _⟩ := evaluation.builders with field, relation, assignment, term, term
+  obtain ⟨negated, _⟩ := polyNeg.shape with aTerms, aCoefficients
+  have negationSame : Term.app(4, Term.cons(a, Term.nil)) = negT(a)
+    unfold negT
+    rfl
+  have negationRead : toPoly(x, Term.app(4, Term.cons(a, Term.nil))) =
+      polyNeg{ringTerms}(toPoly(x, a))
+    rwa [toPoly, toPoly, toPoly]
+  unfold ReadsAs
+  unfold parametricPolys
+  rw [negationRead, negationSame, negationValue,
+    (evalPoly.neg at R, lt, s, s(x), toPoly(x, a) with field, relation, assignment, xIn, aTerms), aValue]
+  exact ⟨(lists.membership.backward with negated), rfl⟩
+
+-- The reading of a term, by one induction over the datatype: a term reads
+-- as its polynomial, and an argument list of at most two terms is made of
+-- terms that do.
+private theorem toPoly.values (x : Set) (t : Term)
+  requires xNat : x ∈ ℕ
+  shows (t ∈ terms(orderedRingSignature) → ReadsAs(R, lt, s, x, t)) ∧
+    (∀ n ∈ ℕ, ∀ ts ∈ tuples(terms(orderedRingSignature), n),
+      t = argList{terms(orderedRingSignature)}(ts) →
+      t = Term.nil ∨ (∃ a ∈ terms(orderedRingSignature), ∃ rest,
+        t = Term.cons(a, rest) ∧ ReadsAs(R, lt, s, x, a) ∧
+        (rest = Term.nil ∨ (∃ b ∈ terms(orderedRingSignature), ∃ rest2,
+          rest = Term.cons(b, rest2) ∧ ReadsAs(R, lt, s, x, b)))))
+proof
+  have signature := (ringSignature.signature).right
+  induction t
+  | Term.var(i) =>
+    constructor
+    . intro term
+      have iNat : i ∈ ℕ
+        rcases (terms.cases with signature, term) with variable | application
+        . obtain ⟨j, hj, same⟩ := variable
+          have index := Term.inductive.injective.var with same
+          rw index
+          exact hj
+        . obtain ⟨g, hg, us, hus, same⟩ := application
+          exfalso
+          exact Term.inductive.disjoint.var.app with same
+      have function := assignments.mem_iff.forward with assignment
+      have universe : Structure.universe(orderedRingStructure(R, lt)) = Ring.carrier(R)
+        unfold orderedRingStructure
+        rw Structure.mk.universe
+      rw universe at function
+      have xIn := FunctionBetween.apply_closed with function, xNat
+      have iIn := FunctionBetween.apply_closed with function, iNat
+      obtain ⟨zero, one⟩ := coefficientTerms.constants at x
+      have zeroTerm := coefficientTerms.subset at x with zeroT, zero
+      have oneTerm := coefficientTerms.subset at x with oneT, one
+      obtain ⟨zeroValue, oneValue, _⟩ := evaluation.builders at R, lt, s, zeroT, oneT with field, relation,
+        assignment, zeroTerm, oneTerm
+      unfold ReadsAs
+      by_cases isX : i = x
+      . have reading : toPoly(x, Term.var(i)) = zeroT :: oneT :: []
+          rw toPoly
+          simp [isX]
+        have list : List(coefficientTerms(x), zeroT :: oneT :: []) by typecheck
+        have poly : zeroT :: oneT :: [] ∈ parametricPolys(x)
+          unfold parametricPolys
+          exact lists.membership.backward with list
+        rw reading
+        refine ⟨poly, ?_⟩
+        rw [value.var, isX, (evalPoly.cons at R, lt, s, zeroT, oneT :: [], s(x) with field, relation,
+            assignment), (evalPoly.cons at R, lt, s, oneT, [], s(x) with field, relation, assignment),
+          (evalPoly.nil at R, lt, s, s(x) with field, relation, assignment), zeroValue, oneValue]
+        ring
+      . have reading : toPoly(x, Term.var(i)) = Term.var(i) :: []
+          rw toPoly
+          simp [isX]
+        have outside : ¬(x ∈ termVars(Term.var(i)))
+          rw termVars
+          intro inside
+          simp at inside
+          symm at inside
+          exact isX with inside
+        have coefficient : Term.var(i) ∈ coefficientTerms(x)
+          unfold coefficientTerms
+          unfold ringTerms
+          simp [term, outside]
+        have list : List(coefficientTerms(x), Term.var(i) :: []) by typecheck
+        have poly : Term.var(i) :: [] ∈ parametricPolys(x)
+          unfold parametricPolys
+          exact lists.membership.backward with list
+        rw reading
+        refine ⟨poly, ?_⟩
+        rw [value.var, (evalPoly.cons at R, lt, s, Term.var(i), [], s(x) with field, relation, assignment),
+          (evalPoly.nil at R, lt, s, s(x) with field, relation, assignment), value.var]
+        ring
+    . intros n hn ts hts same
+      exfalso
+      cases (argList.shape with hts) with empty | cons
+      . rw empty.left at same
+        exact Term.inductive.disjoint.var.nil with same
+      . obtain ⟨m, hm, u, hu, rest, hrest, split, size⟩ := cons
+        rw split at same
+        exact Term.inductive.disjoint.var.cons with same
+  | Term.app(f, args) using ih =>
+    constructor
+    . intro term
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        exfalso
+        symm at same
+        exact Term.inductive.disjoint.var.app with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        obtain ⟨symbols, arguments⟩ := Term.inductive.injective.app with same
+        have funs : Signature.funs(orderedRingSignature) = 5
+          unfold orderedRingSignature
+          rw Signature.mk.funs
+        have symbol := hg
+        rw funs at symbol
+        obtain ⟨empty, single, double⟩ := argList.small at orderedRingSignature, us
+        obtain ⟨constantZero, constantOne⟩ := ReadsAs.constants at R, lt, s, x with field, relation,
+          assignment, xNat
+        have listed := ih.right
+        rw symbols
+        rcases (five.cases with symbol) with isZero | isOne | isTwo | isThree | isFour
+        . have pair : (0, 0) ∈ ringArities by simp [ringArities]
+          obtain ⟨_, arity⟩ := orderedRing.symbol with pair
+          rw [isZero, arity] at hus
+          rw [arguments, (empty with hus), isZero]
+          exact constantZero
+        . have pair : (1, 0) ∈ ringArities by simp [ringArities]
+          obtain ⟨_, arity⟩ := orderedRing.symbol with pair
+          rw [isOne, arity] at hus
+          rw [arguments, (empty with hus), isOne]
+          exact constantOne
+        . have pair : (2, 2) ∈ ringArities by simp [ringArities]
+          obtain ⟨_, arity⟩ := orderedRing.symbol with pair
+          rw [isTwo, arity] at hus
+          have twoNat : 2 ∈ ℕ by typecheck
+          have parts := listed with 2, twoNat, us, hus, arguments
+          obtain ⟨a, ha, b, hb, split⟩ := double with hus
+          rw split at arguments
+          rcases parts with isNil | isCons
+          . exfalso
+            rw arguments at isNil
+            symm at isNil
+            exact Term.inductive.disjoint.nil.cons with isNil
+          . obtain ⟨a', ha', rest', shape, aReads, restInfo⟩ := isCons
+            rw arguments at shape
+            obtain ⟨heads, tails⟩ := Term.inductive.injective.cons with shape
+            rcases restInfo with restNil | restCons
+            . exfalso
+              rw ← tails at restNil
+              symm at restNil
+              exact Term.inductive.disjoint.nil.cons with restNil
+            . obtain ⟨b', hb', rest2, shape2, bReads⟩ := restCons
+              rw ← tails at shape2
+              obtain ⟨heads2, _⟩ := Term.inductive.injective.cons with shape2
+              rw ← heads at aReads
+              rw ← heads2 at bReads
+              have aTerm : a ∈ ringTerms
+                unfold ringTerms
+                exact ha
+              have bTerm : b ∈ ringTerms
+                unfold ringTerms
+                exact hb
+              rw [arguments, isTwo]
+              exact (ReadsAs.binary at R, lt, s, x, a, b with field, relation, assignment, xNat, aTerm, bTerm,
+                aReads, bReads).left
+        . have pair : (3, 2) ∈ ringArities by simp [ringArities]
+          obtain ⟨_, arity⟩ := orderedRing.symbol with pair
+          rw [isThree, arity] at hus
+          have twoNat : 2 ∈ ℕ by typecheck
+          have parts := listed with 2, twoNat, us, hus, arguments
+          obtain ⟨a, ha, b, hb, split⟩ := double with hus
+          rw split at arguments
+          rcases parts with isNil | isCons
+          . exfalso
+            rw arguments at isNil
+            symm at isNil
+            exact Term.inductive.disjoint.nil.cons with isNil
+          . obtain ⟨a', ha', rest', shape, aReads, restInfo⟩ := isCons
+            rw arguments at shape
+            obtain ⟨heads, tails⟩ := Term.inductive.injective.cons with shape
+            rcases restInfo with restNil | restCons
+            . exfalso
+              rw ← tails at restNil
+              symm at restNil
+              exact Term.inductive.disjoint.nil.cons with restNil
+            . obtain ⟨b', hb', rest2, shape2, bReads⟩ := restCons
+              rw ← tails at shape2
+              obtain ⟨heads2, _⟩ := Term.inductive.injective.cons with shape2
+              rw ← heads at aReads
+              rw ← heads2 at bReads
+              have aTerm : a ∈ ringTerms
+                unfold ringTerms
+                exact ha
+              have bTerm : b ∈ ringTerms
+                unfold ringTerms
+                exact hb
+              rw [arguments, isThree]
+              exact (ReadsAs.binary at R, lt, s, x, a, b with field, relation, assignment, xNat, aTerm, bTerm,
+                aReads, bReads).right
+        . have pair : (4, 1) ∈ ringArities by simp [ringArities]
+          obtain ⟨_, arity⟩ := orderedRing.symbol with pair
+          rw [isFour, arity] at hus
+          have oneNat : 1 ∈ ℕ by typecheck
+          have parts := listed with 1, oneNat, us, hus, arguments
+          obtain ⟨a, ha, split⟩ := single with hus
+          rw split at arguments
+          rcases parts with isNil | isCons
+          . exfalso
+            rw arguments at isNil
+            symm at isNil
+            exact Term.inductive.disjoint.nil.cons with isNil
+          . obtain ⟨a', ha', rest', shape, aReads, _⟩ := isCons
+            rw arguments at shape
+            obtain ⟨heads, _⟩ := Term.inductive.injective.cons with shape
+            rw ← heads at aReads
+            have aTerm : a ∈ ringTerms
+              unfold ringTerms
+              exact ha
+            rw [arguments, isFour]
+            exact ReadsAs.negation at R, lt, s, x, a with field, relation, assignment, xNat, aTerm, aReads
+    . intros n hn ts hts same
+      exfalso
+      cases (argList.shape with hts) with empty | cons
+      . rw empty.left at same
+        exact Term.inductive.disjoint.app.nil with same
+      . obtain ⟨m, hm, u, hu, rest, hrest, split, size⟩ := cons
+        rw split at same
+        exact Term.inductive.disjoint.app.cons with same
+  | Term.nil =>
+    constructor
+    . intro term
+      exfalso
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        symm at same
+        exact Term.inductive.disjoint.var.nil with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        symm at same
+        exact Term.inductive.disjoint.app.nil with same
+    . intros n hn ts hts same
+      left
+      rfl
+  | Term.cons(u, rest) using ihHead, ihRest =>
+    constructor
+    . intro term
+      exfalso
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        symm at same
+        exact Term.inductive.disjoint.var.cons with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        symm at same
+        exact Term.inductive.disjoint.app.cons with same
+    . intros n hn ts hts same
+      right
+      cases (argList.shape with hts) with empty | cons
+      . exfalso
+        rw empty.left at same
+        symm at same
+        exact Term.inductive.disjoint.nil.cons with same
+      . obtain ⟨m, hm, u', hu', rest', hrest', split, size⟩ := cons
+        rw split at same
+        obtain ⟨heads, tails⟩ := Term.inductive.injective.cons with same
+        have headTerm : u ∈ terms(orderedRingSignature)
+          rw heads
+          exact hu'
+        have headReads := ihHead.left with headTerm
+        refine ⟨u, headTerm, rest, rfl, headReads, ?_⟩
+        cases (ihRest.right with m, hm, rest', hrest', tails) with isNil | isCons
+        . left
+          exact isNil
+        . right
+          obtain ⟨b, hb, rest2, shape, bReads, _⟩ := isCons
+          exact ⟨b, hb, rest2, shape, bReads⟩
+
+-- A term is the polynomial it reads as.
+theorem toPoly.value (x t : Set)
+  requires xNat : x ∈ ℕ
+  requires term : t ∈ ringTerms
+  shows toPoly(x, t) ∈ parametricPolys(x) ∧
+    value(orderedRingStructure(R, lt), s, t) = evalPoly(R, lt, s, toPoly(x, t), s(x))
+proof
+  unfold ringTerms at term
+  have datatype := terms.datatype with term
+  have both := toPoly.values with field, relation, assignment, xNat, datatype
+  exact both.left with term
+
+end Evaluation
+
+-- Induction over the ring terms: a set of terms containing the variables
+-- and the constants and closed under the operations contains every term.
+private theorem ringTerms.closure (P : Set) (t : Term)
+  requires vars : ∀ i ∈ ℕ, Term.var(i) ∈ P
+  requires zeroIn : zeroT ∈ P
+  requires oneIn : oneT ∈ P
+  requires addIn : ∀ a ∈ P, ∀ b ∈ P, a ∈ ringTerms → b ∈ ringTerms → addT(a, b) ∈ P
+  requires mulIn : ∀ a ∈ P, ∀ b ∈ P, a ∈ ringTerms → b ∈ ringTerms → mulT(a, b) ∈ P
+  requires negIn : ∀ a ∈ P, a ∈ ringTerms → negT(a) ∈ P
+  shows (t ∈ terms(orderedRingSignature) → t ∈ P) ∧
+    (∀ n ∈ ℕ, ∀ ts ∈ tuples(terms(orderedRingSignature), n),
+      t = argList{terms(orderedRingSignature)}(ts) →
+      t = Term.nil ∨ (∃ a ∈ terms(orderedRingSignature), ∃ rest,
+        t = Term.cons(a, rest) ∧ a ∈ P ∧
+        (rest = Term.nil ∨ (∃ b ∈ terms(orderedRingSignature), ∃ rest2,
+          rest = Term.cons(b, rest2) ∧ b ∈ P))))
+proof
+  have signature := (ringSignature.signature).right
+  induction t
+  | Term.var(i) =>
+    constructor
+    . intro term
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        have index := Term.inductive.injective.var with same
+        rw index
+        exact vars with j, hj
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        exfalso
+        exact Term.inductive.disjoint.var.app with same
+    . intros n hn ts hts same
+      exfalso
+      cases (argList.shape with hts) with empty | cons
+      . rw empty.left at same
+        exact Term.inductive.disjoint.var.nil with same
+      . obtain ⟨m, hm, u, hu, rest, hrest, split, size⟩ := cons
+        rw split at same
+        exact Term.inductive.disjoint.var.cons with same
+  | Term.app(f, args) using ih =>
+    constructor
+    . intro term
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        exfalso
+        symm at same
+        exact Term.inductive.disjoint.var.app with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        obtain ⟨symbols, arguments⟩ := Term.inductive.injective.app with same
+        have funs : Signature.funs(orderedRingSignature) = 5
+          unfold orderedRingSignature
+          rw Signature.mk.funs
+        have symbol := hg
+        rw funs at symbol
+        obtain ⟨empty, single, double⟩ := argList.small at orderedRingSignature, us
+        have listed := ih.right
+        rw symbols
+        rcases (five.cases with symbol) with isZero | isOne | isTwo | isThree | isFour
+        . have pair : (0, 0) ∈ ringArities by simp [ringArities]
+          obtain ⟨_, arity⟩ := orderedRing.symbol with pair
+          rw [isZero, arity] at hus
+          rw [arguments, (empty with hus), isZero]
+          unfold zeroT at zeroIn
+          exact zeroIn
+        . have pair : (1, 0) ∈ ringArities by simp [ringArities]
+          obtain ⟨_, arity⟩ := orderedRing.symbol with pair
+          rw [isOne, arity] at hus
+          rw [arguments, (empty with hus), isOne]
+          unfold oneT at oneIn
+          exact oneIn
+        . have pair : (2, 2) ∈ ringArities by simp [ringArities]
+          obtain ⟨_, arity⟩ := orderedRing.symbol with pair
+          rw [isTwo, arity] at hus
+          have twoNat : 2 ∈ ℕ by typecheck
+          have parts := listed with 2, twoNat, us, hus, arguments
+          obtain ⟨a, ha, b, hb, split⟩ := double with hus
+          rw split at arguments
+          rcases parts with isNil | isCons
+          . exfalso
+            rw arguments at isNil
+            symm at isNil
+            exact Term.inductive.disjoint.nil.cons with isNil
+          . obtain ⟨a', ha', rest', shape, aIn, restInfo⟩ := isCons
+            rw arguments at shape
+            obtain ⟨heads, tails⟩ := Term.inductive.injective.cons with shape
+            rcases restInfo with restNil | restCons
+            . exfalso
+              rw ← tails at restNil
+              symm at restNil
+              exact Term.inductive.disjoint.nil.cons with restNil
+            . obtain ⟨b', hb', rest2, shape2, bIn⟩ := restCons
+              rw ← tails at shape2
+              obtain ⟨heads2, _⟩ := Term.inductive.injective.cons with shape2
+              rw ← heads at aIn
+              rw ← heads2 at bIn
+              have aTerm : a ∈ ringTerms
+                unfold ringTerms
+                exact ha
+              have bTerm : b ∈ ringTerms
+                unfold ringTerms
+                exact hb
+              rw [arguments, isTwo]
+              have built := addIn with a, aIn, b, bIn, aTerm, bTerm
+              unfold addT at built
+              exact built
+        . have pair : (3, 2) ∈ ringArities by simp [ringArities]
+          obtain ⟨_, arity⟩ := orderedRing.symbol with pair
+          rw [isThree, arity] at hus
+          have twoNat : 2 ∈ ℕ by typecheck
+          have parts := listed with 2, twoNat, us, hus, arguments
+          obtain ⟨a, ha, b, hb, split⟩ := double with hus
+          rw split at arguments
+          rcases parts with isNil | isCons
+          . exfalso
+            rw arguments at isNil
+            symm at isNil
+            exact Term.inductive.disjoint.nil.cons with isNil
+          . obtain ⟨a', ha', rest', shape, aIn, restInfo⟩ := isCons
+            rw arguments at shape
+            obtain ⟨heads, tails⟩ := Term.inductive.injective.cons with shape
+            rcases restInfo with restNil | restCons
+            . exfalso
+              rw ← tails at restNil
+              symm at restNil
+              exact Term.inductive.disjoint.nil.cons with restNil
+            . obtain ⟨b', hb', rest2, shape2, bIn⟩ := restCons
+              rw ← tails at shape2
+              obtain ⟨heads2, _⟩ := Term.inductive.injective.cons with shape2
+              rw ← heads at aIn
+              rw ← heads2 at bIn
+              have aTerm : a ∈ ringTerms
+                unfold ringTerms
+                exact ha
+              have bTerm : b ∈ ringTerms
+                unfold ringTerms
+                exact hb
+              rw [arguments, isThree]
+              have built := mulIn with a, aIn, b, bIn, aTerm, bTerm
+              unfold mulT at built
+              exact built
+        . have pair : (4, 1) ∈ ringArities by simp [ringArities]
+          obtain ⟨_, arity⟩ := orderedRing.symbol with pair
+          rw [isFour, arity] at hus
+          have oneNat : 1 ∈ ℕ by typecheck
+          have parts := listed with 1, oneNat, us, hus, arguments
+          obtain ⟨a, ha, split⟩ := single with hus
+          rw split at arguments
+          rcases parts with isNil | isCons
+          . exfalso
+            rw arguments at isNil
+            symm at isNil
+            exact Term.inductive.disjoint.nil.cons with isNil
+          . obtain ⟨a', ha', rest', shape, aIn, _⟩ := isCons
+            rw arguments at shape
+            obtain ⟨heads, _⟩ := Term.inductive.injective.cons with shape
+            rw ← heads at aIn
+            have aTerm : a ∈ ringTerms
+              unfold ringTerms
+              exact ha
+            rw [arguments, isFour]
+            have built := negIn with a, aIn, aTerm
+            unfold negT at built
+            exact built
+    . intros n hn ts hts same
+      exfalso
+      cases (argList.shape with hts) with empty | cons
+      . rw empty.left at same
+        exact Term.inductive.disjoint.app.nil with same
+      . obtain ⟨m, hm, u, hu, rest, hrest, split, size⟩ := cons
+        rw split at same
+        exact Term.inductive.disjoint.app.cons with same
+  | Term.nil =>
+    constructor
+    . intro term
+      exfalso
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        symm at same
+        exact Term.inductive.disjoint.var.nil with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        symm at same
+        exact Term.inductive.disjoint.app.nil with same
+    . intros n hn ts hts same
+      left
+      rfl
+  | Term.cons(u, rest) using ihHead, ihRest =>
+    constructor
+    . intro term
+      exfalso
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        symm at same
+        exact Term.inductive.disjoint.var.cons with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        symm at same
+        exact Term.inductive.disjoint.app.cons with same
+    . intros n hn ts hts same
+      right
+      cases (argList.shape with hts) with empty | cons
+      . exfalso
+        rw empty.left at same
+        symm at same
+        exact Term.inductive.disjoint.nil.cons with same
+      . obtain ⟨m, hm, u', hu', rest', hrest', split, size⟩ := cons
+        rw split at same
+        obtain ⟨heads, tails⟩ := Term.inductive.injective.cons with same
+        have headTerm : u ∈ terms(orderedRingSignature)
+          rw heads
+          exact hu'
+        have headIn := ihHead.left with headTerm
+        refine ⟨u, headTerm, rest, rfl, headIn, ?_⟩
+        cases (ihRest.right with m, hm, rest', hrest', tails) with isNil | isCons
+        . left
+          exact isNil
+        . right
+          obtain ⟨b, hb, rest2, shape, bIn, _⟩ := isCons
+          exact ⟨b, hb, rest2, shape, bIn⟩
+
+theorem ringTerms.induction (P : Set)
+  requires vars : ∀ i ∈ ℕ, Term.var(i) ∈ P
+  requires zeroIn : zeroT ∈ P
+  requires oneIn : oneT ∈ P
+  requires addIn : ∀ a ∈ P, ∀ b ∈ P, a ∈ ringTerms → b ∈ ringTerms → addT(a, b) ∈ P
+  requires mulIn : ∀ a ∈ P, ∀ b ∈ P, a ∈ ringTerms → b ∈ ringTerms → mulT(a, b) ∈ P
+  requires negIn : ∀ a ∈ P, a ∈ ringTerms → negT(a) ∈ P
+  shows ringTerms ⊆ P
+proof
+  intros t term
+  unfold ringTerms at term
+  have datatype := terms.datatype with term
+  have both := ringTerms.closure with vars, zeroIn, oneIn, addIn, mulIn, negIn, datatype
+  exact both.left with term
+
+-- Each of the three Muchnik operations lowers the length: the engine of
+-- the finiteness lemma.
+theorem tail.length (x p : Set)
+  requires poly : p ∈ parametricPolys(x)
+  requires nonempty : p ≠ []
+  shows tail(p) ∈ parametricPolys(x) ∧
+    length{ringTerms}(tail(p)) < length{ringTerms}(p)
+proof
+  unfold parametricPolys at poly
+  have coefficients := lists.membership.forward with poly
+  have list := List.weaken with coefficients, (coefficientTerms.subset at x)
+  obtain ⟨shortened, size, _⟩ := dropLast.shape with list, coefficients, nonempty
+  have shortTerms := List.weaken with shortened, (coefficientTerms.subset at x)
+  unfold tail
+  unfold parametricPolys
+  rw size
+  refine ⟨(lists.membership.backward with shortened), ?_⟩
+  arith
+
+theorem derivative.length (x p : Set)
+  requires poly : p ∈ parametricPolys(x)
+  requires nonempty : p ≠ []
+  shows derivative(p) ∈ parametricPolys(x) ∧
+    length{ringTerms}(derivative(p)) < length{ringTerms}(p)
+proof
+  unfold parametricPolys at poly
+  have coefficients := lists.membership.forward with poly
+  have shape := List.cases with coefficients
+  cases shape with isNil | isCons
+  . exfalso
+    exact nonempty with isNil
+  . obtain ⟨c, hc, rest, restList, same⟩ := isCons
+    have restTerms := List.weaken with restList, (coefficientTerms.subset at x)
+    have dropped : listDrop{ringTerms}(1, p) = rest
+      have cTerm := coefficientTerms.subset at x with c, hc
+      rw same
+      simp [listDrop, isZero, predecessor, boolChoice, listDrop.zero]
+    obtain ⟨list, size⟩ := derivativeFrom.shape at x, 1, rest with restTerms, restList
+    unfold derivative
+    unfold parametricPolys
+    rw [dropped, size, same, length]
+    refine ⟨(lists.membership.backward with list), ?_⟩
+    arith
+
+theorem prem.length (x p q : Set)
+  requires polyP : p ∈ parametricPolys(x)
+  requires polyQ : q ∈ parametricPolys(x)
+  requires nonempty : q ≠ []
+  requires degree : length{ringTerms}(q) ≤ length{ringTerms}(p)
+  shows prem(p, q) ∈ parametricPolys(x) ∧
+    length{ringTerms}(prem(p, q)) < length{ringTerms}(q)
+proof
+  unfold parametricPolys at polyP
+  unfold parametricPolys at polyQ
+  have pCoefficients := lists.membership.forward with polyP
+  have qCoefficients := lists.membership.forward with polyQ
+  have pTerms := List.weaken with pCoefficients, (coefficientTerms.subset at x)
+  have qTerms := List.weaken with qCoefficients, (coefficientTerms.subset at x)
+  have steps := premSteps.value with pTerms, qTerms, degree
+  have bound : premSteps(p, q) + length{ringTerms}(q) ≤ length{ringTerms}(p) + 1 by arith
+  obtain ⟨remainder, remainderLength⟩ := premIterate.shape at x, q, premSteps(p, q) with
+    qCoefficients, nonempty, p, pCoefficients, bound
+  have remainderTerms := List.weaken with remainder, (coefficientTerms.subset at x)
+  unfold prem
+  unfold parametricPolys
+  refine ⟨(lists.membership.backward with remainder), ?_⟩
+  arith
+
+-- The bridge to the Horner pairs of Cumulus: a
+-- nonempty coefficient list is the pair (leading coefficient, lower
+-- coefficients), and its value is hornerAt.
+private theorem dropLast.list (A B : Set) (cs : List(B))
+  requires entries : List(A, cs)
+  shows List(A, dropLast{B}(cs))
+proof
+  induction cs
+  | List.nil =>
+    intro entries
+    rwa dropLast
+  | List.cons(c, rest) using ih =>
+    intro entries
+    obtain ⟨head, tail⟩ := List.cons_parts with entries
+    have inner := ih with tail
+    rw dropLast
+    by_cases empty : rest = []
+    . simp [empty]
+    . simp [empty]
+      typecheck
+
+private theorem polyValue.horner (R ξ : Set) (cs : List(Ring.carrier(R)))
+  requires ring : Ring(R)
+  requires point : ξ ∈ Ring.carrier(R)
+  requires nonempty : cs ≠ []
+  shows polyValue{Ring.carrier(R)}(Ring.add(R), Ring.mul(R), Ring.zero(R), ξ, cs) =
+    hornerAt{Ring.carrier(R)}(Ring.add(R), Ring.mul(R),
+      lastEntry{Ring.carrier(R)}(cs), ξ, dropLast{Ring.carrier(R)}(cs))
+proof
+  induction cs
+  | List.nil =>
+    intro nonempty
+    exfalso
+    exact nonempty with rfl
+  | List.cons(c, rest) using ih =>
+    intro nonempty
+    by_cases empty : rest = []
+    . rw [polyValue, lastEntry, dropLast, empty, polyValue]
+      simp
+      rw hornerAt.nil
+      have parts := Ring.parts with ring
+      rw [(IsRing.mul_zero with parts, point), (IsRing.add_right_identity with parts, h_c)]
+    . have inner := ih with empty
+      rw [polyValue, lastEntry, dropLast, inner]
+      simp [empty]
+      have dropped := dropLast.list with h_rest
+      rw hornerAt.cons with h_c
+
+theorem valueAt.horner (R cs ξ : Set)
+  requires ring : Ring(R)
+  requires list : List(Ring.carrier(R), cs)
+  requires nonempty : cs ≠ []
+  requires point : ξ ∈ Ring.carrier(R)
+  shows valueAt(R, cs, ξ) = hornerAt{Ring.carrier(R)}(Ring.add(R), Ring.mul(R),
+    lastEntry{Ring.carrier(R)}(cs), ξ, dropLast{Ring.carrier(R)}(cs))
+proof
+  unfold valueAt
+  exact polyValue.horner with list, ring, point, nonempty
+
+-- The ring signature and the ordered one have the same terms, and a ring
+-- evaluates them alike in its two structures.
+theorem ringTermStage.same (n : Nat)
+  shows termStage(ringSignature, n) = termStage(orderedRingSignature, n)
+proof
+  have funs : Signature.funs(ringSignature) = Signature.funs(orderedRingSignature)
+    unfold ringSignature
+    unfold orderedRingSignature
+    rw [Signature.mk.funs, Signature.mk.funs]
+  have arity : Signature.funArity(ringSignature) = Signature.funArity(orderedRingSignature)
+    unfold ringSignature
+    unfold orderedRingSignature
+    rw [Signature.mk.funArity, Signature.mk.funArity]
+  induction n
+  | zero =>
+    unfold termStage
+    simp
+  | m + 1 using ih =>
+    have stage : termStage(ringSignature, succ(m)) = termStep(ringSignature, termStage(ringSignature, m))
+      rw termStage
+      have positive : succ(m) ≠ 0 by arith
+      have previous : succ(m) - 1 = m by arith
+      simp [positive, previous]
+    have stage' : termStage(orderedRingSignature, succ(m)) =
+        termStep(orderedRingSignature, termStage(orderedRingSignature, m))
+      rw termStage
+      have positive : succ(m) ≠ 0 by arith
+      have previous : succ(m) - 1 = m by arith
+      simp [positive, previous]
+    have apps : ∀ f, applications(ringSignature, termStage(orderedRingSignature, m), f) =
+        applications(orderedRingSignature, termStage(orderedRingSignature, m), f)
+      intro f
+      ext u
+      rw [applications.membership, applications.membership, arity]
+    have family : applicationFamily(ringSignature, termStage(orderedRingSignature, m)) =
+        applicationFamily(orderedRingSignature, termStage(orderedRingSignature, m))
+      ext S
+      rw [applicationFamily.membership, applicationFamily.membership, funs]
+      simp [apps]
+    rw [stage, stage', ih]
+    unfold termStep
+    rw family
+
+theorem ringSignature.terms
+  shows terms(ringSignature) = ringTerms
+proof
+  unfold ringTerms
+  unfold terms
+  have stages : termStages(ringSignature) = termStages(orderedRingSignature)
+    ext S
+    rw [termStages.membership, termStages.membership]
+    constructor
+    . intro inside
+      obtain ⟨n, hn, same⟩ := inside
+      have nNat := nat.omega.backward with hn
+      rw (ringTermStage.same at n) at same
+      exact ⟨n, hn, same⟩
+    . intro inside
+      obtain ⟨n, hn, same⟩ := inside
+      have nNat := nat.omega.backward with hn
+      rw ← (ringTermStage.same at n) at same
+      exact ⟨n, hn, same⟩
+  rw stages
+
+theorem ringStructure.func_same (K : Set)
+  shows Structure.func(ringStructure(K)) = Structure.func(orderedRingStructure(K, ∅)) ∧
+    Structure.universe(ringStructure(K)) = Ring.carrier(K) ∧
+    assignments(ringStructure(K)) = assignments(orderedRingStructure(K, ∅))
+proof
+  obtain ⟨universe, func, _⟩ := orderedRingStructure.projections at K, ∅
+  have ringFunc : Structure.func(ringStructure(K)) = ringInterpretation(K)
+    unfold ringStructure
+    rw Structure.mk.func
+  have ringUniverse : Structure.universe(ringStructure(K)) = Ring.carrier(K)
+    unfold ringStructure
+    rw Structure.mk.universe
+  rw [ringFunc, func, ringUniverse]
+  refine ⟨rfl, rfl, ?_⟩
+  unfold assignments
+  rw [ringUniverse, universe]
+
+theorem value.bridge (K s : Set) (t : Term)
+  shows value(ringStructure(K), s, t) = value(orderedRingStructure(K, ∅), s, t)
+proof
+  obtain ⟨func, _, _⟩ := ringStructure.func_same at K
+  induction t
+  | Term.var(i) =>
+    rw [value, value]
+  | Term.app(f, args) using ih =>
+    rw [value, value, func, ih]
+  | Term.nil =>
+    rw [value, value]
+  | Term.cons(h, rest) using ihHead, ihRest =>
+    rw [value, value, ihHead, ihRest]

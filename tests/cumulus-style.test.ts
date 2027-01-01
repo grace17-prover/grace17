@@ -95,8 +95,9 @@ test("Cumulus reserves maplets for function-like graph entries", () => {
       .filter(line => !line.includes('notation infixr 72 "↦"'))
       .join("\n");
     // A lambda, (x ∈ A ↦ e), is a function graph by construction; only the
-    // bare maplet x ↦ y is counted.
-    const lambda = /\(\s*[\p{L}_][\p{L}\p{M}\p{N}_']*\s*∈(?:[^↦()\n]|\([^()\n]*\))*↦/gu;
+    // bare maplet x ↦ y is counted. The domain A may nest parentheses three
+    // deep, as in (u ∈ f(g(h(x))) ↦ e).
+    const lambda = /\(\s*[\p{L}_][\p{L}\p{M}\p{N}_']*\s*∈(?:[^↦()\n]|\((?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\))*\))*↦/gu;
     const count = [...source.replace(lambda, "").matchAll(/↦/gu)].length;
     if (count > 0) actual.set(file, count);
   }
