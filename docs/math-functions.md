@@ -27,10 +27,9 @@ proof
 `FunctionBetween` is the library's name for the predicate the arrow
 notation stands for, so its lemmas are the ones to search for.
 
-*Try it.* Replace the proof with `exact?`. The suggestion names
-`FunctionBetween.apply_closed`; it also spells out the parameters with
-`at f, A, B, x`, which the two facts already determine, so the shorter line
-above is enough.
+*Try it.* Replace the proof with `exact?`. The suggestion is the line
+above, `exact FunctionBetween.apply_closed with function, xA`: the two
+facts determine `f`, `A`, `B`, and `x`, so no parameter needs naming.
 
 ## Lambdas
 
@@ -185,7 +184,8 @@ proof
   arith
 ```
 
-`value` is `(n ∈ ℕ ↦ n + 1)(m) = 0`; `simp at value` applies the lambda,
+`value` is `(k ∈ ℕ ↦ k + 1)(m) = 0`, as the goal pane prints it, with
+the bound variable renamed; `simp at value` applies the lambda,
 leaving `m + 1 = 0`, from which `arith` finds the contradiction.
 
 *Try it.* Change `0` to `5` in `zero`. The proof now fails at the last

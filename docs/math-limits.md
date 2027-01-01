@@ -53,9 +53,14 @@ in `ConvergesTo.iff_abs`, which `g17 declaration ConvergesTo.iff_abs`
 prints as
 
 ```text
-ConvergesTo(u, L) ↔ RealSequence(u) ∧
-  ∀ E ∈ ℝ, 0 < E → ∃ N ∈ ℕ, ∀ n ∈ ℕ, N ≤ n → |uₙ - L| < E
+theorem ConvergesTo.iff_abs (u : Set) (L : Real)
+shows ConvergesTo(u, L) ↔ RealSequence(u) ∧
+(∀ E ∈ ℝ, 0 < E → ∃ N ∈ ℕ, ∀ n ∈ ℕ, N ≤ n → |(uₙ:R) - L| < E)
 ```
+
+Here `u` is any set, so the statement marks its term `(uₙ:R)`: the
+subtraction is the real one. For a binder `(u : RealSequence)` the goal
+pane writes the term plainly, `|uₙ - L|`.
 
 A proof uses its two directions. `ConvergesTo.of_abs` proves convergence
 from the right-hand side, and `ConvergesTo.eventually_abs` gives, for a
@@ -210,7 +215,7 @@ proof
   linarith
 ```
 
-`by_contra different` assumes `¬(L = M)` and asks for a contradiction.
+`by_contra different` assumes `L ≠ M` and asks for a contradiction.
 `positivity` proves the radius positive from that assumption: an absolute
 value is positive when its argument is not zero. The rest is the sum
 proof's pattern at the single index `N₁ + N₂`. `linarith` finds the
@@ -254,8 +259,9 @@ proof
 ```
 
 *Try it.* Replace the proof of `limit_unique_again` with `exact?` and read
-the suggestion: it names `ConvergesTo.unique` with every argument spelled
-out, where `with hL, hM` is enough. Then look up `ConvergesTo.mul` with
+the suggestion: `exact ConvergesTo.unique with assumption, assumption, hL, hM`.
+The two `assumption`s stand for the premises that `L` and `M` are reals,
+which the binders already give, so `with hL, hM` is enough. Then look up `ConvergesTo.mul` with
 `g17 search 'name:ConvergesTo'` or in the Workbench's library search, and
 state the law for the product of two sequences.
 

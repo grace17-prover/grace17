@@ -41,19 +41,21 @@ The last `arith` proves `d * (k + l) = d * k + d * l`, expanding the
 product of a sum.
 
 *Try it.* Change `42` to `43` in the first example: `6 * 7 = 43` is false,
-and `arith` answers that it found no step to prove it. Then prove
+and `arith` answers `arith found no supported linear arithmetic step`. Then prove
 `d ∣ a → d ∣ a * c` the same way.
 
 Over the integers, divisibility is `IntegerDivides(d, a)`: there is an
-integer `q` with `d * q = a`. The `∣` notation is for the naturals. A
-common divisor of `a` and `b` divides every combination `u * a + v * b`,
-and `ring` checks the identity behind it:
+integer `q` with `d * q = a`. The same notation writes it: with integer
+operands, `d ∣ a` stands for `IntegerDivides(d, a)`, and the sort of the
+operands decides which divisibility is meant. A common divisor of `a` and
+`b` divides every combination `u * a + v * b`, and `ring` checks the
+identity behind it:
 
 ```g17 import=Grace.Cumulus.NumberTheory.Coprime
 theorem integer.divides_combination (d a b u v : Integer)
-  requires da : IntegerDivides(d, a)
-  requires db : IntegerDivides(d, b)
-  shows IntegerDivides(d, u * a + v * b)
+  requires da : d ∣ a
+  requires db : d ∣ b
+  shows d ∣ u * a + v * b
 proof
   obtain ⟨q, qZ, rfl⟩ := da
   obtain ⟨r, rZ, rfl⟩ := db
@@ -85,10 +87,11 @@ proof
   exact gcd.greatest with da, db
 ```
 
-*Try it.* Replace the proof with `exact?`. It finds `gcd.greatest`, and
-spells out every argument, including the facts that `a`, `b`, and `d` are
-natural numbers, which Grace17 supplies itself; `with da, db` is all the
-line needs. Then change the statement of `gcd.example` to
+*Try it.* Replace the proof with `exact?`. It suggests
+`exact gcd.greatest with assumption, assumption, assumption, da, db`: the
+three `assumption`s stand for the facts that `a`, `b`, and `d` are natural
+numbers, which the binders give and Grace17 supplies itself, so
+`with da, db` is all the line needs. Then change the statement of `gcd.example` to
 `gcd(12, 18) = 4`: `compute` evaluates both sides and reports
 `Closed terms have different normal forms: 6 and 4`.
 
@@ -113,8 +116,8 @@ Here is the use of Bézout that every course makes: if `a` is coprime to
 ```g17 import=Grace.Cumulus.NumberTheory.Coprime
 theorem coprime.divides_factor (a b c : Integer)
   requires coprime : IntegerCoprime(a, b)
-  requires divides : IntegerDivides(a, b * c)
-  shows IntegerDivides(a, c)
+  requires divides : a ∣ b * c
+  shows a ∣ c
 proof
   obtain ⟨u, uZ, v, vZ, identity⟩ := IntegerCoprime.bezout with coprime
   obtain ⟨q, qZ, equation⟩ := divides
