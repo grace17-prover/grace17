@@ -129,7 +129,9 @@ is the evidence. The audits of Syntax, Filters, BackAndForth, and the
 algebra of FiniteFields (`primeField.field`, `Subfield.field`,
 `Finite.injective_surjective`) confirm it: Choice appears in the four
 Filters theorems of the table and nowhere else. The audit of Semantics
-shows no Choice in any of its proved theorems.
+shows no Choice in any of its proved theorems, and that of Morphisms none
+in any of its theorems: isomorphism invariance, the Tarski–Vaught test,
+and the inverse of an isomorphism (`converse`) are ZF.
 
 ## Design decisions
 
@@ -687,7 +689,7 @@ graph TD
 ```
 
 Library imports: `Syntax` takes `List.Lists`, `Set.Function.Space`, and
-`Cardinal.Finite`; `Filters` takes `Set.MaximalPrinciple`,
+`Cardinal.Finite`; `Morphisms` takes `Set.Function.Composite`; `Filters` takes `Set.MaximalPrinciple`,
 `Cardinal.Dominance`, and `Topology.CompactMore`; `Ultraproduct` takes
 `Relation.Quotient`; `LowenheimSkolem` takes `Cardinal.Countable` and
 `Cardinal.Dominance`; `BackAndForth` takes `Rat.Density`,
@@ -956,8 +958,21 @@ accept the first form.
     on the goal `s ∈ assignments(M) ∖ satisfies(M, φ)` fails with
     `simplification did not close the logical goal s ∈
     difference(assignments(M), satisfies(M, φ))`, while `simp at member`
-    turns the same membership in a hypothesis into the conjunction.
-    Workaround: `difference.membership.backward`.
+    turns the same membership in a hypothesis into the conjunction. The
+    same holds for intersections: with `xs ∈ tuples(M.universe,
+    L.relArity(r))` in scope, `simp [hxs]` on `xs ∈ N.rel(r) ∩
+    tuples(M.universe, L.relArity(r)) ↔ xs ∈ N.rel(r)` fails with
+    `simplification did not close the logical goal xs ∈ N.rel(r)`.
+    Workaround: `difference.membership.backward`,
+    `intersection.membership.backward`.
+20. **A `serve` session keeps a dependency that was edited on disk.** With
+    one `g17 serve --port 0` session, after `theorem assignments.mem_iff`
+    was made public in Semantics.g17, a `check` of Morphisms.g17 (which
+    imports Semantics) still failed with `unknown proof
+    assignments.mem_iff; ModelTheory.Semantics.assignments.mem_iff in
+    module ModelTheory.Semantics is private to its module`; a new session
+    checked the same files. The machine interface says a dependency
+    rewritten between two requests is read again.
 15. **A generalized variable used before it is introduced is reported at
     the `induction` line.** In `induction n generalizing φ with`, a branch
     that uses `φ` without `intros φ …` fails with `unknown variable or
@@ -989,7 +1004,7 @@ accept the first form.
 |---|---:|---:|---:|
 | Syntax | 77 | 77 | 0 |
 | Semantics | 51 | 50 | 1 |
-| Morphisms | 11 | 0 | 11 |
+| Morphisms | 24 | 24 | 0 |
 | Filters | 20 | 20 | 0 |
 | Ultraproduct | 13 | 0 | 13 |
 | Los | 8 | 0 | 8 |
@@ -1016,7 +1031,7 @@ accept the first form.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **454** | **209** | **245** |
+| **total** | **467** | **233** | **234** |
 <!-- /blueprint-status -->
 
 Statements found false as first written, and restated:

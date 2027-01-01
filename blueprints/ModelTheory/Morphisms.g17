@@ -9,6 +9,7 @@
 
 module ModelTheory.Morphisms
 import Semantics
+import Grace.Cumulus.Set.Function.Composite
 
 -- An embedding is an injection of universes that commutes with every
 -- operation and preserves and reflects every relation; h acts on a tuple
@@ -72,21 +73,307 @@ predicate ClosedUnder (L N A : Set) :=
   ∀ f ∈ Signature.funs(L), ∀ xs ∈ tuples(A, Signature.funArity(L)(f)),
     Structure.func(N)(f)(xs) ∈ A
 
+-- An assignment into a smaller universe is an assignment into a larger one.
+private theorem assignment.widen (M N s : Set)
+  requires smaller : Structure.universe(M) ⊆ Structure.universe(N)
+  requires assignment : s ∈ assignments(M)
+  shows s ∈ assignments(N)
+proof
+  have function := assignments.mem_iff.forward with assignment
+  have values : ∀ i ∈ ℕ, s(i) ∈ N.universe
+    intros i hi
+    exact smaller with s(i), (FunctionBetween.apply_closed with function, hi)
+  have widened := FunctionBetween.codomain_of_values with function, values
+  exact assignments.mem_iff.backward with widened
+
+-- The pushed assignment sends vᵢ to h(s(i)).
+private theorem pushAssignment.apply (L h M N s i : Set)
+  requires embedding : Embedding(L, h, M, N)
+  requires assignment : s ∈ assignments(M)
+  requires iNat : i ∈ ℕ
+  shows pushAssignment(h, s, M, N)(i) = h(s(i))
+proof
+  obtain ⟨structureM, structureN, injective, funcs, rels⟩ := embedding
+  have sFunction := assignments.mem_iff.forward with assignment
+  have hFunction := injective.left
+  unfold pushAssignment
+  exact compose.apply with sFunction, hFunction, iNat
+
 -- Embeddings carry values of terms along.
+-- Embedding.value together with its form for argument lists, where h
+-- acts entrywise, by one induction over the datatype.
+private theorem Embedding.values (L h M N s : Set) (t : Term)
+  requires embedding : Embedding(L, h, M, N)
+  requires assignment : s ∈ assignments(M)
+  shows (t ∈ terms(L) →
+      h(value(M, s, t)) = value(N, pushAssignment(h, s, M, N), t)) ∧
+    (∀ n ∈ ℕ, ∀ ts ∈ tuples(terms(L), n), t = argList{terms(L)}(ts) →
+      listMap{Structure.universe(M)}(h, value(M, s, t)) =
+        value(N, pushAssignment(h, s, M, N), t))
+proof
+  have kept := embedding
+  obtain ⟨structureM, structureN, injective, funcs, rels⟩ := kept
+  have signature := structureM.right.left
+  induction t
+  | Term.var(i) =>
+    constructor
+    . intro term
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        have index := Term.inductive.injective.var with same
+        have pushed := pushAssignment.apply at L, h, M, N, s, j with embedding, assignment, hj
+        rw [value, value, index, pushed]
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        exfalso
+        exact Term.inductive.disjoint.var.app with same
+    . intros n hn ts hts same
+      exfalso
+      cases (argList.shape with hts) with empty | cons
+      . rw empty.left at same
+        exact Term.inductive.disjoint.var.nil with same
+      . obtain ⟨m, hm, u, hu, rest, hrest, split, size⟩ := cons
+        rw split at same
+        exact Term.inductive.disjoint.var.cons with same
+  | Term.app(f, args) using ih =>
+    constructor
+    . intro term
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        exfalso
+        symm at same
+        exact Term.inductive.disjoint.var.app with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        obtain ⟨symbols, arguments⟩ := Term.inductive.injective.app with same
+        obtain ⟨signatureShape, funTyped, relTyped⟩ := signature
+        have arity := FunctionBetween.apply_closed with funTyped, hg
+        have values := value.args at L, M, s, us, L.funArity(g) with structureM, assignment, hus
+        rw ← arguments at values
+        have commutes := funcs with g, hg, value(M, s, args), values
+        have listed := ih.right with L.funArity(g), arity, us, hus, arguments
+        rw [value, value, symbols, commutes, listed]
+    . intros n hn ts hts same
+      exfalso
+      cases (argList.shape with hts) with empty | cons
+      . rw empty.left at same
+        exact Term.inductive.disjoint.app.nil with same
+      . obtain ⟨m, hm, u, hu, rest, hrest, split, size⟩ := cons
+        rw split at same
+        exact Term.inductive.disjoint.app.cons with same
+  | Term.nil =>
+    constructor
+    . intro term
+      exfalso
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        symm at same
+        exact Term.inductive.disjoint.var.nil with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        symm at same
+        exact Term.inductive.disjoint.app.nil with same
+    . intros n hn ts hts same
+      rw [value, value, listMap.nil]
+  | Term.cons(u, rest) using ihHead, ihRest =>
+    constructor
+    . intro term
+      exfalso
+      rcases (terms.cases with signature, term) with variable | application
+      . obtain ⟨j, hj, same⟩ := variable
+        symm at same
+        exact Term.inductive.disjoint.var.cons with same
+      . obtain ⟨g, hg, us, hus, same⟩ := application
+        symm at same
+        exact Term.inductive.disjoint.app.cons with same
+    . intros n hn ts hts same
+      cases (argList.shape with hts) with empty | cons
+      . exfalso
+        rw empty.left at same
+        symm at same
+        exact Term.inductive.disjoint.nil.cons with same
+      . obtain ⟨m, hm, u', hu', rest', hrest', split, size⟩ := cons
+        rw split at same
+        obtain ⟨heads, tails⟩ := Term.inductive.injective.cons with same
+        have headTerm : u ∈ terms(L)
+          rw heads
+          exact hu'
+        have headValue := value.mem with structureM, assignment, headTerm
+        have restValues := value.args at L, M, s, rest', m with structureM, assignment, hrest'
+        rw ← tails at restValues
+        have restList := (tuples.mem_iff.forward with restValues).left
+        have headMapped := ihHead.left with headTerm
+        have restMapped := ihRest.right with m, hm, rest', hrest', tails
+        rw [value, value, (listMap.cons with headValue), headMapped, restMapped]
+
 theorem Embedding.value (L h M N s t : Set)
   requires embedding : Embedding(L, h, M, N)
   requires assignment : s ∈ assignments(M)
   requires term : t ∈ terms(L)
   shows h(value(M, s, t)) = value(N, pushAssignment(h, s, M, N), t)
 proof
-  sorry
+  have datatype := terms.datatype with term
+  have both := Embedding.values at L, h, M, N, s, t with embedding, assignment
+  exact both.left with term
 
 theorem pushAssignment.assignment (L h M N s : Set)
   requires embedding : Embedding(L, h, M, N)
   requires assignment : s ∈ assignments(M)
   shows pushAssignment(h, s, M, N) ∈ assignments(N)
 proof
-  sorry
+  obtain ⟨structureM, structureN, injective, funcs, rels⟩ := embedding
+  have sFunction := assignments.mem_iff.forward with assignment
+  have hFunction := injective.left
+  have composed := compose.function with sFunction, hFunction
+  unfold pushAssignment
+  exact assignments.mem_iff.backward with composed
+
+theorem ElementaryEmbedding.elementarily_equivalent (L h M N : Set)
+  requires elementary : ElementaryEmbedding(L, h, M, N)
+  shows ElementarilyEquivalent(L, M, N)
+proof
+  obtain ⟨embedding, preserves⟩ := elementary
+  have structureM := embedding.left
+  obtain ⟨s, hs⟩ := assignments.nonempty with structureM
+  have pushed := pushAssignment.assignment with embedding, hs
+  obtain ⟨structureM', structureN, rest⟩ := embedding
+  apply ElementarilyEquivalent.iff.backward
+  intros σ hσ
+  have formula := (sentences.membership.forward with hσ).left
+  have inM := Models.sentence_iff at L, M, σ, s with structureM, hσ, hs
+  have inN := Models.sentence_iff at L, N, σ, pushAssignment(h, s, M, N) with structureN, hσ, pushed
+  have same := preserves with σ, formula, s, hs
+  rw [inM, inN]
+  exact same
+
+-- Pushing an updated assignment is updating the pushed one at h(a).
+private theorem pushAssignment.assign (L h M N s x a : Set)
+  requires embedding : Embedding(L, h, M, N)
+  requires assignment : s ∈ assignments(M)
+  requires xNat : x ∈ ℕ
+  requires element : a ∈ Structure.universe(M)
+  shows pushAssignment(h, assign(s, x, a), M, N) =
+    assign(pushAssignment(h, s, M, N), x, h(a))
+proof
+  have kept := embedding
+  obtain ⟨structureM, structureN, injective, funcs, rels⟩ := kept
+  have hFunction := injective.left
+  have moved := assign.assignment with assignment, xNat, element
+  have pushed := pushAssignment.assignment with embedding, assignment
+  have pushedMoved := pushAssignment.assignment with embedding, moved
+  have image := FunctionBetween.apply_closed with hFunction, element
+  have target := assign.assignment with pushed, xNat, image
+  have left := assignments.mem_iff.forward with pushedMoved
+  have right := assignments.mem_iff.forward with target
+  have agree : ∀ i ∈ ℕ, pushAssignment(h, assign(s, x, a), M, N)(i) =
+      assign(pushAssignment(h, s, M, N), x, h(a))(i)
+    intros i hi
+    rw pushAssignment.apply with embedding, moved, hi
+    by_cases same : i = x
+    . rw [same, (assign.same with assignment, xNat), (assign.same with pushed, xNat)]
+    . have before := assign.other at M, s, x, i, a with assignment, hi, same
+      have after := assign.other at N, pushAssignment(h, s, M, N), x, i, h(a) with pushed, hi, same
+      rw [before, after, (pushAssignment.apply with embedding, assignment, hi)]
+  exact FunctionBetween.ext with left, right, agree
+
+-- Embeddings carry the values of argument lists along entrywise.
+private theorem Embedding.args (L h M N s ts : Set) (n : Nat)
+  requires embedding : Embedding(L, h, M, N)
+  requires assignment : s ∈ assignments(M)
+  requires arguments : ts ∈ tuples(terms(L), n)
+  shows listMap{Structure.universe(M)}(h, value(M, s, argList{terms(L)}(ts))) =
+    value(N, pushAssignment(h, s, M, N), argList{terms(L)}(ts))
+proof
+  have listed := (tuples.mem_iff.forward with arguments).left
+  have datatype := argList.term at L, ts with listed
+  have nNat : n ∈ ℕ by typecheck
+  have both :=
+    Embedding.values at L, h, M, N, s, argList{terms(L)}(ts) with embedding, assignment
+  exact both.right with n, nNat, ts, arguments, rfl
+
+-- An embedding preserves every formula once every existential that N
+-- witnesses over the image of M is witnessed by the image of an element:
+-- the Tarski–Vaught condition for embeddings, which surjectivity gives.
+private theorem Embedding.preserves (L h M N : Set) (φ : Formula) (s : Set)
+  requires embedding : Embedding(L, h, M, N)
+  requires witnesses : ∀ ψ ∈ formulas(L), ∀ x ∈ ℕ, ∀ s ∈ assignments(M),
+    (∃ b ∈ Structure.universe(N),
+      Satisfies(N, ψ, assign(pushAssignment(h, s, M, N), x, b))) →
+    (∃ a ∈ Structure.universe(M),
+      Satisfies(N, ψ, assign(pushAssignment(h, s, M, N), x, h(a))))
+  requires formula : φ ∈ formulas(L)
+  requires assignment : s ∈ assignments(M)
+  shows Satisfies(M, φ, s) ↔ Satisfies(N, φ, pushAssignment(h, s, M, N))
+proof
+  have kept := embedding
+  obtain ⟨structureM, structureN, injective, funcs, rels⟩ := kept
+  have hFunction := injective.left
+  have signature := structureM.right.left
+  induction φ generalizing s with
+  | Formula.eq(t, u) =>
+    intros s formula assignment
+    obtain ⟨termT, termU⟩ := formulas.eq_terms with signature, formula
+    have pushed := pushAssignment.assignment with embedding, assignment
+    have inM := Satisfies.eq_iff at M, t, u, s with assignment
+    have inN := Satisfies.eq_iff at N, t, u, pushAssignment(h, s, M, N) with pushed
+    have carriedT := Embedding.value with embedding, assignment, termT
+    have carriedU := Embedding.value with embedding, assignment, termU
+    have memT := value.mem with structureM, assignment, termT
+    have memU := value.mem with structureM, assignment, termU
+    rw [inM, inN, ← carriedT, ← carriedU]
+    constructor
+    . intro same
+      rw same
+    . intro same
+      exact InjectiveBetween.apply_cancel with injective, memT, memU, same
+  | Formula.rel(r, args) =>
+    intros s formula assignment
+    obtain ⟨hr, ts, hts, shape⟩ := formulas.rel_args with signature, formula
+    have pushed := pushAssignment.assignment with embedding, assignment
+    have inM := Satisfies.rel_iff at M, r, args, s with assignment
+    have inN := Satisfies.rel_iff at N, r, args, pushAssignment(h, s, M, N) with pushed
+    obtain ⟨signatureShape, funTyped, relTyped⟩ := signature
+    have arity := FunctionBetween.apply_closed with relTyped, hr
+    have values :=
+      value.args at L, M, s, ts, L.relArity(r) with structureM, assignment, hts
+    have carried :=
+      Embedding.args at L, h, M, N, s, ts, L.relArity(r) with embedding, assignment, hts
+    have reflects := rels with r, hr, value(M, s, argList{terms(L)}(ts)), values
+    rw [inM, inN, shape, ← carried]
+    exact reflects
+  | Formula.neg(ψ) using ih =>
+    intros s formula assignment
+    have formulaψ := formulas.neg_iff.forward with formula
+    have pushed := pushAssignment.assignment with embedding, assignment
+    have inM := Satisfies.neg_iff at M, ψ, s with assignment
+    have inN := Satisfies.neg_iff at N, ψ, pushAssignment(h, s, M, N) with pushed
+    have inner := ih with s, formulaψ, assignment
+    rw [inM, inN, inner]
+  | Formula.conj(ψ, χ) using ihLeft, ihRight =>
+    intros s formula assignment
+    obtain ⟨formulaψ, formulaχ⟩ := formulas.conj_iff.forward with formula
+    have left := ihLeft with s, formulaψ, assignment
+    have right := ihRight with s, formulaχ, assignment
+    rw [Satisfies.conj_iff, Satisfies.conj_iff, left, right]
+  | Formula.ex(x, ψ) using ih =>
+    intros s formula assignment
+    obtain ⟨xNat, formulaψ⟩ := formulas.ex_iff.forward with formula
+    have pushed := pushAssignment.assignment with embedding, assignment
+    have inM := Satisfies.ex_iff at M, x, ψ, s with assignment
+    have inN := Satisfies.ex_iff at N, x, ψ, pushAssignment(h, s, M, N) with pushed
+    rw [inM, inN]
+    constructor
+    . intro witness
+      obtain ⟨a, ha, holds⟩ := witness
+      have moved := assign.assignment at M, s, x, a with assignment, xNat, ha
+      have inner := ih with assign(s, x, a), formulaψ, moved
+      have carried := inner.forward with holds
+      rw (pushAssignment.assign with embedding, assignment, xNat, ha) at carried
+      have image := FunctionBetween.apply_closed with hFunction, ha
+      exact ⟨h(a), image, carried⟩
+    . intro witness
+      obtain ⟨a, ha, holds⟩ := witnesses with ψ, formulaψ, x, xNat, s, assignment, witness
+      have moved := assign.assignment at M, s, x, a with assignment, xNat, ha
+      have inner := ih with assign(s, x, a), formulaψ, moved
+      rw ← (pushAssignment.assign with embedding, assignment, xNat, ha) at holds
+      exact ⟨a, ha, (inner.backward with holds)⟩
 
 -- Isomorphisms preserve every formula: structures are only ever seen up
 -- to isomorphism.
@@ -94,38 +381,181 @@ theorem Isomorphism.elementary (L h M N : Set)
   requires iso : Isomorphism(L, h, M, N)
   shows ElementaryEmbedding(L, h, M, N)
 proof
-  sorry
+  have kept := iso
+  obtain ⟨embedding, surjective⟩ := kept
+  have witnesses : ∀ ψ ∈ formulas(L), ∀ x ∈ ℕ, ∀ s ∈ assignments(M),
+      (∃ b ∈ N.universe,
+        Satisfies(N, ψ, assign(pushAssignment(h, s, M, N), x, b))) →
+      (∃ a ∈ M.universe,
+        Satisfies(N, ψ, assign(pushAssignment(h, s, M, N), x, h(a))))
+    intros ψ hψ x hx s hs witness
+    obtain ⟨b, hb, holds⟩ := witness
+    obtain ⟨hFunction, onto⟩ := surjective
+    obtain ⟨a, ha, edge⟩ := onto with b, hb
+    have image := FunctionBetween.apply_value with hFunction, ha, edge
+    rw ← image at holds
+    exact ⟨a, ha, holds⟩
+  refine ⟨embedding, ?_⟩
+  intros φ hφ s hs
+  have datatype := formulas.datatype with hφ
+  exact Embedding.preserves with embedding, witnesses, hφ, hs
 
 theorem Isomorphic.elementarily_equivalent (L M N : Set)
   requires isomorphic : Isomorphic(L, M, N)
   shows ElementarilyEquivalent(L, M, N)
 proof
-  sorry
+  obtain ⟨h, iso⟩ := isomorphic
+  have elementary := Isomorphism.elementary with iso
+  exact ElementaryEmbedding.elementarily_equivalent with elementary
+
+-- A map of universes carries n-tuples to n-tuples entrywise.
+private theorem tuples.listMap (A B f xs : Set) (n : Nat)
+  requires function : f : A → B
+  requires tuple : xs ∈ tuples(A, n)
+  shows listMap{A}(f, xs) ∈ tuples(B, n)
+proof
+  obtain ⟨listed, size⟩ := tuples.mem_iff.forward with tuple
+  apply tuples.mem_iff.backward
+  constructor
+  . exact listMap.closed with function
+  . rw [(listMap.length with function), size]
+
+-- A bijection has an inverse, a bijection undoing it on both sides.
+private theorem BijectiveBetween.inverse (h A B : Set)
+  requires bijective : BijectiveBetween(h, A, B)
+  shows ∃ g, InjectiveBetween(g, B, A) ∧ SurjectiveBetween(g, B, A) ∧
+    compose(h, g, B, A, B) = identity(B) ∧ (∀ x ∈ A, g(h(x)) = x)
+proof
+  have hFunction := (Bijective.injective with bijective).left
+  have gFunction := converse.function_of_bijective with bijective
+  have injective := converse.injective_of_bijective with bijective
+  have surjective := converse.surjective_of_bijective with bijective
+  have composite := compose.function with gFunction, hFunction
+  have identityB := identity.function at B
+  have agree : ∀ y ∈ B, compose(h, converse(h, A, B), B, A, B)(y) = identity(B)(y)
+    intros y hy
+    rw [(compose.apply with gFunction, hFunction, hy), (identity.apply with hy)]
+    exact Bijective.apply_inverse with bijective, hy
+  have cancels := FunctionBetween.ext with composite, identityB, agree
+  have inverse : ∀ x ∈ A, converse(h, A, B)(h(x)) = x
+    intros x hx
+    exact Bijective.inverse_apply with bijective, hx
+  exact ⟨converse(h, A, B), injective, surjective, cancels, inverse⟩
 
 theorem Isomorphic.symmetric (L M N : Set)
   requires isomorphic : Isomorphic(L, M, N)
   shows Isomorphic(L, N, M)
 proof
-  sorry
+  obtain ⟨h, iso⟩ := isomorphic
+  obtain ⟨embedding, onto⟩ := iso
+  obtain ⟨structureM, structureN, injective, funcs, rels⟩ := embedding
+  have keptM := structureM
+  obtain ⟨shape, signature, inhabited, funcTyped, relTyped⟩ := keptM
+  obtain ⟨signatureShape, funTyped, relArityTyped⟩ := signature
+  have bijective : BijectiveBetween(h, M.universe, N.universe)
+    constructor
+    . exact injective
+    . exact onto
+  have hFunction := injective.left
+  obtain ⟨g, gInjective, gSurjective, cancels, inverse⟩ :=
+    BijectiveBetween.inverse with bijective
+  have gFunction := gInjective.left
+  have roundTrip : ∀ n ∈ ℕ, ∀ ys ∈ tuples(N.universe, n),
+      listMap{M.universe}(h, listMap{N.universe}(g, ys)) = ys
+    intros n hn ys hys
+    have listed := (tuples.mem_iff.forward with hys).left
+    rw [(listMap.compose with gFunction, hFunction), cancels, listMap.identity]
+  have funcsG : ∀ f ∈ L.funs, ∀ ys ∈ tuples(N.universe, L.funArity(f)),
+      g(N.func(f)(ys)) = M.func(f)(listMap{N.universe}(g, ys))
+    intros f hf ys hys
+    have arity := FunctionBetween.apply_closed with funTyped, hf
+    have xs := tuples.listMap with gFunction, hys
+    have image := FunctionBetween.apply_closed with (funcTyped with f, hf), xs
+    have commutes := funcs with f, hf, listMap{N.universe}(g, ys), xs
+    rw (roundTrip with L.funArity(f), arity, ys, hys) at commutes
+    rw ← commutes
+    exact inverse with M.func(f)(listMap{N.universe}(g, ys)), image
+  have relsG : ∀ r ∈ L.rels, ∀ ys ∈ tuples(N.universe, L.relArity(r)),
+      ys ∈ N.rel(r) ↔ listMap{N.universe}(g, ys) ∈ M.rel(r)
+    intros r hr ys hys
+    have arity := FunctionBetween.apply_closed with relArityTyped, hr
+    have xs := tuples.listMap with gFunction, hys
+    have reflects := rels with r, hr, listMap{N.universe}(g, ys), xs
+    rw (roundTrip with L.relArity(r), arity, ys, hys) at reflects
+    constructor
+    . intro member
+      exact reflects.backward with member
+    . intro member
+      exact reflects.forward with member
+  exact ⟨g, ⟨⟨structureN, structureM, gInjective, funcsG, relsG⟩, gSurjective⟩⟩
 
 theorem Isomorphic.transitive (L M N P : Set)
   requires first : Isomorphic(L, M, N)
   requires second : Isomorphic(L, N, P)
   shows Isomorphic(L, M, P)
 proof
-  sorry
-
-theorem ElementaryEmbedding.elementarily_equivalent (L h M N : Set)
-  requires elementary : ElementaryEmbedding(L, h, M, N)
-  shows ElementarilyEquivalent(L, M, N)
-proof
-  sorry
+  obtain ⟨h, firstIso⟩ := first
+  obtain ⟨k, secondIso⟩ := second
+  obtain ⟨firstEmbedding, firstOnto⟩ := firstIso
+  obtain ⟨secondEmbedding, secondOnto⟩ := secondIso
+  obtain ⟨structureM, structureN, firstInjective, firstFuncs, firstRels⟩ := firstEmbedding
+  obtain ⟨structureN', structureP, secondInjective, secondFuncs, secondRels⟩ := secondEmbedding
+  have keptM := structureM
+  obtain ⟨shape, signature, inhabited, funcTyped, relTyped⟩ := keptM
+  obtain ⟨signatureShape, funTyped, relArityTyped⟩ := signature
+  have firstBijective : BijectiveBetween(h, M.universe, N.universe)
+    constructor
+    . exact firstInjective
+    . exact firstOnto
+  have secondBijective : BijectiveBetween(k, N.universe, P.universe)
+    constructor
+    . exact secondInjective
+    . exact secondOnto
+  have hFunction := firstInjective.left
+  have kFunction := secondInjective.left
+  have injective := compose.injective with firstInjective, secondInjective
+  have surjective := compose.surjective with firstBijective, secondBijective
+  have funcs : ∀ f ∈ L.funs, ∀ xs ∈ tuples(M.universe, L.funArity(f)),
+      compose(k, h, M.universe, N.universe, P.universe)(M.func(f)(xs)) =
+        P.func(f)(listMap{M.universe}(compose(k, h, M.universe, N.universe, P.universe), xs))
+    intros f hf xs hxs
+    have arity := FunctionBetween.apply_closed with funTyped, hf
+    have listed := (tuples.mem_iff.forward with hxs).left
+    have image := FunctionBetween.apply_closed with (funcTyped with f, hf), hxs
+    have mapped := tuples.listMap with hFunction, hxs
+    rw [(compose.apply with hFunction, kFunction, image), (firstFuncs with f, hf, xs, hxs)]
+    rw secondFuncs with f, hf, listMap{M.universe}(h, xs), mapped
+    rw listMap.compose with hFunction, kFunction
+  have rels : ∀ r ∈ L.rels, ∀ xs ∈ tuples(M.universe, L.relArity(r)),
+      xs ∈ M.rel(r) ↔
+        listMap{M.universe}(compose(k, h, M.universe, N.universe, P.universe), xs) ∈ P.rel(r)
+    intros r hr xs hxs
+    have arity := FunctionBetween.apply_closed with relArityTyped, hr
+    have listed := (tuples.mem_iff.forward with hxs).left
+    have mapped := tuples.listMap with hFunction, hxs
+    rw firstRels with r, hr, xs, hxs
+    rw secondRels with r, hr, listMap{M.universe}(h, xs), mapped
+    rw listMap.compose with hFunction, kFunction
+  have embedding : Embedding(L, compose(k, h, M.universe, N.universe, P.universe), M, P)
+    exact ⟨structureM, structureP, injective, funcs, rels⟩
+  exact ⟨compose(k, h, M.universe, N.universe, P.universe), ⟨embedding, surjective⟩⟩
 
 theorem ElementarySubstructure.elementarily_equivalent (L M N : Set)
   requires elementary : ElementarySubstructure(L, M, N)
   shows ElementarilyEquivalent(L, M, N)
 proof
-  sorry
+  obtain ⟨sub, preserves⟩ := elementary
+  obtain ⟨structureM, structureN, smaller, funcs, rels⟩ := sub
+  obtain ⟨s, hs⟩ := assignments.nonempty with structureM
+  have sN := assignment.widen at M, N, s with smaller, hs
+  apply ElementarilyEquivalent.iff.backward
+  intros σ hσ
+  have formula := (sentences.membership.forward with hσ).left
+  have inM := Models.sentence_iff at L, M, σ, s with structureM, hσ, hs
+  have inN := Models.sentence_iff at L, N, σ, s with structureN, hσ, sN
+  have same := preserves with σ, formula, s, hs
+  rw [inM, inN]
+  exact same
 
 theorem induced.substructure (L N A : Set)
   requires structure : Structure(N, L)
@@ -135,8 +565,114 @@ theorem induced.substructure (L N A : Set)
   shows Substructure(L, induced(L, N, A), N) ∧
     Structure.universe(induced(L, N, A)) = A
 proof
-  sorry
+  have kept := structure
+  obtain ⟨shape, signature, inhabited, funcTyped, relTyped⟩ := kept
+  have keptSignature := signature
+  obtain ⟨signatureShape, funTyped, relArityTyped⟩ := keptSignature
+  have universe : Structure.universe(induced(L, N, A)) = A
+    unfold induced
+    rw Structure.mk.universe
+  have funcs : ∀ f ∈ L.funs, restrictedFuncs(L, N, A)(f) =
+      restrict(N.func(f), tuples(A, L.funArity(f)))
+    intros f hf
+    unfold restrictedFuncs
+    simp [hf]
+  have rels : ∀ r ∈ L.rels, restrictedRels(L, N, A)(r) =
+      N.rel(r) ∩ tuples(A, L.relArity(r))
+    intros r hr
+    unfold restrictedRels
+    simp [hr]
+  have restricted : ∀ f ∈ L.funs,
+      restrictedFuncs(L, N, A)(f) : tuples(A, L.funArity(f)) → A
+    intros f hf
+    have arity := FunctionBetween.apply_closed with funTyped, hf
+    have smaller := tuples.mono at A, N.universe, L.funArity(f) with sub
+    have operation := funcTyped with f, hf
+    have domain := restrict.domain_function with operation, smaller
+    have values : ∀ xs ∈ tuples(A, L.funArity(f)),
+        restrict(N.func(f), tuples(A, L.funArity(f)))(xs) ∈ A
+      intros xs hxs
+      rw restrict.domain_apply with operation, smaller, hxs
+      exact closed with f, hf, xs, hxs
+    rw funcs with f, hf
+    exact FunctionBetween.codomain_of_values with domain, values
+  have relations : ∀ r ∈ L.rels,
+      restrictedRels(L, N, A)(r) ⊆ tuples(A, L.relArity(r))
+    intros r hr
+    rw rels with r, hr
+    exact intersection.subset_right at N.rel(r), tuples(A, L.relArity(r))
+  have structureI : Structure(induced(L, N, A), L)
+    unfold induced
+    exact Structure.intro with signature, nonempty, restricted, relations
+  have universeSub : Structure.universe(induced(L, N, A)) ⊆ N.universe
+    rw universe
+    exact sub
+  refine ⟨⟨structureI, structure, universeSub, ?_, ?_⟩, universe⟩
+  . intros f hf xs hxs
+    rw universe at hxs
+    have arity := FunctionBetween.apply_closed with funTyped, hf
+    have smaller := tuples.mono at A, N.universe, L.funArity(f) with sub
+    have operation := funcTyped with f, hf
+    unfold induced
+    rw [Structure.mk.func, (funcs with f, hf)]
+    exact restrict.domain_apply with operation, smaller, hxs
+  . intros r hr
+    unfold induced
+    rw [Structure.mk.rel, Structure.mk.universe]
+    exact rels with r, hr
 
+-- A substructure embeds by the inclusion of universes.
+private theorem Substructure.embedding (L M N : Set)
+  requires sub : Substructure(L, M, N)
+  shows Embedding(L, identity(Structure.universe(M)), M, N)
+proof
+  obtain ⟨structureM, structureN, smaller, funcs, rels⟩ := sub
+  have kept := structureM
+  obtain ⟨shape, signature, inhabited, funcTyped, relTyped⟩ := kept
+  obtain ⟨signatureShape, funTyped, relArityTyped⟩ := signature
+  have inclusion := identity.inclusion with smaller
+  have injective : InjectiveBetween(identity(M.universe),
+      M.universe, N.universe)
+    apply InjectiveBetween.of_apply with inclusion
+    intros x hx y hy same
+    rw [(identity.apply with hx), (identity.apply with hy)] at same
+    exact same
+  refine ⟨structureM, structureN, injective, ?_, ?_⟩
+  . intros f hf xs hxs
+    have arity := FunctionBetween.apply_closed with funTyped, hf
+    have listed := (tuples.mem_iff.forward with hxs).left
+    have image := FunctionBetween.apply_closed with (funcTyped with f, hf), hxs
+    rw [(listMap.identity at M.universe, xs), (identity.apply with image)]
+    exact funcs with f, hf, xs, hxs
+  . intros r hr xs hxs
+    have arity := FunctionBetween.apply_closed with relArityTyped, hr
+    have listed := (tuples.mem_iff.forward with hxs).left
+    rw [(listMap.identity at M.universe, xs), (rels with r, hr)]
+    constructor
+    . intro member
+      exact (intersection.membership.forward with member).left
+    . intro member
+      exact intersection.membership.backward with ⟨member, hxs⟩
+
+-- Pushing an assignment along the inclusion leaves it as it is.
+private theorem pushAssignment.identity (L M N s : Set)
+  requires sub : Substructure(L, M, N)
+  requires assignment : s ∈ assignments(M)
+  shows pushAssignment(identity(Structure.universe(M)), s, M, N) = s
+proof
+  have embedding := Substructure.embedding with sub
+  obtain ⟨structureM, structureN, smaller, funcs, rels⟩ := sub
+  have pushed := pushAssignment.assignment with embedding, assignment
+  have widened := assignment.widen with smaller, assignment
+  have left := assignments.mem_iff.forward with pushed
+  have right := assignments.mem_iff.forward with widened
+  have original := assignments.mem_iff.forward with assignment
+  have agree : ∀ i ∈ ℕ,
+      pushAssignment(identity(M.universe), s, M, N)(i) = s(i)
+    intros i hi
+    have value := FunctionBetween.apply_closed with original, hi
+    rw [(pushAssignment.apply with embedding, assignment, hi), (identity.apply with value)]
+  exact FunctionBetween.ext with left, right, agree
 
 -- The Tarski–Vaught test: a substructure is elementary when every
 -- existential with parameters from M that N witnesses is witnessed in M.
@@ -147,7 +683,26 @@ theorem TarskiVaught.test (L M N : Set)
       (∃ a ∈ Structure.universe(M), Satisfies(N, φ, assign(s, x, a)))
   shows ElementarySubstructure(L, M, N)
 proof
-  sorry
+  have embedding := Substructure.embedding with sub
+  have inclusion : ∀ ψ ∈ formulas(L), ∀ x ∈ ℕ, ∀ s ∈ assignments(M),
+      (∃ b ∈ N.universe, Satisfies(N, ψ,
+        assign(pushAssignment(identity(M.universe), s, M, N), x, b))) →
+      (∃ a ∈ M.universe, Satisfies(N, ψ,
+        assign(pushAssignment(identity(M.universe), s, M, N), x,
+          identity(M.universe)(a))))
+    intros ψ hψ x hx s hs witness
+    have same := pushAssignment.identity with sub, hs
+    rw same at witness
+    obtain ⟨a, ha, holds⟩ := witnesses with ψ, hψ, x, hx, s, hs, witness
+    refine ⟨a, ha, ?_⟩
+    rw [same, (identity.apply with ha)]
+    exact holds
+  refine ⟨sub, ?_⟩
+  intros φ hφ s hs
+  have datatype := formulas.datatype with hφ
+  have preserved := Embedding.preserves with embedding, inclusion, hφ, hs
+  rw (pushAssignment.identity with sub, hs) at preserved
+  exact preserved
 
 theorem TarskiVaught.necessary (L M N : Set)
   requires elementary : ElementarySubstructure(L, M, N)
@@ -155,5 +710,18 @@ theorem TarskiVaught.necessary (L M N : Set)
     (∃ b ∈ Structure.universe(N), Satisfies(N, φ, assign(s, x, b))) →
       (∃ a ∈ Structure.universe(M), Satisfies(N, φ, assign(s, x, a)))
 proof
-  sorry
+  obtain ⟨sub, preserves⟩ := elementary
+  obtain ⟨structureM, structureN, smaller, funcs, rels⟩ := sub
+  intros φ hφ x hx s hs witnessed
+  have sN := assignment.widen at M, N, s with smaller, hs
+  have existential := formulas.ex_iff.backward at L, x, φ with ⟨hx, hφ⟩
+  have inN := Satisfies.ex_iff at N, x, φ, s with sN
+  have holdsN := inN.backward with witnessed
+  have transfer := preserves with Formula.ex(x, φ), existential, s, hs
+  have holdsM := transfer.backward with holdsN
+  have inM := Satisfies.ex_iff at M, x, φ, s with hs
+  obtain ⟨a, ha, inner⟩ := inM.forward with holdsM
+  have moved := assign.assignment at M, s, x, a with hs, hx, ha
+  have innerTransfer := preserves with φ, hφ, assign(s, x, a), moved
+  exact ⟨a, ha, (innerTransfer.forward with inner)⟩
 
