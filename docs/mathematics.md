@@ -7,6 +7,7 @@
 {{book.get}}
 </div>
 
+<a id="about-the-book"></a>
 This book teaches you how to do mathematics in the Grace17 proof assistant.
 Each chapter focuses on an area of mathematics, shows how to define its
 core concepts and state beautiful theorems set-theoretically, proves them

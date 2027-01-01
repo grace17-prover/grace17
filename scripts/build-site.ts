@@ -141,7 +141,7 @@ const bookFields: Record<string, string> = {
   "{{book.get}}": [
     '<div class="book-get">',
     '<p class="book-get-head">Read it free online</p>',
-    '<a class="book-button primary" href="math-statements.html">Start with chapter 1</a>',
+    '<a class="book-button primary" href="#about-the-book">Start reading below ↓</a>',
     '<p class="book-get-head">Download</p>',
     `<a class="book-button" href="https://grace17.org/book/${bookPdf}">Download the PDF</a>`,
     `<p class="book-note">Version ${bookInfo.version}, revised ${editedOnDate(bookRevisedISO)}</p>`,
