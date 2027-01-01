@@ -63,12 +63,16 @@ The blueprint builds the theory and then spends it on its applications.
    (`hyperreals.non_archimedean_real_closed`, `realClosedFields.complete`,
    `RealClosedField.transfer_to_reals`). *ℝ is a non-Archimedean real
    closed field. The theory of real closed fields admits quantifier
-   elimination by Muchnik's method [Passmore 2011, §2.2.3], so it is
+   elimination by the Muchnik method [Passmore 2011, §2.2.3], so it is
    complete: a first-order statement about ordered fields true in some
    real closed field, *ℝ included, is true in ℝ.
 7. **Algebraically closed fields of characteristic 0**
-   (`acf0.quantifier_elimination`, `acf0.complete`). The same method with
-   root diagrams in place of sign diagrams [Passmore 2011, §2.1.3].
+   (`ACF0.transfer`; `acf0.quantifier_elimination`, `acf0.complete`). The
+   same method with root diagrams in place of sign diagrams [Passmore
+   2011, §2.1.3]. The transfer between any two fields of ACF₀, which is
+   what Ax–Grothendieck needs, is proved from the method's lifting step
+   read semantically, without writing out the eliminated formula; the
+   elimination and completeness statements themselves are still admitted.
 8. **Pseudofinite fields and Ax–Grothendieck**
    (`ultraRing.pseudofinite`, `complexes.ax_grothendieck`). A nonprincipal
    ultraproduct of finite fields of unbounded size is an infinite field
@@ -109,6 +113,7 @@ the blueprint places each use in one named theorem:
 | `IsField.adjoin_root` (RootAdjunction), and through it `SplitsAs.extend`, `IsField.splitting_field`, `IsField.power_roots`, `FiniteField.exists_of_order` | a maximal ideal above (g) in K[X] (Zorn) | yes: an irreducible factor of g by induction on the degree, and (g) maximal by Bézout; Cumulus has no division algorithm yet |
 | `IsField.power_roots_all_at` (PowerRoots), `primeClosure.root`, `primeField.algebraic_closure` | the root adjunction at each stage, and a maximal ideal above all the relations in K[x(m, i), y(m, i, j)] | the closure of 𝔽ₚ is countable, so a ZF construction exists (a chain of finite fields with explicit enumerations), at the cost of embeddings between finite fields and a colimit |
 | `closures.family` (AxGrothendieck) | one closure of 𝔽ₚ for each p, from a set of least rank (Scott's trick) | no, in general |
+| `complexRing.acf0` (AxGrothendieck) | the library's fundamental theorem of algebra (`Complex.FundamentalTheorem`), whose minimum of \|p\| on a disk is found through sequential compactness with a choice function (`SubsetChoice`) | yes: the fundamental theorem of algebra is a theorem of ZF |
 | `transfer`, `transfer.sentence`, `hyperField.elementarily_equivalent` | Łoś for an ultrapower of ℝ (`diagonal.elementary`, `ultrapower.elementarily_equivalent`) | no, in general |
 | `hyperField.ordered_field`, `star.ring_hom` | the ordered field axioms are read off `hyperField.elementarily_equivalent` | yes: each law can be checked index by index, the inverse taken pointwise by the real inverse |
 
@@ -116,8 +121,8 @@ Everything else is ZF: the syntax, satisfaction, the coincidence lemma,
 isomorphism invariance, the Tarski–Vaught test, the ultraproduct
 construction and its computation rules, Cantor's back-and-forth (the
 enumerations come from `Countable`), all the algebra of Fields and FiniteFields, the real closed field
-definitions and `reals.real_closed`, and the whole of Muchnik's
-quantifier elimination: parametric polynomials, Muchnik closures, sign
+definitions and `reals.real_closed`, and the whole of the Muchnik
+method: parametric polynomials, Muchnik closures, sign
 and root diagrams (both are defined canonically, the minimal sign diagram
 by `defunique` and the root diagram as a multiset of columns, so no
 sample point is ever chosen), lifting, `realClosedFields.complete`,
@@ -338,7 +343,7 @@ theorems are ZF.
   the derivative-free criterion: every Xⁿ + Xⁿ⁻¹ + aₙ₋₂Xⁿ⁻² + … + a₀ with
   the aᵢ in the maximal ideal has a root in O.
 
-- **Parametric polynomials are lists of terms.** Muchnik's procedure works
+- **Parametric polynomials are lists of terms.** The Muchnik method works
   with polynomials in x over ℤ[ȳ] [Passmore 2011, §2.1.3.2]. I represent
   one as a list of ordered-ring terms in which x does not occur, lowest
   degree first (`parametricPolys(x)`). Then every operation of the
@@ -379,12 +384,26 @@ theorems are ZF.
   every monic polynomial of odd degree has a root, as in [Passmore 2011,
   Def. 2.2.2] and in `rcfAxioms`. I considered axiomatizing by the
   intermediate value property for polynomials instead, since that is what
-  Muchnik's lifting lemma reads, and decided against it: the classical
+  the lifting lemma of the Muchnik method reads, and decided against it: the classical
   axioms are the ones every text states and the ones ℝ and *ℝ are checked
   against, and the intermediate value property, Rolle's theorem, and the
   rest of `RealClosedPolynomials` are theorems derived from them through
   the algebraic closedness of R(√−1) (`RealClosedField.iff_imaginary_closed`),
   not assumptions.
+- **Statement changes on the way to Ax–Grothendieck.** `ACF0.root_count`
+  (moved to RootCounting) now requires a nonempty coefficient list: for
+  the empty list, the zero polynomial, the count was false.
+  `ACF0.simple_of_not_derivative_root` requires a nonempty list and the
+  point in the field for the same reason. The evaluation lemmas of
+  ParametricPolynomials (`toPoly.value`, `evaluation.builders`) hold over
+  any field with any relation, not only an ordered field, so the ACF₀
+  side reads terms through `orderedRingStructure(K, ∅)`, which has the
+  same terms and values as `ringStructure(K)` (`ringSignature.terms`,
+  `value.bridge`). `ACF0`, `rootMultiplicity`, and the root count moved
+  from RootDiagrams to RootCounting, and `PolynomialSystem`, `polyMap`,
+  `DegreeAtMost`, and `AxGrothendieckProperty` from AxGrothendieck to
+  PolynomialMaps, unchanged; a few helpers of ParametricPolynomials and
+  Muchnik became public for the new modules.
 - **The nonstandard notation is declared by the library.** In
   `InfinitesimalCalculus`, `x + y`, `x - y`, `x * y`, `x / y` read in *ℝ,
   `*f` is the extension, `x ≈ y` is infinite closeness, `st(x)` the
@@ -659,15 +678,17 @@ theorem integral.standard_part (f : Set) (A B I : Real)
   algebraically closed field of characteristic 0 (`acf0Theory`, whose
   axioms each hold in all but finitely many factors,
   `algebraicClosures.ultraproduct_acf0`); ℂ is another
-  (`complexRing.acf0`), and `ACF0.transfer`, the completeness of ACF₀
-  from Muchnik's quantifier elimination, carries the sentence to ℂ. The
+  (`complexRing.acf0`), and `ACF0.transfer`, proved by the Muchnik
+  method, carries the sentence to ℂ. The
   earlier route, Steinitz's isomorphism of the ultraproduct with ℂ by
   cardinality (`Steinitz`, `ultraRing.continuum`,
   `algebraicClosures.ultraproduct_complex`), stays in the blueprint as an
   optional alternative; it needs transcendence bases and Choice, and the
   completeness route needs neither.
-- **Muchnik's quantifier elimination** [Passmore 2011, §2.1.3 and
-  §2.2.3]. Collect the polynomials in x of a quantifier-free φ
+- **The Muchnik method (Passmore variant)** [Passmore 2011, §2.1.3 and
+  §2.2.3]. Muchnik's paper gives much less detail than this; the
+  procedure formalized here follows my thesis and may differ from
+  Muchnik's original. Collect the polynomials in x of a quantifier-free φ
   (`toPoly`), close them under tail, derivative, and pseudo-remainder
   (`muchnikClosure`, finite since each operation shortens the list,
   `muchnikClosure.finite`), and list the closure by degree
@@ -695,6 +716,48 @@ theorem integral.standard_part (f : Set) (A B I : Real)
   multiplicities already present (`ACF0.root_count`, multiplicities read
   from the derivative rows, `rootMultiplicity`), every new root being
   simple (`ACF0.simple_of_not_derivative_root`).
+- **Transfer for ACF₀ by the lifting step alone** (RootCounting,
+  RootPatterns, RootDiagrams). For `ACF0.transfer` I do not build the
+  eliminated formula. Over a finite set N of polynomials in x, the zero
+  pattern of ξ is the set of members of N vanishing at ξ
+  (`zeroPattern`); the members vanishing identically form the
+  anti-pattern, realized by all but finitely many ξ (`antiPattern.realized`,
+  by `characteristicZero.infinite`). Two pairs (K, s), (K', s') of ACF₀
+  fields and assignments have the same diagram over N when the
+  anti-patterns agree and every other pattern has fibers of the same size
+  (`SameDiagram`). Along a Muchnik set, added by degree, the diagram
+  extends: a constant splits nothing, a polynomial whose leading
+  coefficient vanishes reads as its tail, and otherwise the pattern of an
+  old root is read from the pseudo-remainder by the shortest non-vanishing
+  member of the pattern (`premReads`, `oldRoots.fiber_reads`), while the
+  new roots are simple and number the degree minus the multiplicities at
+  the old ones (`roots.split`, `newRoots.simple`, `multiplicity.match`),
+  sums over fibers matched pattern by pattern (`natSum.by_patterns`). So
+  two fields whose constant members agree realize the same zero patterns
+  (`pattern.transfer`). By induction on a formula, the differences of the
+  sides of its equations, and under ∃x the coefficients of the constant
+  members of the Muchnik closure of its terms read in x (`termsOf`), are
+  finitely many ring terms whose vanishing decides the formula in every
+  ACF₀ field (`termsOf.decides`). For a sentence all variables may be set
+  to 0, where every ring term is an integer n·1 − m·1
+  (`ringTerms.integer_valued`) and so vanishes alike in every field of
+  characteristic 0: that is `ACF0.transfer`.
+- **The Ax–Grothendieck sentence** (PolynomialMaps). For n and d, the
+  monomials of degree at most d are finitely many (`monosUpTo.finite`,
+  inside the box of exponents at most d); with an enumeration e of them and
+  a coding G of the pairs (i, m) by the variables below L, the i-th
+  polynomial is the term Σⱼ v_{G(i, e(j))} · ∏ₖ v_{b+k}^{e(j)(k)}
+  (`polyT`), whose value at an assignment is the evaluation at the point
+  in the variables b, …, b + n − 1 of the polynomial with the
+  coefficients read from G (`polyT.value`, through
+  `polynomialEvaluate.on_domain` and the enumeration of finite sums). The
+  sentence closes, over all coefficient variables, "if the two points in
+  the blocks at L and L + n have equal images then they are equal, then
+  every point in the second block is the image of one in the first"
+  (`injF.iff`, `surjF.iff`, over blocks of quantifiers with
+  `allFrom.iff`); writing the coefficients of a given system into an
+  assignment (`sourceAssign`) recovers it, so the sentence holds in a
+  field exactly when the property does (`AxGrothendieckProperty.sentence`).
 - **Real closed hyperreals**: each axiom of `rcfAxioms` is a sentence
   true in ℝ (`reals.real_closed`: square roots from `Real/Sqrt`, odd
   degree roots by the intermediate value theorem), so true in *ℝ by
@@ -793,7 +856,9 @@ theorem integral.standard_part (f : Set) (A B I : Real)
 | Muchnik | 7 | Logic/RealClosed/Muchnik | 8 | medium: stage induction on lengths |
 | SignDiagrams | 7 | Logic/RealClosed/SignDiagrams | 8 | large: existence and uniqueness of the minimal diagram, the four lifting cases |
 | Tarski | 7 | Logic/RealClosed/Tarski | 8 | large: building ψ from the candidate columns, the induction on formulas, uniform decision of quantifier-free sentences |
-| RootDiagrams | 7 | Logic/AlgebraicallyClosed/RootDiagrams | 9 | large: the multiset diagram, root counting with multiplicities, lifting, QE, completeness |
+| RootCounting | 7 | Algebra/Polynomial/RootCount | 75 | done: multiplicities from derivatives, the root count over ACF₀ |
+| RootPatterns | 7 | Logic/AlgebraicallyClosed/RootPatterns | 56 | done: zero patterns and their fibers along a Muchnik set |
+| RootDiagrams | 7 | Logic/AlgebraicallyClosed/RootDiagrams | 9 | `ACF0.transfer` done; the multiset diagram's lifting, QE, and completeness still admitted |
 | Frobenius | 5 | Algebra/Ring/Frobenius | 11 | done: the binomial theorem and p ∣ C(p, j) |
 | RootAdjunction | 5 | Algebra/Field/RootAdjunction | 16 | done: leading coefficients of Horner forms, Zorn |
 | SplittingRoots | 5 | Algebra/Field/FiniteFieldExistence | 43 | done: splitting fields over any field, X^q − X separable |
@@ -802,7 +867,8 @@ theorem integral.standard_part (f : Set) (A B I : Real)
 | FiniteFields | 5 | Algebra/Field/Finite | 8 | done |
 | Pseudofinite | 5 | Logic/Pseudofinite | 9 | medium, given Los and Fields |
 | Steinitz (optional) | 5 | Algebra/Field/Steinitz | 5 | very large: transcendence bases; no longer on the Ax–Grothendieck path |
-| AxGrothendieck | 5 | Logic/AxGrothendieck | 8 | all but the definability sentence done; the transfer rests on it and on `ACF0.transfer` |
+| PolynomialMaps | 5 | Logic/AxGrothendieck | 35 | done: the Ax–Grothendieck sentence for n and d |
+| AxGrothendieck | 5 | Logic/AxGrothendieck | 8 | done |
 | ValuedFields | 6 | Algebra/Valuation | 8 | medium: valuation rings, residue field, the sentence for forms |
 | AxKochen | 6 | Logic/AxKochen | 6 | large given the hypotheses: Łoś in three signatures, the residue and value group ultraproducts |
 
@@ -856,6 +922,8 @@ graph TD
   Pseudofinite --> Steinitz
   Pseudofinite --> AxGrothendieck
   RootDiagrams --> AxGrothendieck
+  ParametricPolynomials --> PolynomialMaps
+  PolynomialMaps --> AxGrothendieck
   Fields --> RealClosed
   RealClosed --> HyperrealsRealClosed
   Hyperreals --> HyperrealsRealClosed
@@ -867,7 +935,10 @@ graph TD
   RealClosedPolynomials --> SignDiagrams
   SignDiagrams --> Tarski
   HyperrealsRealClosed --> Tarski
-  Muchnik --> RootDiagrams
+  ParametricPolynomials --> RootCounting
+  RootCounting --> RootPatterns
+  Muchnik --> RootPatterns
+  RootPatterns --> RootDiagrams
   Nonstandard --> InfinitesimalCalculus
   Pseudofinite --> ValuedFields
   ValuedFields --> AxKochen
@@ -894,8 +965,13 @@ takes `Algebra.Ring.Integers`, `Algebra.Ring.Subring`,
 `Real.Analysis.IntermediateValue`, and `Real.Analysis.Differentiation`
 (constant functions are continuous);
 `ParametricPolynomials` takes `List.TakeDrop`, `Cardinal.ListSupport`,
-and `Algebra.Polynomial.Horner`; `RootDiagrams` takes
-`Cardinal.NaturalSum`; `InfinitesimalCalculus` takes
+and `Algebra.Polynomial.Horner`; `RootCounting` takes
+`Cardinal.NaturalSumLaws`, `Algebra.Polynomial.HornerRoots`, and
+`Cardinal.Dominance`; `RootPatterns` takes `Cardinal.FiniteUnion`,
+`Combinatorics.Partitions`, and `Combinatorics.ErdosSzekeres`;
+`PolynomialMaps` takes `Algebra.Polynomial.BundledEvaluation`,
+`Cardinal.NaturalSumLaws`, `Cardinal.Product`, and
+`Combinatorics.Functions`; `InfinitesimalCalculus` takes
 `Real.Analysis.Integration.IndefiniteIntegral`, `Real.Sqrt`, and
 `Real.Analysis.OpenIntervals`; `Hyperreals`
 takes `Real.Field` and `Real.Natural`; `Nonstandard` takes
@@ -989,7 +1065,7 @@ the only polynomial ring I use is K[X] itself.
 ## Tarski's theorem: the route
 
 Three routes to the completeness of the theory of real closed fields were
-on the table, and the blueprint takes Muchnik's.
+on the table, and the blueprint takes the Muchnik method.
 
 - **Sturm and Thom over an arbitrary real closed field.** The CAD
   blueprint proves Sturm's theorem and Thom's lemma over ℝ on Horner
@@ -1017,7 +1093,7 @@ on the table, and the blueprint takes Muchnik's.
   completeness, and it reuses the ordered-field vocabulary of this
   blueprint. This is the route I chose.
 
-The CAD blueprint keeps its own purpose: Muchnik's procedure suffices for
+The CAD blueprint keeps its own purpose: the Muchnik method suffices for
 completeness and decidability, while the geometric statements over ℝ,
 cell decomposition and the semialgebraic projection theorem, are CAD's.
 The two share the Horner-pair representation of a specialized polynomial
@@ -1027,7 +1103,7 @@ The two share the Horner-pair representation of a specialized polynomial
 
 ## Real closed fields: R(√−1) and the polynomial facts, the plan
 
-The polynomial facts that Muchnik's lifting lemma reads are derived from
+The polynomial facts that the lifting lemma of the Muchnik method reads are derived from
 the classical axioms in three new modules and RealClosedPolynomials.
 
 1. **ImaginaryField.** R(√−1) is `adjoinImaginary(R)` of RealClosed, pairs
@@ -1485,6 +1561,26 @@ private to its module`) until a new session.
     Workaround: state both sides with `{T}` and change the carrier inside
     a proof through `monicValue.mapped_coefficients` and the inclusion.
 
+39. **A continuation line that begins with `structure` ends the tactic.**
+    With a local proof named `structure`, `have h := conjAll.iff at
+    ringSignature, M, G, k with` followed by a line `structure` leaves the
+    branch with its goal unproved ("the branch opened at line … ends with
+    1 goal unproved"), as if the line were a new declaration. Workaround:
+    break before `with`, so the continuation reads `with structure`.
+40. **The predecessor bound by `succ(j)` has no sort for `+` in a
+    recursive `def`.** `def allFrom (k b : Nat, φ : Set) → Set | zero, b,
+    φ => φ | succ(j), b, φ => all(b + j, allFrom(j, b, φ))` is refused with
+    "cannot resolve notation + for operand types Nat, ?". Workaround:
+    `add(b, j)`.
+41. **`induction` cannot run inside a `have`.** After `intros k hk`, a
+    local proof that runs `induction k` fails with "unknown induction
+    variable k". Workaround: a separate theorem over `(k : Nat)`
+    (`polyT.partial`).
+42. **`rw` with an equation does not reach under a binder.** With
+    `listed : termsOf(Formula.eq(t, u)) = {addT(t, negT(u))}`, `rw listed`
+    leaves the occurrence inside `∀ K, ∀ s, … → Finite(termsOf(…))`
+    unchanged. Workaround: `intros` first, then `rw`.
+
 ## References
 
 - [Passmore 2011] Grant Olney Passmore, *Combined Decision Procedures for
@@ -1500,20 +1596,17 @@ private to its module`) until a new session.
 
 ## Ax–Grothendieck status
 
-Interim note (2027-01-01). `complexes.ax_grothendieck` rests on two
-admissions: `ACF0.transfer` (RootDiagrams) and
-`AxGrothendieckProperty.definable`. I am taking the Muchnik route to
-`ACF0.transfer`, not Steinitz's: the Muchnik sequences, the
-pseudo-remainder, and the reading of terms as polynomials are proved, and
-the root adjunction of SplittingRoots is at hand, while Steinitz needs
-transcendence bases, the extension of isomorphisms to algebraic
-closures, and two continuum computations (ℂ and the ultraproduct), none
-of which exist. It is more than a day's work even so: the root counting
-(multiplicities read from derivatives, summing to the degree over an
-algebraically closed field of characteristic 0), the lifting of root
-diagrams, the reading of quantifier-free formulas through the Muchnik
-closure, the uniformity of quantifier-free sentences in characteristic
-0, and the definability encoding are each several hundred lines.
+`complexes.ax_grothendieck` is proved with no admitted dependency:
+`g17 check --json --audit` on AxGrothendieck lists no sorry among its
+dependencies. The two admissions it rested on are gone:
+`ACF0.transfer` is proved by the Muchnik method (RootCounting,
+RootPatterns, RootDiagrams), and `AxGrothendieckProperty.definable` by
+the sentence of PolynomialMaps. Choice enters through the nonprincipal
+ultrafilter and Łoś, `closures.family`, and the library's fundamental
+theorem of algebra behind `complexRing.acf0`; the transfer and the
+definability are ZF. RootDiagrams still admits the root diagram lifting,
+quantifier elimination, completeness of ACF₀, and the uniformity of
+quantifier-free sentences; none of them is on the path.
 
 ## Status
 
