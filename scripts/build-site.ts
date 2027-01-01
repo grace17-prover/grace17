@@ -54,7 +54,7 @@ const fieldNames = new Set(sources.flatMap(({ source }) =>
     [...match[1]!.matchAll(/^\s*\|\s*\(?([^:()]+?)\s*:/gm)].flatMap(group => group[1]!.trim().split(/\s+/)))));
 const docsContext: RenderContext = { sources: sourceMap, prefix: "../", external, examples: exampleSources, declarations, fieldNames, renderProof };
 
-const navItems = [["docs/introduction.html", "Introduction"], ["docs/", "Docs"], ["cumulus/", "Cumulus"], ["workbench/", "Workbench"], ["workbench/game.html", "Game"], ["install.html", "Install"], ["docs/community.html", "Community"], ["https://github.com/grace17-prover/grace17", "GitHub"]];
+const navItems = [["docs/introduction.html", "Introduction"], ["docs/mathematics.html", "Book"], ["docs/", "Docs"], ["cumulus/", "Cumulus"], ["workbench/", "Workbench"], ["workbench/game.html", "Game"], ["install.html", "Install"], ["docs/community.html", "Community"], ["https://github.com/grace17-prover/grace17", "GitHub"]];
 // Last commit date of each tracked file, so a page's footer can say when its
 // source was last edited. Uncommitted edits count as today.
 const editDates = new Map<string, string>();
@@ -98,7 +98,7 @@ ${analytics}</body></html>`;
 
 // Generated directories start empty, so a page that no longer exists does
 // not survive from an earlier build.
-for (const dir of ["cumulus/modules", "docs", "examples"]) rmSync(join(out, dir), { recursive: true, force: true });
+for (const dir of ["cumulus/modules", "docs", "examples", "book"]) rmSync(join(out, dir), { recursive: true, force: true });
 mkdirSync(join(out, "cumulus/modules"), { recursive: true });
 mkdirSync(join(out, "docs"), { recursive: true });
 cpSync(join(root, "docs/images"), join(out, "docs/images"), { recursive: true });
@@ -110,26 +110,45 @@ writeFileSync(join(out, ".nojekyll"), "");
 
 // Documentation sidebar from docs/README.md, with the current page marked by site.js.
 const docsIndex = readFileSync(join(root, "docs/README.md"), "utf8");
-// `toDocs` and `toRoot` are the paths from the page's directory to docs/ and
-// to the site root, so the same sidebar can sit beside pages outside docs/.
-function sidebar(toDocs = "", toRoot = "../"): string {
+// The book's chapters, in order, from the numbered list under "## Chapters"
+// on its front page, so a new chapter joins the sidebar when it joins the book.
+const bookChapters = (/^## Chapters\n([\s\S]*?)(?=^## )/m.exec(readFileSync(join(root, "docs/mathematics.md"), "utf8"))?.[1] ?? "")
+  .split("\n").map(line => /^(\d+)\. \[([^\]]+)\]\(([^)]+\.md)\)/.exec(line)).filter(m => m !== null)
+  .map(m => ({ number: m[1]!, title: m[2]!, page: m[3]!.replace(/\.md$/, ".html") }));
+const bookPages = new Set(["mathematics.html", ...bookChapters.map(c => c.page)]);
+// One sidebar in two modes. On a documentation page ("docs") the documentation
+// groups come first, with the book's contents folded after "Start here"; on a
+// page of the book ("book") the book's contents come first, open, with the
+// documentation groups folded below. The outer details is the scroll container
+// and the toggle on narrow screens. `toDocs` and `toRoot` are the paths from
+// the page's directory to docs/ and to the site root, so the same sidebar can
+// sit beside pages outside docs/.
+function sidebar(toDocs = "", toRoot = "../", mode: "docs" | "book" = "docs"): string {
   const fix = (href: string) => href.startsWith("http") ? href : href.startsWith("../") ? toRoot + href.slice(3) : toDocs + href;
-  let html = `<aside class="sidebar"><details open><summary>Documentation</summary><nav aria-label="Documentation"><h3>Start here</h3><ul><li><a href="${toDocs}introduction.html">Introduction</a></li><li><a href="${toRoot}install.html">Install</a></li><li><a href="${toRoot}workbench/game.html">The Set Theory Game</a></li><li><a href="${toDocs}contributing.html">Contributing</a></li></ul>`;
+  const contents = `<ul><li><a href="${toDocs}mathematics.html">About the book</a></li>${bookChapters.map(c => `<li><a href="${toDocs}${escape(c.page)}">${c.number}. ${escape(c.title)}</a></li>`).join("")}</ul>`;
+  let docs = `<h3>Start here</h3><ul><li><a href="${toDocs}introduction.html">Introduction</a></li><li><a href="${toRoot}install.html">Install</a></li><li><a href="${toRoot}workbench/game.html">The Set Theory Game</a></li><li><a href="${toDocs}contributing.html">Contributing</a></li></ul>`;
+  if (mode === "docs") docs += `<details class="sidebar-group"><summary>Mathematics in Grace17</summary>${contents}</details>`;
   let inGroup = false;
   for (const line of docsIndex.split("\n")) {
     const group = /^## (.+)/.exec(line);
-    if (group) { html += `</ul><h3>${escape(group[1])}</h3><ul>`; inGroup = true; continue; }
+    if (group) { docs += `${inGroup ? "</ul>" : ""}<h3>${escape(group[1])}</h3><ul>`; inGroup = true; continue; }
     if (!inGroup) continue;
     for (const link of line.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)) {
       const label = link[1].charAt(0).toUpperCase() + link[1].slice(1);
-      html += `<li><a href="${escape(fix(rewriteHref(link[2], docsContext)))}">${escape(label)}</a></li>`;
+      docs += `<li><a href="${escape(fix(rewriteHref(link[2], docsContext)))}">${escape(label)}</a></li>`;
     }
   }
-  // Restore the sidebar's scroll offset before the first paint; site.js keeps it.
-  const restore = '<script>(function(){try{var d=document.querySelector(".sidebar details");var s=sessionStorage.getItem("grace17.sidebarScroll");if(d&&s!==null)d.scrollTop=Number(s);}catch(e){}})();</script>';
-  return html + "</ul></nav></details></aside>" + restore;
+  if (inGroup) docs += "</ul>";
+  const body = mode === "docs"
+    ? `<details open><summary>Documentation</summary><nav aria-label="Documentation">${docs}</nav></details>`
+    : `<details open><summary>Mathematics in Grace17</summary><nav aria-label="Mathematics in Grace17">${contents}</nav><details class="sidebar-group"><summary>Documentation</summary><nav aria-label="Documentation">${docs}</nav></details></details>`;
+  // Restore the sidebar's scroll offset before the first paint; site.js keeps
+  // it, one offset per mode, since the two lists differ in length.
+  const restore = `<script>(function(){try{var d=document.querySelector(".sidebar > details");var s=sessionStorage.getItem("grace17.sidebarScroll.${mode}");if(d&&s!==null)d.scrollTop=Number(s);}catch(e){}})();</script>`;
+  return `<aside class="sidebar" data-mode="${mode}">${body}</aside>${restore}`;
 }
 const docsSidebar = sidebar();
+const bookSidebar = sidebar("", "../", "book");
 const rootSidebar = sidebar("docs/", "./");
 const examplesSidebar = sidebar("../docs/", "../");
 
@@ -151,7 +170,7 @@ function renderDoc(markdown: string, outName: string, fallbackTitle: string, sou
   const { title } = rendered;
   const name = title || fallbackTitle;
   const description = /^(?!#)([^\n]+)\n/m.exec(markdown.replace(/^# .*\n+/, ""))?.[1].replace(/[*_`\[\]]/g, "");
-  writeFileSync(join(out, "docs", outName), page(name, html, "../", { sidebar: docsSidebar, description, edited: editedOn(source, "package.json") }));
+  writeFileSync(join(out, "docs", outName), page(name, html, "../", { sidebar: bookPages.has(outName) ? bookSidebar : docsSidebar, description, edited: editedOn(source, "package.json") }));
   return name;
 }
 let docCount = 0;
@@ -166,6 +185,9 @@ const movedDocs: readonly [string, string][] = [["scoped-ring-notation.html", "a
 for (const [from, to] of movedDocs) {
   writeFileSync(join(out, "docs", from), `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=./${to}"><link rel="canonical" href="./${to}"><title>Moved</title><p>This page moved to <a href="./${to}">${to}</a>.</p>\n`);
 }
+// grace17.org/book/ is a short address for the book, whose page stays docs/mathematics.html.
+mkdirSync(join(out, "book"), { recursive: true });
+writeFileSync(join(out, "book/index.html"), `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=../docs/mathematics.html"><link rel="canonical" href="https://grace17.org/docs/mathematics.html"><title>Mathematics in Grace17</title><p>The book Mathematics in Grace17 is at <a href="../docs/mathematics.html">docs/mathematics.html</a>.</p>\n`);
 
 // The library's subject areas, used by the module index and by breadcrumbs.
 const areas: readonly { id: string; title: string; blurb: string; prefixes: readonly string[] }[] = [
@@ -362,10 +384,11 @@ writeFileSync(join(out, "try.html"), page("Explore a proof", `<h1>The cumulative
   const origin = "https://grace17.org";
   const listedDocs = new Set([...docsIndex.matchAll(/\]\(([^)#]+\.md)\)/g)].map(m => m[1])
     .filter(p => !p.includes("/")).map(p => `docs/${p.replace(/\.md$/, ".html")}`));
+  for (const page of bookPages) listedDocs.add(`docs/${page}`);
   const pages = walk(out).map(f => relative(out, f).replaceAll("\\", "/")).filter(f => f.endsWith(".html"))
     .filter(f => !f.startsWith("workbench/") || f === "workbench/index.html")
     .filter(f => !f.startsWith("docs/") || f === "docs/index.html" || listedDocs.has(f))
-    .filter(f => f !== "analytics.html")
+    .filter(f => f !== "analytics.html" && f !== "book/index.html")
     .map(f => f.replace(/index\.html$/, "")).sort();
   const urls = pages.map(f => `  <url><loc>${origin}/${f}</loc></url>`).join("\n");
   writeFileSync(join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);

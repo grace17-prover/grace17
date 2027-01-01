@@ -765,6 +765,10 @@ Nash equilibria for finite games, and a concrete weak Nullstellensatz, and it
 is growing rapidly. The checked source and the axiom audits give the precise
 statements and assumptions.
 
+To learn by subject, read [Mathematics in Grace17](mathematics.md), the book
+that teaches proving in Grace17 one area of mathematics at a time, with
+exercises and solutions. Other places to go from here:
+
 - [The Set Theory Game](../workbench/game.html): a guided path from membership to uncountable sets, each level a checked theorem.
 - [Top 100 catalogue](top-100.md): informal statements, formal statements, and proof links.
 - [Erdős problem 397](erdos-397.md): a recent AI-found resolution, checked independently from the axioms.

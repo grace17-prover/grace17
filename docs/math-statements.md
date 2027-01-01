@@ -2,6 +2,8 @@
 
 *Chapter 1 of [Mathematics in Grace17](mathematics.md).*
 
+For why Grace17 is built on set theory, see the [Introduction](introduction.md).
+
 ## A first theorem
 
 Here is the transitivity of inclusion, as I would write it on a blackboard:

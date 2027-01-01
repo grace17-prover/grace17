@@ -8,6 +8,10 @@ opens in the Workbench, so you can explore it interactively: step through
 the proof and watch the goals change, modify a step and see what the kernel
 says, and extend the example with your own theorems as you learn.
 
+**Before you begin.** The [Introduction](introduction.md) explains why
+Grace17 is built on set theory and tours what has been done in it so far. If
+you haven't read it yet, I suggest starting there.
+
 The [tactic reference](tactics.md) and [Proving theorems](proving.md) are
 organized by tactic and by feature; this book is organized by mathematics. I
 suggest reading the first two chapters in order, and then whichever chapter
