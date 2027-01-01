@@ -1,6 +1,6 @@
 # Mathematics in Grace17
 
-This book teaches you how to do mathematics in Grace17, one subject at a time.
+This book teaches you how to do mathematics in Grace17.
 Each chapter states theorems as they appear on paper, proves them with the
 steps a mathematician would take, and ends with exercises. Every example is
 checked by the Grace17 kernel when the documentation is built, and each one
