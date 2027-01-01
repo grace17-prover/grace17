@@ -11,6 +11,7 @@ import { rewriteTactic, unfoldTactic } from "./tactics/rewrite.ts";
 import { finiteInductionTactic, membershipInductionTactic, relationInductionTactic, strongInductionTactic } from "./tactics/induction.ts";
 import { refineTactic } from "./tactics/refine.ts";
 import { ringNormalFormTactic, ringTactic, ringWithTactic } from "./tactics/ring.ts";
+import { wuTactic } from "./tactics/wu.ts";
 import { arithmeticTactic, naturalProducts, normalizationSteps } from "./tactics/arithmetic.ts";
 import { closingBracket, requiresClause } from "./declaration-syntax.ts";
 import { afterHead, bracketed, isIdentifier, leadingIdentifier, simpRules, splitAtFirstWord, splitAtToken, splitAtWord, tacticStep } from "./tactic-syntax.ts";
@@ -1650,7 +1651,7 @@ export function elaborateTacticTheorem(
     // The ring tactics read the conjuncts of memberships in set-builders as
     // the arithmetic ones do: f ∈ functionSpace(X, B) gives f : X → B, so
     // that ring places f(x) in B.
-    if (["ring", "field", "field_simp", "linear_combination"].some(name => command.startsWith(name) && !/\w/u.test(command[name.length] ?? ""))) {
+    if (["ring", "field", "field_simp", "linear_combination", "wu"].some(name => command.startsWith(name) && !/\w/u.test(command[name.length] ?? ""))) {
       const known = new Set([...current.locals.values()].map(item => formulaCanonical(item.formula)));
       openedMembershipFacts(kernel, scope, line.number, current.locals, current.assumptions)
         .forEach((fact, index) => {
@@ -1660,6 +1661,13 @@ export function elaborateTacticTheorem(
           while (current.locals.has(name)) name += "'";
           current.locals.set(name, fact);
         });
+    }
+    // `wu`: the Wu–Ritt method, a certificate found by an untrusted search
+    // and checked by ring, with the initials cancelled by field laws.
+    const wuOptions = afterHead(command, "wu");
+    if (wuOptions !== undefined) {
+      wuTactic({ close, replaceWith, current, kernel, line, rest: wuOptions, scope, variables, visibility });
+      continue;
     }
     const ringRules = afterHead(command, "ring");
     const ringWith = ringRules?.startsWith("[") && ringRules.endsWith("]") ? [command, ringRules.slice(1, -1)] : null;
