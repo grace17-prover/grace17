@@ -1,0 +1,138 @@
+-- A machine moves its head one cell per step and writes only under it, so
+-- after t steps from an input w the head is at most t and every cell at or
+-- past |w| + t is still blank. Also: a blank at the end of an input does
+-- not change its tape.
+-- Part of the Computation blueprint.
+-- Planned home: Computation/TapeBound.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Computation.TapeBound
+import Grace.Cumulus.Computation.Turing
+import Grace.Cumulus.List.Index
+import Grace.Cumulus.Nat.SubtractionLemmas
+
+theorem inputTape.apply (w : List(3)) (i : Nat)
+  shows inputTape(w)(i) = listCoefficient{3}(0, w, i)
+proof
+  unfold inputTape
+  simp
+
+-- w followed by a blank has the same tape as w.
+theorem inputTape.trailing_blank (w : List(3))
+  shows inputTape(append(0 :: [], w)) = inputTape(w)
+proof
+  have blank : 0 ∈ 3 by exact symbol.of_less at 0 with *
+  have longer : List(3, append(0 :: [], w)) by typecheck
+  have first := inputTape.tape at append(0 :: [], w) with *
+  have second := inputTape.tape at w with *
+  have firstFunction := functionSpace.mem_iff.forward with first
+  have secondFunction := functionSpace.mem_iff.forward with second
+  apply FunctionBetween.ext with firstFunction, secondFunction
+  intros i index
+  rw [inputTape.apply, inputTape.apply]
+  have cases := Less.or_LessEqual at i, length{3}(w) with *
+  cases cases with inside | outside
+  . exact listCoefficient.snoc_below at 3, 0, 0, w, i with blank, inside
+  . obtain ⟨k, kNat, sum⟩ := outside
+    have beyond := listCoefficient.outside at 3, 0, w, i with outside
+    rw beyond
+    have shape := natural.zero_or_successor at k with *
+    cases shape with zero | successor
+    . rw [zero, add.right_unit] at sum
+      rw ← sum
+      exact listCoefficient.snoc_last at 3, 0, 0, w with blank
+    . obtain ⟨j, jNat, jSucc⟩ := successor
+      have lengthNat : length{3}(w) ∈ ℕ by typecheck
+      have moreLength : length{3}(append(0 :: [], w)) ≤ i
+        rw length.append
+        rw length.cons
+        rw length.nil
+        arith
+      exact listCoefficient.outside at 3, 0, append(0 :: [], w), i with moreLength
+
+theorem moveHead.le (h d : Nat)
+  shows moveHead(h, d) ≤ h + 1
+proof
+  unfold moveHead
+  split
+  . arith
+  . have below := sub.le_self at h, 1
+    arith
+
+theorem step.head_le (M : List(ℕ)) (c : Set)
+  requires hc : c ∈ configurations
+  shows head(step(M, c)) ≤ (head(c):N) + 1
+proof
+  obtain ⟨hq, ht, hh, shape⟩ := configurations.parts with hc
+  have cases := Less.or_LessEqual at state(c), workingStates(M) with *
+  cases cases with running | halted
+  . rw [step.running with running, head.config]
+    exact moveHead.le at head(c), movesRight(M, state(c), symbol(c)) with *
+  . rw step.halted with halted
+    arith
+
+theorem step.tape_other (M : List(ℕ)) (c : Set) (i : Nat)
+  requires hc : c ∈ configurations
+  requires other : i ≠ head(c)
+  shows tape(step(M, c))(i) = tape(c)(i)
+proof
+  obtain ⟨hq, ht, hh, shape⟩ := configurations.parts with hc
+  have cases := Less.or_LessEqual at state(c), workingStates(M) with *
+  cases cases with running | halted
+  . rw [step.running with running, tape.config]
+    unfold writeCell
+    simp
+    unfold cellAfter
+    simp [other]
+  . rw step.halted with halted
+
+theorem run.head_le (M : List(ℕ)) (w : List(3)) (t : Nat)
+  shows head(run(M, startConfig(w), t)) ≤ t
+proof
+  have start := startConfig.member at w with *
+  induction t
+  | zero =>
+    rw run.zero
+    unfold startConfig
+    rw head.config
+    arith
+  | k + 1 using ih =>
+    have member := run.configuration at M, startConfig(w), k with start
+    have parts := configurations.parts with member
+    have headNat := parts.right.right.left
+    have next := step.head_le at M, run(M, startConfig(w), k) with member
+    rw run.succ
+    arith
+
+-- After t steps, cells at or beyond |w| + t are blank.
+theorem run.blank_beyond (M : List(ℕ)) (w : List(3)) (t i : Nat)
+  requires far : length{3}(w) + t ≤ i
+  shows tape(run(M, startConfig(w), t))(i) = 0
+proof
+  have start := startConfig.member at w with *
+  induction t generalizing i
+  | zero =>
+    intros i iNat far
+    rw run.zero
+    unfold startConfig
+    rw [tape.config, inputTape.apply]
+    have beyond : length{3}(w) ≤ i by arith
+    exact listCoefficient.outside at 3, 0, w, i with beyond
+  | k + 1 using ih =>
+    intros i iNat far
+    have member := run.configuration at M, startConfig(w), k with start
+    have parts := configurations.parts with member
+    have headNat := parts.right.right.left
+    have headBound := run.head_le at M, w, k with *
+    have lengthNat : length{3}(w) ∈ ℕ by typecheck
+    have bigger : head(run(M, startConfig(w), k)) < i by arith
+    have other : i ≠ head(run(M, startConfig(w), k))
+      intro same
+      rw same at bigger
+      arith
+    have earlier : length{3}(w) + k ≤ i by arith
+    have unchanged := step.tape_other at M, run(M, startConfig(w), k), i with member, other
+    rw [run.succ, unchanged]
+    exact ih with i, iNat, earlier
