@@ -97,6 +97,7 @@ the blueprint places each use in one named theorem:
 | `Ultrafilter.exists_containing` | the ultrafilter lemma on the generated filter | no |
 | `Nonprincipal.exists_containing` | the ultrafilter lemma on the sets cofinite in A | no |
 | `productUniverse.nonempty` | a product of nonempty sets is nonempty | for an ultrapower yes (constant functions); in general no |
+| `ultraproduct.structure`, `ultraproduct.principal` | the universe of a structure is nonempty, so both need an element of the product, from `productUniverse.nonempty` | for an ultrapower yes: `diagonal.embedding` builds the structure from a constant function and is ZF |
 | `classAssignment.surjective` | a representative for each of countably many variables | countable choice suffices |
 | `Los.theorem` (∃ step) | a witness in each factor of a set in U | no, in general |
 | `Satisfiable.models_family` | a model for each finite part, chosen from a set of models of least rank (Scott's trick) | no |
@@ -131,7 +132,12 @@ algebra of FiniteFields (`primeField.field`, `Subfield.field`,
 Filters theorems of the table and nowhere else. The audit of Semantics
 shows no Choice in any of its proved theorems, and that of Morphisms none
 in any of its theorems: isomorphism invariance, the Tarski–Vaught test,
-and the inverse of an isomorphism (`converse`) are ZF.
+and the inverse of an isomorphism (`converse`) are ZF. The audit of Ultraproduct
+shows Choice in `productUniverse.nonempty`, `ultraproduct.structure`, and
+`ultraproduct.principal` only: the quotient, well-definedness
+(`ultraFunc.function`), the representatives of tuples of classes, the
+computation rules `func_classes` and `rel_classes_iff`, and the diagonal
+embedding into an ultrapower are ZF.
 
 ## Design decisions
 
@@ -1006,7 +1012,7 @@ accept the first form.
 | Semantics | 51 | 51 | 0 |
 | Morphisms | 24 | 24 | 0 |
 | Filters | 20 | 20 | 0 |
-| Ultraproduct | 13 | 0 | 13 |
+| Ultraproduct | 41 | 41 | 0 |
 | Los | 8 | 0 | 8 |
 | Compactness | 8 | 0 | 8 |
 | LowenheimSkolem | 5 | 0 | 5 |
