@@ -908,7 +908,8 @@ proof
     have rest := zeroList.closed at A, z, k with zeroIn
     rw [zeroList, length.cons, ih]
 
-private theorem stages.power (p n : Nat)
+-- pⁿ ≥ 2 for p > 1 and n ≥ 1.
+theorem pow.at_least_two (p n : Nat)
   requires above : 1 < p
   requires positive : n ≠ 0
   shows ∃ m, Nat(m) ∧ pow(p, n) = m + 2
@@ -936,13 +937,15 @@ theorem IsField.power_roots (A add zero neg mul one : Set) (p n : Nat)
   requires prime : Prime(p)
   requires char : ringNat(add, zero, one, p) = zero
   requires positive : n ≠ 0
-  shows ∃ B, ∃ plus, ∃ o, ∃ minus, ∃ times, ∃ unit,
-    IsField(B, plus, o, minus, times, unit) ∧ ringNat(plus, o, unit, p) = o ∧
+  shows ∃ B, ∃ plus, ∃ o, ∃ minus, ∃ times, ∃ unit, ∃ f,
+    IsField(B, plus, o, minus, times, unit) ∧
+    IsRingHom(f, A, add, zero, neg, mul, one, B, plus, o, minus, times, unit) ∧
+    ringNat(plus, o, unit, p) = o ∧
     HasCardinality({a ∈ B | monoidPow(times, unit, a, pow(p, n)) = a}, pow(p, n))
 proof
   have comm := IsField.comm_ring with field
   have aboveOne := Prime.greater_than_one with prime
-  obtain ⟨m, mNat, qShape⟩ := stages.power with aboveOne, positive
+  obtain ⟨m, mNat, qShape⟩ := pow.at_least_two with aboveOne, positive
   have coefficients := powerList.coefficients at A, add, zero, neg, mul, one, m with comm
   rw ← qShape at coefficients
   obtain ⟨gsList, _⟩ := coefficients
@@ -986,6 +989,224 @@ proof
       have criterion := SplitsAs.roots at B, plus, o, minus, times, unit,
         listMap{A}(f, powerList(zero, neg(one), m)), rs, pow(p, n), a with fieldS, powerS, splitsS, aIn
       exact ⟨aIn, (criterion.backward with member)⟩
-  refine ⟨B, plus, o, minus, times, unit, fieldS, numeral, ?_⟩
+  refine ⟨B, plus, o, minus, times, unit, f, fieldS, hom, numeral, ?_⟩
   rw same
   exact distinct
+
+-- An injection cancels (as `InjectiveBetween.apply_cancel` of
+-- `Set.Function.Composite`).
+theorem injective.cancel_apply (f A B x y : Set)
+  requires injective : InjectiveBetween(f, A, B)
+  requires hx : x ∈ A
+  requires hy : y ∈ A
+  requires same : f(x) = f(y)
+  shows x = y
+proof
+  have function := Injective.function with injective
+  have value := FunctionBetween.apply_closed with function, hy
+  have mappedX := FunctionBetween.relates_apply with function, hx
+  have mappedY := FunctionBetween.relates_apply with function, hy
+  rw same at mappedX
+  exact Injective.cancel with injective, hx, hy, value, mappedX, mappedY
+
+-- The list g(k − 1), …, g(0).
+def listOf (g : Set, k : Nat) -> Set
+  | g, zero => []
+  | g, succ(i) => g(i) :: listOf(g, i)
+
+theorem listOf.list (A g : Set) (k : Nat)
+  requires values : ∀ i ∈ k, g(i) ∈ A
+  shows List(A, listOf(g, k)) ∧ length{A}(listOf(g, k)) = k ∧
+    (∀ y ∈ listSupport{A}(listOf(g, k)), ∃ i ∈ k, y = g(i))
+proof
+  induction k
+  | zero =>
+    intro values
+    have empty : List(A, []) by typecheck
+    rw listOf
+    refine ⟨empty, length.nil at A, ?_⟩
+    intros y hy
+    rw [listOf, listSupport.nil] at hy
+    exfalso
+    simp at hy
+  | succ(i) using ih =>
+    intro values
+    have below : ∀ j ∈ i, g(j) ∈ A
+      intros j hj
+      have next : j ∈ succ(i)
+        apply membership.successor_backward
+        left
+        exact hj
+      exact values with j, next
+    have top := values with i, (membership.self_successor at i)
+    obtain ⟨list, size, support⟩ := ih with below
+    rw listOf
+    have longer : List(A, g(i) :: listOf(g, i)) by typecheck
+    refine ⟨longer, ?_, ?_⟩
+    . rw [length.cons, size]
+    . intros y hy
+      rw [listOf, listSupport.cons] at hy
+      cases (insert.membership.forward with hy) with first | later
+      . exact ⟨i, (membership.self_successor at i), first⟩
+      . obtain ⟨j, hj, same⟩ := support with y, later
+        have next : j ∈ succ(i)
+          apply membership.successor_backward
+          left
+          exact hj
+        exact ⟨j, next, same⟩
+
+private theorem stages.lower (k q : Nat)
+  requires bound : k + 1 ≤ q
+  shows k ≤ q
+proof
+  arith
+
+private theorem stages.positive_rest (k q m : Nat)
+  requires bound : k + 1 ≤ q
+  requires total : k + m = q
+  shows ∃ n, Nat(n) ∧ m = succ(n)
+proof
+  cases (natural.zero_or_successor at m) with empty | successor
+  . exfalso
+    rw empty at total
+    arith
+  . exact successor
+
+private theorem stages.next (k n q : Nat)
+  requires total : k + succ(n) = q
+  shows (k + 1) + n = q
+proof
+  arith
+
+section Distinct
+variable (A add z neg mul one : Set)
+notation ring R := (A, add, z, neg, mul, one)
+hypothesis field : IsField(R)
+
+private theorem SplitsAs.of_injective_stage (g : Set) (gs : List(A)) (q k : Nat)
+  requires power : PowerCoefficients(A, add, z, neg, mul, one, gs, q)
+  requires size : length{A}(gs) = q
+  requires injective : InjectiveBetween(g, q, A)
+  requires roots : ∀ i ∈ q, monoidPow(mul, one, g(i), q) = g(i)
+  shows k ≤ q → ∃ hs, List(A, hs) ∧
+    SplitsAs(A, add, z, neg, mul, one, gs, listOf(g, k), hs) ∧ k + length{A}(hs) = q
+proof
+  have comm := IsField.comm_ring with field
+  have function := Injective.function with injective
+  induction k
+  | zero =>
+    intro bound
+    have start := SplitsAs.start at A, add, z, neg, mul, one, gs, q with comm, power
+    rw listOf
+    refine ⟨gs, assumption, start, ?_⟩
+    rw size
+    exact stages.start at q
+  | succ(j) using ih =>
+    intro bound
+    have lower := stages.lower with bound
+    obtain ⟨hs, hsList, splits, total⟩ := ih with lower
+    obtain ⟨n, nNat, restSize⟩ := stages.positive_rest with bound, total
+    have shapes := List.cases at A, hs with hsList
+    cases shapes with empty | nonempty
+    . exfalso
+      rw [empty, length.nil] at restSize
+      exact Naturals.disjoint.zero.succ at n with restSize
+    . obtain ⟨c, cIn, tail, tailList, shape⟩ := nonempty
+      have jLess : j < q by arith
+      have jIn := (membership.of_Less at j, q with *) with jLess
+      have aIn := FunctionBetween.apply_closed with function, jIn
+      have fixed := roots with j, jIn
+      have identityHom := IsRingHom.identity with comm
+      have identityFunction := identity.function at A
+      obtain ⟨_, values⟩ := power
+      have value := values with A, add, z, neg, mul, one, identity(A), comm, identityHom, g(j), aIn
+      rw fixed at value
+      have cancel : R[g(j) - g(j)] = R[0] by ring
+      rw cancel at value
+      obtain ⟨gsList, rsList, restList, factors⟩ := splits
+      have split := factors with A, add, z, neg, mul, one, identity(A), comm, identityHom, g(j), aIn
+      rw value at split
+      have below : ∀ i ∈ j, g(i) ∈ A
+        intros i hi
+        have iLess := Less.of_membership at i, j with hi
+        have iq : i < q by arith
+        have iIn := (membership.of_Less at i, q with *) with iq
+        exact FunctionBetween.apply_closed with function, iIn
+      obtain ⟨prefixList, prefixSize, prefixSupport⟩ := listOf.list at A, g, j with below
+      have product := linearProduct.closed at A, A, add, z, neg, mul, one, identity(A), g(j),
+        listOf(g, j) with comm, identityFunction, aIn
+      have criterion := linearProduct.zero_iff at A, A, add, z, neg, mul, one, identity(A), g(j),
+        listOf(g, j) with field, identityFunction, aIn
+      have nonzeroProduct : linearProduct{A}(identity(A), add, neg, mul, one, g(j), listOf(g, j)) ≠
+          R[0]
+        intro vanishes
+        obtain ⟨r, rIn, same⟩ := criterion.forward with vanishes
+        obtain ⟨i, iIn, rShape⟩ := prefixSupport with r, rIn
+        have iLess := Less.of_membership at i, j with iIn
+        have iq : i < q by arith
+        have iInQ := (membership.of_Less at i, q with *) with iq
+        have rA := FunctionBetween.apply_closed with function, iInQ
+        rw ← rShape at rA
+        have idv := identity.apply at r, A with rA
+        rw [idv, rShape] at same
+        have equal := injective.cancel_apply with injective, jIn, iInQ, same
+        rw equal at iLess
+        exact Less.irreflexive with iLess
+      have restValue := monicValue.closed at A, add, z, neg, mul, one, A, add, z, neg, mul, one,
+        identity(A), g(j), hs with comm, comm, identityHom, aIn, hsList
+      have noZero := IsField.no_zero_divisors with field
+      symm at split
+      cases (noZero with linearProduct{A}(identity(A), add, neg, mul, one, g(j), listOf(g, j)),
+        product, monicValue{A}(identity(A), add, mul, one, g(j), hs), restValue, split)
+        with productZero | restZero
+      . exfalso
+        exact nonzeroProduct with productZero
+      . have root : hornerAt{A}(add, mul, one, g(j), c :: tail) = R[0]
+          unfold hornerAt
+          rw ← shape
+          exact restZero
+        have splitsC : SplitsAs(A, add, z, neg, mul, one, gs, listOf(g, j), c :: tail)
+          rw ← shape
+          exact ⟨gsList, rsList, restList, factors⟩
+        have stepped := SplitsAs.step at A, add, z, neg, mul, one, gs, listOf(g, j), c, g(j), tail
+          with comm, splitsC, aIn, root
+        have oneIn : R[1] ∈ R by typecheck
+        have quotientList := hornerQuotient.closed at A, add, z, neg, mul, one, R[1], g(j), tail
+          with comm, oneIn, aIn
+        have quotientLength := hornerQuotient.length at A, add, z, neg, mul, one, R[1], g(j), tail
+          with comm, oneIn, aIn
+        refine ⟨hornerQuotient{A}(add, mul, one, g(j), tail), quotientList, ?_, ?_⟩
+        . rw listOf
+          exact stepped
+        . rw quotientLength
+          rw [shape, length.cons] at restSize
+          have tailSize := Naturals.injective.succ with restSize
+          rw [shape, length.cons, tailSize] at total
+          rw tailSize
+          exact stages.next at j, n, q with total
+
+
+-- q distinct roots of X^q − X split it: divide them out one at a time.
+theorem SplitsAs.of_injective (g : Set) (gs : List(A)) (q : Nat)
+  requires power : PowerCoefficients(A, add, z, neg, mul, one, gs, q)
+  requires size : length{A}(gs) = q
+  requires injective : InjectiveBetween(g, q, A)
+  requires roots : ∀ i ∈ q, monoidPow(mul, one, g(i), q) = g(i)
+  shows SplitsAs(A, add, z, neg, mul, one, gs, listOf(g, q), [])
+proof
+  have comm := IsField.comm_ring with field
+  have stages : ∀ k ∈ ℕ, k ≤ q → ∃ hs, List(A, hs) ∧
+      SplitsAs(A, add, z, neg, mul, one, gs, listOf(g, k), hs) ∧ k + length{A}(hs) = q
+    intros k kIn
+    have kNat := nat.omega.backward with kIn
+    exact SplitsAs.of_injective_stage at A, add, z, neg, mul, one, g, gs, q, k
+      with field, power, size, injective, roots
+  have qIn := nat.omega.forward with *
+  obtain ⟨hs, hsList, splits, total⟩ := stages with q, qIn, (stages.reach at q)
+  have noRest := stages.rest with total
+  have criterion := length.nil_iff at A, hs with hsList
+  have empty := criterion.forward with noRest
+  rw empty at splits
+  exact splits
+
+end Distinct
