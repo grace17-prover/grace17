@@ -103,7 +103,8 @@ the blueprint places each use in one named theorem:
 | `Los.sentence`, `Los.almost_all`, `diagonal.elementary`, `ultrapower.elementarily_equivalent` | through `Los.theorem`; `Los.sentence` also takes its representatives from `productUniverse.nonempty` | no, in general |
 | `Satisfiable.models_family` | a model for each finite part, chosen from a set of models of least rank (Scott's trick) | no |
 | `compactness` | the three uses above; `compactness.iff`, `Entails.finite_part`, and `compactness.infinite_model` through it | compactness is equivalent to the ultrafilter lemma over ZF |
-| `LowenheimSkolem.downward` | Skolem witnesses | no, in general |
+| `LowenheimSkolem.downward` | Skolem witnesses, picked by one choice function on the subsets of the universe; the countable union of the stages | no, in general |
+| `LowenheimSkolem.countable_model`, `LosVaught.test` | through `LowenheimSkolem.downward` | no, in general |
 | `Steinitz.isomorphic` (optional route only) | transcendence bases by Zorn | no |
 | `transfer`, `transfer.sentence`, `hyperField.elementarily_equivalent` | Łoś for an ultrapower of ℝ (`diagonal.elementary`, `ultrapower.elementarily_equivalent`) | no, in general |
 | `hyperField.ordered_field`, `star.ring_hom` | the ordered field axioms are read off `hyperField.elementarily_equivalent` | yes: each law can be checked index by index, the inverse taken pointwise by the real inverse |
@@ -157,6 +158,14 @@ ranks (`SubsetChoice`). Scott's trick itself is ZF: the least ranks are
 collected by the `defimage` `leastRanks` and `LeastModelRank.exists` is
 Choice-free, as are the finite intersection property
 (`aboveFamily.finite_intersection`) and everything about `atLeast(n)`.
+The audit of LowenheimSkolem shows Choice in `LowenheimSkolem.downward`
+(the choice function `SubsetChoice` that answers every query, and the
+countable union of the countable stages, `Countable.union`, in the private
+`skolemHull.countable`), and in `LowenheimSkolem.countable_model` and
+`LosVaught.test` through it. The countability of the syntax
+(`terms.countable`, `formulas.countable`) is ZF: terms, argument lists,
+and formulas are coded by explicit structural recursion into ℕ through
+the pairing of ℕ × ℕ, as are lists over a countable set.
 The audit of Fields shows no Choice in any of its theorems. The audit of
 Hyperreals shows Choice in `transfer`, `transfer.sentence`, and
 `hyperField.elementarily_equivalent`, each through `Los.theorem` (the
@@ -544,6 +553,25 @@ theorem integral.standard_part (f : Set) (A B I : Real)
   model of each finite part (Scott's trick bounds their ranks so the
   choice is from a set); each σ ∈ T holds on `above(T, {σ})`, so by Łoś in
   the ultraproduct.
+- **Löwenheim–Skolem**: the syntax is countable by explicit codes
+  (`termCode`, `formulaCode`: a tag for each constructor paired with the
+  codes of its fields, injective by structural induction over the terms
+  together with the argument lists of lists of terms). For the downward
+  theorem a query is a formula φ, a variable x, and a finite list ps of
+  parameters, read as the assignment sending vᵢ to the i-th entry of ps
+  (and to a fixed b₀ past its end); one choice function on the subsets of
+  N picks an answer b with N ⊨ φ[ps, x ↦ b] when there is one. Stage 0
+  is A ∪ {b₀}, and stage n + 1 adds the answers to the queries with
+  parameters from stage n and the values of the operations on its tuples;
+  each stage is countable (a countable image of formulas × ℕ × lists), so
+  their union is, by `Countable.union`. It is closed under the operations,
+  so it carries the induced substructure, and it passes the Tarski–Vaught
+  test: the finitely many free variables of φ are below some m, the first
+  m values of an assignment lie in one stage, and by the coincidence lemma
+  the query with those m values as parameters asks the same question. The
+  countable model is the hull of ∅ in any model; Łoś–Vaught takes
+  countable models of T ∪ {σ} and T ∪ {¬σ}, which categoricity makes
+  isomorphic.
 - **Nonstandard arithmetic**: by `ultrapower.elementarily_equivalent`,
   the ultrapower satisfies true arithmetic; {k | n < k} is cofinite, so by
   `Nonprincipal.cofinite` and the relation rule the class of the identity
@@ -1267,7 +1295,7 @@ private to its module`) until a new session.
 | Ultraproduct | 41 | 41 | 0 |
 | Los | 21 | 21 | 0 |
 | Compactness | 21 | 21 | 0 |
-| LowenheimSkolem | 5 | 0 | 5 |
+| LowenheimSkolem | 53 | 53 | 0 |
 | BackAndForth | 47 | 47 | 0 |
 | DenseOrders | 12 | 0 | 12 |
 | Arithmetic | 9 | 0 | 9 |
@@ -1289,7 +1317,7 @@ private to its module`) until a new session.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **904** | **806** | **98** |
+| **total** | **952** | **859** | **93** |
 <!-- /blueprint-status -->
 
 Changes to proved modules for Nonstandard: in Hyperreals, `star.apply`,
@@ -1328,6 +1356,12 @@ Statements found false as first written, and restated:
   B = {0}, A ∩ B is in U but A is not, since U holds only subsets of I.
 
 Statements that could not be proved as first written, and restated:
+
+- `LowenheimSkolem.countable_model` now requires `Theory(L, T)`. The
+  elementary substructure agrees with the model on formulas of L, but T
+  was any set, and satisfaction of a set outside `formulas(L)` is not
+  constrained by any law, so nothing carries it to the substructure.
+  `LosVaught.test`, its only use, already requires `Theory(L, T)`.
 
 - `MuchnikSequence` is now `MuchnikSequence(x, β)`, with
   `List(parametricPolys(x), β)` and the list functions on β read over
