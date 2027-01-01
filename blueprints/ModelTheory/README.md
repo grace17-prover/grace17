@@ -918,6 +918,59 @@ The remaining halves of FiniteFields (fields of order pⁿ, the closure of
 𝔽ₚ) need splitting fields and belong to one algebra agent; Steinitz,
 now optional, goes to the same agent if it is wanted.
 
+## Finite fields of every order and the closure of 𝔽ₚ: the plan
+
+Cumulus has one-variable polynomials as Horner coefficient lists
+(`monicValue`, `hornerAt`, synthetic division `hornerQuotient`), bundled
+polynomial rings with evaluation, derivatives (`partialDerivative.mul`,
+`.pow`), quotients by maximal ideals as fields, Zorn for maximal ideals,
+the binomial theorem and p ∣ C(p, j), and finite spans of algebraic
+elements (`AlgebraicOver.finite_adjoin`). It has no degree theory for
+products and no construction of extension fields. I take the route that
+needs the least of both: a polynomial is a monic coefficient list, a root
+in an extension S along f : K → S is `monicValue(f, …, x, cs) = 0`, and
+the only polynomial ring I use is K[X] itself.
+
+1. **Frobenius** (new module). In a commutative ring with p · 1 = 0,
+   (a + b)ᵖ = aᵖ + bᵖ by the binomial theorem, so x ↦ x^q, q = pⁿ, is
+   additive; it is multiplicative always and sends −a to −aᵠ. In a field
+   the fixed points of x ↦ x^q are closed under the field operations.
+2. **RootAdjunction** (new module). A monic g of positive degree over a
+   field K has a root in a field extension: K[X]/M for a maximal M ⊇ (g),
+   with K mapping in through the constants and the class of X a root.
+   The work is that (g) is proper, by leading coefficients of Horner
+   forms: g·h has the top coefficient of h at degree deg g + deg h, and 1
+   has none there. Choice enters once, for the maximal ideal (Zorn). A ZF
+   route exists (an irreducible factor by induction on the degree and
+   Bézout in K[X]) and needs the division algorithm, which Cumulus lacks.
+3. **SplittingRoots** (new module). For q = pⁿ and g = X^q − X, divide
+   out distinct roots r₁, …, r_k one at a time by synthetic division,
+   keeping g(x) = (x − r₁)⋯(x − r_k)·h(x) for x in every commutative ring
+   over K. While k < q, h has positive degree; adjoin a root y of h. It is
+   a root of g, and it is new: if h(r_i) = 0 then, read in K[X] at X,
+   g = (X − r_i)²·E, so the derivative g′ = q·X^(q−1) − 1 = −1 vanishes
+   at r_i. After q steps h is 1, so the roots of g are exactly the q
+   distinct r_i, and they form a subfield by (1): a field of order pⁿ
+   (`FiniteField.exists_of_order`). The step runs over any field of
+   characteristic p, so repeating it gives, for each N, a field where
+   X^(pᵐ) − X has pᵐ distinct roots for every m ≤ N.
+4. **The closure of 𝔽ₚ** (new module). Compactness gives a field Ω of
+   characteristic p with pᵐ distinct roots of X^(pᵐ) − X for every m ≥ 1
+   (one sentence for each m, each finite part satisfied by the field of
+   step 3); dividing them out as in (3), X^(pᵐ) − X = ∏ (X − r) over them
+   in every extension of Ω. K = {x ∈ Ω | x^(pᵐ) = x for some m ≥ 1} is a
+   subfield by (1), countable (a countable union of finite sets) and
+   locally finite (finitely many elements are fixed by one common power).
+   It is algebraically closed: a monic h over K has its coefficients in
+   one finite E = {x | x^(pᴺ) = x}; adjoin a root α of h over Ω. The span
+   of E[α] is finite (`AlgebraicOver.finite_adjoin` over a finite E), so
+   the Frobenius powers of α repeat, and injectivity gives α^(pᵐ) = α;
+   the product form puts α among the roots in Ω, which lie in K. Choice
+   enters through compactness (the ultrafilter) and the root adjunction.
+   The directed union of the 𝔽_{p^{n!}} of the first plan needs
+   embeddings between finite fields and a colimit construction, which is
+   more work than the compactness route.
+
 ## Tarski's theorem: the route
 
 Three routes to the completeness of the theory of real closed fields were
