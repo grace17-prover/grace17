@@ -311,10 +311,12 @@ proof
 theorem above (k : Nat)
   shows k + 1 ∈ {n ∈ ℕ | k < n}
 proof
-  have member : k + 1 ∈ ℕ by typecheck
-  have below : k < k + 1 by arith
-  exact ⟨member, below⟩
+  simp
+  arith
 ```
+
+`simp` opens the set-builder into `k + 1 ∈ ℕ ∧ k < k + 1`, settles the
+typing fact `k + 1 ∈ ℕ` itself, and leaves `k < k + 1` to `arith`.
 
 ZFC has no binders in terms, so Grace17 reads a set-builder as a
 definitional extension, as it reads a lambda (see
@@ -326,9 +328,17 @@ therefore the same term in every statement and module, whatever its bound
 variables are called, so `{x ∈ A | ∃ y, y ∈ x} ⊆ {z ∈ A | ∃ w, w ∈ z}` holds
 by `exact` from its own hypothesis. Its one law is the membership property
 every Separation definition has, `t ∈ {x ∈ A | P(x)} ↔ t ∈ A ∧ P(t)`, so
-`obtain`, `simp`, `ext`, `rcases`, and `unfold` treat it as they treat a
-named set-builder. It prints back as written, and its name never appears in
-search results or suggestions.
+`obtain`, `ext`, `rcases`, and `unfold` treat it as they treat a named
+set-builder. `simp` opens it by itself, since it is notation rather than
+an abstraction I chose to name; a set named by `def` stays closed under
+plain `simp` and opens with `simp [name]`. It prints back as written, and
+its name never appears in search results or suggestions.
+
+This keeps the theory first-order ZFC for the reason a lambda does: ZFC
+proves, by Separation and Extensionality, that for all values of the
+parameters there is exactly one set with those elements, so a symbol for
+it is a conservative and eliminable definitional extension (see
+[how a lambda stays in first-order ZFC](notation.md#how-a-lambda-stays-in-first-order-zfc)).
 
 Two modules that do not import each other may each use the same
 set-builder, and so each define it; a module importing both meets the
