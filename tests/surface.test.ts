@@ -540,7 +540,7 @@ proof
 ` }], ["lib"]);
   const trace = kernel.theoremTacticTraces.get("Search2.image_in")!;
   const items = trace.steps[0]!.info!.items as string[];
-  assert.equal(items[0], "exact FunctionBetween.apply_closed at f, A, B, Xₖ with fFunction, (inA at k with hk)");
+  assert.equal(items[0], "exact FunctionBetween.apply_closed with fFunction, (inA at k with hk)");
   assert.ok(items.every(item => !item.endsWith("with *")), items.join("; "));
   // The spelled suggestion checks when written out, _root_ names included.
   const kernel2 = createZfgKernel();

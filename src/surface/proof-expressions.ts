@@ -2008,6 +2008,10 @@ export interface SuggestedApplication {
   readonly reference: string;
   readonly local?: boolean;
   readonly arguments: readonly Term[];
+  /** Whether matching the conclusion against the goal fixes every argument, so `at` may be left out. */
+  readonly goalDetermined?: boolean;
+  /** For each premise, whether it alone fixes the arguments the conclusion leaves open. */
+  readonly premiseDetermines?: readonly boolean[];
   /** How exact? discharged each premise, parallel to the premises it closed. */
   readonly evidence?: readonly { readonly formula: Formula; readonly text: string; readonly routine: boolean }[];
 }
@@ -2059,8 +2063,19 @@ export function exactSuggestions(kernel: Kernel, current: TacticGoal, scope: Sur
     if (solved && formulaEquals(kernel.checkProof(proof, current.assumptions), current.goal)) {
       // The premises are written out as the search discharged them: a local
       // fact by name, a specialized one as `(fact at terms with guards)`, and
-      // a routine typing fact as `assumption`.
-      const command = application.command.replace(/^apply /, "exact ") + (spelled.length ? ` with ${spelled.join(", ")}` : "");
+      // a routine typing fact as `assumption`. exact matches the conclusion
+      // against the goal and discharges typing premises itself, so when the
+      // goal fixes every argument the `at` list is left out, and a `with`
+      // list of routine typing facts alone is too: `exact integerAbs.triangle`.
+      // An argument the conclusion leaves open, the B of A ⊆ B → B ⊆ C →
+      // A ⊆ C, is fixed by a named fact for a premise that mentions it.
+      const routineOnly = discharged.every(item => item.routine);
+      const open = application.arguments.length && !application.goalDetermined;
+      const namedFix = open && application.premiseDetermines !== undefined && discharged.length === application.premiseDetermines.length &&
+        application.premiseDetermines.some((fixes, index) => fixes && !discharged[index]!.routine) &&
+        application.premiseDetermines.every((fixes, index) => !fixes || !discharged[index]!.routine);
+      const command = (application.goalDetermined || namedFix ? `exact ${application.reference}` : application.command.replace(/^apply /, "exact "))
+        + (spelled.length && !routineOnly ? ` with ${spelled.join(", ")}` : "");
       // A result whose premises are the mathematics in scope ranks above one
       // the typing closes for it, and a short name above a _root_ one.
       result.push({ command, proof, premises: [], name: application.name, reference: application.reference, arguments: application.arguments,
@@ -2333,11 +2348,16 @@ export function suggestApplication(
   const displayedArguments = signature?.parameters.length === arguments_.length
     ? arguments_.filter((_, index) => !signature.parameters[index]!.implicit)
     : arguments_;
+  const conclusionVariables = freeFormulaVariables(conclusion);
+  const open = variables.filter(variable => !conclusionVariables.has(variable));
+  const premiseVariables = premises.map(premise => freeFormulaVariables(premise));
   return {
     command: `apply ${reference}${displayedArguments.length ? ` at ${displayedArguments.map(formatTerm).join(", ")}` : ""}`,
     proof,
     premises: instantiatedPremises,
     name, reference, arguments: displayedArguments,
+    goalDetermined: open.length === 0,
+    premiseDetermines: premiseVariables.map(names => open.some(variable => names.has(variable))),
   };
 }
 
