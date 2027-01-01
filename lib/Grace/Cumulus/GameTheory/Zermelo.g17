@@ -1,0 +1,732 @@
+-- Zermelo's theorem: in a finite game of perfect information with outcomes
+-- loss, draw, and win, backward induction gives every position a value that
+-- each player can guarantee; so exactly one player can force a win, or each
+-- can force at least a draw.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.GameTheory.Zermelo
+import GameGraph
+import Cardinal.LeastCode
+import List.IfThenElse
+import Cardinal.CountableClosure
+
+-- Outcomes are 0 (II wins), 1 (a draw), and 2 (I wins), ordered by inclusion.
+theorem outcomes.cases (i : Set)
+  requires member : i ∈ 3
+  shows i = 0 ∨ i = 1 ∨ i = 2
+proof
+  have s1 := membership.successor_set{n := 1} at i with *
+  have s2 := membership.successor_set{n := 2} at i with *
+  have first := membership.one at i
+  tauto
+
+theorem natural.le_iff_subset (a b : Nat)
+  shows a ≤ b ↔ a ⊆ b
+proof
+  have aOrdinal := Ordinal.natural at a
+  have bOrdinal := Ordinal.natural at b
+  have bridge := Ordinal.subset_iff_member_next with aOrdinal, bOrdinal
+  have successor := next.natural at b
+  rw ← successor at bridge
+  constructor
+  . intro le
+    have less : a < succ(b) by arith
+    have member := membership.of_Less at a, succ(b) with *
+    exact bridge.backward with (member with less)
+  . intro subset
+    have member := bridge.forward with subset
+    have less := Less.of_membership at a, succ(b)
+    have lt := less with member
+    arith
+
+theorem outcomes.union_member (R : Set)
+  requires outcomes : R ⊆ 3
+  requires inhabited : Nonempty(R)
+  shows ⋃ R ∈ R
+proof
+  have ordinals : ∀ α ∈ R, α ∈ Ordinal
+    intros α hα
+    have three := Ordinal.natural at 3
+    exact Ordinal.member with three, (outcomes with α, hα)
+  have greatest : ∀ k ∈ R, (∀ r ∈ R, r ⊆ k) → ⋃ R ∈ R
+    intros k hk below
+    have upper := Ordinal.union_least with below
+    have lower := Ordinal.union_upper with hk
+    have equal : ⋃ R = k by exact Subset.antisymmetric with upper, lower
+    rwa equal
+  have zeroOne : 0 ⊆ 1 by exact natural.le_iff_subset.forward at 0, 1 with (by arith)
+  have zeroTwo : 0 ⊆ 2 by exact natural.le_iff_subset.forward at 0, 2 with (by arith)
+  have oneTwo : 1 ⊆ 2 by exact natural.le_iff_subset.forward at 1, 2 with (by arith)
+  have zeroZero := Subset.reflexive at 0
+  have oneOne := Subset.reflexive at 1
+  have twoTwo := Subset.reflexive at 2
+  by_cases two : 2 ∈ R
+  . apply greatest with 2, two
+    intros r hr
+    have cases := outcomes.cases with (outcomes with r, hr)
+    rcases cases with r0 | r1 | r2
+    . rwa r0
+    . rwa r1
+    . rwa r2
+  . by_cases one : 1 ∈ R
+    . apply greatest with 1, one
+      intros r hr
+      have cases := outcomes.cases with (outcomes with r, hr)
+      rcases cases with r0 | r1 | r2
+      . rwa r0
+      . rwa r1
+      . rw r2 at hr
+        contradiction
+    . obtain ⟨z, hz⟩ := inhabited
+      have zCases := outcomes.cases with (outcomes with z, hz)
+      have zero : 0 ∈ R
+        rcases zCases with z0 | z1 | z2
+        . rwa z0 at hz
+        . rw z1 at hz
+          contradiction
+        . rw z2 at hz
+          contradiction
+      apply greatest with 0, zero
+      intros r hr
+      have cases := outcomes.cases with (outcomes with r, hr)
+      rcases cases with r0 | r1 | r2
+      . rwa r0
+      . rw r1 at hr
+        contradiction
+      . rw r2 at hr
+        contradiction
+
+theorem outcomes.intersection_member (R : Set)
+  requires outcomes : R ⊆ 3
+  requires inhabited : Nonempty(R)
+  shows ⋂ R ∈ R
+proof
+  have ordinals : ∀ α ∈ R, α ∈ Ordinal
+    intros α hα
+    have three := Ordinal.natural at 3
+    exact Ordinal.member with three, (outcomes with α, hα)
+  have nonempty := Nonempty.ne_empty with inhabited
+  have least := Ordinal.intersection_least with ordinals, nonempty
+  exact least.left
+
+-- The value step: the outcome at a terminal position, else the best
+-- successor value for the player to move, the largest for I and the
+-- smallest for II.
+def valueStep (P E o u p R : Set) : Set :=
+  if moves(P, E, p) = ∅ then u(p) else (if o(p) = 0 then ⋃ R else ⋂ R)
+
+theorem gameValue.well_founded (P E o u : Set)
+  shows wellFoundedOn(gameOrder(P, E), P)
+proof
+  exact gameOrder.well_founded at P, E
+
+noncomputable well-founded def gameValue (P E o u p : Set) : Set
+  over P ordered by gameOrder(P, E)
+  certified by gameValue.well_founded
+  | p using history => valueStep(P, E, o, u, p, Relation.range(history))
+
+def successorValues (P E o u p : Set) : Set := { gameValue(P, E, o, u, q) | q ∈ moves(P, E, p) }
+
+theorem gameValue.successors (P E o u p : Set)
+  requires game : GameGraph(P, E)
+  requires hp : p ∈ P
+  shows gameValue(P, E, o, u, p) = valueStep(P, E, o, u, p, successorValues(P, E, o, u, p))
+proof
+  have equation := gameValue.equation.direct at P, E, o, u, p with hp
+  have same : Relation.range(gameValue.history(P, E, o, u, p)) = successorValues(P, E, o, u, p)
+    ext z
+    constructor
+    . intro member
+      obtain ⟨bounded, source, pair⟩ := Relation.range.membership.forward with member
+      obtain ⟨y, hy, earlier, equal⟩ := gameValue.history.membership.forward with pair
+      obtain ⟨sameSource, sameValue⟩ := orderedPair.injective with equal
+      have order := gameOrder.relates at P, E, p, y with game
+      have parts := order.forward with earlier
+      apply successorValues.membership.backward
+      witness y
+      constructor
+      . exact parts.right
+      . rw sameValue
+    . intro member
+      obtain ⟨q, hq, value⟩ := successorValues.membership.forward with member
+      have order := gameOrder.relates at P, E, p, q with game
+      have related := order.backward with ⟨hp, hq⟩
+      have qParts := moves.membership.forward with hq
+      have pair : (q, gameValue(P, E, o, u, q)) ∈ gameValue.history(P, E, o, u, p)
+        exact gameValue.history.membership.backward with ⟨q, qParts.left, related, rfl⟩
+      have rangeMember := Relation.range.contains with pair
+      rwa ← value
+  rw same at equation
+  exact equation
+
+theorem gameValue.outcome (P E o u : Set)
+  requires game : GameGraph(P, E)
+  requires owners : o : P → 2
+  requires payoffs : u : P → 3
+  shows ∀ p ∈ P, gameValue(P, E, o, u, p) ∈ 3
+proof
+  induction p over P ordered by gameOrder(P, E) certified by gameOrder.well_founded at P, E
+  intros p hp ih
+  have step := gameValue.successors at P, E, o, u, p with game, hp
+  rw step
+  unfold valueStep
+  split
+  . exact FunctionBetween.apply_closed with payoffs, hp
+  . have values : successorValues(P, E, o, u, p) ⊆ 3
+      intros z hz
+      obtain ⟨q, hq, value⟩ := successorValues.membership.forward with hz
+      have qParts := moves.membership.forward with hq
+      have order := gameOrder.relates at P, E, p, q with game
+      have related := order.backward with ⟨hp, hq⟩
+      have inThree := ih with q, ⟨qParts.left, related⟩
+      rwa ← value
+    have inhabited : Nonempty(successorValues(P, E, o, u, p))
+      have movesInhabited : Nonempty(moves(P, E, p)) by exact Nonempty.of_ne_empty with h
+      obtain ⟨q, hq⟩ := movesInhabited
+      witness gameValue(P, E, o, u, q)
+      exact successorValues.membership.backward with ⟨q, hq, rfl⟩
+    split
+    . have member := outcomes.union_member with values, inhabited
+      exact values with member
+    . have member := outcomes.intersection_member with values, inhabited
+      exact values with member
+
+theorem successorValues.outcomes (P E o u p : Set)
+  requires game : GameGraph(P, E)
+  requires owners : o : P → 2
+  requires payoffs : u : P → 3
+  requires nonterminal : moves(P, E, p) ≠ ∅
+  shows successorValues(P, E, o, u, p) ⊆ 3 ∧ Nonempty(successorValues(P, E, o, u, p))
+proof
+  have outcomes := gameValue.outcome with game, owners, payoffs
+  constructor
+  . intros z hz
+    obtain ⟨q, hq, value⟩ := successorValues.membership.forward with hz
+    have qParts := moves.membership.forward with hq
+    have inThree := outcomes with q, qParts.left
+    rwa ← value
+  . have movesInhabited : Nonempty(moves(P, E, p)) by exact Nonempty.of_ne_empty with nonterminal
+    obtain ⟨q, hq⟩ := movesInhabited
+    witness gameValue(P, E, o, u, q)
+    exact successorValues.membership.backward with ⟨q, hq, rfl⟩
+
+-- At a position with a move, some move keeps the value.
+theorem gameValue.optimal_move (P E o u p : Set)
+  requires game : GameGraph(P, E)
+  requires owners : o : P → 2
+  requires payoffs : u : P → 3
+  requires hp : p ∈ P
+  requires nonterminal : moves(P, E, p) ≠ ∅
+  shows ∃ q ∈ moves(P, E, p), gameValue(P, E, o, u, q) = gameValue(P, E, o, u, p)
+proof
+  obtain ⟨values, inhabited⟩ := successorValues.outcomes with game, owners, payoffs, nonterminal
+  have step := gameValue.successors at P, E, o, u, p with game, hp
+  unfold valueStep at step
+  simp [nonterminal] at step
+  by_cases first : o(p) = 0
+  . simp [first] at step
+    have member := outcomes.union_member with values, inhabited
+    obtain ⟨q, hq, value⟩ := successorValues.membership.forward with member
+    witness q
+    constructor
+    . exact hq
+    . rw [step, value]
+  . simp [first] at step
+    have member := outcomes.intersection_member with values, inhabited
+    obtain ⟨q, hq, value⟩ := successorValues.membership.forward with member
+    witness q
+    constructor
+    . exact hq
+    . rw [step, value]
+
+-- A strategy for player i picks a move at every position of i with a move.
+predicate StrategyFor (P E o i σ : Set) :=
+  FunctionBetween(σ, P, P) ∧ ∀ p ∈ P, o(p) = i → moves(P, E, p) ≠ ∅ → σ(p) ∈ moves(P, E, p)
+
+-- The play when I follows σ and II follows τ: the outcome it reaches.
+def nextPosition (o σ τ p : Set) : Set := if o(p) = 0 then σ(p) else τ(p)
+
+-- The values a history assigns to q, and the value when there is one.
+def historyValues (H q : Set) : Set := { v ∈ Relation.range(H) | (q, v) ∈ H }
+def historyAt (H q : Set) : Set := ⋃ historyValues(H, q)
+
+def outcomeStep (P E u p next H : Set) : Set :=
+  if moves(P, E, p) = ∅ then u(p) else historyAt(H, next)
+
+theorem outcome.well_founded (P E o u σ τ : Set)
+  shows wellFoundedOn(gameOrder(P, E), P)
+proof
+  exact gameOrder.well_founded at P, E
+
+noncomputable well-founded def outcome (P E o u σ τ p : Set) : Set
+  over P ordered by gameOrder(P, E)
+  certified by outcome.well_founded
+  | p using history => outcomeStep(P, E, u, p, nextPosition(o, σ, τ, p), history)
+
+theorem outcome.terminal (P E o u σ τ p : Set)
+  requires hp : p ∈ P
+  requires terminal : moves(P, E, p) = ∅
+  shows outcome(P, E, o, u, σ, τ, p) = u(p)
+proof
+  have equation := outcome.equation.direct at P, E, o, u, σ, τ, p with hp
+  unfold outcomeStep at equation
+  simp [terminal] at equation
+  exact equation
+
+theorem outcome.step (P E o u σ τ p : Set)
+  requires game : GameGraph(P, E)
+  requires hp : p ∈ P
+  requires move : nextPosition(o, σ, τ, p) ∈ moves(P, E, p)
+  shows outcome(P, E, o, u, σ, τ, p) = outcome(P, E, o, u, σ, τ, nextPosition(o, σ, τ, p))
+proof
+  have equation := outcome.equation.direct at P, E, o, u, σ, τ, p with hp
+  have nonterminal : moves(P, E, p) ≠ ∅
+    intro empty
+    rw empty at move
+    exact set.empty with move
+  unfold outcomeStep at equation
+  simp [nonterminal] at equation
+  have moveParts := moves.membership.forward with move
+  have order := gameOrder.relates at P, E, p, nextPosition(o, σ, τ, p) with game
+  have related := order.backward with ⟨hp, move⟩
+  have pair : (nextPosition(o, σ, τ, p), outcome(P, E, o, u, σ, τ, nextPosition(o, σ, τ, p))) ∈ outcome.history(P, E, o, u, σ, τ, p)
+    exact outcome.history.membership.backward with ⟨nextPosition(o, σ, τ, p), moveParts.left, related, rfl⟩
+  have single : historyValues(outcome.history(P, E, o, u, σ, τ, p), nextPosition(o, σ, τ, p)) = {outcome(P, E, o, u, σ, τ, nextPosition(o, σ, τ, p))}
+    ext v
+    constructor
+    . intro member
+      obtain ⟨inRange, edge⟩ := historyValues.membership.forward with member
+      obtain ⟨y, hy, earlier, equal⟩ := outcome.history.membership.forward with edge
+      obtain ⟨sameSource, sameValue⟩ := orderedPair.injective with equal
+      rw [sameValue, ← sameSource]
+      exact singleton.self
+    . intro member
+      have same := singleton.membership.forward with member
+      rw same
+      have rangeMember := Relation.range.contains with pair
+      exact historyValues.membership.backward with ⟨rangeMember, pair⟩
+  unfold historyAt at equation
+  rw [single, union.singleton] at equation
+  exact equation
+
+theorem players.cases (i : Set)
+  requires member : i ∈ 2
+  shows i = 0 ∨ i = 1
+proof
+  have s1 := membership.successor_set{n := 1} at i with *
+  have first := membership.one at i
+  tauto
+
+-- A selector picks, at every position with a move, a move keeping the value.
+predicate OptimalSelector (P E o u s : Set) :=
+  FunctionBetween(s, P, P) ∧ ∀ p ∈ P, moves(P, E, p) ≠ ∅ →
+    s(p) ∈ moves(P, E, p) ∧ gameValue(P, E, o, u, s(p)) = gameValue(P, E, o, u, p)
+
+theorem OptimalSelector.strategy (P E o u s i : Set)
+  requires selector : OptimalSelector(P, E, o, u, s)
+  shows StrategyFor(P, E, o, i, s)
+proof
+  obtain ⟨sFunction, optimal⟩ := selector
+  constructor
+  . exact sFunction
+  . intros p hp owner nonterminal
+    have parts := optimal with p, hp, nonterminal
+    exact parts.left
+
+theorem gameValue.terminal (P E o u p : Set)
+  requires game : GameGraph(P, E)
+  requires hp : p ∈ P
+  requires terminal : moves(P, E, p) = ∅
+  shows gameValue(P, E, o, u, p) = u(p)
+proof
+  have step := gameValue.successors at P, E, o, u, p with game, hp
+  unfold valueStep at step
+  simp [terminal] at step
+  exact step
+
+-- The value at a position of I bounds every successor value, and at a
+-- position of II every successor value bounds it.
+theorem gameValue.bounds (P E o u p q : Set)
+  requires game : GameGraph(P, E)
+  requires owners : o : P → 2
+  requires payoffs : u : P → 3
+  requires hp : p ∈ P
+  requires hq : q ∈ moves(P, E, p)
+  shows (o(p) = 0 → gameValue(P, E, o, u, q) ⊆ gameValue(P, E, o, u, p)) ∧
+        (o(p) ≠ 0 → gameValue(P, E, o, u, p) ⊆ gameValue(P, E, o, u, q))
+proof
+  have nonterminal : moves(P, E, p) ≠ ∅
+    intro empty
+    rw empty at hq
+    exact set.empty with hq
+  obtain ⟨values, inhabited⟩ := successorValues.outcomes with game, owners, payoffs, nonterminal
+  have member : gameValue(P, E, o, u, q) ∈ successorValues(P, E, o, u, p)
+    exact successorValues.membership.backward with ⟨q, hq, rfl⟩
+  have step := gameValue.successors at P, E, o, u, p with game, hp
+  unfold valueStep at step
+  simp [nonterminal] at step
+  constructor
+  . intro first
+    simp [first] at step
+    rw step
+    exact union.subset_of_member with member
+  . intro second
+    simp [second] at step
+    rw step
+    have ordinals : ∀ α ∈ successorValues(P, E, o, u, p), α ∈ Ordinal
+      intros α hα
+      have three := Ordinal.natural at 3
+      exact Ordinal.member with three, (values with α, hα)
+    have nonempty := Nonempty.ne_empty with inhabited
+    have least := Ordinal.intersection_least with ordinals, nonempty
+    exact least.right with gameValue(P, E, o, u, q), member
+
+-- Following an optimal selector, I gets at least the value against any
+-- strategy of II.
+theorem OptimalSelector.first_guarantee (P E o u s τ : Set)
+  requires game : GameGraph(P, E)
+  requires owners : o : P → 2
+  requires payoffs : u : P → 3
+  requires selector : OptimalSelector(P, E, o, u, s)
+  requires strategy : StrategyFor(P, E, o, 1, τ)
+  shows ∀ p ∈ P, gameValue(P, E, o, u, p) ⊆ outcome(P, E, o, u, s, τ, p)
+proof
+  induction p over P ordered by gameOrder(P, E) certified by gameOrder.well_founded at P, E
+  intros p hp ih
+  by_cases terminal : moves(P, E, p) = ∅
+  . have value := gameValue.terminal at P, E, o, u, p with game, hp, terminal
+    have result := outcome.terminal at P, E, o, u, s, τ, p with hp, terminal
+    rw [value, result]
+    exact Subset.reflexive
+  . obtain ⟨sFunction, optimal⟩ := selector
+    obtain ⟨τFunction, τMoves⟩ := strategy
+    by_cases first : o(p) = 0
+    . have next : nextPosition(o, s, τ, p) = s(p)
+        unfold nextPosition
+        simp [first]
+      obtain ⟨move, keep⟩ := optimal with p, hp, terminal
+      have nextMove : nextPosition(o, s, τ, p) ∈ moves(P, E, p) by rwa next
+      have step := outcome.step at P, E, o, u, s, τ, p with game, hp, nextMove
+      rw [step, next]
+      have order := gameOrder.relates at P, E, p, s(p) with game
+      have related := order.backward with ⟨hp, move⟩
+      have moveParts := moves.membership.forward with move
+      have bound := ih with s(p), ⟨moveParts.left, related⟩
+      rwa keep at bound
+    . have next : nextPosition(o, s, τ, p) = τ(p)
+        unfold nextPosition
+        simp [first]
+      have owner := FunctionBetween.apply_closed with owners, hp
+      have ownerCases := players.cases with owner
+      have second : o(p) = 1
+        cases ownerCases with zero | one
+        . contradiction
+        . exact one
+      have move := τMoves with p, hp, second, terminal
+      have nextMove : nextPosition(o, s, τ, p) ∈ moves(P, E, p) by rwa next
+      have step := outcome.step at P, E, o, u, s, τ, p with game, hp, nextMove
+      rw [step, next]
+      have order := gameOrder.relates at P, E, p, τ(p) with game
+      have related := order.backward with ⟨hp, move⟩
+      have moveParts := moves.membership.forward with move
+      have bound := ih with τ(p), ⟨moveParts.left, related⟩
+      have bounds := gameValue.bounds with game, owners, payoffs, hp, move
+      have below := bounds.right with first
+      exact Subset.transitive with below, bound
+
+-- Following an optimal selector, II holds I to at most the value against any
+-- strategy of I.
+theorem OptimalSelector.second_guarantee (P E o u s σ : Set)
+  requires game : GameGraph(P, E)
+  requires owners : o : P → 2
+  requires payoffs : u : P → 3
+  requires selector : OptimalSelector(P, E, o, u, s)
+  requires strategy : StrategyFor(P, E, o, 0, σ)
+  shows ∀ p ∈ P, outcome(P, E, o, u, σ, s, p) ⊆ gameValue(P, E, o, u, p)
+proof
+  induction p over P ordered by gameOrder(P, E) certified by gameOrder.well_founded at P, E
+  intros p hp ih
+  by_cases terminal : moves(P, E, p) = ∅
+  . have value := gameValue.terminal at P, E, o, u, p with game, hp, terminal
+    have result := outcome.terminal at P, E, o, u, σ, s, p with hp, terminal
+    rw [value, result]
+    exact Subset.reflexive
+  . obtain ⟨sFunction, optimal⟩ := selector
+    obtain ⟨σFunction, σMoves⟩ := strategy
+    by_cases first : o(p) = 0
+    . have next : nextPosition(o, σ, s, p) = σ(p)
+        unfold nextPosition
+        simp [first]
+      have move := σMoves with p, hp, first, terminal
+      have nextMove : nextPosition(o, σ, s, p) ∈ moves(P, E, p) by rwa next
+      have step := outcome.step at P, E, o, u, σ, s, p with game, hp, nextMove
+      rw [step, next]
+      have order := gameOrder.relates at P, E, p, σ(p) with game
+      have related := order.backward with ⟨hp, move⟩
+      have moveParts := moves.membership.forward with move
+      have bound := ih with σ(p), ⟨moveParts.left, related⟩
+      have bounds := gameValue.bounds with game, owners, payoffs, hp, move
+      have above := bounds.left with first
+      exact Subset.transitive with bound, above
+    . have next : nextPosition(o, σ, s, p) = s(p)
+        unfold nextPosition
+        simp [first]
+      obtain ⟨move, keep⟩ := optimal with p, hp, terminal
+      have nextMove : nextPosition(o, σ, s, p) ∈ moves(P, E, p) by rwa next
+      have step := outcome.step at P, E, o, u, σ, s, p with game, hp, nextMove
+      rw [step, next]
+      have order := gameOrder.relates at P, E, p, s(p) with game
+      have related := order.backward with ⟨hp, move⟩
+      have moveParts := moves.membership.forward with move
+      have bound := ih with s(p), ⟨moveParts.left, related⟩
+      rwa keep at bound
+
+-- The pairs (p, q) with q a value-keeping move from p, or p terminal.
+def optimalMoves (P E o u : Set) : Set :=
+  { z ∈ P × P | ∃ p ∈ P, ∃ q ∈ P, z = (p, q) ∧
+    (moves(P, E, p) = ∅ ∨ (q ∈ moves(P, E, p) ∧ gameValue(P, E, o, u, q) = gameValue(P, E, o, u, p))) }
+
+theorem optimalMoves.relates (P E o u p q : Set)
+  shows relates(optimalMoves(P, E, o, u), p, q) ↔ p ∈ P ∧ q ∈ P ∧
+    (moves(P, E, p) = ∅ ∨ (q ∈ moves(P, E, p) ∧ gameValue(P, E, o, u, q) = gameValue(P, E, o, u, p)))
+proof
+  constructor
+  . intro related
+    unfold relates at related
+    have parts := optimalMoves.membership.forward with related
+    obtain ⟨p2, hp2, q2, hq2, shape, condition⟩ := parts.right
+    obtain ⟨sameP, sameQ⟩ := orderedPair.injective with shape
+    rw [sameP, sameQ]
+    exact ⟨hp2, hq2, condition⟩
+  . intro parts
+    obtain ⟨hp, hq, condition⟩ := parts
+    unfold relates
+    apply optimalMoves.membership.backward
+    constructor
+    . exact product.pair with hp, hq
+    . exact ⟨p, hp, q, hq, rfl, condition⟩
+
+-- In a countable game an optimal selector exists without Choice: at each
+-- position take the value-keeping move of least code.
+theorem OptimalSelector.exists (P E o u : Set)
+  requires game : GameGraph(P, E)
+  requires owners : o : P → 2
+  requires payoffs : u : P → 3
+  requires countable : Countable(P)
+  shows ∃ s, OptimalSelector(P, E, o, u, s)
+proof
+  obtain ⟨g, code⟩ := countable
+  have offered : ∀ p ∈ P, ∃ q ∈ P, relates(optimalMoves(P, E, o, u), p, q)
+    intros p hp
+    by_cases terminal : moves(P, E, p) = ∅
+    . witness p
+      constructor
+      . exact hp
+      . apply optimalMoves.relates.backward
+        refine ⟨hp, hp, ?_⟩
+        left
+        exact terminal
+    . obtain ⟨q, hq, keep⟩ := gameValue.optimal_move with game, owners, payoffs, hp, terminal
+      have qParts := moves.membership.forward with hq
+      witness q
+      constructor
+      . exact qParts.left
+      . apply optimalMoves.relates.backward
+        refine ⟨hp, qParts.left, ?_⟩
+        right
+        exact ⟨hq, keep⟩
+  have function := leastCoded.function with code, offered
+  witness leastCoded(g, optimalMoves(P, E, o, u), P, P)
+  constructor
+  . exact function
+  . intros p hp terminal
+    have related := FunctionBetween.relates_apply with function, hp
+    have chosen := leastCoded.relates.forward with related
+    obtain ⟨inP, inP2, optimal, least⟩ := chosen
+    have condition := optimalMoves.relates.forward with optimal
+    obtain ⟨hp3, hq3, alternatives⟩ := condition
+    cases alternatives with empty | keep
+    . contradiction
+    . exact keep
+
+theorem nextPosition.move (P E o σ τ p : Set)
+  requires owners : o : P → 2
+  requires first : StrategyFor(P, E, o, 0, σ)
+  requires second : StrategyFor(P, E, o, 1, τ)
+  requires hp : p ∈ P
+  requires nonterminal : moves(P, E, p) ≠ ∅
+  shows nextPosition(o, σ, τ, p) ∈ moves(P, E, p)
+proof
+  obtain ⟨σFunction, σMoves⟩ := first
+  obtain ⟨τFunction, τMoves⟩ := second
+  unfold nextPosition
+  split
+  . exact σMoves with p, hp, h, nonterminal
+  . have owner := FunctionBetween.apply_closed with owners, hp
+    have ownerCases := players.cases with owner
+    cases ownerCases with zero | one
+    . contradiction
+    . exact τMoves with p, hp, one, nonterminal
+
+theorem outcome.outcome (P E o u σ τ : Set)
+  requires game : GameGraph(P, E)
+  requires owners : o : P → 2
+  requires payoffs : u : P → 3
+  requires first : StrategyFor(P, E, o, 0, σ)
+  requires second : StrategyFor(P, E, o, 1, τ)
+  shows ∀ p ∈ P, outcome(P, E, o, u, σ, τ, p) ∈ 3
+proof
+  induction p over P ordered by gameOrder(P, E) certified by gameOrder.well_founded at P, E
+  intros p hp ih
+  by_cases terminal : moves(P, E, p) = ∅
+  . have result := outcome.terminal at P, E, o, u, σ, τ, p with hp, terminal
+    rw result
+    exact FunctionBetween.apply_closed with payoffs, hp
+  . have move := nextPosition.move with owners, first, second, hp, terminal
+    have step := outcome.step at P, E, o, u, σ, τ, p with game, hp, move
+    have order := gameOrder.relates at P, E, p, nextPosition(o, σ, τ, p) with game
+    have related := order.backward with ⟨hp, move⟩
+    have moveParts := moves.membership.forward with move
+    rw step
+    exact ih with nextPosition(o, σ, τ, p), ⟨moveParts.left, related⟩
+
+-- Zermelo for countably many positions, which needs no Choice either.
+theorem zermelo.countable (P E o u p : Set)
+  requires game : GameGraph(P, E)
+  requires countable : Countable(P)
+  requires owners : o : P → 2
+  requires payoffs : u : P → 3
+  requires hp : p ∈ P
+  shows (∃ σ, StrategyFor(P, E, o, 0, σ) ∧ ∀ τ, StrategyFor(P, E, o, 1, τ) →
+           gameValue(P, E, o, u, p) ≤ outcome(P, E, o, u, σ, τ, p)) ∧
+        (∃ τ, StrategyFor(P, E, o, 1, τ) ∧ ∀ σ, StrategyFor(P, E, o, 0, σ) →
+           outcome(P, E, o, u, σ, τ, p) ≤ gameValue(P, E, o, u, p))
+proof
+  obtain ⟨s, selector⟩ := OptimalSelector.exists with game, owners, payoffs, countable
+  have sFirst := OptimalSelector.strategy at P, E, o, u, s, 0 with selector
+  have sSecond := OptimalSelector.strategy at P, E, o, u, s, 1 with selector
+  have values := gameValue.outcome with game, owners, payoffs
+  have value := values with p, hp
+  have valueNat := natural.member at 3 with value
+  constructor
+  . witness s
+    constructor
+    . exact sFirst
+    . intros τ strategy
+      have guarantee := OptimalSelector.first_guarantee with game, owners, payoffs, selector, strategy
+      have results := outcome.outcome with game, owners, payoffs, sFirst, strategy
+      have result := results with p, hp
+      have resultNat := natural.member at 3 with result
+      exact natural.le_iff_subset.backward with (guarantee with p, hp)
+  . witness s
+    constructor
+    . exact sSecond
+    . intros σ strategy
+      have guarantee := OptimalSelector.second_guarantee with game, owners, payoffs, selector, strategy
+      have results := outcome.outcome with game, owners, payoffs, strategy, sSecond
+      have result := results with p, hp
+      have resultNat := natural.member at 3 with result
+      exact natural.le_iff_subset.backward with (guarantee with p, hp)
+
+-- Zermelo, with the value as a guarantee for both players.
+theorem zermelo (P E o u p : Set)
+  requires game : GameGraph(P, E)
+  requires finite : Finite(P)
+  requires owners : o : P → 2
+  requires payoffs : u : P → 3
+  requires hp : p ∈ P
+  shows (∃ σ, StrategyFor(P, E, o, 0, σ) ∧ ∀ τ, StrategyFor(P, E, o, 1, τ) →
+           gameValue(P, E, o, u, p) ≤ outcome(P, E, o, u, σ, τ, p)) ∧
+        (∃ τ, StrategyFor(P, E, o, 1, τ) ∧ ∀ σ, StrategyFor(P, E, o, 0, σ) →
+           outcome(P, E, o, u, σ, τ, p) ≤ gameValue(P, E, o, u, p))
+proof
+  have countable := Countable.of_finite with finite
+  exact zermelo.countable with game, countable, owners, payoffs, hp
+
+theorem zermelo.trichotomy (P E o u p : Set)
+  requires game : GameGraph(P, E)
+  requires finite : Finite(P)
+  requires owners : o : P → 2
+  requires payoffs : u : P → 3
+  requires hp : p ∈ P
+  shows (∃ σ, StrategyFor(P, E, o, 0, σ) ∧ ∀ τ, StrategyFor(P, E, o, 1, τ) → outcome(P, E, o, u, σ, τ, p) = 2) ∨
+        (∃ τ, StrategyFor(P, E, o, 1, τ) ∧ ∀ σ, StrategyFor(P, E, o, 0, σ) → outcome(P, E, o, u, σ, τ, p) = 0) ∨
+        ((∃ σ, StrategyFor(P, E, o, 0, σ) ∧ ∀ τ, StrategyFor(P, E, o, 1, τ) → 1 ≤ outcome(P, E, o, u, σ, τ, p)) ∧
+         (∃ τ, StrategyFor(P, E, o, 1, τ) ∧ ∀ σ, StrategyFor(P, E, o, 0, σ) → outcome(P, E, o, u, σ, τ, p) ≤ 1))
+proof
+  have guarantees := zermelo with game, finite, owners, payoffs, hp
+  obtain ⟨firstGuarantee, secondGuarantee⟩ := guarantees
+  obtain ⟨σ, σStrategy, σBound⟩ := firstGuarantee
+  obtain ⟨τ, τStrategy, τBound⟩ := secondGuarantee
+  have values := gameValue.outcome with game, owners, payoffs
+  have value := values with p, hp
+  have cases := outcomes.cases with value
+  rcases cases with zero | one | two
+  . right
+    left
+    witness τ
+    constructor
+    . exact τStrategy
+    . intros σ2 strategy
+      have bound := τBound with σ2, strategy
+      rw zero at bound
+      have results := outcome.outcome with game, owners, payoffs, strategy, τStrategy
+      have result := results with p, hp
+      have resultNat := natural.member at 3 with result
+      arith
+  . right
+    right
+    constructor
+    . witness σ
+      constructor
+      . exact σStrategy
+      . intros τ2 strategy
+        have bound := σBound with τ2, strategy
+        rwa one at bound
+    . witness τ
+      constructor
+      . exact τStrategy
+      . intros σ2 strategy
+        have bound := τBound with σ2, strategy
+        rwa one at bound
+  . left
+    witness σ
+    constructor
+    . exact σStrategy
+    . intros τ2 strategy
+      have bound := σBound with τ2, strategy
+      rw two at bound
+      have results := outcome.outcome with game, owners, payoffs, σStrategy, strategy
+      have result := results with p, hp
+      have resultNat := natural.member at 3 with result
+      have below := Less.of_membership at outcome(P, E, o, u, σ, τ2, p), 3
+      have less := below with result
+      arith
+
+-- At most one of the three cases holds.
+theorem zermelo.exclusive (P E o u p : Set)
+  shows ¬((∃ σ, StrategyFor(P, E, o, 0, σ) ∧ ∀ τ, StrategyFor(P, E, o, 1, τ) → outcome(P, E, o, u, σ, τ, p) = 2) ∧
+          (∃ τ, StrategyFor(P, E, o, 1, τ) ∧ ∀ σ, StrategyFor(P, E, o, 0, σ) → outcome(P, E, o, u, σ, τ, p) ≤ 1)) ∧
+        ¬((∃ τ, StrategyFor(P, E, o, 1, τ) ∧ ∀ σ, StrategyFor(P, E, o, 0, σ) → outcome(P, E, o, u, σ, τ, p) = 0) ∧
+          (∃ σ, StrategyFor(P, E, o, 0, σ) ∧ ∀ τ, StrategyFor(P, E, o, 1, τ) → 1 ≤ outcome(P, E, o, u, σ, τ, p)))
+proof
+  constructor
+  . intro both
+    obtain ⟨first, second⟩ := both
+    obtain ⟨σ, σStrategy, σWins⟩ := first
+    obtain ⟨τ, τStrategy, τHolds⟩ := second
+    have win := σWins with τ, τStrategy
+    have hold := τHolds with σ, σStrategy
+    rw win at hold
+    arith
+  . intro both
+    obtain ⟨second, first⟩ := both
+    obtain ⟨τ, τStrategy, τWins⟩ := second
+    obtain ⟨σ, σStrategy, σHolds⟩ := first
+    have win := τWins with σ, σStrategy
+    have hold := σHolds with τ, τStrategy
+    rw win at hold
+    arith
