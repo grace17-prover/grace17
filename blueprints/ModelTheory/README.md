@@ -182,6 +182,17 @@ those characterizations (`sum_rule`, `product_rule`, `chain_rule`,
 step for each partition. Everything else, the standard part and its laws
 included, is ZF given the ultrafilter: it is proved on representatives
 and never passes through `Los.theorem`, and `convergent_bounded` is ZF.
+The audit of InfinitesimalCalculus shows Choice in the derivative
+theorems (`derivative.standard_part`, `.of_standard_part`, `.square`,
+`.cube`, `.reciprocal`, `.sqrt`), in `TendsToAt.iff_infinitesimal`, in
+`integral.standard_part`, and in `infinite_sum.theorem`, each through
+`choice.sequence`: the derivative theorems read
+`HasDerivativeAt.iff_nonstandard`, whose backward direction chooses
+witnesses, `integral.standard_part` reads `ConvergesTo.iff_nonstandard`,
+and the infinite sum theorem also chooses a box with the largest gap in
+each partition. The increments (`increment.square`, `.cube`), the
+hyperfinite sums, the fundamental theorem, and the extreme and mean value
+theorems are ZF.
 
 ## Design decisions
 
@@ -1220,6 +1231,17 @@ private to its module`) until a new session.
     `iff_polynomial_ivp`), and every such step is then a chain of
     `IsOrderedField` lemmas by hand.
 
+35. **A carrier notation reads `∈ U` as membership in the carrier.**
+    Under `notation infixl 60 "+" => hyperAdd(U, _, _) via hypothesis
+    Nonprincipal(ℕ, U) for hyperreals(U)` (InfinitesimalCalculus), the
+    formula `A ∈ U` elaborates as `A ∈ hyperreals(U)`: `g17 elaborate 'A
+    ∈ U' --variables '(A : Set)'` in the section prints `A ∈
+    hyperreals(U)`. So a statement about the ultrafilter itself, such as
+    `requires nonzero : nonzeroIndices(k) ∈ U`, silently means something
+    else. Workaround: state such facts through a lemma of a module without
+    the notation (`hyperDiv.cancel` asks `hyperClass(U, k) ≠
+    star(U)(realZero)` and derives the set of U inside).
+
 ## References
 
 - [Passmore 2011] Grant Olney Passmore, *Combined Decision Procedures for
@@ -1251,9 +1273,9 @@ private to its module`) until a new session.
 | Arithmetic | 9 | 0 | 9 |
 | Fields | 122 | 122 | 0 |
 | Hyperreals | 69 | 69 | 0 |
-| Nonstandard | 89 | 89 | 0 |
-| InfinitesimalCalculus | 22 | 0 | 22 |
-| RealClosed | 44 | 43 | 1 |
+| Nonstandard | 90 | 90 | 0 |
+| InfinitesimalCalculus | 46 | 46 | 0 |
+| RealClosed | 45 | 44 | 1 |
 | HyperrealsRealClosed | 5 | 5 | 0 |
 | ParametricPolynomials | 64 | 64 | 0 |
 | RealClosedPolynomials | 5 | 0 | 5 |
@@ -1267,7 +1289,7 @@ private to its module`) until a new session.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **878** | **758** | **120** |
+| **total** | **904** | **806** | **98** |
 <!-- /blueprint-status -->
 
 Changes to proved modules for Nonstandard: in Hyperreals, `star.apply`,
@@ -1279,6 +1301,25 @@ HyperrealsRealClosed was changed; in Nonstandard the section was split
 in two (`Representatives`, then `Nonstandard`) so that the `defunique`
 of the standard part, which sits between them, can use the facts about
 representatives.
+
+InfinitesimalCalculus is proved on the same footing as Nonstandard, whose
+index-by-index facts (`hyper.rep`, the `.class` rules, `close.class`,
+`slope.indices`, `slope.equation`, `choice.sequence`, …) are now public so
+that later modules can use them; `natSeq.infinite` is added (the class of
+(0, 1, 2, …) is an infinite hypernatural). The derivatives of x², x³, 1/x,
+and √x are Keisler's computations: the increment is written as
+dx(D + ε) and `HasDerivativeAt.iff_nonstandard` does the rest; for 1/x and
+√x the error ε is bounded index by index. The integral is the standard
+part of the Riemann sums at the infinite hypernatural (0, 1, 2, …), since
+the left Riemann sums are Cumulus Riemann sums over the equal partition
+and converge. The infinite sum theorem takes, for each n, a box of the
+n-part partition with the largest gap |Bf(box) − f(left end)·(B − A)/n|,
+applies the local hypothesis at the class of those boxes, and sums the
+boxes against the Riemann sum (`box.telescope`). The fundamental theorem
+(both parts), the extreme value theorem, and the mean value theorem are
+read from Cumulus (`FTC.derivative_of_integral`, `FTC.continuous_derivative`,
+`ContinuousOn.closed_interval_maximum`, `MeanValue.theorem`), not reproved
+with infinitesimals.
 
 Statements found false as first written, and restated:
 
@@ -1333,6 +1374,13 @@ Statements that could not be proved as first written, and restated:
   `IsRealClosedField` say nothing about the shape of R, and the backward
   direction cannot be proved. With the requirement both directions are
   proved.
+
+- `sqrtFunction` in InfinitesimalCalculus is now x ↦ √|x| (it was x ↦ √x).
+  `realSqrt` is a `defunique` with the premise 0 ≤ X, so at a negative x
+  its value is ⋃∅ = ∅, which is not a real: x ↦ √x is not a function
+  ℝ → ℝ, and `derivative.sqrt`, whose `HasDerivativeAt` asks for one,
+  was false. At the X > 0 of the theorem the two agree near X, so the
+  statement keeps its meaning.
 
 - `Models.conj_iff` now requires `Formula(σ)` and `Formula(τ)`:
   satisfaction is defined by equations on the constructors of `Formula`
