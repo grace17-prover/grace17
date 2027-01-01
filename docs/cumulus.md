@@ -56,7 +56,8 @@ classes, finite sets, natural arithmetic, and natural order, with no separate
 `open` block. Each subject has an entry point of its own, such as
 `Grace.Cumulus.Set`, `Grace.Cumulus.Nat`, `Grace.Cumulus.NumberTheory`,
 `Grace.Cumulus.Real`, `Grace.Cumulus.Algebra`, `Grace.Cumulus.LinearAlgebra`,
-`Grace.Cumulus.Geometry`, and `Grace.Cumulus.GraphTheory`. An entry point
+`Grace.Cumulus.Geometry`, `Grace.Cumulus.GraphTheory`, and
+`Grace.Cumulus.Logic`. An entry point
 imports its subject's implementation graph and re-exports the public names
 through `export open`, so a proof file imports one module and writes
 mathematics. `import Grace.Cumulus` is the complete-library entry point when
@@ -566,6 +567,40 @@ lemma for a fixed-point-free map of prime period.
 maps on a powerset and Brouwer's fixed point theorem for the cube by way of
 a combinatorial labelling argument, and `Grace.Cumulus.GameTheory` applies
 Brouwer to prove that finite polymatrix games have a Nash equilibrium.
+
+## Logic and model theory
+
+`Grace.Cumulus.Logic` is first-order model theory with every object a set.
+A signature is a `structure Signature` of function and relation symbols
+with arities, terms and formulas are datatypes over ¬, ∧, ∃, and equality,
+and the terms, formulas, and sentences of a signature are sets built in
+stages. Satisfaction is Tarski's original definition: `satisfies(M, φ)` is
+the set of assignments that satisfy φ, by structural recursion, and
+`M ⊨ φ[s]` is membership in it. On that base the library proves the
+coincidence lemma, isomorphism invariance, the Tarski–Vaught test, Łoś's
+theorem for ultraproducts, the compactness theorem, the downward
+Löwenheim–Skolem theorem and the Łoś–Vaught test, the completeness of the
+theory of dense linear orders (so (ℚ, <) and (ℝ, <) are elementarily
+equivalent, through Cantor's back-and-forth in `Grace.Cumulus.Order`), and
+a nonstandard model of true arithmetic. Filters and ultrafilters on a set
+are in `Grace.Cumulus.Set.Filter`.
+
+The algebraic applications read rings and fields as structures: the field
+axioms and the axioms of algebraically closed fields are sentences, a
+nonprincipal ultraproduct of finite fields of unbounded size is a
+pseudofinite field, and the Muchnik method proves transfer between any two
+algebraically closed fields of characteristic 0 (`ACF0.transfer`). With
+finite fields of every prime-power order and the algebraic closure of 𝔽ₚ
+from `Grace.Cumulus.Algebra.Field`, this gives the Ax–Grothendieck theorem:
+an injective polynomial map ℂⁿ → ℂⁿ is surjective
+(`complexes.ax_grothendieck`). The hyperreals are the ultrapower of the
+full structure on ℝ (`Grace.Cumulus.Real.Hyperreal`), with transfer for
+every first-order statement, the nonstandard characterizations of limits,
+continuity, and the derivative (`Grace.Cumulus.Real.Nonstandard`), and
+Keisler's infinitesimal calculus (`Grace.Cumulus.Real.InfinitesimalCalculus`).
+Choice enters through the ultrafilter lemma and through Łoś's theorem, and
+the axiom audit shows where; the syntax, satisfaction, and the algebra are
+ZF.
 
 ## How the library grows
 
