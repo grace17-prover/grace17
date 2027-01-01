@@ -772,6 +772,51 @@ export function unfoldGoal(
  * introduced through its law as a predicate is through its definition.
  * Undefined when the atom has no such rule.
  */
+const membershipLawIndexes = new WeakMap<Kernel, { readonly count: number; readonly laws: Map<string, { readonly name: string; readonly variables: readonly string[]; readonly left: Formula }[]> }>();
+
+/**
+ * A proved membership law for a construction that is not a separation,
+ * x ∈ ⋃(S) ↔ ∃ A ∈ S, x ∈ A or x ∈ A ∪ B ↔ x ∈ A ∨ x ∈ B: a visible theorem
+ * ∀ …, x ∈ f(…) ↔ φ with no premises whose right side is an existential or
+ * a disjunction, so obtain and rcases can take it apart; one named
+ * f.membership first.
+ */
+function membershipTheoremRule(kernel: Kernel, scope: SurfaceScope, atom: Formula & { tag: "pred" }): { readonly rule: Proof; readonly guards: number } | undefined {
+  const set = atom.args[1]!;
+  if (set.tag !== "app") return undefined;
+  let index = membershipLawIndexes.get(kernel);
+  if (!index || index.count !== kernel.theorems.size) {
+    const laws = new Map<string, { name: string; variables: string[]; left: Formula }[]>();
+    for (const [name, statement] of kernel.theorems) {
+      const variables: string[] = [];
+      let body: Formula = statement;
+      while (body.tag === "forall") { variables.push(body.variable); body = body.body; }
+      if (body.tag !== "iff" || body.left.tag !== "pred" || body.left.pred !== "in" || body.left.args.length !== 2) continue;
+      // Only a law that gives something to take apart, an existential or a
+      // disjunction; a membership such as X ∈ 𝒫(A) keeps its other readings.
+      if (body.right.tag !== "exists" && body.right.tag !== "or") continue;
+      const container = body.left.args[1]!;
+      const element = body.left.args[0]!;
+      if (container.tag !== "app" || element.tag !== "var" || !variables.includes(element.name)) continue;
+      if (!container.args.every(argument => argument.tag === "var" && variables.includes(argument.name))) continue;
+      const list = laws.get(container.fn) ?? [];
+      list.push({ name, variables, left: body.left });
+      laws.set(container.fn, list);
+    }
+    for (const list of laws.values()) list.sort((a, b) => Number(!a.name.endsWith(".membership")) - Number(!b.name.endsWith(".membership")));
+    index = { count: kernel.theorems.size, laws };
+    membershipLawIndexes.set(kernel, index);
+  }
+  for (const law of index.laws.get(set.fn) ?? []) {
+    if (!visibleDeclaration(law.name, scope)) continue;
+    const substitution = new Map<string, Term>();
+    if (!matchFormula(law.left, atom, new Set(law.variables), substitution) ||
+        law.variables.some(variable => !substitution.has(variable))) continue;
+    return { rule: at(theorem(law.name), ...law.variables.map(variable => substitution.get(variable)!)), guards: 0 };
+  }
+  return undefined;
+}
+
 export function atomOpeningRule(
   kernel: Kernel, scope: SurfaceScope, line: number, atom: Formula,
 ): { readonly rule: Proof; readonly guards: number } | undefined {
@@ -780,7 +825,7 @@ export function atomOpeningRule(
     const set = atom.args[1]!;
     if (set.tag !== "app") return undefined;
     const law = kernel.definitions.get(set.fn)?.properties.get("membership");
-    if (!law || !visibleDeclaration(set.fn, scope)) return undefined;
+    if (!law || !visibleDeclaration(set.fn, scope)) return membershipTheoremRule(kernel, scope, atom);
     const variables: string[] = [];
     let body: Formula = law;
     while (body.tag === "forall") { variables.push(body.variable); body = body.body; }

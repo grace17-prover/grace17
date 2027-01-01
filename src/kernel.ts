@@ -1989,12 +1989,18 @@ export class Kernel {
    * argument is a variable, decided on values when the rule is tried: Nat,
    * membership in ω, a datatype predicate, or a registered typing rule. f
    * is not a constructor. Rules of f are tried in registration order,
-   * before f's own definition.
+   * before f's own definition. A rule whose theorem belongs to a lifted
+   * lambda may be registered again, as a no-op.
    */
   registerComputationRule(theorem: string): void {
     const statement = this.theorems.get(theorem);
     if (!statement) throw new KernelError(`Unknown theorem for a computation rule: ${theorem}`);
-    if (this.computationTheorems.has(theorem)) throw new KernelError(`Duplicate computation rule: ${theorem}`);
+    if (this.computationTheorems.has(theorem)) {
+      // A lifted lambda's law, registered again by a module that does not
+      // import the first: the same theorem, so the same rule, adds nothing.
+      if (isLiftedSymbol(theorem.split(".")[0]!)) return;
+      throw new KernelError(`Duplicate computation rule: ${theorem}`);
+    }
     const variables: string[] = [];
     let body = statement;
     while (body.tag === "forall") { variables.push(body.variable); body = body.body; }

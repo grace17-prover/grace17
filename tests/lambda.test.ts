@@ -97,6 +97,50 @@ proof
 ` }]);
 });
 
+test("λ x ∈ A, e and fun x ∈ A => e are the same lambda, and a sequence's domain may be left to its position", () => {
+  check([{ name: "Spellings.g17", source: `module Spellings
+import Grace.Cumulus.Real.Analysis.Sequences
+import Grace.Cumulus.Real.Power
+
+theorem same
+  shows (k ∈ ℕ ↦ k + 1) = (λ k ∈ ℕ, k + 1) ∧ (λ k ∈ ℕ, k + 1) = (fun j ∈ ℕ => j + 1)
+proof
+  exact ⟨rfl, rfl⟩
+
+theorem arrow
+  shows (fun k ∈ ℕ ↦ k + 1) = (fun k ∈ ℕ => k + 1)
+proof
+  rfl
+
+theorem sequence (L : Real)
+  requires ConvergesTo(fun n => (1 + 1 / n) ^ n, L)
+  shows ConvergesTo((λ n, (1 + 1 / n) ^ n), L) ∧ ConvergesTo((n ∈ ℕ ↦ (1 + 1 / n) ^ n), L)
+proof
+  exact ⟨requirement1, requirement1⟩
+` }]);
+  const failure = (source: string): string => {
+    try {
+      const result = checkWorkbenchFiles([{ name: "Bad.g17", source: `module Bad
+import Grace.Cumulus.Real.Analysis.Sequences
+
+${source}` }]) as { ok: boolean; error?: { message?: string } };
+      assert.equal(result.ok, false);
+      return result.error?.message ?? "";
+    } catch (error) { return (error as Error).message; }
+  };
+  assert.match(failure(`theorem bare (L : Real)
+  requires ConvergesTo(λ n, n, L)
+  shows ConvergesTo(λ n, n, L)
+proof
+  exact requirement1
+`), /write the lambda in parentheses, \(λ x, e\), or as fun x => e/u);
+  assert.match(failure(`theorem nowhere
+  shows (fun x => x) = (fun x => x)
+proof
+  rfl
+`), /the lambda over x needs a domain/u);
+});
+
 test("two modules that do not import each other lift the same lambda, and a third uses both", () => {
   const module = (name: string) => ({ name: `${name}.g17`, source: `module ${name}
 import Grace.Cumulus.Set.Lambda

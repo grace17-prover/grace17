@@ -454,6 +454,8 @@ export interface SurfaceScope {
   readonly binderTypes?: ReadonlyMap<string, Binder>;
   /** The sort a lambda written here reads its body in: Real for an argument a predicate requires to be a real sequence. */
   readonly lambdaCodomain?: string;
+  /** The domain a lambda written without one takes from its position, ℕ for a sequence. */
+  readonly lambdaDomain?: Term;
   /** Current checked proof-state formulas, used only to disambiguate surface notation. */
   readonly localFormulas?: () => readonly Formula[];
   /**

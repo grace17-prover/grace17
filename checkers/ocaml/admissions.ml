@@ -377,13 +377,19 @@ let define_replacement e o =
   in
   match existing with
   | Some d ->
-      let properties = get d "properties" in
+      (* The recorded properties are an association list, sorted by name. *)
+      let properties = pairs (get d "properties") in
+      let same key formula =
+        match List.assoc_opt key properties with
+        | Some recorded -> same_formula recorded formula
+        | None -> false
+      in
       require
         ( get d "kind" = Str "replacement"
         && List.length (arr (get d "parameters")) = List.length ps
-        && List.length (pairs properties) = 2
-        && same_formula (get properties "functionality") expected
-        && same_formula (get properties "membership") membership )
+        && List.length properties = 2
+        && same "functionality" expected
+        && same "membership" membership )
         ("duplicate logical symbol " ^ name)
   | None ->
       Hashtbl.add e.functions name (Num (List.length ps)) ;
@@ -1053,6 +1059,14 @@ let register_computation_rule e theorem =
   Hashtbl.replace e.computation_theorems theorem () ;
   e.rule_order <- theorem :: e.rule_order
 
+(* The registerComputationRule admission. A lifted lambda's law registered
+   again, by a module that does not import the first, is the same rule and
+   adds nothing. *)
+let register_admitted_rule e theorem =
+  let first = List.hd (String.split_on_char '.' theorem) in
+  if not (Hashtbl.mem e.computation_theorems theorem && lifted_symbol first) then
+    register_computation_rule e theorem
+
 let replay e event =
   let operation = str (get event "operation") and p = get event "payload" in
   ignore (obj p) ;
@@ -1074,7 +1088,7 @@ let replay e event =
   | "defineWellFoundedFunction" -> define_well_founded e (get p "options")
   | "reifyUnaryOperation" -> reify_unary e (get p "options")
   | "defineUniqueFunction" -> define_unique e (get p "options")
-  | "registerComputationRule" -> register_computation_rule e (s "theorem")
+  | "registerComputationRule" -> register_admitted_rule e (s "theorem")
   | "addTheorem" ->
       let name = s "name" and statement = get p "statement" in
       let again = lifted_law_again e name statement in

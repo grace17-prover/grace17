@@ -166,8 +166,9 @@ test("signature reads parameters, premises, and the positional at/with lists fro
   assert.equal(library.name, "Grace.Cumulus.Set.Core.Subset.transitive");
   assert.deepEqual(library.parameters.map((item: { name: string; type: string; binder: string }) => [item.name, item.type, item.binder]),
     [["A", "Set", "explicit"], ["B", "Set", "explicit"], ["C", "Set", "explicit"]]);
-  assert.deepEqual(library.premises.map((item: { name: string; formula: string }) => [item.name, item.formula]), [["hAB", "A ⊆ B"], ["hBC", "B ⊆ C"]]);
-  assert.deepEqual(library.positional, { at: ["A", "B", "C"], with: ["hAB", "hBC"] });
+  // Subset.transitive names neither requirement: its proof uses neither.
+  assert.deepEqual(library.premises.map((item: { name?: string; formula: string }) => [item.name, item.formula]), [[undefined, "A ⊆ B"], [undefined, "B ⊆ C"]]);
+  assert.deepEqual(library.positional, { at: ["A", "B", "C"], with: [null, null] });
   assert.equal(library.elaborated, false);
   const inSection = ok(handleMachineRequest({ id: 16, method: "signature", params: { name: "keep.sub", files: section, elaborate: true } }));
   assert.equal(inSection.name, "Sec.keep.sub");

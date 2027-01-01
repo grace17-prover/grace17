@@ -105,7 +105,12 @@ export function buildModuleStore(modules: readonly string[], options: ModuleStor
     const known = closures.get(name);
     if (known) return known;
     const result: string[] = [];
-    for (const imported of sources.get(name)!.imports) {
+    // The import with the largest closure comes first, so that closure and
+    // the import itself begin this one: the import's completed kernel is
+    // then a prefix of it, the seed a build reuses.
+    const imports = [...sources.get(name)!.imports].sort((left, right) =>
+      closureOf(right).length - closureOf(left).length || left.localeCompare(right));
+    for (const imported of imports) {
       for (const item of [...closureOf(imported), imported]) if (!result.includes(item)) result.push(item);
     }
     closures.set(name, result);
@@ -142,9 +147,15 @@ export function buildModuleStore(modules: readonly string[], options: ModuleStor
       continue;
     }
     const started = globalThis.performance?.now() ?? 0;
-    const closureSet = new Set(closure);
-    const seed = bases.filter(item => [...item.receipts].every(module => closureSet.has(module)))
-      .sort((left, right) => right.receipts.size - left.receipts.size)[0];
+    // A seed is reused only when its modules are the first modules of this
+    // closure, in the same order: the environment then is the one a checker
+    // builds by merging the closure in order, rule order included (every
+    // lifted lambda registers a rule of apply, so the order of the modules
+    // that lift lambdas is part of the environment's digest).
+    const seed = bases.filter(item => {
+      const receipts = [...item.receipts];
+      return receipts.length <= closure.length && receipts.every((module, index) => closure[index] === module);
+    }).sort((left, right) => right.receipts.size - left.receipts.size)[0];
     let base = seed ? seed.kernel.fork() : foundation().fork();
     forkSurfaceEnvironment(seed ? seed.kernel : foundation(), base);
     for (const module of closure) {

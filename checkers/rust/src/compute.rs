@@ -1298,4 +1298,34 @@ mod tests {
         assert_eq!(merged.rule_order, second.rule_order);
         assert!(merged.merge_extension(&second.extension_of(&first).unwrap()).is_err());
     }
+
+    #[test]
+    fn a_lifted_rule_registers_once() {
+        let law = "λ0123456789abcdef.value";
+        let mut base = environment();
+        base.theorems.insert(law.into(), forall("x", imp(pred("Nat", vec![v("x")]), eq(app("g", vec![v("x")]), v("x")))));
+        // Registered again, a lifted lambda's law is a no-op; an ordinary rule is a duplicate.
+        let mut once = base.clone();
+        once.register_computation_rule(law).unwrap();
+        let mut twice = once.clone();
+        twice.register_computation_rule(law).unwrap();
+        assert_eq!(twice.snapshot(), once.snapshot());
+        once.register_computation_rule("f.same").unwrap();
+        assert!(once.register_computation_rule("f.same").is_err());
+        // Two extensions that each register it merge to one rule.
+        let mut first = base.clone();
+        first.register_computation_rule(law).unwrap();
+        let mut second = base.clone();
+        second.register_computation_rule("f.same").unwrap();
+        second.register_computation_rule(law).unwrap();
+        let mut merged = base.clone();
+        merged.merge_extension(&first.extension_of(&base).unwrap()).unwrap();
+        merged.merge_extension(&second.extension_of(&base).unwrap()).unwrap();
+        assert_eq!(merged.computation_rules.get("g").unwrap(), &vec![law.to_string()]);
+        assert_eq!(merged.rule_order, vec![law.to_string(), "f.same".to_string()]);
+        let mut sequential = first.clone();
+        sequential.register_computation_rule("f.same").unwrap();
+        sequential.register_computation_rule(law).unwrap();
+        assert_eq!(merged.snapshot(), sequential.snapshot());
+    }
 }
