@@ -1,0 +1,362 @@
+-- The algebraic closure of 𝔽ₚ inside a field Ω where every X^(pᵐ) − X
+-- splits: the elements fixed by some x ↦ x^(pᵐ), m ≥ 1. They form a
+-- subfield, countable and locally finite; it is algebraically closed,
+-- since a root of a polynomial over it, adjoined to Ω, generates a finite
+-- ring over a finite field, so some x ↦ x^(pᵐ) fixes it, and then it is
+-- already one of the roots of X^(pᵐ) − X in Ω.
+-- Part of the ModelTheory blueprint.
+-- Planned home: Algebra/Field/FiniteFieldClosure.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module ModelTheory.PrimeClosure
+import PowerRoots
+import Grace.Cumulus.Algebra.SpanCoefficients
+import Grace.Cumulus.Cardinal.CountableClosure
+
+-- The elements fixed by x ↦ x^(pᵐ), and those fixed by one such map.
+def fixedBy (B times unit : Set) (p m : Nat) : Set :=
+  {a ∈ B | monoidPow(times, unit, a, pow(p, m)) = a}
+def primeClosure (B times unit : Set) (p : Nat) : Set :=
+  {a ∈ B | ∃ m ∈ ℕ, m ≠ 0 ∧ monoidPow(times, unit, a, pow(p, m)) = a}
+
+-- Natural-number facts about the exponents, outside the ring sections.
+private theorem closure.exponent (p m k : Nat)
+  shows pow(p, m * succ(k)) = pow(p, m * k) * pow(p, m)
+proof
+  have shape : m * succ(k) = add(m * k, m)
+    rw mul.succ_right
+    exact add.commutative at m * k, m with *
+  rw shape
+  exact pow.add at p, m, m * k
+
+private theorem closure.product_nonzero (m n : Nat)
+  requires left : m ≠ 0
+  requires right : n ≠ 0
+  shows m * n ≠ 0
+proof
+  intro zero
+  have cases := (mul.eq_zero_iff at m, n).forward with zero
+  cases cases with first | second
+  . exact left with first
+  . exact right with second
+
+private theorem closure.one_nonzero
+  shows 1 ≠ 0
+proof
+  arith
+
+private theorem closure.zero_exponent (p m : Nat)
+  shows pow(p, m * 0) = 1
+proof
+  have zero : m * 0 = 0 := mul.right_zero at m
+  rw [zero, pow.zero]
+
+section Powers
+variable (B plus o minus times unit : Set)
+notation ring S := (B, plus, o, minus, times, unit)
+hypothesis ring : IsCommRing(S)
+
+theorem fixedBy.eq (p n : Nat)
+  shows {w ∈ B | S[w ^ (p ^ n)] = w} = fixedBy(B, times, unit, p, n)
+proof
+  ext w
+  constructor
+  . intro member
+    obtain ⟨wIn, wFixed⟩ := member
+    exact fixedBy.membership.backward with ⟨wIn, wFixed⟩
+  . intro member
+    obtain ⟨wIn, wFixed⟩ := fixedBy.membership.forward with member
+    exact ⟨wIn, wFixed⟩
+
+private theorem fixedBy.power_multiple (x : Set) (p m k : Nat)
+  requires xIn : x ∈ S
+  requires xFixed : monoidPow(times, unit, x, pow(p, m)) = x
+  shows monoidPow(times, unit, x, pow(p, m * k)) = x
+proof
+  induction k
+  | zero =>
+    have monoid := IsRing.multiplicative with (IsCommRing.ring with ring)
+    rw closure.zero_exponent
+    exact monoidPow.one with monoid, xIn
+  | succ(j) using ih =>
+    have monoid := IsRing.multiplicative with (IsCommRing.ring with ring)
+    rw [closure.exponent, monoidPow.mul, ih, xFixed]
+
+-- A fixed point of x ↦ x^(pᵐ) is fixed by x ↦ x^(p^(mk)).
+theorem fixedBy.multiple (x : Set) (p m k : Nat)
+  requires fixed : x ∈ fixedBy(B, times, unit, p, m)
+  shows x ∈ fixedBy(B, times, unit, p, m * k)
+proof
+  obtain ⟨xIn, xFixed⟩ := fixed
+  refine ⟨xIn, ?_⟩
+  exact fixedBy.power_multiple with ring, xIn, xFixed
+
+end Powers
+
+section Closure
+variable (B plus o minus times unit e : Set)
+variable (p : Nat)
+notation ring S := (B, plus, o, minus, times, unit)
+hypothesis field : IsField(S)
+hypothesis prime : Prime(p)
+hypothesis char : ringNat(plus, o, unit, p) = o
+hypothesis function : FunctionBetween(e, ℕ × ℕ, B)
+hypothesis roots : ∀ N ∈ ℕ, PowerRootsUpTo(B, times, unit, e, p, N)
+
+-- The closure is a subring closed under inverses.
+-- Two elements of the closure are fixed by one common power.
+theorem primeClosure.common (a b : Set)
+  requires first : a ∈ primeClosure(B, times, unit, p)
+  requires second : b ∈ primeClosure(B, times, unit, p)
+  shows ∃ n ∈ ℕ, n ≠ 0 ∧ a ∈ fixedBy(B, times, unit, p, n) ∧ b ∈ fixedBy(B, times, unit, p, n)
+proof
+  have comm := IsField.comm_ring with field
+  obtain ⟨aIn, m, mIn, mNonzero, aFixed⟩ := first
+  obtain ⟨bIn, k, kIn, kNonzero, bFixed⟩ := second
+  have mNat := nat.omega.backward with mIn
+  have kNat := nat.omega.backward with kIn
+  have aBy : a ∈ fixedBy(B, times, unit, p, m) := ⟨aIn, aFixed⟩
+  have bBy : b ∈ fixedBy(B, times, unit, p, k) := ⟨bIn, bFixed⟩
+  have aCommon := fixedBy.multiple at B, plus, o, minus, times, unit, a, p, m, k with comm, aBy
+  have bCommon := fixedBy.multiple at B, plus, o, minus, times, unit, b, p, k, m with comm, bBy
+  have swap : k * m = m * k := mul.commutative at m, k
+  rw swap at bCommon
+  have nonzero := closure.product_nonzero with mNonzero, kNonzero
+  have productNat : m * k ∈ ℕ by typecheck
+  exact ⟨m * k, productNat, nonzero, aCommon, bCommon⟩
+
+theorem fixedBy.in_closure (x : Set) (n : Nat)
+  requires nonzero : n ≠ 0
+  requires fixed : x ∈ fixedBy(B, times, unit, p, n)
+  shows x ∈ primeClosure(B, times, unit, p)
+proof
+  obtain ⟨xIn, xFixed⟩ := fixed
+  have nIn : n ∈ ℕ by typecheck
+  exact ⟨xIn, n, nIn, nonzero, xFixed⟩
+
+theorem primeClosure.subring
+  shows IsSubring(B, plus, o, minus, times, unit, primeClosure(B, times, unit, p))
+proof
+  have comm := IsField.comm_ring with field
+  have one := closure.one_nonzero
+  have base := frobenius.fixed_subring at B, plus, o, minus, times, unit, p, (1:N) with comm, prime, char
+  rw (fixedBy.eq at B, plus, o, minus, times, unit, p, (1:N) with comm) at base
+  obtain ⟨_, zeroIn, oneIn, _, _, _⟩ := base
+  unfold IsSubring
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  . intros x hx
+    exact hx.left
+  . exact fixedBy.in_closure at B, plus, o, minus, times, unit, e, p, o, (1:N) with *
+  . exact fixedBy.in_closure at B, plus, o, minus, times, unit, e, p, unit, (1:N) with *
+  . unfold ClosedUnary
+    intros x hx
+    obtain ⟨n, nIn, nonzero, xBy, _⟩ := primeClosure.common at B, plus, o, minus, times, unit, e, p,
+      x, x with *
+    have nNat := nat.omega.backward with nIn
+    have sub := frobenius.fixed_subring at B, plus, o, minus, times, unit, p, n with comm, prime, char
+    rw (fixedBy.eq at B, plus, o, minus, times, unit, p, n with comm) at sub
+    obtain ⟨_, _, _, negClosed, _, _⟩ := sub
+    have negIn := negClosed with x, xBy
+    exact fixedBy.in_closure at B, plus, o, minus, times, unit, e, p, minus(x), n with *
+  . unfold ClosedBinary
+    intros x hx y hy
+    obtain ⟨n, nIn, nonzero, xBy, yBy⟩ := primeClosure.common at B, plus, o, minus, times, unit, e, p,
+      x, y with *
+    have nNat := nat.omega.backward with nIn
+    have sub := frobenius.fixed_subring at B, plus, o, minus, times, unit, p, n with comm, prime, char
+    rw (fixedBy.eq at B, plus, o, minus, times, unit, p, n with comm) at sub
+    obtain ⟨_, _, _, _, addClosed, _⟩ := sub
+    have sumIn := addClosed with x, xBy, y, yBy
+    exact fixedBy.in_closure at B, plus, o, minus, times, unit, e, p, plus(x, y), n with *
+  . unfold ClosedBinary
+    intros x hx y hy
+    obtain ⟨n, nIn, nonzero, xBy, yBy⟩ := primeClosure.common at B, plus, o, minus, times, unit, e, p,
+      x, y with *
+    have nNat := nat.omega.backward with nIn
+    have sub := frobenius.fixed_subring at B, plus, o, minus, times, unit, p, n with comm, prime, char
+    rw (fixedBy.eq at B, plus, o, minus, times, unit, p, n with comm) at sub
+    obtain ⟨_, _, _, _, _, mulClosed⟩ := sub
+    have productIn := mulClosed with x, xBy, y, yBy
+    exact fixedBy.in_closure at B, plus, o, minus, times, unit, e, p, times(x, y), n with *
+
+theorem primeClosure.inverse (x y : Set)
+  requires member : x ∈ primeClosure(B, times, unit, p)
+  requires hy : y ∈ S
+  requires inverse : S[x * y] = S[1]
+  shows y ∈ primeClosure(B, times, unit, p)
+proof
+  have comm := IsField.comm_ring with field
+  obtain ⟨n, nIn, nonzero, xBy, _⟩ := primeClosure.common at B, plus, o, minus, times, unit, e, p,
+    x, x with *
+  have nNat := nat.omega.backward with nIn
+  rw ← (fixedBy.eq at B, plus, o, minus, times, unit, p, n with comm) at xBy
+  have yBy := frobenius.fixed_inverse at B, plus, o, minus, times, unit, p, x, y, n
+    with comm, prime, char, xBy, hy, inverse
+  rw (fixedBy.eq at B, plus, o, minus, times, unit, p, n with comm) at yBy
+  exact fixedBy.in_closure at B, plus, o, minus, times, unit, e, p, y, n with *
+
+-- For m ≥ 1 the roots e(m, i) split X^(pᵐ) − X over Ω, and they are all
+-- of its roots.
+theorem primeClosure.splits (m : Nat)
+  requires nonzero : m ≠ 0
+  shows ∃ gs, PowerCoefficients(B, plus, o, minus, times, unit, gs, pow(p, m)) ∧
+    SplitsAs(B, plus, o, minus, times, unit, gs, listOf((w ∈ pow(p, m) ↦ e((m, w))), pow(p, m)), [])
+proof
+  have comm := IsField.comm_ring with field
+  have mIn : m ∈ ℕ by typecheck
+  have NIn := mIn
+  obtain ⟨rootValues, distinct⟩ := (roots with m, NIn) with m, mIn, nonzero,
+    (LessEqual.reflexive at m)
+  have values : ∀ i ∈ pow(p, m), e((m, i)) ∈ B
+    intros i hi
+    exact (rootValues with i, hi).left
+  have gFunction : (w ∈ pow(p, m) ↦ e((m, w))) : pow(p, m) → B by typecheck
+  have applied : ∀ i ∈ pow(p, m), (w ∈ pow(p, m) ↦ e((m, w)))(i) = e((m, i))
+    intros i hi
+    simp [hi]
+  have injective : InjectiveBetween((w ∈ pow(p, m) ↦ e((m, w))), pow(p, m), B)
+    apply Injective.of_pointwise with gFunction
+    intros i hi j hj same
+    rw (applied with i, hi) at same
+    exact distinct with i, hi, j, hj, same
+  have fixedRoots : ∀ i ∈ pow(p, m), monoidPow(times, unit, (w ∈ pow(p, m) ↦ e((m, w)))(i), pow(p, m)) =
+      (w ∈ pow(p, m) ↦ e((m, w)))(i)
+    intros i hi
+    rw (applied with i, hi)
+    exact (rootValues with i, hi).right
+  have aboveOne := Prime.greater_than_one with prime
+  obtain ⟨k, kNat, qShape⟩ := pow.at_least_two with aboveOne, nonzero
+  have coefficients := powerList.coefficients at B, plus, o, minus, times, unit, k with comm
+  rw ← qShape at coefficients
+  obtain ⟨gsList, _⟩ := coefficients
+  have zeroIn : S[0] ∈ S by typecheck
+  have negIn : S[-1] ∈ S by typecheck
+  have gsLength := powerList.length at B, o, S[-1], k with zeroIn, negIn
+  rw ← qShape at gsLength
+  have power := powerList.coefficients at B, plus, o, minus, times, unit, k with comm
+  rw ← qShape at power
+  have splits := SplitsAs.of_injective at B, plus, o, minus, times, unit,
+    (w ∈ pow(p, m) ↦ e((m, w))), powerList(o, S[-1], k), pow(p, m)
+    with field, power, gsLength, injective, fixedRoots
+  exact ⟨powerList(o, S[-1], k), power, splits⟩
+
+-- fixedBy(m) is the set of those roots: finite, and in the image of e.
+theorem fixedBy.finite_roots (m : Nat)
+  requires nonzero : m ≠ 0
+  shows Finite(fixedBy(B, times, unit, p, m)) ∧
+    (∀ a ∈ fixedBy(B, times, unit, p, m), ∃ i ∈ pow(p, m), a = e((m, i)))
+proof
+  obtain ⟨gs, power, splits⟩ := primeClosure.splits at B, plus, o, minus, times, unit, e, p, m
+    with field, prime, char, function, roots, nonzero
+  have mIn : m ∈ ℕ by typecheck
+  obtain ⟨rootValues, _⟩ := (roots with m, mIn) with m, mIn, nonzero, (LessEqual.reflexive at m)
+  have applied : ∀ i ∈ pow(p, m), (w ∈ pow(p, m) ↦ e((m, w)))(i) = e((m, i))
+    intros i hi
+    simp [hi]
+  have values : ∀ i ∈ pow(p, m), (w ∈ pow(p, m) ↦ e((m, w)))(i) ∈ B
+    intros i hi
+    rw (applied with i, hi)
+    exact (rootValues with i, hi).left
+  obtain ⟨list, size, support⟩ := listOf.list at B, (w ∈ pow(p, m) ↦ e((m, w))), pow(p, m) with values
+  have inside : fixedBy(B, times, unit, p, m) ⊆
+      listSupport{B}(listOf((w ∈ pow(p, m) ↦ e((m, w))), pow(p, m)))
+    intros a ha
+    obtain ⟨aIn, aFixed⟩ := ha
+    have criterion := SplitsAs.roots at B, plus, o, minus, times, unit, gs,
+      listOf((w ∈ pow(p, m) ↦ e((m, w))), pow(p, m)), pow(p, m), a with field, power, splits, aIn
+    exact criterion.forward with aFixed
+  have finiteList := listSupport.finite at B, listOf((w ∈ pow(p, m) ↦ e((m, w))), pow(p, m))
+    with list
+  have finiteFixed := Finite.subset with finiteList, inside
+  refine ⟨finiteFixed, ?_⟩
+  intros a ha
+  have inList := inside with a, ha
+  obtain ⟨i, hi, same⟩ := support with a, inList
+  rw (applied with i, hi) at same
+  exact ⟨i, hi, same⟩
+
+-- The entries of a list over the closure are fixed by one common power.
+private theorem primeClosure.list_common (xs : List(primeClosure(B, times, unit, p)))
+  shows ∃ m ∈ ℕ, m ≠ 0 ∧ listSupport{primeClosure(B, times, unit, p)}(xs) ⊆ fixedBy(B, times, unit, p, m)
+proof
+  induction xs
+  | List.nil =>
+    have one := closure.one_nonzero
+    have oneIn : (1:N) ∈ ℕ by typecheck
+    refine ⟨(1:N), oneIn, one, ?_⟩
+    rw listSupport.nil
+    intros y hy
+    exfalso
+    simp at hy
+  | List.cons(a, tail) using ih =>
+    have comm := IsField.comm_ring with field
+    have aIn : a ∈ primeClosure(B, times, unit, p) by assumption
+    obtain ⟨m, mIn, mNonzero, tailSub⟩ := ih
+    have mNat := nat.omega.backward with mIn
+    obtain ⟨aB, k, kIn, kNonzero, aFixed⟩ := aIn
+    have kNat := nat.omega.backward with kIn
+    have aBy : a ∈ fixedBy(B, times, unit, p, k) := fixedBy.membership.backward with ⟨aB, aFixed⟩
+    have aCommon := fixedBy.multiple at B, plus, o, minus, times, unit, a, p, k, m with comm, aBy
+    have swap : k * m = m * k := mul.commutative at m, k
+    rw swap at aCommon
+    have nonzero := closure.product_nonzero with mNonzero, kNonzero
+    have productNat : m * k ∈ ℕ by typecheck
+    refine ⟨m * k, productNat, nonzero, ?_⟩
+    rw listSupport.cons
+    intros y hy
+    cases (insert.membership.forward with hy) with first | later
+    . rw first
+      exact aCommon
+    . have yBy := tailSub with y, later
+      exact fixedBy.multiple at B, plus, o, minus, times, unit, y, p, m, k with comm, yBy
+
+-- Finitely many elements of the closure lie in one finite fixedBy(m),
+-- itself a subring closed under inverses.
+theorem primeClosure.locally_finite (F : Set)
+  requires subset : F ⊆ primeClosure(B, times, unit, p)
+  requires finite : Finite(F)
+  shows ∃ m ∈ ℕ, m ≠ 0 ∧ F ⊆ fixedBy(B, times, unit, p, m) ∧ Finite(fixedBy(B, times, unit, p, m)) ∧
+    fixedBy(B, times, unit, p, m) ⊆ primeClosure(B, times, unit, p)
+proof
+  obtain ⟨xs, list, covers⟩ := Finite.cover_in with finite, subset
+  obtain ⟨m, mIn, nonzero, inside⟩ := primeClosure.list_common at B, plus, o, minus, times, unit, e, p,
+    xs with field, prime, char, function, roots
+  have mNat := nat.omega.backward with mIn
+  obtain ⟨finiteFixed, _⟩ := fixedBy.finite_roots at B, plus, o, minus, times, unit, e, p, m
+    with field, prime, char, function, roots, nonzero
+  have covered := Subset.transitive with covers, inside
+  refine ⟨m, mIn, nonzero, covered, finiteFixed, ?_⟩
+  intros x hx
+  exact fixedBy.in_closure at B, plus, o, minus, times, unit, e, p, x, m
+    with field, prime, char, function, roots, nonzero, hx
+
+theorem primeClosure.countable
+  shows Countable(primeClosure(B, times, unit, p))
+proof
+  have pairs := Countable.product with naturals.countable, naturals.countable
+  have image := Countable.image with function, pairs
+  apply Countable.subset with image
+  intros a ha
+  obtain ⟨aIn, m, mIn, nonzero, aFixed⟩ := ha
+  have mNat := nat.omega.backward with mIn
+  have aBy : a ∈ fixedBy(B, times, unit, p, m) := fixedBy.membership.backward with ⟨aIn, aFixed⟩
+  obtain ⟨_, found⟩ := fixedBy.finite_roots at B, plus, o, minus, times, unit, e, p, m
+    with field, prime, char, function, roots, nonzero
+  obtain ⟨i, hi, same⟩ := found with a, aBy
+  have iNat := natural.member at pow(p, m) with hi
+  have pair := product.pair at m, i, ℕ, ℕ with mIn, (nat.omega.forward with iNat)
+  apply functionImage.membership.backward
+  exact ⟨aIn, (m, i), pair, same⟩
+
+-- Every monic polynomial over the closure has a root in it.
+theorem primeClosure.root (cs : List(B))
+  requires coefficients : listSupport{B}(cs) ⊆ primeClosure(B, times, unit, p)
+  requires nonconstant : cs ≠ []
+  shows ∃ x ∈ primeClosure(B, times, unit, p),
+    monicValue{B}(identity(B), plus, times, unit, x, cs) = o
+proof
+  sorry
+
+end Closure
