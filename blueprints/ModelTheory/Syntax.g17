@@ -136,36 +136,195 @@ def allBelow (n : Nat, φ : Set) -> Set
 
 -- Tuples and argument lists.
 
+-- The arities of a signature are naturals.
+private theorem Signature.arities (L : Set)
+  requires signature : Signature(L)
+  shows (∀ f ∈ Signature.funs(L), Signature.funArity(L)(f) ∈ ℕ) ∧
+    (∀ r ∈ Signature.rels(L), Signature.relArity(L)(r) ∈ ℕ)
+proof
+  obtain ⟨shape, funTyped, relTyped⟩ := signature
+  constructor
+  . intros f hf
+    exact FunctionBetween.apply_closed with funTyped, hf
+  . intros r hr
+    exact FunctionBetween.apply_closed with relTyped, hr
+
 theorem tuples.mem_iff (A xs : Set) (n : Nat)
   shows xs ∈ tuples(A, n) ↔ List(A, xs) ∧ length{A}(xs) = n
 proof
-  sorry
+  simp [tuples.membership, lists.membership]
+
+-- Length does not depend on the carrier a list is read over.
+private theorem length.change_carrier (A B : Set) (xs : List(A))
+  requires sub : A ⊆ B
+  shows length(B, xs) = length{A}(xs)
+proof
+  induction xs
+  | List.nil => simp [length]
+  | List.cons(x, tail) using ih =>
+    have listB := List.weaken with *
+    have member := sub with x
+    simp [length, ih]
 
 theorem tuples.mono (A B : Set) (n : Nat)
   requires sub : A ⊆ B
   shows tuples(A, n) ⊆ tuples(B, n)
 proof
-  sorry
+  intros xs hxs
+  obtain ⟨listA, size⟩ := tuples.mem_iff.forward with hxs
+  have listB := List.weaken at A, B, xs with sub
+  have same := length.change_carrier at A, B, xs with sub
+  rw size at same
+  exact tuples.mem_iff.backward with ⟨listB, same⟩
+
+-- Nor does the argument list of a tuple.
+private theorem argList.change_carrier (A B : Set) (ts : List(A))
+  requires sub : A ⊆ B
+  shows argList(B, ts) = argList{A}(ts)
+proof
+  induction ts
+  | List.nil => simp [argList]
+  | List.cons(t, tail) using ih =>
+    have listB := List.weaken with *
+    have member := sub with t
+    simp [argList, ih]
+
+-- The induction behind `argList.injective`, over every second list.
+private theorem argList.injective_all (A : Set) (ts : List(A))
+  shows ∀ vs ∈ lists(A), argList{A}(ts) = argList{A}(vs) → ts = vs
+proof
+  induction ts
+  | List.nil =>
+    intros vs hvs equal
+    have vsList := lists.list with hvs
+    have shape := List.cases at A, vs with vsList
+    cases shape with empty | cons
+    . rw empty
+    . exfalso
+      obtain ⟨b, hb, rest, restList, split⟩ := cons
+      rw [split, argList, argList] at equal
+      exact Term.inductive.disjoint.nil.cons at b, argList{A}(rest) with equal
+  | List.cons(a, tail) using ih =>
+    intros vs hvs equal
+    have vsList := lists.list with hvs
+    have shape := List.cases at A, vs with vsList
+    cases shape with empty | cons
+    . exfalso
+      rw [empty, argList, argList] at equal
+      symm at equal
+      exact Term.inductive.disjoint.nil.cons at a, argList{A}(tail) with equal
+    . obtain ⟨b, hb, rest, restList, split⟩ := cons
+      rw [split, argList, argList] at equal
+      obtain ⟨heads, tails⟩ := Term.inductive.injective.cons with equal
+      have restSame := ih with rest, (lists.member at A, rest with restList), tails
+      rw [split, heads, restSame]
 
 theorem argList.injective (A : Set) (ts us : List(A))
   requires same : argList{A}(ts) = argList{A}(us)
   shows ts = us
 proof
-  sorry
+  have usList : us ∈ lists(A) by typecheck
+  exact argList.injective_all at A, ts with us, usList, same
 
 -- Terms.
+
+private theorem termStage.zero (L : Set)
+  shows termStage(L, 0) = variableTerms
+proof
+  rw termStage
+  simp
+
+private theorem termStage.succ (L : Set) (k : Nat)
+  shows termStage(L, succ(k)) = termStep(L, termStage(L, k))
+proof
+  rw termStage
+  have previous : succ(k) - 1 = k by omega
+  have nonzero : ¬(succ(k) = 0) by omega
+  simp [previous, nonzero]
+
+private theorem termStage.grows (L : Set) (k : Nat)
+  shows termStage(L, k) ⊆ termStage(L, succ(k))
+proof
+  rw termStage.succ
+  unfold termStep
+  exact union2.subset_left
 
 theorem termStage.mono (L : Set) (m n : Nat)
   requires le : m ≤ n
   shows termStage(L, m) ⊆ termStage(L, n)
 proof
-  sorry
+  induction n
+  | zero =>
+    intro atMost
+    have same : m = 0 by arith
+    rw same
+    exact Subset.reflexive
+  | succ(k) using ih =>
+    intro atMost
+    have split : m = succ(k) ∨ m ≤ k by arith
+    cases split with same | below
+    . rw same
+      exact Subset.reflexive
+    . have earlier := ih with below
+      exact Subset.transitive with earlier, (termStage.grows at L, k)
+
+-- A term lies in some stage, and every stage lies in terms(L).
+private theorem terms.stage_iff (L t : Set)
+  shows t ∈ terms(L) ↔ ∃ n ∈ ℕ, t ∈ termStage(L, n)
+proof
+  constructor
+  . intro member
+    unfold terms at member
+    obtain ⟨stage, inStages, inStage⟩ := union.membership.forward with member
+    simp [termStages] at inStages
+    obtain ⟨n, hn, same⟩ := inStages
+    rw ← same at inStage
+    exact ⟨n, hn, inStage⟩
+  . intro staged
+    obtain ⟨n, hn, inStage⟩ := staged
+    have nNat := nat.omega.backward with hn
+    unfold terms
+    apply union.membership.backward
+    have listed : termStage(L, n) ∈ termStages(L) by simp [termStages, hn]
+    exact ⟨termStage(L, n), listed, inStage⟩
+
+private theorem termStage.subset (L : Set) (n : Nat)
+  shows termStage(L, n) ⊆ terms(L)
+proof
+  intros t ht
+  have nMember : n ∈ ℕ by typecheck
+  exact terms.stage_iff.backward with ⟨n, nMember, ht⟩
+
+-- A tuple of terms is a tuple over one stage.
+private theorem terms.list_in_stage (L : Set) (ts : List(terms(L)))
+  shows ∃ n ∈ ℕ, List(termStage(L, n), ts)
+proof
+  induction ts
+  | List.nil =>
+    have zeroMember : 0 ∈ ℕ by typecheck
+    refine ⟨0, zeroMember, ?_⟩
+    typecheck
+  | List.cons(t, rest) using ih =>
+    obtain ⟨a, ha, inStage⟩ := terms.stage_iff.forward with assumption
+    obtain ⟨b, hb, restList⟩ := ih
+    have aNat := nat.omega.backward with ha
+    have bNat := nat.omega.backward with hb
+    have leftBound : a ≤ a + b by arith
+    have rightBound : b ≤ a + b by arith
+    have headIn := termStage.mono at L, a, a + b with leftBound, t, inStage
+    have restWeak := List.weaken at termStage(L, b), termStage(L, a + b), rest with
+      (termStage.mono at L, b, a + b with rightBound)
+    have sumMember : a + b ∈ ℕ by typecheck
+    refine ⟨a + b, sumMember, ?_⟩
+    typecheck
 
 theorem terms.var (L i : Set)
   requires iNat : i ∈ ℕ
   shows Term.var(i) ∈ terms(L)
 proof
-  sorry
+  have variable : Term.var(i) ∈ variableTerms by simp [variableTerms, iNat]
+  rw ← (termStage.zero at L) at variable
+  exact termStage.subset at L, 0 with variable
 
 theorem terms.app (L f ts : Set)
   requires signature : Signature(L)
@@ -173,7 +332,63 @@ theorem terms.app (L f ts : Set)
   requires arguments : ts ∈ tuples(terms(L), Signature.funArity(L)(f))
   shows Term.app(f, argList{terms(L)}(ts)) ∈ terms(L)
 proof
-  sorry
+  have arity := (Signature.arities with signature).left with f, symbol
+  obtain ⟨listTerms, size⟩ := tuples.mem_iff.forward with arguments
+  obtain ⟨n, hn, listStage⟩ := terms.list_in_stage at L, ts with listTerms
+  have nNat := nat.omega.backward with hn
+  have inside := termStage.subset at L, n
+  have sameLength := length.change_carrier at termStage(L, n), terms(L), ts with inside
+  have sameArgs := argList.change_carrier at termStage(L, n), terms(L), ts with inside
+  rw size at sameLength
+  symm at sameLength
+  have tuple := tuples.mem_iff.backward with ⟨listStage, sameLength⟩
+  have applied : Term.app(f, argList{termStage(L, n)}(ts)) ∈ applications(L, termStage(L, n), f)
+    simp [applications, tuple]
+  have family : applications(L, termStage(L, n), f) ∈ applicationFamily(L, termStage(L, n))
+    simp [applicationFamily, symbol]
+  have stepped : Term.app(f, argList{termStage(L, n)}(ts)) ∈ termStep(L, termStage(L, n))
+    unfold termStep
+    exact union2.right with (union.contains with family, applied)
+  rw ← (termStage.succ at L, n) at stepped
+  rw sameArgs
+  exact termStage.subset at L, succ(n) with stepped
+
+-- The inversion of `terms.cases`, stage by stage.
+private theorem termStage.cases (L : Set) (n : Nat)
+  requires signature : Signature(L)
+  shows ∀ t ∈ termStage(L, n), (∃ i ∈ ℕ, t = Term.var(i)) ∨
+    (∃ f ∈ Signature.funs(L), ∃ ts ∈ tuples(terms(L), Signature.funArity(L)(f)),
+      t = Term.app(f, argList{terms(L)}(ts)))
+proof
+  induction n
+  | zero =>
+    intros t ht
+    rw termStage.zero at ht
+    left
+    simp [variableTerms] at ht
+    obtain ⟨i, hi, same⟩ := ht
+    symm at same
+    exact ⟨i, hi, same⟩
+  | succ(k) using ih =>
+    intros t ht
+    rw termStage.succ at ht
+    unfold termStep at ht
+    cases (union2.membership.forward with ht) with earlier | applied
+    . exact ih with t, earlier
+    . right
+      obtain ⟨A, hA, tA⟩ := union.membership.forward with applied
+      simp [applicationFamily] at hA
+      obtain ⟨f, hf, same⟩ := hA
+      rw ← same at tA
+      have arity := (Signature.arities with signature).left with f, hf
+      simp [applications] at tA
+      obtain ⟨ts, hts, shape⟩ := tA
+      have inside := termStage.subset at L, k
+      have tuple := tuples.mono at termStage(L, k), terms(L), Signature.funArity(L)(f) with inside, ts, hts
+      have listStage := (tuples.mem_iff.forward with hts).left
+      have sameArgs := argList.change_carrier at termStage(L, k), terms(L), ts with inside
+      refine ⟨f, hf, ts, tuple, ?_⟩
+      rw [sameArgs, shape]
 
 -- Every term is a variable or a symbol applied to a tuple of terms: the
 -- inversion that, with `induction` on the datatype, gives structural
@@ -185,28 +400,385 @@ theorem terms.cases (L t : Set)
     (∃ f ∈ Signature.funs(L), ∃ ts ∈ tuples(terms(L), Signature.funArity(L)(f)),
       t = Term.app(f, argList{terms(L)}(ts)))
 proof
-  sorry
+  obtain ⟨n, hn, inStage⟩ := terms.stage_iff.forward with term
+  have nNat := nat.omega.backward with hn
+  exact termStage.cases at L, n with signature, t, inStage
+
+-- A tuple over A is a list over A, whatever its length.
+private theorem tuples.list (A n xs : Set)
+  requires member : xs ∈ tuples(A, n)
+  shows List(A, xs)
+proof
+  unfold tuples at member
+  simp at member
+  exact lists.list with member.left
+
+private theorem argList.datatype (A : Set) (ts : List(A))
+  requires terms : ∀ t ∈ A, Term(t)
+  shows Term(argList{A}(ts))
+proof
+  induction ts
+  | List.nil =>
+    rw argList
+    typecheck
+  | List.cons(t, rest) using ih =>
+    have head := terms with t, h_t
+    rw argList
+    typecheck
+
+private theorem termStage.datatype (L : Set) (n : Nat)
+  shows ∀ t ∈ termStage(L, n), Term(t)
+proof
+  induction n
+  | zero =>
+    intros t ht
+    rw termStage.zero at ht
+    simp [variableTerms] at ht
+    obtain ⟨i, hi, same⟩ := ht
+    rw ← same
+    typecheck
+  | succ(k) using ih =>
+    intros t ht
+    rw termStage.succ at ht
+    unfold termStep at ht
+    cases (union2.membership.forward with ht) with earlier | applied
+    . exact ih with t, earlier
+    . obtain ⟨A, hA, tA⟩ := union.membership.forward with applied
+      simp [applicationFamily] at hA
+      obtain ⟨f, hf, same⟩ := hA
+      rw ← same at tA
+      unfold applications at tA
+      simp at tA
+      obtain ⟨ts, hts, shape⟩ := tA
+      have listStage := tuples.list with hts
+      have arguments := argList.datatype at termStage(L, k), ts with ih
+      rw ← shape
+      typecheck
 
 theorem terms.datatype (L t : Set)
   requires term : t ∈ terms(L)
   shows Term(t)
 proof
-  sorry
+  obtain ⟨n, hn, inStage⟩ := terms.stage_iff.forward with term
+  have nNat := nat.omega.backward with hn
+  exact termStage.datatype at L, n with t, inStage
+
+private theorem argList.vars (A : Set) (ts : List(A))
+  requires vars : ∀ t ∈ A, Term(t) ∧ Finite(termVars(t)) ∧ termVars(t) ⊆ ℕ
+  shows Finite(termVars(argList{A}(ts))) ∧ termVars(argList{A}(ts)) ⊆ ℕ
+proof
+  have terms : ∀ t ∈ A, Term(t)
+    intros t ht
+    exact (vars with t, ht).left
+  induction ts
+  | List.nil =>
+    rw [argList, termVars]
+    exact ⟨Finite.empty, (empty.subset at ℕ)⟩
+  | List.cons(t, rest) using ih =>
+    obtain ⟨termT, finiteT, naturalT⟩ := vars with t, h_t
+    have restTerm := argList.datatype at A, rest with terms
+    obtain ⟨finiteRest, naturalRest⟩ := ih
+    rw [argList, termVars]
+    exact ⟨(Finite.union with finiteT, finiteRest), (Subset.union2_iff.backward with ⟨naturalT, naturalRest⟩)⟩
+
+private theorem termStage.vars (L : Set) (n : Nat)
+  shows ∀ t ∈ termStage(L, n), Finite(termVars(t)) ∧ termVars(t) ⊆ ℕ
+proof
+  induction n
+  | zero =>
+    intros t ht
+    rw termStage.zero at ht
+    simp [variableTerms] at ht
+    obtain ⟨i, hi, same⟩ := ht
+    rw [← same, termVars]
+    exact ⟨(Finite.singleton at i), (singleton.subset_iff.backward with hi)⟩
+  | succ(k) using ih =>
+    intros t ht
+    rw termStage.succ at ht
+    unfold termStep at ht
+    cases (union2.membership.forward with ht) with earlier | applied
+    . exact ih with t, earlier
+    . obtain ⟨A, hA, tA⟩ := union.membership.forward with applied
+      simp [applicationFamily] at hA
+      obtain ⟨f, hf, same⟩ := hA
+      rw ← same at tA
+      unfold applications at tA
+      simp at tA
+      obtain ⟨ts, hts, shape⟩ := tA
+      have listStage := tuples.list with hts
+      have stageTerms := termStage.datatype at L, k
+      have stageVars : ∀ u ∈ termStage(L, k), Term(u) ∧ Finite(termVars(u)) ∧ termVars(u) ⊆ ℕ
+        intros u hu
+        obtain ⟨finiteU, naturalU⟩ := ih with u, hu
+        exact ⟨(stageTerms with u, hu), finiteU, naturalU⟩
+      have arguments := argList.datatype at termStage(L, k), ts with stageTerms
+      have listed := argList.vars at termStage(L, k), ts with stageVars
+      rw [← shape, termVars]
+      exact listed
 
 theorem termVars.finite (L t : Set)
   requires term : t ∈ terms(L)
   shows Finite(termVars(t)) ∧ termVars(t) ⊆ ℕ
 proof
-  sorry
+  obtain ⟨n, hn, inStage⟩ := terms.stage_iff.forward with term
+  have nNat := nat.omega.backward with hn
+  exact termStage.vars at L, n with t, inStage
 
 -- Formulas.
+
+private theorem formulaStage.zero (L : Set)
+  shows formulaStage(L, 0) = atomicFormulas(L)
+proof
+  rw formulaStage
+  simp
+
+private theorem formulaStage.succ (L : Set) (k : Nat)
+  shows formulaStage(L, succ(k)) = formulaStep(formulaStage(L, k))
+proof
+  rw formulaStage
+  have previous : succ(k) - 1 = k by omega
+  have nonzero : ¬(succ(k) = 0) by omega
+  simp [previous, nonzero]
+
+private theorem formulaStage.mono (L : Set) (m n : Nat)
+  requires le : m ≤ n
+  shows formulaStage(L, m) ⊆ formulaStage(L, n)
+proof
+  induction n
+  | zero =>
+    intro atMost
+    have same : m = 0 by arith
+    rw same
+    exact Subset.reflexive
+  | succ(k) using ih =>
+    intro atMost
+    have split : m = succ(k) ∨ m ≤ k by arith
+    cases split with same | below
+    . rw same
+      exact Subset.reflexive
+    . have earlier := ih with below
+      have grows : formulaStage(L, k) ⊆ formulaStage(L, succ(k))
+        rw formulaStage.succ
+        intros φ hφ
+        simp [formulaStep, hφ]
+      exact Subset.transitive with earlier, grows
+
+private theorem formulas.stage_iff (L φ : Set)
+  shows φ ∈ formulas(L) ↔ ∃ n ∈ ℕ, φ ∈ formulaStage(L, n)
+proof
+  constructor
+  . intro member
+    unfold formulas at member
+    obtain ⟨stage, inStages, inStage⟩ := union.membership.forward with member
+    simp [formulaStages] at inStages
+    obtain ⟨n, hn, same⟩ := inStages
+    rw ← same at inStage
+    exact ⟨n, hn, inStage⟩
+  . intro staged
+    obtain ⟨n, hn, inStage⟩ := staged
+    have nNat := nat.omega.backward with hn
+    unfold formulas
+    apply union.membership.backward
+    have listed : formulaStage(L, n) ∈ formulaStages(L) by simp [formulaStages, hn]
+    exact ⟨formulaStage(L, n), listed, inStage⟩
+
+private theorem formulaStage.subset (L : Set) (n : Nat)
+  shows formulaStage(L, n) ⊆ formulas(L)
+proof
+  intros φ hφ
+  have nMember : n ∈ ℕ by typecheck
+  exact formulas.stage_iff.backward with ⟨n, nMember, hφ⟩
+
+-- The shapes of atomic formulas and of one formula step.
+private theorem atomicFormulas.shape (L φ : Set)
+  requires atomic : φ ∈ atomicFormulas(L)
+  shows ∃ a, ∃ b, φ = Formula.eq(a, b) ∨ φ = Formula.rel(a, b)
+proof
+  unfold atomicFormulas at atomic
+  cases (union2.membership.forward with atomic) with equation | relation
+  . simp [equations] at equation
+    obtain ⟨p, hp, same⟩ := equation
+    symm at same
+    refine ⟨fst(p), snd(p), ?_⟩
+    left
+    exact same
+  . obtain ⟨A, hA, φA⟩ := union.membership.forward with relation
+    simp [relationFamily] at hA
+    obtain ⟨r, hr, same⟩ := hA
+    rw ← same at φA
+    unfold relationAtoms at φA
+    simp at φA
+    obtain ⟨ts, hts, shape⟩ := φA
+    symm at shape
+    refine ⟨r, argList{terms(L)}(ts), ?_⟩
+    right
+    exact shape
+
+private theorem atomicFormulas.cases (L φ : Set)
+  requires atomic : φ ∈ atomicFormulas(L)
+  shows (∃ t u ∈ terms(L), φ = Formula.eq(t, u)) ∨
+    (∃ r ∈ Signature.rels(L), ∃ ts ∈ tuples(terms(L), Signature.relArity(L)(r)),
+      φ = Formula.rel(r, argList{terms(L)}(ts)))
+proof
+  unfold atomicFormulas at atomic
+  cases (union2.membership.forward with atomic) with equation | relation
+  . left
+    simp [equations] at equation
+    obtain ⟨p, hp, same⟩ := equation
+    obtain ⟨_, t, ht, u, hu, pair⟩ := product.membership.forward with hp
+    rw [pair, fst.pair, snd.pair] at same
+    symm at same
+    exact ⟨t, ht, u, hu, same⟩
+  . right
+    obtain ⟨A, hA, φA⟩ := union.membership.forward with relation
+    simp [relationFamily] at hA
+    obtain ⟨r, hr, same⟩ := hA
+    rw ← same at φA
+    unfold relationAtoms at φA
+    simp at φA
+    obtain ⟨ts, hts, shape⟩ := φA
+    symm at shape
+    exact ⟨r, hr, ts, hts, shape⟩
+
+private theorem formulaStep.cases (T φ : Set)
+  requires step : φ ∈ formulaStep(T)
+  shows φ ∈ T ∨ (∃ ψ ∈ T, φ = Formula.neg(ψ)) ∨
+    (∃ ψ ∈ T, ∃ χ ∈ T, φ = Formula.conj(ψ, χ)) ∨
+    (∃ x ∈ ℕ, ∃ ψ ∈ T, φ = Formula.ex(x, ψ))
+proof
+  unfold formulaStep at step
+  cases (union2.membership.forward with step) with first | existential
+  . cases (union2.membership.forward with first) with second | conjunction
+    . cases (union2.membership.forward with second) with earlier | negation
+      . left
+        exact earlier
+      . right
+        left
+        simp [negations] at negation
+        obtain ⟨ψ, hψ, same⟩ := negation
+        symm at same
+        exact ⟨ψ, hψ, same⟩
+    . right
+      right
+      left
+      simp [conjunctions] at conjunction
+      obtain ⟨p, hp, same⟩ := conjunction
+      obtain ⟨_, ψ, hψ, χ, hχ, pair⟩ := product.membership.forward with hp
+      rw [pair, fst.pair, snd.pair] at same
+      symm at same
+      exact ⟨ψ, hψ, χ, hχ, same⟩
+  . right
+    right
+    right
+    simp [existentials] at existential
+    obtain ⟨p, hp, same⟩ := existential
+    obtain ⟨_, x, hx, ψ, hψ, pair⟩ := product.membership.forward with hp
+    rw [pair, fst.pair, snd.pair] at same
+    symm at same
+    exact ⟨x, hx, ψ, hψ, same⟩
+
+-- Compound formulas have their parts in formulas(L): the inversion behind
+-- `formulas.neg_iff`, `conj_iff`, and `ex_iff`.
+private theorem formulaStage.compound (L : Set) (n : Nat)
+  shows ∀ φ ∈ formulaStage(L, n),
+    (∀ ψ, φ = Formula.neg(ψ) → ψ ∈ formulas(L)) ∧
+    (∀ ψ, ∀ χ, φ = Formula.conj(ψ, χ) → ψ ∈ formulas(L) ∧ χ ∈ formulas(L)) ∧
+    (∀ x, ∀ ψ, φ = Formula.ex(x, ψ) → x ∈ ℕ ∧ ψ ∈ formulas(L))
+proof
+  induction n
+  | zero =>
+    intros φ hφ
+    rw formulaStage.zero at hφ
+    obtain ⟨a, b, shape⟩ := atomicFormulas.shape with hφ
+    refine ⟨?_, ?_, ?_⟩
+    . intros ψ same
+      exfalso
+      cases shape with isEq | isRel
+      . rw isEq at same
+        exact Formula.inductive.disjoint.eq.neg at a, b, ψ with same
+      . rw isRel at same
+        exact Formula.inductive.disjoint.rel.neg at a, b, ψ with same
+    . intros ψ χ same
+      exfalso
+      cases shape with isEq | isRel
+      . rw isEq at same
+        exact Formula.inductive.disjoint.eq.conj at a, b, ψ, χ with same
+      . rw isRel at same
+        exact Formula.inductive.disjoint.rel.conj at a, b, ψ, χ with same
+    . intros x ψ same
+      exfalso
+      cases shape with isEq | isRel
+      . rw isEq at same
+        exact Formula.inductive.disjoint.eq.ex at a, b, x, ψ with same
+      . rw isRel at same
+        exact Formula.inductive.disjoint.rel.ex at a, b, x, ψ with same
+  | succ(k) using ih =>
+    intros φ hφ
+    rw formulaStage.succ at hφ
+    have inside := formulaStage.subset at L, k
+    rcases (formulaStep.cases with hφ) with earlier | ⟨θ, hθ, isNeg⟩ | ⟨α, hα, β, hβ, isConj⟩ | ⟨y, hy, γ, hγ, isEx⟩
+    . exact ih with φ, earlier
+    . refine ⟨?_, ?_, ?_⟩
+      . intros ψ same
+        rw isNeg at same
+        have parts := Formula.inductive.injective.neg with same
+        rw ← parts
+        exact inside with θ, hθ
+      . intros ψ χ same
+        exfalso
+        rw isNeg at same
+        exact Formula.inductive.disjoint.neg.conj at θ, ψ, χ with same
+      . intros x ψ same
+        exfalso
+        rw isNeg at same
+        exact Formula.inductive.disjoint.neg.ex at θ, x, ψ with same
+    . refine ⟨?_, ?_, ?_⟩
+      . intros ψ same
+        exfalso
+        rw isConj at same
+        symm at same
+        exact Formula.inductive.disjoint.neg.conj at ψ, α, β with same
+      . intros ψ χ same
+        rw isConj at same
+        obtain ⟨left, right⟩ := Formula.inductive.injective.conj with same
+        rw [← left, ← right]
+        exact ⟨(inside with α, hα), (inside with β, hβ)⟩
+      . intros x ψ same
+        exfalso
+        rw isConj at same
+        exact Formula.inductive.disjoint.conj.ex at α, β, x, ψ with same
+    . refine ⟨?_, ?_, ?_⟩
+      . intros ψ same
+        exfalso
+        rw isEx at same
+        symm at same
+        exact Formula.inductive.disjoint.neg.ex at ψ, y, γ with same
+      . intros ψ χ same
+        exfalso
+        rw isEx at same
+        symm at same
+        exact Formula.inductive.disjoint.conj.ex at ψ, χ, y, γ with same
+      . intros x ψ same
+        rw isEx at same
+        obtain ⟨left, right⟩ := Formula.inductive.injective.ex with same
+        rw [← left, ← right]
+        exact ⟨hy, (inside with γ, hγ)⟩
 
 theorem formulas.eq (L t u : Set)
   requires left : t ∈ terms(L)
   requires right : u ∈ terms(L)
   shows Formula.eq(t, u) ∈ formulas(L)
 proof
-  sorry
+  have pair := product.pair at t, u, terms(L), terms(L) with left, right
+  have equation : Formula.eq(t, u) ∈ equations(L)
+    simp [equations]
+    refine ⟨(t, u), pair, ?_⟩
+    rw [fst.pair, snd.pair]
+  have atomic : Formula.eq(t, u) ∈ atomicFormulas(L)
+    unfold atomicFormulas
+    exact union2.left with equation
+  rw ← (formulaStage.zero at L) at atomic
+  exact formulaStage.subset at L, 0 with atomic
 
 theorem formulas.rel (L r ts : Set)
   requires signature : Signature(L)
@@ -214,22 +786,199 @@ theorem formulas.rel (L r ts : Set)
   requires arguments : ts ∈ tuples(terms(L), Signature.relArity(L)(r))
   shows Formula.rel(r, argList{terms(L)}(ts)) ∈ formulas(L)
 proof
-  sorry
+  have atom : Formula.rel(r, argList{terms(L)}(ts)) ∈ relationAtoms(L, r)
+    unfold relationAtoms
+    simp [arguments]
+  have family : relationAtoms(L, r) ∈ relationFamily(L)
+    simp [relationFamily, symbol]
+  have atomic : Formula.rel(r, argList{terms(L)}(ts)) ∈ atomicFormulas(L)
+    unfold atomicFormulas
+    exact union2.right with (union.contains with family, atom)
+  rw ← (formulaStage.zero at L) at atomic
+  exact formulaStage.subset at L, 0 with atomic
 
 theorem formulas.neg_iff (L φ : Set)
   shows Formula.neg(φ) ∈ formulas(L) ↔ φ ∈ formulas(L)
 proof
-  sorry
+  constructor
+  . intro member
+    obtain ⟨n, hn, inStage⟩ := formulas.stage_iff.forward with member
+    have nNat := nat.omega.backward with hn
+    obtain ⟨parts, _⟩ := formulaStage.compound at L, n with Formula.neg(φ), inStage
+    exact parts with φ, rfl
+  . intro member
+    obtain ⟨n, hn, inStage⟩ := formulas.stage_iff.forward with member
+    have nNat := nat.omega.backward with hn
+    have stepped : Formula.neg(φ) ∈ formulaStep(formulaStage(L, n))
+      unfold formulaStep
+      simp [negations, inStage]
+    rw ← (formulaStage.succ at L, n) at stepped
+    exact formulaStage.subset at L, succ(n) with stepped
 
 theorem formulas.conj_iff (L φ ψ : Set)
   shows Formula.conj(φ, ψ) ∈ formulas(L) ↔ φ ∈ formulas(L) ∧ ψ ∈ formulas(L)
 proof
-  sorry
+  constructor
+  . intro member
+    obtain ⟨n, hn, inStage⟩ := formulas.stage_iff.forward with member
+    have nNat := nat.omega.backward with hn
+    obtain ⟨_, parts, _⟩ := formulaStage.compound at L, n with Formula.conj(φ, ψ), inStage
+    exact parts with φ, ψ, rfl
+  . intro both
+    obtain ⟨left, right⟩ := both
+    obtain ⟨a, ha, inA⟩ := formulas.stage_iff.forward with left
+    obtain ⟨b, hb, inB⟩ := formulas.stage_iff.forward with right
+    have aNat := nat.omega.backward with ha
+    have bNat := nat.omega.backward with hb
+    have leftBound : a ≤ a + b by arith
+    have rightBound : b ≤ a + b by arith
+    have φIn := formulaStage.mono at L, a, a + b with leftBound, φ, inA
+    have ψIn := formulaStage.mono at L, b, a + b with rightBound, ψ, inB
+    have pair := product.pair at φ, ψ, formulaStage(L, a + b), formulaStage(L, a + b) with φIn, ψIn
+    have stepped : Formula.conj(φ, ψ) ∈ formulaStep(formulaStage(L, a + b))
+      unfold formulaStep
+      have conjunction : Formula.conj(φ, ψ) ∈ conjunctions(formulaStage(L, a + b))
+        simp [conjunctions]
+        refine ⟨(φ, ψ), pair, ?_⟩
+        rw [fst.pair, snd.pair]
+      simp [conjunction]
+    rw ← (formulaStage.succ at L, a + b) at stepped
+    exact formulaStage.subset at L, succ(a + b) with stepped
 
 theorem formulas.ex_iff (L x φ : Set)
   shows Formula.ex(x, φ) ∈ formulas(L) ↔ x ∈ ℕ ∧ φ ∈ formulas(L)
 proof
-  sorry
+  constructor
+  . intro member
+    obtain ⟨n, hn, inStage⟩ := formulas.stage_iff.forward with member
+    have nNat := nat.omega.backward with hn
+    obtain ⟨_, _, parts⟩ := formulaStage.compound at L, n with Formula.ex(x, φ), inStage
+    exact parts with x, φ, rfl
+  . intro both
+    obtain ⟨xNat, member⟩ := both
+    obtain ⟨n, hn, inStage⟩ := formulas.stage_iff.forward with member
+    have nNat := nat.omega.backward with hn
+    have pair := product.pair at x, φ, ℕ, formulaStage(L, n) with xNat, inStage
+    have stepped : Formula.ex(x, φ) ∈ formulaStep(formulaStage(L, n))
+      unfold formulaStep
+      have existential : Formula.ex(x, φ) ∈ existentials(formulaStage(L, n))
+        simp [existentials]
+        refine ⟨(x, φ), pair, ?_⟩
+        rw [fst.pair, snd.pair]
+      simp [existential]
+    rw ← (formulaStage.succ at L, n) at stepped
+    exact formulaStage.subset at L, succ(n) with stepped
+
+private theorem formulaStage.cases (L : Set) (n : Nat)
+  shows ∀ φ ∈ formulaStage(L, n), (∃ t u ∈ terms(L), φ = Formula.eq(t, u)) ∨
+    (∃ r ∈ Signature.rels(L), ∃ ts ∈ tuples(terms(L), Signature.relArity(L)(r)),
+      φ = Formula.rel(r, argList{terms(L)}(ts))) ∨
+    (∃ ψ ∈ formulas(L), φ = Formula.neg(ψ)) ∨
+    (∃ ψ χ ∈ formulas(L), φ = Formula.conj(ψ, χ)) ∨
+    (∃ x ∈ ℕ, ∃ ψ ∈ formulas(L), φ = Formula.ex(x, ψ))
+proof
+  induction n
+  | zero =>
+    intros φ hφ
+    rw formulaStage.zero at hφ
+    cases (atomicFormulas.cases with hφ) with equation | relation
+    . left
+      exact equation
+    . right
+      left
+      exact relation
+  | succ(k) using ih =>
+    intros φ hφ
+    rw formulaStage.succ at hφ
+    have inside := formulaStage.subset at L, k
+    rcases (formulaStep.cases with hφ) with earlier | ⟨θ, hθ, isNeg⟩ | ⟨α, hα, β, hβ, isConj⟩ | ⟨y, hy, γ, hγ, isEx⟩
+    . exact ih with φ, earlier
+    . right
+      right
+      left
+      exact ⟨θ, (inside with θ, hθ), isNeg⟩
+    . right
+      right
+      right
+      left
+      exact ⟨α, (inside with α, hα), β, (inside with β, hβ), isConj⟩
+    . right
+      right
+      right
+      right
+      exact ⟨y, hy, γ, (inside with γ, hγ), isEx⟩
+
+private theorem formulaStage.datatype (L : Set) (n : Nat)
+  shows ∀ φ ∈ formulaStage(L, n), Formula(φ)
+proof
+  induction n
+  | zero =>
+    intros φ hφ
+    rw formulaStage.zero at hφ
+    obtain ⟨a, b, shape⟩ := atomicFormulas.shape with hφ
+    cases shape with isEq | isRel
+    . rw isEq
+      typecheck
+    . rw isRel
+      typecheck
+  | succ(k) using ih =>
+    intros φ hφ
+    rw formulaStage.succ at hφ
+    rcases (formulaStep.cases with hφ) with earlier | ⟨θ, hθ, isNeg⟩ | ⟨α, hα, β, hβ, isConj⟩ | ⟨y, hy, γ, hγ, isEx⟩
+    . exact ih with φ, earlier
+    . have body := ih with θ, hθ
+      rw isNeg
+      typecheck
+    . have left := ih with α, hα
+      have right := ih with β, hβ
+      rw isConj
+      typecheck
+    . have body := ih with γ, hγ
+      rw isEx
+      typecheck
+
+private theorem formulaStage.vars (L : Set) (n : Nat)
+  shows ∀ φ ∈ formulaStage(L, n), Finite(freeVars(φ)) ∧ freeVars(φ) ⊆ ℕ
+proof
+  induction n
+  | zero =>
+    intros φ hφ
+    rw formulaStage.zero at hφ
+    cases (atomicFormulas.cases with hφ) with equation | relation
+    . obtain ⟨t, ht, u, hu, isEq⟩ := equation
+      obtain ⟨finiteT, naturalT⟩ := termVars.finite with ht
+      obtain ⟨finiteU, naturalU⟩ := termVars.finite with hu
+      rw [isEq, freeVars]
+      exact ⟨(Finite.union with finiteT, finiteU), (Subset.union2_iff.backward with ⟨naturalT, naturalU⟩)⟩
+    . obtain ⟨r, hr, ts, hts, isRel⟩ := relation
+      have listTerms := tuples.list with hts
+      have termFacts : ∀ t ∈ terms(L), Term(t) ∧ Finite(termVars(t)) ∧ termVars(t) ⊆ ℕ
+        intros t ht
+        obtain ⟨finiteT, naturalT⟩ := termVars.finite with ht
+        exact ⟨(terms.datatype with ht), finiteT, naturalT⟩
+      have listed := argList.vars at terms(L), ts with termFacts
+      rw [isRel, freeVars]
+      exact listed
+  | succ(k) using ih =>
+    intros φ hφ
+    rw formulaStage.succ at hφ
+    have formulasK := formulaStage.datatype at L, k
+    rcases (formulaStep.cases with hφ) with earlier | ⟨θ, hθ, isNeg⟩ | ⟨α, hα, β, hβ, isConj⟩ | ⟨y, hy, γ, hγ, isEx⟩
+    . exact ih with φ, earlier
+    . have body := formulasK with θ, hθ
+      rw [isNeg, freeVars]
+      exact ih with θ, hθ
+    . have left := formulasK with α, hα
+      have right := formulasK with β, hβ
+      obtain ⟨finiteA, naturalA⟩ := ih with α, hα
+      obtain ⟨finiteB, naturalB⟩ := ih with β, hβ
+      rw [isConj, freeVars]
+      exact ⟨(Finite.union with finiteA, finiteB), (Subset.union2_iff.backward with ⟨naturalA, naturalB⟩)⟩
+    . have body := formulasK with γ, hγ
+      obtain ⟨finiteG, naturalG⟩ := ih with γ, hγ
+      have smaller := difference.subset_left at freeVars(γ), {y}
+      rw [isEx, freeVars]
+      exact ⟨(Finite.subset with finiteG, smaller), (Subset.transitive with smaller, naturalG)⟩
 
 theorem formulas.cases (L φ : Set)
   requires signature : Signature(L)
@@ -241,48 +990,78 @@ theorem formulas.cases (L φ : Set)
     (∃ ψ χ ∈ formulas(L), φ = Formula.conj(ψ, χ)) ∨
     (∃ x ∈ ℕ, ∃ ψ ∈ formulas(L), φ = Formula.ex(x, ψ))
 proof
-  sorry
+  obtain ⟨n, hn, inStage⟩ := formulas.stage_iff.forward with formula
+  have nNat := nat.omega.backward with hn
+  exact formulaStage.cases at L, n with φ, inStage
 
 theorem formulas.datatype (L φ : Set)
   requires formula : φ ∈ formulas(L)
   shows Formula(φ)
 proof
-  sorry
+  obtain ⟨n, hn, inStage⟩ := formulas.stage_iff.forward with formula
+  have nNat := nat.omega.backward with hn
+  exact formulaStage.datatype at L, n with φ, inStage
 
 theorem freeVars.finite (L φ : Set)
   requires formula : φ ∈ formulas(L)
   shows Finite(freeVars(φ)) ∧ freeVars(φ) ⊆ ℕ
 proof
-  sorry
+  obtain ⟨n, hn, inStage⟩ := formulas.stage_iff.forward with formula
+  have nNat := nat.omega.backward with hn
+  exact formulaStage.vars at L, n with φ, inStage
 
 -- The derived connectives stay inside formulas(L) and sentences(L).
 
 theorem formulas.all_iff (L x φ : Set)
   shows all(x, φ) ∈ formulas(L) ↔ x ∈ ℕ ∧ φ ∈ formulas(L)
 proof
-  sorry
+  unfold all
+  rw [formulas.neg_iff, formulas.ex_iff, formulas.neg_iff]
 
 theorem freeVars.all (x φ : Set)
   shows freeVars(all(x, φ)) = freeVars(φ) ∖ {x}
 proof
-  sorry
+  unfold all
+  rw [freeVars, freeVars, freeVars]
 
 theorem sentences.neg_iff (L φ : Set)
   shows Formula.neg(φ) ∈ sentences(L) ↔ φ ∈ sentences(L)
 proof
-  sorry
+  constructor
+  . intro member
+    obtain ⟨formula, closed⟩ := sentences.membership.forward with member
+    rw freeVars at closed
+    exact sentences.membership.backward with ⟨(formulas.neg_iff.forward with formula), closed⟩
+  . intro member
+    obtain ⟨formula, closed⟩ := sentences.membership.forward with member
+    apply sentences.membership.backward
+    rw freeVars
+    exact ⟨(formulas.neg_iff.backward with formula), closed⟩
 
 theorem sentences.conj (L φ ψ : Set)
   requires left : φ ∈ sentences(L)
   requires right : ψ ∈ sentences(L)
   shows Formula.conj(φ, ψ) ∈ sentences(L)
 proof
-  sorry
+  obtain ⟨formulaL, closedL⟩ := sentences.membership.forward with left
+  obtain ⟨formulaR, closedR⟩ := sentences.membership.forward with right
+  apply sentences.membership.backward
+  rw [freeVars, closedL, closedR, union2.left_empty]
+  exact ⟨(formulas.conj_iff.backward with ⟨formulaL, formulaR⟩), rfl⟩
 
 theorem verum.sentence (L : Set)
   shows verum ∈ sentences(L)
 proof
-  sorry
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have variable := terms.var at L, 0 with zeroNat
+  have equation := formulas.eq with variable, variable
+  have formula := formulas.all_iff.backward with ⟨zeroNat, equation⟩
+  unfold verum
+  apply sentences.membership.backward
+  refine ⟨formula, ?_⟩
+  rw [freeVars.all, freeVars, termVars]
+  ext y
+  simp
 
 -- A formula whose free variables are among v₀, …, vₙ₋₁ closes to a
 -- sentence under n quantifiers.
@@ -291,4 +1070,36 @@ theorem allBelow.sentence (L φ : Set) (n : Nat)
   requires bound : freeVars(φ) ⊆ n
   shows allBelow(n, φ) ∈ sentences(L) ∧ exBelow(n, φ) ∈ sentences(L)
 proof
-  sorry
+  induction n generalizing φ with
+  | zero =>
+    intros φ formula bound
+    have empty : freeVars(φ) = ∅
+      apply Subset.empty_iff.forward
+      rw ← nat.zero
+      exact bound
+    have sentence := sentences.membership.backward with ⟨formula, empty⟩
+    rw [allBelow, exBelow]
+    exact ⟨sentence, sentence⟩
+  | succ(k) using ih =>
+    intros φ formula bound
+    have kNat : k ∈ ℕ by typecheck
+    have below : freeVars(φ) ∖ {k} ⊆ k
+      intros x hx
+      simp at hx
+      have inSuccessor := bound with x, hx.left
+      cases (membership.successor_forward with inSuccessor) with inK | isK
+      . exact inK
+      . exfalso
+        exact hx.right with isK
+    have universal := formulas.all_iff.backward with ⟨kNat, formula⟩
+    have existential := formulas.ex_iff.backward with ⟨kNat, formula⟩
+    have universalBound : freeVars(all(k, φ)) ⊆ k
+      rw freeVars.all
+      exact below
+    have existentialBound : freeVars(Formula.ex(k, φ)) ⊆ k
+      rw freeVars
+      exact below
+    have closedAll := (ih with all(k, φ), universal, universalBound).left
+    have closedEx := (ih with Formula.ex(k, φ), existential, existentialBound).right
+    rw [allBelow, exBelow]
+    exact ⟨closedAll, closedEx⟩

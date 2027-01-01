@@ -921,7 +921,7 @@ accept the first form.
 <!-- blueprint-status -->
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
-| Syntax | 23 | 0 | 23 |
+| Syntax | 77 | 77 | 0 |
 | Semantics | 33 | 0 | 33 |
 | Morphisms | 11 | 0 | 11 |
 | Filters | 20 | 19 | 1 |
@@ -950,7 +950,7 @@ accept the first form.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **341** | **34** | **307** |
+| **total** | **395** | **111** | **284** |
 <!-- /blueprint-status -->
 
 Statements that are false as written stay admitted until they are
