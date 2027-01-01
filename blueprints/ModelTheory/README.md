@@ -1004,8 +1004,14 @@ accept the first form.
     x, cs)` is accepted as the natural-number order, and the proof then
     fails in `linarith` with `arith could not construct the negated
     comparison: realOne is not known to be a natural number`. Workaround:
-    `(1:R) ≤ …`. The statement should be refused, or the operand placed
-    in ℝ from the carrier of `monicValue{ℝ}`.
+    `(1:R) ≤ …`. Fixed in the blueprint: the typing rule
+    `monicValue.real` of RealClosed (Horner evaluation with real
+    operations, `f : A → ℝ`, `plus, times : ℝ × ℝ → ℝ`, `unit, x ∈ ℝ`,
+    concludes `monicValue{A}(f, plus, times, unit, x, cs) ∈ ℝ`, at
+    distinct variables as a rule must) places the value, and `g17
+    elaborate` now reads the comparison as `relates(realLe, realOne,
+    monicValue(…))`. The system should still refuse an unplaced
+    comparison rather than read it in ℕ.
 23. **`succ(…)` in a `have` inside an induction branch is not placed in
     ℕ.** In `induction k generalizing start with | succ(j) using ih`,
     `have shift : succ(start) + j = start + succ(j) by …` fails with
