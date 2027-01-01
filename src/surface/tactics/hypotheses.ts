@@ -300,6 +300,7 @@ export function introsTactic(context: IntrosTacticContext): void {
 export interface IntroTacticContext {
   readonly assumptions: readonly Formula[];
   readonly current: TacticGoal;
+  readonly focused: (line: SourceLine) => TacticGoal;
   readonly goal: Formula;
   readonly intro: readonly (string | undefined)[] | null;
   readonly introduceThroughDefinition: (goal: TacticGoal, at: SourceLine) => boolean;
@@ -310,7 +311,8 @@ export interface IntroTacticContext {
 
 /** intro x and intro h: one universal or one premise introduced. */
 export function introTactic(context: IntroTacticContext): void {
-  const { assumptions, current, goal, intro, introduceThroughDefinition, line, replaceWith, variables } = context;
+  const { assumptions, focused, goal, intro, introduceThroughDefinition, line, replaceWith, variables } = context;
+  let current = context.current;
   if (intro[2]) {
     const local = current.locals.get(intro[2]!);
     if (!local) throw new SurfaceError(line.number, `unknown local proof ${intro[2]}`);
@@ -326,7 +328,9 @@ export function introTactic(context: IntroTacticContext): void {
     });
     return;
   }
-  if (current.goal.tag === "pred") introduceThroughDefinition(current, line);
+  // A defined goal, Uncountable(X) or A ∈ 𝒫(B), is opened first; the
+  // goal it leaves is read again.
+  if (current.goal.tag === "pred" && introduceThroughDefinition(current, line)) current = focused(line);
   if (current.goal.tag === "forall") {
     const variable = intro[1] ?? current.goal.variable;
     variables.add(variable);

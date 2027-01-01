@@ -1355,7 +1355,9 @@ function endsInQuantifier(formula: Formula): boolean {
 }
 
 function wrapNegatedFormula(formula: Formula, options?: PrettyOptions): string {
-  return formula.tag === "eq" || formula.tag === "pred" || formula.tag === "bottom"
-    ? formatFormula(formula, options) : `(${formatFormula(formula, options)})`;
+  const printed = formatFormula(formula, options);
+  // A typing form, f : A → B, is wrapped: ¬(f : A → B), not ¬f : A → B.
+  return (formula.tag === "eq" || formula.tag === "pred" || formula.tag === "bottom") && !printed.includes(" : ")
+    ? printed : `(${printed})`;
 }
 

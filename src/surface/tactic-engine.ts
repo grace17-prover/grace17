@@ -1165,7 +1165,7 @@ export function elaborateTacticTheorem(
     const intro = step.head === "intro" && (!introName || isIdentifier(introName)) && (!introAt || isIdentifier(introAt.after))
       ? [command, introName || undefined, introAt?.after] : null;
     if (intro) {
-      introTactic({ assumptions, current, goal, intro, introduceThroughDefinition, line, replaceWith, variables });
+      introTactic({ assumptions, current, focused, goal, intro, introduceThroughDefinition, line, replaceWith, variables });
       continue;
     }
     // A defined predicate goal whose body has the shape a tactic needs is
