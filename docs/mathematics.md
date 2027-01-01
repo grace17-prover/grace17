@@ -19,9 +19,13 @@ covers the mathematics you care about.
    checked, and read, and the loop of writing a proof against the goals
 2. [Sets](math-sets.md): inclusion, equality by extensionality, unions,
    intersections, families, and power sets
+3. [The natural numbers](math-nat.md): arithmetic and order, induction,
+   sums, strong induction, and primes
+4. [Integers and rationals](math-int.md): ring arithmetic, order, absolute
+   value, and the density of the rationals
 
-More chapters arrive as I go through each area of Cumulus: the natural
-numbers, the real numbers and inequalities, sequences and limits, algebraic
+More chapters arrive as I go through each area of Cumulus: the real numbers
+and inequalities, sequences and limits, algebraic
 structures, linear algebra, number theory, and topology.
 
 ## Conventions

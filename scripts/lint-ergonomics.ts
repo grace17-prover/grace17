@@ -15,8 +15,10 @@
 //   unused-requires-name   requires h : P whose name the proof never uses
 //   structure-binder       (G : Set) with requires P(G) where (G : P) works
 //   abs-call               abs(t) in a statement, written |t| on paper
+//   relation-call          relates(rationalLess, a, b) in a statement, written a < b
 //   membership-order       1 ∈ n or d ∈ n over naturals, which is 1 < n
-//   chained-comparison     requires a ≤ v and requires v ≤ b: a ≤ v ≤ b
+//   chained-comparison     requires a ≤ v and requires v ≤ b: a ≤ v ≤ b, when the
+//                          ends a and b share a variable (a window around v)
 //   nat-quantifier         ∀ x, Nat(x) → …, written ∀ x ∈ ℕ, …
 //   numeral-annotation     (0:R), (1:N), … in a statement; inference may
 //                          now read the numeral without it
@@ -100,6 +102,15 @@ export function lintSource(file: string, source: string, softTypes: ReadonlySet<
     for (const first of comparisons) {
       for (const second of comparisons) {
         if (first === second || first.parts![3]!.trim() !== second.parts![1]!.trim()) continue;
+        // a ≤ b and b ≤ a is antisymmetry, a cycle rather than a chain.
+        if (first.parts![1]!.trim() === second.parts![3]!.trim()) continue;
+        // A chain is a window around one quantity, whose ends share a
+        // variable: y - b ≤ x ≤ y + b, b ^ k ≤ n < b ^ (k + 1). Unrelated
+        // ends, x ≤ y and y < z or 0 ≤ x and x ≤ y, are the separate facts
+        // of a transitivity or monotonicity law, applied one by one.
+        const names = (text: string): Set<string> => new Set(text.match(/[\p{L}_][\p{L}\p{N}_']*/gu) ?? []);
+        const left = names(first.parts![1]!), right = names(second.parts![3]!);
+        if (![...left].some(name => right.has(name))) continue;
         add(first.item.offset, "chained-comparison",
           `requires ${first.parts![1]} ${first.parts![2]} ${first.parts![3]} ${second.parts![2]} ${second.parts![3]}`);
       }
@@ -107,6 +118,8 @@ export function lintSource(file: string, source: string, softTypes: ReadonlySet<
     // statement-level patterns
     header.forEach((text, offset) => {
       if (/(?<![\p{L}\p{N}_.])abs\(/u.test(text)) add(offset, "abs-call", "write |t| for abs(t)");
+      const relation = /relates\((integer|rational|real)(Less|Le)\s*,/u.exec(text);
+      if (relation) add(offset, "relation-call", `write a ${relation[2] === "Less" ? "<" : "≤"} b for relates(${relation[1]}${relation[2]}, a, b)`);
       // Only over a natural: for ordinals, membership is the order as set
       // theory writes it.
       const member = /(?<![\p{L}\p{N}_])[01] ∈ ([\p{Ll}][\p{L}\p{N}_']*)(?![\p{L}\p{N}_'(])/u.exec(text);

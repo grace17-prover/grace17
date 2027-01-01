@@ -2572,7 +2572,17 @@ function arithmeticTacticCore(context: ArithmeticTacticContext): void {
       contradiction = eliminate(constraints);
       if (contradiction) break;
     }
-    if (!contradiction) throw new SurfaceError(line.number, "arith found no linear arithmetic contradiction");
+    if (!contradiction) {
+      // The compound terms it treated as unknowns: when two are related by a
+      // law it does not know, 2 ^ (m + 1) and 2 ^ m, naming them says what
+      // rewrite would help.
+      const opaque = [...atomTerms.values()].filter(term => term.tag === "app" && naturalValue(term) === undefined);
+      const display = goalDisplayOptions(kernel, scope, [...current.locals.values()].map(item => item.formula), [current.goal]);
+      const named = opaque.slice(0, 4).map(term => formatTerm(term, display));
+      throw new SurfaceError(line.number, "arith found no linear arithmetic contradiction" + (named.length
+        ? `; it treated ${named.length === 1 ? named[0] : `${named.slice(0, -1).join(", ")} and ${named.at(-1)}`} as unknown${named.length === 1 ? "" : "s"} unrelated to the rest${opaque.length > 4 ? " (and more)" : ""}, so a law relating ${named.length === 1 ? "it" : "them"} may be missing`
+        : ""));
+    }
 
     const leftForm = linearize(contradiction.left);
     const rightForm = linearize(contradiction.right);
