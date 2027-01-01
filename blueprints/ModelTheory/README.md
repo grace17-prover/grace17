@@ -762,7 +762,10 @@ takes `Algebra.Ring.Integers`, `Algebra.Ring.Subring`,
 `Algebra.Polynomial.BundledEvaluation` and `Cardinal.NaturalSum`,
 `AxGrothendieck` also `Complex.Field`, and `ValuedFields` also
 `Algebra.Ring.Quotient` and `Int.Order`; `RealClosed` takes
-`Algebra.OrderedField.Defs`, `Nat.Parity`, `Real.Sqrt`, and `Real.Field`;
+`Algebra.OrderedField.Defs`, `Nat.Parity`, `Real.Sqrt`, `Real.Field`,
+`Real.Natural`, `Real.HarmonicSeries` (the Archimedean property),
+`Real.Analysis.IntermediateValue`, and `Real.Analysis.Differentiation`
+(constant functions are continuous);
 `ParametricPolynomials` takes `List.TakeDrop`, `Cardinal.ListSupport`,
 and `Algebra.Polynomial.Horner`; `RootDiagrams` takes
 `Cardinal.NaturalSum`; `InfinitesimalCalculus` takes
@@ -1127,6 +1130,70 @@ private `tuples.one` of Fields after it was made public (`unknown proof
 tuples.one; ModelTheory.Fields.tuples.one in module ModelTheory.Fields is
 private to its module`) until a new session.
 
+30. **A lambda in a goal after `induction` on a list is not the lambda
+    written with the same text.** In `reals.monic_continuous`, stated as
+    `Continuous((x ∈ ℝ ↦ monicValue{ℝ}(…, x, cs)))` with `(cs : List(ℝ))`,
+    the nil case proved `Continuous((y ∈ ℝ ↦ monicValue{ℝ}(…, y, [])))`
+    and `exact` answered `proof establishes Continuous((x ∈ ℝ ↦
+    monicValue(ℝ, identity(ℝ), realAdd, realMul, realOne, x, []))), but the
+    goal is Continuous((x ∈ ℝ ↦ monicValue(ℝ, identity(ℝ), realAdd,
+    realMul, realOne, x, [])))`; with the premises named instead,
+    `Continuous.of_pointwise: named premise function
+    (FunctionBetween((x ∈ ℝ ↦ …), ℝ, ℝ)) matches no requirement`. The two
+    terms print alike and are different lambdas. Workaround: state the
+    lemma for every g with `∀ x ∈ ℝ, g(x) = …` and instantiate it with a
+    lambda only outside the induction.
+31. **A comparison with an unplaced operand reads in ℕ without a word.**
+    `shows … 1 ≤ monicValue{ℝ}(identity(ℝ), realAdd, realMul, realOne,
+    x, cs)` is accepted as the natural-number order, and the proof then
+    fails in `linarith` with `arith could not construct the negated
+    comparison: realOne is not known to be a natural number`. Workaround:
+    `(1:R) ≤ …`. Fixed in the blueprint: the typing rule
+    `monicValue.real` of RealClosed (Horner evaluation with real
+    operations, `f : A → ℝ`, `plus, times : ℝ × ℝ → ℝ`, `unit, x ∈ ℝ`,
+    concludes `monicValue{A}(f, plus, times, unit, x, cs) ∈ ℝ`, at
+    distinct variables as a rule must) places the value, and `g17
+    elaborate` now reads the comparison as `relates(realLe, realOne,
+    monicValue(…))`. The system should still refuse an unplaced
+    comparison rather than read it in ℕ.
+32. **`succ(…)` in a `have` inside an induction branch is not placed in
+    ℕ.** In `induction k generalizing start with | succ(j) using ih`,
+    `have shift : succ(start) + j = start + succ(j) by …` fails with
+    `cannot resolve notation + for operand types Nat, ?; candidates are
+    Nat; untyped; Ordinal; Integer; Rational; Real`, while the same line
+    checks in `coefficientWindow.length_below` of `List/Sequence`; in
+    `shiftUp.shape` of ParametricPolynomials, `have sum :
+    succ(length{ringTerms}(p) + j) = length{ringTerms}(p) + succ(j)` fails
+    the same way, with `Nat(j)` in context, and `length{ringTerms}(p) + j +
+    1 = length{ringTerms}(p) + (j + 1)` checks. Workarounds: `j + 1`, or
+    `add.successor_shift at start, j`. The reading depends on what else
+    is loaded: in `muchnikStage.new` of Muchnik, `have old : … ∨
+    polyLength(p) + succ(j) ≤ D` checks when Muchnik.g17 is checked
+    alone, in a `serve` session or by `g17 check`, and fails with the
+    message above in the whole-blueprint check of
+    `blueprint-model-theory.test.ts`. Gap 17 recurs here as well:
+    failures in the private helpers of RealClosed and ParametricPolynomials
+    are reported under the public theorem or definition before them.
+33. **`omega` misses a nested truncated difference.** In
+    `MuchnikSequence.leading_row`, with `pNat : Nat(polyLength(p))` and
+    `1 < polyLength(p)` in scope, `have one : polyLength(p) -
+    (polyLength(p) - 1) = 1 by omega` fails with `omega could not prove
+    polyLength(p) - (polyLength(p) - 1) = 1 from the linear facts about
+    integers in context`, and after writing polyLength(p) as `1 + 1 + d`
+    with `omega could not prove 1 + 1 + d - (1 + 1 + d - 1) = 1`; the
+    single difference `1 + (polyLength(p) - 1) = polyLength(p)` is proved.
+    Workaround: that fact and `sub.add_right at 1, polyLength(p) - 1`.
+34. **`linarith` does not read an abstract ordered field.** Under
+    `OrderedField(R, lt)` with `a, b ∈ R.carrier` and `relates(lt, a, b)`,
+    the goal `relates(lt, a + a, b + b)` fails with `linarith cannot read
+    relates(lt, R.add(a, a), R.add(b, b)) as linear arithmetic it decides:
+    arith decides equalities and comparisons of naturals, and linarith
+    comparisons over ℝ, ℚ, and ℤ with the operands' sorts in context`.
+    RealClosedPolynomials argues about signs in an arbitrary ordered field
+    (the Cauchy bound of `eventual_domination`, the sign changes of
+    `iff_polynomial_ivp`), and every such step is then a chain of
+    `IsOrderedField` lemmas by hand.
+
 ## References
 
 - [Passmore 2011] Grant Olney Passmore, *Combined Decision Procedures for
@@ -1160,11 +1227,11 @@ private to its module`) until a new session.
 | Hyperreals | 67 | 67 | 0 |
 | Nonstandard | 25 | 0 | 25 |
 | InfinitesimalCalculus | 22 | 0 | 22 |
-| RealClosed | 7 | 0 | 7 |
+| RealClosed | 44 | 43 | 1 |
 | HyperrealsRealClosed | 3 | 0 | 3 |
-| ParametricPolynomials | 10 | 0 | 10 |
+| ParametricPolynomials | 64 | 64 | 0 |
 | RealClosedPolynomials | 5 | 0 | 5 |
-| Muchnik | 8 | 0 | 8 |
+| Muchnik | 49 | 49 | 0 |
 | SignDiagrams | 8 | 0 | 8 |
 | Tarski | 8 | 0 | 8 |
 | RootDiagrams | 9 | 0 | 9 |
@@ -1174,7 +1241,7 @@ private to its module`) until a new session.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **678** | **506** | **172** |
+| **total** | **810** | **662** | **148** |
 <!-- /blueprint-status -->
 
 Statements found false as first written, and restated:
@@ -1184,6 +1251,52 @@ Statements found false as first written, and restated:
   B = {0}, A ∩ B is in U but A is not, since U holds only subsets of I.
 
 Statements that could not be proved as first written, and restated:
+
+- `MuchnikSequence` is now `MuchnikSequence(x, β)`, with
+  `List(parametricPolys(x), β)` and the list functions on β read over
+  `parametricPolys(x)`; `MuchnikSequence.exists`, `.prefix`,
+  `.leading_row`, `signDiagram.lifting`, `signDiagram.from_constants`, and
+  `rootDiagram.lifting` take x and read β the same way. As first written
+  it asked `List(ringTerms, β)`, that each entry be a term, while the
+  entries are polynomials, lists of terms: `exists` would need the members
+  of a Muchnik set to be terms, and `prefix` needs each entry to be a list,
+  so that tail, derivative, and pseudo-remainder shorten it and its images
+  fall before it in a sequence ordered by length. `leading_row` also
+  requires `List(parametricPolys(x), β)`: its sequence is
+  `append{parametricPolys(x)}(p :: [], β)`, and nothing about the
+  appended list tells that β is a list. The same reading of β as a list
+  of terms remains in SignDiagrams and RootDiagrams outside these
+  statements (`signDiagramOf` requires `List(ringTerms, β)`, and
+  `RootOf`, `RootIn`, `signColumn`, `columnPatterns` read β over
+  `ringTerms`); they need the same change before the lifting lemmas can be
+  proved.
+
+- `polyLength` reads the length of `listIn{ringTerms}(p)`, for the reason
+  given for `premSteps` below; on parametric polynomials it is the length
+  (`polyLength.value`).
+- `MuchnikSet.zero`, `muchnikClosure.least`, and
+  `constantFragment.muchnik` now require the set (for `least`, the
+  Muchnik set T) to lie in `parametricPolys(x)`, as `muchnikClosure.muchnik`
+  and `.finite` already did, and as [Passmore 2011, Def. 2.1.19] presumes
+  (M ⊂ A[x]). Observation 2.1.20, 0 ∈ M, is proved by taking tails down to
+  the zero polynomial, and `tail` of a set that is not a list is not
+  constrained by any law, so nothing reaches [] from such a member.
+
+- `premSteps` now reads the lengths of `listIn{ringTerms}(p)` and
+  `listIn{ringTerms}(q)`: its declared type `Nat` is an obligation for
+  every p and q, and `length{ringTerms}(p)` is a natural number only for a
+  list p (`length.closed` needs `List(A, xs)`), while truncated
+  subtraction `sub(m, n)` is defined by recursion on a natural n. On lists
+  of terms, the only arguments it is used at, `listIn` is the identity
+  (`listIn.list_self`), so the count is unchanged (`premSteps.value`).
+
+- `RealClosedField.parts` now requires `Ring.Data(R)`: `OrderedField(R,
+  lt)` contains `Field(R)`, whose first conjunct is `Ring.Data(R)`, that R
+  is a value of the `Ring` structure; the projections of a set that is not
+  such a value are not constrained by any law, so the pieces satisfying
+  `IsRealClosedField` say nothing about the shape of R, and the backward
+  direction cannot be proved. With the requirement both directions are
+  proved.
 
 - `Models.conj_iff` now requires `Formula(σ)` and `Formula(τ)`:
   satisfaction is defined by equations on the constructors of `Formula`
