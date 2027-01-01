@@ -20,10 +20,12 @@ proof
   typecheck
 ```
 
-`fun n => 1 / (n + 1)` is the sequence 1, 1/2, 1/3, …. `RealSequence(u)`
-says that `u` is a function from ℕ to ℝ, so its argument fixes the domain
-of `n`, and the body is read in ℝ: `n + 1` is the natural number cast to a
-real. The same sequence can be written `(λ n, 1 / (n + 1))`, with
+`fun n => 1 / (n + 1)` is the sequence 1, 1/2, 1/3, …. It is a lambda, as
+in chapter 2, written without its domain. `RealSequence(u)` says that `u`
+is a function from ℕ to ℝ, so because `RealSequence` expects a function on
+ℕ, Grace17 reads `n` as a natural number, and the body is read in ℝ:
+`n + 1` is the natural number cast to a real (chapter 4, *Where the numbers
+live*). The same sequence can be written `(λ n, 1 / (n + 1))`, with
 parentheses because the comma would otherwise separate arguments, or with
 its domain, `(n ∈ ℕ ↦ 1 / (n + 1))`; all three are the same term. A
 sequence is a set of pairs like any function, and `typecheck` proves that
@@ -68,6 +70,8 @@ convergent sequence and an ε > 0, an `N` beyond which `|uₙ - L| < ε`. A
 proof of convergence therefore has the shape of the paper proof: take
 ε > 0, choose N, let n ≥ N, and bound `|uₙ - L|`.
 
+![Points of a sequence plotted against n, oscillating above and below a dashed line at height L with shrinking swings; a band between L − ε and L + ε is outlined in yellow, a dotted vertical line marks the index N, and every point from N onward, drawn in teal, lies inside the band](images/book/ch6-limits.svg "A sequence converging to L. For this ε, every term from the index N on lies within ε of L.")
+
 ## Constant sequences
 
 The first example is the sequence that never moves. Every term is already
@@ -104,9 +108,13 @@ apply the lambda, and `(k ∈ ℕ ↦ c)(n)` is an unknown to it.
 
 The sequence 1/(n + 1) tends to 0 because the reals are Archimedean: for
 every ε > 0 there is a natural number `N` above 1/ε, and then every term
-from the `N`-th on is below ε. The library states the Archimedean property
-as `Real.below_natural`: every real `M` has a natural number `N` with
-`M < N`.
+from the `N`-th on is below ε. On paper: given ε > 0, choose a natural
+number `N > 1/ε`. For `n ≥ N`, `n + 1 > N > 1/ε`, so
+`0 < 1/(n + 1) < ε`. The library states the Archimedean property as
+`Real.below_natural`: every real `M` has a natural number `N` with
+`M < N`. It also has the whole theorem, as `ConvergesTo.reciprocals`, in the
+section *Using the library*; the proof here shows why it is true, and on a
+first reading you can skip to the next section.
 
 ```g17 import=Grace.Cumulus.Real
 theorem reciprocals_converge
@@ -355,4 +363,4 @@ proof
 The same `N` works, because `||uₙ| - |L|| ≤ |uₙ - L|`: the reverse
 triangle inequality, which `linarith` knows.
 
-Previous: [The real numbers and inequalities](math-reals.md). Next: [Functions and cardinality](math-functions.md).
+Previous: [The real numbers and inequalities](math-reals.md). Next: [Calculus](math-calculus.md).

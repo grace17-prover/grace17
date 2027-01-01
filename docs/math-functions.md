@@ -1,220 +1,12 @@
-# Functions and cardinality
+# Cardinality
 
-*Chapter 7 of [Mathematics in Grace17](mathematics.md).*
+*Chapter 10 of [Mathematics in Grace17](mathematics.md).*
 
-In set theory a function is its graph: a set of ordered pairs, one pair for
-each point of its domain. Grace17 takes this definition literally, and the
-library gives functions the vocabulary a mathematician expects: application
-`f(x)`, lambdas, composition `g ∘ f`, injections, surjections, images, and
-preimages. The second half of the chapter uses them to compare the sizes of
-sets, the subject Cantor founded.
-
-## Functions are sets of pairs
-
-`f : A → B` says that `f` is a function from `A` to `B`: a set of pairs
-`(x, y)` with `x ∈ A` and `y ∈ B`, containing exactly one pair for each
-`x ∈ A`. Then `f(x)` is the second entry of that pair, and it lies in `B`:
-
-```g17 import=Grace.Cumulus.Set
-theorem apply.closed (f A B x : Set)
-  requires function : f : A → B
-  requires xA : x ∈ A
-  shows f(x) ∈ B
-proof
-  exact FunctionBetween.apply_closed with function, xA
-```
-
-`FunctionBetween` is the library's name for the predicate the arrow
-notation stands for, so its lemmas are the ones to search for.
-
-*Try it.* Replace the proof with `exact?`. The suggestion is the line
-above, `exact FunctionBetween.apply_closed with function, xA`: the two
-facts determine `f`, `A`, `B`, and `x`, so no parameter needs naming.
-
-## Lambdas
-
-`(x ∈ A ↦ e)` is the function on `A` that sends `x` to `e`, written as on
-paper. `typecheck` proves that a lambda is a function into a set that
-contains all its values, and `simp` applies a lambda to a point of its
-domain:
-
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat
-theorem successor.function
-  shows (n ∈ ℕ ↦ n + 1) : ℕ → ℕ
-proof
-  typecheck
-
-theorem successor.value
-  shows (n ∈ ℕ ↦ n + 1)(2) = 3
-proof
-  simp
-```
-
-A lambda is an ordinary set, defined from ZFC's Replacement axiom, so
-everything this chapter proves about functions applies to it.
-
-*Try it.* Change `3` to `4` in `successor.value`. `simp` still applies the
-lambda, and reports the goal it could not close: `2 + 1 = 4`.
-
-## Composition
-
-For `f : A → B` and `g : B → C`, the composite `g ∘ f` is a function from
-`A` to `C`, and `(g ∘ f)(x) = g(f(x))` at each `x ∈ A`:
-
-```g17 import=Grace.Cumulus.Set
-theorem compose.value (f g A B C x : Set)
-  requires hf : f : A → B
-  requires hg : g : B → C
-  requires hx : x ∈ A
-  shows (g ∘ f)(x) = g(f(x))
-proof
-  exact composite.apply with hf, hg, hx
-```
-
-Two functions on the same domain are equal when they agree at every point.
-`ext x` reduces an equation between functions to the equation of their
-values at an arbitrary `x`, once each side is known to be a function on that
-domain; a lambda always is, and `typecheck` shows that `g ∘ f` is:
-
-```g17 import=Grace.Cumulus.Set
-theorem composite.as_lambda (f g A B C : Set)
-  requires hf : f : A → B
-  requires hg : g : B → C
-  shows g ∘ f = (x ∈ A ↦ g(f(x)))
-proof
-  have composed : g ∘ f : A → C by typecheck
-  ext x
-  simp
-```
-
-After `ext x` the goal is `(g ∘ f)(x) = g(f(x))`, with the lambda on the
-right already applied, and `simp` closes it with `composite.apply`, which
-the library registers as a default rule of `simp`.
-
-*Try it.* Delete the `have composed` line. `ext x` no longer sees an
-equation between two functions on `A`, so it falls back to extensionality
-for sets and asks for `x ∈ g ∘ f ↔ x ∈ (x ∈ A ↦ g(f(x)))`: a statement
-about pairs, not values.
-
-## Injections
-
-`f : A ↪ B` says that `f` is an injection from `A` to `B`: a function that
-never sends two points to the same value. The library proves injectivity
-from cancellation, `InjectiveBetween.of_apply`, and uses it by cancelling,
-`InjectiveBetween.apply_cancel`. With these two, the proof that a composite
-of injections is an injection reads as on paper: if `g(f(x)) = g(f(y))`,
-then `f(x) = f(y)` because `g` is injective, and `x = y` because `f` is.
-
-```g17 import=Grace.Cumulus.Set
-theorem injective.compose (f g A B C : Set)
-  requires hf : f : A ↪ B
-  requires hg : g : B ↪ C
-  shows g ∘ f : A ↪ C
-proof
-  apply InjectiveBetween.of_apply
-  . typecheck
-  intros x hx y hy same
-  have inner := InjectiveBetween.apply_cancel with hg, same
-  exact InjectiveBetween.apply_cancel with hf, hx, hy, inner
-```
-
-`apply InjectiveBetween.of_apply` leaves two goals: that `g ∘ f` is a
-function from `A` to `C`, which `typecheck` proves from the two injections,
-and the cancellation law. `same` is `(g ∘ f)(x) = (g ∘ f)(y)`, and the
-library has registered `composite.apply` so that a lemma applied to it
-reads it as `g(f(x)) = g(f(y))`. The library has this theorem as
-`composite.injective`.
-
-*Try it.* Delete the line `. typecheck`. Then `intros` meets the first goal
-and says so: `intros reached FunctionBetween(composite(g, f), A, C) before
-it could introduce x`.
-
-A function with a left inverse is injective. The hypothesis says that `g`
-undoes `f`; nothing is required of `g` beyond that:
-
-```g17 import=Grace.Cumulus.Set
-theorem injective.of_left_inverse (f g A B : Set)
-  requires hf : f : A → B
-  requires left : ∀ x ∈ A, g(f(x)) = x
-  shows f : A ↪ B
-proof
-  apply InjectiveBetween.of_apply with hf
-  intros x hx y hy same
-  have gx := left with x, hx
-  have gy := left with y, hy
-  rw [← gx, ← gy, same]
-```
-
-The last line is the calculation `x = g(f(x)) = g(f(y)) = y`: it rewrites
-`x` and `y` by their left-inverse equations, and then `f(x)` by `f(y)`.
-
-For a concrete function, the cancellation law is arithmetic:
-
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat
-theorem double.injective
-  shows (n ∈ ℕ ↦ 2 * n) : ℕ ↪ ℕ
-proof
-  apply InjectiveBetween.of_apply
-  . typecheck
-  intros x hx y hy same
-  simp at same
-  arith
-```
-
-`simp at same` applies the lambda on both sides, leaving `2 * x = 2 * y`,
-and `arith` concludes `x = y`.
-
-## Surjections
-
-`f : A ↠ B` says that `f` is a surjection: every point of `B` is a value.
-`SurjectiveBetween.apply` takes a surjection apart: for `y ∈ B` it gives a
-point `x ∈ A` with `f(x) = y`. `SurjectiveBetween.of_apply` goes the other
-way, from a function `f : A → B` and that property for every `y ∈ B`.
-The successor function on ℕ is injective but not onto, because no natural
-number is sent to `0`:
-
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat
-theorem successor.not_onto
-  shows ¬((n ∈ ℕ ↦ n + 1) : ℕ ↠ ℕ)
-proof
-  intro onto
-  have zero : 0 ∈ ℕ by typecheck
-  obtain ⟨m, mN, value⟩ := SurjectiveBetween.apply with onto, zero
-  simp at value
-  arith
-```
-
-`value` is `(k ∈ ℕ ↦ k + 1)(m) = 0`, as the goal pane prints it, with
-the bound variable renamed; `simp at value` applies the lambda,
-leaving `m + 1 = 0`, from which `arith` finds the contradiction.
-
-*Try it.* Change `0` to `5` in `zero`. The proof now fails at the last
-step, `arith found no linear arithmetic contradiction`, because `m = 4` is
-a preimage of `5`.
-
-A composite of surjections is a surjection. On paper: given `z ∈ C`, pick
-`y ∈ B` with `g(y) = z` and `x ∈ A` with `f(x) = y`; then
-`(g ∘ f)(x) = z`. In Grace17 the steps are the same:
-
-```g17 import=Grace.Cumulus.Set
-theorem surjective.compose (f g A B C : Set)
-  requires hf : f : A ↠ B
-  requires hg : g : B ↠ C
-  shows g ∘ f : A ↠ C
-proof
-  apply SurjectiveBetween.of_apply
-  . typecheck
-  intros z hz
-  obtain ⟨y, hy, gy⟩ := SurjectiveBetween.apply with hg, hz
-  obtain ⟨x, hx, fx⟩ := SurjectiveBetween.apply with hf, hy
-  witness x
-  refine ⟨hx, ?_⟩
-  rw [composite.apply with *, fx, gy]
-```
-
-The goal after `refine` is `(g ∘ f)(x) = z`, and the three rewrites turn
-its left side into `g(f(x))`, then `g(y)`, then `z`. The library has this
-theorem as `composite.surjective`, and `exact?` finds it.
+Chapter 2 introduced functions as sets of pairs, with lambdas, composition,
+injections, and surjections. This chapter uses them to compare the sizes of
+sets, the subject Cantor founded: images and preimages, Cantor's theorem
+that no set maps onto its power set, injections as a comparison of size,
+and countability.
 
 ## Images and preimages
 
@@ -252,9 +44,14 @@ the diagonal set `D = {x ∈ A | x ∉ f(x)}` differs from every `f(x)` at the
 point `x` itself. If `f` were onto, `D = f(d)` for some `d`, and then
 `d ∈ D` exactly when `d ∉ D`.
 
-A set-builder such as `D` is written as a definition for now. I make it
-`private`: it is scaffolding for this proof, not part of what the module
-exports.
+![A grid of 0s and 1s with rows f(0) to f(5) and columns 0 to 5; the diagonal entries are on red squares, and below the grid a row D in yellow boxes holds the flipped diagonal 1 0 1 0 0 1, beside the note D ≠ f(n) at n](images/book/ch7-functions.svg "Cantor's diagonal argument. Row f(n) records which elements belong to f(n), and flipping the diagonal gives a set D that differs from every f(n) at n.")
+
+The proof names `D` by a definition, `diagonal`, so that its statements
+can mention it. The definition is marked `private`: it is scaffolding for
+this proof, not part of what the module exports. A set-builder can also be
+written inline, in a statement or a proof, and Grace17 then lifts it to a
+definition of its own (Appendix B explains how); the name keeps this proof
+readable.
 
 ```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Cardinal
 private def diagonal (f A : Set) : Set := { x ∈ A | x ∉ f(x) }
@@ -270,8 +67,7 @@ proof
     exact xA
   obtain ⟨d, dA, value⟩ := SurjectiveBetween.apply with onto, inPower
   by_cases inside : d ∈ diagonal(f, A)
-  . have outside := inside
-    obtain ⟨_, notIn⟩ := outside
+  . obtain ⟨_, notIn⟩ := inside
     rw value at notIn
     exact notIn with inside
   . apply inside
@@ -281,8 +77,10 @@ proof
 ```
 
 `value` is `f(d) = diagonal(f, A)`. In the first case `d ∈ D`, so by the
-definition of `D`, `d ∉ f(d)`, which `rw value` turns into `d ∉ D`. In the
-second case `d ∉ D`; to contradict it I show `d ∈ D`, which asks for
+definition of `D`, `d ∉ f(d)`, which `rw value` turns into `d ∉ D`.
+`obtain` takes `inside` apart and keeps it, so the last line can still use
+it. In the
+second case `d ∉ D`; to contradict it the proof shows `d ∈ D`, which asks for
 `d ∈ A` and `d ∉ f(d)`, and the second is `d ∉ D` after the same rewrite.
 
 *Try it.* Step through the two cases and watch `notIn` and the goal before
@@ -327,7 +125,9 @@ proof
 
 The power set of ℕ is not countable. This is the other form of Cantor's
 theorem, `Cantor.powerset_not_dominated`: 𝒫(A) never injects into `A`.
-`Countable(X)` and `X ≼ ℕ` say the same thing in two predicates, and
+`Countable(X)` and `X ≼ ℕ` are two names for one statement: both are
+defined as "some injection from `X` to ℕ exists". `Countable` names the
+special case that comes up most, and `≼` is the general comparison.
 `Countable.dominated` passes from the first to the second
 (`Countable.iff_dominated` states both directions):
 
@@ -358,25 +158,8 @@ countable.
 ## Exercises
 
 ```g17 import=Grace.Cumulus.Set exercise
-theorem exercise.first_injective (f g A B C : Set)
-  requires hf : f : A → B
-  requires hg : g : B → C
-  requires composed : g ∘ f : A ↪ C
-  shows f : A ↪ B
-proof
-  sorry
-```
-
-```g17 import=Grace.Cumulus.Set exercise
 theorem exercise.preimage_union (f A Y Z : Set)
   shows functionPreimage(f, A, Y ∪ Z) = functionPreimage(f, A, Y) ∪ functionPreimage(f, A, Z)
-proof
-  sorry
-```
-
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat exercise
-theorem exercise.successor_injective
-  shows (n ∈ ℕ ↦ n + 1) : ℕ ↪ ℕ
 proof
   sorry
 ```
@@ -391,41 +174,11 @@ proof
 ## Solutions
 
 ```g17 import=Grace.Cumulus.Set
-theorem solution.first_injective (f g A B C : Set)
-  requires hf : f : A → B
-  requires hg : g : B → C
-  requires composed : g ∘ f : A ↪ C
-  shows f : A ↪ B
-proof
-  apply InjectiveBetween.of_apply with hf
-  intros x hx y hy same
-  have values : (g ∘ f)(x) = (g ∘ f)(y)
-    rw [(composite.apply with hf, hg, hx), (composite.apply with hf, hg, hy), same]
-  exact InjectiveBetween.apply_cancel with composed, hx, hy, values
-```
-
-If `f(x) = f(y)` then `g(f(x)) = g(f(y))`, which is
-`(g ∘ f)(x) = (g ∘ f)(y)`, and `g ∘ f` cancels. The parentheses around each
-rule in the `rw` list keep the commas of its `with` list apart from the
-commas of the list.
-
-```g17 import=Grace.Cumulus.Set
 theorem solution.preimage_union (f A Y Z : Set)
   shows functionPreimage(f, A, Y ∪ Z) = functionPreimage(f, A, Y) ∪ functionPreimage(f, A, Z)
 proof
   ext x
   simp
-```
-
-```g17 import=Grace.Cumulus.Set,Grace.Cumulus.Nat
-theorem solution.successor_injective
-  shows (n ∈ ℕ ↦ n + 1) : ℕ ↪ ℕ
-proof
-  apply InjectiveBetween.of_apply
-  . typecheck
-  intros x hx y hy same
-  simp at same
-  arith
 ```
 
 ```g17 import=Grace.Cumulus.Cardinal
@@ -437,4 +190,4 @@ proof
   exact Countable.product with naturals, pairs
 ```
 
-Previous: [Sequences and limits](math-limits.md). Next: [Elementary number theory](math-numbers.md).
+Previous: [Geometry](math-geometry.md). Next: [Elementary number theory](math-numbers.md).
