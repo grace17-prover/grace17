@@ -128,7 +128,8 @@ uses Choice only to build *ℝ. `g17 check --audit` on each promoted module
 is the evidence. The audits of Syntax, Filters, BackAndForth, and the
 algebra of FiniteFields (`primeField.field`, `Subfield.field`,
 `Finite.injective_surjective`) confirm it: Choice appears in the four
-Filters theorems of the table and nowhere else.
+Filters theorems of the table and nowhere else. The audit of Semantics
+shows no Choice in any of its proved theorems.
 
 ## Design decisions
 
@@ -934,6 +935,29 @@ accept the first form.
     alone is rewritten. Workaround: rewrite again after `refine`, or
     rewrite the facts instead (`rw ← (bfStage.succ at …) at grows,
     covers`).
+
+17. **A failure in a private theorem is reported under the public theorem
+    before it.** In Semantics, `unknown proof argList.shape; no local fact
+    of this proof and no declaration in scope has this name`, raised in the
+    private `value.wellFormed`, is reported with `theorem:
+    ModelTheory.Semantics.value.app`, and `g17 goal` at a line of the
+    private `assign.relates_iff` answers with `theorem:
+    ModelTheory.Semantics.assignments.nonempty` and that theorem's
+    `lineStart`. The diagnostic should name the private theorem.
+18. **The helper of a comprehension inside a definition prints without its
+    prefix.** `def assign (s x a : Set) : Set := {p ∈ s | ∀ b, p ≠ (x, b)}
+    ∪ {(x, a)}` makes the helper `assign.family`, which the goal pane
+    prints as `family(s, x, a)`; `unfold family at kept` is then refused
+    with `unknown proof family; no local fact of this proof and no
+    declaration in scope has this name`. The printed name should be
+    `assign.family`, whose law `assign.family.membership` is what works.
+19. **`simp` unfolds a difference in a hypothesis but not in the goal.**
+    With `s ∈ assignments(M)` and `s ∉ satisfies(M, φ)` in scope, `simp`
+    on the goal `s ∈ assignments(M) ∖ satisfies(M, φ)` fails with
+    `simplification did not close the logical goal s ∈
+    difference(assignments(M), satisfies(M, φ))`, while `simp at member`
+    turns the same membership in a hypothesis into the conjunction.
+    Workaround: `difference.membership.backward`.
 15. **A generalized variable used before it is introduced is reported at
     the `induction` line.** In `induction n generalizing φ with`, a branch
     that uses `φ` without `intros φ …` fails with `unknown variable or
@@ -964,7 +988,7 @@ accept the first form.
 | module | theorems | proved | admitted |
 |---|---:|---:|---:|
 | Syntax | 77 | 77 | 0 |
-| Semantics | 33 | 0 | 33 |
+| Semantics | 51 | 50 | 1 |
 | Morphisms | 11 | 0 | 11 |
 | Filters | 20 | 20 | 0 |
 | Ultraproduct | 13 | 0 | 13 |
@@ -992,7 +1016,7 @@ accept the first form.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **436** | **159** | **277** |
+| **total** | **454** | **209** | **245** |
 <!-- /blueprint-status -->
 
 Statements found false as first written, and restated:
@@ -1000,3 +1024,12 @@ Statements found false as first written, and restated:
 - `Ultrafilter.inter_iff` now requires `A ⊆ I` and `B ⊆ I`, as
   `Ultrafilter.union_iff` does: with I = {0}, U = {{0}}, A = {0, 1} and
   B = {0}, A ∩ B is in U but A is not, since U holds only subsets of I.
+
+Statements that cannot be proved as written, left admitted:
+
+- `Models.conj_iff` needs `σ ∈ formulas(L)` and `τ ∈ formulas(L)`:
+  satisfaction is defined by equations on the constructors of `Formula`
+  only, so for a σ outside the datatype nothing bounds `satisfies(M, σ)`
+  by `assignments(M)`, and `M ⊨ σ` does not follow from `M ⊨
+  Formula.conj(σ, τ)`. With the two requirements it is proved from
+  `satisfies.subset`.
