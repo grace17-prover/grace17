@@ -965,7 +965,13 @@ statements and goals print them back as written; a variable that no
 hypothesis in scope gives a carrier, or that two give different carriers,
 is left as it is, and every other position, `order(G)` or `Group(G)`,
 takes the structure itself. The same holds for `R` under `Ring(R)` and for
-`P` under an order hypothesis. A rule variable that the
+`P` under an order hypothesis. Only a carrier that is the variable itself
+or a structure projection of it, `G.carrier` or `P.points`, is read this
+way. A `for` clause that is some other operation on the variable, as in
+`notation infixl 60 "+" => hyperAdd(U, _, _) via hypothesis
+Nonprincipal(ℕ, U) for hyperreals(U)`, places the operands of `+` and
+nothing more: `U` is an ultrafilter whose own members matter, so `A ∈ U`
+stays membership in `U`. A rule variable that the
 conclusion leaves open is bound by a hypothesis-shaped premise wherever it
 stands among the premises, so `Subgroup(H, G)` binds `H` for a rule whose
 premise `h ∈ H` comes earlier.

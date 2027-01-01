@@ -278,3 +278,29 @@ proof
 end Iso
 `, "ZFG"), /ambiguous notation d\(a, b\)/u);
 });
+
+test("a carrier that is an operation on the variable, not a projection of it, leaves x ∈ U as written", () => {
+  // `for boxed(U)` places the operands of ⊕, but U is not a structure whose
+  // elements are those of boxed(U): A ∈ U is membership in U itself.
+  const source = header + `
+predicate Marked (U : Set) := ∅ ∈ U
+def boxed (U : Set) : Set := 𝒫(U)
+def joined (U a b : Set) : Set := a ∪ b
+notation infixl 60 "⊕" => joined(U, _, _) via hypothesis Marked(U) for boxed(U)
+
+theorem kept (U A : Set)
+  requires marked : Marked(U)
+  requires h : A ∈ U
+  shows A ∈ U
+proof
+  exact h
+`;
+  const loaded = load(source, "ZFG");
+  const statement = loaded.theorems.get("HypothesisNotation.kept")!;
+  let conclusion = statement;
+  while (conclusion.tag === "forall") conclusion = conclusion.body;
+  while (conclusion.tag === "imp") conclusion = conclusion.right;
+  assert.equal(conclusion.tag, "pred");
+  assert.equal((conclusion as { args: { tag: string; name?: string }[] }).args[1]!.name, "U");
+  assert.throws(() => load(source.replace("shows A ∈ U\n", "shows A ∈ boxed(U)\n"), "ZFG"), /the goal is A ∈ boxed\(U\)/u);
+});
