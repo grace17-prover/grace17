@@ -1,0 +1,251 @@
+-- The zero patterns of a Muchnik set of parametric polynomials over an
+-- algebraically closed field of characteristic 0: which members vanish at
+-- a point. The root diagram counts the points realizing each pattern; it
+-- is determined by which constant members vanish, adding one polynomial of
+-- largest degree at a time [Passmore 2011, Lemma 2.1.31]. So the patterns
+-- realized in two such fields agree when their constants do, which is the
+-- semantic core of quantifier elimination for ACF₀.
+-- Part of the ModelTheory blueprint.
+-- Planned home: Logic/AlgebraicallyClosed/RootPatterns.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module ModelTheory.RootPatterns
+import RootCounting
+import Muchnik
+
+-- The polynomials are evaluated in the ring K with the empty order.
+def polyAt (K s p ξ : Set) : Set := evalPoly(K, ∅, s, p, ξ)
+
+predicate Vanishes (K s q : Set) := ∀ ξ ∈ Ring.carrier(K), polyAt(K, s, q, ξ) = Ring.zero(K)
+
+-- The members of N vanishing at ξ, and those vanishing everywhere.
+def zeroPattern (K s N ξ : Set) : Set := {q ∈ N | polyAt(K, s, q, ξ) = Ring.zero(K)}
+def antiPattern (K s N : Set) : Set := {q ∈ N | Vanishes(K, s, q)}
+
+-- The points realizing a pattern.
+def patternFiber (K s N Z : Set) : Set :=
+  {ξ ∈ Ring.carrier(K) | zeroPattern(K, s, N, ξ) = Z}
+
+-- The root diagram of N agrees in (K, s) and (K', s'): the same members
+-- vanish everywhere, and every other pattern is realized by as many points.
+predicate SameDiagram (K s K' s' N : Set) :=
+  antiPattern(K, s, N) = antiPattern(K', s', N) ∧
+  (∀ Z, Z ≠ antiPattern(K, s, N) →
+    cardinality(patternFiber(K, s, N, Z)) = cardinality(patternFiber(K', s', N, Z)))
+
+predicate ConstantsAgree (K s K' s' M : Set) :=
+  ∀ q ∈ M, polyLength(q) ≤ 1 → (Vanishes(K, s, q) ↔ Vanishes(K', s', q))
+
+section Single
+variable (K s : Set)
+hypothesis closed : ACF0(K)
+hypothesis assignment : s ∈ assignments(orderedRingStructure(K, ∅))
+
+theorem pattern.setup
+  shows Field(K) ∧ CharacteristicZero(K) ∧ ∅ ⊆ Ring.carrier(K) × Ring.carrier(K)
+proof
+  obtain ⟨field, characteristic⟩ := ACF0.parts at K with closed
+  exact ⟨field, characteristic, (empty.subset at Ring.carrier(K) × Ring.carrier(K))⟩
+
+theorem polyAt.valueAt (p ξ : Set)
+  shows polyAt(K, s, p, ξ) = valueAt(K, specialize(K, ∅, s, p), ξ)
+proof
+  unfold polyAt
+  unfold evalPoly
+  unfold valueAt
+  rfl
+
+theorem polyAt.mem (x p ξ : Set)
+  requires poly : p ∈ parametricPolys(x)
+  requires point : ξ ∈ Ring.carrier(K)
+  shows polyAt(K, s, p, ξ) ∈ Ring.carrier(K)
+proof
+  obtain ⟨field, _, relation⟩ := pattern.setup at K, s with closed, assignment
+  unfold polyAt
+  exact evalPoly.mem at K, ∅, s, x, p, ξ with field, relation, assignment, poly, point
+
+-- The specialized coefficient list has the length of p and, for p ≠ [],
+-- the value of its leading coefficient last.
+theorem specialize.shape (cs : List(ringTerms))
+  shows length{Ring.carrier(K)}(specialize(K, ∅, s, cs)) = length{ringTerms}(cs) ∧
+    (cs ≠ [] → lastEntry{Ring.carrier(K)}(specialize(K, ∅, s, cs)) =
+      value(orderedRingStructure(K, ∅), s, lastEntry{ringTerms}(cs)))
+proof
+  obtain ⟨field, _, relation⟩ := pattern.setup at K, s with closed, assignment
+  induction cs
+  | List.nil =>
+    unfold specialize
+    rw [coefficientValues, length, length]
+    refine ⟨rfl, ?_⟩
+    intro nonempty
+    exfalso
+    exact nonempty with rfl
+  | List.cons(c, rest) using ih =>
+    obtain ⟨restSize, restLast⟩ := ih
+    unfold specialize at restSize
+    unfold specialize at restLast
+    unfold specialize
+    rw [coefficientValues, length, length, restSize]
+    refine ⟨rfl, ?_⟩
+    intro nonempty
+    have restList := specialize.list at K, ∅, s, rest with field, relation, assignment
+    unfold specialize at restList
+    by_cases empty : rest = []
+    . rw empty
+      rw [coefficientValues, lastEntry, lastEntry]
+      simp
+      rw lastEntry
+      simp
+    . have specNonempty : coefficientValues{ringTerms}(orderedRingStructure(K, ∅), s, rest) ≠ []
+        intro specEmpty
+        have iff := length.nil_iff at Ring.carrier(K),
+          coefficientValues{ringTerms}(orderedRingStructure(K, ∅), s, rest) with restList
+        have zero := iff.backward with specEmpty
+        rw restSize at zero
+        have restIff := length.nil_iff at ringTerms, rest with h_rest
+        exact empty with (restIff.forward with zero)
+      rw [lastEntry, lastEntry]
+      simp [empty, specNonempty]
+      exact restLast with empty
+
+theorem specialize.poly (x p : Set)
+  requires poly : p ∈ parametricPolys(x)
+  shows List(Ring.carrier(K), specialize(K, ∅, s, p)) ∧
+    length{Ring.carrier(K)}(specialize(K, ∅, s, p)) = polyLength(p) ∧
+    (p ≠ [] → lastEntry{Ring.carrier(K)}(specialize(K, ∅, s, p)) =
+      value(orderedRingStructure(K, ∅), s, leadingCoefficient(p)))
+proof
+  obtain ⟨field, _, relation⟩ := pattern.setup at K, s with closed, assignment
+  obtain ⟨size, list, _⟩ := polyLength.value at x, p with poly
+  have specList := specialize.list at K, ∅, s, p with field, relation, assignment, list
+  obtain ⟨specSize, specLast⟩ := specialize.shape at K, s, p with closed, assignment, list
+  rw ← size at specSize
+  unfold leadingCoefficient
+  exact ⟨specList, specSize, specLast⟩
+
+-- The zero polynomial vanishes.
+theorem empty.vanishes
+  shows Vanishes(K, s, [])
+proof
+  obtain ⟨field, _, _⟩ := pattern.setup at K, s with closed, assignment
+  unfold Vanishes
+  intros ξ hξ
+  rw polyAt.valueAt at K, s, [], ξ with closed, assignment
+  unfold specialize
+  rw coefficientValues
+  exact valueAt.nil at K, ξ with field
+
+-- The iterated derivatives of p specialize to the iterated derivatives of
+-- its specialization.
+theorem derivativeIterate.specialize (x p : Set) (j : Nat)
+  requires poly : p ∈ parametricPolys(x)
+  shows derivativeIterate(p, j) ∈ parametricPolys(x) ∧
+    specialize(K, ∅, s, derivativeIterate(p, j)) =
+      valueDerivativeIterate(K, specialize(K, ∅, s, p), j)
+proof
+  obtain ⟨field, _, relation⟩ := pattern.setup at K, s with closed, assignment
+  induction j
+  | zero =>
+    rw [derivativeIterate, valueDerivativeIterate]
+    exact ⟨poly, rfl⟩
+  | succ(i) using ih =>
+    obtain ⟨inner, same⟩ := ih
+    rw [derivativeIterate, valueDerivativeIterate, ← same]
+    have derivativePoly : derivative(derivativeIterate(p, i)) ∈ parametricPolys(x)
+      by_cases empty : derivativeIterate(p, i) = []
+      . obtain ⟨_, emptyDerivative⟩ := emptyPoly.operations
+        rw [empty, emptyDerivative]
+        exact (emptyPoly.poly at x).left
+      . exact (ModelTheory.ParametricPolynomials.derivative.length at x, derivativeIterate(p, i) with inner, empty).left
+    refine ⟨derivativePoly, ?_⟩
+    exact specialize.derivative at K, ∅, s, x, derivativeIterate(p, i) with field, relation,
+      assignment, inner
+
+-- A polynomial that does not vanish everywhere has finitely many roots.
+theorem nonvanishing.roots_finite (x q : Set)
+  requires poly : q ∈ parametricPolys(x)
+  requires nonvanishing : ¬Vanishes(K, s, q)
+  shows Finite({ξ ∈ Ring.carrier(K) | polyAt(K, s, q, ξ) = Ring.zero(K)})
+proof
+  obtain ⟨list, size, _⟩ := specialize.poly at K, s, x, q with closed, assignment, poly
+  have somewhere : ∃ ξ ∈ Ring.carrier(K), valueAt(K, specialize(K, ∅, s, q), ξ) ≠ Ring.zero(K)
+    by_contra none
+    apply nonvanishing
+    unfold Vanishes
+    intros ξ hξ
+    rw polyAt.valueAt at K, s, q, ξ with closed, assignment
+    by_contra nonzero
+    exact none with ⟨ξ, hξ, nonzero⟩
+  have lengthNat : Nat(length{Ring.carrier(K)}(specialize(K, ∅, s, q))) by typecheck
+  have finite := ACF0.roots_finite at K, length{Ring.carrier(K)}(specialize(K, ∅, s, q)) with
+    closed, specialize(K, ∅, s, q), list, rfl, somewhere
+  have same : {ξ ∈ Ring.carrier(K) | polyAt(K, s, q, ξ) = Ring.zero(K)} =
+      rootSetOf(K, specialize(K, ∅, s, q))
+    ext ξ
+    simp [rootSetOf, (polyAt.valueAt at K, s, q, ξ with closed, assignment)]
+  rw same
+  exact finite
+
+-- The patterns contain the anti-pattern.
+theorem zeroPattern.anti (N ξ : Set)
+  requires point : ξ ∈ Ring.carrier(K)
+  shows antiPattern(K, s, N) ⊆ zeroPattern(K, s, N, ξ)
+proof
+  intros q hq
+  simp [antiPattern, Vanishes] at hq
+  have vanishes := hq.right with ξ, point
+  simp [zeroPattern, hq.left, vanishes]
+
+-- Every pattern but the anti-pattern is realized by finitely many points.
+theorem patternFiber.finite (x N Z : Set)
+  requires polys : N ⊆ parametricPolys(x)
+  requires other : Z ≠ antiPattern(K, s, N)
+  shows Finite(patternFiber(K, s, N, Z))
+proof
+  by_cases empty : patternFiber(K, s, N, Z) = ∅
+  . rw empty
+    exact Finite.empty
+  . obtain ⟨ξ0, member⟩ := Nonempty.of_ne_empty with empty
+    simp [patternFiber] at member
+    obtain ⟨point0, pattern0⟩ := member
+    have same : zeroPattern(K, s, N, ξ0) = Z by rw pattern0
+    have inside := zeroPattern.anti at K, s, N, ξ0 with closed, assignment, point0
+    rw same at inside
+    have extra : ∃ q ∈ Z, ¬Vanishes(K, s, q)
+      by_contra none
+      apply other
+      ext q
+      constructor
+      . intro hq
+        have inPattern : q ∈ zeroPattern(K, s, N, ξ0)
+          rw same
+          exact hq
+        simp [zeroPattern] at inPattern
+        simp [antiPattern]
+        refine ⟨inPattern.left, ?_⟩
+        by_contra nonvanishing
+        exact none with ⟨q, hq, nonvanishing⟩
+      . intro hq
+        exact inside with q, hq
+    obtain ⟨q, hq, nonvanishing⟩ := extra
+    have qIn : q ∈ N
+      rw ← same at hq
+      simp [zeroPattern] at hq
+      exact hq.left
+    have qPoly := polys with q, qIn
+    have finite := nonvanishing.roots_finite at K, s, x, q with closed, assignment, qPoly,
+      nonvanishing
+    have covered : patternFiber(K, s, N, Z) ⊆
+        {ξ ∈ Ring.carrier(K) | polyAt(K, s, q, ξ) = Ring.zero(K)}
+      intros ξ hξ
+      simp [patternFiber] at hξ
+      obtain ⟨point, pattern⟩ := hξ
+      have sameξ : zeroPattern(K, s, N, ξ) = Z by rw pattern
+      rw ← sameξ at hq
+      simp [zeroPattern] at hq
+      simp [point, hq.right]
+    exact Finite.subset with finite, covered
+
+end Single
