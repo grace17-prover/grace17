@@ -27,7 +27,7 @@ export type TermSyntax = TokenSpan & (
   /** `if c then a else b`, read as a whole by the conditional reader. */
   | { readonly kind: "conditional" }
   /** `(x ∈ A ↦ e)`. */
-  | { readonly kind: "lambda"; readonly variable: string; readonly domain: TermSyntax; readonly body: TermSyntax }
+  | { readonly kind: "lambda"; readonly variable: string; readonly domain?: TermSyntax; readonly body: TermSyntax }
   | { readonly kind: "list"; readonly items: readonly TermSyntax[] }
   | { readonly kind: "finiteSet"; readonly items: readonly TermSyntax[] }
   | { readonly kind: "union"; readonly operand: TermSyntax }
@@ -96,9 +96,12 @@ export function parseTermSyntax(tokens: readonly Token[], grammar: TermGrammar):
     return items;
   };
   // A lambda, (x ∈ A ↦ e): a fresh name and ∈ open the group, and ↦ at its
-  // top level separates the domain from the body.
+  // top level separates the domain from the body. Without the domain,
+  // (x ↦ y) is the maplet, the pair x ↦ y of a graph; a lambda that takes
+  // its domain from its position is written fun x => e or λ x, e.
   const lambdaAhead = (): boolean => {
-    if (peek(2) !== "∈" || !IDENTIFIER.test(peek(1) ?? "")) return false;
+    if (!IDENTIFIER.test(peek(1) ?? "")) return false;
+    if (peek(2) !== "∈") return false;
     let depth = 0;
     let arrow = false;
     for (let index = cursor + 3; index < tokens.length; index += 1) {
@@ -185,18 +188,40 @@ export function parseTermSyntax(tokens: readonly Token[], grammar: TermGrammar):
       if (grammar.prefix("|·|", false) !== undefined) return node(first, { kind: "prefix", token: "|·|", operand: inner });
       return node(first, { kind: "call", name: "abs", args: [inner] });
     }
+    // λ x ∈ A, e and fun x ∈ A => e: the same lambda, with the domain
+    // optional; the body runs to the end of the enclosing group.
+    if ((token === "λ" || token === "fun") && IDENTIFIER.test(peek(1) ?? "") &&
+        ["∈", ",", "=>", "↦"].includes(peek(2) ?? "")) {
+      take();
+      const variable = take();
+      const arrows = token === "λ" ? [","] : ["=>", "↦"];
+      // The arrow this lambda uses: the first of its arrows at the top level.
+      let stop = arrows[0]!;
+      for (let index = cursor, depth = 0; index < tokens.length; index += 1) {
+        const item = tokens[index]!.text;
+        if (item === "(" || item === "[" || item === "{" || item === "⟦") depth += 1;
+        else if (item === ")" || item === "]" || item === "}" || item === "⟧") { if (depth === 0) break; depth -= 1; }
+        else if (depth === 0 && arrows.includes(item)) { stop = item; break; }
+      }
+      let domain: TermSyntax | undefined;
+      if (peek() === "∈") { take("∈"); domain = expression(0, stop); }
+      if (!arrows.includes(peek() ?? "")) throw new TermSyntaxError(`expected ${arrows.join(" or ")} after the variable of ${token}`, cursor);
+      take();
+      const body = expression(0);
+      return node(first, { kind: "lambda", variable, ...(domain ? { domain } : {}), body });
+    }
     if (token === "[") { take(); return node(first, { kind: "list", items: list("]") }); }
     if (token === "{") { take(); return node(first, { kind: "finiteSet", items: list("}") }); }
     if (token === "(") {
       if (lambdaAhead()) {
         take("(");
         const variable = take();
-        take("∈");
-        const domain = expression(0, "↦");
+        let domain: TermSyntax | undefined;
+        if (peek() === "∈") { take("∈"); domain = expression(0, "↦"); }
         take("↦");
         const body = expression(0);
         take(")");
-        return node(first, { kind: "lambda", variable, domain, body });
+        return node(first, { kind: "lambda", variable, ...(domain ? { domain } : {}), body });
       }
       take("(");
       const firstTerm = /^\d+$/u.test(peek() ?? "") && peek(1) === ":"

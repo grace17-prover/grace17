@@ -36,6 +36,11 @@ Sets built by Separation and Replacement are written as terms:
 whose functionality certificate the elaborator constructs and checks. An
 unbounded comprehension is never admitted as a set, which is what keeps the
 proper classes above honest.
+A lambda `(x ∈ A ↦ e)` written inside a statement or a proof is such an
+image too. The elaborator lifts it to a Replacement definition named by its
+content, as [Notation](notation.md#how-a-lambda-stays-in-first-order-zfc)
+explains, so terms never bind variables and the theory stays first-order
+ZFC.
 
 ## Choose the mechanism
 

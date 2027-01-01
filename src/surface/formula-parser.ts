@@ -41,7 +41,7 @@ import { parseProofExpression } from "./proof-expressions.ts";
 import { notationIsTyped, notationOperandTypes, notationTypeLabel, resolveExisting, resolveOptional, scopeVisibility, visibleInfixNotationGroups } from "./resolution.ts";
 import { binderAssumptions, boundedCarrierType, classExpressionFreeVariables, classMembershipFormula, explicitClassExpression, freshSurfaceVariable, parseBinderGroups, parseClassExpression, parseMixfixFormula, resolveBinderTypes, selectInfixPredicateShape, shapeApplication, structureCarrier } from "./binders.ts";
 import { QUOTIENT_NAT, elaborateApplicationArguments, harmonizeCoercedEquation, harmonizeProductPairNumerals, harmonizeTypedNumerals, membershipRuleSorter, naturalizeRingNumerals, naturallyPlaced, rejectAnnotatedArguments, rejectAnnotationAgainstOperand, rejectConflictingMembership, requiredTypedNumeral, rereadQuotient, termHasType, termTypeNames, typedNumeral } from "./sorts.ts";
-import { annotationLabel, argumentCodomain, harmonizeStructureNumerals, rejectUnplacedRingComparison } from "./hypothesis-notation.ts";
+import { annotationLabel, argumentCodomain, argumentDomain, harmonizeStructureNumerals, rejectUnplacedRingComparison } from "./hypothesis-notation.ts";
 import { parseTerm, splitTopLevel } from "./term-parser.ts";
 
 export function parseFormula(
@@ -555,9 +555,13 @@ export function parseFormula(
     const args = predicate[3]!.trim() === "" ? [] : splitTopLevel(predicate[3]!, ",").map((item, position) => {
       // A lambda where the predicate wants a function into a typed carrier,
       // ConvergesTo((n ∈ ℕ ↦ (1 + 1 / n) ^ n), L), reads its body there.
-      const codomain = /^\s*\(\s*[\p{L}_][\p{L}\p{M}\p{N}_']*\s*∈/u.test(item)
-        ? argumentCodomain(kernel, predicateName, position) : undefined;
-      const argument = parseTerm(item, kernel, variables, line, codomain ? { ...scope, lambdaCodomain: codomain } : scope);
+      // and a lambda written without a domain, (n ↦ e), takes the domain the
+      // predicate requires.
+      const lambda = /^\s*(?:\(\s*[\p{L}_][\p{L}\p{M}\p{N}_']*\s*∈|\(?\s*(?:λ|fun)\s)/u.test(item);
+      const codomain = lambda ? argumentCodomain(kernel, predicateName, position) : undefined;
+      const domain = lambda ? argumentDomain(kernel, predicateName, position) : undefined;
+      const argument = parseTerm(item, kernel, variables, line, codomain || domain
+        ? { ...scope, ...(codomain ? { lambdaCodomain: codomain } : {}), ...(domain ? { lambdaDomain: domain } : {}) } : scope);
       argumentAnnotations.push(surfaceState.wholeTermAnnotation);
       return argument;
     });
@@ -574,6 +578,10 @@ export function parseFormula(
     return pred(predicateName, ...elaborated);
   }
   if (predicate && QUALIFIED_IDENTIFIER.test(predicate[1]!)) {
+    // λ x, e among the arguments: its comma separates the arguments too.
+    if (/[(,]\s*λ\s+[\p{L}_][\p{L}\p{M}\p{N}_']*\s*(?:∈[^,]*)?,/u.test(String(predicate[0]))) {
+      throw new SurfaceError(line, `the comma of λ x, e also separates the arguments of ${predicate[1]}; write the lambda in parentheses, (λ x, e), or as fun x => e`);
+    }
     throw new SurfaceError(line,
       `unknown predicate ${predicate[1]}; it may be unavailable in the current imports`);
   }

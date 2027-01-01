@@ -80,8 +80,8 @@ export function parseTerm(
   // modifier letter such as ᶜ, is declared to the tokenizer.
   const tokens = tokenizeWithAdvice(kernel, text, line, [...new Set([...notationGroups.keys(), ...prefixGroups.keys(), ...postfixGroups.keys(),
     ...constantGroups.keys(), ...binderGroups.keys(), ...(binderGroups.size ? ["<", "≤"] : []),
-    // The binder of a lambda, (x ∈ A ↦ e).
-    ...(/∈[^]*↦/u.test(text) ? ["∈", "↦"] : [])])]
+    // The binder of a lambda, (x ∈ A ↦ e), λ x ∈ A, e, or fun x ∈ A => e.
+    ...(/∈[^]*↦/u.test(text) || /(?:^|[\s(])(?:λ|fun)\s+[\p{L}_][\p{L}\p{M}\p{N}_']*\s*∈/u.test(text) ? ["∈", "↦"] : [])])]
     .filter(token => !/^[\p{L}_]/u.test(token) || /^\p{Lm}+$/u.test(token)));
   // An indexed postfix form, f⁽ᵏ⁾, is keyed by its opening half.
   const indexedPostfix = new Map([...postfixGroups].filter(([token]) => token.includes("_"))
@@ -177,15 +177,20 @@ export function parseTerm(
   // lifted to the set of pairs {(x, e) | x ∈ A} named by its content.
   const lambdaTerm = (node: Extract<TermSyntax, { kind: "lambda" }>): Term => {
     const variable = node.variable;
-    const arrow = node.domain.last, close = node.last - 1;
     if (!SIMPLE_IDENTIFIER.test(variable)) throw new SurfaceError(line, `unexpected token ${variable}`);
     if (variables.has(variable) || boundVariables.has(variable)) {
       throw new SurfaceError(line, `a lambda binds a fresh variable; ${variable} is already in scope`);
     }
-    const domainText = text.slice(tokens[node.domain.first]!.offset, tokens[arrow]!.offset);
-    const bodyText = text.slice(tokens[arrow + 1]!.offset, tokens[close]!.offset);
+    const span = (part: TermSyntax): string => text.slice(tokens[part.first]!.offset, tokens[part.last]?.offset ?? text.length).trim();
+    const bodyText = span(node.body);
     const outerVariables = boundVariables.size ? new Set([...variables, ...boundVariables]) : variables;
-    const domain = parseTerm(domainText, kernel, outerVariables, line, scope);
+    // A lambda written without its domain, (n ↦ e), takes the one its
+    // position requires: ℕ for the sequence of ConvergesTo.
+    const contextDomain = scope.lambdaDomain;
+    if (!node.domain && !contextDomain) {
+      throw new SurfaceError(line, `the lambda over ${variable} needs a domain: write fun ${variable} ∈ A => …, or use it where its domain is known, as the sequence of ConvergesTo is`);
+    }
+    const domain = node.domain ? parseTerm(span(node.domain), kernel, outerVariables, line, scope) : contextDomain!;
     const indexType = domain.tag === "app" && domain.args.length === 0
       ? domain.fn === "omega" ? "Nat" : shortName(domain.fn) === "ℝ" || shortName(domain.fn) === "reals" ? "Real" : "Set" : "Set";
     const inner = new Set(outerVariables); inner.add(variable);
@@ -197,7 +202,7 @@ export function parseTerm(
     // annotation (body : R) would; nested terms get none.
     const codomain = scope.lambdaCodomain;
     const body = parseTerm(bodyText, kernel, inner, line,
-      { ...scope, lambdaCodomain: undefined, binderTypes: innerTypes, localFormulas: () => [...(outer?.() ?? []), ...facts] },
+      { ...scope, lambdaCodomain: undefined, lambdaDomain: undefined, binderTypes: innerTypes, localFormulas: () => [...(outer?.() ?? []), ...facts] },
       codomain);
     try { return liftLambda(kernel, variable, domain, body).term; }
     catch (error) {
@@ -1181,7 +1186,7 @@ export function tokenize(text: string, line: number, operators: readonly string[
       offset += 1;
       continue;
     }
-    const match = /^[ℕℤℚℝℂ][⁺⁻](?![\p{N}⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ])|^[\p{L}_][\p{L}\p{M}\p{N}_.']*|^\d+|^:=|^[∅⋃∫⟦⟧]|^[(),:{}\[\]|]/u.exec(source);
+    const match = /^[ℕℤℚℝℂ][⁺⁻](?![\p{N}⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ])|^[\p{L}_][\p{L}\p{M}\p{N}_.']*|^\d+|^:=|^=>|^[∅⋃∫⟦⟧]|^[(),:{}\[\]|]/u.exec(source);
     const operator = longestOperators.find(item => source.startsWith(item));
     if (operator && (!match || operator.length >= match[0].length || /^\p{Lm}/u.test(operator))) {
       result.push({ text: operator, offset });
