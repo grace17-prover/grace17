@@ -77,7 +77,7 @@ The admission operations and payloads are:
 | `declareDatatype` | `{spec}` |
 | `defineStructuralFunction` | `{options}` |
 | `defineWellFoundedFunction` | `{options}` including all termination proofs |
-| `defineSubset` | `{name, parameters, element, bound, condition}` |
+| `defineSubset` | `{name, parameters, element, bound, condition}`; for a lifted set-builder name already defined identically, a no-op (checker semantics, Lifted set-builders) |
 | `reifyUnaryOperation` | `{options}` including the closure proof |
 | `defineReplacement` | `{options}` including the functionality proof; for a lifted lambda name already defined identically, a no-op (checker semantics, Lifted lambdas) |
 | `defineUniqueFunction` | `{options}` including the unique-existence proof |

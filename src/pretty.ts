@@ -4,6 +4,7 @@
 // Authors: Grant Passmore
 
 import { freeTermVariables, naturalValue, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "./ast.ts";
+import { formatMixfixPattern, mixfixOperandsFromTarget, parseMixfixPattern, type MixfixPattern } from "./mixfix-pattern.ts";
 
 /** The pieces a ring scope names: `R.carrier`, `R.add`, `R.zero`, `R.neg`, `R.mul`, `R.one`. */
 export type RingPiece = "carrier" | "add" | "zero" | "neg" | "mul" | "one";
@@ -71,6 +72,8 @@ export interface PredicateNotation {
   readonly literals: readonly string[];
   /** An infix predicate such as `a ≤ b`, printed without parentheses inside a larger formula. */
   readonly infix?: boolean;
+  /** The mixfix pattern, `_ : _ ⟶ _`, printed with the placeholders filled. */
+  readonly pattern?: string;
 }
 
 /**
@@ -95,6 +98,12 @@ export interface CarrierNotation {
 }
 
 export interface PrettyOptions {
+  /**
+   * The variables, free and bound, of the formula being printed: a
+   * set-builder's printed variable avoids them, so it never reads as one of
+   * them.
+   */
+  readonly names?: ReadonlySet<string>;
   readonly rings?: readonly RingNotation[];
   /** Operations supplied by hypotheses in scope, printed with their declared tokens. */
   readonly operations?: readonly OperationNotation[];
@@ -153,6 +162,8 @@ export interface PrettyNotation {
   readonly associativity?: "left" | "right" | "none";
   /** The operand sorts of a typed declaration, and the sort a coercion produces. */
   readonly operandType?: string;
+  /** A mixfix target with its own argument order: the placeholder at each target position. */
+  readonly order?: readonly number[];
   readonly leftOperandType?: string;
   readonly rightOperandType?: string;
   readonly resultType?: string;
@@ -508,6 +519,66 @@ export function lambdaDisplay(term: Term): { readonly variable: string; readonly
   return { variable, domain, body };
 }
 
+/**
+ * Lifted separations by name: their parameters, element, bound, and
+ * condition. A lifted name is the digest of this content, so one table
+ * serves every kernel. A set-builder prints as it is written, {x ∈ A | P},
+ * and that text reads back to the same lifted term.
+ */
+const separationDisplays = new Map<string, {
+  readonly parameters: readonly string[]; readonly element: string; readonly bound: Term; readonly condition: Formula;
+}>();
+
+export function registerSeparationDisplay(name: string, parameters: readonly string[], element: string, bound: Term, condition: Formula): void {
+  separationDisplays.set(name, { parameters, element, bound, condition });
+}
+
+/** The set-builder a lifted term denotes, its parameters replaced by the term's arguments. */
+export function separationDisplay(term: Term, names?: ReadonlySet<string>):
+  { readonly variable: string; readonly bound: Term; readonly condition: Formula } | undefined {
+  if (term.tag !== "app") return undefined;
+  const record = separationDisplays.get(term.fn);
+  if (!record || record.parameters.length !== term.args.length) return undefined;
+  const taken = new Set<string>(names);
+  for (const argument of term.args) for (const name of freeTermVariables(argument)) taken.add(name);
+  const preferred = record.bound.tag === "app" && record.bound.fn === "omega" ? ["n", "m", "k", "i", "j"] : ["x", "y", "z", "w"];
+  let variable = preferred.find(name => !taken.has(name)) ?? preferred[0]!;
+  for (let index = 1; taken.has(variable); index += 1) variable = `${preferred[0]}${index}`;
+  taken.add(variable);
+  // The condition's own binders, named canonically in the definition, get
+  // readable names that no argument mentions.
+  const readable = (formula: Formula, outer: ReadonlySet<string>): Formula => {
+    switch (formula.tag) {
+      case "bottom": case "eq": case "pred": return formula;
+      case "forall": case "exists": {
+        let name = formula.variable;
+        if (name.startsWith("σ")) {
+          const candidates = ["y", "z", "w", "u", "t", "s"];
+          name = candidates.find(item => !outer.has(item)) ?? "y";
+          for (let index = 1; outer.has(name); index += 1) name = `y${index}`;
+        }
+        const inner = new Set(outer); inner.add(name);
+        const body = name === formula.variable ? formula.body : substituteFormula(formula.body, formula.variable, v(name));
+        return { ...formula, variable: name, body: readable(body, inner) };
+      }
+      default: return { ...formula, left: readable(formula.left, outer), right: readable(formula.right, outer) };
+    }
+  };
+  let condition = readable(substituteFormula(record.condition, record.element, v(variable)), taken);
+  let bound = record.bound;
+  // The parameters are renamed apart first, so an argument that shares a
+  // parameter's name is not substituted twice.
+  record.parameters.forEach((parameter, index) => {
+    condition = substituteFormula(condition, parameter, v(`__separation${index}`));
+    bound = substituteTerm(bound, parameter, v(`__separation${index}`));
+  });
+  record.parameters.forEach((_, index) => {
+    condition = substituteFormula(condition, `__separation${index}`, term.args[index]!);
+    bound = substituteTerm(bound, `__separation${index}`, term.args[index]!);
+  });
+  return { variable, bound, condition };
+}
+
 export function formatTerm(term: Term, options?: PrettyOptions): string {
   if (options && options.ambiguous === undefined && (options.notations?.length || options.operations?.length)) {
     options = { ...options, ambiguous: ambiguousNotations([term], options) };
@@ -537,6 +608,13 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
   // whatever the sort of t.
   if (!options?.reparse && term.tag === "app" && term.fn === "succ" && term.args.length === 1) {
     return `${infixOperand(term.args[0]!, SHAPE_ADD, "left", options)} + 1`;
+  }
+  const separation = separationDisplay(term, options?.names);
+  if (separation) {
+    // A set-builder inside this one, in its bound or condition, names its
+    // own variable apart from this one's and from the condition's binders.
+    const inner = { ...options, names: formulaNames(separation.condition, new Set([...(options?.names ?? []), separation.variable])) };
+    return `{${separation.variable} ∈ ${formatTerm(separation.bound, inner)} | ${formatFormula(separation.condition, inner)}}`;
   }
   const lambda = lambdaDisplay(term);
   if (lambda) return `(${lambda.variable} ∈ ${formatTerm(lambda.domain, options)} ↦ ${formatTerm(lambda.body, options)})`;
@@ -722,6 +800,8 @@ export function formatTerm(term: Term, options?: PrettyOptions): string {
     const operands = term.args.slice(notation.leadingArguments?.length ?? 0);
     if (notation.fixity === "numeral") return notation.token === "_" ? String(naturalValue(term.args.at(-1)!)) : notation.token;
     const shape = termShape(term, options)!;
+    // The bars of an absolute value, |t|, enclose their operand.
+    if (notation.fixity === "prefix" && notation.token === "|·|") return `|${formatTerm(operands[0]!, options)}|`;
     if (notation.fixity === "prefix") {
       return `${notation.token}${SPACED_PREFIX.has(notation.token) ? " " : ""}${unaryOperand(operands[0]!, shape, options)}`;
     }
@@ -1070,14 +1150,15 @@ function mixfixGuardAscription(
 ): { readonly variable: string; readonly text: string } | undefined {
   const subject = formula.args[0];
   if (!subject || subject.tag !== "var") return undefined;
-  const mixfix = (options?.notations ?? []).find(notation => notation.fixity === "mixfix" && notation.kind === "predicate" &&
-    notation.target === formula.pred && notation.token.split("_").length - 1 === formula.args.length);
+  const mixfix = plainMixfixNotation(formula, options);
   if (!mixfix) return undefined;
-  const literals = mixfix.token.split("_").slice(1, -1).map(piece => piece.trim());
-  if (literals[0] !== ":") return undefined;
-  const text = formula.args.slice(1).map((argument, index) =>
-    index + 1 < literals.length ? `${formatTerm(argument, options)} ${literals[index + 1]} ` : formatTerm(argument, options)).join("");
-  return { variable: subject.name, text };
+  const parsed = parseMixfixPattern(mixfix.token);
+  if (typeof parsed === "string" || parsed.runs[0]?.length !== 1 || parsed.runs[0][0]!.text !== ":") return undefined;
+  const operands = mixfixOperandsFromTarget(formula.args, mixfix.order);
+  const head = operands[0];
+  if (!head || head.tag !== "var") return undefined;
+  const text = mixfixAscriptionText(mixfix.token, operands.slice(1), options);
+  return text === undefined ? undefined : { variable: head.name, text };
 }
 
 /** The carrier sort a set names, `Real` for ℝ, `Nat` for ℕ and ω. */
@@ -1155,12 +1236,52 @@ function typedGuardAscription(
   const placeholders = formula.args.filter((_, index) => guard.fixed[index] === undefined);
   const subject = placeholders[0];
   if (!subject || subject.tag !== "var") return undefined;
-  const text = placeholders.slice(1).map((argument, index) =>
+  const text = guard.pattern ? mixfixAscriptionText(guard.pattern, placeholders.slice(1), options) : placeholders.slice(1).map((argument, index) =>
     index + 1 < guard.literals.length ? `${formatTerm(argument, options)} ${guard.literals[index + 1]} ` : formatTerm(argument, options)).join("");
-  return { variable: subject.name, text };
+  return text === undefined ? undefined : { variable: subject.name, text };
+}
+
+/** A mixfix form printed from its pattern and its operands in placeholder order. */
+function formatMixfix(pattern: string, operands: readonly Term[], options?: PrettyOptions): string | undefined {
+  const parsed = parseMixfixPattern(pattern);
+  if (typeof parsed === "string" || parsed.arity !== operands.length) return undefined;
+  return formatMixfixPattern(parsed, operands.map(term => formatTerm(term, options)));
+}
+
+/** The text after the colon of a mixfix form that starts with one, `A → B` of `f : A → B`. */
+function mixfixAscriptionText(pattern: string, operands: readonly Term[], options?: PrettyOptions): string | undefined {
+  const parsed = parseMixfixPattern(pattern);
+  if (typeof parsed === "string" || parsed.arity !== operands.length + 1) return undefined;
+  const rest: MixfixPattern = { arity: parsed.arity - 1, runs: parsed.runs.slice(1) };
+  return formatMixfixPattern(rest, operands.map(term => formatTerm(term, options)));
+}
+
+/** The plain mixfix notation of a predicate application, matched by target and number of placeholders. */
+function plainMixfixNotation(formula: Extract<Formula, { readonly tag: "pred" }>, options?: PrettyOptions): PrettyNotation | undefined {
+  return (options?.notations ?? []).find(notation => notation.fixity === "mixfix" && notation.kind === "predicate" &&
+    notation.target === formula.pred && mixfixArity(notation.token) === formula.args.length);
+}
+
+function mixfixArity(pattern: string): number {
+  const parsed = parseMixfixPattern(pattern);
+  return typeof parsed === "string" ? -1 : parsed.arity;
+}
+
+/** Every variable of a formula, free or bound. */
+function formulaNames(formula: Formula, into = new Set<string>()): Set<string> {
+  switch (formula.tag) {
+    case "bottom": return into;
+    case "eq": for (const name of freeTermVariables(formula.left)) into.add(name);
+      for (const name of freeTermVariables(formula.right)) into.add(name); return into;
+    case "pred": for (const argument of formula.args) for (const name of freeTermVariables(argument)) into.add(name); return into;
+    case "forall": case "exists": into.add(formula.variable); return formulaNames(formula.body, into);
+    default: formulaNames(formula.left, into); return formulaNames(formula.right, into);
+  }
 }
 
 export function formatFormula(formula: Formula, options?: PrettyOptions): string {
+  // Only once a set-builder has been lifted can a formula hold one.
+  if (separationDisplays.size && !options?.names) options = { ...options, names: formulaNames(formula) };
   if (options && options.ambiguous === undefined && (options.notations?.length || options.operations?.length)) {
     options = { ...options, ambiguous: ambiguousNotations(formulaTermList(formula), options) };
   }
@@ -1185,7 +1306,7 @@ function formatFormulaIn(formula: Formula, options: PrettyOptions | undefined, n
         item.fixed.every((term, index) => term === undefined || termEquals(term, formula.args[index]!)));
       if (guard) {
         const placeholders = formula.args.filter((_, index) => guard.fixed[index] === undefined);
-        const text = placeholders.map((argument, index) =>
+        const text = (guard.pattern ? formatMixfix(guard.pattern, placeholders, options) : undefined) ?? placeholders.map((argument, index) =>
           index < guard.literals.length ? `${formatTerm(argument, options)} ${guard.literals[index]} ` : formatTerm(argument, options)).join("");
         return nested && !guard.infix ? `(${text})` : text;
       }
@@ -1194,15 +1315,14 @@ function formatFormulaIn(formula: Formula, options: PrettyOptions | undefined, n
       const sort = nested ? undefined : sortAscription(formula);
       if (sort) return `${formatTerm(sort.term, options)} : ${sort.symbol}`;
       // A mixfix notation such as `f : A → B` reads as an ascription on its
-      // own; inside a larger formula the predicate spelling stays.
-      const mixfix = nested ? undefined : (options?.notations ?? []).find(notation =>
-        notation.fixity === "mixfix" && notation.kind === "predicate" && notation.target === formula.pred &&
-        notation.token.split("_").length - 1 === formula.args.length);
-      if (mixfix) {
-        const literals = mixfix.token.split("_").slice(1, -1).map(piece => piece.trim());
-        return formula.args.map((argument, index) =>
-          index < literals.length ? `${formatTerm(argument, options)} ${literals[index]} ` : formatTerm(argument, options)).join("");
-      }
+      // own; inside a larger formula the predicate spelling stays. A form
+      // that is not an ascription, `a ≡ b (mod m)`, prints in parentheses
+      // there.
+      const mixfix = plainMixfixNotation(formula, options);
+      const ascription = mixfix ? mixfix.token.trim().replace(/^_\s*/u, "").startsWith(":") : false;
+      const text = mixfix && (!nested || !ascription)
+        ? formatMixfix(mixfix.token, mixfixOperandsFromTarget(formula.args, mixfix.order), options) : undefined;
+      if (text !== undefined) return nested ? `(${text})` : text;
       const structure = formatScopedStructure(formula.pred, formula.args, "predicate", options);
       if (structure) return structure;
       const member = structureMember(formula.pred);

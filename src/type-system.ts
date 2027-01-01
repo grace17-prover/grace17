@@ -1377,14 +1377,16 @@ export function functionValueSorts(
     if (!rule.premises.every(premise => premise.arguments.every(argument =>
       (argument.tag === "var" && rule.variables.includes(argument.name)) || closed(argument, rule.variables)))) return false;
     if (!rule.sideConditions) return true;
-    if (!facts.length) return false;
     stated ??= new Set(facts.map(formulaCanonical));
     const substitution = new Map(head.args.map((argument, position) => [(argument as { name: string }).name, term.args[position]!]));
     return rule.sideConditions.every(position => {
       const condition = rule.conditions[position]!;
       if (![...freeFormulaVariables(condition)].every(name => seen.has(name) || !rule.variables.includes(name))) return false;
       const instance = instantiateFormula(condition, substitution);
-      return instance !== undefined && stated!.has(formulaCanonical(instance));
+      // A fact in scope states it, or it is a disequality of distinct
+      // numerals, 1 ≠ 0, which the kernel proves outright.
+      return instance !== undefined &&
+        (stated!.has(formulaCanonical(instance)) || proveLiteralDistinctnessGoal(kernel, instance) !== undefined);
     });
   };
   const token = headToken(term, noVariables)!;

@@ -11,7 +11,7 @@ use crate::ast::{
     substitute_term, symbols_in_formula, v, Formula, Pattern, Term,
 };
 use crate::compute;
-use crate::environment::{lifted_symbol, parse_datatype, parse_recursive, Body, Datatype, Environment};
+use crate::environment::{lifted_separation, lifted_symbol, parse_datatype, parse_recursive, Body, Datatype, Environment};
 use crate::machine;
 use crate::support::{canonical, fail, is_digest, natural_int, sha256_hex, CheckError, Result};
 use serde_json::{json, Map, Value};
@@ -126,7 +126,12 @@ fn define_subset(env: &mut Environment, payload: &Value) -> Result<()> {
     let bound = get_term(payload, "bound")?;
     let condition = get_formula(payload, "condition")?;
     params(env, &parameters)?;
-    env.fresh_name(&name)?;
+    // A lifted set-builder is named by its content: the same definition
+    // admitted again, by a module that does not import the first, adds nothing.
+    let existing = if lifted_separation(&name) { env.definitions.get(&name).cloned() } else { None };
+    if existing.is_none() {
+        env.fresh_name(&name)?;
+    }
     env.check_term(&bound)?;
     env.check_formula(&condition)?;
     let mut allowed = set_of(&parameters);
@@ -134,13 +139,27 @@ fn define_subset(env: &mut Environment, payload: &Value) -> Result<()> {
     if element.is_empty() || parameters.contains(&element) || !subset(&free_term(&bound), &set_of(&parameters)) || !subset(&free_formula(&condition), &allowed) {
         return fail("malformed Separation instance");
     }
-    env.functions.insert(name.clone(), parameters.len());
+    let mut bound_functions = BTreeSet::new();
+    functions_in_term(&bound, &mut bound_functions);
+    let mut condition_symbols = BTreeSet::new();
+    symbols_in_formula(&condition, &mut condition_symbols);
+    if bound_functions.contains(&name) || condition_symbols.contains(&name) {
+        return fail("malformed Separation instance");
+    }
     let mut binders = parameters.clone();
     binders.push(element.clone());
     let membership = foralls(
         &binders,
         iff(pred("in", vec![v(&element), app(&name, vars(&parameters))]), and(pred("in", vec![v(&element), bound]), condition)),
     );
+    if let Some(existing) = existing {
+        let same = existing.kind == "separation"
+            && existing.parameters.len() == parameters.len()
+            && existing.properties.len() == 1
+            && existing.properties.iter().find(|(key, _)| key == "membership").is_some_and(|(_, formula)| same_formula(formula, &membership));
+        return if same { Ok(()) } else { fail(format!("duplicate logical symbol: {name}")) };
+    }
+    env.functions.insert(name.clone(), parameters.len());
     env.record_definition(&name, "separation", &parameters, vec![("membership".into(), membership)])
 }
 

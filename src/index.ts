@@ -33,3 +33,4 @@ export * from "./machine-interface.ts";
 
 export * from "./axiom-audit.ts";
 export * from "./lambda.ts";
+export * from "./separation.ts";

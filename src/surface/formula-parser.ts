@@ -585,6 +585,23 @@ export function parseFormula(
     throw new SurfaceError(line,
       `unknown predicate ${predicate[1]}; it may be unavailable in the current imports`);
   }
+  // A relation written at the top level with no notation for it in scope,
+  // n < m before the order is imported: say which, and where it is declared.
+  const relations = ["≤", "≥", "<", ">", "⊂", "∣", "≡"];
+  const visible = new Set(visibleInfixNotationGroups(kernel, scope, line, "predicate").keys());
+  const missing = relations.find(token => !visible.has(token) && findTopLevel(source, token) >= 0);
+  if (missing) {
+    const loaded = [...new Set((surfaceEnvironments.get(kernel)?.notations ?? [])
+      .filter(item => item.token === missing && item.module !== undefined).map(item => item.module!))];
+    const known: Record<string, string> = {
+      "<": "Grace.Core.Nat.Order (ℕ), Grace.Cumulus.Int.Order (ℤ), Grace.Cumulus.Rat.Order (ℚ), Grace.Cumulus.Real.Core (ℝ)",
+      "≤": "Grace.Core.Nat.Order (ℕ), Grace.Cumulus.Int.Order (ℤ), Grace.Cumulus.Rat.Order (ℚ), Grace.Cumulus.Real.Core (ℝ)",
+      "∣": "Grace.Cumulus.NumberTheory.Divisibility",
+    };
+    throw new SurfaceError(line, `no notation for ${missing} is in scope here; ` +
+      (loaded.length ? `it is declared in ${loaded.slice(0, 4).join(", ")}; import the one you mean`
+        : known[missing] ? `import the module that declares it, such as ${known[missing]}` : "import the module that declares it"));
+  }
   throw new SurfaceError(line, "malformed formula");
 }
 

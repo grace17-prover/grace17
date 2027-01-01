@@ -8,7 +8,7 @@ import { resolveImportName } from "../module-names.ts";
 import { and, app, bottom, canonical, canonicalDigest, clearInternedNodes, containsFunction, eq, exists, forall, foralls, firstDifference, formulaEquals, formulaCanonical, freeFormulaVariables, freeTermVariables, iff, imp, nat, naturalValue, not, or, pred, substituteFormula, substituteTerm, termCanonical, termEquals, v, type Formula, type Term } from "../ast.ts";
 import { sha256Hex } from "../hash.ts";
 import { bodyAt, domainOf, lambdaContent, lambdaExtensionality, lambdasAvailable, lambdaValueAt, liftedInFormula, liftLambda, proveBoundedTyping, proveLambdaTyping, proveSumMembership, proveSumTyping } from "../lambda.ts";
-import { bind, ctor, isLiftedSymbol, Kernel, KernelError, type ConstructorSpec, type DatatypeRecord, type DefinitionRecord, type EvaluationStats, type KernelAdmissionEvent, type Pattern, type RecursiveEquation } from "../kernel.ts";
+import { bind, ctor, isLiftedSeparation, isLiftedSymbol, Kernel, KernelError, type ConstructorSpec, type DatatypeRecord, type DefinitionRecord, type EvaluationStats, type KernelAdmissionEvent, type Pattern, type RecursiveEquation } from "../kernel.ts";
 import { compute,
   andElimLeft, andElimRight, andIntro, assume, at, axiom, calc, congr, definition, dne, eqElim, existsElim, existsIntro,
   falseElim, forallElim, forallIntro, iffIntro, iffElimLeft, iffElimRight, impElim, impIntro, induction, orElim,
@@ -144,9 +144,11 @@ export function defaultSimpRules(kernel: Kernel, scope: SurfaceScope, mentioned:
  */
 export function lambdaValueRules(kernel: Kernel, formulas: readonly Formula[]): Proof[] {
   const names = new Set<string>();
+  const separations = new Set<string>();
   const visitTerm = (term: Term): void => {
     if (term.tag !== "app") return;
     if (isLiftedSymbol(term.fn)) names.add(term.fn);
+    else if (isLiftedSeparation(term.fn)) separations.add(term.fn);
     term.args.forEach(visitTerm);
   };
   const visit = (formula: Formula): void => {
@@ -159,7 +161,13 @@ export function lambdaValueRules(kernel: Kernel, formulas: readonly Formula[]): 
     }
   };
   formulas.forEach(visit);
-  return [...names].filter(name => kernel.theorems.has(`${name}.value`)).map(name => theorem(`${name}.value`));
+  // An inline set-builder is notation, not an abstraction the reader
+  // named, so its membership law joins too: x ∈ {y ∈ A | P(y)} opens to
+  // x ∈ A ∧ P(x). A named definition opens only when simp is given it.
+  return [
+    ...[...names].filter(name => kernel.theorems.has(`${name}.value`)).map(name => theorem(`${name}.value`)),
+    ...[...separations].filter(name => kernel.definitions.get(name)?.properties.has("membership")).map(name => definition(name, "membership")),
+  ];
 }
 
 export function preferredDefinitionProof(name: string, record: DefinitionRecord): Proof {

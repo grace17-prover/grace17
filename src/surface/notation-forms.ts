@@ -34,37 +34,60 @@ import type { SurfaceEnvironment, SurfaceNotationRecord, SurfaceScope } from "./
 import { surfaceSymbol } from "./syntax.ts";
 import type { SourceLine } from "./syntax.ts";
 import { registerNotationGuards } from "./notation.ts";
-import { mixfixLiterals } from "./registrations.ts";
+import { parseMixfixPattern } from "../mixfix-pattern.ts";
+import { callShape } from "./declaration-syntax.ts";
 import { shortName } from "./theorems.ts";
 import { resolveExisting } from "./resolution.ts";
-import { mixfixLiteralToken } from "./binders.ts";
 import { parseTerm, splitTopLevel } from "./term-parser.ts";
 
 /**
- * `notation mixfix "_ : _ → _" => FunctionBetween`: the pattern starts and
- * ends with a placeholder, placeholders alternate with literal punctuation
- * tokens, and the target is a predicate of as many arguments as there are
- * placeholders. The formula `f : A → B` is FunctionBetween(f, A, B) and
- * prints that way again when it stands on its own.
+ * `notation mixfix "_ : _ → _" => FunctionBetween`: the pattern starts with
+ * a placeholder, literal runs of punctuation, words, and brackets stand
+ * between the placeholders and may close the pattern, and the target is a
+ * predicate of as many arguments as there are placeholders, taken in order
+ * or in the order the target names, `IntegerCongruent($3, $1, $2)`. A `for`
+ * clause names the sort of every operand, so the same pattern may be
+ * declared for several sorts and the operands choose. The formula
+ * `f : A → B` is FunctionBetween(f, A, B) and prints that way again when it
+ * stands on its own.
  */
 export function elaborateMixfixNotation(
   kernel: Kernel, line: SourceLine, scope: SurfaceScope, environment: SurfaceEnvironment, pattern: string, rawTarget: string,
-  transparent = false,
+  transparent = false, rawType?: string,
 ): void {
   const trimmed = pattern.trim();
-  const literals = mixfixLiterals(trimmed);
-  if (!trimmed.startsWith("_") || !trimmed.endsWith("_") || literals.length < 1 ||
-      literals.some(literal => !mixfixLiteralToken.test(literal))) {
-    throw new SurfaceError(line.number, 'a mixfix pattern alternates placeholders and punctuation tokens, as in "_ : _ → _"');
+  const parsed = parseMixfixPattern(trimmed);
+  if (typeof parsed === "string") {
+    throw new SurfaceError(line.number, `${parsed}; a mixfix pattern puts literal tokens (punctuation, words, or brackets) between ` +
+      'its placeholders and may end with one, as in "_ : _ → _" or "_ ≡ _ (mod _)"');
   }
-  const arity = literals.length + 1;
-  const target = resolveExisting(surfaceSymbol(rawTarget), scope,
+  const arity = parsed.arity;
+  // The target is a predicate name, its arguments the placeholders in
+  // order, or a call naming each placeholder once by its position, $1 to $n.
+  const call = callShape(rawTarget.trim());
+  let order: number[] | undefined;
+  if (call) {
+    const pieces = call.args.trim() ? splitTopLevel(call.args, ",").map(piece => piece.trim()) : [];
+    const positions = pieces.map(piece => /^\$([1-9]\d*)$/u.exec(piece)?.[1]).map(item => item === undefined ? NaN : Number(item) - 1);
+    if (pieces.length !== arity || positions.some(item => !Number.isInteger(item) || item >= arity) || new Set(positions).size !== arity) {
+      throw new SurfaceError(line.number, `the arguments of a mixfix target name each of the ${arity} placeholders once, ` +
+        `$1 to $${arity} in the order the pattern writes them, as in IntegerCongruent($3, $1, $2) for "_ ≡ _ (mod _)"`);
+    }
+    if (positions.some((item, index) => item !== index)) order = positions;
+  } else if (/\s/u.test(rawTarget.trim())) {
+    throw new SurfaceError(line.number, "a mixfix target is a predicate name, or a predicate applied to the placeholders $1 to $n");
+  }
+  const target = resolveExisting(surfaceSymbol(call ? call.name : rawTarget.trim()), scope,
     candidate => kernel.predicates.get(candidate) === arity, line.number, `mixfix notation target, a predicate of ${arity} arguments`);
-  if (environment.notations.some(item => item.token === trimmed && item.fixity === "mixfix" && item.module === scope.moduleName)) {
-    throw new SurfaceError(line.number, `notation ${trimmed} is already declared in this module`);
+  const operandType = rawType === undefined ? undefined : resolveExisting(surfaceSymbol(rawType.trim()), scope,
+    candidate => kernel.predicates.get(candidate) === 1, line.number, "unary soft type for notation");
+  if (environment.notations.some(item => item.token === trimmed && item.fixity === "mixfix" && item.module === scope.moduleName &&
+      !item.hypothesis && item.operandType === operandType)) {
+    throw new SurfaceError(line.number, `notation ${trimmed} is already declared in this module${operandType ? ` for ${rawType!.trim()}` : ""}`);
   }
   const record: SurfaceNotationRecord = {
     token: trimmed, precedence: 0, fixity: "mixfix", associativity: "none", kind: "predicate", reversed: false, target,
+    ...(operandType ? { operandType } : {}), ...(order ? { order } : {}),
     ...(transparent ? { transparent: true } : {}), ...(scope.moduleName ? { module: scope.moduleName } : {}),
   };
   environment.notations.push(record);

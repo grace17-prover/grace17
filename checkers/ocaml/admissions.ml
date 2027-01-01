@@ -34,20 +34,45 @@ let define_subset e p =
   and bound = get p "bound"
   and condition = get p "condition" in
   parameters ps ;
-  fresh_name e name ;
+  (* A lifted set-builder is named by its content: the same definition
+     admitted again, by a module that does not import the first, adds
+     nothing. *)
+  let existing =
+    if lifted_separation name then Hashtbl.find_opt e.definitions name
+    else None
+  in
+  if existing = None then fresh_name e name ;
   check_term e bound ;
   check_formula e condition ;
   require (x <> "" && not (List.mem x ps)) "bad Separation element" ;
+  require
+    (not (Names.mem name (functions bound) || Names.mem name (symbols condition)))
+    "bad Separation instance" ;
   within (free_term bound) ps ;
   within (free_formula condition) (x :: ps) ;
-  Hashtbl.add e.functions name (Num (List.length ps)) ;
-  record e name "separation" ps
-    [ ( "membership"
-      , foralls
-          (ps @ [x])
-          (iff
-             (pred "in" [v x; app name (List.map v ps)])
-             (conj (pred "in" [v x; bound]) condition)) ) ]
+  let membership =
+    foralls
+      (ps @ [x])
+      (iff
+         (pred "in" [v x; app name (List.map v ps)])
+         (conj (pred "in" [v x; bound]) condition))
+  in
+  match existing with
+  | Some d ->
+      (* The recorded properties are an association list, sorted by name. *)
+      let properties = pairs (get d "properties") in
+      require
+        ( get d "kind" = Str "separation"
+        && List.length (arr (get d "parameters")) = List.length ps
+        && List.length properties = 1
+        &&
+        match List.assoc_opt "membership" properties with
+        | Some recorded -> same_formula recorded membership
+        | None -> false )
+        ("duplicate logical symbol " ^ name)
+  | None ->
+      Hashtbl.add e.functions name (Num (List.length ps)) ;
+      record e name "separation" ps [("membership", membership)]
 
 let declare_datatype e spec =
   enabled e "inductiveDefinitions" ;
