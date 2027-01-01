@@ -70,6 +70,9 @@ test("Cumulus source headers stay approachable", () => {
       "/Logic/Fields.g17": 4,
       "/Logic/LowenheimSkolem.g17": 8,
       "/Order/BackAndForth.g17": 7,
+      "/Real/Hyperreal.g17": 4,
+      "/Real/Nonstandard.g17": 5,
+      "/Real/InfinitesimalCalculus.g17": 5,
     };
     const synthesisLimit = Object.entries(synthesisLimits).find(([suffix]) => file.endsWith(suffix))?.[1] ?? 3;
     const limit = file.includes("/Real/Analysis/") ? 8 : synthesisLimit;

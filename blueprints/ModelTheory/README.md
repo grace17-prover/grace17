@@ -846,9 +846,9 @@ theorem integral.standard_part (f : Set) (A B I : Real)
 | DenseOrders | 3 | promoted: Logic/DenseOrders | 12 | medium: unfolding six axioms, categoricity |
 | Arithmetic | 3 | promoted: Logic/Arithmetic | 9 | medium: numerals, the cofinite argument |
 | Fields | 4 | promoted: Logic/Fields | 15 | large: the axiom sentences against `Field`, `OrderedField`, `IsAlgebraicallyClosed` |
-| Hyperreals | 4 | Real/Hyperreal | 17 | large: the full structure, transfer, the field |
-| Nonstandard | 4 | Real/Nonstandard | 25 | large: standard part, four characterizations, IVT |
-| InfinitesimalCalculus | 4 | Real/InfinitesimalCalculus | 22 | large: the worked derivatives are small; hyperfinite sums, the integral as a standard part, the infinite sum theorem, and FTC are each medium-large; EVT by a hyperfinite maximum is medium |
+| Hyperreals | 4 | promoted: Real/Hyperreal | 17 | large: the full structure, transfer, the field |
+| Nonstandard | 4 | promoted: Real/Nonstandard | 25 | large: standard part, four characterizations, IVT |
+| InfinitesimalCalculus | 4 | promoted: Real/InfinitesimalCalculus | 22 | large: the worked derivatives are small; hyperfinite sums, the integral as a standard part, the infinite sum theorem, and FTC are each medium-large; EVT by a hyperfinite maximum is medium |
 | RealClosed | 4 | Algebra/OrderedField/RealClosed and Logic/RealClosed | 7 | medium: `reals.real_closed` from `Real/Sqrt` and the IVT; `rcfAxioms.models_iff` is unfolding; the F(√−1) characterization is large and later |
 | HyperrealsRealClosed | 4 | Real/Hyperreal | 3 | small, by Łoś |
 | ParametricPolynomials | 7 | Logic/RealClosed/Polynomials | 10 | medium-large: the term operations against evaluation, the pseudo-remainder identity |
