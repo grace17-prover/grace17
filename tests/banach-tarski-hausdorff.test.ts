@@ -100,7 +100,7 @@ test("the statements print as written", () => {
     "Geometry.Hausdorff.Hom.wordRotation.inverseWord":
       "∀ w, List(4, w) → wordRotation(inverseWord(w)) * wordRotation(w) = Ring.one(matrixRing(realRing, 3))",
     "Geometry.Hausdorff.Hom.wordHom.hom": "wordHom : freeGroup →* SO3",
-    "Geometry.Hausdorff.Hom.wordHom.injective": "InjectiveBetween(wordHom, reducedWords, SO3.carrier)",
+    "Geometry.Hausdorff.Hom.wordHom.injective": "wordHom : reducedWords ↪ SO3.carrier",
     "Geometry.Hausdorff.FixedPoints.so3.fixed_pair":
       "∀ M ∈ so3Matrices, ∀ u v ∈ S², M · u = u → M · v = v → v ≠ u → v ≠ vectorNeg(u) → M = Ring.one(matrixRing(realRing, 3))",
     "Geometry.Hausdorff.FixedPoints.so3.fixed_points":
