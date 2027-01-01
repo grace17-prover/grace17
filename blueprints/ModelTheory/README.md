@@ -94,6 +94,8 @@ the blueprint places each use in one named theorem:
 |---|---|---|
 | `Filter.extends_to_ultrafilter` | Zorn's lemma on filters | no: the ultrafilter lemma is independent of ZF |
 | `Nonprincipal.exists` | the ultrafilter lemma on the cofinite filter | no |
+| `Ultrafilter.exists_containing` | the ultrafilter lemma on the generated filter | no |
+| `Nonprincipal.exists_containing` | the ultrafilter lemma on the sets cofinite in A | no |
 | `productUniverse.nonempty` | a product of nonempty sets is nonempty | for an ultrapower yes (constant functions); in general no |
 | `classAssignment.surjective` | a representative for each of countably many variables | countable choice suffices |
 | `Los.theorem` (∃ step) | a witness in each factor of a set in U | no, in general |
@@ -921,7 +923,7 @@ accept the first form.
 | Syntax | 23 | 0 | 23 |
 | Semantics | 33 | 0 | 33 |
 | Morphisms | 11 | 0 | 11 |
-| Filters | 15 | 0 | 15 |
+| Filters | 20 | 19 | 1 |
 | Ultraproduct | 13 | 0 | 13 |
 | Los | 8 | 0 | 8 |
 | Compactness | 8 | 0 | 8 |
@@ -947,5 +949,12 @@ accept the first form.
 | AxGrothendieck | 8 | 0 | 8 |
 | ValuedFields | 8 | 0 | 8 |
 | AxKochen | 6 | 0 | 6 |
-| **total** | **324** | **0** | **324** |
+| **total** | **329** | **19** | **310** |
 <!-- /blueprint-status -->
+
+Statements that are false as written stay admitted until they are
+restated:
+
+- `Ultrafilter.inter_iff` needs `A ⊆ I` and `B ⊆ I`, as
+  `Ultrafilter.union_iff` has: with I = {0}, U = {{0}}, A = {0, 1} and
+  B = {0}, A ∩ B is in U but A is not, since U holds only subsets of I.
