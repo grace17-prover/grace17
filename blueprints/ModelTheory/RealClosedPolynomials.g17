@@ -111,6 +111,46 @@ proof
   . exfalso
     exact OrderedField.not_both with ordered, aIn, factor, neither.left
 
+-- The positive naturals are positive in an ordered field, so it has
+-- characteristic zero.
+theorem ringNat.ordered (n : Nat)
+  shows ringNat(R, n) ∈ K ∧ relates(lt, K[0], ringNat(R, succ(n)))
+proof
+  have one := OrderedField.one_positive with ordered
+  have oneIn : K[1] ∈ K by typecheck
+  have zeroIn : K[0] ∈ K by typecheck
+  induction n
+  | zero =>
+    rw [ringNat, ringNat, ringNat]
+    have same : K[0 + 1] = K[1] by ring
+    rw same
+    exact ⟨zeroIn, one⟩
+  | succ(k) using ih =>
+    obtain ⟨kIn, positive⟩ := ih
+    have nextIn : ringNat(R, succ(k)) ∈ K
+      rw ringNat
+      typecheck
+    refine ⟨nextIn, ?_⟩
+    rw ringNat
+    exact OrderedField.positive_add with ordered, nextIn, oneIn, positive, one
+
+theorem OrderedField.characteristic_zero
+  shows CharacteristicZero(R)
+proof
+  unfold CharacteristicZero
+  intros n nNat nonzero
+  have zeroIn : K[0] ∈ K by typecheck
+  have shape := natural.zero_or_successor at n
+  cases shape with isZero | successor
+  . exfalso
+    exact nonzero with isZero
+  obtain ⟨k, kNat, nSucc⟩ := successor
+  have positive := (ringNat.ordered at R, lt, k with ordered).right
+  rw ← nSucc at positive
+  intro isZero
+  rw isZero at positive
+  exact (OrderedField.irreflexive with ordered, zeroIn) with positive
+
 end Signs
 
 -- Every monic polynomial over a real closed field taking values of
@@ -339,6 +379,103 @@ proof
       rw [(factorAt with c, cIn), hRoot]
       ring
 
+-- The intermediate value property for every coefficient list: drop a zero
+-- leading coefficient, or divide by a nonzero one to reach a monic list.
+theorem valueAt.ivp (n : Nat)
+  shows ∀ cs, List(R.carrier, cs) → length{R.carrier}(cs) = n →
+    ∀ a ∈ K, ∀ b ∈ K, relates(lt, a, b) →
+    relates(lt, K[valueAt(R, cs, a) * valueAt(R, cs, b)], K[0]) →
+    ∃ c ∈ K, relates(lt, a, c) ∧ relates(lt, c, b) ∧ valueAt(R, cs, c) = K[0]
+proof
+  have ordered := closed.left
+  have field := ordered.left
+  have parts := field.right
+  have comm := IsField.comm_ring with parts
+  have ring : Ring(R) by typecheck
+  have hom := IsRingHom.identity with comm
+  have zeroIn : K[0] ∈ K by typecheck
+  have oneIn : K[1] ∈ K by typecheck
+  have zeroZero := OrderedField.irreflexive with ordered, zeroIn
+  have characteristic := OrderedField.characteristic_zero with ordered
+  induction n using strong
+  intros cs csList size a aIn b bIn less product
+  have vaIn := valueAt.closed at R, a, cs with field, aIn
+  have vbIn := valueAt.closed at R, b, cs with field, bIn
+  have shape := List.cases at R.carrier, cs with csList
+  cases shape with empty | nonempty
+  . exfalso
+    rw [empty, (valueAt.nil at R, a with field), (valueAt.nil at R, b with field)] at product
+    have same : K[0 * 0] = K[0] by ring
+    rw same at product
+    exact zeroZero with product
+  . obtain ⟨c0, c0In, t, tList, csShape⟩ := nonempty
+    have csNonempty : cs ≠ []
+      rw csShape
+      exact List.cons_ne_nil with c0In
+    have lIn := lastEntry.member at R.carrier, cs with csNonempty
+    have dsList := dropLast.carrier at R.carrier, cs with csList
+    by_cases zeroLead : lastEntry{R.carrier}(cs) = K[0]
+    . have dropA := valueAt.drop_last at R, cs, a with field, characteristic, aIn, zeroLead
+      have dropB := valueAt.drop_last at R, cs, b with field, characteristic, bIn, zeroLead
+      have shorter := dropLast.length_of at R.carrier, cs with csNonempty
+      have below : length{R.carrier}(dropLast{R.carrier}(cs)) < n
+        rw [← size, shorter]
+        arith
+      rw [← dropA, ← dropB] at product
+      obtain ⟨c, cIn, ac, cb, root⟩ := ih with length{R.carrier}(dropLast{R.carrier}(cs)), below,
+        dropLast{R.carrier}(cs), dsList, rfl, a, aIn, b, bIn, less, product
+      refine ⟨c, cIn, ac, cb, ?_⟩
+      have dropC := valueAt.drop_last at R, cs, c with field, characteristic, cIn, zeroLead
+      rw ← dropC
+      exact root
+    . obtain ⟨y, inverse⟩ := IsField.inverse_exists with parts, lIn, zeroLead
+      obtain ⟨_, yIn, cancels, _⟩ := inverse
+      have scaleClosed : ∀ w ∈ R.carrier, call2(R.mul, y, w) ∈ R.carrier
+        intros w wIn
+        typecheck
+      have msList := ringScale.closed at R.carrier, R.mul, y, dropLast{R.carrier}(cs) with scaleClosed
+      have scaledAt : ∀ x ∈ K, monicAt(R, ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)), x) =
+          K[y * valueAt(R, cs, x)]
+        intros x xIn
+        have scale := hornerValue.scale at R.carrier, R.add, R.zero, R.neg, R.mul, R.one,
+          R.carrier, R.add, R.zero, R.neg, R.mul, R.one, identity(R.carrier), x, y,
+          lastEntry{R.carrier}(cs), dropLast{R.carrier}(cs) with comm, comm, hom, xIn, yIn, lIn
+        have ySame := identity.apply with yIn
+        rw [ySame, cancels] at scale
+        have horner := valueAt.horner with ring, csList, csNonempty, xIn
+        unfold hornerAt at horner
+        rw ← horner at scale
+        unfold monicAt
+        unfold hornerAt
+        exact scale
+      have yNonzero : y ≠ K[0]
+        intro yZero
+        have bad : K[1] = K[0]
+          rw [← cancels, yZero]
+          ring
+        have positive := OrderedField.one_positive with ordered
+        rw bad at positive
+        exact zeroZero with positive
+      have productIn : K[valueAt(R, cs, a) * valueAt(R, cs, b)] ∈ K by typecheck
+      have negative := (OrderedField.negative_iff with ordered, productIn).forward with product
+      have square := OrderedField.square_positive with ordered, yIn, yNonzero
+      have yy : K[y * y] ∈ K by typecheck
+      have negIn : K[-(valueAt(R, cs, a) * valueAt(R, cs, b))] ∈ K by typecheck
+      have scaled := OrderedField.positive_mul with ordered, yy, negIn, square, negative
+      have regroup : K[y * y * -(valueAt(R, cs, a) * valueAt(R, cs, b))] =
+          K[-((y * valueAt(R, cs, a)) * (y * valueAt(R, cs, b)))] by ring
+      rw [regroup, ← (scaledAt with a, aIn), ← (scaledAt with b, bIn)] at scaled
+      obtain ⟨c, cIn, ac, cb, root⟩ := monicAt.ivp at R, lt,
+        length{R.carrier}(ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs))) with closed,
+        ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)), msList, rfl, a, aIn, b, bIn, less, scaled
+      refine ⟨c, cIn, ac, cb, ?_⟩
+      rw (scaledAt with c, cIn) at root
+      have vcIn := valueAt.closed at R, c, cs with field, cIn
+      have recovered : valueAt(R, cs, c) = K[lastEntry{R.carrier}(cs) * (y * valueAt(R, cs, c))]
+        linear_combination -(valueAt(R, cs, c)) * cancels
+      rw [recovered, root]
+      ring
+
 end Monic
 -- Every polynomial taking values of opposite signs at a < b has a root
 -- between them.
@@ -361,7 +498,10 @@ hypothesis closed : RealClosedField(R, lt)
 theorem RealClosedField.polynomial_ivp
   shows PolynomialIVP(R, lt)
 proof
-  sorry
+  unfold PolynomialIVP
+  intros cs csList a aIn b bIn less product
+  exact valueAt.ivp at R, lt, length{Ring.carrier(R)}(cs) with closed, cs, csList, rfl, a, aIn, b, bIn,
+    less, product
 
 -- Rolle: between two roots lies a root of the derivative.
 theorem RealClosedField.polynomial_rolle (cs a b : Set)
