@@ -162,10 +162,6 @@ group theory into scope, and nothing private with it.
 [Modules, namespaces, and sections](modules.md) is the full reference,
 with namespaces, `open`, and `export open`.
 
-<!-- VERIFY: g17 signature socks_and_shoes on this block (parameter and premise
-     order, and whether the binder guards come before `group`); adjust the
-     fragment to match. -->
-
 *Try it.* After `end Groups` in the block above, add a theorem with its own
 `requires group : Group(G)` that proves `(a * b)⁻¹ = b⁻¹ * a⁻¹` in one line
 from `socks_and_shoes`. Then move `hypothesis group` below `cancel_left`,
