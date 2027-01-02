@@ -316,7 +316,7 @@ If the book helps your teaching or your work, please cite it:
   author = {Passmore, Grant Olney},
   title  = {Mathematics in {Grace17}},
   year   = {2027},
-  url    = {https://grace17.org/docs/mathematics.html}
+  url    = {https://grace17.org/book/}
 }
 ```
 
