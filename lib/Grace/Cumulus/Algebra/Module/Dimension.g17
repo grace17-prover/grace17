@@ -1,0 +1,388 @@
+-- Finite-dimensional vector spaces: the Steinitz exchange lemma, that
+-- independent vectors in the span of finitely many vectors are no more
+-- numerous than they, so that all finite bases have one size, the
+-- dimension; and a finite spanning set contains a basis (ZF)
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Algebra.Module.Dimension
+import Span
+import Cardinal.Pigeonhole
+
+-- B is linearly independent: no member lies in the span of the others.
+-- This is the third clause of Basis.
+predicate LinearIndependent (K V B : Set) := ∀ b ∈ B, b ∉ span(K, V, B ∖ {b})
+
+theorem Basis.independent (K V S B : Set)
+  requires basis : Basis(K, V, S, B)
+  shows LinearIndependent(K, V, B)
+proof
+  obtain ⟨inside, spans, independent⟩ := basis
+  unfold LinearIndependent
+  exact independent
+
+theorem Basis.of_independent (K V G : Set)
+  requires module : Module(V, K)
+  requires bounded : G ⊆ V.carrier
+  requires independent : LinearIndependent(K, V, G)
+  shows Basis(K, V, span(K, V, G), G)
+proof
+  have inside := span.contains with module, bounded
+  unfold Basis
+  exact ⟨inside, rfl, independent⟩
+
+section Steinitz
+variable (K V : Set)
+hypothesis field : Field(K)
+hypothesis module : Module(V, K)
+
+-- The exchange step for finitely many vectors at once: if v lies in the
+-- span of A with F added but not in the span of A, some g in F lies in the
+-- span of A, the rest of F, and v.
+theorem span.exchange_finite (A F v : Set)
+  requires boundedA : A ⊆ V.carrier
+  requires boundedF : F ⊆ V.carrier
+  requires finite : Finite(F)
+  requires outside : v ∉ span(K, V, A)
+  shows v ∈ span(K, V, A ∪ F) → ∃ g ∈ F, g ∈ span(K, V, A ∪ (F ∖ {g}) ∪ {v})
+proof
+  induction finite with G f
+  | empty =>
+    intro inside
+    rw union2.right_empty at inside
+    exfalso
+    exact outside with inside
+  | insert using GSubset, GFinite, fMember, fFresh, ih =>
+    intro inside
+    by_cases earlier : v ∈ span(K, V, A ∪ G)
+    . obtain ⟨g, gG, gSpan⟩ := ih with earlier
+      have grow : A ∪ (G ∖ {g}) ∪ {v} ⊆ A ∪ ((G ∪ {f}) ∖ {g}) ∪ {v}
+        intros y hy
+        simp at hy
+        simp
+      have larger := span.monotone at K, V with module, grow
+      have gNew := larger with g, gSpan
+      have gIn : g ∈ G ∪ {f} by simp [gG]
+      exact ⟨g, gIn, gNew⟩
+    . have boundedAG : A ∪ G ⊆ V.carrier
+        intros y hy
+        cases (union2.membership.forward with hy) with inA | inG
+        . exact boundedA with y, inA
+        . exact GSubset with y, inG
+      have regroup : A ∪ (G ∪ {f}) ⊆ A ∪ G ∪ {f}
+        intros y hy
+        simp at hy
+        simp
+      have moved := span.monotone at K, V with module, regroup
+      have swapped := span.exchange at K, V with field, module, boundedAG, fMember,
+        (moved with v, inside), earlier
+      have grow : A ∪ G ∪ {v} ⊆ A ∪ ((G ∪ {f}) ∖ {f}) ∪ {v}
+        intros y hy
+        simp at hy
+        simp
+      have larger := span.monotone at K, V with module, grow
+      have fNew := larger with f, swapped
+      have fIn : f ∈ G ∪ {f} by simp
+      exact ⟨f, fIn, fNew⟩
+
+-- One vector of an independent set I outside G can replace a vector of G
+-- outside I, keeping I in the span.
+theorem span.replace (I G v : Set)
+  requires boundedG : G ⊆ V.carrier
+  requires finiteG : Finite(G)
+  requires independent : LinearIndependent(K, V, I)
+  requires inside : I ⊆ span(K, V, G)
+  requires vI : v ∈ I
+  requires vG : v ∉ G
+  shows ∃ g ∈ G, g ∉ I ∧ I ⊆ span(K, V, (G ∖ {g}) ∪ {v})
+proof
+  have boundedA : G ∩ I ⊆ V.carrier
+    intros y hy
+    simp at hy
+    exact boundedG with y, hy.left
+  have boundedF : G ∖ I ⊆ V.carrier
+    intros y hy
+    simp at hy
+    exact boundedG with y, hy.left
+  have finiteF := Finite.difference at G, I with finiteG
+  have apart : v ∉ span(K, V, G ∩ I)
+    intro within
+    have smaller : G ∩ I ⊆ I ∖ {v}
+      intros y hy
+      simp at hy
+      simp
+    have grow := span.monotone at K, V with module, smaller
+    exact (independent with v, vI) with (grow with v, within)
+  have whole : G ⊆ (G ∩ I) ∪ (G ∖ I)
+    intros y hy
+    simp
+  have vSpan := inside with v, vI
+  have moved := span.monotone at K, V with module, whole
+  obtain ⟨g, gF, gSpan⟩ :=
+    span.exchange_finite at K, V with field, module, boundedA, boundedF, finiteF,
+      apart, (moved with v, vSpan)
+  simp at gF
+  obtain ⟨gG, gI⟩ := gF
+  have vIn := span.subset_carrier at K, V, G with module, v, vSpan
+  have boundedNew : (G ∖ {g}) ∪ {v} ⊆ V.carrier
+    intros y hy
+    simp at hy
+    cases hy with inRest | isV
+    . exact boundedG with y, inRest.left
+    . rw isV
+      exact vIn
+  have shrink : (G ∩ I) ∪ ((G ∖ I) ∖ {g}) ∪ {v} ⊆ (G ∖ {g}) ∪ {v}
+    intros y hy
+    simp at hy
+    simp
+  have gNew := span.monotone at K, V with module, shrink
+  have covered : G ⊆ span(K, V, (G ∖ {g}) ∪ {v})
+    have spanNew := span.contains at K, V with module, boundedNew
+    intros y hy
+    by_cases same : y = g
+    . rw same
+      exact gNew with g, gSpan
+    . exact spanNew with y, (by simp [hy, same])
+  have larger := span.subset_of_subset_span at K, V with module, covered
+  have kept := Subset.transitive with inside, larger
+  exact ⟨g, gG, gI, kept⟩
+
+-- The Steinitz exchange lemma: a finite independent set in the span of a
+-- finite set G has no more members than G. The induction is on the number
+-- of members of I outside G, exchanged one by one into G.
+theorem LinearIndependent.card_le_of_subset_span (I : Set, k : Nat)
+  requires finiteI : Finite(I)
+  requires independent : LinearIndependent(K, V, I)
+  shows ∀ G, G ⊆ V.carrier → Finite(G) → I ⊆ span(K, V, G) →
+    cardinality(I ∖ G) = k → cardinality(I) ≤ cardinality(G)
+proof
+  induction k
+  | zero =>
+    intros G boundedG finiteG inside size
+    have finiteRest := Finite.difference at I, G with finiteI
+    have empty := cardinality.eq_empty_of_zero with finiteRest, size
+    have within : I ⊆ G
+      intros y hy
+      by_contra outsideG
+      have rest : y ∈ I ∖ G by simp [hy, outsideG]
+      rw empty at rest
+      exact set.empty with rest
+    exact cardinality.monotone with finiteG, within
+  | succ(j) using ih =>
+    intros G boundedG finiteG inside size
+    have finiteRest := Finite.difference at I, G with finiteI
+    obtain ⟨v, vRest, restSize, restored⟩ :=
+      cardinality.exists_remove with finiteRest, size
+    simp at vRest
+    obtain ⟨vI, vG⟩ := vRest
+    obtain ⟨g, gG, gI, replaced⟩ :=
+      span.replace at K, V with field, module, boundedG, finiteG, independent,
+        inside, vI, vG
+    have vIn := span.subset_carrier at K, V, G with module, v, (inside with v, vI)
+    have boundedNew : (G ∖ {g}) ∪ {v} ⊆ V.carrier
+      intros y hy
+      simp at hy
+      cases hy with inRest | isV
+      . exact boundedG with y, inRest.left
+      . rw isV
+        exact vIn
+    have finiteSmaller := Finite.difference at G, {g} with finiteG
+    have finiteNew := Finite.union with finiteSmaller, (Finite.singleton at v)
+    have freshV : ¬v ∈ G ∖ {g} by simp [vG]
+    have sizeNew := cardinality.union_singleton with finiteSmaller, freshV
+    have sizeOld := cardinality.remove_add_one with finiteG, gG
+    have sameRest : I ∖ ((G ∖ {g}) ∪ {v}) = (I ∖ G) ∖ {v}
+      ext y
+      simp
+    rw ← sameRest at restSize
+    have bound := ih with (G ∖ {g}) ∪ {v}, boundedNew, finiteNew, replaced, restSize
+    rw [sizeNew, ← sizeOld] at bound
+    exact bound
+
+-- The exchange lemma in the form it is used: independent vectors in the
+-- span of finitely many vectors are no more numerous than they.
+theorem LinearIndependent.card_le (I G : Set)
+  requires finiteI : Finite(I)
+  requires independent : LinearIndependent(K, V, I)
+  requires boundedG : G ⊆ V.carrier
+  requires finiteG : Finite(G)
+  requires inside : I ⊆ span(K, V, G)
+  shows cardinality(I) ≤ cardinality(G)
+proof
+  have finiteRest := Finite.difference at I, G with finiteI
+  have natural := cardinality.nat with finiteRest
+  have same : cardinality(I ∖ G) = cardinality(I ∖ G) by rfl
+  exact LinearIndependent.card_le_of_subset_span at K, V, I, cardinality(I ∖ G)
+    with field, module, finiteI, independent, G, boundedG, finiteG, inside, same
+
+-- Invariance of dimension: two finite bases of one subspace have the same
+-- number of members.
+theorem Basis.card_eq (S B C : Set)
+  requires basisB : Basis(K, V, S, B)
+  requires basisC : Basis(K, V, S, C)
+  requires finiteB : Finite(B)
+  requires finiteC : Finite(C)
+  shows cardinality(B) = cardinality(C)
+proof
+  have independentB := Basis.independent with basisB
+  have independentC := Basis.independent with basisC
+  obtain ⟨insideB, spansB, restB⟩ := basisB
+  obtain ⟨insideC, spansC, restC⟩ := basisC
+  have boundedS : S ⊆ V.carrier
+    rw ← spansB
+    exact span.subset_carrier at K, V, B with module
+  have boundedB := Subset.transitive with insideB, boundedS
+  have boundedC := Subset.transitive with insideC, boundedS
+  have inB : B ⊆ span(K, V, C)
+    rw spansC
+    exact insideB
+  have inC : C ⊆ span(K, V, B)
+    rw spansB
+    exact insideC
+  have le := LinearIndependent.card_le at K, V, B, C with field, module,
+    finiteB, independentB, boundedC, finiteC, inB
+  have ge := LinearIndependent.card_le at K, V, C, B with field, module,
+    finiteC, independentC, boundedB, finiteB, inC
+  have natB := cardinality.nat with finiteB
+  have natC := cardinality.nat with finiteC
+  arith
+
+theorem HasDim.unique (S m n : Set)
+  requires first : HasDim(K, V, S, m)
+  requires second : HasDim(K, V, S, n)
+  shows m = n
+proof
+  obtain ⟨B, basisB, finiteB, sizeB⟩ := first
+  obtain ⟨C, basisC, finiteC, sizeC⟩ := second
+  have same := Basis.card_eq with field, module, basisB, basisC, finiteB, finiteC
+  rw [sizeB, sizeC] at same
+  exact same
+
+-- The dimension is the size of any finite basis.
+theorem dim.eq (S n : Set)
+  requires has : HasDim(K, V, S, n)
+  shows dim(K, V, S) = n
+proof
+  obtain ⟨B, basis, finite, size⟩ := has
+  have natural := cardinality.nat with finite
+  rw size at natural
+  unfold dim
+  have member := dim.family.membership.backward at K, V, S, n
+    with ⟨nat.omega.forward with natural, has⟩
+  have naturals : dim.family(K, V, S) ⊆ ℕ
+    intros y hy
+    have both := dim.family.membership.forward with hy
+    exact both.left
+  have least := leastNatural.member with ⟨n, member⟩, naturals
+  obtain ⟨natLeast, hasLeast⟩ := dim.family.membership.forward with least
+  exact HasDim.unique with field, module, hasLeast, has
+
+theorem Basis.dim_eq (S B : Set)
+  requires basis : Basis(K, V, S, B)
+  requires finite : Finite(B)
+  shows dim(K, V, S) = cardinality(B)
+proof
+  have has : HasDim(K, V, S, cardinality(B))
+    exact ⟨B, basis, finite, rfl⟩
+  exact dim.eq with field, module, has
+
+end Steinitz
+
+section FiniteBasis
+variable (K V : Set)
+hypothesis module : Module(V, K)
+
+-- Removing a vector that lies in the span of the others keeps the span.
+theorem span.remove_redundant (G g : Set)
+  requires bounded : G ⊆ V.carrier
+  requires redundant : g ∈ span(K, V, G ∖ {g})
+  shows span(K, V, G ∖ {g}) = span(K, V, G)
+proof
+  have smaller := span.monotone at K, V, G ∖ {g}, G with module,
+    (difference.subset_left at G, {g})
+  have covered : G ⊆ span(K, V, G ∖ {g})
+    have restBounded := Subset.transitive with
+      (difference.subset_left at G, {g}), bounded
+    have spanRest := span.contains at K, V with module, restBounded
+    intros y hy
+    by_cases same : y = g
+    . rw same
+      exact redundant
+    . exact spanRest with y, (by simp [hy, same])
+  have larger := span.subset_of_subset_span at K, V with module, covered
+  exact Subset.antisymmetric with smaller, larger
+
+-- A finite set of vectors contains a basis of its span: discard redundant
+-- vectors one at a time.
+theorem span.exists_basis_of_size (n : Nat)
+  shows ∀ G, G ⊆ V.carrier → Finite(G) → cardinality(G) = n →
+    ∃ B ⊆ G, Basis(K, V, span(K, V, G), B)
+proof
+  induction n
+  | zero =>
+    intros G bounded finite size
+    have empty := cardinality.eq_empty_of_zero with finite, size
+    have independent : LinearIndependent(K, V, G)
+      intros b hb
+      rw empty at hb
+      exfalso
+      exact set.empty with hb
+    have reflexive : G ⊆ G
+      intros y hy
+      exact hy
+    have basis := Basis.of_independent with module, bounded, independent
+    exact ⟨G, reflexive, basis⟩
+  | succ(k) using ih =>
+    intros G bounded finite size
+    by_cases independent : LinearIndependent(K, V, G)
+    . have reflexive : G ⊆ G
+        intros y hy
+        exact hy
+      have basis := Basis.of_independent with module, bounded, independent
+      exact ⟨G, reflexive, basis⟩
+    . have dependent : ∃ g ∈ G, g ∈ span(K, V, G ∖ {g})
+        by_contra none
+        apply independent
+        intros b hb inSpan
+        exact none with ⟨b, hb, inSpan⟩
+      obtain ⟨g, gG, redundant⟩ := dependent
+      have same := span.remove_redundant with module, bounded, redundant
+      have restSubset := difference.subset_left at G, {g}
+      have restBounded := Subset.transitive with restSubset, bounded
+      have restFinite := Finite.difference at G, {g} with finite
+      have removed := cardinality.remove with finite, gG
+      rw size at removed
+      have restSize := Naturals.injective.succ with removed
+      symm at restSize
+      obtain ⟨B, inside, basis⟩ := ih with G ∖ {g}, restBounded, restFinite, restSize
+      rw same at basis
+      have within := Subset.transitive with inside, restSubset
+      exact ⟨B, within, basis⟩
+
+theorem span.exists_basis (G : Set)
+  requires bounded : G ⊆ V.carrier
+  requires finite : Finite(G)
+  shows ∃ B ⊆ G, Basis(K, V, span(K, V, G), B)
+proof
+  have natural := cardinality.nat with finite
+  have same : cardinality(G) = cardinality(G) by rfl
+  exact span.exists_basis_of_size at K, V, cardinality(G) with module, G,
+    bounded, finite, same
+
+-- A vector space spanned by finitely many vectors is finite-dimensional.
+theorem FiniteDimensional.of_finite_span (G : Set)
+  requires bounded : G ⊆ V.carrier
+  requires finite : Finite(G)
+  requires spans : span(K, V, G) = V.carrier
+  shows FiniteDimensional(K, V)
+proof
+  obtain ⟨B, inside, basis⟩ := span.exists_basis with module, bounded, finite
+  rw spans at basis
+  have finiteB := Finite.subset with finite, inside
+  have natural := cardinality.nat with finiteB
+  unfold FiniteDimensional
+  refine ⟨cardinality(B), nat.omega.forward with natural, B, basis, finiteB, rfl⟩
+
+end FiniteBasis
