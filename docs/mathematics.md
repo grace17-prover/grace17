@@ -23,7 +23,7 @@ language. I would love your feedback, whether it is a passage that confused
 you, a proof that could read better, an error, or a theorem you wish were
 here. You can tell me on the [Grace17 Zulip](https://grace17.zulipchat.com),
 in an issue on [GitHub](https://github.com/grace17-prover/grace17/issues),
-or by email at [grant@grace17.org](mailto:grant@grace17.org).
+or by email at <a class="profile mail" href="http://www.cl.cam.ac.uk/~gp351/" data-name="Grant Olney Passmore" data-photo="images/profiles/grant-passmore.jpg" data-line="www.cl.cam.ac.uk/~gp351" data-contact="Z3JhbnRAZ3JhY2UxNy5vcmc=" data-user="grant" data-host="grace17.org">grant at grace17.org</a>.
 
 ## Why a universe of sets
 

@@ -84,6 +84,8 @@ def md(path):
     h = re.sub(r'<p><img src="images/book/cover.png"[^>]*></p>|<img src="images/book/cover.png"[^>]*>', '', h)
     h = h.replace('src="images/', f'src="{SITE}/images/')
     h = h.replace('<em>Try it.</em>', '<em>Try it in the Workbench.</em>')
+    # an address link assembled by the page's script is printed as the address
+    h = re.sub(r'<a class="profile mail"[^>]*?data-user="([^"]+)" data-host="([^"]+)"[^>]*>.*?</a>', r'\1@\2', h, flags=re.S)
     return h
 
 
