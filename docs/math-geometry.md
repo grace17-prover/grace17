@@ -466,8 +466,8 @@ of x³ − 3x − 1, and an integer z with z³ = 3z + 1 divides 1, which fails
 for z = ±1 (`cube.ne_three_self_plus_one`). That is
 `cosTwenty.not_constructible`, and `trisection.impossible` says no
 constructible x has 4x³ − 3x = 1/2. The geometric form `trisection.no_point`
-needs no cosine. A point p = (x, y) on the unit circle is e^{iθ}, as in
-[Trigonometry](math-trig.md), and the real part of p³ = e^{3iθ} is
+needs no cosine. A point p = (x, y) on the unit circle is e<sup>iθ</sup>, as in
+[Trigonometry](math-trig.md), and the real part of p³ = e<sup>3iθ</sup> is
 x³ − 3xy². So no constructible point on the unit circle has
 x³ − 3xy² = 1/2. The angle of 60° itself can be constructed (it is the
 equilateral triangle of Euclid's first proposition), but its third cannot.
@@ -492,7 +492,7 @@ last. *Triangulate* the hypotheses by pseudo-division, as in Gaussian
 elimination, so that each polynomial brings in one new variable; its
 leading coefficient in that variable is its *initial* cᵢ. Then
 pseudo-divide g by the triangular set, from the last variable down. If the
-remainder is 0, then c₁^{k₁} ⋯ cᵣ^{kᵣ} · g = q₁h₁ + ⋯ + qᵣhᵣ, so g = 0
+remainder is 0, then c₁<sup>k₁</sup> ⋯ cᵣ<sup>kᵣ</sup> · g = q₁h₁ + ⋯ + qᵣhᵣ, so g = 0
 wherever the initials are nonzero. The conditions cᵢ ≠ 0 are the
 *non-degeneracy conditions*: the side conditions a paper statement leaves
 implicit and a careful library states as hypotheses.

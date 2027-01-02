@@ -182,7 +182,7 @@ Code blocks and Solutions are never searched.
 
 ## E
 
-- e^{iπ} = −1 | find: /e\^\{iπ\}|Euler's identity/ | in: trig
+- e^{iπ} = −1 | find: /eiπ = −1|Euler's identity/ | in: trig
 - elementary embedding | find: elementary embedding | in: logic library
 - elementary equivalence | find: elementary equivalence; elementarily equivalent; Elementary equivalence | in: logic library | def: logic
 - elementary substructure | find: elementary substructure | in: logic library

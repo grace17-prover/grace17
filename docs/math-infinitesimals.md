@@ -21,7 +21,7 @@ in Cumulus, so that the two styles can be read side by side.
 
 ## The hyperreals
 
-*ℝ is the ultrapower ℝ^ℕ/U by a nonprincipal ultrafilter U on ℕ: sequences
+*ℝ is the ultrapower ℝ<sup>ℕ</sup>/U by a nonprincipal ultrafilter U on ℕ: sequences
 of reals, identified when they agree at almost every index. To transfer
 every statement about functions and sets of reals at once, the library takes
 the ultrapower of the *full structure* on ℝ, with a symbol for every
@@ -376,7 +376,7 @@ Grace17, but the second has one idea where the first has two quantifier
 alternations. The price was paid once, in `ContinuousAt.iff_nonstandard`.
 
 Limits go the same way. `TendsToAt.iff_infinitesimal` is Keisler's
-definition of lim_{x→A} f(x) = L, written in the chapter's notation:
+definition of lim<sub>x→A</sub> f(x) = L, written in the chapter's notation:
 
 ```text
 theorem TendsToAt.iff_infinitesimal (f : Set) (L A : Real)
@@ -399,7 +399,7 @@ and read why the rewrite no longer applies.
 
 ## The integral as an infinite sum
 
-For a hypernatural N, the hyperfinite sum Σ_{k<N} u(k) is the extension of
+For a hypernatural N, the hyperfinite sum Σ<sub>k<N</sub> u(k) is the extension of
 the sequence of partial sums, evaluated at N (`hyperfiniteSum(U, u, N)`).
 Transfer gives it the recursion of finite sums, `hyperfiniteSum.succ`. The
 left Riemann sum of f on [A, B] with n equal steps is a sequence in n,

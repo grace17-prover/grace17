@@ -8,7 +8,7 @@ agree. Cumulus takes the route analysts take: it defines the exponential
 by its power series, sine and cosine from the exponential, and π as a
 number pinned down by a property of the cosine. Everything in school
 trigonometry then comes out as a theorem: sin² + cos² = 1, the addition
-formulas, e^{iπ} = −1, periodicity, the zeros of the sine, the unit
+formulas, e<sup>iπ</sup> = −1, periodicity, the zeros of the sine, the unit
 circle, and the derivatives. This chapter follows that route, proves a
 few of those theorems the way you would on paper, and ends with the law of
 cosines from the geometry library.
@@ -53,13 +53,13 @@ sequences.
 The real exponential `realExp` is defined the same way by the real series
 Σ xⁿ/n!, and `complexExp.of_real` says that the two agree on the reals.
 
-The law that makes the exponential what it is, e^{z+w} = e^z e^w, is
+The law that makes the exponential what it is, e<sup>z+w</sup> = e<sup>z</sup> e<sup>w</sup>, is
 `complexExp.add`. Its proof multiplies the two series term by term (the
 Cauchy product) and uses the binomial theorem on each diagonal,
 `cauchyDiagonal.exp_binomial`. Once it is there, the algebra of
 exponentials is algebra in the field ℂ. On paper:
-e^{z+w} · e^{−w} = e^z · (e^w · e^{−w}) = e^z, because
-e^{−w} · e^w = e^0 = 1.
+e<sup>z+w</sup> · e<sup>−w</sup> = e<sup>z</sup> · (e<sup>w</sup> · e<sup>−w</sup>) = e<sup>z</sup>, because
+e<sup>−w</sup> · e<sup>w</sup> = e<sup>0</sup> = 1.
 
 ```g17 import=Grace.Cumulus.Real,Grace.Cumulus.Complex.TrigZeros
 section Exponentials
@@ -88,13 +88,13 @@ end Exponentials
 
 The section declares the ring ℂ as the library does, so `ℂ[…]` is read
 with complex addition, negation, and multiplication. `complexExp.neg` is
-the law e^{−w} · e^w = 1; `sum` and `regroup` bring the left side to that
+the law e<sup>−w</sup> · e<sup>w</sup> = 1; `sum` and `regroup` bring the left side to that
 shape, and `ring` finishes in the field ℂ. The `member` facts record that
 the three exponentials are complex numbers.
 
 *Try it.* Delete `rw [regroup, inverse]` and step onto `ring`: what is left
-is not a ring identity, since nothing says that e^{−w} is the inverse of
-e^w.
+is not a ring identity, since nothing says that e<sup>−w</sup> is the inverse of
+e<sup>w</sup>.
 
 ## Sine and cosine
 
@@ -114,7 +114,7 @@ defgraph realSin (X ∈ ℝ) : ℝ := complexRe(complexSin(complexOfReal(X)))
 defgraph realCos (X ∈ ℝ) : ℝ := complexRe(complexCos(complexOfReal(X)))
 ```
 
-These are sin z = (e^{iz} − e^{−iz}) / 2i and cos z = (e^{iz} + e^{−iz}) / 2,
+These are sin z = (e<sup>iz</sup> − e<sup>−iz</sup>) / 2i and cos z = (e<sup>iz</sup> + e<sup>−iz</sup>) / 2,
 with `complexImaginaryUnit` the pair `(0, 1)`. Taking the real part loses
 nothing: at a real argument the complex sine and cosine are already real,
 `realSin.of_real` and `realCos.of_real`, because each equals its own
@@ -128,7 +128,7 @@ unknown real, as they treat `x`.
 ## Euler's formula
 
 With the definitions in hand, Euler's formula is algebra:
-e^{iz} = cos z + i sin z for every complex `z`, `complexExp.i_mul`. At a
+e<sup>iz</sup> = cos z + i sin z for every complex `z`, `complexExp.i_mul`. At a
 real θ, the right side is the complex number with real part cos θ and
 imaginary part sin θ, and in Cumulus a complex number *is* the pair of its
 parts. So the library states Euler's formula with a pair on the right:
@@ -141,16 +141,16 @@ theorem complexExp.euler (θ : Real)
 
 No coordinate map stands between the exponential and the point
 (cos θ, sin θ) of the plane: they are equal as sets. The companion
-`complexExp.abs_i_mul` says that |e^{iθ}| = 1, so e^{iθ} lies on the unit
+`complexExp.abs_i_mul` says that |e<sup>iθ</sup>| = 1, so e<sup>iθ</sup> lies on the unit
 circle, and `complexExp.polar` is the general form
-e^{x+iy} = (e^x cos y, e^x sin y).
+e<sup>x+iy</sup> = (e<sup>x</sup> cos y, e<sup>x</sup> sin y).
 
 ![On the left, the unit circle in the complex plane with the point e^(iθ) on it, a red arc of length θ from 1 to that point, the radius in cream, a blue segment cos θ along the real axis and a yellow segment sin θ up to the point, and the point −1 labelled e^(iπ) = −1, above the formula e^(iθ) = cos θ + i sin θ; on the right, the graph of cos from 0 past π, crossing zero at a red point labelled π/2, with the note π = 2 · (least positive zero of cos)](images/book/trig.svg "Euler's formula on the unit circle. The point e^(iθ) has coordinates cos θ and sin θ, and π is twice the first positive zero of cos, so e^(iπ) = −1.")
 
 ## The Pythagorean identity and the addition formulas
 
-From e^{iz} · e^{−iz} = 1 the library derives sin² z + cos² z = 1,
-`complexSin.square_add_cos_square`, and from e^{i(z+w)} = e^{iz} e^{iw} the
+From e<sup>iz</sup> · e<sup>−iz</sup> = 1 the library derives sin² z + cos² z = 1,
+`complexSin.square_add_cos_square`, and from e<sup>i(z+w)</sup> = e<sup>iz</sup> e<sup>iw</sup> the
 addition formulas `complexSin.add` and `complexCos.add`. The real forms
 follow by taking real parts:
 
@@ -285,7 +285,7 @@ the lower bound shows cos(3/2) > 0 from the six-term lower Taylor bound of
 the cosine (`realCos.positive_of_double`), so the first zero lies beyond
 3/2. Then delete `unfold realPi` above and read what `linarith` says.
 
-## e^{iπ} = −1
+## e<sup>iπ</sup> = −1
 
 At π the cosine is −1. On paper, cos π = cos(π/2 + π/2) = cos²(π/2) −
 sin²(π/2) = 0 − 1, using cos(π/2) = 0 and sin(π/2) = 1. The second fact is
@@ -354,7 +354,7 @@ sin(x + π + π) to −sin(x + π), and `once` rewrites that to −(−sin x). T
 library's names for these are `realSin.add_pi` and `realSin.periodic`,
 with `realCos.add_pi`, `realCos.periodic`, and the complex
 `complexSin.periodic` and `complexCos.periodic` beside them. Behind all of
-them is `complexExp.periodic`, e^{z + 2πi} = e^z, from e^{2πi} = 1.
+them is `complexExp.periodic`, e<sup>z + 2πi</sup> = e<sup>z</sup>, from e<sup>2πi</sup> = 1.
 
 Periodicity says that sin vanishes at every integer multiple of π. The
 converse is the harder half: sin x = 0 only there. The library's
@@ -371,7 +371,7 @@ half is the paper one. The sine is positive on (0, π)
 by sin(π − x) = sin x, since π < 4 puts π − x in (0, 2]). A zero X ≥ 0 lies in some interval [nπ, (n + 1)π), and
 sin(X − nπ) = ±sin X = 0 with 0 ≤ X − nπ < π forces X = nπ
 (`realSin.zero_nonnegative`). A negative zero is handled by sin(−x) = −sin x.
-The same theorem in ℂ is `complexExp.eq_one_iff`: e^z = 1 exactly when z
+The same theorem in ℂ is `complexExp.eq_one_iff`: e<sup>z</sup> = 1 exactly when z
 is 2πik for an integer k.
 
 *Try it.* Prove `realSin(realNat(3) * realPi) = 0` with `exact?`, and read
@@ -403,7 +403,7 @@ when b < 0. Uniqueness is the injectivity of the cosine on [0, π]
 `realCos.strictly_decreasing`) together with the sign of the sine.
 
 With Euler's formula this says that every complex number of modulus 1 is
-e^{iθ}. The proof is short, because the point `(a, b)` and the value of the
+e<sup>iθ</sup>. The proof is short, because the point `(a, b)` and the value of the
 exponential are the same kind of object:
 
 ```g17 import=Grace.Cumulus.Real,Grace.Cumulus.Complex.TrigZeros
@@ -431,7 +431,7 @@ and the two rewrites by `cosine` and `sine` make the sides identical.
 *Try it.* Add the bounds to the statement, `-realPi < θ ∧ θ ≤ realPi ∧ …`,
 and extend the proof with `lower` and `upper`. Then use
 `realCos.unit_circle_unique` to prove that two angles in (−π, π] with the
-same e^{iθ} are equal; `complexExp.i_mul_re` and `complexExp.i_mul_im`
+same e<sup>iθ</sup> are equal; `complexExp.i_mul_re` and `complexExp.i_mul_im`
 give back the cosine and the sine.
 
 ## Derivatives
@@ -459,7 +459,7 @@ addition formula,
 sin(x + h) − sin x = sin x (cos h − 1) + cos x sin h,
 
 and for |h| ≤ 1 the library proves |cos h − 1| ≤ h² and |sin h − h| ≤ h²
-(`trig.small_bounds`), from the estimate |e^z − 1 − z| ≤ |z|² for
+(`trig.small_bounds`), from the estimate |e<sup>z</sup> − 1 − z| ≤ |z|² for
 |z| ≤ 1 (`complexExp.quadratic_bound`) at z = ih. So the difference
 quotient differs from cos x by at most 2|h|, which tends to 0.
 

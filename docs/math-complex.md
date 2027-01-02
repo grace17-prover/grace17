@@ -68,7 +68,7 @@ must tend to D from every direction. Conjugation, x + iy ↦ x − iy, has
 quotient h/h = 1 along the real axis and −ih/ih = −1 along the imaginary
 axis, so it has no complex derivative anywhere, although it is linear as a
 map of ℝ². Asking the directions to agree for f = u + iv gives the
-Cauchy–Riemann equations uₓ = v_y, u_y = −vₓ. Cumulus does not state them
+Cauchy–Riemann equations uₓ = v<sub>y</sub>, u<sub>y</sub> = −vₓ. Cumulus does not state them
 yet; its proofs work with the complex quotient directly.
 
 The rules are the real ones, `HasComplexDerivativeAt.add`, `.mul`, `.div`,
@@ -102,7 +102,7 @@ end Complexes
 `ℂ[1 * complexFunctionId(U)(a) + complexFunctionId(U)(a) * 1]`; the value
 lemma of the `defgraph` turns `complexFunctionId(U)(a)` into `a`, and
 `ring` does the rest. The functions of [Trigonometry](math-trig.md) are
-entire: `complexExp.has_derivative` gives e^a at a,
+entire: `complexExp.has_derivative` gives e<sup>a</sup> at a,
 `complexSin.has_derivative` gives cos a, and `complexExp.holomorphic` is
 `HolomorphicOn(complexExp, ℂ)`. The logarithm is holomorphic on the plane
 slit along the negative reals, `complexLog.holomorphic`.
@@ -164,7 +164,7 @@ continuous there and holomorphic off one point p.
 
 A function with a primitive integrates to 0 around a closed path, because
 the integral is F(end) − F(start). The closed path is the circle
-θ ↦ a + ρe^{iθ} on [0, 2π], `circlePath(a, ρ)` in
+θ ↦ a + ρe<sup>iθ</sup> on [0, 2π], `circlePath(a, ρ)` in
 `Grace.Cumulus.Complex.CauchyDisk`, and `circleIntegral(g, a, ρ)` is the
 path integral of g(γ(θ))γ′(θ), with γ′(θ) = i(γ(θ) − a). The library's
 `circleIntegral.cauchy` is Cauchy's theorem with the exceptional point p.
@@ -283,8 +283,8 @@ an entire function is a power series on every disk, from
 
 The same expansion proves the **identity theorem**. On paper: let h = f −
 g on a connected open U vanish at points accumulating at a ∈ U. If h were
-not 0 near a, its series at a would have a first nonzero coefficient c_k,
-and h(z) = (z − a)^k(c_k + …) would have no zeros near a but a. So h
+not 0 near a, its series at a would have a first nonzero coefficient c<sub>k</sub>,
+and h(z) = (z − a)<sup>k</sup>(c<sub>k</sub> + …) would have no zeros near a but a. So h
 vanishes on a disk about a (`HolomorphicOn.zero_near`). The points near
 which h vanishes form an open set, `zeroInterior(h, U)`. So do the points
 with a disk around them missing that set, `zeroExterior(h, U)`, and by
@@ -322,16 +322,16 @@ n ≥ 1:
    |p(z)| > |p(0)|, and on the closed disk, a compact set, the continuous
    |p| attains a minimum, at a say.
 2. **At the minimum, the first term pairs nonnegatively.** Expand:
-   p(a + t) = p(a) + t^k w + (higher terms), with w ≠ 0. For small real
-   s > 0 and any u, |p(a + su)|² = |p(a)|² + 2s^k Re(p(a)‾ u^k w) +
-   O(s^{k+1}), so minimality forces Re(p(a)‾ u^k w) ≥ 0 for every u.
+   p(a + t) = p(a) + t<sup>k</sup> w + (higher terms), with w ≠ 0. For small real
+   s > 0 and any u, |p(a + su)|² = |p(a)|² + 2s<sup>k</sup> Re(p(a)‾ u<sup>k</sup> w) +
+   O(s<sup>k+1</sup>), so minimality forces Re(p(a)‾ u<sup>k</sup> w) ≥ 0 for every u.
 3. **If p(a) ≠ 0, some direction makes it negative.** This is
-   d'Alembert's lemma: for nonzero z, w there is u with Re(z‾ u^k w) < 0.
+   d'Alembert's lemma: for nonzero z, w there is u with Re(z‾ u<sup>k</sup> w) < 0.
    So p(a) = 0.
 
 Step 3 is usually proved with a k-th root of −z/w, and the library avoids
 roots it does not yet have. For odd k one of u = 1, −1, i, −i works,
-because u^k runs through the same four units
+because u<sup>k</sup> runs through the same four units
 (`complexDot.odd_power_direction`). For k ≤ 2 four explicit directions
 work (`complexDot.small_power_direction`). That case already gives every
 quadratic a root (`complexPolynomial.quadratic_root`), hence square roots
@@ -407,9 +407,9 @@ audit). Steps 2 and 3 are algebra and limits.
 ## The Gamma function
 
 Euler's Γ extends the factorial, Γ(n + 1) = n!, to ℂ without the poles
-0, −1, −2, …. Its integral Γ(s) = ∫₀^∞ t^{s−1}e^{−t} dt converges only for
+0, −1, −2, …. Its integral Γ(s) = ∫₀<sup>∞</sup> t<sup>s−1</sup>e<sup>−t</sup> dt converges only for
 Re s > 0, so Cumulus starts from Gauss's product, defined everywhere: the
-terms n^{−s} s(s + 1)⋯(s + n)/n!, `reciprocalGammaTerms(s)` in
+terms n<sup>−s</sup> s(s + 1)⋯(s + n)/n!, `reciprocalGammaTerms(s)` in
 `Grace.Cumulus.Complex.Gamma.GaussSequence` (indexed from n + 1), tend to
 1/Γ(s).
 
@@ -440,7 +440,7 @@ holomorphic on `gammaDomain` (`Gamma.holomorphic`) and never 0
 (`Gamma.succ`); with Γ(1) = 1 (`Gamma.one`), induction gives
 Γ(n + 1) = n! (`Gamma.nat`). Euler's integral returns as a theorem:
 `Gamma.euler_integral` says that for Re s > 0 the improper integral of
-t^{s−1}e^{−t} from A to ∞ tends to Γ(s) as A → 0⁺. At s = 1/2, Gauss's
+t<sup>s−1</sup>e<sup>−t</sup> from A to ∞ tends to Γ(s) as A → 0⁺. At s = 1/2, Gauss's
 product is Wallis's product for π, and `Gamma.half` proves
 Γ(1/2) = √π from Wallis's integrals.
 

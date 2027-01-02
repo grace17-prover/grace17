@@ -364,7 +364,7 @@ almost everywhere and almost nowhere:
 theorem ultrafilter.complement (I U A : Set)
   requires ultra : Ultrafilter(I, U)
   requires sub : A ⊆ I
-  shows (I ∖ A) ∈ U ↔ ¬(A ∈ U)
+  shows (I ∖ A) ∈ U ↔ A ∉ U
 proof
   obtain ⟨filter, decides⟩ := ultra
   obtain ⟨family, whole, proper, meets, upward⟩ := filter
@@ -504,7 +504,7 @@ sentences `atLeast(n)`, "there are at least n elements".
 ## A nonstandard model of arithmetic
 
 True arithmetic is the theory of (ℕ, 0, 1, +, ·, <), `trueArithmetic`, the
-set of all sentences true in the standard model. Take the ultrapower ℕ^ℕ/U
+set of all sentences true in the standard model. Take the ultrapower ℕ<sup>ℕ</sup>/U
 by a nonprincipal ultrafilter. By Łoś it satisfies true arithmetic
 (`ultrapower.true_arithmetic`), and the class of the identity sequence
 (0, 1, 2, …) lies above every numeral, since for each n the indices where

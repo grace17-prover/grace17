@@ -198,7 +198,7 @@ organized by tactic and by feature; this book is organized by mathematics.
    value theorem, Taylor's theorem and L'Hôpital's rule, the Riemann
    integral, and the fundamental theorem of calculus, with ∫₀¹ x² dx = 1/3
 8. [Trigonometry](math-trig.md): the exponential as a power series, sine
-   and cosine from it, Euler's formula and e^{iπ} = −1, the Pythagorean
+   and cosine from it, Euler's formula and e<sup>iπ</sup> = −1, the Pythagorean
    identity and the addition formulas, π as twice the least positive zero
    of the cosine, periodicity and the zeros of the sine, the unit circle,
    the derivatives of sine and cosine, and the law of cosines

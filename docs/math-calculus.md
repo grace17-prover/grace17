@@ -221,7 +221,7 @@ is all `linarith` needs for `|A + A + H - (A + A)| < ε`. The library writes
 The second theorem is the chain rule, `HasDerivativeAt.comp`: from
 f′(A) = D and g′(f(A)) = K it concludes
 `HasDerivativeAt(compose(g, f, ℝ, ℝ, ℝ), K * D, A)`. With
-`realExp.has_derivative` taken at x², it gives (e^{x²})′ = e^{x²} · 2x. The
+`realExp.has_derivative` taken at x², it gives (e<sup>x²</sup>)′ = e<sup>x²</sup> · 2x. The
 library's proof is the textbook one, with the case where the increment
 f(A + h) − f(A) is 0 handled apart. The product rule is
 `HasDerivativeAt.mul_value`, with derivative D · g(A) + f(A) · E, and
@@ -305,12 +305,12 @@ the proof applies Rolle to (g(B) − g(A)) f − (f(B) − f(A)) g. Applied to t
 right pair, it gives Taylor's theorem with the Lagrange remainder,
 `Taylor.theorem`: if f can be differentiated n + 1 times on [A, B], then
 
-f(B) = Σ_{k ≤ n} f⁽ᵏ⁾(A)(B − A)ᵏ/k! + f⁽ⁿ⁺¹⁾(C)(B − A)ⁿ⁺¹/(n + 1)!
+f(B) = Σ<sub>k ≤ n</sub> f⁽ᵏ⁾(A)(B − A)ᵏ/k! + f⁽ⁿ⁺¹⁾(C)(B − A)ⁿ⁺¹/(n + 1)!
 
 for some C strictly between A and B. The library states it in those
 symbols, with `f⁽ᵏ⁾` the k-th derivative and the sum written
 `∑ k ≤ n, f⁽ᵏ⁾(A) * (B - A) ^ k / k!`. The pair of functions is the
-approximant x ↦ Σ_{k ≤ n} f⁽ᵏ⁾(x)(B − x)ᵏ/k!, whose derivative telescopes
+approximant x ↦ Σ<sub>k ≤ n</sub> f⁽ᵏ⁾(x)(B − x)ᵏ/k!, whose derivative telescopes
 to its last term, and x ↦ (B − x)ⁿ⁺¹.
 
 With n = 0 the sum is f(A) and the remainder f′(C)(B − A). The library
@@ -347,10 +347,10 @@ around A and g′ ≠ 0 there away from A, conclude
 ## The Riemann integral
 
 A partition of [A, B] into N cells is a real sequence p with p₀ = A,
-p_N = B, and pᵢ < pᵢ₊₁ (`IntervalPartition(p, A, B, N)`). It is *tagged*
+p<sub>N</sub> = B, and pᵢ < pᵢ₊₁ (`IntervalPartition(p, A, B, N)`). It is *tagged*
 by a sequence t with each tᵢ in [pᵢ, pᵢ₊₁] (`TaggedPartition`), and
 *δ-fine* when every cell is shorter than δ (`FinePartition`). The Riemann
-sum `riemannSum(f, p, t, N)` is Σ_{i<N} f(tᵢ)(pᵢ₊₁ − pᵢ), and the integral
+sum `riemannSum(f, p, t, N)` is Σ<sub>i<N</sub> f(tᵢ)(pᵢ₊₁ − pᵢ), and the integral
 is the number the fine sums approach
 (`Grace.Cumulus.Real.Analysis.Integration.RiemannSums`):
 
@@ -408,7 +408,7 @@ proof
 ## The fundamental theorem of calculus
 
 The first part differentiates an integral. For f continuous on [A, B], let
-F(x) = ∫_A^x f, in Cumulus `integralFrom(f, A, B)`. On paper: for small
+F(x) = ∫<sub>A</sub><sup>x</sup> f, in Cumulus `integralFrom(f, A, B)`. On paper: for small
 h > 0, F(x + h) − F(x) is the integral over [x, x + h], which lies between
 h times the least and h times the greatest value of f there, and both are
 near f(x) by continuity; the same holds from the left. The library's
@@ -428,10 +428,10 @@ proof
 ```
 
 The second part evaluates an integral: if F′ = f inside [A, B], with F and
-f continuous on [A, B], then ∫_A^B f = F(B) − F(A). On paper: on each cell
+f continuous on [A, B], then ∫<sub>A</sub><sup>B</sup> f = F(B) − F(A). On paper: on each cell
 of a partition the mean value theorem gives cᵢ with
 F(pᵢ₊₁) − F(pᵢ) = f(cᵢ)(pᵢ₊₁ − pᵢ), and summing telescopes to
-F(B) − F(A) = Σ_{i<N} f(cᵢ)(pᵢ₊₁ − pᵢ). Every partition, however fine, has
+F(B) − F(A) = Σ<sub>i<N</sub> f(cᵢ)(pᵢ₊₁ − pᵢ). Every partition, however fine, has
 a Riemann sum exactly F(B) − F(A), so that is the integral. The library
 states it as `FTC.continuous_derivative`, and, with the same hypotheses,
 as `riemannIntegral.of_continuous_derivative`:
@@ -439,7 +439,7 @@ as `riemannIntegral.of_continuous_derivative`:
 
 Here is the integral Archimedes computed, ∫₀¹ x² dx = 1/3. By hand, n equal
 cells with right endpoints as tags give the Riemann sum
-Σ_{i=1}^{n} (i/n)²(1/n) = n(n + 1)(2n + 1)/(6n³), which tends to 1/3. The
+Σ<sub>i=1</sub><sup>n</sup> (i/n)²(1/n) = n(n + 1)(2n + 1)/(6n³), which tends to 1/3. The
 library has no lemma that carries out this sum, and the fundamental
 theorem does it with the antiderivative x³/3 instead. The power x ↦ xⁿ is
 `realPowFunction(n)`, with derivative n xⁿ⁻¹ (`realPowFunction.derivative`);

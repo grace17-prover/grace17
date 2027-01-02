@@ -392,7 +392,7 @@ M[i, f(i)] is the determinant of the matrix whose rows are rows
 f(0), …, f(n − 1) of N. If f is not injective, two of those rows are equal
 and the alternating law kills the term; if f is a permutation, reordering
 the rows gives sign(f) · det N. What remains is
-Σ_f sign(f) ∏ᵢ M[i, f(i)] · det N = det M · det N. The library follows
+Σ<sub>f</sub> sign(f) ∏ᵢ M[i, f(i)] · det N = det M · det N. The library follows
 this argument in `determinant.product`, and states it for the matrix ring as
 
 ```g17 fragment

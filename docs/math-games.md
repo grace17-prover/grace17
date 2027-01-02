@@ -467,7 +467,7 @@ theorem forcedPositions.start (A W : Set)
   requires inhabited : Nonempty(A)
   requires open : OpenPlays(A, W)
   shows (∅ ∈ forcedPositions(A, W) → ∃ σ ∈ strategies(A), WinsI(A, W, σ, ∅)) ∧
-        (¬∅ ∈ forcedPositions(A, W) → ∃ τ ∈ strategies(A), WinsII(A, W, τ, ∅))
+        (∅ ∉ forcedPositions(A, W) → ∃ τ ∈ strategies(A), WinsII(A, W, τ, ∅))
 proof
   obtain ⟨empty, emptyLength⟩ := finSeqs.empty at A
   constructor
@@ -503,26 +503,26 @@ needs the high levels of the cumulative hierarchy of chapter 15.
 
 <!-- VERIFY: blocks checked on grant/cumulus-games (PR #103); recheck after merge -->
 
-**Theorem (with Choice).** There is a set W ⊆ 2^ℕ such that neither
+**Theorem (with Choice).** There is a set W ⊆ 2<sup>ℕ</sup> such that neither
 player has a winning strategy in the game with winning set W.
 
-There are 2^ℵ₀ strategies, functions from the countable set of finite
+There are 2<sup>ℵ₀</sup> strategies, functions from the countable set of finite
 binary sequences to 2. Well-order them in the least order type κ (chapter
 15's well-ordering theorem) and spoil them one at a time. At stage α there
-are 2^ℵ₀ plays consistent with the strategy σ_α, since the opponent's moves
-are free, and fewer than 2^ℵ₀ plays have been used, since α < κ. So pick
-an unused play b_α consistent with σ_α played by I, and keep it out of W;
-then pick an unused play a_α consistent with σ_α played by II, and put it
+are 2<sup>ℵ₀</sup> plays consistent with the strategy σ<sub>α</sub>, since the opponent's moves
+are free, and fewer than 2<sup>ℵ₀</sup> plays have been used, since α < κ. So pick
+an unused play b<sub>α</sub> consistent with σ<sub>α</sub> played by I, and keep it out of W;
+then pick an unused play a<sub>α</sub> consistent with σ<sub>α</sub> played by II, and put it
 into W. No strategy
-wins for I, since σ_α as I's strategy allows b_α ∉ W, and none wins for II,
-since σ_α as II's strategy allows a_α ∈ W.
+wins for I, since σ<sub>α</sub> as I's strategy allows b<sub>α</sub> ∉ W, and none wins for II,
+since σ<sub>α</sub> as II's strategy allows a<sub>α</sub> ∈ W.
 
-Cumulus has no 2^ℵ₀ as an object, and needs none: κ is the least ordinal
+Cumulus has no 2<sup>ℵ₀</sup> as an object, and needs none: κ is the least ordinal
 in bijection with the strategies (`WellOrder.exists`, `Ordinal.least`), and
 Cantor–Schröder–Bernstein shows no smaller ordinal dominates them.
 The library follows this proof in `Grace.Cumulus.GameTheory.NonDetermined`,
-with one simplification: a_α is taken among the plays that open
-differently from b_α, so a_α ≠ b_α is automatic. The counting lemmas are
+with one simplification: a<sub>α</sub> is taken among the plays that open
+differently from b<sub>α</sub>, so a<sub>α</sub> ≠ b<sub>α</sub> is automatic. The counting lemmas are
 ZF. `consistentPlaysI.large` says every strategy for I is followed by at
 least as many plays as there are plays, since y ↦ "σ's moves interleaved
 with y" is one-to-one. The theorem is

@@ -267,9 +267,10 @@ const sortKey = (h: string) => h.replace(/[`*]/g, "").replace(/^[^\p{L}\p{N}]+/u
 const byKey = (a: { key: string; heading: string }, b: { key: string; heading: string }) =>
   a.key < b.key ? -1 : a.key > b.key ? 1 : a.heading < b.heading ? -1 : a.heading > b.heading ? 1 : 0;
 const slug = (h: string) => "ix-" + sortKey(h).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-/** A heading's HTML: `code` in code font, *words* in italics. */
+/** A heading's HTML: `code` in code font, *words* in italics, ^{…} raised. */
 export const headingHtml = (h: string) =>
-  escape(h).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*([^*]+)\*/g, "<em>$1</em>");
+  escape(h).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*([^*]+)\*/g, "<em>$1</em>")
+    .replace(/\^\{([^}]+)\}/g, "<sup>$1</sup>");
 
 export function buildBookIndex(source: string, chapters: BookChapter[]): BookIndex {
   const terms = parseIndexSource(source);

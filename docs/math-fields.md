@@ -60,21 +60,21 @@ end Dream
 The binder `(x y : R)` says that x and y are elements of the ring R, and
 inside the section `x + y` and `x ^ p` are read in R; `R[p]` is the numeral
 p · 1 of R. `with *` asks Grace17 to supply every hypothesis of the lemma
-from the section and the binders. In the inductive step, x^(p^(k+1)) is
-(x^(p^k))ᵖ by `Ring.pow_mul`, and the freshman's dream for x^(p^k) and y^(p^k)
+from the section and the binders. In the inductive step, x<sup>p<sup>k+1</sup></sup> is
+(x<sup>p<sup>k</sup></sup>)ᵖ by `Ring.pow_mul`, and the freshman's dream for x<sup>p<sup>k</sup></sup> and y<sup>p<sup>k</sup></sup>
 finishes it.
 
 *Try it.* Delete `hypothesis char` and step onto the first `exact`: the
 dream needs the characteristic, and Grace17 says which hypothesis it cannot
 supply. Then read `frobenius.neg_pow`, the companion law
-(−x)^(pⁿ) = −(x^(pⁿ)).
+(−x)<sup>pⁿ</sup> = −(x<sup>pⁿ</sup>).
 
-Multiplicativity is free, (xy)^q = x^q y^q for any q (`Ring.mul_pow`), so
-x ↦ x^(pⁿ) is a ring homomorphism, the Frobenius map. Its fixed points are
+Multiplicativity is free, (xy)<sup>q</sup> = x<sup>q</sup> y<sup>q</sup> for any q (`Ring.mul_pow`), so
+x ↦ x<sup>pⁿ</sup> is a ring homomorphism, the Frobenius map. Its fixed points are
 therefore closed under the ring operations (`frobenius.fixed_subring`), and
 under inverses (`frobenius.fixed_inverse`). In a field they form a subfield.
 That is the whole idea of the finite fields to come: the field with pⁿ
-elements is the fixed field of x ↦ x^(pⁿ).
+elements is the fixed field of x ↦ x<sup>pⁿ</sup>.
 
 ## Adjoining a root
 
@@ -106,15 +106,15 @@ has nothing there. A maximal ideal above (g) then comes from Zorn's lemma.
 Adjoining roots one at a time splits a polynomial completely.
 `IsField.splitting_field` (in `Grace.Cumulus.Algebra.Field.FiniteFieldExistence`)
 gives, for a monic g over a field K, a field L over K and a list of roots
-r₁, …, r_d with g = (X − r₁)⋯(X − r_d), read at every point of every
+r₁, …, r<sub>d</sub> with g = (X − r₁)⋯(X − r<sub>d</sub>), read at every point of every
 commutative ring over L. The library proves it by synthetic division:
 divide out a root, adjoin a root of the quotient, and repeat.
 
-Over a field of characteristic p, take g = X^q − X with q = pⁿ. Its roots
+Over a field of characteristic p, take g = X<sup>q</sup> − X with q = pⁿ. Its roots
 are distinct: a double root r would make (X − r)² divide g, so r would be a
-root of the derivative g′ = q·X^(q−1) − 1 = −1, which has none. So g has
+root of the derivative g′ = q·X<sup>q−1</sup> − 1 = −1, which has none. So g has
 exactly q roots in its splitting field, and by the last section they form a
-subfield, the fixed field of x ↦ x^q. That is a field with pⁿ elements:
+subfield, the fixed field of x ↦ x<sup>q</sup>. That is a field with pⁿ elements:
 
 ```g17 import=Grace.Cumulus.Algebra.Field.Finite,Grace.Cumulus.NumberTheory.Divisors
 theorem field.of_order_eight
@@ -144,11 +144,11 @@ Then state the existence of a field with 2⁵ elements and prove it the same way
 
 The fields with pⁿ elements fit together into one field, the algebraic
 closure of 𝔽ₚ. The library builds it inside a field Ω of characteristic p in
-which every X^(pᵐ) − X has pᵐ distinct roots. Ω is a quotient of a
+which every X<sup>pᵐ</sup> − X has pᵐ distinct roots. Ω is a quotient of a
 polynomial ring in infinitely many variables by a maximal ideal, and the
 ideal is proper because each finite stage of the relations has a solution in
 a splitting field. The closure is the set of elements of Ω fixed by
-x ↦ x^(pᵐ) for some m ≥ 1. It is a subfield by the Frobenius laws, and it is
+x ↦ x<sup>pᵐ</sup> for some m ≥ 1. It is a subfield by the Frobenius laws, and it is
 countable, a countable union of finite sets. It is *locally finite*: every
 finite set of elements lies in a finite subfield, since finitely many
 elements are fixed by one common power. And it is algebraically closed: the
