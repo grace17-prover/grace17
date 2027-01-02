@@ -7,9 +7,7 @@
 -- Authors: Grant Passmore
 
 module Grace.Cumulus.Computation.Halting
-import Turing
 import MachineCodes
-import List.TakeDrop
 
 -- The number e in unary, 1ᵉ.
 def unary (e : Nat) : List(3) := listReplicate(e, 1)
@@ -24,365 +22,184 @@ def selfHalting : Set := { e ∈ ℕ | Halts(decodeMachine(e), unary(e)) }
 predicate DecidesNat (M K : Set) :=
   ∀ e ∈ ℕ, Halts(M, unary(e)) ∧ (Accepts(M, unary(e)) ↔ e ∈ K)
 
--- Three instructions for a new state n: stay in n, write the symbol read,
--- and move right.
-def loopCodes (n : Nat) : List(ℕ) := [6 * n + 1, 6 * n + 3, 6 * n + 5]
+-- The diagonal machine of H has one more working state, n = H.states.
+-- Below n it acts as H, so H's accept state n is its loop state and H's
+-- reject state n + 1 its accept state; in state n it writes back the
+-- symbol read, moves right, and stays in n.
+def diagonalAction (H q a : Set) : Set :=
+  if q = H.states then ((q, a), Move.right) else H.delta(q, a)
 
--- H's instructions for its n working states, then the loop at state n.
-def diagonalMachine (H : List(ℕ)) : List(ℕ) :=
-  append(loopCodes(workingStates(H)), listTake{ℕ}(3 * workingStates(H), H))
+def diagonalMachine (H : Set) : Set :=
+  Machine.mk((H.states:N) + 1,
+    (p ∈ ((H.states:N) + 1) × 3 ↦ diagonalAction(H, fst(p), snd(p))))
 
-theorem workingStates.bound (H : List(ℕ))
-  shows 3 * workingStates(H) ≤ length{ℕ}(H)
+-- The diagonal machine is a machine: each action goes to a state at most
+-- n + 1, below its reject state n + 2.
+instance diagonalMachine.machine (H : Machine)
+  shows Machine(diagonalMachine(H))
 proof
-  have three : 3 ≠ 0 by arith
-  obtain ⟨quotientNatural, division, remainder⟩ := quotientNat.division at length{ℕ}(H), 3 with three
-  unfold workingStates
-  arith
-
-theorem diagonalMachine.workingStates (H : List(ℕ))
-  shows workingStates(diagonalMachine(H)) = workingStates(H) + 1
-proof
-  have bound := workingStates.bound at H with *
-  have taken := listTake.length at ℕ, H, 3 * workingStates(H) with bound
-  have total : length{ℕ}(diagonalMachine(H)) = 3 * (workingStates(H) + 1) + 0
-    unfold diagonalMachine
-    rw [length.append, taken]
-    unfold loopCodes
-    simp [length]
-    arith
-  have three : 3 ≠ 0 by arith
-  have zero : 0 < 3 by arith
-  have exact := quotientNat.unique at length{ℕ}(diagonalMachine(H)), 3, workingStates(H) + 1, 0 with three, total, zero
-  have value := exact.left
-  unfold workingStates at value
-  unfold workingStates
-  exact value
-
-theorem diagonalMachine.instruction_below (H : List(ℕ)) (q a : Nat)
-  requires state : q < workingStates(H)
-  requires read : a < 3
-  shows instruction(diagonalMachine(H), q, a) = instruction(H, q, a)
-proof
-  have bound := workingStates.bound at H with *
-  have taken := listTake.length at ℕ, H, 3 * workingStates(H) with bound
-  have inside : 3 * q + a < 3 * workingStates(H) by arith
-  have insideTaken : 3 * q + a < length{ℕ}(listTake{ℕ}(3 * workingStates(H), H)) by arith
-  have first := listCoefficient.append_left at ℕ, 0, listTake{ℕ}(3 * workingStates(H), H), loopCodes(workingStates(H)), 3 * q + a with insideTaken
-  have second := listTake.coefficient at ℕ, 0, H, 3 * workingStates(H), 3 * q + a with inside
-  unfold instruction
+  have statesNat : Nat((H.states:N) + 1) by typecheck
+  have values : ∀ p ∈ ((H.states:N) + 1) × 3,
+      diagonalAction(H, fst(p), snd(p)) ∈ ((H.states:N) + 1 + 2) × 3 × moves
+    intros p hp
+    obtain ⟨bound, q, hq, a, ha, shape⟩ := product.membership.forward with hp
+    rw [shape, fst.pair, snd.pair]
+    have right : Move.right ∈ moves by simp [moves]
+    unfold diagonalAction
+    split
+    . have loop : q ∈ (H.states:N) + 1 + 2
+        rw h
+        exact membership.of_Less with *, (by arith : H.states < (H.states:N) + 1 + 2)
+      have front := product.pair with loop, ha
+      exact product.pair with front, right
+    . have qNat := natural.member at (H.states:N) + 1 with hq
+      have below := Less.of_membership with hq
+      have working := membership.of_Less at q, H.states with *, (by arith : q < H.states)
+      obtain ⟨targetNat, targetBound, writes, moved⟩ := transition.parts with working, ha
+      have target := membership.of_Less at nextState(H, q, a), (H.states:N) + 1 + 2 with *, (by arith : nextState(H, q, a) < (H.states:N) + 1 + 2)
+      have front := product.pair with target, writes
+      rw transition.shape with working, ha
+      exact product.pair with front, moved
+  have delta : (p ∈ ((H.states:N) + 1) × 3 ↦ diagonalAction(H, fst(p), snd(p))) :
+      ((H.states:N) + 1) × 3 → ((H.states:N) + 1 + 2) × 3 × moves by typecheck
   unfold diagonalMachine
-  rw [first, second]
+  exact Machine.intro with delta
 
-theorem diagonalMachine.instruction_loop (H : List(ℕ)) (a : Nat)
-  requires read : a < 3
-  shows instruction(diagonalMachine(H), workingStates(H), a) = 6 * workingStates(H) + 2 * a + 1
+theorem diagonalMachine.action (H : Machine) (q a : Set)
+  requires state : q ∈ (H.states:N) + 1
+  requires read : a ∈ 3
+  shows delta(diagonalMachine(H))(q, a) = diagonalAction(H, q, a)
 proof
-  have bound := workingStates.bound at H with *
-  have taken := listTake.length at ℕ, H, 3 * workingStates(H) with bound
-  have shifted := listCoefficient.append_right at ℕ, 0, listTake{ℕ}(3 * workingStates(H), H), loopCodes(workingStates(H)), a with *
-  rw taken at shifted
-  have index : 3 * workingStates(H) + a = a + 3 * workingStates(H) by arith
-  unfold instruction
-  unfold diagonalMachine
-  rw [index, shifted]
-  unfold loopCodes
-  have zeroCase : a = 0 ∨ ¬(a = 0) by tauto
-  cases zeroCase with isZero | positive
-  . rw isZero
-    simp [listCoefficient, listHeadOr]
-    arith
-  . have oneCase : a = 1 ∨ ¬(a = 1) by tauto
-    cases oneCase with isOne | above
-    . rw isOne
-      simp [listCoefficient, listHeadOr, listTail]
-      arith
-    . have isTwo : a = 2 by arith
-      rw isTwo
-      simp [listCoefficient, listHeadOr, listTail]
-      arith
+  have pair := product.pair with state, read
+  rw diagonalMachine.delta
+  unfold call2
+  simp
+  rw [fst.pair, snd.pair]
 
--- The new state n loops: it goes back to n whatever it reads.
-theorem diagonalMachine.loop_step (H : List(ℕ)) (c : Set)
-  requires hc : c ∈ configurations
-  requires atLoop : state(c) = workingStates(H)
-  shows state(step(diagonalMachine(H), c)) = workingStates(H)
+-- Below n the diagonal machine takes H's steps.
+theorem diagonalMachine.step_below (H : Machine) (c : Config)
+  requires running : c.state < H.states
+  shows step(diagonalMachine(H), c) = step(H, c)
 proof
-  obtain ⟨readNat, readBelow⟩ := symbol.below with hc
-  have states := diagonalMachine.workingStates at H with *
-  have stateNat : state(c) ∈ ℕ by rw atLoop; typecheck
-  have running : state(c) < workingStates(diagonalMachine(H)) by arith
-  have code := diagonalMachine.instruction_loop at H, symbol(c) with readBelow
-  have six : 6 ≠ 0 by arith
-  have equal : 6 * workingStates(H) + 2 * symbol(c) + 1 = 6 * workingStates(H) + (2 * symbol(c) + 1) by arith
-  have small : 2 * symbol(c) + 1 < 6 by arith
-  have quotient := quotientNat.unique at 6 * workingStates(H) + 2 * symbol(c) + 1, 6, workingStates(H), 2 * symbol(c) + 1 with six, equal, small
-  have clipped : workingStates(H) ≤ rejectState(diagonalMachine(H))
-    unfold rejectState
+  have working := membership.of_Less with running
+  have state := membership.of_Less at c.state, (H.states:N) + 1 with *, (by arith : c.state < (H.states:N) + 1)
+  have other : c.state ≠ H.states by arith
+  have same : delta(diagonalMachine(H))(c.state, symbol(c)) = H.delta(c.state, symbol(c))
+    rw diagonalMachine.action with state, (symbol.member at c with *)
+    unfold diagonalAction
+    simp [other]
+  have runningD : c.state < states(diagonalMachine(H))
+    rw diagonalMachine.states
     arith
-  rw step.running with running
-  rw state.config
-  unfold target
-  rw atLoop
-  rw [code, quotient.left]
-  exact natMin.of_le with clipped
+  rw [step.running with runningD, step.running with running]
+  unfold nextState
+  unfold written
+  unfold direction
+  rw same
 
-theorem diagonalMachine.loops (H : List(ℕ)) (c : Set) (t k : Nat)
-  requires hc : c ∈ configurations
-  requires atLoop : state(run(diagonalMachine(H), c, t)) = workingStates(H)
-  shows state(run(diagonalMachine(H), c, t + k)) = workingStates(H)
+-- In state n the diagonal machine stays in n.
+theorem diagonalMachine.loop_step (H : Machine) (c : Config)
+  requires looping : c.state = H.states
+  shows state(step(diagonalMachine(H), c)) = H.states
+proof
+  have state := membership.of_Less at c.state, (H.states:N) + 1 with *, (by arith : c.state < (H.states:N) + 1)
+  have runningD : c.state < states(diagonalMachine(H))
+    rw diagonalMachine.states
+    arith
+  rw [step.running with runningD, Config.mk.state]
+  unfold nextState
+  rw diagonalMachine.action with state, (symbol.member at c with *)
+  unfold diagonalAction
+  simp [looping]
+  rw [fst.pair, fst.pair]
+
+-- While H runs, the diagonal machine takes exactly H's steps.
+theorem diagonalMachine.agrees (H : Machine) (w : List(3)) (t : Nat)
+  requires running : ∀ s ∈ ℕ, s < t → state(after(H, w, s)) < H.states
+  shows after(diagonalMachine(H), w, t) = after(H, w, t)
+proof
+  induction t
+  | zero =>
+    intro before
+    rw [after.zero, after.zero]
+  | k + 1 using ih =>
+    intro before
+    have earlier : ∀ s ∈ ℕ, s < k → state(after(H, w, s)) < H.states
+      intros s sNat below
+      exact before with s, (by arith : s < k + 1)
+    have runningK := before with k, (by arith : k < k + 1)
+    rw [after.succ, after.succ, ih with earlier]
+    exact diagonalMachine.step_below with runningK
+
+-- Once in state n, the diagonal machine stays there.
+theorem diagonalMachine.loops (H : Machine) (w : List(3)) (t k : Nat)
+  requires looping : state(after(diagonalMachine(H), w, t)) = H.states
+  shows state(after(diagonalMachine(H), w, t + k)) = H.states
 proof
   induction k
   | zero =>
-    have same : t + 0 = t by arith
-    rw same
-    exact atLoop
+    rwa add.right_unit
   | j + 1 using ih =>
     have shift : t + (j + 1) = (t + j) + 1 by arith
-    have member := run.configuration at diagonalMachine(H), c, t + j with hc
-    rw [shift, run.succ]
-    exact diagonalMachine.loop_step at H, run(diagonalMachine(H), c, t + j) with member, ih
+    rw [shift, after.succ]
+    exact diagonalMachine.loop_step with ih
 
-theorem HaltedBy.later (M : List(ℕ)) (w : List(3)) (s t : Nat)
-  requires halted : HaltedBy(M, w, s)
-  requires later : s ≤ t
-  shows HaltedBy(M, w, t)
-proof
-  have startMember := startConfig.member at w with *
-  unfold HaltedBy at halted
-  have same := run.halted_stays at M, startConfig(w), s, t with startMember, halted, later
-  unfold HaltedBy
-  rw same
-  exact halted
-
--- While H runs, the diagonal machine takes exactly H's steps.
-theorem diagonalMachine.run_before (H : List(ℕ)) (w : List(3)) (t : Nat)
-  requires running : ¬HaltedBy(H, w, t)
-  shows run(diagonalMachine(H), startConfig(w), t) = run(H, startConfig(w), t)
-proof
-  have startMember := startConfig.member at w with *
-  induction t
-  | zero =>
-    intro notHalted
-    rw [run.zero, run.zero]
-  | k + 1 using ih =>
-    intro notHalted
-    have earlier : ¬HaltedBy(H, w, k)
-      intro haltedK
-      have step : k ≤ k + 1 by arith
-      have haltedNext := HaltedBy.later at H, w, k, k + 1 with haltedK, step
-      exact notHalted with haltedNext
-    have same := ih with earlier
-    have member := run.configuration at H, startConfig(w), k with startMember
-    obtain ⟨hq, ht, hh, shape⟩ := configurations.parts with member
-    obtain ⟨readNat, readBelow⟩ := symbol.below with member
-    unfold HaltedBy at earlier
-    have runningH : state(run(H, startConfig(w), k)) < workingStates(H) by arith
-    have states := diagonalMachine.workingStates at H with *
-    have runningD : state(run(H, startConfig(w), k)) < workingStates(diagonalMachine(H)) by arith
-    have code := diagonalMachine.instruction_below at H, state(run(H, startConfig(w), k)), symbol(run(H, startConfig(w), k)) with runningH, readBelow
-    have nextH := step.running at H, run(H, startConfig(w), k) with hq, runningH
-    unfold HaltedBy at notHalted
-    rw [run.succ, nextH, state.config] at notHalted
-    unfold target at notHalted
-    have clip := natMin.cases at instruction(H, state(run(H, startConfig(w), k)), symbol(run(H, startConfig(w), k))) / 6, rejectState(H) with *
-    have targetD : target(diagonalMachine(H), state(run(H, startConfig(w), k)), symbol(run(H, startConfig(w), k))) =
-      target(H, state(run(H, startConfig(w), k)), symbol(run(H, startConfig(w), k)))
-      unfold rejectState at clip
-      unfold rejectState at notHalted
-      cases clip with quotientCase | bound
-      . rw quotientCase at notHalted
-        have belowD : instruction(H, state(run(H, startConfig(w), k)), symbol(run(H, startConfig(w), k))) / 6 ≤ rejectState(diagonalMachine(H))
-          unfold rejectState
-          arith
-        unfold target
-        rw code
-        rw natMin.of_le with belowD
-        unfold rejectState
-        rw quotientCase
-      . exfalso
-        rw bound at notHalted
-        arith
-    have writtenD : written(diagonalMachine(H), state(run(H, startConfig(w), k)), symbol(run(H, startConfig(w), k))) =
-      written(H, state(run(H, startConfig(w), k)), symbol(run(H, startConfig(w), k)))
-      unfold written
-      rw code
-    have movesD : movesRight(diagonalMachine(H), state(run(H, startConfig(w), k)), symbol(run(H, startConfig(w), k))) =
-      movesRight(H, state(run(H, startConfig(w), k)), symbol(run(H, startConfig(w), k)))
-      unfold movesRight
-      rw code
-    rw [run.succ, run.succ, same]
-    rw step.running with hq, runningD
-    rw [nextH, targetD, writtenD, movesD]
-
--- A machine that halts halts at time 0 or at a first step s + 1.
-theorem HaltedBy.first (M : List(ℕ)) (w : List(3)) (t : Nat)
-  requires halted : HaltedBy(M, w, t)
-  shows HaltedBy(M, w, 0) ∨ ∃ s ∈ ℕ, ¬HaltedBy(M, w, s) ∧ HaltedBy(M, w, s + 1)
-proof
-  induction t
-  | zero =>
-    intro atZero
-    left
-    exact atZero
-  | k + 1 using ih =>
-    intro atNext
-    have split : HaltedBy(M, w, k) ∨ ¬HaltedBy(M, w, k) by tauto
-    cases split with before | first
-    . exact ih with before
-    . right
-      exact ⟨k, _, first, atNext⟩
-
--- The diagonal machine never halts once it reaches the loop state at time
--- s + 1, if H was still running at time s.
-theorem diagonalMachine.never_halts (H : List(ℕ)) (w : List(3)) (s : Nat)
-  requires running : ¬HaltedBy(H, w, s)
-  requires looping : state(run(diagonalMachine(H), startConfig(w), s + 1)) = workingStates(H)
-  shows ¬Halts(diagonalMachine(H), w)
-proof
-  have startMember := startConfig.member at w with *
-  have states := diagonalMachine.workingStates at H with *
-  intro halts
-  obtain ⟨t, tNat, halted⟩ := halts
-  unfold HaltedBy at halted
-  have split : t ≤ s ∨ ¬(t ≤ s) by tauto
-  cases split with before | after
-  . have notYet : ¬HaltedBy(H, w, t)
-      intro haltedT
-      have haltedS := HaltedBy.later at H, w, t, s with haltedT, before
-      exact running with haltedS
-    have same := diagonalMachine.run_before at H, w, t with notYet
-    rw same at halted
-    unfold HaltedBy at notYet
-    arith
-  . have le : s + 1 ≤ t by arith
-    obtain ⟨k, kNat, sum⟩ := le
-    have loop := diagonalMachine.loops at H, startConfig(w), s + 1, k with startMember, looping
-    rw sum at loop
-    rw loop at halted
-    arith
-
-theorem diagonalMachine.halts_iff (H : List(ℕ)) (w : List(3))
+theorem diagonalMachine.halts_iff (H : Machine) (w : List(3))
   requires halts : Halts(H, w)
   shows Halts(diagonalMachine(H), w) ↔ Rejects(H, w)
 proof
-  have startMember := startConfig.member at w with *
-  have states := diagonalMachine.workingStates at H with *
-  have exclusive := Halts.accepts_or_rejects at H, w with halts
-  obtain ⟨t, tNat, halted⟩ := halts
-  have first := HaltedBy.first at H, w, t with halted
-  cases first with atZero | later
-  . -- H has no working states: it accepts at once, and D loops from the start.
-    unfold HaltedBy at atZero
-    rw run.zero at atZero
-    unfold startConfig at atZero
-    rw state.config at atZero
-    have empty : workingStates(H) = 0 by arith
-    have startState : state(run(H, startConfig(w), 0)) = acceptState(H)
-      rw run.zero
-      unfold startConfig
-      rw state.config
-      unfold acceptState
-      rw empty
-    have acceptsH : Accepts(H, w) by exact ⟨0, _, startState⟩
-    have looping : state(run(diagonalMachine(H), startConfig(w), 0)) = workingStates(H)
-      rw run.zero
-      unfold startConfig
-      rw state.config
-      rw empty
+  have exclusive := Halts.accepts_or_rejects with halts
+  obtain ⟨T, TNat, halted⟩ := halts
+  obtain ⟨t₁, t₁Nat, t₁Le, halted₁, running⟩ := HaltedBy.first_time with halted
+  have agree := diagonalMachine.agrees with running
+  have outcome := HaltedBy.accept_or_reject with halted₁
+  cases outcome with accepting | rejecting
+  . -- H accepts at t₁: the diagonal machine is in its loop state then,
+    -- runs as H before, and never halts.
+    have acceptsH : Accepts(H, w) by exact ⟨t₁, t₁Nat, accepting⟩
+    unfold acceptState at accepting
+    have looping : state(after(diagonalMachine(H), w, t₁)) = H.states by rw [agree, accepting]
     have neverD : ¬Halts(diagonalMachine(H), w)
       intro haltsD
       obtain ⟨u, uNat, haltedD⟩ := haltsD
-      have loop := diagonalMachine.loops at H, startConfig(w), 0, u with startMember, looping
-      have shift : 0 + u = u by arith
-      rw shift at loop
       unfold HaltedBy at haltedD
-      rw loop at haltedD
-      arith
+      rw diagonalMachine.states at haltedD
+      have order := Less.or_LessEqual at u, t₁ with *
+      cases order with before | afterwards
+      . have earlier : ∀ s ∈ ℕ, s < u → state(after(H, w, s)) < H.states
+          intros s sNat below
+          exact running with s, (by arith : s < t₁)
+        have same := diagonalMachine.agrees with earlier
+        have runningU := running with u, uNat, before
+        rw same at haltedD
+        arith
+      . obtain ⟨k, kNat, sum⟩ := afterwards
+        have loop := diagonalMachine.loops with looping
+        rw sum at loop
+        rw loop at haltedD
+        arith
     tauto
-  . obtain ⟨s, sNat, notS, atNext⟩ := later
-    have either := HaltedBy.accept_or_reject at H, w, s + 1 with atNext
-    have same := diagonalMachine.run_before at H, w, s with notS
-    have member := run.configuration at H, startConfig(w), s with startMember
-    obtain ⟨hq, ht, hh, shape⟩ := configurations.parts with member
-    obtain ⟨readNat, readBelow⟩ := symbol.below with member
-    unfold HaltedBy at notS
-    have runningH : state(run(H, startConfig(w), s)) < workingStates(H) by arith
-    have runningD : state(run(H, startConfig(w), s)) < workingStates(diagonalMachine(H)) by arith
-    have code := diagonalMachine.instruction_below at H, state(run(H, startConfig(w), s)), symbol(run(H, startConfig(w), s)) with runningH, readBelow
-    have nextH := step.running at H, run(H, startConfig(w), s) with hq, runningH
-    have nextD := step.running at diagonalMachine(H), run(H, startConfig(w), s) with hq, runningD
-    have clip := natMin.cases at instruction(H, state(run(H, startConfig(w), s)), symbol(run(H, startConfig(w), s))) / 6, rejectState(H) with *
-    have clipD := natMin.cases at instruction(H, state(run(H, startConfig(w), s)), symbol(run(H, startConfig(w), s))) / 6, rejectState(diagonalMachine(H)) with *
-    have lowD := natMin.le_left at instruction(H, state(run(H, startConfig(w), s)), symbol(run(H, startConfig(w), s))) / 6, rejectState(diagonalMachine(H)) with *
-    have lowH := natMin.le_left at instruction(H, state(run(H, startConfig(w), s)), symbol(run(H, startConfig(w), s))) / 6, rejectState(H) with *
-    have stateD : state(run(diagonalMachine(H), startConfig(w), s + 1)) =
-      natMin(instruction(H, state(run(H, startConfig(w), s)), symbol(run(H, startConfig(w), s))) / 6, rejectState(diagonalMachine(H)))
-      rw [run.succ, same, nextD, state.config]
-      unfold target
-      rw code
-    have stateH : state(run(H, startConfig(w), s + 1)) =
-      natMin(instruction(H, state(run(H, startConfig(w), s)), symbol(run(H, startConfig(w), s))) / 6, rejectState(H))
-      rw [run.succ, nextH, state.config]
-      unfold target
-      rfl
-    unfold rejectState at clip
-    unfold rejectState at clipD
-    unfold rejectState at lowD
-    unfold rejectState at lowH
-    unfold rejectState at stateD
-    unfold rejectState at stateH
-    cases either with accepting | rejecting
-    . have acceptsH : Accepts(H, w) by exact ⟨s + 1, _, accepting⟩
-      unfold acceptState at accepting
-      have looping : state(run(diagonalMachine(H), startConfig(w), s + 1)) = workingStates(H)
-        rw stateD
-        cases clipD with quotientCase | bound
-        . rw quotientCase
-          cases clip with quotientH | boundH
-          . rw quotientH at stateH
-            rw stateH at accepting
-            exact accepting
-          . rw boundH at stateH
-            rw stateH at accepting
-            exfalso
-            arith
-        . exfalso
-          rw bound at stateD
-          cases clip with quotientH | boundH
-          . rw quotientH at stateH
-            rw stateH at accepting
-            arith
-          . rw boundH at stateH
-            rw stateH at accepting
-            arith
-      have neverD := diagonalMachine.never_halts at H, w, s with notS, looping
-      tauto
-    . have rejectsH : Rejects(H, w) by exact ⟨s + 1, _, rejecting⟩
-      unfold rejectState at rejecting
-      have haltedD : HaltedBy(diagonalMachine(H), w, s + 1)
-        unfold HaltedBy
-        rw stateD
-        rw stateH at rejecting
-        cases clipD with quotientCase | bound
-        . rw quotientCase
-          arith
-        . rw bound
-          arith
-      have haltsD : Halts(diagonalMachine(H), w) by exact ⟨s + 1, _, haltedD⟩
-      tauto
+  . -- H rejects at t₁: the diagonal machine is then in its accept state.
+    have rejectsH : Rejects(H, w) by exact ⟨t₁, t₁Nat, rejecting⟩
+    unfold rejectState at rejecting
+    have haltedD : HaltedBy(diagonalMachine(H), w, t₁)
+      unfold HaltedBy
+      rw [agree, rejecting, diagonalMachine.states]
+      arith
+    have haltsD : Halts(diagonalMachine(H), w) by exact ⟨t₁, t₁Nat, haltedD⟩
+    tauto
 
 theorem halting.undecidable
-  shows ¬∃ H ∈ lists(ℕ), DecidesNat(H, selfHalting)
+  shows ¬∃ H : Machine, DecidesNat(H, selfHalting)
 proof
   intro decided
   obtain ⟨H, machine, decides⟩ := decided
-  have codeNat := listCode.natural at diagonalMachine(H) with *
+  have codeNat := machineCode.natural at diagonalMachine(H) with *
   have decode := decodeMachine.code at diagonalMachine(H) with *
   obtain ⟨haltsH, acceptIff⟩ := decides with codeNat
-  have member : listCode(diagonalMachine(H)) ∈ selfHalting ↔
-    Halts(diagonalMachine(H), unary(listCode(diagonalMachine(H))))
+  have member : machineCode(diagonalMachine(H)) ∈ selfHalting ↔
+      Halts(diagonalMachine(H), unary(machineCode(diagonalMachine(H))))
     simp [selfHalting, decode, codeNat]
-  have diagonal := diagonalMachine.halts_iff at H, unary(listCode(diagonalMachine(H))) with haltsH
-  have exclusive := Halts.accepts_or_rejects at H, unary(listCode(diagonalMachine(H))) with haltsH
+  have diagonal := diagonalMachine.halts_iff with haltsH
+  have exclusive := Halts.accepts_or_rejects with haltsH
   tauto

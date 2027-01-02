@@ -619,10 +619,14 @@ naturals, with codes for addition and multiplication.
 measure and proves its growth laws, and `Computation.AckermannNotPrimRec`
 proves that every code is majorized by a row of `ack` and that `ack` is
 not primitive recursive. `Computation.Turing` defines Sipser's Turing
-machines with a one-way tape: a machine is any list of naturals, a
-configuration a triple, and a run a recursion on time, and halting
-persists. `Computation.MachineCodes` numbers lists of naturals
-injectively, and `Computation.Halting` proves that no machine decides the
+machines with a one-way tape: a `Machine` is a structure with a number of
+working states and a transition function into states, symbols, and moves,
+a `Config` is a structure with a state, a tape, and a head position, and a
+run is a recursion on time, and halting persists.
+`Computation.MachineCodes` numbers machines: a machine is written as a
+list of instruction codes, lists of naturals are numbered injectively,
+every natural decodes to a machine, and decoding the number of a machine
+gives it back. `Computation.Halting` proves that no machine decides the
 set of numbers of machines that halt on their own number.
 `Computation.PolyBounds`, `Computation.TapeBound`, `Computation.Sequence`
 and `Computation.Complexity` add a little complexity theory: polynomial

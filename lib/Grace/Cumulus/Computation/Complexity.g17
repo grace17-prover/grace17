@@ -19,22 +19,22 @@ def inputWords : Set := lists({1, 2})
 predicate PolyTime (M : Set) :=
   ∃ c ∈ ℕ, ∃ k ∈ ℕ, ∀ x ∈ lists(3), HaltedBy(M, x, polyBound(c, k, length{3}(x)))
 predicate InP (L : Set) :=
-  L ⊆ inputWords ∧ ∃ M ∈ lists(ℕ), PolyTime(M) ∧ ∀ w ∈ inputWords, Accepts(M, w) ↔ w ∈ L
+  L ⊆ inputWords ∧ ∃ M : Machine, PolyTime(M) ∧ ∀ w ∈ inputWords, Accepts(M, w) ↔ w ∈ L
 -- The input w, a blank, then the certificate y.
 def pairInput (w y : List(3)) : Set := append(y, append(0 :: [], w))
 predicate InNP (L : Set) :=
-  L ⊆ inputWords ∧ ∃ V ∈ lists(ℕ), PolyTime(V) ∧ ∃ c ∈ ℕ, ∃ k ∈ ℕ, ∀ w ∈ inputWords,
+  L ⊆ inputWords ∧ ∃ V : Machine, PolyTime(V) ∧ ∃ c ∈ ℕ, ∃ k ∈ ℕ, ∀ w ∈ inputWords,
     (w ∈ L ↔ ∃ y ∈ inputWords, length{3}(y) ≤ polyBound(c, k, length{3}(w)) ∧ Accepts(V, pairInput(w, y)))
 
 -- On every input, the head is back at cell 0 once the machine has halted.
 predicate ReturnsHome (M : Set) :=
-  ∀ x ∈ lists(3), ∀ t ∈ ℕ, HaltedBy(M, x, t) → head(run(M, startConfig(x), t)) = 0
+  ∀ x ∈ lists(3), ∀ t ∈ ℕ, HaltedBy(M, x, t) → head(after(M, x, t)) = 0
 -- M computes f when from every word w it accepts with f(w) on its tape.
 predicate Computes (M f : Set) :=
   FunctionBetween(f, inputWords, inputWords) ∧ ∀ w ∈ inputWords, ∃ t ∈ ℕ,
-    state(run(M, startConfig(w), t)) = acceptState(M) ∧ tape(run(M, startConfig(w), t)) = inputTape(f(w))
+    state(after(M, w, t)) = acceptState(M) ∧ tape(after(M, w, t)) = inputTape(f(w))
 predicate PolyReducible (L L' : Set) :=
-  ∃ f, ∃ M ∈ lists(ℕ), PolyTime(M) ∧ ReturnsHome(M) ∧ Computes(M, f) ∧
+  ∃ f, ∃ M : Machine, PolyTime(M) ∧ ReturnsHome(M) ∧ Computes(M, f) ∧
     ∀ w ∈ inputWords, (w ∈ L ↔ f(w) ∈ L')
 
 theorem List.widen (A B : Set) (xs : List(A))
@@ -59,10 +59,10 @@ proof
     simp at hx
     cases hx with one | two
     . rw one
-      exact symbol.of_less at 1 with *
+      exact symbol.of_less with *
     . rw two
-      exact symbol.of_less at 2 with *
-  exact List.widen at {1, 2}, 3, w with sub
+      exact symbol.of_less with *
+  exact List.widen with sub
 
 theorem inputWords.nil
   shows [] ∈ inputWords
@@ -84,7 +84,6 @@ theorem pairInput.empty (w : List(3))
   shows startConfig(pairInput(w, [])) = startConfig(w)
 proof
   have blank : 0 ∈ 3 by exact symbol.of_less at 0 with *
-  have longer : List(3, append(0 :: [], w)) by typecheck
   unfold pairInput
   rw append.nil_left at 3, append(0 :: [], w)
   unfold startConfig
@@ -100,7 +99,7 @@ proof
   intros w hw
   have wList := inputWords.lists with hw
   have empty := inputWords.nil
-  have same := pairInput.empty at w with *
+  have same := pairInput.empty with *
   constructor
   . intro inL
     have accepts := (decides with w, hw).backward with inL
@@ -109,9 +108,11 @@ proof
       have boundNat := polyBound.natural at 0, 0, length{3}(w) with *
       arith
     have acceptsPair : Accepts(M, pairInput(w, []))
+      unfold Accepts at accepts
       unfold Accepts
-      rw same
-      exact accepts
+      unfold after at accepts
+      unfold after
+      rwa same
     exact ⟨[], empty, bound, acceptsPair⟩
   . intro found
     obtain ⟨y, hy, bound, acceptsPair⟩ := found
@@ -121,26 +122,30 @@ proof
       have zeroTimes : 0 * (length{3}(w) + 1) ^ 0 = 0 by ring
       rw zeroTimes at bound
       arith
-    have yEmpty := length.eq_zero at 3, y with noLength
+    have yEmpty := length.eq_zero with noLength
     rw yEmpty at acceptsPair
     unfold Accepts at acceptsPair
+    unfold after at acceptsPair
     rw same at acceptsPair
-    exact (decides with w, hw).forward with acceptsPair
+    have accepts : Accepts(M, w)
+      unfold Accepts
+      unfold after
+      exact acceptsPair
+    exact (decides with w, hw).forward with accepts
 
 -- A tape blank from cell N on is the input tape of its first N cells.
 theorem tape.as_input (t : Set) (N : Nat)
-  requires hT : t ∈ functionSpace(ℕ, 3)
+  requires function : t : ℕ → 3
   requires blank : ∀ i ∈ ℕ, N ≤ i → t(i) = 0
   shows ∃ v ∈ lists(3), length{3}(v) = N ∧ t = inputTape(v)
 proof
-  have function := functionSpace.mem_iff.forward with hT
   have rangeList := listRange.closed at N
   have rangeLength := listRange.length at N
   have vList := listMap.closed at ℕ, 3, t, listRange(N) with function
   have vLength := listMap.length at ℕ, 3, t, listRange(N) with function
   rw rangeLength at vLength
   have vMember := lists.membership.backward with vList
-  have inputFunction := functionSpace.mem_iff.forward with (inputTape.tape at listMap{ℕ}(t, listRange(N)) with *)
+  have inputFunction := inputTape.tape at listMap{ℕ}(t, listRange(N)) with *
   have same : t = inputTape(listMap{ℕ}(t, listRange(N)))
     apply FunctionBetween.ext with function, inputFunction
     intros i index
@@ -158,140 +163,95 @@ proof
       exact blank with i, index, outside
   exact ⟨listMap{ℕ}(t, listRange(N)), vMember, vLength, same⟩
 
--- A machine that halts halts a first time.
-theorem HaltedBy.first_time (M : List(ℕ)) (x : List(3)) (T : Nat)
-  requires halted : HaltedBy(M, x, T)
-  shows ∃ t₁ ∈ ℕ, t₁ ≤ T ∧ HaltedBy(M, x, t₁) ∧
-    ∀ t ∈ ℕ, t < t₁ → state(run(M, startConfig(x), t)) < workingStates(M)
-proof
-  have startMember := startConfig.member at x with *
-  have cases := HaltedBy.first at M, x, T with halted
-  cases cases with atZero | later
-  . have zeroNat : 0 ∈ ℕ by typecheck
-    have zeroLe : 0 ≤ T by arith
-    refine ⟨0, zeroNat, zeroLe, atZero, ?_⟩
-    intros t tNat below
-    exfalso
-    arith
-  . obtain ⟨s, sNat, notYet, atNext⟩ := later
-    have nextNat : s + 1 ∈ ℕ by typecheck
-    have order := Less.or_LessEqual at T, s + 1 with *
-    have bounded : s + 1 ≤ T
-      cases order with small | large
-      . exfalso
-        have le : T ≤ s by arith
-        have haltedS := HaltedBy.later at M, x, T, s with halted, le
-        exact notYet with haltedS
-      . exact large
-    refine ⟨s + 1, nextNat, bounded, atNext, ?_⟩
-    intros t tNat below
-    have le : t ≤ s by arith
-    have notAtT : ¬HaltedBy(M, x, t)
-      intro haltedT
-      have haltedS := HaltedBy.later at M, x, t, s with haltedT, le
-      exact notYet with haltedS
-    have member := run.configuration at M, startConfig(x), t with startMember
-    have parts := configurations.parts with member
-    have stateNat := parts.left
-    unfold HaltedBy at notAtT
-    have split := Less.or_LessEqual at state(run(M, startConfig(x), t)), workingStates(M) with *
-    cases split with running | stopped
-    . exact running
-    . exfalso
-      exact notAtT with stopped
-
 -- Before M₁ first halts, the composite has not halted.
-theorem sequence.running (M₁ M₂ : List(ℕ)) (x : List(3)) (t₁ t : Nat)
-  requires earlier : ∀ s ∈ ℕ, s < t₁ → state(run(M₁, startConfig(x), s)) < workingStates(M₁)
+theorem sequence.running (M₁ M₂ : Machine) (x : List(3)) (t₁ t : Nat)
+  requires earlier : ∀ s ∈ ℕ, s < t₁ → state(after(M₁, x, s)) < M₁.states
   requires before : t < t₁
   shows ¬HaltedBy(sequence(M₁, M₂), x, t)
 proof
-  have startMember := startConfig.member at x with *
-  have startState : state(startConfig(x)) ≤ workingStates(M₁)
+  have startState : state(startConfig(x)) ≤ M₁.states
     unfold startConfig
-    rw state.config
+    rw Config.mk.state
     arith
-  have tNat : t ∈ ℕ by typecheck
-  have earlierT : ∀ s ∈ ℕ, s < t → state(run(M₁, startConfig(x), s)) < workingStates(M₁)
+  have earlierT : ∀ s ∈ ℕ, s < t → state(run(M₁, startConfig(x), s)) < M₁.states
     intros s sNat sBelow
-    have sBefore : s < t₁ by arith
-    exact earlier with s, sNat, sBefore
-  have same := sequence.run_first at M₁, M₂, startConfig(x), t with startMember, startState, earlierT
-  have runningT := earlier with t, tNat, before
-  have member := run.configuration at M₁, startConfig(x), t with startMember
-  have bound : state(run(M₁, startConfig(x), t)) ≤ workingStates(M₁) by arith
-  rw relabel.same with member, bound at same
-  have states := sequence.workingStates at M₁, M₂ with *
+    have running := earlier with s, (by arith : s < t₁)
+    unfold after at running
+    exact running
+  have same := sequence.run_first at M₁, M₂, startConfig(x), t with startState, earlierT
+  have runningT := earlier with t, before
+  unfold after at runningT
+  rw relabel.same with (by arith : state(run(M₁, startConfig(x), t)) ≤ M₁.states) at same
   intro halted
   unfold HaltedBy at halted
-  rw [same, states] at halted
+  unfold after at halted
+  rw [same, sequence.states] at halted
   arith
 
 -- If M₁ first halts at t₁ by rejecting, the composite halts then with
 -- M₁'s head and stays.
-theorem sequence.rejected (M₁ M₂ : List(ℕ)) (x : List(3)) (t₁ s : Nat)
-  requires earlier : ∀ t ∈ ℕ, t < t₁ → state(run(M₁, startConfig(x), t)) < workingStates(M₁)
-  requires rejects : state(run(M₁, startConfig(x), t₁)) = rejectState(M₁)
+theorem sequence.rejected (M₁ M₂ : Machine) (x : List(3)) (t₁ s : Nat)
+  requires earlier : ∀ t ∈ ℕ, t < t₁ → state(after(M₁, x, t)) < M₁.states
+  requires rejects : state(after(M₁, x, t₁)) = rejectState(M₁)
   shows HaltedBy(sequence(M₁, M₂), x, t₁ + s) ∧
-    head(run(sequence(M₁, M₂), startConfig(x), t₁ + s)) = head(run(M₁, startConfig(x), t₁))
+    head(after(sequence(M₁, M₂), x, t₁ + s)) = head(after(M₁, x, t₁))
 proof
-  have startMember := startConfig.member at x with *
-  have startState : state(startConfig(x)) ≤ workingStates(M₁)
+  have startState : state(startConfig(x)) ≤ M₁.states
     unfold startConfig
-    rw state.config
+    rw Config.mk.state
     arith
-  have same := sequence.run_first at M₁, M₂, startConfig(x), t₁ with startMember, startState, earlier
-  have states := sequence.workingStates at M₁, M₂ with *
-  have rerouted : reroute(workingStates(M₁), workingStates(M₂), state(run(M₁, startConfig(x), t₁))) = workingStates(M₁) + workingStates(M₂) + 1
-    rw rejects
-    unfold rejectState
+  unfold after at earlier
+  have same := sequence.run_first at M₁, M₂, startConfig(x), t₁ with startState, earlier
+  unfold after at rejects
+  unfold rejectState at rejects
+  have stateS : state(after(sequence(M₁, M₂), x, t₁)) = (M₁.states:N) + (M₂.states:N) + 1
+    unfold after
+    rw same
+    unfold relabel
+    rw [Config.mk.state, rejects]
     unfold reroute
     simp
-  have stateS : state(run(sequence(M₁, M₂), startConfig(x), t₁)) = workingStates(M₁) + workingStates(M₂) + 1
+  have headS : head(after(sequence(M₁, M₂), x, t₁)) = head(after(M₁, x, t₁))
+    unfold after
     rw same
     unfold relabel
-    rw [state.config, rerouted]
-  have headS : head(run(sequence(M₁, M₂), startConfig(x), t₁)) = head(run(M₁, startConfig(x), t₁))
-    rw same
-    unfold relabel
-    rw head.config
-  have haltedS : workingStates(sequence(M₁, M₂)) ≤ (state(run(sequence(M₁, M₂), startConfig(x), t₁)):N)
-    rw [stateS, states]
+    rw Config.mk.head
+  have haltedS : HaltedBy(sequence(M₁, M₂), x, t₁)
+    unfold HaltedBy
+    rw [stateS, sequence.states]
     arith
   have later : t₁ ≤ t₁ + s by arith
-  have stays := run.halted_stays at sequence(M₁, M₂), startConfig(x), t₁, t₁ + s with startMember, haltedS, later
-  unfold HaltedBy
+  have stays := after.halted_stays with haltedS, later
+  have haltedLater := HaltedBy.later with haltedS, later
   rw stays
-  exact ⟨haltedS, headS⟩
+  exact ⟨haltedLater, headS⟩
 
 -- If M₁ first halts at t₁ by accepting with its head home, the composite
 -- then runs M₂ from the start configuration of a list of length |x| + t₁.
-theorem sequence.accepted (M₁ M₂ : List(ℕ)) (x : List(3)) (t₁ : Nat)
-  requires earlier : ∀ t ∈ ℕ, t < t₁ → state(run(M₁, startConfig(x), t)) < workingStates(M₁)
-  requires accepts : state(run(M₁, startConfig(x), t₁)) = acceptState(M₁)
-  requires home : head(run(M₁, startConfig(x), t₁)) = 0
+theorem sequence.accepted (M₁ M₂ : Machine) (x : List(3)) (t₁ : Nat)
+  requires earlier : ∀ t ∈ ℕ, t < t₁ → state(after(M₁, x, t)) < M₁.states
+  requires accepts : state(after(M₁, x, t₁)) = acceptState(M₁)
+  requires home : head(after(M₁, x, t₁)) = 0
   shows ∃ v ∈ lists(3), length{3}(v) = length{3}(x) + t₁ ∧
-    tape(run(M₁, startConfig(x), t₁)) = inputTape(v) ∧
-    ∀ s ∈ ℕ, run(sequence(M₁, M₂), startConfig(x), t₁ + s) = shiftConfig(workingStates(M₁), run(M₂, startConfig(v), s))
+    tape(after(M₁, x, t₁)) = inputTape(v) ∧
+    ∀ s ∈ ℕ, after(sequence(M₁, M₂), x, t₁ + s) = shiftConfig(M₁.states, after(M₂, v, s))
 proof
-  have startMember := startConfig.member at x with *
-  have member := run.configuration at M₁, startConfig(x), t₁ with startMember
-  obtain ⟨hq, ht, hh, shape⟩ := configurations.parts with member
-  have blank : ∀ i ∈ ℕ, length{3}(x) + t₁ ≤ i → tape(run(M₁, startConfig(x), t₁))(i) = 0
+  have tapeFunction := Config.tape_function at after(M₁, x, t₁) with *
+  have blank : ∀ i ∈ ℕ, length{3}(x) + t₁ ≤ i → tape(after(M₁, x, t₁))(i) = 0
     intros i iNat far
-    exact run.blank_beyond at M₁, x, t₁, i with far
-  have lengthNat : length{3}(x) + t₁ ∈ ℕ by typecheck
-  obtain ⟨v, vMember, vLength, vTape⟩ := tape.as_input at tape(run(M₁, startConfig(x), t₁)), length{3}(x) + t₁ with ht, blank
+    exact after.blank_beyond with far
+  obtain ⟨v, vMember, vLength, vTape⟩ := tape.as_input with tapeFunction, blank
   have vList := lists.membership.forward with vMember
   refine ⟨v, vMember, vLength, vTape, ?_⟩
   intros s sNat
   have whole := sequence.run at M₁, M₂, x, t₁, s with accepts, earlier
   rw [vTape, home] at whole
   rw whole
+  unfold after
   unfold startConfig
   rfl
 
-theorem sequence.polyTime (M₁ M₂ : List(ℕ))
+theorem sequence.polyTime (M₁ M₂ : Machine)
   requires time₁ : PolyTime(M₁)
   requires home₁ : ReturnsHome(M₁)
   requires time₂ : PolyTime(M₂)
@@ -304,43 +264,38 @@ proof
   refine ⟨c, cNat, k, kNat, ?_⟩
   intros x hx
   have xList := lists.membership.forward with hx
-  have haltedT := bound₁ with x, hx
   have lengthNat : length{3}(x) ∈ ℕ by typecheck
   have TNat := polyBound.natural at c₁, k₁, length{3}(x)
   have p₃Nat := polyBound.natural at c₃, k₃, length{3}(x)
-  obtain ⟨t₁, t₁Nat, t₁Le, halted₁, earlier⟩ := HaltedBy.first_time at M₁, x, polyBound(c₁, k₁, length{3}(x)) with haltedT
+  obtain ⟨t₁, t₁Nat, t₁Le, halted₁, earlier⟩ := HaltedBy.first_time with (bound₁ with x, hx)
   have total := summed with length{3}(x), lengthNat
   have outer := composed with length{3}(x), lengthNat
-  have outcome := HaltedBy.accept_or_reject at M₁, x, t₁ with halted₁
+  have outcome := HaltedBy.accept_or_reject with halted₁
   cases outcome with accepts | rejects
-  . have home := home₁ with x, hx, t₁, t₁Nat, halted₁
+  . -- M₁ accepts at t₁ ≤ p₁(|x|), leaving a word v with |v| ≤ |x| + p₁(|x|),
+    -- on which M₂ halts within p₂(|v|) steps.
+    have home := home₁ with x, hx, t₁, t₁Nat, halted₁
     obtain ⟨v, vMember, vLength, vTape, continues⟩ := sequence.accepted at M₁, M₂, x, t₁ with earlier, accepts, home
     have vList := lists.membership.forward with vMember
     have haltedV := bound₂ with v, vMember
     have sNat := polyBound.natural at c₂, k₂, length{3}(v)
     have atS := continues with polyBound(c₂, k₂, length{3}(v)), sNat
-    have states := sequence.workingStates at M₁, M₂ with *
-    have vStart := startConfig.member at v with *
-    have vMemberRun := run.configuration at M₂, startConfig(v), polyBound(c₂, k₂, length{3}(v)) with vStart
-    have vParts := configurations.parts with vMemberRun
-    have vStateNat := vParts.left
     have haltedS : HaltedBy(sequence(M₁, M₂), x, t₁ + polyBound(c₂, k₂, length{3}(v)))
       unfold HaltedBy
       unfold HaltedBy at haltedV
-      rw [atS, states]
+      rw [atS, sequence.states]
       unfold shiftConfig
-      rw state.config
+      rw Config.mk.state
       arith
     have vBound : length{3}(v) ≤ length{3}(x) + polyBound(c₁, k₁, length{3}(x)) by arith
     have mono := polyBound.monotone at c₂, k₂, length{3}(v), length{3}(x) + polyBound(c₁, k₁, length{3}(x)) with vBound
-    have within : t₁ + polyBound(c₂, k₂, length{3}(v)) ≤ polyBound(c, k, length{3}(x)) by arith
-    exact HaltedBy.later at sequence(M₁, M₂), x, t₁ + polyBound(c₂, k₂, length{3}(v)), polyBound(c, k, length{3}(x)) with haltedS, within
-  . obtain ⟨haltedS, headS⟩ := sequence.rejected at M₁, M₂, x, t₁, 0 with earlier, rejects
+    exact HaltedBy.later with haltedS, (by arith : t₁ + polyBound(c₂, k₂, length{3}(v)) ≤ polyBound(c, k, length{3}(x)))
+  . -- M₁ rejects at t₁, and the composite halts with it.
+    obtain ⟨haltedS, headS⟩ := sequence.rejected at M₁, M₂, x, t₁, 0 with earlier, rejects
     rw add.right_unit at haltedS
-    have within : t₁ ≤ polyBound(c, k, length{3}(x)) by arith
-    exact HaltedBy.later at sequence(M₁, M₂), x, t₁, polyBound(c, k, length{3}(x)) with haltedS, within
+    exact HaltedBy.later with haltedS, (by arith : t₁ ≤ polyBound(c, k, length{3}(x)))
 
-theorem sequence.returnsHome (M₁ M₂ : List(ℕ))
+theorem sequence.returnsHome (M₁ M₂ : Machine)
   requires time₁ : PolyTime(M₁)
   requires home₁ : ReturnsHome(M₁)
   requires home₂ : ReturnsHome(M₂)
@@ -349,55 +304,45 @@ proof
   obtain ⟨c₁, c₁Nat, k₁, k₁Nat, bound₁⟩ := time₁
   intros x hx t tNat haltedS
   have xList := lists.membership.forward with hx
-  have haltedT := bound₁ with x, hx
-  obtain ⟨t₁, t₁Nat, t₁Le, halted₁, earlier⟩ := HaltedBy.first_time at M₁, x, polyBound(c₁, k₁, length{3}(x)) with haltedT
+  obtain ⟨t₁, t₁Nat, t₁Le, halted₁, earlier⟩ := HaltedBy.first_time with (bound₁ with x, hx)
   have home := home₁ with x, hx, t₁, t₁Nat, halted₁
   have order := Less.or_LessEqual at t, t₁ with *
-  cases order with before | after
+  cases order with before | afterwards
   . exfalso
-    have notHalted := sequence.running at M₁, M₂, x, t₁, t with earlier, before
+    have notHalted := sequence.running with earlier, before
     exact notHalted with haltedS
-  . obtain ⟨s, sNat, sum⟩ := after
+  . obtain ⟨s, sNat, sum⟩ := afterwards
     rw ← sum at haltedS
     rw ← sum
-    have outcome := HaltedBy.accept_or_reject at M₁, x, t₁ with halted₁
+    have outcome := HaltedBy.accept_or_reject with halted₁
     cases outcome with accepts | rejects
     . obtain ⟨v, vMember, vLength, vTape, continues⟩ := sequence.accepted at M₁, M₂, x, t₁ with earlier, accepts, home
       have vList := lists.membership.forward with vMember
       have atS := continues with s, sNat
-      have states := sequence.workingStates at M₁, M₂ with *
-      have vStart := startConfig.member at v with *
-      have vMemberRun := run.configuration at M₂, startConfig(v), s with vStart
-      have vParts := configurations.parts with vMemberRun
-      have vStateNat := vParts.left
       have haltedV : HaltedBy(M₂, v, s)
         unfold HaltedBy at haltedS
-        rw [atS, states] at haltedS
+        rw [atS, sequence.states] at haltedS
         unfold shiftConfig at haltedS
-        rw state.config at haltedS
+        rw Config.mk.state at haltedS
         unfold HaltedBy
         arith
       have homeV := home₂ with v, vMember, s, sNat, haltedV
       rw atS
       unfold shiftConfig
-      rw head.config
-      exact homeV
+      rwa Config.mk.head
     . obtain ⟨haltedLater, headS⟩ := sequence.rejected at M₁, M₂, x, t₁, s with earlier, rejects
-      rw headS
-      exact home
+      rwa headS
 
 -- On a word, a transducer for f first halts by accepting, with f(w) on
 -- its tape and its head home.
-theorem Computes.first_accept (M f w : Set)
-  requires machine : M ∈ lists(ℕ)
+theorem Computes.first_accept (M : Machine) (f w : Set)
   requires home : ReturnsHome(M)
   requires computes : Computes(M, f)
   requires hw : w ∈ inputWords
-  shows ∃ t₁ ∈ ℕ, (∀ t ∈ ℕ, t < t₁ → state(run(M, startConfig(w), t)) < workingStates(M)) ∧
-    state(run(M, startConfig(w), t₁)) = acceptState(M) ∧
-    tape(run(M, startConfig(w), t₁)) = inputTape(f(w)) ∧ head(run(M, startConfig(w), t₁)) = 0
+  shows ∃ t₁ ∈ ℕ, (∀ t ∈ ℕ, t < t₁ → state(after(M, w, t)) < M.states) ∧
+    state(after(M, w, t₁)) = acceptState(M) ∧
+    tape(after(M, w, t₁)) = inputTape(f(w)) ∧ head(after(M, w, t₁)) = 0
 proof
-  have mList := lists.membership.forward with machine
   have wList := inputWords.lists with hw
   have wMember := lists.membership.backward with wList
   obtain ⟨fFunction, fComputes⟩ := computes
@@ -407,43 +352,35 @@ proof
     rw acceptsT
     unfold acceptState
     arith
-  obtain ⟨t₁, t₁Nat, t₁Le, halted₁, earlier⟩ := HaltedBy.first_time at M, w, t with haltedT
-  have startMember := startConfig.member at w with *
-  unfold HaltedBy at halted₁
-  have stays := run.halted_stays at M, startConfig(w), t₁, t with startMember, halted₁, t₁Le
+  obtain ⟨t₁, t₁Nat, t₁Le, halted₁, earlier⟩ := HaltedBy.first_time with haltedT
+  have stays := after.halted_stays with halted₁, t₁Le
   rw stays at acceptsT
   rw stays at tapeT
-  have haltedAgain : HaltedBy(M, w, t₁)
-    unfold HaltedBy
-    exact halted₁
-  have headHome := home with w, wMember, t₁, t₁Nat, haltedAgain
+  have headHome := home with w, wMember, t₁, t₁Nat, halted₁
   exact ⟨t₁, t₁Nat, earlier, acceptsT, tapeT, headHome⟩
 
 -- After M₁ accepts w at t₁ leaving the input tape of u, the composite runs
 -- M₂ on u.
-theorem sequence.continues (M₁ M₂ : List(ℕ)) (w u : List(3)) (t₁ s : Nat)
-  requires earlier : ∀ t ∈ ℕ, t < t₁ → state(run(M₁, startConfig(w), t)) < workingStates(M₁)
-  requires accepts : state(run(M₁, startConfig(w), t₁)) = acceptState(M₁)
-  requires left : tape(run(M₁, startConfig(w), t₁)) = inputTape(u)
-  requires home : head(run(M₁, startConfig(w), t₁)) = 0
-  shows run(sequence(M₁, M₂), startConfig(w), t₁ + s) = shiftConfig(workingStates(M₁), run(M₂, startConfig(u), s))
+theorem sequence.continues (M₁ M₂ : Machine) (w u : List(3)) (t₁ s : Nat)
+  requires earlier : ∀ t ∈ ℕ, t < t₁ → state(after(M₁, w, t)) < M₁.states
+  requires accepts : state(after(M₁, w, t₁)) = acceptState(M₁)
+  requires left : tape(after(M₁, w, t₁)) = inputTape(u)
+  requires home : head(after(M₁, w, t₁)) = 0
+  shows after(sequence(M₁, M₂), w, t₁ + s) = shiftConfig(M₁.states, after(M₂, u, s))
 proof
   have whole := sequence.run at M₁, M₂, w, t₁, s with accepts, earlier
   rw [left, home] at whole
   rw whole
+  unfold after
   unfold startConfig
   rfl
 
-theorem sequence.computes (M₁ M₂ f g : Set)
-  requires m₁ : M₁ ∈ lists(ℕ)
-  requires m₂ : M₂ ∈ lists(ℕ)
+theorem sequence.computes (M₁ M₂ : Machine) (f g : Set)
   requires home₁ : ReturnsHome(M₁)
   requires first : Computes(M₁, f)
   requires second : Computes(M₂, g)
   shows Computes(sequence(M₁, M₂), (z ∈ inputWords ↦ g(f(z))))
 proof
-  have list₁ := lists.membership.forward with m₁
-  have list₂ := lists.membership.forward with m₂
   obtain ⟨fFunction, fComputes⟩ := first
   obtain ⟨gFunction, gComputes⟩ := second
   have composite : FunctionBetween((z ∈ inputWords ↦ g(f(z))), inputWords, inputWords)
@@ -455,43 +392,37 @@ proof
   refine ⟨composite, ?_⟩
   intros w hw
   have wList := inputWords.lists with hw
-  obtain ⟨t₁, t₁Nat, earlier, accepts, left, home⟩ := Computes.first_accept at M₁, f, w with m₁, home₁, ⟨fFunction, fComputes⟩, hw
+  obtain ⟨t₁, t₁Nat, earlier, accepts, left, home⟩ := Computes.first_accept with
+    home₁, ⟨fFunction, fComputes⟩, hw
   have fw := FunctionBetween.apply_closed with fFunction, hw
   have fwList := inputWords.lists with fw
   obtain ⟨s, sNat, acceptsS, tapeS⟩ := gComputes with f(w), fw
   have whole := sequence.continues at M₁, M₂, w, f(w), t₁, s with earlier, accepts, left, home
-  have states := sequence.workingStates at M₁, M₂ with *
-  have totalNat : t₁ + s ∈ ℕ by typecheck
-  refine ⟨t₁ + s, totalNat, ?_, ?_⟩
+  refine ⟨t₁ + s, _, ?_, ?_⟩
   . rw whole
     unfold shiftConfig
-    rw [state.config, acceptsS]
+    rw [Config.mk.state, acceptsS]
     unfold acceptState
-    rw states
+    rw sequence.states
     arith
   . rw whole
     unfold shiftConfig
-    rw [tape.config, tapeS]
+    rw [Config.mk.tape, tapeS]
 
 theorem reduction.transitive (L₁ L₂ L₃ : Set)
   requires first : PolyReducible(L₁, L₂)
   requires second : PolyReducible(L₂, L₃)
   shows PolyReducible(L₁, L₃)
 proof
-  obtain ⟨f, M₁, m₁, time₁, home₁, computes₁, same₁⟩ := first
-  obtain ⟨g, M₂, m₂, time₂, home₂, computes₂, same₂⟩ := second
-  have list₁ := lists.membership.forward with m₁
-  have list₂ := lists.membership.forward with m₂
-  have time := sequence.polyTime at M₁, M₂ with time₁, home₁, time₂
-  have home := sequence.returnsHome at M₁, M₂ with time₁, home₁, home₂
-  have computes := sequence.computes at M₁, M₂, f, g with m₁, m₂, home₁, computes₁, computes₂
-  have composite : sequence(M₁, M₂) ∈ lists(ℕ)
-    apply lists.membership.backward
-    typecheck
-  have fFunction := computes₁.left
+  obtain ⟨f, M₁, machine₁, time₁, home₁, computes₁, same₁⟩ := first
+  obtain ⟨g, M₂, machine₂, time₂, home₂, computes₂, same₂⟩ := second
+  have composite := sequence.machine at M₁, M₂ with *
+  have time := sequence.polyTime with time₁, home₁, time₂
+  have home := sequence.returnsHome with time₁, home₁, home₂
+  have computes := sequence.computes with home₁, computes₁, computes₂
   refine ⟨(z ∈ inputWords ↦ g(f(z))), sequence(M₁, M₂), composite, time, home, computes, ?_⟩
   intros w hw
-  have fw := FunctionBetween.apply_closed with fFunction, hw
+  have fw := FunctionBetween.apply_closed with computes₁.left, hw
   have value : (z ∈ inputWords ↦ g(f(z)))(w) = g(f(w)) by simp
   rw value
   have step₁ := same₁ with w, hw
@@ -504,28 +435,23 @@ theorem P.closed_under_reduction (L L' : Set)
   requires inP : InP(L')
   shows InP(L)
 proof
-  obtain ⟨f, M₁, m₁, time₁, home₁, computes₁, same⟩ := reduction
-  obtain ⟨subPrime, M₂, m₂, time₂, decides⟩ := inP
-  have list₁ := lists.membership.forward with m₁
-  have list₂ := lists.membership.forward with m₂
-  have time := sequence.polyTime at M₁, M₂ with time₁, home₁, time₂
-  have composite : sequence(M₁, M₂) ∈ lists(ℕ)
-    apply lists.membership.backward
-    typecheck
+  obtain ⟨f, M₁, machine₁, time₁, home₁, computes₁, same⟩ := reduction
+  obtain ⟨subPrime, M₂, machine₂, time₂, decides⟩ := inP
+  have composite := sequence.machine at M₁, M₂ with *
+  have time := sequence.polyTime with time₁, home₁, time₂
   refine ⟨sub, sequence(M₁, M₂), composite, time, ?_⟩
   intros w hw
   have wList := inputWords.lists with hw
-  have fFunction := computes₁.left
-  obtain ⟨t₁, t₁Nat, earlier, accepts, left, home⟩ := Computes.first_accept at M₁, f, w with m₁, home₁, computes₁, hw
-  have fw := FunctionBetween.apply_closed with fFunction, hw
+  obtain ⟨t₁, t₁Nat, earlier, accepts, left, home⟩ := Computes.first_accept with home₁, computes₁, hw
+  have fw := FunctionBetween.apply_closed with computes₁.left, hw
   have fwList := inputWords.lists with fw
-  have states := sequence.workingStates at M₁, M₂ with *
+  -- The composite accepts w exactly when M₂ accepts f(w).
   have key : Accepts(sequence(M₁, M₂), w) ↔ Accepts(M₂, f(w))
     constructor
     . intro acceptsS
       obtain ⟨t, tNat, atT⟩ := acceptsS
       have order := Less.or_LessEqual at t, t₁ with *
-      cases order with before | after
+      cases order with before | afterwards
       . exfalso
         have notHalted := sequence.running at M₁, M₂, w, t₁, t with earlier, before
         apply notHalted
@@ -533,34 +459,29 @@ proof
         rw atT
         unfold acceptState
         arith
-      . obtain ⟨s, sNat, sum⟩ := after
+      . obtain ⟨s, sNat, sum⟩ := afterwards
         have whole := sequence.continues at M₁, M₂, w, f(w), t₁, s with earlier, accepts, left, home
         rw [← sum, whole] at atT
         unfold shiftConfig at atT
-        rw state.config at atT
+        rw Config.mk.state at atT
         unfold acceptState at atT
-        rw states at atT
-        have fStart := startConfig.member at f(w) with *
-        have fRun := run.configuration at M₂, startConfig(f(w)), s with fStart
-        have fParts := configurations.parts with fRun
-        have fStateNat := fParts.left
-        have stateEqual : state(run(M₂, startConfig(f(w)), s)) = workingStates(M₂) by arith
-        unfold Accepts
-        unfold acceptState
+        rw sequence.states at atT
+        have reached := after.config at M₂, f(w), s with *
+        have stateEqual : state(after(M₂, f(w), s)) = acceptState(M₂)
+          unfold acceptState
+          arith
         exact ⟨s, sNat, stateEqual⟩
     . intro acceptsM
       obtain ⟨s, sNat, atS⟩ := acceptsM
       have whole := sequence.continues at M₁, M₂, w, f(w), t₁, s with earlier, accepts, left, home
-      have totalNat : t₁ + s ∈ ℕ by typecheck
-      have stateS : state(run(sequence(M₁, M₂), startConfig(w), t₁ + s)) = acceptState(sequence(M₁, M₂))
+      have stateS : state(after(sequence(M₁, M₂), w, t₁ + s)) = acceptState(sequence(M₁, M₂))
         rw whole
         unfold shiftConfig
-        rw [state.config, atS]
+        rw [Config.mk.state, atS]
         unfold acceptState
-        rw states
+        rw sequence.states
         arith
-      unfold Accepts
-      exact ⟨t₁ + s, totalNat, stateS⟩
+      exact ⟨t₁ + s, _, stateS⟩
   have iff₁ := same with w, hw
   have iff₂ := decides with f(w), fw
   tauto

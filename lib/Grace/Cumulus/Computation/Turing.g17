@@ -1,5 +1,6 @@
--- Turing machines with a one-way tape, after Sipser: a machine is a list
--- of naturals, a configuration a triple, and a run a recursion on time.
+-- Turing machines with a one-way tape, after Sipser: a machine is a number
+-- of working states with a transition function, a configuration is a
+-- state, a tape, and a head position, and a run is a recursion on time.
 -- Halting persists, and a machine that halts accepts or rejects, not both.
 -- Part of Cumulus, the Grace17 mathematics library.
 -- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
@@ -8,251 +9,276 @@
 
 module Grace.Cumulus.Computation.Turing
 import Algebra.CoefficientLists
-import Set.Function.Space
+import List.Lists
 import List.IfThenElse
 
--- The alphabet is 3 = {0, 1, 2}, with 0 the blank. A machine M is any list
--- of naturals. Its working states are 0, …, n − 1 with n = ⌊|M| / 3⌋;
--- state n accepts and n + 1 rejects. The entry at 3q + a is the
--- instruction for state q reading a, coded as 6q′ + 2b + d: go to q′
--- (clipped to n + 1), write b, and move right when d = 1, left otherwise.
-def workingStates (M : List(ℕ)) : Nat := length{ℕ}(M) / 3
-def acceptState (M : List(ℕ)) : Nat := workingStates(M)
-def rejectState (M : List(ℕ)) : Nat := workingStates(M) + 1
-def instruction (M : List(ℕ)) (q a : Nat) : Nat := listCoefficient{ℕ}(0, M, 3 * q + a)
-def target (M : List(ℕ)) (q a : Nat) : Nat := natMin(instruction(M, q, a) / 6, rejectState(M))
-def written (M : List(ℕ)) (q a : Nat) : Nat := (instruction(M, q, a) / 2) % 3
-def movesRight (M : List(ℕ)) (q a : Nat) : Nat := instruction(M, q, a) % 2
+-- The head moves one cell to the left or to the right.
+datatype Move
+  | left
+  | right
 
--- A configuration is a triple of a state, a tape ℕ → 3, and a head position.
-def config (q t h : Set) : Set := (q, (t, h))
-def state (c : Set) : Set := fst(c)
-def tape (c : Set) : Set := fst(snd(c))
-def head (c : Set) : Set := snd(snd(c))
-def symbol (c : Set) : Set := tape(c)(head(c))
-def configurations : Set := ℕ × (functionSpace(ℕ, 3) × ℕ)
+def moves : Set := {Move.left, Move.right}
 
+-- The tape alphabet is 3 = {0, 1, 2}, with 0 the blank. A configuration is
+-- the current state, the tape, and the cell under the head.
+structure Config
+  | state : ℕ
+  | tape : ℕ → 3
+  | head : ℕ
+
+-- A machine has the working states 0, …, n − 1, where n = M.states; state n
+-- accepts and state n + 1 rejects. In working state q reading a, the
+-- transition M.delta(q, a) = ((q′, b), m) goes to q′, writes b, and moves m.
+structure Machine
+  | states : ℕ
+  | delta : states × 3 → (states + 2) × 3 × moves
+
+def acceptState (M : Set) : Set := M.states
+def rejectState (M : Set) : Set := (M.states:N) + 1
+
+-- The parts of the transition in working state q reading a.
+def nextState (M q a : Set) : Set := fst(fst(M.delta(q, a)))
+def written (M q a : Set) : Set := snd(fst(M.delta(q, a)))
+def direction (M q a : Set) : Set := snd(M.delta(q, a))
+
+-- The symbol under the head.
+def symbol (c : Set) : Set := c.tape(c.head)
 -- The tape t with b written at cell h.
 def cellAfter (t h b i : Set) : Set := if i = h then b else t(i)
 def writeCell (t h b : Set) : Set := (i ∈ ℕ ↦ cellAfter(t, h, b, i))
 -- Moving left at cell 0 stays at cell 0.
-def moveHead (h d : Set) : Set := if d = 1 then succ(h) else h - 1
+def moveHead (h : Nat) (m : Set) : Set := if m = Move.right then h + 1 else h - 1
 
 -- A halted configuration steps to itself.
-def step (M : List(ℕ)) (c : Set) : Set :=
-  if workingStates(M) ≤ (state(c):N) then c
-  else config(target(M, state(c), symbol(c)),
-              writeCell(tape(c), head(c), written(M, state(c), symbol(c))),
-              moveHead(head(c), movesRight(M, state(c), symbol(c))))
+def step (M c : Set) : Set :=
+  if M.states ≤ c.state then c
+  else Config.mk(nextState(M, c.state, symbol(c)),
+                 writeCell(c.tape, c.head, written(M, c.state, symbol(c))),
+                 moveHead(c.head, direction(M, c.state, symbol(c))))
 
-def run (M : List(ℕ)) (c : Set) (t : Nat) → Set
+def run (M c : Set) (t : Nat) → Set
   | M, c, zero => c
   | M, c, succ(k) => step(M, run(M, c, k))
   descends t
 
+-- The input w written from cell 0, blanks after it; the machine starts in
+-- state 0 with its head on cell 0.
 def inputTape (w : List(3)) : Set := (i ∈ ℕ ↦ listCoefficient{3}(0, w, i))
-def startConfig (w : List(3)) : Set := config(0, inputTape(w), 0)
+def startConfig (w : List(3)) : Set := Config.mk(0, inputTape(w), 0)
 
-predicate HaltedBy (M w t : Set) := workingStates(M) ≤ (state(run(M, startConfig(w), t)):N)
+-- The configuration after t steps on the input w.
+def after (M w t : Set) : Set := run(M, startConfig(w), t)
+
+predicate HaltedBy (M w t : Set) := M.states ≤ state(after(M, w, t))
 predicate Halts (M w : Set) := ∃ t ∈ ℕ, HaltedBy(M, w, t)
-predicate Accepts (M w : Set) := ∃ t ∈ ℕ, state(run(M, startConfig(w), t)) = acceptState(M)
-predicate Rejects (M w : Set) := ∃ t ∈ ℕ, state(run(M, startConfig(w), t)) = rejectState(M)
+predicate Accepts (M w : Set) := ∃ t ∈ ℕ, state(after(M, w, t)) = acceptState(M)
+predicate Rejects (M w : Set) := ∃ t ∈ ℕ, state(after(M, w, t)) = rejectState(M)
 
-theorem state.config (q t h : Set)
-  shows state(config(q, t, h)) = q
+-- The parts of a machine and of a configuration have their kinds.
+instance Machine.states_natural (M : Set)
+  requires machine : Machine(M)
+  shows Nat(M.states)
 proof
-  unfold state
-  unfold config
-  rw fst.pair
+  exact machine.right.left
 
-theorem tape.config (q t h : Set)
-  shows tape(config(q, t, h)) = t
+instance Config.state_natural (c : Set)
+  requires config : Config(c)
+  shows Nat(c.state)
 proof
-  unfold tape
-  unfold config
-  rw [snd.pair, fst.pair]
+  exact config.right.left
 
-theorem head.config (q t h : Set)
-  shows head(config(q, t, h)) = h
+instance Config.head_natural (c : Set)
+  requires config : Config(c)
+  shows Nat(c.head)
 proof
-  unfold head
-  unfold config
-  rw [snd.pair, snd.pair]
+  exact config.right.right.right
 
-theorem config.member (q t h : Set)
-  requires stateNat : q ∈ ℕ
-  requires tapeMember : t ∈ functionSpace(ℕ, 3)
-  requires headNat : h ∈ ℕ
-  shows config(q, t, h) ∈ configurations
+instance Config.tape_function (c : Set)
+  requires config : Config(c)
+  shows c.tape : ℕ → 3
 proof
-  unfold config
-  unfold configurations
-  have inner := product.pair at t, h, functionSpace(ℕ, 3), ℕ with tapeMember, headNat
-  exact product.pair at q, (t, h), ℕ, functionSpace(ℕ, 3) × ℕ with stateNat, inner
-
--- A configuration is the triple of its parts, each of the right kind.
-theorem configurations.parts (c : Set)
-  requires hc : c ∈ configurations
-  shows state(c) ∈ ℕ ∧ tape(c) ∈ functionSpace(ℕ, 3) ∧ head(c) ∈ ℕ ∧
-    c = config(state(c), tape(c), head(c))
-proof
-  unfold configurations at hc
-  obtain ⟨bound, q, hq, rest, hrest, shape⟩ := product.membership.forward with hc
-  obtain ⟨bound2, t, ht, h, hh, shape2⟩ := product.membership.forward with hrest
-  have whole : c = config(q, t, h)
-    unfold config
-    rw [shape, shape2]
-  rw whole
-  rw [state.config, tape.config, head.config]
-  exact ⟨hq, ht, hh, rfl⟩
-
-theorem symbol.member (c : Set)
-  requires hc : c ∈ configurations
-  shows symbol(c) ∈ 3
-proof
-  obtain ⟨hq, ht, hh, shape⟩ := configurations.parts with hc
-  have function := functionSpace.mem_iff.forward with ht
-  unfold symbol
-  exact FunctionBetween.apply_closed with function, hh
-
-theorem step.halted (M : List(ℕ)) (c : Set)
-  requires stateNat : state(c) ∈ ℕ
-  requires halted : workingStates(M) ≤ state(c)
-  shows step(M, c) = c
-proof
-  unfold step
-  simp [halted]
-
-theorem step.running (M : List(ℕ)) (c : Set)
-  requires stateNat : state(c) ∈ ℕ
-  requires running : state(c) < workingStates(M)
-  shows step(M, c) = config(target(M, state(c), symbol(c)),
-    writeCell(tape(c), head(c), written(M, state(c), symbol(c))),
-    moveHead(head(c), movesRight(M, state(c), symbol(c))))
-proof
-  have notHalted : ¬(workingStates(M) ≤ state(c)) by arith
-  unfold step
-  simp [notHalted]
-
-theorem run.zero (M : List(ℕ)) (c : Set)
-  shows run(M, c, 0) = c
-proof
-  rw run
-
-theorem run.succ (M : List(ℕ)) (c : Set) (t : Nat)
-  shows run(M, c, t + 1) = step(M, run(M, c, t))
-proof
-  rw run
+  exact config.right.right.left
 
 -- A natural below 3 is a symbol.
 theorem symbol.of_less (a : Nat)
   requires below : a < 3
   shows a ∈ 3
 proof
-  exact membership.of_Less at a, 3 with * , below
+  exact membership.of_Less with * , below
+
+instance symbol.member (c : Config)
+  shows symbol(c) ∈ 3
+proof
+  unfold symbol
+  exact FunctionBetween.apply_closed with *
 
 -- A symbol read from a configuration is a natural below 3.
-theorem symbol.below (c : Set)
-  requires hc : c ∈ configurations
+theorem symbol.below (c : Config)
   shows Nat(symbol(c)) ∧ symbol(c) < 3
 proof
-  have read := symbol.member with hc
+  have read := symbol.member at c with *
   have readNat := natural.member at 3 with read
-  have below := Less.of_membership at symbol(c), 3 with *
-  exact ⟨readNat, below with read⟩
+  exact ⟨readNat, Less.of_membership with read⟩
 
-theorem cellAfter.member (t h b i : Set)
-  requires tapeMember : t ∈ functionSpace(ℕ, 3)
-  requires symbolMember : b ∈ 3
-  requires index : i ∈ ℕ
-  shows cellAfter(t, h, b, i) ∈ 3
+theorem step.halted (M : Machine) (c : Config)
+  requires halted : M.states ≤ c.state
+  shows step(M, c) = c
 proof
-  unfold cellAfter
-  split
-  . exact symbolMember
-  . have function := functionSpace.mem_iff.forward with tapeMember
-    exact FunctionBetween.apply_closed with function, index
+  unfold step
+  simp [halted]
+
+theorem step.running (M : Machine) (c : Config)
+  requires running : c.state < M.states
+  shows step(M, c) = Config.mk(nextState(M, c.state, symbol(c)),
+    writeCell(c.tape, c.head, written(M, c.state, symbol(c))),
+    moveHead(c.head, direction(M, c.state, symbol(c))))
+proof
+  have notHalted : ¬(M.states ≤ c.state) by arith
+  unfold step
+  simp [notHalted]
+
+theorem run.zero (M c : Set)
+  shows run(M, c, 0) = c
+proof
+  rw run
+
+theorem run.succ (M c : Set) (t : Nat)
+  shows run(M, c, t + 1) = step(M, run(M, c, t))
+proof
+  rw run
+
+-- In a working state, a machine goes to one of its states, writes a
+-- symbol, and moves.
+theorem transition.parts (M : Machine) (q a : Set)
+  requires working : q ∈ M.states
+  requires read : a ∈ 3
+  shows Nat(nextState(M, q, a)) ∧ nextState(M, q, a) ≤ M.states + 1 ∧
+    written(M, q, a) ∈ 3 ∧ direction(M, q, a) ∈ moves
+proof
+  have machine : Machine(M) by assumption
+  obtain ⟨shape, statesNat, deltaFunction⟩ := machine
+  have pair := product.pair with working, read
+  have value := FunctionBetween.apply_closed with deltaFunction, pair
+  have front := fst.member with value
+  have first := fst.member with front
+  have second := snd.member with front
+  have third := snd.member with value
+  have target : nextState(M, q, a) ∈ M.states + 2
+    unfold nextState
+    exact first
+  have targetNat := natural.member at M.states + 2 with target
+  have below := Less.of_membership with target
+  have le : nextState(M, q, a) ≤ M.states + 1 by arith
+  have writes : written(M, q, a) ∈ 3
+    unfold written
+    exact second
+  have moved : direction(M, q, a) ∈ moves
+    unfold direction
+    exact third
+  exact ⟨targetNat, le, writes, moved⟩
+
+-- A transition is the triple of its parts.
+theorem transition.shape (M : Machine) (q a : Set)
+  requires working : q ∈ M.states
+  requires read : a ∈ 3
+  shows M.delta(q, a) = ((nextState(M, q, a), written(M, q, a)), direction(M, q, a))
+proof
+  have machine : Machine(M) by assumption
+  obtain ⟨shape, statesNat, deltaFunction⟩ := machine
+  have pair := product.pair with working, read
+  have value := FunctionBetween.apply_closed with deltaFunction, pair
+  obtain ⟨bound, x, hx, m, hm, outer⟩ := product.membership.forward with value
+  obtain ⟨bound2, r, hr, b, hb, inner⟩ := product.membership.forward with hx
+  unfold nextState
+  unfold written
+  unfold direction
+  rw [outer, inner, fst.pair, fst.pair, snd.pair, snd.pair]
 
 theorem writeCell.tape (t h b : Set)
-  requires tapeMember : t ∈ functionSpace(ℕ, 3)
+  requires tapeFunction : t : ℕ → 3
   requires symbolMember : b ∈ 3
-  shows writeCell(t, h, b) ∈ functionSpace(ℕ, 3)
+  shows writeCell(t, h, b) : ℕ → 3
 proof
-  apply functionSpace.mem_iff.backward
   unfold writeCell
   have values : ∀ i ∈ ℕ, cellAfter(t, h, b, i) ∈ 3
     intros i index
-    exact cellAfter.member with tapeMember, symbolMember, index
+    unfold cellAfter
+    split
+    . exact symbolMember
+    . exact FunctionBetween.apply_closed with tapeFunction, index
   typecheck
 
-theorem moveHead.natural (h d : Set)
-  requires headNat : h ∈ ℕ
-  shows moveHead(h, d) ∈ ℕ
+theorem moveHead.natural (h : Nat) (m : Set)
+  shows Nat(moveHead(h, m))
 proof
   unfold moveHead
   split
   . typecheck
   . typecheck
 
-theorem written.member (M : List(ℕ)) (q a : Nat)
-  shows written(M, q, a) ∈ 3
+instance step.config (M : Machine) (c : Config)
+  shows Config(step(M, c))
 proof
-  have three : 3 ≠ 0 by arith
-  have below := mod.less at instruction(M, q, a) / 2, 3 with three
-  unfold written
-  exact symbol.of_less with below
-
-theorem step.configuration (M : List(ℕ)) (c : Set)
-  requires hc : c ∈ configurations
-  shows step(M, c) ∈ configurations
-proof
-  obtain ⟨hq, ht, hh, shape⟩ := configurations.parts with hc
-  have read := symbol.member with hc
-  have readNat := natural.member at 3 with read
-  have cases := Less.or_LessEqual at state(c), workingStates(M) with *
+  have cases := Less.or_LessEqual at c.state, M.states with *
   cases cases with running | halted
-  . rw step.running with running
-    have writes := written.member at M, state(c), symbol(c) with *
-    have newTape := writeCell.tape at tape(c), head(c), written(M, state(c), symbol(c)) with ht, writes
-    have newHead := moveHead.natural at head(c), movesRight(M, state(c), symbol(c)) with hh
-    have newState : target(M, state(c), symbol(c)) ∈ ℕ by typecheck
-    exact config.member with newState, newTape, newHead
+  . have working := membership.of_Less with running
+    obtain ⟨targetNat, targetBound, writes, moves⟩ := transition.parts at M, c.state, symbol(c) with *
+    have tapeFunction := Config.tape_function at c with *
+    have newTape := writeCell.tape at c.tape, c.head, written(M, c.state, symbol(c)) with tapeFunction, writes
+    have newHead := moveHead.natural at c.head, direction(M, c.state, symbol(c)) with *
+    rw step.running with running
+    exact Config.intro with targetNat, newTape
   . rw step.halted with halted
-    exact hc
+    assumption
 
 theorem inputTape.tape (w : List(3))
-  shows inputTape(w) ∈ functionSpace(ℕ, 3)
+  shows inputTape(w) : ℕ → 3
 proof
-  apply functionSpace.mem_iff.backward
   unfold inputTape
   have blank : 0 ∈ 3 by exact symbol.of_less at 0 with *
   have values : ∀ i ∈ ℕ, listCoefficient{3}(0, w, i) ∈ 3
     intros i index
-    exact listCoefficient.closed at 3, 0, w, i with blank
+    exact listCoefficient.closed with blank
   typecheck
 
-theorem startConfig.member (w : List(3))
-  shows startConfig(w) ∈ configurations
+instance startConfig.config (w : List(3))
+  shows Config(startConfig(w))
 proof
-  have tapeMember := inputTape.tape at w with *
+  have tapeFunction := inputTape.tape with *
   unfold startConfig
-  exact config.member with *
+  exact Config.intro with tapeFunction
 
-theorem run.configuration (M : List(ℕ)) (c : Set) (t : Nat)
-  requires hc : c ∈ configurations
-  shows run(M, c, t) ∈ configurations
+instance run.config (M : Machine) (c : Config) (t : Nat)
+  shows Config(run(M, c, t))
 proof
   induction t
   | zero =>
-    rw run.zero
-    exact hc
+    rwa run.zero
   | k + 1 using ih =>
     rw run.succ
-    exact step.configuration with ih
+    exact step.config with *
 
-theorem run.halted_stays (M : List(ℕ)) (c : Set) (s t : Nat)
-  requires hc : c ∈ configurations
-  requires halted : workingStates(M) ≤ (state(run(M, c, s)):N)
+theorem after.zero (M w : Set)
+  shows after(M, w, 0) = startConfig(w)
+proof
+  unfold after
+  rw run.zero
+
+theorem after.succ (M w : Set) (t : Nat)
+  shows after(M, w, t + 1) = step(M, after(M, w, t))
+proof
+  unfold after
+  rw run.succ
+
+instance after.config (M : Machine) (w : List(3)) (t : Nat)
+  shows Config(after(M, w, t))
+proof
+  unfold after
+  exact run.config with *
+
+-- Once halted, a run stays where it is.
+theorem run.halted_stays (M : Machine) (c : Config) (s t : Nat)
+  requires halted : M.states ≤ state(run(M, c, s))
   requires later : s ≤ t
   shows run(M, c, t) = run(M, c, s)
 proof
@@ -265,73 +291,130 @@ proof
     intro atSucc
     have cases : s ≤ k ∨ ¬(s ≤ k) by tauto
     cases cases with earlier | later
-    . have previous := ih with earlier
-      have member := run.configuration at M, c, s with hc
-      obtain ⟨hq, ht, hh, shape⟩ := configurations.parts with member
-      rw [run.succ, previous]
-      exact step.halted with hq, halted
+    . rw [run.succ, ih with earlier]
+      exact step.halted with halted
     . have same : s = k + 1 by arith
       rw same
 
--- Every state reached is at most the reject state, since targets are clipped.
-theorem run.state_le (M : List(ℕ)) (c : Set) (t : Nat)
-  requires hc : c ∈ configurations
-  requires start : state(c) ≤ rejectState(M)
-  shows state(run(M, c, t)) ≤ rejectState(M)
+-- Every state reached is at most the reject state.
+theorem run.state_le (M : Machine) (c : Config) (t : Nat)
+  requires start : c.state ≤ M.states + 1
+  shows state(run(M, c, t)) ≤ M.states + 1
 proof
-  have startNat := (configurations.parts with hc).left
   induction t
   | zero =>
     rw run.zero
     exact start
   | k + 1 using ih =>
-    have member := run.configuration at M, c, k with hc
-    obtain ⟨hq, ht, hh, shape⟩ := configurations.parts with member
-    have read := symbol.member with member
-    have readNat := natural.member at 3 with read
+    have reached := run.config at M, c, k with *
     rw run.succ
-    have cases := Less.or_LessEqual at state(run(M, c, k)), workingStates(M) with *
+    have cases := Less.or_LessEqual at state(run(M, c, k)), M.states with *
     cases cases with running | halted
-    . rw step.running with running
-      rw state.config
-      unfold target
-      exact natMin.le_right with *
+    . have working := membership.of_Less with running
+      obtain ⟨targetNat, targetBound, writes, moves⟩ := transition.parts at M, state(run(M, c, k)), symbol(run(M, c, k)) with *
+      rw step.running with running
+      rw Config.mk.state
+      exact targetBound
     . rw step.halted with halted
       exact ih
 
--- A machine halted at time t is in its accept or its reject state.
-theorem HaltedBy.accept_or_reject (M : List(ℕ)) (w : List(3)) (t : Nat)
-  requires halted : HaltedBy(M, w, t)
-  shows state(run(M, startConfig(w), t)) = acceptState(M) ∨
-    state(run(M, startConfig(w), t)) = rejectState(M)
+theorem after.halted_stays (M : Machine) (w : List(3)) (s t : Nat)
+  requires halted : HaltedBy(M, w, s)
+  requires later : s ≤ t
+  shows after(M, w, t) = after(M, w, s)
 proof
-  have startMember := startConfig.member at w with *
-  have startState : state(startConfig(w)) ≤ rejectState(M)
-    unfold startConfig
-    rw state.config
+  unfold HaltedBy at halted
+  unfold after at halted
+  unfold after
+  exact run.halted_stays with halted, later
+
+theorem HaltedBy.later (M : Machine) (w : List(3)) (s t : Nat)
+  requires halted : HaltedBy(M, w, s)
+  requires later : s ≤ t
+  shows HaltedBy(M, w, t)
+proof
+  have same := after.halted_stays with halted, later
+  unfold HaltedBy
+  unfold HaltedBy at halted
+  rwa same
+
+-- A machine that halts halts at time 0 or at a first step s + 1.
+theorem HaltedBy.first (M w : Set) (t : Nat)
+  requires halted : HaltedBy(M, w, t)
+  shows HaltedBy(M, w, 0) ∨ ∃ s ∈ ℕ, ¬HaltedBy(M, w, s) ∧ HaltedBy(M, w, s + 1)
+proof
+  induction t
+  | zero =>
+    intro atZero
+    left
+    exact atZero
+  | k + 1 using ih =>
+    intro atNext
+    have split : HaltedBy(M, w, k) ∨ ¬HaltedBy(M, w, k) by tauto
+    cases split with before | first
+    . exact ih with before
+    . right
+      exact ⟨k, _, first, atNext⟩
+
+-- A machine that halts by time T halts a first time t₁ ≤ T, running before.
+theorem HaltedBy.first_time (M : Machine) (w : List(3)) (T : Nat)
+  requires halted : HaltedBy(M, w, T)
+  shows ∃ t₁ ∈ ℕ, t₁ ≤ T ∧ HaltedBy(M, w, t₁) ∧
+    ∀ t ∈ ℕ, t < t₁ → state(after(M, w, t)) < M.states
+proof
+  have cases := HaltedBy.first with halted
+  cases cases with atZero | later
+  . refine ⟨0, _, (by arith : 0 ≤ T), atZero, ?_⟩
+    intros t tNat below
+    exfalso
     arith
-  have bound := run.state_le at M, startConfig(w), t with startMember, startState
-  have member := run.configuration at M, startConfig(w), t with startMember
-  have stateNat := (configurations.parts with member).left
+  . obtain ⟨s, sNat, notYet, atNext⟩ := later
+    have bounded : s + 1 ≤ T
+      have order := Less.or_LessEqual at T, s + 1 with *
+      cases order with small | large
+      . exfalso
+        have haltedS := HaltedBy.later at M, w, T, s with halted, (by arith : T ≤ s)
+        exact notYet with haltedS
+      . exact large
+    refine ⟨s + 1, _, bounded, atNext, ?_⟩
+    intros t tNat below
+    have running : ¬HaltedBy(M, w, t)
+      intro haltedT
+      have haltedS := HaltedBy.later at M, w, t, s with haltedT, (by arith : t ≤ s)
+      exact notYet with haltedS
+    unfold HaltedBy at running
+    have reached := after.config at M, w, t with *
+    arith
+
+-- A machine halted at time t is in its accept or its reject state.
+theorem HaltedBy.accept_or_reject (M : Machine) (w : List(3)) (t : Nat)
+  requires halted : HaltedBy(M, w, t)
+  shows state(after(M, w, t)) = acceptState(M) ∨ state(after(M, w, t)) = rejectState(M)
+proof
+  have startState : state(startConfig(w)) ≤ M.states + 1
+    unfold startConfig
+    rw Config.mk.state
+    arith
+  have bound : state(after(M, w, t)) ≤ M.states + 1
+    unfold after
+    exact run.state_le with startState
+  have reached := after.config at M, w, t with *
   unfold HaltedBy at halted
   unfold acceptState
-  unfold rejectState at bound
   unfold rejectState
-  have split : state(run(M, startConfig(w), t)) = workingStates(M) ∨
-    ¬(state(run(M, startConfig(w), t)) = workingStates(M)) by tauto
+  have split : state(after(M, w, t)) = M.states ∨ ¬(state(after(M, w, t)) = M.states) by tauto
   cases split with accepting | other
   . left
     exact accepting
   . right
     arith
 
-theorem Halts.accepts_or_rejects (M : List(ℕ)) (w : List(3))
+theorem Halts.accepts_or_rejects (M : Machine) (w : List(3))
   requires halts : Halts(M, w)
   shows (Accepts(M, w) ∨ Rejects(M, w)) ∧ ¬(Accepts(M, w) ∧ Rejects(M, w))
 proof
-  have startMember := startConfig.member at w with *
   obtain ⟨t, tNat, halted⟩ := halts
-  have either := HaltedBy.accept_or_reject at M, w, t with halted
+  have either := HaltedBy.accept_or_reject with halted
   constructor
   . cases either with accepting | rejecting
     . left
@@ -339,29 +422,22 @@ proof
     . right
       exact ⟨t, tNat, rejecting⟩
   . intro both
-    obtain ⟨accepts, rejects⟩ := both
-    obtain ⟨t1, t1Nat, atAccept⟩ := accepts
-    obtain ⟨t2, t2Nat, atReject⟩ := rejects
-    have order := Less.or_LessEqual at t1, t2 with *
-    cases order with before | after
-    . have firstHalted : workingStates(M) ≤ (state(run(M, startConfig(w), t1)):N)
+    obtain ⟨⟨t₁, t₁Nat, atAccept⟩, ⟨t₂, t₂Nat, atReject⟩⟩ := both
+    unfold acceptState at atAccept
+    unfold rejectState at atReject
+    have order := Less.or_LessEqual at t₁, t₂ with *
+    cases order with before | afterwards
+    . have acceptHalted : HaltedBy(M, w, t₁)
+        unfold HaltedBy
         rw atAccept
-        unfold acceptState
         arith
-      have later : t1 ≤ t2 by arith
-      have same := run.halted_stays at M, startConfig(w), t1, t2 with startMember, firstHalted, later
-      rw same at atReject
-      rw atAccept at atReject
-      unfold acceptState at atReject
-      unfold rejectState at atReject
+      have same := after.halted_stays with acceptHalted, (by arith : t₁ ≤ t₂)
+      rw [same, atAccept] at atReject
       arith
-    . have secondHalted : workingStates(M) ≤ (state(run(M, startConfig(w), t2)):N)
+    . have rejectHalted : HaltedBy(M, w, t₂)
+        unfold HaltedBy
         rw atReject
-        unfold rejectState
         arith
-      have same := run.halted_stays at M, startConfig(w), t2, t1 with startMember, secondHalted, after
-      rw same at atAccept
-      rw atReject at atAccept
-      unfold acceptState at atAccept
-      unfold rejectState at atAccept
+      have same := after.halted_stays with rejectHalted, afterwards
+      rw [same, atReject] at atAccept
       arith

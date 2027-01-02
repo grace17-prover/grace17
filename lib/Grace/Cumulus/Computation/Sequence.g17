@@ -1,155 +1,35 @@
 -- Sequential composition of machines: run M₁, and where M₁ accepts,
--- continue as M₂ on the tape M₁ left. M₁'s instructions keep their states,
--- with its reject state re-pointed at the composite's reject state; M₂'s
--- follow, every state shifted by the number n₁ of M₁'s working states, so
--- M₁'s accept state n₁ is M₂'s start.
+-- continue as M₂ on the tape M₁ left. M₁'s working states keep their
+-- numbers, with its reject state re-pointed at the composite's reject
+-- state; M₂'s follow, every state shifted by the number n₁ of M₁'s working
+-- states, so M₁'s accept state n₁ is M₂'s start.
 -- Part of Cumulus, the Grace17 mathematics library.
 -- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
 -- Released under the Apache License 2.0. See LICENSE in the repository root.
 -- Authors: Grant Passmore
 
 module Grace.Cumulus.Computation.Sequence
-import Halting
+import Turing
+import Nat.SubtractionLemmas
 
 -- M₁'s reject state n₁ + 1 becomes the composite's, n₁ + n₂ + 1.
 def reroute (n₁ n₂ q : Nat) : Nat := if q = n₁ + 1 then n₁ + n₂ + 1 else q
-def firstCode (n₁ n₂ c : Nat) : Nat := 6 * reroute(n₁, n₂, natMin(c / 6, n₁ + 1)) + c % 6
-def secondCode (n₁ n₂ c : Nat) : Nat := 6 * (natMin(c / 6, n₂ + 1) + n₁) + c % 6
 
-def sequence (M₁ M₂ : List(ℕ)) : List(ℕ) :=
-  append{ℕ}(listMap{ℕ}((c ∈ ℕ ↦ secondCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₂), M₂)),
-    listMap{ℕ}((c ∈ ℕ ↦ firstCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₁), M₁)))
+-- The composite in state q reading a: below n₁ it acts as M₁, rerouted;
+-- from n₁ on it acts as M₂ in state q − n₁, shifted by n₁.
+def sequenceAction (M₁ M₂ : Set) (n₁ n₂ q : Nat) (a : Set) : Set :=
+  if q < n₁ then
+    ((reroute(n₁, n₂, nextState(M₁, q, a)), written(M₁, q, a)), direction(M₁, q, a))
+  else
+    (((nextState(M₂, q - n₁, a):N) + n₁, written(M₂, q - n₁, a)), direction(M₂, q - n₁, a))
+
+def sequence (M₁ M₂ : Set) : Set :=
+  Machine.mk((M₁.states:N) + M₂.states, (p ∈ ((M₁.states:N) + M₂.states) × 3 ↦
+    sequenceAction(M₁, M₂, M₁.states, M₂.states, fst(p), snd(p))))
 
 -- A configuration of M₁ read in the composite, and one of M₂.
-def relabel (n₁ n₂ : Nat) (d : Set) : Set := config(reroute(n₁, n₂, state(d)), tape(d), head(d))
-def shiftConfig (n : Nat) (d : Set) : Set := config((state(d):N) + n, tape(d), head(d))
-
--- Instruction codes 6x + (c mod 6) act as c does, with target x.
-theorem code.parts (x c R : Nat)
-  shows natMin((6 * x + c % 6) / 6, R) = natMin(x, R) ∧
-    ((6 * x + c % 6) / 2) % 3 = (c / 2) % 3 ∧ (6 * x + c % 6) % 2 = c % 2
-proof
-  have six : 6 ≠ 0 by arith
-  have two : 2 ≠ 0 by arith
-  have three : 3 ≠ 0 by arith
-  obtain ⟨qNat, cSplit, rSmall⟩ := quotientNat.division at c, 6 with six
-  have rNat : c % 6 ∈ ℕ by typecheck
-  obtain ⟨hNat, rHalf, rParity⟩ := quotientNat.division at c % 6, 2 with two
-  have halfNat : (c % 6) / 2 ∈ ℕ by typecheck
-  have parityNat : (c % 6) % 2 ∈ ℕ by typecheck
-  have halfSmall : (c % 6) / 2 < 3 by arith
-  -- The target.
-  have codeSplit : 6 * x + c % 6 = 6 * x + c % 6 by rfl
-  have target := quotientNat.unique at 6 * x + c % 6, 6, x, c % 6 with six, codeSplit, rSmall
-  -- Halving the code and c.
-  have codeHalf : 6 * x + c % 6 = 2 * (3 * x + (c % 6) / 2) + (c % 6) % 2 by arith
-  have cHalf : c = 2 * (3 * quotientNat(c, 6) + (c % 6) / 2) + (c % 6) % 2 by arith
-  have codeHalves := quotientNat.unique at 6 * x + c % 6, 2, 3 * x + (c % 6) / 2, (c % 6) % 2 with two, codeHalf, rParity
-  have cHalves := quotientNat.unique at c, 2, 3 * quotientNat(c, 6) + (c % 6) / 2, (c % 6) % 2 with two, cHalf, rParity
-  have codeWritten := quotientNat.unique at 3 * x + (c % 6) / 2, 3, x, (c % 6) / 2 with three, (by arith : 3 * x + (c % 6) / 2 = 3 * x + (c % 6) / 2), halfSmall
-  have cWritten := quotientNat.unique at 3 * quotientNat(c, 6) + (c % 6) / 2, 3, quotientNat(c, 6), (c % 6) / 2 with three, (by arith : 3 * quotientNat(c, 6) + (c % 6) / 2 = 3 * quotientNat(c, 6) + (c % 6) / 2), halfSmall
-  rw [target.left, codeHalves.left, cHalves.left, codeWritten.right, cWritten.right, codeHalves.right, cHalves.right]
-  simp
-
-theorem firstCode.function (n₁ n₂ : Nat)
-  shows (c ∈ ℕ ↦ firstCode(n₁, n₂, c)) : ℕ → ℕ
-proof
-  typecheck
-
-theorem secondCode.function (n₁ n₂ : Nat)
-  shows (c ∈ ℕ ↦ secondCode(n₁, n₂, c)) : ℕ → ℕ
-proof
-  typecheck
-
--- The two parts of the composite have lengths 3n₁ and 3n₂.
-theorem sequence.first_length (M₁ M₂ : List(ℕ))
-  shows length{ℕ}(listMap{ℕ}((c ∈ ℕ ↦ firstCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₁), M₁))) = 3 * workingStates(M₁)
-proof
-  have bound := workingStates.bound at M₁ with *
-  have taken := listTake.length at ℕ, M₁, 3 * workingStates(M₁) with bound
-  have function := firstCode.function at workingStates(M₁), workingStates(M₂)
-  rw listMap.length with function
-  exact taken
-
-theorem sequence.second_length (M₁ M₂ : List(ℕ))
-  shows length{ℕ}(listMap{ℕ}((c ∈ ℕ ↦ secondCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₂), M₂))) = 3 * workingStates(M₂)
-proof
-  have bound := workingStates.bound at M₂ with *
-  have taken := listTake.length at ℕ, M₂, 3 * workingStates(M₂) with bound
-  have function := secondCode.function at workingStates(M₁), workingStates(M₂)
-  rw listMap.length with function
-  exact taken
-
-theorem sequence.workingStates (M₁ M₂ : List(ℕ))
-  shows workingStates(sequence(M₁, M₂)) = workingStates(M₁) + workingStates(M₂)
-proof
-  have firstLength := sequence.first_length at M₁, M₂ with *
-  have secondLength := sequence.second_length at M₁, M₂ with *
-  have total : length{ℕ}(sequence(M₁, M₂)) = 3 * (workingStates(M₁) + workingStates(M₂)) + 0
-    unfold sequence
-    rw [length.append, firstLength, secondLength]
-    arith
-  have three : 3 ≠ 0 by arith
-  have zero : 0 < 3 by arith
-  have exact := quotientNat.unique at length{ℕ}(sequence(M₁, M₂)), 3, workingStates(M₁) + workingStates(M₂), 0 with three, total, zero
-  have value := exact.left
-  unfold workingStates at value
-  unfold workingStates
-  exact value
-
-theorem sequence.instruction_first (M₁ M₂ : List(ℕ)) (q a : Nat)
-  requires running : q < workingStates(M₁)
-  requires read : a < 3
-  shows instruction(sequence(M₁, M₂), q, a) = firstCode(workingStates(M₁), workingStates(M₂), instruction(M₁, q, a))
-proof
-  have firstLength := sequence.first_length at M₁, M₂ with *
-  have function := firstCode.function at workingStates(M₁), workingStates(M₂)
-  have bound := workingStates.bound at M₁ with *
-  have taken := listTake.length at ℕ, M₁, 3 * workingStates(M₁) with bound
-  have inside : 3 * q + a < 3 * workingStates(M₁) by arith
-  have insideFirst : 3 * q + a < length{ℕ}(listMap{ℕ}((c ∈ ℕ ↦ firstCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₁), M₁))) by arith
-  have insideTaken : 3 * q + a < length{ℕ}(listTake{ℕ}(3 * workingStates(M₁), M₁)) by arith
-  have secondList : List(ℕ, listMap{ℕ}((c ∈ ℕ ↦ secondCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₂), M₂))) by typecheck
-  have firstList : List(ℕ, listMap{ℕ}((c ∈ ℕ ↦ firstCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₁), M₁))) by typecheck
-  have appended := listCoefficient.append_left at ℕ, 0, listMap{ℕ}((c ∈ ℕ ↦ firstCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₁), M₁)), listMap{ℕ}((c ∈ ℕ ↦ secondCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₂), M₂)), 3 * q + a with insideFirst
-  have zeroNat : 0 ∈ ℕ by typecheck
-  have defaults := listCoefficient.congr_default at ℕ, 0, (c ∈ ℕ ↦ firstCode(workingStates(M₁), workingStates(M₂), c))(0), listMap{ℕ}((c ∈ ℕ ↦ firstCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₁), M₁)), 3 * q + a with insideFirst
-  have mapped := listCoefficient.map at ℕ, ℕ, (c ∈ ℕ ↦ firstCode(workingStates(M₁), workingStates(M₂), c)), 0, listTake{ℕ}(3 * workingStates(M₁), M₁), 3 * q + a with function, zeroNat
-  have second := listTake.coefficient at ℕ, 0, M₁, 3 * workingStates(M₁), 3 * q + a with inside
-  have entryNat : listCoefficient{ℕ}(0, M₁, 3 * q + a) ∈ ℕ by typecheck
-  unfold instruction
-  unfold sequence
-  rw [appended, defaults, mapped, second]
-  simp
-
-theorem sequence.instruction_second (M₁ M₂ : List(ℕ)) (q a : Nat)
-  requires running : q < workingStates(M₂)
-  requires read : a < 3
-  shows instruction(sequence(M₁, M₂), workingStates(M₁) + q, a) =
-    secondCode(workingStates(M₁), workingStates(M₂), instruction(M₂, q, a))
-proof
-  have firstLength := sequence.first_length at M₁, M₂ with *
-  have function := secondCode.function at workingStates(M₁), workingStates(M₂)
-  have bound := workingStates.bound at M₂ with *
-  have taken := listTake.length at ℕ, M₂, 3 * workingStates(M₂) with bound
-  have inside : 3 * q + a < 3 * workingStates(M₂) by arith
-  have insideSecond : 3 * q + a < length{ℕ}(listMap{ℕ}((c ∈ ℕ ↦ secondCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₂), M₂)))
-    rw listMap.length with function
-    arith
-  have secondList : List(ℕ, listMap{ℕ}((c ∈ ℕ ↦ secondCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₂), M₂))) by typecheck
-  have firstList : List(ℕ, listMap{ℕ}((c ∈ ℕ ↦ firstCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₁), M₁))) by typecheck
-  have appended := listCoefficient.append_right at ℕ, 0, listMap{ℕ}((c ∈ ℕ ↦ firstCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₁), M₁)), listMap{ℕ}((c ∈ ℕ ↦ secondCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₂), M₂)), 3 * q + a with *
-  rw firstLength at appended
-  have index : 3 * (workingStates(M₁) + q) + a = 3 * q + a + 3 * workingStates(M₁) by arith
-  have zeroNat : 0 ∈ ℕ by typecheck
-  have defaults := listCoefficient.congr_default at ℕ, 0, (c ∈ ℕ ↦ secondCode(workingStates(M₁), workingStates(M₂), c))(0), listMap{ℕ}((c ∈ ℕ ↦ secondCode(workingStates(M₁), workingStates(M₂), c)), listTake{ℕ}(3 * workingStates(M₂), M₂)), 3 * q + a with insideSecond
-  have mapped := listCoefficient.map at ℕ, ℕ, (c ∈ ℕ ↦ secondCode(workingStates(M₁), workingStates(M₂), c)), 0, listTake{ℕ}(3 * workingStates(M₂), M₂), 3 * q + a with function, zeroNat
-  have second := listTake.coefficient at ℕ, 0, M₂, 3 * workingStates(M₂), 3 * q + a with inside
-  have entryNat : listCoefficient{ℕ}(0, M₂, 3 * q + a) ∈ ℕ by typecheck
-  unfold instruction
-  unfold sequence
-  rw [index, appended, defaults, mapped, second]
-  simp
+def relabel (n₁ n₂ : Nat) (d : Set) : Set := Config.mk(reroute(n₁, n₂, d.state), d.tape, d.head)
+def shiftConfig (n : Nat) (d : Set) : Set := Config.mk((d.state:N) + n, d.tape, d.head)
 
 theorem reroute.le (n₁ n₂ x : Nat)
   requires bound : x ≤ n₁ + 1
@@ -168,116 +48,146 @@ proof
   unfold reroute
   simp [different]
 
--- While M₁ runs, the composite takes M₁'s steps, relabelled.
-theorem sequence.step_first (M₁ M₂ : List(ℕ)) (d : Set)
-  requires hd : d ∈ configurations
-  requires running : state(d) < workingStates(M₁)
-  shows step(sequence(M₁, M₂), d) = relabel(workingStates(M₁), workingStates(M₂), step(M₁, d))
+-- Each action of the composite goes to a state at most n₁ + n₂ + 1.
+instance sequence.machine (M₁ M₂ : Machine)
+  shows Machine(sequence(M₁, M₂))
 proof
-  obtain ⟨hq, ht, hh, shape⟩ := configurations.parts with hd
-  obtain ⟨readNat, readBelow⟩ := symbol.below with hd
-  have states := sequence.workingStates at M₁, M₂ with *
-  have runningS : state(d) < workingStates(sequence(M₁, M₂)) by arith
-  have code := sequence.instruction_first at M₁, M₂, state(d), symbol(d) with running, readBelow
-  have clipNat : natMin(instruction(M₁, state(d), symbol(d)) / 6, workingStates(M₁) + 1) ∈ ℕ by typecheck
-  have clipLe := natMin.le_right at instruction(M₁, state(d), symbol(d)) / 6, workingStates(M₁) + 1
-  have reroutedLe := reroute.le at workingStates(M₁), workingStates(M₂), natMin(instruction(M₁, state(d), symbol(d)) / 6, workingStates(M₁) + 1) with clipLe
-  have reroutedNat : reroute(workingStates(M₁), workingStates(M₂), natMin(instruction(M₁, state(d), symbol(d)) / 6, workingStates(M₁) + 1)) ∈ ℕ by typecheck
-  obtain ⟨targetPart, writtenPart, movePart⟩ := code.parts at reroute(workingStates(M₁), workingStates(M₂), natMin(instruction(M₁, state(d), symbol(d)) / 6, workingStates(M₁) + 1)), instruction(M₁, state(d), symbol(d)), workingStates(M₁) + workingStates(M₂) + 1
-  have targetS : target(sequence(M₁, M₂), state(d), symbol(d)) = reroute(workingStates(M₁), workingStates(M₂), target(M₁, state(d), symbol(d)))
-    unfold target
-    rw code
-    unfold firstCode
-    unfold rejectState
-    rw [states, targetPart]
-    rw natMin.of_le with reroutedLe
-  have writtenS : written(sequence(M₁, M₂), state(d), symbol(d)) = written(M₁, state(d), symbol(d))
-    unfold written
-    rw code
-    unfold firstCode
-    rw writtenPart
-  have movesS : movesRight(sequence(M₁, M₂), state(d), symbol(d)) = movesRight(M₁, state(d), symbol(d))
-    unfold movesRight
-    rw code
-    unfold firstCode
-    rw movePart
-  have stepS := step.running at sequence(M₁, M₂), d with hq, runningS
-  have stepM := step.running at M₁, d with hq, running
-  rw [stepS, stepM]
+  have statesNat : Nat((M₁.states:N) + (M₂.states:N)) by typecheck
+  have values : ∀ p ∈ ((M₁.states:N) + (M₂.states:N)) × 3,
+      sequenceAction(M₁, M₂, M₁.states, M₂.states, fst(p), snd(p)) ∈
+        ((M₁.states:N) + (M₂.states:N) + 2) × 3 × moves
+    intros p hp
+    obtain ⟨bound, q, hq, a, ha, shape⟩ := product.membership.forward with hp
+    rw [shape, fst.pair, snd.pair]
+    have qNat := natural.member at (M₁.states:N) + (M₂.states:N) with hq
+    have below := Less.of_membership with hq
+    unfold sequenceAction
+    split
+    . have working := membership.of_Less with h
+      obtain ⟨targetNat, targetBound, writes, moved⟩ := transition.parts with working, ha
+      have rerouted := reroute.le at M₁.states, M₂.states, nextState(M₁, q, a) with targetBound
+      have target := membership.of_Less at reroute(M₁.states, M₂.states, nextState(M₁, q, a)), (M₁.states:N) + (M₂.states:N) + 2 with *, (by arith : reroute(M₁.states, M₂.states, nextState(M₁, q, a)) < (M₁.states:N) + (M₂.states:N) + 2)
+      have front := product.pair with target, writes
+      exact product.pair with front, moved
+    . have restore := sub.add_cancel_left with (by arith : M₁.states ≤ q)
+      have working := membership.of_Less at q - M₁.states, M₂.states with *, (by arith : q - M₁.states < M₂.states)
+      obtain ⟨targetNat, targetBound, writes, moved⟩ := transition.parts with working, ha
+      have target := membership.of_Less at (nextState(M₂, q - M₁.states, a):N) + (M₁.states:N), (M₁.states:N) + (M₂.states:N) + 2 with *, (by arith : (nextState(M₂, q - M₁.states, a):N) + (M₁.states:N) < (M₁.states:N) + (M₂.states:N) + 2)
+      have front := product.pair with target, writes
+      exact product.pair with front, moved
+  have delta : (p ∈ ((M₁.states:N) + (M₂.states:N)) × 3 ↦ sequenceAction(M₁, M₂, M₁.states, M₂.states, fst(p), snd(p))) :
+      ((M₁.states:N) + (M₂.states:N)) × 3 → ((M₁.states:N) + (M₂.states:N) + 2) × 3 × moves by typecheck
+  unfold sequence
+  exact Machine.intro with delta
+
+theorem sequence.action (M₁ M₂ : Machine) (q a : Set)
+  requires state : q ∈ (M₁.states:N) + (M₂.states:N)
+  requires read : a ∈ 3
+  shows delta(sequence(M₁, M₂))(q, a) = sequenceAction(M₁, M₂, M₁.states, M₂.states, q, a)
+proof
+  have pair := product.pair with state, read
+  rw sequence.delta
+  unfold call2
+  simp
+  rw [fst.pair, snd.pair]
+
+-- Below n₁ the composite acts as M₁, rerouted.
+theorem sequence.first (M₁ M₂ : Machine) (q : Nat) (a : Set)
+  requires running : q < M₁.states
+  requires read : a ∈ 3
+  shows nextState(sequence(M₁, M₂), q, a) = reroute(M₁.states, M₂.states, nextState(M₁, q, a)) ∧
+    written(sequence(M₁, M₂), q, a) = written(M₁, q, a) ∧
+    direction(sequence(M₁, M₂), q, a) = direction(M₁, q, a)
+proof
+  have state := membership.of_Less at q, (M₁.states:N) + (M₂.states:N) with *, (by arith : q < (M₁.states:N) + (M₂.states:N))
+  have action := sequence.action with state, read
+  unfold sequenceAction at action
+  simp [running] at action
+  unfold nextState
+  unfold written
+  unfold direction
+  rw action
+  rw [fst.pair, fst.pair, snd.pair, snd.pair]
+  unfold nextState
+  unfold written
+  unfold direction
+  exact ⟨rfl, rfl, rfl⟩
+
+-- From n₁ on the composite acts as M₂, shifted by n₁.
+theorem sequence.second (M₁ M₂ : Machine) (r : Nat) (a : Set)
+  requires running : r < M₂.states
+  requires read : a ∈ 3
+  shows nextState(sequence(M₁, M₂), (M₁.states:N) + r, a) = (nextState(M₂, r, a):N) + (M₁.states:N) ∧
+    written(sequence(M₁, M₂), (M₁.states:N) + r, a) = written(M₂, r, a) ∧
+    direction(sequence(M₁, M₂), (M₁.states:N) + r, a) = direction(M₂, r, a)
+proof
+  have state := membership.of_Less at (M₁.states:N) + r, (M₁.states:N) + (M₂.states:N) with *, (by arith : (M₁.states:N) + r < (M₁.states:N) + (M₂.states:N))
+  have action := sequence.action with state, read
+  have notFirst : ¬((M₁.states:N) + r < M₁.states) by arith
+  have back := sub.add_left at r, M₁.states
+  unfold sequenceAction at action
+  simp [notFirst] at action
+  rw back at action
+  unfold nextState
+  unfold written
+  unfold direction
+  rw action
+  rw [fst.pair, fst.pair, snd.pair, snd.pair]
+  unfold nextState
+  unfold written
+  unfold direction
+  exact ⟨rfl, rfl, rfl⟩
+
+-- While M₁ runs, the composite takes M₁'s steps, relabelled.
+theorem sequence.step_first (M₁ M₂ : Machine) (d : Config)
+  requires running : d.state < M₁.states
+  shows step(sequence(M₁, M₂), d) = relabel(M₁.states, M₂.states, step(M₁, d))
+proof
+  obtain ⟨target, writes, moves⟩ := sequence.first at M₁, M₂, d.state, symbol(d) with running, (symbol.member at d with *)
+  have runningS : d.state < states(sequence(M₁, M₂))
+    rw sequence.states
+    arith
+  rw [step.running with runningS, step.running with running]
   unfold relabel
-  rw [state.config, tape.config, head.config, targetS, writtenS, movesS]
+  rw [Config.mk.state, Config.mk.tape, Config.mk.head, target, writes, moves]
 
 -- Shifted by n₁, the composite takes M₂'s steps.
-theorem sequence.step_second (M₁ M₂ : List(ℕ)) (d : Set)
-  requires hd : d ∈ configurations
-  requires bounded : state(d) ≤ rejectState(M₂)
-  shows step(sequence(M₁, M₂), shiftConfig(workingStates(M₁), d)) = shiftConfig(workingStates(M₁), step(M₂, d))
+theorem sequence.step_second (M₁ M₂ : Machine) (d : Config)
+  requires bounded : d.state ≤ (M₂.states:N) + 1
+  shows step(sequence(M₁, M₂), shiftConfig(M₁.states, d)) = shiftConfig(M₁.states, step(M₂, d))
 proof
-  obtain ⟨hq, ht, hh, shape⟩ := configurations.parts with hd
-  obtain ⟨readNat, readBelow⟩ := symbol.below with hd
-  have states := sequence.workingStates at M₁, M₂ with *
-  have shiftedNat : (state(d):N) + workingStates(M₁) ∈ ℕ by typecheck
-  have shiftedState : state(shiftConfig(workingStates(M₁), d)) = (state(d):N) + workingStates(M₁)
+  have shifted : Config(shiftConfig(M₁.states, d))
     unfold shiftConfig
-    rw state.config
-  have shiftedSymbol : symbol(shiftConfig(workingStates(M₁), d)) = symbol(d)
+    exact Config.intro with *
+  have shiftedState : state(shiftConfig(M₁.states, d)) = (M₁.states:N) + d.state
     unfold shiftConfig
+    rw Config.mk.state
+    arith
+  have shiftedTape : tape(shiftConfig(M₁.states, d)) = d.tape
+    unfold shiftConfig
+    rw Config.mk.tape
+  have shiftedHead : head(shiftConfig(M₁.states, d)) = d.head
+    unfold shiftConfig
+    rw Config.mk.head
+  have shiftedSymbol : symbol(shiftConfig(M₁.states, d)) = symbol(d)
     unfold symbol
-    rw [tape.config, head.config]
-  have shiftedTape : tape(shiftConfig(workingStates(M₁), d)) = tape(d)
-    unfold shiftConfig
-    rw tape.config
-  have shiftedHead : head(shiftConfig(workingStates(M₁), d)) = head(d)
-    unfold shiftConfig
-    rw head.config
-  have cases := Less.or_LessEqual at state(d), workingStates(M₂) with *
+    rw [shiftedTape, shiftedHead]
+  have cases := Less.or_LessEqual at d.state, M₂.states with *
   cases cases with running | halted
-  . have runningS : state(shiftConfig(workingStates(M₁), d)) < workingStates(sequence(M₁, M₂))
-      rw [shiftedState, states]
+  . obtain ⟨target, writes, moves⟩ := sequence.second at M₁, M₂, d.state, symbol(d) with running, (symbol.member at d with *)
+    have runningS : state(shiftConfig(M₁.states, d)) < states(sequence(M₁, M₂))
+      rw [shiftedState, sequence.states]
       arith
-    have code := sequence.instruction_second at M₁, M₂, state(d), symbol(d) with running, readBelow
-    have index : (state(d):N) + workingStates(M₁) = workingStates(M₁) + state(d) by arith
-    have clipNat : natMin(instruction(M₂, state(d), symbol(d)) / 6, workingStates(M₂) + 1) ∈ ℕ by typecheck
-    have clipLe := natMin.le_right at instruction(M₂, state(d), symbol(d)) / 6, workingStates(M₂) + 1
-    have shiftLe : natMin(instruction(M₂, state(d), symbol(d)) / 6, workingStates(M₂) + 1) + workingStates(M₁) ≤ workingStates(M₁) + workingStates(M₂) + 1 by arith
-    have shiftNat : natMin(instruction(M₂, state(d), symbol(d)) / 6, workingStates(M₂) + 1) + workingStates(M₁) ∈ ℕ by typecheck
-    obtain ⟨targetPart, writtenPart, movePart⟩ := code.parts at natMin(instruction(M₂, state(d), symbol(d)) / 6, workingStates(M₂) + 1) + workingStates(M₁), instruction(M₂, state(d), symbol(d)), workingStates(M₁) + workingStates(M₂) + 1
-    have targetS : target(sequence(M₁, M₂), workingStates(M₁) + state(d), symbol(d)) = (target(M₂, state(d), symbol(d)):N) + workingStates(M₁)
-      unfold target
-      rw code
-      unfold secondCode
-      unfold rejectState
-      rw [states, targetPart]
-      rw natMin.of_le with shiftLe
-    have writtenS : written(sequence(M₁, M₂), workingStates(M₁) + state(d), symbol(d)) = written(M₂, state(d), symbol(d))
-      unfold written
-      rw code
-      unfold secondCode
-      rw writtenPart
-    have movesS : movesRight(sequence(M₁, M₂), workingStates(M₁) + state(d), symbol(d)) = movesRight(M₂, state(d), symbol(d))
-      unfold movesRight
-      rw code
-      unfold secondCode
-      rw movePart
-    have stateNatS : state(shiftConfig(workingStates(M₁), d)) ∈ ℕ
-      rw shiftedState
-      exact shiftedNat
-    have stepS := step.running at sequence(M₁, M₂), shiftConfig(workingStates(M₁), d) with stateNatS, runningS
-    have stepM := step.running at M₂, d with hq, running
-    rw [stepS, stepM, shiftedState, shiftedSymbol, shiftedTape, shiftedHead, index, targetS, writtenS, movesS]
+    rw [step.running with runningS, step.running with running]
+    rw [shiftedState, shiftedSymbol, shiftedTape, shiftedHead, target, writes, moves]
     unfold shiftConfig
-    rw [state.config, tape.config, head.config]
-  . have haltedS : workingStates(sequence(M₁, M₂)) ≤ state(shiftConfig(workingStates(M₁), d))
-      rw [shiftedState, states]
+    rw [Config.mk.state, Config.mk.tape, Config.mk.head]
+  . have haltedS : states(sequence(M₁, M₂)) ≤ state(shiftConfig(M₁.states, d))
+      rw [shiftedState, sequence.states]
       arith
-    have stateNatS : state(shiftConfig(workingStates(M₁), d)) ∈ ℕ
-      rw shiftedState
-      exact shiftedNat
-    have stepS := step.halted at sequence(M₁, M₂), shiftConfig(workingStates(M₁), d) with stateNatS, haltedS
-    have stepM := step.halted at M₂, d with hq, halted
-    rw [stepS, stepM]
+    rw [step.halted with haltedS, step.halted with halted]
 
-theorem run.add (M : List(ℕ)) (c : Set) (t s : Nat)
+theorem run.add (M c : Set) (t s : Nat)
   shows run(M, c, t + s) = run(M, run(M, c, t), s)
 proof
   induction s
@@ -286,88 +196,75 @@ proof
     have shift : t + (k + 1) = (t + k) + 1 by arith
     rw [shift, run.succ, run.succ, ih]
 
-theorem relabel.same (n₁ n₂ : Nat) (d : Set)
-  requires hd : d ∈ configurations
-  requires bound : state(d) ≤ n₁
+theorem relabel.same (n₁ n₂ : Nat) (d : Config)
+  requires bound : d.state ≤ n₁
   shows relabel(n₁, n₂, d) = d
 proof
-  obtain ⟨hq, ht, hh, shape⟩ := configurations.parts with hd
+  have config : Config(d) by assumption
+  have shape := Config.eta with config.left
   unfold relabel
-  rw reroute.below with bound
-  rw ← shape
+  rw [reroute.below with bound, ← shape]
 
-theorem sequence.run_first (M₁ M₂ : List(ℕ)) (c : Set) (t : Nat)
-  requires hc : c ∈ configurations
-  requires start : state(c) ≤ workingStates(M₁)
-  requires earlier : ∀ s ∈ ℕ, s < t → state(run(M₁, c, s)) < workingStates(M₁)
-  shows run(sequence(M₁, M₂), c, t) = relabel(workingStates(M₁), workingStates(M₂), run(M₁, c, t))
+theorem sequence.run_first (M₁ M₂ : Machine) (c : Config) (t : Nat)
+  requires start : c.state ≤ M₁.states
+  requires earlier : ∀ s ∈ ℕ, s < t → state(run(M₁, c, s)) < M₁.states
+  shows run(sequence(M₁, M₂), c, t) = relabel(M₁.states, M₂.states, run(M₁, c, t))
 proof
   induction t
   | zero =>
     intro before
     rw [run.zero, run.zero]
-    rw relabel.same with hc, start
+    rw relabel.same with start
   | k + 1 using ih =>
     intro before
-    have kNat : k ∈ ℕ by typecheck
-    have beforeK : ∀ s ∈ ℕ, s < k → state(run(M₁, c, s)) < workingStates(M₁)
+    have beforeK : ∀ s ∈ ℕ, s < k → state(run(M₁, c, s)) < M₁.states
       intros s sNat sBelow
-      have sLess : s < k + 1 by arith
-      exact before with s, sNat, sLess
+      exact before with s, (by arith : s < k + 1)
+    have runningK := before with k, (by arith : k < k + 1)
     have same := ih with beforeK
-    have kLess : k < k + 1 by arith
-    have runningK := before with k, kNat, kLess
-    have member := run.configuration at M₁, c, k with hc
-    have bound : state(run(M₁, c, k)) ≤ workingStates(M₁) by arith
-    rw relabel.same with member, bound at same
+    rw relabel.same with (by arith : state(run(M₁, c, k)) ≤ M₁.states) at same
     rw [run.succ, run.succ, same]
-    exact sequence.step_first at M₁, M₂, run(M₁, c, k) with member, runningK
+    exact sequence.step_first with runningK
 
-theorem sequence.run_second (M₁ M₂ : List(ℕ)) (d : Set) (s : Nat)
-  requires hd : d ∈ configurations
-  requires bounded : state(d) ≤ rejectState(M₂)
-  shows run(sequence(M₁, M₂), shiftConfig(workingStates(M₁), d), s) = shiftConfig(workingStates(M₁), run(M₂, d, s))
+theorem sequence.run_second (M₁ M₂ : Machine) (d : Config) (s : Nat)
+  requires bounded : d.state ≤ (M₂.states:N) + 1
+  shows run(sequence(M₁, M₂), shiftConfig(M₁.states, d), s) = shiftConfig(M₁.states, run(M₂, d, s))
 proof
   induction s
   | zero => rw [run.zero, run.zero]
   | k + 1 using ih =>
-    have member := run.configuration at M₂, d, k with hd
-    have stays := run.state_le at M₂, d, k with hd, bounded
+    have stays := run.state_le with bounded
     rw [run.succ, run.succ, ih]
-    exact sequence.step_second at M₁, M₂, run(M₂, d, k) with member, stays
+    exact sequence.step_second with stays
 
 -- The composite runs M₁ until it accepts at t₁, then M₂ on what M₁ left.
-theorem sequence.run (M₁ M₂ : List(ℕ)) (w : List(3)) (t₁ s : Nat)
-  requires first : state(run(M₁, startConfig(w), t₁)) = acceptState(M₁)
-  requires earlier : ∀ t ∈ ℕ, t < t₁ → state(run(M₁, startConfig(w), t)) < workingStates(M₁)
-  shows run(sequence(M₁, M₂), startConfig(w), t₁ + s) =
-    shiftConfig(workingStates(M₁), run(M₂, config(0, tape(run(M₁, startConfig(w), t₁)), head(run(M₁, startConfig(w), t₁))), s))
+theorem sequence.run (M₁ M₂ : Machine) (w : List(3)) (t₁ s : Nat)
+  requires first : state(after(M₁, w, t₁)) = acceptState(M₁)
+  requires earlier : ∀ t ∈ ℕ, t < t₁ → state(after(M₁, w, t)) < M₁.states
+  shows after(sequence(M₁, M₂), w, t₁ + s) =
+    shiftConfig(M₁.states, run(M₂, Config.mk(0, tape(after(M₁, w, t₁)), head(after(M₁, w, t₁))), s))
 proof
-  have startMember := startConfig.member at w with *
-  have startState : state(startConfig(w)) ≤ workingStates(M₁)
+  have startState : state(startConfig(w)) ≤ M₁.states
     unfold startConfig
-    rw state.config
+    rw Config.mk.state
     arith
-  have firstPart := sequence.run_first at M₁, M₂, startConfig(w), t₁ with startMember, startState, earlier
-  have member := run.configuration at M₁, startConfig(w), t₁ with startMember
-  obtain ⟨hq, ht, hh, shape⟩ := configurations.parts with member
-  have zeroNat : 0 ∈ ℕ by typecheck
-  have restart := config.member at 0, tape(run(M₁, startConfig(w), t₁)), head(run(M₁, startConfig(w), t₁)) with zeroNat, ht, hh
-  have restartState : state(config(0, tape(run(M₁, startConfig(w), t₁)), head(run(M₁, startConfig(w), t₁)))) ≤ rejectState(M₂)
-    rw state.config
-    unfold rejectState
+  unfold after at earlier
+  have firstPart := sequence.run_first at M₁, M₂, startConfig(w), t₁ with startState, earlier
+  have restart : Config(Config.mk(0, tape(after(M₁, w, t₁)), head(after(M₁, w, t₁))))
+    exact Config.intro with *
+  have restartState : state(Config.mk(0, tape(after(M₁, w, t₁)), head(after(M₁, w, t₁)))) ≤ (M₂.states:N) + 1
+    rw Config.mk.state
     arith
-  have handoff : relabel(workingStates(M₁), workingStates(M₂), run(M₁, startConfig(w), t₁)) =
-      shiftConfig(workingStates(M₁), config(0, tape(run(M₁, startConfig(w), t₁)), head(run(M₁, startConfig(w), t₁))))
-    have acceptBound : state(run(M₁, startConfig(w), t₁)) ≤ workingStates(M₁)
-      rw first
-      unfold acceptState
-      arith
+  have handoff : relabel(M₁.states, M₂.states, after(M₁, w, t₁)) =
+      shiftConfig(M₁.states, Config.mk(0, tape(after(M₁, w, t₁)), head(after(M₁, w, t₁))))
+    unfold acceptState at first
     unfold relabel
-    rw reroute.below with acceptBound
+    rw reroute.below with (by arith : state(after(M₁, w, t₁)) ≤ M₁.states)
     unfold shiftConfig
-    rw [state.config, tape.config, head.config, first]
-    unfold acceptState
+    rw [Config.mk.state, Config.mk.tape, Config.mk.head, first]
     rw add.left_unit
+  unfold after
+  unfold after at handoff
+  unfold after at restartState
   rw [run.add, firstPart, handoff]
-  exact sequence.run_second at M₁, M₂, config(0, tape(run(M₁, startConfig(w), t₁)), head(run(M₁, startConfig(w), t₁))), s with restart, restartState
+  exact sequence.run_second with restartState
