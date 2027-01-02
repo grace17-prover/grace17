@@ -396,15 +396,14 @@ the rows gives sign(f) · det N. What remains is
 this argument in `determinant.product`, and states it for the matrix ring as
 
 ```g17 fragment
-theorem Matrix.det_mul (M N P : R ^ n × n)
-  requires product : P = M * N
-  shows det(P) = det(M) * det(N)
+theorem Matrix.det_mul (M N : R ^ n × n)
+  shows det(M * N) = det(M) * det(N)
 ```
 
 Its first corollary: if M has a right inverse N, then det M is a unit. On
 paper, det M · det N = det(MN) = det 1 = 1:
 
-```g17 import=Grace.Cumulus.Algebra.Ring.DeterminantProduct
+```g17 import=Grace.Cumulus.Algebra.Ring.MatrixDeterminant
 section Inverses
 variable (R : Set) (n : Nat)
 hypothesis comm : CommRing(R)
@@ -413,24 +412,18 @@ theorem det.unit_of_right_inverse (M N : R ^ n × n)
   requires inverse : M * N = matrixRing(R, n)[1]
   shows det(M) * det(N) = R[1]
 proof
-  have parts := CommRing.parts with comm
-  have one := Matrix.of_mem at matrixRing(R, n)[1], R, n with (Ring.one_mem with *)
-  have reversed : matrixRing(R, n)[1] = M * N
-    rw inverse
-  have multiplicative := Matrix.det_mul at R, n, M, N, matrixRing(R, n)[1] with *
-  have identity := determinant.identity at Ring.carrier(R), Ring.add(R), Ring.zero(R),
-    Ring.neg(R), Ring.mul(R), Ring.one(R), n with parts
-  rw [matrixRing.oneOf] at multiplicative
-  unfold oneMatrix at multiplicative
-  rw identity at multiplicative
-  cc
+  have identity := Matrix.one_matrix at R, n with comm
+  rw [← Matrix.det_mul, inverse]
+  exact Matrix.det_one with comm, identity
 
 end Inverses
 ```
 
-The identity of the matrix ring is `oneMatrix(R, n)`, which unfolds to the
-unbundled `identityMatrix`, whose determinant `determinant.identity` gives.
-Then `cc` closes the goal from R[1] = det M · det N. The converse has an
+The proof is the paper proof: rewrite det M · det N back to det(MN) with
+`Matrix.det_mul`, replace MN by the identity, and finish with
+`Matrix.det_one`. The identity needs one fact first: `det` reads its
+argument as an n × n matrix over R, and `Matrix.one_matrix` says that the
+identity of the matrix ring is one. The converse has an
 explicit inverse: `Matrix.mul_adj` says that M · adj(M) is det M times the
 identity, and when u · det M = 1, `Matrix.mul_inverse` makes u · adj(M) a
 right inverse of M. Cramer's rule is `Matrix.cramer`. And the
@@ -438,8 +431,10 @@ characteristic polynomial `charpoly(M)`, defined by a determinant, is
 annihilated by M: `Matrix.cayley_hamilton` proves
 `evalAt(M)(charpoly(M)) = matrixRing(R, n)[0]` over every commutative ring.
 
-*Try it.* Step through `det.unit_of_right_inverse` and read
-`multiplicative` after each of the three lines that change it.
+*Try it.* Delete the line `have identity := …` and read what the last
+step reports: without the fact that the identity is an n × n matrix over
+R, `det` cannot read it.
+<!-- VERIFY: run this Try-it once; the round 2 notes say the guard is needed -->
 
 ## Inner products, projection, and Gram–Schmidt
 
@@ -512,10 +507,8 @@ section Determinants
 variable (R : Set) (n : Nat)
 hypothesis comm : CommRing(R)
 
-theorem exercise.det_swap (M N P Q : R ^ n × n)
-  requires first : P = M * N
-  requires second : Q = N * M
-  shows det(P) = det(Q)
+theorem exercise.det_swap (M N : R ^ n × n)
+  shows det(M * N) = det(N * M)
 proof
   sorry
 
@@ -537,16 +530,12 @@ section Determinants
 variable (R : Set) (n : Nat)
 hypothesis comm : CommRing(R)
 
-theorem solution.det_swap (M N P Q : R ^ n × n)
-  requires first : P = M * N
-  requires second : Q = N * M
-  shows det(P) = det(Q)
+theorem solution.det_swap (M N : R ^ n × n)
+  shows det(M * N) = det(N * M)
 proof
-  have left := Matrix.det_mul at R, n, M, N, P with *
-  have right := Matrix.det_mul at R, n, N, M, Q with *
+  rw [Matrix.det_mul, Matrix.det_mul]
   have detM := Matrix.det_mem at R, n, M with *
   have detN := Matrix.det_mem at R, n, N with *
-  rw [left, right]
   ring
 
 end Determinants
