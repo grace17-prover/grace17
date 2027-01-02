@@ -10,7 +10,8 @@
 <a id="about-the-book"></a>
 This book teaches you how to do mathematics in the Grace17 proof assistant.
 Each chapter focuses on an area of mathematics, shows how to define its
-core concepts and state beautiful theorems set-theoretically, proves them
+core concepts and state some of its beautiful theorems set-theoretically,
+proves them
 formally in Grace17, and ends with exercises. Every example is
 proved by the Grace17 kernel using the axioms of set theory, and each one
 opens in the Workbench, so you can explore it interactively: step through
