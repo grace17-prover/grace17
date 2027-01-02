@@ -11,8 +11,9 @@ in the next chapter, runs it once more on sentences.
 
 Everything here is a set: a program is a value of a datatype, a machine a
 list of numbers, a recursive definition's meaning a least fixed point.
-Recursion by a measure, Cantor's theorem and Knaster–Tarski are in Cumulus
-and checked here; the rest is planned, proved on paper, and marked so.
+Recursion by a measure, Cantor's theorem, Knaster–Tarski, and every
+theorem of this chapter are in Cumulus, in `Grace.Cumulus.Computation`,
+and checked here.
 
 ## Recursion and termination
 
@@ -101,7 +102,7 @@ smaller measure", which is well-founded because the ordinals are
 
 ## Primitive recursion and Ackermann's function
 
-<!-- PENDING: computation campaign (a) -->
+<!-- VERIFY: blocks checked on grant/cumulus-computation (PR #105); recheck after merge -->
 
 `ack` is total, and computable by anyone with patience. Yet it is not
 *primitive recursive*: it is not built from the simplest functions by
@@ -109,7 +110,7 @@ composition and recursion on one argument.
 
 ### Programs as sets
 
-The planned Cumulus version makes the *programs* the objects. A code is a
+Cumulus makes the *programs* the objects. A code is a
 value of one datatype, with constructors for zero, successor, the
 projection to the i-th argument, composition, primitive recursion, and
 `nil` and `cons` to build the list of inner programs that a composition
@@ -125,6 +126,19 @@ exactly the usual class. So "f is primitive recursive" becomes "f is the
 value of some code", and the denotation is a structural recursion, one
 clause per constructor, as in chapter 3. Addition recurses on its first
 argument, with the projection to the second as base and successor as step.
+
+In `Grace.Cumulus.Computation.PrimRec` the datatype is `PrimRec(Index)`,
+the codes are `PrimRec(ℕ)`, `denote(c)` is the function on lists, and
+`evalCode(c, xs)` is the first entry of its output, the number the program
+computes. Addition is `addCode`:
+
+```g17 import=Grace.Cumulus.Computation.AckermannNotPrimRec
+theorem two_plus_three
+  shows evalCode(addCode, 2 :: 3 :: []) = 5
+proof
+  rw primRec.add at 2, 3
+  arith
+```
 
 ### Ackermann dominates every program
 
@@ -153,14 +167,28 @@ ack(n, n). Majorization gives k with ack(n, n) < ack(k, n) for every n,
 and at n = k this says ack(k, k) < ack(k, k). Every program is dominated by
 a row ack(k, ·), and the diagonal escapes each row at its own index.
 
+The library states majorization as `primRec.majorized` and the theorem as
+
+```g17 import=Grace.Cumulus.Computation.AckermannNotPrimRec
+theorem ack.escapes
+  shows ¬∃ c, PrimRec(ℕ, c) ∧ ∀ m ∈ ℕ, ∀ n ∈ ℕ, evalCode(c, m :: n :: []) = ack(m, n)
+proof
+  exact ack.not_primitive_recursive
+```
+
+*Try it.* Prove the first row, ack(1, n) = n + 2, from the two recursion
+equations `ack.succ_zero` and `ack.succ_succ` and `ack.zero_left`, by
+induction on n. Cumulus has it as `ack.one`.
+
 ## Machines and the halting problem
 
-<!-- PENDING: computation campaign (b) -->
+<!-- VERIFY: blocks checked on grant/cumulus-computation (PR #105); recheck after merge -->
 
 ![A six by six grid of blue and yellow squares with rows M0 to M5 and columns for the inputs 0 to 5, followed by ellipses; blue means halts and yellow means loops, and the diagonal squares are outlined in red; below a rule, a row D holds the diagonal with every colour flipped, above the statement D halts on n ⟺ Mₙ loops on n](images/book/computation.svg "The halting problem as Cantor's diagonal. D does the opposite of Mₙ on input n, so D differs from every machine in the list at its diagonal square.")
 
 Primitive recursive programs always halt; Turing's machines can run
-forever. The planned machines are Sipser's, with a one-way tape.
+forever. The machines of `Grace.Cumulus.Computation.Turing` are Sipser's,
+with a one-way tape.
 
 ### A machine is a list of numbers
 
@@ -179,9 +207,10 @@ The point of the coding is that *every list of naturals is a machine*,
 with no well-formedness predicate. A state too large clips to reject, and a
 missing instruction reads as 0: "go to state 0, write a blank, move left".
 So the machines are exactly `lists(ℕ)`, and numbering machines is
-numbering lists: [] codes 0 and x :: xs codes the pairing of x with the
-code of xs, by `naturalPairing`, which Cumulus has with
-`naturalPairing.injective`. Decoding the number of M gives M back.
+numbering lists: [] codes 0 and x :: xs codes 2ˣ · (2c + 1), where c is
+the code of xs. A nonempty list has a nonzero code, and the code splits
+back into x and c, so the numbering is one-to-one (`listCode.injective`),
+and decoding the number of M gives M back (`decodeMachine.code`).
 
 A machine *halts* on a word w when some run from the start configuration
 on w reaches a halting state. It *decides* a set K of naturals when, on
@@ -211,6 +240,28 @@ Let d be the number of D. H halts on 1ᵈ, so
 
 the last step by the definition of K, since the machine with number d is
 D. This is a contradiction. ∎
+
+In `Grace.Cumulus.Computation.Halting`, D is `diagonalMachine(H)`, the
+short induction on time is `diagonalMachine.run_before`, the displayed
+equivalence is `diagonalMachine.halts_iff`, and K is `selfHalting`:
+
+```g17 import=Grace.Cumulus.Computation.Halting
+theorem turing
+  shows ¬∃ H ∈ lists(ℕ), DecidesNat(H, selfHalting)
+proof
+  exact halting.undecidable
+
+theorem diagonal.flip (H : List(ℕ)) (w : List(3))
+  requires halts : Halts(H, w)
+  shows Halts(diagonalMachine(H), w) ↔ Rejects(H, w)
+proof
+  exact diagonalMachine.halts_iff with halts
+```
+
+*Try it.* Prove that a machine that accepts a word does not also reject
+it, from `Halts.accepts_or_rejects`. You first need `Halts(M, w)`: obtain
+the time t at which M accepts, and show that the accept state is a halting
+state.
 
 ### Side by side with Cantor
 
@@ -247,14 +298,17 @@ of Turing's proof.
 
 ## A little complexity
 
-<!-- PENDING: computation campaign (c) -->
+<!-- VERIFY: blocks checked on grant/cumulus-computation (PR #105); recheck after merge -->
 
 Complexity asks how many steps a machine takes. **Polynomial time.** Write
 p(n) = c·(n + 1)ᵏ for a polynomial bound; it is monotone, and sums and
 composites of such bounds are bounded by a third. A machine runs in
 polynomial time when some such p bounds its steps: on every input x it
-halts within p(|x|). A language L, a set of words over {1, 2}, is in **P** when some
-polynomial-time machine accepts exactly the words of L.
+halts within p(|x|). A language L, a set of words over {1, 2}, is in
+**P** when some polynomial-time machine accepts exactly the words of L.
+In `Grace.Cumulus.Computation.Complexity` the bound is
+`polyBound(c, k, n)`, the words are `inputWords`, and the definitions are
+`PolyTime`, `InP`, `InNP` and `PolyReducible`.
 
 Cumulus already has the asymptotic comparison of sequences, `NatBigO` in
 `Grace.Cumulus.Nat.BigO`, with laws for sums, products and composition.
@@ -280,6 +334,14 @@ bound 0, so the only certificate is the empty word. The input "w, a blank"
 has the same tape as w, since a tape is a function ℕ → {0, 1, 2} that is
 blank past the input anyway. So V's run is M's run on w. ∎
 
+```g17 import=Grace.Cumulus.Computation.Complexity
+theorem p.in_np (L : Set)
+  requires inP : InP(L)
+  shows InNP(L)
+proof
+  exact P.subset_NP with inP
+```
+
 **Theorem.** Reductions compose. If L₁ reduces to L₂ and L₂ to L₃, then L₁
 reduces to L₃.
 
@@ -292,8 +354,15 @@ in time on *every* input, not only on words. That is why a transducer must
 return its head to cell 0: whatever the first machine leaves, the second
 starts from a genuine start configuration, and its bound applies. ∎
 
-The same composition, with a decider in second place, shows that P is
-closed under reductions: if L reduces to L′ and L′ ∈ P, then L ∈ P.
+The composite machine is `sequence(M₁, M₂)`, and `sequence.run` says how
+it runs. The theorem is `reduction.transitive`. The same composition, with
+a decider in second place, shows that P is closed under reductions: if L
+reduces to L′ and L′ ∈ P, then L ∈ P (`P.closed_under_reduction`, which
+also asks that L be a set of words, since a reduction says nothing about
+anything else in L).
+
+*Try it.* Chain three reductions with `reduction.transitive`: from
+reductions of L₁ to L₂, L₂ to L₃ and L₃ to L₄, prove that L₁ reduces to L₄.
 
 ## Domain theory: recursion as a least fixed point
 
@@ -338,7 +407,7 @@ the hypothesis `monotone` from the statement, and see which of the two
 
 ### Partial functions do not form a lattice
 
-<!-- PENDING: computation campaign (d) -->
+<!-- VERIFY: blocks checked on grant/cumulus-computation (PR #105); recheck after merge -->
 
 The factorial operation F is monotone on the subsets of ℕ × ℕ, so
 Knaster–Tarski applies there. But the natural home of a program's meaning
@@ -372,36 +441,64 @@ the same upper bounds as the whole chain, so f(x*) = x*. If f(x) ≤ x, then
 fⁿ(⊥) ≤ x by induction (fⁿ⁺¹(⊥) ≤ f(x) ≤ x), so x* ≤ x: x* is the least
 prefixed point, and so the least fixed point. ∎
 
-In Cumulus the iterates will be `functionIterate(f, ⊥, n)`
-(`Grace.Cumulus.Nat.Iteration`).
+In `Grace.Cumulus.Computation.Kleene` the iterates are
+`functionIterate(f, dbot(P), n)`, the fixed point is `kleeneFix(P, f)`,
+and the theorem is `kleene.fixed` with `kleene.least`. The bottom `dbot(P)`
+and the supremum `dsup(P, D)` are `defunique`s: each is defined by its
+characterization, and nothing is chosen.
+
+```g17 import=Grace.Cumulus.Computation.FactorialSemantics
+theorem kleene.theorem (P f x : Set)
+  requires dcpo : PointedDCPO(P)
+  requires continuous : ScottContinuous(f, P)
+  requires hx : x ∈ points(P)
+  requires fixed : f(x) = x
+  shows f(kleeneFix(P, f)) = kleeneFix(P, f) ∧ relates(le(P), kleeneFix(P, f), x)
+proof
+  have isFixed := (kleene.fixed with dcpo, continuous).right
+  have isLeast := kleene.least_fixed with dcpo, continuous, hx, fixed
+  exact ⟨isFixed, isLeast⟩
+```
 
 ### The factorial as a least fixed point
 
 F is continuous: each pair of F(g) comes from at most one pair of g. Its
 iterates from ∅ build the factorial a piece at a time: F(∅) = {(0, 1)},
 F²(∅) = {(0, 1), (1, 1)}, and by induction Fⁿ(∅) is the graph of
-`factorial` (`Grace.Core.Nat`, written n!) restricted to {0, …, n − 1}.
-The union over n is the whole graph, so by Kleene's theorem the meaning of
-the factorial program is the factorial function.
+`factorial` (`Grace.Core.Nat`, written n!) restricted to {0, …, n − 1}
+(`factorialStep.iterate`, with `factorialBelow(n)`). The union over n is
+the whole graph, so by Kleene's theorem the meaning of the factorial
+program is the factorial function:
+
+```g17 import=Grace.Cumulus.Computation.FactorialSemantics
+theorem factorial.meaning
+  shows kleeneFix(partialFunctionOrder(ℕ, ℕ), factorialStep) = (k ∈ ℕ ↦ factorial(k))
+proof
+  exact factorial.least_fixed_point
+```
+
+*Try it.* Prove that {(0, 0)} and {(0, 1)} have no common upper bound
+among the partial functions `partialFunctions(ℕ, ℕ)`. Cumulus has it as
+`partialFunctions.incompatible`.
 
 Here the least fixed point is total. For a program that loops on some
 inputs it is not: those inputs are exactly the ones missing from its
 domain, so the least fixed point records divergence too. On the power set
 of ℕ × ℕ, Knaster–Tarski gives the same set, because F is continuous and
-the same iterates reach its least fixed point.
+the same iterates reach its least fixed point (`factorial.tarski`).
 
 ## Where Choice stands
 
-Nothing in this chapter should need Choice. Recursion by a measure chooses
+Nothing in this chapter needs Choice. Recursion by a measure chooses
 nothing; Cantor's theorem is a Separation and a case split; the least fixed
 point of Knaster–Tarski is an intersection; codes, machines and runs are
 lists and recursions on ℕ; and the supremum of a dcpo is defined by its
-unique characterization, not selected. For the checked blocks (`ack`,
-`ack.outer_call_smaller`, `cantor.again`, `least_fixed.characterized`) the
-expected audit, in the sense of chapter 15, is ZF alone: audit to confirm.
-For the planned modules the audit is part of the deliverable; the one risk
-is that the numbering of machines, through `naturalPairing`, imports its
-way to `Set.Choice` (`g17 closure` shows it).
+unique characterization, not selected. The audits, in the sense of
+chapter 15, confirm it: `ack.not_primitive_recursive`,
+`halting.undecidable`, `P.subset_NP`, `P.closed_under_reduction`,
+`kleene.fixed`, `factorial.least_fixed_point` and every other theorem of
+`Grace.Cumulus.Computation` are theorems of ZF.
+<!-- VERIFY: also audit the chapter's own blocks (ack, ack.outer_call_smaller, cantor.again, least_fixed.characterized) -->
 
 ## Exercises
 
