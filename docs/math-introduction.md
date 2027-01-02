@@ -20,7 +20,7 @@ that make that understanding possible.
 
 Formal proof is an essential component of trust in this new world, and it
 would be a fine thing if new discoveries were formalized in both type
-theory and set theory, each foundation illuminating the other. For that to
+theory and set theory, each illuminating the other. For that to
 happen, set theory needs a modern, efficient, mainstream prover, and that
 is what Grace17 aims to be: a system beautiful and powerful enough that
 set-theoretic formalization becomes standard practice. This book is my
